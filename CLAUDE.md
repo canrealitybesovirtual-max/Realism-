@@ -2845,3 +2845,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - Underbarrel launcher: his shot plays and a visual round flies on your side (no damage); the blast comes as the usual 'nb' frag from his side.
 - His shots now throw brass from his gun on your side (not pump or bolt guns).
 - Works the same on Quest, computer and Xbox (one code path). Checked headless: 13 messages from local handling, 12 recordings started on replay, no game errors.
+
+## CQC: game loads again without ?dev; multiplayer review fixes (update 1.85; two-device check needed)
+- CRITICAL (since 1.82): a ?dev export line guarded only its first statement, so without ?dev `window.__cqcNet.MPS = ...` threw at module load and the game never started for players (headless tests all ran with ?dev). Now braced; a plain load starts with no errors.
+- From a review of the multiplayer code:
+  - Kicks and shield bashes on the other player (versus) or a host man's copy (co-op joiner) changed hp only on your side (his copy died locally, the real man kept fighting). netMelee: versus sends a light 'hit' (the kick's damage); co-op sends 'kk' and the host applies the kick to the real man (netKickRx).
+  - His underbarrel round copy flew the wrong way in turned rooms (direction is room-local now); his copies are capped on their own (they could delete your live or resting launcher round); the copy flies even while this side's audio is still asleep.
+  - Remote grenade throw swish never played (speed was clamped to 3; it needs over 3.5 m/s). Rail weapon lights (the default, PL-2 included) now send their click. His suppressed shots eject brass too. A thrown-back armed grenade no longer sends a spoon sound. Kick sounds keep their kind; a hull only from a pump gun he shows.

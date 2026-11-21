@@ -1283,7 +1283,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.84</div>
+<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.85</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1718,7 +1718,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.84</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.85</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -13951,6 +13951,7 @@ function netRx(m) {
   else if (m.t === 'sbd') sbRx(m);                                // SCOREBOARD: his numbers (co-op)
   else if (m.t === 'en') { if (NET.role === 'join') netEnRx(m); }
   else if (m.t === 'eh') { if (NET.role === 'host') netEhRx(m); }
+  else if (m.t === 'kk') { if (NET.role === 'host') netKickRx(m); }   // MP fix: the joiner kicked / bashed one of your men
   else if (m.t === 'es') { if (NET.role === 'join') netEsRx(m); }
   else if (m.t === 'ex') { if (NET.role === 'join') netExRx(m); }
   else if (m.t === 'et') { if (NET.role === 'join') netEtRx(m); }
@@ -13986,7 +13987,9 @@ function netRemoteShot(m) {
     flashBurst(e.gun, e.gun.def);
     if (e.gun.def.flashLight > 0) { pool.muzzle.position.copy(o).addScaledVector(d, 0.5); pool.muzzleI = e.gun.def.flashLight; pool.muzzle.intensity = pool.muzzleI; pool.muzzleT = pool.muzzleT0 = 0.045; }
     e.recoilV += 0.6;
-    if (MPS && MPS.on && def.casing && def.action !== 'pump' && !def.manual && e.gun.prop && e.gun.wr && e.gun.wr.eject) { try { spawnCasing(e.gun, def.casing); } catch (er) { /* no case */ } }   // MPSFX: his brass flies and tinks here too
+  }
+  if (e && !e.dead && e.gun) {
+    if (MPS && MPS.on && def.casing && def.action !== 'pump' && !def.manual && e.gun.prop && e.gun.wr && e.gun.wr.eject) { try { spawnCasing(e.gun, def.casing); } catch (er) { /* no case */ } }   // MPSFX (MP fix: suppressed shots eject too): his brass flies and tinks here too
   }
   try { traceBullet(o, d, def, m.g, { enemy: true, range: CONFIG.weapons.rayRange }); } catch (e2) { /* no trace */ }   // holes and dust where it went (his hit decides your damage)
   if (netCoop() && NET.role === 'host') netRemoteHear(r, o);
@@ -14009,7 +14012,7 @@ var MPS = { on: !/[?&]mpsfx=off\b/.test(QS), rx: false, n: 0, t0: 0, stub: new M
 function mpsLive() { return !!(MPS && MPS.on && !MPS.rx && (MPS.sink || (typeof netLive === 'function' && netLive()))); }   // MPS.sink: ?dev tests
 // Your own held gun only (not an emote copy, not his copy, not a gun in the vise with no hand on it).
 function mpsGunTx(g, kind, e, sy, k) {
-  if (!mpsLive() || !g || !g.type || g.netDisp || !g.prop || !g.prop.holders || !g.prop.holders.length) return;
+  if (!mpsLive() || !g || !g.type || !g.prop || !g.prop.holders || !g.prop.holders.length) return;
   mpsTx(kind, e, k, null, null, g.type, sy);
 }
 function mpsTx(kind, e = '', k = 1, pos = null, dir = null, gt = '', sy = '') {
@@ -14044,8 +14047,33 @@ function mpsWhere(m) {
   }
   return NET.remOk ? MPS.v.copy(NET.remW) : null;
 }
+// MP fix: a kick / shield bash on the other player (versus) or on a host man's copy (co-op joiner). Versus: a light
+// 'hit' he takes (the dmg as a share of a body round). Co-op: 'kk' to the host, which applies the kick to the real man.
+function netMelee(e, dmg, D) {
+  if (!e || !(e.net || e.puppet) || typeof netLive !== 'function' || !netLive()) return false;
+  const f = rF(e.room);
+  try {
+    if (e.net) netSendRel({ t: 'hit', part: 'body', d: [D.x * f, D.y, D.z * f], E: 0.2, k: +(dmg / (0.2 * CONFIG.enemy.playerDmg.body)).toFixed(3) });
+    else netSendRel({ t: 'kk', i: e.puppet, dmg, d: [D.x * f, D.y, D.z * f] });
+  } catch (er) { /* link closing */ }
+  return true;
+}
+function netKickRx(m) {
+  const e = ENEMY.list.find((q) => q.nid === m.i && !q.dead && !q.net && !q.puppet); if (!e || !Array.isArray(m.d)) return;
+  const f = rF(e.room), D = NET._d.set(m.d[0] * f, m.d[1], m.d[2] * f); if (!isFinite(D.x + D.y + D.z)) return;
+  D.normalize(); const dmg = clamp(+m.dmg || 8, 0, 15);
+  NET.ehFrom = true;
+  try {
+    e.hp -= dmg; e.hitT = wnow(); e.stumble = Math.min(0.9, (e.stumble || 0) + 0.6);
+    if (NET.remOk) { e.lastKnown.set(rLX(e.room, NET.remW.x), enemyBaseY(e) + 1.3, rLZ(e.room, NET.remW.z)); e.hasKnown = true; }
+    aiHurt(e, false, wnow());
+    if (e.hp <= 0) { e.killPart = 'torso'; enemyDie(e, 'spine', D, NET._p.copy(e.root.position).setY(e.root.position.y + 1.1), 6); }
+  } finally { NET.ehFrom = false; }
+}
 function mpsRx(m) {
-  if (!MPS.on || !m || typeof m.k !== 'string' || !audio.ctx || audio.ctx.state !== 'running') return;
+  if (!MPS.on || !m || typeof m.k !== 'string') return;
+  if (m.k === 'ubf') { const P0 = mpsWhere(m); if (P0) { MPS.rx = true; try { mpsUbRemote(m, P0); } catch (er) { /* no copy */ } finally { MPS.rx = false; } } return; }   // MP fix: the round copy flies even while this side's audio is still asleep
+  if (!audio.ctx || audio.ctx.state !== 'running') return;
   const P = mpsWhere(m); if (!P) return;
   const k = typeof m.kk === 'number' && isFinite(m.kk) ? clamp(m.kk, 0, 3) : 1, g = m.g ? mpsStub(m.g) : null;
   MPS.rx = true;
@@ -14055,28 +14083,29 @@ function mpsRx(m) {
       case 'dry': if (g) soundAt(P, () => { if (!dryFireSfx(g, k * 1.5)) sfx('dry', 1.5); }); break;
       case 'sel': if (g) soundAt(P, () => selSfx(g)); break;
       case 'pump': soundAt(P, () => sfx(m.e === 'pumpFwd' ? 'pumpFwd' : 'pumpBack', 1.5));
-        if (m.e !== 'pumpFwd' && NET.av && NET.av.gun && NET.av.gun.prop) { try { spawnCasing(NET.av.gun, 'hull'); } catch (er) { /* no hull */ } }
+        if (m.e !== 'pumpFwd' && NET.av && NET.av.root && NET.av.root.visible && NET.av.gun && NET.av.gun.prop && NET.av.gun.def && NET.av.gun.def.action === 'pump') { try { spawnCasing(NET.av.gun, 'hull'); } catch (er) { /* no hull */ } }
         break;
       case 'btn': if (BTN_KIND[m.e]) soundAt(P, () => { if (!btnSfx(m.e, null, 1.4)) sfx('selector', 1.2); }); break;
       case 'hurt': if (NET.av && !NET.av.dead) voxGrunt(NET.av, k); break;
       case 'pin': case 'spoon': nadeArmSfx(null, m.k, P); break;
-      case 'swing': nadeSwingSfx(P, k); break;
-      case 'kick': kickSfx(m.e === 'door' ? 'door' : 'prop', P.clone(), k); break;
+      case 'swing': nadeSwingSfx(P, typeof m.kk === 'number' && isFinite(m.kk) ? clamp(m.kk, 0, 30) : 8); break;   // MP fix: kk is the throw speed (m/s), not a 0-3 level
+      case 'kick': kickSfx(['door', 'prop', 'man', 'wall'].includes(m.e) ? m.e : 'prop', P.clone(), k); break;
       case 'pick': soundAt(P, () => pickSfx(1.3)); break;
       case 'inj': soundAt(P, () => sfx('pouch', 0.9)); break;
-      case 'ubf': mpsUbRemote(m, P); break;
     }
   } catch (er) { /* a sound that cannot play here */ } finally { MPS.rx = false; }
 }
 // His underbarrel round: its sound, smoke and a copy flying the same way (no hits, no blast: his 'nb' brings that).
 function mpsUbRemote(m, P) {
   if (typeof UB === 'undefined' || !UB.shots || !Array.isArray(m.d)) return;
-  const d = MPS.w.set(m.d[0], m.d[1], m.d[2]); if (!isFinite(d.x + d.y + d.z) || d.lengthSq() < 0.5) return;
+  const r = stream.rooms.get(m.s), f = r ? rF(r) : 1;            // MP fix: m.d is room-local (turned rooms flip x / z)
+  const d = MPS.w.set(m.d[0] * f, m.d[1], m.d[2] * f); if (!isFinite(d.x + d.y + d.z) || d.lengthSq() < 0.5) return;
   d.normalize();
-  ubSnd('fire', P.clone()); muzzleSmoke(P, d, 'shotgun');
+  if (audio.ctx && audio.ctx.state === 'running') { ubSnd('fire', P.clone()); muzzleSmoke(P, d, 'shotgun'); }
   const mesh = ubTpl(m.e === 'vog' ? 'vog' : 'm433p').clone(); scene.add(mesh);
   UB.shots.push({ p: P.clone(), v: d.clone().multiplyScalar(clamp(m.kk || 76, 20, 120)), dist: 0, t: 0, m: mesh, armed: false, rest: 0, spin: 0, remote: true });
-  if (UB.shots.length > 6) { const s = UB.shots.shift(); scene.remove(s.m); }
+  let nR = 0; for (const s of UB.shots) if (s.remote) nR++;       // MP fix: his copies capped on their own (never your own live / resting rounds)
+  if (nR > 4) { const i = UB.shots.findIndex((s) => s.remote); if (i >= 0) { const s = UB.shots.splice(i, 1)[0]; scene.remove(s.m); } }
 }
 // Your underbarrel round went off: the other side gets the blast (as a grenade with no copy there: 'nb', the host
 // applies it to his men for you in co-op).
@@ -23152,11 +23181,12 @@ function itemRelease(hand, vel) {
     hand.source.getWorldPosition(_wv);
     if (it.kind === 'nade' ? (nadePouchAt(_wv) && stowItem(p)) : (inPouchZone(_wv) && stowItem(p))) return;
   }
-  if (it.kind === 'nade' && !p.removing && !it.pin && it.spoon) nadeSpoon(it);   // step 23: the spoon flies as it leaves your hand
+  const spoonNow = it.kind === 'nade' && !p.removing && !it.pin && it.spoon;   // MP fix: the spoon flies here (not when an armed one is thrown back)
+  if (spoonNow) nadeSpoon(it);   // step 23: the spoon flies as it leaves your hand
   if (!vel) throwVel(hand, it.kind === 'nade' ? 0.3 : p.mass, _tv); else _tv.copy(vel);
   dropItem(p, _tv);
   netDropTx(p, _tv);                                               // multiplayer: a magazine (guns above)
-  if (it.kind === 'nade') { nadeSwingSfx(hand.source.getWorldPosition(_wv), _tv.length()); mpsTx('swing', '', _tv.length(), _wv); if (!it.pin) mpsTx('spoon', '', 1, _wv); }   // step 115; MPSFX
+  if (it.kind === 'nade') { nadeSwingSfx(hand.source.getWorldPosition(_wv), _tv.length()); mpsTx('swing', '', _tv.length(), _wv); if (spoonNow) mpsTx('spoon', '', 1, _wv); }   // step 115; MPSFX
 }
 /* ---------------------------------------------------------------------------
  *  GUN FLIP (?gunflip=off = the old release: hand speed only, a random 1 rad/s spin)
@@ -33214,6 +33244,7 @@ function shdBash() {
     if (e.dead || !e.room.active || e.net) continue;
     const ex = rWX(e.room, e.pos.x) - P.x, ez = rWZ(e.room, e.pos.y) - P.z, d = Math.hypot(ex, ez);
     if (d > 1.15 || (ex * F.x + ez * F.z) / (d || 1) < 0.5) continue;
+    if (e.puppet) { netMelee(e, 12, F); kind = 'man'; continue; }   // MP fix: a host man's copy: sent, not applied here
     e.hp -= 12; e.hitT = wnow(); e.stumble = Math.min(0.9, (e.stumble || 0) + 0.75); e.flashUntil = Math.max(e.flashUntil || 0, wnow() + 0.6);
     e.lastKnown.set(rLX(e.room, P.x), enemyBaseY(e) + 1.3, rLZ(e.room, P.z)); e.hasKnown = true;
     aiHurt(e, false, wnow());
@@ -36823,7 +36854,7 @@ function narmSide(e, si, s, SN, dt, NH, cr) {
 }
 const NARM_GEO = { m: [0.026, 0.12, 0.07, 0x1d1f1e], n: [0.032, 0.1, 0, 0x4b5232], s: [0.009, 0.15, 0, 0xc8ccd0], a: [0.034, 0.1, 0.034, 0x16181a],
   h: [0.011, 0.07, 0, 0x8e1c16], b: [0.001, 0.001, 0.001, 0], k: [0.06, 0.03, 0.09, 0x3a3d3a], w: [0.07, 0.03, 0.1, 0x262a24], o: [0.1, 0.1, 0.1, 0x8a6c48] };
-if (/[?&]dev\b/.test(QS) && window.__cqcNet) window.__cqcNet.NARM = NARM; window.__cqcNet.MPS = MPS; window.__cqcNet.mpsRx = (m) => mpsRx(m); window.__cqcNet.narmReal = (d) => narmReal(d); window.__cqcNet.netHeldDesc = (h) => netHeldDesc(h);   // after NARM exists (the net ?dev line runs earlier)
+if (/[?&]dev\b/.test(QS) && window.__cqcNet) { window.__cqcNet.NARM = NARM; window.__cqcNet.MPS = MPS; window.__cqcNet.mpsRx = (m) => mpsRx(m); window.__cqcNet.narmReal = (d) => narmReal(d); window.__cqcNet.netHeldDesc = (h) => netHeldDesc(h); }   // after NARM exists (the net ?dev line runs earlier)
 function narmProxy(code) {
   if (!NARM.geo) { NARM.geo = {}; NARM.mats = {}; }
   if (!NARM.geo[code]) {
@@ -54529,7 +54560,8 @@ function kickStrike(B, D, s, now) {
   KICK.cap = clamp((best.t - 0.06 - 0.12 * s) / (K.reach * s), 0.15, 1);   // the sole stops on what it meets
   const P = best.p, J = _kk.p;
   let kind = 'wall', k = 1;
-  if (best.man) {
+  if (best.man && netMelee(best.man, K.man.dmg, D)) kind = 'man';   // MP fix: the other player / a host man's copy: sent, not applied here
+  else if (best.man) {
     const e = best.man;
     kind = 'man';
     e.hp -= K.man.dmg; e.hitT = wnow();   // step 45: world time
@@ -61883,6 +61915,7 @@ function railToggleLight(g, it) {
   for (const q of one ? [one] : L) { q.on = on; setLens(q); }
   railLead(g);
   if (!btnSfx((one || g.light || L[0]).stock ? 'stock' : 'light')) sfx('selector');
+  mpsTx('btn', (one || g.light || L[0]).stock ? 'stock' : 'light');   // MPSFX (MP fix: rail lights, the default, were never heard)
   updateLightMount(); if (typeof syncButtons === 'function') syncButtons();
   return true;
 }
