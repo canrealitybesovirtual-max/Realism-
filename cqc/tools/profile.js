@@ -158,6 +158,46 @@ function pageSetup() {
     res.views.combat = await viewSet('combat room ' + combat.slot, combat.slot, 0, 0);
     res.men = await page.evaluate((slot) => { const D = window.__cqcDev; return D.ENEMY.list.filter((e) => e.room && e.room.slot === slot && !e.dead).length; }, combat.slot);
   }
+  // ---------------------------------------------------------------- portal views: the safe room's exit door open, looked through from both sides
+  // Each view is drawn twice in the same frame (no game tick between): portal culling on, then off; pixels compared.
+  if (safe && combat) {
+    await page.evaluate(async (slot) => {
+      const D = window.__cqcDev, H = window.__PF, r = D.stream.rooms.get(slot);
+      H.place(r, r.exitX || 0, -r.d / 2 + 1.6, 0); for (let i = 0; i < 3; i++) H.frame(false);
+      const door = r.door; D.operateDoor(door);
+      const t0 = performance.now(); while (performance.now() - t0 < 7000) { H.frame(false); await new Promise((q) => setTimeout(q, 0)); }
+    }, safe.slot);
+    const pv = [];
+    const spots = [[safe.slot, 0, 1.2, 'face'], [safe.slot, -2.5, 0.5, 'face'], [safe.slot, 2.8, 1.5, 'face'], [safe.slot, 0, 0, 0.6], [combat.slot, 0, 0, 'back'], [combat.slot, 2.5, 1.5, 'back'], [combat.slot, -2.5, -1.5, 'back'], [combat.slot, 0, 2, 'back']];
+    for (const [slot, lx, lz, yw] of spots) {
+      pv.push(await page.evaluate(([slot, lx, lz, yw, safeSlot]) => {
+        const D = window.__cqcDev, P = window.__cqcPerf, H = window.__PF, R = D.renderer, T = D.THREE, r = D.stream.rooms.get(slot), sr = D.stream.rooms.get(safeSlot);
+        if (!r || !sr || !sr.door) return { err: 'no room' };
+        // aim at the doorway
+        const E = { x: sr.exitX || 0, z: -sr.d / 2 - 0.1 }, f = sr.f || 1;
+        const dx = sr.origin.x + f * E.x, dz = sr.origin.z + f * E.z;
+        H.place(r, lx, lz, 0);
+        const hw = D.headWorld(new T.Vector3());
+        const yaw = typeof yw === 'number' ? yw : Math.atan2(-(dx - hw.x), -(dz - hw.z));
+        H.place(r, lx, lz, yaw);
+        for (let i = 0; i < 3; i++) H.frame(false);
+        H.real = true; const cam = D.camera, gl = R.getContext(), W = gl.drawingBufferWidth, Hh = gl.drawingBufferHeight;
+        const read = () => { const b = new Uint8Array(W * Hh * 4); gl.readPixels(0, 0, W, Hh, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; };
+        R.info.reset(); P.portalCullBegin(cam); const hid = P.PCULL.hid.length; R.render(D.scene, cam); const a = read(), ca = R.info.render.calls, ta = R.info.render.triangles; P.portalCullEnd();
+        R.info.reset(); R.render(D.scene, cam); const b = read(), cb = R.info.render.calls, tb = R.info.render.triangles;
+        let diff = 0, maxd = 0; for (let i = 0; i < a.length; i += 4) { const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])); if (d > 2) diff++; if (d > maxd) maxd = d; }
+        const culprits = [];
+        if (diff > 0) {
+          P.portalCullBegin(cam); const L = P.PCULL.hid.slice(); P.portalCullEnd();
+          for (const o of L) { o.visible = false; R.render(D.scene, cam); const c2 = read(); o.visible = true; let dd = 0; for (let i = 0; i < c2.length; i += 4) if (Math.max(Math.abs(c2[i] - b[i]), Math.abs(c2[i + 1] - b[i + 1]), Math.abs(c2[i + 2] - b[i + 2])) > 2) dd++;
+            if (dd) { const w = new T.Vector3(); o.getWorldPosition(w); let nm = o.name || o.type; o.traverse((q) => { if (!nm && q.name) nm = q.name; }); culprits.push({ nm, dd, mat: o.material && (o.material.name || o.material.type), pos: [w.x.toFixed(2), w.y.toFixed(2), w.z.toFixed(2)], prop: !!(o.userData && o.userData.prop) }); } }
+        }
+        return { culprits, slot, lx, lz, doorOpen: Math.abs(sr.door.angle).toFixed(2), visible: [...D.stream.rooms.values()].filter((q) => q.visible).map((q) => q.slot), hidden: hid, callsOn: ca, callsOff: cb, trisOn: ta, trisOff: tb, diffPx: diff, maxDiff: maxd };
+      }, [slot, lx, lz, yw, safe.slot]));
+    }
+    res.portal = pv;
+    for (const v of pv) console.log('[profile] portal', JSON.stringify(v));
+  }
   // ---------------------------------------------------------------- CPU (drawing stubbed), in the combat room with men
   const cpuRun = async (label) => {
     await page.evaluate(() => { const H = window.__PF; for (let i = 0; i < 20; i++) H.frame(false); H.profReset(); });
