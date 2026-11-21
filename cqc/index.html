@@ -1283,7 +1283,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.90</div>
+<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.91</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1718,7 +1718,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.90</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.91</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10389,7 +10389,7 @@ function doorOpen(slot) { const r = stream.rooms.get(slot); return !!(r && r.doo
 const RWSEE = { on: !/[?&]rwsee=off\b/.test(QS), d: 15 };
 function rwSeeInto(cur, r) {
   if (!cur || !r || !r.active) return false;
-  const a = roomMemory.get(memKey(cur)), b = roomMemory.get(memKey(r));
+  const a = roomMemory.get(cur._mk || (cur._mk = memKey(cur))), b = roomMemory.get(r._mk || (r._mk = memKey(r)));   // PERF Task 9: the key string made once per room
   if (!a || !b || !a.rwThru || !b.rwThru) return false;
   const A = anchor(Math.min(cur.slot, r.slot));
   return Math.hypot(A.x - _sh.x, A.y - _sh.z) < RWSEE.d;
@@ -10449,7 +10449,7 @@ function updateVisibility() {
  *  is behind the camera, or a hole was shot through a wall between the rooms (rwThru).
  * ------------------------------------------------------------------------- */
 const MERGE3 = { on: !/[?&]merge3=off\b/.test(QS) };                // perf Task 3: static meshes sharing a material merged (walls, bands, cove base, bench trays)
-const PCULL = { on: !/[?&]portalcull=off\b/.test(QS), hid: [], fr: [new THREE.Frustum(), new THREE.Frustum()], nf: 0,
+const PCULL = { nh: 0, on: !/[?&]portalcull=off\b/.test(QS), hid: [], fr: [new THREE.Frustum(), new THREE.Frustum()], nf: 0,
   M: new THREE.Matrix4(), S: new THREE.Matrix4(), v: new THREE.Vector3(), c: new THREE.Vector3(), sph: new THREE.Sphere(), box: new THREE.Box3(),
   inv: new THREE.Matrix4(), stat: { frames: 0, hidden: 0, tested: 0, skipped: 0 } };
 // Shadow maps drawn inside this frame's render (shadows off = never: the needsUpdate flag is never cleared then).
@@ -10524,9 +10524,9 @@ function pcStacked(a, b) {
   const oz = Math.min(a.origin.z + a.d / 2, b.origin.z + b.d / 2) - Math.max(a.origin.z - a.d / 2, b.origin.z - b.d / 2);
   return ox > 0.3 && oz > 0.3;
 }
-function pcHide(o) { if (o.visible) { o.visible = false; PCULL.hid.push(o); } }
+function pcHide(o) { if (o.visible) { o.visible = false; PCULL.hid[PCULL.nh++] = o; } }
 function portalCullBegin(cam) {
-  PCULL.hid.length = 0;
+  PCULL.nh = 0;
   if (!PCULL.on || !stream.current || !gameStarted) return;
   const cur = stream.current, c = cur.slot, xr = renderer.xr.isPresenting;
   const shadowsNow = pcShadowsNow();                                       // a map redraws inside this draw: keep what casts into it
@@ -10538,7 +10538,7 @@ function portalCullBegin(cam) {
     if (r === cur || !r.visible || !r.active || !r.group.visible) continue;
     const a = r.slot > c ? c : c - 1;                                      // the doorway next to you on the way to r
     let thru = false;
-    for (let s = Math.min(c, r.slot); s <= Math.max(c, r.slot); s++) { const q = stream.rooms.get(s); const M = q && roomMemory.get(memKey(q)); if (M && M.rwThru) { thru = true; break; } }
+    for (let s = Math.min(c, r.slot); s <= Math.max(c, r.slot); s++) { const q = stream.rooms.get(s); const M = q && roomMemory.get(q._mk || (q._mk = memKey(q))); if (M && M.rwThru) { thru = true; break; } }
     if (thru || pcStacked(cur, r) || !pcPortal(a, cams, xr)) { PCULL.stat.skipped++; continue; }
     const G = r.group, W = G.matrixWorld;
     for (const e of pcRoomList(r)) {
@@ -10573,9 +10573,9 @@ function portalCullBegin(cam) {
       if (!pcSeen(PCULL.sph) && !pcSphInWall(PCULL.sph)) pcHide(e.root);
     }
   }
-  PCULL.stat.hidden += PCULL.hid.length;
+  PCULL.stat.hidden += PCULL.nh;
 }
-function portalCullEnd() { for (const o of PCULL.hid) o.visible = true; PCULL.hid.length = 0; }
+function portalCullEnd() { const L = PCULL.hid; for (let i = 0; i < PCULL.nh; i++) { L[i].visible = true; L[i] = null; } PCULL.nh = 0; }
 
 /* ---------------------------------------------------------------------------
  *  PROP LODS (performance pass, Task 5; ?proplod=off). Guns, magazines, parts and other items lying in the world
@@ -10586,7 +10586,7 @@ function portalCullEnd() { for (const o of PCULL.hid) o.visible = true; PCULL.hi
  *  draw only (put back right after), so everything that measures a mesh (fits, contact clouds, bounds, mirrors,
  *  scope pictures) and every shadow map redraw always sees the full geometry. Single-material meshes only.
  * ------------------------------------------------------------------------- */
-const PLOD = { on: !/[?&]proplod=off\b/.test(QS), px: +((QS.match(/[?&]lodpx=([0-9.]+)/) || [])[1] || 1), list: [], c: new THREE.Vector3(), p: new THREE.Vector3(), sc: new THREE.Vector3(), box: new THREE.Box3(),
+const PLOD = { sel: [], sn: 0, n: 0, geo: [], f: 0, on: !/[?&]proplod=off\b/.test(QS), px: +((QS.match(/[?&]lodpx=([0-9.]+)/) || [])[1] || 1), list: [], c: new THREE.Vector3(), p: new THREE.Vector3(), sc: new THREE.Vector3(), box: new THREE.Box3(),
   stat: { frames: 0, swaps: 0, trisSaved: 0 } };
 // Prop LOD geometry: meshopt's attribute-aware simplifier (normals and UVs count toward the error, so shading and
 // texturing stay put, not only the outline), two levels (~50 % / ~25 % of the triangles) under an error cap; each level
@@ -10645,42 +10645,56 @@ function plodMeshes(p) {                                            // [mesh, lo
   const L = p._plM || (p._plM = []); L.length = 0;
   p.root.traverse((o) => {
     if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || Array.isArray(o.material) || !o.geometry || (o.geometry.groups && o.geometry.groups.length > 1)) return;
-    const g = o.userData._plFull || o.geometry;
+    const g = o.geometry;
     const lods = plodGeo(g);                                         // undefined = being made in idle time
     if (!lods) return;
-    L.push([o, lods, 0, g]);
+    L.push({ o, g, lods });
   });
   return L;
 }
 function propLodBegin(cam) {
-  PLOD.list.length = 0;
+  PLOD.n = 0;                                                       // PERF Task 9: counters, not length = 0 (V8 may drop and regrow the store)
   if (!PLOD.on || !ENEMY_LOD.MS || !gameStarted || pcShadowsNow()) return;   // a shadow map redraws inside this draw: full detail for it
+  if (++PLOD.f % 3 === 0 || !PLOD.sn) plodSelect(cam);      // levels chosen every 3rd frame (distances move slowly); swapped every frame
+  const S = PLOD.sel, L = PLOD.list, G = PLOD.geo;
+  for (let i = 0; i < PLOD.sn; i += 3) {
+    const o = S[i], g = S[i + 1];
+    if (o.geometry !== g || !o.visible) continue;                    // changed since (a part refitted, hidden): full this frame
+    o.geometry = S[i + 2]; L[PLOD.n] = o; G[PLOD.n] = g; PLOD.n++;
+  }
+  PLOD.stat.swaps += PLOD.n;
+}
+function plodSelect(cam) {
   const xr = renderer.xr.isPresenting;
   let H, tanH;
   if (xr) { const X = renderer.xr.getCamera(); PLOD.c.setFromMatrixPosition(X.matrixWorld); H = 2000; tanH = 1.15; }   // headset eye: ~2000 px over ~98 deg
   else { cam.updateMatrixWorld(); PLOD.c.setFromMatrixPosition(cam.matrixWorld); H = renderer.domElement.height || 1080; tanH = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) / (cam.zoom || 1); }
-  const kpx = H / (2 * tanH);
+  const kpx = H / (2 * tanH), S = PLOD.sel;
+  let sn = 0;
   PLOD.stat.frames++;
-  for (const p of props) {
-    const it = p.item;
+  for (let pi = 0; pi < props.length; pi++) {
+    const p = props[pi], it = p.item;
     if (!it || it.kind === 'wear' || p.holders.length || it.slot || !p.root.visible || p.removing) continue;
     if (typeof WB !== 'undefined' && WB.gun && WB.gun.prop === p) continue;   // in the vise: you are working on it
     PLOD.p.setFromMatrixPosition(p.root.matrixWorld);
-    const d = PLOD.p.distanceTo(PLOD.c) - 0.5;                       // its nearest part (guns are under a metre long)
+    const d = PLOD.p.distanceTo(PLOD.c) - 0.5 - 0.15;                // its nearest part (guns are under a metre long), and what you move in 3 frames
     if (d < 0.8) continue;
-    for (const [o, lods, ext, g] of plodMeshes(p)) {
+    const L = plodMeshes(p);
+    for (let j = 0; j < L.length; j++) {
+      const E = L[j], o = E.o, g = E.g, lods = E.lods;
       if (!o.visible || o.geometry !== g) continue;
-      o.matrixWorld.decompose(PLOD.p, _plQ, PLOD.sc);
-      const k = Math.max(PLOD.sc.x, PLOD.sc.y, PLOD.sc.z) * kpx / d;  // pixels per metre of error at this distance
+      const m = o.matrixWorld.elements;
+      const sc = Math.sqrt(Math.max(m[0] * m[0] + m[1] * m[1] + m[2] * m[2], m[4] * m[4] + m[5] * m[5] + m[6] * m[6], m[8] * m[8] + m[9] * m[9] + m[10] * m[10]));
+      const k = sc * kpx / d;                                         // pixels per metre of error at this distance
       let lv = 0; for (let l = lods.length - 1; l > 0; l--) if (lods.err[l] * k <= PLOD.px) { lv = l; break; }
-      if (!lv) continue;
-      o.userData._plFull = g; o.geometry = lods[lv]; PLOD.list.push(o);
-      PLOD.stat.swaps++;
+      if (lv) { S[sn++] = o; S[sn++] = g; S[sn++] = lods[lv]; }
     }
   }
+  for (let i = sn; i < PLOD.sn; i++) S[i] = null;                     // let go of what is no longer selected
+  PLOD.sn = sn;
 }
 const _plQ = new THREE.Quaternion();
-function propLodEnd() { for (const o of PLOD.list) { o.geometry = o.userData._plFull; o.userData._plFull = null; } PLOD.list.length = 0; }
+function propLodEnd() { const L = PLOD.list, G = PLOD.geo; for (let i = 0; i < PLOD.n; i++) { L[i].geometry = G[i]; L[i] = null; G[i] = null; } PLOD.n = 0; }
 
 /* ---------------------------------------------------------------------------
  *  LIGHT POOL. The light count is fixed at boot and never changes: adding or
@@ -17234,6 +17248,7 @@ function deskPickable(p, itemsOnly = false) {
   if (itemsOnly) return !!it && (it.kind === 'mag' || it.kind === 'shell' || it.kind === 'light' || it.kind === 'nade' || it.kind === 'att' || it.kind === 'wear' || it.kind === 'kit');
   return true;
 }
+const _aimHits = [];
 function aimedProp(itemsOnly = false, exact = false) {
   // Performance pass: only props within reach are raycast, not every prop in every loaded room.
   camera.getWorldPosition(_eye);
@@ -17243,7 +17258,8 @@ function aimedProp(itemsOnly = false, exact = false) {
   if (!_nearRoots.length) return null;
   // 1. Exact hit under the dot. A light on a gun lying on the floor counts as the gun (its root is gun-local).
   raycaster.setFromCamera(_center, camera);
-  for (const hit of raycaster.intersectObjects(_nearRoots, true)) {
+  _aimHits.length = 0;                                             // PERF Task 9: one hit array, reused
+  for (const hit of raycaster.intersectObjects(_nearRoots, true, _aimHits)) {
     let o = hit.object, q = null;
     while (o) { const c = o.userData.prop; if (c && deskPickable(c, itemsOnly)) { q = c; break; } o = o.parent; }
     if (q && inMyRoom(q) && (!exact || hit.distance <= CONFIG.physics.deskReach)) return q;
@@ -48587,6 +48603,7 @@ function updateParticleLight(t) {
  *  CONTACT SHADOWS — rebuilt every frame from what is standing right now.
  * ------------------------------------------------------------------------- */
 const _p10v = new Float64Array(6);
+const UC_SEGS = ['pelvis', 0.5, 'chest', 0.55, 'head', 0.32, 'shinL', 0.26, 'shinR', 0.26];   // PERF Task 9: a body on the floor: its parts and shadow sizes
 function updateContact() {
   const C = CONFIG.polish.contact, K = P10.contact;
   if (!K) return;
@@ -48611,9 +48628,10 @@ function updateContact() {
   // Loose things: props, tables, dropped guns and magazines.
   for (const p of props) {
     if (!p.inWorld || !p.body || p.kinematic || p.holders.length || !p.root.visible) continue;
-    const t = p.body.translation();
+    const asleep = p.body.isSleeping();                              // PERF Task 9: a sleeping body has not moved: its last pose (each Rapier read makes a JS object)
+    const t = asleep && p._ucT ? p._ucT : (p._ucT = p.body.translation());
     if ((t.x - hx) * (t.x - hx) + (t.z - hz) * (t.z - hz) > R2) continue;
-    const r = p.body.rotation();
+    const r = asleep && p._ucR ? p._ucR : (p._ucR = p.body.rotation());
     _p10.m2.makeRotationFromQuaternion(_p10.q2.set(r.x, r.y, r.z, r.w));
     const e = _p10.m2.elements, h = p.half;
     const ey = Math.abs(e[1]) * h.x + Math.abs(e[5]) * h.y + Math.abs(e[9]) * h.z;
@@ -48654,8 +48672,8 @@ function updateContact() {
   for (const e of ENEMY.list) {
     if (!e.room.active || !e.root.visible || !e.room.group.visible) continue;
     if (!e.dead) {
-      for (const sd of ['L', 'R']) {
-        const ft = e.B['foot' + sd];
+      for (let fi = 0; fi < 2; fi++) {                               // PERF Task 9: no arrays or key strings per man per frame
+        const ft = fi ? e.B.footR : e.B.footL;
         if (!ft) continue;
         ft.getWorldPosition(_p10.b);
         const fy = e.room.origin.y;
@@ -48664,8 +48682,8 @@ function updateContact() {
       e.B.pelvis.getWorldPosition(_p10.b);
       add(_p10.b.x, e.room.origin.y, _p10.b.z, 0.7, 0.7, 0, C.body);
     } else if (e.rag || e.downed) {                                // step 91: a man down too
-      for (const [seg, w] of [['pelvis', 0.5], ['chest', 0.55], ['head', 0.32], ['shinL', 0.26], ['shinR', 0.26]]) {
-        const b = e.B[seg];
+      for (let si = 0; si < UC_SEGS.length; si += 2) {
+        const b = e.B[UC_SEGS[si]], w = UC_SEGS[si + 1];
         if (!b) continue;
         b.getWorldPosition(_p10.b);
         const fy = e.room.origin.y;
