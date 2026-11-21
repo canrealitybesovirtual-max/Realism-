@@ -1283,7 +1283,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.83</div>
+<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.84</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1718,7 +1718,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.83</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.84</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10980,6 +10980,7 @@ function breachStrike() {
   const at = P.clone();
   P10.pending.push({ at: P10.time + 0.2, fn: () => enemiesHear(at) });
   kickSfx('door', P, BREACH.kind === 'gun' ? 0.8 : 0.65);
+  mpsTx('kick', 'door', BREACH.kind === 'gun' ? 0.8 : 0.65, P);  // MPSFX
 }
 const breachK = () => (BREACH.on && BREACH.kind === 'gun' ? BREACH.k : 0);
 
@@ -13924,7 +13925,8 @@ function netRx(m) {
     const f = rF(r);
     playerHit(m.part === 'head' ? 'head' : 'body', NET._d.set(m.d[0] * f, m.d[1], m.d[2] * f).normalize(), clamp(m.E || 1, 0.2, 1), m.k || 1);
   } else if (m.t === 'shot') netRemoteShot(m);
-  else if (m.t === 'emo') emoRx(m);                               // EMOTES: his emote on his soldier
+  else if (m.t === 'emo') emoRx(m);
+  else if (m.t === 'sx') mpsRx(m);                                // MPSFX: a sound he made                               // EMOTES: his emote on his soldier
   else if (m.t === 'pi') netSendFast({ t: 'po', c: m.c });       // ping: answered at once (not on a frame)
   else if (m.t === 'po') { const r = now - m.c; if (r >= 0 && r < 20000) NET.link.rtt = NET.link.rtt ? NET.link.rtt + (r - NET.link.rtt) * 0.25 : r; }
   else if (m.t === 'bye') NET.byeAt = now;
@@ -13984,12 +13986,104 @@ function netRemoteShot(m) {
     flashBurst(e.gun, e.gun.def);
     if (e.gun.def.flashLight > 0) { pool.muzzle.position.copy(o).addScaledVector(d, 0.5); pool.muzzleI = e.gun.def.flashLight; pool.muzzle.intensity = pool.muzzleI; pool.muzzleT = pool.muzzleT0 = 0.045; }
     e.recoilV += 0.6;
+    if (MPS && MPS.on && def.casing && def.action !== 'pump' && !def.manual && e.gun.prop && e.gun.wr && e.gun.wr.eject) { try { spawnCasing(e.gun, def.casing); } catch (er) { /* no case */ } }   // MPSFX: his brass flies and tinks here too
   }
   try { traceBullet(o, d, def, m.g, { enemy: true, range: CONFIG.weapons.rayRange }); } catch (e2) { /* no trace */ }   // holes and dust where it went (his hit decides your damage)
   if (netCoop() && NET.role === 'host') netRemoteHear(r, o);
   headWorld(NET._h);
   const snd = WEAPON_DEFS[m.g] && WEAPON_DEFS[m.g].sound && shotBufs(WEAPON_DEFS[m.g].sound) ? WEAPON_DEFS[m.g].sound : (e && e.w ? e.w.gun : 'smg');   // his own gun's report
   enemyShotSfx(o.distanceTo(NET._h), snd, o.clone(), !!m.sup);
+}
+/* ---------------------------------------------------------------------------
+ *  MPSFX (?mpsfx=off): the sounds one player makes are heard by the other (co-op and versus, every platform).
+ *  Shots, footsteps, doors, grenade blasts, drops and emotes were already shared; these were only heard by the player
+ *  who made them: magazine out / in, rack / bolt / slide release / lock back, pump, dry fire, selector, light and laser
+ *  switches, the pain grunt when hit, grenade pin / spoon / throw, kicks and shield bashes (and the host's men kicking
+ *  a door in), picking an item up, the syringe, the underbarrel launcher (its round flies on his side too; the blast
+ *  comes as the usual 'nb'), and his brass (cases fly and tink from his gun).
+ *  Sender: mpsTx(kind, e, k, pos, dir) on the reliable channel, at most 30 a second, never while replaying one.
+ *  Receiver: the same sound functions, inside soundAt at the point sent (room-local) or at his gun / head, x1.5 for
+ *  distance (your own handling plays at your ear). A stand-in gun { type, def } gives the right family and pitch.
+ * ------------------------------------------------------------------------- */
+var MPS = { on: !/[?&]mpsfx=off\b/.test(QS), rx: false, n: 0, t0: 0, stub: new Map(), v: new THREE.Vector3(), w: new THREE.Vector3() };
+function mpsLive() { return !!(MPS && MPS.on && !MPS.rx && (MPS.sink || (typeof netLive === 'function' && netLive()))); }   // MPS.sink: ?dev tests
+// Your own held gun only (not an emote copy, not his copy, not a gun in the vise with no hand on it).
+function mpsGunTx(g, kind, e, sy, k) {
+  if (!mpsLive() || !g || !g.type || g.netDisp || !g.prop || !g.prop.holders || !g.prop.holders.length) return;
+  mpsTx(kind, e, k, null, null, g.type, sy);
+}
+function mpsTx(kind, e = '', k = 1, pos = null, dir = null, gt = '', sy = '') {
+  if (!mpsLive()) return;
+  const now = performance.now();
+  if (now - MPS.t0 > 1000) { MPS.t0 = now; MPS.n = 0; }
+  if (++MPS.n > 30) return;                                       // a flood guard (full-auto dry clicks, a stuck key)
+  const m = { t: 'sx', k: kind };
+  if (e) m.e = e; if (k !== 1) m.kk = +(+k).toFixed(2); if (gt) m.g = gt; if (sy) m.sy = sy;
+  if (pos) {
+    const r = roomContaining(pos.x, pos.z, 0.3, pos.y) || stream.current; if (!r) return;
+    m.s = r.slot; m.rk = mpwK(r); m.p = [+rLX(r, pos.x).toFixed(3), +(pos.y - r.origin.y).toFixed(3), +rLZ(r, pos.z).toFixed(3)];
+    if (dir) { const f = rF(r); m.d = [+(dir.x * f).toFixed(4), +dir.y.toFixed(4), +(dir.z * f).toFixed(4)]; }
+  }
+  try { if (MPS.sink) MPS.sink(m); else netSendRel(m); } catch (er) { /* link closing */ }
+}
+function mpsStub(type) {
+  let g = MPS.stub.get(type);
+  if (!g) { const d = WEAPON_DEFS[type]; if (!d) return null; g = { type, def: d }; MPS.stub.set(type, g); }
+  return g;
+}
+// Where his sound comes from: the point he sent, else his gun, else his head.
+function mpsWhere(m) {
+  if (m.p) {
+    const r = stream.rooms.get(m.s); if (!r || !r.active || !mpwKindOk(r, m.rk)) return null;
+    return MPS.v.set(rWX(r, m.p[0]), r.origin.y + m.p[1], rWZ(r, m.p[2]));
+  }
+  const e = NET.av;
+  if (e && !e.dead && e.root && e.root.visible) {
+    if (e.gun && e.gun.root && e.gun.root.visible !== false && e.gun.root.parent) return e.gun.root.getWorldPosition(MPS.v);
+    if (e.B && e.B.head) return e.B.head.getWorldPosition(MPS.v);
+  }
+  return NET.remOk ? MPS.v.copy(NET.remW) : null;
+}
+function mpsRx(m) {
+  if (!MPS.on || !m || typeof m.k !== 'string' || !audio.ctx || audio.ctx.state !== 'running') return;
+  const P = mpsWhere(m); if (!P) return;
+  const k = typeof m.kk === 'number' && isFinite(m.kk) ? clamp(m.kk, 0, 3) : 1, g = m.g ? mpsStub(m.g) : null;
+  MPS.rx = true;
+  try {
+    switch (m.k) {
+      case 'g': if (g && typeof m.e === 'string') soundAt(P, () => gunSfx(g, m.e, typeof m.sy === 'string' ? m.sy : 'magIn', k * 1.5)); break;
+      case 'dry': if (g) soundAt(P, () => { if (!dryFireSfx(g, k * 1.5)) sfx('dry', 1.5); }); break;
+      case 'sel': if (g) soundAt(P, () => selSfx(g)); break;
+      case 'pump': soundAt(P, () => sfx(m.e === 'pumpFwd' ? 'pumpFwd' : 'pumpBack', 1.5));
+        if (m.e !== 'pumpFwd' && NET.av && NET.av.gun && NET.av.gun.prop) { try { spawnCasing(NET.av.gun, 'hull'); } catch (er) { /* no hull */ } }
+        break;
+      case 'btn': if (BTN_KIND[m.e]) soundAt(P, () => { if (!btnSfx(m.e, null, 1.4)) sfx('selector', 1.2); }); break;
+      case 'hurt': if (NET.av && !NET.av.dead) voxGrunt(NET.av, k); break;
+      case 'pin': case 'spoon': nadeArmSfx(null, m.k, P); break;
+      case 'swing': nadeSwingSfx(P, k); break;
+      case 'kick': kickSfx(m.e === 'door' ? 'door' : 'prop', P.clone(), k); break;
+      case 'pick': soundAt(P, () => pickSfx(1.3)); break;
+      case 'inj': soundAt(P, () => sfx('pouch', 0.9)); break;
+      case 'ubf': mpsUbRemote(m, P); break;
+    }
+  } catch (er) { /* a sound that cannot play here */ } finally { MPS.rx = false; }
+}
+// His underbarrel round: its sound, smoke and a copy flying the same way (no hits, no blast: his 'nb' brings that).
+function mpsUbRemote(m, P) {
+  if (typeof UB === 'undefined' || !UB.shots || !Array.isArray(m.d)) return;
+  const d = MPS.w.set(m.d[0], m.d[1], m.d[2]); if (!isFinite(d.x + d.y + d.z) || d.lengthSq() < 0.5) return;
+  d.normalize();
+  ubSnd('fire', P.clone()); muzzleSmoke(P, d, 'shotgun');
+  const mesh = ubTpl(m.e === 'vog' ? 'vog' : 'm433p').clone(); scene.add(mesh);
+  UB.shots.push({ p: P.clone(), v: d.clone().multiplyScalar(clamp(m.kk || 76, 20, 120)), dist: 0, t: 0, m: mesh, armed: false, rest: 0, spin: 0, remote: true });
+  if (UB.shots.length > 6) { const s = UB.shots.shift(); scene.remove(s.m); }
+}
+// Your underbarrel round went off: the other side gets the blast (as a grenade with no copy there: 'nb', the host
+// applies it to his men for you in co-op).
+function mpsUbBoom(P) {
+  if (!MPS || !MPS.on || typeof netLive !== 'function' || !netLive()) return;
+  const r = roomContaining(P.x, P.z, 0.3, P.y) || stream.current; if (!r) return;
+  try { netSendRel({ t: 'nb', id: 'ub' + (++MPS.ub || (MPS.ub = 1)), ty: 'frag', s: r.slot, rk: mpwK(r), o: [+rLX(r, P.x).toFixed(4), +(P.y - r.origin.y).toFixed(4), +rLZ(r, P.z).toFixed(4)] }); } catch (er) { /* link closing */ }
 }
 // Host: the joiner fired. Your men within one room of him hear it as they hear your shots (enemiesHear), from his side.
 function netRemoteHear(r, o) {
@@ -19616,7 +19710,8 @@ function toggleGunLight(g, it = null) {
   if (!g || !g.light) return false;
   if (RAIL.on && g.lights && g.lights.length) return railToggleLight(g, it);   // step 112: its own switch, or all of them
   g.light.on = !g.light.on; setLens(g.light);
-  if (!btnSfx(g.light.stock ? 'stock' : 'light')) sfx('selector');   // step 101: the tail cap / the Glock's own paddle
+  if (!btnSfx(g.light.stock ? 'stock' : 'light')) sfx('selector');
+  mpsTx('btn', g.light.stock ? 'stock' : 'light');                 // MPSFX   // step 101: the tail cap / the Glock's own paddle
   updateLightMount(); if (typeof syncButtons === 'function') syncButtons();
   return true;
 }
@@ -19771,6 +19866,7 @@ function nadePullPin(it, vel = null) {
   nadeFly(it.pinG, vel, 10);
   for (const h of p.holders) pulse(h, 0.4, 25);
   nadeArmSfx(it, 'pin');                                          // step 115
+  if (p.holders.length) mpsTx('pin', '', 1, p.root.getWorldPosition(_nv));   // MPSFX: your pin, not a man's
 }
 // The spoon flies (pin already out): the fuse is lit.
 function nadeSpoon(it) {
@@ -21374,6 +21470,7 @@ function dnadeRelease() {
   _nd.d.addScaledVector(playerState.vel, 0.8);
   dropItem(p, _nd.d);
   nadeSwingSfx(_nd.o, D.lob ? CONFIG.nade.lob : CONFIG.nade.throw);   // step 115
+  mpsTx('swing', '', D.lob ? CONFIG.nade.lob : CONFIG.nade.throw, _nd.o); mpsTx('spoon', '', 1, _nd.o);   // MPSFX
   nadeSpoon(it);
   netDropTx(p, _nd.d);                                  // multiplayer: the other player sees it fly and go off
 }
@@ -21407,6 +21504,7 @@ function dnadeUpdate(dt) {
     camera.getWorldQuaternion(_nq);
     nadeFly(M.pin, _nv.set(0.7, -0.4, -0.3).applyQuaternion(_nq), 9, true);
     nadeArmSfx(null, 'pin', M.root.position);                     // step 115
+    mpsTx('pin', '', 1, M.root.position);                          // MPSFX
   }
   if (D.t < D.dur) return;
   switch (D.phase) {
@@ -22722,7 +22820,7 @@ function itemGrab(hand, p) {
   const it = p.item;
   if (HEAT.on && heatBurnGrab(hand, p)) return;                   // step 107: a hot can is not taken
   if (p.netShared) netTakeTx(p);                                   // multiplayer: the other player's copy of it goes
-  if (it.kind === 'wear') clothRec(0.3); else if (it.kind !== 'gun') pickSfx();   // step 99: a hand taking it (dressing: the coat)
+  if (it.kind === 'wear') clothRec(0.3); else if (it.kind !== 'gun') { pickSfx(); mpsTx('pick'); }   // step 99: a hand taking it (dressing: the coat); MPSFX
   if (it.kind === 'att') { if (!hand.ctrl) { wbDeskAtt(p); return; } wbGrabbed(it); }   // step 73
   if (it.kind === 'wear') { wearTake(p); if (hand.ctrl) pulse(hand, 0.4, 30); return; }   // step 77: put it on, it stays in the locker
   if (it.kind === 'kit') { extToggle(p); if (hand.ctrl) pulse(hand, 0.4, 30); return; }   // step 78: extended magazines, the auto sear
@@ -23058,7 +23156,7 @@ function itemRelease(hand, vel) {
   if (!vel) throwVel(hand, it.kind === 'nade' ? 0.3 : p.mass, _tv); else _tv.copy(vel);
   dropItem(p, _tv);
   netDropTx(p, _tv);                                               // multiplayer: a magazine (guns above)
-  if (it.kind === 'nade') nadeSwingSfx(hand.source.getWorldPosition(_wv), _tv.length());   // step 115
+  if (it.kind === 'nade') { nadeSwingSfx(hand.source.getWorldPosition(_wv), _tv.length()); mpsTx('swing', '', _tv.length(), _wv); if (!it.pin) mpsTx('spoon', '', 1, _wv); }   // step 115; MPSFX
 }
 /* ---------------------------------------------------------------------------
  *  GUN FLIP (?gunflip=off = the old release: hand speed only, a random 1 rad/s spin)
@@ -23297,13 +23395,13 @@ function pumpBackEvent(g) {
   ejectChambered(g);
   if (g.tube > 0) { if (!MOD.ammo) g.tube--; g.lifted = true; }
   mechPulse(g.support, 0.6, 24);   // step 87: the forend hits its rear stop
-  sfx('pumpBack');
+  sfx('pumpBack'); mpsGunTx(g, 'pump', 'pumpBack', '', 1);        // MPSFX
 }
 function pumpForwardEvent(g) {
   g.pumpBack = false;
   if (g.lifted) { g.chamber = 'live'; g.lifted = false; }
   mechPulse(g.support, 0.8, 30); mechPulse(g.primary, 0.4, 18);   // step 87: the bolt locks
-  sfx('pumpFwd');
+  sfx('pumpFwd'); mpsGunTx(g, 'pump', 'pumpFwd', '', 1);          // MPSFX
 }
 function cycleSelector(g) {
   if (g.def.cls !== 'smg') return;
@@ -26499,6 +26597,7 @@ function toggleGunLaser(g, ent = null) {
   g.laserOn = !g.laserOn;
   if (g.laserLamp) g.laserLamp.material = g.laserOn ? WM.btnOn : WM.btnOff;   // step 29
   if (!btnSfx('laser')) sfx('selector');                            // step 101: the pressure pad
+  mpsTx('btn', 'laser');                                           // MPSFX
   if (!renderer.xr.isPresenting) toast(`Laser ${g.laserOn ? 'on' : 'off'}`);
   if (typeof syncButtons === 'function') syncButtons();
   return true;
@@ -29138,7 +29237,7 @@ function syrTick(dt) {
     const v = dt > 0 ? _syT.copy(_syP).sub(st.last).length() / dt : 0; st.last.copy(_syP);
     const d = syrTargets(h, _syB);
     if (st.inK < 0) {
-      if (d < SYR.reach && v > SYR.stab) { st.inK = 0; pulse(h, 0.9, 40); sfx('pouch', 0.6); }
+      if (d < SYR.reach && v > SYR.stab) { st.inK = 0; pulse(h, 0.9, 40); sfx('pouch', 0.6); mpsTx('inj'); }
       continue;
     }
     // in: pushed home over SYR.push s; pulled out (> 6 cm from the body) = stop and give what went in
@@ -33133,7 +33232,7 @@ function shdBash() {
     if (Math.hypot(dx, dz) > 1.0) continue;
     door.body.applyImpulse({ x: F.x * 40, y: 0, z: F.z * 40 }, true); door.drive = null; kind = 'door';
   }
-  kickSfx(kind, SHD.v3.copy(P).addScaledVector(F, 0.3), k);
+  kickSfx(kind, SHD.v3.copy(P).addScaledVector(F, 0.3), k); mpsTx('kick', kind, k, SHD.v3);   // MPSFX
   if (SHD.carry !== 'desk') pulse(SHD.carry, 0.9, 70);
   else { SHD.jv.z -= 1.4; NADE.shake = Math.max(NADE.shake, 0.08); }
   enemiesHear(P);
@@ -35831,6 +35930,7 @@ function rfKick(e, door, now) {
   door.kickUntil = performance.now() / 1000 + CONFIG.kick.doorFree; door.kickDir = side; door.rfSide = side;
   _tb.t.set(t.x, t.y, t.z);
   try { kickSfx('door', _tb.t, 0.75); } catch (er) { /* sound off */ }
+  mpsTx('kick', 'door', 0.75, _tb.t);                              // MPSFX: the host's man kicking a door in, heard by the joiner
 }
 function rfHoldDoor(door) {
   if (!door || !door.body || door.holder || Math.abs(door.angle) > 1.25 || !door.rfSide) return;
@@ -36723,7 +36823,7 @@ function narmSide(e, si, s, SN, dt, NH, cr) {
 }
 const NARM_GEO = { m: [0.026, 0.12, 0.07, 0x1d1f1e], n: [0.032, 0.1, 0, 0x4b5232], s: [0.009, 0.15, 0, 0xc8ccd0], a: [0.034, 0.1, 0.034, 0x16181a],
   h: [0.011, 0.07, 0, 0x8e1c16], b: [0.001, 0.001, 0.001, 0], k: [0.06, 0.03, 0.09, 0x3a3d3a], w: [0.07, 0.03, 0.1, 0x262a24], o: [0.1, 0.1, 0.1, 0x8a6c48] };
-if (/[?&]dev\b/.test(QS) && window.__cqcNet) window.__cqcNet.NARM = NARM; window.__cqcNet.narmReal = (d) => narmReal(d); window.__cqcNet.netHeldDesc = (h) => netHeldDesc(h);   // after NARM exists (the net ?dev line runs earlier)
+if (/[?&]dev\b/.test(QS) && window.__cqcNet) window.__cqcNet.NARM = NARM; window.__cqcNet.MPS = MPS; window.__cqcNet.mpsRx = (m) => mpsRx(m); window.__cqcNet.narmReal = (d) => narmReal(d); window.__cqcNet.netHeldDesc = (h) => netHeldDesc(h);   // after NARM exists (the net ?dev line runs earlier)
 function narmProxy(code) {
   if (!NARM.geo) { NARM.geo = {}; NARM.mats = {}; }
   if (!NARM.geo[code]) {
@@ -37317,6 +37417,7 @@ function playerHit(part, dir, E = 1, k = 1) {
   const dmg = (part === 'head' ? C.playerDmg.head : C.playerDmg.body) * clamp(E, 0.2, 1) * k * MENU_FX.dmgK;   // step 11: terminal difficulty / mode
   const fresh = now - playerState.lastHit > 0.05;
   playerState.hp -= dmg;
+  if (fresh) mpsTx('hurt', '', clamp(dmg / 40, 0.45, 1.3));       // MPSFX: he hears you take the round
   playerState.lastHit = now; playerState.hurt = 1;
   loopPlayerHurt(dmg);
   bodyCamLiveHit(dmg);                                           // step 23.3: ...and your live view
@@ -37913,7 +38014,7 @@ function lootDesk() {
   if (!best) return false;
   const mt = lootMagType(best), n = best.loot;
   for (let i = 0; i < n; i++) inv[mt].push(MAG_DEFS[mt].capacity);
-  best.loot = 0; netLootTx(best); panel.dirty = true; sfx('pouch'); pickSfx();   // step 99
+  best.loot = 0; netLootTx(best); panel.dirty = true; sfx('pouch'); pickSfx(); mpsTx('pick');   // step 99; MPSFX
   toast(`Took ${n} ${MAG_DEFS[mt].label}${n > 1 ? 's' : ''} off him`);
   return true;
 }
@@ -45920,6 +46021,7 @@ function hrecPlay(buf, gain, rate, o) {
 }
 // Your gun's handling: ev magOut / magIn / rackBack / rackFwd; synth = the step 87 bake it replaces (and falls back to).
 function gunSfx(g, ev, synth, k = 1) {
+  mpsGunTx(g, 'g', ev, synth, k);                                  // MPSFX: the other player hears your gun's handling
   if (!audio.ctx || audio.ctx.state !== 'running') return;
   const fk = foleyK(synth);
   if (!fk) return;
@@ -46085,6 +46187,7 @@ const BTN_KIND = {
 const HREC_SFX = { pMagIn: 'magIn', pMagOut: 'magOut' };          // bench clicks played by name
 // Your empty gun's trigger. False = no recording (the caller's synth runs).
 function dryFireSfx(g, k = 1) {
+  mpsGunTx(g, 'dry', '', '', k);                                   // MPSFX
   if (!hrecOn() || !audio.ctx || audio.ctx.state !== 'running') return false;
   const fk = foleyK('dry'), n = fk && hrecAny('dry', DRY_REC);
   if (!n) return false;
@@ -46115,6 +46218,7 @@ function btnSfx(kind, pos = null, k = 1) {
 }
 // A fire selector: the AK's lever is a steel clack (a dry-fire click pitched down), the rest a button pitched down.
 function selSfx(g) {
+  mpsGunTx(g, 'sel', '', '', 1);                                   // MPSFX
   if (g && (g.type === 'akm' || g.type === 'akmn') && hrecOn() && audio.ctx && audio.ctx.state === 'running') {
     const fk = foleyK('selector'), n = fk && hrecAny('selAk', DRY_REC);
     if (n) { hrecPlay(HREC.bufs[n], 0.32 * GUN_MIX.handling * HREC.norm[n] * fk * (CONFIG.polish.audio.handlingRec.gain ?? 1), 0.6 * (0.97 + Math.random() * 0.06), { ls: 4, lp: 6000, verb: 0.2 }); return; }
@@ -54458,7 +54562,7 @@ function kickStrike(B, D, s, now) {
       k = clamp(q.mass / 8, 0.4, 1);
     }
   }
-  kickSfx(kind, P, k);
+  kickSfx(kind, P, k); mpsTx('kick', kind, k, P);                  // MPSFX
   for (const h of vrHands) pulse(h, kind === 'door' ? 0.9 : 0.6, kind === 'door' ? 110 : 70);
   if (!renderer.xr.isPresenting && !KICK.auto) NADE.shake = Math.max(NADE.shake, kind === 'door' ? 0.18 : 0.1);   // step 54: a breach never shakes your view
   if (kind !== 'door') enemiesHear(P);
@@ -61786,7 +61890,7 @@ function railToggleLaser(g, e) {
   const L = g.lasers, one = e && L.includes(e) ? e : null, on = one ? !one.it.on : !L.some((q) => q.it.on);
   for (const q of one ? [one] : L) { q.it.on = on; if (q.it.lamp) q.it.lamp.material = on ? WM.btnOn : WM.btnOff; }
   g.laserOn = L.some((q) => q.it.on);
-  if (!btnSfx('laser')) sfx('selector');
+  if (!btnSfx('laser')) sfx('selector'); mpsTx('btn', 'laser');   // MPSFX
   if (!renderer.xr.isPresenting) toast(L.length > 1 ? (one ? `Laser ${L.indexOf(one) + 1} of ${L.length} ${on ? 'on' : 'off'}` : `Lasers ${on ? 'on' : 'off'}`) : `Laser ${on ? 'on' : 'off'}`);
   if (typeof syncButtons === 'function') syncButtons();
   return true;
@@ -65971,6 +66075,7 @@ function ubFire(g) {
   if (!renderer.xr.isPresenting) { look.pitch = clamp(look.pitch + 0.045, -1.45, 1.45); applyLook(); }
   if (g.primary) pulse(g.primary, 1, 70); if (g.support) pulse(g.support, 1, 80);
   ubSnd('fire'); muzzleSmoke(o, dir, 'shotgun'); enemiesHear(o);
+  mpsTx('ubf', K.round === 'vog' ? 'vog' : 'm433p', 76, o, dir);  // MPSFX: he hears it and sees the round fly (his blast comes as 'nb')
   pool.muzzle.position.copy(o); pool.muzzle.color.setRGB(1, 0.5, 0.2); pool.muzzleI = 8; pool.muzzle.intensity = 8; pool.muzzleT = pool.muzzleT0 = 0.03;
   if (UB.shots.length > 6) { const s = UB.shots.shift(); scene.remove(s.m); }
   return true;
@@ -65992,11 +66097,11 @@ function ubShotsTick(dt) {
       const d = UB.v.copy(s.v).divideScalar(s.v.length());
       _ubRay.origin = { x: s.p.x, y: s.p.y, z: s.p.z }; _ubRay.dir = { x: d.x, y: d.y, z: d.z };
       const hit = world.castRayAndGetNormal(_ubRay, L, true, undefined, RAY_GROUPS), toi = hit ? (hit.timeOfImpact ?? hit.toi) : L;
-      const eh = enemyRayTest(s.p, d, toi);
+      const eh = s.remote ? null : enemyRayTest(s.p, d, toi);       // MPSFX: his round (a copy here) never hits men
       if (eh || hit) {
         const t = eh ? eh.t : toi, P = UB.v2.copy(s.p).addScaledVector(d, t);
         s.dist += t;
-        if (s.dist >= 15) { fragBlast(P.addScaledVector(d, -0.04).clone(), false); scene.remove(s.m); S.splice(i, 1); done = true; break; }
+        if (s.dist >= 15) { if (!s.remote) { const BP = P.addScaledVector(d, -0.04).clone(); fragBlast(BP, false); mpsUbBoom(BP); } scene.remove(s.m); S.splice(i, 1); done = true; break; }   // MPSFX: his copy's blast comes from him
         // a dud inside the arming distance: it hits, bounces and lies there
         if (eh) { enemyShot(eh, d.clone(), UB_DUD_D, clamp(s.v.length() / 76, 0.3, 1)); s.v.multiplyScalar(-0.15); }
         else {

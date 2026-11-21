@@ -2837,3 +2837,11 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC: Russia patches removed from the soldiers (update 1.83)
 - The soldier model's "РОССИЯ" flag patches (plate carrier front and back: a small patch mesh; both helmet sides) all read two regions of the Mark_Helmet1 texture. tools-style one-off script (scratchpad depatch.py) painted those regions (x 460-512 / y 322-354 and x 35-70 / y 434-490 of 512) as a plain dark blank loop patch with a lighter stitched edge, in models/enemy-soldier.glb and models/lite/enemy-soldier.glb (GLB rebuilt, nothing else changed). sw.js BUILD bumped so cached copies are re-checked.
 - Checked by headless renders of chest, back and both helmet sides (blank patches, no text).
+
+## CQC multiplayer: the other player's sounds are heard (MPSFX, ?mpsfx=off; update 1.84; two-device check needed)
+- Before, only his shots, footsteps and voice chat reached you. Now each local sound sends a small reliable 'sx' message (at most 30 a second; never re-sent when it is a replayed one: MPS.rx), played at his gun / body / the sent room-local point (mpsWhere, room kind checked):
+  - Gun handling (gunSfx events: magazine out / in, racks, slide release, bolt), dry fire, selector, pump strokes (with a hull out), light / laser buttons: only for a gun held in your hands (not emote copies or his display gun).
+  - Hurt grunt (playerHit), grenade pin / spoon / throw swish (VR and computer), kicks (doors, props, shield bash, a reinforcement's door kick on the host), pickups, syringe stab.
+  - Underbarrel launcher: his shot plays and a visual round flies on your side (no damage); the blast comes as the usual 'nb' frag from his side.
+- His shots now throw brass from his gun on your side (not pump or bolt guns).
+- Works the same on Quest, computer and Xbox (one code path). Checked headless: 13 messages from local handling, 12 recordings started on replay, no game errors.
