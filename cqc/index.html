@@ -1283,7 +1283,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.87</div>
+<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.88</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1718,7 +1718,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.87</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.88</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10452,6 +10452,8 @@ const MERGE3 = { on: !/[?&]merge3=off\b/.test(QS) };                // perf Task
 const PCULL = { on: !/[?&]portalcull=off\b/.test(QS), hid: [], fr: [new THREE.Frustum(), new THREE.Frustum()], nf: 0,
   M: new THREE.Matrix4(), S: new THREE.Matrix4(), v: new THREE.Vector3(), c: new THREE.Vector3(), sph: new THREE.Sphere(), box: new THREE.Box3(),
   inv: new THREE.Matrix4(), stat: { frames: 0, hidden: 0, tested: 0, skipped: 0 } };
+// Shadow maps drawn inside this frame's render (shadows off = never: the needsUpdate flag is never cleared then).
+function pcShadowsNow() { const S = renderer.shadowMap; return !!(S.enabled && (S.autoUpdate || S.needsUpdate)); }
 function pcHasLight(o) { let L = false; o.traverse((q) => { if (q.isLight) L = true; }); return L; }
 function pcAnyCast(o) { let c = false; o.traverse((q) => { if ((q.isMesh || q.isLine || q.isPoints) && q.castShadow) c = true; }); return c; }
 // A room's static parts, spheres in the room group's own frame (rooms move with shiftWorld). Rebuilt when its child count changes.
@@ -10527,7 +10529,7 @@ function portalCullBegin(cam) {
   PCULL.hid.length = 0;
   if (!PCULL.on || !stream.current || !gameStarted) return;
   const cur = stream.current, c = cur.slot, xr = renderer.xr.isPresenting;
-  const shadowsNow = renderer.shadowMap.needsUpdate;                        // a map redraws inside this draw: keep what casts into it
+  const shadowsNow = pcShadowsNow();                                       // a map redraws inside this draw: keep what casts into it
   let cams;
   if (xr) { const X = renderer.xr.getCamera(); cams = X.cameras && X.cameras.length ? X.cameras : [X]; }
   else { cam.updateMatrixWorld(); cams = PCULL.one || (PCULL.one = [null]); cams[0] = cam; }
@@ -10574,6 +10576,111 @@ function portalCullBegin(cam) {
   PCULL.stat.hidden += PCULL.hid.length;
 }
 function portalCullEnd() { for (const o of PCULL.hid) o.visible = true; PCULL.hid.length = 0; }
+
+/* ---------------------------------------------------------------------------
+ *  PROP LODS (performance pass, Task 5; ?proplod=off). Guns, magazines, parts and other items lying in the world
+ *  (gun locker, bench, the floor; not in a hand, holster, sling or the vise) are drawn from the meshopt LODs the
+ *  men's guns use (30 % / 10 % of the triangles, made in idle time, cached by shape), but only where a level's
+ *  simplification error (meshopt's target error x the part's size x its world scale) projects to at most
+ *  PLOD.px (1) pixel at this distance, field of view and resolution: no visible change. The swap lasts the main
+ *  draw only (put back right after), so everything that measures a mesh (fits, contact clouds, bounds, mirrors,
+ *  scope pictures) and every shadow map redraw always sees the full geometry. Single-material meshes only.
+ * ------------------------------------------------------------------------- */
+const PLOD = { on: !/[?&]proplod=off\b/.test(QS), px: +((QS.match(/[?&]lodpx=([0-9.]+)/) || [])[1] || 1), list: [], c: new THREE.Vector3(), p: new THREE.Vector3(), sc: new THREE.Vector3(), box: new THREE.Box3(),
+  stat: { frames: 0, swaps: 0, trisSaved: 0 } };
+// Prop LOD geometry: meshopt's attribute-aware simplifier (normals and UVs count toward the error, so shading and
+// texturing stay put, not only the outline), two levels (~50 % / ~25 % of the triangles) under an error cap; each level
+// keeps the error it really reached, in metres (lods.err), for the pixel test. Made in idle time, cached per geometry.
+const PLODG = { map: new WeakMap(), q: [], s: new Set(), busy: false, done: 0, k: [0.5, 0.25], cap: [0.0035, 0.008], wN: 0.5, wUV: 1.5 };
+function plodGeo(g) {
+  if (PLODG.map.has(g)) return PLODG.map.get(g);
+  if (!PLODG.s.has(g)) { PLODG.s.add(g); PLODG.q.push(g); plodQRun(); }
+  return undefined;
+}
+function plodQRun() {
+  if (PLODG.busy || !PLODG.q.length) return;
+  PLODG.busy = true;
+  const later = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 400 }) : setTimeout(f, 30));
+  const step = () => {
+    const g = PLODG.q.shift();
+    if (g) { let r = null; try { r = plodGeo0(g); } catch (e) { r = null; } PLODG.map.set(g, r); PLODG.s.delete(g); }
+    if (PLODG.q.length) later(step); else { PLODG.busy = false; PLODG.done++; }
+  };
+  later(step);
+}
+function plodGeo0(g) {
+  const MS = ENEMY_LOD.MS, p0 = g.attributes && g.attributes.position;
+  if (!MS || !MS.simplifyWithAttributes || !p0 || p0.isInterleavedBufferAttribute || g.morphAttributes.position) return null;
+  let src = g;
+  if (!g.index) { if (p0.count < 1800) return null; try { src = mergeVertices(g); } catch (e) { return null; } }   // welded: only vertices equal in every attribute join, so hard edges and UV seams stay
+  const pos = src.attributes.position, nrm = src.attributes.normal, uv = src.attributes.uv;
+  if (!src.index || pos.isInterleavedBufferAttribute || !(pos.array instanceof Float32Array) || pos.itemSize !== 3 || src.index.count < 1200) return null;
+  if (!nrm || nrm.isInterleavedBufferAttribute || nrm.itemSize !== 3 || (uv && (uv.isInterleavedBufferAttribute || uv.itemSize !== 2))) return null;
+  const n = pos.count, st = uv ? 5 : 3, A = new Float32Array(n * st);
+  for (let i = 0; i < n; i++) { A[i * st] = nrm.getX(i); A[i * st + 1] = nrm.getY(i); A[i * st + 2] = nrm.getZ(i); if (uv) { A[i * st + 3] = uv.getX(i); A[i * st + 4] = uv.getY(i); } }
+  const W = uv ? [PLODG.wN, PLODG.wN, PLODG.wN, PLODG.wUV, PLODG.wUV] : [PLODG.wN, PLODG.wN, PLODG.wN];
+  const idx = src.index.array instanceof Uint32Array ? src.index.array : new Uint32Array(src.index.array), N = idx.length;
+  const scale = MS.getScale ? MS.getScale(pos.array, 3) : 1;
+  const lods = [g], err = [0];
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  if (!g.boundingBox) g.computeBoundingBox();
+  for (let l = 0; l < 2; l++) {
+    const [out, e] = MS.simplifyWithAttributes(idx, pos.array, 3, A, st, W, null, Math.max(3, Math.floor(N * PLODG.k[l] / 3) * 3), PLODG.cap[l], []);
+    const prevN = l ? lods[l].index.count : N;
+    if (out.length >= prevN * 0.9) break;                            // no real saving: stop here
+    const lg = new THREE.BufferGeometry();
+    for (const k of Object.keys(src.attributes)) lg.setAttribute(k, src.attributes[k]);
+    lg.setIndex(new THREE.BufferAttribute(n > 65535 ? out : new Uint16Array(out), 1));
+    lg.boundingSphere = g.boundingSphere; lg.boundingBox = g.boundingBox;
+    lods.push(lg); err.push(e * scale);
+  }
+  if (lods.length < 2) return null;
+  lods.err = err;
+  return lods;
+}
+function plodMeshes(p) {                                            // [mesh, lods | null, extent] for every plain mesh under the prop; refreshed every 3 s (parts come and go)
+  const now = performance.now();
+  if (p._plT && now - p._plT < 3000 && p._plQ === PLODG.done) return p._plM;
+  p._plT = now; p._plQ = PLODG.done;
+  const L = p._plM || (p._plM = []); L.length = 0;
+  p.root.traverse((o) => {
+    if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || Array.isArray(o.material) || !o.geometry || (o.geometry.groups && o.geometry.groups.length > 1)) return;
+    const g = o.userData._plFull || o.geometry;
+    const lods = plodGeo(g);                                         // undefined = being made in idle time
+    if (!lods) return;
+    L.push([o, lods, 0, g]);
+  });
+  return L;
+}
+function propLodBegin(cam) {
+  PLOD.list.length = 0;
+  if (!PLOD.on || !ENEMY_LOD.MS || !gameStarted || pcShadowsNow()) return;   // a shadow map redraws inside this draw: full detail for it
+  const xr = renderer.xr.isPresenting;
+  let H, tanH;
+  if (xr) { const X = renderer.xr.getCamera(); PLOD.c.setFromMatrixPosition(X.matrixWorld); H = 2000; tanH = 1.15; }   // headset eye: ~2000 px over ~98 deg
+  else { cam.updateMatrixWorld(); PLOD.c.setFromMatrixPosition(cam.matrixWorld); H = renderer.domElement.height || 1080; tanH = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) / (cam.zoom || 1); }
+  const kpx = H / (2 * tanH);
+  PLOD.stat.frames++;
+  for (const p of props) {
+    const it = p.item;
+    if (!it || it.kind === 'wear' || p.holders.length || it.slot || !p.root.visible || p.removing) continue;
+    if (typeof WB !== 'undefined' && WB.gun && WB.gun.prop === p) continue;   // in the vise: you are working on it
+    PLOD.p.setFromMatrixPosition(p.root.matrixWorld);
+    const d = PLOD.p.distanceTo(PLOD.c) - 0.5;                       // its nearest part (guns are under a metre long)
+    if (d < 0.8) continue;
+    for (const [o, lods, ext, g] of plodMeshes(p)) {
+      if (!o.visible || o.geometry !== g) continue;
+      o.matrixWorld.decompose(PLOD.p, _plQ, PLOD.sc);
+      const k = Math.max(PLOD.sc.x, PLOD.sc.y, PLOD.sc.z) * kpx / d;  // pixels per metre of error at this distance
+      let lv = 0; for (let l = lods.length - 1; l > 0; l--) if (lods.err[l] * k <= PLOD.px) { lv = l; break; }
+      if (!lv) continue;
+      o.userData._plFull = g; o.geometry = lods[lv]; PLOD.list.push(o);
+      PLOD.stat.swaps++;
+    }
+  }
+}
+const _plQ = new THREE.Quaternion();
+function propLodEnd() { for (const o of PLOD.list) { o.geometry = o.userData._plFull; o.userData._plFull = null; } PLOD.list.length = 0; }
 
 /* ---------------------------------------------------------------------------
  *  LIGHT POOL. The light count is fixed at boot and never changes: adding or
@@ -55169,6 +55276,7 @@ function tick(timeMs) {
   eyeAdaptPre(dt);       // step 96: eye adaptation (computer, outside body cam mode)
   nvgPre();              // step 118: night vision down: the tube's tone map and gain for this frame's draw
   portalCullBegin(camera);   // performance pass, Task 2: other rooms' parts not seen through the doorway sit out this draw
+  propLodBegin(camera);      // performance pass, Task 5: items lying in the world drawn from their LODs where the error is under a pixel
   try {
   if (renderer.xr.isPresenting || !postEnabled || BOOST.on || !composer) {   // step 12: boost bypasses the post chain
     renderer.render(scene, camera);
@@ -55177,7 +55285,7 @@ function tick(timeMs) {
     filmPass.uniforms.uTime.value = t;
     composer.render(dt);
   }
-  } finally { portalCullEnd(); }
+  } finally { propLodEnd(); portalCullEnd(); }
   vmRender();            // step 82: the viewmodel over the finished frame
   dazzleRender();        // step 110: glare over everything (computer; the headset draws it in the scene)
   nvgRender();           // step 118: the tubes over the finished frame (computer; the headset draws them in the scene)
@@ -63669,7 +63777,7 @@ function efbTick(e, dt, now) {
 if (/[?&]dev\b/.test(QS)) window.__cqcFallback = { EFB, efbPass, efbTick, efbSpot, efbBlind, efbEnd };
 if (window.__cqcDev) Object.assign(window.__cqcDev, { NBODY, netBodyTick, netBodyAt, HCOL, hcolMen, hcolPush, hcolFree, hcolPushOne, hcolPushPred, handClipWorld, CLIP, PUSH, propByCollider, getRapier: () => RAPIER });   // player and hand collisions
 if (/[?&]dev\b/.test(QS)) window.__cqcReinf = { RF, TB, IDLE, SPAWNCHK, rfOnKill, rfTick, rfSpawn, rfDoor, rfMove, tbBrain, tbStuck, idleTick, spotBad, spotClear, enemySpawnSpot, enemiesUpdate, enemyThink, enemyMove, enemyPose, enemySees, clearLine, findPath, navGrid, navFree, coverPoints, loopPlan, roomMem, loop, threatNow, headWorld, rig, stream, ENEMY, loopEnemyDied, enemyShot, wnow, propBoxes, navDoorStamp, doors, updateStreaming, playerState, NIGHT, MENU, enemyDie, aiNoise, enemiesHear, roomCanSense, colliders, insideRoom, props, MOD, renderer, scene, camera, updateDoorsPre, updateDoorsPost, stepPhysics, rebuildWalk, threatLocal, enemyFace, started: () => gameStarted, startGame };   // reinforcements / tactical body / spawn / unstick tests
-if (/[?&]dev\b/.test(QS)) window.__cqcPerf = { PCULL, portalCullBegin, portalCullEnd, PCW, pcWarm, VM, tick, tickSafe, PROF, HITCH, profBegin, profMark, renderer, scene, camera, BAKE_T, bakeShot, bakeFoley, bakeLocal, bakeWorkerSource, SHOT_DEFS, baked, audio };   // optimisation pass 3: measuring
+if (/[?&]dev\b/.test(QS)) window.__cqcPerf = { PLODG, plodGeo0, PLOD, propLodBegin, propLodEnd, plodMeshes, PCULL, portalCullBegin, portalCullEnd, PCW, pcWarm, VM, tick, tickSafe, PROF, HITCH, profBegin, profMark, renderer, scene, camera, BAKE_T, bakeShot, bakeFoley, bakeLocal, bakeWorkerSource, SHOT_DEFS, baked, audio };   // optimisation pass 3: measuring
 
 if (window.__cqcDev) Object.assign(window.__cqcDev, { netNadeOf, netPupNade, netPupVox, netFinOf, voxDyingPlay, VOX, paintGroups, paintRefresh, netEnTx });   // multiplayer: finishes, throw arm, voices
 if (window.__cqcDev) Object.assign(window.__cqcDev, { MOD, playerState, playerHit, deskToggleGrab, deskThrow, createNade, respawnPlayer, surrStart, surrDetain, NADE, dnadeStart, dnadeRelease, wnow, SNDQ });   // tests

@@ -101,7 +101,7 @@ function pageSetup() {
   const cleanup = () => { try { srv.kill(); } catch (e) { /* gone */ } };
   process.on('exit', cleanup);
   await sleep(800);
-  const url = `http://127.0.0.1:${port}/cqc/index.html?dev${QFLAGS}`;
+  const url = `http://127.0.0.1:${port}/cqc/index.html?dev${QFLAGS}${arg('x', '') || ''}`;
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--enable-precise-memory-info'] });
   const ctx = await browser.newContext({ viewport: { width: SIZE[0], height: SIZE[1] }, deviceScaleFactor: 1, serviceWorkers: 'block' });   // every byte from the server (a cached run would hide the download)
@@ -197,6 +197,27 @@ function pageSetup() {
     }
     res.portal = pv;
     for (const v of pv) console.log('[profile] portal', JSON.stringify(v));
+  }
+  // ---------------------------------------------------------------- prop LODs: the same frame drawn with and without them
+  if (safe) {
+    if (process.env.LODIMG) await page.evaluate(() => { window.__LODIMG = true; });
+    await page.evaluate(async () => { const H = window.__PF; const t0 = performance.now(); while (performance.now() - t0 < 25000) { H.frame(false); await new Promise((q) => setTimeout(q, 20)); } });   // LODs are made in idle time
+    const lv = [];
+    for (const [lx, lz, yw] of [[0, 0.8, 0], [0, 0.8, Math.PI / 2], [0, 0.8, Math.PI], [0, 0.8, -Math.PI / 2], [-2.5, 0, -Math.PI / 2], [1.5, -1, -1.2]]) {
+      lv.push(await page.evaluate(([slot, lx, lz, yw]) => {
+        const D = window.__cqcDev, P = window.__cqcPerf, H = window.__PF, R = D.renderer, r = D.stream.rooms.get(slot);
+        H.place(r, lx, lz, yw); for (let i = 0; i < 3; i++) H.frame(false);
+        H.real = true; const cam = D.camera, gl = R.getContext(), W = gl.drawingBufferWidth, Hh = gl.drawingBufferHeight;
+        const read = () => { const b = new Uint8Array(W * Hh * 4); gl.readPixels(0, 0, W, Hh, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; };
+        R.info.reset(); P.propLodBegin(cam); const sw = P.PLOD.list.length; R.render(D.scene, cam); const a = read(), ta = R.info.render.triangles; P.propLodEnd();
+        R.info.reset(); R.render(D.scene, cam); const b = read(), tb = R.info.render.triangles;
+        let diff = 0, maxd = 0; for (let i = 0; i < a.length; i += 4) { const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])); if (d > 2) diff++; if (d > maxd) maxd = d; }
+        return { lx, lz, yaw: +yw.toFixed(2), swapped: sw, trisOn: ta, trisOff: tb, diffPx: diff, maxDiff: maxd, px: W * Hh, img: window.__LODIMG ? { W, H: Hh, a: Array.from(a), b: Array.from(b) } : undefined };
+      }, [safe.slot, lx, lz, yw]));
+    }
+    res.lod = lv;
+    if (process.env.LODIMG) fs.writeFileSync(process.env.LODIMG, JSON.stringify(lv.map((v) => v.img)));
+    for (const v of lv) { delete v.img; console.log('[profile] lod', JSON.stringify(v)); }
   }
   // ---------------------------------------------------------------- CPU (drawing stubbed), in the combat room with men
   const cpuRun = async (label) => {
