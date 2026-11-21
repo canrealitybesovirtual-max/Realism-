@@ -1283,7 +1283,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.89</div>
+<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.90</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1718,7 +1718,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.89</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.90</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -20108,8 +20108,21 @@ function buildNadeModel(type) {
   root.add(spoon, pin);
   return { root, spoon, pin };
 }
+// Perf Task 7 (?nadepool=off): one grenade model per type, built from its specs once and cloned per grenade (meshes
+// share geometry and materials, as before only per object; nothing changes them per grenade, removeProp frees no
+// geometry). A throw used to build ~25 rounded / turned parts (~85 ms on a computer, more on Quest).
+const NADE_TPL = { on: !/[?&]nadepool=off\b/.test(QS), m: new Map() };
+function nadeModel(type) {
+  if (!NADE_TPL.on) return buildNadeModel(type);
+  let T = NADE_TPL.m.get(type);
+  if (!T) { T = buildNadeModel(type); T.spoon.userData.nadeRole = 'spoon'; T.pin.userData.nadeRole = 'pin'; NADE_TPL.m.set(type, T); }
+  const root = T.root.clone(); let spoon = null, pin = null;
+  for (const c of root.children) { if (c.userData.nadeRole === 'spoon') spoon = c; else if (c.userData.nadeRole === 'pin') pin = c; }
+  if (!spoon || !pin) return buildNadeModel(type);
+  return { root, spoon, pin };
+}
 function createNade(type) {
-  const D = NADE_DEFS[type], m = buildNadeModel(type);
+  const D = NADE_DEFS[type], m = nadeModel(type);
   if (GUNPHYS.contact) contactCloud('nade:' + type, m.root, null);   // step 26.1
   const it = { kind: 'nade', type, label: D.label, pin: true, spoon: true, armed: false, fuseT: 0, pinG: m.pin, spoonG: m.spoon, gone: false };
   return makeItem(m.root, it, { mass: D.mass, half: D.half, center: new THREE.Vector3(...D.center), restitution: 0.22, friction: 0.75, capsule: D.cap });
@@ -21809,7 +21822,7 @@ function dnadeHand(dt) {
   const D = DNADE;
   if (!D.active || !HANDS.ready || (D.phase === 'recover' && D.t > D.dur * 0.7)) return false;
   const L = HANDS.list[1]; if (!L) return false;
-  if (HSEAT.on && GUNPHYS.contact && !CONTACT.clouds.get('nade:' + D.type)) contactCloud('nade:' + D.type, buildNadeModel(D.type).root, null);   // HSEAT: its surface (made once)
+  if (HSEAT.on && GUNPHYS.contact && !CONTACT.clouds.get('nade:' + D.type)) contactCloud('nade:' + D.type, nadeModel(D.type).root, null);   // HSEAT: its surface (made once)
   const hp = holdPose({ kind: 'nade', type: D.type });
   _dnM.compose(D.P, D.Q, _dnS).multiply(_dnM2.compose(hp.p, hp.q, _dnS).invert()).multiply(L.grips.pistol.m).decompose(HD_hP, HD_hQ, HD_hv);
   if (D.phase === 'recover' || (D.phase === 'swing' && D.t > D.dur * 0.6)) poseCurl(L, 0.12, HPOSE.thumbRest);
@@ -21952,12 +21965,12 @@ function nadeKit() {
       : new THREE.MeshBasicMaterial({ map: dotTex, color: new THREE.Color(2.6 * gn, 0.22 * gn, 0.12 * gn), transparent: true, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending, fog: false }); }
   // Chest pouches (VR) and the computer throw: stand-in grenades, no physics.
   for (const type of ['frag', 'flash', 'smoke']) {
-    const P = { pos: new THREE.Vector3(), q: new THREE.Quaternion(), ok: false, model: buildNadeModel(type) };
+    const P = { pos: new THREE.Vector3(), q: new THREE.Quaternion(), ok: false, model: nadeModel(type) };
     P.model.root.traverse((o) => { if (o.isMesh) o.castShadow = false; });
     P.model.root.visible = false;
     scene.add(P.model.root);
     NADE.pouch[type] = P;
-    const T = buildNadeModel(type);
+    const T = nadeModel(type);
     T.root.traverse((o) => { if (o.isMesh) o.castShadow = false; });
     T.root.visible = false;
     scene.add(T.root);
@@ -63673,7 +63686,7 @@ function enadeRun(e, dt, now) {
 function enadeVis(type) {
   const pool = ENADE.vis[type];
   let v = pool.find((x) => !x.used);
-  if (!v) { const m = buildNadeModel(type); m.root.traverse((o) => { if (o.isMesh) o.castShadow = false; }); v = { root: m.root, used: false }; pool.push(v); }
+  if (!v) { const m = nadeModel(type); m.root.traverse((o) => { if (o.isMesh) o.castShadow = false; }); v = { root: m.root, used: false }; pool.push(v); }
   v.used = true; if (!v.root.parent) scene.add(v.root); v.root.visible = false;
   return v;
 }
@@ -64256,7 +64269,7 @@ const EMO_KICK_DUR = EMO_KICK[EMO_KICK.length - 1][0];
 // The look-alike in his hand (made once), its pin flies off at the pull.
 function emoNadeLook(R) {                                         // one per state (his soldier, your own 3p body)
   if (R.nlk) return R.nlk;
-  try { const m = buildNadeModel('frag'); m.root.traverse((o) => { if (o.isMesh) o.castShadow = false; }); m.root.visible = false; scene.add(m.root); R.nlk = m; } catch (e) { R.nlk = null; }
+  try { const m = nadeModel('frag'); m.root.traverse((o) => { if (o.isMesh) o.castShadow = false; }); m.root.visible = false; scene.add(m.root); R.nlk = m; } catch (e) { R.nlk = null; }
   return R.nlk;
 }
 function emoKickStart(e, R) { R.P = {}; R.stage = 0; R.hand = R.hand || { R: new THREE.Vector3(), L: new THREE.Vector3(), w: 0 }; const m = emoNadeLook(R); if (m) { m.pin.visible = true; m.spoon.visible = true; } }
