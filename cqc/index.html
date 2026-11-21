@@ -1283,7 +1283,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.86</div>
+<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.87</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1718,7 +1718,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.86</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.87</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -9045,10 +9045,21 @@ function* roomBuilder(room) {
   }
 
   rwBuild(room, [back, front, left, right], bandMeshes);         // BREAKABLE ROOM WALLS: masks on the shell, the cavities behind
+  if (!room.rw && MERGE3.on) {                                     // perf Task 3: no breakable walls here (they keep a mask per wall): the four walls are one mesh, the four bands one
+    const join = (list, mat, cast) => {
+      if (list.some((m) => !m || m.material !== mat)) return;
+      const parts = list.map((m) => { m.updateMatrix(); return m.geometry.clone().applyMatrix4(m.matrix); });
+      const one = merged(parts, mat, cast); own(one.geometry);
+      for (const m of list) g.remove(m);
+      g.add(one);
+    };
+    join([back, front, left, right], RM.wall, true);
+    join(bandMeshes, RM.lower, false);
+  }
 
   // --- Vinyl cove base, split around each doorway ---
   const bh = 0.1, bt = 0.012;
-  const base = (len, x, z, ry) => { if (len > 0.05) put(g, mesh(own(rbox(len, bh, bt, 0.004)), M.vinyl, false, true), x, bh / 2, z, ry); };
+  const base = (len, x, z, ry) => { if (len > 0.05) { const gq = rbox(len, bh, bt, 0.004); bGeo(gq, M.vinyl, x, bh / 2, z, 0, ry, 0, 1, 1, 1, false); gq.dispose(); } };   // perf Task 3: in the static batch (one draw with the chair rail, was 6-7)
   const along = (z, doorX) => {
     if (doorX === null) { base(w, 0, z, 0); return; }
     const x0 = doorX - D.width / 2 - 0.06, x1 = doorX + D.width / 2 + 0.06;
@@ -10437,6 +10448,7 @@ function updateVisibility() {
  *  frame unless it casts no shadow, and every room when the camera stands in a doorway, a corner of the opening
  *  is behind the camera, or a hole was shot through a wall between the rooms (rwThru).
  * ------------------------------------------------------------------------- */
+const MERGE3 = { on: !/[?&]merge3=off\b/.test(QS) };                // perf Task 3: static meshes sharing a material merged (walls, bands, cove base, bench trays)
 const PCULL = { on: !/[?&]portalcull=off\b/.test(QS), hid: [], fr: [new THREE.Frustum(), new THREE.Frustum()], nf: 0,
   M: new THREE.Matrix4(), S: new THREE.Matrix4(), v: new THREE.Vector3(), c: new THREE.Vector3(), sph: new THREE.Sphere(), box: new THREE.Box3(),
   inv: new THREE.Matrix4(), stat: { frames: 0, hidden: 0, tested: 0, skipped: 0 } };
@@ -27207,6 +27219,7 @@ function trayAtHome(p) {
 }
 function trayDrop(e) {
   for (const o of [e.m, e.lab]) if (o && o.parent) o.parent.remove(o);
+  if (e.m && e.m.geometry) e.m.geometry.dispose();                 // perf Task 3: freed (was kept until the room unloaded)
   for (const h of e.cols) { const c = world.getCollider(h); if (c) world.removeCollider(c, false); colliderInfo.delete(h); const i = e.room.colliderHandles.indexOf(h); if (i >= 0) e.room.colliderHandles.splice(i, 1); }
 }
 function wbTrays(room) {
@@ -27222,7 +27235,8 @@ function wbTrays0(room) {
   }
   const { rects, heads } = wbLayout(room);
   for (const p of WB.atts) if (p.item.tableSpot && trayAtHome(p)) { wbHomePose(p, room, _wbP, _wbQ); if (p.root.position.distanceTo(_wbP) > 0.0005 || p.root.quaternion.angleTo(_wbQ) > 0.002) wbHome(p, room); }   // parts follow their spots
-  for (const [t, e] of TRAY.items) if (!rects.has(t)) { trayDrop(e); TRAY.items.delete(t); }
+  let trayDirty = !room.trayMerged;
+  for (const [t, e] of TRAY.items) if (!rects.has(t)) { trayDrop(e); TRAY.items.delete(t); trayDirty = true; }
   const y0 = TRAY.y0, labD = TRAY.labD;
   for (const [t, R] of rects) {
     const w = R[1] - R[0], d = R[3] - R[2] - labD, x = (R[0] + R[1]) / 2, z = (R[2] + labD + R[3]) / 2;
@@ -27230,7 +27244,7 @@ function wbTrays0(room) {
     if (old && old.key === key) continue;
     if (old) trayDrop(old);
     const e = { key, room, cols: [], m: mesh(trayGeo(w, d), TRAY.mat, false, true), lab: null };
-    e.m.position.set(x, y0, z); room.group.add(e.m);
+    e.m.position.set(x, y0, z); if (MERGE3.on) trayDirty = true; else room.group.add(e.m);   // perf Task 3: the bins are drawn as one merged mesh (below)
     const G = WB_GROUPS.find((q) => q.k === wbKindOf(t)), lw = w - 0.004, lh = labD - 0.006;
     e.lab = mesh(new THREE.PlaneGeometry(lw, lh), trayLabel(trayName(t), G && G.col, lw, lh), false, true);
     e.lab.rotation.set(-Math.PI / 2, 0, Math.PI);                     // flat on the bench in front of the bin, read from your side (-z)
@@ -27242,6 +27256,11 @@ function wbTrays0(room) {
       room.colliderHandles.push(col.handle); e.cols.push(col.handle);
     }
     TRAY.items.set(t, e);
+  }
+  if (MERGE3.on && trayDirty) {                                     // perf Task 3: every bin of this room in one draw (was one each, 24+)
+    if (room.trayMerged) { room.group.remove(room.trayMerged); room.trayMerged.geometry.dispose(); room.trayMerged = null; }
+    const parts = []; for (const e of TRAY.items.values()) { e.m.updateMatrix(); parts.push(e.m.geometry.clone().applyMatrix4(e.m.matrix)); }
+    if (parts.length) { room.trayMerged = merged(parts, TRAY.mat, false); room.ownGeo.push(room.trayMerged.geometry); room.group.add(room.trayMerged); }
   }
   // group header strips (flat on the mat at the start of each group's first row in a zone)
   const hk = heads.map((h) => `${h.G.k}@${h.x.toFixed(3)},${h.z.toFixed(3)}`).join(';');
