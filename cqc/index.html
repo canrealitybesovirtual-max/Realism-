@@ -1290,7 +1290,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.10</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.11</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1635,6 +1635,7 @@
     <tr><td>Use / throw</td><td>Click: opens or shuts the door the dot is on, presses screens, picks up what the dot is on. Click while holding an object throws it</td></tr>
     <tr><td>Fire / aim</td><td>Click fires. Hold Space (or right mouse) to aim down the sights; while you aim, a click always fires</td></tr>
     <tr><td>Reload / rack</td><td>R reloads (with empty hands: resets loose objects in loaded rooms). V racks the slide, works the bolt or pumps. Shift+V checks the chamber (headset: pull the slide or bolt back a little)</td></tr>
+    <tr><td>Second sight</td><td>Comma while aiming switches to an offset dot (cants the gun) or the red dot on top of the AWM's scope; Period flips a magnifier or flip-up sights. Headset: put your eye behind it</td></tr>
     <tr><td>Fire selector</td><td>X</td></tr>
     <tr><td>Underbarrel</td><td>Grenade launcher (M203 / GP-25, fitted at the GUNSMITH): middle mouse or 6 fires it (empty: loads a round), Shift+R loads. Rounds arm after 15 m. Bayonet fitted: G stabs</td></tr>
     <tr><td>Holster / sling</td><td>1 holsters a pistol at the hip, 2 slings a rifle on the chest. Again to draw</td></tr>
@@ -1769,7 +1770,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.10</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.11</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -56242,12 +56243,16 @@ setInterval(() => {
   } catch (e) { /* fitted at pickup */ }
 }, 2000);
 const PCW = { on: !/[?&]pcwarm=off\b/.test(QS), force: /[?&]pcwarm=on\b/.test(QS), busy: false, done: false, n: 0 };
-async function pcWarm() {
+async function pcWarm(title) {
   if (!PCW.on || PCW.busy || PCW.done || LITE.xbox || IS_TOUCH || !VM.on) return;
-  if (!PCW.force && !renderer.extensions.has('KHR_parallel_shader_compile')) return;
+  if (title && (IS_HEADSET || BOOT.phone)) return;                    // the title: only where the computer view will be used
+  const par = renderer.extensions.has('KHR_parallel_shader_compile');
+  if (!PCW.force && !par && !title) return;
   PCW.busy = true;
-  const idle = () => new Promise((r) => setTimeout(r, 120));
-  const gone = () => renderer.xr.isPresenting || !gameStarted;
+  let cut = false;
+  const idle = () => new Promise((r) => setTimeout(r, title && !gameStarted ? 30 : 120));
+  // after the start a blocking compile would just move the stall: without parallel compile the title pass stops at Start
+  const gone = () => (cut = cut || renderer.xr.isPresenting || (title ? gameStarted && !par && !PCW.force : !gameStarted));
   const comp = async (root) => { try { const p = renderer.compileAsync(root, VM.cam, VM.scene); await Promise.race([p, new Promise((r) => setTimeout(r, 4000))]); PCW.n++; } catch (e) { /* compiles when it shows */ } };
   try {
     vmSetup();
@@ -56274,7 +56279,156 @@ async function pcWarm() {
       if (key && q.item.prop === q && VM.byType[q.item.type]) { try { vmGunFit(q.item, vmKey(q.item)); } catch (e) { /* fitted at pickup */ } await idle(); await idle(); }   // LAG FIX: its arms-view fit (hand bake + solve, ~0.15-0.3 s) now, not at the first pickup
     }
   } catch (e) { console.warn('[pc warm]', e); }
-  PCW.busy = false; PCW.done = true;
+  PCW.busy = false; if (!cut) PCW.done = true;                     // cut short: the start's own call finishes it
+}
+/* TITLE PRELOAD (?titlepre=off): while the title waits for Start, the work that used to land in the first minutes of play is
+ * done in the background: the sound graph and recordings (a suspended AudioContext, resumed by the Start press), the grime and
+ * bounce bakes of the built rooms, every texture's upload (the effect / decal dummies' too), the both-eyes reticle overlays and
+ * scope windows (headset), the scope pictures' shader variants, the grenade sprites, prop LOD geometry, the enemy loadouts
+ * (spawned and removed: skins, gun templates, LODs), the computer view's arms rigs with their shaders and each gun's fit, the
+ * headset's fitted hands. Each step yields to the page; a step that would block a frame stops at Start (the game's own paths
+ * do the rest then). */
+const TPRE = { on: !/[?&]titlepre=off\b/.test(QS), busy: false, log: [], t0: 0, tex: 0, bakeMs: -1 };
+async function titlePreload() {
+  if (!TPRE.on || TPRE.busy || gameStarted) return;
+  TPRE.busy = true; TPRE.t0 = performance.now();
+  const idle = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+  const mark = (k) => TPRE.log.push([k, Math.round(performance.now() - TPRE.t0)]);
+  const par = renderer.extensions.has('KHR_parallel_shader_compile');
+  try {
+    if (!audio.ctx) { try { audioUnlock(); } catch (e) { /* at Start */ } }   // suspended until the Start press resumes it
+    mark('audio'); await idle();
+    tpreBakes();                                                   // its own loop, until the rooms are baked
+    try { for (const m of RETICLE.mats) if (m.uniforms && m.uniforms.uOv) retOvMat(m); } catch (e) { /* made at first aim */ }
+    if (IS_HEADSET) { try { scopeSetup(); for (const D of [SCOPE.awp, AWMA && AWMA.s10, typeof M4A !== 'undefined' && M4A.acog]) if (D && D.mat) swinWinMat(D.mat); } catch (e) { /* made at first look */ } }
+    if (par && SCOPE.rt && SCOPE.cam) { try { pipWarm(SCOPE.rt, SCOPE.cam); } catch (e) { /* warmed at first look */ } }
+    try {
+      for (const m of [NADE.flashMat, NADE.fireMat]) if (m) { const sp = new THREE.Sprite(m); const p = renderer.compileAsync ? renderer.compileAsync(sp, camera, scene) : null; if (p) await Promise.race([p, idle(3000)]); else renderer.compile(sp, camera, scene); }
+    } catch (e) { /* compiles at the first grenade */ }
+    mark('overlays'); await idle();
+    if (!LOWMEM.on) await tpreTextures();
+    mark('textures'); await idle();
+    try { for (const q of props) if (q.root && q.item && !q.removing) q.root.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && o.geometry && !Array.isArray(o.material)) plodGeo(o.geometry); }); } catch (e) { /* made when needed */ }
+    mark('lods');
+    for (let i = 0; i < 12 && RF.warm.length && !gameStarted; i++) {   // the enemy loadouts: spawned and removed out of sight
+      const n = RF.warm.length;
+      try { rfWarm(performance.now() / 1000); } catch (e) { /* later */ }
+      if (RF.warm.length === n) break;                              // no quiet room built yet: the game does it later
+      await idle(80);
+    }
+    mark('enemies'); await idle();
+    if (IS_HEADSET) await tpreVrFits(); else await pcWarm(true);
+    mark('arms');
+    try {                                                          // the safe room's bench, locker, coat rack and kit cards stocked now (entering it at the start did this)
+      let sr = stream.current && stream.current.kind === 'safe' ? stream.current : null;
+      if (!sr) for (const r of stream.rooms.values()) if (r.kind === 'safe' && r.active) { sr = r; break; }
+      if (sr) safeRestock(sr);
+      if (WB.room && WB.room.active) wbTableFill(true);            // bench parts whose kits loaded after the load
+    } catch (e) { /* stocked when you enter */ }
+    tpreProbe();                                                   // the room's own reflections (step 37): their programs compile below, not in the first seconds
+    await tpreStudios();                                           // the class picker's / workshop build view's studio scenes
+    await tpreFinal();                                             // what was made after the load (bench parts, outfits, ...) in both outputs + the post chain's own shaders
+    mark('final');
+  } catch (e) { console.warn('[title preload]', e); }
+  TPRE.busy = false; mark('done');
+}
+// The scene again for both outputs (the post chain's linear target on a computer, the screen / headset) and one hidden frame
+// through the post chain (bloom, SMAA, output, film passes): what the start compiled before (parts and outfits made after
+// the load, the passes' own shaders).
+async function tpreFinal() {
+  if (gameStarted) return;
+  const ps = [], rt0 = renderer.getRenderTarget();
+  try {
+    if (composer) { renderer.setRenderTarget(composer.readBuffer); ps.push(renderer.compileAsync(scene, camera)); }
+    renderer.setRenderTarget(null); ps.push(renderer.compileAsync(scene, camera));
+  } catch (e) { /* compiles when shown */ } finally { renderer.setRenderTarget(rt0); }
+  await Promise.race([Promise.all(ps).catch(() => {}), new Promise((r) => setTimeout(r, 20000))]);
+  if (gameStarted || renderer.xr.isPresenting) return;
+  try { if (composer && postEnabled && !BOOST.on) { if (filmPass) filmPass.uniforms.uTime.value = 0; composer.render(1 / 60); } } catch (e) { /* drawn at the start */ }
+}
+// Step 37's capture of the room you start in (6 faces + PMREM), at once: in play it waited for headroom, then changed the
+// room materials' envMap, and those recompiled in the first seconds.
+function tpreProbe() {
+  if (typeof PROBE_ON === 'undefined' || !PROBE_ON || EXTREME.on || renderer.xr.isPresenting) return;
+  const cur = stream.current; if (!cur || cur.probe) return;
+  if (!PROBE.rt) { PROBE.rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType }); PROBE.cam = new THREE.CubeCamera(0.05, 30, PROBE.rt); }
+  headWorld(PROBE.cam.position); PROBE.cam.updateMatrixWorld(true);
+  const prev = renderer.getRenderTarget(), torch = flashlight.intensity;
+  try {
+    flashlight.intensity = 0; probeHide(true);
+    for (let f = 0; f < 6; f++) { renderer.setRenderTarget(PROBE.rt, f); renderer.render(scene, PROBE.cam.children[f]); }
+    cur.probe = pmrem.fromCubemap(PROBE.rt.texture);
+    PROBE.room = cur; PROBE.face = -1; PROBE.enteredAt = 0;
+    probeUse(cur.probe.texture);
+  } catch (e) { console.warn('[title preload] room reflections', e); }
+  finally { probeHide(false); flashlight.intensity = torch; renderer.setRenderTarget(prev); }
+}
+// The class picker's previews (CL) and the workshop BUILD view (BV) draw the guns in their own studio scenes (two lights + an
+// environment), so each gun and part has its own shader variants there: the picker opened at the start compiled ~20.
+async function tpreStudios() {
+  const S = [];
+  try { if (CL.on && WORKSHOP.on) { clStudio(); S.push([CL.scene, CL.cam, null]); } } catch (e) { /* compiled when shown */ }
+  try { if (BV.on) { bvSetup(); if (BV.scene && BV.cam) S.push([BV.scene, BV.cam, BV.rt || null]); } } catch (e) { /* compiled when shown */ }
+  if (!S.length) return;
+  const rt0 = renderer.getRenderTarget(), xrOn = renderer.xr.enabled;
+  let t = performance.now();
+  for (const q of props.slice()) {
+    if (gameStarted) break;
+    if (!q.item || !/^(gun|att|mag)$/.test(q.item.kind) || !q.root || q.removing) continue;
+    try { renderer.xr.enabled = false; for (const [sc, cam, rt] of S) { renderer.setRenderTarget(rt); renderer.compile(q.root, cam, sc); } }
+    catch (e) { /* compiled when shown */ } finally { renderer.setRenderTarget(rt0); renderer.xr.enabled = xrOn; }
+    if (performance.now() - t > 25) { await new Promise((r) => setTimeout(r, 16)); t = performance.now(); }
+  }
+}
+async function tpreBakes() {                                         // grime field + bounce light of every built room
+  const t0 = performance.now();
+  while (!gameStarted && performance.now() - t0 < 120000) {
+    const t = performance.now();
+    while (performance.now() - t < 10) { try { aofTick(); bncTick(); } catch (e) { return; } }
+    if (tpreBakesDone()) { TPRE.bakeMs = Math.round(performance.now() - t0); return; }
+    await new Promise((r) => setTimeout(r, 16));
+  }
+}
+function tpreBakesDone() {
+  if ((AOF.on && (AOF.job || AOF.up)) || (BNC.on && BNC.job)) return false;
+  for (const r of stream.rooms.values()) {
+    if (AOF.on && aofWants(r) && !AOF.done.has(r)) return false;
+    if (BNC.on && BNC.tex && bncWants(r) && !BNC.done.has(r)) return false;
+  }
+  return true;
+}
+async function tpreTextures() {                                      // every texture uploaded now, not in the frame it first shows
+  const PRE = [weaponsPrecompile, enemyPrecompile, polishPrecompile, g90Precompile, nightPrecompile, genPrecompile];   // effect / decal dummies (their textures)
+  const set = new Set();
+  const add = (t) => { if (t && t.isTexture && !t.isRenderTargetTexture && !t.isVideoTexture && t.version > 0) set.add(t); };
+  const fromMat = (m) => {
+    for (const k in m) { const v = m[k]; if (v && v.isTexture) add(v); }
+    if (m.uniforms) for (const k in m.uniforms) { const u = m.uniforms[k]; if (u && u.value && u.value.isTexture) add(u.value); }
+  };
+  const walk = (root) => root.traverse((o) => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m) fromMat(m); });
+  for (const f of PRE) { try { f(true); } catch (e) { /* none */ } }
+  try { walk(scene); if (VM.scene) walk(VM.scene); } catch (e) { /* what was found */ }
+  for (const f of PRE) { try { f(false); } catch (e) { /* none */ } }
+  let t = performance.now();
+  for (const tx of set) {
+    if (gameStarted) break;
+    const P = renderer.properties.get(tx), im = tx.image;
+    if (P.__version === tx.version || !im || im.complete === false) continue;   // uploaded, or not loaded yet
+    try { renderer.initTexture(tx); TPRE.tex++; } catch (e) { /* uploads when drawn */ }
+    if (performance.now() - t > 20) { await new Promise((r) => setTimeout(r, 16)); t = performance.now(); }
+  }
+}
+async function tpreVrFits() {                                        // headset: each gun type's fitted hand made now, not at its first pickup
+  if (!VMH.on) return;
+  const done = new Set();
+  for (const q of props.slice()) {
+    if (gameStarted) break;
+    const g = q.item;
+    if (!g || g.kind !== 'gun' || q.removing || g.prop !== q || !VMH.byType[g.type] || VMH.fits[g.type] !== undefined || done.has(g.type)) continue;
+    done.add(g.type);
+    try { vmhFit(g); warmSoon(q.root); } catch (e) { /* at pickup */ }
+    await new Promise((r) => setTimeout(r, 200));
+  }
 }
 function startGame(mode) {
   if (gameStarted) return;
@@ -58807,6 +58961,17 @@ function swinLensInfo(lens) {
   return U;
 }
 // Each frame for the scope you look through: head = the head centre in the lens's frame. on false = the window off (the disc shows the picture).
+function swinWinMat(mat) {                                         // the both-eyes window's material for this scope (made once, compiled in the background)
+  let wm = mat.userData.swWin;
+  if (!wm) {
+    wm = mat.userData.swWin = new THREE.ShaderMaterial({ uniforms: mat.uniforms, vertexShader: mat.vertexShader, fragmentShader: mat.fragmentShader,
+      defines: { SWIN: '' }, depthTest: false, depthWrite: false, toneMapped: true });
+    wm.userData.ready = false;
+    try { const p = renderer.compileAsync ? renderer.compileAsync(new THREE.Mesh(new THREE.CircleGeometry(1, 8), wm), camera, scene) : null; if (p) p.then(() => { wm.userData.ready = true; }, () => { wm.userData.ready = true; }); else wm.userData.ready = true; }
+    catch (e) { wm.userData.ready = true; }
+  }
+  return wm;
+}
 function swinTick(lens, mat, head, on) {
   const U = mat.uniforms, L = swinLensInfo(lens), c = L.swC, r = L.swR;
   let W = L.swWin;
@@ -58815,14 +58980,7 @@ function swinTick(lens, mat, head, on) {
   if (W && W.userData.mat !== mat) { lens.remove(W); W = L.swWin = null; }
   if (!use) { U.uWin.value = 0; if (W) W.visible = false; return; }
   if (!W) {
-    let wm = mat.userData.swWin;
-    if (!wm) {
-      wm = mat.userData.swWin = new THREE.ShaderMaterial({ uniforms: mat.uniforms, vertexShader: mat.vertexShader, fragmentShader: mat.fragmentShader,
-        defines: { SWIN: '' }, depthTest: false, depthWrite: false, toneMapped: true });
-      wm.userData.ready = false;
-      try { const p = renderer.compileAsync ? renderer.compileAsync(new THREE.Mesh(new THREE.CircleGeometry(1, 8), wm), camera, scene) : null; if (p) p.then(() => { wm.userData.ready = true; }, () => { wm.userData.ready = true; }); else wm.userData.ready = true; }
-      catch (e) { wm.userData.ready = true; }
-    }
+    const wm = swinWinMat(mat);
     W = L.swWin = new THREE.Mesh(new THREE.CircleGeometry(1, 48), wm);
     W.userData.mat = mat; W.renderOrder = 60; W.frustumCulled = false; W.castShadow = W.receiveShadow = false;
     lens.add(W);
@@ -58944,7 +59102,7 @@ function scopeTick(dt) {
   if (S) SCOPE.mag = S.mag;
   const vr = renderer.xr.isPresenting;
   const wasDesk = SCOPE.desk;
-  SCOPE.desk = !vr && !!g && g.ads > 0.92;
+  SCOPE.desk = !vr && !!g && g.ads > 0.92 && !g._o2Z;                // on an offset / top red dot's line: no full-screen scope
   if (SCOPE.desk !== wasDesk || (SCOPE.desk && (SCOPE.deskGun !== g || SCOPE.deskKind !== S.reticle))) scopeDeskView(SCOPE.desk, g);
   if (SCOPE.lit && (!S || SCOPE.lit !== S.mat)) { SCOPE.lit.uniforms.uLit.value = 0; SCOPE.lit.uniforms.uWin.value = 0; SCOPE.lit = null; }   // the scope you put down goes dark
   if (SCOPE.winLens && (!g || SCOPE.winLens !== g.parts.scopeLens)) { const W = SCOPE.winLens.userData.swWin; if (W) W.visible = false; SCOPE.winLens = null; }
@@ -59715,6 +59873,7 @@ function swPrecache(extra) {
     // no longer waits for them); every platform: the files this load used go to the service worker's cache.
     if (LITE.xbox && VM.on) setTimeout(() => { try { vmSetup(); for (const k of new Set(Object.values(VM.byType))) vmLoad(k).catch(() => { /* when needed */ }); } catch (e) { /* when needed */ } }, 300);
     swPrecache();
+    setTimeout(titlePreload, 500);                 // TITLE PRELOAD: the rest of the first-use work while the title waits
     setLoad('Ready', 1);                           // step 39: show 100% for a moment, then the loader goes
     BOOT.done = true; bootSave('ready', 100); bootNote();   // step 40: this start finished; say so if the last one did not
     setTimeout(() => { ui.loader.hidden = true; ui.loader.style.display = 'none'; }, 400);
@@ -59728,7 +59887,7 @@ function swPrecache(extra) {
 })();
 
 /* Studio build: a read-only handle for tests and tooling, only with ?dev in the address. */
-if (/[?&]dev\b/.test(QS)) window.__cqcDev = { AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmMirSync, vmHideGun, vmWait, DOWNED, downedOn, enemyDown, downedUpdate, downedApply, downedNext, limpStart, downedAway, downedSnap, downedSave, downedRestore, downedGoal, downedStep, downedMark, downedSmear, downedPrint, downedLife, RAG_SETTLE_LIMP, UF_ON, GLASS_Q, WET_ON, UF, underfoot, ufBrass, ufKick, ufHis, ufHisPlay, ufGlassAt, ufGlassOn, glassCrunch, glassFloor, glassCanvas, bloodWet, wetSlap, wetPeel, FLOOR_WEAR, floorWearShade, floorWearAttr, floorWearInject, SPLASH, wearWetAt, splashWetAt, splashSnd, splashPrint, splashFoot, splashStep, splashHis, splashShot, splashTick, WALL_WEAR, wallWearShade, wallWearRoom, wallWearAttr, wallWearInject, EYE, eyeLight, eyeAdaptPre, eyeAdaptPost, PROP_WEAR, PW97_KINDS, propWearShade, propWearTag, propWearSync, propWearApply, propWearInject, wbRestock, GL, glBounds, glFit, gunLockerSpawn, gunLockerRestock, safeRestock, wbSpawn, wbFreeze, weaponsEnterRoom, enemyDropType, enemyDropGun, removeProp, itemToWorld, HREC, HREC_SET, HREC_FAM, HREC_LVL, SUP_VAR, baked, gunSfx, hrecPlay, hrecPick, hrecAny, clothRec, pickSfx, PICK_REC, CLOTH_REC, supPlay, supShot, enemyReloadSfx, enemyReloadTick, playBuy, PIST_RATE, PIST_LS, HREC_ALT, DRY_REC, DRY_RESET_REC, MDROP_REC, BTN_REC, BTN_KIND, HREC_SFX, dryFireSfx, dryResetSfx, btnSfx, selSfx, hrecSfx, IMPREC, IMPR, impactSound, impactFx, impactBody, impRecSet, impRecOn, penSound, AMB_BED, ambBedTick, ambBedTarget, ambBedVent, SPAT, WORKSHOP, WALLET, LEVEL, LEVEL_UNLOCK, LEVEL_RANKS, levelOf, levelRank, xpAdd, xpKill, XPPOP, finishLocked, WS_ITEMS, WS_GUNS, walletEarn, walletSpend, wsSelect, wsCat, wsBuySupply, wsBuyItem, wsFit, wsStats, wsRestock, wsPress, wsDraw, wsUpdate, termDeskPress, refillInventory, vmhFit, vmhContacts, vmhGunSurface, vmhSd, vmhShrink, VMH_FIT, VMH_FIT98, HANDLOOK, HAND_DATA, holdPose, GC_WRAP, vmhSurface, attKey, ATT_HOLD, ATT_C0, ATT_POSE, HOLD, wbMakeAtt, itemContact, holdTest: (i, p) => {   // step 98 test: hand i drawn round held prop p (hand root at P, the part at its hold), fingers settled at once
+if (/[?&]dev\b/.test(QS)) window.__cqcDev = { TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmMirSync, vmHideGun, vmWait, DOWNED, downedOn, enemyDown, downedUpdate, downedApply, downedNext, limpStart, downedAway, downedSnap, downedSave, downedRestore, downedGoal, downedStep, downedMark, downedSmear, downedPrint, downedLife, RAG_SETTLE_LIMP, UF_ON, GLASS_Q, WET_ON, UF, underfoot, ufBrass, ufKick, ufHis, ufHisPlay, ufGlassAt, ufGlassOn, glassCrunch, glassFloor, glassCanvas, bloodWet, wetSlap, wetPeel, FLOOR_WEAR, floorWearShade, floorWearAttr, floorWearInject, SPLASH, wearWetAt, splashWetAt, splashSnd, splashPrint, splashFoot, splashStep, splashHis, splashShot, splashTick, WALL_WEAR, wallWearShade, wallWearRoom, wallWearAttr, wallWearInject, EYE, eyeLight, eyeAdaptPre, eyeAdaptPost, PROP_WEAR, PW97_KINDS, propWearShade, propWearTag, propWearSync, propWearApply, propWearInject, wbRestock, GL, glBounds, glFit, gunLockerSpawn, gunLockerRestock, safeRestock, wbSpawn, wbFreeze, weaponsEnterRoom, enemyDropType, enemyDropGun, removeProp, itemToWorld, HREC, HREC_SET, HREC_FAM, HREC_LVL, SUP_VAR, baked, gunSfx, hrecPlay, hrecPick, hrecAny, clothRec, pickSfx, PICK_REC, CLOTH_REC, supPlay, supShot, enemyReloadSfx, enemyReloadTick, playBuy, PIST_RATE, PIST_LS, HREC_ALT, DRY_REC, DRY_RESET_REC, MDROP_REC, BTN_REC, BTN_KIND, HREC_SFX, dryFireSfx, dryResetSfx, btnSfx, selSfx, hrecSfx, IMPREC, IMPR, impactSound, impactFx, impactBody, impRecSet, impRecOn, penSound, AMB_BED, ambBedTick, ambBedTarget, ambBedVent, SPAT, WORKSHOP, WALLET, LEVEL, LEVEL_UNLOCK, LEVEL_RANKS, levelOf, levelRank, xpAdd, xpKill, XPPOP, finishLocked, WS_ITEMS, WS_GUNS, walletEarn, walletSpend, wsSelect, wsCat, wsBuySupply, wsBuyItem, wsFit, wsStats, wsRestock, wsPress, wsDraw, wsUpdate, termDeskPress, refillInventory, vmhFit, vmhContacts, vmhGunSurface, vmhSd, vmhShrink, VMH_FIT, VMH_FIT98, HANDLOOK, HAND_DATA, holdPose, GC_WRAP, vmhSurface, attKey, ATT_HOLD, ATT_C0, ATT_POSE, HOLD, wbMakeAtt, itemContact, holdTest: (i, p) => {   // step 98 test: hand i drawn round held prop p (hand root at P, the part at its hold), fingers settled at once
     const h = HANDS.list[i], it = p.item, one = new THREE.Vector3(1, 1, 1), P = new THREE.Vector3(0, 1.2, 0), Q = new THREE.Quaternion();
     it.blend = 0; if (it.kind === 'att') attHandPose(h, it); else { poseFromGrip(h, h.grips.pistol); setFinger(h, 1, h.grips.pistol.p.middle); }
     const hp = holdPose(it), M = new THREE.Matrix4().compose(P, Q, one).multiply(h.grips.pistol.m.clone().invert()).multiply(new THREE.Matrix4().compose(hp.p, hp.q, one));
@@ -62357,7 +62516,11 @@ function awmTpl(name) {
   else if (name === 'scope') {                                       // the factory 3-25x: the AWP's own scope meshes + its eyepiece picture
     const X = X64.awp;
     for (const o of X.parts.body || []) if (o.g === AWMA.scopeGeo) { const m = new THREE.Mesh(o.g, o.m || gunMat('steel')); m.castShadow = true; m.receiveShadow = true; g.add(m); }
-    for (const o of X.parts.glass || []) { const m = new THREE.Mesh(o.g, o.m || gunMat('steel')); m.renderOrder = 2; g.add(m); }
+    for (const o of X.parts.glass || []) {
+      const top = awmIsTopDot(o), m = new THREE.Mesh(o.g, top ? awmTopDotMat() : (o.m || gunMat('steel')));   // the piggyback dot's pane: see-through glass with a lit dot (it was the model's painted, opaque pane)
+      if (top) { m.name = 'awmTopDot'; m.castShadow = m.receiveShadow = false; }
+      m.renderOrder = 2; g.add(m);
+    }
     if (scopeSetup()) { const m = new THREE.Mesh(new THREE.CircleGeometry(SCOPE.r * 0.97, 48), SCOPE.mat); m.name = 'awmEyepiece'; m.position.set(SCOPE.oc.x, SCOPE.oc.y, SCOPE.oc.z + 0.0015); m.renderOrder = 3; m.castShadow = m.receiveShadow = false; g.add(m); }
   }
   else addSpecParts(g, AWM_SPEC[name]());
@@ -62367,6 +62530,28 @@ function awmTpl(name) {
   }
   g.updateMatrixWorld(true);
   return (AWMA.tpl[name] = g);
+}
+// The 3-25x carries a small red dot on top (its 'Plexiglass' pane, above the scope tube). ?awmdot=off = the model's painted pane.
+function awmIsTopDot(o) {
+  if (/[?&]awmdot=off\b/.test(QS)) return false;
+  if (o.m && o.m.name === 'Plexiglass') return true;
+  if (!o.g.boundingBox) o.g.computeBoundingBox();
+  return (o.g.boundingBox.min.y + o.g.boundingBox.max.y) / 2 > (AWMA.M ? AWMA.M.axis : 0.06) + 0.03;
+}
+function awmTopDotMat() { return AWMA.dotMat || (AWMA.dotMat = g17GlassMat(3)); }   // 3 MOA, the room's brightness (RETICLE), both eyes in VR (RETOV)
+// Its own sight line (o2Sight): the computer's Comma raises your eye onto it while aiming (no scope picture then); in the headset
+// your head behind it moves the zero onto it. The pane looks along the scope (-z), so the dot is at infinity, parallel to the bore.
+function awmTopDotLine(g) {
+  if (!AWMA.dotMat || !g.model || !g.prop) return;
+  let td = null;
+  g.model.traverse((o) => { if (!td && o.name === 'awmTopDot' && o.isMesh) td = o; });
+  if (!td) return;
+  for (let q = td; q && q !== g.model; q = q.parent) if (!q.visible) return;
+  const G = td.geometry; if (!G.boundingBox) G.computeBoundingBox();
+  const lc = G.boundingBox.getCenter(new THREE.Vector3());
+  g.model.updateMatrixWorld(true);
+  const gw = td.localToWorld(lc.clone()), m = g.model.worldToLocal(gw.clone()), r = g.prop.root.worldToLocal(gw.clone());
+  g._o2Off = { sx: m.x, sy: m.y, e: new THREE.Vector3(r.x, r.y, g.wr && g.wr.eye ? g.wr.eye.z : r.z + 0.3), up: true, glass: td, lc };
 }
 // The 10x's description for SCOPE (one for every AWM: the seat is the same): fixed power, the AWP's mil-dot.
 function awmS10Desc() {
@@ -63151,6 +63336,7 @@ function o2Sight(g) {
   if (L.hid) L.hid.userData.o2Hide = false;
   for (const k of Object.keys(L)) delete L[k];
   g._o2Off = null;
+  try { awmTopDotLine(g); } catch (e) { /* no top dot */ }          // the AWM 3-25x's piggyback dot (an offset dot below overrides it)
   const mine = o2On(g); if (!mine.length) return;
   const opt = o2Optics(g), pm = g.def.palm || [0, 0, 0], model = g.model; model.updateMatrixWorld(true);
   const setEye = (x, y, z) => { L.pe = g.wr && g.wr.eye; L.eye = new THREE.Vector3(x - pm[0], y - pm[1], z - pm[2]); g.wr = Object.assign({}, g.wr, { eye: L.eye }); };
@@ -63197,7 +63383,8 @@ function o2Flip(g, quiet) {
 }
 function o2Cant(g) {
   if (!g || !g._o2Off) { toast('No offset sight on this gun'); return; }
-  g._o2Cant = !g._o2Cant; toast(g._o2Cant ? 'Canted: the offset dot' : 'Upright');
+  g._o2Cant = !g._o2Cant;
+  if (g._o2Off.up) toast(g._o2Cant ? 'Aiming with the top red dot' : 'Aiming with the scope'); else toast(g._o2Cant ? 'Canted: the offset dot' : 'Upright');
 }
 function o2Key(code) {
   const g = gunOf(deskHand);
@@ -63218,14 +63405,14 @@ function o2DeskCant(g, t, P, Q) {
   const k = g._o2CantK || 0;
   if (!(k > 0.001) || !g._o2Off || !(t > 0)) return;
   const c = smoothstep(0, 1, k);
-  _o2R.setFromAxisAngle(_o2Z, Math.PI / 4 * c * t);
+  _o2R.setFromAxisAngle(_o2Z, g._o2Off.up ? 0 : Math.PI / 4 * c * t);   // the top dot: no cant, the head just comes up
   _o2E.copy(g.wr.eye).lerp(g._o2Off.e, c).applyQuaternion(_o2R).negate().add(g.wr.eye);
   P.addScaledVector(_o2E, t);
   Q.multiply(_o2R);
 }
 const _o2T = new THREE.Vector3(), _o2H = new THREE.Vector3();
 function o2Tick(dt) {
-  if (!O2.on || !O2.items.length) return;
+  if (!O2.on) return;                                                // (runs without new optics too: the AWM 3-25x's top red dot uses the line switch)
   const now = performance.now() / 1000;
   for (let i = O2.items.length - 1; i >= 0; i--) {
     const p = O2.items[i], it = p.item;
@@ -63242,7 +63429,11 @@ function o2Tick(dt) {
     let want = false;
     if (g._o2Off) {
       if (!vr) { g._o2CantK = clamp((g._o2CantK || 0) + (g._o2Cant ? dt : -dt) / 0.25, 0, 1); want = g._o2CantK > 0.5; }
-      else { const od = o2On(g).find((q) => q.item.o2 === 'odot'); if (od) { eyeMid(_o2H); od.item.glass.worldToLocal(_o2H); want = _o2H.z > 0.02 && Math.hypot(_o2H.x, _o2H.y) < 0.045; } }
+      else {
+        const od = o2On(g).find((q) => q.item.o2 === 'odot');
+        if (od) { eyeMid(_o2H); od.item.glass.worldToLocal(_o2H); want = _o2H.z > 0.02 && Math.hypot(_o2H.x, _o2H.y) < 0.045; }
+        else if (g._o2Off.glass) { const c = g._o2Off.lc; eyeMid(_o2H); g._o2Off.glass.worldToLocal(_o2H); want = _o2H.z - c.z > 0.02 && Math.hypot(_o2H.x - c.x, _o2H.y - c.y) < 0.03; }   // head behind the top dot
+      }
     } else g._o2CantK = 0;
     if (want && !g._o2Z) { g._o2Z = { x: g.sightX || 0, y: g.sightY }; g.sightX = g._o2Off.sx; g.sightY = g._o2Off.sy; }
     else if (!want && g._o2Z) { g.sightX = g._o2Z.x; g.sightY = g._o2Z.y; g._o2Z = null; }
