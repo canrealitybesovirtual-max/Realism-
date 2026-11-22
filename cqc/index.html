@@ -1290,7 +1290,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.03</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.04</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1769,7 +1769,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.03</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.04</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -13159,7 +13159,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyB' && !e.repeat && WB.room && WB.room.active) { headWorld(_wbV); if (WB.open || Math.hypot(_wbV.x - rWX(WB.room, WB.vise.x), _wbV.z - rWZ(WB.room, WB.vise.z)) < 2) { wbToggle(); bBench = true; } }   // step 73 (sweep 2: rWX / rWZ, right in a turned safe room)
   if (e.code === 'KeyE' && !e.repeat) { if (!termDeskPress() && !shdDeskE()) deskToggleGrab(); }   // BALLISTIC SHIELD: E on it carries it   // step 11: E presses the terminal when aimed at it
   if (e.code === 'Digit6' && !e.repeat) ubDeskKey();               // UNDERBARREL: fire the launcher (empty: load it)
-  if (e.code === 'KeyR' && !e.repeat && !(e.shiftKey && ubDeskKey(true))) { if (!deskReload() && !gunOf(deskHand)) props.forEach(resetProp); }   // polish 2: R during a reload never resets the room's objects
+  if (e.code === 'KeyR' && !e.repeat && !(e.shiftKey && ubDeskKey(true))) { if (!deskReload() && !gunOf(deskHand) && !vmagDeskR()) props.forEach(resetProp); }   // VISE MAGAZINES: R at the bench loads the clamped gun   // polish 2: R during a reload never resets the room's objects
   if (e.code === 'KeyV' && !e.repeat) { if (e.shiftKey) deskCheck(); else deskRack(); }   // polish 3: Shift+V = press check
   if (e.code === 'KeyX' && !e.repeat) { const g = gunOf(deskHand); if (g) cycleSelector(g); }
   if ((e.code === 'Comma' || e.code === 'Period') && !e.repeat) o2Key(e.code);   // new optics: cant onto the offset dot / flip the magnifier or the flip-up sights
@@ -17477,6 +17477,7 @@ function deskToggleGrab() {
   if (renderer.xr.isPresenting) return;
   if (emoBusy()) return;                                           // emote gun fix: E never drops or grabs while an emote plays (the camera is behind you)
   if (SURR.on && surrDetainDesk()) { syncButtons(); return; }      // step 117: E on a man who gave up ties his hands
+  if (VMAG.on && vmagDesk()) return;                               // VISE MAGAZINES: a magazine into / out of the clamped gun
   if (deskHand.prop) {
     // Step 22.1: with a gun in your hand, E on a magazine, shell or weapon light picks it up (pouch / rail).
     // Before, E always dropped the gun, so attachments and spares could never be taken with a gun out.
@@ -17505,6 +17506,7 @@ function deskClickInteract() {
   if (emoBusy()) return false;                                     // emote gun fix: a click mid-emote only fires (which ends it); nothing aimed from the camera behind you
   if (renderer.xr.isPresenting) return false;
   if (termDeskPress(true)) return true;                    // terminal or replay wall (safe room: nobody to shoot)
+  if (VMAG.on && vmagDesk()) return true;                  // VISE MAGAZINES
   const gun = gunOf(deskHand);
   if (deskHand.prop && !gun) return false;                 // holding a box or a plank: the click throws it
   if (gun && deskInput.ads) return false;                  // step 89: aimed down the sights, the click is the trigger (a door or a mag in reach used to take it)
@@ -28186,8 +28188,98 @@ function wbToggle(hand = null, gIn = null) {
   if (GFIT.on) try { wbRestock(WB.room); } catch (e) { console.warn('gun fit: table', e); }   // GUN FIT: the table now lays out this gun's parts only
   sfx('pMagIn', 0.8); if (hand) pulse(hand, 0.4, 30);
   wbButtonLook();                                                   // step 88
-  toast(renderer.xr.isPresenting ? `${g.def.label} in the vise. Put parts on it from the table; RELEASE locks them on` : `${g.def.label} in the vise. Click a part on the table to fit it; click it again to take it off; RELEASE (or B) locks them on`, 3200);
+  toast(renderer.xr.isPresenting ? `${g.def.label} in the vise. Put parts on it from the table; RELEASE locks them on` : `${g.def.label} in the vise. Click a part on the table to fit it; click it again to take it off; R loads a magazine, E on it takes it out; RELEASE (or B) locks them on`, 3600);
+  try { if (WORKSHOP.on && WORKSHOP.guns.includes(g.type) && WORKSHOP.sel !== g.type) wsSelect(g.type); } catch (e) { /* no store */ }   // the GUNSMITH screen turns to the clamped gun
   return true;
+}
+// VISE MAGAZINES (?visemag=off): a magazine goes into the gun clamped in the vise and comes out of it.
+// Headset: a held magazine seats as on a held gun (updateHeldItem); a free hand squeezing the magazine under the gun
+// (pistols: the baseplate / drum) strips it into that hand. Computer (magazines live in your pouches there): R at the bench
+// with empty hands loads the fullest magazine of the gun's type from your pouches (a seated one drops on the bench: swap);
+// E / a click with the dot (or the bench zoom cursor) on its magazine takes it out into the pouch.
+const VMAG = { on: !/[?&]visemag=off/.test(QS), reach: 0.05, far: 2.4, ray: new THREE.Raycaster(), hits: [] };
+const _wm4 = new THREE.Matrix4();
+function vmagFits(g, p) { return !!(p && p.item && p.item.kind === 'mag' && g && g.def.magType && g.def.magType === p.item.type); }
+function vmagSeat(g, p, hand) {
+  if (!vmagFits(g, p)) { toast(p && p.item && p.item.kind === 'mag' ? `That magazine does not fit the ${g.def.label}` : 'Hold a magazine'); return true; }
+  if (g.magAnim < 0) return true;                                   // one still going in / out
+  if (g.mag) ejectMag(g, 0.25);                                      // swap: the seated one drops on the bench
+  if (hand) { hand.prop = null; hand.role = null; }
+  p.holders.length = 0; p.item.stripFrom = null;
+  seatMag(g, p, 0);
+  if (hand) pulse(hand, 0.55, 30);
+  return true;
+}
+function vmagTake(g, hand) {
+  if (!g || !g.mag || g.magAnim < 0) return false;
+  stripMag(g, hand);
+  if (g.mag === null && hand === deskHand) syncButtons();
+  return true;
+}
+// distance from a world point to the part of the seated magazine you can hold (below the gun's frame / the pistol's grip)
+const VMAG_L = new THREE.Vector3(), VMAG_C = new THREE.Vector3();
+function vmagDist(g, Pw) {
+  if (!g || !g.mag || g.magAnim < 0) return Infinity;
+  if (g.def.cls === 'pistol' && MPB.on) return mpbDist(g, Pw);
+  const B = magLocalBox(g.mag);
+  if (B.isEmpty()) return Infinity;
+  let top = B.max.y; try { const fb = mpbFrameBot(g); if (Number.isFinite(fb)) top = Math.min(top, fb - 0.008); } catch (e) { /* box top */ }
+  const L = mpbLocal(g, Pw, VMAG_L);
+  if (L.y > top + 0.01) return Infinity;
+  VMAG_C.set(clamp(L.x, B.min.x, B.max.x), clamp(L.y, B.min.y, top), clamp(L.z, B.min.z, B.max.z));
+  return VMAG_C.distanceTo(L);
+}
+function vmagVrGrab(hand, Pw) {
+  if (!VMAG.on || hand.prop || !WB.open || !WB.gun) return false;
+  if (vmagDist(WB.gun, Pw) > VMAG.reach) return false;
+  return vmagTake(WB.gun, hand);
+}
+// computer: the dot on the clamped gun (a hit on its meshes), and whether that hit is its magazine
+function vmagAim() {
+  const g = WB.open && WB.gun;
+  if (!g || g.prop.removing) return null;
+  camera.getWorldPosition(_eye);
+  if (g.prop.root.position.distanceTo(_eye) > VMAG.far) return null;
+  const R = VMAG.ray; R.near = 0; R.far = VMAG.far;
+  camera.getWorldDirection(_look); R.set(_eye, _look);
+  VMAG.hits.length = 0; R.intersectObject(g.prop.root, true, VMAG.hits);
+  let d0 = -1;
+  for (const h of VMAG.hits) {                                        // the magazine counts within 3 cm behind the first surface (a pistol's sits in its grip)
+    if (!h.object.visible) continue;
+    if (d0 < 0) d0 = h.distance; else if (h.distance > d0 + 0.03) break;
+    for (let o = h.object; o && o !== g.prop.root; o = o.parent) if (g.mag && o === g.mag.root) return { g, mag: true };
+  }
+  if (d0 >= 0) return { g, mag: false };
+  if (g.mag) {                                                        // nothing hit: a ray passing within 1.5 cm of the magazine's box (a curved one) still takes it
+    const B = magLocalBox(g.mag);
+    if (!B.isEmpty()) { g.mag.root.updateWorldMatrix(true, false); const rl = R.ray.clone().applyMatrix4(_wm4.copy(g.mag.root.matrixWorld).invert()); if (rl.intersectsBox(B.clone().expandByScalar(0.015))) return { g, mag: true }; }
+  }
+  // a near miss still counts for seating: the dot within ~0.12 m of the magazine well
+  const W = g.def.magSeat && g.def.magSeat.pos;
+  if (W) { _wv.set(W[0], W[1], W[2]).applyMatrix4(g.model.matrixWorld); _wv2.subVectors(_wv, _eye); const t = _wv2.dot(_look); if (t > 0 && _wv2.addScaledVector(_look, -t).length() < 0.12) return { g, mag: false, near: true }; }
+  return null;
+}
+function vmagDesk() {                                                // E / click: its magazine out into the pouch
+  if (!VMAG.on || renderer.xr.isPresenting || deskHand.prop) return false;
+  const a = vmagAim();
+  if (!a || !a.mag) return false;
+  vmagTake(a.g, deskHand); syncButtons();
+  return true;
+}
+function vmagLoad(g) {                                                // a magazine from the pouch into the clamped gun
+  if (!g || !g.def.magType || g.magAnim < 0) return false;
+  const t = g.def.magType, r = takeMag(t);
+  if (r < 0) { toast(`No ${g.def.label} magazines in your pouches`); return true; }
+  if (g.mag) ejectMag(g, 0.25);
+  seatMag(g, createMag(t, r), 0);
+  toast(`Magazine in (${r})`, 1200);
+  return true;
+}
+function vmagDeskR() {                                                // R with empty hands at the bench
+  if (!VMAG.on || renderer.xr.isPresenting || deskHand.prop || !WB.open || !WB.gun) return false;
+  camera.getWorldPosition(_eye);
+  if (WB.gun.prop.root.position.distanceTo(_eye) > VMAG.far) return false;
+  return vmagLoad(WB.gun);
 }
 function wbClose(why) {
   const g = WB.gun;
@@ -29307,7 +29399,7 @@ const WEAR = { gloves: HANDLOOK.on, uniform: 'black', key: 'cqc.wear.v1', room: 
 try { const o = JSON.parse(localStorage.getItem(WEAR.key) || 'null'); if (o) { WEAR.gloves = HANDLOOK.on ? o.gloves104 !== false : !!o.gloves;   /* step 104: a new key, so an old gloves98: false starts gloved */ if (['black', 'fsb', 'ranger'].includes(o.uniform)) WEAR.uniform = o.uniform; } } catch (e) { /* defaults */ }
 const UNIFORMS = {
   black: { label: 'black combat uniform', shirt: 0x101113, pants: 0x2c2d31, sleeve: 0x0f1012, map: false },
-  fsb: { label: 'FSB camouflage', shirt: 0xffffff, pants: 0xffffff, sleeve: 0x3a4630, map: true },
+  fsb: { label: 'soldier field uniform', shirt: 0xffffff, pants: 0xffffff, sleeve: 0x3d3a2b, map: true },   // the soldier's own jacket fabric (the FSB model is gone; the key stays for old saves)
   ranger: { label: 'ranger green uniform', shirt: 0x3b3f2c, pants: 0x393c2b, sleeve: 0x363a29, map: false }
 };
 const HAND_GLSL_GLOVE = `
@@ -29423,10 +29515,13 @@ function wearCamo() {
   try {
     let img = null;
     const m0 = ENEMY.models && ENEMY.models[0];
-    if (m0) m0.holder.traverse((o) => { if (img || !o.isMesh) return; for (const x of [].concat(o.material)) if (x && x.name === 'uniform' && x.map && x.map.image) { img = x.map.image; break; } });
+    let kit = false;
+    if (m0) m0.holder.traverse((o) => { if (img || !o.isMesh) return; for (const x of [].concat(o.material)) if (x && (x.name === 'uniform' || x.name === 'Mark_Kitel_1') && x.map && x.map.image) { img = x.map.image; kit = x.name !== 'uniform'; break; } });
+    if (!img && WGAR.src && WGAR.src.jacket && WGAR.src.jacket.map) { img = WGAR.src.jacket.map.image; kit = true; }
     if (!img) return false;
     const W = img.width, H = img.height, cv = document.createElement('canvas'); cv.width = cv.height = 256;
-    cv.getContext('2d').drawImage(img, W * 10 / 1024, H * 140 / 1024, W * 120 / 1024, H * 120 / 1024, 0, 0, 256, 256);
+    if (kit) cv.getContext('2d').drawImage(img, W * 380 / 1024, H * 400 / 1024, W * 110 / 1024, H * 110 / 1024, 0, 0, 256, 256);   // the soldier's field jacket: a plain front panel (honeycomb ripstop)
+    else cv.getContext('2d').drawImage(img, W * 10 / 1024, H * 140 / 1024, W * 120 / 1024, H * 120 / 1024, 0, 0, 256, 256);
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.repeat.set(1 / 0.24, 1 / 0.24); t.anisotropy = maxAniso;
     WEAR.camo = t;
@@ -29536,8 +29631,122 @@ function wearSpawn(room, entered = false) {
       placed(rbox(0.12, 0.05, 0.04, 0.012), 0, 0.0, 0.004)], mt));
     return g;
   };
-  [['black', -0.26], ['fsb', 0], ['ranger', 0.26]].forEach(([uk, z]) => put(shirt(uk), uk, UNIFORMS[uk].label, 0.25, 1.47, z, Math.PI / 2 + 0.75, [0.2, 0.28, 0.03], new THREE.Vector3(0, -0.22, 0)));
+  [['black', -0.24], ['fsb', 0], ['ranger', 0.24]].forEach(([uk, z]) => put(WGAR.ready ? wgarBuild(uk) : shirt(uk), uk, UNIFORMS[uk].label, 0.25, 1.47, z, Math.PI / 2 + (WGAR.on ? 1.0 : 0.75), [0.2, 0.28, 0.03], new THREE.Vector3(0, -0.22, 0)));
+  if (WGAR.on && !WGAR.state) wgarLoad();                            // LOCKER OUTFITS: the soldier's own jacket and trousers replace the box shirts when baked
   if (NVG.on) nvgLockerPut(put);                                     // step 118: night vision on the shelf (shows once bought)
+  wearApply();
+}
+
+/* LOCKER OUTFITS (?lockerfit=off = the old box shirts). The hanging outfits are the enemy soldier's own field jacket and
+ * trousers (his GLB: Mark_Kitel_1, Mark_Pants_1), baked once from his skinned meshes with his arms let down, flattened like
+ * cloth on a hanger, his textures kept: the soldier uniform as he wears it; black (your own combat uniform) and ranger green
+ * are the same garments on a grey copy of his fabric map, tinted. Built in the background; until then the old shirts show. */
+const WGAR = { on: !/[?&]lockerfit=off/.test(QS), state: 0, ready: false, jacket: [], pants: [], src: null, mats: {}, grey: new Map() };
+async function wgarLoad() {
+  WGAR.state = 1;
+  try {
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+    const buf = await glbData('enemy-soldier');
+    const gltf = await new Promise((res, rej) => new GLTFLoader().parse(buf, './models/', res, rej));
+    const sc = gltf.scene; sc.updateMatrixWorld(true);
+    const bones = {}; sc.traverse((o) => { if (o.isBone) bones[o.name] = o; });
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), q = new THREE.Quaternion(), wq = new THREE.Quaternion(), pq = new THREE.Quaternion(), hip = new THREE.Vector3();
+    (bones.CC_Base_Hip || sc).getWorldPosition(hip);
+    const aim = (bn, ch, dir) => {                                   // turn a bone so its child lies along dir (world)
+      if (!bn || !ch || !bn.parent) return;
+      sc.updateMatrixWorld(true); bn.getWorldPosition(a); ch.getWorldPosition(b);
+      q.setFromUnitVectors(b.sub(a).normalize(), dir); bn.getWorldQuaternion(wq); bn.parent.getWorldQuaternion(pq);
+      bn.quaternion.copy(pq.invert().multiply(q.multiply(wq)));
+    };
+    for (const sd of ['L', 'R']) {                                   // arms hanging, a touch out from the body
+      const up = bones[`CC_Base_${sd}_Upperarm`], fo = bones[`CC_Base_${sd}_Forearm`], ha = bones[`CC_Base_${sd}_Hand`];
+      if (!up) continue;
+      up.getWorldPosition(a); const sg = Math.sign(a.x - hip.x) || 1;
+      aim(up, fo, new THREE.Vector3(sg * 0.13, -1, 0.02).normalize());
+      aim(fo, ha, new THREE.Vector3(sg * 0.05, -1, 0.07).normalize());
+    }
+    sc.updateMatrixWorld(true);
+    const v = new THREE.Vector3(), bake = (m) => {
+      const src = m.geometry, P = src.attributes.position, out = new Float32Array(P.count * 3);
+      for (let i = 0; i < P.count; i++) { m.getVertexPosition(i, v); v.applyMatrix4(m.matrixWorld); out[i * 3] = v.x; out[i * 3 + 1] = v.y; out[i * 3 + 2] = v.z; }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(out, 3));
+      if (src.attributes.uv) g.setAttribute('uv', src.attributes.uv);
+      if (src.index) g.setIndex(src.index);
+      g.computeVertexNormals();
+      return g;
+    };
+    const parts = { jacket: [], pants: [] }, src = {};
+    sc.traverse((o) => {
+      if (!o.isSkinnedMesh) return;
+      const mn = (o.material && o.material.name) || '';
+      const k = /Kitel/.test(mn) ? 'jacket' : /Pants/.test(mn) ? 'pants' : null;
+      if (!k) return;
+      parts[k].push(bake(o)); src[k] = o.material;
+    });
+    if (!parts.jacket.length || !parts.pants.length) throw new Error('no jacket / trousers in the soldier model');
+    const box = (gs) => { const B = new THREE.Box3(); for (const g of gs) { g.computeBoundingBox(); B.union(g.boundingBox); } return B; };
+    // jacket: collar top at the hanger's hook line, centred, depth flattened; trousers: waist 0.3 m under the hook, behind it
+    const place = (gs, topY, z0, flat) => {
+      const B = box(gs), cx = (B.min.x + B.max.x) / 2, cz = (B.min.z + B.max.z) / 2, M = new THREE.Matrix4();
+      M.makeScale(1, 1, flat).premultiply(new THREE.Matrix4().makeTranslation(0, topY, z0)).multiply(new THREE.Matrix4().makeTranslation(-cx, -B.max.y, -cz));
+      for (const g of gs) { g.applyMatrix4(M); g.computeVertexNormals(); g.computeBoundingSphere(); }
+    };
+    place(parts.jacket, -0.025, 0, 0.5);
+    place(parts.pants, -0.29, -0.035, 0.55);
+    WGAR.jacket = parts.jacket; WGAR.pants = parts.pants; WGAR.src = src;
+    WGAR.ready = true; WGAR.state = 2;
+    if (WEAR.camo === false) WEAR.camo = null;                       // the worn soldier uniform can be cut now
+    wgarRefresh();
+  } catch (e) { WGAR.state = 3; console.warn('locker outfits: kept the plain shirts', e); }
+}
+function wgarGrey(t) {                                              // a grey copy of a fabric map (folds, seams and weave kept, colour removed)
+  if (!t || !t.image) return null;
+  let G = WGAR.grey.get(t);
+  if (G) return G;
+  const img = t.image, W = Math.min(1024, img.width || 1024), H = Math.min(1024, img.height || 1024);
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const c = cv.getContext('2d', { willReadFrequently: true }); c.drawImage(img, 0, 0, W, H);
+  const d = c.getImageData(0, 0, W, H), A = d.data; let sum = 0;
+  for (let i = 0; i < A.length; i += 4) sum += A[i] * 0.3 + A[i + 1] * 0.59 + A[i + 2] * 0.11;
+  const k = 150 / Math.max(1, sum / (A.length / 4));
+  for (let i = 0; i < A.length; i += 4) { const l = Math.min(255, (A[i] * 0.3 + A[i + 1] * 0.59 + A[i + 2] * 0.11) * k); A[i] = A[i + 1] = A[i + 2] = l; }
+  c.putImageData(d, 0, 0);
+  G = new THREE.CanvasTexture(cv);
+  G.flipY = t.flipY; G.colorSpace = t.colorSpace; G.wrapS = t.wrapS; G.wrapT = t.wrapT; G.channel = t.channel; G.anisotropy = maxAniso;
+  WGAR.grey.set(t, G);
+  return G;
+}
+const WGAR_TINT = { black: 0x34353a, ranger: 0x505a3c };
+function wgarMat(uk, k) {
+  const key = uk + k;
+  if (WGAR.mats[key]) return WGAR.mats[key];
+  const m = WGAR.src[k].clone();
+  m.side = THREE.DoubleSide; m.envMapIntensity = 0.5;
+  if (WGAR_TINT[uk] !== undefined) { const g = wgarGrey(WGAR.src[k].map); if (g) m.map = g; m.color.setHex(WGAR_TINT[uk]); }
+  return (WGAR.mats[key] = m);
+}
+function wgarBuild(uk) {
+  const g = new THREE.Group();
+  g.add(mesh(placed(new THREE.TorusGeometry(0.17, 0.003, 6, 24, Math.PI * 0.55), 0, 0.02, 0, 0, 0, Math.PI * 0.225), KIT.mat.steel));   // the hanger
+  g.add(mesh(placed(new THREE.TorusGeometry(0.02, 0.0025, 6, 14, Math.PI * 1.3), 0, 0.17, 0), KIT.mat.steel));
+  g.add(mesh(placed(new THREE.CylinderGeometry(0.0025, 0.0025, 0.3, 6), 0, -0.13, -0.035), KIT.mat.steel));   // the trouser bar under it, two clips at the waist
+  g.add(mesh(placed(new THREE.CylinderGeometry(0.003, 0.003, 0.34, 6), 0, -0.28, -0.035, 0, 0, Math.PI / 2), KIT.mat.steel));
+  for (const x of [-0.13, 0.13]) g.add(mesh(placed(rbox(0.022, 0.03, 0.012, 0.002), x, -0.29, -0.035), KIT.mat.steel));
+  for (const geo of WGAR.jacket) { const m = new THREE.Mesh(geo, wgarMat(uk, 'jacket')); m.castShadow = false; m.receiveShadow = true; m.userData.shared = true; g.add(m); }
+  for (const geo of WGAR.pants) { const m = new THREE.Mesh(geo, wgarMat(uk, 'pants')); m.castShadow = false; m.receiveShadow = true; m.userData.shared = true; g.add(m); }
+  g.userData.wgar = true;
+  return g;
+}
+function wgarRefresh() {                                            // the outfits already hanging get the baked garments
+  if (!WGAR.ready) return;
+  for (const p of WEAR.items) {
+    const it = p.item;
+    if (!UNIFORMS[it.sub] || p.root.children.some((c) => c.userData.wgar)) continue;
+    for (const c of p.root.children.slice()) { p.root.remove(c); c.traverse((o) => { if (o.isMesh && o.geometry && !WGAR.jacket.includes(o.geometry) && !WGAR.pants.includes(o.geometry)) o.geometry.dispose(); }); }
+    p.root.add(wgarBuild(it.sub));
+    try { if (typeof warmSoon === 'function') warmSoon(p.root); } catch (e) { /* compiles on first sight */ }
+  }
   wearApply();
 }
 
@@ -54630,6 +54839,7 @@ for (let i = 0; i < 2; i++) {
     if (FLIP.on && !hand.prop) { const fp = flipCatchFind(_cur, hand); if (fp && flipCatch(hand, fp)) return; }   // gun flip: a gun in the air
     if (FLIP.on && FLIP.list.length) hand.flipArm = wnow() + FLIP.arm;   // squeezed just before it arrives: stays armed
     if (!hand.prop && mpbTry(hand, _cur)) return;                   // pistol baseplate grab (MPB)
+    if (VMAG.on && vmagVrGrab(hand, _cur)) return;                   // VISE MAGAZINES: the clamped gun's magazine into this hand
     if (shdGrab(hand, _cur)) return;                               // BALLISTIC SHIELD: its grip
     let p = (TOUCH.on ? touchPick(_cur, CONFIG.physics.reach) : hand.hover || nearestProp(_cur, CONFIG.physics.reach)) || slungNear(_cur);   // the box-based hover pick (the reach tick) is not the grab: a clamped rifle's box won over the grip under it   // animated sling: anywhere on the rifle on your chest
     if (TOUCH.on && p && !hand.prop && touchDist(p, _cur) > TOUCH.touch && (inPouchZone(_cur) || p.holders.length || p.item && p.item.slot) && tryPouch(hand)) return;   // TOUCH: at a pouch and not touching that gun: the pouch (a magazine), never the gun's grip
@@ -58466,6 +58676,7 @@ function bzPick() {
   if (!BZ.applied) return;
   const R = BZ.roots, g = WB.gun; R.length = 0;
   for (const p of WB.atts) if (!p.removing && p.inWorld && p.root.visible && deskPickable(p)) R.push(p.root);
+  if (VMAG.on && WB.room) { rWP(WB.room, WB.vise.x, WB.vise.y, WB.vise.z, _wbV); for (const q of props) if (q.item && q.item.kind === 'mag' && q.inWorld && !q.removing && q.root.visible && !q.holders.length && q.root.position.distanceToSquared(_wbV) < 2.25) R.push(q.root); }   // VISE MAGAZINES: magazines / drums on the bench
   if (g && !g.prop.removing) R.push(g.prop.root);
   if (WB.cap) R.push(WB.cap);
   if (WB.btn) R.push(WB.btn);
@@ -58477,6 +58688,8 @@ function bzPick() {
       const c = o.userData.prop;
       if (!c) continue;
       if (c.item && c.item.kind === 'att' && deskPickable(c)) { BZ.hover = c; BZ.hk = 'att'; return; }
+      if (VMAG.on && g && c === g.mag) { BZ.hover = c; BZ.hk = 'vmag'; return; }   // VISE MAGAZINES: its magazine
+      if (VMAG.on && c.item && c.item.kind === 'mag' && c.inWorld && deskPickable(c)) { BZ.hover = c; BZ.hk = 'tmag'; return; }   // a magazine / drum on the table
       if (g && c === g.prop) { BZ.hover = c; BZ.hk = 'gun'; return; }
       break;
     }
@@ -58486,7 +58699,8 @@ function bzAct() {
   bzPick();
   const p = BZ.hover, k = BZ.hk;
   if (k === 'btn') wbButtonPress(null);
-  else if ((k === 'att' || k === 'gun') && p && !deskHand.prop) { grab(deskHand, p, true); syncButtons(); }
+  else if (k === 'vmag' && !deskHand.prop) { vmagTake(WB.gun, deskHand); syncButtons(); }   // VISE MAGAZINES
+  else if ((k === 'att' || k === 'gun' || k === 'tmag') && p && !deskHand.prop) { grab(deskHand, p, true); syncButtons(); }
   bzPick(); bzLabel();
   return !!k;
 }
@@ -67836,6 +68050,7 @@ function clFirst(t0 = performance.now()) {
   clOpen();
 }
 if (window.__cqcDev) Object.assign(window.__cqcDev, { TRAY, wbLayout, CL, CL_CLASSES, clOpen, clClose, clApply, clPrepare, clShot, clRows, clFirst, clChoose });
+if (window.__cqcDev) Object.assign(window.__cqcDev, { WGAR, wgarLoad, wgarBuild, wgarRefresh, wearApply, VMAG, vmagSeat, vmagTake, vmagDesk, vmagDeskR, vmagLoad, vmagDist, vmagVrGrab, vmagAim, updateHeldItem, seatMag, createMag, ejectMag, stripMag, deskClickInteract });   // vise magazine tests
 </script>
 </body>
 </html>
