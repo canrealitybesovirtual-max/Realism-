@@ -23031,6 +23031,27 @@ function gcHandCaps(g, P, Q) {
   for (const p of hf.gcPalm) { v.copy(p).applyMatrix4(GC_one4); out.push(v.x, v.y, v.z, v.x, v.y, v.z, GUNPHYS.palmR * sq); }
   return Float64Array.from(out);
 }
+// opt: gunContact's solve as one function (no closure, capsules, lock vector or thumb frame per frame): it reads GCS,
+// set by gunContact right before gcApply, and runs only on a cache miss, in the order the old closure saw them.
+const GCS = { h: null, g: null, P: null, Q: null, caps: false, prim: false, thumb: false, wrap: 0, skip: 0 };
+const GC_LOCK = new THREE.Vector3(), GC_LQ = new THREE.Quaternion();
+function gcGunSolve() {
+  const h = GCS.h, g = GCS.g, P = GCS.P, Q = GCS.Q;
+  const caps = GCS.caps ? gcHandCaps(g, P, Q) : null;
+  const lock = GCS.prim ? GC_LOCK.set(0, 0, 1).applyQuaternion(GC_LQ.copy(GC_Q).invert()) : null;
+  // Step 29: the firing thumb's side test. Gun x of a hand-space point = row . p + b (the guns are
+  // symmetric about x = 0); a right hand's thumb belongs on x < 0, a left hand's on x > 0.
+  let thumb = null;
+  if (GCS.thumb) {
+    const e = GC_R.makeRotationFromQuaternion(GC_Q).elements;
+    thumb = { ax: e[0], ay: e[4], az: e[8], b: GC_P.x, zx: e[2], zy: e[6], zz: e[10], side: h.left ? 1 : -1, key: g.type + '|' + (h.left ? 'L' : 'R'),
+      yx: e[1], yy: e[5], yz: e[9], by: GC_P.y, bz: GC_P.z,                                       // step 59.4: full gun frame
+      minSide: g.def.thumbSide || 0, at: g.def.thumbAt || null };
+  }
+  const ents = gcEntries(g, P, Q);
+  if (caps) ents.push({ caps });
+  return gcSolve(h, Array.from(h.tgt), ents, GCS.wrap, GCS.skip, lock, thumb);
+}
 // Before placeHand: P, Q = where the hand goes on gun g, h.tgt = the fitted finger pose. Moves P out of
 // the gun if the palm is in it, rewrites h.tgt round the surface and sets the per-joint contact limits
 // applyFingers clamps to. dz: travel of the part the hand rides (pump, slide), so riding it re-uses the fit.
@@ -23041,45 +23062,39 @@ function gunContact(h, g, mode, P, Q, wrapMask, skipMask = 0, dz = 0) {
   GC_M.copy(root.matrixWorld);
   if (dz) GC_M.multiply(GC_R.makeTranslation(0, 0, dz));
   GC_M.invert().multiply(GC_R.compose(P, Q, GC_one)).decompose(GC_P, GC_Q, GC_v);
-  const qn = (x, s) => Math.round(x * s);
   let key = `${h.left ? 1 : 0}|${g.type}|${mode}|${wrapMask}|${skipMask}|${g.mag ? g.mag.item.type : '-'}|${g.light ? 1 : 0}|`
-    + `${qn(GC_P.x, 1000)},${qn(GC_P.y, 1000)},${qn(GC_P.z, 1000)},${qn(GC_Q.x, 500)},${qn(GC_Q.y, 500)},${qn(GC_Q.z, 500)},${qn(GC_Q.w, 500)}|`;
+    + `${Math.round(GC_P.x * 1000)},${Math.round(GC_P.y * 1000)},${Math.round(GC_P.z * 1000)},${Math.round(GC_Q.x * 500)},${Math.round(GC_Q.y * 500)},${Math.round(GC_Q.z * 500)},${Math.round(GC_Q.w * 500)}|`;
   key += gcKeyTgt(h, skipMask);
   // Step 26.1: the thumbs-forward support hand also feels the firing hand, and wraps over its fingers.
-  let caps = null;
+  // opt: the capsules themselves are built only when the solve runs (a cache miss, gcGunSolve); here only whether there are any.
+  let caps = false;
   if (mode === 'pistolSup' || mode === 'deskPistolSup') {
-    caps = gcHandCaps(g, P, Q);
-    if (caps) { wrapMask = GC_WRAP.pistolSupHand; key += 'F' + g.gcPrimary.key; }
+    const F = g.gcPrimary;
+    if (F && !(F.frame < CONTACT.frame - 1)) { gcTips(F.h); caps = true; wrapMask = GC_WRAP.pistolSupHand; key += 'F' + F.key; }
   }
-  // Step 28: the firing hand is never pushed along the bore, so the trigger finger keeps its fitted reach.
-  const lock = (mode === 'primary' || mode === 'deskPrimary') ? new THREE.Vector3(0, 0, 1).applyQuaternion(GC_Q.clone().invert()) : null;
-  key += lock ? 'L' : '';
-  // Step 29: the firing thumb's side test. Gun x of a hand-space point = row . p + b (the guns are
-  // symmetric about x = 0); a right hand's thumb belongs on x < 0, a left hand's on x > 0.
-  let thumb = null;
-  if (lock && THUMB_WRAP.on && (wrapMask & 1) && !(skipMask & 1)) {
-    const e = GC_R.makeRotationFromQuaternion(GC_Q).elements;
-    thumb = { ax: e[0], ay: e[4], az: e[8], b: GC_P.x, zx: e[2], zy: e[6], zz: e[10], side: h.left ? 1 : -1, key: g.type + '|' + (h.left ? 'L' : 'R'),
-      yx: e[1], yy: e[5], yz: e[9], by: GC_P.y, bz: GC_P.z,                                       // step 59.4: full gun frame
-      minSide: g.def.thumbSide || 0, at: g.def.thumbAt || null };
-    key += 'T';
-  }
+  // Step 28: the firing hand is never pushed along the bore, so the trigger finger keeps its fitted reach (lock: gcGunSolve).
+  const prim = mode === 'primary' || mode === 'deskPrimary';
+  key += prim ? 'L' : '';
+  // Step 29: the firing thumb's side test (built in gcGunSolve).
+  const thumbOn = !!(prim && THUMB_WRAP.on && (wrapMask & 1) && !(skipMask & 1));
+  if (thumbOn) key += 'T';
   GC_NOPALM = g.def.palmPush === false && (mode === 'primary' || mode === 'deskPrimary');   // step 59
   if (GC_NOPALM) key += 'N';
   if (GC_FREE) key += 'S';                                          // step 67: slab solves cached apart
-  const S = gcApply(h, key, P, Q, skipMask, () => {
-    const ents = gcEntries(g, P, Q);
-    if (caps) ents.push({ caps });
-    return gcSolve(h, Array.from(h.tgt), ents, wrapMask, skipMask, lock, thumb);
-  });
+  GCS.h = h; GCS.g = g; GCS.P = P; GCS.Q = Q; GCS.caps = caps; GCS.prim = prim; GCS.thumb = thumbOn; GCS.wrap = wrapMask; GCS.skip = skipMask;
+  const S = gcApply(h, key, P, Q, skipMask, gcGunSolve);
+  GCS.h = GCS.g = GCS.P = GCS.Q = null;
   GC_NOPALM = false;
   if (S && (mode === 'primary' || mode === 'deskPrimary')) {   // step 26.1: where the firing hand ended up, for the support hand
     root.updateMatrixWorld(true);
     const F = g.gcPrimary || (g.gcPrimary = { rel: new THREE.Matrix4(), A: new Float32Array(20) });
     F.h = h; F.frame = CONTACT.frame; F.A.set(h.tgt);
     F.rel.copy(root.matrixWorld).invert().multiply(GC_R.compose(P, Q, GC_one));
-    F.key = [0, 2, 3, 4].map((k) => Array.from(F.A.subarray(k * 4, k * 4 + 4), (v) => Math.round(v * 100)).join(',')).join(';')
-      + '|' + Array.from(F.rel.elements.slice(12, 15), (v) => Math.round(v * 1000)).join(',');
+    let fk = '';                                                    // opt: the same string as [0, 2, 3, 4].map(..).join(';') + '|' + .., without the arrays
+    for (let i = 0; i < 4; i++) { const k = i ? i + 1 : 0; if (i) fk += ';'; for (let j = 0; j < 4; j++) { if (j) fk += ','; fk += Math.round(F.A[k * 4 + j] * 100); } }
+    fk += '|';
+    for (let j = 12; j < 15; j++) { if (j > 12) fk += ','; fk += Math.round(F.rel.elements[j] * 1000); }
+    F.key = fk;
   }
 }
 /* Step 59.2: the firing thumb ON the magazine catch. A small search over the thumb's four angles
@@ -23138,12 +23153,17 @@ function itemContact(h, it, P, Q) {
   const cloud = CONTACT.clouds.get(ck), wrap = GC_WRAP.item[it.kind];
   if (!cloud || wrap === undefined) return;
   const key = `i|${h.left ? 1 : 0}|${ck}|${wrap}|` + gcKeyTgt(h, 0);
-  gcApply(h, key, P, Q, 0, () => {
-    const hp = holdPose(it);                                     // item in the drawn hand: inverse of the grip the hand is drawn round
-    GC_IM.copy(h.grips.pistol.m).invert().multiply(GC_R.compose(hp.p, hp.q, GC_one));
-    const ents = cloud.groups.map((G) => gcEnt(G, new THREE.Matrix4().copy(GC_IM).multiply(G.rest)));
-    return gcSolve(h, Array.from(h.tgt), ents, wrap, 0);
-  });
+  GCI.h = h; GCI.it = it; GCI.cloud = cloud; GCI.wrap = wrap;
+  gcApply(h, key, P, Q, 0, gcItemSolve);                        // opt: no closure per frame (the solve runs on a cache miss only)
+  GCI.h = GCI.it = GCI.cloud = null;
+}
+const GCI = { h: null, it: null, cloud: null, wrap: 0 };
+function gcItemSolve() {
+  const h = GCI.h, it = GCI.it, cloud = GCI.cloud, wrap = GCI.wrap;
+  const hp = holdPose(it);                                       // item in the drawn hand: inverse of the grip the hand is drawn round
+  GC_IM.copy(h.grips.pistol.m).invert().multiply(GC_R.compose(hp.p, hp.q, GC_one));
+  const ents = cloud.groups.map((G) => gcEnt(G, new THREE.Matrix4().copy(GC_IM).multiply(G.rest)));
+  return gcSolve(h, Array.from(h.tgt), ents, wrap, 0);
 }
 // Debug: cqcParts() draws every gun's rounded physical parts (outline of each part's box); again to hide.
 function cqcParts(on) {
@@ -23195,7 +23215,7 @@ function makeGunProbe(g) {
   return { body, col, on: false, since: 0, props: false, last: new THREE.Vector3(GUN_PROBE_PARK.x, GUN_PROBE_PARK.y, GUN_PROBE_PARK.z) };
 }
 function updateGunProbe(g, on, pos, quat) {
-  if (!g.probe) g.probe = makeGunProbe(g);
+  if (!g.probe) { if (!on) return; g.probe = makeGunProbe(g); }   // opt: made the first time a hand holds it (never-held guns stay without one: it only ever sat parked)
   const pr = g.probe;
   if (ATC.on) atcProbe(g);                                          // attclip: the parts push leaves too
   if (on) {
@@ -24275,7 +24295,7 @@ function bulletHit(hit, dir, d, k = 1) {      // k: energy left after soft cover
     if ((SPLASH.on || SPLASH.yardOn && info.room && info.room.yard) && CONFIG.splash.bullets && info.kind === 'concrete' && _hn.y > 0.7 && splashShot(info.room, _fp)) return;   // step 94: into standing water (the yard's puddles too)
     if (!hsSnap(_fp, _hn)) { impactFx(info.kind, _fp, _hn); return; }   // HOLE SNAP: nothing drawn here (a collider's margin): no hole
     _fp.copy(HSN.p); _hn.copy(HSN.n);
-    addRoomHole(info.room, info.kind, _fp, _hn, true, undefined, PEN.live ? PEN.holeS : 1);   // step 119: sized to the calibre
+    addRoomHole(info.room, info.kind, _fp, _hn, true, undefined, PEN.live ? PEN.holeS : 1, true);   // step 119: sized to the calibre (opt: already snapped just above)
     impactFx(info.kind, _fp, _hn);
     if (TRICKLE.on) trickleAdd(info.room, info.kind, _fp, _hn);   // step 88: the hole keeps shedding
   }
@@ -24455,9 +24475,9 @@ function roomRoll(room, wn, roll) {
   _rrV.set(1, 0, 0).applyQuaternion(_rrB);
   return Math.atan2(_rrV.y, _rrV.x);
 }
-function addRoomHole(room, kind, wp, wn, save, tag, sc = 1) {   // tag: which crate / drywall cell it's on (step 6); sc: size (step 119: calibre, exit)
+function addRoomHole(room, kind, wp, wn, save, tag, sc = 1, snapped = false) {   // tag: which crate / drywall cell it's on (step 6); sc: size (step 119: calibre, exit); snapped: wp / wn already on the drawn surface (bulletHit)
   if (!room.active) return;
-  if (HSN_ON) { if (!hsSnap(wp, wn)) return; wp = HSN.p; wn = HSN.n; }   // HOLE SNAP: on the drawn surface, or none
+  if (HSN_ON && !snapped) { if (!hsSnap(wp, wn)) return; wp = HSN.p; wn = HSN.n; }   // HOLE SNAP: on the drawn surface, or none
   const fr = rF(room), lx = rLX(room, wp.x), ly = wp.y - room.origin.y, lz = rLZ(room, wp.z), nx = fr * wn.x, nz = fr * wn.z;   // step 83: in the room's frame
   const roll = Math.random() * Math.PI * 2, s = (0.85 + Math.random() * 0.3) * sc;   // random: no need to turn it
   putDecal(decalLayer(room, room.group, kind), kind, lx, ly, lz, nx, wn.y, nz, roll, s);
@@ -24504,7 +24524,12 @@ const HSN = {
   m: new THREE.Matrix4(), mi: new THREE.Matrix4(), a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(),
   stamp: new Uint32Array(1024), sc: 0, rc: null, hits: [], best: { t: 0, tri: -1, g: null }, gv: new THREE.Vector3()
 };
-const hsKey = (ix, iy, iz) => ((ix + 1024) * 2048 + (iy + 1024)) * 2048 + (iz + 1024);
+// opt: a 30-bit key (a small integer, so the Map never boxes it) for cells within +-256 m of the room's origin (every
+// room); further out the old key, moved off the 30-bit range (old keys >= 0 above it, negative ones below -1).
+const hsKey = (ix, iy, iz) => (ix >= -512 && ix < 512 && iy >= -512 && iy < 512 && iz >= -512 && iz < 512)
+  ? (((ix + 512) << 20) | ((iy + 512) << 10) | (iz + 512))
+  : hsKeyFar(((ix + 1024) * 2048 + (iy + 1024)) * 2048 + (iz + 1024));
+const hsKeyFar = (k) => (k >= 0 ? 1073741824 + k : k - 1);
 function hsSkipObj(o, room) {
   return o === room.doorVisual || (o.userData && (o.userData.enemy || o.userData.noSnap)) || o.isSkinnedMesh || o.isInstancedMesh
     || o.isPoints || o.isLine || o.isSprite || o.isBatchedMesh;
@@ -24523,30 +24548,57 @@ function hsCollect(room) {
 }
 function hsGridNew(room) {
   room.group.updateMatrixWorld(true); if (room.doorGroup) room.doorGroup.updateMatrixWorld(true);
-  return { room, list: hsCollect(room), i: 0, tri: [], meshOf: [], cells: new Map(), pos: null, mesh: [], done: false, gi: new THREE.Matrix4().copy(room.group.matrixWorld).invert() };
+  const list = hsCollect(room);
+  let n = 0;                                                        // opt: triangles counted first, written straight into typed arrays
+  for (const o of list) { const R = hsRanges(o); if (R) n += hsTriCount(R); }
+  n = Math.min(n, HSN.cap);
+  return { room, list, i: 0, n: 0, meshOf: new Int32Array(n), cells: new Map(), pos: new Float32Array(n * 9), mesh: [], done: false,
+    gi: new THREE.Matrix4().copy(room.group.matrixWorld).invert(), mm: new THREE.Matrix4(), cur: null, rg: null, r: 0, k: 0, mi: 0 };
 }
-// One mesh into the grid: its drawn triangles (draw range, groups whose material is drawn) in the group's frame.
-function hsAddMesh(G, o) {
+// The index ranges of a mesh that are read: its draw range, groups whose material is drawn. [start, end, ...] or null.
+function hsRanges(o) {
   const geo = o.geometry, P = geo.attributes.position, idx = geo.index, mats = Array.isArray(o.material) ? o.material : null;
-  if (!mats && !hsMatOk(o.material)) return;
+  if (!mats && !hsMatOk(o.material)) return null;
   const nAll = idx ? idx.count : P.count;
   const dr0 = Math.max(0, geo.drawRange.start), dr1 = Math.min(nAll, geo.drawRange.start + geo.drawRange.count);
   const ranges = [];
   if (mats && geo.groups.length) { for (const gr of geo.groups) if (hsMatOk(mats[gr.materialIndex])) ranges.push(Math.max(dr0, gr.start), Math.min(dr1, gr.start + gr.count)); }
   else if (!mats || hsMatOk(mats[0])) ranges.push(dr0, dr1);
-  if (!ranges.length) return;
+  return ranges.length ? ranges : null;
+}
+const hsK0 = (s) => s - (s % 3 ? s % 3 - 3 : 0);                    // a range's first triangle (rounded up to a multiple of 3)
+function hsTriCount(R) { let n = 0; for (let r = 0; r < R.length; r += 2) { const d = R[r + 1] - hsK0(R[r]); if (d >= 3) n += Math.floor(d / 3); } return n; }
+// One mesh into the grid starts here: its ranges and its frame (taken once, as when a mesh was read in one go).
+function hsMeshStart(G, o) {
+  const ranges = hsRanges(o);
+  if (!ranges) return;
   o.updateWorldMatrix(true, false); G.room.group.updateWorldMatrix(true, false);   // a world shift between slices moves both
   G.gi.copy(G.room.group.matrixWorld).invert();
-  HSN.m.multiplyMatrices(G.gi, o.matrixWorld);
-  const mi = G.mesh.length; G.mesh.push(o);
-  const T = G.tri, C = HSN.cell, a = HSN.a, b = HSN.b, c = HSN.c;
-  for (let r = 0; r < ranges.length; r += 2) {
-    for (let k = ranges[r] - (ranges[r] % 3 ? ranges[r] % 3 - 3 : 0); k + 2 < ranges[r + 1]; k += 3) {
-      if (T.length / 9 >= HSN.cap) return;
+  G.mm.multiplyMatrices(G.gi, o.matrixWorld);
+  G.mi = G.mesh.length; G.mesh.push(o);
+  G.cur = o; G.rg = ranges; G.r = 0; G.k = hsK0(ranges[0]);
+}
+function hsGrow(G) {                                                // only if a mesh reads more than was counted (a material changed)
+  const n = Math.max(G.n * 2, G.n + 1024), P = new Float32Array(n * 9), M = new Int32Array(n);
+  P.set(G.pos); M.set(G.meshOf); G.pos = P; G.meshOf = M;
+}
+// Up to 'budget' triangles of the current mesh (its drawn triangles in the group's frame); the mesh ends here when done.
+function hsAddTris(G, budget) {
+  const o = G.cur, geo = o.geometry, P = geo.attributes.position, idx = geo.index, R = G.rg, M = G.mm;
+  const C = HSN.cell, a = HSN.a, b = HSN.b, c = HSN.c;
+  while (G.r < R.length) {
+    const end = R[G.r + 1];
+    while (G.k + 2 < end) {
+      if (G.n >= HSN.cap) { G.cur = null; return; }
+      if (budget-- <= 0) return;
+      const k = G.k; G.k += 3;
       const i0 = idx ? idx.getX(k) : k, i1 = idx ? idx.getX(k + 1) : k + 1, i2 = idx ? idx.getX(k + 2) : k + 2;
-      a.fromBufferAttribute(P, i0).applyMatrix4(HSN.m); b.fromBufferAttribute(P, i1).applyMatrix4(HSN.m); c.fromBufferAttribute(P, i2).applyMatrix4(HSN.m);
-      const t = T.length / 9;
-      T.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z); G.meshOf.push(mi);
+      a.fromBufferAttribute(P, i0).applyMatrix4(M); b.fromBufferAttribute(P, i1).applyMatrix4(M); c.fromBufferAttribute(P, i2).applyMatrix4(M);
+      const t = G.n;
+      if ((t + 1) * 9 > G.pos.length) hsGrow(G);
+      const T = G.pos, o9 = t * 9;
+      T[o9] = a.x; T[o9 + 1] = a.y; T[o9 + 2] = a.z; T[o9 + 3] = b.x; T[o9 + 4] = b.y; T[o9 + 5] = b.z; T[o9 + 6] = c.x; T[o9 + 7] = c.y; T[o9 + 8] = c.z;
+      G.meshOf[t] = G.mi; G.n = t + 1;
       const x0 = Math.floor(Math.min(a.x, b.x, c.x) / C), x1 = Math.floor(Math.max(a.x, b.x, c.x) / C);
       const y0 = Math.floor(Math.min(a.y, b.y, c.y) / C), y1 = Math.floor(Math.max(a.y, b.y, c.y) / C);
       const z0 = Math.floor(Math.min(a.z, b.z, c.z) / C), z1 = Math.floor(Math.max(a.z, b.z, c.z) / C);
@@ -24557,17 +24609,23 @@ function hsAddMesh(G, o) {
         L.push(t);
       }
     }
+    G.r += 2;
+    if (G.r < R.length) G.k = hsK0(R[G.r]);
   }
+  G.cur = null;
 }
 function hsBuildStep(room, ms) {
   const G = room.hsg;
   if (!G || G.done) return true;
   const t0 = performance.now();
-  while (G.i < G.list.length) {
-    hsAddMesh(G, G.list[G.i++]);
+  for (;;) {                                                        // opt: the time is checked every 512 triangles, inside a mesh too
+    if (G.cur) hsAddTris(G, ms === Infinity ? Infinity : 512);
+    else if (G.i < G.list.length) hsMeshStart(G, G.list[G.i++]);
+    else break;
     if (ms !== Infinity && performance.now() - t0 > ms) return false;
   }
-  G.pos = new Float32Array(G.tri); G.tri = null; G.list = null; G.done = true;
+  if (G.pos.length !== G.n * 9) { G.pos = G.pos.slice(0, G.n * 9); G.meshOf = G.meshOf.slice(0, G.n); }
+  G.list = null; G.rg = null; G.done = true;
   if (HSN.stamp.length < G.meshOf.length) HSN.stamp = new Uint32Array(G.meshOf.length + 1024);
   return true;
 }
@@ -24638,21 +24696,42 @@ function hsRay(wn) {
   HSN.d.copy(wn).negate().normalize();
   return 1;
 }
+// opt: a grid's room group seen from outside, kept per grid: its inverse (from matrixWorld as it stands, as before) and,
+// after the update getWorldQuaternion did, its world turn and that inverted; each recomputed only when the matrix changed.
+const HSN_XP = new THREE.Vector3(), HSN_XS = new THREE.Vector3();
+function hsSame(a, e) { for (let i = 0; i < 16; i++) if (a[i] !== e[i]) return false; return true; }
+function hsXf(G, r) {
+  const X = G.xf || (G.xf = { pre: new Float64Array(16).fill(NaN), post: new Float64Array(16).fill(NaN), mi: new THREE.Matrix4(), q: new THREE.Quaternion(), qi: new THREE.Quaternion() });
+  const e = r.group.matrixWorld.elements;
+  if (!hsSame(X.pre, e)) { X.pre.set(e); X.mi.copy(r.group.matrixWorld).invert(); }
+  hsXq(G, r);
+  return X;
+}
+function hsXq(G, r) {
+  const X = G.xf, gr = r.group;
+  gr.updateWorldMatrix(true, false);                                // what getWorldQuaternion does first
+  const e = gr.matrixWorld.elements;
+  if (!hsSame(X.post, e)) { X.post.set(e); gr.matrixWorld.decompose(HSN_XP, X.q, HSN_XS); X.qi.copy(X.q).invert(); }
+  return X.q;
+}
 // World hit -> HSN.p / HSN.n on the nearest drawn static triangle of an active room near it; false = nothing drawn there.
 function hsSnap(wp, wn, nm) {   // nm: along the normal even while a round flies (blood: its own rays)
   if (!HSN_ON) { HSN.p.copy(wp); HSN.n.copy(wn); return true; }
   const mode = nm ? (HSN.d.copy(wn).negate().normalize(), 1) : hsRay(wn), t0 = mode ? -HSN.nrm : -HSN.back, t1 = mode ? HSN.nrm : HSN.ahead;
   const best = HSN.best; best.w = Infinity; best.tri = -1; best.g = null; best.room = null;
   let any = false;
-  for (const r of stream.rooms.values()) {
+  const RA = roomsArr();
+  for (let ri = 0; ri < RA.length; ri++) {
+    const r = RA[ri];
     if (!r.active || !insideRoom(r, wp.x, wp.z, 1.2, wp.y)) continue;
     const G = hsGrid(r);
     if (!G || !G.meshOf.length) continue;
     any = true;
-    HSN.mi.copy(r.group.matrixWorld).invert();
+    const X = hsXf(G, r);                                           // opt: the group's inverse and turn, kept while its matrix is unchanged
+    HSN.mi.copy(X.mi);
     HSN.o.copy(wp).applyMatrix4(HSN.mi);
-    r.group.getWorldQuaternion(HSN.q);
-    HSN.gv.copy(HSN.d).applyQuaternion(HSN.q.invert());
+    HSN.q.copy(X.qi);
+    HSN.gv.copy(HSN.d).applyQuaternion(HSN.q);
     hsCast(r, G, HSN.o, HSN.gv, t0, t1, 0, best);
   }
   if (!any) { HSN.p.copy(wp); HSN.n.copy(wn); return true; }   // no grid near (not built here): as before
@@ -24662,7 +24741,7 @@ function hsSnap(wp, wn, nm) {   // nm: along the normal even while a round flies
   HSN.b.set(P[o + 6] - P[o], P[o + 7] - P[o + 1], P[o + 8] - P[o + 2]);
   HSN.n.crossVectors(HSN.a, HSN.b);
   if (HSN.n.lengthSq() < 1e-14) return false;
-  r.group.getWorldQuaternion(HSN.q);
+  HSN.q.copy(hsXq(best.g, r));
   HSN.n.normalize().applyQuaternion(HSN.q);
   if (HSN.n.dot(wn) < 0) HSN.n.negate();
   HSN.p.copy(wp).addScaledVector(HSN.d, best.t);
@@ -24746,27 +24825,29 @@ const FX_KIND = {
   glass: { c: [1.6, 1.5, 1.3], n: 16, sp: 2.4, life: 0.9, size: 0.005, grow: 0, drag: 0.8, grav: 9.8, sparks: 0 },   // step 71: glittering shards
   water: { c: [0.52, 0.58, 0.62], n: 14, sp: 2.2, life: 0.7, size: 0.004, grow: 0, drag: 0.6, grav: 9.8, sparks: 0 }   // step 94: a round into a puddle
 };
+// opt: impactFx's particle writer at module level (it was a closure per hit, a spark colour array per spark).
+const FX_SPARK_C = [7, 4.2, 1.8];
+function impactEmit(F, K, p, nrm, fy, count, spark) {
+  for (let i = 0; i < count; i++) {
+    const j = F.next; F.next = (F.next + 1) % F.n;
+    const s = spark ? 3 + Math.random() * 4 : K.sp * (0.4 + Math.random());
+    const v = _fxd.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(spark ? 1.4 : 1.1).add(nrm).normalize();
+    F.pos[j * 3] = p.x + nrm.x * 0.01; F.pos[j * 3 + 1] = p.y + nrm.y * 0.01; F.pos[j * 3 + 2] = p.z + nrm.z * 0.01;
+    F.vel[j * 3] = v.x * s; F.vel[j * 3 + 1] = v.y * s; F.vel[j * 3 + 2] = v.z * s;
+    F.max[j] = F.life[j] = spark ? 0.15 + Math.random() * 0.3 : K.life * (0.6 + Math.random() * 0.6);
+    F.size[j] = spark ? 0.0035 : K.size * (0.7 + Math.random() * 0.6);
+    F.grow[j] = spark ? 0 : K.grow;
+    F.drag[j] = spark ? 0.6 : K.drag; F.grav[j] = spark ? 9.8 : K.grav;
+    F.land[j] = 0; F.bounce[j] = spark ? 1 : 0; F.fy[j] = fy; if (F.fyOk) F.fyOk[j] = 0;
+    const c = spark ? FX_SPARK_C : K.c, a = spark ? 1 : 0.55;
+    F.base[j * 4] = c[0]; F.base[j * 4 + 1] = c[1]; F.base[j * 4 + 2] = c[2]; F.base[j * 4 + 3] = a;
+  }
+}
 function impactFx(kind, p, nrm, snd) {   // snd: the sound's surface when it differs from the dust's (a cardboard box: wood dust, card sound)
   const F = WEAPON.fx, K = FX_KIND[kind] || FX_KIND.metal, fy = fxFloorY(p);   // QA: sparks / glass bounce on the floor under this hit
-  const emit = (count, spark) => {
-    for (let i = 0; i < count; i++) {
-      const j = F.next; F.next = (F.next + 1) % F.n;
-      const s = spark ? 3 + Math.random() * 4 : K.sp * (0.4 + Math.random());
-      const v = _fxd.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(spark ? 1.4 : 1.1).add(nrm).normalize();
-      F.pos[j * 3] = p.x + nrm.x * 0.01; F.pos[j * 3 + 1] = p.y + nrm.y * 0.01; F.pos[j * 3 + 2] = p.z + nrm.z * 0.01;
-      F.vel[j * 3] = v.x * s; F.vel[j * 3 + 1] = v.y * s; F.vel[j * 3 + 2] = v.z * s;
-      F.max[j] = F.life[j] = spark ? 0.15 + Math.random() * 0.3 : K.life * (0.6 + Math.random() * 0.6);
-      F.size[j] = spark ? 0.0035 : K.size * (0.7 + Math.random() * 0.6);
-      F.grow[j] = spark ? 0 : K.grow;
-      F.drag[j] = spark ? 0.6 : K.drag; F.grav[j] = spark ? 9.8 : K.grav;
-      F.land[j] = 0; F.bounce[j] = spark ? 1 : 0; F.fy[j] = fy; if (F.fyOk) F.fyOk[j] = 0;
-      const c = spark ? [7, 4.2, 1.8] : K.c, a = spark ? 1 : 0.55;
-      F.base[j * 4] = c[0]; F.base[j * 4 + 1] = c[1]; F.base[j * 4 + 2] = c[2]; F.base[j * 4 + 3] = a;
-    }
-  };
-  emit(K.n, false);
-  if (K.sparks) emit(K.sparks, true);
-  else if (kind === 'concrete' && Math.random() < 0.3) emit(2, true);   // step 10: steel jacket on block, now and then
+  impactEmit(F, K, p, nrm, fy, K.n, false);
+  if (K.sparks) impactEmit(F, K, p, nrm, fy, K.sparks, true);
+  else if (kind === 'concrete' && Math.random() < 0.3) impactEmit(F, K, p, nrm, fy, 2, true);   // step 10: steel jacket on block, now and then
   F.alive = 1;
   // Step 10: dust that hangs, and the sound of the round landing (from where it landed).
   impactHaze(kind, p, nrm);
@@ -24847,9 +24928,12 @@ function parkCasing(P, e) {
   for (const m of P.im) m.setMatrixAt(e.idx, ZERO_M4);
   P.dirty = true;
 }
+// opt: the casing pools as an array, made once both pools exist (buildWeaponKit makes c9 then hull, nothing adds more).
+let DEBRIS_ARR = null;
+function debrisPools() { return DEBRIS_ARR || (WEAPON.debris.hull ? (DEBRIS_ARR = Object.values(WEAPON.debris)) : Object.values(WEAPON.debris)); }
 function updateCasings() {
   liveRoundsTick();
-  for (const P of Object.values(WEAPON.debris)) {
+  for (const P of debrisPools()) {
     for (const e of P.list) {
       if (BRASS.on && e.active && brassSettle(P, e, false)) continue;   // step 116: at rest = kept in room memory
       if (!e.active || e.body.isSleeping()) continue;
@@ -24903,6 +24987,9 @@ function liveRoundsTick() {
   for (let i = LIVEEJ.list.length - 1; i >= 0; i--) {
     const L = LIVEEJ.list[i];
     if (now - L.t > LIVEEJ.life) { world.removeRigidBody(L.body); scene.remove(L.mesh); LIVEEJ.list.splice(i, 1); continue; }
+    const sl = L.body.isSleeping();                                 // opt: asleep and already placed where it fell asleep: nothing moves
+    if (sl && L.sl) continue;
+    L.sl = sl;
     const t = L.body.translation(), r = L.body.rotation();
     L.mesh.position.set(t.x, t.y, t.z); L.mesh.quaternion.set(r.x, r.y, r.z, r.w);
   }
@@ -24980,7 +25067,22 @@ function brassList(a) { const s = []; for (let i = 0; i < 6; i++) if (a[i]) s.pu
 function brassChanged() {                                           // bag or bin counts: save, redraw the screens and the watch
   brassSave();
   TERM.dirty = true; WORKSHOP.dirty = true;
-  if (WATCH.faceCv && WATCH.faceTex) watchDrawFace();
+  if (WATCH.faceCv && WATCH.faceTex) { watchDrawFace(); BRASS.faceStale = false; }
+}
+// opt: the 2 s autosave while firing: save, and redraw only what shows brass now (terminal awake on GEAR, the workshop
+// awake on SUPPLIES, the watch face drawn). Waking a screen or opening those pages redraws it anyway; a hidden watch
+// face is redrawn the frame it shows again (brassTick runs after watchUpdate, before the draw).
+function brassAutoSave() {
+  brassSave();
+  if (TERM.awake && TERM.page === 'loadout') TERM.dirty = true;
+  if (WORKSHOP.awake && WORKSHOP.sel === 'supplies') WORKSHOP.dirty = true;
+  if (WATCH.faceCv && WATCH.faceTex) { if (brassFaceShown()) { watchDrawFace(); BRASS.faceStale = false; } else BRASS.faceStale = true; }
+}
+function brassFaceShown() {
+  let o = WATCH.face || WATCH.group;
+  if (!o) return false;
+  for (; o.parent; o = o.parent) if (!o.visible) return false;
+  return o.visible && o === scene;
 }
 const brassWatch = () => (BRASS.on && brassSum(BRASS.bin) ? `BRASS ${brassSum(BRASS.bin)}` : '');
 
@@ -25245,8 +25347,14 @@ function brassHeapMat() {
 const brassHeapH = (x, z, pk) => Math.min(BRASS_BIN.hMax, Math.max(0, pk - BRASS_BIN.slope * Math.hypot(x, z)));
 function brassHeapVol(pk) {                                          // m3 under the heap at peak pk (44 x 24 cells)
   const ix = BRASS.heapIx, iz = BRASS.heapIz, nx = 44, nz = 24, dx = 2 * ix / nx, dz = 2 * iz / nz;
+  let HR = BRASS.heapR;                                              // opt: the cells' radii (the same Math.hypot values), made once
+  if (!HR || HR.ix !== ix || HR.iz !== iz) {
+    HR = BRASS.heapR = { ix, iz, r: new Float64Array(nx * nz) };
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) HR.r[j * nx + i] = Math.hypot(-ix + (i + 0.5) * dx, -iz + (j + 0.5) * dz);
+  }
+  const R = HR.r, hMax = BRASS_BIN.hMax, sl = BRASS_BIN.slope;
   let v = 0;
-  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) v += brassHeapH(-ix + (i + 0.5) * dx, -iz + (j + 0.5) * dz, pk);
+  for (let c = 0; c < R.length; c++) v += Math.min(hMax, Math.max(0, pk - sl * R[c]));   // = brassHeapH at the cell's centre
   return v * dx * dz;
 }
 function brassHeapPeak(V) {
@@ -25383,15 +25491,23 @@ function brassTermDraw() {                                          // the termi
   tText(b ? `Brass bin (safe room, back right): ${b} case${b === 1 ? '' : 's'}, ${brassMoney(b)} at the GUNSMITH` : 'Brass bin: empty',
     28, 570, 21, b ? TC.hi : TC.dim, 'left', 600, TC.sans, 960);
 }
+// opt: a bin whose room group is drawn (or no bins yet: the fill then only clears the flag, as before).
+function brassBinSeen() {
+  const L = BRASS.bins;
+  if (!L.length) return true;
+  for (let i = 0; i < L.length; i++) { const r = L[i].room; if (r && r.group && r.group.visible && r.group.parent) return true; }
+  return false;
+}
 // Per frame after updateCasings: the bag, the sweeps, the pour, rebuilt room brass and the bin's heap.
 function brassTick(dt) {
   const B = BRASS;
   if (!B.on) return;
   B.saveT = (B.saveT || 0) - dt;
-  if (B.autoSave && B.saveT <= 0) { B.autoSave = false; B.saveT = 2; brassChanged(); }
+  if (B.autoSave && B.saveT <= 0) { B.autoSave = false; B.saveT = 2; brassAutoSave(); }
+  if (B.faceStale && WATCH.faceCv && WATCH.faceTex && brassFaceShown()) { watchDrawFace(); B.faceStale = false; }   // opt: the watch shows again
   if (B.dirty.size) for (const r of B.dirty) if (!r.active || brassBuild(r)) B.dirty.delete(r);
   B.binT -= dt;
-  if (B.binDirty && B.binT <= 0) { B.binT = 0.12; brassBinFill(); }
+  if (B.binDirty && B.binT <= 0 && brassBinSeen()) { B.binT = 0.12; brassBinFill(); }   // opt: kept dirty while no bin's room is drawn
 }
 
 /* ---------------------------------------------------------------------------
@@ -27662,6 +27778,8 @@ function wbTrays(room) {
   WB.laying = true;
   try { wbTrays0(room); } finally { WB.laying = false; }
 }
+// opt: a replaced merged mesh's geometry leaves room.ownGeo too (disposed here; it was kept there until the room unloaded).
+function ownGeoDrop(room, geo) { const i = room.ownGeo.indexOf(geo); if (i >= 0) room.ownGeo.splice(i, 1); }
 function wbTrays0(room) {
   if (!TRAY.mat) TRAY.mat = new THREE.MeshStandardMaterial({ color: 0xa9acaf, roughness: 0.8, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });   // bench fix: light grey polymer bins (dark parts stand out)
   if (TRAY.room !== room) {                                         // versus room fix: each safe room keeps its own trays (no second set on top when the bench comes back)
@@ -27694,7 +27812,7 @@ function wbTrays0(room) {
     TRAY.items.set(t, e);
   }
   if (MERGE3.on && trayDirty) {                                     // perf Task 3: every bin of this room in one draw (was one each, 24+)
-    if (room.trayMerged) { room.group.remove(room.trayMerged); room.trayMerged.geometry.dispose(); room.trayMerged = null; }
+    if (room.trayMerged) { room.group.remove(room.trayMerged); room.trayMerged.geometry.dispose(); ownGeoDrop(room, room.trayMerged.geometry); room.trayMerged = null; }
     const parts = []; for (const e of TRAY.items.values()) { e.m.updateMatrix(); parts.push(e.m.geometry.clone().applyMatrix4(e.m.matrix)); }
     if (parts.length) { room.trayMerged = merged(parts, TRAY.mat, false); room.ownGeo.push(room.trayMerged.geometry); room.group.add(room.trayMerged); }
   }
@@ -27712,7 +27830,7 @@ function wbTrays0(room) {
     trayDirty = true;
   }
   if (MERGE3.on && LBLA.on && trayDirty) {                          // perf Task 6: every atlas label and header of this room in one draw
-    if (room.labelMerged) { room.group.remove(room.labelMerged); room.labelMerged.geometry.dispose(); room.labelMerged = null; }
+    if (room.labelMerged) { room.group.remove(room.labelMerged); room.labelMerged.geometry.dispose(); ownGeoDrop(room, room.labelMerged.geometry); room.labelMerged = null; }
     const parts = [];
     for (const e of TRAY.items.values()) if (e.lab && e.lab.userData.atlas) { e.lab.updateMatrix(); parts.push(e.lab.geometry.clone().applyMatrix4(e.lab.matrix)); }
     for (const o of TRAY.heads) if (o.userData.atlas) { o.updateMatrix(); parts.push(o.geometry.clone().applyMatrix4(o.matrix)); }
@@ -29001,9 +29119,33 @@ function glPut(room, p, pos, quat) { glWorld(room, pos, quat); itemToWorld(p, GL
 // A gun whose fitted parts make it stick out of its slot (more than GL_FLOOR.grow past the factory gun the slot was
 // measured on) lies on its side on the floor in front of the locker instead, keeping its build. ?glfloor=off = never.
 const GL_FLOOR = { on: !/[?&]glfloor=off\b/.test(QS), grow: 0.035, b: new THREE.Box3(), c: new THREE.Vector3(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), v: new THREE.Vector3(), r: new THREE.Box3() };
+// opt: glBounds for glFloorPose, kept per gun while what it measures is unchanged (the same visible meshes, materials,
+// geometry and attributes with their versions and counts, draw ranges, and each mesh's place in the gun's frame): the
+// floor check every 2.5 s read every drawn vertex of every gun in the locker (~600k transforms) for the same box.
+const GLB = { c: new WeakMap(), n: [], r: [] };
+function glbSame(a, b) { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
+function glBoundsKept(root, out) {
+  root.updateMatrixWorld(true);
+  GL.M2.copy(root.matrixWorld).invert();
+  const N = GLB.n, R = GLB.r; N.length = 0; R.length = 0;
+  root.traverse((o) => {                                            // the meshes glBounds reads, in its order
+    if (!o.isMesh || !o.geometry || !o.geometry.attributes.position || o.material === WM.flash) return;
+    for (let q = o; q && q !== root; q = q.parent) if (!q.visible) return;
+    GL.M.multiplyMatrices(GL.M2, o.matrixWorld);
+    const g = o.geometry, P = g.attributes.position, I = g.index;
+    R.push(o, o.material, g, P, I, P.isInterleavedBufferAttribute ? P.data : null);
+    N.push(P.isInterleavedBufferAttribute ? P.data.version : P.version, I ? I.version : -1, P.count, I ? I.count : -1, g.drawRange.start, g.drawRange.count);
+    const e = GL.M.elements; for (let k = 0; k < 16; k++) N.push(e[k]);
+  });
+  const C = GLB.c.get(root);
+  if (C && glbSame(C.n, N) && glbSame(C.r, R)) return out.copy(C.box);
+  glBounds(root, out);
+  if (C) { C.n = N.slice(); C.r = R.slice(); C.box.copy(out); } else GLB.c.set(root, { n: N.slice(), r: R.slice(), box: out.clone() });
+  return out;
+}
 function glFloorPose(p, S, j) {
   if (!GL_FLOOR.on || !S.b) return null;
-  const G = GL_FLOOR, b = glBounds(p.root, G.b), f = S.b;
+  const G = GL_FLOOR, b = glBoundsKept(p.root, G.b), f = S.b;
   if (b.isEmpty()) return null;
   const g = G.grow;
   if (f.min.z - b.min.z < g && b.max.z - f.max.z < g && f.min.y - b.min.y < g && b.max.y - f.max.y < g && f.min.x - b.min.x < g && b.max.x - f.max.x < g) return null;
@@ -31963,12 +32105,17 @@ varying vec3 vPd; uniform sampler2D uPdM; uniform vec4 uPdD; uniform float uPdW;
 float pdH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float pdN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(pdH(i), pdH(i + vec2(1.0, 0.0)), f.x), mix(pdH(i + vec2(0.0, 1.0)), pdH(i + vec2(1.0, 1.0)), f.x), f.y); }
-float pdMask(out float pn) {
-  pn = 0.5; if (vPd.z < -0.5) return 0.0;
+float pdMaskTex() {
+  if (vPd.z < -0.5) return 0.0;
   float face = mod(vPd.z, 2.0);
   vec2 uv = vec2(((vPd.x + uPdD.x) * uPdD.y + 0.5) / uPdW, (face * (uPdD.z + 2.0) + 1.0 + clamp(vPd.y * uPdD.y, 0.0, uPdD.z - 1.0) + 0.5) / uPdD.w);
-  pn = pdN(vPd.xy * 70.0) * 0.6 + pdN(vPd.xy * 220.0) * 0.4;
   return texture2D(uPdM, uv).r;
+}
+float pdNoise0() { return pdN(vPd.xy * 70.0) * 0.6 + pdN(vPd.xy * 220.0) * 0.4; }
+float pdMask(out float pn) {
+  pn = 0.5; if (vPd.z < -0.5) return 0.0;
+  pn = pdNoise0();
+  return pdMaskTex();
 }`;
 function pdMake(sp) {
   const PX = PDMG.px, W = Math.ceil(sp.len * PX) + 2, Hf = Math.ceil(sp.h * PX) + 1, H2 = 2 * (Hf + 2);
@@ -32020,9 +32167,13 @@ function pdMaterial(src, pd) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n#define GRITH_PD ' + (GRITH.on ? 'true' : 'false') + '\n' + PD_GLSL)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-  float pdN0; float pdM = pdMask(pdN0);
+  float pdM = pdMaskTex();
   float pdFw = length(fwidth(vPd.xy)), pdFine = 1.0 - smoothstep(0.0006, 0.003, pdFw);   // fine grit only where a pixel can hold it
-  if (pdM > 0.5 + (pdN0 - 0.5) * 0.32 + (pdN(vPd.xy * 640.0) - 0.5) * 0.12 * pdFine) discard;`)
+  // opt: the noise only where it is read: the threshold below is never under 0.28 (noise in [0, 1)), the rim needs pdM > 0.05,
+  // the inside face vPd.z > 1.5; elsewhere (nearly all of a wall) pdN0 keeps pdMask's 0.5 and is not used
+  float pdN0 = 0.5;
+  if (vPd.z >= -0.5 && (pdM > 0.04 || vPd.z > 1.5)) pdN0 = pdNoise0();
+  if (pdM > 0.25 && pdM > 0.5 + (pdN0 - 0.5) * 0.32 + (pdN(vPd.xy * 640.0) - 0.5) * 0.12 * pdFine) discard;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   if (vPd.z > 1.5) { diffuseColor.rgb = vec3(0.40, 0.39, 0.37) * (0.8 + 0.35 * pdN0) * (0.9 + 0.2 * pdN(vPd.xy * 260.0)); roughnessFactor = 0.95; }   // the sheet's inside: grey back paper
   else if (pdM > 0.05) {
@@ -32059,7 +32210,7 @@ function pdDepthMaterial(pd) {
     pdUniforms(sh, pd);
     sh.vertexShader = pdVertex(sh.vertexShader);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + PD_GLSL)
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  float pdN0; if (pdMask(pdN0) > 0.5 + (pdN0 - 0.5) * 0.32) discard;');
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  float pdM = pdMaskTex(); if (pdM > 0.3 && pdM > 0.5 + (pdNoise0() - 0.5) * 0.32) discard;');   // opt: noise only where the mask could open (threshold >= 0.34)
   };
   m.customProgramCacheKey = () => 'pd-depth';
   return m;
@@ -32394,8 +32545,9 @@ function rwBuild(room, walls, bands) {
     cav.add(mesh(g, MT[k], false, true));
   }
   for (const rw of room.rw) if (rw && rw.farMeshes) for (const fm of rw.farMeshes) cav.add(fm);
+  for (const c of cav.children) c.renderOrder = 1;                 // opt: drawn after the opaque room (the walls first), so the depth test drops the cavity behind intact board instead of shading it under the walls
   room.group.add(cav);
-  try { renderer.compileAsync(room.group, camera, scene).catch(() => {}); } catch (e) { /* compiled on first draw */ }
+  if (renderer.compileAsync && renderer.extensions.has('KHR_parallel_shader_compile')) try { renderer.compileAsync(room.group, camera, scene).catch(() => {}); } catch (e) { /* compiled on first draw */ }   // opt: as roomCompile (without parallel compile it is a stall of its own)
 }
 // Activation: the cells' strength (from memory).
 function rwActivate(room) {
@@ -32627,7 +32779,7 @@ function buildPartition(room, sp, pi, own) {
       const f = b >= cols * rows ? 1 : 0, r = Math.floor((b % (cols * rows)) / cols), c = (b % (cols * rows)) % cols;
       pdStamp(pd, f, -L2 + (c + 0.5) * cw, (r + 0.5) * ch, 0.42 * Math.min(cw, ch), 1, b * 7.13);
     }
-    try { renderer.compileAsync(sheet, camera, scene).catch(() => {}); } catch (e) { /* compiled on first draw */ }
+    if (renderer.compileAsync && renderer.extensions.has('KHR_parallel_shader_compile')) try { renderer.compileAsync(sheet, camera, scene).catch(() => {}); } catch (e) { /* compiled on first draw */ }   // opt: as roomCompile
   } else grp.add(mesh(geo, wallMat, true, true));   // step 8: the wing's paint
 
   // Steel studs (C-section: web + two flanges) on 40 cm centres, top and bottom track.
