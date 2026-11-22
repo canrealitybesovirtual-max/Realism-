@@ -1290,7 +1290,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.08</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.09</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1769,7 +1769,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.08</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.09</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -5771,6 +5771,44 @@ const BNC = { on: !/[?&]bounce=off\b/.test(QS), NX: 24, NZ: 24, tex: null, room:
   u: { uBvT: { value: null }, uBvO: { value: new THREE.Vector4(0, 0, 0, 1) }, uBvS: { value: new THREE.Vector4(1, 1, 1, 0) },
     uBvN: { value: new THREE.Vector4(2, 2, 0.3, 0) }, uBvK: { value: new THREE.Vector4(0, 3, 0.5, 0) } } };   // K: on, gain (x3: the room has more lights than the 2 pool spots), share of the old fill kept
 bncChunk();
+// GRIME FIELD (?aofield=off): baked dirt and darkness where light does not reach (floor and ceiling junctions, inside
+// corners, under and between furniture, inside lockers and shelves). Per room a 3D field of how much solid there is
+// round every point (the room's own static colliders, the shell solid past its faces except the doorways), blurred,
+// in one shared 3D texture. Every lit program samples it inside the current room's box: indirect light and part of
+// the direct is occluded, the albedo takes gritty grey-brown dirt, rougher and less metallic. Guns are left out
+// (a draw-time flag: aogGun). Bake on the CPU in slices (aofTick), no extra programs (uniforms only).
+const AOF = { on: !/[?&]aofield=off\b/.test(QS) && !LITE.xbox, NX: 96, NY: 32, NZ: 96, R: 0.2, tex: null, noise: null,
+  room: null, R0: null, job: null, done: new WeakMap(), k: 0, t: 0, A: null, B: null,
+  u: { uAoT: { value: null }, uAoG: { value: null }, uAoO: { value: new THREE.Vector4(0, 0, 0, 1) }, uAoS: { value: new THREE.Vector4(1, 1, 1, 0) },
+    uAoR: { value: new THREE.Vector4(0.4, 0.4, 0.4, REAL_LIGHT ? 0.15 : 0.5) }, uAoK: { value: new THREE.Vector4(0, 0.86, 1, 0) } } };   // K: on (fades in), indirect strength, grime, light path (1 = one sample: headset / lite)
+const AOG = { prog: null, info: new WeakMap(), want: 0, main: false, kinds: new Set(['gun', 'mag', 'att', 'kit', 'shell']) };
+aofChunk();
+if (AOF.on) {                                    // guns stay clean: uAoX (not a three uniform) set per draw from the object drawn
+  const gl = renderer.getContext(), up = gl.useProgram;
+  gl.useProgram = function (p) { AOG.prog = p; return up.call(gl, p); };
+  const aogSet = () => {
+    const p = AOG.prog; if (!p) return;
+    let I = AOG.info.get(p);
+    if (I === undefined) { const loc = gl.getUniformLocation(p, 'uAoX'); I = loc ? { loc, v: 0 } : null; AOG.info.set(p, I); }
+    if (I && I.v !== AOG.want) { gl.uniform1f(I.loc, AOG.want); I.v = AOG.want; }
+  };
+  for (const fn of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements']) {
+    const f = gl[fn]; if (!f) continue;
+    gl[fn] = function () { aogSet(); return f.apply(gl, arguments); };
+  }
+  const rbd = renderer.renderBufferDirect;
+  renderer.renderBufferDirect = function (camera, sc, geometry, material, object, group) {
+    AOG.want = AOG.main && !aogGun(object) ? 0 : 1;
+    return rbd.call(this, camera, sc, geometry, material, object, group);
+  };
+  const r0 = renderer.render.bind(renderer);
+  renderer.render = function (s, c) {
+    const m = AOG.main; let me = false;
+    try { me = s === scene; } catch (e) { me = false; }
+    AOG.main = me;
+    try { return r0(s, c); } finally { AOG.main = m; }
+  };
+}
 if (/[?&]dev\b/.test(QS)) window.__cqcBounce = { BNC, get SPORT() { return SPORT; }, get soundPortal() { return soundPortal; }, get occluded() { return occluded; } };   // tests
 renderer.shadowMap.enabled = REAL_LIGHT;         // step 58: Real lighting off = no shadow maps
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -20141,7 +20179,12 @@ const GUN_BUILD = {};
 // PERF (raid waves): his gun was built from its specs for every man (rounded boxes, merges, UVs: a stall per spawn).
 // One template per type, cloned (geometry and materials shared, as a fresh build shares the kit materials); parts remapped.
 const EGUN_TPL = {}, EGUN_OFF = /[?&]egunclone=off\b/.test(QS);
-function enemyGunBuild(t) {
+function enemyGunBuild(t) {                                       // GRIME FIELD: his gun is a gun (no grime on it)
+  const r = enemyGunBuild0(t);
+  if (r && r.root) r.root.userData.aoGun = true;
+  return r;
+}
+function enemyGunBuild0(t) {
   if (EGUN_OFF) return GUN_BUILD[t]();
   const T = EGUN_TPL[t] || (EGUN_TPL[t] = GUN_BUILD[t]());
   try {
@@ -46036,9 +46079,251 @@ function bncTick() {
   BNC.u.uBvO.value.x = cur.origin.x; BNC.u.uBvO.value.y = cur.origin.y; BNC.u.uBvO.value.z = cur.origin.z;   // the world re-bases
   K.x = 1;
 }
+/* ---------------------------------------------------------------------------
+ *  GRIME FIELD (?aofield=off): see AOF. Shader part (aofChunk), the grit texture (aofNoise), the gun test (aogGun),
+ *  the per-room bake (aofBakeGen) and the tick that bakes in slices and puts the current room's field on (aofTick).
+ * ========================================================================== */
+function aofChunk() {
+  if (!AOF.on) return;
+  const C = THREE.ShaderChunk, L = THREE.ShaderLib, NX = AOF.NX, NY = AOF.NY, NZ = AOF.NZ;
+  const t = new THREE.Data3DTexture(new Uint8Array(NX * NY * NZ), NX, NY, NZ);
+  t.format = THREE.RedFormat; t.type = THREE.UnsignedByteType; t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.wrapS = t.wrapT = t.wrapR = THREE.ClampToEdgeWrapping; t.unpackAlignment = 1; t.generateMipmaps = false;
+  t.clone = function () { return this; };                       // one texture shared by every program (cloneUniforms would copy it)
+  t.needsUpdate = true;
+  AOF.tex = t; AOF.u.uAoT.value = t;
+  AOF.noise = AOF.u.uAoG.value = aofNoise();
+  C.lights_pars_begin += '\n#define CQC_AOF\nuniform mediump sampler3D uAoT;\nuniform sampler2D uAoG;\nuniform vec4 uAoO, uAoS, uAoR, uAoK;\nuniform float uAoX;\n';
+  // after the normal (and normal map), before the material is set up: occlusion, then dirt on the albedo / roughness
+  C.emissivemap_fragment += `
+#ifdef CQC_AOF
+#define CQC_AOF_SET
+float aofOcc = 0.0;
+if ( uAoK.x > 0.001 && uAoX < 0.5 ) {
+  mat3 aoVR = transpose( mat3( viewMatrix ) );
+  vec3 aoW = aoVR * ( - vViewPosition - viewMatrix[ 3 ].xyz );
+  vec3 aoN = normalize( aoVR * nonPerturbedNormal );
+  vec3 aoL = vec3( uAoO.w * ( aoW.x - uAoO.x ), aoW.y - uAoO.y, uAoO.w * ( aoW.z - uAoO.z ) );
+  vec3 aoH = uAoS.xyz * 0.5;
+  if ( abs( aoL.x ) < aoH.x + 0.05 && abs( aoL.z ) < aoH.z + 0.05 && aoL.y > -0.05 && aoL.y < uAoS.y + 0.05 ) {
+    vec3 aoNl = vec3( uAoO.w * aoN.x, aoN.y, uAoO.w * aoN.z );
+    float aoR = dot( abs( aoNl ), uAoR.xyz );                     // how far the blur reaches along the normal
+    vec3 aoC = vec3( aoL.x / uAoS.x + 0.5, aoL.y / uAoS.y, aoL.z / uAoS.z + 0.5 ), aoD = aoNl / uAoS.xyz;
+    // solid round a point off the surface, less what a flat open surface has there: (1 - t / R)^2 / 2
+    float aoO1 = max( 0.0, ( texture( uAoT, aoC + aoD * ( 0.3 * aoR ) ).r - 0.245 ) / 0.755 );
+    if ( uAoK.w < 0.5 ) aoO1 = 0.55 * aoO1 + 0.62 * max( 0.0, ( texture( uAoT, aoC + aoD * ( 0.7 * aoR ) ).r - 0.045 ) / 0.955 );
+    else aoO1 *= 1.12;
+    aofOcc = clamp( ( aoO1 - 0.05 ) * 1.12, 0.0, 1.0 );
+    if ( aofOcc > 0.004 ) {
+      vec3 aoA = abs( aoN );
+      vec2 aoUV = aoA.y > max( aoA.x, aoA.z ) ? aoW.xz : ( aoA.x > aoA.z ? aoW.zy : aoW.xy );
+      vec4 aoG = texture( uAoG, aoUV * 1.65 );                    // 0.6 m tile: R grit (5 mm), G blotches, B runs down walls
+      float aoM = aofOcc * ( 0.5 + 0.95 * aoG.g ) * mix( 1.0, mix( 0.65, 1.4, aoG.b ), 1.0 - aoA.y );
+      aoM = smoothstep( 0.08, 0.9, aoM ) * mix( 0.55, 1.3, aoG.r ) * uAoK.z;
+      aoM = clamp( aoM, 0.0, 1.0 );
+      float aoLum = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) );
+      diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.42, 0.37, 0.31 ) * aoLum, 0.4 * aoM ) * ( 1.0 - 0.46 * aoM );
+      #ifdef STANDARD
+        roughnessFactor = mix( roughnessFactor, 0.93, 0.6 * aoM );
+        metalnessFactor *= 1.0 - 0.55 * aoM;
+      #endif
+    }
+  }
+}
+#endif
+`;
+  // after the light is gathered: what the corner hides from the room's light
+  C.aomap_fragment += `
+#ifdef CQC_AOF_SET
+if ( aofOcc > 0.0 ) {
+  float aoI = 1.0 - uAoK.y * aofOcc;
+  reflectedLight.indirectDiffuse *= aoI;
+  reflectedLight.indirectSpecular *= mix( 1.0, aoI, 0.85 );
+  reflectedLight.directDiffuse *= 1.0 - uAoR.w * uAoK.y * aofOcc;
+  reflectedLight.directSpecular *= 1.0 - 0.6 * uAoR.w * uAoK.y * aofOcc;
+}
+#endif
+`;
+  for (const k in AOF.u) { const v = AOF.u[k].value; if (v && v.clone) v.clone = function () { return this; }; }   // shared, not copied per program
+  for (const k of ['standard', 'physical', 'lambert', 'phong', 'toon']) if (L[k]) Object.assign(L[k].uniforms, AOF.u);
+}
+// The grit: tiling 128 px RGBA (R fine grit with clumps, G blotches, B streaks that run down a wall). Made once.
+function aofNoise() {
+  const N = 128, D = new Uint8Array(N * N * 4);
+  const hash = (x, y, s) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(s, 1274126177) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const vn = (x, y, PX, PY, s) => {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    const g = (a, b) => hash(((a % PX) + PX) % PX, ((b % PY) + PY) % PY, s);
+    return (g(xi, yi) * (1 - u) + g(xi + 1, yi) * u) * (1 - v) + (g(xi, yi + 1) * (1 - u) + g(xi + 1, yi + 1) * u) * v;
+  };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = (y * N + x) * 4;
+    const grit = 0.5 * hash(x, y, 1) + 0.5 * vn(x / 4, y / 4, 32, 32, 2);
+    const r = Math.pow(grit, 1.6) * 1.35;
+    const g = 0.5 * vn(x / 32, y / 32, 4, 4, 3) + 0.3 * vn(x / 16, y / 16, 8, 8, 4) + 0.2 * vn(x / 8, y / 8, 16, 16, 5);
+    const b = 0.65 * vn(x / 4, y / 32, 32, 4, 6) + 0.35 * vn(x / 2, y / 16, 64, 8, 7);
+    D[i] = Math.min(255, r * 255); D[i + 1] = Math.min(255, Math.max(0, (g - 0.2) * 1.65 * 255)); D[i + 2] = b * 255; D[i + 3] = 255;
+  }
+  const t = new THREE.DataTexture(D, N, N, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true; t.anisotropy = 4; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
+  t.clone = function () { return this; };
+  return t;
+}
+// A gun (or its magazine, attachment, shell, kit) drawn now? Cached per object until its parent changes.
+function aogGun(o) {
+  if (o.__aoP === o.parent && o.__aoF !== undefined) return o.__aoF;
+  let f = false;
+  for (let x = o; x; x = x.parent) {
+    const u = x.userData;
+    if (u.aoGun) { f = true; break; }
+    const p = u.prop;
+    if (p && p.item && AOG.kinds.has(p.item.kind)) { f = true; break; }
+  }
+  o.__aoP = o.parent; o.__aoF = f;
+  return f;
+}
+const aofWants = (r) => !!(AOF.on && r && r.active && r.body && r.w > 0.5 && r.d > 0.5 && r.h > 0.5 && !r.yard && !r.apt);
+const aofSig = (r) => { try { let n = 0; const B = r.body, c = B.numColliders(); for (let i = 0; i < c; i++) { const q = B.collider(i); if (q && q.isEnabled()) n++; } return n; } catch (e) { return -1; } };
+const _aoQ = new THREE.Quaternion(), _aoQr = new THREE.Quaternion(), _aoM = new THREE.Matrix4();
+function* aofBakeGen(room) {
+  const NX = AOF.NX, NY = AOF.NY, NZ = AOF.NZ, w = room.w, h = room.h, d = room.d, f = room.f || 1;
+  const cx = w / NX, cy = h / NY, cz = d / NZ;
+  const rx = Math.max(1, Math.round(AOF.R / cx)), ry = Math.max(1, Math.round(AOF.R / cy)), rz = Math.max(1, Math.round(AOF.R / cz));
+  const px = 2 * rx + 1, py = 2 * ry + 1, pz = 2 * rz + 1;   // padding: the blur reaches this far past the room's faces
+  const SX = NX + 2 * px, SY = NY + 2 * py, SZ = NZ + 2 * pz, SXY = SX * SY, N = SXY * SZ;
+  if (!AOF.A || AOF.A.length < N) { AOF.A = new Float32Array(N); AOF.B = new Float32Array(N); }
+  const A = AOF.A, Bf = AOF.B, sig = aofSig(room);
+  // the shell: solid past the floor, ceiling and walls ...
+  for (let k = 0; k < SZ; k++) {
+    const kin = k >= pz && k < pz + NZ;
+    for (let j = 0; j < SY; j++) {
+      const jin = j >= py && j < py + NY, base = j * SX + k * SXY;
+      for (let i = 0; i < SX; i++) A[base + i] = kin && jin && i >= px && i < px + NX ? 0 : 1;
+    }
+  }
+  // ... except the doorways (the next room's air)
+  const D = CONFIG.door, ops = [];
+  const U = room.stair && room.stair.u;
+  if (room.entryX !== null && room.entryX !== undefined) ops.push([room.entryX, room.entryY || 0, 1]);
+  if (room.exitX !== null && room.exitX !== undefined) ops.push([room.exitX, room.exitY || 0, U ? 1 : -1]);
+  for (const [dx, dy, side] of ops) {
+    const i0 = Math.max(0, Math.floor((dx - D.width / 2 + w / 2) / cx) + px), i1 = Math.min(SX - 1, Math.ceil((dx + D.width / 2 + w / 2) / cx) + px - 1);
+    const j0 = Math.max(py, Math.floor(dy / cy) + py), j1 = Math.min(SY - 1, Math.ceil((dy + D.height) / cy) + py - 1);
+    const k0 = side > 0 ? pz + NZ : 0, k1 = side > 0 ? SZ - 1 : pz - 1;
+    for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) A[i + j * SX + k * SXY] = 0;
+  }
+  yield 0;
+  // every static collider of the room (furniture, partitions, cover, lockers, benches, stairs), with its coverage of each cell
+  const B = room.body, nc = B.numColliders();
+  _aoQr.set(0, f < 0 ? 1 : 0, 0, f < 0 ? 0 : 1);   // the room's own turn
+  const ov = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+  let t0 = performance.now();
+  for (let ci = 0; ci < nc; ci++) {
+    const c = B.collider(ci);
+    if (!c || !c.isEnabled() || c.isSensor()) continue;
+    const sh = c.shape;
+    if (!sh || sh.type !== RAPIER.ShapeType.Cuboid) continue;
+    const he = sh.halfExtents, T = c.translation(), R = c.rotation();
+    const X = rLX(room, T.x), Y = T.y - room.origin.y, Z = rLZ(room, T.z);
+    _aoQ.set(R.x, R.y, R.z, R.w); _aoQ.premultiply(_aoQr.clone().invert());
+    _aoM.makeRotationFromQuaternion(_aoQ);
+    const e = _aoM.elements;                                       // columns: the box's axes in room space
+    const m00 = e[0], m10 = e[1], m20 = e[2], m01 = e[4], m11 = e[5], m21 = e[6], m02 = e[8], m12 = e[9], m22 = e[10];
+    if ((room.stair) && (Math.abs(m11) < 0.999)) continue;           // stairs: no pitched ramps (the treads are drawn inside them)
+    const ex = Math.abs(m00) * he.x + Math.abs(m01) * he.y + Math.abs(m02) * he.z;
+    const ey = Math.abs(m10) * he.x + Math.abs(m11) * he.y + Math.abs(m12) * he.z;
+    const ez = Math.abs(m20) * he.x + Math.abs(m21) * he.y + Math.abs(m22) * he.z;
+    const i0 = Math.max(0, Math.floor((X - ex + w / 2) / cx) + px), i1 = Math.min(SX - 1, Math.floor((X + ex + w / 2) / cx) + px);
+    const j0 = Math.max(0, Math.floor((Y - ey) / cy) + py), j1 = Math.min(SY - 1, Math.floor((Y + ey) / cy) + py);
+    const k0 = Math.max(0, Math.floor((Z - ez + d / 2) / cz) + pz), k1 = Math.min(SZ - 1, Math.floor((Z + ez + d / 2) / cz) + pz);
+    if (i0 > i1 || j0 > j1 || k0 > k1) continue;
+    const aligned = [m00, m01, m02, m10, m11, m12, m20, m21, m22].every((v) => Math.abs(v) < 1e-3 || Math.abs(v) > 0.999);
+    for (let k = k0; k <= k1; k++) {
+      const z0 = -d / 2 + (k - pz) * cz, z1 = z0 + cz, oz = aligned ? ov(Z - ez, Z + ez, z0, z1) / cz : 0;
+      for (let j = j0; j <= j1; j++) {
+        const y0 = (j - py) * cy, y1 = y0 + cy, oy = aligned ? ov(Y - ey, Y + ey, y0, y1) / cy : 0;
+        for (let i = i0; i <= i1; i++) {
+          const x0 = -w / 2 + (i - px) * cx, idx = i + j * SX + k * SXY;
+          let v;
+          if (aligned) v = ov(X - ex, X + ex, x0, x0 + cx) / cx * oy * oz;
+          else {                                                   // turned: 8 points in the cell
+            let n = 0;
+            for (let s = 0; s < 8; s++) {
+              const qx = x0 + cx * ((s & 1) ? 0.75 : 0.25) - X, qy = y0 + cy * ((s & 2) ? 0.75 : 0.25) - Y, qz = z0 + cz * ((s & 4) ? 0.75 : 0.25) - Z;
+              if (Math.abs(m00 * qx + m10 * qy + m20 * qz) <= he.x && Math.abs(m01 * qx + m11 * qy + m21 * qz) <= he.y && Math.abs(m02 * qx + m12 * qy + m22 * qz) <= he.z) n++;
+            }
+            v = n / 8;
+          }
+          if (v > A[idx]) A[idx] = v;
+        }
+      }
+    }
+    if (performance.now() - t0 > 1.5) { yield 0; t0 = performance.now(); }
+  }
+  // blur: two box passes a direction (a soft triangle), so the darkness eases away from each junction
+  const line = (src, dst, base, step, n, r) => {
+    const inv = 1 / (2 * r + 1);
+    let s = 0;
+    for (let q = -r; q <= r; q++) s += src[base + Math.min(n - 1, Math.max(0, q)) * step];
+    for (let q = 0; q < n; q++) {
+      dst[base + q * step] = s * inv;
+      s += src[base + Math.min(n - 1, q + r + 1) * step] - src[base + Math.max(0, q - r) * step];
+    }
+  };
+  const passes = [[1, SX, rx], [1, SX, rx], [SX, SY, ry], [SX, SY, ry], [SXY, SZ, rz], [SXY, SZ, rz]];
+  let src = A, dst = Bf;
+  for (const [step, n, r] of passes) {
+    let cnt = 0;
+    if (step === 1) { for (let k = 0; k < SZ; k++) for (let j = 0; j < SY; j++) { line(src, dst, j * SX + k * SXY, 1, n, r); if (++cnt % 256 === 0 && performance.now() - t0 > 1.5) { yield 0; t0 = performance.now(); } } }
+    else if (step === SX) { for (let k = 0; k < SZ; k++) for (let i = 0; i < SX; i++) { line(src, dst, i + k * SXY, SX, n, r); if (++cnt % 256 === 0 && performance.now() - t0 > 1.5) { yield 0; t0 = performance.now(); } } }
+    else { for (let j = 0; j < SY; j++) for (let i = 0; i < SX; i++) { line(src, dst, i + j * SX, SXY, n, r); if (++cnt % 256 === 0 && performance.now() - t0 > 1.5) { yield 0; t0 = performance.now(); } } }
+    const tmp = src; src = dst; dst = tmp;
+  }
+  const out = new Uint8Array(NX * NY * NZ);
+  for (let k = 0; k < NZ; k++) for (let j = 0; j < NY; j++) {
+    const sb = px + (j + py) * SX + (k + pz) * SXY, ob = j * NX + k * NX * NY;
+    for (let i = 0; i < NX; i++) out[ob + i] = Math.min(255, Math.max(0, Math.round(src[sb + i] * 255)));
+  }
+  return { sig, data: out, R2: [(2 * rx + 0.5) * cx, (2 * ry + 0.5) * cy, (2 * rz + 0.5) * cz] };
+}
+function aofTick() {
+  if (!AOF.on || !AOF.tex) return;
+  const now = performance.now(), dt = Math.min(0.1, Math.max(0, (now - (AOF.t || now)) / 1000)); AOF.t = now;
+  const cur = stream.current, K = AOF.u.uAoK.value;
+  K.w = renderer.xr.isPresenting || LITE.on ? 1 : 0;
+  if (!AOF.job) {
+    let r = aofWants(cur) && !AOF.done.has(cur) ? cur : null;
+    if (!r) for (const x of stream.rooms.values()) if (aofWants(x) && !AOF.done.has(x)) { r = x; break; }
+    if (r) AOF.job = { room: r, g: aofBakeGen(r) };
+  }
+  if (AOF.job) {
+    const t0 = performance.now(), J = AOF.job, lim = renderer.xr.isPresenting ? 1.2 : 2;
+    try {
+      for (;;) { const s = J.g.next(); if (s.done) { AOF.done.set(J.room, s.value); AOF.job = null; break; } if (performance.now() - t0 > lim) break; }
+    } catch (e) { console.warn('[grime] bake failed', e); AOF.done.set(J.room, null); AOF.job = null; }
+  }
+  if (!AOF.job && aofWants(cur) && (AOF.sigT = (AOF.sigT || 0) + dt) > 1) {   // a collider gone (crate broken, box off a shelf): bake it again
+    AOF.sigT = 0;
+    const R0 = AOF.done.get(cur); if (R0 && R0.sig !== aofSig(cur)) AOF.job = { room: cur, g: aofBakeGen(cur) };
+  }
+  const R = aofWants(cur) ? AOF.done.get(cur) : null;
+  if (!R) { K.x = 0; AOF.room = null; AOF.R0 = null; return; }
+  if (AOF.room !== cur || AOF.R0 !== R) {
+    if (AOF.room !== cur) AOF.k = 0;                                 // a new room: its grime fades in
+    AOF.room = cur; AOF.R0 = R;
+    AOF.tex.image.data.set(R.data); AOF.tex.needsUpdate = true;
+    AOF.u.uAoS.value.set(cur.w, cur.h, cur.d, 0);
+    AOF.u.uAoR.value.x = R.R2[0]; AOF.u.uAoR.value.y = R.R2[1]; AOF.u.uAoR.value.z = R.R2[2];
+  }
+  AOF.u.uAoO.value.set(cur.origin.x, cur.origin.y, cur.origin.z, cur.f || 1);   // the world re-bases
+  AOF.k = Math.min(1, AOF.k + dt / 0.35);
+  K.x = AOF.k;
+}
 function tfillTick() {
   vrNoteTick();
   bncTick();                                                      // BOUNCE: bake rooms in slices, the current room's grid on
+  aofTick();                                                      // GRIME FIELD: bake rooms in slices, the current room's field on
   SURF.u.uSfK.value.y = renderer.xr.isPresenting ? 1 : 0;           // surfaces: the headset's lighter path
   if (!TFILL.on) return;
   const P = TFILL.P, cur = stream.current, xr = renderer.xr.isPresenting;
@@ -59334,7 +59619,7 @@ function swPrecache(extra) {
 })();
 
 /* Studio build: a read-only handle for tests and tooling, only with ?dev in the address. */
-if (/[?&]dev\b/.test(QS)) window.__cqcDev = { AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmMirSync, vmHideGun, vmWait, DOWNED, downedOn, enemyDown, downedUpdate, downedApply, downedNext, limpStart, downedAway, downedSnap, downedSave, downedRestore, downedGoal, downedStep, downedMark, downedSmear, downedPrint, downedLife, RAG_SETTLE_LIMP, UF_ON, GLASS_Q, WET_ON, UF, underfoot, ufBrass, ufKick, ufHis, ufHisPlay, ufGlassAt, ufGlassOn, glassCrunch, glassFloor, glassCanvas, bloodWet, wetSlap, wetPeel, FLOOR_WEAR, floorWearShade, floorWearAttr, floorWearInject, SPLASH, wearWetAt, splashWetAt, splashSnd, splashPrint, splashFoot, splashStep, splashHis, splashShot, splashTick, WALL_WEAR, wallWearShade, wallWearRoom, wallWearAttr, wallWearInject, EYE, eyeLight, eyeAdaptPre, eyeAdaptPost, PROP_WEAR, PW97_KINDS, propWearShade, propWearTag, propWearSync, propWearApply, propWearInject, wbRestock, GL, glBounds, glFit, gunLockerSpawn, gunLockerRestock, safeRestock, wbSpawn, wbFreeze, weaponsEnterRoom, enemyDropType, enemyDropGun, removeProp, itemToWorld, HREC, HREC_SET, HREC_FAM, HREC_LVL, SUP_VAR, baked, gunSfx, hrecPlay, hrecPick, hrecAny, clothRec, pickSfx, PICK_REC, CLOTH_REC, supPlay, supShot, enemyReloadSfx, enemyReloadTick, playBuy, PIST_RATE, PIST_LS, HREC_ALT, DRY_REC, DRY_RESET_REC, MDROP_REC, BTN_REC, BTN_KIND, HREC_SFX, dryFireSfx, dryResetSfx, btnSfx, selSfx, hrecSfx, IMPREC, IMPR, impactSound, impactFx, impactBody, impRecSet, impRecOn, penSound, AMB_BED, ambBedTick, ambBedTarget, ambBedVent, SPAT, WORKSHOP, WALLET, LEVEL, LEVEL_UNLOCK, LEVEL_RANKS, levelOf, levelRank, xpAdd, xpKill, XPPOP, finishLocked, WS_ITEMS, WS_GUNS, walletEarn, walletSpend, wsSelect, wsCat, wsBuySupply, wsBuyItem, wsFit, wsStats, wsRestock, wsPress, wsDraw, wsUpdate, termDeskPress, refillInventory, vmhFit, vmhContacts, vmhGunSurface, vmhSd, vmhShrink, VMH_FIT, VMH_FIT98, HANDLOOK, HAND_DATA, holdPose, GC_WRAP, vmhSurface, attKey, ATT_HOLD, ATT_C0, ATT_POSE, HOLD, wbMakeAtt, itemContact, holdTest: (i, p) => {   // step 98 test: hand i drawn round held prop p (hand root at P, the part at its hold), fingers settled at once
+if (/[?&]dev\b/.test(QS)) window.__cqcDev = { AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmMirSync, vmHideGun, vmWait, DOWNED, downedOn, enemyDown, downedUpdate, downedApply, downedNext, limpStart, downedAway, downedSnap, downedSave, downedRestore, downedGoal, downedStep, downedMark, downedSmear, downedPrint, downedLife, RAG_SETTLE_LIMP, UF_ON, GLASS_Q, WET_ON, UF, underfoot, ufBrass, ufKick, ufHis, ufHisPlay, ufGlassAt, ufGlassOn, glassCrunch, glassFloor, glassCanvas, bloodWet, wetSlap, wetPeel, FLOOR_WEAR, floorWearShade, floorWearAttr, floorWearInject, SPLASH, wearWetAt, splashWetAt, splashSnd, splashPrint, splashFoot, splashStep, splashHis, splashShot, splashTick, WALL_WEAR, wallWearShade, wallWearRoom, wallWearAttr, wallWearInject, EYE, eyeLight, eyeAdaptPre, eyeAdaptPost, PROP_WEAR, PW97_KINDS, propWearShade, propWearTag, propWearSync, propWearApply, propWearInject, wbRestock, GL, glBounds, glFit, gunLockerSpawn, gunLockerRestock, safeRestock, wbSpawn, wbFreeze, weaponsEnterRoom, enemyDropType, enemyDropGun, removeProp, itemToWorld, HREC, HREC_SET, HREC_FAM, HREC_LVL, SUP_VAR, baked, gunSfx, hrecPlay, hrecPick, hrecAny, clothRec, pickSfx, PICK_REC, CLOTH_REC, supPlay, supShot, enemyReloadSfx, enemyReloadTick, playBuy, PIST_RATE, PIST_LS, HREC_ALT, DRY_REC, DRY_RESET_REC, MDROP_REC, BTN_REC, BTN_KIND, HREC_SFX, dryFireSfx, dryResetSfx, btnSfx, selSfx, hrecSfx, IMPREC, IMPR, impactSound, impactFx, impactBody, impRecSet, impRecOn, penSound, AMB_BED, ambBedTick, ambBedTarget, ambBedVent, SPAT, WORKSHOP, WALLET, LEVEL, LEVEL_UNLOCK, LEVEL_RANKS, levelOf, levelRank, xpAdd, xpKill, XPPOP, finishLocked, WS_ITEMS, WS_GUNS, walletEarn, walletSpend, wsSelect, wsCat, wsBuySupply, wsBuyItem, wsFit, wsStats, wsRestock, wsPress, wsDraw, wsUpdate, termDeskPress, refillInventory, vmhFit, vmhContacts, vmhGunSurface, vmhSd, vmhShrink, VMH_FIT, VMH_FIT98, HANDLOOK, HAND_DATA, holdPose, GC_WRAP, vmhSurface, attKey, ATT_HOLD, ATT_C0, ATT_POSE, HOLD, wbMakeAtt, itemContact, holdTest: (i, p) => {   // step 98 test: hand i drawn round held prop p (hand root at P, the part at its hold), fingers settled at once
     const h = HANDS.list[i], it = p.item, one = new THREE.Vector3(1, 1, 1), P = new THREE.Vector3(0, 1.2, 0), Q = new THREE.Quaternion();
     it.blend = 0; if (it.kind === 'att') attHandPose(h, it); else { poseFromGrip(h, h.grips.pistol); setFinger(h, 1, h.grips.pistol.p.middle); }
     const hp = holdPose(it), M = new THREE.Matrix4().compose(P, Q, one).multiply(h.grips.pistol.m.clone().invert()).multiply(new THREE.Matrix4().compose(hp.p, hp.q, one));
