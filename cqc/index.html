@@ -1295,7 +1295,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.22</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.24</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1775,7 +1775,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.22</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.24</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -2621,7 +2621,7 @@ const LITE = (() => {
   } catch (e) { /* unknown GPU: not lite by itself */ }
   const weak = /Intel|Apple M[1-4](?!\s*(Pro|Max|Ultra))|Apple GPU|SwiftShader|llvmpipe|Mali|Adreno|PowerVR|AMD Radeon(\(TM\))? Graphics|Radeon Vega/i.test(gpu);
   const on = headset ? false : m ? m[1] === 'on' : o === 'on' ? true : o === 'off' ? false : weak || xbox;
-  return { on, auto: !m && o !== 'on' && o !== 'off', weak: weak || xbox, xbox, gpu, flags: ['surf', 'wear', 'wallwear', 'propwear', 'bodywear', 'torchhaze', 'benchlamp', 'wetx'] };
+  return { on, auto: !m && o !== 'on' && o !== 'off', weak: weak || xbox, xbox, gpu, flags: ['surf', 'wear', 'wallwear', 'propwear', 'torchhaze', 'benchlamp', 'wetx'] };
 })();
 const QS = location.search + Object.entries(OPT).filter(([k, v]) => /^[a-z0-9]+$/.test(k) && /^[a-z0-9]+$/.test(String(v))).map(([k, v]) => `&${k}=${v}`).join('')
   + (LITE.on ? LITE.flags.filter((k) => OPT[k] !== 'on').map((k) => `&${k}=off`).join('') : '')   // PERF: lite = the cheap programs
@@ -29753,6 +29753,7 @@ function wearApply() {
       m.color.setHex(camo ? c : (c === 0xffffff ? 0x3a4630 : c));
     }
   }
+  sbodyApply(WEAR.uniform);                                       // SOLDIER BODY: his jacket and trousers in this uniform
   if (HANDS.sleeveMat) HANDS.sleeveMat.color.setHex(U.sleeve);
   if (VMSLV.mat) VMSLV.mat.color.copy(VMSLV.base).multiply(vmArmColor(VMSLV.tint));   // step 109: the pack sleeves, as on the computer
   for (const h of HANDS.list || []) if (h.mesh && h.skinMat) {
@@ -42355,7 +42356,7 @@ const OPT_GROUPS = [
     ['headguard', 'Recentre / wall guard'], ['canheat', 'Suppressor heat'], ['muzchain', 'Stack muzzle devices'], ['rails', 'Rail stacking'], ['brass', 'Brass stays on the floor'],
     ['facility', 'Facility rooms'], ['enade', 'Enemies throw grenades'], ['fallback', 'Men fall back under fire'],
     ['reinf', 'Reinforcements'], ['tbody', 'Tactical body motion'], ['idlelife', 'Men busy before contact'], ['unstick', 'Men unstick, avoid boxes / leaves'], ['spawnchk', 'Clear spawn spots'], ['roomwalls', 'Breakable room walls'], ['c4', 'C4 breaching charges']]],
-  ['gore', 'GORE', [['wetstep', 'Bloody footprints'], ['splash', 'Puddles splash'], ['bodywear', 'Damp, worn clothes']]],
+  ['gore', 'GORE', [['wetstep', 'Bloody footprints'], ['splash', 'Puddles splash']]],
   ['look', 'GRAPHICS', [['mv', 'Multiview stereo (VR, experimental)', 'on'], ['bounce', 'Bounce light in rooms'], ['lite', 'Lite graphics (laptops)'], ['surf', 'Scanned surfaces'], ['tfill', 'Fill light, big rooms'], ['pdmg', 'Shaped drywall holes'], ['wear', 'Floor wear and water'], ['wallwear', 'Worn walls'],
     ['propwear', 'Worn furniture'], ['glass', 'Broken glass on floors'], ['fixtures', 'Shoot-out ceiling lights'], ['handshadow', 'Hand shadows (VR)'], ['dazzle', 'Flashlight glare'],
     ['beam', 'Flashlight beam pattern'], ['shelflight', 'Locker shelf light'], ['lockerlight', 'Light inside the gun locker'], ['paint', 'Gun finishes'], ['elod', 'Enemy detail LODs']]],
@@ -51129,7 +51130,6 @@ function splashStep(f, k) {
   P.y = f.to.y;
   const d = splashWetAt(P), pace = clamp(0.45 + BODY.speed / 2.2, 0.45, 1);
   if (d > 0 && audio.ctx && audio.ctx.state === 'running') splashSnd(audio.ctx.currentTime + 0.003, d, pace);
-  bodyWetStep(d, pace);                                             // step 122: boots and hems get wet
   SPLASH.feet[k] = splashFoot(SPLASH.room, P, SPLASH.d, d, pace, s, SPLASH.feet[k]);
 }
 // His step (updateFootsteps): the boot beside his path (alternating), along his walk. Returns the depth for his footstep's voice.
@@ -51736,7 +51736,6 @@ function polishUpdate(dt, t) {
   trickleTick(dt);                               // step 88: dust sifting from fresh holes
   trcTick(dt);                                   // step 121: tracer streaks down their paths
   if (SPLASH.on) splashTick(dt);                 // step 94: wet prints dry
-  bodyWetTick(dt);                               // step 122: damp boots and hems dry
   updateContact();
   if (audio.ctx && audio.ctx.state === 'running') {
     if (SPAT.ok) updateListener();
@@ -53679,131 +53678,6 @@ if (!gl_FrontFacing) gl_FragColor.rgb *= 0.8;   // a touch darker, like cloth fo
   };
   mat.customProgramCacheKey = () => 'bodycut254';
 }
-/* ---------------------------------------------------------------------------
- *  STEP 122 — TROUSERS AND BOOTS LOOK REAL (CONFIG.body.wear, ?bodywear=off)
- *  Procedural detail in the body's own rest space (the skinned meshes are bound
- *  with an identity bind, so `position` is the standing body in metres: ground
- *  y 0, ankles z 0, toes toward -z). Trousers: roughness mottle, out / inseam
- *  grooves with stitches, hem fold, knee and seat wear, creases behind the knee,
- *  dust low down. Boots: grain mottle, flex creases over the vamp, welt stitching,
- *  toe scuffs and a polished toe, rubber lug edge, dust. Damp layer: hems and
- *  lower boots darker and glossier, from the floor you stand on (wear93 wet
- *  share) and much more after standing water (splashStep), drying over minutes.
- *  One extra program per material kind, compiled with the body; two shared uniforms.
- * ------------------------------------------------------------------------- */
-const BWEAR = { on: !/[?&]bodywear=off/.test(QS), wet: { value: 0 }, damp: { value: 0 }, wetDry: 170, dampUp: 45, dampDown: 120, dampK: 0.7, puddle: 0.2, damp1: 0.03 };
-const BWEAR_GLSL = `
-varying vec3 vBwP; varying vec3 vBwN;
-uniform float uBwWet, uBwDamp;
-float bwHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float bwNoise(vec3 p) {
-  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(bwHash(i), bwHash(i + vec3(1, 0, 0)), f.x), mix(bwHash(i + vec3(0, 1, 0)), bwHash(i + vec3(1, 1, 0)), f.x), f.y),
-             mix(mix(bwHash(i + vec3(0, 0, 1)), bwHash(i + vec3(1, 0, 1)), f.x), mix(bwHash(i + vec3(0, 1, 1)), bwHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
-vec3 bwBump(vec3 n, float h) {            // h in metres of relief; screen-space derivatives (perturbNormalArb)
-  vec3 sp = -vViewPosition, sx = dFdx(sp), sy = dFdy(sp), r1 = cross(sy, n), r2 = cross(n, sx);
-  float det = dot(sx, r1); vec2 dh = vec2(dFdx(h), dFdy(h));
-  vec3 g = sign(det) * (dh.x * r1 + dh.y * r2);
-  return normalize(abs(det) * n - g);
-}`;
-// kind: 0 trousers, 1 boot leather, 2 boot rubber, 3 boot nylon (wet only)
-const BWEAR_COLOR = [
-`float bwK = 0.0, bwWet = 0.0, bwH = 0.0, bwR = 1.0;
-{ vec3 P = vBwP, Nn = normalize(vBwN);
-  float sd = P.x >= 0.0 ? 1.0 : -1.0, lat = Nn.x * sd, frn = -Nn.z;
-  float n1 = bwNoise(P * 70.0), n2 = bwNoise(P * 9.0);
-  float knee = smoothstep(0.1, 0.0, abs(P.y - 0.515)) * smoothstep(0.15, 0.75, frn);
-  float seat = smoothstep(0.07, 0.0, abs(P.y - 0.905)) * smoothstep(0.35, 0.85, Nn.z) * 0.7;
-  bwK = max(knee * (0.45 + 0.55 * n1), seat * n2);
-  float sz = 1.0 - smoothstep(0.015, 0.05, abs(Nn.z));
-  float seam = sz * (step(0.3, lat) + step(0.3, -lat) * step(P.y, 0.84)) * step(P.y, 1.0);
-  float st = step(0.55, fract(P.y * 260.0));
-  float hem = smoothstep(0.004, 0.0, abs(P.y - 0.172));
-  float bk = smoothstep(0.06, 0.0, abs(P.y - 0.49)) * smoothstep(0.2, 0.7, Nn.z);
-  bwH = -0.00035 * seam - 0.0004 * hem + 0.0003 * bk * sin(P.y * 340.0 + n2 * 9.0 + P.x * 60.0) + 0.00012 * seam * st;
-  float lvl = 0.15 + 0.035 * uBwDamp + 0.13 * uBwWet, rag = (bwNoise(P * 45.0) - 0.5) * 0.03;
-  bwWet = (1.0 - smoothstep(lvl - 0.025, lvl + 0.004, P.y + rag)) * clamp(uBwDamp * 1.6 + uBwWet * 1.4, 0.0, 1.0);
-  float dust = smoothstep(0.32, 0.15, P.y) * (0.4 + 0.6 * n2) * (1.0 - bwWet);
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.45 + 0.012, bwK * 0.7);
-  diffuseColor.rgb *= 1.0 - 0.18 * seam * (1.0 - st) - 0.25 * hem;
-  diffuseColor.rgb += vec3(0.020, 0.018, 0.015) * dust;
-  diffuseColor.rgb *= mix(0.92, 1.06, n2);
-  diffuseColor.rgb *= 1.0 - 0.45 * bwWet;
-  bwR = mix(0.9, 1.1, n1) * (1.0 - 0.1 * bwK) * mix(1.0, 0.6, bwWet);
-}`,
-`float bwK = 0.0, bwWet = 0.0, bwH = 0.0, bwR = 1.0;
-{ vec3 P = vBwP, Nn = normalize(vBwN);
-  float n1 = bwNoise(P * 160.0), n2 = bwNoise(P * 22.0);
-  float flex = smoothstep(-0.075, -0.095, P.z) * smoothstep(-0.17, -0.15, P.z) * smoothstep(0.03, 0.05, P.y) * smoothstep(0.1, 0.5, Nn.y);
-  float toe = smoothstep(-0.185, -0.225, P.z);
-  float wy = 0.033 + 0.012 * smoothstep(-0.17, -0.236, P.z) + 0.01 * smoothstep(-0.05, 0.03, P.z);
-  float weltL = smoothstep(0.0014, 0.0004, abs(P.y - wy)) * (1.0 - smoothstep(0.4, 0.7, abs(Nn.y)));
-  float dash = smoothstep(0.35, 0.45, fract((P.z + abs(P.x) * 0.7) * 240.0)) * smoothstep(0.85, 0.75, fract((P.z + abs(P.x) * 0.7) * 240.0));
-  float scuff = smoothstep(0.6, 0.8, bwNoise(P * vec3(190.0, 70.0, 190.0))) * (toe + 0.35 * smoothstep(0.07, 0.03, P.y));
-  bwK = scuff;
-  bwH = 0.00045 * flex * sin(P.z * 560.0 + n2 * 5.0) * (0.6 + 0.4 * n1) + 0.0002 * weltL * dash - 0.0001 * weltL;
-  float lvl = 0.02 + 0.045 * uBwDamp + 0.09 * uBwWet, rag = (bwNoise(P * 60.0) - 0.5) * 0.02;
-  bwWet = (1.0 - smoothstep(lvl - 0.02, lvl + 0.003, P.y + rag)) * clamp(uBwDamp * 1.8 + uBwWet * 1.5, 0.0, 1.0);
-  diffuseColor.rgb *= mix(0.86, 1.08, n2);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.092, 0.08), weltL * dash * 0.85);
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 2.1 + 0.02, scuff * 0.6 * (1.0 - bwWet));
-  diffuseColor.rgb *= 1.0 - 0.35 * bwWet;
-  bwR = mix(0.85, 1.15, n1) * mix(1.0, 0.72, toe * (1.0 - scuff)) * (1.0 + 0.6 * scuff) * mix(1.0, 0.45, bwWet);
-}`,
-`float bwK = 0.0, bwWet = 0.0, bwH = 0.0, bwR = 1.0;
-{ vec3 P = vBwP, Nn = normalize(vBwN);
-  float n1 = bwNoise(P * 120.0), side = 1.0 - smoothstep(0.35, 0.6, abs(Nn.y));
-  float a = (P.z + abs(P.x) * 0.8) * 95.0, lug = smoothstep(0.3, 0.42, fract(a)) * smoothstep(0.9, 0.78, fract(a));
-  float edge = side * smoothstep(0.016, 0.004, P.y);
-  bwH = -0.0006 * edge * (1.0 - lug) + 0.00015 * side * smoothstep(0.02, 0.026, P.y) * sin(P.y * 2400.0);
-  float dust = (side + smoothstep(0.003, 0.0, P.y)) * (0.4 + 0.6 * n1);
-  float lvl = 0.012 + 0.02 * uBwDamp + 0.04 * uBwWet;
-  bwWet = (1.0 - smoothstep(lvl - 0.01, lvl + 0.003, P.y)) * clamp(uBwDamp * 2.0 + uBwWet * 1.5, 0.0, 1.0);
-  diffuseColor.rgb *= 1.0 - 0.35 * edge * (1.0 - lug);
-  diffuseColor.rgb += vec3(0.03, 0.028, 0.025) * dust * (1.0 - bwWet);
-  diffuseColor.rgb *= 1.0 - 0.3 * bwWet;
-  bwR = mix(0.9, 1.08, n1) * mix(1.0, 0.32, bwWet);
-}`,
-`float bwK = 0.0, bwWet = 0.0, bwH = 0.0, bwR = 1.0;
-{ vec3 P = vBwP;
-  float lvl = 0.03 + 0.05 * uBwDamp + 0.12 * uBwWet, rag = (bwNoise(P * 50.0) - 0.5) * 0.025;
-  bwWet = (1.0 - smoothstep(lvl - 0.02, lvl + 0.003, P.y + rag)) * clamp(uBwDamp * 1.6 + uBwWet * 1.4, 0.0, 1.0);
-  diffuseColor.rgb *= 1.0 - 0.45 * bwWet;
-  bwR = mix(0.92, 1.08, bwNoise(P * 80.0)) * mix(1.0, 0.6, bwWet);
-}`];
-function bodyWearShader(mat, kind) {
-  if (!BWEAR.on) return mat;
-  const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey && mat.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : null;
-  mat.onBeforeCompile = (sh, r) => {
-    if (prev) prev(sh, r);
-    sh.uniforms.uBwWet = BWEAR.wet; sh.uniforms.uBwDamp = BWEAR.damp;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vBwP; varying vec3 vBwN;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBwP = position; vBwN = normal;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + BWEAR_GLSL)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + BWEAR_COLOR[kind])
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * bwR, 0.04, 1.0);')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (gl_FrontFacing && bwH != 0.0) normal = bwBump(normal, bwH);\nnormal = normalize(mix(normal, normalize(vNormal), 0.35 * bwWet));');
-    if (kind === 0) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_SHEEN\nmaterial.sheenColor *= 1.0 - 0.8 * bwWet;\n#endif');
-  };
-  mat.customProgramCacheKey = () => (prevKey ? prevKey() : '') + '|bw122-' + kind;
-  return mat;
-}
-// Damp from the floor you are on, wetter after standing water (splashStep), dries over minutes. No allocation.
-function bodyWetTick(dt) {
-  if (!BWEAR.on || !(dt > 0)) return;
-  const r = typeof stream !== 'undefined' ? stream.current : null;
-  const tgt = r && r.wear93 ? clamp(r.wear93.wet * BWEAR.dampK, 0, 1) : 0, d = BWEAR.damp;
-  d.value += (tgt - d.value) * (1 - Math.exp(-dt / (tgt > d.value ? BWEAR.dampUp : BWEAR.dampDown)));
-  BWEAR.wet.value *= Math.exp(-dt / BWEAR.wetDry);
-}
-function bodyWetStep(depth, pace) {
-  if (!BWEAR.on || !(depth > 0)) return;
-  const w = BWEAR.wet;
-  w.value = Math.min(1, w.value + (depth >= 0.45 ? BWEAR.puddle * depth * pace : BWEAR.damp1 * depth));
-}
 function bodyMaterials() {
   const T = bodyTextures(), n2 = (s) => new THREE.Vector2(s, s);
   const shirt = new THREE.MeshPhysicalMaterial({
@@ -53817,17 +53691,16 @@ function bodyMaterials() {
   });
   bodyCutShader(shirt);
   const pants = new THREE.MeshPhysicalMaterial({
-    color: 0x2c2d31, roughness: 0.86, metalness: 0, normalMap: T.ripstop, normalScale: n2(BWEAR.on ? 0.85 : 0.7),
+    color: 0x2c2d31, roughness: 0.86, metalness: 0, normalMap: T.ripstop, normalScale: n2(0.85),
     sheen: 0.4, sheenRoughness: 0.6, sheenColor: new THREE.Color(0x4a4d55), side: THREE.DoubleSide   // a flexed hip shows cloth, never a hole
   });
   bodyCutShader(pants);
-  bodyWearShader(pants, 0);                                        // step 122: seams, wear, damp hems
   return {
     tex: T, shirt, pants,
-    leather: bodyWearShader(new THREE.MeshStandardMaterial({ color: 0x24211e, roughness: BWEAR.on ? 0.44 : 0.5, metalness: 0, normalMap: T.leather, normalScale: n2(BWEAR.on ? 0.7 : 0.55) }), 1),
-    nylon: bodyWearShader(new THREE.MeshStandardMaterial({ color: 0x272826, roughness: 0.84, metalness: 0, normalMap: T.cordura, normalScale: n2(0.8) }), 3),
+    leather: new THREE.MeshStandardMaterial({ color: 0x24211e, roughness: 0.5, metalness: 0, normalMap: T.leather, normalScale: n2(0.55) }),
+    nylon: new THREE.MeshStandardMaterial({ color: 0x272826, roughness: 0.84, metalness: 0, normalMap: T.cordura, normalScale: n2(0.8) }),
     poly: new THREE.MeshStandardMaterial({ color: 0x1e1f21, roughness: 0.42, metalness: 0, normalMap: T.kydex, normalScale: n2(0.3) }),
-    rubber: bodyWearShader(new THREE.MeshStandardMaterial({ color: 0x1b1b1b, roughness: 0.9, metalness: 0, normalMap: T.kydex, normalScale: n2(0.6) }), 2),
+    rubber: new THREE.MeshStandardMaterial({ color: 0x1b1b1b, roughness: 0.9, metalness: 0, normalMap: T.kydex, normalScale: n2(0.6) }),
     shell: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25 })
   };
 }
@@ -54407,6 +54280,7 @@ function bodyBuild() {
   const shells = bodyBuildBelt(NY, PO);
   bodyBuildHolster(PO, NY);
   const drop = bodyBuildDropLeg(NY, PO);
+  BODY.kitN = [NY.I.length, PO.I.length];                         // SOLDIER BODY: the boots' laces / eyelets come after the kit (drawn without them over his boots)
   for (const side of [1, -1]) bodyBuildBoot(side, LE, NY, RU, PO);
   // Skeleton: flat, every bone's world matrix written directly each frame.
   const rest = bodyRestMatrices();
@@ -54508,12 +54382,135 @@ function vmSleeveStart() {
       BODY.root.add(m); VMSLV.meshes.push(m);
     }
     VMSLV.mat = mat; VMSLV.ready = true;
-    BODY.shirt.geometry.setDrawRange(0, BODY.shirtTorso);          // the shirt keeps its torso; these are the arms
+    if (SBODY.ready) BODY.shirt.visible = false;                    // SOLDIER BODY: his jacket is the torso
+    else BODY.shirt.geometry.setDrawRange(0, BODY.shirtTorso);     // the shirt keeps its torso; these are the arms
     const k = (i) => (geos[0].userData.rk[i] + geos[1].userData.rk[i]) / 2;
     ARMFIT.foreR[0] *= k(0); ARMFIT.foreR[1] *= k(2); ARM_STOCK.foreR *= k(1); ARM_STOCK.upR *= k(3);
     wearApply();
     if (renderer.compileAsync) for (const m of VMSLV.meshes) renderer.compileAsync(m, camera, scene).catch(() => {});
   }).catch((e) => console.warn('Step 109: viewmodel sleeves not built', e));
+}
+/* SOLDIER BODY (?soldierbody=off = the procedural cloth). Your own body wears the enemy soldier's real clothes: his
+ * field jacket (sleeves left out: the step 109 pack sleeves are your arms), trousers, boots and plate carrier, taken
+ * from his loaded model (ENEMY.models[0], already standing in the driver rest: legs straight, arms down, facing -z),
+ * moved onto your body's rest bones (each of his bones -> a body bone; per body bone a translation that puts his
+ * joint on yours, blended by his own skin weights, so the cloth stays continuous) and skinned to BODY.skel. Same
+ * textures as his (material copies share them; black / ranger = the locker outfits' grey map, tinted). The keyholes
+ * and near fade (bodyCutShader) work as before. 4 draws replace the shirt, trousers, boot leather and soles; the
+ * belt / holster / pouch meshes stop drawing the procedural boots' laces. Built once, the first frame his model is in. */
+const SBODY = { on: !/[?&]soldierbody=off/.test(QS), state: 0, ready: false, meshes: [], parts: {}, mats: {} };
+const SBODY_PARTS = [['jacket', /Kitel/, true], ['pants', /Pants/, true], ['plate', /Plate/, true], ['boots', /Boots/, false]];
+function sbodyBone(n) {                                            // his bone (index suffix stripped) -> body bone name
+  const sd = /_L_/.test(n) ? 'L' : /_R_/.test(n) ? 'R' : '';
+  if (/Toe/.test(n)) return 'toe' + sd;
+  if (/Thigh/.test(n)) return 'thigh' + sd;
+  if (/KneeShare/.test(n)) return 'kneeH' + sd;
+  if (/Calf/.test(n)) return 'shin' + sd;
+  if (/Foot/.test(n)) return 'foot' + sd;
+  if (/Clavicle/.test(n)) return 'clav' + sd;
+  if (/Upperarm/.test(n)) return 'up' + sd;
+  if (/ElbowShare/.test(n)) return 'elbH' + sd;
+  if (/ForearmTwist01/.test(n)) return 'f1' + sd;
+  if (/ForearmTwist02/.test(n)) return 'f2' + sd;
+  if (/Forearm/.test(n)) return 'f0' + sd;
+  if (sd && /Hand|Thumb|Index|Mid\d|Ring\d|Pinky\d/.test(n)) return 'f2' + sd;
+  if (/Waist|Spine01/.test(n)) return 'spine';
+  if (/Spine02|Ribs|Breast|Pouch/.test(n)) return 'chest';
+  if (/Neck|Head|Facial|Jaw|Tongue|Teeth|Eye/.test(n)) return 'neck';
+  return 'pelvis';
+}
+const SBODY_ARM = new Set(['upR', 'upL', 'shHR', 'shHL', 'elbHR', 'elbHL', 'f0R', 'f0L', 'f1R', 'f1L', 'f2R', 'f2L'].map((n) => BB[n]));
+function sbodyTick() {
+  if (!SBODY.on || SBODY.state || !BODY.ready || typeof ENEMY === 'undefined' || ENEMY.loading || !ENEMY.models || !ENEMY.models[0]) return;
+  SBODY.state = 1;
+  try { sbodyBuild(ENEMY.models[0]); SBODY.state = 2; } catch (e) { SBODY.state = 3; console.warn('soldier body: kept the procedural clothes', e); }
+}
+function sbodyBuild(M0) {
+  const H = M0.holder, mp = M0.def.map; H.updateMatrixWorld(true);
+  const bones = {}; H.traverse((o) => { if (o.isBone) bones[stripIdx(o.name)] = o; });
+  const hp = (nm) => { const b = bones[nm]; if (!b) throw new Error('no bone ' + nm); return new THREE.Vector3().setFromMatrixPosition(b.matrixWorld); };
+  const rp = (nm) => new THREE.Vector3().setFromMatrixPosition(BODY.rest[BB[nm]]);
+  const s = (rp('chest').y - rp('footR').y) / (hp(mp.chest).y - hp(mp.footR).y);
+  const anc = { pelvis: hp(mp.pelvis), spine: hp(mp.spine), chest: hp(mp.chest), neck: hp(mp.neck) };   // his joint for each body bone
+  for (const d of ['L', 'R']) {
+    anc['clav' + d] = hp(mp['clav' + d]); anc['up' + d] = anc['shH' + d] = hp(mp['upperArm' + d]);
+    anc['elbH' + d] = anc['f0' + d] = hp(mp['foreArm' + d]); anc['f2' + d] = hp(mp['hand' + d]); anc['f1' + d] = anc['f0' + d].clone().lerp(anc['f2' + d], 0.5);
+    anc['hipH' + d] = anc['thigh' + d] = hp(mp['thigh' + d]); anc['kneeH' + d] = anc['shin' + d] = hp(mp['shin' + d]);
+    anc['foot' + d] = hp(mp['foot' + d]); anc['toe' + d] = hp(mp['toe' + d]);
+  }
+  const off = BODY_BONES.map((nm) => rp(nm).sub(anc[nm].clone().multiplyScalar(s)));
+  const meshes = {}; H.traverse((o) => { if (o.isSkinnedMesh && o.material) for (const [k, re] of SBODY_PARTS) if (!meshes[k] && re.test(o.material.name || '')) meshes[k] = o; });
+  if (!meshes.jacket || !meshes.pants || !meshes.boots) throw new Error('no jacket / trousers / boots in his model');
+  const Bm = new THREE.Matrix4(), t = new THREE.Matrix4(), v = new THREE.Vector3(), n = new THREE.Vector3(), acc = new Float32Array(16), NB = BODY_BONES.length, wb = new Float32Array(NB);
+  for (const [k, , cut] of SBODY_PARTS) {
+    const sm = meshes[k]; if (!sm) continue;
+    const g = sm.geometry, P = g.attributes.position, N = g.attributes.normal, UV = g.attributes.uv, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight;
+    const sk = sm.skeleton, bmap = sk.bones.map((b) => BB[sbodyBone(stripIdx(b.name))]);
+    const BM = sk.bones.map((b, i) => new THREE.Matrix4().multiplyMatrices(sm.matrixWorld, sm.bindMatrixInverse).multiply(t.multiplyMatrices(b.matrixWorld, sk.boneInverses[i])).multiply(sm.bindMatrix));
+    const cnt = P.count, pos = new Float32Array(cnt * 3), nrm = new Float32Array(cnt * 3), si = new Uint16Array(cnt * 4), sw = new Float32Array(cnt * 4), ac = new Float32Array(cnt), arm = new Float32Array(cnt);
+    const top = [];
+    for (let i = 0; i < cnt; i++) {
+      acc.fill(0); wb.fill(0);
+      for (let j = 0; j < 4; j++) {
+        const w = SW.getComponent(i, j); if (!(w > 0)) continue;
+        const bi = SI.getComponent(i, j), e = BM[bi].elements;
+        for (let q = 0; q < 16; q++) acc[q] += w * e[q];
+        wb[bmap[bi]] += w;
+      }
+      Bm.fromArray(acc);
+      v.fromBufferAttribute(P, i).applyMatrix4(Bm).multiplyScalar(s);
+      n.fromBufferAttribute(N, i).transformDirection(Bm);
+      top.length = 0; let ws = 0, a = 0;
+      for (let b = 0; b < NB; b++) if (wb[b] > 0) { v.addScaledVector(off[b], wb[b]); ws += wb[b]; top.push(b); if (SBODY_ARM.has(b)) a += wb[b]; }
+      if (ws < 0.999) v.addScaledVector(off[BB.pelvis], 1 - ws);
+      pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z; nrm[i * 3] = n.x; nrm[i * 3 + 1] = n.y; nrm[i * 3 + 2] = n.z;
+      top.sort((x, y) => wb[y] - wb[x]); if (top.length > 4) top.length = 4;   // the four strongest body bones
+      if (!top.length) { top.push(BB.pelvis); wb[BB.pelvis] = 1; }
+      let tw = 0; for (const b of top) tw += wb[b];
+      for (let j = 0; j < top.length; j++) { si[i * 4 + j] = top[j]; sw[i * 4 + j] = wb[top[j]] / tw; }
+      arm[i] = a;
+      ac[i] = k === 'pants' ? (v.y > 0.8 ? 1 : 0) : 1 - Math.min(1, a * 2);   // hips and torso take part in the keyhole, legs and arms never
+    }
+    const src = g.index ? g.index.array : null, cntI = src ? src.length : cnt, tri = [];
+    for (let q = 0; q < cntI; q += 3) {
+      const a = src ? src[q] : q, b = src ? src[q + 1] : q + 1, c = src ? src[q + 2] : q + 2;
+      if (k === 'jacket' && Math.max(arm[a], arm[b], arm[c]) > 0.55) continue;   // his sleeves: your arms wear the pack sleeves
+      tri.push(a, b, c);
+    }
+    const ng = new THREE.BufferGeometry();
+    ng.setAttribute('position', new THREE.BufferAttribute(pos, 3)); ng.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    if (UV) ng.setAttribute('uv', UV);
+    ng.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); ng.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+    if (cut) ng.setAttribute('aCut', new THREE.BufferAttribute(ac, 1));
+    ng.setIndex(cnt > 65535 ? new THREE.Uint32BufferAttribute(tri, 1) : new THREE.Uint16BufferAttribute(tri, 1));
+    ng.computeBoundingSphere();
+    const mat = sm.material.clone();
+    mat.side = THREE.DoubleSide; mat.envMapIntensity = 0.45;
+    if (mat.normalMap) { if (mat.normalMap.channel) mat.normalMap = null; else mat.normalScale.y *= -1; }   // his merge dropped the tangents and uv1
+    if (cut) bodyCutShader(mat);
+    SBODY.mats[k] = mat; SBODY.parts[k] = sm.material;
+    const m = new THREE.SkinnedMesh(ng, mat);
+    m.bind(BODY.skel, new THREE.Matrix4());
+    m.frustumCulled = false; m.castShadow = false; m.receiveShadow = true;
+    BODY.root.add(m); SBODY.meshes.push(m);
+  }
+  // what it replaces: the shirt torso (its sleeves stay until the pack sleeves load), the trousers and the boots
+  const [shirt, pants, leather, nylon, poly, rubber] = BODY.meshes;
+  if (VMSLV.ready) shirt.visible = false; else shirt.geometry.setDrawRange(BODY.shirtTorso, Infinity);
+  pants.visible = leather.visible = rubber.visible = false;
+  if (BODY.kitN) { nylon.geometry.setDrawRange(0, BODY.kitN[0]); poly.geometry.setDrawRange(0, BODY.kitN[1]); }
+  SBODY.ready = true;
+  wearApply();
+  if (renderer.compileAsync && renderer.extensions.has('KHR_parallel_shader_compile')) for (const m of SBODY.meshes) renderer.compileAsync(m, camera, scene).catch(() => {});
+}
+function sbodyApply(uk) {                                          // from wearApply: the uniform on his jacket and trousers
+  if (!SBODY.ready) return;
+  for (const k of ['jacket', 'pants']) {
+    const m = SBODY.mats[k], S = SBODY.parts[k]; if (!m) continue;
+    const tint = WGAR_TINT[uk], map = tint !== undefined ? (wgarGrey(S.map) || S.map) : S.map;
+    if (m.map !== map) { m.map = map; m.needsUpdate = true; }
+    if (tint !== undefined) m.color.setHex(tint); else m.color.copy(S.color);
+  }
 }
 // The pack's arm above the glove's cut for hand h: body rest space, skinned to the body's arm bones.
 // userData.rk: its mean radius over the old sleeve's at the wrist, mid forearm, elbow, upper arm.
@@ -54895,6 +54892,7 @@ function bodyLocoSpeed(eye, dt) {
 // Before the weapons: head -> neck -> torso -> pelvis -> legs and feet; holster / pouch sockets.
 function bodyPre(dt) {
   if (!BODY.ready) return;
+  if (!SBODY.state) sbodyTick();                                  // SOLDIER BODY: his clothes, the first frame his model is in
   // Step 98: COMFORT "Show body" off hides the clothes, belt and boots; the bones still run, so the holsters,
   // pouches and injectors stay where they ride and still work, and the step 13 cuffs come back on the hands.
   const shown = CONFIG.body.on && comfort.bodyShow !== false;
@@ -60036,7 +60034,7 @@ if (/[?&]dev\b/.test(QS)) window.__cqcDev = { TPRE, titlePreload, PCW, AOF, AOG,
     return !!h.gcLim;
   } };
 if (window.__cqcDev) Object.assign(window.__cqcDev, { SBL, sbAt, sbFlat, sbPool, sbSpill, fxFloorY, updateBloodPools, stairFloor });   // STAIR BLOOD
-if (window.__cqcDev) Object.assign(window.__cqcDev, { bodyPre, bodyArms, rigTick, comfort, VIEW_FIT, viewFitStep, fovFor, TERM, termDraw, updateDeskGunInput });   // body position / field of view checks
+if (window.__cqcDev) Object.assign(window.__cqcDev, { bodyPre, bodyArms, BODY, SBODY, sbodyBuild, WEAR, wearApply, rigTick, comfort, VIEW_FIT, viewFitStep, fovFor, TERM, termDraw, updateDeskGunInput });   // body position / field of view checks
 if (window.__cqcDev) Object.assign(window.__cqcDev, { G17M, G17L, g17MagKit, g17MagModel, g17MagRounds, g17RoundY, g17RoundZ, g17StockLight, SUP_TIP, supTip, wbSupSnap, wbMakeAtt, wbFreeze, createMag, updateMagVisual, seatMag, LIGHT_LENS, LIGHT_BUTTONS, LASER_SW, nearLightSwitch, updateLightMount, emittingGun, gunSwitch, EXTG });   // step 98
 if (window.__cqcDev) Object.assign(window.__cqcDev, { flashBlast, fragBlast, NADE });   // grenade effect tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { KIT, PANELLOOK, panelAtlasMat });   // PANELLOOK tests
