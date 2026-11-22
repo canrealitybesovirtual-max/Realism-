@@ -1584,7 +1584,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.27</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.28</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2064,7 +2064,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.27</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.28</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -54787,8 +54787,10 @@ function sbodyBuild(M0) {
     if (cut) ng.setAttribute('aCut', new THREE.BufferAttribute(ac, 1));
     ng.setIndex(cnt > 65535 ? new THREE.Uint32BufferAttribute(tri, 1) : new THREE.Uint16BufferAttribute(tri, 1));
     ng.computeBoundingSphere();
+    if (k !== 'boots') sbodySlim(k, pos, si, sw);                  // 2.28: his padded cloth brought down to your body's own girth (the kit sits on it)
     const mat = sm.material.clone();
-    mat.side = THREE.DoubleSide; mat.envMapIntensity = 0.45;
+    mat.side = THREE.DoubleSide; mat.envMapIntensity = 0.12; mat.metalness = 0; if (mat.metalnessMap) mat.metalnessMap = null;   // 2.28: matte cloth (it read as shiny)
+    if (mat.roughnessMap) mat.roughness = Math.max(mat.roughness, 1); else mat.roughness = 0.92;
     if (mat.normalMap) { if (mat.normalMap.channel) mat.normalMap = null; else mat.normalScale.y *= -1; }   // his merge dropped the tangents and uv1
     if (cut) bodyCutShader(mat);
     SBODY.mats[k] = mat; SBODY.parts[k] = sm.material;
@@ -54805,6 +54807,42 @@ function sbodyBuild(M0) {
   SBODY.ready = true;
   wearApply();
   if (renderer.compileAsync && renderer.extensions.has('KHR_parallel_shader_compile')) for (const m of SBODY.meshes) renderer.compileAsync(m, camera, scene).catch(() => {});
+}
+// 2.28: his jacket and trousers are padded and stood out over the step 79 kit (pouches, grenades, holster, injectors
+// sat inside them looking down). Per body bone, the 85th percentile of the cloth's reach from the bone's own vertical
+// axis (x out to the side, z to the front, z to the back) is measured on your procedural shirt / trousers (the kit's
+// surface) and on his; his vertices are scaled to it (weights blended over their bones, never fatter, at most 35 % in).
+const SB_SLIM = { pct: 0.85, under: 0.95, front: 0.95, min: 0.65 };   // front: a little more off the belly so the belt kit shows looking down
+function sbodyReach(geoPos, si, sw, cnt, pick) {                     // per bone: [x, front, back] percentiles
+  const L = BODY_BONES.map(() => [[], [], []]), ax = BODY.rest.map((m) => new THREE.Vector3().setFromMatrixPosition(m));
+  for (let i = 0; i < cnt; i++) {
+    if (pick && !pick(i)) continue;
+    let b = si[i * 4], bw = sw[i * 4]; for (let j = 1; j < 4; j++) if (sw[i * 4 + j] > bw) { bw = sw[i * 4 + j]; b = si[i * 4 + j]; }
+    const dx = geoPos[i * 3] - ax[b].x, dz = geoPos[i * 3 + 2] - ax[b].z, A = L[b];
+    A[0].push(Math.abs(dx)); if (dz < 0) A[1].push(-dz); else A[2].push(dz);
+  }
+  const q = (a) => { if (a.length < 12) return 0; a.sort((x, y) => x - y); return a[Math.floor((a.length - 1) * SB_SLIM.pct)]; };
+  return L.map((A) => A.map(q));
+}
+function sbodySlim(k, pos, si, sw) {
+  const src = k === 'jacket' ? BODY.meshes[0] : BODY.meshes[1]; if (!src) return;
+  const g = src.geometry, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight;
+  const n = P.count;
+  const pp = new Float32Array(P.count * 3), ps = new Uint16Array(P.count * 4), pw = new Float32Array(P.count * 4);
+  for (let i = 0; i < P.count; i++) { pp[i * 3] = P.getX(i); pp[i * 3 + 1] = P.getY(i); pp[i * 3 + 2] = P.getZ(i); for (let j = 0; j < 4; j++) { ps[i * 4 + j] = SI.getComponent(i, j); pw[i * 4 + j] = SW.getComponent(i, j); } }
+  const arm = (i) => !SBODY_ARM.has(ps[i * 4]);
+  const R0 = sbodyReach(pp, ps, pw, n, arm), R1 = sbodyReach(pos, si, sw, pos.length / 3, null);
+  const f = R0.map((r0, b) => r0.map((v, c) => { const h = R1[b][c]; return v > 0 && h > 0 ? clamp(v * SB_SLIM.under * (c === 1 ? SB_SLIM.front : 1) / h, SB_SLIM.min, 1) : 1; }));
+  const ax = BODY.rest.map((m) => new THREE.Vector3().setFromMatrixPosition(m));
+  for (let i = 0, N = pos.length / 3; i < N; i++) {
+    let fx = 0, ff = 0, fb = 0, cx = 0, cz = 0, ws = 0;
+    for (let j = 0; j < 4; j++) { const w = sw[i * 4 + j]; if (!(w > 0)) continue; const b = si[i * 4 + j]; fx += f[b][0] * w; ff += f[b][1] * w; fb += f[b][2] * w; cx += ax[b].x * w; cz += ax[b].z * w; ws += w; }
+    if (ws <= 0) continue;
+    fx /= ws; ff /= ws; fb /= ws; cx /= ws; cz /= ws;
+    const dz = pos[i * 3 + 2] - cz;
+    pos[i * 3] = cx + (pos[i * 3] - cx) * fx; pos[i * 3 + 2] = cz + dz * (dz < 0 ? ff : fb);
+  }
+  SBODY.slim = SBODY.slim || {}; SBODY.slim[k] = f;
 }
 function sbodyApply(uk) {                                          // from wearApply: the uniform on his jacket and trousers
   if (!SBODY.ready) return;
