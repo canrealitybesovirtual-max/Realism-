@@ -22943,7 +22943,7 @@ function gcHandCaps(g, P, Q) {
 function gunContact(h, g, mode, P, Q, wrapMask, skipMask = 0, dz = 0) {
   if (!GUNPHYS.contact || !HANDS.ready || !CONTACT.clouds.has('gun:' + g.type)) return;
   const root = g.prop.root;
-  root.updateMatrixWorld(true);
+  gunRootMW(g);
   GC_M.copy(root.matrixWorld);
   if (dz) GC_M.multiply(GC_R.makeTranslation(0, 0, dz));
   GC_M.invert().multiply(GC_R.compose(P, Q, GC_one)).decompose(GC_P, GC_Q, GC_v);
@@ -24685,7 +24685,7 @@ function updateImpactFx(dt) {
   if (!F.fyOk) F.fyOk = new Uint8Array(F.n);
   if (!F.alive) { F.points.visible = false; return; }
   F.points.visible = true;
-  F.mat.uniforms.uHalfH.value = renderer.xr.isPresenting ? 900 * perf.xr.scale : (window.innerHeight * renderer.getPixelRatio()) / 2;
+  F.mat.uniforms.uHalfH.value = renderer.xr.isPresenting ? 900 * perf.xr.scale : (viewH() * renderer.getPixelRatio()) / 2;
   let any = 0;
   for (let j = 0; j < F.n; j++) {
     if (F.life[j] <= 0) { if (F.size[j] !== 0) { F.size[j] = 0; F.col[j * 4 + 3] = 0; } continue; }
@@ -31192,7 +31192,7 @@ function vmhTake(h, g, role, dz, P, Q) {
   const F = vmhFit(g); if (!F) return false;
   const want = role === 'primary' ? 'R' : 'L', S = F.sides[want]; if (!S) return false;
   const mirror = h.left === (want === 'R');                       // a left firing hand / a right support hand
-  const root = g.prop.root; root.updateMatrixWorld(true);
+  const root = g.prop.root; gunRootMW(g);
   _vmhM.copy(root.matrixWorld);
   if (dz) _vmhM.multiply(_vmhM2.makeTranslation(0, 0, dz));
   if (mirror) _vmhM.multiply(_vmhMir);
@@ -45199,8 +45199,9 @@ function bncAlbedo(mat, fb) {
   BNC_ALB.set(mat, v);
   return v;
 }
+bncWants.force = () => BNC.force ?? (BNC.force = /[?&]bounce=on\b/.test(QS));   // PERF: the address flag read once (was a regex per call)
 function bncWants(room) {
-  return !!(BNC.on && !renderer.xr.isPresenting && !(LITE.on && !/[?&]bounce=on\b/.test(QS)) && room && room.active && room.troffers && room.troffers.length && room.kind !== 'stair' && !room.yard
+  return !!(BNC.on && !renderer.xr.isPresenting && !(LITE.on && !bncWants.force()) && room && room.active && room.troffers && room.troffers.length && room.kind !== 'stair' && !room.yard
     && !(room.plan && (room.plan.type === 'yard' || room.plan.type === 'apt')) && room.w > 0 && room.d > 0 && room.h > 0);
 }
 // The bake, in slices. Returns { nx, nz, yin, data } (half floats, already laid out for the texture).
@@ -45299,6 +45300,7 @@ function* bncBakeGen(room) {
 function bncSig(room) { let n = 0; for (const t of room.troffers) if (t.out) n++; return n; }   // shot-out fittings: bake again
 function bncTick() {
   if (!BNC.on || !BNC.tex) return;
+  if (!BNC.job && (renderer.xr.isPresenting || (LITE.on && !bncWants.force()))) { BNC.u.uBvK.value.x = 0; BNC.room = null; return; }   // PERF: no room wants it (bncWants' own rule): what the rest did
   const cur = stream.current;
   // the current room first, then any other active room not yet baked; ~2 ms a frame
   if (!BNC.job) {
@@ -46042,6 +46044,7 @@ function audioUnlock() {
       const s0 = ROOMAC.slots[0];
       s0.cv.buffer = acousticIR(ctx, 'room'); s0.key = 'room'; s0.wet.gain.value = ACOUSTICS.room.wet;
       audio.verb.connect(s0.cv); s0.on = true;
+      acPregen();
       // Echo bus for loud sounds only: discrete slaps off far walls and the corridor,
       // then a long dark rumble through the building. Gunshots send to it.
       audio.echo = ctx.createConvolver(); audio.echo.buffer = echoIR(ctx);
@@ -46190,6 +46193,21 @@ function roomAcoustic(r) {
   return 'room';
 }
 function acousticIR(ctx, key) { return ROOMAC.irs[key] || (ROOMAC.irs[key] = roomIR(ctx, ACOUSTICS[key])); }
+// PERF: the other kinds' tails made ahead, one per idle slot while you are in a safe room (the same seeds and samples acousticIR
+// makes on the first entry into a room of that kind, which built it on the spot: a stall). Nothing is assigned here.
+function acPregen() {
+  const later = (f) => (window.requestIdleCallback ? window.requestIdleCallback(f, { timeout: 4000 }) : setTimeout(f, 50));
+  const step = () => {
+    const ctx = audio.ctx;
+    if (!ctx || ROOMAC.slots.length < 2 || !CONFIG.polish.audio.acoustics) return;
+    let key = null; for (const k in ACOUSTICS) if (!ROOMAC.irs[k]) { key = k; break; }
+    if (!key) return;
+    const cur = stream.current;
+    if (cur && cur.kind === 'safe') { try { acousticIR(ctx, key); } catch (e) { return; } }
+    setTimeout(() => later(step), 1500);
+  };
+  setTimeout(() => later(step), 2500);
+}
 // Per frame (cheap: returns unless the room's acoustics changed or an idle tail is to be unplugged).
 function updateAcoustics() {
   if (ROOMAC.slots.length < 2) return;
@@ -47214,8 +47232,8 @@ function physNanGuard() {
 }
 function p10Ray(o, d, maxT, filter, excludeBody) {
   if (!P10.ray) P10.ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
-  P10.ray.origin = { x: o.x, y: o.y, z: o.z };
-  P10.ray.dir = { x: d.x, y: d.y, z: d.z };
+  const R = P10.ray;                                   // PERF: in place (Rapier copies them into wasm at the call)
+  R.origin.x = o.x; R.origin.y = o.y; R.origin.z = o.z; R.dir.x = d.x; R.dir.y = d.y; R.dir.z = d.z;
   return world.castRayAndGetNormal(P10.ray, maxT, true, undefined, filter, undefined, excludeBody);
 }
 const p10Toi = (hit) => (hit.timeOfImpact !== undefined ? hit.timeOfImpact : hit.toi);
@@ -47856,14 +47874,17 @@ const SMEAR_SEGS = ['spine', 'pelvis', 'neck'];
 function goreSmear(e) {
   const C = CONFIG.gore;
   if (wnow() - e.diedAt > C.smearAfterDeath || (e.smears || 0) >= C.smearMax) return;
-  let best = null, bestY = Infinity;
+  let best = null, bestY = Infinity, bestT = null;
+  const Wn = e.wounds;
   for (const r of e.rag) {
-    if (!SMEAR_SEGS.includes(r.seg) && !(e.wounds && e.wounds.some((w) => w.bone === r.bone))) continue;
+    let q = SMEAR_SEGS.includes(r.seg);
+    if (!q && Wn) for (let i = 0; i < Wn.length; i++) if (Wn[i].bone === r.bone) { q = true; break; }   // PERF: no closure per part
+    if (!q) continue;
     const t = r.body.translation();
-    if (t.y < bestY) { bestY = t.y; best = r; }
+    if (t.y < bestY) { bestY = t.y; best = r; bestT = t; }
   }
   if (!best) return;
-  const t = best.body.translation(), v = best.body.linvel(), fy = SBL.on ? fxFloorY(t) : floorAt(t.x, t.z);   // STAIR BLOOD: the tread under him
+  const t = bestT, v = best.body.linvel(), fy = SBL.on ? fxFloorY(t) : floorAt(t.x, t.z);   // STAIR BLOOD: the tread under him
   if (Math.hypot(v.x, v.z) < C.smearSpeed || t.y - fy > C.smearHeight) { if (e.smearAt) e.smearAt.ok = false; return; }
   if (!e.smearAt) e.smearAt = new THREE.Vector3();
   if (!e.smearAt.ok) { e.smearAt.set(t.x, fy, t.z); e.smearAt.ok = true; return; }
@@ -48907,10 +48928,22 @@ function updateHaze(dt, t) {
   H.geo.attributes.aColor.needsUpdate = true;
   H.geo.attributes.aSize.needsUpdate = true;
 }
+// PERF: window.innerHeight kept (reading it can force a layout on phones and the Quest's 2D browser); refreshed by every
+// window or visual-viewport resize, which fire before the frame that sees the new size
+function viewH() {
+  let h = viewH.h;
+  if (h === undefined) {
+    const up = () => { viewH.h = window.innerHeight; };
+    window.addEventListener('resize', up);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', up);
+    h = viewH.h = window.innerHeight;
+  }
+  return h;
+}
 function updateParticleLight(t) {
   const U = P10U, A = CONFIG.polish;
   U.uTime.value = t % 3600;
-  U.uHalfH.value = renderer.xr.isPresenting ? 900 * perf.xr.scale : (window.innerHeight * renderer.getPixelRatio()) / 2;
+  U.uHalfH.value = renderer.xr.isPresenting ? 900 * perf.xr.scale : (viewH() * renderer.getPixelRatio()) / 2;
   headWorld(U.uCam.value);
   U.uAmb.value = A.lightAmb * (flicker.fixture ? flicker.k : 1) * NIGHT.ambK * FIXJ.amb;   // step 11: dark rooms light nothing; step 87: nor dead tubes
   const on = flashlight.intensity > 0;
@@ -50892,20 +50925,23 @@ const HD_hBasis = new THREE.Matrix4(), HD_hQi = new THREE.Quaternion(), HD_hWq =
 
 // --- poses -----------------------------------------------------------------
 function setFinger(h, k, a, t = 1) { for (let j = 0; j < 4; j++) h.tgt[k * 4 + j] = t === 1 ? a[j] : h.tgt[k * 4 + j] + (a[j] - h.tgt[k * 4 + j]) * t; }
-function lerpPose(a, b, t) { return a.map((v, j) => v + (b[j] - v) * t); }
-function poseFromGrip(h, G) { HAND_FING.forEach((f, k) => setFinger(h, k, G.p[f] || HPOSE.relax[k])); }
+// PERF: lerpPose writes one scratch pose (every caller hands it straight to setFinger, which copies it); plain loops, no closures
+const HD_lp = [0, 0, 0, 0];
+function lerpPose(a, b, t) { const o = HD_lp; o.length = a.length; for (let j = 0; j < a.length; j++) o[j] = a[j] + (b[j] - a[j]) * t; return o; }
+function poseFromGrip(h, G) { for (let k = 0; k < HAND_FING.length; k++) setFinger(h, k, G.p[HAND_FING[k]] || HPOSE.relax[k]); }
 function poseCurl(h, c, thumb = HPOSE.thumbRest) {
   for (let k = 1; k < 5; k++) setFinger(h, k, lerpPose(HPOSE.relax[k], HPOSE.fist[k], c));
   setFinger(h, 0, lerpPose(thumb, HPOSE.fist[0], c * 0.6));
 }
+const HD_pad = { trigT: false, trig: 0, grip: 0, thumbT: false, thumbP: false };   // PERF: one output object (each hand reads it before the next hand's call)
 function padState(gp) {
-  const b = gp ? gp.buttons : null, B = (i) => (b && b[i]) || null;
-  const t = B(0), g = B(1);
-  const thumbT = [3, 4, 5, 6].some((i) => B(i) && (B(i).touched || B(i).pressed));
-  return {
-    trigT: !!(t && (t.touched || t.value > 0.02)), trig: t ? t.value || (t.pressed ? 1 : 0) : 0,
-    grip: g ? g.value || (g.pressed ? 1 : 0) : 0, thumbT, thumbP: [3, 4, 5].some((i) => B(i) && B(i).pressed)
-  };
+  const b = gp ? gp.buttons : null, t = (b && b[0]) || null, g = (b && b[1]) || null, o = HD_pad;
+  let thumbT = false, thumbP = false;
+  for (let i = 3; i <= 6; i++) { const x = (b && b[i]) || null; if (x && (x.touched || x.pressed)) { thumbT = true; break; } }
+  for (let i = 3; i <= 5; i++) { const x = (b && b[i]) || null; if (x && x.pressed) { thumbP = true; break; } }
+  o.trigT = !!(t && (t.touched || t.value > 0.02)); o.trig = t ? t.value || (t.pressed ? 1 : 0) : 0;
+  o.grip = g ? g.value || (g.pressed ? 1 : 0) : 0; o.thumbT = thumbT; o.thumbP = thumbP;
+  return o;
 }
 function poseFromPad(h, s, now) {
   const idx = s.trigT ? lerpPose(HPOSE.trigRest, HPOSE.fist[1], s.trig) : lerpPose(HPOSE.point, HPOSE.fist[1], s.grip * 0.25);
@@ -50924,12 +50960,13 @@ function poseFromPad(h, s, now) {
     h.tgt[k * 4 + 1] += Math.sin(now * (1.1 + k * 0.17) + h.seed * 1.7 + k * 2) * w;
   }
 }
+const HD_rates = [20, 26, 22, 19, 16];                  // PERF: hoisted (was an array literal per hand per frame)
 function applyFingers(h, dt) {
   // BUGFIX (spinning fingers / vanishing hands): the spring used one Euler step per frame. Any frame
   // slower than ~23 fps (room loads, first shots) made it unstable: fingers whipped round, then went to
   // NaN and the whole hand stopped drawing for good. Now it sub-steps at <= 1/240 s, clamps the angles
   // to what a real finger can do, and resets a finger that ever goes bad.
-  const rates = [20, 26, 22, 19, 16];                    // pinky lags a touch: fingers don't move as one
+  const rates = HD_rates;                                // pinky lags a touch: fingers don't move as one
   const steps = Math.min(24, Math.max(1, Math.ceil(dt / (1 / 240)))), sdt = dt / steps;
   const lim = h.gcFrame === CONTACT.frame ? h.gcLim : null;   // step 26: never past the contact with the gun
   for (let k = 0; k < 5; k++) {
@@ -51562,9 +51599,12 @@ function freeFrame(vh, h, P, Q) {
   HD_hM.compose(P, Q, HD_hpS).multiply(h.grips.pistol.m);            // as if around a pistol grip: that is how you hold a Touch controller
   HD_hM.decompose(P, Q, HD_hv);
 }
+// PERF: a held gun's root (and its parts) brought up to date once per hands / arms pass (CONTACT.mwF: set in handsUpdate,
+// cleared after bodyArms; nothing moves a gun in between). Any call outside that pass updates every time, as before.
+function gunRootMW(g) { const r = g.prop.root, f = CONTACT.mwF; if (!(f >= 0) || r._mwF !== f) { r.updateMatrixWorld(true); r._mwF = f; } }
 function gunFrame(g, G, h, P, Q, dz = 0, sh = null, rot = 0) {
   const root = g.prop.root;
-  root.updateMatrixWorld(true);
+  gunRootMW(g);
   HD_hM.copy(root.matrixWorld);
   if (dz || sh) HD_hM.multiply(HD_hM2.makeTranslation(sh ? sh.x : 0, sh ? sh.y : 0, (sh ? sh.z : 0) + dz));
   if (rot) HD_hM.multiply(HD_hM2.makeRotationX(rot));     // step 15: grip angle of this gun vs the solved one
@@ -51643,7 +51683,7 @@ const PSUP_L = new THREE.Matrix4().fromArray(PISTOL_SUP.m), PSUP_R = mirrorM4(PI
 function isPistolSupport(g, role) { return role === 'support' && !g.def.grips.support && g.def.action === 'slide'; }
 function pistolSupFrame(g, h, P, Q) {
   const root = g.prop.root, sh = g.wr.gshift.primary, r = primaryRot(g);
-  root.updateMatrixWorld(true);
+  gunRootMW(g);
   HD_hM.copy(root.matrixWorld);
   if (sh) HD_hM.multiply(HD_hM2.makeTranslation(sh.x, sh.y, sh.z));
   if (r) HD_hM.multiply(HD_hM2.makeRotationX(r));
@@ -51659,7 +51699,7 @@ function driveHeldGun(h, g, role, trigT, dt) {
   if (role === 'primary' && F && F.asSupport) role = 'support';    // studio: one hand on the handguard is drawn with the support grip
   if (role === 'support' && g.def.vfg) {                            // step 23: vertical foregrip
     if ((g.blend || 0) > 0.05) return false;
-    g.prop.root.updateMatrixWorld(true);
+    gunRootMW(g);
     HD_hM.copy(g.prop.root.matrixWorld).multiply(vfgFrame(g, h, HD_hM2)).decompose(HD_hP, HD_hQ, HD_hv);
     poseFromGrip(h, VFG_SUP);                                       // step 23.1
     gunContact(h, g, 'vfg', HD_hP, HD_hQ, GC_WRAP.vfg);             // step 26
@@ -51757,7 +51797,7 @@ function rollAbout(P, Q, C, A, ang) {
 // The raked grip axis through the firing grip point, world space (as deskWristYaw).
 function gripAxisWorld(g, C, A) {
   const root = g.prop.root, sh = g.wr.gshift.primary;
-  root.updateMatrixWorld(true);
+  gunRootMW(g);
   C.set(sh ? sh.x : 0, sh ? sh.y : 0, sh ? sh.z : 0).applyMatrix4(root.matrixWorld);
   A.set(0, 0.95, -0.31).normalize().applyQuaternion(root.getWorldQuaternion(_af.R));
 }
@@ -51840,7 +51880,7 @@ function armEase(key, target, dt) {
 }
 function armCtx(g, other) {
   const root = g.prop.root;
-  root.updateMatrixWorld(true);
+  gunRootMW(g);
   _af.inv.copy(root.matrixWorld).invert();
   _afCtx.F = GUNPHYS.contact || GUNPHYS.phys ? CONTACT.fits.get(g.type) || null : null;
   _afCtx.mag = !!g.mag; _afCtx.other = other;
@@ -51927,6 +51967,7 @@ const _usedHands = new Set();   // step 34: reused every frame
 function handsUpdate(dt, now) {
   if (!HANDS.ready) return;
   CONTACT.frame++;                                   // step 26: contact limits are per frame
+  CONTACT.mwF = CONTACT.frame;                       // PERF: the held guns' roots, once each this pass (gunRootMW)
   vmhFrameStart();                                   // step 85
   const vr = renderer.xr.isPresenting;
   const used = _usedHands; used.clear();
@@ -52148,7 +52189,7 @@ function skinCullTick() {
     });
     SKC.list = SKC.list.filter((m) => m.parent);
   }
-  for (const m of SKC.list) skinCullOne(m);
+  for (const m of SKC.list) if (m.visible) skinCullOne(m);   // PERF: a hidden mesh is not drawn (nothing shows one between here and the draw; it gets a fresh sphere the frame it shows)
 }
 const BODY = {
   ready: false, root: null, bones: [], rest: [], restInv: [], mats: null, meshes: [],
@@ -52199,13 +52240,27 @@ function bknots(x, K) {
   }
   return [[K[K.length - 1][1], 1]];
 }
+// PERF (load, every body vertex): plain arrays instead of a Map, a spread, a sort, a slice and a map. The same result: bones in
+// first-seen order summed the same way, a stable sort by weight (heaviest first, ties keep their order, as Array#sort), the top 4
+// normalised by their sum added in that order. One output (both callers read it at once).
+const _bwB = [], _bwW = [], _bwOut = [[0, 0], [0, 0], [0, 0], [0, 0]];
 function bweights(list) {
-  const m = new Map();
-  for (const [b, w] of list) if (w > 1e-4) m.set(b, (m.get(b) || 0) + w);
-  const a = [...m.entries()].sort((p, q) => q[1] - p[1]).slice(0, 4);
-  let t = 0; for (const e of a) t += e[1];
-  while (a.length < 4) a.push([0, 0]);
-  return a.map(([b, w]) => [b, t > 0 ? w / t : 0]);
+  const B = _bwB, W = _bwW;
+  let n = 0;
+  for (const [b, w] of list) if (w > 1e-4) {
+    let i = 0;
+    while (i < n && !(B[i] === b || (B[i] !== B[i] && b !== b))) i++;   // Map key equality (SameValueZero)
+    if (i < n) W[i] += w; else { B[n] = b; W[n] = w; n++; }
+  }
+  for (let i = 1; i < n; i++) {
+    const bi = B[i], wi = W[i]; let j = i - 1;
+    while (j >= 0 && wi - W[j] > 0) { B[j + 1] = B[j]; W[j + 1] = W[j]; j--; }
+    B[j + 1] = bi; W[j + 1] = wi;
+  }
+  const m = Math.min(4, n); let t = 0;
+  for (let i = 0; i < m; i++) t += W[i];
+  for (let i = 0; i < 4; i++) { const o = _bwOut[i]; if (i < m) { o[0] = B[i]; o[1] = t > 0 ? W[i] / t : 0; } else { o[0] = 0; o[1] = 0; } }
+  return _bwOut;
 }
 
 /* ---------------------------------------------------------------------------
@@ -53910,7 +53965,7 @@ function heldStockGuns() {
     const p = hand && hand.prop, it = p && p.item;
     if (!it || it.kind !== 'gun' || _asGuns.includes(it) || !(gunStockBoxes(it) || (lhBusy(it) && gunBodyBoxes(it)))) return;   // step 29: pistols too, mid-reload
     if (_asGuns.length >= 2) return;
-    it.prop.root.updateMatrixWorld(true);
+    gunRootMW(it);
     _asInvs[_asGuns.length].copy(it.prop.root.matrixWorld).invert();
     _asGuns.push(it);
   };
@@ -53942,6 +53997,7 @@ function armPen(S, E, W, s) {
        + stockPenSeg(E, S, ARM_STOCK.upR * s, 0, Math.max(0.3, 1 - ARM_STOCK.skipShoulder * s / lu));
 }
 // Swing the elbow round the shoulder-wrist axis until the arm rests on the stock. Returns E (moved in place).
+const _asSG = [-1, 1];                           // PERF: hoisted (up to 40 array literals a frame)
 function armClearStock(k, S, W, E, s, dt) {
   const A = ARM_STOCK;
   let target = 0;
@@ -53955,7 +54011,7 @@ function armClearStock(k, S, W, E, s, dt) {
         const mag = A.maxRot * i / A.steps;
         if (firstMag && mag > firstMag + ELB.stockKeep[1]) break;
         let pick = null, pickY = Infinity, pickKeep = null;
-        for (const sg of [-1, 1]) {
+        for (const sg of _asSG) {
           if (firstMag && sg !== keep) continue;                      // elbow fix: only searching on for the side it is already on
           _asE.subVectors(E, S).applyAxisAngle(_asAx, sg * mag).add(S);
           const pen = armPen(S, _asE, W, s), high = _asE.y > S.y + 0.03 * s;
@@ -55508,8 +55564,8 @@ if (/[?&]detail=off/.test(QS)) DETAIL.on = false;
 // Raycasts must still hit what is too small to draw.
 {
   const RP = THREE.Raycaster.prototype, io = RP.intersectObject, ios = RP.intersectObjects;
-  RP.intersectObject = function (...a) { this.layers.enable(DETAIL_LAYER); return io.apply(this, a); };
-  RP.intersectObjects = function (...a) { this.layers.enable(DETAIL_LAYER); return ios.apply(this, a); };
+  RP.intersectObject = function (o, r, i) { this.layers.enable(DETAIL_LAYER); return io.call(this, o, r, i); };     // PERF: fixed arity (three's take 3, defaults on undefined)
+  RP.intersectObjects = function (o, r, i) { this.layers.enable(DETAIL_LAYER); return ios.call(this, o, r, i); };
 }
 function detailMatOk(m) { return m && !m.transparent && m.depthWrite !== false && m.blending === THREE.NormalBlending; }
 function detailEligible(o) {
@@ -55701,8 +55757,10 @@ function tick(timeMs) {
   fixJoltTick();         // step 87: shot-at tubes stutter (after the flicker, absolute writes)
   polishUpdate(dtW, t);  // step 10: haze, blood pools, contact shadows, particle light, listener, ears, boots
   shdTick(dt);           // BALLISTIC SHIELD: its pose (hand / camera), the push box, its light, his copy (before the hands: the VR hand closes on its grip this frame)
+  try {
   handsUpdate(dt, t);    // step 13: hands follow the controllers / tracked joints / the gun they hold
   bodyArms(dt);          // step 14: shoulders and arms reach the hands (empty hands hang)
+  } finally { CONTACT.mwF = -1; }   // PERF: the held-gun root cache (gunRootMW) lives only inside the hands / arms pass
   vmTick(dt);            // step 82: desktop viewmodels
   skinCullTick();        // PERF: your body / gloves / sleeves get a real bounding sphere (they were drawn every frame, culling off)
   detailUpdate(dt);      // step 25: smart detail (pixel-size culling, shadow distance, struggle mode)
@@ -55777,15 +55835,18 @@ function stillsUnit() {
   if (!u) { u = 'X' + (1000 + Math.floor(Math.random() * 9000)); try { localStorage.setItem('cqc.bwc', u); } catch (e) { /* this visit */ } }
   return (STILLS.unit = u);
 }
+const stillOk = (x) => x && typeof x.src === 'string' && x.src.indexOf('data:image/jpeg') === 0;
 function stillsLoad() {
-  try { const a = JSON.parse(localStorage.getItem(STILLS.key) || '[]'); return Array.isArray(a) ? a.filter((x) => x && typeof x.src === 'string' && x.src.indexOf('data:image/jpeg') === 0) : []; }
+  try { const a = JSON.parse(localStorage.getItem(STILLS.key) || '[]'); return Array.isArray(a) ? a.filter(stillOk) : []; }
   catch (e) { return []; }
 }
+// PERF: the stored list kept parsed (STILLS.list: what is in storage, as stillsLoad reads it); another tab writing it drops the copy
+try { window.addEventListener('storage', (e) => { if (!e.key || e.key === STILLS.key) STILLS.list = null; }); } catch (e) { /* no storage events */ }
 // Action stills first (newest first), safe-room stills after; as many as fit (storage can be full).
 function stillsSave(item) {
-  const all = [item, ...stillsLoad()], act = all.filter((x) => x.kind !== 'safe'), safe = all.filter((x) => x.kind === 'safe');
+  const all = [item, ...(STILLS.list || (STILLS.list = stillsLoad()))], act = all.filter((x) => x.kind !== 'safe'), safe = all.filter((x) => x.kind === 'safe');
   let list = act.concat(safe).slice(0, CONFIG.stills.keep);
-  while (list.length) { try { localStorage.setItem(STILLS.key, JSON.stringify(list)); break; } catch (e) { list = list.slice(0, -1); } }
+  while (list.length) { try { localStorage.setItem(STILLS.key, JSON.stringify(list)); STILLS.list = list.filter(stillOk); break; } catch (e) { list = list.slice(0, -1); } }
   return list;
 }
 function stillsWhere(room) {
@@ -58354,7 +58415,7 @@ function freeDriveGun(h, g, role, trigT, dt) {
   if (!rel) return false;
   const dz = role === 'support' && g.def.action === 'pump' ? g.pump : role === 'rack' ? g.slideOff : 0;
   const root = g.prop.root;
-  root.updateMatrixWorld(true);
+  gunRootMW(g);
   HD_hM.copy(root.matrixWorld);
   if (dz) HD_hM.multiply(HD_hM2.makeTranslation(0, 0, dz));
   HD_hM.multiply(rel).decompose(HD_hP, HD_hQ, HD_hv);
