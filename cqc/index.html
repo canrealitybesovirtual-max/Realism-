@@ -1283,7 +1283,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.98</div>
+<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.99</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1627,6 +1627,7 @@
     <tr><td>Gun locker</td><td>AKM, M4A1-S, AWM, M1911 and Glock 17 with spare magazines. It restocks every time you come back</td></tr>
     <tr><td>GUNSMITH computer</td><td>Over the gunsmith bench. Banked points pay $1 each: buy parts, finishes, ammo, grenades, medical kit and night vision, and sell the spent brass you collect. Extended magazines and the Glock's auto sear are store parts too: FIT or REMOVE them on the gun's page</td></tr>
     <tr><td>Personal locker</td><td>Gloves, uniforms and your night vision</td></tr>
+    <tr><td>Night vision</td><td>N flips it down / up, hold N takes it off (it is set down in front of you; E on it puts it back on). Headset: squeeze at your brow to flip it, squeeze and pull to take it off, let go at your brow to put it on</td></tr>
   </table>
   <p class="group">The opposition</p>
   <table>
@@ -1718,7 +1719,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.98</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.99</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -23538,6 +23539,7 @@ function itemRelease(hand, vel) {
     updateLightMount();
     return;
   }
+  if (it.kind === 'wear' && it.loose && !p.removing && nvgReleaseLoose(hand, p)) return;   // NVGLOOK: at your brow = on, else it drops
   if (it.kind === 'att' && !p.removing && wbAttRelease(p)) return;   // step 73: on the clamped gun, or back on a peg
   if (it.kind === 'att' && !p.removing && wbReturnNear(p)) return;   // dispenser: back in its tray
   if (!p.removing && hand.ctrl) {
@@ -29094,7 +29096,7 @@ function wearApply() {
 }
 function wearTake(p) {
   const it = p.item;
-  if (it.sub === 'nvg') { nvgTake(); return; }                     // step 118: on your helmet / back on the shelf
+  if (it.sub === 'nvg') { nvgTake(p); return; }                     // step 118: on your helmet / back on the shelf
   if (it.sub === 'gloves') { WEAR.gloves = !WEAR.gloves; toast(WEAR.gloves ? 'Gloves on' : 'Gloves off'); }
   else if (WEAR.uniform !== it.sub) { WEAR.uniform = it.sub; toast(`Changed into the ${UNIFORMS[it.sub].label}`); }
   sfx('pouch');
@@ -45315,7 +45317,7 @@ if (NVG.on) try {
 } catch (e) { /* defaults */ }
 function nvgSave() { try { localStorage.setItem(NVG.key, JSON.stringify({ v: 1, owned: NVG.owned, worn: NVG.worn, phos: NVG.phos, irLaser: NVG.irLaser, irLight: NVG.irLight })); } catch (e) { /* this visit only */ } }
 const nvgIr = (kind) => NVG.on && NVG.owned && (kind === 'laser' ? NVG.irLaser : NVG.irLight);   // IR modes only with night vision you own (a saved IR mode without it read as a dead laser)
-const nvgOnShelf = () => NVG.on && NVG.owned && !NVG.worn;
+const nvgOnShelf = () => NVG.on && NVG.owned && !NVG.worn && !NVG.loose;   // NVGLOOK: not while the goggle is out
 const nvgEase = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 // The auto gain the tube wants: scene light (room estimate), light at your eyes (lux), flash (cd / m^2), a flashbang's white-out.
 function nvgGainTarget(Ls, Es, F, white, C) {
@@ -45418,30 +45420,94 @@ if (NVG.on) {
   WORKSHOP.supplies.push({ id: 'nvg', name: 'Night vision goggles', price: C.price, draw: nvgStoreRow, buy: nvgBuy,
     desc: 'Dual-tube PVS-31 class on a helmet mount: auto-gated, 40° view. Then in your personal locker' });
   addEventListener('keydown', (e) => { if (e.repeat) return; if (e.code === 'KeyF') NVG.kF = wnow(); if (e.code === 'KeyT') NVG.kT = wnow(); });   // held: IR mode (nvgKeys)
-  addEventListener('keyup', (e) => { if (e.code === 'KeyF') NVG.kF = 0; if (e.code === 'KeyT') NVG.kT = 0; });
+  addEventListener('keyup', (e) => { if (e.code === 'KeyF') NVG.kF = 0; if (e.code === 'KeyT') NVG.kT = 0; nvgKeyUp(e); });
 }
 
-/* --- the goggle: one kit of shared geometry, worn on your head and on the locker shelf --- */
+/* --- the goggle: one kit of shared geometry, worn on your head, held, and on the locker shelf ---
+   NVGLOOK: a PVS-31 class binocular, built to its real sizes. Two monocular pods (anodised housing with chamfered
+   corners, knurled focus ring, objective bell with a recessed coated lens, knurled diopter ring, flared rubber
+   eyecup with the eyepiece lens inside), hinged under a bridge (power knob with a fin, IR illuminator window,
+   dovetail shoe with its lock lever, cable connector), a J-arm with its rack and adjustment knob to the flip hinge
+   (steel pin, release buttons). The helmet shroud (curved plate, three screws, receiver cheeks) is drawn only when
+   worn: the goggle you take off is the binocular and its arm. Head space when flipped down: eyes at 0, -z ahead. */
+const NVGL = { pull: 0.11, offHold: 0.5, wearR: 0.2 };
 function nvgKit() {
   if (NVG.kit) return NVG.kit;
-  const M = KIT.mat, H = NVG_H, poly = [], glass = [], steel = [];
+  const M = KIT.mat, H = NVG_H, P = { anod: [], poly: [], rub: [], glass: [], ir: [], steel: [] }, F = { poly: [], steel: [] };
   const at = (geo, x, y, z, rx = 0, ry = 0, rz = 0) => placed(geo, x - H.x, y - H.y, z - H.z, rx, ry, rz);   // the swinging part: hinge-relative
-  const cyl = (r0, r1, h, open = false) => new THREE.CylinderGeometry(r0, r1, h, 20, 1, open);
-  for (const sx of [-1, 1]) {                                     // two tubes, 64 mm apart, eyecups 2.5 cm from your eyes (down)
+  const lathe = (pts, seg = 28) => new THREE.LatheGeometry(pts.map(([r, d]) => new THREE.Vector2(r, d)), seg);
+  const fwd = (g, x, y, z) => at(g, x, y, z, -Math.PI / 2);        // lathe axis +y -> -z (toward the front)
+  const back = (g, x, y, z) => at(g, x, y, z, Math.PI / 2);        // lathe axis +y -> +z (toward your eye)
+  const ribs = (out, n, r, x, y, z, len, w = 0.0016, h = 0.0012, ax = 'z') => {   // knurling: n ribs round an axis through (x, y, z)
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2, c = Math.cos(a) * r, sn = Math.sin(a) * r;
+      if (ax === 'z') out.push(at(new THREE.BoxGeometry(h, w, len), x + c, y + sn, z, 0, 0, a));
+      else if (ax === 'x') out.push(at(new THREE.BoxGeometry(len, h, w), x, y + c, z + sn, a, 0, 0));
+      else out.push(at(new THREE.BoxGeometry(h, len, w), x + c, y, z - sn, 0, a, 0));
+    }
+  };
+  for (const sx of [-1, 1]) {
     const x = sx * 0.032;
-    poly.push(at(cyl(0.0165, 0.0165, 0.07), x, 0, -0.074, Math.PI / 2));          // housing
-    poly.push(at(cyl(0.0188, 0.0176, 0.016), x, 0, -0.115, Math.PI / 2));         // objective bell (focus ring)
-    poly.push(at(cyl(0.0175, 0.0168, 0.012), x, 0, -0.034, Math.PI / 2));         // eyepiece
-    poly.push(at(cyl(0.0196, 0.018, 0.009, true), x, 0, -0.0245, Math.PI / 2));  // rubber eyecup
-    glass.push(at(new THREE.CircleGeometry(0.0142, 20), x, 0, -0.1232, 0, Math.PI));   // objective lens, facing out
+    // housing: the image tube's body, a chamfered block round the round tube
+    P.anod.push(at(rbox(0.035, 0.037, 0.046, 0.0085), x, 0.0015, -0.068));
+    P.anod.push(at(rbox(0.003, 0.016, 0.022, 0.001), x + sx * 0.0178, 0.0, -0.068));                 // raised data plate on the outboard face
+    P.anod.push(at(rbox(0.026, 0.004, 0.03, 0.0015), x, 0.0205, -0.066));                            // top rib
+    // objective: bell with a knurled focus ring, a lip and the lens set in 3 mm
+    P.anod.push(fwd(lathe([[0.0, 0], [0.0168, 0], [0.0172, 0.003], [0.0183, 0.005], [0.0183, 0.024], [0.0177, 0.026], [0.0188, 0.028], [0.0192, 0.0345], [0.0186, 0.0362], [0.0162, 0.0362], [0.0156, 0.0335], [0.0, 0.0335]]), x, 0, -0.091));
+    ribs(P.anod, 30, 0.0186, x, 0, -0.1055, 0.016);
+    P.anod.push(at(rbox(0.006, 0.006, 0.012, 0.0015), x + sx * 0.0175, -0.009, -0.103, 0, 0, sx * 0.5));   // focus lever
+    P.glass.push(at(new THREE.CircleGeometry(0.0157, 28), x, 0, -0.1251, 0, Math.PI));             // objective lens, facing out
+    // eyepiece: diopter ring (knurled), then the rubber eyecup flaring toward the eye, the lens inside it
+    P.anod.push(back(lathe([[0.0, 0], [0.0172, 0], [0.0179, 0.002], [0.0179, 0.0115], [0.0168, 0.013], [0.0162, 0.0155], [0.0, 0.0155]]), x, 0, -0.0455));
+    ribs(P.anod, 24, 0.0181, x, 0, -0.0388, 0.0085, 0.0014, 0.001);
+    P.rub.push(back(lathe([[0.0162, 0.0145], [0.0168, 0.017], [0.0182, 0.0205], [0.0202, 0.0238], [0.0214, 0.0262], [0.0206, 0.027], [0.0192, 0.0252], [0.0172, 0.0222], [0.0152, 0.019], [0.0144, 0.0165]], 32), x, 0, -0.0455));
+    P.glass.push(at(new THREE.CircleGeometry(0.0128, 24), x, 0, -0.0298));                         // eyepiece lens, facing your eye
+    // the pod's hinge under the bridge (each pod swings up on its own)
+    P.steel.push(at(new THREE.CylinderGeometry(0.0034, 0.0034, 0.04, 14), sx * 0.0158, 0.0215, -0.068, Math.PI / 2));
+    P.anod.push(at(rbox(0.009, 0.006, 0.036, 0.002), sx * 0.0175, 0.0205, -0.068));
   }
-  poly.push(at(rbox(0.034, 0.026, 0.05, 0.004), 0, 0.006, -0.072));                // bridge (battery, electronics)
-  poly.push(at(cyl(0.0062, 0.0062, 0.008), 0, 0.022, -0.09));                      // power knob
-  poly.push(at(rbox(0.016, 0.058, 0.011, 0.003), 0, 0.045, -0.06));                // mount arm, bridge to hinge
-  steel.push(at(new THREE.CylinderGeometry(0.0055, 0.0055, 0.034, 14), 0, H.y, H.z, 0, 0, Math.PI / 2));   // hinge barrel
-  const fixed = [placed(rbox(0.052, 0.034, 0.008, 0.003), 0, 0.086, -0.046, -0.3), placed(rbox(0.028, 0.018, 0.016, 0.003), 0, 0.074, -0.05)];   // helmet shroud, receiver
-  const g = (parts, mat) => [merged(parts, mat, false).geometry, mat];
-  NVG.kit = { flip: [g(poly, M.blackPlastic), g(glass, M.screen), g(steel, M.steel)], fixed: [g(fixed, M.blackPlastic)] };
+  // bridge: battery / control block between the pods
+  P.poly.push(at(rbox(0.042, 0.017, 0.052, 0.005), 0, 0.0295, -0.069));
+  P.poly.push(at(lathe([[0.0, 0], [0.0078, 0], [0.0078, 0.0065], [0.0072, 0.0085], [0.0, 0.0085]], 20), -0.011, 0.038, -0.086));   // power knob (OFF / ON / IR) standing out of the bridge
+  ribs(P.poly, 16, 0.0079, -0.011, 0.0415, -0.086, 0.005, 0.0013, 0.0009, 'y');
+  P.poly.push(at(rbox(0.013, 0.0034, 0.0034, 0.0012), -0.011, 0.0482, -0.086));                     // its fin
+  P.ir.push(at(new THREE.CircleGeometry(0.0042, 18), 0.009, 0.0295, -0.0953, 0, Math.PI));           // IR illuminator window
+  P.poly.push(at(new THREE.TorusGeometry(0.0049, 0.0011, 6, 18), 0.009, 0.0295, -0.0952));            // its bezel
+  P.poly.push(at(rbox(0.024, 0.006, 0.036, 0.0015), 0, 0.0405, -0.068));                              // dovetail shoe
+  P.steel.push(at(rbox(0.004, 0.004, 0.016, 0.001), 0.0135, 0.0405, -0.07));                          // its lock lever
+  P.poly.push(at(new THREE.CylinderGeometry(0.0045, 0.0045, 0.012, 14), 0, 0.03, -0.039, Math.PI / 2)); // battery cable connector, back of the bridge
+  P.steel.push(at(new THREE.CylinderGeometry(0.0050, 0.0050, 0.004, 14), 0, 0.03, -0.0445, Math.PI / 2));
+  // J-arm: shoe to the flip hinge, with its height rack and adjustment knob
+  P.poly.push(at(rbox(0.026, 0.034, 0.011, 0.003), 0, 0.058, -0.064, 0.25));
+  for (let i = 0; i < 7; i++) P.steel.push(at(new THREE.BoxGeometry(0.016, 0.0012, 0.0014), 0, 0.046 + i * 0.0036, -0.0703 + i * 0.0009));
+  P.poly.push(at(new THREE.CylinderGeometry(0.0065, 0.0065, 0.008, 18), 0.0172, 0.056, -0.062, 0, 0, Math.PI / 2));   // height adjustment knob
+  ribs(P.poly, 14, 0.0066, 0.0172, 0.056, -0.062, 0.007, 0.0012, 0.0009, 'x');
+  P.poly.push(at(rbox(0.022, 0.012, 0.016, 0.004), 0, 0.072, -0.056));                               // the arm's knuckle
+  P.steel.push(at(new THREE.CylinderGeometry(0.0042, 0.0042, 0.046, 14), 0, H.y, H.z, 0, 0, Math.PI / 2));   // hinge pin
+  for (const sx of [-1, 1]) P.poly.push(at(new THREE.CylinderGeometry(0.0046, 0.0046, 0.004, 16), sx * 0.025, H.y, H.z, 0, 0, Math.PI / 2));   // release buttons
+  // helmet shroud (worn only): a curved plate on the brow, three screws, cheeks holding the pin
+  const R = 0.108, cz = 0.052;
+  for (let i = -2; i <= 2; i++) { const a = i * 0.19; F.poly.push(placed(rbox(0.0215, 0.046, 0.005, 0.0018), Math.sin(a) * R, 0.088, cz - Math.cos(a) * R, 0.18, -a, 0)); }
+  for (const [sx, y] of [[-1, 0.1], [1, 0.1], [0, 0.072]]) { const a = sx * 0.3; F.steel.push(placed(new THREE.CylinderGeometry(0.0035, 0.0035, 0.003, 12), Math.sin(a) * (R + 0.003), y, cz - Math.cos(a) * (R + 0.003), Math.PI / 2 + 0.18, -a, 0)); }
+  for (const sx of [-1, 1]) F.poly.push(placed(rbox(0.006, 0.02, 0.018, 0.002), sx * 0.0145, 0.075, -0.055));
+  const g = (parts, mat) => (parts.length ? [merged(parts, mat, false).geometry, mat] : null);
+  if (!NVG.mats) NVG.mats = {
+    rub: new THREE.MeshStandardMaterial({ color: 0x0d0d0e, roughness: 0.93, metalness: 0, side: THREE.DoubleSide }),
+    glass: (() => {                                                // coated lens: dark glass, a green-amber coating sheen and a violet rim (seen even in a dark room)
+      const t = canvasTex(128, (c, S) => {
+        c.fillStyle = '#050807'; c.fillRect(0, 0, S, S);
+        let g = c.createRadialGradient(S * 0.38, S * 0.34, 2, S * 0.5, S * 0.5, S * 0.5);
+        g.addColorStop(0, 'rgba(120,170,90,0.55)'); g.addColorStop(0.35, 'rgba(60,110,70,0.25)'); g.addColorStop(0.8, 'rgba(20,30,40,0.1)'); g.addColorStop(0.93, 'rgba(110,70,150,0.45)'); g.addColorStop(1, 'rgba(10,10,10,1)');
+        c.fillStyle = g; c.beginPath(); c.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = 'rgba(200,220,170,0.35)'; c.lineWidth = S * 0.025; c.beginPath(); c.arc(S / 2, S / 2, S * 0.33, Math.PI * 1.05, Math.PI * 1.45); c.stroke();   // a window reflection
+      });
+      return new THREE.MeshStandardMaterial({ color: 0x8aa894, map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.18, roughness: 0.05, metalness: 0.6, envMapIntensity: 1.2 });
+    })(),
+    ir: new THREE.MeshStandardMaterial({ color: 0x2a0606, roughness: 0.08, metalness: 0.6, emissive: 0x120000 }),
+    anod: WM.anodized || new THREE.MeshStandardMaterial({ color: 0x2b2d30, roughness: 0.42, metalness: 0.65 })
+  };
+  const X = NVG.mats;
+  NVG.kit = { flip: [g(P.anod, X.anod), g(P.poly, M.blackPlastic), g(P.rub, X.rub), g(P.glass, X.glass), g(P.ir, X.ir), g(P.steel, M.steel)].filter(Boolean), fixed: [g(F.poly, M.blackPlastic), g(F.steel, M.steel)].filter(Boolean) };
   return NVG.kit;
 }
 function nvgModel(worn) {
@@ -45449,7 +45515,7 @@ function nvgModel(worn) {
   flip.position.copy(NVG_H); root.add(flip);
   const add = (to, [geo, mat]) => { const m = mesh(geo, mat, false, !worn); m.userData.shared = true; if (worn) m.raycast = NVG_NORAY; to.add(m); };
   for (const p of K.flip) add(flip, p);
-  for (const p of K.fixed) add(root, p);
+  if (worn) for (const p of K.fixed) add(root, p);                  // the shroud stays on the helmet
   return { root, flip };
 }
 function nvgBuild() {
@@ -45463,13 +45529,76 @@ function nvgLockerPut(put) {
   const { root } = nvgModel(false);
   put(root, 'nvg', 'night vision goggles', 0.22, 1.6245, 0.18, -Math.PI / 2, [0.052, 0.055, 0.05], new THREE.Vector3(0, 0.035, -0.075));
 }
-function nvgTake() {
+function nvgTake(p) {
   if (!NVG.owned) { toast(`Night vision: buy it at the GUNSMITH computer (${fmtMoney(NVG_C.price)})`, 2600); return; }
+  if (p && p.item && p.item.loose) { nvgWear(p); return; }          // NVGLOOK: the goggle you took off, back on your helmet
+  if (NVG.loose) { toast('Your night vision is out of the locker: pick it up where you left it', 2600); return; }
   NVG.worn = !NVG.worn;
   if (!NVG.worn) NVG.down = false;
-  toast(!NVG.worn ? 'Night vision back on the shelf' : renderer.xr.isPresenting ? 'Night vision on your helmet: reach to your brow and squeeze the grip to flip it down' : 'Night vision on your helmet: N flips it down (Shift+N kicks)', 3200);
+  toast(!NVG.worn ? 'Night vision back on the shelf' : renderer.xr.isPresenting ? 'Night vision on your helmet: grip your brow to flip it, grip and pull to take it off' : 'Night vision on your helmet: N flips it, hold N to take it off', 3200);
   sfx('pouch');
   nvgSave(); wearApply(); WORKSHOP.dirty = true;
+}
+// NVGLOOK: off your helmet into a hand (headset) or onto what is in front of you (computer); back on from anywhere.
+const NVGL_M = new THREE.Matrix4(), NVGL_T = new THREE.Matrix4(), NVGL_P = new THREE.Vector3(), NVGL_Q = new THREE.Quaternion(), NVGL_S = new THREE.Vector3();
+function nvgTakeOff(h) {
+  if (!NVG.on || !NVG.worn || NVG.loose) return false;
+  nvgBuild();
+  const { root } = nvgModel(false);
+  const p = makeItem(root, { kind: 'wear', type: 'nvg', sub: 'nvg', label: 'night vision goggles', loose: true }, { mass: 0.7, half: [0.052, 0.05, 0.055], center: new THREE.Vector3(0, 0.03, -0.075) });
+  camera.updateWorldMatrix(true, false);
+  if (h) {                                                         // where it is now on your head: the hand takes it there
+    NVG.flip.updateWorldMatrix(true, false);
+    NVGL_M.copy(NVG.flip.matrixWorld).multiply(NVGL_T.makeTranslation(-NVG_H.x, -NVG_H.y, -NVG_H.z)).decompose(NVGL_P, NVGL_Q, NVGL_S);
+  } else {                                                         // computer: set down in front of you, eyecups toward you
+    const yaw = look.yaw;
+    NVGL_Q.setFromAxisAngle(Y_AXIS, yaw);
+    camera.getWorldPosition(NVGL_P);
+    NVGL_P.x -= Math.sin(yaw) * 0.42; NVGL_P.z -= Math.cos(yaw) * 0.42; NVGL_P.y -= 0.32;
+  }
+  itemToWorld(p, NVGL_P, NVGL_Q, stream.current);
+  NVG.loose = p; NVG.worn = false; NVG.down = false; NVG.t = 0;
+  if (h) {
+    p.root.updateMatrixWorld(true);
+    h.prop = p; p.holders = [h]; h.role = 'item'; h.hist.length = 0; h.hasPrev = false;
+    setKinematic(p); startBlend(p.item); freeGrab(h, p, 'item');
+    pulse(h, 0.3, 22);
+  } else dropItem(p, NVGL_S.set(0, 0, 0));
+  sfx('pouch');
+  toast(h ? 'Night vision off: let go at your brow to put it back on' : 'Night vision off: E on it puts it back on', 2600);
+  if (renderer.xr.isPresenting) vrNote('Night vision off: let go at your brow to put it on', 2.2);
+  nvgSave(); wearApply(); WORKSHOP.dirty = true;
+  return true;
+}
+function nvgWear(p) {
+  if (p && !p.removing && p.inWorld) removeProp(p);
+  if (NVG.loose === p) NVG.loose = null;
+  NVG.worn = true; NVG.down = false; NVG.t = 0;
+  sfx('pouch'); nvgSnd('seat');
+  toast(renderer.xr.isPresenting ? 'Night vision on your helmet' : 'Night vision on your helmet: N flips it, hold N to take it off', 2400);
+  nvgSave(); wearApply(); WORKSHOP.dirty = true;
+}
+// itemRelease: let go at your brow = on your helmet; anywhere else it drops.
+function nvgReleaseLoose(hand, p) {
+  if (hand.ctrl) {
+    camera.updateWorldMatrix(true, false);
+    p.root.updateMatrixWorld(true);
+    const a = NVGL_P.copy(NVG_H).applyMatrix4(p.root.matrixWorld), b = NVG.w.copy(NVG_H).applyMatrix4(camera.matrixWorld);
+    if (a.distanceTo(b) < NVGL.wearR) { nvgWear(p); if (hand.ctrl) pulse(hand, 0.35, 25); return true; }
+  }
+  throwVel(hand, p.mass, NVGL_S);
+  dropItem(p, NVGL_S);
+  return true;
+}
+// Every second: a goggle left behind (its room gone, fallen, far away) goes back to the locker shelf.
+function nvgLooseTick() {
+  const L = NVG.loose;
+  if (!L) return;
+  camera.getWorldPosition(NVGL_P);
+  if (!L.inWorld || L.removing || (!L.holders.length && (L.root.position.y < NVGL_P.y - 25 || L.root.position.distanceTo(NVGL_P) > 45))) {
+    if (L.inWorld && !L.removing) removeProp(L);
+    NVG.loose = null; wearApply();
+  }
 }
 function nvgFlip() {
   if (!NVG.worn) return false;
@@ -45480,9 +45609,14 @@ function nvgFlip() {
 // Computer: N (from the main key handler). False = not ours (the kick).
 function nvgKey(e) {
   if (!NVG.on || !NVG.worn || e.shiftKey || renderer.xr.isPresenting) return false;
-  nvgFlip();
-  if (!NVG.hinted) { NVG.hinted = true; toast('Night vision: N flips it, Shift+N kicks while you wear it', 3000); }
+  NVG.nDown = wnow();                                              // NVGLOOK: a tap flips it (on key up), held NVGL.offHold s takes it off
+  if (!NVG.hinted) { NVG.hinted = true; toast('Night vision: N flips it, hold N takes it off, Shift+N kicks', 3000); }
   return true;
+}
+function nvgKeyUp(e) {
+  if (e.code !== 'KeyN' || !NVG.nDown) return;
+  const held = wnow() - NVG.nDown; NVG.nDown = 0;
+  if (held < NVGL.offHold) nvgFlip();
 }
 // Headset: an empty hand squeezing the grip at your brow (the hinge) or on the tubes swings the mount.
 function nvgGrip() {
@@ -45490,12 +45624,21 @@ function nvgGrip() {
   for (let i = 0; i < vrHands.length; i++) {
     const h = vrHands[i], gp = h.ctrl && h.ctrl.userData.gamepad, b = gp && gp.buttons[1], on = !!b && (b.pressed || b.value > 0.75);
     const edge = on && !h.nvgGr; h.nvgGr = on;
-    if (!edge || h.prop) continue;
+    if (NVG.gh === h) {                                            // NVGLOOK: the mount in this hand
+      if (h.prop) { NVG.gh = null; continue; }
+      handPose(h, NVG.v, NVG.q);
+      camera.worldToLocal(NVG.v);
+      if (!on) { NVG.gh = null; nvgFlip(); pulse(h, 0.35, 25); continue; }   // squeezed and let go: flip it
+      if (NVG.v.distanceTo(NVG.gp0) > NVGL.pull) { NVG.gh = null; nvgTakeOff(h); }   // pulled away from your head: off, in that hand
+      continue;
+    }
+    if (!edge || h.prop || NVG.gh) continue;
     handPose(h, NVG.v, NVG.q);
     NVG.flip.getWorldPosition(NVG.h);
     NVG.flip.localToWorld(NVG.w.set(0, -NVG_H.y, -0.074 - NVG_H.z));   // the tubes' middle
     if (Math.min(NVG.v.distanceTo(NVG.h), NVG.v.distanceTo(NVG.w)) > C.reach) continue;
-    nvgFlip(); pulse(h, 0.35, 25);
+    NVG.gh = h; NVG.gp0 = NVG.gp0 || new THREE.Vector3(); NVG.gp0.copy(camera.worldToLocal(NVG.v));
+    pulse(h, 0.2, 15);
     return;
   }
 }
@@ -45511,7 +45654,7 @@ function nvgSnd(kind) {
 function nvgTick(dt) {
   if (!NVG.on) return;
   const C = NVG_C, d = clamp(dt || 0, 0, 0.1);
-  if (NVG.worn) { nvgBuild(); if (renderer.xr.isPresenting) nvgGrip(); }
+  if (NVG.worn) { nvgBuild(); if (renderer.xr.isPresenting) nvgGrip(); } else if (NVG.gh) NVG.gh = null;
   nvgKeys(wnow());
   const want = NVG.worn && NVG.down ? 1 : 0;
   if (NVG.t !== want) {
@@ -45657,6 +45800,8 @@ function nvgKeys(now) {
   const C = NVG_C;
   if (NVG.kF && now - NVG.kF >= C.hold) { NVG.kF = 0; const g = gunOf(deskHand); if (g && g.light) nvgModeHold('light', g, null, null); }
   if (NVG.kT && now - NVG.kT >= C.hold) { NVG.kT = 0; const g = gunOf(deskHand); if (g && g.wr.laser) nvgModeHold('laser', g, null, null); }
+  if (NVG.nDown && now - NVG.nDown >= NVGL.offHold) { NVG.nDown = 0; if (!renderer.xr.isPresenting) nvgTakeOff(null); }   // NVGLOOK: N held: off
+  if (NVG.loose && now - (NVG.lsT || 0) > 1) { NVG.lsT = now; nvgLooseTick(); }
 }
 // switchTips: a press starts the clock; the same switch still under the tip (not lifted past re-arm) after hold s switches mode.
 function nvgSwitchDown(vh, k, S) {
