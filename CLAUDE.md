@@ -2986,3 +2986,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: title name no longer over the Safe room plate (update 2.17)
 - On a short window (under ~700 px tall: laptops with browser bars, the Quest browser) the name block was pushed up over the "00 Safe room" plate (align-self end with content taller than its row). Now `align-self: safe end` (start when it does not fit), a 14 px gap under the plate, and the title scrolls (overflow-y auto). Checked at 1280x600, 1440x700, 1920x1080, 844x390, 390x844: letters below the plate.
+
+## CQC: workshop PARTS / BACK buttons (update 2.18)
+- GUNSMITH screen: two big buttons in the left column under SUPPLIES (y 584-664, lower half): PARTS opens the gun's PARTS page (from SUPPLIES: the last gun shown), BACK goes back one level. The gun list is shorter (room 380, was 452) and SUPPLIES moved up (510-572), so nothing on any page overlaps them (every page's content starts at x 320).
+- BACK uses a history (WS_NAV): the page state (gun / SUPPLIES, BUILD / PARTS / FINISH tab, open BUILD slot list, FINISH page) is noted after each draw, so header tabs, gun buttons, the scroll wheel and a vise clamp all count. Empty history: an open slot list closes, PARTS / FINISH go to BUILD, SUPPLIES to the last gun; on BUILD with nothing open BACK is dimmed. Same press path as the other buttons (VR fingertip, dot + E / click, pad).
+- Checked headless (canvas drawn directly, ?dev&lite&lowmem): BUILD, BUILD with a slot open, PARTS, FINISH, SUPPLIES drawn with no overlap; BACK from slot list, FINISH, SUPPLIES and PARTS from SUPPLIES work, no page errors. Not checked: ?buildview=off (PARTS / FINISH only), a headset.
