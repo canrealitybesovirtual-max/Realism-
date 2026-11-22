@@ -3057,3 +3057,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: riot shield lies on a free bench (update 2.34)
 - shdRestock puts the shield face down on an empty safe room bench (shdBench: not the gunsmith bench, not the part trays' overflow bench, the one with the fewest loose things on its top), grip up, long side along the bench, resting on the top (0.906 m + its box). No bench = the old spot leaning by the gun locker. Help text, store message and the "where is it" toast follow. Headless: on the left bench by the personal locker, nothing under or through it.
+
+## CQC: chocolate-brown table tops, darker rubber bench mats (update 2.35)
+- textures/wood/oak_diff.jpg re-coloured from wood_table_001 toward a neutral dark chocolate (sRGB mean 0.143 / 0.110 / 0.096; was redder).
+- Bench vinyl and the gunsmith work mat: darker grey (0x1f2021 / 0x2e3133), rough (0.9 / 0.94), with a fine pebbled rubber normal map (matStippleTex, 128 px, made once) so they read as rubber, not plastic.
