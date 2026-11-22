@@ -1545,13 +1545,22 @@
   #boot0 .b0tube { display: block; position: static; width: 100%; height: 3px; margin: 22px 0 18px; border-radius: 2px; background: #d9ecd2; box-shadow: 0 0 14px rgba(217, 236, 210, .55), 0 0 60px rgba(217, 236, 210, .22); }
   #boot0 .row { display: flex; justify-content: space-between; gap: 12px; font: 500 15px/1.3 "Barlow Semi Condensed", "Arial Narrow", sans-serif; color: #8d8a82; }
   #boot0 .row b { color: #d9ecd2; font-variant-numeric: tabular-nums; font-weight: 600; }
-  #boot0 .bar { margin-top: 10px; height: 4px; background: rgba(236, 232, 222, .14); border-radius: 2px; overflow: hidden; }
+  #boot0 .bar { position: relative; margin-top: 10px; height: 4px; background: rgba(236, 232, 222, .14); border-radius: 2px; overflow: hidden; }
+  /* 2.30: compositor-thread animations (transform / opacity only): they keep moving while the page's script is busy
+     (a shader compile blocks it for many seconds), so the screen never looks frozen */
+  #boot0 .bar::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 30%; background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.55), rgba(255,255,255,0));
+    animation: boot0Sweep 1.4s linear infinite; will-change: transform; }
+  @keyframes boot0Sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+  #boot0 .spin { display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -1px; border: 2px solid rgba(217, 236, 210, .25); border-top-color: #d9ecd2; border-radius: 50%;
+    animation: boot0Spin .8s linear infinite; will-change: transform; }
+  @keyframes boot0Spin { to { transform: rotate(360deg); } }
+  #boot0.out .spin, #boot0.out .bar::after { animation: none; }
   #boot0 .bar i { display: block; height: 100%; width: 0; background: #d9ecd2; transition: width .25s ease; }
   #boot0 .err { margin-top: 14px; color: #ff9b8f; font: 500 14px/1.4 system-ui, sans-serif; }
 </style>
 <div id="boot0" role="status" aria-live="polite"><div class="bx">
   <h1>CQC<br>Loop</h1><div class="b0tube" aria-hidden="true"></div>
-  <div class="row"><span id="boot0T">Loading</span><b id="boot0P">0%</b></div>
+  <div class="row"><span><i class="spin" aria-hidden="true"></i><span id="boot0T">Loading</span></span><b id="boot0P">0%</b></div>
   <div class="bar"><i id="boot0B"></i></div><p class="err" id="boot0E" hidden></p>
 </div></div>
 <script>
@@ -1559,7 +1568,7 @@
   'use strict';
   var el = document.getElementById('boot0'), T = document.getElementById('boot0T'), P = document.getElementById('boot0P'), B = document.getElementById('boot0B'), E = document.getElementById('boot0E');
   var STEPS = { audio: 'Sound', overlays: 'Overlays', textures: 'Textures', lods: 'Detail levels', enemies: 'Enemies', arms: 'Arms and guns', rooms: 'Rooms', final: 'Shaders', done: 'Done' };
-  var N = 9, doneAt = 0, gone = false, last = -1;
+  var N = 9, doneAt = 0, gone = false, last = 0, real = 0, shown = 0, base = 0, stepAt = Date.now();
   function finish() {
     if (gone) return; gone = true; el.classList.add('out');
     setTimeout(function () { el.hidden = true; el.style.display = 'none'; }, 400);
@@ -1579,12 +1588,21 @@
       T.textContent = st.done ? 'Ready' : 'Preparing ' + (STEPS[k] ? STEPS[k].toLowerCase() : 'the game') + '…';
       if (st.done || st.off || Date.now() - doneAt > 45000) { pct = 100; clearInterval(iv); setTimeout(finish, 250); }
     }
-    pct = Math.max(last, Math.round(pct)); last = pct;
-    P.textContent = pct + '%'; B.style.width = pct + '%';
+    // 2.30: never stands still. The real value (pct) only moves in steps (a long shader compile held it for 30 s), so
+    // the shown value creeps toward the next point (8 % ahead, never 100 until done) on a slowing curve, the step line
+    // gets moving dots and the seconds spent on it: people can see it is working.
+    var now = Date.now();
+    if (pct > real + 0.01) { real = pct; base = Math.max(shown, real); stepAt = now; }
+    var cap = pct >= 100 ? 100 : Math.min(99, real + 8), sec = (now - stepAt) / 1000;
+    var want = pct >= 100 ? 100 : base + (cap - base) * (1 - Math.exp(-sec / 9));
+    shown = Math.max(shown, want, last);
+    var k = Math.floor(shown); last = shown;
+    P.textContent = k + '%'; B.style.width = shown.toFixed(2) + '%';
+    if (pct < 100) { var dots = '.'.repeat(1 + Math.floor(now / 400) % 3); var base0 = T.textContent.replace(/[.…]+(\s·\s\d+ s)?$/, ''); T.textContent = base0 + dots + (sec >= 4 ? ' · ' + Math.floor(sec) + ' s' : ''); }
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.29</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.30</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2064,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.29</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.30</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>

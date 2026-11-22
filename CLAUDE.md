@@ -3042,3 +3042,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: riot shield grip held in the middle (update 2.29; headset check needed)
 - From the user's screenshot: the VR hand held the shield's vertical grip by its bottom end, the grip standing up out of the fist. The hand uses the rifle foregrip hold (VFG_SUP), whose point is the top of a grip hanging from a rail; the shield's grip (13.5 cm) is centred on SHD_D.hy. SHD_GRIP_UP 0.0675: the hold point is the grip's top, both for the drawn hand and for where the shield sits relative to your controller (the shield moves down by the same, so the drawn fist stays on your real hand).
+
+## CQC: start-up percentage always moving (update 2.30)
+- The start-up screen's percent only moved when the loader reported a step (one shader compile held it ~30 s). Now the shown value creeps toward 8 % past the last real value on a slowing curve (never back, 100 only when done), the step line has moving dots and, after 4 s on one step, its seconds. While the page's script is blocked (a compile), nothing scripted can move, so a sweep across the bar and a spinner run as CSS transform animations on the compositor thread and keep moving through it.
