@@ -1295,7 +1295,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.22</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.23</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1653,7 +1653,7 @@
     <tr><td>Crouch</td><td>Caps Lock (toggle)</td></tr>
     <tr><td>Kick / shove / jump</td><td>N kicks (Shift+N while wearing night vision), G shoves a table or loose object (at a table's top edge it tips over), J jumps</td></tr>
     <tr><td>Auto-injector</td><td>I</td></tr>
-    <tr><td>Ballistic shield</td><td>Bought at the GUNSMITH computer (SUPPLIES); then it leans on the wall by the gun locker. E on it (or 7 near it) carries it; 7 puts it on your back and takes it out; Shift+7 puts it down. Hold Q to raise it and look through the window; aim to fire past its right edge; G bashes; F switches its lights when your gun has none. Headset: grip its handle, let go to drop it; X / A on that hand switches its lights</td></tr>
+    <tr><td>Ballistic shield</td><td>Bought at the GUNSMITH computer (SUPPLIES); then it leans on the wall by the gun locker. E on it (or 7 near it) carries it; 7 puts it on your back and takes it out; Shift+7 puts it down. Hold Q to raise it and look through the window; aim to fire past its right edge; G bashes. Headset: grip its handle, let go to drop it</td></tr>
     <tr><td>Watch menu</td><td>M</td></tr>
     <tr><td>Gunsmith bench</td><td>Safe room. Stand at the vise with a gun in your hand and press B (or drop it there with E) to clamp it. Click or E a part on the table to fit it, again to take it off. B locks them on and frees the gun. Click or E the lamp over the bench to switch it on or off (headset: its rocker switch, fingertip)</td></tr>
     <tr><td>Exposure</td><td>[ and ] (in VR: terminal, COMFORT)</td></tr>
@@ -1775,7 +1775,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.22</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.23</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -4251,7 +4251,7 @@ function pbrTextures(d, size) {
  *  them back from IndexedDB in about a second. The cache key hashes the source
  *  of the recipe and the noise code, so editing a material regenerates it.
  * ------------------------------------------------------------------------- */
-const SHADE_FNS = { shadeFloor, shadeWall, shadeCeiling, shadePaintedMetal, shadeBrushed, shadeWood, shadeTableWood };
+const SHADE_FNS = { shadeFloor, shadeWall, shadeCeiling, shadePaintedMetal, shadeBrushed };
 const DARKWOOD = !/[?&]darkwood=off/.test(QS);   // DARK WOOD: smoked oak tables / bench tops
 const TEX_DB = 'cqcvr-textures', TEX_STORE = 'sets';
 function strHash(str) {
@@ -4302,7 +4302,7 @@ function idbStore(db, keep, entries) {
 function texWorkerSource() {
   return [
     `const clamp = ${clamp};`, `const smoothstep = ${smoothstep};`, `const mix = ${mix};`,
-    hash2, vnoise, fbm, woodGrain, pbrShadeRows, pbrNormal, ...Object.values(SHADE_FNS),
+    hash2, vnoise, fbm, pbrShadeRows, pbrNormal, ...Object.values(SHADE_FNS),
     `const FNS = { ${Object.keys(SHADE_FNS).join(', ')} };`,
     `self.onmessage = (e) => {
       const { fn, size, depth } = e.data;
@@ -4491,79 +4491,6 @@ function shadeBrushed(u, v, o) {
   o.h = 0.5 + (s1 - 0.5) * 0.4 + (s2 - 0.5) * 0.3;
   o.rough = clamp(0.3 + (s1 - 0.5) * 0.15 + (smudge - 0.5) * 0.25);
   o.metal = 1; o.ao = 1;
-}
-
-// 2.18 WOOD GRAIN: real sawn-board grain instead of stretched noise. The tile is split into `nb` boards across V (glued-up
-// strips; a crate board shows one or two of them). Each board is cut from its own log: its pith sits `d` board widths under
-// the face and off to one side, so the growth rings it cuts read as cathedral arches (flat sawn, small d) or near-straight
-// lines (quarter sawn, large d), wandering with the log along U (periodic noise, so the tile repeats seamlessly). Earlywood
-// fades gradually into a dense latewood band that ends sharply at the next ring. Pores and fibres run along the board, ray
-// flecks show most on quarter-sawn boards. Everything along U is periodic, so nothing seams at the tile edge.
-function woodGrain(u, v, nb, seed, ringsLo, ringsHi) {
-  const vb = v * nb, bi = Math.floor(vb), fv = vb - bi, vc = (bi + 0.5) / nb;
-  const h1 = hash2(bi, 1, seed), h2 = hash2(bi, 2, seed), h3 = hash2(bi, 3, seed), h4 = hash2(bi, 4, seed);
-  const cx = 0.5 + (h1 - 0.5) * 1.8 + (fbm(u, vc, 2, nb, 3, seed + 5) - 0.5) * 0.7;   // pith across the board, drifting along it
-  const d = Math.max(0.2, 0.32 + h2 * h2 * h2 * 2.2 + (fbm(u, vc, 2, nb, 2, seed + 9) - 0.5) * 0.75);   // the face cuts the tapered log: arches where it gets near the pith       // depth under the face (board widths)
-  const R = ringsLo + (ringsHi - ringsLo) * h3;                                        // rings per board width
-  const warp = (fbm(u, v, 3, nb * 3, 3, seed + 13) - 0.5) * 0.4 + (fbm(u, v, 10, nb * 8, 2, seed + 17) - 0.5) * 0.12;
-  const ring = Math.hypot(fv - cx, Math.max(0.02, d)) * R + warp + h4 * 7;
-  const f = ring - Math.floor(ring);
-  const late = smoothstep(0.6, 0.88, f) * (1 - smoothstep(0.94, 0.99, f));
-  const ringW = clamp(1 - Math.abs(fv - cx) / Math.max(0.05, Math.hypot(fv - cx, d)));   // 1 = flat-sawn face, 0 = quarter sawn
-  const fibre = fbm(u, v, 4, 700, 2, seed + 21);
-  const poreN = fbm(u, v, 14, 820, 2, seed + 23);
-  const pore = smoothstep(0.6, 0.78, poreN) * (0.45 + 0.55 * (1 - late));                  // open pores, mostly in earlywood
-  const fl = vnoise(u * 70, v * 900, 70, 900, seed + 29);
-  const fleck = smoothstep(0.8, 0.93, fl) * (1 - ringW) * (1 - late * 0.5);             // ray flecks on quarter-sawn faces
-  const boardTone = (h1 + h4 - 1) * 0.5;
-  const edge = Math.min(fv, 1 - fv);
-  return { late, pore, fleck, fibre, boardTone, ringW, edge, f };
-}
-
-// Rough-sawn, weathered pine crate boards (grain along U). Same colours as before; the pattern is real ring grain now:
-// wide soft earlywood, narrow dark latewood that stands proud where the soft wood has weathered away, saw marks, knots.
-function shadeWood(u, v, o) {
-  const G = woodGrain(u, v, 5, 701, 6, 13);
-  const cu = Math.floor(u * 3), cv = Math.floor(v * 7);
-  let knot = 0, halo = 0;
-  if (hash2(cu, cv, 717) < 0.22) {
-    const kx = (cu + 0.3 + 0.4 * hash2(cu, cv, 719)) / 3, ky = (cv + 0.3 + 0.4 * hash2(cu, cv, 723)) / 7;
-    const r = 0.006 + 0.008 * hash2(cu, cv, 727);
-    const dist = Math.hypot((u - kx) * 0.35, v - ky);
-    knot = 1 - smoothstep(r * 0.6, r, dist);
-    halo = 1 - smoothstep(r, r * 3.2, dist);
-  }
-  const saw = fbm(u, v, 96, 14, 2, 731);                     // rough-sawn marks across the grain
-  const weather = fbm(u, v, 3, 4, 4, 741);
-  const dirt = fbm(u, v, 5, 6, 3, 705);
-  const late = clamp(G.late * 1.0 + halo * 0.4);
-  let r = mix(0.64, 0.46, late), g = mix(0.55, 0.37, late), b = mix(0.42, 0.27, late);
-  const grey = smoothstep(0.45, 0.75, weather) * 0.55;
-  r = mix(r, 0.52, grey); g = mix(g, 0.5, grey); b = mix(b, 0.46, grey);
-  const k = (1 + G.boardTone * 0.16 + (G.fibre - 0.5) * 0.05 + (saw - 0.5) * 0.02 - G.pore * 0.04) * (1 - smoothstep(0.55, 0.8, dirt) * 0.2);
-  o.r = mix(r * k, 0.24, knot * 0.85); o.g = mix(g * k, 0.16, knot * 0.85); o.b = mix(b * k, 0.1, knot * 0.85);
-  o.h = 0.5 + late * (0.1 + grey * 0.12) + (G.fibre - 0.5) * 0.2 + (saw - 0.5) * 0.06 - G.pore * 0.06 - knot * 0.08 - (1 - smoothstep(0, 0.012, G.edge)) * 0.25;
-  o.rough = clamp(0.82 + (G.fibre - 0.5) * 0.12 + grey * 0.08 - late * 0.06 + G.pore * 0.05 - knot * 0.14);
-  o.metal = 0; o.ao = (1 - knot * 0.15) * (1 - G.pore * 0.12);
-}
-
-// DARK WOOD: smoked oak table / bench tops (same near-black brown as before). Glued-up oak strips with real ring grain:
-// cathedral arches and straight quarter-sawn lines, open pores filling the earlywood, silvery ray flecks, a satin oil
-// finish that is uneven (glossier on the dense latewood and where hands rub, dry and matte in the pores), faint wear.
-function shadeTableWood(u, v, o) {
-  const G = woodGrain(u, v, 6, 801, 8, 18);
-  const wipe = fbm(u, v, 3, 2, 4, 841), rub = fbm(u, v, 9, 7, 3, 845), scratch = 1 - Math.abs(2 * fbm(u, v, 30, 3, 2, 849) - 1);
-  const sc = smoothstep(0.93, 0.985, scratch) * smoothstep(0.55, 0.7, fbm(u, v, 4, 4, 2, 851));
-  const k = 1 + G.boardTone * 0.22 + (wipe - 0.5) * 0.12 + (G.fibre - 0.5) * 0.1;
-  let r = 0.2 * k, g = 0.155 * k, b = 0.118 * k;
-  const dark = clamp(G.late * 0.7 + G.pore * 0.75);
-  r = mix(r, 0.085, dark * 0.75); g = mix(g, 0.066, dark * 0.75); b = mix(b, 0.05, dark * 0.75);
-  const lite = G.fleck * 0.6 + sc * 0.15;
-  r = mix(r, 0.29, lite); g = mix(g, 0.225, lite); b = mix(b, 0.17, lite);
-  o.r = r; o.g = g; o.b = b;
-  o.h = 0.55 - G.pore * 0.38 + G.late * 0.06 + G.fleck * 0.05 + (G.fibre - 0.5) * 0.16 - sc * 0.12 - (1 - smoothstep(0, 0.006, G.edge)) * 0.3;
-  o.rough = clamp(0.62 + G.pore * 0.22 - G.late * 0.1 + (wipe - 0.5) * 0.22 - smoothstep(0.55, 0.8, rub) * 0.12 + sc * 0.15 + (G.fibre - 0.5) * 0.08);
-  o.metal = 0; o.ao = (1 - G.pore * 0.3) * (1 - (1 - smoothstep(0, 0.006, G.edge)) * 0.4);
 }
 
 /* ---------------------------------------------------------------------------
@@ -6092,21 +6019,19 @@ async function buildKit() {
     { name: 'painted drywall', size: S.surface, fn: shadeWall, depth: 0.0016 },
     { name: 'ceiling tiles', size: S.surface, fn: shadeCeiling, depth: 0.004 },
     { name: 'painted steel', size: S.prop, fn: shadePaintedMetal, depth: 0.002 },
-    { name: 'brushed steel', size: S.prop, fn: shadeBrushed, depth: 0.0003 },
-    { name: 'crate pine', size: S.surface, fn: shadeWood, depth: 0.004 }
+    { name: 'brushed steel', size: S.prop, fn: shadeBrushed, depth: 0.0003 }
   ];
-  if (DARKWOOD) jobs.push({ name: 'smoked oak', size: S.surface, fn: shadeTableWood, depth: 0.0018 });
   const tex = await loadTextureSets(jobs, (msg, f) => setLoad(msg, f * (jobs.length / (jobs.length + 1))));
   const sets = {};
   for (const j of jobs) sets[j.name] = pbrTextures(tex[j.name], j.size);
-  // 2.22 WOOD SCANS (?woodscan=off = the procedural sets): real CC0 wood (Poly Haven oak_veneer_01, coated_pine) re-coloured
-  // offline to the old colours (textures/wood/*.jpg, 1024 px; arm = AO / roughness / metal like our ORM; oak oiled ~0.5
-  // roughness, pine rough-sawn ~0.78; grain along U). The procedural set stays if a file fails.
-  if (!/[?&]woodscan=off\b/.test(QS)) {
-    const ld = new THREE.TextureLoader(), get = (f, srgb) => ld.loadAsync('textures/wood/' + f).then((t) => {
+  // 2.22 WOOD SCANS: real CC0 wood (Poly Haven oak_veneer_01, coated_pine) re-coloured offline (textures/wood/*.jpg, 1024 px;
+  // arm = AO / roughness / metal like our ORM; oak oiled ~0.5 roughness, pine rough-sawn ~0.78; grain along U). The
+  // procedural wood is gone (2.23); a file that fails to load leaves a plain set of the same colour.
+  { const ld = new THREE.TextureLoader(), get = (f, srgb) => ld.loadAsync('textures/wood/' + f).then((t) => {
       t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = maxAniso; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; });
-    const scan = async (k, f) => { try { const [map, normalMap, orm] = await Promise.all([get(f + '_diff.jpg', true), get(f + '_nor.jpg', false), get(f + '_arm.jpg', false)]); if (sets[k]) sets[k] = { map, normalMap, orm }; } catch (e) { console.warn('[wood scan]', f, e); } };
-    await Promise.all([scan('crate pine', 'pine'), scan('smoked oak', 'oak')]);
+    const plain = (c, r) => ({ map: dataTexture(new Uint8Array([c[0], c[1], c[2], 255]), 1, 1, true), normalMap: dataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1, false), orm: dataTexture(new Uint8Array([255, r, 0, 255]), 1, 1, false) });
+    const scan = async (k, f, c, r) => { try { const [map, normalMap, orm] = await Promise.all([get(f + '_diff.jpg', true), get(f + '_nor.jpg', false), get(f + '_arm.jpg', false)]); sets[k] = { map, normalMap, orm }; } catch (e) { console.warn('[wood scan]', f, e); sets[k] = plain(c, r); } };
+    await Promise.all([scan('crate pine', 'pine', [146, 126, 98], 199), DARKWOOD ? scan('smoked oak', 'oak', [45, 35, 27], 128) : null]);
   }
   setLoad('Baking grime and contact occlusion', jobs.length / (jobs.length + 1));
   await yieldFrame();
@@ -13313,7 +13238,7 @@ function syncButtons() {
 }
 window.addEventListener('keydown', (e) => {
   keys.add(e.code);
-  if (e.code === 'KeyF' && !e.repeat && !(SHD.on && shdLightToggle())) deskLightToggle();   // BALLISTIC SHIELD: F with no gun light = its lights   // step 118: held = IR mode (nvgKeys), so key repeat no longer flickers it
+  if (e.code === 'KeyF' && !e.repeat) deskLightToggle();   // step 118: held = IR mode (nvgKeys), so key repeat no longer flickers it
   if (e.code === 'KeyT' && !e.repeat) deskLaserToggle();     // step 16: laser master switch
   if (e.code === 'KeyY' && !e.repeat) voxKey(true);           // VOX: hold Y to talk (push-to-talk mode; the first press asks for the microphone)
   if (e.code === 'KeyP') { postEnabled = !postEnabled; ui.post.textContent = BOOST.on ? `off (${EXTREME.on ? 'max fps' : 'sharp'})` : postEnabled ? 'on' : 'off'; }
@@ -33631,7 +33556,7 @@ if (BAL_ON && /[?&]dev\b/.test(QS)) window.__cqcBal = { BAL, balCd, balK, balAir
 // Local frame: the front faces -z (toward the threat), the holder stands at +z, x = his right, y up, origin = the middle of
 // the front face. The plate is bent about a vertical axis SHD_D.R behind it (convex front), so its edges curve back.
 const SHD_D = { W: 0.55, H: 0.99, T: 0.014, R: 1.0, crTop: 0.065, crBot: 0.05, vpW: 0.26, vpH: 0.105, vpY: 0.265, vpR: 0.014,
-  gT: 0.03, gZ: 0.0015, hx: -0.05, hy: -0.085, hz: 0.092, cuff: [-0.05, -0.135, 0.255], led: [0.165, 0.392] };
+  gT: 0.03, gZ: 0.0015, hx: -0.05, hy: -0.085, hz: 0.092, cuff: [-0.05, -0.135, 0.255] };
 let _shdS = 1;
 const shdRnd = () => { _shdS = (_shdS * 16807) % 2147483647; return _shdS / 2147483647; };
 function shdHash(x, y) { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
@@ -33916,7 +33841,6 @@ function shdKit(lo = false) {
     metal: new THREE.MeshStandardMaterial({ color: 0x1a1b1d, roughness: 0.36, metalness: 0.85, envMapIntensity: 1 }),
     steel: new THREE.MeshStandardMaterial({ color: 0x9a9da2, roughness: 0.3, metalness: 1, envMapIntensity: 1 }),
     nylon: null, lam: new THREE.MeshStandardMaterial({ map: shdLamTex(), roughness: 0.16, metalness: 0, envMapIntensity: 1.2 }),
-    led: new THREE.MeshStandardMaterial({ color: 0xe8edf2, roughness: 0.08, metalness: 0, emissive: 0xfff4e0, emissiveIntensity: 0.04 }),
     strike: null
   };
   const st = shdStrikeTex();
@@ -33970,20 +33894,6 @@ function shdKit(lo = false) {
     const hx = new THREE.BoxGeometry(0.0022, 0.0022, 0.0006); hx.translate(0, 0, -0.0009);
     steel.push(shdOnFront(s, x, D.vpY + y, 0.0047 + 0.0008));
   }
-  // 4. the lights: two LED pods on the face under the top trim, lens + reflector, wired along to a switch on the grip
-  const ledG = [];
-  for (const sx of [-1, 1]) {
-    const pod = new RoundedBoxGeometry(0.048, 0.03, 0.026, 3, 0.006); pod.translate(0, 0, -0.013);
-    metal.push(shdOnFront(shdNI(pod), sx * D.led[0], D.led[1], 0));
-    const ring = new THREE.CylinderGeometry(0.0118, 0.0118, 0.003, 20, 1, true); ring.rotateX(Math.PI / 2); ring.translate(0, 0, -0.0262);
-    steel.push(shdOnFront(shdNI(ring), sx * D.led[0], D.led[1], 0));
-    const refl = new THREE.CylinderGeometry(0.0108, 0.0045, 0.006, 20, 1, true); refl.rotateX(-Math.PI / 2); refl.translate(0, 0, -0.023);
-    steel.push(shdOnFront(shdNI(refl), sx * D.led[0], D.led[1], 0));
-    const lens = new THREE.CircleGeometry(0.0105, 20); lens.rotateY(Math.PI); lens.translate(0, 0, -0.0258);
-    ledG.push(shdOnFront(shdNI(lens), sx * D.led[0], D.led[1], 0));
-    const sw = new RoundedBoxGeometry(0.03, 0.008, 0.008, 2, 0.003); sw.translate(sx * 0.028, 0.004, -0.004);   // cable gland
-    metal.push(shdOnFront(shdNI(sw), sx * D.led[0], D.led[1] - 0.019, 0));
-  }
   // 5. the back: vertical grip on two stand-offs, forearm cuff on an arm, foam pads, the cable to the grip switch
   const rubber = [G.trim];
   const nylon = [];
@@ -34000,10 +33910,6 @@ function shdKit(lo = false) {
       const bolt = new THREE.CylinderGeometry(0.006, 0.006, 0.004, 6); bolt.rotateX(Math.PI / 2);
       steel.push(shdOnFront(shdNI(bolt), D.hx, D.hy + e * (L / 2 + 0.004), 0.0015));   // through-bolt heads on the face
     }
-    const btn = new THREE.CylinderGeometry(0.0055, 0.0065, 0.005, 14); btn.translate(0, L / 2 + 0.0105, 0);   // the light switch, under the thumb
-    rubber.push(shdOnBack(shdNI(btn), D.hx, D.hy, D.hz - T));
-    const cab = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(-0.02, 0.08, 0.004), new THREE.Vector3(-0.1, 0.16, 0.004), new THREE.Vector3(-0.122, 0.3, 0.004), new THREE.Vector3(-0.127, 0.37, 0.004)]), 24, 0.0024, 6);   // up the left, clear of the window
-    rubber.push(shdOnBack(shdNI(cab), D.hx + 0.012, D.hy + L / 2 + 0.01, 0.003));
   }
   if (SHD_CUFF) { const [cx0, cy0, cz0] = D.cuff, ri = 0.047, ro = 0.061;              // the cuff (off by default, ?shieldcuff=on): a padded cradle round the forearm, open on top, a strap over it
     const cs = new THREE.Shape(); const a0 = Math.PI * 1.08, a1 = Math.PI * 1.92;
@@ -34032,7 +33938,7 @@ function shdKit(lo = false) {
   }
   G.metal = mergeGeometries(metal.map((g) => (g.index ? g.toNonIndexed() : g)).map((g) => { if (!g.attributes.uv) shdBoxUV(g); for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k); return g; }));
   const clean = (L) => mergeGeometries(L.map((g) => { g = g.index ? g.toNonIndexed() : g; if (!g.attributes.uv) shdBoxUV(g); for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k); return g; }));
-  G.steel = clean(steel); G.rubber = clean(rubber); G.nylon = clean(nylon); G.led = clean(ledG);
+  G.steel = clean(steel); G.rubber = clean(rubber); G.nylon = clean(nylon);
   // the strike decal: one unit quad facing -z (scaled per hit)
   G.strike = new THREE.PlaneGeometry(1, 1); G.strike.rotateY(Math.PI);
   const nyl = shdBackTex(lo, 'IIIA');
@@ -34098,11 +34004,11 @@ function shdMake(kit, level) {
   const add = (g, m, cast = true) => { const o = new THREE.Mesh(g, m); o.castShadow = cast; o.receiveShadow = true; mdl.add(o); return o; };
   add(kit.G.front, kit.M.face); add(kit.G.back, back); add(kit.G.side, kit.M.edge); add(kit.G.trim, kit.M.rubber);
   add(kit.G.metal, kit.M.metal); add(kit.G.steel, kit.M.steel); add(kit.G.rubber, kit.M.rubber); add(kit.G.nylon, kit.M.nylon);
-  add(kit.G.lam, kit.M.lam); const led = new THREE.Mesh(kit.G.led, kit.M.led.clone()); mdl.add(led);
+  add(kit.G.lam, kit.M.lam);
   const gm = new THREE.Mesh(kit.G.glass, glass); gm.renderOrder = 3; gm.castShadow = false; mdl.add(gm);
   const st = new THREE.InstancedMesh(kit.G.strike, kit.M.strike, 64); st.count = 0; st.frustumCulled = false; st.castShadow = false; mdl.add(st);
   root.traverse((o) => { o.userData.shield = true; });
-  const S = { root, mdl, glass, led, st, n: 0, level, lightOn: false, inv: new THREE.Matrix4(), seen: false };
+  const S = { root, mdl, glass, st, n: 0, level, inv: new THREE.Matrix4(), seen: false };
   root.userData.shd = S;
   return S;
 }
@@ -34120,11 +34026,11 @@ function shdWipe(S) { S.n = 0; S.st.count = 0; shdGlassClear(S.glass); }
 /* ============================================================================
  *  BALLISTIC SHIELD (SHD, ?shield=off)
  *  A handheld NIJ IIIA (or III, from the GUNSMITH store) shield: 50 x 90 cm, curved, polyurea over the armour, a 26 x 10.5 cm
- *  armoured viewport, vertical grip + forearm cuff, two LEDs under the top trim. 8 kg (IIIA) / 11 kg (III): you walk slower.
+ *  armoured viewport, vertical grip + forearm cuff (no lights since 2.23). 8 kg (IIIA) / 11 kg (III): you walk slower.
  *  Where: leaning face-to-the-wall by the gun locker in the safe room (put back on every visit when you left it behind).
  *  VR: grip its handle with either hand; let go = drop. Computer / pad: E on it (or 6 near it) carries it, 6 stows it on your
  *  back / takes it out, Shift+7 puts it down; hold Q (pad LB) to raise it (look through the window), else low ready (over it);
- *  aiming moves it left so you fire past its right edge; G bashes; F with no gun light switches its lights. Pad: D-pad down held.
+ *  aiming moves it left so you fire past its right edge; G bashes. Pad: D-pad down held.
  *  Rounds (his, yours in the headset, the other player's) meet it analytically in traceBullet0 (shdPass): IIIA stops pistol,
  *  buckshot and fragments, rifles go through with what is left; III stops 5.56 / 7.62, the .338 goes through. Strike marks on
  *  the face (64 kept per shield), the viewport cracks and clouds, a dull clank, the shield jolts (haptic / view). Legs and the
@@ -34135,7 +34041,7 @@ const SHD = { on: !/[?&]shield=off\b/.test(QS), kit: null, me: null, rem: null, 
   lvl: 'IIIA', ownIII: false, raise: 0, ads: 0, cov: false, body: null, col: null, dv: new THREE.Vector3(), last: new THREE.Vector3(), list: [],
   P: new THREE.Vector3(), Q: new THREE.Quaternion(), sp: new THREE.Vector3(), sq: new THREE.Quaternion(), jv: new THREE.Vector3(), jo: new THREE.Vector3(), jr: 0, jrv: 0,
   v: new THREE.Vector3(), v2: new THREE.Vector3(), v3: new THREE.Vector3(), m: new THREE.Matrix4(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), e: new THREE.Euler(0, 0, 0, 'YXZ'),
-  lightMounted: false, lampAt: new THREE.Vector3(0, SHD_D.led[1], -0.03), btnPrev: false, bashAt: 0, sndAt: 0, netAt: 0, remPk: null, remRx: 0, yawS: 0, init: false, rollD: 0, pitchD: 0, ofs: new THREE.Quaternion(), gp: new THREE.Vector3(), wheelT: 0,
+   bashAt: 0, sndAt: 0, netAt: 0, remPk: null, remRx: 0, yawS: 0, init: false, rollD: 0, pitchD: 0, ofs: new THREE.Quaternion(), gp: new THREE.Vector3(), wheelT: 0,
   stops: { IIIA: ['9mm', '380', '45', 'buck', 'frag'], III: ['9mm', '380', '45', 'buck', 'frag', '556', '762'] },
   keep: { IIIA: { '556': 0.55, '762': 0.5, '338': 0.8 }, III: { '338': 0.45 } }, mass: { IIIA: 8, III: 11 } };
 try { const s = JSON.parse(localStorage.getItem('cqc.shield.v1') || '{}'); if (s.ownIII) SHD.ownIII = true; if (s.own || s.ownIII) SHD.own = true; if (s.lvl === 'III' && SHD.ownIII) SHD.lvl = 'III'; } catch (e) { /* defaults */ }
@@ -34319,21 +34225,6 @@ function shdGrab(hand, P) {                                          // VR squee
 }
 function shdRelease(hand) { if (SHD.carry === hand) { hand.shield = false; shdDrop(); } }
 const shdPadRaise = (e) => SHD.on && !e.isTrusted && (SHD.carry === 'desk');   // pad LB while carrying = raise (not a flashbang)
-// The light: the game's one flashlight rides the shield while no gun light is on.
-function shdLightToggle() {
-  const S = SHD.me; if (!S || !SHD.carry) return false;
-  if (SHD.carry === 'desk') { const g = gunOf(deskHand); if (g && g.light) return false; }
-  S.lightOn = !S.lightOn; shdSfx('click'); return true;
-}
-function shdLight() {
-  const S = SHD.me, want = !!(S && S.lightOn && S.root.parent && (SHD.carry || SHD.prop) && !emittingGun());
-  if (S) S.led.material.emissiveIntensity = S && S.lightOn ? 3.2 : 0.04;
-  if (want) {
-    if (flashlight.parent !== S.mdl) mountFlashlight(S.mdl, SHD.lampAt);
-    if (!flashlightOn) setFlashlight(true);
-    SHD.lightMounted = true;
-  } else if (SHD.lightMounted) { SHD.lightMounted = false; updateLightMount(); }
-}
 // desktop pose: low ready (over the top), raised (eye at the window), aimed (left: fire past the right edge); weight lags it
 const SHD_POSE = { low: [-0.03, -0.52, -0.43, -0.06], up: [-0.02, -0.268, -0.37, 0], ads: [-0.27, -0.32, -0.4, 0.08] };
 function shdDesk(dt) {
@@ -34386,9 +34277,6 @@ function shdTick(dt) {
       SHD.v.set(SHD_D.hx, SHD_D.hy, SHD_D.hz).add(SHD_OFF).sub(SHD.jo).applyQuaternion(SHD.Q);
       S.root.position.copy(SHD.gp).sub(SHD.v); S.root.quaternion.copy(SHD.Q);
       SHD.cov = true;
-      const gp = SHD.carry.ctrl && SHD.carry.ctrl.userData.gamepad, b = !!(gp && ((gp.buttons[4] && gp.buttons[4].pressed) || (gp.buttons[3] && gp.buttons[3].pressed)));
-      if (b && !SHD.btnPrev) shdLightToggle();                       // X / A or the stick click of the shield hand: the lights
-      SHD.btnPrev = b;
       const sp = SHD.dv.length() / Math.max(dt, 1e-3);
       if (sp > 2.4 && wnow() - SHD.bashAt > 0.6) { SHD.v2.set(0, 0, -1).applyQuaternion(SHD.Q); if (SHD.dv.dot(SHD.v2) > 0.7 * SHD.dv.length()) shdBash(); }
     }
@@ -34408,7 +34296,6 @@ function shdTick(dt) {
   if (S && S.root.parent && S.root.visible && (SHD.carry || SHD.prop)) { S.root.updateMatrixWorld(true); S.inv.copy(S.root.matrixWorld).invert(); SHD.list.push(S); }
   shdRemTick();
   if (SHD.rem && SHD.rem.seen) { SHD.rem.root.updateMatrixWorld(true); SHD.rem.inv.copy(SHD.rem.root.matrixWorld).invert(); SHD.list.push(SHD.rem); }
-  shdLight();
 }
 // The carried shield stays out of walls, floors, cover, tables, door leaves and your own body. Its plate is a box (the
 // collider's own shape, 1 cm smaller so a leaf it touches still gets pushed); a blocked pose slides back along the line
@@ -34550,7 +34437,7 @@ function shdNetTx() {
   const r = stream.current; if (!r) return {};
   const R = SHD.me.root, f = rF(r), rd = (v) => +v.toFixed(3);
   SHD.q.copy(R.quaternion); if (f < 0) SHD.q.premultiply(SHD.q2.setFromAxisAngle(_shdY, Math.PI));
-  return { sh: [rd(rLX(r, R.position.x)), rd(R.position.y - r.origin.y), rd(rLZ(r, R.position.z)), rd(SHD.q.x), rd(SHD.q.y), rd(SHD.q.z), rd(SHD.q.w), (SHD.cov ? 1 : 0) | (SHD.me.lightOn ? 2 : 0) | (SHD.lvl === 'III' ? 4 : 0)] };
+  return { sh: [rd(rLX(r, R.position.x)), rd(R.position.y - r.origin.y), rd(rLZ(r, R.position.z)), rd(SHD.q.x), rd(SHD.q.y), rd(SHD.q.z), rd(SHD.q.w), (SHD.cov ? 1 : 0) | (SHD.lvl === 'III' ? 4 : 0)] };
 }
 function shdNetRx(m) { SHD.remPk = m.sh && m.sh.length === 8 ? m : null; SHD.remRx = performance.now(); if (SHD.remPk && !SHD.kit) shdEnsure(); }
 function shdRemTick() {
@@ -34559,7 +34446,7 @@ function shdRemTick() {
   const r = stream.rooms.get(m.s); if (!r || !r.active) { if (SHD.rem) SHD.rem.root.visible = SHD.rem.seen = false; return; }
   if (!SHD.rem) { SHD.rem = shdMake(SHD.kit, 'IIIA'); scene.add(SHD.rem.root); }
   const S = SHD.rem, a = m.sh, f = rF(r);
-  S.level = a[7] & 4 ? 'III' : 'IIIA'; S.up = !!(a[7] & 1); S.led.material.emissiveIntensity = a[7] & 2 ? 3.2 : 0.04;
+  S.level = a[7] & 4 ? 'III' : 'IIIA'; S.up = !!(a[7] & 1);
   SHD.v.set(rWX(r, a[0]), r.origin.y + a[1], rWZ(r, a[2])); SHD.q.set(a[3], a[4], a[5], a[6]).normalize(); if (f < 0) SHD.q.premultiply(SHD.q2.setFromAxisAngle(_shdY, Math.PI));
   if (!S.seen) { S.root.position.copy(SHD.v); S.root.quaternion.copy(SHD.q); }
   else { S.root.position.lerp(SHD.v, 0.35); S.root.quaternion.slerp(SHD.q, 0.35); }
@@ -34619,7 +34506,7 @@ function shdPrecompile(on) {
     shdStoreInit();
   } else if (S.pre) { S.pre = false; if (!SHD.carry && !SHD.prop) S.root.removeFromParent(); }
 }
-if (SHD.on && /[?&]dev\b/.test(QS)) window.__cqcShield = { SHD, SHD_D, shdTick, playerState: () => playerState, playerRayHit, shdEnsure, shdTake, shdDrop, shdRestock, shdRay, shdPass, shdBash, shdKey, shdSetLevel, shdMark, shdGlassHit, shdStowToggle, shdLightToggle, SHDC: () => SHDC, shdClip, shdClipFree };
+if (SHD.on && /[?&]dev\b/.test(QS)) window.__cqcShield = { SHD, SHD_D, shdTick, playerState: () => playerState, playerRayHit, shdEnsure, shdTake, shdDrop, shdRestock, shdRay, shdPass, shdBash, shdKey, shdSetLevel, shdMark, shdGlassHit, shdStowToggle, SHDC: () => SHDC, shdClip, shdClipFree };
 
 function traceBullet0(origin, dir, d, type, opts = null) {
   let E = CONFIG.cover.energy[type] !== undefined ? CONFIG.cover.energy[type] : PEN.live ? PEN.e0 : 1;   // step 119: guns not listed there use their cartridge
@@ -52435,6 +52322,37 @@ function clipReady() {
   if (!CL_ball) { CL_ball = new RAPIER.Ball(CLIP.hand); CL_groups = groups(GROUP.PROP, GROUP.STATIC | GROUP.PROP); }
   return true;
 }
+// 2.23: the riot shield you carry in VR is solid for your other hand and the gun it holds (they went through it).
+// The plate as a box in the shield's own frame (26.5 x 48.5 cm half size round the drawn plate's middle, 2.6 cm half
+// thick); a point keeps to the side of the plate it was on (st.sd, re-read while it is clear of it).
+const SKO = { L: new THREE.Vector3(), W: new THREE.Vector3(), q: new THREE.Quaternion(), hx: 0.265, hy: 0.485, hz: 0.026 };
+function shdPlate() { const H = SHD.on && SHD.carry && SHD.carry !== 'desk' ? SHD.me : null; return H && H.root.parent ? H : null; }
+function shdOutL(L, r, st) {                     // L in the shield root's frame: how far (z) to move it out, 0 = clear
+  const dz = L.z - SHD_PZ, hz = SKO.hz + r;
+  if (Math.abs(L.x) > SKO.hx + r || Math.abs(L.y) > SKO.hy + r) { st.sd = dz >= 0 ? 1 : -1; return 0; }
+  if (Math.abs(dz) >= hz) { st.sd = dz >= 0 ? 1 : -1; return 0; }
+  const sd = st.sd || (dz >= 0 ? 1 : -1);
+  return sd * hz - dz;
+}
+function shdKeepOut(vh, P, r, st) {
+  const S = shdPlate(); if (!S || vh === SHD.carry) return;
+  SKO.L.copy(P).applyMatrix4(S.inv);
+  const m = shdOutL(SKO.L, r, st); if (!m) return;
+  SKO.L.z += m; P.copy(SKO.L).applyMatrix4(S.root.matrixWorld);
+}
+function shdGunOut(g, P, Q, e, st) {
+  const S = shdPlate(); if (!S || !g.holders || !g.holders.length || g.holders.includes(SHD.carry)) return;
+  let best = 0;
+  const pts = g._sko || (g._sko = [new THREE.Vector3(), e.c.clone(), g.wr && g.wr.muzzle ? g.wr.muzzle.clone() : e.c.clone().multiplyScalar(2)]);
+  const T = SKO.t || (SKO.t = { sd: 0 });
+  for (let i = 0; i < pts.length; i++) {                            // the grip sets the side (st.sd); the rest keep to it
+    SKO.W.copy(pts[i]).applyQuaternion(Q).add(P); SKO.L.copy(SKO.W).applyMatrix4(S.inv);
+    T.sd = st.sd || 0;
+    const m = shdOutL(SKO.L, 0.02, i === 0 ? st : T); if (Math.abs(m) > Math.abs(best)) best = m;
+  }
+  if (!best) return;
+  SKO.W.set(0, 0, best).applyQuaternion(S.root.getWorldQuaternion(SKO.q)); P.add(SKO.W);
+}
 function handClipWorld(vh, P, dt) {
   const st = vh.clip || (vh.clip = { last: new THREE.Vector3(), has: false, off: new THREE.Vector3() });
   if (!clipReady()) { st.off.set(0, 0, 0); return; }
@@ -52459,6 +52377,7 @@ function handClipWorld(vh, P, dt) {
   if (GT_ON) handTouch(vh, P, dt, out);                                    // step 88: a pat on the wall
   if (CL_d.lengthSq() >= st.off.lengthSq()) st.off.copy(CL_d); else st.off.lerp(CL_d, 1 - Math.exp(-CLIP.ease * dt));
   P.add(st.off);
+  shdKeepOut(vh, P, 0.04, st);                                             // 2.23: the other hand never goes through the riot shield you hold
 }
 const clipBall = (x) => clipFree(x, CL_I, CL_ball);
 function gunClipShape(g) {
@@ -52522,6 +52441,7 @@ function gunClipWorld(g, dt, P, Q, back = CLIP.gunBack) {
   if (need) { if (need.lengthSq() >= st.off.lengthSq()) st.off.copy(need); else st.off.lerp(need, 1 - Math.exp(-CLIP.ease * dt)); }
   else st.off.multiplyScalar(Math.exp(-CLIP.ease * dt));
   if (st.off.lengthSq() > 1e-8) P.add(CL_w.copy(st.off).applyQuaternion(Q));
+  shdGunOut(g, P, Q, e, st);                                              // 2.23: nor the gun in the other hand
 }
 // Step 88: the gun and your hands meet the world (CONFIG.polish.audio.gunTouch, ?guntouch=off). The clip above kept them out
 // silently; now the first touch knocks from that point by surface (KNOCK_SND: plaster, block, wood, steel) with the gun's own
@@ -57152,7 +57072,7 @@ function tick(timeMs) {
   tfillTick();                                         // room fill: the room's other ceiling fittings light it
   fixJoltTick();         // step 87: shot-at tubes stutter (after the flicker, absolute writes)
   polishUpdate(dtW, t);  // step 10: haze, blood pools, contact shadows, particle light, listener, ears, boots
-  shdTick(dt);           // BALLISTIC SHIELD: its pose (hand / camera), the push box, its light, his copy (before the hands: the VR hand closes on its grip this frame)
+  shdTick(dt);           // BALLISTIC SHIELD: its pose (hand / camera), the push box, his copy (before the hands: the VR hand closes on its grip this frame)
   try {
   handsUpdate(dt, t);    // step 13: hands follow the controllers / tracked joints / the gun they hold
   bodyArms(dt);          // step 14: shoulders and arms reach the hands (empty hands hang)
