@@ -1283,7 +1283,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.93</div>
+<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.94</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1718,7 +1718,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.93</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.94</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -28577,6 +28577,31 @@ function glFit() {
   GL.fit = F;
   return F;
 }
+// Perf pass 2, Task 6 (?plateatlas=off): the locker's number plates and ARMORY header drawn by the same plate code into the
+// cells of one canvas (256 px each, as before), one material, one merged mesh. UVs pick each plate's cell and the same
+// middle strip its own texture showed (repeat / offset).
+const GLPLA = { on: !/[?&]plateatlas=off\b/.test(QS) };
+function glPlateDraw(c, S, txt, w, h) {
+  c.fillStyle = '#c9c4b4'; c.fillRect(0, 0, S, S); c.fillStyle = '#121212'; c.textAlign = 'center';
+  c.font = `bold ${txt.length > 8 ? 40 : 56}px sans-serif`; c.fillText(txt, S / 2, S / 2 + 18);
+  c.strokeStyle = '#121212'; c.lineWidth = 6; c.strokeRect(6, S / 2 - S * h / w / 2 + 6, S - 12, S * h / w - 12);
+}
+function glPlates(list) {                                           // [[text, w, h, x, y, z]] -> meshes
+  if (!GLPLA.on) return list.map(([txt, w, h, x, y, z]) => { const pl = glPlate(txt, w, h); pl.position.set(x, y, z); return pl; });
+  const S = 256, cols = 4, rows = Math.ceil(list.length / cols);
+  const cv = document.createElement('canvas'); cv.width = cols * S; cv.height = rows * S;
+  const c = cv.getContext('2d');
+  list.forEach(([txt, w, h], k) => { c.save(); c.translate((k % cols) * S, Math.floor(k / cols) * S); c.beginPath(); c.rect(0, 0, S, S); c.clip(); glPlateDraw(c, S, txt, w, h); c.restore(); });
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.max(4, maxAniso);
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.3, map: tex });
+  const parts = list.map(([txt, w, h, x, y, z], k) => {
+    const g = new THREE.PlaneGeometry(w, h), uv = g.attributes.uv, cx = k % cols, cy = Math.floor(k / cols), rp = h / w, of = 0.5 - h / w / 2;
+    for (let i = 0; i < uv.count; i++) { const tu = uv.getX(i), tv = of + uv.getY(i) * rp; uv.setXY(i, (cx + tu) / cols, 1 - (cy + 1) / rows + tv / rows); }
+    g.translate(x, y, z);
+    return g;
+  });
+  return [merged(parts, m, false)];
+}
 function glPlate(txt, w, h) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.3, map: canvasTex(256, (c, S) => {
     c.fillStyle = '#c9c4b4'; c.fillRect(0, 0, S, S); c.fillStyle = '#121212'; c.textAlign = 'center';
@@ -28690,11 +28715,14 @@ function glKit(F) {
   if (st.length) meshes.push(merged(st, KIT.mat.steel, false));
   // number plates: on the plinth under each long gun, on the shelf lip under each pistol; ARMORY on the header
   let i = 0;
+  const plates = [];
   for (const S of F.long.concat(F.pist)) {
-    const pl = glPlate(`${++i}  ${GL.tag[S.k] || S.k}`, 0.075, 0.024), lg = F.long.includes(S);
-    pl.position.set(S.x, lg ? 0.045 : GL.pShelf, lg ? D - 0.03 + 0.0012 : D + 0.0012); meshes.push(pl);
+    const lg = F.long.includes(S);
+    plates.push([`${++i}  ${GL.tag[S.k] || S.k}`, 0.075, 0.024, S.x, lg ? 0.045 : GL.pShelf, lg ? D - 0.03 + 0.0012 : D + 0.0012]);
   }
-  const ar = glPlate('ARMORY', 0.22, 0.045); ar.position.set(0, H - t - 0.03, D + 0.0012); meshes.push(ar);
+  plates.push(['ARMORY', 0.22, 0.045, 0, H - t - 0.03, D + 0.0012]);
+  GL.plateList = plates;
+  for (const pl of glPlates(plates)) meshes.push(pl);               // perf pass 2, Task 6: one atlas and one mesh (was a texture and a draw each)
   glShelfLight(F, meshes);                                                            // shelf light: LED strips + their light baked on
   GL.kit = meshes;
   return meshes;
@@ -63878,7 +63906,7 @@ function efbTick(e, dt, now) {
 if (/[?&]dev\b/.test(QS)) window.__cqcFallback = { EFB, efbPass, efbTick, efbSpot, efbBlind, efbEnd };
 if (window.__cqcDev) Object.assign(window.__cqcDev, { NBODY, netBodyTick, netBodyAt, HCOL, hcolMen, hcolPush, hcolFree, hcolPushOne, hcolPushPred, handClipWorld, CLIP, PUSH, propByCollider, getRapier: () => RAPIER });   // player and hand collisions
 if (/[?&]dev\b/.test(QS)) window.__cqcReinf = { RF, TB, IDLE, SPAWNCHK, rfOnKill, rfTick, rfSpawn, rfDoor, rfMove, tbBrain, tbStuck, idleTick, spotBad, spotClear, enemySpawnSpot, enemiesUpdate, enemyThink, enemyMove, enemyPose, enemySees, clearLine, findPath, navGrid, navFree, coverPoints, loopPlan, roomMem, loop, threatNow, headWorld, rig, stream, ENEMY, loopEnemyDied, enemyShot, wnow, propBoxes, navDoorStamp, doors, updateStreaming, playerState, NIGHT, MENU, enemyDie, aiNoise, enemiesHear, roomCanSense, colliders, insideRoom, props, MOD, renderer, scene, camera, updateDoorsPre, updateDoorsPost, stepPhysics, rebuildWalk, threatLocal, enemyFace, started: () => gameStarted, startGame };   // reinforcements / tactical body / spawn / unstick tests
-if (/[?&]dev\b/.test(QS)) window.__cqcPerf = { TRAY, LBLA, trayLabel, PLODG, plodGeo0, PLOD, propLodBegin, propLodEnd, plodMeshes, PCULL, portalCullBegin, portalCullEnd, PCW, pcWarm, VM, tick, tickSafe, PROF, HITCH, profBegin, profMark, renderer, scene, camera, BAKE_T, bakeShot, bakeFoley, bakeLocal, bakeWorkerSource, SHOT_DEFS, baked, audio };   // optimisation pass 3: measuring
+if (/[?&]dev\b/.test(QS)) window.__cqcPerf = { glPlate, GL, TRAY, LBLA, trayLabel, PLODG, plodGeo0, PLOD, propLodBegin, propLodEnd, plodMeshes, PCULL, portalCullBegin, portalCullEnd, PCW, pcWarm, VM, tick, tickSafe, PROF, HITCH, profBegin, profMark, renderer, scene, camera, BAKE_T, bakeShot, bakeFoley, bakeLocal, bakeWorkerSource, SHOT_DEFS, baked, audio };   // optimisation pass 3: measuring
 
 if (window.__cqcDev) Object.assign(window.__cqcDev, { netNadeOf, netPupNade, netPupVox, netFinOf, voxDyingPlay, VOX, paintGroups, paintRefresh, netEnTx });   // multiplayer: finishes, throw arm, voices
 if (window.__cqcDev) Object.assign(window.__cqcDev, { MOD, playerState, playerHit, deskToggleGrab, deskThrow, createNade, respawnPlayer, surrStart, surrDetain, NADE, dnadeStart, dnadeRelease, wnow, SNDQ });   // tests
