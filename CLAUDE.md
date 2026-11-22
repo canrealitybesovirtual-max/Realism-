@@ -2983,3 +2983,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: desert arena deleted (update 2.16)
 - At the user's request the desert map and all its code are gone: cqc/maps/desert (terrain module, bake worker, preview page), cqc/tools/desertprof.js, the DESERT ARENA / DESERT VERSUS sections and every hook (title map / distance rows, floor, walk boxes, streaming, physics net, network frame slot -1, respawn, scope / PiP terrain views, preload, class picker skip). cqc/index.html is the 2.11 file again plus the LIGHT SKIP chunk (zero-intensity point / spot / directional lights skipped in lights_fragment_begin, ?lightskip=off), which helps every CQC room. Desert sections of the notes above (2.12-2.15) are removed.
+
+## CQC: title name no longer over the Safe room plate (update 2.17)
+- On a short window (under ~700 px tall: laptops with browser bars, the Quest browser) the name block was pushed up over the "00 Safe room" plate (align-self end with content taller than its row). Now `align-self: safe end` (start when it does not fit), a 14 px gap under the plate, and the title scrolls (overflow-y auto). Checked at 1280x600, 1440x700, 1920x1080, 844x390, 390x844: letters below the plate.
