@@ -1290,7 +1290,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.05</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.06</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1769,7 +1769,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.05</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.06</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -20848,7 +20848,8 @@ function fragBlast(P, inHand) {
       const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u);
       _fragDir.set(r * Math.cos(a), u, r * Math.sin(a));
       _fragO.copy(P).addScaledVector(_fragDir, 0.03);
-      traceBullet(_fragO, _fragDir, FRAG_D, 'frag', { range: rnd2(C.fragRange[0], C.fragRange[1]) });
+      FRAGM.live = FRAGM.on;                                       // FRAG MARKS: small pockmarks
+      try { traceBullet(_fragO, _fragDir, FRAG_D, 'frag', { range: rnd2(C.fragRange[0], C.fragRange[1]) }); } finally { FRAGM.live = false; }
       const ph = playerRayHit(_fragO, _fragDir);
       if (ph && ph.t < _tbTravel) playerHit(ph.part, _fragDir, 1, C.fragToYou);
     }
@@ -24524,8 +24525,13 @@ function roomRoll(room, wn, roll) {
   _rrV.set(1, 0, 0).applyQuaternion(_rrB);
   return Math.atan2(_rrV.y, _rrV.x);
 }
+// FRAG MARKS (?fragmarks=off): a grenade's fragments leave small dark pockmarks, not 70 full-size bullet holes with their
+// crushed white rings (a frag, or the men's frags after a C4 kill, covered the floor and every crate top in them). While
+// fragBlast traces its fragments (FRAGM.live): a third of the hits leave no mark (dust only), the rest at 0.28-0.42 size.
+const FRAGM = { on: !/[?&]fragmarks=off\b/.test(QS), live: false, skip: 0.35, sc: [0.28, 0.42] };
 function addRoomHole(room, kind, wp, wn, save, tag, sc = 1, snapped = false) {   // tag: which crate / drywall cell it's on (step 6); sc: size (step 119: calibre, exit); snapped: wp / wn already on the drawn surface (bulletHit)
   if (!room.active) return;
+  if (FRAGM.live) { if (Math.random() < FRAGM.skip) return; sc *= rnd2(FRAGM.sc[0], FRAGM.sc[1]); }   // FRAG MARKS
   if (HSN_ON && !snapped) { if (!hsSnap(wp, wn)) return; wp = HSN.p; wn = HSN.n; }   // HOLE SNAP: on the drawn surface, or none
   const fr = rF(room), lx = rLX(room, wp.x), ly = wp.y - room.origin.y, lz = rLZ(room, wp.z), nx = fr * wn.x, nz = fr * wn.z;   // step 83: in the room's frame
   const roll = Math.random() * Math.PI * 2, s = (0.85 + Math.random() * 0.3) * sc;   // random: no need to turn it
