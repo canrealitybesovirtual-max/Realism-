@@ -1290,7 +1290,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.07</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.08</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1769,7 +1769,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.07</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.08</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -4823,7 +4823,7 @@ roughnessFactor = mix(mix(mix(roughnessFactor, 0.5, w95Boot * 0.7), 0.95, w95Chi
  *  one vec4).
  * ------------------------------------------------------------------------- */
 const PROP_WEAR = { on: !!(CONFIG.propWear && CONFIG.propWear.on) && !/[?&]propwear=off\b/.test(QS),
-  tex: null, mats: new Set(), seg: null,
+  tex: null, mats: new WeakSet(), seg: null,
   u: { uPW97T: { value: null }, uPW97K: { value: new THREE.Vector4(1, 1, 1, 1) }, uPW97F: { value: new THREE.Vector4(0, 0, 0, 0) } } };
 const PW97_KINDS = { paint: 0, steel: 1, wood: 2, fabric: 3, plastic: 4 };
 function propWearShade(u, v, o) {
@@ -4865,16 +4865,19 @@ function propWearSync(dx = 0, dy = 0, dz = 0) {
   const F = PROP_WEAR.u.uPW97F.value;
   F.x -= dx; F.y -= dy; F.z -= dz; F.w = level.floor;
 }
-function propWearApply(mat, kind) {
+function propWearApply(mat, kind, seed, q) {   // seed (0..1): fixed wear seed (AUTO WEAR: things that move); q [edge, scratch, dust] strength (default 1, 1, 1)
   if (!PROP_WEAR.on || !mat || PROP_WEAR.mats.has(mat)) return mat;
-  const k = PW97_KINDS[kind], prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey;
+  const k = PW97_KINDS[kind], prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey, fx = seed !== undefined;
   PROP_WEAR.mats.add(mat);
-  mat.onBeforeCompile = (sh, r) => { if (prev) prev.call(mat, sh, r); propWearInject(sh, k); };
-  mat.customProgramCacheKey = () => prevKey.call(mat) + '|pw97-' + k;
+  const sdU = fx ? { value: seed } : null, qU = q ? { value: new THREE.Vector3(q[0], q[1], q[2] ?? 1) } : (PROP_WEAR.q1 || (PROP_WEAR.q1 = { value: new THREE.Vector3(1, 1, 1) }));
+  mat.onBeforeCompile = (sh, r) => { if (prev) prev.call(mat, sh, r); propWearInject(sh, k, sdU, qU); };
+  mat.customProgramCacheKey = () => prevKey.call(mat) + '|pw97-' + k + (fx ? 's' : '');
   return mat;
 }
-function propWearInject(sh, k) {
+function propWearInject(sh, k, sdU, qU) {
   Object.assign(sh.uniforms, PROP_WEAR.u);
+  if (sdU) sh.uniforms.uPW97Sd = sdU;
+  sh.uniforms.uPW97Q = qU || PROP_WEAR.q1 || (PROP_WEAR.q1 = { value: new THREE.Vector3(1, 1, 1) });
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', `#include <common>
 attribute vec4 pw97c;
@@ -4903,9 +4906,12 @@ varying float vPW97S;`)
   vPW97B = vec4((transformed - pw97c.xyz) * pwSc, pw97c.w);
   vPW97H = pw97h * pwSc;
 }`);
+  if (sdU) sh.vertexShader = sh.vertexShader.replace('uniform vec4 uPW97F;', 'uniform vec4 uPW97F;\nuniform float uPW97Sd;')
+    .replace('vPW97S = fract(sin(dot(pwO, vec3(12.9898, 78.233, 37.719))) * 43758.5453);', 'vPW97S = uPW97Sd;');
   sh.fragmentShader = `#define PW97_KIND ${k}\n` + sh.fragmentShader
     .replace('#include <common>', `#include <common>
 uniform sampler2D uPW97T;
+uniform vec3 uPW97Q;
 uniform vec4 uPW97K;
 uniform vec4 uPW97F;
 varying vec3 vPW97P;
@@ -4924,7 +4930,7 @@ float pwChip = 0.0, pwDust = 0.0, pwGrime = 0.0, pwScr = 0.0, pwRv = 1.0, pwStai
   vec2 pwUv = puv * uPW97K.w + vec2(sd, fract(sd * 7.31));
   vec4 nz = texture2D(uPW97T, pwUv);
   float curv = length(fwidth(vPW97W)) / max(length(fwidth(vPW97X)), 1e-4);
-  float pwE = smoothstep(20.0, 80.0, curv) * 0.75;
+  float pwE = smoothstep(20.0, 80.0, curv) * 0.75 * uPW97Q.x;
   float topD = 1.0;
   if (vPW97B.w > 1.5) {
     vec3 d = max(vPW97H - abs(vPW97B.xyz), 0.0);
@@ -4936,9 +4942,9 @@ float pwChip = 0.0, pwDust = 0.0, pwGrime = 0.0, pwScr = 0.0, pwRv = 1.0, pwStai
   float hy = vPW97X.y - uPW97F.w;
   float hand = smoothstep(0.62, 0.82, hy) * (1.0 - smoothstep(1.25, 1.45, hy));
   pwRv = mix(0.8, 1.2, nz.r);
-  pwScr = nz.g * clamp(lvl * 1.2, 0.0, 1.0);
+  pwScr = nz.g * clamp(lvl * 1.2, 0.0, 1.0) * uPW97Q.y;
   pwGrime = hand * smoothstep(0.35, 0.8, nz.r + pwE * 0.3) * lvl;
-  pwDust = topF * uPW97K.y * (0.45 + 0.55 * smoothstep(0.2, 0.8, nz.r)) * (1.0 - 0.7 * pwE) * (0.4 + 0.6 * smoothstep(0.9, 1.6, hy)) * (0.5 + 0.5 * lvl);
+  pwDust = uPW97Q.z * topF * uPW97K.y * (0.45 + 0.55 * smoothstep(0.2, 0.8, nz.r)) * (1.0 - 0.7 * pwE) * (0.4 + 0.6 * smoothstep(0.9, 1.6, hy)) * (0.5 + 0.5 * lvl);
   vec3 c97 = diffuseColor.rgb;
 #if PW97_KIND == 0
   float cz = pwE * (nz.b * 1.4 - 0.2) * (0.6 + 0.8 * lvl) * uPW97K.z - 0.6;
@@ -4951,6 +4957,8 @@ float pwChip = 0.0, pwDust = 0.0, pwGrime = 0.0, pwScr = 0.0, pwRv = 1.0, pwStai
   c97 = mix(c97, c97 * vec3(0.62, 0.45, 0.32), cRim * 0.55);
   c97 = mix(c97, vec3(0.3, 0.16, 0.07), pwStreak * 0.5);
   c97 = mix(c97, vec3(0.5, 0.49, 0.47) * (0.8 + 0.35 * nz.b), pwChip);
+  float pwKick = side * (1.0 - smoothstep(0.05, 0.34, hy)) * smoothstep(0.55, 0.85, nz.r * 0.55 + nz.a * 0.55) * lvl;   // AUTO WEAR: boot scuffs low down
+  c97 = mix(c97, vec3(0.045, 0.043, 0.04), pwKick * 0.5);
 #elif PW97_KIND == 1
   pwGrime = max(pwGrime, smoothstep(0.62, 0.88, nz.r) * lvl * 0.35);   // lighter on big steel (ducts read as smeared)
   pwStain = smoothstep(0.74, 0.92, nz.b) * lvl;
@@ -4976,6 +4984,7 @@ float pwChip = 0.0, pwDust = 0.0, pwGrime = 0.0, pwScr = 0.0, pwRv = 1.0, pwStai
   pwScr = 0.0;
 #elif PW97_KIND == 4
   c97 = mix(c97, vec3(0.2, 0.2, 0.2), pwScr * 0.45);
+  c97 *= 1.0 - 0.35 * side * (1.0 - smoothstep(0.05, 0.3, hy)) * smoothstep(0.6, 0.9, nz.r * 0.55 + nz.a * 0.55) * lvl;   // AUTO WEAR: boot scuffs
   c97 = mix(c97, vec3(0.13, 0.13, 0.13), pwE * 0.35 * lvl);
   c97 *= 1.0 - 0.15 * pwGrime;
 #endif
@@ -4993,6 +5002,76 @@ roughnessFactor = mix(roughnessFactor, 0.34, pwChip);
 roughnessFactor = clamp(mix(roughnessFactor, 0.92, pwDust * 0.8), 0.06, 1.0);`)
     .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
 metalnessFactor = mix(mix(metalnessFactor, 1.0, pwChip), 0.0, max(pwDust * 0.8, pwStreak * 0.6));`);
+}
+
+/* AUTO WEAR (?autowear=off): every plain material left in a room (fittings, trims, housings, hardware, rubber, plastics,
+ *  painted parts) takes the step 97 baked wear: roughness that is never even, grime in the hand band, dust on tops, hairline
+ *  scratches, chips to bare metal on painted edges, polished steel edges. Kind from the material (metal, painted metal,
+ *  plastic). A shared kit material is cloned once (guns and loose items keep the clean original); a room's own material is
+ *  worn in place. Things that move (the door leaf, vise jaws, bench lamp) take a fixed seed so the pattern never jumps.
+ *  Left alone: emissive, see-through, decals, near-black gaps / screens, image textures that are not a kit surface set,
+ *  anything with its own shader patch, men, items. Programs shared per kind (compiled with the first rooms at load). */
+const AWEAR = { on: PROP_WEAR.on && !/[?&]autowear=off\b/.test(QS), clone: new WeakMap(), fix: new WeakMap(), skip: new WeakSet(), made: 0, swaps: 0, setOf: new Map(),
+  q: [0.3, 0.4, 0.35] };   // edge chips / polish and scratches lighter than on the furniture (small parts read as all edge, big panels as all scratch)
+function awSet(t) {                                         // kit surface set name of an image map ('' = not a kit set)
+  const S = KIT.sets; if (!S || !t) return '';
+  if (AWEAR.setOf.size === 0) for (const k in S) { const z = S[k]; if (z) for (const q of ['map', 'normalMap', 'orm']) if (z[q]) AWEAR.setOf.set(z[q], k); }
+  return AWEAR.setOf.get(t) || '';
+}
+function awKind(m) {
+  const c = m.color, lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b, set = m.map ? awSet(m.map) : '';
+  if (set) return /brushed|stainless/.test(set) ? 'steel' : /pine|oak|wood/.test(set) ? 'wood' : 'paint';
+  if (m.metalness >= 0.6) return lum > 0.25 ? 'steel' : 'paint';
+  if (m.metalness >= 0.1) return 'paint';
+  return m.roughness < 0.6 ? 'plastic' : 'paint';
+}
+function awOk(m) {
+  if (!m || !m.isMeshStandardMaterial || PROP_WEAR.mats.has(m) || AWEAR.skip.has(m)) return false;
+  if (Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile')) return false;            // its own shader patch (macro walls, decals, glass...)
+  if (m.transparent || m.alphaTest > 0 || m.alphaMap || m.transmission > 0 || !m.depthWrite || m.wireframe) return false;   // painted floor lines and trays (polygon offset) wear too
+  const e = m.emissive; if (m.emissiveMap || (e && (e.r + e.g + e.b) * (m.emissiveIntensity ?? 1) > 0.004)) return false;
+  if (m.map) { const set = awSet(m.map); if (!set || /concrete|drywall|ceiling|plaster|tile/.test(set)) return false; }
+  else { const c = m.color; if (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b < 0.003) return false; }   // gaps, slots, screens: darkness, not a surface
+  return true;
+}
+function awMat(m, own, sd) {
+  if (!m) return m;
+  if (sd !== undefined) {                                   // a moving part: its own fixed-seed clone (per room for the door leaf)
+    if (!awOk(m)) { AWEAR.skip.add(m); return m; }
+    const w = propWearApply(m.clone(), awKind(m), sd, AWEAR.q); AWEAR.made++; return w;   // cached by awMatFx (kept for the slot's next build)
+  }
+  const c = AWEAR.clone.get(m); if (c) return c;
+  if (!awOk(m)) { if (m.isMaterial && !PROP_WEAR.mats.has(m)) AWEAR.skip.add(m); return m; }
+  AWEAR.made++;
+  if (own && own.includes(m)) { propWearApply(m, awKind(m), undefined, AWEAR.q); m.needsUpdate = true; return m; }   // the room's own: worn in place, freed with it
+  const w = propWearApply(m.clone(), awKind(m), undefined, AWEAR.q); AWEAR.clone.set(m, w); return w;
+}
+function awWalk(o, room, fixSd) {
+  const ud = o.userData;
+  if (ud && (ud.enemy || ud.noWear || (ud.prop && ud.prop.item) || (ud.noSnap && !ud.awFix))) return;
+  if (ud && (ud.awFix || o === room.doorVisual)) {          // moving part: one fixed seed for this subtree
+    const sd = AWEAR.fx || (AWEAR.fx = new WeakMap());
+    if (!sd.has(o)) { const v = Math.sin((room.slot + 1) * 12.9898 + (ud.sd || 0) * 3.7) * 43758.5453; sd.set(o, v - Math.floor(v)); }
+    fixSd = sd.get(o);
+  }
+  if (o.isMesh && !o.isSkinnedMesh && o.material) {
+    if (Array.isArray(o.material)) {
+      for (let i = 0; i < o.material.length; i++) { const w = awMatFx(o.material[i], room, fixSd); if (w !== o.material[i]) { o.material[i] = w; AWEAR.swaps++; } }
+    } else { const w = awMatFx(o.material, room, fixSd); if (w !== o.material) { o.material = w; AWEAR.swaps++; } }
+  }
+  for (let i = 0; i < o.children.length; i++) awWalk(o.children[i], room, fixSd);
+}
+function awMatFx(m, room, fixSd) {
+  if (fixSd === undefined) return awMat(m, room.ownMat);
+  let per = AWEAR.fix.get(m); if (!per) AWEAR.fix.set(m, per = new Map());      // one fixed-seed clone per source and seed
+  const k = Math.round(fixSd * 1e4); let w = per.get(k);
+  if (w === undefined) { w = awMat(m, room.ownMat, fixSd); per.set(k, w); if (per.size > 24) per.delete(per.keys().next().value); }
+  return w;
+}
+function awRoom(room) {
+  if (!AWEAR.on || !room) return;
+  try { const n0 = AWEAR.swaps; awWalk(room.group, room); if (room.doorGroup) awWalk(room.doorGroup, room); if (AWEAR.swaps > n0 && room.compiled) { room.compiled = false; roomCompile(room); } }
+  catch (e) { console.warn('auto wear skipped for a room', e); }
 }
 
 // Step 94: puddles react. FLOOR_WEAR.cpu is the wear texture's own bytes (kept at load); wearWetAt(room, lx, lz) repeats the
@@ -10058,6 +10137,7 @@ function activateRoom(room) {
   try { benchLampRoom(room); } catch (e) { console.warn('bench lamp not placed', e); }   // the lamp over the gunsmith bench
   try { sbRoom(room); } catch (e) { console.warn('scoreboard not placed', e); }   // SCOREBOARD: the safe room's whiteboard
   nightApplyRoom(room);                // step 11: tubes off in combat rooms at night
+  awRoom(room);                        // AUTO WEAR: every plain fitting worn (after everything above added its parts)
   rebuildWalk();
 }
 
@@ -27577,7 +27657,7 @@ function wbSpawn(room) {
   if (!room.wbBuilt) {
     room.wbBuilt = true;
     const v = K.vise.clone(); v.position.set(WB.vise.x, WB.vise.y, WB.vise.z); room.group.add(v);
-    room.wbJaws = [-1, 1].map((sd) => { const j = K.jaw.clone(); j.userData.sd = sd; j.position.set(WB.vise.x, WB.vise.y - 0.04, WB.vise.z + sd * WB.jawOpen); room.group.add(j); return j; });
+    room.wbJaws = [-1, 1].map((sd) => { const j = K.jaw.clone(); j.userData.sd = sd; j.userData.awFix = true; j.position.set(WB.vise.x, WB.vise.y - 0.04, WB.vise.z + sd * WB.jawOpen); room.group.add(j); return j; });
     const s = K.sign.clone(); s.position.set(WB.benchX + 0.2, 1.45, 2.985); s.rotation.y = Math.PI; room.group.add(s);
     // bench fix: a matte mid-grey work mat over both bench tops (dark parts stand out on it; the light grey trays sit on it)
     if (!WB.matMat) WB.matMat = new THREE.MeshStandardMaterial({ color: 0x5c5f63, roughness: 0.93, metalness: 0 });   // VR fix: no polygon offset (its slope term pushed the mat behind the vinyl top at grazing angles: dark patches through it); the trays pull forward instead
@@ -30046,7 +30126,7 @@ function benchLampRoom(room, move = false) {
   if (!BLAMP.grp) benchLampBuild();
   BLAMP.grp.position.set(0, 0, room.d / 2);
   if (BLAMP.held !== undefined) BLAMP.held = undefined;
-  BLAMP.grp.userData.noSnap = true; room.group.add(BLAMP.grp);   // HOLE SNAP: it moves
+  BLAMP.grp.userData.noSnap = true; BLAMP.grp.userData.awFix = true; room.group.add(BLAMP.grp);   // HOLE SNAP: it moves
   BLAMP.grp.updateMatrixWorld(true);
   BLAMP.room = room;
   dirtyShadows();
@@ -59254,7 +59334,7 @@ function swPrecache(extra) {
 })();
 
 /* Studio build: a read-only handle for tests and tooling, only with ?dev in the address. */
-if (/[?&]dev\b/.test(QS)) window.__cqcDev = { FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmMirSync, vmHideGun, vmWait, DOWNED, downedOn, enemyDown, downedUpdate, downedApply, downedNext, limpStart, downedAway, downedSnap, downedSave, downedRestore, downedGoal, downedStep, downedMark, downedSmear, downedPrint, downedLife, RAG_SETTLE_LIMP, UF_ON, GLASS_Q, WET_ON, UF, underfoot, ufBrass, ufKick, ufHis, ufHisPlay, ufGlassAt, ufGlassOn, glassCrunch, glassFloor, glassCanvas, bloodWet, wetSlap, wetPeel, FLOOR_WEAR, floorWearShade, floorWearAttr, floorWearInject, SPLASH, wearWetAt, splashWetAt, splashSnd, splashPrint, splashFoot, splashStep, splashHis, splashShot, splashTick, WALL_WEAR, wallWearShade, wallWearRoom, wallWearAttr, wallWearInject, EYE, eyeLight, eyeAdaptPre, eyeAdaptPost, PROP_WEAR, PW97_KINDS, propWearShade, propWearTag, propWearSync, propWearApply, propWearInject, wbRestock, GL, glBounds, glFit, gunLockerSpawn, gunLockerRestock, safeRestock, wbSpawn, wbFreeze, weaponsEnterRoom, enemyDropType, enemyDropGun, removeProp, itemToWorld, HREC, HREC_SET, HREC_FAM, HREC_LVL, SUP_VAR, baked, gunSfx, hrecPlay, hrecPick, hrecAny, clothRec, pickSfx, PICK_REC, CLOTH_REC, supPlay, supShot, enemyReloadSfx, enemyReloadTick, playBuy, PIST_RATE, PIST_LS, HREC_ALT, DRY_REC, DRY_RESET_REC, MDROP_REC, BTN_REC, BTN_KIND, HREC_SFX, dryFireSfx, dryResetSfx, btnSfx, selSfx, hrecSfx, IMPREC, IMPR, impactSound, impactFx, impactBody, impRecSet, impRecOn, penSound, AMB_BED, ambBedTick, ambBedTarget, ambBedVent, SPAT, WORKSHOP, WALLET, LEVEL, LEVEL_UNLOCK, LEVEL_RANKS, levelOf, levelRank, xpAdd, xpKill, XPPOP, finishLocked, WS_ITEMS, WS_GUNS, walletEarn, walletSpend, wsSelect, wsCat, wsBuySupply, wsBuyItem, wsFit, wsStats, wsRestock, wsPress, wsDraw, wsUpdate, termDeskPress, refillInventory, vmhFit, vmhContacts, vmhGunSurface, vmhSd, vmhShrink, VMH_FIT, VMH_FIT98, HANDLOOK, HAND_DATA, holdPose, GC_WRAP, vmhSurface, attKey, ATT_HOLD, ATT_C0, ATT_POSE, HOLD, wbMakeAtt, itemContact, holdTest: (i, p) => {   // step 98 test: hand i drawn round held prop p (hand root at P, the part at its hold), fingers settled at once
+if (/[?&]dev\b/.test(QS)) window.__cqcDev = { AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmMirSync, vmHideGun, vmWait, DOWNED, downedOn, enemyDown, downedUpdate, downedApply, downedNext, limpStart, downedAway, downedSnap, downedSave, downedRestore, downedGoal, downedStep, downedMark, downedSmear, downedPrint, downedLife, RAG_SETTLE_LIMP, UF_ON, GLASS_Q, WET_ON, UF, underfoot, ufBrass, ufKick, ufHis, ufHisPlay, ufGlassAt, ufGlassOn, glassCrunch, glassFloor, glassCanvas, bloodWet, wetSlap, wetPeel, FLOOR_WEAR, floorWearShade, floorWearAttr, floorWearInject, SPLASH, wearWetAt, splashWetAt, splashSnd, splashPrint, splashFoot, splashStep, splashHis, splashShot, splashTick, WALL_WEAR, wallWearShade, wallWearRoom, wallWearAttr, wallWearInject, EYE, eyeLight, eyeAdaptPre, eyeAdaptPost, PROP_WEAR, PW97_KINDS, propWearShade, propWearTag, propWearSync, propWearApply, propWearInject, wbRestock, GL, glBounds, glFit, gunLockerSpawn, gunLockerRestock, safeRestock, wbSpawn, wbFreeze, weaponsEnterRoom, enemyDropType, enemyDropGun, removeProp, itemToWorld, HREC, HREC_SET, HREC_FAM, HREC_LVL, SUP_VAR, baked, gunSfx, hrecPlay, hrecPick, hrecAny, clothRec, pickSfx, PICK_REC, CLOTH_REC, supPlay, supShot, enemyReloadSfx, enemyReloadTick, playBuy, PIST_RATE, PIST_LS, HREC_ALT, DRY_REC, DRY_RESET_REC, MDROP_REC, BTN_REC, BTN_KIND, HREC_SFX, dryFireSfx, dryResetSfx, btnSfx, selSfx, hrecSfx, IMPREC, IMPR, impactSound, impactFx, impactBody, impRecSet, impRecOn, penSound, AMB_BED, ambBedTick, ambBedTarget, ambBedVent, SPAT, WORKSHOP, WALLET, LEVEL, LEVEL_UNLOCK, LEVEL_RANKS, levelOf, levelRank, xpAdd, xpKill, XPPOP, finishLocked, WS_ITEMS, WS_GUNS, walletEarn, walletSpend, wsSelect, wsCat, wsBuySupply, wsBuyItem, wsFit, wsStats, wsRestock, wsPress, wsDraw, wsUpdate, termDeskPress, refillInventory, vmhFit, vmhContacts, vmhGunSurface, vmhSd, vmhShrink, VMH_FIT, VMH_FIT98, HANDLOOK, HAND_DATA, holdPose, GC_WRAP, vmhSurface, attKey, ATT_HOLD, ATT_C0, ATT_POSE, HOLD, wbMakeAtt, itemContact, holdTest: (i, p) => {   // step 98 test: hand i drawn round held prop p (hand root at P, the part at its hold), fingers settled at once
     const h = HANDS.list[i], it = p.item, one = new THREE.Vector3(1, 1, 1), P = new THREE.Vector3(0, 1.2, 0), Q = new THREE.Quaternion();
     it.blend = 0; if (it.kind === 'att') attHandPose(h, it); else { poseFromGrip(h, h.grips.pistol); setFinger(h, 1, h.grips.pistol.p.middle); }
     const hp = holdPose(it), M = new THREE.Matrix4().compose(P, Q, one).multiply(h.grips.pistol.m.clone().invert()).multiply(new THREE.Matrix4().compose(hp.p, hp.q, one));
