@@ -1283,7 +1283,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.94</div>
+<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.95</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1718,7 +1718,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.94</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.95</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -9693,7 +9693,19 @@ function freezeStatic(root, keep = null) {
  *    swapped for a fresh safe room, but only once nobody can see them.
  *  - anchors[i] = world (x, z) of the doorway between slot i and slot i+1.
  * ========================================================================== */
-const stream = { rooms: new Map(), current: null, frontier: 0, building: null, ready: [], rebases: 0, revSafe: null };   // revSafe: a slot whose safe room opens back into the slot before it (multiplayer versus: the joiner's)
+const stream = { rooms: new Map(), current: null, frontier: 0, building: null, ready: [], rebases: 0, revSafe: null };
+// Perf pass 2, Task 9: the built rooms as a plain array for the read-only loops run many times a frame (roomContaining,
+// updateVisibility, portal culling, contact shadows), in the Map's own order; rebuilt only when the Map changes (its
+// set / delete / clear bump ROOMS.v). Iterating the Map made an iterator object per loop (~50 a frame).
+const ROOMS = { v: 0, at: -1, a: [] };
+{ const M = stream.rooms, s0 = M.set, d0 = M.delete, c0 = M.clear;
+  M.set = function (k, v) { ROOMS.v++; return s0.call(this, k, v); };
+  M.delete = function (k) { ROOMS.v++; return d0.call(this, k); };
+  M.clear = function () { ROOMS.v++; return c0.call(this); }; }
+function roomsArr() {
+  if (ROOMS.at !== ROOMS.v) { const A = ROOMS.a; A.length = 0; for (const r of stream.rooms.values()) A.push(r); ROOMS.at = ROOMS.v; }
+  return ROOMS.a;
+}   // revSafe: a slot whose safe room opens back into the slot before it (multiplayer versus: the joiner's)
 // MPSYNC: one world for both players (see the MULTIPLAYER WORLD SYNC section). Together, the safe room stands at the
 // lower of the two players' frontiers (each side's own frontier still follows its own walking), so both sides swap the
 // same slot for the safe room and never put it in front of either player. ?mpsync=off = the old capped raise.
@@ -9781,7 +9793,9 @@ function roomContaining(x, z, m = 0.3, y) {
   // Step 83: rooms of two wings can share x and z (one floor over the other): the one at this height (your floor if none given)
   const yy = y === undefined ? level.floor + 1 : y;
   let best = null, bd = Infinity;
-  for (const r of stream.rooms.values()) {
+  const RA = roomsArr();
+  for (let i = 0; i < RA.length; i++) {
+    const r = RA[i];
     if (!r.active || !insideRoom(r, x, z, m)) continue;
     const d = yy < r.origin.y - 0.8 ? r.origin.y - 0.8 - yy : yy > r.origin.y + r.h + 0.5 ? yy - r.origin.y - r.h - 0.5 : 0;
     if (d < bd) { bd = d; best = r; }
@@ -10390,7 +10404,9 @@ function updateVisibility() {
   const c = stream.current.slot;
   headWorld(_sh);
   let portal = null, best = Infinity;
-  for (const r of stream.rooms.values()) {
+  const RA = roomsArr();
+  for (let i = 0; i < RA.length; i++) {
+    const r = RA[i];
     let vis = r.active && r.slot - c <= CONFIG.stream.ahead && c - r.slot <= Math.max(CONFIG.stream.behind, CONFIG.stream.safeBehind);
     if (vis && r.slot !== c) {
       for (let s = Math.min(c, r.slot); s < Math.max(c, r.slot); s++) if (!doorOpen(s)) { vis = false; break; }
@@ -10402,15 +10418,15 @@ function updateVisibility() {
       if (dd < best) { best = dd; portal = r; }
     }
   }
-  for (const r of stream.rooms.values()) {
-    const next = stream.rooms.get(r.slot + 1);
+  for (let i = 0; i < RA.length; i++) {
+    const r = RA[i], next = stream.rooms.get(r.slot + 1);
     const dv = r.active && (r.visible || !!(next && next.visible));
     if (dv !== r.doorGroup.visible) { r.doorGroup.visible = dv; dirtyShadows(); }
     if (r.backer) r.backer.visible = !(next && next.active);
   }
   // Props in hidden rooms don't draw either.
   let rk = 0;                                                     // PERF pass 3: the set of active rooms; a prop's home is worked out again only when it moved or this changed
-  for (const r of stream.rooms.values()) rk = (rk * 31 + r.slot * 2 + (r.active ? 1 : 0)) | 0;
+  for (let i = 0; i < RA.length; i++) { const r = RA[i]; rk = (rk * 31 + r.slot * 2 + (r.active ? 1 : 0)) | 0; }
   rk = (rk * 31 + stream.rooms.size) | 0;
   for (const p of props) {
     const pp = p.root.position;
@@ -10526,7 +10542,9 @@ function portalCullBegin(cam) {
   if (xr) { const X = renderer.xr.getCamera(); cams = X.cameras && X.cameras.length ? X.cameras : [X]; }
   else { cam.updateMatrixWorld(); cams = PCULL.one || (PCULL.one = [null]); cams[0] = cam; }
   PCULL.stat.frames++;
-  for (const r of stream.rooms.values()) {
+  const RA = roomsArr();
+  for (let ri = 0; ri < RA.length; ri++) {
+    const r = RA[ri];
     if (r === cur || !r.visible || !r.active || !r.group.visible) continue;
     const a = r.slot > c ? c : c - 1;                                      // the doorway next to you on the way to r
     let thru = false;
@@ -48698,7 +48716,9 @@ function updateContact() {
     add(t.x, p.p10Support, t.z, 2 * eu + C.pad + gap, 2 * ew + C.pad + gap, Math.atan2(-uz, ux), s);
   }
   // Fixed pieces in visible rooms: crates, lockers, cabinets, shelving, desks.
-  for (const room of stream.rooms.values()) {
+  const RA = roomsArr();
+  for (let ri = 0; ri < RA.length; ri++) {
+    const room = RA[ri];
     if (!room.active || !room.group.visible || !room.cover) continue;
     const o = room.origin;
     for (const rec of room.cover.list) {
@@ -55579,6 +55599,7 @@ function stillsNext() {
   };
   setTimeout(slice, 0);
 }
+const STILLS_ASYNC = !/[?&]stillsync=on\b/.test(QS);
 function stillsFinish(out, r) {                                   // stamp it like the real thing, save it, show it
   const g = STILLS.ctx, W = out.width, H = out.height, d = new Date(), z = (n) => String(n).padStart(2, '0');
   g.putImageData(out, 0, 0);
@@ -55589,8 +55610,12 @@ function stillsFinish(out, r) {                                   // stamp it li
   txt(`${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}  ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`, W - 12, 11, 'right');
   g.textBaseline = 'bottom';
   txt(`${CONFIG.replay.bcr.unit}  BWC ${stillsUnit()}`, 12, H - 10, 'left');
-  const list = stillsSave({ src: STILLS.cv.toDataURL('image/jpeg', CONFIG.stills.quality), cap: r.cap, kind: r.kind, t: Date.now() });
-  if (window.CQC_TITLE && window.CQC_TITLE.stills) window.CQC_TITLE.stills(list);
+  const meta = { cap: r.cap, kind: r.kind, t: Date.now() };
+  const done = (src) => { const list = stillsSave(Object.assign({ src }, meta)); if (window.CQC_TITLE && window.CQC_TITLE.stills) window.CQC_TITLE.stills(list); };
+  if (STILLS_ASYNC && STILLS.cv.toBlob && window.FileReader) {      // perf pass 2, Task 9 (?stillsync=on = the old way): the JPEG is encoded off the main thread
+    const snap = document.createElement('canvas'); snap.width = W; snap.height = H; snap.getContext('2d').drawImage(STILLS.cv, 0, 0);   // the shared canvas is reused by the next still
+    snap.toBlob((b) => { if (!b) { done(snap.toDataURL('image/jpeg', CONFIG.stills.quality)); return; } const fr = new FileReader(); fr.onload = () => done(fr.result); fr.onerror = () => done(snap.toDataURL('image/jpeg', CONFIG.stills.quality)); fr.readAsDataURL(b); }, 'image/jpeg', CONFIG.stills.quality);
+  } else done(STILLS.cv.toDataURL('image/jpeg', CONFIG.stills.quality));
 }
 // While loading, when there are not enough stills yet: a few of the safe room, so the start screen is never empty.
 function stillsSafeRoom() {
@@ -63906,7 +63931,7 @@ function efbTick(e, dt, now) {
 if (/[?&]dev\b/.test(QS)) window.__cqcFallback = { EFB, efbPass, efbTick, efbSpot, efbBlind, efbEnd };
 if (window.__cqcDev) Object.assign(window.__cqcDev, { NBODY, netBodyTick, netBodyAt, HCOL, hcolMen, hcolPush, hcolFree, hcolPushOne, hcolPushPred, handClipWorld, CLIP, PUSH, propByCollider, getRapier: () => RAPIER });   // player and hand collisions
 if (/[?&]dev\b/.test(QS)) window.__cqcReinf = { RF, TB, IDLE, SPAWNCHK, rfOnKill, rfTick, rfSpawn, rfDoor, rfMove, tbBrain, tbStuck, idleTick, spotBad, spotClear, enemySpawnSpot, enemiesUpdate, enemyThink, enemyMove, enemyPose, enemySees, clearLine, findPath, navGrid, navFree, coverPoints, loopPlan, roomMem, loop, threatNow, headWorld, rig, stream, ENEMY, loopEnemyDied, enemyShot, wnow, propBoxes, navDoorStamp, doors, updateStreaming, playerState, NIGHT, MENU, enemyDie, aiNoise, enemiesHear, roomCanSense, colliders, insideRoom, props, MOD, renderer, scene, camera, updateDoorsPre, updateDoorsPost, stepPhysics, rebuildWalk, threatLocal, enemyFace, started: () => gameStarted, startGame };   // reinforcements / tactical body / spawn / unstick tests
-if (/[?&]dev\b/.test(QS)) window.__cqcPerf = { glPlate, GL, TRAY, LBLA, trayLabel, PLODG, plodGeo0, PLOD, propLodBegin, propLodEnd, plodMeshes, PCULL, portalCullBegin, portalCullEnd, PCW, pcWarm, VM, tick, tickSafe, PROF, HITCH, profBegin, profMark, renderer, scene, camera, BAKE_T, bakeShot, bakeFoley, bakeLocal, bakeWorkerSource, SHOT_DEFS, baked, audio };   // optimisation pass 3: measuring
+if (/[?&]dev\b/.test(QS)) window.__cqcPerf = { stillsAsk, roomsArr, glPlate, GL, TRAY, LBLA, trayLabel, PLODG, plodGeo0, PLOD, propLodBegin, propLodEnd, plodMeshes, PCULL, portalCullBegin, portalCullEnd, PCW, pcWarm, VM, tick, tickSafe, PROF, HITCH, profBegin, profMark, renderer, scene, camera, BAKE_T, bakeShot, bakeFoley, bakeLocal, bakeWorkerSource, SHOT_DEFS, baked, audio };   // optimisation pass 3: measuring
 
 if (window.__cqcDev) Object.assign(window.__cqcDev, { netNadeOf, netPupNade, netPupVox, netFinOf, voxDyingPlay, VOX, paintGroups, paintRefresh, netEnTx });   // multiplayer: finishes, throw arm, voices
 if (window.__cqcDev) Object.assign(window.__cqcDev, { MOD, playerState, playerHit, deskToggleGrab, deskThrow, createNade, respawnPlayer, surrStart, surrDetain, NADE, dnadeStart, dnadeRelease, wnow, SNDQ });   // tests
