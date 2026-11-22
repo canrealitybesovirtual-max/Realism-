@@ -1283,7 +1283,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.92</div>
+<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.93</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1718,7 +1718,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.92</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.93</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -9074,11 +9074,9 @@ function* roomBuilder(room) {
 
   // --- Exit doorway: pressed-steel frame through the wall gap, threshold, closer ---
   const ex = room.exitX, zg = -d / 2 - T / 2, dgx = room.noDoor ? new THREE.Group() : dg;   // versus: the room before it draws this doorway
-  put(dgx, mesh(G.jamb, M.door), ex - D.width / 2 - 0.03, (D.height + 0.04) / 2, zg);
-  put(dgx, mesh(G.jamb, M.door), ex + D.width / 2 + 0.03, (D.height + 0.04) / 2, zg);
-  put(dgx, mesh(G.head, M.door), ex, D.height + 0.03, zg);
+  frameMerge(dgx, M.door, [[G.jamb, ex - D.width / 2 - 0.03, (D.height + 0.04) / 2, zg], [G.jamb, ex + D.width / 2 + 0.03, (D.height + 0.04) / 2, zg],
+    [G.head, ex, D.height + 0.03, zg], [G.closer, ex - D.width / 2 + 0.24, D.height + 0.1, -d / 2 - T - 0.035]], room.ownGeo);   // perf pass 2: one mesh
   put(dgx, mesh(G.threshold, M.steel, false, true), ex, 0.006, zg);
-  put(dgx, mesh(G.closer, M.door), ex - D.width / 2 + 0.24, D.height + 0.1, -d / 2 - T - 0.035);
   // Black backing, only shown if the next room isn't there (never in normal play).
   room.backer = put(dgx, new THREE.Mesh(G.backer, M.dark), ex, D.height / 2, -d / 2 - T - 0.004);
 
@@ -9105,11 +9103,9 @@ function* roomBuilder(room) {
   // so the swap back is invisible. Shared kit geometry and materials only.
   if (room.entryX !== null) {
     const pg = room.entryPlug = new THREE.Group(), nx = room.entryX, nz = d / 2 + T / 2;
-    put(pg, mesh(G.jamb, M.door), nx - D.width / 2 - 0.03, (D.height + 0.04) / 2, nz);
-    put(pg, mesh(G.jamb, M.door), nx + D.width / 2 + 0.03, (D.height + 0.04) / 2, nz);
-    put(pg, mesh(G.head, M.door), nx, D.height + 0.03, nz);
+    frameMerge(pg, M.door, [[G.jamb, nx - D.width / 2 - 0.03, (D.height + 0.04) / 2, nz], [G.jamb, nx + D.width / 2 + 0.03, (D.height + 0.04) / 2, nz],
+      [G.head, nx, D.height + 0.03, nz], [G.closer, nx - D.width / 2 + 0.24, D.height + 0.1, d / 2 - 0.035]], room.ownGeo);   // perf pass 2: one mesh
     put(pg, mesh(G.threshold, M.steel, false, true), nx, 0.006, nz);
-    put(pg, mesh(G.closer, M.door), nx - D.width / 2 + 0.24, D.height + 0.1, d / 2 - 0.035);
     put(pg, makeLeaf(), nx, cy, d / 2 + 0.03);
     pg.visible = false;
     g.add(pg);
@@ -9590,11 +9586,9 @@ function* stairBuilder(room) {
 
   // --- Exit doorway at its landing: frame, threshold, closer, backer and the leaf (as roomBuilder) ---
   const ex = room.exitX, ey = room.exitY, zs = S.u ? -1 : 1, zg = -zs * (d / 2 + T / 2), eYaw = S.u ? Math.PI : 0;   // step 83: a U-turn well's exit is in its entry wall, turned round
-  put(dg, mesh(G.jamb, M.door), ex - D.width / 2 - 0.03, ey + (D.height + 0.04) / 2, zg);
-  put(dg, mesh(G.jamb, M.door), ex + D.width / 2 + 0.03, ey + (D.height + 0.04) / 2, zg);
-  put(dg, mesh(G.head, M.door), ex, ey + D.height + 0.03, zg);
+  frameMerge(dg, M.door, [[G.jamb, ex - D.width / 2 - 0.03, ey + (D.height + 0.04) / 2, zg], [G.jamb, ex + D.width / 2 + 0.03, ey + (D.height + 0.04) / 2, zg],
+    [G.head, ex, ey + D.height + 0.03, zg], [G.closer, ex - zs * (D.width / 2 - 0.24), ey + D.height + 0.1, -zs * (d / 2 + T + 0.035), eYaw]], room.ownGeo);   // perf pass 2: one mesh
   put(dg, mesh(G.threshold, M.steel, false, true), ex, ey + 0.006, zg);
-  put(dg, mesh(G.closer, M.door), ex - zs * (D.width / 2 - 0.24), ey + D.height + 0.1, -zs * (d / 2 + T + 0.035), eYaw);
   room.backer = put(dg, new THREE.Mesh(G.backer, M.dark), ex, ey + D.height / 2, -zs * (d / 2 + T + 0.004), eYaw);
   const sw = D.width - 0.02, cy = (D.height - 0.02) / 2 + 0.008;
   const makeLeaf = () => {
@@ -9614,11 +9608,9 @@ function* stairBuilder(room) {
   // Entry plug (stand-in door while the previous room is gone), at the entry landing's height.
   {
     const pg = room.entryPlug = new THREE.Group(), nx = room.entryX, nz = d / 2 + T / 2, ny = room.entryY;
-    put(pg, mesh(G.jamb, M.door), nx - D.width / 2 - 0.03, ny + (D.height + 0.04) / 2, nz);
-    put(pg, mesh(G.jamb, M.door), nx + D.width / 2 + 0.03, ny + (D.height + 0.04) / 2, nz);
-    put(pg, mesh(G.head, M.door), nx, ny + D.height + 0.03, nz);
+    frameMerge(pg, M.door, [[G.jamb, nx - D.width / 2 - 0.03, ny + (D.height + 0.04) / 2, nz], [G.jamb, nx + D.width / 2 + 0.03, ny + (D.height + 0.04) / 2, nz],
+      [G.head, nx, ny + D.height + 0.03, nz], [G.closer, nx - D.width / 2 + 0.24, ny + D.height + 0.1, d / 2 - 0.035]], room.ownGeo);   // perf pass 2: one mesh
     put(pg, mesh(G.threshold, M.steel, false, true), nx, ny + 0.006, nz);
-    put(pg, mesh(G.closer, M.door), nx - D.width / 2 + 0.24, ny + D.height + 0.1, d / 2 - 0.035);
     put(pg, makeLeaf(), nx, ny + cy, d / 2 + 0.03);
     pg.visible = false;
     g.add(pg);
@@ -11469,6 +11461,21 @@ function merged(parts, mat, cast = true) {
   flat.forEach((p) => { if (!parts.includes(p)) p.dispose(); });
   if (!g) throw new Error('Could not merge prop geometry');
   return mesh(g, mat, cast, true);
+}
+// Perf pass 2, Task 3 (?mergeframe=off): a doorway's pressed-steel frame (two jambs, head, closer: one material with no
+// wear layer, never moved, shot or hidden on its own) drawn as one mesh instead of four. Worn materials are never merged
+// here (their wear pattern is seeded and projected per object), so with one it falls back to separate meshes.
+const FRAMEMERGE = { on: !/[?&]mergeframe=off\b/.test(QS) };
+const _fmM = new THREE.Matrix4(), _fmP = new THREE.Vector3(), _fmQ = new THREE.Quaternion(), _fmS = new THREE.Vector3(1, 1, 1);
+function frameMerge(parent, mat, list, ownArr) {                  // list: [geometry, x, y, z, yaw]
+  if (!FRAMEMERGE.on || (PROP_WEAR.on && PROP_WEAR.mats.has(mat))) {
+    for (const [g, x, y, z, ry] of list) { const m = mesh(g, mat); m.position.set(x, y, z); m.rotation.y = ry || 0; parent.add(m); }
+    return;
+  }
+  const parts = list.map(([g, x, y, z, ry]) => g.clone().applyMatrix4(_fmM.compose(_fmP.set(x, y, z), _fmQ.setFromAxisAngle(Y_AXIS, ry || 0), _fmS)));
+  const m = merged(parts, mat, true);
+  if (ownArr) ownArr.push(m.geometry);
+  parent.add(m);
 }
 // Cylinder UVs in metres so steel grain matches the room's texel density.
 function scaleUV(geo, su, sv) {
