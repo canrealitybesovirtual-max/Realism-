@@ -1295,7 +1295,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.17</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.18</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1775,7 +1775,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.17</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.18</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -43217,6 +43217,7 @@ function wsDraw(now) {
       tText(fmtMoney(WALLET.money), LW - 24, 33, 34, TC.ok, 'right', 700, TC.mono, 220);
       wsDrawList(now);
       if (W.sel === 'supplies') wsDrawSupplies(now); else if (BV.on) bvGunPage(W.sel, now); else paintGunPage(W.sel, now);   // step 114: BUILD / PARTS / FINISH (step 106 alone with ?buildview=off)
+      wsNavNote();                                                  // update 2.18: where you are, for BACK
       // footer: the last thing a press did, or how to press
       ctx.fillStyle = TC.line; ctx.fillRect(16, LH - 46, LW - 32, 1);
       const fresh = now - W.msgT < 6;
@@ -43236,14 +43237,68 @@ function wsDrawList(now) {
   const W = WORKSHOP, x = 16, w = 288, n = W.guns.length;
   tHead('GUNS', x + 12, 92);
   tText(`${n}`, x + w - 8, 92, 19, TC.dim, 'right', 600, TC.mono);
-  const top = 108, room = 452, h = Math.min(66, (room - (n - 1) * 8) / Math.max(1, n));
+  const top = 108, room = 380, h = Math.min(66, (room - (n - 1) * 8) / Math.max(1, n));   // update 2.18: room for PARTS / BACK under SUPPLIES
   W.guns.forEach((k, i) => {
     const y = top + i * (h + 8);
     tBtn(`gun:${k}`, x, y, w, h, wsGunName(k), { sel: W.sel === k, size: h > 54 ? 25 : 21, fn: () => wsSelect(k) });
   });
   const ctx = W.ctx;
-  ctx.fillStyle = TC.line; ctx.fillRect(x, 578, w, 1);
-  tBtn('supplies', x, 590, w, 74, 'SUPPLIES', { sel: W.sel === 'supplies', size: 27, fn: () => wsSelect('supplies') });
+  ctx.fillStyle = TC.line; ctx.fillRect(x, 500, w, 1);
+  tBtn('supplies', x, 510, w, 62, 'SUPPLIES', { sel: W.sel === 'supplies', size: 27, fn: () => wsSelect('supplies') });
+  // update 2.18: big PARTS / BACK in the lower half, on every page (left column: nothing else is drawn here)
+  const bw = (w - 8) / 2, onParts = wsNavOnParts();
+  tBtn('nav:parts', x, 584, bw, 80, 'PARTS', { size: 27, sel: onParts, fn: wsNavParts });
+  tBtn('nav:back', x + bw + 8, 584, bw, 80, '◂ BACK', { size: 27, disabled: !wsNavCanBack(), fn: wsNavBack });
+}
+// update 2.18: navigation history for BACK. A page's state is noted after each draw (so a vise clamp, the scroll wheel or
+// the header tabs count too); BACK restores the one before. PARTS opens the gun's PARTS page (from SUPPLIES: the last gun).
+const WS_NAV = { cur: null, hist: [], back: false, lastGun: null };
+function wsNavState() { const W = WORKSHOP; return { sel: W.sel, tab: BV.tab, open: BV.open, paint: !!PAINT.page }; }
+function wsNavSame(a, b) { return a && b && a.sel === b.sel && (a.sel === 'supplies' || (a.tab === b.tab && a.open === b.open && a.paint === b.paint)); }
+function wsNavNote() {
+  const N = WS_NAV, c = wsNavState();
+  if (c.sel && c.sel !== 'supplies') N.lastGun = c.sel;
+  if (N.cur && !wsNavSame(N.cur, c) && !N.back) { N.hist.push(N.cur); if (N.hist.length > 24) N.hist.shift(); }
+  N.back = false; N.cur = c;
+}
+function wsNavOnParts() { const W = WORKSHOP; return W.sel !== 'supplies' && (BV.on ? BV.tab === 'parts' : !PAINT.page); }
+function wsNavTop() {                                            // a gun's main page with nothing open: BACK has nowhere to go
+  const W = WORKSHOP;
+  if (W.sel === 'supplies') return false;
+  return BV.on ? BV.tab === 'build' && !BV.open : !PAINT.page;
+}
+function wsNavCanBack() { return WS_NAV.hist.length > 0 || !wsNavTop(); }
+function wsNavGun() { const W = WORKSHOP, g = WS_NAV.lastGun; return g && W.guns.includes(g) ? g : W.guns[0]; }
+function wsNavParts() {
+  const W = WORKSHOP;
+  if (W.sel === 'supplies') { const g = wsNavGun(); if (!g) return; wsSelect(g); }
+  if (BV.on) bvTab('parts'); else paintPage(false);
+  W.dirty = true;
+}
+function wsNavGo(s) {
+  const W = WORKSHOP;
+  WS_NAV.back = true;
+  if (s.sel !== W.sel) {
+    if (s.sel !== 'supplies' && !W.guns.includes(s.sel)) { WS_NAV.back = false; return false; }
+    wsSelect(s.sel);
+    if (s.sel !== 'supplies' && BV.on) bvReset(s.sel);
+  }
+  if (s.sel !== 'supplies') {
+    if (BV.on) { BV.tab = s.tab; BV.open = s.open; BV.scroll = 0; BV.drag = null; BV.need = true; }
+    PAINT.page = s.paint; PAINT.pick = null;
+  }
+  W.dirty = true;
+  return true;
+}
+function wsNavBack() {
+  const N = WS_NAV, W = WORKSHOP;
+  while (N.hist.length) { const s = N.hist.pop(); if (!wsNavSame(s, wsNavState()) && wsNavGo(s)) return; }
+  // nothing noted: one level up (SUPPLIES -> the last gun; a slot list -> the BUILD page; PARTS / FINISH -> BUILD)
+  N.back = true;
+  if (W.sel === 'supplies') { const g = wsNavGun(); if (g) wsSelect(g); }
+  else if (BV.on) { if (BV.open) bvOpen(W.sel, null); else bvTab('build'); }
+  else paintPage(false);
+  W.dirty = true;
 }
 // A gun: name, caliber, build identity, its slots (+ HARDWARE) with the parts, and the 12 stats.
 const WS_AX = 320, WS_AW = 580, WS_SX = 914, WS_SW = WS_LW - 16 - 914;   // the parts column and the stats column
@@ -43566,16 +43621,17 @@ function bvFactory(k, s) {
 
 /* --- tabs (wsDraw's gun page) ----------------------------------------------------------------------- */
 function bvGunPage(k, now) {
-  if (k !== BV.k) {                                              // another gun: the build page from the start, a new picture
-    BV.k = k; BV.open = null; BV.scroll = 0; BV.yaw = BVIEW.yaw0; BV.pitch = BVIEW.pitch0; BV.yawTo = null;
-    BV.nextPick = 0; BV.state = 'wait'; BV.drag = null;
-  }
+  if (k !== BV.k) bvReset(k);                                    // another gun: the build page from the start, a new picture
   const fin = !!paintGroups(k), tabs = fin ? BV_TABS : BV_TABS.slice(0, 2);
   if (BV.tab === 'finish' && !fin) { BV.tab = 'build'; PAINT.page = false; }
   tSeg('bv:tab', BV_UI.tabX, 14, tabs.length * BV_UI.tabW + (tabs.length - 1) * 8, 36, tabs, BV.tab, bvTab, { size: 16 });
   if (BV.tab === 'finish') paintDrawPage(k);
   else if (BV.tab === 'parts') wsDrawGun(k, now);
   else bvDrawPage(k);
+}
+function bvReset(k) {
+  BV.k = k; BV.open = null; BV.scroll = 0; BV.yaw = BVIEW.yaw0; BV.pitch = BVIEW.pitch0; BV.yawTo = null;
+  BV.nextPick = 0; BV.state = 'wait'; BV.drag = null;
 }
 function bvTab(t) { BV.tab = t; BV.open = null; BV.drag = null; paintPage(t === 'finish'); }
 
