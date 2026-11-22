@@ -1292,7 +1292,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.14</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.15</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1333,7 +1333,7 @@
         <button type="button" class="big" data-play="coop" aria-pressed="false"><b>Co-op</b><span>Together: same safe room, same game</span></button>
         <button type="button" class="big" data-play="vs" aria-pressed="false"><b>Versus</b><span>Own safe rooms, two random rooms between you</span></button>
       </div>
-      <div class="space" role="group" aria-label="Map" id="mapRow">
+      <div class="space" role="group" aria-label="Map" id="mapRow" hidden>
         <span>Map</span>
         <button type="button" data-tmap="cqc" aria-pressed="true">CQC loop</button>
         <button type="button" data-tmap="desert" aria-pressed="false">Desert arena (preview)</button>
@@ -1785,7 +1785,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.14</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.15</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -56609,11 +56609,12 @@ function desertDistInit() {
   try { const q = new URLSearchParams(location.search).get('ddist'); if (q) return desertDistNorm(q); const s = localStorage.getItem('cqc.desertDist.v1'); if (s) return desertDistNorm(s); } catch (e) { /* the default */ }
   return 500;
 }
-const DESERT = { on: !/[?&]desert=off\b/.test(QS), D: null, loading: null, ready: false, active: false, want: false, pos: new THREE.Vector3(0, -3000, 0),
+const DESERT = { on: /[?&]desert=on\b/.test(QS),   // stopped: only with ?desert=on (the title row is hidden)
+  D: null, loading: null, ready: false, active: false, want: false, pos: new THREE.Vector3(0, -3000, 0),
   sun: null, hemi: null, env: null, body: null, err: null, step: '', mainCam: null,
   dist: desertDistInit(), side: 0, inB: 0, walk: null, tables: [], colH: [], loadDist: 0, swap: null };
 function desertWanted() {
-  if (!DESERT.on) return false;
+  if (!DESERT.on) { try { if (localStorage.getItem('cqc.map.v1') === 'desert') localStorage.removeItem('cqc.map.v1'); } catch (e) { /* none */ } return false; }
   try { const m = new URLSearchParams(location.search).get('map'); if (m) return m === 'desert'; return localStorage.getItem('cqc.map.v1') === 'desert'; } catch (e) { return false; }
 }
 function desertSay(t) { DESERT.step = t; const el = document.getElementById('mapNote'); if (el) el.textContent = t; }
@@ -56890,6 +56891,7 @@ function desertDistUi() {
 function desertMapUi() {
   const row = document.getElementById('mapRow'), drow = document.getElementById('distRow'); if (!row) return;
   if (!DESERT.on) { row.hidden = true; if (drow) drow.hidden = true; return; }
+  row.hidden = false;
   const set = (m) => {
     try { localStorage.setItem('cqc.map.v1', m); } catch (e) { /* this visit only */ }
     for (const b of row.querySelectorAll('[data-tmap]')) b.setAttribute('aria-pressed', String(b.dataset.tmap === m));
