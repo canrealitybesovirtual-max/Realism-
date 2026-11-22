@@ -3048,3 +3048,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: table tops are a photographed wood table (update 2.31)
 - The 2.22 oak veneer scan, darkened to the old flat brown, still read as a plain dark board. textures/wood/oak_{diff,nor,arm}.jpg are now Poly Haven's wood_table_001 (CC0, a real 1.5 m table top: figured grain, open pores, worn finish), turned 90 deg (grain along U), colour half way between the scan and the old brown, roughness re-centred to ~0.42 (oiled) from its own map, its normal map rotated with it. Same files, same material (M.tableWood: utility tables, workbench tops, half-wall caps).
+
+## CQC: rounds drop at 2x gravity (update 2.32)
+- User's choice: CONFIG.ballistics.g 9.81 -> 19.62. The same g is used by the flight pieces, the zero solve (balZeroUp: guns still hit the point of aim at their zero, pistols 25 m, rifles / scopes 100 m) and his hold-over, so only drop away from the zero doubles (a 100 m-zeroed rifle hits roughly twice as far under the dot at 45 m as before).
