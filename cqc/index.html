@@ -1283,7 +1283,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.00</div>
+<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.01</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1719,7 +1719,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.00</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.01</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -19330,6 +19330,83 @@ const SBL = {
   p: new THREE.Vector3(), n: new THREE.Vector3(), dn: new THREE.Vector3(0, -1, 0), a: new THREE.Vector3(), log: []
 };
 
+/* MUZZLE FLASH HD (2.01, ?flashhd=off = the old 256 px canvas atlas). Same atlas layout (star: left half, v 0.25..0.75;
+   plume: right half, base at the bottom), painted per pixel at 1024 px (512 Lite / low memory): a white-hot core, ragged
+   petals of uneven length, turbulent flame (value-noise fbm) streaked along the gas, a Mach disc in the plume, soft
+   burning-grain sparks (no 1 px dots), a blackbody colour ramp with a soft clip, every cell fading to black before its
+   edge (no quad edges, no mip bleed). Dithered in the shader against banding. */
+const FLASH_HD = !/[?&]flashhd=off\b/.test(QS);
+function flashTexHD(S) {
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const ctx = c.getContext('2d'), img = ctx.createImageData(S, S), D = img.data, E = new Float32Array(S * S);
+  const R = mulberry32(90471);
+  const hash = (x, y) => { let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const vn = (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    const a = hash(xi, yi), b = hash(xi + 1, yi), c2 = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+    return a + (b - a) * u + (c2 - a) * v + (a - b - c2 + d) * u * v;
+  };
+  const fbm = (x, y) => vn(x, y) * 0.5 + vn(x * 2.03 + 17.1, y * 2.03 - 5.3) * 0.27 + vn(x * 4.07 - 9.7, y * 4.07 + 3.1) * 0.15 + vn(x * 8.3 + 2.2, y * 8.3 + 11.9) * 0.08;
+  const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const spark = (x0, y0, rad, k) => {            // a soft round grain, added into E (radius in pixels)
+    const r2 = rad * rad, x1 = Math.max(0, Math.floor(x0 - rad * 3)), x2 = Math.min(S - 1, Math.ceil(x0 + rad * 3)), y1 = Math.max(0, Math.floor(y0 - rad * 3)), y2 = Math.min(S - 1, Math.ceil(y0 + rad * 3));
+    for (let y = y1; y <= y2; y++) for (let x = x1; x <= x2; x++) { const dx = x - x0, dy = y - y0; E[y * S + x] += k * Math.exp(-(dx * dx + dy * dy) / r2); }
+  };
+  // --- star (looking down the bore): cell x 0..S/2, y S/4..3S/4 ---
+  const Q = S / 4, cx = Q, cy = S / 2, P = [];
+  for (let i = 0; i < 13; i++) P.push({ a: (i / 13) * Math.PI * 2 + (R() - 0.5) * 0.35, L: 0.38 + R() * 0.52, w: 0.13 + R() * 0.12, k: 0.55 + R() * 0.45 });
+  for (let y = Math.floor(cy - Q); y < cy + Q; y++) for (let x = 0; x < S / 2; x++) {
+    const dx = (x + 0.5 - cx) / Q, dy = (y + 0.5 - cy) / Q, r = Math.sqrt(dx * dx + dy * dy);
+    if (r >= 1) continue;
+    const a = Math.atan2(dy, dx), tur = fbm(dx * 5 + 3.3, dy * 5 - 1.7), rr = r * (0.82 + 0.36 * tur);
+    let pet = 0;
+    for (const p of P) {
+      let da = a - p.a; da -= Math.round(da / (Math.PI * 2)) * Math.PI * 2;
+      const w = p.w * (1.2 - 0.7 * Math.min(1, rr / p.L)) * (0.75 + 0.5 * tur);
+      const v = p.k * Math.exp(-(da * da) / (w * w)) * ss(p.L, p.L * 0.25, rr);
+      if (v > pet) pet = v;
+    }
+    const fl = 0.5 + 0.85 * fbm(dx * 9 - 4.1, dy * 9 + 6.6);
+    let e = 1.5 * Math.exp(-(r * r) / 0.010) + 0.55 * Math.exp(-(r * r) / 0.09) + pet * fl * (1.15 - rr) + 0.05 * Math.exp(-(rr * rr) / 0.2) * fl;
+    E[y * S + x] = e * ss(1, 0.84, r);
+  }
+  for (let i = 0; i < 14; i++) { const a = R() * Math.PI * 2, r = (0.25 + R() * 0.55) * Q; spark(cx + Math.cos(a) * r, cy + Math.sin(a) * r, (0.003 + R() * 0.004) * S, 0.25 + R() * 0.4); }
+  // --- plume (seen from the side): cell x S/2..S, full height, base at the canvas bottom ---
+  const px = S * 0.75;
+  for (let y = 0; y < S; y++) {
+    const t = 1 - (y + 0.5) / S;                   // 0 at the muzzle, 1 at the tip
+    let hw = (0.16 + 0.56 * Math.pow(Math.sin(Math.PI * Math.min(1, t / 0.92)), 0.7) * (1 - 0.25 * t)) * (0.5 + 0.5 * ss(0.0, 0.14, t));
+    hw *= 1 - 0.2 * Math.exp(-(((t - 0.21) / 0.04) ** 2));   // the shock bottle pinches behind the Mach disc
+    const off = (fbm(t * 3.1, 7.7) - 0.5) * 0.3 * t, hot = Math.exp(-t * 2.3), tip = ss(1, 0.78, t);
+    for (let x = S / 2; x < S; x++) {
+      const u = (x + 0.5 - px) / Q;
+      const w = hw * (0.78 + 0.48 * fbm(u * 2.2 + 3.1, t * 8.5 - 2.2)), d = Math.abs(u - off) / Math.max(0.05, w);
+      const body = Math.exp(-d * d * 2.2) * ss(1.35, 0.6, d);
+      const streak = 0.45 + 0.9 * fbm(u * 5.5 + 1.3 + t * 2.1, t * 5.5 + 8.1) * (0.55 + 0.6 * fbm(u * 3 - 7, t * 9));
+      let e = body * (0.42 + 1.25 * hot) * streak;
+      e += 1.35 * Math.exp(-(((t - 0.17) / 0.032) ** 2) - (u / 0.17) ** 2);       // Mach disc
+      e += 1.2 * Math.exp(-(((t - 0.035) / 0.045) ** 2) - (u / 0.09) ** 2);       // the jet leaving the muzzle
+      E[y * S + x] = e * tip * ss(0, 0.02, t) * ss(1, 0.86, Math.abs(u));
+    }
+  }
+  for (let i = 0; i < 16; i++) { const t = 0.15 + R() * 0.75; spark(px + (R() - 0.5) * 0.9 * Q * (0.4 + t), (1 - t) * S, (0.0025 + R() * 0.0035) * S, 0.2 + R() * 0.35); }
+  // blackbody-ish ramp with a soft clip; additive, so brightness is the colour; sRGB out
+  const C = [[0, 0.42, 0.05, 0.004], [0.32, 1, 0.3, 0.04], [0.62, 1, 0.7, 0.28], [1, 1, 0.97, 0.9]];
+  const enc = (l) => { l = l < 0 ? 0 : l > 1 ? 1 : l; return (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055) * 255; };
+  for (let i = 0, n = S * S; i < n; i++) {
+    const e = E[i], o = i * 4;
+    D[o + 3] = 255;
+    if (e <= 0.0005) { D[o] = D[o + 1] = D[o + 2] = 0; continue; }
+    const tq = Math.min(1, e / 1.1), b = 1 - Math.exp(-e * 1.7);
+    let k = 0; while (k < 2 && tq > C[k + 1][0]) k++;
+    const A = C[k], B = C[k + 1], f = (tq - A[0]) / (B[0] - A[0]);
+    D[o] = enc((A[1] + (B[1] - A[1]) * f) * b); D[o + 1] = enc((A[2] + (B[2] - A[2]) * f) * b); D[o + 2] = enc((A[3] + (B[3] - A[3]) * f) * b);
+  }
+  ctx.putImageData(img, 0, 0);
+  const tx = new THREE.CanvasTexture(c);
+  tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = Math.max(4, maxAniso);
+  return tx;
+}
 function canvasTex(size, draw, srgb = true) {
   const c = document.createElement('canvas');
   c.width = c.height = size;
@@ -19657,7 +19734,7 @@ function buildWeaponKit() {
   // Muzzle flash atlas (256 px). Left half, middle: the star seen down the bore.
   // Right half, full height: the side plume, base at the bottom, tip at the top.
   // Additive, so black is "nothing"; brightness lives in the colour.
-  const flashTex = canvasTex(256, (ctx, S) => {
+  const flashOld = (ctx, S) => {
     const R = mulberry32(4471);
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, S, S);
     ctx.globalCompositeOperation = 'lighter';
@@ -19714,8 +19791,9 @@ function buildWeaponKit() {
       ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + side * 0.6 + (R() - 0.5) * 20, (y + tip) / 2, px + side, tip); ctx.stroke();
     }
     ctx.restore();
-  });
-  WM.flash = new THREE.MeshBasicMaterial({ map: flashTex, color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide });
+  };
+  const flashTex = FLASH_HD ? flashTexHD((LITE.on || LOWMEM.on) ? 512 : 1024) : canvasTex(256, flashOld);   // 2.01: smooth high-res flame (?flashhd=off = the old 256 px atlas)
+  WM.flash = new THREE.MeshBasicMaterial({ map: flashTex, color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide, dithering: FLASH_HD });
   if (MFL.on) WM.flash.color.setRGB(1.55, 1.12, 0.72);              // tracer pass: hotter, yellow-orange round a white core (HDR: blooms on a computer, clips to yellow-white in the headset)
 
   // Muzzle flash geometry, in "flash units" (scaled per gun by WEAPON_DEFS.*.flash).

@@ -2913,3 +2913,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: harder kick back (update 2.00)
 - RECOIL_BACK 1.15 in fireGun: every player gun's rearward recoil impulse (g.rec.vz, VR and computer) is 15 % stronger; muzzle climb, yaw and the computer view kick unchanged. Parse checked only.
+
+## CQC: smooth, realistic muzzle flash (update 2.01; ?flashhd=off = the old 256 px atlas; headset check needed)
+- Cause of the pixelated look: the flash atlas was a 256 px canvas (the star 128 px, 1 px powder dots) stretched over a large part of the screen next to the muzzle.
+- flashTexHD (beside canvasTex): same atlas layout, painted per pixel at 1024 px (512 Lite / low memory; ~0.4 s once at load): white-hot core, 13 ragged petals of uneven length, turbulent flame (value-noise fbm) streaked along the gas, a Mach disc and the jet leaving the muzzle in the plume, a few soft burning grains, blackbody colour ramp with a soft clip, every cell fading to black before its edge (no quad edges or mip bleed). WM.flash dithered (no banding). Same meshes, sizes and timing.
+- Checked: module parse; the texture rendered offline (screenshot); 1-room bot with the Glock PASS, all programs linked. Not seen in a headset.
