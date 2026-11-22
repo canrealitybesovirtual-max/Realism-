@@ -858,8 +858,6 @@
   #title .big.off span { color: var(--t-dim); }
   #title .space { display: flex; align-items: center; gap: 6px; margin-top: 14px; color: var(--t-dim); font-size: 15px; }
   #title .space span { margin-right: auto; }
-  #title #mapRow { flex-wrap: wrap; }
-  #title #mapRow .mapnote { flex-basis: 100%; margin: 2px 0 0; font-size: 12px; color: var(--t-dim); min-height: 1em; }
   #title .space button {
     font: 500 14px/1 "Barlow Semi Condensed", "Arial Narrow", sans-serif; min-height: 32px; padding: 0 12px; cursor: pointer;
     background: none; color: var(--t-dim); border: 1px solid var(--t-line); border-radius: 16px;
@@ -1292,7 +1290,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.15</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.16</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1332,19 +1330,6 @@
         <button type="button" class="big" data-play="solo" aria-pressed="true"><b>Single player</b><span>The loop on your own</span></button>
         <button type="button" class="big" data-play="coop" aria-pressed="false"><b>Co-op</b><span>Together: same safe room, same game</span></button>
         <button type="button" class="big" data-play="vs" aria-pressed="false"><b>Versus</b><span>Own safe rooms, two random rooms between you</span></button>
-      </div>
-      <div class="space" role="group" aria-label="Map" id="mapRow" hidden>
-        <span>Map</span>
-        <button type="button" data-tmap="cqc" aria-pressed="true">CQC loop</button>
-        <button type="button" data-tmap="desert" aria-pressed="false">Desert arena (preview)</button>
-        <span id="mapNote" class="mapnote"></span>
-      </div>
-      <div class="space" role="group" aria-label="Distance between the desert buildings" id="distRow" hidden>
-        <span>Distance</span>
-        <button type="button" data-tdist="150" aria-pressed="false">150 m</button>
-        <button type="button" data-tdist="300" aria-pressed="false">300 m</button>
-        <button type="button" data-tdist="500" aria-pressed="true">500 m</button>
-        <button type="button" data-tdist="800" aria-pressed="false">800 m</button>
       </div>
       <div class="space" role="group" aria-label="Host or join" id="mpRoleRow" hidden>
         <span>Find a game</span>
@@ -1785,7 +1770,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.15</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.16</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -3828,9 +3813,8 @@ function gfxPatchHorizon() {
 `;
   return true;
 }
-// LIGHT SKIP (desert perf pass; ?lightskip=off): the light count is fixed for good (adding one recompiles everything), so
-// most lights sit at intensity 0 at any moment (pool spots of other rooms, the muzzle light between shots, the lamps, the
-// desert sun in the rooms, every CQC light out in the desert) and every lit pixel still paid each one's cone, falloff and
+// LIGHT SKIP (?lightskip=off): the light count is fixed for good (adding one recompiles everything), so
+// most lights sit at intensity 0 at any moment (pool spots of other rooms, the muzzle light between shots, the lamps) and every lit pixel still paid each one's cone, falloff and
 // BRDF. A point / spot / directional light whose colour (colour x intensity) is exactly zero is skipped by a branch on
 // that uniform: the same for every pixel of the draw, and what it skips adds exactly zero. No output change.
 function lightSkipChunk() {
@@ -10046,7 +10030,6 @@ function stairFlat(S, lx, lz) { return S.u ? (lz >= S.zc || S.side * (S.xp - lx)
 function roomFloorAt(r, lx, lz, hint = 0) { return r.stair ? stairFloor(r.stair, lx, lz, hint) : r.facMz ? facFloor(r.facMz, lx, lz, hint) : 0; }   // outdoor start: stairs, catwalk, tower   // facility section: the checkpoint landing
 function updateFloor() {
   rig.updateMatrixWorld(true);
-  if (DESERT.active) { desertFloor(); return; }                    // DESERT ARENA: the map's ground
   headWorld(_fl);
   const c = stream.current;
   const r = c && c.active && insideRoom(c, _fl.x, _fl.z, 0.3, _fl.y) ? c : roomContaining(_fl.x, _fl.z, 0.3, _fl.y);
@@ -10303,7 +10286,6 @@ function rebuildWalk() {
       bot: b.bot !== undefined ? r.origin.y + b.bot : r.origin.y, lvTop: b.lvTop !== undefined ? r.origin.y + b.lvTop : undefined });   // step 83: level-bound boxes (U-turn stairwells); step 89: a plain room's boxes start at its floor; a stairwell's too (nothing of it is under its lowest floor: two U wells in a row put a well right over a safe room, whose walls then walled the room below)
   }
   for (const dr of doors) colliders.push(dr.walk);
-  if (DESERT.active) { colliders.length = 0; if (DESERT.walk) for (const w of DESERT.walk) colliders.push(w); }   // DESERT ARENA: only your building's walls out there
 }
 
 function headRoom() {
@@ -10471,11 +10453,11 @@ function updateStreaming() {
 
   // Floating origin: far from (0, 0), shift the whole world back.
   headWorld(_sh);
-  if (Math.hypot(_sh.x, _sh.z) > S.rebaseDistance && !DESERT.active) { shiftWorld(-stream.current.origin.x, -stream.current.origin.z); _vfStale = true; }   // (DESERT ARENA: the map has its own place, no re-base)
+  if (Math.hypot(_sh.x, _sh.z) > S.rebaseDistance) { shiftWorld(-stream.current.origin.x, -stream.current.origin.z); _vfStale = true; }
   // Step 12: vertical floating origin. Standing on a landing or in a room whose floor isn't at
   // y = 0, shift everything so it is: the room you fight in is always at y = 0.
   updateFloor();
-  if (level.flat && Math.abs(level.floor) > 0.05 && !DESERT.active) { shiftWorld(0, 0, -level.floor); _vfStale = true; }
+  if (level.flat && Math.abs(level.floor) > 0.05) { shiftWorld(0, 0, -level.floor); _vfStale = true; }
 
   netCoopFrontier();                                               // together: one plan for both (same safe rooms)
   // What should exist right now.
@@ -10621,7 +10603,6 @@ function rwSeeInto(cur, r) {
   return Math.hypot(A.x - _sh.x, A.y - _sh.z) < RWSEE.d;
 }
 function updateVisibility() {
-  if (DESERT.active) { desertHideRooms(); return; }                // DESERT ARENA: no CQC rooms out there
   const c = stream.current.slot;
   headWorld(_sh);
   let portal = null, best = Infinity;
@@ -13845,8 +13826,8 @@ function netStart() {
   if (NET.mode === 'vs' && NET.role === 'host' && !VS.on) { for (const e of [...ENEMY.list]) if (!e.net) removeEnemy(e); for (const r of stream.rooms.values()) if (r.enemies) r.enemies.length = 0; }
   netSay(re ? 'Multiplayer: reconnected' : `Multiplayer: connected (${NET.mode === 'vs' ? 'versus' : 'together'})`, 3);
   if (NET.role === 'host') {
-    const sr = netCurSafe(), dz = dnetWanted(); netSendRel({ t: 'hi', v: 3, mode: NET.mode, slot: sr && !dz ? sr.slot : null, sess: NET.sess, ...dvsHiTx() });   // DESERT VERSUS: map + building distance
-    if (MPW.on && !dz) { RANGE.armed = false; mpwPlansTx(1); }      // (no CQC plans for the desert)             // MPSYNC: seed, Facility switch, every plan: the joiner adopts them
+    const sr = netCurSafe(); netSendRel({ t: 'hi', v: 3, mode: NET.mode, slot: sr ? sr.slot : null, sess: NET.sess });
+    if (MPW.on) { RANGE.armed = false; mpwPlansTx(1); }             // MPSYNC: seed, Facility switch, every plan: the joiner adopts them
     netResyncTx();                                                 // doors, the versus match: what he missed (or never had)
   }
   if (NET.role === 'host' && NET.mode === 'vs') setTimeout(() => { if (netLive() && !VS.on) netVsBegin(); }, 2500);   // versus: the first match starts on its own
@@ -13864,7 +13845,7 @@ function netLeave(quiet = false) {
   NET.peer = NET.rel = NET.fast = null; NET.st = 'off'; NET.role = null; NET.rem = null; NET.buf.length = 0; NET.remPeer = null; NET.sess = null; NET.everOn = false; NET.relQ.length = 0;
   if (NET.av) { try { removeEnemy(NET.av); } catch (e) { /* gone */ } NET.av = null; }
   for (const e of NET.pup.values()) { try { if (ENEMY.list.includes(e)) removeEnemy(e); } catch (er) { /* gone */ } }
-  NET.pup.clear(); NET.tgt = null; NET.remOk = false; NET.warp = null; VS.on = false; VS.lock = false; VS.desert = false; stream.revSafe = null; dnetLeave();
+  NET.pup.clear(); NET.tgt = null; NET.remOk = false; NET.warp = null; VS.on = false; VS.lock = false; stream.revSafe = null;
   NET.remF = null; NET.hiGot = false; MPW.lays.clear(); MPW.rebuild.clear(); MPW.stale.clear(); if (MPW.facOwn != null) { FAC.on = MPW.facOwn; MPW.facOwn = null; }   // MPSYNC
   if (NET_SPOT) NET_SPOT.intensity = 0;
   netVoiceStop();
@@ -14335,7 +14316,7 @@ NET.rxIv = 33; NET.jws = new Float32Array(90);
 const MPP = { on: !/[?&]mppose=off\b/.test(QS), u: new THREE.Vector3(), reach: 0.8, behind: 0.28, under: 1.15, still: 0.02, stillT: 1.2, headMove: 0.3, sendFar: 1.05 };
 function netTx(dt) {
   if (!netLive() || !NET.fast || !NET.fast.open) return;
-  const r = dnetCur() || (dnetWanted() && desertRebuilding() ? null : stream.current); if (!r) return;   // DESERT VERSUS: the desert's frame out there (none while the map is rebuilt)
+  const r = stream.current; if (!r) return;
   const f = rF(r), h = headWorld(NET._h); camera.getWorldDirection(NET._f);
   let hx = NET._f.x, hz = NET._f.z;
   if (MPP.on) { MPP.u.setFromMatrixColumn(camera.matrixWorld, 1).normalize(); const sp = clamp(-NET._f.y, -1, 1); hx += MPP.u.x * sp; hz += MPP.u.z * sp; }   // looking down: the top of the head leads (as bodyHeadYaw)
@@ -14358,7 +14339,7 @@ function netTx(dt) {
   try {
     netSendFast({ t: 's', n: ++NET.seq, c: Math.round(performance.now()), s: r.slot, x: +lx.toFixed(3), y: +(h.y - r.origin.y).toFixed(3), z: +lz.toFixed(3),
       yw: +yw.toFixed(3), vx: moving ? +T.vx.toFixed(2) : undefined, vz: moving ? +T.vz.toFixed(2) : undefined, wy: moving ? +T.wy.toFixed(2) : undefined, p: +Math.asin(clamp(NET._f.y, -1, 1)).toFixed(3), e: +(h.y - level.floor).toFixed(3),
-      g: g ? (g.def.cls === 'pistol' ? 'pistol' : g.def.pellets > 1 ? 'shotgun' : 'smg') : '', d: playerState.dead ? 1 : 0, f: (NET.role === 'host' || NET.hiGot || !MPW.on) && !r.desert ? stream.frontier : undefined, k: r.kind === 'safe' ? 1 : 0,
+      g: g ? (g.def.cls === 'pistol' ? 'pistol' : g.def.pellets > 1 ? 'shotgun' : 'smg') : '', d: playerState.dead ? 1 : 0, f: NET.role === 'host' || NET.hiGot || !MPW.on ? stream.frontier : undefined, k: r.kind === 'safe' ? 1 : 0,
       r: g && (g.task || (!g.mag && g.def.action !== 'pump')) ? 1 : 0, a: g && (g.ads > 0.5 || DESK_ADS.mouse || DESK_ADS.key || DESK_ADS.pad) ? 1 : 0,
       by: vrB ? +nsWrap(BODY.yaw + (f < 0 ? Math.PI : 0)).toFixed(3) : undefined,
       ...netHandsTx(r, f, g, h), ...netGunTx(g), ...netStTx(), ...netHeldTx(), ...shdNetTx() });   // reloading (a task, or a magazine out in VR) / aiming: his body shows it
@@ -14458,7 +14439,7 @@ function netHandsTx(r, f, g, head) {
 // Your shot (fireGun): the other side plays it from your body.
 function netShot(g, o, d) {
   if (!netLive()) return;
-  const r = dnetCur() || stream.current; if (!r) return;
+  const r = stream.current; if (!r) return;
   const f = rF(r);
   netSendRel({ t: 'shot', s: r.slot, k: r.kind === 'safe' ? 1 : 0, o: [rLX(r, o.x), o.y - r.origin.y, rLZ(r, o.z)], d: [d.x * f, d.y, d.z * f], g: g.type, sup: gunSuppressed(g.type, g) ? 1 : 0 });
 }
@@ -14481,11 +14462,10 @@ function netRx(m) {
     { const P = NET.buf[NET.buf.length - 1], d = P ? (m.c - P.c) / Math.max(1, m.n - P.n) : 0;   // NETSMOOTH: his send interval (it follows his rate: rises fast, falls slowly)
       if (d > 5 && d < 300) NET.rxIv += (d - NET.rxIv) * (d > NET.rxIv ? 0.3 : 0.04); }
     NET.buf.push(m); if (NET.buf.length > 40) NET.buf.shift();
-    if (m.s >= 0) NET.remSlot = m.s; if (m.f != null) NET.remF = m.f;   // (DESERT VERSUS: slot -1 is the desert's frame, no CQC slot)
+    NET.remSlot = m.s; if (m.f != null) NET.remF = m.f;
     if (SHD.on) shdNetRx(m);                                       // BALLISTIC SHIELD: his shield's pose
   } else if (m.t === 'hit') {
-    const r = dnetCur() || stream.current; if (!r) return;
-    if (VS.on && VS.desert && VS.lock) return;                     // DESERT VERSUS: no damage before GO
+    const r = stream.current; if (!r) return;
     const f = rF(r);
     playerHit(m.part === 'head' ? 'head' : 'body', NET._d.set(m.d[0] * f, m.d[1], m.d[2] * f).normalize(), clamp(m.E || 1, 0.2, 1), m.k || 1);
   } else if (m.t === 'shot') netRemoteShot(m);
@@ -14526,10 +14506,9 @@ function netRx(m) {
       NET.mode = m.mode === 'vs' ? 'vs' : 'coop';
       const back = m.sess && m.sess === NET.sess; NET.sess = m.sess || null;   // a rejoin of the same session: stay where you are
       if (back) { /* resync comes as 'drs' / 'vsr' and the next packets */ }
-      else if (NET.mode === 'coop' && m.slot != null && m.map !== 'desert') { NET.warp = m.slot; stream.frontier = m.slot + CONFIG.stream.safeBehind; netSay('Together: joining the host\'s safe room', 3); }
-      else if (NET.mode === 'vs' && m.map !== 'desert') netSay('Versus: the host starts the match from the watch menu', 5);
+      else if (NET.mode === 'coop' && m.slot != null) { NET.warp = m.slot; stream.frontier = m.slot + CONFIG.stream.safeBehind; netSay('Together: joining the host\'s safe room', 3); }
+      else if (NET.mode === 'vs') netSay('Versus: the host starts the match from the watch menu', 5);
       for (const e of [...ENEMY.list]) if (!e.net && !e.puppet) removeEnemy(e);
-      dvsHiRx(m);                                                  // DESERT VERSUS: the host's map (and building distance)
     }
   }
   else if (m.t === 'vs') { if (NET.role === 'join') netVsApply(m, 1); }
@@ -14543,7 +14522,7 @@ function netRx(m) {
   else if (m.t === 'vsdead') { if (VS.on && !VS.over) { VS.score[0]++; xpAdd(LEVEL.gain.pvp, 'Player kill'); netSay(`Got him. You ${VS.score[0]} : ${VS.score[1]} them`, 3); } }
 }
 function netRemoteShot(m) {
-  const r = netRoomAt(m.s); if (!r || !r.active || !mpwKindOk(r, m.k)) return;   // MPSYNC: never in the other kind of room at that slot
+  const r = stream.rooms.get(m.s); if (!r || !r.active || !mpwKindOk(r, m.k)) return;   // MPSYNC: never in the other kind of room at that slot
   const f = rF(r), o = NET._p.set(rWX(r, m.o[0]), r.origin.y + m.o[1], rWZ(r, m.o[2])), d = NET._d.set(m.d[0] * f, m.d[1], m.d[2] * f).normalize();
   const def = WEAPON_DEFS[m.g] || WEAPON_DEFS.smg;
   const e = NET.av;
@@ -14588,7 +14567,7 @@ function mpsTx(kind, e = '', k = 1, pos = null, dir = null, gt = '', sy = '') {
   const m = { t: 'sx', k: kind };
   if (e) m.e = e; if (k !== 1) m.kk = +(+k).toFixed(2); if (gt) m.g = gt; if (sy) m.sy = sy;
   if (pos) {
-    const r = dnetCur() || roomContaining(pos.x, pos.z, 0.3, pos.y) || stream.current; if (!r) return;
+    const r = roomContaining(pos.x, pos.z, 0.3, pos.y) || stream.current; if (!r) return;
     m.s = r.slot; m.rk = mpwK(r); m.p = [+rLX(r, pos.x).toFixed(3), +(pos.y - r.origin.y).toFixed(3), +rLZ(r, pos.z).toFixed(3)];
     if (dir) { const f = rF(r); m.d = [+(dir.x * f).toFixed(4), +dir.y.toFixed(4), +(dir.z * f).toFixed(4)]; }
   }
@@ -14602,7 +14581,7 @@ function mpsStub(type) {
 // Where his sound comes from: the point he sent, else his gun, else his head.
 function mpsWhere(m) {
   if (m.p) {
-    const r = netRoomAt(m.s); if (!r || !r.active || !mpwKindOk(r, m.rk)) return null;
+    const r = stream.rooms.get(m.s); if (!r || !r.active || !mpwKindOk(r, m.rk)) return null;
     return MPS.v.set(rWX(r, m.p[0]), r.origin.y + m.p[1], rWZ(r, m.p[2]));
   }
   const e = NET.av;
@@ -14663,7 +14642,7 @@ function mpsRx(m) {
 // His underbarrel round: its sound, smoke and a copy flying the same way (no hits, no blast: his 'nb' brings that).
 function mpsUbRemote(m, P) {
   if (typeof UB === 'undefined' || !UB.shots || !Array.isArray(m.d)) return;
-  const r = netRoomAt(m.s), f = r ? rF(r) : 1;                    // MP fix: m.d is room-local (turned rooms flip x / z)
+  const r = stream.rooms.get(m.s), f = r ? rF(r) : 1;            // MP fix: m.d is room-local (turned rooms flip x / z)
   const d = MPS.w.set(m.d[0] * f, m.d[1], m.d[2] * f); if (!isFinite(d.x + d.y + d.z) || d.lengthSq() < 0.5) return;
   d.normalize();
   if (audio.ctx && audio.ctx.state === 'running') { ubSnd('fire', P.clone()); muzzleSmoke(P, d, 'shotgun'); }
@@ -14676,7 +14655,7 @@ function mpsUbRemote(m, P) {
 // applies it to his men for you in co-op).
 function mpsUbBoom(P) {
   if (!MPS || !MPS.on || typeof netLive !== 'function' || !netLive()) return;
-  const r = dnetCur() || roomContaining(P.x, P.z, 0.3, P.y) || stream.current; if (!r) return;
+  const r = roomContaining(P.x, P.z, 0.3, P.y) || stream.current; if (!r) return;
   try { netSendRel({ t: 'nb', id: 'ub' + (++MPS.ub || (MPS.ub = 1)), ty: 'frag', s: r.slot, rk: mpwK(r), o: [+rLX(r, P.x).toFixed(4), +(P.y - r.origin.y).toFixed(4), +rLZ(r, P.z).toFixed(4)] }); } catch (er) { /* link closing */ }
 }
 // Host: the joiner fired. Your men within one room of him hear it as they hear your shots (enemiesHear), from his side.
@@ -15257,14 +15236,12 @@ function netEsRx(m) {
 // --- versus ----------------------------------------------------------------------------------------------------
 function netVsBegin() {
   if (NET.role !== 'host' || !netLive() || NET.mode !== 'vs') return;
-  if (dnetWanted()) { dvsBegin(); return; }                        // DESERT VERSUS: the two buildings, no CQC rooms
   let top = _plans.length; for (const r of stream.rooms.values()) top = Math.max(top, r.slot + 1);
   const B = top + 30 + Math.floor(Math.random() * 400), k = [Math.random() < 0.35 ? 'stair' : 'room', Math.random() < 0.35 ? 'stair' : 'room'];
   const m = { t: 'vs', B, k, r: Math.floor(Math.random() * 1e9) };
   netSendRel(m); netVsApply(m, 0);
 }
 function netVsApply(m, side) {
-  if (m && m.desert) { dvsApply(m, side); return; }                // DESERT VERSUS
   RANGE.armed = false;
   roomPlan(m.B + 4);
   const R = mulberry32(m.r >>> 0);
@@ -15292,26 +15269,22 @@ function netVsApply(m, side) {
   _facing.length = Math.min(_facing.length, m.B);
   anchors.length = Math.min(anchors.length, m.B); anchorY.length = Math.min(anchorY.length, m.B);
   stream.revSafe = m.B + 3;                                        // the joiner's safe room opens back into B+2 (makeRoom)
-  Object.assign(VS, { on: true, desert: false, B: m.B, side, my: side ? m.B + 3 : m.B, lock: true, goAt: 0, ready: false, otherReady: false, placed: false, score: [0, 0], wasDead: false, last: -1, over: false, endAt: 0, minSaid: -1, again: 0 });
+  Object.assign(VS, { on: true, B: m.B, side, my: side ? m.B + 3 : m.B, lock: true, goAt: 0, ready: false, otherReady: false, placed: false, score: [0, 0], wasDead: false, last: -1, over: false, endAt: 0, minSaid: -1, again: 0 });
   VS.m = m;                                                        // a rejoin gets the same match again (netResyncTx)
   netSay(`Versus: building the map (${m.k.map((x) => x === 'stair' ? 'stairwell' : 'room').join(' + ')} between you)`, 4);
 }
 // The streaming plan in a versus match: your safe room, the two between, his safe room. Nothing else.
-function netVsWant(want) { if (VS.desert) return; want.clear(); want.set(VS.B, 'safe'); for (const j of [1, 2]) want.set(VS.B + j, roomPlan(VS.B + j).type === 'stair' ? 'stair' : 'normal'); want.set(VS.B + 3, 'safe'); }
+function netVsWant(want) { want.clear(); want.set(VS.B, 'safe'); for (const j of [1, 2]) want.set(VS.B + j, roomPlan(VS.B + j).type === 'stair' ? 'stair' : 'normal'); want.set(VS.B + 3, 'safe'); }
 function netVsTick() {
   if (!VS.on) return;
-  if (VS.desert) {                                                 // DESERT VERSUS: placed in your own building once the map is there
-    if (!VS.placed && dnetActive() && !DNET.busy && DNET.pendDist == null) { dvsPlace(); VS.placed = true; VS.ready = true; netSendRel({ t: 'vsready' }); netSay('Versus: in your building. Waiting for the other player', 4); }
-  } else {
-    let all = true;
-    for (let j = 0; j < 4; j++) { const r = stream.rooms.get(VS.B + j); if (!(r && r.active)) { all = false; break; } }
-    const mine = stream.rooms.get(VS.my);
-    if (!VS.placed && all && mine && mine.kind === 'safe') { netPlaceIn(mine, false); VS.placed = true; VS.ready = true; netSendRel({ t: 'vsready' }); netSay('Versus: in your safe room. Waiting for the other player', 4); }
-  }
+  let all = true;
+  for (let j = 0; j < 4; j++) { const r = stream.rooms.get(VS.B + j); if (!(r && r.active)) { all = false; break; } }
+  const mine = stream.rooms.get(VS.my);
+  if (!VS.placed && all && mine && mine.kind === 'safe') { netPlaceIn(mine, false); VS.placed = true; VS.ready = true; netSendRel({ t: 'vsready' }); netSay('Versus: in your safe room. Waiting for the other player', 4); }
   if (NET.role === 'host' && VS.ready && VS.otherReady && !VS.goAt) { netSendRel({ t: 'vsgo' }); VS.goAt = performance.now() + 15000; }
   if (VS.goAt && VS.lock) {
     const left = Math.ceil((VS.goAt - performance.now()) / 1000);
-    if (left !== VS.last) { VS.last = left; if (left > 0) netSay(left === 15 ? (VS.desert ? 'Versus: 15 s to gear up. GO at 0' : 'Versus: 15 s to gear up. Doors open at 0') : `${left}`, 1); }
+    if (left !== VS.last) { VS.last = left; if (left > 0) netSay(left === 15 ? 'Versus: 15 s to gear up. Doors open at 0' : `${left}`, 1); }
     if (left <= 0) { VS.lock = false; netSay('GO', 2); }
   }
   if (playerState.dead && !VS.wasDead && !VS.over && !playerState.selfDeath) { VS.score[1]++;   /* EMOTES self-inflicted: no point for anyone */ netSendRel({ t: 'vsdead' }); netSay(`Down. You ${VS.score[0]} : ${VS.score[1]} them`, 3); }
@@ -15319,7 +15292,6 @@ function netVsTick() {
   netVsClock();                                                    // the round clock, the match end, the rematch
 }
 function netVsRespawn() {
-  if (VS.desert) return dvsRespawn();                              // DESERT VERSUS: your own building, restocked
   const r = stream.rooms.get(VS.my); if (!r || !r.active || r.kind !== 'safe') return false;
   netPlaceIn(r, false);                                           // your own safe room, facing its door (the joiner's is turned round to open into the match)
   refillInventory(); playerState.dead = false; playerState.hp = CONFIG.enemy.playerHealth; playerState.hurt = 0; xrState.crouchOn = false; hpUi();
@@ -15472,7 +15444,6 @@ function npfUnwalk(p) {
 }
 const _npfM = new THREE.Matrix4();
 function netTick(dt, now) {
-  dvsFrame();                                                      // DESERT VERSUS: the desert's frame, rounds across the map
   netAvLight();                                                    // his weapon light (off when he is gone)
   if ((NET.st !== 'off') !== MP_SAME) { MP_SAME = NET.st !== 'off'; applyMenu(); if (MP_SAME && (MOD.speed || MENU.carry !== 'standard')) netSay('Multiplayer: both players move at the same speed (fast move and carry weight off)', 4); }
   netPropFreeze();                                                 // heavy loose props stand still in multiplayer (both sides the same, no traffic)
@@ -15484,7 +15455,7 @@ function netTick(dt, now) {
   const quiet = performance.now() - NET.lastRx;
   if (quiet > NET.lost) { netSoftDrop('nothing heard for a minute'); return; }
   if (quiet > 4000 && !NET.waitSaid) { NET.waitSaid = true; netSay('Multiplayer: waiting for the other player (loading?)', 3); } else if (quiet < 1000) NET.waitSaid = false;
-  if (!dnetActive()) mpwTick();                                    // MPSYNC: room signatures, rebuilds (none in the desert)
+  mpwTick();                                                       // MPSYNC: room signatures, rebuilds
   netRestTick();                                                   // dropped items: his not built yet, where yours came to rest
   netDoorTx(dt);                                                   // doors you move: his leaf follows
   { const L = NET.buf[NET.buf.length - 1]; if (L && L.st) { const R = NET.remSt || (NET.remSt = { L: 1, sp: 0, crouch: false }); R.L = L.st[0]; R.sp = L.st[1]; R.crouch = !!L.st[2]; } }   // his stealth state
@@ -15504,7 +15475,7 @@ function netTick(dt, now) {
 }
 // The other player's body from one playback sample (split out of netTick so a test can feed samples).
 function netAvApply(s, dt) {
-  const r0 = netRoomAt(s.s), r = r0 && mpwKindOk(r0, s.k) ? r0 : null;   // DESERT VERSUS: slot -1 = the desert's frame   // MPSYNC: his slot here must be the same kind of room (a safe room and a fight room at one slot are not one frame)
+  const r0 = stream.rooms.get(s.s), r = r0 && mpwKindOk(r0, s.k) ? r0 : null;   // MPSYNC: his slot here must be the same kind of room (a safe room and a fight room at one slot are not one frame)
   NET.remRoom = r && r.active ? r : null; NET.remOk = !!NET.remRoom; NET.remDead = !!s.d;
   if (NET.remRoom) NET.remW.set(rWX(r, s.x), r.origin.y + s.y, rWZ(r, s.z));
   let e = NET.av;
@@ -15522,7 +15493,7 @@ function netAvApply(s, dt) {
   if (e && e.root) e.root.visible = true;
   if (!e) {
     if (s.d) return;
-    e = spawnEnemy(r, r.desert ? { gun: look, skill: 0, aggr: 0, rf: { out: false } } : { gun: look, skill: 0, aggr: 0 }, 0, []);   // DESERT VERSUS: no spawn spot search out there (rf: placed here)
+    e = spawnEnemy(r, { gun: look, skill: 0, aggr: 0 }, 0, []);
     if (!e) return;
     e.net = true; NET.av = e; NET.avGun = look; e.ammo = 1e9;
     if (r.enemies) { const i = r.enemies.indexOf(e); if (i >= 0) r.enemies.splice(i, 1); }
@@ -15536,7 +15507,7 @@ function netAvApply(s, dt) {
   e.err = 0; e.errVec.set(0, 0);                                   // his aim does not wander (that is the AI's aim error)
   e.yaw = MPP.on && s.by != null ? s.by : s.yw;                   // MPPOSE: a VR player's hips (his head turns on the neck, as his own body does)
   e.crouchT = clamp((1.62 - s.e) / 0.75, 0, 1);
-  e.stairY = (r.stair && MPW.on) || r.desert ? s.y - s.e : null;   // DESERT VERSUS: the ground under him               // MPSYNC: on a stairwell his body stands on his own floor (it stood on the low landing, in the flights)
+  e.stairY = r.stair && MPW.on ? s.y - s.e : null;               // MPSYNC: on a stairwell his body stands on his own floor (it stood on the low landing, in the flights)
   e.engaged = false; e.los = false; e.state = 'idle';
   e.watch = e.watch || new THREE.Vector3();
   const cp = Math.cos(s.p);
@@ -15558,7 +15529,7 @@ function netAvApply(s, dt) {
   e.reloadT = s.r ? 0.5 : 0;                                      // the reload pose (support hand at the magwell, gun canted)
   netAvGunTick(e, s);                                             // the real gun he holds, its lights and lasers
   if (e.gun && e.gun.root) e.gun.root.visible = !!s.g;
-  if (!r.desert) netDoorGhost(e, dt);                             // DOORGHOST: never through a leaf shut on this side
+  netDoorGhost(e, dt);                                            // DOORGHOST: never through a leaf shut on this side
 }
 // MPPOSE: is each sent VR hand one his body could have? Out of reach of its shoulder, behind his back, far under his eyes
 // or in the floor, or lying still while his head walked away (controllers put down) = not his hand: that side is dropped
@@ -15857,7 +15828,7 @@ function netDropTx(p, vel, room = null) {
   if (!netLive() || !p || !p.item || p.removing) return;
   const it = p.item; if (it.kind === 'nade') { netNadeTx(p, vel, room); return; }   // a live grenade: its own message (fuse, the blast)
   if (it.kind !== 'gun' && it.kind !== 'mag') return;
-  const r = dnetCur() || room || stream.current; if (!r) return;
+  const r = room || stream.current; if (!r) return;
   const f = rF(r), rd = (x) => +x.toFixed(4);
   p.root.updateMatrixWorld(true);
   const P = p.root.position, Q = netRoomQ(r, _nb.q.copy(p.root.quaternion)), w = p.body.angvel();
@@ -15871,7 +15842,7 @@ function netDropTx(p, vel, room = null) {
   NET.rest.push({ p, at: performance.now() + 2500 });
 }
 function netDropRx(m) {
-  const r = netRoomAt(m.s);
+  const r = stream.rooms.get(m.s);
   if (r && r.active && !mpwKindOk(r, m.rk)) return;                 // MPSYNC: dropped in the other kind of room at that slot
   if (!r || !r.active) { if (NET.pend.length < 24) NET.pend.push({ m, at: performance.now() }); return; }   // his room is not built here yet
   const old = NET.items.get(m.id); if (old && !old.removing) { if (old.holders.length) return; removeProp(old); }
@@ -15915,7 +15886,7 @@ function netTakeRx(m) {
 function netRestTick() {
   const now = performance.now();
   for (let i = NET.pend.length - 1; i >= 0; i--) {
-    const q = NET.pend[i], r = netRoomAt(q.m.s);
+    const q = NET.pend[i], r = stream.rooms.get(q.m.s);
     if (r && r.active) { NET.pend.splice(i, 1); netDropRx(q.m); } else if (now - q.at > 30000) NET.pend.splice(i, 1);
   }
   for (let i = NET.rest.length - 1; i >= 0; i--) {
@@ -15923,13 +15894,13 @@ function netRestTick() {
     if (now < q.at) continue;
     NET.rest.splice(i, 1);
     if (!p.netShared || p.removing || !p.inWorld || p.holders.length) continue;
-    const r = dnetCur() || p.spawnRoom || stream.current; if (!r || !r.active) continue;
+    const r = p.spawnRoom || stream.current; if (!r || !r.active) continue;
     const P = p.root.position, Q = netRoomQ(r, _nb.q.copy(p.root.quaternion)), rd = (x) => +x.toFixed(4);
     netSendRel({ t: 'drest', id: p.netId, s: r.slot, rk: mpwK(r), o: [rd(rLX(r, P.x)), rd(P.y - r.origin.y), rd(rLZ(r, P.z))], q: [rd(Q.x), rd(Q.y), rd(Q.z), rd(Q.w)] });
   }
 }
 function netRestRx(m) {
-  const p = NET.items.get(m.id), r = netRoomAt(m.s);
+  const p = NET.items.get(m.id), r = stream.rooms.get(m.s);
   if (!p || p.removing || !p.inWorld || p.holders.length || !r || !r.active || !mpwKindOk(r, m.rk)) return;
   _nb.o.set(rWX(r, m.o[0]), r.origin.y + m.o[1], rWZ(r, m.o[2]));
   netRoomQ(r, _nb.q.set(m.q[0], m.q[1], m.q[2], m.q[3]).normalize());
@@ -16066,7 +16037,7 @@ function netNadeTx(p, vel, room = null) {
   const it = p.item; if (!it.armed && it.pin) return;              // a spare, pin in: not shared
   if (p.netShared && p.netId) { netSendRel({ t: 'take', id: p.netId }); NET.items.delete(p.netId); }   // his copy you threw back: his goes, a new one flies
   p.root.updateMatrixWorld(true);
-  const P = p.root.position, r = dnetCur() || room || roomContaining(P.x, P.z, 0.3, P.y) || p.spawnRoom || stream.current; if (!r) return;
+  const P = p.root.position, r = room || roomContaining(P.x, P.z, 0.3, P.y) || p.spawnRoom || stream.current; if (!r) return;
   const f = rF(r), rd = (x) => +x.toFixed(4), Q = netRoomQ(r, _npb.q.copy(p.root.quaternion)), w = p.body.angvel();
   p.netId = (NET.role === 'host' ? 'hn' : 'jn') + (++NET.itemSeq) + '-' + (Math.random() * 1e6 | 0).toString(36);
   p.netShared = true; it.netWait = false; it.netRem = false; NET.items.set(p.netId, p);
@@ -16074,7 +16045,7 @@ function netNadeTx(p, vel, room = null) {
     v: [rd(vel.x * f), rd(vel.y), rd(vel.z * f)], w: [rd(w.x * f), rd(w.y), rd(w.z * f)], fz: it.armed ? +it.fuseT.toFixed(3) : -1, en: it.byEnemy ? 1 : 0 });
 }
 function netNadeRx(m) {
-  const r = netRoomAt(m.s);
+  const r = stream.rooms.get(m.s);
   if (!r || !r.active || !mpwKindOk(r, m.rk) || !NADE.ready || !NADE_DEFS[m.ty] || NET.items.has(m.id)) return;   // his room not built here: the blast ('nb') still comes
   let p = null; try { p = createNade(m.ty); } catch (e) { return; }
   const it = p.item, f = rF(r);
@@ -16098,11 +16069,11 @@ function netNadeBoomTx(p, P) {
   NET.items.delete(id); p.netId = null;
   if (!netLive() || (it.netWait && p.netShared)) return;          // a copy going off on its own fuse (his 'nb' never came): nothing to send
   p.netShared = false;
-  const r = dnetCur() || roomContaining(P.x, P.z, 0.3, P.y) || p.spawnRoom || stream.current; if (!r) return;
+  const r = roomContaining(P.x, P.z, 0.3, P.y) || p.spawnRoom || stream.current; if (!r) return;
   netSendRel({ t: 'nb', id, ty: it.type, s: r.slot, rk: mpwK(r), o: [+rLX(r, P.x).toFixed(4), +(P.y - r.origin.y).toFixed(4), +rLZ(r, P.z).toFixed(4)] });
 }
 function netNadeBoomRx(m) {
-  const r = netRoomAt(m.s), p = NET.items.get(m.id);
+  const r = stream.rooms.get(m.s), p = NET.items.get(m.id);
   NET.items.delete(m.id);
   if (!r || !r.active || !mpwKindOk(r, m.rk)) { if (p && !p.removing) removeProp(p); return; }   // MPSYNC: the other kind of room here: no blast in the wrong frame
   const P = new THREE.Vector3(rWX(r, m.o[0]), r.origin.y + m.o[1], rWZ(r, m.o[2]));
@@ -16186,113 +16157,6 @@ function netVsEndRx(m) {
   netSay(`Match over: ${me > him ? 'you win' : me < him ? 'he wins' : 'a draw'}, ${me} : ${him}. Rematch in ${VS_RULES.rematch} s`, 8);
   if (NET.role === 'host') VS.again = performance.now() + VS_RULES.rematch * 1000;
 }
-/* ============================================================================
- *  DESERT VERSUS (map desert + mode versus): 1v1 between the desert arena's two buildings. The host is side 0, the
- *  joiner side 1 (DESERT.side); the host sends the map and the building distance ('hi': map, dist; 'vs': desert, dist)
- *  and the joiner loads the desert if it was not chosen there (desertLoad / desertTick) and takes the host's distance
- *  (desertSetDist). No CQC rooms out there: no room streaming for the match (netVsWant), no plan sync, no room
- *  signatures. Every slot-local message (poses, shots, hits, grenades, drops, sounds, the shield, C4, emote kicks) uses
- *  one desert frame instead: slot -1, kind 'desert', coordinates relative to DESERT.pos. DNET.room is that frame as a
- *  pseudo-room (never in stream.rooms) with its own group at DESERT.pos; the other player's body hangs on it and stands
- *  on the ground he sends (yard: stairY). A desert message is used only while this side is in the desert, a CQC one
- *  only while it is not (netRoomAt). The match is versus (VS, VS_RULES: score, clock, countdown, rematch) with no doors
- *  and no damage before GO; a death respawns you in your own building (desertRespawn), restocked. Rounds reach across
- *  the map: CONFIG.weapons.rayRange is raised to DNET.range while you are in the desert (your rounds on his body, his
- *  traced shots), put back when you leave it. Co-op in the desert: both players start in building 1 (side 0).
- * ========================================================================== */
-const DNET = { room: null, range: 1500, range0: 0, raised: false, busy: false, distTo: null, pendDist: null, n: 0 };
-function dnetActive() { try { return !!(DESERT.active && DESERT.D); } catch (e) { return false; } }   // (DESERT is declared further down)
-function dnetWanted() { try { return !!(DESERT.on && (DESERT.want || DESERT.active)); } catch (e) { return false; } }
-function dnetRoom() {
-  let R = DNET.room;
-  if (!R) {
-    const g = new THREE.Group(); g.name = 'desertNetFrame'; scene.add(g);
-    R = DNET.room = { slot: -1, kind: 'desert', desert: true, yard: true, f: 1, origin: new THREE.Vector3(), group: g, doorGroup: g,
-      active: false, visible: true, enemies: [], w: 2000, d: 2000, h: 60, colliderHandles: [], plan: null };
-  }
-  const on = dnetActive();
-  if (on && !R.origin.equals(DESERT.pos)) { R.origin.copy(DESERT.pos); R.group.position.copy(R.origin); R.group.updateMatrixWorld(true); }
-  R.active = on; if (R.group.visible !== on) R.group.visible = on;
-  return R;
-}
-const dnetCur = () => (dnetActive() ? dnetRoom() : null);           // the desert's frame while you are out there, else null
-// The room a received slot-local message is in on this side: slot -1 = the desert (only while you are there), any other
-// slot = that CQC room (never while you are in the desert: the rooms are hidden and elsewhere).
-function netRoomAt(s) { if (s === -1) return dnetCur(); return dnetActive() ? null : stream.rooms.get(s); }
-function dnetLeave() { try { if (DESERT.side) DESERT.side = 0; } catch (e) { /* no desert */ } }
-function dvsFrame() {                                              // from netTick, every frame (also offline: the long rounds)
-  const on = dnetActive();
-  if (DNET.room || on) dnetRoom();
-  if (on && !DNET.raised && CONFIG.weapons.rayRange < DNET.range) { DNET.range0 = CONFIG.weapons.rayRange; CONFIG.weapons.rayRange = DNET.range; DNET.raised = true; }
-  else if (!on && DNET.raised) { CONFIG.weapons.rayRange = DNET.range0; DNET.raised = false; }
-  if (DNET.pendDist != null && !DNET.busy && dvsMapReady()) { const d = DNET.pendDist; DNET.pendDist = null; dvsDist(d); }   // the host's distance, once the map is built here
-}
-function dvsMapReady() { try { return !!(DESERT.ready && DESERT.D); } catch (e) { return false; } }
-function dvsDistNow() { try { const d = DESERT.dist; return typeof d === 'number' && isFinite(d) ? d : null; } catch (e) { return null; } }
-function dvsHiTx() { if (!dnetWanted()) return {}; const d = dvsDistNow(); return d != null ? { map: 'desert', dist: d } : { map: 'desert' }; }
-function dvsHiRx(m) {                                              // joiner: the host's map
-  if (NET.role !== 'join' || !m) return;
-  let on = false; try { on = !!DESERT.on; } catch (e) { return; }
-  if (m.map === 'desert') {
-    if (!on) { netSay('The host plays the desert arena (it is off here: ?desert=off)', 6); return; }
-    try { DESERT.side = NET.mode === 'vs' ? 1 : 0; if (!DESERT.want) { DESERT.want = true; desertLoad(); netSay('Desert arena: loading the host\'s map', 4); } } catch (e) { return; }
-    dvsDist(m.dist);
-    if (NET.mode === 'vs') netSay('Versus in the desert: the match starts when both are in their buildings', 5);
-    else netSay('Together in the desert: both in the first building (no AI men out there)', 5);
-  } else if (dnetWanted()) netSay('The host plays the CQC loop: pick CQC loop on the title to play together', 6);
-}
-// The host's building distance (the map is rebuilt for it). Once it is there you are placed again.
-function dvsDist(d) {
-  if (typeof d !== 'number' || !isFinite(d)) return;
-  if (!dvsMapReady()) { DNET.pendDist = d; return; }               // still loading here: applied once it is built (dvsFrame)
-  const cur = dvsDistNow();
-  let fn = null; try { fn = typeof desertSetDist === 'function' ? desertSetDist : null; } catch (e) { fn = null; }   // eslint-disable-line no-undef
-  if (!fn || (cur != null && Math.abs(cur - d) < 0.5) || (DNET.busy && DNET.distTo === d)) return;
-  DNET.busy = true; DNET.distTo = d;
-  netSay(`Desert: the buildings ${Math.round(d)} m apart (the host's map)`, 4);
-  Promise.resolve().then(() => fn(d)).catch((e) => console.warn('[desert vs] distance', e)).then(() => {
-    DNET.busy = false; DNET.distTo = null;
-    if (VS.on && VS.desert) VS.placed = false;                       // placed again (netVsTick) on the rebuilt map
-    else if (dnetActive()) { try { desertSpawn(DESERT.side); } catch (e) { /* desertTick places you */ } }
-  });
-}
-function dvsBegin() {                                              // host: a desert match (also the rematch)
-  DNET.n++;
-  const m = { t: 'vs', desert: 1, B: -1 - DNET.n, r: Math.floor(Math.random() * 1e9) }, d = dvsDistNow();
-  if (d != null) m.dist = d;
-  netSendRel(m); dvsApply(m, 0);
-}
-function dvsApply(m, side) {
-  Object.assign(VS, { on: true, desert: true, B: typeof m.B === 'number' ? m.B : -1, side, my: -1, lock: true, goAt: 0, ready: false, otherReady: false, placed: false,
-    score: [0, 0], wasDead: false, last: -1, over: false, endAt: 0, minSaid: -1, again: 0 });
-  VS.m = m;                                                        // a rejoin gets the same match again (netResyncTx)
-  stream.revSafe = null;
-  try { DESERT.side = side; if (DESERT.on && !DESERT.want) { DESERT.want = true; desertLoad(); } } catch (e) { /* no desert */ }
-  if (side) dvsDist(m.dist);
-  netSay(`Versus in the desert: building ${side + 1} is yours. 15 s to gear up once both are in`, 5);
-}
-function dvsPlace() {                                              // into your own building, standing, restocked
-  const side = VS.on && VS.desert ? VS.side : (NET.role === 'join' && NET.mode === 'vs' ? 1 : 0);
-  try { DESERT.side = side; } catch (e) { return; }
-  try { desertSpawn(side); } catch (e) { console.warn('[desert vs] spawn', e); }
-  try { refillInventory(); } catch (e) { /* none */ }
-  playerState.dead = false; playerState.hp = CONFIG.enemy.playerHealth; playerState.hurt = 0; xrState.crouchOn = false; hpUi();
-  deathFade = 1;
-}
-function dvsRespawn() {                                            // respawnPlayer -> netVsRespawn
-  if (!dnetActive()) return false;
-  try { DESERT.side = VS.side; } catch (e) { return false; }
-  try { desertRespawn(); } catch (e) { console.warn('[desert vs] respawn', e); try { desertSpawn(VS.side); } catch (e2) { return false; } }
-  try { refillInventory(); } catch (e) { /* none */ }
-  playerState.dead = false; playerState.hp = CONFIG.enemy.playerHealth; playerState.hurt = 0; xrState.crouchOn = false; hpUi();
-  return true;
-}
-function dvsC4Msg(p) {                                             // a charge in the desert: its world pose relative to DESERT.pos
-  const R = dnetRoom(), rd = (x) => +x.toFixed(4);
-  p.root.updateMatrixWorld(true); p.root.matrixWorld.decompose(C4.v, C4.q, C4.s);
-  return { a: 'r', s: -1, rk: 0, o: [rd(C4.v.x - R.origin.x), rd(C4.v.y - R.origin.y), rd(C4.v.z - R.origin.z)], q: [rd(C4.q.x), rd(C4.q.y), rd(C4.q.z), rd(C4.q.w)] };
-}
-if (/[?&]dev\b/.test(QS)) window.__cqcDvs = { DNET, dnetActive, dnetWanted, dnetRoom, dnetCur, netRoomAt, dvsFrame, dvsHiTx, dvsHiRx, dvsDist, dvsBegin, dvsApply, dvsPlace, dvsRespawn };
 if (/[?&]dev\b/.test(QS)) Object.assign(window.__cqcNet, { netNadeTx, netNadeRx, netNadeBoomRx, netDoorTx, netDoorRx, netPoseOf, netPupBones, netBodyRx, netBodyReqRx, netVsEndRx, netVsClock, VS_RULES, ENEMY: () => ENEMY, stream: () => stream, doors: () => doors, props: () => props,
   createNade, nadeDetonate, nadeSpoon, dropItem, surrStart, surrDetain, surrDetainDesk, enemyDown, enemyShot, lootDesk, ejectMag, enadeSpawn, netLootTx, operateDoor, rWX, rWZ, rLX, rLZ, nade: () => NADE, drop: () => DROP, hitbox: () => HITBOX, wnow: () => wnow() });
 /* ============================================================================
@@ -17925,14 +17789,12 @@ function stepPhysics(dt) {
     const t = p.body.translation(), r = p.body.rotation();
     // Safety net: anything that ends up outside every loaded room goes back to where it
     // started, or is removed if its room has been unloaded.
-    const inDs = desertHas(t);                                   // DESERT ARENA: out there no room holds anything (the map's ground does)
-    const rc = inDs ? null : roomContaining(t.x, t.z, 0.3, t.y);
-    if (!inDs && (!rc || t.y < rc.origin.y - 0.5 || t.y > rc.origin.y + rc.h + 0.5)) {
+    const rc = roomContaining(t.x, t.z, 0.3, t.y);
+    if (!rc || t.y < rc.origin.y - 0.5 || t.y > rc.origin.y + rc.h + 0.5) {
       if (p.spawnRoom && p.spawnRoom.active && !p.debris) resetProp(p); else removeProp(p);   // debris has no home: it goes
       continue;
     }
-    if (inDs && t.y < DESERT.pos.y - 80) { removeProp(p); continue; }   // fell through the map
-    if (rc && p.item && !p.holders.length) dropKnock(p, (t.y - p.root.position.y) / dt, now, t, r, rc, dt);   // step 87: dropped kit lands with a sound
+    if (p.item && !p.holders.length) dropKnock(p, (t.y - p.root.position.y) / dt, now, t, r, rc, dt);   // step 87: dropped kit lands with a sound
     p.root.position.set(t.x, t.y, t.z);
     p.root.quaternion.set(r.x, r.y, r.z, r.w);
     // Held prop hit something: the solver changed the velocity we asked for. Buzz the hand.
@@ -22264,7 +22126,6 @@ function c4Precompile(on) {
 }
 // --- multiplayer ---
 function c4AnchorMsg(p) {
-  if (dnetActive()) return dvsC4Msg(p);                            // DESERT VERSUS: the charge's pose in the desert's frame
   const it = p.item, room = it.c4door ? it.c4door.room : it.c4room, rd = (x) => +x.toFixed(4);
   it.c4local.decompose(C4.v, C4.q, C4.s);
   return { a: it.c4door ? 'd' : 'r', s: room.slot, rk: mpwK(room), o: [rd(C4.v.x), rd(C4.v.y), rd(C4.v.z)], q: [rd(C4.q.x), rd(C4.q.y), rd(C4.q.z), rd(C4.q.w)] };
@@ -22278,7 +22139,7 @@ function c4NetTake(p) { const id = p.item.c4netId; if (id && netLive() && p.item
 function c4NetBoom(p) { const it = p.item; if (netLive() && it.c4mine && it.c4netId) netSendRel(Object.assign({ t: 'c4b', id: it.c4netId }, c4AnchorMsg(p))); }
 function c4NetRx(m) {
   if (!C4.on) return;
-  const r = netRoomAt(m.s), old = C4.net.get(m.id);
+  const r = stream.rooms.get(m.s), old = C4.net.get(m.id);
   if (m.t === 'c4u') { if (old) { C4.net.delete(m.id); if (old.inWorld && !old.removing) removeProp(old); } return; }
   if (!r || !r.active || !mpwKindOk(r, m.rk)) return;
   const door = m.a === 'd' ? r.door : null, anchor = door ? door.group : r.group; if (!anchor) return;
@@ -22298,7 +22159,7 @@ function c4NetRx(m) {
     const P = C4.v.clone(), N = new THREE.Vector3(0, 0, 1).applyQuaternion(C4.q);
     if (old) { C4.net.delete(m.id); if (old.inWorld && !old.removing) removeProp(old); }
     const ehF = NET.ehFrom; if (netCoop() && NET.role === 'host') NET.ehFrom = true;   // co-op host: the joiner's charge: the men it kills are his
-    try { c4Blast(P, N, door && !door.blown ? door : null, r.desert ? null : r); } finally { NET.ehFrom = ehF; }   // (DESERT VERSUS: no CQC room out there)
+    try { c4Blast(P, N, door && !door.blown ? door : null, r); } finally { NET.ehFrom = ehF; }
   }
 }
 if (/[?&]dev\b/.test(QS)) window.__cqcC4 = { C4, C4_C, c4Kpa, c4I, c4Create, c4Stick, c4Surface, c4DeskPlace, c4Key, c4Pad, c4Fire, c4Detonate, c4Blast, c4DoorBlow, c4Expose, c4ChargeModel, c4DetModel, c4Mats, c4NetRx, c4Mine, c4Tick, p10Ray, p10Toi: (h) => p10Toi(h), doorOf: (h) => doorByCollider.get(h), C4_RAY };
@@ -24638,7 +24499,6 @@ function bulletHit(hit, dir, d, k = 1) {      // k: energy left after soft cover
     if (p && p.brk && (p.brkHp = (p.brkHp ?? p.brk.hp) - k) <= 0) propBreak(p, dir);
     return;
   }
-  if (info && info.desert) { impactFx(info.kind, _fp, _hn); return; }   // DESERT ARENA: the ground, a boulder, the table (no room to put a hole in)
   if (info) {
     if (FIX_ON && _hn.y < -0.7 && !(info.room && info.room.apt) && fixtureShot(info.room, _fp, dir)) return;   // step 87: a round into a troffer
     if ((SPLASH.on || SPLASH.yardOn && info.room && info.room.yard) && CONFIG.splash.bullets && info.kind === 'concrete' && _hn.y > 0.7 && splashShot(info.room, _fp)) return;   // step 94: into standing water (the yard's puddles too)
@@ -34637,7 +34497,7 @@ function shdRestock(room) {
 // --- multiplayer: hi letter 'b' and the pose (room-local) ---
 function shdNetTx() {
   if (!SHD.on || !SHD.carry || !SHD.me) return {};
-  const r = dnetCur() || stream.current; if (!r) return {};
+  const r = stream.current; if (!r) return {};
   const R = SHD.me.root, f = rF(r), rd = (v) => +v.toFixed(3);
   SHD.q.copy(R.quaternion); if (f < 0) SHD.q.premultiply(SHD.q2.setFromAxisAngle(_shdY, Math.PI));
   return { sh: [rd(rLX(r, R.position.x)), rd(R.position.y - r.origin.y), rd(rLZ(r, R.position.z)), rd(SHD.q.x), rd(SHD.q.y), rd(SHD.q.z), rd(SHD.q.w), (SHD.cov ? 1 : 0) | (SHD.me.lightOn ? 2 : 0) | (SHD.lvl === 'III' ? 4 : 0)] };
@@ -34646,7 +34506,7 @@ function shdNetRx(m) { SHD.remPk = m.sh && m.sh.length === 8 ? m : null; SHD.rem
 function shdRemTick() {
   const m = SHD.remPk, on = m && netLive() && performance.now() - SHD.remRx < 600 && NET.av && !NET.av.dead;
   if (!on) { if (SHD.rem) { SHD.rem.root.visible = false; SHD.rem.seen = false; } return; }
-  const r = netRoomAt(m.s); if (!r || !r.active) { if (SHD.rem) SHD.rem.root.visible = SHD.rem.seen = false; return; }
+  const r = stream.rooms.get(m.s); if (!r || !r.active) { if (SHD.rem) SHD.rem.root.visible = SHD.rem.seen = false; return; }
   if (!SHD.rem) { SHD.rem = shdMake(SHD.kit, 'IIIA'); scene.add(SHD.rem.root); }
   const S = SHD.rem, a = m.sh, f = rF(r);
   S.level = a[7] & 4 ? 'III' : 'IIIA'; S.up = !!(a[7] & 1); S.led.material.emissiveIntensity = a[7] & 2 ? 3.2 : 0.04;
@@ -34927,7 +34787,6 @@ function penHit(hit, toi, P, N, dir, d, E) {
   if (PEN.n >= B.maxPen || E <= 0.02) return null;
   const prop = propByCollider.get(h), door = prop ? null : doorByCollider.get(h), info = prop || door ? null : colliderInfo.get(h);
   if (!prop && !door && !info) return null;
-  if (info && info.desert) return null;                            // DESERT ARENA: the ground stops it
   const cosI = Math.abs(N.dot(dir));
   if (cosI < B.graze) return null;                                 // glancing: it skids off
   const th = penThick(col, P, dir, PEN.ex, PEN.en);
@@ -39056,7 +38915,6 @@ function scrbTick(dt, now) {
 }
 function respawnPlayer() {
   if (VS.on && netVsRespawn()) return;                          // multiplayer versus: back in your own safe room
-  if (DESERT.active) { desertRespawn(); return; }               // DESERT ARENA: back on your pad
   // Step 54.1: the plan's safe room (frontier - safeBehind) when it is live, else the newest live one; the plan is
   // pulled back to it so it stays the safe room.
   const planSafe = safeSlotNow();
@@ -49507,7 +49365,7 @@ function poolAt(at, s1, slow) {
   const hit = p10Ray(_p10.c, _p10.d, 1.6, P10_STATIC_RAY);
   if (!hit || hit.normal.y < 0.7) return;
   const info = colliderInfo.get(hit.collider.handle);
-  if (!info || !info.room || coverByCollider.has(hit.collider.handle)) return;   // the floor itself, not a crate top (DESERT VERSUS: no room under it = no pool)
+  if (!info || coverByCollider.has(hit.collider.handle)) return;   // the floor itself, not a crate top
   _p10.c.y -= p10Toi(hit);
   const sb = SBL.on && info.room.stair ? sbPool(info.room, _p10.c, s1) : null;   // STAIR BLOOD: on the tread, across the flight
   if (sb) _p10.c.copy(SBL.p).y -= 0.05;
@@ -55756,7 +55614,7 @@ function hgRestore(why, dYaw = 0, at = null) {
   console.info(`[head guard] ${why}: head put back ${Math.hypot(tx - HG.h.x, tz - HG.h.z).toFixed(2)} m`);
 }
 function headGuard(dt) {
-  if (!HG.on || !ready || !stream.current || DESERT.active) return;   // DESERT ARENA: out of every room by design (the map clamps you to its edge)
+  if (!HG.on || !ready || !stream.current ) return;
   const vr = renderer.xr.isPresenting, now = performance.now() / 1000, r = CONFIG.player.radius;
   if (vr !== HG.vr) { HG.vr = vr; HG.camHas = false; HG.bad = false; HG.out = HG.deep = 0; }
   HG.e.setFromQuaternion(camera.quaternion, 'YXZ');
@@ -56457,7 +56315,6 @@ async function titlePreload() {
   try {
     if (!audio.ctx) { try { audioUnlock(); } catch (e) { /* at Start */ } }   // suspended until the Start press resumes it
     mark('audio'); await idle();
-    if (desertWanted()) { await desertLoad(); mark('desert'); }     // DESERT ARENA: the map chosen: baked / built / lit before the rest
     tpreBakes();                                                   // its own loop, until the rooms are baked
     try { for (const m of RETICLE.mats) if (m.uniforms && m.uniforms.uOv) retOvMat(m); } catch (e) { /* made at first aim */ }
     if (IS_HEADSET) { try { scopeSetup(); for (const D of [SCOPE.awp, AWMA && AWMA.s10, typeof M4A !== 'undefined' && M4A.acog]) if (D && D.mat) swinWinMat(D.mat); } catch (e) { /* made at first look */ } }
@@ -56590,322 +56447,6 @@ async function tpreVrFits() {                                        // headset:
     await new Promise((r) => setTimeout(r, 200));
   }
 }
-/* DESERT ARENA (?desert=off; map choice on the title, cqc.map.v1 or ?map=desert).
- * Its own module (maps/desert/desert.js) and bake worker, imported only when the map is chosen, while the title waits:
- * the worker bakes (cached in IndexedDB, the last few distances), then the map is built, added to the scene (hidden), a sun
- * and a sky light are added once (intensity 0 until you are there) and the scene is compiled again (tpreFinal), so nothing
- * compiles in play. The CQC rooms are hidden and left as they are. Placed 3 km under the CQC rooms.
- * Phase 2: two outposts, one on each building pad, DESERT.dist apart (title row Distance 150 / 300 / 500 / 800 m,
- * cqc.desertDist.v1, ?ddist=), fronts toward each other, a sight corridor between their upper floors cut into the ground by
- * the bake. Built from the CQC rooms' own materials (safe room wall paint and lower band, its floor finish, ceiling tiles,
- * troffers, pressed-steel trim; outside the column concrete), each a copy that reads the outpost's baked sun / sky (dsMat),
- * so the sun never shines through a wall. You are always inside your building (DESERT.side 0 / 1): walk boxes per floor
- * (windows only to their sill), your head kept inside its walls, floors and the stair from the building's own plan.
- * Rounds: Rapier cuboids for every wall, slab and step; the boulders near the corridor as balls; the heightfield. */
-const DESERT_DISTS = [150, 300, 500, 800];
-const DESERT_CORR = { eye: 5.2, margin: 2.4, w: 12, fade: 30 };   // the bake's sight corridor between the upper floors
-function desertDistNorm(d) { d = +d; if (!isFinite(d)) return 500; let b = DESERT_DISTS[0]; for (const o of DESERT_DISTS) if (Math.abs(o - d) < Math.abs(b - d)) b = o; return b; }
-function desertDistInit() {
-  try { const q = new URLSearchParams(location.search).get('ddist'); if (q) return desertDistNorm(q); const s = localStorage.getItem('cqc.desertDist.v1'); if (s) return desertDistNorm(s); } catch (e) { /* the default */ }
-  return 500;
-}
-const DESERT = { on: /[?&]desert=on\b/.test(QS),   // stopped: only with ?desert=on (the title row is hidden)
-  D: null, loading: null, ready: false, active: false, want: false, pos: new THREE.Vector3(0, -3000, 0),
-  sun: null, hemi: null, env: null, body: null, err: null, step: '', mainCam: null,
-  dist: desertDistInit(), side: 0, inB: 0, walk: null, tables: [], colH: [], loadDist: 0, swap: null };
-function desertWanted() {
-  if (!DESERT.on) { try { if (localStorage.getItem('cqc.map.v1') === 'desert') localStorage.removeItem('cqc.map.v1'); } catch (e) { /* none */ } return false; }
-  try { const m = new URLSearchParams(location.search).get('map'); if (m) return m === 'desert'; return localStorage.getItem('cqc.map.v1') === 'desert'; } catch (e) { return false; }
-}
-function desertSay(t) { DESERT.step = t; const el = document.getElementById('mapNote'); if (el) el.textContent = t; }
-function desertPads(d) { const P = (x) => ({ x, z: 0, r: 22, hx: 16, hz: 12, blend: 35 }); return [P(-d / 2), P(d / 2)]; }
-// a room material for the outposts: a copy with the original's own hooks, then the outpost's baked light on it
-// (aDs.x: the sun seen from the vertex, on the direct light; aDs.y: its share of the sky / ground, on the indirect light)
-const DS_MAT = new Map();
-function dsMat(src) {
-  if (!src) return null;
-  let m = DS_MAT.get(src); if (m) return m;
-  m = src.clone(); m.userData = Object.assign({}, src.userData, { keep: true });
-  const ob = src.onBeforeCompile, own = ob && ob !== THREE.Material.prototype.onBeforeCompile ? ob : null;
-  const ck = src.customProgramCacheKey, ownK = ck && ck !== THREE.Material.prototype.customProgramCacheKey ? ck : null;
-  m.onBeforeCompile = function (sh, r) {
-    if (own) own.call(this, sh, r);
-    sh.vertexShader = 'attribute vec2 aDs;\nvarying vec2 vDs;\n' + sh.vertexShader.replace('void main() {', 'void main() {\n  vDs = aDs;');
-    sh.fragmentShader = 'varying vec2 vDs;\n' + sh.fragmentShader.replace('vec3 totalDiffuse =',
-      'reflectedLight.directDiffuse *= vDs.x; reflectedLight.directSpecular *= vDs.x; reflectedLight.indirectDiffuse *= vDs.y; reflectedLight.indirectSpecular *= vDs.y;\n' +
-      '  #ifdef USE_CLEARCOAT\n  clearcoatSpecularDirect *= vDs.x; clearcoatSpecularIndirect *= vDs.y;\n  #endif\n' +
-      '  #ifdef USE_SHEEN\n  sheenSpecularDirect *= vDs.x; sheenSpecularIndirect *= vDs.y;\n  #endif\n  vec3 totalDiffuse =');
-  };
-  m.customProgramCacheKey = function () { return (ownK ? ownK.call(this) : own ? own.toString() : '') + '|ds1'; };
-  DS_MAT.set(src, m);
-  return m;
-}
-function desertDiffMat() {                                          // the troffer's glowing diffuser (no light: the light count stays fixed)
-  if (!DESERT.diffMat) {
-    DESERT.diffMat = new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.3, metalness: 0, emissive: new THREE.Color(CONFIG.look.troffer), emissiveIntensity: CONFIG.light.panelEmissive });
-    DESERT.diffMat.userData.keep = true;
-  }
-  return DESERT.diffMat;
-}
-function desertOutpostOpts() {                                     // the safe room's look (wall paint, lower band, floor), the kit's ceiling, concrete, steel, troffer
-  const M = KIT.mat, G = KIT.geo, pt = (GEN.paint && GEN.paint.safe) || {};
-  if (!M || !M.ceil || !M.door) return {};                          // the kit is not there yet: the module's plain fallback
-  if (M.housing) M.housing.userData.keep = true;
-  return {
-    mats: { wall: dsMat(pt.upper || M.wall), lower: dsMat(pt.lower || M.wall), floor: dsMat((GEN.floors && GEN.floors.safe) || M.floor), ceil: dsMat(M.ceil), ext: dsMat(M.concreteCol || M.wall), trim: dsMat(M.door) },
-    tile: { wall: CONFIG.tile.wall, lower: CONFIG.tile.wall, floor: CONFIG.tile.floor, ceil: CONFIG.tile.ceiling, ext: CONFIG.tile.wall, trim: CONFIG.tile.prop },
-    dado: CONFIG.gen.dado, door: CONFIG.door,
-    troffer: G && G.housing && G.diffuser && M.housing ? { housing: G.housing, hMat: M.housing, diffuser: G.diffuser, dMat: desertDiffMat() } : null
-  };
-}
-function desertLoad() {
-  if (!DESERT.on) return Promise.resolve(null);
-  if (DESERT.loading) return DESERT.loading;
-  desertSay('Desert: preparing the map…');
-  const dist = DESERT.loadDist = DESERT.dist;
-  DESERT.loading = (async () => {
-    try {
-      const mod = await import('./maps/desert/desert.js');
-      const D = await mod.createDesert(THREE, renderer, { lowMem: LITE.on || LOWMEM.on, headset: IS_HEADSET, msaa: !LITE.on, pads: desertPads(dist), corridor: DESERT_CORR,
-        outpost: desertOutpostOpts(), onStep: (st) => desertSay(st === 'cached' ? 'Desert: map ready (from the cache)' : 'Desert: baking the map (first time for this distance, ~10 s)…') });
-      DESERT.D = D;
-      D.group.position.copy(DESERT.pos); D.group.visible = false; scene.add(D.group); D.group.updateMatrixWorld(true);
-      // the sun and the sky for everything else (hands, guns, bodies), made once (a light added later would recompile every program)
-      const U = D.uniforms;
-      if (!DESERT.sun) {
-        DESERT.sun = new THREE.DirectionalLight(U.uSunCol.value.clone().multiplyScalar(1 / U.uSunCol.value.r), 0);
-        DESERT.hemi = new THREE.HemisphereLight(U.uSkyCol.value.clone(), U.uGndCol.value.clone(), 0);
-        scene.add(DESERT.sun, DESERT.sun.target, DESERT.hemi);
-      }
-      DESERT.sun.position.copy(D.sun).multiplyScalar(200).add(DESERT.pos); DESERT.sun.target.position.copy(DESERT.pos); DESERT.sun.target.updateMatrixWorld(true);
-      if (!DESERT.env) {                                            // reflections: the map's sky, once
-        try {
-          const sk = D.group.getObjectByName('desertSky'), S = new THREE.Scene(), m = new THREE.Mesh(sk.geometry, sk.material);
-          S.add(m); DESERT.env = pmrem.fromScene(S, 0, 0.1, 100).texture;
-        } catch (e) { DESERT.env = null; }
-      }
-      desertPhysics(D);
-      desertTables(D);
-      DESERT.ready = true;
-      desertSay(`Desert arena ready · ${dist} m between the buildings`);
-      if (!gameStarted) { D.group.visible = true; try { await tpreFinal(); } catch (e) { /* compiles when shown */ } finally { if (!DESERT.active) D.group.visible = false; } }   // the new lights: every program again, now (the map's own too: a hidden group is not compiled)
-      else { const v = D.group.visible; D.group.visible = true; try { if (renderer.extensions.has('KHR_parallel_shader_compile')) renderer.compileAsync(D.group, camera, scene).catch(() => {}); } catch (e) { /* when shown */ } finally { D.group.visible = v; } }
-      return D;
-    } catch (e) { console.warn('[desert] load failed', e); DESERT.err = e; desertSay('Desert: could not load (' + (e && e.message || e) + ')'); return null; }
-  })();
-  return DESERT.loading;
-}
-// physics: the heightfield, the boulders near the corridor, every wall / slab / step of both buildings; walk boxes for you
-function desertWalkBox(b, u, v, hu, hv, bot, top, lvTop) {
-  const Y = DESERT.pos.y + b.y;
-  return { x: DESERT.pos.x + b.x + b.c * u + b.s * v, z: DESERT.pos.z + b.z - b.s * u + b.c * v, c: b.c, s: b.s, hx: hu, hz: hv, top: Y + top, bot: Y + bot, lvTop: lvTop !== undefined ? Y + lvTop : undefined };
-}
-function desertCollider(desc, kind) { const c = world.createCollider(desc.setCollisionGroups(COLL.static), DESERT.body); colliderInfo.set(c.handle, { room: null, kind, desert: true }); DESERT.colH.push(c.handle); return c; }
-function desertPhysics(D) {
-  const B = D.bake, N = B.N, n1 = N - 1, Hc = new Float32Array(N * N);   // Rapier: rows along z, columns along x, column-major
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) Hc[j + i * N] = B.H[j * N + i];
-  DESERT.body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(DESERT.pos.x, DESERT.pos.y, DESERT.pos.z));
-  DESERT.hf = desertCollider(RAPIER.ColliderDesc.heightfield(n1, n1, Hc, { x: B.SIZE, y: 1, z: B.SIZE }).setFriction(0.8), 'concrete');
-  const p0 = D.pads[0] || { x: 0, z: 0 }, p1 = D.pads[1] || p0, sx = p1.x - p0.x, sz = p1.z - p0.z, sl = Math.max(1e-6, sx * sx + sz * sz);
-  const R = B.rocks;
-  for (let i = 0; i < R.length; i += 8) {                            // only the boulders within 60 m of the line between the buildings (rounds)
-    const sc = R[i + 3]; if (sc < 0.7) continue;
-    const t = clamp(((R[i] - p0.x) * sx + (R[i + 2] - p0.z) * sz) / sl, 0, 1), dx = p0.x + sx * t - R[i], dz = p0.z + sz * t - R[i + 2];
-    if (dx * dx + dz * dz > 3600) continue;
-    desertCollider(RAPIER.ColliderDesc.ball(sc * 0.78).setTranslation(R[i], R[i + 1] + sc * 0.05, R[i + 2]).setFriction(0.8), 'concrete');
-  }
-  DESERT.walk = [];
-  for (const b of D.buildings || []) {
-    const q = { x: 0, y: Math.sin(b.theta / 2), z: 0, w: Math.cos(b.theta / 2) };
-    for (const s of b.plan.S) {
-      if (!s.col) continue;
-      const cx = (s.x0 + s.x1) / 2, cy = (s.y0 + s.y1) / 2, cz = (s.z0 + s.z1) / 2;
-      desertCollider(RAPIER.ColliderDesc.cuboid((s.x1 - s.x0) / 2, (s.y1 - s.y0) / 2, (s.z1 - s.z0) / 2).setTranslation(b.x + b.c * cx + b.s * cz, b.y + cy, b.z - b.s * cx + b.c * cz).setRotation(q).setFriction(0.7), s.m === 's' ? 'metal' : 'concrete');
-    }
-    for (const w of b.plan.W) DESERT.walk.push(desertWalkBox(b, w.u, w.v, w.hu, w.hv, w.bot, w.top, w.lvTop));
-  }
-}
-// a field table in each building's front room (the kit's smoked oak and pressed steel, the outpost's light baked on them)
-function desertTables(D) {
-  DESERT.tables = [];
-  const M = KIT.mat, wood = dsMat(M.tableWood || M.wood), steel = dsMat(M.door);
-  if (!wood || !steel) return;
-  for (const b of D.buildings || []) {
-    const T = b.spot.table, F0 = b.F0, mk = (parts, mat) => {
-      const g = mergeGeometries(parts); parts.forEach((p) => p.dispose());
-      const pos = g.attributes.position, nor = g.attributes.normal, n = pos.count, ds = new Float32Array(n * 2), col = new Float32Array(n * 3).fill(1);
-      for (let i = 0; i < n; i++) {
-        const u = pos.getX(i), y = pos.getY(i), v = pos.getZ(i), L = b.lightAt(u, y, v, nor.getX(i), nor.getY(i), nor.getZ(i));
-        ds[i * 2] = L[0]; ds[i * 2 + 1] = L[1];
-        pos.setXYZ(i, b.x + b.c * u + b.s * v, b.y + y, b.z - b.s * u + b.c * v);
-        const nx = nor.getX(i), nz = nor.getZ(i); nor.setXYZ(i, b.c * nx + b.s * nz, nor.getY(i), -b.s * nx + b.c * nz);
-      }
-      g.setAttribute('aDs', new THREE.BufferAttribute(ds, 2)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      g.computeBoundingSphere(); g.computeBoundingBox();
-      const m = new THREE.Mesh(g, mat); m.renderOrder = -5; m.castShadow = m.receiveShadow = false; m.name = `desertTable${b.k}`; D.group.add(m);
-    };
-    const top = new THREE.BoxGeometry(T.hu * 2, 0.05, T.hv * 2); top.translate(T.u, F0 + 0.86, T.v); scaleUV(top, 1.6, 1.6);
-    const legs = []; for (const du of [-T.hu + 0.07, T.hu - 0.07]) for (const dv of [-T.hv + 0.1, T.hv - 0.1]) legs.push(new THREE.BoxGeometry(0.05, 0.835, 0.05).translate(T.u + du, F0 + 0.4175, T.v + dv));
-    mk([top], wood); mk(legs, steel);
-    const tu = T.u, tv = T.v;
-    desertCollider(RAPIER.ColliderDesc.cuboid(T.hu, 0.025, T.hv).setTranslation(b.x + b.c * tu + b.s * tv, b.y + F0 + 0.86, b.z - b.s * tu + b.c * tv).setRotation({ x: 0, y: Math.sin(b.theta / 2), z: 0, w: Math.cos(b.theta / 2) }), 'wood');
-    if (DESERT.walk) DESERT.walk.push(desertWalkBox(b, tu, tv, T.hu + 0.04, T.hv + 0.04, F0, F0 + 0.9));
-    DESERT.tables.push(b.k);
-  }
-}
-// leave the map (a distance change, or the title going back to the CQC loop): the lights stay (the light count is fixed)
-function desertDrop() {
-  const D = DESERT.D;
-  DESERT.D = null; DESERT.loading = null; DESERT.ready = false; DESERT.walk = null; DESERT.tables = [];
-  if (DESERT.body) { try { world.removeRigidBody(DESERT.body); } catch (e) { /* gone */ } DESERT.body = null; }
-  for (const h of DESERT.colH) colliderInfo.delete(h);
-  DESERT.colH.length = 0;
-  if (D) { scene.remove(D.group); try { D.dispose(); } catch (e) { /* gone */ } }
-  if (DESERT.active) rebuildWalk();
-}
-function desertUnload() {                                           // the title: back to the CQC loop before Start
-  if (gameStarted || !DESERT.D) return;
-  desertDrop();
-  if (DESERT.sun) { scene.remove(DESERT.sun, DESERT.sun.target, DESERT.hemi); DESERT.sun = DESERT.hemi = null; }
-}
-// the distance between the two buildings (m): the map is baked again for it (cached) and rebuilt; resolves when it is ready again.
-// Before Start, or between matches: you are put back in your building (DESERT.side) when it was already up.
-function desertSetDist(d) {
-  d = desertDistNorm(d);
-  try { localStorage.setItem('cqc.desertDist.v1', String(d)); } catch (e) { /* this visit only */ }
-  DESERT.dist = d; desertDistUi();
-  if (!DESERT.D && !DESERT.loading) return (DESERT.want || desertWanted()) ? desertLoad() : Promise.resolve(null);
-  DESERT.swap = (DESERT.swap || Promise.resolve()).then(() => desertSwapTo(d)).catch((e) => { console.warn('[desert] distance change failed', e); return null; });
-  return DESERT.swap.then(desertSwapTail);
-}
-async function desertSwapTail() { let t; do { t = DESERT.swap; await t; } while (t !== DESERT.swap); return DESERT.D; }
-async function desertSwapTo(d) {
-  if (DESERT.loading) { try { await DESERT.loading; } catch (e) { /* the reload below */ } }
-  if (DESERT.dist !== d) return null;                               // another distance chosen meanwhile: its own job loads it
-  if (DESERT.D && DESERT.loadDist === d) return DESERT.D;
-  const was = DESERT.active;
-  desertDrop();
-  const D = await desertLoad();
-  if (D && was && DESERT.active) { D.group.visible = true; rebuildWalk(); desertTable(); desertSpawn(DESERT.side); }
-  return D;
-}
-function desertTick() {                                             // from tick: enter once ready, then the terrain's view
-  if (!DESERT.want) return;
-  if (!DESERT.active) { if (DESERT.ready) desertEnter(); return; }
-  desertView(renderer.xr.isPresenting ? renderer.xr.getCamera() : camera);
-}
-function desertView(cam) { if (DESERT.D) { try { DESERT.D.update(cam); } catch (e) { /* next frame */ } } }
-function desertEnter() {
-  const D = DESERT.D; if (!D) return;
-  DESERT.active = true; D.group.visible = true;
-  DESERT.sun.intensity = D.uniforms.uSunCol.value.r * Math.PI * 0.95; DESERT.hemi.intensity = Math.PI * 0.9;
-  if (DESERT.env) { scene.environment = DESERT.env; scene.environmentIntensity = 0.55; }
-  camera.far = 13000; camera.updateProjectionMatrix();
-  desertHideRooms();
-  rebuildWalk();
-  desertTable();
-  desertSpawn(DESERT.side);
-  if (!renderer.xr.isPresenting) toast(`Desert arena: the other building is ${DESERT.dist} m out. Shoot from the windows`);
-  else vrNote('Desert arena');
-}
-function desertHideRooms() {
-  for (const r of roomsArr()) { if (r.group.visible) r.group.visible = false; r.visible = false; }
-  if (typeof doors !== 'undefined') for (const d of doors) if (d && d.group && d.group.visible) d.group.visible = false;
-}
-function desertPad(k) { const P = DESERT.D.pads[k] || { x: 0, z: 0 }; return P; }
-function desertBld(side) { const bs = DESERT.D && DESERT.D.buildings; return bs && bs.length ? bs[side === 1 ? 1 : 0] || bs[0] : null; }
-const _dsM = new THREE.Vector2(), _dsL = new THREE.Vector2();
-// you, inside building `side`, in its front room behind the table, facing the other building
-function desertSpawn(side = DESERT.side) {
-  const D = DESERT.D; if (!D) return;
-  const b = desertBld(side);
-  let sx, sz, yaw, fy;
-  if (b) { DESERT.inB = b.k; b.toMap(b.spot.spawn.u, b.spot.spawn.v, _dsM); sx = _dsM.x; sz = _dsM.y; yaw = b.yaw; fy = b.y + b.F0; }
-  else {
-    const A = desertPad(side === 1 ? 1 : 0), Bp = desertPad(side === 1 ? 0 : 1), dx = Bp.x - A.x, dz = Bp.z - A.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L;
-    sx = A.x - ux * 1.2; sz = A.z - uz * 1.2; yaw = Math.atan2(-ux, -uz); fy = D.heightAt(sx, sz);
-  }
-  for (const h of [deskHand, ...vrHands]) if (h && h.prop && !gunOf(h)) release(h, new THREE.Vector3());
-  stance.crouchOn = false; xrState.crouchOn = false; xrState.crouchCur = 0;
-  level.floor = DESERT.pos.y + fy; level.flat = true;
-  applyHeight(); rig.updateMatrixWorld(true);
-  if (renderer.xr.isPresenting) rotateRigAroundHead(yaw - yawOf(camera)); else { look.yaw = yaw; look.pitch = 0; applyLook(); }
-  rig.updateMatrixWorld(true); headWorld(_pr.h);
-  rig.position.x += DESERT.pos.x + sx - _pr.h.x; rig.position.z += DESERT.pos.z + sz - _pr.h.z; rig.updateMatrixWorld(true);
-  _vel.set(0, 0, 0); playerState.hasPrev = false;
-}
-function desertHas(t) {                                           // a point on the desert map (while you are out there)
-  try { return !!(DESERT.active && Math.abs(t.x - DESERT.pos.x) < 1200 && Math.abs(t.z - DESERT.pos.z) < 1200 && t.y > DESERT.pos.y - 200 && t.y < DESERT.pos.y + 800); } catch (e) { return false; }
-}
-function desertRebuilding() { try { return !!(DESERT.want && DESERT.ready === false && gameStarted); } catch (e) { return false; } }
-function desertRespawn() {
-  desertSpawn(DESERT.side); desertTable();
-  playerState.dead = false; playerState.hp = CONFIG.enemy.playerHealth; playerState.hurt = 0; xrState.crouchOn = false;
-  hpUi(); if (!(typeof VS !== 'undefined' && (VS.on || VS.desert))) loopPlayerDown();   // versus: the match counts it, not the CQC run
-}
-// the five locker guns, on the table of your building (DESERT.side; kinematic, like the locker). Fresh guns of the map's own
-// (the locker's stay in the CQC safe room); a gun you carry is left with you
-const _dsQ = new THREE.Quaternion(), _dsE = new THREE.Euler(), _dsV = new THREE.Vector3();
-function desertTable() {
-  const D = DESERT.D; if (!D) return;
-  const b = desertBld(DESERT.side); if (!b) return;
-  const T = b.spot.table, yaw = b.yaw;
-  const types = ['awp', 'm4a1s', 'akmn', 'g17', 'm1911'], G = DESERT.guns || (DESERT.guns = {});
-  types.forEach((t, k) => {
-    let q = G[t];
-    if (q && (q.removing || !q.inWorld)) q = G[t] = null;
-    if (q && ((q.holders && q.holders.length) || q.item.slot || q.item.slung)) return;   // carried: leave it with you
-    if (!q) { try { q = G[t] = createGun(t); } catch (e) { console.warn('[desert] gun', t, e); return; } }
-    b.toMap(T.u, T.v - 0.72 + k * 0.36, _dsM);                       // across the table top, muzzles toward the other building
-    _dsV.set(DESERT.pos.x + _dsM.x, DESERT.pos.y + b.y + b.F0 + 0.92, DESERT.pos.z + _dsM.y);
-    itemToWorld(q, _dsV, _dsQ.setFromEuler(_dsE.set(0, yaw, Math.PI / 2, 'YXZ')));
-    setKinematic(q);
-  });
-}
-// your feet: the floor of your building under your head (the stair from its plan), and your head kept inside its walls
-// (the walk boxes stop you walking out; this stops a real step in the headset). The terrain only with no building.
-function desertFloor() {
-  const D = DESERT.D; if (!D) return;
-  headWorld(_fl);
-  const mx = _fl.x - DESERT.pos.x, mz = _fl.z - DESERT.pos.z, b = desertBld(DESERT.inB);
-  let y;
-  if (b) {
-    b.toLocal(mx, mz, _dsL);
-    const r = CONFIG.player.radius, lu = b.inU - r, lv = b.inV - r, u = clamp(_dsL.x, -lu, lu), v = clamp(_dsL.y, -lv, lv);
-    if (u !== _dsL.x || v !== _dsL.y) { b.toMap(u, v, _dsM); rig.position.x += _dsM.x - mx; rig.position.z += _dsM.y - mz; rig.updateMatrixWorld(true); }
-    y = DESERT.pos.y + b.y + b.floorAt(u, v, level.floor - DESERT.pos.y - b.y);
-  } else {
-    const lim = 990;                                                 // no building: the arena's edge (the hills)
-    let lx = mx, lz = mz;
-    if (Math.abs(lx) > lim || Math.abs(lz) > lim) { rig.position.x -= lx - clamp(lx, -lim, lim); rig.position.z -= lz - clamp(lz, -lim, lim); lx = clamp(lx, -lim, lim); lz = clamp(lz, -lim, lim); rig.updateMatrixWorld(true); }
-    y = DESERT.pos.y + D.heightAt(lx, lz);
-  }
-  level.flat = true;
-  if (Math.abs(y - level.floor) > 1e-5) { level.floor = y; applyHeight(); rig.updateMatrixWorld(true); }
-}
-// the map's choice on the title (and a load as soon as it is picked), the distance row under it
-function desertDistUi() {
-  const row = document.getElementById('distRow'); if (!row) return;
-  for (const b of row.querySelectorAll('[data-tdist]')) b.setAttribute('aria-pressed', String(+b.dataset.tdist === DESERT.dist));
-}
-function desertMapUi() {
-  const row = document.getElementById('mapRow'), drow = document.getElementById('distRow'); if (!row) return;
-  if (!DESERT.on) { row.hidden = true; if (drow) drow.hidden = true; return; }
-  row.hidden = false;
-  const set = (m) => {
-    try { localStorage.setItem('cqc.map.v1', m); } catch (e) { /* this visit only */ }
-    for (const b of row.querySelectorAll('[data-tmap]')) b.setAttribute('aria-pressed', String(b.dataset.tmap === m));
-    if (drow) drow.hidden = m !== 'desert';
-    if (m === 'desert') desertLoad(); else { desertUnload(); desertSay(''); }
-  };
-  const cur = desertWanted() ? 'desert' : 'cqc';
-  for (const b of row.querySelectorAll('[data-tmap]')) { b.setAttribute('aria-pressed', String(b.dataset.tmap === cur)); b.addEventListener('click', () => set(b.dataset.tmap)); }
-  if (drow) {
-    drow.hidden = cur !== 'desert';
-    for (const b of drow.querySelectorAll('[data-tdist]')) b.addEventListener('click', () => { if (!gameStarted || !DESERT.active) desertSetDist(+b.dataset.tdist); });
-    desertDistUi();
-  }
-}
 function startGame(mode) {
   if (gameStarted) return;
   if (LITE.xbox && mode !== 'vr' && !XBW.done) {
@@ -56921,7 +56462,6 @@ function startGame(mode) {
     return;
   }
   gameStarted = true;
-  DESERT.want = desertWanted(); if (DESERT.want) desertLoad();      // DESERT ARENA: entered as soon as it is ready (desertTick)
   try { const mp = window.CQC_MP ? window.CQC_MP() : null; if (mp && (mp.sel === 'host' || mp.sel === 'join' || mp.sel === 'quick') && NET.on && NET.voice && MIC.mode !== 'off') netVoiceMic(true); } catch (e) { /* no mic */ }   // MIC: asked inside the Start press
   if (mode !== 'vr') setTimeout(pcWarm, 3000);                   // PERF pass 3: the arms view's shaders in the background
   setTimeout(netTitleBegin, 1200);                   // multiplayer chosen on the title (Host / Join)
@@ -57510,7 +57050,6 @@ function tick(timeMs) {
   if (LITE.xbox || XBDIAG.on) window.CQCXbox.frame(dt, performance.now() / 1000, renderer.xr.isPresenting);   // Xbox mode: render scale controller (+ the optional overlay)
   profMark('shadows');
   stillsTick(performance.now() / 1000);   // step 42: a body cam still, before this frame's own render
-  desertTick();          // DESERT ARENA: entered once ready; the terrain's detail for this frame's view
   scopeTick(dt);         // step 74: the view through the AWP scope
   bzApply(dt);           // bench zoom (computer): the view closes in on the gun in the vise
   wzApply(dt);           // workshop zoom (computer): the view narrows on the GUNSMITH screen
@@ -59614,10 +59153,9 @@ function scopeTick(dt) {
     renderer.xr.enabled = false;
     if (!pipWarm(S.rt, SCOPE.cam)) return;                             // its shaders for this target are still compiling in the background
     renderer.setRenderTarget(S.rt);
-    if (DESERT.active) desertView(SCOPE.cam);                          // DESERT ARENA: the terrain's detail for the scope's own view
     renderer.render(scene, SCOPE.cam);                                 // (autoClear: render clears colour, depth and stencil itself)
   } catch (e) { console.warn('step 74: scope view failed', e); }
-  finally { renderer.setRenderTarget(prevRT); renderer.xr.enabled = xrOn; lens.visible = true; if (DESERT.active) desertView(renderer.xr.isPresenting ? renderer.xr.getCamera() : camera); }
+  finally { renderer.setRenderTarget(prevRT); renderer.xr.enabled = xrOn; lens.visible = true; }
 }
 function scopeZoom(k) {
   const S = SCOPE.gun && SCOPE.gun.parts.scope;
@@ -60353,7 +59891,6 @@ function swPrecache(extra) {
     if (LITE.xbox && VM.on) setTimeout(() => { try { vmSetup(); for (const k of new Set(Object.values(VM.byType))) vmLoad(k).catch(() => { /* when needed */ }); } catch (e) { /* when needed */ } }, 300);
     swPrecache();
     setTimeout(titlePreload, 500);                 // TITLE PRELOAD: the rest of the first-use work while the title waits
-    desertMapUi();                                 // DESERT ARENA: the map row on the title
     setLoad('Ready', 1);                           // step 39: show 100% for a moment, then the loader goes
     BOOT.done = true; bootSave('ready', 100); bootNote();   // step 40: this start finished; say so if the last one did not
     setTimeout(() => { ui.loader.hidden = true; ui.loader.style.display = 'none'; }, 400);
@@ -60367,7 +59904,7 @@ function swPrecache(extra) {
 })();
 
 /* Studio build: a read-only handle for tests and tooling, only with ?dev in the address. */
-if (/[?&]dev\b/.test(QS)) window.__cqcDev = { DESERT, desertLoad, desertSpawn, TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmMirSync, vmHideGun, vmWait, DOWNED, downedOn, enemyDown, downedUpdate, downedApply, downedNext, limpStart, downedAway, downedSnap, downedSave, downedRestore, downedGoal, downedStep, downedMark, downedSmear, downedPrint, downedLife, RAG_SETTLE_LIMP, UF_ON, GLASS_Q, WET_ON, UF, underfoot, ufBrass, ufKick, ufHis, ufHisPlay, ufGlassAt, ufGlassOn, glassCrunch, glassFloor, glassCanvas, bloodWet, wetSlap, wetPeel, FLOOR_WEAR, floorWearShade, floorWearAttr, floorWearInject, SPLASH, wearWetAt, splashWetAt, splashSnd, splashPrint, splashFoot, splashStep, splashHis, splashShot, splashTick, WALL_WEAR, wallWearShade, wallWearRoom, wallWearAttr, wallWearInject, EYE, eyeLight, eyeAdaptPre, eyeAdaptPost, PROP_WEAR, PW97_KINDS, propWearShade, propWearTag, propWearSync, propWearApply, propWearInject, wbRestock, GL, glBounds, glFit, gunLockerSpawn, gunLockerRestock, safeRestock, wbSpawn, wbFreeze, weaponsEnterRoom, enemyDropType, enemyDropGun, removeProp, itemToWorld, HREC, HREC_SET, HREC_FAM, HREC_LVL, SUP_VAR, baked, gunSfx, hrecPlay, hrecPick, hrecAny, clothRec, pickSfx, PICK_REC, CLOTH_REC, supPlay, supShot, enemyReloadSfx, enemyReloadTick, playBuy, PIST_RATE, PIST_LS, HREC_ALT, DRY_REC, DRY_RESET_REC, MDROP_REC, BTN_REC, BTN_KIND, HREC_SFX, dryFireSfx, dryResetSfx, btnSfx, selSfx, hrecSfx, IMPREC, IMPR, impactSound, impactFx, impactBody, impRecSet, impRecOn, penSound, AMB_BED, ambBedTick, ambBedTarget, ambBedVent, SPAT, WORKSHOP, WALLET, LEVEL, LEVEL_UNLOCK, LEVEL_RANKS, levelOf, levelRank, xpAdd, xpKill, XPPOP, finishLocked, WS_ITEMS, WS_GUNS, walletEarn, walletSpend, wsSelect, wsCat, wsBuySupply, wsBuyItem, wsFit, wsStats, wsRestock, wsPress, wsDraw, wsUpdate, termDeskPress, refillInventory, vmhFit, vmhContacts, vmhGunSurface, vmhSd, vmhShrink, VMH_FIT, VMH_FIT98, HANDLOOK, HAND_DATA, holdPose, GC_WRAP, vmhSurface, attKey, ATT_HOLD, ATT_C0, ATT_POSE, HOLD, wbMakeAtt, itemContact, holdTest: (i, p) => {   // step 98 test: hand i drawn round held prop p (hand root at P, the part at its hold), fingers settled at once
+if (/[?&]dev\b/.test(QS)) window.__cqcDev = { TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmMirSync, vmHideGun, vmWait, DOWNED, downedOn, enemyDown, downedUpdate, downedApply, downedNext, limpStart, downedAway, downedSnap, downedSave, downedRestore, downedGoal, downedStep, downedMark, downedSmear, downedPrint, downedLife, RAG_SETTLE_LIMP, UF_ON, GLASS_Q, WET_ON, UF, underfoot, ufBrass, ufKick, ufHis, ufHisPlay, ufGlassAt, ufGlassOn, glassCrunch, glassFloor, glassCanvas, bloodWet, wetSlap, wetPeel, FLOOR_WEAR, floorWearShade, floorWearAttr, floorWearInject, SPLASH, wearWetAt, splashWetAt, splashSnd, splashPrint, splashFoot, splashStep, splashHis, splashShot, splashTick, WALL_WEAR, wallWearShade, wallWearRoom, wallWearAttr, wallWearInject, EYE, eyeLight, eyeAdaptPre, eyeAdaptPost, PROP_WEAR, PW97_KINDS, propWearShade, propWearTag, propWearSync, propWearApply, propWearInject, wbRestock, GL, glBounds, glFit, gunLockerSpawn, gunLockerRestock, safeRestock, wbSpawn, wbFreeze, weaponsEnterRoom, enemyDropType, enemyDropGun, removeProp, itemToWorld, HREC, HREC_SET, HREC_FAM, HREC_LVL, SUP_VAR, baked, gunSfx, hrecPlay, hrecPick, hrecAny, clothRec, pickSfx, PICK_REC, CLOTH_REC, supPlay, supShot, enemyReloadSfx, enemyReloadTick, playBuy, PIST_RATE, PIST_LS, HREC_ALT, DRY_REC, DRY_RESET_REC, MDROP_REC, BTN_REC, BTN_KIND, HREC_SFX, dryFireSfx, dryResetSfx, btnSfx, selSfx, hrecSfx, IMPREC, IMPR, impactSound, impactFx, impactBody, impRecSet, impRecOn, penSound, AMB_BED, ambBedTick, ambBedTarget, ambBedVent, SPAT, WORKSHOP, WALLET, LEVEL, LEVEL_UNLOCK, LEVEL_RANKS, levelOf, levelRank, xpAdd, xpKill, XPPOP, finishLocked, WS_ITEMS, WS_GUNS, walletEarn, walletSpend, wsSelect, wsCat, wsBuySupply, wsBuyItem, wsFit, wsStats, wsRestock, wsPress, wsDraw, wsUpdate, termDeskPress, refillInventory, vmhFit, vmhContacts, vmhGunSurface, vmhSd, vmhShrink, VMH_FIT, VMH_FIT98, HANDLOOK, HAND_DATA, holdPose, GC_WRAP, vmhSurface, attKey, ATT_HOLD, ATT_C0, ATT_POSE, HOLD, wbMakeAtt, itemContact, holdTest: (i, p) => {   // step 98 test: hand i drawn round held prop p (hand root at P, the part at its hold), fingers settled at once
     const h = HANDS.list[i], it = p.item, one = new THREE.Vector3(1, 1, 1), P = new THREE.Vector3(0, 1.2, 0), Q = new THREE.Quaternion();
     it.blend = 0; if (it.kind === 'att') attHandPose(h, it); else { poseFromGrip(h, h.grips.pistol); setFinger(h, 1, h.grips.pistol.p.middle); }
     const hp = holdPose(it), M = new THREE.Matrix4().compose(P, Q, one).multiply(h.grips.pistol.m.clone().invert()).multiply(new THREE.Matrix4().compose(hp.p, hp.q, one));
@@ -60377,7 +59914,6 @@ if (/[?&]dev\b/.test(QS)) window.__cqcDev = { DESERT, desertLoad, desertSpawn, T
     writeBones(h); h.root.matrix.compose(P, Q, one); h.root.matrixWorldNeedsUpdate = true; h.root.visible = true; h.root.updateMatrixWorld(true);
     return !!h.gcLim;
   } };
-if (window.__cqcDev) Object.assign(window.__cqcDev, { desertSetDist, desertRespawn, desertTable, desertFloor, desertBld, desertDrop, DESERT_DISTS, dsMat });   // DESERT ARENA buildings
 if (window.__cqcDev) Object.assign(window.__cqcDev, { SBL, sbAt, sbFlat, sbPool, sbSpill, fxFloorY, updateBloodPools, stairFloor });   // STAIR BLOOD
 if (window.__cqcDev) Object.assign(window.__cqcDev, { bodyPre, bodyArms, rigTick, comfort, VIEW_FIT, viewFitStep, fovFor, TERM, termDraw, updateDeskGunInput });   // body position / field of view checks
 if (window.__cqcDev) Object.assign(window.__cqcDev, { G17M, G17L, g17MagKit, g17MagModel, g17MagRounds, g17RoundY, g17RoundZ, g17StockLight, SUP_TIP, supTip, wbSupSnap, wbMakeAtt, wbFreeze, createMag, updateMagVisual, seatMag, LIGHT_LENS, LIGHT_BUTTONS, LASER_SW, nearLightSwitch, updateLightMount, emittingGun, gunSwitch, EXTG });   // step 98
@@ -61352,7 +60888,7 @@ function akmPipTick() {
   lens.getWorldQuaternion(P.cam.quaternion); P.cam.updateMatrixWorld(true);
   const prevRT = renderer.getRenderTarget(), xrOn = renderer.xr.enabled;
   lens.visible = false;
-  try { renderer.xr.enabled = false; if (!pipWarm(P.rt, P.cam)) return; renderer.setRenderTarget(P.rt); if (DESERT.active) desertView(P.cam); renderer.render(scene, P.cam); if (DESERT.active) desertView(renderer.xr.isPresenting ? renderer.xr.getCamera() : camera); }   // (autoClear clears); DESERT ARENA: the terrain for the 2x's view
+  try { renderer.xr.enabled = false; if (!pipWarm(P.rt, P.cam)) return; renderer.setRenderTarget(P.rt); renderer.render(scene, P.cam); }   // (autoClear clears)
   catch (e) { console.warn('step 102: 2x view failed', e); }
   finally { renderer.setRenderTarget(prevRT); renderer.xr.enabled = xrOn; lens.visible = true; }
 }
@@ -67286,7 +66822,7 @@ function emoPsMe(M, dt, stop) {
     const G = p.root.position;
     if (Math.hypot(G.x - T.P.x, G.z - T.P.z) > T.reach || G.y > level.floor + 0.3) { emoBanner('Missed it: the gun is on the floor'); return; }
     let d = T.ahead; T.T.copy(G).addScaledVector(T.F, T.ahead);    // straight ahead, or to his feet
-    if (NET.on && netLive() && netBodyAt(T.V) && (NET.remRoom === stream.current || (NET.remRoom && NET.remRoom === dnetCur()))) {   // DESERT VERSUS: the desert's frame
+    if (NET.on && netLive() && netBodyAt(T.V) && NET.remRoom === stream.current) {
       const dd = Math.hypot(T.V.x - G.x, T.V.z - G.z);
       if (dd > 0.6 && dd < T.range) { T.T.copy(T.V); d = dd - T.stopShort; }
     }
@@ -69257,7 +68793,6 @@ function clTermPage(W) {
 function clFirst(t0 = performance.now()) {
   if (!CL.on || !WORKSHOP.on || CL.seen || CL.open) return;
   if (typeof NET !== 'undefined' && NET.st !== 'off') return;
-  if (DESERT.want) return;                                           // DESERT ARENA: its own table guns (the picker and its preview renders are the CQC loop's)
   const ready = stream.current && stream.current.kind === 'safe' && props.some((q) => q.item && q.item.kind === 'gun' && q.item.type === 'm4a1s');
   if (!ready) { if (performance.now() - t0 < 25000) setTimeout(() => clFirst(t0), 700); return; }
   if (renderer.xr.isPresenting) { CL.seen = true; clSave(); }
