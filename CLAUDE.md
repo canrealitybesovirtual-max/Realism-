@@ -3025,3 +3025,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Removed: step 122 (bodyWearShader, BWEAR, damp hems / boots, ?bodywear, its OPTIONS row and Lite flag).
 - Checked: module parse, eslint no-undef unchanged; headless (?dev&lite=on&lowmem=on): built with no errors, renders from the front, side, back and a first-person look down. Not checked in a headset (the plate carrier's top edge in view when looking down, holster / pouch reach past it).
 - Plate carrier left off the player body (looking down its top edge filled the view and hid the belt pouches).
+
+## CQC: legal acknowledgement before playing (update 2.26)
+- From the user's document: a full-screen overlay (#legal, z 60, over the title) on first load and whenever its version (LEGAL_VERSION '1.0') changes. Page 1: EULA (Part A) + Privacy Policy (Part B) with 3 boxes (18+, EULA, privacy); NEXT enables only with all three ticked. Page 2: Health, Safety & Accessibility warnings (Part C) with 4 boxes; I ACCEPT — ENTER enables only with all four; BACK and I DO NOT ACCEPT — EXIT (shows a message, nothing else). Boxes never preselected.
+- Accept writes localStorage cqc.legal.v1 { policyVersion, accepted, acceptedAt, deviceId, userAgent, acknowledgedIds } and hides it for good; startGame refuses (and shows it again) without it (window.CQC_LEGAL). Classic script, ES2019 (Xbox).
+- Placeholders still to fill before release: [STUDIO / COMPANY NAME], [STUDIO NAME], [LEGAL EMAIL], [DMCA EMAIL], [PRIVACY EMAIL], [ACCESSIBILITY EMAIL], [POSTAL ADDRESS], [COUNTY/STATE], [XX] months. No server logging (no backend); the record is on the device only. The doc's "Do Not Sell" link was left out (no URL yet).
+- Test tools (autorun.js, profile.js) open the page with ?legal=skip.

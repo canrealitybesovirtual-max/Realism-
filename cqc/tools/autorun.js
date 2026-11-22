@@ -291,7 +291,7 @@ function installBot(cfg) {
   const cleanup = () => { try { srv.kill(); } catch (e) { /* gone */ } };
   process.on('exit', cleanup);
   await new Promise((r) => setTimeout(r, 800));
-  const url = `http://127.0.0.1:${port}/cqc/index.html?dev&lite=on&lowmem=on${EXTRA}`;
+  const url = `http://127.0.0.1:${port}/cqc/index.html?dev&legal=skip&lite=on&lowmem=on${EXTRA}`;
   const errs = { page: [], console: [], http: [] };
   const browser = await chromium.launch({ headless: !arg('show', false), args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
   const ctx = await browser.newContext({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });

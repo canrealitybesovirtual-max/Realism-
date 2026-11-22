@@ -101,7 +101,7 @@ function pageSetup() {
   const cleanup = () => { try { srv.kill(); } catch (e) { /* gone */ } };
   process.on('exit', cleanup);
   await sleep(800);
-  const url = `http://127.0.0.1:${port}/cqc/${arg('page', 'index.html')}?dev${QFLAGS}${arg('x', '') || ''}`;
+  const url = `http://127.0.0.1:${port}/cqc/${arg('page', 'index.html')}?dev&legal=skip${QFLAGS}${arg('x', '') || ''}`;
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--enable-precise-memory-info'] });
   const ctx = await browser.newContext({ viewport: { width: SIZE[0], height: SIZE[1] }, deviceScaleFactor: 1, serviceWorkers: 'block' });   // every byte from the server (a cached run would hide the download)
