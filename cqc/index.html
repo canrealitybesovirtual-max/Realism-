@@ -10026,6 +10026,7 @@ function removeProp(p) {
   world.removeRigidBody(p.body);
   if (p.extra) for (const c of p.extra) propByCollider.delete(c.handle);      // step 6: table legs
   if (p.decals) { for (const L of Object.values(p.decals)) L.im.dispose(); p.decals = null; }
+  if (p.ownGeo) { for (const g of p.ownGeo) DISPOSE_Q.push(g); p.ownGeo = null; }   // its own geometry (loose / woken cardboard boxes), freed a few per frame
   if (p.root.parent) p.root.parent.remove(p.root);
   if (p.item) updateLightMount();      // never take the flashlight out of the scene with a gun
   propByCollider.delete(p.collider.handle);
@@ -11488,7 +11489,7 @@ function panelAtlasMat() {
   const hd = h.getImageData(0, 0, W, H).data, nd = new ImageData(W, H), N = nd.data, st = 3.2 * k;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = (y * W + x) * 4, l = hd[(y * W + Math.max(0, x - 1)) * 4], r = hd[(y * W + Math.min(W - 1, x + 1)) * 4], u = hd[(Math.max(0, y - 1) * W + x) * 4], d = hd[(Math.min(H - 1, y + 1) * W + x) * 4];
-    let nx = (l - r) / 255 * st, ny = (d - u) / 255 * st; const inv = 1 / Math.hypot(nx, ny, 1);
+    let nx = (l - r) / 255 * st, ny = (d - u) / 255 * st; const inv = 1 / Math.sqrt(nx * nx + ny * ny + 1);   // the bytes Math.hypot gave, for every possible (l - r, d - u) (checked)
     N[i] = (nx * inv * 0.5 + 0.5) * 255; N[i + 1] = (ny * inv * 0.5 + 0.5) * 255; N[i + 2] = (inv * 0.5 + 0.5) * 255; N[i + 3] = 255; }
   h.putImageData(nd, 0, 0);
   const map = new THREE.CanvasTexture(C); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = maxAniso;
@@ -11715,11 +11716,12 @@ function shelfWake(room, b, imp, P) {
   }
   S.mesh.setMatrixAt(b.i, SHELF.zero); S.tape.setMatrixAt(b.i, SHELF.zero);
   S.mesh.instanceMatrix.needsUpdate = true; S.tape.instanceMatrix.needsUpdate = true;
-  const M = KIT.mat, root = kitGroup(mesh(toneWood(cardUV(lbox(b.d, b.h, b.w, 0.004), b.seed), b.tone), M.cardboard),
-    b.tape ? mesh(placed(fbox(b.d + 0.002, 0.002, 0.048), 0, b.h / 2 + 0.001, 0), M.tape, false) : null);
+  const M = KIT.mat, bG = toneWood(cardUV(lbox(b.d, b.h, b.w, 0.004), b.seed), b.tone), tG = b.tape ? placed(fbox(b.d + 0.002, 0.002, 0.048), 0, b.h / 2 + 0.001, 0) : null;
+  const root = kitGroup(mesh(bG, M.cardboard), tG ? mesh(tG, M.tape, false) : null);
   const prop = addProp(root, { name: 'cardboard box', mass: Math.max(0.5, b.d * b.h * b.w * SHELF.dens), half: [b.d / 2 - 0.003, b.h / 2 - 0.003, b.w / 2 - 0.003], friction: 0.7, restitution: 0.04,   // 3 mm in: neighbours that touch never pop each other up
     pos: [rWX(room, b.x), room.origin.y + b.y + 0.002, rWZ(room, b.z)], rot: new THREE.Euler(0, b.a + rYaw(room), 0) });
   prop.spawnRoom = room; prop.sbox = b; prop.sboxT = 3;
+  prop.ownGeo = tG ? [bG, tG] : [bG];                               // its own geometry: freed with the prop (removeProp)
   prop.brk = { hp: 2.4, fx: 'wood', flaps: b.d * b.w > 0.11 ? 3 : 2 };
   if (imp && P) prop.body.applyImpulseAtPoint(imp, P, true);
   SHELF.live.push(prop);
@@ -11788,7 +11790,8 @@ function spawnProp(room, s) {
   const def = KIT.props[s.type], o = room.origin;
   const root = def.proto.clone();
   if (OFFR.on && s.type === 'chair') chairPick(root, room, s);   // office realism: chair variants
-  if (CARD.on && s.type === 'box') { const sd = cardSeed(room.slot, Math.round(s.x * 37 + s.z * 101)); for (const c of root.children) if (c.material === KIT.mat.cardboard) c.geometry = cardUV(c.geometry.clone(), sd); }   // CARDBOARD ATLAS: each loose box its own faces
+  let ownGeo = null;
+  if (CARD.on && s.type === 'box') { const sd = cardSeed(room.slot, Math.round(s.x * 37 + s.z * 101)); for (const c of root.children) if (c.material === KIT.mat.cardboard) { c.geometry = cardUV(c.geometry.clone(), sd); (ownGeo || (ownGeo = [])).push(c.geometry); } }   // CARDBOARD ATLAS: each loose box its own faces (freed with the prop)
   for (const c of root.children) freezeStatic(c);       // parts never move inside a prop; only the root does
   const prop = addProp(root, {
     name: def.name, mass: def.mass, shape: def.shape, half: def.half, friction: def.friction, restitution: def.restitution,
@@ -11796,6 +11799,7 @@ function spawnProp(room, s) {
     rot: new THREE.Euler(0, (s.ry || 0) + rYaw(room), def.rz || 0)
   });
   prop.spawnRoom = room;
+  if (ownGeo) prop.ownGeo = ownGeo;
   if (def.brk) prop.brk = def.brk;       // step 71
   if (s.type === 'chair' && CHAIRCOL) chairColliders(prop, root.userData.ck || 1);   // CHAIR COLLIDER: its real shape, not a 0.6 m box
   return prop;
@@ -13168,9 +13172,10 @@ function padSwap() {
   if (held) { const o = slotFor(held) === 'hip' ? 'chest' : 'hip'; deskSlot(has(o) ? o : slotFor(held)); }
   else deskSlot(has('chest') ? 'chest' : 'hip');
 }
-function padStick(x, y, dead) {                     // radial dead zone, rescaled, squared response
-  const m = Math.hypot(x, y); if (m < dead) return [0, 0];
-  const k = Math.min(1, (m - dead) / (1 - dead)), c = k * k / m; return [x * c, y * c];
+const _padSL = [0, 0], _padSR = [0, 0];              // padStick's results (read at once by padPoll; no arrays per frame)
+function padStick(x, y, dead, o = [0, 0]) {         // radial dead zone, rescaled, squared response
+  const m = Math.hypot(x, y); if (m < dead) { o[0] = 0; o[1] = 0; return o; }
+  const k = Math.min(1, (m - dead) / (1 - dead)), c = k * k / m; o[0] = x * c; o[1] = y * c; return o;
 }
 function padEmu() {                                 // Edge on Xbox: cursor on menus, raw pad in play
   if (!('gamepadInputEmulation' in navigator)) return;
@@ -13204,7 +13209,8 @@ function padPoll(dt) {
   // View + Menu held 1 s: swap the sticks (saved), for a pad that reports them the other way round
   if (B[8] && B[8].pressed && B[9] && B[9].pressed) { if (!PAD.swapT) PAD.swapT = now; else if (now - PAD.swapT > 1 && PAD.swapT > 0) { PAD.swap = !PAD.swap; PAD.swapT = -1; try { localStorage.setItem('cqc.padswap.v1', PAD.swap ? '1' : '0'); } catch (e) { /* this visit */ } toast(PAD.swap ? 'Sticks swapped' : 'Sticks normal: left moves, right looks', 2600); } } else PAD.swapT = 0;
   const sw = PAD.swap ? 2 : 0;
-  const [lx, ly] = padStick(A[sw] || 0, A[sw + 1] || 0, PAD.dead), [rx, ry] = padStick(A[2 - sw] || 0, A[3 - sw] || 0, PAD.dead);
+  const sL = padStick(A[sw] || 0, A[sw + 1] || 0, PAD.dead, _padSL), sR = padStick(A[2 - sw] || 0, A[3 - sw] || 0, PAD.dead, _padSR);
+  const lx = sL[0], ly = sL[1], rx = sR[0], ry = sR[1];
   if (any || lx || ly || rx || ry) { if (!PAD.active) { PAD.active = true; ui.hint.classList.add('hidden'); ui.hud.classList.add('hidden'); let em = ''; try { em = navigator.gamepadInputEmulation || ''; } catch (e) { /* none */ } toast(`Controller on (${gp.mapping || 'raw'}${em ? ', ' + em : ''}). Left stick moves, right looks. View + Menu 1 s swaps them`, 4000); } PAD.lastSeen = now; }
   if (!PAD.active) return;
   // any button but View (its hold shows the help) closes the help panel and the hint (in full screen the browser may keep View)
@@ -13278,18 +13284,28 @@ if (LITE.xbox) {
 window.addEventListener('gamepaddisconnected', () => { padRelease(); PAD.active = false; });
 // Watch / M menu on the pad: D-pad or left stick moves a highlight over its buttons (nearest in that direction), A presses,
 // B or Menu closes. Inputs and selects get focus (A on a code box asks for the code).
+// The menu's buttons, kept between frames: the list is made again for a move, every 0.3 s, and whenever the focused one is
+// no longer a usable member of it (so the focus rules below see what a fresh list would give).
+const PADM = { box: null, items: null, t: 0, sel: 'button, input, select, a[href]' };
+function padMenuItems(box, now, fresh) {
+  if (!box) return [];
+  const M = PADM, ae = document.activeElement;
+  if (!fresh && M.items && M.box === box && now - M.t < 0.3 && ae && M.items.indexOf(ae) >= 0 && !ae.disabled && ae.offsetParent && box.contains(ae) && ae.matches(M.sel)) return M.items;
+  M.box = box; M.t = now;
+  return (M.items = Array.from(box.querySelectorAll(M.sel)).filter((el) => !el.disabled && el.offsetParent));
+}
 function padMenu(gp) {
   const B = gp.buttons, A = gp.axes, now = performance.now() / 1000;
   const btn = (i) => !!(B[i] && B[i].pressed), edge = (i) => btn(i) && !PAD.prev[i];
   const box = document.getElementById('modWatch');
-  const items = box ? Array.from(box.querySelectorAll('button, input, select, a[href]')).filter((el) => !el.disabled && el.offsetParent) : [];
-  let cur = items.indexOf(document.activeElement);
-  if (cur < 0 && items.length) { items[0].focus({ preventScroll: false }); cur = 0; }
   let dx = 0, dy = 0;
   if (edge(12)) dy = -1; else if (edge(13)) dy = 1; else if (edge(14)) dx = -1; else if (edge(15)) dx = 1;
   const sx = A[0] || 0, sy = A[1] || 0, mag = Math.hypot(sx, sy);
   if (mag > 0.6 && now > (PAD.menuT || 0)) { if (Math.abs(sx) > Math.abs(sy)) dx = Math.sign(sx); else dy = Math.sign(sy); PAD.menuT = now + 0.28; }
   if (mag < 0.3) PAD.menuT = 0;
+  const items = padMenuItems(box, now, !!(dx || dy));
+  let cur = items.indexOf(document.activeElement);
+  if (cur < 0 && items.length) { items[0].focus({ preventScroll: false }); cur = 0; }
   if ((dx || dy) && cur >= 0) {
     const r0 = items[cur].getBoundingClientRect(), cx = r0.left + r0.width / 2, cy = r0.top + r0.height / 2;
     let best = -1, bd = 1e9;
@@ -13581,7 +13597,7 @@ function netAttach(c) {
   if (c.label === 'fast') NET.fast = c; else NET.rel = c;
   netIceWatch(c);
   c.on('open', () => { if (c.__old) return; netIceWatch(c); if (NET.rel && NET.rel.open && NET.fast && NET.fast.open && NET.st !== 'on') netStart(); });
-  c.on('data', (m) => { if (c.__old) return; NET.link.rxB += netSize(m); if (!NET_SIM) netRx(m); else netSimRx(c.label, m); });
+  c.on('data', (m) => { if (c.__old) return; NET.link.rxB += netSizeC(m, NSZ_RX); if (!NET_SIM) netRx(m); else netSimRx(c.label, m); });
   c.on('close', () => {
     if (c.__old) return; c.__old = true;
     if (NET.st === 'on' && (c === NET.rel || c === NET.fast)) { if (NET.byeAt && performance.now() - NET.byeAt < 5000) netByeDrop(); else netSoftDrop(NET.role === 'host' ? 'the other player\'s link closed' : 'the host\'s link closed'); }
@@ -13597,6 +13613,16 @@ function netSimRx(lbl, m) {                                        // ?dev&netsi
   setTimeout(() => netRx(m), Math.max(0, d));
 }
 const netSize = (m) => { try { return JSON.stringify(m).length; } catch (e) { return 0; } };
+// The link meter (and NETS.cap) only needs about how many bytes go by: per message type one in 16 is measured and the
+// rest reuse its size, instead of a second JSON.stringify of every message (PeerJS already makes one to send it).
+const NSZ_TX = new Map(), NSZ_RX = new Map();
+function netSizeC(m, map) {
+  const t = m && m.t;
+  if (typeof t !== 'string') return netSize(m);
+  let s = map.get(t); if (!s) map.set(t, s = { n: 0, sz: 0 });
+  if ((s.n++ & 15) === 0) s.sz = netSize(m);
+  return s.sz;
+}
 function netKillChans() {
   for (const c of [NET.rel, NET.fast]) if (c) { c.__old = true; try { c.close(); } catch (e) { /* closed */ } }
   NET.rel = NET.fast = null;
@@ -13704,21 +13730,21 @@ function netVsResumeRx(m) {
 }
 // --- sending: the fast channel skips a packet when its buffer is backed up (a newer pose comes in 33 ms); the reliable
 // one queues past 1 MB in flight (shots, hits, builds keep their order) and drains as it empties.
-function netSendFast(m) {
+function netSendFast(m, sz) {                                       // sz: its JSON length when the caller knows it (netEnTx)
   const c = NET.fast; if (!c || !c.open) return false;
   const dc = c.dataChannel; if (dc && dc.bufferedAmount > 65536) { NET.link.skip = (NET.link.skip || 0) + 1; return false; }
-  try { NET.link.txB += netSize(m); c.send(m); return true; } catch (e) { return false; }
+  try { NET.link.txB += sz !== undefined ? sz : netSizeC(m, NSZ_TX); c.send(m); return true; } catch (e) { return false; }
 }
 function netSendRel(m) {
   const c = NET.rel; if (!c || !c.open) return;
   const dc = c.dataChannel;
   if (NET.relQ.length || (dc && dc.bufferedAmount > 1 << 20) || (c.bufferSize | 0) > 0) { if (NET.relQ.length < 600) NET.relQ.push(m); return; }
-  try { NET.link.txB += netSize(m); c.send(m); } catch (e) { /* dropped */ }
+  try { NET.link.txB += netSizeC(m, NSZ_TX); c.send(m); } catch (e) { /* dropped */ }
 }
 function netRelDrain() {
   const c = NET.rel; if (!c || !c.open || !NET.relQ.length) return;
   const dc = c.dataChannel;
-  while (NET.relQ.length && (!dc || dc.bufferedAmount < 1 << 18)) { const m = NET.relQ.shift(); try { NET.link.txB += netSize(m); c.send(m); } catch (e) { break; } }
+  while (NET.relQ.length && (!dc || dc.bufferedAmount < 1 << 18)) { const m = NET.relQ.shift(); try { NET.link.txB += netSizeC(m, NSZ_TX); c.send(m); } catch (e) { break; } }
 }
 // --- link health: ping (fast channel, answered from the data handler, so a long frame does not count), loss from the pose
 // sequence, the playback delay from the measured jitter, the ICE pair (direct / relayed) from getStats.
@@ -13944,13 +13970,13 @@ function mpwTick() {
   if (!MPW.on || !netLive()) return;
   const now = performance.now();
   if (NET.role === 'host' && now - MPW.sigAt > 2000) { MPW.sigAt = now; netSendRel({ t: 'wsig', L: mpwSigs() }); }
-  for (const s of [...MPW.stale]) {                               // a room built from an older plan / chain: unloaded out of sight, streaming builds it again from the current plan
+  if (MPW.stale.size) for (const s of [...MPW.stale]) {           // a room built from an older plan / chain: unloaded out of sight, streaming builds it again from the current plan
     const r = stream.rooms.get(s);
     if (!r) { MPW.stale.delete(s); continue; }
     if (r === stream.current || (r.door && r.door.holder) || ((r.visible || r.doorGroup.visible) && roomInView(r))) continue;
     MPW.stale.delete(s); try { unloadRoom(r); } catch (e) { /* */ } mpwNote(`slot ${s} (${r.kind}) was built from an older plan: rebuilt`);
   }
-  for (const s of [...MPW.rebuild]) {
+  if (MPW.rebuild.size) for (const s of [...MPW.rebuild]) {
     const r = stream.rooms.get(s);
     if (stream.building && stream.building.slot === s) { try { unloadRoom(stream.building); } catch (e) { /* half built */ } stream.building = null; }
     for (let i = stream.ready.length - 1; i >= 0; i--) if (stream.ready[i].slot === s) { try { unloadRoom(stream.ready[i]); } catch (e) { /* */ } stream.ready.splice(i, 1); }
@@ -14689,8 +14715,9 @@ function netEnTx(dt) {                                            // host, 15 Hz
   // Split so each packet stays under one UDP datagram (~1.1 kB): a fragmented unreliable message is lost if any piece is.
   let part = [], sz = 0;
   NET.enNear = near;
-  for (const a of L) { const n = netSize(a) + 1; if (part.length && sz + n > 1050) { netSendFast({ t: 'en', c, L: part }); part = []; sz = 0; } part.push(a); sz += n; }
-  netSendFast({ t: 'en', c, L: part });
+  const enO = 22 + String(c).length;                               // JSON length of {"t":"en","c":<c>,"L":[]} (the parts' own lengths come on top)
+  for (const a of L) { const n = netSize(a) + 1; if (part.length && sz + n > 1050) { netSendFast({ t: 'en', c, L: part }, enO + sz - 1); part = []; sz = 0; } part.push(a); sz += n; }
+  netSendFast({ t: 'en', c, L: part }, enO + Math.max(0, sz - 1));
 }
 function netEnRx(m) {                                             // joiner
   const now = performance.now(), seen = NET._enSeen || (NET._enSeen = new Set()); seen.clear();
@@ -15065,7 +15092,8 @@ function netVsApply(m, side) {
 function netVsWant(want) { want.clear(); want.set(VS.B, 'safe'); for (const j of [1, 2]) want.set(VS.B + j, roomPlan(VS.B + j).type === 'stair' ? 'stair' : 'normal'); want.set(VS.B + 3, 'safe'); }
 function netVsTick() {
   if (!VS.on) return;
-  const all = [0, 1, 2, 3].every((j) => { const r = stream.rooms.get(VS.B + j); return r && r.active; });
+  let all = true;
+  for (let j = 0; j < 4; j++) { const r = stream.rooms.get(VS.B + j); if (!(r && r.active)) { all = false; break; } }
   const mine = stream.rooms.get(VS.my);
   if (!VS.placed && all && mine && mine.kind === 'safe') { netPlaceIn(mine, false); VS.placed = true; VS.ready = true; netSendRel({ t: 'vsready' }); netSay('Versus: in your safe room. Waiting for the other player', 4); }
   if (NET.role === 'host' && VS.ready && VS.otherReady && !VS.goAt) { netSendRel({ t: 'vsgo' }); VS.goAt = performance.now() + 15000; }
@@ -15958,8 +15986,25 @@ function sbS() {
     on: !/[?&]board=off\b/.test(QS), W: 1.2, H: 0.9, y: 1.82, z: 1.75,      // m: board size, centre height, room-local z on the right wall
     cv: null, ctx: null, base: null, tex: null, mat: null, kit: null, boards: new Set(),
     me: { k: 0, h: 0, dn: 0, dt: 0, de: 0, p: 0 }, him: null, sess: null, txSig: '', txAt: -99, wasLive: false, wasDead: false,
-    myGt: '', hisGt: '', vsB: -1, round: 0, vs0: [0, 0], log: [], sig: '', acc: 0, dirty: true
+    myGt: '', hisGt: '', vsB: -1, round: 0, vs0: [0, 0], log: [], sig: '', acc: 0, dirty: true,
+    seenT: -1e9, pend: false                                        // last time a board face was drawn (performance.now ms); a redraw waiting for it
   });
+}
+// A board face about to be drawn (any camera: your view, a headset eye, a scope picture, a still). A redraw held back while
+// no board was on screen happens here, before this draw, so new numbers show in the very frame the board comes into view.
+function sbSeen() {
+  const S = sbS(); S.seenT = performance.now();
+  if (!S.pend) return;
+  S.pend = false;
+  const cur = stream.current;
+  if (!cur || !cur.sbBoard) return;
+  try {
+    const mode = sbMode(), sig = sbSig(mode);
+    if (sig === S.sig && !S.dirty) return;
+    S.sig = sig; S.dirty = false;
+    sbDraw(mode);
+    S.tex.needsUpdate = true;
+  } catch (e) { if (!S.err) { S.err = 1; console.warn('scoreboard', e); } }
 }
 function sbGunName(t) { return (t && ((WS_GUNS[t] && WS_GUNS[t].name) || (WEAPON_DEFS[t] && WEAPON_DEFS[t].label))) || 'a gun'; }
 function sbKit() {
@@ -16020,6 +16065,7 @@ function sbRoom(room) {
   const g = sbKit().clone();                                        // shared geometry, materials and the one canvas
   g.position.set(room.w / 2, S.y, S.z); g.rotation.y = -Math.PI / 2;   // its +z (out of the board) is the room's -x
   room.group.add(g); g.updateMatrixWorld(true);
+  for (const o of g.children) if (o.material === S.mat) o.onBeforeRender = sbSeen;   // the face: tells sbTick the board is on screen
   room.sbBoard = g; S.boards.add(room); S.dirty = true;
 }
 // Co-op: his numbers ('sbd').
@@ -16051,6 +16097,7 @@ function sbTick(dt) {
   if (!cur || !cur.sbBoard) return;                                 // drawn when you are in a safe room with a board
   const sig = sbSig(mode);
   if (sig === S.sig && !S.dirty) return;
+  if (performance.now() - S.seenT > 300) { S.pend = true; return; }   // no board drawn lately (behind you): redrawn as one comes into view (sbSeen)
   S.sig = sig; S.dirty = false;
   sbDraw(mode);
   S.tex.needsUpdate = true;
@@ -16171,7 +16218,9 @@ const colOffLevel = (col, fy) => !colOnFloor(col, fy);              // the same 
 function resolveBody(p) {
   const r = CONFIG.player.radius, fy = level.floor;
   for (let pass = 0; pass < 3; pass++) {     // several passes settle corners between furniture, walls and a door
-    for (const col of colliders) if (colOnFloor(col, fy)) pushOutOf(col, p, r);
+    let moved = false;
+    for (const col of colliders) if (colOnFloor(col, fy) && pushOutOf(col, p, r) !== 0) moved = true;
+    if (!moved) break;                       // nothing pushed: another pass would do exactly the same
   }
 }
 const _probe = new THREE.Vector3(), _probe2 = new THREE.Vector3();
@@ -17303,7 +17352,7 @@ const xhair = document.getElementById('xhair');   // CS:GO-style crosshair, Mac 
 let deskAim = null;
 const AIMQ = { on: !/[?&]aimq=off\b/.test(QS), m: new Float32Array(16), n: 9, held: undefined, door: null };
 const _eye = new THREE.Vector3(), _look = new THREE.Vector3(), _toProp = new THREE.Vector3(), _near = new THREE.Vector3();
-const _nearRoots = [];
+const _nearRoots = [], _nearProps = [];                          // aimedProp: props within reach (and their roots, for the ray)
 // Step 22.1: what the desktop dot may pick. Never something already in a hand or a light already on a
 // rail (its root sits in gun space). itemsOnly (a gun in your hand): magazines, shells and weapon lights.
 function deskPickable(p, itemsOnly = false) {
@@ -17318,8 +17367,8 @@ function aimedProp(itemsOnly = false, exact = false) {
   // Performance pass: only props within reach are raycast, not every prop in every loaded room.
   camera.getWorldPosition(_eye);
   const reach2 = (CONFIG.physics.deskReach + 0.8) ** 2;
-  _nearRoots.length = 0;
-  for (const p of props) if (p.root.visible && deskPickable(p, itemsOnly) && p.root.position.distanceToSquared(_eye) < reach2) _nearRoots.push(p.root);
+  _nearRoots.length = 0; _nearProps.length = 0;
+  for (const p of props) if (p.root.visible && deskPickable(p, itemsOnly) && p.root.position.distanceToSquared(_eye) < reach2) { _nearRoots.push(p.root); _nearProps.push(p); }
   if (!_nearRoots.length) return null;
   // 1. Exact hit under the dot. A light on a gun lying on the floor counts as the gun (its root is gun-local).
   raycaster.setFromCamera(_center, camera);
@@ -17336,13 +17385,14 @@ function aimedProp(itemsOnly = false, exact = false) {
   camera.getWorldDirection(_look);
   const minCos = Math.cos(THREE.MathUtils.degToRad(CONFIG.physics.deskAimCone));
   let best = null, bestCos = minCos;
-  for (const p of props) {
-    if (!deskPickable(p, itemsOnly) || !inMyRoom(p)) continue;
+  for (let i = 0; i < _nearProps.length; i++) {                   // the same props, in the same order, as all of props: what is out of reach or not pickable was never a pick
+    const p = _nearProps[i];
+    _toProp.subVectors(p.root.position, _eye);
+    if (_toProp.length() > CONFIG.physics.deskReach) continue;     // the cheap test first
+    if (!inMyRoom(p)) continue;                                    // (deskPickable: phase 1 already)
     // Aim at the nearest point of the object's box, so big objects are easy to target.
     _inv.copy(p.root.matrixWorld).invert();
     _lp.copy(_eye).applyMatrix4(_inv).clamp(_near.copy(p.half).negate(), p.half).applyMatrix4(p.root.matrixWorld);
-    _toProp.subVectors(p.root.position, _eye);
-    if (_toProp.length() > CONFIG.physics.deskReach) continue;
     const c = _toProp.normalize().dot(_look);
     const c2 = _lp.sub(_eye).normalize().dot(_look);
     const score = Math.max(c, c2);
@@ -17356,12 +17406,14 @@ function inMyRoom(p) {
   const home = roomContaining(p.root.position.x, p.root.position.z, 0.3, p.root.position.y);
   return !home || home === stream.current;
 }
+const _doorRoots = [], _doorHits = [];
 function aimedDoor() {
   raycaster.setFromCamera(_center, camera);
   camera.getWorldPosition(_eye);
-  const roots = [], near = CONFIG.physics.deskReach + 1;
+  const roots = _doorRoots, near = CONFIG.physics.deskReach + 1;
+  roots.length = 0; _doorHits.length = 0;                          // reused arrays, cleared
   for (const d of doors) if (d.room.doorGroup.visible && Math.hypot(d.walk.x - _eye.x, d.walk.z - _eye.z) < near) roots.push(d.group);
-  const hit = raycaster.intersectObjects(roots, true)[0];
+  const hit = raycaster.intersectObjects(roots, true, _doorHits)[0];
   if (!hit) return null;
   let o = hit.object;
   while (o && !o.userData.door) o = o.parent;
@@ -17474,12 +17526,14 @@ function updateHands() {
 // each step a prop touching one of them keeps at most what a real body (75 kg), arm (2.5 kg) or gun in hand (4 kg) could
 // give it: momentum exchange at restitution 0.25 on top of its own speed, gravity and a little slack.
 const PUSH = { on: !/[?&]push=off\b/.test(QS), e: 0.25, near2: 2.6 * 2.6, M: { body: 75, hand: 2.5, gun: 4 }, pv: new THREE.Vector3(), cand: [], src: [], head: new THREE.Vector3() };
+const _pushPool = [];                                             // source records, reused every frame
+function pushSrc(col, d, M) { const S = PUSH.src, o = _pushPool[S.length] || (_pushPool[S.length] = { col: null, d: null, M: 0 }); o.col = col; o.d = d; o.M = M; S.push(o); }
 function pushSources() {
   const S = PUSH.src; S.length = 0;
-  if (playerBody) S.push({ col: playerBody.collider(0), d: PUSH.pv, M: PUSH.M.body });
-  for (const hb of handBodies) if (hb.dv && hb.body.numColliders()) S.push({ col: hb.body.collider(0), d: hb.dv, M: PUSH.M.hand });
-  for (const h of vrHands) { const g = h && gunOf(h); if (g && g.probe && g.probe.on && g.probe.props && g.probe.dv) S.push({ col: g.probe.col, d: g.probe.dv, M: PUSH.M.gun }); }
-  if (SHD.carry && SHD.col) S.push({ col: SHD.col, d: SHD.dv, M: 12 });   // BALLISTIC SHIELD: the plate and the arm behind it
+  if (playerBody) pushSrc(playerBody.collider(0), PUSH.pv, PUSH.M.body);
+  for (const hb of handBodies) if (hb.dv && hb.body.numColliders() && !hb.last.equals(hb.park)) pushSrc(hb.body.collider(0), hb.dv, PUSH.M.hand);   // a parked hand (20 m under the floor) touches nothing near you
+  for (const h of vrHands) { const g = h && gunOf(h); if (g && g.probe && g.probe.on && g.probe.props && g.probe.dv) pushSrc(g.probe.col, g.probe.dv, PUSH.M.gun); }
+  if (SHD.carry && SHD.col) pushSrc(SHD.col, SHD.dv, 12);           // BALLISTIC SHIELD: the plate and the arm behind it
   return S.length;
 }
 function pushBefore() {
@@ -17495,14 +17549,18 @@ function pushBefore() {
   }
   return C.length;
 }
+let _pushTouch = false;
+const _pushCb = (m) => { if (m.numContacts() > 0) _pushTouch = true; };   // one callback for every contactPair below
 function pushAfter(dt) {
   const S = PUSH.src, e1 = 1 + PUSH.e;
   for (const p of PUSH.cand) {
+    if (p.body.isSleeping()) continue;                             // asleep after the step: zero velocity (Rapier zeroes it), nothing to cap
     let gain = -1;
     for (const s of S) {
-      let touch = false;
-      world.contactPair(s.col, p.collider, (m) => { if (m.numContacts() > 0) touch = true; });
-      if (!touch && p.extra) for (const c of p.extra) { world.contactPair(s.col, c, (m) => { if (m.numContacts() > 0) touch = true; }); if (touch) break; }   // chairs, tables: every part
+      _pushTouch = false;
+      world.contactPair(s.col, p.collider, _pushCb);
+      if (!_pushTouch && p.extra) for (const c of p.extra) { world.contactPair(s.col, c, _pushCb); if (_pushTouch) break; }   // chairs, tables: every part
+      const touch = _pushTouch;
       if (touch) gain = Math.max(gain, (s.d.length() / dt) * s.M * e1 / (s.M + p.mass));
     }
     if (gain < 0) continue;
@@ -19629,19 +19687,25 @@ const GUN_WEAR_APPLY = `
 {
   float cqcFp = length( fwidth( vCqcP ) );
   float cqcFade = 1.0 - smoothstep( 0.0008, 0.0035, cqcFp );
-  float cqcBreak = cqcN3( vCqcP * 1400.0 ) * 0.55 + cqcN3( vCqcP * 260.0 ) * 0.45;
-  float cqcW = smoothstep( 0.42, 0.62, vCqcEdge * 0.75 + cqcBreak * 0.5 - 0.1 ) * vCqcEdge * uWear * cqcFade;
-  diffuseColor.rgb = mix( diffuseColor.rgb, uWearCol, cqcW );
-  metalnessFactor = mix( metalnessFactor, uWearMR.x, cqcW );
-  roughnessFactor = mix( roughnessFactor, uWearMR.y, cqcW );
+  // Flat faces (vCqcEdge 0), a far gun (cqcFade 0) or no wear: cqcW would be 0 and every mix below a no-op, so the two
+  // noises are skipped. No derivatives in here (cqcFp above is taken for every pixel).
+  if ( vCqcEdge * uWear * cqcFade != 0.0 ) {
+    float cqcBreak = cqcN3( vCqcP * 1400.0 ) * 0.55 + cqcN3( vCqcP * 260.0 ) * 0.45;
+    float cqcW = smoothstep( 0.42, 0.62, vCqcEdge * 0.75 + cqcBreak * 0.5 - 0.1 ) * vCqcEdge * uWear * cqcFade;
+    diffuseColor.rgb = mix( diffuseColor.rgb, uWearCol, cqcW );
+    metalnessFactor = mix( metalnessFactor, uWearMR.x, cqcW );
+    roughnessFactor = mix( roughnessFactor, uWearMR.y, cqcW );
+  }
   // Step 24: handling marks. Oil, prints and polish vary the gloss in 1-5 cm patches, so a reflection
   // breaks up across a slide instead of sliding over plastic. Too big to ever shimmer in the headset.
   float cqcSm = cqcN3( vCqcP * 70.0 ) * 0.6 + cqcN3( vCqcP * 19.0 ) * 0.4;
   roughnessFactor = clamp( roughnessFactor * mix( 0.72, 1.22, cqcSm ), 0.04, 1.0 );
   // Fine polishing lines along the gun on bare metal, only where a pixel is small enough to hold them.
   float cqcFine = 1.0 - smoothstep( 0.0002, 0.0009, cqcFp );
-  float cqcLn = cqcN3( vCqcP * vec3( 2400.0, 2400.0, 40.0 ) );
-  roughnessFactor = mix( roughnessFactor, roughnessFactor * mix( 0.8, 1.25, cqcLn ), metalnessFactor * cqcFine );
+  if ( metalnessFactor * cqcFine != 0.0 ) {                         // not bare metal, or too far to hold the lines: a no-op mix
+    float cqcLn = cqcN3( vCqcP * vec3( 2400.0, 2400.0, 40.0 ) );
+    roughnessFactor = mix( roughnessFactor, roughnessFactor * mix( 0.8, 1.25, cqcLn ), metalnessFactor * cqcFine );
+  }
 }`;
 function gunWear(mat, hex, metal, rough, amount) {
   const col = new THREE.Color(hex);
