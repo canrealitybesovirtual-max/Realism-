@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.34</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.35</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.34</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.35</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -54232,7 +54232,7 @@ function bodyRestMatrices() {
 /* ---------------------------------------------------------------------------
  *  BUILD — every piece, into one mesh per material.
  * ------------------------------------------------------------------------- */
-const SLOT_HOLSTER = { pos: [0.205, 0.98, 0.02] };   // where the pistol rides (body rest space, gun root)
+const SLOT_HOLSTER = { pos: [0.212, 1.03, 0.02] };   // where the pistol rides (body rest space, gun root); 2.35: mid ride, 5 cm higher, off the belt loop
 // Sleeve skinning by height up the arm (arm space z): the forearm twist over f2 / f1 / f0, elbow and shoulder helpers.
 function sleeveKnots(s) {
   return [[0.066, BB['f2' + s]], [0.177, BB['f1' + s]], [0.262, BB['f0' + s]], [0.304, BB['elbH' + s]], [0.348, BB['up' + s]], [0.545, BB['up' + s]], [0.600, BB['shH' + s]]];
@@ -54366,33 +54366,69 @@ function bodyBuildBelt(N, P) {
   }, (i, j) => new THREE.Vector3(0, 1.018, 0));
   return shells;
 }
-// Kydex holster on the right hip, in the pistol's root space (SLOT_ROT.hip, muzzle down).
+// Duty holster (Safariland 6360 / ALS class) on the right hip, mid ride, built in the pistol's root space
+// (SLOT_ROT.hip: bore -z = down, slide top +y = forward, root +z = up toward the grip, +x = out from the body).
+// Shell sized to the drawn Glock 17 + M1911 envelope (measured per 2 cm of root z) + 3 mm.
+const HOLS = { off: 0.003, wall: 0.0032, z0: -0.195 };
+function holsLerp(t, z) { if (z <= t[0][0]) return t[0][1]; for (let i = 1; i < t.length; i++) if (z <= t[i][0]) { const a = t[i - 1], b = t[i], k = (z - a[0]) / (b[0] - a[0]); return a[1] + (b[1] - a[1]) * k; } return t[t.length - 1][1]; }
+const HOLS_YLO = [[-0.098, 0.030], [-0.086, 0.0015], [-0.035, 0.0015], [-0.02, -0.007]];   // trigger guard bulge
+const HOLS_YHI = [[-0.19, 0.0795], [-0.17, 0.0835]];
+const HOLS_HX = [[-0.092, 0.0125], [-0.084, 0.0142], [-0.035, 0.0142], [-0.012, 0.0166]];
+// Mouth: where the shell ends, by the angle round the section (0 = outer face, pi/2 = slide top, pi = body side, -pi/2 = guard / grip side).
+const HOLS_MOUTH = [[-Math.PI, 0.02], [-2.2, 0.012], [-1.571, -0.014], [-0.75, -0.018], [-0.2, -0.014], [0.15, -0.03], [0.8, -0.03], [1.15, 0], [1.571, 0.01], [2.2, 0.016], [Math.PI, 0.02]];
+function holsMouth(a) { for (let i = 1; i < HOLS_MOUTH.length; i++) if (a <= HOLS_MOUTH[i][0]) { const p = HOLS_MOUTH[i - 1], q = HOLS_MOUTH[i]; let k = (a - p[0]) / (q[0] - p[0]); k = k * k * (3 - 2 * k); return p[1] + (q[1] - p[1]) * k; } return 0.02; }
+function holsSec(a, z, off, out) {   // a point of the shell's section at root z, off metres outside the gun envelope
+  const lo = holsLerp(HOLS_YLO, z), hi = holsLerp(HOLS_YHI, z), hx = holsLerp(HOLS_HX, z) + off;
+  const yc = (lo + hi) / 2, hy = (hi - lo) / 2 + off, c = Math.cos(a), s = Math.sin(a), e = 0.62;
+  return out.set(hx * Math.sign(c) * Math.pow(Math.abs(c), e), yc + hy * Math.sign(s) * Math.pow(Math.abs(s), e), z);
+}
 function bodyBuildHolster(P, N) {
-  const sh = new THREE.Shape();
-  const o = [[-0.040, 0.086], [-0.212, 0.086], [-0.219, 0.074], [-0.219, 0.034], [-0.206, 0.025], [-0.110, 0.023], [-0.100, 0.015],
-    [-0.091, -0.005], [-0.062, -0.008], [-0.036, -0.003], [-0.029, 0.026], [-0.046, 0.058]];
-  sh.moveTo(o[0][0], o[0][1]);
-  for (let i = 1; i < o.length; i++) sh.lineTo(o[i][0], o[i][1]);
-  sh.lineTo(o[0][0], o[0][1]);
-  const D = 0.034, g = new THREE.ExtrudeGeometry(sh, { depth: D, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 3, curveSegments: 4 });
-  // shape (sx, sy, sz) -> root (-(sz - D/2), sy, sx)
-  const toRoot = new THREE.Matrix4().set(0, 0, -1, D / 2, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1);
   const sock = new THREE.Matrix4().compose(bv(SLOT_HOLSTER.pos), new THREE.Quaternion().setFromEuler(SLOT_ROT.hip), new THREE.Vector3(1, 1, 1));
   const pw = () => [[BB.pelvis, 1]];
-  P.geo(g, sock.clone().multiply(toRoot), pw, 1);
-  // Mount: a plate on the body side that rises to the belt, a spacer, a belt loop, and the retention screws' washers.
   const R = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(sock);
   const Rx = new THREE.Vector3(1, 0, 0).transformDirection(sock), Ry = new THREE.Vector3(0, 1, 0).transformDirection(sock), Rz = new THREE.Vector3(0, 0, 1).transformDirection(sock);
-  bodyBox(P, 0.006, 0.058, 0.24, 0.003, Rx, Ry, Rz, R(-0.027, 0.046, -0.045), pw, 1);
-  bodyBox(P, 0.008, 0.03, 0.05, 0.003, Rx, Ry, Rz, R(-0.0225, 0.046, -0.12), pw, 1);
-  bodyBox(P, 0.01, 0.05, 0.016, 0.003, Rx, Ry, Rz, R(-0.021, 0.046, 0.066), pw, 1);   // the clip over the belt
-  for (const [y, z] of [[0.035, -0.06], [0.035, -0.17], [0.07, -0.115]]) {
-    const c = new THREE.CylinderGeometry(0.0045, 0.0045, 0.003, 12);
-    const m = new THREE.Matrix4().makeBasis(Ry, Rx, Rz.clone().negate()).setPosition(R(0.0225, y, z));
-    P.geo(c, m, pw, 0.02);
+  const nu = 36, nv = 15, A = (i) => -Math.PI + ((i % nu) / nu) * Math.PI * 2;
+  const zAt = (a, j) => HOLS.z0 + (holsMouth(a) - HOLS.z0) * (j / (nv - 1));
+  const pt = (a, z, off) => holsSec(a, z, off, new THREE.Vector3()).applyMatrix4(sock);
+  const axis = (z) => R(0, 0.04, z);
+  // Moulded shell: outside, inside, then the rolled edges at the mouth and the open muzzle end.
+  for (const [off, sgn] of [[HOLS.off + HOLS.wall, 1], [HOLS.off, -1]]) {
+    P.grid(nu, nv, true, (i, j) => { const a = A(i), z = zAt(a, j); return { p: pt(a, z, off), u: i / nu * 0.25, v: z, w: pw() }; },
+      (i, j) => { const a = A(i), z = zAt(a, j); return sgn > 0 ? axis(z) : pt(a, z, off + 0.02); });
   }
-  // Thumb release lever by the mouth.
-  bodyBox(P, 0.007, 0.016, 0.02, 0.002, Rx, Ry, Rz, R(0.022, 0.062, -0.052), pw, 1);
+  for (const j of [0, nv - 1]) {
+    P.grid(nu, 3, true, (i, k) => { const a = A(i), z = zAt(a, j); return { p: pt(a, z + (j ? 1 : -1) * Math.sin(k / 2 * Math.PI) * 0.0012, HOLS.off + HOLS.wall * (1 - k / 2)), u: i / nu * 0.25, v: k * 0.002, w: pw() }; },
+      (i, k) => { const a = A(i); return axis(zAt(a, j) + (j ? -0.03 : 0.03)); });
+  }
+  const hxm = holsLerp(HOLS_HX, 0) + HOLS.off + HOLS.wall;          // outside of the shell at the mouth
+  // ALS retention hood: two arms from the pivots by the mouth, arching back over the rear of the slide; a cross bar behind it.
+  for (const sd of [1, -1]) {
+    const x = sd * (hxm + 0.0022), p0 = new THREE.Vector3(x, 0.056, 0.004), p1 = new THREE.Vector3(x, 0.062, 0.053);
+    const d = p1.clone().sub(p0), len = d.length(); d.normalize();
+    const Zd = d.clone().transformDirection(sock), Yd = new THREE.Vector3().crossVectors(Zd, Rx).normalize().negate();
+    const c = p0.clone().add(p1).multiplyScalar(0.5);
+    bodyBox(P, 0.0034, 0.02, len + 0.01, 0.0014, Rx, Yd, Zd, R(c.x, c.y, c.z), pw, 1);
+    const hub = new THREE.CylinderGeometry(0.0075, 0.0075, 0.004, 16), hm = new THREE.Matrix4().makeBasis(Ry, Rx, Rz.clone().negate()).setPosition(R(x + sd * 0.001, 0.056, 0.004));
+    P.geo(hub, hm, pw, 0.02);
+    const scr = new THREE.CylinderGeometry(0.0035, 0.0035, 0.002, 12), sm = new THREE.Matrix4().makeBasis(Ry, Rx, Rz.clone().negate()).setPosition(R(x + sd * 0.0035, 0.056, 0.004));
+    P.geo(scr, sm, pw, 0.02);
+  }
+  bodyBox(P, 2 * hxm + 0.008, 0.052, 0.0065, 0.0025, Rx, Ry, Rz, R(0, 0.062, 0.056), pw, 1);           // over the back of the slide
+  bodyBox(P, 2 * hxm + 0.008, 0.0055, 0.03, 0.002, Rx, Ry, Rz, R(0, 0.0855, 0.044), pw, 1);              // and over its top
+  bodyBox(P, 0.004, 0.009, 0.014, 0.0015, Rx, Ry, Rz, R(hxm + 0.0052, 0.045, 0.055), pw, 1);            // finger tab to push it forward
+  // ALS thumb release on the body side, under where the thumb lands on the frame.
+  bodyBox(P, 0.0042, 0.022, 0.026, 0.0018, Rx, Ry, Rz, R(-(hxm + 0.0024), 0.010, 0.006), pw, 1);
+  for (const z of [-0.002, 0.006, 0.014]) bodyBox(P, 0.0016, 0.02, 0.0018, 0.0006, Rx, Ry, Rz, R(-(hxm + 0.0052), 0.010, z), pw, 1);
+  // Spacer, then the mid-ride belt loop (UBL): a plate on the belt's face, hooks over and under it, a tongue behind it.
+  bodyBox(P, 0.0105, 0.058, 0.05, 0.002, Rx, Ry, Rz, R(-0.0263, 0.041, -0.026), pw, 1);
+  bodyBox(P, 0.003, 0.086, 0.082, 0.003, Rx, Ry, Rz, R(-0.033, 0.041, -0.017), pw, 1);
+  bodyBox(P, 0.0135, 0.07, 0.0045, 0.0018, Rx, Ry, Rz, R(-0.0382, 0.041, 0.0215), pw, 1);
+  bodyBox(P, 0.0135, 0.07, 0.0045, 0.0018, Rx, Ry, Rz, R(-0.0382, 0.041, -0.0555), pw, 1);
+  bodyBox(P, 0.0026, 0.07, 0.08, 0.0012, Rx, Ry, Rz, R(-0.0432, 0.041, -0.017), pw, 1);
+  for (const [y, z] of [[0.005, -0.051], [0.077, -0.051], [0.005, 0.015], [0.077, 0.015], [0.041, 0.008]]) {   // hex screws through the plate
+    const c = new THREE.CylinderGeometry(0.0036, 0.0036, 0.0022, 6);
+    P.geo(c, new THREE.Matrix4().makeBasis(Ry, Rx, Rz.clone().negate()).setPosition(R(-0.0306, y, z)), pw, 0.02);
+  }
 }
 // Drop-leg panel, leg straps, the strap from the belt, pouches. Left thigh.
 function bodyBuildDropLeg(N, P) {
