@@ -1290,7 +1290,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.04</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.05</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1769,7 +1769,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.04</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.05</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -35616,6 +35616,7 @@ function deskShove(fromButton = false) {
  *  (nx, nz) points from the cover toward the point (away from the threat on
  *  the other side). peek = which side of the point you can lean out of.
  * ------------------------------------------------------------------------- */
+const ESTK_ON = !/[?&]estk=off\b/.test(QS);                          // ESTK (declared early: coverPoints can run while the module is still loading)
 function coverPoints(room) {
   const out = [];
   if (!room || !room.cover) return out;
@@ -35623,6 +35624,9 @@ function coverPoints(room) {
   // useable: tall enough to hide a crouched man (0.95 m), and a high spot needs a side to peek from.
   const add = (x, z, nx, nz, top, peek, source) => out.push({ x, z, nx, nz, height: top < 1.3 ? 'low' : 'high', peek, soft: true, source,
     useable: top >= 0.95 && (top < 1.3 || peek !== 0) });
+  // ESTK: a crate / partition spot against a wall, another crate or a cabinet is inside it (he ran into it and stayed there)
+  const WL = room.walkLocal || [], rr = CONFIG.enemy.radius;
+  const inside = (lx, lz) => ESTK_ON && (Math.abs(lx) > room.w / 2 - rr || Math.abs(lz) > room.d / 2 - rr || WL.some((b) => boxDist(lx, lz, b) < rr));
   for (const rec of room.cover.list) {
     if (rec.type === 'crate') {
       if (rec.broken || rec.base) continue;                // a stacked crate counts with its base
@@ -35630,6 +35634,7 @@ function coverPoints(room) {
       const c = Math.cos(f.ry || 0), sn = Math.sin(f.ry || 0);
       for (const [ax, az, ext] of [[1, 0, s.hx], [-1, 0, s.hx], [0, 1, s.hz], [0, -1, s.hz]]) {
         const nx = ax * c + az * sn, nz = -ax * sn + az * c;   // local side normal turned by the crate's yaw
+        if (inside(f.x + nx * (ext + gap), f.z + nz * (ext + gap))) continue;
         add(rWX(room, f.x + nx * (ext + gap)), rWZ(room, f.z + nz * (ext + gap)), nx, nz, top, 0, rec);
       }
     } else if (rec.type === 'part') {
@@ -35637,6 +35642,7 @@ function coverPoints(room) {
       for (const side of [1, -1]) {
         for (let x = -L2 + 0.35; x <= L2 - 0.25; x += 0.6) {
           const nearEnd = sp.free * x > L2 - 0.6;
+          if (inside(sp.x + x, sp.z + side * (PART_T / 2 + gap))) continue;
           add(rWX(room, sp.x + x), rWZ(room, sp.z + side * (PART_T / 2 + gap)), 0, side, sp.h + (sp.pony ? 0.025 : 0), nearEnd ? sp.free : 0, rec);
         }
       }
@@ -36639,7 +36645,8 @@ function tbBrain(e, dt, now) {
 // A man on a path who makes no headway (an open leaf, a prop, a teammate in a doorway) re-paths, then gives up.
 function tbStuck(e, tb, dt, now) {
   const P = e.path, moving = P && e.pathI < P.length && (e.state === 'move' || e.state === 'hunt' || e.state === 'search' || e.idleWalk) && !(e.rf && e.rf.out);
-  if (!moving) { tb.stk = 0; tb.sw = 0; if (!P) tb.stkN = 0; return; }
+  if (!moving) { tb.stk = 0; tb.sw = 0; if (!P) tb.stkN = 0; if (ESTK.on) estkAnchor(e, tb, dt); return; }
+  tb.ak = 0;
   // progress over a 0.7 s window (his velocity can read high while a wall or a leaf holds him in place)
   if (!tb.sw) { tb.sw = 0.7; tb.sx0 = e.pos.x; tb.sz0 = e.pos.y; }
   tb.sw -= dt;
@@ -36653,6 +36660,42 @@ function tbStuck(e, tb, dt, now) {
   if (e.idleWalk) { e.idleWalk = false; tb.it = rnd2(1, 3); return; }
   e.anchor.copy(e.pos);
   if (e.engaged && !e.dead) enemyDecide(e);
+}
+
+/* ESTK (?estk=off): men no longer run in place against walls and crates.
+ * 1. After the collision pass his velocity is what he really moved (a wall / box / teammate took the rest), so his legs and
+ *    his speed stop at an obstacle instead of running on the spot, and it does not build up against it.
+ * 2. Holding or stepping to an anchor (cover, peek, a sidestep, a fallback spot) with no headway for 0.7 s while over 0.3 m
+ *    from it: the anchor is moved to the nearest free cell of his nav grid (a cover point / peek spot inside a crate's or a
+ *    wall's reach), and if that one is not reached either, to where he stands.
+ * Counted (TB.stat): blockT = man-seconds pressing into something (meant > 0.4 m/s, moved < 0.15 m/s), moveT = man-seconds
+ * meaning to move, anchorFix / anchorStop. */
+const ESTK = { on: ESTK_ON, want: 0.4, got: 0.15 };
+TB.stat.blockT = 0; TB.stat.moveT = 0; TB.stat.anchorFix = 0; TB.stat.anchorStop = 0; TB.stat.blockPath = 0; TB.stat.blockAnchor = 0;
+function estkAfter(e, px0, pz0, want, dt) {
+  const ax = (e.pos.x - px0) / dt, az = (e.pos.y - pz0) / dt, got = Math.hypot(ax, az);
+  if (want > ESTK.want && !e.dead) {
+    TB.stat.moveT += dt;
+    if (got < ESTK.got) { TB.stat.blockT += dt; if (e.path && e.pathI < e.path.length) TB.stat.blockPath += dt; else TB.stat.blockAnchor += dt; }
+  }
+  if (ESTK.on && got < e.vel.length()) e.vel.set(ax, az);           // only ever slows him: what the walls let through
+}
+function estkAnchor(e, tb, dt) {
+  if (e.stairHold || e.dead || e.surr || (e.rf && e.rf.out) || !e.anchor) { tb.ak = 0; return; }
+  const da = Math.hypot(e.anchor.x - e.pos.x, e.anchor.y - e.pos.y);
+  if (da < 0.3) { tb.ak = 0; tb.akN = 0; return; }
+  if (!tb.ak) { tb.ak = 0.7; tb.ad0 = da; return; }
+  tb.ak -= dt;
+  if (tb.ak > 0) return;
+  tb.ak = 0;
+  if (tb.ad0 - da > 0.1) { tb.akN = 0; return; }                      // getting there
+  const G = navGrid(e.room);
+  if (!tb.akN && !navFree(G, e.anchor.x, e.anchor.y)) {
+    const [i, j] = navSnap(G, e.anchor.x, e.anchor.y), [cx, cz] = navCenter(G, i, j);
+    if (!G.g[j * G.nx + i] && Math.hypot(cx - e.anchor.x, cz - e.anchor.y) > 0.05) { e.anchor.set(cx, cz); tb.akN = 1; TB.stat.anchorFix++; return; }
+  }
+  e.anchor.set(e.pos.x, e.pos.y); tb.akN = 0; TB.stat.anchorStop++;   // still blocked: he holds where he is
+  if (e.cover) e.peekT = 0;
 }
 
 /* --- IDLE: alive before contact ------------------------------------------------------------- */
@@ -37741,6 +37784,7 @@ function enemyMove(e, dt) {
     if (L < 0.05) _mv.set(0, 0);
   }
   e.vel.lerp(_mv, 1 - Math.exp(-dt * 8));
+  const px0 = e.pos.x, pz0 = e.pos.y, want = Math.hypot(_mv.x, _mv.y);   // ESTK: what he meant to do this frame
   e.pos.addScaledVector(e.vel, dt);
   // Collide: room walls, furniture, partitions, doors, tables.
   const er = e.room, r = C.radius, fy = er.origin.y + (er.apt ? e.aptY || 0 : 0);   // apartment: the floor he is on (floor two's walls, not floor one's)
@@ -37759,6 +37803,7 @@ function enemyMove(e, dt) {
   // Invisible enemy fix: he never leaves his own room (its nav grid stops r short of the walls). Outside it he stood in a
   // wall, the gap between rooms or another room's space: drawn with a room you could not see into, still fighting.
   e.pos.set(clamp(rLX(er, _mp.x), -er.w / 2 + r, er.w / 2 - r), clamp(rLZ(er, _mp.z), -er.d / 2 + r, er.d / 2 - r));
+  if (dt > 1e-4) estkAfter(e, px0, pz0, want, dt);                   // ESTK: a wall / crate he walks into takes his speed (legs stop), counted
   e.speed = e.vel.length();
   // Never stand inside you: you get pushed, gently (only on your floor: stacked wings share x and z).
   headWorld(_ev.h);

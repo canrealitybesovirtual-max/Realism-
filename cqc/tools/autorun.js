@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* CQC automatic test run: plays the game headless and clears N combat rooms.
  *
- *   node cqc/tools/autorun.js [--rooms 5] [--timeout 1500] [--port 0] [--show] [--keep] [--url-extra "&foo=bar"]
+ *   node cqc/tools/autorun.js [--rooms 5] [--timeout 1500] [--port 0] [--show] [--keep] [--url-extra "&foo=bar"] [--hold S]
  *
  * Serves the repo (python3 http.server), opens cqc/index.html?dev&lite=on&lowmem=on in headless Chromium
  * (SwiftShader), starts the game (title: Computer -> Single player), takes the AKM from the safe room's gun
@@ -212,6 +212,8 @@ function installBot(cfg) {
         }
         if (!plan && el() > 5) { say('slot ' + R.slot + ' has no plan (no men)'); AR.path = null; setSt('toDoor'); return; }
         if (!alive.length) { stop(); D.deskInput.fire = false; if (el() > 120) { AR.fail = 'slot ' + R.slot + ' never cleared (no man alive, plan.dead ' + JSON.stringify(plan && plan.dead) + ')'; AR.done = true; } return; }
+        // --hold S: the first S seconds of each combat room the bot only watches (the men move, take cover, hunt you: movement tests)
+        if (cfg.hold > 0 && el() < cfg.hold) { stop(); D.deskInput.fire = false; D.deskInput.ads = false; return; }
         // target: the nearest alive man
         const h = head();
         if (!AR.tgt || AR.tgt.dead || !alive.includes(AR.tgt)) {
@@ -312,7 +314,7 @@ function installBot(cfg) {
     if (solo && await solo.isVisible()) await solo.click();
     await page.waitForFunction(() => window.__cqcDev.isStarted(), null, { timeout: 120000 });
     console.log(`[autorun] ${tsec()} started`);
-    await page.evaluate(installBot, { rooms: ROOMS, gun: arg('gun', 'akmn'), timeout: TIMEOUT });
+    await page.evaluate(installBot, { rooms: ROOMS, gun: arg('gun', 'akmn'), timeout: TIMEOUT, hold: +arg('hold', 0) });
     let last = '';
     for (;;) {
       const s = await page.evaluate(() => { const A = window.__AR; const D = window.__cqcDev; const c = D.stream.current; return { st: A.st, done: A.done, fail: A.fail, combat: A.combat, slot: c && c.slot, kind: c && c.kind, ticks: A.ticks, alive: D.ENEMY.list.filter((e) => c && e.room === c && !e.dead).length, last: A.log[A.log.length - 1] || '' }; });
@@ -322,7 +324,7 @@ function installBot(cfg) {
       if (Date.now() - t0 > TIMEOUT + 900000) throw new Error('harness timeout');
       await page.waitForTimeout(2000);
     }
-    report = await page.evaluate(() => { const A = window.__AR, D = window.__cqcDev; if (A.cur && !A.rooms.includes(A.cur)) A.rooms.push(A.cur); return { fail: A.fail, rooms: A.rooms, nan: A.nan, stuck: A.stuck, unkillable: A.unkillable, programsBad: A.programsBad, notes: A.notes, frameErr: D.frameErr().list.slice(), log: A.log.slice(-60), fallbacks: A.fallbacks, hp: D.playerState.hp, egc: D.EGC && D.EGC.stat }; });
+    report = await page.evaluate(() => { const A = window.__AR, D = window.__cqcDev; if (A.cur && !A.rooms.includes(A.cur)) A.rooms.push(A.cur); return { fail: A.fail, rooms: A.rooms, nan: A.nan, stuck: A.stuck, unkillable: A.unkillable, programsBad: A.programsBad, notes: A.notes, frameErr: D.frameErr().list.slice(), log: A.log.slice(-60), fallbacks: A.fallbacks, hp: D.playerState.hp, egc: D.EGC && D.EGC.stat, tb: window.__cqcReinf && window.__cqcReinf.TB.stat }; });
   } catch (e) {
     report = { fail: 'harness: ' + (e && e.message || e), rooms: [], nan: [], stuck: [], unkillable: [], programsBad: [], notes: [], frameErr: [], log: [] };
     try { Object.assign(report, await page.evaluate(() => ({ log: window.__AR ? window.__AR.log.slice(-60) : [], frameErr: window.__cqcDev ? window.__cqcDev.frameErr().list.slice() : [] }))); } catch (e2) { /* page gone */ }
@@ -340,6 +342,7 @@ function installBot(cfg) {
       `tick avg ${avg} ms max ${r.tickMax.toFixed(0)} ms real frame ${r.realMs == null ? '-' : r.realMs + ' ms'} programs ${r.programs} bad ${r.progBad}`);
   }
   if (R.egc) console.log('enemy gun clip: ' + JSON.stringify(R.egc));
+  if (R.tb) console.log('enemy movement: ' + JSON.stringify(R.tb, (k, v) => typeof v === 'number' ? +v.toFixed(2) : v));
   const combat = R.rooms.filter((r) => r.cleared).length;
   if (R.fail) fails.push('run: ' + R.fail);
   if (combat < ROOMS) fails.push(`cleared ${combat} of ${ROOMS} rooms`);
