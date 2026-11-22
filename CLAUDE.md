@@ -2948,3 +2948,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC: grenade fragment marks (FRAGM, ?fragmarks=off; update 2.06)
 - User photo after a C4 blast: floor and crate tops covered in full-size bullet holes with white crushed rings. A C4 blast makes none (tested: 2 scorches, 1 drip); they are frag fragments (70 traced rounds a grenade, here most likely the men's frags thrown under the pressure of the C4 kills), each a full-size hole.
 - While fragBlast traces its fragments, addRoomHole leaves no mark for 35 % of hits (dust only) and shrinks the rest to 0.28-0.42 of the hole size: small pockmarks. Measured on one frag in the safe room: 64 marks at mean size 0.7 -> 35 at 0.24.
+
+## CQC: C4 marks no longer hang off crates (C4MARK, ?c4mark=off; update 2.07)
+- Cause (reported: marks floating over a crate after a blast): the charge's own soot was a 1.1 m floor-scorch stamp put flat on whatever the charge sat on, with no fit; on a crate's side or top most of it hung in the air past the crate's edges (measured: 7 / 9 and 8 / 9 sample points of the mark with no surface under them).
+- c4ChargeMark: a crate the charge sat on is blown apart (breakCrate; the crate stacked on it too) and gets no mark; anything else gets the mark on its drawn surface (hsSnap), shrunk until it fits (bloodFit), or none.
+- Checked headless (a decal-over-surface probe of 9 points per mark): C4 on a crate side and on a stack, then a frag beside a crate: no large mark off a surface; the crates come apart.
