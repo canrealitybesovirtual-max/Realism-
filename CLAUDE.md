@@ -3031,3 +3031,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Accept writes localStorage cqc.legal.v1 { policyVersion, accepted, acceptedAt, deviceId, userAgent, acknowledgedIds } and hides it for good; startGame refuses (and shows it again) without it (window.CQC_LEGAL). Classic script, ES2019 (Xbox).
 - Placeholders still to fill before release: [STUDIO / COMPANY NAME], [STUDIO NAME], [LEGAL EMAIL], [DMCA EMAIL], [PRIVACY EMAIL], [ACCESSIBILITY EMAIL], [POSTAL ADDRESS], [COUNTY/STATE], [XX] months. No server logging (no backend); the record is on the device only. The doc's "Do Not Sell" link was left out (no URL yet).
 - Test tools (autorun.js, profile.js) open the page with ?legal=skip.
+
+## CQC: start-up screen before the acknowledgement (update 2.27)
+- The acknowledgement lagged because the game kept loading behind it. #boot0 (static HTML at the top of the body, z 70, ES2019 script) covers everything from the first paint: the name, the loader's own text and percent (0-80 %), then the title preload's steps (window.CQC_TPRE from titlePreload's mark(): sound ... shaders, 80-100 %). When the preload is done (or off, or 45 s after the loader finished, or 4 s after a load error, which it shows) it fades out and opens the acknowledgement (CQC_LEGAL.pending) or the title.
+- Headless (SwiftShader, first load): start-up screen 54 s, then the acknowledgement with nothing loading behind it.
