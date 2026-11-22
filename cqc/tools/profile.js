@@ -101,7 +101,7 @@ function pageSetup() {
   const cleanup = () => { try { srv.kill(); } catch (e) { /* gone */ } };
   process.on('exit', cleanup);
   await sleep(800);
-  const url = `http://127.0.0.1:${port}/cqc/index.html?dev${QFLAGS}${arg('x', '') || ''}`;
+  const url = `http://127.0.0.1:${port}/cqc/${arg('page', 'index.html')}?dev${QFLAGS}${arg('x', '') || ''}`;
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--enable-precise-memory-info'] });
   const ctx = await browser.newContext({ viewport: { width: SIZE[0], height: SIZE[1] }, deviceScaleFactor: 1, serviceWorkers: 'block' });   // every byte from the server (a cached run would hide the download)
@@ -158,6 +158,9 @@ function pageSetup() {
     res.views.combat = await viewSet('combat room ' + combat.slot, combat.slot, 0, 0);
     res.men = await page.evaluate((slot) => { const D = window.__cqcDev; return D.ENEMY.list.filter((e) => e.room && e.room.slot === slot && !e.dead).length; }, combat.slot);
   }
+  // ---------------------------------------------------------------- loop timing of the real game loop (all real frames, door shut, safe room spawn)
+  if (safe) await page.evaluate((slot) => { const D = window.__cqcDev, H = window.__PF; H.place(D.stream.rooms.get(slot), 0, 0.8, 0); }, safe.slot);
+  res.realLoop = await page.evaluate(() => { const H = window.__PF, ms = []; for (let i = 0; i < 12; i++) ms.push(H.frame(true)); ms.sort((a, b) => a - b); return { frames: ms.length, median: Math.round(ms[ms.length >> 1]), max: Math.round(ms[ms.length - 1]) }; });
   // ---------------------------------------------------------------- portal views: the safe room's exit door open, looked through from both sides
   // Each view is drawn twice in the same frame (no game tick between): portal culling on, then off; pixels compared.
   if (safe && combat) {
@@ -183,6 +186,8 @@ function pageSetup() {
         for (let i = 0; i < 3; i++) H.frame(false);
         H.real = true; const cam = D.camera, gl = R.getContext(), W = gl.drawingBufferWidth, Hh = gl.drawingBufferHeight;
         const read = () => { const b = new Uint8Array(W * Hh * 4); gl.readPixels(0, 0, W, Hh, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; };
+        const real = H.frame(true), rc = R.info.render.calls, rt = R.info.render.triangles;   // the game's own frame here (both builds)
+        if (!P.portalCullBegin) return { slot, lx, lz, realMs: Math.round(real), calls: rc, tris: rt };
         R.info.reset(); P.portalCullBegin(cam); const hid = P.PCULL.nh; R.render(D.scene, cam); const a = read(), ca = R.info.render.calls, ta = R.info.render.triangles; P.portalCullEnd();
         R.info.reset(); R.render(D.scene, cam); const b = read(), cb = R.info.render.calls, tb = R.info.render.triangles;
         let diff = 0, maxd = 0; for (let i = 0; i < a.length; i += 4) { const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])); if (d > 2) diff++; if (d > maxd) maxd = d; }
@@ -192,14 +197,14 @@ function pageSetup() {
           for (const o of L) { o.visible = false; R.render(D.scene, cam); const c2 = read(); o.visible = true; let dd = 0; for (let i = 0; i < c2.length; i += 4) if (Math.max(Math.abs(c2[i] - b[i]), Math.abs(c2[i + 1] - b[i + 1]), Math.abs(c2[i + 2] - b[i + 2])) > 2) dd++;
             if (dd) { const w = new T.Vector3(); o.getWorldPosition(w); let nm = o.name || o.type; o.traverse((q) => { if (!nm && q.name) nm = q.name; }); culprits.push({ nm, dd, mat: o.material && (o.material.name || o.material.type), pos: [w.x.toFixed(2), w.y.toFixed(2), w.z.toFixed(2)], prop: !!(o.userData && o.userData.prop) }); } }
         }
-        return { culprits, slot, lx, lz, doorOpen: Math.abs(sr.door.angle).toFixed(2), visible: [...D.stream.rooms.values()].filter((q) => q.visible).map((q) => q.slot), hidden: hid, callsOn: ca, callsOff: cb, trisOn: ta, trisOff: tb, diffPx: diff, maxDiff: maxd };
+        return { realMs: Math.round(real), calls: rc, tris: rt, culprits, slot, lx, lz, doorOpen: Math.abs(sr.door.angle).toFixed(2), visible: [...D.stream.rooms.values()].filter((q) => q.visible).map((q) => q.slot), hidden: hid, callsOn: ca, callsOff: cb, trisOn: ta, trisOff: tb, diffPx: diff, maxDiff: maxd };
       }, [slot, lx, lz, yw, safe.slot]));
     }
     res.portal = pv;
     for (const v of pv) console.log('[profile] portal', JSON.stringify(v));
   }
   // ---------------------------------------------------------------- prop LODs: the same frame drawn with and without them
-  if (safe) {
+  if (safe && await page.evaluate(() => !!window.__cqcPerf.propLodBegin)) {
     if (process.env.LODIMG) await page.evaluate(() => { window.__LODIMG = true; });
     await page.evaluate(async () => { const H = window.__PF; const t0 = performance.now(); while (performance.now() - t0 < 25000) { H.frame(false); await new Promise((q) => setTimeout(q, 20)); } });   // LODs are made in idle time
     const lv = [];
@@ -258,8 +263,6 @@ function pageSetup() {
   const heap = await cdp.send('Runtime.getHeapUsage');
   res.memory = await page.evaluate(() => { const D = window.__cqcDev, R = D.renderer; return { geometries: R.info.memory.geometries, textures: R.info.memory.textures, programs: R.info.programs.length }; });
   res.memory.heapMB = +(heap.usedSize / 1048576).toFixed(1);
-  // ---------------------------------------------------------------- loop timing of the real game loop (all real frames), 20 frames
-  res.realLoop = await page.evaluate(() => { const H = window.__PF, ms = []; for (let i = 0; i < 12; i++) ms.push(H.frame(true)); ms.sort((a, b) => a - b); return { frames: ms.length, median: Math.round(ms[ms.length >> 1]), max: Math.round(ms[ms.length - 1]) }; });
   res.errors = errs;
   await browser.close().catch(() => {}); cleanup();
   if (OUT) fs.writeFileSync(OUT, JSON.stringify(res, null, 1));
