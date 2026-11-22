@@ -56299,9 +56299,10 @@ function createGun(type) {
   return p;
 }
 const M1911_HAMMER_DOWN = -0.5, M1911_STOP_UP = -0.075;
+function m19Ease(r, dt) { return dt > 0 ? 1 - Math.exp(-r * dt) : 1; }   // (was a closure made per gun per frame)
 function m1911Anim(g, dt) {
   const P = g.parts, A = g.m19 || (g.m19 = { h: 0, down: false, tr: true, ss: 0, mc: 0, had: !!g.mag });
-  const s = g.slideOff || 0, tr = g.def.travel, k = (r) => (dt > 0 ? 1 - Math.exp(-r * dt) : 1);
+  const s = g.slideOff || 0, tr = g.def.travel;
   const lock = 0.0035;                                             // barrel and slide locked together this far
   P.barrel.position.z = M1911.pos.Barrel.z + Math.min(s, lock);
   P.barrel.rotation.x = clamp((s - lock) / 0.008) * 0.012;       // the link pulls the rear of the barrel down
@@ -56309,9 +56310,9 @@ function m1911Anim(g, dt) {
   A.tr = g.triggerReset;
   if (s > tr * 0.4) A.down = false;                                // the slide rolls the hammer back to full cock
   const ht = A.down ? M1911_HAMMER_DOWN : Math.min(s, 0.01) * 8;   // the slide rides it a touch past full cock
-  A.h += (ht - A.h) * k(A.down ? 80 : 45);
+  A.h += (ht - A.h) * m19Ease(A.down ? 80 : 45, dt);
   P.hammer.rotation.x = A.h;
-  A.ss += ((g.slideLocked ? M1911_STOP_UP : 0) - A.ss) * k(30);
+  A.ss += ((g.slideLocked ? M1911_STOP_UP : 0) - A.ss) * m19Ease(30, dt);
   P.slideStop.rotation.x = A.ss;
   A.had = !!g.mag;                                                 // step 59.2: the catch no longer moves
   P.round.visible = !!g.chambered && !(g.fd && g.fd.on);         // FEED: the round on its way home is drawn there
@@ -57363,7 +57364,7 @@ function reticleTick(dt) {
  * eye beside the optic never saw it. In the headset, while your head centre is behind a held optic, an overlay in the
  * glass's plane (larger, drawn last, no depth test, added light only) draws the same dot for both eyes; the glass then
  * draws its tint without the dot (uOv), so the eye behind it does not see it twice. */
-const RETOV = { at: 0, guns: [], list: [], head: new THREE.Vector3(), l: new THREE.Vector3() };
+const RETOV = { at: 0, guns: [], list: [], head: new THREE.Vector3(), l: new THREE.Vector3(), geo: null, m: 0.003 };   // geo: one plane for every overlay; m: margin round the window (MSAA samples of its edge pixels)
 function retOvMat(mat) {
   let m = mat.userData.retOv;
   if (m) return m;
@@ -57395,7 +57396,7 @@ function retOvTick() {
         if (!ov) {
           const G = o.geometry; if (!G.boundingBox) G.computeBoundingBox();
           const B = G.boundingBox;
-          ov = o.userData.retOv = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), retOvMat(o.material));
+          ov = o.userData.retOv = new THREE.Mesh(RETOV.geo || (RETOV.geo = new THREE.PlaneGeometry(2, 2)), retOvMat(o.material));
           ov.userData.c = B.getCenter(new THREE.Vector3()); ov.userData.r = Math.max(0.005, Math.max(B.max.x - B.min.x, B.max.y - B.min.y) / 2);
           ov.userData.B = B.clone();
           ov.onBeforeRender = function () { const u = this.material.uniforms, BB = this.userData.B; u.uOvInv.value.copy(this.parent.matrixWorld).invert(); u.uOvB.value.set(BB.min.x, BB.min.y, BB.max.x, BB.max.y); this.material.uniformsNeedUpdate = true; };   // this glass's window
@@ -57414,10 +57415,14 @@ function retOvTick() {
     o.worldToLocal(RETOV.l.copy(RETOV.head));
     const ex = RETOV.l.x - c.x, ey = RETOV.l.y - c.y, ez = RETOV.l.z - c.z;   // the optic looks along -z: the eye sits at +z
     if (!(ez > 0.015 && ez < 0.7 && Math.hypot(ex, ey) < 0.08)) continue;
-    ov.position.set(c.x + ex, c.y + ey, c.z + 0.0005);
-    ov.scale.set(ov.userData.r + 0.06, ov.userData.r + 0.06, 1);
-    ov.visible = true;
     o.material.uniforms.uOv.value = 1;
+    // the plane only where it was (head-centred, r + 6 cm) and the shader keeps fragments (the window box): same pixels drawn
+    const S = ov.userData.r + 0.06, B = ov.userData.B, m = RETOV.m;
+    const x0 = Math.max(c.x + ex - S, B.min.x - m), x1 = Math.min(c.x + ex + S, B.max.x + m), y0 = Math.max(c.y + ey - S, B.min.y - m), y1 = Math.min(c.y + ey + S, B.max.y + m);
+    if (!(x1 > x0 && y1 > y0)) continue;
+    ov.position.set((x0 + x1) / 2, (y0 + y1) / 2, c.z + 0.0005);
+    ov.scale.set((x1 - x0) / 2, (y1 - y0) / 2, 1);
+    ov.visible = true;
   }
 }
 function isShown(o) { for (let q = o; q; q = q.parent) if (!q.visible) return false; return true; }
@@ -57679,7 +57684,7 @@ const SCOPE_RETICLE = {
  * scope's image), the same for both eyes and parallax-correct per eye. Whether you look through it, the exit pupil /
  * scope shadow and its size come from the head centre (the midpoint of the two eyes), so both eyes see the same full
  * picture. Desktop unchanged (the disc). One program more per scope material, compiled in the background on first use. */
-const SWIN = { on: !/[?&]scopewin=off\b/.test(QS), maxOff: 0.09, pad: 0.05 };
+const SWIN = { on: !/[?&]scopewin=off\b/.test(QS), maxOff: 0.09, pad: 0.05, edge: 0.003 };   // edge: world margin round the kept glass disc
 const SWIN_U = () => ({ uWin: { value: 0 }, uTanR: { value: 0.2 }, uWX: { value: new THREE.Vector3(1, 0, 0) }, uWY: { value: new THREE.Vector3(0, 1, 0) }, uWF: { value: new THREE.Vector3(0, 0, -1) }, uWC: { value: new THREE.Vector3() }, uWR: { value: 1 } });
 const SWIN_VS = `#ifdef SWIN
   varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }
@@ -57750,9 +57755,20 @@ function swinTick(lens, mat, head, on) {
   }
   if (!W.material.userData.ready) { U.uWin.value = 0; W.visible = false; return; }
   W.visible = true;
-  W.position.set(c.x + ex, c.y + ey, c.z + 0.002);                 // under the head, so each eye's view along the axis lands on it
-  W.scale.setScalar(r * 1.35 + SWIN.pad);
   lens.matrixWorld.extractBasis(_sw.x, _sw.y, _sw.z);
+  // The shader keeps only fragments within uWR of the axis through the glass (perpendicular part of world offset): in the
+  // lens's frame within rk of c (rk = uWR / smallest in-plane scale). While the head-centred disc covers that circle + a
+  // margin (MSAA samples of its edge pixels), a disc on the glass just over it draws the same pixels; else as before.
+  const s0 = r * 1.35 + SWIN.pad, zl2 = _sw.z.lengthSq(), xl2 = _sw.x.lengthSq();
+  const xf = zl2 > 0 ? _sw.x.dot(_sw.z) / Math.sqrt(zl2) : 0, yf = zl2 > 0 ? _sw.y.dot(_sw.z) / Math.sqrt(zl2) : 0;
+  const aa = xl2 - xf * xf, bb = _sw.y.lengthSq() - yf * yf, ab = _sw.x.dot(_sw.y) - xf * yf, tr = aa + bb;
+  const sg = Math.sqrt(Math.max(0, (tr - Math.sqrt(Math.max(0, tr * tr - 4 * (aa * bb - ab * ab)))) / 2));
+  const rk = sg > 1e-9 ? r * Math.sqrt(xl2) / sg : Infinity, mk = sg > 1e-9 ? SWIN.edge / sg : Infinity, cs = Math.cos(Math.PI / 48);
+  if (Math.hypot(ex, ey) + rk + mk <= s0 * cs) { W.position.set(c.x, c.y, c.z + 0.002); W.scale.setScalar((rk + mk) / cs); }
+  else {
+    W.position.set(c.x + ex, c.y + ey, c.z + 0.002);                 // under the head, so each eye's view along the axis lands on it
+    W.scale.setScalar(s0);
+  }
   U.uWR.value = r * _sw.x.length(); lens.localToWorld(U.uWC.value.copy(c));
   U.uWX.value.copy(_sw.x).normalize(); U.uWY.value.copy(_sw.y).normalize(); U.uWF.value.copy(_sw.z).normalize().negate();
   U.uTanR.value = clamp(r / Math.max(ez, 0.02), 0.06, 0.75);       // the eyepiece's angular size from the head: the picture fills it as before
@@ -57888,8 +57904,7 @@ function scopeTick(dt) {
     renderer.xr.enabled = false;
     if (!pipWarm(S.rt, SCOPE.cam)) return;                             // its shaders for this target are still compiling in the background
     renderer.setRenderTarget(S.rt);
-    renderer.clear();
-    renderer.render(scene, SCOPE.cam);
+    renderer.render(scene, SCOPE.cam);                                 // (autoClear: render clears colour, depth and stencil itself)
   } catch (e) { console.warn('step 74: scope view failed', e); }
   finally { renderer.setRenderTarget(prevRT); renderer.xr.enabled = xrOn; lens.visible = true; }
 }
@@ -58020,6 +58035,7 @@ function wzApply(dt) {
   camera.fov = WZ.bFov + (tf - WZ.bFov) * e; camera.updateProjectionMatrix(); WZ.applied = true;
 }
 function bzPre() {
+  if (BZ.mv) { BZ.mv = false; bzCursor(); bzPick(); bzLabel(); }   // the mouse moved since the last frame (clicks / E pick for themselves)
   if (!BZ.applied) return;
   if (camera.position.equals(BZ.lp)) camera.position.copy(BZ.bpL);
   if (camera.quaternion.equals(BZ.lq)) camera.quaternion.copy(BZ.bqL);
@@ -58160,7 +58176,7 @@ if (BZ.on) {
     const r = canvas.getBoundingClientRect();
     BZ.nx = clamp(BZ.nx + e.movementX * 2 / Math.max(1, r.width), -1, 1);
     BZ.ny = clamp(BZ.ny - e.movementY * 2 / Math.max(1, r.height), -1, 1);
-    bzCursor(); bzPick(); bzLabel();
+    BZ.mv = true;                                                    // cursor + pick once, at the next frame's start (bzPre): the same state these events saw
   }, true);
   window.addEventListener('mousedown', (e) => {
     if (!BZ.want || document.pointerLockElement !== canvas) return;
@@ -58192,8 +58208,9 @@ function x64MagModel(magType) {
 }
 // Moving parts every frame (g.anim). The bolt action: the first `lift` of the rack turns the handle up,
 // the rest pulls the bolt back; going home it runs forward, then turns down.
+function x64Ease(r, dt) { return 1 - Math.exp(-r * dt); }          // (was a closure made per gun per frame)
 function x64Anim(g, dt) {
-  const X = X64[g.type], P = g.parts, d = g.def, k = (r) => 1 - Math.exp(-r * dt), now = performance.now() / 1000;
+  const X = X64[g.type], P = g.parts, d = g.def, now = performance.now() / 1000;
   if (P.bolt) {
     const s = g.slideOff, t = Math.min(1, s / d.lift), z = Math.max(0, s - d.lift) * d.travel / (d.travel - d.lift);
     P.bolt.rotation.z = smoothstep(0, 1, t) * d.liftAng;
@@ -58202,7 +58219,7 @@ function x64Anim(g, dt) {
     else if (g.boltUp && t < 0.08) { g.boltUp = false; gunSfx(g, 'close', 'selector', 1); }
     P.bolt.position.z = X.piv.bolt.z + z; P.shroud.position.z = z;
   }
-  if (P.catch) P.catch.rotation.x += (((g.thumbCatchUntil || 0) > now ? -0.3 : 0) - P.catch.rotation.x) * k(40);
+  if (P.catch) P.catch.rotation.x += (((g.thumbCatchUntil || 0) > now ? -0.3 : 0) - P.catch.rotation.x) * x64Ease(40, dt);
 }
 function x64Spawn(room, s) {
   const gun = s.type.startsWith('mag') ? X64BYMAG[s.type.slice(3)] : s.type, X = X64[gun];
@@ -58421,7 +58438,7 @@ function freeGunPose(g, dt, P, Q) {
   const F = g.free, h = fgRig(g.primary);
   if (!F || !F.primary || !h) return false;
   freeFrame(g.primary, h, _fgP, _fgQ);
-  _fgM.compose(_fgP, _fgQ, _fgS).multiply(_fgM2.copy(F.primary).invert()).decompose(P, Q, _fgV);
+  _fgM.compose(_fgP, _fgQ, _fgS).multiply(fgInv(F.primary)).decompose(P, Q, _fgV);
   const hs = g.support && fgRig(g.support);
   if (hs && F.support) {
     _fgA.setFromMatrixPosition(F.support);                           // where the support hand took hold (gun space)
@@ -58468,7 +58485,7 @@ function freeItemPose(hand, it, P, Q) {
   const h = fgRig(hand);
   if (!it.free || !h) return false;
   freeFrame(hand, h, _fgP, _fgQ);
-  _fgM.compose(_fgP, _fgQ, _fgS).multiply(_fgM2.copy(it.free.rel).invert()).decompose(P, Q, _fgV);
+  _fgM.compose(_fgP, _fgQ, _fgS).multiply(fgInv(it.free.rel)).decompose(P, Q, _fgV);
   return true;
 }
 function freeItemHand(h, it, p, P, Q) {
@@ -58478,10 +58495,30 @@ function freeItemHand(h, it, p, P, Q) {
   if (!GUNPHYS.contact || wrap === undefined) return;
   const ck = it.kind === 'att' ? attKey(it) : it.kind === 'mag' ? 'mag:' + it.type : it.kind;
   _fgM.copy(it.free.rel);
-  const e = _fgM.elements, qn = (x) => Math.round(x * 1000);
-  const key = `fi|${h.left ? 1 : 0}|${ck}|${wrap}|${e.slice(12, 15).map(qn)}|${[e[0], e[1], e[2], e[4], e[5], e[6]].map(qn)}|` + gcKeyTgt(h, 0);
+  const e = _fgM.elements, L = h.left ? 1 : 0;
+  let c = FIH.pf.get(it.free);                                     // the key's constant part, per grab (same string as before)
+  if (!c || c.L !== L || c.ck !== ck || c.wrap !== wrap || !fihSame(c.e, e)) {
+    const qn = (x) => Math.round(x * 1000);
+    FIH.pf.set(it.free, c = { L, ck, wrap, e: FIH_E.map((i) => e[i]), pfx: `fi|${L}|${ck}|${wrap}|${e.slice(12, 15).map(qn)}|${[e[0], e[1], e[2], e[4], e[5], e[6]].map(qn)}|` });
+  }
+  const key = c.pfx + gcKeyTgt(h, 0);
   GC_FREE = true;                                                  // step 67
-  try { gcApply(h, key + 'S', P, Q, 0, () => gcSolve(h, Array.from(h.tgt), fgItemEnts(it, p.root, P, Q) || [], wrap, 0)); } finally { GC_FREE = false; }
+  FIH.h = h; FIH.it = it; FIH.p = p; FIH.P = P; FIH.Q = Q; FIH.wrap = wrap;   // the solve's arguments (it runs inside gcApply, synchronously)
+  try { gcApply(h, key + 'S', P, Q, 0, fihSolve); } finally { GC_FREE = false; FIH.h = FIH.it = FIH.p = FIH.P = FIH.Q = null; }
+}
+const FIH = { h: null, it: null, p: null, P: null, Q: null, wrap: 0, pf: new WeakMap() }, FIH_E = [12, 13, 14, 0, 1, 2, 4, 5, 6];
+function fihSame(a, e) { for (let j = 0; j < FIH_E.length; j++) if (!Object.is(a[j], e[FIH_E[j]])) return false; return true; }
+function fihSolve() { const S = FIH; return gcSolve(S.h, Array.from(S.h.tgt), fgItemEnts(S.it, S.p.root, S.P, S.Q) || [], S.wrap, 0); }
+// m's inverse, into _fgM2 as `_fgM2.copy(m).invert()` left it; kept per matrix while its elements are unchanged (held-item poses, per frame)
+const FINV = new WeakMap();
+function fgInv(m) {
+  const e = m.elements;
+  let c = FINV.get(m);
+  if (c) { let same = true; for (let i = 0; i < 16; i++) if (!Object.is(c.s[i], e[i])) { same = false; break; } if (same) return _fgM2.copy(c.inv); }
+  else FINV.set(m, c = { s: new Array(16), inv: new THREE.Matrix4() });
+  for (let i = 0; i < 16; i++) c.s[i] = e[i];
+  c.inv.copy(m).invert();
+  return _fgM2.copy(c.inv);
 }
 
 // slow-link pass: after a load, every same-origin game file it fetched (from resource timing: the page, three, Rapier,
@@ -59597,7 +59634,7 @@ function akmPipTick() {
   lens.getWorldQuaternion(P.cam.quaternion); P.cam.updateMatrixWorld(true);
   const prevRT = renderer.getRenderTarget(), xrOn = renderer.xr.enabled;
   lens.visible = false;
-  try { renderer.xr.enabled = false; if (!pipWarm(P.rt, P.cam)) return; renderer.setRenderTarget(P.rt); renderer.clear(); renderer.render(scene, P.cam); }
+  try { renderer.xr.enabled = false; if (!pipWarm(P.rt, P.cam)) return; renderer.setRenderTarget(P.rt); renderer.render(scene, P.cam); }   // (autoClear clears)
   catch (e) { console.warn('step 102: 2x view failed', e); }
   finally { renderer.setRenderTarget(prevRT); renderer.xr.enabled = xrOn; lens.visible = true; }
 }
@@ -61037,6 +61074,7 @@ const AWM_KF = { rIn: 0.0289, rOut: 0.0321, cell: 0.0042, wall: 0.0005, hc: 0.02
 // surface), tau (feet drag), rest (rest factor ease).
 const AWM_BIP = { x: 0.0165, y: -0.024, upper: 0.13, foot: 0.04, ext: 0.07, splay: 0.17, dep: 0.28, hold: 1.2, desk: 0.18, slack: 0.04, lift: 0.03, tau: 0.15, rest: 0.12 };
 const AWM_REST = { sway: 0.25, aim: 0.3, kick: 0.5, climb: 0.38, dkick: 0.45 };   // multipliers at full rest
+const AWM_REST_K = Object.keys(AWM_REST);                         // (its keys, once)
 const AWM_S10 = { mag: 10, afov: 23, relief: 0.08, box: 0.022, axis: 0.0455, rear: 0.02, len: 0.335, lens: 0.0166, rings: [-0.085, -0.215], turret: -0.15 };
 const AWM_MAG = { cap: 10, cap0: 5, ext: 0.045, m: 0.3 };
 const AWM_COV = { front: -1.83, rear: 2.0 };                           // the lids, open (rad about their hinges)
@@ -61558,7 +61596,7 @@ function awmRestFx(g, k) {
   const A = g.awm, F = g.afx, B = A && A.afx0;
   if (!F || !B || Math.abs(k - A.restApplied) < 0.002) return;
   A.restApplied = k;
-  for (const key of Object.keys(AWM_REST)) F[key] = B[key] * (1 + (AWM_REST[key] - 1) * k);
+  for (let i = 0; i < AWM_REST_K.length; i++) { const key = AWM_REST_K[i]; F[key] = B[key] * (1 + (AWM_REST[key] - 1) * k); }
 }
 function awmTick(dt) {
   if (!AWMA.ready) return;
@@ -62135,6 +62173,7 @@ function o2Tick(dt) {
   if (vr && now - O2.flipT > 0.5) for (const vh of vrHands) {
     const T = vrTips(vh); if (!T) continue;
     const prev = vh._o2P || (vh._o2P = T.i.clone()), vel = _o2T.copy(T.i).sub(prev).divideScalar(Math.max(dt, 1e-3)); prev.copy(T.i);
+    if (vel.length() < 0.35) continue;                               // a slow fingertip pushes nothing (tested first: no part lists)
     for (const hg of vrHands) {
       const g = gunOf(hg); if (!g || hg === vh) continue;
       for (const q of o2On(g)) {
@@ -63384,11 +63423,16 @@ function xtraPostOf(g) {
   return (XTRA.post[g.type] = P);
 }
 function xtraPostGroup(g, style) {
-  const P = xtraPostOf(g), X = xtraMats(), G = new THREE.Group();
-  if (!P) return G;
-  if (style === 'fiber') G.add(new THREE.Mesh(xtraRodZ(0.0007, 0.006, 0, P.y - 0.0011, P.z), X.red));
-  else { G.add(new THREE.Mesh(xtraRodZ(0.0008, 0.005, 0, P.y - 0.0016, P.z), X.trit)); G.add(new THREE.Mesh(new THREE.TorusGeometry(0.00125, 0.00035, 6, 16).translate(0, P.y - 0.0016, P.z + 0.0026), X.ring)); }
-  return G;
+  const P = xtraPostOf(g), X = xtraMats();
+  if (!P) return new THREE.Group();
+  const k = 'post:' + g.type + ':' + style;                         // P is kept per type: one template per type and style, clones share it
+  if (!XTRA.tpl[k]) {
+    const G = new THREE.Group();
+    if (style === 'fiber') G.add(new THREE.Mesh(xtraRodZ(0.0007, 0.006, 0, P.y - 0.0011, P.z), X.red));
+    else { G.add(new THREE.Mesh(xtraRodZ(0.0008, 0.005, 0, P.y - 0.0016, P.z), X.trit)); G.add(new THREE.Mesh(new THREE.TorusGeometry(0.00125, 0.00035, 6, 16).translate(0, P.y - 0.0016, P.z + 0.0026), X.ring)); }
+    XTRA.tpl[k] = G;
+  }
+  return XTRA.tpl[k].clone();
 }
 // AWM: an aperture on the rail's rear, a fiber post on a barrel clamp (model space), the line at XTRA.Y_AWM.
 function xtraAwmIronsSpec() {
@@ -63709,6 +63753,15 @@ function atcBuild(g) {
     A.shape.push(new RAPIER.Cuboid(Math.max(0.004, hc.x - s), Math.max(0.004, hc.y - s), Math.max(0.004, hc.z - s)));
     A.dshape.push(new RAPIER.Cuboid(Math.max(0.004, hc.x - ATC.tol), Math.max(0.004, hc.y - ATC.tol), Math.max(0.004, hc.z - ATC.tol)));
   }
+  if (n > 1) {                                                      // one box round every part's two shapes (+0.1 mm): nothing it misses can touch one of them
+    const lo = new THREE.Vector3(Infinity, Infinity, Infinity), hi = new THREE.Vector3(-Infinity, -Infinity, -Infinity), k2 = Math.min(s, ATC.tol);
+    for (let i = 0; i < n; i++) {
+      const c = A.c[i], hc = A.h[i], hx = Math.max(0.004, hc.x - k2), hy = Math.max(0.004, hc.y - k2), hz = Math.max(0.004, hc.z - k2);
+      lo.min(ATC_V.set(c.x - hx, c.y - hy, c.z - hz)); hi.max(ATC_V.set(c.x + hx, c.y + hy, c.z + hz));
+    }
+    A.uc = lo.clone().add(hi).multiplyScalar(0.5);
+    A.uShape = new RAPIER.Cuboid((hi.x - lo.x) / 2 + 1e-4, (hi.y - lo.y) / 2 + 1e-4, (hi.z - lo.z) / 2 + 1e-4);
+  }
   g.attClip = A;
   atcBody(g);
 }
@@ -63768,10 +63821,14 @@ function atcFree(g, e, P, Q, off) {
   ATC_C.copy(e.c).add(off).applyQuaternion(Q).add(P);
   let hit = atcHit(ATC_C, Q, ds, ATC.doorGroups, g.prop.body, undefined);
   const A = item ? null : g.attClip;
-  if (!hit && A) for (let i = 0; i < A.n; i++) {
-    ATC_C.copy(A.c[i]).add(off).applyQuaternion(Q).add(P);
-    hit = atcHit(ATC_C, Q, A.shape[i], CL_groups, g.prop.body, clipPred) || atcHit(ATC_C, Q, A.dshape[i], ATC.doorGroups, g.prop.body, undefined);
-    if (hit) break;
+  if (!hit && A) {
+    let wall = true, door = true;                                   // the union box first: what it misses, no part's box can hit
+    if (A.uShape) { ATC_C.copy(A.uc).add(off).applyQuaternion(Q).add(P); wall = !!atcHit(ATC_C, Q, A.uShape, CL_groups, g.prop.body, clipPred); door = !!atcHit(ATC_C, Q, A.uShape, ATC.doorGroups, g.prop.body, undefined); }
+    if (wall || door) for (let i = 0; i < A.n; i++) {
+      ATC_C.copy(A.c[i]).add(off).applyQuaternion(Q).add(P);
+      hit = (wall ? atcHit(ATC_C, Q, A.shape[i], CL_groups, g.prop.body, clipPred) : null) || (door ? atcHit(ATC_C, Q, A.dshape[i], ATC.doorGroups, g.prop.body, undefined) : null);
+      if (hit) break;
+    }
   }
   if (hit && zero) ATC.hit = hit;
   return !hit;
@@ -63966,11 +64023,12 @@ function stealthMeter(dt) {
     if (S.vr) S.vr.visible = false;
     if (k < 0.01) { if (S.dom.style.display !== 'none') S.dom.style.display = 'none'; return; }
     const R = Math.min(window.innerWidth, window.innerHeight) * (min ? 0.43 : 0.34), x = -Math.sin(ang) * R, y = -Math.cos(ang) * R;
-    S.dom.style.display = 'block';
-    S.dom.firstChild.style.transform = `translate(${x}px, ${y}px) rotate(${-ang}rad) scale(${min ? 0.7 : 1})`;
-    S.domB.setAttribute('stroke', col); S.domF.setAttribute('stroke', col);
-    S.domF.setAttribute('stroke-dasharray', `${k} 1`);
-    S.dom.style.opacity = String(clamp(0.25 + k * 0.75) * (min ? 0.7 : 1));
+    if (S.dom.style.display !== 'block') S.dom.style.display = 'block';   // each value written only when its string changes (same strings as before)
+    const tf = `translate(${x}px, ${y}px) rotate(${-ang}rad) scale(${min ? 0.7 : 1})`, da = `${k} 1`, op = String(clamp(0.25 + k * 0.75) * (min ? 0.7 : 1));
+    if (tf !== S.dTf) { S.dom.firstChild.style.transform = tf; S.dTf = tf; }
+    if (col !== S.dCol) { S.domB.setAttribute('stroke', col); S.domF.setAttribute('stroke', col); S.dCol = col; }
+    if (da !== S.dDa) { S.domF.setAttribute('stroke-dasharray', da); S.dDa = da; }
+    if (op !== S.dOp) { S.dom.style.opacity = op; S.dOp = op; }
     return;
   }
   if (S.dom) S.dom.style.display = 'none';
@@ -63981,8 +64039,9 @@ function stealthMeter(dt) {
     g.position.set(0, 0, -0.42); camera.add(g); S.vr = g; S.vrM = m;
   }
   S.vr.visible = k > 0.01;
+  if (!S.vr.visible) return;                                         // hidden: set again before it shows
   S.vr.rotation.z = ang;
-  S.vrM.position.y = min ? 0.24 : 0.2; S.vrMat.color.set(col); S.vrMat.opacity = clamp(0.2 + k * 0.7) * (min ? 0.6 : 1);
+  S.vrM.position.y = min ? 0.24 : 0.2; if (col !== S.vrCol) { S.vrMat.color.set(col); S.vrCol = col; } S.vrMat.opacity = clamp(0.2 + k * 0.7) * (min ? 0.6 : 1);
   S.vrM.scale.setScalar(0.8 + k * 0.5);
 }
 /* ---------------------------------------------------------------------------
@@ -66750,8 +66809,9 @@ function ubUnwire(g, it) {   // wbUnfreeze / detach
 }
 function ubDetach(g, p) { ubUnwire(g, p.item); g17Detach(g, p); }
 const ubParts = (g) => (g && g.atts ? g.atts.filter((p) => !p.removing && p.item.ub) : []);
-const ubLauncher = (g) => ubParts(g).find((p) => UB_PARTS[p.item.ub].launcher) || null;
-const ubBayonet = (g) => ubParts(g).find((p) => UB_PARTS[p.item.ub].bay) || null;
+// (per frame: one plain loop, the same first match as ubParts(g).find(...), no arrays or closures)
+const ubLauncher = (g) => { const A = g && g.atts; if (A) for (let i = 0; i < A.length; i++) { const p = A[i]; if (!p.removing && p.item.ub && UB_PARTS[p.item.ub].launcher) return p; } return null; };
+const ubBayonet = (g) => { const A = g && g.atts; if (A) for (let i = 0; i < A.length; i++) { const p = A[i]; if (!p.removing && p.item.ub && UB_PARTS[p.item.ub].bay) return p; } return null; };
 // foreignFx (after every gun's refresh): the parts' effects on g.afx, the support hand on the launcher, the foregrip hold.
 function ubAfter(g, own) {
   if (!ubOn() || !g || !g.prop || !g.model) return;
@@ -66970,7 +67030,9 @@ function ubShotsTick(dt) {
 }
 // The M203's spent case drops out when the barrel opens (visual: falls, bounces once, gone after 25 s).
 function ubCase(L) {
-  const c = ubGroup([pC('alu', 0.0205, 0.0205, 0.046, 0, 0, -0.023, 28), pC('alu', 0.0214, 0.0214, 0.003, 0, 0, -0.0015, 28)]);
+  const mA = gunMat('alu');                                         // built once (rebuilt if the material changes); each case a clone sharing it
+  if (!UB.caseTpl || UB.caseMat !== mA) { UB.caseTpl = ubGroup([pC('alu', 0.0205, 0.0205, 0.046, 0, 0, -0.023, 28), pC('alu', 0.0214, 0.0214, 0.003, 0, 0, -0.0015, 28)]); UB.caseMat = mA; }
+  const c = UB.caseTpl.clone();
   L.root.updateMatrixWorld(true);
   c.position.set(0, -0.0385, 0.02).applyMatrix4(L.root.matrixWorld); L.root.getWorldQuaternion(c.quaternion); scene.add(c);
   UB.cases.push({ m: c, v: new THREE.Vector3(0, -0.5, 0), t: 0, w: (Math.random() - 0.5) * 8, y0: c.position.y });
@@ -67021,6 +67083,14 @@ function ubStabVR(dt) {
 }
 
 /* --- per frame (weaponsUpdate) --- */
+// root.getObjectByName(name), kept per root while the node is still named so and under it (a miss is looked up again)
+const UB_NODES = new WeakMap();
+function ubNode(root, name, i) {
+  let c = UB_NODES.get(root); if (!c) UB_NODES.set(root, c = [null, null]);
+  const o = c[i];
+  if (o && o.name === name) for (let q = o; q; q = q.parent) if (q === root) return o;
+  return (c[i] = root.getObjectByName(name) || null) || undefined;
+}
 function ubTick(dt, now) {
   if (!UB) ubInit();
   if (!ubOn()) return;
@@ -67029,10 +67099,10 @@ function ubTick(dt, now) {
   // the M203's barrel slides (open while loading), the round in the chamber shows while loaded
   for (const p of WB.atts) {
     if (p.removing || p.item.ub !== 'm203') continue;
-    const st = p.item.ubSt, B = p.root.getObjectByName('ubBarrel');
+    const st = p.item.ubSt, B = ubNode(p.root, 'ubBarrel', 0);
     st.open += (st.openT - st.open) * Math.min(1, dt * 14);
     if (B) B.position.z = -UB_PARTS.m203.open * st.open;
-    const R = p.root.getObjectByName('ubRound'); if (R && !UB.task) R.visible = st.loaded || st.spent;
+    const R = ubNode(p.root, 'ubRound', 1); if (R && !UB.task) R.visible = st.loaded || st.spent;
   }
   // headset: the support hand's trigger fires the launcher
   if (renderer.xr.isPresenting) for (const h of vrHands) {
