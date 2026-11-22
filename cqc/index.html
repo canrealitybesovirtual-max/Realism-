@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.33</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.34</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1960,7 +1960,7 @@
     <tr><td>Crouch</td><td>Caps Lock (toggle)</td></tr>
     <tr><td>Kick / shove / jump</td><td>N kicks (Shift+N while wearing night vision), G shoves a table or loose object (at a table's top edge it tips over), J jumps</td></tr>
     <tr><td>Auto-injector</td><td>I</td></tr>
-    <tr><td>Ballistic shield</td><td>Bought at the GUNSMITH computer (SUPPLIES); then it leans on the wall by the gun locker. E on it (or 7 near it) carries it; 7 puts it on your back and takes it out; Shift+7 puts it down. Hold Q to raise it and look through the window; aim to fire past its right edge; G bashes. Headset: grip its handle, let go to drop it</td></tr>
+    <tr><td>Ballistic shield</td><td>Bought at the GUNSMITH computer (SUPPLIES); then it lies face down on a free bench in the safe room. E on it (or 7 near it) carries it; 7 puts it on your back and takes it out; Shift+7 puts it down. Hold Q to raise it and look through the window; aim to fire past its right edge; G bashes. Headset: grip its handle, let go to drop it</td></tr>
     <tr><td>Watch menu</td><td>M</td></tr>
     <tr><td>Gunsmith bench</td><td>Safe room. Stand at the vise with a gun in your hand and press B (or drop it there with E) to clamp it. Click or E a part on the table to fit it, again to take it off. B locks them on and frees the gun. Click or E the lamp over the bench to switch it on or off (headset: its rocker switch, fingertip)</td></tr>
     <tr><td>Exposure</td><td>[ and ] (in VR: terminal, COMFORT)</td></tr>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.33</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.34</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -34608,7 +34608,7 @@ function shdStowToggle() {
   if (SHD.carry === 'desk') { SHD.carry = null; SHD.stow = true; SHD.me.root.visible = false; shdPark(); shdSfx('take'); toast('Shield on your back (7 takes it out)'); return; }
   if (SHD.stow) { shdTake('desk'); toast('Shield up: hold Q to raise it, G bashes'); return; }
   if (SHD.prop && SHD.prop.inWorld) { headWorld(SHD.v); if (SHD.prop.root.position.distanceTo(SHD.v) < 2.2) { shdTake('desk'); toast('Shield: hold Q to raise it, aim to fire past its edge, Shift+7 puts it down'); return; } }
-  toast('The shield is in the safe room, by the gun locker');
+  toast('The shield is in the safe room, on a bench');
 }
 function shdKey(shift) {                                             // 7 / Shift+7 / pad D-pad down held
   if (!SHD.on || renderer.xr.isPresenting) return;
@@ -34825,6 +34825,25 @@ function shdSfx(kind) {
   if (!clothRec(0.8)) { nBurst(t, 0.12, 'bandpass', 900, 1.2, 0.18, 0.08, 0.2); nBurst(t + 0.03, 0.06, 'lowpass', 300, 0.9, 0.25, 0.05, 0.1); }
 }
 // Safe room: it leans face to the wall by the gun locker (put back there on each visit unless you have it).
+// 2.34: the safe room bench with nothing on it (not the gunsmith bench, not the one with the part trays; fewest loose
+// things lying on its top), room-local { x, z, ry }; null = none (the old spot by the gun locker).
+function shdBench(room) {
+  const L = room.layout && room.layout.furniture; if (!L) return null;
+  let best = null, bn = Infinity;
+  for (const f of L) {
+    if (f.type !== 'bench' || f.x > room.w / 2 - 0.8) continue;      // the gunsmith bench (vise, lamp, screen)
+    if (Math.abs(f.x - (-room.w / 2 + 1.15)) < 0.1 && f.z > 0) continue;   // the part trays' overflow bench
+    const ca = Math.cos(f.ry || 0), sa = Math.sin(f.ry || 0); let n = 0;
+    for (const q of props) {
+      if (q.removing || !q.inWorld || q.shield || !q.root) continue;
+      const P = q.root.position, lx = rLX(room, P.x) - f.x, lz = rLZ(room, P.z) - f.z, y = P.y - room.origin.y;
+      const u = lx * ca - lz * sa, v = lx * sa + lz * ca;
+      if (Math.abs(u) < 0.36 && Math.abs(v) < 0.86 && y > 0.8 && y < 1.5) n++;
+    }
+    if (n < bn) { bn = n; best = f; }
+  }
+  return best;
+}
 function shdRestock(room) {
   if (!SHD.on || !room || room.kind !== 'safe' || !room.active) return;
   if (!SHD.own) return;                                              // bought at the GUNSMITH computer first
@@ -34832,10 +34851,16 @@ function shdRestock(room) {
   if (SHD.carry || SHD.stow) return;
   if (SHD.prop && SHD.prop.inWorld && SHD.room === room) return;
   if (SHD.prop && SHD.prop.inWorld) { removeProp(SHD.prop); SHD.prop = null; }
-  const lx = room.w / 2 - 0.2, lz = -1.22, y = 0.455;
   S.root.removeFromParent();
-  S.root.position.set(rWX(room, lx), room.origin.y + y, rWZ(room, lz));
-  S.root.quaternion.setFromAxisAngle(_shdY, -Math.PI / 2 + rYaw(room)).multiply(SHD.q.setFromAxisAngle(SHD.v.set(1, 0, 0), -0.17));
+  const B = shdBench(room);                                         // 2.34: face down on an empty bench, the grip up (was leaning by the gun locker)
+  if (B) {
+    S.root.position.set(rWX(room, B.x), room.origin.y + 0.906 + 0.117, rWZ(room, B.z));
+    S.root.quaternion.setFromAxisAngle(_shdY, rYaw(room) + (B.ry || 0)).multiply(SHD.q.setFromAxisAngle(SHD.v.set(1, 0, 0), -Math.PI / 2));
+  } else {
+    const lx = room.w / 2 - 0.2, lz = -1.22, y = 0.455;
+    S.root.position.set(rWX(room, lx), room.origin.y + y, rWZ(room, lz));
+    S.root.quaternion.setFromAxisAngle(_shdY, -Math.PI / 2 + rYaw(room)).multiply(SHD.q.setFromAxisAngle(SHD.v.set(1, 0, 0), -0.17));
+  }
   scene.add(S.root); S.root.updateMatrixWorld(true);
   const p = shdDrop(room); if (p) { p.root.position.copy(S.root.position); }
   shdWipe(S);                                                        // a fresh one (marks and cracks gone)
@@ -34876,7 +34901,7 @@ function shdBuy() {
   walletSpend(SHD_PRICE); playBuy(); SHD.own = true; shdSave();
   const r = stream.current && stream.current.kind === 'safe' ? stream.current : GL.room;
   try { shdRestock(r); } catch (e) { console.warn('shield not placed', e); }
-  wsMsg('Ballistic shield bought: leaning by the gun locker'); TERM.dirty = true;
+  wsMsg('Ballistic shield bought: on a bench in the safe room'); TERM.dirty = true;
   return true;
 }
 function shdSetLevel(v) {

@@ -3054,3 +3054,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: bench colliders follow the drawn bench (update 2.33)
 - From the user's screenshot: rounds hit an invisible wall in the open space under the safe room benches. FURN.bench was one solid box from the floor to the top (0.905 m). It now uses the shelf deck colliders (shelfDecks): the top (with the mat) at 0.906, the lower shelf at 0.203, and the four steel legs (FURN.bench.legs: x +-0.27, z +-0.76, 4 cm square). The walk box (you cannot walk into it) is unchanged.
+
+## CQC: riot shield lies on a free bench (update 2.34)
+- shdRestock puts the shield face down on an empty safe room bench (shdBench: not the gunsmith bench, not the part trays' overflow bench, the one with the fewest loose things on its top), grip up, long side along the bench, resting on the top (0.906 m + its box). No bench = the old spot leaning by the gun locker. Help text, store message and the "where is it" toast follow. Headless: on the left bench by the personal locker, nothing under or through it.
