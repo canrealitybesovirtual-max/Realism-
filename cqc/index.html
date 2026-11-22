@@ -4302,7 +4302,7 @@ function idbStore(db, keep, entries) {
 function texWorkerSource() {
   return [
     `const clamp = ${clamp};`, `const smoothstep = ${smoothstep};`, `const mix = ${mix};`,
-    hash2, vnoise, fbm, pbrShadeRows, pbrNormal, ...Object.values(SHADE_FNS),
+    hash2, vnoise, fbm, woodGrain, pbrShadeRows, pbrNormal, ...Object.values(SHADE_FNS),
     `const FNS = { ${Object.keys(SHADE_FNS).join(', ')} };`,
     `self.onmessage = (e) => {
       const { fn, size, depth } = e.data;
@@ -4493,61 +4493,77 @@ function shadeBrushed(u, v, o) {
   o.metal = 1; o.ao = 1;
 }
 
-// Rough-sawn, weathered pine crate boards. Grain runs along U (the board's length).
-// No repeating stripes: grain is stretched noise, knots are scattered per cell.
+// 2.18 WOOD GRAIN: real sawn-board grain instead of stretched noise. The tile is split into `nb` boards across V (glued-up
+// strips; a crate board shows one or two of them). Each board is cut from its own log: its pith sits `d` board widths under
+// the face and off to one side, so the growth rings it cuts read as cathedral arches (flat sawn, small d) or near-straight
+// lines (quarter sawn, large d), wandering with the log along U (periodic noise, so the tile repeats seamlessly). Earlywood
+// fades gradually into a dense latewood band that ends sharply at the next ring. Pores and fibres run along the board, ray
+// flecks show most on quarter-sawn boards. Everything along U is periodic, so nothing seams at the tile edge.
+function woodGrain(u, v, nb, seed, ringsLo, ringsHi) {
+  const vb = v * nb, bi = Math.floor(vb), fv = vb - bi, vc = (bi + 0.5) / nb;
+  const h1 = hash2(bi, 1, seed), h2 = hash2(bi, 2, seed), h3 = hash2(bi, 3, seed), h4 = hash2(bi, 4, seed);
+  const cx = 0.5 + (h1 - 0.5) * 1.8 + (fbm(u, vc, 2, nb, 3, seed + 5) - 0.5) * 0.7;   // pith across the board, drifting along it
+  const d = Math.max(0.2, 0.32 + h2 * h2 * h2 * 2.2 + (fbm(u, vc, 2, nb, 2, seed + 9) - 0.5) * 0.75);   // the face cuts the tapered log: arches where it gets near the pith       // depth under the face (board widths)
+  const R = ringsLo + (ringsHi - ringsLo) * h3;                                        // rings per board width
+  const warp = (fbm(u, v, 3, nb * 3, 3, seed + 13) - 0.5) * 0.4 + (fbm(u, v, 10, nb * 8, 2, seed + 17) - 0.5) * 0.12;
+  const ring = Math.hypot(fv - cx, Math.max(0.02, d)) * R + warp + h4 * 7;
+  const f = ring - Math.floor(ring);
+  const late = smoothstep(0.6, 0.88, f) * (1 - smoothstep(0.94, 0.99, f));
+  const ringW = clamp(1 - Math.abs(fv - cx) / Math.max(0.05, Math.hypot(fv - cx, d)));   // 1 = flat-sawn face, 0 = quarter sawn
+  const fibre = fbm(u, v, 4, 700, 2, seed + 21);
+  const poreN = fbm(u, v, 14, 820, 2, seed + 23);
+  const pore = smoothstep(0.6, 0.78, poreN) * (0.45 + 0.55 * (1 - late));                  // open pores, mostly in earlywood
+  const fl = vnoise(u * 70, v * 900, 70, 900, seed + 29);
+  const fleck = smoothstep(0.8, 0.93, fl) * (1 - ringW) * (1 - late * 0.5);             // ray flecks on quarter-sawn faces
+  const boardTone = (h1 + h4 - 1) * 0.5;
+  const edge = Math.min(fv, 1 - fv);
+  return { late, pore, fleck, fibre, boardTone, ringW, edge, f };
+}
+
+// Rough-sawn, weathered pine crate boards (grain along U). Same colours as before; the pattern is real ring grain now:
+// wide soft earlywood, narrow dark latewood that stands proud where the soft wood has weathered away, saw marks, knots.
 function shadeWood(u, v, o) {
-  const warp = fbm(u, v, 2, 3, 3, 701);
-  const vv = v + (warp - 0.5) * 0.06;                        // grain drifts slowly along the board
-  // Knots: at most one per cell, kept away from cell edges so they never cut off.
+  const G = woodGrain(u, v, 5, 701, 6, 13);
   const cu = Math.floor(u * 3), cv = Math.floor(v * 7);
   let knot = 0, halo = 0;
   if (hash2(cu, cv, 717) < 0.22) {
     const kx = (cu + 0.3 + 0.4 * hash2(cu, cv, 719)) / 3, ky = (cv + 0.3 + 0.4 * hash2(cu, cv, 723)) / 7;
     const r = 0.006 + 0.008 * hash2(cu, cv, 727);
-    const dist = Math.hypot((u - kx) * 0.35, v - ky);       // stretched along the grain
+    const dist = Math.hypot((u - kx) * 0.35, v - ky);
     knot = 1 - smoothstep(r * 0.6, r, dist);
     halo = 1 - smoothstep(r, r * 3.2, dist);
   }
-  const grain = fbm(u, vv + halo * 0.012, 3, 90, 4, 703, 0.55); // long streaks
-  const fine = fbm(u, vv, 6, 420, 2, 707);                   // fibre
   const saw = fbm(u, v, 96, 14, 2, 731);                     // rough-sawn marks across the grain
-  const weather = fbm(u, v, 3, 4, 4, 741);                   // sun-greyed patches
+  const weather = fbm(u, v, 3, 4, 4, 741);
   const dirt = fbm(u, v, 5, 6, 3, 705);
-  const late = smoothstep(0.5, 0.7, grain) + halo * 0.35;
+  const late = clamp(G.late * 1.0 + halo * 0.4);
   let r = mix(0.64, 0.46, late), g = mix(0.55, 0.37, late), b = mix(0.42, 0.27, late);
-  const grey = smoothstep(0.45, 0.75, weather) * 0.55;       // weathered pine goes silver-grey
+  const grey = smoothstep(0.45, 0.75, weather) * 0.55;
   r = mix(r, 0.52, grey); g = mix(g, 0.5, grey); b = mix(b, 0.46, grey);
-  const k = (1 + (fine - 0.5) * 0.22 + (saw - 0.5) * 0.05) * (1 - smoothstep(0.55, 0.8, dirt) * 0.2);
+  const k = (1 + G.boardTone * 0.16 + (G.fibre - 0.5) * 0.05 + (saw - 0.5) * 0.02 - G.pore * 0.04) * (1 - smoothstep(0.55, 0.8, dirt) * 0.2);
   o.r = mix(r * k, 0.24, knot * 0.85); o.g = mix(g * k, 0.16, knot * 0.85); o.b = mix(b * k, 0.1, knot * 0.85);
-  o.h = 0.5 - late * 0.12 + (fine - 0.5) * 0.35 + (saw - 0.5) * 0.12 - knot * 0.08;
-  o.rough = clamp(0.84 + (fine - 0.5) * 0.08 + grey * 0.06 - knot * 0.14);
-  o.metal = 0; o.ao = 1 - knot * 0.15;
+  o.h = 0.5 + late * (0.1 + grey * 0.12) + (G.fibre - 0.5) * 0.2 + (saw - 0.5) * 0.06 - G.pore * 0.06 - knot * 0.08 - (1 - smoothstep(0, 0.012, G.edge)) * 0.25;
+  o.rough = clamp(0.82 + (G.fibre - 0.5) * 0.12 + grey * 0.08 - late * 0.06 + G.pore * 0.05 - knot * 0.14);
+  o.metal = 0; o.ao = (1 - knot * 0.15) * (1 - G.pore * 0.12);
 }
 
-// DARK WOOD: smoked oak table / bench tops (the user's photo). Grain runs along U (the board's length):
-// long open pores (thin dark streaks of varying width), gentle waviness, faint cathedral growth bands,
-// lighter ray flecks and fine speckle. Near-black brown, low contrast, satin.
+// DARK WOOD: smoked oak table / bench tops (same near-black brown as before). Glued-up oak strips with real ring grain:
+// cathedral arches and straight quarter-sawn lines, open pores filling the earlywood, silvery ray flecks, a satin oil
+// finish that is uneven (glossier on the dense latewood and where hands rub, dry and matte in the pores), faint wear.
 function shadeTableWood(u, v, o) {
-  const warp = fbm(u, v, 2, 3, 3, 801) - 0.5, wav = fbm(u, v, 6, 5, 3, 803) - 0.5;
-  const vv = v + warp * 0.07 + wav * 0.012;                  // slow drift + gentle waves along the board
-  const ring = vv * 46 + (fbm(u, v, 1, 3, 3, 811) - 0.5) * 9 + u * 0.0;   // growth bands (arcs where they wander)
-  const fr = ring - Math.floor(ring);
-  const late = smoothstep(0.55, 0.85, fr) * (1 - smoothstep(0.92, 1, fr));
-  const pA = fbm(u, vv, 3, 520, 3, 821, 0.6);                // pore lanes: long, thin
-  const pB = fbm(u, vv, 5, 1100, 2, 823, 0.55);              // finer pores
-  const dash = fbm(u, vv, 40, 260, 2, 827);                  // pores break up along their length
-  const pores = clamp(smoothstep(0.58, 0.74, pA) * (0.55 + 0.6 * dash) + smoothstep(0.62, 0.8, pB) * 0.6 + late * 0.35);
-  const fleck = smoothstep(0.78, 0.9, fbm(u, vv, 90, 160, 2, 831)) * (1 - pores);   // ray flecks: short lighter dashes
-  const speck = smoothstep(0.82, 0.95, vnoise(u * 700, v * 900, 700, 900, 837));
-  const tone = fbm(u, v, 3, 8, 3, 841) - 0.5;                // board-scale tone
-  const k = 1 + tone * 0.18 + (fbm(u, vv, 6, 300, 2, 843) - 0.5) * 0.12;
-  let r = 0.2 * k, g = 0.155 * k, b = 0.118 * k;             // #33281e-ish smoked oak
-  r = mix(r, 0.085, pores * 0.8); g = mix(g, 0.066, pores * 0.8); b = mix(b, 0.05, pores * 0.8);
-  r = mix(r, 0.29, fleck * 0.55 + speck * 0.25); g = mix(g, 0.225, fleck * 0.55 + speck * 0.25); b = mix(b, 0.17, fleck * 0.55 + speck * 0.25);
+  const G = woodGrain(u, v, 6, 801, 8, 18);
+  const wipe = fbm(u, v, 3, 2, 4, 841), rub = fbm(u, v, 9, 7, 3, 845), scratch = 1 - Math.abs(2 * fbm(u, v, 30, 3, 2, 849) - 1);
+  const sc = smoothstep(0.93, 0.985, scratch) * smoothstep(0.55, 0.7, fbm(u, v, 4, 4, 2, 851));
+  const k = 1 + G.boardTone * 0.22 + (wipe - 0.5) * 0.12 + (G.fibre - 0.5) * 0.1;
+  let r = 0.2 * k, g = 0.155 * k, b = 0.118 * k;
+  const dark = clamp(G.late * 0.7 + G.pore * 0.75);
+  r = mix(r, 0.085, dark * 0.75); g = mix(g, 0.066, dark * 0.75); b = mix(b, 0.05, dark * 0.75);
+  const lite = G.fleck * 0.6 + sc * 0.15;
+  r = mix(r, 0.29, lite); g = mix(g, 0.225, lite); b = mix(b, 0.17, lite);
   o.r = r; o.g = g; o.b = b;
-  o.h = 0.55 - pores * 0.42 - late * 0.05 + fleck * 0.05 + (pB - 0.5) * 0.08;   // pores sunken
-  o.rough = clamp(0.58 + pores * 0.16 - fleck * 0.06 + tone * 0.08);
-  o.metal = 0; o.ao = 1 - pores * 0.25;
+  o.h = 0.55 - G.pore * 0.38 + G.late * 0.06 + G.fleck * 0.05 + (G.fibre - 0.5) * 0.16 - sc * 0.12 - (1 - smoothstep(0, 0.006, G.edge)) * 0.3;
+  o.rough = clamp(0.62 + G.pore * 0.22 - G.late * 0.1 + (wipe - 0.5) * 0.22 - smoothstep(0.55, 0.8, rub) * 0.12 + sc * 0.15 + (G.fibre - 0.5) * 0.08);
+  o.metal = 0; o.ao = (1 - G.pore * 0.3) * (1 - (1 - smoothstep(0, 0.006, G.edge)) * 0.4);
 }
 
 /* ---------------------------------------------------------------------------
