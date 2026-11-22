@@ -1283,7 +1283,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.97</div>
+<div id="title"><div id="verTag" style="position:absolute;right:12px;bottom:10px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 1.98</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1718,7 +1718,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.97</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 1.98</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -23334,18 +23334,51 @@ function stripMag(g, hand) {
 // magazine baseplate (below the grip, not at the grip front / trigger guard) takes it before any support grip.
 // Unlatched (catch just pressed, or A / X held on the gun hand): out at once. Latched: the hand pinches the plate
 // (tick) and the magazine comes out on A / X or on a pull down the well faster than MPB.pull m/s.
-const MPB = { on: !/[?&]magpinch=off/.test(QS), reach: 0.05, above: 0.006, pull: 0.12, min: 0.008, lose: 0.09 };
+const MPB = { on: !/[?&]magpinch=off/.test(QS), reach: 0.05, above: 0.006, pull: 0.12, min: 0.008, lose: 0.09, drumGap: 0.03 };
 const MPB_inv = new THREE.Matrix4(), MPB_p = new THREE.Vector3(), MPB_c = new THREE.Vector3(), MPB_w = new THREE.Vector3();
 function mpbLocal(g, Pw, out) {                                       // world point -> the seated magazine's own space
   g.mag.root.updateWorldMatrix(true, false);
   return out.copy(Pw).applyMatrix4(MPB_inv.copy(g.mag.root.matrixWorld).invert());
 }
+// DRUM GRIP FIX: the grip's bottom (the magwell lip) in the seated magazine's space, measured once per seated magazine:
+// the lowest drawn vertex of the gun itself (not the magazine, not other items on it) over the well's footprint
+// (the magazine's own top 3 cm, x / z, + 8 mm).
+const MPB_inv2 = new THREE.Matrix4(), MPB_m = new THREE.Matrix4(), MPB_v = new THREE.Vector3();
+function mpbFrameBot(g) {
+  const F = g._mpbFB; if (F && F.m === g.mag) return F.y;
+  const B = magLocalBox(g.mag);
+  let y = Infinity;
+  try {
+    const mr = g.mag.root, root = g.prop && g.prop.root;
+    mr.updateWorldMatrix(true, true);
+    const inv = MPB_inv2.copy(mr.matrixWorld).invert();
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    const each = (o, fn) => {
+      const geo = o.geometry, P = geo.attributes.position, idx = geo.index;
+      MPB_m.multiplyMatrices(inv, o.matrixWorld);
+      const s0 = Math.max(0, geo.drawRange.start), cnt = idx ? idx.count : P.count, s1 = Math.min(cnt, s0 + (Number.isFinite(geo.drawRange.count) ? geo.drawRange.count : cnt));
+      for (let i = s0; i < s1; i++) fn(MPB_v.fromBufferAttribute(P, idx ? idx.getX(i) : i).applyMatrix4(MPB_m));
+    };
+    mr.traverse((o) => { if (o.isMesh && o.geometry) each(o, (v) => { if (v.y > B.max.y - 0.03) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z); } }); });
+    if (root && x1 > x0) {
+      root.updateWorldMatrix(true, true);
+      root.traverse((o) => {
+        if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+        for (let q = o; q && q !== root; q = q.parent) if (!q.visible || q === mr || (q.userData && q.userData.prop && q.userData.prop !== g.prop)) return;
+        each(o, (v) => { if (v.x > x0 - 0.008 && v.x < x1 + 0.008 && v.z > z0 - 0.008 && v.z < z1 + 0.008 && v.y < y) y = v.y; });
+      });
+    }
+  } catch (e) { /* fallback below */ }
+  if (!Number.isFinite(y) || y < B.min.y || y > B.max.y) y = B.max.y - 0.115;
+  g._mpbFB = { m: g.mag, y };
+  return y;
+}
 function mpbDist(g, Pw) {                                             // distance to the baseplate; Infinity above it or not a pistol
   if (!MPB.on || !g || !g.mag || !g.def.magType || g.def.cls !== 'pistol' || g.magAnim < 0) return Infinity;
   const B = magLocalBox(g.mag);
   if (B.isEmpty()) return Infinity;
-  const dr = g.mag.item && g.mag.item.drum, L = mpbLocal(g, Pw, MPB_p), top = dr ? Math.max(B.min.y + MAG_STRIP.pistolLip, B.max.y - 0.115) : B.min.y + MAG_STRIP.pistolLip;   // a drum: all of it under the grip is what you take hold of (a hand on it became a support grip: the gun floated between the hands)
-  if (L.y > top + MPB.above) return Infinity;                         // up at the grip / trigger guard: the support grip's
+  const dr = g.mag.item && g.mag.item.drum, L = mpbLocal(g, Pw, MPB_p), top = dr ? Math.max(B.min.y + MAG_STRIP.pistolLip, mpbFrameBot(g) - MPB.drumGap) : B.min.y + MAG_STRIP.pistolLip;   // a drum: the drum itself, from MPB.drumGap under the grip's bottom (a hand cupping the firing hand took the drum)
+  if (L.y > top + (dr ? 0 : MPB.above)) return Infinity;              // up at the grip / trigger guard: the support grip's
   MPB_c.set(clamp(L.x, B.min.x, B.max.x), clamp(L.y, B.min.y, top), clamp(L.z, B.min.z, B.max.z));
   return MPB_c.distanceTo(L);
 }
@@ -61812,7 +61845,7 @@ function o2Precompile(on) {
     scene.add(g); O2.pre = g;
   } catch (e) { console.warn('new optics not precompiled', e); }
 }
-if (/[?&]dev\b/.test(QS)) window.__cqcO2 = { wbTable, retOvMat, RETICLE, mpbDist, magLocalBox, bodyWallOut, BWO, O2, O2_SPEC, o2MakeAtt, o2BenchFit, o2Seat, o2Sight, o2Flip, o2Cant, o2On, o2Optics, o2Ends, o2Top, o2Tpl, o2ModelBox, wbClose, wbDeskAtt, wbMakeAtt, attRefresh, gunMeshes, WORKSHOP, wbTableFill, SCOPE, optAxis };
+if (/[?&]dev\b/.test(QS)) window.__cqcO2 = { wbTable, retOvMat, RETICLE, mpbDist, mpbFrameBot, magLocalBox, bodyWallOut, BWO, O2, O2_SPEC, o2MakeAtt, o2BenchFit, o2Seat, o2Sight, o2Flip, o2Cant, o2On, o2Optics, o2Ends, o2Top, o2Tpl, o2ModelBox, wbClose, wbDeskAtt, wbMakeAtt, attRefresh, gunMeshes, WORKSHOP, wbTableFill, SCOPE, optAxis };
 /* ===========================================================================
  *  STEP 112 — RAILS: STACKED DEVICES, WRAP-AROUND RAILS, THE GLOCK'S STOCK LIGHT  (?rails=off)
  *  RAIL SPOTS. Every gun with rails lists its rail faces (railFaces, model space = design space): the Glock's
