@@ -156,7 +156,7 @@ export async function createDesert(THREE, renderer, o = {}) {
       uniform sampler2D uAlb, uSpl, uNL; uniform sampler2DArray uDet; uniform float uDetK; uniform vec2 uWind;
       ${LIGHT_GLSL}
       varying vec3 vW; varying float vD;
-      float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float h21(vec2 p) { uvec2 q = uvec2(ivec2(p) + 32768); uint h = q.x * 1597334677u ^ q.y * 3812015801u; h = (h ^ (h >> 16)) * 2246822519u; h ^= h >> 13; return float(h) * (1.0 / 4294967296.0); }   // integer hash (no sin per call)
       float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
       vec3 detN(vec4 t) { vec2 xy = t.xy * 2.0 - 1.0; return vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy)))); }
@@ -212,8 +212,9 @@ export async function createDesert(THREE, renderer, o = {}) {
           n = normalize(mix(n, vec3(n.x * 0.4, 1.0, n.z * 0.4), ledge * steep * 0.6));
         }
         // mid-scale mottling (patches 1-6 m) from the detail layers' heights at large scales: the ground is never even
-        { float m1 = vnoise(vW.xz / 5.3) * 0.6 + vnoise(vW.zx / 1.9 + 7.1) * 0.4;
-          col *= 0.92 + 0.16 * m1 * (1.0 - smoothstep(80.0 * uZoom, 500.0 * uZoom, vD)); }
+        { float mk = 1.0 - smoothstep(80.0 * uZoom, 500.0 * uZoom, vD);
+          if (mk > 0.002) { float m1 = vnoise(vW.xz / 5.3) * 0.6 + vnoise(vW.zx / 1.9 + 7.1) * 0.4; col *= 0.92 + 0.16 * m1 * mk; }
+          else col *= 0.92; }
         vec3 c = dsLight(col, n, nl.b, nl.a * (0.75 + 0.25 * nl.a), 0.0);
         // dry dust sheen at a grazing view toward the sun
         vec3 v = normalize(uCam - vW);
@@ -223,7 +224,7 @@ export async function createDesert(THREE, renderer, o = {}) {
         #include <colorspace_fragment>
       }`
   });
-  const terrain = new THREE.Mesh(pg, terrMat); terrain.frustumCulled = false; terrain.name = 'desertTerrain'; group.add(terrain);
+  const terrain = new THREE.Mesh(pg, terrMat); terrain.frustumCulled = false; terrain.name = 'desertTerrain'; terrain.renderOrder = -1; group.add(terrain);   // drawn after the scatter, before the ring and the sky (early depth rejects what is hidden)
   // quadtree with min / max heights (for culling and range tests)
   const mm = [];   // per level: Float32Array of min,max per node
   for (let l = 0; l < LEVELS; l++) {
@@ -248,7 +249,9 @@ export async function createDesert(THREE, renderer, o = {}) {
       if (nCount < MAXN) { const o = nCount * 4; na[o] = x0; na[o + 1] = z0; na[o + 2] = sz; na[o + 3] = l; nCount++; }
       return;
     }
-    for (let q = 0; q < 4; q++) select(l - 1, i * 2 + (q & 1), j * 2 + (q >> 1), c);
+    // children nearest the camera first: the patches go to the GPU front to back, so hills hide what is behind them early
+    const h = sz / 2, cx = x0 + h, cz = z0 + h, first = (c.x >= cx ? 1 : 0) | (c.z >= cz ? 2 : 0);
+    for (let q = 0; q < 4; q++) { const k = q === 0 ? first : q === 3 ? first ^ 3 : q === 1 ? first ^ 1 : first ^ 2; select(l - 1, i * 2 + (k & 1), j * 2 + (k >> 1), c); }
   };
 
   // ---------------- far ring
@@ -273,7 +276,7 @@ export async function createDesert(THREE, renderer, o = {}) {
     for (let b = 0; b < RR; b++) for (let a = 0; a < RA; a++) { const s = (b * RA + a) * 4, d = b * RA + a; pos[d * 3] = B.ring[s]; pos[d * 3 + 1] = B.ring[s + 1]; pos[d * 3 + 2] = B.ring[s + 2]; far[d] = B.ring[s + 3]; }
     for (let b = 0; b < RR - 1; b++) for (let a = 0; a < RA; a++) { const a1 = (a + 1) % RA, p = b * RA + a, q = b * RA + a1, r = (b + 1) * RA + a, s = (b + 1) * RA + a1; idx.push(p, r, q, q, r, s); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aFar', new THREE.BufferAttribute(far, 1)); g.setIndex(idx); g.computeVertexNormals();
-    const ring = new THREE.Mesh(g, ringMat); ring.name = 'desertRing'; ring.frustumCulled = false; group.add(ring); }
+    const ring = new THREE.Mesh(g, ringMat); ring.name = 'desertRing'; ring.frustumCulled = false; ring.renderOrder = 2; group.add(ring); }
 
   // ---------------- sky
   const skyMat = new THREE.ShaderMaterial({
@@ -293,14 +296,15 @@ export async function createDesert(THREE, renderer, o = {}) {
       }`,
     depthWrite: false, depthTest: true, side: THREE.BackSide
   });
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), skyMat); sky.name = 'desertSky'; sky.frustumCulled = false; sky.renderOrder = -10; group.add(sky);
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), skyMat); sky.name = 'desertSky'; sky.frustumCulled = false; sky.renderOrder = 20; group.add(sky);   // last of the opaque: its far-plane depth (1.0) passes only where nothing else drew
 
   // ---------------- scatter
   const rnd = (() => { let s = 99991; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
   // rocks: displaced icosahedra, flattened base, chipped faces
-  const rockGeo = (seed) => {
-    const g = new THREE.IcosahedronGeometry(1, seed > 8 ? 1 : 2), p = g.attributes.position, sh = 0.5 + 0.4 * ((seed * 0.37) % 1);
-    const planes = []; for (let i = 0; i < 7; i++) { const a = rnd() * 6.283, b = Math.acos(rnd() * 1.4 - 0.4); planes.push([Math.cos(a) * Math.sin(b), Math.cos(b), Math.sin(a) * Math.sin(b), 0.62 + rnd() * 0.3]); }
+  const rockGeo = (seed, det, pl) => {                                 // det / pl: a coarser copy of a shape (same chip planes, no new random draws)
+    const g = new THREE.IcosahedronGeometry(1, det !== undefined ? det : seed > 8 ? 1 : 2), p = g.attributes.position, sh = 0.5 + 0.4 * ((seed * 0.37) % 1);
+    const planes = pl || []; if (!pl) for (let i = 0; i < 7; i++) { const a = rnd() * 6.283, b = Math.acos(rnd() * 1.4 - 0.4); planes.push([Math.cos(a) * Math.sin(b), Math.cos(b), Math.sin(a) * Math.sin(b), 0.62 + rnd() * 0.3]); }
+    g.userData.planes = planes;
     for (let i = 0; i < p.count; i++) {
       let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
       const n = 0.85 + 0.25 * Math.sin(x * 3.1 + seed) * Math.sin(y * 2.7 - seed) * Math.sin(z * 3.3 + seed * 2);
@@ -415,8 +419,9 @@ export async function createDesert(THREE, renderer, o = {}) {
   const types = [];
   const addType = (name, geo, mat, src, stride, filter, far, sizeOf) => {
     const list = []; for (let i = 0; i < src.length; i += stride) if (filter(src, i)) list.push(i);
-    const max = Math.min(list.length, opts.maxInst || 6000);
+    const max = Math.min(list.length, opts.maxInst || 6000) * (name === 'bush' ? 2 : 1);
     const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, max)); mesh.count = 0; mesh.frustumCulled = false; mesh.name = 'desert:' + name;
+    mesh.renderOrder = name === 'grass' || name === 'bush' ? -2 : -3;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(mesh);
     // the matrices, once
     const M = new Float32Array(list.length * 16), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), p = new THREE.Vector3();
@@ -424,21 +429,31 @@ export async function createDesert(THREE, renderer, o = {}) {
       const sc = src[i + 3], tilt = name.startsWith('rock') ? src[i + 5] : 0; p.set(src[i], src[i + 1], src[i + 2]); e.set(tilt, src[i + 4], tilt * 0.6); q.setFromEuler(e);
       sizeOf(s, sc, src, i); if (name.startsWith('rock')) p.y -= sc * 0.18; m.compose(p, q, s); m.toArray(M, k * 16);
     });
-    types.push({ name, mesh, list, src, M, far: far * (xr ? 0.7 : 1), max });
+    // buckets of GC m cells (list order inside each): fill() visits only the cells in reach and in view
+    const nc = Math.ceil(B.SIZE / GC), cnt = new Int32Array(nc * nc + 1), cyLo = new Float32Array(nc * nc).fill(1e9), cyHi = new Float32Array(nc * nc).fill(-1e9), cr = new Float32Array(nc * nc);
+    const cellOf = (i) => clamp(Math.floor((src[i + 2] + HALF) / GC), 0, nc - 1) * nc + clamp(Math.floor((src[i] + HALF) / GC), 0, nc - 1);
+    for (const i of list) cnt[cellOf(i) + 1]++;
+    for (let c = 0; c < nc * nc; c++) cnt[c + 1] += cnt[c];
+    const at = cnt.slice(0, nc * nc), ord = new Int32Array(list.length);
+    list.forEach((i, k) => { const c = cellOf(i); ord[at[c]++] = k; const y = src[i + 1], sc = src[i + 3]; if (y - sc < cyLo[c]) cyLo[c] = y - sc; if (y + sc * 2 > cyHi[c]) cyHi[c] = y + sc * 2; if (sc > cr[c]) cr[c] = sc; });
+    types.push({ name, mesh, list, src, M, far: far * (xr ? 0.7 : 1), max, nc, cnt, ord, cyLo, cyHi, cr, isRock: name.startsWith('rock'), isGrass: name === 'grass' });
   };
+  const GC = 64;
   const rocks = B.rocks, bushes = B.bushes, grass = B.grass;
   for (let sh = 0; sh < 4; sh++) addType('rock' + sh, rockGeo(sh + 1), scatterMat(0), rocks, 8, (a, i) => a[i + 6] === sh, 900, (s, sc) => s.setScalar(sc));
   const tBush = cardTex(1), tGrass = cardTex(2);
-  for (let v = 0; v < 2; v++) addType('bush' + v, cardGeo(3, 2.2, 1.7), scatterMat(1, tBush), bushes, 8, (a, i) => a[i + 5] === v, opts.bushFar || 340, (s, sc, a, i) => s.set(sc, sc * (0.85 + 0.3 * ((a[i] * 7.31) % 1)), sc));
+  addType('bush', cardGeo(3, 2.2, 1.7), scatterMat(1, tBush), bushes, 8, (a, i) => a[i + 5] === 0 || a[i + 5] === 1, opts.bushFar || 340, (s, sc, a, i) => s.set(sc, sc * (0.85 + 0.3 * ((a[i] * 7.31) % 1)), sc));   // both variants were the same cards: one draw
   addType('grass', cardGeo(2, 1.1, 0.75), scatterMat(1, tGrass), grass, 8, () => true, opts.grassFar || 130, (s, sc) => s.setScalar(sc));
   // pebbles: small stones round the camera, from a hash per 3 m cell (nothing stored), refilled as you move
-  const pebMax = xr ? 450 : 1000, pebMesh = new THREE.InstancedMesh(rockGeo(9), scatterMat(0), pebMax);
-  pebMesh.count = 0; pebMesh.frustumCulled = false; pebMesh.name = 'desert:pebbles'; pebMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(pebMesh);
+  // two meshes: pebbles over ~22 px keep 80 faces, smaller ones 20 (the same shape and chips; a quarter of the vertices)
+  const pebMax = xr ? 450 : 1000, pebGeo = rockGeo(9), pebMat = scatterMat(0), pebMesh = new THREE.InstancedMesh(pebGeo, pebMat, pebMax), pebFar = new THREE.InstancedMesh(rockGeo(9, 0, pebGeo.userData.planes), pebMat, pebMax);
+  for (const m of [pebMesh, pebFar]) { m.count = 0; m.frustumCulled = false; m.renderOrder = -3; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(m); }
+  pebMesh.name = 'desert:pebbles'; pebFar.name = 'desert:pebblesFar';
   const pebAt = { x: 1e9, z: 1e9 }, _pm2 = new THREE.Matrix4(), _pq = new THREE.Quaternion(), _pe = new THREE.Euler(), _ps = new THREE.Vector3(), _pp = new THREE.Vector3();
   const hash2 = (i, j, k) => { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(k, 1274126177) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
   function pebFill(c) {
     const CS = 3, R = xr ? 26 : 38, ci = Math.floor(c.x / CS), cj = Math.floor(c.z / CS), rc = Math.ceil(R / CS); let n = 0;
-    const arr = pebMesh.instanceMatrix.array, st = B.SIZE / TX;
+    const arr = pebMesh.instanceMatrix.array, arf = pebFar.instanceMatrix.array, st = B.SIZE / TX, pxK = 771 * zoomK * 2; let nf = 0;
     for (let j = -rc; j <= rc && n < pebMax; j++) for (let i = -rc; i <= rc && n < pebMax; i++) {
       const gi = ci + i, gj = cj + j, cx = (gi + 0.5) * CS, cz = (gj + 0.5) * CS; if ((cx - c.x) ** 2 + (cz - c.z) ** 2 > R * R) continue;
       const ti = clamp(Math.floor((cx + HALF) / st), 0, TX - 1), tj = clamp(Math.floor((cz + HALF) / st), 0, TX - 1), o = (tj * TX + ti) * 4;
@@ -446,10 +461,13 @@ export async function createDesert(THREE, renderer, o = {}) {
       for (let q = 0; q < k && n < pebMax; q++) {
         const x = gi * CS + hash2(gi, gj, q * 3) * CS, z = gj * CS + hash2(gi, gj, q * 3 + 1) * CS, sc = 0.035 + Math.pow(hash2(gi, gj, q * 3 + 2), 3) * (0.12 + rock * 0.25);
         _pp.set(x, heightAt(x, z) - sc * 0.15, z); _pe.set((hash2(gi, q, 7) - 0.5) * 0.8, hash2(gj, q, 9) * 6.28, 0); _pq.setFromEuler(_pe); _ps.set(sc * (0.8 + 0.5 * hash2(q, gi, 11)), sc, sc);
-        _pm2.compose(_pp, _pq, _ps); _pm2.toArray(arr, n * 16); n++;
+        _pm2.compose(_pp, _pq, _ps);
+        const near = sc * pxK > 22 * Math.hypot(x - c.x, z - c.z);       // its size on screen (1080 lines; scaled by the zoom)
+        if (near) _pm2.toArray(arr, (n - nf) * 16); else { _pm2.toArray(arf, nf * 16); nf++; }
+        n++;
       }
     }
-    pebMesh.count = n; pebMesh.instanceMatrix.needsUpdate = true;
+    for (const [m, k] of [[pebMesh, n - nf], [pebFar, nf]]) { m.count = k; if (k) { const im = m.instanceMatrix; im.clearUpdateRanges(); im.addUpdateRange(0, k * 16); im.needsUpdate = true; } }
   }
   // shadow decals for what is near: a soft dark ellipse stretched away from the sun, laid on the ground (vertex heights)
   const decN = 3000;
@@ -488,24 +506,36 @@ export async function createDesert(THREE, renderer, o = {}) {
   const _dir = new THREE.Vector3();
   function fill(c) {                                                       // scatter near the camera and in view
     let dn = 0; const da = decAttr.array;
+    const mw = group.matrixWorld.elements, ox = mw[12], oy = mw[13], oz = mw[14];   // the map is only moved (never turned or scaled)
     for (const T of types) {
-      let n = 0; const far2 = T.far * T.far * zoomK * zoomK, arr = T.mesh.instanceMatrix.array, isRock = T.name.startsWith('rock'), isBush = T.name.startsWith('bush'), isGrass = T.name === 'grass';
-      for (let k = 0; k < T.list.length && n < T.max; k++) {
-        const i = T.list[k], x = T.src[i], z = T.src[i + 2], sc = T.src[i + 3], dx = x - c.x, dz = z - c.z, d2 = dx * dx + dz * dz;
-        const lim = isRock ? Math.min(far2, Math.pow((140 + sc * 420) * zoomK, 2)) : far2;
-        if (d2 > lim) continue;
-        _s.center.set(x, T.src[i + 1] + sc, z).applyMatrix4(group.matrixWorld); _s.radius = sc * 2.6;
-        if (!_fr.intersectsSphere(_s)) continue;
-        arr.set(T.M.subarray(k * 16, k * 16 + 16), n * 16); n++;
-        if (dn < decN && d2 < 130 * 130 && !isGrass) {
-          const hgt = isRock ? sc * 0.9 : sc * 1.5, wd = isRock ? sc * 1.9 : sc * 1.6, ln = Math.min(hgt / tanEl, 12) + wd * 0.5;
-          const o = dn * 4; da[o] = x; da[o + 1] = z; da[o + 2] = wd; da[o + 3] = ln; dn++;
+      let n = 0; const far = T.far * zoomK, far2 = far * far, arr = T.mesh.instanceMatrix.array, isRock = T.isRock, isGrass = T.isGrass, nc = T.nc, src = T.src;
+      const reach = isRock ? Math.min(far, (140 + 6 * 420) * zoomK) : far;
+      const c0 = clamp(Math.floor((c.x - reach + HALF) / GC), 0, nc - 1), c1 = clamp(Math.floor((c.x + reach + HALF) / GC), 0, nc - 1);
+      const r0 = clamp(Math.floor((c.z - reach + HALF) / GC), 0, nc - 1), r1 = clamp(Math.floor((c.z + reach + HALF) / GC), 0, nc - 1);
+      for (let r = r0; r <= r1 && n < T.max; r++) for (let q = c0; q <= c1 && n < T.max; q++) {
+        const ci = r * nc + q, a = T.cnt[ci], b = T.cnt[ci + 1]; if (a === b) continue;
+        const x0 = -HALF + q * GC, z0 = -HALF + r * GC, ex = Math.max(x0 - c.x, 0, c.x - x0 - GC), ez = Math.max(z0 - c.z, 0, c.z - z0 - GC);
+        if (ex * ex + ez * ez > far2) continue;                         // the whole cell out of reach
+        const pad = T.cr[ci] * 2.6;
+        _box.min.set(x0 - pad + ox, T.cyLo[ci] - pad + oy, z0 - pad + oz); _box.max.set(x0 + GC + pad + ox, T.cyHi[ci] + pad + oy, z0 + GC + pad + oz);
+        if (!_fr.intersectsBox(_box)) continue;                         // the whole cell out of view
+        for (let o2 = a; o2 < b && n < T.max; o2++) {
+          const k = T.ord[o2], i = T.list[k], x = src[i], z = src[i + 2], sc = src[i + 3], dx = x - c.x, dz = z - c.z, d2 = dx * dx + dz * dz;
+          const lim = isRock ? Math.min(far2, Math.pow((140 + sc * 420) * zoomK, 2)) : far2;
+          if (d2 > lim) continue;
+          _s.center.set(x + ox, src[i + 1] + sc + oy, z + oz); _s.radius = sc * 2.6;
+          if (!_fr.intersectsSphere(_s)) continue;
+          { const Mm = T.M, s0 = k * 16, d0 = n * 16; for (let e = 0; e < 16; e++) arr[d0 + e] = Mm[s0 + e]; } n++;   // (no view object per instance)
+          if (dn < decN && d2 < 130 * 130 && !isGrass) {
+            const hgt = isRock ? sc * 0.9 : sc * 1.5, wd = isRock ? sc * 1.9 : sc * 1.6, ln = Math.min(hgt / tanEl, 12) + wd * 0.5;
+            const o = dn * 4; da[o] = x; da[o + 1] = z; da[o + 2] = wd; da[o + 3] = ln; dn++;
+          }
         }
-        void isBush;
       }
-      T.mesh.count = n; T.mesh.instanceMatrix.needsUpdate = true;
+      const im = T.mesh.instanceMatrix; T.mesh.count = n;
+      if (n) { im.clearUpdateRanges(); im.addUpdateRange(0, n * 16); im.needsUpdate = true; }   // only the part in use goes to the GPU
     }
-    decGeo.instanceCount = dn; decAttr.needsUpdate = true;
+    decGeo.instanceCount = dn; if (dn) { decAttr.clearUpdateRanges(); decAttr.addUpdateRange(0, dn * 4); decAttr.needsUpdate = true; }
   }
   function update(camera) {
     group.updateMatrixWorld();
@@ -523,7 +553,7 @@ export async function createDesert(THREE, renderer, o = {}) {
       lastFill.k = zoomK; lastFill.t = now; lastFill.x = _cl.x; lastFill.z = _cl.z; lastFill.qx = _dir.x; lastFill.qz = _dir.z;
       fill(_cl);
     }
-    if (Math.hypot(_cl.x - pebAt.x, _cl.z - pebAt.z) > 2.5) { pebAt.x = _cl.x; pebAt.z = _cl.z; pebFill(_cl); }
+    if (Math.hypot(_cl.x - pebAt.x, _cl.z - pebAt.z) > 2.5 || zoomK !== pebAt.k) { pebAt.x = _cl.x; pebAt.z = _cl.z; pebAt.k = zoomK; pebFill(_cl); }
     return nCount;
   }
   // ---------------- queries (the map's own frame)
