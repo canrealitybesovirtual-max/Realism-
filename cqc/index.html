@@ -33795,7 +33795,7 @@ var SHDC = { on: !/[?&]shieldclip=off\b/.test(QS), parts: [1, 2, 9, 10, 11, 12, 
 function shdClipFree(P, Q) {
   if (!SHDC.shape) { SHDC.shape = new RAPIER.Cuboid(0.265, 0.485, 0.026); SHDC.grp = groups(GROUP.PROP, GROUP.STATIC | GROUP.DOOR); }
   SHDC.c.set(0, 0, SHD_PZ).applyQuaternion(Q).add(P);
-  try { return world.intersectionWithShape(SHDC.c, Q, SHDC.shape, undefined, SHDC.grp, undefined, undefined, (c) => { const b = c.parent(); return !b || b !== SHD.body; }) === null; }
+  try { return world.intersectionWithShape(SHDC.c, Q, SHDC.shape, undefined, SHDC.grp, undefined, SHD.body || undefined) === null; }   // PERF: the shield's own body excluded by Rapier (was a predicate closure per call)
   catch (e) { console.warn('shield clip off', e); SHDC.on = false; return true; }
 }
 function shdBodyPush(S) {
@@ -34686,7 +34686,8 @@ function destroyCell(rec, b, dir) {
   const face = b >= per ? 1 : 0, r = Math.floor((b % per) / cols), c = (b % per) % cols;
   const pd = rec.vis && rec.vis.pd;
   if (rec.vis && !pd) collapseCell(rec.vis.geo, b);
-  purgeTag(room, `p${rec.pi}:${b}`);
+  const dcTag = `p${rec.pi}:${b}`;
+  if (!pd) purgeTag(room, dcTag);                                 // PERF: shaped damage purges this cell with the neighbours it swallows, once, below
   const zs = face === 0 ? PART_T / 2 : -PART_T / 2;
   const cx = -sp.len / 2 + (c + 0.5) * cw, cy = (r + 0.5) * ch;
   const fr = rF(room);
@@ -34697,13 +34698,15 @@ function destroyCell(rec, b, dir) {
     const lh = rec.lastHit, hx = lh ? mix(cx, clamp(lh.x, cx - cw / 2, cx + cw / 2), 0.6) : cx, hy = lh ? mix(cy, clamp(lh.y, cy - ch / 2, cy + ch / 2), 0.6) : cy;
     const R = 0.42 * Math.min(cw, ch) * (0.8 + Math.random() * 0.45);
     pdHole(rec, face, hx, hy, R, 1);
+    const tags = _dcTags; tags.length = 0; tags.push(dcTag);
     for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const c2 = c + dc, r2 = r + dr;
       if (c2 < 0 || c2 >= cols || r2 < 0 || r2 >= rows) continue;
       const nx0 = -sp.len / 2 + c2 * cw, ny0 = r2 * ch;
       const ddx = Math.max(nx0 - hx, 0, hx - (nx0 + cw)), ddy = Math.max(ny0 - hy, 0, hy - (ny0 + ch));
-      if (Math.hypot(ddx, ddy) < R * 0.9) purgeTag(room, `p${rec.pi}:${face * per + r2 * cols + c2}`);
+      if (Math.hypot(ddx, ddy) < R * 0.9) tags.push(`p${rec.pi}:${face * per + r2 * cols + c2}`);
     }
+    purgeTags(room, tags);                                         // PERF: one filter and one decal rebuild (was one per tag: each re-put every hole)
   }
   // Chipped, crumbled edges on the cells that are left around the hole (the square-cell look; the mask draws its own rim).
   if (!pd) for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -34781,6 +34784,14 @@ function purgeTag(room, tag) {
   m.holes = m.holes.filter((h) => h[9] !== tag);
   if (m.holes.length !== before) rebuildRoomDecals(room);
 }
+const _dcTags = [];
+function purgeTags(room, tags) {                                   // PERF: purgeTag for each tag, the same result with one filter and one redraw
+  const m = roomMemory.get(memKey(room));
+  if (!m) return;
+  const before = m.holes.length;
+  m.holes = m.holes.filter((h) => !tags.includes(h[9]));
+  if (m.holes.length !== before) rebuildRoomDecals(room);
+}
 function rebuildRoomDecals(room) {
   for (const L of Object.values(room.decals || {})) { L.n = 0; L.im.count = 0; L.im.instanceMatrix.needsUpdate = true; }
   const m = roomMemory.get(memKey(room));
@@ -34839,7 +34850,8 @@ const TRC = {
     so: new Float32Array(n * TRC_SEG * 3), sd: new Float32Array(n * TRC_SEG * 3), s0: new Float32Array(n * TRC_SEG), sl: new Float32Array(n * TRC_SEG),
     sn: new Float32Array(n * 3),                                    // the surface normal where it stopped (ricochet)
     hue: new Float32Array(n), tE: new Float32Array(n), hit: new Uint8Array(n),   // its colour mix; s when the head stops; ended (sparks done)
-    hp: new Float32Array(n * 3), hk: new Float32Array(n)            // head point and brightness this frame (night-vision gate)
+    hp: new Float32Array(n * 3), hk: new Float32Array(n),           // head point and brightness this frame (night-vision gate)
+    up: new Uint8Array(n)                                           // PERF: the slot's quads on the GPU are not all hidden (it must be written and uploaded)
   });
   try { const v = JSON.parse(localStorage.getItem('cqc.tracer.v1') || 'null'); if (v && typeof v.mix === 'number') TRC.every = Math.max(0, v.mix | 0); } catch (e) { /* default mix */ }
 }
@@ -34998,6 +35010,10 @@ function trcBuild() {
 // weaponsPrecompile: built before the warm-up draws (always in the scene, so it compiles with them).
 function trcPrecompile(on) { if (on) trcBuild(); }
 function trcHide(q) { const G = TRC.mesh.geometry.attributes.aG.array; for (let v = 0; v < 4; v++) G[(q * 4 + v) * 4 + 3] = -1; }
+function trcRange(q0, nq) {                                       // PERF: upload only these quads (three merges adjacent ranges)
+  const a = TRC.mesh.geometry.attributes, v0 = q0 * 4, nv = nq * 4;
+  a.position.addUpdateRange(v0 * 3, nv * 3); a.aA.addUpdateRange(v0 * 3, nv * 3); a.aK.addUpdateRange(v0, nv); a.aG.addUpdateRange(v0 * 4, nv * 4);
+}
 // Quad q from tail (t*) to head (h*): brightness, m past the light-up point and age at each end.
 function trcQuad(q, hx, hy, hz, tx, ty, tz, kT, kH, sT, sH, aT, aH, hue, mode) {
   const g = TRC.mesh.geometry, P = g.attributes.position.array, A = g.attributes.aA.array, K = g.attributes.aK.array, G = g.attributes.aG.array;
@@ -35017,11 +35033,11 @@ function trcTick(dt) {
   U.uHalfH.value = xr ? 900 * (perf.xr.scale || 1) : (window.innerHeight * renderer.getPixelRatio()) / 2;
   U.uGain.value = xr ? C.gainVR : C.gain;
   U.uTime.value = (U.uTime.value + dt) % 600;
-  let live = false;
+  let live = false, ups = false;
   for (let i = 0; i < TRC.n; i++) {
     const q0 = i * S1;
     TRC.hk[i] = 0;
-    if (!TRC.live[i]) { for (let j = 0; j < S1; j++) trcHide(q0 + j); continue; }
+    if (!TRC.live[i]) { if (TRC.up[i]) { for (let j = 0; j < S1; j++) trcHide(q0 + j); trcRange(q0, S1); TRC.up[i] = 0; ups = true; } continue; }   // PERF: a dead slot is hidden (and uploaded) once
     TRC.t[i] += dt;
     const t = TRC.t[i], tE = TRC.tE[i], ign = TRC.ign[i], burn = TRC.burn[i], hue = TRC.hue[i];
     const th = Math.min(t, tE), sh = trcSOf(i, th), st = Math.max(trcSOf(i, Math.max(0, t - tau)), ign, sh - C.cap);
@@ -35057,10 +35073,10 @@ function trcTick(dt) {
       TRC.v.addScaledVector(TRC.w, -0.01);                          // 1 cm out of the surface
       trcQuad(q0 + TRC_SEG, TRC.v.x, TRC.v.y, TRC.v.z, TRC.v.x, TRC.v.y, TRC.v.z, rk, rk, 9, 9, t - tE, t - tE, hue, 1);
     } else trcHide(q0 + TRC_SEG);
-    if (t - tE > Math.max(tau, C.glowLife * 3)) { TRC.live[i] = 0; for (let j = 0; j < S1; j++) trcHide(q0 + j); } else live = true;
+    trcRange(q0, S1); ups = true;
+    if (t - tE > Math.max(tau, C.glowLife * 3)) { TRC.live[i] = 0; for (let j = 0; j < S1; j++) trcHide(q0 + j); TRC.up[i] = 0; } else { live = true; TRC.up[i] = 1; }
   }
-  const g = TRC.mesh.geometry;
-  g.attributes.position.needsUpdate = g.attributes.aA.needsUpdate = g.attributes.aK.needsUpdate = g.attributes.aG.needsUpdate = true;
+  if (ups) { const g = TRC.mesh.geometry; g.attributes.position.needsUpdate = g.attributes.aA.needsUpdate = g.attributes.aK.needsUpdate = g.attributes.aG.needsUpdate = true; }   // PERF: only the slots written above (update ranges)
   TRC.any = live;
 }
 // shiftWorld (polishShift): the paths move with the world.
@@ -35859,7 +35875,27 @@ function enemyBloodMat(m, U) {
     sh.fragmentShader = BB_GLSL_NOISE + '\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
   float bloodK = 0.0, bloodCore = 0.0, gWet = 0.0, gHole = 0.0, gRim = 0.0, gThr = 0.0, gFresh = 0.0, gClot = 0.0, gGrain = 0.5, gMid = 0.0;   // step 90: g*; GRITTY BLOOD: gClot, gGrain, gMid
   vec3 gCol = vec3(0.0), gBump = vec3(0.0), gCloth = diffuseColor.rgb;
+  // PERF: a cheap pass first (no noise): is this pixel within reach of any wound? Out of reach every blood term below is
+  // exactly 0 (the soak's noise moves its edge by 0.365 w at most; the core, the runs and the hole are the same tests as
+  // the loop, with a margin), so the noise and the loop are skipped there: the same picture, most of his body skips it.
+  bool bNear = false;
   if (uBloodN > 0) {
+    vec3 pN = normalize(vBloodN);
+    for (int i = 0; i < ${BODY_BLOOD_MAX}; i++) {
+      if (i >= uBloodN) break;
+      vec4 w = uBloodW[i], A = uBloodA[i];
+      vec3 d = vBloodW - w.xyz;
+      float h = abs(A.w);
+      bool deep = uGoreX > 0.0 && h > 0.0;
+      float al = deep ? dot(d, A.xyz) : 0.0;
+      vec3 q = d - A.xyz * al, ds = deep ? q + A.xyz * (al - clamp(al, -0.035, 0.035)) : d;
+      float dy = ds.y < 0.0 ? ds.y * 0.42 : ds.y * 1.7;
+      if (w.w <= 0.0 || length(vec3(ds.x, dy, ds.z)) < 1.4 * w.w + 0.04 || length(d) < 0.02) { bNear = true; break; }
+      if (deep && ((ds.y < 0.005 && ds.y > -2.6 * w.w - 0.005 && dot(ds.xz, ds.xz) < w.w * w.w * 1.75 + 0.0001)
+          || (length(q) < h * 2.6 + 0.005 && abs(al) < 0.075 + h && dot(pN, A.xyz) < 0.205))) { bNear = true; break; }
+    }
+  }
+  if (bNear) {
     float n1 = bNoise(vBloodO * 42.0), n2 = bNoise(vBloodO * 130.0);
     vec3 gN = normalize(vBloodN), gV = normalize(vBloodW - cameraPosition);
     for (int i = 0; i < ${BODY_BLOOD_MAX}; i++) {
@@ -36066,22 +36102,22 @@ const RAG = [
 ];
 
 // Ray vs capsule (segment pa-pb, radius r). Returns distance along the ray or -1.
+function capSphere(ro, rd, r, cx, cy, cz) {                       // ray vs sphere (PERF: was a closure made per capIntersect call)
+  const ox = ro.x - cx, oy = ro.y - cy, oz = ro.z - cz, b = rd.x * ox + rd.y * oy + rd.z * oz, c = ox * ox + oy * oy + oz * oz - r * r, h = b * b - c;
+  return h < 0 ? -1 : -b - Math.sqrt(h);
+}
 function capIntersect(ro, rd, pa, pb, r) {
   const bax = pb.x - pa.x, bay = pb.y - pa.y, baz = pb.z - pa.z;
   const oax = ro.x - pa.x, oay = ro.y - pa.y, oaz = ro.z - pa.z;
   const baba = bax * bax + bay * bay + baz * baz, bard = bax * rd.x + bay * rd.y + baz * rd.z, baoa = bax * oax + bay * oay + baz * oaz;
   const rdoa = rd.x * oax + rd.y * oay + rd.z * oaz, oaoa = oax * oax + oay * oay + oaz * oaz;
-  const sphere = (cx, cy, cz) => {
-    const ox = ro.x - cx, oy = ro.y - cy, oz = ro.z - cz, b = rd.x * ox + rd.y * oy + rd.z * oz, c = ox * ox + oy * oy + oz * oz - r * r, h = b * b - c;
-    return h < 0 ? -1 : -b - Math.sqrt(h);
-  };
-  if (baba < 1e-9) return sphere(pa.x, pa.y, pa.z);
+  if (baba < 1e-9) return capSphere(ro, rd, r, pa.x, pa.y, pa.z);
   const a = baba - bard * bard, b = baba * rdoa - baoa * bard, c = baba * oaoa - baoa * baoa - r * r * baba, h = b * b - a * c;
   if (h >= 0 && a > 1e-9) {
     const t = (-b - Math.sqrt(h)) / a, y = baoa + t * bard;
     if (y > 0 && y < baba) return t;
   }
-  const t0 = sphere(pa.x, pa.y, pa.z), t1 = sphere(pb.x, pb.y, pb.z);
+  const t0 = capSphere(ro, rd, r, pa.x, pa.y, pa.z), t1 = capSphere(ro, rd, r, pb.x, pb.y, pb.z);
   if (t0 < 0) return t1;
   if (t1 < 0) return t0;
   return Math.min(t0, t1);
@@ -38100,11 +38136,12 @@ function playerHit(part, dir, E = 1, k = 1) {
   }
   hpUi();
 }
-const ui7 = { hurt: document.getElementById('hurt'), downed: document.getElementById('downed'), hp: document.getElementById('hp') };
-function hpUi() { if (ui7.hp) ui7.hp.textContent = Math.max(0, Math.round(playerState.hp)); panel.dirty = true; }
+const ui7 = { hurt: document.getElementById('hurt'), downed: document.getElementById('downed'), hp: document.getElementById('hp'), hpS: null, hurtS: null, downS: null, downF: 0 };   // PERF: the last text written to each
+function hpUi() { if (ui7.hp) { const s = String(Math.max(0, Math.round(playerState.hp))); if (s !== ui7.hpS) { ui7.hp.textContent = s; ui7.hpS = s; } } panel.dirty = true; }
 let deathFade = 0;
 function updatePlayerVitals(dt, now) {
   const P = playerState, C = CONFIG.enemy;
+  if (deathFade !== ui7.downF) ui7.downS = null;                  // set elsewhere since (a cut to black): write the overlay again
   headWorld(_pr.h);
   if (P.hasPrev && dt > 0) P.vel.subVectors(_pr.h, P.prev).multiplyScalar(1 / dt).setY(0); else P.vel.set(0, 0, 0);
   if (P.vel.length() > 8) P.vel.set(0, 0, 0);                   // teleports and world shifts
@@ -38119,8 +38156,9 @@ function updatePlayerVitals(dt, now) {
     if (P.deadT > 2.2 + sdw) respawnPlayer();
   } else deathFade = Math.max(0, deathFade - dt * 1.5);
   if (SCRB.on) scrbTick(dt, now);                                 // SCREEN BLOOD: hit-side pulse, low health, close spray
-  else if (ui7.hurt) ui7.hurt.style.opacity = renderer.xr.isPresenting ? 0 : (P.hurt * 0.8 + (1 - P.hp / C.playerHealth) * 0.35).toFixed(3);
-  if (ui7.downed) ui7.downed.style.opacity = renderer.xr.isPresenting ? 0 : deathFade.toFixed(3);
+  else if (ui7.hurt) { const s = renderer.xr.isPresenting ? '0' : (P.hurt * 0.8 + (1 - P.hp / C.playerHealth) * 0.35).toFixed(3); if (s !== ui7.hurtS) { ui7.hurt.style.opacity = s; ui7.hurtS = s; } }   // PERF: written when it changes
+  if (ui7.downed) { const s = renderer.xr.isPresenting ? '0' : deathFade.toFixed(3); if (s !== ui7.downS) { ui7.downed.style.opacity = s; ui7.downS = s; } }
+  ui7.downF = deathFade;
 }
 // In the headset: the comfort vignette's black fade carries hits and going down.
 function playerFadeVR() { return Math.max(deathFade, playerState.hurt * (BCV.on ? CONFIG.replay.bcr.vr.flinch.fade * Math.min(1.3, BCX.kk) : 0.45)); }   // step 23.4: harder with body cam
@@ -38310,7 +38348,7 @@ function respawnPlayer() {
  * ------------------------------------------------------------------------- */
 const _hc = { a: new THREE.Vector3(), c: new THREE.Vector3(), p: new THREE.Vector3(), l: new THREE.Vector3() };
 function enemyRayTest(o, dir, maxT) {
-  let best = null;
+  let bE = null, bH = null, bT = 0;                               // PERF: the best hit so far (one result object at the end, was one per closer hit)
   for (const e of ENEMY.list) {
     if ((e.dead && !e.downed) || !e.room.active || !e.root.visible) continue;   // step 91: a man down is still there to hit
     if (!e.room.group.visible && !(PEN.live && PEN.n > 0)) continue;   // a room behind a shut door is not drawn: only a round that went through a wall (step 119) can reach him (coop fix: the joiner's rounds into the next room)
@@ -38325,11 +38363,10 @@ function enemyRayTest(o, dir, maxT) {
       _hc.a.set(h.a[0], h.a[1], h.a[2]).applyMatrix4(b.matrixWorld);
       _hc.c.set(h.c[0], h.c[1], h.c[2]).applyMatrix4(b.matrixWorld);
       const t = capIntersect(o, dir, _hc.a, _hc.c, h.r);
-      if (t > 0 && t < maxT && (!best || t < best.t)) best = { e, h, t };
+      if (t > 0 && t < maxT && (!bE || t < bT)) { bE = e; bH = h; bT = t; }
     }
   }
-  if (best) best.p = new THREE.Vector3().copy(o).addScaledVector(dir, best.t);
-  return best;
+  return bE ? { e: bE, h: bH, t: bT, p: new THREE.Vector3().copy(o).addScaledVector(dir, bT) } : null;
 }
 function enemyShot(hit, dir, d, E) {
   if ((hit.e.net || hit.e.puppet) && d === FRAG_D) return;      // multiplayer: a shared grenade's fragments: his side (and the host, for its men) applies its own copy's
@@ -38687,7 +38724,7 @@ const RAG_GEAR = { spine: 11, pelvis: 3, neck: 1.4 }, RAG_LIMB = 1.06;
 const RAGDBG = { self: !/[?&]ragself=off/.test(QS), lim: !/[?&]raglim=off/.test(QS) };   // step 69: a man in gear (plate carrier, magazines) is ~100 kg
 const _ragSw = { p: new THREE.Quaternion(), c: new THREE.Quaternion(), d: new THREE.Quaternion(), i: new THREE.Quaternion() };
 function ragSwingLimit(r) {
-  const pq = r.par.body.rotation(), cq = r.body.rotation();
+  const pq = r.par.tQ, cq = r.tQ;                                  // PERF: read once this frame (enemiesPostPhysics)
   _ragSw.p.set(pq.x, pq.y, pq.z, pq.w); _ragSw.c.set(cq.x, cq.y, cq.z, cq.w);
   _ragSw.d.copy(r.rel0).invert().multiply(_ragSw.i.copy(_ragSw.p).invert().multiply(_ragSw.c));   // deviation from the death pose
   const ang = 2 * Math.acos(clamp(Math.abs(_ragSw.d.w), 0, 1));
@@ -38702,8 +38739,7 @@ function ragSwingLimit(r) {
 const _rsf = { q: new THREE.Quaternion(), e: new THREE.Quaternion(), v: new THREE.Vector3() };
 const RAG_SOFT = { k: 14, max: 9 };            // 1/s toward the limit, rad/s at most
 function ragSoftTo(r, qt) {
-  const cq = r.body.rotation();
-  _rsf.q.set(cq.x, cq.y, cq.z, cq.w);
+  _rsf.q.copy(r.tQ);                                               // PERF: read once this frame (setAngvel below never moves it)
   _rsf.e.copy(qt).multiply(_rsf.q.invert());                        // error, world frame
   if (_rsf.e.w < 0) { _rsf.e.x = -_rsf.e.x; _rsf.e.y = -_rsf.e.y; _rsf.e.z = -_rsf.e.z; _rsf.e.w = -_rsf.e.w; }
   const ang = 2 * Math.acos(clamp(_rsf.e.w, -1, 1)), sn = Math.sqrt(Math.max(1e-9, 1 - _rsf.e.w * _rsf.e.w));
@@ -38717,7 +38753,7 @@ function ragSoftTo(r, qt) {
 const RAG_TORSO = { x: 0.16, z: 0.13, y0: 0.02, y1: 0.6, armR: 0.05 };
 const _rtq = { s: new THREE.Quaternion(), si: new THREE.Quaternion(), p: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3(), q: new THREE.Quaternion(), c: new THREE.Quaternion() };
 function ragArmOut(e, arm, fore, spine) {
-  const sq = spine.body.rotation(), st = spine.body.translation(), et = fore.body.translation(), at = arm.body.translation();
+  const sq = spine.tQ, st = spine.tP, et = fore.tP, at = arm.tP;   // PERF: read once this frame
   _rtq.s.set(sq.x, sq.y, sq.z, sq.w); _rtq.si.copy(_rtq.s).invert();
   const p = _rtq.p.set(et.x - st.x, et.y - st.y, et.z - st.z).applyQuaternion(_rtq.si);
   if (p.y < RAG_TORSO.y0 || p.y > RAG_TORSO.y1) return;
@@ -38726,7 +38762,7 @@ function ragArmOut(e, arm, fore, spine) {
   if (k < 1e-3) p.x = Math.sign(arm.seg.endsWith('L') ? -1 : 1) * ax; else { p.x /= k; p.z /= k; }   // out to the ellipse, straight away from the middle
   p.applyQuaternion(_rtq.s).add(_rtq.b.set(st.x, st.y, st.z));      // the elbow where it may be (world)
   const d0 = _rtq.a.set(et.x - at.x, et.y - at.y, et.z - at.z).normalize(), d1 = _rtq.b.copy(p).sub(_rtq.p.set(at.x, at.y, at.z)).normalize();
-  const aq = arm.body.rotation();
+  const aq = arm.tQ;
   _rtq.c.setFromUnitVectors(d0, d1).multiply(_rtq.q.set(aq.x, aq.y, aq.z, aq.w));
   ragSoftTo(arm, _rtq.c);
 }
@@ -38740,7 +38776,7 @@ const ANAT = {
 };
 const _an = { p: new THREE.Quaternion(), c: new THREE.Quaternion(), r: new THREE.Quaternion(), d: new THREE.Vector3(), w: new THREE.Vector3(), q: new THREE.Quaternion() };
 function ragAnatLimit(r) {
-  const A = r.anat, pq = r.par.body.rotation(), cq = r.body.rotation();
+  const A = r.anat, pq = r.par.tQ, cq = r.tQ;                      // PERF: read once this frame
   _an.p.set(pq.x, pq.y, pq.z, pq.w); _an.c.set(cq.x, cq.y, cq.z, cq.w);
   _an.r.copy(_an.p).invert().multiply(_an.c);                       // child in the parent's frame
   const d = _an.d.set(0, -1, 0).applyQuaternion(_an.r);
@@ -38766,6 +38802,13 @@ function ragAnatLimit(r) {
 const RAG_SETTLE = { dampFrom: 2.5, dampTo: 4.5, lin: [0.35, 3.5], ang: [1.6, 9], stillV: 0.15, stillFor: 0.6, forceAt: 6, upNeck: 0.42, upPelvis: 0.27, toppleAt: 1.2, toppleV: 0.9 };   // step 87
 const RAG_SETTLE_LIMP = Object.assign({}, RAG_SETTLE, { dampFrom: 0.5, dampTo: 1.5, stillFor: 0.35, forceAt: 3.2, toppleAt: 0.9 });   // step 91
 const _ragFl = new THREE.Vector3(), _ragDn = new THREE.Vector3(0, -1, 0), RAGSUP_OFF = /[?&]ragsupport=off\b/.test(QS);
+function ragBy(e) {                                                // PERF: e.rag by segment (the first of each, as e.rag.find), made once per ragdoll
+  let m = e.ragBy;
+  if (m && m.rag === e.rag && m.n === e.rag.length) return m;
+  m = e.ragBy = { rag: e.rag, n: e.rag.length, s: {} };
+  for (const r of e.rag) if (m.s[r.seg] === undefined) m.s[r.seg] = r;
+  return m;
+}
 function enemiesPostPhysics(dt = 1 / 72) {
   for (const e of ENEMY.list) {
     if (!e.rag) continue;
@@ -38775,6 +38818,11 @@ function enemiesPostPhysics(dt = 1 / 72) {
       if (asleep) continue;
     }
     let awake = false;
+    const RB = ragBy(e);                                           // PERF: each part's place and turn read once (nothing below moves a body); the parts by name
+    for (const r of e.rag) {
+      const t = r.body.translation(), q = r.body.rotation();
+      (r.tP || (r.tP = new THREE.Vector3())).set(t.x, t.y, t.z); (r.tQ || (r.tQ = new THREE.Quaternion())).set(q.x, q.y, q.z, q.w);
+    }
     // Step 87 (was step 80): a dead man comes to rest, but only once he is down. The old rule put him to sleep
     // after 0.7 s under 0.28 m/s, which froze men half-way through a slow collapse (sitting, kneeling), and the
     // limit corrections kept the others twitching for ever. Now: time since he died or was last hit (e.ragT);
@@ -38788,10 +38836,10 @@ function enemiesPostPhysics(dt = 1 / 72) {
       e.ragT = (e.ragT || 0) + dt;
       let vmax = 0;
       for (const r of e.rag) { const v = r.body.linvel(); vmax = Math.max(vmax, Math.hypot(v.x, v.y, v.z)); }
-      const nk = e.rag.find((r) => r.seg === 'neck'), pv = e.rag.find((r) => r.seg === 'pelvis');
+      const nk = RB.s.neck, pv = RB.s.pelvis;
       // heights over the floor under him (a tread, a landing), not over the room's origin: on a stairwell's landing every
       // body read as sitting up, was braked hard and then frozen mid-fall over the steps by the 6 s sleep
-      const pt = pv ? pv.body.translation() : null, nt = nk ? nk.body.translation() : null;
+      const pt = pv ? pv.tP : null, nt = nk ? nk.tP : null;
       // the surface under his pelvis (a ray down: near a doorway the room lookup gave the next room's floor and a body lying
       // there read as hanging in the air, kept awake against the door)
       let fP = e.room.origin.y, gap = 0;
@@ -38809,7 +38857,7 @@ function enemiesPostPhysics(dt = 1 / 72) {
         // still up after the fall (kneeling, sitting): a dead man doesn't hold a pose
         if (nk && pv && up && (e.topples || 0) < 3 && e.ragT > R.toppleAt + (e.topples || 0) * 0.9 && vmax < 0.6) {
           e.topples = (e.topples || 0) + 1;
-          const t = nk.body.translation(), tp = pv.body.translation();
+          const t = nk.tP, tp = pv.tP;
           let dx = t.x - tp.x, dz = t.z - tp.z; const l = Math.hypot(dx, dz);
           if (l < 0.05) { const a = Math.random() * 6.283; dx = Math.cos(a); dz = Math.sin(a); } else { dx /= l; dz /= l; }
           if (neckH > R.upNeck) {                                     // upright: over the way he leans
@@ -38839,11 +38887,11 @@ function enemiesPostPhysics(dt = 1 / 72) {
     if (RAGDBG.lim) for (const r of e.rag) if (r.lim && !r.body.isSleeping()) ragSwingLimit(r);   // step 67
     if (RAGDBG.lim) for (const r of e.rag) if (r.anat && r.par && !r.body.isSleeping()) ragAnatLimit(r);   // step 69.1
     if (RAGDBG.lim) {                                               // step 87: arms outside the chest
-      const sp = e.rag.find((r) => r.seg === 'spine');
-      for (const s of ['L', 'R']) { const a = e.rag.find((r) => r.seg === 'upperArm' + s), f = e.rag.find((r) => r.seg === 'foreArm' + s); if (sp && a && f && !a.body.isSleeping()) ragArmOut(e, a, f, sp); }
+      const sp = RB.s.spine;
+      for (let si = 0; si < 2; si++) { const a = si ? RB.s.upperArmR : RB.s.upperArmL, f = si ? RB.s.foreArmR : RB.s.foreArmL; if (sp && a && f && !a.body.isSleeping()) ragArmOut(e, a, f, sp); }
     }
     for (const r of e.rag) {
-      const t = r.body.translation(), q = r.body.rotation();
+      const t = r.tP, q = r.tQ;
       if (!r.body.isSleeping()) awake = true;
       _rg.q.set(q.x, q.y, q.z, q.w);
       const parent = r.bone.parent;
@@ -38853,7 +38901,7 @@ function enemiesPostPhysics(dt = 1 / 72) {
       if (!r.parent) { _rg.p.set(t.x, t.y, t.z); parent.worldToLocal(_rg.p); r.bone.position.copy(_rg.p); }
       r.bone.updateWorldMatrix(false, false);
     }
-    e.root.updateWorldMatrix(false, true);
+    eRootUpd(e, false);                                           // PERF: not the skin: enemySkinSync writes and refreshes it next
     enemySkinSync(e);                                             // step 66
     e.ragSynced = !awake;                                         // step 36: one last pose after it falls asleep
     if (GORE_ON && awake && e.diedAt) goreSmear(e);               // step 41: dragged or sliding, he smears
@@ -39452,7 +39500,7 @@ function downedApply(e, D) {
   B.clavL.rotation.set(0, 0, 0, 'YXZ'); B.clavR.rotation.set(0, 0, 0, 'YXZ');
   B.thighL.rotation.set(s.xL, s.yL, s.zL, 'XYZ'); B.shinL.rotation.set(s.kL, 0, 0, 'XYZ'); B.footL.rotation.set(s.fL, 0, 0, 'XYZ');
   B.thighR.rotation.set(s.xR, s.yR, s.zR, 'XYZ'); B.shinR.rotation.set(s.kR, 0, 0, 'XYZ'); B.footR.rotation.set(s.fR, 0, 0, 'XYZ');
-  e.root.updateWorldMatrix(true, true);
+  eRootUpd(e, true);                                               // PERF: the driver, not the skin (nothing reads it before enemySkinSync refreshes it)
   if (D.legIK) downedLegIK(e, D);
   B.chest.getWorldQuaternion(V.cq);                               // his body axes (world)
   V.cR.set(1, 0, 0).applyQuaternion(V.cq); V.cU.set(0, 1, 0).applyQuaternion(V.cq); V.cB.set(0, 0, 1).applyQuaternion(V.cq); V.cF.copy(V.cB).negate();
@@ -39464,7 +39512,7 @@ function downedApply(e, D) {
     for (let i = 0; i < DRIVE_ORDER.length; i++) { const b = B[DRIVE_ORDER[i]]; V.q.copy(D.snap[i]).slerp(b.quaternion, w); b.quaternion.copy(V.q); }
     B.pelvis.position.lerpVectors(D.snapP, B.pelvis.position, w);
   }
-  e.root.updateWorldMatrix(false, true);
+  eRootUpd(e, false);
   enemySkinSync(e);
 }
 // Bleeding on the floor: drips from every wound with the heartbeat, weaker as he runs dry.
@@ -40077,7 +40125,7 @@ function surrPose(e, dt, now) {
   B.spine.rotation.set(0.07 * up * (1 - det) - 0.1 * det - 0.45 * pick, e.twist * 0.4, 0, 'YXZ');
   B.chest.rotation.set(0.04 * up - 0.06 * det - 0.25 * pick, e.twist * 0.4, Math.sin(now * 2.3 + e.idx) * 0.012 * up * (1 - det), 'YXZ');
   B.clavL.rotation.set(0, 0, 0); B.clavR.rotation.set(0, 0, 0);
-  e.root.updateWorldMatrix(true, true);
+  eRootUpd(e, true);                                               // PERF: the driver, not the skin (enemySkinSync below writes and refreshes it)
   // --- head: on you (on his gun while he goes for it), down once tied ---
   if (S.rearm) V.p.copy(S.gw); else V.p.copy(SURR.h);
   B.neck.getWorldPosition(V.a);
@@ -40135,7 +40183,7 @@ function surrPose(e, dt, now) {
   }
   // fingers: off the gun, spread open with the hands up, half closed when tied, closing on the gun
   enemyCurl(e, Math.round(mix(mix(mix(0.6, 0.12, up), 0.5, det), 1, pick) * 20) / 20);
-  e.root.updateWorldMatrix(false, true);
+  eRootUpd(e, false);
   enemySkinSync(e);
   if (CONFIG.enemy.castShadow && (e.speed > 0.15 || (S.kn > 0 && S.kn < 1) || up < 1 || (S.det && det < 1) || pick > 0)) motionShadows();
 }
@@ -40700,7 +40748,7 @@ function aiListen(e, dt, now) {
 }
 // The door into a combat room opening: a skilled man turns to it, gun up.
 function aiDoors() {
-  for (const r of stream.rooms.values()) {
+  for (const r of roomsArr()) {                                    // PERF: no Map iterator a frame
     if (r.kind !== 'normal' || !r.active || !r.enemies || !r.enemies.length || r.yard) continue;   // outdoors: nobody across the yard hears the door
     const prev = stream.rooms.get(r.slot - 1);   // step 22.3: a door nudged a crack is not "the door opened"
     const B = aiBoard(r), open = !!(prev && prev.door && Math.abs(prev.door.angle) > CONFIG.ai.doorSense.open);
@@ -40950,12 +40998,12 @@ function aiDecide(e) {
 
 /* --- debugging ------------------------------------------------------------ */
 // Desktop telemetry (terminal > SYSTEM > AI telemetry) and window.cqcAI() for the console.
-let aiTeleT = 0;
+let aiTeleT = 0, aiTeleEl = null, aiTeleOn;
 function aiTelemetry(now) {
-  const el = document.getElementById('aiTele');
+  const el = aiTeleEl || (aiTeleEl = document.getElementById('aiTele'));   // PERF: looked up once, class set on a change
   if (!el) return;
   const on = MENU.telemetry && !renderer.xr.isPresenting;
-  el.classList.toggle('on', on);
+  if (on !== aiTeleOn) { el.classList.toggle('on', on); aiTeleOn = on; }
   if (!on || now - aiTeleT < 0.2) return;
   aiTeleT = now;
   const lines = [];
@@ -41052,7 +41100,7 @@ function buildTerminalKit() {
   try { if (!localStorage.getItem('cqc.flickoff.v1')) { localStorage.setItem('cqc.flickoff.v1', '1'); MENU.flicker = false; } } catch (e) { /* */ }   // once: the failing tube off (players read it as a glitch); L turns it back on
   flicker.enabled = MENU.flicker;                               // saved switch (L / terminal)
   try { const ex = parseFloat(localStorage.getItem('cqcvr.exposure.v1')); if (isFinite(ex)) setExposure(ex); } catch (e) { /* default exposure */ }
-  const cv = TERM.cv = document.createElement('canvas');
+  const cv = TERM.cv = document.createElement('canvas'); TERM.sleepDrawn = false;
   const px = IS_HEADSET || BOOT.phone ? C.pxLow : C.px;          // step 56: sharper on a computer, the same upload size elsewhere
   cv.width = px; cv.height = Math.round(px * C.h / C.w);
   TERM.ctx = cv.getContext('2d');
@@ -41322,9 +41370,11 @@ const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padSt
 const fmtLong = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.floor(s / 60)} min`);
 const T_X0 = 300, T_CW = 1008 - T_X0;   // where the controls start on a label + control row, and their width
 
+// PERF: true once the asleep picture is on the canvas with every font it uses loaded; a later asleep redraw would be the same pixels
+function fontsReady(fam, w, txt) { try { return !!(document.fonts && document.fonts.check(`${w} 20px ${fam}`, txt)); } catch (e) { return false; } }
 function termDraw(now) {
   const { ctx, cv } = TERM, W = TERM_LW, H = TERM_LH;
-  TERM.hits.length = 0; TERM.lastDraw = now; TERM.dirty = false;
+  TERM.hits.length = 0; TERM.lastDraw = now; TERM.dirty = false; TERM.sleepDrawn = false;
   ctx.save();
   ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);   // draw in layout units, at the canvas's resolution
   ctx.fillStyle = TC.bg; ctx.fillRect(0, 0, W, H);
@@ -41356,6 +41406,7 @@ function termDraw(now) {
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   ctx.restore();
   TERM.tex.needsUpdate = true;
+  TERM.sleepDrawn = !TERM.awake && fontsReady(TC.mono, 700, 'OPCOM') && fontsReady(TC.sans, 600, 'Step closer to use');
 }
 // Step 56: the QUICK column, the same on every tab: the presses you make most, one touch away.
 function termQuick(W, H, now) {
@@ -41800,7 +41851,8 @@ function termUpdate(dt) {
         if (t > 0 && t < C.wake && Math.abs(x) < C.w / 2 && Math.abs(y) < C.h / 2) wzSeen(t, C.w, C.h);   // reading zoom from afar
         if (t > 0 && t < C.reach && Math.abs(x) < C.w / 2 && Math.abs(y) < C.h / 2) {
           const u = (x / C.w + 0.5) * TERM_LW, v = (0.5 - y / C.h) * TERM_LH;
-          TERM.deskHit = { u, v }; hover = termHitAt(u, v); show = true; cx = x; cy = y;
+          if (!TERM.deskHitO) TERM.deskHitO = { u: 0, v: 0 };      // PERF: one object (was one per frame)
+          TERM.deskHitO.u = u; TERM.deskHitO.v = v; TERM.deskHit = TERM.deskHitO; hover = termHitAt(u, v); show = true; cx = x; cy = y;
           reticle.classList.toggle('on', !!hover);   // the ring means "a button is under the dot"
           if (!TERM.deskHinted) { TERM.deskHinted = true; toast(IS_TOUCH ? 'Terminal: aim the dot at a button, tap Grab' : 'Terminal: aim the dot at a button, press E or click', 2600); }
         }
@@ -41812,6 +41864,7 @@ function termUpdate(dt) {
   if (hover !== TERM.hover) { TERM.hover = hover; TERM.dirty = true; }
   if (TERM.confirm && now > TERM.confirm.until) { TERM.confirm = null; TERM.dirty = true; }
   if (TERM.flashId && now > TERM.flashUntil) { TERM.flashId = null; TERM.dirty = true; }
+  if (TERM.dirty && !TERM.awake && TERM.sleepDrawn) { TERM.hits.length = 0; TERM.lastDraw = now; TERM.dirty = false; }   // PERF: asleep and already drawn asleep: the same picture
   if (TERM.dirty || (TERM.awake && now - TERM.lastDraw > C.refresh)) termDraw(now);
 }
 
@@ -42157,7 +42210,7 @@ const WS_DASH = [10, 7], WS_NODASH = [];
 function wsBuild() {
   if (!WORKSHOP.on) return;
   const C = CONFIG.workshop, M = KIT.mat, W = WORKSHOP;
-  const cv = W.cv = document.createElement('canvas');
+  const cv = W.cv = document.createElement('canvas'); W.sleepDrawn = false;
   const px = IS_HEADSET || BOOT.phone ? C.pxLow : C.px;
   cv.width = px; cv.height = Math.round(px * WS_LH / WS_LW);
   W.ctx = cv.getContext('2d');
@@ -42503,7 +42556,7 @@ function wsAsTerm(on) {
 }
 function wsDraw(now) {
   const W = WORKSHOP, ctx = W.ctx, LW = WS_LW, LH = WS_LH;
-  W.hits.length = 0; W.lastDraw = now; W.dirty = false;
+  W.hits.length = 0; W.lastDraw = now; W.dirty = false; W.sleepDrawn = false;
   paintLive();                                                  // step 106: the finish touched on the FINISH page, on the guns
   wsAsTerm(true);
   try {
@@ -42537,6 +42590,7 @@ function wsDraw(now) {
     ctx.restore();
   } finally { wsAsTerm(false); }
   W.tex.needsUpdate = true;
+  W.sleepDrawn = !W.awake && fontsReady(TC.mono, 700, 'GUNSMITH') && fontsReady(TC.sans, 600, 'Step closer to use');   // PERF: see termDraw
 }
 // Left column: every gun by name, then SUPPLIES.
 function wsDrawList(now) {
@@ -42770,6 +42824,7 @@ function wsUpdate(dt) {
     const a = WALLET.money, b = wsAmmoRounds(), c = inv.frag * 10000 + inv.flash * 100 + inv.med;
     if (a !== W.sigA || b !== W.sigB || c !== W.sigC) { W.sigA = a; W.sigB = b; W.sigC = c; W.dirty = true; }
   }
+  if (W.dirty && !W.awake && W.sleepDrawn) { W.hits.length = 0; W.lastDraw = now; W.dirty = false; paintLive(); }   // PERF: asleep and already drawn asleep (wsDraw's bookkeeping, no redraw / upload)
   if (W.dirty) wsDraw(now);
   bvTick(now, dt);                                              // step 114: the BUILD page's live picture and leader lines
 }
@@ -44195,9 +44250,11 @@ function watchBuild() {
   modDomBuild();
 }
 // Real time on the hands, the seconds hand sweeping (a mechanical movement, 8 beats a second).
+const _wHD = new Date();
 function watchHands() {
   if (!WATCH.hSec) return;
-  const d = new Date(), s = d.getSeconds() + Math.floor(d.getMilliseconds() / 125) / 8, m = d.getMinutes() + s / 60, h = (d.getHours() % 12) + m / 60;
+  const d = _wHD; d.setTime(Date.now());                          // PERF: one Date, reused
+  const s = d.getSeconds() + Math.floor(d.getMilliseconds() / 125) / 8, m = d.getMinutes() + s / 60, h = (d.getHours() % 12) + m / 60;
   WATCH.hSec.rotation.y = -s / 60 * Math.PI * 2; WATCH.hMin.rotation.y = -m / 60 * Math.PI * 2; WATCH.hHour.rotation.y = -h / 12 * Math.PI * 2;
 }
 function watchPrecompile(on) {
@@ -44621,6 +44678,7 @@ function spotTorchMode(s) {
   s.shadow.camera.far = N.torchReach || N.torchRange; s.shadow.camera.updateProjectionMatrix();
 }
 const _nt = { m: new THREE.Vector3(), d: new THREE.Vector3(), h: new THREE.Vector3(), v: new THREE.Vector3() };
+const _ntFree = [], _ntAll = [null, null, null], _ntCand = [], _ntPair = [], _ntCmp = (a, b) => a[0] - b[0];   // PERF: nightUpdate's scratch
 function nightTorchOf(e, outP, outD) {
   const g = e.gun;
   g.root.updateWorldMatrix(true, false);
@@ -44638,19 +44696,21 @@ function nightUpdate(dt) {
   if (pool.fill) pool.fill.intensity = CONFIG.light.flatFill * NIGHT.env;   // step 58: the flat fill dims at night too
   NIGHT.ambK = MENU.night && nightDark(cur) ? N.ambient : 1;
   // Which pool spots are free this frame: the room spots if you are in a dark room, the portal if it shows a dark room.
-  const free = [];
+  const free = _ntFree; free.length = 0;                          // PERF: scratch arrays (were new ones a frame)
   if (nightDark(cur)) free.push(pool.main[0], pool.main[1]);
   if (MENU.night && (!pool.portalRoom || nightDark(pool.portalRoom))) free.push(pool.portal);
-  for (const s of [pool.main[0], pool.main[1], pool.portal]) if (s && !free.includes(s) && s.userData.torch) { spotRoomMode(s); pool.key = ''; }
+  const all = _ntAll; all[0] = pool.main[0]; all[1] = pool.main[1]; all[2] = pool.portal;
+  for (const s of all) if (s && !free.includes(s) && s.userData.torch) { spotRoomMode(s); pool.key = ''; }
   // The nearest men with a weapon light in a dark room you are in or can see.
   NIGHT.torches.length = 0;
   headWorld(_nt.h);
-  const cand = [];
+  const cand = _ntCand; cand.length = 0;
   if (MENU.night) for (const e of ENEMY.list) {
     if (e.dead || !e.torch || !e.room.active || !nightDark(e.room) || !(e.room === cur || e.room.visible)) continue;
-    cand.push([Math.hypot(rWX(e.room, e.pos.x) - _nt.h.x, rWZ(e.room, e.pos.y) - _nt.h.z), e]);
+    const pr = _ntPair[cand.length] || (_ntPair[cand.length] = [0, null]);
+    pr[0] = Math.hypot(rWX(e.room, e.pos.x) - _nt.h.x, rWZ(e.room, e.pos.y) - _nt.h.z); pr[1] = e; cand.push(pr);
   }
-  cand.sort((a, b) => a[0] - b[0]);
+  cand.sort(_ntCmp);
   const cap = Math.min(free.length, renderer.xr.isPresenting ? N.maxTorches.xr : N.maxTorches.desktop);
   for (let i = 0; i < free.length; i++) {
     const s = free[i], glow = NIGHT.glow[i];
