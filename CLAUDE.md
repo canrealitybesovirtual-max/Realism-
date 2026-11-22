@@ -3045,3 +3045,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: start-up percentage always moving (update 2.30)
 - The start-up screen's percent only moved when the loader reported a step (one shader compile held it ~30 s). Now the shown value creeps toward 8 % past the last real value on a slowing curve (never back, 100 only when done), the step line has moving dots and, after 4 s on one step, its seconds. While the page's script is blocked (a compile), nothing scripted can move, so a sweep across the bar and a spinner run as CSS transform animations on the compositor thread and keep moving through it.
+
+## CQC: table tops are a photographed wood table (update 2.31)
+- The 2.22 oak veneer scan, darkened to the old flat brown, still read as a plain dark board. textures/wood/oak_{diff,nor,arm}.jpg are now Poly Haven's wood_table_001 (CC0, a real 1.5 m table top: figured grain, open pores, worn finish), turned 90 deg (grain along U), colour half way between the scan and the old brown, roughness re-centred to ~0.42 (oiled) from its own map, its normal map rotated with it. Same files, same material (M.tableWood: utility tables, workbench tops, half-wall caps).
