@@ -3001,3 +3001,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC multiplayer: the other player's body faces his hands (update 2.20; two-device check needed)
 - From the user's screenshot: the other player's soldier stood twisted while aiming (arms and rifle off to one side of a body facing elsewhere). A VR player's copy took its yaw from his sent hips (by), which follow his head past a dead zone and lag it, while the arms IK to his real hands.
 - netAvFaceHands (before netAvHandsOk; ?netface=off): when his hands / gun are over 22 cm out from his head (flat), the body yaw turns to face them, keeping up to 0.45 rad of his hips' blade, eased at 7/s (snaps past 2 rad). Hands close to the body keep the sent hips. Computer / pad players unchanged (their body already faces the look yaw).
+
+## CQC: fewer hitches in the first seconds (update 2.21)
+- Measured headless (first 30 s after Start, cqcHitches + long tasks + CPU profile): no shaders compiled after Start (280 programs before and after), but the first game frame switched the safe room and room 1 on (activateRoom, room warm, a man spawned: ~0.4 s), and auto quality was free to change level (renderer / post chain resize) on the slow first samples.
+- titlePreload now runs the streaming during the menu (step 'rooms': updateStreaming until nothing is building or waiting), so the first rooms are built, warmed and switched on before Start. startGame holds auto quality for 15 s (perf.holdUntil, counters cleared).
+- Not measurable here: real-GPU frame times (SwiftShader). Device check needed.
