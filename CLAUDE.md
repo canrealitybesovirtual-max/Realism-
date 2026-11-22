@@ -3061,3 +3061,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC: chocolate-brown table tops, darker rubber bench mats (update 2.35)
 - textures/wood/oak_diff.jpg re-coloured from wood_table_001 toward a neutral dark chocolate (sRGB mean 0.143 / 0.110 / 0.096; was redder).
 - Bench vinyl and the gunsmith work mat: darker grey (0x1f2021 / 0x2e3133), rough (0.9 / 0.94), with a fine pebbled rubber normal map (matStippleTex, 128 px, made once) so they read as rubber, not plastic.
+
+## CQC: shooting works again, real table texture, shield grip, shoulder cloth (update 2.36)
+- 2.32's gravity edit put a `//` comment in the middle of CONFIG.ballistics, so `sound`, `piece`, `pieceMin`, `pieceMax` were commented out: no round flew (yours or the men's). Restored, gravity back to 9.81.
+- Tables showed an old cached texture (the service worker serves textures cache-first and the file name never changed): the oak files are now textures/wood/oakt_*.jpg.
+- Shield grip: SHD_GRIP_UP 0.0675 -> 0.02 (headless render: the fist was over the top cap; at 0.02 it wraps the handle).
+- Soldier jacket on your body: shoulder cloth (clavicle-weighted) is cut with the sleeves (threshold 0.4), it rose into the view with the arms up.

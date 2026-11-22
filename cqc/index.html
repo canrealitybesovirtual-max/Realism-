@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.35</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.36</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.35</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.36</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -3453,7 +3453,7 @@ const CONFIG = {
     fxRate: 24, fxCap: 10,     // exit puffs a second / at once (a grenade's 70 fragments share them)
     // TRAJECTORY (?ballistics=off = straight lines): bc = G1 ballistic coefficient (lb/in2) of each round above (frag:
     // none = a straight line). Gravity drop and G1 drag in pieces of `piece` s of flight (min / max m); energy falls with v^2.
-    drop: true, g: 19.62, rho: 1.2,   // 2.32: rounds fall at 2x real gravity (user: more visible drop); zeros re-solve with it sound: 343, piece: 0.02, pieceMin: 3, pieceMax: 15,
+    drop: true, g: 9.81, rho: 1.2, sound: 343, piece: 0.02, pieceMin: 3, pieceMax: 15,
     wind: { speed: 0, from: 0, minRoom: 40 },   // m/s, heading it blows toward (rad, world); only in a room this long (indoors the air is still)
     ai: { malus: 2.2, memory: 120 }   // men who saw rounds come through soft cover score it down (x your gun: rifles 1, pistols 0.55, buckshot 0.35); s to forget
   },
@@ -6359,7 +6359,7 @@ async function buildKit() {
       t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = maxAniso; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; });
     const plain = (c, r) => ({ map: dataTexture(new Uint8Array([c[0], c[1], c[2], 255]), 1, 1, true), normalMap: dataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1, false), orm: dataTexture(new Uint8Array([255, r, 0, 255]), 1, 1, false) });
     const scan = async (k, f, c, r) => { try { const [map, normalMap, orm] = await Promise.all([get(f + '_diff.jpg', true), get(f + '_nor.jpg', false), get(f + '_arm.jpg', false)]); sets[k] = { map, normalMap, orm }; } catch (e) { console.warn('[wood scan]', f, e); sets[k] = plain(c, r); } };
-    await Promise.all([scan('crate pine', 'pine', [146, 126, 98], 199), DARKWOOD ? scan('smoked oak', 'oak', [45, 35, 27], 128) : null]);
+    await Promise.all([scan('crate pine', 'pine', [146, 126, 98], 199), DARKWOOD ? scan('smoked oak', 'oakt', [45, 35, 27], 128) : null]);
   }
   setLoad('Baking grime and contact occlusion', jobs.length / (jobs.length + 1));
   await yieldFrame();
@@ -34383,7 +34383,7 @@ function shdRubTile() {                                              // the nylo
 // ---- one shield: the kit's meshes under a root (origin = the collider's centre), its own glass (cracks) and strike marks ----
 // 2.29: the foregrip hold's point is the top of a grip that hangs from a rail, so on the shield's grip (centred on hy)
 // the fist sat under it, holding the bottom end. The point moves up half the grip (13.5 cm), so the fist wraps its middle.
-const SHD_GRIP_UP = 0.0675;
+const SHD_GRIP_UP = 0.02;   // 2.36: measured by render (0.0675 put the fist over the top cap)
 const SHD_CUFF = /[?&]shieldcuff=on\b/.test(QS);                  // the forearm cuff and its arm: removed (the grip alone holds it)
 const SHD_OFF = new THREE.Vector3(0, 0, -0.1);                       // model offset in the root (the root is the box's middle)
 const SHD_PZ = -0.097;                                                // the drawn plate's middle in the root (measured: curved face z -0.116..-0.077); the push / clip boxes sit there (they were at +0.1: 20 cm behind the plate, so the plate went through doors)
@@ -34961,7 +34961,7 @@ function shdPrecompile(on) {
     shdStoreInit();
   } else if (S.pre) { S.pre = false; if (!SHD.carry && !SHD.prop) S.root.removeFromParent(); }
 }
-if (SHD.on && /[?&]dev\b/.test(QS)) window.__cqcShield = { SHD, SHD_D, shdTick, playerState: () => playerState, playerRayHit, shdEnsure, shdTake, shdDrop, shdRestock, shdRay, shdPass, shdBash, shdKey, shdSetLevel, shdMark, shdGlassHit, shdStowToggle, SHDC: () => SHDC, shdClip, shdClipFree };
+if (SHD.on && /[?&]dev\b/.test(QS)) window.__cqcShield = { SHD, SHD_D, shdTick, playerState: () => playerState, playerRayHit, shdEnsure, shdTake, shdDrop, shdRestock, shdRay, shdPass, shdBash, shdKey, shdSetLevel, shdMark, shdGlassHit, shdStowToggle, SHDC: () => SHDC, shdClip, shdClipFree, hand: () => ({ poseFromGrip, applyFingers, VFG_SUP, VFG_L, VFG_R, SHD_GRIP_UP, SHD_OFF, HANDS }) };
 
 function traceBullet0(origin, dir, d, type, opts = null) {
   let E = CONFIG.cover.energy[type] !== undefined ? CONFIG.cover.energy[type] : PEN.live ? PEN.e0 : 1;   // step 119: guns not listed there use their cartridge
@@ -54835,7 +54835,7 @@ function sbodyBuild(M0) {
       v.fromBufferAttribute(P, i).applyMatrix4(Bm).multiplyScalar(s);
       n.fromBufferAttribute(N, i).transformDirection(Bm);
       top.length = 0; let ws = 0, a = 0;
-      for (let b = 0; b < NB; b++) if (wb[b] > 0) { v.addScaledVector(off[b], wb[b]); ws += wb[b]; top.push(b); if (SBODY_ARM.has(b)) a += wb[b]; }
+      for (let b = 0; b < NB; b++) if (wb[b] > 0) { v.addScaledVector(off[b], wb[b]); ws += wb[b]; top.push(b); if (SBODY_ARM.has(b)) a += wb[b]; else if (b === BB.clavL || b === BB.clavR) a += 0.6 * wb[b]; }
       if (ws < 0.999) v.addScaledVector(off[BB.pelvis], 1 - ws);
       pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z; nrm[i * 3] = n.x; nrm[i * 3 + 1] = n.y; nrm[i * 3 + 2] = n.z;
       top.sort((x, y) => wb[y] - wb[x]); if (top.length > 4) top.length = 4;   // the four strongest body bones
@@ -54848,7 +54848,7 @@ function sbodyBuild(M0) {
     const src = g.index ? g.index.array : null, cntI = src ? src.length : cnt, tri = [];
     for (let q = 0; q < cntI; q += 3) {
       const a = src ? src[q] : q, b = src ? src[q + 1] : q + 1, c = src ? src[q + 2] : q + 2;
-      if (k === 'jacket' && Math.max(arm[a], arm[b], arm[c]) > 0.55) continue;   // his sleeves: your arms wear the pack sleeves
+      if (k === 'jacket' && Math.max(arm[a], arm[b], arm[c]) > 0.4) continue;   // 2.36: shoulder cloth too (it rose into the view with the arms up)   // his sleeves: your arms wear the pack sleeves
       tri.push(a, b, c);
     }
     const ng = new THREE.BufferGeometry();
