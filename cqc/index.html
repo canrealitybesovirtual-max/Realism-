@@ -1290,7 +1290,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.09</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.10</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1769,7 +1769,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.09</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.10</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -5777,10 +5777,12 @@ bncChunk();
 // in one shared 3D texture. Every lit program samples it inside the current room's box: indirect light and part of
 // the direct is occluded, the albedo takes gritty grey-brown dirt, rougher and less metallic. Guns are left out
 // (a draw-time flag: aogGun). Bake on the CPU in slices (aofTick), no extra programs (uniforms only).
-const AOF = { on: !/[?&]aofield=off\b/.test(QS) && !LITE.xbox, NX: 96, NY: 32, NZ: 96, R: 0.2, tex: null, noise: null,
-  room: null, R0: null, job: null, done: new WeakMap(), k: 0, t: 0, A: null, B: null,
-  u: { uAoT: { value: null }, uAoG: { value: null }, uAoO: { value: new THREE.Vector4(0, 0, 0, 1) }, uAoS: { value: new THREE.Vector4(1, 1, 1, 0) },
-    uAoR: { value: new THREE.Vector4(0.4, 0.4, 0.4, REAL_LIGHT ? 0.15 : 0.5) }, uAoK: { value: new THREE.Vector4(0, 0.86, 1, 0) } } };   // K: on (fades in), indirect strength, grime, light path (1 = one sample: headset / lite)
+const AOF = { on: !/[?&]aofield=off\b/.test(QS) && !LITE.xbox, NX: 96, NY: 32, NZ: 96, SL: 4, R: 0.2, tex: null, noise: null,
+  job: null, done: new WeakMap(), fk: new WeakMap(), slots: [], up: null, glt: null, t: 0, A: null, B: null, sigT: 0, shA: -1, shB: -1,
+  u: { uAoT: { value: null }, uAoG: { value: null },
+    uAoO: { value: new THREE.Vector4(0, -1e5, 0, 1) }, uAoS: { value: new THREE.Vector4(1, 1, 1, 0) }, uAoR: { value: new THREE.Vector4(0.4, 0.4, 0.4, 0) },
+    uAoO2: { value: new THREE.Vector4(0, -1e5, 0, 1) }, uAoS2: { value: new THREE.Vector4(1, 1, 1, 0) }, uAoR2: { value: new THREE.Vector4(0.4, 0.4, 0.4, 0) },
+    uAoK: { value: new THREE.Vector4(0, 0.86, 1, 0) } } };   // O origin + turn, S size + slot, R blur reach + fade (two rooms); K: on, indirect strength, grime, light path (1 = one sample: headset / lite)
 const AOG = { prog: null, info: new WeakMap(), want: 0, main: false, kinds: new Set(['gun', 'mag', 'att', 'kit', 'shell']) };
 aofChunk();
 if (AOF.on) {                                    // guns stay clean: uAoX (not a three uniform) set per draw from the object drawn
@@ -46085,35 +46087,53 @@ function bncTick() {
  * ========================================================================== */
 function aofChunk() {
   if (!AOF.on) return;
-  const C = THREE.ShaderChunk, L = THREE.ShaderLib, NX = AOF.NX, NY = AOF.NY, NZ = AOF.NZ;
+  const C = THREE.ShaderChunk, L = THREE.ShaderLib, NX = AOF.NX, NY = AOF.NY * AOF.SL, NZ = AOF.NZ;
+  // AOF.SL room slots stacked along y; made and uploaded once (aofInitTex), then filled slice by slice (aofUpTick): no re-upload on a room change
   const t = new THREE.Data3DTexture(new Uint8Array(NX * NY * NZ), NX, NY, NZ);
   t.format = THREE.RedFormat; t.type = THREE.UnsignedByteType; t.minFilter = t.magFilter = THREE.LinearFilter;
   t.wrapS = t.wrapT = t.wrapR = THREE.ClampToEdgeWrapping; t.unpackAlignment = 1; t.generateMipmaps = false;
   t.clone = function () { return this; };                       // one texture shared by every program (cloneUniforms would copy it)
   t.needsUpdate = true;
   AOF.tex = t; AOF.u.uAoT.value = t;
+  for (let i = 0; i < AOF.SL; i++) AOF.slots.push({ room: null, R: null, ready: false, used: 0 });
   AOF.noise = AOF.u.uAoG.value = aofNoise();
-  C.lights_pars_begin += '\n#define CQC_AOF\nuniform mediump sampler3D uAoT;\nuniform sampler2D uAoG;\nuniform vec4 uAoO, uAoS, uAoR, uAoK;\nuniform float uAoX;\n';
+  const DL = (REAL_LIGHT ? 0.15 : 0.5).toFixed(3), SY = (0.5 / AOF.NY).toFixed(6), SK = (1 / AOF.SL).toFixed(6);
+  C.lights_pars_begin += `
+#define CQC_AOF
+uniform mediump sampler3D uAoT;
+uniform sampler2D uAoG;
+uniform vec4 uAoO, uAoS, uAoR, uAoO2, uAoS2, uAoR2, uAoK;
+uniform float uAoX;
+float aofT( vec3 c, float s ) { c.y = ( s + clamp( c.y, ${SY}, 1.0 - ${SY} ) ) * ${SK}; return texture( uAoT, c ).r; }
+`;
   // after the normal (and normal map), before the material is set up: occlusion, then dirt on the albedo / roughness
   C.emissivemap_fragment += `
 #ifdef CQC_AOF
 #define CQC_AOF_SET
 float aofOcc = 0.0;
-if ( uAoK.x > 0.001 && uAoX < 0.5 ) {
+if ( uAoK.x > 0.5 && uAoX < 0.5 ) {
   mat3 aoVR = transpose( mat3( viewMatrix ) );
   vec3 aoW = aoVR * ( - vViewPosition - viewMatrix[ 3 ].xyz );
   vec3 aoN = normalize( aoVR * nonPerturbedNormal );
-  vec3 aoL = vec3( uAoO.w * ( aoW.x - uAoO.x ), aoW.y - uAoO.y, uAoO.w * ( aoW.z - uAoO.z ) );
-  vec3 aoH = uAoS.xyz * 0.5;
-  if ( abs( aoL.x ) < aoH.x + 0.05 && abs( aoL.z ) < aoH.z + 0.05 && aoL.y > -0.05 && aoL.y < uAoS.y + 0.05 ) {
-    vec3 aoNl = vec3( uAoO.w * aoN.x, aoN.y, uAoO.w * aoN.z );
-    float aoR = dot( abs( aoNl ), uAoR.xyz );                     // how far the blur reaches along the normal
-    vec3 aoC = vec3( aoL.x / uAoS.x + 0.5, aoL.y / uAoS.y, aoL.z / uAoS.z + 0.5 ), aoD = aoNl / uAoS.xyz;
+  vec4 aoOo = uAoO, aoSs = uAoS, aoRr = uAoR;                     // the room you are in, else the nearest other one shown
+  vec3 aoL = vec3( aoOo.w * ( aoW.x - aoOo.x ), aoW.y - aoOo.y, aoOo.w * ( aoW.z - aoOo.z ) );
+  vec3 aoH = aoSs.xyz * 0.5;
+  bool aoIn = abs( aoL.x ) < aoH.x + 0.05 && abs( aoL.z ) < aoH.z + 0.05 && aoL.y > -0.05 && aoL.y < aoSs.y + 0.05;
+  if ( ! aoIn ) {
+    aoOo = uAoO2; aoSs = uAoS2; aoRr = uAoR2;
+    aoL = vec3( aoOo.w * ( aoW.x - aoOo.x ), aoW.y - aoOo.y, aoOo.w * ( aoW.z - aoOo.z ) );
+    aoH = aoSs.xyz * 0.5;
+    aoIn = abs( aoL.x ) < aoH.x + 0.05 && abs( aoL.z ) < aoH.z + 0.05 && aoL.y > -0.05 && aoL.y < aoSs.y + 0.05;
+  }
+  if ( aoIn && aoRr.w > 0.001 ) {
+    vec3 aoNl = vec3( aoOo.w * aoN.x, aoN.y, aoOo.w * aoN.z );
+    float aoR = dot( abs( aoNl ), aoRr.xyz );                     // how far the blur reaches along the normal
+    vec3 aoC = vec3( aoL.x / aoSs.x + 0.5, aoL.y / aoSs.y, aoL.z / aoSs.z + 0.5 ), aoD = aoNl / aoSs.xyz;
     // solid round a point off the surface, less what a flat open surface has there: (1 - t / R)^2 / 2
-    float aoO1 = max( 0.0, ( texture( uAoT, aoC + aoD * ( 0.3 * aoR ) ).r - 0.245 ) / 0.755 );
-    if ( uAoK.w < 0.5 ) aoO1 = 0.55 * aoO1 + 0.62 * max( 0.0, ( texture( uAoT, aoC + aoD * ( 0.7 * aoR ) ).r - 0.045 ) / 0.955 );
+    float aoO1 = max( 0.0, ( aofT( aoC + aoD * ( 0.3 * aoR ), aoSs.w ) - 0.245 ) / 0.755 );
+    if ( uAoK.w < 0.5 ) aoO1 = 0.55 * aoO1 + 0.62 * max( 0.0, ( aofT( aoC + aoD * ( 0.7 * aoR ), aoSs.w ) - 0.045 ) / 0.955 );
     else aoO1 *= 1.12;
-    aofOcc = clamp( ( aoO1 - 0.05 ) * 1.12, 0.0, 1.0 );
+    aofOcc = clamp( ( aoO1 - 0.05 ) * 1.12, 0.0, 1.0 ) * aoRr.w;
     if ( aofOcc > 0.004 ) {
       vec3 aoA = abs( aoN );
       vec2 aoUV = aoA.y > max( aoA.x, aoA.z ) ? aoW.xz : ( aoA.x > aoA.z ? aoW.zy : aoW.xy );
@@ -46139,8 +46159,8 @@ if ( aofOcc > 0.0 ) {
   float aoI = 1.0 - uAoK.y * aofOcc;
   reflectedLight.indirectDiffuse *= aoI;
   reflectedLight.indirectSpecular *= mix( 1.0, aoI, 0.85 );
-  reflectedLight.directDiffuse *= 1.0 - uAoR.w * uAoK.y * aofOcc;
-  reflectedLight.directSpecular *= 1.0 - 0.6 * uAoR.w * uAoK.y * aofOcc;
+  reflectedLight.directDiffuse *= 1.0 - ${DL} * uAoK.y * aofOcc;
+  reflectedLight.directSpecular *= 1.0 - ${(0.6 * (REAL_LIGHT ? 0.15 : 0.5)).toFixed(3)} * uAoK.y * aofOcc;
 }
 #endif
 `;
@@ -46185,140 +46205,229 @@ function aogGun(o) {
 }
 const aofWants = (r) => !!(AOF.on && r && r.active && r.body && r.w > 0.5 && r.d > 0.5 && r.h > 0.5 && !r.yard && !r.apt);
 const aofSig = (r) => { try { let n = 0; const B = r.body, c = B.numColliders(); for (let i = 0; i < c; i++) { const q = B.collider(i); if (q && q.isEnabled()) n++; } return n; } catch (e) { return -1; } };
-const _aoQ = new THREE.Quaternion(), _aoQr = new THREE.Quaternion(), _aoM = new THREE.Matrix4();
+const _aoQ = new THREE.Quaternion(), _aoQi = new THREE.Quaternion(), _aoM = new THREE.Matrix4();
+// Every step is sliced: the generator yields whenever its slice of the frame is used up (aofTick's budget).
 function* aofBakeGen(room) {
   const NX = AOF.NX, NY = AOF.NY, NZ = AOF.NZ, w = room.w, h = room.h, d = room.d, f = room.f || 1;
   const cx = w / NX, cy = h / NY, cz = d / NZ;
   const rx = Math.max(1, Math.round(AOF.R / cx)), ry = Math.max(1, Math.round(AOF.R / cy)), rz = Math.max(1, Math.round(AOF.R / cz));
   const px = 2 * rx + 1, py = 2 * ry + 1, pz = 2 * rz + 1;   // padding: the blur reaches this far past the room's faces
   const SX = NX + 2 * px, SY = NY + 2 * py, SZ = NZ + 2 * pz, SXY = SX * SY, N = SXY * SZ;
-  if (!AOF.A || AOF.A.length < N) { AOF.A = new Float32Array(N); AOF.B = new Float32Array(N); }
-  const A = AOF.A, Bf = AOF.B, sig = aofSig(room);
+  if (!AOF.A || AOF.A.length < N) { AOF.A = new Float32Array(N); AOF.B = new Float32Array(N); yield 0; }
+  const A = AOF.A, Bf = AOF.B, sig = aofSig(room), lim = AOF.lim;
+  let t0 = performance.now();
   // the shell: solid past the floor, ceiling and walls ...
   for (let k = 0; k < SZ; k++) {
-    const kin = k >= pz && k < pz + NZ;
-    for (let j = 0; j < SY; j++) {
-      const jin = j >= py && j < py + NY, base = j * SX + k * SXY;
-      for (let i = 0; i < SX; i++) A[base + i] = kin && jin && i >= px && i < px + NX ? 0 : 1;
-    }
+    A.fill(1, k * SXY, (k + 1) * SXY);
+    if (k >= pz && k < pz + NZ) for (let j = py; j < py + NY; j++) { const b = j * SX + k * SXY + px; A.fill(0, b, b + NX); }
+    if ((k & 7) === 7 && performance.now() - t0 > lim) { yield 0; t0 = performance.now(); }
   }
   // ... except the doorways (the next room's air)
-  const D = CONFIG.door, ops = [];
-  const U = room.stair && room.stair.u;
-  if (room.entryX !== null && room.entryX !== undefined) ops.push([room.entryX, room.entryY || 0, 1]);
-  if (room.exitX !== null && room.exitX !== undefined) ops.push([room.exitX, room.exitY || 0, U ? 1 : -1]);
-  for (const [dx, dy, side] of ops) {
+  const D = CONFIG.door, U = room.stair && room.stair.u;
+  for (let o = 0; o < 2; o++) {
+    const dx = o ? room.exitX : room.entryX; if (dx === null || dx === undefined) continue;
+    const dy = (o ? room.exitY : room.entryY) || 0, side = o ? (U ? 1 : -1) : 1;
     const i0 = Math.max(0, Math.floor((dx - D.width / 2 + w / 2) / cx) + px), i1 = Math.min(SX - 1, Math.ceil((dx + D.width / 2 + w / 2) / cx) + px - 1);
     const j0 = Math.max(py, Math.floor(dy / cy) + py), j1 = Math.min(SY - 1, Math.ceil((dy + D.height) / cy) + py - 1);
     const k0 = side > 0 ? pz + NZ : 0, k1 = side > 0 ? SZ - 1 : pz - 1;
-    for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) A[i + j * SX + k * SXY] = 0;
+    if (i1 >= i0) for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) { const b = j * SX + k * SXY; A.fill(0, b + i0, b + i1 + 1); }
   }
-  yield 0;
+  yield 0; t0 = performance.now();
   // every static collider of the room (furniture, partitions, cover, lockers, benches, stairs), with its coverage of each cell
   const B = room.body, nc = B.numColliders();
-  _aoQr.set(0, f < 0 ? 1 : 0, 0, f < 0 ? 0 : 1);   // the room's own turn
-  const ov = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
-  let t0 = performance.now();
+  _aoQi.set(0, f < 0 ? 1 : 0, 0, f < 0 ? 0 : 1).invert();         // the room's own turn, undone
+  const hw = w / 2, hd = d / 2, sCT = RAPIER.ShapeType.Cuboid, al = (v) => v < 1e-3 && v > -1e-3 || v > 0.999 || v < -0.999;
   for (let ci = 0; ci < nc; ci++) {
     const c = B.collider(ci);
     if (!c || !c.isEnabled() || c.isSensor()) continue;
     const sh = c.shape;
-    if (!sh || sh.type !== RAPIER.ShapeType.Cuboid) continue;
+    if (!sh || sh.type !== sCT) continue;
     const he = sh.halfExtents, T = c.translation(), R = c.rotation();
     const X = rLX(room, T.x), Y = T.y - room.origin.y, Z = rLZ(room, T.z);
-    _aoQ.set(R.x, R.y, R.z, R.w); _aoQ.premultiply(_aoQr.clone().invert());
+    _aoQ.set(R.x, R.y, R.z, R.w).premultiply(_aoQi);
     _aoM.makeRotationFromQuaternion(_aoQ);
     const e = _aoM.elements;                                       // columns: the box's axes in room space
     const m00 = e[0], m10 = e[1], m20 = e[2], m01 = e[4], m11 = e[5], m21 = e[6], m02 = e[8], m12 = e[9], m22 = e[10];
-    if ((room.stair) && (Math.abs(m11) < 0.999)) continue;           // stairs: no pitched ramps (the treads are drawn inside them)
-    const ex = Math.abs(m00) * he.x + Math.abs(m01) * he.y + Math.abs(m02) * he.z;
-    const ey = Math.abs(m10) * he.x + Math.abs(m11) * he.y + Math.abs(m12) * he.z;
-    const ez = Math.abs(m20) * he.x + Math.abs(m21) * he.y + Math.abs(m22) * he.z;
-    const i0 = Math.max(0, Math.floor((X - ex + w / 2) / cx) + px), i1 = Math.min(SX - 1, Math.floor((X + ex + w / 2) / cx) + px);
+    if (room.stair && (m11 < 0.999 && m11 > -0.999)) continue;      // stairs: no pitched ramps (the treads are drawn inside them)
+    const hx = he.x, hy = he.y, hz = he.z;
+    const ex = Math.abs(m00) * hx + Math.abs(m01) * hy + Math.abs(m02) * hz;
+    const ey = Math.abs(m10) * hx + Math.abs(m11) * hy + Math.abs(m12) * hz;
+    const ez = Math.abs(m20) * hx + Math.abs(m21) * hy + Math.abs(m22) * hz;
+    const i0 = Math.max(0, Math.floor((X - ex + hw) / cx) + px), i1 = Math.min(SX - 1, Math.floor((X + ex + hw) / cx) + px);
     const j0 = Math.max(0, Math.floor((Y - ey) / cy) + py), j1 = Math.min(SY - 1, Math.floor((Y + ey) / cy) + py);
-    const k0 = Math.max(0, Math.floor((Z - ez + d / 2) / cz) + pz), k1 = Math.min(SZ - 1, Math.floor((Z + ez + d / 2) / cz) + pz);
+    const k0 = Math.max(0, Math.floor((Z - ez + hd) / cz) + pz), k1 = Math.min(SZ - 1, Math.floor((Z + ez + hd) / cz) + pz);
     if (i0 > i1 || j0 > j1 || k0 > k1) continue;
-    const aligned = [m00, m01, m02, m10, m11, m12, m20, m21, m22].every((v) => Math.abs(v) < 1e-3 || Math.abs(v) > 0.999);
+    const aligned = al(m00) && al(m01) && al(m02) && al(m10) && al(m11) && al(m12) && al(m20) && al(m21) && al(m22);
+    const xa = X - ex, xb = X + ex, ya = Y - ey, yb = Y + ey, za = Z - ez, zb = Z + ez;
     for (let k = k0; k <= k1; k++) {
-      const z0 = -d / 2 + (k - pz) * cz, z1 = z0 + cz, oz = aligned ? ov(Z - ez, Z + ez, z0, z1) / cz : 0;
+      const z0 = -hd + (k - pz) * cz, z1 = z0 + cz;
+      const oz = aligned ? Math.max(0, Math.min(zb, z1) - Math.max(za, z0)) / cz : 0;
       for (let j = j0; j <= j1; j++) {
-        const y0 = (j - py) * cy, y1 = y0 + cy, oy = aligned ? ov(Y - ey, Y + ey, y0, y1) / cy : 0;
-        for (let i = i0; i <= i1; i++) {
-          const x0 = -w / 2 + (i - px) * cx, idx = i + j * SX + k * SXY;
-          let v;
-          if (aligned) v = ov(X - ex, X + ex, x0, x0 + cx) / cx * oy * oz;
-          else {                                                   // turned: 8 points in the cell
+        const y0 = (j - py) * cy, y1 = y0 + cy, row = j * SX + k * SXY;
+        if (aligned) {
+          const oyz = Math.max(0, Math.min(yb, y1) - Math.max(ya, y0)) / cy * oz;
+          if (oyz <= 0) continue;
+          for (let i = i0; i <= i1; i++) {
+            const x0 = -hw + (i - px) * cx, v = Math.max(0, Math.min(xb, x0 + cx) - Math.max(xa, x0)) / cx * oyz;
+            if (v > A[row + i]) A[row + i] = v;
+          }
+        } else {                                                   // turned: 8 points in the cell
+          for (let i = i0; i <= i1; i++) {
+            const x0 = -hw + (i - px) * cx;
             let n = 0;
             for (let s = 0; s < 8; s++) {
               const qx = x0 + cx * ((s & 1) ? 0.75 : 0.25) - X, qy = y0 + cy * ((s & 2) ? 0.75 : 0.25) - Y, qz = z0 + cz * ((s & 4) ? 0.75 : 0.25) - Z;
-              if (Math.abs(m00 * qx + m10 * qy + m20 * qz) <= he.x && Math.abs(m01 * qx + m11 * qy + m21 * qz) <= he.y && Math.abs(m02 * qx + m12 * qy + m22 * qz) <= he.z) n++;
+              const a = m00 * qx + m10 * qy + m20 * qz, b = m01 * qx + m11 * qy + m21 * qz, g = m02 * qx + m12 * qy + m22 * qz;
+              if (a <= hx && a >= -hx && b <= hy && b >= -hy && g <= hz && g >= -hz) n++;
             }
-            v = n / 8;
+            const v = n * 0.125;
+            if (v > A[row + i]) A[row + i] = v;
           }
-          if (v > A[idx]) A[idx] = v;
         }
       }
+      if (performance.now() - t0 > lim) { yield 0; t0 = performance.now(); }
     }
-    if (performance.now() - t0 > 1.5) { yield 0; t0 = performance.now(); }
+    if (performance.now() - t0 > lim) { yield 0; t0 = performance.now(); }
   }
   // blur: two box passes a direction (a soft triangle), so the darkness eases away from each junction
   const line = (src, dst, base, step, n, r) => {
-    const inv = 1 / (2 * r + 1);
-    let s = 0;
-    for (let q = -r; q <= r; q++) s += src[base + Math.min(n - 1, Math.max(0, q)) * step];
+    const inv = 1 / (2 * r + 1), first = src[base], lastv = src[base + (n - 1) * step];
+    let s = first * (r + 1);
+    for (let q = 1; q <= r; q++) s += src[base + (q < n ? q : n - 1) * step];
     for (let q = 0; q < n; q++) {
       dst[base + q * step] = s * inv;
-      s += src[base + Math.min(n - 1, q + r + 1) * step] - src[base + Math.max(0, q - r) * step];
+      const a = q + r + 1, b = q - r;
+      s += (a < n ? src[base + a * step] : lastv) - (b > 0 ? src[base + b * step] : first);
     }
   };
   const passes = [[1, SX, rx], [1, SX, rx], [SX, SY, ry], [SX, SY, ry], [SXY, SZ, rz], [SXY, SZ, rz]];
   let src = A, dst = Bf;
   for (const [step, n, r] of passes) {
     let cnt = 0;
-    if (step === 1) { for (let k = 0; k < SZ; k++) for (let j = 0; j < SY; j++) { line(src, dst, j * SX + k * SXY, 1, n, r); if (++cnt % 256 === 0 && performance.now() - t0 > 1.5) { yield 0; t0 = performance.now(); } } }
-    else if (step === SX) { for (let k = 0; k < SZ; k++) for (let i = 0; i < SX; i++) { line(src, dst, i + k * SXY, SX, n, r); if (++cnt % 256 === 0 && performance.now() - t0 > 1.5) { yield 0; t0 = performance.now(); } } }
-    else { for (let j = 0; j < SY; j++) for (let i = 0; i < SX; i++) { line(src, dst, i + j * SX, SXY, n, r); if (++cnt % 256 === 0 && performance.now() - t0 > 1.5) { yield 0; t0 = performance.now(); } } }
+    if (step === 1) { for (let k = 0; k < SZ; k++) for (let j = 0; j < SY; j++) { line(src, dst, j * SX + k * SXY, 1, n, r); if ((++cnt & 63) === 0 && performance.now() - t0 > lim) { yield 0; t0 = performance.now(); } } }
+    else if (step === SX) { for (let k = 0; k < SZ; k++) for (let i = 0; i < SX; i++) { line(src, dst, i + k * SXY, SX, n, r); if ((++cnt & 63) === 0 && performance.now() - t0 > lim) { yield 0; t0 = performance.now(); } } }
+    else { for (let j = 0; j < SY; j++) for (let i = 0; i < SX; i++) { line(src, dst, i + j * SX, SXY, n, r); if ((++cnt & 63) === 0 && performance.now() - t0 > lim) { yield 0; t0 = performance.now(); } } }
     const tmp = src; src = dst; dst = tmp;
   }
   const out = new Uint8Array(NX * NY * NZ);
-  for (let k = 0; k < NZ; k++) for (let j = 0; j < NY; j++) {
-    const sb = px + (j + py) * SX + (k + pz) * SXY, ob = j * NX + k * NX * NY;
-    for (let i = 0; i < NX; i++) out[ob + i] = Math.min(255, Math.max(0, Math.round(src[sb + i] * 255)));
+  for (let k = 0; k < NZ; k++) {
+    for (let j = 0; j < NY; j++) {
+      const sb = px + (j + py) * SX + (k + pz) * SXY, ob = j * NX + k * NX * NY;
+      for (let i = 0; i < NX; i++) out[ob + i] = (src[sb + i] * 255 + 0.5) | 0;
+    }
+    if ((k & 7) === 7 && performance.now() - t0 > lim) { yield 0; t0 = performance.now(); }
   }
   return { sig, data: out, R2: [(2 * rx + 0.5) * cx, (2 * ry + 0.5) * cy, (2 * rz + 0.5) * cz] };
+}
+// The texture is made on the GPU once (all slots empty); a baked room is then copied into a free slot a few z planes a frame.
+function aofInitTex() {
+  const t = AOF.tex, P = renderer.properties.get(t);
+  let reset = P.__webglTexture !== AOF.glt;
+  if (!P.__webglTexture || P.__version !== t.version) { renderer.initTexture(t); reset = true; }   // three would upload the empty slots: first time, or the context came back
+  if (reset) {                                                     // every slot is empty again
+    AOF.glt = P.__webglTexture || null; AOF.up = null;
+    for (const s of AOF.slots) { s.room = null; s.R = null; s.ready = false; }
+    AOF.shA = AOF.shB = -1;
+  }
+  return !!AOF.glt;
+}
+function aofUpTick() {
+  const U = AOF.up; if (!U) return;
+  const gl = renderer.getContext(), st = renderer.state, NX = AOF.NX, NY = AOF.NY, NZ = AOF.NZ;
+  const k1 = Math.min(NZ, U.k + (renderer.xr.isPresenting ? 12 : 24));
+  st.bindTexture(gl.TEXTURE_3D, AOF.glt);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, U.slot * NY, U.k, NX, NY, k1 - U.k, gl.RED, gl.UNSIGNED_BYTE, U.R.data.subarray(U.k * NX * NY, k1 * NX * NY));
+  st.unbindTexture();
+  U.k = k1;
+  if (U.k >= NZ) {
+    const S = AOF.slots[U.slot]; S.room = U.room; S.R = U.R; S.ready = true; S.used = performance.now();
+    for (let i = 0; i < AOF.slots.length; i++) { const o = AOF.slots[i]; if (i !== U.slot && o.room === U.room && o.R !== U.R && i !== AOF.shA && i !== AOF.shB) { o.room = null; o.R = null; o.ready = false; } }   // its old bake: free
+    AOF.up = null;
+  }
+}
+const aofLive = (r) => !!(r && r.active && stream.rooms.get(r.slot) === r);
+const aofBoxD2 = (r, x, y, z) => {
+  const o = r.origin, ax = Math.max(0, Math.abs(x - o.x) - r.w / 2), ay = Math.max(0, Math.abs(y - o.y - r.h / 2) - r.h / 2), az = Math.max(0, Math.abs(z - o.z) - r.d / 2);
+  return ax * ax + ay * ay + az * az;
+};
+function aofSlotOf(room) {                                         // the ready slot with this room's newest bake (else an older one)
+  let best = -1; const R = AOF.done.get(room);
+  for (let i = 0; i < AOF.slots.length; i++) { const s = AOF.slots[i]; if (s.ready && s.room === room) { if (s.R === R) return i; best = i; } }
+  return best;
+}
+function aofSet(O, S, Rr, room, slot) {
+  if (slot < 0 || !room) { O.y = -1e5; Rr.w = 0; return; }
+  const R2 = AOF.slots[slot].R.R2;
+  O.set(room.origin.x, room.origin.y, room.origin.z, room.f || 1);  // the world re-bases
+  S.set(room.w, room.h, room.d, slot);
+  Rr.set(R2[0], R2[1], R2[2], AOF.fk.get(room) || 0);
+  AOF.slots[slot].used = performance.now();
 }
 function aofTick() {
   if (!AOF.on || !AOF.tex) return;
   const now = performance.now(), dt = Math.min(0.1, Math.max(0, (now - (AOF.t || now)) / 1000)); AOF.t = now;
-  const cur = stream.current, K = AOF.u.uAoK.value;
-  K.w = renderer.xr.isPresenting || LITE.on ? 1 : 0;
+  if (!aofInitTex()) return;
+  const cur = stream.current, K = AOF.u.uAoK.value, xr = renderer.xr.isPresenting;
+  K.w = xr || LITE.on ? 1 : 0;
+  AOF.lim = xr ? 0.6 : 1.0;                                          // ms of bake a frame
+  const me = camera.matrixWorld.elements, hx = me[12], hy = me[13], hz = me[14];
+  // bake: the room you are in first, then the nearest other built room
   if (!AOF.job) {
     let r = aofWants(cur) && !AOF.done.has(cur) ? cur : null;
-    if (!r) for (const x of stream.rooms.values()) if (aofWants(x) && !AOF.done.has(x)) { r = x; break; }
+    if (!r) { let bd = Infinity; for (const x of stream.rooms.values()) if (aofWants(x) && !AOF.done.has(x)) { const q = aofBoxD2(x, hx, hy, hz); if (q < bd) { bd = q; r = x; } } }
     if (r) AOF.job = { room: r, g: aofBakeGen(r) };
   }
   if (AOF.job) {
-    const t0 = performance.now(), J = AOF.job, lim = renderer.xr.isPresenting ? 1.2 : 2;
+    const J = AOF.job, t0 = performance.now();
     try {
-      for (;;) { const s = J.g.next(); if (s.done) { AOF.done.set(J.room, s.value); AOF.job = null; break; } if (performance.now() - t0 > lim) break; }
+      for (;;) { const s = J.g.next(); if (s.done) { AOF.done.set(J.room, s.value); AOF.job = null; break; } if (performance.now() - t0 > AOF.lim) break; }
     } catch (e) { console.warn('[grime] bake failed', e); AOF.done.set(J.room, null); AOF.job = null; }
   }
-  if (!AOF.job && aofWants(cur) && (AOF.sigT = (AOF.sigT || 0) + dt) > 1) {   // a collider gone (crate broken, box off a shelf): bake it again
+  if (!AOF.job && aofWants(cur) && (AOF.sigT += dt) > 1.5) {        // a collider gone (crate broken, box off a shelf): bake it again
     AOF.sigT = 0;
     const R0 = AOF.done.get(cur); if (R0 && R0.sig !== aofSig(cur)) AOF.job = { room: cur, g: aofBakeGen(cur) };
   }
-  const R = aofWants(cur) ? AOF.done.get(cur) : null;
-  if (!R) { K.x = 0; AOF.room = null; AOF.R0 = null; return; }
-  if (AOF.room !== cur || AOF.R0 !== R) {
-    if (AOF.room !== cur) AOF.k = 0;                                 // a new room: its grime fades in
-    AOF.room = cur; AOF.R0 = R;
-    AOF.tex.image.data.set(R.data); AOF.tex.needsUpdate = true;
-    AOF.u.uAoS.value.set(cur.w, cur.h, cur.d, 0);
-    AOF.u.uAoR.value.x = R.R2[0]; AOF.u.uAoR.value.y = R.R2[1]; AOF.u.uAoR.value.z = R.R2[2];
+  // shown: the room you are in (A) and the nearest other ready room (B), so a room seen through a door already has its grime
+  const sA = aofWants(cur) ? aofSlotOf(cur) : -1;
+  let sB = -1, rB = null, bd = Infinity;
+  for (let i = 0; i < AOF.slots.length; i++) {
+    const s = AOF.slots[i];
+    if (!s.ready || s.room === cur || !aofLive(s.room)) continue;
+    if (aofSlotOf(s.room) !== i) continue;
+    const q = aofBoxD2(s.room, hx, hy, hz); if (q < bd) { bd = q; sB = i; rB = s.room; }
   }
-  AOF.u.uAoO.value.set(cur.origin.x, cur.origin.y, cur.origin.z, cur.f || 1);   // the world re-bases
-  AOF.k = Math.min(1, AOF.k + dt / 0.35);
-  K.x = AOF.k;
+  AOF.shA = sA; AOF.shB = sB;
+  // upload: the newest bake of the room you are in, then of the others (nearest first), into a free slot (never one shown)
+  if (!AOF.up) {
+    let want = null, wd = Infinity;
+    for (const x of stream.rooms.values()) {
+      if (!aofWants(x)) continue;
+      const R = AOF.done.get(x); if (!R) continue;
+      let have = false; for (const s of AOF.slots) if (s.ready && s.room === x && s.R === R) { have = true; break; }
+      if (have) continue;
+      const q = x === cur ? -1 : aofBoxD2(x, hx, hy, hz); if (q < wd) { wd = q; want = x; }
+    }
+    if (want) {
+      let slot = -1, old = Infinity;
+      for (let i = 0; i < AOF.slots.length; i++) {
+        if (i === sA || i === sB) continue;
+        const s = AOF.slots[i], free = !s.ready || !aofLive(s.room);
+        if (free) { slot = i; break; }
+        if (want !== cur && s.room !== cur && aofBoxD2(s.room, hx, hy, hz) <= wd) continue;   // never push out a nearer room for a farther one
+        if (s.used < old) { old = s.used; slot = i; }
+      }
+      if (slot >= 0) { const S = AOF.slots[slot]; S.ready = false; S.room = null; S.R = null; AOF.up = { slot, room: want, R: AOF.done.get(want), k: 0 }; }
+    }
+  }
+  aofUpTick();
+  // a room's grime fades in once, the first time it is ready (usually still behind its door), never on entry
+  for (const s of AOF.slots) if (s.ready && s.room) { const k = AOF.fk.get(s.room) || 0; if (k < 1) AOF.fk.set(s.room, Math.min(1, k + dt / 0.6)); }
+  const u = AOF.u;
+  aofSet(u.uAoO.value, u.uAoS.value, u.uAoR.value, cur, sA);
+  aofSet(u.uAoO2.value, u.uAoS2.value, u.uAoR2.value, rB, sB);
+  K.x = sA >= 0 || sB >= 0 ? 1 : 0;
+  const ms = performance.now() - now; AOF.ms = ms; if (!(ms < AOF.mx)) AOF.mx = ms;   // tests: this frame's and the worst cost
 }
 function tfillTick() {
   vrNoteTick();
