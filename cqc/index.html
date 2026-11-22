@@ -13837,8 +13837,8 @@ function netStart() {
   if (NET.mode === 'vs' && NET.role === 'host' && !VS.on) { for (const e of [...ENEMY.list]) if (!e.net) removeEnemy(e); for (const r of stream.rooms.values()) if (r.enemies) r.enemies.length = 0; }
   netSay(re ? 'Multiplayer: reconnected' : `Multiplayer: connected (${NET.mode === 'vs' ? 'versus' : 'together'})`, 3);
   if (NET.role === 'host') {
-    const sr = netCurSafe(); netSendRel({ t: 'hi', v: 3, mode: NET.mode, slot: sr ? sr.slot : null, sess: NET.sess });
-    if (MPW.on) { RANGE.armed = false; mpwPlansTx(1); }             // MPSYNC: seed, Facility switch, every plan: the joiner adopts them
+    const sr = netCurSafe(), dz = dnetWanted(); netSendRel({ t: 'hi', v: 3, mode: NET.mode, slot: sr && !dz ? sr.slot : null, sess: NET.sess, ...dvsHiTx() });   // DESERT VERSUS: map + building distance
+    if (MPW.on && !dz) { RANGE.armed = false; mpwPlansTx(1); }      // (no CQC plans for the desert)             // MPSYNC: seed, Facility switch, every plan: the joiner adopts them
     netResyncTx();                                                 // doors, the versus match: what he missed (or never had)
   }
   if (NET.role === 'host' && NET.mode === 'vs') setTimeout(() => { if (netLive() && !VS.on) netVsBegin(); }, 2500);   // versus: the first match starts on its own
@@ -13856,7 +13856,7 @@ function netLeave(quiet = false) {
   NET.peer = NET.rel = NET.fast = null; NET.st = 'off'; NET.role = null; NET.rem = null; NET.buf.length = 0; NET.remPeer = null; NET.sess = null; NET.everOn = false; NET.relQ.length = 0;
   if (NET.av) { try { removeEnemy(NET.av); } catch (e) { /* gone */ } NET.av = null; }
   for (const e of NET.pup.values()) { try { if (ENEMY.list.includes(e)) removeEnemy(e); } catch (er) { /* gone */ } }
-  NET.pup.clear(); NET.tgt = null; NET.remOk = false; NET.warp = null; VS.on = false; VS.lock = false; stream.revSafe = null;
+  NET.pup.clear(); NET.tgt = null; NET.remOk = false; NET.warp = null; VS.on = false; VS.lock = false; VS.desert = false; stream.revSafe = null; dnetLeave();
   NET.remF = null; NET.hiGot = false; MPW.lays.clear(); MPW.rebuild.clear(); MPW.stale.clear(); if (MPW.facOwn != null) { FAC.on = MPW.facOwn; MPW.facOwn = null; }   // MPSYNC
   if (NET_SPOT) NET_SPOT.intensity = 0;
   netVoiceStop();
@@ -14327,7 +14327,7 @@ NET.rxIv = 33; NET.jws = new Float32Array(90);
 const MPP = { on: !/[?&]mppose=off\b/.test(QS), u: new THREE.Vector3(), reach: 0.8, behind: 0.28, under: 1.15, still: 0.02, stillT: 1.2, headMove: 0.3, sendFar: 1.05 };
 function netTx(dt) {
   if (!netLive() || !NET.fast || !NET.fast.open) return;
-  const r = stream.current; if (!r) return;
+  const r = dnetCur() || stream.current; if (!r) return;           // DESERT VERSUS: the desert's frame out there
   const f = rF(r), h = headWorld(NET._h); camera.getWorldDirection(NET._f);
   let hx = NET._f.x, hz = NET._f.z;
   if (MPP.on) { MPP.u.setFromMatrixColumn(camera.matrixWorld, 1).normalize(); const sp = clamp(-NET._f.y, -1, 1); hx += MPP.u.x * sp; hz += MPP.u.z * sp; }   // looking down: the top of the head leads (as bodyHeadYaw)
@@ -14350,7 +14350,7 @@ function netTx(dt) {
   try {
     netSendFast({ t: 's', n: ++NET.seq, c: Math.round(performance.now()), s: r.slot, x: +lx.toFixed(3), y: +(h.y - r.origin.y).toFixed(3), z: +lz.toFixed(3),
       yw: +yw.toFixed(3), vx: moving ? +T.vx.toFixed(2) : undefined, vz: moving ? +T.vz.toFixed(2) : undefined, wy: moving ? +T.wy.toFixed(2) : undefined, p: +Math.asin(clamp(NET._f.y, -1, 1)).toFixed(3), e: +(h.y - level.floor).toFixed(3),
-      g: g ? (g.def.cls === 'pistol' ? 'pistol' : g.def.pellets > 1 ? 'shotgun' : 'smg') : '', d: playerState.dead ? 1 : 0, f: NET.role === 'host' || NET.hiGot || !MPW.on ? stream.frontier : undefined, k: r.kind === 'safe' ? 1 : 0,
+      g: g ? (g.def.cls === 'pistol' ? 'pistol' : g.def.pellets > 1 ? 'shotgun' : 'smg') : '', d: playerState.dead ? 1 : 0, f: (NET.role === 'host' || NET.hiGot || !MPW.on) && !r.desert ? stream.frontier : undefined, k: r.kind === 'safe' ? 1 : 0,
       r: g && (g.task || (!g.mag && g.def.action !== 'pump')) ? 1 : 0, a: g && (g.ads > 0.5 || DESK_ADS.mouse || DESK_ADS.key || DESK_ADS.pad) ? 1 : 0,
       by: vrB ? +nsWrap(BODY.yaw + (f < 0 ? Math.PI : 0)).toFixed(3) : undefined,
       ...netHandsTx(r, f, g, h), ...netGunTx(g), ...netStTx(), ...netHeldTx(), ...shdNetTx() });   // reloading (a task, or a magazine out in VR) / aiming: his body shows it
@@ -14450,7 +14450,7 @@ function netHandsTx(r, f, g, head) {
 // Your shot (fireGun): the other side plays it from your body.
 function netShot(g, o, d) {
   if (!netLive()) return;
-  const r = stream.current; if (!r) return;
+  const r = dnetCur() || stream.current; if (!r) return;
   const f = rF(r);
   netSendRel({ t: 'shot', s: r.slot, k: r.kind === 'safe' ? 1 : 0, o: [rLX(r, o.x), o.y - r.origin.y, rLZ(r, o.z)], d: [d.x * f, d.y, d.z * f], g: g.type, sup: gunSuppressed(g.type, g) ? 1 : 0 });
 }
@@ -14473,10 +14473,11 @@ function netRx(m) {
     { const P = NET.buf[NET.buf.length - 1], d = P ? (m.c - P.c) / Math.max(1, m.n - P.n) : 0;   // NETSMOOTH: his send interval (it follows his rate: rises fast, falls slowly)
       if (d > 5 && d < 300) NET.rxIv += (d - NET.rxIv) * (d > NET.rxIv ? 0.3 : 0.04); }
     NET.buf.push(m); if (NET.buf.length > 40) NET.buf.shift();
-    NET.remSlot = m.s; if (m.f != null) NET.remF = m.f;
+    if (m.s >= 0) NET.remSlot = m.s; if (m.f != null) NET.remF = m.f;   // (DESERT VERSUS: slot -1 is the desert's frame, no CQC slot)
     if (SHD.on) shdNetRx(m);                                       // BALLISTIC SHIELD: his shield's pose
   } else if (m.t === 'hit') {
-    const r = stream.current; if (!r) return;
+    const r = dnetCur() || stream.current; if (!r) return;
+    if (VS.on && VS.desert && VS.lock) return;                     // DESERT VERSUS: no damage before GO
     const f = rF(r);
     playerHit(m.part === 'head' ? 'head' : 'body', NET._d.set(m.d[0] * f, m.d[1], m.d[2] * f).normalize(), clamp(m.E || 1, 0.2, 1), m.k || 1);
   } else if (m.t === 'shot') netRemoteShot(m);
@@ -14517,9 +14518,10 @@ function netRx(m) {
       NET.mode = m.mode === 'vs' ? 'vs' : 'coop';
       const back = m.sess && m.sess === NET.sess; NET.sess = m.sess || null;   // a rejoin of the same session: stay where you are
       if (back) { /* resync comes as 'drs' / 'vsr' and the next packets */ }
-      else if (NET.mode === 'coop' && m.slot != null) { NET.warp = m.slot; stream.frontier = m.slot + CONFIG.stream.safeBehind; netSay('Together: joining the host\'s safe room', 3); }
-      else if (NET.mode === 'vs') netSay('Versus: the host starts the match from the watch menu', 5);
+      else if (NET.mode === 'coop' && m.slot != null && m.map !== 'desert') { NET.warp = m.slot; stream.frontier = m.slot + CONFIG.stream.safeBehind; netSay('Together: joining the host\'s safe room', 3); }
+      else if (NET.mode === 'vs' && m.map !== 'desert') netSay('Versus: the host starts the match from the watch menu', 5);
       for (const e of [...ENEMY.list]) if (!e.net && !e.puppet) removeEnemy(e);
+      dvsHiRx(m);                                                  // DESERT VERSUS: the host's map (and building distance)
     }
   }
   else if (m.t === 'vs') { if (NET.role === 'join') netVsApply(m, 1); }
@@ -14533,7 +14535,7 @@ function netRx(m) {
   else if (m.t === 'vsdead') { if (VS.on && !VS.over) { VS.score[0]++; xpAdd(LEVEL.gain.pvp, 'Player kill'); netSay(`Got him. You ${VS.score[0]} : ${VS.score[1]} them`, 3); } }
 }
 function netRemoteShot(m) {
-  const r = stream.rooms.get(m.s); if (!r || !r.active || !mpwKindOk(r, m.k)) return;   // MPSYNC: never in the other kind of room at that slot
+  const r = netRoomAt(m.s); if (!r || !r.active || !mpwKindOk(r, m.k)) return;   // MPSYNC: never in the other kind of room at that slot
   const f = rF(r), o = NET._p.set(rWX(r, m.o[0]), r.origin.y + m.o[1], rWZ(r, m.o[2])), d = NET._d.set(m.d[0] * f, m.d[1], m.d[2] * f).normalize();
   const def = WEAPON_DEFS[m.g] || WEAPON_DEFS.smg;
   const e = NET.av;
@@ -14578,7 +14580,7 @@ function mpsTx(kind, e = '', k = 1, pos = null, dir = null, gt = '', sy = '') {
   const m = { t: 'sx', k: kind };
   if (e) m.e = e; if (k !== 1) m.kk = +(+k).toFixed(2); if (gt) m.g = gt; if (sy) m.sy = sy;
   if (pos) {
-    const r = roomContaining(pos.x, pos.z, 0.3, pos.y) || stream.current; if (!r) return;
+    const r = dnetCur() || roomContaining(pos.x, pos.z, 0.3, pos.y) || stream.current; if (!r) return;
     m.s = r.slot; m.rk = mpwK(r); m.p = [+rLX(r, pos.x).toFixed(3), +(pos.y - r.origin.y).toFixed(3), +rLZ(r, pos.z).toFixed(3)];
     if (dir) { const f = rF(r); m.d = [+(dir.x * f).toFixed(4), +dir.y.toFixed(4), +(dir.z * f).toFixed(4)]; }
   }
@@ -14592,7 +14594,7 @@ function mpsStub(type) {
 // Where his sound comes from: the point he sent, else his gun, else his head.
 function mpsWhere(m) {
   if (m.p) {
-    const r = stream.rooms.get(m.s); if (!r || !r.active || !mpwKindOk(r, m.rk)) return null;
+    const r = netRoomAt(m.s); if (!r || !r.active || !mpwKindOk(r, m.rk)) return null;
     return MPS.v.set(rWX(r, m.p[0]), r.origin.y + m.p[1], rWZ(r, m.p[2]));
   }
   const e = NET.av;
@@ -14653,7 +14655,7 @@ function mpsRx(m) {
 // His underbarrel round: its sound, smoke and a copy flying the same way (no hits, no blast: his 'nb' brings that).
 function mpsUbRemote(m, P) {
   if (typeof UB === 'undefined' || !UB.shots || !Array.isArray(m.d)) return;
-  const r = stream.rooms.get(m.s), f = r ? rF(r) : 1;            // MP fix: m.d is room-local (turned rooms flip x / z)
+  const r = netRoomAt(m.s), f = r ? rF(r) : 1;                    // MP fix: m.d is room-local (turned rooms flip x / z)
   const d = MPS.w.set(m.d[0] * f, m.d[1], m.d[2] * f); if (!isFinite(d.x + d.y + d.z) || d.lengthSq() < 0.5) return;
   d.normalize();
   if (audio.ctx && audio.ctx.state === 'running') { ubSnd('fire', P.clone()); muzzleSmoke(P, d, 'shotgun'); }
@@ -14666,7 +14668,7 @@ function mpsUbRemote(m, P) {
 // applies it to his men for you in co-op).
 function mpsUbBoom(P) {
   if (!MPS || !MPS.on || typeof netLive !== 'function' || !netLive()) return;
-  const r = roomContaining(P.x, P.z, 0.3, P.y) || stream.current; if (!r) return;
+  const r = dnetCur() || roomContaining(P.x, P.z, 0.3, P.y) || stream.current; if (!r) return;
   try { netSendRel({ t: 'nb', id: 'ub' + (++MPS.ub || (MPS.ub = 1)), ty: 'frag', s: r.slot, rk: mpwK(r), o: [+rLX(r, P.x).toFixed(4), +(P.y - r.origin.y).toFixed(4), +rLZ(r, P.z).toFixed(4)] }); } catch (er) { /* link closing */ }
 }
 // Host: the joiner fired. Your men within one room of him hear it as they hear your shots (enemiesHear), from his side.
@@ -15247,12 +15249,14 @@ function netEsRx(m) {
 // --- versus ----------------------------------------------------------------------------------------------------
 function netVsBegin() {
   if (NET.role !== 'host' || !netLive() || NET.mode !== 'vs') return;
+  if (dnetWanted()) { dvsBegin(); return; }                        // DESERT VERSUS: the two buildings, no CQC rooms
   let top = _plans.length; for (const r of stream.rooms.values()) top = Math.max(top, r.slot + 1);
   const B = top + 30 + Math.floor(Math.random() * 400), k = [Math.random() < 0.35 ? 'stair' : 'room', Math.random() < 0.35 ? 'stair' : 'room'];
   const m = { t: 'vs', B, k, r: Math.floor(Math.random() * 1e9) };
   netSendRel(m); netVsApply(m, 0);
 }
 function netVsApply(m, side) {
+  if (m && m.desert) { dvsApply(m, side); return; }                // DESERT VERSUS
   RANGE.armed = false;
   roomPlan(m.B + 4);
   const R = mulberry32(m.r >>> 0);
@@ -15280,22 +15284,26 @@ function netVsApply(m, side) {
   _facing.length = Math.min(_facing.length, m.B);
   anchors.length = Math.min(anchors.length, m.B); anchorY.length = Math.min(anchorY.length, m.B);
   stream.revSafe = m.B + 3;                                        // the joiner's safe room opens back into B+2 (makeRoom)
-  Object.assign(VS, { on: true, B: m.B, side, my: side ? m.B + 3 : m.B, lock: true, goAt: 0, ready: false, otherReady: false, placed: false, score: [0, 0], wasDead: false, last: -1, over: false, endAt: 0, minSaid: -1, again: 0 });
+  Object.assign(VS, { on: true, desert: false, B: m.B, side, my: side ? m.B + 3 : m.B, lock: true, goAt: 0, ready: false, otherReady: false, placed: false, score: [0, 0], wasDead: false, last: -1, over: false, endAt: 0, minSaid: -1, again: 0 });
   VS.m = m;                                                        // a rejoin gets the same match again (netResyncTx)
   netSay(`Versus: building the map (${m.k.map((x) => x === 'stair' ? 'stairwell' : 'room').join(' + ')} between you)`, 4);
 }
 // The streaming plan in a versus match: your safe room, the two between, his safe room. Nothing else.
-function netVsWant(want) { want.clear(); want.set(VS.B, 'safe'); for (const j of [1, 2]) want.set(VS.B + j, roomPlan(VS.B + j).type === 'stair' ? 'stair' : 'normal'); want.set(VS.B + 3, 'safe'); }
+function netVsWant(want) { if (VS.desert) return; want.clear(); want.set(VS.B, 'safe'); for (const j of [1, 2]) want.set(VS.B + j, roomPlan(VS.B + j).type === 'stair' ? 'stair' : 'normal'); want.set(VS.B + 3, 'safe'); }
 function netVsTick() {
   if (!VS.on) return;
-  let all = true;
-  for (let j = 0; j < 4; j++) { const r = stream.rooms.get(VS.B + j); if (!(r && r.active)) { all = false; break; } }
-  const mine = stream.rooms.get(VS.my);
-  if (!VS.placed && all && mine && mine.kind === 'safe') { netPlaceIn(mine, false); VS.placed = true; VS.ready = true; netSendRel({ t: 'vsready' }); netSay('Versus: in your safe room. Waiting for the other player', 4); }
+  if (VS.desert) {                                                 // DESERT VERSUS: placed in your own building once the map is there
+    if (!VS.placed && dnetActive() && !DNET.busy && DNET.pendDist == null) { dvsPlace(); VS.placed = true; VS.ready = true; netSendRel({ t: 'vsready' }); netSay('Versus: in your building. Waiting for the other player', 4); }
+  } else {
+    let all = true;
+    for (let j = 0; j < 4; j++) { const r = stream.rooms.get(VS.B + j); if (!(r && r.active)) { all = false; break; } }
+    const mine = stream.rooms.get(VS.my);
+    if (!VS.placed && all && mine && mine.kind === 'safe') { netPlaceIn(mine, false); VS.placed = true; VS.ready = true; netSendRel({ t: 'vsready' }); netSay('Versus: in your safe room. Waiting for the other player', 4); }
+  }
   if (NET.role === 'host' && VS.ready && VS.otherReady && !VS.goAt) { netSendRel({ t: 'vsgo' }); VS.goAt = performance.now() + 15000; }
   if (VS.goAt && VS.lock) {
     const left = Math.ceil((VS.goAt - performance.now()) / 1000);
-    if (left !== VS.last) { VS.last = left; if (left > 0) netSay(left === 15 ? 'Versus: 15 s to gear up. Doors open at 0' : `${left}`, 1); }
+    if (left !== VS.last) { VS.last = left; if (left > 0) netSay(left === 15 ? (VS.desert ? 'Versus: 15 s to gear up. GO at 0' : 'Versus: 15 s to gear up. Doors open at 0') : `${left}`, 1); }
     if (left <= 0) { VS.lock = false; netSay('GO', 2); }
   }
   if (playerState.dead && !VS.wasDead && !VS.over && !playerState.selfDeath) { VS.score[1]++;   /* EMOTES self-inflicted: no point for anyone */ netSendRel({ t: 'vsdead' }); netSay(`Down. You ${VS.score[0]} : ${VS.score[1]} them`, 3); }
@@ -15303,6 +15311,7 @@ function netVsTick() {
   netVsClock();                                                    // the round clock, the match end, the rematch
 }
 function netVsRespawn() {
+  if (VS.desert) return dvsRespawn();                              // DESERT VERSUS: your own building, restocked
   const r = stream.rooms.get(VS.my); if (!r || !r.active || r.kind !== 'safe') return false;
   netPlaceIn(r, false);                                           // your own safe room, facing its door (the joiner's is turned round to open into the match)
   refillInventory(); playerState.dead = false; playerState.hp = CONFIG.enemy.playerHealth; playerState.hurt = 0; xrState.crouchOn = false; hpUi();
@@ -15455,6 +15464,7 @@ function npfUnwalk(p) {
 }
 const _npfM = new THREE.Matrix4();
 function netTick(dt, now) {
+  dvsFrame();                                                      // DESERT VERSUS: the desert's frame, rounds across the map
   netAvLight();                                                    // his weapon light (off when he is gone)
   if ((NET.st !== 'off') !== MP_SAME) { MP_SAME = NET.st !== 'off'; applyMenu(); if (MP_SAME && (MOD.speed || MENU.carry !== 'standard')) netSay('Multiplayer: both players move at the same speed (fast move and carry weight off)', 4); }
   netPropFreeze();                                                 // heavy loose props stand still in multiplayer (both sides the same, no traffic)
@@ -15466,7 +15476,7 @@ function netTick(dt, now) {
   const quiet = performance.now() - NET.lastRx;
   if (quiet > NET.lost) { netSoftDrop('nothing heard for a minute'); return; }
   if (quiet > 4000 && !NET.waitSaid) { NET.waitSaid = true; netSay('Multiplayer: waiting for the other player (loading?)', 3); } else if (quiet < 1000) NET.waitSaid = false;
-  mpwTick();                                                       // MPSYNC: room signatures, rebuilds
+  if (!dnetActive()) mpwTick();                                    // MPSYNC: room signatures, rebuilds (none in the desert)
   netRestTick();                                                   // dropped items: his not built yet, where yours came to rest
   netDoorTx(dt);                                                   // doors you move: his leaf follows
   { const L = NET.buf[NET.buf.length - 1]; if (L && L.st) { const R = NET.remSt || (NET.remSt = { L: 1, sp: 0, crouch: false }); R.L = L.st[0]; R.sp = L.st[1]; R.crouch = !!L.st[2]; } }   // his stealth state
@@ -15486,7 +15496,7 @@ function netTick(dt, now) {
 }
 // The other player's body from one playback sample (split out of netTick so a test can feed samples).
 function netAvApply(s, dt) {
-  const r0 = stream.rooms.get(s.s), r = r0 && mpwKindOk(r0, s.k) ? r0 : null;   // MPSYNC: his slot here must be the same kind of room (a safe room and a fight room at one slot are not one frame)
+  const r0 = netRoomAt(s.s), r = r0 && mpwKindOk(r0, s.k) ? r0 : null;   // DESERT VERSUS: slot -1 = the desert's frame   // MPSYNC: his slot here must be the same kind of room (a safe room and a fight room at one slot are not one frame)
   NET.remRoom = r && r.active ? r : null; NET.remOk = !!NET.remRoom; NET.remDead = !!s.d;
   if (NET.remRoom) NET.remW.set(rWX(r, s.x), r.origin.y + s.y, rWZ(r, s.z));
   let e = NET.av;
@@ -15504,7 +15514,7 @@ function netAvApply(s, dt) {
   if (e && e.root) e.root.visible = true;
   if (!e) {
     if (s.d) return;
-    e = spawnEnemy(r, { gun: look, skill: 0, aggr: 0 }, 0, []);
+    e = spawnEnemy(r, r.desert ? { gun: look, skill: 0, aggr: 0, rf: { out: false } } : { gun: look, skill: 0, aggr: 0 }, 0, []);   // DESERT VERSUS: no spawn spot search out there (rf: placed here)
     if (!e) return;
     e.net = true; NET.av = e; NET.avGun = look; e.ammo = 1e9;
     if (r.enemies) { const i = r.enemies.indexOf(e); if (i >= 0) r.enemies.splice(i, 1); }
@@ -15518,7 +15528,7 @@ function netAvApply(s, dt) {
   e.err = 0; e.errVec.set(0, 0);                                   // his aim does not wander (that is the AI's aim error)
   e.yaw = MPP.on && s.by != null ? s.by : s.yw;                   // MPPOSE: a VR player's hips (his head turns on the neck, as his own body does)
   e.crouchT = clamp((1.62 - s.e) / 0.75, 0, 1);
-  e.stairY = r.stair && MPW.on ? s.y - s.e : null;               // MPSYNC: on a stairwell his body stands on his own floor (it stood on the low landing, in the flights)
+  e.stairY = (r.stair && MPW.on) || r.desert ? s.y - s.e : null;   // DESERT VERSUS: the ground under him               // MPSYNC: on a stairwell his body stands on his own floor (it stood on the low landing, in the flights)
   e.engaged = false; e.los = false; e.state = 'idle';
   e.watch = e.watch || new THREE.Vector3();
   const cp = Math.cos(s.p);
@@ -15540,7 +15550,7 @@ function netAvApply(s, dt) {
   e.reloadT = s.r ? 0.5 : 0;                                      // the reload pose (support hand at the magwell, gun canted)
   netAvGunTick(e, s);                                             // the real gun he holds, its lights and lasers
   if (e.gun && e.gun.root) e.gun.root.visible = !!s.g;
-  netDoorGhost(e, dt);                                            // DOORGHOST: never through a leaf shut on this side
+  if (!r.desert) netDoorGhost(e, dt);                             // DOORGHOST: never through a leaf shut on this side
 }
 // MPPOSE: is each sent VR hand one his body could have? Out of reach of its shoulder, behind his back, far under his eyes
 // or in the floor, or lying still while his head walked away (controllers put down) = not his hand: that side is dropped
@@ -15839,7 +15849,7 @@ function netDropTx(p, vel, room = null) {
   if (!netLive() || !p || !p.item || p.removing) return;
   const it = p.item; if (it.kind === 'nade') { netNadeTx(p, vel, room); return; }   // a live grenade: its own message (fuse, the blast)
   if (it.kind !== 'gun' && it.kind !== 'mag') return;
-  const r = room || stream.current; if (!r) return;
+  const r = dnetCur() || room || stream.current; if (!r) return;
   const f = rF(r), rd = (x) => +x.toFixed(4);
   p.root.updateMatrixWorld(true);
   const P = p.root.position, Q = netRoomQ(r, _nb.q.copy(p.root.quaternion)), w = p.body.angvel();
@@ -15853,7 +15863,7 @@ function netDropTx(p, vel, room = null) {
   NET.rest.push({ p, at: performance.now() + 2500 });
 }
 function netDropRx(m) {
-  const r = stream.rooms.get(m.s);
+  const r = netRoomAt(m.s);
   if (r && r.active && !mpwKindOk(r, m.rk)) return;                 // MPSYNC: dropped in the other kind of room at that slot
   if (!r || !r.active) { if (NET.pend.length < 24) NET.pend.push({ m, at: performance.now() }); return; }   // his room is not built here yet
   const old = NET.items.get(m.id); if (old && !old.removing) { if (old.holders.length) return; removeProp(old); }
@@ -15897,7 +15907,7 @@ function netTakeRx(m) {
 function netRestTick() {
   const now = performance.now();
   for (let i = NET.pend.length - 1; i >= 0; i--) {
-    const q = NET.pend[i], r = stream.rooms.get(q.m.s);
+    const q = NET.pend[i], r = netRoomAt(q.m.s);
     if (r && r.active) { NET.pend.splice(i, 1); netDropRx(q.m); } else if (now - q.at > 30000) NET.pend.splice(i, 1);
   }
   for (let i = NET.rest.length - 1; i >= 0; i--) {
@@ -15905,13 +15915,13 @@ function netRestTick() {
     if (now < q.at) continue;
     NET.rest.splice(i, 1);
     if (!p.netShared || p.removing || !p.inWorld || p.holders.length) continue;
-    const r = p.spawnRoom || stream.current; if (!r || !r.active) continue;
+    const r = dnetCur() || p.spawnRoom || stream.current; if (!r || !r.active) continue;
     const P = p.root.position, Q = netRoomQ(r, _nb.q.copy(p.root.quaternion)), rd = (x) => +x.toFixed(4);
     netSendRel({ t: 'drest', id: p.netId, s: r.slot, rk: mpwK(r), o: [rd(rLX(r, P.x)), rd(P.y - r.origin.y), rd(rLZ(r, P.z))], q: [rd(Q.x), rd(Q.y), rd(Q.z), rd(Q.w)] });
   }
 }
 function netRestRx(m) {
-  const p = NET.items.get(m.id), r = stream.rooms.get(m.s);
+  const p = NET.items.get(m.id), r = netRoomAt(m.s);
   if (!p || p.removing || !p.inWorld || p.holders.length || !r || !r.active || !mpwKindOk(r, m.rk)) return;
   _nb.o.set(rWX(r, m.o[0]), r.origin.y + m.o[1], rWZ(r, m.o[2]));
   netRoomQ(r, _nb.q.set(m.q[0], m.q[1], m.q[2], m.q[3]).normalize());
@@ -16048,7 +16058,7 @@ function netNadeTx(p, vel, room = null) {
   const it = p.item; if (!it.armed && it.pin) return;              // a spare, pin in: not shared
   if (p.netShared && p.netId) { netSendRel({ t: 'take', id: p.netId }); NET.items.delete(p.netId); }   // his copy you threw back: his goes, a new one flies
   p.root.updateMatrixWorld(true);
-  const P = p.root.position, r = room || roomContaining(P.x, P.z, 0.3, P.y) || p.spawnRoom || stream.current; if (!r) return;
+  const P = p.root.position, r = dnetCur() || room || roomContaining(P.x, P.z, 0.3, P.y) || p.spawnRoom || stream.current; if (!r) return;
   const f = rF(r), rd = (x) => +x.toFixed(4), Q = netRoomQ(r, _npb.q.copy(p.root.quaternion)), w = p.body.angvel();
   p.netId = (NET.role === 'host' ? 'hn' : 'jn') + (++NET.itemSeq) + '-' + (Math.random() * 1e6 | 0).toString(36);
   p.netShared = true; it.netWait = false; it.netRem = false; NET.items.set(p.netId, p);
@@ -16056,7 +16066,7 @@ function netNadeTx(p, vel, room = null) {
     v: [rd(vel.x * f), rd(vel.y), rd(vel.z * f)], w: [rd(w.x * f), rd(w.y), rd(w.z * f)], fz: it.armed ? +it.fuseT.toFixed(3) : -1, en: it.byEnemy ? 1 : 0 });
 }
 function netNadeRx(m) {
-  const r = stream.rooms.get(m.s);
+  const r = netRoomAt(m.s);
   if (!r || !r.active || !mpwKindOk(r, m.rk) || !NADE.ready || !NADE_DEFS[m.ty] || NET.items.has(m.id)) return;   // his room not built here: the blast ('nb') still comes
   let p = null; try { p = createNade(m.ty); } catch (e) { return; }
   const it = p.item, f = rF(r);
@@ -16080,11 +16090,11 @@ function netNadeBoomTx(p, P) {
   NET.items.delete(id); p.netId = null;
   if (!netLive() || (it.netWait && p.netShared)) return;          // a copy going off on its own fuse (his 'nb' never came): nothing to send
   p.netShared = false;
-  const r = roomContaining(P.x, P.z, 0.3, P.y) || p.spawnRoom || stream.current; if (!r) return;
+  const r = dnetCur() || roomContaining(P.x, P.z, 0.3, P.y) || p.spawnRoom || stream.current; if (!r) return;
   netSendRel({ t: 'nb', id, ty: it.type, s: r.slot, rk: mpwK(r), o: [+rLX(r, P.x).toFixed(4), +(P.y - r.origin.y).toFixed(4), +rLZ(r, P.z).toFixed(4)] });
 }
 function netNadeBoomRx(m) {
-  const r = stream.rooms.get(m.s), p = NET.items.get(m.id);
+  const r = netRoomAt(m.s), p = NET.items.get(m.id);
   NET.items.delete(m.id);
   if (!r || !r.active || !mpwKindOk(r, m.rk)) { if (p && !p.removing) removeProp(p); return; }   // MPSYNC: the other kind of room here: no blast in the wrong frame
   const P = new THREE.Vector3(rWX(r, m.o[0]), r.origin.y + m.o[1], rWZ(r, m.o[2]));
@@ -16168,6 +16178,113 @@ function netVsEndRx(m) {
   netSay(`Match over: ${me > him ? 'you win' : me < him ? 'he wins' : 'a draw'}, ${me} : ${him}. Rematch in ${VS_RULES.rematch} s`, 8);
   if (NET.role === 'host') VS.again = performance.now() + VS_RULES.rematch * 1000;
 }
+/* ============================================================================
+ *  DESERT VERSUS (map desert + mode versus): 1v1 between the desert arena's two buildings. The host is side 0, the
+ *  joiner side 1 (DESERT.side); the host sends the map and the building distance ('hi': map, dist; 'vs': desert, dist)
+ *  and the joiner loads the desert if it was not chosen there (desertLoad / desertTick) and takes the host's distance
+ *  (desertSetDist). No CQC rooms out there: no room streaming for the match (netVsWant), no plan sync, no room
+ *  signatures. Every slot-local message (poses, shots, hits, grenades, drops, sounds, the shield, C4, emote kicks) uses
+ *  one desert frame instead: slot -1, kind 'desert', coordinates relative to DESERT.pos. DNET.room is that frame as a
+ *  pseudo-room (never in stream.rooms) with its own group at DESERT.pos; the other player's body hangs on it and stands
+ *  on the ground he sends (yard: stairY). A desert message is used only while this side is in the desert, a CQC one
+ *  only while it is not (netRoomAt). The match is versus (VS, VS_RULES: score, clock, countdown, rematch) with no doors
+ *  and no damage before GO; a death respawns you in your own building (desertRespawn), restocked. Rounds reach across
+ *  the map: CONFIG.weapons.rayRange is raised to DNET.range while you are in the desert (your rounds on his body, his
+ *  traced shots), put back when you leave it. Co-op in the desert: both players start in building 1 (side 0).
+ * ========================================================================== */
+const DNET = { room: null, range: 1500, range0: 0, raised: false, busy: false, distTo: null, pendDist: null, n: 0 };
+function dnetActive() { try { return !!(DESERT.active && DESERT.D); } catch (e) { return false; } }   // (DESERT is declared further down)
+function dnetWanted() { try { return !!(DESERT.on && (DESERT.want || DESERT.active)); } catch (e) { return false; } }
+function dnetRoom() {
+  let R = DNET.room;
+  if (!R) {
+    const g = new THREE.Group(); g.name = 'desertNetFrame'; scene.add(g);
+    R = DNET.room = { slot: -1, kind: 'desert', desert: true, yard: true, f: 1, origin: new THREE.Vector3(), group: g, doorGroup: g,
+      active: false, visible: true, enemies: [], w: 2000, d: 2000, h: 60, colliderHandles: [], plan: null };
+  }
+  const on = dnetActive();
+  if (on && !R.origin.equals(DESERT.pos)) { R.origin.copy(DESERT.pos); R.group.position.copy(R.origin); R.group.updateMatrixWorld(true); }
+  R.active = on; if (R.group.visible !== on) R.group.visible = on;
+  return R;
+}
+const dnetCur = () => (dnetActive() ? dnetRoom() : null);           // the desert's frame while you are out there, else null
+// The room a received slot-local message is in on this side: slot -1 = the desert (only while you are there), any other
+// slot = that CQC room (never while you are in the desert: the rooms are hidden and elsewhere).
+function netRoomAt(s) { if (s === -1) return dnetCur(); return dnetActive() ? null : stream.rooms.get(s); }
+function dnetLeave() { try { if (DESERT.side) DESERT.side = 0; } catch (e) { /* no desert */ } }
+function dvsFrame() {                                              // from netTick, every frame (also offline: the long rounds)
+  const on = dnetActive();
+  if (DNET.room || on) dnetRoom();
+  if (on && !DNET.raised && CONFIG.weapons.rayRange < DNET.range) { DNET.range0 = CONFIG.weapons.rayRange; CONFIG.weapons.rayRange = DNET.range; DNET.raised = true; }
+  else if (!on && DNET.raised) { CONFIG.weapons.rayRange = DNET.range0; DNET.raised = false; }
+  if (DNET.pendDist != null && !DNET.busy && dvsMapReady()) { const d = DNET.pendDist; DNET.pendDist = null; dvsDist(d); }   // the host's distance, once the map is built here
+}
+function dvsMapReady() { try { return !!(DESERT.ready && DESERT.D); } catch (e) { return false; } }
+function dvsDistNow() { try { const d = DESERT.dist; return typeof d === 'number' && isFinite(d) ? d : null; } catch (e) { return null; } }
+function dvsHiTx() { if (!dnetWanted()) return {}; const d = dvsDistNow(); return d != null ? { map: 'desert', dist: d } : { map: 'desert' }; }
+function dvsHiRx(m) {                                              // joiner: the host's map
+  if (NET.role !== 'join' || !m) return;
+  let on = false; try { on = !!DESERT.on; } catch (e) { return; }
+  if (m.map === 'desert') {
+    if (!on) { netSay('The host plays the desert arena (it is off here: ?desert=off)', 6); return; }
+    try { DESERT.side = NET.mode === 'vs' ? 1 : 0; if (!DESERT.want) { DESERT.want = true; desertLoad(); netSay('Desert arena: loading the host\'s map', 4); } } catch (e) { return; }
+    dvsDist(m.dist);
+    if (NET.mode === 'vs') netSay('Versus in the desert: the match starts when both are in their buildings', 5);
+    else netSay('Together in the desert: both in the first building (no AI men out there)', 5);
+  } else if (dnetWanted()) netSay('The host plays the CQC loop: pick CQC loop on the title to play together', 6);
+}
+// The host's building distance (the map is rebuilt for it). Once it is there you are placed again.
+function dvsDist(d) {
+  if (typeof d !== 'number' || !isFinite(d)) return;
+  if (!dvsMapReady()) { DNET.pendDist = d; return; }               // still loading here: applied once it is built (dvsFrame)
+  const cur = dvsDistNow();
+  let fn = null; try { fn = typeof desertSetDist === 'function' ? desertSetDist : null; } catch (e) { fn = null; }   // eslint-disable-line no-undef
+  if (!fn || (cur != null && Math.abs(cur - d) < 0.5) || (DNET.busy && DNET.distTo === d)) return;
+  DNET.busy = true; DNET.distTo = d;
+  netSay(`Desert: the buildings ${Math.round(d)} m apart (the host's map)`, 4);
+  Promise.resolve().then(() => fn(d)).catch((e) => console.warn('[desert vs] distance', e)).then(() => {
+    DNET.busy = false; DNET.distTo = null;
+    if (VS.on && VS.desert) VS.placed = false;                       // placed again (netVsTick) on the rebuilt map
+    else if (dnetActive()) { try { desertSpawn(DESERT.side); } catch (e) { /* desertTick places you */ } }
+  });
+}
+function dvsBegin() {                                              // host: a desert match (also the rematch)
+  DNET.n++;
+  const m = { t: 'vs', desert: 1, B: -1 - DNET.n, r: Math.floor(Math.random() * 1e9) }, d = dvsDistNow();
+  if (d != null) m.dist = d;
+  netSendRel(m); dvsApply(m, 0);
+}
+function dvsApply(m, side) {
+  Object.assign(VS, { on: true, desert: true, B: typeof m.B === 'number' ? m.B : -1, side, my: -1, lock: true, goAt: 0, ready: false, otherReady: false, placed: false,
+    score: [0, 0], wasDead: false, last: -1, over: false, endAt: 0, minSaid: -1, again: 0 });
+  VS.m = m;                                                        // a rejoin gets the same match again (netResyncTx)
+  stream.revSafe = null;
+  try { DESERT.side = side; if (DESERT.on && !DESERT.want) { DESERT.want = true; desertLoad(); } } catch (e) { /* no desert */ }
+  if (side) dvsDist(m.dist);
+  netSay(`Versus in the desert: building ${side + 1} is yours. 15 s to gear up once both are in`, 5);
+}
+function dvsPlace() {                                              // into your own building, standing, restocked
+  const side = VS.on && VS.desert ? VS.side : (NET.role === 'join' && NET.mode === 'vs' ? 1 : 0);
+  try { DESERT.side = side; } catch (e) { return; }
+  try { desertSpawn(side); } catch (e) { console.warn('[desert vs] spawn', e); }
+  try { refillInventory(); } catch (e) { /* none */ }
+  playerState.dead = false; playerState.hp = CONFIG.enemy.playerHealth; playerState.hurt = 0; xrState.crouchOn = false; hpUi();
+  deathFade = 1;
+}
+function dvsRespawn() {                                            // respawnPlayer -> netVsRespawn
+  if (!dnetActive()) return false;
+  try { DESERT.side = VS.side; } catch (e) { return false; }
+  try { desertRespawn(); } catch (e) { console.warn('[desert vs] respawn', e); try { desertSpawn(VS.side); } catch (e2) { return false; } }
+  try { refillInventory(); } catch (e) { /* none */ }
+  playerState.dead = false; playerState.hp = CONFIG.enemy.playerHealth; playerState.hurt = 0; xrState.crouchOn = false; hpUi();
+  return true;
+}
+function dvsC4Msg(p) {                                             // a charge in the desert: its world pose relative to DESERT.pos
+  const R = dnetRoom(), rd = (x) => +x.toFixed(4);
+  p.root.updateMatrixWorld(true); p.root.matrixWorld.decompose(C4.v, C4.q, C4.s);
+  return { a: 'r', s: -1, rk: 0, o: [rd(C4.v.x - R.origin.x), rd(C4.v.y - R.origin.y), rd(C4.v.z - R.origin.z)], q: [rd(C4.q.x), rd(C4.q.y), rd(C4.q.z), rd(C4.q.w)] };
+}
+if (/[?&]dev\b/.test(QS)) window.__cqcDvs = { DNET, dnetActive, dnetWanted, dnetRoom, dnetCur, netRoomAt, dvsFrame, dvsHiTx, dvsHiRx, dvsDist, dvsBegin, dvsApply, dvsPlace, dvsRespawn };
 if (/[?&]dev\b/.test(QS)) Object.assign(window.__cqcNet, { netNadeTx, netNadeRx, netNadeBoomRx, netDoorTx, netDoorRx, netPoseOf, netPupBones, netBodyRx, netBodyReqRx, netVsEndRx, netVsClock, VS_RULES, ENEMY: () => ENEMY, stream: () => stream, doors: () => doors, props: () => props,
   createNade, nadeDetonate, nadeSpoon, dropItem, surrStart, surrDetain, surrDetainDesk, enemyDown, enemyShot, lootDesk, ejectMag, enadeSpawn, netLootTx, operateDoor, rWX, rWZ, rLX, rLZ, nade: () => NADE, drop: () => DROP, hitbox: () => HITBOX, wnow: () => wnow() });
 /* ============================================================================
@@ -22137,6 +22254,7 @@ function c4Precompile(on) {
 }
 // --- multiplayer ---
 function c4AnchorMsg(p) {
+  if (dnetActive()) return dvsC4Msg(p);                            // DESERT VERSUS: the charge's pose in the desert's frame
   const it = p.item, room = it.c4door ? it.c4door.room : it.c4room, rd = (x) => +x.toFixed(4);
   it.c4local.decompose(C4.v, C4.q, C4.s);
   return { a: it.c4door ? 'd' : 'r', s: room.slot, rk: mpwK(room), o: [rd(C4.v.x), rd(C4.v.y), rd(C4.v.z)], q: [rd(C4.q.x), rd(C4.q.y), rd(C4.q.z), rd(C4.q.w)] };
@@ -22150,7 +22268,7 @@ function c4NetTake(p) { const id = p.item.c4netId; if (id && netLive() && p.item
 function c4NetBoom(p) { const it = p.item; if (netLive() && it.c4mine && it.c4netId) netSendRel(Object.assign({ t: 'c4b', id: it.c4netId }, c4AnchorMsg(p))); }
 function c4NetRx(m) {
   if (!C4.on) return;
-  const r = stream.rooms.get(m.s), old = C4.net.get(m.id);
+  const r = netRoomAt(m.s), old = C4.net.get(m.id);
   if (m.t === 'c4u') { if (old) { C4.net.delete(m.id); if (old.inWorld && !old.removing) removeProp(old); } return; }
   if (!r || !r.active || !mpwKindOk(r, m.rk)) return;
   const door = m.a === 'd' ? r.door : null, anchor = door ? door.group : r.group; if (!anchor) return;
@@ -22170,7 +22288,7 @@ function c4NetRx(m) {
     const P = C4.v.clone(), N = new THREE.Vector3(0, 0, 1).applyQuaternion(C4.q);
     if (old) { C4.net.delete(m.id); if (old.inWorld && !old.removing) removeProp(old); }
     const ehF = NET.ehFrom; if (netCoop() && NET.role === 'host') NET.ehFrom = true;   // co-op host: the joiner's charge: the men it kills are his
-    try { c4Blast(P, N, door && !door.blown ? door : null, r); } finally { NET.ehFrom = ehF; }
+    try { c4Blast(P, N, door && !door.blown ? door : null, r.desert ? null : r); } finally { NET.ehFrom = ehF; }   // (DESERT VERSUS: no CQC room out there)
   }
 }
 if (/[?&]dev\b/.test(QS)) window.__cqcC4 = { C4, C4_C, c4Kpa, c4I, c4Create, c4Stick, c4Surface, c4DeskPlace, c4Key, c4Pad, c4Fire, c4Detonate, c4Blast, c4DoorBlow, c4Expose, c4ChargeModel, c4DetModel, c4Mats, c4NetRx, c4Mine, c4Tick, p10Ray, p10Toi: (h) => p10Toi(h), doorOf: (h) => doorByCollider.get(h), C4_RAY };
@@ -34509,7 +34627,7 @@ function shdRestock(room) {
 // --- multiplayer: hi letter 'b' and the pose (room-local) ---
 function shdNetTx() {
   if (!SHD.on || !SHD.carry || !SHD.me) return {};
-  const r = stream.current; if (!r) return {};
+  const r = dnetCur() || stream.current; if (!r) return {};
   const R = SHD.me.root, f = rF(r), rd = (v) => +v.toFixed(3);
   SHD.q.copy(R.quaternion); if (f < 0) SHD.q.premultiply(SHD.q2.setFromAxisAngle(_shdY, Math.PI));
   return { sh: [rd(rLX(r, R.position.x)), rd(R.position.y - r.origin.y), rd(rLZ(r, R.position.z)), rd(SHD.q.x), rd(SHD.q.y), rd(SHD.q.z), rd(SHD.q.w), (SHD.cov ? 1 : 0) | (SHD.me.lightOn ? 2 : 0) | (SHD.lvl === 'III' ? 4 : 0)] };
@@ -34518,7 +34636,7 @@ function shdNetRx(m) { SHD.remPk = m.sh && m.sh.length === 8 ? m : null; SHD.rem
 function shdRemTick() {
   const m = SHD.remPk, on = m && netLive() && performance.now() - SHD.remRx < 600 && NET.av && !NET.av.dead;
   if (!on) { if (SHD.rem) { SHD.rem.root.visible = false; SHD.rem.seen = false; } return; }
-  const r = stream.rooms.get(m.s); if (!r || !r.active) { if (SHD.rem) SHD.rem.root.visible = SHD.rem.seen = false; return; }
+  const r = netRoomAt(m.s); if (!r || !r.active) { if (SHD.rem) SHD.rem.root.visible = SHD.rem.seen = false; return; }
   if (!SHD.rem) { SHD.rem = shdMake(SHD.kit, 'IIIA'); scene.add(SHD.rem.root); }
   const S = SHD.rem, a = m.sh, f = rF(r);
   S.level = a[7] & 4 ? 'III' : 'IIIA'; S.up = !!(a[7] & 1); S.led.material.emissiveIntensity = a[7] & 2 ? 3.2 : 0.04;
@@ -49379,7 +49497,7 @@ function poolAt(at, s1, slow) {
   const hit = p10Ray(_p10.c, _p10.d, 1.6, P10_STATIC_RAY);
   if (!hit || hit.normal.y < 0.7) return;
   const info = colliderInfo.get(hit.collider.handle);
-  if (!info || coverByCollider.has(hit.collider.handle)) return;   // the floor itself, not a crate top
+  if (!info || !info.room || coverByCollider.has(hit.collider.handle)) return;   // the floor itself, not a crate top (DESERT VERSUS: no room under it = no pool)
   _p10.c.y -= p10Toi(hit);
   const sb = SBL.on && info.room.stair ? sbPool(info.room, _p10.c, s1) : null;   // STAIR BLOOD: on the tread, across the flight
   if (sb) _p10.c.copy(SBL.p).y -= 0.05;
@@ -66997,7 +67115,7 @@ function emoPsMe(M, dt, stop) {
     const G = p.root.position;
     if (Math.hypot(G.x - T.P.x, G.z - T.P.z) > T.reach || G.y > level.floor + 0.3) { emoBanner('Missed it: the gun is on the floor'); return; }
     let d = T.ahead; T.T.copy(G).addScaledVector(T.F, T.ahead);    // straight ahead, or to his feet
-    if (NET.on && netLive() && netBodyAt(T.V) && NET.remRoom === stream.current) {
+    if (NET.on && netLive() && netBodyAt(T.V) && (NET.remRoom === stream.current || (NET.remRoom && NET.remRoom === dnetCur()))) {   // DESERT VERSUS: the desert's frame
       const dd = Math.hypot(T.V.x - G.x, T.V.z - G.z);
       if (dd > 0.6 && dd < T.range) { T.T.copy(T.V); d = dd - T.stopShort; }
     }
