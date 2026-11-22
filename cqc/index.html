@@ -1498,12 +1498,14 @@
   let diagErr = '';
   window.addEventListener('error', (e) => { diagErr = (e && (e.message || (e.error && e.error.message))) || 'error'; });
   window.addEventListener('unhandledrejection', (e) => { diagErr = (e && e.reason && (e.reason.message || String(e.reason))) || 'rejected'; });
+  let diagTimer = 0;
   const diagTick = () => {
+    if (root.hidden) { clearInterval(diagTimer); diagTimer = 0; return; }   // the game has started (show() starts it again)
     if (!diagLine || step2.hidden) return;
     const lt = document.getElementById('loadText'), pc = document.getElementById('loadPct');
     diagLine.textContent = `${uaShort || 'browser ?'} · WebGL 2: ${gl2} · game script: ${window.__cqcStarted ? 'started' : 'not started'} · ${(lt && lt.textContent) || ''} ${(pc && pc.textContent) || ''} · ${Math.round((Date.now() - diagT0) / 1000)} s · build 1109z · ${api ? 'ready' : 'loading'}${xbPending ? ' · start queued' : ''}${diagErr ? ' · ERROR: ' + diagErr : ''}`;
   };
-  setInterval(diagTick, 1000);
+  diagTimer = setInterval(diagTick, 1000);
   // The loading line, mirrored onto the Start / Play on Xbox buttons until the game is ready (on a TV the line at the bottom is easy to miss).
   const loadMirror = setInterval(() => {
     if (api) { clearInterval(loadMirror); if (btnXb) btnXb.querySelector('span').textContent = 'Controller, light graphics for the console'; return; }
@@ -1569,6 +1571,7 @@
     hide() { root.hidden = true; },
     show(msg) {
       root.hidden = false;
+      if (!diagTimer) { diagTick(); diagTimer = setInterval(diagTick, 1000); }   // the diagnostics line again (stopped while hidden)
       const n = document.getElementById('titleNote'); if (n) n.textContent = msg || '';
     }
   };
@@ -2625,7 +2628,8 @@ async function netBuf(url, opt = {}) {
         for (;;) {
           const { done, value } = await rd.read();
           if (done) break;
-          parts.push(value); got += value.length; DL.got += value.length; DL.rt.push([performance.now(), DL.got]);
+          parts.push(value); got += value.length; DL.got += value.length;
+          const tn = performance.now(), rt = DL.rt; rt.push([tn, DL.got]); while (rt.length > 2 && tn - rt[0][0] > 8000) rt.shift();   // dlRate's own trim (it only looks at the last ~8 s): bounded all session
         }
         if (len && !enc && got !== len) throw new TypeError('download cut short (' + got + ' of ' + len + ' bytes)');
         const out = new Uint8Array(got); let o = 0;
@@ -4202,14 +4206,17 @@ function idbOpen() {
     } catch (e) { finish(null); }
   });
 }
-function idbGet(db, key) {
-  return new Promise((resolve) => {
+// Several keys in one read transaction (each its own get: a failed one is null and does not abort the others).
+function idbGetMany(db, keys) {
+  let st;
+  try { st = db.transaction(TEX_STORE).objectStore(TEX_STORE); } catch (e) { return Promise.resolve(keys.map(() => null)); }
+  return Promise.all(keys.map((key) => new Promise((resolve) => {
     try {
-      const r = db.transaction(TEX_STORE).objectStore(TEX_STORE).get(key);
+      const r = st.get(key);
       r.onsuccess = () => resolve(r.result || null);
-      r.onerror = () => resolve(null);
+      r.onerror = (e) => { e.preventDefault(); resolve(null); };
     } catch (e) { resolve(null); }
-  });
+  })));
 }
 // Writes new sets and deletes stale ones (old recipes) in one transaction. Never blocks boot.
 function idbStore(db, keep, entries) {
@@ -4274,9 +4281,9 @@ async function loadTextureSets(jobs, progress) {
   const out = {};
   let done = 0;
   const db = CONFIG.perf.texCache && window.indexedDB ? await idbOpen() : null;
-  const missing = [];
-  for (const j of jobs) {
-    const hit = db ? await idbGet(db, texKey(j)) : null;
+  const missing = [], hits = db ? await idbGetMany(db, jobs.map(texKey)) : null;   // one read transaction for every set
+  for (let ji = 0; ji < jobs.length; ji++) {
+    const j = jobs[ji], hit = hits ? hits[ji] : null;
     if (hit && hit.albedo && hit.albedo.length === j.size * j.size * 4) { out[j.name] = hit; done++; }
     else missing.push(j);
   }
@@ -5102,7 +5109,7 @@ function plankGeo(sx, sy, sz, r = 0.003) {
 function stencilTexture(lines, planeW, planeH, gapsY, gap, seed) {
   const W = LITE.xbox ? 256 : 512, H = Math.round(W * planeH / planeW);   // Xbox: half size (1.4 s of canvas work at load)
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const ctx = cv.getContext('2d');
+  const ctx = cv.getContext('2d', { willReadFrequently: true });   // read back below: a CPU canvas (no GPU readback per stencil)
   ctx.fillStyle = '#16130f';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.filter = 'blur(1.2px)';                            // overspray softness
@@ -8189,7 +8196,8 @@ function buildCandidate(p, R, T) {
     { x0: p.entryX - 1.0, x1: p.entryX + 1.0, z0: d / 2 - 1.5, z1: d / 2 },     // the entry door swings into this room
     { x0: p.exitX - 0.8, x1: p.exitX + 0.8, z0: -d / 2, z1: -d / 2 + 1.0 }      // room to step up to the exit
   ];
-  const overlaps = (x0, x1, z0, z1, pad) => boxes.concat(keepOut).some((b) => x0 - pad < b.x1 && x1 + pad > b.x0 && z0 - pad < b.z1 && z1 + pad > b.z0);
+  const ovHit = (a, x0, x1, z0, z1, pad) => { for (let i = 0; i < a.length; i++) { const b = a[i]; if (x0 - pad < b.x1 && x1 + pad > b.x0 && z0 - pad < b.z1 && z1 + pad > b.z0) return true; } return false; };
+  const overlaps = (x0, x1, z0, z1, pad) => ovHit(boxes, x0, x1, z0, z1, pad) || ovHit(keepOut, x0, x1, z0, z1, pad);
   const spanHit = (wall, u0, u1, pad = 0) => spans.some((s) => s.wall === wall && u0 - pad < s.u1 && u1 + pad > s.u0);
   const ax = p.entryX, az = d / 2 - 0.6, bx = p.exitX, bz = -d / 2 + 0.6;
   const lineDist = (x, z) => {
@@ -8707,7 +8715,8 @@ function segHitsBox(ax, az, bx, bz, b) {
   const ax0 = ax - b.x, az0 = az - b.z, bx0 = bx - b.x, bz0 = bz - b.z;
   const lax = ax0 * c - az0 * s, laz = ax0 * s + az0 * c, lbx = bx0 * c - bz0 * s, lbz = bx0 * s + bz0 * c;
   let t0 = 0, t1 = 1;
-  for (const [p0, dp, h] of [[lax, lbx - lax, b.hx], [laz, lbz - laz, b.hz]]) {
+  for (let k = 0; k < 2; k++) {
+    const p0 = k ? laz : lax, dp = k ? lbz - laz : lbx - lax, h = k ? b.hz : b.hx;
     if (Math.abs(dp) < 1e-9) { if (Math.abs(p0) > h) return false; continue; }
     let ta = (-h - p0) / dp, tb = (h - p0) / dp;
     if (ta > tb) { const q = ta; ta = tb; tb = q; }
@@ -8799,11 +8808,11 @@ function qcLayout(p, L, T) {
     if (!reach[c]) continue;
     const x = -w / 2 + ((c % nx) + 0.5) * cs, z = -d / 2 + (((c / nx) | 0) + 0.5) * cs;
     let hid = false;
-    for (const b of tall) if (segHitsBox(ex, ez, x, z, b)) { hid = true; break; }
+    for (let bi = 0; bi < tall.length; bi++) if (segHitsBox(ex, ez, x, z, tall[bi])) { hid = true; break; }
     if (!hid) seenN++;
     if (z < -0.3) {
       let crouch = hid;
-      if (!crouch) for (const b of low) if (segHitsBox(ex, ez, x, z, b)) { crouch = true; break; }
+      if (!crouch) for (let bi = 0; bi < low.length; bi++) if (segHitsBox(ex, ez, x, z, low[bi])) { crouch = true; break; }
       if (crouch) hiddenFar++;
     }
   }
@@ -10095,7 +10104,9 @@ function rebuildWalk() {
 
 function headRoom() {
   headWorld(_sh);
-  for (const r of stream.rooms.values()) {
+  const RA = roomsArr();
+  for (let i = 0; i < RA.length; i++) {
+    const r = RA[i];
     if (r.active && Math.abs(_sh.x - r.origin.x) < r.w / 2 && Math.abs(_sh.z - r.origin.z) < r.d / 2
       && _sh.y > r.origin.y - 0.8 && _sh.y < r.origin.y + r.h + 0.5) return r;   // step 83: wings stacked over each other
   }
@@ -10232,6 +10243,7 @@ function roomCompile(r) {
 // END STEP 36
 
 const safeRoomOther = (r) => [...stream.rooms.values()].some((q) => q !== r && q.kind === 'safe' && q.active);
+const STRM = { want: new Map(), unl: [] };                       // updateStreaming's scratch (no Map / array per frame)
 function updateStreaming() {
   const S = CONFIG.stream;
   rig.updateMatrixWorld(true);
@@ -10264,13 +10276,15 @@ function updateStreaming() {
   netCoopFrontier();                                               // together: one plan for both (same safe rooms)
   // What should exist right now.
   const c = stream.current.slot, safeSlot = safeSlotNow();   // MPSYNC: together, the safe slot both players agree on
-  const want = new Map([[safeSlot, 'safe']]);
+  const want = STRM.want; want.clear(); want.set(safeSlot, 'safe');   // one Map, cleared each frame (same insertion order as a new one)
   for (let s = Math.max(safeSlot + 1, c - S.behind); s <= c + S.ahead; s++) { want.set(s, roomPlan(s).type === 'stair' ? 'stair' : 'normal'); }
   netCoopWant(want);                                              // together: the other player's room and the next one are built here too
   if (VS.on) netVsWant(want);                                     // multiplayer versus: the match map only   // outdoor only: nothing past the yard
 
   // Unload what's no longer wanted, but never in view.
-  for (const r of [...stream.rooms.values()]) {
+  const UL = STRM.unl, RA = roomsArr(); UL.length = 0; for (let i = 0; i < RA.length; i++) UL[i] = RA[i];   // a copy: unloadRoom changes the Map
+  for (let ui = 0; ui < UL.length; ui++) {
+    const r = UL[ui];
     if (want.has(r.slot) || r === stream.current || (r.door && r.door.holder)) continue;
     // Step 54.1: the old safe room stays until its replacement is live. Before, it unloaded the moment
     // you peeked into the next room, and if you then fell back (or died) there was no safe room at all.
@@ -10278,6 +10292,7 @@ function updateStreaming() {
     if ((r.visible || r.doorGroup.visible) && roomInView(r)) continue;   // step 8.1: in the frustum, not just "a door is open"
     unloadRoom(r);
   }
+  UL.length = 0;                                                  // no unloaded room kept alive by the copy
 
   // Start building the most urgent missing room.
   if (!stream.building) {
@@ -10460,7 +10475,7 @@ function updateVisibility() {
 const MERGE3 = { on: !/[?&]merge3=off\b/.test(QS) };                // perf Task 3: static meshes sharing a material merged (walls, bands, cove base, bench trays)
 const PCULL = { nh: 0, on: !/[?&]portalcull=off\b/.test(QS), hid: [], fr: [new THREE.Frustum(), new THREE.Frustum()], nf: 0,
   M: new THREE.Matrix4(), S: new THREE.Matrix4(), v: new THREE.Vector3(), c: new THREE.Vector3(), sph: new THREE.Sphere(), box: new THREE.Box3(),
-  inv: new THREE.Matrix4(), stat: { frames: 0, hidden: 0, tested: 0, skipped: 0 } };
+  inv: new THREE.Matrix4(), stat: { frames: 0, hidden: 0, tested: 0, skipped: 0 }, stg: 0 };
 // Shadow maps drawn inside this frame's render (shadows off = never: the needsUpdate flag is never cleared then).
 function pcShadowsNow() { const S = renderer.shadowMap; return !!(S.enabled && (S.autoUpdate || S.needsUpdate)); }
 function pcHasLight(o) { let L = false; o.traverse((q) => { if (q.isLight) L = true; }); return L; }
@@ -10543,7 +10558,7 @@ function portalCullBegin(cam) {
   if (xr) { const X = renderer.xr.getCamera(); cams = X.cameras && X.cameras.length ? X.cameras : [X]; }
   else { cam.updateMatrixWorld(); cams = PCULL.one || (PCULL.one = [null]); cams[0] = cam; }
   PCULL.stat.frames++;
-  const RA = roomsArr();
+  const RA = roomsArr(), now = performance.now();
   for (let ri = 0; ri < RA.length; ri++) {
     const r = RA[ri];
     if (r === cur || !r.visible || !r.active || !r.group.visible) continue;
@@ -10563,9 +10578,8 @@ function portalCullBegin(cam) {
     }
     for (const p of props) {                                               // loose things lying in that room
       if (p._vH !== r || !p.root.visible || p.holders.length || (p.item && p.item.slot)) continue;
-      const now = performance.now();
       if (!p._pcT || now - p._pcT > 3000) {                                // radius about its origin (rotation-proof), its lights; refreshed every 3 s (parts come and go)
-        p._pcT = now; p._pcL = pcHasLight(p.root); p._pcC = pcAnyCast(p.root);
+        p._pcT = p._pcT ? now : now - (PCULL.stg = (PCULL.stg + 41) % 3000); p._pcL = pcHasLight(p.root); p._pcC = pcAnyCast(p.root);
         p.root.updateMatrixWorld(true); PCULL.box.setFromObject(p.root); PCULL.inv.copy(p.root.matrixWorld).invert();
         let R = 0; if (!PCULL.box.isEmpty()) for (let i = 0; i < 8; i++) { PCULL.v.set(i & 1 ? PCULL.box.max.x : PCULL.box.min.x, i & 2 ? PCULL.box.max.y : PCULL.box.min.y, i & 4 ? PCULL.box.max.z : PCULL.box.min.z).applyMatrix4(PCULL.inv); R = Math.max(R, PCULL.v.length()); }
         p._pcR = R + 0.08;
@@ -10723,7 +10737,7 @@ function propLodEnd() { const L = PLOD.list, G = PLOD.geo; for (let i = 0; i < P
  *  Known tradeoff: the area lights have no shadows, so a little of the current
  *  room's light reaches the floor just behind a neighbouring wall.
  * ------------------------------------------------------------------------- */
-const pool = { main: [], rects: [], portal: null, key: '' };
+const pool = { main: [], rects: [], portal: null, key: '', kc: { s: null, k: null, p: null, x: NaN, y: NaN, z: NaN, n: null } };
 function makePoolSpot() {
   const s = new THREE.SpotLight(CONFIG.look.spot, 0, 0, Math.PI * 0.42, 1.0, 2);
   s.castShadow = true;
@@ -10765,7 +10779,10 @@ function placeSpot(s, x, h, z) {
   s.intensity = CONFIG.light.spot;
 }
 function assignLights(cur, portal) {
-  const key = `${cur.slot}${cur.kind}|${portal ? portal.slot : '-'}|${cur.origin.x.toFixed(2)},${cur.origin.y.toFixed(2)},${cur.origin.z.toFixed(2)}|${MENU.night ? 'n' : 'd'}`;
+  const ps = portal ? portal.slot : '-', co = cur.origin, nd = MENU.night ? 'n' : 'd', K = pool.kc;
+  if (pool.key && K.s === cur.slot && K.k === cur.kind && K.p === ps && K.x === co.x && K.y === co.y && K.z === co.z && K.n === nd) return;   // the parts pool.key was made from, unchanged: same key (no strings per frame)
+  const key = `${cur.slot}${cur.kind}|${ps}|${co.x.toFixed(2)},${co.y.toFixed(2)},${co.z.toFixed(2)}|${nd}`;
+  K.s = cur.slot; K.k = cur.kind; K.p = ps; K.x = co.x; K.y = co.y; K.z = co.z; K.n = nd;
   if (key === pool.key) return;
   pool.key = key;
   pool.portalRoom = portal;                       // step 11: night mode reads which room the portal shows
@@ -11011,6 +11028,7 @@ function doorPace(door, now) {
 const paceBusy = (now) => PACE_ON && (now < PACE.moveUntil || now < PACE.revealUntil || rateBusy());
 function updateDoorsPre(now) {
   const P = CONFIG.doorPhys;
+  if (DBODY.on) doorBodyPrep();                                  // dead men's pelvises read once a frame (doorBodyCheck per door)
   for (const door of doors) {
     if (door.blown) continue;                                     // C4: off its hinges
     const bodyIn = DBODY.on && doorBodyCheck(door);                // a body in the leaf's way: it stops there, a limb inside it is put back on its own side
@@ -11069,16 +11087,27 @@ function updateDoorsPre(now) {
 // him (acceleration motor, thin leaf) and limbs ended up inside it. While a ragdoll part is within reach of the leaf the
 // motor lets go of it (it stays where the body holds it), and a part whose centre is in the leaf slab is put back on the
 // side his pelvis lies (?doorbody=off = as before).
-const DBODY = { on: !/[?&]doorbody=off\b/.test(QS), q: new THREE.Quaternion(), v: new THREE.Vector3(), reach: 0.16, deep: 0.06, out: 0.11 };
+const DBODY = { on: !/[?&]doorbody=off\b/.test(QS), q: new THREE.Quaternion(), v: new THREE.Vector3(), reach: 0.16, deep: 0.06, out: 0.11, n: 0, e: [], px: [], py: [], pz: [] };
+// Once per updateDoorsPre: every ragdolled man and his pelvis position (kept up to date when doorBodyCheck moves a pelvis).
+function doorBodyPrep() {
+  const L = ENEMY.list, n0 = DBODY.n; let n = 0;
+  if (L) for (let i = 0; i < L.length; i++) {
+    const e = L[i]; if (!e.rag || !e.rag.length) continue;
+    const p = e.rag[0].body.translation(); DBODY.e[n] = e; DBODY.px[n] = p.x; DBODY.py[n] = p.y; DBODY.pz[n] = p.z; n++;
+  }
+  for (let i = n; i < n0; i++) DBODY.e[i] = null;
+  DBODY.n = n;
+}
 function doorBodyCheck(door) {
-  const L = ENEMY.list; if (!L || !L.length) return false;
-  const t = door.body.translation(), r = door.body.rotation(), hx = door.sw / 2 + 0.05, hy = (CONFIG.door.height - 0.02) / 2, hz = 0.0225, Q = DBODY.q.set(r.x, r.y, r.z, r.w).invert(), v = DBODY.v;
-  let hit = false;
-  for (const e of L) {
-    if (!e.rag || !e.rag.length) continue;
-    const p0 = e.rag[0].body.translation(); if ((p0.x - t.x) ** 2 + (p0.z - t.z) ** 2 > 4) continue;   // pelvis within 2 m of the leaf
+  const n = DBODY.n; if (!n) return false;
+  const t = door.body.translation(), hx = door.sw / 2 + 0.05, hy = (CONFIG.door.height - 0.02) / 2, hz = 0.0225, v = DBODY.v;
+  let hit = false, Q = null;
+  for (let i = 0; i < n; i++) {
+    const e = DBODY.e[i], px = DBODY.px[i], py = DBODY.py[i], pz = DBODY.pz[i];
+    if ((px - t.x) ** 2 + (pz - t.z) ** 2 > 4) continue;   // pelvis within 2 m of the leaf
+    if (!Q) { const r = door.body.rotation(); Q = DBODY.q.set(r.x, r.y, r.z, r.w).invert(); }
     let side = 0;
-    v.set(p0.x - t.x, p0.y - t.y, p0.z - t.z).applyQuaternion(Q); side = v.z;
+    v.set(px - t.x, py - t.y, pz - t.z).applyQuaternion(Q); side = v.z;
     for (const g of e.rag) {
       const p = g.body.translation(); v.set(p.x - t.x, p.y - t.y, p.z - t.z).applyQuaternion(Q);
       if (Math.abs(v.x) > hx || Math.abs(v.y) > hy + 0.1 || Math.abs(v.z) > hz + DBODY.reach) continue;
@@ -11086,6 +11115,7 @@ function doorBodyCheck(door) {
       if ((Math.abs(v.z) < hz + 0.005 || Math.sign(v.z) !== Math.sign(side)) && Math.abs(side) > hz + DBODY.deep) {   // its centre inside the slab or through to the far side (a limb only resting on the face is left alone)                // a limb inside the leaf: out on his side
         v.z = Math.sign(side) * (hz + DBODY.out); v.applyQuaternion(DBODY.q.invert()); DBODY.q.invert();
         g.body.setTranslation({ x: t.x + v.x, y: t.y + v.y, z: t.z + v.z }, true); g.body.setLinvel({ x: 0, y: 0, z: 0 }, true); g.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        if (g === e.rag[0]) { const q = g.body.translation(); DBODY.px[i] = q.x; DBODY.py[i] = q.y; DBODY.pz[i] = q.z; }   // the pelvis moved: later doors read where it is now
       }
     }
   }
@@ -11148,7 +11178,7 @@ function nearestDoorHandle(point, reach) {
   let best = null, bestD = reach;
   for (const door of doors) {
     if (!door.room.doorGroup.visible || door.blown) continue;   // C4: no lever on a blown leaf
-    for (const s of [-1, 1]) {
+    for (let s = -1; s <= 1; s += 2) {
       _lv.set(door.sw / 2 - 0.12, 1.0 - door.cy, s * 0.055);
       door.group.localToWorld(_lv);
       const dd = _lv.distanceTo(point);
