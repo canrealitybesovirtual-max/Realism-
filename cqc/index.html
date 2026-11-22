@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.32</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.33</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.32</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.33</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -7604,7 +7604,7 @@ const FURN = {
   crateB: { y: 0.825, hx: 0.32, hz: 0.27, y0: 0.6, y1: 1.05, walk: null },             // sits on crate A
   crateC: { y: 0.225, hx: 0.32, hz: 0.27, y0: 0, y1: 0.45, walk: [0.3, 0.25, 0.45] },
   crateD: { y: 0.225, hx: 0.32, hz: 0.27, y0: 0, y1: 0.45, walk: [0.3, 0.25, 0.45] },
-  bench: { y: 0, hx: 0.31, hz: 0.81, y0: 0, y1: 0.905, friction: 0.7, walk: [0.17, 0.81, 0.905], kind: 'wood' },
+  bench: { y: 0, hx: 0.31, hz: 0.81, y0: 0, y1: 0.905, friction: 0.7, walk: [0.17, 0.81, 0.905], kind: 'wood', decks: [0.906, 0.203], legs: [0.27, 0.76, 0.02] },   // 2.33: top + shelf + legs (one solid box stopped rounds in the open space between them)
   // Step 8. Fronts face local +x (the room); hx = depth, hz = half width along the wall.
   cabinet: { y: 0, hx: 0.355, hz: 0.235, y0: 0, y1: 1.33, friction: 0.5, walk: [0.355, 0.235, 1.33], kind: 'metal' },
   shelfA: { y: 0, hx: 0.235, hz: 0.615, y0: 0, y1: 2.0, friction: 0.5, walk: [0.235, 0.615, 2.0], kind: 'metal', decks: [0.08, 0.5, 0.92, 1.34, 1.78] },   // boxes on the top deck reach 2 m
@@ -10416,7 +10416,7 @@ function activateRoom(room) {
     const s = FURN[f.type];
     if (CRATE_HP[f.type] && crateBrokenInMemory(room, fi)) return;   // only boards left of it
     const ca = Math.cos(f.ry || 0), sa = Math.sin(f.ry || 0), ox = s.ox || 0;   // local +x offset, rotated like the piece
-    const c = SHELF.on && s.decks ? shelfDecks(box, f, s) : box(s.hx, (s.y1 - s.y0) / 2, s.hz, f.x + ox * ca, (s.y0 + s.y1) / 2, f.z - ox * sa, s.friction || 0.6, f.ry, f.kind || s.kind || (f.type === 'locker' ? 'metal' : 'wood'));   // step 17: f.kind (clad columns: plaster); SHELF: open decks
+    const c = s.decks && (SHELF.on || s.legs) ? shelfDecks(box, f, s) : box(s.hx, (s.y1 - s.y0) / 2, s.hz, f.x + ox * ca, (s.y0 + s.y1) / 2, f.z - ox * sa, s.friction || 0.6, f.ry, f.kind || s.kind || (f.type === 'locker' ? 'metal' : 'wood'));   // step 17: f.kind (clad columns: plaster); SHELF: open decks
     for (const [ehx, ey0, ey1, eox] of s.extra || []) box(ehx, (ey1 - ey0) / 2, s.hz, f.x + eox * ca, (ey0 + ey1) / 2, f.z - eox * sa, s.friction || 0.6, f.ry, s.kind || 'wood');
     let we = null;
     if (s.walk) {
@@ -12141,6 +12141,10 @@ function shelfBoxesBuild(room, g) {
 function shelfDecks(box, f, s) {
   let c0 = null;
   for (const y of s.decks) { const c = box(s.hx, 0.018, s.hz, f.x, y - 0.012, f.z, s.friction || 0.5, f.ry, s.kind || 'metal'); if (!c0) c0 = c; }
+  if (s.legs) {                                                    // 2.33 (bench): its four steel legs, [x, z, half size] in its own frame
+    const [lx, lz, lh] = s.legs, ca = Math.cos(f.ry || 0), sa = Math.sin(f.ry || 0), top = s.decks[0] - 0.03;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const x = sx * lx, z = sz * lz; box(lh, top / 2, lh, f.x + x * ca + z * sa, top / 2, f.z - x * sa + z * ca, s.friction || 0.5, f.ry, 'metal'); }
+  }
   return c0;
 }
 function shelfColliders(room, box) {

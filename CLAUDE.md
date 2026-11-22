@@ -3051,3 +3051,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: rounds drop at 2x gravity (update 2.32)
 - User's choice: CONFIG.ballistics.g 9.81 -> 19.62. The same g is used by the flight pieces, the zero solve (balZeroUp: guns still hit the point of aim at their zero, pistols 25 m, rifles / scopes 100 m) and his hold-over, so only drop away from the zero doubles (a 100 m-zeroed rifle hits roughly twice as far under the dot at 45 m as before).
+
+## CQC: bench colliders follow the drawn bench (update 2.33)
+- From the user's screenshot: rounds hit an invisible wall in the open space under the safe room benches. FURN.bench was one solid box from the floor to the top (0.905 m). It now uses the shelf deck colliders (shelfDecks): the top (with the mat) at 0.906, the lower shelf at 0.203, and the four steel legs (FURN.bench.legs: x +-0.27, z +-0.76, 4 cm square). The walk box (you cannot walk into it) is unchanged.
