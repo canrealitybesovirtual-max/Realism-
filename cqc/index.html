@@ -858,6 +858,8 @@
   #title .big.off span { color: var(--t-dim); }
   #title .space { display: flex; align-items: center; gap: 6px; margin-top: 14px; color: var(--t-dim); font-size: 15px; }
   #title .space span { margin-right: auto; }
+  #title #mapRow { flex-wrap: wrap; }
+  #title #mapRow .mapnote { flex-basis: 100%; margin: 2px 0 0; font-size: 12px; color: var(--t-dim); min-height: 1em; }
   #title .space button {
     font: 500 14px/1 "Barlow Semi Condensed", "Arial Narrow", sans-serif; min-height: 32px; padding: 0 12px; cursor: pointer;
     background: none; color: var(--t-dim); border: 1px solid var(--t-line); border-radius: 16px;
@@ -1290,7 +1292,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.11</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.12</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1330,6 +1332,12 @@
         <button type="button" class="big" data-play="solo" aria-pressed="true"><b>Single player</b><span>The loop on your own</span></button>
         <button type="button" class="big" data-play="coop" aria-pressed="false"><b>Co-op</b><span>Together: same safe room, same game</span></button>
         <button type="button" class="big" data-play="vs" aria-pressed="false"><b>Versus</b><span>Own safe rooms, two random rooms between you</span></button>
+      </div>
+      <div class="space" role="group" aria-label="Map" id="mapRow">
+        <span>Map</span>
+        <button type="button" data-tmap="cqc" aria-pressed="true">CQC loop</button>
+        <button type="button" data-tmap="desert" aria-pressed="false">Desert arena (preview)</button>
+        <span id="mapNote" class="mapnote"></span>
       </div>
       <div class="space" role="group" aria-label="Host or join" id="mpRoleRow" hidden>
         <span>Find a game</span>
@@ -1770,7 +1778,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.11</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.12</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10013,6 +10021,7 @@ function stairFlat(S, lx, lz) { return S.u ? (lz >= S.zc || S.side * (S.xp - lx)
 function roomFloorAt(r, lx, lz, hint = 0) { return r.stair ? stairFloor(r.stair, lx, lz, hint) : r.facMz ? facFloor(r.facMz, lx, lz, hint) : 0; }   // outdoor start: stairs, catwalk, tower   // facility section: the checkpoint landing
 function updateFloor() {
   rig.updateMatrixWorld(true);
+  if (DESERT.active) { desertFloor(); return; }                    // DESERT ARENA: the map's ground
   headWorld(_fl);
   const c = stream.current;
   const r = c && c.active && insideRoom(c, _fl.x, _fl.z, 0.3, _fl.y) ? c : roomContaining(_fl.x, _fl.z, 0.3, _fl.y);
@@ -10436,11 +10445,11 @@ function updateStreaming() {
 
   // Floating origin: far from (0, 0), shift the whole world back.
   headWorld(_sh);
-  if (Math.hypot(_sh.x, _sh.z) > S.rebaseDistance) { shiftWorld(-stream.current.origin.x, -stream.current.origin.z); _vfStale = true; }
+  if (Math.hypot(_sh.x, _sh.z) > S.rebaseDistance && !DESERT.active) { shiftWorld(-stream.current.origin.x, -stream.current.origin.z); _vfStale = true; }   // (DESERT ARENA: the map has its own place, no re-base)
   // Step 12: vertical floating origin. Standing on a landing or in a room whose floor isn't at
   // y = 0, shift everything so it is: the room you fight in is always at y = 0.
   updateFloor();
-  if (level.flat && Math.abs(level.floor) > 0.05) { shiftWorld(0, 0, -level.floor); _vfStale = true; }
+  if (level.flat && Math.abs(level.floor) > 0.05 && !DESERT.active) { shiftWorld(0, 0, -level.floor); _vfStale = true; }
 
   netCoopFrontier();                                               // together: one plan for both (same safe rooms)
   // What should exist right now.
@@ -10586,6 +10595,7 @@ function rwSeeInto(cur, r) {
   return Math.hypot(A.x - _sh.x, A.y - _sh.z) < RWSEE.d;
 }
 function updateVisibility() {
+  if (DESERT.active) { desertHideRooms(); return; }                // DESERT ARENA: no CQC rooms out there
   const c = stream.current.slot;
   headWorld(_sh);
   let portal = null, best = Infinity;
@@ -24482,6 +24492,7 @@ function bulletHit(hit, dir, d, k = 1) {      // k: energy left after soft cover
     if (p && p.brk && (p.brkHp = (p.brkHp ?? p.brk.hp) - k) <= 0) propBreak(p, dir);
     return;
   }
+  if (info && info.desert) { impactFx(info.kind, _fp, _hn); return; }   // DESERT ARENA: the ground, a boulder, the table (no room to put a hole in)
   if (info) {
     if (FIX_ON && _hn.y < -0.7 && !(info.room && info.room.apt) && fixtureShot(info.room, _fp, dir)) return;   // step 87: a round into a troffer
     if ((SPLASH.on || SPLASH.yardOn && info.room && info.room.yard) && CONFIG.splash.bullets && info.kind === 'concrete' && _hn.y > 0.7 && splashShot(info.room, _fp)) return;   // step 94: into standing water (the yard's puddles too)
@@ -34770,6 +34781,7 @@ function penHit(hit, toi, P, N, dir, d, E) {
   if (PEN.n >= B.maxPen || E <= 0.02) return null;
   const prop = propByCollider.get(h), door = prop ? null : doorByCollider.get(h), info = prop || door ? null : colliderInfo.get(h);
   if (!prop && !door && !info) return null;
+  if (info && info.desert) return null;                            // DESERT ARENA: the ground stops it
   const cosI = Math.abs(N.dot(dir));
   if (cosI < B.graze) return null;                                 // glancing: it skids off
   const th = penThick(col, P, dir, PEN.ex, PEN.en);
@@ -38898,6 +38910,7 @@ function scrbTick(dt, now) {
 }
 function respawnPlayer() {
   if (VS.on && netVsRespawn()) return;                          // multiplayer versus: back in your own safe room
+  if (DESERT.active) { desertRespawn(); return; }               // DESERT ARENA: back on your pad
   // Step 54.1: the plan's safe room (frontier - safeBehind) when it is live, else the newest live one; the plan is
   // pulled back to it so it stays the safe room.
   const planSafe = safeSlotNow();
@@ -55597,7 +55610,7 @@ function hgRestore(why, dYaw = 0, at = null) {
   console.info(`[head guard] ${why}: head put back ${Math.hypot(tx - HG.h.x, tz - HG.h.z).toFixed(2)} m`);
 }
 function headGuard(dt) {
-  if (!HG.on || !ready || !stream.current ) return;
+  if (!HG.on || !ready || !stream.current || DESERT.active) return;   // DESERT ARENA: out of every room by design (the map clamps you to its edge)
   const vr = renderer.xr.isPresenting, now = performance.now() / 1000, r = CONFIG.player.radius;
   if (vr !== HG.vr) { HG.vr = vr; HG.camHas = false; HG.bad = false; HG.out = HG.deep = 0; }
   HG.e.setFromQuaternion(camera.quaternion, 'YXZ');
@@ -56298,6 +56311,7 @@ async function titlePreload() {
   try {
     if (!audio.ctx) { try { audioUnlock(); } catch (e) { /* at Start */ } }   // suspended until the Start press resumes it
     mark('audio'); await idle();
+    if (desertWanted()) { await desertLoad(); mark('desert'); }     // DESERT ARENA: the map chosen: baked / built / lit before the rest
     tpreBakes();                                                   // its own loop, until the rooms are baked
     try { for (const m of RETICLE.mats) if (m.uniforms && m.uniforms.uOv) retOvMat(m); } catch (e) { /* made at first aim */ }
     if (IS_HEADSET) { try { scopeSetup(); for (const D of [SCOPE.awp, AWMA && AWMA.s10, typeof M4A !== 'undefined' && M4A.acog]) if (D && D.mat) swinWinMat(D.mat); } catch (e) { /* made at first look */ } }
@@ -56430,6 +56444,160 @@ async function tpreVrFits() {                                        // headset:
     await new Promise((r) => setTimeout(r, 200));
   }
 }
+/* DESERT ARENA (?desert=off; map choice on the title, cqc.map.v1 or ?map=desert). Phase 1: the outdoor map only.
+ * Its own module (maps/desert/desert.js) and bake worker, imported only when the map is chosen, while the title waits:
+ * the worker bakes (cached in IndexedDB after the first time), then the map is built, added to the scene (hidden), a sun
+ * and a sky light are added (intensity 0 until you are there) and the scene is compiled again for them (tpreFinal), so
+ * nothing compiles in play. At Start you are put on the first building pad; the CQC rooms are hidden and left as they are.
+ * The ground: the bake's heights (heightAt) for your feet, a Rapier heightfield for rounds / props, the big boulders as
+ * balls. Scopes and the 2x re-select the terrain's detail for their own view. A table with the five locker guns stands by
+ * the pad (the buildings with their guns come in phase 2). Placed 3 km under the CQC rooms. */
+const DESERT = { on: !/[?&]desert=off\b/.test(QS), D: null, loading: null, ready: false, active: false, want: false, pos: new THREE.Vector3(0, -3000, 0),
+  sun: null, hemi: null, env: null, body: null, table: null, err: null, step: '', mainCam: null };
+function desertWanted() {
+  if (!DESERT.on) return false;
+  try { const m = new URLSearchParams(location.search).get('map'); if (m) return m === 'desert'; return localStorage.getItem('cqc.map.v1') === 'desert'; } catch (e) { return false; }
+}
+function desertSay(t) { DESERT.step = t; const el = document.getElementById('mapNote'); if (el) el.textContent = t; }
+function desertLoad() {
+  if (!DESERT.on) return Promise.resolve(null);
+  if (DESERT.loading) return DESERT.loading;
+  desertSay('Desert: preparing the map…');
+  DESERT.loading = (async () => {
+    try {
+      const mod = await import('./maps/desert/desert.js');
+      const D = await mod.createDesert(THREE, renderer, { lowMem: LITE.on || LOWMEM.on, headset: IS_HEADSET, msaa: !LITE.on, onStep: (st) => desertSay(st === 'cached' ? 'Desert: map ready (from the cache)' : 'Desert: baking the map (first time, ~10 s)…') });
+      DESERT.D = D;
+      D.group.position.copy(DESERT.pos); D.group.visible = false; scene.add(D.group); D.group.updateMatrixWorld(true);
+      // the sun and the sky for everything else (hands, guns, bodies): matched to the map's own lighting (its shaders divide by nothing, three's Lambert by pi)
+      const U = D.uniforms;
+      DESERT.sun = new THREE.DirectionalLight(U.uSunCol.value.clone().multiplyScalar(1 / U.uSunCol.value.r), 0);
+      DESERT.sun.position.copy(D.sun).multiplyScalar(200).add(DESERT.pos); DESERT.sun.target.position.copy(DESERT.pos);
+      DESERT.hemi = new THREE.HemisphereLight(U.uSkyCol.value.clone(), U.uGndCol.value.clone(), 0);
+      scene.add(DESERT.sun, DESERT.sun.target, DESERT.hemi);
+      // reflections: the map's sky, once
+      try {
+        const sk = D.group.getObjectByName('desertSky'), S = new THREE.Scene(), m = new THREE.Mesh(sk.geometry, sk.material);
+        S.add(m); DESERT.env = pmrem.fromScene(S, 0, 0.1, 100).texture;
+      } catch (e) { DESERT.env = null; }
+      // physics: the heightfield (Rapier: rows along z, columns along x, column-major) and the big boulders
+      const B = D.bake, N = B.N, n1 = N - 1, Hc = new Float32Array(N * N);
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) Hc[j + i * N] = B.H[j * N + i];
+      DESERT.body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(DESERT.pos.x, DESERT.pos.y, DESERT.pos.z));
+      const hc = world.createCollider(RAPIER.ColliderDesc.heightfield(n1, n1, Hc, { x: B.SIZE, y: 1, z: B.SIZE }).setFriction(0.8).setCollisionGroups(COLL.static), DESERT.body);
+      colliderInfo.set(hc.handle, { room: null, kind: 'concrete', desert: true });
+      DESERT.hf = hc;
+      const R = B.rocks;
+      for (let i = 0; i < R.length; i += 8) {
+        const sc = R[i + 3]; if (sc < 0.7) continue;
+        const c = world.createCollider(RAPIER.ColliderDesc.ball(sc * 0.78).setTranslation(R[i], R[i + 1] + sc * 0.05, R[i + 2]).setFriction(0.8).setCollisionGroups(COLL.static), DESERT.body);
+        colliderInfo.set(c.handle, { room: null, kind: 'concrete', desert: true });
+      }
+      DESERT.ready = true;
+      desertSay('Desert arena ready');
+      if (!gameStarted) { try { await tpreFinal(); } catch (e) { /* compiles when shown */ } }   // the new lights: every program again, now
+      return D;
+    } catch (e) { console.warn('[desert] load failed', e); DESERT.err = e; desertSay('Desert: could not load (' + (e && e.message || e) + ')'); return null; }
+  })();
+  return DESERT.loading;
+}
+function desertUnload() {                                           // the title: back to the CQC loop before Start
+  if (gameStarted || !DESERT.D) return;
+  scene.remove(DESERT.D.group, DESERT.sun, DESERT.sun.target, DESERT.hemi);
+  if (DESERT.body) { try { world.removeRigidBody(DESERT.body); } catch (e) { /* gone */ } }
+  try { DESERT.D.dispose(); } catch (e) { /* gone */ }
+  DESERT.D = null; DESERT.loading = null; DESERT.ready = false; DESERT.body = null;
+}
+function desertTick() {                                             // from tick: enter once ready, then the terrain's view
+  if (!DESERT.want) return;
+  if (!DESERT.active) { if (DESERT.ready) desertEnter(); return; }
+  desertView(renderer.xr.isPresenting ? renderer.xr.getCamera() : camera);
+}
+function desertView(cam) { if (DESERT.D) { try { DESERT.D.update(cam); } catch (e) { /* next frame */ } } }
+function desertEnter() {
+  const D = DESERT.D; if (!D) return;
+  DESERT.active = true; D.group.visible = true;
+  DESERT.sun.intensity = D.uniforms.uSunCol.value.r * Math.PI * 0.95; DESERT.hemi.intensity = Math.PI * 0.9;
+  if (DESERT.env) { scene.environment = DESERT.env; scene.environmentIntensity = 0.55; }
+  camera.far = 13000; camera.updateProjectionMatrix();
+  desertHideRooms();
+  desertTable();
+  desertSpawn();
+  if (!renderer.xr.isPresenting) toast('Desert arena: walk the map. The buildings and 1v1 come next');
+  else vrNote('Desert arena');
+}
+function desertHideRooms() {
+  for (const r of roomsArr()) { if (r.group.visible) r.group.visible = false; r.visible = false; }
+  if (typeof doors !== 'undefined') for (const d of doors) if (d && d.group && d.group.visible) d.group.visible = false;
+}
+function desertPad(k) { const P = DESERT.D.pads[k] || { x: 0, z: 0 }; return P; }
+function desertSpawn() {
+  const D = DESERT.D, A = desertPad(0), Bp = desertPad(1), dx = Bp.x - A.x, dz = Bp.z - A.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L;
+  const sx = A.x - ux * 1.2, sz = A.z - uz * 1.2, yaw = Math.atan2(-ux, -uz);   // facing the other pad (yaw 0 = -z)
+  for (const h of [deskHand, ...vrHands]) if (h && h.prop && !gunOf(h)) release(h, new THREE.Vector3());
+  stance.crouchOn = false; xrState.crouchOn = false; xrState.crouchCur = 0;
+  level.floor = DESERT.pos.y + D.heightAt(sx, sz); level.flat = true;
+  applyHeight(); rig.updateMatrixWorld(true);
+  if (renderer.xr.isPresenting) rotateRigAroundHead(yaw - yawOf(camera)); else { look.yaw = yaw; look.pitch = 0; applyLook(); }
+  rig.updateMatrixWorld(true); headWorld(_pr.h);
+  rig.position.x += DESERT.pos.x + sx - _pr.h.x; rig.position.z += DESERT.pos.z + sz - _pr.h.z; rig.updateMatrixWorld(true);
+  _vel.set(0, 0, 0); playerState.hasPrev = false;
+}
+function desertRespawn() {
+  desertSpawn(); desertTable();
+  playerState.dead = false; playerState.hp = CONFIG.enemy.playerHealth; playerState.hurt = 0; xrState.crouchOn = false;
+  hpUi(); loopPlayerDown();
+}
+// Phase 1: a field table by the pad with the five locker guns on it (kinematic, like the locker), to try the map
+const _dsQ = new THREE.Quaternion(), _dsE = new THREE.Euler(), _dsV = new THREE.Vector3();
+function desertTable() {
+  const D = DESERT.D, A = desertPad(0), Bp = desertPad(1), dx = Bp.x - A.x, dz = Bp.z - A.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L;
+  const tx = A.x + ux * 0.4, tz = A.z + uz * 0.4, ty = D.heightAt(tx, tz), yaw = Math.atan2(-ux, -uz);
+  if (!DESERT.table) {
+    const g = new THREE.Group(), wood = new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.85 }), steel = new THREE.MeshStandardMaterial({ color: 0x3a3c3e, roughness: 0.6, metalness: 0.7 });
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.05, 0.75), wood); top.position.y = 0.86; g.add(top);
+    for (const sx of [-0.85, 0.85]) for (const sz of [-0.3, 0.3]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.86, 0.05), steel); leg.position.set(sx, 0.43, sz); g.add(leg); }
+    g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+    DESERT.table = g; scene.add(g);
+    const c = world.createCollider(RAPIER.ColliderDesc.cuboid(0.95, 0.025, 0.375).setTranslation(0, 0.86, 0).setCollisionGroups(COLL.static), DESERT.body);
+    colliderInfo.set(c.handle, { room: null, kind: 'wood', desert: true }); DESERT.tableC = c;
+  }
+  const T = DESERT.table; T.position.set(DESERT.pos.x + tx, DESERT.pos.y + ty, DESERT.pos.z + tz); T.rotation.set(0, yaw, 0); T.updateMatrixWorld(true);   // long side across your view
+  DESERT.tableC.setTranslation({ x: tx, y: ty + 0.86, z: tz }); DESERT.tableC.setRotation(_dsQ.setFromEuler(_dsE.set(0, yaw, 0)));
+  const types = ['awp', 'm4a1s', 'akmn', 'g17', 'm1911'], G = DESERT.guns || (DESERT.guns = {});
+  types.forEach((t, k) => {                                          // the map's own guns (the locker's stay in the CQC safe room)
+    let q = G[t];
+    if (q && (q.removing || !q.inWorld)) q = G[t] = null;
+    if (q && ((q.holders && q.holders.length) || q.item.slot || q.item.slung)) return;   // carried: leave it with you
+    if (!q) { try { q = G[t] = createGun(t); } catch (e) { console.warn('[desert] gun', t, e); return; } }
+    const along = -0.72 + k * 0.36;                                  // across the table top, muzzles toward the other pad
+    _dsV.set(Math.cos(yaw) * along, 0, -Math.sin(yaw) * along);
+    const P = new THREE.Vector3(DESERT.pos.x + tx + _dsV.x, DESERT.pos.y + ty + 0.92, DESERT.pos.z + tz + _dsV.z);
+    itemToWorld(q, P, _dsQ.setFromEuler(_dsE.set(0, yaw, Math.PI / 2, 'YXZ')));
+    setKinematic(q);
+  });
+}
+function desertFloor() {                                            // your feet on the map (updateFloor's job outside the rooms)
+  headWorld(_fl);
+  let lx = _fl.x - DESERT.pos.x, lz = _fl.z - DESERT.pos.z;
+  const lim = 990;                                                  // the arena's edge: the hills (no walking out over the bake)
+  if (Math.abs(lx) > lim || Math.abs(lz) > lim) { rig.position.x -= lx - clamp(lx, -lim, lim); rig.position.z -= lz - clamp(lz, -lim, lim); lx = clamp(lx, -lim, lim); lz = clamp(lz, -lim, lim); rig.updateMatrixWorld(true); }
+  const y = DESERT.pos.y + DESERT.D.heightAt(lx, lz);
+  level.flat = true;
+  if (Math.abs(y - level.floor) > 1e-5) { level.floor = y; applyHeight(); rig.updateMatrixWorld(true); }
+}
+// the map's choice on the title (and a load as soon as it is picked)
+function desertMapUi() {
+  const row = document.getElementById('mapRow'); if (!row) return;
+  if (!DESERT.on) { row.hidden = true; return; }
+  const set = (m) => {
+    try { localStorage.setItem('cqc.map.v1', m); } catch (e) { /* this visit only */ }
+    for (const b of row.querySelectorAll('[data-tmap]')) b.setAttribute('aria-pressed', String(b.dataset.tmap === m));
+    if (m === 'desert') desertLoad(); else { desertUnload(); desertSay(''); }
+  };
+  const cur = desertWanted() ? 'desert' : 'cqc';
+  for (const b of row.querySelectorAll('[data-tmap]')) { b.setAttribute('aria-pressed', String(b.dataset.tmap === cur)); b.addEventListener('click', () => set(b.dataset.tmap)); }
+}
 function startGame(mode) {
   if (gameStarted) return;
   if (LITE.xbox && mode !== 'vr' && !XBW.done) {
@@ -56445,6 +56613,7 @@ function startGame(mode) {
     return;
   }
   gameStarted = true;
+  DESERT.want = desertWanted(); if (DESERT.want) desertLoad();      // DESERT ARENA: entered as soon as it is ready (desertTick)
   try { const mp = window.CQC_MP ? window.CQC_MP() : null; if (mp && (mp.sel === 'host' || mp.sel === 'join' || mp.sel === 'quick') && NET.on && NET.voice && MIC.mode !== 'off') netVoiceMic(true); } catch (e) { /* no mic */ }   // MIC: asked inside the Start press
   if (mode !== 'vr') setTimeout(pcWarm, 3000);                   // PERF pass 3: the arms view's shaders in the background
   setTimeout(netTitleBegin, 1200);                   // multiplayer chosen on the title (Host / Join)
@@ -57033,6 +57202,7 @@ function tick(timeMs) {
   if (LITE.xbox || XBDIAG.on) window.CQCXbox.frame(dt, performance.now() / 1000, renderer.xr.isPresenting);   // Xbox mode: render scale controller (+ the optional overlay)
   profMark('shadows');
   stillsTick(performance.now() / 1000);   // step 42: a body cam still, before this frame's own render
+  desertTick();          // DESERT ARENA: entered once ready; the terrain's detail for this frame's view
   scopeTick(dt);         // step 74: the view through the AWP scope
   bzApply(dt);           // bench zoom (computer): the view closes in on the gun in the vise
   wzApply(dt);           // workshop zoom (computer): the view narrows on the GUNSMITH screen
@@ -59136,9 +59306,10 @@ function scopeTick(dt) {
     renderer.xr.enabled = false;
     if (!pipWarm(S.rt, SCOPE.cam)) return;                             // its shaders for this target are still compiling in the background
     renderer.setRenderTarget(S.rt);
+    if (DESERT.active) desertView(SCOPE.cam);                          // DESERT ARENA: the terrain's detail for the scope's own view
     renderer.render(scene, SCOPE.cam);                                 // (autoClear: render clears colour, depth and stencil itself)
   } catch (e) { console.warn('step 74: scope view failed', e); }
-  finally { renderer.setRenderTarget(prevRT); renderer.xr.enabled = xrOn; lens.visible = true; }
+  finally { renderer.setRenderTarget(prevRT); renderer.xr.enabled = xrOn; lens.visible = true; if (DESERT.active) desertView(renderer.xr.isPresenting ? renderer.xr.getCamera() : camera); }
 }
 function scopeZoom(k) {
   const S = SCOPE.gun && SCOPE.gun.parts.scope;
@@ -59874,6 +60045,7 @@ function swPrecache(extra) {
     if (LITE.xbox && VM.on) setTimeout(() => { try { vmSetup(); for (const k of new Set(Object.values(VM.byType))) vmLoad(k).catch(() => { /* when needed */ }); } catch (e) { /* when needed */ } }, 300);
     swPrecache();
     setTimeout(titlePreload, 500);                 // TITLE PRELOAD: the rest of the first-use work while the title waits
+    desertMapUi();                                 // DESERT ARENA: the map row on the title
     setLoad('Ready', 1);                           // step 39: show 100% for a moment, then the loader goes
     BOOT.done = true; bootSave('ready', 100); bootNote();   // step 40: this start finished; say so if the last one did not
     setTimeout(() => { ui.loader.hidden = true; ui.loader.style.display = 'none'; }, 400);
@@ -59887,7 +60059,7 @@ function swPrecache(extra) {
 })();
 
 /* Studio build: a read-only handle for tests and tooling, only with ?dev in the address. */
-if (/[?&]dev\b/.test(QS)) window.__cqcDev = { TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmMirSync, vmHideGun, vmWait, DOWNED, downedOn, enemyDown, downedUpdate, downedApply, downedNext, limpStart, downedAway, downedSnap, downedSave, downedRestore, downedGoal, downedStep, downedMark, downedSmear, downedPrint, downedLife, RAG_SETTLE_LIMP, UF_ON, GLASS_Q, WET_ON, UF, underfoot, ufBrass, ufKick, ufHis, ufHisPlay, ufGlassAt, ufGlassOn, glassCrunch, glassFloor, glassCanvas, bloodWet, wetSlap, wetPeel, FLOOR_WEAR, floorWearShade, floorWearAttr, floorWearInject, SPLASH, wearWetAt, splashWetAt, splashSnd, splashPrint, splashFoot, splashStep, splashHis, splashShot, splashTick, WALL_WEAR, wallWearShade, wallWearRoom, wallWearAttr, wallWearInject, EYE, eyeLight, eyeAdaptPre, eyeAdaptPost, PROP_WEAR, PW97_KINDS, propWearShade, propWearTag, propWearSync, propWearApply, propWearInject, wbRestock, GL, glBounds, glFit, gunLockerSpawn, gunLockerRestock, safeRestock, wbSpawn, wbFreeze, weaponsEnterRoom, enemyDropType, enemyDropGun, removeProp, itemToWorld, HREC, HREC_SET, HREC_FAM, HREC_LVL, SUP_VAR, baked, gunSfx, hrecPlay, hrecPick, hrecAny, clothRec, pickSfx, PICK_REC, CLOTH_REC, supPlay, supShot, enemyReloadSfx, enemyReloadTick, playBuy, PIST_RATE, PIST_LS, HREC_ALT, DRY_REC, DRY_RESET_REC, MDROP_REC, BTN_REC, BTN_KIND, HREC_SFX, dryFireSfx, dryResetSfx, btnSfx, selSfx, hrecSfx, IMPREC, IMPR, impactSound, impactFx, impactBody, impRecSet, impRecOn, penSound, AMB_BED, ambBedTick, ambBedTarget, ambBedVent, SPAT, WORKSHOP, WALLET, LEVEL, LEVEL_UNLOCK, LEVEL_RANKS, levelOf, levelRank, xpAdd, xpKill, XPPOP, finishLocked, WS_ITEMS, WS_GUNS, walletEarn, walletSpend, wsSelect, wsCat, wsBuySupply, wsBuyItem, wsFit, wsStats, wsRestock, wsPress, wsDraw, wsUpdate, termDeskPress, refillInventory, vmhFit, vmhContacts, vmhGunSurface, vmhSd, vmhShrink, VMH_FIT, VMH_FIT98, HANDLOOK, HAND_DATA, holdPose, GC_WRAP, vmhSurface, attKey, ATT_HOLD, ATT_C0, ATT_POSE, HOLD, wbMakeAtt, itemContact, holdTest: (i, p) => {   // step 98 test: hand i drawn round held prop p (hand root at P, the part at its hold), fingers settled at once
+if (/[?&]dev\b/.test(QS)) window.__cqcDev = { DESERT, desertLoad, desertSpawn, TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmMirSync, vmHideGun, vmWait, DOWNED, downedOn, enemyDown, downedUpdate, downedApply, downedNext, limpStart, downedAway, downedSnap, downedSave, downedRestore, downedGoal, downedStep, downedMark, downedSmear, downedPrint, downedLife, RAG_SETTLE_LIMP, UF_ON, GLASS_Q, WET_ON, UF, underfoot, ufBrass, ufKick, ufHis, ufHisPlay, ufGlassAt, ufGlassOn, glassCrunch, glassFloor, glassCanvas, bloodWet, wetSlap, wetPeel, FLOOR_WEAR, floorWearShade, floorWearAttr, floorWearInject, SPLASH, wearWetAt, splashWetAt, splashSnd, splashPrint, splashFoot, splashStep, splashHis, splashShot, splashTick, WALL_WEAR, wallWearShade, wallWearRoom, wallWearAttr, wallWearInject, EYE, eyeLight, eyeAdaptPre, eyeAdaptPost, PROP_WEAR, PW97_KINDS, propWearShade, propWearTag, propWearSync, propWearApply, propWearInject, wbRestock, GL, glBounds, glFit, gunLockerSpawn, gunLockerRestock, safeRestock, wbSpawn, wbFreeze, weaponsEnterRoom, enemyDropType, enemyDropGun, removeProp, itemToWorld, HREC, HREC_SET, HREC_FAM, HREC_LVL, SUP_VAR, baked, gunSfx, hrecPlay, hrecPick, hrecAny, clothRec, pickSfx, PICK_REC, CLOTH_REC, supPlay, supShot, enemyReloadSfx, enemyReloadTick, playBuy, PIST_RATE, PIST_LS, HREC_ALT, DRY_REC, DRY_RESET_REC, MDROP_REC, BTN_REC, BTN_KIND, HREC_SFX, dryFireSfx, dryResetSfx, btnSfx, selSfx, hrecSfx, IMPREC, IMPR, impactSound, impactFx, impactBody, impRecSet, impRecOn, penSound, AMB_BED, ambBedTick, ambBedTarget, ambBedVent, SPAT, WORKSHOP, WALLET, LEVEL, LEVEL_UNLOCK, LEVEL_RANKS, levelOf, levelRank, xpAdd, xpKill, XPPOP, finishLocked, WS_ITEMS, WS_GUNS, walletEarn, walletSpend, wsSelect, wsCat, wsBuySupply, wsBuyItem, wsFit, wsStats, wsRestock, wsPress, wsDraw, wsUpdate, termDeskPress, refillInventory, vmhFit, vmhContacts, vmhGunSurface, vmhSd, vmhShrink, VMH_FIT, VMH_FIT98, HANDLOOK, HAND_DATA, holdPose, GC_WRAP, vmhSurface, attKey, ATT_HOLD, ATT_C0, ATT_POSE, HOLD, wbMakeAtt, itemContact, holdTest: (i, p) => {   // step 98 test: hand i drawn round held prop p (hand root at P, the part at its hold), fingers settled at once
     const h = HANDS.list[i], it = p.item, one = new THREE.Vector3(1, 1, 1), P = new THREE.Vector3(0, 1.2, 0), Q = new THREE.Quaternion();
     it.blend = 0; if (it.kind === 'att') attHandPose(h, it); else { poseFromGrip(h, h.grips.pistol); setFinger(h, 1, h.grips.pistol.p.middle); }
     const hp = holdPose(it), M = new THREE.Matrix4().compose(P, Q, one).multiply(h.grips.pistol.m.clone().invert()).multiply(new THREE.Matrix4().compose(hp.p, hp.q, one));
@@ -60871,7 +61043,7 @@ function akmPipTick() {
   lens.getWorldQuaternion(P.cam.quaternion); P.cam.updateMatrixWorld(true);
   const prevRT = renderer.getRenderTarget(), xrOn = renderer.xr.enabled;
   lens.visible = false;
-  try { renderer.xr.enabled = false; if (!pipWarm(P.rt, P.cam)) return; renderer.setRenderTarget(P.rt); renderer.render(scene, P.cam); }   // (autoClear clears)
+  try { renderer.xr.enabled = false; if (!pipWarm(P.rt, P.cam)) return; renderer.setRenderTarget(P.rt); if (DESERT.active) desertView(P.cam); renderer.render(scene, P.cam); if (DESERT.active) desertView(renderer.xr.isPresenting ? renderer.xr.getCamera() : camera); }   // (autoClear clears); DESERT ARENA: the terrain for the 2x's view
   catch (e) { console.warn('step 102: 2x view failed', e); }
   finally { renderer.setRenderTarget(prevRT); renderer.xr.enabled = xrOn; lens.visible = true; }
 }

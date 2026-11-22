@@ -1,0 +1,44 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Desert arena preview</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden;font:13px/1.3 system-ui,sans-serif;color:#eee}#hud{position:fixed;left:10px;top:8px;background:rgba(0,0,0,.45);padding:6px 9px;border-radius:5px;white-space:pre}</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/build/three.module.js", "three/addons/": "../../vendor/three/examples/jsm/" } }</script>
+</head><body><div id="hud">loading…</div>
+<script type="module">
+import * as THREE from 'three';
+import { createDesert } from './desert.js';
+const Q = new URLSearchParams(location.search);
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = +(Q.get('exp') || 1); renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(+(Q.get('fov') || 70), innerWidth / innerHeight, 0.05, 14000);
+const hud = document.getElementById('hud');
+const t0 = performance.now();
+const D = await createDesert(THREE, renderer, { tex: +(Q.get('tex') || 0) || undefined, msaa: true, noCache: Q.has('nocache'), onStep: (s) => hud.textContent = 'bake: ' + s });
+window.D = D; window.THREE = THREE; window.cam = cam; window.renderer = renderer; window.scene = scene;
+scene.add(D.group);
+const c = (Q.get('cam') || '-250,0,0,90,-4').split(',').map(Number);   // x, z, height above ground, yaw (deg, 0 = north / -z), pitch
+let yaw = c[3] * Math.PI / 180, pitch = c[4] * Math.PI / 180;
+cam.position.set(c[0], D.heightAt(c[0], c[1]) + (c[2] || 1.7), c[1]);
+const keys = {}; addEventListener('keydown', (e) => keys[e.code] = true); addEventListener('keyup', (e) => keys[e.code] = false);
+let drag = false; addEventListener('mousedown', () => drag = true); addEventListener('mouseup', () => drag = false);
+addEventListener('mousemove', (e) => { if (!drag) return; yaw -= e.movementX * 0.003; pitch = Math.max(-1.5, Math.min(1.5, pitch - e.movementY * 0.003)); });
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
+window.place = (x, z, h, yd, pd) => { cam.position.set(x, D.heightAt(x, z) + h, z); yaw = yd * Math.PI / 180; pitch = pd * Math.PI / 180; };
+window.frame = () => { cam.rotation.set(pitch, yaw, 0, 'YXZ'); cam.updateMatrixWorld(); D.update(cam); renderer.render(scene, cam); };
+const ready = performance.now() - t0;
+let last = performance.now(), fps = 0, fr = 0, ft = 0;
+renderer.setAnimationLoop(() => {
+  const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const sp = (keys.ShiftLeft ? 60 : 8) * dt, f = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), r = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+  if (keys.KeyW) cam.position.addScaledVector(f, sp); if (keys.KeyS) cam.position.addScaledVector(f, -sp);
+  if (keys.KeyD) cam.position.addScaledVector(r, sp); if (keys.KeyA) cam.position.addScaledVector(r, -sp);
+  if (keys.KeyE) cam.position.y += sp; if (keys.KeyQ) cam.position.y -= sp;
+  if (!keys.KeyF) cam.position.y = Math.max(cam.position.y, D.heightAt(cam.position.x, cam.position.z) + 1.7);
+  if (Q.has('still')) return;
+  window.frame();
+  fr++; ft += dt; if (ft > 0.5) { fps = Math.round(fr / ft); fr = 0; ft = 0; const S = D.stats(); hud.textContent = `ready ${Math.round(ready)} ms · ${fps} fps · draws ${renderer.info.render.calls} · tris ${renderer.info.render.triangles}\nnodes ${S.nodes} · ${S.inst.map((a) => a.join(' ')).join(' · ')} · shadows ${S.dec}\nWASD move (Shift fast), drag to look, Q/E down/up, F fly`; }
+});
+window.ready = true;
+</script></body></html>
