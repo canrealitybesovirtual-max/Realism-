@@ -29,14 +29,23 @@ async function cacheGet(key) {
   const db = await idb(); if (!db) return null;
   return new Promise((res) => { try { const q = db.transaction('bake').objectStore('bake').get(key); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch (e) { res(null); } });
 }
-async function cachePut(key, val) {
+async function cachePut(key, val, keep = 3) {                       // the last `keep` bakes (one per building distance), oldest dropped
   const db = await idb(); if (!db) return;
-  try { const tx = db.transaction('bake', 'readwrite'); tx.objectStore('bake').clear(); tx.objectStore('bake').put(val, key); } catch (e) { /* no cache: baked again next time */ }
+  try {
+    const st = db.transaction('bake', 'readwrite').objectStore('bake'), q = st.get('__keys');
+    q.onsuccess = () => {
+      let ks = Array.isArray(q.result) ? q.result.filter((k) => k !== key) : null;
+      if (!ks) { st.clear(); ks = []; }                                  // an older store (one entry, no list): start over
+      ks.push(key);
+      while (ks.length > Math.max(1, keep)) st.delete(ks.shift());
+      st.put(val, key); st.put(ks, '__keys');
+    };
+  } catch (e) { /* no cache: baked again next time */ }
 }
 export async function desertBake(opts, onStep) {
   const el = opts.sunEl * Math.PI / 180, az = opts.sunAz * Math.PI / 180;
-  const P = { seed: opts.seed, tex: opts.tex, sun: [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)], pads: JSON.parse(JSON.stringify(opts.pads || [])), drops: opts.drops };
-  const key = `v${DESERT_VER}:${P.seed}:${P.tex}:${opts.sunEl}:${opts.sunAz}:${JSON.stringify(P.pads)}`;
+  const P = { seed: opts.seed, tex: opts.tex, sun: [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)], pads: JSON.parse(JSON.stringify(opts.pads || [])), drops: opts.drops, corridor: opts.corridor || null };
+  const key = `v${DESERT_VER}:${P.seed}:${P.tex}:${opts.sunEl}:${opts.sunAz}:${JSON.stringify(P.pads)}` + (P.corridor ? ':c' + JSON.stringify(P.corridor) : '');
   if (!opts.noCache) { const c = await cacheGet(key); if (c && c.ver === DESERT_VER) { onStep && onStep('cached'); return c; } }
   onStep && onStep('baking');
   let R = null;
@@ -48,7 +57,7 @@ export async function desertBake(opts, onStep) {
       w.postMessage(P);
     });
   } catch (e) { console.warn('[desert] worker bake failed, baking here', e); R = bakeLocal(P); }
-  if (!opts.noCache) cachePut(key, R);
+  if (!opts.noCache) cachePut(key, R, opts.cacheKeep || (opts.lowMem ? 2 : 3));
   return R;
 }
 
@@ -79,6 +88,173 @@ vec3 dsHaze(vec3 col, vec3 wp) {
   vec3 fc = mix(uFogCol, uGlowCol, pow(max(dot(dir, uSun), 0.0), uFog.w));
   return mix(col, fc, f);
 }`;
+
+// ------------------------------------------------------------------ outposts (phase 2): one building per pad, the players never leave them
+// Local frame of a building: u toward the other building (its front), v across, y up from the pad's height. A two-storey weathered concrete
+// outpost, 10 x 14 m outside: the ground floor split by a partition (a doorway in it) into a front room (firing ports, the field table) and a
+// back room (the stair, a locked steel door); an open upper floor with a half wall for cover and three wide ports (the shooting floor).
+// Walls, slabs, roof and parapet are boxes (Rapier cuboids for rounds, walk boxes per floor for you). Drawn with baked vertex light (sky and
+// ground seen through the openings, the sun, contact darkening from the same rays): the sun never shines through a wall and no light object
+// is added. Three draws per building (concrete, floor, steel), drawn before the terrain (renderOrder -5).
+export const OUTPOST = {
+  OU: 5.0, OV: 7.0, T: 0.3, F0: 0.25, F1: 3.55, slab: 0.25, roof: 6.55, roofT: 0.25, par: 0.8, storey: 3.0,
+  stair: { u0: -4.7, u1: -3.6, v0: -2.43, v1: 2.43, n: 18 },
+  spawn: { u: 1.8, v: -1.8 }, table: { u: 3.0, v: -1.8, hu: 0.375, hv: 0.95 }
+};
+const OB_CACHE = new Map();                                            // outpost geometry + sky light per quality (the same for every distance)
+export function outpostPlan(door) {
+  const O = OUTPOST, IU = O.OU - O.T, IV = O.OV - O.T, F0 = O.F0, F1 = O.F1, St = O.stair, S = [], W = [], X = [];
+  const DW = (door && door.width) || 0.9, DH = (door && door.height) || 2.1;   // the CQC doorway size
+  const box = (x0, x1, y0, y1, z0, z1, m = 'w', col = true, occ = true) => { if (x1 - x0 > 1e-4 && y1 - y0 > 1e-4 && z1 - z0 > 1e-4) S.push({ x0, x1, y0, y1, z0, z1, m, col, occ }); };
+  const trim = (x0, x1, y0, y1, z0, z1) => box(x0, x1, y0, y1, z0, z1, 's', false, false);
+  const walk = (x0, x1, z0, z1, bot, top, lvTop) => W.push({ u: (x0 + x1) / 2, v: (z0 + z1) / 2, hu: (x1 - x0) / 2, hv: (z1 - z0) / 2, bot, top, lvTop });
+  // a wall with openings. n 'u': its plane across u (front / back; c = u, a = v); n 'v': a side (c = v, a = u). Boxes between the openings;
+  // walk boxes per floor: solid columns the storey high, a column with a window only up to its sill (you lean out, you never climb out)
+  const wall = (n, c0, c1, a0, a1, y0, y1, holes, floors, out) => {
+    const cuts = [a0, a1]; for (const h of holes) cuts.push(Math.min(a1, Math.max(a0, h.a0)), Math.min(a1, Math.max(a0, h.a1)));
+    const xs = [...new Set(cuts)].sort((p, q) => p - q);
+    const put = (p, q, ya, yb) => (n === 'u' ? box(c0, c1, ya, yb, p, q) : box(p, q, ya, yb, c0, c1));
+    for (let i = 0; i < xs.length - 1; i++) {
+      const p = xs[i], q = xs[i + 1]; if (q - p < 1e-4) continue;
+      const hs = holes.filter((h) => h.a0 <= p + 1e-6 && h.a1 >= q - 1e-6).sort((g, h) => g.y0 - h.y0);
+      let y = y0; for (const h of hs) { put(p, q, y, h.y0); y = h.y1; } put(p, q, y, y1);
+      for (const f of floors) {
+        const fh = hs.filter((h) => h.y1 > f + 0.05 && h.y0 < f + O.storey);
+        const sill = fh.length ? Math.min(...fh.map((h) => h.y0)) - f : O.storey;
+        if (sill <= 0.05) continue;                                      // a doorway: walk through
+        if (n === 'u') walk(c0, c1, p, q, f, f + sill); else walk(p, q, c0, c1, f, f + sill);
+      }
+    }
+    // steel lintels over every opening (both faces), concrete sills under the windows (outside)
+    for (const h of holes) {
+      const L0 = h.a0 - 0.1, L1 = h.a1 + 0.1, ly = h.y1;
+      if (n === 'u') { trim(c0 - 0.03, c0, ly, ly + 0.1, L0, L1); trim(c1, c1 + 0.03, ly, ly + 0.1, L0, L1); }
+      else { trim(L0, L1, ly, ly + 0.1, c0 - 0.03, c0); trim(L0, L1, ly, ly + 0.1, c1, c1 + 0.03); }
+      if (h.y0 > F0 + 0.3 && out !== 0) {
+        const o0 = out > 0 ? c1 : c0 - 0.06, o1 = out > 0 ? c1 + 0.06 : c0;
+        if (n === 'u') box(o0, o1, h.y0 - 0.07, h.y0, h.a0 - 0.05, h.a1 + 0.05, 'w', false, false); else box(h.a0 - 0.05, h.a1 + 0.05, h.y0 - 0.07, h.y0, o0, o1, 'w', false, false);
+      }
+    }
+  };
+  const g2 = F0 + 2.0, w2 = F1 + 1.95, FL = [F0, F1];
+  // front (toward the other building): real openings on both floors, sills at kneeling height (0.6 m: kneel and shoot, or stand and lean
+  // out; the head 2.0 m), four on the ground floor, five on the upper floor (the shooting floor)
+  const fw = [];
+  for (const a of [-5.1, -2.3, 2.3, 5.1]) fw.push({ a0: a - 0.5, a1: a + 0.5, y0: F0 + 0.6, y1: g2 });
+  for (const a of [-5.3, -2.65, 0, 2.65, 5.3]) fw.push({ a0: a - 0.5, a1: a + 0.5, y0: F1 + 0.6, y1: w2 });
+  wall('u', IU, O.OU, -O.OV, O.OV, -0.5, O.roof, fw, FL, 1);
+  // back: a vent up top (the locked door is only a steel leaf on the wall)
+  wall('u', -O.OU, -IU, -O.OV, O.OV, -0.5, O.roof, [{ a0: 4.2, a1: 4.8, y0: F1 + 1.7, y1: F1 + 2.1 }], FL, -1);
+  // sides: a small port near the front on each floor
+  const side = [{ a0: 2.6, a1: 3.4, y0: F0 + 1.2, y1: g2 }, { a0: 2.55, a1: 3.45, y0: F1 + 1.1, y1: w2 }];
+  wall('v', IV, O.OV, -IU, IU, -0.5, O.roof, side, FL, 1);
+  wall('v', -O.OV, -IV, -IU, IU, -0.5, O.roof, side, FL, -1);
+  // ground slab, upper slab round the stair's opening, roof, parapet, a string course at the upper floor outside
+  box(-IU, IU, -0.5, F0 - 0.02, -IV, IV); box(-IU, IU, F0 - 0.02, F0, -IV, IV, 'f');
+  const s0 = F1 - O.slab, sk = F1 - 0.02;
+  for (const [x0, x1, z0, z1] of [[St.u1, IU, -IV, IV], [-IU, St.u1, -IV, St.v0], [-IU, St.u1, St.v1, IV]]) { box(x0, x1, s0, sk, z0, z1); box(x0, x1, sk, F1, z0, z1, 'f'); }
+  const R1 = O.roof + O.roofT, P1 = R1 + O.par, pt = 0.25;
+  box(-O.OU, O.OU, O.roof, R1, -O.OV, O.OV);
+  box(O.OU - pt, O.OU, R1, P1, -O.OV, O.OV); box(-O.OU, -O.OU + pt, R1, P1, -O.OV, O.OV);
+  box(-O.OU + pt, O.OU - pt, R1, P1, O.OV - pt, O.OV); box(-O.OU + pt, O.OU - pt, R1, P1, -O.OV, -O.OV + pt);
+  box(O.OU, O.OU + 0.05, s0, F1, -O.OV - 0.05, O.OV + 0.05, 'w', false, false); box(-O.OU - 0.05, -O.OU, s0, F1, -O.OV - 0.05, O.OV + 0.05, 'w', false, false);
+  box(-O.OU, O.OU, s0, F1, O.OV, O.OV + 0.05, 'w', false, false); box(-O.OU, O.OU, s0, F1, -O.OV - 0.05, -O.OV, 'w', false, false);
+  // ground floor partition with a doorway (front room / back room)
+  wall('u', 0.725, 0.875, -IV, IV, F0, s0, [{ a0: -DW / 2, a1: DW / 2, y0: F0 - 0.1, y1: F0 + DH }], [F0], 0);
+  // its pressed-steel frame (jambs and head round the opening, a little proud of both faces)
+  trim(0.705, 0.895, F0, F0 + DH + 0.06, -DW / 2 - 0.06, -DW / 2); trim(0.705, 0.895, F0, F0 + DH + 0.06, DW / 2, DW / 2 + 0.06);
+  trim(0.705, 0.895, F0 + DH, F0 + DH + 0.06, -DW / 2, DW / 2);
+  // the room kit's ceiling fittings: two in each room
+  const troffers = [[2.8, -3.2, s0], [2.8, 3.2, s0], [-1.6, -4.2, s0], [-1.6, 4.2, s0], [3.2, -3.4, O.roof], [3.2, 3.4, O.roof], [-1.4, -4.0, O.roof], [-1.4, 3.6, O.roof]].map(([u, v, y]) => ({ u, v, y }));
+  // upper floor: a half wall to duck behind
+  box(1.95, 2.15, F1, F1 + 1.1, 1.2, 4.6); walk(1.95, 2.15, 1.2, 4.6, F1, F1 + 1.1);
+  box(1.92, 2.18, F1 + 1.1, F1 + 1.16, 1.17, 4.63, 'w', false, false);
+  // the stair: solid concrete steps along the back wall, up toward +v
+  const rise = (F1 - F0) / St.n, tr = (St.v1 - St.v0) / St.n;
+  for (let i = 0; i < St.n; i++) box(St.u0, St.u1, F0, F0 + (i + 1) * rise, St.v0 + i * tr, St.v0 + (i + 1) * tr, 'f');
+  walk(St.u1 - 0.04, St.u1 + 0.04, St.v0, St.v1, F0, F1 + 1.0);          // its open side (the rail upstairs)
+  walk(St.u0, St.u1 + 0.04, St.v0 - 0.04, St.v0 + 0.04, F1, F1 + 1.0);    // upstairs: the rail at the low end of the opening
+  walk(St.u0, St.u1, St.v1 - 0.03, St.v1 + 0.05, F0, F0 + O.storey, F0 + 0.5);   // downstairs: no way onto it from its high end
+  // steel: handrail up the stair (X: sloped bars), the rail round the opening upstairs, the locked door on the back wall
+  const ang = Math.atan2(F1 - F0, St.v1 - St.v0), len = Math.hypot(F1 - F0, St.v1 - St.v0);
+  X.push({ u: St.u1 - 0.02, y: F0 + (F1 - F0) / 2 + 0.9, v: (St.v0 + St.v1) / 2, len, ang });
+  for (let i = 1; i < St.n; i += 4) { const v = St.v0 + (i + 0.5) * tr; trim(St.u1 - 0.04, St.u1, F0 + (i + 1) * rise, F0 + (i + 0.5) * rise + 0.9, v - 0.02, v + 0.02); }
+  for (let k = 0; k <= 4; k++) { const v = St.v0 + (St.v1 - St.v0) * k / 4; trim(St.u1, St.u1 + 0.04, F1, F1 + 1.0, v - 0.02, v + 0.02); }
+  trim(St.u1, St.u1 + 0.04, F1 + 0.96, F1 + 1.0, St.v0, St.v1); trim(St.u1, St.u1 + 0.04, F1 + 0.48, F1 + 0.52, St.v0, St.v1);
+  trim(St.u0, St.u1, F1 + 0.96, F1 + 1.0, St.v0 - 0.04, St.v0); trim(St.u0, St.u1, F1 + 0.48, F1 + 0.52, St.v0 - 0.04, St.v0);
+  for (const [x0, x1] of [[-IU, -IU + 0.035], [-O.OU - 0.035, -O.OU]]) {
+    trim(x0, x1, F0, F0 + 2.1, 2.95, 4.05);                               // the leaf
+    trim(x0 - 0.015, x1 + 0.015, F0 + 2.1, F0 + 2.18, 2.87, 4.13); trim(x0 - 0.015, x1 + 0.015, F0, F0 + 2.18, 2.87, 2.95); trim(x0 - 0.015, x1 + 0.015, F0, F0 + 2.18, 4.05, 4.13);
+    trim(x0 - 0.02, x1 + 0.02, F0 + 0.95, F0 + 1.05, 3.85, 3.97);         // the handle (it does not open)
+  }
+  return { S, W, X, IU, IV, F0, F1, O, troffers };
+}
+// a ray against the building's boxes (its own frame): true when something solid is hit before tmax
+function obHit(occ, ox, oy, oz, dx, dy, dz, tmax) {
+  const ix = 1 / (Math.abs(dx) > 1e-9 ? dx : 1e-9), iy = 1 / (Math.abs(dy) > 1e-9 ? dy : 1e-9), iz = 1 / (Math.abs(dz) > 1e-9 ? dz : 1e-9);
+  for (let k = 0; k < occ.length; k++) {
+    const b = occ[k];
+    let t0 = (b.x0 - ox) * ix, t1 = (b.x1 - ox) * ix; if (t0 > t1) { const t = t0; t0 = t1; t1 = t; }
+    let u0 = (b.y0 - oy) * iy, u1 = (b.y1 - oy) * iy; if (u0 > u1) { const t = u0; u0 = u1; u1 = t; }
+    if (u0 > t0) t0 = u0; if (u1 < t1) t1 = u1;
+    u0 = (b.z0 - oz) * iz; u1 = (b.z1 - oz) * iz; if (u0 > u1) { const t = u0; u0 = u1; u1 = t; }
+    if (u0 > t0) t0 = u0; if (u1 < t1) t1 = u1;
+    const lo = t0 > 0 ? t0 : 0;
+    if (t1 > lo + 1e-4 && lo < tmax) return true;                         // (a ray grazing a face it starts on does not count)
+  }
+  return false;
+}
+// cosine-weighted directions round a normal n ([x, y, z])
+function obDirs(n, count) {
+  const out = [], a = Math.abs(n[1]) > 0.5 ? [1, 0, 0] : [0, 1, 0];
+  const t = [a[1] * n[2] - a[2] * n[1], a[2] * n[0] - a[0] * n[2], a[0] * n[1] - a[1] * n[0]], b = [n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0]];
+  for (let k = 0; k < count; k++) {
+    const u1 = (k + 0.5) / count, u2 = (k * 0.61803398875 + 0.13) % 1, r = Math.sqrt(u1), ph = u2 * Math.PI * 2, x = r * Math.cos(ph), y = r * Math.sin(ph), z = Math.sqrt(Math.max(0, 1 - u1));
+    out.push([t[0] * x + b[0] * y + n[0] * z, t[1] * x + b[1] * y + n[1] * z, t[2] * x + b[2] * y + n[2] * z]);
+  }
+  return out;
+}
+// tileable canvas textures for the outposts (made once): weathered concrete, a dusty floor, old painted steel
+function obTextures(THREE, aniso, S) {
+  const hsh = (i, j, px, py, sd) => { i = ((i % px) + px) % px; j = ((j % py) + py) % py; let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(sd, 1013904223) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const vn = (x, y, px, py, sd) => {                                     // value noise over the tile (x, y in 0..1), px x py cells, wraps
+    const fx = x * px, fy = y * py, i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
+    const a = hsh(i, j, px, py, sd) * (1 - su) + hsh(i + 1, j, px, py, sd) * su, b = hsh(i, j + 1, px, py, sd) * (1 - su) + hsh(i + 1, j + 1, px, py, sd) * su;
+    return a * (1 - sv) + b * sv;
+  };
+  const make = (fn) => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = S; const x = cv.getContext('2d'), im = x.createImageData(S, S), d = im.data;
+    let r = 12345; const rnd = () => { r = (Math.imul(r, 1103515245) + 12345) >>> 0; return r / 4294967296; };
+    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const c = fn(i / S, j / S, i, j, rnd), o = (j * S + i) * 4; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255; }
+    x.putImageData(im, 0, 0);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso;
+    t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+    return t;
+  };
+  const cl = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
+  const wall = make((u, v, i, j, rnd) => {                               // sandy board-formed concrete: blotches, rain streaks, form joints, tie holes
+    const f = 0.5 * vn(u, v, 4, 4, 1) + 0.3 * vn(u, v, 12, 12, 2) + 0.2 * vn(u, v, 40, 40, 3);
+    let k = 0.78 + 0.32 * f + (rnd() - 0.5) * 0.07;
+    const st = vn(u, v, 34, 3, 4); if (st > 0.62) k *= 1 - (st - 0.62) * 0.55 * (0.4 + v);
+    const ly = j % (S / 4); if (ly < 2) k *= 0.86; else if (ly < 4) k *= 1.04;
+    const tx = ((i + S / 8) % (S / 4)) - S / 8, ty = ((j + S / 8) % (S / 4)) - S / 8; if (tx * tx + ty * ty < 9) k *= 0.55;
+    const warm = vn(u, v, 3, 3, 5);
+    return [cl(184 * k + warm * 10), cl(164 * k + warm * 4), cl(136 * k - warm * 4)];
+  });
+  const floor = make((u, v, i, j, rnd) => {                              // dusty concrete floor: patches, sand in the low spots, hairline cracks
+    const f = 0.5 * vn(u, v, 5, 5, 11) + 0.3 * vn(u, v, 16, 16, 12) + 0.2 * vn(u, v, 50, 50, 13);
+    let k = 0.74 + 0.36 * f + (rnd() - 0.5) * 0.08;
+    if (Math.abs(vn(u, v, 7, 7, 14) - 0.5) < 0.012) k *= 0.72;
+    const sand = Math.max(0, vn(u, v, 6, 6, 15) - 0.55) * 1.6;
+    return [cl((128 + 60 * sand) * k), cl((120 + 46 * sand) * k), cl((108 + 26 * sand) * k)];
+  });
+  const steel = make((u, v, i, j, rnd) => {                              // old painted steel: rust blooms
+    const f = vn(u, v, 6, 6, 21), rs = Math.max(0, vn(u, v, 10, 10, 22) * 0.7 + vn(u, v, 30, 6, 23) * 0.3 - 0.55) * 2.2;
+    const k = 0.8 + 0.3 * f + (rnd() - 0.5) * 0.06;
+    return [cl((66 + 70 * rs) * k), cl((64 + 30 * rs) * k), cl((60 + 8 * rs) * k)];
+  });
+  return { w: wall, f: floor, s: steel };
+}
 
 // ------------------------------------------------------------------ the map
 export async function createDesert(THREE, renderer, o = {}) {
@@ -460,6 +636,7 @@ export async function createDesert(THREE, renderer, o = {}) {
       const grav = B.SPL[o + 1] / 255, rock = B.ALB[o + 3] / 255, sand = B.SPL[o] / 255, k = Math.round(1 + grav * 7 + rock * 5 + sand * 0.5 - B.SPL[o + 3] / 255 * 2);
       for (let q = 0; q < k && n < pebMax; q++) {
         const x = gi * CS + hash2(gi, gj, q * 3) * CS, z = gj * CS + hash2(gi, gj, q * 3 + 1) * CS, sc = 0.035 + Math.pow(hash2(gi, gj, q * 3 + 2), 3) * (0.12 + rock * 0.25);
+        if (buildings.length && keepOut(x, z)) continue;                // never inside a building
         _pp.set(x, heightAt(x, z) - sc * 0.15, z); _pe.set((hash2(gi, q, 7) - 0.5) * 0.8, hash2(gj, q, 9) * 6.28, 0); _pq.setFromEuler(_pe); _ps.set(sc * (0.8 + 0.5 * hash2(q, gi, 11)), sc, sc);
         _pm2.compose(_pp, _pq, _ps);
         const near = sc * pxK > 22 * Math.hypot(x - c.x, z - c.z);       // its size on screen (1080 lines; scaled by the zoom)
@@ -500,6 +677,138 @@ export async function createDesert(THREE, renderer, o = {}) {
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4
   });
   const decals = new THREE.Mesh(decGeo, decMat); decals.frustumCulled = false; decals.renderOrder = 1; decals.name = 'desertShadows'; group.add(decals);
+
+  // ---------------- outposts (phase 2): a building on each pad, its front toward the other pad. Drawn with the game's own room
+  // materials when the page passes them (opts.outpost.mats: wall paint, lower band, floor finish, ceiling tiles, outside concrete, pressed
+  // steel; each reads an aDs attribute: x = the sun seen from that vertex, y = how much of the sky / ground it sees, baked here from the
+  // building's boxes, so the sun never shines through a wall and inside is darker than outside); a plain fallback for the preview page.
+  const buildings = [];
+  if (opts.buildings !== false && B.pads && B.pads.length >= 2) {
+    const OP = opts.outpost || {}, plan = outpostPlan(OP.door), occ = plan.S.filter((s) => s.occ), small = lowMem || xr;
+    let mats = OP.mats;
+    if (!mats) {
+      const tx = obTextures(THREE, aniso, 256), sm = (t, c) => new THREE.MeshStandardMaterial({ map: t, color: c, roughness: 0.9 });
+      mats = { wall: sm(tx.w, 0xd8d4cc), lower: sm(tx.w, 0x8a8f94), floor: sm(tx.f, 0xffffff), ceil: sm(tx.w, 0xeeeeee), ext: sm(tx.w, 0xffffff), trim: sm(tx.s, 0xffffff) };
+    }
+    const TILE = Object.assign({ wall: 1.5, lower: 1.5, floor: 2.0, ceil: 1.2, ext: 1.5, trim: 0.8 }, OP.tile || {}), dado = OP.dado || 1.2;
+    const SEG = small ? 0.9 : 0.6, NR = small ? 8 : 10, hitK = 0.3, slots = Object.keys(TILE), F0 = plan.F0, F1 = plan.F1, IU = plan.IU, IV = plan.IV, roof = plan.O.roof;
+    const dirCache = new Map(), dirsOf = (nx, ny, nz) => { const k = `${nx.toFixed(2)},${ny.toFixed(2)},${nz.toFixed(2)}`; let d = dirCache.get(k); if (!d) dirCache.set(k, d = obDirs([nx, ny, nz], NR)); return d; };
+    const indAt = (x, y, z, nx, ny, nz) => {                                // the share of the sky and the ground a point sees (inside: the room's bounce)
+      const D = dirsOf(nx, ny, nz), ox = x + nx * 0.01, oy = y + ny * 0.01, oz = z + nz * 0.01; let e = 0;
+      for (const d of D) e += obHit(occ, ox, oy, oz, d[0], d[1], d[2], 40) ? hitK : 1;
+      return e / D.length;
+    };
+    const obKey = `${SEG}|${NR}|${JSON.stringify(TILE)}|${dado}|${JSON.stringify(OP.door || null)}`;   // the geometry and its sky light: once a session
+    let ST = OB_CACHE.get(obKey);
+    const Q = {}; for (const k of slots) Q[k] = { p: [], n: [], uv: [], ind: [], i: [] };
+    const emit = (slot, ox, oy, oz, ax, ay, az, la, bx, by, bz, lb, nx, ny, nz) => {   // a face as a grid (the light varies across it)
+      const q = Q[slot], na = Math.max(1, Math.ceil(la / SEG - 1e-6)), nb = Math.max(1, Math.ceil(lb / SEG - 1e-6)), base = q.p.length / 3, T = TILE[slot];
+      const anx = Math.abs(nx), anz = Math.abs(nz), any = Math.abs(ny);
+      for (let j = 0; j <= nb; j++) for (let i = 0; i <= na; i++) {
+        const fa = la * i / na, fb = lb * j / nb, x = ox + ax * fa + bx * fb, y = oy + ay * fa + by * fb, z = oz + az * fa + bz * fb;
+        q.p.push(x, y, z); q.n.push(nx, ny, nz);
+        if (any >= anx && any >= anz) q.uv.push(x / T, z / T); else if (anx >= anz) q.uv.push(z / T, y / T); else q.uv.push(x / T, y / T);
+        q.ind.push(indAt(x, y, z, nx, ny, nz));
+      }
+      for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) { const a = base + j * (na + 1) + i, b = a + 1, c = a + na + 1, d = c + 1; q.i.push(a, b, d, a, d, c); }
+    };
+    const inside = (x, y, z) => Math.abs(x) <= IU + 1e-3 && Math.abs(z) <= IV + 1e-3 && y >= F0 - 0.6 && y <= roof + 1e-3;
+    const cuts = [F0, F0 + dado, F1, F1 + dado];
+    const vert = (sb, ox, oz, ax, az, la, nx, nz, cx, cz) => {             // a vertical face: interior paint split at the dado on each floor
+      const inn = sb.m === 'w' && inside(cx, (sb.y0 + sb.y1) / 2, cz), ys = [sb.y0];
+      if (inn) for (const c of cuts) if (c > sb.y0 + 1e-4 && c < sb.y1 - 1e-4) ys.push(c);
+      ys.push(sb.y1);
+      for (let k = 0; k < ys.length - 1; k++) {
+        const ya = ys[k], yb = ys[k + 1], ym = (ya + yb) / 2;
+        if (inn && yb <= F0 + 1e-3) continue;                               // under the ground slab
+        if (!inn && sb.m === 'w' && yb <= 0.01 && ya < -0.4) continue;      // in the ground
+        const slot = sb.m === 's' ? 'trim' : sb.m === 'f' ? 'floor' : !inn ? 'ext' : ((ym >= F0 && ym <= F0 + dado) || (ym >= F1 && ym <= F1 + dado)) ? 'lower' : 'wall';
+        emit(slot, ox, ya, oz, ax, 0, az, la, 0, 1, 0, yb - ya, nx, 0, nz);
+      }
+    };
+    if (!ST) for (const sb of plan.S) {
+      const { x0, x1, y0, y1, z0, z1 } = sb, dx = x1 - x0, dz = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+      vert(sb, x1, z1, 0, -1, dz, 1, 0, x1, cz); vert(sb, x0, z0, 0, 1, dz, -1, 0, x0, cz);
+      vert(sb, x0, z1, 1, 0, dx, 0, 1, cx, z1); vert(sb, x1, z0, -1, 0, dx, 0, -1, cx, z0);
+      const up = sb.m === 's' ? 'trim' : sb.m === 'f' ? 'floor' : inside(cx, y1, cz) ? 'lower' : 'ext';
+      emit(up, x0, y1, z1, 1, 0, 0, dx, 0, 0, -1, dz, 0, 1, 0);
+      if (sb.m !== 'f' && y0 > -0.4) emit(sb.m === 's' ? 'trim' : !inside(cx, y0, cz) ? 'ext' : dx > 1.5 && dz > 1.5 ? 'ceil' : 'wall', x0, y0, z0, 1, 0, 0, dx, 0, 0, 1, dz, 0, -1, 0);   // ceiling tiles under the slabs and the roof
+    }
+    if (!ST) for (const x of plan.X) {                                       // the sloped handrail (light from beside it)
+      const g = new THREE.BoxGeometry(0.04, 0.045, x.len); g.rotateX(-x.ang); g.translate(x.u, x.y, x.v);
+      const P = g.attributes.position.array, Nn = g.attributes.normal.array, I = g.index.array, q = Q.trim, base = q.p.length / 3, k0 = indAt(x.u + 0.05, x.y, x.v, 1, 0, 0);
+      for (let i = 0; i < P.length; i += 3) { q.p.push(P[i], P[i + 1], P[i + 2]); q.n.push(Nn[i], Nn[i + 1], Nn[i + 2]); q.uv.push(P[i + 2] / TILE.trim, P[i + 1] / TILE.trim); q.ind.push(k0); }
+      for (const i of I) q.i.push(base + i);
+      g.dispose();
+    }
+    if (!ST) { ST = {}; OB_CACHE.set(obKey, ST); }
+    for (const k of slots) { const q = Q[k]; if (q.i.length) ST[k] = { p: new Float32Array(q.p), n: new Float32Array(q.n), uv: new THREE.Float32BufferAttribute(q.uv, 2), ind: new Float32Array(q.ind), idx: new THREE.Uint32BufferAttribute(q.i, 1), nv: q.p.length / 3 }; }
+    const sky8 = []; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, e = k & 1 ? 0.35 : 0.9; sky8.push([Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)]); }
+    const TR = OP.troffer;                                                   // the room kit's troffer (housing + glowing diffuser), when given
+    B.pads.slice(0, 2).forEach((pd, k) => {
+      const ot = B.pads[1 - k], ddx = ot.x - pd.x, ddz = ot.z - pd.z, dl = Math.hypot(ddx, ddz) || 1, ux = ddx / dl, uz = ddz / dl;
+      const th = Math.atan2(-uz, ux), c = Math.cos(th), s = Math.sin(th), by = pd.y;   // local +u -> map (c, -s): toward the other pad
+      const sL = [sun.x * c - sun.z * s, sun.y, sun.x * s + sun.z * c];
+      const sunAt = (x, y, z, nx, ny, nz) => (nx * sL[0] + ny * sL[1] + nz * sL[2] > 0 && !obHit(occ, x + nx * 0.01, y + ny * 0.01, z + nz * 0.01, sL[0], sL[1], sL[2], 80) ? 1 : 0);
+      const meshes = [];
+      const toMapGeo = (pos, nor, nv) => {
+        const wp = new Float32Array(nv * 3), wn = new Float32Array(nv * 3);
+        for (let i = 0; i < nv; i++) {
+          const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], nx = nor[i * 3], nz = nor[i * 3 + 2];
+          wp[i * 3] = pd.x + c * x + s * z; wp[i * 3 + 1] = by + y; wp[i * 3 + 2] = pd.z - s * x + c * z;
+          wn[i * 3] = c * nx + s * nz; wn[i * 3 + 1] = nor[i * 3 + 1]; wn[i * 3 + 2] = -s * nx + c * nz;
+        }
+        return [wp, wn];
+      };
+      const addMesh = (geo, mat, name) => {
+        geo.computeBoundingSphere(); geo.computeBoundingBox();
+        const m = new THREE.Mesh(geo, mat); m.name = name; m.renderOrder = -5; m.castShadow = m.receiveShadow = false; group.add(m); meshes.push(m); return m;
+      };
+      for (const sl of slots) {
+        const L = ST[sl]; if (!L) continue;
+        const [wp, wn] = toMapGeo(L.p, L.n, L.nv), ds = new Float32Array(L.nv * 2);
+        for (let i = 0; i < L.nv; i++) { ds[i * 2] = sunAt(L.p[i * 3], L.p[i * 3 + 1], L.p[i * 3 + 2], L.n[i * 3], L.n[i * 3 + 1], L.n[i * 3 + 2]); ds[i * 2 + 1] = L.ind[i]; }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(wp, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(wn, 3)); geo.setAttribute('uv', L.uv);
+        geo.setAttribute('aDs', new THREE.BufferAttribute(ds, 2)); geo.setIndex(L.idx);
+        addMesh(geo, mats[sl], `desertOutpost${k}:${sl}`);
+      }
+      if (TR && TR.housing && TR.diffuser) {                                 // the ceiling fittings (two a room), merged per material
+        const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e4 = new THREE.Euler(), v4 = new THREE.Vector3(), s4 = new THREE.Vector3(1, 1, 1);
+        for (const [src, mat, dy, rx] of [[TR.housing, TR.hMat, -0.012, 0], [TR.diffuser, TR.dMat, -0.0385, Math.PI / 2]]) {
+          const P = [], Nn = [], U2 = [], I = [];
+          for (const t of plan.troffers) {
+            const g = src.clone(); g.applyMatrix4(m4.compose(v4.set(t.u, t.y + dy, t.v), q4.setFromEuler(e4.set(rx, 0, 0)), s4));
+            const base = P.length / 3, pa = g.attributes.position.array, na = g.attributes.normal.array, ua = g.attributes.uv ? g.attributes.uv.array : null;
+            for (let i = 0; i < pa.length; i++) { P.push(pa[i]); Nn.push(na[i]); }
+            if (ua) for (let i = 0; i < ua.length; i++) U2.push(ua[i]); else for (let i = 0; i < pa.length / 3; i++) U2.push(0, 0);
+            if (g.index) for (const i of g.index.array) I.push(base + i); else for (let i = 0; i < pa.length / 3; i++) I.push(base + i);
+            g.dispose();
+          }
+          const nv = P.length / 3, [wp, wn] = toMapGeo(P, Nn, nv), geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.BufferAttribute(wp, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(wn, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(U2, 2)); geo.setIndex(I);
+          addMesh(geo, mat, `desertOutpost${k}:troffer`);
+        }
+      }
+      const St = OUTPOST.stair;
+      buildings.push({
+        k, x: pd.x, z: pd.z, y: by, theta: th, c, s, ux, uz, yaw: Math.atan2(-ux, -uz), plan, F0, F1, inU: IU, inV: IV, spot: OUTPOST, meshes, sunL: sL,
+        toLocal: (mx, mz, out) => { const du = mx - pd.x, dz = mz - pd.z; out.x = c * du - s * dz; out.y = s * du + c * dz; return out; },   // (u, v) in out.x, out.y
+        toMap: (u, v, out) => { out.x = pd.x + c * u + s * v; out.y = pd.z - s * u + c * v; return out; },
+        floorAt: (u, v, hint) => {                                       // the floor (over the pad's height) under (u, v); hint: the floor you were on
+          if (u >= St.u0 - 0.05 && u <= St.u1 + 0.05 && v >= St.v0 && v <= St.v1) return F0 + (F1 - F0) * clamp((v - St.v0) / (St.v1 - St.v0), 0, 1);
+          return hint > (F0 + F1) / 2 ? F1 : F0;
+        },
+        lightAt: (u, y, v, nx, ny, nz) => [sunAt(u, y, v, nx, ny, nz), indAt(u, y, v, nx, ny, nz)],   // a local point and normal: [sun, sky share] (aDs)
+        sunVis: (mx, my, mz) => { const du = mx - pd.x, dz = mz - pd.z; return obHit(occ, c * du - s * dz, my - by, s * du + c * dz, sL[0], sL[1], sL[2], 80) ? 0 : 1; },
+        skyVis: (mx, my, mz) => { const du = mx - pd.x, dz = mz - pd.z, u = c * du - s * dz, v = s * du + c * dz, y = my - by; let n = 0; for (const d of sky8) if (!obHit(occ, u, y, v, d[0], d[1], d[2], 60)) n++; return n / sky8.length; }
+      });
+    });
+  }
+  const keepOut = (x, z) => {                                              // inside a building (pebbles are made on the fly, not baked)
+    for (const b of buildings) { const du = x - b.x, dz = z - b.z; if (Math.abs(b.c * du - b.s * dz) < OUTPOST.OU + 0.6 && Math.abs(b.s * du + b.c * dz) < OUTPOST.OV + 0.6) return true; }
+    return false;
+  };
 
   // ---------------- per frame
   const _c = new THREE.Vector3(), _s = new THREE.Sphere(), lastFill = { t: -1, x: 1e9, z: 1e9, qx: 0, qz: 0 };
@@ -564,8 +873,8 @@ export async function createDesert(THREE, renderer, o = {}) {
     return u > v ? a + (b - a) * u + (d - b) * v : a + (c - a) * v + (d - c) * u;
   };
   function dispose() {
-    group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) { for (const k in o.material.uniforms || {}) { const v = o.material.uniforms[k].value; if (v && v.isTexture) v.dispose(); } o.material.dispose(); } });
+    group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && !(o.material.userData && o.material.userData.keep)) { for (const k in o.material.uniforms || {}) { const v = o.material.uniforms[k].value; if (v && v.isTexture) v.dispose(); } o.material.dispose(); } });
     for (const t of [tH, tAlb, tSpl, tNL, tDet, tBush, tGrass]) t.dispose();
   }
-  return { group, update, heightAt, uniforms: U, bake: B, sun, pads: B.pads, terrain, dispose, stats: () => ({ nodes: nCount, tris: nCount * G * G * 2, inst: types.map((t) => [t.name, t.mesh.count]), dec: decGeo.instanceCount }) };
+  return { group, update, heightAt, uniforms: U, bake: B, sun, pads: B.pads, buildings, terrain, dispose, stats: () => ({ nodes: nCount, tris: nCount * G * G * 2, inst: types.map((t) => [t.name, t.mesh.count]), dec: decGeo.instanceCount }) };
 }

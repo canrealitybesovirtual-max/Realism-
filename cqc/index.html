@@ -1339,6 +1339,13 @@
         <button type="button" data-tmap="desert" aria-pressed="false">Desert arena (preview)</button>
         <span id="mapNote" class="mapnote"></span>
       </div>
+      <div class="space" role="group" aria-label="Distance between the desert buildings" id="distRow" hidden>
+        <span>Distance</span>
+        <button type="button" data-tdist="150" aria-pressed="false">150 m</button>
+        <button type="button" data-tdist="300" aria-pressed="false">300 m</button>
+        <button type="button" data-tdist="500" aria-pressed="true">500 m</button>
+        <button type="button" data-tdist="800" aria-pressed="false">800 m</button>
+      </div>
       <div class="space" role="group" aria-label="Host or join" id="mpRoleRow" hidden>
         <span>Find a game</span>
         <button type="button" data-trole="quick" aria-pressed="true">Quick match</button>
@@ -10296,6 +10303,7 @@ function rebuildWalk() {
       bot: b.bot !== undefined ? r.origin.y + b.bot : r.origin.y, lvTop: b.lvTop !== undefined ? r.origin.y + b.lvTop : undefined });   // step 83: level-bound boxes (U-turn stairwells); step 89: a plain room's boxes start at its floor; a stairwell's too (nothing of it is under its lowest floor: two U wells in a row put a well right over a safe room, whose walls then walled the room below)
   }
   for (const dr of doors) colliders.push(dr.walk);
+  if (DESERT.active) { colliders.length = 0; if (DESERT.walk) for (const w of DESERT.walk) colliders.push(w); }   // DESERT ARENA: only your building's walls out there
 }
 
 function headRoom() {
@@ -56580,57 +56588,103 @@ async function tpreVrFits() {                                        // headset:
     await new Promise((r) => setTimeout(r, 200));
   }
 }
-/* DESERT ARENA (?desert=off; map choice on the title, cqc.map.v1 or ?map=desert). Phase 1: the outdoor map only.
+/* DESERT ARENA (?desert=off; map choice on the title, cqc.map.v1 or ?map=desert).
  * Its own module (maps/desert/desert.js) and bake worker, imported only when the map is chosen, while the title waits:
- * the worker bakes (cached in IndexedDB after the first time), then the map is built, added to the scene (hidden), a sun
- * and a sky light are added (intensity 0 until you are there) and the scene is compiled again for them (tpreFinal), so
- * nothing compiles in play. At Start you are put on the first building pad; the CQC rooms are hidden and left as they are.
- * The ground: the bake's heights (heightAt) for your feet, a Rapier heightfield for rounds / props, the big boulders as
- * balls. Scopes and the 2x re-select the terrain's detail for their own view. A table with the five locker guns stands by
- * the pad (the buildings with their guns come in phase 2). Placed 3 km under the CQC rooms. */
+ * the worker bakes (cached in IndexedDB, the last few distances), then the map is built, added to the scene (hidden), a sun
+ * and a sky light are added once (intensity 0 until you are there) and the scene is compiled again (tpreFinal), so nothing
+ * compiles in play. The CQC rooms are hidden and left as they are. Placed 3 km under the CQC rooms.
+ * Phase 2: two outposts, one on each building pad, DESERT.dist apart (title row Distance 150 / 300 / 500 / 800 m,
+ * cqc.desertDist.v1, ?ddist=), fronts toward each other, a sight corridor between their upper floors cut into the ground by
+ * the bake. Built from the CQC rooms' own materials (safe room wall paint and lower band, its floor finish, ceiling tiles,
+ * troffers, pressed-steel trim; outside the column concrete), each a copy that reads the outpost's baked sun / sky (dsMat),
+ * so the sun never shines through a wall. You are always inside your building (DESERT.side 0 / 1): walk boxes per floor
+ * (windows only to their sill), your head kept inside its walls, floors and the stair from the building's own plan.
+ * Rounds: Rapier cuboids for every wall, slab and step; the boulders near the corridor as balls; the heightfield. */
+const DESERT_DISTS = [150, 300, 500, 800];
+const DESERT_CORR = { eye: 5.2, margin: 2.4, w: 12, fade: 30 };   // the bake's sight corridor between the upper floors
+function desertDistNorm(d) { d = +d; if (!isFinite(d)) return 500; let b = DESERT_DISTS[0]; for (const o of DESERT_DISTS) if (Math.abs(o - d) < Math.abs(b - d)) b = o; return b; }
+function desertDistInit() {
+  try { const q = new URLSearchParams(location.search).get('ddist'); if (q) return desertDistNorm(q); const s = localStorage.getItem('cqc.desertDist.v1'); if (s) return desertDistNorm(s); } catch (e) { /* the default */ }
+  return 500;
+}
 const DESERT = { on: !/[?&]desert=off\b/.test(QS), D: null, loading: null, ready: false, active: false, want: false, pos: new THREE.Vector3(0, -3000, 0),
-  sun: null, hemi: null, env: null, body: null, table: null, err: null, step: '', mainCam: null };
+  sun: null, hemi: null, env: null, body: null, err: null, step: '', mainCam: null,
+  dist: desertDistInit(), side: 0, inB: 0, walk: null, tables: [], colH: [], loadDist: 0, swap: null };
 function desertWanted() {
   if (!DESERT.on) return false;
   try { const m = new URLSearchParams(location.search).get('map'); if (m) return m === 'desert'; return localStorage.getItem('cqc.map.v1') === 'desert'; } catch (e) { return false; }
 }
 function desertSay(t) { DESERT.step = t; const el = document.getElementById('mapNote'); if (el) el.textContent = t; }
+function desertPads(d) { const P = (x) => ({ x, z: 0, r: 22, hx: 16, hz: 12, blend: 35 }); return [P(-d / 2), P(d / 2)]; }
+// a room material for the outposts: a copy with the original's own hooks, then the outpost's baked light on it
+// (aDs.x: the sun seen from the vertex, on the direct light; aDs.y: its share of the sky / ground, on the indirect light)
+const DS_MAT = new Map();
+function dsMat(src) {
+  if (!src) return null;
+  let m = DS_MAT.get(src); if (m) return m;
+  m = src.clone(); m.userData = Object.assign({}, src.userData, { keep: true });
+  const ob = src.onBeforeCompile, own = ob && ob !== THREE.Material.prototype.onBeforeCompile ? ob : null;
+  const ck = src.customProgramCacheKey, ownK = ck && ck !== THREE.Material.prototype.customProgramCacheKey ? ck : null;
+  m.onBeforeCompile = function (sh, r) {
+    if (own) own.call(this, sh, r);
+    sh.vertexShader = 'attribute vec2 aDs;\nvarying vec2 vDs;\n' + sh.vertexShader.replace('void main() {', 'void main() {\n  vDs = aDs;');
+    sh.fragmentShader = 'varying vec2 vDs;\n' + sh.fragmentShader.replace('vec3 totalDiffuse =',
+      'reflectedLight.directDiffuse *= vDs.x; reflectedLight.directSpecular *= vDs.x; reflectedLight.indirectDiffuse *= vDs.y; reflectedLight.indirectSpecular *= vDs.y;\n' +
+      '  #ifdef USE_CLEARCOAT\n  clearcoatSpecularDirect *= vDs.x; clearcoatSpecularIndirect *= vDs.y;\n  #endif\n' +
+      '  #ifdef USE_SHEEN\n  sheenSpecularDirect *= vDs.x; sheenSpecularIndirect *= vDs.y;\n  #endif\n  vec3 totalDiffuse =');
+  };
+  m.customProgramCacheKey = function () { return (ownK ? ownK.call(this) : own ? own.toString() : '') + '|ds1'; };
+  DS_MAT.set(src, m);
+  return m;
+}
+function desertDiffMat() {                                          // the troffer's glowing diffuser (no light: the light count stays fixed)
+  if (!DESERT.diffMat) {
+    DESERT.diffMat = new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.3, metalness: 0, emissive: new THREE.Color(CONFIG.look.troffer), emissiveIntensity: CONFIG.light.panelEmissive });
+    DESERT.diffMat.userData.keep = true;
+  }
+  return DESERT.diffMat;
+}
+function desertOutpostOpts() {                                     // the safe room's look (wall paint, lower band, floor), the kit's ceiling, concrete, steel, troffer
+  const M = KIT.mat, G = KIT.geo, pt = (GEN.paint && GEN.paint.safe) || {};
+  if (!M || !M.ceil || !M.door) return {};                          // the kit is not there yet: the module's plain fallback
+  if (M.housing) M.housing.userData.keep = true;
+  return {
+    mats: { wall: dsMat(pt.upper || M.wall), lower: dsMat(pt.lower || M.wall), floor: dsMat((GEN.floors && GEN.floors.safe) || M.floor), ceil: dsMat(M.ceil), ext: dsMat(M.concreteCol || M.wall), trim: dsMat(M.door) },
+    tile: { wall: CONFIG.tile.wall, lower: CONFIG.tile.wall, floor: CONFIG.tile.floor, ceil: CONFIG.tile.ceiling, ext: CONFIG.tile.wall, trim: CONFIG.tile.prop },
+    dado: CONFIG.gen.dado, door: CONFIG.door,
+    troffer: G && G.housing && G.diffuser && M.housing ? { housing: G.housing, hMat: M.housing, diffuser: G.diffuser, dMat: desertDiffMat() } : null
+  };
+}
 function desertLoad() {
   if (!DESERT.on) return Promise.resolve(null);
   if (DESERT.loading) return DESERT.loading;
   desertSay('Desert: preparing the map…');
+  const dist = DESERT.loadDist = DESERT.dist;
   DESERT.loading = (async () => {
     try {
       const mod = await import('./maps/desert/desert.js');
-      const D = await mod.createDesert(THREE, renderer, { lowMem: LITE.on || LOWMEM.on, headset: IS_HEADSET, msaa: !LITE.on, onStep: (st) => desertSay(st === 'cached' ? 'Desert: map ready (from the cache)' : 'Desert: baking the map (first time, ~10 s)…') });
+      const D = await mod.createDesert(THREE, renderer, { lowMem: LITE.on || LOWMEM.on, headset: IS_HEADSET, msaa: !LITE.on, pads: desertPads(dist), corridor: DESERT_CORR,
+        outpost: desertOutpostOpts(), onStep: (st) => desertSay(st === 'cached' ? 'Desert: map ready (from the cache)' : 'Desert: baking the map (first time for this distance, ~10 s)…') });
       DESERT.D = D;
       D.group.position.copy(DESERT.pos); D.group.visible = false; scene.add(D.group); D.group.updateMatrixWorld(true);
-      // the sun and the sky for everything else (hands, guns, bodies): matched to the map's own lighting (its shaders divide by nothing, three's Lambert by pi)
+      // the sun and the sky for everything else (hands, guns, bodies), made once (a light added later would recompile every program)
       const U = D.uniforms;
-      DESERT.sun = new THREE.DirectionalLight(U.uSunCol.value.clone().multiplyScalar(1 / U.uSunCol.value.r), 0);
-      DESERT.sun.position.copy(D.sun).multiplyScalar(200).add(DESERT.pos); DESERT.sun.target.position.copy(DESERT.pos);
-      DESERT.hemi = new THREE.HemisphereLight(U.uSkyCol.value.clone(), U.uGndCol.value.clone(), 0);
-      scene.add(DESERT.sun, DESERT.sun.target, DESERT.hemi);
-      // reflections: the map's sky, once
-      try {
-        const sk = D.group.getObjectByName('desertSky'), S = new THREE.Scene(), m = new THREE.Mesh(sk.geometry, sk.material);
-        S.add(m); DESERT.env = pmrem.fromScene(S, 0, 0.1, 100).texture;
-      } catch (e) { DESERT.env = null; }
-      // physics: the heightfield (Rapier: rows along z, columns along x, column-major) and the big boulders
-      const B = D.bake, N = B.N, n1 = N - 1, Hc = new Float32Array(N * N);
-      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) Hc[j + i * N] = B.H[j * N + i];
-      DESERT.body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(DESERT.pos.x, DESERT.pos.y, DESERT.pos.z));
-      const hc = world.createCollider(RAPIER.ColliderDesc.heightfield(n1, n1, Hc, { x: B.SIZE, y: 1, z: B.SIZE }).setFriction(0.8).setCollisionGroups(COLL.static), DESERT.body);
-      colliderInfo.set(hc.handle, { room: null, kind: 'concrete', desert: true });
-      DESERT.hf = hc;
-      const R = B.rocks;
-      for (let i = 0; i < R.length; i += 8) {
-        const sc = R[i + 3]; if (sc < 0.7) continue;
-        const c = world.createCollider(RAPIER.ColliderDesc.ball(sc * 0.78).setTranslation(R[i], R[i + 1] + sc * 0.05, R[i + 2]).setFriction(0.8).setCollisionGroups(COLL.static), DESERT.body);
-        colliderInfo.set(c.handle, { room: null, kind: 'concrete', desert: true });
+      if (!DESERT.sun) {
+        DESERT.sun = new THREE.DirectionalLight(U.uSunCol.value.clone().multiplyScalar(1 / U.uSunCol.value.r), 0);
+        DESERT.hemi = new THREE.HemisphereLight(U.uSkyCol.value.clone(), U.uGndCol.value.clone(), 0);
+        scene.add(DESERT.sun, DESERT.sun.target, DESERT.hemi);
       }
+      DESERT.sun.position.copy(D.sun).multiplyScalar(200).add(DESERT.pos); DESERT.sun.target.position.copy(DESERT.pos); DESERT.sun.target.updateMatrixWorld(true);
+      if (!DESERT.env) {                                            // reflections: the map's sky, once
+        try {
+          const sk = D.group.getObjectByName('desertSky'), S = new THREE.Scene(), m = new THREE.Mesh(sk.geometry, sk.material);
+          S.add(m); DESERT.env = pmrem.fromScene(S, 0, 0.1, 100).texture;
+        } catch (e) { DESERT.env = null; }
+      }
+      desertPhysics(D);
+      desertTables(D);
       DESERT.ready = true;
-      desertSay('Desert arena ready');
+      desertSay(`Desert arena ready · ${dist} m between the buildings`);
       if (!gameStarted) { D.group.visible = true; try { await tpreFinal(); } catch (e) { /* compiles when shown */ } finally { if (!DESERT.active) D.group.visible = false; } }   // the new lights: every program again, now (the map's own too: a hidden group is not compiled)
       else { const v = D.group.visible; D.group.visible = true; try { if (renderer.extensions.has('KHR_parallel_shader_compile')) renderer.compileAsync(D.group, camera, scene).catch(() => {}); } catch (e) { /* when shown */ } finally { D.group.visible = v; } }
       return D;
@@ -56638,12 +56692,99 @@ function desertLoad() {
   })();
   return DESERT.loading;
 }
+// physics: the heightfield, the boulders near the corridor, every wall / slab / step of both buildings; walk boxes for you
+function desertWalkBox(b, u, v, hu, hv, bot, top, lvTop) {
+  const Y = DESERT.pos.y + b.y;
+  return { x: DESERT.pos.x + b.x + b.c * u + b.s * v, z: DESERT.pos.z + b.z - b.s * u + b.c * v, c: b.c, s: b.s, hx: hu, hz: hv, top: Y + top, bot: Y + bot, lvTop: lvTop !== undefined ? Y + lvTop : undefined };
+}
+function desertCollider(desc, kind) { const c = world.createCollider(desc.setCollisionGroups(COLL.static), DESERT.body); colliderInfo.set(c.handle, { room: null, kind, desert: true }); DESERT.colH.push(c.handle); return c; }
+function desertPhysics(D) {
+  const B = D.bake, N = B.N, n1 = N - 1, Hc = new Float32Array(N * N);   // Rapier: rows along z, columns along x, column-major
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) Hc[j + i * N] = B.H[j * N + i];
+  DESERT.body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(DESERT.pos.x, DESERT.pos.y, DESERT.pos.z));
+  DESERT.hf = desertCollider(RAPIER.ColliderDesc.heightfield(n1, n1, Hc, { x: B.SIZE, y: 1, z: B.SIZE }).setFriction(0.8), 'concrete');
+  const p0 = D.pads[0] || { x: 0, z: 0 }, p1 = D.pads[1] || p0, sx = p1.x - p0.x, sz = p1.z - p0.z, sl = Math.max(1e-6, sx * sx + sz * sz);
+  const R = B.rocks;
+  for (let i = 0; i < R.length; i += 8) {                            // only the boulders within 60 m of the line between the buildings (rounds)
+    const sc = R[i + 3]; if (sc < 0.7) continue;
+    const t = clamp(((R[i] - p0.x) * sx + (R[i + 2] - p0.z) * sz) / sl, 0, 1), dx = p0.x + sx * t - R[i], dz = p0.z + sz * t - R[i + 2];
+    if (dx * dx + dz * dz > 3600) continue;
+    desertCollider(RAPIER.ColliderDesc.ball(sc * 0.78).setTranslation(R[i], R[i + 1] + sc * 0.05, R[i + 2]).setFriction(0.8), 'concrete');
+  }
+  DESERT.walk = [];
+  for (const b of D.buildings || []) {
+    const q = { x: 0, y: Math.sin(b.theta / 2), z: 0, w: Math.cos(b.theta / 2) };
+    for (const s of b.plan.S) {
+      if (!s.col) continue;
+      const cx = (s.x0 + s.x1) / 2, cy = (s.y0 + s.y1) / 2, cz = (s.z0 + s.z1) / 2;
+      desertCollider(RAPIER.ColliderDesc.cuboid((s.x1 - s.x0) / 2, (s.y1 - s.y0) / 2, (s.z1 - s.z0) / 2).setTranslation(b.x + b.c * cx + b.s * cz, b.y + cy, b.z - b.s * cx + b.c * cz).setRotation(q).setFriction(0.7), s.m === 's' ? 'metal' : 'concrete');
+    }
+    for (const w of b.plan.W) DESERT.walk.push(desertWalkBox(b, w.u, w.v, w.hu, w.hv, w.bot, w.top, w.lvTop));
+  }
+}
+// a field table in each building's front room (the kit's smoked oak and pressed steel, the outpost's light baked on them)
+function desertTables(D) {
+  DESERT.tables = [];
+  const M = KIT.mat, wood = dsMat(M.tableWood || M.wood), steel = dsMat(M.door);
+  if (!wood || !steel) return;
+  for (const b of D.buildings || []) {
+    const T = b.spot.table, F0 = b.F0, mk = (parts, mat) => {
+      const g = mergeGeometries(parts); parts.forEach((p) => p.dispose());
+      const pos = g.attributes.position, nor = g.attributes.normal, n = pos.count, ds = new Float32Array(n * 2), col = new Float32Array(n * 3).fill(1);
+      for (let i = 0; i < n; i++) {
+        const u = pos.getX(i), y = pos.getY(i), v = pos.getZ(i), L = b.lightAt(u, y, v, nor.getX(i), nor.getY(i), nor.getZ(i));
+        ds[i * 2] = L[0]; ds[i * 2 + 1] = L[1];
+        pos.setXYZ(i, b.x + b.c * u + b.s * v, b.y + y, b.z - b.s * u + b.c * v);
+        const nx = nor.getX(i), nz = nor.getZ(i); nor.setXYZ(i, b.c * nx + b.s * nz, nor.getY(i), -b.s * nx + b.c * nz);
+      }
+      g.setAttribute('aDs', new THREE.BufferAttribute(ds, 2)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      g.computeBoundingSphere(); g.computeBoundingBox();
+      const m = new THREE.Mesh(g, mat); m.renderOrder = -5; m.castShadow = m.receiveShadow = false; m.name = `desertTable${b.k}`; D.group.add(m);
+    };
+    const top = new THREE.BoxGeometry(T.hu * 2, 0.05, T.hv * 2); top.translate(T.u, F0 + 0.86, T.v); scaleUV(top, 1.6, 1.6);
+    const legs = []; for (const du of [-T.hu + 0.07, T.hu - 0.07]) for (const dv of [-T.hv + 0.1, T.hv - 0.1]) legs.push(new THREE.BoxGeometry(0.05, 0.835, 0.05).translate(T.u + du, F0 + 0.4175, T.v + dv));
+    mk([top], wood); mk(legs, steel);
+    const tu = T.u, tv = T.v;
+    desertCollider(RAPIER.ColliderDesc.cuboid(T.hu, 0.025, T.hv).setTranslation(b.x + b.c * tu + b.s * tv, b.y + F0 + 0.86, b.z - b.s * tu + b.c * tv).setRotation({ x: 0, y: Math.sin(b.theta / 2), z: 0, w: Math.cos(b.theta / 2) }), 'wood');
+    if (DESERT.walk) DESERT.walk.push(desertWalkBox(b, tu, tv, T.hu + 0.04, T.hv + 0.04, F0, F0 + 0.9));
+    DESERT.tables.push(b.k);
+  }
+}
+// leave the map (a distance change, or the title going back to the CQC loop): the lights stay (the light count is fixed)
+function desertDrop() {
+  const D = DESERT.D;
+  DESERT.D = null; DESERT.loading = null; DESERT.ready = false; DESERT.walk = null; DESERT.tables = [];
+  if (DESERT.body) { try { world.removeRigidBody(DESERT.body); } catch (e) { /* gone */ } DESERT.body = null; }
+  for (const h of DESERT.colH) colliderInfo.delete(h);
+  DESERT.colH.length = 0;
+  if (D) { scene.remove(D.group); try { D.dispose(); } catch (e) { /* gone */ } }
+  if (DESERT.active) rebuildWalk();
+}
 function desertUnload() {                                           // the title: back to the CQC loop before Start
   if (gameStarted || !DESERT.D) return;
-  scene.remove(DESERT.D.group, DESERT.sun, DESERT.sun.target, DESERT.hemi);
-  if (DESERT.body) { try { world.removeRigidBody(DESERT.body); } catch (e) { /* gone */ } }
-  try { DESERT.D.dispose(); } catch (e) { /* gone */ }
-  DESERT.D = null; DESERT.loading = null; DESERT.ready = false; DESERT.body = null;
+  desertDrop();
+  if (DESERT.sun) { scene.remove(DESERT.sun, DESERT.sun.target, DESERT.hemi); DESERT.sun = DESERT.hemi = null; }
+}
+// the distance between the two buildings (m): the map is baked again for it (cached) and rebuilt; resolves when it is ready again.
+// Before Start, or between matches: you are put back in your building (DESERT.side) when it was already up.
+function desertSetDist(d) {
+  d = desertDistNorm(d);
+  try { localStorage.setItem('cqc.desertDist.v1', String(d)); } catch (e) { /* this visit only */ }
+  DESERT.dist = d; desertDistUi();
+  if (!DESERT.D && !DESERT.loading) return (DESERT.want || desertWanted()) ? desertLoad() : Promise.resolve(null);
+  DESERT.swap = (DESERT.swap || Promise.resolve()).then(() => desertSwapTo(d)).catch((e) => { console.warn('[desert] distance change failed', e); return null; });
+  return DESERT.swap.then(desertSwapTail);
+}
+async function desertSwapTail() { let t; do { t = DESERT.swap; await t; } while (t !== DESERT.swap); return DESERT.D; }
+async function desertSwapTo(d) {
+  if (DESERT.loading) { try { await DESERT.loading; } catch (e) { /* the reload below */ } }
+  if (DESERT.dist !== d) return null;                               // another distance chosen meanwhile: its own job loads it
+  if (DESERT.D && DESERT.loadDist === d) return DESERT.D;
+  const was = DESERT.active;
+  desertDrop();
+  const D = await desertLoad();
+  if (D && was && DESERT.active) { D.group.visible = true; rebuildWalk(); desertTable(); desertSpawn(DESERT.side); }
+  return D;
 }
 function desertTick() {                                             // from tick: enter once ready, then the terrain's view
   if (!DESERT.want) return;
@@ -56658,9 +56799,10 @@ function desertEnter() {
   if (DESERT.env) { scene.environment = DESERT.env; scene.environmentIntensity = 0.55; }
   camera.far = 13000; camera.updateProjectionMatrix();
   desertHideRooms();
+  rebuildWalk();
   desertTable();
-  desertSpawn();
-  if (!renderer.xr.isPresenting) toast('Desert arena: walk the map. The buildings and 1v1 come next');
+  desertSpawn(DESERT.side);
+  if (!renderer.xr.isPresenting) toast(`Desert arena: the other building is ${DESERT.dist} m out. Shoot from the windows`);
   else vrNote('Desert arena');
 }
 function desertHideRooms() {
@@ -56668,12 +56810,21 @@ function desertHideRooms() {
   if (typeof doors !== 'undefined') for (const d of doors) if (d && d.group && d.group.visible) d.group.visible = false;
 }
 function desertPad(k) { const P = DESERT.D.pads[k] || { x: 0, z: 0 }; return P; }
-function desertSpawn() {
-  const D = DESERT.D, A = desertPad(0), Bp = desertPad(1), dx = Bp.x - A.x, dz = Bp.z - A.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L;
-  const sx = A.x - ux * 1.2, sz = A.z - uz * 1.2, yaw = Math.atan2(-ux, -uz);   // facing the other pad (yaw 0 = -z)
+function desertBld(side) { const bs = DESERT.D && DESERT.D.buildings; return bs && bs.length ? bs[side === 1 ? 1 : 0] || bs[0] : null; }
+const _dsM = new THREE.Vector2(), _dsL = new THREE.Vector2();
+// you, inside building `side`, in its front room behind the table, facing the other building
+function desertSpawn(side = DESERT.side) {
+  const D = DESERT.D; if (!D) return;
+  const b = desertBld(side);
+  let sx, sz, yaw, fy;
+  if (b) { DESERT.inB = b.k; b.toMap(b.spot.spawn.u, b.spot.spawn.v, _dsM); sx = _dsM.x; sz = _dsM.y; yaw = b.yaw; fy = b.y + b.F0; }
+  else {
+    const A = desertPad(side === 1 ? 1 : 0), Bp = desertPad(side === 1 ? 0 : 1), dx = Bp.x - A.x, dz = Bp.z - A.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L;
+    sx = A.x - ux * 1.2; sz = A.z - uz * 1.2; yaw = Math.atan2(-ux, -uz); fy = D.heightAt(sx, sz);
+  }
   for (const h of [deskHand, ...vrHands]) if (h && h.prop && !gunOf(h)) release(h, new THREE.Vector3());
   stance.crouchOn = false; xrState.crouchOn = false; xrState.crouchCur = 0;
-  level.floor = DESERT.pos.y + D.heightAt(sx, sz); level.flat = true;
+  level.floor = DESERT.pos.y + fy; level.flat = true;
   applyHeight(); rig.updateMatrixWorld(true);
   if (renderer.xr.isPresenting) rotateRigAroundHead(yaw - yawOf(camera)); else { look.yaw = yaw; look.pitch = 0; applyLook(); }
   rig.updateMatrixWorld(true); headWorld(_pr.h);
@@ -56681,60 +56832,71 @@ function desertSpawn() {
   _vel.set(0, 0, 0); playerState.hasPrev = false;
 }
 function desertRespawn() {
-  desertSpawn(); desertTable();
+  desertSpawn(DESERT.side); desertTable();
   playerState.dead = false; playerState.hp = CONFIG.enemy.playerHealth; playerState.hurt = 0; xrState.crouchOn = false;
   hpUi(); loopPlayerDown();
 }
-// Phase 1: a field table by the pad with the five locker guns on it (kinematic, like the locker), to try the map
+// the five locker guns, on the table of your building (DESERT.side; kinematic, like the locker). Fresh guns of the map's own
+// (the locker's stay in the CQC safe room); a gun you carry is left with you
 const _dsQ = new THREE.Quaternion(), _dsE = new THREE.Euler(), _dsV = new THREE.Vector3();
 function desertTable() {
-  const D = DESERT.D, A = desertPad(0), Bp = desertPad(1), dx = Bp.x - A.x, dz = Bp.z - A.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L;
-  const tx = A.x + ux * 0.4, tz = A.z + uz * 0.4, ty = D.heightAt(tx, tz), yaw = Math.atan2(-ux, -uz);
-  if (!DESERT.table) {
-    const g = new THREE.Group(), wood = new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.85 }), steel = new THREE.MeshStandardMaterial({ color: 0x3a3c3e, roughness: 0.6, metalness: 0.7 });
-    const top = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.05, 0.75), wood); top.position.y = 0.86; g.add(top);
-    const legs = []; for (const sx of [-0.85, 0.85]) for (const sz of [-0.3, 0.3]) legs.push(new THREE.BoxGeometry(0.05, 0.86, 0.05).translate(sx, 0.43, sz));
-    g.add(new THREE.Mesh(mergeGeometries(legs), steel));             // the four legs: one draw
-    g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
-    DESERT.table = g; scene.add(g);
-    const c = world.createCollider(RAPIER.ColliderDesc.cuboid(0.95, 0.025, 0.375).setTranslation(0, 0.86, 0).setCollisionGroups(COLL.static), DESERT.body);
-    colliderInfo.set(c.handle, { room: null, kind: 'wood', desert: true }); DESERT.tableC = c;
-  }
-  const T = DESERT.table; T.position.set(DESERT.pos.x + tx, DESERT.pos.y + ty, DESERT.pos.z + tz); T.rotation.set(0, yaw, 0); T.updateMatrixWorld(true);   // long side across your view
-  DESERT.tableC.setTranslation({ x: tx, y: ty + 0.86, z: tz }); DESERT.tableC.setRotation(_dsQ.setFromEuler(_dsE.set(0, yaw, 0)));
+  const D = DESERT.D; if (!D) return;
+  const b = desertBld(DESERT.side); if (!b) return;
+  const T = b.spot.table, yaw = b.yaw;
   const types = ['awp', 'm4a1s', 'akmn', 'g17', 'm1911'], G = DESERT.guns || (DESERT.guns = {});
-  types.forEach((t, k) => {                                          // the map's own guns (the locker's stay in the CQC safe room)
+  types.forEach((t, k) => {
     let q = G[t];
     if (q && (q.removing || !q.inWorld)) q = G[t] = null;
     if (q && ((q.holders && q.holders.length) || q.item.slot || q.item.slung)) return;   // carried: leave it with you
     if (!q) { try { q = G[t] = createGun(t); } catch (e) { console.warn('[desert] gun', t, e); return; } }
-    const along = -0.72 + k * 0.36;                                  // across the table top, muzzles toward the other pad
-    _dsV.set(Math.cos(yaw) * along, 0, -Math.sin(yaw) * along);
-    const P = new THREE.Vector3(DESERT.pos.x + tx + _dsV.x, DESERT.pos.y + ty + 0.92, DESERT.pos.z + tz + _dsV.z);
-    itemToWorld(q, P, _dsQ.setFromEuler(_dsE.set(0, yaw, Math.PI / 2, 'YXZ')));
+    b.toMap(T.u, T.v - 0.72 + k * 0.36, _dsM);                       // across the table top, muzzles toward the other building
+    _dsV.set(DESERT.pos.x + _dsM.x, DESERT.pos.y + b.y + b.F0 + 0.92, DESERT.pos.z + _dsM.y);
+    itemToWorld(q, _dsV, _dsQ.setFromEuler(_dsE.set(0, yaw, Math.PI / 2, 'YXZ')));
     setKinematic(q);
   });
 }
-function desertFloor() {                                            // your feet on the map (updateFloor's job outside the rooms)
+// your feet: the floor of your building under your head (the stair from its plan), and your head kept inside its walls
+// (the walk boxes stop you walking out; this stops a real step in the headset). The terrain only with no building.
+function desertFloor() {
+  const D = DESERT.D; if (!D) return;
   headWorld(_fl);
-  let lx = _fl.x - DESERT.pos.x, lz = _fl.z - DESERT.pos.z;
-  const lim = 990;                                                  // the arena's edge: the hills (no walking out over the bake)
-  if (Math.abs(lx) > lim || Math.abs(lz) > lim) { rig.position.x -= lx - clamp(lx, -lim, lim); rig.position.z -= lz - clamp(lz, -lim, lim); lx = clamp(lx, -lim, lim); lz = clamp(lz, -lim, lim); rig.updateMatrixWorld(true); }
-  const y = DESERT.pos.y + DESERT.D.heightAt(lx, lz);
+  const mx = _fl.x - DESERT.pos.x, mz = _fl.z - DESERT.pos.z, b = desertBld(DESERT.inB);
+  let y;
+  if (b) {
+    b.toLocal(mx, mz, _dsL);
+    const r = CONFIG.player.radius, lu = b.inU - r, lv = b.inV - r, u = clamp(_dsL.x, -lu, lu), v = clamp(_dsL.y, -lv, lv);
+    if (u !== _dsL.x || v !== _dsL.y) { b.toMap(u, v, _dsM); rig.position.x += _dsM.x - mx; rig.position.z += _dsM.y - mz; rig.updateMatrixWorld(true); }
+    y = DESERT.pos.y + b.y + b.floorAt(u, v, level.floor - DESERT.pos.y - b.y);
+  } else {
+    const lim = 990;                                                 // no building: the arena's edge (the hills)
+    let lx = mx, lz = mz;
+    if (Math.abs(lx) > lim || Math.abs(lz) > lim) { rig.position.x -= lx - clamp(lx, -lim, lim); rig.position.z -= lz - clamp(lz, -lim, lim); lx = clamp(lx, -lim, lim); lz = clamp(lz, -lim, lim); rig.updateMatrixWorld(true); }
+    y = DESERT.pos.y + D.heightAt(lx, lz);
+  }
   level.flat = true;
   if (Math.abs(y - level.floor) > 1e-5) { level.floor = y; applyHeight(); rig.updateMatrixWorld(true); }
 }
-// the map's choice on the title (and a load as soon as it is picked)
+// the map's choice on the title (and a load as soon as it is picked), the distance row under it
+function desertDistUi() {
+  const row = document.getElementById('distRow'); if (!row) return;
+  for (const b of row.querySelectorAll('[data-tdist]')) b.setAttribute('aria-pressed', String(+b.dataset.tdist === DESERT.dist));
+}
 function desertMapUi() {
-  const row = document.getElementById('mapRow'); if (!row) return;
-  if (!DESERT.on) { row.hidden = true; return; }
+  const row = document.getElementById('mapRow'), drow = document.getElementById('distRow'); if (!row) return;
+  if (!DESERT.on) { row.hidden = true; if (drow) drow.hidden = true; return; }
   const set = (m) => {
     try { localStorage.setItem('cqc.map.v1', m); } catch (e) { /* this visit only */ }
     for (const b of row.querySelectorAll('[data-tmap]')) b.setAttribute('aria-pressed', String(b.dataset.tmap === m));
+    if (drow) drow.hidden = m !== 'desert';
     if (m === 'desert') desertLoad(); else { desertUnload(); desertSay(''); }
   };
   const cur = desertWanted() ? 'desert' : 'cqc';
   for (const b of row.querySelectorAll('[data-tmap]')) { b.setAttribute('aria-pressed', String(b.dataset.tmap === cur)); b.addEventListener('click', () => set(b.dataset.tmap)); }
+  if (drow) {
+    drow.hidden = cur !== 'desert';
+    for (const b of drow.querySelectorAll('[data-tdist]')) b.addEventListener('click', () => { if (!gameStarted || !DESERT.active) desertSetDist(+b.dataset.tdist); });
+    desertDistUi();
+  }
 }
 function startGame(mode) {
   if (gameStarted) return;
@@ -60207,6 +60369,7 @@ if (/[?&]dev\b/.test(QS)) window.__cqcDev = { DESERT, desertLoad, desertSpawn, T
     writeBones(h); h.root.matrix.compose(P, Q, one); h.root.matrixWorldNeedsUpdate = true; h.root.visible = true; h.root.updateMatrixWorld(true);
     return !!h.gcLim;
   } };
+if (window.__cqcDev) Object.assign(window.__cqcDev, { desertSetDist, desertRespawn, desertTable, desertFloor, desertBld, desertDrop, DESERT_DISTS, dsMat });   // DESERT ARENA buildings
 if (window.__cqcDev) Object.assign(window.__cqcDev, { SBL, sbAt, sbFlat, sbPool, sbSpill, fxFloorY, updateBloodPools, stairFloor });   // STAIR BLOOD
 if (window.__cqcDev) Object.assign(window.__cqcDev, { bodyPre, bodyArms, rigTick, comfort, VIEW_FIT, viewFitStep, fovFor, TERM, termDraw, updateDeskGunInput });   // body position / field of view checks
 if (window.__cqcDev) Object.assign(window.__cqcDev, { G17M, G17L, g17MagKit, g17MagModel, g17MagRounds, g17RoundY, g17RoundZ, g17StockLight, SUP_TIP, supTip, wbSupSnap, wbMakeAtt, wbFreeze, createMag, updateMagVisual, seatMag, LIGHT_LENS, LIGHT_BUTTONS, LASER_SW, nearLightSwitch, updateLightMount, emittingGun, gunSwitch, EXTG });   // step 98

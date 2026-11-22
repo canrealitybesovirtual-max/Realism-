@@ -153,6 +153,22 @@ export function bake(P) {
       if (t > 0) { H[k] = mix(H[k], ph + 0.15 * n2(x / 9, z / 9), t); mPad[k] = Math.max(mPad[k], t); mRock[k] *= 1 - t; mWash[k] *= 1 - t; }
     }
   }
+  // ------------------------------------------------ the sight corridor (phase 2): the two buildings must see each other from their upper floors, so
+  // between pads 0 and 1 the ground is lowered (never raised) wherever it stands above the line between the two upper-floor eyes less `margin`:
+  // full within w of the line, faded out over `fade` beyond (a cut through a dune or a ridge, a gentle valley through the flats)
+  if (P.corridor && pads.length >= 2) {
+    const Cr = P.corridor, a = pads[0], b = pads[1], eye = Cr.eye || 5.2, mar = Cr.margin || 2, w = Cr.w || 12, fd = Cr.fade || 30;
+    const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, ya = a.y + eye, yb = b.y + eye, R = w + fd;
+    const i0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - R + H0) / C)), i1 = Math.min(N - 1, Math.ceil((Math.max(a.x, b.x) + R + H0) / C));
+    const j0 = Math.max(0, Math.floor((Math.min(a.z, b.z) - R + H0) / C)), j1 = Math.min(N - 1, Math.ceil((Math.max(a.z, b.z) + R + H0) / C));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = i * C - H0, z = j * C - H0, t = ((x - a.x) * ux + (z - a.z) * uz) / L;
+      if (t < 0 || t > 1) continue;
+      const dd = Math.abs((x - a.x) * -uz + (z - a.z) * ux); if (dd > R) continue;
+      const k = j * N + i, cap = ya + (yb - ya) * t - mar, kk = 1 - sstep(w, R, dd);
+      if (H[k] > cap && kk > 0) H[k] = mix(H[k], cap, kk);
+    }
+  }
   // ------------------------------------------------ normals, slope, curvature on the grid
   const Nx = new Float32Array(N * N), Ny = new Float32Array(N * N), Nz = new Float32Array(N * N), Cv = new Float32Array(N * N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
