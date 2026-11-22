@@ -1295,7 +1295,7 @@
 </head>
 <body>
 
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.21</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.22</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1775,7 +1775,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.21</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.22</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -31026,6 +31026,7 @@ function vmTick(dt) {
   }
   V.mixer.update(dt);
   vmPlace(V, dt);
+  if (F.Dr) vmSupIK(V, F, vmSupW(V));                              // update 2.22: support hand where the VR one grips
   vmMirSync(g.prop.root, VM.mir, true);                            // step 89: your gun as it is this frame
   vmGunPlace(V, F, g);                                             // step 89: on the pack gun's node; aimed: on your sight line
   // flash (step 89: your own gun's flash shows on the mirror; this light still lights the hands, from its muzzle)
@@ -31113,6 +31114,72 @@ function vmWait(g) {
   HANDS.list[0].root.visible = false; HANDS.list[1].root.visible = false;
   VM.vis = false;
 }
+/* Update 2.22: the computer's arms hold each gun where the headset's fitted gloves do. vmGunFit takes the VR fit
+ * (vmhFitMats: rig -> gun root, with the VR hand size HANDLOOK.vmhScale x extra in it) for the firing hand; the take's
+ * support hand is moved onto the VR support grip (F.Dr, rig space) by a two-bone IK on its arm (vmSupIK) whenever no
+ * reload clip drives it; vmGunPlace scales the whole rig by the fit's size (F.k) about the grip, so the gun stays its own
+ * size and the hands come out the VR hands' size. The AWM moves to the AK take (its VR fit). ?vmvr=off: the old fits. */
+var VMVR = { on: !/[?&]vmvr=off\b/.test(QS) };
+const _vik = { D: new THREE.Matrix4(), Bi: new THREE.Matrix4(), T: new THREE.Matrix4(), a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), tp: new THREE.Vector3(),
+  u: new THREE.Vector3(), pd: new THREE.Vector3(), n2: new THREE.Vector3(), d1: new THREE.Vector3(), d2: new THREE.Vector3(), tq: new THREE.Quaternion(), wq: new THREE.Quaternion(), q: new THREE.Quaternion(),
+  pq: new THREE.Quaternion(), sv: new THREE.Vector3(), pv: new THREE.Vector3(), Pi: new THREE.Matrix4() };
+function vmIkBones(V) {
+  let W = null; V.root.traverse((o) => { if (!W && o.isBone && /^(L_wrist|Hand_L)/i.test(o.name)) W = o; });
+  const E = W && W.parent && W.parent.isBone ? W.parent : null, A = E && E.parent && E.parent.isBone ? E.parent : null;
+  return A ? { W, E, A } : null;
+}
+function _vikWQ(o, out) { o.matrixWorld.decompose(_vik.pv, out, _vik.sv); return out; }
+function _vikSet(o, worldQ) { _vikWQ(o.parent, _vik.pq).invert(); o.quaternion.copy(_vik.pq.multiply(worldQ)); o.updateMatrixWorld(true); }
+// The take's left hand onto the VR support grip: target = base x Dr x base^-1 x wrist (all in the viewmodel scene), weight w.
+function vmSupIK(V, F, w) {
+  if (!F || !F.Dr || !(w > 1e-3)) return -1;
+  const S = V.ik === undefined ? (V.ik = vmIkBones(V)) : V.ik; if (!S) return -1;
+  const K = _vik, { A, E, W } = S;
+  // a bone no clip track drives keeps last frame's IK result: put its pre-IK pose back first (no drift)
+  if (S.qo) { for (let i = 0; i < 3; i++) { const o = S.bn[i]; if (o.quaternion.equals(S.qo[i])) o.quaternion.copy(S.qi[i]); } if (A.position.equals(S.po)) A.position.copy(S.pi); }
+  else { S.bn = [A, E, W]; S.qo = S.bn.map(() => new THREE.Quaternion()); S.qi = S.bn.map(() => new THREE.Quaternion()); S.po = new THREE.Vector3(); S.pi = new THREE.Vector3(); }
+  for (let i = 0; i < 3; i++) S.qi[i].copy(S.bn[i].quaternion);
+  S.pi.copy(A.position);
+  A.updateMatrixWorld(true);
+  K.D.copy(V.base.matrixWorld).multiply(F.Dr).multiply(K.Bi.copy(V.base.matrixWorld).invert());
+  K.T.multiplyMatrices(K.D, W.matrixWorld).decompose(K.tp, K.tq, K.sv);
+  W.matrixWorld.decompose(K.c, K.wq, K.sv);
+  K.tp.lerp(K.c, 1 - w); K.tq.slerp(K.wq, 1 - w).normalize();     // w < 1: part way (a reload clip fading in or out)
+  K.a.setFromMatrixPosition(A.matrixWorld); K.b.setFromMatrixPosition(E.matrixWorld);
+  const la = K.a.distanceTo(K.b), lb = K.b.distanceTo(K.c); if (la < 1e-6 || lb < 1e-6) return -1;
+  K.u.subVectors(K.tp, K.a); let d = K.u.length(); if (d < 1e-6) return -1; K.u.multiplyScalar(1 / d);
+  d = clamp(d, Math.abs(la - lb) + 1e-4, (la + lb) * 0.9995);
+  // the bend plane kept: the elbow's side off the shoulder-to-target line, as the take had it
+  K.pd.subVectors(K.b, K.a); K.pd.addScaledVector(K.u, -K.pd.dot(K.u));
+  if (K.pd.lengthSq() < 1e-12) { K.pd.set(0, -1, 0); K.pd.addScaledVector(K.u, -K.pd.dot(K.u)); }
+  K.pd.normalize();
+  const ca = clamp((la * la + d * d - lb * lb) / (2 * la * d), -1, 1), sa = Math.sqrt(1 - ca * ca);
+  K.n2.copy(K.a).addScaledVector(K.u, la * ca).addScaledVector(K.pd, la * sa);   // the new elbow
+  K.d1.subVectors(K.b, K.a).normalize(); K.d2.subVectors(K.n2, K.a).normalize();
+  K.q.setFromUnitVectors(K.d1, K.d2); _vikSet(A, K.q.multiply(_vikWQ(A, K.wq)));
+  K.b.setFromMatrixPosition(E.matrixWorld); K.c.setFromMatrixPosition(W.matrixWorld);
+  K.d1.subVectors(K.c, K.b).normalize(); K.d2.copy(K.a).addScaledVector(K.u, d).sub(K.b).normalize();
+  K.q.setFromUnitVectors(K.d1, K.d2); _vikSet(E, K.q.multiply(_vikWQ(E, K.wq)));
+  _vikSet(W, K.tq);
+  K.c.setFromMatrixPosition(W.matrixWorld);
+  const miss = K.c.distanceTo(K.tp);
+  if (miss > 1e-5) {                                               // out of the take arm's reach (the AWM's fore-end is further out than the AK handguard): the shoulder comes forward, off screen
+    K.Pi.copy(A.parent.matrixWorld).invert();
+    K.d1.copy(K.a).applyMatrix4(K.Pi); K.d2.copy(K.a).add(K.tp).sub(K.c).applyMatrix4(K.Pi);
+    A.position.add(K.d2.sub(K.d1)); A.updateMatrixWorld(true);
+  }
+  for (let i = 0; i < 3; i++) S.qo[i].copy(S.bn[i].quaternion);
+  S.po.copy(A.position);
+  K.c.setFromMatrixPosition(W.matrixWorld);
+  S.reach = miss;
+  return K.c.distanceTo(K.tp);                                     // miss (scene units: camera metres)
+}
+// How much the take's own clips own the support hand now (a reload): 0..1
+function vmSupW(V) {
+  let r = 0;
+  for (const n of ['reloadFast', 'reloadFull']) { const a = V.acts[n]; if (a && a.isRunning()) r = Math.max(r, a.getEffectiveWeight()); }
+  return 1 - clamp(r, 0, 1);
+}
 // Where gun g sits in rig key: { L (gun root in the gun node's frame), Li, s, magRest, boltRest }; false = solving, null = failed.
 // A fit solved for the firing hand alone can leave the take's support hand beside the gun (M4: the hand hung left of a
 // shorter, higher handguard). Turn the gun about the firing wrist until its fore-end line passes 4 cm from the support
@@ -31137,7 +31204,7 @@ function vmSupportFix(B, g, M) {
   } catch (e) { /* keep the solved fit */ }
 }
 // STOCKS: a stockless rifle (g.oneHand) is held on the pistol take, one hand; its fit is the M1911's (both roots are the palm).
-const vmKey = (g) => (g.oneHand && VM.byType[g.type] === 'ak' ? 'pistol2' : VM.byType[g.type]);
+const vmKey = (g) => (g.oneHand && VM.byType[g.type] === 'ak' ? 'pistol2' : VMVR.on && VMH.on && VMH.byType[g.type] && VM.rigs[VMH.byType[g.type]] ? VMH.byType[g.type] : VM.byType[g.type]);
 const vmFitKey = (g) => (g.oneHand && VM.byType[g.type] === 'ak' ? g.type + '|1h' : g.type);
 function vmGunFit(g, key) {
   const t = vmFitKey(g), base = t === g.type ? t : 'm1911', F = VM.fit[t];
@@ -31147,13 +31214,29 @@ function vmGunFit(g, key) {
     const R = VM.rigs[key], N0 = B && R.gunNode ? B.root.getObjectByName(R.gunNode) : null;
     if (!N0 || !B.sides.R) { VM.fit[t] = null; return; }
     const S = VMH_FIT[base], X = key === 'sniper' ? VM_FIT[g.type] : null;   // VM_FIT was solved on the sniper take only
-    const M = X ? new THREE.Matrix4().fromArray(X.M) : S && S.R && VMH.byType[base] === key ? new THREE.Matrix4().fromArray(S.R) : vmhSolve(B, 'R', g, vmhRegister(B, g).m).m;
-    if (key === 'ak' || key === 'sniper') vmSupportFix(B, g, M);                       // the AK take's support hand onto this gun's handguard
+    let M = null, k = 1, Lfix = null;
+    if (VMVR.on && VMH.on && t === g.type && VMH.byType[t] === key) {   // update 2.22: held as the headset's fitted hands hold it
+      try {
+        const Ms = vmhFitMats(B, g);
+        if (Ms && Ms.R) {
+          M = Ms.R.clone(); k = Math.cbrt(Math.abs(M.determinant())) || 1;
+          if (Ms.L && Ms.L !== Ms.R && B.sides.L) {                  // the support hand: rig-space move of the take's left hand onto the VR support grip
+            const D = M.clone().invert().multiply(Ms.L), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+            D.decompose(p, q, sc); Lfix = new THREE.Matrix4().compose(p, q, sc.set(1, 1, 1));
+          }
+        }
+      } catch (e) { console.warn('VMVR fit', e); M = null; k = 1; Lfix = null; }
+    }
+    if (!M) {
+      M = X ? new THREE.Matrix4().fromArray(X.M) : S && S.R && VMH.byType[base] === key ? new THREE.Matrix4().fromArray(S.R) : vmhSolve(B, 'R', g, vmhRegister(B, g).m).m;
+      if (key === 'ak' || key === 'sniper') vmSupportFix(B, g, M);                       // the AK take's support hand onto this gun's handguard
+    }
     const s = (X && X.s) || 1, Ni = N0.matrixWorld.clone().invert();
     // the idle frame: gun root in rig units = U^-1 x M^-1 (x your gun's scale, about its grip); then into the node's frame
     const L = Ni.clone().multiply(B.U.clone().invert()).multiply(M.clone().invert()).multiply(new THREE.Matrix4().makeScale(s, s, s));
     const rest = (n) => { const o = n ? B.root.getObjectByName(n) : null; return o ? Ni.clone().multiply(o.matrixWorld).invert() : null; };
-    VM.fit[t] = { key, M, L, Li: L.clone().invert(), s, magRest: rest(R.magNode), boltRest: rest(R.boltNode) };
+    const Dr = Lfix ? B.U.clone().invert().multiply(Lfix).multiply(B.U) : null;   // the support move in the rig root's own units
+    VM.fit[t] = { key, M, L, Li: L.clone().invert(), s, k, Lfix, Dr, magRest: rest(R.magNode), boltRest: rest(R.boltNode) };
   }).catch((e) => { console.warn('Step 89: viewmodel fit for ' + t + ' failed', e); VM.fit[t] = null; });
   return false;
 }
@@ -31243,6 +31326,11 @@ function vmGunPlace(V, F, g) {
   const W = _v9, mm = vmMirOf(VM.mir, g.model);
   // hip: where the pack's gun is this frame (vmPlace has posed the rig)
   W.H.multiplyMatrices(V.node.matrixWorld, F.L);
+  if (F.k && Math.abs(F.k - 1) > 1e-4) {                           // update 2.22: the VR hand size (the fit's scale): the rig shrinks about your gun's grip, the gun keeps its size
+    const p = W.pH.setFromMatrixPosition(W.H), k = F.k;
+    W.M.makeTranslation(p.x, p.y, p.z).multiply(W.N.makeScale(k, k, k)).multiply(W.T.makeTranslation(-p.x, -p.y, -p.z));
+    W.H.premultiply(W.M); V.base.matrix.premultiply(W.M); V.base.matrixWorldNeedsUpdate = true;
+  }
   if (vmHipAim(W.H, g)) { V.base.matrix.premultiply(_vhaM); V.base.matrixWorldNeedsUpdate = true; }   // PC: the barrel points at the crosshair point; the arms turn with it (the gun used to swing out of the support hand)
   { const o = VM_HIP[g.type];   // long guns sat too close: pushed out, down and right (arms come with it)
     if (o) { W.M.makeTranslation(o[0], o[1], o[2]); W.H.premultiply(W.M); V.base.matrix.premultiply(W.M); V.base.matrixWorldNeedsUpdate = true; } }
@@ -31658,6 +31746,22 @@ function vmhSlideClear(g, H, M) {
   SLIDECLR.log = SLIDECLR.log || {}; SLIDECLR.log[g.type] = { before: n0, dyMm: +(dy * 1000).toFixed(1), after: inside(dy) };
   return (SLIDECLR.dy[g.type] = Math.min(dy, SLIDECLR.max));
 }
+// Both fitted hands' rig -> gun root matrices for gun g as the headset draws them (step 98 size, HANDLOOK.extra, the
+// pistol slide clearance). Shared by vmhFit (VR gloves) and vmGunFit (VMVR: the computer viewmodel holds the gun the same way).
+function vmhFitMats(B, g) {
+  const s98 = HANDLOOK.vmhScale, T98 = VMH_FIT98[g.type];
+  let Ms = s98 === 1 ? vmhSolveAll(B, g) : T98 && T98.s === s98 ? vmhShrink(B, g, null, s98) : vmhShrink(B, g, vmhSolveAll(B, g), s98);   // step 98
+  if (HANDLOOK.extra !== 1) {                                       // smaller again about each grip contact, kept seated there (no new solve)
+    const k = HANDLOOK.extra, sh = (side, M) => { const C = vmhContacts(B, side).cc.clone().applyMatrix4(M);
+      return new THREE.Matrix4().makeTranslation(C.x, C.y, C.z).multiply(new THREE.Matrix4().makeScale(k, k, k)).multiply(new THREE.Matrix4().makeTranslation(-C.x, -C.y, -C.z)).multiply(M); };
+    const R = Ms.R ? sh('R', Ms.R) : null;
+    Ms = { R, L: !Ms.L ? null : Ms.L === Ms.R ? R : sh('L', Ms.L) };
+  }
+  if (SLIDECLR.on && Ms.R && g.def.cls === 'pistol' && B.sides.R) {   // the firing hand below the slide's whole travel (the slide ran through the web of the hand)
+    try { const dy = vmhSlideClear(g, B.sides.R, Ms.R); if (dy > 0) { const T = new THREE.Matrix4().makeTranslation(0, -dy, 0), sh = Ms.L === Ms.R; Ms.R = T.multiply(Ms.R); if (sh) Ms.L = Ms.R; } } catch (e) { console.warn('slide clearance', e); }
+  }
+  return Ms;
+}
 function vmhFit(g) {
   const t = g.type, F = VMH.fits[t];
   if (F !== undefined) return F;
@@ -31666,17 +31770,7 @@ function vmhFit(g) {
   VMH.fits[t] = false;                                             // loading
   vmhBake(key).then((B) => {
     if (!B || !B.sides.R) { VMH.fits[t] = null; return; }
-    const s98 = HANDLOOK.vmhScale, T98 = VMH_FIT98[t];
-    const out = { sides: {} }; let Ms = s98 === 1 ? vmhSolveAll(B, g) : T98 && T98.s === s98 ? vmhShrink(B, g, null, s98) : vmhShrink(B, g, vmhSolveAll(B, g), s98);   // step 98
-    if (HANDLOOK.extra !== 1) {                                     // smaller again about each grip contact, kept seated there (no new solve)
-      const k = HANDLOOK.extra, sh = (side, M) => { const C = vmhContacts(B, side).cc.clone().applyMatrix4(M);
-        return new THREE.Matrix4().makeTranslation(C.x, C.y, C.z).multiply(new THREE.Matrix4().makeScale(k, k, k)).multiply(new THREE.Matrix4().makeTranslation(-C.x, -C.y, -C.z)).multiply(M); };
-      const R = Ms.R ? sh('R', Ms.R) : null;
-      Ms = { R, L: !Ms.L ? null : Ms.L === Ms.R ? R : sh('L', Ms.L) };
-    }
-    if (SLIDECLR.on && Ms.R && g.def.cls === 'pistol' && B.sides.R) {   // the firing hand below the slide's whole travel (the slide ran through the web of the hand)
-      try { const dy = vmhSlideClear(g, B.sides.R, Ms.R); if (dy > 0) { const T = new THREE.Matrix4().makeTranslation(0, -dy, 0), sh = Ms.L === Ms.R; Ms.R = T.multiply(Ms.R); if (sh) Ms.L = Ms.R; } } catch (e) { console.warn('slide clearance', e); }
-    }
+    const out = { sides: {} }, Ms = vmhFitMats(B, g);
     for (const side of ['R', 'L']) {
       const H = B.sides[side], M = Ms[side]; if (!H || !M) continue;
       const geo = H.geo.clone().applyMatrix4(M);
@@ -60016,7 +60110,14 @@ function swPrecache(extra) {
 })();
 
 /* Studio build: a read-only handle for tests and tooling, only with ?dev in the address. */
-if (/[?&]dev\b/.test(QS)) window.__cqcDev = { TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmMirSync, vmHideGun, vmWait, DOWNED, downedOn, enemyDown, downedUpdate, downedApply, downedNext, limpStart, downedAway, downedSnap, downedSave, downedRestore, downedGoal, downedStep, downedMark, downedSmear, downedPrint, downedLife, RAG_SETTLE_LIMP, UF_ON, GLASS_Q, WET_ON, UF, underfoot, ufBrass, ufKick, ufHis, ufHisPlay, ufGlassAt, ufGlassOn, glassCrunch, glassFloor, glassCanvas, bloodWet, wetSlap, wetPeel, FLOOR_WEAR, floorWearShade, floorWearAttr, floorWearInject, SPLASH, wearWetAt, splashWetAt, splashSnd, splashPrint, splashFoot, splashStep, splashHis, splashShot, splashTick, WALL_WEAR, wallWearShade, wallWearRoom, wallWearAttr, wallWearInject, EYE, eyeLight, eyeAdaptPre, eyeAdaptPost, PROP_WEAR, PW97_KINDS, propWearShade, propWearTag, propWearSync, propWearApply, propWearInject, wbRestock, GL, glBounds, glFit, gunLockerSpawn, gunLockerRestock, safeRestock, wbSpawn, wbFreeze, weaponsEnterRoom, enemyDropType, enemyDropGun, removeProp, itemToWorld, HREC, HREC_SET, HREC_FAM, HREC_LVL, SUP_VAR, baked, gunSfx, hrecPlay, hrecPick, hrecAny, clothRec, pickSfx, PICK_REC, CLOTH_REC, supPlay, supShot, enemyReloadSfx, enemyReloadTick, playBuy, PIST_RATE, PIST_LS, HREC_ALT, DRY_REC, DRY_RESET_REC, MDROP_REC, BTN_REC, BTN_KIND, HREC_SFX, dryFireSfx, dryResetSfx, btnSfx, selSfx, hrecSfx, IMPREC, IMPR, impactSound, impactFx, impactBody, impRecSet, impRecOn, penSound, AMB_BED, ambBedTick, ambBedTarget, ambBedVent, SPAT, WORKSHOP, WALLET, LEVEL, LEVEL_UNLOCK, LEVEL_RANKS, levelOf, levelRank, xpAdd, xpKill, XPPOP, finishLocked, WS_ITEMS, WS_GUNS, walletEarn, walletSpend, wsSelect, wsCat, wsBuySupply, wsBuyItem, wsFit, wsStats, wsRestock, wsPress, wsDraw, wsUpdate, termDeskPress, refillInventory, vmhFit, vmhContacts, vmhGunSurface, vmhSd, vmhShrink, VMH_FIT, VMH_FIT98, HANDLOOK, HAND_DATA, holdPose, GC_WRAP, vmhSurface, attKey, ATT_HOLD, ATT_C0, ATT_POSE, HOLD, wbMakeAtt, itemContact, holdTest: (i, p) => {   // step 98 test: hand i drawn round held prop p (hand root at P, the part at its hold), fingers settled at once
+if (/[?&]dev\b/.test(QS)) window.__cqcDev = { TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmKey, vmhFitMats, VMVR, vmSupIK, vmSupW, vmIkTest: async (g, key) => {   // update 2.22 test: the support IK on the live rig at its idle frame (base identity): miss in m
+    const V = await vmLoad(key), F = VM.fit[vmFitKey(g)]; if (!V || !F || !F.Dr) return null;
+    const B = VMH.bakes[key], u = B ? B.unit : 1;
+    if (V.acts.idle) { for (const a of Object.values(V.acts)) a.stop(); V.acts.idle.reset().play(); V.mixer.update(0); }
+    V.base.matrix.identity(); V.base.updateMatrixWorld(true);
+    V.ik = undefined; const miss = vmSupIK(V, F, 1), W = V.ik && V.ik.W; if (!W) return null; const reach = V.ik.reach || 0; V.ik = undefined;
+    const p = new THREE.Vector3().setFromMatrixPosition(W.matrixWorld).multiplyScalar(u).applyMatrix4(F.M);   // into gun root space (bake units -> m)
+    return { miss: +(miss * u * 1000).toFixed(2), shoulderMm: +(reach * u * 1000).toFixed(1), wristGun: [p.x, p.y, p.z].map((x) => +(x * 1000).toFixed(1)) }; }, vmMirSync, vmHideGun, vmWait, DOWNED, downedOn, enemyDown, downedUpdate, downedApply, downedNext, limpStart, downedAway, downedSnap, downedSave, downedRestore, downedGoal, downedStep, downedMark, downedSmear, downedPrint, downedLife, RAG_SETTLE_LIMP, UF_ON, GLASS_Q, WET_ON, UF, underfoot, ufBrass, ufKick, ufHis, ufHisPlay, ufGlassAt, ufGlassOn, glassCrunch, glassFloor, glassCanvas, bloodWet, wetSlap, wetPeel, FLOOR_WEAR, floorWearShade, floorWearAttr, floorWearInject, SPLASH, wearWetAt, splashWetAt, splashSnd, splashPrint, splashFoot, splashStep, splashHis, splashShot, splashTick, WALL_WEAR, wallWearShade, wallWearRoom, wallWearAttr, wallWearInject, EYE, eyeLight, eyeAdaptPre, eyeAdaptPost, PROP_WEAR, PW97_KINDS, propWearShade, propWearTag, propWearSync, propWearApply, propWearInject, wbRestock, GL, glBounds, glFit, gunLockerSpawn, gunLockerRestock, safeRestock, wbSpawn, wbFreeze, weaponsEnterRoom, enemyDropType, enemyDropGun, removeProp, itemToWorld, HREC, HREC_SET, HREC_FAM, HREC_LVL, SUP_VAR, baked, gunSfx, hrecPlay, hrecPick, hrecAny, clothRec, pickSfx, PICK_REC, CLOTH_REC, supPlay, supShot, enemyReloadSfx, enemyReloadTick, playBuy, PIST_RATE, PIST_LS, HREC_ALT, DRY_REC, DRY_RESET_REC, MDROP_REC, BTN_REC, BTN_KIND, HREC_SFX, dryFireSfx, dryResetSfx, btnSfx, selSfx, hrecSfx, IMPREC, IMPR, impactSound, impactFx, impactBody, impRecSet, impRecOn, penSound, AMB_BED, ambBedTick, ambBedTarget, ambBedVent, SPAT, WORKSHOP, WALLET, LEVEL, LEVEL_UNLOCK, LEVEL_RANKS, levelOf, levelRank, xpAdd, xpKill, XPPOP, finishLocked, WS_ITEMS, WS_GUNS, walletEarn, walletSpend, wsSelect, wsCat, wsBuySupply, wsBuyItem, wsFit, wsStats, wsRestock, wsPress, wsDraw, wsUpdate, termDeskPress, refillInventory, vmhFit, vmhContacts, vmhGunSurface, vmhSd, vmhShrink, VMH_FIT, VMH_FIT98, HANDLOOK, HAND_DATA, holdPose, GC_WRAP, vmhSurface, attKey, ATT_HOLD, ATT_C0, ATT_POSE, HOLD, wbMakeAtt, itemContact, holdTest: (i, p) => {   // step 98 test: hand i drawn round held prop p (hand root at P, the part at its hold), fingers settled at once
     const h = HANDS.list[i], it = p.item, one = new THREE.Vector3(1, 1, 1), P = new THREE.Vector3(0, 1.2, 0), Q = new THREE.Quaternion();
     it.blend = 0; if (it.kind === 'att') attHandPose(h, it); else { poseFromGrip(h, h.grips.pistol); setFinger(h, 1, h.grips.pistol.p.middle); }
     const hp = holdPose(it), M = new THREE.Matrix4().compose(P, Q, one).multiply(h.grips.pistol.m.clone().invert()).multiply(new THREE.Matrix4().compose(hp.p, hp.q, one));
