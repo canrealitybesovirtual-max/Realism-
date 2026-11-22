@@ -2927,3 +2927,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Leaks: loose / woken cardboard box geometries disposed with the prop, replaced tray merges dropped from room.ownGeo, M203 cases and post sights share template geometry.
 - Not done: shield textures still built at load for everyone (store row and the other player's shield need the kit), class picker previews (applying builds has side effects), blood canvases at load (synchronous boot), a few others judged not identical.
 - Checked: module parse + eslint clean; headless bot PASS (AKM 6 rooms incl. a stairwell, Glock 3 rooms), every shader program linked, plain load (no ?dev) with no page errors or 404s. VR paths (overlay / scope sizing, hand passes) not run in a headset.
+
+## CQC: title screen text no longer overlaps, live static in empty reel frames (update 2.03)
+- The version tag sat bottom right over the buttons / Xbox row on phones: now top right. On phones and short screens the pinned loader is a solid bar with a top rule reaching the screen's edge (it was a fade, so text showed through and scrolled content peeked out under it); its tip line is hidden on short landscape screens.
+- Body cam reel: frames with no photo show live TV static (a canvas per frame, 6 noise frames made once, a random one at a random offset ~16 times a second, a rolling bright band and line tears) behind a "No signal" label; frames with a photo hide it. Stops when the game starts, restarts if the title shows again; one still frame with reduced motion.
+- Checked by headless screenshots at 1920x1080, 1280x720, 390x844, 844x390, 820x1180 (both title steps), and with saved photos (photos shown, empty frames static). No page errors.
