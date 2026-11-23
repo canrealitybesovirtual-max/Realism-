@@ -1,2 +1,2 @@
-CQC Loop, itch.io build (scrambled). Readable source: branch main / last-open-version.
+CQC Loop, itch.io build (scrambled, locked to itch.io). Readable source: branch main.
 Upload: GitHub Code -> Download ZIP, or zip these files with index.html at the top.
