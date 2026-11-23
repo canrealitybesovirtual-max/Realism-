@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.68</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.69</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.68</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.69</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -14849,12 +14849,95 @@ function netShot(g, o, d, tr = false) {
 // Your round on his body (enemyShot): he takes the hit.
 function netHit(hit, dir, d, E) {
   const r = hit.e.room, f = rF(r), k = clamp((d.impulse || 1) * (d.pellets > 1 ? 0.35 : 1) / 1.4, 0.6, 3);
-  netSendRel({ t: 'hit', part: hit.h.part === 'head' || hit.h.part === 'neck' ? 'head' : 'body', d: [dir.x * f, dir.y, dir.z * f], E, k });
+  netSendRel({ t: 'hit', part: hit.h.part === 'head' || hit.h.part === 'neck' ? 'head' : 'body', d: [dir.x * f, dir.y, dir.z * f], E, k, mm: d && d.cls === 'melee' ? 1 : undefined });   // NETGUARD: a bayonet is melee (no shot)
   try { impactFx('flesh', hit.p || hit.point || NET._p.copy(hit.e.root.position).setY(hit.e.root.position.y + 1.2), dir); } catch (e) { /* no fx */ }
 }
 // --- in -----------------------------------------------------------------------------------------
+// --- NETGUARD (itch.io step 4, ?netguard=off): the other side's messages are checked before they act -----------------
+// Peer to peer has no server, so each side checks what arrives: numbers must be finite, each message type has a
+// rate limit (token bucket: honest play never comes near it), and in versus a hit on you needs a shot of his just
+// before it (same gun's pellets at most), fired from near his body, along a line that passes near you. Melee hits
+// need him within reach. Dropped messages are only counted (NG.drop, ?dev). Honest play is unchanged.
+const NG_ON = !/[?&]netguard=off\b/.test(QS);
+const NG_RATE = {                                                 // [per second, burst]
+  shot: [30, 40], hit: [45, 60], nb: [1.2, 4], nade: [3, 6], c4p: [3, 8], c4b: [3, 8], kk: [3, 5], eh: [80, 120],
+  vsdead: [0.5, 2], emo: [4, 8], drop: [12, 30], take: [12, 30], sx: [45, 80], gb: [3, 8], gbreq: [3, 8], ebq: [6, 12],
+  lay: [3, 8], layq: [3, 6], wpq: [1, 4], wp: [20, 60], lt: [6, 12], edet: [2, 4], c4u: [6, 12], dr: [90, 150],
+};
+const NG = { b: Object.create(null), drop: Object.create(null), shots: [], deep: { lay: 1, wp: 1, wsig: 1 }, _o: null, _d: null, _h: null };
+function ngDrop(t) { NG.drop[t] = (NG.drop[t] || 0) + 1; return false; }
+function ngRate(t, now) {
+  const R = NG_RATE[t]; if (!R) return true;
+  let b = NG.b[t]; if (!b) b = NG.b[t] = { tok: R[1], at: now };
+  b.tok = Math.min(R[1], b.tok + (now - b.at) * 0.001 * R[0]); b.at = now;
+  if (b.tok < 1) return false;
+  b.tok -= 1; return true;
+}
+function ngFinite(v, d) {                                         // every number finite and sane (a NaN or 1e300 reaches Rapier and the maths)
+  if (typeof v === 'number') return Number.isFinite(v) && Math.abs(v) < 1e7;
+  if (!v || typeof v !== 'object' || d > 4) return true;
+  if (Array.isArray(v)) { if (v.length > 4096) return false; for (let i = 0; i < v.length; i++) if (!ngFinite(v[i], d + 1)) return false; return true; }
+  for (const k in v) if (!ngFinite(v[k], d + 1)) return false;
+  return true;
+}
+function ngVec(a, n) { if (!Array.isArray(a) || a.length < n) return false; for (let i = 0; i < n; i++) if (typeof a[i] !== 'number') return false; return true; }
+// A shot of his (versus): kept 0.6 s with its pellets as the hits it may carry.
+function ngShotRx(m, now) {
+  if (!ngVec(m.o, 3) || !ngVec(m.d, 3)) return false;
+  const def = WEAPON_DEFS[m.g];
+  const r = stream.rooms.get(m.s);
+  let o = null, d = null;
+  if (r && r.active) {
+    const f = rF(r);
+    o = new THREE.Vector3(rWX(r, m.o[0]), r.origin.y + m.o[1], rWZ(r, m.o[2]));
+    d = new THREE.Vector3(m.d[0] * f, m.d[1], m.d[2] * f); if (d.lengthSq() < 1e-6) return false; d.normalize();
+    if (NET.remOk && !NET.remDead && o.distanceTo(NET.remW) > 3.5) return false;   // not from his body
+  }
+  const n = Math.max(1, Math.min(12, (def && def.pellets) | 0));
+  NG.shots.push({ at: now, n, o, d, k: def ? clamp((def.impulse || 1) * (def.pellets > 1 ? 0.35 : 1) / 1.4, 0.6, 3) : 3 });
+  while (NG.shots.length > 8 || (NG.shots.length && now - NG.shots[0].at > 600)) NG.shots.shift();
+  return true;
+}
+function ngHitOk(m, now) {
+  if (m.part !== 'head' && m.part !== 'body') m.part = 'body';
+  if (!ngVec(m.d, 3)) return false;
+  m.E = clamp(+m.E || 1, 0.05, 1); m.k = clamp(+m.k || 1, 0, 3);
+  if (!(NET.mode === 'vs')) return true;                          // co-op: rate and numbers only (his men's rounds and friendly fire)
+  const me = NG._h || (NG._h = new THREE.Vector3()); me.setFromMatrixPosition(camera.matrixWorld);
+  if (m.mm) {                                                     // a kick / shield bash: he must be within reach
+    m.k = Math.min(m.k, 2.2);
+    return !NET.remOk || NET.remW.distanceTo(me) < 3.2;
+  }
+  for (let i = NG.shots.length - 1; i >= 0; i--) {
+    const S = NG.shots[i];
+    if (now - S.at > 600 || S.n <= 0) continue;
+    if (S.o) {                                                    // the round's line passes near you (head to knees; drop, spread, walls bending it)
+      let best = 1e9;
+      for (let j = 0; j < 3; j++) {
+        const p = NG._o || (NG._o = new THREE.Vector3()); p.copy(me); p.y -= j * 0.65;
+        const v = NG._d || (NG._d = new THREE.Vector3()); v.subVectors(p, S.o);
+        const t = v.dot(S.d); if (t < -0.5) continue;
+        best = Math.min(best, v.addScaledVector(S.d, -t).length());
+      }
+      if (best > 1.6) continue;
+    }
+    S.n--; m.k = Math.min(m.k, S.k * 1.05); return true;
+  }
+  return false;
+}
+function ngCheck(m) {
+  if (!NG_ON) return true;
+  const t = typeof m.t === 'string' ? m.t : '', now = performance.now();
+  if (!ngRate(t, now)) return ngDrop(t);
+  if (!NG.deep[t] && !ngFinite(m, 0)) return ngDrop(t);
+  if (t === 'shot') { if (NET.mode === 'vs' && !ngShotRx(m, now)) return ngDrop(t); return true; }
+  if (t === 'hit') return ngHitOk(m, now) || ngDrop(t);
+  if (t === 'vsend' && NET.role !== 'join') return ngDrop(t);     // only the host settles a match
+  return true;
+}
 function netRx(m) {
   if (!m || typeof m !== 'object') return;
+  if (!ngCheck(m)) return;                                        // NETGUARD
   const now = performance.now(); NET.lastRx = now;
   if (m.t === 's') {
     const o = now - m.c; NET.off = NET.off == null || o < NET.off ? o : NET.off + (o - NET.off) * 0.002;   // clock offset (low edge: the fastest packets; a slow creep follows clock drift and route changes)
@@ -15007,7 +15090,7 @@ function netMelee(e, dmg, D) {
   if (!e || !(e.net || e.puppet) || typeof netLive !== 'function' || !netLive()) return false;
   const f = rF(e.room);
   try {
-    if (e.net) netSendRel({ t: 'hit', part: 'body', d: [D.x * f, D.y, D.z * f], E: 0.2, k: +(dmg / (0.2 * CONFIG.enemy.playerDmg.body)).toFixed(3) });
+    if (e.net) netSendRel({ t: 'hit', part: 'body', d: [D.x * f, D.y, D.z * f], E: 0.2, k: +(dmg / (0.2 * CONFIG.enemy.playerDmg.body)).toFixed(3), mm: 1 });
     else netSendRel({ t: 'kk', i: e.puppet, dmg, d: [D.x * f, D.y, D.z * f] });
   } catch (er) { /* link closing */ }
   return true;
@@ -15709,7 +15792,7 @@ function netVsRespawn() {
   refillInventory(); playerState.dead = false; playerState.hp = CONFIG.enemy.playerHealth; playerState.hurt = 0; xrState.crouchOn = false; hpUi();
   return true;
 }
-if (/[?&]dev\b/.test(QS)) window.__cqcNet = { NET, VS, netRx, netStart, netTick, netHost, netJoin, netLeave, netVsBegin, netVsApply, netEnRx, netPlaceIn, netTargetFor, netEhRx, netSendRel, netSendFast, netLinkTick, netStats, netSoftDrop, netStatusText, netStatusLabel, netStatusPress, netCfgLoad, netKillChans, netSample, NET_SIM, playerState: () => playerState, playerHit: (...a) => playerHit(...a), loopRun: () => loop.run };
+if (/[?&]dev\b/.test(QS)) window.__cqcNet = { NET, VS, netRx, netStart, netTick, netHost, netJoin, netLeave, netVsBegin, netVsApply, netEnRx, netPlaceIn, netTargetFor, netEhRx, netSendRel, netSendFast, netLinkTick, netStats, netSoftDrop, netStatusText, netStatusLabel, netStatusPress, netCfgLoad, netKillChans, netSample, NET_SIM, NG, ngCheck, playerState: () => playerState, playerHit: (...a) => playerHit(...a), loopRun: () => loop.run };
 (function netAutoJoin() {                                        // ?join=1234: join as soon as the game is running
   const m = /[?&]join=(\d{4})\b/.exec(location.search); if (!m || !NET.on) return;
   const t = setInterval(() => { try { if (gameStarted) { clearInterval(t); netJoin(m[1]); } } catch (e) { /* not yet */ } }, 500);
@@ -24801,13 +24884,13 @@ function fireGun(g, now) {
   selfArm(g, root, _fo);                                           // SELF HIT: your rounds can hit you
   if (TRC_ON) trcArm(g, g.type, false);    // step 121: every Nth rifle round a tracer
   const trcW = TRC_ON && TRC.arm === 1;                            // 2.64: the other side draws it too
+  netShot(g, _fo, _fd, trcW);              // multiplayer: the other side hears and sees it (NETGUARD: sent before the hits it carries)
   for (let i = 0; i < d.pellets; i++) {
     const a = Math.random() * Math.PI * 2, r = d.spread * Math.sqrt(Math.random());
     _fd2.copy(_fd).addScaledVector(_fx, Math.cos(a) * r).addScaledVector(_fy, Math.sin(a) * r).normalize();
     SELF.mask = SELF.mask0; traceBullet(_fo, _fd2, d, g.type);     // step 6: follows the round through soft cover
   }
   SELF.arm = false;
-  netShot(g, _fo, _fd, trcW);              // multiplayer: the other side hears and sees it
   enemiesHear(_fo);                        // step 7: everyone in this room and the next knows
   loopShotFired();                         // step 9: accuracy
   bodyCamFxShot();                         // step 23.5: the body cam sees your muzzle flash
