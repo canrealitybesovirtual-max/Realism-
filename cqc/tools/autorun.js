@@ -286,7 +286,8 @@ function installBot(cfg) {
   return true;
 }
 
-(async () => {
+module.exports = { installBot };   // trailer.js reuses the bot
+if (require.main === module) (async () => {
   const port = +arg('port', 0) || await freePort();
   const srv = spawn('python3', ['-m', 'http.server', String(port), '--bind', '127.0.0.1'], { cwd: ROOT, stdio: 'ignore' });
   const cleanup = () => { try { srv.kill(); } catch (e) { /* gone */ } };
