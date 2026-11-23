@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.58</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.59</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.58</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.59</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10361,6 +10361,24 @@ function updateFloor() {
 }
 
 // Physics, walk boxes, the door hinge and props. One frame, a dozen colliders.
+/* RAILCOL: a stairwell's balustrades were walk boxes only (you and the men stop at them, rounds go between the pickets),
+ * so a ragdoll or a loose prop fell straight through them. Slabs 0.35 m long along the flight, each from 0.15 m under the
+ * tread to the rail top at that point, in their own group (GROUP_RAIL): only ragdoll parts and props meet them. */
+const RAILCOL = !/[?&]railcol=off\b/.test(QS);
+function railSlabs(room, X, floorAt, q0, q1, z0, z1, guard) {
+  if (!RAILCOL || !(q1 > q0)) return;
+  const n = Math.max(1, Math.ceil((q1 - q0) / 0.35)), dq = (q1 - q0) / n, za = Math.min(z0, z1), zb = Math.max(z0, z1);
+  for (let i = 0; i < n; i++) {
+    const a = q0 + i * dq, b = a + dq;
+    const lo = Math.min(floorAt(a), floorAt(b)) - 0.15, hi = Math.max(floorAt(a), floorAt(b)) + guard;
+    const xa = X(a), xb = X(b);
+    const c = world.createCollider(
+      RAPIER.ColliderDesc.cuboid(Math.abs(xb - xa) / 2 + 0.01, (hi - lo) / 2, (zb - za) / 2).setTranslation((xa + xb) / 2, (lo + hi) / 2, (za + zb) / 2)
+        .setFriction(0.6).setRestitution(0.05).setCollisionGroups(groups(GROUP_RAIL, GROUP.ENEMY | GROUP.PROP | GROUP.DEBRIS)), room.body);
+    colliderInfo.set(c.handle, { room, kind: 'metal', rail: true });
+    room.colliderHandles.push(c.handle);
+  }
+}
 function activateRoom(room) {
   hitchNote('room on', `${room.kind} ${room.slot}`);   // step 34
   const { w, d, h, origin: o } = room, T = CONFIG.stream.wallT, D = CONFIG.door, t = 0.25;
@@ -10454,6 +10472,9 @@ function activateRoom(room) {
     wbox(S.run, sEnd, -d / 2, S.zN, S.h1, { lvTop: S.h1 - 0.3 });
     wbox(0, sEnd, S.zc - 0.06, S.zc + 0.06, S.rise + S.guard, { bot: S.h1 - 0.3 });   // balustrades along the corridor edge (flight, landing, upper corridor)
     wbox(-S.pad, 0, S.zN - 0.03, S.zN + 0.06, S.rise + S.guard, { bot: S.rise - 0.2 });   // the top pad's edge
+    // RAILCOL (?railcol=off): the balustrades as thin sloped slabs only bodies and props meet (rounds pass between the pickets)
+    railSlabs(room, X, (q) => (q >= S.run ? S.h1 : S.h1 + (S.rise - S.h1) * (S.run - q) / S.run), 0, sEnd, S.zc - 0.04, S.zc + 0.04, S.guard);
+    railSlabs(room, X, () => S.rise, -S.pad, 0, S.zN - 0.03, S.zN + 0.04, S.guard);
   }
   if (room.stair && !U) {
     // Step 18: the switchback. A solid block under every tread of both flights, under the half landing,
@@ -10475,6 +10496,8 @@ function activateRoom(room) {
     wbox(-S.pad, S.run, -S.cw / 2, S.cw / 2, S.rise + S.guard);
     wbox(0, sEnd, S.uLo - 0.06, S.uLo, S.h1 + S.guard);                               // balustrade: low corridor / flight 1
     wbox(0, sEnd, -S.uLo - 0.06, -S.uLo, S.rise + S.guard);                           // balustrade: high corridor / flight 2
+    railSlabs(room, X, (q) => S.h1 * Math.min(1, Math.max(0, q / S.run)), 0, sEnd, Z(S.uLo - 0.05), Z(S.uLo - 0.01), S.guard);   // RAILCOL
+    railSlabs(room, X, (q) => (q >= S.run ? S.h1 : S.h1 + (S.rise - S.h1) * (S.run - q) / S.run), 0, sEnd, Z(-S.uLo - 0.05), Z(-S.uLo - 0.01), S.guard);
   }
   room.cover = { list: [] };                                    // step 6: crates, lockers, partitions
   room.layout.furniture.forEach((f, fi) => {
@@ -17524,7 +17547,7 @@ const groups = (member, filter) => (member << 16) | filter;   // Rapier: high 16
 const CL_skip = new Set();   // step 59.1: collider handles the clip queries ignore (gun probes)
 const COLL = {
   static: groups(GROUP.STATIC, GROUP.PROP | GROUP.DEBRIS | GROUP.ENEMY),
-  prop: groups(GROUP.PROP, GROUP.STATIC | GROUP.PROP | GROUP.PLAYER | GROUP.DOOR | GROUP.DEBRIS | GROUP.ENEMY | GROUP.HAND),   // step 59.1: + HAND (a held gun's probe pushes props; bare hands still only hit doors)
+  prop: groups(GROUP.PROP, GROUP.STATIC | GROUP.PROP | GROUP.PLAYER | GROUP.DOOR | GROUP.DEBRIS | GROUP.ENEMY | GROUP.HAND | 0x200),   // 0x200: stair balustrades (RAILCOL)   // step 59.1: + HAND (a held gun's probe pushes props; bare hands still only hit doors)
   held: groups(GROUP.PROP, GROUP.STATIC | GROUP.PROP | GROUP.DOOR | GROUP.DEBRIS | GROUP.ENEMY | GROUP.HAND),   // a held prop never fights your own body, but can ram a door
   player: groups(GROUP.PLAYER, GROUP.PROP | GROUP.DOOR),
   door: groups(GROUP.DOOR, GROUP.PROP | GROUP.PLAYER | GROUP.HAND | GROUP.DEBRIS | GROUP.ENEMY),   // the hinge stop handles the frame, so no STATIC
@@ -30676,6 +30699,7 @@ if (/[?&]dev\b/.test(QS)) window.__cqcLamp = { BLAMP, benchLampSolve, benchLampP
  * ========================================================================= */
 const RIG = { ready: false, slots: [], cap: [], anchor: null, m: new THREE.Matrix4(), v: new THREE.Vector3(), v2: new THREE.Vector3(), q: new THREE.Quaternion(), on: !/[?&]rig=off/.test(QS) };
 const GROUP_TORSO = 0x100;
+const GROUP_RAIL = 0x200;   // stair balustrades: bodies and props stop on them, rounds and you (walk boxes) do not see them
 const SLING = { rope: 0.1, attach: new THREE.Vector3(0, 0.07, 0.05), anchorLocal: new THREE.Vector3(-0.04, -0.06, -0.15), linDamp: 0.9, angDamp: 2.6 };   // anchor on the sternum, below the chest's top
 // A pose in body rest space (metres, facing -z, x right): position, the outward face (the pouch front looks
 // along it) and up; turned into the bone's local frame once.
@@ -39693,7 +39717,7 @@ function enemyDie(e, hitSeg, dir, P, impulse) {
   e.root.updateWorldMatrix(true, true);
   try { bodyWallOut(e); } catch (err) { /* the ragdoll as posed */ }   // never built half inside a wall
   const rag = e.rag = [], bySeg = {};
-  const ragGroups = groups(GROUP.ENEMY, GROUP.STATIC | GROUP.PROP | GROUP.DOOR | (RAGDBG.self ? GROUP.ENEMY : 0));   // step 69: his own limbs collide (no arm through the chest)
+  const ragGroups = groups(GROUP.ENEMY, GROUP.STATIC | GROUP.PROP | GROUP.DOOR | GROUP_RAIL | (RAGDBG.self ? GROUP.ENEMY : 0));   // RAILCOL: + the stair balustrades   // step 69: his own limbs collide (no arm through the chest)
   const v0 = { x: e.vel.x * 0.6, y: 0, z: e.vel.y * 0.6 };
   enemyCurl(e, DEAD_CURL);                                      // step 66: the hands open
   for (const [seg, parent, shape, size, off, mass] of (e.ragDef || RAG)) {
