@@ -3169,3 +3169,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC multiplayer: VR player's free hand off the gun on the other side (VRARMS, update 2.61; ?vrarms=off; two-device check needed)
 - Cause (PC screenshot of a VR player holding a rifle one-handed): his copy put the support hand on the handguard whenever that hand's position was not received or was dropped by the receiver's sanity checks (MPPOSE), so it read as two hands on the gun.
 - The pose packet now carries `sp` (support hand on the gun, 1 / 0). On the other side a VR player's support hand leaves the gun when sp is 0, when its position is missing, or (older builds) when it is over 22 cm from the handguard: it goes to his real hand, else hangs relaxed (NARM). Parse checked only.
+
+## CQC multiplayer: other player's upper body no longer mirrored against his legs (update 2.62)
+- Cause (reproduced headless): when his body is carried into the next room (NETSMOOTH, Object3D.attach), three decomposes a heading past 90 deg as Euler (pi, pi - yaw, pi); enemyPose only set rotation.y, so the root kept x = z = pi: the root (pelvis up) faced pi - yaw while the leg IK used yaw. Seen after he walks through a door facing back or sideways.
+- enemyPose (and the downed / surrender root writes) set the whole rotation (0, yaw, 0). Test: carried at yaw 2.8, root / chest / thighs 2.80 / 2.80 / 2.79 (were 0.34 / 0.34 / 2.78).
