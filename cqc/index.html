@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.38</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.39</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.38</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.39</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -53237,6 +53237,7 @@ function placeHand(h, mode, P, Q, dt) {
   }
   h.root.matrix.compose(P, Q, HD_hpS); h.root.matrixWorldNeedsUpdate = true;
   h.lastP.copy(P); h.lastQ.copy(Q); h.hasLast = true;
+  h.pf = CONTACT.frame;                                             // 2.39: placed this frame (bodyArms checks)
   h.root.visible = true;
 }
 const HD_hP = new THREE.Vector3(), HD_hQ = new THREE.Quaternion();
@@ -53577,10 +53578,11 @@ function handsUpdate(dt, now) {
   const vr = renderer.xr.isPresenting;
   const used = _usedHands; used.clear();
   if (vr) {
-    for (const vh of vrHands) {
+    for (const vh of vrHands) { try {
       const ctrl = vh.ctrl, side = ctrl && ctrl.userData.handedness;
       if (!side || !ctrl.userData.gamepad) continue;
       const h = HANDS.list[side === 'left' ? 1 : 0];
+      h.vhRef = vh;                                                  // 2.39: bodyArms falls back to this controller
       used.add(h);
       const tracked = !!ctrl.userData.tracked, joints = tracked && ctrl.userData.xrHand ? ctrl.userData.xrHand.joints : null;
       if (tracked && joints && trackedFrame(h, joints, HD_hP, HD_hQ)) {
@@ -53627,7 +53629,7 @@ function handsUpdate(dt, now) {
         placeHand(h, g ? 'gunfree' : p ? 'prop' : 'free', HD_hP, HD_hQ, dt);
       }
       applyFingers(h, dt);
-    }
+    } catch (err) { if (!HARMS.err) { HARMS.err = 1; console.warn('[hands] VR hand update failed, arm follows the controller', err); } } }
   } else {
     // Desktop / phone: your hands on the gun you carry (right on the grip, left on a long gun's handguard).
     const g = gunOf(deskHand);
@@ -55747,6 +55749,7 @@ function armPoleBlend(S, W, HA, HB, t, out) {
   const th = Math.atan2(t * lb * Math.sin(phi), (1 - t) * la + t * lb * Math.cos(phi)) * smoothstep(Math.PI - 0.05, Math.PI - ELB.fade, Math.abs(phi));
   return out.copy(S).add(A.applyAxisAngle(d, th).multiplyScalar(la));
 }
+const HARMS = { on: !/[?&]armfix=off\b/.test(QS), err: 0 };
 function bodyArms(dt) {
   if (!BODY.ready || !CONFIG.body.on || !BODY.init || !HANDS.ready) return;
   const s = BODY.s, Wr = HAND_DATA.rig.wrist, cq = BODY.chestQ;
@@ -55758,6 +55761,11 @@ function bodyArms(dt) {
     const clav = _bx[4].set(side * BREST.clav[0], BREST.clav[1] - BREST.chest[1], BREST.clav[2]).multiplyScalar(s).applyQuaternion(cq).add(chestP);
     const v0 = _bx[5].set(side * (BREST.shoulder[0] - BREST.clav[0]), BREST.shoulder[1] - BREST.clav[1], BREST.shoulder[2] - BREST.clav[2]).multiplyScalar(s).applyQuaternion(cq);
     const S0 = _bx[6].copy(clav).add(v0);
+    // 2.39 (?armfix=off): a VR hand not placed this frame (its update stopped) would leave the arm reaching to a stale pose
+    // (arms frozen while you move): follow the controller's grip instead.
+    if (HARMS.on && renderer.xr.isPresenting && h.pf !== CONTACT.frame && h.vhRef && h.vhRef.source && h.vhRef.ctrl && h.vhRef.ctrl.userData.gamepad) {
+      h.root.matrix.copy(h.vhRef.source.matrixWorld); h.root.matrixWorldNeedsUpdate = true; h.root.visible = true; h.pf = CONTACT.frame;
+    }
     // The hand: where it is, or where an empty arm hangs.
     let hanging = !h.root.visible;
     const W = _bx[7];
