@@ -3092,3 +3092,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC: arm no longer goes through the riot shield (update 2.43; headset check needed)
 - shdKeepOut (2.23) kept the other hand to the side it was last on, at 4 cm; a fast push (or a slow frame) could jump the 13 cm slab and the hand then stayed in front, the arm through the plate. It also never ran with the wall clip off (handClipWorld returned first).
 - Now the side also comes from your shoulder (camera - 22 cm, +-17 cm sideways): when the line from the shoulder to the hand goes through the plate (not round its edge), the hand is put back on the shoulder's side however far through it got. Radius 5.5 cm (fingers). Runs with the wall clip off too.
+
+## CQC: room ahead of a stairwell lit, men see you in its doorway (update 2.44; ?lookin=off; headset check needed)
+- Report: the upstairs office "not loading fully", men not shooting until you walk in. Likely cause (not reproduced by eye): the two pool lights, room fill, bounce and grime follow the room you stand in; from a stairwell (one fitting) the room ahead got only the single portal spot, so it looked dark / unfinished, and you stood in the stairwell's dark, so stealth (light at your chest) kept the men from noticing you.
+- assignLights: in a one-fitting room the free second pool spot + area light take the room ahead's next fitting toward the doorway. stealthLight: within 2.2 m of the doorway into a lit room you are in its spill (+1.2 light, falling off).

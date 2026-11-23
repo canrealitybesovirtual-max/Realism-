@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.43</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.44</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.43</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.44</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -11251,6 +11251,7 @@ function placeSpot(s, x, h, z) {
   s.updateMatrixWorld(); s.target.updateMatrixWorld();
   s.intensity = CONFIG.light.spot;
 }
+const LOOKIN = !/[?&]lookin=off\b/.test(QS);   // 2.44: the room ahead lit from a stairwell; stealth counts its doorway spill
 function assignLights(cur, portal) {
   const ps = portal ? portal.slot : '-', co = cur.origin, nd = MENU.night ? 'n' : 'd', K = pool.kc;
   if (pool.key && K.s === cur.slot && K.k === cur.kind && K.p === ps && K.x === co.x && K.y === co.y && K.z === co.z && K.n === nd) return;   // the parts pool.key was made from, unchanged: same key (no strings per frame)
@@ -11282,6 +11283,13 @@ function assignLights(cur, portal) {
     }
     if (tr) placeSpot(pool.portal, rWX(portal, tr.x), portal.origin.y + (tr.y !== undefined ? tr.y : portal.h), rWZ(portal, tr.z));
     else if (!pool.portal.userData.torch) pool.portal.intensity = 0;
+    // 2.44: from a one-fitting room (a stairwell) the room ahead got only that one spot and looked unlit / half loaded until you
+    // walked in: the free second pool spot + area light now take its next fitting toward the doorway.
+    if (LOOKIN && !cur.troffers[1] && !dark && tr && !pool.main[1].userData.torch) {
+      let t2 = null, b2 = Infinity;
+      for (const q of portal.troffers) { if (q.out || q === tr) continue; const dd = Math.hypot(rWX(portal, q.x) - A.x, rWZ(portal, q.z) - A.y); if (dd < b2) { b2 = dd; t2 = q; } }
+      if (t2) { const x = rWX(portal, t2.x), z = rWZ(portal, t2.z), ty = portal.origin.y + (t2.y !== undefined ? t2.y : portal.h); placeSpot(pool.main[1], x, ty, z); pool.rects[1].position.set(x, ty - 0.04, z); pool.rects[1].intensity = CONFIG.light.rect; }
+    }
   } else if (!pool.portal.userData.torch) pool.portal.intensity = 0;
   // The failing tube lives in combat rooms. The safe room's lights are steady.
   if (flicker.fixture) flicker.fixture.diffMat.emissiveIntensity = nightDark(flicker.fixture.room) ? 0 : CONFIG.light.panelEmissive;
@@ -65843,6 +65851,10 @@ function stealthLight() {
   for (const r of pool.rects) if (r.intensity > 0) { const d2 = Math.max(0.3, P.distanceToSquared(r.position)); E += r.intensity * r.width * r.height * 0.5 / d2; }
   if (typeof flashlight === 'object' && flashlight && flashlight.intensity > 0) E += 1.5;   // your own light gives you away
   if (pool.muzzle && pool.muzzle.intensity > 0) E += 2;
+  if (LOOKIN && pool.portalRoom && pool.portalRoom.visible && stream.current && !nightDark(pool.portalRoom)) {   // 2.44: standing in the doorway of a lit room, its light is on you
+    const A = anchor(Math.min(stream.current.slot, pool.portalRoom.slot)), dd = Math.hypot(P.x - A.x, P.z - A.y);
+    if (dd < 2.2) E += 1.2 * (1 - dd / 2.2);
+  }
   const E0 = 0.6 * STEALTH_DIFF[S.diff].light;
   return clamp(E / (E + E0));
 }
