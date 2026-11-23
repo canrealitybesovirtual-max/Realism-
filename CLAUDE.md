@@ -3078,3 +3078,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC: VR arms no longer freeze (update 2.39; headset check needed)
 - Report: walking into a room, the arms froze in one pose and stopped following the controllers. bodyArms reaches each arm to its procedural hand's root matrix; if that hand was not placed in a frame (its update threw, or a branch skipped placeHand), the arm kept reaching to the stale pose. Cause not reproduced (no XR here).
 - Each VR hand's update is now in its own try / catch (one failure logs once, the other hand and the frame go on); placeHand stamps h.pf; bodyArms (HARMS, ?armfix=off) points a hand not placed this frame at its controller grip, so the arm follows.
+
+## CQC: computer gun hands back to the pack takes (update 2.40)
+- User: the arms did not match the body. VMVR (2.22, the computer viewmodel holding each gun as the VR fitted hands do, scaled rig + support-hand IK) is off by default; ?vmvr=on brings it back. The AWM is on the sniper take again (vmKey falls back to VM.byType).
