@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.63</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.64</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.63</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.64</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -14485,7 +14485,8 @@ function mpwHashWalk(r) {
 // One room's signature: [slot, kind, plan type, w, d, entryX, exitX, origin x, z, y (from anchor 0), facing, layout, walk boxes].
 function mpwSig(r) {
   const A = anchors[0], y0 = anchorY[0] || 0;
-  const lay = r.kind === 'normal' ? mpwHashLay(r.layJ || null) : r.kind;
+  if (r.kind === 'normal' && r.layHJ !== (r.layJ || null)) { r.layHJ = r.layJ || null; r.layH = mpwHashLay(r.layHJ); }   // 2.64: the layout never changes after it is built: hashed once
+  const lay = r.kind === 'normal' ? r.layH : r.kind;
   return [r.slot, r.kind === 'safe' ? 1 : r.kind === 'stair' ? 2 : 0, r.plan ? r.plan.type : 'safe', mpwR2(r.w), mpwR2(r.d), r.entryX == null ? null : mpwR2(r.entryX), mpwR2(r.exitX),
     mpwR2(r.origin.x - A.x), mpwR2(r.origin.z - A.y), mpwR2(r.origin.y - y0), rF(r), lay, mpwHashWalk(r)];
 }
@@ -14497,6 +14498,7 @@ function mpwAsk(key, m) {
   MPW.asked.set(key, now); netSendRel(m);
 }
 function mpwSigRx(m) {
+  if (NET.role === 'join' && m.ng != null && !!m.ng !== !!MENU.night) { MENU.night = !!m.ng; try { applyMenu(); } catch (e) { /* */ } nightApplyAll(); netSay(m.ng ? 'Host: night (power out)' : 'Host: day', 3); }   // 2.64: the host's night mode (not saved as yours)
   if (NET.role !== 'join' || !Array.isArray(m.L)) return;
   for (const H of m.L) {
     const r = stream.rooms.get(H[0]); if (!r || !r.active || (r.kind === 'safe' ? 1 : r.kind === 'stair' ? 2 : 0) !== H[1]) continue;
@@ -14524,7 +14526,7 @@ function mpwLayRx(m) {
 function mpwTick() {
   if (!MPW.on || !netLive()) return;
   const now = performance.now();
-  if (NET.role === 'host' && now - MPW.sigAt > 2000) { MPW.sigAt = now; netSendRel({ t: 'wsig', L: mpwSigs() }); }
+  if (NET.role === 'host' && now - MPW.sigAt > 2000) { MPW.sigAt = now; netSendRel({ t: 'wsig', L: mpwSigs(), ng: MENU.night ? 1 : 0 }); }   // 2.64: and night mode (the joiner played lit rooms while the host's were dark)
   if (MPW.stale.size) for (const s of [...MPW.stale]) {           // a room built from an older plan / chain: unloaded out of sight, streaming builds it again from the current plan
     const r = stream.rooms.get(s);
     if (!r) { MPW.stale.delete(s); continue; }
@@ -14710,7 +14712,7 @@ function netTx(dt) {
     netSendFast({ t: 's', n: ++NET.seq, c: Math.round(performance.now()), s: r.slot, x: +lx.toFixed(3), y: +(h.y - r.origin.y).toFixed(3), z: +lz.toFixed(3),
       yw: +yw.toFixed(3), vx: moving ? +T.vx.toFixed(2) : undefined, vz: moving ? +T.vz.toFixed(2) : undefined, wy: moving ? +T.wy.toFixed(2) : undefined, p: +Math.asin(clamp(NET._f.y, -1, 1)).toFixed(3), e: +(h.y - level.floor).toFixed(3),
       g: g ? (g.def.cls === 'pistol' ? 'pistol' : g.def.pellets > 1 ? 'shotgun' : 'smg') : '', d: playerState.dead ? 1 : 0, f: NET.role === 'host' || NET.hiGot || !MPW.on ? stream.frontier : undefined, k: r.kind === 'safe' ? 1 : 0,
-      r: g && (g.task || (!g.mag && g.def.action !== 'pump')) ? 1 : 0, a: g && (g.ads > 0.5 || DESK_ADS.mouse || DESK_ADS.key || DESK_ADS.pad) ? 1 : 0,
+      r: g && (g.task || (!g.mag && g.def.action !== 'pump')) ? 1 : 0, mo: g && !g.mag && g.def.magType ? 1 : undefined, se: +(renderer.xr.isPresenting && BODY.standEye ? BODY.standEye : CONFIG.player.eyeHeight).toFixed(2),   // 2.64: magazine out, his standing eye height a: g && (g.ads > 0.5 || DESK_ADS.mouse || DESK_ADS.key || DESK_ADS.pad) ? 1 : 0,
       by: vrB ? +nsWrap(BODY.yaw + (f < 0 ? Math.PI : 0)).toFixed(3) : undefined,
       ...netHandsTx(r, f, g, h), ...netGunTx(g), ...netStTx(), ...netHeldTx(), ...shdNetTx() });   // reloading (a task, or a magazine out in VR) / aiming: his body shows it
   } catch (e) { /* not ready */ }
@@ -14741,13 +14743,18 @@ function netHeldTx() {
 // NARMREAL (?netheld=off = the stand-in boxes): what a hand holds, as a short id the other side can build.
 const NARMREAL = { on: !/[?&]netheld=off\b/.test(QS), cache: new Map(), max: 24 };
 function netHeldDesc(h) {
-  const it = h && h.prop && h.prop.item; if (!it) return '';
-  try {
+  const it = h && h.prop && h.prop.item; if (!it && !(h && h.prop)) return '';
+  if (it) try {
     if (it.kind === 'att' || it.sub === 'drum') return 'a|' + (it.sub || it.type || '') + '|' + (it.big ? 1 : 0) + '|' + (wbVar(it) || '');
     if (it.kind === 'mag') return 'm|' + it.type + '|' + (it.rounds | 0) + '|' + (it.drum ? 1 : 0);
     if (it.kind === 'nade') return 'n|' + it.type;
     if (it.kind === 'med') return 's';
+    if (it.kind === 'c4' || it.kind === 'c4det') return 'c|' + (it.kind === 'c4det' ? 'det' : 'c4');   // 2.64: C4 and the firing device (were tan boxes)
+    if (it.kind === 'shell') return 'h';
+    if (it.kind === 'wear' && it.sub === 'nvg') return 'v';
+    if (it.kind === 'wear') return 'w|' + it.sub;                  // locker outfits / gloves: his copy clones the same item from its own locker
   } catch (e) { /* unknown item: the stand-in */ }
+  try { if (!it && h.prop.name) { const k = narmPropKey(h.prop.name); if (k) return 'k|' + k; } } catch (e) { /* none */ }   // 2.64: a box, crate, can... from the room kit
   return '';
 }
 // Receiver: a display copy of that item (no physics), or null (the stand-in box).
@@ -14759,6 +14766,11 @@ function narmReal(desc) {
     else if (f[0] === 'm' && MAG_DEFS[f[1]]) p = createMag(f[1], +f[2] || 0, f[3] === '1');
     else if (f[0] === 'n' && NADE_DEFS[f[1]]) p = createNade(f[1]);
     else if (f[0] === 's') p = createMed();
+    else if (f[0] === 'c') { if (typeof c4Create === 'function') p = c4Create(f[1] === 'det' ? 'det' : 'c4'); }
+    else if (f[0] === 'h') p = createShell();
+    else if (f[0] === 'v') { if (typeof nvgModel === 'function') { nvgBuild(); const w = new THREE.Group(); w.add(nvgModel(false).root); return narmWrap(w); } }
+    else if (f[0] === 'w') { const q = props.find((o) => o.item && o.item.kind === 'wear' && o.item.sub === f[1] && o.root); if (q) return narmWrap(narmCopy(q.root)); }
+    else if (f[0] === 'k') { const D = KIT.props && KIT.props[f[1]]; if (D && D.proto) { const w = new THREE.Group(); w.add(D.proto.clone()); return narmWrap(w); } }
   } catch (e) { p = null; }
   if (!p || !p.root) return null;
   p.removing = true;
@@ -14766,7 +14778,23 @@ function narmReal(desc) {
   if (p.extra) for (const c of p.extra) propByCollider.delete(c.handle);
   try { propByCollider.delete(p.collider.handle); } catch (e) { /* none */ }
   const i = props.indexOf(p); if (i >= 0) props.splice(i, 1);
-  const root = p.root; if (root.parent) root.parent.remove(root);
+  return narmWrap(p.root);
+}
+// 2.64: a display copy in his fist (no physics): long axis along the fist, centred in it.
+const NARM_KEYS = new Map();
+function narmPropKey(name) {
+  if (!NARM_KEYS.size && KIT.props) for (const k of Object.keys(KIT.props)) { const D = KIT.props[k]; if (D && D.name && !NARM_KEYS.has(D.name)) NARM_KEYS.set(D.name, k); }
+  return NARM_KEYS.get(name) || '';
+}
+// A mesh-only copy (shared geometry / materials): userData on some items is circular, so Object3D.clone throws.
+function narmCopy(root) {
+  const g = new THREE.Group(), inv = new THREE.Matrix4();
+  root.updateMatrixWorld(true); inv.copy(root.matrixWorld).invert();
+  root.traverse((o) => { if (!o.isMesh || !o.geometry || o.isSkinnedMesh) return; const m = new THREE.Mesh(o.geometry, o.material); m.matrixAutoUpdate = true; inv.clone().multiply(o.matrixWorld).decompose(m.position, m.quaternion, m.scale); g.add(m); });
+  return g;
+}
+function narmWrap(root) {
+  if (root.parent) root.parent.remove(root);
   root.position.set(0, 0, 0); root.quaternion.identity(); root.updateMatrixWorld(true);
   const bb = new THREE.Box3();
   root.traverse((o) => { o.raycast = () => {}; if (o.isMesh) { o.castShadow = false; o.updateWorldMatrix(true, false); if (o.geometry) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); bb.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld)); } } });
@@ -14808,11 +14836,11 @@ function netHandsTx(r, f, g, head) {
   return o;
 }
 // Your shot (fireGun): the other side plays it from your body.
-function netShot(g, o, d) {
+function netShot(g, o, d, tr = false) {
   if (!netLive()) return;
   const r = stream.current; if (!r) return;
   const f = rF(r);
-  netSendRel({ t: 'shot', s: r.slot, k: r.kind === 'safe' ? 1 : 0, o: [rLX(r, o.x), o.y - r.origin.y, rLZ(r, o.z)], d: [d.x * f, d.y, d.z * f], g: g.type, sup: gunSuppressed(g.type, g) ? 1 : 0 });
+  netSendRel({ t: 'shot', s: r.slot, k: r.kind === 'safe' ? 1 : 0, o: [rLX(r, o.x), o.y - r.origin.y, rLZ(r, o.z)], d: [d.x * f, d.y, d.z * f], g: g.type, sup: gunSuppressed(g.type, g) ? 1 : 0, tr: tr ? 1 : undefined });
 }
 // Your round on his body (enemyShot): he takes the hit.
 function netHit(hit, dir, d, E) {
@@ -14906,7 +14934,14 @@ function netRemoteShot(m) {
   if (e && !e.dead && e.gun) {
     if (MPS && MPS.on && def.casing && def.action !== 'pump' && !def.manual && e.gun.prop && e.gun.wr && e.gun.wr.eject) { try { spawnCasing(e.gun, def.casing); } catch (er) { /* no case */ } }   // MPSFX (MP fix: suppressed shots eject too): his brass flies and tinks here too
   }
-  try { traceBullet(o, d, def, m.g, { enemy: true, range: CONFIG.weapons.rayRange }); } catch (e2) { /* no trace */ }   // holes and dust where it went (his hit decides your damage)
+  try {                                                            // holes and dust where it went (his hit decides your damage)
+    if (m.tr && TRC_ON && CONFIG.tracer.guns[m.g]) { TRC.arm = 1; TRC.key = CONFIG.tracer.guns[m.g]; TRC.his = false; }   // 2.64: his tracer
+    const n = Math.max(1, Math.min(12, def.pellets | 0));            // 2.64: every pellet of his shotgun (one hole before)
+    if (n === 1) traceBullet(o, d, def, m.g, { enemy: true, range: CONFIG.weapons.rayRange });
+    else { const fx = NET._fx || (NET._fx = new THREE.Vector3()), fy = NET._fy || (NET._fy = new THREE.Vector3()), d2 = NET._d2 || (NET._d2 = new THREE.Vector3());
+      fx.set(0, 1, 0).cross(d); if (fx.lengthSq() < 1e-6) fx.set(1, 0, 0); fx.normalize(); fy.crossVectors(d, fx);
+      for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, rr = (def.spread || 0) * Math.sqrt(Math.random()); d2.copy(d).addScaledVector(fx, Math.cos(a) * rr).addScaledVector(fy, Math.sin(a) * rr).normalize(); traceBullet(o, d2, def, m.g, { enemy: true, range: CONFIG.weapons.rayRange }); } }
+  } catch (e2) { /* no trace */ }
   if (netCoop() && NET.role === 'host') netRemoteHear(r, o);
   headWorld(NET._h);
   const snd = WEAPON_DEFS[m.g] && WEAPON_DEFS[m.g].sound && shotBufs(WEAPON_DEFS[m.g].sound) ? WEAPON_DEFS[m.g].sound : (e && e.w ? e.w.gun : 'smg');   // his own gun's report
@@ -15337,7 +15372,9 @@ function netPupPose(e, dt, now) {                                 // joiner: eas
   else if (e.pupX !== undefined) { e.pos.x += (e.pupX - e.pos.x) * k; e.pos.y += (e.pupZ - e.pos.y) * k; e.yaw += Math.atan2(Math.sin(e.pupYw - e.yaw), Math.cos(e.pupYw - e.yaw)) * k; }
   e.speed = dt > 0 ? Math.min(4, Math.hypot(e.pos.x - px, e.pos.y - pz) / dt) : 0;
   e.engaged = false; e.los = false; e.state = 'idle';
-  e.poseAcc = 0; enemyPose(e, dt, now);
+  e.poseAcc = (e.poseAcc || 0) + dt;                               // 2.64: posed at the real men's rate (off screen offscreenPoseHz, 36 Hz past 10 m; was every frame)
+  const eOff = enemyOffscreen(e), eHz = eOff ? CONFIG.enemy.offscreenPoseHz : (e.camD > 10 ? 36 : 0);
+  if (!eHz || e.poseAcc >= 1 / eHz) { enemyPose(e, e.poseAcc, now); e.poseAcc = 0; }
 }
 // NETSMOOTH: the last 4 host samples per copy (host clock), played back NET.delay (at least 1.25 of his send interval)
 // late with Hermite on position (central differences) and the shortest-arc yaw; damped extrapolation past the newest.
@@ -15683,7 +15720,7 @@ const nsWrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 function nsFrom(a) {
   const o = NSO;
   o.s = a.s; o.k = a.k; o.x = a.x; o.y = a.y; o.z = a.z; o.yw = a.yw; o.p = a.p; o.e = a.e; o.g = a.g; o.d = a.d; o.r = a.r; o.a = a.a;
-  o.hL = a.hL; o.hR = a.hR; o.gq = a.gq; o.gp = a.gp; o.gh = a.gh; o.gt = a.gt; o.gb = a.gb; o.ls = a.ls; o.ir = a.ir; o.hi = a.hi; o.hd = a.hd; o.sp = a.sp; o.by = a.by != null ? a.by : null;
+  o.hL = a.hL; o.hR = a.hR; o.gq = a.gq; o.gp = a.gp; o.gh = a.gh; o.gt = a.gt; o.gb = a.gb; o.ls = a.ls; o.ir = a.ir; o.hi = a.hi; o.hd = a.hd; o.sp = a.sp; o.mo = a.mo; o.se = a.se; o.by = a.by != null ? a.by : null;
   return o;
 }
 // Tangent (units per ms) at buffer sample i: the sent rate, else the central difference over same-slot neighbours.
@@ -15745,7 +15782,7 @@ function netSample(rt) {
   if (a.gq && b.gq && a.gh === b.gh) { _nsQa.set(a.gq[0], a.gq[1], a.gq[2], a.gq[3]); _nsQb.set(b.gq[0], b.gq[1], b.gq[2], b.gq[3]); _nsQa.slerp(_nsQb, k); const q = NSA.gq; q[0] = _nsQa.x; q[1] = _nsQa.y; q[2] = _nsQa.z; q[3] = _nsQa.w; o.gq = q; }
   const same = a.gh === b.gh && a.gt === b.gt;
   o.gp = same ? nsL3(a.gp, b.gp, k, NSA.gp) : b.gp;
-  o.gh = b.gh; o.gt = b.gt; o.gb = b.gb; o.ls = b.ls; o.ir = b.ir; o.hi = b.hi; o.hd = b.hd; o.sp = b.sp;
+  o.gh = b.gh; o.gt = b.gt; o.gb = b.gb; o.ls = b.ls; o.ir = b.ir; o.hi = b.hi; o.hd = b.hd; o.sp = b.sp; o.mo = b.mo; o.se = b.se;
   return o;
 }
 function netSample0(rt) {                                        // the old linear sampler (?netsmooth=off)
@@ -15877,7 +15914,7 @@ function netAvApply(s, dt) {
   e.speed += (sp - e.speed) * (1 - Math.exp(-dt * 8));            // eased: a step pattern from frame timing would make the legs stutter
   e.err = 0; e.errVec.set(0, 0);                                   // his aim does not wander (that is the AI's aim error)
   e.yaw = MPP.on && s.by != null ? s.by : s.yw;                   // MPPOSE: a VR player's hips (his head turns on the neck, as his own body does)
-  e.crouchT = clamp((1.62 - s.e) / 0.75, 0, 1);
+  e.crouchT = clamp(((s.se > 1 && s.se < 2.2 ? s.se - 0.08 : 1.62) - s.e) / 0.75, 0, 1);   // 2.64: against his own standing height (a short or seated VR player looked crouched)
   e.stairY = r.stair && MPW.on ? s.y - s.e : null;               // MPSYNC: on a stairwell his body stands on his own floor (it stood on the low landing, in the flights)
   e.engaged = false; e.los = false; e.state = 'idle';
   e.watch = e.watch || new THREE.Vector3();
@@ -16021,9 +16058,14 @@ function netGunTx(g) {
   let M = NET.mine;
   if (!M || M.g !== g || now - M.at > 500) {
     const b = netGunBuild(g);
-    M = NET.mine = { g, at: now, id: b.id, atts: b.atts };
-    NET.myBuilds.set(b.id, b.B); if (NET.myBuilds.size > 8) NET.myBuilds.delete(NET.myBuilds.keys().next().value);
-    if (!NET.sentB.has(b.id)) { NET.sentB.add(b.id); netSendRel({ t: 'gb', id: b.id, b: b.B }); }
+    const same = M && M.g === g;
+    if (same && b.id === M.id) { M.at = now; M.cand = null; }
+    else if (same && M.cand !== b.id) { M.cand = b.id; M.at = now; }   // 2.64: a new build only once it holds over two samples (a flicker mid-shot made his copy rebuild)
+    else {
+      M = NET.mine = { g, at: now, id: b.id, atts: b.atts };
+      NET.myBuilds.set(b.id, b.B); if (NET.myBuilds.size > 8) NET.myBuilds.delete(NET.myBuilds.keys().next().value);
+      if (!NET.sentB.has(b.id)) { NET.sentB.add(b.id); netSendRel({ t: 'gb', id: b.id, b: b.B }); }
+    }
   }
   const ir = NVG && NVG.owned ? (NVG.irLight ? 1 : 0) | (NVG.irLaser ? 2 : 0) : 0;
   return { gt: g.type, gb: M.id, ls: netGunBits(g, M.atts), ir };
@@ -16059,7 +16101,7 @@ function netApplyHw(g, B) {
 }
 function netBuildGun(type, B) {
   if (!WEAPON_DEFS[type] || !GUN_BUILD[type]) return null;
-  const p = createGun(type), g = p.item;
+  const p = (typeof ebWithBuild === 'function' ? ebWithBuild(type, { ids: [], muz: null }, () => createGun(type)) : createGun(type)), g = p.item;   // 2.64: a bare gun (your workshop build was fitted, then stripped: slow, and your magazine / drum stayed)
   g.netFin = netFinOf(type, B && B.f);                               // his finish per group (factory where he has none), never yours
   try { paintGun(g, true); } catch (e) { /* no finish system */ }
   netStripAtts(g);
@@ -16136,6 +16178,7 @@ function netAvGunTick(e, s) {
   }
   if (g.light && !map.includes(g.light)) { const on = !!(ls & (1 << 30)); if (g.light.on !== on) { g.light.on = on; if (g.light.lens) setLens(g.light); } }
   g.laserOn = !!(ls & (1 << 29));
+  if (g.netMagRoot) g.netMagRoot.visible = !s.mo;                 // 2.64: his magazine out (it showed in his hand and in the gun)
 }
 // His light: the brightest lit one (the lead), from its lens along its beam.
 const NET_SPOT = (() => {
@@ -16227,7 +16270,8 @@ function netDropTx(p, vel, room = null) {
   const m = { t: 'drop', id: p.netId, k: it.kind, ty: it.type, s: r.slot, rk: mpwK(r), o: [rd(rLX(r, P.x)), rd(P.y - r.origin.y), rd(rLZ(r, P.z))], q: [rd(Q.x), rd(Q.y), rd(Q.z), rd(Q.w)],
     v: [rd(vel.x * f), rd(vel.y), rd(vel.z * f)], w: [rd(w.x * f), rd(w.y), rd(w.z * f)] };
   if (it.kind === 'gun') { m.b = netGunBuild(it).B; m.rd = it.mag && it.mag.item ? it.mag.item.rounds : -1; m.ch = it.chambered ? 1 : 0; }
-  else { m.mr = it.rounds | 0; }
+  else { m.mr = it.rounds | 0; if (it.drum) m.dr = 1; }
+  if (it.kind === 'gun' && it.mag && it.mag.item && it.mag.item.drum) m.dr = 1;   // 2.64: his drum, not your store's magazine
   netSendRel(m);
   p.netShared = true; NET.items.set(p.netId, p);
   NET.rest.push({ p, at: performance.now() + 2500 });
@@ -16236,16 +16280,26 @@ function netDropRx(m) {
   const r = stream.rooms.get(m.s);
   if (r && r.active && !mpwKindOk(r, m.rk)) return;                 // MPSYNC: dropped in the other kind of room at that slot
   if (!r || !r.active) { if (NET.pend.length < 24) NET.pend.push({ m, at: performance.now() }); return; }   // his room is not built here yet
-  const old = NET.items.get(m.id); if (old && !old.removing) { if (old.holders.length) return; removeProp(old); }
+  const old = NET.items.get(m.id); if (old && !old.removing) {
+    if (old.holders.length) return;
+    if (old.inWorld && old.item && old.item.type === m.ty && (old.item.kind === 'gun') === (m.k === 'gun') && (m.k !== 'gun' || old.netB === m.b || JSON.stringify(old.netB || null) === JSON.stringify(m.b || null))) {   // 2.64: the same item sent again (every body request re-sends the room's drops): move it, no rebuild
+      const f = rF(r); _nb.o.set(rWX(r, m.o[0]), r.origin.y + m.o[1], rWZ(r, m.o[2])); netRoomQ(r, _nb.q.set(m.q[0], m.q[1], m.q[2], m.q[3]).normalize());
+      old.body.setTranslation(_nb.o, true); old.body.setRotation(_nb.q, true);
+      old.body.setLinvel({ x: m.v[0] * f, y: m.v[1], z: m.v[2] * f }, true); old.body.setAngvel({ x: m.w[0] * f, y: m.w[1], z: m.w[2] * f }, true);
+      old.root.position.copy(_nb.o); old.root.quaternion.copy(_nb.q);
+      return;
+    }
+    removeProp(old);
+  }
   let p = null;
   try {
     if (m.k === 'gun') {
-      p = netBuildGun(m.ty, m.b); if (!p) return;
+      p = netBuildGun(m.ty, m.b); if (!p) return; p.netB = m.b || null;
       const g = p.item;
       if (m.rd < 0 && g.mag) { try { world.removeRigidBody(g.mag.body); } catch (e) { /* gone */ } if (g.mag.root.parent) g.mag.root.parent.remove(g.mag.root); g.mag = null; }
-      else if (g.mag && g.mag.item) { g.mag.item.rounds = clamp(m.rd | 0, 0, MAG_DEFS[g.def.magType] ? MAG_DEFS[g.def.magType].capacity : 99); updateMagVisual(g.mag.item); }
+      else if (g.mag && g.mag.item) { g.mag.item.rounds = clamp(m.rd | 0, 0, 200); updateMagVisual(g.mag.item); }   // 2.64: his count (a 75-round drum stays 75), not your capacity
       g.chambered = !!m.ch;
-    } else if (m.k === 'mag' && MAG_DEFS[m.ty]) p = createMag(m.ty, clamp(m.mr | 0, 0, MAG_DEFS[m.ty].capacity));
+    } else if (m.k === 'mag' && MAG_DEFS[m.ty]) { p = createMag(m.ty, 0, !!m.dr); p.item.rounds = clamp(m.mr | 0, 0, 200); updateMagVisual(p.item); }   // 2.64: his body (drum or not) and his count
   } catch (e) { console.warn('multiplayer: dropped item not made', e); return; }
   if (!p) return;
   const f = rF(r);
@@ -16276,9 +16330,9 @@ function netTakeRx(m) {
 // Where it came to rest on the side that dropped it (the two physics runs drift apart a little).
 function netRestTick() {
   const now = performance.now();
-  for (let i = NET.pend.length - 1; i >= 0; i--) {
+  for (let i = 0; i < NET.pend.length; i++) {                     // 2.64: in arrival order (a C4 placed, then fired)
     const q = NET.pend[i], r = stream.rooms.get(q.m.s);
-    if (r && r.active) { NET.pend.splice(i, 1); netDropRx(q.m); } else if (now - q.at > 30000) NET.pend.splice(i, 1);
+    if (r && r.active) { NET.pend.splice(i--, 1); (q.f || netDropRx)(q.m); } else if (now - q.at > 30000) NET.pend.splice(i--, 1);
   }
   for (let i = NET.rest.length - 1; i >= 0; i--) {
     const q = NET.rest[i], p = q.p;
@@ -22537,7 +22591,8 @@ function c4NetRx(m) {
   if (!C4.on) return;
   const r = stream.rooms.get(m.s), old = C4.net.get(m.id);
   if (m.t === 'c4u') { if (old) { C4.net.delete(m.id); if (old.inWorld && !old.removing) removeProp(old); } return; }
-  if (!r || !r.active || !mpwKindOk(r, m.rk)) return;
+  if (!r || !r.active) { if (NET.pend.length < 40) NET.pend.push({ m, at: performance.now(), f: c4NetRx }); return; }   // 2.64: his room is not built here yet: placed / fired when it is (the door stayed shut on one side)
+  if (!mpwKindOk(r, m.rk)) return;
   const door = m.a === 'd' ? r.door : null, anchor = door ? door.group : r.group; if (!anchor) return;
   const L = new THREE.Matrix4().compose(new THREE.Vector3(m.o[0], m.o[1], m.o[2]), new THREE.Quaternion(m.q[0], m.q[1], m.q[2], m.q[3]).normalize(), new THREE.Vector3(1, 1, 1));
   anchor.updateWorldMatrix(true, false);
@@ -22914,7 +22969,7 @@ function holdSeat(B, key) {
 }
 // Shotgun: the shell you thumb into the loading port slides in and up the tube.
 function startShellLoad(g) {
-  if (!g.loadFx) { const r = buildShellModel(); r.traverse((o) => { if (o.isMesh) o.castShadow = false; }); g.model.add(r); g.loadFx = { root: r, t: -1 }; }
+  if (!g.loadFx) { const r = buildShellModel(); r.traverse((o) => { if (o.isMesh) o.castShadow = false; }); r.userData.netSkip = true; g.model.add(r); g.loadFx = { root: r, t: -1 }; }
   g.loadFx.t = 0; g.loadFx.root.visible = true;
   updateShellLoad(g, 0);
 }
@@ -24718,13 +24773,14 @@ function fireGun(g, now) {
   if (!_rapRay) _rapRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 });
   selfArm(g, root, _fo);                                           // SELF HIT: your rounds can hit you
   if (TRC_ON) trcArm(g, g.type, false);    // step 121: every Nth rifle round a tracer
+  const trcW = TRC_ON && TRC.arm === 1;                            // 2.64: the other side draws it too
   for (let i = 0; i < d.pellets; i++) {
     const a = Math.random() * Math.PI * 2, r = d.spread * Math.sqrt(Math.random());
     _fd2.copy(_fd).addScaledVector(_fx, Math.cos(a) * r).addScaledVector(_fy, Math.sin(a) * r).normalize();
     SELF.mask = SELF.mask0; traceBullet(_fo, _fd2, d, g.type);     // step 6: follows the round through soft cover
   }
   SELF.arm = false;
-  netShot(g, _fo, _fd);                    // multiplayer: the other side hears and sees it
+  netShot(g, _fo, _fd, trcW);              // multiplayer: the other side hears and sees it
   enemiesHear(_fo);                        // step 7: everyone in this room and the next knows
   loopShotFired();                         // step 9: accuracy
   bodyCamFxShot();                         // step 23.5: the body cam sees your muzzle flash
@@ -27104,7 +27160,7 @@ function lhOf(g) {
     if (g.def.magType) {
       const m = buildMagModel(g.def.magType);
       m.root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } });
-      m.root.visible = false;
+      m.root.visible = false; m.root.userData.netSkip = true;   // 2.64: transient (not part of his build: it changed the build id mid-reload)
       g.model.add(m.root);
       g.lh.mag = m;
     }
@@ -27351,6 +27407,7 @@ function chkRound(g) {
   M.premultiply(R2M);
   M.decompose(m.position, m.quaternion, m.scale);
   if (real) { m.userData.p0 = m.position.clone(); m.userData.ax = new THREE.Vector3(0, 0, 1).transformDirection(R2M); m.userData.k = new THREE.Vector3(0, 0, 1).applyMatrix4(R2M).sub(new THREE.Vector3().applyMatrix4(R2M)).length(); }   // drawn out with the breech face
+  m.userData.netSkip = true;                                      // 2.64: press-check case: transient
   g.model.add(m);
   return m;
 }
@@ -27415,6 +27472,7 @@ function feedBuild(g) {
   const r = emoRoundMesh(c);
   if (r) { grp.add(r); r.visible = false; r.rotation.x = -Math.PI / 2; fd.round = r; }
   if (FEED.port[g.type]) feedPortBuild(g, fd, grp, mk, M);
+  grp.userData.netSkip = true;                                     // 2.64: shown while the action cycles: never part of the build id (each shot made his copy rebuild)
   if (FEED.own[g.type]) for (const o of grp.children) if (o !== fd.round && !(fd.port && o === fd.port.back)) o.visible = false;   // (the M4's dark port backing stays)   // the model has its own carrier / bolt there: the stand-ins read as static cylinders in the port
   g.model.add(grp);
   return (g.fd = fd);
@@ -27665,7 +27723,7 @@ function sgAnimOf(g) {
   if (!g.sgAnim) {
     const shell = buildShellModel();
     shell.traverse((o) => { if (o.isMesh) o.castShadow = false; });
-    shell.visible = false;
+    shell.visible = false; shell.userData.netSkip = true;
     g.model.add(shell);
     const home = g.wr.support.clone().add(_SG_UP);
     g.sgAnim = { on: false, pose: 0, phase: '', t: 0, show: false, cur: home.clone(), start: home.clone(), home, shell, g, bulge: new THREE.Vector3() };   // step 29: g, bulge
@@ -39265,10 +39323,11 @@ function nearMiss(o, dir) {
 // arriving together give one jolt, one thump and one haptic pulse, not nine.
 function playerHit(part, dir, E = 1, k = 1) {
   if (NET.tgt) { netTgtHit(part, dir, E, k); return; }        // multiplayer: the other player takes it
-  if (playerState.dead || MOD.god) return;                      // step 57: god mode
+  const VSR = NET.on && netLive() && NET.mode === 'vs';           // 2.64: versus: the same rules for both (no god mode, practice or damage setting)
+  if (playerState.dead || (MOD.god && !VSR)) return;            // step 57: god mode
   const C = CONFIG.enemy, now = performance.now() / 1000;
   if (part === 'legs' || part === 'arm') k *= part === 'legs' ? 0.55 : 0.45;   // BALLISTIC SHIELD: what sticks out from behind it
-  const dmg = (part === 'head' ? C.playerDmg.head : C.playerDmg.body) * clamp(E, 0.2, 1) * k * MENU_FX.dmgK;   // step 11: terminal difficulty / mode
+  const dmg = (part === 'head' ? C.playerDmg.head : C.playerDmg.body) * clamp(E, 0.2, 1) * k * (VSR ? 1 : MENU_FX.dmgK);   // step 11: terminal difficulty / mode
   const fresh = now - playerState.lastHit > 0.05;
   playerState.hp -= dmg;
   if (fresh) mpsTx('hurt', '', clamp(dmg / 40, 0.45, 1.3));       // MPSFX: he hears you take the round
@@ -39288,7 +39347,7 @@ function playerHit(part, dir, E = 1, k = 1) {
     nBurst(t, 0.12, 'lowpass', 260, 1, 0.9, 0.1, 0.05); tone(t, 90, 40, 0.15, 0.6, 'sine', 0.05);
   }
   if (playerState.hp <= 0) {
-    if (MENU.mode === 'practice') playerState.hp = 1;          // step 11: practice: you feel it, you don't go down
+    if (MENU.mode === 'practice' && !VSR) playerState.hp = 1;          // step 11: practice: you feel it, you don't go down
     else { playerState.hp = 0; playerState.dead = true; playerState.deadT = 0; stillsAsk(`${stillsWhere(stream.current)} · down`, 'down', 0.12); }   // step 42
   }
   hpUi();
@@ -40952,7 +41011,7 @@ function enemiesUpdate(dt, now, dtP = dt, nowP = now) {   // step 45: world dt /
     if (e.dead || !e.room.active) continue;
     const nearRem = !e.net && !e.puppet && NET.remRoom && netCoop() && NET.role === 'host' && Math.abs(NET.remRoom.slot - e.room.slot) <= 1;   // co-op host: the joiner may be fighting him in a room you can't see
     if ((!(e.room.visible || e.room === stream.current) || !e.room.group.visible) && !nearRem || !e.root.parent) continue;     // behind shut doors (or not drawn): frozen
-    if (e.net) { e.poseAcc = 0; if (!(EMO.on && emoAvPose(e, dt, now))) enemyPose(e, dt, now); continue; }   // EMOTES: his emote replaces the pose   // multiplayer: the other player (posed from his packets, no AI)
+    if (e.net) { if (EMO.on && emoAvPose(e, dt, now)) { e.poseAcc = 0; continue; } e.poseAcc = (e.poseAcc || 0) + dt; if (!enemyOffscreen(e) || e.poseAcc >= 1 / CONFIG.enemy.offscreenPoseHz) { enemyPose(e, e.poseAcc, now); e.poseAcc = 0; } continue; }   // 2.64: off screen at offscreenPoseHz   // EMOTES: his emote replaces the pose   // multiplayer: the other player (posed from his packets, no AI)
     if (e.puppet) { netPupPose(e, dt, now); continue; }          // multiplayer (together): a copy of one of the host's men
     if (e.surr) { NET.tgt = null; surrTick(e, dt, now); if (BWO.on && (e.bwoT = (e.bwoT || 0) - dt) <= 0) { e.bwoT = 0.05; bodyWallOut(e); } continue; }   // step 117: he has given up (his own brain, move and pose); co-op: not the last man's target
     NET.tgt = netTargetFor(e);                                  // multiplayer (together, host): he may be fighting the other player
@@ -49024,7 +49083,7 @@ function physDeadGuard() {
       const f = d.value;
       const def = vec.has(m) ? V3 : quat.has(m) ? Q4 : nul.has(m) ? () => null : m === 'isSleeping' || m === 'isFixed' ? () => true
         : /^(is|contains|intersects)/.test(m) ? () => false : /^(set|add|apply|reset|lock|restrict|enable|sleep|wakeUp|recompute|ensure)/.test(m) ? () => undefined : () => 0;
-      P[m] = function (...a) { if (deadOf(this)) { note(kind, m); return def(); } return f.apply(this, a); };
+      P[m] = function (a, b, c, d) { if (deadOf(this)) { note(kind, m); return def(); } return f.call(this, a, b, c, d); };   // fixed args: no array per call (hot path)
     }
   };
   wrap(RAPIER.RigidBody.prototype, Db, 'body', (o) => Db.has(o.handle));

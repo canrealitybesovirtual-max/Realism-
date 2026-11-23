@@ -3179,3 +3179,21 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - physDeadGuard (after physNanGuard): world.removeRigidBody / removeCollider record the removed handles (a body's colliders too) and skip a second removal; every RigidBody / Collider method on a removed one returns a harmless value (zero vector, identity, 0, false, null) instead of reaching Rapier; removeImpulseJoint skips an invalid joint; createCollider / createImpulseJoint on a removed body return null. ?dev logs each place that used a removed one (console.warn, once per call site).
 - Rapier query predicates (clipPred, hcolPred, hcolPushPred, emoMwMine) no longer assume p.holders exists (a throw inside a Rapier callback locks it the same way).
 - Checked headless: a prop's body removed twice and then read: no error, other bodies and the C4 blast fine, no frame errors. 6-room bot PASS (before the guard). Not run in a headset or two devices.
+
+## CQC multiplayer: real items in his hands, hitch fixes, sync fixes (update 2.64; two-device check needed)
+- Held items (NARMREAL): C4 and the firing device ('c|'), shells ('h'), night vision ('v'), locker outfits / gloves ('w|sub', a mesh copy of the receiver's own locker item: narmCopy, Object3D.clone throws on their circular userData) and room props such as boxes, crates, pipes, blocks, tables ('k|type' from KIT.props by name) are now built for real instead of tan stand-in boxes. Headless: 47 / 47 item kinds build.
+- Hitches (from a code review):
+  - His gun copy was rebuilt (createGun + parts) whenever a 500 ms build sample caught the action cycling. The feed round, press-check case, reload hand magazine and shotgun shells under g.model changed the build id. These are netSkip now, and a new build id must hold over two samples.
+  - netBuildGun builds a bare gun (ebWithBuild empty) instead of fitting your workshop build and stripping it.
+  - A drop re-sent with the same id (every body request re-sent the room's drops) only moves the existing copy.
+  - Host men's copies and his body off screen are posed at the real men's rate (offscreenPoseHz / 36 Hz past 10 m).
+  - The room layout hash is computed once per room.
+- Sync:
+  - Night mode follows the host ('wsig' ng).
+  - Versus ignores god mode, practice and the damage setting.
+  - Magazine out hides his copy's magazine (mo).
+  - Crouch is judged against his own standing height (se).
+  - His tracers show (tr) and his shotgun puts every pellet.
+  - A dropped drum stays a drum with his count (dr, no clamp to your capacity).
+  - C4 placed / fired in a room you have not built is queued until it is built (NET.pend now keeps arrival order).
+- Not done (found by the review): crates / partitions / glass broken by one side only, his worn gear (uniform, gloves, NVG on his head, holstered / slung guns), a gun in his second hand, his shield played ahead of his body, his gun's slide not cycling, bodies ragdolling separately.
