@@ -3253,3 +3253,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Step 8: every shipped .glb is scrambled (tools/itch/build.mjs cqxSeal: 'CQX1' header + seed, bytes XORed with an xorshift32 stream, key per build injected as CQX_K into index.html). netBuf (cqc/index.html) runs cqxOpen on every .glb it fetches; plain .glb files (the readable repo) pass through untouched. ~13 ms per 10 MB, once at load.
 - Step 9: tamper seal. The build prepends to the game module a check that hashes the module's own text (FNV-1a, stored hash read as 00000000) and throws if it differs; the head runs the same check at DOMContentLoaded and shows "The game files were changed". ~13 ms once at load.
 - Checked: test build plays (2-room bot PASS) with scrambled models; the seal hash matches the shipped module.
+
+## CQC: computer AWM held like the VR grip (update 2.73)
+- The desktop AWM uses the VR fitted-hand hold (VMVR for the AWM only, ?awmvr=off = the sniper take): hands on the grip and the fore-end. VM_HIP.awp [0.065, -0.055, 0.2] (?awmhip=x,y,z to tune) pulls it back and down so the stock is out of view and the support hand shows on the fore-end. Checked by headless screenshots (4 offsets, hip and aimed).

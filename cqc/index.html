@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.72</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.73</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.72</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.73</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -31666,7 +31666,8 @@ function vmWait(g) {
  * support hand is moved onto the VR support grip (F.Dr, rig space) by a two-bone IK on its arm (vmSupIK) whenever no
  * reload clip drives it; vmGunPlace scales the whole rig by the fit's size (F.k) about the grip, so the gun stays its own
  * size and the hands come out the VR hands' size. The AWM moves to the AK take (its VR fit). ?vmvr=off: the old fits. */
-var VMVR = { on: /[?&]vmvr=on\b/.test(QS) };   // 2.40: off (user: the arms did not match the body); ?vmvr=on = the VR-grip fits
+var VMVR = { on: /[?&]vmvr=on\b/.test(QS), awp: !/[?&]awmvr=off\b/.test(QS) };   // AWM: always held as the headset's fitted hands hold it (the sniper take's grip looked wrong); ?awmvr=off = the sniper take
+const vmvrFor = (t) => VMVR.on || (VMVR.awp && t === 'awp');   // 2.40: off (user: the arms did not match the body); ?vmvr=on = the VR-grip fits
 const _vik = { D: new THREE.Matrix4(), Bi: new THREE.Matrix4(), T: new THREE.Matrix4(), a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), tp: new THREE.Vector3(),
   u: new THREE.Vector3(), pd: new THREE.Vector3(), n2: new THREE.Vector3(), d1: new THREE.Vector3(), d2: new THREE.Vector3(), tq: new THREE.Quaternion(), wq: new THREE.Quaternion(), q: new THREE.Quaternion(),
   pq: new THREE.Quaternion(), sv: new THREE.Vector3(), pv: new THREE.Vector3(), Pi: new THREE.Matrix4() };
@@ -31751,7 +31752,7 @@ function vmSupportFix(B, g, M) {
   } catch (e) { /* keep the solved fit */ }
 }
 // STOCKS: a stockless rifle (g.oneHand) is held on the pistol take, one hand; its fit is the M1911's (both roots are the palm).
-const vmKey = (g) => (g.oneHand && VM.byType[g.type] === 'ak' ? 'pistol2' : VMVR.on && VMH.on && VMH.byType[g.type] && VM.rigs[VMH.byType[g.type]] ? VMH.byType[g.type] : VM.byType[g.type]);
+const vmKey = (g) => (g.oneHand && VM.byType[g.type] === 'ak' ? 'pistol2' : vmvrFor(g.type) && VMH.on && VMH.byType[g.type] && VM.rigs[VMH.byType[g.type]] ? VMH.byType[g.type] : VM.byType[g.type]);
 const vmFitKey = (g) => (g.oneHand && VM.byType[g.type] === 'ak' ? g.type + '|1h' : g.type);
 function vmGunFit(g, key) {
   const t = vmFitKey(g), base = t === g.type ? t : 'm1911', F = VM.fit[t];
@@ -31762,7 +31763,7 @@ function vmGunFit(g, key) {
     if (!N0 || !B.sides.R) { VM.fit[t] = null; return; }
     const S = VMH_FIT[base], X = key === 'sniper' ? VM_FIT[g.type] : null;   // VM_FIT was solved on the sniper take only
     let M = null, k = 1, Lfix = null;
-    if (VMVR.on && VMH.on && t === g.type && VMH.byType[t] === key) {   // update 2.22: held as the headset's fitted hands hold it
+    if (vmvrFor(t) && VMH.on && t === g.type && VMH.byType[t] === key) {   // update 2.22: held as the headset's fitted hands hold it
       try {
         const Ms = vmhFitMats(B, g);
         if (Ms && Ms.R) {
@@ -31862,7 +31863,7 @@ function vmHipAim(H, g) {
   H.premultiply(_vhaM);
   return true;
 }
-const VM_HIP = { awp: [0.025, -0.03, -0.06], g17: [0.01, 0.05, -0.02], m1911: [0.01, 0.05, -0.02] };   // screenshot pass: the pistols sat below the frame (hands off screen)
+const VM_HIP = { awp: (() => { const m = QS.match(/[?&]awmhip=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)/); return m ? [+m[1], +m[2], +m[3]] : [0.065, -0.055, 0.2]; })(), g17: [0.01, 0.05, -0.02], m1911: [0.01, 0.05, -0.02] };   // screenshot pass: the pistols sat below the frame (hands off screen)
 // QA fix: an AWM with no optic and no flip-up sights on it (it starts bare) has no sight line to bring to the eye.
 function awmNoSight(g) {
   if (!g || g.type !== 'awp' || g.xtraIrons) return false;          // step 127: its fixed irons
@@ -61070,7 +61071,7 @@ if (window.__cqcDev) Object.assign(window.__cqcDev, { DG, locomote, stepPhysics,
 if (window.__cqcDev) Object.assign(window.__cqcDev, { MFL, mflProfile, mflChain, flashBurst, fireGun, BHEAD, bodyHeadYaw, rigNadeAt, enemyShoot, muzSync, muzChain, getMUZ: () => MUZ });   // muzzle flash by device, VR body heading
 if (window.__cqcDev) Object.assign(window.__cqcDev, { clock, loop, playerState, keys, headRoom, headWorld, roomMem, doorPress, safeSlotNow, aimedProp, isReady: () => ready, isStarted: () => gameStarted, findPath, exitLeaf, applyLook, RAY_GROUPS, colliderInfo, rapierRay: (o, d) => new RAPIER.Ray({ x: o.x, y: o.y, z: o.z }, { x: d.x, y: d.y, z: d.z }) });   // automatic 5-room test run (cqc/tools/autorun.js)
 if (window.__cqcDev) Object.assign(window.__cqcDev, { pool, shadowSched, flicker, BCX, BCV, MENU, LASER, LAIR, laserAirAdd, laserAirPick });   // step 98
-if (window.__cqcDev) Object.assign(window.__cqcDev, { post: () => ({ composer, filmPass, gtaoPass, bloomPass }), bodyCamLivePre, bodyCamLivePost, tickSafe, applyLevel, perf, POSTFAST });   // post chain perf tests
+if (window.__cqcDev) Object.assign(window.__cqcDev, { post: () => ({ composer, filmPass, gtaoPass, bloomPass }), bodyCamLivePre, bodyCamLivePost, tickSafe, applyLevel, perf, POSTFAST, VM_HIP });   // post chain perf tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { SURR, surrFrame, surrBoreDist, surrAim, surrWhy, surrChance, surrCheck, surrStart, surrShot, surrTick, surrBack, surrRearmCheck, surrRearmTick, surrRearm, surrDetain, surrDetainGrab, surrDetainDesk, surrCall, surrZip, surrPose, surrSave, surrRestore, nvgUntoned, heatGlowDrop, railSync });   // step 117 (polish 2: surrSave ... railSync)
 if (window.__cqcDev) window.__cqcDev.gripTest = (i, g, name, dz = 0, custom = null) => {   // a hand posed on gun g with grip name (or a custom { m, p } in grip form), fingers settled
   const h = HANDS.list[i]; if (custom) { const m = new THREE.Matrix4().fromArray(custom.m); h.grips.__t = { m: h.left ? mirrorM4(custom.m) : m, p: custom.p }; name = '__t'; }
