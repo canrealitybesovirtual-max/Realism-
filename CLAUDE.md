@@ -3256,3 +3256,5 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: computer AWM held like the VR grip (update 2.73)
 - The desktop AWM uses the VR fitted-hand hold (VMVR for the AWM only, ?awmvr=off = the sniper take): hands on the grip and the fore-end. VM_HIP.awp [0.065, -0.055, 0.2] (?awmhip=x,y,z to tune) pulls it back and down so the stock is out of view and the support hand shows on the fore-end. Checked by headless screenshots (4 offsets, hip and aimed).
+- 2.74: VM_HIP.awp [0.055, -0.035, 0.22]: measured in the arms view, the butt sits in the firing shoulder pocket (18 cm right, 23 cm down, 4 cm behind the eyes; was 2.73's 25 cm down, level with the eyes).
+- Marketing screenshots / covers: scratchpad tool ms/shots.cjs + scenes.cjs (fixed clock, full quality, 1920x1080, camera placed per scene) and cov/*.html covers (630x500 at 2x); not in the repo.
