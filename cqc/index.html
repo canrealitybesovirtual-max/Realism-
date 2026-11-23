@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.44</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.45</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.44</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.45</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10270,6 +10270,7 @@ function makeRoom(slot, kind) {
 const insideRoom = (r, x, z, m, y) =>   // step 83: y (optional) for wings stacked over each other
   Math.abs(x - r.origin.x) <= r.w / 2 + m && Math.abs(z - r.origin.z) <= r.d / 2 + CONFIG.stream.wallT / 2
   && (y === undefined || (y > r.origin.y - 0.8 && y < r.origin.y + r.h + 0.5));
+const rcFit = (r, y) => y >= r.origin.y - 0.15 && y <= r.origin.y + r.h + 0.15;   // 2.45: between its floor and ceiling (+ half the slab)
 function roomContaining(x, z, m = 0.3, y) {
   // Step 83: rooms of two wings can share x and z (one floor over the other): the one at this height (your floor if none given)
   const yy = y === undefined ? level.floor + 1 : y;
@@ -10279,7 +10280,10 @@ function roomContaining(x, z, m = 0.3, y) {
     const r = RA[i];
     if (!r.active || !insideRoom(r, x, z, m)) continue;
     const d = yy < r.origin.y - 0.8 ? r.origin.y - 0.8 - yy : yy > r.origin.y + r.h + 0.5 ? yy - r.origin.y - r.h - 0.5 : 0;
-    if (d < bd) { bd = d; best = r; }
+    // 2.45: stacked wings both hold heights near the slab between them (the lower room to +0.5 over its ceiling, the upper from 0.8
+    // under its floor); the first room listed won, so a prop on the upper room's floor got the room below as its home (drawn and put to
+    // sleep with that room). On a tie the room the point is really in (floor to ceiling, + half the 0.3 m slab) wins.
+    if (d < bd || (d === 0 && bd === 0 && best && !rcFit(best, yy) && rcFit(r, yy))) { bd = d; best = r; }
   }
   return best;
 }
@@ -10348,8 +10352,15 @@ function activateRoom(room) {
   const walk = (x, z, hx, hz, top = h, a = 0, lv) => W.push(lv ? { x, z, a, hx, hz, top, ...lv } : { x, z, a, hx, hz, top });
 
   // Floor and ceiling run under/over the wall gaps, so the doorway floor is solid.
-  box(w / 2 + t, t, d / 2 + T, 0, -t, 0, 0.75, 0, 'concrete');
-  box(w / 2 + t, t, d / 2 + T, 0, h + t, 0, 0.5, 0, 'plaster');
+  // 2.45: with U-turn stairwells the next wing runs back over (or under) the last, 3.3 m floor to floor (a 3.0 m room + a 0.3 m slab).
+  // These slabs were 0.5 m thick each, so the room below's ceiling slab stood 0.2 m above the floor of the room over it: loose props
+  // there rested on it, floating, until the room below unloaded (you walking into the upper room) and they fell. Each slab now fills
+  // only its half of the gap between floors (ceiling up to the next floor line, floor down to the one below).
+  const SCs = CONFIG.stairs, stk = SCs && SCs.on && SCs.uturn;
+  const tF = stk ? Math.min(t, Math.max(0.01, (SCs.rise - CONFIG.room.h) / 2)) : t;
+  const tC = stk ? Math.min(t, Math.max(0.01, (Math.ceil(h / SCs.rise - 1e-6) * SCs.rise - h) / 2)) : t;
+  box(w / 2 + t, tF, d / 2 + T, 0, -tF, 0, 0.75, 0, 'concrete');
+  box(w / 2 + t, tC, d / 2 + T, 0, h + tC, 0, 0.5, 0, 'plaster');
   for (const s of [-1, 1]) { box(t, h / 2 + t, d / 2 + T, s * (w / 2 + t), h / 2, 0); walk(s * (w / 2 + t), 0, t, d / 2 + T); }
   // End walls fill the whole gap between rooms, with a hole for the doorway.
   const endWall = (zc, doorX, doorY = 0) => {
