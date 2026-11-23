@@ -3206,3 +3206,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - Kill stills (body cam photos for the title reel) were an extra scene render + a GPU readback on every kill: off unless ?stills=on.
   - A man's dropped gun was built (createGun with his random build, 20-350 ms) the moment he died: EDP, one gun per type built ahead when nothing is going on in your room (and at the title), taken at the death (?droppool=off). His random builds no longer take underbarrel parts / bayonets (their seat search was up to 0.5 s). M1911 grip looks made at the title; rail point cloud cache 32 (was 8).
   - Multiplayer: his gun copy waits up to 1.2 s for his build instead of building a factory gun first and then his build.
+
+## CQC: no mods in versus (update 2.67)
+- While a versus match is live (modVsTick from netTick) every watch mod (god mode, one-shot, unlimited ammo / grenades, fast move) is switched off without touching the saved choice; they come back when the match / link ends. modSet refuses in versus ("Mods are off in versus"). Co-op and solo unchanged.
+
+## Git labels: open vs scrambled builds
+- Tag `last-open-version` = the last readable (not scrambled) source. Scrambled itch.io builds go on the branch `encrypted` (and tags `encrypted-N`); main / cqc-realism stay readable source.
