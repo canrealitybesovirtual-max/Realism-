@@ -3243,3 +3243,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: legal blanks filled (update 2.72)
 - Legal screen: studio "Local host studio"; arbitration in the county where you live (or Ohio, United States, if you live outside the US); support data kept up to 12 months; no postal address (email only). No placeholders left.
+
+## CQC: itch.io step 7, watermark and quieter release (no runtime cost)
+- tools/itch/build.mjs: config.json `owner` ("Local host studio"). An ownership mark (owner, CQC Loop, build date, commit) is XOR-encoded inside both lock copies, and every shipped GLB gets asset.copyright + asset.extras.cqcBuild (JSON chunk rewritten at build; the readable models are unchanged). Release drops console.log / info / debug calls (terser pure_funcs). push-encrypted.sh passes the commit id (CQC_COMMIT).
+- Checked: release build loads on a simulated itch.zone host, legal accepted, game started, no page errors, no failed requests; GLB headers valid.

@@ -20,7 +20,10 @@ const CFG = JSON.parse(fs.readFileSync(path.join(HERE, 'config.json'), 'utf8'));
 const HOSTS = CFG.domains.concat(TEST ? CFG.testHosts : []);
 const enc = (s) => '[' + [...s].map((c) => c.charCodeAt(0) ^ 23).join(',') + ']';
 // Step 5: inside a frame, every page above it must be on an allowed host too (another site cannot embed it).
-const LOCK_FN = `function(){try{var L=[${HOSTS.map(enc).join(',')}];` +
+// Step 7: ownership watermark (proof a copy came from this build), XOR-encoded inside the lock so it is not plain text.
+const BUILD_ID = (CFG.owner || 'CQC') + ' build ' + new Date().toISOString().slice(0, 10) + ' ' + (process.env.CQC_COMMIT || '');
+const WMARK = enc('\u00a9 ' + (CFG.owner || '') + ' \u00b7 CQC Loop \u00b7 ' + BUILD_ID);
+const LOCK_FN = `function(){try{var L=[${HOSTS.map(enc).join(',')}];L.w=${WMARK};` +
   `var ok=function(h){h=String(h||'').toLowerCase();for(var i=0;i<L.length;i++){var d='';for(var j=0;j<L[i].length;j++)d+=String.fromCharCode(L[i][j]^23);` +
   `if(h===d||h.slice(-d.length-1)==='.'+d)return true}return false};` +
   `var hn=function(u){try{return new URL(u).hostname}catch(e){return''}};` +
@@ -46,7 +49,8 @@ const RELEASE_SUBS = [
 const TERSER = (module) => ({
   module,
   ecma: 2020,
-  compress: { passes: 2, drop_debugger: true, pure_getters: false, keep_fargs: true, unsafe: false },
+  compress: { passes: 2, drop_debugger: true, pure_getters: false, keep_fargs: true, unsafe: false,
+    pure_funcs: TEST ? [] : ['console.log', 'console.info', 'console.debug'] },
   mangle: { toplevel: module },          // classic scripts share the page's globals: only their inner names are renamed
   format: { comments: false, ascii_only: false },
 });
@@ -100,6 +104,27 @@ async function buildHtml(html) {
   return out;
 }
 
+// GLB: rewrite the JSON chunk with asset.copyright / extras.cqcBuild (padded to 4 bytes with spaces).
+function glbMark(buf) {
+  if (buf.readUInt32LE(0) !== 0x46546c67) return buf;
+  const jl = buf.readUInt32LE(12);
+  if (buf.readUInt32LE(16) !== 0x4e4f534a) return buf;
+  const j = JSON.parse(buf.subarray(20, 20 + jl).toString('utf8'));
+  j.asset = j.asset || {};
+  j.asset.copyright = '\u00a9 ' + (CFG.owner || '') + ' \u00b7 CQC Loop';
+  j.asset.extras = Object.assign({}, j.asset.extras, { cqcBuild: BUILD_ID });
+  let js = Buffer.from(JSON.stringify(j), 'utf8');
+  const pad = (4 - (js.length % 4)) % 4;
+  if (pad) js = Buffer.concat([js, Buffer.alloc(pad, 0x20)]);
+  const rest = buf.subarray(20 + jl);
+  const out = Buffer.alloc(12 + 8 + js.length + rest.length);
+  buf.copy(out, 0, 0, 12);
+  out.writeUInt32LE(out.length, 8);
+  out.writeUInt32LE(js.length, 12); out.writeUInt32LE(0x4e4f534a, 16);
+  js.copy(out, 20); rest.copy(out, 20 + js.length);
+  return out;
+}
+
 const t0 = Date.now();
 fs.rmSync(OUT, { recursive: true, force: true });
 let bytesIn = 0, bytesOut = 0, files = 0;
@@ -114,6 +139,8 @@ for (const f of walk(SRC)) {
     const src = fs.readFileSync(f, 'utf8'); bytesIn += src.length;
     const o = await minJs(release(src, r), false, r); bytesOut += o.length;
     fs.writeFileSync(dst, o);
+  } else if (/\.glb$/i.test(r)) {
+    fs.writeFileSync(dst, glbMark(fs.readFileSync(f)));
   } else fs.copyFileSync(f, dst);
   files++;
 }

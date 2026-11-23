@@ -3,7 +3,7 @@
 # Usage: sh tools/itch/push-encrypted.sh "message"   (run from the repo root; pushes origin encrypted)
 set -e
 REPO=$(pwd); WT=${TMPDIR:-/tmp}/cqc-encrypted-wt; SRC=$(git rev-parse --short HEAD)
-node tools/itch/build.mjs
+CQC_COMMIT=$(git rev-parse --short HEAD) node tools/itch/build.mjs
 rm -rf "$WT"; git worktree prune
 if git ls-remote --exit-code origin refs/heads/encrypted >/dev/null 2>&1; then
   git fetch -q origin encrypted; git worktree add -q "$WT" FETCH_HEAD; (cd "$WT" && git checkout -q -B encrypted)
