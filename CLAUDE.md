@@ -3108,3 +3108,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: no rubber walkway strip in facility rooms (update 2.47)
 - The dark rubber walkway strips down the pillared corridor / ops room floors (F.strips) read as a long grey slab; not built any more (?facstrips=on brings them back).
+
+## CQC: no CLAMP label by the vise button (update 2.48)
+- The CLAMP / RELEASE label plate beside the VISE button is not drawn (lbl.visible false; the mesh stays so the old code paths still find it). The cap's green colour still marks the button.
