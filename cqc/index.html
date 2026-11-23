@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.41</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.42</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.41</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.42</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -6402,7 +6402,7 @@ async function buildKit() {
   M.steel = makeSurfaceMaterial(sets['brushed steel']);
   M.wood = makeSurfaceMaterial(sets['crate pine'], { metalness: 0, metalnessMap: null, vertexColors: true });
   propWearApply(M.locker, 'paint'); propWearApply(M.steel, 'steel'); propWearApply(M.wood, 'wood');   // step 97
-  M.tableWood = DARKWOOD ? propWearApply(makeSurfaceMaterial(sets['smoked oak'], { metalness: 0, metalnessMap: null, vertexColors: true }), 'wood') : M.wood;   // DARK WOOD
+  M.tableWood = DARKWOOD ? makeSurfaceMaterial(sets['smoked oak'], { metalness: 0, metalnessMap: null, vertexColors: true, roughness: 1.3, envMapIntensity: 0.45 }) : M.wood;   // 2.42: no prop wear (its dust / scratch lightening read as a white film on the dark top)   // DARK WOOD
   M.vinyl = new THREE.MeshStandardMaterial({ color: 0x1f2021, roughness: 0.9, metalness: 0, normalMap: matStippleTex(), normalScale: new THREE.Vector2(0.55, 0.55) });   // 2.35: darker rubber bench mat, fine pebble grain (was a smooth roughness 0.6: plastic)
   M.plastic = new THREE.MeshStandardMaterial({ color: 0xd8d2c2, roughness: 0.42, metalness: 0 });
   M.whiteMetal = new THREE.MeshStandardMaterial({ color: 0xdedcd6, roughness: 0.5, metalness: 0.1 });

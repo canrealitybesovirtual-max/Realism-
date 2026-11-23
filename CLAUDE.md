@@ -3085,3 +3085,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC: computer gun no longer vanishes on shots, no screen / bench zoom (update 2.41)
 - Cause of the gun flicking invisible on PC: since the 2.25 consistency pass the arms view's near clip moved out to 7 cm (16 cm on the sniper rig) while aiming; the recoil kick (15 % harder since 2.00) and the flinch when an enemy round hits you push the gun back toward the eye, inside that clip, so it was cut away for a few frames. VM.cam.near is 0.01 again. (2.37's colour scrub stays as a guard.)
 - Workshop screen zoom (WZ) and bench zoom (BZ) are off by default (?wszoom=on / ?benchzoom=on bring them back).
+
+## CQC: no white film on table tops (update 2.42)
+- The step 97 wood wear (dust on tops mixed toward grey, scratches lightened) was on M.tableWood; on the dark chocolate scan it read as a milky white film. Table / bench tops and half-wall caps now use the plain scan material (no prop wear), rougher (x1.3) with weaker reflections (env 0.45).
