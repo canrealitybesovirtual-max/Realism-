@@ -3105,3 +3105,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC: whole hand kept off the riot shield (update 2.46; ?shdhand=off; headset check needed)
 - 2.43 kept only the free hand's grip point (5.5 cm ball) out of the plate; the drawn fingers / palm edge still went through. shdHandOut (in placeHand, VR, free hand not holding a gun): 9 points of the hand's rest-pose box (fingers included) are tested against the plate on the line from your shoulder; the hand is moved back to the shoulder's side by the deepest one (the arm IK follows). Going round the plate's edge is still allowed.
 - A gun in the other hand: its grip point keeps 6 cm off the plate (was 2 cm), so the fist round the grip stays out too.
+
+## CQC: no rubber walkway strip in facility rooms (update 2.47)
+- The dark rubber walkway strips down the pillared corridor / ops room floors (F.strips) read as a long grey slab; not built any more (?facstrips=on brings them back).
