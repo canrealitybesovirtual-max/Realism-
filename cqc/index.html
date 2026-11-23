@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.45</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.46</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.45</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.46</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -52831,6 +52831,37 @@ function shdKeepOut(vh, P, r, st, left) {
   if (!m) return;
   SKO.L.z += m; P.copy(SKO.L).applyMatrix4(S.root.matrixWorld);
 }
+// 2.46: the whole drawn hand (its rest-pose box corners, fingers included), not just the grip point, is kept on your shoulder's
+// side of the shield plate (the 5.5 cm ball let fingers and the palm edge go through). Runs in placeHand, so the arm IK follows.
+const SHDH = !/[?&]shdhand=off\b/.test(QS), SHH_W = new THREE.Vector3(), SHH_L = new THREE.Vector3();
+function shdHandOut(h, P, Q) {
+  const S = shdPlate(); if (!S || !renderer.xr.isPresenting) return;
+  const vh = h.vhRef; if (!vh || vh === SHD.carry || vh.shield) return;
+  const it = vh.prop && vh.prop.item; if (it && it.kind === 'gun') return;         // a gun hand moves with its gun (shdGunOut)
+  if (!h._shPts) {
+    const g = h.mesh.geometry; if (!g.boundingBox) g.computeBoundingBox();
+    h.mesh.updateMatrix(); const B = g.boundingBox, c = B.getCenter(new THREE.Vector3()), pts = [c.clone().applyMatrix4(h.mesh.matrix)];
+    for (let i = 0; i < 8; i++) pts.push(new THREE.Vector3(i & 1 ? B.max.x : B.min.x, i & 2 ? B.max.y : B.min.y, i & 4 ? B.max.z : B.min.z).lerp(c, 0.18).applyMatrix4(h.mesh.matrix));
+    h._shPts = pts;
+  }
+  camera.getWorldPosition(SKO_SH); SKO_R.set(1, 0, 0).applyQuaternion(camera.getWorldQuaternion(SKO.q)); SKO_R.y = 0;
+  if (SKO_R.lengthSq() > 1e-6) SKO_R.normalize();
+  SKO_SH.addScaledVector(SKO_R, h.left ? -0.17 : 0.17); SKO_SH.y -= 0.22;
+  SKO_LS.copy(SKO_SH).applyMatrix4(S.inv);
+  const ds = SKO_LS.z - SHD_PZ, hz = SKO.hz + 0.008; if (Math.abs(ds) <= SKO.hz) return;
+  const sd = Math.sign(ds);
+  let best = 0;
+  for (const q of h._shPts) {
+    SHH_W.copy(q).applyQuaternion(Q).add(P); SHH_L.copy(SHH_W).applyMatrix4(S.inv);
+    const dh = SHH_L.z - SHD_PZ; if (sd * dh >= hz) continue;
+    const t = Math.sign(dh) !== sd ? ds / (ds - dh) : 1;
+    const x = SKO_LS.x + t * (SHH_L.x - SKO_LS.x), y = SKO_LS.y + t * (SHH_L.y - SKO_LS.y);
+    if (Math.abs(x) > SKO.hx || Math.abs(y) > SKO.hy) continue;                    // round the edge: not through it
+    const m = sd * hz - dh; if (Math.abs(m) > Math.abs(best)) best = m;
+  }
+  if (!best || Math.abs(best) > 0.6) return;
+  SHH_W.set(0, 0, best).applyQuaternion(S.root.getWorldQuaternion(SKO.q)); P.add(SHH_W);
+}
 function shdGunOut(g, P, Q, e, st) {
   const S = shdPlate(); if (!S || !g.holders || !g.holders.length || g.holders.includes(SHD.carry)) return;
   let best = 0;
@@ -52839,7 +52870,7 @@ function shdGunOut(g, P, Q, e, st) {
   for (let i = 0; i < pts.length; i++) {                            // the grip sets the side (st.sd); the rest keep to it
     SKO.W.copy(pts[i]).applyQuaternion(Q).add(P); SKO.L.copy(SKO.W).applyMatrix4(S.inv);
     T.sd = st.sd || 0;
-    const m = shdOutL(SKO.L, 0.02, i === 0 ? st : T); if (Math.abs(m) > Math.abs(best)) best = m;
+    const m = shdOutL(SKO.L, i === 0 ? 0.06 : 0.02, i === 0 ? st : T);   // 2.46: the fist round the grip (was 2 cm) if (Math.abs(m) > Math.abs(best)) best = m;
   }
   if (!best) return;
   SKO.W.set(0, 0, best).applyQuaternion(S.root.getWorldQuaternion(SKO.q)); P.add(SKO.W);
@@ -53269,6 +53300,7 @@ function placeHand(h, mode, P, Q, dt) {
     const k = h.blend * h.blend * (3 - 2 * h.blend);
     P.lerp(h.fromP, k); Q.slerp(h.fromQ, k);
   }
+  if (SHDH) shdHandOut(h, P, Q);                                    // 2.46: the whole drawn hand stays off the riot shield
   h.root.matrix.compose(P, Q, HD_hpS); h.root.matrixWorldNeedsUpdate = true;
   h.lastP.copy(P); h.lastQ.copy(Q); h.hasLast = true;
   h.pf = CONTACT.frame;                                             // 2.39: placed this frame (bodyArms checks)
