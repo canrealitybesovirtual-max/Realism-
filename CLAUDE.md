@@ -3088,3 +3088,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: no white film on table tops (update 2.42)
 - The step 97 wood wear (dust on tops mixed toward grey, scratches lightened) was on M.tableWood; on the dark chocolate scan it read as a milky white film. Table / bench tops and half-wall caps now use the plain scan material (no prop wear), rougher (x1.3) with weaker reflections (env 0.45).
+
+## CQC: arm no longer goes through the riot shield (update 2.43; headset check needed)
+- shdKeepOut (2.23) kept the other hand to the side it was last on, at 4 cm; a fast push (or a slow frame) could jump the 13 cm slab and the hand then stayed in front, the arm through the plate. It also never ran with the wall clip off (handClipWorld returned first).
+- Now the side also comes from your shoulder (camera - 22 cm, +-17 cm sideways): when the line from the shoulder to the hand goes through the plate (not round its edge), the hand is put back on the shoulder's side however far through it got. Radius 5.5 cm (fingers). Runs with the wall clip off too.
