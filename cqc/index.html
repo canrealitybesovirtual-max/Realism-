@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.62</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.63</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.62</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.63</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -17575,6 +17575,7 @@ async function initPhysics() {
   await RAPIER.init();
   world = new RAPIER.World({ x: 0, y: CONFIG.physics.gravity, z: 0 });
   physNanGuard();
+  physDeadGuard();                                               // 2.63: nothing touches a removed body / collider (one stale use locked Rapier for good: 'recursive use of an object detected')
   // More solver iterations keep stacks (can on crate, crate on crate) from creeping.
   const ip = world.integrationParameters;
   if (ip && 'numSolverIterations' in ip) ip.numSolverIterations = CONFIG.physics.solverIterations;
@@ -48998,6 +48999,64 @@ const P10_LIGHT_GLSL = `
 // step panic ('unreachable') and the physics world never works again: the game freezes. Every setter and
 // desc that takes a vector drops a non-finite one (logged once with where it came from) instead.
 const PHYS_NAN = { n: 0, seen: new Set() };
+// 2.63 PHYS DEAD GUARD (?deadguard=off): Rapier (wasm) panics on a body / collider used after it was removed, or removed twice,
+// and the panic leaves its body set borrowed: every later physics call then throws "recursive use of an object detected"
+// (the game kept running but physics was gone). Removed handles are kept; a call on one returns a harmless value instead,
+// and a second removal is skipped. ?dev logs each place that did it once.
+const PHYS_DEAD = { on: !/[?&]deadguard=off\b/.test(QS), b: new Set(), c: new Set(), n: 0, seen: new Set() };
+function physDeadGuard() {
+  if (!PHYS_DEAD.on || !RAPIER.RigidBody || !RAPIER.Collider) return;
+  const Db = PHYS_DEAD.b, Dc = PHYS_DEAD.c, dev = /[?&]dev\b/.test(QS);
+  const V3 = () => ({ x: 0, y: 0, z: 0 }), Q4 = () => ({ x: 0, y: 0, z: 0, w: 1 });
+  const vec = new Set(['translation', 'nextTranslation', 'linvel', 'angvel', 'localCom', 'worldCom', 'userForce', 'userTorque', 'halfExtents', 'principalInertia', 'effectiveInvMass', 'invPrincipalInertiaSqrt', 'heightfieldScale']);
+  const quat = new Set(['rotation', 'nextRotation', 'principalInertiaLocalFrame']);
+  const nul = new Set(['parent', 'collider', 'shape', 'castShape', 'castCollider', 'castRay', 'castRayAndGetNormal', 'projectPoint', 'contactShape', 'contactCollider', 'vertices', 'indices', 'heightfieldHeights', 'effectiveWorldInvInertiaSqrt', 'effectiveAngularInertia']);
+  const note = (kind, m) => {
+    PHYS_DEAD.n++;
+    if (!dev) return;
+    const where = (new Error().stack || '').split('\n')[3] || '';
+    if (!PHYS_DEAD.seen.has(m + where)) { PHYS_DEAD.seen.add(m + where); console.warn('Physics: ' + kind + '.' + m + ' on a removed one (skipped)', where.trim()); }
+  };
+  const wrap = (P, D, kind, deadOf) => {
+    for (const m of Object.getOwnPropertyNames(P)) {
+      if (m === 'constructor' || m === 'isValid' || m === 'finalizeDeserialization') continue;
+      const d = Object.getOwnPropertyDescriptor(P, m); if (!d || typeof d.value !== 'function') continue;
+      const f = d.value;
+      const def = vec.has(m) ? V3 : quat.has(m) ? Q4 : nul.has(m) ? () => null : m === 'isSleeping' || m === 'isFixed' ? () => true
+        : /^(is|contains|intersects)/.test(m) ? () => false : /^(set|add|apply|reset|lock|restrict|enable|sleep|wakeUp|recompute|ensure)/.test(m) ? () => undefined : () => 0;
+      P[m] = function (...a) { if (deadOf(this)) { note(kind, m); return def(); } return f.apply(this, a); };
+    }
+  };
+  wrap(RAPIER.RigidBody.prototype, Db, 'body', (o) => Db.has(o.handle));
+  wrap(RAPIER.Collider.prototype, Dc, 'collider', (o) => Dc.has(o.handle));
+  const rb = world.removeRigidBody, rc = world.removeCollider, rj = world.removeImpulseJoint, cc = world.createCollider, cj = world.createImpulseJoint;
+  world.removeRigidBody = function (b) {
+    if (!b || Db.has(b.handle)) { note('world', 'removeRigidBody'); return; }
+    if (!b.isValid()) { Db.add(b.handle); note('world', 'removeRigidBody'); return; }
+    const n = b.numColliders();
+    for (let i = 0; i < n; i++) { const c = b.collider(i); if (c) Dc.add(c.handle); }
+    Db.add(b.handle);
+    return rb.call(this, b);
+  };
+  world.removeCollider = function (c, wake) {
+    if (!c || Dc.has(c.handle)) { note('world', 'removeCollider'); return; }
+    if (!c.isValid()) { Dc.add(c.handle); note('world', 'removeCollider'); return; }
+    Dc.add(c.handle);
+    return rc.call(this, c, wake);
+  };
+  world.removeImpulseJoint = function (j, wake) {
+    if (!j || (typeof j.isValid === 'function' && !j.isValid())) { note('world', 'removeImpulseJoint'); return; }
+    return rj.call(this, j, wake);
+  };
+  world.createCollider = function (desc, body) {
+    if (body && Db.has(body.handle)) { note('world', 'createCollider'); return null; }
+    return cc.call(this, desc, body);
+  };
+  world.createImpulseJoint = function (p, b1, b2, wake) {
+    if ((b1 && Db.has(b1.handle)) || (b2 && Db.has(b2.handle))) { note('world', 'createImpulseJoint'); return null; }
+    return cj.call(this, p, b1, b2, wake);
+  };
+}
 function physNanGuard() {
   const ok = (v) => v == null || typeof v !== 'object' || (Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z) && (v.w === undefined || Number.isFinite(v.w)) && Math.abs(v.x) < 1e6 && Math.abs(v.y) < 1e6 && Math.abs(v.z) < 1e6);
   const fin = (v) => typeof v !== 'number' || (Number.isFinite(v) && Math.abs(v) < 1e6);
@@ -52982,7 +53041,7 @@ let CL_ball = null, CL_groups = 0, CL_failed = false;
 function clipPred(c) {
   if (CL_skip.has(c.handle)) return false;                                // step 59.1: gun probes
   const p = propByCollider.get(c.handle);
-  return !p || (!p.holders.length && !p.item && !p.kinematic && p.mass >= CLIP.heavyKg);
+  return !p || (!(p.holders && p.holders.length) && !p.item && !p.kinematic && p.mass >= CLIP.heavyKg);
 }
 function clipFree(pos, rot, shape, exBody = undefined) {
   if (CL_failed) return true;
@@ -53284,7 +53343,7 @@ function hcolPred(c) {
   if (doorByCollider.has(c.handle)) return HCOL.soft;               // a leaf (not while reaching for its lever)
   const p = propByCollider.get(c.handle);
   if (!p) return true;                                              // room shell, cover, fixed furniture
-  if (p.holders.length || p.item || p.kinematic || p.removing) return false;
+  if ((p.holders && p.holders.length) || p.item || p.kinematic || p.removing) return false;
   return p.mass >= CLIP.heavyKg || HCOL.soft;                       // heavy ones always (the old clip), light ones unless grabbing
 }
 function hcolFree(x) {
@@ -53373,7 +53432,7 @@ function hcolPush(vh, P, dt) {
 }
 function hcolPushPred(c) {
   const p = propByCollider.get(c.handle);
-  return !!p && !p.holders.length && !p.item && !p.kinematic && !p.removing && p.mass > 0;
+  return !!p && !(p.holders && p.holders.length) && !p.item && !p.kinematic && !p.removing && p.mass > 0;
 }
 function hcolCollect(c) { HCOL.hits.push(c); return HCOL.hits.length < 8; }
 function hcolPushOne(c) {
@@ -67425,7 +67484,7 @@ function emoMwMine(c) {
   const p = propByCollider.get(c.handle);
   if (!p) return false;
   const it = p.item;
-  return p.holders.length > 0 || !!(it && (it.slot || it.slung || it.worn));
+  return (p.holders && p.holders.length) > 0 || !!(it && (it.slot || it.slung || it.worn));
 }
 
 // --- gun flip (juggle): he turns the gun onto its side over his raised right foot, lets go; it drops flat onto the instep,
