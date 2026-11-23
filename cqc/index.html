@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.57</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.58</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.57</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.58</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -39502,7 +39502,7 @@ function enemyShot(hit, dir, d, E) {
   let dmg = C.dmg[h.part] || C.dmg.limb, plate = false;
   const awm = d === WEAPON_DEFS.awp, awmHead = awm && (h.part === 'head' || h.part === 'neck');   // .338 LM: any body round drops him (down, crawling), a head round destroys the face
   if (awm || h.part === 'head' || h.part === 'neck') dmg = 1e4;   // a head or neck round always kills (energy, range or a wall in between no longer leave him standing)
-  if (h.part === 'torso' && h.b === 'chest' && !awm) {
+  if (h.part === 'torso' && h.b === 'chest' && !awm && !(BAYSTAB && d === UB_BAY_D)) {   // BAYSTAB: a bayonet goes in round the plates
     // Plates front and back (the carrier, chest-local z beyond ±0.08, y -0.09..0.24) stop 9 mm cold.
     _hc.p.copy(hit.p); e.B.chest.worldToLocal(_hc.p);
     if (Math.abs(_hc.p.z) > 0.075 && _hc.p.y > -0.09 && _hc.p.y < 0.24 && Math.abs(_hc.p.x) < 0.14) { plate = true; dmg = C.dmg.plate; }
@@ -69230,10 +69230,21 @@ function ubCasesTick(dt) {
 }
 
 /* --- the bayonet --- */
-function ubStabHit(g, B, reach, E) {
+// BAYSTAB (?baystab=off = the old single ray from the ring): the ray starts 0.3 m behind the ring (a ring already inside him
+// still counts), the computer stabs along your view (what the dot is on) out to the blade's tip + reach, the headset needs
+// 1.2 m/s of thrust (was 2) averaged over 3 frames and tests every frame the blade moves forward into him.
+const BAYSTAB = !/[?&]baystab=off\b/.test(QS);
+function ubStabHit(g, B, reach, E, desk) {
   B.root.updateMatrixWorld(true);
   const K = UB_PARTS[B.item.ub], o = new THREE.Vector3(0, -0.035, -0.01).applyMatrix4(B.root.matrixWorld), d = new THREE.Vector3(0, 0, -1).transformDirection(B.root.matrixWorld);
-  const eh = enemyRayTest(o, d, K.blade + reach);
+  let eh;
+  if (!BAYSTAB) eh = enemyRayTest(o, d, K.blade + reach);
+  else if (desk) {
+    const c = camera.getWorldPosition(new THREE.Vector3()), v = camera.getWorldDirection(new THREE.Vector3());
+    const tip = o.clone().addScaledVector(d, K.blade), far = Math.max(0.9, tip.sub(c).dot(v)) + reach;
+    eh = enemyRayTest(c, v, far) || enemyRayTest(o.addScaledVector(d, -0.3), d, 0.3 + K.blade + reach);
+    if (eh) d.copy(v);
+  } else eh = enemyRayTest(o.addScaledVector(d, -0.3), d, 0.3 + K.blade + reach);
   if (!eh) return false;
   enemyShot(eh, d, UB_BAY_D, E);
   ubSnd('stab', eh.p.clone());
@@ -69255,10 +69266,12 @@ function ubStabVR(dt) {
     if (!B) { UB.tips.delete(h); continue; }
     B.root.updateMatrixWorld(true);
     const tip = UB.v.set(0, -0.035, -UB_PARTS[B.item.ub].blade).applyMatrix4(B.root.matrixWorld), d = UB.v2.set(0, 0, -1).transformDirection(B.root.matrixWorld);
-    const T = UB.tips.get(h) || { p: tip.clone(), cool: 0 };
+    const T = UB.tips.get(h) || { p: tip.clone(), cool: 0, sp: 0 };
     const sp = UB.v3.copy(tip).sub(T.p).dot(d) / dt;
     T.p.copy(tip); T.cool -= dt; UB.tips.set(h, T);
-    if (sp > 2 && T.cool <= 0 && ubStabHit(g, B, 0.06, clamp(sp / 3.5, 0.5, 1.3))) T.cool = 0.5;
+    if (!BAYSTAB) { if (sp > 2 && T.cool <= 0 && ubStabHit(g, B, 0.06, clamp(sp / 3.5, 0.5, 1.3))) T.cool = 0.5; continue; }
+    T.sp += (sp - T.sp) * Math.min(1, dt * 24);                 // ~3 frames at 72 Hz
+    if (T.sp > 1.2 && sp > 0 && T.cool <= 0 && ubStabHit(g, B, 0.04, clamp(T.sp / 3, 0.6, 1.3))) T.cool = 0.5;
   }
 }
 
@@ -69275,7 +69288,7 @@ function ubTick(dt, now) {
   if (!UB) ubInit();
   if (!ubOn()) return;
   ubTaskTick(dt); ubShotsTick(dt); ubCasesTick(dt); ubStabVR(dt);
-  if (UB.stabPend && wnow() >= UB.stabPend.at) { const P = UB.stabPend; UB.stabPend = null; ubStabHit(P.g, P.B, 0.35, 1.1); }
+  if (UB.stabPend && wnow() >= UB.stabPend.at) { const P = UB.stabPend; UB.stabPend = null; ubStabHit(P.g, P.B, 0.35, 1.1, true); }
   // the M203's barrel slides (open while loading), the round in the chamber shows while loaded
   for (const p of WB.atts) {
     if (p.removing || p.item.ub !== 'm203') continue;
@@ -69315,7 +69328,7 @@ function ubPadRB(p, was) {
   return true;
 }
 document.addEventListener('mousedown', (e) => { if (e.button === 1 && document.pointerLockElement === canvas && ubDeskKey()) e.preventDefault(); });
-if (window.__cqcDev) Object.assign(window.__cqcDev, { get UB() { return UB; }, UB_PARTS, UB_ROWS, UB_FX, UB_LUG, UB_SPEC, ubInit, ubTpl, ubMakeAtt, ubSeat, ubClash, ubSyncGun, ubBenchFit, ubFire, ubLoad, ubElev, ubStabDesk, ubAfter, wbFreeze, railFaces, gunSpan, createGun, itemToWorld, WORKSHOP, attRefresh, wbMakeAtt, ubPose, removeProp, VLAS, vlSync, updateLasers, railLasersCast });
+if (window.__cqcDev) Object.assign(window.__cqcDev, { get UB() { return UB; }, UB_PARTS, UB_ROWS, UB_FX, UB_LUG, UB_SPEC, ubInit, ubTpl, ubMakeAtt, ubSeat, ubClash, ubSyncGun, ubBenchFit, ubFire, ubLoad, ubElev, ubStabDesk, ubStabHit, ubAfter, wbFreeze, railFaces, gunSpan, createGun, itemToWorld, WORKSHOP, attRefresh, wbMakeAtt, ubPose, removeProp, VLAS, vlSync, updateLasers, railLasersCast });
 /* ============================================================================
  *  CLASS / LOADOUT PICKER (?classes=off). Shown once on a save (cqc.class.v1 { seen, last }) the first time a run starts in
  *  the safe room; again from the M menu (Game: "Choose class / loadout") and the terminal's GEAR tab. A class is a set of

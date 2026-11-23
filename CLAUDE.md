@@ -3155,3 +3155,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Plant room fire main and facility red pipes (with flanges, valve, cap) use M.pipeRed: ambientCG PaintedMetal004 (CC0, scratched red paint chipped to metal), tinted to paint sRGB ~(154, 20, 14). Insulated pipes use M.pipeJacket: Fabric048 (CC0) as a foil-scrim jacket. Files cqc/textures/scan/pipered_* / pipejacket_* (512 px), loaded with the other scans.
 - pipeUV(geo, len, tile, r): metre-based UVs per pipe length and radius (cached clones; the stretched cylinders had smeared UVs): red tile 0.6 m, jacket 0.15 m.
 - Checked: parse, lint, headless render of both on test pipes.
+
+## CQC: bayonet stabs land (BAYSTAB, update 2.58; ?baystab=off = old; headset check needed)
+- Cause: the stab was one thin ray from the bayonet's ring along the gun, only blade + reach long: on the computer the hip gun does not point exactly where the dot is, and a ring already inside a close man (or a man pressed against you) never hit; in VR it needed 2 m/s of tip speed in the very frame the 6 cm of reach touched him; a chest stab stopped on the plate (sparks, no wound).
+- Now: computer: the stab goes along your view (what the dot is on) out to the blade tip's distance + 0.35 m (~1.1 m from the eyes), else the gun's own line; every ray starts 0.3 m behind the ring. VR: 1.2 m/s of thrust averaged over ~3 frames, tested every frame the blade moves forward. A bayonet is not stopped by the plates.
+- Checked headless (AKM + 6H4, man placed in front): hits at 0.5 / 0.8 / 1.05 m, none at 1.25 m. The M4's M9 bayonet still needs its can off (the ring goes over the muzzle).
