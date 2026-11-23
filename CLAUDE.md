@@ -3237,3 +3237,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC: itch.io step 6, credits in the game (update 2.70)
 - M menu, Help: a Credits note (copyright line, three.js / Rapier / meshoptimizer / PeerJS / fonts licences, Poly Haven and ambientCG CC0 textures, freesound / Kenney / Oculus Audio Pack sounds). docs/RELEASE_NOTES.md credits: removed the outdoor sky and nature lines (content gone), added PeerJS and the CC0 texture sources.
 - Still the user's to do before release: fill the legal text placeholders ([STUDIO / COMPANY NAME], [STUDIO NAME], [LEGAL EMAIL], [DMCA EMAIL], [PRIVACY EMAIL], [ACCESSIBILITY EMAIL], [POSTAL ADDRESS], [COUNTY/STATE], [XX] months), confirm the licences of the uploaded models (guns, enemy soldier, FPS arm packs, attachment packs) and the freesound sounds (CC-BY authors then go in the Credits note), make the GitHub repo private.
+
+## CQC: legal contact email filled (update 2.71)
+- The legal screen's [LEGAL / DMCA / PRIVACY / ACCESSIBILITY EMAIL] placeholders are the user's contact address (9 places). Still open: [STUDIO / COMPANY NAME], [STUDIO NAME], [COUNTY/STATE] (arbitration seat), [XX] months (support ticket retention), [POSTAL ADDRESS]. The user says the asset licences are fixed.
