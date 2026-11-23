@@ -19,13 +19,20 @@ const CFG = JSON.parse(fs.readFileSync(path.join(HERE, 'config.json'), 'utf8'));
 // (throws before anything loads), so removing one is not enough. Host names are stored as char codes.
 const HOSTS = CFG.domains.concat(TEST ? CFG.testHosts : []);
 const enc = (s) => '[' + [...s].map((c) => c.charCodeAt(0) ^ 23).join(',') + ']';
-const LOCK_FN = `function(){try{var h=String(location.hostname||'').toLowerCase(),L=[${HOSTS.map(enc).join(',')}];` +
-  `for(var i=0;i<L.length;i++){var d='';for(var j=0;j<L[i].length;j++)d+=String.fromCharCode(L[i][j]^23);` +
-  `if(h===d||h.slice(-d.length-1)==='.'+d)return true}}catch(e){}return false}`;
+// Step 5: inside a frame, every page above it must be on an allowed host too (another site cannot embed it).
+const LOCK_FN = `function(){try{var L=[${HOSTS.map(enc).join(',')}];` +
+  `var ok=function(h){h=String(h||'').toLowerCase();for(var i=0;i<L.length;i++){var d='';for(var j=0;j<L[i].length;j++)d+=String.fromCharCode(L[i][j]^23);` +
+  `if(h===d||h.slice(-d.length-1)==='.'+d)return true}return false};` +
+  `var hn=function(u){try{return new URL(u).hostname}catch(e){return''}};` +
+  `if(!ok(location.hostname))return false;` +
+  `if(window.top!==window.self){var ao=location.ancestorOrigins;` +
+  `if(ao&&ao.length){for(var k=0;k<ao.length;k++)if(!ok(hn(ao[k])))return false}` +
+  `else if(document.referrer&&!ok(hn(document.referrer)))return false}` +
+  `return true}catch(e){}return false}`;
 const LOCK_HEAD = `<script>(function(){var ok=(${LOCK_FN})();window.__cqcHostOk=ok;if(ok)return;` +
   `var show=function(){document.documentElement.innerHTML='<body style="margin:0;background:#0b0d0f;color:#d8dde2;font:16px/1.5 system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center"><div><h1 style="font-size:22px">CQC Loop</h1><p>This copy of the game only runs on its official page on itch.io.</p></div></body>'};` +
   `try{window.stop&&window.stop()}catch(e){}show()})();</script>`;
-const LOCK_MOD = `if(!(${LOCK_FN})()){throw new Error('CQC: not on its official page')}\n`;
+const LOCK_MOD = `if(!(${LOCK_FN})()||window.__cqcHostOk!==true){throw new Error('CQC: not on its official page')}\n`;   // the head check must have run too
 
 // Left out of the shipped game: tools, raw asset sources, notes.
 const SKIP = [/^tools(\/|$)/, /(^|\/)src(\/|$)/, /\.md$/i, /(^|\/)\.DS_Store$/];
