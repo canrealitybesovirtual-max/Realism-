@@ -3197,3 +3197,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - A dropped drum stays a drum with his count (dr, no clamp to your capacity).
   - C4 placed / fired in a room you have not built is queued until it is built (NET.pend now keeps arrival order).
 - Not done (found by the review): crates / partitions / glass broken by one side only, his worn gear (uniform, gloves, NVG on his head, holstered / slung guns), a gun in his second hand, his shield played ahead of his body, his gun's slide not cycling, bodies ragdolling separately.
+- 2.65: his uniform (black / ranger / soldier) on his avatar's own jacket and trousers (pose field wu; netAvWear, WGAR_TINT as your body); enemy men keep theirs (checked: materials not shared). 4-room bot PASS on 2.64.

@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.64</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.65</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.64</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.65</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -14712,7 +14712,7 @@ function netTx(dt) {
     netSendFast({ t: 's', n: ++NET.seq, c: Math.round(performance.now()), s: r.slot, x: +lx.toFixed(3), y: +(h.y - r.origin.y).toFixed(3), z: +lz.toFixed(3),
       yw: +yw.toFixed(3), vx: moving ? +T.vx.toFixed(2) : undefined, vz: moving ? +T.vz.toFixed(2) : undefined, wy: moving ? +T.wy.toFixed(2) : undefined, p: +Math.asin(clamp(NET._f.y, -1, 1)).toFixed(3), e: +(h.y - level.floor).toFixed(3),
       g: g ? (g.def.cls === 'pistol' ? 'pistol' : g.def.pellets > 1 ? 'shotgun' : 'smg') : '', d: playerState.dead ? 1 : 0, f: NET.role === 'host' || NET.hiGot || !MPW.on ? stream.frontier : undefined, k: r.kind === 'safe' ? 1 : 0,
-      r: g && (g.task || (!g.mag && g.def.action !== 'pump')) ? 1 : 0, mo: g && !g.mag && g.def.magType ? 1 : undefined, se: +(renderer.xr.isPresenting && BODY.standEye ? BODY.standEye : CONFIG.player.eyeHeight).toFixed(2),   // 2.64: magazine out, his standing eye height a: g && (g.ads > 0.5 || DESK_ADS.mouse || DESK_ADS.key || DESK_ADS.pad) ? 1 : 0,
+      r: g && (g.task || (!g.mag && g.def.action !== 'pump')) ? 1 : 0, mo: g && !g.mag && g.def.magType ? 1 : undefined, wu: WEAR.uniform, se: +(renderer.xr.isPresenting && BODY.standEye ? BODY.standEye : CONFIG.player.eyeHeight).toFixed(2),   // 2.64: magazine out, his standing eye height a: g && (g.ads > 0.5 || DESK_ADS.mouse || DESK_ADS.key || DESK_ADS.pad) ? 1 : 0,
       by: vrB ? +nsWrap(BODY.yaw + (f < 0 ? Math.PI : 0)).toFixed(3) : undefined,
       ...netHandsTx(r, f, g, h), ...netGunTx(g), ...netStTx(), ...netHeldTx(), ...shdNetTx() });   // reloading (a task, or a magazine out in VR) / aiming: his body shows it
   } catch (e) { /* not ready */ }
@@ -15720,7 +15720,7 @@ const nsWrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 function nsFrom(a) {
   const o = NSO;
   o.s = a.s; o.k = a.k; o.x = a.x; o.y = a.y; o.z = a.z; o.yw = a.yw; o.p = a.p; o.e = a.e; o.g = a.g; o.d = a.d; o.r = a.r; o.a = a.a;
-  o.hL = a.hL; o.hR = a.hR; o.gq = a.gq; o.gp = a.gp; o.gh = a.gh; o.gt = a.gt; o.gb = a.gb; o.ls = a.ls; o.ir = a.ir; o.hi = a.hi; o.hd = a.hd; o.sp = a.sp; o.mo = a.mo; o.se = a.se; o.by = a.by != null ? a.by : null;
+  o.hL = a.hL; o.hR = a.hR; o.gq = a.gq; o.gp = a.gp; o.gh = a.gh; o.gt = a.gt; o.gb = a.gb; o.ls = a.ls; o.ir = a.ir; o.hi = a.hi; o.hd = a.hd; o.sp = a.sp; o.mo = a.mo; o.se = a.se; o.wu = a.wu; o.by = a.by != null ? a.by : null;
   return o;
 }
 // Tangent (units per ms) at buffer sample i: the sent rate, else the central difference over same-slot neighbours.
@@ -15782,7 +15782,7 @@ function netSample(rt) {
   if (a.gq && b.gq && a.gh === b.gh) { _nsQa.set(a.gq[0], a.gq[1], a.gq[2], a.gq[3]); _nsQb.set(b.gq[0], b.gq[1], b.gq[2], b.gq[3]); _nsQa.slerp(_nsQb, k); const q = NSA.gq; q[0] = _nsQa.x; q[1] = _nsQa.y; q[2] = _nsQa.z; q[3] = _nsQa.w; o.gq = q; }
   const same = a.gh === b.gh && a.gt === b.gt;
   o.gp = same ? nsL3(a.gp, b.gp, k, NSA.gp) : b.gp;
-  o.gh = b.gh; o.gt = b.gt; o.gb = b.gb; o.ls = b.ls; o.ir = b.ir; o.hi = b.hi; o.hd = b.hd; o.sp = b.sp; o.mo = b.mo; o.se = b.se;
+  o.gh = b.gh; o.gt = b.gt; o.gb = b.gb; o.ls = b.ls; o.ir = b.ir; o.hi = b.hi; o.hd = b.hd; o.sp = b.sp; o.mo = b.mo; o.se = b.se; o.wu = b.wu;
   return o;
 }
 function netSample0(rt) {                                        // the old linear sampler (?netsmooth=off)
@@ -15914,6 +15914,7 @@ function netAvApply(s, dt) {
   e.speed += (sp - e.speed) * (1 - Math.exp(-dt * 8));            // eased: a step pattern from frame timing would make the legs stutter
   e.err = 0; e.errVec.set(0, 0);                                   // his aim does not wander (that is the AI's aim error)
   e.yaw = MPP.on && s.by != null ? s.by : s.yw;                   // MPPOSE: a VR player's hips (his head turns on the neck, as his own body does)
+  if (s.wu && s.wu !== e.netWu) { e.netWu = s.wu; netAvWear(e, s.wu); }   // 2.64: his uniform (he looked like the enemy men)
   e.crouchT = clamp(((s.se > 1 && s.se < 2.2 ? s.se - 0.08 : 1.62) - s.e) / 0.75, 0, 1);   // 2.64: against his own standing height (a short or seated VR player looked crouched)
   e.stairY = r.stair && MPW.on ? s.y - s.e : null;               // MPSYNC: on a stairwell his body stands on his own floor (it stood on the low landing, in the flights)
   e.engaged = false; e.los = false; e.state = 'idle';
@@ -15944,6 +15945,21 @@ function netAvApply(s, dt) {
 // arms reaching round a body facing elsewhere (twisted, both players saw it). His shoulders and hips now turn toward his
 // hands when they are out in front of him (over 22 cm from his head, flat): the body faces the hands, bladed up to 0.45 rad
 // the way his hips were, eased at 7/s (a snap at over 2 rad). Hands close to the body leave the hips as sent.
+// 2.64: his uniform on his soldier's jacket and trousers (his own material copies): black / ranger = the locker outfits'
+// grey map tinted (WGAR_TINT, as your body), soldier = the model's own.
+function netAvWear(e, uk) {
+  if (!e || !e.root) return;
+  e.root.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const m of [].concat(o.material)) {
+      if (!m || !/Mark_(Kitel|Pants)/.test(m.name || '')) continue;
+      if (!m.userData.wu0) m.userData.wu0 = { map: m.map, color: m.color.clone() };
+      const W0 = m.userData.wu0, tint = WGAR_TINT[uk], map = tint !== undefined ? (wgarGrey(W0.map) || W0.map) : W0.map;
+      if (m.map !== map) { m.map = map; m.needsUpdate = !!map !== !!W0.map; }
+      if (tint !== undefined) m.color.setHex(tint); else m.color.copy(W0.color);
+    }
+  });
+}
 function netAvFaceHands(e, s, dt) {
   let hx = 0, hz = 0, n = 0;
   if (s.hR) { hx += s.hR[0]; hz += s.hR[2]; n++; }
