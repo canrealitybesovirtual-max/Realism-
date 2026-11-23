@@ -3067,3 +3067,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Tables showed an old cached texture (the service worker serves textures cache-first and the file name never changed): the oak files are now textures/wood/oakt_*.jpg.
 - Shield grip: SHD_GRIP_UP 0.0675 -> 0.02 (headless render: the fist was over the top cap; at 0.02 it wraps the handle).
 - Soldier jacket on your body: shoulder cloth (clavicle-weighted) is cut with the sleeves (threshold 0.4), it rose into the view with the arms up.
+
+## CQC: gun no longer flicks invisible on shots (update 2.37; PC check needed)
+- Not reproduced headless (SwiftShader renders in 32-bit float). Likely cause on a real GPU: the arms view's muzzle light was placed at the muzzle point inside the gun mesh, and the room's muzzle light can sit right at a gun; lighting a surface millimetres away overflows the half-float targets to inf / NaN, which draws as nothing. SAFE COLOUR (?safecol=off): every material's output is scrubbed (NaN / inf -> 0, capped at 60000) in opaque_fragment; the arms-view light is 6 cm ahead of the muzzle.
