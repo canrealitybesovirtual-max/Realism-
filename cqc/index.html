@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.67</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.68</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.67</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.68</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -4638,15 +4638,15 @@ function idbStore(db, keep, entries) {
 
 function texWorkerSource() {
   return [
-    `const clamp = ${clamp};`, `const smoothstep = ${smoothstep};`, `const mix = ${mix};`,
+    `const ${clamp.name} = ${clamp};`, `const ${smoothstep.name} = ${smoothstep};`, `const ${mix.name} = ${mix};`,   // names from the functions: safe when the release build renames them
     hash2, vnoise, fbm, pbrShadeRows, pbrNormal, ...Object.values(SHADE_FNS),
-    `const FNS = { ${Object.keys(SHADE_FNS).join(', ')} };`,
+    `const FNS = { ${Object.values(SHADE_FNS).map((f) => f.name).join(', ')} };`,
     `self.onmessage = (e) => {
       const { fn, size, depth } = e.data;
       try {
         const n = size * size, H = new Float32Array(n), albedo = new Uint8Array(n * 4), orm = new Uint8Array(n * 4);
-        pbrShadeRows(size, FNS[fn], H, albedo, orm, 0, size);
-        const normal = pbrNormal(H, size, depth);
+        ${pbrShadeRows.name}(size, FNS[fn], H, albedo, orm, 0, size);
+        const normal = ${pbrNormal.name}(H, size, depth);
         self.postMessage({ albedo, normal, orm }, [albedo.buffer, normal.buffer, orm.buffer]);
       } catch (err) { self.postMessage({ error: String(err) }); }
     };`
@@ -7445,7 +7445,7 @@ function offrKit() {
   const M = KIT.mat, P = KIT.proto, A = OFFR.cell, Mp = OFFR.paper;
   const base = (proto, skip) => proto.children.filter((m) => !skip.includes(m.material)).map((m) => { const n = new THREE.Mesh(m.geometry, m.material); n.castShadow = m.castShadow; n.receiveShadow = m.receiveShadow; n.position.copy(m.position); n.quaternion.copy(m.quaternion); n.scale.copy(m.scale); return n; });
   const ball = (R, x, y, z, r) => {                    // crumpled paper ball
-    const g = new THREE.IcosahedronGeometry(r, 1).toNonIndexed(), p = g.attributes.position, rc = A(7, 1);
+    const g = new THREE.IcosahedronGeometry(r, 1), p = g.attributes.position, rc = A(7, 1);   // already non-indexed (toNonIndexed only warned)
     const uv = new Float32Array(p.count * 2);
     for (let i = 0; i < p.count; i++) { const k = 0.7 + R() * 0.45; p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k); uv[i * 2] = rc[0] + (rc[2] - rc[0]) * R(); uv[i * 2 + 1] = rc[1] + (rc[3] - rc[1]) * R(); }
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.computeVertexNormals(); g.translate(x, y, z); return g;
@@ -37652,7 +37652,7 @@ function rfTick(dt, now) {
   if (!plan || !plan.rf || plan.cleared) return;
   rfDue(room, plan, now);
 }
-// Update 2.67 (?droppool=off): a man's dropped gun (createGun with his random build: 20-350 ms in the headless test) was built
+// Update 2.68 (?droppool=off): a man's dropped gun (createGun with his random build: 20-350 ms in the headless test) was built
 // the moment he died, mid-fight. One gun per type is built ahead (offline: body disabled, not in props) when nothing is
 // going on in your room, and a death takes it.
 const EDP = { on: !/[?&]droppool=off\b/.test(QS), pool: new Map(), next: 0, types: ['g17', 'm1911', 'akmn', 'm4a1s', 'awp'], made: 0, used: 0 };
@@ -45550,7 +45550,7 @@ function paintDrawPage(k) {
 const WATCH = { group: null, face: null, faceCv: null, faceTex: null, panel: null, panelCv: null, panelTex: null, mat: null, pmat: null,
   open: false, armed: true, pArmed: true, hits: [], hover: null, dirty: true, minute: -1, hand: null, flashId: null, flashUntil: 0,
   p: new THREE.Vector3(), q: new THREE.Quaternion(), d: new THREE.Vector3() };
-// Update 2.67: versus has no mods (god mode, one-shot, unlimited ammo / grenades, fast move): they go off while a versus match is live and come back after.
+// Update 2.68: versus has no mods (god mode, one-shot, unlimited ammo / grenades, fast move): they go off while a versus match is live and come back after.
 const MODVS = { saved: null };
 function modVsLive() { try { return netLive() && NET.mode === 'vs'; } catch (e) { return false; } }
 function modVsTick() {
@@ -48430,7 +48430,7 @@ self.onmessage = (e) => {
   const { id, f, args, sr, lv } = e.data;
   try {
     const ctx = { sampleRate: sr, createBuffer(c, n) { const d = []; for (let k = 0; k < c; k++) d.push(new Float32Array(n)); return { numberOfChannels: c, _d: d, getChannelData: (k) => d[k] }; } };
-    const b = f === 'shot' ? bakeShot(ctx, ...args) : bakeFoley(ctx, ...args);
+    const b = f === 'shot' ? ${bakeShot.name}(ctx, ...args) : ${bakeFoley.name}(ctx, ...args);
     if (lv != null && lv !== 1) for (const d of b._d) for (let i = 0; i < d.length; i++) d[i] *= lv;
     self.postMessage({ id, ch: b._d }, b._d.map((d) => d.buffer));
   } catch (err) { self.postMessage({ id, error: String(err) }); }
@@ -59398,7 +59398,7 @@ function g17Kit() {
     tr.push(placed(new THREE.CylinderGeometry(0.00095, 0.00095, 0.0004, 14), x, dotY, z + 0.0001, Math.PI / 2));   // tritium vial faces
     rr.push(placed(new THREE.CylinderGeometry(0.00155, 0.00155, 0.0002, 18), x, dotY, z + 0.00002, Math.PI / 2));   // the white rings round them
   }
-  const tritGeo = mergeGeometries(tr.map((q) => q.toNonIndexed())), ringGeo = mergeGeometries(rr.map((q) => q.toNonIndexed()));
+  const tritGeo = mergeGeometries(tr.map((q) => (q.index ? q.toNonIndexed() : q))), ringGeo = mergeGeometries(rr.map((q) => (q.index ? q.toNonIndexed() : q)));
   // the optic cover: rubber boot over the hood and the low rear body, open underneath, a pull tab at the front
   const db = G17A.dotBox, gp = G17A.geo.dot.attributes.position, zs = G17A.glassBox.max.z + 0.002;
   let hood = 0, tail = 0;
@@ -65746,7 +65746,7 @@ function xtraBand(M, y0, y1, a0, a1, tIn, tOut) {
   for (let i = 0; i < na; i++) { edge(i + 1, i); edge(ny * W + i, ny * W + i + 1); }
   for (let j = 0; j < ny; j++) { edge(j * W, (j + 1) * W); edge((j + 1) * W + na, j * W + na); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-  const gg = g.toNonIndexed(); gg.computeVertexNormals();
+  const gg = g.index ? g.toNonIndexed() : g; gg.computeVertexNormals();
   const uv = new Float32Array(gg.attributes.position.count * 2); for (let i = 0; i < uv.length / 2; i++) { uv[i * 2] = gg.attributes.position.getZ(i) * 20; uv[i * 2 + 1] = gg.attributes.position.getY(i) * 20; }
   gg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   return [gg];

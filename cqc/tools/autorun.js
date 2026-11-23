@@ -24,7 +24,8 @@ const net = require('net');
 const argv = process.argv.slice(2);
 const arg = (k, d) => { const i = argv.indexOf('--' + k); return i < 0 ? d : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : true); };
 const ROOMS = +arg('rooms', 5), TIMEOUT = +arg('timeout', 1500) * 1000, EXTRA = arg('url-extra', '') || '';
-const ROOT = path.resolve(__dirname, '..', '..');
+const ROOT = arg('root') ? path.resolve(String(arg('root'))) : path.resolve(__dirname, '..', '..');   // --root <dir> --page <path>: test a build (e.g. the itch.io test build)
+const PAGE = String(arg('page', 'cqc/index.html'));
 
 function freePort() { return new Promise((res) => { const s = net.createServer(); s.listen(0, () => { const p = s.address().port; s.close(() => res(p)); }); }); }
 
@@ -291,7 +292,7 @@ function installBot(cfg) {
   const cleanup = () => { try { srv.kill(); } catch (e) { /* gone */ } };
   process.on('exit', cleanup);
   await new Promise((r) => setTimeout(r, 800));
-  const url = `http://127.0.0.1:${port}/cqc/index.html?dev&legal=skip&lite=on&lowmem=on${EXTRA}`;
+  const url = `http://127.0.0.1:${port}/${PAGE}?dev&legal=skip&lite=on&lowmem=on${EXTRA}`;
   const errs = { page: [], console: [], http: [] };
   const browser = await chromium.launch({ headless: !arg('show', false), args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
   const ctx = await browser.newContext({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
