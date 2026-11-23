@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.49</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.50</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.49</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.50</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -64576,7 +64576,8 @@ function railBenchFit(g, p, reach) {
   if (!RAIL.on || !d || !railFaces(g).length) return null;
   p.root.updateMatrixWorld(true); g.prop.root.updateMatrixWorld(true);
   const near = p.root.position.distanceTo(g.prop.root.position) < RAIL.near;
-  const S = railSpots(g, d, p, railBumpPl2);
+  let S = railSpots(g, d, p, railBumpPl2);
+  if (!S.length && (!reach || near) && railAutoWrap(g)) S = railSpots(g, d, p, railBumpPl2);   // 2.50: the wrap rail makes room
   if (!S.length) { if (!reach || near) { toast(railNoSpot(g, d), 2800); wsDeny(); } return false; }
   let s = null;
   if (reach) {
@@ -64793,12 +64794,27 @@ function railWant(t) {
   return out;
 }
 // Make one gun's rail devices match the layout (not while it is in the vise: the bench owns it until RELEASE).
+// 2.50: a second rail device with no free spot (a light and a laser on a stock Glock's one rail) fits the gun's wrap rail
+// for free instead of the laser (or light) being taken off quietly; ?autowrap=off = the old refusal.
+function railAutoWrap(g) {
+  const W = RAIL_WRAP[g.type];
+  if (/[?&]autowrap=off\b/.test(QS) || !W || railOwned(W.id) || (W.off && W.off()) || (W.kind === 'm19' && !M1911A.ready)) return false;
+  const it = WORKSHOP.byId.get(W.id);
+  if (!it) return false;
+  it.owned = true; WORKSHOP.fitted.add(W.id); wsSave(); WORKSHOP.dirty = true;
+  RAIL.fc = RAIL.fc || {};
+  railHw(g);
+  const m = `${it.name} added: room for the light and the laser`;
+  if (renderer.xr.isPresenting && typeof vrNote === 'function') vrNote(m); else toast(m, 2800);
+  return true;
+}
 function railSync(g) {
   atcDirty(g); g._vcloud = null; g._gunZ = null;                                   // attclip (any-gun fit: the drawn cloud is re-read)
   if (!RAIL.on || !g || g.kind !== 'gun' || !g.prop || g.prop.removing || (WB.open && WB.gun === g) || !railReady(g)) return;
   railHw(g);
   const faces = railFaces(g), R = RAIL_ROWS[g.type] && wsReal(g.type) ? RAIL_ROWS[g.type] : null;
   if (!faces.length) {                                               // polish 2: no rail on this gun (an M4 without the quad / wrap rail): a
+    if (R && !g._rsWrap && Object.keys(R).some((d) => WORKSHOP.fitted.has(R[d])) && railAutoWrap(g)) { g._rsWrap = true; try { railSync(g); } finally { g._rsWrap = false; } return; }   // 2.50
     if (R) {                                                         // store row "fitted" with nothing on the gun is not fitted (a bench clamp counts)
       let off = false;
       for (const d of Object.keys(R)) {
@@ -64819,7 +64835,7 @@ function railSync(g) {
     if (p) { keep.add(p); w.done = true; }
   }
   for (const p of have) if (!keep.has(p)) g17Detach(g, p);
-  let changed = false;
+  let changed = false, noRoom = false;
   for (const w of want) {
     if (w.done || w.drop) continue;
     let S = railSpots(g, w.d);
@@ -64834,7 +64850,7 @@ function railSync(g) {
       }
     }
     const s = S.find((x) => x.f.id === w.f && x.k === w.k) || S[0];
-    if (!s) { w.drop = true; changed = true; continue; }
+    if (!s) { w.drop = true; changed = true; noRoom = true; continue; }
     const p = railMake(w.d);
     if (!p) continue;
     railPose(g, s, p.root.position, p.root.quaternion); p.root.updateMatrixWorld(true);
@@ -64844,6 +64860,7 @@ function railSync(g) {
     w.done = true;
     if (w.f !== s.f.id || w.k !== s.k) { w.f = s.f.id; w.k = s.k; changed = true; }
   }
+  if (noRoom && !g._rsWrap && railAutoWrap(g)) { g._rsWrap = true; try { railSync(g); } finally { g._rsWrap = false; } return; }   // 2.50: the wrap rail makes room
   if (R) {                                                           // a row whose device found no spot is not fitted
     let off = false;
     for (const d of Object.keys(R)) if (WORKSHOP.fitted.has(R[d]) && !want.some((w) => w.d === d && w.done)) { WORKSHOP.fitted.delete(R[d]); off = true; }

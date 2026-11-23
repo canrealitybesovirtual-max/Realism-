@@ -3114,3 +3114,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: Glock rounds stay inside the magazine (update 2.49)
 - g17MagRounds drew up to 33 rounds whatever the body, so a 17-round body holding more (extended / unlimited loads) showed rounds and the follower out of its bottom. The stack is now capped at the body's size (U.cap 17, 33 after m.extend). Parse checked only.
+
+## CQC: laser with several parts on the gun (update 2.50)
+- Cause: a gun whose rail has one spot (a stock Glock: the light and the laser cannot share its frame rail) took the laser off quietly when the light was on (railSync unfitted the row; the bench refused). railAutoWrap: when a rail device finds no spot, the gun's wrap rail (RAIL_WRAP: Glock wrap, M1911 frame rail, AKM / M4 / AWM clamp rails; not while the M4's quad rail is owned) is owned and fitted for free, a note says so, and the devices are placed again (store sync and the vise). ?autowrap=off = the old refusal.
+- Checked headless: Glock with dot + light + laser from the store: laser fitted on the wrap rail, toggles on, beam and dot drawn.
