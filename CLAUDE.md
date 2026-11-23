@@ -3081,3 +3081,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: computer gun hands back to the pack takes (update 2.40)
 - User: the arms did not match the body. VMVR (2.22, the computer viewmodel holding each gun as the VR fitted hands do, scaled rig + support-hand IK) is off by default; ?vmvr=on brings it back. The AWM is on the sniper take again (vmKey falls back to VM.byType).
+
+## CQC: computer gun no longer vanishes on shots, no screen / bench zoom (update 2.41)
+- Cause of the gun flicking invisible on PC: since the 2.25 consistency pass the arms view's near clip moved out to 7 cm (16 cm on the sniper rig) while aiming; the recoil kick (15 % harder since 2.00) and the flinch when an enemy round hits you push the gun back toward the eye, inside that clip, so it was cut away for a few frames. VM.cam.near is 0.01 again. (2.37's colour scrub stays as a guard.)
+- Workshop screen zoom (WZ) and bench zoom (BZ) are off by default (?wszoom=on / ?benchzoom=on bring them back).

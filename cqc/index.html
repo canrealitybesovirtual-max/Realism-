@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.40</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.41</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.40</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.41</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -31341,7 +31341,7 @@ function vmRender() {
   const sz = renderer.getSize(_vmS2);
   VM.cam.fov = VM.fovNow;                                          // step 89: aimed, the world camera's (the sights stay true)
   VM.cam.aspect = sz.x / Math.max(1, sz.y);
-  { const vg = vmGun(), nk = vg && vmKey(vg) === 'sniper' ? 0.15 : 0.06; VM.cam.near = 0.01 + nk * Math.min(1, Math.max(0, vg?.ads || 0)); }   // screenshot pass: aimed, the take's sleeve (AWM) crossed the eye; clip what is within 7 cm
+  VM.cam.near = 0.01;   // 2.41: the aimed near clip (7 / 16 cm) cut the gun away when the recoil kicked it back toward the eye (it flicked invisible on shots)   // screenshot pass: aimed, the take's sleeve (AWM) crossed the eye; clip what is within 7 cm
   VM.cam.updateProjectionMatrix();
   const ac = renderer.autoClear; renderer.autoClear = false;
   renderer.setRenderTarget(null); renderer.clearDepth(); renderer.render(VM.scene, VM.cam);
@@ -59794,7 +59794,7 @@ window.addEventListener('wheel', (ev) => { if (SCOPE.desk) { scopeZoom(ev.deltaY
  *  Never in the headset or on touch. No per-frame allocation (picking allocates only
  *  on mouse events). Room-local maths through rLX / rWX, so turned safe rooms work.
  * ========================================================================= */
-const BZ = { on: !/[?&]benchzoom=off\b/.test(QS), DUR: 0.4, fovMin: 40, fovMax: 45, dMin: 0.45, fill: 0.5, el: 0.58, az: 0.42,
+const BZ = { on: /[?&]benchzoom=on\b/.test(QS), DUR: 0.4, fovMin: 40, fovMax: 45, dMin: 0.45, fill: 0.5, el: 0.58, az: 0.42,
   bias: 0.3, biasMax: 0.3, partR: 1.3, near: 1.4, far: 1.7, edge: 0.86, panRate: 1.1, panMax: 0.6, panPMax: 0.3,
   k: 0, want: false, applied: false, dismissed: false, gun: null, side: 1, dist: 9, nx: 0, ny: 0, panY: 0, panP: 0, hover: null, hk: '', picked: false,
   box: new THREE.Box3(), c: new THREE.Vector3(), Lh: 0.12, Hh: 0.05, px: 0, pz: 0, pn: 0,
@@ -59838,7 +59838,7 @@ function bzCan() {
 // Workshop zoom (computer, ?wszoom=off): the dot on the GUNSMITH glass within WZ.near m narrows the field of view
 // (eased 0.35 s) so about WZ.span m of the glass fills the view height: the text reads large, the dot still aims
 // (the view's centre ray does not move), you look about to reach the other buttons. Off the glass for 0.6 s = back.
-const WZ = { on: !/[?&]wszoom=off\b/.test(QS), near: 1.6, span: 0.62, fovMin: 22, k: 0, seenT: -9, firstT: -9, dwell: 0.3, d: 1, w: 1.6, h: 0.9, fit: 1.1, bFov: 0, applied: false, hold: 0.8, dur: 0.35 };
+const WZ = { on: /[?&]wszoom=on\b/.test(QS), near: 1.6, span: 0.62, fovMin: 22, k: 0, seenT: -9, firstT: -9, dwell: 0.3, d: 1, w: 1.6, h: 0.9, fit: 1.1, bFov: 0, applied: false, hold: 0.8, dur: 0.35 };
 // Reading zoom: the dot on the GUNSMITH or terminal glass (any distance within its reach, computer and touch) narrows the
 // view so the whole glass fills it: the text gets the whole frame's pixels instead of a small blurry patch.
 function wzSeen(t, w, h) {
