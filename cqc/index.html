@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.60</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.61</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.60</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.61</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -14803,6 +14803,7 @@ function netHandsTx(r, f, g, head) {
     g.prop.root.getWorldPosition(NET._p); o.gp = [rd(rLX(r, NET._p.x)), rd(NET._p.y - r.origin.y), rd(rLZ(r, NET._p.z))];   // where the gun itself is (the hand point is not the gun's origin)
     const gh = gunOf(vrHands[0]) === g ? vrHands[0] : vrHands[1];
     o.gh = gh && gh.ctrl && gh.ctrl.userData.handedness === 'left' ? 'L' : 'R';
+    o.sp = g.support && g.support !== gh ? 1 : 0;                 // VRARMS: the other hand on the gun or not (his copy then puts it where it really is)
   }
   return o;
 }
@@ -15682,7 +15683,7 @@ const nsWrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 function nsFrom(a) {
   const o = NSO;
   o.s = a.s; o.k = a.k; o.x = a.x; o.y = a.y; o.z = a.z; o.yw = a.yw; o.p = a.p; o.e = a.e; o.g = a.g; o.d = a.d; o.r = a.r; o.a = a.a;
-  o.hL = a.hL; o.hR = a.hR; o.gq = a.gq; o.gp = a.gp; o.gh = a.gh; o.gt = a.gt; o.gb = a.gb; o.ls = a.ls; o.ir = a.ir; o.hi = a.hi; o.hd = a.hd; o.by = a.by != null ? a.by : null;
+  o.hL = a.hL; o.hR = a.hR; o.gq = a.gq; o.gp = a.gp; o.gh = a.gh; o.gt = a.gt; o.gb = a.gb; o.ls = a.ls; o.ir = a.ir; o.hi = a.hi; o.hd = a.hd; o.sp = a.sp; o.by = a.by != null ? a.by : null;
   return o;
 }
 // Tangent (units per ms) at buffer sample i: the sent rate, else the central difference over same-slot neighbours.
@@ -15744,7 +15745,7 @@ function netSample(rt) {
   if (a.gq && b.gq && a.gh === b.gh) { _nsQa.set(a.gq[0], a.gq[1], a.gq[2], a.gq[3]); _nsQb.set(b.gq[0], b.gq[1], b.gq[2], b.gq[3]); _nsQa.slerp(_nsQb, k); const q = NSA.gq; q[0] = _nsQa.x; q[1] = _nsQa.y; q[2] = _nsQa.z; q[3] = _nsQa.w; o.gq = q; }
   const same = a.gh === b.gh && a.gt === b.gt;
   o.gp = same ? nsL3(a.gp, b.gp, k, NSA.gp) : b.gp;
-  o.gh = b.gh; o.gt = b.gt; o.gb = b.gb; o.ls = b.ls; o.ir = b.ir; o.hi = b.hi; o.hd = b.hd;
+  o.gh = b.gh; o.gt = b.gt; o.gb = b.gb; o.ls = b.ls; o.ir = b.ir; o.hi = b.hi; o.hd = b.hd; o.sp = b.sp;
   return o;
 }
 function netSample0(rt) {                                        // the old linear sampler (?netsmooth=off)
@@ -15890,7 +15891,7 @@ function netAvApply(s, dt) {
     H.hasL = !!s.hL; if (s.hL) H.L.set(rWX(r, s.hL[0]), r.origin.y + s.hL[1], rWZ(r, s.hL[2]));
     H.hasQ = !!s.gq; if (s.gq) { H.q.set(s.gq[0], s.gq[1], s.gq[2], s.gq[3]).normalize(); if (fr < 0) H.q.premultiply(_nhY); }
     H.hasP = !!s.gp; if (s.gp) H.P.set(rWX(r, s.gp[0]), r.origin.y + s.gp[1], rWZ(r, s.gp[2]));
-    H.gh = s.gh || 'R';
+    H.gh = s.gh || 'R'; H.sp = s.sp;                             // VRARMS: support hand on the gun (undefined = an older build)
   } else e.netH = null;                                            // a computer / pad player: the normal gun pose from his head
   { const L = NET.buf[NET.buf.length - 1];                         // NARM: his hand data is stale (packets stopped): his arms fall back to relaxed / the head-based pose
     e.netFresh = !L || NET.pbT == null || NET.pbT - L.c < NARM.stale; if (!e.netFresh) e.netH = null; }
@@ -38620,6 +38621,7 @@ const _fw = new THREE.Vector3(), _rt = new THREE.Vector3(), _up = new THREE.Vect
 // syringe, part, box: the pose packet's hi letters) holds it low in front of the hip, with a small stand-in of it in the
 // fist; a VR player's tracked, fresh hands go where his real hands are. Gun pose <-> off-gun and relaxed <-> item <-> VR
 // hand are each eased over NARM.blend s. Only e.net bodies (enemyPose calls it for them alone): the AI is untouched.
+const VRARMS = !/[?&]vrarms=off\b/.test(QS), VRARMS_D = 0.22;   // VRARMS (?vrarms=off): his copy's support hand leaves the gun when his doesn't hold it
 const NARM = { on: !/[?&]netarms=off\b/.test(QS), blend: 0.25, stale: 400, geo: null, mats: null,
   v: { sh: new THREE.Vector3(), r: new THREE.Vector3(), i: new THREE.Vector3(), o: new THREE.Vector3(), d: new THREE.Vector3(), d2: new THREE.Vector3(),
     p: new THREE.Vector3(), p2: new THREE.Vector3(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), yi: new THREE.Quaternion(), m: new THREE.Matrix4(),
@@ -38638,7 +38640,10 @@ function narmSide(e, si, s, SN, dt, NH, cr) {
   const code = (e.netHi || '')[si] || '-', item = code !== '-';
   const vr = !!(NH && (si ? NH.hasL : NH.hasR));
   const gunHand = NH && NH.hasQ ? NH.gh : 'R';
-  const tw = !e.netGunOn ? 1 : gunHand === side ? 0 : (vr || !item ? 0 : 1);   // support hand: on the handguard unless it holds something (computer: a grenade)
+  let tw = !e.netGunOn ? 1 : gunHand === side ? 0 : (vr || !item ? 0 : 1);   // support hand: on the handguard unless it holds something (computer: a grenade)
+  if (VRARMS && tw === 0 && gunHand !== side && e.netGunOn && NH && NH.hasQ && NH.sp !== 1) {   // VRARMS: a VR player's other hand is off the gun: where it really is, else hanging
+    if (NH.sp === 0 || !vr || (vr && (si ? NH.L : NH.R).distanceTo(_ev.t) > VRARMS_D)) tw = 1;
+  }
   const st = dt / NARM.blend, mv = (x, to) => (x < to ? Math.min(to, x + st) : Math.max(to, x - st));
   if (vr) A.vh[si].copy(si ? NH.L : NH.R);                         // kept: a hand that just went stale eases back from where it was
   A.w[si] = mv(A.w[si], tw); A.wi[si] = mv(A.wi[si], item ? 1 : 0); A.wv[si] = mv(A.wv[si], vr ? 1 : 0);
