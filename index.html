@@ -276,7 +276,7 @@ function mergeRecord(rec, T) {
 const b64 = a => { const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
 const unb64 = (s, T) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new T(u.buffer); };
 /* saving a file: through the artifact viewer's download prompt when embedded there, else a normal browser download */
-const dlCap = (window.claude && window.claude.use) ? window.claude.use('downloads').catch(() => null) : Promise.resolve(null);
+let dlP = null; const dlCap = () => dlP || (dlP = (window.claude && window.claude.use) ? window.claude.use('downloads').catch(() => null) : Promise.resolve(null));
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return u => { let c = ~0; for (let i = 0; i < u.length; i++) c = t[(c ^ u[i]) & 255] ^ (c >>> 8); return ~c >>> 0; }; })();
 async function zipOne(name, blob) {                                   // a single stored (uncompressed) entry
   const data = new Uint8Array(await blob.arrayBuffer()), nm = new TextEncoder().encode(name), crc = CRC(data);
@@ -287,7 +287,7 @@ async function zipOne(name, blob) {                                   // a singl
   return new Blob([lh.buffer, nm, data, ch.buffer, nm, end.buffer]);
 }
 async function download(name, blob) {
-  const d = await dlCap;
+  const d = await dlCap();
   if (d) {
     try { if (!/\.(json|txt|csv|zip)$/i.test(name)) { blob = await zipOne(name, blob); name = name.replace(/\.\w+$/, '') + '.zip'; } await d.save({ filename: name, data: blob }); $('st').textContent = 'Saved ' + name; }
     catch (e) { $('st').textContent = e && e.code === 'declined' ? 'Download cancelled.' : 'Download unavailable here (' + (e && e.code || e) + ').'; }
