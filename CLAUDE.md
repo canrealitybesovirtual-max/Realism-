@@ -3198,3 +3198,11 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - C4 placed / fired in a room you have not built is queued until it is built (NET.pend now keeps arrival order).
 - Not done (found by the review): crates / partitions / glass broken by one side only, his worn gear (uniform, gloves, NVG on his head, holstered / slung guns), a gun in his second hand, his shield played ahead of his body, his gun's slide not cycling, bodies ragdolling separately.
 - 2.65: his uniform (black / ranger / soldier) on his avatar's own jacket and trousers (pose field wu; netAvWear, WGAR_TINT as your body); enemy men keep theirs (checked: materials not shared). 4-room bot PASS on 2.64.
+
+## CQC: no auto Max FPS, 3 men a room, kill / drop hitches (update 2.66; device check needed)
+- Auto quality never switches to Max FPS by itself: only Cinematic -> Sharp, once, after 8 s of very low frame rate, never in multiplayer (was up to twice, saved, after 3 s). A computer left on Max FPS by the old rule goes back to Sharp once (cqc.nomaxauto.v1). Level drops need 3 bad samples (was 2): each change resizes every render target.
+- ROOM_MAX 3: at most 3 men in a room at a time (plan, room types incl. the range, reinforcements counted with the men alive).
+- Hitches measured with a bot run under a CPU profile (frames over 25 ms): 34 long frames / 8.0 s before, 29 / 1.7 s after; worst 3.7 s -> 0.29 s (the rest is GPU time in SwiftShader).
+  - Kill stills (body cam photos for the title reel) were an extra scene render + a GPU readback on every kill: off unless ?stills=on.
+  - A man's dropped gun was built (createGun with his random build, 20-350 ms) the moment he died: EDP, one gun per type built ahead when nothing is going on in your room (and at the title), taken at the death (?droppool=off). His random builds no longer take underbarrel parts / bayonets (their seat search was up to 0.5 s). M1911 grip looks made at the title; rail point cloud cache 32 (was 8).
+  - Multiplayer: his gun copy waits up to 1.2 s for his build instead of building a factory gun first and then his build.

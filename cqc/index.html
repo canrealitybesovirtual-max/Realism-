@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.65</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.66</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.65</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.66</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -3337,7 +3337,7 @@ const CONFIG = {
       maxPixelRatio: 1.25,      // Retina is 2.0. 1.5 + MSAA looks the same for ~56% of the pixels
       msaa: 2,                 // samples on the post-processing chain. Step 25.2: 2 (was 4); SMAA catches the rest
       gtaoScale: 0.5,          // GTAO renders at half resolution and is upscaled in its blend
-      dropBelow: 6, dropAfter: 2,    // fps under target-6 for 2 samples in a row: one level down
+      dropBelow: 6, dropAfter: 3,    // fps under target-6 for 3 samples in a row: one level down (update 2.66: was 2; each change resizes every render target)
       raiseAbove: 2, raiseAfter: 5   // fps at target-2 or better for 5 samples: try one level up
     },
     xr: {
@@ -4271,6 +4271,7 @@ const MENU_PRESETS = {
   veteran:  { startLevel: 4, growth: 'normal', adaptive: true,  maxMen: 3, dmg: 'normal', marks: 'high',   temper: 'balanced' },
   tier1:    { startLevel: 6, growth: 'fast',   adaptive: false, maxMen: 3, dmg: 'high',   marks: 'elite',  temper: 'aggressive' }
 };
+const ROOM_MAX = 3;   // update 2.66: at most 3 men in a room at a time (plan, room types, reinforcements)
 const MENU_TABLE = {
   growth: { slow: 0.045, normal: 0.075, fast: 0.11 },
   dmg: { low: 0.6, normal: 1, high: 1.35 },
@@ -4303,6 +4304,9 @@ const MENU = (() => {
   // computer = Sharp on a weak GPU (LITE) else Cinematic; the headset keeps its own. A later choice of yours stays.
   if (!/[?&]gfxpreset=off\b/.test(location.search) && !/OculusBrowser|Quest|Pico|Wolvic/i.test(navigator.userAgent)) {
     try {
+      // update 2.66: auto quality used to switch computers to Max FPS by itself (saved); once, a computer on Max FPS goes back to Sharp
+      if (!LITE.xbox && out.extreme && !localStorage.getItem('cqc.nomaxauto.v1')) { out.extreme = false; out.boost = true; const o = { ...out }; delete o.modeNext; localStorage.setItem(MENU_KEY, JSON.stringify(o)); }
+      localStorage.setItem('cqc.nomaxauto.v1', '1');
       if (!localStorage.getItem('cqc.gfxpre.v1')) {
         localStorage.setItem('cqc.gfxpre.v1', '1'); localStorage.setItem('cqc.lite.seen.v1', '1');
         const mob = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
@@ -4333,7 +4337,7 @@ function applyMenu() {
   CONFIG.loop.threatPerRoom = T.growth[MENU.growth];
   CONFIG.loop.threatSkill = MENU.adaptive ? [-0.15, 0.2] : [0, 0];
   CONFIG.loop.breather = MENU.adaptive ? 0.55 : 99;
-  CONFIG.loop.maxEnemies = MENU.maxMen;
+  CONFIG.loop.maxEnemies = Math.min(ROOM_MAX, MENU.maxMen);   // update 2.66: never more than 3 in a room
   // You
   CONFIG.enemy.regen = MENU.regen && !hard ? MENU_BASE.regen : 0;
   MENU_FX.dmgK = T.dmg[MENU.dmg] * (hard ? 1.25 : 1);
@@ -12891,8 +12895,8 @@ function deskPerf(fps, now) {
       perf.failed[perf.level] = (perf.failed[perf.level] || 0) + 1;
       applyLevel(perf.level - (severe ? 2 : 1));
       perf.bad = 0; perf.holdUntil = now + (severe ? 1.2 : 2);
-    } else if (severe && perf.level === 0 && perf.bad >= 3 && perfModeNow() < 2 && (perf.escalated || 0) < 2) {
-      perf.escalated = (perf.escalated || 0) + 1; perf.bad = 0;
+    } else if (severe && perf.level === 0 && perf.bad >= 8 && perfModeNow() < 1 && !perf.escalated && !netLive()) {   // update 2.66: never auto to Max FPS, only Cinematic -> Sharp after 8 s of very low fps, not in multiplayer
+      perf.escalated = 1; perf.bad = 0;
       setPerfMode(perfModeNow() + 1);
       toast(`Frame rate too low: switched to ${perfModeNow() === 2 ? 'Max FPS' : 'Sharp'} (B or the terminal GRAPHICS page changes it)`, 4500);
     }
@@ -16181,7 +16185,13 @@ function netAvGunTick(e, s) {
   if (!s.gt) return;
   sbS().hisGt = s.gt;                                             // SCOREBOARD: his gun
   let key = s.gb ? s.gb : 'ty:' + s.gt, B = s.gb ? NET.builds.get(s.gb) : null;
-  if (s.gb && !B) { key = 'ty:' + s.gt; netGbAsk(s.gb); }           // not here yet: his gun as it comes from the factory meanwhile
+  if (s.gb && !B) {                                                // not here yet: his gun as it comes from the factory meanwhile
+    netGbAsk(s.gb);
+    const W = NET.gbWait || (NET.gbWait = new Map()), t0 = W.get(s.gb) || (W.set(s.gb, performance.now()), performance.now());
+    if (W.size > 16) W.delete(W.keys().next().value);
+    if (performance.now() - t0 < 1200 && !NET.disp.has('ty:' + s.gt)) { if (e.gun && e.gun.disp && e.gun.root) e.gun.root.visible = false; return; }   // update 2.66: his build usually comes within a second: not two gun builds (each 20-350 ms)
+    key = 'ty:' + s.gt;
+  }
   let D = netDisp(key, s.gt, B);
   if (!D && B) D = netDisp('ty:' + s.gt, s.gt, null);                // emote gun fix: his build failed here: that type from the factory
   if (!D || D.g.type !== s.gt) { if (e.gun && e.gun.disp && e.gun.root) e.gun.root.visible = false; return; }   // never his last gun in its place (an M1911 shown as the Glock before)
@@ -37610,7 +37620,7 @@ function rfOnKill(e) {
   const p = clamp((C.base + C.threat * T + C.perKill * Math.max(0, kills - 1)) * diff, 0, C.pMax ?? 0.92);
   R.rolls++; RF.stat.rolls++;
   if (Math.random() >= p) { R.next = now + 1.5; return; }
-  const cap = Math.max(C.alive, CONFIG.loop.maxEnemies || 2);
+  const cap = Math.min(ROOM_MAX, Math.max(C.alive, CONFIG.loop.maxEnemies || 2));   // update 2.66: 3 alive at most, reinforcements included
   let n = 1 + (Math.random() < C.two * (0.4 + T) ? 1 : 0);
   n = Math.min(n, max - R.n, cap - rfAlive(room, plan));
   if (n <= 0) { R.next = now + 4; return; }
@@ -37634,12 +37644,37 @@ function rfOnKill(e) {
 function rfTick(dt, now) {
   if (!RF.on || !netHostAI()) return;
   if (RF.warm.length && now > RF.warmAt) rfWarm(now);
+  edpTick(now);   // update 2.66: drop guns built in quiet moments
   const room = stream.current;
   if (!room || room.kind !== 'normal' || !room.active) return;
   const plan = roomMem(room).plan;
   if (!plan || !plan.rf || plan.cleared) return;
   rfDue(room, plan, now);
 }
+// Update 2.66 (?droppool=off): a man's dropped gun (createGun with his random build: 20-350 ms in the headless test) was built
+// the moment he died, mid-fight. One gun per type is built ahead (offline: body disabled, not in props) when nothing is
+// going on in your room, and a death takes it.
+const EDP = { on: !/[?&]droppool=off\b/.test(QS), pool: new Map(), next: 0, types: ['g17', 'm1911', 'akmn', 'm4a1s', 'awp'], made: 0, used: 0 };
+function edpCalm(now) {
+  if (now - (NIGHT.shotT || -99) < 3 || now - (EDP.killT || -99) < 2) return false;
+  const cur = stream.current;
+  for (const e of ENEMY.list) if (!e.dead && e.engaged && e.room === cur) return false;
+  return true;
+}
+function edpTick(now, force) {
+  if (!EDP.on || !EBUILD.on || (!force && (now < EDP.next || !edpCalm(now)))) return;
+  EDP.next = now + 1.6;
+  for (const t of EDP.types) {
+    if (!GUN_BUILD[t] || !WEAPON_DEFS[t] || (EDP.pool.get(t) || []).length) continue;
+    try {
+      const B = ebPickBuild(t), p = ebWithBuild(t, B, () => createGun(t));
+      if (!EDP.pool.has(t)) EDP.pool.set(t, []);
+      EDP.pool.get(t).push({ p, B }); EDP.made++;
+    } catch (e) { console.warn('[drop pool]', t, e); EDP.next = now + 20; }
+    return;   // one a call
+  }
+}
+function edpTake(t) { const a = EDP.pool.get(t); if (!a || !a.length) return null; EDP.used++; return a.pop(); }
 function rfWarm(now) {                                             // the first rooms built: pay the first-time costs before any fight
   RF.warmAt = now + 1.5;
   if (!ENEMY.models || !ENEMY.models[0]) return;
@@ -39880,7 +39915,7 @@ function ebPickType(e) {
 function ebPickBuild(t) {
   const ids = [], cats = new Map();
   for (const it of WS_ITEMS) {
-    if (it.gun !== t || it.hw || !it.model || EBUILD.skip.has(it.cat)) continue;
+    if (it.gun !== t || it.hw || !it.model || EBUILD.skip.has(it.cat) || (UB_ROWS[t] && UB_ROWS[t][it.id])) continue;   // update 2.66: no launchers / bayonets on his gun (the seat search cost up to 0.5 s)
     if (!cats.has(it.cat)) cats.set(it.cat, []);
     cats.get(it.cat).push(it.id);
   }
@@ -39944,8 +39979,11 @@ function enemyDropGun(e, dir) {
   try {
     DROP.list = DROP.list.filter((q) => q.inWorld && !q.removing);
     while (DROP.list.length >= DROP.max) { const i = DROP.list.findIndex((q) => !q.holders.length && !q.item.primary); if (i < 0) break; netTakeTx(DROP.list[i]); removeProp(DROP.list[i]); DROP.list.splice(i, 1); }
+    const pre = EDP.on && EBUILD.on && e.spec && !e.spec.db ? edpTake(t) : null;   // update 2.66: built ahead in a quiet moment
+    EDP.killT = wnow();
+    if (pre) e.spec.db = pre.B;
     const B = EBUILD.on && e.spec ? (e.spec.db || (e.spec.db = ebPickBuild(t))) : null;
-    const p = B ? ebWithBuild(t, B, () => createGun(t)) : createGun(t), g = p.item, cap = MAG_DEFS[g.def.magType] ? MAG_DEFS[g.def.magType].capacity : 0;
+    const p = pre ? pre.p : B ? ebWithBuild(t, B, () => createGun(t)) : createGun(t), g = p.item, cap = MAG_DEFS[g.def.magType] ? MAG_DEFS[g.def.magType].capacity : 0;
     if (g.mag && g.mag.item) { g.mag.item.rounds = clamp(Math.round(cap * (e.ammo || 0) / Math.max(1, e.w.ammo)), 0, cap); updateMagVisual(g.mag.item); }
     itemToWorld(p, wp, wq, e.room);
     egcDropFree(p, e);                                             // EGC: never left inside a wall or leaf
@@ -41658,7 +41696,7 @@ function loopPlan(room) {
   if (T > 0.45 && Math.random() < (T - 0.35) * 1.4) n++;
   if (loop.stress > L.breather) n--;                               // a breather after a bad fight
   let cap = room.w * room.d < L.smallRoom ? Math.min(2, L.maxEnemies) : L.maxEnemies;
-  { const rp = room.slot > 0 ? roomPlan(room.slot) : null, rt = rp && ROOM_TYPES[rp.type]; if (rt && rt.men) cap = Math.min(cap, rt.men); if (rt && rt.range) { cap = Math.max(cap, 3); n = Math.max(n, 3); } }   // outdoor start: a squad at the door, more across the yard   // step 69: men per room type (step 75: the range holds 3-4)
+  { const rp = room.slot > 0 ? roomPlan(room.slot) : null, rt = rp && ROOM_TYPES[rp.type]; if (rt && rt.men) cap = Math.min(cap, rt.men); if (rt && rt.range) { cap = Math.max(cap, 3); n = Math.max(n, 3); } cap = Math.min(cap, ROOM_MAX); }   // outdoor start: a squad at the door, more across the yard   // step 69: men per room type (step 75: the range holds 3-4)
   // Step 16.2: the room at the foot / top of a stairwell rolls its own odds: empty, as planned, or one more.
   const prevPlan = room.slot > 0 ? roomPlan(room.slot - 1) : null, afterStair = !!(prevPlan && prevPlan.type === 'stair');   // slot 0 (the safe room) has no plan
   if (afterStair) { const SC = CONFIG.stairs, q = Math.random(); if (q < SC.emptyChance) n = 0; else if (q < SC.emptyChance + SC.extraChance) n++; }
@@ -57306,6 +57344,8 @@ async function titlePreload() {
       await idle(80);
     }
     mark('enemies'); await idle();
+    try { for (let i = 0; i < 6 && !gameStarted; i++) { edpTick(performance.now() / 1000, true); await idle(40); } } catch (e) { /* built in play */ }   // update 2.66
+    try { if (M1911A.ready) for (const id of Object.keys(M19_GRIPS)) m19PanelMat(id); } catch (e) { /* made at first fit */ }
     if (IS_HEADSET) await tpreVrFits(); else await pcWarm(true);
     mark('arms');
     try {                                                          // the safe room's bench, locker, coat rack and kit cards stocked now (entering it at the start did this)
@@ -58078,7 +58118,7 @@ function tick(timeMs) {
  *  developed into the body cam look a few rows at a time between frames,
  *  stamped REC / time / unit, saved as JPEG, and shown on the start screen.
  * ========================================================================== */
-const STILLS_ON = !/[?&]stills=off/.test(QS) && CONFIG.stills.on;
+const STILLS_ON = /[?&]stills=on\b/.test(QS) && CONFIG.stills.on;   // update 2.66: off unless ?stills=on (each kill still was an extra scene render + a GPU readback: a hitch on every kill)
 const STILLS = { key: 'cqc.stills', q: [], dev: [], busy: false, cam: null, cv: null, ctx: null, db: null, unit: '', shot: new WeakSet(),
   v: new THREE.Vector3(), q4: new THREE.Quaternion(), vp: new THREE.Vector4(), sc: new THREE.Vector4(), hid: [] };
 function stillsUnit() {
@@ -64647,7 +64687,7 @@ function railCloud(g) {
     const n = Math.min(24, Math.max(1, Math.ceil(L / 0.003)));
     for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const u = i / n, v = j / n; add(ax + (bx - ax) * u + (cx - ax) * v, ay + (by - ay) * u + (cy - ay) * v, az + (bz - az) * u + (cz - az) * v); }
   }, meshes);
-  if (RAIL.cloud.size >= 8) RAIL.cloud.delete(RAIL.cloud.keys().next().value);
+  if (RAIL.cloud.size >= 32) RAIL.cloud.delete(RAIL.cloud.keys().next().value);
   RAIL.cloud.set(key, C);
   return C;
 }
@@ -69876,6 +69916,7 @@ function clFirst(t0 = performance.now()) {
 if (window.__cqcDev) Object.assign(window.__cqcDev, { TRAY, wbLayout, CL, CL_CLASSES, clOpen, clClose, clApply, clPrepare, clShot, clRows, clFirst, clChoose });
 if (window.__cqcDev) Object.assign(window.__cqcDev, { gfitRefuse, wbStuckGun, wbRestock, wbTableFill, attRefresh, wbUnfreeze, wbFreeze, wbGrabbed, wbHome, WORKSHOP, WB_TABLE, partKind });   // attachment fit tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { WGAR, wgarLoad, wgarBuild, wgarRefresh, wearApply, VMAG, vmagSeat, vmagTake, vmagDesk, vmagDeskR, vmagLoad, vmagDist, vmagVrGrab, vmagAim, updateHeldItem, seatMag, createMag, ejectMag, stripMag, deskClickInteract });   // vise magazine tests
+if (/[?&]dev\b/.test(QS) && window.__cqcDev) Object.assign(window.__cqcDev, { ebWithBuild, ebPickBuild, EBUILD, RAIL });
 </script>
 </body>
 </html>
