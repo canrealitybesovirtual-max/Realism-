@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.53</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.54</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.53</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.54</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -27786,6 +27786,8 @@ function laserLive(g) { return !!(g && g.laserOn && g.wr.laser && g.primary && !
 function updateLasers() {
   let n = 0;
   const vr = renderer.xr.isPresenting;
+  vlSync();                                                       // 2.54: lasers stuck on the gun in the vise
+  if (VLAS.on && RAIL.on && WB.open && WB.gun && WB.gun.lasers && WB.gun.lasers.length) n = railLasersCast(WB.gun, n, true);
   for (const h of vr ? vrHands : [deskHand]) {
     const g = gunOf(h);
     if (RAIL.on && g && g.lasers && g.lasers.length) { n = railLasersCast(g, n); continue; }   // step 112: every lit module
@@ -27835,7 +27837,8 @@ function toggleGunLaser(g, ent = null) {
   return true;
 }
 function deskLaserToggle() {
-  const g = gunOf(deskHand);
+  vlSync();
+  const g = gunOf(deskHand) || (VLAS.on && WB.open && WB.gun && WB.gun.lasers && WB.gun.lasers.length && WB.gun.prop && camera.getWorldPosition(_vtW).distanceTo(WB.gun.prop.root.getWorldPosition(_lzs)) < 2.2 ? WB.gun : null);   // 2.54: T at the vise
   if (!g) { toast('Hold a gun: every gun has a laser'); return; }
   toggleGunLaser(g);
 }
@@ -32640,6 +32643,7 @@ function switchEach(vh, T, k, tip, st) {
 }
 function switchTips() {
   const B = CONFIG.vrInput.button;
+  vlSync();                                                       // 2.54: the clamped gun's stuck lights / lasers have pads too
   for (const vh of vrHands) {
     const T = vrTips(vh);
     if (!T) continue;
@@ -64778,7 +64782,7 @@ const railMake = (d) => (d === 'pl2' ? railMakePl2() : wbMakeAtt(d));
 /* --- wiring: several lights, several lasers --- */
 // The lead light: the brightest that is on (it drives the one shadowed flashlight); none on: the one that led, else the first.
 function railLead(g) {
-  const L = (g.lights || []).filter((it) => it.gun === g);
+  const L = (g.lights || []).filter((it) => it.gun === g || it._vlG === g);   // 2.54: or stuck on it in the vise
   g.lights = L;
   if (!L.length) { if (g.light && g.light.free) g.light = null; return; }
   let lead = null;
@@ -64787,10 +64791,47 @@ function railLead(g) {
 }
 // g.wr.laser = the first laser module (the old code and the AI read it); the built-in one again when none is left.
 function railLasers(g) {
-  const L = (g.lasers || []).filter((e) => e.it.gun === g);
+  const L = (g.lasers || []).filter((e) => e.it.gun === g || e.it._vlG === g);   // 2.54: or stuck on it in the vise
   g.lasers = L;
   if (L.length) { g.wr = Object.assign({}, g.wr, { laser: L[0] }); g.laserAtt = L[0].it; g.laserLamp = L[0].it.lamp; g.laserOn = L.some((e) => e.it.on); }
   else if (g.laserAtt) { g.wr = Object.assign({}, g.wr, { laser: (WR[g.type] || {}).laser || null }); g.laserAtt = null; g.laserLamp = null; g.laserOn = false; }
+}
+// 2.54 (?viselaser=off): a light or laser stuck on the gun in the vise is only locked on (wbFreeze -> railWire) at RELEASE,
+// so while you built the gun its pad did nothing and nothing cast its beam (lasers are drawn only for guns in a hand).
+// vlSync wires every light / laser stuck on the clamped gun (it._vlG, no it.gun: that marks locked-on parts) and unwires
+// one taken off; updateLasers also casts the clamped gun's lit modules.
+const VLAS = { on: !/[?&]viselaser=off\b/.test(QS), set: new Set() };
+function vlUnwire(it) {
+  const g = it._vlG; it._vlG = null; it._vlS = null; VLAS.set.delete(it);
+  if (!g || it.gun === g) return;                                  // locked on at RELEASE (railWire took it over)
+  it.on = false;
+  if (it.sub === 'laser') { if (it.lamp) it.lamp.material = WM.btnOff; if (g.lasers) g.lasers = g.lasers.filter((e) => e.it !== it); railLasers(g); }
+  else { if (it.lens) setLens(it); it.free = false; if (g.lights) g.lights = g.lights.filter((q) => q !== it); if (g.light === it) g.light = null; railLead(g); }
+}
+function vlWire(g, p) {
+  const it = p.item, root = g.prop.root;
+  VLAS.set.add(it); it._vlG = g; it._vlS = it.stuck;
+  root.updateMatrixWorld(true); p.root.updateMatrixWorld(true);
+  if (it.sub === 'light') { it.free = true; const L = g.lights || (g.lights = []); if (!L.includes(it)) L.push(it); if (it.lens) setLens(it); railLead(g); return; }
+  const emit = root.worldToLocal(LASER_EMIT.clone().applyMatrix4(p.root.matrixWorld));
+  const sw = root.worldToLocal(LASER_SW.clone().applyMatrix4(p.root.matrixWorld));
+  p.root.getWorldQuaternion(_wbQ); root.getWorldQuaternion(_lzQ);
+  const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(_wbQ).applyQuaternion(_lzQ.invert());
+  const L = g.lasers || (g.lasers = []), e = L.find((x) => x.it === it);
+  if (e) Object.assign(e, { emit, dir, sw }); else L.push({ it, emit, dir, sw });
+  railLasers(g);
+}
+function vlSync() {
+  if (!VLAS.on || !RAIL.on) return;
+  const g = WB.open ? WB.gun : null;
+  for (const it of [...VLAS.set]) if (!g || it._vlG !== g || !it.stuck || it.stuck.g !== g || !it._vlP || it._vlP.removing || it.gun) vlUnwire(it);
+  if (!g || !g.prop) return;
+  for (const p of props) {
+    const it = p.item;
+    if (!it || it.kind !== 'att' || (it.sub !== 'laser' && it.sub !== 'light') || p.removing || it.gun || !it.stuck || it.stuck.g !== g) continue;
+    if (VLAS.set.has(it) && it._vlS === it.stuck) continue;       // moved on the gun: wired again where it is now
+    it._vlP = p; vlWire(g, p);
+  }
 }
 // wbFreeze: a light or laser locked on.
 function railWire(g, p) {
@@ -64849,8 +64890,8 @@ function railToggleLaser(g, e) {
   return true;
 }
 // updateLasers: every lit laser module on a held gun, each in its own slot.
-function railLasersCast(g, n) {
-  if (!g.primary || g.prop.removing || (g.blend || 0) >= 0.05) return n;
+function railLasersCast(g, n, vise = false) {
+  if (g.prop.removing || (!vise && (!g.primary || (g.blend || 0) >= 0.05))) return n;   // 2.54: the gun in the vise is never held
   for (const e of g.lasers) if (e.it.on && n < LASER.slots.length) laserCast(g, LASER.slots[n++], e);
   return n;
 }
@@ -69242,7 +69283,7 @@ function ubPadRB(p, was) {
   return true;
 }
 document.addEventListener('mousedown', (e) => { if (e.button === 1 && document.pointerLockElement === canvas && ubDeskKey()) e.preventDefault(); });
-if (window.__cqcDev) Object.assign(window.__cqcDev, { get UB() { return UB; }, UB_PARTS, UB_ROWS, UB_FX, UB_LUG, UB_SPEC, ubInit, ubTpl, ubMakeAtt, ubSeat, ubClash, ubSyncGun, ubBenchFit, ubFire, ubLoad, ubElev, ubStabDesk, ubAfter, wbFreeze, railFaces, gunSpan, createGun, itemToWorld, WORKSHOP, attRefresh, wbMakeAtt, ubPose, removeProp });
+if (window.__cqcDev) Object.assign(window.__cqcDev, { get UB() { return UB; }, UB_PARTS, UB_ROWS, UB_FX, UB_LUG, UB_SPEC, ubInit, ubTpl, ubMakeAtt, ubSeat, ubClash, ubSyncGun, ubBenchFit, ubFire, ubLoad, ubElev, ubStabDesk, ubAfter, wbFreeze, railFaces, gunSpan, createGun, itemToWorld, WORKSHOP, attRefresh, wbMakeAtt, ubPose, removeProp, VLAS, vlSync, updateLasers, railLasersCast });
 /* ============================================================================
  *  CLASS / LOADOUT PICKER (?classes=off). Shown once on a save (cqc.class.v1 { seen, last }) the first time a run starts in
  *  the safe room; again from the M menu (Game: "Choose class / loadout") and the terminal's GEAR tab. A class is a set of

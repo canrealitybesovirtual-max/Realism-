@@ -3135,3 +3135,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Cause: a man's dropped gun was made with createGun, which fits the workshop's build for that type, so it carried your sights, cans, lights and drums; the type was fixed too (pistol = Glock, rifle men = AKM / M4A1-S by kit).
 - ENEMY BUILDS (beside enemyDropType): each man gets a random type of his class (pistol: Glock 17 or M1911; rifle men: AKM or M4A1-S, 10 % an AWM) and random store parts (each slot 45 %, a muzzle device 50 %, factory magazines; requirements and hardware added), kept in his plan (spec.dt / spec.db). ebWithBuild swaps the store, muzzle chain, rail layout, extended / drum magazine flags to that build for the createGun call and puts them back exactly (toasts muted, saves rewritten). Your guns never change.
 - Checked: module parse, lint unchanged. Not run in a browser.
+
+## CQC: lasers and lights work while you build the gun in the vise (update 2.54; ?viselaser=off)
+- Cause: a laser / light fitted at the vise is only stuck to the clamped gun (it.stuck); it was wired into the gun's lists (railWire) only at RELEASE, and lasers were cast only for guns in a hand (railLasersCast needed g.primary). So its pad did nothing and no beam showed while building.
+- VLAS / vlSync (from switchTips, updateLasers, deskLaserToggle): every light / laser stuck on the clamped gun is wired (it._vlG; railLead / railLasers accept it), unwired when taken off; updateLasers casts the clamped gun's lit lasers. Computer: T near the vise (2.2 m) switches it. RELEASE hands them to the normal lock-on wiring.
+- Checked headless: Glock in the vise, laser fitted by click: wired, pad toggle on (beam + dot drawn) / off, still fitted after RELEASE. Not checked in a headset.
