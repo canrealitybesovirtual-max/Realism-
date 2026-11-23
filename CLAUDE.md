@@ -3130,3 +3130,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - VR: a hand on a fitted part could take the clamped gun out of the vise instead (touchPick); parts on the clamped gun now win by 3 cm, the clamped gun loses 2 cm.
   - Refusal messages (toast) now also show in the headset (vrNote; ?vrtoast=off).
 - Still refused, by design: add-ons with nothing to go on (optic cover without a dot, killflash / sunshade without the 3-25x, magnifier without a dot), and the AKM angled grip on the AKM's short clamp rail (fit the AKM kit's rails for it).
+
+## CQC: enemy guns are their own, not your build (update 2.53; ?ebuild=off = the old drops)
+- Cause: a man's dropped gun was made with createGun, which fits the workshop's build for that type, so it carried your sights, cans, lights and drums; the type was fixed too (pistol = Glock, rifle men = AKM / M4A1-S by kit).
+- ENEMY BUILDS (beside enemyDropType): each man gets a random type of his class (pistol: Glock 17 or M1911; rifle men: AKM or M4A1-S, 10 % an AWM) and random store parts (each slot 45 %, a muzzle device 50 %, factory magazines; requirements and hardware added), kept in his plan (spec.dt / spec.db). ebWithBuild swaps the store, muzzle chain, rail layout, extended / drum magazine flags to that build for the createGun call and puts them back exactly (toasts muted, saves rewritten). Your guns never change.
+- Checked: module parse, lint unchanged. Not run in a browser.

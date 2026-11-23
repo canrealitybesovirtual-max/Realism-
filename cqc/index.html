@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.52</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.53</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.52</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.53</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -17938,6 +17938,7 @@ function aimedDoor() {
 let toastTimer = 0;
 var VRTOAST = !/[?&]vrtoast=off\b/.test(location.search);
 function toast(text, ms = 1800) {
+  if (globalThis.__ebMute) return;                                // ENEMY BUILDS: his drop being built says nothing
   if (VRTOAST && renderer.xr.isPresenting && typeof vrNote === 'function' && text) try { vrNote(text, Math.max(2, ms / 1000)); } catch (e) { /* note panel not made yet */ }   // 2.52: refusals and hints were only on the computer screen
   ui.hint.textContent = text;
   ui.hint.classList.remove('hidden');
@@ -39717,7 +39718,64 @@ function enemyDie(e, hitSeg, dir, P, impulse) {
 // in the magazine. FSB men carry the AKM, the others the M4A1-S; pistols are Glocks; there is no shotgun
 // of yours yet, so a shotgunner drops an M4.
 const DROP = { max: 6, list: [] };
+// ENEMY BUILDS (?ebuild=off = his drop is your workshop build, as before): what he carries is his own. A random gun of his
+// class (pistol: Glock 17 / M1911; rifle men: AKM / M4A1-S, now and then an AWM) and random store parts (each slot 45 %,
+// a muzzle device 50 %, standard magazines), kept in his plan (spec.dt / spec.db) so a rebuilt room gives him the same.
+// The drop is built with the store swapped to that build for a moment, then put back exactly (your guns never change).
+const EBUILD = { on: !/[?&]ebuild=off\b/.test(QS), skip: new Set(['mag', 'fcg', 'trigger', 'muzzle']), pCat: 0.45, pMuz: 0.5, pAwp: 0.1 };
+function ebMuzMap(t) { try { return { g17: G17_MUZ, akmn: AKM_MUZ, m1911: M19_MUZ, m4a1s: M4_MUZ, awp: AWM_MUZ }[t] || null; } catch (e) { return null; } }
+function ebPickType(e) {
+  const g = e.w && e.w.gun, ok = (t) => GUN_BUILD[t] && WEAPON_DEFS[t];
+  if (g === 'awp') return ok('awp') ? 'awp' : null;
+  const pool = (g === 'pistol' ? ['g17', 'm1911'] : Math.random() < EBUILD.pAwp ? ['awp'] : ['akmn', 'm4a1s']).filter(ok);
+  const a = pool.length ? pool : (g === 'pistol' ? ['g17'] : ['akmn', 'm4a1s']).filter(ok);
+  return a.length ? a[(Math.random() * a.length) | 0] : null;
+}
+function ebPickBuild(t) {
+  const ids = [], cats = new Map();
+  for (const it of WS_ITEMS) {
+    if (it.gun !== t || it.hw || !it.model || EBUILD.skip.has(it.cat)) continue;
+    if (!cats.has(it.cat)) cats.set(it.cat, []);
+    cats.get(it.cat).push(it.id);
+  }
+  for (const a of cats.values()) if (Math.random() < EBUILD.pCat) ids.push(a[(Math.random() * a.length) | 0]);
+  const M = ebMuzMap(t), mk = M ? Object.keys(M).filter((id) => WORKSHOP.byId.get(id)) : [];
+  let muz = null;
+  if (mk.length && Math.random() < EBUILD.pMuz) { const id = mk[(Math.random() * mk.length) | 0]; ids.push(id); muz = M[id]; }
+  return { ids, muz };
+}
+function ebWithBuild(t, B, fn) {
+  const W = WORKSHOP, want = new Set(), hw = new Set(), own = [], fit = [...W.fitted];
+  const add = (id) => { const it = W.byId.get(id); if (!it || want.has(id) || hw.has(id)) return; if (it.hw) { hw.add(id); return; } want.add(id); for (const r of it.requires || []) add(r); };
+  for (const id of B.ids) add(id);
+  const hadM = Object.prototype.hasOwnProperty.call(MUZ.saved, t), muz = MUZ.saved[t];
+  const hadR = Object.prototype.hasOwnProperty.call(RAIL.saved, t), rail = RAIL.saved[t];
+  const extM = Object.assign({}, EXT.mag), extS = EXT.sw, m20 = M4A.mag20, drum = DRUM && DRUM.d ? Object.assign({}, DRUM.d) : null;
+  for (const it of WS_ITEMS) if (it.gun === t) { own.push([it, it.owned]); it.owned = want.has(it.id) || hw.has(it.id); }
+  for (const id of fit) { const it = W.byId.get(id); if (it && it.gun === t) W.fitted.delete(id); }
+  for (const id of want) W.fitted.add(id);
+  MUZ.saved[t] = B.muz ? [B.muz] : []; RAIL.saved[t] = [];
+  for (const k of Object.keys(EXT.mag)) EXT.mag[k] = false;
+  EXT.sw = false; M4A.mag20 = false;
+  if (drum) for (const k of Object.keys(DRUM.d)) DRUM.d[k] = false;
+  globalThis.__ebMute = true;
+  try { return fn(); } finally {
+    globalThis.__ebMute = false;
+    for (const [it, o] of own) it.owned = o;
+    W.fitted.clear(); for (const id of fit) W.fitted.add(id);
+    if (hadM) MUZ.saved[t] = muz; else delete MUZ.saved[t];
+    if (hadR) RAIL.saved[t] = rail; else delete RAIL.saved[t];
+    Object.assign(EXT.mag, extM); EXT.sw = extS; M4A.mag20 = m20;
+    if (drum) Object.assign(DRUM.d, drum);
+    try { wsSave(); railSave(); } catch (e) { /* */ }
+    W.dirty = true;
+  }
+}
 function enemyDropType(e) {
+  if (EBUILD.on && e.spec) {
+    if (e.spec.dt === undefined) e.spec.dt = ebPickType(e);
+    if (e.spec.dt && GUN_BUILD[e.spec.dt] && WEAPON_DEFS[e.spec.dt]) return e.spec.dt;
+  }
   const g = e.w && e.w.gun;
   if (g === 'awp') return GUN_BUILD.awp && WEAPON_DEFS.awp ? 'awp' : null;   // outdoor start: the tower sniper's own AWM
   const t = g === 'pistol' ? 'g17' : g === 'shotgun' ? 'm4a1s' : (e.spec && e.spec.kit === 1 ? 'm4a1s' : 'akmn');
@@ -39740,7 +39798,8 @@ function enemyDropGun(e, dir) {
   try {
     DROP.list = DROP.list.filter((q) => q.inWorld && !q.removing);
     while (DROP.list.length >= DROP.max) { const i = DROP.list.findIndex((q) => !q.holders.length && !q.item.primary); if (i < 0) break; netTakeTx(DROP.list[i]); removeProp(DROP.list[i]); DROP.list.splice(i, 1); }
-    const p = createGun(t), g = p.item, cap = MAG_DEFS[g.def.magType] ? MAG_DEFS[g.def.magType].capacity : 0;
+    const B = EBUILD.on && e.spec ? (e.spec.db || (e.spec.db = ebPickBuild(t))) : null;
+    const p = B ? ebWithBuild(t, B, () => createGun(t)) : createGun(t), g = p.item, cap = MAG_DEFS[g.def.magType] ? MAG_DEFS[g.def.magType].capacity : 0;
     if (g.mag && g.mag.item) { g.mag.item.rounds = clamp(Math.round(cap * (e.ammo || 0) / Math.max(1, e.w.ammo)), 0, cap); updateMagVisual(g.mag.item); }
     itemToWorld(p, wp, wq, e.room);
     egcDropFree(p, e);                                             // EGC: never left inside a wall or leaf
@@ -47515,6 +47574,7 @@ function nvgModeHold(kind, g, ent, hand) {
  * camera child, drawn on top; made and compiled on first use. */
 const VRNOTE = { mesh: null, ctx: null, tex: null, until: 0 };
 function vrNote(text, secs = 2) {
+  if (globalThis.__ebMute) return;
   if (!renderer.xr.isPresenting) return;
   if (!VRNOTE.mesh) {
     const cv = document.createElement('canvas'); cv.width = 640; cv.height = 96;
