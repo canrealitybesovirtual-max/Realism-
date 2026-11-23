@@ -3212,3 +3212,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Git labels: open vs scrambled builds
 - Branch `last-open-version` = the last readable (not scrambled) source (tags cannot be pushed from here). Scrambled itch.io builds go on the branch `encrypted`; main / cqc-realism stay readable source.
+- Rule for the scrambling / itch.io work (user): while reading code for it, fix dead code and bugs that cost performance (lag, hitches, garbage, repeated work) as they are found, in the readable source first, then push. Never change gameplay, except for cleanups that help it.
