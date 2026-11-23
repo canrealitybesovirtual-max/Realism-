@@ -3240,3 +3240,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: legal contact email filled (update 2.71)
 - The legal screen's [LEGAL / DMCA / PRIVACY / ACCESSIBILITY EMAIL] placeholders are the user's contact address (9 places). Still open: [STUDIO / COMPANY NAME], [STUDIO NAME], [COUNTY/STATE] (arbitration seat), [XX] months (support ticket retention), [POSTAL ADDRESS]. The user says the asset licences are fixed.
+
+## CQC: legal blanks filled (update 2.72)
+- Legal screen: studio "Local host studio"; arbitration in the county where you live (or Ohio, United States, if you live outside the US); support data kept up to 12 months; no postal address (email only). No placeholders left.
