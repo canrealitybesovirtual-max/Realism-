@@ -3258,3 +3258,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - The desktop AWM uses the VR fitted-hand hold (VMVR for the AWM only, ?awmvr=off = the sniper take): hands on the grip and the fore-end. VM_HIP.awp [0.065, -0.055, 0.2] (?awmhip=x,y,z to tune) pulls it back and down so the stock is out of view and the support hand shows on the fore-end. Checked by headless screenshots (4 offsets, hip and aimed).
 - 2.74: VM_HIP.awp [0.055, -0.035, 0.22]: measured in the arms view, the butt sits in the firing shoulder pocket (18 cm right, 23 cm down, 4 cm behind the eyes; was 2.73's 25 cm down, level with the eyes).
 - Marketing screenshots / covers: scratchpad tool ms/shots.cjs + scenes.cjs (fixed clock, full quality, 1920x1080, camera placed per scene) and cov/*.html covers (630x500 at 2x); not in the repo.
+
+## CQC: more VR headroom in Cinematic (update 2.75; headset check needed)
+- Hitches "at times" in VR on Cinematic: the VR sharpness pass left little GPU headroom (framebuffer scale up to 1.4, foveation 0.2, dynamic resolution floor 0.92), so spikes missed frames; Sharp (scale cap 1.0, foveation 1.0) did not. Now start scale 1.1, learned range 1.0-1.25 (saved higher values are clamped), foveation 0.3, dynamic resolution floor 0.86. Parse checked only.
+- VR attachment pickup report: simulated VR grabs (controller grip placed on / 2-6.5 cm above each part, then 60 game frames) take and hold every bench part and every part fitted on the clamped gun; not reproduced headless (scratchpad attgrab.cjs).

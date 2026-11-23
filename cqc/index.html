@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.74</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.75</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.74</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.75</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -3150,7 +3150,7 @@ const CONFIG = {
     soft: { blocker: 12, pcf: 16 }
   },
   post: { smaa: true, gtao: 0.75, bloomStrength: 0.22, bloomRadius: 0.55, bloomThreshold: 1.0, grain: 0.035, chroma: 0.0012, vignette: 0.3 },   // step 85: chroma 0.0025 -> 0.0012 (fringes read as a filter, not a lens; the body cam adds its own)
-  xr: { foveation: 0.5, framebufferScale: 1.2, targetFps: 72 },   // VR sharpness pass: start at 1.2x (learned 1.0..1.4) // Quest 3S: 72 is the stable choice; 90 if fps holds
+  xr: { foveation: 0.5, framebufferScale: 1.1, targetFps: 72 },   // 2.75: start 1.1 (was 1.2): Cinematic VR hitched on spikes   // VR sharpness pass: start at 1.2x (learned 1.0..1.4) // Quest 3S: 72 is the stable choice; 90 if fps holds
   stills: {                  // step 42: body cam stills for the start screen (?stills=off)
     on: true,
     w: 480, h: 270, fov: 72,   // px, deg (vertical): the helmet cam's view, wider than your eyes
@@ -3196,7 +3196,7 @@ const CONFIG = {
   },
   dynres: {                   // step 37: headset resolution that dips for a late frame instead of a stutter (?dynres=off)
     on: true,
-    min: 0.92,                 // lowest viewport scale (per axis); VR sharpness pass: was 0.8 (read as pixelated)
+    min: 0.86,                 // 2.75: 0.86 (was 0.92): a late frame dips the resolution instead of hitching // lowest viewport scale (per axis); VR sharpness pass: was 0.8 (read as pixelated)
     missAt: 1.25,              // a frame this many slots long that the game's own work does not explain is the GPU
     drop: 0.07,                // scale taken off per late frame
     hintScale: 0.94,           // a grenade or a newly opened room: at most this for the next hint frames
@@ -3360,7 +3360,7 @@ const CONFIG = {
       dropBelow: 2, dropAfter: 2, raiseAfter: 8,   // at 72 Hz, anything under 70 is visible judder
       shadowEvery: 2,          // moving doors/props refresh room shadows every Nth frame
       shadowEveryStruggling: 3,
-      scale: [1.0, 1.4]        // framebuffer scale range, learned between sessions (VR sharpness pass: never under 1.0)
+      scale: [1.0, 1.25]       // 2.75: cap 1.25 (was 1.4) for headroom // framebuffer scale range, learned between sessions (VR sharpness pass: never under 1.0)
     },
     texWorkers: 4,             // parallel texture generation on the first load
     texCache: true             // keep generated textures in IndexedDB so later loads skip generation
@@ -17228,7 +17228,7 @@ try {
  * target), chroma fringes x0.4, bloom radius 0.55 -> 0.4, render scale allowed up to the screen (max 2x;
  * auto quality still drops it to hold the frame rate). Headset: fixed foveation 0.5 -> 0.35 at session start
  * (the existing adaptive foveation still raises it while frames drop). Textures already use anisotropy 8 / 4. */
-const SHARP = { on: !/[?&]sharp=off/.test(QS), cas: 0.6, chromaK: 0.4, bloomR: 0.4, maxPr: LITE.on ? 1 : 2, fov: 0.2, base: null };   // VR sharpness pass: fixed foveation 0.2 (was 0.35)   // PERF: lite never raises the render scale past 1x
+const SHARP = { on: !/[?&]sharp=off/.test(QS), cas: 0.6, chromaK: 0.4, bloomR: 0.4, maxPr: LITE.on ? 1 : 2, fov: 0.3, base: null };   // 2.75: VR foveation 0.3 (was 0.2) for headroom   // VR sharpness pass: fixed foveation 0.2 (was 0.35)   // PERF: lite never raises the render scale past 1x
 if (SHARP.on && typeof comfort.sharp !== 'boolean') comfort.sharp = true;
 function sharpApply() {
   if (!SHARP.on) return;
