@@ -12,6 +12,20 @@ const REPO = path.resolve(HERE, '..', '..');
 const SRC = path.join(REPO, 'cqc');
 const TEST = process.argv.includes('--test');
 const OUT = path.join(REPO, 'dist-itch', TEST ? 'test' : 'release');
+const CFG = JSON.parse(fs.readFileSync(path.join(HERE, 'config.json'), 'utf8'));
+
+// Domain lock (step 3): the page only runs where it is published (itch.io, plus domains in config.json).
+// Two copies: a plain script first in <head> (shows the message) and one at the top of the game module
+// (throws before anything loads), so removing one is not enough. Host names are stored as char codes.
+const HOSTS = CFG.domains.concat(TEST ? CFG.testHosts : []);
+const enc = (s) => '[' + [...s].map((c) => c.charCodeAt(0) ^ 23).join(',') + ']';
+const LOCK_FN = `function(){try{var h=String(location.hostname||'').toLowerCase(),L=[${HOSTS.map(enc).join(',')}];` +
+  `for(var i=0;i<L.length;i++){var d='';for(var j=0;j<L[i].length;j++)d+=String.fromCharCode(L[i][j]^23);` +
+  `if(h===d||h.slice(-d.length-1)==='.'+d)return true}}catch(e){}return false}`;
+const LOCK_HEAD = `<script>(function(){var ok=(${LOCK_FN})();window.__cqcHostOk=ok;if(ok)return;` +
+  `var show=function(){document.documentElement.innerHTML='<body style="margin:0;background:#0b0d0f;color:#d8dde2;font:16px/1.5 system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center"><div><h1 style="font-size:22px">CQC Loop</h1><p>This copy of the game only runs on its official page on itch.io.</p></div></body>'};` +
+  `try{window.stop&&window.stop()}catch(e){}show()})();</script>`;
+const LOCK_MOD = `if(!(${LOCK_FN})()){throw new Error('CQC: not on its official page')}\n`;
 
 // Left out of the shipped game: tools, raw asset sources, notes.
 const SKIP = [/^tools(\/|$)/, /(^|\/)src(\/|$)/, /\.md$/i, /(^|\/)\.DS_Store$/];
@@ -58,6 +72,8 @@ function release(code, label) {
 
 async function buildHtml(html) {
   html = release(html, 'index.html');
+  if (!/<meta charset="utf-8">/.test(html) || !/<script type="module">/.test(html)) throw new Error('index.html: charset meta or the module not found');
+  html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">' + LOCK_HEAD).replace('<script type="module">', '<script type="module">' + LOCK_MOD);
   // every inline <script> (not src=, not the import map)
   const re = /<script(\s[^>]*)?>([\s\S]*?)<\/script>/g;
   let out = '', last = 0, m, n = 0;
@@ -66,6 +82,7 @@ async function buildHtml(html) {
     out += html.slice(last, m.index);
     last = re.lastIndex;
     if (/\bsrc=/.test(attrs) || /importmap/.test(attrs) || !body.trim()) { out += m[0]; continue; }
+    if (body.startsWith('(function(){var ok=')) { out += m[0]; continue; }   // the lock: already compact
     const module = /type=["']module["']/.test(attrs);
     const code = await minJs(body, module, 'inline script ' + (++n));
     out += `<script${attrs}>${code}</script>`;

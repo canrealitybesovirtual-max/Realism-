@@ -3219,3 +3219,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Readable-source fixes for it (no gameplay change): the texture and sound-bake worker sources now take function names from the functions (`fn.name`), so renamed code still runs on the workers (they would have fallen back to the main thread: hitches); three geometries no longer call toNonIndexed on already non-indexed geometry (the load warning x8, wasted work).
 - autorun.js takes --root <dir> --page <path> to test a build. Checked: test build bot 3 rooms PASS (no errors, all programs linked); 92 worker jobs, 0 failed; release: ?dev gives no handle, ?legal=skip shows the legal screen, no page errors.
 - Branch `encrypted` = the release build at its root (GitHub "Download ZIP" -> itch.io upload). Not yet: domain lock, multiplayer checks, legal text.
+
+## CQC: itch.io build step 3, domain lock
+- tools/itch/config.json `domains` (itch.zone, itch.io, hwcdn.net; add your own site and rebuild) and `testHosts` (localhost, 127.0.0.1: only in the --test build). The release build injects the same check twice: a plain script right after `<meta charset>` (wrong host = stops loading, shows "This copy of the game only runs on its official page on itch.io") and the first line of the game module (throws before anything loads). Host names are stored XOR-encoded. Readable source has no lock.
+- Checked headless: release on 127.0.0.1 and a fake domain shows the message and loads nothing; on html-classic.itch.zone (mapped to the local server) it loads to the start-up screen.
+- tools/itch/push-encrypted.sh "message": build + commit the release to branch `encrypted` + push.

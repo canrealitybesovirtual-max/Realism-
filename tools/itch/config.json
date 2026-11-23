@@ -1,0 +1,5 @@
+{
+  "_help": "Where the scrambled build may run. A host matches when it equals an entry or ends with '.' + entry. Add your own site here (e.g. \"mygame.com\") and rebuild. Local test hosts are only allowed in the --test build.",
+  "domains": ["itch.zone", "itch.io", "hwcdn.net"],
+  "testHosts": ["localhost", "127.0.0.1"]
+}
