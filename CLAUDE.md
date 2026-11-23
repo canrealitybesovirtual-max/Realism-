@@ -3143,3 +3143,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: office chairs removed (update 2.55; ?chairs=on brings them back)
 - At the user's request (they read as fake): office rooms no longer place chairs (desk chairs or loose ones), and spawnProp skips a chair from old room memory. Parse checked only.
+
+## CQC: real photo-scanned metal, plastic and nylon (update 2.56; ?matscan=off = generated sets)
+- The generated 'painted steel' and 'brushed steel' texture sets (every locker, cabinet, shelf, gun locker, vise / bench part, slat, attachment body and procedural gun part that uses them) are replaced by real CC0 photo scans from ambientCG: PaintedMetal002 (powder coat with real scratches and chips to bare metal) and Metal009 (brushed stainless). M.blackPlastic uses Plastic006 (textured black plastic) and M.fabric Fabric030 (woven nylon).
+- Prepared offline (scratchpad prepscan.py) into cqc/textures/scan/{paint,steel,plastic,nylon}_{diff,nor,arm}.jpg: paint and plastic / nylon turned to neutral grey and normalised so the per-material tints stay as before (paint to the old sRGB mean 64 / 74 / 79, chips 143 with the scan's metalness; steel to 158; plastic / nylon to 220 with the material colour divided by 0.716), roughness re-centred from each scan's own map (powder coat ~0.58, chips ~0.36, steel ~0.30, plastic ~0.55, nylon ~0.93), GL normal maps, arm = AO / roughness / metal. 1024 px (plastic / nylon 512).
+- Loaded in buildKit beside the wood scans; a file that fails keeps the generated set. Auto wear knows plastic and nylon kinds.
+- Checked: module parse, lint unchanged, headless load with no errors, test boxes rendered in the safe room next to the generated look (same brightness). Not checked on a real GPU or in a headset.
+- Still procedural (no fitting scan yet): grenade / C4 / syringe / shield / NVG bodies, the spec-built attachment shapes and their anodised colour (they use the brushed steel scan now through WM.anodized / WM.can).
