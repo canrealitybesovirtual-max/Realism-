@@ -3150,3 +3150,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Loaded in buildKit beside the wood scans; a file that fails keeps the generated set. Auto wear knows plastic and nylon kinds.
 - Checked: module parse, lint unchanged, headless load with no errors, test boxes rendered in the safe room next to the generated look (same brightness). Not checked on a real GPU or in a headset.
 - Still procedural (no fitting scan yet): grenade / C4 / syringe / shield / NVG bodies, the spec-built attachment shapes and their anodised colour (they use the brushed steel scan now through WM.anodized / WM.can).
+
+## CQC: photo-scanned pipes (update 2.57; ?matscan=off)
+- Plant room fire main and facility red pipes (with flanges, valve, cap) use M.pipeRed: ambientCG PaintedMetal004 (CC0, scratched red paint chipped to metal), tinted to paint sRGB ~(154, 20, 14). Insulated pipes use M.pipeJacket: Fabric048 (CC0) as a foil-scrim jacket. Files cqc/textures/scan/pipered_* / pipejacket_* (512 px), loaded with the other scans.
+- pipeUV(geo, len, tile, r): metre-based UVs per pipe length and radius (cached clones; the stretched cylinders had smeared UVs): red tile 0.6 m, jacket 0.15 m.
+- Checked: parse, lint, headless render of both on test pipes.
