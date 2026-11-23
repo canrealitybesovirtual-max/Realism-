@@ -1,8 +1,5 @@
-# Hostile Room
+# House Scanner
 
-Mixed-reality close-quarters game for passthrough headsets (Quest 3 / 3S / Pro browser, WebXR `immersive-ar`).
-Hostiles breach through your real walls (plane + mesh detection), use your real furniture as cover, and your furniture stops bullets.
+WebXR + three.js scanner for Meta Quest 3 / 3S. Walk your house in passthrough: the headset depth sensor is back-projected into a 2 cm voxel point map, combined with Space Setup planes and room mesh. Scans save to IndexedDB with a persistent anchor so you can continue later and they line up; export as .json (everything) or .ply (points).
 
-- Right controller: pistol (trigger fire, grip reload). Left controller: knife (swing it).
-- Run Space Setup on the headset first.
-- Open `index.html` over HTTPS in the headset browser. A desktop preview with a sample room is built in.
+Open `index.html` over HTTPS in the Quest browser.
