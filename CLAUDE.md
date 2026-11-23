@@ -3140,3 +3140,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Cause: a laser / light fitted at the vise is only stuck to the clamped gun (it.stuck); it was wired into the gun's lists (railWire) only at RELEASE, and lasers were cast only for guns in a hand (railLasersCast needed g.primary). So its pad did nothing and no beam showed while building.
 - VLAS / vlSync (from switchTips, updateLasers, deskLaserToggle): every light / laser stuck on the clamped gun is wired (it._vlG; railLead / railLasers accept it), unwired when taken off; updateLasers casts the clamped gun's lit lasers. Computer: T near the vise (2.2 m) switches it. RELEASE hands them to the normal lock-on wiring.
 - Checked headless: Glock in the vise, laser fitted by click: wired, pad toggle on (beam + dot drawn) / off, still fitted after RELEASE. Not checked in a headset.
+
+## CQC: office chairs removed (update 2.55; ?chairs=on brings them back)
+- At the user's request (they read as fake): office rooms no longer place chairs (desk chairs or loose ones), and spawnProp skips a chair from old room memory. Parse checked only.
