@@ -3211,6 +3211,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - While a versus match is live (modVsTick from netTick) every watch mod (god mode, one-shot, unlimited ammo / grenades, fast move) is switched off without touching the saved choice; they come back when the match / link ends. modSet refuses in versus ("Mods are off in versus"). Co-op and solo unchanged.
 
 ## Git labels: open vs scrambled builds
+- The user tests on their Render site (the readable source, no lock); itch.io is the public, scrambled build (branch `encrypted`).
 - Branch `last-open-version` = the last readable (not scrambled) source (tags cannot be pushed from here). Scrambled itch.io builds go on the branch `encrypted`; main / cqc-realism stay readable source.
 - Rule for the scrambling / itch.io work (user): while reading code for it, fix dead code and bugs that cost performance (lag, hitches, garbage, repeated work) as they are found, in the readable source first, then push. Never change gameplay, except for cleanups that help it.
 
