@@ -1,0 +1,2 @@
+CQC Loop, itch.io build (scrambled). Readable source: branch main / last-open-version.
+Upload: GitHub Code -> Download ZIP, or zip these files with index.html at the top.
