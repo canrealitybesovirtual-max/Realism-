@@ -3111,3 +3111,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: no CLAMP label by the vise button (update 2.48)
 - The CLAMP / RELEASE label plate beside the VISE button is not drawn (lbl.visible false; the mesh stays so the old code paths still find it). The cap's green colour still marks the button.
+
+## CQC: Glock rounds stay inside the magazine (update 2.49)
+- g17MagRounds drew up to 33 rounds whatever the body, so a 17-round body holding more (extended / unlimited loads) showed rounds and the follower out of its bottom. The stack is now capped at the body's size (U.cap 17, 33 after m.extend). Parse checked only.
