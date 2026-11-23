@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.51</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.52</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.51</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.52</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -17672,7 +17672,8 @@ function touchPick(point, reach) {
     _inv.copy(p.root.matrixWorld).invert(); _lp.copy(point).applyMatrix4(_inv); if (p.center) _lp.sub(p.center);
     const bx = Math.hypot(Math.max(Math.abs(_lp.x) - p.half.x, 0), Math.max(Math.abs(_lp.y) - p.half.y, 0), Math.max(Math.abs(_lp.z) - p.half.z, 0));
     if (bx >= reach) continue;
-    const d = p.item ? touchDist(p, point) : bx;                    // items by their drawn surface; furniture props by their box
+    let d = p.item ? touchDist(p, point) : bx;                      // items by their drawn surface; furniture props by their box
+    if (WB.open && p.item) { if (p.item.stuck && p.item.stuck.g === WB.gun) d -= 0.03; else if (p.item === WB.gun) d += 0.02; }   // 2.52: a hand on a fitted part takes the part, not the gun out of the vise
     if (d < bd) { bd = d; best = p; }
   }
   return best;
@@ -17935,7 +17936,9 @@ function aimedDoor() {
   return o ? { door: o.userData.door, dist: hit.distance } : null;
 }
 let toastTimer = 0;
+var VRTOAST = !/[?&]vrtoast=off\b/.test(location.search);
 function toast(text, ms = 1800) {
+  if (VRTOAST && renderer.xr.isPresenting && typeof vrNote === 'function' && text) try { vrNote(text, Math.max(2, ms / 1000)); } catch (e) { /* note panel not made yet */ }   // 2.52: refusals and hints were only on the computer screen
   ui.hint.textContent = text;
   ui.hint.classList.remove('hidden');
   clearTimeout(toastTimer);
@@ -28797,6 +28800,7 @@ function wbClose(why) {
   if (g.type === 'awp') awmFromGun(g);                             // step 113: the AWM's
   if (g.type === 'm4a1s') m4FromGun(g);                            // step 105: the M4A1-S's too
   ubFromGun(g);                                                     // UNDERBARREL
+  railRowsFromGun(g);                                               // 2.52: the lights / lasers on it are the store's rows too
   railSyncType(g);                                                  // step 112: every gun of the type takes the layout
   if (!g.primary && !g.prop.removing) { setDynamic(g.prop); g.prop.collider.setCollisionGroups(COLL.prop); g.prop.body.setLinvel({ x: 0, y: 0, z: 0 }, true); }
   updateLightMount();
@@ -28971,7 +28975,7 @@ function gunField(g) {
   return (g._vfield = { src: list, b, c, nx, ny, nz, top, bot, side });
 }
 function gunFieldSpan(F, z0, z1, xw, ymin, ymax) {
-  let top = -Infinity, bot = Infinity;
+  let top = -Infinity, bot = Infinity, colHi = false;
   for (let a = 0; a <= 8; a++) for (const x of [-xw * 0.5, 0, xw * 0.5]) {
     const z = z0 + (z1 - z0) * a / 8, ix = Math.round((x - F.b.min.x) / F.c), iz = Math.round((z - F.b.min.z) / F.c);
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {            // the ray's column and its neighbours (a ray never slips between samples)
@@ -28979,8 +28983,10 @@ function gunFieldSpan(F, z0, z1, xw, ymin, ymax) {
       const k = Z * F.nx + X, tp = F.top[k], bt = F.bot[k];
       if (tp > -Infinity && tp <= ymax && tp >= ymin && tp > top) top = tp;
       if ((dx === 0 && dz === 0) && bt < Infinity && bt >= ymin && bt <= ymax && bt < bot) bot = bt;
+      if (tp > ymax && bt < Infinity && bt <= ymax && bt >= ymin) colHi = true;   // 2.52: the column goes on above the window (an AK's gas tube over the handguard)
     }
   }
+  if (top === -Infinity && colHi && bot < Infinity) return { top: ymax, bot };   // was null: the M203 found nothing under an AKM's handguard
   return top === -Infinity ? null : { top, bot };
 }
 function gunSpanRays(g, z0, z1, xw, ymin = -0.5, ymax = 0.5) {
@@ -43588,7 +43594,10 @@ function wsFit(id, quiet = false) {
   W.pick = id;
   if (!it.owned) { if (!quiet) wsMsg(`${it.name}: buy it first`); return false; }
   if (!it.model) { if (!quiet) { wsMsg(`${it.name}: model coming, it can't be fitted yet`); wsDeny(); } return false; }
-  if (W.fitted.has(id)) {                                     // off, with whatever sits on it
+  let vg = null;                                                    // 2.52: the clamped gun of this type: its hand-fitted parts become the build first
+  const pre = () => { if (!quiet && !vg && VKEEP) vg = wbStoreClose(it); };
+  if (W.fitted.has(id)) {
+    pre();                                     // off, with whatever sits on it
     W.fitted.delete(id);
     for (const q of WS_ITEMS) if (q.requires.includes(id)) W.fitted.delete(q.id);
     if (!quiet) wsMsg(`${it.name} removed`);
@@ -43596,6 +43605,7 @@ function wsFit(id, quiet = false) {
     if (!wsReqOk(it)) { if (!quiet) wsMsg(`${it.name}: needs ${wsMissing(it).join(', ')}`); return false; }
     const base = it.requires.map((r) => W.byId.get(r)).find((r) => r && !r.hw && !W.fitted.has(r.id));   // step 100: an add-on goes on its fitted part
     if (base) { if (!quiet) { wsMsg(`${it.name}: fit the ${base.name} first`); wsDeny(); } return false; }
+    pre();
     const multi = (WS_GUNS[it.gun] && WS_GUNS[it.gun].multi) || [];
     if (!it.addon && !multi.includes(it.cat)) for (const q of WS_ITEMS) if (q !== it && q.gun === it.gun && q.cat === it.cat && !q.addon && W.fitted.has(q.id)) wsFit(q.id, true);   // one per slot
     W.fitted.add(id);
@@ -43605,11 +43615,22 @@ function wsFit(id, quiet = false) {
   wsSave(); W.dirty = true;
   if (WS_REAL[it.gun] && !quiet) WS_REAL[it.gun].changed(it);       // step 100 / 102 / 105 / 108 (a quiet fit is part of a buy or a swap: the caller syncs)
   drumStore(it);                                                    // step 126: a drum takes the magazine slot
-  if (!quiet) wbStoreRefit(it);                                     // the gun in the vise too (the syncs skip a clamped gun; RELEASE then wrote its old parts back)
+  if (vg) { if (!vg.prop.removing) wbToggle(null, vg); }            // 2.52: clamped again, the store's change on it
+  else if (!quiet) wbStoreRefit(it);                                // the gun in the vise too (the syncs skip a clamped gun; RELEASE then wrote its old parts back)
   return true;
 }
 // FIT / REMOVE on the GUNSMITH screen for the type clamped in the vise: unclamp it without writing its parts back, let the
 // store's build sync onto it, clamp it again (its parts come loose on the bench as usual).
+// 2.52: a FIT / REMOVE on the screen used to unclamp without writing the vise parts back, so every part fitted by hand
+// that was not in the screen's build vanished. Now the gun is unclamped normally (its parts are the build), then the
+// change is made and synced, then it is clamped again. ?viseKeep=off = the old way.
+const VKEEP = !/[?&]visekeep=off\b/i.test(QS);
+function wbStoreClose(it) {
+  const g = WB.open && WB.gun;
+  if (!g || g.type !== it.gun || !WS_REAL[it.gun] || g.prop.removing) return null;
+  wbClose('store');
+  return g;
+}
 function wbStoreRefit(it) {
   const g = WB.open && WB.gun;
   if (!g || g.type !== it.gun || !WS_REAL[it.gun] || g.prop.removing) return;
@@ -64834,7 +64855,7 @@ function railWant(t) {
   const saved = RAIL.saved[t], base = saved ? saved.map((w) => ({ d: w.d, f: w.f, k: w.k })) : t === 'g17' ? [{ d: 'pl2', f: null, k: -1 }] : [];
   const R = RAIL_ROWS[t];
   if (!R || !wsReal(t)) return base;
-  const out = base.filter((w) => !R[w.d] || wsWanted(R[w.d]));
+  const out = base.filter((w) => !R[w.d] || (RROWS ? WORKSHOP.fitted.has(R[w.d]) : wsWanted(R[w.d])));   // 2.52: a device put on at the vise stays (its row may need a part the rail does not)
   for (const d of Object.keys(R)) if (wsWanted(R[d]) && !out.some((w) => w.d === d)) out.push({ d, f: null, k: -1 });
   return out;
 }
@@ -64912,6 +64933,20 @@ function railSync(g) {
     if (off) { wsSave(); WORKSHOP.dirty = true; }
   }
   if (changed || want.some((w) => w.drop)) { RAIL.saved[g.type] = want.filter((w) => w.done && !w.drop).map((w) => ({ d: w.d, f: w.f, k: w.k })); railSave(); }
+}
+// 2.52: a light / laser fitted at the vise was dropped at RELEASE when its store row was not fitted (an AKM light on the
+// clamp rail: the row needs the kit, akmFromGun cleared it), so it vanished from the gun. The rows follow the gun now.
+const RROWS = !/[?&]rrows=off\b/.test(QS);
+function railRowsFromGun(g) {
+  const R = RAIL_ROWS[g.type];
+  if (!RROWS || !RAIL.on || !R || !wsReal(g.type) || !railFaces(g).length) return;
+  const L = RAIL.saved[g.type] || [];
+  for (const d of Object.keys(R)) {
+    if (d === 'pl2') continue;
+    const it = WORKSHOP.byId.get(R[d]); if (!it) continue;
+    if (L.some((w) => w.d === d)) { it.owned = true; WORKSHOP.fitted.add(R[d]); } else WORKSHOP.fitted.delete(R[d]);
+  }
+  wsSave(); WORKSHOP.dirty = true;
 }
 // RELEASE: the clamped gun's rail devices are the layout of its type now.
 const _rsV = new THREE.Vector3();
@@ -68732,6 +68767,7 @@ function ubClash(g, p, key, P, q, skipSight = false) {
   return null;
 }
 // Where the part goes on this gun: { P, q, rail, sight } (model space), or { why }.
+const UBFALL = !/[?&]ubfall=off\b/.test(QS);
 function ubSeat(g, p) {
   const key = p.item.ub, K = UB_PARTS[key], d = g.def, t = g.type;
   if (K.light && ubRailDev() && railFaces(g).length) {             // any rail face, any gun (step 112 rail spots; the PL-2 makes way)
@@ -68761,12 +68797,16 @@ function ubSeat(g, p) {
     if (!faces.length) return { why: `The ${K.label} needs a bottom rail (gunsmith store: a rail handguard or clamp-on rail)` };
     const f = faces[0], y = f.y - Math.cos(f.rz) * f.adapt, j = K.light ? [0.004, -0.066] : [-0.012, -0.088];
     const zMin = f.rail[0] - j[1], zMax = f.rail[1] - j[0];
-    if (zMin > zMax) return { why: `The rail is too short for the ${K.label}` };
-    const want = K.light ? (RAIL_SUPZ[t] ?? (d.support ? d.support[2] : zMax)) + 0.013 : zMax, cand = [];
-    for (let z = zMax; z >= zMin - 1e-6; z -= 0.005) cand.push(z);
-    cand.sort((a, b) => Math.abs(a - want) - Math.abs(b - want));
-    for (const z of cand) { const P = new THREE.Vector3(f.x, y, z); if (!ubClash(g, p, key, P, q)) return { P, q, rail: true, sight: true }; if (key === 'm203' && !ubClash(g, p, key, P, q, true)) return { P, q, rail: true, sight: false }; }
-    return { why: `No free spot on the rail for the ${K.label}` };
+    let why = null;
+    if (zMin > zMax) why = `The rail is too short for the ${K.label}`;
+    else {
+      const want = K.light ? (RAIL_SUPZ[t] ?? (d.support ? d.support[2] : zMax)) + 0.013 : zMax, cand = [];
+      for (let z = zMax; z >= zMin - 1e-6; z -= 0.005) cand.push(z);
+      cand.sort((a, b) => Math.abs(a - want) - Math.abs(b - want));
+      for (const z of cand) { const P = new THREE.Vector3(f.x, y, z); if (!ubClash(g, p, key, P, q)) return { P, q, rail: true, sight: true }; if (key === 'm203' && !ubClash(g, p, key, P, q, true)) return { P, q, rail: true, sight: false }; }
+      why = `No free spot on the rail for the ${K.label}`;
+    }
+    if (key !== 'm203' || !UBFALL) return { why };                  // 2.52: an M203 that does not fit a short clamp rail clamps under the handguard instead
   }
   // under the handguard (no rail): ahead of the magazine, top on the lowest drawn point over its first 17 cm
   const mf = ubMagFront(g), pis = d.cls === 'pistol';
@@ -69520,6 +69560,7 @@ function clFirst(t0 = performance.now()) {
   clOpen();
 }
 if (window.__cqcDev) Object.assign(window.__cqcDev, { TRAY, wbLayout, CL, CL_CLASSES, clOpen, clClose, clApply, clPrepare, clShot, clRows, clFirst, clChoose });
+if (window.__cqcDev) Object.assign(window.__cqcDev, { gfitRefuse, wbStuckGun, wbRestock, wbTableFill, attRefresh, wbUnfreeze, wbFreeze, wbGrabbed, wbHome, WORKSHOP, WB_TABLE, partKind });   // attachment fit tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { WGAR, wgarLoad, wgarBuild, wgarRefresh, wearApply, VMAG, vmagSeat, vmagTake, vmagDesk, vmagDeskR, vmagLoad, vmagDist, vmagVrGrab, vmagAim, updateHeldItem, seatMag, createMag, ejectMag, stripMag, deskClickInteract });   // vise magazine tests
 </script>
 </body>

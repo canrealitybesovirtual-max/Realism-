@@ -3121,3 +3121,12 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: laser pad presses with a light on the gun (update 2.51; headset check needed)
 - Cause: VR switch presses (switchTips) kept one armed state per fingertip for all switches; it fires only when the tip comes in from 12 mm away from the nearest switch. A thumb resting by a light's paddle (or the PL-2 behind the guard) kept that tip disarmed, so the laser's pad never toggled. switchEach: every light / laser switch within 6 cm of the tip has its own state (new ones armed only when the tip is clear of them, cleared on a grab or when out of reach); the deepest press this frame fires. ?sweach=off = the old shared state. Parse checked only.
+
+## CQC: every attachment goes on and comes off at the vise (update 2.52; headset check needed)
+- Tested headless on all five guns (every row owned; each table part clicked on in turn, RELEASE, clamp again, each taken off; then each part alone on a bare gun). Found and fixed:
+  - FIT / REMOVE on the GUNSMITH screen with that gun clamped unclamped it without writing the hand-fitted parts back, so every part not in the screen's build vanished. Now the gun is unclamped normally first (its parts become the build), then the change is made and it is clamped again (wbStoreClose; ?visekeep=off = old).
+  - AKM lights / lasers on the clamp rail vanished at RELEASE: their store rows need the AKM kit, so akmFromGun cleared them and railSync then dropped the devices. railRowsFromGun sets the rows from the gun's rail layout, and railWant keeps a saved device whose row is fitted (?rrows=off = old).
+  - The M203 refused a bare AKM (clamp rail too short, then "nothing under the handguard"): it now falls back to the under-handguard clamp (?ubfall=off), and gunFieldSpan no longer returns nothing when the column continues above the search window (gas tube over the handguard).
+  - VR: a hand on a fitted part could take the clamped gun out of the vise instead (touchPick); parts on the clamped gun now win by 3 cm, the clamped gun loses 2 cm.
+  - Refusal messages (toast) now also show in the headset (vrNote; ?vrtoast=off).
+- Still refused, by design: add-ons with nothing to go on (optic cover without a dot, killflash / sunshade without the 3-25x, magnifier without a dot), and the AKM angled grip on the AKM's short clamp rail (fit the AKM kit's rails for it).
