@@ -2966,6 +2966,21 @@ function dlLine() {
   return `Downloading ${mb(DL.got)}${DL.tot > DL.got ? ' / ' + mb(DL.tot) : ''} MB` + (rate > 0 ? ` · ${rate > 1e6 ? (rate / 1048576).toFixed(1) + ' MB/s' : Math.round(rate / 1024) + ' kB/s'}` : '') + (rate > 0 && rate < 4e5 ? ' (slow connection)' : '');
 }
 const dlWait = (ms) => new Promise((r) => setTimeout(r, ms));
+// Model scrambling (itch.io builds, tools/itch/build.mjs): a shipped .glb starts with 'CQX1' + a seed and its bytes are
+// XORed with an xorshift32 stream; cqxOpen undoes it once per file at load (no cost in play). Plain .glb files pass through.
+const CQX_K = 0;
+function cqxOpen(buf) {
+  if (!buf || buf.byteLength < 8) return buf;
+  const h = new DataView(buf);
+  if (h.getUint32(0, true) !== 0x31585143) return buf;
+  let s = (h.getUint32(4, true) ^ CQX_K) >>> 0 || 1;
+  const n = buf.byteLength - 8, out = new ArrayBuffer(n), dst = new Uint8Array(out);
+  dst.set(new Uint8Array(buf, 8));
+  const w = n >> 2, d = new Uint32Array(out, 0, w);
+  for (let i = 0; i < w; i++) { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; d[i] ^= s; }
+  for (let i = w * 4; i < n; i++) { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; dst[i] ^= s & 255; }
+  return out;
+}
 async function netBuf(url, opt = {}) {
   const tries = opt.tries || Infinity;
   let k = 0, known = 0;
@@ -2998,7 +3013,7 @@ async function netBuf(url, opt = {}) {
       } else { buf = await r.arrayBuffer(); got = buf.byteLength; DL.got += got; }
       if (known && known !== got) DL.tot += got - known;
       DL.n--; DL.retry = '';
-      return buf;
+      return /\.glb(\?|$)/i.test(url) ? cqxOpen(buf) : buf;
     } catch (e) {
       DL.n--; DL.got -= got;
       if (e && e.fatal) throw e;

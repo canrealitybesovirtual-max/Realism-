@@ -3247,3 +3247,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC: itch.io step 7, watermark and quieter release (no runtime cost)
 - tools/itch/build.mjs: config.json `owner` ("Local host studio"). An ownership mark (owner, CQC Loop, build date, commit) is XOR-encoded inside both lock copies, and every shipped GLB gets asset.copyright + asset.extras.cqcBuild (JSON chunk rewritten at build; the readable models are unchanged). Release drops console.log / info / debug calls (terser pure_funcs). push-encrypted.sh passes the commit id (CQC_COMMIT).
 - Checked: release build loads on a simulated itch.zone host, legal accepted, game started, no page errors, no failed requests; GLB headers valid.
+
+## CQC: itch.io steps 8-9, model scrambling and tamper seal (load time only)
+- Step 8: every shipped .glb is scrambled (tools/itch/build.mjs cqxSeal: 'CQX1' header + seed, bytes XORed with an xorshift32 stream, key per build injected as CQX_K into index.html). netBuf (cqc/index.html) runs cqxOpen on every .glb it fetches; plain .glb files (the readable repo) pass through untouched. ~13 ms per 10 MB, once at load.
+- Step 9: tamper seal. The build prepends to the game module a check that hashes the module's own text (FNV-1a, stored hash read as 00000000) and throws if it differs; the head runs the same check at DOMContentLoaded and shows "The game files were changed". ~13 ms once at load.
+- Checked: test build plays (2-room bot PASS) with scrambled models; the seal hash matches the shipped module.

@@ -37,10 +37,34 @@ const LOCK_HEAD = `<script>(function(){var ok=(${LOCK_FN})();window.__cqcHostOk=
   `try{window.stop&&window.stop()}catch(e){}show()})();</script>`;
 const LOCK_MOD = `if(!(${LOCK_FN})()||window.__cqcHostOk!==true){throw new Error('CQC: not on its official page')}\n`;   // the head check must have run too
 
+// Step 9: tamper seal. The game module hashes its own text (FNV-1a over document's module script, with the stored hash
+// read as 00000000) before anything runs; the head script does the same at DOMContentLoaded. Load time only (~3 MB once).
+const fnv = (t) => { let h = 2166136261; for (let k = 0; k < t.length; k++) { h ^= t.charCodeAt(k); h = Math.imul(h, 16777619); } return h >>> 0; };
+const SEAL_CHECK = `(function(){var s=document.querySelector('script[type="module"]');if(!s)return false;var t=s.textContent,m='"cq'+'h:',i=t.indexOf(m);if(i<0)return false;` +
+  `var h0=t.substr(i+5,8);t=t.slice(0,i+5)+'00000000'+t.slice(i+13);var h=2166136261;for(var k=0;k<t.length;k++){h^=t.charCodeAt(k);h=Math.imul(h,16777619)}` +
+  `return('0000000'+(h>>>0).toString(16)).slice(-8)===h0})()`;
+const SEAL_FN = `var __cqcSeal="cqh:00000000";if(!${SEAL_CHECK})throw new Error('CQC: game files were changed');\n`;
+const SEAL_HEAD = `<script>document.addEventListener('DOMContentLoaded',function(){try{if(!${SEAL_CHECK})throw 0}catch(e){document.documentElement.innerHTML='<body style="margin:0;background:#0b0d0f;color:#d8dde2;font:16px/1.5 system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center"><div><h1 style="font-size:22px">CQC Loop</h1><p>The game files were changed. Download it again from its official page on itch.io.</p></div></body>'}})</script>`;
+
 // Left out of the shipped game: tools, raw asset sources, notes.
 const SKIP = [/^tools(\/|$)/, /(^|\/)src(\/|$)/, /\.md$/i, /(^|\/)\.DS_Store$/];
 
 // Release: dev / test switches become constant false, so terser drops their code (and the real names they list).
+// Step 8: model scrambling. Every shipped .glb is XORed with an xorshift32 stream (key per build, seed per file) behind a
+// 'CQX1' header; the game's cqxOpen (cqc/index.html, in netBuf) undoes it at load. Load-time cost only (~10 ms / 10 MB).
+const CQX_K = (crypto.getRandomValues(new Uint32Array(1))[0] | 1) >>> 0;
+function cqxSeal(buf) {
+  let s0 = (crypto.getRandomValues(new Uint32Array(1))[0] | 1) >>> 0;
+  const n = buf.length, out = Buffer.alloc(n + 8);
+  out.writeUInt32LE(0x31585143, 0); out.writeUInt32LE((s0 ^ CQX_K) >>> 0, 4);
+  const body = new Uint8Array(n); body.set(buf);
+  const w = n >> 2, d = new Uint32Array(body.buffer, 0, w);
+  let s = s0;
+  for (let i = 0; i < w; i++) { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; d[i] ^= s; }
+  for (let i = w * 4; i < n; i++) { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; body[i] ^= s & 255; }
+  Buffer.from(body.buffer).copy(out, 8);
+  return out;
+}
 const RELEASE_SUBS = [
   [/\/\[\?&\]dev\\b\/\.test\(QS\)/g, 'false', 37],
   [/\/\[\?&\]legal=skip\\b\/\.test\(location\.search\)/g, 'false', 1],
@@ -82,9 +106,11 @@ function release(code, label) {
 }
 
 async function buildHtml(html) {
+  if (html.split('const CQX_K = 0;').length !== 2) throw new Error('index.html: CQX_K not found once');
+  html = html.replace('const CQX_K = 0;', `const CQX_K = ${CQX_K};`);   // this build's model key (step 8)
   html = release(html, 'index.html');
   if (!/<meta charset="utf-8">/.test(html) || !/<script type="module">/.test(html)) throw new Error('index.html: charset meta or the module not found');
-  html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">' + LOCK_HEAD).replace('<script type="module">', '<script type="module">' + LOCK_MOD);
+  html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">' + LOCK_HEAD + SEAL_HEAD).replace('<script type="module">', '<script type="module">' + LOCK_MOD);
   // every inline <script> (not src=, not the import map)
   const re = /<script(\s[^>]*)?>([\s\S]*?)<\/script>/g;
   let out = '', last = 0, m, n = 0;
@@ -95,13 +121,18 @@ async function buildHtml(html) {
     if (/\bsrc=/.test(attrs) || /importmap/.test(attrs) || !body.trim()) { out += m[0]; continue; }
     if (body.startsWith('(function(){var ok=')) { out += m[0]; continue; }   // the lock: already compact
     const module = /type=["']module["']/.test(attrs);
-    const code = await minJs(body, module, 'inline script ' + (++n));
+    let code = await minJs(body, module, 'inline script ' + (++n));
+    if (module) code = SEAL_FN + code;   // step 9: the module checks its own text (hash filled in below)
     out += `<script${attrs}>${code}</script>`;
   }
   out += html.slice(last);
   // HTML comments (not inside scripts, already minified) and the build notes
   out = out.replace(/<!--(?!\[if)[\s\S]*?-->/g, '');
-  return out;
+  // Step 9: hash the shipped module text (with the hash itself as 00000000) and write it in. Changed game code = no start.
+  const mi = out.indexOf('<script type="module">') + '<script type="module">'.length, me = out.indexOf('</script>', mi);
+  const h = fnv(out.slice(mi, me)).toString(16).padStart(8, '0');
+  if (out.split('"cqh:00000000"').length !== 2) throw new Error('seal marker not found once');
+  return out.replace('"cqh:00000000"', `"cqh:${h}"`);
 }
 
 // GLB: rewrite the JSON chunk with asset.copyright / extras.cqcBuild (padded to 4 bytes with spaces).
@@ -140,7 +171,7 @@ for (const f of walk(SRC)) {
     const o = await minJs(release(src, r), false, r); bytesOut += o.length;
     fs.writeFileSync(dst, o);
   } else if (/\.glb$/i.test(r)) {
-    fs.writeFileSync(dst, glbMark(fs.readFileSync(f)));
+    fs.writeFileSync(dst, cqxSeal(glbMark(fs.readFileSync(f))));
   } else fs.copyFileSync(f, dst);
   files++;
 }
