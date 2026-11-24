@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.85</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.86</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.85</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.86</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10024,6 +10024,7 @@ function* stairBuilder(room) {
   const right = mesh(own(surfacePlane(d, h, CONFIG.tile.wall)), RM.wall, true, true);
   right.rotation.y = -Math.PI / 2; right.position.set(w / 2, h / 2, 0);
   g.add(ceiling, back, front, left, right);
+  try { rwBuild(room, [back, front, left, right], [null, null, null, null]); } catch (e) { room.rw = null; console.warn('stairwell walls', e); }   // 2.86: BREAKABLE ROOM WALLS in stairwells
   yield;
   if (S.u) { yield* stairBuilderU(room, bGeo); } else {
 
@@ -24319,7 +24320,8 @@ function itemGrab(hand, p) {
     if (hand.ctrl && g.def.cls === 'pistol' && mpbTry(hand, _wv2, g)) return;   // pistol baseplate grab (MPB): before the support grip
     // Step 30: closing on the exposed magazine pulls it out into this hand.
     const md = magStripDist(g, _wv2);
-    if (md < MAG_STRIP.reach && (md < sd - MAG_STRIP.bias || (TOUCH.on && md < TOUCH.mag)) && md <= rd) { stripMag(g, hand); return; }   // TOUCH: a hand on the magazine takes the magazine
+    const vd = VGWIN && g.wr.vfg ? Math.max(0, local.distanceTo(g.wr.vfg) - 0.03) : Infinity;   // 2.86: a vertical grip fitted: the hand on / just under it takes the grip
+    if (md < MAG_STRIP.reach && (md < Math.min(sd, vd + 0.01) - MAG_STRIP.bias || (TOUCH.on && md < TOUCH.mag && md < vd)) && md <= rd) { stripMag(g, hand); return; }   // TOUCH: a hand on the magazine (a drum too) takes the magazine
     const needs = g.def.action !== 'pump' && (!g.chambered || g.slideLocked);
     if (rd < rackReachOf(g) && (rd < sd || (needs && rd < sd + 0.03))) {
       g.rack = hand; hand.role = 'rack';
@@ -24363,6 +24365,7 @@ function itemGrab(hand, p) {
 }
 // Step 30: magazine strip. Distance from a hand (world) to the part of the seated magazine that sticks
 // out of the gun; Infinity when there is none or the hand is above it.
+const VGWIN = !/[?&]vgwin=off\b/.test(QS);   // 2.86: a fitted vertical grip beats the magazine for a hand closing near it
 const MAG_STRIP = { on: !/[?&]magstrip=off/.test(QS), reach: 0.06, bias: 0.01, exposed: 0.75, pistolLip: 0.028 };
 const MS_box = new Map(), MS_inv = new THREE.Matrix4(), MS_M = new THREE.Matrix4(), MS_p = new THREE.Vector3(), MS_c = new THREE.Vector3();
 function magLocalBox(m) {
@@ -24394,7 +24397,9 @@ function magStripDist(g, Pw) {
   MS_p.copy(Pw).applyMatrix4(MS_inv.copy(m.root.matrixWorld).invert());
   const top = g.def.cls === 'pistol' ? B.min.y + MAG_STRIP.pistolLip : B.min.y + (B.max.y - B.min.y) * MAG_STRIP.exposed;
   if (MS_p.y > top) return Infinity;                                   // up in the magwell / the grip: not reachable
-  return MS_c.copy(MS_p).clamp(B.min, B.max).distanceTo(MS_p);
+  const bd = MS_c.copy(MS_p).clamp(B.min, B.max).distanceTo(MS_p);
+  if (!TOUCH.on || bd > MAG_STRIP.reach) return bd;
+  return Math.max(bd, touchDist(m, Pw) - 0.008);                       // 2.86: its drawn surface, not its box (a curved AK magazine's box reaches under the handguard: a hand under the grip took the magazine)
 }
 function stripMag(g, hand) {
   const m = g.mag;
@@ -28565,7 +28570,7 @@ const WB_KIND = {
   rail: new Set(['light', 'laser', 'pl2']),
   muzzle: new Set(['sup', 'comp', 'fh', 'ext', 'akfh', 'akcomp', 'ats5', 'a2', 'rcomp', 'c45', 'sb100', 'm4s', 'awm:can']),
   optic: new Set(['dot', 'cover', 'akdot', 'akholo', 'akx2', 'holo', 'acog', 'awm:scope', 'awm:s10', 'awm:kf', 'awm:shade', 'awm:dot', 'awm:cover']),
-  grip: new Set(['akvg', 'akag', 'akhs', 'vfg', 'afg', 'sopmod', 'ctr', 'awm:bipod', 'awm:cheek'])
+  grip: new Set(['akvg', 'akag', 'akhs', 'akstock', 'vfg', 'afg', 'sopmod', 'ctr', 'awm:bipod', 'awm:cheek'])
 };
 function wbKindOf(t) {
   if (t[0] === 'ub') return 'ub';                                   // UNDERBARREL: its own group (UB_SPOTS)
@@ -28621,7 +28626,7 @@ function wbLayout(room) {
     const B = wbFootGeom(p); if (!B) continue;
     if (t._yaw0 === undefined) t._yaw0 = t[4];
     const fa = wbFootYaw(B, t._yaw0), fb = wbFootYaw(B, t._yaw0 + Math.PI / 2);
-    const turn = (fb[3] - fb[2]) < (fa[3] - fa[2]) - 0.01;          // long side along the bench (rows run along x)
+    const turn = t[0] !== 'drum' && (fb[3] - fb[2]) < (fa[3] - fa[2]) - 0.01;   // long side along the bench (rows run along x); a drum stays facing the vise
     t[4] = turn ? t._yaw0 + Math.PI / 2 : t._yaw0;
     const f = turn ? fb : fa;
     for (const q of WB.atts) if (q.item.tableSpot === t || wbFootKey(q) === wbFootKey(p)) q.item.restY = TRAY.f + 0.0004 - B[2];   // lowest point on the bin's floor
@@ -28770,7 +28775,9 @@ const WB_TABLE = [['light', true, 3.24, 2.5, Math.PI], ['light', true, 3.39, 2.5
   ['sup', true, 3.36, 2.86, Math.PI / 2], ['sup', false, 3.62, 2.86, Math.PI / 2], ['ext', false, 2.52, 2.9, Math.PI / 2]];   // step 103: the barrel extension
 // Step 100: the Glock's own parts, each on the table once the workshop store says you own it: [sub, big, x, z, yaw, can, store id]
 // Bench drums: [sub, big, x, z, yaw, variant, store id] (wbLayout packs them with the magazines)
-const DRUM_TABLE = [['drum', false, 2.4, 2.6, 0, 'drum:g17', 'g17.d50'], ['drum', false, 2.4, 2.6, 0, 'drum:m1911', 'm1911.d40'], ['drum', false, 2.4, 2.6, 0, 'drum:akmn', 'akmn.d75'], ['drum', false, 2.4, 2.6, 0, 'drum:m4', 'm4a1s.d100']];
+// 2.86: yaw -90 deg = the vise's (wbVisePose): the drum's front faces the clamped gun's muzzle, ready to go in (it lay turned
+// back to front, and the layout could turn it a quarter more); wbLayout never turns a drum.
+const DRUM_TABLE = [['drum', false, 2.4, 2.6, -Math.PI / 2, 'drum:g17', 'g17.d50'], ['drum', false, 2.4, 2.6, -Math.PI / 2, 'drum:m1911', 'm1911.d40'], ['drum', false, 2.4, 2.6, -Math.PI / 2, 'drum:akmn', 'akmn.d75'], ['drum', false, 2.4, 2.6, -Math.PI / 2, 'drum:m4', 'm4a1s.d100']];
 const WB_G17 = [['dot', false, 3.69, 2.5, Math.PI / 2, null, 'g17.dot'], ['cover', false, 3.69, 2.6, Math.PI / 2, null, 'g17.cover'],
   ['comp', false, 3.67, 2.71, Math.PI / 2, null, 'g17.comp'], ['sup', false, 2.3, 2.9, Math.PI / 2, 'sb100', 'g17.sup2']];
 // GUN FIT: which bench parts make sense on which gun (?gunfit=off = any part on any gun). Keyed by the part's bench key
@@ -28783,7 +28790,7 @@ const GFIT = (() => {
     'sup:B': ALL, ats5: ALL, m4s: ALL, 'awm:can': ALL,
     akdot: ALL, akholo: ALL, akx2: ALL, 'm4:acog': ALL, 'm4:holo': ALL, 'm4:dot': ALL, 'awm:dot': ALL, 'awm:scope': ALL, 'awm:s10': ALL, 'awm:kf': ALL, 'awm:shade': ALL, 'awm:bipod': AW, 'awm:cheek': AW, 'awm:cover': AW,
     akvg: RP, akag: RP, akhs: RP, 'm4:vfg': RP, 'm4:afg': RP, akfh: ALL, akcomp: ALL, a2: ALL, rcomp: ALL,   // every barrel device fits every gun (pistols too) and stays on the table
-    'm4:sopmod': ['m4a1s'], 'm4:ctr': ['m4a1s'],
+    'm4:sopmod': ['m4a1s'], 'm4:ctr': ['m4a1s'], akstock: AK,
     'o2:lpvo': ALL, 'o2:mag': ALL, 'o2:odot': ALL, 'o2:buisR': ALL, 'o2:buisF': ALL,   // every sight fits every gun (riser / rail): they stay on the table with any gun clamped
     'drum:g17': G, 'drum:m1911': ['m1911'], 'drum:akmn': AK, 'drum:m4': M4,
     m203: ['m4a1s', 'rifle', 'akmn'], gp25: AK, vfgl: RP, baym9: M4, bay6h4: AK };
@@ -33491,9 +33498,9 @@ function pdDepthMaterial(pd) {
  * ------------------------------------------------------------------------- */
 var RWWOOL = /[?&]wool=on\b/.test(QS);
 const RW = {
-  on: !/[?&]roomwalls=off\b/.test(QS), share: 1, run: [1.2, 2.8], minRun: 0.35, corner: 0.18, doorPad: 0.075,
+  on: !/[?&]roomwalls=off\b/.test(QS), share: 1, run: [1.2, 2.8], minRun: 0.06, corner: 0.18, doorPad: 0.075,
   thru: !/[?&]rwthrough=off\b/.test(QS), chain: false, lp: new THREE.Vector3(), pin: new THREE.Vector3(), pn: new THREE.Vector3(), ploc: { room: null, rw: null, si: 0, u: 0, y: 0 },
-  inset: 0.02, y0: 0.14, top: 0.3, railK: 0.04, board: 0.0125, stud: 0.092, block: 0.108, mortar: 0.118, wool: [0.055, RWWOOL ? 0.7 : 0], endWool: [0.135, RWWOOL ? 0.55 : 0],   // no yellow insulation by default (?wool=on): studs and the far board / block show
+  stair: !/[?&]rwstair=off\b/.test(QS), inset: 0.02, y0: 0.14, top: 0.3, railK: 0.04, board: 0.0125, stud: 0.092, block: 0.108, mortar: 0.118, wool: [0.055, RWWOOL ? 0.7 : 0], endWool: [0.135, RWWOOL ? 0.55 : 0],   // no yellow insulation by default (?wool=on): studs and the far board / block show
   mats: null, res: { E: 0, exit: null, through: 0 }, ex: new THREE.Vector3(), b: new THREE.Vector3(), nn: new THREE.Vector3(), loc: { rw: null, si: 0, u: 0, y: 0 }
 };
 RW.res.exit = RW.ex;
@@ -33510,50 +33517,71 @@ function rwMats() {
 }
 // Which runs of each wall are breakable, in the wall mesh's own u (= -wallU). [] = solid as before.
 const RW_FIXH = { outlet: 0.06, extinguisher: 0.16, panel: 0.3, whiteboard: 0.65, clock: 0.2 };
+// RW_TOP: how high a fixture's solid column goes (m over the floor); the wall above it breaks too (an over segment).
+// 2.86: near doors the wall stayed solid: leftover pieces between the door, the room plate, the switch and an outlet were
+// under minRun (0.35) and dropped, and the wall over every door never broke. Now pieces from RW.minRun 0.12 count, the
+// fixtures keep only their own column up to their top, and the wall over a door (from its casing up) breaks.
+const RW_TOP = { outlet: 0.45, extinguisher: 1.75, panel: 1.95, whiteboard: 2.1, clock: 2.4, switch: 1.35, plate: 1.85 };
 function rwSegments(room) {
-  const L = room.layout, D = CONFIG.door, { w, d } = room, names = ['back', 'front', 'left', 'right'];
+  const L = room.layout || {}, D = CONFIG.door, { w, d } = room, names = ['back', 'front', 'left', 'right'];
   const R = mulberry32((Math.imul(room.slot + 7, 0x9E3779B1) ^ 0x52574C) >>> 0);
   const ex = [[], [], [], []];
-  const add = (wall, wu, r) => { const wi = names.indexOf(wall); if (wi >= 0 && Number.isFinite(wu)) ex[wi].push([-wu - r, -wu + r]); };
+  const add = (wall, wu, r, top = Infinity) => { const wi = names.indexOf(wall); if (wi >= 0 && Number.isFinite(wu)) ex[wi].push([-wu - r, -wu + r, top]); };
   const near = (x, z, r) => {
     if (x + w / 2 < 0.55) add('left', wallU('left', x, z), r);
     if (w / 2 - x < 0.55) add('right', wallU('right', x, z), r);
     if (z + d / 2 < 0.55) add('back', wallU('back', x, z), r);
     if (d / 2 - z < 0.55) add('front', wallU('front', x, z), r);
   };
-  ex[0].push([room.exitX - D.width / 2 - RW.doorPad, room.exitX + D.width / 2 + RW.doorPad]);
-  if (room.entryX !== null) ex[1].push([-room.entryX - D.width / 2 - RW.doorPad, -room.entryX + D.width / 2 + RW.doorPad]);
-  for (const f of L.fixtures || []) add(f.wall, f.u, (RW_FIXH[f.type] ?? 0.4) + 0.05);   // the fixture's own half width (an outlet no longer keeps a metre of wall solid)
+  const dw = D.width / 2 + RW.doorPad, dTop = (y) => (y || 0) + D.height + 0.13;   // the frame head and the casing over it
+  const S = room.stair;
+  if (S && S.u) {                                                   // a U-turn well: both doors in the front (+z) wall, one over the other
+    ex[1].push([-room.entryX - dw, -room.entryX + dw, dTop(room.entryY)], [-room.exitX - dw, -room.exitX + dw, dTop(room.exitY)]);
+  } else {
+    ex[0].push([room.exitX - dw, room.exitX + dw, dTop(room.exitY)]);
+    if (room.entryX !== null && room.entryX !== undefined) ex[1].push([-room.entryX - dw, -room.entryX + dw, dTop(room.entryY)]);
+  }
+  for (const f of L.fixtures || []) add(f.wall, f.u, (RW_FIXH[f.type] ?? 0.4) + 0.05, RW_TOP[f.type] ?? Infinity);   // the fixture's own half width (an outlet no longer keeps a metre of wall solid)
   if (L.vent) add(L.vent.wall, L.vent.u, 0.45);
   if (L.conduit) { const wl = L.conduit.side < 0 ? 'left' : 'right'; add(wl, wallU(wl, 0, L.conduit.dropZ), 0.25); }
   if (L.pipes && L.pipes.drop !== null && L.pipes.drop !== undefined) add(L.pipes.wall, wallU(L.pipes.wall, 0, L.pipes.drop), 0.45);
-  if (L.switch && L.switch.x !== undefined) add(L.switch.wall || 'front', wallU('front', L.switch.x, 0), 0.09);
-  if (L.plateX !== undefined) add('back', wallU('back', L.plateX, 0), 0.25);
+  if (L.switch && L.switch.x !== undefined) add(L.switch.wall || 'front', wallU('front', L.switch.x, 0), 0.09, RW_TOP.switch);
+  if (L.plateX !== undefined) add('back', wallU('back', L.plateX, 0), 0.16, RW_TOP.plate);
   for (const f of L.decor || []) if (f.x !== undefined) near(f.x, f.z, 0.6);
   for (const f of L.furniture || []) if (f.type === 'pilaster') near(f.x, f.z, 0.55);
   for (const sp of L.partitions || []) for (const e of [-1, 1]) near(sp.x + e * sp.len / 2, sp.z, 0.3);
+  room._rwEx = ex;                                                 // (dev: what kept each wall solid)
+  const yTop = room.h - RW.top;
   return ex.map((E, wi) => {
-    const half = (wi < 2 ? w : d) / 2, iv = [[-half + RW.corner, half - RW.corner]];
-    for (const [a, b] of E) for (let k = iv.length - 1; k >= 0; k--) {
-      const [c0, c1] = iv[k];
-      if (b <= c0 || a >= c1) continue;
-      iv.splice(k, 1, ...[[c0, a], [b, c1]].filter(([p, q]) => q - p > 1e-3));
+    const half = (wi < 2 ? w : d) / 2, lo = -half + RW.corner, hi = half - RW.corner;
+    // elementary pieces between every exclusion edge; each piece's floor = the highest top over it (0 = the whole height)
+    const cuts = [lo, hi];
+    for (const [a, b] of E) { if (a > lo && a < hi) cuts.push(a); if (b > lo && b < hi) cuts.push(b); }
+    cuts.sort((p, q) => p - q);
+    const pieces = [];
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      const a = cuts[k], b = cuts[k + 1]; if (b - a < 1e-4) continue;
+      const m = (a + b) / 2; let yb = 0;
+      for (const e of E) if (m > e[0] && m < e[1]) yb = Math.max(yb, e[2]);
+      const last = pieces[pieces.length - 1];
+      if (last && Math.abs(last[1] - a) < 1e-6 && last[2] === yb) last[1] = b; else pieces.push([a, b, yb]);
     }
-    iv.sort((p, q) => p[0] - q[0]);
     const out = [];
-    for (const [a, b] of iv) {
+    for (const [a, b, yb] of pieces) {
+      if (!Number.isFinite(yb) || b - a < RW.minRun) continue;
+      if (yb > 0) { if (yTop - yb >= 0.15) out.push([a, b, yb]); continue; }   // over a door / fixture: one piece
       let x = a;
       while (x < b - 1e-6) {
         let c = Math.min(b, x + RW.run[0] + R() * (RW.run[1] - RW.run[0]));
         if (b - c < RW.minRun) c = b;
         if (R() < RW.share && c - x >= RW.minRun) {
           const last = out[out.length - 1];
-          if (last && Math.abs(last[1] - x) < 1e-6) last[1] = c; else out.push([x, c]);
+          if (last && !last[2] && Math.abs(last[1] - x) < 1e-6) last[1] = c; else out.push([x, c, 0]);
         }
         x = c;
       }
     }
-    return out;
+    return out.sort((p, q) => p[0] - q[0]);
   });
 }
 function rwMake(len, h, faces = 1) {
@@ -33568,7 +33596,7 @@ function rwMake(len, h, faces = 1) {
 function rwStamp(rw, si, x, y, R, crush, seed, face = 0, mir = false, clip = null) {
   const pd = rw.pd, seg = rw.segs[si], { W, PX, L2, data } = pd;
   const s1 = seed * 1.7, s2 = seed * 2.9, s3 = seed * 4.3, edge = 0.012, ring = R * 1.3 * crush + 0.015 * crush, reach = R * 1.45 + ring;
-  let cx0 = seg[0] + RW.inset, cx1 = seg[1] - RW.inset, cy0 = rw.y0, cy1 = rw.y1;
+  let cx0 = seg[0] + RW.inset, cx1 = seg[1] - RW.inset, cy0 = Math.max(rw.y0, (seg[2] || 0) + RW.inset), cy1 = rw.y1;
   if (clip) { cx0 = Math.max(cx0, clip.u0); cx1 = Math.min(cx1, clip.u1); cy0 = Math.max(cy0, clip.y0); cy1 = Math.min(cy1, clip.y1); }
   const rl0 = CONFIG.gen.dado - RW.railK, rl1 = CONFIG.gen.dado + RW.railK, fo = face * (pd.Hf + 2);
   if (face && pd.H2 < 2 * (pd.Hf + 2)) return;
@@ -33627,13 +33655,13 @@ function rwMirror(room, rw, si, x, y, R, crush, seed) {
     const nb = rwBehind(room, rw, x, y);
     if (nb) {
       const seg = rw.segs[si];
-      rwStamp(rw, si, x, y, R * 1.08, crush, seed + 7, 1, false, { u0: seg[0] + RW.inset, u1: seg[1] - RW.inset, y0: rw.y0, y1: rw.y1 });
+      rwStamp(rw, si, x, y, R * 1.08, crush, seed + 7, 1, false, { u0: seg[0] + RW.inset, u1: seg[1] - RW.inset, y0: Math.max(rw.y0, (seg[2] || 0) + RW.inset), y1: rw.y1 });
       if (rwOpen(rw, x, y)) { roomMem(room).rwThru = 1; roomMem(nb).rwThru = 1; }
     }
     return;
   }
   const prw = P.rw, c = x + P.u, seg = rw.segs[si], dy = P.y - y;
-  const clip = { u0: c - seg[1] + RW.inset, u1: c - seg[0] - RW.inset, y0: rw.y0 + dy, y1: rw.y1 + dy };
+  const clip = { u0: c - seg[1] + RW.inset, u1: c - seg[0] - RW.inset, y0: Math.max(rw.y0, (seg[2] || 0) + RW.inset) + dy, y1: rw.y1 + dy };
   rwStamp(prw, P.si, P.u, P.y, R, crush, seed, 1, true, clip);
   if (rwOpen(rw, x, y) && rwOpen(prw, P.u, P.y)) { roomMem(room).rwThru = 1; roomMem(P.room).rwThru = 1; }
 }
@@ -33652,12 +33680,20 @@ function rwSyncPairs(room) {
   pull(room);
   for (const r of stream.rooms.values()) if (r !== room && r.rw && Math.abs(r.slot - room.slot) === 1) pull(r);
 }
+// 2.86: which room's wall face a ray met. An end wall's collider belongs to one of the two rooms it divides (the entry
+// wall of most rooms is the room before's), so the face hit from this side is the room in front of the face, not
+// info.room: rounds into the entry wall never broke it (and from a safe room side, never at all).
+function rwFaceRoom(info, P, N) {
+  const r = roomContaining(P.x + N.x * 0.06, P.z + N.z * 0.06, 0, P.y + N.y * 0.06);
+  return r && r.rw ? r : info.room && info.room.rw ? info.room : null;
+}
 // A ray (sight, sound) that met a breakable end wall where a hole goes right through: how far to skip on (0 = blocked).
 function rwRayPass(handle, P, N, dir) {
   if (!RW.on || !RW.thru) return 0;
   const info = colliderInfo.get(handle);
-  if (!info || info.kind !== 'plaster' || !info.room || !info.room.rw || info.sbox) return 0;
-  const room = info.room, cosI = -(dir.x * N.x + dir.y * N.y + dir.z * N.z);
+  if (!info || info.kind !== 'plaster' || info.sbox) return 0;
+  const room = rwFaceRoom(info, P, N); if (!room) return 0;
+  const cosI = -(dir.x * N.x + dir.y * N.y + dir.z * N.z);
   if (cosI < 0.2) return 0;
   const L = rwLocate(room, P, N);
   if (!L || L.rw.side) return 0;
@@ -33684,7 +33720,8 @@ function rwTangent(room, wi, out) {                               // the world d
 // Built with the room's shell (roomBuilder): the masks on the walls and bands, the cavities behind.
 function rwBuild(room, walls, bands) {
   room.rw = null;
-  if (!RW.on || room.kind !== 'normal' || !room.layout || room.layout.fac || room.stair || !KIT.mat.paper) return;
+  if (!RW.on || !room.layout || room.layout.fac || !KIT.mat.paper) return;
+  if (room.stair ? !RW.stair : room.kind !== 'normal') return;     // 2.86: stairwells break too (?rwstair=off)
   const segsAll = rwSegments(room), { w, d, h } = room, T = CONFIG.stream.wallT, MT = rwMats(), mem = roomMemory.get(memKey(room));
   const parts = { steel: [], block: null, mortar: null, paper: null, wool: null };
   const acc = () => ({ p: [], n: [], t: [], i: [] });
@@ -33724,40 +33761,42 @@ function rwBuild(room, walls, bands) {
     };
     const front = (A, x0, y0, x1, y1, s, tile, du = 0, dv = 0) => quad(A, [x0, y0, -s], [x1, y0, -s], [x1, y1, -s], [x0, y1, -s], 0, 0, 1, (x1 - x0) / tile, (y1 - y0) / tile, du, dv);
     const sbox = (sx, sy, sz, x, y, z) => parts.steel.push(placed(boxUV(new THREE.BoxGeometry(sx, sy, sz), CONFIG.tile.prop), x, y, z));
-    for (const [u0, u1] of segs) {
+    for (const sg of segs) {
+      const u0 = sg[0], u1 = sg[1], yb = sg[2] || 0, hh = h - yb, ym = (h + yb) / 2;   // 2.86: an over-door / over-fixture run starts at yb
       // studs: both ends of the run and every 406 mm between (web across the cavity, flanges on the board and at the back)
       const xs = [u0 + 0.0175];
       for (let x = u0 + 0.406; x < u1 - 0.1; x += 0.406) xs.push(x);
       xs.push(u1 - 0.0175);
       for (const x of xs) {
         rw.studs.push(x);
-        sbox(0.0008, h, RW.stud, x, h / 2, -RW.board - RW.stud / 2);   // behind the 12.5 mm board, never through the wall's face
-        for (const s of [0.0006, RW.stud - 0.0006]) sbox(0.035, h, 0.0008, x, h / 2, -RW.board - s);
+        sbox(0.0008, hh, RW.stud, x, ym, -RW.board - RW.stud / 2);   // behind the 12.5 mm board, never through the wall's face
+        for (const s of [0.0006, RW.stud - 0.0006]) sbox(0.035, hh, 0.0008, x, ym, -RW.board - s);
       }
       // mineral wool in most bays (sagging a little at the top now and then)
       const wl = side ? RW.wool : RW.endWool;
       for (let k = 0; k + 1 < xs.length; k++) {
         if (R() > wl[1]) continue;
         const top = h - (R() < 0.3 ? 0.05 + R() * 0.45 : 0.01);
-        front(own ? own.wool : parts.wool, xs[k] + 0.019, 0.01, xs[k + 1] - 0.019, top, wl[0] + R() * 0.01, 0.45, R(), R());
+        front(own ? own.wool : parts.wool, xs[k] + 0.019, yb + 0.01, xs[k + 1] - 0.019, top, wl[0] + R() * 0.01, 0.45, R(), R());
       }
       // the back: block faces in running bond over mortar (side walls), or the far board's paper back (end walls)
       if (side) {
-        front(parts.mortar, u0, 0, u1, h, RW.mortar, 0.6);
+        front(parts.mortar, u0, yb, u1, h, RW.mortar, 0.6);
         for (let r = 0, y = 0; y < h - 0.005; r++, y += 0.2) {
           const y1 = Math.min(h, y + 0.19), off = r % 2 ? 0.2 : 0;
+          if (y1 <= yb) continue;
           for (let x = u0 - off; x < u1; x += 0.4) {
             const a = Math.max(u0, x), b = Math.min(u1, x + 0.39);
-            if (b - a > 0.01) front(parts.block, a, y, b, y1, RW.block, 0.6, R() * 3, R() * 3);
+            if (b - a > 0.01) front(parts.block, a, Math.max(y, yb), b, y1, RW.block, 0.6, R() * 3, R() * 3);
           }
         }
-      } else front(own ? own.paper : parts.paper, u0, 0, u1, h, back, 1.2);
+      } else front(own ? own.paper : parts.paper, u0, yb, u1, h, back, 1.2);
       // closed at the run's ends, top and bottom
       const sb = back, cap = side ? parts.mortar : own ? own.paper : parts.paper;
-      quad(cap, [u0, 0, -sb], [u0, 0, 0], [u0, h, 0], [u0, h, -sb], 1, 0, 0, sb / 0.6, h / 0.6);
-      quad(cap, [u1, 0, 0], [u1, 0, -sb], [u1, h, -sb], [u1, h, 0], -1, 0, 0, sb / 0.6, h / 0.6);
+      quad(cap, [u0, yb, -sb], [u0, yb, 0], [u0, h, 0], [u0, h, -sb], 1, 0, 0, sb / 0.6, hh / 0.6);
+      quad(cap, [u1, yb, 0], [u1, yb, -sb], [u1, h, -sb], [u1, h, 0], -1, 0, 0, sb / 0.6, hh / 0.6);
       quad(parts.mortar, [u0, h, 0], [u1, h, 0], [u1, h, -sb], [u0, h, -sb], 0, -1, 0, (u1 - u0) / 0.6, sb / 0.6);
-      quad(parts.mortar, [u0, 0, -sb], [u1, 0, -sb], [u1, 0, 0], [u0, 0, 0], 0, 1, 0, (u1 - u0) / 0.6, sb / 0.6);
+      quad(parts.mortar, [u0, yb, -sb], [u1, yb, -sb], [u1, yb, 0], [u0, yb, 0], 0, 1, 0, (u1 - u0) / 0.6, sb / 0.6);
     }
     rw.studs.sort((a, b) => a - b);
     if (own) for (const k of ['paper', 'wool']) {
@@ -33830,7 +33869,7 @@ function rwLocate(room, P, N) {
   else return null;
   const rw = room.rw[wi];
   if (!rw || Math.abs(dist) > 0.012 || ly < rw.y0 || ly > rw.y1) return null;
-  const si = rw.segs.findIndex((s) => u > s[0] + RW.inset && u < s[1] - RW.inset);
+  const si = rw.segs.findIndex((s) => u > s[0] + RW.inset && u < s[1] - RW.inset && ly > (s[2] || 0) + RW.inset);
   if (si < 0) return null;
   const L = RW.loc; L.rw = rw; L.si = si; L.u = u; L.y = ly;
   return L;
@@ -33918,9 +33957,10 @@ function rwBreak(room, rw, si, b, dir) {
 function rwHit(hit, toi, P, N, dir, d, E) {
   if (!RW.on) return null;
   const info = colliderInfo.get(hit.collider.handle);
-  if (!info || info.kind !== 'plaster' || !info.room || !info.room.rw || info.sbox) return null;
+  if (!info || info.kind !== 'plaster' || info.sbox) return null;
   if (toi < 0.003 && PEN.n > 0) return null;                       // still inside a slab it just left
-  const room = info.room, cosI = -dir.dot(N);
+  const room = rwFaceRoom(info, P, N); if (!room) return null;
+  const cosI = -dir.dot(N);
   if (cosI < 0.2) return null;                                     // glancing: as before
   const L = rwLocate(room, P, N);
   if (!L) return null;
@@ -43561,7 +43601,7 @@ const WS_ITEMS = [
   { id: 'akmn.light', gun: 'akmn', cat: 'tactical', name: 'Weapon light', price: 320, desc: 'On the right rail; lights dark rooms, shows you when on', requires: ['akmn.kit'], model: 'light', fx: {} },
   { id: 'akmn.laser', gun: 'akmn', cat: 'tactical', name: 'Laser module', price: 350, desc: 'On the left rail; hip-fire reference, shows you when on', requires: ['akmn.kit'], model: 'laser', fx: {} },
   { id: 'akmn.mag40', gun: 'akmn', cat: 'mag', name: '40-round magazine', price: 40, desc: '+10 rounds (RPK length); heavier, slower to seat', requires: [], model: 'ext-akmn', fx: {}, owned: true },
-  { id: 'akmn.stock', gun: 'akmn', cat: 'stock', name: 'Adjustable stock', price: 140, desc: 'Stock adapter, buffer tube, adjustable stock: steadier, less aim movement', requires: ['akmn.kit'], model: 'stock', fx: {} },
+  { id: 'akmn.stock', gun: 'akmn', cat: 'stock', name: 'Adjustable stock', price: 140, desc: 'Stock adapter, buffer tube, adjustable stock: steadier, less aim movement. On the bench: fit it at the vise', requires: [], model: 'stock', fx: {} },
   { id: 'akmn.nostock', gun: 'akmn', cat: 'stock', name: 'No stock (one-handed)', price: 0, owned: true, desc: 'Stock off, a cap on the receiver: lighter, held one-handed like a pistol; more kick and climb', requires: [], model: 'nostock', fx: {} },
   { id: 'akmn.sling', gun: 'akmn', cat: 'sling', cosmetic: true, name: 'Two-point sling', price: 50, desc: 'Cosmetic: carry only, no accuracy effect', requires: [], model: 'sling', fx: {} },
   // --- M4A1-S (step 105): every row a real part; M4_FX holds what each one does (fx below is derived from it at load) ---
@@ -57757,7 +57797,9 @@ async function titlePreload() {
     mark('rooms');
     tpreProbe();                                                   // the room's own reflections (step 37): their programs compile below, not in the first seconds
     await tpreStudios();                                           // the class picker's / workshop build view's studio scenes
+    const partsOut = tpreParts();                                  // 2.86: launchers, rounds, bayonets, the foregrip light, the AKM stock, every drum: built and compiled now, not at a purchase / fit
     await tpreFinal();                                             // what was made after the load (bench parts, outfits, ...) in both outputs + the post chain's own shaders
+    partsOut();
     mark('final');
   } catch (e) { console.warn('[title preload]', e); }
   TPRE.busy = false; mark('done');
@@ -57775,6 +57817,21 @@ async function tpreFinal() {
   await Promise.race([Promise.all(ps).catch(() => {}), new Promise((r) => setTimeout(r, 20000))]);
   if (gameStarted || renderer.xr.isPresenting) return;
   try { if (composer && postEnabled && !BOOST.on) { if (filmPass) filmPass.uniforms.uTime.value = 0; composer.render(1 / 60); } } catch (e) { /* drawn at the start */ }
+}
+// 2.86: parts nobody owns yet are built only when bought / fitted (geometry + a shader variant: a hitch at the bench).
+// Here at the title: their templates are made and a copy of each sits 50 m under the floor for tpreFinal's compile, then goes.
+function tpreParts() {
+  const tmp = [], props0 = [];
+  try {
+    if (typeof ubInit === 'function') { ubInit(); if (ubOn()) for (const k of ['m203', 'gp25', 'vfgl', 'baym9', 'bay6h4', 'm433p', 'vog']) { try { tmp.push(ubTpl(k).clone()); } catch (e) { /* made at first use */ } } }
+    if (AKMA.ready) { try { akmKit(); tmp.push(stkTpl('akStock', akmStockSpec).clone()); } catch (e) { /* made at first fit */ } }
+    if (DRUM.on) for (const t of Object.keys(DRUM.T)) { try { const q = createMag(t, DRUM.T[t].cap, true); if (q) props0.push(q); } catch (e) { /* made at first use */ } }
+  } catch (e) { console.warn('[title preload] parts', e); }
+  const g = new THREE.Group(); g.position.set(0, -50, 0);
+  for (const o of tmp) g.add(o);
+  scene.add(g);
+  for (const q of props0) { q.root.position.y -= 50; q.root.updateMatrixWorld(true); if (q.body) { setKinematic(q); } }
+  return () => { scene.remove(g); for (const q of props0) try { removeProp(q); } catch (e) { /* gone */ } };
 }
 // Step 37's capture of the room you start in (6 faces + PMREM), at once: in play it waited for headroom, then changed the
 // room materials' envMap, and those recompiled in the first seconds.
@@ -61719,12 +61776,13 @@ const AKM_ITEM = {
   akvg: { id: 'akmn.vg', slot: 'grip', label: 'vertical grip', z: -0.335, mass: 0.10, hold: 'fist' },
   akag: { id: 'akmn.ag', slot: 'grip', label: 'angled grip', z: -0.330, mass: 0.08, hold: 'pinch', supZ: -0.030 },
   akhs: { id: 'akmn.hs', slot: 'grip', label: 'hand stop', z: -0.362, mass: 0.03, hold: 'pinch', supZ: -0.025 },
+  akstock: { id: 'akmn.stock', slot: 'stock', label: 'adjustable stock', mass: 0.45, hold: 'fist' },   // 2.86: a bench part (adapter, tube, stock): no kit needed
   ats5: { id: 'akmn.sup', slot: 'muzzle', label: 'AKM suppressor (ATS5)', mass: 0.55, r: 0.021 },
   akcomp: { id: 'akmn.comp', slot: 'muzzle', label: 'AKM compensator', mass: 0.12, r: 0.012, vent: true },
   akfh: { id: 'akmn.fh', slot: 'muzzle', label: 'AKM flash hider', mass: 0.06, r: 0.011, flash: 0.3 }
 };
 const AKM_RAIL_PART = { light: ['right', -0.300], laser: ['left', -0.330] };   // the bench light / laser on the kit's side rails
-const AKM_HW = { kit: 'akmn.kit', stock: 'akmn.stock', covers: 'akmn.covers', sling: 'akmn.sling', nostock: 'akmn.nostock' };   // store rows built on the gun
+const AKM_HW = { kit: 'akmn.kit', covers: 'akmn.covers', sling: 'akmn.sling', nostock: 'akmn.nostock' };   // 2.86: the stock is a bench part (AKM_ITEM.akstock); H.stock = it is on the gun   // store rows built on the gun
 const AKM_MUZ = {}, AKM_KEY = {};                                   // store row -> chain kind; store row -> part key
 for (const [k, I] of Object.entries(AKM_ITEM)) { AKM_KEY[I.id] = k; if (I.slot === 'muzzle') { AKM_MUZ[I.id] = k; MUZ_DEV[k] = { m: I.mass, r: I.r, vent: !!I.vent, flash: I.flash || 0 }; } }
 const AKM_BENCH = [...Object.keys(AKM_KEY), 'akmn.light', 'akmn.laser'];   // rows a RELEASE at the vise writes back
@@ -61733,7 +61791,7 @@ const WB_AKM = [['akdot', false, 2.22, 2.47, Math.PI, 'akdot', 'akmn.dot'], ['ak
   ['akx2', false, 2.37, 2.47, Math.PI, 'akx2', 'akmn.2x'], ['akvg', false, 3.0, 2.48, Math.PI / 2, 'akvg', 'akmn.vg'],
   ['akag', false, 3.0, 2.62, Math.PI / 2, 'akag', 'akmn.ag'], ['akhs', false, 3.12, 2.48, Math.PI / 2, 'akhs', 'akmn.hs'],
   ['akfh', false, 3.12, 2.62, Math.PI / 2, 'akfh', 'akmn.fh'], ['akcomp', false, 3.0, 2.76, Math.PI / 2, 'akcomp', 'akmn.comp'],
-  ['sup', true, 3.1, 2.9, Math.PI / 2, 'ats5', 'akmn.sup']];
+  ['sup', true, 3.1, 2.9, Math.PI / 2, 'ats5', 'akmn.sup'], ['akstock', false, 2.9, 2.9, 0, 'akstock', 'akmn.stock']];
 /* AKM_FX: what each part does on the AKM (multipliers unless noted; fields as GLOCK_FX). Hardware mostly adds weight;
    every upgrade carries a cost (docs/ATTACHMENTS.md sections 8-9): optics trade aim-in time against the picture,
    muzzle devices weight out front against recoil / flash, grips weight against sway and climb. The can's report and
@@ -62117,6 +62175,7 @@ function akmModel(key) {                                            // [geometry
     case 'akvg': return [[K.vgGeo, K.poly]];
     case 'akag': return [[K.agGeo, K.poly]];
     case 'akhs': return [[K.hsGeo, K.poly]];
+    case 'akstock': return [[K.adapterGeo, K.alu], [K.tubeGeo, K.steel], [null, null, 'stockTpl']];
   }
   return null;
 }
@@ -62125,6 +62184,7 @@ function akmMakeAtt(key) {
   if (!parts) return null;
   const g = new THREE.Group(), box = new THREE.Box3(), item = { kind: 'att', type: key, akKey: key, label: I.label, hook: null, stuck: null, gun: null };
   for (const [geo, mat, role] of parts) {
+    if (role === 'stockTpl') { const S = stkTpl('akStock', akmStockSpec).clone(); g.add(S); S.updateMatrixWorld(true); box.union(new THREE.Box3().setFromObject(S)); continue; }   // 2.86: the sculpted stock
     const o = new THREE.Mesh(geo, mat); o.castShadow = !role; o.receiveShadow = true; g.add(o);
     if (role) { o.renderOrder = 2; item[role] = o; } else { geo.computeBoundingBox(); box.union(geo.boundingBox); }
   }
@@ -62144,6 +62204,7 @@ function akmLocal(it, P, Q) {
   const I = AKM_ITEM[it.akKey], M = AKMA.M;
   if (I && I.slot === 'optic') { Q.identity(); return P.set(0, M.optY, I.z); }
   if (I && I.slot === 'grip') { Q.identity(); return P.set(0, AKM_DIM.hg.bottom - AKM_DIM.rail.top, I.z); }
+  if (I && I.slot === 'stock') { Q.identity(); return P.set(0, 0, 0); }   // 2.86: built in the gun's own space
   const S = !I && AKM_RAIL_PART[it.sub];
   return S ? akmRailPose(S[0], S[1], P, Q) : null;
 }
@@ -62157,6 +62218,7 @@ const akmSlot = (it) => (AKM_ITEM[it.akKey] ? AKM_ITEM[it.akKey].slot : it.sub);
 const akmOwned = (id) => { const it = WORKSHOP.byId.get(id); return !!(it && it.owned); };
 // Can this rail part go on this AKM now? null = yes, else why not.
 function akmRefuse(g, it) {
+  if (akmSlot(it) === 'stock') { const on = g17On(g, (q) => q !== it && akmSlot(q) === 'stock'); return on ? `One stock: take the ${on.item.label} off first` : null; }   // 2.86: no kit needed
   if (!akmHw(g).kit) return 'No rail for it: fit the Modernization kit first (gunsmith store)';
   const s = akmSlot(it), on = g17On(g, (q) => q !== it && akmSlot(q) === s);
   if (!on) return null;
@@ -62168,7 +62230,7 @@ const _akP = new THREE.Vector3(), _akQ = new THREE.Quaternion();
 function akmBenchFit(g, p, reach) {
   if (!AKMA.ready || g.type !== 'akmn') return null;
   const it = p.item;
-  if (it.sub === 'dot' || it.sub === 'cover' || !akmHw(g).kit) return null;   // any-gun fit: the generic snap
+  if (it.sub === 'dot' || it.sub === 'cover' || (!akmHw(g).kit && akmSlot(it) !== 'stock')) return null;   // any-gun fit: the generic snap (2.86: the stock needs no kit)
   if (!akmPose(g, it, _akP, _akQ)) return null;
   if (reach && wbPartD(p, _akP, _akQ) > reach) return false;
   const why = akmRefuse(g, it);
@@ -62202,8 +62264,9 @@ function akmRefresh0(g) {
   if (!AKMA.ready || !g || g.type !== 'akmn' || !g.prop) return;
   const H = akmHw(g), d = WEAPON_DEFS.akmn, chain = muzState(g), dev = chain.length > 0, show = (list, v) => { for (const o of list) o.visible = v; };
   show(H.wood, !H.kit); H.rails.visible = H.kit; H.coverMesh.visible = H.kit && H.covers;
+  H.stock = (g.atts || []).some((p) => !p.removing && p.item.akKey === 'akstock');   // 2.86: the stock is a fitted part
   const noStock = !H.stock && H.nostock; g.oneHand = noStock;      // STOCKS: no stock = the rear cap, held one-handed
-  show(H.woodStock, !H.stock && !noStock); H.newStock.visible = H.stock; H.cap.visible = noStock;
+  show(H.woodStock, !H.stock && !noStock); H.newStock.visible = false; H.cap.visible = noStock;   // 2.86: the part draws itself
   for (const k of Object.keys(H.slings)) H.slings[k].visible = H.sling && !noStock && k === `${+H.kit}${+H.stock}`;
   show(H.brake, !dev); H.collar.visible = dev;                     // a device on: the brake off, the collar on
   let optic = null, grip = null;
@@ -62265,6 +62328,7 @@ function akmFromGun(g) {
     const it = WORKSHOP.byId.get(id); if (!it) continue;
     if (have.has(id)) { it.owned = true; WORKSHOP.fitted.add(id); } else WORKSHOP.fitted.delete(id);
   }
+  if (have.has('akmn.stock')) WORKSHOP.fitted.delete('akmn.nostock');   // 2.86: one stock
   wsSave(); WORKSHOP.dirty = true;
   akmRefresh(g);
   akmForEach((q) => { if (q !== g) akmSyncGun(q); });
@@ -65358,7 +65422,9 @@ function railBenchFit(g, p, reach) {
   if (reach) {
     let bd = Math.max(reach, RAIL.reach) + (D_GRIP(d) ? 0.04 : 0);
     g.model.updateMatrixWorld(true);
-    for (const x of S) { const dd = _rbW.copy(x.P).applyMatrix4(g.model.matrixWorld).distanceTo(p.root.position); if (dd < bd) { bd = dd; s = x; } }
+    let fb = null, fd = Infinity;
+    for (const x of S) { const dd = _rbW.copy(x.P).applyMatrix4(g.model.matrixWorld).distanceTo(p.root.position); if (dd < bd) { bd = dd; s = x; } if (dd < fd) { fd = dd; fb = x; } }
+    if (!s && fb && (near || wbNearGun(g, p))) s = fb;               // 2.86: the spot under the hand is taken (a launcher under the handguard): the nearest free one (side rails), not nothing
     if (!s) return false;
   } else s = S.find((x) => !x.bump) || S[0];
   if (s.bump) railBump(g, s.bump);
@@ -69691,13 +69757,34 @@ function ubSyncGun(g) {
     if (want && !have) {
       const p = ubMakeAtt(key); if (!p) continue;
       p.item.ubRow = id;
-      const S = ubSeat(g, p);
+      let S = ubSeat(g, p);
+      if (S.why && ubMoveGrips(g, p)) S = ubSeat(g, p);              // 2.86: a grip under the handguard moves to a free side rail for the launcher
       if (S.why) { removeProp(p); WORKSHOP.fitted.delete(id); off = true; wsMsg(S.why); continue; }
       ubPose(g, S, p); wbFreeze(g, p);
       if (!WB.atts.includes(p)) WB.atts.push(p);
     }
   }
   if (off) { wsSave(); WORKSHOP.dirty = true; }
+}
+// 2.86: grips on this gun's bottom rail (or its fixed under-handguard spot) move to the first free side / top rail spot,
+// remembered for the type (xtraGripRemember). Only parts frozen straight under the gun's model (the AKM / M4 grips).
+function ubMoveGrips(g, lp) {
+  if (!RAIL.on) return false;
+  let moved = false;
+  for (const q of (g.atts || []).slice()) {
+    const d = railDevOf(q.item);
+    if (!D_GRIP(d) || q.root.parent !== g.model) continue;
+    const P0 = q.root.position.clone(), Q0 = q.root.quaternion.clone(), r0 = q.item.rail;
+    const S = railSpots(g, d, q).filter((x) => x.f.side !== 'bottom').sort((x, y) => (x.f.side === 'right' ? 0 : 1) - (y.f.side === 'right' ? 0 : 1));
+    let ok = false;
+    for (const sp of S) {                                           // the first spot that leaves the launcher room (right rail first: the GP-25's sight is on the left)
+      q.root.position.copy(sp.P); q.root.quaternion.setFromAxisAngle(_wbZ, sp.rz); q.root.updateMatrixWorld(true);
+      if (!lp || !ubSeat(g, lp).why) { q.item.rail = railRec(sp); xtraGripRemember(g, q.item); ok = moved = true; break; }
+    }
+    if (!ok) { q.root.position.copy(P0); q.root.quaternion.copy(Q0); q.root.updateMatrixWorld(true); q.item.rail = r0; }
+  }
+  if (moved) attRefresh(g);
+  return moved;
 }
 function ubSyncType(t) { if (!ubOn()) return; for (const q of props) if (q.item && q.item.kind === 'gun' && q.item.type === t && !q.removing) { try { ubSyncGun(q.item); } catch (e) { console.warn('underbarrel sync', e); } } }
 // RELEASE at the vise: what is on this gun is the store's build for its type.
@@ -69984,7 +70071,7 @@ function ubPadRB(p, was) {
 }
 document.addEventListener('mousedown', (e) => { if (e.button === 1 && document.pointerLockElement === canvas && ubDeskKey()) e.preventDefault(); });
 if (window.__cqcDev) Object.defineProperty(window.__cqcDev, 'UB', { get() { return UB; }, configurable: true });   // (Object.assign copied the getter's value: null)
-if (window.__cqcDev) Object.assign(window.__cqcDev, { ubShotsTick, UB_ARM, UB_PARTS, UB_ROWS, UB_FX, UB_LUG, UB_SPEC, ubInit, ubTpl, ubMakeAtt, ubSeat, ubClash, ubSyncGun, ubBenchFit, ubFire, ubLoad, ubElev, ubStabDesk, ubStabHit, ubAfter, wbFreeze, railFaces, gunSpan, createGun, itemToWorld, WORKSHOP, attRefresh, wbMakeAtt, ubPose, removeProp, VLAS, vlSync, updateLasers, railLasersCast });
+if (window.__cqcDev) Object.assign(window.__cqcDev, { drumStore, drumSwap, akmSyncGun, ubShotsTick, UB_ARM, UB_PARTS, UB_ROWS, UB_FX, UB_LUG, UB_SPEC, ubInit, ubTpl, ubMakeAtt, ubSeat, ubClash, ubSyncGun, ubBenchFit, ubFire, ubLoad, ubElev, ubStabDesk, ubStabHit, ubAfter, wbFreeze, railFaces, gunSpan, createGun, itemToWorld, WORKSHOP, attRefresh, wbMakeAtt, ubPose, removeProp, VLAS, vlSync, updateLasers, railLasersCast });
 /* ============================================================================
  *  CLASS / LOADOUT PICKER (?classes=off). Shown once on a save (cqc.class.v1 { seen, last }) the first time a run starts in
  *  the safe room; again from the M menu (Game: "Choose class / loadout") and the terminal's GEAR tab. A class is a set of
