@@ -3272,3 +3272,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - physDeadGuard also wraps every world query (rays, shape casts, point / AABB queries, contact / intersection pairs) and the event queue drains: a removed collider / body passed as an exclude is dropped, a removed one asked about answers nothing, and a JS error thrown inside a predicate or callback is caught (it used to leave Rapier borrowed for good). The first caught one is kept (PHYS_DEAD.cb) and a later "recursive use" error toast names it.
 - His drop's shaders compile in the background when it arrives (warmSoon), not on your first grab.
 - Checked: module parse, VR drop-grab test, 3-room bot PASS.
+
+## CQC: Exit to main menu, more physics guards (update 2.78; headset check needed)
+- Exit to main menu: M menu Game "Exit to main menu" and the VR watch menu (the restart cell is split: Restart | Main menu), two presses within 3 s. Leaves multiplayer, ends the headset session, reloads the page to the title (a clean page also clears a crashed physics engine). Tested headless: back to the title, no errors.
+- physNanGuard also checks scalars and shape sizes: NaN / negative mass, density, friction, restitution, damping, additional mass skipped; 0 / negative / NaN shape sizes become 1 mm; a degenerate convex hull becomes a small ball (was null).
+- A "recursive use" / "unreachable" physics error now also tells the headset player to use Exit to main menu.

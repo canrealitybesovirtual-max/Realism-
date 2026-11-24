@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.77</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.78</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.77</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.78</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -45844,12 +45844,15 @@ function watchDrawPanel() {
     WATCH.hits.push({ id: k, x, y, w: bw, h: bh });
   });
   { // step 86: restart in the safe room (tap twice)
-    const i = MOD_LIST.length, x = 22 + (i % cols) * (bw + gap), y = top + Math.floor(i / cols) * (bh + gap), arm = restartArmed(), hov = WATCH.hover === 'restart';
-    c.fillStyle = arm ? 'rgba(255,110,80,.3)' : hov ? 'rgba(140,255,215,.16)' : 'rgba(140,255,215,.05)'; c.fillRect(x, y, bw, bh);
-    c.strokeStyle = arm ? '#ff8466' : hov ? '#c4f5e2' : 'rgba(140,255,215,.3)'; c.lineWidth = 3; c.strokeRect(x + 1.5, y + 1.5, bw - 3, bh - 3);
-    c.textAlign = 'center'; c.fillStyle = arm ? '#ff8466' : '#c4f5e2'; c.font = '600 27px "Barlow Semi Condensed", "Arial Narrow", sans-serif';
-    c.fillText(arm ? 'Tap again to restart' : 'Restart in safe room', x + bw / 2, y + bh / 2, bw - 20);
-    WATCH.hits.push({ id: 'restart', x, y, w: bw, h: bh });
+    const i = MOD_LIST.length, x0 = 22 + (i % cols) * (bw + gap), y = top + Math.floor(i / cols) * (bh + gap), hw = (bw - 8) / 2;   // 2.78: restart | main menu, half each
+    for (const [id, x, arm, a, b] of [['restart', x0, restartArmed(), 'Tap again', 'Restart'], ['exitmenu', x0 + hw + 8, exitArmed(), 'Tap again', 'Main menu']]) {
+      const hov = WATCH.hover === id;
+      c.fillStyle = arm ? 'rgba(255,110,80,.3)' : hov ? 'rgba(140,255,215,.16)' : 'rgba(140,255,215,.05)'; c.fillRect(x, y, hw, bh);
+      c.strokeStyle = arm ? '#ff8466' : hov ? '#c4f5e2' : 'rgba(140,255,215,.3)'; c.lineWidth = 3; c.strokeRect(x + 1.5, y + 1.5, hw - 3, bh - 3);
+      c.textAlign = 'center'; c.fillStyle = arm ? '#ff8466' : '#c4f5e2'; c.font = '600 25px "Barlow Semi Condensed", "Arial Narrow", sans-serif';
+      c.fillText(arm ? a : b, x + hw / 2, y + bh / 2, hw - 14);
+      WATCH.hits.push({ id, x, y, w: hw, h: bh });
+    }
   }
   yardWatchCells(c, 22, top, bw, bh, gap, cols);                   // outdoor start + stealth settings
   WATCH.panelTex.needsUpdate = true; WATCH.dirty = false;
@@ -45925,6 +45928,7 @@ function watchHitAt(l, pw, ph) {
 }
 function watchPanelPress(id, hand) {
   if (id === 'restart') { pulse(hand, 0.45, 18); sfxTick(2000); restartTap(); return; }   // step 86
+  if (id === 'exitmenu') { pulse(hand, 0.45, 18); sfxTick(2000); exitTap(); return; }    // 2.78
   if (yardCellPress(id)) { pulse(hand, 0.45, 18); sfxTick(2200); return; }   // outdoor start + stealth settings
   modSet(id, !MOD[id]); WATCH.flashId = id; WATCH.flashUntil = performance.now() / 1000 + 0.14;
   pulse(hand, 0.45, 18); sfxTick(MOD[id] ? 2600 : 1500);
@@ -46014,6 +46018,8 @@ function mwBuild(grid) {
   mwButton('game', null, 'Choose class / loadout', 'Preset builds for your guns: free, real parts (also on the terminal, GEAR)', () => clOpen());   // classes
   const rb = mwButton('game', 'mwRestart', 'Restart in safe room', 'Two presses within 3 s. The run ends: banked points stay, at-risk points are lost', () => restartTap());
   rb.classList.add('mw-restart');
+  const eb = mwButton('game', 'mwExit', 'Exit to main menu', 'Two presses within 3 s. Leaves the run (and multiplayer) and goes back to the title screen', () => exitTap());   // 2.78
+  eb.classList.add('mw-restart');
   mwButton('game', null, 'Controls panel', 'Every key and button (H)', () => { ui.hud.classList.toggle('hidden'); });
   mwNote('game', 'Difficulty, run mode and records are on the terminal in the safe room.');
   // Multiplayer and gameplay: the shared cells (YARD_CELLS), ids mw_<id> as yardDomBuild makes them
@@ -46106,6 +46112,34 @@ function restartTap() {
   RESTART.armUntil = 0; WATCH.dirty = true;
   restartToSafe();
 }
+// 2.78 EXIT TO MAIN MENU: two taps (watch menu or M menu). Leaves multiplayer, ends the headset session, and reloads the page:
+// the title screen comes up fresh (the run's state is not carried; saves are all in storage already). A clean start also
+// clears anything a crash left behind (a locked physics engine).
+const EXITM = { armUntil: 0, timer: 0, going: false };
+const exitArmed = () => performance.now() / 1000 < EXITM.armUntil;
+function exitTap() {
+  if (!exitArmed()) {
+    EXITM.armUntil = performance.now() / 1000 + 3;
+    clearTimeout(EXITM.timer); EXITM.timer = setTimeout(() => { WATCH.dirty = true; modDomSync(); }, 3050);
+    WATCH.dirty = true; modDomSync();
+    return;
+  }
+  EXITM.armUntil = 0; WATCH.dirty = true;
+  exitToMenu();
+}
+function exitToMenu() {
+  if (EXITM.going) return;
+  EXITM.going = true;
+  try { toast('Back to the main menu…', 4000); } catch (e) { /* no toast */ }
+  try { if (NET.st !== 'off') netLeave(true); } catch (e) { /* not connected */ }
+  let done = false;
+  const go = () => { if (done) return; done = true; location.reload(); };
+  try {
+    const xs = renderer && renderer.xr && renderer.xr.getSession && renderer.xr.getSession();
+    if (xs) { const g2 = () => setTimeout(go, 300); xs.end().then(g2, g2); setTimeout(go, 1800); return; }
+  } catch (e) { /* no session */ }
+  setTimeout(go, 400);                                             // after netLeave's 'bye' (sent, then closed in 150 ms)
+}
 function restartToSafe() {
   let safe = null;
   for (const r of stream.rooms.values()) if (r.kind === 'safe' && r.active) safe = r;
@@ -46123,6 +46157,8 @@ function modDomSync() {
   for (const b of document.querySelectorAll('#mwGrid button[data-mod]')) { const on = !!MOD[b.dataset.mod]; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.querySelector('b').textContent = on ? 'ON' : 'OFF'; }
   const rb = document.getElementById('mwRestart');
   if (rb) { const a = restartArmed(); mwCellText(rb, a ? 'Restart in safe room: PRESS AGAIN' : 'Restart in safe room'); rb.setAttribute('aria-pressed', a ? 'true' : 'false'); }
+  const ebx = document.getElementById('mwExit');
+  if (ebx) { const a = exitArmed(); mwCellText(ebx, a ? 'Exit to main menu: PRESS AGAIN' : 'Exit to main menu'); ebx.setAttribute('aria-pressed', a ? 'true' : 'false'); }
   const sub = document.getElementById('mwSub'); if (sub) sub.textContent = modAny() ? 'Mods on: this run scores nothing' : 'Score is on';
   if (sub) sub.classList.toggle('warn', modAny());
   mwSyncRows();
@@ -49378,6 +49414,38 @@ function physNanGuard() {
   wrap(RAPIER.Collider && RAPIER.Collider.prototype, ['setTranslation', 'setTranslationWrtParent', 'setRotation', 'setRotationWrtParent', 'setHalfExtents', 'setRadius'], 'collider');
   wrap(RAPIER.RigidBodyDesc && RAPIER.RigidBodyDesc.prototype, ['setTranslation', 'setRotation', 'setLinvel', 'setAngvel'], 'desc');
   wrap(RAPIER.ColliderDesc && RAPIER.ColliderDesc.prototype, ['setTranslation', 'setRotation'], 'desc');
+  // 2.78: scalars and shape sizes. A NaN mass / density / damping or a 0 / negative / NaN shape size can make Rapier's step
+  // panic (wasm 'unreachable'), which locks physics for good. Sizes become 1 mm, bad scalars are skipped.
+  const nanNote = (m) => { PHYS_NAN.n++; if (!PHYS_NAN.seen.has(m)) { PHYS_NAN.seen.add(m); console.warn('Physics: dropped a bad value for ' + m, (new Error().stack || '').split('\n')[3] || ''); } };
+  const okS = (v) => typeof v === 'number' && isFinite(v) && Math.abs(v) < 1e6;
+  const scal = (P, names, kind, pos) => {
+    if (!P) return;
+    for (const m of names) {
+      const f = P[m]; if (typeof f !== 'function') continue;
+      P[m] = function (v, w) { if (!okS(v) || (pos && v < 0)) { nanNote(kind + '.' + m); return this; } return f.call(this, v, w); };
+    }
+  };
+  scal(RAPIER.RigidBody && RAPIER.RigidBody.prototype, ['setLinearDamping', 'setAngularDamping', 'setAdditionalMass'], 'body', true);
+  scal(RAPIER.RigidBody && RAPIER.RigidBody.prototype, ['setGravityScale'], 'body', false);
+  scal(RAPIER.ColliderDesc && RAPIER.ColliderDesc.prototype, ['setMass', 'setDensity', 'setFriction', 'setRestitution', 'setContactForceEventThreshold'], 'desc', true);
+  scal(RAPIER.Collider && RAPIER.Collider.prototype, ['setMass', 'setDensity', 'setFriction', 'setRestitution', 'setRadius', 'setHalfHeight'], 'collider', true);
+  scal(RAPIER.RigidBodyDesc && RAPIER.RigidBodyDesc.prototype, ['setLinearDamping', 'setAngularDamping', 'setAdditionalMass'], 'desc', true);
+  const CD = RAPIER.ColliderDesc;
+  if (CD) for (const m of ['cuboid', 'ball', 'capsule', 'cylinder', 'cone', 'roundCuboid', 'roundCylinder', 'roundCone']) {
+    const f = CD[m]; if (typeof f !== 'function') continue;
+    CD[m] = function (a, b, c, d) {
+      const fx = (v) => (v === undefined ? v : okS(v) && v > 1e-4 ? v : (nanNote('shape.' + m), 1e-3));
+      return f.call(this, fx(a), fx(b), fx(c), d === undefined ? d : (okS(d) && d >= 0 ? d : 0));
+    };
+  }
+  if (CD && typeof CD.convexHull === 'function') {
+    const f = CD.convexHull;
+    CD.convexHull = function (pts) {
+      if (!pts || pts.length < 12) { nanNote('shape.convexHull'); return CD.ball(0.01); }
+      for (let i = 0; i < pts.length; i++) if (!okS(pts[i])) { nanNote('shape.convexHull'); return CD.ball(0.01); }
+      return f.call(this, pts) || CD.ball(0.01);                       // a flat / degenerate cloud: a small ball instead of null
+    };
+  }
 }
 function p10Ray(o, d, maxT, filter, excludeBody) {
   if (!P10.ray) P10.ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
@@ -58157,6 +58225,10 @@ function tickSafe(timeMs, frame) {
       FRAME_ERR.seen.add(msg); FRAME_ERR.list.push(msg);
       console.error('[frame] error caught, game keeps running:', e);
       toast('Game error (still running): ' + msg + (/recursive use/.test(msg) ? ' | first: ' + (PHYS_DEAD.cb || FRAME_ERR.list[0] || '?') : ''), 12000);   // 2.77: name what locked physics
+      if (/recursive use|unreachable/.test(msg) && !FRAME_ERR.phys) {   // 2.78: physics is gone for this page: say how to get a clean one
+        FRAME_ERR.phys = true;
+        try { vrNote('Physics stopped. Menu: Exit to main menu restarts cleanly', 9); } catch (er) { /* no headset note */ }
+      }
     }
     // Entry blackout fix: the headset clears its framebuffer every frame, so a frame that threw before its draw was shown
     // black (a blink, often on the frame a room is entered or built). Draw what there is instead.
