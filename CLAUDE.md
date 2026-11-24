@@ -3316,3 +3316,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Gun locker: new safe rooms get new gun copies, so each was measured again (15-30 ms a safe room); glBoundsKept also keeps the box per gun / magazine type (same geometries, versions, draw ranges, places in the gun within 10 um). ?glbtype=off.
 - Checked already, no change: no shaders compile and no Xbox textures shrink after the first room (stairwell and office included).
 - Left: auto quality resizing on a slow frame (computer), enemy model clone at a spawn, hole-snap grid finished on demand by the first blood decal.
+
+## CQC: grenade launchers go off on impact, real-looking M203 / GP-25 (update 2.85; headset check needed)
+- Rounds arm at UB_ARM 2.5 m of flight (was 15 m: nearly every shot in a room was a dud that bounced). ?ubarm=15 = old. Computer ranging works down to 2 m. Tested headless: rounds fired at walls ~4.5 m away explode on all four headings.
+- M203 rebuilt: receiver is an extruded side outline (chamfered nose, rounded belly, rear trigger housing), top mounting rail with slot, side flutes and seams, cross pins, knurled barrel-latch button, one forged trigger guard loop, curved trigger, safety blade, extractor block, QD sling stud; barrel is a turned profile (chamber shoulder, grip bands, muzzle collar, chamfered crown) with a steel liner and rifling. Own hard-coat anodised material WM.ubAnod (lighter grey, less mirror; same program as the attachments' anodised).
+- GP-25 rebuilt: extruded receiver with a sloped nose, turned steel barrel with muzzle collar, raked pistol grip with finger grooves and a stippled band, forged trigger guard loop, curved trigger, lug clamp with cross pin and latch, range-sight marks. Parkerised steel WM.ubSteel (the AK black lighter, rougher).
+- ?dev: __cqcDev.UB now a real getter (Object.assign had copied null), ubShotsTick, UB_ARM.

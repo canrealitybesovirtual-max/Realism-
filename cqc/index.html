@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.84</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.85</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1949,7 +1949,7 @@
     <tr><td>Reload / rack</td><td>R reloads (with empty hands: resets loose objects in loaded rooms). V racks the slide, works the bolt or pumps. Shift+V checks the chamber (headset: pull the slide or bolt back a little)</td></tr>
     <tr><td>Second sight</td><td>Comma while aiming switches to an offset dot (cants the gun) or the red dot on top of the AWM's scope; Period flips a magnifier or flip-up sights. Headset: put your eye behind it</td></tr>
     <tr><td>Fire selector</td><td>X</td></tr>
-    <tr><td>Underbarrel</td><td>Grenade launcher (M203 / GP-25, fitted at the GUNSMITH): middle mouse or 6 fires it (empty: loads a round), Shift+R loads. Rounds arm after 15 m. Bayonet fitted: G stabs</td></tr>
+    <tr><td>Underbarrel</td><td>Grenade launcher (M203 / GP-25, fitted at the GUNSMITH): middle mouse or 6 fires it (empty: loads a round), Shift+R loads. Rounds go off on impact (past 2.5 m). Bayonet fitted: G stabs</td></tr>
     <tr><td>Holster / sling</td><td>1 holsters a pistol at the hip, 2 slings a rifle on the chest. Again to draw</td></tr>
     <tr><td>Weapon light / laser</td><td>F / T. Hold them to switch to infrared (seen only through night vision)</td></tr>
     <tr><td>Night vision</td><td>N flips it down or up once you wear it (bought at the GUNSMITH computer, kept in your locker)</td></tr>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.84</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.85</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -69260,7 +69260,7 @@ if (/[?&]dev\b/.test(QS)) window.__cqcEmote = { EMO_SD_A, navGrid, navFree, padP
  *  handguard -0.26..-0.37 (bottom -0.0263..-0.0244), cleaning rod -0.017, lug z -0.49 bottom -0.0191, FSB face -0.587.
  *  Launchers: computer middle mouse or 6 (fire, or load when empty; Shift+R loads), pad RB tap (hold = frag), headset:
  *  support hand on the gun, its trigger fires, its A / X loads a round from the belt (UB.inv). 76 m/s, gravity +
- *  quadratic drag (k 0.00115 / m), arms at 15 m of flight; inside that a dud that bounces; armed: fragBlast on impact.
+ *  quadratic drag (k 0.00115 / m), arms at UB_ARM (2.5 m) of flight; inside that a dud that bounces; armed: fragBlast on impact.
  *  The computer sight is ranged to what the dot is on. Bayonets: G (pad View) stabs; headset: a thrust over 2 m/s.
  * ========================================================================= */
 var UB = null;   // var, not const: hooks run before this section has run (the module waits on top-level awaits)
@@ -69285,6 +69285,8 @@ const UB_FX = {
   vfgl: { m: 0.24, kick: 0.96, climb: 0.88, sway: 0.92, aim: 0.94, ads: 1.03, lever: 0.3, stat: { acc: 2, vis: 12 } }
 };
 const UB_BAY_D = { label: 'bayonet', impulse: 0.6, pellets: 1, cls: 'melee', sound: null, casing: null };
+// Arming distance (m of flight): an M433 arms at 14-27 m, so nearly every CQC shot was a dud; now 2.5 m (?ubarm=15 = old).
+const UB_ARM = (() => { const m = /[?&]ubarm=([\d.]+)/.exec(QS); return m ? +m[1] : 2.5; })();
 const UB_DUD_D = { label: '40 mm round', impulse: 1.2, pellets: 1, cls: 'melee', sound: null, casing: null };
 
 function ubInit() {
@@ -69293,10 +69295,10 @@ function ubInit() {
     v: new THREE.Vector3(), v2: new THREE.Vector3(), v3: new THREE.Vector3(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), m: new THREE.Matrix4(), box: new Array(6),
     tips: new Map(), padRB: -1, rc: new THREE.Raycaster() };
   if (!UB.on) return;
-  GUN_MATS.ubYel = ['ubYellow', 0.3, false];
+  GUN_MATS.ubYel = ['ubYellow', 0.3, false]; GUN_MATS.ubAn = ['ubAnod', 0.3, true]; GUN_MATS.ubSt = ['ubSteel', 0.3, true];
   // store rows
   const rows = [
-    { id: 'm4a1s.m203', gun: 'm4a1s', cat: 'underbarrel', name: 'M203 40 mm grenade launcher', price: 900, desc: 'Clamps under the handguard (rail clamp on the quad rail). Single-shot 40 mm HE, arms at 15 m; 1.4 kg forward', requires: [], model: 'm203', fx: {} },
+    { id: 'm4a1s.m203', gun: 'm4a1s', cat: 'underbarrel', name: 'M203 40 mm grenade launcher', price: 900, desc: 'Clamps under the handguard (rail clamp on the quad rail). Single-shot 40 mm HE, goes off on impact; 1.4 kg forward', requires: [], model: 'm203', fx: {} },
     { id: 'm4a1s.vfgl', gun: 'm4a1s', cat: 'underbarrel', name: 'Foregrip weapon light (M900 class)', price: 340, desc: 'Vertical grip with a light in its head: steadier, lights the room; pressure pads', requires: ['m4a1s.ras'], model: 'vfgl', fx: {} },
     { id: 'm4a1s.bay', gun: 'm4a1s', cat: 'accessories', name: 'M9 bayonet', price: 120, desc: 'On the front sight lug, ring over the muzzle (not with a can or the M203). G / a thrust stabs', requires: [], model: 'baym9', fx: {} },
     { id: 'akmn.gp25', gun: 'akmn', cat: 'underbarrel', name: 'GP-25 40 mm grenade launcher', price: 800, desc: 'Under the handguard on the bayonet lug; muzzle-loaded VOG-25, its own grip and trigger', requires: [], model: 'gp25', fx: {} },
@@ -69327,6 +69329,16 @@ function ubInit() {
 function ubSave() { try { localStorage.setItem('cqc.ub.v1', JSON.stringify({ v: 1, inv: UB.inv })); } catch (e) { /* this visit */ } }
 const ubOn = () => !!(UB && UB.on);
 function ubMats() {
+  // the launchers' hard-coat anodised aluminium: the attachments' brushed set, a lighter grey with less mirror (the shared
+  // anodised read as a black silhouette on a big part); same program (only values differ)
+  if (!WM.ubAnod && WM.anodized) {
+    const m = WM.anodized.clone(); m.color.set('#7c8087'); m.metalness = 0.3; m.roughness = 0.5;
+    m.onBeforeCompile = WM.anodized.onBeforeCompile; m.customProgramCacheKey = WM.anodized.customProgramCacheKey; WM.ubAnod = m;
+  }
+  if (!WM.ubSteel && WM.akBlack) {   // the GP-25's parkerised steel: the AK black a little lighter and less glossy
+    const m = WM.akBlack.clone(); m.color.multiplyScalar(1.7); if (m.roughness != null) m.roughness = Math.min(1, m.roughness * 1.15);
+    m.onBeforeCompile = WM.akBlack.onBeforeCompile; m.customProgramCacheKey = WM.akBlack.customProgramCacheKey; WM.ubSteel = m;
+  }
   if (!WM.ubYellow) WM.ubYellow = new THREE.MeshStandardMaterial({ color: 0xc9a62a, roughness: 0.55, metalness: 0 });
   if (!WM.lensOn) WM.lensOn = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: new THREE.Color(0xfff4e0), emissiveIntensity: 3, roughness: 0.1, metalness: 0 });
   if (!WM.lensOff) WM.lensOff = new THREE.MeshStandardMaterial({ color: 0x8a949c, roughness: 0.06, metalness: 0.2, transparent: true, opacity: 0.94 });
@@ -69336,26 +69348,43 @@ function ubMats() {
 const UB_SPEC = {
   // M203: aluminium receiver with its slide rail, the barrel (moving group), trigger guard, safety, latch; quadrant / leaf sight on the left
   m203body() {
-    const p = [pB('anod', 0.054, 0.066, 0.095, 0, -0.039, -0.0475, 0, 0, 0, 0.004), pB('anod', 0.026, 0.006, 0.095, 0, -0.003, -0.0475, 0, 0, 0, 0.001)];
-    for (const sx of [-1, 1]) { p.push(pB('anodD', 0.0008, 0.01, 0.07, sx * 0.0272, -0.032, -0.05, 0, 0, 0, 0.0003), pB('anodD', 0.0008, 0.004, 0.03, sx * 0.0272, -0.058, -0.065, 0, 0, 0, 0.0003)); }
-    p.push(pCX('steel', 0.0022, 0.0575, 0, -0.06, -0.012, 12), pCX('steel', 0.0022, 0.0575, 0, -0.022, -0.084, 12), pCX('steel', 0.0018, 0.0575, 0, -0.05, -0.05, 12));
-    p.push(pCX('steel', 0.0045, 0.006, -0.0295, -0.048, -0.074, 18), pB('rubber', 0.002, 0.006, 0.006, -0.0328, -0.048, -0.074, 0, 0, 0, 0.0008));   // barrel latch, left
-    // trigger guard: rear post, bottom bar, front post; the trigger blade; the safety ahead of it inside the guard
-    p.push(pB('anod', 0.007, 0.032, 0.006, 0, -0.087, -0.004, 0, 0, 0, 0.001), pB('anod', 0.007, 0.005, 0.052, 0, -0.1015, -0.027, 0, 0, 0, 0.0015), pB('anod', 0.007, 0.032, 0.006, 0, -0.087, -0.051, 0, 0, 0, 0.001));
-    p.push(pB('steelB', 0.0045, 0.022, 0.0055, 0, -0.084, -0.022, 0.22, 0, 0, 0.0012), pB('steel', 0.0035, 0.012, 0.004, 0, -0.08, -0.041, -0.2, 0, 0, 0.0008));
+    // receiver: side outline extruded across (chamfered nose and tail, rounded belly), top mounting rail with its slot,
+    // flutes along the sides, the rear trigger housing, cross pins, the barrel latch button on the left
+    const p = [pE('ubAn', 0.054, gpath().M(0.004, -0.0058).L(-0.096, -0.0058).L(-0.1015, -0.011).L(-0.1015, -0.061).Q(-0.1015, -0.0715, -0.091, -0.0715)
+      .L(-0.064, -0.0715).L(-0.058, -0.075).L(0.0, -0.075).Q(0.0065, -0.075, 0.0065, -0.068).L(0.0065, -0.012).Z(), { bevel: 0.0028 }),
+      pB('ubAn', 0.028, 0.0062, 0.1, 0, -0.0031, -0.048, 0, 0, 0, 0.0012), pB('dark', 0.006, 0.0012, 0.088, 0, -0.0004, -0.048, 0, 0, 0, 0.0002)];
+    for (const sx of [-1, 1]) {
+      for (const y of [-0.0175, -0.0565]) p.push(pB('anodD', 0.0012, 0.0042, 0.072, sx * 0.0272, y, -0.052, 0, 0, 0, 0.0004));   // flutes
+      p.push(pB('anodD', 0.0012, 0.026, 0.0016, sx * 0.0272, -0.037, -0.0905, 0, 0, 0, 0.0003), pB('anodD', 0.0012, 0.026, 0.0016, sx * 0.0272, -0.037, -0.0115, 0, 0, 0, 0.0003));   // seams
+    }
+    for (const [y, z] of [[-0.064, -0.012], [-0.0135, -0.086], [-0.064, -0.084], [-0.0135, -0.016]]) p.push(pCX('steel', 0.0021, 0.0566, 0, y, z, 14), pCX('dark', 0.0011, 0.0572, 0, y, z, 8));
+    // barrel latch: a knurled button in a raised boss, left side
+    p.push(pCX('ubAn', 0.0072, 0.004, -0.0285, -0.044, -0.074, 22), pCX('steelB', 0.0052, 0.0068, -0.0308, -0.044, -0.074, 18));
+    for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5; p.push(pB('dark', 0.0007, 0.0012, 0.0012, -0.0342, -0.044 + Math.sin(a) * 0.0046, -0.074 + Math.cos(a) * 0.0046, a, 0, 0, 0.0001)); }
+    // trigger guard: one forged loop under the housing; the curved trigger; the safety blade in front of it
+    p.push(pE('ubAn', 0.0085, rrP(-0.064, -0.112, 0.0085, -0.068, 0.013), { bevel: 0.0016, holes: [rrP(-0.0565, -0.1045, 0.001, -0.0745, 0.009)] }));
+    p.push(pE('steelB', 0.0058, gpath().M(-0.0255, -0.0745).Q(-0.031, -0.084, -0.0262, -0.0965).L(-0.0215, -0.0965).Q(-0.0255, -0.0855, -0.0198, -0.0745).Z(), { bevel: 0.0008 }));
+    p.push(pE('steel', 0.004, gpath().M(-0.0455, -0.0745).L(-0.0505, -0.0835).L(-0.047, -0.0862).L(-0.0405, -0.0745).Z(), { bevel: 0.0006 }));
+    // ejector / extractor block at the back face, a QD sling stud on the right
+    p.push(pB('steelB', 0.03, 0.03, 0.004, 0, -0.0385, 0.0072, 0, 0, 0, 0.002), pCX('steel', 0.0048, 0.006, 0.0298, -0.06, -0.03, 18), pCX('dark', 0.0025, 0.0065, 0.0302, -0.06, -0.03, 10));
     return p;
   },
   m203barrel() {
-    const y = -0.0385, L = 0.256, zc = -0.006 - L / 2;
-    const p = [{ ...pC('anod', 0.0262, 0.0262, L, 0, y, zc, 40), tube: 0.0058 }, { ...pC('anodD', 0.0205, 0.0205, L - 0.002, 0, y, zc, 32), tube: 0.0007 },
-      { ...pC('anod', 0.0274, 0.0274, 0.014, 0, y, -0.006 - L + 0.007, 40), tube: 0.007 }, pB('anod', 0.016, 0.0075, 0.088, 0, -0.0095, -0.05, 0, 0, 0, 0.001)];
-    for (let k = 0; k < 6; k++) { const a = Math.PI * (0.2 + k * 0.32); p.push(pB('anodD', 0.003, 0.0012, 0.15, Math.cos(a) * 0.0263, y - Math.abs(Math.sin(a)) * 0.0263, -0.17, 0, 0, a - Math.PI / 2, 0.0004)); }   // the barrel's flats
+    // turned aluminium barrel: chamber shoulder, long flats along both sides of the rear half, two grip bands, a raised
+    // muzzle collar and a chamfered crown; rifled bore (6 lands) with the steel liner showing at the crown; the barrel's
+    // top rib rides in the receiver
+    const y = -0.0385, L = 0.256, z0 = -0.006, zc = z0 - L / 2;
+    const prof = [[0.0207, 0], [0.0252, 0], [0.0262, 0.0015], [0.0262, 0.165], [0.0255, 0.1665], [0.0255, 0.1725], [0.0262, 0.174], [0.0262, 0.186],
+      [0.0255, 0.1875], [0.0255, 0.1935], [0.0262, 0.195], [0.0262, 0.236], [0.0274, 0.238], [0.0276, 0.25], [0.0268, 0.2545], [0.0228, L], [0.0207, L - 0.003]];
+    const p = [{ ...M4_LATHE(prof, 'ubAn', 44), p: [0, y, z0] }, { ...pC('anodD', 0.0205, 0.0205, L - 0.002, 0, y, zc, 36), tube: 0.0007 },
+      { ...pC('steelB', 0.0209, 0.0209, 0.004, 0, y, z0 - L + 0.004, 36), tube: 0.0006 }, pB('ubAn', 0.016, 0.0075, 0.088, 0, -0.0095, -0.05, 0, 0, 0, 0.001)];
     for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; p.push(pB('anodD', 0.003, 0.0016, 0.24, Math.cos(a) * 0.0198, y + Math.sin(a) * 0.0198, zc, 0, 0, a + Math.PI / 2, 0.0003)); }   // rifling lands
     return p;
   },
   m203sight() {   // quadrant sight on a plate up the left side, the leaf folded on top
-    const p = [pB('anod', 0.004, 0.064, 0.042, -0.0298, 0.0215, -0.07, 0, 0, 0, 0.001), pCX('anod', 0.016, 0.006, -0.0348, 0.034, -0.07, 36), pCX('anodD', 0.0135, 0.0008, -0.0381, 0.034, -0.07, 32)];
-    for (let k = 0; k < 9; k++) { const a = -0.3 + k * 0.32; p.push(pB('btn', 0.0006, 0.004, 0.0009, -0.0386, 0.034 + Math.cos(a) * 0.011, -0.07 + Math.sin(a) * 0.011, a, 0, 0, 0.0001)); }   // range marks
+    const p = [pB('ubAn', 0.004, 0.064, 0.042, -0.0298, 0.0215, -0.07, 0, 0, 0, 0.0012), pCX('ubAn', 0.016, 0.006, -0.0348, 0.034, -0.07, 40), pCX('anodD', 0.0135, 0.0008, -0.0381, 0.034, -0.07, 36),
+      pCX('steelB', 0.0035, 0.004, -0.0398, 0.034, -0.07, 16)];
+    for (let k = 0; k < 9; k++) { const a = -0.3 + k * 0.32; p.push(pB('btn', 0.0006, k % 2 ? 0.0028 : 0.0045, 0.0009, -0.0386, 0.034 + Math.cos(a) * 0.011, -0.07 + Math.sin(a) * 0.011, a, 0, 0, 0.0001)); }   // range marks
     p.push(pB('steelB', 0.003, 0.004, 0.064, -0.0405, 0.034, -0.07, 0, 0, 0, 0.0008), pT('steelB', 0.0032, 0.0011, -0.0405, 0.039, -0.04, 0, Math.PI / 2, 0), pB('steelB', 0.003, 0.009, 0.0025, -0.0405, 0.0385, -0.101, 0, 0, 0, 0.0005));
     p.push(pB('steelB', 0.014, 0.0025, 0.034, -0.0298, 0.0548, -0.07, 0, 0, 0, 0.0008), pCX('steel', 0.0018, 0.016, -0.0298, 0.0548, -0.054, 10));   // folded leaf on its hinge
     return p;
@@ -69363,17 +69392,30 @@ const UB_SPEC = {
   m203jaws() { return [pB('anod', 0.03, 0.004, 0.082, 0, -0.002, -0.05, 0, 0, 0, 0.001), ...m4Jaws(0.076, -1, -0.05)]; },
   // GP-25: bracket with its lug latch, trigger housing, pistol grip, guard, safety, barrel, range sight on the left
   gp25() {
-    const p = [pB('akBlk', 0.03, 0.008, 0.225, 0, -0.004, -0.1125, 0, 0, 0, 0.0015), pB('akBlk', 0.026, 0.012, 0.022, 0, -0.006, -0.214, 0, 0, 0, 0.002),
-      pB('akBlk', 0.05, 0.052, 0.086, 0, -0.034, -0.045, 0, 0, 0, 0.005), pB('akBlk', 0.014, 0.012, 0.11, 0, -0.012, -0.142, 0, 0, 0, 0.002),
-      { ...pC('akBlk', 0.0255, 0.0255, 0.125, 0, -0.036, -0.1425, 40), tube: 0.0055 }, { ...pC('akBlk', 0.0278, 0.0278, 0.016, 0, -0.036, -0.197, 40), tube: 0.0078 },
-      { ...pC('dark', 0.0201, 0.0201, 0.12, 0, -0.036, -0.1425, 32), tube: 0.0006 }];
+    // bracket: a long flat bar under the handguard with its lug clamp in front and the latch lever; the receiver: side
+    // outline extruded across (sloped nose into the barrel, rounded belly); the steel barrel turned with a muzzle collar,
+    // 7 lands; the pistol grip with finger grooves and a stippled band; one forged trigger guard; trigger, safety, the
+    // range sight on the left
+    const p = [pB('ubSt', 0.03, 0.0075, 0.225, 0, -0.0042, -0.1125, 0, 0, 0, 0.0016), pB('ubSt', 0.026, 0.013, 0.024, 0, -0.0062, -0.212, 0, 0, 0, 0.0025),
+      pB('dark', 0.012, 0.004, 0.012, 0, -0.0005, -0.212, 0, 0, 0, 0.0005), pCX('steel', 0.0025, 0.03, 0, -0.008, -0.212, 12), pB('steelB', 0.004, 0.006, 0.022, 0.0158, -0.006, -0.208, 0, 0, 0, 0.0008),
+      pE('ubSt', 0.05, gpath().M(0.004, -0.0078).L(-0.074, -0.0078).Q(-0.084, -0.0078, -0.09, -0.016).L(-0.094, -0.024).L(-0.094, -0.054).Q(-0.094, -0.0625, -0.085, -0.0625)
+        .L(-0.012, -0.0625).Q(0.004, -0.0625, 0.004, -0.048).Z(), { bevel: 0.0032 }),
+      pB('ubSt', 0.014, 0.012, 0.11, 0, -0.012, -0.142, 0, 0, 0, 0.002)];
+    for (const sx of [-1, 1]) p.push(pB('dark', 0.0012, 0.004, 0.064, sx * 0.0252, -0.022, -0.046, 0, 0, 0, 0.0004), pCX('steel', 0.0024, 0.0515, 0, -0.052, -0.012, 12), pCX('steel', 0.0024, 0.0515, 0, -0.02, -0.08, 12));
+    const prof = [[0.0202, 0], [0.0248, 0], [0.0255, 0.002], [0.0255, 0.104], [0.0264, 0.106], [0.0279, 0.108], [0.0279, 0.12], [0.027, 0.1235], [0.0225, 0.1255], [0.0204, 0.123]];
+    p.push({ ...M4_LATHE(prof, 'ubSt', 44), p: [0, -0.036, -0.08] }, { ...pC('dark', 0.0201, 0.0201, 0.122, 0, -0.036, -0.1415, 32), tube: 0.0006 });
     for (let k = 0; k < 7; k++) { const a = k * 2 * Math.PI / 7; p.push(pB('anodD', 0.003, 0.0015, 0.11, Math.cos(a) * 0.0194, -0.036 + Math.sin(a) * 0.0194, -0.145, 0, 0, a + Math.PI / 2, 0.0003)); }   // rifling
-    p.push(pE('furn', 0.03, gpath().M(-0.052, -0.059).L(-0.012, -0.059).Q(-0.004, -0.09, 0.006, -0.128).Q(0.004, -0.137, -0.006, -0.137).L(-0.03, -0.137).Q(-0.04, -0.12, -0.044, -0.096).Q(-0.05, -0.08, -0.052, -0.059).Z(), { bevel: 0.004 }));
-    for (let k = 0; k < 4; k++) p.push(pB('furnD', 0.0304, 0.0016, 0.012, 0, -0.078 - k * 0.013, -0.046 + k * 0.004, -0.3, 0, 0, 0.0004));
-    p.push(pB('akBlk', 0.007, 0.005, 0.046, 0, -0.094, -0.076, 0, 0, 0, 0.0015), pB('akBlk', 0.007, 0.036, 0.006, 0, -0.078, -0.098, 0, 0, 0, 0.001));
-    p.push(pB('steelB', 0.0045, 0.022, 0.0055, 0, -0.072, -0.07, 0.22, 0, 0, 0.0012), pB('steel', 0.004, 0.006, 0.016, 0.0268, -0.045, -0.03, 0, 0, 0, 0.001), pCX('steel', 0.003, 0.004, 0.0275, -0.045, -0.022, 10));
-    p.push(pB('akBlk', 0.004, 0.042, 0.05, -0.0272, 0.008, -0.07, 0, 0, 0, 0.001), pCX('akBlk', 0.012, 0.009, -0.0318, 0.021, -0.07, 28), pCX('btn', 0.0122, 0.0012, -0.0368, 0.021, -0.07, 28),
+    // pistol grip: raked, finger grooves on the front strap, a rounded heel
+    p.push(pE('furn', 0.03, gpath().M(-0.054, -0.0605).L(-0.012, -0.0605).Q(-0.004, -0.09, 0.006, -0.128).Q(0.007, -0.1385, -0.004, -0.139).L(-0.03, -0.139)
+      .Q(-0.036, -0.13, -0.04, -0.122).Q(-0.045, -0.115, -0.041, -0.108).Q(-0.046, -0.1, -0.044, -0.093).Q(-0.05, -0.084, -0.048, -0.077).Q(-0.054, -0.07, -0.054, -0.0605).Z(), { bevel: 0.0055 }));
+    for (let k = 0; k < 7; k++) p.push(pB('furnD', 0.0306, 0.0014, 0.0016, 0, -0.082 - k * 0.0068, -0.018 + k * 0.0022 * 0 - k * 0.0018, -0.3, 0, 0, 0.0003));   // stipple band
+    p.push(pB('furnD', 0.0306, 0.0015, 0.03, 0, -0.1385, -0.017, 0, 0, 0, 0.0005));   // butt seam
+    p.push(pE('ubSt', 0.0075, rrP(-0.104, -0.1, -0.044, -0.059, 0.012), { bevel: 0.0014, holes: [rrP(-0.096, -0.0925, -0.052, -0.064, 0.008)] }));
+    p.push(pE('steelB', 0.0055, gpath().M(-0.07, -0.0635).Q(-0.0755, -0.072, -0.0712, -0.085).L(-0.0665, -0.085).Q(-0.07, -0.074, -0.0645, -0.0635).Z(), { bevel: 0.0008 }));
+    p.push(pB('steel', 0.004, 0.006, 0.016, 0.0268, -0.045, -0.03, 0, 0, 0, 0.001), pCX('steel', 0.003, 0.004, 0.0275, -0.045, -0.022, 10));   // safety, right
+    p.push(pB('ubSt', 0.004, 0.042, 0.05, -0.0272, 0.008, -0.07, 0, 0, 0, 0.0012), pCX('ubSt', 0.012, 0.009, -0.0318, 0.021, -0.07, 32), pCX('btn', 0.0122, 0.0012, -0.0368, 0.021, -0.07, 32),
       pB('steelB', 0.0022, 0.018, 0.032, -0.0338, 0.035, -0.07, 0, 0, 0, 0.0005), pCX('steel', 0.002, 0.012, -0.0272, 0.016, -0.11, 10), pCX('steel', 0.002, 0.012, -0.0272, -0.002, -0.03, 10));
+    for (let k = 0; k < 7; k++) { const a = -0.2 + k * 0.33; p.push(pB('dark', 0.0006, k % 2 ? 0.0024 : 0.004, 0.0008, -0.0376, 0.021 + Math.cos(a) * 0.0095, -0.07 + Math.sin(a) * 0.0095, a, 0, 0, 0.0001)); }
     return p;
   },
   // M9: muzzle ring + guard, checkered handle, pommel with the lug channel and release; clip-point blade, sawback, wire-cutter hole
@@ -69762,7 +69804,7 @@ function ubFire(g) {
   const o = new THREE.Vector3(K.muz[0], K.muz[1], K.muz[2] - 0.01).applyMatrix4(L.root.matrixWorld), dir = new THREE.Vector3(0, 0, -1).transformDirection(L.root.matrixWorld);
   if (!renderer.xr.isPresenting) {   // computer: along the view, the sight ranged to what the dot is on
     camera.getWorldDirection(dir);
-    const R = clamp(g.aimD || 30, 15, 350), a = ubElev(R), right = UB.v.crossVectors(dir, Y_AXIS).normalize();
+    const R = clamp(g.aimD || 30, 2, 350), a = ubElev(R), right = UB.v.crossVectors(dir, Y_AXIS).normalize();
     if (right.lengthSq() > 0.5) dir.applyAxisAngle(right, a);
   }
   st.loaded = false; st.spent = !!K.open;
@@ -69800,7 +69842,7 @@ function ubShotsTick(dt) {
       if (eh || hit) {
         const t = eh ? eh.t : toi, P = UB.v2.copy(s.p).addScaledVector(d, t);
         s.dist += t;
-        if (s.dist >= 15) { if (!s.remote) { const BP = P.addScaledVector(d, -0.04).clone(); fragBlast(BP, false); mpsUbBoom(BP); } scene.remove(s.m); S.splice(i, 1); done = true; break; }   // MPSFX: his copy's blast comes from him
+        if (s.dist >= UB_ARM) { if (!s.remote) { const BP = P.addScaledVector(d, -0.04).clone(); fragBlast(BP, false); mpsUbBoom(BP); } scene.remove(s.m); S.splice(i, 1); done = true; break; }   // MPSFX: his copy's blast comes from him
         // a dud inside the arming distance: it hits, bounces and lies there
         if (eh) { enemyShot(eh, d.clone(), UB_DUD_D, clamp(s.v.length() / 76, 0.3, 1)); s.v.multiplyScalar(-0.15); }
         else {
@@ -69941,7 +69983,8 @@ function ubPadRB(p, was) {
   return true;
 }
 document.addEventListener('mousedown', (e) => { if (e.button === 1 && document.pointerLockElement === canvas && ubDeskKey()) e.preventDefault(); });
-if (window.__cqcDev) Object.assign(window.__cqcDev, { get UB() { return UB; }, UB_PARTS, UB_ROWS, UB_FX, UB_LUG, UB_SPEC, ubInit, ubTpl, ubMakeAtt, ubSeat, ubClash, ubSyncGun, ubBenchFit, ubFire, ubLoad, ubElev, ubStabDesk, ubStabHit, ubAfter, wbFreeze, railFaces, gunSpan, createGun, itemToWorld, WORKSHOP, attRefresh, wbMakeAtt, ubPose, removeProp, VLAS, vlSync, updateLasers, railLasersCast });
+if (window.__cqcDev) Object.defineProperty(window.__cqcDev, 'UB', { get() { return UB; }, configurable: true });   // (Object.assign copied the getter's value: null)
+if (window.__cqcDev) Object.assign(window.__cqcDev, { ubShotsTick, UB_ARM, UB_PARTS, UB_ROWS, UB_FX, UB_LUG, UB_SPEC, ubInit, ubTpl, ubMakeAtt, ubSeat, ubClash, ubSyncGun, ubBenchFit, ubFire, ubLoad, ubElev, ubStabDesk, ubStabHit, ubAfter, wbFreeze, railFaces, gunSpan, createGun, itemToWorld, WORKSHOP, attRefresh, wbMakeAtt, ubPose, removeProp, VLAS, vlSync, updateLasers, railLasersCast });
 /* ============================================================================
  *  CLASS / LOADOUT PICKER (?classes=off). Shown once on a save (cqc.class.v1 { seen, last }) the first time a run starts in
  *  the safe room; again from the M menu (Game: "Choose class / loadout") and the terminal's GEAR tab. A class is a set of
