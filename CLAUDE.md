@@ -3277,3 +3277,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Exit to main menu: M menu Game "Exit to main menu" and the VR watch menu (the restart cell is split: Restart | Main menu), two presses within 3 s. Leaves multiplayer, ends the headset session, reloads the page to the title (a clean page also clears a crashed physics engine). Tested headless: back to the title, no errors.
 - physNanGuard also checks scalars and shape sizes: NaN / negative mass, density, friction, restitution, damping, additional mass skipped; 0 / negative / NaN shape sizes become 1 mm; a degenerate convex hull becomes a small ball (was null).
 - A "recursive use" / "unreachable" physics error now also tells the headset player to use Exit to main menu.
+
+## CQC: root cause of "recursive use of an object detected" fixed (update 2.79; headset check needed)
+- Found by a code review, reproduced against the vendored Rapier in Node: the grime-field bake (AOF) read the room body's collider count once, then yielded between frames inside its loop. A collider removed meanwhile (crate broken, shelf box woken, cover gone: common in grenade fights) made `body.collider(i)` run past the end, which is a wasm panic (not null); every physics call after it threw "recursive use", so physics froze for good. Any room, solo or multiplayer.
+- Fix: the bake takes its colliders before the first yield; RigidBody.collider(i) out of range returns null for every caller (physDeadGuard). Also: a non-finite timestep never reaches world.step; a network drop re-sent while you have it holstered / slung is not removed under you.
+- Checked: module parse, grenade-heavy bot (3 rooms) PASS.

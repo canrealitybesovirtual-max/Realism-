@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.78</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.79</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.78</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.79</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -16417,7 +16417,7 @@ function netDropRx(m) {
   if (r && r.active && !mpwKindOk(r, m.rk)) return;                 // MPSYNC: dropped in the other kind of room at that slot
   if (!r || !r.active) { if (NET.pend.length < 24) NET.pend.push({ m, at: performance.now() }); return; }   // his room is not built here yet
   const old = NET.items.get(m.id); if (old && !old.removing) {
-    if (old.holders.length) return;
+    if (old.holders.length || (old.item && old.item.slot)) return;   // 2.79: holstered / slung too (your slot pointed at a removed prop)
     if (old.inWorld && old.item && old.item.type === m.ty && (old.item.kind === 'gun') === (m.k === 'gun') && (m.k !== 'gun' || old.netB === m.b || JSON.stringify(old.netB || null) === JSON.stringify(m.b || null))) {   // 2.64: the same item sent again (every body request re-sends the room's drops): move it, no rebuild
       const f = rF(r); _nb.o.set(rWX(r, m.o[0]), r.origin.y + m.o[1], rWZ(r, m.o[2])); netRoomQ(r, _nb.q.set(m.q[0], m.q[1], m.q[2], m.q[3]).normalize());
       old.body.setTranslation(_nb.o, true); old.body.setRotation(_nb.q, true);
@@ -18358,7 +18358,7 @@ function stepPhysics(dt) {
   driveHeld(dt);
   updateDoorsPre(now);
   const steps = dt > 1 / 55 ? 2 : 1;                            // 72/90 Hz headsets: one step per frame
-  world.timestep = dt / steps;
+  world.timestep = (Number.isFinite(dt) && dt > 0) ? dt / steps : 1 / 72;   // 2.79: a NaN timestep panics Rapier's step
   const pushN = PUSH.on ? pushBefore() : 0;
   for (let i = 0; i < steps; i++) world.step();
   if (pushN) pushAfter(dt);
@@ -47204,11 +47204,12 @@ function* aofBakeGen(room) {
   }
   yield 0; t0 = performance.now();
   // every static collider of the room (furniture, partitions, cover, lockers, benches, stairs), with its coverage of each cell
-  const B = room.body, nc = B.numColliders();
+  const B = room.body, nc = B.numColliders(), cols = [];
+  for (let i = 0; i < nc; i++) cols.push(B.collider(i));   // 2.79: taken before the first yield (a collider removed meanwhile shifted the indices: body.collider(i) past the end panicked Rapier = 'recursive use')
   _aoQi.set(0, f < 0 ? 1 : 0, 0, f < 0 ? 0 : 1).invert();         // the room's own turn, undone
   const hw = w / 2, hd = d / 2, sCT = RAPIER.ShapeType.Cuboid, al = (v) => v < 1e-3 && v > -1e-3 || v > 0.999 || v < -0.999;
   for (let ci = 0; ci < nc; ci++) {
-    const c = B.collider(ci);
+    const c = cols[ci];
     if (!c || !c.isEnabled() || c.isSensor()) continue;
     const sh = c.shape;
     if (!sh || sh.type !== sCT) continue;
@@ -49318,6 +49319,10 @@ function physDeadGuard() {
   for (const k of Object.keys(RAPIER)) {
     if (!/ImpulseJoint$/.test(k) || typeof RAPIER[k] !== 'function' || !RAPIER[k].prototype || jseen.has(RAPIER[k].prototype)) continue;
     jseen.add(RAPIER[k].prototype); wrap(RAPIER[k].prototype, null, 'joint', jdead);
+  }
+  { // 2.79: body.collider(i) with i past the end is a wasm panic (not null): answer null instead
+    const P = RAPIER.RigidBody.prototype, f = P.collider;
+    P.collider = function (i) { if (!(i >= 0 && i < this.numColliders())) { note('body', 'collider'); return null; } return f.call(this, i); };
   }
   const rb = world.removeRigidBody, rc = world.removeCollider, rj = world.removeImpulseJoint, cc = world.createCollider, cj = world.createImpulseJoint;
   world.removeRigidBody = function (b) {
