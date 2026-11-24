@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.82</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.83</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.82</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.83</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -43991,6 +43991,9 @@ function wbFillTick(dt) {
   try {
     if (!WB.room || !WB.room.active || !WB.room.group || !WB.room.group.visible) return;
     const L = wbTable();
+    // 2.83: a part whose spot left the table (its row stopped being owned: class picker previews own rows for a moment,
+    // a store change, a gun clamped) stayed at its old place with no tray, on top of other parts. Restock removes it.
+    if (WB.atts.some((p) => p.item.tableSpot && !L.includes(p.item.tableSpot) && trayAtHome(p))) { wbRestock(WB.room); return; }
     if (L.some((t) => !WBFILL.bad.has(t) && !WB.atts.some((p) => p.item.tableSpot === t && !p.removing))) wbTableFill(true);
     if ((WBFILL.retry -= 2) <= 0) { WBFILL.retry = 20; WBFILL.bad.clear(); }   // a kit that loaded late: tried again every 20 s
   } catch (e) { /* not fatal */ }
@@ -69963,7 +69966,7 @@ function clSetGun(gun, owned, fitted, fitOrder) {
       if (it.hw && RAIL.on && RAIL_WRAP[gun] && RAIL_WRAP[gun].id === it.id) railSyncType(gun);
     }
     if (R && generic) try { R.changed(generic, false); } catch (e) { console.warn('classes: sync', e); }
-    try { wbTableFill(); } catch (e) { /* no bench yet */ }
+    if (!CL.busy) try { wbTableFill(); } catch (e) { /* no bench yet */ }   // 2.83: not during the picker's previews (they own rows for a moment: their parts stayed on the table)
   } finally { globalThis.__clMute = false; }
 }
 // A class onto its two guns: everything owned (free), exactly these rows fitted.
@@ -70074,6 +70077,7 @@ function clPrepare() {
     MUZ.saved = muz; try { muzSave(); } catch (e) { /* */ }
     for (const q of props) if (q.item && q.item.kind === 'gun' && guns.has(q.item.type) && !q.removing) try { muzSync(q.item); } catch (e) { /* */ }
     CL.busy = false; CL.prepAt = performance.now(); TERM.dirty = true;
+    try { if (WB.room && WB.room.active) wbRestock(WB.room); } catch (e) { /* no bench yet */ }   // 2.83: the table as the store is now
   }
 }
 
