@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.79</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.80</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.79</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.80</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10753,6 +10753,38 @@ function roomApproach(r) {
 const PW = { rt: null, scene: null, cam: null, mat: null };
 const PW_MAPS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap', 'lightMap', 'clearcoatNormalMap', 'sheenColorMap'];
 // One invisible draw of the room into a 1 x 1 target uploads its vertex buffers; initTexture its textures.
+/* 2.80 TEXTURE QUEUE (?texq=off): a built room's textures used to reach the GPU all in the one frame roomWarm ran
+   (dozens of uploads with mipmaps: a visible stall in the headset). They now go up one a frame in the headset (three on a
+   computer) from the moment the room is built, and the room waits for them (at most 3 s, never when it is needed now). */
+const TEXQ = { on: !/[?&]texq=off\b/.test(QS), q: [], n: 0 };
+const texUp = (t) => { const P = renderer.properties.get(t); return !!(P && P.__webglTexture && P.__version === t.version); };
+function texqRoom(r) {
+  if (!TEXQ.on || !r || !r.group) return;
+  const L = r.texqL = []; r.texqT = performance.now() / 1000;
+  for (const g of [r.group, r.doorGroup]) if (g) g.traverse((o) => {
+    if (!o.material) return;
+    const ms = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of ms) for (const k of PW_MAPS) { const t = m[k]; if (t && t.isTexture && !t.isRenderTargetTexture && !texUp(t) && L.indexOf(t) < 0) { L.push(t); TEXQ.q.push(t); } }
+  });
+}
+function texqTick() {
+  if (!TEXQ.q.length) return;
+  let n = renderer.xr.isPresenting ? 1 : 3;
+  while (n > 0 && TEXQ.q.length) {
+    const t = TEXQ.q.shift();
+    if (texUp(t)) continue;
+    const im = t.image;
+    if (im && im.complete === false) { TEXQ.q.push(t); n--; continue; }   // still decoding: later
+    try { renderer.initTexture(t); TEXQ.n++; } catch (e) { /* uploads when drawn */ }
+    n--;
+  }
+}
+function texqWait(r) {
+  if (!TEXQ.on || !r.texqL || !r.texqL.length) return false;
+  if (performance.now() / 1000 - r.texqT > 3 || roomUrgent(r)) { r.texqL = null; return false; }
+  for (const t of r.texqL) if (!texUp(t)) return true;
+  r.texqL = null; return false;
+}
 function roomWarm(r) {
   r.warm = true;
   if (!CONFIG.calm.warm) return;
@@ -10806,6 +10838,7 @@ const safeRoomOther = (r) => [...stream.rooms.values()].some((q) => q !== r && q
 const STRM = { want: new Map(), unl: [] };                       // updateStreaming's scratch (no Map / array per frame)
 function updateStreaming() {
   const S = CONFIG.stream;
+  texqTick();
   rig.updateMatrixWorld(true);
   updateViewFrustum();
   const here = headRoom();
@@ -10876,7 +10909,7 @@ function updateStreaming() {
       if (stream.building.plan && stream.building.plan.type === 'yard') stream.building.ySteps = (stream.building.ySteps || 0) + 1;   // the outdoor map's loading panel counts its steps
       let done;
       try { done = stream.building.builder.next().done; } catch (e) { sbFail(stream.building, e, 'build'); stream.building = null; break; }   // review fix: a builder that threw is discarded (it used to go to ready half built)
-      if (done) { stream.ready.push(stream.building); stream.building = null; break; }
+      if (done) { texqRoom(stream.building); stream.ready.push(stream.building); stream.building = null; break; }   // 2.80: its textures go to the GPU a few a frame from now
     }
   }
 
@@ -10888,6 +10921,7 @@ function updateStreaming() {
     const old = stream.rooms.get(r.slot);
     if (CALM_ON && !old && roomCanWait(r)) continue;            // step 36: a fresh room switches on at a calm moment, never late
     if (PACE_ON && !old && performance.now() / 1000 - PACE.moveStart < 0.05 && !roomUrgent(r)) continue;   // step 52: not in the frame a door starts to swing
+    if (CALM_ON && !r.warm && texqWait(r)) continue;            // 2.80: not until its textures are up (spread over frames), unless needed now
     if (CALM_ON && !r.warm) { roomWarm(r); continue; }          // step 36: its buffers reach the GPU first, a frame early
     if (old) {
       // Step 8.1: this used to also wait for the old room's door to be fully shut. Once
@@ -23352,7 +23386,11 @@ function gcNearest(cx, cy, cz, R, ents, nOut) {
     }
     gcLocal(E, cx, cy, cz, GC_L, 0);
     const X = GC_L[0], Y = GC_L[1], Z = GC_L[2], P = E.pts, N = E.nrm;
-    const x0 = Math.floor((X - R) / cs), x1 = Math.floor((X + R) / cs), y0 = Math.floor((Y - R) / cs), y1 = Math.floor((Y + R) / cs), z0 = Math.floor((Z - R) / cs), z1 = Math.floor((Z + R) / cs);
+    // 2.80: growing boxes (a 70 mm reach over 12 mm cells was 2197 lookups a point: the VR grab stall); a box of half
+    // size rr holds every point within rr, so once the nearest is within rr the bigger boxes cannot beat it
+    for (let rr = cs * 1.5, last = false; ; rr = Math.min(R, rr * 2.2)) {
+    if (rr >= R) { rr = R; last = true; }
+    const x0 = Math.floor((X - rr) / cs), x1 = Math.floor((X + rr) / cs), y0 = Math.floor((Y - rr) / cs), y1 = Math.floor((Y + rr) / cs), z0 = Math.floor((Z - rr) / cs), z1 = Math.floor((Z + rr) / cs);
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) {
       const arr = E.cells.get(gpCellKey(x, y, z));
       if (!arr) continue;
@@ -23365,6 +23403,8 @@ function gcNearest(cx, cy, cz, R, ents, nOut) {
         const m = E.m.elements;                                 // normal back into hand space (rigid: rotation part)
         nOut.set(m[0] * nx + m[4] * ny + m[8] * nz, m[1] * nx + m[5] * ny + m[9] * nz, m[2] * nx + m[6] * ny + m[10] * nz);
       }
+    }
+    if (last || best <= rr * rr) break;
     }
   }
   return bd;
@@ -37766,7 +37806,7 @@ function rfTick(dt, now) {
 // Update 2.68 (?droppool=off): a man's dropped gun (createGun with his random build: 20-350 ms in the headless test) was built
 // the moment he died, mid-fight. One gun per type is built ahead (offline: body disabled, not in props) when nothing is
 // going on in your room, and a death takes it.
-const EDP = { on: !/[?&]droppool=off\b/.test(QS), pool: new Map(), next: 0, types: ['g17', 'm1911', 'akmn', 'm4a1s', 'awp'], made: 0, used: 0 };
+const EDP = { on: !/[?&]droppool=off\b/.test(QS), pool: new Map(), next: 0, types: ['g17', 'm1911', 'akmn', 'm4a1s', 'awp'], made: 0, used: 0, depth: 2 };   // 2.80: two of each, so a room's drops never build one mid-fight
 function edpCalm(now) {
   if (now - (NIGHT.shotT || -99) < 3 || now - (EDP.killT || -99) < 2) return false;
   const cur = stream.current;
@@ -37775,9 +37815,10 @@ function edpCalm(now) {
 }
 function edpTick(now, force) {
   if (!EDP.on || !EBUILD.on || (!force && (now < EDP.next || !edpCalm(now)))) return;
+  if (!force && renderer.xr.isPresenting && !(stream.current && stream.current.kind === 'safe')) return;   // 2.80: in the headset a gun build (20-350 ms) only in the safe room
   EDP.next = now + 1.6;
   for (const t of EDP.types) {
-    if (!GUN_BUILD[t] || !WEAPON_DEFS[t] || (EDP.pool.get(t) || []).length) continue;
+    if (!GUN_BUILD[t] || !WEAPON_DEFS[t] || (EDP.pool.get(t) || []).length >= EDP.depth) continue;
     try {
       const B = ebPickBuild(t), p = ebWithBuild(t, B, () => createGun(t));
       if (!EDP.pool.has(t)) EDP.pool.set(t, []);
@@ -43635,7 +43676,7 @@ try {                                                              // bench fix,
     wsSave();
   }
 } catch (e) { /* this visit */ }
-function wsSave() {
+function wsSave() { try { GL_FLOOR.dirty = true; } catch (e) { /* not made yet (load) */ }   // 2.80: the locker floor check runs after a store change
   const owned = {};
   try { const o = JSON.parse(localStorage.getItem(WORKSHOP.key) || 'null'); if (o && o.owned && typeof o.owned === 'object') Object.assign(owned, o.owned); } catch (e) { /* none */ }   // rows added later (underbarrel) keep their saved ownership
   for (const it of WS_ITEMS) owned[it.id] = it.owned;
@@ -54481,15 +54522,21 @@ function skinCullOne(m) {
 function skinCullTick() {
   if (!SKC.on) return;
   const now = performance.now();
-  if (now - SKC.scanAt > 2000) {
-    SKC.scanAt = now;
-    const men = new Set(); for (const e of ENEMY.list) if (e.root) men.add(e.root);
-    scene.traverse((o) => {
-      if (!o.isSkinnedMesh || o.frustumCulled || SKC.seen.has(o) || o.userData.skcSkip) return;
-      for (let p = o.parent; p; p = p.parent) if (men.has(p) || p.userData && p.userData.enemy) { SKC.seen.add(o); return; }
-      try { skinCullAdd(o); } catch (e) { SKC.seen.add(o); o.frustumCulled = false; }
-    });
+  // 2.80: one top-level subtree a frame (rooms and men pruned), not the whole scene in one frame every 2 s (~20 ms in a busy room)
+  if (!SKC.q || (!SKC.q.length && now - SKC.scanAt > 2000)) {
+    SKC.scanAt = now; SKC.q = scene.children.slice();
+    SKC.men = new Set(); for (const e of ENEMY.list) if (e.root) SKC.men.add(e.root);
+    SKC.rooms = new Set(); for (const r of stream.rooms.values()) { if (r.group) SKC.rooms.add(r.group); }
     SKC.list = SKC.list.filter((m) => m.parent);
+  }
+  if (SKC.q.length) {
+    const walk = (o) => {
+      if (SKC.men.has(o) || (o.userData && o.userData.enemy)) return;
+      if (o.isSkinnedMesh && !o.frustumCulled && !SKC.seen.has(o) && !o.userData.skcSkip) { try { skinCullAdd(o); } catch (e) { SKC.seen.add(o); o.frustumCulled = false; } }
+      const C = o.children; for (let i = 0; i < C.length; i++) walk(C[i]);
+    };
+    const o = SKC.q.pop();
+    if (o && !SKC.rooms.has(o) && o.parent === scene) walk(o);
   }
   for (const m of SKC.list) if (m.visible) skinCullOne(m);   // PERF: a hidden mesh is not drawn (nothing shows one between here and the draw; it gets a fresh sphere the frame it shows)
 }
@@ -57604,7 +57651,7 @@ async function titlePreload() {
       await idle(80);
     }
     mark('enemies'); await idle();
-    try { for (let i = 0; i < 6 && !gameStarted; i++) { edpTick(performance.now() / 1000, true); await idle(40); } } catch (e) { /* built in play */ }   // update 2.66
+    try { for (let i = 0; i < 11 && !gameStarted; i++) { edpTick(performance.now() / 1000, true); await idle(40); } } catch (e) { /* built in play */ }   // update 2.66
     try { if (M1911A.ready) for (const id of Object.keys(M19_GRIPS)) m19PanelMat(id); } catch (e) { /* made at first fit */ }
     if (IS_HEADSET) await tpreVrFits(); else await pcWarm(true);
     mark('arms');
@@ -58279,7 +58326,7 @@ function tick(timeMs) {
   clothFoley(dt);        // step 86: your clothes and kit (crouch settle, getting up, a hard pivot, a fast arm)
   benchLampTick();       // the bench lamp's light follows its head; the rocker under a fingertip
   lockerLightTick();     // the gun locker's light, lit in its safe room
-  if (GL_FLOOR.on && GL.room && stream.current === GL.room && performance.now() > (GL_FLOOR.at || 0)) { GL_FLOOR.at = performance.now() + 2500; try { glFloorCheck(GL.room); } catch (e) { /* next time */ } }   // a build changed in the store: too long for its slot = on the floor
+  if (GL_FLOOR.on && GL.room && stream.current === GL.room && performance.now() > (GL_FLOOR.at || 0) && (GL_FLOOR.dirty || performance.now() > (GL_FLOOR.at || 0) + 27500)) { GL_FLOOR.dirty = false; GL_FLOOR.at = performance.now() + 2500; /* 2.80: after a store change (else every 30 s): it re-measured every locker gun */ try { glFloorCheck(GL.room); } catch (e) { /* next time */ } }   // a build changed in the store: too long for its slot = on the floor
   try { syrTick(dt); } catch (e) { /* no syringe this frame */ }   // syringe stab (VR)
   rigTick(dt);           // step 79: pouches, leg holster, arm pouch, the sling anchor and the torso capsules follow the bones
   termUpdate(dt);        // step 11: the safe room terminal (touch / aim, redraw only on change)

@@ -3282,3 +3282,14 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Found by a code review, reproduced against the vendored Rapier in Node: the grime-field bake (AOF) read the room body's collider count once, then yielded between frames inside its loop. A collider removed meanwhile (crate broken, shelf box woken, cover gone: common in grenade fights) made `body.collider(i)` run past the end, which is a wasm panic (not null); every physics call after it threw "recursive use", so physics froze for good. Any room, solo or multiplayer.
 - Fix: the bake takes its colliders before the first yield; RigidBody.collider(i) out of range returns null for every caller (physDeadGuard). Also: a non-finite timestep never reaches world.step; a network drop re-sent while you have it holstered / slung is not removed under you.
 - Checked: module parse, grenade-heavy bot (3 rooms) PASS.
+
+## CQC: VR hitch pass (update 2.80; headset check needed)
+- Measured with a VR simulation in headless Chromium (presenting flag on, render stubbed, controller grip moved by script, CPU profile): first grabs, room streaming, kills.
+- Fixed:
+  - New rooms' textures went to the GPU all in one frame (roomWarm). TEXQ (?texq=off): uploaded one a frame in the headset (three on a computer) from when the room is built; the room switches on after them (at most 3 s, never when needed now).
+  - Enemy drop guns (createGun 20-350 ms) were built mid-run when the pool ran out. Pool keeps two of each type, filled at the title; in the headset refills only happen in the safe room.
+  - skinCullTick traversed the whole scene in one frame every 2 s (~20 ms): now one top-level subtree a frame, rooms and men skipped.
+  - The gun locker floor check re-measured every locker gun every 2.5 s: now after a store change (else every 30 s).
+  - The free-grab solver's nearest-surface search (gcNearest) scanned a 70 mm box of 12 mm cells per point; it now grows the box from 18 mm and stops once the nearest point is inside it.
+- Measured after: worst frame after a kill 80 -> 27 ms; first grab of a gun at its grip has no solve (grip settle); bot 4 rooms PASS.
+- Not measurable here: GPU frame time on the Quest.
