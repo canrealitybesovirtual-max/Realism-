@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.76</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.77</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.76</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.77</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -16199,7 +16199,7 @@ function netStripAtts(g) {
     else if (it.sub === 'laser' && g.laserAtt === it) { g.laserOn = false; g.wr = WR[g.type]; g.laserLamp = null; g.laserAtt = null; }
     if (p.root.parent) p.root.parent.remove(p.root);
     it.gun = null; p.removing = true;
-    try { world.removeRigidBody(p.body); } catch (e) { /* gone */ }
+    try { world.removeRigidBody(p.body); } catch (e) { /* gone */ } netPropOut(p);
     if (WB.atts) WB.atts = WB.atts.filter((q) => q !== p);
   }
   g.atts = [];
@@ -16232,7 +16232,7 @@ function netBuildGun(type, B) {
       try { q = wbMakeAtt(a[0], !!a[1], a[2] || null); } catch (e) { q = null; }
       if (!q) { map.push(null); continue; }
       q.root.position.set(a[3], a[4], a[5]); q.root.quaternion.set(a[6], a[7], a[8], a[9]).normalize(); q.root.updateMatrixWorld(true);   // the root is at the origin: root space = world
-      try { wbFreeze(g, q); map.push(q.item); } catch (e) { try { world.removeRigidBody(q.body); } catch (er) { /* gone */ } map.push(null); }
+      try { wbFreeze(g, q); map.push(q.item); } catch (e) { try { world.removeRigidBody(q.body); } catch (er) { /* gone */ } netPropOut(q); map.push(null); }
     }
     try { netApplyHw(g, B); } catch (e) { /* keep the local look */ }
   }
@@ -16240,6 +16240,17 @@ function netBuildGun(type, B) {
   return p;
 }
 // The copy in his hands: the same, with no physics.
+// 2.77: a prop whose body was removed by hand leaves the lists stepPhysics / contacts / grabs walk (its root stays drawn)
+function netPropOut(p) {
+  if (!p) return;
+  if (p.collider) propByCollider.delete(p.collider.handle);
+  if (p.extra) for (const c of p.extra) propByCollider.delete(c.handle);
+  let i = props.indexOf(p); if (i >= 0) props.splice(i, 1);
+  i = propRoots.indexOf(p.root); if (i >= 0) propRoots.splice(i, 1);
+  p.inWorld = false;
+  for (const hh of vrHands) if (hh.hover === p) hh.hover = null;
+  if (deskAim === p) deskAim = null;
+}
 function netDisp(key, type, B, M = NET.disp, keepE = NET.av) {   // EMOTES 3p: your own avatar keeps its own cache (M, keepE)
   let D = M.get(key);
   if (D) { D.used = performance.now(); return D; }
@@ -16247,11 +16258,11 @@ function netDisp(key, type, B, M = NET.disp, keepE = NET.av) {   // EMOTES 3p: y
   try { p = netBuildGun(type, B); } catch (e) { console.warn('multiplayer: his gun not built', e); p = null; }
   if (!p) return null;
   const g = p.item;
-  for (const q of g.atts || []) { try { world.removeRigidBody(q.body); } catch (e) { /* gone */ } q.removing = true; }
-  if (g.mag) { try { world.removeRigidBody(g.mag.body); } catch (e) { /* gone */ } g.netMagRoot = g.mag.root; }
+  for (const q of g.atts || []) { try { world.removeRigidBody(q.body); } catch (e) { /* gone */ } q.removing = true; netPropOut(q); }
+  if (g.mag) { try { world.removeRigidBody(g.mag.body); } catch (e) { /* gone */ } g.netMagRoot = g.mag.root; netPropOut(g.mag); }
   removeGunProbe(g);
   try { world.removeRigidBody(p.body); } catch (e) { /* gone */ }
-  p.removing = true;
+  p.removing = true; netPropOut(p);                                   // 2.77: a display copy has no body: out of the physics lists too
   try { AWMA.guns.delete(g); } catch (e) { /* no AWM kit */ }
   setCast(p.root, false);
   p.root.traverse((o) => { o.raycast = () => {}; });
@@ -16421,11 +16432,12 @@ function netDropRx(m) {
     if (m.k === 'gun') {
       p = netBuildGun(m.ty, m.b); if (!p) return; p.netB = m.b || null;
       const g = p.item;
-      if (m.rd < 0 && g.mag) { try { world.removeRigidBody(g.mag.body); } catch (e) { /* gone */ } if (g.mag.root.parent) g.mag.root.parent.remove(g.mag.root); g.mag = null; }
+      if (m.rd < 0 && g.mag) { const mp = g.mag; g.mag = null; mp.holders.length = 0; removeProp(mp); }   // 2.77: the whole prop goes (its body alone was removed, the prop stayed in the physics list)
       else if (g.mag && g.mag.item) { g.mag.item.rounds = clamp(m.rd | 0, 0, 200); updateMagVisual(g.mag.item); }   // 2.64: his count (a 75-round drum stays 75), not your capacity
       g.chambered = !!m.ch;
     } else if (m.k === 'mag' && MAG_DEFS[m.ty]) { p = createMag(m.ty, 0, !!m.dr); p.item.rounds = clamp(m.mr | 0, 0, 200); updateMagVisual(p.item); }   // 2.64: his body (drum or not) and his count
   } catch (e) { console.warn('multiplayer: dropped item not made', e); return; }
+  try { warmSoon(p.root); } catch (e) { /* compiles on first sight */ }   // 2.77: his drop's shaders in the background, not on your first grab
   if (!p) return;
   const f = rF(r);
   _nb.o.set(rWX(r, m.o[0]), r.origin.y + m.o[1], rWZ(r, m.o[2]));
@@ -30111,7 +30123,7 @@ function glStock(k, p) {
   if (RAIL.on) { RAIL.saved[k] = []; railSave(); }
   if (XTRA.grips[k]) { delete XTRA.grips[k]; xtraGripSave(); }
   if (p && p.item && p.item.atts && p.item.atts.some((q) => !q.removing)) {        // parts the store does not own (bench fits): a fresh gun
-    for (const q of p.item.atts) { q.removing = true; try { world.removeRigidBody(q.body); } catch (e) { /* gone */ } if (WB.atts) WB.atts = WB.atts.filter((x) => x !== q); }
+    for (const q of p.item.atts) { q.removing = true; try { world.removeRigidBody(q.body); } catch (e) { /* gone */ } netPropOut(q); if (WB.atts) WB.atts = WB.atts.filter((x) => x !== q); }
     try { removeProp(p); } catch (e) { console.warn('gun locker stock: old gun', e); }
     p = createGun(k);
   }
@@ -49298,6 +49310,52 @@ function physDeadGuard() {
     if ((b1 && Db.has(b1.handle)) || (b2 && Db.has(b2.handle))) { note('world', 'createImpulseJoint'); return null; }
     return cj.call(this, p, b1, b2, wake);
   };
+  // 2.77: queries. A removed collider / body given as an exclude is dropped; a removed one asked about (contact pair) answers
+  // nothing. A JS error thrown inside a predicate or callback while Rapier runs it leaves Rapier borrowed for good: each is
+  // caught (the thing is skipped), the first is kept in PHYS_DEAD.cb and shown with any later 'recursive use' error.
+  const CB = new WeakMap();
+  const safeCb = (fn) => {
+    let w = CB.get(fn);
+    if (!w) {
+      w = function (a, b, c) {
+        try { return fn(a, b, c); }
+        catch (e) {
+          PHYS_DEAD.n++;
+          if (!PHYS_DEAD.cb) PHYS_DEAD.cb = (e && e.message ? e.message : String(e)) + ' @ ' + (((e && e.stack) || '').split('\n')[1] || '').trim().replace(/^.*?([^/\s(]+:\d+:\d+)\)?$/, '$1');
+          if (!PHYS_DEAD.seen.has('cb' + PHYS_DEAD.cb)) { PHYS_DEAD.seen.add('cb' + PHYS_DEAD.cb); console.warn('Physics: callback error caught (would have locked physics)', e); }
+          return false;
+        }
+      };
+      CB.set(fn, w);
+    }
+    return w;
+  };
+  const isDead = (o) => (o instanceof RAPIER.Collider && Dc.has(o.handle)) || (o instanceof RAPIER.RigidBody && Db.has(o.handle));
+  const pairs = new Set(['contactPair', 'intersectionPair', 'contactPairsWith', 'intersectionPairsWith', 'castCollider']);
+  for (const m of ['castRay', 'castRayAndGetNormal', 'intersectionsWithRay', 'intersectionWithShape', 'intersectionsWithShape', 'projectPoint', 'projectPointAndGetFeature',
+    'intersectionsWithPoint', 'castShape', 'castCollider', 'collidersWithAabbIntersectingAabb', 'contactPair', 'intersectionPair', 'contactPairsWith', 'intersectionPairsWith']) {
+    const f = world[m]; if (typeof f !== 'function') continue;
+    const pair = pairs.has(m);
+    world[m] = function (a, b, c, d, e, g, h, i, j, k, l, n) {
+      if (typeof a === 'function') a = safeCb(a); else if (a && typeof a === 'object' && isDead(a)) { if (pair) { note('world', m); return null; } a = undefined; }
+      if (typeof b === 'function') b = safeCb(b); else if (b && typeof b === 'object' && isDead(b)) { if (pair) { note('world', m); return null; } b = undefined; }
+      if (typeof c === 'function') c = safeCb(c); else if (c && typeof c === 'object' && isDead(c)) { c = undefined; }
+      if (typeof d === 'function') d = safeCb(d); else if (d && typeof d === 'object' && isDead(d)) { d = undefined; }
+      if (typeof e === 'function') e = safeCb(e); else if (e && typeof e === 'object' && isDead(e)) { e = undefined; }
+      if (typeof g === 'function') g = safeCb(g); else if (g && typeof g === 'object' && isDead(g)) { g = undefined; }
+      if (typeof h === 'function') h = safeCb(h); else if (h && typeof h === 'object' && isDead(h)) { h = undefined; }
+      if (typeof i === 'function') i = safeCb(i); else if (i && typeof i === 'object' && isDead(i)) { i = undefined; }
+      if (typeof j === 'function') j = safeCb(j); else if (j && typeof j === 'object' && isDead(j)) { j = undefined; }
+      if (typeof k === 'function') k = safeCb(k); else if (k && typeof k === 'object' && isDead(k)) { k = undefined; }
+      if (typeof l === 'function') l = safeCb(l);
+      if (typeof n === 'function') n = safeCb(n);
+      return f.call(this, a, b, c, d, e, g, h, i, j, k, l, n);
+    };
+  }
+  if (RAPIER.EventQueue) for (const m of ['drainCollisionEvents', 'drainContactForceEvents']) {
+    const P = RAPIER.EventQueue.prototype, f = P[m]; if (typeof f !== 'function') continue;
+    P[m] = function (fn) { return f.call(this, typeof fn === 'function' ? safeCb(fn) : fn); };
+  }
 }
 function physNanGuard() {
   const ok = (v) => v == null || typeof v !== 'object' || (Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z) && (v.w === undefined || Number.isFinite(v.w)) && Math.abs(v.x) < 1e6 && Math.abs(v.y) < 1e6 && Math.abs(v.z) < 1e6);
@@ -58098,7 +58156,7 @@ function tickSafe(timeMs, frame) {
     if (!FRAME_ERR.seen.has(msg)) {
       FRAME_ERR.seen.add(msg); FRAME_ERR.list.push(msg);
       console.error('[frame] error caught, game keeps running:', e);
-      toast('Game error (still running): ' + msg, 9000);
+      toast('Game error (still running): ' + msg + (/recursive use/.test(msg) ? ' | first: ' + (PHYS_DEAD.cb || FRAME_ERR.list[0] || '?') : ''), 12000);   // 2.77: name what locked physics
     }
     // Entry blackout fix: the headset clears its framebuffer every frame, so a frame that threw before its draw was shown
     // black (a blink, often on the frame a room is entered or built). Draw what there is instead.
@@ -59723,7 +59781,7 @@ function g17Detach(g, p) {
   if (p.root.parent) p.root.parent.remove(p.root);
   if (g.atts) g.atts = g.atts.filter((q) => q !== p);
   it.gun = null;
-  try { world.removeRigidBody(p.body); } catch (e) { /* gone */ }
+  try { world.removeRigidBody(p.body); } catch (e) { /* gone */ } netPropOut(p);
   p.removing = true;
   WB.atts = WB.atts.filter((q) => q !== p);
 }
@@ -65506,7 +65564,7 @@ function drumSwap(t) {
       if ((g.mag.item.mvar || '') === want) continue;
       const old = g.mag, n = createMag(t, MAG_DEFS[t].capacity);
       g.mag = null;
-      try { world.removeRigidBody(old.body); } catch (e) { /* gone */ }
+      try { world.removeRigidBody(old.body); } catch (e) { /* gone */ } netPropOut(old);
       if (old.root.parent) old.root.parent.remove(old.root);
       seatMag(g, n, 0, true);
       try { attRefresh(g); } catch (e) { /* */ }

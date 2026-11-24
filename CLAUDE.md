@@ -3265,3 +3265,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC: Rapier joints guarded after removal (update 2.76)
 - PC report: "recursive use of an object detected" (Rapier locked after a wasm panic) during an enemy grenade fight. Not reproduced (4-room headless run with enemies throwing grenades constantly: PASS, no errors). The 2.63 guard covered bodies and colliders but not joints: removing a body removes its joints (door hinges, ragdoll joints, C4-blown leaves), and any method on such a joint panics Rapier. physDeadGuard now wraps every RAPIER.*ImpulseJoint prototype: a method on a joint no longer in the set returns a harmless default (?deadguard=off = old). Parse checked.
+
+## CQC: physics can no longer be locked by a callback or a removed handle (update 2.77; VR multiplayer check needed)
+- Report: "recursive use of an object detected" and a freeze after grabbing an enemy's dropped gun in VR multiplayer. Not reproduced headless (simulated VR grabs of network drops on all five guns pass).
+- Found: network gun copies (his gun in his hands, magazines of drops without rounds, stripped / replaced parts, swapped drum magazines) had their bodies removed by hand but stayed in the physics prop lists (props, propByCollider), so contacts, pushes and grabs kept using dead bodies. netPropOut takes them out (root stays drawn); a drop's missing magazine now goes through removeProp.
+- physDeadGuard also wraps every world query (rays, shape casts, point / AABB queries, contact / intersection pairs) and the event queue drains: a removed collider / body passed as an exclude is dropped, a removed one asked about answers nothing, and a JS error thrown inside a predicate or callback is caught (it used to leave Rapier borrowed for good). The first caught one is kept (PHYS_DEAD.cb) and a later "recursive use" error toast names it.
+- His drop's shaders compile in the background when it arrives (warmSoon), not on your first grab.
+- Checked: module parse, VR drop-grab test, 3-room bot PASS.
