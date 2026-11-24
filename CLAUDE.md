@@ -3308,3 +3308,11 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC: bench parts no longer pile up on each other (update 2.83)
 - Cause (reproduced headless: 13 parts with no tray, on top of each other): the class picker's preview step owns every class's rows for a moment and its gun sync filled the bench table with their parts; once ownership was put back those parts' spots left the table, but the parts stayed at their old places, untrayed, over the laid-out ones.
 - clSetGun does not fill the table during previews (CL.busy); clPrepare restocks the bench after it; wbFillTick restocks when any part at home has a spot no longer on the table. Headless: start 24 parts / 24 trays / 0 overlaps; everything owned 57 / 57 / 0; Glock clamped 46 / 46 / 0. 2-room bot PASS.
+
+## CQC: hitch pass 3 (update 2.84)
+- Measured with a CPU profile of a 6-room bot run (frames over 25 ms): 34 long frames / 1.5 s -> 18 / 0.7 s, worst 127 -> 71 ms (SwiftShader, CPU only).
+- Rounded boxes (rbox / lbox / cbox: crates, safe room locker, gloves, bench, room parts) are built once per size and copied after (rbCached, ~12x faster, identical geometry; the kept one is never handed out). ?rboxcache=off.
+- Room reverb: one convolver kept per acoustic kind (setting a convolver's buffer prepares the tail on the main thread, ~25 ms, and the two-slot crossfade did it on every change of room kind). Old one unplugged after its tail as before; computer readies the kinds in the safe room. ?acoustkeep=off.
+- Gun locker: new safe rooms get new gun copies, so each was measured again (15-30 ms a safe room); glBoundsKept also keeps the box per gun / magazine type (same geometries, versions, draw ranges, places in the gun within 10 um). ?glbtype=off.
+- Checked already, no change: no shaders compile and no Xbox textures shrink after the first room (stairwell and office included).
+- Left: auto quality resizing on a slow frame (computer), enemy model clone at a spawn, hole-snap grid finished on demand by the first blood decal.

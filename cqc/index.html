@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.83</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.84</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.83</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.84</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -5522,7 +5522,16 @@ function boxUV(geo, tile) {
   return geo;
 }
 // Bevelled box: sharp 90° CG edges are the #1 "fake" tell, so every prop gets a small radius.
-function rbox(w, h, d, r = 0.006, tile = CONFIG.tile.prop) { return boxUV(new RoundedBoxGeometry(w, h, d, 3, r), tile); }
+// Update 2.84: a rounded box of the same size is built once and copied after (identical output, ~12x faster: a
+// new safe room or crate stack rebuilt the same boxes every time). The kept one is never handed out. ?rboxcache=off.
+const RBC = { on: !/[?&]rboxcache=off\b/.test(QS), m: new Map(), max: 160 };
+function rbCached(key, mk) {
+  if (!RBC.on) return mk();
+  let t = RBC.m.get(key);
+  if (!t) { t = mk(); if (RBC.m.size >= RBC.max) RBC.m.clear(); RBC.m.set(key, t); }
+  return new THREE.BufferGeometry().copy(t);
+}
+function rbox(w, h, d, r = 0.006, tile = CONFIG.tile.prop) { return rbCached('r' + w + ',' + h + ',' + d + ',' + r + ',' + tile, () => boxUV(new RoundedBoxGeometry(w, h, d, 3, r), tile)); }
 function mesh(geo, mat, cast = true, receive = true) {
   if (PROP_WEAR.on && PROP_WEAR.mats.has(mat)) propWearTag(geo);   // step 97: the box edge proxy
   const m = new THREE.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = receive; return m;
@@ -6651,8 +6660,8 @@ const kitGroup = (...meshes) => { const g = new THREE.Group(); g.add(...meshes.f
 // Vertex budget: rbox() (3-segment bevel) is 1,764 vertices a box. Fine for a crate board you
 // look at from 30 cm; far too much for the 40 parts of a shelving unit. Kit pieces use a 1-segment
 // bevel (324 vertices) where an edge catches light and a flat box (36) for thin sheet steel.
-const lbox = (w, h, d, r = 0.004, tile = CONFIG.tile.prop) => boxUV(new RoundedBoxGeometry(w, h, d, 1, Math.min(r, Math.min(w, h, d) * 0.45)), tile);
-const cbox = (w, h, d, r, tile = CONFIG.tile.prop) => boxUV(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, Math.min(w, h, d) * 0.45)), tile);   // smooth corners (3 segments) for big edges seen up close
+const lbox = (w, h, d, r = 0.004, tile = CONFIG.tile.prop) => rbCached('l' + w + ',' + h + ',' + d + ',' + r + ',' + tile, () => boxUV(new RoundedBoxGeometry(w, h, d, 1, Math.min(r, Math.min(w, h, d) * 0.45)), tile));
+const cbox = (w, h, d, r, tile = CONFIG.tile.prop) => rbCached('c' + w + ',' + h + ',' + d + ',' + r + ',' + tile, () => boxUV(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, Math.min(w, h, d) * 0.45)), tile));   // smooth corners (3 segments) for big edges seen up close
 const fbox = (w, h, d, tile = CONFIG.tile.prop) => boxUV(new THREE.BoxGeometry(w, h, d), tile);
 
 // Electrical panel look (PANELLOOK; ?panellook=off = the old plain board). Layout in metres about the panel's centre
@@ -30101,9 +30110,10 @@ const GL_FLOOR = { on: !/[?&]glfloor=off\b/.test(QS), grow: 0.035, b: new THREE.
 // opt: glBounds for glFloorPose, kept per gun while what it measures is unchanged (the same visible meshes, materials,
 // geometry and attributes with their versions and counts, draw ranges, and each mesh's place in the gun's frame): the
 // floor check every 2.5 s read every drawn vertex of every gun in the locker (~600k transforms) for the same box.
-const GLB = { c: new WeakMap(), n: [], r: [] };
+const GLB = { c: new WeakMap(), n: [], r: [], r2: [], t: new Map(), tOn: !/[?&]glbtype=off\b/.test(QS) };
+function glbNear(a, b) { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 1e-5) return false; return true; }   // 2.84: counts / versions are whole numbers; matrices 10 um (the gun's place in the world only adds float noise)
 function glbSame(a, b) { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
-function glBoundsKept(root, out) {
+function glBoundsKept(root, out, tkey = null) {
   root.updateMatrixWorld(true);
   GL.M2.copy(root.matrixWorld).invert();
   const N = GLB.n, R = GLB.r; N.length = 0; R.length = 0;
@@ -30118,13 +30128,21 @@ function glBoundsKept(root, out) {
   });
   const C = GLB.c.get(root);
   if (C && glbSame(C.n, N) && glbSame(C.r, R)) return out.copy(C.box);
-  glBounds(root, out);
+  // Update 2.84: every new safe room has new copies of the locker guns (new meshes), so the per-gun box above missed and
+  // each one was measured again (15-30 ms a safe room). Kept per type too: the same geometries, attributes and versions,
+  // draw ranges and places in the gun's frame give the same box (meshes and materials play no part once filtered).
+  const R2 = GLB.r2; R2.length = 0;
+  for (let i = 0; i < R.length; i += 6) R2.push(R[i + 2], R[i + 3], R[i + 4], R[i + 5]);
+  const T = tkey ? GLB.t.get(tkey) : null;
+  if (T && GLB.tOn && glbNear(T.n, N) && glbSame(T.r2, R2)) out.copy(T.box);
+  else glBounds(root, out);
   if (C) { C.n = N.slice(); C.r = R.slice(); C.box.copy(out); } else GLB.c.set(root, { n: N.slice(), r: R.slice(), box: out.clone() });
+  if (tkey && GLB.tOn) { if (T) { T.n = N.slice(); T.r2 = R2.slice(); T.box.copy(out); } else GLB.t.set(tkey, { n: N.slice(), r2: R2.slice(), box: out.clone() }); }
   return out;
 }
 function glFloorPose(p, S, j) {
   if (!GL_FLOOR.on || !S.b) return null;
-  const G = GL_FLOOR, b = glBoundsKept(p.root, G.b), f = S.b;
+  const G = GL_FLOOR, b = glBoundsKept(p.root, G.b, p.item && p.item.kind === 'gun' ? 'g:' + p.item.type : null), f = S.b;
   if (b.isEmpty()) return null;
   const g = G.grow;
   if (f.min.z - b.min.z < g && b.max.z - f.max.z < g && f.min.y - b.min.y < g && b.max.y - f.max.y < g && f.min.x - b.min.x < g && b.max.x - f.max.x < g) return null;
@@ -30172,7 +30190,7 @@ function gunLockerRestock0(room, stock) {   // stock: only the 'guns go back' ev
     if (p && glAt(room, p, S.at, GL.qMag)) continue;
     if (!p) p = S.p = createMag(S.k, MAG_DEFS[S.k].capacity);
     else { p.item.rounds = MAG_DEFS[S.k].capacity; updateMagVisual(p.item); }
-    const b = glBounds(p.root, GL.b);
+    const b = glBoundsKept(p.root, GL.b, 'm:' + S.k);
     S.at.set(S.x + (b.min.x + b.max.x) / 2, GL.mShelf + 0.006 - b.min.y, GL.mz + (b.min.z + b.max.z) / 2);
     glPut(room, p, S.at, GL.qMag); n++;
   }
@@ -48359,7 +48377,7 @@ function acPregen() {
     let key = null; for (const k in ACOUSTICS) if (!ROOMAC.irs[k]) { key = k; break; }
     if (!key) return;
     const cur = stream.current;
-    if (cur && cur.kind === 'safe') { try { acousticIR(ctx, key); } catch (e) { return; } }
+    if (cur && cur.kind === 'safe') { try { acousticIR(ctx, key); if (ROOMAC.keep && !IS_HEADSET) acSlot(ctx, key); } catch (e) { return; } }   // 2.84: its convolver readied too (computer)
     setTimeout(() => later(step), 1500);
   };
   setTimeout(() => later(step), 2500);
@@ -48367,6 +48385,7 @@ function acPregen() {
 // Per frame (cheap: returns unless the room's acoustics changed or an idle tail is to be unplugged).
 function updateAcoustics() {
   if (ROOMAC.slots.length < 2) return;
+  if (ROOMAC.keep) return updateAcoustics2();
   const ctx = audio.ctx, now = ctx.currentTime;
   if (ROOMAC.offAt && now > ROOMAC.offAt) {
     const s = ROOMAC.slots[1 - ROOMAC.cur];
@@ -48383,6 +48402,36 @@ function updateAcoustics() {
   a.wet.gain.cancelScheduledValues(now); a.wet.gain.setTargetAtTime(0, now, 0.18);
   b.wet.gain.cancelScheduledValues(now); b.wet.gain.setTargetAtTime(ACOUSTICS[key].wet, now, 0.18);
   ROOMAC.key = key; ROOMAC.cur = 1 - ROOMAC.cur; ROOMAC.offAt = now + 1.2 + ACOUSTICS[a.key].len;
+}
+// Update 2.84: one convolver kept per acoustic kind. Setting a convolver's buffer prepares the whole tail on the main
+// thread (~25 ms on a computer, more on a Quest), and the two-slot crossfade did that on every change of room kind (room,
+// stairwell, room...). Now each kind's convolver is made once and kept; a switch only crossfades the two gains, the old one
+// is unplugged after its tail as before. Same sound. ?acoustkeep=off = the two slots.
+ROOMAC.keep = !/[?&]acoustkeep=off\b/.test(QS);
+function acSlot(ctx, key) {
+  for (const s of ROOMAC.slots) if (s.key === key) return s;
+  let s = ROOMAC.slots.find((x) => x.key === null);
+  if (!s) { const cv = ctx.createConvolver(), wet = ctx.createGain(); wet.gain.value = 0; cv.connect(wet); wet.connect(audio.out); s = { cv, wet, key: null, on: false }; ROOMAC.slots.push(s); }
+  s.cv.buffer = acousticIR(ctx, key); s.key = key;
+  return s;
+}
+function updateAcoustics2() {
+  const ctx = audio.ctx, now = ctx.currentTime, S = ROOMAC.slots, cur = S[ROOMAC.cur];
+  for (const s of S) if (s !== cur && s.on && s.offAt && now > s.offAt) { try { audio.verb.disconnect(s.cv); } catch (e) { /* already apart */ } s.on = false; s.offAt = 0; }
+  const key = CONFIG.polish.audio.acoustics ? roomAcoustic(stream.current) : 'room';
+  if (key === ROOMAC.key) return;
+  let b;
+  try {
+    b = acSlot(ctx, key);
+    if (!b.on) { audio.verb.connect(b.cv); b.on = true; }
+  } catch (e) { console.warn('Room acoustics: keeping the current reverb.', e); ROOMAC.key = key; return; }
+  b.offAt = 0;
+  if (b !== cur) {
+    cur.wet.gain.cancelScheduledValues(now); cur.wet.gain.setTargetAtTime(0, now, 0.18);
+    cur.offAt = now + 1.2 + (ACOUSTICS[cur.key] ? ACOUSTICS[cur.key].len : 3);
+  }
+  b.wet.gain.cancelScheduledValues(now); b.wet.gain.setTargetAtTime(ACOUSTICS[key].wet, now, 0.18);
+  ROOMAC.key = key; ROOMAC.cur = S.indexOf(b);
 }
 // Frequency-dependent room tail: noise that gets darker as it decays.
 function roomIR(ctx, P = ACOUSTICS.room) {
