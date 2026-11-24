@@ -1651,7 +1651,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.88</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.89</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1672,7 +1672,7 @@
         <button type="button" id="playVR" class="big vr" disabled><b>Play in VR</b><span id="playVRSub">Quest, controllers or hands</span></button>
         <button type="button" id="playPC" class="big" disabled><b>Play on computer</b><span id="playPCSub">Mouse and keyboard</span></button>
         <button type="button" id="playXbox" class="big"><b>Play on Xbox</b><span>Controller, light graphics for the console</span></button>
-        <button type="button" id="playMobile" class="big" disabled><b>Play on mobile</b><span>Touch controls, full graphics</span></button>
+        <button type="button" id="playMobile" class="big" disabled><b>Play on mobile</b><span>Touch controls, light graphics for phones</span></button>
       </div>
       <div class="opts">
         <div class="space" role="group" aria-label="Play space in VR">
@@ -2146,7 +2146,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.88</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.89</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -2977,6 +2977,18 @@ const OPT = (() => { try { const o = JSON.parse(localStorage.getItem(OPT_KEY) ||
 // (Intel, Apple M1-M4 without Pro / Max / Ultra, Safari's "Apple GPU", software renderers). Lite also caps the render
 // scale at 1x, starts auto quality low, picks Sharp (post chain bypassed) once, uses the headset's outdoor counts,
 // 3 diffuse fill lights (not 8 full BRDF ones) and nearer enemy LODs. An OPTIONS switch set ON beats a lite flag.
+// 2.89 LOW-MEMORY DEVICES: phones and tablets (the Mobile card, iOS / iPadOS / Android) and browsers that report 4 GB or
+// less (navigator.deviceMemory) load like the Xbox: textures capped at 512 px, the light models, Lite graphics, no spare
+// gun pool. Safari on an iPhone closed the tab ("A problem repeatedly occurred") with the full load. ?lowdev=off|on.
+const LOWDEV = (() => {
+  const m = /[?&]lowdev=(on|off)\b/.exec(location.search); if (m) return m[1] === 'on';
+  const ua = navigator.userAgent, dev = window.CQC_DF && window.CQC_DF.dev;
+  if (/OculusBrowser|Quest|Pico|Wolvic/i.test(ua) || dev === 'vr') return false;
+  if (dev === 'mobile') return true;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const dm = navigator.deviceMemory;
+  return ios || /Android/i.test(ua) || (typeof dm === 'number' && dm > 0 && dm <= 4);
+})();
 const LITE = (() => {
   const m = /[?&]lite=(on|off)\b/.exec(location.search), o = OPT.lite, ua = navigator.userAgent;
   const headset = /OculusBrowser|Quest|Pico|Wolvic/i.test(ua);
@@ -2991,7 +3003,7 @@ const LITE = (() => {
     }
   } catch (e) { /* unknown GPU: not lite by itself */ }
   const weak = /Intel|Apple M[1-4](?!\s*(Pro|Max|Ultra))|Apple GPU|SwiftShader|llvmpipe|Mali|Adreno|PowerVR|AMD Radeon(\(TM\))? Graphics|Radeon Vega/i.test(gpu);
-  const on = headset ? false : m ? m[1] === 'on' : o === 'on' ? true : o === 'off' ? false : weak || xbox;
+  const on = headset ? false : m ? m[1] === 'on' : o === 'on' ? true : o === 'off' ? false : weak || xbox || LOWDEV;
   return { on, auto: !m && o !== 'on' && o !== 'off', weak: weak || xbox, xbox, gpu, flags: ['surf', 'wear', 'wallwear', 'propwear', 'torchhaze', 'benchlamp', 'wetx'] };
 })();
 const QS = location.search + Object.entries(OPT).filter(([k, v]) => /^[a-z0-9]+$/.test(k) && /^[a-z0-9]+$/.test(String(v))).map(([k, v]) => `&${k}=${v}`).join('')
@@ -6258,7 +6270,7 @@ document.body.appendChild(renderer.domElement);
 // textures + a ~230 MB script heap). Every texture a rendered scene uses is shrunk to at most LOWMEM.cap px (aspect kept)
 // before it is first uploaded (renderer.render is wrapped: one scan per scene a second, new textures only), and the full
 // image is let go. Data / compressed / render-target textures are left alone.
-const LOWMEM = { on: /[?&]lowmem=on\b/.test(QS) || ((LITE.xbox) && !/[?&]lowmem=off\b/.test(QS)), cap: LITE.xbox ? window.CQCXbox.profile().texCap : 512, seen: new WeakSet(), scan: new WeakMap(), mat: new WeakMap(), now: 0, n: 0, saved: 0 };
+const LOWMEM = { on: /[?&]lowmem=on\b/.test(QS) || ((LITE.xbox || LOWDEV) && !/[?&]lowmem=off\b/.test(QS)), cap: LITE.xbox ? window.CQCXbox.profile().texCap : 512, seen: new WeakSet(), scan: new WeakMap(), mat: new WeakMap(), now: 0, n: 0, saved: 0 };
 function lowmemTex(t) {
   if (!t || LOWMEM.seen.has(t)) return; LOWMEM.seen.add(t);
   if (t.isDataTexture || t.isCompressedTexture || t.isDepthTexture || t.isVideoTexture || t.isCubeTexture || t.isData3DTexture || t.isDataArrayTexture || t.isRenderTargetTexture || t.isFramebufferTexture) return;
@@ -37975,7 +37987,7 @@ function rfTick(dt, now) {
 // Update 2.68 (?droppool=off): a man's dropped gun (createGun with his random build: 20-350 ms in the headless test) was built
 // the moment he died, mid-fight. One gun per type is built ahead (offline: body disabled, not in props) when nothing is
 // going on in your room, and a death takes it.
-const EDP = { on: !/[?&]droppool=off\b/.test(QS), pool: new Map(), next: 0, types: ['g17', 'm1911', 'akmn', 'm4a1s', 'awp'], made: 0, used: 0, depth: 2 };   // 2.80: two of each, so a room's drops never build one mid-fight
+const EDP = { on: !/[?&]droppool=off\b/.test(QS), pool: new Map(), next: 0, types: ['g17', 'm1911', 'akmn', 'm4a1s', 'awp'], made: 0, used: 0, depth: LOWMEM.on ? 1 : 2 };   // 2.89: one each on low-memory devices   // 2.80: two of each, so a room's drops never build one mid-fight
 function edpCalm(now) {
   if (now - (NIGHT.shotT || -99) < 3 || now - (EDP.killT || -99) < 2) return false;
   const cur = stream.current;
@@ -57896,10 +57908,10 @@ async function titlePreload() {
       await idle(80);
     }
     mark('enemies'); await idle();
-    try { for (let i = 0; i < 11 && !gameStarted; i++) { edpTick(performance.now() / 1000, true); await idle(40); }
+    if (!LOWMEM.on) try { for (let i = 0; i < 11 && !gameStarted; i++) { edpTick(performance.now() / 1000, true); await idle(40); }   // 2.89: low memory: built when calm in play
       try { const mp = JSON.parse(localStorage.getItem('cqc.mp.v2') || '{}'); if (mp.play && mp.play !== 'solo') for (let i = 0; i < 5 && !gameStarted; i++) { netPoolTick(0, true); await idle(40); } } catch (e) { /* built in play */ } } catch (e) { /* built in play */ }   // update 2.66; 2.81: multiplayer chosen = his gun copies built now too
-    try { if (M1911A.ready) for (const id of Object.keys(M19_GRIPS)) m19PanelMat(id); } catch (e) { /* made at first fit */ }
-    if (IS_HEADSET) await tpreVrFits(); else await pcWarm(true);
+    if (!LOWMEM.on) try { if (M1911A.ready) for (const id of Object.keys(M19_GRIPS)) m19PanelMat(id); } catch (e) { /* made at first fit */ }
+    if (IS_HEADSET) await tpreVrFits(); else if (!(window.CQC_DF && window.CQC_DF.dev === 'mobile')) await pcWarm(true);   // 2.89: touch play has no arms rigs
     mark('arms');
     try {                                                          // the safe room's bench, locker, coat rack and kit cards stocked now (entering it at the start did this)
       let sr = stream.current && stream.current.kind === 'safe' ? stream.current : null;

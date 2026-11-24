@@ -3347,3 +3347,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Pressing Play on Xbox never loads the computer profile first: the console gets only the Xbox / Lite load.
 - tools/itch/build.mjs: GAME_TAG (lock, minify as module, seal hash); the seal check also reads #cqcGame. Test tools add &device=pc and click #playPC only if shown.
 - Checked headless: no game files requested before the pick; Xbox pick = Xbox profile; PC -> Xbox change reloads into it; 2-room bot PASS; itch test build bot PASS.
+
+## CQC: phones load light (update 2.89; device check needed)
+- Report: Safari on iPhone "A problem repeatedly occurred" (the tab ran out of memory and was closed), on every device but VR.
+- Measured headless at the title (computer profile): JS heap ~530 MB, textures ~550 MB (uncompressed estimate), geometry ~90 MB. The title preload added ~200 MB of heap: the spare enemy-gun pool (10 guns, ~85 MB), M1911 grip panel maps (~36 MB), the arms rigs.
+- LOWDEV (?lowdev=on|off): the Mobile card, iOS / iPadOS / Android, or navigator.deviceMemory <= 4 GB load like the Xbox: LOWMEM (textures capped at 512 px, light models) and Lite graphics. Mobile card text: "light graphics for phones".
+- On low memory (LOWMEM: phones, Xbox): spare gun pool 1 of each type (was 2) and not built at the title; grip panel maps made at first fit. The Mobile pick skips the arms rigs at the title (touch play has none).
+- Measured (iPhone 13 emulation): heap 530 -> 300 MB, textures 550 -> ~220 MB; Mobile pick -> play started, no errors. Not tried on a real phone.
