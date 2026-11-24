@@ -3299,3 +3299,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Auto quality (computer) never raises a level mid-fight (a raise resizes every render target: a long frame); drops still happen.
 - Headset title preload also runs the free-grab solver a few times per locker gun (its first runs were the slow ones).
 - Checked: module parse, pool test (all 5 built at the title, used by netBuildGun), VR drop-grab test, 3-room bot PASS.
+
+## CQC: no phantom walls from other rooms (update 2.82; two-device check needed)
+- Report: in co-op, after many rooms, the computer player was stuck on an invisible wall in a stairwell. Not reproduced. Likely cause (by reading): after U-turn stairwells, rooms 4+ slots apart can stand in the same space; in co-op a room kept or built for the other player (or one not yet unloaded) is live at the same time as yours, and its walk boxes (all active rooms' boxes are in one list) blocked you where nothing is drawn.
+- OWN ROOM WALLS (?ownwalls=off): deep inside the room you are in (over 0.45 m from its walls, on its floors) only that room's walk boxes and door leaves hold, for your body (resolveBody) and the headset wall fade (headPenetration). Near the walls and doorways every box holds as before. Walk boxes now carry their room (rebuildWalk).
+- Checked: module parse, 7-room bot with a stairwell PASS (one earlier run stopped at a door that did not open; it passed twice after, and with the switch off).
