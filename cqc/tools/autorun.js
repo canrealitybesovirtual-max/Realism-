@@ -278,7 +278,7 @@ function installBot(cfg) {
         AR.cur.realMs = +ms.toFixed(0);
         const gl = rend.getContext(); let bad = 0, n = 0;
         for (const p of rend.info.programs || []) { n++; try { if (!gl.getProgramParameter(p.program, gl.LINK_STATUS)) { bad++; AR.programsBad.push({ room: AR.cur.slot, name: p.name, log: gl.getProgramInfoLog(p.program) }); } } catch (e) { /* lost */ } }
-        AR.cur.programs = n; AR.cur.progBad = bad;
+        AR.cur.programs = n; AR.cur.progBad = bad; AR.cur.lowmem = D.LOWMEM && D.LOWMEM.on ? D.LOWMEM.n : null;
       }
     } else if (AR.cur) { AR.cur.ticks++; AR.cur.tickMs += ms; AR.cur.tickMax = Math.max(AR.cur.tickMax, ms); }
     AR.ticks++;
@@ -341,7 +341,7 @@ if (require.main === module) (async () => {
     const avg = r.ticks ? (r.tickMs / r.ticks).toFixed(1) : '-';
     console.log(`slot ${String(r.slot).padStart(2)} ${String(r.kind).padEnd(6)} ${String(r.type).padEnd(10)} ${String(r.number || '').padEnd(10)} men ${r.men} ` +
       `${r.kind === 'safe' || r.kind === 'stair' ? 'pass' : (r.cleared ? 'CLEARED in ' + r.fightS.toFixed(1) + ' s' : 'NOT CLEARED')} fired ${r.fired ?? '-'} kills ${r.killed ?? '-'} [${r.ends || ''}] racks ${r.racks || 0} reloads ${r.reloads || 0} fallbacks ${r.fallbacks} ` +
-      `tick avg ${avg} ms max ${r.tickMax.toFixed(0)} ms real frame ${r.realMs == null ? '-' : r.realMs + ' ms'} programs ${r.programs} bad ${r.progBad}`);
+      `tick avg ${avg} ms max ${r.tickMax.toFixed(0)} ms real frame ${r.realMs == null ? '-' : r.realMs + ' ms'} programs ${r.programs} bad ${r.progBad}${r.lowmem == null ? '' : ' shrunk ' + r.lowmem}`);
   }
   if (R.egc) console.log('enemy gun clip: ' + JSON.stringify(R.egc));
   if (R.tb) console.log('enemy movement: ' + JSON.stringify(R.tb, (k, v) => typeof v === 'number' ? +v.toFixed(2) : v));
