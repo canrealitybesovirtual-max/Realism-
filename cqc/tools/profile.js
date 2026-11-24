@@ -101,7 +101,7 @@ function pageSetup() {
   const cleanup = () => { try { srv.kill(); } catch (e) { /* gone */ } };
   process.on('exit', cleanup);
   await sleep(800);
-  const url = `http://127.0.0.1:${port}/cqc/${arg('page', 'index.html')}?dev&legal=skip${QFLAGS}${arg('x', '') || ''}`;
+  const url = `http://127.0.0.1:${port}/cqc/${arg('page', 'index.html')}?dev&legal=skip&device=pc${QFLAGS}${arg('x', '') || ''}`;
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--enable-precise-memory-info'] });
   const ctx = await browser.newContext({ viewport: { width: SIZE[0], height: SIZE[1] }, deviceScaleFactor: 1, serviceWorkers: 'block' });   // every byte from the server (a cached run would hide the download)
@@ -120,7 +120,7 @@ function pageSetup() {
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 });
   await page.waitForFunction(() => window.__cqcDev && window.__cqcDev.isReady && window.__cqcDev.isReady(), null, { timeout: 900000, polling: 250 });
   const tReady = Date.now() - t0;
-  await page.click('#playPC'); await sleep(400);
+  { const pc = await page.$('#playPC'); if (pc && await pc.isVisible()) await pc.click(); } await sleep(400);
   const solo = await page.$('[data-play="solo"]'); if (solo && await solo.isVisible()) await solo.click();
   await page.waitForFunction(() => window.__cqcDev.isStarted(), null, { timeout: 300000, polling: 250 });
   const tStart = Date.now() - t0;

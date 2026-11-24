@@ -256,6 +256,14 @@
       if (this.renderer) XboxRendererConfig.restore(this.renderer, this.onResize);
       this.perf = null; this.active = false;
     },
+    // 2.88 device-first loading: the title's device card decides this load's mode before the game script runs
+    // (?xbox=on|off in the address still wins). Only before the game module has started.
+    choose: function (on) {
+      var q = qp('xbox'); if (q === 'on' || q === 'off') return this.active;
+      on = !!on; this.active = on; state.active = on;
+      state.source = on ? (state.detected === 'none' ? 'picked on the title' : 'picked (also ' + state.detected + ')') : (state.detected === 'none' ? 'not an Xbox' : 'picked another device (' + state.detected + ')');
+      return on;
+    },
     setMode: function (v) { XboxModeDetector.setChoice(v); },
     nextProfile: function () { return XboxQualityManager.next(); },
     diagnostics: XboxDiagnostics,

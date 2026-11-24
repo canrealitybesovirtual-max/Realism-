@@ -40,7 +40,7 @@ const LOCK_MOD = `if(!(${LOCK_FN})()||window.__cqcHostOk!==true){throw new Error
 // Step 9: tamper seal. The game module hashes its own text (FNV-1a over document's module script, with the stored hash
 // read as 00000000) before anything runs; the head script does the same at DOMContentLoaded. Load time only (~3 MB once).
 const fnv = (t) => { let h = 2166136261; for (let k = 0; k < t.length; k++) { h ^= t.charCodeAt(k); h = Math.imul(h, 16777619); } return h >>> 0; };
-const SEAL_CHECK = `(function(){var s=document.querySelector('script[type="module"]');if(!s)return false;var t=s.textContent,m='"cq'+'h:',i=t.indexOf(m);if(i<0)return false;` +
+const SEAL_CHECK = `(function(){var s=document.querySelector('script[type="module"]')||document.getElementById('cqcGame');if(!s)return false;var t=s.textContent,m='"cq'+'h:',i=t.indexOf(m);if(i<0)return false;` +
   `var h0=t.substr(i+5,8);t=t.slice(0,i+5)+'00000000'+t.slice(i+13);var h=2166136261;for(var k=0;k<t.length;k++){h^=t.charCodeAt(k);h=Math.imul(h,16777619)}` +
   `return('0000000'+(h>>>0).toString(16)).slice(-8)===h0})()`;
 const SEAL_FN = `var __cqcSeal="cqh:00000000";if(!${SEAL_CHECK})throw new Error('CQC: game files were changed');\n`;
@@ -105,12 +105,14 @@ function release(code, label) {
   return code;
 }
 
+// 2.88: the game module waits in a text/x-cqc-game tag until the device pick, which runs a copy of it as a module
+const GAME_TAG = '<script type="text/x-cqc-game" id="cqcGame">';
 async function buildHtml(html) {
   if (html.split('const CQX_K = 0;').length !== 2) throw new Error('index.html: CQX_K not found once');
   html = html.replace('const CQX_K = 0;', `const CQX_K = ${CQX_K};`);   // this build's model key (step 8)
   html = release(html, 'index.html');
-  if (!/<meta charset="utf-8">/.test(html) || !/<script type="module">/.test(html)) throw new Error('index.html: charset meta or the module not found');
-  html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">' + LOCK_HEAD + SEAL_HEAD).replace('<script type="module">', '<script type="module">' + LOCK_MOD);
+  if (!/<meta charset="utf-8">/.test(html) || html.split(GAME_TAG).length !== 2) throw new Error('index.html: charset meta or the module not found');
+  html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">' + LOCK_HEAD + SEAL_HEAD).replace(GAME_TAG, GAME_TAG + LOCK_MOD);
   // every inline <script> (not src=, not the import map)
   const re = /<script(\s[^>]*)?>([\s\S]*?)<\/script>/g;
   let out = '', last = 0, m, n = 0;
@@ -120,7 +122,7 @@ async function buildHtml(html) {
     last = re.lastIndex;
     if (/\bsrc=/.test(attrs) || /importmap/.test(attrs) || !body.trim()) { out += m[0]; continue; }
     if (body.startsWith('(function(){var ok=')) { out += m[0]; continue; }   // the lock: already compact
-    const module = /type=["']module["']/.test(attrs);
+    const module = /type=["'](module|text\/x-cqc-game)["']/.test(attrs);
     let code = await minJs(body, module, 'inline script ' + (++n));
     if (module) code = SEAL_FN + code;   // step 9: the module checks its own text (hash filled in below)
     out += `<script${attrs}>${code}</script>`;
@@ -129,7 +131,7 @@ async function buildHtml(html) {
   // HTML comments (not inside scripts, already minified) and the build notes
   out = out.replace(/<!--(?!\[if)[\s\S]*?-->/g, '');
   // Step 9: hash the shipped module text (with the hash itself as 00000000) and write it in. Changed game code = no start.
-  const mi = out.indexOf('<script type="module">') + '<script type="module">'.length, me = out.indexOf('</script>', mi);
+  const mi = out.indexOf(GAME_TAG) + GAME_TAG.length, me = out.indexOf('</script>', mi);
   const h = fnv(out.slice(mi, me)).toString(16).padStart(8, '0');
   if (out.split('"cqh:00000000"').length !== 2) throw new Error('seal marker not found once');
   return out.replace('"cqh:00000000"', `"cqh:${h}"`);

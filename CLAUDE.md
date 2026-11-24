@@ -3340,3 +3340,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Gun locker bounds type cache matches small parts built per gun by their counts (the AWM's round made every AWM a miss: ~14 ms each safe room).
 - Left: auto quality's resize (computer), a man's drop gun built when calm (edpTick, one createGun), room builder slices, stairwell build slices.
 - Checked: bot 6 rooms incl. a stairwell PASS; safe room behind you stocked (24 parts, 5 guns, queue empty).
+
+## CQC: device first, then loading (update 2.88; Xbox check needed)
+- Report: Edge on Xbox "fatal memory exceeded", game not loading. Before, the whole game (computer profile unless the console was detected) loaded at page open, before the device pick.
+- DEVICE FIRST (?devfirst=off = old flow): the game script waits in `<script type="text/x-cqc-game" id="cqcGame">`; nothing heavy loads until a device card is pressed. The legal screen (if not yet accepted) and the title's step 1 show at once (VR card checked by the title itself). The pick calls window.CQC_DF.load(dev): Xbox mode for this load is set from the card (CQCXbox.choose; ?xbox=on|off in the address still wins), the game script runs as a module copy (the original tag's text emptied), the start-up screen (#boot0) shows the download and preload, then step 2. Changing between Xbox and another device after loading reloads with that pick (sessionStorage cqc.devpick); ?device=pc|vr|xbox|mobile picks at load.
+- Pressing Play on Xbox never loads the computer profile first: the console gets only the Xbox / Lite load.
+- tools/itch/build.mjs: GAME_TAG (lock, minify as module, seal hash); the seal check also reads #cqcGame. Test tools add &device=pc and click #playPC only if shown.
+- Checked headless: no game files requested before the pick; Xbox pick = Xbox profile; PC -> Xbox change reloads into it; 2-room bot PASS; itch test build bot PASS.

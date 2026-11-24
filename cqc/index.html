@@ -1273,6 +1273,7 @@
   (function poll() {   // progress while the game script itself is still on its way
     if (window.__cqcStarted) { try { sessionStorage.removeItem('cqc.dlretry'); } catch (x) { /* none */ } return; }
     var s = Math.round((Date.now() - t0) / 1000);
+    if (window.CQC_DF && window.CQC_DF.on && !window.CQC_DF.loading) { t0 = Date.now(); setTimeout(poll, 1000); return; }   // 2.88: nothing loads before the device pick
     if (!dl && !errs.length && s >= 3) say('Downloading the game: ' + (got() / 1048576).toFixed(1) + ' MB so far' + (s >= 15 ? ', slow connection' : '') + ' · ' + s + ' s');
     setTimeout(poll, 1000);
   })();
@@ -1525,7 +1526,7 @@
         var id; try { id = crypto.randomUUID(); } catch (e) { id = 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
         var r = { policyVersion: LEGAL_VERSION, accepted: true, acceptedAt: new Date().toISOString(), deviceId: id, userAgent: navigator.userAgent, acknowledgedIds: all.map(function (b) { return b.id; }) };
         try { localStorage.setItem(KEY, JSON.stringify(r)); } catch (e) { /* this visit only */ }
-        ok = true; root.hidden = true;
+        ok = true; root.hidden = true; window.CQC_LEGAL.pending = false;
         var f = document.querySelector('#title button:not([disabled])'); if (f) try { f.focus(); } catch (e) { /* none */ }
       }
     });
@@ -1533,6 +1534,51 @@
   window.CQC_LEGAL.pending = !ok;                                 // 2.27: shown by the start-up screen once loading is done
 })();
 </script>
+
+<script>
+/* 2.88 DEVICE-FIRST LOADING (classic script, ES2019). The game script (#cqcGame, type text/x-cqc-game) does not run at
+   page load: the title's device cards show first and the pick starts it (window.CQC_DF.load(dev)), with Xbox mode set
+   for this load from the pick (CQCXbox.choose), so the console never loads the computer profile first (it ran out of
+   memory). The start-up screen (#boot0) then shows the download and preload. ?device=pc|vr|xbox|mobile picks at load
+   (tests, and the reload after a change between Xbox and another device: sessionStorage cqc.devpick).
+   ?devfirst=off = the old flow (the game script runs at load with the detected mode). */
+(function () {
+  'use strict';
+  var off = /[?&]devfirst=off\b/.test(location.search);
+  var DF = window.CQC_DF = { on: !off, loading: false, dev: null, t0: 0 };
+  if (DF.on) document.documentElement.classList.add('cqcdf');
+  DF.xbox = function () { return !!(window.CQCXbox && window.CQCXbox.active); };
+  DF.load = function (dev) {
+    if (DF.loading) return false;
+    var src = document.getElementById('cqcGame'); if (!src) return false;
+    DF.loading = true; DF.dev = dev || null; DF.t0 = Date.now();
+    var lt = document.getElementById('loadText'), lp = document.getElementById('loadPct');
+    if (lt) lt.textContent = 'Loading Three.js'; if (lp) lp.textContent = '0%';
+    if (dev && window.CQCXbox && window.CQCXbox.choose) window.CQCXbox.choose(dev === 'xbox');
+    var ld = document.getElementById('loader'); if (ld) ld.hidden = false;
+    if (DF.on && window.CQC_BOOT0) window.CQC_BOOT0.start();
+    var s = document.createElement('script'); s.type = 'module'; s.textContent = src.textContent;
+    document.body.appendChild(s);
+    src.textContent = '';                                           // one copy of the game's text in memory
+    return true;
+  };
+  function picked() {
+    var m = /[?&]device=(pc|vr|xbox|mobile)\b/.exec(location.search), d = m ? m[1] : null;
+    try { var k = sessionStorage.getItem('cqc.devpick'); if (k) { sessionStorage.removeItem('cqc.devpick'); if (!d) d = k; } } catch (e) { /* none */ }
+    return d;
+  }
+  function begin() {
+    if (!DF.on) { DF.load(null); return; }
+    var lt = document.getElementById('loadText'), lp = document.getElementById('loadPct');
+    if (!DF.loading && lt) { lt.textContent = 'Pick your device: the game loads for it'; if (lp) lp.textContent = ''; }
+    var d = picked();
+    if (d && window.CQC_TITLE && window.CQC_TITLE.pick) window.CQC_TITLE.pick(d);
+    else if (window.CQC_LEGAL && window.CQC_LEGAL.pending) window.CQC_LEGAL.show();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', begin); else setTimeout(begin, 0);
+})();
+</script>
+<style>.cqcdf #boot0:not(.run) { display: none; }</style>
 
 <!-- 2.27 START-UP SCREEN: covers everything from the first paint until the game and its title preload are done (the
      acknowledgement then opens without lag, or the title when already accepted). Mirrors the loader's text and percent
@@ -1574,8 +1620,10 @@
     setTimeout(function () { el.hidden = true; el.style.display = 'none'; }, 400);
     try { if (window.CQC_LEGAL && window.CQC_LEGAL.pending) window.CQC_LEGAL.show(); } catch (e) { /* none */ }
   }
-  window.CQC_BOOT0 = { finish: finish };
-  var iv = setInterval(function () {
+  var iv = 0;
+  function run() { if (iv) return; el.classList.add('run'); iv = setInterval(tick, 150); }
+  window.CQC_BOOT0 = { finish: finish, start: run };            // 2.88: with device-first loading it starts at the pick
+  function tick() {
     var ld = document.getElementById('loader'), lt = document.getElementById('loadText'), lp = document.getElementById('loadPct');
     if (ld && ld.classList.contains('error')) { E.hidden = false; E.textContent = (lt && lt.textContent) || 'Could not load'; clearInterval(iv); setTimeout(finish, 4000); return; }
     var loaded = !ld || ld.hidden || (lp && lp.textContent === '100%');
@@ -1599,10 +1647,11 @@
     var k = Math.floor(shown); last = shown;
     P.textContent = k + '%'; B.style.width = shown.toFixed(2) + '%';
     if (pct < 100) { var dots = '.'.repeat(1 + Math.floor(now / 400) % 3); var base0 = T.textContent.replace(/[.…]+(\s·\s\d+ s)?$/, ''); T.textContent = base0 + dots + (sec >= 4 ? ' · ' + Math.floor(sec) + ' s' : ''); }
-  }, 150);
+  }
+  if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.87</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.88</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1703,17 +1752,29 @@
     try { localStorage.setItem('cqcvr.playspace.v1', space); } catch (e) { /* this visit */ }
     if (api) api.setSpace(space);
   }));
+  const DF = !!(window.CQC_DF && window.CQC_DF.on);   // 2.88: device first, the game script loads after the pick
   function sync() {
-    btnPC.disabled = !api; btnMob.disabled = !api;   // step 47 (Play on Xbox works while loading: it sets the console profile)
-    btnVR.disabled = !api || vrOK !== true;
+    btnPC.disabled = !api && !DF; btnMob.disabled = !api && !DF;   // step 47 (Play on Xbox works while loading: it sets the console profile)
+    btnVR.disabled = (!api && !DF) || vrOK !== true;
     if (vrOK === false) { vrSub.textContent = 'Open this page in your headset\'s browser'; btnVR.classList.add('off'); }
     root.classList.toggle('vroff', vrOK === false);
     spaceBtns.forEach((b) => { b.disabled = vrOK === false; });
   }
   sync();
-  btnPC.addEventListener('click', () => api && toStep2('pc'));
-  btnVR.addEventListener('click', () => api && toStep2('vr'));
-  btnMob.addEventListener('click', () => api && toStep2('mobile'));   // step 47: the only way the touch controls come on
+  // 2.88: the pick starts the game script with this device's mode; a later change between Xbox and another device reloads with it
+  function pickDev(dev) {
+    if (!DF) { if (api) toStep2(dev); return; }
+    const D = window.CQC_DF;
+    if (!D.loading) { D.load(dev); toStep2(dev); return; }
+    if ((dev === 'xbox') !== D.xbox()) { try { sessionStorage.setItem('cqc.devpick', dev); } catch (e) { /* none */ } location.reload(); return; }
+    toStep2(dev);
+  }
+  if (DF && vrOK === null) {   // the headset check, before the game script exists (it checks again when it runs)
+    try { if (navigator.xr && navigator.xr.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then((ok) => { if (vrOK === null) { vrOK = !!ok; sync(); } }).catch(() => { if (vrOK === null) { vrOK = false; sync(); } }); else { vrOK = false; sync(); } } catch (e) { vrOK = false; sync(); }
+  }
+  btnPC.addEventListener('click', () => pickDev('pc'));
+  btnVR.addEventListener('click', () => pickDev('vr'));
+  btnMob.addEventListener('click', () => pickDev('mobile'));   // step 47: the only way the touch controls come on
   // Xbox: Play on Xbox is the computer game with the console profile (pad, Lite, light start, textures at 512 px). The profile is
   // set at load, so on a browser that does not say "Xbox" the first press saves it and reloads; press it again after.
   const btnXb = document.getElementById('playXbox');
@@ -1732,6 +1793,7 @@
       pb.addEventListener('click', () => { XB.nextProfile(); location.reload(); });
     } }
   if (btnXb) btnXb.addEventListener('click', () => {
+    if (DF) { pickDev('xbox'); return; }
     if (!isXbox) { if (XB) XB.setMode('on'); location.reload(); return; }   // manual Xbox mode, applied at load
     toStep2('xbox');
   });
@@ -1827,6 +1889,7 @@
   diagTimer = setInterval(diagTick, 1000);
   // The loading line, mirrored onto the Start / Play on Xbox buttons until the game is ready (on a TV the line at the bottom is easy to miss).
   const loadMirror = setInterval(() => {
+    if (DF && !window.CQC_DF.loading) return;                         // nothing loading before the device pick
     if (api) { clearInterval(loadMirror); if (btnXb) btnXb.querySelector('span').textContent = 'Controller, light graphics for the console'; return; }
     const lt = document.querySelector('#loader p'), pc = document.getElementById('loadPct');
     const txt = ((lt && lt.textContent) || 'Loading') + (pc && pc.textContent ? ' ' + pc.textContent : '');
@@ -1921,7 +1984,8 @@
   tvStart();
 
   window.CQC_TITLE = {
-    stills(list) { showStills(Array.isArray(list) ? list : []); },   // step 42: the module hands over new stills
+    stills(list) { showStills(Array.isArray(list) ? list : []); },
+    pick: pickDev,                                                    // 2.88: ?device= / the reload after a device change   // step 42: the module hands over new stills
     // The module calls this when the rooms are built and the shaders compiled.
     ready(a) { api = a; api.setSpace(space); sync(); root.classList.add('ready'); if (xbPending) { const h = xbPending; xbPending = false; api.start(h === true ? 'pc' : h); return; } if (!step2.hidden) step2Show(); const bx = document.getElementById('playXbox'); ((bx && bx.classList.contains('xbox')) ? bx : btnPC).focus({ preventScroll: true }); },
     vr(ok) { vrOK = ok; sync(); },
@@ -2082,7 +2146,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.87</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.88</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -2130,7 +2194,7 @@
   <div id="rotateNote">Turn your phone sideways to play</div>
 </div>
 
-<script type="module">
+<script type="text/x-cqc-game" id="cqcGame">
 /* ============================================================================
  *  PROJECT RULES — the contract for every step of this game.
  *  Keep this block at the top of the main game file forever.

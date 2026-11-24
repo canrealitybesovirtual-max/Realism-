@@ -294,7 +294,7 @@ if (require.main === module) (async () => {
   const cleanup = () => { try { srv.kill(); } catch (e) { /* gone */ } };
   process.on('exit', cleanup);
   await new Promise((r) => setTimeout(r, 800));
-  const url = `http://127.0.0.1:${port}/${PAGE}?dev&legal=skip&lite=on&lowmem=on${EXTRA}`;
+  const url = `http://127.0.0.1:${port}/${PAGE}?dev&legal=skip&device=pc&lite=on&lowmem=on${EXTRA}`;
   const errs = { page: [], console: [], http: [] };
   const browser = await chromium.launch({ headless: !arg('show', false), args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
   const ctx = await browser.newContext({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
@@ -311,7 +311,7 @@ if (require.main === module) (async () => {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 });
     await page.waitForFunction(() => window.__cqcDev && window.__cqcDev.isReady && window.__cqcDev.isReady(), null, { timeout: 600000, polling: 1000 });
     console.log(`[autorun] ${tsec()} game loaded`);
-    await page.click('#playPC');
+    { const pc = await page.$('#playPC'); if (pc && await pc.isVisible()) await pc.click(); }
     await page.waitForTimeout(500);
     const solo = await page.$('[data-play="solo"]');
     if (solo && await solo.isVisible()) await solo.click();

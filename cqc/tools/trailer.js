@@ -34,9 +34,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const errs = [];
   page.on('pageerror', (e) => errs.push(String(e.message).slice(0, 200)));
   page.on('crash', () => errs.push('PAGE CRASHED'));
-  await page.goto(`http://127.0.0.1:${port}/cqc/index.html?dev&legal=skip&lite=off&stills=off`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`http://127.0.0.1:${port}/cqc/index.html?dev&legal=skip&device=pc&lite=off&stills=off`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__cqcDev && window.__cqcDev.isReady && window.__cqcDev.isReady(), null, { timeout: 900000, polling: 1000 });
-  await page.click('#playPC'); await sleep(500);
+  { const pc = await page.$('#playPC'); if (pc && await pc.isVisible()) await pc.click(); } await sleep(500);
   const solo = await page.$('[data-play="solo"]'); if (solo && await solo.isVisible()) await solo.click();
   await page.waitForFunction(() => window.__cqcDev.isStarted(), null, { timeout: 300000 });
   await sleep(15000);                                            // background warm-ups
