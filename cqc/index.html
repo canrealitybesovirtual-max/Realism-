@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.80</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.81</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.80</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.81</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -12951,7 +12951,7 @@ function deskPerf(fps, now) {
     }
   } else if (fps >= D.targetFps - D.raiseAbove) {
     perf.bad = 0;
-    if (++perf.good >= D.raiseAfter && perf.level < perf.levels.length - 1 && !(perf.failed[perf.level + 1] > 0) && now - (perf.raisedAt || -99) > 25) {   // a level that failed once is not retried, raises 25 s apart: no up-down resizing
+    if (++perf.good >= D.raiseAfter && perf.level < perf.levels.length - 1 && !(perf.failed[perf.level + 1] > 0) && now - (perf.raisedAt || -99) > 25 && edpCalm(wnow())) {   // 2.81: a raise resizes every render target (a long frame): never mid-fight   // a level that failed once is not retried, raises 25 s apart: no up-down resizing
       applyLevel(perf.level + 1); perf.raisedAt = now;
       perf.good = 0; perf.holdUntil = now + 2;
     }
@@ -15988,6 +15988,7 @@ function npfUnwalk(p) {
 }
 const _npfM = new THREE.Matrix4();
 function netTick(dt, now) {
+  try { netPoolTick(wnow()); } catch (e) { /* built on demand */ }   // 2.81
   netAvLight();                                                    // his weapon light (off when he is gone)
   if ((NET.st !== 'off') !== MP_SAME) { MP_SAME = NET.st !== 'off'; applyMenu(); if (MP_SAME && (MOD.speed || MENU.carry !== 'standard')) netSay('Multiplayer: both players move at the same speed (fast move and carry weight off)', 4); }
   modVsTick();                                                     // update 2.67: no mods in versus
@@ -16252,9 +16253,33 @@ function netApplyHw(g, B) {
     else if (hs.has(k)) o.visible = false;
   });
 }
+/* 2.81 NET GUN POOL (?netpool=off): his gun copies and his dropped guns were built (createGun, 20-350 ms) the moment
+   his build or drop arrived. While connected one bare gun of each type is kept, built in quiet moments (headset: in the safe
+   room), at the title when multiplayer is chosen; netBuildGun takes one and fits his parts. */
+const NETP = { on: !/[?&]netpool=off\b/.test(QS), pool: new Map(), next: 0, types: ['g17', 'm1911', 'akmn', 'm4a1s', 'awp'], made: 0, used: 0 };
+function netPoolTake(t) {
+  const a = NETP.pool.get(t); if (!a || !a.length) return null;
+  const p = a.pop(); if (!p || p.removing) return null;
+  NETP.used++; return p;
+}
+function netPoolTick(now, force) {
+  if (!NETP.on || (!force && (now < NETP.next || NET.st === 'off'))) return;
+  if (!force && (!edpCalm(now) || (renderer.xr.isPresenting && !(stream.current && stream.current.kind === 'safe')))) return;
+  NETP.next = now + 1.5;
+  for (const t of NETP.types) {
+    if (!GUN_BUILD[t] || !WEAPON_DEFS[t] || (NETP.pool.get(t) || []).length) continue;
+    try {
+      const p = typeof ebWithBuild === 'function' ? ebWithBuild(t, { ids: [], muz: null }, () => createGun(t)) : createGun(t);
+      if (p.root.parent) p.root.parent.remove(p.root);              // out of the world until used (createGun put it in the room)
+      if (!NETP.pool.has(t)) NETP.pool.set(t, []);
+      NETP.pool.get(t).push(p); NETP.made++;
+    } catch (e) { console.warn('[net pool]', t, e); NETP.next = now + 20; }
+    return;   // one a call
+  }
+}
 function netBuildGun(type, B) {
   if (!WEAPON_DEFS[type] || !GUN_BUILD[type]) return null;
-  const p = (typeof ebWithBuild === 'function' ? ebWithBuild(type, { ids: [], muz: null }, () => createGun(type)) : createGun(type)), g = p.item;   // 2.64: a bare gun (your workshop build was fitted, then stripped: slow, and your magazine / drum stayed)
+  const p = netPoolTake(type) || (typeof ebWithBuild === 'function' ? ebWithBuild(type, { ids: [], muz: null }, () => createGun(type)) : createGun(type)), g = p.item;   // 2.81: a bare gun built ahead   // 2.64: a bare gun (your workshop build was fitted, then stripped: slow, and your magazine / drum stayed)
   g.netFin = netFinOf(type, B && B.f);                               // his finish per group (factory where he has none), never yours
   try { paintGun(g, true); } catch (e) { /* no finish system */ }
   netStripAtts(g);
@@ -16524,7 +16549,7 @@ function netRestRx(m) {
   p.body.setLinvel({ x: 0, y: 0, z: 0 }, true); p.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
   p.root.position.copy(_nb.o); p.root.quaternion.copy(_nb.q);
 }
-if (/[?&]dev\b/.test(QS)) Object.assign(window.__cqcNet, { netGunBuild, netGunTx, netBuildGun, netDisp, netDropTx, netDropRx, netTakeTx, netTakeRx, netAvLasers, netAvLight, netSample, spot: () => NET_SPOT, netAvApply, netHeldTx, netHeldCode, narmSide, narmAfter });
+if (/[?&]dev\b/.test(QS)) Object.assign(window.__cqcNet, { NETP, netPoolTick, netGunBuild, netGunTx, netBuildGun, netDisp, netDropTx, netDropRx, netTakeTx, netTakeRx, netAvLasers, netAvLight, netSample, spot: () => NET_SPOT, netAvApply, netHeldTx, netHeldCode, narmSide, narmAfter });
 // --- multiplayer 2: grenades, men down / surrendered / dead, doors, loot, stealth, versus rounds ------------------------
 // Grenades: a live grenade you let go of (thrown, dropped, a man's throw on the host) goes to the other side as 'nade'
 // (room-local pose, speed, spin, fuse left). His copy flies with its own physics and waits: when yours goes off you send
@@ -57651,7 +57676,8 @@ async function titlePreload() {
       await idle(80);
     }
     mark('enemies'); await idle();
-    try { for (let i = 0; i < 11 && !gameStarted; i++) { edpTick(performance.now() / 1000, true); await idle(40); } } catch (e) { /* built in play */ }   // update 2.66
+    try { for (let i = 0; i < 11 && !gameStarted; i++) { edpTick(performance.now() / 1000, true); await idle(40); }
+      try { const mp = JSON.parse(localStorage.getItem('cqc.mp.v2') || '{}'); if (mp.play && mp.play !== 'solo') for (let i = 0; i < 5 && !gameStarted; i++) { netPoolTick(0, true); await idle(40); } } catch (e) { /* built in play */ } } catch (e) { /* built in play */ }   // update 2.66; 2.81: multiplayer chosen = his gun copies built now too
     try { if (M1911A.ready) for (const id of Object.keys(M19_GRIPS)) m19PanelMat(id); } catch (e) { /* made at first fit */ }
     if (IS_HEADSET) await tpreVrFits(); else await pcWarm(true);
     mark('arms');
@@ -57767,6 +57793,10 @@ async function tpreVrFits() {                                        // headset:
     if (!g || g.kind !== 'gun' || q.removing || g.prop !== q || !VMH.byType[g.type] || VMH.fits[g.type] !== undefined || done.has(g.type)) continue;
     done.add(g.type);
     try { vmhFit(g); warmSoon(q.root); } catch (e) { /* at pickup */ }
+    try {                                                            // 2.81: the free-grab solver run a few times (its first runs were the slow ones)
+      const h = fgRig(vrHands[1]);
+      if (h) { q.root.updateMatrixWorld(true); const P = q.root.getWorldPosition(new THREE.Vector3()), Q = q.root.getWorldQuaternion(new THREE.Quaternion()); const ents = gcEntries(g, P, Q); if (ents && ents.length) for (let k = 0; k < 4; k++) fgSeat(h, ents); }
+    } catch (e) { /* warms at the first grab */ }
     await new Promise((r) => setTimeout(r, 200));
   }
 }

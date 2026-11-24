@@ -3293,3 +3293,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - The free-grab solver's nearest-surface search (gcNearest) scanned a 70 mm box of 12 mm cells per point; it now grows the box from 18 mm and stops once the nearest point is inside it.
 - Measured after: worst frame after a kill 80 -> 27 ms; first grab of a gun at its grip has no solve (grip settle); bot 4 rooms PASS.
 - Not measurable here: GPU frame time on the Quest.
+
+## CQC: preload pass 2 (update 2.81; device check needed)
+- NET GUN POOL (?netpool=off): the other player's gun copies and his dropped guns were built (createGun, 20-350 ms) when his build or drop arrived. While connected (and at the title when multiplayer is the saved choice) one bare gun of each type is kept (built in quiet moments; headset: only in the safe room); netBuildGun takes one and fits his parts. Measured: 0.2-6 ms instead.
+- Auto quality (computer) never raises a level mid-fight (a raise resizes every render target: a long frame); drops still happen.
+- Headset title preload also runs the free-grab solver a few times per locker gun (its first runs were the slow ones).
+- Checked: module parse, pool test (all 5 built at the title, used by netBuildGun), VR drop-grab test, 3-room bot PASS.
