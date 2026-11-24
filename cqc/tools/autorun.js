@@ -20,6 +20,7 @@ const { chromium } = require('playwright');
 const { spawn } = require('child_process');
 const path = require('path');
 const net = require('net');
+const fs = require('fs');
 
 const argv = process.argv.slice(2);
 const arg = (k, d) => { const i = argv.indexOf('--' + k); return i < 0 ? d : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : true); };
@@ -316,6 +317,7 @@ if (require.main === module) (async () => {
     if (solo && await solo.isVisible()) await solo.click();
     await page.waitForFunction(() => window.__cqcDev.isStarted(), null, { timeout: 120000 });
     console.log(`[autorun] ${tsec()} started`);
+    let cdp = null; if (arg('cpuprof')) { cdp = await page.context().newCDPSession(page); await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 250 }); await cdp.send('Profiler.start'); }
     await page.evaluate(installBot, { rooms: ROOMS, gun: arg('gun', 'akmn'), timeout: TIMEOUT, hold: +arg('hold', 0) });
     let last = '';
     for (;;) {
@@ -326,7 +328,8 @@ if (require.main === module) (async () => {
       if (Date.now() - t0 > TIMEOUT + 900000) throw new Error('harness timeout');
       await page.waitForTimeout(2000);
     }
-    report = await page.evaluate(() => { const A = window.__AR, D = window.__cqcDev; if (A.cur && !A.rooms.includes(A.cur)) A.rooms.push(A.cur); return { fail: A.fail, rooms: A.rooms, nan: A.nan, stuck: A.stuck, unkillable: A.unkillable, programsBad: A.programsBad, notes: A.notes, frameErr: D.frameErr().list.slice(), log: A.log.slice(-60), fallbacks: A.fallbacks, hp: D.playerState.hp, egc: D.EGC && D.EGC.stat, tb: window.__cqcReinf && window.__cqcReinf.TB.stat }; });
+    if (cdp) { const { profile } = await cdp.send('Profiler.stop'); fs.writeFileSync(String(arg('cpuprof')), JSON.stringify(profile)); console.log('[autorun] cpu profile -> ' + arg('cpuprof')); }
+    report = await page.evaluate(() => { const A = window.__AR, D = window.__cqcDev; if (A.cur && !A.rooms.includes(A.cur)) A.rooms.push(A.cur); return { fail: A.fail, rooms: A.rooms, nan: A.nan, stuck: A.stuck, unkillable: A.unkillable, programsBad: A.programsBad, notes: A.notes, frameErr: D.frameErr().list.slice(), log: A.log.slice(-60), fallbacks: A.fallbacks, hp: D.playerState.hp, safe: (() => { try { const r = D.WB.room; return { slot: r && r.slot, cur: D.stream.current && D.stream.current.slot, parts: D.WB.atts.filter((p) => p.inWorld).length, guns: Object.values(D.GL.guns).filter((p) => p && p.inWorld).length, q: D.SAFEQ.list.length, men: D.SAFEQ.men.length }; } catch (e) { return String(e); } })(), egc: D.EGC && D.EGC.stat, tb: window.__cqcReinf && window.__cqcReinf.TB.stat, hitch: window.cqcHitches ? (() => { const S = window.cqcHitches(); return S && { causes: S.causes, worst: (window.__cqcHL || []).length } ; })() : null, hlist: (() => { try { return window.__cqcPerf && window.__cqcPerf.HITCH ? window.__cqcPerf.HITCH.list.slice().sort((a,b)=>b.ms-a.ms).slice(0,25) : null; } catch (e) { return null; } })() }; });
   } catch (e) {
     report = { fail: 'harness: ' + (e && e.message || e), rooms: [], nan: [], stuck: [], unkillable: [], programsBad: [], notes: [], frameErr: [], log: [] };
     try { Object.assign(report, await page.evaluate(() => ({ log: window.__AR ? window.__AR.log.slice(-60) : [], frameErr: window.__cqcDev ? window.__cqcDev.frameErr().list.slice() : [] }))); } catch (e2) { /* page gone */ }
@@ -343,6 +346,9 @@ if (require.main === module) (async () => {
       `${r.kind === 'safe' || r.kind === 'stair' ? 'pass' : (r.cleared ? 'CLEARED in ' + r.fightS.toFixed(1) + ' s' : 'NOT CLEARED')} fired ${r.fired ?? '-'} kills ${r.killed ?? '-'} [${r.ends || ''}] racks ${r.racks || 0} reloads ${r.reloads || 0} fallbacks ${r.fallbacks} ` +
       `tick avg ${avg} ms max ${r.tickMax.toFixed(0)} ms real frame ${r.realMs == null ? '-' : r.realMs + ' ms'} programs ${r.programs} bad ${r.progBad}${r.lowmem == null ? '' : ' shrunk ' + r.lowmem} rw ${r.rw || '-'}`);
   }
+  if (R.hitch) console.log('hitch causes: ' + JSON.stringify(R.hitch.causes));
+  if (R.hlist) for (const h of R.hlist) console.log('  hitch ' + h.ms + ' ms: ' + h.why);
+  if (R.safe) console.log('safe room set: ' + JSON.stringify(R.safe));
   if (R.egc) console.log('enemy gun clip: ' + JSON.stringify(R.egc));
   if (R.tb) console.log('enemy movement: ' + JSON.stringify(R.tb, (k, v) => typeof v === 'number' ? +v.toFixed(2) : v));
   const combat = R.rooms.filter((r) => r.cleared).length;

@@ -3331,3 +3331,12 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Breakable walls: pieces next to doors were under minRun (0.35 m) and dropped (door + room plate + switch + outlets), so most door walls were solid; now minRun 0.06, fixtures keep only their own column up to RW_TOP and the wall above them / above every door frame breaks (segments [u0, u1, yBottom]). Entry walls never broke: their collider belongs to the previous room, so rwHit / rwRayPass now use the room in front of the face hit (rwFaceRoom). Stairwells have breakable walls too (?rwstair=off). Checked headless: holes beside and above doors on both end walls; bot 8 rooms incl. a stairwell PASS.
 - Title preload (tpreParts): launchers, rounds, bayonets, foregrip light, the AKM stock and every drum built and compiled before Start.
 - ?dev: drumStore, drumSwap, akmSyncGun.
+
+## CQC: mid-game stalls spread out (update 2.87; headset check needed)
+- Measured with a CPU profile of the 5-7 room bot (cqc/tools/autorun.js --cpuprof file; the report also prints the hitch hunter's causes): no shader compiles after Start; the long frames were room switch-ons and a first wall hit.
+- SAFEQ (?safeq=off): the safe room is rebuilt behind you each time you leave a room; its bench parts, gun locker, coat rack and kit cards were all made in that one frame (40-110 ms headless). Now one step a frame, never in the frame a room switches on, and at most 3 new parts / locker guns / magazines a step (SPB); trays built once all parts are there. Done at once when you walk in (weaponsEnterRoom / safeRestock). Not while connected (multiplayer).
+- Men of a room switched on out of sight are spawned one a frame (SAFEQ.men), all at once when you enter it or it is drawn.
+- Hole-snap grid (decal placement) builds in idle time between frames (requestIdleCallback, up to 6 ms; ?hsidle=off = timers): the first round into a wall of a room whose grid was not done built it on the spot (~30 ms).
+- Gun locker bounds type cache matches small parts built per gun by their counts (the AWM's round made every AWM a miss: ~14 ms each safe room).
+- Left: auto quality's resize (computer), a man's drop gun built when calm (edpTick, one createGun), room builder slices, stairwell build slices.
+- Checked: bot 6 rooms incl. a stairwell PASS; safe room behind you stocked (24 parts, 5 guns, queue empty).

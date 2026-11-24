@@ -1602,7 +1602,7 @@
   }, 150);
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.86</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.87</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2082,7 +2082,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.86</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.87</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10569,6 +10569,7 @@ function activateRoom(room) {
   if (!room.noDoor) { activateDoor(room); doorByCollider.set(room.door.colHandle, room.door); }   // versus: the joiner's turned safe room uses the door of the room before it
   for (const s of room.layout.props) spawnProp(room, s);
   room.active = true;
+  try { SAFEQ.at = TICK_AT; } catch (e) { /* boot */ }   // 2.87: no queued step in the frame a room switches on
   weaponsRoomActivated(room);          // step 5: restore saved bullet holes, stock the safe room's bench
   hsRoomOn(room);                      // HOLE SNAP: the drawn-triangle grid, built in the background
   coverRoomActivated(room);            // step 6: crate stacks, boards of crates broken last visit
@@ -10961,6 +10962,7 @@ function updateStreaming() {
   }
 
   updateVisibility();
+  safeqTick();                                                  // 2.87: queued safe-room set-up and men, one step a frame
 }
 
 // Review fix: a room builder (or its activation) that throws. The generator is closed by the throw, so the next frame
@@ -25413,7 +25415,7 @@ function restoreRoomHoles(room) {
  * ------------------------------------------------------------------------- */
 const HSN_ON = !/[?&]holesnap=off\b/.test(QS);
 const HSN = {
-  cell: 0.5, tr: 0, back: 0.12, ahead: 0.3, nrm: 0.2, cap: 600000, slice: 3,
+  cell: 0.5, tr: 0, back: 0.12, ahead: 0.3, nrm: 0.2, cap: 600000, slice: 3, idle: !/[?&]hsidle=off\b/.test(QS),
   p: new THREE.Vector3(), n: new THREE.Vector3(), o: new THREE.Vector3(), d: new THREE.Vector3(), q: new THREE.Quaternion(),
   m: new THREE.Matrix4(), mi: new THREE.Matrix4(), a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(),
   stamp: new Uint32Array(1024), sc: 0, rc: null, hits: [], best: { t: 0, tri: -1, g: null }, gv: new THREE.Vector3()
@@ -25527,12 +25529,16 @@ function hsBuildStep(room, ms) {
 function hsRoomOn(room) {
   if (!HSN_ON) return;
   room.hsg = null;
-  const tick = () => {
+  // 2.87: in the browser's idle time between frames (up to 6 ms), so the grid is done before the first round hits a wall
+  // (finishing it on demand cost ~30 ms in that frame); at least 3 ms every 120 ms when there is no idle time.
+  const idle = typeof requestIdleCallback === 'function' && HSN.idle;
+  const tick = (dl) => {
     if (!room.active) return;
     if (!room.hsg) room.hsg = hsGridNew(room);
-    if (!hsBuildStep(room, HSN.slice)) setTimeout(tick, 16);
+    const ms = idle && dl && !dl.didTimeout ? Math.max(1, Math.min(6, dl.timeRemaining() - 1)) : HSN.slice;
+    if (!hsBuildStep(room, ms)) { if (idle) requestIdleCallback(tick, { timeout: 120 }); else setTimeout(tick, 16); }
   };
-  setTimeout(tick, 400);
+  if (idle) setTimeout(() => requestIdleCallback(tick, { timeout: 120 }), 100); else setTimeout(tick, 400);
 }
 function hsGrid(room) {
   if (!room.active) return null;
@@ -28759,6 +28765,7 @@ function wbRestock(room = WB.room) {
     if (keep.some((p) => p.item.tableSpot === t)) continue;
     let i = loose.findIndex((p) => p.item.tableSpot === t);
     if (i < 0) i = loose.findIndex((p) => !p.item.tableSpot && wbSpotFits(p.item, t));
+    if (i < 0) { if (SPB.left <= 0) { SPB.more = true; continue; } SPB.left--; }   // 2.87: a few new parts a frame for a safe room built behind you
     const p = i >= 0 ? loose.splice(i, 1)[0] : wbMakeAtt(t[0], t[1], t[5] || null);
     if (!p) continue;
     p.item.tableSpot = t; WB.atts.push(p);
@@ -28766,7 +28773,7 @@ function wbRestock(room = WB.room) {
     if (!home) { wbHome(p, room); n++; }
   }
   for (const p of loose) removeProp(p);                             // a spare with no spot
-  try { wbTrays(room); } catch (e) { console.warn('bench trays not built', e); }   // a parts bin under every part, labelled
+  if (!SPB.more) try { wbTrays(room); } catch (e) { console.warn('bench trays not built', e); }   // a parts bin under every part, labelled (2.87: once all parts are made)
   return n;
 }
 // step 88: where each part lies on the bench (room space): [sub, big, x, z, yaw]; lights and lasers lens to the wall
@@ -30139,7 +30146,7 @@ function glBoundsKept(root, out, tkey = null) {
   // each one was measured again (15-30 ms a safe room). Kept per type too: the same geometries, attributes and versions,
   // draw ranges and places in the gun's frame give the same box (meshes and materials play no part once filtered).
   const R2 = GLB.r2; R2.length = 0;
-  for (let i = 0; i < R.length; i += 6) R2.push(R[i + 2], R[i + 3], R[i + 4], R[i + 5]);
+  for (let i = 0; i < R.length; i += 6) { const P = R[i + 3]; if (P.count < 2000) R2.push('s' + P.count + ':' + (R[i + 4] ? R[i + 4].count : -1), 0, 0, 0); else R2.push(R[i + 2], P, R[i + 4], R[i + 5]); }   // 2.87: small parts built per gun (the AWM's round) by their counts
   const T = tkey ? GLB.t.get(tkey) : null;
   if (T && GLB.tOn && glbNear(T.n, N) && glbSame(T.r2, R2)) out.copy(T.box);
   else glBounds(root, out);
@@ -30184,6 +30191,7 @@ function gunLockerRestock0(room, stock) {   // stock: only the 'guns go back' ev
     if (p && (p.removing || !p.inWorld)) p = GL.guns[S.k] = null;
     if (props.some((q) => q.item && q.item.kind === 'gun' && q.item.type === S.k && glCarried(q.item))) continue;   // never a second of a gun you carry
     if (GLSTOCK.on && stock && !(p && glAt(room, p, S.pos, S.quat)) && !(p && p.kinematic && p.inWorld && glNearLocker(room, p))) p = glStock(S.k, p);   // only a gun that left the locker (a class / store build waiting in its slot or on the floor in front stays)                            // back to stock form: every attachment off (bought parts stay owned, on the bench)
+    if (!p && !GL.spare[S.k]) { if (SPB.left <= 0) { SPB.more = true; continue; } SPB.left--; }   // 2.87
     if (!p) { p = GL.spare[S.k] || createGun(S.k); GL.spare[S.k] = null; }
     p.glType = S.k; GL.guns[S.k] = p;
     const fl = glFloorPose(p, S, nFloor);                          // built out past its slot (long muzzle chain, big optic): on the floor in front, parts kept
@@ -30195,6 +30203,7 @@ function gunLockerRestock0(room, stock) {   // stock: only the 'guns go back' ev
     let p = S.p;
     if (p && (p.removing || !p.inWorld || p.holders.length)) p = S.p = null;          // seated, in a hand or gone: a fresh one
     if (p && glAt(room, p, S.at, GL.qMag)) continue;
+    if (!p) { if (SPB.left <= 0) { SPB.more = true; continue; } SPB.left--; }   // 2.87
     if (!p) p = S.p = createMag(S.k, MAG_DEFS[S.k].capacity);
     else { p.item.rounds = MAG_DEFS[S.k].capacity; updateMagVisual(p.item); }
     const b = glBoundsKept(p.root, GL.b, 'm:' + S.k);
@@ -30235,6 +30244,7 @@ function glStock(k, p) {
 // Step 98: everything the safe room restocks besides the pouches.
 function safeRestock(room) {
   let n = 0;
+  safeqFlush(room);                    // 2.87: a queued set-up first
   safeAdopt(room);                                                  // versus room fix: the sets come to this safe room
   try { n += wbRestock(room); } catch (e) { console.warn('step 98: bench not restocked', e); }
   try { n += gunLockerRestock(room, true); } catch (e) { console.warn('step 98: gun locker not restocked', e); }
@@ -38365,7 +38375,8 @@ function enemiesRoomActivated(room) {
   const taken = [];
   const down = roomMem(room).down;                               // step 111: men left alive on the floor
   const sur = roomMem(room).surr;                                 // polish 2: men who gave up
-  plan.list.forEach((spec, i) => { if (!plan.dead[i]) spawnEnemy(room, spec, i, taken); else if (down && down[i]) downedRestore(room, spec, i, down[i]); else if (sur && sur[i]) surrRestore(room, spec, i, sur[i]); });   // the dead stay dead
+  let defer = false; try { defer = SAFEQ.on && gameStarted && room !== stream.current && !room.visible && NET.st === 'off'; } catch (e) { defer = false; }   // 2.87: men spawned one a frame while the room is out of sight
+  plan.list.forEach((spec, i) => { if (!plan.dead[i]) { if (defer) SAFEQ.men.push({ room, f: () => { if (!plan.dead[i]) spawnEnemy(room, spec, i, taken); } }); else spawnEnemy(room, spec, i, taken); } else if (down && down[i]) downedRestore(room, spec, i, down[i]); else if (sur && sur[i]) surrRestore(room, spec, i, sur[i]); });   // the dead stay dead
 }
 function enemiesRoomUnloaded(room) {
   for (const e of [...ENEMY.list]) if (e.room === room) { if (e.downed && DOWNED.away) downedSave(e); else if (e.surr && !e.dead) surrSave(e); removeEnemy(e); }   // polish 2: so does a man who gave up   // step 111: a man down keeps going in memory
@@ -41786,15 +41797,56 @@ function weaponsRoomActivated(room) {
   restoreRoomHoles(room);
   fixturesRestore(room);               // step 87: tubes shot out last visit
   if (room.kind === 'safe') {
-    spawnSafeItems(room);
-    try { wbSpawn(room); } catch (e) { console.warn('step 73: gunsmith bench not built', e); }
-    try { gunLockerSpawn(room); } catch (e) { console.warn('step 98: gun locker not built', e); }
-    try { wearSpawn(room); } catch (e) { console.warn('step 77: personal locker not built', e); }
-    try { extApplyCaps(false); extKitSpawn(room); } catch (e) { console.warn('step 78: bench kits not placed', e); }
+    const steps = [
+      () => spawnSafeItems(room),
+      () => { try { wbSpawn(room); } catch (e) { console.warn('step 73: gunsmith bench not built', e); } },
+      () => { try { gunLockerSpawn(room); } catch (e) { console.warn('step 98: gun locker not built', e); } },
+      () => { try { wearSpawn(room); } catch (e) { console.warn('step 77: personal locker not built', e); } },
+      () => { try { extApplyCaps(false); extKitSpawn(room); } catch (e) { console.warn('step 78: bench kits not placed', e); } }];
+    // 2.87: a safe room rebuilt behind you (every room you leave) spreads its bench / locker / coat rack over frames
+    let defer = false; try { defer = SAFEQ.on && gameStarted && stream.current !== room && NET.st === 'off'; } catch (e) { defer = false; }   // boot: not declared yet
+    if (defer) {
+      const q = { room, steps, wb: steps[1], gl: steps[2] };
+      q.wb2 = () => { try { wbRestock(room); } catch (e) { console.warn('step 73: bench not stocked', e); } };
+      q.gl2 = () => { try { gunLockerRestock(room); } catch (e) { console.warn('step 98: gun locker not stocked', e); } };
+      SAFEQ.list.push(q); return;
+    }
+    for (const f of steps) f();
   }
+}
+// 2.87 SAFEQ (?safeq=off): one step of a queued safe room's set-up a frame, never in the frame a room switches on;
+// done at once when you walk into that room (weaponsEnterRoom / safeRestock) or it is needed.
+const SAFEQ = { on: !/[?&]safeq=off\b/.test(QS), list: [], men: [], at: -1 };
+function safeqFlush(room) {
+  for (let i = SAFEQ.list.length - 1; i >= 0; i--) { const q = SAFEQ.list[i]; if (room && q.room !== room) continue; SAFEQ.list.splice(i, 1); for (const f of q.steps) f(); }
+}
+// 2.87 SPB: how many bench parts / locker guns / magazines one call may make (Infinity unless a queued step runs)
+const SPB = { left: Infinity, more: false, per: 3 };
+function safeqRun(q, f) {
+  SPB.left = SPB.per; SPB.more = false;
+  try { f(); } finally {
+    const more = SPB.more; SPB.left = Infinity; SPB.more = false;
+    if (more) q.steps.unshift(f === q.wb || f === q.wb2 ? q.wb2 : f === q.gl || f === q.gl2 ? q.gl2 : f);   // the rest next frame
+  }
+}
+function safeqTick() {
+  for (let i = SAFEQ.men.length - 1; i >= 0; i--) {                // men: at once when the room is entered or seen; dropped with the room
+    const m = SAFEQ.men[i], r = m.room;
+    if (!r.active || r.removing || stream.rooms.get(r.slot) !== r) { SAFEQ.men.splice(i, 1); continue; }
+    if (r === stream.current || r.visible) { for (let j = 0; j < SAFEQ.men.length; j++) if (SAFEQ.men[j].room === r) { const q = SAFEQ.men[j]; SAFEQ.men.splice(j--, 1); q.f(); } i = SAFEQ.men.length; }
+  }
+  if (SAFEQ.at !== TICK_AT && SAFEQ.men.length) { SAFEQ.at = TICK_AT; SAFEQ.men.shift().f(); return; }
+  if (!SAFEQ.list.length) return;
+  const q = SAFEQ.list[0];
+  if (!q.room.active || q.room.removing || stream.rooms.get(q.room.slot) !== q.room) { SAFEQ.list.shift(); return; }
+  if (SAFEQ.at === TICK_AT) return;
+  SAFEQ.at = TICK_AT;
+  const f = q.steps.shift(); if (f) { if (f === q.wb || f === q.gl || f === q.wb2 || f === q.gl2) safeqRun(q, f); else f(); }
+  if (!q.steps.length) SAFEQ.list.shift();
 }
 function weaponsEnterRoom(room) {
   if (room.kind !== 'safe') return;
+  safeqFlush(room);                    // 2.87
   const before = invCount();
   refillInventory();
   const n = safeRestock(room);         // step 98: the gun locker and the bench parts too
@@ -61402,6 +61454,7 @@ if (/[?&]dev\b/.test(QS)) window.__cqcDev = { TPRE, titlePreload, PCW, AOF, AOG,
     return !!h.gcLim;
   } };
 if (window.__cqcDev) Object.assign(window.__cqcDev, { SBL, sbAt, sbFlat, sbPool, sbSpill, fxFloorY, updateBloodPools, stairFloor });   // STAIR BLOOD
+if (window.__cqcDev) Object.assign(window.__cqcDev, { SAFEQ, SPB, GL });   // 2.87 checks
 if (window.__cqcDev) Object.assign(window.__cqcDev, { bodyPre, bodyArms, BODY, SBODY, sbodyBuild, WEAR, wearApply, rigTick, comfort, VIEW_FIT, viewFitStep, fovFor, TERM, termDraw, updateDeskGunInput });   // body position / field of view checks
 if (window.__cqcDev) Object.assign(window.__cqcDev, { G17M, G17L, g17MagKit, g17MagModel, g17MagRounds, g17RoundY, g17RoundZ, g17StockLight, SUP_TIP, supTip, wbSupSnap, wbMakeAtt, wbFreeze, createMag, updateMagVisual, seatMag, LIGHT_LENS, LIGHT_BUTTONS, LASER_SW, nearLightSwitch, updateLightMount, emittingGun, gunSwitch, EXTG });   // step 98
 if (window.__cqcDev) Object.assign(window.__cqcDev, { flashBlast, fragBlast, NADE });   // grenade effect tests
