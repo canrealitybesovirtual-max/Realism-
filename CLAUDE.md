@@ -3409,3 +3409,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - User report: the Xbox crashed sitting on title step 2 without pressing anything. Background work still ran there: the enemy model (5-6 MB download, parse, LOD welds / simplify), then enemyKitLate compiling the men and spawning room 1's men, the arms rig downloads and the service worker caching every file.
 - Xbox mode (?xbidle=off = old): the enemy model is not fetched at load (ENEMY.xbDefer, spawns wait as for a slow link); xboxWarm loads it at Start ("Loading the enemies…", up to 40 s, then the men warm-up as before; hard cap 90 s), enemyKitLate places the men after. No arms rig downloads at the title (xboxWarm loads them). Files are handed to the service worker 30 s into play.
 - Checked: module parse; Xbox-profile bot 2 rooms PASS (men loaded at Start, killed).
+
+## CQC: Xbox safety ladder (update 2.99)
+- cqc/xbox/xbox-mode.js SAFE: a visit picked as Xbox that ended without a clean stop (crash log cqc.crumbs.v1 not ok) makes the next load one level lighter (cqc.xbox.safe.v1, up to 3); a clean visit of 10 min+ steps it down; ?xboxsafe=0..3 forces; picking a profile on the title clears it. Levels lower render scale / texture cap (256 -> 128) / pose rate / enemy LOD distances, post chain off, and add load-time offs (breakable walls, glass shards, extinguisher hits, stair blood, blood fit; level 2+ the computer arms rig and tracers; level 3 gore off and decal extras). Gameplay unchanged. Title shows "Profile: ... · safe N".
+- Crash log: a page going hidden (Xbox Home button) counts as a clean stop (visibilitychange), so suspending Edge is not read as a crash.
+- Checked: a crashed crumb raises the level once (not again on reload).

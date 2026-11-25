@@ -86,14 +86,51 @@
       off: BASE_OFF.concat(['canheat', 'amb', 'ambbed', 'surf', 'propwear', 'bodywear'])
     }
   };
+  /* ---------------------------------------------------------------- 2.99 safety ladder
+   * A visit picked as Xbox that ended without a clean exit (the tab crashed: no pagehide / page hidden, see the
+   * game's crash log cqc.crumbs.v1) makes the next load one step lighter, up to 3; a clean visit of 10 min or more
+   * steps it back down. ?xboxsafe=0..3 forces a level. Each level lowers the render scale and texture size and drops
+   * memory-heavy extras; gameplay is the same.
+   */
+  var KEY_SAFE = 'cqc.xbox.safe.v1';
+  var SAFE = (function () {
+    var lv = parseInt(lsGet(KEY_SAFE) || '0', 10); if (!(lv >= 0 && lv <= 3)) lv = 0;
+    var why = '';
+    try {
+      var c = JSON.parse(lsGet('cqc.crumbs.v1') || 'null');
+      if (c && c.dev === 'xbox' && !c.safeSeen) {
+        if (!c.ok) { lv = Math.min(3, lv + 1); why = 'last visit stopped while: ' + (c.stage || '?'); }
+        else if (lv > 0 && (c.at || 0) - (c.t0 || 0) > 600000) lv--;
+        c.safeSeen = true; lsSet('cqc.crumbs.v1', JSON.stringify(c)); lsSet(KEY_SAFE, String(lv));
+      }
+    } catch (e) { /* no log */ }
+    var q = /[?&]xboxsafe=([0-3])\b/.exec(location.search); if (q) lv = +q[1];
+    return { level: lv, why: why };
+  })();
+  var SAFE_LV = [
+    null,
+    { scale: [0.65, 0.5, 0.75], texCap: 256, minPx: 3, poseHz: 6, enemyLod: [3, 7], gore: 'mild', off: ['roomwalls', 'glassshards', 'exthit', 'stairblood', 'bloodfit'] },
+    { scale: [0.6, 0.5, 0.65], texCap: 128, minPx: 3.5, poseHz: 5, enemyLod: [2.5, 6], gore: 'mild', off: ['roomwalls', 'glassshards', 'exthit', 'stairblood', 'bloodfit', 'vm', 'tracer'] },
+    { scale: [0.5, 0.45, 0.55], texCap: 128, minPx: 4, poseHz: 4, enemyLod: [2, 5], gore: 'off', off: ['roomwalls', 'glassshards', 'exthit', 'stairblood', 'bloodfit', 'vm', 'tracer', 'rwsee', 'mpsfx', 'drumfeed', 'realdrops', 'poolvar', 'gritholes'] }
+  ];
+  function safeProfile(p) {
+    var L = SAFE_LV[SAFE.level]; if (!L) return p;
+    var o = {}; for (var k in p) o[k] = p[k];
+    o.scale = [Math.min(p.scale[0], L.scale[0]), Math.min(p.scale[1], L.scale[1]), Math.min(p.scale[2], L.scale[2])];
+    o.texCap = Math.min(p.texCap, L.texCap); o.minPx = Math.max(p.minPx, L.minPx); o.poseHz = Math.min(p.poseHz, L.poseHz);
+    o.enemyLod = [Math.min(p.enemyLod[0], L.enemyLod[0]), Math.min(p.enemyLod[1], L.enemyLod[1])];
+    o.gore = L.gore; o.post = false; o.off = p.off.concat(L.off); o.label = p.label + ' (safe ' + SAFE.level + ')';
+    return o;
+  }
   var XboxQualityManager = {
-    PROFILES: PROFILES,
+    PROFILES: PROFILES, SAFE: SAFE,
     name: function () {
       var q = qp('xboxprofile'), s = lsGet(KEY_PROFILE), n = PROFILES[q] ? q : PROFILES[s] ? s : 'performance';   // default: the lightest (the console's frame time goes to the people and shots)
       return n;
     },
-    profile: function () { return PROFILES[this.name()]; },
-    set: function (n) { if (PROFILES[n]) lsSet(KEY_PROFILE, n); },
+    profile: function () { return this._p || (this._p = safeProfile(PROFILES[this.name()])); },
+    set: function (n) { if (PROFILES[n]) { lsSet(KEY_PROFILE, n); this._p = null; } },
+    safeReset: function () { lsSet(KEY_SAFE, '0'); },
     next: function () { var k = Object.keys(PROFILES), i = (k.indexOf(this.name()) + 1) % k.length; this.set(k[i]); return k[i]; },
     // the game's load-time feature switches for this profile ("&flag=off" each; an OPTIONS switch set on wins)
     flags: function (opt) {
