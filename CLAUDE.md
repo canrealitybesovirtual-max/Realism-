@@ -3399,3 +3399,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC: Xbox title preload without whole-scene compiles (update 2.96; Xbox check needed)
 - The user's crash log: "preload: rooms, 410 s after picking xbox, 110 shaders": the tab died right after the title preload's rooms step, in tpreFinal (renderer.compileAsync of the whole scene at once: every shader sent to the console's compiler together).
 - Xbox mode: tpreFinal and the title's pcWarm(true) (blocking arms compile) are skipped; the Start warm-up (xboxWarm) already compiles the scene and the arms one object at a time.
+
+## CQC: Xbox title preload does nothing heavy (update 2.97; Xbox check needed)
+- Second crash log from the user: "preload: lods, 103 s after picking xbox, 110 shaders" (the step after it spawns one man of each loadout at the title). With 2.96's "preload: rooms" both died in the title preload's heavy steps.
+- Xbox mode: the title preload stops after the sound and overlay steps (no rooms switching on, men, drop guns, arms, LODs, whole-scene compile); the Start warm-up (xboxWarm) does those one object at a time.
+- Crash log heartbeat: CQC_CRUMB writes every 3 s, so "N s after picking" is the last moment the tab was alive.
