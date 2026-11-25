@@ -3369,3 +3369,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - plodGeo returns nothing when prop LODs are off (the title preload still queued them on low memory: ~200 MB of merge garbage).
 - Low memory: an unowned riot shield is not built for the warm-up (~55 MB of canvas work); built when bought or when the other player carries one.
 - Burst measured: 1096 MB -> 517-659 MB allocated (runs vary). Xbox start, 2-room bot PASS.
+
+## CQC: lighter load (update 2.92)
+- Allocation profile of the whole load (phone emulation, collected objects included): 2.5 GB allocated before the title was ready.
+- mergeVerticesFast (?mvfast=off = three's): the vertex weld for the men's / guns' detail levels and prop LODs without a text key per vertex (three's mergeVertices built a string of every attribute value for each vertex: ~220 MB of garbage). Same rounding and equality, same output: checked identical on 400 scene geometries, 2.2x faster.
+- Low memory: gritty blood textures off (BGRIT, as on the Xbox: ~160 MB of per-pixel canvas work; blood pool texture 512 px).
+- Measured (phone emulation): load allocations 2.5 -> 2.0 GB; renderer process ~1017 -> ~894 MB, GPU process ~1135 -> ~1005 MB (SwiftShader). 2-room bot PASS; Xbox and phone start with no errors.
+- Left: contact-cloud sampling (gpSample, ~186 MB of short-lived numbers: the dedup keys are larger than small integers), shader text replaces in three (~150 MB), pistol grip measuring for the skeleton stocks (~63 MB), the hole decal canvases (~70 MB).

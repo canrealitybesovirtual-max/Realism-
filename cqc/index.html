@@ -1657,7 +1657,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.91</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.92</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2152,7 +2152,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.91</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.92</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -11333,7 +11333,7 @@ function plodGeo0(g) {
   const MS = ENEMY_LOD.MS, p0 = g.attributes && g.attributes.position;
   if (!MS || !MS.simplifyWithAttributes || !p0 || p0.isInterleavedBufferAttribute || g.morphAttributes.position) return null;
   let src = g;
-  if (!g.index) { if (p0.count < 1800) return null; try { src = mergeVertices(g); } catch (e) { return null; } }   // welded: only vertices equal in every attribute join, so hard edges and UV seams stay
+  if (!g.index) { if (p0.count < 1800) return null; try { src = MVFAST ? mergeVerticesFast(g) : mergeVertices(g); } catch (e) { return null; } }   // welded: only vertices equal in every attribute join, so hard edges and UV seams stay
   const pos = src.attributes.position, nrm = src.attributes.normal, uv = src.attributes.uv;
   if (!src.index || pos.isInterleavedBufferAttribute || !(pos.array instanceof Float32Array) || pos.itemSize !== 3 || src.index.count < 1200) return null;
   if (!nrm || nrm.isInterleavedBufferAttribute || nrm.itemSize !== 3 || (uv && (uv.isInterleavedBufferAttribute || uv.itemSize !== 2))) return null;
@@ -37120,12 +37120,45 @@ function enemyLodGeo(g) {
   if (sig) ENEMY_LOD_SIG.set(sig, lods);
   return lods;
 }
+// 2.92: mergeVertices without a text key per vertex (three's builds a string of every attribute value for each vertex:
+// ~220 MB of garbage while loading the men's and guns' detail levels). Same rounding (1e-4 tolerance, ~~(v * 1e4 + 0.5)),
+// same "every value equal" test, same output order and types. Morph targets, interleaved data or other tolerances = three's.
+function mergeVerticesFast(geometry) {
+  const names = Object.keys(geometry.attributes), A = names.map((n) => geometry.attributes[n]);
+  if (Object.keys(geometry.morphAttributes).length || A.some((a) => a.isInterleavedBufferAttribute || !a.array)) return mergeVertices(geometry);
+  const indices = geometry.getIndex(), vc = indices ? indices.count : geometry.getAttribute('position').count;
+  let comps = 0; for (const a of A) comps += a.itemSize;
+  const G = ['getX', 'getY', 'getZ', 'getW'], S = ['setX', 'setY', 'setZ', 'setW'];
+  const tmp = A.map((a) => new a.constructor(new a.array.constructor(a.count * a.itemSize), a.itemSize, a.normalized));
+  const q = new Int32Array(comps), keep = new Int32Array(vc * comps), newIdx = new Uint32Array(vc), table = new Map(), next = new Int32Array(vc);
+  const mul = Math.pow(10, Math.log10(1 / 1e-4)), add = 1e-4 * 0.5 * mul;
+  let n = 0;
+  for (let i = 0; i < vc; i++) {
+    const index = indices ? indices.getX(i) : i;
+    let h = 2166136261, c = 0;
+    for (let j = 0; j < A.length; j++) { const a = A[j]; for (let k = 0; k < a.itemSize; k++) { const v = ~~(a[G[k]](index) * mul + add); q[c++] = v; h = Math.imul(h ^ v, 16777619); } }
+    let hit = -1, e = table.get(h);
+    while (e !== undefined) { let same = true; const o = e * comps; for (let t = 0; t < comps; t++) if (keep[o + t] !== q[t]) { same = false; break; } if (same) { hit = e; break; } e = next[e] >= 0 ? next[e] : undefined; }
+    if (hit >= 0) { newIdx[i] = hit; continue; }
+    for (let j = 0; j < A.length; j++) { const a = A[j], t = tmp[j]; for (let k = 0; k < a.itemSize; k++) t[S[k]](n, a[G[k]](index)); }
+    keep.set(q, n * comps);
+    const head = table.get(h); next[n] = head === undefined ? -1 : head; table.set(h, n);
+    newIdx[i] = n; n++;
+  }
+  const attrs = geometry.attributes; let result;
+  try { geometry.attributes = {}; result = geometry.clone(); } finally { geometry.attributes = attrs; }
+  for (let j = 0; j < names.length; j++) { const t = tmp[j]; result.setAttribute(names[j], new t.constructor(t.array.slice(0, n * t.itemSize), t.itemSize, t.normalized)); }
+  let big = false; for (let i = vc - 1; i >= 0; i--) if (newIdx[i] >= 65535) { big = true; break; }
+  result.setIndex(big ? new THREE.Uint32BufferAttribute(newIdx, 1) : new THREE.Uint16BufferAttribute(newIdx, 1));
+  return result;
+}
+const MVFAST = !/[?&]mvfast=off\b/.test(QS);
 function enemyLodGeo0(g) {
   const L = ENEMY_LOD;
   let lods = null, src = g;
   const p0 = g.attributes && g.attributes.position;
   if (L.MS && p0 && !g.index && !p0.isInterleavedBufferAttribute && !g.morphAttributes.position && p0.count >= 1800) {
-    try { src = mergeVertices(g); } catch (e) { src = g; }          // non-indexed gun parts: welded once (LOD buffers only; LOD 0 stays the original)
+    try { src = MVFAST ? mergeVerticesFast(g) : mergeVertices(g); } catch (e) { src = g; }          // non-indexed gun parts: welded once (LOD buffers only; LOD 0 stays the original)
   }
   const pos = src.attributes && src.attributes.position;
   if (L.MS && src.index && pos && !pos.isInterleavedBufferAttribute && pos.array instanceof Float32Array && pos.itemSize === 3 && src.index.count >= 1200) {   // PERF: mid-size gun parts too (rack guns, his gun)
@@ -50023,7 +50056,7 @@ function bloodNormalTex(src, strength) {
 // a few noise fields: the colour map, a roughness map (wet glossy middle, matte dry rim, gel clots, dust specks) and a
 // normal map from the same height. Done once at load per decal kind; the decals keep their materials (no new program
 // mid-game: the maps are on them from the start and the precompile dummies compile them). Xbox: skipped (load time).
-const BGRIT = { on: !/[?&]bloodgrit=off\b/.test(QS) && !LITE.xbox };
+const BGRIT = { on: !/[?&]bloodgrit=off\b/.test(QS) && !LITE.xbox && !LOWMEM.on };   // 2.92: low memory too (~160 MB of per-pixel work at load)
 function bgNoise(R) {                                               // value noise on a 64 x 64 lattice (wraps), smooth-stepped
   const L = 64, lat = new Float32Array(L * L); for (let i = 0; i < lat.length; i++) lat[i] = R();
   return (x, y) => {
@@ -70600,6 +70633,7 @@ function clFirst(t0 = performance.now()) {
   if (renderer.xr.isPresenting) { CL.seen = true; clSave(); }
   clOpen();
 }
+if (window.__cqcDev) Object.assign(window.__cqcDev, { mergeVerticesFast, mergeVerticesThree: mergeVertices });
 if (window.__cqcDev) Object.assign(window.__cqcDev, { TRAY, wbLayout, CL, CL_CLASSES, clOpen, clClose, clApply, clPrepare, clShot, clRows, clFirst, clChoose });
 if (window.__cqcDev) Object.assign(window.__cqcDev, { gfitRefuse, wbStuckGun, wbRestock, wbTableFill, attRefresh, wbUnfreeze, wbFreeze, wbGrabbed, wbHome, WORKSHOP, WB_TABLE, partKind });   // attachment fit tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { WGAR, wgarLoad, wgarBuild, wgarRefresh, wearApply, VMAG, vmagSeat, vmagTake, vmagDesk, vmagDeskR, vmagLoad, vmagDist, vmagVrGrab, vmagAim, updateHeldItem, seatMag, createMag, ejectMag, stripMag, deskClickInteract });   // vise magazine tests
