@@ -1657,7 +1657,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.92</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.93</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2152,7 +2152,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.92</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.93</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -45806,7 +45806,10 @@ function paintAtt(p, g) {
   if (!PAINT.on || !p || !p.root) return;
   const t = g && !g.paintOff && paintGroups(g.type) ? g.type : null;
   const fix = t && g.netFin ? g.netFin.att || 'orig' : null;
-  p.root.traverse((o) => { if (o.isMesh && paintAttOk(PAINT.orig.get(o) || o.material.heatBase || o.material)) paintMesh(o, t, 'att', fix); });
+  // 2.93: factory finish and the part never painted = nothing to do; the map read-backs in paintAttOk (getImageData) were
+  // 13 % of the CPU in the first rooms (every bench / locker part on every restock)
+  const plain = (t ? fix || paintShown(t, 'att') : 'orig') === 'orig';
+  p.root.traverse((o) => { if (o.isMesh && !(plain && !PAINT.orig.has(o)) && paintAttOk(PAINT.orig.get(o) || o.material.heatBase || o.material)) paintMesh(o, t, 'att', fix); });
 }
 // Every clone of type t to what it shows now, every gun of the type onto it.
 function paintRefresh(t) {
@@ -65338,7 +65341,7 @@ function railCloud(g) {
     for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const u = i / n, v = j / n; add(ax + (bx - ax) * u + (cx - ax) * v, ay + (by - ay) * u + (cy - ay) * v, az + (bz - az) * u + (cz - az) * v); }
   }, meshes);
   for (const [k, a] of C) C.set(k, new Float32Array(a));            // 2.90: packed (the plain arrays held ~100 MB on a phone)
-  const cap = LOWMEM.on ? 4 : 12;                                     // 2.90: was 32 kept
+  const cap = LOWMEM.on ? 8 : 16;                                     // 2.90: was 32 kept (2.93: 4 made the five gun types rebuild each other)
   while (RAIL.cloud.size >= cap) RAIL.cloud.delete(RAIL.cloud.keys().next().value);
   RAIL.cloud.set(key, C);
   return C;

@@ -3376,3 +3376,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Low memory: gritty blood textures off (BGRIT, as on the Xbox: ~160 MB of per-pixel canvas work; blood pool texture 512 px).
 - Measured (phone emulation): load allocations 2.5 -> 2.0 GB; renderer process ~1017 -> ~894 MB, GPU process ~1135 -> ~1005 MB (SwiftShader). 2-room bot PASS; Xbox and phone start with no errors.
 - Left: contact-cloud sampling (gpSample, ~186 MB of short-lived numbers: the dedup keys are larger than small integers), shader text replaces in three (~150 MB), pistol grip measuring for the skeleton stocks (~63 MB), the hole decal canvases (~70 MB).
+
+## CQC: less CPU in the first rooms (update 2.93)
+- CPU profile of the 2-room bot on the Xbox profile: getImageData was 13 % of the busy CPU. paintAtt (every bench / locker / drop part frozen onto a gun) read each part's maps back pixel by pixel (paintAttOk -> paintMapMean) to see if it can take the gun's finish, even with the factory finish. Now skipped when the finish is factory and the part was never painted (same result: paintMesh did nothing then).
+- railCloud cache 8 on low memory (4 made the gun types rebuild each other's clouds), 16 otherwise.
+- Measured (headless, Xbox profile): storage room tick 24.8 -> 4.9 ms average; getImageData and railCloud gone from the top of the profile (physics wasm now leads). Bot PASS, phone start OK.
