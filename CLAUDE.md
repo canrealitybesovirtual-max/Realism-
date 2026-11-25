@@ -3389,3 +3389,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Xbox: a lost graphics context reloads the page straight back into the Xbox version (device pick kept), once per visit; a second loss shows the restart advice (no reload loop). Other devices keep the in-place recovery.
 - Each loss is written to localStorage cqc.gllost.v1 (time, loading or room slot, shader count); the title's diagnostics line (step 2) shows the last one.
 - Checked: simulated context loss on the Xbox path reloads into Xbox with the line shown; Xbox-profile bot 2 rooms PASS, 119 programs, no errors.
+
+## CQC: crash log, no reload loop when 3D is blocked (update 2.95; Xbox check needed)
+- Report: after the graphics reset the Xbox showed "Could not start: Waiting for the graphics…" and kept failing: after a GPU crash Edge blocks WebGL for the site until Edge is quit, so the 10 automatic reloads could never succeed.
+- WebGL refused: 2 tries on the Xbox (4 elsewhere), then a message: quit Edge completely (Xbox button, highlight Microsoft Edge, Menu, Quit), else restart the console.
+- CRASH LOG (window.CQC_CRUMB, the device-first loader script): localStorage cqc.crumbs.v1 holds what the game is doing (load stage, title preload step, Xbox start warm-up step, room switching on, every 3 s in play: room, shaders, textures, geometries, men, seconds, JS memory / limit), written on change and every 3 s; pagehide marks a clean exit. A visit that ended without one (crashed tab) shows on the title's first screen ("Last visit stopped while: …") and in the diagnostics line.
+- Checked: refused-WebGL Xbox path shows the advice after 2 tries; the log is written in play and shown after a simulated crash; Xbox-profile bot PASS.

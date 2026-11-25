@@ -1544,6 +1544,19 @@
    ?devfirst=off = the old flow (the game script runs at load with the detected mode). */
 (function () {
   'use strict';
+  // 2.95 CRASH LOG: what the game was doing, written to localStorage cqc.crumbs.v1 as it goes (stage, room, memory,
+  // shaders). A visit that ended without a clean page exit (a crashed tab) is shown on the title next time.
+  var CR = window.CQC_CRUMB = { prev: null, cur: { t0: Date.now(), dev: null, stage: 'title', at: Date.now(), ok: false }, w: 0 };
+  try { CR.prev = JSON.parse(localStorage.getItem('cqc.crumbs.v1') || 'null'); } catch (e) { CR.prev = null; }
+  CR.save = function () { CR.w = Date.now(); try { localStorage.setItem('cqc.crumbs.v1', JSON.stringify(CR.cur)); } catch (e) { /* storage off */ } };
+  CR.set = function (stage, extra) {
+    var c = CR.cur, now = Date.now(), changed = stage && stage !== c.stage;
+    if (stage) c.stage = stage; c.at = now;
+    if (extra) for (var k in extra) c[k] = extra[k];
+    try { if (performance.memory) { c.heap = Math.round(performance.memory.usedJSHeapSize / 1048576); c.limit = Math.round(performance.memory.jsHeapSizeLimit / 1048576); } } catch (e) { /* none */ }
+    if (changed || now - CR.w > 3000) CR.save();
+  };
+  window.addEventListener('pagehide', function () { CR.cur.ok = true; CR.save(); });
   var off = /[?&]devfirst=off\b/.test(location.search);
   var DF = window.CQC_DF = { on: !off, loading: false, dev: null, t0: 0 };
   if (DF.on) document.documentElement.classList.add('cqcdf');
@@ -1552,6 +1565,7 @@
     if (DF.loading) return false;
     var src = document.getElementById('cqcGame'); if (!src) return false;
     DF.loading = true; DF.dev = dev || null; DF.t0 = Date.now();
+    CR.cur.dev = dev || 'auto'; CR.set('loading');
     var lt = document.getElementById('loadText'), lp = document.getElementById('loadPct');
     if (lt) lt.textContent = 'Loading Three.js'; if (lp) lp.textContent = '0%';
     if (dev && window.CQCXbox && window.CQCXbox.choose) window.CQCXbox.choose(dev === 'xbox');
@@ -1657,7 +1671,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.94</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.95</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1878,10 +1892,16 @@
   window.CQC_MP = () => ({ sel: play === 'solo' ? 'off' : role === 'browse' ? (pick ? 'join' : 'off') : role === 'hostpub' ? 'host' : role, pub: role === 'hostpub', code: role === 'browse' && pick ? pick.code : code, mode: play === 'vs' ? 'vs' : 'coop' });
   // Diagnostics (shown on step 2): browser, WebGL 2, has the game script started, the last error, a clock (if it stops, the page is frozen).
   const diagLine = document.getElementById('diagLine');
+  // 2.95: the crash log on the first screen too (the device pick comes before the line above)
+  try { const P = window.CQC_CRUMB && window.CQC_CRUMB.prev; if (P && !P.ok && P.dev) { const n = document.createElement('p'); n.className = 'diag'; n.id = 'crashNote'; n.style.color = '#ffb49a';
+    n.textContent = `Last visit stopped while: ${P.stage}${P.slot >= 0 ? ' (room ' + P.slot + ')' : ''}, ${Math.round((P.at - P.t0) / 1000)} s after picking ${P.dev}${P.heap ? ' · memory ' + P.heap + ' of ' + P.limit + ' MB' : ''}${P.programs ? ' · ' + P.programs + ' shaders' : ''}`;
+    step1.insertBefore(n, step1.children[1] || null); } } catch (e) { /* none */ }
   let gl2 = 'unknown';
   gl2 = window.WebGL2RenderingContext ? 'yes' : 'NO';   // no test context: the Xbox allows few, and a lost one blocked the game's own
   const uaShort = (navigator.userAgent.match(/(Edg|Edge|Chrome|Firefox|Safari)\/[\d.]+/g) || []).join(' ') + (/Xbox/i.test(navigator.userAgent) ? ' Xbox' : '');
   const diagT0 = Date.now();
+  let lastCrash = '';   // 2.95: the last visit ended without a clean exit (tab crashed): where it was
+  try { const P = window.CQC_CRUMB && window.CQC_CRUMB.prev; if (P && !P.ok && P.dev) lastCrash = ` · LAST VISIT STOPPED: ${P.stage}${P.slot >= 0 ? ', room ' + P.slot : ''}, ${Math.round((P.at - P.t0) / 1000)} s in${P.heap ? ', memory ' + P.heap + '/' + P.limit + ' MB' : ''}${P.programs ? ', ' + P.programs + ' shaders' : ''}${P.men ? ', ' + P.men + ' men' : ''}`; } catch (e) { /* none */ }
   let glLost = '';   // 2.94: a graphics reset on an earlier visit (written by the game when the context is lost)
   try { const g = JSON.parse(localStorage.getItem('cqc.gllost.v1') || 'null'); if (g && g.at) glLost = ` · last graphics reset ${Math.round((Date.now() - g.at) / 60000)} min ago (${g.started ? 'in room ' + g.slot : 'while loading'}, ${g.programs} shaders)`; } catch (e) { /* none */ }
   let diagErr = '';
@@ -1892,7 +1912,7 @@
     if (root.hidden) { clearInterval(diagTimer); diagTimer = 0; return; }   // the game has started (show() starts it again)
     if (!diagLine || step2.hidden) return;
     const lt = document.getElementById('loadText'), pc = document.getElementById('loadPct');
-    diagLine.textContent = `${uaShort || 'browser ?'} · WebGL 2: ${gl2} · game script: ${window.__cqcStarted ? 'started' : 'not started'} · ${(lt && lt.textContent) || ''} ${(pc && pc.textContent) || ''} · ${Math.round((Date.now() - diagT0) / 1000)} s · build 1109z · ${api ? 'ready' : 'loading'}${xbPending ? ' · start queued' : ''}${diagErr ? ' · ERROR: ' + diagErr : ''}${glLost}`;
+    diagLine.textContent = `${uaShort || 'browser ?'} · WebGL 2: ${gl2} · game script: ${window.__cqcStarted ? 'started' : 'not started'} · ${(lt && lt.textContent) || ''} ${(pc && pc.textContent) || ''} · ${Math.round((Date.now() - diagT0) / 1000)} s · build 1109z · ${api ? 'ready' : 'loading'}${xbPending ? ' · start queued' : ''}${diagErr ? ' · ERROR: ' + diagErr : ''}${glLost}${lastCrash}`;
   };
   diagTimer = setInterval(diagTick, 1000);
   // The loading line, mirrored onto the Start / Play on Xbox buttons until the game is ready (on a TV the line at the bottom is easy to miss).
@@ -2154,7 +2174,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.94</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.95</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -4485,6 +4505,7 @@ function setLoad(text, frac) {   // step 39: the bar and its percentage only eve
   window.__cqcStarted = true;   // step 54.2: the watchdog stands down
   const f = setLoad.max = Math.max(setLoad.max || 0, Math.min(1, frac || 0)), pct = Math.floor(f * 100);
   setLoad.text = text;
+  try { window.CQC_CRUMB && window.CQC_CRUMB.set('load: ' + text); } catch (e) { /* none */ }
   const dl = dlLine();   // slow-link pass: what is downloading right now, next to the stage
   ui.loadText.textContent = dl ? text + ' · ' + dl : text; ui.bar.style.width = `${(f * 100).toFixed(1)}%`;
   if (ui.loadPct) ui.loadPct.textContent = `${pct}%`;
@@ -6169,13 +6190,14 @@ const renderer = (() => {
   if (typeof WebGL2RenderingContext === 'undefined') throw new Error('This browser has no WebGL 2, which the game needs. Update the browser (Chrome, Edge, Firefox or Safari 15 and newer), or turn on hardware acceleration in its settings.');
   for (const o of tries) { try { const r = new THREE.WebGLRenderer(o); try { sessionStorage.removeItem('cqc.glretry'); } catch (e) { /* none */ } return r; } catch (e) { console.warn('[start] WebGL context refused with', o, e); } }
   let n = 0; try { n = +(sessionStorage.getItem('cqc.glretry') || 0); } catch (e) { /* none */ }
-  if (n < 10) {
+  try { window.CQC_CRUMB && window.CQC_CRUMB.set('3D graphics refused (try ' + (n + 1) + ')'); } catch (e) { /* none */ }
+  if (n < (LITE.xbox ? 2 : 4)) {   // 2.95: after a crash Edge blocks 3D for the site until it is quit, so retrying 10 times did nothing
     try { sessionStorage.setItem('cqc.glretry', String(n + 1)); if (window.CQC_DF && window.CQC_DF.dev) sessionStorage.setItem('cqc.devpick', window.CQC_DF.dev); } catch (e) { /* none */ }   // 2.90: the reload keeps the device pick
     setTimeout(() => location.reload(), 4000);
-    throw new Error(`Waiting for the graphics, trying again in 4 s (${n + 1} of 10)…`);
+    throw new Error(`Waiting for the graphics, trying again in 4 s (${n + 1} of ${LITE.xbox ? 2 : 4})…`);
   }
   try { sessionStorage.removeItem('cqc.glretry'); } catch (e) { /* none */ }
-  throw new Error(LITE.xbox ? 'The browser refused 3D graphics (after a graphics crash it blocks a site for a while). Restart the Xbox (Settings, General, Power options, Restart now) and open the page again.'
+  throw new Error(LITE.xbox ? 'Edge turned off 3D graphics for this page after a crash. Quit Edge completely: press the Xbox button, highlight Microsoft Edge, press the Menu button (three lines) and choose Quit. Then open the game again. If it still says this, restart the Xbox (Settings, General, Power options, Restart now).'
     : 'The browser refused 3D graphics (after a graphics crash it blocks a site for a while). Close other tabs, quit the browser completely, open it again and reload this page. Check that hardware acceleration is on.');
 })();
 const XBDIAG = window.CQCXbox.diagnostics;   // the optional overlay (Ctrl+Shift+D, ?xboxdiag, both stick clicks 1 s)
@@ -6335,6 +6357,7 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
   if (!GLR.el) { GLR.el = document.createElement('div'); GLR.el.style.cssText = 'position:fixed;inset:0;z-index:999;display:grid;place-items:center;background:#000;color:#ece8de;font:600 26px system-ui;text-align:center;padding:24px'; document.body.appendChild(GLR.el); }
   GLR.el.style.display = 'grid'; GLR.el.innerHTML = 'Graphics reset. Recovering…';
   // 2.94: what happened, for the title's diagnostics line next visit
+  try { window.CQC_CRUMB && window.CQC_CRUMB.set('GRAPHICS RESET'); } catch (er) { /* none */ }
   try { localStorage.setItem('cqc.gllost.v1', JSON.stringify({ at: Date.now(), started: !!gameStarted, slot: stream.current ? stream.current.slot : -1, programs: renderer.info.programs ? renderer.info.programs.length : 0, xbox: !!LITE.xbox })); } catch (er) { /* none */ }
   // 2.94 Xbox: rebuilding every texture and shader in place after the reset crashed the page ("page having a problem");
   // reload into the Xbox version instead, once per visit (a second reset shows the restart advice, no reload loop)
@@ -10514,6 +10537,7 @@ function railSlabs(room, X, floorAt, q0, q1, z0, z1, guard, cuts = []) {
   }
 }
 function activateRoom(room) {
+  try { window.CQC_CRUMB && window.CQC_CRUMB.set('room ' + room.slot + ' (' + room.kind + ') switching on'); } catch (e) { /* none */ }   // 2.95 crash log
   hitchNote('room on', `${room.kind} ${room.slot}`);   // step 34
   const { w, d, h, origin: o } = room, T = CONFIG.stream.wallT, D = CONFIG.door, t = 0.25;
   room.body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(o.x, o.y, o.z)
@@ -57757,7 +57781,8 @@ function mobileOn() {
 // title still on screen (the room's sound already playing). Now the shaders compile a few at a time before the title goes,
 // with the count on the Start button; KHR_parallel_shader_compile (if the browser has it) compiles them in the background.
 let XBW = { done: false, busy: false };
-async function xboxWarm(say) {
+async function xboxWarm(say0) {
+  const say = (t) => { try { window.CQC_CRUMB && window.CQC_CRUMB.set('start: ' + t, { programs: renderer.info.programs ? renderer.info.programs.length : 0 }); } catch (e) { /* none */ } return say0(t); };   // 2.95 crash log
   const wait = () => new Promise((r) => setTimeout(r, 0));
   // the shot / grenade / flashbang effects too (flash sprites, overlay, scorch, the grenade models, hole decals, particles):
   // put in view for the compile, as the full warm-up does. A first flashbang compiled them mid-game: a long freeze on the
@@ -57954,7 +57979,7 @@ async function titlePreload() {
   if (TPRE.busy) return;
   TPRE.busy = true; TPRE.t0 = performance.now();
   const idle = (ms = 30) => new Promise((r) => setTimeout(r, ms));
-  const mark = (k) => { TPRE.log.push([k, Math.round(performance.now() - TPRE.t0)]); window.CQC_TPRE = { step: k, done: k === 'done' }; };   // 2.27: the start-up screen follows these
+  const mark = (k) => { try { window.CQC_CRUMB && window.CQC_CRUMB.set('preload: ' + k, { programs: renderer.info.programs ? renderer.info.programs.length : 0 }); } catch (e) { /* none */ } TPRE.log.push([k, Math.round(performance.now() - TPRE.t0)]); window.CQC_TPRE = { step: k, done: k === 'done' }; };   // 2.27: the start-up screen follows these
   const par = renderer.extensions.has('KHR_parallel_shader_compile');
   try {
     if (!audio.ctx) { try { audioUnlock(); } catch (e) { /* at Start */ } }   // suspended until the Start press resumes it
@@ -58643,6 +58668,7 @@ var TICK_AT = 0;                                                    // last game
 function tick(timeMs) {
   TICK_AT = performance.now();
   if (!ready) return;
+  if (TICK_AT - (tick.cr || 0) > 3000) { tick.cr = TICK_AT; try { const C = stream.current, I = renderer.info; window.CQC_CRUMB && window.CQC_CRUMB.set(gameStarted ? 'playing' : 'title', { slot: C ? C.slot : -1, kind: C ? C.kind : '', programs: I.programs ? I.programs.length : 0, tex: I.memory.textures, geo: I.memory.geometries, men: ENEMY.list.length, sec: Math.round((Date.now() - window.CQC_CRUMB.cur.t0) / 1000) }); } catch (e) { /* none */ } }   // 2.95 crash log
   emoCamPre();           // EMOTES 3p: your own view (and the headset rig) back before anything reads them
   bzPre();               // bench zoom: your own view back before anything reads or moves it
   wzPre();               // workshop zoom: your own field of view back
