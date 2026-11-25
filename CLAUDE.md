@@ -3404,3 +3404,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Second crash log from the user: "preload: lods, 103 s after picking xbox, 110 shaders" (the step after it spawns one man of each loadout at the title). With 2.96's "preload: rooms" both died in the title preload's heavy steps.
 - Xbox mode: the title preload stops after the sound and overlay steps (no rooms switching on, men, drop guns, arms, LODs, whole-scene compile); the Start warm-up (xboxWarm) does those one object at a time.
 - Crash log heartbeat: CQC_CRUMB writes every 3 s, so "N s after picking" is the last moment the tab was alive.
+
+## CQC: Xbox title waits with nothing heavy running (update 2.98; Xbox check needed)
+- User report: the Xbox crashed sitting on title step 2 without pressing anything. Background work still ran there: the enemy model (5-6 MB download, parse, LOD welds / simplify), then enemyKitLate compiling the men and spawning room 1's men, the arms rig downloads and the service worker caching every file.
+- Xbox mode (?xbidle=off = old): the enemy model is not fetched at load (ENEMY.xbDefer, spawns wait as for a slow link); xboxWarm loads it at Start ("Loading the enemies…", up to 40 s, then the men warm-up as before; hard cap 90 s), enemyKitLate places the men after. No arms rig downloads at the title (xboxWarm loads them). Files are handed to the service worker 30 s into play.
+- Checked: module parse; Xbox-profile bot 2 rooms PASS (men loaded at Start, killed).
