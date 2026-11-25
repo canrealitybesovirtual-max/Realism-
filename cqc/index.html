@@ -1671,7 +1671,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.95</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.96</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2174,7 +2174,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.95</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.96</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -58006,7 +58006,7 @@ async function titlePreload() {
     if (!LOWMEM.on) try { for (let i = 0; i < 11 && !gameStarted; i++) { edpTick(performance.now() / 1000, true); await idle(40); }   // 2.89: low memory: built when calm in play
       try { const mp = JSON.parse(localStorage.getItem('cqc.mp.v2') || '{}'); if (mp.play && mp.play !== 'solo') for (let i = 0; i < 5 && !gameStarted; i++) { netPoolTick(0, true); await idle(40); } } catch (e) { /* built in play */ } } catch (e) { /* built in play */ }   // update 2.66; 2.81: multiplayer chosen = his gun copies built now too
     if (!LOWMEM.on) try { if (M1911A.ready) for (const id of Object.keys(M19_GRIPS)) m19PanelMat(id); } catch (e) { /* made at first fit */ }
-    if (IS_HEADSET) await tpreVrFits(); else if (!(window.CQC_DF && window.CQC_DF.dev === 'mobile')) await pcWarm(true);   // 2.89: touch play has no arms rigs
+    if (IS_HEADSET) await tpreVrFits(); else if (!(window.CQC_DF && window.CQC_DF.dev === 'mobile') && !LITE.xbox) await pcWarm(true);   // 2.96: Xbox: the Start warm-up does the arms one object at a time   // 2.89: touch play has no arms rigs
     mark('arms');
     try {                                                          // the safe room's bench, locker, coat rack and kit cards stocked now (entering it at the start did this)
       let sr = stream.current && stream.current.kind === 'safe' ? stream.current : null;
@@ -58021,7 +58021,8 @@ async function titlePreload() {
     tpreProbe();                                                   // the room's own reflections (step 37): their programs compile below, not in the first seconds
     if (!LOWMEM.on) await tpreStudios();                           // the class picker's / workshop build view's studio scenes
     const partsOut = LOWMEM.on ? () => {} : tpreParts();            // 2.90: low memory: made when bought / fitted                                  // 2.86: launchers, rounds, bayonets, the foregrip light, the AKM stock, every drum: built and compiled now, not at a purchase / fit
-    await tpreFinal();                                             // what was made after the load (bench parts, outfits, ...) in both outputs + the post chain's own shaders
+    if (!LITE.xbox) await tpreFinal();                             // 2.96: Xbox: never the whole scene at once (crash log: GPU reset here); the Start warm-up compiles one object at a time
+                                                                   // what was made after the load (bench parts, outfits, ...) in both outputs + the post chain's own shaders
     partsOut();
     mark('final');
   } catch (e) { console.warn('[title preload]', e); }

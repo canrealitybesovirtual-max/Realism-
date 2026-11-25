@@ -3395,3 +3395,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - WebGL refused: 2 tries on the Xbox (4 elsewhere), then a message: quit Edge completely (Xbox button, highlight Microsoft Edge, Menu, Quit), else restart the console.
 - CRASH LOG (window.CQC_CRUMB, the device-first loader script): localStorage cqc.crumbs.v1 holds what the game is doing (load stage, title preload step, Xbox start warm-up step, room switching on, every 3 s in play: room, shaders, textures, geometries, men, seconds, JS memory / limit), written on change and every 3 s; pagehide marks a clean exit. A visit that ended without one (crashed tab) shows on the title's first screen ("Last visit stopped while: …") and in the diagnostics line.
 - Checked: refused-WebGL Xbox path shows the advice after 2 tries; the log is written in play and shown after a simulated crash; Xbox-profile bot PASS.
+
+## CQC: Xbox title preload without whole-scene compiles (update 2.96; Xbox check needed)
+- The user's crash log: "preload: rooms, 410 s after picking xbox, 110 shaders": the tab died right after the title preload's rooms step, in tpreFinal (renderer.compileAsync of the whole scene at once: every shader sent to the console's compiler together).
+- Xbox mode: tpreFinal and the title's pcWarm(true) (blocking arms compile) are skipped; the Start warm-up (xboxWarm) already compiles the scene and the arms one object at a time.
