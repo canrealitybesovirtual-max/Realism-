@@ -158,6 +158,26 @@ function glbMark(buf) {
   return out;
 }
 
+// 3.03: cqc/index-xbox.html is the Nov 11 build kept for the Xbox. Same lock and minify; its fetch shim unscrambles models.
+async function buildXboxHtml(html) {
+  if (html.split('var CQXK=0;').length !== 2) throw new Error('index-xbox.html: CQXK not found once');
+  html = html.replace('var CQXK=0;', `var CQXK=${CQX_K};`);
+  html = release(html, 'index-xbox.html');
+  const MT = '<script type="module">';
+  if (!/<meta charset="utf-8">/.test(html) || html.split(MT).length !== 2) throw new Error('index-xbox.html: charset meta or the module not found');
+  html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">' + LOCK_HEAD).replace(MT, MT + LOCK_MOD);
+  const re = /<script(\s[^>]*)?>([\s\S]*?)<\/script>/g;
+  let out = '', last = 0, m, n = 0;
+  while ((m = re.exec(html))) {
+    const attrs = m[1] || '', body = m[2];
+    out += html.slice(last, m.index); last = re.lastIndex;
+    if (/\bsrc=/.test(attrs) || /importmap/.test(attrs) || !body.trim() || body.startsWith('(function(){var ok=')) { out += m[0]; continue; }
+    out += `<script${attrs}>${await minJs(body, /type=["']module["']/.test(attrs), 'xbox inline script ' + (++n))}</script>`;
+  }
+  out += html.slice(last);
+  return out.replace(/<!--(?!\[if)[\s\S]*?-->/g, '');
+}
+
 const t0 = Date.now();
 fs.rmSync(OUT, { recursive: true, force: true });
 let bytesIn = 0, bytesOut = 0, files = 0;
@@ -167,6 +187,10 @@ for (const f of walk(SRC)) {
   if (r === 'index.html') {
     const src = fs.readFileSync(f, 'utf8'); bytesIn += src.length;
     const o = await buildHtml(src); bytesOut += o.length;
+    fs.writeFileSync(dst, o);
+  } else if (r === 'index-xbox.html') {
+    const src = fs.readFileSync(f, 'utf8'); bytesIn += src.length;
+    const o = await buildXboxHtml(src); bytesOut += o.length;
     fs.writeFileSync(dst, o);
   } else if (/\.js$/.test(r) && !r.startsWith('vendor/')) {
     const src = fs.readFileSync(f, 'utf8'); bytesIn += src.length;

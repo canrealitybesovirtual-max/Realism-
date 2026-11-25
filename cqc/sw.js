@@ -13,13 +13,13 @@
  *    "check now" (cheap 304s), not thrown away, so a bump never re-downloads the game on a slow link.
  *  - ?sw=off on the page unregisters it.
  */
-const BUILD = '2026-11-24j';
+const BUILD = '2026-11-25a';
 const CACHE = 'cqc-' + BUILD;
 const REVAL = 6 * 3600 * 1000;   // ms between background checks of one file
 const PAGE_WAIT = 6000;          // ms the page request waits for the network before the cached page is used
 const SCOPE = new URL('./', self.location).href;
 const STATIC = /^(vendor|models|sounds|textures|xbox)\//;
-const FRESH = /^(index\.html|net-config\.json|)$/;
+const FRESH = /^(index\.html|index-xbox\.html|net-config\.json|)$/;   // 3.03: the Xbox page too
 
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
@@ -45,7 +45,9 @@ function keyOf(req) {
   const u = new URL(req.url);
   if (!u.href.startsWith(SCOPE)) return null;
   let rel = u.pathname.slice(new URL(SCOPE).pathname.length);
-  if (req.mode === 'navigate' || rel === '' || rel === 'index.html') rel = 'index.html';
+  if (rel === '' || rel === 'index.html') rel = 'index.html';
+  else if (req.mode === 'navigate' && rel === 'index-xbox.html') { /* 3.03: its own page, any query */ }
+  else if (req.mode === 'navigate') return null;   // other pages: plain network (was: served index.html for every page)
   else if (u.search) return null;   // tools / tests with a query: plain network
   if (!FRESH.test(rel) && !STATIC.test(rel)) return null;
   return { rel, url: SCOPE + rel };

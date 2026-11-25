@@ -3430,3 +3430,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC: no computer arms rigs on the Xbox (update 3.02; Xbox check needed)
 - User report: Edge crashed at "Preparing the arms…" (xboxWarm loading the three arms rigs, compiling them and fitting the hands of every gun, right after the enemy model now loads there: the memory peak). 'vm' is in the Xbox BASE_OFF: the simple hands hold the guns (as ?vm=off, used on the Xbox before 1109p); an OPTIONS switch set on brings the rigs back.
 - Measured (Xbox-profile bot, 3 rooms PASS): shader programs 113 -> 84, textures 147 -> 126.
+
+## CQC: the Xbox plays the Nov 11 build again (update 3.03; Xbox check needed)
+- The Xbox ran the game on Nov 9-11; since then the page grew (title preload, device-first loader, soldier body, grime / bounce, legal, start-up screen ...) and Edge on Xbox crashed at the title. cqc/index-xbox.html is the last Xbox build that ran (commit 66bf58c, Nov 11) with cqc/xbox/xbox-mode-classic.js (its Xbox mode script); same models / sounds / vendor files (none removed since; the soldier's patch removal applies).
+- index.html: the Xbox card goes to index-xbox.html?xbox=on (after the legal screen; ?xboxnew = this page's own Xbox mode). index-xbox.html hides the other device cards and Xbox mode switch, top-right "Not on Xbox" link back. The Xbox gets none of the features after Nov 11.
+- itch.io: tools/itch/build.mjs builds index-xbox.html too (lock, minify); a fetch shim in its head unscrambles the CQX models (key written over CQXK).
+- sw.js: every navigation was served as index.html (would have turned index-xbox.html into index.html): only the main page and index-xbox.html are cached pages now; BUILD 2026-11-25a.
+- Checked headless (Xbox UA, SwiftShader): source and itch test build: title ready, Single player Start, safe room drawn, no 404s or page errors.
