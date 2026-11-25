@@ -3381,3 +3381,11 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - CPU profile of the 2-room bot on the Xbox profile: getImageData was 13 % of the busy CPU. paintAtt (every bench / locker / drop part frozen onto a gun) read each part's maps back pixel by pixel (paintAttOk -> paintMapMean) to see if it can take the gun's finish, even with the factory finish. Now skipped when the finish is factory and the part was never painted (same result: paintMesh did nothing then).
 - railCloud cache 8 on low memory (4 made the gun types rebuild each other's clouds), 16 otherwise.
 - Measured (headless, Xbox profile): storage room tick 24.8 -> 4.9 ms average; getImageData and railCloud gone from the top of the profile (physics wasm now leads). Bot PASS, phone start OK.
+
+## CQC: Xbox graphics reset (update 2.94; Xbox check needed)
+- Report: on the Xbox the page showed "Graphics reset. Recovering…", then Edge's "page having a problem".
+- Measured (headless, Xbox profile): only ~90 MB of textures + buffers on the GPU, so video memory is not it. Likely cause: Chrome's GPU watchdog kills the GPU process when one task runs too long, and the console's shader compiler is slow on big shaders; the in-place recovery then re-uploaded and recompiled everything and the tab died.
+- Fewer, smaller shaders: the title preload compiled every program a second time for the post chain's target even where the post chain is off (Xbox, Sharp mode): now only when it draws. Xbox programs 186 -> 119. The men's blood shader leaves out the deep-wound code when extreme gore is off (gore mild: Xbox); that code could never run there.
+- Xbox: a lost graphics context reloads the page straight back into the Xbox version (device pick kept), once per visit; a second loss shows the restart advice (no reload loop). Other devices keep the in-place recovery.
+- Each loss is written to localStorage cqc.gllost.v1 (time, loading or room slot, shader count); the title's diagnostics line (step 2) shows the last one.
+- Checked: simulated context loss on the Xbox path reloads into Xbox with the line shown; Xbox-profile bot 2 rooms PASS, 119 programs, no errors.
