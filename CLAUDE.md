@@ -3362,3 +3362,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Old browsers: no import maps (Safari < 16.4, Chrome < 89, Firefox < 108) = "browser too old" message at the device pick instead of a broken load; no WebGL 2 = a clear message at once (was 10 reloads then Xbox text); the WebGL-refused reloads keep the device pick; the last message names the Xbox only on the Xbox.
 - Tested headless: phone with requestIdleCallback, OffscreenCanvas, createImageBitmap, Worker, IndexedDB, localStorage, parallel shader compile removed: loads and plays; phone at 4x slower CPU + 2 Mbps / 300 ms network: title in 159 s, plays; Xbox and computer start; 2-room bot PASS.
 - Seen headless, not explained: on some Xbox-profile runs the renderer and browser processes grow by 1-2 GB in the first ~10 s of play (SwiftShader); with a forced GC each 4 s it stays at ~850 MB, so it looks like garbage collected late. Check memory on a real Xbox.
+
+## CQC: less garbage right after Start (update 2.91)
+- Allocation profile (headless, Xbox profile, the 12 s after Start, collected objects included): ~1.1 GB of short-lived allocations; on a console / phone the browser can run out of memory before it collects them. Steady play is ~0.2 MB a frame (fine).
+- vmhSurface (gun / arms surface samples for the hand fits: one call per gun type and arms rig) now writes into typed buffers sized up front instead of growing plain arrays (~250 MB of garbage); same random sequence, the arms-view fits come out identical (checked against 2.90 on all five guns).
+- plodGeo returns nothing when prop LODs are off (the title preload still queued them on low memory: ~200 MB of merge garbage).
+- Low memory: an unowned riot shield is not built for the warm-up (~55 MB of canvas work); built when bought or when the other player carries one.
+- Burst measured: 1096 MB -> 517-659 MB allocated (runs vary). Xbox start, 2-room bot PASS.
