@@ -1674,7 +1674,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.99</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.00</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2178,7 +2178,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.99</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.00</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -6349,6 +6349,7 @@ if (LOWMEM.on) {
   renderer.render = (sc, cam) => { if (sc && sc.isObject3D) try { lowmemScene(sc); } catch (e) { /* scan only */ } return _lmRender(sc, cam); };
   const _lmCompile = renderer.compile.bind(renderer);
   renderer.compile = (sc, ...a) => { if (sc && sc.isObject3D) try { LOWMEM.scan.delete(sc); LOWMEM.force = true; lowmemScene(sc); } catch (e) { /* scan only */ } finally { LOWMEM.force = false; } return _lmCompile(sc, ...a); };
+  { const _lmIT = renderer.initTexture.bind(renderer); renderer.initTexture = (t) => { try { lowmemTex(t); } catch (e) { /* as is */ } return _lmIT(t); }; }   // 3.00: uploads done ahead (room warm, texture queue) shrink first too (they went up full size, then again shrunk)
   if (renderer.compileAsync) { const _lmCA = renderer.compileAsync.bind(renderer); renderer.compileAsync = (sc, ...a) => { if (sc && sc.isObject3D) try { LOWMEM.scan.delete(sc); LOWMEM.force = true; lowmemScene(sc); } catch (e) { /* scan only */ } finally { LOWMEM.force = false; } return _lmCA(sc, ...a); }; }
   console.info('[start] low memory: textures at most ' + LOWMEM.cap + ' px');
 }
@@ -6369,8 +6370,10 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
     let k = 0; try { k = +(sessionStorage.getItem('cqc.glreload') || 0); } catch (er) { /* none */ }
     if (k < 1) {
       try { sessionStorage.setItem('cqc.glreload', String(k + 1)); sessionStorage.setItem('cqc.devpick', 'xbox'); } catch (er) { /* none */ }
-      GLR.el.innerHTML = 'Graphics reset. Reloading the game…';
-      setTimeout(() => location.reload(), 1200);
+      // 3.00: one safety-ladder step lighter (the reload's page exit would read as clean), and wait for the GPU to settle
+      try { const lv = Math.min(3, (+(localStorage.getItem('cqc.xbox.safe.v1') || 0)) + 1); localStorage.setItem('cqc.xbox.safe.v1', String(lv)); if (window.CQC_CRUMB) window.CQC_CRUMB.cur.safeSeen = true; } catch (er) { /* none */ }
+      let n = 12; GLR.el.innerHTML = 'Graphics reset. Reloading the game in 12 s…';
+      const tk = setInterval(() => { n--; if (GLR.el) GLR.el.innerHTML = 'Graphics reset. Reloading the game in ' + n + ' s…'; if (n <= 0) { clearInterval(tk); location.reload(); } }, 1000);
       return;
     }
   }
@@ -6726,7 +6729,7 @@ async function buildKit() {
 async function enemyKitLate() {
   if (!ENEMY.models[0]) return;
   try {
-    if (renderer.extensions.has('KHR_parallel_shader_compile')) {
+    if (!LITE.xbox && renderer.extensions.has('KHR_parallel_shader_compile')) {   // 3.00: the Xbox compiles the men in xboxWarm, one object at a time
       enemyPrecompile(true); scene.updateMatrixWorld(true);
       try { await Promise.race([renderer.compileAsync(ENEMY.precompile, camera, scene), new Promise((r) => setTimeout(r, 8000))]); } catch (e) { /* compiles when he shows */ }
       enemyPrecompile(false); dirtyShadows();
@@ -10967,6 +10970,7 @@ function roomWarm(r) {
    it showed through the door (a 1-3 s stall on Metal / ANGLE). compileAsync builds them with the scene's lights, using
    KHR_parallel_shader_compile where the browser has it. */
 function roomCompile(r) {
+  if (LITE.xbox) { if (r.compiled) return; r.compiled = true; for (const g of [r.group, r.doorGroup]) if (g) xbCompile(g, camera, scene, null, true); return; }   // 3.00: queued, one object at a time
   if (r.compiled || !renderer.compileAsync || !renderer.extensions.has('KHR_parallel_shader_compile')) return; r.compiled = true;   // without parallel compile it would be a stall of its own
   for (const g of [r.group, r.doorGroup]) {
     if (!g) continue;
@@ -13508,7 +13512,7 @@ function runAction(act) {
   if (act === 'reset') { if (hasGun) deskReload(true); else props.forEach(resetProp); }
   if (act === 'nadeFrag') dnadeStart('frag', true);              // step 23
   if (act === 'nadeFlash') dnadeStart('flash', true);
-  if (act === 'post') { postEnabled = !postEnabled; ui.post.textContent = postEnabled ? 'on' : 'off'; }
+  if (act === 'post' && !LITE.xbox) { postEnabled = !postEnabled; ui.post.textContent = postEnabled ? 'on' : 'off'; }
   if (act === 'flicker') flicker.enabled = !flicker.enabled;
   if (act === 'darker') setExposure(renderer.toneMappingExposure - 0.1);
   if (act === 'brighter') setExposure(renderer.toneMappingExposure + 0.1);
@@ -13854,7 +13858,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyF' && !e.repeat) deskLightToggle();   // step 118: held = IR mode (nvgKeys), so key repeat no longer flickers it
   if (e.code === 'KeyT' && !e.repeat) deskLaserToggle();     // step 16: laser master switch
   if (e.code === 'KeyY' && !e.repeat) voxKey(true);           // VOX: hold Y to talk (push-to-talk mode; the first press asks for the microphone)
-  if (e.code === 'KeyP') { postEnabled = !postEnabled; ui.post.textContent = BOOST.on ? `off (${EXTREME.on ? 'max fps' : 'sharp'})` : postEnabled ? 'on' : 'off'; }
+  if (e.code === 'KeyP' && !LITE.xbox) { postEnabled = !postEnabled; ui.post.textContent = BOOST.on ? `off (${EXTREME.on ? 'max fps' : 'sharp'})` : postEnabled ? 'on' : 'off'; }
   if (e.code === 'KeyL') flicker.enabled = !flicker.enabled;
   if (e.code === 'KeyK' && !e.repeat) gfxCycle();            // step 17: shadow quality (next load)
   if (e.code === 'KeyH') ui.hud.classList.toggle('hidden');
@@ -16523,6 +16527,7 @@ function netAvGunTick(e, s) {
 // His light: the brightest lit one (the lead), from its lens along its beam.
 const NET_SPOT = (() => {
   if (!NET.on) return null;
+  if (LITE.xbox) { let mp = null; try { mp = JSON.parse(localStorage.getItem('cqc.mp.v2') || 'null'); } catch (e) { mp = null; } if (!mp || !mp.play || mp.play === 'solo') return null; }   // 3.00: one spot light less in every Xbox program when playing alone
   const s = new THREE.SpotLight(0xfff1dc, 0, 0, FLASH_BEAM.hot, 0.6, 2);   // no shadow, no map: switching never changes a program
   s.castShadow = false; s.position.set(0, -50, 0); s.target.position.set(0, -51, 0);
   scene.add(s, s.target);
@@ -28626,7 +28631,7 @@ function trayGeo(w, d) {
 // Perf Task 6: every bench label in one atlas canvas (2048 x 1024, padded cells, drawn with the same code at the same
 // pixel size) and one material, so a room's labels and group headers are one merged mesh (wbTrays0). A full atlas falls
 // back to the label's own texture (trayLabel). ?lblatlas=off = one texture and draw per label.
-const LBLA = { on: !/[?&]lblatlas=off\b/.test(QS), S: 2048, SH: 1024, pad: 6, x: 0, y: 0, rowH: 0, cv: null, c: null, tex: null, mat: null, rects: new Map() };
+const LBLA = { on: !/[?&]lblatlas=off\b/.test(QS), S: LOWMEM.on ? 1024 : 2048, SH: LOWMEM.on ? 512 : 1024, pad: 6, x: 0, y: 0, rowH: 0, cv: null, c: null, tex: null, mat: null, rects: new Map() };
 function trayLabelDraw(c, x0p, y0p, W, H, text, col, big) {
   c.fillStyle = '#26282b'; c.fillRect(x0p, y0p, W, H);
   c.fillStyle = col || '#8a8d90'; c.fillRect(x0p, y0p, Math.round(H * 0.32), H);
@@ -33994,7 +33999,8 @@ function rwBuild(room, walls, bands) {
   for (const rw of room.rw) if (rw && rw.farMeshes) for (const fm of rw.farMeshes) cav.add(fm);
   for (const c of cav.children) c.renderOrder = 1;                 // opt: drawn after the opaque room (the walls first), so the depth test drops the cavity behind intact board instead of shading it under the walls
   room.group.add(cav);
-  if (renderer.compileAsync && renderer.extensions.has('KHR_parallel_shader_compile')) try { renderer.compileAsync(room.group, camera, scene).catch(() => {}); } catch (e) { /* compiled on first draw */ }   // opt: as roomCompile (without parallel compile it is a stall of its own)
+  if (LITE.xbox) xbCompile(cav, camera, scene, null, true);   // 3.00: queued
+  else if (renderer.compileAsync && renderer.extensions.has('KHR_parallel_shader_compile')) try { renderer.compileAsync(room.group, camera, scene).catch(() => {}); } catch (e) { /* compiled on first draw */ }   // opt: as roomCompile (without parallel compile it is a stall of its own)
 }
 // Activation: the cells' strength (from memory).
 function rwActivate(room) {
@@ -34227,7 +34233,8 @@ function buildPartition(room, sp, pi, own) {
       const f = b >= cols * rows ? 1 : 0, r = Math.floor((b % (cols * rows)) / cols), c = (b % (cols * rows)) % cols;
       pdStamp(pd, f, -L2 + (c + 0.5) * cw, (r + 0.5) * ch, 0.42 * Math.min(cw, ch), 1, b * 7.13);
     }
-    if (renderer.compileAsync && renderer.extensions.has('KHR_parallel_shader_compile')) try { renderer.compileAsync(sheet, camera, scene).catch(() => {}); } catch (e) { /* compiled on first draw */ }   // opt: as roomCompile
+    if (LITE.xbox) xbCompile(sheet, camera, scene, null, true);   // 3.00: queued
+    else if (renderer.compileAsync && renderer.extensions.has('KHR_parallel_shader_compile')) try { renderer.compileAsync(sheet, camera, scene).catch(() => {}); } catch (e) { /* compiled on first draw */ }   // opt: as roomCompile
   } else grp.add(mesh(geo, wallMat, true, true));   // step 8: the wing's paint
 
   // Steel studs (C-section: web + two flanges) on 40 cm centres, top and bottom track.
@@ -37103,7 +37110,7 @@ async function enemyLodPrep() {
   await MS.ready;
   ENEMY_LOD.MS = MS;                                               // kept: his gun's parts get LODs the first time they are seen (enemyLodGeo)
   let t0 = performance.now(), tri0 = 0, tri1 = 0, tri2 = 0;
-  for (const m of ENEMY.models) m.holder.traverse((o) => {
+  const one = (o) => {
     if (!o.isSkinnedMesh || ENEMY_LOD.map.has(o.geometry)) return;
     const g = o.geometry, pos = g.attributes.position;
     if (!g.index || !pos || pos.isInterleavedBufferAttribute || !(pos.array instanceof Float32Array) || pos.itemSize !== 3) return;
@@ -37123,7 +37130,9 @@ async function enemyLodPrep() {
     }
     tri0 += n / 3; tri1 += lods[1].index.count / 3; tri2 += lods[2].index.count / 3;
     ENEMY_LOD.map.set(g, lods);
-  });
+  };
+  const list = []; for (const m of ENEMY.models) m.holder.traverse((o) => { list.push(o); });
+  for (const o of list) { one(o); if (LITE.xbox && o.isSkinnedMesh) await new Promise((r) => setTimeout(r, 0)); }   // 3.00: the Xbox breathes between parts (one long task before)
   if (/[?&]dev\b/.test(QS)) console.info('Enemy LODs', Math.round(tri0), Math.round(tri1), Math.round(tri2), 'tris', Math.round(performance.now() - t0), 'ms');
 }
 if (/[?&]dev\b/.test(QS)) window.__cqcLod = () => ({ ENEMY_LOD, enemyLodTick });
@@ -38086,7 +38095,7 @@ function rfTick(dt, now) {
 // Update 2.68 (?droppool=off): a man's dropped gun (createGun with his random build: 20-350 ms in the headless test) was built
 // the moment he died, mid-fight. One gun per type is built ahead (offline: body disabled, not in props) when nothing is
 // going on in your room, and a death takes it.
-const EDP = { on: !/[?&]droppool=off\b/.test(QS), pool: new Map(), next: 0, types: ['g17', 'm1911', 'akmn', 'm4a1s', 'awp'], made: 0, used: 0, depth: LOWMEM.on ? 1 : 2 };   // 2.89: one each on low-memory devices   // 2.80: two of each, so a room's drops never build one mid-fight
+const EDP = { on: !/[?&]droppool=off\b/.test(QS), pool: new Map(), next: 0, types: ['g17', 'm1911', 'akmn', 'm4a1s', 'awp'], made: 0, used: 0, depth: LOWMEM.on && !LITE.xbox ? 1 : 2 };   // 3.00: the Xbox keeps two (a second man of a type dying built one in the kill frame)   // 2.89: one each on low-memory devices   // 2.80: two of each, so a room's drops never build one mid-fight
 function edpCalm(now) {
   if (now - (NIGHT.shotT || -99) < 3 || now - (EDP.killT || -99) < 2) return false;
   const cur = stream.current;
@@ -38098,7 +38107,7 @@ function edpTick(now, force) {
   if (!force && renderer.xr.isPresenting && !(stream.current && stream.current.kind === 'safe')) return;   // 2.80: in the headset a gun build (20-350 ms) only in the safe room
   EDP.next = now + 1.6;
   for (const t of EDP.types) {
-    if (!GUN_BUILD[t] || !WEAPON_DEFS[t] || (EDP.pool.get(t) || []).length >= EDP.depth) continue;
+    if (!GUN_BUILD[t] || !WEAPON_DEFS[t] || (EDP.pool.get(t) || []).length >= (LITE.xbox && t !== 'akmn' && t !== 'm4a1s' ? 1 : EDP.depth)) continue;   // 3.00 Xbox: two only of the rifle types (most men carry them), memory kept
     try {
       const B = ebPickBuild(t), p = ebWithBuild(t, B, () => createGun(t));
       if (!EDP.pool.has(t)) EDP.pool.set(t, []);
@@ -38550,7 +38559,7 @@ function enemiesRoomActivated(room) {
   const taken = [];
   const down = roomMem(room).down;                               // step 111: men left alive on the floor
   const sur = roomMem(room).surr;                                 // polish 2: men who gave up
-  let defer = false; try { defer = SAFEQ.on && gameStarted && room !== stream.current && !room.visible && NET.st === 'off'; } catch (e) { defer = false; }   // 2.87: men spawned one a frame while the room is out of sight
+  let defer = false; try { defer = SAFEQ.on && (gameStarted || LITE.xbox) && room !== stream.current && !room.visible && NET.st === 'off'; } catch (e) { defer = false; }   // 2.87: men spawned one a frame while the room is out of sight
   plan.list.forEach((spec, i) => { if (!plan.dead[i]) { if (defer) SAFEQ.men.push({ room, f: () => { if (!plan.dead[i]) spawnEnemy(room, spec, i, taken); } }); else spawnEnemy(room, spec, i, taken); } else if (down && down[i]) downedRestore(room, spec, i, down[i]); else if (sur && sur[i]) surrRestore(room, spec, i, sur[i]); });   // the dead stay dead
 }
 function enemiesRoomUnloaded(room) {
@@ -41996,7 +42005,7 @@ function safeqFlush(room) {
   for (let i = SAFEQ.list.length - 1; i >= 0; i--) { const q = SAFEQ.list[i]; if (room && q.room !== room) continue; SAFEQ.list.splice(i, 1); for (const f of q.steps) f(); }
 }
 // 2.87 SPB: how many bench parts / locker guns / magazines one call may make (Infinity unless a queued step runs)
-const SPB = { left: Infinity, more: false, per: 3 };
+const SPB = { left: Infinity, more: false, per: LITE.xbox ? 1 : 3 };   // 3.00: the Xbox makes one part a frame
 function safeqRun(q, f) {
   SPB.left = SPB.per; SPB.more = false;
   try { f(); } finally {
@@ -45963,7 +45972,7 @@ function paintGunPage(k, now) {
 }
 // A finish as a painted chip: a camo's rendered swatch, else its colour with a sheen from roughness and metalness.
 function paintChip(ctx, x, y, w, h, f) {
-  const cv = f.camo ? paintPreview(f) : null;
+  const cv = f.camo && !LITE.xbox ? paintPreview(f) : null;   // 3.00: the Xbox shows a colour chip (each swatch rendered + read back in the draw)
   if (cv) { ctx.drawImage(cv, x, y, w, h); return; }
   ctx.fillStyle = f.hex; ctx.fillRect(x, y, w, h);
   if (f.camo) return;
@@ -51202,6 +51211,11 @@ function g90Kit() {
       { transparent: true, depthWrite: false, roughness: 0.4, metalness: 0, envMapIntensity: 0.35, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     poolAtlasMat(WEAPON.decalMat.drip);
   } catch (e) { console.warn('drops', e); WEAPON.decalMat.drip = WEAPON.decalMat.blood; }
+  if (WEAPON.decalMat.drip && WEAPON.decalMat.drip !== WEAPON.decalMat.blood) {   // 3.00: the drop decal's own program, warmed with the rest
+    const im = new THREE.InstancedMesh(WEAPON.decalGeo, WEAPON.decalMat.drip, 1);
+    im.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0, 1.5, 0).scale(new THREE.Vector3(0.001, 0.001, 0.001))); im.frustumCulled = false;
+    WEAPON.precompileDummies.push(im);
+  }
   for (const [k, cv] of [['spray', g90SprayCanvas(90901, false)], ['sprayH', g90SprayCanvas(90902, true)], ['gib', g90GibCanvas(90903)]]) {
     const gt = g90Tex(cv); gt.userData.canvas = cv;                // GRITTY BLOOD: clots, crusted rims, grit; tissue and bone keep their colour
     WEAPON.decalMat[k] = bloodMat(gt, k === 'gib' ? { seed: 9093, blur: 30, erode: 0.5, specks: 0.01, rWet: 0.2, rDry: 0.5, bump: 1.6, oldNor: 2.4 }
@@ -57789,13 +57803,50 @@ function mobileOn() {
 // title still on screen (the room's sound already playing). Now the shaders compile a few at a time before the title goes,
 // with the count on the Start button; KHR_parallel_shader_compile (if the browser has it) compiles them in the background.
 let XBW = { done: false, busy: false };
+// 3.00 XBOX COMPILE QUEUE: on the Xbox every background shader compile goes through here: one object at a time,
+// each waited for (parallel compile) or a short blocking compile with a gap after it, never a whole scene in one task
+// (a burst of programs is what the console's GPU process dies on). Deduped per material set and target. rt: compile for
+// that render target (scope pictures); force: hidden objects compiled too.
+const XCQ = { chain: Promise.resolve(), seen: new Set(), n: 0 };
+function xbCompile(root, cam, scn, rt, force) {
+  if (!root || !cam) return Promise.resolve();
+  scn = scn || scene;
+  const tk = (rt ? 'r' + rt.texture.uuid : scn === scene ? 'm' : 's' + scn.uuid) + '|', objs = [];
+  const visit = (o) => {
+    if (!o.material || !(o.isMesh || o.isPoints || o.isLine || o.isSprite)) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const k = tk + mats.map((m) => m.uuid + ':' + (m.version || 0)).join(',') + (o.isSkinnedMesh ? 's' : '') + (o.isInstancedMesh ? 'i' : '') + (o.isBatchedMesh ? 'b' : '');
+    if (XCQ.seen.has(k)) return; XCQ.seen.add(k); objs.push(o);
+  };
+  try { if (force) root.traverse(visit); else root.traverseVisible(visit); } catch (e) { return Promise.resolve(); }
+  if (XCQ.seen.size > 6000) XCQ.seen.clear();
+  if (!objs.length) return XCQ.chain;
+  const run = async () => {
+    const par = renderer.extensions.has('KHR_parallel_shader_compile');
+    for (const o of objs) {
+      const v = o.visible, prev = renderer.getRenderTarget(), xr = renderer.xr.enabled; let p = null;
+      o.visible = true;
+      try {
+        if (rt) { renderer.xr.enabled = false; renderer.setRenderTarget(rt); }
+        if (par && renderer.compileAsync) p = renderer.compileAsync(o, cam, scn); else renderer.compile(o, cam, scn);
+      } catch (e) { /* compiles when it shows */ }
+      finally { if (rt) { renderer.setRenderTarget(prev); renderer.xr.enabled = xr; } o.visible = v; }
+      XCQ.n++;
+      if (p) await Promise.race([p.catch(() => {}), new Promise((r) => setTimeout(r, 2500))]);
+      await new Promise((r) => setTimeout(r, par ? 0 : 40));
+    }
+  };
+  XCQ.chain = XCQ.chain.then(run, run);
+  return XCQ.chain;
+}
 async function xboxWarm(say0) {
   const say = (t) => { try { window.CQC_CRUMB && window.CQC_CRUMB.set('start: ' + t, { programs: renderer.info.programs ? renderer.info.programs.length : 0 }); } catch (e) { /* none */ } return say0(t); };   // 2.95 crash log
   const wait = () => new Promise((r) => setTimeout(r, 0));
   // the shot / grenade / flashbang effects too (flash sprites, overlay, scorch, the grenade models, hole decals, particles):
   // put in view for the compile, as the full warm-up does. A first flashbang compiled them mid-game: a long freeze on the
   // console (in multiplayer the other side saw him drop and reconnect).
-  const XB_PRE = [weaponsPrecompile, enemyPrecompile, polishPrecompile, g90Precompile, nightPrecompile, genPrecompile];   // shots, men, smoke / haze / dust particles, gore, night glows, furniture finishes
+  const XB_PRE = [weaponsPrecompile, enemyPrecompile, polishPrecompile, g90Precompile, nightPrecompile, genPrecompile, handsPrecompile];   // 3.00: the hands too (the first computer grenade throw compiled the glove shader)
+  try { const mp = window.CQC_MP ? window.CQC_MP() : null; if (mp && mp.sel && mp.sel !== 'off' && typeof shdEnsure === 'function') { say('Preparing…'); await wait(); shdEnsure(); } } catch (e) { /* built when needed */ }   // 3.00: the other player's shield was built inside a network message   // shots, men, smoke / haze / dust particles, gore, night glows, furniture finishes
   for (const f of XB_PRE) { try { f(true); } catch (e) { /* compile when they first show */ } }
   try { scene.updateMatrixWorld(true); } catch (e) { /* none */ }
   // the flashbang's own flash sprite material (the fire sprites are warmed with the frag's material only)
@@ -57844,6 +57895,14 @@ async function xboxWarm(say0) {
     } catch (e) { /* compiles when it shows */ }
     if (performance.now() - t > 50) { say(`Preparing graphics ${Math.round(100 * (i + 1) / objs.length)}%`); await wait(); t = performance.now(); }
   }
+  // 3.00: the built rooms behind shut doors too (room 1, its breakable walls and cavities), hidden objects included
+  try {
+    for (const r of Array.from(stream.rooms.values())) {
+      if (performance.now() - T0 > 60000) break;
+      say('Preparing the rooms…'); await wait();
+      for (const g of [r.group, r.doorGroup]) if (g) await Promise.race([xbCompile(g, camera, scene, null, true), new Promise((x) => setTimeout(x, 15000))]);
+    }
+  } catch (e) { console.warn('[xbox] room warm-up', e); }
   // the computer view's arms (the same as on a PC): load and prepare all three rigs now, so the first gun picked up
   // shows them at once (loading them at the pickup froze the console); 25 s at most, else they load when needed
   if (VM.on) {
@@ -57884,10 +57943,9 @@ async function xboxWarm(say0) {
     const roots = props.filter((q) => q.item && /^(gun|att|mag|nade|kit|med)$/.test(q.item.kind) && q.root);
     for (let i = 0; i < roots.length; i++) {
       const R = roots[i].root, flip = [];
-      R.traverse((o) => { if (!o.visible) { flip.push(o); o.visible = true; } });
-      try { renderer.compile(R, camera, scene); } catch (e) { /* compiles when it shows */ }
-      if (VM.on && VM.scene) { try { renderer.compile(R, VM.cam, VM.scene); } catch (e) { /* idem */ } }
-      for (const o of flip) o.visible = false;
+      void flip;
+      try { await Promise.race([xbCompile(R, camera, scene, null, true), new Promise((x) => setTimeout(x, 8000))]); } catch (e) { /* compiles when it shows */ }   // 3.00: one mesh at a time
+      if (VM.on && VM.scene) { try { await Promise.race([xbCompile(R, VM.cam, VM.scene, null, true), new Promise((x) => setTimeout(x, 8000))]); } catch (e) { /* idem */ } }
       say(`Preparing guns ${Math.round(100 * (i + 1) / roots.length)}%`); await wait();
     }
   } catch (e) { console.warn('[xbox] gun warm-up', e); }
@@ -57918,8 +57976,11 @@ async function warmRun() {
       if (root.parent) {
         const flip = []; root.traverse((o) => { if (!o.visible) { flip.push(o); o.visible = true; } });
         const ps = [];
+        if (LITE.xbox) { ps.push(xbCompile(root, camera, scene, null, true)); if (VM.on && VM.scene && VM.cam) ps.push(xbCompile(root, VM.cam, VM.scene, null, true)); }   // 3.00: queued
+        else {
         try { ps.push(renderer.compileAsync(root, camera, scene)); } catch (e) { /* compiles when it shows */ }
         if (!renderer.xr.isPresenting && VM.on && VM.scene && VM.cam) try { ps.push(renderer.compileAsync(root, VM.cam, VM.scene)); } catch (e) { /* idem */ }
+        }
         for (const o of flip) o.visible = false;                    // the traversal above was synchronous
         await Promise.race([Promise.all(ps), new Promise((r) => setTimeout(r, 3000))]);
         WARMQ.n++;
@@ -60827,7 +60888,8 @@ function pipWarm(rt, cam) {
     W.room = room; W.ok = false; W.busy = true; PIPW.set(rt, W);
     const prev = renderer.getRenderTarget(), xrOn = renderer.xr.enabled;
     let p = null;
-    try { renderer.xr.enabled = false; renderer.setRenderTarget(rt); p = renderer.compileAsync(scene, cam); }
+    if (LITE.xbox) p = xbCompile(scene, cam, scene, rt, false);   // 3.00: one object at a time (a whole-scene compile killed the console's GPU process)
+    else try { renderer.xr.enabled = false; renderer.setRenderTarget(rt); p = renderer.compileAsync(scene, cam); }
     catch (e) { W.ok = true; }
     finally { renderer.setRenderTarget(prev); renderer.xr.enabled = xrOn; }
     if (p) p.then(() => { if (W.room === room) { W.ok = true; W.busy = false; } }, () => { W.ok = true; W.busy = false; });
@@ -62622,6 +62684,7 @@ function akmPipTick() {
   P.eyeL.y -= X.axisY; P.eyeL.z -= X.eyeZ;
   if (!seen) return;
   U.uLit.value = 1; U.uEye.value.copy(P.eyeL);
+  if (LITE.xbox && (P.xbF = (P.xbF || 0) + 1) & 1) return;         // 3.00: the Xbox redraws the 2x picture every other frame (a second scene draw)
   P.cam.position.set(0, X.axisY, X.objZ).applyMatrix4(lens.matrixWorld);   // on the axis at the objective, looking down the gun
   lens.getWorldQuaternion(P.cam.quaternion); P.cam.updateMatrixWorld(true);
   const prevRT = renderer.getRenderTarget(), xrOn = renderer.xr.enabled;
@@ -69239,7 +69302,8 @@ function emoSelfWarm(force) {
   S.warmed = true;
   const g = emoHeldGun(); if (g) emoSelfGun(e, g);
   const v = e.root.visible; e.root.visible = true;
-  try { if (renderer.compileAsync) renderer.compileAsync(e.root, camera, scene).catch(() => {}); } catch (er) { /* compiles when shown */ }
+  if (LITE.xbox) xbCompile(e.root, camera, scene, null, true);   // 3.00: queued
+  else if (renderer.extensions.has('KHR_parallel_shader_compile')) try { if (renderer.compileAsync) renderer.compileAsync(e.root, camera, scene).catch(() => {}); } catch (er) { /* compiles when shown */ }
   e.root.visible = v;
 }
 // Your gun on it: a display copy of the gun in your hand (cached per build), or none.
@@ -70495,7 +70559,7 @@ function clPrepare() {
       try { clApplyGun(c.pri, c.p); } catch (e) { console.warn('classes: build', c.id, e); }
       const st = new Float32Array(WS_NS); try { wsStats(c.pri, st); } catch (e) { /* */ }
       CL.stats[c.id] = st;
-      const shot = clShot(c.pri); if (shot) CL.thumbs[c.id] = shot;
+      const shot = LITE.xbox ? null : clShot(c.pri); if (shot) CL.thumbs[c.id] = shot;   // 3.00: no preview renders on the Xbox (new shader variants + a readback in one task)
     }
   } finally {
     for (const k of guns) { const f = [...fit].filter((id) => { const it = W.byId.get(id); return it && it.gun === k; }); try { clSetGun(k, (it) => own.get(it.id), new Set(f), f); } catch (e) { console.warn('classes: restore', e); } }

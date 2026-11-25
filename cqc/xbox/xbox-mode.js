@@ -71,7 +71,7 @@
    * enemyLod: distances (m) where the men switch to 30 % / 10 % of their triangles. minPx: small parts stop
    * drawing under this many pixels. poseHz: rate men outside the view are posed. gore: blood detail.
    */
-  var BASE_OFF = ['bounce', 'tfill', 'pdmg', 'handshadow', 'dazzle', 'beam', 'shelflight', 'buildview', 'mv', 'stills', 'vmh', 'glove104', 'vmsleeves'];   // the computer arms (vm) stay on: they are loaded while the game prepares, not at the first pickup
+  var BASE_OFF = ['bounce', 'tfill', 'pdmg', 'handshadow', 'dazzle', 'beam', 'shelflight', 'buildview', 'mv', 'stills', 'vmh', 'glove104', 'vmsleeves', 'lockerlight'];   // 3.00: the locker light too (a spot light in every program)   // the computer arms (vm) stay on: they are loaded while the game prepares, not at the first pickup
   var PROFILES = {
     performance: {
       label: 'Xbox Performance', scale: [0.75, 0.6, 0.85], post: false, texCap: 256, minPx: 2.5, poseHz: 8, enemyLod: [3.5, 9], gore: 'mild',
@@ -82,7 +82,8 @@
       off: BASE_OFF.concat(['trickle', 'mblast', 'wisp', 'laserbeam', 'splash', 'wetstep', 'glass', 'fixtures', 'canheat', 'amb', 'ambbed', 'surf', 'wear', 'wallwear', 'propwear', 'bodywear', 'torchhaze', 'benchlamp'])
     },
     quality: {
-      label: 'Xbox Quality', scale: [1.0, 0.8, 1.0], post: true, texCap: 512, minPx: 1.5, poseHz: 15, enemyLod: [5.5, 14], gore: null,
+      label: 'Xbox Quality', scale: [1.0, 0.8, 1.0], post: false,   // 3.00: half-float post targets drew nothing on the console
+      texCap: 512, minPx: 1.5, poseHz: 15, enemyLod: [5.5, 14], gore: null,
       off: BASE_OFF.concat(['canheat', 'amb', 'ambbed', 'surf', 'propwear', 'bodywear'])
     }
   };
