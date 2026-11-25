@@ -3426,3 +3426,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - Drum magazines' round-count window geometry (one per magazine) and parts frozen on a removed gun (their Rapier bodies, WB.atts entries) are freed when the prop goes (memFree in removeProp). Safe-room bench work mats in room.ownGeo. Gun probe handles leave CL_skip. RF.log capped at 200.
 - Left: a carried prop keeps its unloaded spawn room's CPU data alive (bounded, one room).
 - Checked: module parse; Xbox-profile bot 6 rooms incl. a stairwell and an office PASS.
+
+## CQC: no computer arms rigs on the Xbox (update 3.02; Xbox check needed)
+- User report: Edge crashed at "Preparing the arms…" (xboxWarm loading the three arms rigs, compiling them and fitting the hands of every gun, right after the enemy model now loads there: the memory peak). 'vm' is in the Xbox BASE_OFF: the simple hands hold the guns (as ?vm=off, used on the Xbox before 1109p); an OPTIONS switch set on brings the rigs back.
+- Measured (Xbox-profile bot, 3 rooms PASS): shader programs 113 -> 84, textures 147 -> 126.
