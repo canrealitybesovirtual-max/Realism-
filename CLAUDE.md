@@ -3354,3 +3354,11 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - LOWDEV (?lowdev=on|off): the Mobile card, iOS / iPadOS / Android, or navigator.deviceMemory <= 4 GB load like the Xbox: LOWMEM (textures capped at 512 px, light models) and Lite graphics. Mobile card text: "light graphics for phones".
 - On low memory (LOWMEM: phones, Xbox): spare gun pool 1 of each type (was 2) and not built at the title; grip panel maps made at first fit. The Mobile pick skips the arms rigs at the title (touch play has none).
 - Measured (iPhone 13 emulation): heap 530 -> 300 MB, textures 550 -> ~220 MB; Mobile pick -> play started, no errors. Not tried on a real phone.
+
+## CQC: low-memory and old-browser pass (update 2.90; device check needed)
+- Reports: iPhones, Chromebooks and Edge on Xbox run out of memory / lag.
+- Found by heap sampling (phone emulation): railCloud (gun-surface points for fitting rail parts) kept up to 32 guns' clouds as plain number arrays, ~100 MB. Now Float32Array per cell, 12 kept (4 on low memory). Phone script memory after start 397 -> 283 MB.
+- Low memory (LOWMEM: phones, Chromebooks (CrOS added to LOWDEV), Xbox): the class picker does not open by itself (it builds every class's gun; M menu still opens it); title preload skips the part templates and studio compiles; prop LODs off (their background builds were the biggest garbage maker after Start; ?proplod=on forces).
+- Old browsers: no import maps (Safari < 16.4, Chrome < 89, Firefox < 108) = "browser too old" message at the device pick instead of a broken load; no WebGL 2 = a clear message at once (was 10 reloads then Xbox text); the WebGL-refused reloads keep the device pick; the last message names the Xbox only on the Xbox.
+- Tested headless: phone with requestIdleCallback, OffscreenCanvas, createImageBitmap, Worker, IndexedDB, localStorage, parallel shader compile removed: loads and plays; phone at 4x slower CPU + 2 Mbps / 300 ms network: title in 159 s, plays; Xbox and computer start; 2-room bot PASS.
+- Seen headless, not explained: on some Xbox-profile runs the renderer and browser processes grow by 1-2 GB in the first ~10 s of play (SwiftShader); with a forced GC each 4 s it stays at ~850 MB, so it looks like garbage collected late. Check memory on a real Xbox.

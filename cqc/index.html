@@ -1557,6 +1557,12 @@
     if (dev && window.CQCXbox && window.CQCXbox.choose) window.CQCXbox.choose(dev === 'xbox');
     var ld = document.getElementById('loader'); if (ld) ld.hidden = false;
     if (DF.on && window.CQC_BOOT0) window.CQC_BOOT0.start();
+    var im = false; try { im = !!(window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports('importmap')); } catch (e) { im = false; }
+    if (!im) {                                                      // 2.90: too old to run the game (no import maps: Safari before 16.4, Chrome before 89)
+      if (ld) ld.classList.add('error');
+      if (lt) lt.textContent = 'Could not start: this browser is too old for the game. Update it (Safari 16.4, Chrome 89, Firefox 108, Edge 89 or newer) and reload.';
+      return false;
+    }
     var s = document.createElement('script'); s.type = 'module'; s.textContent = src.textContent;
     document.body.appendChild(s);
     src.textContent = '';                                           // one copy of the game's text in memory
@@ -1651,7 +1657,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.89</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 2.90</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2146,7 +2152,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.89</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 2.90</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -2987,7 +2993,7 @@ const LOWDEV = (() => {
   if (dev === 'mobile') return true;
   const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   const dm = navigator.deviceMemory;
-  return ios || /Android/i.test(ua) || (typeof dm === 'number' && dm > 0 && dm <= 4);
+  return ios || /Android|CrOS/i.test(ua) || (typeof dm === 'number' && dm > 0 && dm <= 4);   // 2.90: Chromebooks too
 })();
 const LITE = (() => {
   const m = /[?&]lite=(on|off)\b/.exec(location.search), o = OPT.lite, ua = navigator.userAgent;
@@ -6157,15 +6163,18 @@ const renderer = (() => {
   const tries = LITE.xbox
     ? window.CQCXbox.contextOptions()               // Xbox mode: XboxRendererConfig's options (high-performance first)
     : [{ antialias: true, powerPreference: 'high-performance' }, { antialias: false }, { antialias: false, powerPreference: 'low-power' }];
+  // 2.90: a browser with no WebGL 2 at all is told so at once (it used to reload 10 times and then talk about the Xbox)
+  if (typeof WebGL2RenderingContext === 'undefined') throw new Error('This browser has no WebGL 2, which the game needs. Update the browser (Chrome, Edge, Firefox or Safari 15 and newer), or turn on hardware acceleration in its settings.');
   for (const o of tries) { try { const r = new THREE.WebGLRenderer(o); try { sessionStorage.removeItem('cqc.glretry'); } catch (e) { /* none */ } return r; } catch (e) { console.warn('[start] WebGL context refused with', o, e); } }
   let n = 0; try { n = +(sessionStorage.getItem('cqc.glretry') || 0); } catch (e) { /* none */ }
   if (n < 10) {
-    try { sessionStorage.setItem('cqc.glretry', String(n + 1)); } catch (e) { /* none */ }
+    try { sessionStorage.setItem('cqc.glretry', String(n + 1)); if (window.CQC_DF && window.CQC_DF.dev) sessionStorage.setItem('cqc.devpick', window.CQC_DF.dev); } catch (e) { /* none */ }   // 2.90: the reload keeps the device pick
     setTimeout(() => location.reload(), 4000);
     throw new Error(`Waiting for the graphics, trying again in 4 s (${n + 1} of 10)…`);
   }
   try { sessionStorage.removeItem('cqc.glretry'); } catch (e) { /* none */ }
-  throw new Error('The browser refused 3D graphics (after a graphics crash it blocks a site for a while). Restart the Xbox (Settings, General, Power options, Restart now) and open the page again.');
+  throw new Error(LITE.xbox ? 'The browser refused 3D graphics (after a graphics crash it blocks a site for a while). Restart the Xbox (Settings, General, Power options, Restart now) and open the page again.'
+    : 'The browser refused 3D graphics (after a graphics crash it blocks a site for a while). Close other tabs, quit the browser completely, open it again and reload this page. Check that hardware acceleration is on.');
 })();
 const XBDIAG = window.CQCXbox.diagnostics;   // the optional overlay (Ctrl+Shift+D, ?xboxdiag, both stick clicks 1 s)
 renderer.debug.checkShaderErrors = /[?&](dev|shadercheck)\b/.test(location.search) && !/[?&]noshadercheck\b/.test(location.search);   // PERF: the error check reads every program's info logs after linking, a sync wait per new shader (hitches mid-fight); on with ?dev
@@ -11293,7 +11302,7 @@ function portalCullEnd() { const L = PCULL.hid; for (let i = 0; i < PCULL.nh; i+
  *  draw only (put back right after), so everything that measures a mesh (fits, contact clouds, bounds, mirrors,
  *  scope pictures) and every shadow map redraw always sees the full geometry. Single-material meshes only.
  * ------------------------------------------------------------------------- */
-const PLOD = { t0: 0, sel: [], sn: 0, n: 0, geo: [], f: 0, on: !/[?&]proplod=off\b/.test(QS), px: +((QS.match(/[?&]lodpx=([0-9.]+)/) || [])[1] || 1), list: [], c: new THREE.Vector3(), p: new THREE.Vector3(), sc: new THREE.Vector3(), box: new THREE.Box3(),
+const PLOD = { t0: 0, sel: [], sn: 0, n: 0, geo: [], f: 0, on: !/[?&]proplod=off\b/.test(QS) && !(LOWMEM.on && !/[?&]proplod=on\b/.test(QS)), px: +((QS.match(/[?&]lodpx=([0-9.]+)/) || [])[1] || 1), list: [], c: new THREE.Vector3(), p: new THREE.Vector3(), sc: new THREE.Vector3(), box: new THREE.Box3(),
   stat: { frames: 0, swaps: 0, trisSaved: 0 } };
 // Prop LOD geometry: meshopt's attribute-aware simplifier (normals and UVs count toward the error, so shading and
 // texturing stay put, not only the outline), two levels (~50 % / ~25 % of the triangles) under an error cap; each level
@@ -57924,8 +57933,8 @@ async function titlePreload() {
     } catch (e) { /* the first frame does it */ }
     mark('rooms');
     tpreProbe();                                                   // the room's own reflections (step 37): their programs compile below, not in the first seconds
-    await tpreStudios();                                           // the class picker's / workshop build view's studio scenes
-    const partsOut = tpreParts();                                  // 2.86: launchers, rounds, bayonets, the foregrip light, the AKM stock, every drum: built and compiled now, not at a purchase / fit
+    if (!LOWMEM.on) await tpreStudios();                           // the class picker's / workshop build view's studio scenes
+    const partsOut = LOWMEM.on ? () => {} : tpreParts();            // 2.90: low memory: made when bought / fitted                                  // 2.86: launchers, rounds, bayonets, the foregrip light, the AKM stock, every drum: built and compiled now, not at a purchase / fit
     await tpreFinal();                                             // what was made after the load (bench parts, outfits, ...) in both outputs + the post chain's own shaders
     partsOut();
     mark('final');
@@ -65285,7 +65294,9 @@ function railCloud(g) {
     const n = Math.min(24, Math.max(1, Math.ceil(L / 0.003)));
     for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const u = i / n, v = j / n; add(ax + (bx - ax) * u + (cx - ax) * v, ay + (by - ay) * u + (cy - ay) * v, az + (bz - az) * u + (cz - az) * v); }
   }, meshes);
-  if (RAIL.cloud.size >= 32) RAIL.cloud.delete(RAIL.cloud.keys().next().value);
+  for (const [k, a] of C) C.set(k, new Float32Array(a));            // 2.90: packed (the plain arrays held ~100 MB on a phone)
+  const cap = LOWMEM.on ? 4 : 12;                                     // 2.90: was 32 kept
+  while (RAIL.cloud.size >= cap) RAIL.cloud.delete(RAIL.cloud.keys().next().value);
   RAIL.cloud.set(key, C);
   return C;
 }
@@ -70572,6 +70583,7 @@ function clTermPage(W) {
 // First run on this save: once the safe room's locker guns are there (up to 25 s); never in multiplayer.
 function clFirst(t0 = performance.now()) {
   if (!CL.on || !WORKSHOP.on || CL.seen || CL.open) return;
+  if (LOWMEM.on) return;                                              // 2.90: low memory: not opened by itself (it builds every class's gun); M menu opens it
   if (typeof NET !== 'undefined' && NET.st !== 'off') return;
   const ready = stream.current && stream.current.kind === 'safe' && props.some((q) => q.item && q.item.kind === 'gun' && q.item.type === 'm4a1s');
   if (!ready) { if (performance.now() - t0 < 25000) setTimeout(() => clFirst(t0), 700); return; }
