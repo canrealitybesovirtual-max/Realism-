@@ -1674,7 +1674,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.00</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.01</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2178,7 +2178,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.00</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.01</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10719,12 +10719,25 @@ function activateRoom(room) {
   rebuildWalk();
 }
 
+// 3.01 (memory review): a drawn geometry is only freed by dispose() (three keeps its buffers and VAO until then)
+function memFree(q) {
+  try {
+    const b = q && q.root && q.root.userData.brass;                  // a drum's round-count window (its own geometry per magazine)
+    if (b && b.geometry) { DISPOSE_Q.push(b.geometry); q.root.userData.brass = null; }
+    const it = q && q.item;
+    if (it && it.kind === 'gun' && it.atts && it.atts.length) {      // parts frozen on it: their bodies out of Rapier, their bench entries gone
+      for (const a of it.atts) if (a && a.body && !a.removing) { try { world.removeRigidBody(a.body); } catch (e) { /* gone */ } a.removing = true; a.inWorld = false; }
+      if (WB && WB.atts) WB.atts = WB.atts.filter((a) => !(a && a.item && a.item.gun === it));
+    }
+  } catch (e) { /* not fatal */ }
+}
 function removeProp(p) {
   p.removing = true;
   if (p.npfW && npfUnwalk(p)) rebuildWalk();                          // review fix: a frozen prop's walk box (multiplayer) goes with it
   for (const hh of [...p.holders]) release(hh, new THREE.Vector3());
+  memFree(p);                                                        // 3.01: drum window brass, parts frozen on a removed gun
   if (p.item && p.item.kind === 'gun') {
-    if (p.item.mag) { world.removeRigidBody(p.item.mag.body); p.item.mag = null; }
+    if (p.item.mag) { memFree(p.item.mag); world.removeRigidBody(p.item.mag.body); p.item.mag = null; }
     p.item.slot = null;
     removeGunProbe(p.item);            // step 8.1
   }
@@ -24260,7 +24273,7 @@ function updateGunProbe(g, on, pos, quat) {
     pr.on = false;
   }
 }
-function removeGunProbe(g) { if (g && g.probe) { world.removeRigidBody(g.probe.body); g.probe = null; } }
+function removeGunProbe(g) { if (g && g.probe) { CL_skip.delete(g.probe.col.handle); for (const c of g.probe.ex || []) CL_skip.delete(c.handle); world.removeRigidBody(g.probe.body); g.probe = null; } }   // 3.01: its handles leave the skip set
 
 function gunOf(hand) { const p = hand && hand.prop; return p && p.item && p.item.kind === 'gun' && p.item.primary === hand ? p.item : null; }
 
@@ -28403,7 +28416,7 @@ function wbKit() {
   };
   const BY = -0.025;                                                    // the device's axis, under the clamp
   // weapon light (X300 class): 25 mm body, cooling fins, crenellated bezel, a reflector behind the lens, paddles at the tail
-  const light = () => {
+  const lightB = () => {
     const g = new THREE.Group();
     const body = [...mount(-0.032, 0.046),
       placed(new THREE.CylinderGeometry(0.0125, 0.0125, 0.06, 28), 0, BY, -0.036, Math.PI / 2),
@@ -28424,7 +28437,7 @@ function wbKit() {
   // laser module (DBAL class): a chamfered housing, the laser and an illuminator window in front,
   // windage / elevation turrets on the right, battery cap at the back, the pressure pad on the left
   const LY = -0.0245;
-  const laser = () => {
+  const laserB = () => {
     const g = new THREE.Group();
     const b = [...mount(-0.012, 0.044), placed(rbox(0.034, 0.024, 0.064, 0.0035), 0, LY, -0.012),
       placed(new THREE.CylinderGeometry(0.0075, 0.0075, 0.012, 20), 0, LY, 0.025, Math.PI / 2),
@@ -28440,7 +28453,7 @@ function wbKit() {
   };
   // Step 78: suppressor (direct-thread): a threaded collar at the muzzle, the tube with a knurled grip band,
   // a flash-hider end cap with its bore. Origin = the rear face on the muzzle, body along -z.
-  const sup = (big) => {
+  const supB = (big) => {
     const R = big ? 0.0178 : 0.0155, L = big ? 0.165 : 0.14, g = new THREE.Group();
     const a = [placed(new THREE.CylinderGeometry(0.0105, 0.0105, 0.012, 20), 0, 0, -0.006, Math.PI / 2),
       placed(new THREE.CylinderGeometry(R * 0.82, 0.0105, 0.008, 28), 0, 0, -0.016, Math.PI / 2),
@@ -28451,6 +28464,14 @@ function wbKit() {
     g.add(mesh(placed(new THREE.CircleGeometry(R * 0.32, 16), 0, 0, -L - 0.0002, 0, Math.PI, 0), glassDark));
     return { g, L, R };
   };
+  // 3.01 (memory review): each is built once; every part is a clone (shared geometry and materials, its own meshes for
+  // the lens / lamp swaps). They were built again for every bench / store / drop part and never freed (~1 MB a light,
+  // ~5 MB a safe-room rebuild). ?wbtpl=off = built each time.
+  const WB_TPL = !/[?&]wbtpl=off\b/.test(QS), tplL = WB_TPL ? lightB() : null, tplZ = WB_TPL ? laserB() : null, tplS = WB_TPL ? { true: supB(true), false: supB(false) } : null;
+  const wbCl = (T, keys) => { const g = T.g.clone(), o = { g }; for (const k of keys) o[k] = g.children[T.g.children.indexOf(T[k])]; return o; };
+  const light = () => (WB_TPL ? wbCl(tplL, ['lens', 'lamp']) : lightB());
+  const laser = () => (WB_TPL ? wbCl(tplZ, ['lamp']) : laserB());
+  const sup = (big) => { if (!WB_TPL) return supB(big); const T = tplS[!!big], o = wbCl(T, []); o.L = T.L; o.R = T.R; return o; };
   // the rack: base, back board, five pegs. Origin = the middle of its box.
   const rack = new THREE.Group();
   crateRand = 5151;
@@ -28553,7 +28574,7 @@ function wbSpawn(room) {
     const s = K.sign.clone(); s.position.set(WB.benchX + 0.2, 1.45, 2.985); s.rotation.y = Math.PI; room.group.add(s);
     // bench fix: a matte mid-grey work mat over both bench tops (dark parts stand out on it; the light grey trays sit on it)
     if (!WB.matMat) WB.matMat = new THREE.MeshStandardMaterial({ color: 0x2e3133, roughness: 0.94, metalness: 0, normalMap: matStippleTex(), normalScale: new THREE.Vector2(0.5, 0.5) });   // 2.35: darker charcoal rubber (was mid grey 0x5c5f63)   // VR fix: no polygon offset (its slope term pushed the mat behind the vinyl top at grazing angles: dark patches through it); the trays pull forward instead
-    for (const bx of [WB.benchX, 1.3]) { const mm = mesh(rbox(1.585, 0.0052, 0.585, 0.0012), WB.matMat, false, true); mm.position.set(bx, 0.9021, 2.67); room.group.add(mm); }   // flicker fix: top 0.9047 (0.3 mm under the trays' floors at 0.905), bottom 0.8995 so the bench's vinyl top (0.904) is inside it
+    for (const bx of [WB.benchX, 1.3]) { const mm = mesh(rbox(1.585, 0.0052, 0.585, 0.0012), WB.matMat, false, true); mm.position.set(bx, 0.9021, 2.67); room.group.add(mm); room.ownGeo.push(mm.geometry); }   // flicker fix: top 0.9047 (0.3 mm under the trays' floors at 0.905), bottom 0.8995 so the bench's vinyl top (0.904) is inside it
   }
   // step 88: the VISE button (one per safe room)
   if (!room.wbBtn) {
@@ -38079,7 +38100,7 @@ function rfOnKill(e) {
     due += rnd2(C.pair[0], C.pair[1]);
   }
   R.n += n; R.next = now + rnd2(C.cool[0], C.cool[1]); RF.stat.hit++;
-  RF.log.push({ t: +now.toFixed(1), kills, p: +p.toFixed(2), n, how });
+  RF.log.push({ t: +now.toFixed(1), kills, p: +p.toFixed(2), n, how }); if (RF.log.length > 200) RF.log.shift();
 }
 // Every frame (enemiesUpdate): bring in what is due in the room you are in.
 function rfTick(dt, now) {
@@ -38206,7 +38227,7 @@ function rfSpawn(room, plan, i, now) {
   enemyPose(e, 0.016, now);
   RF.stat.men++; RF.stat[how]++; RF.stat[D.which]++;
   RF.stat.spawnMs = Math.max(RF.stat.spawnMs, performance.now() - t0);
-  RF.log.push({ t: +now.toFixed(1), spawn: i, how, which: D.which, k, ms: +(performance.now() - t0).toFixed(1), msSpawn: +(t2 - t1).toFixed(1) });
+  RF.log.push({ t: +now.toFixed(1), spawn: i, how, which: D.which, k, ms: +(performance.now() - t0).toFixed(1), msSpawn: +(t2 - t1).toFixed(1) }); if (RF.log.length > 200) RF.log.shift();
   // A teammate still alive calls it in.
   for (const m of room.enemies || []) if (m !== e && !m.dead && !m.surr) { aiRadio(m, 'moving'); break; }
   return true;
