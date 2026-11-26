@@ -3939,7 +3939,7 @@ const CONFIG = {
     flashEvery: 4,                // the weapon light's shadow map: every 4th frame
     xrScale: 0.85,                // headset: framebuffer scale cap for the next session (was 0.65)
     contactCap: 12,
-    solverIterations: 2,
+    solverIterations: 4,          // C2: as Sharp (2 let stacks creep and ragdolls / doors behave differently on Max FPS)
     hideBody: false               // step 25.4: your body stays on in extreme (true = step 13 hands and cuffs only)
   },
   // --- STEP 24: kicks, real jumps, metal reflections ---
@@ -5036,21 +5036,28 @@ function applyMacro(material, macroTex, key) {
  *  Built once at load, same program for every room, no per-frame work at all.
  * ------------------------------------------------------------------------- */
 const FLOOR_WEAR = { on: !!(CONFIG.floorWear && CONFIG.floorWear.on) && !/[?&]wear=off\b/.test(QS), tex: null };
-function floorWearShade(u, v, o) {
+// C2 (device parity): the water field (room.wear93 + FLOOR_WEAR.cpu: a hot can quenches in a puddle) on every device; ?wear=off
+// (Lite, Xbox) only leaves the floor's look out (no texture, attributes or shader layer).
+FLOOR_WEAR.cpuOn = !!(CONFIG.floorWear && CONFIG.floorWear.on);
+function floorWearWet(u, v, o) {                                   // the two channels wearWetAt reads (R water field, G detail)
   o.r = clamp((fbm(u, v, 5, 5, 4, 931) - 0.5) * 1.8 + 0.5);
   o.g = fbm(u, v, 32, 32, 3, 937);
+}
+function floorWearShade(u, v, o) {
+  floorWearWet(u, v, o);
   o.b = fbm(u, v, 24, 24, 3, 941);
   o.a = fbm(u, v, 12, 12, 3, 947);
 }
 // Per-room attributes on a room's own floor plane (built in the room's frame: x, -y after the -90 deg turn).
 function floorWearAttr(geo, room) {
-  if (!FLOOR_WEAR.on) return geo;
+  if (!FLOOR_WEAR.cpuOn) return geo;
   const C = CONFIG.floorWear, R = mulberry32((roomSeed(room.slot) ^ 0x93F1A7) >>> 0);
   const type = room.kind === 'safe' ? 'safe' : (room.plan && room.plan.type) || '';
   const share = C.wetShare[type] !== undefined ? C.wetShare[type] : 0.4;
   const wet = R() < share ? 0.2 + 0.8 * R() : 0;
   const lr = R(), leak = type === 'safe' ? 0 : lr < C.leak * (wet > 0 ? 1 : 0.33) ? 2 : lr < 0.7 ? 1 : 0;   // 2 puddle, 1 damp, 0 dried ring
   const seed = 2 + R(), hw = room.w / 2, hd = room.d / 2, ex = room.exitX, en = room.entryX === null || room.entryX === undefined ? ex : room.entryX;
+  if (!FLOOR_WEAR.on) { room.wear93 = { wet, leak, hw, hd, s1: seed - 2, s2: ((seed - 2) * 7.31) % 1 }; return geo; }   // C2: the water field only (as below)
   const p = geo.attributes.position, n = p.count, a = new Float32Array(n * 4), b = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) {
     const j = i * 4;
@@ -6556,6 +6563,7 @@ async function buildKit() {
   };
   if (FLOOR_WEAR.on) FLOOR_WEAR.tex = generateMacro(Math.min(CONFIG.floorWear.size, S.macro), floorWearShade);   // step 93
   if (FLOOR_WEAR.tex) { FLOOR_WEAR.cpu = FLOOR_WEAR.tex.image.data; FLOOR_WEAR.n = FLOOR_WEAR.tex.image.width; }   // step 94: the CPU copy wearWetAt reads
+  else if (FLOOR_WEAR.cpuOn) { const t = generateMacro(Math.min(CONFIG.floorWear.size, S.macro), floorWearWet); FLOOR_WEAR.cpu = t.image.data; FLOOR_WEAR.n = t.image.width; t.dispose(); }   // C2: ?wear=off: the same field on the CPU, never uploaded
   if (WALL_WEAR.on) WALL_WEAR.tex = generateMacro(Math.min(CONFIG.wallWear.size, S.macro), wallWearShade);   // step 95
   if (WALL_WEAR.tex) { WALL_WEAR.tex.wrapS = WALL_WEAR.tex.wrapT = THREE.RepeatWrapping; WALL_WEAR.tex.needsUpdate = true; }   // tiled (the fbm periods are whole)
   if (PROP_WEAR.on) {                                                // step 97
@@ -13294,7 +13302,7 @@ function applyBoost() {
     if (e.gun && e.gun.root) e.gun.root.traverse((o) => { if (o.isMesh) o.castShadow = false; });
   }
   const H = P10.haze;
-  if (H) { H.geo.setDrawRange(0, ex ? 0 : on ? Math.max(8, Math.ceil(H.n * B.hazeShare)) : Infinity); /* extreme: no haze at all */ H.mat.uniforms.uMaxPx.value = on ? B.hazeMaxPx : CONFIG.polish.haze.maxPx; }
+  if (H) { H.lim = ex ? 0 : on ? Math.max(8, Math.ceil(H.n * B.hazeShare)) : H.n; H.geo.setDrawRange(0, Infinity); /* extreme: no haze at all (C2: but a smoke grenade's cloud, hazeEmit) */ H.mat.uniforms.uMaxPx.value = on ? B.hazeMaxPx : CONFIG.polish.haze.maxPx; }
   if (P10.contact) P10.contact.cap = on ? B.contactCap : CONFIG.polish.contact.cap;
   const ip = world && world.integrationParameters;
   if (ip && 'numSolverIterations' in ip) ip.numSolverIterations = on ? B.solverIterations : CONFIG.physics.solverIterations;
@@ -18588,12 +18596,12 @@ function pushAfter(dt) {
 function stepPhysics(dt) {
   if (!world || dt <= 0) return;
   const P = CONFIG.physics, now = performance.now() / 1000;
-  dt = Math.min(dt, 1 / 30);
+  dt = Math.min(dt, 0.1);                                       // C2: as the game clock (was 1/30: under 30 fps the world ran slow while fuses and men ran real time)
   updatePlayerBody();
   updateHandBodies();
   driveHeld(dt);
   updateDoorsPre(now);
-  const steps = dt > 1 / 55 ? 2 : 1;                            // 72/90 Hz headsets: one step per frame
+  const steps = dt > 1 / 30 ? Math.min(3, Math.ceil(dt * 30 - 1e-6)) : dt > 1 / 55 ? 2 : 1;   // 72/90 Hz headsets: one step per frame; C2: under 30 fps up to 3 of at most 1/30 s
   world.timestep = (Number.isFinite(dt) && dt > 0) ? dt / steps : 1 / 72;   // 2.79: a NaN timestep panics Rapier's step
   const pushN = PUSH.on ? pushBefore() : 0;
   for (let i = 0; i < steps; i++) world.step();
@@ -22086,7 +22094,7 @@ const NG_SP = [0, 0.7], NG_SPX = { sp: NG_SP };                     // co-op: a 
 // Before the fragments fly (they may kill him): who is near, and the wounds facing it. Map man -> { r, severe, dir, hit } or null.
 function nadeGoreScan(P) {
   const G = CONFIG.polish.nade.gore, K = g90K();
-  if (!G || !G.on || !K) return null;
+  if (!G || !G.on) return null;                                      // C2: the map (who is near, severe) is made at every gore level: it decides killed vs left down alive; K = 0 only skips the wounds
   let out = null;
   for (const e of ENEMY.list) {
     if ((e.dead && !e.downed) || !e.room.active || !e.B || e.net || e.puppet) continue;   // coop fix: a copy's fragment wounds come from the host ('ex'), not a second random set here
@@ -22094,8 +22102,7 @@ function nadeGoreScan(P) {
     const r = _ng.c.distanceTo(P);
     if (r > G.r || !clearLine(P, _ng.c, 0.1)) continue;
     const H = { r, severe: r < G.severe, dir: new THREE.Vector3().subVectors(_ng.c, P).normalize(), hit: null };
-    nadeFragWounds(e, P, H, G, K);
-    if (H.severe) nadeTear(e, P, G, K);
+    if (K) { nadeFragWounds(e, P, H, G, K); if (H.severe) nadeTear(e, P, G, K); }
     (out || (out = new Map())).set(e, H);
   }
   return out;
@@ -22156,7 +22163,7 @@ function nadeTear(e, P, G, K) {
 }
 // After the blast has done its work (deaths, the ragdolls, the shove).
 function nadeGoreAfter(hurt) {
-  if (!hurt) return;
+  if (!hurt || !g90K()) return;                                      // C2: gore mild / off: the map ruled the blast, no after-effects (or 'eb') as before
   netEnBlastTx(hurt);                                                // co-op host: the same after-effects on the joiner's copies ('eb')
   const G = CONFIG.polish.nade.gore, S = CONFIG.polish.nade.smoke, K = g90K();
   NG_MIST.force = !CONFIG.polish.haze.on && IS_HEADSET && !!S && S.headset > 0;
@@ -22268,8 +22275,10 @@ function nadesUpdate(dt, now) {
  * ========================================================================== */
 const SMK_C = { burn: 40, fill: 10, linger: 60, vis: 2.5, beta: 1.3, see: 0.3, rate: 4.2, rateXR: 2, max: 4, thrust: 0.6 };
 const SMK = { list: [], buf: null, fogD: 0, v: new THREE.Vector3(), w: new THREE.Vector3(), d: new THREE.Vector3(), q: new THREE.Quaternion(),
-  o: { n: 1, c: [0.74, 0.74, 0.72], a: 0.6, sp: [0.9, 2.2], life: [22, 34], size: [0.22, 0.4], grow: 0.17, drag: 1.2, buoy: 0.07, force: false, cloud: true },
-  oXR: { n: 1, c: [0.74, 0.74, 0.72], a: 0.66, sp: [0.9, 2.2], life: [22, 34], size: [0.33, 0.6], grow: 0.2, drag: 1.2, buoy: 0.07, force: true, cloud: true } };
+  o: { n: 1, c: [0.74, 0.74, 0.72], a: 0.6, sp: [0.9, 2.2], life: [22, 34], size: [0.22, 0.4], grow: 0.17, drag: 1.2, buoy: 0.07, force: false, cloud: true, smk: true },
+  oXR: { n: 1, c: [0.74, 0.74, 0.72], a: 0.66, sp: [0.9, 2.2], life: [22, 34], size: [0.33, 0.6], grow: 0.2, drag: 1.2, buoy: 0.07, force: true, cloud: true, smk: true } };
+// C2: the cloud in its own slots (Sharp, Max FPS, Haze off): the headset's fewer, bigger puffs, so it stays full
+const smkSlim = () => !!P10.haze && (P10.haze.lim < P10.haze.n || !CONFIG.polish.haze.on);
 function smokeIgnite(p) {
   const it = p.item; if (!it || it.lit) return;
   it.lit = true; it.gone = true;                                    // gone: no second ignition, no 'nade' resend, the men don't flee it
@@ -22311,7 +22320,7 @@ function smokePuff(c, live) {
   if (live) { SMK.v.set(0, 0.06, 0).applyMatrix4(p.root.matrixWorld); p.root.getWorldQuaternion(SMK.q); SMK.d.set(0, 1, 0).applyQuaternion(SMK.q); }
   else { SMK.v.set(rWX(r, c.lx), r.origin.y + c.ly + 0.06, rWZ(r, c.lz)); SMK.d.set(0, 1, 0); }
   SMK.d.x += (Math.random() - 0.5) * 0.7; SMK.d.y += (Math.random() - 0.5) * 0.5 + 0.15; SMK.d.z += (Math.random() - 0.5) * 0.7; SMK.d.normalize();
-  hazeEmit(SMK.v, SMK.d, IS_HEADSET && !CONFIG.polish.haze.on ? SMK.oXR : SMK.o);
+  hazeEmit(SMK.v, SMK.d, (IS_HEADSET && !CONFIG.polish.haze.on) || smkSlim() ? SMK.oXR : SMK.o);
 }
 function smokeHiss(c) {
   const A = audio; if (!A || !A.ctx || !A.out) return;
@@ -22344,7 +22353,7 @@ function smokeTick(dt) {
     c.fill = clamp(c.t / (SMK_C.fill * 1.3));
     c.k = smoothstep(0, 1.5, c.t) * (burning ? 1 : Math.pow(clamp(1 - (c.t - SMK_C.burn) / SMK_C.linger), 1.5));
     if (burning) {
-      c.emit += dt * (IS_HEADSET ? SMK_C.rateXR : SMK_C.rate) * (c.t < 4 ? 1.7 : 1);
+      c.emit += dt * (IS_HEADSET || smkSlim() ? SMK_C.rateXR : SMK_C.rate) * (c.t < 4 ? 1.7 : 1);
       while (c.emit >= 1) { c.emit -= 1; smokePuff(c, live); }
       if (live && !p.holders.length && p.body) {                    // the jet: a push away from the holes and a wobble, so it rolls and turns a little
         p.root.getWorldQuaternion(SMK.q); SMK.d.set(0, -1, 0).applyQuaternion(SMK.q).multiplyScalar(SMK_C.thrust * dt);
@@ -25211,6 +25220,7 @@ function fireGun(g, now) {
     if (!chamberFromMag(g) && locksOpen(g.def) && g.mag && g.mag.item.rounds === 0) g.slideLocked = true;   // polish 3: an M4 locks open too, an AKM does not
     if (MECH_HAP.on && CONFIG.polish.haptics && CONFIG.polish.haptics.cycle && g.primary && g.primary.ctrl && !((d.auto || g.sw) && g.mode === 'auto')) { g.batAt = now + 0.055; g.batK = g.slideLocked ? 0.12 : 0.3; }   // step 87: back in battery after the 45 ms shot pulse; locked open = no slam, just the stop
   }
+  if (d.manual && d.action !== 'pump' && deskHeld(g) && !(VM.vis && VM.gun === g && VM.cur)) g.dBoltT = DESK_BOLT;   // C2: no arms view (phones, Xbox, ?vm=off): the bolt is worked as with it (vmShot)
   panel.dirty = true;
 }
 
@@ -25223,6 +25233,10 @@ function surfaceOfProp(p) {
 // tube (its pool spot / area light go dark, the failing-tube flicker leaves it), the room's fill falls toward fixtures.amb.
 // Near misses, housing hits and grenades make the live tubes stutter (fixJolt) and shake dust out of the fittings.
 const FIX_ON = !/[?&]fixtures=off\b/.test(QS) && CONFIG.polish.fixtures.on;
+// C2 (device parity): a tube shot out goes dark on every device (its pool light off, the room's fill and the stealth light
+// with it, the stutter of a near miss: gameplay); ?fixtures=off (Xbox profiles) only drops the extras (shards, sparks, powder,
+// arc, glass, pop, dust).
+const FIX_GP = CONFIG.polish.fixtures.on;
 const FIXJ = { amb: 1, sfxAt: 0, room: null }, _fxP = new THREE.Vector3(), _fxQ = new THREE.Vector3(), _fxDN = new THREE.Vector3(0, -1, 0), FIX_ARC = [0.7, 0.82, 1];
 const FIX_FLAKE = { c: [0.55, 0.54, 0.5], a: 0.5, sp: [0.05, 0.3], life: [1.2, 2.4], size: [0.003, 0.007], grow: 0, drag: 4, grav: 1.2 };   // sifts, never reaches the floor
 const FIX_PUFF = { n: 6, c: [0.9, 0.9, 0.88], a: 0.3, sp: [0.1, 0.5], life: [2, 4], size: [0.04, 0.08], grow: 0.25, drag: 2.4, buoy: -0.01 };   // phosphor powder
@@ -25335,7 +25349,7 @@ function bulletHit(hit, dir, d, k = 1) {      // k: energy left after soft cover
     return;
   }
   if (info) {
-    if (FIX_ON && _hn.y < -0.7 && !(info.room && info.room.apt) && fixtureShot(info.room, _fp, dir)) return;   // step 87: a round into a troffer
+    if (FIX_GP && _hn.y < -0.7 && !(info.room && info.room.apt) && fixtureShot(info.room, _fp, dir)) return;   // step 87: a round into a troffer
     if ((SPLASH.on || SPLASH.yardOn && info.room && info.room.yard) && CONFIG.splash.bullets && info.kind === 'concrete' && _hn.y > 0.7 && splashShot(info.room, _fp)) return;   // step 94: into standing water (the yard's puddles too)
     if (!hsSnap(_fp, _hn)) { impactFx(info.kind, _fp, _hn); return; }   // HOLE SNAP: nothing drawn here (a collider's margin): no hole
     _fp.copy(HSN.p); _hn.copy(HSN.n);
@@ -25361,10 +25375,10 @@ function fixtureShot(room, P, dir) {
     }
     if (dx < 0.31 && dz < 0.61) {                                  // the housing rim
       addRoomHole(room, 'metal', _fxP, _fxDN, true); impactFx('metal', _fxP, _fxDN);
-      fixJolt(room, tr, F.jolt[0]); fixDust(room, tr, 2);
+      fixJolt(room, tr, F.jolt[0]); if (FIX_ON) fixDust(room, tr, 2);
       return true;
     }
-    if (dx < 0.31 + F.nearR && dz < 0.61 + F.nearR) { fixJolt(room, tr, F.jolt[0] * 0.7); fixDust(room, tr, 1); }   // near miss: the plaster still takes the hole
+    if (dx < 0.31 + F.nearR && dz < 0.61 + F.nearR) { fixJolt(room, tr, F.jolt[0] * 0.7); if (FIX_ON) fixDust(room, tr, 1); }   // near miss: the plaster still takes the hole
   }
   return false;
 }
@@ -25374,7 +25388,10 @@ function fixtureKill(room, i, tr) {
   if (flicker.fixture && flicker.fixture.diffMat === tr.diffMat) flicker.fixture = null;   // before pool.key: assignLights relights the old flicker tube
   tr.diffMat.emissiveIntensity = 0;
   addRoomHole(room, 'metal', _fxP, _fxDN, true);
-  impactFx('metal', _fxP, _fxDN); impactFx('glass', _fxP, _fxDN);   // metal first: impactSound's 0.035 s gate lets one voice through
+  impactFx('metal', _fxP, _fxDN);
+  if (room === stream.current || room === pool.portalRoom) pool.key = '';
+  if (!FIX_ON) return;                                             // C2: ?fixtures=off: the tube is dead all the same, no extras
+  impactFx('glass', _fxP, _fxDN);                                  // metal first: impactSound's 0.035 s gate lets one voice through
   hazeEmit(_fxP, _fxDN, FIX_PUFF);
   fixShards(_fxP, 6, FIX_SHARD);
   glassFloor(room, _fxP, 1.3);                                     // step 92: the diffuser lies on the floor below
@@ -25386,7 +25403,6 @@ function fixtureKill(room, i, tr) {
     P10.pending.push({ at: P10.time + 0.06, fn: () => fixArc(at) });
     if (Math.random() < 0.5) P10.pending.push({ at: P10.time + 0.18, fn: () => fixArc(at) });   // it sputters once more
   }
-  if (room === stream.current || room === pool.portalRoom) pool.key = '';
 }
 function fixArc(at) { if (pool.muzzleT <= 0) blastLight(at, FIX_ARC, 8, 0.035, pool.muzzle.distance); }   // never cuts a muzzle flash; keeps its reach
 // Into the step 5 impact pool, then marked to bounce on the floor (like sparks).
@@ -25416,7 +25432,7 @@ function fixJolt(room, tr, dur) {
 // After updateFlicker: absolute writes (x the flicker when it is that tube). FIXJ.amb = share of the pool light still lit.
 function fixJoltTick() {
   FIXJ.amb = 1;
-  if (!FIX_ON) return;
+  if (!FIX_GP) return;                                             // C2: dead and stuttering tubes on every device
   const cur = stream.current, L = CONFIG.light;
   if (FIXJ.room && FIXJ.room !== cur) for (const tr of FIXJ.room.troffers || []) if (tr.jt) {   // left mid-stutter: put it back
     tr.jt = 0; if (!tr.out) tr.diffMat.emissiveIntensity = nightDark(FIXJ.room) ? 0 : L.panelEmissive;
@@ -25439,20 +25455,20 @@ function fixJoltTick() {
 }
 // Share of a room's two pool-lit tubes still alive (nightUpdate's fill, the body cam's gain).
 function fixShare(r) {
-  if (!FIX_ON || !r || !r.troffers || (r.kind === 'safe' && !CONFIG.polish.fixtures.safe)) return 1;
+  if (!FIX_GP || !r || !r.troffers || (r.kind === 'safe' && !CONFIG.polish.fixtures.safe)) return 1;
   return ((r.troffers[0] && r.troffers[0].out ? 0 : 1) + (r.troffers[1] && r.troffers[1].out ? 0 : 1)) / 2;
 }
 // A grenade in the room you are in: tubes near it stutter (s: 1 frag, 0.6 bang), every fitting in reach sheds dust.
 function fixturesBlast(P, s) {
   const F = CONFIG.polish.fixtures, cur = stream.current;
-  if (!FIX_ON || !cur || !cur.troffers || (cur.kind === 'safe' && !F.safe) || !insideRoom(cur, P.x, P.z, 0, P.y)) return;
+  if (!FIX_GP || !cur || !cur.troffers || (cur.kind === 'safe' && !F.safe) || !insideRoom(cur, P.x, P.z, 0, P.y)) return;
   for (const tr of cur.troffers) {
     _fxP.set(rWX(cur, tr.x), cur.origin.y + (tr.y !== undefined ? tr.y : cur.h) - 0.04, rWZ(cur, tr.z));
     const r = _fxP.distanceTo(P);
     if (r > F.blastR) continue;
     const k = s * (1 - r / F.blastR);
     fixJolt(cur, tr, mix(F.jolt[0], F.jolt[1], k));
-    fixDust(cur, tr, 1 + Math.round(5 * k));
+    if (FIX_ON) fixDust(cur, tr, 1 + Math.round(5 * k));
   }
 }
 // weaponsRoomActivated: tubes shot out last visit stay dead (nightApplyRoom runs after and keeps them dark).
@@ -26808,6 +26824,7 @@ const SEL_ANGLES = { safe: 0, semi: -0.6, auto: -1.15 };
 function updateGun(g, dt, now) {
   const p = g.prop, d = g.def, root = p.root;
   runTask(g, dt);
+  if (g.dBoltT > 0 && (g.dBoltT -= dt) <= 0) deskBoltCycle(g);   // C2: the computer's bolt after a shot, also without the arms view
   gunPhysTick(g);                                    // step 26: magazine parts follow the magazine
   let held = false;
   if (g.primary) {
@@ -26969,19 +26986,22 @@ function gunWisp(g, dt) {
 // past touch lets go (sting; "Hot!" on the computer); past glowAt it burns you (damage, your own grunt). No jams anywhere.
 // Only hot things are ticked (HEAT.list); nothing allocated per frame.
 const HEAT_CFG = CONFIG.polish.canHeat || {};
-const HEAT = { on: HEAT_CFG.on !== false && !/[?&]canheat=off\b/.test(QS), amb: 20, cold: 1.5,
+// C2 (device parity): temperatures, refused grabs, burns and quenching run on every device (gameplay); ?canheat=off (Xbox
+// profiles) only drops the glow, its light, shimmer, steam and sounds (fx false).
+const HEAT_FX = !/[?&]canheat=off\b/.test(QS);
+const HEAT = { on: HEAT_CFG.on !== false, fx: HEAT_FX, amb: 20, cold: 1.5,
   E: { pistol: 460, g17: 460, fn509: 460, smg: 520, ppk: 250, m1911: 540, rifle: 2200, m4a1s: 2200, akm: 2500, akmn: 2500, awp: 5200, shotgun: 1800 },   // J of gas heat per round
   bore: 0.4, Cb: { pistol: 80, long: 420, awp: 900, shotgun: 650 }, tauB: 260,          // barrel: x E, J/K (pistol class / the rest), cooling s
   hand: { k: 0.55, tau: 45 },                                                             // the handguard toward k x the barrel's rise
   take: { sup: 0.62, comp: 0.25, ext: 0.12 },                                             // share of the gas heat reaching a device that it keeps
   can: { rifle: { C: 260, tau: 140 }, pcan: { C: 150, tau: 110 }, md3: { C: 150, tau: 110 }, sb100: { C: 120, tau: 95 } },   // J/K, cooling s
-  matAt: 380, glowAt: 450, gain: 3 * (HEAT_CFG.glow ?? 1), glowOn: HEAT_CFG.glow !== 0,
-  light: { from: 600, to: 850, i: 0.35 }, lightOn: HEAT_CFG.light !== false,
+  matAt: 380, glowAt: 450, gain: 3 * (HEAT_CFG.glow ?? 1), glowOn: HEAT_FX && HEAT_CFG.glow !== 0,
+  light: { from: 600, to: 850, i: 0.35 }, lightOn: HEAT_FX && HEAT_CFG.light !== false,
   touch: 160, burn: { reach: 0.03, gap: 1.5, dmg: [5, 20], from: 450, to: 800, ms: 110 }, burnOn: HEAT_CFG.burn !== false,
-  shim: { can: 130, barrel: 90, hg: 70, rate: 10 }, shimK: HEAT_CFG.shimmer ?? 1,        // onsets deg C, particles / s at full
-  steam: { from: 100, rate: 8, base: 0.35, str: 30, after: 8, wet: 2.5, roomWet: 0.5, near: 0.6, quench: 6 }, steamK: HEAT_CFG.steam ?? 1,
+  shim: { can: 130, barrel: 90, hg: 70, rate: 10 }, shimK: HEAT_FX ? HEAT_CFG.shimmer ?? 1 : 0,        // onsets deg C, particles / s at full
+  steam: { from: 100, rate: 8, base: 0.35, str: 30, after: 8, wet: 2.5, roomWet: 0.5, near: 0.6, quench: 6 }, steamK: HEAT_FX ? HEAT_CFG.steam ?? 1 : 0,
   rate: 24, burst: 12, tok: 0,                                                            // particle budget, a second / at once
-  snd: { r: 4.5, tick: 0.05, hiss: 0.035, quench: 0.4, tk: 0, hk: 0 }, sndK: HEAT_CFG.sound ?? 1,
+  snd: { r: 4.5, tick: 0.05, hiss: 0.035, quench: 0.4, tk: 0, hk: 0 }, sndK: HEAT_FX ? HEAT_CFG.sound ?? 1 : 0,
   ouch: { rate: [1.07, 1.15], gain: 0.95 },
   list: [], best: null, bestT: 0, lit: false, burnAt: -9, pre: null, proto: null, nullU: { value: new THREE.Vector4() }, dir: new THREE.Vector3(0, -1, 0) };
 const HEAT_SHIM = { c: [0.72, 0.72, 0.72], a0: 0.035, a: 0.035, sp: [0.03, 0.08], life: [0.5, 1.0], size: [0.003, 0.006], grow: 0.035, drag: 2.2, grav: -0.7 };   // faint, quick, rising
@@ -27091,7 +27111,7 @@ function heatCanTick(it, dt, now) {
   it.hT *= Math.exp(-dt / K.tau);
   if (it.hInW) it.hT *= Math.exp(-dt / H.steam.quench);             // lying in water
   const T = H.amb + it.hT;
-  if (T > H.matAt) heatGlowSet(it, T, L); else if (it.hU) { it.hU.value.x = 0; if (T < H.matAt - 40) heatGlowDrop(it); }   // polish 2: cooled = its finish material back
+  if (H.glowOn && T > H.matAt) heatGlowSet(it, T, L); else if (it.hU) { it.hU.value.x = 0; if (T < H.matAt - 40) heatGlowDrop(it); }   // polish 2: cooled = its finish material back
   if (g && T >= H.touch && g.prop.holders.length) heatTouchHeld(g, it, T);
   if ((it.hWq = (it.hWq || 0) - dt) <= 0) { it.hWq = 0.25; heatWater(it, root, L, R, T, g); }
   if (T > H.bestT) { H.bestT = T; H.best = it; }
@@ -27154,6 +27174,7 @@ function heatWater(it, root, L, R, T, g) {
 function heatQuench(it, P, T) {
   const k = clamp((T - 100) / 400);
   it.hT *= 0.7;                                                     // the first flash of boiling
+  if (!HEAT.fx) return;                                             // C2: ?canheat=off: no steam burst or hiss (the quench itself is above)
   _htA.set(0, 1, 0);
   HEAT_BURST.a = 0.12 + 0.12 * k; fxEmit(P, _htA, 0.5, 4 + Math.round(8 * k), HEAT_BURST);
   HEAT_HAZE.n = 1 + Math.round(3 * k); hazeEmit(P, _htA, HEAT_HAZE);
@@ -31882,8 +31903,9 @@ function vmShot(g) {
 function* vmReloadTask(g) {
   const type = g.def.magType, V = VM.cur;
   if (!inv[type].length && !MOD.ammo) { toast('No spare magazines. Resupply in the safe room'); return; }
-  const full = !g.chambered || g.slideLocked, rn = full && V.acts.reloadFull ? 'reloadFull' : 'reloadFast', dur = vmPlay(V, rn, 0.1) || 1.6;
-  if (g.afx && g.afx.rel !== 1 && V.acts[rn]) V.acts[rn].timeScale = 1 / g.afx.rel;   // step 100: the take slows with the task (runTask x k)
+  const full = !g.chambered || g.slideLocked, rn = full && V.acts.reloadFull ? 'reloadFull' : 'reloadFast', d0 = vmPlay(V, rn, 0.1) || 1.6;
+  const dur = deskRelT(g, full), ts = d0 / dur / (g.afx ? g.afx.rel : 1);   // C2: every take lasts the default take's time (the same reload on every device)
+  if (V.acts[rn] && (Math.abs(ts - 1) > 0.02 || (g.afx && g.afx.rel !== 1))) V.acts[rn].timeScale = ts;   // step 100: the take slows with the task (runTask x k)
   yield dur * VM.marks.out;
   if (!deskHeld(g)) return;
   if (g.mag) ejectMag(g, 0.6);
@@ -33234,6 +33256,21 @@ function watchTips(vh, face, tapR) {
   return tap;
 }
 
+// C2 (device parity): one computer reload time and bolt on every device. The arms view plays its take (default rigs: AK
+// 1.77 s magazine change, 3.07 s empty with the rack; pistol take 1.87 / 2.17 s) and works a bolt gun's bolt 0.6 s after the
+// shot (vmShot). Without it (phones, the Xbox, ?vm=off) the procedural reload is scaled to the same total (deskRelProc: its own
+// yields) and the bolt is worked at the same moment as vmTick does (no task: the aim is kept, as with the arms view); any other
+// take is timed to the same table (vmReloadTask). x the parts' reload factor (afx.rel) as before. The headset reloads by hand.
+const DESK_BOLT = 0.6;
+function deskRelT(g, full) {
+  const c = VM.rigs[g.oneHand || VM.byType[g.type] === 'pistol2' ? 'pistol2' : 'ak'].cut[full ? 'reloadFull' : 'reloadFast'];
+  return c[1] - c[0] - 1 / 30;                                     // the subclip's own length (keys at 30 fps, its end frame left out)
+}
+const deskRelProc = (g, full) => 1.37 + (g.mag ? 0.12 : 0) + (full ? (g.def.cls === 'pistol' ? 0.49 : 0.52) : 0);   // reloadMagTask's yields (+ rackMotion when empty)
+function deskBoltCycle(g) {
+  g.dBoltT = 0;
+  if (deskHeld(g) && !g.chambered && g.mag) { rackBackEvent(g); finishRack(g); }   // as vmTick with the arms view
+}
 function deskReload(smart = false) {
   const g = gunOf(deskHand);
   if (DNADE.active) return true;                                 // step 23: left hand is busy with a grenade
@@ -33247,7 +33284,7 @@ function deskReload(smart = false) {
     if (g.tube >= g.def.capacity) { toast('Tube is full'); return true; }
     if (inv.shells <= 0) { toast('Out of shells. Resupply in the safe room'); return true; }
     g.task = loadShellTask(g); g.taskWait = 0;
-  } else { g.task = reloadMagTask(g); g.task.k = g.afx ? g.afx.rel : 1; g.taskWait = 0; }   // step 100: k = reload time
+  } else { const full = !g.chambered || g.slideLocked; g.task = reloadMagTask(g); g.task.k = (g.afx ? g.afx.rel : 1) * deskRelT(g, full) / deskRelProc(g, full); g.taskWait = 0; }   // step 100: k = reload time; C2: the arms view's time (deskRelT)
   return true;
 }
 function deskCheck() {                                           // release polish 3: a press check (chamberCheckTask)
@@ -33560,10 +33597,10 @@ float pdMask(out float pn) {
   pn = pdNoise0();
   return pdMaskTex();
 }`;
-function pdMake(sp) {
+function pdMake(sp, gpu = true) {                                 // C2: gpu false (pdmg off) = the CPU mask only (rounds pass by it), no texture
   const PX = PDMG.px, W = Math.ceil(sp.len * PX) + 2, Hf = Math.ceil(sp.h * PX) + 1, H2 = 2 * (Hf + 2);
-  const data = new Uint8Array(W * H2), tex = new THREE.DataTexture(data, W, H2, THREE.RedFormat, THREE.UnsignedByteType);
-  tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.needsUpdate = true;
+  const data = new Uint8Array(W * H2), tex = gpu ? new THREE.DataTexture(data, W, H2, THREE.RedFormat, THREE.UnsignedByteType) : null;
+  if (tex) { tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.needsUpdate = true; }
   return { W, Hf, H2, PX, L2: sp.len / 2, data, tex, uD: { value: new THREE.Vector4(sp.len / 2, PX, Hf, H2) }, uW: { value: W }, uM: { value: tex } };
 }
 // Ragged hole of radius R (m) at sheet point (x along the wall, y up) on one face; crush = how wide the crushed rim is.
@@ -33582,7 +33619,7 @@ function pdStamp(pd, face, x, y, R, crush, seed) {
       if (v > data[o + i]) data[o + i] = v;
     }
   }
-  pd.tex.needsUpdate = true;
+  if (pd.tex) pd.tex.needsUpdate = true;
 }
 function pdOpen(pd, face, x, y) {
   const i = Math.round((x + pd.L2) * pd.PX), j = Math.round(y * pd.PX);
@@ -34244,21 +34281,26 @@ function buildPartition(room, sp, pi, own) {
   const grp = new THREE.Group();
   grp.position.set(sp.x, 0, sp.z);
   const wallMat = (room.mats && room.mats.wall) || M.wall;
+  pd = pdMake(sp, PDMG.on);                                // C2: the hole mask on every device: rounds pass where it is open (pdmg off draws the old cells)
+  let sheet = null;
   if (PDMG.on) {
-    pd = pdMake(sp);
     const pm = pdMaterial(wallMat, pd), dm = pdDepthMaterial(pd);
     room.ownMat.push(pm, dm, pd.tex);
-    const sheet = mesh(geo, pm, true, true); sheet.customDepthMaterial = dm;
+    sheet = mesh(geo, pm, true, true); sheet.customDepthMaterial = dm;
     grp.add(sheet);
+  } else grp.add(mesh(geo, wallMat, true, true));   // step 8: the wing's paint
+  {
     const mm = roomMemory.get(memKey(room)), ph = mm && mm.pholes && mm.pholes[pi];
     if (ph) for (const q of ph) pdStamp(pd, q[0], q[1], q[2], q[3], q[4], q[5]);
     else if (hp) for (let b = 0; b < dims.n; b++) if (hp[b] <= 0) {   // cells opened before the mask existed: a hole each
       const f = b >= cols * rows ? 1 : 0, r = Math.floor((b % (cols * rows)) / cols), c = (b % (cols * rows)) % cols;
       pdStamp(pd, f, -L2 + (c + 0.5) * cw, (r + 0.5) * ch, 0.42 * Math.min(cw, ch), 1, b * 7.13);
     }
+  }
+  if (sheet) {
     if (LITE.xbox) xbCompile(sheet, camera, scene, null, true);   // 3.00: queued
     else if (renderer.compileAsync && renderer.extensions.has('KHR_parallel_shader_compile')) try { renderer.compileAsync(sheet, camera, scene).catch(() => {}); } catch (e) { /* compiled on first draw */ }   // opt: as roomCompile
-  } else grp.add(mesh(geo, wallMat, true, true));   // step 8: the wing's paint
+  }
 
   // Steel studs (C-section: web + two flanges) on 40 cm centres, top and bottom track.
   const studXs = studPositions(sp.len), sh = sp.h - 0.06, steel = [];
@@ -35609,6 +35651,7 @@ function shdStoreRow(s, x0, y, pw, h) {
 // Warm-up: one shield in view so its programs compile with the rest (computer, headset, Xbox).
 function shdPrecompile(on) {
   if (!SHD.on) return;
+  if (on) shdStoreInit();                                               // C2: the SUPPLIES row on every device (low memory: the kit is built when bought)
   if (LOWMEM.on && !SHD.own && !SHD.kit) return;                        // 2.91: low memory: an unowned shield is built when bought (~55 MB of canvas work at the start)
   const S = shdEnsure(); if (!S) return;
   if (on) {
@@ -36305,10 +36348,10 @@ function destroyCell(rec, b, dir) {
   rec.hp[b] = 0;
   const { cols, rows, cw, ch, sp, room } = rec, per = cols * rows;
   const face = b >= per ? 1 : 0, r = Math.floor((b % per) / cols), c = (b % per) % cols;
-  const pd = rec.vis && rec.vis.pd;
-  if (rec.vis && !pd) collapseCell(rec.vis.geo, b);
+  const pd = rec.vis && rec.vis.pd, shp = pd && PDMG.on;        // C2: the mask exists on every device (rounds pass by it); pdmg off still draws the old cells
+  if (rec.vis && !shp) collapseCell(rec.vis.geo, b);
   const dcTag = `p${rec.pi}:${b}`;
-  if (!pd) purgeTag(room, dcTag);                                 // PERF: shaped damage purges this cell with the neighbours it swallows, once, below
+  if (!shp) purgeTag(room, dcTag);                                 // PERF: shaped damage purges this cell with the neighbours it swallows, once, below
   const zs = face === 0 ? PART_T / 2 : -PART_T / 2;
   const cx = -sp.len / 2 + (c + 0.5) * cw, cy = (r + 0.5) * ch;
   const fr = rF(room);
@@ -36327,10 +36370,10 @@ function destroyCell(rec, b, dir) {
       const ddx = Math.max(nx0 - hx, 0, hx - (nx0 + cw)), ddy = Math.max(ny0 - hy, 0, hy - (ny0 + ch));
       if (Math.hypot(ddx, ddy) < R * 0.9) tags.push(`p${rec.pi}:${face * per + r2 * cols + c2}`);
     }
-    purgeTags(room, tags);                                         // PERF: one filter and one decal rebuild (was one per tag: each re-put every hole)
+    if (shp) purgeTags(room, tags);                                // PERF: one filter and one decal rebuild (was one per tag: each re-put every hole); C2: the old cells keep their neighbours' decals
   }
   // Chipped, crumbled edges on the cells that are left around the hole (the square-cell look; the mask draws its own rim).
-  if (!pd) for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+  if (!shp) for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     const c2 = c + dc, r2 = r + dr;
     if (c2 < 0 || c2 >= cols || r2 < 0 || r2 >= rows) continue;
     const b2 = face * per + r2 * cols + c2;
@@ -43519,25 +43562,32 @@ function termRecords(W, H, now) {
 const OPT_GROUPS = [
   ['physics', 'PHYSICS', [['pen', 'Penetration + real bullet push'], ['downed', 'Wounded men fall and crawl'], ['surrender', 'Enemies surrender'], ['stealth', 'Stealth (light, noise)'],
     ['shelfbox', 'Real boxes on shelves'], ['attclip', 'Attachments collide'], ['ragself', 'Ragdoll limbs collide'], ['raglim', 'Ragdoll joint limits'], ['ragsleep', 'Bodies come to rest'],
-    ['headguard', 'Recentre / wall guard'], ['canheat', 'Suppressor heat'], ['muzchain', 'Stack muzzle devices'], ['rails', 'Rail stacking'], ['brass', 'Brass stays on the floor'],
+    ['headguard', 'Recentre / wall guard'], ['canheat', 'Suppressor glow and steam'], ['muzchain', 'Stack muzzle devices'], ['rails', 'Rail stacking'], ['brass', 'Brass stays on the floor'],
     ['facility', 'Facility rooms'], ['enade', 'Enemies throw grenades'], ['fallback', 'Men fall back under fire'],
     ['reinf', 'Reinforcements'], ['tbody', 'Tactical body motion'], ['idlelife', 'Men busy before contact'], ['unstick', 'Men unstick, avoid boxes / leaves'], ['spawnchk', 'Clear spawn spots'], ['roomwalls', 'Breakable room walls'], ['c4', 'C4 breaching charges']]],
   ['gore', 'GORE', [['wetstep', 'Bloody footprints'], ['splash', 'Puddles splash']]],
   ['look', 'GRAPHICS', [['mv', 'Multiview stereo (VR, experimental)', 'on'], ['bounce', 'Bounce light in rooms'], ['lite', 'Lite graphics (laptops)'], ['surf', 'Scanned surfaces'], ['tfill', 'Fill light, big rooms'], ['pdmg', 'Shaped drywall holes'], ['wear', 'Floor wear and water'], ['wallwear', 'Worn walls'],
-    ['propwear', 'Worn furniture'], ['glass', 'Broken glass on floors'], ['fixtures', 'Shoot-out ceiling lights'], ['handshadow', 'Hand shadows (VR)'], ['dazzle', 'Flashlight glare'],
+    ['propwear', 'Worn furniture'], ['glass', 'Broken glass on floors'], ['fixtures', 'Ceiling light hit effects'], ['handshadow', 'Hand shadows (VR)'], ['dazzle', 'Flashlight glare'],
     ['beam', 'Flashlight beam pattern'], ['shelflight', 'Locker shelf light'], ['lockerlight', 'Light inside the gun locker'], ['paint', 'Gun finishes'], ['elod', 'Enemy detail LODs']]],
   ['fx', 'EFFECTS', [['trickle', 'Dust from bullet holes'], ['mblast', 'Muzzle blast dust'], ['wisp', 'Barrel smoke'], ['torchhaze', 'Torch beams in haze'], ['laserbeam', 'Laser beam in smoke'], ['tracer', 'Tracer rounds']]],
   ['audio', 'AUDIO', [['portal', 'Sound through doorways'], ['hrec', 'Recorded gun handling'], ['naderec', 'Recorded grenades'], ['foley', 'Gun foley'], ['amb', 'Building sounds'], ['ambbed', 'Room machine hum'], ['doorsnd', 'Door sounds'],
     ['doorrec', 'Recorded doors'], ['creak', 'Door creaks'], ['bump', 'Body bumps'], ['underfoot', 'Steps on brass, glass'], ['guntouch', 'Gun touches walls'], ['stress', 'Breathing, heartbeat']]],
   ['ctl', 'CONTROLS', [['tiponly', 'Buttons by fingertip (VR)'], ['mechhap', 'Mechanism haptics (VR)'], ['slinganim', 'Animated sling'], ['thumbsel', 'Thumb fire selector (VR)'],
-    ['vmsleeves', 'Tactical sleeves (VR)'], ['glove104', 'Gloved hands'], ['vm', 'Viewmodel arms (PC)'], ['benchzoom', 'Bench zoom (PC)'], ['wszoom', 'Workshop zoom (PC)'],
+    ['vmsleeves', 'Tactical sleeves (VR)'], ['glove104', 'Gloved hands'], ['vm', 'Viewmodel arms (PC)'], ['benchzoom', 'Bench zoom (PC)', 'on'], ['wszoom', 'Workshop zoom (PC)', 'on'],
     ['buildview', 'Workshop 3D build view'], ['workshop', 'Gunsmith computer'], ['nvg', 'Night vision'], ['kitcards', 'Kit cards on the bench', 'on']]]];
 const OPTS_UI = { g: 'physics', boot: null };
 // PERF: 'lite' is on / off / auto (weak GPU); a switch lite turns off reads OFF in lite and is stored ON when you turn it back on.
-const liteForced = (k) => LITE.flags.includes(k) && (OPT.lite === 'on' || (OPT.lite !== 'off' && LITE.weak));
+// C2: the rows read what is really forced: Lite's auto rule as LITE has it (weak GPU, Xbox or a low-memory device; ?lite= wins;
+// never a headset), bounce off on Lite (bncWants: only bounce=on), and every switch the Xbox profile / safety ladder turns off
+// (CQCXbox.flags without your choices, read at load). Those are stored ON when you turn them on ('an OPTIONS switch set on wins').
+const OPT_LQ = /[?&]lite=(on|off)\b/.exec(location.search), OPT_HS = /OculusBrowser|Quest|Pico|Wolvic/i.test(navigator.userAgent);
+const OPT_XB = LITE.xbox && window.CQCXbox && window.CQCXbox.flags ? String(window.CQCXbox.flags() || '') : '';
+const liteNext = () => !OPT_HS && (OPT_LQ ? OPT_LQ[1] === 'on' : OPT.lite === 'on' || (OPT.lite !== 'off' && (LITE.weak || LOWDEV)));
+const xbForced = (k) => !!OPT_XB && OPT_XB.indexOf('&' + k + '=off') >= 0;
+const liteForced = (k) => xbForced(k) || ((LITE.flags.includes(k) || k === 'bounce') && liteNext());
 function optNow(k, onVal) {
   const v = OPT[k];
-  if (k === 'lite') return v === 'on' || (v !== 'off' && LITE.weak);
+  if (k === 'lite') return liteNext();
   if (!onVal && liteForced(k)) return v === 'on';
   return onVal ? v === onVal : v !== 'off';
 }
@@ -43556,9 +43606,10 @@ function termOptions(W, H, now) {
   let y0 = 188;
   if (G[0] === 'gore') {                                         // gore: three levels
     tRowLabel('Wounds and blood', y0, 44, 28);
-    const cur = OPT.gore === 'off' ? 'off' : OPT.gore === 'mild' ? 'mild' : 'x';
+    const xg = (/&gore=(mild|off)\b/.exec(OPT_XB) || [])[1];        // C2: the Xbox profile's gore level (unless you chose one)
+    const cur = OPT.gore === 'off' ? 'off' : OPT.gore === 'mild' ? 'mild' : OPT.gore === 'x' || !xg ? 'x' : xg;
     tSeg('o:gore', T_X0, y0, T_CW, 44, [['x', 'EXTREME'], ['mild', 'MILD'], ['off', 'OFF']], cur, (v) => {
-      if (v === 'x') delete OPT.gore; else OPT.gore = v;
+      if (v === 'x') { if (xg) OPT.gore = 'x'; else delete OPT.gore; } else OPT.gore = v;   // C2: on the Xbox 'x' is stored, so the profile's gore is skipped
       try { localStorage.setItem(OPT_KEY, JSON.stringify(OPT)); } catch (e) { /* fine */ }
       termMsg(`Gore: ${v === 'x' ? 'extreme' : v}. Applies after RELOAD`);
     }, { size: 19 });
@@ -44612,6 +44663,7 @@ function wsDrawStats(k) {
 }
 // SUPPLIES: the restocks, each with a price.
 function wsDrawSupplies(now) {
+  shdStoreInit();                                               // C2: the shield row even where the warm-up never ran (once; guarded)
   if (brassSupplies(now)) return;                               // step 116: the same three rows, shorter, and SELL BRASS
   const W = WORKSHOP, x0 = 320, pw = WS_LW - 16 - 320, I = CONFIG.weapons.inventory;
   tText('Supplies', x0, 100, 38, TC.text, 'left', 700, TC.sans, 560);
@@ -50330,7 +50382,7 @@ function makeHaze(n) {
   const points = new THREE.Points(geo, mat);
   points.frustumCulled = false; points.renderOrder = 2.5; points.visible = false;
   scene.add(points);
-  return { n, pos, col, size, geo, mat, points, next: 0, alive: 0, seedA, box, boxY, rr: 0, cl: new Uint8Array(n),
+  return { n, pos, col, size, geo, mat, points, next: 0, alive: 0, seedA, box, boxY, rr: 0, cl: new Uint8Array(n), lim: n, smkN: Math.max(8, Math.min(48, n >> 1)), smkNext: 0,
     vel: new Float32Array(n * 3), base: new Float32Array(n * 4), life: new Float32Array(n), max: new Float32Array(n),
     grow: new Float32Array(n), drag: new Float32Array(n), buoy: new Float32Array(n), seed: new Float32Array(n) };
 }
@@ -50726,11 +50778,17 @@ function fxEmit(p, axis, cone, count, o) {
 function hazeEmit(p, dir, o) {
   const H = P10.haze;
   if (LAIR.on) laserAirAdd(p, dir, o);                            // step 98: the laser beam sees every cloud, haze sprites or not
-  if (!H || (!CONFIG.polish.haze.on && !o.force)) return;          // step 115: force = a grenade's cloud in the headset (nadeSmoke)
+  if (!H) return;
+  // C2 (device parity): the men are blind in a smoke grenade's cloud on every device, so it is drawn in every mode and with
+  // Haze off; when the graphics mode cuts the pool (Sharp, Max FPS) its puffs (o.smk) take their own slots at the top (smkN).
+  const on = CONFIG.polish.haze.on, cut = H.lim < H.n, sk = !!o.smk && cut;
+  if (!on && !o.force && !o.smk) return;                           // step 115: force = a grenade's cloud in the headset (nadeSmoke)
+  const live = sk ? H.smkN : Math.min(H.lim, cut ? H.n - H.smkN : H.n);   // step 12: boost uses part of the pool
+  if (!(live > 0)) return;                                         // C2: Max FPS (none): was (0 + 1) % 0 = NaN, which broke the pool for the session
   for (let i = 0; i < o.n; i++) {
-    const live = H.geo.drawRange.count === Infinity ? H.n : Math.min(H.n, H.geo.drawRange.count);   // step 12: boost uses part of the pool
-    if (H.next >= live) H.next = 0;
-    const j = H.next; H.next = (H.next + 1) % live;
+    let j;
+    if (sk) { if (!(H.smkNext >= 0 && H.smkNext < live)) H.smkNext = 0; j = H.n - live + H.smkNext; H.smkNext = (H.smkNext + 1) % live; }
+    else { if (!(H.next >= 0 && H.next < live)) H.next = 0; j = H.next; H.next = (H.next + 1) % live; }
     const s = rnd2(o.sp[0], o.sp[1]);
     H.pos[j * 3] = p.x + (Math.random() - 0.5) * 0.03; H.pos[j * 3 + 1] = p.y + (Math.random() - 0.5) * 0.03; H.pos[j * 3 + 2] = p.z + (Math.random() - 0.5) * 0.03;
     H.vel[j * 3] = dir.x * s + (Math.random() - 0.5) * 0.25; H.vel[j * 3 + 1] = dir.y * s + (Math.random() - 0.5) * 0.15; H.vel[j * 3 + 2] = dir.z * s + (Math.random() - 0.5) * 0.25;
@@ -52152,7 +52210,9 @@ function glassFloor(room, at, k) {
  * ricochets: sparks, a metal ping, it flies on along the mirrored path with ~40 % of its energy. Otherwise it punches in:
  * a hole, a burst of white extinguishing powder and a hiss, the can venting a powder plume for a few seconds; the round goes on
  * weakened. Session-only. */
-var EXH = { on: !/[?&]exthit=off\b/.test(QS), cyl: null, inv: new THREE.Matrix4(), o: new THREE.Vector3(), d: new THREE.Vector3(), n: new THREE.Vector3(), h: { t: 0, room: null, n: new THREE.Vector3() }, vent: [] };
+// C2 (device parity): the ricochet and the energy a can takes run on every device; ?exthit=off (the Xbox safety ladder) only
+// drops the venting powder jet and its hiss (fx).
+var EXH = { on: true, fx: !/[?&]exthit=off\b/.test(QS), cyl: null, inv: new THREE.Matrix4(), o: new THREE.Vector3(), d: new THREE.Vector3(), n: new THREE.Vector3(), h: { t: 0, room: null, n: new THREE.Vector3() }, vent: [] };
 function exCyl() {
   if (EXH.cyl) return EXH.cyl;
   const P = KIT.proto && KIT.proto.extinguisher; if (!P) return null;
@@ -52198,6 +52258,7 @@ function exShot(X, P, dir, E) {
   const done = X.room.exSpent || (X.room.exSpent = new Set());     // once per extinguisher per room build: an emptied can only takes holes
   if (!done.has(X.fi)) {
     done.add(X.fi);
+    if (!EXH.fx) return E * 0.35;                                    // C2: no jet / hiss (the round is slowed all the same)
     const T = 14 + Math.random() * 2;                                // a 6 kg can empties in ~15 s
     EXH.vent.push({ p: P.clone(), n: n.clone(), t: 0, T, acc: 1 });
     exHiss(P, T);
@@ -57703,7 +57764,11 @@ function updateXRInput(dt) {
     if (g) { fwd = g.fwd; side = 0; yaw = g.yaw; gestSpeed = g.speed; }
   } else handsLocoReset();
   if (emoFreeCam()) { const fi = C3.vr.fi; fi.f = fwd; fi.s = side; fi.run = run; fwd = side = 0; gestSpeed = 0; }   // EMOTES free camera: the stick moves the viewpoint
-  const speed = locomote(dt, fwd, side, yaw, (gestSpeed || (run ? L.run : L.walk)) * (xrState.crouchOn ? CONFIG.player.crouchK : 1));   // crouched walking is slow
+  // C2 (device parity): a real crouch slows the stick as the computer's crouch does (the toggle as before). The game's own crouch
+  // (clothFoley): eye drop below your standing height past 0.22-0.38 m x your size; seated: the toggle only.
+  const cS = (BODY.standEye || CONFIG.player.eyeHeight) / 1.7, cDrop = comfort.stance === 'seated' ? xrState.crouchCur || 0 : (BODY.standEye || CONFIG.player.eyeHeight) - (camera.matrixWorld.elements[13] - level.floor);
+  const cK = Math.max(xrState.crouchOn ? 1 : 0, smoothstep(0.22 * cS, 0.38 * cS, cDrop));
+  const speed = locomote(dt, fwd, side, yaw, (gestSpeed || (run ? L.run : L.walk)) * (1 - (1 - CONFIG.player.crouchK) * cK));   // crouched walking is slow
 
   // --- Comfort: vignette while moving/turning, blink on snap, fade if head is in a wall ---
   const inner = CONFIG.comfort.vignette[comfort.vignette];
@@ -58824,7 +58889,7 @@ function tick(timeMs) {
   thumbSelectorUpdate(dt);   // step 30: a tracked thumb flicks the fire selector
   profMark('weapons');
   stepPhysics(dtW);      // step 45: world time
-  enemiesPostPhysics(Math.min(dtW, 1 / 30));  // step 7: ragdolls drive the bones
+  enemiesPostPhysics(Math.min(dtW, 0.1));  // step 7: ragdolls drive the bones (C2: the same world time as stepPhysics)
   ogPropTick();          // OFFICE GLASS BREAKS: a prop thrown through a pane
   propsBreakTick();      // step 71: glass breaks on a hard knock
   if (SHELF.live.length) shelfTick(dt);   // SHELF: woken boxes knock the next ones off
