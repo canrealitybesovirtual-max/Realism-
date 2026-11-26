@@ -3040,10 +3040,23 @@ const LITE = (() => {
   const on = headset ? false : m ? m[1] === 'on' : o === 'on' ? true : o === 'off' ? false : weak || xbox || LOWDEV;
   return { on, auto: !m && o !== 'on' && o !== 'off', weak: weak || xbox, xbox, gpu, flags: ['surf', 'wear', 'wallwear', 'propwear', 'torchhaze', 'benchlamp', 'wetx'] };
 })();
-const QS = location.search + Object.entries(OPT).filter(([k, v]) => /^[a-z0-9]+$/.test(k) && /^[a-z0-9]+$/.test(String(v))).map(([k, v]) => `&${k}=${v}`).join('')
+// C3a HOST SWITCHES: a co-op / versus joiner whose game switches differ from the host's reloads with the host's (sessionStorage
+// cqc.hostsw.v1, read here: the address, saved OPTIONS and device profiles lose to it; cleared when he leaves the game) and
+// rejoins the same code (HSY_OV, netAutoJoin). Only gameplay switches are in it (HSY_SW), never a device's graphics.
+var HSY_OV = null;
+function hsyQS(q) {
+  try {
+    const s = sessionStorage.getItem('cqc.hostsw.v1'); if (!s) return q;   // kept for a reload while linked; cleared when you leave (hsyLeave)
+    const o = JSON.parse(s); if (!o || !o.f || typeof o.f !== 'object' || !/^\d{4}$/.test(String(o.code))) return q;
+    for (const k of Object.keys(o.f)) { if (!/^[a-z0-9]+$/.test(k)) continue; q = q.replace(new RegExp('[?&]' + k + '=[^&#]*', 'g'), '') + '&' + k + '=' + (o.f[k] === 'on' ? 'on' : 'off'); }
+    HSY_OV = { code: String(o.code), f: o.f };
+  } catch (e) { /* no storage: as loaded */ }
+  return q;
+}
+const QS = hsyQS(location.search + Object.entries(OPT).filter(([k, v]) => /^[a-z0-9]+$/.test(k) && /^[a-z0-9]+$/.test(String(v))).map(([k, v]) => `&${k}=${v}`).join('')
   + (LITE.on ? LITE.flags.filter((k) => OPT[k] !== 'on').map((k) => `&${k}=off`).join('') : '')   // PERF: lite = the cheap programs
   // Xbox: fewer shader programs (each one compiles slowly on the console) and lighter effects; an OPTIONS switch turned ON wins.
-  + (LITE.xbox ? window.CQCXbox.flags(OPT) : '');   // Xbox mode: the profile's load-time switches (fewer, cheaper shader programs)
+  + (LITE.xbox ? window.CQCXbox.flags(OPT) : ''));   // Xbox mode: the profile's load-time switches (fewer, cheaper shader programs)
 // Fresh guns on every page load (?keepbuild = keep last visit's builds): every fitted attachment comes off (bought parts stay
 // owned and lie on the bench), so a long build can never stretch the gun locker's pegs / rests. Hardware rows (rails etc.)
 // are filtered where the store loads (wsFreshBuild); muzzle chains, rail layouts, grip spots and the kit cards go here.
@@ -4452,11 +4465,11 @@ const MOD = { ammo: false, nades: false, god: false, oneShot: false, speed: fals
 try { const o = JSON.parse(localStorage.getItem(MOD_KEY) || 'null'); if (o) for (const [k] of MOD_LIST) MOD[k] = o[k] === true; } catch (e) { /* defaults */ }
 const modAny = () => MOD_LIST.some(([k]) => MOD[k]);
 function saveMenu() {
-  try { const o = { ...MENU }; delete o.modeNext; localStorage.setItem(MENU_KEY, JSON.stringify(o)); } catch (e) { /* private mode: settings last this visit */ }
+  try { const o = { ...MENU }; delete o.modeNext; if (HSY && HSY.nightOwn != null) o.night = HSY.nightOwn; localStorage.setItem(MENU_KEY, JSON.stringify(o)); } catch (e) { /* private mode: settings last this visit */ }   // C3a: the host's night is not saved as yours
 }
 var MP_SAME = false;                                               // multiplayer: one speed for both players (no carry factor, no fast-move mod)
 function applyMenu() {
-  const T = MENU_TABLE, hard = MENU.mode === 'hardcore', prac = MENU.mode === 'practice';
+  const RU = hsyRu(), T = MENU_TABLE, hard = (RU ? RU.mode : MENU.mode) === 'hardcore', prac = (RU ? RU.mode : MENU.mode) === 'practice';   // C3a: a joiner plays by the host's rules
   // Director (step 9)
   CONFIG.loop.threatStart = (MENU.startLevel - 1) / 9;
   CONFIG.loop.threatPerRoom = T.growth[MENU.growth];
@@ -4464,8 +4477,8 @@ function applyMenu() {
   CONFIG.loop.breather = MENU.adaptive ? 0.55 : 99;
   CONFIG.loop.maxEnemies = Math.min(ROOM_MAX, MENU.maxMen);   // update 2.66: never more than 3 in a room
   // You
-  CONFIG.enemy.regen = MENU.regen && !hard ? MENU_BASE.regen : 0;
-  MENU_FX.dmgK = T.dmg[MENU.dmg] * (hard ? 1.25 : 1);
+  CONFIG.enemy.regen = (RU ? RU.rg : MENU.regen) && !hard ? MENU_BASE.regen : 0;   // C3a: versus too (the same regen for both)
+  MENU_FX.dmgK = T.dmg[RU ? RU.dmg : MENU.dmg] * (hard ? 1.25 : 1);
   MENU_FX.scoreK = prac || modAny() ? 0 : (hard ? 1.5 : 1) * T.scoreMarks[MENU.marks] * T.scoreDmg[MENU.dmg] * (MENU.adaptive ? 1 : 1.1) * (MENU.night ? CONFIG.night.score : 1);
   // Opposition (step 11)
   const A = CONFIG.ai;
@@ -14147,6 +14160,13 @@ const NET_WHY = {
   full: 'that game already has two players', key: 'the matchmaking server refused its key', drop: 'the connection dropped',
   ice: () => (NET.cfg && NET.cfg.hasTurn ? 'could not link the two devices, even through the relay' : 'could not link the two devices directly (strict NAT or mobile network): a TURN relay is needed (net-config.json)')
 };
+// C3a VERSION: both sides must run the same protocol (bump NET_PROTO on any change to the messages or the room generator).
+// The joiner sends it in its connection metadata and 'hi', the host in 'hi' and the lobby's 'info'; a different or missing
+// one ends the link on both sides with this message, and that code is never dialled again (NET.verBad) on this page.
+const NET_PROTO = 4;
+const NET_BUILD = (() => { try { const m = /(\d+\.\d+)/.exec((document.getElementById('verTag') || {}).textContent || ''); return m ? m[1] : '?'; } catch (e) { return '?'; } })();
+NET_WHY.version = () => `the other player runs a different version (${NET_BUILD} vs ${NET.verOther || 'an older one'}): both reload the page`;
+NET.verBad = new Set(); NET.verOther = ''; NET.hiOk = false; NET.verSaidAt = -1e9;
 const netWhy = (k) => { const w = NET_WHY[k]; return typeof w === 'function' ? w() : (w || k); };
 const NET_SIM = (() => {                                           // ?dev&netsim=150,40,5: latency ms, jitter ms, loss % ('fast' only), on what you receive
   const m = /[?&]dev\b/.test(QS) && /[?&]netsim=([\d.]+),([\d.]+),([\d.]+)/.exec(location.search);
@@ -14290,6 +14310,12 @@ async function netHost(vis) {
 // Host: a joiner dials in. A second player while you are linked is turned away; a new link from him (a rejoin) replaces a dead one.
 function netIncoming(c) {
   if (NET.role !== 'host') { try { c.close(); } catch (e) { /* closed */ } return; }
+  if (!c.metadata || c.metadata.p !== NET_PROTO) {                  // C3a VERSION: another build (an old page sends no p): told, then closed
+    c.on('open', () => { try { c.send({ t: 'ver', p: NET_PROTO, b: NET_BUILD }); } catch (e) { /* closed */ } setTimeout(() => { try { c.close(); } catch (e) { /* closed */ } }, 600); });
+    c.on('error', () => {});
+    if (c.label !== 'fast') netVerSay(c.metadata && c.metadata.b);
+    return;
+  }
   const live = NET.st === 'on' && performance.now() - NET.lastRx < 6000;
   const mine = c.metadata && NET.sess && c.metadata.sess === NET.sess;   // the same session redialling (maybe from a new peer id)
   if (NET.remPeer && c.peer !== NET.remPeer && live && !mine) {
@@ -14307,6 +14333,7 @@ async function netJoin(code, resume = false) {
     if (code == null) { try { code = window.prompt('Multiplayer: the 4-digit code on the host\'s screen', ''); } catch (e) { code = null; } }
     code = String(code || '').replace(/\D/g, '');
     if (code.length !== 4) { netSay('Multiplayer: the code is 4 digits'); return; }
+    if (NET.verBad.has(code)) { netSay('Multiplayer: ' + netWhy('version'), 6); return; }   // C3a VERSION: never dialled again on this page
     NET.sess = null; NET.everOn = false; NET.retry = 0; NET.link.cand = {};
   }
   const gen = ++NET.gen; NET.lastAct = { a: 'join', code }; NET.reason = '';
@@ -14343,9 +14370,9 @@ function netDial(p, code, gen) {
     p.on('error', onE);
     const t = setTimeout(() => fin(netIceStuck() ? 'ice' : 'timeout'), NET.cfg.connectTimeout);
     if (gen !== NET.gen) { fin('timeout'); return; }
-    NET.remPeer = NET.cfg.prefix + code;
-    netAttach(p.connect(NET.cfg.prefix + code, { label: 'rel', reliable: true, serialization: 'json', metadata: { sess: NET.sess } }));
-    netAttach(p.connect(NET.cfg.prefix + code, { label: 'fast', reliable: false, serialization: 'json', metadata: { sess: NET.sess } }));
+    NET.remPeer = NET.cfg.prefix + code; NET.hiOk = false;
+    netAttach(p.connect(NET.cfg.prefix + code, { label: 'rel', reliable: true, serialization: 'json', metadata: { sess: NET.sess, p: NET_PROTO, b: NET_BUILD } }));   // C3a VERSION: the host checks p
+    netAttach(p.connect(NET.cfg.prefix + code, { label: 'fast', reliable: false, serialization: 'json', metadata: { sess: NET.sess, p: NET_PROTO, b: NET_BUILD } }));
   });
 }
 function netIceStuck() {                                           // the channels never linked: ICE checking / failed (no TURN, strict NAT)
@@ -14368,7 +14395,7 @@ function netAttach(c) {
   if (!c) return;
   if (c.label === 'fast') NET.fast = c; else NET.rel = c;
   netIceWatch(c);
-  c.on('open', () => { if (c.__old) return; netIceWatch(c); if (NET.rel && NET.rel.open && NET.fast && NET.fast.open && NET.st !== 'on') netStart(); });
+  c.on('open', () => { if (c.__old) return; netIceWatch(c); if (NET.rel && NET.rel.open && NET.fast && NET.fast.open && NET.st !== 'on' && (NET.role !== 'join' || NET.hiOk)) netStart(); });   // C3a: a joiner starts after the host's 'hi' (version)
   c.on('data', (m) => { if (c.__old) return; NET.link.rxB += netSizeC(m, NSZ_RX); if (!NET_SIM) netRx(m); else netSimRx(c.label, m); });
   c.on('close', () => {
     if (c.__old) return; c.__old = true;
@@ -14413,10 +14440,12 @@ function netStart() {
   if (NET.mode === 'vs' && NET.role === 'host' && !VS.on) { for (const e of [...ENEMY.list]) if (!e.net) removeEnemy(e); for (const r of stream.rooms.values()) if (r.enemies) r.enemies.length = 0; }
   netSay(re ? 'Multiplayer: reconnected' : `Multiplayer: connected (${NET.mode === 'vs' ? 'versus' : 'together'})`, 3);
   if (NET.role === 'host') {
-    const sr = netCurSafe(); netSendRel({ t: 'hi', v: 3, mode: NET.mode, slot: sr ? sr.slot : null, sess: NET.sess });
+    const sr = netCurSafe(); let ru = null, sw = null; try { ru = hsyRuTx(); sw = hsySwTx(); } catch (e) { /* the 'hi' must go out */ } HSY.txK = JSON.stringify(ru);
+    netSendRel({ t: 'hi', v: 3, p: NET_PROTO, b: NET_BUILD, mode: NET.mode, slot: sr ? sr.slot : null, sess: NET.sess, ru, sw });   // C3a: version, the host's rules and game switches
     if (MPW.on) { RANGE.armed = false; mpwPlansTx(1); }             // MPSYNC: seed, Facility switch, every plan: the joiner adopts them
     netResyncTx();                                                 // doors, the versus match: what he missed (or never had)
   }
+  if (NET.role === 'join') netSendRel({ t: 'hi', p: NET_PROTO, b: NET_BUILD });   // C3a VERSION: the joiner's too (both directions)
   if (NET.role === 'host' && NET.mode === 'vs') setTimeout(() => { if (netLive() && !VS.on) netVsBegin(); }, 2500);   // versus: the first match starts on its own
 }
 // You leave on purpose ('bye' first, so his side does not try to reconnect).
@@ -14434,6 +14463,7 @@ function netLeave(quiet = false) {
   for (const e of NET.pup.values()) { try { if (ENEMY.list.includes(e)) removeEnemy(e); } catch (er) { /* gone */ } }
   NET.pup.clear(); NET.tgt = null; NET.remOk = false; NET.warp = null; VS.on = false; VS.lock = false; stream.revSafe = null;
   NET.remF = null; NET.hiGot = false; MPW.lays.clear(); MPW.rebuild.clear(); MPW.stale.clear(); if (MPW.facOwn != null) { FAC.on = MPW.facOwn; MPW.facOwn = null; }   // MPSYNC
+  NET.hiOk = false; hsyLeave();                                    // C3a: your own rules, night, stealth and mods back
   if (NET_SPOT) NET_SPOT.intensity = 0;
   netVoiceStop();
   if (!quiet && was !== 'off') netSay('Multiplayer: off');
@@ -14442,7 +14472,7 @@ function netLeave(quiet = false) {
 function netFail(kind) {                                           // could not connect: the reason stays on the status cell (press = retry)
   const act = NET.lastAct;
   netLeave(true); NET.lastAct = act; NET.reason = kind;
-  netSay('Multiplayer: ' + netWhy(kind) + '. Status cell: retry', 8);
+  netSay('Multiplayer: ' + netWhy(kind) + (kind === 'version' ? '' : '. Status cell: retry'), 8);
 }
 // The link dropped (the session goes on): the host keeps its code and waits; the joiner dials the same code again with
 // backoff. Room plan, versus match and doors are kept and re-sent on the new link (netResyncTx); his body and the copies of
@@ -14459,7 +14489,7 @@ function netSoftDrop(why) {
   NET.st = 're'; NET.retry = 0; netReconnect(why);
 }
 function netByeDrop() {                                            // he left on purpose
-  if (NET.role === 'host') netSoftDrop('the other player left');
+  if (NET.role === 'host') netSoftDrop(performance.now() - (NET.hswAt || -1e9) < 6000 ? 'the other player reloads to use your game switches' : 'the other player left');   // C3a ('hsw')
   else { netLeave(true); netSay('Multiplayer: the host ended the game', 5); }
 }
 const NET_BACKOFF = [1, 2, 3, 5, 8, 12, 20, 30, 30, 30, 30, 30];  // s: about 3.5 min in all
@@ -14563,7 +14593,7 @@ function netStatusLabel() {
   if (NET.st === 'host') return `Net: waiting · code ${NET.code} · relay ${rel}`;
   if (NET.st === 'join') return 'Net: connecting…';
   if (NET.st === 're') return `Net: reconnecting (${NET.retry || 1}) · retry now`;
-  if (NET.reason) { const k = NET.reason, sh = { notfound: 'no such code', broker: 'no server', ice: NET.cfg && NET.cfg.hasTurn ? 'relay failed' : 'needs TURN', full: 'game full', timeout: 'no answer', lib: 'load error', webrtc: 'no WebRTC', key: 'bad key', drop: 'dropped' }[k] || k; return `Net: FAILED · ${sh} · retry`; }
+  if (NET.reason) { const k = NET.reason, sh = { notfound: 'no such code', broker: 'no server', ice: NET.cfg && NET.cfg.hasTurn ? 'relay failed' : 'needs TURN', full: 'game full', timeout: 'no answer', lib: 'load error', webrtc: 'no WebRTC', key: 'bad key', drop: 'dropped', version: 'other version' }[k] || k; return `Net: FAILED · ${sh} · retry`; }
   return `Net: not connected · relay ${rel}`;
 }
 function netStatusText() {
@@ -14715,7 +14745,7 @@ function mpwAsk(key, m) {
   MPW.asked.set(key, now); netSendRel(m);
 }
 function mpwSigRx(m) {
-  if (NET.role === 'join' && m.ng != null && !!m.ng !== !!MENU.night) { MENU.night = !!m.ng; try { applyMenu(); } catch (e) { /* */ } nightApplyAll(); netSay(m.ng ? 'Host: night (power out)' : 'Host: day', 3); }   // 2.64: the host's night mode (not saved as yours)
+  if (NET.role === 'join' && m.ng != null && !!m.ng !== !!MENU.night) { if (HSY.nightOwn == null) HSY.nightOwn = !!MENU.night; MENU.night = !!m.ng; try { applyMenu(); } catch (e) { /* */ } nightApplyAll(); netSay(m.ng ? 'Host: night (power out)' : 'Host: day', 3); }   // 2.64: the host's night mode (not saved as yours)
   if (NET.role !== 'join' || !Array.isArray(m.L)) return;
   for (const H of m.L) {
     const r = stream.rooms.get(H[0]); if (!r || !r.active || (r.kind === 'safe' ? 1 : r.kind === 'stair' ? 2 : 0) !== H[1]) continue;
@@ -14929,7 +14959,7 @@ function netTx(dt) {
     netSendFast({ t: 's', n: ++NET.seq, c: Math.round(performance.now()), s: r.slot, x: +lx.toFixed(3), y: +(h.y - r.origin.y).toFixed(3), z: +lz.toFixed(3),
       yw: +yw.toFixed(3), vx: moving ? +T.vx.toFixed(2) : undefined, vz: moving ? +T.vz.toFixed(2) : undefined, wy: moving ? +T.wy.toFixed(2) : undefined, p: +Math.asin(clamp(NET._f.y, -1, 1)).toFixed(3), e: +(h.y - level.floor).toFixed(3),
       g: g ? (g.def.cls === 'pistol' ? 'pistol' : g.def.pellets > 1 ? 'shotgun' : 'smg') : '', d: playerState.dead ? 1 : 0, f: NET.role === 'host' || NET.hiGot || !MPW.on ? stream.frontier : undefined, k: r.kind === 'safe' ? 1 : 0,
-      r: g && (g.task || (!g.mag && g.def.action !== 'pump')) ? 1 : 0, mo: g && !g.mag && g.def.magType ? 1 : undefined, wu: WEAR.uniform, se: +(renderer.xr.isPresenting && BODY.standEye ? BODY.standEye : CONFIG.player.eyeHeight).toFixed(2),   // 2.64: magazine out, his standing eye height a: g && (g.ads > 0.5 || DESK_ADS.mouse || DESK_ADS.key || DESK_ADS.pad) ? 1 : 0,
+      r: g && (g.task || (!g.mag && g.def.action !== 'pump')) ? 1 : 0, mo: g && !g.mag && g.def.magType ? 1 : undefined, wu: WEAR.uniform, se: +(renderer.xr.isPresenting && BODY.standEye ? BODY.standEye : CONFIG.player.eyeHeight).toFixed(2), a: g && (g.ads > 0.5 || DESK_ADS.mouse || DESK_ADS.key || DESK_ADS.pad) ? 1 : 0,   // 2.64: magazine out, his standing eye height; a = aiming (C3a: it sat inside this comment since 2.64)
       by: vrB ? +nsWrap(BODY.yaw + (f < 0 ? Math.PI : 0)).toFixed(3) : undefined,
       ...netHandsTx(r, f, g, h), ...netGunTx(g), ...netStTx(), ...netHeldTx(), ...shdNetTx() });   // reloading (a task, or a magazine out in VR) / aiming: his body shows it
   } catch (e) { /* not ready */ }
@@ -15076,6 +15106,7 @@ const NG_RATE = {                                                 // [per second
   shot: [30, 40], hit: [45, 60], nb: [1.2, 4], nade: [3, 6], c4p: [3, 8], c4b: [3, 8], kk: [3, 5], eh: [80, 120],
   vsdead: [0.5, 2], emo: [4, 8], drop: [12, 30], take: [12, 30], sx: [45, 80], gb: [3, 8], gbreq: [3, 8], ebq: [6, 12],
   lay: [3, 8], layq: [3, 6], wpq: [1, 4], wp: [20, 60], lt: [6, 12], edet: [2, 4], c4u: [6, 12], dr: [90, 150],
+  hi: [1, 4], ver: [1, 3], ru: [2, 6], hsw: [1, 3],                // C3a
 };
 const NG = { b: Object.create(null), drop: Object.create(null), shots: [], deep: { lay: 1, wp: 1, wsig: 1 }, _o: null, _d: null, _h: null };
 function ngDrop(t) { NG.drop[t] = (NG.drop[t] || 0) + 1; return false; }
@@ -15200,14 +15231,23 @@ function netRx(m) {
   else if (m.t === 'et') { if (NET.role === 'join') netEtRx(m); }
   else if (m.t === 'eb') { if (NET.role === 'join') netEbRx(m); }
   else if (m.t === 'ed') { if (NET.role === 'join') netEdRx(m); }
+  else if (m.t === 'ver') netVerRx(m);                           // C3a VERSION: the other side runs another build
+  else if (m.t === 'ru') hsyRuRx(m.ru);                          // C3a: the host's rules changed
+  else if (m.t === 'hsw') { if (NET.role === 'host') { NET.hswAt = now; netSay(`Multiplayer: the other player reloads to play with your game switches (${String(m.d || '').slice(0, 80)})`, 6); } }
   else if (m.t === 'hi') {
+    if (NET.role === 'host' && m.p !== NET_PROTO) { netSendRel({ t: 'ver', p: NET_PROTO, b: NET_BUILD }); netVerHostDrop(m.b); return; }   // C3a VERSION (a backup: netIncoming checks first)
     if (NET.role === 'join') {
+      if (m.p !== NET_PROTO) { netVerFail(m.b); return; }        // C3a VERSION: an older host sends no p
+      if (hsySwRx(m.sw)) return;                                 // C3a: his game switches differ: reloading with them
+      NET.hiOk = true;
       NET.mode = m.mode === 'vs' ? 'vs' : 'coop';
+      if (NET.st !== 'on' && NET.rel && NET.rel.open && NET.fast && NET.fast.open) netStart();   // C3a: the link starts once the version is known
       const back = m.sess && m.sess === NET.sess; NET.sess = m.sess || null;   // a rejoin of the same session: stay where you are
       if (back) { /* resync comes as 'drs' / 'vsr' and the next packets */ }
       else if (NET.mode === 'coop' && m.slot != null) { NET.warp = m.slot; stream.frontier = m.slot + CONFIG.stream.safeBehind; netSay('Together: joining the host\'s safe room', 3); }
       else if (NET.mode === 'vs') netSay('Versus: the host starts the match from the watch menu', 5);
       for (const e of [...ENEMY.list]) if (!e.net && !e.puppet) removeEnemy(e);
+      hsyRuRx(m.ru);                                             // C3a: the host's rules (difficulty, regen, mods, stealth, surrender)
     }
   }
   else if (m.t === 'vs') { if (NET.role === 'join') netVsApply(m, 1); }
@@ -15218,7 +15258,7 @@ function netRx(m) {
   else if (m.t === 'lay') mpwLayRx(m);
   else if (m.t === 'vsready') VS.otherReady = true;
   else if (m.t === 'vsgo') { if (NET.role === 'join') VS.goAt = performance.now() + 15000; }
-  else if (m.t === 'vsdead') { if (VS.on && !VS.over) { VS.score[0]++; xpAdd(LEVEL.gain.pvp, 'Player kill'); netSay(`Got him. You ${VS.score[0]} : ${VS.score[1]} them`, 3); } }
+  else if (m.t === 'vsdead') { if (VS.on && !VS.over) { VS.score[0]++; if (!m.r) xpAdd(LEVEL.gain.pvp, 'Player kill'); netSay(`${m.r ? 'He restarted: your point' : 'Got him'}. You ${VS.score[0]} : ${VS.score[1]} them`, 3); } }   // C3a: r = he used Restart in safe room
 }
 function netRemoteShot(m) {
   const r = stream.rooms.get(m.s); if (!r || !r.active || !mpwKindOk(r, m.k)) return;   // MPSYNC: never in the other kind of room at that slot
@@ -15259,14 +15299,14 @@ function netRemoteShot(m) {
  *  distance (your own handling plays at your ear). A stand-in gun { type, def } gives the right family and pitch.
  * ------------------------------------------------------------------------- */
 var MPS = { on: !/[?&]mpsfx=off\b/.test(QS), rx: false, n: 0, t0: 0, stub: new Map(), v: new THREE.Vector3(), w: new THREE.Vector3() };
-function mpsLive() { return !!(MPS && MPS.on && !MPS.rx && (MPS.sink || (typeof netLive === 'function' && netLive()))); }   // MPS.sink: ?dev tests
+function mpsLive(any) { return !!(MPS && (MPS.on || any) && !MPS.rx && (MPS.sink || (typeof netLive === 'function' && netLive()))); }   // MPS.sink: ?dev tests; any: sent with mpsfx off too
 // Your own held gun only (not an emote copy, not his copy, not a gun in the vise with no hand on it).
 function mpsGunTx(g, kind, e, sy, k) {
   if (!mpsLive() || !g || !g.type || !g.prop || !g.prop.holders || !g.prop.holders.length) return;
   mpsTx(kind, e, k, null, null, g.type, sy);
 }
 function mpsTx(kind, e = '', k = 1, pos = null, dir = null, gt = '', sy = '') {
-  if (!mpsLive()) return;
+  if (!mpsLive(kind === 'ubf')) return;                           // C3a: his launcher round copy is not a sound: mpsfx does not stop it
   const now = performance.now();
   if (now - MPS.t0 > 1000) { MPS.t0 = now; MPS.n = 0; }
   if (++MPS.n > 30) return;                                       // a flood guard (full-auto dry clicks, a stuck key)
@@ -15321,9 +15361,9 @@ function netKickRx(m) {
   } finally { NET.ehFrom = false; }
 }
 function mpsRx(m) {
-  if (!MPS.on || !m || typeof m.k !== 'string') return;
+  if (!m || typeof m.k !== 'string') return;
   if (m.k === 'ubf') { const P0 = mpsWhere(m); if (P0) { MPS.rx = true; try { mpsUbRemote(m, P0); } catch (er) { /* no copy */ } finally { MPS.rx = false; } } return; }   // MP fix: the round copy flies even while this side's audio is still asleep
-  if (!audio.ctx || audio.ctx.state !== 'running') return;
+  if (!MPS.on || !audio.ctx || audio.ctx.state !== 'running') return;   // C3a: mpsfx off = no sounds (the round copy above still flies)
   const P = mpsWhere(m); if (!P) return;
   const k = typeof m.kk === 'number' && isFinite(m.kk) ? clamp(m.kk, 0, 3) : 1, g = m.g ? mpsStub(m.g) : null;
   MPS.rx = true;
@@ -15351,7 +15391,7 @@ function mpsUbRemote(m, P) {
   const r = stream.rooms.get(m.s), f = r ? rF(r) : 1;            // MP fix: m.d is room-local (turned rooms flip x / z)
   const d = MPS.w.set(m.d[0] * f, m.d[1], m.d[2] * f); if (!isFinite(d.x + d.y + d.z) || d.lengthSq() < 0.5) return;
   d.normalize();
-  if (audio.ctx && audio.ctx.state === 'running') { ubSnd('fire', P.clone()); muzzleSmoke(P, d, 'shotgun'); }
+  if (audio.ctx && audio.ctx.state === 'running') { if (MPS.on) ubSnd('fire', P.clone()); muzzleSmoke(P, d, 'shotgun'); }
   const mesh = ubTpl(m.e === 'vog' ? 'vog' : 'm433p').clone(); scene.add(mesh);
   UB.shots.push({ p: P.clone(), v: d.clone().multiplyScalar(clamp(m.kk || 76, 20, 120)), dist: 0, t: 0, m: mesh, armed: false, rest: 0, spin: 0, remote: true });
   let nR = 0; for (const s of UB.shots) if (s.remote) nR++;       // MP fix: his copies capped on their own (never your own live / resting rounds)
@@ -15360,7 +15400,7 @@ function mpsUbRemote(m, P) {
 // Your underbarrel round went off: the other side gets the blast (as a grenade with no copy there: 'nb', the host
 // applies it to his men for you in co-op).
 function mpsUbBoom(P) {
-  if (!MPS || !MPS.on || typeof netLive !== 'function' || !netLive()) return;
+  if (typeof netLive !== 'function' || !netLive()) return;          // C3a: gameplay (the blast hurts on his side): sent whatever mpsfx is
   const r = roomContaining(P.x, P.z, 0.3, P.y) || stream.current; if (!r) return;
   try { netSendRel({ t: 'nb', id: 'ub' + (++MPS.ub || (MPS.ub = 1)), ty: 'frag', s: r.slot, rk: mpwK(r), o: [+rLX(r, P.x).toFixed(4), +(P.y - r.origin.y).toFixed(4), +rLZ(r, P.z).toFixed(4)] }); } catch (er) { /* link closing */ }
 }
@@ -15404,7 +15444,7 @@ function lbName(seed) {                                            // two words,
 }
 const lbId = (n) => (NET.cfg ? NET.cfg.prefix : NET_CFG_DEF.prefix) + 'lobby-' + n;
 const lbPlayers = () => (NET.st === 'on' || NET.st === 're' ? 2 : 1);
-function lbInfo() { return { t: 'info', v: 1, name: LOBBY.name, mode: NET.mode, players: lbPlayers(), private: false, build: '1109z', code: NET.code }; }
+function lbInfo() { return { t: 'info', v: 1, name: LOBBY.name, mode: NET.mode, players: lbPlayers(), private: false, build: NET_BUILD, p: NET_PROTO, code: NET.code }; }   // C3a VERSION: the real update number and protocol
 // Host: take the first free lobby slot on the broker the game peer is on; answer probes; keep it while the game runs.
 async function lbRegister(gen, b) {
   lbUnregister();
@@ -15452,7 +15492,8 @@ function lbProbe(p, id) {
       if (!m) return;
       if (m.t === 'info' && !info) {
         info = { name: String(m.name || 'Open game').slice(0, 40), mode: m.mode === 'vs' ? 'vs' : 'coop', players: Math.max(1, Math.min(2, +m.players || 1)),
-          private: !!m.private, build: String(m.build || ''), code: String(m.code || '').replace(/\D/g, '').slice(0, 4), id, ping: Math.round((performance.now() - t0) / 3) };
+          private: !!m.private, build: String(m.build || '').replace(/[^\w.]/g, '').slice(0, 12), code: String(m.code || '').replace(/\D/g, '').slice(0, 4), id, ping: Math.round((performance.now() - t0) / 3) };
+        info.old = m.p !== NET_PROTO;                                  // C3a VERSION: another build (shown, never joined)
         try { c.send({ t: 'pg', a: performance.now() }); } catch (e) { /* closed */ }
         t2 = setTimeout(() => fin(info), 1200);                     // no echo: keep the rough figure
       } else if (m.t === 'pgr' && info && typeof m.a === 'number') { info.ping = Math.max(1, Math.round(performance.now() - m.a)); fin(info); }
@@ -15486,7 +15527,7 @@ function lbSearch() {
       } finally { try { p.destroy(); } catch (e) { /* gone */ } }
     }));
     LOBBY.err = reached ? '' : netWhy('broker');
-    const L = Array.from(found.values()).sort((a, b) => (a.players - b.players) || (a.ping - b.ping));
+    const L = Array.from(found.values()).sort((a, b) => (a.old - b.old) || (a.players - b.players) || (a.ping - b.ping));   // C3a: other versions last
     LOBBY.list = L; LOBBY.at = performance.now(); LOBBY.page = 0;
     return L;
   })();
@@ -15505,7 +15546,7 @@ async function lbQuick(mode) {
   let L = [];
   try { L = await lbSearch(); } finally { LOBBY.qbusy = false; }
   if (NET.st !== 'off') return;                                    // something else started meanwhile
-  const g = L.find((x) => x.mode === NET.mode && x.players < 2 && !x.private);
+  const g = L.find((x) => x.mode === NET.mode && x.players < 2 && !x.private && !x.old);   // C3a: never another version
   if (g) { netSay(`Quick match: joining "${g.name}"`, 4); netJoin(g.code); return; }
   netSay(`Quick match: no open ${NET.mode === 'vs' ? 'versus' : 'co-op'} game, hosting a public one`, 5);
   netHost('pub');
@@ -15513,6 +15554,7 @@ async function lbQuick(mode) {
 function lbJoin(g) {
   if (!g) return;
   if (g.players >= 2) { netSay(`"${g.name}" already has two players`); return; }
+  if (g.old) { NET.verOther = g.build; netSay(`"${g.name}": ${netWhy('version')}`, 6); return; }   // C3a VERSION
   netJoin(g.code);
 }
 // Menu / watch cells: Browse (search, next page), three rows of found games.
@@ -15533,17 +15575,110 @@ function lbBrowsePress() {
 function lbRowLabel(i) {
   const g = lbRow(i);
   if (!g) return LOBBY.at && i === 0 && !LOBBY.list.length && !LOBBY.busy ? '(no games found)' : '—';
-  return `${g.players >= 2 ? '[FULL] ' : 'Join '}${g.name} · ${g.mode === 'vs' ? 'Versus' : 'Co-op'} · ${g.players}/2 · ${g.ping} ms`;
+  return `${g.old ? `[VERSION ${g.build || '?'}] ` : g.players >= 2 ? '[FULL] ' : 'Join '}${g.name} · ${g.mode === 'vs' ? 'Versus' : 'Co-op'} · ${g.players}/2 · ${g.ping} ms`;
 }
 function lbRowPress(i) { const g = lbRow(i); if (g) lbJoin(g); else lbSearch(); }
-function lbRowDim(id) { if (!/^ylb\d$/.test(id)) return false; const g = lbRow(+id[3]); return !g || g.players >= 2; }
+function lbRowDim(id) { if (!/^ylb\d$/.test(id)) return false; const g = lbRow(+id[3]); return !g || g.players >= 2 || g.old; }
 function lbVisToggle() {
   if (NET.st !== 'off') { netSay('Leave the game to change public / private'); return; }
   LOBBY.pub = !LOBBY.pub;
   try { localStorage.setItem('cqc.netpub.v1', LOBBY.pub ? 'pub' : 'priv'); } catch (e) { /* storage off */ }
   netSay(LOBBY.pub ? 'Hosting: public (listed, also a code)' : 'Hosting: private (code only)');
 }
-window.CQC_LOBBY = { search: () => lbSearch(), list: () => LOBBY.list.slice(), busy: () => !!LOBBY.busy, err: () => LOBBY.err };
+window.CQC_LOBBY = { search: () => lbSearch(), list: () => LOBBY.list.filter((g) => !g.old), busy: () => !!LOBBY.busy, err: () => LOBBY.err };   // C3a: the title lists only games of this version
+// ---- C3a VERSION: refused links -----------------------------------------------------------------------------
+function netVerWho(b) { NET.verOther = b ? String(b).replace(/[^\w.]/g, '').slice(0, 12) : ''; }
+function netVerSay(b) {                                            // host: a player of another version tried to join (said at most every 20 s)
+  const now = performance.now(); if (now - NET.verSaidAt < 20000) return;
+  NET.verSaidAt = now; netVerWho(b);
+  netSay(`Multiplayer: a player tried to join, but ${netWhy('version')}`, 8);
+}
+function netVerHostDrop(b) { netVerWho(b); netSoftDrop(netWhy('version')); }   // host: dropped, the code stays open
+function netVerFail(b) {                                           // joiner: the host is told, the link ends, that code is not dialled again
+  if (NET.role !== 'join') return;
+  netVerWho(b); if (NET.code) NET.verBad.add(NET.code);
+  try { netSendRel({ t: 'ver', p: NET_PROTO, b: NET_BUILD }); } catch (e) { /* closing */ }
+  netFail('version');
+}
+function netVerRx(m) { if (NET.role === 'join') netVerFail(m.b); else if (NET.role === 'host') netVerHostDrop(m.b); }
+/* ---------------------------------------------------------------------------
+ *  C3a HOST RULES (HSY). Co-op: the host decides the rules. While linked the joiner plays with the host's difficulty
+ *  (damage x, hardcore / practice), health regen, watch mods, stealth (on, difficulty) and surrender switch, and gets his
+ *  own back when he leaves (none of the host's is saved as his; the host's night mode neither). Versus: the host's regen
+ *  for both (damage, god mode and practice are already the same there). They come in 'hi' and in 'ru' when the host
+ *  changes one. Game switches picked at load (HSY_SW: penetration, C4, breakable walls, shelf boxes, brass, shield, smoke
+ *  grenades) come in 'hi' too: a joiner whose own differ reloads with the host's for that page load (hsyQS, cqc.hostsw.v1)
+ *  and rejoins the same code when he presses Start (HSY_OV, netAutoJoin); once per code (cqc.hsync.v1), else the
+ *  differences are only shown. AI-only switches are not in it (the host runs the men), nor any graphics switch.
+ * ------------------------------------------------------------------------- */
+var HSY = { ru: null, own: null, mdK: '', txK: '', txAt: 0, nightOwn: null, said: false };
+const HSY_SW = [['pen', 'penetration', () => PEN_ON], ['c4', 'C4', () => C4.on], ['roomwalls', 'breakable walls', () => RW.on],
+  ['shelfbox', 'shelf boxes', () => SHELF.on], ['brass', 'brass', () => BRASS.on], ['shield', 'shield', () => SHD.on], ['smokenade', 'smoke grenades', () => SMK_ON]];
+function hsyRu() { return HSY && HSY.ru && NET.role === 'join' ? HSY.ru : null; }   // (applyMenu runs before HSY exists)
+function hsyMods() { const R = hsyRu(); return R && NET.mode === 'coop' ? R.md : null; }
+function hsyRuTx() {
+  const S = stealthState(), md = {}; for (const [k] of MOD_LIST) md[k] = MOD[k] ? 1 : 0;
+  return { dmg: MENU.dmg, mode: MENU.mode, rg: MENU.regen ? 1 : 0, md, so: S.on ? 1 : 0, sd: S.diff, su: SURR.on ? 1 : 0 };
+}
+function hsySwTx() { const o = {}; for (const [k, , get] of HSY_SW) o[k] = get() ? 1 : 0; return o; }
+function hsyRuRx(R) {
+  if (NET.role !== 'join' || !R || typeof R !== 'object') return;
+  const md = {}; for (const [k] of MOD_LIST) md[k] = !!(R.md && R.md[k]);
+  const ru = { dmg: MENU_CHOICES.dmg.includes(R.dmg) ? R.dmg : 'normal', mode: MENU_CHOICES.mode.includes(R.mode) ? R.mode : 'standard', rg: !!R.rg, md,
+    so: !!R.so, sd: ['easy', 'normal', 'hard'].includes(R.sd) ? R.sd : 'normal', su: !!R.su };
+  const first = !HSY.ru, mine = MODVS.saved || MOD;
+  const differ = ru.mode !== MENU.mode || ru.dmg !== MENU.dmg || ru.rg !== !!MENU.regen || MOD_LIST.some(([k]) => md[k] !== !!mine[k]);
+  HSY.ru = ru; HSY.mdK = MOD_LIST.map(([k]) => (md[k] ? 1 : 0)).join('');
+  try { applyMenu(); } catch (e) { /* settings */ }
+  hsyTick();
+  if (first && differ && NET.mode === 'coop') setTimeout(() => { if (HSY.ru === ru) netSay(`Together: the host's rules (${ru.mode}, damage ${ru.dmg}, ${ru.rg && ru.mode !== 'hardcore' ? 'regen' : 'no regen'}${HSY.mdK.indexOf('1') >= 0 ? ', mods on' : ''})`, 4); }, 3500);
+}
+// Every frame (modVsTick): the joiner keeps the host's stealth and surrender switches; the host sends a change of rules.
+function hsyTick() {
+  const R = hsyRu();
+  if (R && NET.mode === 'coop') {
+    const S = stealthState();
+    if (!HSY.own) HSY.own = { so: S.on, sd: S.diff, su: SURR.on };
+    if (S.on !== R.so) S.on = R.so;
+    if (S.diff !== R.sd) S.diff = R.sd;
+    if (SURR.on !== R.su) SURR.on = R.su;
+  }
+  if (NET.role === 'host' && NET.st === 'on') {
+    const now = performance.now(); if (now - HSY.txAt < 1000) return;
+    HSY.txAt = now;
+    const ru = hsyRuTx(), K = JSON.stringify(ru);
+    if (K !== HSY.txK) { HSY.txK = K; netSendRel({ t: 'ru', ru }); }
+  }
+}
+function hsyLeave() {
+  try { sessionStorage.removeItem('cqc.hostsw.v1'); } catch (e) { /* none */ }   // the host's switches were for that game only (this page keeps its QS)
+  const O = HSY.own, had = !!HSY.ru, n = HSY.nightOwn;
+  HSY.ru = null; HSY.own = null; HSY.mdK = ''; HSY.txK = ''; HSY.said = false; HSY.nightOwn = null;
+  if (O) { const S = stealthState(); S.on = O.so; S.diff = O.sd; SURR.on = O.su; }
+  const nt = n != null && !!MENU.night !== !!n; if (nt) MENU.night = n;
+  if (had || nt) try { applyMenu(); } catch (e) { /* settings */ }
+  if (nt) try { nightApplyAll(); } catch (e) { /* rooms */ }
+}
+// The host's game switches ('hi' sw): a joiner whose own differ reloads with them (true = reloading, the link is left).
+function hsySwRx(sw) {
+  if (NET.role !== 'join' || !sw || typeof sw !== 'object') return false;
+  const diff = HSY_SW.filter(([k, , get]) => sw[k] != null && !!sw[k] !== !!get());
+  if (!diff.length) return false;
+  const names = diff.map(([, n]) => n).join(', '), code = NET.code;
+  let ok = false;
+  try { ok = sessionStorage.getItem('cqc.hsync.v1') !== code; sessionStorage.setItem('cqc.hsync.v1', code); } catch (e) { ok = false; }   // once per code; no storage = no reload
+  if (!ok) { if (!HSY.said) { HSY.said = true; netSay(`Multiplayer: the host plays with other game switches (${names}). Set them the same (terminal OPTIONS) to play the same game`, 8); } return false; }
+  const f = {}; for (const [k, , get] of HSY_SW) f[k] = (sw[k] != null ? !!sw[k] : !!get()) ? 'on' : 'off';
+  try { netSendRel({ t: 'hsw', d: names }); } catch (e) { /* closing */ }
+  netLeave(true);                                                  // (clears an older override: written after it)
+  try { sessionStorage.setItem('cqc.hostsw.v1', JSON.stringify({ code, f })); if (window.CQC_DF && window.CQC_DF.dev) sessionStorage.setItem('cqc.devpick', window.CQC_DF.dev); } catch (e) { netSay(`Multiplayer: the host plays with other game switches (${names}). Set them the same (terminal OPTIONS) and join again`, 8); return true; }
+  netSay(`Multiplayer: the host plays with other game switches (${names}). Reloading with his for this game: press Start after it and you rejoin him`, 8);
+  setTimeout(() => {
+    try { const xs = renderer.xr.getSession && renderer.xr.getSession(); if (xs) xs.end().catch(() => {}); } catch (e) { /* no session */ }
+    setTimeout(() => location.reload(), 400);
+  }, 2200);
+  return true;
+}
 // ---- modes: TOGETHER (co-op: the host runs the AI, the joiner sees copies) and VERSUS (own safe rooms, two rooms between) ----
 NET.mode = (() => { try { return localStorage.getItem('cqc.netmode.v1') === 'vs' ? 'vs' : 'coop'; } catch (e) { return 'coop'; } })();
 NET.pup = new Map(); NET.nidC = 0; NET.tgt = null; NET.remW = new THREE.Vector3(); NET.remOk = false; NET.remDead = false; NET.enAcc = 0;
@@ -15554,6 +15689,7 @@ const netHostAI = () => !netLive() || (NET.mode === 'coop' && NET.role === 'host
 function netTitleBegin() {
   let c = null; try { c = window.CQC_MP ? window.CQC_MP() : null; } catch (e) { c = null; }
   if (!c || !NET.on || NET.st !== 'off') return;
+  if (HSY_OV && HSY_OV.code) return;                               // C3a: rejoining the host after a reload with his switches (netAutoJoin)
   if (c.mode) NET.mode = c.mode === 'vs' ? 'vs' : 'coop';
   if (c.sel === 'quick') { lbQuick(NET.mode); return; }        // LOBBY: join the first open game of this mode, else host a public one
   if (c.sel === 'host') { NET.codeAt = performance.now(); netHost(c.pub ? 'pub' : 'priv'); }
@@ -15988,7 +16124,7 @@ function netVsTick() {
   let all = true;
   for (let j = 0; j < 4; j++) { const r = stream.rooms.get(VS.B + j); if (!(r && r.active)) { all = false; break; } }
   const mine = stream.rooms.get(VS.my);
-  if (!VS.placed && all && mine && mine.kind === 'safe') { netPlaceIn(mine, false); VS.placed = true; VS.ready = true; netSendRel({ t: 'vsready' }); netSay('Versus: in your safe room. Waiting for the other player', 4); }
+  if (!VS.placed && all && mine && mine.kind === 'safe') { netPlaceIn(mine, false); refillInventory(); VS.placed = true;   /* C3a: both start with the same spares */ VS.ready = true; netSendRel({ t: 'vsready' }); netSay('Versus: in your safe room. Waiting for the other player', 4); }
   if (NET.role === 'host' && VS.ready && VS.otherReady && !VS.goAt) { netSendRel({ t: 'vsgo' }); VS.goAt = performance.now() + 15000; }
   if (VS.goAt && VS.lock) {
     const left = Math.ceil((VS.goAt - performance.now()) / 1000);
@@ -16003,12 +16139,15 @@ function netVsRespawn() {
   const r = stream.rooms.get(VS.my); if (!r || !r.active || r.kind !== 'safe') return false;
   netPlaceIn(r, false);                                           // your own safe room, facing its door (the joiner's is turned round to open into the match)
   refillInventory(); playerState.dead = false; playerState.hp = CONFIG.enemy.playerHealth; playerState.hurt = 0; xrState.crouchOn = false; hpUi();
+  _vel.set(0, 0, 0); playerState.hasPrev = false;                  // C3a: as respawnPlayer (2.19): the body starts again under you (feet, height)
+  BODY.init = false; BODY.feet = null; BODY.hasLast = false; BODY.vel.set(0, 0, 0); BODY.gait = false; BODY.drop = 0; BODY.relearn = true;
   return true;
 }
 if (/[?&]dev\b/.test(QS)) window.__cqcNet = { NET, VS, netRx, netStart, netTick, netHost, netJoin, netLeave, netVsBegin, netVsApply, netEnRx, netPlaceIn, netTargetFor, netEhRx, netSendRel, netSendFast, netLinkTick, netStats, netSoftDrop, netStatusText, netStatusLabel, netStatusPress, netCfgLoad, netKillChans, netSample, NET_SIM, NG, ngCheck, playerState: () => playerState, playerHit: (...a) => playerHit(...a), loopRun: () => loop.run };
 (function netAutoJoin() {                                        // ?join=1234: join as soon as the game is running
-  const m = /[?&]join=(\d{4})\b/.exec(location.search); if (!m || !NET.on) return;
-  const t = setInterval(() => { try { if (gameStarted) { clearInterval(t); netJoin(m[1]); } } catch (e) { /* not yet */ } }, 500);
+  const q = /[?&]join=(\d{4})\b/.exec(location.search), code = q ? q[1] : HSY_OV && HSY_OV.code;   // C3a: or the host's code after a reload with his switches
+  if (!code || !NET.on) return;
+  const t = setInterval(() => { try { if (gameStarted) { clearInterval(t); netJoin(code); } } catch (e) { /* not yet */ } }, 500);
 })();
 // --- the other player's body ---------------------------------------------------------------------
 // NETSMOOTH sample: Hermite between packets (his sent velocity / yaw rate, else the neighbours' differences), yaw on the
@@ -35466,10 +35605,10 @@ function shdBash() {
   const P = SHD.v.setFromMatrixPosition(S.root.matrixWorld), F = SHD.v2.set(0, 0, -1).applyQuaternion(S.root.quaternion).setY(0).normalize();
   let kind = 'wall', k = 1;
   for (const e of ENEMY.list) {
-    if (e.dead || !e.room.active || e.net) continue;
+    if (e.dead || !e.room || !e.room.active || e.mine3p) continue;   // C3a: the other player's body too (not your own emote body)
     const ex = rWX(e.room, e.pos.x) - P.x, ez = rWZ(e.room, e.pos.y) - P.z, d = Math.hypot(ex, ez);
     if (d > 1.15 || (ex * F.x + ez * F.z) / (d || 1) < 0.5) continue;
-    if (e.puppet) { netMelee(e, 12, F); kind = 'man'; continue; }   // MP fix: a host man's copy: sent, not applied here
+    if (e.puppet || e.net) { netMelee(e, 12, F); kind = 'man'; continue; }   // MP fix: a host man's copy / the other player: sent, not applied here
     e.hp -= 12; e.hitT = wnow(); e.stumble = Math.min(0.9, (e.stumble || 0) + 0.75); e.flashUntil = Math.max(e.flashUntil || 0, wnow() + 0.6);
     e.lastKnown.set(rLX(e.room, P.x), enemyBaseY(e) + 1.3, rLZ(e.room, P.z)); e.hasKnown = true;
     aiHurt(e, false, wnow());
@@ -39864,7 +40003,7 @@ function playerHit(part, dir, E = 1, k = 1) {
     nBurst(t, 0.12, 'lowpass', 260, 1, 0.9, 0.1, 0.05); tone(t, 90, 40, 0.15, 0.6, 'sine', 0.05);
   }
   if (playerState.hp <= 0) {
-    if (MENU.mode === 'practice' && !VSR) playerState.hp = 1;          // step 11: practice: you feel it, you don't go down
+    if ((hsyRu() ? hsyRu().mode : MENU.mode) === 'practice' && !VSR) playerState.hp = 1;          // step 11: practice: you feel it, you don't go down (C3a: co-op joiner: the host's mode)
     else { playerState.hp = 0; playerState.dead = true; playerState.deadT = 0; stillsAsk(`${stillsWhere(stream.current)} · down`, 'down', 0.12); }   // step 42
   }
   hpUi();
@@ -46066,13 +46205,21 @@ const WATCH = { group: null, face: null, faceCv: null, faceTex: null, panel: nul
 const MODVS = { saved: null };
 function modVsLive() { try { return netLive() && NET.mode === 'vs'; } catch (e) { return false; } }
 function modVsTick() {
-  const vs = modVsLive();
-  if (vs && !MODVS.saved) {
-    MODVS.saved = { ...MOD }; let any = false;
+  hsyTick();                                                       // C3a: the host's rules (stealth, surrender; the host sends changes)
+  const vs = modVsLive(), hm = vs ? null : hsyMods();              // C3a: a co-op joiner plays with the host's mods (his own come back after)
+  if (vs && (!MODVS.saved || MODVS.hk)) {
+    if (!MODVS.saved) MODVS.saved = { ...MOD };
+    MODVS.hk = ''; let any = false;
     for (const [k] of MOD_LIST) { if (MOD[k]) any = true; MOD[k] = false; }
     applyMenu(); TERM.dirty = true; WATCH.dirty = true; modDomSync(); panel.dirty = true;
     if (any) netSay('Versus: mods are off (god mode, one-shot, unlimited ammo, fast move)', 4);
-  } else if (!vs && MODVS.saved) {
+  } else if (hm && (!MODVS.saved || MODVS.hk !== HSY.mdK)) {
+    if (!MODVS.saved) MODVS.saved = { ...MOD };
+    MODVS.hk = HSY.mdK;
+    for (const [k] of MOD_LIST) MOD[k] = !!hm[k];
+    applyMenu(); TERM.dirty = true; WATCH.dirty = true; modDomSync(); panel.dirty = true;
+  } else if (!vs && !hm && MODVS.saved) {
+    MODVS.hk = '';
     for (const [k] of MOD_LIST) MOD[k] = MODVS.saved[k] === true;
     MODVS.saved = null;
     applyMenu(); TERM.dirty = true; WATCH.dirty = true; modDomSync(); panel.dirty = true;
@@ -46080,6 +46227,7 @@ function modVsTick() {
 }
 function modSet(k, v) {
   if (modVsLive()) { toast('Mods are off in versus', 1600); modDomSync(); return; }
+  if (hsyMods()) { toast('Together: the host sets the mods', 1600); modDomSync(); return; }   // C3a
   MOD[k] = v;
   try { localStorage.setItem(MOD_KEY, JSON.stringify(MOD)); } catch (e) { /* this visit */ }
   applyMenu(); TERM.dirty = true; WATCH.dirty = true; modDomSync(); panel.dirty = true;
@@ -46546,13 +46694,15 @@ function restartToSafe() {
   for (const r of stream.rooms.values()) if (r.kind === 'safe' && r.active) safe = r;
   if (!safe) { toast('The safe room is still being built. Try again in a moment'); modDomSync(); return; }
   if (playerState.dead) { modDomSync(); return; }                 // already on the way back
+  const vsPt = VS.on && netLive() && VS.goAt && !VS.lock && !VS.over;   // C3a: in a live versus match a restart counts as a death (his point)
+  if (vsPt) { VS.score[1]++; try { netSendRel({ t: 'vsdead', r: 1 }); } catch (e) { /* link closing */ } }
   respawnPlayer();                                                 // newest safe room, run over, men reset
   refillInventory(); panel.dirty = true;
   playerState.hp = CONFIG.enemy.playerHealth; playerState.hurt = 0; hpUi();
   deathFade = 1;                                                   // a short black fade over the move
   if (WATCH.open) watchOpen(false);
   modPanelToggle(false);
-  toast('Restarted in the safe room. Restocked', 2600);
+  if (vsPt) netSay(`Restarted: counts as a death. You ${VS.score[0]} : ${VS.score[1]} them`, 3); else toast('Restarted in the safe room. Restocked', 2600);
 }
 function modDomSync() {
   for (const b of document.querySelectorAll('#mwGrid button[data-mod]')) { const on = !!MOD[b.dataset.mod]; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.querySelector('b').textContent = on ? 'ON' : 'OFF'; }
@@ -67115,7 +67265,7 @@ function stealthState() {
   return STEALTH;
 }
 const STEALTH_DIFF = { easy: { range: 0.7, build: 0.6, light: 1.5, hear: 0.8 }, normal: { range: 1, build: 1, light: 1, hear: 1 }, hard: { range: 1.25, build: 1.5, light: 0.7, hear: 1.2 } };
-function stealthSave() { const S = stealthState(); try { localStorage.setItem(STEALTH_KEY, JSON.stringify({ on: S.on, diff: S.diff, meter: S.meter })); } catch (e) { /* */ } }
+function stealthSave() { const S = stealthState(), O = HSY && HSY.own; try { localStorage.setItem(STEALTH_KEY, JSON.stringify({ on: O ? O.so : S.on, diff: O ? O.sd : S.diff, meter: S.meter })); } catch (e) { /* */ } }   // C3a: the host's stealth is not saved as yours
 const _st = { a: new THREE.Vector3(), b: new THREE.Vector3(), d: new THREE.Vector3() };
 // Light at your chest, 0..1 (E / (E + E0)). Spots: cone, distance, one ray each (shadow); rects as points; your torch.
 function stealthLight() {
