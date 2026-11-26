@@ -5459,7 +5459,7 @@ function awOk(m) {
   if (Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile')) return false;            // its own shader patch (macro walls, decals, glass...)
   if (m.transparent || m.alphaTest > 0 || m.alphaMap || m.transmission > 0 || !m.depthWrite || m.wireframe) return false;   // painted floor lines and trays (polygon offset) wear too
   const e = m.emissive; if (m.emissiveMap || (e && (e.r + e.g + e.b) * (m.emissiveIntensity ?? 1) > 0.004)) return false;
-  if (m.map) { const set = awSet(m.map); if (!set || /concrete|drywall|ceiling|plaster|tile/.test(set)) return false; }
+  if (m.map) { const set = awSet(m.map); if (!set || /concrete|drywall|ceiling|plaster|tile|smoked oak/.test(set)) return false; }   // 2.42: the dark table / bench tops stay plain
   else { const c = m.color; if (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b < 0.003) return false; }   // gaps, slots, screens: darkness, not a surface
   return true;
 }
@@ -6280,7 +6280,7 @@ renderer.xr.setFoveation(CONFIG.xr.foveation);
 const MV = { frames: 0, drain: 0, on: /[?&]mv=on\b/.test(QS) };   // OFF by default: black flashing / inverted view reported in the headset; ?mv=on to try it
 renderer.xr.multiview = MV.on;
 renderer.xr.addEventListener('sessionstart', () => { MV.frames = 0; });
-renderer.xr.addEventListener('multiviewfail', () => { MV.on = false; try { localStorage.setItem('cqc.mv.fail', '1'); } catch (e) { /* private mode */ } toast('Multiview is not supported here: enter VR again (each eye is drawn on its own)', 5000); });
+renderer.xr.addEventListener('multiviewfail', () => { MV.on = false; try { localStorage.setItem('cqc.mv.fail', '1'); optSet('mv', false, 'on'); } catch (e) { /* private mode */ } toast('Multiview is not supported here: enter VR again (each eye is drawn on its own)', 5000); });
 {                                                        // the first 40 multiview frames: errors raised by the frame's own draw
   const render0 = renderer.render.bind(renderer);
   renderer.render = function (s, c) {
@@ -6297,7 +6297,7 @@ function mvCheck() {                                     // any GL error in the 
   const e = renderer.getContext().getError();
   if (e !== 0) {
     MV.frames = 40;
-    try { localStorage.setItem('cqc.mv.fail', '1'); } catch (err) { /* private mode */ }
+    try { localStorage.setItem('cqc.mv.fail', '1'); optSet('mv', false, 'on'); } catch (err) { /* private mode */ }   // the saved OPTIONS switch off too (it put &mv=on back on every load)
     console.warn('[XR] multiview drew with GL error ' + e + ': off from the next VR session');
     renderer.xr.multiview = MV.on = false;                // never keep drawing a broken picture: leave VR now
     toast('Multiview failed: enter VR again (each eye is drawn on its own)', 5000);
@@ -6379,7 +6379,7 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
       return;
     }
   }
-  clearTimeout(GLR.t); GLR.t = setTimeout(() => { if (GLR.el && GLR.el.style.display !== 'none') GLR.el.innerHTML = 'The graphics did not come back.<br>Restart the Xbox (Settings, General, Power options, Restart now) and open the page again.'; }, 20000);
+  clearTimeout(GLR.t); GLR.t = setTimeout(() => { if (GLR.el && GLR.el.style.display !== 'none') GLR.el.innerHTML = LITE.xbox ? 'The graphics did not come back.<br>Restart the Xbox (Settings, General, Power options, Restart now) and open the page again.' : 'The graphics did not come back.<br>Close other tabs, quit the browser completely (on a headset: close and reopen the browser), then open the page again.'; }, 20000);   // the Xbox advice only on the Xbox
 });
 renderer.domElement.addEventListener('webglcontextrestored', () => {
   clearTimeout(GLR.t); if (GLR.el) GLR.el.style.display = 'none';
@@ -8770,6 +8770,16 @@ function ceilingPlan(L, w, d, R) {
     if ((L.columns || []).some(([cx, cz]) => Math.abs(x - cx) < 0.4 && Math.abs(z - cz) < 0.4)) continue;   // step 17: not inside a column
     if ((L.partitions || []).some((sp) => !sp.pony && Math.abs(z - sp.z) < 0.25 && x > sp.x - sp.len / 2 - 0.15 && x < sp.x + sp.len / 2 + 0.15)) continue;
     L.sprinklers.push([Math.round(x * 100) / 100, Math.round(z * 100) / 100]);
+  }
+  // 1.64 'at least one a room': under ~6.9 m the grid's only head is on the smoke detector; put one 1-1.4 m off it
+  // (across the troffer line first), with the same rules. No random draws (the layout after it is unchanged).
+  if (!L.sprinklers.length) for (const [ox, oz] of w >= d ? [[0, 1], [0, -1], [0, 1.4], [0, -1.4], [1, 0], [-1, 0]] : [[1, 0], [-1, 0], [1.4, 0], [-1.4, 0], [0, 1], [0, -1]]) {
+    const x = L.smoke[0] + ox, z = L.smoke[1] + oz;
+    if (Math.abs(x) > w / 2 - 0.5 || Math.abs(z) > d / 2 - 0.5) continue;
+    if (L.troffers.some(([tx, tz]) => Math.abs(x - tx) < 0.55 && Math.abs(z - tz) < 0.85)) continue;
+    if ((L.columns || []).some(([cx, cz]) => Math.abs(x - cx) < 0.4 && Math.abs(z - cz) < 0.4)) continue;
+    if ((L.partitions || []).some((sp) => !sp.pony && Math.abs(z - sp.z) < 0.25 && x > sp.x - sp.len / 2 - 0.15 && x < sp.x + sp.len / 2 + 0.15)) continue;
+    L.sprinklers.push([Math.round(x * 100) / 100, Math.round(z * 100) / 100]); break;
   }
 }
 
@@ -11169,7 +11179,7 @@ const RWSEE = { on: !/[?&]rwsee=off\b/.test(QS), d: 15 };
 function rwSeeInto(cur, r) {
   if (!cur || !r || !r.active) return false;
   const a = roomMemory.get(cur._mk || (cur._mk = memKey(cur))), b = roomMemory.get(r._mk || (r._mk = memKey(r)));   // PERF Task 9: the key string made once per room
-  if (!a || !b || !a.rwThru || !b.rwThru) return false;
+  if (!a || !b || !a.rwThru || !b.rwThru || !a.rwWith || !a.rwWith[r._mk]) return false;   // a hole joining these two rooms
   const A = anchor(Math.min(cur.slot, r.slot));
   return Math.hypot(A.x - _sh.x, A.y - _sh.z) < RWSEE.d;
 }
@@ -11978,7 +11988,7 @@ function doorOpenBy(door, how, now) {
   const side = doorSide(door, _du.h.x, _du.h.z);
   const away = side > 0 ? P.maxOpen * 0.88 : -P.maxBack * 0.88;
   const toward = side > 0 ? -P.maxBack * 0.88 : P.maxOpen * 0.88;
-  door.drive = { target: how === 'pull' ? toward : away, k: 9, c: 6, from: now + U.latchDelay, until: now + (PACE_ON ? 5.2 : 2.6), cap: U.pace };
+  door.drive = { target: how === 'pull' ? toward : away, k: 4.5, c: 6.5, from: now + U.latchDelay, until: now + (PACE_ON ? 5.5 : 3.2), cap: CONFIG.pace.drive };   // calmer doors: the press path (operateDoor only shuts an open leaf)
   door.pullUntil = how === 'pull' ? door.drive.until : 0;
   leverHold(door, now + U.latchDelay + 0.45);
 }
@@ -17476,7 +17486,7 @@ try {
  * target), chroma fringes x0.4, bloom radius 0.55 -> 0.4, render scale allowed up to the screen (max 2x;
  * auto quality still drops it to hold the frame rate). Headset: fixed foveation 0.5 -> 0.35 at session start
  * (the existing adaptive foveation still raises it while frames drop). Textures already use anisotropy 8 / 4. */
-const SHARP = { on: !/[?&]sharp=off/.test(QS), cas: 0.6, chromaK: 0.4, bloomR: 0.4, maxPr: LITE.on ? 1 : 2, fov: 0.3, base: null };   // 2.75: VR foveation 0.3 (was 0.2) for headroom   // VR sharpness pass: fixed foveation 0.2 (was 0.35)   // PERF: lite never raises the render scale past 1x
+const SHARP = { on: !/[?&]sharp=off/.test(QS), cas: 0.6, chromaK: 0.4, bloomR: 0.4, maxPr: LITE.on ? 1 : CONFIG.perf.desktop.maxPixelRatio, fov: 0.3, base: null };   // 2.75: VR foveation 0.3 (was 0.2) for headroom   // VR sharpness pass: fixed foveation 0.2 (was 0.35)   // PERF: lite never raises the render scale past 1x   // lighter frame: up to the desktop cap (1.25), no longer raised to 2x
 if (SHARP.on && typeof comfort.sharp !== 'boolean') comfort.sharp = true;
 function sharpApply() {
   if (!SHARP.on) return;
@@ -18877,7 +18887,7 @@ const WEAPON_DEFS = {
     flash: 0.13, flashShape: { star: 0.9, width: 1.1, length: 0.9 }, flashLight: 26, sound: 'akm', casing: 'c9', oneHand: { rate: 12, droop: 0.1 }
   },
   shotgun: {
-    label: '12 gauge 870 pump', cls: 'shotgun', grips: { primary: 'smg', support: 'sg_sup', rack: null, rot: -0.17 },   // step 28: pistol grip, held like the MPX action: 'pump', mass: 3.6, capacity: 10, magType: null,
+    label: '12 gauge 870 pump', cls: 'shotgun', grips: { primary: 'smg', support: 'sg_sup', rack: null, rot: -0.17 }, action: 'pump', mass: 3.6, capacity: 10, magType: null,   // step 28: pistol grip, held like the MPX
     palm: [0, -0.038, 0.062],
     col: { half: [0.022, 0.088, 0.525], center: [0, -0.064, -0.155] },
     muzzle: [0, 0, -0.68], chamber: [0, 0, -0.075], eject: [0.02, 0.006, -0.1], ejectVel: [2.0, 1.1, 0.25],
@@ -22610,7 +22620,7 @@ function c4DeskPlace(quiet) {
   c4Stick(p, S.p, S.n, S.door, S.room, camera.getWorldDirection(new THREE.Vector3()));
   c4NetPlace(p);
   sfx('pouch');
-  toast(`Charge placed (${inv.c4} left). Step back and press 6 to fire`, 2600);
+  toast(`Charge placed (${inv.c4} left). Step back and ${PAD.active ? 'hold D-pad down' : 'press 8'} to fire`, 2600);   // 8 fires (6 is the launcher)
   return true;
 }
 // 8 tapped: place when the dot is on a surface in reach, else fire. Held C4_C.hold s: fire.
@@ -23728,7 +23738,7 @@ function gcSegs(h, k, s0, s1, A, o, ents, pad = 0) {     // segments s0..s1 of f
  * ------------------------------------------------------------------------- */
 const THUMB_WRAP = {
   on: !/[?&]thumbwrap=off/.test(QS),
-  opp: [-0.9, 1.3], abd: [-0.9, 0.9],   // step 59.4: wider, so a low left-side thumb is reachable coarse: 0.15, fine: 0.05, warm: 0.15,
+  opp: [-0.9, 1.3], abd: [-0.9, 0.9], coarse: 0.15, fine: 0.05, warm: 0.15,   // step 59.4: wider, so a low left-side thumb is reachable
   pad: 0.0012,          // m clearance beyond the (squished) bone radii
   side: 0.003,          // m: thumb middle and tip at least this far past the grip's centre plane, on the thumb side
   flexMax: 1.6, flexStep: 0.12,
@@ -26916,7 +26926,7 @@ function updateGun(g, dt, now) {
   if (g.parts.trigger) g.parts.trigger.rotation.x = g.parts.triggerPull * g.trigger;
   if (g.parts.selector) g.parts.selector.rotation.x += ((g.def.selAngles || SEL_ANGLES)[g.mode] - g.parts.selector.rotation.x) * (1 - Math.exp(-25 * dt));
   const W = CONFIG.weapons;
-  if (pull < W.triggerReset) { if (g.giBinArm) giReleased(g, now); if (!g.triggerReset && g.rstArm) dryResetSfx(g); g.rstArm = false; g.triggerReset = true; g.dry = false; }   // step 101: the reset tick after a pistol shot
+  if (pull < W.triggerReset || (g.primary && !g.triggerReset && pull < giReset(g, W.triggerReset))) { if (g.giBinArm) giReleased(g, now); if (!g.triggerReset && g.rstArm) dryResetSfx(g); g.rstArm = false; g.triggerReset = true; g.dry = false; }   // step 101: the reset tick after a pistol shot
   if (g.primary && pull > W.triggerPull) {
     const autoOn = (d.auto || g.sw) && g.mode === 'auto' && !giBin(g);   // step 78: a Glock with the auto sear (GI: a binary trigger's AUTO is BINARY)
     if (g.triggerReset || (autoOn && now >= g.nextShot)) {
@@ -28970,11 +28980,10 @@ const wbKey = (it) => gfitKey(it.sub, !!it.big, wbVar(it));
 function gfitOk(type, key) { if (!GFIT.on || !type) return true; const S = GFIT.m[key]; return !S || S.has(type); }
 function gfitRowOk(type, it) {                                     // a store row (another gun's part): its bench spot's key
   if (!GFIT.on) return true;
-  if (!GFIT.rows) { GFIT.rows = new Map(); for (const L of [WB_G17, WB_AKM, WB_AWM, WB_M4, WB_M19, typeof O2_TABLE !== 'undefined' ? O2_TABLE : [], typeof UB_SPOTS !== 'undefined' ? UB_SPOTS : []]) for (const t of L || []) if (t[6]) GFIT.rows.set(t[6], gfitKey(t[0], t[1], t[5])); }
+  if (!GFIT.rows) { GFIT.rows = new Map(); for (const L of [WB_G17, WB_AKM, WB_AWM, WB_M4, WB_M19, DRUM_TABLE, typeof O2_TABLE !== 'undefined' ? O2_TABLE : [], typeof UB_SPOTS !== 'undefined' ? UB_SPOTS : []]) for (const t of L || []) if (t[6]) GFIT.rows.set(t[6], gfitKey(t[0], t[1], t[5])); }
   const k = GFIT.rows.get(it.id);
   if (k) return gfitOk(type, k);
-  const pis = (x) => x === 'g17' || x === 'm1911';
-  return it.anyGun ? true : pis(type) === pis(it.gun) && it.gun !== 'awp' && type !== 'awp';   // no spot: same family only
+  return !!it.anyGun;   // no bench spot (store-only rows: magazines, sights, stocks, grip panels): its own gun only (1.52)
 }
 const GFIT_GRIP = new Set(['akvg', 'akag', 'akhs', 'm4:vfg', 'm4:afg', 'vfgl']);
 function gfitRefuse(g, it) {
@@ -29337,7 +29346,7 @@ function wbAttRelease(p) {
   p.root.updateMatrixWorld(true);
   if (g && wbNearGun(g, p) && gfitRefuse(g, it)) return false;   // GUN FIT: not for this gun (only when you let it go on / at the gun)
   if (g && it.o2 && O2.on) return o2BenchFit(g, p, WB.reach.part);   // new optics: its place on this gun (out of reach: it stays where let go)
-  if (g && it.ub && !(it.ub === 'vfgl' && ubRailDev())) { const r = ubBenchFit(g, p, WB.reach.part); if (r !== null) return r; }   // UNDERBARREL: its seat on the clamped gun
+  if (g && it.ub && !(it.ub === 'vfgl' && ubRailDev() && railFaces(g).length)) { const r = ubBenchFit(g, p, WB.reach.part); if (r !== null) return r; }   // UNDERBARREL: its seat on the clamped gun (a foregrip light with no rail: its clamp under the handguard)
   if (g && !muzIsDev(it) && railDevOf(it)) { const r = railBenchFit(g, p, WB.reach.dev); if (r !== null) return r; }   // step 112: the next free rail spot
   if (g && muzIsDev(it)) { if (muzBenchFit(g, p, WB.reach.muz)) return true; }   // step 103: onto the chain's front end
   else if (g && it.awm && AWMA.ready && (g.type === 'awp' || it.awm === 'kf' || it.awm === 'shade')) { const r = awmBenchFit(g, p, WB.reach.part); if (r !== null) return r; }   // other guns: the generic snap below   // step 113: its place on the AWM
@@ -29890,7 +29899,7 @@ function wbDeskAtt0(p) {
   }
   if (gfitRefuse(g, it)) return;                                   // GUN FIT
   if (it.o2 && O2.on) { wbUnhook(it); if (o2BenchFit(g, p, 0)) toast(`${it.label} on. Click it again to take it off, B to lock`); return; }   // new optics
-  if (it.ub && !(it.ub === 'vfgl' && ubRailDev())) { wbUnhook(it); const r = ubBenchFit(g, p, 0); if (r === true) toast(`${it.label} on. Click it again to take it off, B to lock`); return; }   // UNDERBARREL
+  if (it.ub && !(it.ub === 'vfgl' && ubRailDev() && railFaces(g).length)) { wbUnhook(it); const r = ubBenchFit(g, p, 0); if (r === true) toast(`${it.label} on. Click it again to take it off, B to lock`); return; }   // UNDERBARREL
   if (railDevOf(it)) {                                              // step 112: the next free rail spot (null: no rails on this gun)
     wbUnhook(it);
     const r = railBenchFit(g, p, 0);
@@ -33835,15 +33844,17 @@ function rwMirror(room, rw, si, x, y, R, crush, seed) {
     if (nb) {
       const seg = rw.segs[si];
       rwStamp(rw, si, x, y, R * 1.08, crush, seed + 7, 1, false, { u0: seg[0] + RW.inset, u1: seg[1] - RW.inset, y0: Math.max(rw.y0, (seg[2] || 0) + RW.inset), y1: rw.y1 });
-      if (rwOpen(rw, x, y)) { roomMem(room).rwThru = 1; roomMem(nb).rwThru = 1; }
+      if (rwOpen(rw, x, y)) { roomMem(room).rwThru = 1; roomMem(nb).rwThru = 1; rwPair(room, nb); }
     }
     return;
   }
   const prw = P.rw, c = x + P.u, seg = rw.segs[si], dy = P.y - y;
   const clip = { u0: c - seg[1] + RW.inset, u1: c - seg[0] - RW.inset, y0: Math.max(rw.y0, (seg[2] || 0) + RW.inset) + dy, y1: rw.y1 + dy };
   rwStamp(prw, P.si, P.u, P.y, R, crush, seed, 1, true, clip);
-  if (rwOpen(rw, x, y) && rwOpen(prw, P.u, P.y)) { roomMem(room).rwThru = 1; roomMem(P.room).rwThru = 1; }
+  if (rwOpen(rw, x, y) && rwOpen(prw, P.u, P.y)) { roomMem(room).rwThru = 1; roomMem(P.room).rwThru = 1; rwPair(room, P.room); }
 }
+// RWSEE: which rooms a through-hole joins (rwThru is per room: a hole elsewhere drew a neighbour through a solid wall).
+function rwPair(a, b) { const A = roomMem(a), B = roomMem(b); (A.rwWith || (A.rwWith = {}))[memKey(b)] = 1; (B.rwWith || (B.rwWith = {}))[memKey(a)] = 1; }
 // Both rooms of a shared end wall built: each one's own holes into the other's face 1 (at activation; idempotent).
 function rwSyncPairs(room) {
   if (!RW.thru || !room.rw) return;
@@ -35113,7 +35124,7 @@ function shdWipe(S) { S.n = 0; S.st.count = 0; shdGlassClear(S.glass); }
  *  A handheld NIJ IIIA (or III, from the GUNSMITH store) shield: 50 x 90 cm, curved, polyurea over the armour, a 26 x 10.5 cm
  *  armoured viewport, vertical grip + forearm cuff (no lights since 2.23). 8 kg (IIIA) / 11 kg (III): you walk slower.
  *  Where: leaning face-to-the-wall by the gun locker in the safe room (put back on every visit when you left it behind).
- *  VR: grip its handle with either hand; let go = drop. Computer / pad: E on it (or 6 near it) carries it, 6 stows it on your
+ *  VR: grip its handle with either hand; let go = drop. Computer / pad: E on it (or 7 near it) carries it, 7 stows it on your
  *  back / takes it out, Shift+7 puts it down; hold Q (pad LB) to raise it (look through the window), else low ready (over it);
  *  aiming moves it left so you fire past its right edge; G bashes. Pad: D-pad down held.
  *  Rounds (his, yours in the headset, the other player's) meet it analytically in traceBullet0 (shdPass): IIIA stops pistol,
@@ -35297,7 +35308,7 @@ function shdDeskE() {                                                // E with t
   const h = raycaster.intersectObject(SHD.prop.root, true)[0];
   if (!h || h.distance > 2.2) return false;
   if (deskHand.prop && !gunOf(deskHand)) return false;
-  shdTake('desk'); toast('Shield: hold Q to raise it, aim to fire past its edge, 6 stows it');
+  shdTake('desk'); toast('Shield: hold Q to raise it, aim to fire past its edge, 7 stows it');
   return true;
 }
 function shdGrab(hand, P) {                                          // VR squeeze: its grip within reach
@@ -37271,7 +37282,7 @@ function enemyLodTick(e) {
     S.lodPend = pend; S.lodSet = false;
   } else if (S.lodPend && S.lodQ !== LODQ.done) { S.lodGun = undefined; return; }   // parts made in idle time since: list them next frame
   if (!S.lodList && !(S.gunList && S.gunList.length)) return;
-  const L = ENEMY_LOD, D = renderer.xr.isPresenting || LITE.on ? L.dXR : L.d;   // PERF: lite = the headset's nearer LOD steps
+  const L = ENEMY_LOD, D = renderer.xr.isPresenting ? L.dXR : LITE.xbox ? L.d : LITE.on ? L.dXR : L.d;   // PERF: lite = the headset's nearer LOD steps; Xbox mode: its profile / safety-ladder steps (L.d)
   e.root.getWorldPosition(L.p); camera.getWorldPosition(L.c);
   const d = L.p.distanceTo(L.c), cur = S.lod | 0;
   let lv = d < D[0] ? 0 : d < D[1] ? 1 : 2;
@@ -38202,7 +38213,7 @@ function rfSpawn(room, plan, i, now) {
     if (G2 && navFree(G2, rLX(D.beyond, _tb.g.x), rLZ(D.beyond, _tb.g.z))) s += 1;
     if (s > best) { best = s; sx = x; sz = z; }
   }
-  const t1 = performance.now(), e = spawnEnemy(room, spec, i, []), t2 = performance.now();
+  RF.place = true; const t1 = performance.now(), e = spawnEnemy(room, spec, i, []), t2 = performance.now(); RF.place = false;   // spawnEnemy: rfSpawn places him
   if (!e) return false;
   spec.rf.in = true;
   // A pair stacks up: the second man starts and waits behind the first (one doorway, one at a time).
@@ -38443,7 +38454,7 @@ function spawnEnemy(room, spec = null, idx = 0, taken = []) {
   root.userData.noSnap = true;                                    // HOLE SNAP: a man is not a wall
   room.group.add(root);
   const gun = { root: gb.root, model: gb.model, parts: gb.parts, flashT: 0, def: gd, wr: WR[W.gun], prop: { root: gb.root }, primary: null };
-  const sp = spec.rf ? { x: 0, z: 0, yaw: 0 } : enemySpawnSpot(room, taken);   // reinforcements: rfSpawn places him   // apartment: the far end   // outdoor start: door squad, yard, tower
+  const sp = spec.rf && (RF.place || spec.rf === true || spec.rf.warm) ? { x: 0, z: 0, yaw: 0 } : enemySpawnSpot(room, taken); RF.place = false;   // reinforcements: rfSpawn places him (one that comes with a rebuilt room takes a spawn spot)   // apartment: the far end   // outdoor start: door squad, yard, tower
   taken.push(sp);
   const e = {
     room, root, B, gun, hp: CONFIG.enemy.health,
@@ -39697,9 +39708,11 @@ function esFam(type) {
   if ((d.pellets || 1) > 1) return 'shot';
   return d.manual ? 'awp' : 'rifle';
 }
+// 3D sound: HRTF in every mode but Max FPS on a computer (applyBoost's rule; the pools are made after it ran, so here too)
+function spatModel() { return (EXTREME.on && !IS_HEADSET && !renderer.xr.isPresenting) || !CONFIG.polish.audio.hrtf ? 'equalpower' : 'HRTF'; }
 // His own voice pool: near field loud, peaks through a soft-knee compressor (built once).
 function esVoices() {
-  if (ESHOT.v) return ESHOT.v;
+  if (ESHOT.v) { const pm = spatModel(); if (ESHOT.v.pm !== pm) { ESHOT.v.pm = pm; for (const v of ESHOT.v) { try { v.pan.panningModel = pm; } catch (er) { /* older browsers */ } } } return ESHOT.v; }   // a graphics mode change (applyBoost covers SPAT.voices only)
   const ctx = audio.ctx, A = CONFIG.polish.audio, E = ESHOT;
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -14; comp.knee.value = 14; comp.ratio.value = 5; comp.attack.value = 0.0012; comp.release.value = 0.14;
@@ -39708,14 +39721,14 @@ function esVoices() {
   const V = [];
   for (let i = 0; i < E.nVoices; i++) {
     const input = ctx.createGain(), occ = lp(), pan = ctx.createPanner();
-    pan.panningModel = A.hrtf ? 'HRTF' : 'equalpower'; pan.distanceModel = 'inverse';
+    pan.panningModel = spatModel(); pan.distanceModel = 'inverse';
     pan.refDistance = E.ref; pan.rolloffFactor = E.roll; pan.maxDistance = 80;
     input.connect(occ); occ.connect(pan); pan.connect(comp);
     const wet = ctx.createGain(), wocc = lp(); wet.connect(wocc); wocc.connect(audio.verb);
     const echo = ctx.createGain(), eocc = lp(); echo.connect(eocc); if (audio.echo) eocc.connect(audio.echo);
     V.push({ input, occ, pan, wet, wocc, echo, eocc });
   }
-  V.n = 0;
+  V.n = 0; V.pm = spatModel();
   E.v = V; E.so.pool = V;
   return V;
 }
@@ -42933,7 +42946,7 @@ function glassSharp(mat) {
 }
 function buildTerminalKit() {
   const C = CONFIG.terminal, M = KIT.mat;
-  try { if (!localStorage.getItem('cqc.flickoff.v1')) { localStorage.setItem('cqc.flickoff.v1', '1'); MENU.flicker = false; } } catch (e) { /* */ }   // once: the failing tube off (players read it as a glitch); L turns it back on
+  try { if (!localStorage.getItem('cqc.flickoff.v1')) { localStorage.setItem('cqc.flickoff.v1', '1'); MENU.flicker = false; saveMenu(); } } catch (e) { /* */ }   // once: the failing tube off (players read it as a glitch), saved (else an old save brought it back next visit); L turns it back on
   flicker.enabled = MENU.flicker;                               // saved switch (L / terminal)
   try { const ex = parseFloat(localStorage.getItem('cqcvr.exposure.v1')); if (isFinite(ex)) setExposure(ex); } catch (e) { /* default exposure */ }
   const cv = TERM.cv = document.createElement('canvas'); TERM.sleepDrawn = false;
@@ -43979,6 +43992,10 @@ function giOf(t) {
 function giBin(g) { const T = giOf(g.type); return !!(T && T.bin); }
 function giYaw(g) { const T = giOf(g.type); return T ? T.yaw : 1; }
 function giIv(g) { const T = giOf(g.type); return T ? T.iv : 0.08; }
+// The semi follow-up of a lighter trigger: it resets earlier on the way back (less finger travel on an analog trigger: headset,
+// pad). Factory guns have no semi wait (a shot on every reset), so no wait is added: a fitted group is never slower than the
+// factory gun. iv 0.06 of the factory 0.08 = a quarter of the reset travel (reset point 0.40 -> 0.48 of the pull).
+function giReset(g, r) { const T = giOf(g.type); return T && T.iv < 0.08 ? r + (CONFIG.weapons.triggerPull - r) * (1 - T.iv / 0.08) : r; }
 function giModeName(g) { return g.mode === 'auto' && giBin(g) ? 'binary' : g.mode; }
 // Trigger block: a shot on the pull in the binary position arms the release shot; the trigger let go fires it.
 function giPulled(g, autoOn) { g.giBinArm = !autoOn && g.mode === 'auto' && giBin(g); }
@@ -51757,7 +51774,7 @@ function polishAudioInit(ctx, comp) {
     }
     const panner = () => {
       const p = ctx.createPanner();
-      p.panningModel = A.hrtf ? 'HRTF' : 'equalpower'; p.distanceModel = 'inverse';
+      p.panningModel = spatModel(); p.distanceModel = 'inverse';
       p.refDistance = A.refDistance; p.rolloffFactor = A.rolloff; p.maxDistance = 80;
       return p;
     };
@@ -53929,7 +53946,7 @@ function shdHandOut(h, P, Q) {
   SHH_W.set(0, 0, best).applyQuaternion(S.root.getWorldQuaternion(SKO.q)); P.add(SHH_W);
 }
 function shdGunOut(g, P, Q, e, st) {
-  const S = shdPlate(); if (!S || !g.holders || !g.holders.length || g.holders.includes(SHD.carry)) return;
+  const S = shdPlate(), H = g.prop && g.prop.holders; if (!S || !H || !H.length || H.includes(SHD.carry)) return;   // the hands hold the prop (g.holders never existed)
   let best = 0;
   const pts = g._sko || (g._sko = [new THREE.Vector3(), e.c.clone(), g.wr && g.wr.muzzle ? g.wr.muzzle.clone() : e.c.clone().multiplyScalar(2)]);
   const T = SKO.t || (SKO.t = { sd: 0 });
@@ -54790,7 +54807,7 @@ function handsUpdate(dt, now) {
         lhFingers(L, g);
         placeHand(L, 'desk' + g.type, HD_hP, HD_hQ, dt); applyFingers(L, dt); used.add(L);
       } else if (g.oneHand) {                             // STOCKS: a stockless rifle in one hand: the other hand is free
-      } else if (g.def.cls === 'pistol') {                // step 16.1: thumbs-forward support hand
+      } else if (g.def.cls === 'pistol' && !g.def.vfg) {   // step 16.1: thumbs-forward support hand (a grip on its rail: the foregrip branch, as in VR)
         const L = HANDS.list[1];
         pistolSupFrame(g, L, HD_hP, HD_hQ);
         deskArmPistolSup(L, g, HD_hP, HD_hQ, dt);         // step 26.2: turns WITH the firing hand, solved so its forearm comes straight from the left shoulder (fallback: supportYaw)
