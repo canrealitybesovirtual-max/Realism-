@@ -14318,7 +14318,7 @@ async function netHost(vis) {
   if (vis === 'pub' || vis === 'priv') LOBBY.pub = vis === 'pub';   // LOBBY: listed public game, or private (code only)
   const gen = ++NET.gen; NET.lastAct = { a: 'host', vis: LOBBY.pub ? 'pub' : 'priv' }; NET.reason = ''; NET.link.cand = {};
   NET.role = 'host'; NET.st = 'host'; NET.sess = Math.random().toString(36).slice(2, 10); NET.everOn = false;
-  netSpotEnsure();                                                 // C6: his light, if this visit started without it
+  if (!(gameStarted && (LITE.xbox || IS_HEADSET || LOWMEM.on))) netSpotEnsure();   // C6: his light, if this visit started without it (not mid-play on the Xbox / headset / low memory: adding a light recompiles every lit program)
   NET.code = String(1000 + Math.floor(Math.random() * 9000));
   try { yardUiSync(); } catch (e) { /* no menu */ }
   try { await netLib(); } catch (e) { return netFail('lib'); }
@@ -14383,7 +14383,7 @@ async function netJoin(code, resume = false) {
   }
   const gen = ++NET.gen; NET.lastAct = { a: 'join', code }; NET.reason = '';
   NET.code = code; NET.role = 'join'; NET.st = resume ? 're' : 'join';
-  netSpotEnsure();                                                 // C6: his light, if this visit started without it
+  if (!(gameStarted && (LITE.xbox || IS_HEADSET || LOWMEM.on))) netSpotEnsure();   // C6: his light, if this visit started without it (not mid-play on the Xbox / headset / low memory: adding a light recompiles every lit program)
   try { yardUiSync(); } catch (e) { /* no menu */ }
   try { await netLib(); } catch (e) { return netFail('lib'); }
   await netCfgLoad(); if (gen !== NET.gen) return;
