@@ -3437,3 +3437,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - itch.io: tools/itch/build.mjs builds index-xbox.html too (lock, minify); a fetch shim in its head unscrambles the CQX models (key written over CQXK).
 - sw.js: every navigation was served as index.html (would have turned index-xbox.html into index.html): only the main page and index-xbox.html are cached pages now; BUILD 2026-11-25a.
 - Checked headless (Xbox UA, SwiftShader): source and itch test build: title ready, Single player Start, safe room drawn, no 404s or page errors.
+
+## CQC: riot shield keeps the gun out again (update 3.04)
+- Found by a scan of end-of-line comments that parse as code (acorn): in shdGunOut (2.46) the `if (Math.abs(m) > Math.abs(best)) best = m;` had been swallowed by the comment before it, so `best` stayed 0 and a gun in the other hand was never pushed out of the shield. Restored. The scan found no other swallowed code; module parse and eslint no-undef clean.
