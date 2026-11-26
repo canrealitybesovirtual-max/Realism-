@@ -14318,6 +14318,7 @@ async function netHost(vis) {
   if (vis === 'pub' || vis === 'priv') LOBBY.pub = vis === 'pub';   // LOBBY: listed public game, or private (code only)
   const gen = ++NET.gen; NET.lastAct = { a: 'host', vis: LOBBY.pub ? 'pub' : 'priv' }; NET.reason = ''; NET.link.cand = {};
   NET.role = 'host'; NET.st = 'host'; NET.sess = Math.random().toString(36).slice(2, 10); NET.everOn = false;
+  netSpotEnsure();                                                 // C6: his light, if this visit started without it
   NET.code = String(1000 + Math.floor(Math.random() * 9000));
   try { yardUiSync(); } catch (e) { /* no menu */ }
   try { await netLib(); } catch (e) { return netFail('lib'); }
@@ -14382,6 +14383,7 @@ async function netJoin(code, resume = false) {
   }
   const gen = ++NET.gen; NET.lastAct = { a: 'join', code }; NET.reason = '';
   NET.code = code; NET.role = 'join'; NET.st = resume ? 're' : 'join';
+  netSpotEnsure();                                                 // C6: his light, if this visit started without it
   try { yardUiSync(); } catch (e) { /* no menu */ }
   try { await netLib(); } catch (e) { return netFail('lib'); }
   await netCfgLoad(); if (gen !== NET.gen) return;
@@ -16472,6 +16474,7 @@ function netAvApply(s, dt) {
   e.reloadT = s.r ? 0.5 : 0;                                      // the reload pose (support hand at the magwell, gun canted)
   netAvGunTick(e, s);                                             // the real gun he holds, its lights and lasers
   if (e.gun && e.gun.root) e.gun.root.visible = !!s.g && !e.netGunWait;   // C4: a copy still being made stays hidden
+  if (e.netGunWait) e.netGunOn = false;                           // C6: and his hands are empty meanwhile (not round a hidden gun; the draw blend brings them on)
   netDoorGhost(e, dt);                                            // DOORGHOST: never through a leaf shut on this side
 }
 // 2.20: a VR player's hips (by) follow his head past a dead zone and lag it, so aiming a gun off to one side drew his
@@ -16840,14 +16843,21 @@ function netAvGunTick(e, s) {
   if (g.netMagRoot) g.netMagRoot.visible = !s.mo;                 // 2.64: his magazine out (it showed in his hand and in the gun)
 }
 // His light: the brightest lit one (the lead), from its lens along its beam.
-const NET_SPOT = (() => {
-  if (!NET.on) return null;
-  if (LITE.xbox) { let mp = null; try { mp = JSON.parse(localStorage.getItem('cqc.mp.v2') || 'null'); } catch (e) { mp = null; } if (!mp || !mp.play || mp.play === 'solo') return null; }   // 3.00: one spot light less in every Xbox program when playing alone
+// C6: made at load, or (Xbox playing alone last time: 3.00's one spot light less) when multiplayer is chosen at Start or a
+// link starts (netHost / netJoin), before the frame that needs it; then it stays in the scene at intensity 0.
+let NET_SPOT = null;
+function netSpotEnsure() {
+  if (NET_SPOT || !NET.on) return NET_SPOT;
   const s = new THREE.SpotLight(0xfff1dc, 0, 0, FLASH_BEAM.hot, 0.6, 2);   // no shadow, no map: switching never changes a program
   s.castShadow = false; s.position.set(0, -50, 0); s.target.position.set(0, -51, 0);
   scene.add(s, s.target);
+  NET_SPOT = s;
   return s;
-})();
+}
+if (NET.on) {
+  let mp = null; if (LITE.xbox) { try { mp = JSON.parse(localStorage.getItem('cqc.mp.v2') || 'null'); } catch (e) { mp = null; } }
+  if (!LITE.xbox || (mp && mp.play && mp.play !== 'solo')) netSpotEnsure();   // 3.00: one spot light less in every Xbox program when playing alone
+}
 function netAvLight() {
   const S = NET_SPOT; if (!S) return;
   const e = NET.av, D = e && e.gun && e.gun.disp;
@@ -26841,12 +26851,12 @@ function brassSell() {
   return true;
 }
 // SUPPLIES with a fourth row: the three restocks (same text as wsDrawSupplies, rows shorter) and SELL BRASS.
+// C6: the only SUPPLIES layout (paged), with brass off too: then without the SELL BRASS row.
 const SUPPLY_PAGE = 4;                                              // supply rows per page on the GUNSMITH screen
 function brassSupplies(now) {
-  if (!BRASS.on) return false;
   const W = WORKSHOP, x0 = 320, pw = WS_LW - 16 - 320, I = CONFIG.weapons.inventory;
   tText('Supplies', x0, 96, 36, TC.text, 'left', 700, TC.sans, 560);
-  tText('Restocks cost money from your wallet. Every case you fire goes into the brass bin and sells here. Entering the safe room still refills you.', x0, 132, 19, TC.dim, 'left', 600, TC.sans, pw - 20);
+  tText(BRASS.on ? 'Restocks cost money from your wallet. Every case you fire goes into the brass bin and sells here. Entering the safe room still refills you.' : 'Restocks cost money from your wallet. Entering the safe room still refills you.', x0, 132, 19, TC.dim, 'left', 600, TC.sans, pw - 20);
   const [mags, full] = wsMagStats();
   const status = {
     ammo: `${mags} magazines in your pouches, ${full} full${inv.shells ? `  ·  ${inv.shells} shells` : ''}`,
@@ -26854,7 +26864,7 @@ function brassSupplies(now) {
     med: `Auto-injectors ${inv.med} / 2`
   };
   // pages of SUPPLY_PAGE rows (nine rows on one page left ~50 px each and the text overlapped)
-  const all = W.supplies.length + 1, per = SUPPLY_PAGE, pages = Math.ceil(all / per);
+  const all = W.supplies.length + (BRASS.on ? 1 : 0), per = SUPPLY_PAGE, pages = Math.max(1, Math.ceil(all / per));
   W.supPage = clamp(W.supPage || 0, 0, pages - 1);
   const first = W.supPage * per, top = 152, gap = 10, h = Math.floor((WS_LH - 56 - top - gap * (per - 1)) / per);
   if (pages > 1) {
@@ -26880,7 +26890,8 @@ function brassSupplies(now) {
     const rich = WALLET.money >= s.price;
     row(i, s.name, s.desc, status[s.id] || '', fmtMoney(s.price), rich ? TC.hi : TC.warn, rich ? '' : `need ${fmtMoney(s.price - WALLET.money)} more`, TC.warn, `sup:${s.id}`, 'BUY', rich, () => wsBuySupply(s.id));
   });
-  const n = brassSum(BRASS.bin), bag = brassSum(BRASS.bag);
+  if (!BRASS.on) return true;
+  const n = brassSum(BRASS.bin);
   row(W.supplies.length, 'Sell brass', `The scrap dealer pays $${CONFIG.brass.price.toFixed(2)} a case for what is in the brass bin`,
     n ? `Bin: ${brassList(BRASS.bin)}` : 'Bin empty  ·  fire some rounds',
     brassMoney(n), n ? TC.ok : TC.dim, `${n} case${n === 1 ? '' : 's'}`, TC.dim, 'sup:brass', 'SELL', n > 0, brassSell);
@@ -40726,7 +40737,7 @@ function enemyDie(e, hitSeg, dir, P, impulse) {
   netEnDieTx(e, hitSeg, dir, P, impulse);                        // co-op host: the joiner's copy falls the same way
   if (down) { e.downed = null; e.moan = null; }
   e.dead = true; e.state = 'dead'; e.diedAt = wnow(); e.limp = limp;   // step 41: fresh bodies smear
-  if (!down) enemyOut(e);
+  if (!down && !e.net) enemyOut(e);                              // C6: the other player's body / your emote body is no man of the room (no plan.dead mark)
   e.root.updateWorldMatrix(true, true);
   try { bodyWallOut(e); } catch (err) { /* the ragdoll as posed */ }   // never built half inside a wall
   const rag = e.rag = [], bySeg = {};
@@ -40784,6 +40795,7 @@ function enemyDie(e, hitSeg, dir, P, impulse) {
   e.ragAwake = true;
   if (down) { P10.pending.push({ at: P10.time + 0.3, fn: () => startBloodPool(e) }); return; }   // step 91: already on the floor and counted
   polishEnemyDied(e);                   // step 10: the fall, then a pool under him
+  if (e.net) return;                    // C6: the other player's body / your emote body: the fall and the pool only (no score, XP, squad, moans, room clear; versus counts 'vsdead')
   voxDyingStart(e);                     // step 80: he moans on the floor until shot again
   loopEnemyDied(e);                     // step 9: score, loot, squad reaction, room clear
 }
@@ -45099,28 +45111,7 @@ function wsDrawStats(k) {
 // SUPPLIES: the restocks, each with a price.
 function wsDrawSupplies(now) {
   shdStoreInit();                                               // C2: the shield row even where the warm-up never ran (once; guarded)
-  if (brassSupplies(now)) return;                               // step 116: the same three rows, shorter, and SELL BRASS
-  const W = WORKSHOP, x0 = 320, pw = WS_LW - 16 - 320, I = CONFIG.weapons.inventory;
-  tText('Supplies', x0, 100, 38, TC.text, 'left', 700, TC.sans, 560);
-  tText('Restocks cost money from your wallet. Entering the safe room still refills you as before.', x0, 140, 20, TC.dim, 'left', 600, TC.sans, pw);
-  const [mags, full] = wsMagStats();
-  const status = {
-    ammo: `${mags} magazines in your pouches, ${full} full${inv.shells ? `  ·  ${inv.shells} shells` : ''}`,
-    nades: `Pouches: frag ${inv.frag} / ${I.frag ?? 2}, flashbang ${inv.flash} / ${I.flash ?? 2}, smoke ${inv.smoke || 0} / ${I.smoke ?? 2}  ·  bench: ${nadeCount('frag')} + ${nadeCount('flash')}`,
-    med: `Auto-injectors ${inv.med} / 2`
-  };
-  const n = W.supplies.length, tight = n > 3, step = tight ? Math.floor(498 / n) : 166, h = tight ? step - 12 : 150, k = h / 150;   // step 118: a 4th row (night vision) packs them
-  W.supplies.forEach((s, i) => {
-    const y = 166 + i * step, rich = WALLET.money >= s.price;
-    if (s.draw) { s.draw(s, x0, y, pw, h); return; }                // step 118: a row that draws itself
-    tBox(x0, y, pw, h, TC.faint, TC.line);
-    tText(s.name, x0 + 22, y + 34 * k, tight ? 26 : 30, TC.text, 'left', 700, TC.sans, pw - 420);
-    tText(s.desc, x0 + 22, y + 74 * k, tight ? 17 : 20, TC.dim, 'left', 600, TC.sans, pw - 420);
-    tText(status[s.id] || '', x0 + 22, y + 112 * k, tight ? 17 : 20, TC.text, 'left', 600, TC.mono, pw - 420);
-    tText(fmtMoney(s.price), x0 + pw - 250, y + 46 * k, tight ? 32 : 38, rich ? TC.hi : TC.warn, 'right', 700, TC.mono, 160);
-    tText(rich ? '' : `need ${fmtMoney(s.price - WALLET.money)} more`, x0 + pw - 250, y + 92 * k, 18, TC.warn, 'right', 600, TC.sans, 200);
-    tBtn(`sup:${s.id}`, x0 + pw - 226, y + 24 * k, 204, h - 48 * k, 'BUY', { size: tight ? 26 : 30, sel: rich, fn: () => wsBuySupply(s.id) });
-  });
+  brassSupplies(now);                                           // step 116 paged rows (C6: brass on or off; the old one-page layout packed 8 rows into ~50 px)
 }
 
 /* --- input + per frame (the terminal's touch code, for this screen) ------------- */
@@ -48477,7 +48468,7 @@ if (NVG.on) {
     const warm = new THREE.Scene(), m = new THREE.Mesh(geo, NVG.mat); m.frustumCulled = false; warm.add(m);
     renderer.compile(warm, camera); renderer.compile(NVG.postScene, camera);   // both programs now, never mid-game
   } catch (e) { console.warn('Step 118: night vision precompile', e); }
-  WORKSHOP.supplies.push({ id: 'nvg', name: 'Night vision goggles', price: C.price, draw: nvgStoreRow, buy: nvgBuy,
+  WORKSHOP.supplies.push({ id: 'nvg', name: 'Night vision goggles', price: C.price, draw: nvgStoreRow, rowDraw: nvgStoreRow, buy: nvgBuy,   // C6: rowDraw = the paged layout's (its TUBE / LASER / LIGHT chips)
     desc: 'Dual-tube PVS-31 class on a helmet mount: auto-gated, 40° view. Then in your personal locker' });
   addEventListener('keydown', (e) => { if (e.repeat) return; if (e.code === 'KeyF') NVG.kF = wnow(); if (e.code === 'KeyT') NVG.kT = wnow(); });   // held: IR mode (nvgKeys)
   addEventListener('keyup', (e) => { if (e.code === 'KeyF') NVG.kF = 0; if (e.code === 'KeyT') NVG.kT = 0; nvgKeyUp(e); });
@@ -58615,8 +58606,8 @@ async function titlePreload() {
     if (!audio.ctx && !LITE.xbox) { try { audioUnlock(); } catch (e) { /* at Start */ } }   // suspended until the Start press resumes it; Xbox: made in the Start press (as on Nov 11: no recordings, reverbs or bake worker at the title)
     mark('audio'); await idle();
     tpreBakes();                                                   // its own loop, until the rooms are baked
-    try { for (const m of RETICLE.mats) if (m.uniforms && m.uniforms.uOv) retOvMat(m); } catch (e) { /* made at first aim */ }
     const vrPick = IS_HEADSET || !!(window.CQC_DF && window.CQC_DF.dev === 'vr');   // C4: the VR card on a computer (PC VR) too
+    if (vrPick) try { for (const m of RETICLE.mats) if (m.uniforms && m.uniforms.uOv) retOvMat(m); } catch (e) { /* made at first aim */ }   // C6: the both-eyes reticle overlays are drawn only in a headset (retOvTick)
     if (vrPick) { try { scopeSetup(); for (const D of [SCOPE.awp, AWMA && AWMA.s10, typeof M4A !== 'undefined' && M4A.acog]) if (D && D.mat) swinWinMat(D.mat); } catch (e) { /* made at first look */ } }
     if (par && SCOPE.rt && SCOPE.cam) { try { pipWarm(SCOPE.rt, SCOPE.cam); } catch (e) { /* warmed at first look */ } }
     try {
@@ -58785,6 +58776,7 @@ async function tpreVrFits() {                                        // headset:
 function startGame(mode) {
   if (gameStarted) return;
   if (window.CQC_LEGAL && !window.CQC_LEGAL.ok()) { window.CQC_LEGAL.show(); return; }   // 2.26: the legal acknowledgement first
+  try { const mp = window.CQC_MP ? window.CQC_MP() : null; if (mp && mp.sel && mp.sel !== 'off') netSpotEnsure(); } catch (e) { /* made when the link starts */ }   // C6: the other player's light before the Xbox warm-up compiles (this visit's pick)
   if (LITE.xbox && mode !== 'vr' && !XBW.done) {
     if (XBW.busy) return;
     XBW.busy = true;
