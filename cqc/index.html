@@ -10861,7 +10861,7 @@ function roomLabel() {
   if (c.kind === 'safe') return 'safe room';
   const safe = safeSlotNow();
   if (c.kind === 'stair') return `${c.plan.number} stairwell · ${c.plan.dir > 0 ? 'up' : 'down'} to floor ${floorDigit(c.plan.level)} · safe ${c.slot - safe} back`;
-  const m = roomMemory.get(memKey(c)), clear = m && m.plan && m.plan.cleared ? ' · clear' : '';
+  const m = roomMemory.get(memKey(c)), J = JRC && JRC.get(c.slot), clear = (m && m.plan && m.plan.cleared) || (J && J.done && !netHostAI()) ? ' · clear' : '';   // C3b: the co-op joiner's own clears
   return `${c.plan.number} ${ROOM_TYPES[c.plan.type].label}${clear} · safe ${c.slot - safe} back`;
 }
 // Step 8: room label plus the layout's QC result (logged to the console in full).
@@ -15242,6 +15242,7 @@ function netRx(m) {
   else if (m.t === 'ver') netVerRx(m);                           // C3a VERSION: the other side runs another build
   else if (m.t === 'ru') hsyRuRx(m.ru);                          // C3a: the host's rules changed
   else if (m.t === 'hsw') { if (NET.role === 'host') { NET.hswAt = now; netSay(`Multiplayer: the other player reloads to play with your game switches (${String(m.d || '').slice(0, 80)})`, 6); } }
+  else if (m.t === 'rc') { if (NET.role === 'join') netRcRx(m); }   // C3b: a room you fought in was cleared (your clear points / XP)
   else if (m.t === 'hi') {
     if (NET.role === 'host' && m.p !== NET_PROTO) { netSendRel({ t: 'ver', p: NET_PROTO, b: NET_BUILD }); netVerHostDrop(m.b); return; }   // C3a VERSION (a backup: netIncoming checks first)
     if (NET.role === 'join') {
@@ -15283,17 +15284,30 @@ function netRemoteShot(m) {
     if (MPS && MPS.on && def.casing && def.action !== 'pump' && !def.manual && e.gun.prop && e.gun.wr && e.gun.wr.eject) { try { spawnCasing(e.gun, def.casing); } catch (er) { /* no case */ } }   // MPSFX (MP fix: suppressed shots eject too): his brass flies and tinks here too
   }
   try {                                                            // holes and dust where it went (his hit decides your damage)
-    if (m.tr && TRC_ON && CONFIG.tracer.guns[m.g]) { TRC.arm = 1; TRC.key = CONFIG.tracer.guns[m.g]; TRC.his = false; }   // 2.64: his tracer
-    const n = Math.max(1, Math.min(12, def.pellets | 0));            // 2.64: every pellet of his shotgun (one hole before)
-    if (n === 1) traceBullet(o, d, def, m.g, { enemy: true, range: CONFIG.weapons.rayRange });
+    if (m.tr && TRC_SIM && CONFIG.tracer.guns[m.g]) { TRC.arm = 1; TRC.key = CONFIG.tracer.guns[m.g]; TRC.his = false; TRC.rem = true; }   // 2.64: his tracer (C3b: his, not yours: the men near where he fired see him)
+    const n = Math.max(1, Math.min(12, def.pellets | 0)), op = { enemy: true, range: CONFIG.weapons.rayRange, remote: true };   // 2.64: every pellet of his shotgun (one hole before); C3b: remote = his rounds crack past the host's men
+    if (n === 1) { traceBullet(o, d, def, m.g, op); netNearMiss(o, d); }
     else { const fx = NET._fx || (NET._fx = new THREE.Vector3()), fy = NET._fy || (NET._fy = new THREE.Vector3()), d2 = NET._d2 || (NET._d2 = new THREE.Vector3());
       fx.set(0, 1, 0).cross(d); if (fx.lengthSq() < 1e-6) fx.set(1, 0, 0); fx.normalize(); fy.crossVectors(d, fx);
-      for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, rr = (def.spread || 0) * Math.sqrt(Math.random()); d2.copy(d).addScaledVector(fx, Math.cos(a) * rr).addScaledVector(fy, Math.sin(a) * rr).normalize(); traceBullet(o, d2, def, m.g, { enemy: true, range: CONFIG.weapons.rayRange }); } }
+      for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, rr = (def.spread || 0) * Math.sqrt(Math.random()); d2.copy(d).addScaledVector(fx, Math.cos(a) * rr).addScaledVector(fy, Math.sin(a) * rr).normalize(); traceBullet(o, d2, def, m.g, op); if (!i) netNearMiss(o, d2); } }
   } catch (e2) { /* no trace */ }
   if (netCoop() && NET.role === 'host') netRemoteHear(r, o);
   headWorld(NET._h);
   const snd = WEAPON_DEFS[m.g] && WEAPON_DEFS[m.g].sound && shotBufs(WEAPON_DEFS[m.g].sound) ? WEAPON_DEFS[m.g].sound : (e && e.w ? e.w.gun : 'smg');   // his own gun's report
   enemyShotSfx(o.distanceTo(NET._h), snd, o.clone(), !!m.sup);
+}
+// C3b: a replayed round (his shot, a host man's on the joiner) snaps past you as a local one does (crack, stress);
+// one that went through your body hit you (his 'hit' brings that), so no crack.
+function netNearMiss(o, d) {
+  try { const ph = playerRayHit(o, d); if (!ph || ph.t > _tbTravel) nearMiss(o, d); } catch (er) { /* no audio yet */ }
+}
+// C3b, co-op host: the joiner's round past a man's head suppresses, shakes and may make him fall back (aiRoundPassed,
+// as your rounds do), with the joiner as the one he learns about.
+function netRemPass(o, dir, toi) {
+  if (!NET.remOk || NET.remDead) return;
+  const pT = NET.tgt, eh = enemyRayTest(o, dir, toi);            // the man it hit on his side stops it (his hit comes as 'eh'): not a near miss too
+  NET.tgt = NET.remW;
+  try { aiRoundPassed(o, dir, eh ? eh.t : toi, eh ? eh.e : null); } finally { NET.tgt = pT; }
 }
 /* ---------------------------------------------------------------------------
  *  MPSFX (?mpsfx=off): the sounds one player makes are heard by the other (co-op and versus, every platform).
@@ -15745,7 +15759,8 @@ function netEnTx(dt) {                                            // host, 15 Hz
     const st = e.downed ? 1 : e.surr ? (e.surr.det ? 3 : 2) : 0;    // 1 down alive, 2 hands up, 3 tied: his pose travels as bones
     L.push([e.nid, e.room.slot, +e.pos.x.toFixed(3), +e.pos.y.toFixed(3), +e.yaw.toFixed(3), +(e.crouchT || 0).toFixed(2), +(e.aimT || 0).toFixed(2), e.dead ? 1 : 0, e.lk, w, +enemyFloorY(e).toFixed(3),   // [10] the floor he stands on (a stairwell landing)
       st, e.spec ? e.spec.kit | 0 : 0, st && !(e.dead && !e.downed) ? netPoseOf(e) : null, e.unarmed ? 1 : 0,
-      netNadeOf(e), e.vxN ? e.vxN * 100 + (e.vxB ? 50 : 0) + Math.round(clamp(e.vxL) * 49) : 0, mpwK(e.room)]);   // [17] room kind (MPSYNC)   // [15] his grenade throw, [16] his last moan / breath
+      netNadeOf(e), e.vxN ? e.vxN * 100 + (e.vxB ? 50 : 0) + Math.round(clamp(e.vxL) * 49) : 0, mpwK(e.room),   // [17] room kind (MPSYNC)   // [15] his grenade throw, [16] his last moan / breath
+      e.tgtR && !e.engaged && !e.dead && e.seen > 0.005 ? +e.seen.toFixed(2) : 0, e.torch ? 1 : 0]);   // C3b: [18] how far he has noticed the joiner (his detection meter), [19] his weapon light
   }
   // Split so each packet stays under one UDP datagram (~1.1 kB): a fragmented unreliable message is lost if any piece is.
   let part = [], sz = 0;
@@ -15761,7 +15776,7 @@ function netEnRx(m) {                                             // joiner
     NET.enLastC = m.c;
   }
   for (const a of m.L) {
-    const [id, slot, x, z, yw, cr, aim, dead, lk, w, fy, st = 0, kit = 0, pose = null, un = 0, nd = 0, vx = 0, rk = null] = a; seen.add(id);
+    const [id, slot, x, z, yw, cr, aim, dead, lk, w, fy, st = 0, kit = 0, pose = null, un = 0, nd = 0, vx = 0, rk = null, sn = 0, tc = null] = a; seen.add(id);
     const room0 = stream.rooms.get(slot), room = room0 && mpwKindOk(room0, rk) ? room0 : null;   // MPSYNC: his man in the other kind of room here: not shown
     let e = NET.pup.get(id);
     if (e && (!ENEMY.list.includes(e) || e.room !== room)) { if (ENEMY.list.includes(e) && !e.dead) removeEnemy(e); NET.pup.delete(id); e = null; }
@@ -15780,6 +15795,8 @@ function netEnRx(m) {                                             // joiner
     e.pupT = now; e.pupX = x; e.pupZ = z; e.pupYw = yw; e.crouchT = cr; e.aimT = aim;
     if (m.c != null) netPupHist(e, m.c, x, z, yw);
     if (fy != null) e.stairY = fy;                                  // a man on a landing is drawn (and hit) there, not on the floor below
+    if (tc != null) e.torch = !!tc;                                 // C3b: his weapon light as on the host (the copies all had one at night)
+    netPupSeen(e, dead ? 0 : +sn || 0);                             // C3b: the detection meter (the host's man noticing you)
     if (w) { e.watch = e.watch || new THREE.Vector3(); e.watch.set(w[0], w[1] + (MPP.on ? room.origin.y : 0), w[2]); } else e.watch = null;   // MPPOSE: back to this side's world y
     if (!dead) e.pupDead = 0; else if (!e.pupDead) e.pupDead = now;
     // Dead on the host: the 'ed' message (reliable) brings how he fell; this is only the fallback if it got lost.
@@ -15810,8 +15827,15 @@ function netPupVox(e, vx) {
   const r = vx - n * 100, breath = r >= 50;
   try { voxDyingPlay(e, breath, (r - (breath ? 50 : 0)) / 49); } catch (er) { /* no audio yet */ }
 }
+// C3b: 'en' [18]: the host's man noticing you (his e.seen while he judges you): your meter picks the strongest (stealthPost's rule).
+function netPupSeen(e, sn) {
+  const S = stealthState();
+  e.seen = sn;
+  if (sn > S.topK || S.top === e) { S.top = sn > 0.01 ? e : null; S.topK = sn; }
+}
 function netPupPose(e, dt, now) {                                 // joiner: ease toward the host's copy, then pose
   if (e.dead) return;
+  if (e.pumpAt && wnow() > e.pumpAt) { e.pumpAt = 0; try { spawnCasing(e.gun, 'hull'); } catch (er) { /* no hull */ } }   // C3b: his pump throws the hull (netEsRx)
   if (e.enade) { const N = e.enade; N.t += dt; if (!N.gone && N.t >= ENADE.C.wind) { N.gone = true; if (N.vis) N.vis.root.visible = false; } if (N.t > ENADE.C.wind + 0.6) enadeEnd(e); }   // the host's 'nade' brings the real one
   if (e.pupSt && netPupBones(e, dt)) return;                      // down, hands up, tied: the host's bones
   const k = 1 - Math.exp(-dt * 12), px = e.pos.x, pz = e.pos.y;
@@ -15895,7 +15919,7 @@ function netAtk(e) { if (netCoop() && NET.role === 'host') { if (NET.ehFrom) e.a
 function netTgtRayHit(o, dir) {
   const h = NET.tgt; let best = null;
   const th = capIntersect(o, dir, h, h, 0.11); if (th > 0) best = { t: th, part: 'head' };
-  _pr.a.copy(h); _pr.a.y -= 0.24; _pr.b.set(h.x, h.y - 1.3, h.z);
+  _pr.a.copy(h); _pr.a.y -= 0.24; _pr.b.set(h.x, h === NET.remW && NET.remFl != null ? Math.max(NET.remFl + 0.3, h.y - 1.3) : h.y - 1.3, h.z);   // C3b: the same floor rule as yours
   const tb = capIntersect(o, dir, _pr.a, _pr.b, 0.19); if (tb > 0 && (!best || tb < best.t)) best = { t: tb, part: 'body' };
   return best;
 }
@@ -15910,7 +15934,7 @@ function netPupHit(hit, dir, d, E) {
   const e = hit.e, f = rF(e.room), L = e.hit || HITBOX, hi = Math.max(0, L.indexOf(hit.h)), b = e.B[hit.h.b] || e.B.spine;
   const P = hit.p || NET._p.copy(e.root.position).setY(e.root.position.y + 1.2);
   const lp = b.worldToLocal(NET._h.copy(P));
-  netSendRel({ t: 'eh', i: e.puppet, hi, part: hit.h.part, lp: [+lp.x.toFixed(4), +lp.y.toFixed(4), +lp.z.toFixed(4)], d: [dir.x * f, dir.y, dir.z * f], E: +(+E || 1).toFixed(3), g: netDefKey(d),
+  netSendRel({ t: 'eh', i: e.puppet, hi, part: hit.h.part, lp: [+lp.x.toFixed(4), +lp.y.toFixed(4), +lp.z.toFixed(4)], d: [dir.x * f, dir.y, dir.z * f], E: +(+E || 1).toFixed(3), g: d === UB_BAY_D ? 'bay' : d === UB_DUD_D ? 'dud' : netDefKey(d),   // C3b: a bayonet / launcher dud as itself (was an SMG round: the plate stopped the stab)
     pn: PEN.live ? PEN.n | 0 : 0, tu: PEN.live ? +(PEN.tumble || 0).toFixed(3) : 0 });   // coop fix: the gun's real key (copied defs: M4A1-S, AKM with a grip), and what the round went through (tumble)
   if (netPlateAt(e, hit.h, P, d)) { try { impactFx('metal', P, NET._h.copy(dir).negate()); } catch (er) { /* no fx */ } }   // his plate stops it on the host too: sparks, not blood
   else { const w = netPupWound(e, hit.h, P, dir, E); if (w) { const Q = e.pupOwn || (e.pupOwn = []); Q.push(w); if (Q.length > 8) Q.shift(); } }   // you see it land at once (the host decides what it does); gore: the host's 'ex' own
@@ -15927,7 +15951,7 @@ function netDefKey(d) {
 // enemyShot's plate rule (the carrier, chest-local), so the joiner sees sparks where the host stops the round.
 const _npl = new THREE.Vector3();
 function netPlateAt(e, h, P, d) {
-  if (!h || h.part !== 'torso' || h.b !== 'chest' || !e.B.chest || d === WEAPON_DEFS.awp || netDefKey(d) === 'awp') return false;
+  if (!h || h.part !== 'torso' || h.b !== 'chest' || !e.B.chest || d === WEAPON_DEFS.awp || (BAYSTAB && d === UB_BAY_D) || netDefKey(d) === 'awp') return false;   // C3b: a bayonet goes round the plates
   _npl.copy(P); e.B.chest.worldToLocal(_npl);
   return Math.abs(_npl.z) > 0.075 && _npl.y > -0.09 && _npl.y < 0.24 && Math.abs(_npl.x) < 0.14;
 }
@@ -15941,10 +15965,10 @@ function netEhRx(m) {                                             // host: the j
   const f = rF(e.room), b = e.B[h.b] || e.B.spine;
   e.root.updateWorldMatrix(true, true);
   const p = m.lp ? b.localToWorld(new THREE.Vector3(m.lp[0], m.lp[1], m.lp[2])) : b.getWorldPosition(new THREE.Vector3());   // enemyShot needs the point (plates, wounds): without it every one of his rounds threw
-  const prevT = NET.tgt, g = WEAPON_DEFS[m.g] ? m.g : 'smg', yk = PEN.youK, wasLive = PEN.live;
+  const prevT = NET.tgt, g = WEAPON_DEFS[m.g] ? m.g : 'smg', yk = PEN.youK, wasLive = PEN.live, mel = m.g === 'bay' ? UB_BAY_D : m.g === 'dud' ? UB_DUD_D : null;   // C3b: his bayonet / launcher dud as themselves
   NET.ehFrom = true; NET.ehRx = true; if (NET.remOk) NET.tgt = NET.remW;   // he knows where it came from: the joiner, not you
-  if (PEN_ON && !wasLive) { penStart(g, null); PEN.n = m.pn | 0; PEN.tumble = +m.tu || 0; PEN.youK = yk; }   // coop fix: the round's state as it was on the joiner's side (tumble damage, momentum, "hit through a wall")
-  try { enemyShot({ e, h, t: 0, p }, NET._d.set(m.d[0] * f, m.d[1], m.d[2] * f).normalize(), WEAPON_DEFS[g], clamp(+m.E || 1, 0.02, 5)); NET.ehN = (NET.ehN || 0) + 1; }
+  if (PEN_ON && !wasLive && !mel) { penStart(g, null); PEN.n = m.pn | 0; PEN.tumble = +m.tu || 0; PEN.youK = yk; }   // coop fix: the round's state as it was on the joiner's side (tumble damage, momentum, "hit through a wall")
+  try { enemyShot({ e, h, t: 0, p }, NET._d.set(m.d[0] * f, m.d[1], m.d[2] * f).normalize(), mel || WEAPON_DEFS[g], clamp(+m.E || 1, 0.02, 5)); NET.ehN = (NET.ehN || 0) + 1; }
   catch (er) { if (/[?&]dev\b/.test(QS)) console.warn('co-op hit not applied', er); }
   finally { NET.ehFrom = false; NET.ehRx = false; NET.tgt = prevT; if (PEN_ON && !wasLive) PEN.live = false; }
 }
@@ -15962,7 +15986,7 @@ function netEnHitTx(e, h, P, dir, E, hr = 0, x = null) {
 // A round of the joiner's own ('eh', NET.ehRx) sends own: his side drew the entry already.
 function netEnGoreTx(e, h, P, dir, E, d, wIn, wOut, awmHead) {
   if (!netCoop() || NET.role !== 'host' || !e.nid || !P) return;
-  const x = { g: d === FRAG_D ? 'frag' : netDefKey(d) };
+  const x = { g: d === FRAG_D ? 'frag' : d === UB_BAY_D ? 'bay' : d === UB_DUD_D ? 'dud' : netDefKey(d) };   // C3b: a bayonet's / dud's wound as itself
   if (NET.g90K) x.wk = +NET.g90K.toFixed(3);
   if (wOut && wOut.bone === (e.B[h.b] || e.B.spine)) x.xo = [+wOut.lp.x.toFixed(4), +wOut.lp.y.toFixed(4), +wOut.lp.z.toFixed(4), +(wOut.hole || 0).toFixed(4)];
   if (awmHead) x.ah = 1;
@@ -16043,7 +16067,7 @@ function netExRx(m) {                                             // joiner: the
     }
     if (m.sp && K) g90StreamOn(e, w, +m.sp[0] || 0, +m.sp[1] || 0.7);   // a grenade fragment that pours
     if (m.g && GORE_X && K) {
-      const gd = m.g === 'frag' ? FRAG_D : WEAPON_DEFS[m.g] || WEAPON_DEFS.smg;
+      const gd = m.g === 'frag' ? FRAG_D : m.g === 'bay' ? UB_BAY_D : m.g === 'dud' ? UB_DUD_D : WEAPON_DEFS[m.g] || WEAPON_DEFS.smg;
       g90HitFx(e, h.part, w, wOut, P, d, gd, K * clamp(+m.wk || 1, 0.5, 3));
       if (m.ah) awmHeadGore(e, P, d);
     }
@@ -16076,17 +16100,37 @@ function netEdRx(m) {
   try { enemyDie(e, e.B[m.seg] ? m.seg : 'spine', d, new THREE.Vector3(rWX(r, m.p[0]), r.origin.y + m.p[1], rWZ(r, m.p[2])), m.k || 1); } catch (er) { e.downed = null; /* fall */ }
 }
 // Host: a man fired: the joiner plays it from his copy.
-function netEnShot(e, o, d) {
+function netEnShot(e, o, d, tr = false) {
   if (!netCoop() || NET.role !== 'host' || !e.nid) return;
   const r = e.room, f = rF(r);
-  netSendRel({ t: 'es', i: e.nid, o: [rLX(r, o.x), o.y - r.origin.y, rLZ(r, o.z)], d: [d.x * f, d.y, d.z * f] });
+  netSendRel({ t: 'es', i: e.nid, o: [rLX(r, o.x), o.y - r.origin.y, rLZ(r, o.z)], d: [d.x * f, d.y, d.z * f], tr: tr ? 1 : undefined });
 }
+// C3b: the joiner sees his shot as the host does: every pellet (his loadout's spread round the bore), his tracer, the case or
+// the hull after the pump, the muzzle smoke, and its crack past you (a round that hit you: no crack, the host's 'hit' brings it).
 function netEsRx(m) {
   const e = NET.pup.get(m.i); if (!e || e.dead || !e.room || !e.room.active) return;
   const r = e.room, f = rF(r), o = NET._p.set(rWX(r, m.o[0]), r.origin.y + m.o[1], rWZ(r, m.o[2])), d = NET._d.set(m.d[0] * f, m.d[1], m.d[2] * f).normalize();
   if (e.gun) { flashBurst(e.gun, e.gun.def); if (e.gun.def.flashLight > 0) { pool.muzzle.position.copy(o).addScaledVector(d, 0.5); pool.muzzleI = e.gun.def.flashLight; pool.muzzle.intensity = pool.muzzleI; pool.muzzleT = pool.muzzleT0 = 0.045; } e.recoilV += (e.w && e.w.recoil) || 0.6; }
-  try { traceBullet(o, d, e.gun ? e.gun.def : WEAPON_DEFS.smg, e.w ? e.w.gun : 'smg', { enemy: true, range: CONFIG.weapons.rayRange }); } catch (er) { /* no trace */ }
-  headWorld(NET._h); enemyShotSfx(o.distanceTo(NET._h), e.w ? e.w.gun : 'smg', o.clone(), false);
+  const W = e.w, gun = W ? W.gun : 'smg', def = e.gun ? e.gun.def : WEAPON_DEFS.smg, n = Math.max(1, Math.min(12, (W && W.pellets) | 0));
+  if (m.tr && TRC_SIM && CONFIG.tracer.guns[gun]) { TRC.arm = 1; TRC.key = CONFIG.tracer.guns[gun]; TRC.his = true; }
+  try {
+    for (let i = 0; i < n; i++) {
+      const d2 = i ? (NET._d3 || (NET._d3 = new THREE.Vector3())) : d;
+      if (i) {
+        const fx = NET._fx || (NET._fx = new THREE.Vector3()), fy = NET._fy || (NET._fy = new THREE.Vector3()), a = Math.random() * Math.PI * 2, rr = ((W && W.spread) || 0) * Math.sqrt(Math.random());
+        fx.set(0, 1, 0).cross(d); if (fx.lengthSq() < 1e-6) fx.set(1, 0, 0); fx.normalize(); fy.crossVectors(d, fx);
+        d2.copy(d).addScaledVector(fx, Math.cos(a) * rr).addScaledVector(fy, Math.sin(a) * rr).normalize();
+      }
+      const pt = playerRayHit(o, d2), reached = traceBullet(o, d2, def, gun, { enemy: true, range: pt ? pt.t : CONFIG.weapons.rayRange });
+      if (!i && !(pt && reached)) nearMiss(o, d2);
+    }
+  } catch (er) { /* no trace */ }
+  if (e.gun) {
+    if (def.action === 'pump') e.pumpAt = wnow() + 0.35;            // the hull comes out when he pumps (netPupPose)
+    else if (def.casing) { try { spawnCasing(e.gun, def.casing); } catch (er) { /* no case */ } }
+    try { muzzleSmoke(o, d, gun); } catch (er) { /* no smoke */ }
+  }
+  headWorld(NET._h); enemyShotSfx(o.distanceTo(NET._h), gun, o.clone(), false);
 }
 // --- versus ----------------------------------------------------------------------------------------------------
 function netVsBegin() {
@@ -16318,7 +16362,7 @@ function netTick(dt, now) {
   mpwTick();                                                       // MPSYNC: room signatures, rebuilds
   netRestTick();                                                   // dropped items: his not built yet, where yours came to rest
   netDoorTx(dt);                                                   // doors you move: his leaf follows
-  { const L = NET.buf[NET.buf.length - 1]; if (L && L.st) { const R = NET.remSt || (NET.remSt = { L: 1, sp: 0, crouch: false }); R.L = L.st[0]; R.sp = L.st[1]; R.crouch = !!L.st[2]; } }   // his stealth state
+  netRemStRx(NET.buf[NET.buf.length - 1]);                         // his stealth state (C3b: and his visible light / laser, his scope's glint)
   if (NET.off == null) return;
   if (NET.mode === 'coop' && NET.role === 'host') netEnTx(dt);
   netVoiceTick();
@@ -16338,6 +16382,7 @@ function netAvApply(s, dt) {
   const r0 = stream.rooms.get(s.s), r = r0 && mpwKindOk(r0, s.k) ? r0 : null;   // MPSYNC: his slot here must be the same kind of room (a safe room and a fight room at one slot are not one frame)
   NET.remRoom = r && r.active ? r : null; NET.remOk = !!NET.remRoom; NET.remDead = !!s.d;
   if (NET.remRoom) NET.remW.set(rWX(r, s.x), r.origin.y + s.y, rWZ(r, s.z));
+  netRemMove(s, dt);                                               // C3b: his speed and floor (the men's aim and guess, his body capsule)
   let e = NET.av;
   if (e && ENEMY.list.includes(e) && e.room !== r && r && r.active && !e.dead) {   // he went into another room: carry the body over (rebuilding it each door was slow and flickered)
     const oR = e.room;
@@ -16947,10 +16992,43 @@ if (/[?&]dev\b/.test(QS)) Object.assign(window.__cqcNet, { NETP, netPoolTick, ne
 // leaf that moves on its own (closer, blasts); the other side drives its leaf there with the motor.
 const _npb = { q: new THREE.Quaternion(), v: new THREE.Vector3() };
 NET.ebAsk = new Map(); NET.drN = 0; NET.drRx = 0; NET.drAcc = 0; NET.remSt = null;
+NET.remV = new THREE.Vector3(); NET.remP = new THREE.Vector3(); NET.remPv = false; NET.remFl = null; NET.remVt = new THREE.Vector3();   // C3b: the joiner's world velocity, his floor
+NET.remGl = { on: false, p: new THREE.Vector3(), d: new THREE.Vector3(), reach: 1, cos: 1 };   // C3b: his scope's glint (awmGlint)
+// C3b: what the host's men judge the joiner by, from his own side: st [light at his chest, speed, crouch, lit] (lit: 1 a
+// visible weapon light, 2 a visible laser: nightCanSee's own tests), gl his AWM scope's lens (room-local, only while it can glint).
 function netStTx() {
   if (NET.mode !== 'coop' || NET.role !== 'join') return {};
-  const S = stealthState();
-  return { st: [+(S.L || 0).toFixed(2), +(S.sp || 0).toFixed(1), S.crouch ? 1 : 0] };
+  const S = stealthState(), o = { st: [+(S.L || 0).toFixed(2), +(S.sp || 0).toFixed(1), S.crouch ? 1 : 0, netLitBits()] };
+  const G = AWMA.ready ? AWMA.glint : null, r = stream.current;
+  if (G && G.on && r) { const f = rF(r), rd = (x) => +x.toFixed(3); o.gl = [rd(rLX(r, G.p.x)), rd(G.p.y - r.origin.y), rd(rLZ(r, G.p.z)), rd(G.d.x * f), rd(G.d.y), rd(G.d.z * f), G.cos === AWM_GLINT.cosShade ? 1 : 0]; }
+  return o;
+}
+function netLitBits() {
+  let b = flashlightOn && !nvgIr('light') ? 1 : 0;
+  if (!nvgIr('laser')) for (const h of renderer.xr.isPresenting ? vrHands : [deskHand]) { const g = gunOf(h); if (g && g.laserOn && g.wr.laser) { b |= 2; break; } }
+  return b;
+}
+// Host: his newest packet's stealth state and glint (an older build sends no lit / gl: unlit, no glint).
+function netRemStRx(L) {
+  if (L && L.st) { const R = NET.remSt || (NET.remSt = { L: 1, sp: 0, crouch: false, lit: 0 }); R.L = L.st[0]; R.sp = L.st[1]; R.crouch = !!L.st[2]; R.lit = L.st[3] | 0; }
+  const Gl = NET.remGl, q = L && L.gl, r = q && q.length >= 7 ? stream.rooms.get(L.s) : null;
+  Gl.on = false;
+  if (!r || !r.active || !mpwKindOk(r, L.k)) return;
+  const f = rF(r), sh = !!q[6];
+  Gl.p.set(rWX(r, q[0]), r.origin.y + q[1], rWZ(r, q[2])); Gl.d.set(q[3] * f, q[4], q[5] * f);
+  if (Gl.d.lengthSq() < 0.5) return;
+  Gl.d.normalize(); Gl.reach = sh ? AWM_GLINT.reachShade : AWM_GLINT.reach; Gl.cos = sh ? AWM_GLINT.cosShade : AWM_GLINT.cos; Gl.on = true;
+}
+// Host (netAvApply): his world velocity from the playback (smoothed; a jump over 12 m/s is a warp, not a run) and his floor.
+function netRemMove(s, dt) {
+  if (!NET.remRoom) { NET.remPv = false; NET.remV.set(0, 0, 0); NET.remFl = null; return; }
+  NET.remFl = NET.remW.y - (Number.isFinite(s.e) && s.e > 0.3 ? s.e : 1.6);
+  NET.remRoom.remWas = true;                                       // he fought here (coopClearMine)
+  if (NET.remPv && dt > 0) {
+    const v = NET.remVt.subVectors(NET.remW, NET.remP).divideScalar(dt);
+    if (v.lengthSq() > 144) NET.remV.set(0, 0, 0); else NET.remV.lerp(v, 1 - Math.exp(-dt * 10));
+  }
+  NET.remP.copy(NET.remW); NET.remPv = true;
 }
 function netPoseOf(e) {
   const B = e.B, r = e.root, f3 = (x) => +x.toFixed(3);
@@ -25377,8 +25455,8 @@ function fireGun(g, now) {
   _fx.set(1, 0, 0).applyQuaternion(_wq); _fy.set(0, 1, 0).applyQuaternion(_wq);
   if (!_rapRay) _rapRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 });
   selfArm(g, root, _fo);                                           // SELF HIT: your rounds can hit you
-  if (TRC_ON) trcArm(g, g.type, false);    // step 121: every Nth rifle round a tracer
-  const trcW = TRC_ON && TRC.arm === 1;                            // 2.64: the other side draws it too
+  if (TRC_SIM) trcArm(g, g.type, false);   // step 121: every Nth rifle round a tracer
+  const trcW = TRC_SIM && TRC.arm === 1;                           // 2.64: the other side draws it too
   netShot(g, _fo, _fd, trcW);              // multiplayer: the other side hears and sees it (NETGUARD: sent before the hits it carries)
   for (let i = 0; i < d.pellets; i++) {
     const a = Math.random() * Math.PI * 2, r = d.spread * Math.sqrt(Math.random());
@@ -34648,6 +34726,7 @@ function obbExit(P, dir, center, quat, hx, hy, hz, outP, outN) {
 // shots know they reached you). _tbE = energy left, _tbTravel = metres flown.
 // Step 119: called through traceBullet (below), which gives the round its penetration state.
 let _tbE = 1, _tbTravel = 0;
+let _tbRem = false;                                                // C3b: the trace is the co-op joiner's round replayed on the host
 /* ---------------------------------------------------------------------------
  *  SELF HIT (?selfhit=off): your own rounds can hit you. In the headset you can
  *  point the gun at your own leg, foot, hand or body; on a computer only a round
@@ -35886,6 +35965,7 @@ function traceBullet0(origin, dir, d, type, opts = null) {
   let E = CONFIG.cover.energy[type] !== undefined ? CONFIG.cover.energy[type] : PEN.live ? PEN.e0 : 1;   // step 119: guns not listed there use their cartridge
   let range = opts && opts.range !== undefined ? opts.range : CONFIG.weapons.rayRange;
   const fromEnemy = !!(opts && opts.enemy);
+  _tbRem = fromEnemy && !!opts.remote && netCoop() && NET.role === 'host';
   if (!_rapRay) _rapRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 });
   _tbo.copy(origin); _tbE = E; _tbTravel = 0;
   for (let pass = 0; pass < 6; pass++) {
@@ -35940,6 +36020,7 @@ function traceBullet0(origin, dir, d, type, opts = null) {
       if (eh) { _tbTravel += eh.t; if (TRC.rec >= 0) trcSeg(_tbo, dir, eh.t, 2, null); enemyShot(eh, dir, d, E); return false; }   // step 121: a tracer's path
       aiRoundPassed(_tbo, dir, toi);                             // step 11: a crack past his head suppresses him
     }
+    if (_tbRem) netRemPass(_tbo, dir, toi);                      // C3b: the joiner's round past them does the same
     if (!hit && BAL.live && cl < range - 1e-4) { if (TRC.rec >= 0) trcSeg(_tbo, dir, cl, 0, null); _tbTravel += cl; range -= cl; _tbo.addScaledVector(dir, cl); dir.copy(BAL.t); pass--; if (++BAL.pc > 120) return true; continue; }   // TRAJECTORY: flew the piece, bends on
     if (!hit) { if (TRC.rec >= 0) trcSeg(_tbo, dir, range, 0, null); _tbTravel += range; _tbE = E; return true; }   // step 121
     _tbTravel += toi;
@@ -36002,7 +36083,7 @@ function traceBullet(origin, dir, d, type, opts = null) {
   try { return traceBulletT(origin, dir, d, type, opts); } finally { NET_TB_TYPE = pt; HSN.tr--; }
 }
 function traceBulletT(origin, dir, d, type, opts) {
-  if (TRC_ON && TRC.arm === 1) { trcBegin(); try { return traceBullet1(origin, dir, d, type, opts); } finally { trcEnd(); } }   // step 121: a tracer records its path
+  if (TRC_SIM && TRC.arm === 1) { trcBegin(); try { return traceBullet1(origin, dir, d, type, opts); } finally { trcEnd(); } }   // step 121: a tracer records its path
   return traceBullet1(origin, dir, d, type, opts);
 }
 function traceBullet1(origin, dir, d, type, opts) {
@@ -36144,7 +36225,7 @@ function penOn(Eb, E, range, fromEnemy) {
   PEN.b.crossVectors(dir, PEN.a);
   const tn = Math.tan(ang);
   dir.addScaledVector(PEN.a, Math.cos(ph) * tn).addScaledVector(PEN.b, Math.sin(ph) * tn).normalize();
-  if (!fromEnemy) penWarn(_tbo);
+  if (!fromEnemy || _tbRem) penWarn(_tbo);
   if (!PEN.aim || PEN.miss) return range;
   const p = playerRayHit(_tbo, dir);
   if (!p) { PEN.miss = true; return Math.max(range, CONFIG.weapons.rayRange - _tbTravel); }   // turned off you: it flies on to the wall
@@ -36720,10 +36801,11 @@ CONFIG.tracer = Object.assign({
   nvgI: 6                                    // into the night-vision gate like a muzzle light of this size
 }, CONFIG.tracer || {});
 const TRC_ON = !/[?&]tracer=off\b/.test(QS) && CONFIG.tracer.on !== false;
+const TRC_SIM = CONFIG.tracer.on !== false;                    // C3b: which rounds are tracers and that men see where they came from (gameplay); ?tracer=off (TRC_ON) only stops drawing them
 const TRC_SEG = BAL_ON ? 14 : 6;                              // TRAJECTORY: a curved path is more pieces
 const TRC = {
   n: CONFIG.tracer.n | 0 || 24, every: CONFIG.tracer.every, arm: -1, key: '762', his: false, rec: -1, next: 0, mesh: null, mat: null, uiDone: false,
-  youT: -99, youP: new THREE.Vector3(), h: new THREE.Vector3(), v: new THREE.Vector3(), w: new THREE.Vector3(), q: new THREE.Vector3(),
+  youT: -99, youP: new THREE.Vector3(), remT: -99, remP: new THREE.Vector3(), rem: false, recRem: false, h: new THREE.Vector3(), v: new THREE.Vector3(), w: new THREE.Vector3(), q: new THREE.Vector3(),
   any: false
 };
 {
@@ -36741,16 +36823,16 @@ const TRC = {
 }
 // Before a shot (fireGun / enemyShoot): is the next round out of this gun a tracer?
 function trcArm(o, type, his) {
-  TRC.arm = -1;
+  TRC.arm = -1; TRC.rem = false;
   const C = CONFIG.tracer, key = C.guns[type], every = his ? (C.his ? C.every : 0) : TRC.every;
-  if (!TRC_ON || !key || !(every > 0)) return;
+  if (!TRC_SIM || !key || !(every > 0)) return;
   if (o.trcN === undefined) o.trcN = (Math.random() * every) | 0;   // a magazine starts anywhere in the mix
   if (++o.trcN % every) return;
   TRC.arm = 1; TRC.key = key; TRC.his = his;
 }
 // traceBullet: start / finish recording the path of an armed tracer (the first pellet only).
 function trcBegin() {
-  TRC.rec = -1;
+  TRC.rec = -1; TRC.recRem = TRC.rem; TRC.rem = false;            // C3b: the other player's tracer (netRemoteShot)
   if (TRC.arm !== 1) return;
   TRC.arm = -1;
   let i = -1;
@@ -36776,11 +36858,16 @@ function trcEnd() {
   if (i < 0 || !TRC.ns[i]) return;
   const R = CONFIG.ballistics.rounds[TRC.key] || CONFIG.ballistics.rounds['762'];
   TRC.v0[i] = R.v; TRC.lk[i] = C.drag[TRC.key] || 1000; TRC.ign[i] = rnd2(C.ignite[0], C.ignite[1]); TRC.burn[i] = C.burn * rnd2(0.92, 1.05);
+  if (!TRC_ON) { trcLit(i); return; }                               // C3b, ?tracer=off: not drawn (no ricochet ray), the men still see it
   TRC.t[i] = 0; TRC.hue[i] = Math.random(); TRC.hit[i] = 0;
   if (TRC.endT[i] === 1 && TRC.total[i] > TRC.ign[i]) trcRicochet(i);
   const sE = Math.min(TRC.total[i], TRC.burn[i]); TRC.tE[i] = trcTOf(i, sE);
   TRC.live[i] = 1; TRC.any = true;
-  if (!TRC.hisR[i] && TRC.total[i] > TRC.ign[i]) { TRC.youT = wnow(); TRC.youP.fromArray(TRC.so, i * TRC_SEG * 3); }   // a tracer that lit: where you fired from shows
+  trcLit(i);
+}
+function trcLit(i) {                                                // a tracer that lit: where you (C3b: or the other player) fired from shows
+  if (TRC.hisR[i] || !(TRC.total[i] > TRC.ign[i])) return;
+  if (TRC.recRem) { TRC.remT = wnow(); TRC.remP.fromArray(TRC.so, i * TRC_SEG * 3); } else { TRC.youT = wnow(); TRC.youP.fromArray(TRC.so, i * TRC_SEG * 3); }
 }
 // A stopped round may glance off: likelier the flatter it came in. One ray now; its piece is appended to the path.
 function trcRicochet(i) {
@@ -36965,14 +37052,14 @@ function trcTick(dt) {
 }
 // shiftWorld (polishShift): the paths move with the world.
 function trcShift(dx, dy, dz) {
+  TRC.youP.x += dx; TRC.youP.y += dy; TRC.youP.z += dz; TRC.remP.x += dx; TRC.remP.y += dy; TRC.remP.z += dz;   // C3b: also with ?tracer=off (the men's memory)
   if (!TRC_ON) return;
   for (let i = 0; i < TRC.n * TRC_SEG; i++) { TRC.so[i * 3] += dx; TRC.so[i * 3 + 1] += dy; TRC.so[i * 3 + 2] += dz; }
-  TRC.youP.x += dx; TRC.youP.y += dy; TRC.youP.z += dz;
 }
 // nightCanSee: in the dark a man near where your last tracer came from has seen it.
 function trcSeen(eye, now) {
-  const C = CONFIG.tracer;
-  return now - TRC.youT < C.seeMemory && eye.distanceToSquared(TRC.youP) < C.seeRange * C.seeRange;
+  const C = CONFIG.tracer, rem = !!NET.tgt;                          // C3b, co-op host: judging the joiner: his tracer
+  return now - (rem ? TRC.remT : TRC.youT) < C.seeMemory && eye.distanceToSquared(rem ? TRC.remP : TRC.youP) < C.seeRange * C.seeRange;
 }
 // nvgGain: lit streaks are bright points to the tubes (added like the muzzle light).
 function trcNvgF() {
@@ -38338,7 +38425,8 @@ function rfAlive(room, plan) {
 function rfOnKill(e) {
   if (!RF.on || e.puppet || e.net || !netHostAI()) return;
   const room = e.room;
-  if (!room || room.kind !== 'normal' || room !== stream.current || !room.active) return;
+  const remR = !!room && room !== stream.current && netCoop() && NET.remOk && NET.remRoom === room;   // C3b, co-op host: a kill in the joiner's room rolls too
+  if (!room || room.kind !== 'normal' || (room !== stream.current && !remR) || !room.active) return;
   const plan = roomMem(room).plan;
   if (!plan || plan.cleared) return;
   const C = RF.C, now = wnow(), R = plan.rf || (plan.rf = { n: 0, next: 0, rolls: 0 });
@@ -38353,7 +38441,7 @@ function rfOnKill(e) {
   let n = 1 + (Math.random() < C.two * (0.4 + T) ? 1 : 0);
   n = Math.min(n, max - R.n, cap - rfAlive(room, plan));
   if (n <= 0) { R.next = now + 4; return; }
-  const loud = now - (NIGHT.shotT || -99) < C.loud;
+  const loud = (remR ? (performance.now() - NET.avShotAt) / 1000 : now - (NIGHT.shotT || -99)) < C.loud;   // C3b: the joiner's own shots in his room
   const how = RF.force || (Math.random() < (loud ? 0.75 : 0.25) ? 'fast' : 'creep');   // RF.force: tests only
   let due = now + rnd2(C.delay[0], C.delay[1]), shotguns = 0;
   for (let k = 0; k < n; k++) {
@@ -38375,7 +38463,10 @@ function rfTick(dt, now) {
   edpTick(now);   // update 2.66: drop guns built in quiet moments (C4: also with reinforcements off)
   if (!RF.on) return;
   if (RF.warm.length && now > RF.warmAt) rfWarm(now);
-  const room = stream.current;
+  rfRoomTick(stream.current, now);
+  if (netCoop() && NET.remOk && NET.remRoom !== stream.current) rfRoomTick(NET.remRoom, now);   // C3b, co-op host: what is due in the joiner's room too
+}
+function rfRoomTick(room, now) {
   if (!room || room.kind !== 'normal' || !room.active) return;
   const plan = roomMem(room).plan;
   if (!plan || !plan.rf || plan.cleared) return;
@@ -38497,6 +38588,7 @@ function rfSpawn(room, plan, i, now) {
   e.root.position.set(sx, enemyFloorY(e), sz); e.root.rotation.set(0, e.yaw, 0);
   // He knows roughly where you are from the noise.
   headWorld(_tb.t);
+  if (room !== stream.current && netRemIn(room)) _tb.t.copy(NET.remW);   // C3b, co-op host: the joiner's room: it is the joiner he heard
   e.lastKnown.set(clamp(rLX(room, _tb.t.x) + rnd2(-C.err, C.err), -room.w / 2 + 0.4, room.w / 2 - 0.4), _tb.t.y - 0.35, clamp(rLZ(room, _tb.t.z) + rnd2(-C.err, C.err), -room.d / 2 + 0.4, room.d / 2 - 0.4));
   e.hasKnown = true; e.engaged = true; e.heard = false; e.alert = 1; e.watch = null;
   e.state = 'rfIn'; e.stateT = 0; e.acquire = now + rnd2(0.3, 0.6) * e.reactK; e.fbCool = now + 60;
@@ -39753,7 +39845,7 @@ function enemyPose(e, dt, now) {
 function enemyFire(e, dt, now) {
   const C = CONFIG.enemy;
   // aim settles while he sees you; your movement and his wounds unsettle it
-  e.err = Math.max(C.errMin * e.errK, e.err * Math.exp(-dt / (C.settle * e.errK))) + playerState.vel.length() * C.errMove * dt * 6;
+  e.err = Math.max(C.errMin * e.errK, e.err * Math.exp(-dt / (C.settle * e.errK))) + (NET.tgt ? NET.remV : playerState.vel).length() * C.errMove * dt * 6;   // C3b: the movement of the player he shoots at
   e.err = Math.min(e.err, C.errBase * e.errK * 1.6);
   if (e.pumpAt && now > e.pumpAt) { e.pumpAt = 0; spawnCasing(e.gun, 'hull'); }   // step 9: his pump throws the hull
   // Step 11: suppressed men shoot worse; suppressive fire is aimed at where you were, with a wide cone.
@@ -39876,7 +39968,7 @@ function aimFixOk(e, dt, now, aimed) {
   if (!ok) AIMFIX.stat.held++;
   return ok;
 }
-const _es = { o: new THREE.Vector3(), m: new THREE.Vector3(), d: new THREE.Vector3(), b: new THREE.Vector3(), x: new THREE.Vector3(), y: new THREE.Vector3() };
+const _es = { o: new THREE.Vector3(), m: new THREE.Vector3(), d: new THREE.Vector3(), d1: new THREE.Vector3(), b: new THREE.Vector3(), x: new THREE.Vector3(), y: new THREE.Vector3() };
 function enemyShoot(e, now) {
   const g = e.gun, d = g.def, W = e.w;
   g.root.updateWorldMatrix(true, false);
@@ -39886,10 +39978,12 @@ function enemyShoot(e, now) {
   _es.x.set(1, 0, 0).applyQuaternion(e.gunQ); _es.y.set(0, 1, 0).applyQuaternion(e.gunQ);
   // Step 9: buckshot is 9 pellets, each its own round through cover. A pellet that reaches you is a share of a 9 mm hit.
   let missed = false;
-  if (TRC_ON) trcArm(e, W.gun, true);                              // step 121: his rifles load tracers too
+  if (TRC_SIM) trcArm(e, W.gun, true);                             // step 121: his rifles load tracers too
+  const trE = TRC.arm === 1;                                       // C3b: the joiner draws it too
   for (let i = 0; i < W.pellets; i++) {
     const a = Math.random() * Math.PI * 2, r = W.spread * Math.sqrt(Math.random()) * (W.pellets > 1 ? 1 : 1 + e.armHit);
     _es.d.copy(_es.b).addScaledVector(_es.x, Math.cos(a) * r).addScaledVector(_es.y, Math.sin(a) * r).normalize();
+    if (!i) _es.d1.copy(_es.d);                                    // C3b: a single round's own line goes to the joiner
     // Where would this round meet you? Trace only that far; anything in between (cover) gets its say.
     const pt = playerRayHit(_es.o, _es.d);
     const reached = traceBullet(_es.o, _es.d, d, W.gun, { enemy: true, range: pt ? pt.t : CONFIG.weapons.rayRange });
@@ -39916,7 +40010,7 @@ function enemyShoot(e, now) {
   muzzleSmoke(_es.m, _es.b, W.gun);                             // step 10
   headWorld(_ev.h);
   enemyShotSfx(_es.m.distanceTo(_ev.h), W.gun, _es.m, !!W.sup);
-  netEnShot(e, _es.m, _es.b);                                   // multiplayer (together): the joiner sees it
+  netEnShot(e, _es.m, W.pellets > 1 ? _es.b : _es.d1, trE);     // multiplayer (together): the joiner sees it (C3b: buckshot spreads round the bore there)
 }
 function enemyShotSfx(dist, type = 'smg', at = null, sup = false) {
   if (!audio.ctx || audio.ctx.state !== 'running') return;
@@ -40098,7 +40192,7 @@ function playerRayHit(o, dir) {
   const th = capIntersect(o, dir, _pr.h, _pr.h, 0.11);
   if (th > 0) best = { t: th, part: 'head' };
   _pr.a.copy(_pr.h); _pr.a.y -= 0.24;
-  _pr.b.set(_pr.h.x, Math.max(0.3, _pr.h.y - 1.3), _pr.h.z);
+  _pr.b.set(_pr.h.x, Math.max(level.floor + 0.3, _pr.h.y - 1.3), _pr.h.z);   // C3b: over the floor under you (a stairwell is not re-based: world 0.3 cut the body off on the way down)
   const tb = capIntersect(o, dir, _pr.a, _pr.b, 0.19);
   if (tb > 0 && (!best || tb < best.t)) best = { t: tb, part: 'body' };
   if (SHD.carry) best = shdRayYou(o, dir, best);                 // BALLISTIC SHIELD: legs and the gun arm stay out
@@ -40348,7 +40442,9 @@ function respawnPlayer() {
     playerState.hasPrev = false;
     safeRestock(safe);                                          // step 98
   }
-  for (const e of ENEMY.list) if (!e.dead && !e.surr) {         // they lose track of you (polish 2: a man who gave up stays where he is, still surrendered)
+  const keep = netLive() && (!netHostAI() || (netCoop() && !NET.remDead));   // C3b: co-op: the world goes on for the joiner (the host's men are not his to reset; the host keeps fighting him)
+  for (const e of ENEMY.list) if (!e.dead && !e.surr && !e.net && !e.puppet) {   // they lose track of you (polish 2: a man who gave up stays where he is, still surrendered)
+    if (keep) { if (netHostAI() && !e.tgtR) { e.engaged = false; e.state = 'idle'; e.seen = 0; e.hasKnown = false; e.path = null; e.cover = null; e.alertAt = 0; } continue; }   // C3b: co-op host: only the men on you forget you (no teleport, heal or reload)
     e.engaged = false; e.state = 'idle'; e.seen = 0; e.hasKnown = false; e.path = null; e.cover = null;
     e.wounds = null; e.dying = null; e.bleedT = undefined; e.pos.copy(e.home); e.anchor.copy(e.home); e.vel.set(0, 0); e.yaw = e.homeYaw; e.ammo = e.w.ammo; e.alertAt = 0; e.reloadT = 0; e.pumpAt = 0;
     aiReset(e);                                                 // step 11
@@ -40387,6 +40483,7 @@ function enemyRayTest(o, dir, maxT) {
 }
 function enemyShot(hit, dir, d, E) {
   if ((hit.e.net || hit.e.puppet) && d === FRAG_D) return;      // multiplayer: a shared grenade's fragments: his side (and the host, for its men) applies its own copy's
+  if ((hit.e.net || hit.e.puppet) && !NET.ehFrom) loopShotHit();   // C3b: your hits on the other player (versus) or a host man's copy (co-op joiner) count for accuracy
   if (hit.e.net) { netHit(hit, dir, d, E); return; }
   if (hit.e.puppet) { netPupHit(hit, dir, d, E); return; }   // multiplayer (together): the host applies it          // multiplayer: the shooter decides; the other player takes it
   const e = hit.e, h = hit.h, C = CONFIG.enemy, now = wnow();   // step 45: world time
@@ -41188,7 +41285,7 @@ const downArm = (B, s) => ({ mode: 'hang', up: B['upperArm' + s], fore: B['foreA
 function enemyDown(e, h, dir, P) {
   const now = wnow(), B = e.B, f = e.room.f || 1;
   netEnDieTx(e, h.seg, dir, P, 1, true);                         // co-op host: down alive: the joiner's copy goes down and crawls with him
-  if (!NET.ehRx) sbS().me.dn++;                                   // SCOREBOARD: yours (the joiner's rounds count on his side)
+  if (!NET.ehFrom) sbS().me.dn++;                                 // SCOREBOARD: yours (the joiner's rounds count on his side; C3b: his grenades, C4 and launcher too)
   e.dead = true; e.state = 'dead'; e.downAt = now;
   e.vel.set(0, 0); e.speed = 0; e.aim = 0; e.reloadT = 0;
   enemyOut(e);
@@ -41894,8 +41991,11 @@ function surrHead(e, out) { return e.B.head.getWorldPosition(out).add(_sr.y.set(
 function surrAim(e) {
   const A = _sr.aim;
   A.head = surrBoreDist(surrHead(e, _sr.a));
-  A.dist = _sr.a.distanceTo(SURR.bi >= 0 && SURR.guns[SURR.bi].h ? SURR.guns[SURR.bi].h : SURR.h);   // co-op: from the player whose bore it is
-  A.body = Math.min(A.head, surrBoreDist(e.B.chest.getWorldPosition(_sr.b)));
+  const bh = SURR.bi;
+  A.dist = _sr.a.distanceTo(bh >= 0 && SURR.guns[bh].h ? SURR.guns[bh].h : SURR.h);   // co-op: from the player whose bore it is
+  const bc = surrBoreDist(e.B.chest.getWorldPosition(_sr.b)), bi = bc < A.head ? SURR.bi : bh;
+  A.body = Math.min(A.head, bc);
+  A.rem = bi >= 0 && SURR.guns[bi].h === NET.remW;                  // C3b: the joiner's bore (the one he gives up to / who covers him)
   return A;
 }
 // Teammates still in the fight (not dead, not down, not given up).
@@ -41942,7 +42042,7 @@ function surrCheck(e, dt, now) {
   const N = Q.rand;
   if (!e.engaged || !e.los || (e.room.enemies || []).length < 2 || surrMates(e)) return false;
   if (!(e.hp < CONFIG.enemy.health * Q.hurtHp || now - R.seen < N.surprise || now - R.fl < N.flash)) return false;
-  if (surrHead(e, _sr.a).distanceTo(SURR.h) > N.range || Math.random() >= N.p) return false;
+  if (surrHead(e, _sr.a).distanceTo(headWorld(_sr.b)) > N.range || Math.random() >= N.p) return false;   // C3b: the player he fights
   SURR.stat.rand++;
   surrStart(e, now, 'rand');
   return true;
@@ -41954,6 +42054,7 @@ function surrStart(e, now, why) {
   const S = e.surr = { t: 0, why, up: 0, kn: 0, kneel: false, aimed: 0, det: false, detK: 0, pick: 0, calls: 0, callAt: now + rnd2(0.1, 0.3),
     back: Q.back, away: 0, rck: 0, rearm: null, drop: null, poseAcc: 0, nav: surrNav(e, e.room), gw: new THREE.Vector3(),
     w0: { L: new THREE.Vector3(), R: new THREE.Vector3() }, q0: { L: new THREE.Quaternion(), R: new THREE.Quaternion() } };
+  S.rem = why === 'aim' ? !!_sr.aim.rem : !!e.tgtR;                // C3b, co-op: the joiner's bore (or the joiner he was fighting): he faces and backs away from him
   // Where his hands were (chest space), so they leave the gun from there.
   B.chest.getWorldQuaternion(_sr.cq).invert();
   for (const s of SURR_SIDES) { B['hand' + s].getWorldPosition(S.w0[s]); B.chest.worldToLocal(S.w0[s]); B['hand' + s].getWorldQuaternion(S.q0[s]).premultiply(_sr.cq); }
@@ -42004,13 +42105,15 @@ function surrTick(e, dt, now) {
   const S = e.surr, Q = SURR.C;
   S.t += dt;
   e.state = 'surr'; e.engaged = false; e.aimT = 0; e.aim = 0; e.reloadT = 0;
+  let covered = false;
+  if (SURR.n) { const A = surrAim(e); covered = A.body <= Q.bodyR && A.dist <= Q.near * 2; if (covered) S.rem = A.rem; }   // C3b: whoever covers him now
+  const H = surrH(S);
+  NET.tgt = H === SURR.h ? null : H;                               // C3b, co-op: his sight, his look and his steps go to that player (enemiesUpdate resets it)
   // He still watches you (enemyThink is not run).
   e.losT -= dt;
   if (e.losT <= 0) { e.losT = 0.15 + Math.random() * 0.05; e.los = !netTgtDead() && enemySees(e); }
   e.visible = e.los;
-  if (e.los) { e.lastKnown.set(rLX(e.room, SURR.h.x), SURR.h.y - 0.35, rLZ(e.room, SURR.h.z)); e.hasKnown = true; }
-  let covered = false;
-  if (SURR.n) { const A = surrAim(e); covered = A.body <= Q.bodyR && A.dist <= Q.near * 2; }
+  if (e.los) { e.lastKnown.set(rLX(e.room, H.x), H.y - 0.35, rLZ(e.room, H.z)); e.hasKnown = true; }
   if (S.det) S.detK = Math.min(1, S.detK + dt / Q.detain.time);
   if (S.rearm) surrRearmTick(e, S, dt);
   else {
@@ -42019,8 +42122,8 @@ function surrTick(e, dt, now) {
     if (!S.det && now >= S.callAt && S.calls < Q.callMax && (S.calls === 0 || covered)) { surrCall(e, S.calls ? 'plead' : 'give'); S.calls++; S.callAt = now + rnd2(Q.calls[0], Q.calls[1]); }
     if (!S.kneel && S.t > Q.upTime && covered) { S.aimed += dt; if (S.aimed >= Q.kneelAim) S.kneel = true; }
     if (S.det) S.kneel = true;
-    if (S.back > 0 && !S.kneel && S.t > 0.25) surrBack(e, S, dt);
-    if (!S.det) surrRearmCheck(e, S, dt, covered);
+    if (S.back > 0 && !S.kneel && S.t > 0.25) surrBack(e, S, dt, H);
+    if (!S.det) surrRearmCheck(e, S, dt, covered, H);
   }
   const was = S.kn;
   S.kn = S.kneel ? Math.min(1, S.kn + dt / Q.kneelTime) : Math.max(0, S.kn - dt / Q.kneelTime);
@@ -42040,12 +42143,20 @@ function surrTurnTo(e, lx, lz, dt) {
   e.yaw += clamp(d, -CONFIG.enemy.turn * dt, CONFIG.enemy.turn * dt);
   e.twist *= 1 - Math.min(1, dt * 8);
 }
+// C3b, co-op host: the player a man who gave up watches: the joiner when it was his bore (or he covers him now), else you.
+function surrH(S) { return S.rem && netCoop() && NET.role === 'host' && NET.remOk && !NET.remDead ? NET.remW : SURR.h; }
+function surrRemView(out) {                                        // the joiner's view direction (his newest packet, as netSurrBore)
+  const L = NET.buf[NET.buf.length - 1], r = NET.remRoom;
+  if (!L || !r) return out.copy(SURR.f);
+  const f = rF(r), cp = Math.cos(L.p);
+  return out.set(-Math.sin(L.yw) * cp * f, Math.sin(L.p), -Math.cos(L.yw) * cp * f);
+}
 // A step or two back from you, while you are close (the anchor walks away; enemyMove follows it).
 // his floor's grid (the apartment's floor two has its own)
 function surrNav(e, room) { return navGrid(room); }
-function surrBack(e, S, dt) {
+function surrBack(e, S, dt, H = SURR.h) {
   const Q = SURR.C, r = e.room;
-  const hx = rLX(r, SURR.h.x) - e.pos.x, hz = rLZ(r, SURR.h.z) - e.pos.y, d = Math.hypot(hx, hz);
+  const hx = rLX(r, H.x) - e.pos.x, hz = rLZ(r, H.z) - e.pos.y, d = Math.hypot(hx, hz);
   if (d > Q.backNear || d < 1e-3) return;
   if (Math.hypot(e.anchor.x - e.pos.x, e.anchor.y - e.pos.y) > 0.25) return;   // he is not keeping up: blocked
   const st = Math.min(S.back, Q.backV * dt), nx = e.anchor.x - hx / d * st, nz = e.anchor.y - hz / d * st;
@@ -42053,11 +42164,12 @@ function surrBack(e, S, dt) {
   e.anchor.set(nx, nz); S.back -= st;
 }
 // Back to the fight: you turned away long enough (not covering him, not looking his way) and his gun lies in reach.
-function surrRearmCheck(e, S, dt, covered) {
+const _srF = new THREE.Vector3();
+function surrRearmCheck(e, S, dt, covered, H = SURR.h) {
   const Q = SURR.C.rearm, P = S.drop;
   if (!P || !P.inWorld || P.removing || P.holders.length) { S.away = 0; return; }
   let away = !covered;
-  if (away && e.los) { surrHead(e, _sr.a).sub(SURR.h); const l = _sr.a.length(); away = l > 1e-3 && _sr.a.dot(SURR.f) / l < Math.cos(Q.look); }
+  if (away && e.los) { surrHead(e, _sr.a).sub(H); const l = _sr.a.length(); away = l > 1e-3 && _sr.a.dot(H === SURR.h ? SURR.f : surrRemView(_srF)) / l < Math.cos(Q.look); }   // C3b: is that player looking his way
   S.away = away ? S.away + dt : 0;
   if (S.away < Q.away) return;
   S.rck -= dt;
@@ -42206,7 +42318,7 @@ function surrPose(e, dt, now) {
   B.clavL.rotation.set(0, 0, 0); B.clavR.rotation.set(0, 0, 0);
   eRootUpd(e, true);                                               // PERF: the driver, not the skin (enemySkinSync below writes and refreshes it)
   // --- head: on you (on his gun while he goes for it), down once tied ---
-  if (S.rearm) V.p.copy(S.gw); else V.p.copy(SURR.h);
+  if (S.rearm) V.p.copy(S.gw); else V.p.copy(surrH(S));          // C3b: on the player he gave up to
   B.neck.getWorldPosition(V.a);
   V.c.subVectors(V.p, V.a).normalize();
   B.chest.getWorldQuaternion(V.cq);
@@ -42599,7 +42711,7 @@ function loopPlayerHurt(dmg) {
   loop.run.dmg += dmg;
   loop.stress = Math.min(1.5, loop.stress + dmg / 120);
   const c = stream.current;
-  if (c && c.kind === 'normal') { const m = roomMemory.get(memKey(c)); if (m && m.plan) m.plan.dmg += dmg; }
+  if (c && c.kind === 'normal') { const m = roomMemory.get(memKey(c)); if (m && m.plan) m.plan.dmg += dmg; const J = JRC.get(c.slot); if (J && !netHostAI()) J.dmg += dmg; }   // C3b: the co-op joiner's own (no plan here)
 }
 function loopEnemyDied(e) {
   const S = CONFIG.loop.score, r = loop.run, head = e.killPart === 'head';
@@ -42630,6 +42742,7 @@ function loopEnemyDied(e) {
 function loopRoomCleared(room, plan) {
   const L = CONFIG.loop, S = L.score, r = loop.run, now = performance.now() / 1000;
   plan.cleared = true;
+  if (!coopClearMine(room, plan)) { roomUi(); loopUi(); return; }   // C3b, co-op: the clear goes to each player who fought there (the joiner's comes as 'rc')
   xpAdd(LEVEL.gain.clear, 'Room cleared');   // levels
   { let n = 0; for (const e of ENEMY.list) if (e.room === room && e.dead) n++; stillsAsk(`${stillsWhere(room)} · cleared · ${n} down`, 'clear', 0.35); }   // step 42
   const t = plan.enteredT ? now - plan.enteredT : 0;
@@ -42667,6 +42780,25 @@ function loopEnterRoom(room) {
   }
   const mm = roomMemory.get(memKey(room));
   if (mm && mm.plan && !mm.plan.enteredT) mm.plan.enteredT = now;
+  if (netCoop() && NET.role === 'join' && !JRC.has(room.slot)) { JRC.set(room.slot, { t: now, dmg: 0, done: false }); if (JRC.size > 64) JRC.delete(JRC.keys().next().value); }   // C3b: the joiner's own entry time and damage per room
+}
+// C3b, co-op room clears: the host's plans clear on the host; each player who fought there (was in the room, or killed one
+// of its men) gets the clear points, XP, streak and count. Host: yours here, the joiner's as 'rc'. Joiner: JRC per slot.
+var JRC = new Map();
+function coopClearMine(room, plan) {
+  if (!netCoop() || NET.role !== 'host') return true;              // solo, versus, the joiner's own 'rc': as before
+  let mine = !!plan.enteredT || stream.current === room, his = !!room.remWas || (NET.remOk && NET.remRoom === room);
+  for (const e of ENEMY.list) if (e.room === room && e.dead && !e.net && !e.puppet) { if (e.netKill) his = true; else mine = true; }
+  if (his) { try { netSendRel({ t: 'rc', s: room.slot, rk: mpwK(room) }); } catch (er) { /* link closing */ } }
+  return mine;
+}
+function netRcRx(m) {                                              // joiner: a room you fought in was cleared on the host
+  if (!Number.isFinite(m.s)) return;
+  const r0 = stream.rooms.get(m.s), room = r0 && mpwKindOk(r0, m.rk) ? r0 : { slot: m.s, kind: 'normal', plan: roomPlan(m.s) };
+  const J = JRC.get(m.s) || { t: 0, dmg: 0, done: false };
+  if (J.done) return;
+  J.done = true; JRC.set(m.s, J);
+  loopRoomCleared(room, { enteredT: J.t, dmg: J.dmg, cleared: false });
 }
 function loopSaveBest() {
   const r = loop.run;
@@ -42817,7 +42949,8 @@ function aiReset(e) {
 function aiFresh(e, now) { const B = e.room.ai; return now - Math.max(e.lastSeenT, B ? B.seenT : -99); }
 function aiSaw(e, now) {
   const B = aiBoard(e.room);
-  B.pos.copy(e.lastKnown); B.vel.set(playerState.vel.x, playerState.vel.z); B.seenT = now; B.has = true;
+  const V = NET.tgt ? NET.remV : playerState.vel;                // C3b: the joiner's own movement when it is him
+  B.pos.copy(e.lastKnown); B.vel.set(V.x, V.z); B.seenT = now; B.has = true;
   e.watch = null; e.search = null;
 }
 // Where he thinks you are (room-local): live if he sees you, else last known pushed along
@@ -42863,14 +42996,14 @@ function aiListen(e, dt, now) {
   e.hearT -= dt;
   if (e.hearT > 0) return;
   e.hearT = 0.25;
-  const sp = NET.tgt && NET.remSt ? NET.remSt.sp : Math.hypot(playerState.vel.x, playerState.vel.z);   // co-op host: the joiner's footsteps
+  const R = NET.tgt && NET.remSt ? NET.remSt : stealthState(), sp = R.sp;   // co-op host: the joiner's footsteps (C3b: both from the body's ground speed, not the head's per-frame motion)
   if (sp < F.walkSpeed) return;
   if (!roomCanSense(e.room)) return;                             // step 22.3: no footsteps through a shut door
   headWorld(_ai.a);
   const lx = rLX(e.room, _ai.a.x), lz = rLZ(e.room, _ai.a.z);
   const dist = Math.hypot(lx - e.pos.x, lz - e.pos.y);
   let range = sp > F.runSpeed ? F.run : F.walk;
-  if (_ai.a.y < 1.2) range *= 0.55;                              // crouched or kneeling: softer steps
+  if (R.crouch) range *= 0.55;                                   // crouched or kneeling: softer steps (C3b: against the standing eye, his or yours)
   if (!insideRoom(e.room, _ai.a.x, _ai.a.z, 0, _ai.a.y)) range *= 0.6;   // through the doorway
   range *= mix(0.8, 1.2, e.skill) * stealthHearK();            // stealth: difficulty
   if (dist > range) return;
@@ -42899,11 +43032,11 @@ function aiDoors() {
 }
 
 /* --- your rounds going past him ------------------------------------------- */
-function aiRoundPassed(o, dir, toi) {
+function aiRoundPassed(o, dir, toi, skip = null) {
   if (!AI_ON()) return;
   const R = CONFIG.ai.passBy, M = CONFIG.ai.morale;
   for (const e of ENEMY.list) {
-    if (e.dead || !e.room.active || !(e.room.visible || e.room === stream.current)) continue;
+    if (e === skip || e.dead || e.net || e.puppet || !e.room.active || !(e.room.visible || e.room === stream.current || (NET.tgt && NET.remRoom && Math.abs(e.room.slot - NET.remRoom.slot) <= 1))) continue;   // C3b: the joiner's round: the men round him (rooms the host may not see)
     if (!roomCanSense(e.room)) continue;                         // step 22.3
     _ai.p.set(rWX(e.room, e.pos.x), enemyBaseY(e) + mix(1.62, 1.0, e.crouch), rWZ(e.room, e.pos.y)).sub(o);
     const t = _ai.p.dot(dir);
@@ -43393,6 +43526,7 @@ function termLive(key) {
 }
 // The rooms ahead that nobody has fought in yet get a new plan from the current settings.
 function termReplanAhead() {
+  if (!netHostAI()) return 0;                                        // C3b: the co-op joiner (and versus) has no plans of his own: his copies of the host's men stay
   let n = 0;
   for (const r of stream.rooms.values()) {
     if (r.kind !== 'normal' || !r.active || r === stream.current) continue;
@@ -46991,7 +47125,7 @@ function nightUpdate(dt) {
   headWorld(_nt.h);
   const cand = _ntCand; cand.length = 0;
   if (MENU.night) for (const e of ENEMY.list) {
-    if (e.dead || !e.torch || !e.room.active || !nightDark(e.room) || !(e.room === cur || e.room.visible)) continue;
+    if (e.dead || e.net || !e.torch || !e.room.active || !nightDark(e.room) || !(e.room === cur || e.room.visible)) continue;   // C3b: not the other player's body (it had a light he did not carry)
     const pr = _ntPair[cand.length] || (_ntPair[cand.length] = [0, null]);
     pr[0] = Math.hypot(rWX(e.room, e.pos.x) - _nt.h.x, rWZ(e.room, e.pos.y) - _nt.h.z); pr[1] = e; cand.push(pr);
   }
@@ -47490,10 +47624,16 @@ function nightCanSee(e) {
   enemyEye(e, _nt.m); headWorld(_nt.h);
   const dist = _nt.m.distanceTo(_nt.h);
   if (dist < N.bare) return true;                                   // a shape right there
-  if ((flashlightOn && !nvgIr('light')) || now - NIGHT.shotT < N.flashMemory) return true;   // your light (step 118: not an IR one), your muzzle flash
-  if (dist < (N.laserSee ?? 16)) for (const h of renderer.xr.isPresenting ? vrHands : [deskHand]) { const g = gunOf(h); if (g && g.laserOn && g.wr.laser && !nvgIr('laser')) return true; }   // step 100 (step 118: he has no night vision: an IR laser is invisible to him): a visible laser in the dark shows where you are
-  if (AWMA.ready && awmGlint(e, _nt.m, true)) return true;         // step 113: his torch back off your scope's glass
-  if (TRC_ON && trcSeen(_nt.m, now)) return true;                   // step 121: your tracer showed where you fired from
+  if (NET.tgt) {                                                    // C3b, co-op host: judging the joiner: his own light, laser and muzzle flash (from his side)
+    const R = NET.remSt, lit = R ? R.lit | 0 : 0;
+    if ((lit & 1) || (performance.now() - NET.avShotAt) / 1000 < N.flashMemory) return true;
+    if (dist < (N.laserSee ?? 16) && (lit & 2)) return true;
+  } else {
+    if ((flashlightOn && !nvgIr('light')) || now - NIGHT.shotT < N.flashMemory) return true;   // your light (step 118: not an IR one), your muzzle flash
+    if (dist < (N.laserSee ?? 16)) for (const h of renderer.xr.isPresenting ? vrHands : [deskHand]) { const g = gunOf(h); if (g && g.laserOn && g.wr.laser && !nvgIr('laser')) return true; }   // step 100 (step 118: he has no night vision: an IR laser is invisible to him): a visible laser in the dark shows where you are
+  }
+  if (AWMA.ready && awmGlint(e, _nt.m, true)) return true;         // step 113: his torch back off your scope's glass (C3b: the joiner's scope when it is him)
+  if (TRC_SIM && trcSeen(_nt.m, now)) return true;                  // step 121: your tracer showed where you fired from (C3b: the joiner's when it is him; tracer=off only stops drawing them)
   const pr = roomContaining(_nt.h.x, _nt.h.z, 0, _nt.h.y);
   if (pr && !nightDark(pr)) return true;                            // you're backlit by a lit room
   if (e.torch && !e.dead) {                                         // inside his beam
@@ -59108,7 +59248,7 @@ function tick(timeMs) {
   emoCamPre();           // EMOTES 3p: your own view (and the headset rig) back before anything reads them
   bzPre();               // bench zoom: your own view back before anything reads or moves it
   wzPre();               // workshop zoom: your own field of view back
-  if (renderer.xr.isPresenting && XRVIS.state !== 'visible') { clock.getDelta(); PROF.last = 0; renderer.render(scene, camera); return; }   // step 31: Quest menu open: the world waits, nobody shoots you
+  if (renderer.xr.isPresenting && XRVIS.state !== 'visible' && !netLive()) { clock.getDelta(); PROF.last = 0; renderer.render(scene, camera); return; }   // step 31: Quest menu open: the world waits, nobody shoots you (C3b: solo only; online the world, the host's men and the packets go on)
   if (document.hidden && !renderer.xr.isPresenting) { clock.getDelta(); PROF.last = 0; return; }   // perf: background tab: no sim, no render
   if (!mobFrame(timeMs)) return;                   // step 48: mobile frame cap (the skipped time joins the next frame)
   // perf: the AI demo behind the title only needs 30 fps; every other frame does nothing.
@@ -65110,7 +65250,7 @@ function awmRestPose(g, dt, P, Q) {
 // Enemy sight (enemySees / nightCanSee): your scope's lens toward him glints. Lit room: he sees you past his sight range
 // (x reach); dark: only his own torch coming back off the glass. A killflash: never.
 function awmGlint(e, eye, dark) {
-  const G = AWMA.glint;
+  const G = NET.tgt ? NET.remGl : AWMA.glint;                       // C3b, co-op host: judging the joiner: his scope (sent from his side)
   if (!G.on || !e || e.dead) return false;
   const v = _awG.subVectors(eye, G.p), d = v.length();
   if (d < 1 || d > CONFIG.enemy.sight * G.reach || v.dot(G.d) < G.cos * d) return false;   // the lens faces him
@@ -67449,7 +67589,7 @@ function stealthState() {
 }
 const STEALTH_DIFF = { easy: { range: 0.7, build: 0.6, light: 1.5, hear: 0.8 }, normal: { range: 1, build: 1, light: 1, hear: 1 }, hard: { range: 1.25, build: 1.5, light: 0.7, hear: 1.2 } };
 function stealthSave() { const S = stealthState(), O = HSY && HSY.own; try { localStorage.setItem(STEALTH_KEY, JSON.stringify({ on: O ? O.so : S.on, diff: O ? O.sd : S.diff, meter: S.meter })); } catch (e) { /* */ } }   // C3a: the host's stealth is not saved as yours
-const _st = { a: new THREE.Vector3(), b: new THREE.Vector3(), d: new THREE.Vector3() };
+const _st = { a: new THREE.Vector3(), b: new THREE.Vector3(), d: new THREE.Vector3(), m: new THREE.Vector3(), n: new THREE.Vector3() };
 // Light at your chest, 0..1 (E / (E + E0)). Spots: cone, distance, one ray each (shadow); rects as points; your torch.
 function stealthLight() {
   const S = stealthState(), P = _st.a; headWorld(P); P.y -= 0.5;
@@ -67465,8 +67605,9 @@ function stealthLight() {
     if (ray && !clearLine(_st.b.copy(s.position).addScaledVector(_st.d, 0.3 / d), P, 0.3)) e *= 0.06;
     E += e * k;
   };
-  for (const s of pool.main) spot(s, true, 1);
-  spot(pool.portal, true);
+  for (const s of pool.main) if (!s.userData.torch) spot(s, true, 1);
+  if (pool.portal && !pool.portal.userData.torch) spot(pool.portal, true);
+  E += stealthTorches(P);                                          // C3b: every man's weapon light (the pool spots hold 2 in the headset, 3 on a computer)
   for (const r of pool.rects) if (r.intensity > 0) { const d2 = Math.max(0.3, P.distanceToSquared(r.position)); E += r.intensity * r.width * r.height * 0.5 / d2; }
   if (typeof flashlight === 'object' && flashlight && flashlight.intensity > 0) E += 1.5;   // your own light gives you away
   if (pool.muzzle && pool.muzzle.intensity > 0) E += 2;
@@ -67477,6 +67618,25 @@ function stealthLight() {
   const E0 = 0.6 * STEALTH_DIFF[S.diff].light;
   return clamp(E / (E + E0));
 }
+// C3b: the light of every man's weapon light on you, as the spots draw it (nightUpdate's men: a dark room you are in or see),
+// so it never depends on how many of them the pool can show at once.
+function stealthTorches(P) {
+  if (!MENU.night) return 0;
+  const N = CONFIG.night, cur = stream.current, co = Math.cos(N.torchAngle);
+  let E = 0;
+  for (const e of ENEMY.list) {
+    if (e.dead || e.net || !e.torch || !e.gun || !e.gunQ || !e.room.active || !nightDark(e.room) || !(e.room === cur || e.room.visible)) continue;
+    nightTorchOf(e, _st.m, _st.n);
+    _st.d.subVectors(P, _st.m); const d2 = Math.max(0.25, _st.d.lengthSq()), d = Math.sqrt(d2);
+    const c = _st.d.dot(_st.n) / d;
+    if (c < co) continue;
+    let k = N.torch * (e.reloadT > 0 ? 0.8 : 1) / d2 * smoothstep(co, co + (1 - co) * Math.max(0.05, N.torchPenumbra), c);
+    if (k < 0.01) continue;
+    if (!clearLine(_st.b.copy(_st.m).addScaledVector(_st.d, 0.3 / d), P, 0.3)) k *= 0.06;
+    E += k;
+  }
+  return E;
+}
 function stealthTick(dt) {
   const S = stealthState();
   S.lT -= dt;
@@ -67486,8 +67646,9 @@ function stealthTick(dt) {
     headWorld(S.hp);
     const now = performance.now() / 1000, dtt = Math.max(0.05, now - S.lastT);
     S.sp = S.lastT ? Math.min(12, Math.hypot(S.hp.x - S.last.x, S.hp.z - S.last.z) / dtt) : 0;
+    if (BODY.ready && CONFIG.body.on && BODY.init) S.sp = Math.min(12, BODY.speed);   // C3b: your body's ground speed (a head turn or lean in the headset is not a step); the joiner sends this one
     S.last.copy(S.hp); S.lastT = now;
-    S.crouch = S.hp.y - level.floor < 1.25;
+    S.crouch = S.hp.y - level.floor < (renderer.xr.isPresenting && BODY.standEye ? BODY.standEye : CONFIG.player.eyeHeight) - 0.45;   // C3b: against your own standing eye (a fixed 1.25 m missed tall players' crouch)
   }
   stealthMeter(dt);
 }
@@ -67521,7 +67682,7 @@ const stealthHearK = () => { const S = stealthState(); return S.on ? STEALTH_DIF
 // The meter: a chevron on a ring round the view centre pointing at whoever notices you most, filling to 0.45.
 function stealthMeter(dt) {
   const S = stealthState();
-  if (S.top && (S.top.dead || S.top.engaged || S.top.seen <= 0.005 || ENEMY.list.indexOf(S.top) < 0)) { S.top = null; S.topK = 0; }
+  if (S.top && (S.top.dead || S.top.engaged || S.top.seen <= 0.005 || S.top.tgtR || ENEMY.list.indexOf(S.top) < 0)) { S.top = null; S.topK = 0; }   // C3b: co-op host: a man now judging the joiner is not noticing you
   if (S.top) S.topK = S.top.seen;
   const show = S.on && S.meter !== 'off' && S.top && !playerState.dead ? clamp(S.topK / 0.45) : 0;
   S.meterK += (show - S.meterK) * (1 - Math.exp(-dt * (show > S.meterK ? 10 : 3)));
