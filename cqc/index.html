@@ -6415,7 +6415,7 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
     if (k < 1) {
       try { sessionStorage.setItem('cqc.glreload', String(k + 1)); sessionStorage.setItem('cqc.devpick', 'xbox'); } catch (er) { /* none */ }
       // 3.00: one safety-ladder step lighter (the reload's page exit would read as clean), and wait for the GPU to settle
-      try { if (window.CQCXbox && window.CQCXbox.crashed) window.CQCXbox.crashed('graphics reset'); else { const lv = Math.min(3, (+(localStorage.getItem('cqc.xbox.safe.v1') || 0)) + 1); localStorage.setItem('cqc.xbox.safe.v1', String(lv)); } if (window.CQC_CRUMB) window.CQC_CRUMB.cur.safeSeen = true; } catch (er) { /* none */ }
+      try { if (window.CQCXbox && window.CQCXbox.crashed) window.CQCXbox.crashed('graphics reset'); else { const lv = Math.min(3, (+(localStorage.getItem('cqc.xbox.safe.v1') || 0)) + 1); localStorage.setItem('cqc.xbox.safe.v1', String(lv)); } if (window.CQC_CRUMB) { window.CQC_CRUMB.cur.safeSeen = true; if (window.CQC_CRUMB.save) window.CQC_CRUMB.save(); } } catch (er) { /* none */ }
       // crashed() also counts the crash run: a second crash after this reload sends the Xbox pick to the classic page
       let n = 12; GLR.el.innerHTML = 'Graphics reset. Reloading the game in 12 s…';
       const tk = setInterval(() => { n--; if (GLR.el) GLR.el.innerHTML = 'Graphics reset. Reloading the game in ' + n + ' s…'; if (n <= 0) { clearInterval(tk); location.reload(); } }, 1000);
@@ -11648,6 +11648,7 @@ function shiftWorld(dx, dz, dy = 0) {          // step 12: dy = vertical re-base
   hitchNote('world shifted');   // step 34
   const mv = (b) => { const t = b.translation(); b.setTranslation({ x: t.x + dx, y: t.y + dy, z: t.z + dz }, true); };
   rig.position.x += dx; rig.position.y += dy; rig.position.z += dz; level.floor += dy;
+  if (NET.remP) NET.remP.set(NET.remP.x + dx, NET.remP.y + dy, NET.remP.z + dz);   // 3.05: no phantom joiner speed on a re-base
   propWearSync(dx, dy, dz);                                                       // step 97: wear seeds stay put
   rig.updateMatrixWorld(true);
   for (const a of anchors) { a.x += dx; a.y += dz; }
@@ -14473,6 +14474,7 @@ function netKillChans() {
   NET.rel = NET.fast = null;
 }
 function netStart() {
+  try { JRC.clear(); } catch (e) { /* not made yet */ }   // 3.05: the joiner's room-clear record starts fresh with each link
   const re = !!NET.everOn;
   NET.retry = 0; NET.sentB.clear(); NET.mine = null; NET.drRx = 0; NET.remSt = null; NET.ebAsk.clear();              // his side may have lost your gun builds: send them again
   NET.everOn = true; NET.reason = ''; NET.relQ.length = 0; NET.byeAt = 0;
@@ -15153,6 +15155,7 @@ const NG_RATE = {                                                 // [per second
   vsdead: [0.5, 2], emo: [4, 8], drop: [12, 30], take: [12, 30], sx: [45, 80], gb: [3, 8], gbreq: [3, 8], ebq: [6, 12],
   lay: [3, 8], layq: [3, 6], wpq: [1, 4], wp: [20, 60], lt: [6, 12], edet: [2, 4], c4u: [6, 12], dr: [90, 150],
   hi: [1, 4], ver: [1, 3], ru: [2, 6], hsw: [1, 3],                // C3a
+  rc: [2, 6],                                                      // 3.05: room clears (C3b)
 };
 const NG = { b: Object.create(null), drop: Object.create(null), shots: [], deep: { lay: 1, wp: 1, wsig: 1 }, _o: null, _d: null, _h: null };
 function ngDrop(t) { NG.drop[t] = (NG.drop[t] || 0) + 1; return false; }
@@ -15645,7 +15648,7 @@ function lbVisToggle() {
   try { localStorage.setItem('cqc.netpub.v1', LOBBY.pub ? 'pub' : 'priv'); } catch (e) { /* storage off */ }
   netSay(LOBBY.pub ? 'Hosting: public (listed, also a code)' : 'Hosting: private (code only)');
 }
-window.CQC_LOBBY = { search: () => lbSearch(), list: () => LOBBY.list.filter((g) => !g.old), busy: () => !!LOBBY.busy, err: () => LOBBY.err };   // C3a: the title lists only games of this version
+window.CQC_LOBBY = { search: () => lbSearch().then((L) => (L || []).filter((g) => !g.old)), list: () => LOBBY.list.filter((g) => !g.old), busy: () => !!LOBBY.busy, err: () => LOBBY.err };   // C3a: the title lists only games of this version
 // ---- C3a VERSION: refused links -----------------------------------------------------------------------------
 function netVerWho(b) { NET.verOther = b ? String(b).replace(/[^\w.]/g, '').slice(0, 12) : ''; }
 function netVerSay(b) {                                            // host: a player of another version tried to join (said at most every 20 s)
@@ -18930,10 +18933,12 @@ function pushAfter(dt) {
     if (ws > wcap) { const k = wcap / ws; p.body.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true); }
   }
 }
+let PHYS_FRAME_DT = 0;   // 3.05: this frame's physics time (knock thresholds scale with it)
 function stepPhysics(dt) {
   if (!world || dt <= 0) return;
   const P = CONFIG.physics, now = performance.now() / 1000;
-  dt = Math.min(dt, 0.1);                                       // C2: as the game clock (was 1/30: under 30 fps the world ran slow while fuses and men ran real time)
+  dt = Math.min(dt, 0.1);
+  PHYS_FRAME_DT = dt;                                       // C2: as the game clock (was 1/30: under 30 fps the world ran slow while fuses and men ran real time)
   updatePlayerBody();
   updateHandBodies();
   driveHeld(dt);
@@ -22956,7 +22961,7 @@ function c4DeskPlace(quiet) {
   c4Stick(p, S.p, S.n, S.door, S.room, camera.getWorldDirection(new THREE.Vector3()));
   c4NetPlace(p);
   sfx('pouch');
-  toast(`Charge placed (${inv.c4} left). Step back and ${PAD.active ? 'hold D-pad down' : 'press 8'} to fire`, 2600);   // 8 fires (6 is the launcher)
+  toast(`Charge placed (${inv.c4} left). Step back and ${PAD.active ? 'hold D-pad down' : 'hold 8'} to fire`, 2600);   // 8 fires (6 is the launcher)
   return true;
 }
 // 8 tapped: place when the dot is on a surface in reach, else fire. Held C4_C.hold s: fire.
@@ -24140,7 +24145,9 @@ function gcThumbNudge(h, A, o, ents, T) {
   const S = [0, ...THUMB_NUDGE.steps];
   for (const a of S) for (const b of S) if (a || b) cand.push([a, b, a * a + b * b]);
   cand.sort((p, q) => p[2] - q[2]);
+  const t0 = performance.now();
   for (const [a, b] of cand) {
+    if (performance.now() - t0 > 4) break;   // 3.05: the restored wrap search is real work: at most 4 ms a call
     const sx = a * T.side, n = Math.hypot(T.zx, T.zy, T.zz) || 1;
     o[0] = o0[0] + sx * T.ax + b * T.zx / n; o[1] = o0[1] + sx * T.ay + b * T.zy / n; o[2] = o0[2] + sx * T.az + b * T.zz / n;
     if (gcPalmDepth(h, o, ents) < base - THUMB_NUDGE.palmTol) continue;
@@ -38545,7 +38552,7 @@ function edpTick(now, force) {
   if (!EDP.on || !EBUILD.on || (!force && (now < EDP.next || EDP.builtAt === TICK_AT || !edpCalm(now)))) return;   // C4: never two pool guns in one frame (this and the net pool)
   EDP.next = force ? 0 : now + 1.6;                                // (a forced title call does not hold back play's refills)
   for (const t of EDP.types) {
-    if (!GUN_BUILD[t] || !WEAPON_DEFS[t] || (EDP.pool.get(t) || []).length >= EDP.depth) continue;
+    if (!GUN_BUILD[t] || !WEAPON_DEFS[t] || (EDP.pool.get(t) || []).length >= (LITE.xbox && (t === 'akmn' || t === 'm4a1s') ? 2 : EDP.depth)) continue;   // 3.00: the Xbox keeps two rifles (plain guns now: cheap)
     try {
       const B = EDP.bare ? null : ebPickBuild(t), p = ebWithBuild(t, B || { ids: [], muz: null }, () => createGun(t));
       if (!EDP.pool.has(t)) EDP.pool.set(t, []);
@@ -42632,6 +42639,7 @@ const loop = {
   shotId: 0, hitId: -1
 };
 function loopNewRun() {
+  try { JRC.clear(); } catch (e) { /* not made yet */ }   // 3.05: slots come round again on a new run
   loop.runN++;
   loop.run = { n: loop.runN, banked: 0, pending: 0, mult: 1, cleared: 0, kills: 0, heads: 0, shots: 0, hits: 0, dmg: 0, t0: performance.now() / 1000 };
   loop.skill = 0; loop.stress = 0;
@@ -42853,8 +42861,9 @@ function coopClearMine(room, plan) {
 function netRcRx(m) {                                              // joiner: a room you fought in was cleared on the host
   if (!Number.isFinite(m.s)) return;
   const r0 = stream.rooms.get(m.s), room = r0 && mpwKindOk(r0, m.rk) ? r0 : { slot: m.s, kind: 'normal', plan: roomPlan(m.s) };
-  const J = JRC.get(m.s) || { t: 0, dmg: 0, done: false };
+  const J = JRC.get(m.s) || { t: performance.now() / 1000, dmg: 0, done: false };   // 3.05: a room he never entered gets no speed bonus
   if (J.done) return;
+  if (!JRC.has(m.s) && JRC.size > 64) JRC.delete(JRC.keys().next().value);
   J.done = true; JRC.set(m.s, J);
   loopRoomCleared(room, { enteredT: J.t, dmg: J.dmg, cleared: false });
 }
@@ -50054,7 +50063,7 @@ function dropKnock2(p, now, pos, q, rc, dt) {
   if (Math.abs(lv) > 30) return;
   const gs = p.body.gravityScale ? p.body.gravityScale() : 1;
   const jump = v.y - (pv - 9.81 * gs * dt);                     // what the contact added to its centre's upward speed
-  if (jump < DROP2.jump) return;
+  if (jump < DROP2.jump + 9.81 * gs * Math.max(0, dt - 1 / 30)) return;   // 3.05: a long frame (up to 0.1 s of physics) is not a hit by itself
   const hit = Math.min(14, Math.max(jump, -plv));
   if (hit < DROP2.clat) return;
   const sec = hit < DROP2.minHit || now - (p.dkLand || -9) < 0.25;
@@ -53438,7 +53447,7 @@ function knockTick(p, now) {
   if (!K || !K.on) return;
   const v = p.body.linvel(), sp = Math.hypot(v.x, v.y, v.z), was = p.knV, dv = was - sp;
   p.knV = sp;
-  if (dv < K.minDv || now < p.knFrom) return;
+  if (dv < K.minDv * Math.max(1, (PHYS_FRAME_DT || 0) * 30) || now < p.knFrom) return;   // 3.05: friction over a long frame is not a knock
   const b = p.brk;
   if (b && b.jolt && was > b.jolt && dv > b.jolt * 0.6) return;   // that knock breaks it: propsBreakTick plays the glass
   knockSfx(p, dv);
