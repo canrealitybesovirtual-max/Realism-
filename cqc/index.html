@@ -15624,7 +15624,9 @@ function netEnRx(m) {                                             // joiner
     if (!room || !room.active) continue;
     if (!e) {
       if (dead && st !== 1) { netBodyAsk(id, a, room); continue; }   // dead before this room was built here: his body, where it lies on the host
+      if (NET.pupAt === TICK_AT) continue;                           // C4: one new copy a frame (a room's men all came in one packet); the rest with the next 'en'
       e = netPupMake(room, id, lk, kit, x, z, yw); if (!e) continue;
+      NET.pupAt = TICK_AT;
       e.vxSeen = (vx / 100) | 0;                                    // a voice from before the copy was made is not played
     }
     netPupNade(e, dead || st ? 0 : nd);
@@ -15640,6 +15642,7 @@ function netEnRx(m) {                                             // joiner
     if (dead && !e.dead && st !== 1 && now - e.pupDead > 600) { try { enemyDie(e, 'spine', _nm.w.set(Math.sin(yw), 0, Math.cos(yw)), e.root.position.clone().setY(e.root.position.y + 1.1), 1); } catch (er) { /* fall */ } }
   }
   for (const [id, e] of NET.pup) if (!seen.has(id) && now - (e.pupT || 0) > 1500) { if (ENEMY.list.includes(e) && !e.dead) removeEnemy(e); NET.pup.delete(id); }
+  if (NET.bodyQ && NET.bodyQ.length && NET.pupAt !== TICK_AT) netBodyRx(NET.bodyQ.shift());   // C4: a body held back by the one-a-frame rule
 }
 // His grenade throw in 'en' [15]: 0, or the time into the wind-up (s, 2 decimals), negative for a flashbang.
 function netNadeOf(e) { const N = e.enade; return N && N.t >= 0 ? (N.type === 'flash' ? -1 : 1) * Math.max(0.01, +N.t.toFixed(2)) : 0; }
@@ -16240,7 +16243,7 @@ function netAvApply(s, dt) {
   e.netHi = s.hi || ''; e.netHd = s.hd || null; e.netGunOn = !!s.g;                        // NARM: what each hand holds besides a gun ('' = nothing)
   e.reloadT = s.r ? 0.5 : 0;                                      // the reload pose (support hand at the magwell, gun canted)
   netAvGunTick(e, s);                                             // the real gun he holds, its lights and lasers
-  if (e.gun && e.gun.root) e.gun.root.visible = !!s.g;
+  if (e.gun && e.gun.root) e.gun.root.visible = !!s.g && !e.netGunWait;   // C4: a copy still being made stays hidden
   netDoorGhost(e, dt);                                            // DOORGHOST: never through a leaf shut on this side
 }
 // 2.20: a VR player's hips (by) follow his head past a dead zone and lag it, so aiming a gun off to one side drew his
@@ -16428,18 +16431,24 @@ function netPoolTake(t) {
 }
 function netPoolTick(now, force) {
   if (!NETP.on || (!force && (now < NETP.next || NET.st === 'off'))) return;
-  if (!force && (!edpCalm(now) || (renderer.xr.isPresenting && !(stream.current && stream.current.kind === 'safe')))) return;
+  if (!force && (EDP.builtAt === TICK_AT || !edpCalm(now))) return;   // C4: when calm wherever you are (the headset only refilled in the safe room); not in a frame the drop pool built one
   NETP.next = now + 1.5;
+  const n = !LOWMEM.on && NET.role === 'join' && NET.mode === 'coop' ? 2 : 1;   // C4: the co-op joiner gets the host's men's drops: two of each (as the host's own drop pool)
   for (const t of NETP.types) {
-    if (!GUN_BUILD[t] || !WEAPON_DEFS[t] || (NETP.pool.get(t) || []).length) continue;
+    if (!GUN_BUILD[t] || !WEAPON_DEFS[t] || (NETP.pool.get(t) || []).length >= n) continue;
     try {
       const p = typeof ebWithBuild === 'function' ? ebWithBuild(t, { ids: [], muz: null }, () => createGun(t)) : createGun(t);
       if (p.root.parent) p.root.parent.remove(p.root);              // out of the world until used (createGun put it in the room)
       if (!NETP.pool.has(t)) NETP.pool.set(t, []);
-      NETP.pool.get(t).push(p); NETP.made++;
+      NETP.pool.get(t).push(p); NETP.made++; EDP.builtAt = TICK_AT;
     } catch (e) { console.warn('[net pool]', t, e); NETP.next = now + 20; }
     return;   // one a call
   }
+  if (force || NET.st !== 'on' || !SHD.on) return;                // C4: then his riot shield, ready before he raises one
+  try {
+    if (!SHD.kit) { shdEnsure(); return; }
+    if (!SHD.rem) { SHD.rem = shdMake(SHD.kit, 'IIIA'); SHD.rem.root.visible = false; scene.add(SHD.rem.root); }
+  } catch (e) { console.warn('[net pool] shield', e); NETP.next = now + 20; }
 }
 function netBuildGun(type, B) {
   if (!WEAPON_DEFS[type] || !GUN_BUILD[type]) return null;
@@ -16477,9 +16486,11 @@ function netPropOut(p) {
 function netDisp(key, type, B, M = NET.disp, keepE = NET.av) {   // EMOTES 3p: your own avatar keeps its own cache (M, keepE)
   let D = M.get(key);
   if (D) { D.used = performance.now(); return D; }
+  const F = NET.dispFail || (NET.dispFail = new Map());
+  if (F.get(key) > performance.now()) return null;                  // C4: a build that failed here is not tried again every frame (a gun build each time)
   let p = null;
   try { p = netBuildGun(type, B); } catch (e) { console.warn('multiplayer: his gun not built', e); p = null; }
-  if (!p) return null;
+  if (!p) { F.set(key, performance.now() + 5000); if (F.size > 32) F.delete(F.keys().next().value); return null; }
   const g = p.item;
   for (const q of g.atts || []) { try { world.removeRigidBody(q.body); } catch (e) { /* gone */ } q.removing = true; netPropOut(q); }
   if (g.mag) { try { world.removeRigidBody(g.mag.body); } catch (e) { /* gone */ } g.netMagRoot = g.mag.root; netPropOut(g.mag); }
@@ -16498,6 +16509,61 @@ function netDisp(key, type, B, M = NET.disp, keepE = NET.av) {   // EMOTES 3p: y
   }
   return D;
 }
+// C4: the wait above really hides it (netAvApply showed whatever gun he had again right after: e.netGunWait)
+function netAvGunHide(e) { e.netGunWait = true; if (e.gun && e.gun.root) e.gun.root.visible = false; }
+/* C4 (?netprep=off): his gun copy wearing a finish had its paint copies (a 1024 px read-back + per-pixel loop per map, ~50 ms
+   each) and its camo programs made in the frame it first showed. Now ahead, one map a call (netAvGunTick, every frame), then
+   the copy, then its shaders in the background; at most NGP.max ms, then as before. True = show it now. */
+const NGP = { on: !/[?&]netprep=off\b/.test(QS), jobs: new Map(), max: 2000, none: { done: true } };
+function netPrepGun(key, type, B) {
+  let J = NGP.jobs.get(key);
+  if (!J) {
+    if (!NGP.on || !PAINT.on || NET.disp.has(key)) return true;
+    const F = netFinOf(type, B && B.f);
+    if (!Object.keys(F).length) { NGP.jobs.set(key, NGP.none); return true; }   // factory finish: nothing heavy to prepare (remembered: not read again every frame)
+    J = { t0: performance.now(), tex: netPrepTex(type, F), i: 0, built: false, done: false };
+    NGP.jobs.set(key, J); if (NGP.jobs.size > 12) NGP.jobs.delete(NGP.jobs.keys().next().value);
+  }
+  if (J.done || performance.now() - J.t0 > NGP.max) return true;
+  while (J.i < J.tex.length) {                                       // one uncached map a call
+    const T = J.tex[J.i++];
+    if ((T[0] === paintNeutral ? PAINT.neutral : PAINT.orm).has(T[1])) continue;
+    try { T[0](T[1]); } catch (e) { /* painted when built */ }
+    return false;
+  }
+  if (!J.built) {
+    J.built = true;
+    const D = netDisp(key, type, B);
+    if (!D) { J.done = true; return true; }
+    let p = null;
+    try {
+      if (LITE.xbox && typeof xbCompile === 'function') p = xbCompile(D.p.root, camera, scene, null, true);
+      else if (renderer.compileAsync && renderer.extensions.has('KHR_parallel_shader_compile')) p = renderer.compileAsync(D.p.root, camera, scene);
+    } catch (e) { p = null; }
+    if (!p) { J.done = true; return true; }
+    Promise.race([p, new Promise((r) => setTimeout(r, 1500))]).then(() => { J.done = true; }, () => { J.done = true; });
+  }
+  return false;
+}
+// The colour / roughness / metal maps his finish repaints, from a gun of that type already made here (locker, pool).
+function netPrepTex(type, F) {
+  const out = [], seen = new Set();
+  let g = null;
+  for (const q of props) if (q.item && q.item.kind === 'gun' && q.item.type === type && q.item.paintMeshes && !q.removing) { g = q.item; break; }
+  if (!g) { const a = NETP.pool.get(type); if (a && a.length && a[0].item) g = a[0].item; }
+  if (!g || !g.paintMeshes) return out;
+  for (const [o, gid] of g.paintMeshes) {
+    if (!F[gid] || !o.material) continue;
+    const src = PAINT.orig.get(o) || o.material.heatBase || o.material;
+    if (!src || !src.isMeshStandardMaterial) continue;
+    for (const T of [[paintNeutral, src.map], [paintORM, src.roughnessMap], [paintORM, src.metalnessMap]]) {
+      if (!T[1]) continue;
+      const k = (T[0] === paintNeutral ? 'n' : 'o') + T[1].uuid;
+      if (!seen.has(k)) { seen.add(k); out.push(T); }
+    }
+  }
+  return out;
+}
 function netAvSwap(e, D) {
   const old = e.gun;
   if (old && old.root && old.root.parent) old.root.parent.remove(old.root);
@@ -16513,6 +16579,7 @@ function netGbAsk(id) {
 }
 // netTick: his gun matches what he holds; its lights and lasers as his.
 function netAvGunTick(e, s) {
+  e.netGunWait = false;
   if (s.gt == null) return;                                         // an older build on the other side: the loadout look
   NET.avLs = s.ls | 0; NET.avIr = s.ir | 0;
   if (!s.gt) return;
@@ -16522,13 +16589,18 @@ function netAvGunTick(e, s) {
     netGbAsk(s.gb);
     const W = NET.gbWait || (NET.gbWait = new Map()), t0 = W.get(s.gb) || (W.set(s.gb, performance.now()), performance.now());
     if (W.size > 16) W.delete(W.keys().next().value);
-    if (performance.now() - t0 < 1200 && !NET.disp.has('ty:' + s.gt)) { if (e.gun && e.gun.disp && e.gun.root) e.gun.root.visible = false; return; }   // update 2.66: his build usually comes within a second: not two gun builds (each 20-350 ms)
+    if (performance.now() - t0 < 1200 && !NET.disp.has('ty:' + s.gt)) { netAvGunHide(e); return; }   // update 2.66: his build usually comes within a second: not two gun builds (each 20-350 ms)
     key = 'ty:' + s.gt;
+  }
+  if (B && !netPrepGun(key, s.gt, B)) {                            // C4: a build wearing a finish is made ahead; the factory copy (if made) meanwhile
+    if (!NET.disp.has('ty:' + s.gt)) { netAvGunHide(e); return; }
+    key = 'ty:' + s.gt; B = null;
   }
   let D = netDisp(key, s.gt, B);
   if (!D && B) D = netDisp('ty:' + s.gt, s.gt, null);                // emote gun fix: his build failed here: that type from the factory
-  if (!D || D.g.type !== s.gt) { if (e.gun && e.gun.disp && e.gun.root) e.gun.root.visible = false; return; }   // never his last gun in its place (an M1911 shown as the Glock before)
+  if (!D || D.g.type !== s.gt) { netAvGunHide(e); return; }        // never his last gun in its place (an M1911 shown as the Glock before)
   if (e.gun !== D.eg) netAvSwap(e, D);
+  else if (D.p.root.parent !== e.root) e.root.add(D.p.root);
   const g = D.g, ls = NET.avLs, map = g.netMap || [];
   for (let i = 0; i < map.length; i++) {
     const it = map[i]; if (!it || (it.sub !== 'light' && it.sub !== 'laser')) continue;
@@ -16798,7 +16870,9 @@ function netBodyReqRx(m) {
 function netBodyRx(m) {
   const r = stream.rooms.get(m.s); if (!r || !r.active || !mpwKindOk(r, m.rk) || (r.netBodies && r.netBodies.has(m.i))) return;
   const old = NET.pup.get(m.i); if (old && ENEMY.list.includes(old)) return;
+  if (NET.pupAt === TICK_AT) { const Q = NET.bodyQ || (NET.bodyQ = []); if (Q.length < 16 && !Q.some((q) => q.i === m.i)) Q.push(m); return; }   // C4: one new copy a frame (netEnRx takes it next)
   const e = netPupMake(r, m.i, m.lk, m.kit, m.x, m.z, m.yw); if (!e) return;
+  NET.pupAt = TICK_AT;
   if (m.fy != null) e.stairY = m.fy;                              // a body on a stair landing: his floor there, not the low pad
   (r.netBodies || (r.netBodies = new Set())).add(m.i);
   enemyDropGun(e, _npb.v.set(0, 0, 0));
@@ -35549,12 +35623,19 @@ function shdNetTx() {
   SHD.q.copy(R.quaternion); if (f < 0) SHD.q.premultiply(SHD.q2.setFromAxisAngle(_shdY, Math.PI));
   return { sh: [rd(rLX(r, R.position.x)), rd(R.position.y - r.origin.y), rd(rLZ(r, R.position.z)), rd(SHD.q.x), rd(SHD.q.y), rd(SHD.q.z), rd(SHD.q.w), (SHD.cov ? 1 : 0) | (SHD.lvl === 'III' ? 4 : 0)] };
 }
-function shdNetRx(m) { SHD.remPk = m.sh && m.sh.length === 8 ? m : null; SHD.remRx = performance.now(); if (SHD.remPk && !SHD.kit) shdEnsure(); }
+function shdNetRx(m) { SHD.remPk = m.sh && m.sh.length === 8 ? m : null; SHD.remRx = performance.now(); if (SHD.remPk && !SHD.kit) shdNetKit(); }
+// C4: the kit (low memory: not built at load) is made ahead while linked (netPoolTick, calm) or the title (multiplayer chosen);
+// a packet that still finds none builds it after the packet, once (was inside the pose handler, every packet until done).
+function shdNetKit() {
+  if (SHD.kitQ) return;
+  SHD.kitQ = true;
+  setTimeout(() => { SHD.kitQ = false; try { shdEnsure(); } catch (e) { console.warn('ballistic shield kit not built', e); } }, 0);
+}
 function shdRemTick() {
   const m = SHD.remPk, on = m && netLive() && performance.now() - SHD.remRx < 600 && NET.av && !NET.av.dead;
   if (!on) { if (SHD.rem) { SHD.rem.root.visible = false; SHD.rem.seen = false; } return; }
   const r = stream.rooms.get(m.s); if (!r || !r.active) { if (SHD.rem) SHD.rem.root.visible = SHD.rem.seen = false; return; }
-  if (!SHD.rem) { SHD.rem = shdMake(SHD.kit, 'IIIA'); scene.add(SHD.rem.root); }
+  if (!SHD.rem) { if (!SHD.kit) return; SHD.rem = shdMake(SHD.kit, 'IIIA'); scene.add(SHD.rem.root); }   // C4: the kit comes a moment later (shdNetKit)
   const S = SHD.rem, a = m.sh, f = rF(r);
   S.level = a[7] & 4 ? 'III' : 'IIIA'; S.up = !!(a[7] & 1);
   SHD.v.set(rWX(r, a[0]), r.origin.y + a[1], rWZ(r, a[2])); SHD.q.set(a[3], a[4], a[5], a[6]).normalize(); if (f < 0) SHD.q.premultiply(SHD.q2.setFromAxisAngle(_shdY, Math.PI));
@@ -37114,6 +37195,7 @@ async function buildEnemyKit() {
       const gltf = await new Promise((res, rej) => loader.parse(buf, './models/', res, rej));
       const model = enemyCalibrate(def, gltf.scene);
       ENEMY.models.push(model);
+      if (ENEMY.late) await new Promise((r) => setTimeout(r, 0));   // C4: between the two models when the title did not wait (slow link, Xbox)
     }
     ENEMY.protos = ENEMY.models.map((m) => m.driver);
     ENEMY.proto = ENEMY.protos[0];
@@ -37155,7 +37237,8 @@ async function enemyLodPrep() {
     ENEMY_LOD.map.set(g, lods);
   };
   const list = []; for (const m of ENEMY.models) m.holder.traverse((o) => { list.push(o); });
-  for (const o of list) { one(o); if (LITE.xbox && o.isSkinnedMesh) await new Promise((r) => setTimeout(r, 0)); }   // 3.00: the Xbox breathes between parts (one long task before)
+  const yieldOk = () => { try { return LITE.xbox || ENEMY.late || gameStarted; } catch (e) { return !!ENEMY.late; } };   // C4: a slow link (the kit finishes after the title, maybe in play) breathes too
+  for (const o of list) { one(o); if (o.isSkinnedMesh && yieldOk()) await new Promise((r) => setTimeout(r, 0)); }   // 3.00: the Xbox breathes between parts (one long task before)
   if (/[?&]dev\b/.test(QS)) console.info('Enemy LODs', Math.round(tri0), Math.round(tri1), Math.round(tri2), 'tris', Math.round(performance.now() - t0), 'ms');
 }
 if (/[?&]dev\b/.test(QS)) window.__cqcLod = () => ({ ENEMY_LOD, enemyLodTick });
@@ -38106,9 +38189,10 @@ function rfOnKill(e) {
 }
 // Every frame (enemiesUpdate): bring in what is due in the room you are in.
 function rfTick(dt, now) {
-  if (!RF.on || !netHostAI()) return;
+  if (!netHostAI()) return;
+  edpTick(now);   // update 2.66: drop guns built in quiet moments (C4: also with reinforcements off)
+  if (!RF.on) return;
   if (RF.warm.length && now > RF.warmAt) rfWarm(now);
-  edpTick(now);   // update 2.66: drop guns built in quiet moments
   const room = stream.current;
   if (!room || room.kind !== 'normal' || !room.active) return;
   const plan = roomMem(room).plan;
@@ -38118,28 +38202,45 @@ function rfTick(dt, now) {
 // Update 2.68 (?droppool=off): a man's dropped gun (createGun with his random build: 20-350 ms in the headless test) was built
 // the moment he died, mid-fight. One gun per type is built ahead (offline: body disabled, not in props) when nothing is
 // going on in your room, and a death takes it.
-const EDP = { on: !/[?&]droppool=off\b/.test(QS), pool: new Map(), next: 0, types: ['g17', 'm1911', 'akmn', 'm4a1s', 'awp'], made: 0, used: 0, depth: LOWMEM.on && !LITE.xbox ? 1 : 2 };   // 3.00: the Xbox keeps two (a second man of a type dying built one in the kill frame)   // 2.89: one each on low-memory devices   // 2.80: two of each, so a room's drops never build one mid-fight
+// C4: low memory (Xbox, phones, Chromebooks) keeps one plain gun per type (edp.bare): the man's random parts go on at his
+// death (edpFit), not seven guns with whole builds in memory. Refilled when calm wherever you are (the headset only refilled in
+// the safe room, so from the second room every kill built a gun in the kill frame).
+const EDP = { on: !/[?&]droppool=off\b/.test(QS), pool: new Map(), next: 0, types: ['g17', 'm1911', 'akmn', 'm4a1s', 'awp'], made: 0, used: 0, depth: LOWMEM.on ? 1 : 2, bare: LOWMEM.on };   // 2.80: two of each, so a room's drops never build one mid-fight
 function edpCalm(now) {
   if (now - (NIGHT.shotT || -99) < 3 || now - (EDP.killT || -99) < 2) return false;
+  if (P10.impactSfxAt > 0 && audio.ctx && audio.ctx.currentTime - P10.impactSfxAt < 3) return false;   // C4: rounds landing near you (his too) = a fight on
   const cur = stream.current;
-  for (const e of ENEMY.list) if (!e.dead && e.engaged && e.room === cur) return false;
+  for (const e of ENEMY.list) if (!e.dead && (e.engaged || (e.puppet && e.aimT > 0.5)) && e.room === cur) return false;   // C4: co-op joiner: the host's man aiming (copies are never engaged)
   return true;
 }
 function edpTick(now, force) {
-  if (!EDP.on || !EBUILD.on || (!force && (now < EDP.next || !edpCalm(now)))) return;
-  if (!force && renderer.xr.isPresenting && !(stream.current && stream.current.kind === 'safe')) return;   // 2.80: in the headset a gun build (20-350 ms) only in the safe room
-  EDP.next = now + 1.6;
+  if (!EDP.on || !EBUILD.on || (!force && (now < EDP.next || EDP.builtAt === TICK_AT || !edpCalm(now)))) return;   // C4: never two pool guns in one frame (this and the net pool)
+  EDP.next = force ? 0 : now + 1.6;                                // (a forced title call does not hold back play's refills)
   for (const t of EDP.types) {
-    if (!GUN_BUILD[t] || !WEAPON_DEFS[t] || (EDP.pool.get(t) || []).length >= (LITE.xbox && t !== 'akmn' && t !== 'm4a1s' ? 1 : EDP.depth)) continue;   // 3.00 Xbox: two only of the rifle types (most men carry them), memory kept
+    if (!GUN_BUILD[t] || !WEAPON_DEFS[t] || (EDP.pool.get(t) || []).length >= EDP.depth) continue;
     try {
-      const B = ebPickBuild(t), p = ebWithBuild(t, B, () => createGun(t));
+      const B = EDP.bare ? null : ebPickBuild(t), p = ebWithBuild(t, B || { ids: [], muz: null }, () => createGun(t));
       if (!EDP.pool.has(t)) EDP.pool.set(t, []);
-      EDP.pool.get(t).push({ p, B }); EDP.made++;
-    } catch (e) { console.warn('[drop pool]', t, e); EDP.next = now + 20; }
+      EDP.pool.get(t).push({ p, B, bare: !B }); EDP.made++; EDP.builtAt = TICK_AT;
+    } catch (e) { console.warn('[drop pool]', t, e); EDP.next = (force ? performance.now() / 1000 : now) + 20; }
     return;   // one a call
   }
 }
 function edpTake(t) { const a = EDP.pool.get(t); if (!a || !a.length) return null; EDP.used++; return a.pop(); }
+// A plain pooled gun takes his parts: createGun's build step (the per-gun syncs) with the store swapped to his build.
+function edpFit(t, B, g) {
+  if (!B || (!B.ids.length && !B.muz)) return;
+  ebWithBuild(t, B, () => {
+    if (t === 'g17') { try { g17SyncGun(g); } catch (e) { console.warn('drop pool: Glock parts', e); } }
+    if (t === 'akmn') { try { akmSyncGun(g); } catch (e) { console.warn('drop pool: AKM parts', e); } }
+    if (t === 'm1911') { try { m19SyncGun(g); } catch (e) { console.warn('drop pool: M1911 parts', e); } }
+    if (t === 'awp' && AWMA.ready) { try { awmSyncGun(g); } catch (e) { console.warn('drop pool: AWM parts', e); } }
+    if (t === 'm4a1s' && M4A.ready) { try { m4SyncGun(g); } catch (e) { console.warn('drop pool: M4A1-S parts', e); } }
+    try { muzSync(g); } catch (e) { /* no chain */ }
+    try { railSync(g); } catch (e) { /* no rail devices */ }
+    try { ubSyncGun(g); } catch (e) { /* no underbarrel */ }
+  });
+}
 function rfWarm(now) {                                             // the first rooms built: pay the first-time costs before any fight
   RF.warmAt = now + 1.5;
   if (!ENEMY.models || !ENEMY.models[0]) return;
@@ -38582,7 +38683,7 @@ function enemiesRoomActivated(room) {
   const taken = [];
   const down = roomMem(room).down;                               // step 111: men left alive on the floor
   const sur = roomMem(room).surr;                                 // polish 2: men who gave up
-  let defer = false; try { defer = SAFEQ.on && (gameStarted || LITE.xbox) && room !== stream.current && !room.visible && NET.st === 'off'; } catch (e) { defer = false; }   // 2.87: men spawned one a frame while the room is out of sight
+  let defer = false; try { defer = SAFEQ.on && (gameStarted || LITE.xbox) && room !== stream.current && !room.visible; } catch (e) { defer = false; }   // 2.87: men spawned one a frame while the room is out of sight (C4: co-op host too; the joiner gets them in the next packets)
   plan.list.forEach((spec, i) => { if (!plan.dead[i]) { if (defer) SAFEQ.men.push({ room, f: () => { if (!plan.dead[i]) spawnEnemy(room, spec, i, taken); } }); else spawnEnemy(room, spec, i, taken); } else if (down && down[i]) downedRestore(room, spec, i, down[i]); else if (sur && sur[i]) surrRestore(room, spec, i, sur[i]); });   // the dead stay dead
 }
 function enemiesRoomUnloaded(room) {
@@ -40447,8 +40548,9 @@ function enemyDropGun(e, dir) {
     while (DROP.list.length >= DROP.max) { const i = DROP.list.findIndex((q) => !q.holders.length && !q.item.primary); if (i < 0) break; netTakeTx(DROP.list[i]); removeProp(DROP.list[i]); DROP.list.splice(i, 1); }
     const pre = EDP.on && EBUILD.on && e.spec && !e.spec.db ? edpTake(t) : null;   // update 2.66: built ahead in a quiet moment
     EDP.killT = wnow();
-    if (pre) e.spec.db = pre.B;
+    if (pre && pre.B) e.spec.db = pre.B;
     const B = EBUILD.on && e.spec ? (e.spec.db || (e.spec.db = ebPickBuild(t))) : null;
+    if (pre && pre.bare) edpFit(t, B, pre.p.item);                 // C4: a plain pooled gun (low memory): his parts on it now
     const p = pre ? pre.p : B ? ebWithBuild(t, B, () => createGun(t)) : createGun(t), g = p.item, cap = MAG_DEFS[g.def.magType] ? MAG_DEFS[g.def.magType].capacity : 0;
     if (g.mag && g.mag.item) { g.mag.item.rounds = clamp(Math.round(cap * (e.ammo || 0) / Math.max(1, e.w.ammo)), 0, cap); updateMagVisual(g.mag.item); }
     itemToWorld(p, wp, wq, e.room);
@@ -42011,11 +42113,17 @@ function weaponsRoomActivated(room) {
       () => { try { wearSpawn(room); } catch (e) { console.warn('step 77: personal locker not built', e); } },
       () => { try { extApplyCaps(false); extKitSpawn(room); } catch (e) { console.warn('step 78: bench kits not placed', e); } }];
     // 2.87: a safe room rebuilt behind you (every room you leave) spreads its bench / locker / coat rack over frames
-    let defer = false; try { defer = SAFEQ.on && gameStarted && stream.current !== room && NET.st === 'off'; } catch (e) { defer = false; }   // boot: not declared yet
+    let defer = false; try { defer = SAFEQ.on && gameStarted && stream.current !== room; } catch (e) { defer = false; }   // boot: not declared yet   // C4: hosting / linked too (was solo only)
     if (defer) {
       const q = { room, steps, wb: steps[1], gl: steps[2] };
       q.wb2 = () => { try { wbRestock(room); } catch (e) { console.warn('step 73: bench not stocked', e); } };
       q.gl2 = () => { try { gunLockerRestock(room); } catch (e) { console.warn('step 98: gun locker not stocked', e); } };
+      if (NET.st === 'on') {                                        // C4 linked: the two lockers' walk boxes now (MPSYNC compares them with the other side's); their guns / outfits spread
+        q.steps = steps.filter((f) => f !== q.gl && f !== steps[3]);
+        SPB.left = 0; SPB.more = false;
+        try { q.gl(); } finally { const more = SPB.more; SPB.left = Infinity; SPB.more = false; if (more) q.steps.splice(Math.min(2, q.steps.length), 0, q.gl2); }
+        steps[3]();
+      }
       SAFEQ.list.push(q); return;
     }
     for (const f of steps) f();
@@ -42025,8 +42133,11 @@ function weaponsRoomActivated(room) {
 // done at once when you walk into that room (weaponsEnterRoom / safeRestock) or it is needed.
 const SAFEQ = { on: !/[?&]safeq=off\b/.test(QS), list: [], men: [], at: -1 };
 function safeqFlush(room) {
-  for (let i = SAFEQ.list.length - 1; i >= 0; i--) { const q = SAFEQ.list[i]; if (room && q.room !== room) continue; SAFEQ.list.splice(i, 1); for (const f of q.steps) f(); }
+  for (let i = SAFEQ.list.length - 1; i >= 0; i--) { const q = SAFEQ.list[i]; if (room && q.room !== room) continue; SAFEQ.list.splice(i, 1); const wl = safeqWl(q); for (const f of q.steps) f(); safeqWalk(q, wl); }
 }
+// C4: a queued step that adds a walk box (the gun locker's) rebuilds the walk list; activateRoom's rebuild had run before it
+function safeqWl(q) { return q.room.walkLocal ? q.room.walkLocal.length : -1; }
+function safeqWalk(q, wl) { if (q.room.active && safeqWl(q) !== wl) try { rebuildWalk(); } catch (e) { /* next room switch rebuilds it */ } }
 // 2.87 SPB: how many bench parts / locker guns / magazines one call may make (Infinity unless a queued step runs)
 const SPB = { left: Infinity, more: false, per: LITE.xbox ? 1 : 3 };   // 3.00: the Xbox makes one part a frame
 function safeqRun(q, f) {
@@ -42048,7 +42159,8 @@ function safeqTick() {
   if (!q.room.active || q.room.removing || stream.rooms.get(q.room.slot) !== q.room) { SAFEQ.list.shift(); return; }
   if (SAFEQ.at === TICK_AT) return;
   SAFEQ.at = TICK_AT;
-  const f = q.steps.shift(); if (f) { if (f === q.wb || f === q.gl || f === q.wb2 || f === q.gl2) safeqRun(q, f); else f(); }
+  const f = q.steps.shift(), wl = safeqWl(q); if (f) { if (f === q.wb || f === q.gl || f === q.wb2 || f === q.gl2) safeqRun(q, f); else f(); }
+  safeqWalk(q, wl);
   if (!q.steps.length) SAFEQ.list.shift();
 }
 function weaponsEnterRoom(room) {
@@ -58029,7 +58141,7 @@ setInterval(() => {
 const PCW = { on: !/[?&]pcwarm=off\b/.test(QS), force: /[?&]pcwarm=on\b/.test(QS), busy: false, done: false, n: 0 };
 async function pcWarm(title) {
   if (!PCW.on || PCW.busy || PCW.done || LITE.xbox || IS_TOUCH || !VM.on) return;
-  if (title && (IS_HEADSET || BOOT.phone)) return;                    // the title: only where the computer view will be used
+  if (title && (IS_HEADSET || BOOT.phone || (window.CQC_DF && window.CQC_DF.dev === 'vr'))) return;   // the title: only where the computer view will be used (C4: not the VR card on a computer)
   const par = renderer.extensions.has('KHR_parallel_shader_compile');
   if (!PCW.force && !par && !title) return;
   PCW.busy = true;
@@ -58085,14 +58197,15 @@ async function titlePreload() {
     mark('audio'); await idle();
     tpreBakes();                                                   // its own loop, until the rooms are baked
     try { for (const m of RETICLE.mats) if (m.uniforms && m.uniforms.uOv) retOvMat(m); } catch (e) { /* made at first aim */ }
-    if (IS_HEADSET) { try { scopeSetup(); for (const D of [SCOPE.awp, AWMA && AWMA.s10, typeof M4A !== 'undefined' && M4A.acog]) if (D && D.mat) swinWinMat(D.mat); } catch (e) { /* made at first look */ } }
+    const vrPick = IS_HEADSET || !!(window.CQC_DF && window.CQC_DF.dev === 'vr');   // C4: the VR card on a computer (PC VR) too
+    if (vrPick) { try { scopeSetup(); for (const D of [SCOPE.awp, AWMA && AWMA.s10, typeof M4A !== 'undefined' && M4A.acog]) if (D && D.mat) swinWinMat(D.mat); } catch (e) { /* made at first look */ } }
     if (par && SCOPE.rt && SCOPE.cam) { try { pipWarm(SCOPE.rt, SCOPE.cam); } catch (e) { /* warmed at first look */ } }
     try {
       for (const m of [NADE.flashMat, NADE.fireMat]) if (m) { const sp = new THREE.Sprite(m); const p = renderer.compileAsync ? renderer.compileAsync(sp, camera, scene) : null; if (p) await Promise.race([p, idle(3000)]); else renderer.compile(sp, camera, scene); }
     } catch (e) { /* compiles at the first grenade */ }
     mark('overlays'); await idle();
     if (LITE.xbox) { TPRE.busy = false; mark('done'); return; }   // 2.97: Xbox: nothing heavy at the title (crash logs: tab died in the rooms / enemies steps); the Start warm-up does it one object at a time
-    if (!LOWMEM.on) await tpreTextures();
+    await tpreTextures();                                          // C4: low memory too (initTexture shrinks first since 3.00): the effect textures were uploaded at the first shot / kill
     mark('textures'); await idle();
     try { for (const q of props) if (q.root && q.item && !q.removing) q.root.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && o.geometry && !Array.isArray(o.material)) plodGeo(o.geometry); }); } catch (e) { /* made when needed */ }
     mark('lods');
@@ -58105,8 +58218,12 @@ async function titlePreload() {
     mark('enemies'); await idle();
     if (!LOWMEM.on) try { for (let i = 0; i < 11 && !gameStarted; i++) { edpTick(performance.now() / 1000, true); await idle(40); }   // 2.89: low memory: built when calm in play
       try { const mp = JSON.parse(localStorage.getItem('cqc.mp.v2') || '{}'); if (mp.play && mp.play !== 'solo') for (let i = 0; i < 5 && !gameStarted; i++) { netPoolTick(0, true); await idle(40); } } catch (e) { /* built in play */ } } catch (e) { /* built in play */ }   // update 2.66; 2.81: multiplayer chosen = his gun copies built now too
+    if (LOWMEM.on) try {                                           // C4: low memory + multiplayer chosen: his riot shield's kit now (it was built inside a pose packet) and its shaders
+      const mp = JSON.parse(localStorage.getItem('cqc.mp.v2') || '{}');
+      if (mp.play && mp.play !== 'solo' && SHD.on && !SHD.kit && shdEnsure() && par && renderer.compileAsync) await Promise.race([renderer.compileAsync(SHD.me.root, camera, scene).catch(() => {}), idle(3000)]);
+    } catch (e) { /* built while linked */ }
     if (!LOWMEM.on) try { if (M1911A.ready) for (const id of Object.keys(M19_GRIPS)) m19PanelMat(id); } catch (e) { /* made at first fit */ }
-    if (IS_HEADSET) await tpreVrFits(); else if (!(window.CQC_DF && window.CQC_DF.dev === 'mobile') && !LITE.xbox) await pcWarm(true);   // 2.96: Xbox: the Start warm-up does the arms one object at a time   // 2.89: touch play has no arms rigs
+    if (vrPick) await tpreVrFits(); else if (!(window.CQC_DF && window.CQC_DF.dev === 'mobile') && !LITE.xbox) await pcWarm(true);   // 2.96: Xbox: the Start warm-up does the arms one object at a time   // 2.89: touch play has no arms rigs
     mark('arms');
     try {                                                          // the safe room's bench, locker, coat rack and kit cards stocked now (entering it at the start did this)
       let sr = stream.current && stream.current.kind === 'safe' ? stream.current : null;
@@ -58118,6 +58235,7 @@ async function titlePreload() {
       for (let i = 0; i < 400 && !gameStarted && (i < 4 || stream.ready.length || stream.building); i++) { updateStreaming(); await idle(16); }
     } catch (e) { /* the first frame does it */ }
     mark('rooms');
+    if (vrPick && !LOWMEM.on && CL.on && WORKSHOP.on && !CL.seen && !gameStarted) { try { clPrepare(); } catch (e) { /* made when the page opens */ } await idle(); }   // C4: the class picker's thumbnails now (the headset's first run made them 2.5 s into play: a freeze)
     tpreProbe();                                                   // the room's own reflections (step 37): their programs compile below, not in the first seconds
     if (!LOWMEM.on) await tpreStudios();                           // the class picker's / workshop build view's studio scenes
     const partsOut = LOWMEM.on ? () => {} : tpreParts();            // 2.90: low memory: made when bought / fitted                                  // 2.86: launchers, rounds, bayonets, the foregrip light, the AKM stock, every drum: built and compiled now, not at a purchase / fit
@@ -58209,7 +58327,7 @@ function tpreBakesDone() {
   return true;
 }
 async function tpreTextures() {                                      // every texture uploaded now, not in the frame it first shows
-  const PRE = [weaponsPrecompile, enemyPrecompile, polishPrecompile, g90Precompile, nightPrecompile, genPrecompile];   // effect / decal dummies (their textures)
+  const PRE = LOWMEM.on ? [weaponsPrecompile, polishPrecompile, g90Precompile, nightPrecompile] : [weaponsPrecompile, enemyPrecompile, polishPrecompile, g90Precompile, nightPrecompile, genPrecompile];   // effect / decal dummies (their textures); C4 low memory: no clones of the men / room kit made for it
   const set = new Set();
   const add = (t) => { if (t && t.isTexture && !t.isRenderTargetTexture && !t.isVideoTexture && t.version > 0) set.add(t); };
   const fromMat = (m) => {
@@ -69323,8 +69441,13 @@ function emoSelfWarm(force) {
   const S = EMO.self; if (S.warmed) return;
   if (!force && (!gameStarted || performance.now() < S.warmAt || ENEMY.list.some((m) => m.engaged && !m.dead))) return;
   const e = emoSelfEnsure(); if (!e) return;
+  // C4: idle: the body, then its gun copy, then its shaders, 1.5 s apart (one long task 5 s into every run before); an emote does it all now
+  const st = force ? 2 : S.wst || 0;
+  if (!force) { S.wst = st + 1; S.warmAt = performance.now() + 1500; }
+  if (st === 0) return;
+  const g = emoHeldGun(); if (g && (force || st === 1)) emoSelfGun(e, g);
+  if (st === 1) return;
   S.warmed = true;
-  const g = emoHeldGun(); if (g) emoSelfGun(e, g);
   const v = e.root.visible; e.root.visible = true;
   if (LITE.xbox) xbCompile(e.root, camera, scene, null, true);   // 3.00: queued
   else if (renderer.extensions.has('KHR_parallel_shader_compile')) try { if (renderer.compileAsync) renderer.compileAsync(e.root, camera, scene).catch(() => {}); } catch (er) { /* compiles when shown */ }
@@ -69402,7 +69525,7 @@ function emoSelfPlace(e) {
 // Every frame from emoTick (after the men, before the guns): pose your body while it plays, hide it once you are back.
 function emoSelfTick(dt) {
   const S = EMO.self, R = S.R, e = S.e;
-  if (!S.warmed && EMO.cfg.cam3p) { if (!S.warmAt) S.warmAt = performance.now() + 5000; emoSelfWarm(false); }
+  if (!S.warmed && EMO.cfg.cam3p && !LOWMEM.on) { if (!S.warmAt) S.warmAt = performance.now() + 5000; emoSelfWarm(false); }   // C4: low memory: built at the first emote (emoSelfStart), not kept from the start
   if (!e) return;
   if (e.dead) {                                                    // the self-inflicted fall: the ragdoll drives it; gone after you respawn
     if (!playerState.dead || !EMO_SDW.t) { EMO_SDW.t = 0; S.hold = false; try { const i = ENEMY.list.indexOf(e); if (i >= 0) ENEMY.list.splice(i, 1); removeEnemy(e); } catch (er) { /* gone */ } S.e = null; S.warmed = true; R.phase = 'off'; }
@@ -70699,11 +70822,11 @@ function clRender() {
   el.querySelector('.cl-keys').innerHTML = pad ? '<kbd>D-pad</kbd> choose <kbd>A</kbd> select <kbd>B</kbd> close · free, pick again any time'
     : IS_TOUCH ? 'Tap a class, then Select · free, pick again any time' : '<kbd>↑</kbd><kbd>↓</kbd> choose <kbd>Enter</kbd> select <kbd>Esc</kbd> close · free: pick again any time (M menu, terminal GEAR)';
 }
-function clOpen() {
+function clOpen(auto = false) {
   if (!CL.on || !WORKSHOP.on) return;
   if (renderer.xr.isPresenting) {
     try { TERM.awake = true; termPage('classes'); vrNote('Choose your class on the terminal', 3); } catch (e) { /* */ }
-    if (!CL.busy && performance.now() - CL.prepAt > 4000) setTimeout(clPrepare, 50);
+    if (!auto && !CL.busy && performance.now() - CL.prepAt > 4000) setTimeout(clPrepare, 50);   // C4: opened by itself (first run): never the store rebuilds + shots in play (the title made them)
     return;
   }
   clBuild();
@@ -70782,7 +70905,7 @@ function clFirst(t0 = performance.now()) {
   const ready = stream.current && stream.current.kind === 'safe' && props.some((q) => q.item && q.item.kind === 'gun' && q.item.type === 'm4a1s');
   if (!ready) { if (performance.now() - t0 < 25000) setTimeout(() => clFirst(t0), 700); return; }
   if (renderer.xr.isPresenting) { CL.seen = true; clSave(); }
-  clOpen();
+  clOpen(true);
 }
 if (window.__cqcDev) Object.assign(window.__cqcDev, { mergeVerticesFast, mergeVerticesThree: mergeVertices });
 if (window.__cqcDev) Object.assign(window.__cqcDev, { TRAY, wbLayout, CL, CL_CLASSES, clOpen, clClose, clApply, clPrepare, clShot, clRows, clFirst, clChoose });
