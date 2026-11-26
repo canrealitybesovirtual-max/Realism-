@@ -178,6 +178,14 @@ async function buildXboxHtml(html) {
   return out.replace(/<!--(?!\[if)[\s\S]*?-->/g, '');
 }
 
+// The service worker gets this build's own BUILD (a new cache, so the new sw.js always installs) and REKEY: the models are
+// scrambled with a new key every build (CQX_K), so the ones an older build kept must not be served to the new page.
+function swBuild(src) {
+  const re = /const BUILD = '([^']+)';/;
+  if (!re.test(src) || src.split('const REKEY = false;').length !== 2) throw new Error('sw.js: BUILD / REKEY not found once');
+  return src.replace(re, (m, b) => `const BUILD = '${b}-${CQX_K.toString(36)}';`).replace('const REKEY = false;', 'const REKEY = true;');
+}
+
 const t0 = Date.now();
 fs.rmSync(OUT, { recursive: true, force: true });
 let bytesIn = 0, bytesOut = 0, files = 0;
@@ -193,7 +201,8 @@ for (const f of walk(SRC)) {
     const o = await buildXboxHtml(src); bytesOut += o.length;
     fs.writeFileSync(dst, o);
   } else if (/\.js$/.test(r) && !r.startsWith('vendor/')) {
-    const src = fs.readFileSync(f, 'utf8'); bytesIn += src.length;
+    let src = fs.readFileSync(f, 'utf8'); bytesIn += src.length;
+    if (r === 'sw.js') src = swBuild(src);
     const o = await minJs(release(src, r), false, r); bytesOut += o.length;
     fs.writeFileSync(dst, o);
   } else if (/\.glb$/i.test(r)) {

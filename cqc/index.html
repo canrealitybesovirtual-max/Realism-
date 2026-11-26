@@ -1249,22 +1249,30 @@
     (function tick() {
       if (window.__cqcStarted) return;
       say('The connection dropped while downloading the game (' + why + '). Trying again in ' + left + ' s' + (k ? ' (try ' + (k + 1) + ')' : '') + '. What already arrived is kept.');
-      if (left-- <= 0) { location.reload(); return; }
+      if (left-- <= 0) {
+        try { if (k < 4 && window.CQC_DF && window.CQC_DF.dev) sessionStorage.setItem('cqc.devpick', window.CQC_DF.dev); } catch (x) { /* pick again */ }   // the first reloads go on with the same device pick (later ones wait for a pick)
+        location.reload(); return;
+      }
       setTimeout(tick, 1000);
     })();
   }
+  // device-first: nothing of the game loads until a device is picked, so an error while the legal screen / device pick
+  // waits (a browser extension's script, a still in the title reel) is not a failed game download
+  function waiting() { return !!(window.CQC_DF && window.CQC_DF.on && !window.CQC_DF.loading); }
+  function ours(src) { try { return new URL(src, location.href).origin === location.origin; } catch (x) { return false; } }
   window.addEventListener('error', function (e) {
-    if (window.__cqcStarted) return;
+    if (window.__cqcStarted || waiting()) return;
     var tg = e.target && e.target !== window ? e.target : null;
     var src = tg && (tg.src || tg.href);
     var m = e.message || '';
-    if (tg && tg.tagName === 'SCRIPT') { retry(src ? 'could not download ' + String(src).replace(/^.*\//, '') : 'a game file did not arrive'); return; }   // a failed download (module graph, script, style)
+    if (tg && tg.tagName === 'SCRIPT') { if (!src || ours(src)) retry(src ? 'could not download ' + String(src).replace(/^.*\//, '') : 'a game file did not arrive'); return; }   // a failed download (module graph, script); another site's script is not ours
+    if (tg) return;                                               // an image or the font sheet: the game runs without them
     if (!e.lineno && (!m || /^script error\.?$/i.test(m))) { retry('a game file did not arrive'); return; }
     errs.push((m || 'script error') + (e.lineno ? ' (line ' + e.lineno + ')' : ''));
     say('Could not start: ' + errs[errs.length - 1], true);
   }, true);
   window.addEventListener('unhandledrejection', function (e) {
-    if (window.__cqcStarted) return;
+    if (window.__cqcStarted || waiting()) return;
     var r = e.reason, m = r && r.message ? r.message : String(r);
     if (/fetch|network|import|load/i.test(m) && !/line \d/.test(m)) { retry(m); return; }
     errs.push(m); say('Could not start: ' + m, true);
@@ -1501,6 +1509,7 @@
   var root = document.getElementById('legal'); if (!root) return;
   function read() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
   var rec = read(), ok = !!(rec && rec.accepted && rec.policyVersion === LEGAL_VERSION) || /[?&]legal=skip\b/.test(location.search);
+  try { localStorage.setItem('cqc.legal.ver', LEGAL_VERSION); } catch (e) { /* storage off */ }   // the classic Xbox page (index-xbox.html) checks the record against it
   window.CQC_LEGAL = { ok: function () { return ok; }, show: show, version: LEGAL_VERSION, record: read };
   var pages = [document.getElementById('legalP1'), document.getElementById('legalP2')];
   function page(i) {
@@ -1568,7 +1577,9 @@
     if (DF.loading) return false;
     var src = document.getElementById('cqcGame'); if (!src) return false;
     DF.loading = true; DF.dev = dev || null; DF.t0 = Date.now();
-    CR.cur.dev = dev || 'auto'; CR.set('loading');
+    CR.cur.dev = dev || 'auto';
+    try { var vt = document.getElementById('verTag'); CR.cur.ver = vt ? String(vt.textContent || '').trim() : ''; } catch (e) { /* none */ }   // the update a crash happened on (Xbox classic fallback)
+    CR.set('loading');
     var lt = document.getElementById('loadText'), lp = document.getElementById('loadPct');
     if (lt) lt.textContent = 'Loading Three.js'; if (lp) lp.textContent = '0%';
     if (dev && window.CQCXbox && window.CQCXbox.choose) window.CQCXbox.choose(dev === 'xbox');
@@ -1786,8 +1797,14 @@
   sync();
   // 2.88: the pick starts the game script with this device's mode; a later change between Xbox and another device reloads with it
   function pickDev(dev) {
-    // 3.03: the Xbox plays the last build that ran on the console (Nov 11, cqc/index-xbox.html); ?xboxnew = this page's Xbox mode
-    if (dev === 'xbox' && !/[?&]xboxnew\b/.test(location.search)) { if (window.CQC_LEGAL && window.CQC_LEGAL.pending) { window.CQC_LEGAL.show(); return; } const q = location.search.replace(/^\?/, '').split('&').filter((a) => a && !/^(xbox|device)=/.test(a)); q.push('xbox=on'); location.href = 'index-xbox.html?' + q.join('&'); return; }
+    // The Xbox plays this page (Xbox mode, the same game as every device). Only after it crashed twice in a row (or past the
+    // top of the safety ladder: cqc/xbox/xbox-mode.js, classic()) does the pick go to the Nov 11 page (index-xbox.html,
+    // single player) until a new update or its "Try the new version". ?xboxnew / ?xboxclassic force one or the other.
+    const X0 = window.CQCXbox;
+    if (dev === 'xbox' && X0 && X0.classic) {
+      const vt = document.getElementById('verTag'), cl = X0.classic(vt ? String(vt.textContent || '').trim() : '');
+      if (cl) { if (window.CQC_LEGAL && window.CQC_LEGAL.pending) { window.CQC_LEGAL.show(); return; } const q = location.search.replace(/^\?/, '').split('&').filter((a) => a && !/^(xbox|device|xboxclassic)(=|$)/.test(a)); q.push('xbox=on'); location.href = 'index-xbox.html?' + q.join('&'); return; }
+    }
     if (!DF) { if (api) toStep2(dev); return; }
     const D = window.CQC_DF;
     if (!D.loading) { D.load(dev); toStep2(dev); return; }
@@ -1994,12 +2011,13 @@
       x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1;
     }
   }
+  const tvStill = () => !!(window.CQCXbox && window.CQCXbox.active);   // Xbox: one static frame, no loop (the console's page sits idle at the title)
   function tvLoop(now) {
-    if (root.hidden || !TVS.cv.length) { TVS.run = 0; return; }
+    if (root.hidden || !TVS.cv.length || tvStill()) { TVS.run = 0; return; }
     if (now - TVS.t > 60) { TVS.t = now; tvDraw(false); }
     TVS.run = requestAnimationFrame(tvLoop);
   }
-  function tvStart() { if (!TVS.cv.length) return; tvDraw(true); if (!calm && !TVS.run) TVS.run = requestAnimationFrame(tvLoop); }
+  function tvStart() { if (!TVS.cv.length) return; tvDraw(true); if (!calm && !TVS.run && !tvStill()) TVS.run = requestAnimationFrame(tvLoop); }
   function paintStills() {
     const n = reelList.length, list = n ? reelFigs.map((_, i) => (i < n ? reelList[(reelK + i) % n] : null)) : [];
     reelFigs.forEach((f, i) => {
@@ -6048,7 +6066,7 @@ function cardAtlas() {
     o[i] = (dx * il * 0.5 + 0.5) * 255; o[i + 1] = (dy * il * 0.5 + 0.5) * 255; o[i + 2] = (il * 0.5 + 0.5) * 255; o[i + 3] = 255;
   }
   NX.putImageData(nd, 0, 0);
-  const tx = (c, srgb) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t; };
+  const tx = (c, srgb) => { const t = lmStatic(new THREE.CanvasTexture(c)); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t; };   // lmStatic: low memory shrinks them to the texture cap
   CARD.map = tx(cC, true); CARD.rough = tx(cR, false); CARD.nrm = tx(nC, false);
   return CARD;
 }
@@ -6314,11 +6332,14 @@ function lowmemTex(t) {
   if (!t || LOWMEM.seen.has(t)) return; LOWMEM.seen.add(t);
   if (t.isDataTexture || t.isCompressedTexture || t.isDepthTexture || t.isVideoTexture || t.isCubeTexture || t.isData3DTexture || t.isDataArrayTexture || t.isRenderTargetTexture || t.isFramebufferTexture) return;
   const im = t.image; if (!im) return;
-  if (t.isCanvasTexture || (typeof HTMLCanvasElement !== 'undefined' && im instanceof HTMLCanvasElement)) return;   // screens, labels: drawn into again later (and the generated materials are already half size here)
-  const w = im.width || im.naturalWidth || 0, h = im.height || im.naturalHeight || 0;
-  if (!w || !h || (w <= LOWMEM.cap && h <= LOWMEM.cap)) return;
+  // screens, labels: drawn into again later (and the generated materials are already half size here). Atlases painted once
+  // (t.userData.lmK, lmStatic) do shrink, to the cap x lmK: the office, cardboard and panel atlases, the C4 wrapper.
+  const lmK = (t.userData && t.userData.lmK) || 0;
+  if (!lmK && (t.isCanvasTexture || (typeof HTMLCanvasElement !== 'undefined' && im instanceof HTMLCanvasElement))) return;
+  const cap = LOWMEM.cap * (lmK || 1), w = im.width || im.naturalWidth || 0, h = im.height || im.naturalHeight || 0;
+  if (!w || !h || (w <= cap && h <= cap)) return;
   if (im.complete === false) { LOWMEM.seen.delete(t); return; }      // an <img> still loading: next scan
-  const k = LOWMEM.cap / Math.max(w, h), nw = Math.max(1, Math.round(w * k)), nh = Math.max(1, Math.round(h * k));
+  const k = cap / Math.max(w, h), nw = Math.max(1, Math.round(w * k)), nh = Math.max(1, Math.round(h * k));
   try {
     const c = document.createElement('canvas'); c.width = nw; c.height = nh;
     const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, nw, nh);
@@ -6326,6 +6347,7 @@ function lowmemTex(t) {
     if (im.close) try { im.close(); } catch (e) { /* not a bitmap */ }
   } catch (e) { /* a tainted or odd image: left as it is */ }
 }
+function lmStatic(t, k = 1) { if (t && t.userData) t.userData.lmK = k; return t; }   // a canvas texture painted once: lowmemTex may shrink it
 function lowmemScene(sc) {
   const now = performance.now(), last = LOWMEM.scan.get(sc) || 0;
   if (now - last < 1000 && last) return; LOWMEM.scan.set(sc, now);
@@ -6373,7 +6395,8 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
     if (k < 1) {
       try { sessionStorage.setItem('cqc.glreload', String(k + 1)); sessionStorage.setItem('cqc.devpick', 'xbox'); } catch (er) { /* none */ }
       // 3.00: one safety-ladder step lighter (the reload's page exit would read as clean), and wait for the GPU to settle
-      try { const lv = Math.min(3, (+(localStorage.getItem('cqc.xbox.safe.v1') || 0)) + 1); localStorage.setItem('cqc.xbox.safe.v1', String(lv)); if (window.CQC_CRUMB) window.CQC_CRUMB.cur.safeSeen = true; } catch (er) { /* none */ }
+      try { if (window.CQCXbox && window.CQCXbox.crashed) window.CQCXbox.crashed('graphics reset'); else { const lv = Math.min(3, (+(localStorage.getItem('cqc.xbox.safe.v1') || 0)) + 1); localStorage.setItem('cqc.xbox.safe.v1', String(lv)); } if (window.CQC_CRUMB) window.CQC_CRUMB.cur.safeSeen = true; } catch (er) { /* none */ }
+      // crashed() also counts the crash run: a second crash after this reload sends the Xbox pick to the classic page
       let n = 12; GLR.el.innerHTML = 'Graphics reset. Reloading the game in 12 s…';
       const tk = setInterval(() => { n--; if (GLR.el) GLR.el.innerHTML = 'Graphics reset. Reloading the game in ' + n + ' s…'; if (n <= 0) { clearInterval(tk); location.reload(); } }, 1000);
       return;
@@ -6530,7 +6553,10 @@ async function buildKit() {
   // 2.22 WOOD SCANS: real CC0 wood (Poly Haven oak_veneer_01, coated_pine) re-coloured offline (textures/wood/*.jpg, 1024 px;
   // arm = AO / roughness / metal like our ORM; oak oiled ~0.5 roughness, pine rough-sawn ~0.78; grain along U). The
   // procedural wood is gone (2.23); a file that fails to load leaves a plain set of the same colour.
-  { const ld = new THREE.TextureLoader(), get = (f, srgb) => ld.loadAsync('textures/wood/' + f).then((t) => {
+  // Xbox (texture cap 256 or less): the 256 px copies in textures/wood/lite and textures/scan/lite (tools/lite_scans.py), not the
+  // 1024 px originals decoded only to be shrunk (~60 MB of decode at load); the original if a copy is missing.
+  const SCAN_LITE = LOWMEM.on && LOWMEM.cap <= 256, scanLoad = (ld, dir, f) => SCAN_LITE ? ld.loadAsync(dir + 'lite/' + f).catch(() => ld.loadAsync(dir + f)) : ld.loadAsync(dir + f);
+  { const ld = new THREE.TextureLoader(), get = (f, srgb) => scanLoad(ld, 'textures/wood/', f).then((t) => {
       t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = maxAniso; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; });
     const plain = (c, r) => ({ map: dataTexture(new Uint8Array([c[0], c[1], c[2], 255]), 1, 1, true), normalMap: dataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1, false), orm: dataTexture(new Uint8Array([255, r, 0, 255]), 1, 1, false) });
     const scan = async (k, f, c, r) => { try { const [map, normalMap, orm] = await Promise.all([get(f + '_diff.jpg', true), get(f + '_nor.jpg', false), get(f + '_arm.jpg', false)]); sets[k] = { map, normalMap, orm }; } catch (e) { console.warn('[wood scan]', f, e); sets[k] = plain(c, r); } };
@@ -6541,7 +6567,7 @@ async function buildKit() {
     // replace the generated 'painted steel' / 'brushed steel' sets every locker, cabinet, shelf, gun locker, bench part and
     // attachment body uses. A file that fails keeps the generated set.
     if (MATSCAN) {
-      const sget = (f, srgb) => ld.loadAsync('textures/scan/' + f).then((t) => {
+      const sget = (f, srgb) => scanLoad(ld, 'textures/scan/', f).then((t) => {
         t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = maxAniso; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; });
       const ms = async (k, f) => { try { const [map, normalMap, orm] = await Promise.all([sget(f + '_diff.jpg', true), sget(f + '_nor.jpg', false), sget(f + '_arm.jpg', false)]); sets[k] = { map, normalMap, orm, scan: true }; } catch (e) { console.warn('[material scan]', f, e); } };
       await Promise.all([ms('painted steel', 'paint'), ms('brushed steel', 'steel'), ms('black plastic', 'plastic'), ms('nylon', 'nylon'), ms('pipe red', 'pipered'), ms('pipe jacket', 'pipejacket')]);   // 2.57: pipe scans
@@ -7558,7 +7584,7 @@ function offrAtlas() {
     for (let j = 0; j < 4; j++) { c.fillStyle = R() < 0.25 ? '#efe2a8' : '#f4f3ee'; c.fillRect(0, j * 40, W, 40); c.strokeStyle = '#999'; c.lineWidth = 0.6; c.strokeRect(1, j * 40 + 1, W - 2, 38);
       if (R() < 0.85) R() < 0.5 ? text(pick(['A - D', 'E - K', 'L - R', 'S - Z', 'PERSONNEL', 'INVOICES', 'KEYS', 'MISC', 'CLOSED']), 7, j * 40 + 25, 13, '#111', sans, W - 12) : text(pick(['old stuff', 'tax', 'spare keys', 'do not open', 'archive']), 6, j * 40 + 26, 14, '#1d2a6a', hand, W - 10); }
   });
-  const tex = new THREE.CanvasTexture(cv);
+  const tex = lmStatic(new THREE.CanvasTexture(cv), 2);            // low memory: shrinks to twice the texture cap (Xbox 512)
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
   OFFR.tex = tex;
   const e = 2 / S;                                     // inset against bleeding between cells
@@ -12133,8 +12159,8 @@ function extAtlasMat() {
     for (let i = 0; i < 60; i++) { c.fillStyle = `rgba(110,85,50,${rnd(0.05, 0.2)})`; c.fillRect(x + rnd(0, w), y + rnd(0, h), rnd(2, 10) * k, rnd(2, 10) * k); }
     o.fillStyle = 'rgb(255,215,0)'; o.fillRect(x, y, w, h); }
   // the right half's unused corner (v 0..0.25 of u 0.625..1, v 0..0.5 of 0.5..0.625) stays rubber-black
-  const map = new THREE.CanvasTexture(C); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = maxAniso;
-  const orm = new THREE.CanvasTexture(O); orm.anisotropy = maxAniso;
+  const map = lmStatic(new THREE.CanvasTexture(C)); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = maxAniso;   // lmStatic: low memory shrinks them to the texture cap
+  const orm = lmStatic(new THREE.CanvasTexture(O)); orm.anisotropy = maxAniso;
   return new THREE.MeshStandardMaterial({ map, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1, side: THREE.DoubleSide });
 }
 // The electrical panel's atlas (PANELLOOK): sRGB colour, linear ORM (G roughness, B metalness) and a normal map from a
@@ -12257,9 +12283,9 @@ function panelAtlasMat() {
     let nx = (l - r) / 255 * st, ny = (d - u) / 255 * st; const inv = 1 / Math.sqrt(nx * nx + ny * ny + 1);   // the bytes Math.hypot gave, for every possible (l - r, d - u) (checked)
     N[i] = (nx * inv * 0.5 + 0.5) * 255; N[i + 1] = (ny * inv * 0.5 + 0.5) * 255; N[i + 2] = (inv * 0.5 + 0.5) * 255; N[i + 3] = 255; }
   h.putImageData(nd, 0, 0);
-  const map = new THREE.CanvasTexture(C); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = maxAniso;
-  const orm = new THREE.CanvasTexture(O); orm.anisotropy = maxAniso;
-  const nrm = new THREE.CanvasTexture(HC); nrm.anisotropy = maxAniso;
+  const map = lmStatic(new THREE.CanvasTexture(C)); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = maxAniso;   // lmStatic: low memory shrinks them to the texture cap
+  const orm = lmStatic(new THREE.CanvasTexture(O)); orm.anisotropy = maxAniso;
+  const nrm = lmStatic(new THREE.CanvasTexture(HC)); nrm.anisotropy = maxAniso;
   return new THREE.MeshStandardMaterial({ map, roughnessMap: orm, metalnessMap: orm, normalMap: nrm, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 1, metalness: 1, vertexColors: true });
 }
 // Bakes a transform into a geometry so same-material parts merge into one draw call.
@@ -20896,7 +20922,7 @@ function buildWeaponKit() {
     }
     ctx.restore();
   };
-  const flashTex = FLASH_HD ? flashTexHD((LITE.on || LOWMEM.on) ? 512 : 1024) : canvasTex(256, flashOld);   // 2.01: smooth high-res flame (?flashhd=off = the old 256 px atlas)
+  const flashTex = FLASH_HD ? flashTexHD(LITE.xbox ? 256 : (LITE.on || LOWMEM.on) ? 512 : 1024) : canvasTex(256, flashOld);   // Xbox: 256 (its texture cap), still the smooth flame   // 2.01: smooth high-res flame (?flashhd=off = the old 256 px atlas)
   WM.flash = new THREE.MeshBasicMaterial({ map: flashTex, color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide, dithering: FLASH_HD });
   if (MFL.on) WM.flash.color.setRGB(1.55, 1.12, 0.72);              // tracer pass: hotter, yellow-orange round a white core (HDR: blooms on a computer, clips to yellow-white in the headset)
 
@@ -22442,7 +22468,7 @@ function c4Mats() {
   });
   const weave = c4NormalTex(128, 4402, (H, S, R) => { for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) H[y * S + x] = 0.35 * Math.sin(x * 1.6) * Math.sin(y * 1.6) + (R() - 0.5) * 0.15; });
   const stip = c4NormalTex(128, 4403, (H, S, R) => { for (let i = 0; i < S * S; i++) H[i] = R(); blur(H, S, 1); });
-  const wrapMap = tex(1024, 512, (g, W, Hh) => {                   // top half = the front face (stencil), bottom half = the other faces
+  const wrapMap = lmStatic(tex(1024, 512, (g, W, Hh) => {                   // top half = the front face (stencil), bottom half = the other faces
     const R = mulberry32(4410);
     g.fillStyle = '#4a5131'; g.fillRect(0, 0, W, Hh);
     for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${R() < 0.5 ? '200,205,170' : '15,18,8'},${0.02 + R() * 0.05})`; g.fillRect(R() * W, R() * Hh, 1 + R() * 9, 1 + R() * 2); }
@@ -22455,7 +22481,7 @@ function c4Mats() {
     g.restore();
     g.strokeStyle = 'rgba(212,192,85,0.85)'; g.lineWidth = 5; g.strokeRect(W * 0.37, 16, W * 0.61, Hh * 0.5 - 32);
     g.fillStyle = 'rgba(10,12,6,0.25)'; for (let i = 0; i < 12; i++) g.fillRect(0, Hh * 0.5 + i * 22, W, 2);   // folds on the sides
-  });
+  }), 2);                                                            // low memory: shrinks to twice the texture cap (Xbox 512)
   const tapeMap = tex(128, 128, (g, W) => { const R = mulberry32(4411); g.fillStyle = '#545b39'; g.fillRect(0, 0, W, W); for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(${R() < 0.5 ? '220,220,190' : '0,0,0'},${0.04 + R() * 0.06})`; g.fillRect(R() * W, R() * W, 1 + R() * 3, 1); } });
   tapeMap.wrapS = tapeMap.wrapT = THREE.RepeatWrapping;
   const cordMap = tex(64, 64, (g, W) => { g.fillStyle = '#4f6a2a'; g.fillRect(0, 0, W, W); g.strokeStyle = '#c9b63d'; g.lineWidth = 3; for (let i = -W; i < W * 2; i += 16) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + W, W); g.stroke(); } g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 2; for (let i = -W; i < W * 2; i += 8) { g.beginPath(); g.moveTo(i, W); g.lineTo(i + W, 0); g.stroke(); } });
@@ -25678,23 +25704,30 @@ function hsBuildStep(room, ms) {
   if (HSN.stamp.length < G.meshOf.length) HSN.stamp = new Uint32Array(G.meshOf.length + 1024);
   return true;
 }
+// Low memory (Xbox, phones): a grid is a copy of every drawn triangle of its room (up to ~24 MB), so only the room you are
+// in and the one ahead keep one; a room behind you drops it (its decals then go on the collider faces, as ?holesnap=off).
+function hsKeep(room) { const c = stream.current; return !LOWMEM.on || !c || room === c || room.slot === c.slot + 1; }
 // From activateRoom: built in the background, a few ms at a time.
 function hsRoomOn(room) {
   if (!HSN_ON) return;
   room.hsg = null;
+  const tok = room.hsTok = (room.hsTok || 0) + 1;                   // a re-activation runs its own loop (the old one stops)
   // 2.87: in the browser's idle time between frames (up to 6 ms), so the grid is done before the first round hits a wall
   // (finishing it on demand cost ~30 ms in that frame); at least 3 ms every 120 ms when there is no idle time.
   const idle = typeof requestIdleCallback === 'function' && HSN.idle;
   const tick = (dl) => {
-    if (!room.active) return;
+    if (!room.active || room.hsTok !== tok) return;
+    if (!hsKeep(room)) { room.hsg = null; setTimeout(tick, 500); return; }
     if (!room.hsg) room.hsg = hsGridNew(room);
     const ms = idle && dl && !dl.didTimeout ? Math.max(1, Math.min(6, dl.timeRemaining() - 1)) : HSN.slice;
     if (!hsBuildStep(room, ms)) { if (idle) requestIdleCallback(tick, { timeout: 120 }); else setTimeout(tick, 16); }
+    else if (LOWMEM.on) setTimeout(tick, 1000);                     // built: checked once a second (dropped once it is behind you)
   };
   if (idle) setTimeout(() => requestIdleCallback(tick, { timeout: 120 }), 100); else setTimeout(tick, 400);
 }
 function hsGrid(room) {
-  if (!room.active) return null;
+  if (!room.active || !hsKeep(room)) return null;
+  if (LOWMEM.on && !(room.hsg && room.hsg.done)) return null;       // low memory: never built in the frame of a hit (the idle loop does it; a hit meanwhile is placed as ?holesnap=off)
   if (!room.hsg) room.hsg = hsGridNew(room);
   if (!room.hsg.done) hsBuildStep(room, Infinity);
   return room.hsg;
@@ -30669,7 +30702,7 @@ function wearSpawn(room, entered = false) {
     return g;
   };
   [['black', -0.24], ['fsb', 0], ['ranger', 0.24]].forEach(([uk, z]) => put(WGAR.ready ? wgarBuild(uk) : shirt(uk), uk, UNIFORMS[uk].label, 0.25, 1.47, z, Math.PI / 2 + (WGAR.on ? 1.0 : 0.75), [0.2, 0.28, 0.03], new THREE.Vector3(0, -0.22, 0)));
-  if (WGAR.on && !WGAR.state) wgarLoad();                            // LOCKER OUTFITS: the soldier's own jacket and trousers replace the box shirts when baked
+  if (WGAR.on && !WGAR.state && !(LITE.xbox && !gameStarted)) wgarLoad();   // LOCKER OUTFITS: the soldier's own jacket and trousers replace the box shirts when baked (Xbox, switched on in OPTIONS: not while the title waits, the next restock after Start)
   if (NVG.on) nvgLockerPut(put);                                     // step 118: night vision on the shelf (shows once bought)
   wearApply();
 }
@@ -56058,7 +56091,8 @@ function sbodyBuild(M0) {
   if (BODY.kitN) { nylon.geometry.setDrawRange(0, BODY.kitN[0]); poly.geometry.setDrawRange(0, BODY.kitN[1]); }
   SBODY.ready = true;
   wearApply();
-  if (renderer.compileAsync && renderer.extensions.has('KHR_parallel_shader_compile')) for (const m of SBODY.meshes) renderer.compileAsync(m, camera, scene).catch(() => {});
+  if (LITE.xbox) { for (const m of SBODY.meshes) xbCompile(m, camera, scene, null, true); }   // the Xbox compile queue: one object at a time
+  else if (renderer.compileAsync && renderer.extensions.has('KHR_parallel_shader_compile')) for (const m of SBODY.meshes) renderer.compileAsync(m, camera, scene).catch(() => {});
 }
 // 2.28: his jacket and trousers are padded and stood out over the step 79 kit (pouches, grenades, holster, injectors
 // sat inside them looking down). Per body bone, the 85th percentile of the cloth's reach from the bone's own vertical
@@ -57919,9 +57953,14 @@ async function xboxWarm(say0) {
     } catch (e) { /* compiles when it shows */ }
     if (performance.now() - t > 50) { say(`Preparing graphics ${Math.round(100 * (i + 1) / objs.length)}%`); await wait(); t = performance.now(); }
   }
-  // 3.00: the built rooms behind shut doors too (room 1, its breakable walls and cavities), hidden objects included
+  // 3.00: the built rooms behind shut doors too (room 1, its breakable walls and cavities), hidden objects included.
+  // Only the room you start in and the one ahead (fewer programs held at Start, when Edge has crashed before); none on a
+  // safety-ladder level (they compile as they come into view, roomCompile's queue).
   try {
+    const XQ = window.CQCXbox && window.CQCXbox.XboxQualityManager, lvl = XQ && XQ.SAFE ? XQ.SAFE.level : 0, c0 = stream.current;
     for (const r of Array.from(stream.rooms.values())) {
+      if (lvl >= 1) break;
+      if (c0 && r !== c0 && r.slot !== c0.slot + 1) continue;
       if (performance.now() - T0 > 60000) break;
       say('Preparing the rooms…'); await wait();
       for (const g of [r.group, r.doorGroup]) if (g) await Promise.race([xbCompile(g, camera, scene, null, true), new Promise((x) => setTimeout(x, 15000))]);
@@ -57973,6 +58012,14 @@ async function xboxWarm(say0) {
       say(`Preparing guns ${Math.round(100 * (i + 1) / roots.length)}%`); await wait();
     }
   } catch (e) { console.warn('[xbox] gun warm-up', e); }
+  // the spare drop guns (EDP: the gun a man drops when he dies) and, with multiplayer chosen, the other player's gun copies
+  // (NETP): built here one at a time and compiled through the queue, not one per 1.6 s of calm in the first seconds of play
+  try {
+    const tP = performance.now(), mp = window.CQC_MP ? window.CQC_MP() : null;
+    for (let i = 0; i < 8 && performance.now() - tP < 20000 && performance.now() - T0 < 70000; i++) { const n = EDP.made; edpTick(performance.now() / 1000, true); if (EDP.made === n) break; say('Preparing guns…'); await wait(); }
+    if (mp && mp.sel && mp.sel !== 'off') for (let i = 0; i < 5 && performance.now() - tP < 30000 && performance.now() - T0 < 75000; i++) { const n = NETP.made; netPoolTick(0, true); if (NETP.made === n) break; await wait(); }
+    for (const a of EDP.pool.values()) for (const q of a) if (q && q.p && q.p.root) await Promise.race([xbCompile(q.p.root, camera, scene, null, true), new Promise((x) => setTimeout(x, 8000))]);
+  } catch (e) { console.warn('[xbox] gun pools', e); }
   for (const f of XB_PRE) { try { f(false); } catch (e) { /* back out of view */ } }
   for (const sp of xbTmp) scene.remove(sp);
   for (const e of xbMen) { try { removeEnemy(e); } catch (er) { /* gone with the room */ } }
@@ -58081,7 +58128,7 @@ async function titlePreload() {
   const mark = (k) => { try { window.CQC_CRUMB && window.CQC_CRUMB.set('preload: ' + k, { programs: renderer.info.programs ? renderer.info.programs.length : 0 }); } catch (e) { /* none */ } TPRE.log.push([k, Math.round(performance.now() - TPRE.t0)]); window.CQC_TPRE = { step: k, done: k === 'done' }; };   // 2.27: the start-up screen follows these
   const par = renderer.extensions.has('KHR_parallel_shader_compile');
   try {
-    if (!audio.ctx) { try { audioUnlock(); } catch (e) { /* at Start */ } }   // suspended until the Start press resumes it
+    if (!audio.ctx && !LITE.xbox) { try { audioUnlock(); } catch (e) { /* at Start */ } }   // suspended until the Start press resumes it; Xbox: made in the Start press (as on Nov 11: no recordings, reverbs or bake worker at the title)
     mark('audio'); await idle();
     tpreBakes();                                                   // its own loop, until the rooms are baked
     try { for (const m of RETICLE.mats) if (m.uniforms && m.uniforms.uOv) retOvMat(m); } catch (e) { /* made at first aim */ }

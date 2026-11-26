@@ -13,6 +13,16 @@ window.fetch=function(u,o){var url=typeof u==='string'?u:(u&&u.url)||'';if(!/\.g
 return F(u,o).then(function(r){if(!r.ok)return r;return r.arrayBuffer().then(function(b){var x=op(b);
 return new Response(x,{status:200,headers:{'Content-Type':'model/gltf-binary','Content-Length':String(x.byteLength)}});});});};})();
 </script>
+<script>/* Legal acknowledgement: this page has no screen of its own. No record for the current terms (cqc.legal.v1, version
+   from cqc.legal.ver that index.html writes) = go to index.html, which shows it; its Xbox card brings you back here. */
+(function () {
+  var ok = false, V = '1.0';
+  try { V = localStorage.getItem('cqc.legal.ver') || V; var r = JSON.parse(localStorage.getItem('cqc.legal.v1') || 'null'); ok = !!(r && r.accepted && r.policyVersion === V); } catch (e) { ok = false; }
+  if (ok || /[?&]legal=skip\b/.test(location.search)) return;
+  try { if (window.stop) window.stop(); } catch (e) { /* none */ }
+  location.replace('index.html');
+})();
+</script>
 
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1032,7 +1042,9 @@ return new Response(x,{status:200,headers:{'Content-Type':'model/gltf-binary','C
   }
 }
 </script>
-<style>/* 3.03: Xbox-only copy of the Nov 11 build */ #playVR,#playPC,#playMobile,#xbModeBtn,.go > .space { display: none !important; }</style>
+<style>/* 3.03: Xbox-only copy of the Nov 11 build */ #playVR,#playPC,#playMobile,#xbModeBtn,.go > .space { display: none !important; }
+  /* single player only: multiplayer needs the new version (same rooms and rules on both sides) */ #step2 [data-play="coop"],#step2 [data-play="vs"] { display: none !important; }
+  .xbnew a { color: inherit; text-decoration: underline; }</style>
 </head>
 <body>
 
@@ -1066,6 +1078,7 @@ return new Response(x,{status:200,headers:{'Content-Type':'model/gltf-binary','C
         <button type="button" data-tspace="roomscale" aria-pressed="false">Roomscale</button>
       </div>
       <p id="titleNote" role="status"></p>
+      <p class="mpnote xbnew">The older Xbox version, kept for when the new one stops on this console. <a href="index.html?device=xbox" class="xbTryNew">Try the new version</a></p>
     </div>
     <div class="go" id="step2" hidden>
       <p class="step2h"><span>Playing on</span> <b id="step2dev">Computer</b></p>
@@ -1165,14 +1178,14 @@ return new Response(x,{status:200,headers:{'Content-Type':'model/gltf-binary','C
   const stepGo = document.getElementById('stepGo'), stepGoSub = document.getElementById('stepGoSub'), stepBack = document.getElementById('stepBack');
   const DEV_NAME = { pc: 'Computer', vr: 'VR headset', xbox: 'Xbox', mobile: 'Mobile' };
   let device = null, play = 'solo', role = 'host', code = '';
-  try { const o = JSON.parse(localStorage.getItem('cqc.mp.v2') || '{}'); if (o.play) play = o.play; if (o.role) role = o.role; if (o.code) code = o.code; } catch (e) { /* default */ }
-  const mpSave = () => { try { localStorage.setItem('cqc.mp.v2', JSON.stringify({ play, role, code })); if (play !== 'solo') localStorage.setItem('cqc.netmode.v1', play); } catch (e) { /* this visit */ } };
+  // single player only on this page (multiplayer needs the same build on both sides); the main page's saved choice is left alone
+  const mpSave = () => {};
   function step2Show() {
     playBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.play === play)));
     roleBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.trole === role)));
     const mpOn = play !== 'solo';
     mpRoleRow.hidden = !mpOn; mpCodeRow.hidden = !(mpOn && role === 'join'); mpCode.value = code;
-    mpNote.textContent = !mpOn ? '' : role === 'host'
+    mpNote.textContent = !mpOn ? 'Multiplayer needs the new version.' : role === 'host'
       ? (play === 'vs' ? 'You get a 4-digit code after Start. Tell it to the other player; the match starts when he joins.' : 'You get a 4-digit code after Start. Tell it to the other player; he joins you in your safe room.')
       : 'Type the code from the host\'s screen. The host\'s mode is the one played.';
     const ready = !!api, needCode = mpOn && role === 'join' && !/^\d{4}$/.test(code);
@@ -1182,7 +1195,7 @@ return new Response(x,{status:200,headers:{'Content-Type':'model/gltf-binary','C
   function toStep2(dev) { device = dev; document.getElementById('step2dev').textContent = DEV_NAME[dev] || dev; step1.hidden = true; step2.hidden = false; step2Show(); stepGo.focus({ preventScroll: true }); }
   // Single player starts at once (nothing else to choose); Co-op / Versus show their rows and bring Start into view (on a TV it can sit below the edge).
   playBtns.forEach((b) => b.addEventListener('click', () => {
-    play = b.dataset.play; mpSave(); step2Show();
+    play = 'solo'; mpSave(); step2Show();
     if (play === 'solo') { if (!stepGo.disabled) stepGo.click(); stepGo.scrollIntoView({ block: 'center' }); }
     else (role === 'join' ? mpCode : stepGo).scrollIntoView({ block: 'center' });
   }));
@@ -1196,7 +1209,14 @@ return new Response(x,{status:200,headers:{'Content-Type':'model/gltf-binary','C
     if (device === 'xbox' && 'gamepadInputEmulation' in navigator) { try { navigator.gamepadInputEmulation = 'gamepad'; } catch (e) { /* the game sets it */ } }   // sticks to the game, not the cursor
     if (api) { try { api.start(how); } catch (e) { stepGoSub.textContent = 'Could not start: ' + (e && e.message || e); } } else if (device !== 'vr') { xbPending = how; stepGoSub.textContent = 'Starting as soon as it has loaded…'; }
   });
-  window.CQC_MP = () => ({ sel: play === 'solo' ? 'off' : role, code, mode: play === 'vs' ? 'vs' : 'coop' });
+  window.CQC_MP = () => ({ sel: 'off', code: '', mode: 'coop' });   // single player only
+  // "Try the new version": clears the classic fallback (cqc/xbox/xbox-mode.js, classic()) and opens the main page's Xbox pick
+  root.querySelectorAll('.xbTryNew').forEach((a) => a.addEventListener('click', (e) => {
+    e.preventDefault();
+    try { localStorage.removeItem('cqc.xbox.classic.v1'); } catch (er) { /* storage off */ }
+    const q = location.search.replace(/^\?/, '').split('&').filter((x) => x && !/^(xbox|device|xboxclassic)(=|$)/.test(x)); q.push('device=xbox');
+    location.href = 'index.html?' + q.join('&');
+  }));
   // Diagnostics (shown on step 2): browser, WebGL 2, has the game script started, the last error, a clock (if it stops, the page is frozen).
   const diagLine = document.getElementById('diagLine');
   let gl2 = 'unknown';
@@ -3800,15 +3820,15 @@ function idbStore(db, keep, entries) {
 
 function texWorkerSource() {
   return [
-    `const clamp = ${clamp};`, `const smoothstep = ${smoothstep};`, `const mix = ${mix};`,
+    `const ${clamp.name} = ${clamp};`, `const ${smoothstep.name} = ${smoothstep};`, `const ${mix.name} = ${mix};`,   // names from the functions: safe when the itch.io build renames them (index.html 2.68)
     hash2, vnoise, fbm, pbrShadeRows, pbrNormal, ...Object.values(SHADE_FNS),
-    `const FNS = { ${Object.keys(SHADE_FNS).join(', ')} };`,
+    `const FNS = { ${Object.values(SHADE_FNS).map((f) => f.name).join(', ')} };`,
     `self.onmessage = (e) => {
       const { fn, size, depth } = e.data;
       try {
         const n = size * size, H = new Float32Array(n), albedo = new Uint8Array(n * 4), orm = new Uint8Array(n * 4);
-        pbrShadeRows(size, FNS[fn], H, albedo, orm, 0, size);
-        const normal = pbrNormal(H, size, depth);
+        ${pbrShadeRows.name}(size, FNS[fn], H, albedo, orm, 0, size);
+        const normal = ${pbrNormal.name}(H, size, depth);
         self.postMessage({ albedo, normal, orm }, [albedo.buffer, normal.buffer, orm.buffer]);
       } catch (err) { self.postMessage({ error: String(err) }); }
     };`
@@ -11168,10 +11188,13 @@ function padMenu(gp) {
  *  Hits are decided by the shooter (what you see is what you hit): your round on his body sends a hit, he
  *  takes it with playerHit. While connected no AI men are spawned (game modes come later).
  * ========================================================================== */
-const NET = { on: !/[?&]net=off\b/.test(QS), st: 'off', role: null, code: '', peer: null, rel: null, fast: null, av: null, avGun: '', avSlot: -1,
+// This page is single player only: it is an older build (other rooms, rules and messages), so it must never link with a
+// player on the main page. No peer is ever made (netHost / netJoin / the title / ?join say so instead).
+const NET = { on: false, st: 'off', role: null, code: '', peer: null, rel: null, fast: null, av: null, avGun: '', avSlot: -1,
   buf: [], off: null, seq: 0, acc: 0, lastRx: 0, rem: null, hz: 30, delay: 90, msg: '', lost: 60000,   // 60 s: a console can stall (a room built, an effect compiled); only a closed channel ends it sooner
   _h: new THREE.Vector3(), _f: new THREE.Vector3(), _p: new THREE.Vector3(), _d: new THREE.Vector3() };
 function netLabel() {
+  if (!NET.on) return 'Multiplayer: needs the new version';
   if (NET.st === 'on') return 'Multiplayer: CONNECTED · leave';
   if (NET.st === 'host') return `Multiplayer: code ${NET.code} · waiting`;
   if (NET.st === 'join') return 'Multiplayer: joining…';
@@ -11183,8 +11206,10 @@ function netLib() {
   return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'vendor/peerjs/peerjs.min.js'; s.onload = () => ok(); s.onerror = () => bad(new Error('peerjs')); document.head.appendChild(s); });
 }
 const NET_ICE = { config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] } };
+const netClassicSay = () => netSay('Multiplayer needs the new version: "Try the new version" on the title', 5);
 async function netHost() {
-  if (!NET.on || NET.st !== 'off') return netLeave();
+  if (!NET.on) { netClassicSay(); return; }
+  if (NET.st !== 'off') return netLeave();
   try { await netLib(); } catch (e) { netSay('Multiplayer: could not load the network code'); return; }
   NET.code = String(1000 + Math.floor(Math.random() * 9000)); NET.role = 'host'; NET.st = 'host';
   NET.peer = new window.Peer('cqc-loop-' + NET.code, NET_ICE);
@@ -11194,7 +11219,7 @@ async function netHost() {
   NET.peer.on('error', (e) => { if (e && e.type === 'unavailable-id') { netLeave(true); netHost(); return; } netSay('Multiplayer: ' + (e && e.type || 'error')); netLeave(true); });
 }
 async function netJoin(code) {
-  if (!NET.on) return;
+  if (!NET.on) { netClassicSay(); return; }
   if (NET.st !== 'off') netLeave(true);
   if (code == null) { try { code = window.prompt('Multiplayer: the 4-digit code on the host\'s screen', ''); } catch (e) { code = null; } }
   code = String(code || '').replace(/\D/g, '');
@@ -11442,6 +11467,7 @@ function netTitleBegin() {
 }
 function netModeLabel() { return `Multiplayer mode: ${NET.mode === 'vs' ? 'VERSUS' : 'TOGETHER'}`; }
 function netModeToggle() {
+  if (!NET.on) { netClassicSay(); return; }
   if (NET.st !== 'off' && NET.role !== 'host') { netSay('Only the host picks the mode'); return; }
   if (NET.st === 'on') { netSay('Leave the game to change the mode'); return; }
   NET.mode = NET.mode === 'vs' ? 'coop' : 'vs';
@@ -44917,7 +44943,7 @@ const X64BYMAG = { akmn: 'akmn', awp: 'awp' };
 const X64_THUMB = { thumbAt: [-0.019, 0.07, -0.035], thumbSide: 0.012 };
 WEAPON_DEFS.akmn = Object.assign({}, WEAPON_DEFS.rifle, X64_THUMB, {
   label: '7.62 mm AKM', capacity: 30, magType: 'akmn', mass: 3.6, sound: 'akm',
-  recip: true, lockOpen: false,                                   // release polish 3: no bolt hold-open on an AKM modes: ['safe', 'auto', 'semi'], selAngles: { safe: 0, auto: -0.17, semi: -0.34 },
+  recip: true, lockOpen: false, modes: ['safe', 'auto', 'semi'], selAngles: { safe: 0, auto: -0.17, semi: -0.34 },   // release polish 3: no bolt hold-open on an AKM; safe up - auto - semi down (was swallowed by this comment)
   col: { half: [0.027, 0.13, 0.45], center: [0, -0.05, -0.17] },
   muzzle: [0, 0, -0.615], chamber: [0, 0, -0.2], eject: [0.02, 0.01, -0.15], ejectVel: [2.8, 1.2, -0.3],
   support: [0, -0.045, -0.3], rackPoint: [0.036, 0.01, -0.192], rackTo: [0.036, 0.01, -0.082], rackReach: 0.1, travel: 0.11,
