@@ -71,7 +71,10 @@
    * enemyLod: distances (m) where the men switch to 30 % / 10 % of their triangles. minPx: small parts stop
    * drawing under this many pixels. poseHz: rate men outside the view are posed. gore: blood detail.
    */
-  var BASE_OFF = ['bounce', 'tfill', 'pdmg', 'handshadow', 'dazzle', 'beam', 'shelflight', 'buildview', 'mv', 'stills', 'vmh', 'glove104', 'vmsleeves', 'lockerlight', 'vm'];   // 3.02: no computer arms rigs on the Xbox (loading + fitting them at Start crashed Edge); the simple hands hold the guns   // 3.00: the locker light too (a spot light in every program)   // the computer arms (vm) stay on: they are loaded while the game prepares, not at the first pickup
+  // lockerfit (the locker outfits parsed the 5.7 MB soldier model a second time at the title), soldierbody (your clothes
+  // from his model: a copy / re-weight pass and 3 programs in the first frames), gritholes (4 hole textures made per pixel at
+  // load): visual only, the plain shirts, the procedural clothes and the soft hole rings instead.
+  var BASE_OFF = ['bounce', 'tfill', 'pdmg', 'handshadow', 'dazzle', 'beam', 'shelflight', 'buildview', 'mv', 'stills', 'vmh', 'glove104', 'vmsleeves', 'lockerlight', 'vm', 'lockerfit', 'soldierbody', 'gritholes'];   // 3.02: no computer arms rigs on the Xbox (loading + fitting them at Start crashed Edge); the simple hands hold the guns   // 3.00: the locker light too (a spot light in every program)   // the computer arms (vm) stay on: they are loaded while the game prepares, not at the first pickup
   var PROFILES = {
     performance: {
       label: 'Xbox Performance', scale: [0.75, 0.6, 0.85], post: false, texCap: 256, minPx: 2.5, poseHz: 8, enemyLod: [3.5, 9], gore: 'mild',
@@ -91,17 +94,31 @@
    * A visit picked as Xbox that ended without a clean exit (the tab crashed: no pagehide / page hidden, see the
    * game's crash log cqc.crumbs.v1) makes the next load one step lighter, up to 3; a clean visit of 10 min or more
    * steps it back down. ?xboxsafe=0..3 forces a level. Each level lowers the render scale and texture size and drops
-   * memory-heavy extras; gameplay is the same.
+   * memory-heavy extras (visuals only: the game's rules are the same on every level).
+   * CLASSIC FALLBACK: a crash with the ladder already at its top, or 2 crashed Xbox visits in a row (no clean Xbox visit
+   * between), sends the next Xbox pick to the Nov 11 page (index-xbox.html, single player only): cqc.xbox.classic.v1
+   * { at, ver: the update it happened on, why }. Cleared by a clean visit of 10 min or more, a new update (the title
+   * compares ver, classic()), or the classic page's "Try the new version" link. The crash run (cqc.xbox.crashrun.v1)
+   * is kept by that link (one more crash on the new version goes back) and cleared by any clean Xbox visit.
    */
-  var KEY_SAFE = 'cqc.xbox.safe.v1';
+  var KEY_SAFE = 'cqc.xbox.safe.v1', KEY_CLASSIC = 'cqc.xbox.classic.v1', KEY_RUN = 'cqc.xbox.crashrun.v1';
+  function safeCrash(lv, why, ver) {                // a crashed Xbox visit: the next level, and the classic page when it was the top
+    var run = (parseInt(lsGet(KEY_RUN) || '0', 10) || 0) + 1;
+    lsSet(KEY_RUN, String(run));
+    if (lv >= 3 || run >= 2) lsSet(KEY_CLASSIC, JSON.stringify({ at: Date.now(), ver: ver || '', why: why || '', run: run }));
+    return Math.min(3, lv + 1);
+  }
   var SAFE = (function () {
     var lv = parseInt(lsGet(KEY_SAFE) || '0', 10); if (!(lv >= 0 && lv <= 3)) lv = 0;
     var why = '';
     try {
       var c = JSON.parse(lsGet('cqc.crumbs.v1') || 'null');
       if (c && c.dev === 'xbox' && !c.safeSeen) {
-        if (!c.ok) { lv = Math.min(3, lv + 1); why = 'last visit stopped while: ' + (c.stage || '?'); }
-        else if (lv > 0 && (c.at || 0) - (c.t0 || 0) > 600000) lv--;
+        if (!c.ok) { why = 'last visit stopped while: ' + (c.stage || '?'); lv = safeCrash(lv, why, c.ver); }
+        else {
+          lsSet(KEY_RUN, null);
+          if ((c.at || 0) - (c.t0 || 0) > 600000) { lsSet(KEY_CLASSIC, null); if (lv > 0) lv--; }
+        }
         c.safeSeen = true; lsSet('cqc.crumbs.v1', JSON.stringify(c)); lsSet(KEY_SAFE, String(lv));
       }
     } catch (e) { /* no log */ }
@@ -110,9 +127,9 @@
   })();
   var SAFE_LV = [
     null,
-    { scale: [0.65, 0.5, 0.75], texCap: 256, minPx: 3, poseHz: 6, enemyLod: [3, 7], gore: 'mild', off: ['roomwalls', 'glassshards', 'exthit', 'stairblood', 'bloodfit'] },
-    { scale: [0.6, 0.5, 0.65], texCap: 128, minPx: 3.5, poseHz: 5, enemyLod: [2.5, 6], gore: 'mild', off: ['roomwalls', 'glassshards', 'exthit', 'stairblood', 'bloodfit', 'vm', 'tracer'] },
-    { scale: [0.5, 0.45, 0.55], texCap: 128, minPx: 4, poseHz: 4, enemyLod: [2, 5], gore: 'off', off: ['roomwalls', 'glassshards', 'exthit', 'stairblood', 'bloodfit', 'vm', 'tracer', 'rwsee', 'mpsfx', 'drumfeed', 'realdrops', 'poolvar', 'gritholes'] }
+    { scale: [0.65, 0.5, 0.75], texCap: 256, minPx: 3, poseHz: 6, enemyLod: [3, 7], gore: 'mild', off: ['glassshards', 'exthit', 'stairblood', 'bloodfit'] },
+    { scale: [0.6, 0.5, 0.65], texCap: 128, minPx: 3.5, poseHz: 5, enemyLod: [2.5, 6], gore: 'mild', off: ['glassshards', 'exthit', 'stairblood', 'bloodfit', 'vm', 'tracer'] },
+    { scale: [0.5, 0.45, 0.55], texCap: 128, minPx: 4, poseHz: 4, enemyLod: [2, 5], gore: 'off', off: ['glassshards', 'exthit', 'stairblood', 'bloodfit', 'vm', 'tracer', 'rwsee', 'mpsfx', 'drumfeed', 'realdrops', 'poolvar'] }
   ];
   function safeProfile(p) {
     var L = SAFE_LV[SAFE.level]; if (!L) return p;
@@ -301,6 +318,24 @@
       on = !!on; this.active = on; state.active = on;
       state.source = on ? (state.detected === 'none' ? 'picked on the title' : 'picked (also ' + state.detected + ')') : (state.detected === 'none' ? 'not an Xbox' : 'picked another device (' + state.detected + ')');
       return on;
+    },
+    // classic fallback (see SAFE): the record when the Xbox pick goes to index-xbox.html, else null. ver = this page's
+    // update tag: a record from another update is cleared (the new version gets another try). ?xboxnew / ?xboxclassic force.
+    classic: function (ver) {
+      if (qp('xboxnew')) return null;
+      if (qp('xboxclassic')) return { forced: true };
+      var r = null; try { r = JSON.parse(lsGet(KEY_CLASSIC) || 'null'); } catch (e) { r = null; }
+      if (!r || typeof r !== 'object') return null;
+      if (!r.ver && ver) { r.ver = ver; lsSet(KEY_CLASSIC, JSON.stringify(r)); }
+      else if (r.ver && ver && r.ver !== ver) { lsSet(KEY_CLASSIC, null); lsSet(KEY_RUN, null); return null; }
+      return r;
+    },
+    // a crash the game saw itself (graphics reset, then a reload): one ladder step and the crash run, as a crashed visit
+    crashed: function (why) {
+      try {
+        var t = document.getElementById('verTag'), lv = parseInt(lsGet(KEY_SAFE) || '0', 10) || 0;
+        lsSet(KEY_SAFE, String(safeCrash(lv, why, t ? String(t.textContent || '').trim() : '')));
+      } catch (e) { /* storage off */ }
     },
     setMode: function (v) { XboxModeDetector.setChoice(v); },
     nextProfile: function () { return XboxQualityManager.next(); },

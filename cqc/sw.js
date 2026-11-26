@@ -14,6 +14,9 @@
  *  - ?sw=off on the page unregisters it.
  */
 const BUILD = '2026-11-25a';
+// The itch.io build (tools/itch/build.mjs) gives every build its own BUILD and sets REKEY: its models are scrambled with a
+// new key each build, so a model kept from an older build would not open; those are not carried into the new cache.
+const REKEY = false;
 const CACHE = 'cqc-' + BUILD;
 const REVAL = 6 * 3600 * 1000;   // ms between background checks of one file
 const PAGE_WAIT = 6000;          // ms the page request waits for the network before the cached page is used
@@ -30,6 +33,7 @@ self.addEventListener('activate', (e) => {
       for (const n of names) {
         const src = await caches.open(n);
         for (const req of await src.keys()) {
+          if (REKEY && /\.glb(\?|$)/i.test(req.url)) continue;   // scrambled with the old build's key
           if (await dst.match(req)) continue;
           const r = await src.match(req); if (!r) continue;
           await dst.put(req, stamp(r, 0, await r.blob()));   // carried over, checked against the server on first use
