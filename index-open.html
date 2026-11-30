@@ -1176,8 +1176,9 @@ import*as e from"three";import{RoundedBoxGeometry as t}from"three/addons/geometr
    emptied, and becomes the dead end past the safe room - nothing else is
    reachable from it, so the map is the safe room plus the firing bay. Fitted
    out with a firing line, four lanes, paper at 10/25/40/55 m, steel plates at
-   10 and 20 m that ring when struck, an overhead light run and a steel bullet
-   trap that seals the far end. Only active when range mode was chosen.
+   10 and 20 m that ring when struck, an overhead light run, and a steel-and-
+   glass wall at the safe-room end: a low bullet trap below a large breakable
+   observation window. Only active when range mode was chosen.
    ========================================================================= */
 (function(){
   var ON=false;
@@ -1194,7 +1195,8 @@ import*as e from"three";import{RoundedBoxGeometry as t}from"three/addons/geometr
     Ko.range.size.d=[68,68];
   }catch(err){}
 
-  var S={room:null,built:false,targets:[],pending:[],tries:0,pool:null,pi:0};
+  var S={room:null,group:null,built:false,targets:[],pending:[],tries:0,pool:null,pi:0,
+         win:null,hidWall:0};
   try{ window.__CQCRANGE=S; }catch(err){}
 
   function mat(col,rough,metal,emi){
@@ -1207,7 +1209,8 @@ import*as e from"three";import{RoundedBoxGeometry as t}from"three/addons/geometr
     dark:  mat(0x23262a,0.62,0.55),
     wood:  mat(0x8a6a44,0.78,0.06,0x140d07),
     tube:  mat(0xd9ecd2,0.85,0.00,0x39463a),
-    panel: mat(0xe8eef0,0.55,0.10,0x8d9ba0)
+    panel: mat(0xe8eef0,0.55,0.10,0x8d9ba0),
+    wall:  mat(0xbfbcb4,0.86,0.03)
   };
 
   function paperTex(){
@@ -1245,7 +1248,7 @@ import*as e from"three";import{RoundedBoxGeometry as t}from"three/addons/geometr
   function box(g,w,h,d,material,x,y,z){
     var m=mesh(new e.BoxGeometry(w,h,d),material,x,y,z,0,0); g.add(m); return m;
   }
-  function col(hx,hy,hz,x,y,z,kind){ S.pending.push([hx,hy,hz,x,y,z,kind||"metal"]); }
+  function col(hx,hy,hz,x,y,z,kind,ref){ S.pending.push([hx,hy,hz,x,y,z,kind||"metal",ref||null]); }
 
   function flushCols(){
     var room=S.room;
@@ -1259,8 +1262,27 @@ import*as e from"three";import{RoundedBoxGeometry as t}from"three/addons/geometr
           .setCollisionGroups(mp.static),room.body);
         bM.set(c.handle,{room:room,kind:a[6]});
         if(room.colliderHandles) room.colliderHandles.push(c.handle);
+        if(a[7]){ a[7].col=c; a[7].handle=c.handle; }
       }catch(err){}
     }
+  }
+
+  function worldBB(o){
+    try{
+      var g=o.geometry; if(!g) return null;
+      if(!g.boundingBox){ if(!g.computeBoundingBox) return null; g.computeBoundingBox(); }
+      var b=g.boundingBox; if(!b) return null;
+      o.updateWorldMatrix(true,false);
+      var m=o.matrixWorld.elements;
+      var mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];
+      for(var xi=0;xi<2;xi++) for(var yi=0;yi<2;yi++) for(var zi=0;zi<2;zi++){
+        var x=xi?b.max.x:b.min.x, y=yi?b.max.y:b.min.y, z=zi?b.max.z:b.min.z;
+        var wx=m[0]*x+m[4]*y+m[8]*z+m[12], wy=m[1]*x+m[5]*y+m[9]*z+m[13], wz=m[2]*x+m[6]*y+m[10]*z+m[14];
+        if(wx<mn[0])mn[0]=wx; if(wy<mn[1])mn[1]=wy; if(wz<mn[2])mn[2]=wz;
+        if(wx>mx[0])mx[0]=wx; if(wy>mx[1])mx[1]=wy; if(wz>mx[2])mx[2]=wz;
+      }
+      return {min:{x:mn[0],y:mn[1],z:mn[2]},max:{x:mx[0],y:mx[1],z:mx[2]}};
+    }catch(err){ return null; }
   }
 
   /* ---- steel ring: the game's own metal impact samples ------------------ */
@@ -1298,10 +1320,179 @@ import*as e from"three";import{RoundedBoxGeometry as t}from"three/addons/geometr
     }catch(err){}
   }
 
+  /* ---- glass ------------------------------------------------------------ */
+  var GLASS=null;
+  function glassMat(){
+    if(GLASS) return GLASS;
+    try{
+      GLASS=new e.MeshStandardMaterial({
+        color:0xbcd6dc, roughness:0.035, metalness:0.0,
+        transparent:true, opacity:0.17, depthWrite:false, side:e.DoubleSide
+      });
+    }catch(err){}
+    return GLASS;
+  }
+  var GU=null;
+  function glassSound(pos){
+    if(!GU){
+      GU=[];
+      try{
+        for(var i=1;i<=4;i++){
+          var a=new Audio("./sounds/impGla"+i+".mp3");
+          a.preload="auto"; a.volume=0.8;
+          GU.push(a);
+        }
+      }catch(err){}
+    }
+    if(!GU.length) return;
+    var near=0.9;
+    try{
+      if(pos&&io&&io.position){
+        var dx=pos.x-io.position.x, dy=pos.y-io.position.y, dz=pos.z-io.position.z;
+        near=Math.max(0.3,Math.min(1,1-Math.sqrt(dx*dx+dy*dy+dz*dz)/45));
+      }
+    }catch(err){}
+    for(var k=0;k<2;k++){
+      (function(delay){
+        setTimeout(function(){
+          try{
+            var a=GU[Math.floor(Math.random()*GU.length)];
+            if(!a) return;
+            a.volume=Math.max(0.05,0.86*near*(delay?0.7:1));
+            a.playbackRate=0.92+Math.random()*0.14;
+            a.currentTime=0;
+            var p=a.play();
+            if(p&&p.catch) p.catch(function(){});
+          }catch(err){}
+        },delay);
+      })(k?90:0);
+    }
+  }
+
+  function shatter(room,pos){
+    var wI=S.win;
+    if(!wI||wI.broken) return false;
+    wI.broken=true;
+    try{ if(wI.pane) wI.pane.visible=false; }catch(err){}
+    try{
+      var ref=wI.ref;
+      if(ref&&ref.col){
+        try{ bM.delete(ref.col.handle); }catch(err){}
+        try{ gp.removeCollider(ref.col,false); }catch(err){}
+        var arr=(room&&room.colliderHandles)||[];
+        var k=arr.indexOf(ref.col.handle);
+        if(k>=0) arr.splice(k,1);
+        ref.col=null; ref.handle=null;
+      }
+    }catch(err){}
+    glassSound(pos);
+    try{
+      var g=S.group||(room&&room.group);
+      if(!g) return true;
+      var sm=new e.MeshStandardMaterial({color:0xd7e8ec,roughness:0.06,metalness:0.0,
+        transparent:true,opacity:0.62,side:e.DoubleSide});
+      var list=[], i, s, w0=0.05+Math.random()*0.13, h0=0.04+Math.random()*0.11;
+      for(i=0;i<30;i++){
+        w0=0.05+Math.random()*0.14; h0=0.04+Math.random()*0.12;
+        s=new e.Mesh(new e.BoxGeometry(w0,h0,0.006), sm);
+        s.position.set(wI.x+(Math.random()-0.5)*wI.w*0.9,
+                       wI.y0+wI.h*(0.06+Math.random()*0.88),
+                       wI.z+(Math.random()-0.5)*0.04);
+        s.rotation.set(Math.random()*3,Math.random()*3,Math.random()*3);
+        g.add(s);
+        list.push({m:s,vx:(Math.random()-0.5)*1.8,vy:-0.4-Math.random()*1.9,
+                   vz:(Math.random()-0.5)*1.5+0.5,
+                   rx:(Math.random()-0.5)*10,ry:(Math.random()-0.5)*10,rz:(Math.random()-0.5)*10,t:0});
+      }
+      var t0=performance.now()/1000;
+      function step(){
+        var now=performance.now()/1000, dt=Math.min(0.05,now-t0); t0=now;
+        var alive=0;
+        for(var j=0;j<list.length;j++){
+          var p=list[j]; p.t+=dt;
+          if(p.t>2.8){ try{ if(p.m.parent) p.m.parent.remove(p.m); }catch(err){} continue; }
+          alive++;
+          p.vy-=9.8*dt;
+          p.m.position.x+=p.vx*dt; p.m.position.y+=p.vy*dt; p.m.position.z+=p.vz*dt;
+          p.m.rotation.x+=p.rx*dt; p.m.rotation.y+=p.ry*dt; p.m.rotation.z+=p.rz*dt;
+          if(p.m.position.y<0.03){ p.m.position.y=0.03; p.vy*=-0.22; p.vx*=0.55; p.vz*=0.55; }
+        }
+        if(alive) requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
+    }catch(err){}
+    return true;
+  }
+
+  /* ---- clear the wall plane the generator built between the two rooms ---
+     The near wall is one flat merged surface with the doorway cut into it, so
+     it cannot be cut open: it is hidden and its long, thin colliders are
+     dropped, then the steel-and-glass wall below rebuilds the whole plane. */
+  function hideWallMeshes(room,wz,rect){
+    var hid=0, cx=Zn(room,0), halfW=room.w/2;
+    var scene=room.group; while(scene.parent) scene=scene.parent;
+    try{
+      scene.traverse(function(o){
+        if(!o.geometry||!o.visible) return;
+        var mine=false,p=o;
+        while(p){ if(p===S.group){ mine=true; break; } p=p.parent; }
+        if(mine) return;
+        var b=worldBB(o); if(!b) return;
+        if(Math.abs(b.min.z-wz)>1.1||Math.abs(b.max.z-wz)>1.1) return;
+        /* anything sitting in the glazing - door leaf, frame, trim - goes */
+        var inRect = rect && b.max.x>rect.x0&&b.min.x<rect.x1&&b.max.y>rect.y0&&b.min.y<rect.y1;
+        if(!inRect){
+          if(b.max.y<0.3||b.min.y>2.95) return;
+          if(Math.abs((b.min.x+b.max.x)/2-cx)>halfW+7.0) return;
+        }
+        o.visible=false; hid++;
+      });
+    }catch(err){}
+    S.hidWall+=hid;
+    return hid;
+  }
+
+  function dropWallCols(room,wz,rect){
+    try{
+      var all=[room];
+      try{
+        var it=In.rooms.values(),r=it.next();
+        while(!r.done){ if(r.value&&r.value!==room) all.push(r.value); r=it.next(); }
+      }catch(err){}
+      for(var i=0;i<all.length;i++){
+        var rm=all[i]; if(!rm||!rm.colliderHandles) continue;
+        var keep=[];
+        for(var j=0;j<rm.colliderHandles.length;j++){
+          var h=rm.colliderHandles[j], c=null, kill=false;
+          try{ c=gp.getCollider(h); }catch(err){}
+          if(!c){ keep.push(h); continue; }
+          try{
+            var t=c.translation(), sh=c.shape||{}, he=sh.halfExtents||{x:0,y:0,z:0};
+            var bz=rm.origin?rm.origin.z:0, bx=rm.origin?rm.origin.x:0;
+            var near=(Math.abs(bz+t.z-wz)<1.35)||(Math.abs(bz-t.z-wz)<1.35);
+            var inRect=false;
+            if(rect&&near){
+              var ax1=bx+t.x, ax2=bx-t.x, ay1=t.y-(he.y||0), ay2=t.y+(he.y||0);
+              inRect=((ax1>rect.x0&&ax1<rect.x1)||(ax2>rect.x0&&ax2<rect.x1))&&(ay1<rect.y1&&ay2>rect.y0);
+            }
+            kill = inRect || (near && (he.x||0)>2.0 && (he.z||1)<0.6 && (he.y||0)>0.4);
+          }catch(err){}
+          if(kill){
+            try{ bM.delete(h); }catch(err){}
+            try{ gp.removeCollider(c,false); }catch(err){}
+          } else keep.push(h);
+        }
+        rm.colliderHandles=keep;
+      }
+    }catch(err){}
+    return true;
+  }
+
   function build(room){
     if(!room||!room.group) return false;
     var g=new e.Group(); g.name="cqcRange";
     room.group.add(g);
+    S.group=g;
     var w=room.w, d=room.d, half=w/2, h=room.h||3;
     var line=-d/2+3.4;
 
@@ -1349,13 +1540,6 @@ import*as e from"three";import{RoundedBoxGeometry as t}from"three/addons/geometr
       }
     }
 
-    /* steel bullet trap sealing the far end - the bay ends here */
-    var bz=d/2-0.62;
-    box(g,w-0.5,h-0.02,0.20,MAT.steel,0,(h-0.02)/2,bz);
-    box(g,w-0.5,0.10,0.36,MAT.dark,0,h-0.10,bz);
-    box(g,w-0.5,0.30,0.30,MAT.dark,0,0.14,bz);
-    col(w/2-0.05,h/2,0.16,0,h/2,d/2-0.16,"metal");
-
     /* overhead light run: glowing panels plus a few real lights */
     var lamp=[0xffefd6,0xfff3e2,0xffffff];
     var span=d-7.0, step=Math.max(6.5,span/5);
@@ -1381,6 +1565,73 @@ import*as e from"three";import{RoundedBoxGeometry as t}from"three/addons/geometr
         g.add(fl);
       }
     }catch(err){}
+
+    /* ---- the wall against the safe room: trap below, window above ------
+       The two rooms each built their own face here and they sit a few
+       centimetres apart, so both are hidden and one wall is built across
+       their full union, with the glazing centred on the shared boundary. */
+    var wallZ=d/2-0.06;
+    var fsign=(room.f<0?-1:1), oxr=room.origin.x||0;
+    var lxOf=function(wx){ return fsign*(wx-oxr); };
+    var safe=null;
+    try{
+      var it2=In.rooms.values(), rr=it2.next();
+      while(!rr.done){ var cc=rr.value; if(cc&&cc!==room&&cc.kind==="safe"){ safe=cc; break; } rr=it2.next(); }
+    }catch(err){}
+    var spanL=-half, spanR=half;
+    if(safe&&safe.origin&&safe.w){
+      var sL=lxOf(safe.origin.x-safe.w/2), sR=lxOf(safe.origin.x+safe.w/2);
+      if(isFinite(sL)&&isFinite(sR)&&sL!==sR){
+        spanL=Math.min(spanL,sL); spanR=Math.max(spanR,sR);
+      }
+    }
+    var ovL=Math.max(spanL,-half), ovR=Math.min(spanR,half);
+    var winW=Math.max(2.2,Math.min(w-1.2,(ovR-ovL)-0.45));
+    var winX=(ovL+ovR)/2;
+    var winY0=1.16, winY1=2.60, winH=winY1-winY0;
+    var oyc=room.origin.y||0;
+    var winRect={x0:oxr+fsign*winX-winW/2, x1:oxr+fsign*winX+winW/2,
+                 y0:oyc+winY0, y1:oyc+winY1};
+    S.winRect=winRect;
+    try{
+      hideWallMeshes(room,$n(room,wallZ),winRect);
+      dropWallCols(room,$n(room,wallZ),winRect);
+    }catch(err){}
+    /* bullet trap: steel up to the sill across the whole face */
+    box(g,spanR-spanL,winY0,0.26,MAT.steel,(spanL+spanR)/2,winY0/2,wallZ+0.04);
+    box(g,spanR-spanL,0.09,0.40,MAT.dark,(spanL+spanR)/2,winY0-0.045,wallZ+0.08);
+    col((spanR-spanL)/2,winY0/2,0.18,(spanL+spanR)/2,winY0/2,wallZ+0.04,"metal");
+    /* painted wall: piers either side, header over the glazing */
+    var pierL=winX-winW/2-spanL, pierR=spanR-(winX+winW/2);
+    if(pierL>0.02){
+      box(g,pierL,h,0.26,MAT.wall,spanL+pierL/2,h/2,wallZ+0.03);
+      col(pierL/2,h/2,0.18,spanL+pierL/2,h/2,wallZ+0.03,"plaster");
+    }
+    if(pierR>0.02){
+      box(g,pierR,h,0.26,MAT.wall,spanR-pierR/2,h/2,wallZ+0.03);
+      col(pierR/2,h/2,0.18,spanR-pierR/2,h/2,wallZ+0.03,"plaster");
+    }
+    box(g,winW,h-winY1,0.26,MAT.wall,winX,(h+winY1)/2,wallZ+0.03);
+    col(winW/2,(h-winY1)/2,0.18,winX,(h+winY1)/2,wallZ+0.03,"plaster");
+    /* glazing: rails, jambs, a centre mullion, and the pane */
+    box(g,winW,0.09,0.24,MAT.steel,winX,winY0+0.03,wallZ+0.02);
+    box(g,winW,0.09,0.24,MAT.steel,winX,winY1-0.03,wallZ+0.02);
+    for(var jb=-1;jb<=1;jb+=2) box(g,0.10,winH,0.24,MAT.steel,winX+jb*(winW/2-0.02),winY0+winH/2,wallZ+0.02);
+    box(g,0.07,winH-0.12,0.18,MAT.dark,winX,winY0+winH/2,wallZ+0.02);
+    var pane=new e.Mesh(new e.PlaneGeometry(winW-0.22,winH-0.20),glassMat());
+    pane.position.set(winX,winY0+winH/2,wallZ);
+    pane.castShadow=false; pane.receiveShadow=false;
+    g.add(pane);
+    var ref={col:null,handle:null};
+    col(winW/2-0.05,winH/2-0.05,0.03,winX,winY0+winH/2,wallZ,"glass",ref);
+    S.win={group:g,pane:pane,ref:ref,x:winX,y0:winY0,y1:winY1,h:winH,w:winW,z:wallZ,broken:false};
+    /* anchor the hit test to the pane's own world transform */
+    try{
+      pane.updateWorldMatrix(true,false);
+      var wp=new e.Vector3();
+      pane.getWorldPosition(wp);
+      S.win.wx=wp.x; S.win.wy=wp.y; S.win.wz=wp.z;
+    }catch(err){ S.win.wx=0; S.win.wy=0; S.win.wz=0; }
 
     S.room=room; S.built=true;
     return true;
@@ -1437,13 +1688,20 @@ import*as e from"three";import{RoundedBoxGeometry as t}from"three/addons/geometr
     try{ V.floor=py; }catch(err){}
   }
 
-  /* any bullet hole the game stamps onto a steel plate rings */
+  /* any bullet hole the game stamps onto a steel plate rings; a hole stamped
+     on the window pane breaks it */
   try{
     var _A1=A1;
     A1=function(room,kind,pos){
       try{
         if(S.room&&room===S.room&&pos){
           var oy=room.origin.y||0;
+          var wI=S.win;
+          if(wI&&!wI.broken){
+            if(Math.abs(pos.x-wI.wx)<wI.w/2+0.06&&
+               Math.abs(pos.z-wI.wz)<0.34&&
+               Math.abs(pos.y-wI.wy)<wI.h/2+0.12){ shatter(room,pos); }
+          }
           for(var i=0;i<S.targets.length;i++){
             var t=S.targets[i];
             if(!t.metal) continue;
@@ -1456,10 +1714,65 @@ import*as e from"three";import{RoundedBoxGeometry as t}from"three/addons/geometr
     };
   }catch(err){}
 
+  /* debug: is anything still sitting in front of the window? */
+  S.audit=function(){
+    var room=S.room, wI=S.win;
+    if(!room||!wI) return null;
+    var wz=wI.wz, n=0, seen=[];
+    var scene=room.group; while(scene.parent) scene=scene.parent;
+    var pts=[];
+    for(var i=0;i<5;i++) for(var j=0;j<3;j++)
+      pts.push([wI.wx-wI.w/2+0.45+i*(wI.w-0.9)/4, wI.wy-wI.h/2+0.18+j*(wI.h-0.36)/2, wz]);
+    try{
+      scene.traverse(function(o){
+        if(!o.geometry||!o.visible) return;
+        if(o===wI.pane) return;
+        var b=worldBB(o); if(!b) return;
+        for(var k=0;k<pts.length;k++){
+          var p=pts[k];
+          if(p[0]>b.min.x&&p[0]<b.max.x&&p[1]>b.min.y&&p[1]<b.max.y&&
+             p[2]>b.min.z-0.02&&p[2]<b.max.z+0.02){
+            n++; if(seen.length<8) seen.push(o.name||o.type);
+            return;
+          }
+        }
+      });
+    }catch(err){}
+    return {blockers:n,sample:seen,hidWall:S.hidWall,broken:wI.broken,
+            glassCol:!!(wI.ref&&wI.ref.col)};
+  };
+  S.breakGlass=function(){ return S.room? shatter(S.room,null) : false; };
+  S.dump=function(){
+    var room=S.room, wI=S.win; if(!room||!wI) return null;
+    var scene=room.group; while(scene.parent) scene=scene.parent;
+    var list=[], n=0;
+    try{
+      scene.traverse(function(o){
+        if(!o.geometry||!o.visible||o===wI.pane) return;
+        var b=worldBB(o); if(!b) return;
+        if(!(wI.wx>b.min.x&&wI.wx<b.max.x)) return;
+        if(!(wI.wy>b.min.y&&wI.wy<b.max.y)) return;
+        if(!(wI.wz>b.min.z-0.02&&wI.wz<b.max.z+0.02)) return;
+        n++;
+        if(list.length<6) list.push({t:o.type,nm:o.name||'',mt:o.material&&o.material.type,
+          op:o.material&&o.material.opacity!==undefined?+o.material.opacity.toFixed(2):null,
+          bb:[+b.min.x.toFixed(2),+b.max.x.toFixed(2),+b.min.y.toFixed(2),+b.max.y.toFixed(2),
+              +b.min.z.toFixed(2),+b.max.z.toFixed(2)]});
+      });
+    }catch(err){ return {err:String(err)}; }
+    return {n:n,list:list};
+  };
+
   function tick(){
     try{
       if(!S.built){ var room=findRoom(); if(room) build(room); }
       if(!S.built) return;
+      /* the generator can add trim and cavities a frame later: sweep again */
+      if(S.hidePass===undefined) S.hidePass=0;
+      if(S.hidePass<8&&S.winRect){
+        S.hidePass++;
+        try{ hideWallMeshes(S.room,$n(S.room,S.win.z),S.winRect); }catch(err){}
+      }
       flushCols();
       place(S.room);
     }catch(err){}
