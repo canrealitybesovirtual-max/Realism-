@@ -1,2 +1,2 @@
-CQC Loop, itch.io build (scrambled, locked to itch.io). Readable source: branch main.
+CQC Loop, open build. index.html runs anywhere (no host lock, no seal) and includes the gun range mode; index-open.html is kept as a copy. Readable source: branch main.
 Upload: GitHub Code -> Download ZIP, or zip these files with index.html at the top.
