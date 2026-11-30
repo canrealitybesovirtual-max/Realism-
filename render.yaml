@@ -1,0 +1,16 @@
+# Render blueprint for the CQC Loop site.
+# Static site: no build step, the repository root is published as-is
+# (index.html redirects to cqc/index.html).
+services:
+  - type: web
+    name: realism-cqc
+    runtime: static
+    plan: free
+    branch: main
+    autoDeploy: true
+    buildCommand: ""
+    staticPublishPath: ./
+    headers:
+      - path: /*
+        name: Cache-Control
+        value: public, max-age=0, s-maxage=300
