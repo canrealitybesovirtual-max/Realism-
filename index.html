@@ -1190,17 +1190,8 @@ import*as e from"three";import{RoundedBoxGeometry as t}from"three/addons/geometr
   try{ ln.armed=!0; }catch(err){}
   try{
     Ko.range.men=0; Ko.range.density=[0,0]; Ko.range.bare=!0;
-    Ko.range.d=[68,68];
-  }catch(err){}
-
-  /* the room builder reads w/d off the generated plan, so stretch the plan */
-  try{
-    var _pn=pn;
-    pn=function(slot){
-      var p=_pn.apply(this,arguments);
-      try{ if(p&&"range"===p.type){ p.d=68; p.w=9.2; } }catch(err){}
-      return p;
-    };
+    Ko.range.size.w=[9.2,9.2];
+    Ko.range.size.d=[68,68];
   }catch(err){}
 
   var S={room:null,built:false,targets:[],pending:[],tries:0,pool:null,pi:0};
