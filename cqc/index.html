@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.14</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.15</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.14</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.15</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -7977,7 +7977,7 @@ const WINGS = [
 const ROOM_TYPES = {
   // 3.07: the gun range map's bay (slot 1 on that map): 12 m x 505 m, no men, its own shell (bayShell) and fit-out (bayActivate).
   bay: {
-    label: 'gun range', size: { w: [10, 10], d: [505, 505] }, density: [0, 0], sig: false, men: 0, noMen: true, bay: true, fixed: true, acoustic: 'range',
+    label: 'gun range', size: { w: [10, 10], d: [515, 515] }, density: [0, 0], sig: false, men: 0, noMen: true, bay: true, fixed: true, acoustic: 'range',
     runs: [], bare: true, marks: { walkway: 0, ranges: 0, hatch: 0 }, clock: 0,
     partition: 0, pony: 0, table: 0, tipped: 0, panel: 0, whiteboard: 0, props: [], nProps: [0, 0]
   },
@@ -9712,7 +9712,7 @@ function rwinSafe(room, own) {
   const kit = new THREE.Group(); kit.name = 'rangeWindow'; g.add(kit);
   const blk = RWIN.blk || (RWIN.blk = new THREE.MeshStandardMaterial({ color: 0x1a1b1e, roughness: 0.42, metalness: 0.6 }));
   const sill = RWIN.sill || (RWIN.sill = new THREE.MeshStandardMaterial({ color: 0x2c2d30, roughness: 0.28, metalness: 0.05 }));
-  const glass = RWIN.glass || (RWIN.glass = new THREE.MeshStandardMaterial({ color: 0xcfe0e4, transparent: true, opacity: 0.14, roughness: 0.04, metalness: 0, envMapIntensity: 1.6, depthWrite: false, side: THREE.DoubleSide }));
+  const glass = RWIN.glass || (RWIN.glass = new THREE.MeshStandardMaterial({ color: 0xcfe0e4, transparent: true, opacity: 0.22, roughness: 0.04, metalness: 0, envMapIntensity: 2.2, depthWrite: false, side: THREE.DoubleSide }));
   const edge = RWIN.edge || (RWIN.edge = new THREE.MeshStandardMaterial({ color: 0x5f8f86, roughness: 0.1, metalness: 0, transparent: true, opacity: 0.6 }));
   const box = (sx, sy, sz, mat, x, y, z) => { const m = new THREE.Mesh(own(new THREE.BoxGeometry(sx, sy, sz)), mat); m.position.set(x, y, z); m.castShadow = false; m.receiveShadow = true; kit.add(m); return m; };
   const zs = -d / 2, zb = -d / 2 - T, zm = (zs + zb) / 2, dep = T + 0.02, fw = 0.055, ft = 0.014;
@@ -9747,7 +9747,7 @@ function rwinPair(a, b) {
   const s = a.slot < b.slot ? a : b, n = a.slot < b.slot ? b : a;
   return !!(s.rwin && s.rwin.kit.visible && n.layout && n.layout.bay);
 }
-const BAYD = { w: 10, d: 505, h: 3.4, lanes: 6, lane: 1.6, line: 4.6, booth: 1.25, mat: 2.6, railY: 2.62, stripY: 2.74, stripX: [-3.2, 0, 3.2],
+const BAYD = { w: 10, d: 515, h: 3.4, lanes: 6, lane: 1.6, line: 4.6, booth: 1.25, mat: 2.6, railY: 2.62, stripY: 2.74, stripX: [-3.2, 0, 3.2],
   baffle: 3.0, far: 560, entryX: -3.6, panel: 2.44, lmK: 6.2 };
 const BAY = { live: new Set(), far: false, mats: null, lm: null };
 function bayLayout(L, p) {
@@ -9822,7 +9822,7 @@ function bayShellMats() {
   const wallC = bayCv(WW, WH, (x) => {
     x.fillStyle = '#c3c6c7'; x.fillRect(0, 0, WW, WH);
     const g = x.createLinearGradient(0, 0, 0, WH); g.addColorStop(0, 'rgba(0,0,0,0.04)'); g.addColorStop(0.6, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, WW, WH);
-    x.fillStyle = 'rgba(90,92,94,0.2)';
+    x.fillStyle = 'rgba(90,92,94,0.09)';
     const p = wx(0.025);
     for (let yy = wy(BAYD.h - 0.06); yy < wy(1.3); yy += p) for (let xx = p / 2 + wx(0.04); xx < WW - wx(0.04); xx += p) { if (Math.abs(yy - wy(2.3)) < 10) continue; x.beginPath(); x.arc(xx, yy, 1.15, 0, 7); x.fill(); }
     x.fillStyle = '#9fa3a5'; x.fillRect(0, 0, 3, WH); x.fillRect(WW - 3, 0, 3, WH); x.fillRect(0, wy(2.3) - 2, WW, 4);
@@ -9851,7 +9851,7 @@ function bayShellMats() {
     wall: Std({ map: wT, normalMap: wN, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: wR, roughness: 1, metalness: 0, lightMap: LM.wall, lightMapIntensity: lmK * 0.72, envMapIntensity: 0.5 }),
     ceil: Std({ map: cT, roughness: 0.92, metalness: 0, lightMap: LM.ceil, lightMapIntensity: lmK }),
     line: Std({ color: 0xd9b11c, roughness: 0.45, metalness: 0, lightMap: LM.floor, lightMapIntensity: lmK, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }),
-    mat: Std({ color: 0x151617, roughness: 0.93, metalness: 0, normalMap: (typeof stippleNormalTex === 'function' ? stippleNormalTex() : null), lightMap: LM.floor, lightMapIntensity: lmK, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3 }),
+    mat: Std({ color: 0x1d1e20, roughness: 0.9, normalScale: new THREE.Vector2(0.35, 0.35), metalness: 0, normalMap: (typeof stippleNormalTex === 'function' ? stippleNormalTex() : null), lightMap: LM.floor, lightMapIntensity: lmK, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3 }),
     black: Std({ color: 0x1b1c1f, roughness: 0.46, metalness: 0.5, lightMap: LM.wall, lightMapIntensity: lmK * 0.5 }),               // powder-coated steel
     baffle: Std({ color: 0x4a4d52, roughness: 0.7, metalness: 0.2, lightMap: LM.wall, lightMapIntensity: lmK * 0.55 }),
     silver: Std({ color: 0xb4b8bc, roughness: 0.32, metalness: 0.75, lightMap: LM.wall, lightMapIntensity: lmK * 0.35, envMapIntensity: 1.4 }),
@@ -9861,11 +9861,12 @@ function bayShellMats() {
     trap: Std({ color: 0x3a3d40, roughness: 0.55, metalness: 0.8, lightMap: LM.wall, lightMapIntensity: lmK * 0.4 }),
     berm: Std({ color: 0x0c0c0d, roughness: 1, metalness: 0 })
   };
-  if (BAY.mats.mat.normalMap) { BAY.mats.mat.normalMap = BAY.mats.mat.normalMap.clone(); BAY.mats.mat.normalMap.repeat.set(1, 1); }
+  if (BAY.mats.mat.normalMap) { const nm = BAY.mats.mat.normalMap = BAY.mats.mat.normalMap.clone(); nm.wrapS = nm.wrapT = THREE.RepeatWrapping; nm.repeat.set(240, 64); nm.needsUpdate = true; }   // 3.15: a 4 cm pebble (it was stretched over the whole mat)
   const gc = bayCv(256, 512, (x) => {                                // booth glass: clear with a frosted band and a fine edge frost
     x.clearRect(0, 0, 256, 512); x.fillStyle = 'rgba(240,244,246,0.16)'; x.fillRect(0, 0, 256, 512);
-    x.fillStyle = 'rgba(236,240,242,0.78)'; x.fillRect(0, 300, 256, 120);
-    x.fillStyle = 'rgba(236,240,242,0.5)'; for (let i = 0; i < 14; i++) x.fillRect(0, 286 - i * 10, 256, 2);
+    const bg = x.createLinearGradient(0, 270, 0, 440);                // 3.15: a frosted band with soft edges (the striped fade read as blinds)
+    bg.addColorStop(0, 'rgba(236,240,242,0)'); bg.addColorStop(0.2, 'rgba(236,240,242,0.72)'); bg.addColorStop(0.8, 'rgba(236,240,242,0.72)'); bg.addColorStop(1, 'rgba(236,240,242,0)');
+    x.fillStyle = bg; x.fillRect(0, 270, 256, 170);
   });
   BAY.mats.glass = Std({ map: bayTex(gc, true, false), transparent: true, depthWrite: false, roughness: 0.12, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 1.2 });
   for (const m of Object.values(BAY.mats)) { m.userData.bay = true; if (typeof AWEAR !== 'undefined' && AWEAR.skip) AWEAR.skip.add(m); }
@@ -9936,7 +9937,7 @@ function* bayShell(room, own) {
   const Q = bayMerge(), BX = (sx, sy, sz) => new THREE.BoxGeometry(sx, sy, sz);
   // --- floor: yellow firing line, lane lines out to 100 m, the black rubber mat behind the line ---
   Q.add(M.line, BX(w - 0.02, 0.003, 0.1), 0, 0.0015, z0 - 0.05, 0, 0, 0, 'floor');
-  for (let i = 0; i <= BAYD.lanes; i++) { const x = (i - BAYD.lanes / 2) * BAYD.lane; if (Math.abs(x) > w / 2 - 0.2) continue; Q.add(M.line, BX(0.05, 0.003, 100), x, 0.0015, z0 - 50.1, 0, 0, 0, 'floor'); }
+  for (let i = 0; i <= BAYD.lanes; i++) { const x = (i - BAYD.lanes / 2) * BAYD.lane; if (Math.abs(x) > w / 2 - 0.2) continue; Q.add(M.line, BX(0.05, 0.003, 1.5), x, 0.0015, z0 - 0.85, 0, 0, 0, 'floor'); }   // 3.15: paint stops 1.5 m past the line (bare sealed concrete downrange)
   Q.add(M.mat, BX(w - 0.06, 0.012, BAYD.mat), 0, 0.006, z0 + BAYD.mat / 2, 0, 0, 0, 'floor');
   for (const sd of [-1, 1]) Q.add(M.black, BX(0.012, 0.1, d - 0.02), sd * (w / 2 - 0.006), 0.05, 0);   // rubber cove base along both walls
   // --- booths: dividers (black frame, ballistic lower panel, glass upper), counters, the header beam, lane numbers ---
@@ -10002,9 +10003,9 @@ function* bayShell(room, own) {
   for (let i = 0; i < 20; i++) {
     const s = BAYD.line + (i + 1) * 25; if (s > d - 3) break;
     for (const sd of [-1, 1]) {
-      const p = new THREE.PlaneGeometry(0.62, 0.31), U = p.attributes.uv;
+      const sc = Math.min(2.2, 1 + i * 0.08), p = new THREE.PlaneGeometry(0.62 * sc, 0.31 * sc), U = p.attributes.uv;   // 3.15: facing the firing line (flat on the wall they could not be read), bigger further out
       for (let k = 0; k < U.count; k++) U.setXY(k, ((i % 5) + U.getX(k)) / 5, 1 - (Math.floor(i / 5) + 1 - U.getY(k)) / 4);
-      Q.add(A.dist, p, sd * (w / 2 - 0.004), 1.6, d / 2 - s, 0, -sd * Math.PI / 2, 0, 'wall');
+      Q.add(A.dist, p, sd * (w / 2 - 0.36 * sc), 1.75, d / 2 - s, 0, 0, 0, 'wall');
     }
   }
   const tz = B.trapZ;
@@ -10020,7 +10021,7 @@ function* bayShell(room, own) {
  * round meets). Carriers sit at BAYT.start m from the firing line; bayTargetAt(room, lane, m) moves one (mesh and its
  * colliders). Styles: black / grey / white figure (BAYT.style). Moving parts are lit by the bay's light map at their
  * height (uv1), since the strips are the same all the way down. */
-const BAYT = { start: 7, min: 2, max: 500, W: 0.62, H: 1.75, top: 2.17, PX: 620, cx: 0, cy: 0.58,
+const BAYT = { start: 7, min: 2, max: 500, W: 0.62, H: 1.75, top: 2.17, drop: 0.45, PX: 620, cx: 0, cy: 0.58,
   rings: [[10, 0.055, 0.085], [9, 0.105, 0.16], [8, 0.155, 0.235], [7, 0.205, 0.31]], X: [0.028, 0.042], styles: ['black', 'grey', 'white'], style: 'black' };
 // The figure in metres (x right of centre, y down from the paper's top): head, neck, shoulders, arms by the sides, legs apart.
 function bayFigurePath(k, ox, oy) {
@@ -10028,7 +10029,7 @@ function bayFigurePath(k, ox, oy) {
   P.ellipse(X(0), Y(0.17), 0.085 * k, 0.108 * k, 0, 0, Math.PI * 2);
   P.moveTo(X(-0.05), Y(0.25));
   const side = [[0.05, 0.25], [0.055, 0.31], [0.17, 0.345], [0.215, 0.39], [0.235, 0.5], [0.235, 0.72], [0.245, 0.88], [0.25, 0.95], [0.225, 1.0],
-    [0.2, 1.02], [0.235, 1.3], [0.27, 1.55], [0.3, 1.68], [0.305, 1.72], [0.19, 1.72], [0.175, 1.6], [0.12, 1.35], [0.05, 1.12], [0.02, 1.06], [0, 1.05]];
+    [0.2, 1.02], [0.235, 1.3], [0.27, 1.55], [0.3, 1.68], [0.305, 1.72], [0.19, 1.72], [0.175, 1.6], [0.12, 1.35], [0.05, 1.01], [0.02, 0.95], [0, 0.94]];
   for (const [x, y] of side) P.lineTo(X(x), Y(y));
   for (let i = side.length - 2; i >= 0; i--) P.lineTo(X(-side[i][0]), Y(side[i][1]));
   P.closePath();
@@ -10037,14 +10038,17 @@ function bayFigurePath(k, ox, oy) {
 function bayPaperDraw(L) {
   const S = BAYT, x = L.cv.getContext('2d'), W = L.cv.width, H = L.cv.height, k = S.PX, st = L.style;
   const fig = st === 'black' ? '#141414' : st === 'grey' ? '#8e8f90' : '#f2f1ec', ink = st === 'white' ? '#1a1a1a' : '#f4f4f0';
-  x.fillStyle = '#ebe8df'; x.fillRect(0, 0, W, H);                    // paper (warm white), a fold and a faint grain
-  x.fillStyle = 'rgba(0,0,0,0.035)'; for (let i = 0; i < 900; i++) x.fillRect(Math.random() * W, Math.random() * H, 1, 1);
+  x.fillStyle = '#ebe8df'; x.fillRect(0, 0, W, H);                    // paper (warm white), a fold and a fibre grain (3.15: per pixel, seeded per lane)
+  { const im = x.getImageData(0, 0, W, H), D = im.data, R = mulberry32(0x9A9E + L.i * 977);
+    for (let j = 0; j < D.length; j += 4) { const n = (R() - 0.5) * 14 + ((j >> 2) % W > W - 3 || (j >> 2) % W < 2 ? -10 : 0); D[j] += n; D[j + 1] += n; D[j + 2] += n * 0.9; }
+    x.putImageData(im, 0, 0); }
   x.fillStyle = 'rgba(0,0,0,0.05)'; x.fillRect(0, H * 0.5, W, 1);
   const P = bayFigurePath(k, W / 2, 0); L.fig = P;
   x.fillStyle = fig; x.fill(P);
   if (st === 'white') { x.strokeStyle = '#1a1a1a'; x.lineWidth = 3; x.stroke(P); }
   const cy = S.cy * k, cx = W / 2;
   x.lineWidth = 3; x.strokeStyle = ink;
+  x.save(); x.clip(P);                                               // 3.15: rings printed on the figure only
   for (const [, rx, ry] of S.rings) { x.beginPath(); x.ellipse(cx, cy, rx * k, ry * k, 0, 0, Math.PI * 2); x.stroke(); }
   x.fillStyle = st === 'white' ? '#d7262b' : '#e3262b'; x.beginPath(); x.ellipse(cx, cy, S.rings[0][1] * k, S.rings[0][2] * k, 0, 0, Math.PI * 2); x.fill();
   x.strokeStyle = st === 'white' ? '#1a1a1a' : '#f4f4f0'; x.lineWidth = 2; x.beginPath(); x.ellipse(cx, cy, S.X[0] * k, S.X[1] * k, 0, 0, Math.PI * 2); x.stroke();
@@ -10054,24 +10058,28 @@ function bayPaperDraw(L) {
     const [n] = S.rings[i], [, rxo, ryo] = S.rings[i], [, rxi, ryi] = S.rings[i - 1], mx = (rxo + rxi) / 2 * k, my = (ryo + ryi) / 2 * k;
     x.fillText(String(n), cx, cy - my); x.fillText(String(n), cx, cy + my); x.fillText(String(n), cx - mx, cy); x.fillText(String(n), cx + mx, cy);
   }
+  x.restore();
   x.fillStyle = 'rgba(30,30,30,0.6)'; x.font = `500 ${Math.round(0.018 * k)}px Arial, sans-serif`; x.textAlign = 'left';
   x.fillText(`LANE ${L.i + 1}`, 10, H - 14);
   for (const h of L.holes) bayHoleDraw(L, h[0], h[1], h[2]);
   L.tex.needsUpdate = true;
 }
 function bayHoleDraw(L, px, py, r) {
-  const x = L.cv.getContext('2d');
-  x.fillStyle = 'rgba(80,70,58,0.35)'; x.beginPath(); x.arc(px, py, r * 1.9, 0, Math.PI * 2); x.fill();     // the grey lead wipe round it
-  x.fillStyle = '#0a0a0a'; x.beginPath(); x.arc(px, py, r, 0, Math.PI * 2); x.fill();
-  x.strokeStyle = 'rgba(255,255,255,0.35)'; x.lineWidth = 1;                                                // a torn paper lip
-  for (let i = 0; i < 6; i++) { const a = Math.random() * 6.28; x.beginPath(); x.moveTo(px + Math.cos(a) * r, py + Math.sin(a) * r); x.lineTo(px + Math.cos(a) * r * 1.6, py + Math.sin(a) * r * 1.6); x.stroke(); }
+  const x = L.cv.getContext('2d'), R = mulberry32(((px * 73) | 0) ^ ((py * 151) | 0) ^ 0x51ED);
+  x.fillStyle = 'rgba(70,70,72,0.4)'; x.beginPath(); x.arc(px, py, r * 1.3, 0, Math.PI * 2); x.fill();     // 3.15: the grey lead wipe, tight
+  x.fillStyle = '#100e0c'; x.beginPath();                                                                    // a ragged hole (the kraft shows dark through it)
+  for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2, rr = r * (0.82 + 0.3 * R()); if (k) x.lineTo(px + Math.cos(a) * rr, py + Math.sin(a) * rr); else x.moveTo(px + Math.cos(a) * rr, py + Math.sin(a) * rr); }
+  x.closePath(); x.fill();
+  x.strokeStyle = 'rgba(250,248,240,0.45)'; x.lineWidth = 0.8;                                               // a few torn fibres at the lip
+  for (let i = 0; i < 4; i++) { const a = R() * 6.28; x.beginPath(); x.moveTo(px + Math.cos(a) * r, py + Math.sin(a) * r); x.lineTo(px + Math.cos(a) * r * 1.35, py + Math.sin(a) * r * 1.35); x.stroke(); }
 }
-function bayScore(L, u, v) {                                          // u right of centre, v down from the top (m)
+function bayScore(L, u, v, hr = 0) {                                  // u right of centre, v down from the top (m); hr the hole's radius
   const S = BAYT, du = u - S.cx, dv = v - S.cy;
-  if (Math.hypot(du / S.X[0], dv / S.X[1]) <= 1) return { n: 10, x: true };
-  for (const [n, rx, ry] of S.rings) if (Math.hypot(du / rx, dv / ry) <= 1) return { n };
   const ctx = BAYT.probe || (BAYT.probe = document.createElement('canvas').getContext('2d'));
-  return { n: ctx.isPointInPath(L.fig, L.cv.width / 2 + u * S.PX, v * S.PX) ? 5 : 0 };
+  if (!ctx.isPointInPath(L.fig, L.cv.width / 2 + u * S.PX, v * S.PX)) return { n: 0 };   // 3.15: bare paper scores nothing (the 7 ring is wider than the neck)
+  if (Math.hypot(du / (S.X[0] + hr), dv / (S.X[1] + hr)) <= 1) return { n: 10, x: true };   // a hole touching a line scores the higher ring
+  for (const [n, rx, ry] of S.rings) if (Math.hypot(du / (rx + hr), dv / (ry + hr)) <= 1) return { n };
+  return { n: 5 };
 }
 // Light map uv1 for a moving part: the bay's wall light at each vertex's height (the strips are the same all the way down).
 function bayLmY(geo, y0) {
@@ -10086,7 +10094,7 @@ function bayBuild(room) {
   room.ownMat.push(kraft);
   const geoOf = (geo, y0) => { room.ownGeo.push(geo); return bayLmY(geo, y0); };
   L0.lanes.forEach((x, i) => {
-    const cg = new THREE.Group(); cg.name = 'carrier' + i; cg.userData.noWear = true; g.add(cg);
+    const cg = new THREE.Group(); cg.name = 'carrier' + i; cg.userData.noWear = true; cg.userData.noSnap = true; g.add(cg);   // 3.15: it moves: not in the hole-snap grid
     const add = (geo, mat, px, py, pz, rx = 0) => { const m = new THREE.Mesh(geoOf(geo.translate(0, 0, 0), py), mat); m.position.set(px, py, pz); m.rotation.x = rx; m.castShadow = true; m.receiveShadow = true; cg.add(m); return m; };
     const yR = BAYD.railY - 0.047;                                    // the rail's underside
     add(new THREE.BoxGeometry(0.2, 0.12, 0.34), M.black, 0, yR - 0.075, 0);          // trolley housing
@@ -10094,17 +10102,18 @@ function bayBuild(room) {
     for (const sz of [-1, 1]) for (const sx of [-1, 1]) add(new THREE.CylinderGeometry(0.022, 0.022, 0.018, 16).rotateZ(Math.PI / 2), M.black, sx * 0.045, yR - 0.006, sz * 0.12);   // wheels in the rail
     add(new THREE.BoxGeometry(0.16, 0.012, 0.012), M.silver, 0, yR - 0.03, 0.172);                          // status light bar
     add(new THREE.BoxGeometry(0.3, 0.012, 0.22), M.black, 0, yR - 0.14, -0.09, 0.62);                       // AR500 deflector plate, angled
-    for (const sx of [-1, 1]) add(new THREE.CylinderGeometry(0.008, 0.008, 0.12, 8), M.silver, sx * 0.07, yR - 0.195, 0.02);   // hanger rods
-    add(new THREE.BoxGeometry(S.W + 0.06, 0.03, 0.03), M.silver, 0, yR - 0.265, 0.02);                      // clamp bar
-    for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.05, 0.06, 0.022), M.black, sx * (S.W / 2 - 0.04), yR - 0.29, 0.034);   // clips
-    const top = yR - 0.28;
+    const DR = BAYT.drop;                                             // 3.15: rods long enough that the figure's feet are just off the floor
+    for (const sx of [-1, 1]) add(new THREE.CylinderGeometry(0.008, 0.008, 0.12 + DR, 8), M.silver, sx * 0.07, yR - 0.195 - DR / 2, 0.02);   // hanger rods
+    add(new THREE.BoxGeometry(S.W + 0.06, 0.03, 0.03), M.silver, 0, yR - 0.265 - DR, 0.02);                      // clamp bar
+    for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.05, 0.06, 0.022), M.black, sx * (S.W / 2 - 0.04), yR - 0.29 - DR, 0.034);   // clips
+    const top = yR - 0.28 - DR;
     add(new THREE.BoxGeometry(S.W + 0.02, S.H + 0.02, 0.008), kraft, 0, top - S.H / 2, 0.02);               // corrugated backer
     const cv = document.createElement('canvas'); cv.width = Math.round(S.W * S.PX); cv.height = Math.round(S.H * S.PX);
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.max(4, typeof maxAniso === 'number' ? maxAniso : 4);
     const pm = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, lightMap: LM.wall, lightMapIntensity: LM.k * 0.85, envMapIntensity: 0.3 });
     room.ownMat.push(pm); room.ownTex = room.ownTex || []; room.ownTex.push(tex);
     add(new THREE.PlaneGeometry(S.W, S.H), pm, 0, top - S.H / 2, 0.025);                                   // the paper
-    const L = { i, x, cg, cv, tex, holes: [], marks: [], style: S.style, dist: S.start, goal: S.start, v: 0, top, col: null, defl: null, hits: 0, pts: 0, best: 0, xs: 0, onFig: 0, shots: 0, last: null };
+    const L = { i, x, cg, cv, tex, holes: [], marks: [], style: S.style, dist: S.start, goal: S.start, v: 0, top, col: null, defl: null, hits: 0, pts: 0, best: 0, xs: 0, onFig: 0, shots: 0, last: null, gen: 0, missAt: 0, sweepAt: 0 };
     bayPaperDraw(L);
     st.lanes.push(L);
     bayTargetAt(room, i, S.start);
@@ -10135,6 +10144,7 @@ function bayActivate(room, box, walk) {
     L.col = box(BAYT.W / 2, BAYT.H / 2, 0.006, L.x, 0, 0, 0.5, 0, 'wood');
     const I = colliderInfo.get(L.col.handle); if (I) I.bay = { t: 'paper', i: L.i, room };
     L.defl = box(0.15, 0.06, 0.1, L.x, 0, 0, 0.5, 0, 'metal');
+    const I2 = colliderInfo.get(L.defl.handle); if (I2) I2.bay = { t: 'steel', i: L.i, room };
     bayTargetAt(room, L.i, L.dist);
   }
   BAY.live.add(room);
@@ -10142,22 +10152,24 @@ function bayActivate(room, box, walk) {
 function bayHit(info, P, N, dir) {
   const room = info.room, st = room && room.bay, L = st && st.lanes[info.bay.i];
   if (!L) { impactFx('wood', P, N, 'card'); return; }
+  if (info.bay.t === 'steel') { impactFx('metal', P, N); return; }  // 3.15: the carrier's AR500 deflector: sparks, no hole left in the air
   const u = rLX(room, P.x) - L.x, v = L.top - (P.y - room.origin.y), S = BAYT;
   // 3.14: the hole, the dust and the score come when the round gets there (its time of flight), with its speed and energy
-  const tof = BAL.live ? BAL.tof : 0, vi = BAL.live ? BAL.vEnd : 0, J = BAL.live && BAL.m ? 0.5 * BAL.m / 1000 * vi * vi : 0;
-  const scores = st.shotAt !== loop.run.shots; if (scores) st.shotAt = loop.run.shots;   // the first sheet a round meets scores (it goes on through)
+  const tof = BAL.live ? (BAL.tHit ?? BAL.tof) : 0, vi = BAL.live ? (BAL.vHit || BAL.vEnd) : 0, J = BAL.live && BAL.m ? 0.5 * BAL.m / 1000 * vi * vi : 0;
+  const sid = BAY.cur, scores = sid > 0 && st.shotAt !== sid; if (scores) st.shotAt = sid;   // 3.15: your own rounds only, the first sheet one meets
+  const hr = 0.0045 * (PEN.live && PEN.holeS ? PEN.holeS : 1), gen = L.gen;           // 3.15: hole size by calibre; a RESET meanwhile drops it
   const Pc = P.clone(), Nc = N.clone();
   const land = () => {
-    if (!room.bay) return;
+    if (!room.bay || !room.active || L.gen !== gen) return;
     if (Math.abs(u) <= S.W / 2 && v >= 0 && v <= S.H) {
-      const sc = bayScore(L, u, v), r = Math.max(2, 0.0045 * S.PX);
+      const sc = bayScore(L, u, v, hr), r = Math.max(1.5, hr * S.PX);
       const px = L.cv.width / 2 + u * S.PX, py = v * S.PX;
       L.holes.push([px, py, r]); if (L.holes.length > 400) L.holes.shift();
       bayHoleDraw(L, px, py, r); L.tex.needsUpdate = true;
       if (scores) {
         L.hits++; L.pts += sc.n; L.best = Math.max(L.best, sc.n); if (sc.x) L.xs++;
         if (sc.n > 0) { L.onFig++; L.marks.push([u, v]); if (L.marks.length > 200) L.marks.shift(); }
-        L.last = { n: sc.n, x: !!sc.x, d: L.dist, t: performance.now(), tof, v: vi, J };
+        L.last = { n: sc.n, x: !!sc.x, d: L.dist, t: performance.now(), tof, v: vi, J }; L.missAt = 0;
         bayTvDraw(L);
       }
     }
@@ -10169,13 +10181,19 @@ function bayTick(dt) {
   const shots = loop.run.shots, ds = shots - (BAY.shots ?? shots); BAY.shots = shots;
   for (const room of BAY.live) {
     if (!room.active) { BAY.live.delete(room); continue; }
-    if (!BAY.env && room.visible) bayEnv(room);
+    if (!BAY.env && room.visible && stream.current === room) bayEnv(room);   // 3.15: captured once you walk in (not mid-look through the window)
+    if (BAY.envRoom !== stream.current) { BAY.envRoom = stream.current; bayBrassEnv(); }
     const st = room.bay; if (!st) continue;
     if (ds > 0) {                                                     // shots fired from a booth count for its lane
       camera.getWorldPosition(_bcV); const lx = rLX(room, _bcV.x), lz = rLZ(room, _bcV.z), z0 = room.layout.bay.line;
-      if (lz > z0 - 0.4 && lz < z0 + 3) { let bl = null, bd = BAYD.lane / 2 + 0.05; for (const L of st.lanes) { const d = Math.abs(L.x - lx); if (d < bd) { bd = d; bl = L; } } if (bl) { bl.shots += ds; bayTvDraw(bl); } }
+      if (lz > z0 - 0.4 && lz < z0 + 3) { let bl = null, bd = BAYD.lane / 2 + 0.05; for (const L of st.lanes) { const d = Math.abs(L.x - lx); if (d < bd) { bd = d; bl = L; } } if (bl) { bl.shots += ds; bl.missAt = performance.now() + 1300; bayTvDraw(bl); } }   // 3.15: no hit within its flight = MISS
     }
-    for (const L of st.lanes) bayLaneTick(room, L, Math.min(dt || 0, 0.1));
+    const tn = performance.now();
+    for (const L of st.lanes) {
+      bayLaneTick(room, L, Math.min(dt || 0, 0.1));
+      if (L.missAt && tn > L.missAt) { L.missAt = 0; L.last = { n: 0, x: false, miss: true, d: L.dist, t: tn }; bayTvDraw(L); }
+      if (L.sweepAt && tn > L.sweepAt) { L.sweepAt = 0; bayBrassSweep(room, L, true); }   // the string's last cases settle after the RESET
+    }
     bayTips(room);
     if ((BAY.drawT = (BAY.drawT || 0) + (dt || 0)) > 0.25) { BAY.drawT = 0; for (const L of st.lanes) { bayPanelDraw(L); bayTvDraw(L); } }
   }
@@ -10188,22 +10206,23 @@ function bayTick(dt) {
  * headset: a fingertip or thumb tip pushing the cap (tipCross). The TV redraws only when its numbers change (<= 4 Hz). */
 const BAYC = { stops: [3, 5, 7, 10, 15, 20, 25, 35, 50, 75, 100, 150, 200, 250, 300, 400, 500], home: 3, acc: 3, vNear: 4.5, vFar: 16,
   btns: [['send', 'SEND', '#3fbf6a', 0], ['ret', 'RETURN', '#e3a23a', 1], ['reset', 'RESET', '#e8eaec', 2], ['type', 'TARGET', '#4aa3ff', 3]], r: 0.017 };
-const _bcV = new THREE.Vector3(), _bcW = new THREE.Vector3(), _bcD = new THREE.Vector3();
+const _bcV = new THREE.Vector3(), _bcW = new THREE.Vector3(), _bcD = new THREE.Vector3(), _bcN = new THREE.Vector3();
 function bayPanelBuild(room, L) {
   const M = bayShellMats(), LM = bayLightMaps(), B = room.layout.bay, z0 = B.line;
-  const dx = Math.min(L.x + BAYD.lane / 2, room.w / 2 - 0.12) - 0.05;     // the right-hand divider's face, toward the lane
-  const pg = new THREE.Group(); pg.position.set(dx, 1.3, z0 + 0.42); pg.rotation.y = -Math.PI / 2; room.group.add(pg); pg.userData.noWear = true;
+  const dx = Math.min(L.x + BAYD.lane / 2, room.w / 2 - 0.12) - 0.0195;   // 3.15: flat on the right-hand divider (its 35 mm panel / frame face)
+  const pg = new THREE.Group(); pg.position.set(dx, 1.24, z0 + 0.42);                                   // its foot on the divider's mid rail
+  pg.rotation.y = -Math.PI / 2; room.group.add(pg); pg.userData.noWear = true;
   const add = (geo, mat, x, y, z, rx = 0) => { room.ownGeo.push(geo); const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; m.receiveShadow = true; pg.add(m); return m; };
   bayLmY(add(new THREE.BoxGeometry(0.17, 0.27, 0.03), M.black, 0, 0, 0.015).geometry, 1.3);        // the housing (front face at z 0.03)
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 404;
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
   const fm = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }); room.ownMat.push(fm); room.ownTex = room.ownTex || []; room.ownTex.push(tex);
   add(new THREE.PlaneGeometry(0.16, 0.26), fm, 0, 0, 0.0305);
   L.panel = { pg, cv, tex, btns: [], drawn: '' };
   BAYC.btns.forEach(([id, , col], k) => {
     const bx = k % 2 ? 0.038 : -0.038, by = k < 2 ? 0.0 : -0.07;
     add(new THREE.CylinderGeometry(0.023, 0.023, 0.008, 28).rotateX(Math.PI / 2), M.silver, bx, by, 0.034);   // stainless bezel
-    const capM = new THREE.MeshStandardMaterial({ color: new THREE.Color(col).multiplyScalar(0.55), emissive: new THREE.Color(col), emissiveIntensity: 0.35, roughness: 0.35 });
+    const capM = new THREE.MeshStandardMaterial({ color: new THREE.Color(col).multiplyScalar(0.55), emissive: new THREE.Color(col), emissiveIntensity: 0.14, roughness: 0.3, metalness: 0.05 });
     room.ownMat.push(capM);
     const cap = add(new THREE.CylinderGeometry(0.017, 0.017, 0.012, 28).rotateX(Math.PI / 2), capM, bx, by, 0.042);
     L.panel.btns.push({ id, cap, capM, z0: 0.042, push: 0, k });
@@ -10219,20 +10238,21 @@ function bayPanelDraw(L) {
   x.fillStyle = '#06110c'; x.fillRect(18, 18, W - 36, 96); x.strokeStyle = '#3a3d42'; x.lineWidth = 3; x.strokeRect(18, 18, W - 36, 96);
   x.fillStyle = '#8df0b4'; x.font = `700 46px ui-monospace, Menlo, Consolas, monospace`; x.textAlign = 'center'; x.textBaseline = 'middle';
   x.fillText(`${L.dist < 99.95 ? L.dist.toFixed(1) : Math.round(L.dist)} m`, W / 2, 58);
-  x.font = `600 17px ${f}`; x.fillStyle = moving ? '#e3a23a' : '#5fae80'; x.fillText(moving ? (L.goal > L.dist ? 'SENDING' : 'RETURNING') : `LANE ${L.i + 1} · ${L.style.toUpperCase()}`, W / 2, 96);
-  x.fillStyle = '#c9ccd0'; x.font = `700 17px ${f}`;
+  x.font = `600 21px ${f}`; x.fillStyle = moving ? '#e3a23a' : '#5fae80'; x.fillText(moving ? (L.goal > L.dist ? 'SENDING' : 'RETURNING') : `LANE ${L.i + 1} · ${L.style.toUpperCase()}`, W / 2, 96);
+  x.fillStyle = '#c9ccd0'; x.font = `700 20px ${f}`;   // 3.15: was 17 px (unreadable on screens)
   BAYC.btns.forEach(([, label], k) => { const cx = W / 2 + (k % 2 ? 1 : -1) * 0.038 / 0.16 * W, cy = H / 2 + ((k < 2 ? 0.0 : 0.07) + 0.034) / 0.26 * H; x.fillText(label, cx, cy); });
   P.tex.needsUpdate = true;
 }
 // The overhead TV: a 24 in monitor under the header beam over each lane, tilted toward the shooter.
 function bayTvBuild(room, L) {
   const M = bayShellMats(), z0 = room.layout.bay.line;
-  const tg = new THREE.Group(); tg.position.set(L.x, 2.09, z0 + 0.03); tg.rotation.x = -0.32; room.group.add(tg); tg.userData.noWear = true;
+  const tg = new THREE.Group(); tg.position.set(L.x, 2.02, z0 + 0.03); tg.rotation.x = 0.45; room.group.add(tg);   // 3.15: tilted down toward the eye (it faced the ceiling)
+  tg.userData.noWear = true;
   const add = (geo, mat, x, y, z) => { room.ownGeo.push(geo); const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); tg.add(m); return m; };
   add(new THREE.BoxGeometry(0.56, 0.335, 0.035), M.black, 0, 0, 0);
   add(new THREE.BoxGeometry(0.03, 0.14, 0.03), M.black, 0, 0.2, -0.02);                              // the mount up to the beam
-  const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360;
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 576;   // 3.15: drawn at 1.6x (sharp in the headset), no mipmaps (seen close, redrawn often)
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
   const sm = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }); room.ownMat.push(sm); room.ownTex = room.ownTex || []; room.ownTex.push(tex);
   add(new THREE.PlaneGeometry(0.536, 0.302), sm, 0, 0.004, 0.0181);
   L.tv = { tg, cv, tex, drawn: '', at: 0 };
@@ -10248,21 +10268,21 @@ function bayTvDraw(L) {
   const acc = L.shots ? Math.round(100 * Math.min(1, L.onFig / L.shots)) : null, grp = bayGroup(L), last = L.last;
   const sig = `${L.dist.toFixed(1)}|${L.pts}|${L.hits}|${L.shots}|${L.xs}|${last ? last.t : 0}|${L.style}`;
   if (sig === T.drawn) return; T.drawn = sig;
-  const x = T.cv.getContext('2d'), W = 640, H = 360, f = 'Archivo, "Helvetica Neue", Arial, sans-serif', mono = 'ui-monospace, Menlo, Consolas, monospace';
+  const x = T.cv.getContext('2d'), W = 640, H = 360, f0 = x.setTransform(1.6, 0, 0, 1.6, 0, 0), f = 'Archivo, "Helvetica Neue", Arial, sans-serif', mono = 'ui-monospace, Menlo, Consolas, monospace';
   const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0d0f12'); g.addColorStop(1, '#07080a'); x.fillStyle = g; x.fillRect(0, 0, W, H);
   x.fillStyle = '#e8eaec'; x.fillRect(0, 0, W, 46);
   x.fillStyle = '#0b0c0e'; x.font = `800 26px ${f}`; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(`LANE ${L.i + 1}`, 18, 24);
   x.textAlign = 'right'; x.font = `700 22px ${mono}`; x.fillText(`${L.dist < 99.95 ? L.dist.toFixed(1) : Math.round(L.dist)} m`, W - 18, 24);
-  x.textAlign = 'center'; x.fillStyle = '#d9b11c'; x.font = `600 15px ${f}`; x.fillText('LAST SHOT', 112, 72);
-  const lv = last ? (last.x ? 'X' : last.n ? String(last.n) : 'MISS') : '–';
+  x.textAlign = 'center'; x.fillStyle = '#d9b11c'; x.font = `600 18px ${f}`; x.fillText('LAST SHOT', 112, 72);
+  const lv = last ? (last.x ? 'X' : last.n ? String(last.n) : last.miss ? 'MISS' : '0') : '–';
   x.fillStyle = last && (last.x || last.n >= 10) ? '#ff3b3f' : '#f4f6f8'; x.font = `800 ${lv.length > 2 ? 52 : 96}px ${f}`; x.fillText(lv, 112, 136);
-  if (last && last.v) { x.fillStyle = '#8b9096'; x.font = `600 15px ${mono}`; x.fillText(`${last.tof.toFixed(2)} s · ${Math.round(last.v)} m/s`, 112, 204); x.fillText(`${Math.round(last.J)} J at the target`, 112, 226); }   // 3.14: time of flight, impact speed and energy
-  const row = (lab, val, y) => { x.textAlign = 'left'; x.fillStyle = '#8b9096'; x.font = `600 16px ${f}`; x.fillText(lab, 236, y); x.textAlign = 'right'; x.fillStyle = '#f4f6f8'; x.font = `700 26px ${mono}`; x.fillText(val, 452, y); };
+  if (last && last.v) { x.fillStyle = '#8b9096'; x.font = `600 18px ${mono}`; x.fillText(`${last.tof.toFixed(2)} s · ${Math.round(last.v)} m/s`, 112, 204); x.fillText(`${Math.round(last.J)} J at the target`, 112, 226); }   // 3.14: time of flight, impact speed and energy
+  const row = (lab, val, y) => { x.textAlign = 'left'; x.fillStyle = '#8b9096'; x.font = `600 19px ${f}`; x.fillText(lab, 236, y); x.textAlign = 'right'; x.fillStyle = '#f4f6f8'; x.font = `700 26px ${mono}`; x.fillText(val, 452, y); };
   row('POINTS', String(L.pts), 84); row('HITS', `${L.onFig}/${L.shots}`, 122); row('ACCURACY', acc === null ? '–' : acc + ' %', 160);
   row('X COUNT', String(L.xs), 198); row('GROUP (5)', grp === null ? '–' : grp + ' cm', 236);
   x.fillStyle = '#2a2d32'; x.fillRect(18, 262, W - 36, 2);
-  x.textAlign = 'left'; x.fillStyle = '#8b9096'; x.font = `600 15px ${f}`; x.fillText(`TARGET  ${L.style.toUpperCase()} SILHOUETTE`, 18, 290);
-  x.fillText('SEND · RETURN · RESET · TARGET  on the panel to your right', 18, 322);
+  x.textAlign = 'left'; x.fillStyle = '#8b9096'; x.font = `600 18px ${f}`; x.fillText(`TARGET  ${L.style.toUpperCase()} SILHOUETTE`, 18, 290);
+  x.fillText('Controls: panel on your right', 18, 322);
   // the target in miniature with the hits on it
   const ox = 548, oy = 62, s = 150 / BAYT.H;
   x.save(); x.translate(ox - BAYT.W / 2 * s, oy); x.fillStyle = '#ebe8df'; x.fillRect(0, 0, BAYT.W * s, BAYT.H * s);
@@ -10274,19 +10294,20 @@ function bayTvDraw(L) {
 }
 // 3.14 SWEPT BRASS: RESET sweeps that booth's spent cases (its lane width, from 1.5 m past the line back to the near wall)
 // off the floor, with a broom's scrape. Cases on the counter stay; they were counted into the bin when fired.
-function bayBrassSweep(room, L) {
+function bayBrassSweep(room, L, quiet) {
   const m = roomMem(room), A = m && m.brass; if (!A || !A.length) return 0;
-  const z0 = room.layout.bay.line, half = BAYD.lane / 2 + 0.05;
+  const z0 = room.layout.bay.line, half = BAYD.lane / 2;
   let n = 0;
   for (let i = A.length - 1; i >= 0; i--) { const e = A[i]; if (Math.abs(e[0] - L.x) < half && e[2] > z0 - 1.5 && e[1] < 0.3) { n += e[8]; A.splice(i, 1); } }
   if (n) {
     BRASS.dirty.add(room);
-    try { const t = audio.ctx.currentTime; for (let k = 0; k < 3; k++) nBurst(t + k * 0.28, 0.24, 'bandpass', 2600 + k * 300, 0.8, 0.05, 0.2, 0.3); } catch (e) { /* no audio yet */ }
+    if (!quiet) try { const t = audio.ctx.currentTime; for (let k = 0; k < 3; k++) nBurst(t + k * 0.28, 0.24, 'bandpass', 2600 + k * 300, 0.8, 0.05, 0.2, 0.3); } catch (e) { /* no audio yet */ }
   }
   return n;
 }
 function bayLaneReset(L, style) {
   if (style) L.style = style;
+  L.gen++; L.missAt = 0;                                             // 3.15: rounds still flying land nowhere
   L.holes.length = 0; L.marks.length = 0; L.hits = L.pts = L.best = L.xs = L.onFig = L.shots = 0; L.last = null;
   bayPaperDraw(L);
 }
@@ -10295,7 +10316,7 @@ function bayButton(room, L, id) {
   try { btnSfx('term', B ? B.cap.getWorldPosition(_bcW) : null); } catch (e) { /* no audio yet */ }
   if (id === 'send') { const from = Math.max(L.goal, L.dist); L.goal = BAYC.stops.find((s) => s > from + 0.05) || BAYT.max; }
   else if (id === 'ret') L.goal = BAYC.home;
-  else if (id === 'reset') { bayLaneReset(L); bayBrassSweep(room, L); }   // 3.14: fresh sheet and the lane's brass swept
+  else if (id === 'reset') { bayLaneReset(L); bayBrassSweep(room, L); L.sweepAt = performance.now() + (CONFIG.brass.settle + 0.5) * 1000; }   // 3.14: fresh sheet and the lane's brass swept (3.15: again once the last cases settle)
   else if (id === 'type') { const S = BAYT.styles; bayLaneReset(L, S[(S.indexOf(L.style) + 1) % S.length]); }
   bayPanelDraw(L); bayTvDraw(L);
 }
@@ -10304,9 +10325,10 @@ function bayDeskPress() {
   if (renderer.xr.isPresenting || !BAY.live.size) return false;
   camera.getWorldPosition(_bcV); camera.getWorldDirection(_bcD);
   let best = null, bd = Infinity;
-  for (const room of BAY.live) for (const L of room.bay.lanes) if (L.panel) for (const b of L.panel.btns) {
+  for (const room of BAY.live) if (room.active && room.bay) for (const L of room.bay.lanes) if (L.panel) for (const b of L.panel.btns) {
     b.cap.getWorldPosition(_bcW); const d = _bcW.distanceTo(_bcV); if (d > 1.7) continue;
     _bcW.sub(_bcV); const along = _bcW.dot(_bcD); if (along <= 0) continue;
+    _bcN.set(0, 0, 1).transformDirection(b.cap.matrixWorld); if (_bcW.dot(_bcN) >= 0) continue;   // 3.15: only from in front of the panel
     const off = Math.sqrt(Math.max(0, _bcW.lengthSq() - along * along)); if (off < 0.03 && off < bd) { bd = off; best = [room, L, b.id]; }
   }
   if (!best) return false;
@@ -10318,9 +10340,11 @@ function bayTips(room) {
   if (!renderer.xr.isPresenting || typeof vrHands === 'undefined') return;
   const C = CONFIG.vrInput;
   for (const vh of vrHands) {
-    const T = vrTips(vh), m = T ? tipMask(vh, T, null) : 0; if (!m) continue;
+    const T = vrTips(vh), m = T ? tipMask(vh, T, null) : 0;
     for (const L of room.bay.lanes) if (L.panel) for (const b of L.panel.btns) {
-      b.cap.getWorldPosition(_bcW); if (_bcW.distanceToSquared(T.i) > 0.04 && _bcW.distanceToSquared(T.t) > 0.04) continue;
+      const s0 = b.tip && b.tip.get(vh);
+      if (!m) { if (s0) s0[0].armed = s0[1].armed = false; continue; }   // 3.15: no stale arming (a press only after a fresh approach)
+      b.cap.getWorldPosition(_bcW); if (_bcW.distanceToSquared(T.i) > 0.04 && _bcW.distanceToSquared(T.t) > 0.04) { if (s0) s0[0].armed = s0[1].armed = false; continue; }
       const st = b.tip || (b.tip = new Map()); let s = st.get(vh); if (!s) st.set(vh, s = tipStates());
       for (let k = 0; k < 2; k++) {
         if (!(m & (1 << k))) { s[k].armed = false; continue; }
@@ -10332,18 +10356,24 @@ function bayTips(room) {
 }
 function bayLaneTick(room, L, dt) {
   const gap = L.goal - L.dist, dir = Math.sign(gap);
-  if (Math.abs(gap) > 0.005) {
-    const vmax = clamp(BAYC.vNear + 0.12 * Math.abs(gap), BAYC.vNear, BAYC.vFar);
-    const vStop = Math.sqrt(2 * BAYC.acc * Math.abs(gap));             // ease into the stop
-    L.v = Math.min(Math.abs(L.v || 0) + BAYC.acc * dt, vmax, vStop);
-    const step = Math.min(Math.abs(gap), L.v * dt);
-    bayTargetAt(room, L.i, L.dist + dir * step);
-    if (Math.abs(L.goal - L.dist) <= 0.005) { L.v = 0; bayTargetAt(room, L.i, L.goal); }
+  if (Math.abs(gap) > 0.005 || Math.abs(L.v || 0) > 0.01) {
+    L.v = L.v || 0;
+    if (L.v * dir < 0) {                                               // 3.15: going the other way: brake to a stop first (signed speed)
+      const nv = L.v - Math.sign(L.v) * 2 * BAYC.acc * dt; L.v = Math.sign(nv) === Math.sign(L.v) ? nv : 0;
+    } else {
+      const vmax = clamp(BAYC.vNear + 0.12 * Math.abs(gap), BAYC.vNear, BAYC.vFar);
+      const vStop = Math.sqrt(2 * BAYC.acc * Math.abs(gap));           // ease into the stop
+      L.v = dir * Math.min(Math.abs(L.v) + BAYC.acc * dt, vmax, vStop);
+    }
+    let nd = L.dist + L.v * dt;
+    if (L.v * dir > 0 && (L.goal - nd) * dir < 0) nd = L.goal;        // never past the stop
+    bayTargetAt(room, L.i, nd);
+    if (Math.abs(L.goal - L.dist) <= 0.005 && L.v * dir >= 0) { L.v = 0; bayTargetAt(room, L.i, L.goal); }
   } else L.v = 0;
   if (L.panel) for (const b of L.panel.btns) if (b.push > 0) {           // the cap goes in 4 mm and its light flares
     b.push = Math.max(0, b.push - dt / 0.18);
     b.cap.position.z = b.z0 - 0.004 * Math.sin(Math.min(1, b.push) * Math.PI / 2); b.cap.updateMatrix(); b.cap.updateMatrixWorld(true);
-    b.capM.emissiveIntensity = 0.35 + 1.6 * b.push;
+    b.capM.emissiveIntensity = 0.14 + 1.8 * b.push;
   }
 }
 // The bay's own reflections: one cube capture from 30 m down the bay (LED strips, walls, floor), filtered once, set on the
@@ -10366,14 +10396,16 @@ function bayFarTick() {
   const on = BAY.live.size > 0;
   if (on === BAY.far) return;
   BAY.far = on;
-  camera.far = on ? BAYD.far : 60; camera.updateProjectionMatrix();
-  CONFIG.weapons.rayRange = on ? BAYD.far : 60;
+  if (on) { BAY.far0 = camera.far; BAY.ray0 = CONFIG.weapons.rayRange; }
+  camera.far = on ? BAYD.far : (BAY.far0 || 60); camera.updateProjectionMatrix();
+  CONFIG.weapons.rayRange = on ? BAYD.far : (BAY.ray0 || 60);
+  if (typeof SCOPE !== 'undefined' && SCOPE.cam) { SCOPE.cam.far = on ? BAYD.far : 140; SCOPE.cam.updateProjectionMatrix(); }   // 3.15: scope pictures see the far targets
   bayBrassEnv();
 }
 // 3.14: spent brass reflects the bay (its own capture) while you are on the range: on the black mat it read as black holes.
 function bayBrassEnv() {
   if (typeof WM === 'undefined' || !WM.brass) return;
-  const tex = BAY.far && BAY.env && BAY.env.texture ? BAY.env.texture : null;
+  const cur = typeof stream !== 'undefined' && stream.current, tex = BAY.far && BAY.env && BAY.env.texture && cur && cur.layout && cur.layout.bay ? BAY.env.texture : null;   // 3.15: only while you stand in the bay
   if (WM.brass.envMap !== tex) { WM.brass.envMap = tex; WM.brass.needsUpdate = true; }
 }
 // Runs inside the time-sliced room builder: one candidate per slice, never all in one frame.
@@ -11650,6 +11682,9 @@ function unloadRoom(room) {
   for (const geo of room.ownGeo) DISPOSE_Q.push(geo);       // kit geometry is shared and is NOT disposed
   for (const m of room.ownMat) DISPOSE_Q.push(m);
   room.ownGeo.length = 0; room.ownMat.length = 0;
+  if (room.ownTex) { for (const t of room.ownTex) DISPOSE_Q.push(t); room.ownTex.length = 0; }   // 3.15: the range's canvases (paper, TVs, panels, window decal)
+  if (room.bay) room.bay = null;
+  if (typeof BAY !== 'undefined' && BAY.live.delete(room)) bayFarTick();   // 3.15: far plane / ray range back at once
   room.active = false; room.hsg = null;   // HOLE SNAP: its grid goes with it
   if (stream.rooms.get(room.slot) === room) stream.rooms.delete(room.slot);
   if (flicker.fixture && flicker.fixture.room === room) flicker.fixture = null;
@@ -15009,7 +15044,7 @@ const NET_WHY = {
 // C3a VERSION: both sides must run the same protocol (bump NET_PROTO on any change to the messages or the room generator).
 // The joiner sends it in its connection metadata and 'hi', the host in 'hi' and the lobby's 'info'; a different or missing
 // one ends the link on both sides with this message, and that code is never dialled again (NET.verBad) on this page.
-const NET_PROTO = 9;                                               // 3.06: gun build keys are strings, the versus seed is small
+const NET_PROTO = 10;                                               // 3.06: gun build keys are strings, the versus seed is small
 const NET_BUILD = (() => { try { const m = /(\d+\.\d+)/.exec((document.getElementById('verTag') || {}).textContent || ''); return m ? m[1] : '?'; } catch (e) { return '?'; } })();
 NET_WHY.version = () => `the other player runs a different version (${NET_BUILD} vs ${NET.verOther || 'an older one'}): both reload the page`;
 NET.verBad = new Set(); NET.verOther = ''; NET.hiOk = false; NET.verSaidAt = -1e9;
@@ -26320,12 +26355,14 @@ function fireGun(g, now) {
   if (TRC_SIM) trcArm(g, g.type, false);   // step 121: every Nth rifle round a tracer
   const trcW = TRC_SIM && TRC.arm === 1;                           // 2.64: the other side draws it too
   netShot(g, _fo, _fd, trcW);              // multiplayer: the other side hears and sees it (NETGUARD: sent before the hits it carries)
+  BAY.cur = loop.shotId + 1;                                      // 3.15: range targets score only your own trigger's rounds (one id a shot)
   for (let i = 0; i < d.pellets; i++) {
     const a = Math.random() * Math.PI * 2, r = d.spread * Math.sqrt(Math.random());
     _fd2.copy(_fd).addScaledVector(_fx, Math.cos(a) * r).addScaledVector(_fy, Math.sin(a) * r).normalize();
     SELF.mask = SELF.mask0; traceBullet(_fo, _fd2, d, g.type);     // step 6: follows the round through soft cover
   }
   SELF.arm = false;
+  BAY.cur = 0;
   enemiesHear(_fo);                        // step 7: everyone in this room and the next knows
   loopShotFired();                         // step 9: accuracy
   bodyCamFxShot();                         // step 23.5: the body cam sees your muzzle flash
@@ -36861,7 +36898,7 @@ function traceBullet0(origin, dir, d, type, opts = null) {
     _rapRay.dir = { x: dir.x, y: dir.y, z: dir.z };
     const hit = world.castRayAndGetNormal(_rapRay, cl, true, undefined, fromEnemy ? ENEMY_RAY_GROUPS : RAY_GROUPS);   // APARTMENT DESTRUCTION: breakables only rounds see
     const toi = hit ? (hit.timeOfImpact !== undefined ? hit.timeOfImpact : hit.toi) : cl;
-    if (BAL.live) { E = _tbE = E * Math.pow(BAL.ef, toi / Math.max(cl, 1e-6)); }   // TRAJECTORY: drag over the way to here (E ~ v^2)
+    if (BAL.live) { E = _tbE = E * Math.pow(BAL.ef, toi / Math.max(cl, 1e-6)); BAL.tHit = BAL.tof - BAL.tp * (1 - toi / Math.max(cl, 1e-6)); BAL.vHit = Math.sqrt(Math.max(0, BAL.vk * E)); }   // TRAJECTORY: drag over the way to here (E ~ v^2); 3.15: time and speed at the hit
     if (SHD.list.length) { const sr = shdPass(dir, toi, E, d, type, fromEnemy, range); if (sr !== null) { if (sr < 0) return false; if (sr === 0) return true; E = _tbE; range = sr; continue; } }   // BALLISTIC SHIELD: carried or loose, yours or his
     if (OG && OG.on) {                                           // OFFICE GLASS BREAKS: a pane before anything else?
       const gr = ogRay(_tbo, dir, toi);
@@ -37084,7 +37121,7 @@ function penHit(hit, toi, P, N, dir, d, E) {
   }
   const ex = PEN.ex, en = PEN.en;
   if (!inside || th > 0.01) {                                      // the way out: a torn hole, the bits, the crack
-    if (info && !info.sbox && info.aptPane === undefined) {       // (a shelf box woke / a pane shattered on the way in: no hole left hanging in the air)
+    if (info && !info.sbox && !info.bay && info.aptPane === undefined) {   // 3.15: and not a range target (it moves)       // (a shelf box woke / a pane shattered on the way in: no hole left hanging in the air)
       const r = penExitRoom(info.room, ex, dir), xk = penX(kind);
       if (WEAPON.decalMat[xk]) addRoomHole(r, xk, ex, en, true, undefined, penXS());
       if (TRICKLE.on) trickleAdd(r, kind, ex, en);
@@ -59614,7 +59651,7 @@ async function tpreVrFits() {                                        // headset:
 }
 function startGame(mode) {
   if (gameStarted) return;
-  if (ENEMY.rangeLean) setTimeout(() => { try { enemyKitNeed(); } catch (e) { /* later */ } }, 6000);   // 3.13: the soldier model (your clothes, emote body, the other player) in the background once you are in
+  if (ENEMY.rangeLean && !LITE.xbox && !LOWMEM) setTimeout(() => { try { enemyKitNeed(); } catch (e) { /* later */ } }, 6000);   // 3.13: the soldier model (your clothes, emote body, the other player) in the background once you are in
   if (window.CQC_LEGAL && !window.CQC_LEGAL.ok()) { window.CQC_LEGAL.show(); return; }   // 2.26: the legal acknowledgement first
   try { const mp = window.CQC_MP ? window.CQC_MP() : null, want = window.CQC_MAP ? window.CQC_MAP() : 'loop';   // 3.06 MAPS: the title's map (a joiner plays the host's: it comes in 'hi')
     if (!(mp && (mp.sel === 'join' || mp.sel === 'quick' || mp.mode === 'vs'))) mapSet(want); } catch (e) { console.warn('map', e); }
@@ -62326,7 +62363,7 @@ function scopeTick(dt) {
   g.model.updateMatrixWorld(true);
   SCOPE.cam.position.copy(S.ob).applyMatrix4(g.model.matrixWorld);
   g.model.getWorldQuaternion(SCOPE.cam.quaternion);
-  SCOPE.cam.fov = S.afov / S.mag; SCOPE.cam.updateProjectionMatrix();
+  SCOPE.cam.fov = S.afov / S.mag; SCOPE.cam.far = Math.max(140, camera.far); SCOPE.cam.updateProjectionMatrix();   // 3.15: the range's far targets
   SCOPE.cam.updateMatrixWorld(true);
   const prevRT = renderer.getRenderTarget(), xrOn = renderer.xr.enabled;
   lens.visible = false;
