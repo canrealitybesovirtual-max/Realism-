@@ -41295,7 +41295,7 @@ const NMOUNT = { on: !/[?&]netmount=off\b/.test(QS), p: new THREE.Vector3(), d: 
 function netMountGrip(e, tgt, out) {
   const N = NMOUNT, B = e.B, D = e.gun.disp;
   B.upperArmR.updateWorldMatrix(true, false); N.p.setFromMatrixPosition(B.upperArmR.matrixWorld);
-  B.chest.worldToLocal(N.p); N.p.set(0.13, N.p.y - 0.03, -(NCLR.front + 0.01)); B.chest.localToWorld(N.p);   // 3.47: the pocket on the front of his shoulder (on the vest, not inside it)
+  B.chest.worldToLocal(N.p); N.p.set(0.13, N.p.y - 0.03, -(NCLR.front + 0.035)); B.chest.localToWorld(N.p);   // 3.47: the pocket on the front of his shoulder (on the vest, not inside it)
   N.d.subVectors(tgt, N.p).normalize();
   N.m.lookAt(N.p, tgt, _up); N.q.setFromRotationMatrix(N.m);       // the gun's frame as the aimed lookAt below builds it (-z to the target)
   N.u.set(0, 1, 0).applyQuaternion(N.q);
@@ -41386,7 +41386,7 @@ function netGunClear(e) {
     C.v.set(0, pistol ? -0.08 : -0.14, pistol ? 0.02 : -0.06).applyQuaternion(e.gunQ).add(e.gunP).applyMatrix4(C.inv);   // the magazine
     { const r = netTorsoPush(C, C.v); if (r > best) { best = r; C.push.copy(C.w2); } }
     if (best <= 0) break;
-    C.push.transformDirection(B.chest.matrixWorld).multiplyScalar(best + 0.015);   // chest frame -> world
+    C.push.transformDirection(B.chest.matrixWorld).multiplyScalar(best + 0.03);   // chest frame -> world (3.48: + 3 cm, the gun's own girth round its centre line)
     e.gunP.add(C.push);
   }
 }
