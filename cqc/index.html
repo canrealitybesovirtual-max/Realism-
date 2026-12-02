@@ -858,6 +858,9 @@
   #title .big.off span { color: var(--t-dim); }
   #title .space { display: flex; align-items: center; gap: 6px; margin-top: 14px; color: var(--t-dim); font-size: 15px; }
   #title .space span { margin-right: auto; }
+  #title .space button:disabled { opacity: .35; cursor: default; }   /* 3.06 MAPS: a map / mode not available here */
+  #title .maprow { margin-top: 2px; margin-bottom: 2px; }
+  #mapNote { margin-bottom: 10px; }
   #title .space button {
     font: 500 14px/1 "Barlow Semi Condensed", "Arial Narrow", sans-serif; min-height: 32px; padding: 0 12px; cursor: pointer;
     background: none; color: var(--t-dim); border: 1px solid var(--t-line); border-radius: 16px;
@@ -1685,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.05</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.06</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1721,6 +1724,12 @@
     <div class="go" id="step2" hidden>
       <p class="stepk"><b>2</b><span>of 2</span>Choose how you play</p>
       <p class="step2h"><span>Playing on</span> <b id="step2dev">Computer</b></p>
+      <div class="space maprow" role="group" aria-label="Map" id="mapRow">
+        <span>Map</span>
+        <button type="button" data-tmap="loop" aria-pressed="true">CQC Loop</button>
+        <button type="button" data-tmap="range" aria-pressed="false">Gun range</button>
+      </div>
+      <p id="mapNote" class="mpnote"></p>
       <div class="pick">
         <button type="button" class="big" data-play="solo" aria-pressed="true"><b>Single player</b><span>The loop on your own</span></button>
         <button type="button" class="big" data-play="coop" aria-pressed="false"><b>Co-op</b><span>Together: same safe room, same game</span></button>
@@ -1849,6 +1858,13 @@
   let device = null, play = 'solo', role = 'quick', code = '', pick = null;
   try { const o = JSON.parse(localStorage.getItem('cqc.mp.v2') || '{}'); if (o.play) play = o.play; if (o.role) role = o.role; if (o.code) code = o.code; } catch (e) { /* default */ }
   if (role === 'browse') role = 'quick';                            // a browse pick is not kept between visits
+  // 3.06 MAPS: the map row (above the modes: Single player starts at once). One entry per map, its modes; the game's MAPS has the rooms.
+  const MAP_CARDS = { loop: { note: 'The endless loop: clear a room, move on, bank in the safe room.', modes: ['solo', 'coop', 'vs'] },
+    range: { note: 'A 56 m gun range off the safe room: paper at 10 / 25 / 40 m, steel at 15 / 30 / 45 m, a score board. No enemies.', modes: ['solo', 'coop'] } };
+  const mapBtns = Array.from(step2.querySelectorAll('[data-tmap]')), mapNote = document.getElementById('mapNote');
+  let map = 'loop'; try { const m = localStorage.getItem('cqc.map.v1'); if (MAP_CARDS[m]) map = m; } catch (e) { /* default */ }
+  const qm = /[?&]map=(\w+)/.exec(location.search); if (qm && MAP_CARDS[qm[1]]) map = qm[1];
+  window.CQC_MAP = () => map;
   const mpList = document.getElementById('mpList'), mpGames = document.getElementById('mpGames'), mpListSt = document.getElementById('mpListSt'), mpRefresh = document.getElementById('mpRefresh');
   let games = [], searching = false, searchWait = 0;
   // Browse: the module's lobby search (window.CQC_LOBBY, there once the game script has run).
@@ -1871,7 +1887,7 @@
       const full = g.players >= 2; b.disabled = full;
       b.setAttribute('aria-pressed', String(!!(pick && pick.code === g.code)));
       const n = document.createElement('b'); n.textContent = g.name;
-      const d = document.createElement('span'); d.textContent = `${g.mode === 'vs' ? 'Versus' : 'Co-op'} · ${g.players}/2${full ? ' · FULL' : ''} · ${g.ping} ms`;
+      const d = document.createElement('span'); d.textContent = `${g.mode === 'vs' ? 'Versus' : 'Co-op'}${g.map === 'range' ? ' · Gun range' : ''} · ${g.players}/2${full ? ' · FULL' : ''} · ${g.ping} ms`;
       b.appendChild(n); b.appendChild(d);
       b.addEventListener('click', () => { pick = g; code = g.code; play = g.mode === 'vs' ? 'vs' : 'coop'; mpSave(); step2Show(); mpDrawGames(); if (!stepGo.disabled) stepGo.click(); });
       mpGames.appendChild(b);
@@ -1880,6 +1896,11 @@
   mpRefresh.addEventListener('click', () => mpBrowse());
   const mpSave = () => { try { localStorage.setItem('cqc.mp.v2', JSON.stringify({ play, role, code })); if (play !== 'solo') localStorage.setItem('cqc.netmode.v1', play); } catch (e) { /* this visit */ } };
   function step2Show() {
+    const joining = play !== 'solo' && (role === 'join' || role === 'browse' || role === 'quick');   // the host's map is played
+    if (play === 'vs' && !MAP_CARDS[map].modes.includes('vs')) play = 'solo';
+    mapBtns.forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.tmap === map)); b.disabled = joining && b.dataset.tmap !== map; });
+    mapNote.textContent = joining ? 'Joining: you play the host\'s map.' : MAP_CARDS[map].note;
+    playBtns.forEach((b) => { const ok = MAP_CARDS[map].modes.includes(b.dataset.play), sp = b.querySelector('span'); if (sp && sp.dataset.t == null) sp.dataset.t = sp.textContent; b.disabled = !ok; b.title = ok ? '' : 'Not on this map'; if (sp) sp.textContent = ok ? sp.dataset.t : 'Not on this map (CQC Loop only)'; });
     playBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.play === play)));
     roleBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.trole === role)));
     const mpOn = play !== 'solo';
@@ -1902,6 +1923,7 @@
     if (play === 'solo') { if (!stepGo.disabled) stepGo.click(); stepGo.scrollIntoView({ block: 'center' }); }
     else (role === 'join' ? mpCode : stepGo).scrollIntoView({ block: 'center' });
   }));
+  mapBtns.forEach((b) => b.addEventListener('click', () => { map = b.dataset.tmap; try { localStorage.setItem('cqc.map.v1', map); } catch (e) { /* this visit */ } step2Show(); }));
   roleBtns.forEach((b) => b.addEventListener('click', () => { role = b.dataset.trole; pick = null; mpSave(); step2Show(); if (role === 'browse') { mpBrowse(); mpList.scrollIntoView({ block: 'center' }); } }));
   mpCode.addEventListener('input', () => { code = mpCode.value.replace(/\D/g, '').slice(0, 4); mpCode.value = code; mpSave(); step2Show(); });
   mpCode.addEventListener('keydown', (e) => e.stopPropagation());
@@ -2198,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.05</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.06</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -7933,6 +7955,12 @@ const WINGS = [
   { name: 'service', paint: 'grey', floor: 'sealed', types: { lockers: 3, storage: 2, office: 1, hall: 1 } }
 ];
 const ROOM_TYPES = {
+  // 3.06 MAPS: the gun range map's bay (slot 1 on that map): 9.2 m x 56 m, empty, no men, fitted out by bayBuild / bayActivate.
+  bay: {
+    label: 'gun range', size: { w: [9.2, 9.2], d: [56, 56] }, density: [0, 0], sig: false, men: 0, noMen: true, bay: true, fixed: true, acoustic: 'range',
+    runs: [], bare: true, marks: { walkway: 0, ranges: 0, hatch: 0 }, clock: 0,
+    partition: 0, pony: 0, table: 0, tipped: 0, panel: 0, whiteboard: 0, props: [], nProps: [0, 0]
+  },
   // Step 75: the long range, only while you carry the AWP (RANGE). 8 m wide, 44-50 m deep: you come in at one
   // end, they hold the far end; cover all the way down (half walls, crate stacks, tipped tables).
   range: {
@@ -8619,7 +8647,7 @@ const _wings = [], _plans = [null];
 // ahead is already built (hidden behind its shut door); if it is unseen, it is dropped and planned again.
 const RANGE = { armed: false };
 function rangeWant() {
-  if (RANGE.armed) return;
+  if (RANGE.armed || MAP.id !== 'loop') return;                       // 3.06 MAPS: the AWP's long range is the loop's
   if (MPW.on && NET.st !== 'off') return;                          // MPSYNC: no range replan in multiplayer (it changed one side's plan only)
   for (const pl of _plans) if (pl && pl.type === 'range' && stream.current && pl.slot > stream.current.slot) return;   // one is already ahead
   RANGE.armed = true;
@@ -8638,6 +8666,32 @@ function rangeReplan() {
   for (const k of [..._paramCache.keys()]) if (k >= s) _paramCache.delete(k);
   anchors.length = Math.min(anchors.length, s); anchorY.length = Math.min(anchorY.length, s);
   for (const k of [...roomMemory.keys()]) { const n = +k.split(':')[1]; if (n >= s && !k.startsWith('safe')) roomMemory.delete(k); }
+}
+/* 3.06 MAPS: the map picked on the title (step 2, above the mode) or the host's (co-op). One entry per map:
+   name / what it is (the title's card), modes it can be played in, type(slot) = the room type the map puts at a slot
+   (null = the loop's own), last = the last slot ever built (nothing past it: its exit door stays shut). Add a map here
+   and on the title's map row (MAP_CARDS in the title script). The loop is the default. */
+const MAPS = {
+  loop: { id: 'loop', name: 'CQC Loop', modes: ['solo', 'coop', 'vs'] },
+  range: { id: 'range', name: 'Gun range', modes: ['solo', 'coop'], type: (s) => (s === 1 ? 'bay' : null), last: 1 }
+};
+const MAP = { id: 'loop' };
+function mapDef() { return MAPS[MAP.id] || MAPS.loop; }
+// Switch map before play (Start, or the host's map in co-op): everything past the safe room is planned and built again.
+function mapSet(id) {
+  id = MAPS[id] ? id : 'loop';
+  if (id === MAP.id) return false;
+  MAP.id = id;
+  const s = 1;
+  if (stream.building && stream.building.slot >= s) { try { unloadRoom(stream.building); } catch (e) { /* half built */ } stream.building = null; }
+  for (let i = stream.ready.length - 1; i >= 0; i--) if (stream.ready[i].slot >= s) { try { unloadRoom(stream.ready[i]); } catch (e) { /* not built */ } stream.ready.splice(i, 1); }
+  for (const r of [...stream.rooms.values()]) if (r.slot >= s && r !== stream.current) unloadRoom(r);
+  _plans.length = Math.min(_plans.length, s);
+  for (const k of [..._paramCache.keys()]) if (k >= s) _paramCache.delete(k);
+  anchors.length = Math.min(anchors.length, s); anchorY.length = Math.min(anchorY.length, s); _facing.length = Math.min(_facing.length, s);
+  for (const k of [...roomMemory.keys()]) { const n = +k.split(':')[1]; if (n >= s && !k.startsWith('safe')) roomMemory.delete(k); }
+  RANGE.armed = false;
+  return true;
 }
 function wingAt(k) {
   while (_wings.length <= k) {
@@ -8671,6 +8725,7 @@ function roomPlan(i) {
     for (const [t, wt] of opts) { r -= wt; if (r <= 0) { type = t; break; } }
     const fst = FAC.on ? facPlanPick(s, prev) : null; if (fst && fst.type) type = fst.type;   // facility section: a run every few rooms
     if (RANGE.armed) { type = 'range'; RANGE.armed = false; }         // step 75: you carry the AWP
+    { const mt = mapDef().type ? mapDef().type(s) : null; if (mt) type = mt; }   // 3.06 MAPS: the picked map's own rooms
     const num = stairWing ? k : k + 1;
     _plans.push({ slot: s, wing, k, type, level: level0, number: `${wing.letter}-${floorDigit(level0)}${String(num).padStart(2, '0')}` });
     facPlanTag(_plans[s], fst);                                       // facility section: run state for the next plan
@@ -8691,7 +8746,7 @@ function normalParams(i) {
   let w = Math.round((S.w[0] + (S.w[1] - S.w[0]) * R()) * 10) / 10;
   let d = Math.round((S.d[0] + (S.d[1] - S.d[0]) * R()) * 10) / 10;
   // Step 16.2: some rooms come out bigger than their type (own RNG, so every other roll stays the same).
-  const big = plan.type !== 'hall' && mulberry32((roomSeed(i) ^ 0xB16B00B5) >>> 0)() < CONFIG.gen.bigChance;
+  const big = plan.type !== 'hall' && !ROOM_TYPES[plan.type].fixed && mulberry32((roomSeed(i) ^ 0xB16B00B5) >>> 0)() < CONFIG.gen.bigChance;
   if (big) { w = Math.round(w * CONFIG.gen.bigScale * 10) / 10; d = Math.round(d * CONFIG.gen.bigScale * 10) / 10; }
   let entryX = Math.round((-w / 2 + m + (w - 2 * m) * R()) * 100) / 100;
   let exitX = Math.round((-w / 2 + m + (w - 2 * m) * R()) * 100) / 100;
@@ -8774,7 +8829,7 @@ function fixtureAt(wall, u, w, d) {
 // Ceiling fittings by room: stairwell 1, small (< 30 m2) 1, long (one side 2.2x the other or more) 3, everything else 2.
 // Spread along the long axis; the middle ones first (they take the pool's shadowed lights).
 function troffCap(L, room) {
-  const T = L.troffers; if (!T || !T.length || L.yard) return;
+  const T = L.troffers; if (!T || !T.length || L.yard || L.bay) return;   // 3.06: the range bay keeps its light run
   const w = room ? room.w : 0, d = room ? room.d : 0, long = Math.max(w, d) / Math.max(1e-3, Math.min(w, d)) >= 2.2;
   const want = L.type === 'stair' || (room && room.kind === 'stair') ? 1 : w * d < 30 ? 1 : long ? 3 : 2;
   if (T.length <= want) return;
@@ -9592,10 +9647,166 @@ function rangeCover(L, p, R) {
   L.sprinklers = [];
   ceilingPlan(L, w, d, R);
 }
+/* ============================================================================
+ *  3.06 MAPS: the gun range's bay (ROOM_TYPES.bay, slot 1 on the 'range' map). You come in at +z; the firing line is
+ *  4 m in, four booths behind it (counters, dividers). Paper at 10 / 25 / 40 m (each sheet its own canvas: the hole is
+ *  drawn where the round went, scored by ring), AR500 steel at 15 / 30 / 45 m (rings, swings on its chains), an angled
+ *  steel trap across the far end (hides the exit door), distance signs, a score board by the line. Paper and its card
+ *  backer let the round through to the trap (penRoomLayers); steel and the trap stop it.
+ * ========================================================================== */
+const BAY = { live: new Set(), mat: null, geo: null, sheet: { w: 0.46, h: 0.69, px: 2 * 160 / 0.46 * 0.5 }, cy: 1.36 };
+function bayLayout(L, p) {
+  const { w, d } = p, R = mulberry32((p.seed ^ 0x5A7E11) >>> 0);
+  L.furniture.length = 0; L.props.length = 0; L.partitions.length = 0;
+  const line = Math.round((d / 2 - 4) * 100) / 100;
+  L.bay = { line, lanes: [-3, -1, 1, 3], paper: [10, 25, 40], steel: [15, 30, 45], trapZ: Math.round((-d / 2 + 0.8) * 100) / 100 };
+  L.troffers = [];
+  for (let z = d / 2 - 2.2; z > -d / 2 + 2; z -= 6.2) L.troffers.push([0, Math.round(z * 100) / 100]);
+  L.sprinklers = [];
+  ceilingPlan(L, w, d, R);
+}
+function bayMats() {
+  if (BAY.mat) return BAY.mat;
+  const M = (c, r, m) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
+  BAY.mat = { wood: M(0x8b6a45, 0.82, 0), card: M(0x9c7a52, 0.93, 0), steel: M(0x5c6166, 0.5, 0.75), dark: M(0x26292c, 0.7, 0.4), plate: M(0xe8e6df, 0.55, 0.2),
+    yellow: M(0xd8b22a, 0.6, 0), counter: M(0x3b3e42, 0.6, 0.15), rubber: M(0x161718, 0.9, 0) };
+  return BAY.mat;
+}
+function bayCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return { c, x: c.getContext('2d'), t }; }
+// The paper sheet: a bullseye (10 in the middle, 5 at the edge, rings 3 cm apart), its border and number.
+const BAY_RING = 0.03;
+function baySheetDraw(T) {
+  const S = BAY.sheet, x = T.cv.x, W = T.cv.c.width, H = T.cv.c.height, k = W / S.w;
+  x.fillStyle = '#ece8dc'; x.fillRect(0, 0, W, H);
+  x.strokeStyle = 'rgba(30,30,30,.55)'; x.lineWidth = 2; x.strokeRect(6, 6, W - 12, H - 12);
+  const cx = W / 2, cy = H / 2 - 0.04 * k;
+  for (let r = 6; r >= 1; r--) { x.beginPath(); x.arc(cx, cy, r * BAY_RING * k, 0, Math.PI * 2); x.fillStyle = r <= 3 ? (r === 1 ? '#b8362a' : '#1d1d1d') : '#ece8dc'; x.fill(); x.lineWidth = 1.5; x.strokeStyle = r <= 3 ? '#ece8dc' : '#1d1d1d'; x.stroke(); }
+  x.fillStyle = '#1d1d1d'; x.font = '700 18px ui-monospace, Menlo, monospace'; x.textAlign = 'center';
+  x.fillText(T.dist + ' m', cx, H - 22);
+  T.cv.t.needsUpdate = true;
+}
+function bayBuild(room) {
+  const L = room.layout, B = L.bay, M = bayMats(), g = new THREE.Group(); g.name = 'bay';
+  room.group.add(g);
+  const { w, d } = room, half = w / 2;
+  const own = (o) => { room.ownGeo.push(o); return o; };          // freed with the room (disposeDrain)
+  const box = (sx, sy, sz, mat, x, y, z, rx = 0, ry = 0, par = g) => { const m = new THREE.Mesh(own(new THREE.BoxGeometry(sx, sy, sz)), mat); m.position.set(x, y, z); m.rotation.set(rx, ry, 0); m.castShadow = m.receiveShadow = true; par.add(m); return m; };
+  const st = room.bay = { tg: [], hits: 0, pts: 0, steel: 0, shots0: loop.run.shots, last: '-', best: 0, board: null, dirty: true, drawAt: 0, g };
+  // firing line, booths (counter + dividers), lane marks
+  box(w - 0.2, 0.004, 0.08, M.yellow, 0, 0.003, B.line);
+  for (const x of [-2, 0, 2]) box(0.05, 1.8, 1.1, M.dark, x, 0.9, B.line + 0.6);
+  for (const x of B.lanes) { box(1.5, 0.05, 0.5, M.counter, x, 0.92, B.line + 0.3); box(1.4, 0.88, 0.04, M.dark, x, 0.45, B.line + 0.53); }
+  // paper on stands
+  B.paper.forEach((dist) => B.lanes.forEach((x) => {
+    const z = B.line - dist, sg = new THREE.Group(); sg.position.set(x, 0, z); g.add(sg);
+    for (const s of [-1, 1]) box(0.045, 1.9, 0.045, M.wood, s * 0.34, 0.95, 0, 0, 0, sg);
+    box(0.74, 0.045, 0.045, M.wood, 0, 1.88, 0, 0, 0, sg);
+    box(0.6, 0.08, 0.28, M.rubber, 0, 0.04, 0, 0, 0, sg);
+    box(0.62, 0.92, 0.012, M.card, 0, BAY.cy, 0, 0, 0, sg);
+    const T = { t: 'paper', x, z, dist, cv: bayCanvas(160, 240), holes: 0 };
+    baySheetDraw(T);
+    own(T.cv.t); const pm = new THREE.Mesh(own(new THREE.PlaneGeometry(BAY.sheet.w, BAY.sheet.h)), own(new THREE.MeshStandardMaterial({ map: T.cv.t, roughness: 0.95 })));
+    pm.position.set(0, BAY.cy, 0.008); sg.add(pm);
+    st.tg.push(T);
+  }));
+  // AR500 steel on A-frames, hung on two chains from the top bar (its pivot swings)
+  B.steel.forEach((dist) => B.lanes.forEach((x) => {
+    const z = B.line - dist, sg = new THREE.Group(); sg.position.set(x, 0, z); g.add(sg);
+    for (const s of [-1, 1]) { box(0.05, 1.62, 0.05, M.steel, s * 0.36, 0.78, 0.18, -0.22, 0, sg); box(0.05, 1.62, 0.05, M.steel, s * 0.36, 0.78, -0.18, 0.22, 0, sg); }
+    box(0.8, 0.05, 0.05, M.steel, 0, 1.55, 0, 0, 0, sg);
+    const pv = new THREE.Group(); pv.position.set(0, 1.53, 0); sg.add(pv);
+    for (const s of [-1, 1]) box(0.012, 0.22, 0.012, M.dark, s * 0.08, -0.11, 0, 0, 0, pv);
+    const pl = new THREE.Mesh(own(new THREE.CylinderGeometry(0.15, 0.15, 0.013, 28)), M.plate); pl.rotation.x = Math.PI / 2; pl.position.set(0, -0.37, 0); pl.castShadow = pl.receiveShadow = true; pv.add(pl);
+    st.tg.push({ t: 'steel', x, z, dist, pv, a: 0, v: 0, y: 1.53 - 0.37 });
+  }));
+  // the trap: an angled steel face across the far end, on its base
+  box(w - 0.3, 2.9, 0.06, M.steel, 0, 1.45, B.trapZ, 0.32, 0);
+  box(w - 0.3, 0.5, 0.9, M.dark, 0, 0.25, B.trapZ - 0.2);
+  // distance signs on the right wall
+  for (const dist of [...B.paper, ...B.steel]) {
+    const cv = bayCanvas(128, 64); cv.x.fillStyle = '#121414'; cv.x.fillRect(0, 0, 128, 64); cv.x.fillStyle = '#e8b46a'; cv.x.font = '700 34px ui-monospace, Menlo, monospace'; cv.x.textAlign = 'center'; cv.x.fillText(dist + ' m', 64, 44); cv.t.needsUpdate = true;
+    own(cv.t); const sm = new THREE.Mesh(own(new THREE.PlaneGeometry(0.4, 0.2)), own(new THREE.MeshBasicMaterial({ map: cv.t, toneMapped: false }))); sm.position.set(half - 0.03, 2.2, B.line - dist); sm.rotation.y = -Math.PI / 2; g.add(sm);
+  }
+  // score board on the left wall by the line
+  const bc = bayCanvas(512, 320); st.board = bc; own(bc.t);
+  const bm = new THREE.Mesh(own(new THREE.PlaneGeometry(1.4, 0.875)), own(new THREE.MeshBasicMaterial({ map: bc.t, toneMapped: false })));
+  bm.position.set(-half + 0.03, 1.75, B.line + 2.5);              // behind the booths' dividers bm.rotation.y = Math.PI / 2; g.add(bm);
+  bayBoard(st);
+}
+function bayActivate(room, box, walk) {
+  const B = room.layout.bay, st = room.bay; if (!B || !st) return;
+  const tag = (c, bay) => { const I = colliderInfo.get(c.handle); if (I) I.bay = bay; };
+  st.tg.forEach((T, i) => {
+    if (T.t === 'paper') tag(box(0.31, 0.46, 0.008, T.x, BAY.cy, T.z, 0.5, 0, 'wood'), { t: 'paper', i, room });
+    else tag(box(0.15, 0.15, 0.008, T.x, T.y, T.z, 0.3, 0, 'metal'), { t: 'steel', i, room });
+  });
+  box(room.w / 2, 1.5, 0.22, 0, 1.5, B.trapZ, 0.3, 0, 'metal'); walk(0, B.trapZ - 0.3, room.w / 2, 0.8);
+  for (const x of B.lanes) { box(0.75, 0.47, 0.25, x, 0.47, B.line + 0.4, 0.5, 0, 'wood'); walk(x, B.line + 0.4, 0.75, 0.25, 0.95); }
+  for (const x of [-2, 0, 2]) { box(0.025, 0.9, 0.55, x, 0.9, B.line + 0.6, 0.5, 0, 'wood'); walk(x, B.line + 0.6, 0.03, 0.55, 1.8); }
+  BAY.live.add(room);
+}
+function bayHit(info, P, N, dir) {
+  const room = info.room, st = room && room.bay, T = st && st.tg[info.bay.i];
+  if (!T) { impactFx(info.kind, P, N); return; }
+  if (T.t === 'paper') {
+    const u = rLX(room, P.x) - T.x, v = P.y - room.origin.y - BAY.cy, S = BAY.sheet;
+    const W = T.cv.c.width, H = T.cv.c.height, k = W / S.w, px = W / 2 + u * k, py = H / 2 - v * k;   // room-local: the sheet's u runs along the group's x
+    const r = Math.hypot(u, v + 0.04), ring = r < 6 * BAY_RING ? 10 - Math.floor(r / BAY_RING) : 0, x = T.cv.x;
+    if (Math.abs(u) < S.w / 2 && Math.abs(v) < S.h / 2) {
+      x.fillStyle = 'rgba(70,60,48,.55)'; x.beginPath(); x.arc(px, py, 3.2, 0, Math.PI * 2); x.fill();
+      x.fillStyle = '#060606'; x.beginPath(); x.arc(px, py, 1.9, 0, Math.PI * 2); x.fill();
+      T.cv.t.needsUpdate = true; T.holes++;
+      if (st.shotAt !== loop.run.shots) {                          // the first sheet a round meets scores (it goes on through the ones behind: holes, no points)
+        st.shotAt = loop.run.shots; st.hits++; st.pts += ring; st.best = Math.max(st.best, ring); st.last = `${T.dist} m paper · ${ring ? ring : 'outside the rings'}`; }
+    }
+    impactFx('wood', P, N, 'card');
+  } else {
+    T.v += 3.2 * Math.max(0.2, -dir.z * rF(room));                // swings back (toward -z) on its chains
+    st.steel++; st.last = `${T.dist} m steel · hit`;
+    impactFx('metal', P, N);
+    try { const j = 0.94 + Math.random() * 0.12; soundAt(P, () => { const t = audio.ctx.currentTime + 0.002; tone(t, 1180 * j, 1170 * j, 1.1, 0.16); tone(t, 1890 * j, 1880 * j, 0.7, 0.07); tone(t, 2730 * j, 2720 * j, 0.45, 0.04); }); } catch (e) { /* no audio yet */ }
+  }
+  st.dirty = true;
+}
+function bayBoard(st) {
+  const x = st.board.x, W = 512, H = 320, mono = 'ui-monospace, Menlo, Consolas, monospace';
+  const shots = Math.max(0, loop.run.shots - st.shots0), hits = st.hits + st.steel;
+  x.fillStyle = '#0b0d0e'; x.fillRect(0, 0, W, H);
+  x.strokeStyle = 'rgba(217,236,210,.3)'; x.lineWidth = 4; x.strokeRect(8, 8, W - 16, H - 16);
+  x.fillStyle = '#d9ecd2'; x.font = `600 34px ${mono}`; x.textAlign = 'left'; x.fillText('GUN RANGE', 26, 54);
+  x.fillStyle = '#8d8a82'; x.font = `500 18px ${mono}`; x.fillText('PAPER 10 / 25 / 40 m   STEEL 15 / 30 / 45 m', 26, 86);
+  x.fillStyle = '#e8b46a'; x.font = `700 44px ${mono}`; x.fillText(`${st.pts} PTS`, 26, 148);
+  x.fillStyle = '#d9ecd2'; x.font = `500 22px ${mono}`;
+  x.fillText(`Paper hits ${st.hits}   best ring ${st.best || '-'}`, 26, 190);
+  x.fillText(`Steel hits ${st.steel}`, 26, 222);
+  x.fillText(`Shots ${shots}   accuracy ${shots ? Math.round(100 * Math.min(1, hits / shots)) + ' %' : '-'}`, 26, 254);
+  x.fillStyle = '#8d8a82'; x.font = `500 18px ${mono}`; x.fillText(`Last: ${st.last}`, 26, 290);
+  st.board.t.needsUpdate = true; st.dirty = false;
+}
+function bayTick(dt) {
+  const now = performance.now();
+  for (const room of BAY.live) {
+    if (!room.active || !room.bay) { BAY.live.delete(room); continue; }
+    const st = room.bay;
+    for (const T of st.tg) if (T.pv && (T.a || T.v)) {                // a damped pendulum (chains ~0.37 m)
+      const h = Math.min(dt, 0.05); T.v += (-26 * T.a - 2.2 * T.v) * h; T.a += T.v * h;
+      if (Math.abs(T.a) < 1e-3 && Math.abs(T.v) < 1e-3) { T.a = T.v = 0; }
+      T.pv.rotation.x = clamp(T.a, -1.2, 1.2); T.pv.updateMatrix();   // the room's parts are frozen (freezeStatic): its matrix by hand
+    }
+    if ((st.dirty || loop.run.shots !== st.shotsSeen) && now - st.drawAt > 250 && room.visible) { st.shotsSeen = loop.run.shots; st.drawAt = now; bayBoard(st); }
+  }
+}
 // Runs inside the time-sliced room builder: one candidate per slice, never all in one frame.
 function* generateLayout(room) {
   const p = normalParams(room.slot), T = ROOM_TYPES[p.plan.type], C = CONFIG.gen;
   if (T.fac) { const L = facLayout(p); L.qc = { pass: true, score: 1, attempt: 1, fails: [], notes: ['facility'] }; yield; return L; }   // facility section: built to a plan
+  if (T.bay) {                                                       // 3.06 MAPS: the gun range's bay, built to a plan
+    const L = buildCandidate(p, mulberry32((p.seed + 0x9E3779B1) >>> 0), T);
+    bayLayout(L, p);
+    L.qc = { pass: true, score: 1, attempt: 1, fails: [], notes: ['bay'] };
+    yield;
+    return L;
+  }
   if (T.range) {                                                     // step 75: built to a plan, not searched
     const L = buildCandidate(p, mulberry32((p.seed + 0x9E3779B1) >>> 0), T);
     rangeCover(L, p, mulberry32((p.seed ^ 0x7A6E6E) >>> 0));
@@ -10011,6 +10222,7 @@ function* roomBuilder(room) {
   if (L.drain) bProto(P.drain, L.drain[0], 0, L.drain[1], 0);
   yield;
   if (L.fac) yield* facBuild(room, bGeo, bProto);                  // facility section: piers, islands, services, doors, landing, window
+  if (L.bay) bayBuild(room);                                       // 3.06 MAPS: targets, steel, trap, board
 
   // --- The static batch: one merged mesh per material ---
   for (const [x, z, y] of L.troffers) bGeo(G.housing, M.housing, x, (y === undefined ? h : y) - 0.012, z, 0, 0, 0, 1, 1, 1, false);   // step 25.2: housings join the batch (one draw, not one per fitting); facility: y per fitting
@@ -10753,6 +10965,7 @@ function activateRoom(room) {
     coverRegisterPartition(room, pi, sp, c);
   });
   if (room.layout.fac) facActivate(room, box, walk);              // facility section: piers, landing, stair, barriers, glass
+  if (room.layout.bay) bayActivate(room, box, walk);              // 3.06 MAPS: the range's target and trap colliders
   if (room.entryX !== null) {
     // Latched stand-in for the entry door; switched on only while the previous room is gone.
     const pz = d / 2 + 0.03;
@@ -11092,6 +11305,7 @@ function updateStreaming() {
   for (let s = Math.max(safeSlot + 1, c - S.behind); s <= c + S.ahead; s++) { want.set(s, roomPlan(s).type === 'stair' ? 'stair' : 'normal'); }
   netCoopWant(want);                                              // together: the other player's room and the next one are built here too
   if (VS.on) netVsWant(want);                                     // multiplayer versus: the match map only   // outdoor only: nothing past the yard
+  else if (mapDef().last != null) for (const s of want.keys()) if (s > mapDef().last) want.delete(s);   // 3.06 MAPS: nothing past the map's last room
 
   // Unload what's no longer wanted, but never in view.
   const UL = STRM.unl, RA = roomsArr(); UL.length = 0; for (let i = 0; i < RA.length; i++) UL[i] = RA[i];   // a copy: unloadRoom changes the Map
@@ -14208,7 +14422,7 @@ const NET_WHY = {
 // C3a VERSION: both sides must run the same protocol (bump NET_PROTO on any change to the messages or the room generator).
 // The joiner sends it in its connection metadata and 'hi', the host in 'hi' and the lobby's 'info'; a different or missing
 // one ends the link on both sides with this message, and that code is never dialled again (NET.verBad) on this page.
-const NET_PROTO = 4;
+const NET_PROTO = 5;                                               // 3.06: gun build keys are strings, the versus seed is small
 const NET_BUILD = (() => { try { const m = /(\d+\.\d+)/.exec((document.getElementById('verTag') || {}).textContent || ''); return m ? m[1] : '?'; } catch (e) { return '?'; } })();
 NET_WHY.version = () => `the other player runs a different version (${NET_BUILD} vs ${NET.verOther || 'an older one'}): both reload the page`;
 NET.verBad = new Set(); NET.verOther = ''; NET.hiOk = false; NET.verSaidAt = -1e9;
@@ -14489,7 +14703,7 @@ function netStart() {
   netSay(re ? 'Multiplayer: reconnected' : `Multiplayer: connected (${NET.mode === 'vs' ? 'versus' : 'together'})`, 3);
   if (NET.role === 'host') {
     const sr = netCurSafe(); let ru = null, sw = null; try { ru = hsyRuTx(); sw = hsySwTx(); } catch (e) { /* the 'hi' must go out */ } HSY.txK = JSON.stringify(ru);
-    netSendRel({ t: 'hi', v: 3, p: NET_PROTO, b: NET_BUILD, mode: NET.mode, slot: sr ? sr.slot : null, sess: NET.sess, ru, sw });   // C3a: version, the host's rules and game switches
+    netSendRel({ t: 'hi', v: 3, p: NET_PROTO, b: NET_BUILD, mode: NET.mode, slot: sr ? sr.slot : null, sess: NET.sess, ru, sw, map: MAP.id });   // 3.06 MAPS: the host's map   // C3a: version, the host's rules and game switches
     if (MPW.on) { RANGE.armed = false; mpwPlansTx(1); }             // MPSYNC: seed, Facility switch, every plan: the joiner adopts them
     netResyncTx();                                                 // doors, the versus match: what he missed (or never had)
   }
@@ -14947,7 +15161,8 @@ function netVoiceTick() {                                          // his voice 
   voxApply(false);
   if (NET.voice && NET.role === 'join' && !NET.call && netLive() && performance.now() - (NET.vRetryAt || 0) > 5000) { NET.vRetryAt = performance.now(); netVoiceStart(); }   // a call that dropped: again
   if (!NET.vpan || !NET.av || !NET.av.root) return;
-  try { enemyEye(NET.av, NET._p); const p = NET.vpan; if (p.positionX) { p.positionX.value = NET._p.x; p.positionY.value = NET._p.y; p.positionZ.value = NET._p.z; } else p.setPosition(NET._p.x, NET._p.y, NET._p.z); } catch (e) { /* no head yet */ }
+  try { if (NET.remOk) NET._p.copy(NET.remW); else enemyEye(NET.av, NET._p); const p = NET.vpan;   // 3.06: from his head (his body is not posed while his room is hidden: its last pose could be anywhere)
+    if (p.positionX) { p.positionX.value = NET._p.x; p.positionY.value = NET._p.y; p.positionZ.value = NET._p.z; } else p.setPosition(NET._p.x, NET._p.y, NET._p.z); } catch (e) { /* no head yet */ }
 }
 function netVoiceStart() {
   if (!NET.voice || NET.role !== 'join' || !NET.peer || NET.call) return;
@@ -15166,11 +15381,14 @@ function ngRate(t, now) {
   if (b.tok < 1) return false;
   b.tok -= 1; return true;
 }
-function ngFinite(v, d) {                                         // every number finite and sane (a NaN or 1e300 reaches Rapier and the maths)
-  if (typeof v === 'number') return Number.isFinite(v) && Math.abs(v) < 1e7;
+// 3.06: clocks, counters and seeds at the top level (c: the sender's ms since its page loaded, past 1e7 after 2.8 h: every
+// pose was dropped; n, r, seq) may be large; any other number stays under 1e7.
+const NG_BIG = { c: 1, n: 1, r: 1, seq: 1, at: 1 };
+function ngFinite(v, d, key) {                                    // every number finite and sane (a NaN or 1e300 reaches Rapier and the maths)
+  if (typeof v === 'number') return Number.isFinite(v) && Math.abs(v) < (d === 1 && NG_BIG[key] ? 1e13 : 1e7);
   if (!v || typeof v !== 'object' || d > 4) return true;
   if (Array.isArray(v)) { if (v.length > 4096) return false; for (let i = 0; i < v.length; i++) if (!ngFinite(v[i], d + 1)) return false; return true; }
-  for (const k in v) if (!ngFinite(v[k], d + 1)) return false;
+  for (const k in v) if (!ngFinite(v[k], d + 1, k)) return false;
   return true;
 }
 function ngVec(a, n) { if (!Array.isArray(a) || a.length < n) return false; for (let i = 0; i < n; i++) if (typeof a[i] !== 'number') return false; return true; }
@@ -15291,6 +15509,7 @@ function netRx(m) {
       if (hsySwRx(m.sw)) return;                                 // C3a: his game switches differ: reloading with them
       NET.hiOk = true;
       NET.mode = m.mode === 'vs' ? 'vs' : 'coop';
+      if (NET.mode === 'coop' && typeof m.map === 'string' && MAPS[m.map] && !(m.sess && m.sess === NET.sess)) { if (mapSet(m.map)) netSay(`Together: the host's map, ${MAPS[m.map].name}`, 3); }   // 3.06 MAPS: the host's map (his plans follow in 'wp')
       if (NET.st !== 'on' && NET.rel && NET.rel.open && NET.fast && NET.fast.open) netStart();   // C3a: the link starts once the version is known
       const back = m.sess && m.sess === NET.sess; NET.sess = m.sess || null;   // a rejoin of the same session: stay where you are
       if (back) { /* resync comes as 'drs' / 'vsr' and the next packets */ }
@@ -15394,7 +15613,7 @@ function mpsWhere(m) {
     return MPS.v.set(rWX(r, m.p[0]), r.origin.y + m.p[1], rWZ(r, m.p[2]));
   }
   const e = NET.av;
-  if (e && !e.dead && e.root && e.root.visible) {
+  if (e && !e.dead && e.root && e.root.visible && e.room && (e.room.visible || e.room === stream.current)) {   // 3.06: posed only while his room is drawn (else his head below)
     if (e.gun && e.gun.root && e.gun.root.visible !== false && e.gun.root.parent) return e.gun.root.getWorldPosition(MPS.v);
     if (e.B && e.B.head) return e.B.head.getWorldPosition(MPS.v);
   }
@@ -15507,7 +15726,7 @@ function lbName(seed) {                                            // two words,
 }
 const lbId = (n) => (NET.cfg ? NET.cfg.prefix : NET_CFG_DEF.prefix) + 'lobby-' + n;
 const lbPlayers = () => (NET.st === 'on' || NET.st === 're' ? 2 : 1);
-function lbInfo() { return { t: 'info', v: 1, name: LOBBY.name, mode: NET.mode, players: lbPlayers(), private: false, build: NET_BUILD, p: NET_PROTO, code: NET.code }; }   // C3a VERSION: the real update number and protocol
+function lbInfo() { return { t: 'info', v: 1, name: LOBBY.name, mode: NET.mode, players: lbPlayers(), private: false, build: NET_BUILD, p: NET_PROTO, code: NET.code, map: MAP.id }; }   // 3.06: and its map   // C3a VERSION: the real update number and protocol
 // Host: take the first free lobby slot on the broker the game peer is on; answer probes; keep it while the game runs.
 async function lbRegister(gen, b) {
   lbUnregister();
@@ -15555,7 +15774,7 @@ function lbProbe(p, id) {
       if (!m) return;
       if (m.t === 'info' && !info) {
         info = { name: String(m.name || 'Open game').slice(0, 40), mode: m.mode === 'vs' ? 'vs' : 'coop', players: Math.max(1, Math.min(2, +m.players || 1)),
-          private: !!m.private, build: String(m.build || '').replace(/[^\w.]/g, '').slice(0, 12), code: String(m.code || '').replace(/\D/g, '').slice(0, 4), id, ping: Math.round((performance.now() - t0) / 3) };
+          private: !!m.private, map: String(m.map || 'loop').replace(/\W/g, '').slice(0, 16), build: String(m.build || '').replace(/[^\w.]/g, '').slice(0, 12), code: String(m.code || '').replace(/\D/g, '').slice(0, 4), id, ping: Math.round((performance.now() - t0) / 3) };
         info.old = m.p !== NET_PROTO;                                  // C3a VERSION: another build (shown, never joined)
         try { c.send({ t: 'pg', a: performance.now() }); } catch (e) { /* closed */ }
         t2 = setTimeout(() => fin(info), 1200);                     // no echo: keep the rough figure
@@ -16178,11 +16397,13 @@ function netVsBegin() {
   if (NET.role !== 'host' || !netLive() || NET.mode !== 'vs') return;
   let top = _plans.length; for (const r of stream.rooms.values()) top = Math.max(top, r.slot + 1);
   const B = top + 30 + Math.floor(Math.random() * 400), k = [Math.random() < 0.35 ? 'stair' : 'room', Math.random() < 0.35 ? 'stair' : 'room'];
-  const m = { t: 'vs', B, k, r: Math.floor(Math.random() * 1e9) };
+  const m = { t: 'vs', B, k, r: Math.floor(Math.random() * 9e6) };   // 3.06: under NETGUARD's 1e7 number cap (a seed up to 1e9 was dropped by the joiner: every match split)
   netSendRel(m); netVsApply(m, 0);
 }
 function netVsApply(m, side) {
+  if (VS.on && VS.m && VS.m.B === m.B && VS.m.r === m.r && VS.side === side) return;   // 3.06: the same match again (a resend): nothing to rebuild
   RANGE.armed = false;
+  for (const r of roomsArr().slice()) if (r.slot >= m.B && r !== stream.current) { try { unloadRoom(r); } catch (e) { /* gone */ } }   // 3.06: rooms built from an older plan at these slots (they were never rebuilt: the joiner's signature check rebuilt them forever)
   roomPlan(m.B + 4);
   const R = mulberry32(m.r >>> 0);
   // Two stairwells in a row must go the same way: down then up (or up then down) folds the second U-turn well and his safe
@@ -16571,7 +16792,7 @@ function netHwWalk(g, fn) {
       if (c.isMesh && c.geometry) {
         const G = c.geometry, pa = G.attributes.position, base = dpt + ':' + (pa ? pa.count : 0) + ':' + (G.index ? G.index.count : 0);
         const n = (occ.get(base) || 0) + 1; occ.set(base, n);
-        fn(c, netHash(base + '#' + n), v);
+        fn(c, netHash(base + '#' + n).toString(36), v);              // 3.06: a string key (a 32-bit number failed NETGUARD's 1e7 cap: every gun build and gun drop was dropped)
       }
       rec(c, dpt + 1, v);
     }
@@ -25686,6 +25907,7 @@ function bulletHit(hit, dir, d, k = 1) {      // k: energy left after soft cover
     return;
   }
   const info = colliderInfo.get(h);
+  if (info && info.bay) { bayHit(info, _fp, _hn, dir); return; }   // 3.06 MAPS: a range target (paper takes the hole on its own sheet, steel rings)
   if (info && info.sbox) {                                        // SHELF: a box on a shelf becomes a real one, takes the round
     const p = shelfWake(info.room, info.sbox, imp, _fp);
     impactFx('wood', _fp, _hn, 'card');
@@ -36200,6 +36422,7 @@ function penThick(col, P, dir, outP, outN) {
 // and treads are the slab. Returns the surface kind for the marks, or null = it stops.
 function penRoomLayers(info, P, N, th, cosI, inside) {
   const B = CONFIG.ballistics, room = info.room, k = info.kind, w = th * cosI;   // w: the thing's own thickness
+  if (info.bay) { if (info.bay.t !== 'paper') return null; penLay('wood', 0.4); return 'wood'; }   // 3.06 MAPS: paper and its card backer, then on to the trap
   if (Math.abs(N.y) > 0.6) return null;
   if (k === 'plaster') {
     if ((Math.abs(N.z) > 0.7 && Math.abs(rLZ(room, P.z)) >= room.d / 2 - 0.01) || w <= B.studMax) {   // the face of an end wall, or thin
@@ -42680,6 +42903,7 @@ function loopPlan(room) {
   const prevPlan = room.slot > 0 ? roomPlan(room.slot - 1) : null, afterStair = !!(prevPlan && prevPlan.type === 'stair');   // slot 0 (the safe room) has no plan
   if (afterStair) { const SC = CONFIG.stairs, q = Math.random(); if (q < SC.emptyChance) n = 0; else if (q < SC.emptyChance + SC.extraChance) n++; }
   n = Math.max(afterStair && n === 0 ? 0 : 1, Math.min(cap, n));
+  { const rp = room.slot > 0 ? roomPlan(room.slot) : null; if (rp && ROOM_TYPES[rp.type] && ROOM_TYPES[rp.type].noMen) n = 0; }   // 3.06 MAPS: the range bay is empty
   const list = [];
   let shotguns = 0;
   for (let i = 0; i < n; i++) {
@@ -52516,7 +52740,7 @@ function clothRise(now, g) {
 function updateFootsteps(dt) {
   if (!CONFIG.polish.audio.footsteps) return;
   for (const e of ENEMY.list) {
-    if (e.dead || !e.room.active || !(e.room.visible || e.room === stream.current)) continue;
+    if (e.dead || !e.room.active || !(e.room.visible || e.room === stream.current || e.net)) continue;   // 3.06: the other player's steps also through a shut door (soundAt muffles them)
     if (e.speed < 0.2) { e.p10Step = 0.55; continue; }
     e.p10Step = (e.p10Step || 0) + dt * (1.3 + e.speed * 0.75);
     if (e.p10Step < 1) continue;
@@ -58785,6 +59009,8 @@ async function tpreVrFits() {                                        // headset:
 function startGame(mode) {
   if (gameStarted) return;
   if (window.CQC_LEGAL && !window.CQC_LEGAL.ok()) { window.CQC_LEGAL.show(); return; }   // 2.26: the legal acknowledgement first
+  try { const mp = window.CQC_MP ? window.CQC_MP() : null, want = window.CQC_MAP ? window.CQC_MAP() : 'loop';   // 3.06 MAPS: the title's map (a joiner plays the host's: it comes in 'hi')
+    if (!(mp && (mp.sel === 'join' || mp.sel === 'quick' || mp.mode === 'vs'))) mapSet(want); } catch (e) { console.warn('map', e); }
   try { const mp = window.CQC_MP ? window.CQC_MP() : null; if (mp && mp.sel && mp.sel !== 'off') netSpotEnsure(); } catch (e) { /* made when the link starts */ }   // C6: the other player's light before the Xbox warm-up compiles (this visit's pick)
   if (LITE.xbox && mode !== 'vr' && !XBW.done) {
     if (XBW.busy) return;
@@ -59374,6 +59600,7 @@ function tick(timeMs) {
   g90Update(dtW);        // step 90: blood pouring from his wounds, tissue bits
   updateFlicker(t);
   tfillTick();                                         // room fill: the room's other ceiling fittings light it
+  if (BAY.live.size) bayTick(dt);                      // 3.06 MAPS: the range's steel swings, its score board
   fixJoltTick();         // step 87: shot-at tubes stutter (after the flicker, absolute writes)
   polishUpdate(dtW, t);  // step 10: haze, blood pools, contact shadows, particle light, listener, ears, boots
   shdTick(dt);           // BALLISTIC SHIELD: its pose (hand / camera), the push box, his copy (before the hands: the VR hand closes on its grip this frame)
