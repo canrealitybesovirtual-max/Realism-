@@ -3837,3 +3837,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC 3.58: firing-line mat is real rubber (?bayrubber=off = the old mat)
 - The black mat behind the firing line was a flat colour with a fine pebble normal (read as plastic). It now uses a photo-scanned recycled rubber floor (ambientCG Rubber001, CC0: black with grey flecks), cqc/textures/scan/rubbermat_{diff,nor,arm}.jpg (1024 px; lite 256 px copies), 1 m tile box-projected, matte (scan roughness x1.4), the bay's floor light map. Loaded with the other material scans (KIT.sets['rubber mat']).
 - Checked by headless screenshot of the range. Not seen in a headset.
+
+## CQC 3.59: steel lane (STL, ?steellane=off = lane 6 a paper lane again; headset check needed)
+- Lane 6 (rightmost) has no carrier; reactive AR500 steel stands downrange in it, shot from booth 6: spinner at 7 m (small top plate spins it over, the heavy bottom plate brings it back), dueling tree at 11 m (six paddles flip over the top to the other side), plate rack at 16 m (five plates fall back; the rack pulls them up 1.5 s after the last is down), orange gong at 25 m (swings on its chains).
+- Rounds are tested against each plate's face analytically (stlRay in traceBullet0, after the extinguishers) and stop there (metal sparks); the plate reacts after the round's flight; synth steel ring pitched by plate size. Pivots are posed by hand (the room freezes static matrices). Stands have walk boxes, no colliders. Both multiplayer sides trace every round, so both see the steel move.
+- Checked headless: shots at every target react (spinner over the top, paddle flips, plates down, gong swing), screenshots. Not heard, not seen in a headset.
