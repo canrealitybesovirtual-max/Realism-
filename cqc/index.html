@@ -39739,7 +39739,7 @@ function enemySkinSync(e) {
   if (m0) {                                                       // the culling sphere follows him (mesh space)
     m0.updateWorldMatrix(true, false);
     S.inv.copy(m0.matrixWorld).invert();
-    S.sphere.center.copy(wpos(B.pelvis, _sk.s)).applyMatrix4(S.inv);
+    S.sphere.center.copy(mwPos(B.pelvis, _sk.s)).applyMatrix4(S.inv);   // sweep 5: the driver is current (refreshed at the top)
     S.sphere.radius = 1.3 / Math.max(1e-3, m0.matrixWorld.getMaxScaleOnAxis());
   }
 }
@@ -40836,6 +40836,7 @@ function removeEnemy(e) {
   if (e.rag) for (const r of e.rag) { ragByCollider.delete(r.col.handle); world.removeRigidBody(r.body); }
   e.rag = null; e.dying = null; e.wounds = null; e.bleedT = undefined; e.downed = null;   // step 19 (step 91)
   if (e.root.parent) e.root.parent.remove(e.root);
+  { const m0 = e.skin && e.skin.meshes && e.skin.meshes[0]; if (m0 && m0.skeleton) m0.skeleton.dispose(); }   // sweep 5: his own skeleton's bone texture (one per man, never freed; three makes it again if drawn)
   const i = ENEMY.list.indexOf(e); if (i >= 0) ENEMY.list.splice(i, 1);
   if (e.room.enemies) { const j = e.room.enemies.indexOf(e); if (j >= 0) e.room.enemies.splice(j, 1); }
 }
@@ -41076,7 +41077,7 @@ function enemyEye(e, out) { return e.B.head.getWorldPosition(out).add(_ev.t.set(
 function clearLine(a, b, slack = 0.15) {
   if (!_losRay) _losRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
   _ev.d.subVectors(b, a); const L = _ev.d.length(); if (L < 1e-4) return true; _ev.d.multiplyScalar(1 / L);
-  _losRay.origin = { x: a.x, y: a.y, z: a.z }; _losRay.dir = { x: _ev.d.x, y: _ev.d.y, z: _ev.d.z };
+  const lo = _losRay.origin, ld = _losRay.dir; lo.x = a.x; lo.y = a.y; lo.z = a.z; ld.x = _ev.d.x; ld.y = _ev.d.y; ld.z = _ev.d.z;   // sweep 5: in place (two objects per sight check)
   if (!(RW.on && RW.thru)) return !world.castRay(_losRay, L - slack, true, undefined, LOS_GROUPS);
   let t0 = 0;
   for (let k = 0; k < 4; k++) {                                  // through-holes in room walls do not block (THROUGH WALLS)
@@ -41086,7 +41087,7 @@ function clearLine(a, b, slack = 0.15) {
     if (!sk) return false;
     t0 = t + sk;
     if (t0 >= L - slack) return true;
-    _losRay.origin = { x: a.x + _ev.d.x * t0, y: a.y + _ev.d.y * t0, z: a.z + _ev.d.z * t0 };
+    lo.x = a.x + _ev.d.x * t0; lo.y = a.y + _ev.d.y * t0; lo.z = a.z + _ev.d.z * t0;
   }
   return false;
 }
@@ -41115,7 +41116,7 @@ function roomCanSense(room) {
     if (hr && Math.abs(hr.slot - room.slot) === 1) return true;
   }
   const C = CONFIG.ai.doorSense;
-  for (const s of [room.slot - 1, room.slot]) {
+  for (let s = room.slot - 1; s <= room.slot; s++) {           // sweep 5: no array per call (several calls per man per frame)
     if (s < 0 || s >= anchors.length) continue;
     const A = anchors[s];
     if (Math.hypot(_rs.x - A.x, _rs.z - A.y) < C.near) return true;
@@ -42090,9 +42091,9 @@ function enemyPose(e, dt, now) {
     _ev.p.copy(tb.hl);
   }
   _ev.p.x = rWX(e.room, _ev.p.x); _ev.p.z = rWZ(e.room, _ev.p.z);
-  B.neck.getWorldPosition(_hv);
+  mwPos(B.neck, _hv);                                            // sweep 5: current (eRootUpd just above): no climb to the scene root
   _ev.d.subVectors(_ev.p, _hv).normalize();
-  B.chest.getWorldQuaternion(_ecq);
+  mwQuat(B.chest, _ecq);
   _ev.d.applyQuaternion(_hq.copy(_ecq).invert());               // into chest space
   const hy = clamp(Math.atan2(-_ev.d.x, -_ev.d.z) + (tb ? tb.sx : 0), -1.0, 1.0), hp = clamp(Math.asin(clamp(_ev.d.y, -1, 1)) + (tb ? tb.sy : 0), -0.7, 0.7);   // TB: saccades
   B.neck.rotation.set(hp * 0.4, hy * 0.4, 0, 'YXZ');
@@ -42126,7 +42127,7 @@ function enemyPose(e, dt, now) {
 
   // --- the gun: shouldered and aimed, or low ready ---
   eRootUpd(e, true);
-  B.chest.getWorldQuaternion(_ecq);
+  mwQuat(B.chest, _ecq);                                          // sweep 5: current (just refreshed)
   const aimW = e.aim;
   // shouldered: palm in front of the right chest; low ready: lower and angled down
   const nhip = NETHIP.on && e.net && !e.netH ? 1 - (e.spk ? smoothstep(0, 1, e.spk) : 0) : 0;   // 3.39 NETHIP: a computer / pad player's copy carries it where he looks (his own view: the gun forward at the hip), not low ready across the chest
@@ -42329,6 +42330,7 @@ function egcDropFree(p, e) {
   p.root.position.copy(EGC.o); p.root.quaternion.copy(EGC.q); p.root.updateMatrixWorld(true);
   EGC.stat.drops++;
 }
+const AIMFIX_DY = [0.05, -0.35, -0.7, -1.3];                       // sweep 5: head to belly (was an array per call)
 function aimFixOk(e, dt, now, aimed) {
   if (e.poseAcc > 0) { enemyPose(e, e.poseAcc, now); e.poseAcc = 0; }
   const g = e.gun; g.root.updateWorldMatrix(true, false);
@@ -42338,7 +42340,7 @@ function aimFixOk(e, dt, now, aimed) {
   if (aimed) {
     headWorld(_afx.t);                                              // NET.tgt aware: the player he fights
     let best = -2;
-    for (const dy of [0.05, -0.35, -0.7, -1.3]) { _afx.d.set(_afx.t.x, _afx.t.y + dy, _afx.t.z).sub(_afx.m).normalize(); best = Math.max(best, _afx.d.dot(_afx.b)); }
+    for (const dy of AIMFIX_DY) { _afx.d.set(_afx.t.x, _afx.t.y + dy, _afx.t.z).sub(_afx.m).normalize(); best = Math.max(best, _afx.d.dot(_afx.b)); }
     ok = best > AIMFIX.cos && (clearLine(_afx.m, _afx.t.setY(_afx.t.y - 0.3), 0.1) || clearLine(_afx.m, _afx.t.setY(_afx.t.y + 0.35), 0.1));
   } else ok = clearLine(_afx.m, _afx.t.copy(_afx.m).addScaledVector(_afx.b, 1.5), 0.05);
   if (!ok) AIMFIX.stat.held++;
@@ -43530,6 +43532,7 @@ function addExitWound(e, h, P, dir, E, through = false) {      // step 90: throu
 }
 const _dy = { q: new THREE.Quaternion(), qt: new THREE.Quaternion(), qa: new THREE.Quaternion(), qb: new THREE.Quaternion(),
   v: new THREE.Vector3(), w: new THREE.Vector3(), o: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0) };
+let _dyDrip = null, _dyPump = null;                                // sweep 5: enemiesDyingUpdate's drop presets
 const dEase = (t, a, b) => smoothstep(a, b, t);
 // The fall, by what killed him. Angles in rad about his own right axis (+ swings a hanging limb forward,
 // - tips the torso forward); yaw about up. Muscle fades from fadeAt to T, then he is all ragdoll.
@@ -43581,7 +43584,7 @@ function enemiesDyingUpdate(dt) {
       if (e.wounds && B.on) for (const w of e.wounds) if (Math.random() < dt * B.drip * (w.part === 'limb' ? 0.7 : 1)) {
         w.bone.updateWorldMatrix(true, false);
         _dy.o.copy(w.lp).applyMatrix4(w.bone.matrixWorld);
-        fxEmit(_dy.o, _dy.v.set(0, -1, 0), 0.15, 1, Object.assign({}, BLOOD_DROP, { sp: [0.05, 0.3], land: 1 }));
+        fxEmit(_dy.o, _dy.v.set(0, -1, 0), 0.15, 1, _dyDrip || (_dyDrip = Object.assign({}, BLOOD_DROP, { sp: [0.05, 0.3], land: 1 })));   // sweep 5: one preset (fxEmit copies the values)
       }
       continue;
     }
@@ -43627,7 +43630,8 @@ function enemiesDyingUpdate(dt) {
         _dy.o.copy(w.lp).applyMatrix4(w.bone.matrixWorld);
         _dy.w.setFromMatrixPosition(w.bone.matrixWorld);
         _dy.v.subVectors(_dy.o, _dy.w); if (_dy.v.lengthSq() < 1e-6) _dy.v.set(0, 1, 0); _dy.v.normalize().y += 0.25; _dy.v.normalize();
-        fxEmit(_dy.o, _dy.v, 0.35, 2, Object.assign({}, BLOOD_DROP, { sp: [0.3, 1.1 * k + 0.2], land: 1 }));
+        const PD = _dyPump || (_dyPump = Object.assign({}, BLOOD_DROP, { sp: [0.3, 1], land: 1 })); PD.sp[1] = 1.1 * k + 0.2;
+        fxEmit(_dy.o, _dy.v, 0.35, 2, PD);
       }
     }
   }
