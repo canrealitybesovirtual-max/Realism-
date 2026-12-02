@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.53</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.54</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.53</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.54</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -17315,7 +17315,7 @@ function netEnTx(dt) {                                            // host, 15 Hz
     L.push([e.nid, e.room.slot, +e.pos.x.toFixed(3), +e.pos.y.toFixed(3), +e.yaw.toFixed(3), +(e.crouchT || 0).toFixed(2), +(e.aimT || 0).toFixed(2), e.dead ? 1 : 0, e.lk, w, +enemyFloorY(e).toFixed(3),   // [10] the floor he stands on (a stairwell landing)
       st, e.spec ? e.spec.kit | 0 : 0, st && !(e.dead && !e.downed) ? netPoseOf(e) : null, e.unarmed ? 1 : 0,
       netNadeOf(e), e.vxN ? e.vxN * 100 + (e.vxB ? 50 : 0) + Math.round(clamp(e.vxL) * 49) : 0, mpwK(e.room),   // [17] room kind (MPSYNC)   // [15] his grenade throw, [16] his last moan / breath
-      e.tgtR && !e.engaged && !e.dead && e.seen > 0.005 ? +e.seen.toFixed(2) : 0, e.torch ? 1 : 0]);   // C3b: [18] how far he has noticed the joiner (his detection meter), [19] his weapon light
+      e.tgtR && !e.engaged && !e.dead && e.seen > 0.005 ? +e.seen.toFixed(2) : 0, e.torch ? 1 : 0, e.gun && e.gun.egv ? e.gun.egv : 0]);   // EGV: [20] his gun (type | parts)   // C3b: [18] how far he has noticed the joiner (his detection meter), [19] his weapon light
   }
   // Split so each packet stays under one UDP datagram (~1.1 kB): a fragmented unreliable message is lost if any piece is.
   let part = [], sz = 0;
@@ -17331,7 +17331,7 @@ function netEnRx(m) {                                             // joiner
     NET.enLastC = m.c;
   }
   for (const a of m.L) {
-    const [id, slot, x, z, yw, cr, aim, dead, lk, w, fy, st = 0, kit = 0, pose = null, un = 0, nd = 0, vx = 0, rk = null, sn = 0, tc = null] = a; seen.add(id);
+    const [id, slot, x, z, yw, cr, aim, dead, lk, w, fy, st = 0, kit = 0, pose = null, un = 0, nd = 0, vx = 0, rk = null, sn = 0, tc = null, gk = 0] = a; seen.add(id);
     const room0 = stream.rooms.get(slot), room = room0 && mpwKindOk(room0, rk) ? room0 : null;   // MPSYNC: his man in the other kind of room here: not shown
     let e = NET.pup.get(id);
     if (e && (!ENEMY.list.includes(e) || e.room !== room)) { if (ENEMY.list.includes(e) && !e.dead) removeEnemy(e); NET.pup.delete(id); e = null; }
@@ -17339,10 +17339,11 @@ function netEnRx(m) {                                             // joiner
     if (!e) {
       if (dead && st !== 1) { netBodyAsk(id, a, room); continue; }   // dead before this room was built here: his body, where it lies on the host
       if (NET.pupAt === TICK_AT) continue;                           // C4: one new copy a frame (a room's men all came in one packet); the rest with the next 'en'
-      e = netPupMake(room, id, lk, kit, x, z, yw); if (!e) continue;
+      e = netPupMake(room, id, lk, kit, x, z, yw, gk); if (!e) continue;
       NET.pupAt = TICK_AT;
       e.vxSeen = (vx / 100) | 0;                                    // a voice from before the copy was made is not played
     }
+    if (typeof gk === 'string' && gk.length < 200) e.egvWant = gk;   // EGV: the host's gun in his hands
     netPupNade(e, dead || st ? 0 : nd);
     netPupVox(e, vx);
     if (dead && !e.pupDead) e.pupDead = now;                        // dropfix: before netPupState, so a dead copy is never re-armed
@@ -17667,7 +17668,7 @@ function netEsRx(m) {
   const e = NET.pup.get(m.i); if (!e || e.dead || !e.room || !e.room.active) return;
   const r = e.room, f = rF(r), o = NET._p.set(rWX(r, m.o[0]), r.origin.y + m.o[1], rWZ(r, m.o[2])), d = NET._d.set(m.d[0] * f, m.d[1], m.d[2] * f).normalize();
   if (e.gun) { flashBurst(e.gun, e.gun.def); if (e.gun.def.flashLight > 0) { pool.muzzle.position.copy(o).addScaledVector(d, 0.5); pool.muzzleI = e.gun.def.flashLight; pool.muzzle.intensity = pool.muzzleI; pool.muzzleT = pool.muzzleT0 = 0.045; } e.recoilV += (e.w && e.w.recoil) || 0.6; }
-  const W = e.w, gun = W ? W.gun : 'smg', def = e.gun ? e.gun.def : WEAPON_DEFS.smg, n = Math.max(1, Math.min(12, (W && W.pellets) | 0));
+  const W = e.w, gun = W ? W.gun : 'smg', def = e.gun ? (e.gun.egv && W && WEAPON_DEFS[W.gun]) || e.gun.def : WEAPON_DEFS.smg, n = Math.max(1, Math.min(12, (W && W.pellets) | 0));   // EGV: his loadout's round, as on the host
   if (m.tr && TRC_SIM && CONFIG.tracer.guns[gun]) { TRC.arm = 1; TRC.key = CONFIG.tracer.guns[gun]; TRC.his = true; }
   try {
     for (let i = 0; i < n; i++) {
@@ -17683,7 +17684,7 @@ function netEsRx(m) {
   } catch (er) { /* no trace */ }
   if (e.gun) {
     if (def.action === 'pump') e.pumpAt = wnow() + 0.35;            // the hull comes out when he pumps (netPupPose)
-    else if (def.casing) { try { spawnCasing(e.gun, def.casing); } catch (er) { /* no case */ } }
+    else if (def.casing) { try { spawnCasing(e.gun, (e.gun.egv && e.gun.def.casing) || def.casing); } catch (er) { /* no case */ } }
     try { muzzleSmoke(o, d, gun); } catch (er) { /* no smoke */ }
   }
   headWorld(NET._h); enemyShotSfx(o.distanceTo(NET._h), gun, o.clone(), false);
@@ -18602,8 +18603,10 @@ function netPoseOf(e) {
   for (const k of DRIVE_ORDER) { const q = B[k].quaternion, sg = q.w < 0 ? -1 : 1; a.push(f3(q.x * sg), f3(q.y * sg), f3(q.z * sg)); }
   return a;
 }
-function netPupMake(room, id, lk, kit, x, z, yw) {
-  const e = spawnEnemy(room, { gun: lk || 'smg', skill: 0, aggr: 0, kit: kit | 0 }, 0, []); if (!e) return null;
+function netPupMake(room, id, lk, kit, x, z, yw, gk) {
+  const P = typeof gk === 'string' ? egvParse(gk) : null;
+  const e = spawnEnemy(room, { gun: lk || 'smg', skill: 0, aggr: 0, kit: kit | 0, dt: P ? P.t : undefined, db: P ? P.B : undefined, egvKey: P ? gk : undefined }, 0, []); if (!e) return null;
+  if (P) e.egvWant = gk;
   e.puppet = id; e.ammo = 1e9; e.pos.set(x, z); e.yaw = yw;
   if (room.enemies) { const i = room.enemies.indexOf(e); if (i >= 0) room.enemies.splice(i, 1); }
   NET.pup.set(id, e);
@@ -40172,6 +40175,251 @@ function edpFit(t, B, g) {
     try { ubSyncGun(g); } catch (e) { /* no underbarrel */ }
   });
 }
+/* ENEMY REAL GUNS (EGV, ?egv=off = the old code-made guns in their hands). His gun in his hands is the real gun he drops
+   (the same type and parts: spec.dt / spec.db), drawn as a cheap copy: every part simplified once (meshoptimizer, ~25 %
+   of its triangles, cached per part and shared by every gun that has it), then merged per material (a few draws a gun),
+   no physics, no shadow. Each type / build is one template shared by every man who carries it (cloned: geometry and
+   materials shared); the distance detail levels (enemyLodTick) thin it further. Only the guns you hold are full detail. */
+const EGV = { on: !/[?&]egv=off\b/.test(QS), tpl: new Map(), geo: new Map(), k: 0.25, err: 0.012, minTri: 200, max: 24,
+  next: 0, scan: 0, builtAt: -1, fail: new Map(), stat: { tpl: 0, tri0: 0, tri1: 0, swaps: 0, ms: 0 },
+  m: new THREE.Matrix4(), m2: new THREE.Matrix4(), n: new THREE.Matrix3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() };
+function egvKey(t, B) { return t ? t + '|' + (B && ((B.ids && B.ids.length) || B.muz) ? (B.ids || []).slice().sort().join(',') + '|' + (B.muz || '') : '') : null; }
+function egvParse(k) {
+  if (typeof k !== 'string' || !k) return null;
+  const a = k.split('|'), t = a[0];
+  if (!WEAPON_DEFS[t] || !GUN_BUILD[t]) return null;
+  const ids = a[1] ? a[1].split(',').filter(Boolean) : [], muz = a[2] || null;
+  return { t, B: ids.length || muz ? { ids, muz } : null };
+}
+function egvMatOk(m) {
+  return !!m && !m.isShaderMaterial && !m.isRawShaderMaterial && !m.isPointsMaterial && !m.isLineBasicMaterial && !m.isSpriteMaterial
+    && m.blending !== THREE.AdditiveBlending && m !== WM.flash && (m.isMeshStandardMaterial || m.isMeshBasicMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial);
+}
+// One part (a geometry, or one material group of it): floats in its own space, welded, simplified, compacted. Cached.
+function egvPart(geo, gi, s0, c0) {
+  let G = EGV.geo.get(geo); if (!G) { G = new Map(); EGV.geo.set(geo, G); }
+  if (G.has(gi)) return G.get(gi);
+  let out = null;
+  try {
+    const P = geo.attributes.position; if (!P || P.count < 3) { G.set(gi, null); return null; }
+    const rd = (A, k) => { if (!A) return null; const n = A.count, o = new Float32Array(n * k); for (let i = 0; i < n; i++) { o[i * k] = A.getX(i); if (k > 1) o[i * k + 1] = A.getY(i); if (k > 2) o[i * k + 2] = A.getZ(i); } return o; };
+    let pos = rd(P, 3), nrm = rd(geo.attributes.normal, 3), uv = rd(geo.attributes.uv, 2), uv1 = rd(geo.attributes.uv1, 2), col = rd(geo.attributes.color, 3);
+    let idx;
+    if (geo.index) {
+      const I = geo.index, s = Math.max(0, s0 | 0), e = Math.min(I.count, s0 + c0, geo.drawRange.start + geo.drawRange.count);
+      idx = new Uint32Array(Math.max(0, e - s)); for (let i = s; i < e; i++) idx[i - s] = I.getX(i);
+    } else {
+      const s = Math.max(s0 | 0, geo.drawRange.start), e = Math.min(P.count, s0 + c0, geo.drawRange.start + geo.drawRange.count), n = Math.max(0, e - s);
+      const T = new THREE.BufferGeometry(), sl = (a, k) => a ? new THREE.BufferAttribute(a.slice(s * k, e * k), k) : null;
+      T.setAttribute('position', sl(pos, 3)); if (nrm) T.setAttribute('normal', sl(nrm, 3)); if (uv) T.setAttribute('uv', sl(uv, 2)); if (uv1) T.setAttribute('uv1', sl(uv1, 2)); if (col) T.setAttribute('color', sl(col, 3));
+      let W = T;
+      if (n >= 3 * EGV.minTri) { try { W = MVFAST ? mergeVerticesFast(T) : mergeVertices(T); } catch (e) { W = T; } }   // welded so the simplifier can collapse it
+      const g2 = (k) => W.attributes[k] ? W.attributes[k].array : null;
+      pos = g2('position'); nrm = g2('normal'); uv = g2('uv'); uv1 = g2('uv1'); col = g2('color');
+      idx = W.index ? new Uint32Array(W.index.array) : (() => { const a = new Uint32Array(n); for (let i = 0; i < n; i++) a[i] = i; return a; })();
+    }
+    if (idx.length < 3) { G.set(gi, null); return null; }
+    const MS = ENEMY_LOD.on ? ENEMY_LOD.MS : null;
+    EGV.stat.tri0 += idx.length / 3;
+    if (MS && idx.length / 3 >= EGV.minTri) {
+      const r = MS.simplify(idx, pos, 3, Math.max(36, Math.floor(idx.length * EGV.k / 3) * 3), EGV.err, [])[0];
+      if (r && r.length >= 3 && r.length < idx.length) idx = r instanceof Uint32Array ? r : new Uint32Array(r);
+    }
+    EGV.stat.tri1 += idx.length / 3;
+    const map = new Int32Array(pos.length / 3).fill(-1); let n = 0;          // only the vertices still used
+    for (let i = 0; i < idx.length; i++) { const v = idx[i]; if (map[v] < 0) map[v] = n++; }
+    const pk = (a, k) => { if (!a) return null; const o = new Float32Array(n * k); for (let v = 0; v < map.length; v++) if (map[v] >= 0) for (let j = 0; j < k; j++) o[map[v] * k + j] = a[v * k + j]; return o; };
+    const ix = new Uint32Array(idx.length); for (let i = 0; i < idx.length; i++) ix[i] = map[idx[i]];
+    out = { pos: pk(pos, 3), nrm: pk(nrm, 3), uv: pk(uv, 2), uv1: pk(uv1, 2), col: pk(col, 3), idx: ix };
+    if (!out.nrm) {                                                   // no normals of its own: made once here
+      const T = new THREE.BufferGeometry(); T.setAttribute('position', new THREE.BufferAttribute(out.pos, 3)); T.setIndex(new THREE.BufferAttribute(ix, 1)); T.computeVertexNormals();
+      out.nrm = T.attributes.normal.array;
+    }
+  } catch (e) { out = null; }
+  G.set(gi, out);
+  return out;
+}
+// A real gun (createGun / his prefitted drop gun) -> a template: merged, simplified meshes in its root's space, its magazine
+// apart (the reload moves it), a muzzle flash at its real muzzle.
+function egvBake(g, key, t) {
+  const t0 = performance.now(), root = g.prop.root;
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const flash = g.parts && g.parts.flash, magR = g.mag && g.mag.root, body = new Map(), mag = new Map();
+  const add = (o, into) => {
+    const geo = o.geometry; if (!geo || !geo.attributes || !geo.attributes.position) return;
+    const arr = Array.isArray(o.material), mats = arr ? o.material : [o.material];
+    const parts = arr && geo.groups.length ? geo.groups.map((gr, i) => [i, gr.start, gr.count, mats[gr.materialIndex]]) : [[-1, 0, Infinity, mats[0]]];
+    for (const [gi, s, c, m] of parts) {
+      if (!egvMatOk(m) || (m.transparent && m.opacity < 0.05)) continue;
+      const P = egvPart(geo, gi, s, c); if (!P) continue;
+      let L = into.get(m); if (!L) { L = []; into.set(m, L); }
+      if (o.isInstancedMesh) for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, EGV.m2); L.push([P, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld).multiply(EGV.m2)]); }
+      else L.push([P, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)]);
+    }
+  };
+  const walk = (o, into) => {
+    if (!o.visible || o === flash || o.userData.netSkip) return;
+    if (o === magR) into = mag;
+    if (o.isMesh && !o.isSkinnedMesh) add(o, into);
+    for (const c of o.children) walk(c, into);
+  };
+  walk(root, body);
+  const T = { key, t, root: new THREE.Group(), model: new THREE.Group(), magRoot: null, parts: {}, wr: {}, tris: 0, used: 0, def: WEAPON_DEFS[t] };
+  T.root.name = 'egv:' + key; T.root.userData.aoGun = true; T.root.add(T.model);
+  egvMerge(body, T.model, T);
+  if (mag.size) { T.magRoot = new THREE.Group(); T.model.add(T.magRoot); egvMerge(mag, T.magRoot, T); }
+  const fp = EGV.v, fq = EGV.q;
+  if (flash) { flash.updateWorldMatrix(true, false); EGV.m.multiplyMatrices(inv, flash.matrixWorld).decompose(fp, fq, EGV.s); }
+  else { fp.copy(g.wr.muzzle); fq.identity(); }
+  addFlash(T.model, { muzzle: [fp.x, fp.y, fp.z], flash: (T.def && T.def.flash) || 0.08 }, T.parts);
+  T.parts.flash.quaternion.copy(fq);
+  for (const k in g.wr) { const v = g.wr[k]; T.wr[k] = v && v.isVector3 ? v.clone() : v; }
+  T.mflDev = g.mflDev || null; T.sup = !!g.sup;
+  T.root.traverse((o) => { o.raycast = () => {}; if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+  T.root.visible = false; scene.add(T.root);                         // kept out of sight; its shaders compiled in the background
+  try { warmSoon(T.root); } catch (e) { /* compiles when shown */ }
+  EGV.tpl.set(key, T); EGV.stat.tpl++; EGV.stat.ms += performance.now() - t0;
+  egvEvict();
+  return T;
+}
+function egvMerge(into, parent, T) {
+  const v = EGV.v;
+  for (const [m, list] of into) {
+    const hasUv = list.some((x) => x[0].uv), hasUv1 = list.some((x) => x[0].uv1), hasCol = !!m.vertexColors;
+    let V = 0, I = 0; for (const [P] of list) { V += P.pos.length / 3; I += P.idx.length; }
+    if (!I) continue;
+    const pos = new Float32Array(V * 3), nrm = new Float32Array(V * 3), uv = hasUv ? new Float32Array(V * 2) : null, uv1 = hasUv1 ? new Float32Array(V * 2) : null, col = hasCol ? new Float32Array(V * 3).fill(1) : null;
+    const idx = V > 65535 ? new Uint32Array(I) : new Uint16Array(I);
+    let vo = 0, io = 0;
+    for (const [P, M] of list) {
+      const n = P.pos.length / 3, nm = EGV.n.getNormalMatrix(M), flip = M.determinant() < 0;
+      for (let i = 0; i < n; i++) {
+        v.fromArray(P.pos, i * 3).applyMatrix4(M).toArray(pos, (vo + i) * 3);
+        v.fromArray(P.nrm, i * 3).applyMatrix3(nm).normalize().toArray(nrm, (vo + i) * 3);
+      }
+      if (uv && P.uv) uv.set(P.uv, vo * 2);
+      if (uv1) uv1.set(P.uv1 || P.uv || new Float32Array(n * 2), vo * 2);
+      if (col && P.col) col.set(P.col, vo * 3);
+      for (let i = 0; i < P.idx.length; i += 3) {
+        idx[io + i] = P.idx[i] + vo;
+        idx[io + i + 1] = P.idx[flip ? i + 2 : i + 1] + vo;
+        idx[io + i + 2] = P.idx[flip ? i + 1 : i + 2] + vo;
+      }
+      vo += n; io += P.idx.length;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    if (uv) geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    if (uv1) geo.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
+    if (col) geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    geo.computeBoundingSphere(); geo.computeBoundingBox();
+    const mesh = new THREE.Mesh(geo, m); mesh.name = 'egv';
+    parent.add(mesh); T.tris += I / 3;
+  }
+}
+// Templates nobody carries any more go first once there are more than EGV.max.
+function egvEvict() {
+  if (EGV.tpl.size <= EGV.max) return;
+  const inUse = new Set(); for (const e of ENEMY.list) if (e.gun && e.gun.egvT) inUse.add(e.gun.egvT);
+  const L = [...EGV.tpl.values()].filter((T) => !inUse.has(T) && T.key.indexOf('|') !== T.key.length - 1).sort((a, b) => a.used - b.used);   // factory templates stay
+  while (EGV.tpl.size > EGV.max && L.length) {
+    const T = L.shift(); EGV.tpl.delete(T.key);
+    if (T.root.parent) T.root.parent.remove(T.root);
+    T.root.traverse((o) => { if (o.isMesh && o.name === 'egv') o.geometry.dispose(); });
+  }
+}
+// His copy of a template (shared geometry and materials), as e.gun.
+function egvGun(T) {
+  const root = T.root.clone(true), a = [], b = [];
+  T.root.traverse((o) => a.push(o)); root.traverse((o) => b.push(o));
+  const map = new Map(); for (let i = 0; i < a.length; i++) map.set(a[i], b[i]);
+  const parts = {}; for (const k in T.parts) parts[k] = map.get(T.parts[k]) || null;
+  if (parts.flashGlow) parts.flashGlow.onBeforeRender = mflBill;    // (clone() does not copy it)
+  root.visible = true; root.position.set(0, 0, 0); root.quaternion.identity();
+  root.traverse((o) => { o.raycast = () => {}; });
+  root.userData.aoGun = true;
+  T.used = performance.now();
+  return { root, model: map.get(T.model), parts, magRoot: T.magRoot ? map.get(T.magRoot) : null, flashT: 0, def: T.def, wr: T.wr, prop: { root },
+    primary: null, egv: T.key, egvT: T, type: T.t, mflDev: T.mflDev, sup: T.sup };
+}
+// What he should carry: the host's men = their drop type and build (his prefitted drop gun if made, else the factory gun of
+// that type until it is); the co-op joiner's copies = what the host shows (en [20]).
+function egvWant(e) {
+  if (e.puppet) return e.egvWant || null;
+  if (!e.spec || e.net || e.mine3p) return null;
+  const t = enemyDropType(e); if (!t) return null;
+  if (e.dropPre && e.dropPre.t === t) return egvKey(t, e.dropPre.B);
+  return egvKey(t, e.spec.db || null);
+}
+function egvFor(spec, W) {                                         // spawnEnemy: a template ready for him, else null (the code-made gun, swapped later)
+  if (!EGV.on || !spec) return null;
+  let k = null;
+  if (spec.egvKey) k = spec.egvKey;
+  else { const t = enemyDropType({ spec, w: W }); if (!t) return null; k = egvKey(t, spec.db || null); }
+  const T = EGV.tpl.get(k) || EGV.tpl.get(k.split('|')[0] + '|');
+  return T || null;
+}
+function egvSwap(e, T) {
+  const old = e.gun, ng = egvGun(T);
+  if (old && old.root) { ng.root.position.copy(old.root.position); ng.root.quaternion.copy(old.root.quaternion); if (old.root.parent) old.root.parent.remove(old.root); }
+  e.root.add(ng.root);
+  e.gun = ng; EGV.stat.swaps++;
+}
+// A template with no prefitted gun to bake from: a real one made (ebWithBuild + createGun), baked, removed. One per call.
+function egvBuild(key) {
+  const P = egvParse(key); if (!P) { EGV.fail.set(key, 1e12); return null; }
+  let p = null;
+  try {
+    p = ebWithBuild(P.t, P.B || { ids: [], muz: null }, () => createGun(P.t));
+    return egvBake(p.item, key, P.t);
+  } catch (e) { console.warn('[egv]', key, e); EGV.fail.set(key, performance.now() + 30000); return null; }
+  finally { if (p) { try { removeProp(p); } catch (e) { /* gone */ } } }
+}
+function egvReady() { return EGV.on && (!ENEMY_LOD.on || ENEMY_LOD.MS || !ENEMY.loading) && WEAPON && WEAPON.flashGeo; }
+function egvTick(now, force) {
+  if (!egvReady() || rleanMap()) return;                             // (no men on the range map)
+  const calm = force || edpCalm(now);
+  // 1) the factory guns, built ahead (title, quiet moments): then no man ever shows a code-made gun
+  if (calm && now >= EGV.next && EGV.builtAt !== TICK_AT && EDP.builtAt !== TICK_AT) {
+    for (const t of EDP.types) {
+      const k = t + '|';
+      if (!GUN_BUILD[t] || !WEAPON_DEFS[t] || EGV.tpl.has(k) || (EGV.fail.get(k) || 0) > performance.now()) continue;
+      egvBuild(k); EGV.builtAt = TICK_AT; EGV.next = now + (force ? 0 : 0.8);
+      return;
+    }
+  }
+  if (force || now < EGV.scan) return;
+  EGV.scan = now + 0.25;
+  const cur = stream.current;
+  for (const e of ENEMY.list) {
+    if (e.dead || e.unarmed || e.downed || e.surr || e.net || e.mine3p || !e.room || !e.room.active || !e.gun || !e.gun.root || e.gun.root.parent !== e.root) continue;
+    if (e.reloadT > 0 || (e.msw && e.msw.on) || e.enade || e.gsw) continue;
+    const k = egvWant(e); if (!k || e.gun.egv === k) { e.egvWait = 0; continue; }
+    let T = EGV.tpl.get(k);
+    if (!T && calm && EGV.builtAt !== TICK_AT && EDP.builtAt !== TICK_AT && (EGV.fail.get(k) || 0) <= performance.now()) {
+      const src = !e.puppet && e.dropPre && e.dropPre.p && egvKey(e.dropPre.t, e.dropPre.B) === k ? e.dropPre.p.item : null;
+      if (src || (e.puppet && (e.room === cur || Math.abs(e.room.slot - (cur ? cur.slot : 0)) <= 1))) {   // host men: only from his prefitted gun (no extra gun built); co-op copies: built here once
+        if (!EGV.job) {                                               // between frames (idle time), not inside one
+          const dp = e.dropPre, sk = k;
+          EGV.job = true; EGV.builtAt = TICK_AT;
+          const run = () => { try { if (!EGV.tpl.has(sk)) { if (src) { if (dp && dp.p && !dp.p.removing) egvBake(dp.p.item, sk, dp.t); } else egvBuild(sk); } } catch (er) { console.warn('[egv]', er); EGV.fail.set(sk, performance.now() + 30000); } EGV.job = false; };
+          if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 500 }); else setTimeout(run, 30);
+        }
+      }
+    }
+    if (!T) {                                                       // not yet: at least the right type
+      const F = EGV.tpl.get(k.split('|')[0] + '|');
+      if (F && !e.gun.egv) egvSwap(e, F);
+      continue;
+    }
+    // a change of parts on a gun he already shows: when you are not looking at him (or after a while)
+    e.egvWait = (e.egvWait || 0) + 0.25;
+    if (e.gun.egv && e.egvWait < 6 && e.room === cur && !enemyOffscreen(e)) continue;
+    egvSwap(e, T); e.egvWait = 0;
+  }
+}
 function rfWarm(now) {                                             // the first rooms built: pay the first-time costs before any fight
   RF.warmAt = now + 1.5;
   if (rleanMap()) return;                                            // 3.13: no men on the range map
@@ -40465,8 +40713,9 @@ function spawnEnemy(room, spec = null, idx = 0, taken = []) {
   const root = model.driver.clone(true);
   const B = {};
   root.traverse((o) => { if (o.userData.bone) B[o.userData.bone] = o; });
-  const gb = enemyGunBuild(W.gun), gd = WEAPON_DEFS[W.gun];
-  if (gd.magType) {
+  const egT = EGV.on ? egvFor(spec, W) : null;                    // EGV: the real gun he drops, as a cheap copy
+  const gb = egT ? egvGun(egT) : enemyGunBuild(W.gun), gd = egT ? egT.def : WEAPON_DEFS[W.gun];
+  if (!egT && gd.magType) {
     const mag = enemyMagBuild(gd.magType);
     mag.root.position.set(gd.magSeat.pos[0], gd.magSeat.pos[1], gd.magSeat.pos[2]);
     mag.root.rotation.x = gd.magSeat.rotX;
@@ -40476,7 +40725,7 @@ function spawnEnemy(room, spec = null, idx = 0, taken = []) {
   root.add(gb.root);
   root.userData.noSnap = true;                                    // HOLE SNAP: a man is not a wall
   room.group.add(root);
-  const gun = { root: gb.root, model: gb.model, parts: gb.parts, magRoot: gb.magRoot || null, flashT: 0, def: gd, wr: WR[W.gun], prop: { root: gb.root }, primary: null };
+  const gun = egT ? gb : { root: gb.root, model: gb.model, parts: gb.parts, magRoot: gb.magRoot || null, flashT: 0, def: gd, wr: WR[W.gun], prop: { root: gb.root }, primary: null };
   const sp = spec.rf && (RF.place || spec.rf === true || spec.rf.warm) ? { x: 0, z: 0, yaw: 0 } : enemySpawnSpot(room, taken); RF.place = false;   // reinforcements: rfSpawn places him (one that comes with a rebuilt room takes a spawn spot)   // apartment: the far end   // outdoor start: door squad, yard, tower
   taken.push(sp);
   const e = {
@@ -41434,7 +41683,7 @@ function gswStow(e, def, outP, outQ) {                             // the holste
   }
 }
 const _gswP = new THREE.Vector3(), _gswQ = new THREE.Quaternion();
-if (/[?&]dev\b/.test(QS) && window.__cqcNet) Object.assign(window.__cqcNet, { MSWAP, GSW, EFEET, eFlinch, gswWant, mswMag, enemyPose: (...a) => enemyPose(...a), spawnEnemy: (...a) => spawnEnemy(...a), removeEnemy: (...a) => removeEnemy(...a) });
+if (/[?&]dev\b/.test(QS) && window.__cqcNet) Object.assign(window.__cqcNet, { MSWAP, EGV, egvTick: (...a) => egvTick(...a), GSW, EFEET, eFlinch, gswWant, mswMag, enemyPose: (...a) => enemyPose(...a), spawnEnemy: (...a) => spawnEnemy(...a), removeEnemy: (...a) => removeEnemy(...a) });
 function gswPose(e, dt) {                                          // enemyPose, after the gun pose: blend toward its place
   const S = e.gsw; if (!S) { e.gswW = 0; return; }
   S.t += dt;
@@ -42071,7 +42320,7 @@ function aimFixOk(e, dt, now, aimed) {
 }
 const _es = { o: new THREE.Vector3(), m: new THREE.Vector3(), d: new THREE.Vector3(), d1: new THREE.Vector3(), b: new THREE.Vector3(), x: new THREE.Vector3(), y: new THREE.Vector3() };
 function enemyShoot(e, now) {
-  const g = e.gun, d = g.def, W = e.w;
+  const g = e.gun, W = e.w, gd = g.def, d = g.egv ? (WEAPON_DEFS[W.gun] || gd) : gd;   // EGV: the round, the pump and the light are his loadout's (gameplay); the case and flash his gun's
   g.root.updateWorldMatrix(true, false);
   _es.o.copy(g.wr.chamber).applyMatrix4(g.root.matrixWorld);
   _es.m.copy(g.wr.muzzle).applyMatrix4(g.root.matrixWorld);
@@ -42095,7 +42344,7 @@ function enemyShoot(e, now) {
   e.ammo--;
   // flash, light, brass, sound
   if (W.sup && !g.mflDev) g.mflDev = 'can';                    // MFL: his can (none of his loadouts carries one today)
-  flashBurst(g, d);
+  flashBurst(g, gd);
   const MF = MFL.on && !!g.parts.flashProng;
   if (MF ? g.mflL > 0 : d.flashLight > 0) {
     pool.muzzle.position.copy(_es.m).addScaledVector(_es.d, 0.06);
@@ -42106,7 +42355,7 @@ function enemyShoot(e, now) {
   }
   if (d.action === 'pump') e.pumpAt = now + 0.35;              // step 9: the hull comes out when he pumps
   else if (W.bolt) { e.boltAt = now + W.bolt[0]; e.boltPh = 0; }   // outdoor start: a bolt gun ejects when he works the bolt
-  else spawnCasing(g, d.casing);
+  else spawnCasing(g, gd.casing || d.casing);
   e.recoilV += W.recoil;
   muzzleSmoke(_es.m, _es.b, W.gun);                             // step 10
   headWorld(_ev.h);
@@ -44044,6 +44293,7 @@ function enemiesUpdate(dt, now, dtP = dt, nowP = now) {
   if (AI_ON()) aiDoors();                                       // step 11: a door opening into a room is heard
   if (SURR.on) surrFrame();                                     // step 117: your bore lines, once a frame
   rfTick(dt, now);                                              // reinforcements (CONFIG.enemy.reinforce, ?reinf=off)
+  if (EGV.on) egvTick(now);                                     // EGV: real guns in their hands (cheap copies)
   for (const e of ENEMY.list) {
     if (e.dead || !e.room.active) continue;
     const nearRem = !e.net && !e.puppet && NET.remRoom && netCoop() && NET.role === 'host' && Math.abs(NET.remRoom.slot - e.room.slot) <= 1;   // co-op host: the joiner may be fighting him in a room you can't see
@@ -60784,6 +61034,7 @@ async function titlePreload() {
       if (RF.warm.length === n) break;                              // no quiet room built yet: the game does it later
       await idle(80);
     }
+    for (let i = 0; i < 6 && !gameStarted && EGV.on; i++) { try { egvTick(performance.now() / 1000, true); } catch (e) { /* built in play */ } await idle(40); }   // EGV: the real guns in their hands
     mark('enemies'); await idle();
     if (!LOWMEM.on) try { for (let i = 0; i < 11 && !gameStarted; i++) { edpTick(performance.now() / 1000, true); await idle(40); }   // 2.89: low memory: built when calm in play
       try { const mp = JSON.parse(localStorage.getItem('cqc.mp.v2') || '{}'); if (mp.play && mp.play !== 'solo') for (let i = 0; i < 5 && !gameStarted; i++) { netPoolTick(0, true); await idle(40); } } catch (e) { /* built in play */ } } catch (e) { /* built in play */ }   // update 2.66; 2.81: multiplayer chosen = his gun copies built now too
