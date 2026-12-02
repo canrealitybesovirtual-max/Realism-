@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.59</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.60</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.59</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.60</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10598,7 +10598,10 @@ function bayBuild(room) {
   const geoOf = (geo, y0) => { room.ownGeo.push(geo); return bayLmY(geo, y0); };
   const SB = BAYM.on ? { blk: [], slv: [], caps: [], n: L0.lanes.length * 8 } : null;   // 3.16: shared static parts (merged after the lanes)
   L0.lanes.forEach((x, i) => {
-    if (STL.on && i === STL.lane) return;                            // 3.59: the steel lane has no carrier
+    if (STL.on && i === STL.lane) {                                  // 3.59 / 3.60: the steel lane: no carrier, its own panel buttons and TV page
+      const L = { i, x, steel: true, room, btns: STL.btns, dist: 0, goal: 0, style: 'steel', holes: [], marks: [], byKind: {}, hits: 0, pts: 0, best: 0, xs: 0, onFig: 0, shots: 0, last: null, gen: 0, missAt: 0, sweepAt: 0 };
+      st.lanes.push(L); bayPanelBuild(room, L, SB); bayTvBuild(room, L, SB); return;
+    }
     const cg = new THREE.Group(); cg.name = 'carrier' + i; cg.userData.noWear = true; cg.userData.noSnap = true; g.add(cg);   // 3.15: it moves: not in the hole-snap grid
     const add = (geo, mat, px, py, pz, rx = 0) => { const m = new THREE.Mesh(geoOf(geo.translate(0, 0, 0), py), mat); m.position.set(px, py, pz); m.rotation.x = rx; m.castShadow = true; m.receiveShadow = true; cg.add(m); return m; };
     const PIV = BAYD.railY - 0.047 - 0.135;                           // 3.21: the hanger's pivot (top of the rods): the target rolls down / up from here
@@ -10678,7 +10681,7 @@ function bayStaticMerge(room, SB) {
 }
 // Move a lane's carrier to m metres from the firing line (mesh and colliders).
 function bayTargetAt(room, i, m) {
-  const st = room.bay, L = st && st.lanes[i]; if (!L) return;
+  const st = room.bay, L = st && st.lanes[i]; if (!L || L.steel) return;
   L.dist = clamp(m, BAYT.min, BAYT.max);
   const z = room.layout.bay.line - L.dist;
   L.cg.position.set(L.x, 0, z); L.cg.updateMatrix(); L.cg.updateMatrixWorld(true);
@@ -10695,9 +10698,9 @@ function bayActivate(room, box, walk) {
   }
   for (const x of B.lanes) { box((BAYD.lane - 0.07) / 2, 0.48, 0.23, x, 0.48, z0 + 0.22, 0.5, 0, 'metal'); walk(x, z0 + 0.22, (BAYD.lane - 0.07) / 2, 0.23, 0.97); }
   box(room.w / 2, 1.6, 0.4, 0, 1.6, B.trapZ + 1.2, 0.5, 0, 'metal'); walk(0, B.trapZ + 0.8, room.w / 2, 1.2);
-  if (STL.on && room.bay && room.bay.steel) stlActivate(room, walk);
   const st = room.bay;
   if (st) for (const L of st.lanes) {                                 // the paper (rounds go through it to the trap) and the deflector plate
+    if (L.steel) continue;
     L.col = box(BAYT.W / 2, BAYT.H / 2, 0.006, L.x, 0, 0, 0.5, 0, 'wood');
     const I = colliderInfo.get(L.col.handle); if (I) I.bay = { t: 'paper', i: L.i, room };
     if (BOOTH.on && L.show < 0.95) L.col.setEnabled(false);             // 3.21: rolled up: rounds go on to the trap
@@ -10790,7 +10793,7 @@ function bayPanelBuild(room, L, SB) {
     const fg = new THREE.PlaneGeometry(BAYC.pw, BAYC.ph);
     if (SB) faces.push(bayBake(fg, pg, 0, 0, 0.0305)); else put(null, fg, fm, 0, 0, 0.0305);
     const ax = new THREE.Vector3(0, 0, 1).applyEuler(pg.rotation);   // the caps' push axis (room space)
-    BAYC.btns.forEach(([id, , col], k) => {
+    (L.btns || BAYC.btns).forEach(([id, , col], k) => {
       const bx = (k % 2 ? 1 : -1) * BAYC.bx, by = BAYC.by[k < 2 ? 0 : 1];   // 3.17: 42 mm caps, 100 mm apart
       put(SB && SB.slv, new THREE.CylinderGeometry(0.027, 0.027, 0.008, 32).rotateX(Math.PI / 2), M.silver, bx, by, 0.034);   // stainless bezel
       const cap = new THREE.Object3D(); cap.position.set(bx, by, 0.042); pg.add(cap); cap.updateMatrix();   // where the cap is (presses, fingertips)
@@ -10819,6 +10822,7 @@ function bayPanelBuild(room, L, SB) {
   bayPanelDraw(L);
 }
 function bayPanelDraw(L) {
+  if (L.steel) { stlPanelDraw(L); return; }
   const P = L.face; if (!P) return;
   const moving = Math.abs(L.goal - L.dist) > 0.02, sig = `${L.dist.toFixed(1)}|${moving}|${L.style}`;
   if (sig === P.drawn) return; P.drawn = sig;
@@ -10856,6 +10860,7 @@ function bayGroup(L) {                                               // the grou
   return P.length > 1 ? Math.round(g * 100) : null;
 }
 function bayTvDraw(L) {
+  if (L.steel) { stlTvDraw(L); return; }
   const T = L.tv; if (!T) return;
   const acc = L.shots ? Math.round(100 * Math.min(1, L.onFig / L.shots)) : null, grp = bayGroup(L), last = L.last;
   const sig = `${L.dist.toFixed(1)}|${L.pts}|${L.hits}|${L.shots}|${L.xs}|${last ? last.t : 0}|${L.style}`;
@@ -10906,6 +10911,7 @@ function bayLaneReset(L, style) {
 function bayButton(room, L, id, P) {
   P = P || L.panel; const B = P && P.btns.find((b) => b.id === id); if (B) B.push = 1;
   try { btnSfx('term', B ? B.cap.getWorldPosition(_bcW) : null); } catch (e) { /* no audio yet */ }
+  if (L.steel) { stlToggle(room, id); bayPanelDraw(L); bayTvDraw(L); return; }   // 3.60: each button raises / lowers its steel target
   if (id === 'send') { const from = Math.max(L.goal, L.dist); L.goal = BAYC.stops.find((s) => s > from + 0.05) || BAYT.max; }
   else if (id === 'ret') L.goal = BAYC.home;
   else if (id === 'reset') { bayLaneReset(L); bayBrassSweep(room, L); L.sweepAt = performance.now() + (CONFIG.brass.settle + 0.5) * 1000; }   // 3.14: fresh sheet and the lane's brass swept (3.15: again once the last cases settle)
@@ -10974,7 +10980,7 @@ function bayLaneTick(room, L, dt) {
     }
   }
   const gap = L.goal - L.dist, dir = Math.sign(gap);
-  if (Math.abs(gap) > 0.005 || Math.abs(L.v || 0) > 0.01) {
+  if (!L.steel && (Math.abs(gap) > 0.005 || Math.abs(L.v || 0) > 0.01)) {
     L.v = L.v || 0;
     if (L.v * dir < 0) {                                               // 3.15: going the other way: brake to a stop first (signed speed)
       const nv = L.v - Math.sign(L.v) * 2 * BAYC.acc * dt; L.v = Math.sign(nv) === Math.sign(L.v) ? nv : 0;
@@ -11023,171 +11029,371 @@ function bayFarTick() {
   bayBrassEnv();
 }
 // 3.14: spent brass reflects the bay (its own capture) while you are on the range: on the black mat it read as black holes.
-/* 3.59 STEEL LANE (STL, ?steellane=off = lane 6 a paper lane like the rest): lane 6 has no carrier; reactive AR500 steel
- * stands downrange in it, shot from booth 6: a spinner at 7 m (small plate on top, big plate under the axle: a hit on the
- * top plate spins it over, the heavy plate brings it back to rest), a dueling tree at 11 m (six paddles on pivots up the
- * post: a hit swings a paddle over the top to the other side), a plate rack at 16 m (five plates that fall back when hit;
- * the rack pulls them up again 1.5 s after the last one is down) and a gong at 25 m (hangs on chains, swings with each
- * hit). Rounds are tested against the plates analytically (stlRay in traceBullet0: each plate's own frame, its face); the
- * plates move by simple physics (pendulums with damping) or eased flips, with a steel ring pitched to each plate's size.
- * No colliders (the round stops on the plate; the stands have walk boxes). Every round is traced on both multiplayer sides,
- * so both see the steel move. */
+/* 3.59 / 3.60 STEEL LANE (STL, ?steellane=off = lane 6 a paper lane like the rest): lane 6 has no carrier; its booth panel has
+ * one lit button per steel target (SPINNER, TREE, RACK, GONG) and each target rises out of a floor lift when its button is
+ * pressed (and sinks again on a second press). Built like the real AR500 targets: square-tube stands on welded feet with
+ * gussets, pillow-block bearings, collars and bolts, 3/8 in plates painted white (the gong orange) whose own canvas gets a
+ * lead splash and a chip of bare steel where each round lands. Motion is physics: the spinner (top 5 in plate, bottom 8 in
+ * plate on a bar through a bearing hub) spins over when the top is hit and the heavy plate rights it; dueling-tree paddles
+ * are pendulums held by stop bolts: a hit with enough energy carries a paddle over the top, gravity takes it down onto the
+ * other side's stop (bounce, clank), a weak hit falls back; plate-rack plates fall back onto a catch bar with a bounce and
+ * a reset bar lifts them all once the last is down; the gong swings and twists on its two chains. The stands shake a
+ * little with each hit. Rounds are tested against each plate's face analytically (stlRay in traceBullet0) and stop there.
+ * Both multiplayer sides trace every round; a button press is sent ('stl') so both see the same targets out. */
 const STL = { on: !/[?&]steellane=off\b/.test(QS), lane: 5, mats: null, o: new THREE.Vector3(), d: new THREE.Vector3(), n: new THREE.Vector3(), p: new THREE.Vector3(),
-  hit: { t: 0, pl: null, lx: 0, ly: 0 }, spin: 7, tree: 11, rack: 16, gong: 25 };
-function stlMats(room) {
+  hit: { t: 0, pl: null, lx: 0, ly: 0 }, kinds: ['spin', 'tree', 'rack', 'gong'], dist: { spin: 7, tree: 11, rack: 16, gong: 25 },
+  sink: { spin: 1.0, tree: 1.62, rack: 0.98, gong: 2.12 }, rise: 1.1, PX: 256,
+  btns: [['spin', 'SPINNER', '#2a2c2f', 0], ['tree', 'TREE', '#2a2c2f', 1], ['rack', 'RACK', '#2a2c2f', 2], ['gong', 'GONG', '#2a2c2f', 3]],
+  name: { spin: 'SPINNER', tree: 'DUELING TREE', rack: 'PLATE RACK', gong: 'GONG' } };
+function stlBoxUV(geo, tl) {                                          // box-projected UVs in metres (the powder coat scan)
+  const P = geo.attributes.position, N = geo.attributes.normal, U = geo.attributes.uv; if (!U || !N) return geo;
+  for (let i = 0; i < P.count; i++) {
+    const ax = Math.abs(N.getX(i)), ay = Math.abs(N.getY(i)), az = Math.abs(N.getZ(i)), px = P.getX(i), py = P.getY(i), pz = P.getZ(i);
+    if (ax >= ay && ax >= az) U.setXY(i, pz / tl, py / tl); else if (ay >= az) U.setXY(i, px / tl, pz / tl); else U.setXY(i, px / tl, py / tl);
+  }
+  return geo;
+}
+function stlMats() {
   if (STL.mats) return STL.mats;
-  const LM = bayLightMaps(), S = (o) => new THREE.MeshStandardMaterial(Object.assign({ lightMap: LM.wall, lightMapIntensity: LM.k * 0.7 }, o));
+  const LM = bayLightMaps(), sets = (typeof KIT !== 'undefined' && KIT.sets) || {}, ps = sets['painted steel'];
+  const S = (o) => new THREE.MeshStandardMaterial(Object.assign({ lightMap: LM.wall, lightMapIntensity: LM.k * 0.7 }, o));
+  const frame = ps ? S({ map: ps.map, normalMap: ps.normalMap, roughnessMap: ps.orm, metalnessMap: ps.orm, roughness: 1.05, metalness: 1, color: new THREE.Color('#5b5f65'), envMapIntensity: 0.35 })   // flat black powder coat (the scan's scratches and chips)
+    : S({ color: 0x24262a, roughness: 0.6, metalness: 0.45 });
+  frame.userData.tile = 0.45;
   return (STL.mats = {
-    face: S({ color: 0xdedad0, roughness: 0.66, metalness: 0.15 }),          // white target paint on AR500
-    orange: S({ color: 0xd2601c, roughness: 0.6, metalness: 0.15 }),        // the gong's face
-    frame: S({ color: 0x2a2c30, roughness: 0.55, metalness: 0.55 }),        // painted steel stands
-    edge: S({ color: 0x6b6e72, roughness: 0.38, metalness: 0.85 }),         // bare steel: plate edges, axles, chains
+    frame,
+    steel: S({ color: 0x74777b, roughness: 0.4, metalness: 0.9 }),                  // bare steel: plate edges, axle, pins
+    zinc: S({ color: 0x9a9da0, roughness: 0.34, metalness: 0.95 }),                 // zinc-plated bolts, chain, shackles
+    weld: S({ color: 0x3a3532, roughness: 0.75, metalness: 0.5 }),
+    hatch: S({ color: 0x55585c, roughness: 0.55, metalness: 0.8, lightMap: LM.floor, lightMapIntensity: LM.k * 0.6 }),   // the floor lift's steel cover
+    gap: new THREE.MeshBasicMaterial({ color: 0x050506 }),
+    paint: S({ color: 0x9e9a92, roughness: 0.74, metalness: 0.1 }),                 // the plates' backs
+    paintO: S({ color: 0xc5541a, roughness: 0.66, metalness: 0.1 }),
   });
 }
+// A plate's painted face: base coat, mottling, old painted-over hits; hits are drawn on it in play.
+function stlFace(room, r, col, seed) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = STL.PX;
+  const x = cv.getContext('2d'), W = STL.PX, R = mulberry32(seed);
+  x.fillStyle = col; x.fillRect(0, 0, W, W);
+  for (let i = 0; i < 90; i++) { const a = R() * W, b = R() * W, rr = 6 + R() * 30; x.fillStyle = `rgba(${R() < 0.5 ? '255,255,255' : '60,55,50'},${0.025 + R() * 0.04})`; x.beginPath(); x.arc(a, b, rr, 0, 6.29); x.fill(); }
+  for (let i = 0; i < 9 + R() * 8; i++) {                               // old hits painted over: faint grey ghosts
+    const a = W * (0.2 + R() * 0.6), b = W * (0.2 + R() * 0.6), rr = 3 + R() * 6; x.fillStyle = 'rgba(90,92,96,0.16)'; x.beginPath(); x.arc(a, b, rr, 0, 6.29); x.fill();
+    x.strokeStyle = 'rgba(90,92,96,0.1)'; x.lineWidth = 1.2; for (let k = 0; k < 7; k++) { const t = R() * 6.29; x.beginPath(); x.moveTo(a, b); x.lineTo(a + Math.cos(t) * rr * (2 + R() * 2), b + Math.sin(t) * rr * (2 + R() * 2)); x.stroke(); }
+  }
+  const g = x.createRadialGradient(W / 2, W / 2, W * 0.36, W / 2, W / 2, W * 0.5); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(40,36,32,0.35)');   // grime and wear at the edge
+  x.fillStyle = g; x.fillRect(0, 0, W, W);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  room.ownTex = room.ownTex || []; room.ownTex.push(tex);
+  return { cv, tex, n: 0 };
+}
+// A round on the face: bare steel where the paint flew off, the lead splash, its spatter streaks.
+function stlMark(P, lx, ly, k) {
+  const F = P.face, x = F.cv.getContext('2d'), W = STL.PX, s = W / (2 * P.r);
+  const px = W / 2 + lx * s, py = W / 2 - ly * s, r0 = Math.max(2.2, (0.0055 + 0.0025 * k) * s);
+  x.save(); x.translate(px, py); x.rotate(Math.random() * 6.29);
+  x.fillStyle = '#8e9195'; x.beginPath();                              // the chip: an irregular patch of bare steel
+  for (let i = 0; i < 12; i++) { const t = i / 12 * 6.29, rr = r0 * (1.9 + Math.random() * 1.6); i ? x.lineTo(Math.cos(t) * rr, Math.sin(t) * rr) : x.moveTo(Math.cos(t) * rr, Math.sin(t) * rr); }
+  x.closePath(); x.fill();
+  x.strokeStyle = 'rgba(118,120,124,0.85)';                            // lead spatter streaks
+  for (let i = 0; i < 10 + k * 5; i++) { const t = Math.random() * 6.29, l = r0 * (2.5 + Math.random() * 5); x.lineWidth = 0.7 + Math.random() * 1.6; x.beginPath(); x.moveTo(Math.cos(t) * r0 * 0.6, Math.sin(t) * r0 * 0.6); x.lineTo(Math.cos(t) * l, Math.sin(t) * l); x.stroke(); }
+  for (let i = 0; i < 8; i++) { const t = Math.random() * 6.29, l = r0 * (3 + Math.random() * 5); x.fillStyle = 'rgba(105,107,111,0.8)'; x.beginPath(); x.arc(Math.cos(t) * l, Math.sin(t) * l, 0.6 + Math.random() * 1.2, 0, 6.29); x.fill(); }
+  const g = x.createRadialGradient(0, 0, 0, 0, 0, r0); g.addColorStop(0, '#4b4d51'); g.addColorStop(0.7, '#626468'); g.addColorStop(1, 'rgba(98,100,104,0)');
+  x.fillStyle = g; x.beginPath(); x.arc(0, 0, r0, 0, 6.29); x.fill();
+  x.restore(); F.tex.needsUpdate = true; F.n++;
+}
 function stlBuild(room) {
-  const B = room.layout.bay, x = B.lanes[STL.lane], M = stlMats(room), g = room.group, st = room.bay;
+  const B = room.layout.bay, x = B.lanes[STL.lane], M = stlMats(), g = room.group, st = room.bay;
+  const T = st.steel = { x, plates: [], tg: {}, out: {}, k: {}, statics: {}, spin: null, tree: [], rack: [], rackT: 0, rackUp: 0, gong: null, shake: {} };
   const own = (geo) => { room.ownGeo.push(geo); return geo; };
-  const T = st.steel = { x, plates: [], spin: null, tree: [], rack: [], rackT: 0, gong: null };
-  const stat = new Map(), sAdd = (geo, mat, px, py, pz, rx = 0, ry = 0, rz = 0) => {   // static frame parts, merged per material
+  const mesh = (geo, mat, par, px = 0, py = 0, pz = 0, rx = 0, ry = 0, rz = 0) => {
+    if (mat === M.frame) stlBoxUV(geo, mat.userData.tile);
+    const m = new THREE.Mesh(own(bayLmY(geo, py)), mat); m.position.set(px, py, pz); m.rotation.set(rx, ry, rz); m.castShadow = true; m.receiveShadow = true; par.add(m); return m;
+  };
+  const statAdd = (kind) => { const a = new Map(); T.statics[kind] = a; return (geo, mat, px, py, pz, rx = 0, ry = 0, rz = 0) => {
     _bbO.position.set(px, py, pz); _bbO.rotation.set(rx, ry, rz); _bbO.updateMatrix(); geo.applyMatrix4(_bbO.matrix);
-    let a = stat.get(mat); if (!a) stat.set(mat, a = []); a.push(geo);
+    if (mat === M.frame) stlBoxUV(geo, mat.userData.tile);
+    let l = a.get(mat); if (!l) a.set(mat, l = []); l.push(geo);
+  }; };
+  const tube = (w, h, d) => new THREE.BoxGeometry(w, h, d);                // square tube / flat bar
+  const rod = (r, l) => new THREE.CylinderGeometry(r, r, l, 14);
+  const bolt = (add, px, py, pz, axis) => {                           // a hex head + washer, axis 'x' | 'y' | 'z'
+    const h = new THREE.CylinderGeometry(0.0095, 0.0095, 0.006, 6), wsh = new THREE.CylinderGeometry(0.012, 0.012, 0.002, 16);
+    const rx = axis === 'z' ? Math.PI / 2 : 0, rz = axis === 'x' ? Math.PI / 2 : 0;
+    add(wsh, M.zinc, px, py, pz, rx, 0, rz); add(h, M.zinc, px + (axis === 'x' ? 0.004 : 0), py + (axis === 'y' ? 0.004 : 0), pz + (axis === 'z' ? 0.004 : 0), rx, 0, rz);
   };
-  const plate = (node, kind, r, sq, ring) => { const P = { node, kind, r, sq: !!sq, ring, inv: new THREE.Matrix4(), tgt: null, yo: 0 }; T.plates.push(P); return P; };
-  const disc = (r, th, mat, edgeMat) => {                                // a plate: painted face, bare edge
-    const grp = new THREE.Group();
-    const f = new THREE.Mesh(own(bayLmY(new THREE.CylinderGeometry(r, r, th, 40).rotateX(Math.PI / 2), 1)), mat); grp.add(f);
-    const e = new THREE.Mesh(own(bayLmY(new THREE.TorusGeometry(r, th * 0.5, 6, 40), 1)), edgeMat); grp.add(e);
-    for (const m of [f, e]) { m.castShadow = true; m.receiveShadow = true; }
-    return grp;
+  // a 3/8 in plate: painted back and rim (the rim bare where hits chipped it), its own painted face canvas in front
+  const plate = (par, kind, r, col, back, ring, seed) => {
+    const grp = new THREE.Group(); par.add(grp);
+    const th = 0.0095, body = new THREE.Mesh(own(bayLmY(new THREE.CylinderGeometry(r, r, th, 48, 1).rotateX(Math.PI / 2), 1)), [M.steel, back, back]);
+    body.castShadow = true; body.receiveShadow = true; grp.add(body);
+    const F = stlFace(room, r, col, seed), fm = new THREE.MeshStandardMaterial({ map: F.tex, color: 0xb4b4b4, roughness: 0.7, metalness: 0.12, envMapIntensity: 0.4, lightMap: bayLightMaps().wall, lightMapIntensity: bayLightMaps().k * 0.5 });   // 3.60: toned down (the white paint blew out)
+    room.ownMat.push(fm);
+    const face = new THREE.Mesh(own(bayLmY(new THREE.CircleGeometry(r, 48), 1)), fm); face.position.z = th / 2 + 0.0002; face.receiveShadow = true; grp.add(face);
+    const P = { node: grp, kind, r, ring, inv: new THREE.Matrix4(), tgt: null, yo: 0, face: F, th };
+    T.plates.push(P); return P;
   };
-  const bar = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-  // --- spinner at 7 m: A-frame stand, axle across at 0.78 m, rotor with a small top plate and a big bottom plate
-  { const z = B.line - STL.spin, ay = 0.78;
-    for (const s of [-1, 1]) { sAdd(bar(0.04, 0.8, 0.04), M.frame, x + s * 0.3, 0.4, z); sAdd(bar(0.04, 0.04, 0.5), M.frame, x + s * 0.3, 0.02, z); sAdd(bar(0.03, 0.42, 0.03), M.frame, x + s * 0.3, 0.2, z - 0.12, 0.55); sAdd(bar(0.03, 0.42, 0.03), M.frame, x + s * 0.3, 0.2, z + 0.12, -0.55); }
-    sAdd(new THREE.CylinderGeometry(0.012, 0.012, 0.62, 12).rotateZ(Math.PI / 2), M.edge, x, ay, z);
-    const rot = new THREE.Group(); rot.position.set(x, ay, z); g.add(rot);
-    const hub = new THREE.Mesh(own(bayLmY(new THREE.CylinderGeometry(0.035, 0.035, 0.07, 16).rotateZ(Math.PI / 2), ay)), M.edge); rot.add(hub);
-    const arm = new THREE.Mesh(own(bayLmY(bar(0.03, 0.62, 0.02), ay)), M.frame); rot.add(arm);
-    for (const m of [hub, arm]) { m.castShadow = true; m.receiveShadow = true; }
-    const top = disc(0.07, 0.01, M.face, M.edge); top.position.set(0, 0.3, 0.02); rot.add(top);
-    const bot = disc(0.115, 0.01, M.face, M.edge); bot.position.set(0, -0.3, 0.02); rot.add(bot);
+  const target = (kind, z) => { const tg = new THREE.Group(); tg.position.set(x, -STL.sink[kind] - 0.05, z); tg.visible = false; g.add(tg); T.tg[kind] = tg; T.out[kind] = false; T.k[kind] = 0; T.shake[kind] = 0; return tg; };
+  // floor lifts: a steel cover flush with the floor, a dark gap round it, at each target
+  const hatch = new Map(), hAdd = (geo, mat, px, pz) => { geo.translate(px, 0, pz); let l = hatch.get(mat); if (!l) hatch.set(mat, l = []); l.push(geo); };
+  for (const [kind, hw, hd] of [['spin', 0.42, 0.34], ['tree', 0.42, 0.32], ['rack', 0.72, 0.34], ['gong', 0.66, 0.36]]) {
+    const z = B.line - STL.dist[kind];
+    hAdd(new THREE.BoxGeometry(hw * 2 + 0.03, 0.004, hd * 2 + 0.03), M.gap, x, z); hAdd(new THREE.BoxGeometry(hw * 2, 0.006, hd * 2), M.hatch, x, z);
+  }
+  for (const [mat, l] of hatch) { const geo = mergeGeometries(l, false); for (const q of l) q.dispose(); geo.translate(0, 0.003, 0); own(geo); if (mat !== M.gap) bayLmY(geo, 0); const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.userData.noWear = true; g.add(m); }
+  // --- SPINNER, 7 m: two uprights on T feet with braces, pillow-block bearings, a 1 in axle, a hub with a flat bar, 5 in and 8 in plates
+  { const tg = target('spin', B.line - STL.dist.spin), add = statAdd('spin'), ay = 0.8;
+    for (const s of [-1, 1]) {
+      add(tube(0.05, ay - 0.03, 0.05), M.frame, s * 0.31, (ay - 0.03) / 2, 0); add(tube(0.05, 0.05, 0.56), M.frame, s * 0.31, 0.025, 0);
+      add(tube(0.035, 0.36, 0.035), M.frame, s * 0.31, 0.19, -0.11, 0.62); add(tube(0.035, 0.36, 0.035), M.frame, s * 0.31, 0.19, 0.11, -0.62);
+      for (const e of [-1, 1]) add(tube(0.054, 0.054, 0.006), M.weld, s * 0.31, 0.025, e * 0.28);   // end caps
+      add(tube(0.08, 0.03, 0.08), M.frame, s * 0.31, ay - 0.045, 0);                                  // the bearing's base plate
+      add(tube(0.06, 0.05, 0.065), M.steel, s * 0.31, ay - 0.005, 0);                                 // pillow block
+      for (const e of [-1, 1]) bolt(add, s * 0.31, ay - 0.028, e * 0.026, 'y');
+      add(new THREE.CylinderGeometry(0.02, 0.02, 0.02, 20).rotateZ(Math.PI / 2), M.zinc, s * 0.255, ay, 0);   // shaft collar
+    }
+    add(rod(0.0127, 0.66).rotateZ(Math.PI / 2), M.steel, 0, ay, 0);
+    const rot = new THREE.Group(); rot.position.set(0, ay, 0); tg.add(rot);
+    mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.1, 24).rotateZ(Math.PI / 2), M.frame, rot);           // hub tube
+    mesh(tube(0.04, 0.62, 0.0127), M.frame, rot, 0, 0, 0.022);                                         // flat bar through the hub
+    for (const e of [-1, 1]) mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.014, 6).rotateZ(Math.PI / 2), M.zinc, rot, e * 0.055, 0, 0);   // set screws
+    const top = plate(rot, 'spin', 0.0635, '#d9d5cb', M.paint, 2050, 11); top.node.position.set(0, 0.3, 0.034); top.yo = 0.3;
+    const bot = plate(rot, 'spin', 0.1016, '#d9d5cb', M.paint, 1350, 12); bot.node.position.set(0, -0.28, 0.034); bot.yo = -0.28;
     T.spin = { rot, a: 0, w: 0 };
-    plate(top, 'spin', 0.07, false, 1900).yo = 0.3; plate(bot, 'spin', 0.115, false, 1250).yo = -0.3;
   }
-  // --- dueling tree at 11 m: a post on a base, six paddles on pivots up it, three a side
-  { const z = B.line - STL.tree;
-    sAdd(bar(0.6, 0.05, 0.5), M.frame, x, 0.025, z); sAdd(bar(0.06, 1.45, 0.06), M.frame, x, 0.75, z);
+  // --- DUELING TREE, 11 m: a base plate with gussets, a 2 in post with a cap, six pivot sleeves with pins and stop bolts, paddles on arms
+  { const tg = target('tree', B.line - STL.dist.tree), add = statAdd('tree');
+    add(tube(0.7, 0.019, 0.46), M.frame, 0, 0.0095, 0); add(tube(0.05, 1.5, 0.05), M.frame, 0, 0.77, 0); add(tube(0.056, 0.008, 0.056), M.frame, 0, 1.524, 0);
+    for (const [gx, gz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const gs = new THREE.BufferGeometry(), w = 0.12, h = 0.12, hx = gx ? gx * 0.025 : 0, hz = gz ? gz * 0.025 : 0;   // triangular gussets
+      const p = gx ? [hx, 0.019, -0.004, hx + gx * w, 0.019, -0.004, hx, 0.019 + h, -0.004, hx, 0.019, 0.004, hx + gx * w, 0.019, 0.004, hx, 0.019 + h, 0.004] : [-0.004, 0.019, hz, -0.004, 0.019, hz + gz * w, -0.004, 0.019 + h, hz, 0.004, 0.019, hz, 0.004, 0.019, hz + gz * w, 0.004, 0.019 + h, hz];
+      gs.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); gs.setIndex([0, 1, 2, 3, 5, 4, 0, 3, 4, 0, 4, 1, 1, 4, 5, 1, 5, 2, 2, 5, 3, 2, 3, 0]); gs.computeVertexNormals();
+      gs.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(12).fill(0), 2)); add(gs, M.frame, 0, 0, 0); }
+    for (const [ex, ez] of [[-0.31, -0.19], [0.31, -0.19], [-0.31, 0.19], [0.31, 0.19]]) bolt(add, ex, 0.019, ez, 'y');   // anchor bolts
     for (let i = 0; i < 6; i++) {
-      const py = 0.6 + i * 0.14, pz = z + 0.05 + (i % 2) * 0.016, side = i % 2 ? -1 : 1;
-      sAdd(new THREE.CylinderGeometry(0.009, 0.009, 0.07, 10).rotateX(Math.PI / 2), M.edge, x, py, z + 0.045);
-      const pv = new THREE.Group(); pv.position.set(x, py, pz); g.add(pv);
-      const arm = new THREE.Mesh(own(bayLmY(bar(0.018, 0.3, 0.012), py)), M.frame); arm.position.y = 0.15; pv.add(arm); arm.castShadow = true;
-      const pd = disc(0.068, 0.01, M.face, M.edge); pd.position.set(0, 0.36, 0.008); pv.add(pd);
-      const rest = 1.22 * side;
-      const D = { pv, a: rest, from: rest, to: rest, t: 1, pl: null };
-      D.pl = plate(pd, 'tree', 0.068, false, 2100 - i * 60); D.pl.tgt = D;
-      pv.rotation.z = -D.a; T.tree.push(D);
+      const py = 0.62 + i * 0.15, side = i % 2 ? -1 : 1, pz = 0.025 + 0.012 + (i % 3) * 0.022;
+      add(rod(0.016, pz + 0.01).rotateX(Math.PI / 2), M.frame, 0, py, (pz + 0.01) / 2);         // pivot sleeve welded to the post
+      add(rod(0.009, 0.05).rotateX(Math.PI / 2), M.zinc, 0, py, pz + 0.032);                    // pin
+      add(new THREE.CylinderGeometry(0.012, 0.012, 0.008, 6).rotateX(Math.PI / 2), M.zinc, 0, py, pz + 0.056);   // nut
+      for (const s of [-1, 1]) add(rod(0.006, 0.03).rotateX(Math.PI / 2), M.zinc, s * 0.034, py - 0.035, pz - 0.006);   // stop bolts
+      const pv = new THREE.Group(); pv.position.set(0, py, pz + 0.032); tg.add(pv);
+      mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.022, 20).rotateX(Math.PI / 2), M.frame, pv);          // the paddle's hub on the pin
+      mesh(tube(0.03, 0.31, 0.0095), M.frame, pv, 0, 0.16, 0);                                          // arm
+      const P = plate(pv, 'tree', 0.0762, '#d9d5cb', M.paint, 2250 - i * 70, 20 + i); P.node.position.set(0, 0.36, 0.0098);
+      const rest = 1.62 * side, D = { pv, a: rest, w: 0, pl: P }; P.tgt = D; T.tree.push(D);
     }
   }
-  // --- plate rack at 16 m: base, two posts, a face bar; five plates hinged at their foot, falling back when hit
-  { const z = B.line - STL.rack, hy = 0.66;
-    sAdd(bar(1.3, 0.04, 0.4), M.frame, x, 0.02, z); for (const s of [-1, 1]) sAdd(bar(0.05, 0.66, 0.05), M.frame, x + s * 0.62, 0.35, z);
-    sAdd(bar(1.3, 0.07, 0.05), M.frame, x, hy - 0.04, z + 0.01); sAdd(bar(1.3, 0.03, 0.12), M.frame, x, 0.5, z - 0.12);
+  // --- PLATE RACK, 16 m: skid feet, uprights, a face shield over the hinges, a hinge tube, five 8 in plates, a catch bar and a reset bar
+  { const tg = target('rack', B.line - STL.dist.rack), add = statAdd('rack'), hy = 0.62, hz = -0.03;
+    for (const s of [-1, 1]) { add(tube(0.05, 0.05, 0.6), M.frame, s * 0.66, 0.025, -0.05); add(tube(0.05, hy + 0.08, 0.05), M.frame, s * 0.66, (hy + 0.08) / 2, 0); add(tube(0.035, 0.42, 0.035), M.frame, s * 0.66, 0.2, -0.17, -0.7); }
+    add(tube(1.36, 0.05, 0.05), M.frame, 0, 0.07, 0);
+    add(tube(1.36, 0.075, 0.006), M.frame, 0, hy - 0.01, 0.05, -0.18);                                // face shield (angle iron over the hinges)
+    add(tube(1.36, 0.006, 0.05), M.frame, 0, hy + 0.025, 0.028);
+    add(rod(0.014, 1.32).rotateZ(Math.PI / 2), M.steel, 0, hy, hz);                                   // hinge tube
+    add(tube(1.36, 0.04, 0.04), M.frame, 0, hy - 0.02, -0.29);                                         // catch bar
+    for (const s of [-1, 1]) add(tube(0.04, 0.04, 0.27), M.frame, s * 0.66, hy - 0.02, -0.16);
+    const rb = new THREE.Group(); rb.position.set(0, hy - 0.08, -0.05); tg.add(rb);                   // reset bar on its arms (swings plates back up)
+    mesh(rod(0.012, 1.3).rotateZ(Math.PI / 2), M.zinc, rb, 0, 0, -0.18);
+    for (const s of [-1, 1]) mesh(tube(0.02, 0.012, 0.19), M.frame, rb, s * 0.63, 0, -0.09);
     for (let i = 0; i < 5; i++) {
-      const px = x + (i - 2) * 0.24, pv = new THREE.Group(); pv.position.set(px, hy, z); g.add(pv);
-      const neck = new THREE.Mesh(own(bayLmY(bar(0.03, 0.06, 0.012), hy)), M.frame); neck.position.y = 0.03; pv.add(neck);
-      const pd = disc(0.095, 0.0095, M.face, M.edge); pd.position.set(0, 0.155, 0); pv.add(pd);
-      const D = { pv, a: 0, w: 0, down: false, pl: null }; D.pl = plate(pd, 'rack', 0.095, false, 1500 + i * 45); D.pl.tgt = D; T.rack.push(D);
+      const pv = new THREE.Group(); pv.position.set((i - 2) * 0.25, hy, hz); tg.add(pv);
+      mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.05, 18).rotateZ(Math.PI / 2), M.steel, pv);        // hinge knuckle
+      mesh(tube(0.05, 0.07, 0.0095), M.paint, pv, 0, 0.045, 0.008);                                       // neck tab
+      const P = plate(pv, 'rack', 0.1016, '#d9d5cb', M.paint, 1500 + i * 55, 40 + i); P.node.position.set(0, 0.17, 0.008);
+      const D = { pv, a: 0.06, w: 0, down: false, pl: P }; P.tgt = D; T.rack.push(D);
     }
+    T.rackBar = { g: rb, a: 0 };
   }
-  // --- gong at 25 m: a frame, two chains, a 50 cm orange plate swinging about its hangers
-  { const z = B.line - STL.gong, hy = 1.95, L = 0.6;
-    for (const s of [-1, 1]) { sAdd(bar(0.06, hy, 0.06), M.frame, x + s * 0.55, hy / 2, z); sAdd(bar(0.06, 0.04, 0.6), M.frame, x + s * 0.55, 0.02, z); }
-    sAdd(bar(1.16, 0.06, 0.06), M.frame, x, hy, z);
-    const pv = new THREE.Group(); pv.position.set(x, hy - 0.03, z); g.add(pv);
-    for (const s of [-1, 1]) { const ch = new THREE.Mesh(own(bayLmY(new THREE.CylinderGeometry(0.005, 0.005, L - 0.2, 6), hy - L / 2)), M.edge); ch.position.set(s * 0.14, -(L - 0.2) / 2, 0); pv.add(ch); }
-    const pd = disc(0.25, 0.0127, M.orange, M.edge); pd.position.set(0, -L, 0); pv.add(pd);
-    T.gong = { pv, a: 0, w: 0 }; plate(pd, 'gong', 0.25, false, 620).yo = -L;
+  // --- GONG, 25 m: a square-tube frame on T feet with gussets, eye bolts, two chains with shackles, a 16 in orange plate
+  { const tg = target('gong', B.line - STL.dist.gong), add = statAdd('gong'), hy = 2.0, L = 0.62;
+    for (const s of [-1, 1]) {
+      add(tube(0.05, hy, 0.05), M.frame, s * 0.55, hy / 2, 0); add(tube(0.05, 0.05, 0.7), M.frame, s * 0.55, 0.025, 0);
+      add(tube(0.035, 0.42, 0.035), M.frame, s * 0.55, 0.2, -0.13, 0.62); add(tube(0.035, 0.42, 0.035), M.frame, s * 0.55, 0.2, 0.13, -0.62);
+      add(tube(0.035, 0.22, 0.035), M.frame, s * 0.47, hy - 0.08, 0, 0, 0, s * 0.78);               // corner braces
+    }
+    add(tube(1.15, 0.05, 0.05), M.frame, 0, hy, 0);
+    for (const s of [-1, 1]) { add(new THREE.TorusGeometry(0.014, 0.004, 8, 16), M.zinc, s * 0.17, hy - 0.04, 0); add(rod(0.004, 0.03), M.zinc, s * 0.17, hy - 0.02, 0); }   // eye bolts
+    const pv = new THREE.Group(); pv.position.set(0, hy - 0.055, 0); pv.rotation.order = 'YXZ'; tg.add(pv);
+    const link = [];                                                    // chain: alternating oval links from each eye bolt to the plate's hole
+    for (const s of [-1, 1]) {
+      const ax = s * 0.17, bx = s * 0.12, by = -L + 0.16, n = 13;
+      for (let i = 0; i < n; i++) {
+        const t = (i + 0.5) / n, lx2 = ax + (bx - ax) * t, ly2 = by * t, lk = new THREE.TorusGeometry(0.012, 0.0028, 6, 12); lk.scale(1, 1.6, 1);
+        lk.rotateZ(Math.atan2(bx - ax, -by) * -1); if (i % 2) lk.rotateY(Math.PI / 2); lk.translate(lx2, ly2, 0); link.push(lk);
+      }
+      const sh = new THREE.TorusGeometry(0.014, 0.004, 8, 14, Math.PI * 1.3); sh.rotateY(Math.PI / 2); sh.translate(bx, by - 0.012, 0); link.push(sh);   // shackle
+    }
+    const cg = mergeGeometries(link, false); for (const q of link) q.dispose(); mesh(cg, M.zinc, pv, 0, 0, 0);
+    const P = plate(pv, 'gong', 0.2032, '#cf5b1c', M.paintO, 640, 60); P.node.position.set(0, -L, 0); P.yo = -L;
+    mesh(rod(0.011, 0.012).rotateX(Math.PI / 2), M.gap, pv, 0.12, -L + 0.15, 0); mesh(rod(0.011, 0.012).rotateX(Math.PI / 2), M.gap, pv, -0.12, -L + 0.15, 0);   // the holes for the shackles
+    T.gong = { pv, a: 0, w: 0, b: 0, wb: 0 };
   }
-  for (const [mat, a] of stat) {
-    const geo = mergeGeometries(a, false); for (const q of a) q.dispose(); bayLmY(geo, 0); room.ownGeo.push(geo);
-    const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; m.userData.noWear = true; g.add(m);
+  for (const kind of STL.kinds) for (const [mat, a] of T.statics[kind]) {
+    const geo = mergeGeometries(a.map((q) => q.index ? q.toNonIndexed() : q), false); for (const q of a) q.dispose(); bayLmY(geo, 0); room.ownGeo.push(geo);
+    const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; m.userData.noWear = true; T.tg[kind].add(m);
   }
+  T.statics = null;
   stlPose(T);
 }
 function stlPose(T) {
   T.spin.rot.rotation.x = T.spin.a;
   for (const D of T.tree) D.pv.rotation.z = -D.a;
   for (const D of T.rack) D.pv.rotation.x = -D.a;
-  T.gong.pv.rotation.x = T.gong.a;
-  for (const o of T.piv || (T.piv = [T.spin.rot, T.gong.pv, ...T.tree.map((D) => D.pv), ...T.rack.map((D) => D.pv)])) { o.matrixAutoUpdate = false; o.updateMatrix(); o.updateMatrixWorld(true); }   // the room freezes static matrices: the pivots are posed by hand
-  for (const P of T.plates) { P.node.updateMatrixWorld(true); P.inv.copy(P.node.matrixWorld).invert(); }
+  T.rackBar.g.rotation.x = -T.rackBar.a;
+  T.gong.pv.rotation.set(T.gong.a, T.gong.b, 0);
+  for (const kind of STL.kinds) {                                     // rise / sink out of the floor lift, and a small shake on each hit
+    const tg = T.tg[kind], k = T.k[kind], e = k * k * k * (k * (k * 6 - 15) + 10), sh = T.shake[kind];
+    tg.visible = k > 0.001;
+    tg.position.y = -(1 - e) * (STL.sink[kind] + 0.05);
+    tg.rotation.set(sh * 0.006 * Math.sin(performance.now() * 0.16), 0, sh * 0.004 * Math.sin(performance.now() * 0.13));
+    tg.matrixAutoUpdate = false; tg.updateMatrix();
+  }
+  for (const o of T.piv || (T.piv = [T.spin.rot, T.gong.pv, T.rackBar.g, ...T.tree.map((D) => D.pv), ...T.rack.map((D) => D.pv)])) { o.matrixAutoUpdate = false; o.updateMatrix(); }   // the room freezes static matrices: posed by hand
+  for (const kind of STL.kinds) if (T.tg[kind].visible) T.tg[kind].updateMatrixWorld(true);
+  for (const P of T.plates) P.inv.copy(P.node.matrixWorld).invert();
 }
-function stlActivate(room, walk) {
-  const B = room.layout.bay, x = B.lanes[STL.lane];
-  walk(x, B.line - STL.spin, 0.33, 0.28, 0.8); walk(x, B.line - STL.tree, 0.3, 0.25, 1.45); walk(x, B.line - STL.rack, 0.66, 0.22, 0.7); walk(x, B.line - STL.gong, 0.6, 0.3, 2);
-}
-// The nearest plate a round meets before t (from its painted face).
+// The nearest plate a round meets before t (its painted face), on targets that are fully out.
 function stlRay(o, dir, maxT) {
   let best = null;
   for (const room of BAY.live) {
     const T = room.active && room.bay && room.bay.steel; if (!T) continue;
     for (const P of T.plates) {
+      if (T.k[P.kind] < 0.98) continue;
       const lo = STL.o.copy(o).applyMatrix4(P.inv), ld = STL.d.copy(dir).transformDirection(P.inv);
       if (ld.z > -1e-4) continue;
-      const t = (0.006 - lo.z) / ld.z; if (t < 0 || t > maxT || (best && t >= STL.hit.t)) continue;
+      const t = (P.th / 2 - lo.z) / ld.z; if (t < 0 || t > maxT || (best && t >= STL.hit.t)) continue;
       const hx = lo.x + ld.x * t, hy = lo.y + ld.y * t;
       if (hx * hx + hy * hy > P.r * P.r) continue;
-      best = P; STL.hit.t = t; STL.hit.pl = P; STL.hit.lx = hx; STL.hit.ly = hy;
+      best = P; STL.hit.t = t; STL.hit.pl = P; STL.hit.lx = hx; STL.hit.ly = hy; STL.hit.room = room;
     }
   }
   return best ? STL.hit : null;
 }
-function stlRing(P, k) {
+function stlSound(pos, f, g, dur) {
   if (!audio.ctx || audio.ctx.state !== 'running') return;
-  P.node.getWorldPosition(STL.p);
-  const f = P.ring * (0.97 + Math.random() * 0.06), g = clamp(0.05 + 0.05 * k, 0.05, 0.14), dur = P.kind === 'gong' ? 2.6 : 1.1;
-  soundAt(STL.p, () => {
+  soundAt(pos, () => {
     const t = audio.ctx.currentTime + 0.003;
     tone(t, f, f * 0.996, dur, g, 'sine', 0.4); tone(t, f * 1.59, f * 1.585, dur * 0.6, g * 0.55, 'sine', 0.35);
     tone(t, f * 2.14, f * 2.13, dur * 0.4, g * 0.35, 'sine', 0.3); tone(t, f * 2.65, f * 2.64, dur * 0.25, g * 0.25, 'triangle', 0.25);
     nBurst(t, 0.012, 'highpass', 4200, 0.7, g * 1.4, 0.008, 0.15);
   });
 }
-// A round on a plate: it stops there (sparks and lead), and the plate reacts after the round's flight.
+function stlRing(P, k) { P.node.getWorldPosition(STL.p); stlSound(STL.p.clone(), P.ring * (0.97 + Math.random() * 0.06), clamp(0.05 + 0.05 * k, 0.05, 0.14), P.kind === 'gong' ? 2.8 : 1.1); }
+function stlClank(node, g = 0.06) {                                   // steel on a stop / catch bar: a short dull knock
+  if (!audio.ctx || audio.ctx.state !== 'running') return;
+  node.getWorldPosition(STL.p);
+  soundAt(STL.p.clone(), () => { const t = audio.ctx.currentTime + 0.003; tone(t, 820, 760, 0.12, g, 'triangle', 0.25); tone(t, 1960, 1900, 0.08, g * 0.5, 'sine', 0.2); nBurst(t, 0.02, 'bandpass', 2400, 0.8, g * 1.2, 0.015, 0.1); });
+}
+// A round on a plate: it stops there (sparks), the mark goes on the face, the plate moves after the round's flight.
 function stlShot(h, P0, dir, E, dist) {
-  const P = h.pl, k = Math.pow(Math.max(0.3, E), 0.6), N = STL.n.set(0, 0, 1).transformDirection(P.node.matrixWorld);
+  const P = h.pl, room = h.room, T = room && room.bay && room.bay.steel, k = Math.pow(Math.max(0.3, E), 0.6), N = STL.n.set(0, 0, 1).transformDirection(P.node.matrixWorld);
   impactFx('metal', P0, N);
-  const tof = BAL.live ? dist / Math.max(250, BAL.vHit || BAL.vEnd || 350) : 0, ly = h.ly;
+  const tof = BAL.live ? dist / Math.max(250, BAL.vHit || BAL.vEnd || 350) : 0, lx = h.lx, ly = h.ly;
   const act = () => {
+    if (!T || !room.active) return;
     const D = P.tgt;
-    if (P.kind === 'spin') { const T = stlOf(P); if (T) T.spin.w += -(P.yo > 0 ? 13 : -6.5) * k * (0.6 + 0.4 * Math.abs(P.yo) / 0.3) * (1 + 0.4 * ly / P.r); }
-    else if (P.kind === 'tree') { if (D.t >= 0.6) { D.from = D.a; D.to = -Math.sign(D.a || 1) * 1.22; D.t = 0; } }
-    else if (P.kind === 'rack') { if (!D.down) { D.down = true; D.w = 4 + 3 * k; } }
-    else if (P.kind === 'gong') { const T = stlOf(P); if (T) T.gong.w -= 1.1 * Math.sqrt(k); }
-    stlRing(P, k);
+    if (P.kind === 'spin') T.spin.w += -(P.yo > 0 ? 14 : -7) * k * (0.85 + 0.15 * (ly / P.r));
+    else if (P.kind === 'tree') D.w += -Math.sign(D.a || 1) * (8.6 + 2.2 * (k - 1)) * (1 + 0.25 * (lx * Math.sign(D.a) / P.r));   // 9 mm just carries it over; a weak or edge hit falls back
+    else if (P.kind === 'rack') { if (!D.down && T.rackUp <= 0) { D.down = true; D.w = 3 + 2.5 * k; } }
+    else if (P.kind === 'gong') { T.gong.w -= 1.15 * Math.sqrt(k) * (1 - 0.25 * ly / P.r); T.gong.wb -= 2.6 * Math.sqrt(k) * lx / P.r; }
+    T.shake[P.kind] = Math.min(1.5, T.shake[P.kind] + 0.6 * k);
+    stlMark(P, lx, ly, k); stlRing(P, k);
+    const L = room.bay.lanes.find((q) => q.steel);
+    if (L) { L.hits++; L.byKind[P.kind] = (L.byKind[P.kind] || 0) + 1; L.last = { kind: P.kind, t: performance.now(), d: STL.dist[P.kind], tof, v: BAL.live ? (BAL.vHit || BAL.vEnd) : 0 }; L.missAt = 0; bayTvDraw(L); }
   };
   if (tof > 0.02) setTimeout(act, tof * 1000); else act();
 }
-if (/[?&]dev\b/.test(QS)) window.__cqcSTL = { STL, stlTick, stlRay, stlPose, BAY };
-function stlOf(P) { for (const room of BAY.live) { const T = room.bay && room.bay.steel; if (T && T.plates.includes(P)) return T; } return null; }
 function stlTick(room, dt) {
   const T = room.bay && room.bay.steel; if (!T || !dt) return;
+  for (const kind of STL.kinds) {                                     // the lift
+    const want = T.out[kind] ? 1 : 0, k0 = T.k[kind];
+    if (k0 !== want) {
+      T.k[kind] = want > k0 ? Math.min(1, k0 + dt / STL.rise) : Math.max(0, k0 - dt / (STL.rise * 0.8));
+      if (T.k[kind] === 1 && k0 < 1) { stlClank(T.tg[kind], 0.09); T.shake[kind] = 1; }
+      if (T.k[kind] === 0) stlRest(T, kind);
+    }
+    T.shake[kind] = Math.max(0, T.shake[kind] - dt * 5);
+  }
   const n = Math.max(1, Math.ceil(dt / 0.004)), h = dt / n, S = T.spin, G = T.gong;
   for (let i = 0; i < n; i++) {
-    S.w += (-16 * Math.sin(S.a) - 0.9 * S.w - 0.25 * Math.sign(S.w)) * h; S.a += S.w * h;   // heavy plate under the axle, bearing friction
-    G.w += (-(9.81 / 0.6) * Math.sin(G.a) - 0.35 * G.w) * h; G.a += G.w * h;
-    for (const D of T.rack) if (D.down && D.a < 1.45) { D.w += 18 * Math.sin(D.a + 0.2) * h; D.a += D.w * h; if (D.a >= 1.45) { D.a = 1.45; D.w = 0; } }
+    S.w += (-17 * Math.sin(S.a) - 0.6 * S.w - 0.35 * Math.sign(S.w)) * h; S.a += S.w * h;   // heavy plate under the axle; bearing drag and friction
+    G.w += (-(9.81 / 0.62) * Math.sin(G.a) - 0.28 * G.w) * h; G.a += G.w * h;               // the gong: pendulum on its chains
+    G.wb += (-26 * G.b - 0.7 * G.wb) * h; G.b += G.wb * h;                                   // and its twist (the chains wind it back)
+    for (const D of T.tree) {                                          // paddles: gravity about the pin, held by the stop bolts at 1.62 rad
+      D.w += (28 * Math.sin(D.a) - 0.5 * D.w) * h; D.a += D.w * h;
+      if (Math.abs(D.a) > 1.62) { const s = Math.sign(D.a); D.a = 1.62 * s; if (D.w * s > 0) { if (D.w * s > 1.2) { stlClank(D.pl.node, clamp(0.025 + 0.012 * Math.abs(D.w), 0.03, 0.1)); T.shake.tree = Math.min(1, T.shake.tree + 0.3); } D.w = -0.28 * D.w; } }
+    }
+    for (const D of T.rack) {                                          // plates: fall back onto the catch bar (1.32 rad), a small bounce
+      if (!D.down) continue;
+      D.w += (60 * Math.sin(D.a) - 0.6 * D.w) * h; D.a += D.w * h;
+      if (D.a > 1.32) { D.a = 1.32; if (D.w > 0) { if (D.w > 1.5) stlClank(D.pl.node, 0.06); D.w = -0.25 * D.w; } }
+    }
   }
   if (Math.abs(S.a) > Math.PI) S.a -= Math.sign(S.a) * 2 * Math.PI;
-  for (const D of T.tree) if (D.t < 1) {                               // over the top in 0.3 s, a small bounce at the stop
-    D.t = Math.min(1, D.t + dt / 0.3); const e = D.t < 1 ? 1 - Math.pow(1 - D.t, 3) : 1, b = D.t > 0.85 ? Math.sin((D.t - 0.85) / 0.15 * Math.PI) * 0.06 : 0;
-    D.a = D.from + (D.to - D.from) * e - Math.sign(D.to) * b;
+  // the reset bar lifts the plates once the last is down
+  const R = T.rackBar;
+  if (T.rackUp <= 0 && T.rack.every((D) => D.down && D.a > 1.25 && Math.abs(D.w) < 0.5)) { T.rackT += dt; if (T.rackT > 1.5) { T.rackT = 0; T.rackUp = 1; } }
+  if (T.rackUp > 0) {
+    T.rackUp = Math.min(2, T.rackUp + dt / 0.55);
+    const u = T.rackUp <= 1.5 ? (T.rackUp - 1) / 0.5 : 1 - (T.rackUp - 1.5) / 0.5, e = u * u * (3 - 2 * u);   // bar up over 0.25 s, plates lifted, bar back down
+    R.a = 1.25 * e;
+    for (const D of T.rack) if (D.down) { D.a = Math.min(D.a, 1.32 - 1.26 * e); D.w = 0; if (e > 0.98) { D.down = false; D.a = 0.06; } }
+    if (T.rackUp >= 2) { T.rackUp = 0; R.a = 0; stlClank(T.rack[2].pl.node, 0.08); }
   }
-  if (T.rack.every((D) => D.down && D.a >= 1.45)) { T.rackT += dt; if (T.rackT > 1.5) { T.rackT = 0; for (const D of T.rack) { D.down = false; D.up = 1; } stlRing(T.rack[2].pl, 0.6); } }
-  for (const D of T.rack) if (D.up) { D.a = Math.max(0, D.a - dt * 4); if (D.a <= 0) D.up = 0; }
   stlPose(T);
+  const L = room.bay.lanes.find((q) => q.steel);                      // the panel's buttons lit for the targets that are out
+  if (L && L.panels && room.bay.capU) for (const P of L.panels) for (const b of P.btns) room.bay.capU.value[b.slot] = Math.max(b.push, T.out[b.id] ? 0.42 : 0);
 }
+function stlRest(T, kind) {                                           // sunk: back to rest for next time
+  if (kind === 'spin') { T.spin.a = T.spin.w = 0; }
+  else if (kind === 'tree') T.tree.forEach((D, i) => { D.a = 1.62 * (i % 2 ? -1 : 1); D.w = 0; });
+  else if (kind === 'rack') { for (const D of T.rack) { D.down = false; D.a = 0.06; D.w = 0; } T.rackUp = 0; T.rackBar.a = 0; }
+  else if (kind === 'gong') Object.assign(T.gong, { a: 0, w: 0, b: 0, wb: 0 });
+}
+function stlToggle(room, kind, on, net) {
+  const T = room.bay && room.bay.steel; if (!T || !(kind in T.out)) return;
+  T.out[kind] = on === undefined ? !T.out[kind] : !!on;
+  try { if (audio.ctx && audio.ctx.state === 'running') { T.tg[kind].getWorldPosition(STL.p); STL.p.y = room.origin.y + 0.1; soundAt(STL.p.clone(), () => { const t = audio.ctx.currentTime + 0.003; nBurst(t, STL.rise, 'bandpass', 520, 0.9, 0.05, 0.25, 0.3); tone(t, 95, 120, STL.rise, 0.03, 'sawtooth', 0.15); }); } } catch (e) { /* no audio yet */ }
+  if (!net && typeof netLive === 'function' && netLive()) netSendRel({ t: 'stl', k: kind, on: T.out[kind] ? 1 : 0 });
+}
+function stlNetRx(m) {
+  if (typeof m.k !== 'string' || STL.kinds.indexOf(m.k) < 0) return;
+  for (const room of BAY.live) if (room.bay && room.bay.steel) stlToggle(room, m.k, !!m.on, true);
+}
+function stlPanelDraw(L) {
+  const P = L.face; if (!P) return;
+  const T = L.room && L.room.bay && L.room.bay.steel, out = T ? STL.kinds.filter((k) => T.out[k]) : [], sig = out.join(',');
+  if (sig === P.drawn) return; P.drawn = sig;
+  const x = P.cv.getContext('2d'), W = P.cv.width, H = P.cv.height, f = 'Archivo, "Helvetica Neue", Arial, sans-serif';
+  x.fillStyle = '#141518'; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#06110c'; x.fillRect(18, 18, W - 36, 96); x.strokeStyle = '#3a3d42'; x.lineWidth = 3; x.strokeRect(18, 18, W - 36, 96);
+  x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#8df0b4'; x.font = `700 34px ui-monospace, Menlo, Consolas, monospace`; x.fillText('STEEL', W / 2, 52);
+  x.font = `600 19px ${f}`; x.fillStyle = out.length ? '#e3a23a' : '#5fae80'; x.fillText(out.length ? `${out.length} OUT` : 'PRESS TO RAISE', W / 2, 92);
+  x.font = `700 19px ${f}`;
+  STL.btns.forEach(([id, label], k) => { const cx = W / 2 + (k % 2 ? 1 : -1) * BAYC.bx / BAYC.pw * W, cy = H / 2 + (0.038 - BAYC.by[k < 2 ? 0 : 1]) / BAYC.ph * H; x.fillStyle = T && T.out[id] ? '#ffd27a' : '#e4e6e8'; x.fillText(label, cx, cy); });
+  P.tex.needsUpdate = true;
+}
+function stlTvDraw(L) {
+  const TV = L.tv; if (!TV) return;
+  const T = L.room && L.room.bay && L.room.bay.steel, last = L.last, sig = `${L.hits}|${L.shots}|${last ? last.t : 0}|${T ? STL.kinds.map((k) => T.out[k] ? 1 : 0).join('') : ''}`;
+  if (sig === TV.drawn) return; TV.drawn = sig;
+  const x = TV.cv.getContext('2d'), W = 640, H = 360, f = 'Archivo, "Helvetica Neue", Arial, sans-serif', mono = 'ui-monospace, Menlo, Consolas, monospace';
+  x.setTransform(1.6, 0, 0, 1.6, 0, 0);
+  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0d0f12'); g.addColorStop(1, '#07080a'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#e8eaec'; x.fillRect(0, 0, W, 46);
+  x.fillStyle = '#0b0c0e'; x.font = `800 26px ${f}`; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(`LANE ${L.i + 1} · STEEL`, 18, 24);
+  x.textAlign = 'center'; x.fillStyle = '#d9b11c'; x.font = `600 18px ${f}`; x.fillText('LAST HIT', 112, 72);
+  const lv = last ? (last.miss ? 'MISS' : STL.name[last.kind]) : '–';
+  x.fillStyle = last && !last.miss ? '#f4f6f8' : '#8b9096'; let fs = 50; do { x.font = `800 ${fs}px ${f}`; fs -= 2; } while (fs > 16 && x.measureText(lv).width > 200); x.fillText(lv, 112, 128);
+  if (last && last.v) { x.fillStyle = '#8b9096'; x.font = `600 18px ${mono}`; x.fillText(`${last.d} m · ${last.tof.toFixed(2)} s`, 112, 176); }
+  const row = (lab, val, y, on) => { x.textAlign = 'left'; x.fillStyle = on ? '#ffd27a' : '#8b9096'; x.font = `600 19px ${f}`; x.fillText(lab, 236, y); x.textAlign = 'right'; x.fillStyle = '#f4f6f8'; x.font = `700 26px ${mono}`; x.fillText(val, 600, y); };
+  STL.kinds.forEach((k, i) => row(`${STL.name[k]}  ${STL.dist[k]} m${T && T.out[k] ? '  ·  OUT' : ''}`, String(L.byKind[k] || 0), 84 + i * 38, T && T.out[k]));
+  row('HITS / SHOTS', `${L.hits}/${L.shots}`, 84 + 4 * 38 + 6, false);
+  x.fillStyle = '#2a2d32'; x.fillRect(18, 290, W - 36, 2);
+  x.textAlign = 'left'; x.fillStyle = '#8b9096'; x.font = `600 18px ${f}`; x.fillText('Raise each target with its button (panels on both sides)', 18, 322);
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  TV.tex.needsUpdate = true;
+}
+if (/[?&]dev\b/.test(QS)) window.__cqcSTL = { STL, stlTick, stlRay, stlPose, stlToggle, BAY };
 function bayBrassEnv() {
   if (typeof WM === 'undefined' || !WM.brass) return;
   const cur = typeof stream !== 'undefined' && stream.current, tex = BAY.far && BAY.env && BAY.env.texture && cur && cur.layout && cur.layout.bay ? BAY.env.texture : null;   // 3.15: only while you stand in the bay
@@ -16961,6 +17167,7 @@ const NG_RATE = {                                                 // [per second
   lay: [3, 8], layq: [3, 6], wpq: [1, 4], wp: [20, 60], lt: [6, 12], edet: [2, 4], c4u: [6, 12], dr: [90, 150],
   hi: [1, 4], ver: [1, 3], ru: [2, 6], hsw: [1, 3],                // C3a
   rc: [2, 6],                                                      // 3.05: room clears (C3b)
+  stl: [6, 12],                                                    // 3.60: steel lane buttons
 };
 const NG = { b: Object.create(null), drop: Object.create(null), shots: [], deep: { lay: 1, wp: 1, wsig: 1 }, _o: null, _d: null, _h: null };
 function ngDrop(t) { NG.drop[t] = (NG.drop[t] || 0) + 1; return false; }
@@ -17075,6 +17282,7 @@ function netRx(m) {
   else if (m.t === 'dr') netDoorRx(m);
   else if (m.t === 'drr') netDoorRestRx(m);
   else if (m.t === 'lt') netLootRx(m);
+  else if (m.t === 'stl') stlNetRx(m);                        // 3.60: steel lane targets raised / lowered
   else if (m.t === 'edet') { if (NET.role === 'host') netDetainRx(m); }
   else if (m.t === 'ebq') { if (NET.role === 'host') netBodyReqRx(m); }
   else if (m.t === 'ebd') { if (NET.role === 'join') netBodyRx(m); }
