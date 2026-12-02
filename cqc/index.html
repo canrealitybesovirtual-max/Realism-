@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.12</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.13</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.12</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.13</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -6808,8 +6808,9 @@ async function buildKit() {
   // 2.98: on the Xbox the enemy model is not even fetched at the title (its parse + LODs crashed Edge while the title waited);
   // xboxWarm starts it at Start (xbEnemyKit). ?xbidle=off = the old background load.
   const xbIdle = LITE.xbox && !/[?&]xbidle=off\b/.test(QS);
-  ENEMY.kitP = xbIdle ? null : buildEnemyKit().catch((e) => { console.error('step 66: enemy models not loaded', e); return false; });
-  if (xbIdle) { ENEMY.late = true; ENEMY.xbDefer = true; ENEMY.loading = true; return; }
+  const rLean = rleanMap();                                          // 3.13: the range map has no men: their model is not fetched (fetched when another map starts)
+  ENEMY.kitP = xbIdle || rLean ? null : buildEnemyKit().catch((e) => { console.error('step 66: enemy models not loaded', e); return false; });
+  if (xbIdle || rLean) { ENEMY.late = true; ENEMY.xbDefer = true; ENEMY.loading = true; ENEMY.rangeLean = rLean; return; }
   const slow = /[?&]defer=on\b/.test(QS) || (!/[?&]defer=off\b/.test(QS) && (LITE.xbox || (DL.got > 2e6 && dlRate() > 0 && dlRate() < DL_SLOW)));
   if (!slow) await ENEMY.kitP;
   else { ENEMY.late = true; ENEMY.kitP.then((ok) => { if (ok !== false) enemyKitLate(); }); }
@@ -8690,6 +8691,24 @@ function rangeReplan() {
    name / what it is (the title's card), modes it can be played in, type(slot) = the room type the map puts at a slot
    (null = the loop's own), last = the last slot ever built (nothing past it: its exit door stays shut). Add a map here
    and on the title's map row (MAP_CARDS in the title script). The loop is the default. */
+/* 3.13 RANGE LEAN (?rangelean=off): the range map loads only what it uses. The safe room and the bay have no men, so the
+ * enemy model (5-6 MB download, parse, detail levels, shaders) is not fetched while the title's map is the range, no
+ * spare drop guns are built and no men are warmed up. Picking another map (or joining a host on one) fetches it then,
+ * in the background like a slow link (enemyKitLate places the men when it is in). */
+const RLEAN = { on: !/[?&]rangelean=off\b/.test(QS) };
+function rleanMap() {
+  if (!RLEAN.on) return false;
+  try { if (gameStarted) return MAP.id === 'range'; } catch (e) { /* not declared yet: the title's pick */ }
+  try { return (window.CQC_MAP ? window.CQC_MAP() : MAP.id) === 'range' || MAP.id === 'range'; } catch (e) { return false; }
+}
+function rleanMapChanged() { if (MAP.id !== 'range') enemyKitNeed(); }
+// The enemy model after all (another map, the other player's body in multiplayer, your own emote body).
+function enemyKitNeed() {
+  if (!ENEMY.xbDefer || ENEMY.kitP) return;
+  try { if (LITE.xbox && !XBW.done) return; } catch (e) { return; }   // the Xbox warm-up fetches it at Start
+  ENEMY.kitP = buildEnemyKit().catch((e) => { console.error('enemy models not loaded', e); return false; });
+  ENEMY.kitP.then((ok) => { if (ok !== false) enemyKitLate(); });
+}
 const MAPS = {
   loop: { id: 'loop', name: 'CQC Loop', modes: ['solo', 'coop', 'vs'] },
   range: { id: 'range', name: 'Gun range', modes: ['solo', 'coop'], type: (s) => (s === 1 ? 'bay' : null), last: 1 }
@@ -8710,7 +8729,8 @@ function mapSet(id) {
   anchors.length = Math.min(anchors.length, s); anchorY.length = Math.min(anchorY.length, s); _facing.length = Math.min(_facing.length, s);
   for (const k of [...roomMemory.keys()]) { const n = +k.split(':')[1]; if (n >= s && !k.startsWith('safe')) roomMemory.delete(k); }
   RANGE.armed = false;
-  rwinSync();                                                      // 3.11: the range window shows on the range map only
+  rwinSync();                                                      
+  rleanMapChanged();                                               // 3.13: a map with men: their model now                                                      // 3.11: the range window shows on the range map only
   return true;
 }
 function wingAt(k) {
@@ -15225,6 +15245,7 @@ function netKillChans() {
   NET.rel = NET.fast = null;
 }
 function netStart() {
+  enemyKitNeed();                                                  // 3.13: the other player's body is the soldier model (not fetched on the range map)
   try { JRC.clear(); } catch (e) { /* not made yet */ }   // 3.05: the joiner's room-clear record starts fresh with each link
   const re = !!NET.everOn;
   NET.retry = 0; NET.sentB.clear(); NET.mine = null; NET.drRx = 0; NET.remSt = null; NET.ebAsk.clear();              // his side may have lost your gun builds: send them again
@@ -39309,6 +39330,7 @@ function edpCalm(now) {
   return true;
 }
 function edpTick(now, force) {
+  if (rleanMap()) return;                                            // 3.13: no men on the range map: no spare drop guns
   if (!EDP.on || !EBUILD.on || (!force && (now < EDP.next || EDP.builtAt === TICK_AT || !edpCalm(now)))) return;   // C4: never two pool guns in one frame (this and the net pool)
   EDP.next = force ? 0 : now + 1.6;                                // (a forced title call does not hold back play's refills)
   for (const t of EDP.types) {
@@ -39338,6 +39360,7 @@ function edpFit(t, B, g) {
 }
 function rfWarm(now) {                                             // the first rooms built: pay the first-time costs before any fight
   RF.warmAt = now + 1.5;
+  if (rleanMap()) return;                                            // 3.13: no men on the range map
   if (!ENEMY.models || !ENEMY.models[0]) return;
   let room = null;
   for (const r of stream.rooms.values()) if (r.active && r.kind === 'normal' && !(r.enemies || []).some((m) => m.engaged && !m.dead)) { room = r; break; }
@@ -59164,7 +59187,7 @@ async function xboxWarm(say0) {
   } catch (e) { /* compiles when it shows */ }
   // the first man spawned built his model, gun template, magazine and LODs on the spot (~0.6 s + a long follow-up task
   // when the next room came in): one of each loadout and rifle kit is spawned here, drawn by the compile pass, removed after
-  if (ENEMY.xbDefer && !ENEMY.kitP) {   // 2.98: the enemy model, deferred from the title
+  if (ENEMY.xbDefer && !ENEMY.kitP && MAP.id !== 'range') {   // 2.98: the enemy model, deferred from the title (3.13: not for the range map)
     say('Loading the enemies…'); await wait();
     ENEMY.kitP = buildEnemyKit().catch((e) => { console.error('step 66: enemy models not loaded', e); return false; });
     try { await Promise.race([ENEMY.kitP, new Promise((r) => setTimeout(r, 40000))]); } catch (e) { /* later */ }
@@ -59546,6 +59569,7 @@ async function tpreVrFits() {                                        // headset:
 }
 function startGame(mode) {
   if (gameStarted) return;
+  if (ENEMY.rangeLean) setTimeout(() => { try { enemyKitNeed(); } catch (e) { /* later */ } }, 6000);   // 3.13: the soldier model (your clothes, emote body, the other player) in the background once you are in
   if (window.CQC_LEGAL && !window.CQC_LEGAL.ok()) { window.CQC_LEGAL.show(); return; }   // 2.26: the legal acknowledgement first
   try { const mp = window.CQC_MP ? window.CQC_MP() : null, want = window.CQC_MAP ? window.CQC_MAP() : 'loop';   // 3.06 MAPS: the title's map (a joiner plays the host's: it comes in 'hi')
     if (!(mp && (mp.sel === 'join' || mp.sel === 'quick' || mp.mode === 'vs'))) mapSet(want); } catch (e) { console.warn('map', e); }
@@ -59565,7 +59589,7 @@ function startGame(mode) {
   gameStarted = true;
   try { perf.holdUntil = performance.now() / 1000 + 15; perf.bad = perf.good = perf.frames = 0; perf.time = 0; perf.maxDt = 0; } catch (e) { /* no auto quality yet */ }   // 2.21: no quality change (a resize of every render target) in the first 15 s: they are not a fair sample
   try { const mp = window.CQC_MP ? window.CQC_MP() : null; if (mp && (mp.sel === 'host' || mp.sel === 'join' || mp.sel === 'quick') && NET.on && NET.voice && MIC.mode !== 'off') netVoiceMic(true); } catch (e) { /* no mic */ }   // MIC: asked inside the Start press
-  if (ENEMY.xbDefer && !ENEMY.kitP) { ENEMY.kitP = buildEnemyKit().catch(() => false); ENEMY.kitP.then((ok) => { if (ok !== false) enemyKitLate(); }); }   // 2.98: warm-up cut short
+  if (ENEMY.xbDefer && !ENEMY.kitP && MAP.id !== 'range') { ENEMY.kitP = buildEnemyKit().catch(() => false); ENEMY.kitP.then((ok) => { if (ok !== false) enemyKitLate(); }); }   // 2.98: warm-up cut short
   if (LITE.xbox) setTimeout(swPrecache, 30000);                  // 2.98: files cached once play has settled, not at the title
   if (mode !== 'vr') setTimeout(pcWarm, 3000);                   // PERF pass 3: the arms view's shaders in the background
   setTimeout(netTitleBegin, 1200);                   // multiplayer chosen on the title (Host / Join)
@@ -70701,6 +70725,7 @@ function emoBusy() {
 }
 function emoKeepGun(hand) { return !!(hand && hand.prop && gunOf(hand) && emoBusy()); }
 function emoSelfStart(def) {
+  enemyKitNeed();                                                  // 3.13: your emote body is the soldier model (not fetched on the range map)
   const S = EMO.self, R = S.R;
   if (!EMO.cfg.cam3p) return;
   const e = emoSelfEnsure(); if (!e) return;
