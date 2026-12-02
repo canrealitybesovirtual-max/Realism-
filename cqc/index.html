@@ -41348,14 +41348,14 @@ function netReadyMount(e, aimW, spk, hasT) {
  * near the belly, low left. Chest frame: z out, h height; a new one every 3-8 s standing (moving: low / compressed),
  * eased like the rifle's (nrdyVary). Aiming extends to the target as before; his sprint carry blends it out. */
 const NPIST_POSES = [
-  { z: 0.34, h: -0.18, p: 0.5, y: 0, r: 0, w: 3, move: true }, { z: 0.4, h: -0.1, p: 0.2, y: 0.03, r: 0, w: 2 },   // 3.48: closer in, elbows bent (0.42-0.5 locked the arms straight)
-  { z: 0.26, h: -0.03, p: 0.08, y: 0, r: 0, w: 2, move: true }, { z: 0.27, h: -0.3, p: 1.05, y: 0.05, r: 0, w: 1.2 },
-  { z: 0.32, h: -0.18, p: 0.45, y: 0.3, r: 0.12, w: 1.2 }];
+  { z: 0.3, h: -0.07, p: 0.55, y: 0, r: 0, w: 3, move: true }, { z: 0.36, h: -0.02, p: 0.2, y: 0.03, r: 0, w: 2 },   // 3.48: shoulder to wrist 0.33-0.42 m (arm 0.49): the elbows bend
+  { z: 0.25, h: 0.02, p: 0.08, y: 0, r: 0, w: 2, move: true }, { z: 0.27, h: -0.15, p: 1.05, y: 0.05, r: 0, w: 1.2 },
+  { z: 0.3, h: -0.08, p: 0.45, y: 0.3, r: 0.12, w: 1.2 }];
 const NPIST = { on: !/[?&]pistready=off\b/.test(QS), p: new THREE.Vector3(), q: new THREE.Quaternion(), m: new THREE.Matrix4(), t: new THREE.Vector3(), a: new THREE.Vector3(), d: new THREE.Vector3(), rq: new THREE.Quaternion(), zA: new THREE.Vector3(0, 0, 1) };
 function netPistolReady(e, aimW, spk, hasT) {
   const P = NPIST, w = (1 - aimW) * (1 - spk); if (w <= 0.001) return;
   const V = nrdyVary(e, NPIST_POSES, 'npist');
-  P.p.set(0.04, V.h, -V.z); e.B.chest.localToWorld(P.p);              // in front of him, centred a little right
+  P.p.set(0.08, V.h, -V.z); e.B.chest.localToWorld(P.p);              // in front of him, a little right (nearer the gun shoulder)
   if (hasT) P.a.set(rWX(e.room, _ev.c.x), _ev.c.y, rWZ(e.room, _ev.c.z)); else enemyEyeW(e, P.a).addScaledVector(_fw, 5);
   P.d.subVectors(P.a, P.p).normalize();
   const hz = Math.hypot(P.d.x, P.d.z) || 1, pitch = Math.atan2(P.d.y, hz) - V.p, ya = Math.atan2(P.d.x, P.d.z) + V.y;
