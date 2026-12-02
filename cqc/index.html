@@ -10162,7 +10162,7 @@ function bayStaticMerge(room, SB) {
   mk(SB.blk, M.black); mk(SB.slv, M.silver);
   if (SB.caps.length) {
     const geo = mergeGeometries(SB.caps, false); for (const q of SB.caps) q.dispose(); room.ownGeo.push(geo);
-    const m = new THREE.Mesh(geo, bayCapMat(room, SB.n)); m.castShadow = true; m.userData.noWear = true; room.group.add(m);
+    const m = new THREE.Mesh(geo, bayCapMat(room, SB.n)); m.castShadow = true; m.receiveShadow = true; m.userData.noWear = true; room.group.add(m);
   }
 }
 // Move a lane's carrier to m metres from the firing line (mesh and colliders).
