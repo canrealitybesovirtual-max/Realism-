@@ -10067,7 +10067,8 @@ function rwinSafe(room, own) {
   const sill = RWIN.sill || (RWIN.sill = new THREE.MeshStandardMaterial({ color: 0x2c2d30, roughness: 0.28, metalness: 0.05 }));
   const glass = RWIN.glass || (RWIN.glass = new THREE.MeshStandardMaterial({ color: 0xcfe0e4, transparent: true, opacity: 0.22, roughness: 0.04, metalness: 0, envMapIntensity: 2.2, depthWrite: false, side: THREE.DoubleSide }));
   const edge = RWIN.edge || (RWIN.edge = new THREE.MeshStandardMaterial({ color: 0x5f8f86, roughness: 0.1, metalness: 0, transparent: true, opacity: 0.6 }));
-  const box = (sx, sy, sz, mat, x, y, z) => { const m = new THREE.Mesh(own(new THREE.BoxGeometry(sx, sy, sz)), mat); m.position.set(x, y, z); m.castShadow = false; m.receiveShadow = true; kit.add(m); return m; };
+  const blkG = [];                                                   // the black frame parts: one merged mesh (14 draws -> 1; the kit only shows / hides as a whole)
+  const box = (sx, sy, sz, mat, x, y, z) => { if (mat === blk) { blkG.push(new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z)); return null; } const m = new THREE.Mesh(own(new THREE.BoxGeometry(sx, sy, sz)), mat); m.position.set(x, y, z); m.castShadow = false; m.receiveShadow = true; kit.add(m); return m; };
   const zs = -d / 2, zb = -d / 2 - T, zm = (zs + zb) / 2, dep = T + 0.02, fw = 0.055, ft = 0.014;
   box(W, 0.02, dep, blk, cx, y0 + 0.01, zm); box(W, 0.02, dep, blk, cx, y1 - 0.01, zm);                  // liners round the gap
   box(0.02, H, dep, blk, x0 + 0.01, cy, zm); box(0.02, H, dep, blk, x1 - 0.01, cy, zm);
@@ -10079,6 +10080,7 @@ function rwinSafe(room, own) {
   for (const z of [zm + 0.045, zm - 0.045]) { box(W - 0.04, H - 0.04, 0.012, glass, cx, cy, z); }         // double laminated glass
   for (const z of [zm + 0.045, zm - 0.045]) { box(W - 0.04, 0.006, 0.013, edge, cx, y0 + 0.023, z); box(W - 0.04, 0.006, 0.013, edge, cx, y1 - 0.023, z); }   // green glass edges
   for (const k of [1, 2]) box(0.012, H - 0.04, 0.09, blk, x0 + W * k / 3, cy, zm);                       // two mullions: three panes
+  if (blkG.length) { const mg = own(mergeGeometries(blkG, false)); for (const q of blkG) q.dispose(); const m = new THREE.Mesh(mg, blk); m.castShadow = false; m.receiveShadow = true; kit.add(m); }
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 64; const x = cv.getContext('2d');
   x.clearRect(0, 0, 512, 64); x.fillStyle = 'rgba(240,242,244,0.85)'; x.font = '600 22px Archivo, Arial, sans-serif'; x.textBaseline = 'middle';
   x.fillText('RANGE VIEWING  ·  BULLET RESISTANT GLASS  ·  UL 752 L3', 10, 32);
@@ -10152,21 +10154,21 @@ function bayTex(c, srgb, rep) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = Math.max(4, typeof maxAniso === 'number' ? maxAniso : 4);
   if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
-function bayNoise(R, n) { const a = new Float32Array(n * n); for (let i = 0; i < a.length; i++) a[i] = R(); return a; }
 function bayShellMats() {
   if (BAY.mats) return BAY.mats;
   const R = mulberry32(0xB4A0 ^ 0x5151), LM = bayLightMaps(), lmK = LM.k;
   // Epoxy floor (2 m tile): grey resin, fine quartz flecks, faint trowel cloud; roughness map: satin with wear.
-  const S = 512, fH = new Float32Array(S * S);
+  const S = 512, FS = FLOORS.safe, cs = typeof KIT !== 'undefined' && KIT.sets && KIT.sets['concrete floor'], scanFloor = !!(cs && !/[?&]bayfloor=old\b/.test(QS));
+  if (scanFloor) for (let i = 0; i < 14320; i++) R();   // the canvas floor is not used (3.37): skip painting it, but draw its random numbers so the walls and ceiling come out the same
   // 3.20: polished sealed concrete with a wet look: darker, mottled, sparse fine aggregate, glossy (the strips reflect in it).
-  const floorC = bayCv(S, S, (x) => {
+  const floorC = scanFloor ? null : bayCv(S, S, (x) => {
     x.fillStyle = '#4a4d4f'; x.fillRect(0, 0, S, S);
     for (let i = 0; i < 60; i++) { const cx = R() * S, cy = R() * S, rr = 40 + R() * 150, v = R() < 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.07)';
       for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { const g = x.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, rr); g.addColorStop(0, v); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, S, S); } }   // wrapped: no tile seams
     for (let i = 0; i < 2600; i++) { const s = R(); x.fillStyle = s < 0.6 ? 'rgba(28,29,30,0.45)' : 'rgba(125,127,126,0.35)'; const r = 0.6 + R() * 1.6; x.beginPath(); x.arc(R() * S, R() * S, r, 0, 7); x.fill(); }   // aggregate ground flat
     for (let i = 0; i < 1600; i++) { x.fillStyle = 'rgba(12,12,13,0.5)'; x.fillRect(R() * S, R() * S, 1, 1); }                                                    // pores
   });
-  const floorR = bayCv(S, S, (x) => {
+  const floorR = scanFloor ? null : bayCv(S, S, (x) => {
     x.fillStyle = 'rgb(34,34,34)'; x.fillRect(0, 0, S, S);           // ~0.13: polished and sealed, reads wet
     for (let i = 0; i < 70; i++) { const cx = R() * S, cy = R() * S, rr = 30 + R() * 120, c = 70 + R() * 40;
       for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { const g = x.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, rr); g.addColorStop(0, `rgba(${c},${c},${c},0.5)`); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, S, S); } }   // drier, duller patches (wrapped)
@@ -10201,10 +10203,10 @@ function bayShellMats() {
   const wallN = shdNormalFrom(hW, WW, WH, 2.2, false);
   const wallR = bayCv(WW, WH, (x) => { x.fillStyle = 'rgb(214,214,214)'; x.fillRect(0, 0, WW, WH); x.fillStyle = 'rgb(122,122,122)'; x.fillRect(0, wy(1.22), WW, WH); x.fillStyle = 'rgb(70,70,70)'; x.fillRect(0, wy(1.25), WW, wy(1.2) - wy(1.25)); });
   const ceilC = bayCv(256, 256, (x) => { x.fillStyle = '#161719'; x.fillRect(0, 0, 256, 256); for (let i = 0; i < 3000; i++) { x.fillStyle = `rgba(${R() < 0.5 ? '0,0,0' : '255,255,255'},0.05)`; x.fillRect(R() * 256, R() * 256, 1 + R() * 2, 1 + R() * 2); } });
-  const fT = bayTex(floorC, true, true), fR = bayTex(floorR, false, true), wT = bayTex(wallC, true, true), wN = bayTex(wallN, false, true), wR = bayTex(wallR, false, true), cT = bayTex(ceilC, true, true);
+  const fT = floorC && bayTex(floorC, true, true), fR = floorR && bayTex(floorR, false, true), wT = bayTex(wallC, true, true), wN = bayTex(wallN, false, true), wR = bayTex(wallR, false, true), cT = bayTex(ceilC, true, true);
   const Std = (o) => new THREE.MeshStandardMaterial(o);
   BAY.mats = {
-    floor: Std({ map: fT, roughnessMap: fR, roughness: 1, metalness: 0, lightMap: LM.floor, lightMapIntensity: lmK * 0.85, envMapIntensity: 1.25 }),   // 3.20: roughness from the map (polished ~0.13, patches ~0.35)
+    floor: scanFloor ? null : Std({ map: fT, roughnessMap: fR, roughness: 1, metalness: 0, lightMap: LM.floor, lightMapIntensity: lmK * 0.85, envMapIntensity: 1.25 }),   // 3.20: roughness from the map (polished ~0.13, patches ~0.35)
     wall: Std({ map: wT, normalMap: wN, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: wR, roughness: 1, metalness: 0, lightMap: LM.wall, lightMapIntensity: lmK * 0.62, envMapIntensity: 0.5 }),
     ceil: Std({ map: cT, roughness: 0.92, metalness: 0, lightMap: LM.ceil, lightMapIntensity: lmK }),
     line: Std({ color: 0xd9b11c, roughness: 0.45, metalness: 0, lightMap: LM.floor, lightMapIntensity: lmK, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }),
@@ -10218,8 +10220,8 @@ function bayShellMats() {
     trap: Std({ color: 0x3a3d40, roughness: 0.55, metalness: 0.8, lightMap: LM.wall, lightMapIntensity: lmK * 0.4 }),
     berm: Std({ color: 0x0c0c0d, roughness: 1, metalness: 0 })
   };
-  { const F = FLOORS.safe, cs = typeof KIT !== 'undefined' && KIT.sets && KIT.sets['concrete floor'];   // 3.37 (?bayfloor=old): the safe room's concrete (its scan set, colour, roughness, relief) under the bay's baked light
-    if (cs && !/[?&]bayfloor=old\b/.test(QS)) BAY.mats.floor = makeSurfaceMaterial(cs, { metalness: 0, metalnessMap: null, color: new THREE.Color(F.color), roughness: F.rough, normalScale: new THREE.Vector2(F.ns, F.ns), lightMap: LM.floor, lightMapIntensity: lmK * 0.6, envMapIntensity: 0.8 }); }
+  // 3.37 (?bayfloor=old): the safe room's concrete (its scan set, colour, roughness, relief) under the bay's baked light
+  if (scanFloor) BAY.mats.floor = makeSurfaceMaterial(cs, { metalness: 0, metalnessMap: null, color: new THREE.Color(FS.color), roughness: FS.rough, normalScale: new THREE.Vector2(FS.ns, FS.ns), lightMap: LM.floor, lightMapIntensity: lmK * 0.6, envMapIntensity: 0.8 });
   if (BAY.mats.mat.normalMap) { const nm = BAY.mats.mat.normalMap = BAY.mats.mat.normalMap.clone(); nm.wrapS = nm.wrapT = THREE.RepeatWrapping; nm.repeat.set(240, 64); nm.needsUpdate = true; }   // 3.15: a 4 cm pebble (it was stretched over the whole mat)
   const gc = bayCv(256, 512, (x) => {                                // booth glass: clear with a frosted band and a fine edge frost
     x.clearRect(0, 0, 256, 512); x.fillStyle = 'rgba(240,244,246,0.16)'; x.fillRect(0, 0, 256, 512);
@@ -10815,15 +10817,19 @@ function bayTips(room) {
   const C = CONFIG.vrInput;
   for (const vh of vrHands) {
     const T = vrTips(vh), m = T ? tipMask(vh, T, null) : 0;
-    for (const L of room.bay.lanes) if (L.panels) for (const P of L.panels) for (const b of P.btns) {
+    const zP = room.layout.bay.line + 0.42, xi = m ? rLX(room, T.i.x) : 0, xt = m ? rLX(room, T.t.x) : 0, zi = m ? rLZ(room, T.i.z) : 0, zt = m ? rLZ(room, T.t.z) : 0;
+    for (const L of room.bay.lanes) if (L.panels) {
+      const far = !m || ((Math.abs(xi - L.x) > BAYD.lane / 2 + 0.3 || Math.abs(zi - zP) > 0.3) && (Math.abs(xt - L.x) > BAYD.lane / 2 + 0.3 || Math.abs(zt - zP) > 0.3));   // PERF: both tips well clear of this lane's panels (> 0.25 m from every cap)
+      for (const P of L.panels) for (const b of P.btns) {
       const s0 = b.tip && b.tip.get(vh);
-      if (!m) { if (s0) s0[0].armed = s0[1].armed = false; continue; }   // 3.15: no stale arming (a press only after a fresh approach)
+      if (far) { if (s0) s0[0].armed = s0[1].armed = false; continue; }   // 3.15: no stale arming (a press only after a fresh approach)
       b.cap.getWorldPosition(_bcW); if (_bcW.distanceToSquared(T.i) > 0.04 && _bcW.distanceToSquared(T.t) > 0.04) { if (s0) s0[0].armed = s0[1].armed = false; continue; }
       const st = b.tip || (b.tip = new Map()); let s = st.get(vh); if (!s) st.set(vh, s = tipStates());
       for (let k = 0; k < 2; k++) {
         if (!(m & (1 << k))) { s[k].armed = false; continue; }
         b.cap.worldToLocal(_bcV.copy(k ? T.t : T.i));             // cap local: its axis is z (out of the panel)
         if (tipCross(s[k], _bcV.z - 0.006 - C.pad, Math.hypot(_bcV.x, _bcV.y) < BAYC.r + 0.006, 0.0, 0.01)) { bayButton(room, L, b.id, P); try { pulseSoft(vh, 0.2, 18); } catch (e) { /* no pad */ } }
+      }
       }
     }
   }
