@@ -3856,3 +3856,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Loaded in buildEnemyKit (fetch, background). ?dev: MOCAP, mocapFrame, enemySkinSync, eRootUpd.
 - Not used yet: the turn clips (NFEET steps the turns), the death clips (ragdoll kept).
 - Checked headless: renders of every gait from the side and front, foot-slide numbers above, 3-room bot PASS.
+
+## CQC 3.62: motion-captured deaths (MDIE, ?mocapdeath=off = the old death styles; headset check needed)
+- tools/bake_mocap.mjs also bakes 7 death clips into mocap.json (now 367 KB): death from the front / back / right (left = right mirrored), headshot front / back / crouching, the user's Walking To Dying. Per frame: hips place (over hip height) and the driver-frame turn of every ragdoll part (pelvis, spine, neck, thighs, shins, upper / fore arms; limbs mapped from the T-pose by bone direction and hinge).
+- enemyDie -> mocapDeathStart (not for a man already down, your emote body, stairwells): clip by what killed him (head: crouching / round from behind / front; body: front, back, his right or left, running forward = walking to dying; leg hits keep the old kneel / buckle half the time). The ragdoll is built as before but its parts are kinematic: the clip plays on his bones and the parts follow (setNextKinematic*), until the clip's hips are 2/3 of the way down (kinY 0.68), a ray from the pelvis to any part meets a wall or prop, or a round hits him; then the parts become physics with the clip's speed plus half the round's shove (mdieRelease), the muscles (driveRagBody) pull toward the clip until his hips are on the floor and let go over 0.45 s. No settling or joint limits while kinematic.
+- Why kinematic: driving the ragdoll by muscle alone could not keep him standing (every clip collapsed at once).
+- Checked headless: all 8 cases rendered over 3 s (stagger, fall, lie), 4-room bot PASS.

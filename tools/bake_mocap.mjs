@@ -95,3 +95,46 @@ for (const [key, file] of CL) {
 out.data = Buffer.from(new Float32Array(all).buffer).toString('base64');
 fs.writeFileSync('mocap.json', JSON.stringify(out));
 console.log('bytes', fs.statSync('mocap.json').size);
+
+// ---- 3.62 death clips: every ragdoll part's driver frame (world, his frame) per frame; the ragdoll's muscles follow it ----
+{
+  const SEG = { pelvis: 'Hips', spine: 'Spine', neck: 'Neck', thighL: 'LeftUpLeg', thighR: 'RightUpLeg', shinL: 'LeftLeg', shinR: 'RightLeg',
+    upperArmL: 'LeftArm', upperArmR: 'RightArm', foreArmL: 'LeftForeArm', foreArmR: 'RightForeArm' };
+  const CHILD = { thighL: 'LeftLeg', thighR: 'RightLeg', shinL: 'LeftFoot', shinR: 'RightFoot', upperArmL: 'LeftForeArm', upperArmR: 'RightForeArm', foreArmL: 'LeftHand', foreArmR: 'RightHand' };
+  const keys = Object.keys(SEG), Ob = {}, Bq = {}, Bf = {};
+  mixer.stopAllAction(); mixer.uncacheRoot(base);
+  for (const k in base.children) { /* reset */ }
+  // the bind (T-pose) is restored by loading a fresh base
+  const base2 = load('fbx/X Bot.fbx'); base2.updateMatrixWorld(true);
+  const bone2 = (n) => base2.getObjectByName('mixamorig' + n);
+  const fwd = new THREE.Vector3(0, 0, -1);
+  for (const k of keys) {
+    Ob[k] = bone2(SEG[k]); Bq[k] = wq(Ob[k]);
+    if (CHILD[k]) {                                                  // limbs: the driver frame of the bone as it lies in the T-pose (Y = -bone, X = bone x forward: the hinge)
+      const d = wp(bone2(CHILD[k])).sub(wp(Ob[k])).normalize(), X = new THREE.Vector3().crossVectors(d, fwd).normalize(), Y = d.clone().negate(), Z = new THREE.Vector3().crossVectors(X, Y);
+      Bf[k] = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
+    } else Bf[k] = new THREE.Quaternion();
+  }
+  const mix2 = new THREE.AnimationMixer(base2), DF = 3 + keys.length * 4, dl = [], dclips = {};
+  const H2 = wp(Ob.pelvis).y;
+  for (const [key, file] of [['front', 'death from the front'], ['back', 'death from the back'], ['right', 'death from right'], ['headF', 'death from front headshot'],
+    ['headB', 'death from back headshot'], ['headC', 'death crouching headshot front'], ['walk', 'walkdie']]) {
+    const clip = load('fbx/' + file + '.fbx').animations[0];
+    mix2.stopAllAction(); mix2.uncacheRoot(base2); mix2.clipAction(clip).play();
+    const N = Math.max(2, Math.round(clip.duration * 30)), arr = new Float32Array(N * DF);
+    let p0 = null, landT = clip.duration;
+    for (let i = 0; i < N; i++) {
+      mix2.setTime(Math.min(clip.duration * i / (N - 1), clip.duration - 1e-4)); base2.updateMatrixWorld(true);
+      const hp = wp(Ob.pelvis); if (!p0) p0 = hp.clone();
+      if (hp.y < 0.35 * H2 && landT === clip.duration) landT = clip.duration * i / (N - 1);
+      arr.set([(hp.x - p0.x) / H2, hp.y / H2, (hp.z - p0.z) / H2], i * DF);
+      keys.forEach((k, j) => { const q = wq(Ob[k]).multiply(Bq[k].clone().invert()).multiply(Bf[k]); if (i) { const o = (i - 1) * DF + 3 + j * 4; if (q.x * arr[o] + q.y * arr[o + 1] + q.z * arr[o + 2] + q.w * arr[o + 3] < 0) q.set(-q.x, -q.y, -q.z, -q.w); } arr.set(q.toArray(), i * DF + 3 + j * 4); });
+    }
+    dclips[key] = { n: N, dur: clip.duration, land: +landT.toFixed(3), off: dl.length };
+    dl.push(...arr);
+    console.log('death', key.padEnd(6), file.padEnd(32), 'dur', clip.duration.toFixed(2), 'hips on the floor at', landT.toFixed(2));
+  }
+  out.dF = DF; out.dKeys = keys; out.deaths = dclips; out.ddata = Buffer.from(new Float32Array(dl).buffer).toString('base64');
+  fs.writeFileSync('mocap.json', JSON.stringify(out));
+  console.log('bytes', fs.statSync('mocap.json').size);
+}
