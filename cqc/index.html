@@ -60322,6 +60322,7 @@ function xrSysFloor(dt) {
     termMsg(`You have read ${Math.round(-over * 100)} cm under your height for a minute. If the floor moved, CALIBRATE`);
   }
 }
+const _xsSeen = { left: false, right: false }, _xsSides = ['left', 'right'];
 function xrSysFrame(dt) {
   const X = XRSYS, C = CONFIG.xrsys, H = X.head, now = performance.now() / 1000;
   if (!renderer.xr.isPresenting || !XRSYS_ON) { H.ok = true; return; }
@@ -60350,7 +60351,7 @@ function xrSysFrame(dt) {
   } else L.has = false;
   H.ok = st === 'tracked' && now - H.backAt >= C.settle;
   // Hands: each side's own pose from the frame.
-  const ses = renderer.xr.getSession(), seen = { left: false, right: false };
+  const ses = renderer.xr.getSession(), seen = _xsSeen; seen.left = seen.right = false;   // sweep: no object / array per frame
   if (frame && ref && ses) for (const src of ses.inputSources) {
     const side = src.handedness, S = X.hands[side];
     if (!S) continue;
@@ -60362,7 +60363,7 @@ function xrSysFrame(dt) {
     } catch (e) { hs = 'lost'; }
     xrSysHand(S, side, hs, now);
   }
-  for (const side of ['left', 'right']) if (!seen[side]) xrSysHand(X.hands[side], side, 'none', now);
+  for (const side of _xsSides) if (!seen[side]) xrSysHand(X.hands[side], side, 'none', now);
   if (!H.ok) return;
   // The floor your head has covered since the last reset, and the headset floor.
   const A = X.area;
@@ -60452,9 +60453,11 @@ function pressedOnce(c, i) {
   return p && !was;
 }
 // Quest exposes the thumbstick on axes 2/3; some runtimes with no touchpad use 0/1.
+const _stickBuf = [0, 0];   // sweep: reused (every caller reads it at once)
 function stickOf(c) {
-  const ax = c.userData.gamepad.axes;
-  return ax.length >= 4 ? [ax[2] || 0, ax[3] || 0] : [ax[0] || 0, ax[1] || 0];
+  const ax = c.userData.gamepad.axes, i = ax.length >= 4 ? 2 : 0;
+  _stickBuf[0] = ax[i] || 0; _stickBuf[1] = ax[i + 1] || 0;
+  return _stickBuf;
 }
 
 /* ---------------------------------------------------------------------------
@@ -61827,6 +61830,7 @@ function tick(timeMs) {
   } else {
     filmPass.uniforms.uTime.value = t;
     composer.render(dt);
+    FRAME_ERR.drawn = true;                       // sweep: a later throw (vmRender, overlays) no longer redraws the raw scene over the post-processed frame
   }
   } finally { propLodEnd(); portalCullEnd(); }
   vmRender();            // step 82: the viewmodel over the finished frame
@@ -63759,7 +63763,7 @@ function swinTick(lens, mat, head, on) {
   if (!use) { U.uWin.value = 0; if (W) W.visible = false; return; }
   if (!W) {
     const wm = swinWinMat(mat);
-    W = L.swWin = new THREE.Mesh(new THREE.CircleGeometry(1, 48), wm);
+    W = L.swWin = new THREE.Mesh(_sw.geo || (_sw.geo = new THREE.CircleGeometry(1, 48)), wm);   // sweep: one unit disc for every window (one per lens / scope swap was never freed)
     W.userData.mat = mat; W.renderOrder = 60; W.frustumCulled = false; W.castShadow = W.receiveShadow = false;
     lens.add(W);
   }
@@ -63842,7 +63846,7 @@ function scopeSetup() {
 // The eyepiece disc on a built AWP (x64Build).
 function scopeLens(model, parts) {
   if (!scopeSetup()) return;
-  const m = new THREE.Mesh(new THREE.CircleGeometry(SCOPE.r * 0.97, 48), SCOPE.mat);
+  const m = new THREE.Mesh(SCOPE.lensGeo || (SCOPE.lensGeo = new THREE.CircleGeometry(SCOPE.r * 0.97, 48)), SCOPE.mat);   // sweep: one disc shared by every AWP (one per gun was never freed)
   m.position.set(SCOPE.oc.x, SCOPE.oc.y, SCOPE.oc.z + 0.0015);
   m.renderOrder = 3; m.castShadow = m.receiveShadow = false;
   model.add(m); parts.scopeLens = m; parts.scope = SCOPE.awp;
