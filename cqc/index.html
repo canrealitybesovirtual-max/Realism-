@@ -41369,7 +41369,7 @@ function netPistolReady(e, aimW, spk, hasT) {
  * the pouches and belt), back NCLR.back, from the hips to the top of the chest. Points along the gun (from 3 cm ahead of
  * the butt to the muzzle end, plus the magazine) that fall inside it push the whole gun out (the deepest point to the
  * surface + 1.5 cm), three passes. The butt plate itself rests on the surface (the pocket above). */
-const NCLR = { on: !/[?&]netclear=off\b/.test(QS), w: 0.21, front: 0.16, pouch: 0.22, back: 0.14, top: 0.24, bot: -0.6, pts: [], v: new THREE.Vector3(), w2: new THREE.Vector3(), push: new THREE.Vector3(), inv: new THREE.Matrix4(), mq: new THREE.Quaternion() };
+const NCLR = { on: !/[?&]netclear=off\b/.test(QS), w: 0.22, front: 0.165, pouch: 0.255, back: 0.16, top: 0.42, bot: -0.6, pts: [], v: new THREE.Vector3(), w2: new THREE.Vector3(), push: new THREE.Vector3(), inv: new THREE.Matrix4(), mq: new THREE.Quaternion() };
 for (let i = 0; i < 12; i++) NCLR.pts.push(new THREE.Vector3());
 function netGunClear(e) {
   const C = NCLR, D = e.gun.disp, bk = netGunBack(e), by = D.buttY || 0, B = e.B;
@@ -41393,7 +41393,7 @@ function netGunClear(e) {
 // The push (chest frame, unit direction in C.w2, depth returned) that takes p out of his torso; 0 if outside.
 function netTorsoPush(C, p) {
   if (p.y > C.top || p.y < C.bot) return 0;
-  const fr = p.z < 0 ? (p.y < -0.12 ? C.pouch : C.front) : C.back, ex = p.x / C.w, ez = p.z / fr, r = Math.hypot(ex, ez);
+  const fr = p.z < 0 ? (p.y > 0.15 ? C.front : p.y > 0.05 ? 0.2 : p.y > -0.26 ? C.pouch : 0.2) : C.back, ex = p.x / C.w, ez = p.z / fr, r = Math.hypot(ex, ez);   // 3.47: front measured on his mesh (vest; mag pouches at -0.25..0.05)
   if (r >= 1) return 0;
   if (r < 1e-4) { C.w2.set(0, 0, -1); return fr; }
   const sx = p.x / r, sz = p.z / r;                                    // its point on the surface along the same ray
