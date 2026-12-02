@@ -23391,7 +23391,10 @@ function blastLight(P, rgb, I, T, dist) {
 }
 function fireball(P, kind, size, dur) {
   const F = NADE.fire.find((f) => f.t >= f.dur) || NADE.fire[0];
-  F.s.material = kind === 'flash' ? NADE.flashMat : NADE.fireMat;
+  const fl = kind === 'flash', base = fl ? NADE.flashMat : NADE.fireMat;   // sweep: each fire slot its own copy (same program): two fires at once (C4 makes one each side) wrote each other's opacity / turn
+  let m = fl ? F.flm : F.fm;
+  if (!m && base) { m = base.clone(); (NADE.fireClones || (NADE.fireClones = [])).push(m); if (fl) F.flm = m; else F.fm = m; }
+  F.s.material = m || base;
   F.s.position.copy(P); F.t = 0; F.dur = dur; F.size = size; F.s.visible = true;
   F.s.material.rotation = Math.random() * Math.PI * 2;
 }
@@ -40421,6 +40424,23 @@ function egvBuild(key) {
   } catch (e) { console.warn('[egv]', key, e); EGV.fail.set(key, performance.now() + 30000); return null; }
   finally { if (p) { try { removeProp(p); } catch (e) { /* gone */ } } }
 }
+function egvBuildIdle(key) {
+  const P = egvParse(key); if (!P) { EGV.fail.set(key, 1e12); return; }
+  EGV.job = true;
+  const later = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 500 }) : setTimeout(f, 30));
+  let p = null;
+  const done = () => { if (p) { try { removeProp(p); } catch (e) { /* gone */ } } p = null; EGV.job = false; };
+  const step = (dl) => {
+    try {
+      if (EGV.tpl.has(key)) { done(); return; }
+      if (!p) { p = ebWithBuild(P.t, P.B || { ids: [], muz: null }, () => createGun(P.t)); later(step); return; }
+      if (!egvPrime(p.item, dl)) { later(step); return; }
+      egvBake(p.item, key, P.t);
+    } catch (e) { console.warn('[egv]', key, e); EGV.fail.set(key, performance.now() + 30000); }
+    done();
+  };
+  later(step);
+}
 function egvReady() { return EGV.on && (!ENEMY_LOD.on || ENEMY_LOD.MS || !ENEMY.loading) && WEAPON && WEAPON.flashGeo; }
 function egvTick(now, force) {
   if (!egvReady() || rleanMap()) return;                             // (no men on the range map)
@@ -40430,7 +40450,8 @@ function egvTick(now, force) {
     for (const t of EDP.types) {
       const k = t + '|';
       if (!GUN_BUILD[t] || !WEAPON_DEFS[t] || EGV.tpl.has(k) || (EGV.fail.get(k) || 0) > performance.now()) continue;
-      egvBuild(k); EGV.builtAt = TICK_AT; EGV.next = now + (force ? 0 : 0.8);
+      if (force) egvBuild(k); else if (!EGV.job) egvBuildIdle(k); else return;   // sweep: in play, between frames and in slices (one build was ~100-150 ms in a frame)
+      EGV.builtAt = TICK_AT; EGV.next = now + (force ? 0 : 0.8);
       return;
     }
   }
@@ -43220,7 +43241,9 @@ function ebWithBuild(t, B, fn) {
     if (hadR) RAIL.saved[t] = rail; else delete RAIL.saved[t];
     Object.assign(EXT.mag, extM); EXT.sw = extS; M4A.mag20 = m20;
     if (drum) Object.assign(DRUM.d, drum);
+    let gld = false; try { gld = GL_FLOOR.dirty; } catch (e) { /* load */ }
     try { wsSave(); railSave(); } catch (e) { /* */ }
+    try { GL_FLOOR.dirty = gld; } catch (e) { /* load */ }          // sweep: the store is back as it was: no locker re-measure per enemy drop gun
     W.dirty = true;
   }
 }
@@ -43257,6 +43280,7 @@ function enemyDropGun(e, dir) {
     const pre = dp ? { p: dp.p, B: dp.B, bare: false } : EDP.on && EBUILD.on && e.spec && !e.spec.db ? edpTake(t) : null;   // update 2.66: built ahead in a quiet moment
     EDP.killT = wnow();
     if (pre && pre.B) e.spec.db = pre.B;
+    if (pre && pre.bare && !dp && EGV.on && e.spec && e.gun && e.gun.egv === t + '|') e.spec.db = { ids: [], muz: null };   // sweep: not prefitted, he held the plain gun: it drops plain (fitting his parts here was 120-160 ms in the kill frame)
     const B = EBUILD.on && e.spec ? (e.spec.db || (e.spec.db = ebPickBuild(t))) : null;
     if (pre && pre.bare) edpFit(t, B, pre.p.item);                 // C4: a plain pooled gun (low memory): his parts on it now
     const p = pre ? pre.p : B ? ebWithBuild(t, B, () => createGun(t)) : createGun(t), g = p.item, cap = MAG_DEFS[g.def.magType] ? MAG_DEFS[g.def.magType].capacity : 0;
@@ -51267,7 +51291,7 @@ function nvgUntoned(on) {
     const c0 = m.userData.nvg0 || (m.userData.nvg0 = m.color.clone());
     if (on) m.color.copy(NVG.pl).multiplyScalar(0.2126 * c0.r + 0.7152 * c0.g + 0.0722 * c0.b); else m.color.copy(c0);
   };
-  one(WM.flash); one(WM.flashDim); one(WM.flashFaint); for (const g of NIGHT.glow) one(g.material); one(NADE.fireMat); one(NADE.flashMat);
+  one(WM.flash); one(WM.flashDim); one(WM.flashFaint); for (const g of NIGHT.glow) one(g.material); one(NADE.fireMat); one(NADE.flashMat); for (const m of NADE.fireClones || []) one(m);
 }
 function nvgPre() {
   if (!NVG.on) return;
@@ -64738,7 +64762,8 @@ if (window.__cqcDev) Object.assign(window.__cqcDev, { layoutCheck, layoutIssues,
 if (window.__cqcDev) Object.assign(window.__cqcDev, { bodyPre, bodyArms, BODY, SBODY, sbodyBuild, WEAR, wearApply, rigTick, comfort, VIEW_FIT, viewFitStep, fovFor, TERM, termDraw, updateDeskGunInput });   // body position / field of view checks
 if (window.__cqcDev) Object.assign(window.__cqcDev, { G17M, G17L, g17MagKit, g17MagModel, g17MagRounds, g17RoundY, g17RoundZ, g17StockLight, SUP_TIP, supTip, wbSupSnap, wbMakeAtt, wbFreeze, createMag, updateMagVisual, seatMag, LIGHT_LENS, LIGHT_BUTTONS, LASER_SW, nearLightSwitch, updateLightMount, emittingGun, gunSwitch, EXTG });   // step 98
 if (window.__cqcDev) Object.assign(window.__cqcDev, { flashBlast, fragBlast, NADE });   // grenade effect tests
-if (window.__cqcDev) Object.assign(window.__cqcDev, { KIT, PANELLOOK, panelAtlasMat });   // PANELLOOK tests
+if (window.__cqcDev) Object.assign(window.__cqcDev, { KIT, PANELLOOK, panelAtlasMat });
+if (window.__cqcDev) Object.assign(window.__cqcDev, { SKC, skinCullTick, skinCullAdd });   // sweep checks   // PANELLOOK tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { roomFloorAt, rLX, rLZ, enemyDown, surrStart, enemiesDyingUpdate, enemiesPostPhysics, stepPhysics, DROPFIX, dropFixCheck, dropFixSupported, EGC, egcClip, egcDropFree, enemyDropGun, WZ: () => WZ, TERM });   // dropped-gun tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { DG, locomote, stepPhysics, updateDoorsPost, headGuard, HG, netDoorGhost, rWX, rWZ, rLX, rLZ, netDoorRx, nudgeDoor, pushOutOf, doorSide, rebuildWalk, MIC, netVoiceMic, voxPress, voxKey, voxApply, applyMenu, MENU, MOD, MENU_BASE });   // DOORGHOST / VOX / one speed tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { MFL, mflProfile, mflChain, flashBurst, fireGun, BHEAD, bodyHeadYaw, rigNadeAt, enemyShoot, muzSync, muzChain, getMUZ: () => MUZ });   // muzzle flash by device, VR body heading
@@ -68494,24 +68519,36 @@ function railCloud(g) {
   const root = g.model, meshes = [];
   root.updateMatrixWorld(true);
   root.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.attributes.position && o.material !== WM.flash && !railSkip(o, root, g, false)) meshes.push(o); });
-  const key = g.type + ':' + railCloudKey(root, meshes);          // sweep: by shape and place, not geometry id (every new gun of a type rebuilt it: 60-140 ms per enemy drop gun)
-  let C = RAIL.cloud.get(key);
-  if (C) return C;
-  C = new Map();
-  const add = (x, y, z) => { const k = railKey(x, y, z); let a = C.get(k); if (!a) C.set(k, (a = [])); a.push(x, y, z); };
-  railTris(g, false, (ax, ay, az, bx, by, bz, cx, cy, cz) => {
-    const L = Math.max(Math.hypot(bx - ax, by - ay, bz - az), Math.hypot(cx - ax, cy - ay, cz - az), Math.hypot(cx - bx, cy - by, cz - bz));
-    const n = Math.min(24, Math.max(1, Math.ceil(L / 0.003)));
-    for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const u = i / n, v = j / n; add(ax + (bx - ax) * u + (cx - ax) * v, ay + (by - ay) * u + (cy - ay) * v, az + (bz - az) * u + (cz - az) * v); }
-  }, meshes);
-  for (const [k, a] of C) C.set(k, new Float32Array(a));            // 2.90: packed (the plain arrays held ~100 MB on a phone)
-  const cap = LOWMEM.on ? 8 : 16;                                     // 2.90: was 32 kept (2.93: 4 made the five gun types rebuild each other)
-  while (RAIL.cloud.size >= cap) RAIL.cloud.delete(RAIL.cloud.keys().next().value);
-  RAIL.cloud.set(key, C);
-  return C;
+  // sweep: one cloud per mesh (shape + place in the gun), so a new build of a type only samples its new parts
+  // (each enemy drop gun's random build rebuilt the whole gun's cloud: 50-150 ms in its frame). A list of cell maps.
+  const out = [], one = [null];
+  for (const o of meshes) {
+    one[0] = o;
+    const key = g.type + ':' + railCloudKey(root, one);
+    let C = RAIL.cloud.get(key);
+    if (!C) {
+      C = new Map();
+      const add = (x, y, z) => { const k = railKey(x, y, z); let a = C.get(k); if (!a) C.set(k, (a = [])); a.push(x, y, z); };
+      railTris(g, false, (ax, ay, az, bx, by, bz, cx, cy, cz) => {
+        const L = Math.max(Math.hypot(bx - ax, by - ay, bz - az), Math.hypot(cx - ax, cy - ay, cz - az), Math.hypot(cx - bx, cy - by, cz - bz));
+        const n = Math.min(24, Math.max(1, Math.ceil(L / 0.003)));
+        for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const u = i / n, v = j / n; add(ax + (bx - ax) * u + (cx - ax) * v, ay + (by - ay) * u + (cy - ay) * v, az + (bz - az) * u + (cz - az) * v); }
+      }, [o]);
+      for (const [k, a] of C) C.set(k, new Float32Array(a));            // 2.90: packed (the plain arrays held ~100 MB on a phone)
+      const cap = LOWMEM.on ? 120 : 320;                                  // per-mesh entries now (a gun is 5-40 meshes)
+      while (RAIL.cloud.size >= cap) RAIL.cloud.delete(RAIL.cloud.keys().next().value);
+      RAIL.cloud.set(key, C);
+    } else { RAIL.cloud.delete(key); RAIL.cloud.set(key, C); }         // most recently used last (the cap drops the oldest)
+    if (C.size) out.push(C);
+  }
+  return out;
 }
 // Any gun point inside box b (shrunk by tol)?
-function railCloudHit(C, b, tol) {
+function railCloudHit(L, b, tol) {
+  if (Array.isArray(L)) { for (let i = 0; i < L.length; i++) if (railCloudHit1(L[i], b, tol)) return true; return false; }   // sweep: per-mesh clouds
+  return railCloudHit1(L, b, tol);
+}
+function railCloudHit1(C, b, tol) {
   const x0 = b[0] + tol, x1 = b[1] - tol, y0 = b[2] + tol, y1 = b[3] - tol, z0 = b[4] + tol, z1 = b[5] - tol;
   if (x0 >= x1 || y0 >= y1 || z0 >= z1) return false;
   for (let ix = Math.floor(x0 * 100); ix <= Math.floor(x1 * 100); ix++) for (let iy = Math.floor(y0 * 100); iy <= Math.floor(y1 * 100); iy++) for (let iz = Math.floor(z0 * 100); iz <= Math.floor(z1 * 100); iz++) {
