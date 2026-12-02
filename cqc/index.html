@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.26</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.27</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.26</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.27</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8798,6 +8798,14 @@ const DOORPAT = { on: !/[?&]doorpat=off\b/.test(QS), types: { records: 1, mechan
 const SHAPE = { on: !/[?&]shape=off\b/.test(QS), wide: 0.15, long: 0.13, wk: [1.3, 0.85], lk: [0.85, 1.35], maxW: 11.5, maxD: 10.5,
   // keepD: records / lockers come out wider only (shallower ones left floor pockets behind their runs)
   noLong: { office: 1, lockers: 1 }, keepD: { records: 1, lockers: 1 }, pillar: { storage: 0.3, records: 0.25, mechanical: 0.3, lockers: 0.15, office: 0.12 }, pillarMin: 6.8, bay: [2.7, 3.4] };
+// 3.27 step 5 LAYVAR: storage = dogleg (pallet wall, the old room) / aisles (racking runs door to door) / islands (crate stacks);
+// records = stacks (the old room) / library (rows from both walls, middle aisle) / perimeter (shelving round the walls, cabinets in the middle).
+const LAYVAR = { on: !/[?&]layvar=off\b/.test(QS), w: { storage: [['dogleg', 0.4], ['aisles', 0.35], ['islands', 0.25]], records: [['stacks', 0.4], ['library', 0.35], ['perimeter', 0.25]] } };
+function layVarOf(i, type) {
+  const W = LAYVAR.w[type], R = mulberry32((roomSeed(i) ^ 0x1A7A12) >>> 0); let r = R();
+  for (const [n, wt] of W) { r -= wt; if (r <= 0) return n; }
+  return W[0][0];
+}
 function doorPatRaw(i, k = 0) {
   const R = mulberry32((roomSeed(i) ^ 0xD0025A ^ k) >>> 0); let r = R();
   for (const [n, wt] of DOORPAT.w) { r -= wt; if (r <= 0) return n; }
@@ -8832,13 +8840,14 @@ function normalParams(i) {
   // Step 69: door rules of the redesign (own RNG, so every other roll stays the same).
   const R69 = mulberry32((roomSeed(i) ^ 0x0FF1CE) >>> 0), lim = w / 2 - m;
   let officeSide = 0;
-  if (plan.type === 'storage' && Math.sign(exitX) !== Math.sign(entryX)) exitX = -exitX;            // the dog-leg: out on the side you came in
+  const layVar = LAYVAR.on && LAYVAR.w[plan.type] ? layVarOf(i, plan.type) : '';   // 3.27 step 5: the room's layout (own RNG)
+  if (plan.type === 'storage' && (!layVar || layVar === 'dogleg') && Math.sign(exitX) !== Math.sign(entryX)) exitX = -exitX;            // the dog-leg: out on the side you came in
   if (plan.type === 'lockers') {                                                                     // a straight walk past the bays
     if (Math.abs(entryX) < 0.18 * w) entryX = Math.round((entryX < 0 ? -1 : 1) * 0.18 * w * 100) / 100;
     exitX = entryX;
   }
   let doorPat = '';
-  if (DOORPAT.on && DOORPAT.types[plan.type]) {                    // 3.24 step 3: a door pattern per room (own RNG, so every other roll stays the same)
+  if (DOORPAT.on && (DOORPAT.types[plan.type] || (plan.type === 'storage' && layVar && layVar !== 'dogleg'))) {                    // 3.24 step 3: a door pattern per room (own RNG, so every other roll stays the same)
     doorPat = doorPatOf(i);
     const R3 = mulberry32((roomSeed(i) ^ 0xD00125) >>> 0), sd = R3() < 0.5 ? -1 : 1, rc = (v) => Math.round(clamp(v, -lim, lim) * 100) / 100;
     const far = () => lim * (0.6 + 0.4 * R3());                   // near a side wall
@@ -8851,7 +8860,7 @@ function normalParams(i) {
     officeSide = R69() < 0.5 ? -1 : 1;
     exitX = Math.round(clamp(officeSide * (w / 2 - 3.55), -lim, lim) * 100) / 100;
   }
-  const p = { w, d, entryX, exitX, seed: (roomSeed(i) ^ 0x5bd1e995) >>> 0, plan, officeSide, doorPat, shape, pillars };
+  const p = { w, d, entryX, exitX, seed: (roomSeed(i) ^ 0x5bd1e995) >>> 0, plan, officeSide, doorPat, shape, pillars, layVar };
   if (ROOM_TYPES[plan.type].bay) { p.entryX = BAYD.w / 2 - CONFIG.room.w / 2 + CONFIG.door.x; p.exitX = 0; p.h = BAYD.h; }   // 3.11: the safe room's whole exit wall meets the bay (its window)   // 3.07: the range bay's doors and height
   _paramCache.set(i, p);
   return p;
@@ -9196,6 +9205,61 @@ function buildCandidate(p, R, T) {
       }
       const zs = -d / 2 + 1.75;
       for (const sx of [-1, 1]) putStack(sx * 0.45 + rr(-0.05, 0.05), zs, rr(-0.08, 0.08));
+    } else if (type === 'storage' && p.layVar === 'aisles') {   // 3.27: racking runs from door wall to door wall, cross aisles at both ends
+      const S = FURN.shelfA, unitL = 2 * S.hz + 0.004, zA = -d / 2 + 1.4, zB = d / 2 - 1.6;
+      const units = clamp(Math.floor((zB - zA) / unitL), 1, 4), len = units * unitL, zc = Math.round(((zA + zB) / 2 + rr(-0.12, 0.12)) * 100) / 100;
+      const nR = w >= 9.2 ? 3 : 2, pitch = w / (nR + 1);
+      for (let k = 0; k < nR; k++) {
+        const x = Math.round((-w / 2 + pitch * (k + 1) + rr(-0.2, 0.2)) * 100) / 100, bx = { x0: x - S.hx, x1: x + S.hx, z0: zc - len / 2, z1: zc + len / 2 };
+        if (ovHit(boxes, bx.x0, bx.x1, bx.z0, bx.z1, 0.12)) continue;
+        const ry = k % 2 ? Math.PI : 0;
+        for (let j = 0; j < units; j++) putF('shelfA', x, zc + (j - (units - 1) / 2) * unitL, ry, { range: true });
+        ranges.push(bx);
+      }
+      const ze = zc + (R() < 0.5 ? -1 : 1) * (len / 2 + FURN.crateA.hz + 0.05), xe = Math.round((-w / 2 + pitch * (1 + Math.floor(R() * nR))) * 100) / 100;
+      if (!overlaps(xe - 0.45, xe + 0.45, ze - 0.35, ze + 0.35, 0.1) && lineDist(xe, ze) > 0.9) putStack(xe, ze, rr(-0.1, 0.1));   // a stack at a run's end
+    } else if (type === 'storage' && p.layVar === 'islands') {   // 3.27: crate stacks spread over the floor, open lanes between
+      const want = w * d > 55 ? 4 : 3; let put = 0;
+      for (let t = 0; t < 40 && put < want; t++) {
+        const x = Math.round(rr(-w / 2 + 1.5, w / 2 - 1.5) * 100) / 100, z = Math.round(rr(-d / 2 + 1.7, d / 2 - 1.9) * 100) / 100;
+        if (overlaps(x - 0.45, x + 0.45, z - 0.35, z + 0.35, 0.95) || lineDist(x, z) < 0.95) continue;
+        putStack(x, z, rr(-0.25, 0.25)); put++;
+        const sx = R() < 0.5 ? -1 : 1, cx = x + sx * (FURN.crateA.hx + FURN.crateC.hx + 0.06);
+        if (R() < 0.6 && !overlaps(cx - 0.35, cx + 0.35, z - 0.3, z + 0.3, 0.1) && lineDist(cx, z) > 0.9) putF('crateC', cx, z + rr(-0.05, 0.05), rr(-0.3, 0.3));
+      }
+    } else if (type === 'records' && p.layVar === 'library') {   // 3.27: rows from both side walls, a middle aisle through them
+      const S = FURN.shelfB, unitL = 2 * S.hz + 0.004, pitch = 2 * S.hx + 1.0, xa = Math.round(rr(-0.4, 0.4) * 100) / 100, aisle = 0.75;
+      const zMin = -d / 2 + 1.2 + S.hx, zMax = d / 2 - 1.8 - S.hx;
+      let n = 3; while (n > 1 && (n - 1) * pitch > zMax - zMin) n--;
+      const half = (n - 1) * pitch / 2, zMid = clamp(rr(-0.2, 0.2), zMin + half, Math.max(zMin + half, zMax - half));
+      for (let k = 0; k < n; k++) {
+        const z = Math.round((zMid + (k - (n - 1) / 2) * pitch) * 100) / 100;
+        for (const sd of [-1, 1]) {
+          const x0 = sd * (w / 2 - 0.05), x1 = xa + sd * aisle, un = clamp(Math.floor((Math.abs(x0 - x1)) / unitL), 0, 3);
+          if (!un) continue;
+          const bx = { x0: Math.min(x0, x0 - sd * un * unitL), x1: Math.max(x0, x0 - sd * un * unitL), z0: z - S.hx, z1: z + S.hx };
+          if (ovHit(boxes, bx.x0, bx.x1, bx.z0, bx.z1, 0.1)) continue;
+          for (let j = 0; j < un; j++) putF('shelfB', sd * (w / 2 - 0.05 - (j + 0.5) * unitL), z, -Math.PI / 2, { range: true });
+          ranges.push(bx);
+          const wall = sd < 0 ? 'left' : 'right'; wallSpan(wall, wallU(wall, 0, z) - 0.3, wallU(wall, 0, z) + 0.3);
+        }
+      }
+    } else if (type === 'records' && p.layVar === 'perimeter') {   // 3.27: shelving along both side walls, cabinets back to back in the middle
+      const S = FURN.shelfB, unitL = 2 * S.hz + 0.004, un = clamp(Math.floor((d - 3.0) / unitL), 1, 4), len = un * unitL, zc = Math.round(rr(-0.15, 0.15) * 100) / 100;
+      for (const sd of [-1, 1]) {
+        const x = sd * (w / 2 - S.hx - 0.05), bx = { x0: x - S.hx, x1: x + S.hx, z0: zc - len / 2, z1: zc + len / 2 };
+        if (ovHit(boxes, bx.x0, bx.x1, bx.z0, bx.z1, 0.1)) continue;
+        for (let j = 0; j < un; j++) putF('shelfB', x, zc + (j - (un - 1) / 2) * unitL, sd < 0 ? 0 : Math.PI, { range: true });
+        ranges.push(bx);
+        const wall = sd < 0 ? 'left' : 'right'; wallSpan(wall, wallU(wall, 0, zc - len / 2), wallU(wall, 0, zc + len / 2));
+      }
+      const C = FURN.cabinet;
+      for (let t = 0; t < 12; t++) {                                  // a back-to-back pair, off the walk
+        const x = Math.round(rr(-w / 2 + 2.0, w / 2 - 2.0) * 100) / 100, z = Math.round(rr(-d / 2 + 1.8, d / 2 - 2.0) * 100) / 100;
+        if (overlaps(x - 2 * C.hx - 0.02, x + 2 * C.hx + 0.02, z - C.hz, z + C.hz, 0.8) || lineDist(x, z) < 1.2) continue;
+        putF('cabinet', x - C.hx - 0.01, z, Math.PI); putF('cabinet', x + C.hx + 0.01, z, 0);   // depth (hx) along x at ry 0: backs together
+        break;
+      }
     } else if (type === 'storage') {                         // the dog-leg
       // The pallet wall is pallet racking (2 m shelving, soft: hides a man, rounds go through), from the door side.
       const sd = Math.sign(p.entryX) || -1, Pf = FURN.shelfA, pw = 2 * Pf.hz + 0.004;
@@ -10801,8 +10865,9 @@ function layoutCheck(opt = {}) {
         if (!B[k] || B[k].h !== a.h) rep.nondet.push(`${seed}-${a.slot} ${a.type}`);
         if (a.p.shape) rep.pat[a.p.shape] = (rep.pat[a.p.shape] || 0) + 1;
         if (a.p.pillars) { rep.pat.pillars = (rep.pat.pillars || 0) + 1; rep.pat.pillarCols = (rep.pat.pillarCols || 0) + a.L.furniture.filter((f) => f.type === 'column').length; }
-        if (opt.pick && (opt.pick.includes(a.p.shape) || (a.p.pillars && opt.pick.includes('pillars'))) && (rep.picked || (rep.picked = [])).length < (opt.pickN || 8))
-          rep.picked.push({ id: `${seed}-${a.slot}`, type: a.type, shape: a.p.shape, pillars: a.p.pillars, p: { w: a.p.w, d: a.p.d, entryX: a.p.entryX, exitX: a.p.exitX }, B: layoutBlockers(a.p, a.L).map((b) => ({ ...b, t: '' })), F: a.L.furniture.map((f) => f.type) });
+        if (opt.pick && (opt.pick.includes(a.p.shape) || opt.pick.includes('v:' + a.p.layVar) || (a.p.pillars && opt.pick.includes('pillars'))) && (rep.picked || (rep.picked = [])).length < (opt.pickN || 8))
+          rep.picked.push({ id: `${seed}-${a.slot}`, type: a.type, v: a.p.layVar, shape: a.p.shape, pillars: a.p.pillars, p: { w: a.p.w, d: a.p.d, entryX: a.p.entryX, exitX: a.p.exitX }, B: layoutBlockers(a.p, a.L).map((b) => ({ ...b, t: '' })), F: a.L.furniture.map((f) => f.type) });
+        if (a.p.layVar) rep.pat['v:' + a.p.layVar] = (rep.pat['v:' + a.p.layVar] || 0) + 1;
         if (a.p.doorPat) rep.pat[a.p.doorPat] = (rep.pat[a.p.doorPat] || 0) + 1;
         { let back = 0, j = k - 1; for (; j >= 0 && back < 3; j--) { if (!A[j]) continue; back++; if (A[j].type === a.type) { rep.rep[back - 1]++; break; } } }   // 3.24: same type 1 / 2 / 3 combat rooms back
         const I = layoutIssues(a.p, a.L), T = rep.types[a.type] || (rep.types[a.type] = { n: 0, items: 0, itemsMax: 0, area: 0, areaMin: 1e9, fails: 0 });
@@ -15375,7 +15440,7 @@ const NET_WHY = {
 // C3a VERSION: both sides must run the same protocol (bump NET_PROTO on any change to the messages or the room generator).
 // The joiner sends it in its connection metadata and 'hi', the host in 'hi' and the lobby's 'info'; a different or missing
 // one ends the link on both sides with this message, and that code is never dialled again (NET.verBad) on this page.
-const NET_PROTO = 13;                                               // 3.06: gun build keys are strings, the versus seed is small
+const NET_PROTO = 14;                                               // 3.06: gun build keys are strings, the versus seed is small
 const NET_BUILD = (() => { try { const m = /(\d+\.\d+)/.exec((document.getElementById('verTag') || {}).textContent || ''); return m ? m[1] : '?'; } catch (e) { return '?'; } })();
 NET_WHY.version = () => `the other player runs a different version (${NET_BUILD} vs ${NET.verOther || 'an older one'}): both reload the page`;
 NET.verBad = new Set(); NET.verOther = ''; NET.hiOk = false; NET.verSaidAt = -1e9;
