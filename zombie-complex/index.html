@@ -131,14 +131,43 @@ const leafMesh = new THREE.InstancedMesh(leafGeo, leafMat, nLeaves);
 leafMesh.frustumCulled = false; leafMesh.castShadow = leafMesh.receiveShadow = true; scene.add(leafMesh);
 { let k = 0; const c = new THREE.Color(), di = new Map(); for (const d of DOORS) { const lv = levels[d.L], n = di.get(d.L) ?? 0; di.set(d.L, n + 1);
     for (const l of d.leaves) { l.i = k++; leafMesh.setColorAt(l.i, c.setHex(d.lock ? DCOL.lock : DCOL[d.kind] ?? DCOL.room)); if (lv.baked && lv.doorLight[n]) { leafL[2 * l.i] = lv.doorLight[n][0]; leafL[2 * l.i + 1] = lv.doorLight[n][1]; } } } }
-const _m = new THREE.Matrix4(), _s = new THREE.Matrix4(), _ax = new THREE.Vector3(), _ay = new THREE.Vector3(0, 1, 0), _az = new THREE.Vector3(), _p = new THREE.Vector3();
+const _m = new THREE.Matrix4(), _s = new THREE.Matrix4(), _sc = new THREE.Matrix4(), _ax = new THREE.Vector3(), _ay = new THREE.Vector3(0, 1, 0), _az = new THREE.Vector3(), _p = new THREE.Vector3();
+// door hardware: kick plates, lever handles + roses, vision panels, push bars, blast-door handles and hazard stripes.
+// One instanced mesh; each part rides its leaf (offset in the leaf frame: x from the leaf centre toward the latch, y up, z out).
+const HW = [], HWC = { steel: 0xa7aaac, black: 0x1e1f20, glass: 0x1d2a32, yellow: 0xd2ad1e, dark: 0x2b2d2e };
+for (const d of DOORS) for (const l of d.leaves) {
+  const w = l.w, h = d.h, t = d.thick / 2, add = (x, y, z, sx, sy, sz, c) => HW.push({ l, d, x, y: y - h / 2, z, sx, sy, sz, c });
+  const both = (x, y, z, sx, sy, sz, c) => { add(x, y, z + t, sx, sy, sz, c); add(x, y, -z - t, sx, sy, sz, c); };
+  if (d.kind === 'blast') {
+    both(w / 2 - 0.2, 1.0, 0.06, 0.06, 0.9, 0.06, HWC.dark);                                   // grab bar on standoffs
+    for (let k = 0; k < Math.floor(w / 0.16); k++) if (k % 2 === 0) both(-w / 2 + 0.08 + k * 0.16, 0.12, 0.002, 0.15, 0.16, 0.004, HWC.yellow);
+    continue;
+  }
+  both(0, 0.17, 0.0015, w - 0.08, 0.25, 0.003, HWC.steel);                                     // kick plates
+  if (d.kind === 'fire') {
+    both(0.02, 1.0, 0.045, w * 0.78, 0.045, 0.035, HWC.steel);                                 // push bar
+    both(-w * 0.36, 1.0, 0.022, 0.03, 0.07, 0.045, HWC.dark); both(w * 0.4, 1.0, 0.022, 0.06, 0.08, 0.045, HWC.dark);
+    both(0, 1.5, 0.001, 0.22, 0.42, 0.002, HWC.glass);                                        // wired-glass panel
+  } else {
+    both(w / 2 - 0.08, 1.05, 0.006, 0.065, 0.065, 0.012, HWC.steel);                           // rose
+    both(w / 2 - 0.13, 1.05, 0.045, 0.13, 0.022, 0.022, HWC.steel);                            // lever
+    both(w / 2 - 0.08, 1.05, 0.025, 0.02, 0.02, 0.04, HWC.steel);
+    if (d.kind === 'stair') both(0, 1.45, 0.001, 0.16, 0.6, 0.002, HWC.glass);                // narrow vision panel
+  }
+}
+const hwGeo = new THREE.BoxGeometry(1, 1, 1), hwL = new Float32Array(HW.length * 2).fill(-1);
+hwGeo.setAttribute('aLeaf', new THREE.InstancedBufferAttribute(hwL, 2));
+const hwMat = new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.6 }); leafHook(hwMat);
+const hwMesh = new THREE.InstancedMesh(hwGeo, hwMat, Math.max(1, HW.length)); hwMesh.frustumCulled = false; scene.add(hwMesh);
+{ const c = new THREE.Color(); HW.forEach((p, i) => { hwMesh.setColorAt(i, c.setHex(p.c)); (p.l.hw ||= []).push(i); }); }
 function poseLeaf(d, l) {
   const a = d.cur * d.maxA * d.sign, ca = Math.cos(a), sa = Math.sin(a);
   const ex = l.e[0] * ca + d.n[0] * sa, ez = l.e[1] * ca + d.n[1] * sa;
   _ax.set(ex, 0, ez); _az.set(-ez, 0, ex);
   const cx = l.hinge[0] + ex * l.w / 2, cz = l.hinge[1] + ez * l.w / 2, cy = d.y0 + d.h / 2;
   _m.makeBasis(_ax, _ay, _az).setPosition(cx, cy, cz);
-  leafMesh.setMatrixAt(l.i, _s.copy(_m).multiply(new THREE.Matrix4().makeScale(l.w, d.h, d.thick)));
+  leafMesh.setMatrixAt(l.i, _s.copy(_m).multiply(_sc.makeScale(l.w, d.h, d.thick)));
+  if (l.hw) for (const i of l.hw) { const p = HW[i]; _s.copy(_m).multiply(_sc.makeTranslation(p.x, p.y, p.z)).multiply(_sc.makeScale(p.sx, p.sy, p.sz)); hwMesh.setMatrixAt(i, _s); }
   _q.setFromRotationMatrix(_m);
   if (!l.body) {
     l.body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(cx, cy, cz).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }));
@@ -146,7 +175,8 @@ function poseLeaf(d, l) {
   } else { l.body.setNextKinematicTranslation({ x: cx, y: cy, z: cz }); l.body.setNextKinematicRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }); }
 }
 for (const d of DOORS) for (const l of d.leaves) poseLeaf(d, l);
-leafMesh.instanceMatrix.needsUpdate = true;
+leafMesh.instanceMatrix.needsUpdate = true; hwMesh.instanceMatrix.needsUpdate = true;
+HW.forEach((p, i) => { hwL[2 * i] = leafL[2 * p.l.i]; hwL[2 * i + 1] = leafL[2 * p.l.i + 1]; });
 const portalOpen = p => p.always || !p.door || p.door.cur > 0.04;
 for (const d of DOORS) if (portals[d.portal]) portals[d.portal].door = d;
 
@@ -315,7 +345,7 @@ function doorsTick(dt) {
     d.cur = d.tgt > d.cur ? Math.min(d.tgt, d.cur + sp * dt) : Math.max(d.tgt, d.cur - sp * dt);
     for (const l of d.leaves) poseLeaf(d, l); moved = true;
   }
-  if (moved) leafMesh.instanceMatrix.needsUpdate = true;
+  if (moved) { leafMesh.instanceMatrix.needsUpdate = true; hwMesh.instanceMatrix.needsUpdate = true; }
 }
 function pushDoors(wish) {                            // walking into a closed door opens it
   if (wish.lengthSq() < 1e-4) return;
