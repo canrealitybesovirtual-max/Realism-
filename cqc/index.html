@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.19</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.20</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.19</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.20</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -9748,7 +9748,7 @@ function rwinPair(a, b) {
   return !!(s.rwin && s.rwin.kit.visible && n.layout && n.layout.bay);
 }
 const BAYD = { w: 10, d: 515, h: 3.4, lanes: 6, lane: 1.6, line: 4.6, booth: 1.25, mat: 2.6, railY: 2.62, stripY: 2.74, stripX: [-3.2, 0, 3.2],
-  baffle: 3.0, far: 560, entryX: -3.6, panel: 2.44, lmK: 6.2 };
+  baffle: 3.0, far: 560, entryX: -3.6, panel: 2.44, lmK: 5.0 };
 const BAY = { live: new Set(), far: false, mats: null, lm: null };
 function bayLayout(L, p) {
   const { d } = p;
@@ -9805,32 +9805,36 @@ function bayShellMats() {
   const R = mulberry32(0xB4A0 ^ 0x5151), LM = bayLightMaps(), lmK = LM.k;
   // Epoxy floor (2 m tile): grey resin, fine quartz flecks, faint trowel cloud; roughness map: satin with wear.
   const S = 512, fH = new Float32Array(S * S);
+  // 3.20: polished sealed concrete with a wet look: darker, mottled, sparse fine aggregate, glossy (the strips reflect in it).
   const floorC = bayCv(S, S, (x) => {
-    x.fillStyle = '#6c7073'; x.fillRect(0, 0, S, S);
-    for (let i = 0; i < 26; i++) { const g = x.createRadialGradient(R() * S, R() * S, 0, R() * S, R() * S, 60 + R() * 160); const v = R() < 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.04)'; g.addColorStop(0, v); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, S, S); }
-    for (let i = 0; i < 9000; i++) { const s = R(); x.fillStyle = s < 0.45 ? 'rgba(30,32,34,0.55)' : s < 0.8 ? 'rgba(160,164,166,0.45)' : 'rgba(205,205,200,0.5)'; const r = 0.5 + R() * 0.9; x.fillRect(R() * S, R() * S, r, r); }
+    x.fillStyle = '#4a4d4f'; x.fillRect(0, 0, S, S);
+    for (let i = 0; i < 60; i++) { const cx = R() * S, cy = R() * S, rr = 40 + R() * 150, v = R() < 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.07)';
+      for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { const g = x.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, rr); g.addColorStop(0, v); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, S, S); } }   // wrapped: no tile seams
+    for (let i = 0; i < 2600; i++) { const s = R(); x.fillStyle = s < 0.6 ? 'rgba(28,29,30,0.45)' : 'rgba(125,127,126,0.35)'; const r = 0.6 + R() * 1.6; x.beginPath(); x.arc(R() * S, R() * S, r, 0, 7); x.fill(); }   // aggregate ground flat
+    for (let i = 0; i < 1600; i++) { x.fillStyle = 'rgba(12,12,13,0.5)'; x.fillRect(R() * S, R() * S, 1, 1); }                                                    // pores
   });
   const floorR = bayCv(S, S, (x) => {
-    x.fillStyle = 'rgb(84,84,84)'; x.fillRect(0, 0, S, S);           // ~0.33 satin
-    for (let i = 0; i < 60; i++) { x.strokeStyle = `rgba(${150 + R() * 60},${150 + R() * 60},${150 + R() * 60},0.18)`; x.lineWidth = 1 + R() * 6; x.beginPath(); const a = R() * S, b = R() * S; x.moveTo(a, b); x.quadraticCurveTo(a + (R() - 0.5) * 200, b + (R() - 0.5) * 200, a + (R() - 0.5) * 300, b + (R() - 0.5) * 300); x.stroke(); }
-    for (let i = 0; i < 4000; i++) { x.fillStyle = `rgba(200,200,200,${0.15 + R() * 0.3})`; x.fillRect(R() * S, R() * S, 1, 1); }
+    x.fillStyle = 'rgb(34,34,34)'; x.fillRect(0, 0, S, S);           // ~0.13: polished and sealed, reads wet
+    for (let i = 0; i < 70; i++) { const cx = R() * S, cy = R() * S, rr = 30 + R() * 120, c = 70 + R() * 40;
+      for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { const g = x.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, rr); g.addColorStop(0, `rgba(${c},${c},${c},0.5)`); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, S, S); } }   // drier, duller patches (wrapped)
+    for (let i = 0; i < 40; i++) { x.strokeStyle = `rgba(110,110,110,0.16)`; x.lineWidth = 1 + R() * 3; x.beginPath(); const a = R() * S, b2 = R() * S; x.moveTo(a, b2); x.lineTo(a + (R() - 0.5) * 160, b2 + (R() - 0.5) * 160); x.stroke(); }   // scuffs
   });
   // Walls (one panel 2.44 m wide x the full 3.4 m): charcoal steel deflector to 1.2 m with bolt heads, a silver
   // trim, then white perforated acoustic panels (seams, a joint at 2.3 m, 4 mm holes on a 25 mm grid).
   const WW = 1024, WH = 1426, wy = (m) => WH - m / BAYD.h * WH, wx = (m) => m / BAYD.panel * WW;
   const hW = new Float32Array(WW * WH);
   const wallC = bayCv(WW, WH, (x) => {
-    x.fillStyle = '#c3c6c7'; x.fillRect(0, 0, WW, WH);
+    x.fillStyle = '#7b7f82'; x.fillRect(0, 0, WW, WH);   // 3.20: mid grey acoustic panels (white was glaring)
     const g = x.createLinearGradient(0, 0, 0, WH); g.addColorStop(0, 'rgba(0,0,0,0.04)'); g.addColorStop(0.6, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, WW, WH);
     x.fillStyle = 'rgba(90,92,94,0.09)';
     const p = wx(0.025);
     for (let yy = wy(BAYD.h - 0.06); yy < wy(1.3); yy += p) for (let xx = p / 2 + wx(0.04); xx < WW - wx(0.04); xx += p) { if (Math.abs(yy - wy(2.3)) < 10) continue; x.beginPath(); x.arc(xx, yy, 1.15, 0, 7); x.fill(); }
-    x.fillStyle = '#9fa3a5'; x.fillRect(0, 0, 3, WH); x.fillRect(WW - 3, 0, 3, WH); x.fillRect(0, wy(2.3) - 2, WW, 4);
+    x.fillStyle = '#5f6366'; x.fillRect(0, 0, 3, WH); x.fillRect(WW - 3, 0, 3, WH); x.fillRect(0, wy(2.3) - 2, WW, 4);
     x.fillStyle = '#2a2c2f'; x.fillRect(0, wy(1.22), WW, WH - wy(1.22));
     for (let i = 0; i < 2600; i++) { x.fillStyle = `rgba(${R() < 0.5 ? '0,0,0' : '255,255,255'},${0.03 + R() * 0.05})`; x.fillRect(R() * WW, wy(1.2) + R() * (WH - wy(1.2)), 1 + R() * 18, 1); }
     x.fillStyle = '#16171a'; x.fillRect(0, wy(1.22), 4, WH); x.fillRect(WW - 4, wy(1.22), 4, WH);
     for (const bx of [0.3, 0.9, 1.5, 2.1]) for (const by of [1.12, 0.12]) { x.fillStyle = '#4a4d51'; x.beginPath(); x.arc(wx(bx), wy(by), 5, 0, 7); x.fill(); x.fillStyle = '#1c1e20'; x.fillRect(wx(bx) - 2.5, wy(by) - 0.7, 5, 1.4); }
-    x.fillStyle = '#b9bdc0'; x.fillRect(0, wy(1.25), WW, wy(1.2) - wy(1.25));   // the aluminium trim
+    x.fillStyle = '#8d9194'; x.fillRect(0, wy(1.25), WW, wy(1.2) - wy(1.25));   // the aluminium trim
     x.fillStyle = 'rgba(255,255,255,0.35)'; x.fillRect(0, wy(1.25), WW, 2);
   });
   for (let j = 0; j < WH; j++) for (let i = 0; i < WW; i++) {        // height: seams in, deflector out, the trim proud
@@ -9847,8 +9851,8 @@ function bayShellMats() {
   const fT = bayTex(floorC, true, true), fR = bayTex(floorR, false, true), wT = bayTex(wallC, true, true), wN = bayTex(wallN, false, true), wR = bayTex(wallR, false, true), cT = bayTex(ceilC, true, true);
   const Std = (o) => new THREE.MeshStandardMaterial(o);
   BAY.mats = {
-    floor: Std({ map: fT, roughnessMap: fR, roughness: 0.62, metalness: 0, lightMap: LM.floor, lightMapIntensity: lmK * 0.9, envMapIntensity: 1.6 }),
-    wall: Std({ map: wT, normalMap: wN, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: wR, roughness: 1, metalness: 0, lightMap: LM.wall, lightMapIntensity: lmK * 0.72, envMapIntensity: 0.5 }),
+    floor: Std({ map: fT, roughnessMap: fR, roughness: 1, metalness: 0, lightMap: LM.floor, lightMapIntensity: lmK * 0.85, envMapIntensity: 1.25 }),   // 3.20: roughness from the map (polished ~0.13, patches ~0.35)
+    wall: Std({ map: wT, normalMap: wN, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: wR, roughness: 1, metalness: 0, lightMap: LM.wall, lightMapIntensity: lmK * 0.62, envMapIntensity: 0.5 }),
     ceil: Std({ map: cT, roughness: 0.92, metalness: 0, lightMap: LM.ceil, lightMapIntensity: lmK }),
     line: Std({ color: 0xd9b11c, roughness: 0.45, metalness: 0, lightMap: LM.floor, lightMapIntensity: lmK, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }),
     mat: Std({ color: 0x1d1e20, roughness: 0.9, normalScale: new THREE.Vector2(0.35, 0.35), metalness: 0, normalMap: (typeof stippleNormalTex === 'function' ? stippleNormalTex() : null), lightMap: LM.floor, lightMapIntensity: lmK, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3 }),
@@ -9856,7 +9860,7 @@ function bayShellMats() {
     baffle: Std({ color: 0x4a4d52, roughness: 0.7, metalness: 0.2, lightMap: LM.wall, lightMapIntensity: lmK * 0.55 }),
     silver: Std({ color: 0xb4b8bc, roughness: 0.32, metalness: 0.75, lightMap: LM.wall, lightMapIntensity: lmK * 0.35, envMapIntensity: 1.4 }),
     top: Std({ color: 0x2f3135, roughness: 0.38, metalness: 0.05, lightMap: LM.wall, lightMapIntensity: lmK * 0.6 }),                // booth counter laminate
-    led: Std({ color: 0x000000, emissive: 0xf4f7ff, emissiveIntensity: 2.6, roughness: 1 }),
+    led: Std({ color: 0x000000, emissive: 0xf4f7ff, emissiveIntensity: 1.8, roughness: 1 }),   // 3.20: less glare
     can: Std({ color: 0x0d0e10, roughness: 0.6, metalness: 0.3 }),
     trap: Std({ color: 0x3a3d40, roughness: 0.55, metalness: 0.8, lightMap: LM.wall, lightMapIntensity: lmK * 0.4 }),
     berm: Std({ color: 0x0c0c0d, roughness: 1, metalness: 0 })

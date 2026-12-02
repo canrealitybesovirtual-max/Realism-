@@ -3653,3 +3653,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC 3.19: LED puck in each booth (BLED, ?boothled=off; headset check needed)
 - A minimal LED puck (black housing, bright diffuser that blooms on Cinematic) in the canopy over each booth (z0 + 0.62, y 2.446). Its light is baked, no light object: two additive cards shared by every booth (counter top, booth floor) worked out from the puck (lambertian: E = I h^2 / d^4, peak 0.2 on the counter). On the black rubber mat the floor pool is barely visible, as it would be. Merged with the bay (2 more materials, 3 draws for all booths).
 - Bullet "backwards" report: checked headless, level rounds drop and drift the right way (9 mm at 100 m 0.45 m low and 1.2 cm right, AKM 0.11 m low, AWM 0.06 m; aim 15 cm left / high at 7 m lands 15 cm left / high). fireGun's zero (bore angled up to cross the sight line) read correct. Waiting on the user for what looked inverted.
+
+## CQC 3.20: range less bright: polished wet-look concrete floor, grey walls
+- Floor (bayShellMats): polished sealed concrete, darker (#4a4d4f), mottled (wrapped blobs, no tile seams), sparse ground aggregate and pores; roughness map ~0.13 (reads wet) with duller patches and scuffs, so the LED strips reflect in it (the bay's one env capture: no extra passes).
+- Walls: mid grey acoustic panels (#7b7f82, was near white), darker trim, light map x0.62 (was 0.72); LED strips emissive 1.8 (was 2.6); bay light map k 5.0 (was 6.2).
+- Sniping report (hits left and high): AWM with the 3-25x, real trigger shots on the computer, scope view: 25 m 2.7 cm low, 50 m 2.4 cm low / 1.4 cm left, 100 m 0 / 1.5 cm left. Small left bias not explained yet; no high hits reproduced. Waiting on the user's device / distance / sight.
