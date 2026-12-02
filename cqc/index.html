@@ -12348,7 +12348,14 @@ function unloadRoom(room) {
     if (room.wearBody) { world.removeRigidBody(room.wearBody); room.wearBody = null; }   // step 80: the personal locker
   }
   scene.remove(room.group, room.doorGroup);
-  if (room.sbox) { room.sbox.mesh.dispose(); room.sbox.tape.dispose(); room.sbox = null; }   // SHELF: instance buffers (the box geometry is shared)
+  if (room.sbox) {                                               // SHELF: instance buffers (the box geometry is shared)
+    const sg = room.sbox.mesh.geometry; room.sbox.mesh.dispose(); room.sbox.tape.dispose();
+    if (sg && sg !== SHELF.geo) {                                // CARDBOARD ATLAS: the room's own geometry (shared vertex data + its aCard): only aCard and its VAOs freed
+      for (const k of Object.keys(sg.attributes)) if (k !== 'aCard') sg.deleteAttribute(k);
+      sg.setIndex(null); DISPOSE_Q.push(sg);
+    }
+    room.sbox = null;
+  }
   // Step 25.3: the room is already out of the scene; free its GPU buffers a few per frame (disposeDrain).
   for (const geo of room.ownGeo) DISPOSE_Q.push(geo);       // kit geometry is shared and is NOT disposed
   for (const m of room.ownMat) DISPOSE_Q.push(m);
@@ -16489,7 +16496,7 @@ NET.rxIv = 33; NET.jws = new Float32Array(90);
 // look points sent relative to the room's floor (each side re-bases its world y on its own: men and the other player
 // looked at the ceiling / the floor), hands only while tracked, near the head and plausible (controllers put down on a
 // table or the floor bent the arms backward). ?mppose=off = the old fields and checks.
-const MPP = { on: !/[?&]mppose=off\b/.test(QS), u: new THREE.Vector3(), reach: 0.8, behind: 0.28, under: 1.15, still: 0.02, stillT: 1.2, headMove: 0.3, sendFar: 1.05 };
+const MPP = { on: !/[?&]mppose=off\b/.test(QS), face: !/[?&]netface=off\b/.test(QS), u: new THREE.Vector3(), reach: 0.8, behind: 0.28, under: 1.15, still: 0.02, stillT: 1.2, headMove: 0.3, sendFar: 1.05 };
 function netTx(dt) {
   if (!netLive() || !NET.fast || !NET.fast.open) return;
   const r = stream.current; if (!r) return;
@@ -17989,7 +17996,7 @@ function netAvApply(s, dt) {
   } else e.netH = null;                                            // a computer / pad player: the normal gun pose from his head
   { const L = NET.buf[NET.buf.length - 1];                         // NARM: his hand data is stale (packets stopped): his arms fall back to relaxed / the head-based pose
     e.netFresh = !L || NET.pbT == null || NET.pbT - L.c < NARM.stale; if (!e.netFresh) e.netH = null; }
-  if (MPP.on && e.netH && !/[?&]netface=off\b/.test(QS)) netAvFaceHands(e, s, dt);   // 2.20: his body turns to where his hands are (aiming off his hips twisted him)
+  if (MPP.on && e.netH && MPP.face) netAvFaceHands(e, s, dt);   // 2.20: his body turns to where his hands are (aiming off his hips twisted him)
   if (MPP.on && e.netH) netAvHandsOk(e, s, r, e.netH);            // MPPOSE: a hand that cannot be his (put down, behind him, out of reach) drops to the relaxed / gun pose
   e.netHi = s.hi || ''; e.netHd = s.hd || null; e.netGunOn = !!s.g;                        // NARM: what each hand holds besides a gun ('' = nothing)
   e.reloadT = s.r ? 0.5 : 0;                                      // the reload pose (support hand at the magwell, gun canted)
@@ -19993,7 +20000,7 @@ const _inv = new THREE.Matrix4(), _lp = new THREE.Vector3();
 // TOUCH (?touchgrab=off): a VR grab takes what the hand is actually touching: each candidate (its box within reach) is
 // scored by the distance from the palm to its drawn surface (a sparse cloud of its visible vertices, item frame, cached),
 // so a gun's big box no longer wins over the magazine in the hand's palm.
-var TOUCH = { on: !/[?&]touchgrab=off\b/.test(location.search), touch: 0.035, mag: 0.022, n: 1600, v: null, m: null };
+var TOUCH = { on: !/[?&]touchgrab=off\b/.test(QS), touch: 0.035, mag: 0.022, n: 1600, v: null, m: null };
 function touchCloud(p) {
   let n = 0; p.root.traverse((o) => { if (o.isMesh && o.visible) n++; });
   if (p._tc && p._tcN === n) return p._tc;
@@ -20056,7 +20063,7 @@ function nearestProp(point, reach) {
   }
   return best;
 }
-var GRABPICK = !/[?&]grabpick=off\b/.test(location.search);
+var GRABPICK = !/[?&]grabpick=off\b/.test(QS);
 
 // snap = true pulls the prop's centre to the hand (desktop). VR keeps it exactly where you grabbed it.
 function grab(hand, prop, snap = false) {
