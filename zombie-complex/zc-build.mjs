@@ -20,7 +20,9 @@ const COL = { corr: 0xbdbab2, off: 0xb8ae9c, bunk: 0x9eb08f, soq: 0x9eb08f, wc: 
   safe: 0x7fa886, store: 0xa8a59d, plant: 0x8f949b, med: 0xb89ca5, ward: 0xb89ca5, cmd: 0x9d97b5, arm: 0xa88480, rec: 0x97ada8,
   entry: 0xb89a7a, hatch: 0x8f968a, res: 0x6f8ea6, stair: 0x8e98a6, lift: 0x1a1a1a };
 const C_WALL = 0xd8d4c8, C_CEIL = 0xb7b7b2, C_CORR_WALL = 0xc9c6bb, C_FRAME = 0x55575a, C_STEP = 0x8a8f96, C_COL = 0x9a9890,
-  C_LIFT = 0x141414, C_RAIL = 0xc8a227, C_MARK = 0xf08a24, C_SLAB = 0x8c8a84;
+  C_LIFT = 0x141414, C_RAIL = 0xc8a227, C_MARK = 0xf08a24, C_SLAB = 0x8c8a84,
+  C_BASE = 0x1e1e1e, C_DUCT = 0x9da3a7, C_PIPE = 0xd8d5cb, C_SPRINK = 0xa3352c, C_COND = 0x8e9295, C_HANG = 0x6d7073, C_LAMP = 0xfff6dc,
+  C_HAND = 0x4a4d50;
 const rgb = h => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
 
 // ---------------------------------------------------------------- geometry accumulator (triangles, per cell)
@@ -46,6 +48,38 @@ function box(A, x0, y0, z0, x1, y1, z1, col, skip = '') {
   if (!skip.includes('X')) quad(A, [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1], [1, 0, 0], col, sh);
   if (!skip.includes('z')) quad(A, [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [0, 0, -1], col, sh);
   if (!skip.includes('Z')) quad(A, [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], col, sh);
+}
+// Tube (n-sided prism) from p0 to p1, radius r, smooth normals.
+function tube(A, p0, p1, r, n, col, caps = false) {
+  const d = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], L = Math.hypot(...d) || 1, w = d.map(v => v / L);
+  const ref = Math.abs(w[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  let u = cross(w, ref); const ul = Math.hypot(...u); u = u.map(v => v / ul); const v = cross(w, u);
+  const k = rgb(col), ring = [];
+  for (let i = 0; i <= n; i++) { const a = i / n * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a); ring.push([u[0] * c + v[0] * s, u[1] * c + v[1] * s, u[2] * c + v[2] * s]); }
+  const P = (q, nn) => [q[0] + nn[0] * r, q[1] + nn[1] * r, q[2] + nn[2] * r];
+  for (let i = 0; i < n; i++) {
+    const n0 = ring[i], n1 = ring[i + 1];
+    for (const [q, nn] of [[p0, n0], [p1, n0], [p1, n1], [p0, n0], [p1, n1], [p0, n1]]) { A.p.push(...P(q, nn)); A.n.push(...nn); A.c.push(...k); }
+  }
+  if (caps) for (const [q, sg] of [[p0, -1], [p1, 1]]) for (let i = 0; i < n; i++) {
+    const nn = w.map(x => x * sg);
+    for (const pt of sg > 0 ? [q, P(q, ring[i]), P(q, ring[i + 1])] : [q, P(q, ring[i + 1]), P(q, ring[i])]) { A.p.push(...pt); A.n.push(...nn); A.c.push(...k); }
+  }
+}
+// Surface of revolution about a vertical axis: prof = [[r, y], ...] bottom to top, smooth normals.
+function lathe(A, cx, cz, prof, n, col, shade) {
+  const k = rgb(col);
+  for (let j = 0; j + 1 < prof.length; j++) {
+    const [r0, y0] = prof[j], [r1, y1] = prof[j + 1], dr = (r1 - r0) / ((y1 - y0) || 1e-6);
+    const ny = -dr, nl = Math.hypot(1, ny);
+    for (let i = 0; i < n; i++) {
+      const a0 = i / n * 2 * Math.PI, a1 = (i + 1) / n * 2 * Math.PI;
+      const V = (r, y, a) => [cx + r * Math.cos(a), y, cz + r * Math.sin(a)], N = a => [Math.cos(a) / nl, ny / nl, Math.sin(a) / nl];
+      for (const [r, y, a] of [[r0, y0, a0], [r1, y1, a1], [r1, y1, a0], [r0, y0, a0], [r0, y0, a1], [r1, y1, a1]]) {
+        const s = shade ? shade(y) : 1; A.p.push(...V(r, y, a)); A.n.push(...N(a)); A.c.push(k[0] * s, k[1] * s, k[2] * s);
+      }
+    }
+  }
 }
 // Wall face on a plan line. o 'v': plane x=c, t along z. o 'h': plane z=c, t along x. ns = normal sign along the line normal.
 function wallFace(A, o, c, t0, t1, y0, y1, ns, col, floorY) {
@@ -96,6 +130,8 @@ export function stairFrame(s) {
 function buildLevel(L) {
   const F = FLOORS[L], key = F.key, y0 = LEVEL_Y[key], O = F.out || { corr: [], rooms: [] };
   const top = L === 0, bottom = L === FLOORS.length - 1;
+  const rep = key === 'l100' || key === 'b';            // Phase 2 replica detail (100 Level + basement so far)
+  const segs = [];                                      // wall segments, for column flare clearance
   const rooms = [...F.rooms, ...O.rooms, ...CORE.stairs, CORE.lift];   // same order as buildCells
   const nStair0 = F.rooms.length + O.rooms.length, liftI = nStair0 + CORE.stairs.length;
   const corr = [...F.corr, ...O.corr].map(c => ({ x: c[0], y: c[1], w: c[2], h: c[3] }));
@@ -173,7 +209,7 @@ function buildLevel(L) {
       const sL = o === 'v' ? spaceAt(c - 1e-3, mid) : spaceAt(mid, c - 1e-3), sR = o === 'v' ? spaceAt(c + 1e-3, mid) : spaceAt(mid, c + 1e-3);
       if (sL === sR) continue;
       if (typeof sL === 'number' && typeof sR === 'number' && sL >= 0 && sR >= 0 && rooms[sL].g && rooms[sL].g === rooms[sR].g) { openSegs.push({ o, c, a, b, sL, sR }); continue; }
-      wallSegs++;
+      wallSegs++; segs.push({ o, c, a, b });
       const ops = openings.filter(p => p.o === o && Math.abs(p.c - c) < 1e-3 && p.b > a + E && p.a < b - E);
       const cL = sL === -1 ? -1 : sideCell(o, c, a, b, -1), cR = sR === -1 ? -1 : sideCell(o, c, a, b, 1);
       // collider (outer walls thick, outward)
@@ -193,6 +229,11 @@ function buildLevel(L) {
         const cf = c + sg * DIM.wallT / 2;
         for (const [ta, ya, tb, yb2] of subAll([[rr[0], fy, rr[1], fy + H]], ops.map(p => [p.a, p.y0, p.b, p.y1]))) {
           wallFace(cells[cell].A, o, cf, ta, tb, ya, yb2, sg, col, fy);
+          if (rep && !isLift(sp) && ya < fy + 1e-3) {      // black vinyl cove base, 10 cm, 1 cm proud
+            const cb = cf + sg * 0.012, B = cells[cell].A;
+            wallFace(B, o, cb, ta, tb, fy, fy + 0.1, sg, C_BASE);
+            o === 'v' ? quad(B, [cf, fy + 0.1, ta], [cb, fy + 0.1, ta], [cb, fy + 0.1, tb], [cf, fy + 0.1, tb], [0, 1, 0], C_BASE) : quad(B, [ta, fy + 0.1, cf], [ta, fy + 0.1, cb], [tb, fy + 0.1, cb], [tb, fy + 0.1, cf], [0, 1, 0], C_BASE);
+          }
           grow(cell, o === 'v' ? cf : ta, o === 'v' ? ta : cf); grow(cell, o === 'v' ? cf : tb, o === 'v' ? tb : cf);
         }
       }
@@ -213,8 +254,11 @@ function buildLevel(L) {
       for (const [n0, sg] of [[-tA, -1], [tB, 1]]) {
         const n1 = n0 + sg * 0.02, w = 0.07;
         const bx = (t0, t1, y0_, y1_) => {
-          const p = (t, y, n) => P(t, y, n), nn = o === 'v' ? [sg, 0, 0] : [0, 0, sg];
-          quad(A, p(t0, y0_, n1), p(t1, y0_, n1), p(t1, y1_, n1), p(t0, y1_, n1), nn, col);
+          const p = (t, y, n) => P(t, y, n), nn = o === 'v' ? [sg, 0, 0] : [0, 0, sg], nt = o === 'v' ? [0, 0, 1] : [1, 0, 0];
+          quad(A, p(t0, y0_, n1), p(t1, y0_, n1), p(t1, y1_, n1), p(t0, y1_, n1), nn, col);          // face
+          quad(A, p(t0, y0_, n0), p(t0, y0_, n1), p(t0, y1_, n1), p(t0, y1_, n0), nt.map(x => -x), col);   // edges (casing depth)
+          quad(A, p(t1, y0_, n0), p(t1, y0_, n1), p(t1, y1_, n1), p(t1, y1_, n0), nt, col);
+          quad(A, p(t0, y1_, n0), p(t1, y1_, n0), p(t1, y1_, n1), p(t0, y1_, n1), [0, 1, 0], col);
         };
         bx(a - w, a, ya, yb + w); bx(b, b + w, ya, yb + w); bx(a - w, b + w, yb, yb + w);
       }
@@ -302,8 +346,33 @@ function buildLevel(L) {
     for (const [x0, z0, x1, z1] of subAll([[r.x, r.y, r.x + r.w, r.y + r.h]], voidsHere)) { floorRect(ri, x0, z0, x1, z1, fy, col); slabUnder(x0, z0, x1, z1, fy, [ri]); }
     for (const [x0, z0, x1, z1] of subAll([[r.x, r.y, r.x + r.w, r.y + r.h]], voidsAbove)) ceilRect(ri, x0, z0, x1, z1, fy + H);
   });
-  // columns on the 6.5 m grid, every level (the flared cones come in Phase 2); none inside stairs / the elevator
+  // columns on the 6.5 m grid; none inside stairs / the elevator. Replica levels: 0.9 m chamfered square shaft
+  // flaring to cones at floor and ceiling (10 ft, cut back where a wall is near).
+  const wallDist = (x, y) => { let m = 1e9; for (const g of segs) { const [p, q] = g.o === 'v' ? [x, y] : [y, x], dn = Math.abs(p - g.c), dt = Math.max(0, g.a - q, q - g.b); m = Math.min(m, Math.hypot(dn, dt)); } return m; };
   for (const [gx, gy] of COLS) {
+    if (rep) {
+      const ri = roomAt(gx, gy); if (ri >= 0 && (isStair(ri) || isLift(ri))) continue;
+      const ci = cellAt(gx, gy); if (ci < 0) continue;
+      const fy = y0, tall = voidsAbove.some(v => gx > v[0] && gx < v[2] && gy > v[1] && gy < v[3]) || voidsHere.some(v => gx > v[0] && gx < v[2] && gy > v[1] && gy < v[3]);
+      const cy = fy + (tall ? DIM.ftf + DIM.roomH : ri >= 0 ? heightOf(ri) : DIM.corrH), A = cells[ci].A;
+      const hw = 0.45, ch = 0.09, rs = 0.6, clr = wallDist(gx, gy), R = Math.min(1.52, clr - 0.06);
+      const flare = R > rs + 0.15, hf = flare ? Math.min(0.5, (R - rs) * 0.55 + 0.15) : 0, hc = flare ? Math.min(0.95, (R - rs) * 0.9 + 0.2) : 0;
+      const sh = y => 0.68 + 0.32 * Math.min(1, (y - fy) / 1.5);
+      const pts = [[hw, hw - ch], [hw - ch, hw], [-hw + ch, hw], [-hw, hw - ch], [-hw, -hw + ch], [-hw + ch, -hw], [hw - ch, -hw], [hw, -hw + ch]];
+      const ya = fy + hf * 0.5, yb = cy - hc * 0.5;
+      for (let k = 0; k < 8; k++) {
+        const a = pts[k], b = pts[(k + 1) % 8], nx = b[1] - a[1], nz = -(b[0] - a[0]), nl = Math.hypot(nx, nz);
+        quad(A, [gx + a[0], ya, gy + a[1]], [gx + b[0], ya, gy + b[1]], [gx + b[0], yb, gy + b[1]], [gx + a[0], yb, gy + a[1]], [nx / nl, 0, nz / nl], C_COL, v => sh(v[1]));
+      }
+      if (flare) {
+        const foot = [], cap = [];
+        for (let i = 0; i <= 5; i++) { const t = i / 5; foot.push([rs + (R - rs) * (1 - t) * (1 - t), fy + hf * t]); cap.push([rs + (R - rs) * t * t, cy - hc + hc * t]); }
+        lathe(A, gx, gy, foot, 24, C_COL, sh); lathe(A, gx, gy, cap, 24, C_COL, sh);
+        addCol({ t: 'cyl', c: [gx, fy + hf * 0.25, gy], r: rs + (R - rs) * 0.3, hh: hf * 0.25, mat: 'concrete' }, [ci]);
+      }
+      addCol({ t: 'cyl', c: [gx, (fy + cy) / 2, gy], r: 0.5, hh: (cy - fy) / 2, mat: 'concrete' }, [ci]);
+      continue;
+    }
     const ri = roomAt(gx, gy); if (ri >= 0 && (isStair(ri) || isLift(ri))) continue;
     const ci = cellAt(gx, gy); if (ci < 0) continue;
     const fy = y0, tall = voidsAbove.some(v => gx > v[0] && gx < v[2] && gy > v[1] && gy < v[3]) || voidsHere.some(v => gx > v[0] && gx < v[2] && gy > v[1] && gy < v[3]);
@@ -316,6 +385,34 @@ function buildLevel(L) {
     addCol({ t: 'cyl', c: [gx, (fy + cy) / 2, gy], r: rr, hh: (cy - fy) / 2, mat: 'concrete' }, [ci]);
   }
 
+  // corridor ceiling services (replica levels): duct along one wall, insulated pipes + sprinkler main + conduit along
+  // the other, hangers every 2 m, caged bulkhead lamps every 5 m (light comes from them in Phase 3)
+  function services(ci, x0, z0, x1, z1, fy) {
+    const lx = x1 - x0, lz = z1 - z0, alongX = lx >= lz, len = alongX ? lx : lz, wid = alongX ? lz : lx;
+    if (wid > 4 || len < 0.6) return;
+    const A = cells[ci].A, cyy = fy + DIM.corrH;
+    const P = (t, w, y) => alongX ? [x0 + t, y, z0 + w] : [x0 + w, y, z0 + t];
+    const lo = alongX ? z0 : x0, side = Math.round(lo / G) % 2 ? 1 : 0;   // which wall gets the duct (varies along the plan)
+    const wD = side ? wid - 0.38 : 0.38, wP = side ? 0.3 : wid - 0.3;
+    // duct 0.5 x 0.28
+    { const a = P(0, wD - 0.25, cyy - 0.3), b = P(len, wD + 0.25, cyy - 0.02);
+      box(A, Math.min(a[0], b[0]), cyy - 0.3, Math.min(a[2], b[2]), Math.max(a[0], b[0]), cyy - 0.02, Math.max(a[2], b[2]), C_DUCT, 't' + (alongX ? 'xX' : 'zZ')); }
+    for (const [dw, r, y, col] of [[0, 0.075, cyy - 0.14, C_PIPE], [0.2 * (side ? 1 : -1), 0.055, cyy - 0.12, C_PIPE], [0.38 * (side ? 1 : -1), 0.04, cyy - 0.09, C_SPRINK]])
+      tube(A, P(0, wP + dw, y), P(len, wP + dw, y), r, 8, col);
+    for (const dw of [0.5, 0.56]) tube(A, P(0, wP + dw * (side ? 1 : -1), cyy - 0.03), P(len, wP + dw * (side ? 1 : -1), cyy - 0.03), 0.012, 5, C_COND);
+    for (let t = 0.4; t < len - 0.2; t += 2) {             // hangers: rod + strap under the pipes
+      tube(A, P(t, wP, cyy), P(t, wP, cyy - 0.23), 0.006, 4, C_HANG);
+      const q0 = P(t, wP - 0.45, cyy - 0.22), q1 = P(t, wP + 0.45, cyy - 0.22);
+      tube(A, q0, q1, 0.01, 4, C_HANG);
+    }
+    for (let t = 2.5; t < len - 0.3; t += 5) {             // caged bulkhead lamp on the ceiling centre line
+      const c = P(t, wid / 2, cyy), h = 0.06;
+      box(A, c[0] - 0.08, cyy - 0.05, c[2] - 0.08, c[0] + 0.08, cyy, c[2] + 0.08, C_HANG, 't');
+      tube(A, [c[0], cyy - 0.05, c[2]], [c[0], cyy - 0.17, c[2]], 0.055, 8, C_LAMP, true);
+      for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; tube(A, [c[0] + Math.cos(a) * 0.07, cyy - 0.05, c[2] + Math.sin(a) * 0.07], [c[0] + Math.cos(a) * 0.07, cyy - 0.19, c[2] + Math.sin(a) * 0.07], 0.005, 3, C_HANG); }
+      void h;
+    }
+  }
   // corridor floors/ceilings from the streaming grid (fire-door strips join the cell before them)
   const { grid, nx, ny } = S, R = S.R;
   const lab = new Int32Array(grid.length);
@@ -333,6 +430,7 @@ function buildLevel(L) {
     for (const [ix0, iy0, ix1, iy1] of merged) {
       const x0 = ix0 * G, z0 = iy0 * G, x1 = (ix1 + 1) * G, z1 = (iy1 + 1) * G, fy = y0 + outY((x0 + x1) / 2, (z0 + z1) / 2);
       floorRect(ci, x0, z0, x1, z1, fy, COL.corr); ceilRect(ci, x0, z0, x1, z1, fy + DIM.corrH); slabUnder(x0, z0, x1, z1, fy, [ci]);
+      if (rep) services(ci, x0, z0, x1, z1, fy);
     }
   }
   // void edges + rails (200 mezzanine open to the 100 machinery room)
@@ -373,6 +471,11 @@ function buildLevel(L) {
         const uR = uA + sgn * (s1 - 1) * tr, yR0 = yA + (s1 - 1) * r, yR1 = yA + s1 * r;
         Q(W3(uR, vA, yR0), W3(uR, vB, yR0), W3(uR, vB, yR1), W3(uR, vA, yR1), [-sgn, 0, 0], C_STEP, null);                      // riser
         if (s1 < N) Q(W3(uR, vA, yR1), W3(uR + sgn * tr, vA, yR1), W3(uR + sgn * tr, vB, yR1), W3(uR, vB, yR1), [0, 0, 1], C_STEP, null);   // tread
+      }
+      { // handrail on the centre wall side of the flight, 0.9 m over the nosings
+        const vr = vA < vm ? vB - 0.07 : vA + 0.07, hh = 0.9;
+        tube(A, W3(uA, vr, yA + hh + r), W3(uB, vr, yB + hh), 0.022, 6, C_HAND, true);
+        for (const t of [0.15, 0.5, 0.85]) { const u = uA + (uB - uA) * t, y = yA + (yB - yA) * t + hh; tube(A, W3(u, vr, y), W3(u, vr + (vA < vm ? 0.07 : -0.07), y), 0.008, 4, C_HAND); }
       }
       const th = 0.2;
       Q(W3(uA, vA, yA - th), W3(uB, vA, yB - th), W3(uB, vB, yB - th), W3(uA, vB, yA - th), [0, 0, -1], C_SLAB, null);      // sloped soffit
