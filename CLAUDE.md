@@ -3755,3 +3755,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC 3.40: the other player's real grip (NGRIP, ?netgrip=off; two-device / headset check needed)
 - His soldier held his gun with the enemy model's own hands at the enemy grip points, not the grip he sees. Now his gun copy wears the fitted glove hands of that gun (vmhFit: the pack hands fitted to each gun, the same fit the headset's gun hands and the computer arms view use): meshes on the copy's root (identity: the fit is in the gun's frame, shared geometry, own finger uniforms), the soldier's arms IK to their wrists (vmhRootM), and his model's hand bones (skin T.handR / handL) are scaled to 0.02 while they show (ngripHands after enemySkinSync). A VR player: his gun hand, and the support hand only while on the gun (sp 1); a hand holding something else keeps NARM. No fits (no arms rigs: Xbox, phones) = the old grip.
+
+## CQC 3.41: the other player's stock out of his chest
+- netGunBack(e): how far his gun copy reaches behind its grip (drawn vertices within 10 cm of the centre line, once per copy). Aimed: the eye-to-grip distance is at least that + 5 cm (stock in the shoulder pocket); compressed / hip ready: the grip at least that + 11 cm ahead of his chest, 3 cm out. Was through his chest in both.
