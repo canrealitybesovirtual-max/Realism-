@@ -3784,3 +3784,21 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC 3.49: one glove look on the other player
 - User: his pistol showed two different gloves (fitted glove on the gun hand, the soldier's own on the support hand) and hands switched look. NGRIP keeps the fitted grip spots (his wrists go where his real view's hands are) but draws his own soldier hands there for both guns and every hand (they are also his hands off the gun, so nothing switches). ?netgrip=mesh = the 3.40 fitted glove meshes.
+
+## CQC 3.50: fitted gloves back, both hands on every gun
+- User: keep the fitted gloves (they grip the gun right). NGRIP.mesh on again (?netgrip=own = 3.49's own hands). The pistol had no fitted support hand (that was the two different gloves): its support hand is now the gun hand's fitted glove mirrored (NGRIP.PS: x mirror, then 1.2 cm left, 1.2 cm down, 1.8 cm forward), wrapped round the firing hand; its wrist from the same mirrored root. Off the gun (empty hands, items) his own hands show as before.
+
+## CQC 3.51: the other player's forearms out of his body
+- User screenshot: in the pistol compressed hold his right forearm went into his vest / pouches (NCLR only tested the gun). netGunClear also tests each forearm: points from the hand (gun hand: the wrist above the grip; support: wr.support) toward that shoulder (0, 18, 34 %; the elbow hangs 6 cm x t out), against the torso inflated by a forearm (4.5 cm, netTorsoPush pad); any inside pushes the gun out. Pistol compressed / belly holds moved out past the pouches (0.32-0.33 m).
+
+## CQC 3.52: the other player's gloves stay on his wrists (NREACH, ?netreach=off; two-device / headset check needed)
+- User: the fitted gloves held the gun but floated away from his arms. Measured (gap from his IK wrist to the glove's wrist): M4 support 28-35 cm in every hold, pistol 1-9 cm: the gloves were beyond his reach (0.49 m shoulder to wrist). Now: a computer / pad player's rifle stance is bladed (chest yaw 0.38, left shoulder forward); ngripReach (after netGunClear, then the clearance runs again): a gun hand out of reach pulls the gun toward that shoulder; a rifle's support glove slides back along the handguard (G.OL, up to 0.24 m, bisection) until his left arm reaches it, the rest pulls the gun toward the left shoulder; a pistol's support hand the same pull. Glove mesh matrix = slide x mirror (G.O / G.P).
+
+## CQC 3.53: planted feet for every man, real magazine changes, flinch on copies, gun switching (?efeet=off, ?magswap=off, ?gunswitch=off; headset / two-device check needed)
+- NREACH reach without the shoulder-forward credit (reach = upper + fore - 0.045): his gloves' wrist gaps now M4 0-1.8 cm, Glock 0-1.9 cm except the belly hold (3.4 / 5.1).
+- EFEET: NFEET's planted steps for every man (AI and the host's men's copies), not only the other player.
+- MSWAP (mswHand / mswPose / mswAfter / mswInHand): a reload is phased: hand to the magazine, strip it down and away (an AI man's falls as a loose copy, lies on its side, magazine-drop recording, gone after 25 s; the other player's real one arrives as his shared drop), hand to the left vest pouch, a full one up under the well (carried tipped a little), seated with a slap, a dry gun's action worked, back to the handguard. The magazine is placed in the palm of the solved hand (0 cm). The gun comes up and cants its magwell toward the support hand while reloading (was pointed at the floor). His copy: timed 1.9 s, waits under the well until his reload ends, then seats. Shotguns keep the old reach.
+- EFLINCH (eFlinch): the 'hurt' sound message now carries his head point and the round's direction; his copy's spine flinches along it (legs: a stumble). The host's men's copies flinch with every 'ex' hit (plates harder).
+- GSW (gswWant / gswPose): the other player's gun change: the old gun goes down to its place (pistol muzzle down at the right hip, long gun slung across the chest) over 0.36 s with a small arc, the new one comes out of its place over 0.42 s; his support hand leaves the gun meanwhile. Not for a VR player (real hands).
+- Computer viewmodel draw comes up muzzle low and canted, rolling level (VM.drawT).
+- Checked headless: AI reload magazine in the palm while held (0 cm), restored after, one drop; switch AKM -> Glock 0.78 s; flinch kick on a hurt message; screenshots.
