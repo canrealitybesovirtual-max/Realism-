@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.31</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.32</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.31</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.32</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8809,6 +8809,19 @@ function layVarOf(i, type) {
   return W[0][0];
 }
 // 3.30 step 8 PSHAPE: shapes of a room's first partition (buildCandidate).
+// 3.32 step 10 MOOD: some rooms start with one ceiling fitting dead (as if shot out: tr.out through room memory tOut,
+// so the pool light, room fill and stealth light follow); never the only fitting. COVERPAT: a barricade line across the
+// middle of some rooms (crate stacks and tipped tables, gaps where the walk goes).
+const MOOD = { on: !/[?&]mood=off\b/.test(QS), dim: 0.3 };
+const COVERPAT = { on: !/[?&]coverpat=off\b/.test(QS), types: { storage: 0.25, mechanical: 0.25, hall: 0.3, records: 0.2 } };
+function moodApply(room) {
+  if (room.kind !== 'normal' || !room.troffers || room.troffers.length < 2) return;
+  const p = room.params || (room.slot != null ? normalParams(room.slot) : null);
+  if (!p || p.mood !== 'dim') return;
+  const m = roomMem(room); if (m.moodDone) return;
+  m.moodDone = 1; const k = room.troffers.length - 1 >= 1 ? 1 : 0;
+  (m.tOut || (m.tOut = [])).includes(k) || m.tOut.push(k);
+}
 const ALCOVE = { on: !/[?&]alcove=off\b/.test(QS), types: { storage: 0.3, records: 0.3, mechanical: 0.25, lockers: 0.25, office: 0.2 } };   // 3.31: share of rooms with a back-corner nook
 const PSHAPE = { on: !/[?&]pshape=off\b/.test(QS), types: { storage: 0.3, records: 0.25, mechanical: 0.3, lockers: 0.2, hall: 0.3 }, w: [['split', 0.4], ['zig', 0.35], ['bay', 0.25]] };   // share of rooms by type, then the shape
 function doorPatRaw(i, k = 0) {
@@ -8867,7 +8880,8 @@ function normalParams(i) {
     officeSide = R69() < 0.5 ? -1 : 1;
     exitX = Math.round(clamp(layVar === 'twin' ? (R69() - 0.5) * 0.4 : officeSide * (w / 2 - 3.55), -lim, lim) * 100) / 100;   // 3.28 twin: out between the two
   }
-  const p = { w, d, entryX, exitX, seed: (roomSeed(i) ^ 0x5bd1e995) >>> 0, plan, officeSide, doorPat, shape, pillars, layVar };
+  const p = { w, d, entryX, exitX, seed: (roomSeed(i) ^ 0x5bd1e995) >>> 0, plan, officeSide, doorPat, shape, pillars, layVar,
+    mood: MOOD.on && !ROOM_TYPES[plan.type].fixed && mulberry32((roomSeed(i) ^ 0x300D00) >>> 0)() < MOOD.dim ? 'dim' : '' };   // 3.32 step 10: a dim room (one fitting dead)
   if (ROOM_TYPES[plan.type].bay) { p.entryX = BAYD.w / 2 - CONFIG.room.w / 2 + CONFIG.door.x; p.exitX = 0; p.h = BAYD.h; }   // 3.11: the safe room's whole exit wall meets the bay (its window)   // 3.07: the range bay's doors and height
   _paramCache.set(i, p);
   return p;
@@ -9623,6 +9637,25 @@ function buildCandidate(p, R, T) {
         if (AR() < 0.6) { L.furniture.push({ type: 'cabinet', x: cx, z: cz, ry: -Math.PI / 2 }); boxes.push({ x0: cx - C.hz, x1: cx + C.hz, z0: cz - C.hx, z1: cz + C.hx }); }
         else { const sx = sd * (w / 2 - 0.55), sz = -d / 2 + 0.45; L.furniture.push({ type: 'crateA', x: sx, z: sz, ry: ar(-0.1, 0.1), top: 1.05 }); boxes.push({ x0: sx - 0.45, x1: sx + 0.45, z0: sz - 0.35, z1: sz + 0.35 }); }
       }
+      break;
+    }
+  }
+  if (COVERPAT.on && COVERPAT.types[p.plan.type] && mulberry32((p.seed ^ 0xBA7C1D) >>> 0)() < COVERPAT.types[p.plan.type]) {
+    const BR = mulberry32((p.seed ^ 0xBA7C1E) >>> 0), br = (a, b) => a + (b - a) * BR();   // 3.32: a barricade line across the middle
+    for (let t = 0; t < 8; t++) {
+      const z = Math.round(br(-0.25 * d, 0.15 * d) * 100) / 100, put = [];
+      for (let x = -w / 2 + 0.9 + br(0, 0.4); x < w / 2 - 0.8; x += br(1.35, 1.75)) {
+        const tbl = BR() < 0.4, ex = tbl ? 0.7 : 0.45, ez = tbl ? 0.45 : 0.35, xx = Math.round(x * 100) / 100;
+        if (overlaps(xx - ex, xx + ex, z - ez, z + ez, 0.3) || lineDist(xx, z) < 1.0 || put.some((q) => Math.abs(q.x - xx) < q.ex + ex + 0.55)) continue;
+        put.push({ x: xx, tbl, ex, ez, ry: br(-0.2, 0.2) });
+      }
+      if (put.length < 2) continue;
+      for (const q of put) {
+        if (q.tbl) L.props.push({ type: 'table', x: q.x, z: z + 0.2, ry: (BR() < 0.5 ? 0 : Math.PI) + q.ry * 0.5, tipped: true });
+        else { L.furniture.push({ type: 'crateA', x: q.x, z, ry: q.ry, top: 1.05 }); L.furniture.push({ type: 'crateB', x: q.x + br(-0.04, 0.04), z: z + br(-0.03, 0.03), ry: q.ry + br(-0.2, 0.2) }); }
+        boxes.push({ x0: q.x - q.ex, x1: q.x + q.ex, z0: z - q.ez, z1: z + q.ez });
+      }
+      L.coverPat = 'barricade';
       break;
     }
   }
@@ -11052,9 +11085,11 @@ function layoutCheck(opt = {}) {
         if (!B[k] || B[k].h !== a.h) rep.nondet.push(`${seed}-${a.slot} ${a.type}`);
         if (a.p.shape) rep.pat[a.p.shape] = (rep.pat[a.p.shape] || 0) + 1;
         if (a.p.pillars) { rep.pat.pillars = (rep.pat.pillars || 0) + 1; rep.pat.pillarCols = (rep.pat.pillarCols || 0) + a.L.furniture.filter((f) => f.type === 'column').length; }
-        if (opt.pick && (opt.pick.includes(a.p.shape) || opt.pick.includes('v:' + a.p.layVar) || a.L.partitions.some((q) => q.shape && opt.pick.includes('p:' + q.shape)) || (a.p.pillars && opt.pick.includes('pillars'))) && (rep.picked || (rep.picked = [])).length < (opt.pickN || 8))
-          rep.picked.push({ id: `${seed}-${a.slot}`, type: a.type, v: a.p.layVar, ps: (a.L.partitions.find((q) => q.shape) || {}).shape, full: a.L.partitions.some((q) => q.shape && !q.pony), shape: a.p.shape, pillars: a.p.pillars, p: { w: a.p.w, d: a.p.d, entryX: a.p.entryX, exitX: a.p.exitX }, B: layoutBlockers(a.p, a.L).map((b) => ({ ...b, t: '' })), F: a.L.furniture.map((f) => f.type) });
+        if (opt.pick && (opt.pick.includes(a.p.shape) || opt.pick.includes('v:' + a.p.layVar) || a.L.partitions.some((q) => q.shape && opt.pick.includes('p:' + q.shape)) || (a.L.coverPat && opt.pick.includes('c:' + a.L.coverPat)) || (a.p.pillars && opt.pick.includes('pillars'))) && (rep.picked || (rep.picked = [])).length < (opt.pickN || 8))
+          rep.picked.push({ id: `${seed}-${a.slot}`, type: a.type, v: a.p.layVar, ps: a.L.coverPat || (a.L.partitions.find((q) => q.shape) || {}).shape, full: a.L.partitions.some((q) => q.shape && !q.pony), shape: a.p.shape, pillars: a.p.pillars, p: { w: a.p.w, d: a.p.d, entryX: a.p.entryX, exitX: a.p.exitX }, B: layoutBlockers(a.p, a.L).map((b) => ({ ...b, t: '' })), F: a.L.furniture.map((f) => f.type) });
         { const sh = new Set(a.L.partitions.map((q) => q.shape).filter((v) => v && v !== 'single')); for (const v of sh) rep.pat['p:' + v] = (rep.pat['p:' + v] || 0) + 1; }
+        if (a.L.coverPat) rep.pat['c:' + a.L.coverPat] = (rep.pat['c:' + a.L.coverPat] || 0) + 1;
+        if (a.p.mood) rep.pat['m:' + a.p.mood] = (rep.pat['m:' + a.p.mood] || 0) + 1;
         if (a.p.layVar) rep.pat['v:' + a.p.layVar] = (rep.pat['v:' + a.p.layVar] || 0) + 1;
         if (a.type === 'mechanical') { const pl = a.L.furniture.filter((f) => f.type === 'plant'), key = `plant${pl.length}${pl.some((f) => f.atWall) ? 'w' : ''}:${a.p.layVar}`; rep.pat[key] = (rep.pat[key] || 0) + 1; }
         if (a.p.doorPat) rep.pat[a.p.doorPat] = (rep.pat[a.p.doorPat] || 0) + 1;
@@ -15629,7 +15664,7 @@ const NET_WHY = {
 // C3a VERSION: both sides must run the same protocol (bump NET_PROTO on any change to the messages or the room generator).
 // The joiner sends it in its connection metadata and 'hi', the host in 'hi' and the lobby's 'info'; a different or missing
 // one ends the link on both sides with this message, and that code is never dialled again (NET.verBad) on this page.
-const NET_PROTO = 18;                                               // 3.06: gun build keys are strings, the versus seed is small
+const NET_PROTO = 19;                                               // 3.06: gun build keys are strings, the versus seed is small
 const NET_BUILD = (() => { try { const m = /(\d+\.\d+)/.exec((document.getElementById('verTag') || {}).textContent || ''); return m ? m[1] : '?'; } catch (e) { return '?'; } })();
 NET_WHY.version = () => `the other player runs a different version (${NET_BUILD} vs ${NET.verOther || 'an older one'}): both reload the page`;
 NET.verBad = new Set(); NET.verOther = ''; NET.hiOk = false; NET.verSaidAt = -1e9;
@@ -43913,6 +43948,7 @@ function spawnSafeItems(room) {
 function weaponsRoomActivated(room) {
   brassRoomOn(room);                   // step 116: brass from last visit; the safe room's brass bin
   restoreRoomHoles(room);
+  moodApply(room);                     // 3.32: a dim room starts with a fitting dead
   fixturesRestore(room);               // step 87: tubes shot out last visit
   if (room.kind === 'safe') {
     const steps = [
@@ -63727,7 +63763,7 @@ if (/[?&]dev\b/.test(QS)) window.__cqcDev = { TPRE, titlePreload, PCW, AOF, AOG,
   } };
 if (window.__cqcDev) Object.assign(window.__cqcDev, { SBL, sbAt, sbFlat, sbPool, sbSpill, fxFloorY, updateBloodPools, stairFloor });   // STAIR BLOOD
 if (window.__cqcDev) Object.assign(window.__cqcDev, { SAFEQ, SPB, GL });   // 2.87 checks
-if (window.__cqcDev) Object.assign(window.__cqcDev, { layoutCheck, layoutIssues, layoutHashOf, roomIdOf, BAY, BAYD, bayEnv, BAYT, bayTargetAt, bayScore, BAYC, bayButton, bayDeskPress, bayBrassSweep, BAL, balDrift, DRIFT, BRASS, roomMem });   // 3.07 range bay
+if (window.__cqcDev) Object.assign(window.__cqcDev, { layoutCheck, layoutIssues, layoutHashOf, roomIdOf, moodApply, MOOD, streamOf: () => stream, normalParams, BAY, BAYD, bayEnv, BAYT, bayTargetAt, bayScore, BAYC, bayButton, bayDeskPress, bayBrassSweep, BAL, balDrift, DRIFT, BRASS, roomMem });   // 3.07 range bay
 if (window.__cqcDev) Object.assign(window.__cqcDev, { bodyPre, bodyArms, BODY, SBODY, sbodyBuild, WEAR, wearApply, rigTick, comfort, VIEW_FIT, viewFitStep, fovFor, TERM, termDraw, updateDeskGunInput });   // body position / field of view checks
 if (window.__cqcDev) Object.assign(window.__cqcDev, { G17M, G17L, g17MagKit, g17MagModel, g17MagRounds, g17RoundY, g17RoundZ, g17StockLight, SUP_TIP, supTip, wbSupSnap, wbMakeAtt, wbFreeze, createMag, updateMagVisual, seatMag, LIGHT_LENS, LIGHT_BUTTONS, LASER_SW, nearLightSwitch, updateLightMount, emittingGun, gunSwitch, EXTG });   // step 98
 if (window.__cqcDev) Object.assign(window.__cqcDev, { flashBlast, fragBlast, NADE });   // grenade effect tests
