@@ -50016,6 +50016,7 @@ function dazzleRender() {
   renderer.autoClear = ac;
 }
 // Enemy sight at night (called from enemySees before any ray is cast).
+const _ncDesk = [deskHand];                                         // sweep 6: no array per sight check
 function nightCanSee(e) {
   const N = CONFIG.night, now = wnow();
   enemyEye(e, _nt.m); headWorld(_nt.h);
@@ -50027,7 +50028,7 @@ function nightCanSee(e) {
     if (dist < (N.laserSee ?? 16) && (lit & 2)) return true;
   } else {
     if ((flashlightOn && !nvgIr('light')) || now - NIGHT.shotT < N.flashMemory) return true;   // your light (step 118: not an IR one), your muzzle flash
-    if (dist < (N.laserSee ?? 16)) for (const h of renderer.xr.isPresenting ? vrHands : [deskHand]) { const g = gunOf(h); if (g && g.laserOn && g.wr.laser && !nvgIr('laser')) return true; }   // step 100 (step 118: he has no night vision: an IR laser is invisible to him): a visible laser in the dark shows where you are
+    if (dist < (N.laserSee ?? 16)) for (const h of renderer.xr.isPresenting ? vrHands : _ncDesk) { const g = gunOf(h); if (g && g.laserOn && g.wr.laser && !nvgIr('laser')) return true; }   // step 100 (step 118: he has no night vision: an IR laser is invisible to him): a visible laser in the dark shows where you are
   }
   if (AWMA.ready && awmGlint(e, _nt.m, true)) return true;         // step 113: his torch back off your scope's glass (C3b: the joiner's scope when it is him)
   if (TRC_SIM && trcSeen(_nt.m, now)) return true;                  // step 121: your tracer showed where you fired from (C3b: the joiner's when it is him; tracer=off only stops drawing them)
@@ -50284,6 +50285,7 @@ function bncTick() {
     if (!r) for (const x of stream.rooms.values()) if (bncWants(x) && !BNC.done.has(x)) { r = x; break; }
     if (r) BNC.job = { room: r, g: bncBakeGen(r) };
   }
+  if (BNC.job && !BNC.job.room.active) BNC.job = null;            // sweep 6: its room unloaded mid-bake: drop it (it would bake on for nothing)
   if (BNC.job) {
     const t0 = performance.now(), J = BNC.job;
     try {
@@ -50601,6 +50603,7 @@ function aofTick() {
     if (!r) { let bd = Infinity; for (const x of stream.rooms.values()) if (aofWants(x) && !AOF.done.has(x)) { const q = aofBoxD2(x, hx, hy, hz); if (q < bd) { bd = q; r = x; } } }
     if (r) AOF.job = { room: r, g: aofBakeGen(r) };
   }
+  if (AOF.job && !AOF.job.room.active) AOF.job = null;            // sweep 6: its room unloaded mid-bake (its body's colliders gone)
   if (AOF.job) {
     const J = AOF.job, t0 = performance.now();
     try {
@@ -54545,7 +54548,7 @@ function updateContact() {
     let eu = 0, ew = 0;
     for (let i = 0; i < 3; i++) { eu += Math.abs(v[2 * i] * ux + v[2 * i + 1] * uz); ew += Math.abs(-v[2 * i] * uz + v[2 * i + 1] * ux); }
     // what it stands on: one ray while it moves, cached while it sleeps
-    if (p.p10Support === undefined || !p.body.isSleeping()) {
+    if (p.p10Support === undefined || !asleep) {
       _p10.a.set(t.x, t.y, t.z); _p10.b.set(0, -1, 0);
       const hit = p10Ray(_p10.a, _p10.b, 3, P10_SUPPORT_RAY, p.body);
       p.p10Support = hit ? t.y - p10Toi(hit) : 0;
@@ -55075,7 +55078,7 @@ function exShot(X, P, dir, E) {
     done.add(X.fi);
     if (!EXH.fx) return E * 0.35;                                    // C2: no jet / hiss (the round is slowed all the same)
     const T = 14 + Math.random() * 2;                                // a 6 kg can empties in ~15 s
-    EXH.vent.push({ p: P.clone(), n: n.clone(), t: 0, T, acc: 1 });
+    EXH.vent.push({ p: P.clone(), lp: X.room.group ? X.room.group.worldToLocal(P.clone()) : null, room: X.room, n: n.clone(), t: 0, T, acc: 1 });   // sweep 6: room-local (a world shift moves the room, not P)
     exHiss(P, T);
   }
   return E * 0.35;
@@ -55119,6 +55122,8 @@ function exTick(dt) {
   if (!EXH.vent.length) return;
   for (let i = EXH.vent.length - 1; i >= 0; i--) {
     const v = EXH.vent[i]; v.t += dt; v.acc += dt;
+    if (v.room && !v.room.active) { EXH.vent.splice(i, 1); continue; }   // sweep 6: its room unloaded: no jet left in the air
+    if (v.lp && v.room.group) v.room.group.localToWorld(v.p.copy(v.lp));
     if (v.acc > 0.06) { v.acc = 0; const u = v.t / v.T; exPowder(v.p, v.n, Math.max(0.1, u < 0.6 ? 1 - 0.25 * u / 0.6 : 0.75 * (1 - (u - 0.6) / 0.4))); }   // full for most of it, sputters out at the end
     if (v.t > v.T) EXH.vent.splice(i, 1);
   }
@@ -55145,7 +55150,7 @@ function ogAdd(room, g, f, fi) {
   }
   G.list.push(P);
 }
-function ogRoomOff(room) { if (OG) OG.list = OG.list.filter((P) => P.room !== room); }
+function ogRoomOff(room) { if (OG) { OG.list = OG.list.filter((P) => P.room !== room); OG.gen = (OG.gen || 0) + 1; } }   // sweep 6: gen: ogPropTick's per-pane sides are by index
 function ogMem(P) {
   const m = roomMem(P.room), M = m.gpane || (m.gpane = {});
   M[P.fi] = [P.state].concat(P.state === 2 ? [] : P.cr);
@@ -55324,9 +55329,10 @@ function ogPropTick() {
       const P = OG.list[i];
       if (P.state === 2 || !P.room.active) continue;
       OG.inv.copy(P.mesh.matrixWorld).invert();
+      if (p.gpZ && p.gpG !== (OG.gen || 0)) p.gpZ = null;            // sweep 6: the list shrank (a room left): its indices moved, so old sides are another pane's
       const l = OG.o.set(t.x, t.y, t.z).applyMatrix4(OG.inv), k = p.gpZ ? p.gpZ[i] : undefined;
       if (k !== undefined && (k < 0) !== (l.z < 0) && Math.abs(l.x) < 0.55 && Math.abs(l.y) < 0.55) ogShatter(P, OG.d.set(v.x, v.y, v.z).normalize());
-      (p.gpZ || (p.gpZ = []))[i] = l.z;
+      (p.gpZ || (p.gpZ = []))[i] = l.z; p.gpG = OG.gen || 0;
     }
   }
 }
