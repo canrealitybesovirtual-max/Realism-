@@ -16939,6 +16939,7 @@ function netKickRx(m) {
 function mpsRx(m) {
   if (!m || typeof m.k !== 'string') return;
   if (m.k === 'ubf') { const P0 = mpsWhere(m); if (P0) { MPS.rx = true; try { mpsUbRemote(m, P0); } catch (er) { /* no copy */ } finally { MPS.rx = false; } } return; }   // MP fix: the round copy flies even while this side's audio is still asleep
+  if (m.k === 'hurt' && NET.av && !NET.av.dead && Array.isArray(m.d)) { const r = stream.rooms.get(m.s), f = r ? rF(r) : 1, dd = NET._d.set(m.d[0] * f, m.d[1], m.d[2] * f); if (isFinite(dd.x + dd.y + dd.z) && dd.lengthSq() > 1e-6) { eFlinch(NET.av, dd.normalize(), 1.2); if (m.e === 'legs') NET.av.stumble = Math.min(0.9, (NET.av.stumble || 0) + 0.4); } }   // 3.53 EFLINCH
   if (!MPS.on || !audio.ctx || audio.ctx.state !== 'running') return;   // C3a: mpsfx off = no sounds (the round copy above still flies)
   const P = mpsWhere(m); if (!P) return;
   const k = typeof m.kk === 'number' && isFinite(m.kk) ? clamp(m.kk, 0, 3) : 1, g = m.g ? mpsStub(m.g) : null;
@@ -17606,6 +17607,7 @@ function netExRx(m) {                                             // joiner: the
   const L = e.hit || HITBOX, h = L[m.hi] || L[0], b = e.B[h.b] || e.B.spine, f = rF(e.room);
   const P = b.localToWorld(new THREE.Vector3(m.lp[0], m.lp[1], m.lp[2])), d = NET._d.set(m.d[0] * f, m.d[1], m.d[2] * f).normalize();
   NET.exN = (NET.exN || 0) + 1;
+  eFlinch(e, d, m.pl ? 1.6 : 1);                                  // 3.53: the copy flinches with the man
   if (m.pl) { try { impactFx('metal', P, NET._h.copy(d).negate()); } catch (er) { /* no fx */ } return; }   // his plate took it
   let w = m.own ? netPupOwnW(e, b) : netPupWound(e, h, P, d, m.E || 1);
   if (!w && m.own && !e.dead) w = addWound(e, b, P, h.part);       // his entry was not drawn here (missed on this side): the host's
@@ -18348,7 +18350,7 @@ function netAvGunTick(e, s) {
   let D = netDisp(key, s.gt, B);
   if (!D && B) D = netDisp('ty:' + s.gt, s.gt, null);                // emote gun fix: his build failed here: that type from the factory
   if (!D || D.g.type !== s.gt) { netAvGunHide(e); return; }        // never his last gun in its place (an M1911 shown as the Glock before)
-  if (e.gun !== D.eg) netAvSwap(e, D);
+  if (e.gun !== D.eg) { if (!gswWant(e, D)) netAvSwap(e, D); }   // 3.53 GSW: the old one goes to its place first
   else if (D.p.root.parent !== e.root) e.root.add(D.p.root);
   const g = D.g, ls = NET.avLs, map = g.netMap || [];
   for (let i = 0; i < map.length; i++) {
@@ -18358,7 +18360,7 @@ function netAvGunTick(e, s) {
   }
   if (g.light && !map.includes(g.light)) { const on = !!(ls & (1 << 30)); if (g.light.on !== on) { g.light.on = on; if (g.light.lens) setLens(g.light); } }
   g.laserOn = !!(ls & (1 << 29));
-  if (g.netMagRoot) g.netMagRoot.visible = !s.mo;                 // 2.64: his magazine out (it showed in his hand and in the gun)
+  if (g.netMagRoot && !(e.msw && e.msw.on)) g.netMagRoot.visible = !s.mo;                 // 2.64: his magazine out (it showed in his hand and in the gun)
 }
 // His light: the brightest lit one (the lead), from its lens along its beam.
 // C6: made at load, or (Xbox playing alone last time: 3.00's one spot light less) when multiplayer is chosen at Start or a
@@ -33673,7 +33675,7 @@ function vmPlace(V, dt) {
   // a little weight: the gun trails your turns and bobs with your steps (the long takes have no walk clip)
   const s = VM.sway, b = V.acts.walk ? 0 : VM.bob, w = clamp(VM.speed / 3, 0, 1);
   const W = GW.on ? GW : GW0;                                   // 3.38 GUN WEIGHT: lag, landing dip, sprint carry (none while aiming)
-  _vmM2.makeRotationFromEuler(_vmE.set(s.y + W.rp, s.x + W.ry, W.rr)).setPosition(Math.sin(b) * 0.006 * w + W.px, -Math.abs(Math.cos(b)) * 0.008 * w + (VM.drawT > 0 ? -0.25 * VM.drawT * VM.drawT : 0) + W.py, W.pz);
+  _vmM2.makeRotationFromEuler(_vmE.set(s.y + W.rp - (VM.drawT > 0 ? 0.55 * VM.drawT * VM.drawT : 0), s.x + W.ry, W.rr + (VM.drawT > 0 ? 0.45 * VM.drawT * VM.drawT : 0)))   /* 3.53: a draw comes up muzzle low and canted, rolling level */.setPosition(Math.sin(b) * 0.006 * w + W.px, -Math.abs(Math.cos(b)) * 0.008 * w + (VM.drawT > 0 ? -0.25 * VM.drawT * VM.drawT : 0) + W.py, W.pz);
   V.base.matrix.copy(_vmM2).multiply(_vmC).multiply(_vmM);
   V.base.updateMatrixWorld(true);
 }
@@ -40468,13 +40470,13 @@ function spawnEnemy(room, spec = null, idx = 0, taken = []) {
     const mag = enemyMagBuild(gd.magType);
     mag.root.position.set(gd.magSeat.pos[0], gd.magSeat.pos[1], gd.magSeat.pos[2]);
     mag.root.rotation.x = gd.magSeat.rotX;
-    gb.model.add(mag.root);
+    gb.model.add(mag.root); gb.magRoot = mag.root;
   }
   gb.root.traverse((o) => { if (o.isMesh) o.castShadow = false; });
   root.add(gb.root);
   root.userData.noSnap = true;                                    // HOLE SNAP: a man is not a wall
   room.group.add(root);
-  const gun = { root: gb.root, model: gb.model, parts: gb.parts, flashT: 0, def: gd, wr: WR[W.gun], prop: { root: gb.root }, primary: null };
+  const gun = { root: gb.root, model: gb.model, parts: gb.parts, magRoot: gb.magRoot || null, flashT: 0, def: gd, wr: WR[W.gun], prop: { root: gb.root }, primary: null };
   const sp = spec.rf && (RF.place || spec.rf === true || spec.rf.warm) ? { x: 0, z: 0, yaw: 0 } : enemySpawnSpot(room, taken); RF.place = false;   // reinforcements: rfSpawn places him (one that comes with a rebuilt room takes a spawn spot)   // apartment: the far end   // outdoor start: door squad, yard, tower
   taken.push(sp);
   const e = {
@@ -41270,6 +41272,169 @@ function nfeetFoot(e, si, T, fy, dt, ox, oz, creep) {
   }
   T.set(f.x, fy + lift, f.z);
 }
+/* 3.53 ANIM pass (headset / two-device check needed).
+ * EFEET (?efeet=off): every man (the AI, the host's men's copies) walks on planted feet (NFEET's steps), not a sliding stride.
+ * MSWAP (?magswap=off): a reload is a real magazine change: the support hand grabs the magazine, strips it down and away
+ * (an AI man drops it: a loose copy falls and lies on the floor), goes to the pouch on his chest, brings a full one up to
+ * the well, seats it, and (ran dry) works the action, then back to the handguard. The other player's copy does the same
+ * on his reload (his real dropped magazine arrives as a shared drop).
+ * EFLINCH: the other player's copy and the host's men's copies flinch along the round that hits them (the AI's spring).
+ * GSW (?gunswitch=off): the other player changes guns: the old one goes down to the holster (pistol, muzzle down at the
+ * right hip) or the sling (long gun, across the chest) with a short arc, then the new one comes up out of its place; his
+ * support hand comes off the gun and back. Not for a VR player (his real hands do it). */
+const EFEET = !/[?&]efeet=off\b/.test(QS);
+const MSWAP = { on: !/[?&]magswap=off\b/.test(QS), drops: [], v: new THREE.Vector3(), w: new THREE.Vector3(), g: new THREE.Vector3(), gd: new THREE.Vector3(),
+  p: new THREE.Vector3(), r: new THREE.Vector3(), dn: new THREE.Vector3(), m: new THREE.Matrix4(), m2: new THREE.Matrix4(), q: new THREE.Quaternion(), s: new THREE.Vector3() };
+function mswMag(e) {                                               // his gun's magazine object, its seat and the grab point near its bottom (its own frame)
+  const g = e.gun; if (!g) return null;
+  if (g.msw !== undefined) return g.msw;
+  const r = g.magRoot || (g.disp && g.disp.g && g.disp.g.netMagRoot);
+  if (!r || !r.parent) return (g.msw = null);
+  r.updateMatrixWorld(true);
+  const inv = MSWAP.m.copy(r.matrixWorld).invert(), b = new THREE.Box3(), v = MSWAP.v;
+  r.traverse((o) => { if (!o.isMesh || !o.geometry) return; const P = o.geometry.attributes.position; if (!P) return;
+    const Mo = MSWAP.m2.multiplyMatrices(inv, o.matrixWorld), st = Math.max(1, Math.floor(P.count / 300));
+    for (let i = 0; i < P.count; i += st) b.expandByPoint(v.fromBufferAttribute(P, i).applyMatrix4(Mo)); });
+  if (b.isEmpty()) return (g.msw = null);
+  const len = b.max.y - b.min.y;
+  return (g.msw = { r, sp: r.position.clone(), sq: r.quaternion.clone(), grab: new THREE.Vector3((b.min.x + b.max.x) / 2, b.min.y + Math.min(0.035, len * 0.22), (b.min.z + b.max.z) / 2), len });
+}
+const _mswX = new THREE.Vector3(1, 0, 0);
+function mswRestore(M) { if (!M || !M.r) return; M.r.position.copy(M.sp); M.r.quaternion.copy(M.sq); M.r.visible = true; }
+function mswSeg(p, a, b) { return smoothstep(0, 1, clamp((p - a) / (b - a))); }
+// From the arm loop (support hand, reloading): writes the hand target into out (out holds the handguard target on entry).
+function mswHand(e, out, dt) {
+  if (e.w && e.w.reloadBase !== undefined) return false;           // shell by shell (shotgun)
+  const M = mswMag(e); if (!M) return false;
+  let S = e.msw;
+  if (!S || !S.on || S.g !== e.gun) {
+    if (S && S.M && S.g !== e.gun) mswRestore(S.M);
+    S = e.msw = { on: true, g: e.gun, M, t: 0, T: e.net ? 1.9 : Math.max(1, e.rlS || 1.8), dry: e.net ? false : !!e.rlDry, dropped: false };
+  }
+  S.live = true;
+  if (e.net) { S.t += dt; } else S.t = e.rlS ? (e.rlS - e.reloadT) : S.t + dt;
+  let p = clamp(S.t / S.T);
+  if (e.net && p > 0.68) p = 0.68;                                // his reload is still running: wait with the full magazine under the well
+  S.ps = p;
+  return mswPose(e, S, p, out);
+}
+function mswPose(e, S, p, out) {
+  const X = MSWAP, M = S.M, r = M.r, par = r.parent; if (!par) return false;
+  par.updateWorldMatrix(true, false);
+  X.m.compose(M.sp, M.sq, r.scale); X.m.premultiply(par.matrixWorld);   // the seat in the world
+  X.g.copy(M.grab).applyMatrix4(X.m);                                  // grab point seated
+  X.dn.set(0, -1, 0).transformDirection(X.m);                          // down the magazine
+  X.gd.copy(X.g).addScaledVector(X.dn, Math.min(0.16, M.len * 0.8));   // out of the well
+  const B = e.B; B.chest.updateWorldMatrix(true, false);
+  X.p.set(-0.07, -0.2, -0.29); B.chest.localToWorld(X.p);            // the pouch on the front of his vest (left)
+  X.v.set(-0.1, -0.32, -0.24); B.chest.localToWorld(X.v);            // where the empty one leaves the hand
+  const H0 = X.w.copy(out);
+  let hold = false;
+  if (p < 0.14) out.lerpVectors(H0, X.g, mswSeg(p, 0, 0.14));
+  else if (p < 0.22) { out.lerpVectors(X.g, X.gd, mswSeg(p, 0.14, 0.22)); hold = true; }
+  else if (p < 0.3) { out.lerpVectors(X.gd, X.v, mswSeg(p, 0.22, 0.3)); hold = true; }
+  else if (p < 0.47) out.lerpVectors(X.v, X.p, mswSeg(p, 0.3, 0.47));
+  else if (p < 0.68) { out.lerpVectors(X.p, X.gd, mswSeg(p, 0.5, 0.68)); hold = p >= 0.48; }
+  else if (p < 0.8) { const k = mswSeg(p, 0.68, 0.8); out.lerpVectors(X.gd, X.g, k); if (k > 0.85) out.addScaledVector(X.dn, -0.006 * Math.sin((k - 0.85) / 0.15 * Math.PI)); hold = p < 0.79; }   // seated with a slap
+  else if (S.dry) {                                                 // ran dry: the free hand works the action
+    X.r.set(e.gun.def.cls === 'pistol' ? 0 : -0.04, e.gun.def.cls === 'pistol' ? 0.055 : 0.07, e.gun.def.cls === 'pistol' ? 0.03 : -0.02).applyQuaternion(e.gunQ).add(e.gunP);
+    if (p < 0.88) out.lerpVectors(X.g, X.r, mswSeg(p, 0.8, 0.88));
+    else if (p < 0.93) out.copy(X.r).addScaledVector(X.s.set(0, 0, 1).applyQuaternion(e.gunQ), 0.055 * Math.sin(mswSeg(p, 0.88, 0.93) * Math.PI));
+    else out.lerpVectors(X.r, H0, mswSeg(p, 0.93, 1));
+  } else out.lerpVectors(X.g, H0, mswSeg(p, 0.8, 1));
+  // the magazine: in the gun, in the hand, gone (dropped / in the pouch)
+  if (p >= 0.3 && !S.dropped) { S.dropped = true; if (!e.net && !e.puppet) mswDrop(e, r); }
+  if (hold) {
+    X.v.copy(M.grab).applyQuaternion(M.sq).multiply(r.scale);
+    r.quaternion.copy(M.sq); r.position.copy(par.worldToLocal(X.s.copy(out))).sub(X.v);
+    if (p > 0.48 && p < 0.68) r.quaternion.multiply(X.q.setFromAxisAngle(_mswX, 0.35 * Math.sin(mswSeg(p, 0.48, 0.68) * Math.PI)));   // carried up, a little tipped
+    r.visible = true;
+  } else if (p >= 0.3 && p < 0.48) r.visible = false;
+  else { r.position.copy(M.sp); r.quaternion.copy(M.sq); r.visible = true; }
+  return true;
+}
+// Once a frame, after the arms: a reload that ended (or a man who stopped posing it) puts the magazine back.
+function mswAfter(e, dt) {
+  const S = e.msw; if (!S || !S.on) return;
+  const live = S.live; S.live = false;
+  if (e.reloadT > 0 && live) return;
+  if (e.net && (S.ps || 0) < 1 && S.ps !== undefined && !e.dead) {   // his reload ended: finish the seat and back to the handguard
+    S.fin = (S.fin || Math.max(0.68, S.ps)) + dt / 0.6;
+    if (S.fin < 1) { S.fp = S.fin; return; }
+  }
+  mswRestore(S.M); S.on = false;
+}
+function mswDrop(e, r) {                                           // an AI man lets the empty one go: a loose copy falls to his floor
+  const X = MSWAP, room = e.room; if (!room || !room.group || !r.visible) return;
+  if (X.drops.length >= 6) { const o = X.drops.shift(); if (o.m.parent) o.m.parent.remove(o.m); }
+  r.updateMatrixWorld(true);
+  const m = r.clone(true); m.traverse((o) => { o.castShadow = false; });
+  r.matrixWorld.decompose(m.position, m.quaternion, m.scale);
+  room.group.updateWorldMatrix(true, false);
+  X.m.copy(room.group.matrixWorld).invert(); m.position.applyMatrix4(X.m);
+  room.group.getWorldQuaternion(X.q); m.quaternion.premultiply(X.q.invert());
+  room.group.add(m);
+  const v = new THREE.Vector3(0, -0.6, 0).addScaledVector(_ev.a.set(rnd2(-0.5, 0.5), 0, rnd2(-0.5, 0.5)), 1);
+  X.drops.push({ m, v, w: new THREE.Vector3(rnd2(-6, 6), rnd2(-3, 3), rnd2(-6, 6)), y0: enemyBaseY(e) - room.origin.y + 0.014, t: 0, land: false, e });
+}
+function mswTick(dt) {
+  const X = MSWAP; if (!X.drops.length) return;
+  for (let i = X.drops.length - 1; i >= 0; i--) {
+    const d = X.drops[i]; d.t += dt;
+    if (!d.m.parent || d.t > 25) { if (d.m.parent) d.m.parent.remove(d.m); X.drops.splice(i, 1); continue; }
+    if (d.land) continue;
+    d.v.y -= 9.81 * dt; d.m.position.addScaledVector(d.v, dt);
+    d.m.rotation.x += d.w.x * dt; d.m.rotation.y += d.w.y * dt; d.m.rotation.z += d.w.z * dt;
+    if (d.m.position.y <= d.y0) {
+      d.m.position.y = d.y0; d.land = true;
+      d.m.rotation.set(0, d.m.rotation.y, Math.PI / 2 * (Math.random() < 0.5 ? 1 : -1));   // lies on its side
+      try { const P = d.m.getWorldPosition(X.v); const n = hrecOn() ? hrecAny('mdrop', MDROP_REC) : null;
+        if (n && HREC.bufs[n]) soundAt(P.clone(), () => hrecPlay(HREC.bufs[n], 0.5 * GUN_MIX.handling * (HREC.norm[n] || 1), 1.05, { verb: 0.3, lp: 4500 })); } catch (er) { /* no sound */ }
+    }
+  }
+}
+// Flinch along a round (world direction), the AI's spring on his spine; kk 1.6 for a plate.
+const _efl = new THREE.Vector3(), _eflQ = new THREE.Quaternion();
+function eFlinch(e, dir, kk = 1) {
+  if (!e || !e.fl || !e.root || !dir) return;
+  _efl.copy(dir); e.root.getWorldQuaternion(_eflQ); _efl.applyQuaternion(_eflQ.invert());
+  e.fl.vp += -_efl.z * 5 * kk; e.fl.vy += _efl.x * 4 * kk; e.fl.vr += -_efl.x * 3 * kk;
+}
+// GSW: his gun change, out to its place and the new one up.
+const GSW = { on: !/[?&]gunswitch=off\b/.test(QS), out: 0.36, in: 0.42, p: new THREE.Vector3(), d: new THREE.Vector3(), u: new THREE.Vector3(), m: new THREE.Matrix4(), q: new THREE.Quaternion() };
+function gswWant(e, D) {                                           // netAvGunTick: true = keep the old gun this frame (it is going away)
+  if (!GSW.on || !e.net || e.netH) return false;
+  const shown = e.gun && e.gun.root && e.gun.root.parent && e.gun.root.visible && e.netGunOn;
+  if (!e.gsw) { if (!shown) { e.gsw = { t: GSW.out, D: null }; return false; } e.gsw = { t: 0, D }; return true; }
+  if (e.gsw.D) { e.gsw.D = D; return true; }
+  return false;
+}
+function gswStow(e, def, outP, outQ) {                             // the holster at his right hip / the sling across his chest
+  const B = e.B, X = GSW; e.root.getWorldQuaternion(X.q);
+  const fw = X.d.set(0, 0, -1).applyQuaternion(X.q), pistol = def && def.cls === 'pistol';
+  if (pistol) {
+    B.pelvis.updateWorldMatrix(true, false); outP.setFromMatrixPosition(B.pelvis.matrixWorld).add(X.u.set(0.235, -0.04, 0.03).applyQuaternion(X.q));
+    X.p.copy(outP).add(X.u.set(0, -1, 0).addScaledVector(fw, -0.12));
+    X.m.lookAt(outP, X.p, X.u.copy(fw).negate()); outQ.setFromRotationMatrix(X.m);
+  } else {
+    B.chest.updateWorldMatrix(true, false); outP.setFromMatrixPosition(B.chest.matrixWorld).add(X.u.set(0.03, -0.2, -0.24).applyQuaternion(X.q));
+    X.p.copy(outP).add(X.u.set(-0.55, -0.82, -0.12).applyQuaternion(X.q));
+    X.m.lookAt(outP, X.p, fw); outQ.setFromRotationMatrix(X.m);
+  }
+}
+const _gswP = new THREE.Vector3(), _gswQ = new THREE.Quaternion();
+if (/[?&]dev\b/.test(QS) && window.__cqcNet) Object.assign(window.__cqcNet, { MSWAP, GSW, EFEET, eFlinch, gswWant, mswMag, enemyPose: (...a) => enemyPose(...a), spawnEnemy: (...a) => spawnEnemy(...a), removeEnemy: (...a) => removeEnemy(...a) });
+function gswPose(e, dt) {                                          // enemyPose, after the gun pose: blend toward its place
+  const S = e.gsw; if (!S) { e.gswW = 0; return; }
+  S.t += dt;
+  if (S.D && S.t >= GSW.out) { try { netAvSwap(e, S.D); } catch (er) { /* gone */ } S.D = null; }
+  if (S.t >= GSW.out + GSW.in) { e.gsw = null; e.gswW = 0; return; }
+  const w = S.t < GSW.out ? smoothstep(0, 1, S.t / GSW.out) : 1 - smoothstep(0, 1, (S.t - GSW.out) / GSW.in);
+  e.gswW = w;
+  gswStow(e, e.gun && e.gun.def, _gswP, _gswQ);
+  e.gunP.lerp(_gswP, w).addScaledVector(_up, Math.sin(Math.PI * w) * 0.05);
+  e.gunQ.slerp(_gswQ, w);
+}
 // How far his gun copy reaches behind the grip (its root, +z back): the stock. Measured once per copy from its drawn meshes.
 function netGunBack(e) {
   const D = e.gun && e.gun.disp; if (!D) return 0;
@@ -41442,6 +41607,7 @@ function ngripPre(e) {
 }
 function ngripTarget(e, si, side, NH, out) {
   if (!e.netGunOn || e.netGunWait || !e.gun || !e.gun.disp || !e.gun.root.visible || !HANDS.ready) return false;
+  if (side === 'L' && !(NH && NH.hasQ) && ((e.gswW || 0) > 0.12 || (e.msw && e.msw.on))) return false;   // 3.53: off the gun (reload, gun change)
   if (NH && NH.hasQ && (side === (NH.gh === 'L' ? 'R' : 'L')) && NH.sp !== 1) return false;   // a VR player's free hand: where it really is
   if (!NH && (e.netHi || '')[si] && (e.netHi || '')[si] !== '-') return false;                  // that hand holds something else
   const D = e.gun.disp, g = D.g, F = vmhFit(g); if (!F) return false;   // false: still being made; null: none for this gun
@@ -41492,6 +41658,7 @@ function narmHandQ(dir, roll, out) {
 function narmSide(e, si, s, SN, dt, NH, cr) {
   const A = e.nArm || (e.nArm = { w: [1, 1], wi: [0, 0], wv: [0, 0], vh: [new THREE.Vector3(), new THREE.Vector3()], curl: 1, pr: [null, null], prK: ['', ''] });
   const V = NARM.v, B = e.B, sk = e.sk, side = si ? 'L' : 'R';
+  if (si === 1 && e.msw && e.msw.on && !(NH && NH.hasQ)) { A.w[si] = 0; A.wi[si] = 0; return; }   // 3.53 MSWAP drives it (the real magazine in the hand)
   const code = (e.netHi || '')[si] || '-', item = code !== '-';
   const vr = !!(NH && (si ? NH.hasL : NH.hasR));
   const gunHand = NH && NH.hasQ ? NH.gh : 'R';
@@ -41664,7 +41831,7 @@ function enemyPose(e, dt, now) {
     const footY = baseY + sk.ankle + lift + (s > 0 ? cr * 0.03 : 0);   // stairs fix: world y of his own floor (was world 0: legs stretched to / folded up from the wrong floor)
     _ev.t.set(ox, footY, oz).addScaledVector(_fw, fwd + 0.03 * cr).addScaledVector(_rt, wide);
     if (tb) _ev.t.addScaledVector(_tb.md, gfwd);
-    if (NFEET.on && e.net) nfeetFoot(e, si, _ev.t, baseY + sk.ankle + (s > 0 ? cr * 0.03 : 0), dt, ox, oz, creep);   // 3.43 NFEET: planted steps (the sine stride slid on the floor)
+    if (NFEET.on && (e.net || EFEET)) nfeetFoot(e, si, _ev.t, baseY + sk.ankle + (s > 0 ? cr * 0.03 : 0), dt, ox, oz, creep);   // 3.43 NFEET: planted steps (the sine stride slid on the floor)
     _ev.q.copy(_yawQ);
     if (s > 0 && cr > 0.5) _ev.q.multiply(_ev.q2.setFromAxisAngle(_ev.x.set(1, 0, 0), -0.6 * (cr - 0.5) * 2));   // up on the toes when kneeling
     _ev.a.copy(_fw).add(_ev.b.copy(_up).multiplyScalar(0.05));
@@ -41717,6 +41884,7 @@ function enemyPose(e, dt, now) {
   e.gunP.copy(_egp).addScaledVector(_ev.z.set(0, 0, 1).applyQuaternion(e.gunQ), e.recoil * 0.025);
   if (NCLR.on && e.net && !e.netH && e.gun.disp) { netGunClear(e); if (NREACH.on && NGRIP.on && ngripReach(e)) netGunClear(e); }   // 3.52 NREACH: his gloves within his arms' reach (they floated off his wrists)   // 3.47 NCLR: never inside his own body (pushed out of his torso)
   if (EGC.on && !e.net) egcClip(e, dt);                           // EGC: not through walls, leaves, cover
+  if (GSW.on && e.net && !e.netH && e.gsw) gswPose(e, dt);         // 3.53 GSW: his gun going to / coming out of its place
   const NH = e.net && e.netH;                                     // multiplayer: the VR player's own gun hand and gun turn
   if (NH && NH.hasQ) { const hp = NH.hasP ? NH.P : NH.gh === 'L' ? (NH.hasL ? NH.L : null) : (NH.hasR ? NH.R : null); if (hp) { e.gunP.copy(hp); e.gunQ.copy(NH.q); } }
   // into enemy-root space
@@ -41734,7 +41902,8 @@ function enemyPose(e, dt, now) {
     if (s > 0) _ev.t.set(0, 0.035, 0.07);                         // wrist sits behind and above the palm
     else _ev.t.copy(W.support).add(_ev.a.set(-0.02, -0.03, 0.06));
     _ev.t.applyQuaternion(e.gunQ).add(e.gunP);
-    if (s < 0 && e.reloadT > 0) _ev.t.copy(e.gunP).add(_ev.a.set(0, -0.12, 0.05).applyQuaternion(e.gunQ));   // reaching for the magazine
+    if (s < 0 && e.reloadT > 0 && !(MSWAP.on && mswHand(e, _ev.t, dt))) _ev.t.copy(e.gunP).add(_ev.a.set(0, -0.12, 0.05).applyQuaternion(e.gunQ));   // reaching for the magazine (3.53 MSWAP: a real change)
+    else if (s < 0 && e.msw && e.msw.on && e.msw.fp && e.reloadT <= 0) { mswPose(e, e.msw, e.msw.fp, _ev.t); e.msw.live = true; }   // 3.53: his reload ended: finishing the seat
     enemyProtract(e, side, s, _ev.t);                             // step 66: the shoulder comes forward to reach
     if (s < 0 && e.reloadT <= 0 && !NH) enemyReachOnGun(e, _ev.t, W.support.z);   // still short: hold the handguard nearer the magwell
     if (NH) {                                                     // multiplayer: the free hand goes where his real hand is (on the gun if it is there)
@@ -41752,6 +41921,7 @@ function enemyPose(e, dt, now) {
     solveIK(B[SN.upperArm], B[SN.foreArm], sk.upper, sk.fore, _ev.t, _ev.p, _ev.c, B[SN.hand], _ev.q);
   }
   if (e.net && NARM.on) narmAfter(e, dt);
+  if (MSWAP.on) mswAfter(e, dt);                                  // 3.53: a finished reload puts the magazine back
   if (e.enade) enadeArm(e, _ecq);                                 // enemy grenades: the throwing arm
   eRootUpd(e, false);
   enemySkinSync(e);                                               // step 66
@@ -42146,7 +42316,7 @@ function playerHit(part, dir, E = 1, k = 1) {
   const dmg = (part === 'head' ? C.playerDmg.head : C.playerDmg.body) * clamp(E, 0.2, 1) * k * (VSR ? 1 : MENU_FX.dmgK);   // step 11: terminal difficulty / mode
   const fresh = now - playerState.lastHit > 0.05;
   playerState.hp -= dmg;
-  if (fresh) mpsTx('hurt', '', clamp(dmg / 40, 0.45, 1.3));       // MPSFX: he hears you take the round
+  if (fresh) { let hp = null; try { hp = headWorld(new THREE.Vector3()); } catch (er) { hp = null; } mpsTx('hurt', part === 'legs' ? 'legs' : '', clamp(dmg / 40, 0.45, 1.3), hp, dir && isFinite(dir.x) ? dir : null); }   // 3.53: where it came from (his copy flinches)       // MPSFX: he hears you take the round
   playerState.lastHit = now; playerState.hurt = 1;
   loopPlayerHurt(dmg);
   bodyCamLiveHit(dmg);                                           // step 23.3: ...and your live view
@@ -43855,7 +44025,8 @@ function enemyOffscreen(e) {
   if (e.camD < 3) return false;          // close: always full rate (a gun can point where you don't look)
   return !_vf.intersectsSphere(_eoS);
 }
-function enemiesUpdate(dt, now, dtP = dt, nowP = now) {   // step 45: world dt / time for the men, real for you
+function enemiesUpdate(dt, now, dtP = dt, nowP = now) {
+  if (MSWAP.on && MSWAP.drops.length) mswTick(dt);                // 3.53: dropped magazines fall   // step 45: world dt / time for the men, real for you
   updatePlayerVitals(dtP, nowP);
   enemiesDyingUpdate(dt);                                       // step 19: death motion, drips and bleeding
   if (ENADE && ENADE.live.size) enadeSweep(now);                         // 3.36: a man killed mid-throw drops his grenade now (the sweep only ran in a living man's turn: it floated until you left the room)
