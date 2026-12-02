@@ -37,7 +37,7 @@ const freePort = () => new Promise((res) => { const s = net.createServer(); s.li
     }
     console.log(`\n${all.rooms} rooms over ${seeds.length} world seeds x ${slots} slots in ${(all.ms / 1000).toFixed(1)} s`);
     console.log(`same type as 1 / 2 / 3 rooms back: ${all.rep.map((v) => (100 * v / Math.max(1, all.rooms)).toFixed(1) + '%').join(' / ')}`);
-    console.log('door patterns (records / mechanical / hall): ' + Object.entries(all.pat).map(([k, v]) => `${k} ${v}`).join(', '));
+    console.log('door patterns / shapes / pillared rooms: ' + Object.entries(all.pat).map(([k, v]) => `${k} ${v}`).join(', '));
     console.log('type        rooms  items avg/max  open floor avg/min (m2)  failing');
     for (const [t, a] of Object.entries(all.types).sort()) console.log(`${t.padEnd(11)} ${String(a.n).padStart(5)}  ${a.items.toFixed(1).padStart(5)} / ${String(a.itemsMax).padEnd(4)}  ${a.area.toFixed(1).padStart(8)} / ${a.areaMin.toFixed(1).padEnd(14)} ${a.fails}`);
     if (all.nondet.length) { code = 1; console.log(`\nNOT DETERMINISTIC (multiplayer would build different rooms): ${all.nondet.length}\n  ` + all.nondet.slice(0, 40).join('\n  ')); }

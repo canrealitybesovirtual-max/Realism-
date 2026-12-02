@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.25</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.26</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.25</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.26</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8794,6 +8794,10 @@ const _paramCache = new Map();
 // 3.24 step 3 DOORPAT: where the two doors sit. diag = opposite side walls, straight = in line, corner = both by one side wall,
 // centre = both near the middle, free = anywhere (the old roll). Never the same pattern as the room before (raw rolls compared).
 const DOORPAT = { on: !/[?&]doorpat=off\b/.test(QS), types: { records: 1, mechanical: 1, hall: 1 }, w: [['diag', 0.3], ['straight', 0.18], ['corner', 0.2], ['centre', 0.14], ['free', 0.18]] };
+// 3.26 step 4 SHAPE: wide (x1.3 wide, x0.85 deep) / long (x0.85 wide, x1.35 deep) rooms, and pillared rooms (column grid every 2.7-3.4 m).
+const SHAPE = { on: !/[?&]shape=off\b/.test(QS), wide: 0.15, long: 0.13, wk: [1.3, 0.85], lk: [0.85, 1.35], maxW: 11.5, maxD: 10.5,
+  // keepD: records / lockers come out wider only (shallower ones left floor pockets behind their runs)
+  noLong: { office: 1, lockers: 1 }, keepD: { records: 1, lockers: 1 }, pillar: { storage: 0.3, records: 0.25, mechanical: 0.3, lockers: 0.15, office: 0.12 }, pillarMin: 6.8, bay: [2.7, 3.4] };
 function doorPatRaw(i, k = 0) {
   const R = mulberry32((roomSeed(i) ^ 0xD0025A ^ k) >>> 0); let r = R();
   for (const [n, wt] of DOORPAT.w) { r -= wt; if (r <= 0) return n; }
@@ -8815,6 +8819,14 @@ function normalParams(i) {
   // Step 16.2: some rooms come out bigger than their type (own RNG, so every other roll stays the same).
   const big = plan.type !== 'hall' && !ROOM_TYPES[plan.type].fixed && mulberry32((roomSeed(i) ^ 0xB16B00B5) >>> 0)() < CONFIG.gen.bigChance;
   if (big) { w = Math.round(w * CONFIG.gen.bigScale * 10) / 10; d = Math.round(d * CONFIG.gen.bigScale * 10) / 10; }
+  // 3.26 step 4 SHAPE: some rooms come out wide and shallow or narrow and deep (own RNG; not a big room, not a hall)
+  let shape = '', pillars = false;
+  if (SHAPE.on && !big && plan.type !== 'hall' && !ROOM_TYPES[plan.type].fixed) {
+    const RS = mulberry32((roomSeed(i) ^ 0x5A4E01) >>> 0), r = RS();
+    if (r < SHAPE.wide) { shape = 'wide'; w = Math.round(Math.min(SHAPE.maxW, w * SHAPE.wk[0]) * 10) / 10; d = Math.round(d * (SHAPE.keepD[plan.type] ? 1 : SHAPE.wk[1]) * 10) / 10; }
+    else if (r < SHAPE.wide + SHAPE.long && !SHAPE.noLong[plan.type]) { shape = 'long'; w = Math.round(w * SHAPE.lk[0] * 10) / 10; d = Math.round(Math.min(SHAPE.maxD, d * SHAPE.lk[1]) * 10) / 10; }
+    pillars = !!SHAPE.pillar[plan.type] && Math.max(w, d) >= SHAPE.pillarMin && RS() < SHAPE.pillar[plan.type];   // a pillared room: a tighter column grid
+  }
   let entryX = Math.round((-w / 2 + m + (w - 2 * m) * R()) * 100) / 100;
   let exitX = Math.round((-w / 2 + m + (w - 2 * m) * R()) * 100) / 100;
   // Step 69: door rules of the redesign (own RNG, so every other roll stays the same).
@@ -8839,7 +8851,7 @@ function normalParams(i) {
     officeSide = R69() < 0.5 ? -1 : 1;
     exitX = Math.round(clamp(officeSide * (w / 2 - 3.55), -lim, lim) * 100) / 100;
   }
-  const p = { w, d, entryX, exitX, seed: (roomSeed(i) ^ 0x5bd1e995) >>> 0, plan, officeSide, doorPat };
+  const p = { w, d, entryX, exitX, seed: (roomSeed(i) ^ 0x5bd1e995) >>> 0, plan, officeSide, doorPat, shape, pillars };
   if (ROOM_TYPES[plan.type].bay) { p.entryX = BAYD.w / 2 - CONFIG.room.w / 2 + CONFIG.door.x; p.exitX = 0; p.h = BAYD.h; }   // 3.11: the safe room's whole exit wall meets the bay (its window)   // 3.07: the range bay's doors and height
   _paramCache.set(i, p);
   return p;
@@ -9102,15 +9114,30 @@ function buildCandidate(p, R, T) {
   //     free columns inside, pilasters where a grid line meets a wall. Warehouses show bare
   //     concrete; offices, records and locker rooms clad it in the wing's paint. ---
   const SG = CONFIG.gen.structure, finish = T.bare ? 'bare' : p.plan.wing.theme.paint;
-  if (SG.on && !T.ownColumns && (T.grid || Math.max(w, d) >= SG.minSpan)) {
-    const bay = rr(SG.bay[0], SG.bay[1]), nxB = Math.max(1, Math.round(w / bay)), nzB = Math.max(1, Math.round(d / bay));
+  if (SG.on && !T.ownColumns && (T.grid || Math.max(w, d) >= SG.minSpan || p.pillars)) {
+    const BR = p.pillars ? SHAPE.bay : SG.bay, bay = rr(BR[0], BR[1]), nxB = Math.max(1, Math.round(w / bay)), nzB = Math.max(1, Math.round(d / bay));
     const ox = rr(-SG.slop, SG.slop), oz = rr(-SG.slop, SG.slop);
     gridX = []; gridZ = [];
-    for (let i = 1; i < nxB; i++) gridX.push(Math.round((-w / 2 + i * w / nxB + ox) * 100) / 100);
-    for (let j = 1; j < nzB; j++) gridZ.push(Math.round((-d / 2 + j * d / nzB + oz) * 100) / 100);
+    if (p.pillars) {                                                 // 3.26: two rows of columns off the light line (troffers run down the middle), 1-3 along
+      const sx = rr(-0.15, 0.15), nzC = clamp(Math.floor((d - 2.8) / bay) + 1, 1, 3), sz = rr(-0.2, 0.2);
+      for (const e of [-1, 1]) gridX.push(Math.round((e * bay / 2 + sx) * 100) / 100);
+      for (let j = 0; j < nzC; j++) gridZ.push(Math.round(((j - (nzC - 1) / 2) * bay + sz) * 100) / 100);
+    } else {
+      for (let i = 1; i < nxB; i++) gridX.push(Math.round((-w / 2 + i * w / nxB + ox) * 100) / 100);
+      for (let j = 1; j < nzB; j++) gridZ.push(Math.round((-d / 2 + j * d / nzB + oz) * 100) / 100);
+    }
     const cs = FURN.column.hx;
     const underTroffer = (x, z) => L.troffers.some(([tx, tz]) => Math.abs(x - tx) < 0.31 + cs + 0.05 && Math.abs(z - tz) < 0.6 + cs + 0.05);
-    for (const x of gridX) for (const z of gridZ) {
+    if (p.pillars) {                                                 // 3.26: the rows go between the light rows (a column never under a fitting)
+      const tz = []; for (const t of L.troffers) if (!tz.some((v) => Math.abs(v - t[1]) < 0.5)) tz.push(t[1]);
+      tz.sort((a, b) => a - b);
+      if (tz.length >= 2) { gridZ.length = 0; for (let k = 0; k + 1 < tz.length; k++) gridZ.push(Math.round(((tz[k] + tz[k + 1]) / 2) * 100) / 100); }
+    }
+    for (const x0 of gridX) for (const z of gridZ) {
+      let x = x0;
+      if (p.pillars && !lineClear(x - cs, x + cs, z - cs, z + cs, 0.75)) {   // 3.26: a pillared room's column steps off the walk (out, 0.3 m at a time) instead of going
+        for (const dx of [0.3, 0.6, 0.9]) { const xn = x0 + Math.sign(x0 || 1) * dx; if (Math.abs(xn) <= w / 2 - 1.4 && lineClear(xn - cs, xn + cs, z - cs, z + cs, 0.75)) { x = Math.round(xn * 100) / 100; break; } }
+      }
       if (Math.abs(x) > w / 2 - 1.4 || Math.abs(z) > d / 2 - 1.4) continue;
       if (overlaps(x - cs, x + cs, z - cs, z + cs, 0.1)) continue;
       if (!lineClear(x - cs, x + cs, z - cs, z + cs, 0.75)) continue;     // the walk door to door keeps 75 cm
@@ -10614,6 +10641,7 @@ function* generateLayout(room) {
     if (a >= C.attempts && bestPass) break;
     const L = buildCandidate(p, mulberry32((p.seed + Math.imul(a + 1, 0x9E3779B1)) >>> 0), T);
     L.qc = qcLayout(p, L, T);
+    if (p.pillars) L.qc.score += 3 * Math.min(4, L.furniture.reduce((n, f) => n + (f.type === 'column'), 0));   // 3.26: a pillared room keeps its columns
     L.qc.attempt = a + 1;
     if (L.qc.pass && (!bestPass || L.qc.score > bestPass.qc.score)) bestPass = L;
     if (!best || L.qc.score > best.qc.score) best = L;
@@ -10771,6 +10799,10 @@ function layoutCheck(opt = {}) {
         const a = A[k]; if (!a) continue;
         rep.rooms++;
         if (!B[k] || B[k].h !== a.h) rep.nondet.push(`${seed}-${a.slot} ${a.type}`);
+        if (a.p.shape) rep.pat[a.p.shape] = (rep.pat[a.p.shape] || 0) + 1;
+        if (a.p.pillars) { rep.pat.pillars = (rep.pat.pillars || 0) + 1; rep.pat.pillarCols = (rep.pat.pillarCols || 0) + a.L.furniture.filter((f) => f.type === 'column').length; }
+        if (opt.pick && (opt.pick.includes(a.p.shape) || (a.p.pillars && opt.pick.includes('pillars'))) && (rep.picked || (rep.picked = [])).length < (opt.pickN || 8))
+          rep.picked.push({ id: `${seed}-${a.slot}`, type: a.type, shape: a.p.shape, pillars: a.p.pillars, p: { w: a.p.w, d: a.p.d, entryX: a.p.entryX, exitX: a.p.exitX }, B: layoutBlockers(a.p, a.L).map((b) => ({ ...b, t: '' })), F: a.L.furniture.map((f) => f.type) });
         if (a.p.doorPat) rep.pat[a.p.doorPat] = (rep.pat[a.p.doorPat] || 0) + 1;
         { let back = 0, j = k - 1; for (; j >= 0 && back < 3; j--) { if (!A[j]) continue; back++; if (A[j].type === a.type) { rep.rep[back - 1]++; break; } } }   // 3.24: same type 1 / 2 / 3 combat rooms back
         const I = layoutIssues(a.p, a.L), T = rep.types[a.type] || (rep.types[a.type] = { n: 0, items: 0, itemsMax: 0, area: 0, areaMin: 1e9, fails: 0 });
@@ -15343,7 +15375,7 @@ const NET_WHY = {
 // C3a VERSION: both sides must run the same protocol (bump NET_PROTO on any change to the messages or the room generator).
 // The joiner sends it in its connection metadata and 'hi', the host in 'hi' and the lobby's 'info'; a different or missing
 // one ends the link on both sides with this message, and that code is never dialled again (NET.verBad) on this page.
-const NET_PROTO = 12;                                               // 3.06: gun build keys are strings, the versus seed is small
+const NET_PROTO = 13;                                               // 3.06: gun build keys are strings, the versus seed is small
 const NET_BUILD = (() => { try { const m = /(\d+\.\d+)/.exec((document.getElementById('verTag') || {}).textContent || ''); return m ? m[1] : '?'; } catch (e) { return '?'; } })();
 NET_WHY.version = () => `the other player runs a different version (${NET_BUILD} vs ${NET.verOther || 'an older one'}): both reload the page`;
 NET.verBad = new Set(); NET.verOther = ''; NET.hiOk = false; NET.verSaidAt = -1e9;
