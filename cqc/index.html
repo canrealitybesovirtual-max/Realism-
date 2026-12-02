@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.28</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.29</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.28</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.29</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8801,7 +8801,8 @@ const SHAPE = { on: !/[?&]shape=off\b/.test(QS), wide: 0.15, long: 0.13, wk: [1.
 // 3.27 step 5 LAYVAR: storage = dogleg (pallet wall, the old room) / aisles (racking runs door to door) / islands (crate stacks);
 // records = stacks (the old room) / library (rows from both walls, middle aisle) / perimeter (shelving round the walls, cabinets in the middle).
 const LAYVAR = { on: !/[?&]layvar=off\b/.test(QS), w: { storage: [['dogleg', 0.4], ['aisles', 0.35], ['islands', 0.25]], records: [['stacks', 0.4], ['library', 0.35], ['perimeter', 0.25]],
-  office: [['corner', 0.4], ['twin', 0.25], ['bullpen', 0.35]] } };   // 3.28: office = corner (the old glass office) / twin (one in each back corner) / bullpen (desk pods, no glass office)
+  office: [['corner', 0.4], ['twin', 0.25], ['bullpen', 0.35]],
+  mechanical: [['island', 0.45], ['wall', 0.3], ['pair', 0.25]], lockers: [['bays', 0.45], ['rows', 0.3], ['perimeter', 0.25]], hall: [['lanes', 0.55], ['slalom', 0.45]] } };   // 3.29   // 3.28: office = corner (the old glass office) / twin (one in each back corner) / bullpen (desk pods, no glass office)
 function layVarOf(i, type) {
   const W = LAYVAR.w[type], R = mulberry32((roomSeed(i) ^ 0x1A7A12) >>> 0); let r = R();
   for (const [n, wt] of W) { r -= wt; if (r <= 0) return n; }
@@ -8845,12 +8846,13 @@ function normalParams(i) {
   if (layVar === 'twin' && w < 7.0) layVar = 'corner';             // 3.28: two glass offices need 7 m of back wall
   if (plan.type === 'storage' && (!layVar || layVar === 'dogleg') && Math.sign(exitX) !== Math.sign(entryX)) exitX = -exitX;            // the dog-leg: out on the side you came in
   if (plan.type === 'lockers') {                                                                     // a straight walk past the bays
-    if (Math.abs(entryX) < 0.18 * w) entryX = Math.round((entryX < 0 ? -1 : 1) * 0.18 * w * 100) / 100;
+    if (layVar === 'rows') entryX = Math.round((R69() - 0.5) * 0.6 * 100) / 100;                    // 3.29: down the middle aisle between the rows
+    else if (Math.abs(entryX) < 0.18 * w) entryX = Math.round((entryX < 0 ? -1 : 1) * 0.18 * w * 100) / 100;
     exitX = entryX;
   }
   let doorPat = '';
   if (DOORPAT.on && (DOORPAT.types[plan.type] || (plan.type === 'storage' && layVar && layVar !== 'dogleg') || layVar === 'bullpen')) {                    // 3.24 step 3: a door pattern per room (own RNG, so every other roll stays the same)
-    doorPat = doorPatOf(i);
+    doorPat = layVar === 'pair' ? 'centre' : doorPatOf(i);                // 3.29: two machines: the walk runs down the lane between them
     const R3 = mulberry32((roomSeed(i) ^ 0xD00125) >>> 0), sd = R3() < 0.5 ? -1 : 1, rc = (v) => Math.round(clamp(v, -lim, lim) * 100) / 100;
     const far = () => lim * (0.6 + 0.4 * R3());                   // near a side wall
     if (doorPat === 'diag') { entryX = rc(sd * far()); exitX = rc(-sd * far()); }
@@ -9192,7 +9194,25 @@ function buildCandidate(p, R, T) {
     };
     const wallSpan = (wall, a, b) => { const u0 = Math.min(a, b), u1 = Math.max(a, b); spans.push({ wall, u0, u1, kind: 'furniture' }); };
     const type = p.plan.type;
-    if (type === 'hall') {                                   // three lanes
+    const plantIsland = () => {                              // the step 69 machinery island (also the fallback of the 3.29 layouts)
+      const turn = w >= d ? 0 : Math.PI / 2, ex = turn ? 0.9 : 1.2, ez = turn ? 1.2 : 0.9;
+      const x = clamp(rr(-0.4, 0.3), -w / 2 + ex + 1.05, w / 2 - ex - 1.05), z = clamp(rr(-0.4, 0.15), -d / 2 + ez + 1.05, d / 2 - ez - 1.6);
+      putF('plant', x, z, turn + (R() < 0.5 ? 0 : Math.PI), { kind: 'metal' });
+      keepOut.push({ x0: x - ex - 1.0, x1: x + ex + 1.0, z0: z - ez - 1.0, z1: z + ez + 1.0 });   // 1 m clear all round
+      L.plantRing = [x, z, ex + 0.4, ez + 0.4];
+    };
+    if (type === 'hall' && p.layVar === 'slalom') {          // 3.29: two ranges across the hall from alternate side walls: an S-walk through
+      const S = FURN.shelfA, unitL = 2 * S.hz + 0.004, units = clamp(Math.floor(0.62 * w / unitL), 2, 6), len = units * unitL, sd0 = R() < 0.5 ? -1 : 1;
+      [0.2, -0.2].forEach((f, k) => {
+        const sd = k ? -sd0 : sd0, z = Math.round((f * d + rr(-0.2, 0.2)) * 100) / 100, x0 = sd * (w / 2 - 0.05), x1 = x0 - sd * len;
+        for (let j = 0; j < units; j++) putF('shelfA', sd * (w / 2 - 0.05 - (j + 0.5) * unitL), z, -Math.PI / 2, { range: true });
+        ranges.push({ x0: Math.min(x0, x1), x1: Math.max(x0, x1), z0: z - S.hx, z1: z + S.hx });
+        const cx = x1 - sd * (FURN.column.hx + 0.02);
+        putF('column', cx, z, 0, { finish: 'bare', kind: 'concrete' }); L.columns.push([cx, z]);
+        const wall = sd < 0 ? 'left' : 'right'; wallSpan(wall, wallU(wall, 0, z) - 0.3, wallU(wall, 0, z) + 0.3);
+      });
+      for (const sx of [-1, 1]) { const x = sx * 0.45 + rr(-0.05, 0.05), z = -d / 2 + 1.75; if (!overlaps(x - 0.45, x + 0.45, z - 0.35, z + 0.35, 0.1)) putStack(x, z, rr(-0.08, 0.08)); }
+    } else if (type === 'hall') {                            // three lanes
       const S = FURN.shelfA, unitL = 2 * S.hz + 0.004, zb = -d / 2 + 1.8, zf = d / 2 - 2.8;
       const units = clamp(Math.floor((zf - zb + 0.15) / unitL), 2, 4), len = units * unitL, zc = (zb + zf) / 2;
       for (const sx of [-1, 1]) {
@@ -9378,12 +9398,61 @@ function buildCandidate(p, R, T) {
       const sw = sd < 0 ? 'left' : 'right';
       wallSpan(sw, wallU(sw, 0, -d / 2), wallU(sw, 0, zf + 0.1));
       wallSpan('back', -sd * (w / 2), -xi + sd * 0.1);
+    } else if (type === 'mechanical' && p.layVar === 'pair' && Math.max(w, d) >= 7.6) {   // 3.29: two machines along the long side, a lane between
+      const long = w >= d, turn = long ? Math.PI / 2 : 0, ex = long ? 0.9 : 1.2, ez = long ? 1.2 : 0.9, rings = [];   // short side along the long axis
+      const span = (long ? w : d) / 2, a0 = (long ? ex : ez) + 1.05;
+      for (const sg of [-1, 1]) for (let t = 0; t < 8; t++) {     // a few spots each: the door-to-door walk keeps 0.6 m
+        const along = sg * (Math.max(a0 + 0.2, span * 0.5) + rr(-0.4, 0.4)), across = rr(-1, 1);
+        const x = clamp(long ? along : across, -w / 2 + ex + 1.05, w / 2 - ex - 1.05), z = clamp(long ? across : along, -d / 2 + ez + 1.05, d / 2 - ez - 1.6);
+        if (ovHit(boxes, x - ex, x + ex, z - ez, z + ez, 0.9) || ovHit(keepOut, x - ex, x + ex, z - ez, z + ez, 0.05) || !lineClear(x - ex, x + ex, z - ez, z + ez, 0.6)) continue;   // the other machine's 0.9 m ring is its keep-out
+        putF('plant', x, z, turn + (R() < 0.5 ? 0 : Math.PI), { kind: 'metal' });
+        keepOut.push({ x0: x - ex - 0.9, x1: x + ex + 0.9, z0: z - ez - 0.9, z1: z + ez + 0.9 });
+        rings.push([x, z, ex + 0.4, ez + 0.4]);
+        break;
+      }
+      if (rings.length) L.plantRings = rings; else plantIsland();
+    } else if (type === 'mechanical' && p.layVar === 'wall') {   // 3.29: the machine against a side wall, crate stacks out in the open
+      // the side away from the doors
+      const sd = -(Math.sign(p.entryX + p.exitX) || 1), ex = 0.9, ez = 1.2, x = sd * (w / 2 - ex - 0.12), z = clamp(rr(-0.6, 0.3), -d / 2 + ez + 0.6, d / 2 - ez - 1.4);
+      if (!overlaps(x - ex, x + ex, z - ez, z + ez, 0.05) && lineClear(x - ex, x + ex, z - ez, z + ez, 0.6)) {
+        putF('plant', x, z, Math.PI / 2 + (R() < 0.5 ? 0 : Math.PI), { kind: 'metal', atWall: true });
+        keepOut.push({ x0: x - ex - 1.0, x1: x + ex + 1.0, z0: z - ez - 0.9, z1: z + ez + 0.9 });
+        const wall = sd < 0 ? 'left' : 'right'; wallSpan(wall, wallU(wall, 0, z - ez), wallU(wall, 0, z + ez));
+        L.plantRing = [x - sd * 0.2, z, ex + 0.2, ez + 0.4];
+      } else plantIsland();
+      let put = 0;
+      for (let t = 0; t < 30 && put < 2; t++) {
+        const cx = Math.round(rr(-w / 2 + 1.4, w / 2 - 1.4) * 100) / 100, cz = Math.round(rr(-d / 2 + 1.6, d / 2 - 2.0) * 100) / 100;
+        if (overlaps(cx - 0.45, cx + 0.45, cz - 0.35, cz + 0.35, 0.95) || lineDist(cx, cz) < 0.95) continue;
+        putStack(cx, cz, rr(-0.25, 0.25)); put++;
+      }
     } else if (type === 'mechanical') {                      // machinery island
-      const turn = w >= d ? 0 : Math.PI / 2, ex = turn ? 0.9 : 1.2, ez = turn ? 1.2 : 0.9;
-      const x = clamp(rr(-0.4, 0.3), -w / 2 + ex + 1.05, w / 2 - ex - 1.05), z = clamp(rr(-0.4, 0.15), -d / 2 + ez + 1.05, d / 2 - ez - 1.6);
-      putF('plant', x, z, turn + (R() < 0.5 ? 0 : Math.PI), { kind: 'metal' });
-      keepOut.push({ x0: x - ex - 1.0, x1: x + ex + 1.0, z0: z - ez - 1.0, z1: z + ez + 1.0 });   // 1 m clear all round
-      L.plantRing = [x, z, ex + 0.4, ez + 0.4];
+      plantIsland();
+    } else if (type === 'lockers' && (p.layVar === 'rows' || p.layVar === 'perimeter')) {   // 3.29: free-standing rows / lockers down both side walls
+      const K = FURN.locker, uw = 2 * K.hz + 0.004, zA = -d / 2 + 1.35, zB = d / 2 - 1.7;
+      const un = clamp(Math.floor((zB - zA) / uw), 2, 6), len = un * uw, zc = Math.round(((zA + zB) / 2 + rr(-0.1, 0.1)) * 100) / 100;
+      const cols = [];
+      if (p.layVar === 'perimeter') { for (const sd of [-1, 1]) cols.push({ x: sd * (w / 2 - K.hx - 0.05), ry: sd < 0 ? 0 : Math.PI, wall: sd < 0 ? 'left' : 'right' }); }
+      else { const xo = Math.round(clamp(w * 0.2 + rr(-0.15, 0.15), 1.4, w / 2 - 1.3) * 100) / 100; for (const sd of [-1, 1]) for (const bk of [-1, 1]) cols.push({ x: sd * xo + bk * (K.hx + 0.005), ry: bk < 0 ? Math.PI : 0 }); }   // back to back pairs
+      const ok = new Map();                                            // a back-to-back pair stands or goes together
+      for (const c of cols) { const key = Math.round(Math.abs(c.x) > 0 ? Math.sign(c.x) : 0); if (!ok.has(key)) { const xs = cols.filter((q) => Math.round(Math.sign(q.x)) === key).map((q) => q.x); const x0 = Math.min(...xs) - K.hx, x1 = Math.max(...xs) + K.hx;
+        ok.set(key, !ovHit(boxes, x0, x1, zc - len / 2, zc + len / 2, 0.05) && lineClear(x0, x1, zc - len / 2, zc + len / 2, 0.5)); } }
+      for (const c of cols) {
+        if (!ok.get(Math.round(Math.sign(c.x)))) continue;
+        for (let j = 0; j < un; j++) putF('locker', c.x, zc + (j - (un - 1) / 2) * uw, c.ry, { range: true });
+        if (c.wall) wallSpan(c.wall, wallU(c.wall, 0, zc - len / 2), wallU(c.wall, 0, zc + len / 2));
+      }
+      if (p.layVar === 'perimeter') for (let t = 0; t < 16; t++) {      // a free-standing block (2 + 2 back to back) in the far half: the middle's cover
+        const x = Math.round(rr(-w / 2 + 1.7, w / 2 - 1.7) * 100) / 100, z = Math.round(rr(-d / 2 + 1.5, -0.3) * 100) / 100;
+        if (overlaps(x - 2 * K.hz - 0.02, x + 2 * K.hz + 0.02, z - 2 * K.hx - 0.02, z + 2 * K.hx + 0.02, 0.75) || lineDist(x, z) < 1.2) continue;
+        for (const bk of [-1, 1]) for (const sx of [-1, 1]) putF('locker', x + sx * (K.hz + 0.002), z + bk * (K.hx + 0.005), bk < 0 ? Math.PI / 2 : -Math.PI / 2);   // fronts out (ry PI/2 faces -z)
+        break;
+      }
+      const B = FURN.lbench, bxs = p.layVar === 'perimeter' ? [rr(-0.4, 0.4)] : [0];   // benches down the middle aisle
+      for (const bx of bxs) for (const bz of [zc - 0.9, zc + 0.9]) {
+        const x = Math.round(bx * 100) / 100;
+        if (!overlaps(x - B.hx, x + B.hx, bz - B.hz, bz + B.hz, 0.4) && lineDist(x, bz) > 0.75) putF('lbench', x, bz, 0);
+      }
     } else if (type === 'lockers') {                         // three bay mouths
       const sd = -(Math.sign(p.entryX) || 1), K = FURN.locker, uw = 2 * K.hz + 0.004;
       const len = Math.min(0.55 * w, w / 2 + Math.abs(p.entryX) - 1.3), units = Math.max(1, Math.floor(len / uw)), L0 = units * uw;
@@ -9638,8 +9707,7 @@ function floorFinish(L, p, T, R, boxes, ranges, gridX, gridZ, rr) {
     return good / (n + 1);
   };
   // Step 69: the yellow keep-clear outline round the plant room's machine.
-  if (L.plantRing) {
-    const [x, z, a, b] = L.plantRing;
+  for (const [x, z, a, b] of (L.plantRings || (L.plantRing ? [L.plantRing] : []))) {   // 3.29: a pair of machines has two
     paint(x - a, z - b, x + a, z - b, L.marks.lines, 0.075, 0.02); paint(x - a, z + b, x + a, z + b, L.marks.lines, 0.075, 0.02);
     paint(x - a, z - b, x - a, z + b, L.marks.lines, 0.075, 0.02); paint(x + a, z - b, x + a, z + b, L.marks.lines, 0.075, 0.02);
   }
@@ -10915,6 +10983,7 @@ function layoutCheck(opt = {}) {
         if (opt.pick && (opt.pick.includes(a.p.shape) || opt.pick.includes('v:' + a.p.layVar) || (a.p.pillars && opt.pick.includes('pillars'))) && (rep.picked || (rep.picked = [])).length < (opt.pickN || 8))
           rep.picked.push({ id: `${seed}-${a.slot}`, type: a.type, v: a.p.layVar, shape: a.p.shape, pillars: a.p.pillars, p: { w: a.p.w, d: a.p.d, entryX: a.p.entryX, exitX: a.p.exitX }, B: layoutBlockers(a.p, a.L).map((b) => ({ ...b, t: '' })), F: a.L.furniture.map((f) => f.type) });
         if (a.p.layVar) rep.pat['v:' + a.p.layVar] = (rep.pat['v:' + a.p.layVar] || 0) + 1;
+        if (a.type === 'mechanical') { const pl = a.L.furniture.filter((f) => f.type === 'plant'), key = `plant${pl.length}${pl.some((f) => f.atWall) ? 'w' : ''}:${a.p.layVar}`; rep.pat[key] = (rep.pat[key] || 0) + 1; }
         if (a.p.doorPat) rep.pat[a.p.doorPat] = (rep.pat[a.p.doorPat] || 0) + 1;
         { let back = 0, j = k - 1; for (; j >= 0 && back < 3; j--) { if (!A[j]) continue; back++; if (A[j].type === a.type) { rep.rep[back - 1]++; break; } } }   // 3.24: same type 1 / 2 / 3 combat rooms back
         const I = layoutIssues(a.p, a.L), T = rep.types[a.type] || (rep.types[a.type] = { n: 0, items: 0, itemsMax: 0, area: 0, areaMin: 1e9, fails: 0 });
@@ -15487,7 +15556,7 @@ const NET_WHY = {
 // C3a VERSION: both sides must run the same protocol (bump NET_PROTO on any change to the messages or the room generator).
 // The joiner sends it in its connection metadata and 'hi', the host in 'hi' and the lobby's 'info'; a different or missing
 // one ends the link on both sides with this message, and that code is never dialled again (NET.verBad) on this page.
-const NET_PROTO = 15;                                               // 3.06: gun build keys are strings, the versus seed is small
+const NET_PROTO = 16;                                               // 3.06: gun build keys are strings, the versus seed is small
 const NET_BUILD = (() => { try { const m = /(\d+\.\d+)/.exec((document.getElementById('verTag') || {}).textContent || ''); return m ? m[1] : '?'; } catch (e) { return '?'; } })();
 NET_WHY.version = () => `the other player runs a different version (${NET_BUILD} vs ${NET.verOther || 'an older one'}): both reload the page`;
 NET.verBad = new Set(); NET.verOther = ''; NET.hiOk = false; NET.verSaidAt = -1e9;
