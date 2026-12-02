@@ -3761,3 +3761,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC 3.42: the other player shoulders his rifle (NMOUNT, ?netmount=off; two-device / headset check needed)
 - Aimed, his copy's rifle is mounted from the shoulder, not hung under his eye: netMountGrip puts the butt plate (netGunBack depth, D.buttY = the butt's middle height) in his right shoulder pocket (shoulder joint, 6 cm in toward the chest, 5 cm forward), the bore on the line from there to where he looks. Head: cheek weld down and over the stock (head pitch -0.26 / roll -0.22, neck -0.1 / -0.12 x aim; was -0.14 / -0.12). e.aim eases it (~0.3 s): the gun rises from the ready into the shoulder. Pistols keep the extended hold. Only his copy.
+
+## CQC 3.43: the other player's feet stay planted (NFEET, ?netfeet=off; two-device / headset check needed)
+- His soldier's feet followed a sine stride relative to his root (as the AI men's do), so they slid whenever the stride did not match his speed. nfeetFoot (in enemyPose's leg loop, e.net only): each foot stays at its world x / z while the other swings; a foot over 0.1 m (walking; 0.06 standing) from its target (the old stride spot + his velocity x 0.3 s) steps there over 0.22-0.42 s by speed on a lifted arc (4-12 cm), one foot in the air at a time (the next may leave at 85 %), the landing spot tracks a turn mid-step; over 1.2 m away = snap. The men keep the old cycle.
+- 3.42 checked by render: AKM side view stock in the shoulder, head down on the stock; M4 front view shouldered.
