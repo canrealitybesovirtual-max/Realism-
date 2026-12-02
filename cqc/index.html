@@ -31716,6 +31716,7 @@ function wbGrabbed(it) {
 function attRefresh(g) {
   if (!g || !g.prop) return;
   atcDirty(g); g._vcloud = null; g._gunZ = null;                                   // attclip (any-gun fit: the drawn cloud is re-read)
+  if (g.def) g.def._stock = undefined;                             // sweep: the arm-vs-stock volume is measured again (a stock change left the old one)
   if (g.type === 'g17') g17Refresh(g);
   else if (g.type === 'akmn') akmRefresh(g);                        // step 102
   else if (g.type === 'm1911') m19Refresh(g);                       // step 108
@@ -40267,6 +40268,23 @@ function egvPart(geo, gi, s0, c0) {
 }
 // A real gun (createGun / his prefitted drop gun) -> a template: merged, simplified meshes in its root's space, its magazine
 // apart (the reload moves it), a muzzle flash at its real muzzle.
+// sweep: the simplify work of a bake spread over idle callbacks (one bake was 135 ms in one go): true when every part is ready.
+function egvPrime(g, dl) {
+  const t0 = performance.now(), flash = g.parts && g.parts.flash, left = () => (dl && dl.timeRemaining ? dl.timeRemaining() > 3 : performance.now() - t0 < 8);
+  let done = true;
+  g.prop.root.traverseVisible((o) => {
+    if (!done || o === flash || o.userData.netSkip || !o.isMesh || o.isSkinnedMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+    const geo = o.geometry, arr = Array.isArray(o.material), mats = arr ? o.material : [o.material], G = EGV.geo.get(geo);
+    const parts = arr && geo.groups.length ? geo.groups.map((gr, i) => [i, gr.start, gr.count, mats[gr.materialIndex]]) : [[-1, 0, Infinity, mats[0]]];
+    for (const [gi, s0, c0, m] of parts) {
+      if (G && G.has(gi)) continue;
+      if (!egvMatOk(m) || (m.transparent && m.opacity < 0.05)) continue;
+      if (!left()) { done = false; return; }
+      egvPart(geo, gi, s0, c0);
+    }
+  });
+  return done;
+}
 function egvBake(g, key, t) {
   const t0 = performance.now(), root = g.prop.root;
   root.updateMatrixWorld(true);
@@ -40430,7 +40448,7 @@ function egvTick(now, force) {
         if (!EGV.job) {                                               // between frames (idle time), not inside one
           const dp = e.dropPre, sk = k;
           EGV.job = true; EGV.builtAt = TICK_AT;
-          const run = () => { try { if (!EGV.tpl.has(sk)) { if (src) { if (dp && dp.p && !dp.p.removing) egvBake(dp.p.item, sk, dp.t); } else egvBuild(sk); } } catch (er) { console.warn('[egv]', er); EGV.fail.set(sk, performance.now() + 30000); } EGV.job = false; };
+          const run = (dl) => { try { if (!EGV.tpl.has(sk)) { if (src) { if (dp && dp.p && !dp.p.removing) { if (!egvPrime(dp.p.item, dl)) { if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 500 }); else setTimeout(run, 30); return; } egvBake(dp.p.item, sk, dp.t); } } else egvBuild(sk); } } catch (er) { console.warn('[egv]', er); EGV.fail.set(sk, performance.now() + 30000); } EGV.job = false; };
           if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 500 }); else setTimeout(run, 30);
         }
       }
@@ -55832,7 +55850,7 @@ function knockTick(p, now) {
 function bodyFallSound(e) {
   VOX.n.fall++;                                                    // step 91 (tests)
   e.B.pelvis.getWorldPosition(_p10.a);
-  _p10.a.y = 0.15;
+  _p10.a.y = enemyBaseY(e) + 0.15;                                 // sweep: his floor (was world 0.15: wrong height on stairs / after a world shift)
   const at = _p10.a.clone();
   P10.pending.push({ at: P10.time + 0.42 + Math.random() * 0.12, fn: () => soundAt(at, () => {
     const t = audio.ctx.currentTime + 0.003;
@@ -67351,7 +67369,7 @@ function awmTpl(name) {
       if (top) { m.name = 'awmTopDot'; m.castShadow = m.receiveShadow = false; }
       m.renderOrder = 2; g.add(m);
     }
-    if (scopeSetup()) { const m = new THREE.Mesh(new THREE.CircleGeometry(SCOPE.r * 0.97, 48), SCOPE.mat); m.name = 'awmEyepiece'; m.position.set(SCOPE.oc.x, SCOPE.oc.y, SCOPE.oc.z + 0.0015); m.renderOrder = 3; m.castShadow = m.receiveShadow = false; g.add(m); }
+    if (scopeSetup()) { const m = new THREE.Mesh(SCOPE.lensGeo || (SCOPE.lensGeo = new THREE.CircleGeometry(SCOPE.r * 0.97, 48)), SCOPE.mat); m.name = 'awmEyepiece'; m.position.set(SCOPE.oc.x, SCOPE.oc.y, SCOPE.oc.z + 0.0015); m.renderOrder = 3; m.castShadow = m.receiveShadow = false; g.add(m); }
   }
   else addSpecParts(g, AWM_SPEC[name]());
   if (name === 's10') {                                              // the eyepiece: the picture through the scope (SCOPE)
@@ -68463,11 +68481,20 @@ function railTris(g, skipRail, fn, list = null) {
 }
 const railKey = (x, y, z) => ((Math.floor(x * 100) + 1024) * 2048 + (Math.floor(y * 100) + 1024)) * 2048 + (Math.floor(z * 100) + 1024);
 // Points every 3 mm over the gun's drawn triangles, in 1 cm cells; one per gun type and set of shown meshes.
+const _rck = new THREE.Matrix4(), _rcm = new THREE.Matrix4();
+function railCloudKey(root, meshes) {                             // sweep: same type + same meshes (vertex / draw count, place in the gun) = same cloud
+  _rck.copy(root.matrixWorld).invert(); let k = '';
+  for (const o of meshes) {
+    const G = o.geometry, e = _rcm.multiplyMatrices(_rck, o.matrixWorld).elements, n = G.index ? G.index.count : G.attributes.position.count;
+    k += `${n}.${G.drawRange.start}.${Math.min(n, G.drawRange.count)}@${Math.round(e[12] * 1e4)},${Math.round(e[13] * 1e4)},${Math.round(e[14] * 1e4)},${Math.round(e[0] * 1e3)},${Math.round(e[1] * 1e3)},${Math.round(e[5] * 1e3)},${Math.round(e[9] * 1e3)},${Math.round(e[10] * 1e3)};`;
+  }
+  return k;
+}
 function railCloud(g) {
   const root = g.model, meshes = [];
   root.updateMatrixWorld(true);
   root.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.attributes.position && o.material !== WM.flash && !railSkip(o, root, g, false)) meshes.push(o); });
-  const key = g.type + ':' + meshes.map((o) => o.geometry.id).join(',');
+  const key = g.type + ':' + railCloudKey(root, meshes);          // sweep: by shape and place, not geometry id (every new gun of a type rebuilt it: 60-140 ms per enemy drop gun)
   let C = RAIL.cloud.get(key);
   if (C) return C;
   C = new Map();
@@ -73806,6 +73833,22 @@ if (window.__cqcDev) Object.assign(window.__cqcDev, { TRAY, wbLayout, CL, CL_CLA
 if (window.__cqcDev) Object.assign(window.__cqcDev, { gfitRefuse, wbStuckGun, wbRestock, wbTableFill, attRefresh, wbUnfreeze, wbFreeze, wbGrabbed, wbHome, WORKSHOP, WB_TABLE, partKind });   // attachment fit tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { WGAR, wgarLoad, wgarBuild, wgarRefresh, wearApply, VMAG, vmagSeat, vmagTake, vmagDesk, vmagDeskR, vmagLoad, vmagDist, vmagVrGrab, vmagAim, updateHeldItem, seatMag, createMag, ejectMag, stripMag, deskClickInteract });   // vise magazine tests
 if (/[?&]dev\b/.test(QS) && window.__cqcDev) Object.assign(window.__cqcDev, { ebWithBuild, ebPickBuild, EBUILD, RAIL });
+
+// sweep test hook (?dev only): attachment sweep from headless tests (/tmp att.js): own every row, clamp a locker gun, click parts.
+if (/[?&]dev\b/.test(QS)) window.__cqcAtt = {
+  ownAll() { for (const it of WS_ITEMS) it.owned = true; wsSave(); },
+  gunNear(t) { const p = props.find((q) => q.item && q.item.kind === 'gun' && q.item.type === t && !q.removing && !q.item.primary); return p ? p.item : null; },
+  clamp(g) { if (WB.open) wbClose('button'); const h = headWorld(new THREE.Vector3()); rig.position.x += rWX(WB.room, WB.vise.x) - h.x + 0.5; rig.position.z += rWZ(WB.room, WB.vise.z) - h.z; rig.updateMatrixWorld(true); wbToggle(null, g); },
+  unclamp() { if (WB.open) wbClose('button'); },
+  tableParts() { return props.filter((q) => q.item && q.item.tableSpot && !q.removing && !q.item.stuck && wbAtHome(q)); },
+  stuckOn(g) { return props.filter((q) => q.item && q.item.stuck && q.item.stuck.g === g && !q.removing); },
+  locked(g) { return (g.atts || []).length; },
+  click(p) { wbDeskAtt(p); },
+  tick(dt) { const t = (this._t = (this._t || performance.now()) + dt * 1000); tickSafe(t); },
+  dispose(g) { /* left in the room */ },
+  state() { return { open: WB.open, gun: WB.gun && WB.gun.type, room: !!WB.room, wbRoomSlot: WB.room && WB.room.slot, cur: stream.current && stream.current.slot }; },
+  hookToast() { const t0 = toast; window.__toasts = []; toast = (m, ...a) => { window.__toasts.push(String(m)); return t0(m, ...a); }; }
+};
 </script>
 </body>
 </html>
