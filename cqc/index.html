@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.65</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.66</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.65</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.66</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -42751,6 +42751,11 @@ function mocapLoad() {
     MOCAP.band = MOCAP.dirs.map((L) => { let s = 0, l = 0; for (const c of L) { s += c.spd; l += c.spd * c.dur; } return { spd: s / 8, len: l / 8 }; });   // mean speed and stride (m, T-pose scale) per band
     MOCAP.idle = [k('idle'), k('idleA'), k('cidle'), k('cidleA')];
     MOCAP.turn = [k('turnL'), k('turnR'), k('cturnL'), k('cturnR')].map((c) => (c && c.ty ? c : null));   // 3.63: turning on the spot
+    if (J.sdata && J.stairs && J.stairs.up && J.stairs.dn) {          // 3.66: stair clips (up a flight, down a flight)
+      const b3 = atob(J.sdata), u3 = new Uint8Array(b3.length);
+      for (let i = 0; i < b3.length; i++) u3[i] = b3.charCodeAt(i);
+      MOCAP.sd = new Float32Array(u3.buffer); MOCAP.sF = J.sF; MOCAP.st = J.stairs; MOCAP.sacc = new Float32Array(J.F); MOCAP.stmp = new Float32Array(J.sF);
+    }
     if (J.ddata) {                                                   // 3.62: death clips
       const b2 = atob(J.ddata), u2 = new Uint8Array(b2.length);
       for (let i = 0; i < b2.length; i++) u2[i] = b2.charCodeAt(i);
@@ -42780,13 +42785,68 @@ function mocapAdd(c, t, w) {
   for (let j = 0; j < F; j++) A[j] += MOCAP.tmp[j] * w;
 }
 const MOCAP_Q = [3, 7, 11, 21, 31];
+/* 3.66 STAIR CLIPS (?stairmc=off = stairwells as before: procedural legs on the walking ramp): on a flight, facing up or
+ * down it (within ~45 deg), the Mixamo ascending / descending clip drives his hips, spine and legs. Its phase is locked
+ * to where he is along the flight (one cycle = two treads, the left foot's stance on a tread's middle), so his feet stay
+ * on the treads whatever his speed, forward or backing; each foot's height = the tread under it (lerped between the two
+ * treads while it swings) + the clip's lift over its own step. Stopped, the phase settles to both feet down. The flat
+ * clips take over on the pads and landings (eased over the last 0.45 m of a flight). */
+const STAIRMC = !/[?&]stairmc=off\b/.test(QS);
+const SMC = { hs: 0.9, bob: 0.7, ease: 6 };
+function stairTop(S, lx, lz, ly) { const o = sbAt(S, lx, lz, ly); return o ? o.top : stairFloor(S, lx, lz, ly); }
+// The stair clip's weight for e (0..1) and, when above 0, its frame in MOCAP.sacc (MOCAP.acc layout, relative to his facing).
+function mocapStair(e, M, h, sp, yawW, ox, oz, S0) {
+  const r = e.room, S = r.stair, T = MOCAP.st, sk = e.sk;
+  const lx = e.pos.x, lz = e.pos.y, ly = enemyFloorY(e), o = sbAt(S, lx, lz, ly);
+  let tw = 0, up = M.sup !== undefined ? M.sup : true, band = 0, q = 0, ux = 0;
+  if (o && o.band) {
+    band = o.band; q = o.q; ux = S.side * o.dq;                    // uphill along room x
+    const f = r.f || 1, fx = -Math.sin(yawW), cf = fx * f * ux;     // facing . uphill (the flights run along room x)
+    tw = smoothstep(-0.45, 0.05, q) * smoothstep(-0.45, 0.05, S.run - q) * smoothstep(0.55, 0.8, Math.abs(cf));
+    const want = cf > 0;
+    if (want !== up) { if (M.sw < 0.05) { up = want; M.sd = 0; } else tw = 0; }   // turned round on a flight: out of one clip, then into the other
+  }
+  M.sup = up;
+  M.sw += (tw - M.sw) * (1 - Math.exp(-h * SMC.ease));
+  if (!band) { M.sw = 0; return 0; }
+  if (M.sw < 0.002) return 0;
+  const C = up ? T.up : T.dn, g = S.going, kx = 2 * g / C.trav, sF = MOCAP.sF, d = MOCAP.sd, n = C.n;
+  const s = band === 1 ? q : -q, sd = up ? s : -s, c0 = band === 1 ? 0.5 * g : 0.5 * g - S.run, cd = up ? c0 : -c0;
+  let ph = C.iL / n + (sd - (cd - kx * C.fL)) / (2 * g);
+  // stopped: settle onto the nearest both-feet-down moment; moving: back to the locked phase
+  M.sd = M.sd || 0;
+  if (sp < 0.15) { let best = 0, bd = 9; for (const x of C.ds) { let dd = x - (ph + M.sd); dd -= Math.round(dd); if (Math.abs(dd) < Math.abs(bd)) { bd = dd; best = dd; } } M.sd += best * (1 - Math.exp(-h * 2.5)); }
+  else M.sd *= Math.exp(-h * 3);
+  ph = ((ph + M.sd) % 1 + 1) % 1;
+  // the frame (two frames lerped, quaternions nlerped with their signs)
+  const t = ph * n, i0 = Math.floor(t) % n, fr = t - Math.floor(t), a = C.off + i0 * sF, b = C.off + ((i0 + 1) % n) * sF, X = MOCAP.stmp;
+  for (let j = 0; j < sF; j++) X[j] = d[a + j] + (d[b + j] - d[a + j]) * fr;
+  for (const q0 of MOCAP_Q) { let dt = 0; for (let j = 0; j < 4; j++) dt += d[a + q0 + j] * d[b + q0 + j]; if (dt < 0) for (let j = 0; j < 4; j++) X[q0 + j] = d[a + q0 + j] * (1 - fr) - d[b + q0 + j] * fr; }
+  // feet: on the treads
+  const A = MOCAP.sacc, lxd = up ? ux : -ux, f = r.f || 1, fx = -Math.sin(yawW), fz = -Math.cos(yawW), baseY = enemyBaseY(e), Sk = S0;
+  let supSum = 0; const lk = up ? clamp(2 * S.riser / Math.max(0.05, C.rise), 0.5, 1) : 1;   // the clip's steps are 24 cm: its lift scaled to these risers
+  for (let si = 0; si < 2; si++) {
+    const o2 = si ? 25 : 15, x2 = si ? 38 : 35, lat = X[o2] * Sk, lzF = lz + lxd * lat;
+    const w = X[x2], tk = stairTop(S, lx + lxd * X[x2 + 1] * kx, lzF, ly), ld = stairTop(S, lx + lxd * X[x2 + 2] * kx, lzF, ly);
+    const sup = tk + (ld - tk) * smoothstep(0, 1, w); supSum += sup;
+    const lfx = lx + lxd * X[o2 + 2] * kx, wx = rWX(r, lfx), wz = rWZ(r, lzF), wy = r.origin.y + sup + sk.ankle + Math.max(0, X[o2 + 1]) * Sk * lk;
+    const dx = wx - ox, dz = wz - oz;
+    A[o2] = (dx * -fz + dz * fx) / Sk; A[o2 + 1] = (wy - baseY - sk.ankle) / Sk; A[o2 + 2] = -(dx * fx + dz * fz) / Sk;
+    if (up) for (let j = 3; j < 10; j++) A[o2 + j] = X[o2 + j];
+    else { A[o2 + 3] = 0; A[o2 + 4] = 0.08; A[o2 + 5] = -1; A[o2 + 6] = 0; A[o2 + 7] = 0; A[o2 + 8] = 0; A[o2 + 9] = 1; }   // descending: knees forward, feet flat (its knees were for a flat floor)
+  }
+  A[0] = X[0]; A[2] = X[2]; A[1] = (r.origin.y + supSum / 2 - baseY) / Sk + SMC.hs + X[1] * SMC.bob;
+  for (let j = 3; j < 15; j++) A[j] = X[j];
+  return M.sw;
+}
 function mocapOk(e) {
   const r = e.room;
-  return MOCAP.ready && e.B && e.sk && !e.dead && !e.downed && !e.surr && !(r && (r.stair || r.yard || r.apt));
+  return MOCAP.ready && e.B && e.sk && !e.dead && !e.downed && !e.surr && !(r && (r.yard || r.apt || (r.stair && !(STAIRMC && MOCAP.st))));   // 3.66: stairwells too (flights by the stair clips)
 }
 // Once a pose: the blended mocap frame for e into MOCAP.acc (null when off). dt is the pose step.
 function mocapFrame(e, dt, ox, oz, yawW, cr) {
-  const M = e.mc || (e.mc = { w: 0, u: 0, it: Math.random() * 60, lx: ox, lz: oz, vx: 0, vz: 0, aim: 0, py: yawW, om: 0, ta: 0 });
+  const M = e.mc || (e.mc = { w: 0, u: 0, it: Math.random() * 60, lx: ox, lz: oz, vx: 0, vz: 0, aim: 0, py: yawW, om: 0, ta: 0, sw: 0, sd: 0 });
+  MOCAP.swNow = 0;
   const want = MOCAP.on && mocapOk(e) ? 1 : 0;
   M.w += (want - M.w) * (1 - Math.exp(-Math.min(dt, 0.25) * 6));
   if (!want && M.w < 0.01) { M.w = 0; M.lx = ox; M.lz = oz; return null; }
@@ -42839,6 +42899,14 @@ function mocapFrame(e, dt, ox, oz, yawW, cr) {
     mocapAdd(c0, M.u * c0.n, w * (1 - df)); mocapAdd(c1, M.u * c1.n, w * df);
   }
   const A = MOCAP.acc;
+  const sw = STAIRMC && MOCAP.st && e.room && e.room.stair ? mocapStair(e, M, h, sp, yawW, ox, oz, S) : (M.sw = 0);   // 3.66: on a flight, the stair clip
+  MOCAP.swNow = sw;
+  if (sw > 0) {
+    const Z = MOCAP.sacc;
+    for (let j = 0; j < MOCAP.F; j++) A[j] *= 1 - sw;
+    for (const q0 of MOCAP_Q) { let s2 = 0; for (let j = 0; j < 4; j++) s2 += A[q0 + j] * Z[q0 + j]; if (s2 < 0) for (let j = 0; j < 4; j++) Z[q0 + j] = -Z[q0 + j]; }
+    for (let j = 0; j < MOCAP.F; j++) A[j] += Z[j] * sw;
+  }
   for (const q0 of MOCAP_Q) { const l = Math.hypot(A[q0], A[q0 + 1], A[q0 + 2], A[q0 + 3]) || 1; for (let j = 0; j < 4; j++) A[q0 + j] /= l; }
   for (const p0 of [18, 28]) { const l = Math.hypot(A[p0], A[p0 + 1], A[p0 + 2]) || 1; for (let j = 0; j < 3; j++) A[p0 + j] /= l; }
   MOCAP.k = S; MOCAP.sp = sp;
@@ -42954,10 +43022,10 @@ function enemyPose(e, dt, now) {
     _ev.a.copy(_fw).add(_ev.b.copy(_up).multiplyScalar(0.05));
     if (MC) {                                                        // MOCAP: the clip's ankle, knee direction and foot turn (planted while he stands)
       const A = MOCAP.acc, S = MOCAP.k, o = si ? 25 : 15;
-      _mc.t.set(ox, baseY + sk.ankle + Math.max(-0.01, A[o + 1] * S), oz).addScaledVector(_rt, A[o] * S).addScaledVector(_fw, -A[o + 2] * S);
+      _mc.t.set(ox, baseY + sk.ankle + Math.max(MOCAP.swNow > 0.01 ? -2 : -0.01, A[o + 1] * S), oz).addScaledVector(_rt, A[o] * S).addScaledVector(_fw, -A[o + 2] * S);
       if (NFEET.on) {
         _mc.p.copy(_mc.t); nfeetFoot(e, si, _mc.p, _mc.t.y, dt, ox, oz, creep);
-        const pl = (1 - smoothstep(0.25, 0.6, MOCAP.sp)) * (1 - (MOCAP.turnW || 0)); if (pl > 0) _mc.t.lerp(_mc.p, pl);   // 3.63: the turn clip steps the feet itself
+        const pl = (1 - smoothstep(0.25, 0.6, MOCAP.sp)) * (1 - (MOCAP.turnW || 0)) * (1 - (MOCAP.swNow || 0)); if (pl > 0) _mc.t.lerp(_mc.p, pl);   // 3.63: the turn clip steps the feet itself
       }
       _ev.t.lerp(_mc.t, MC.w);
       _ev.a.lerp(_mc.pole.set(A[o + 3], A[o + 4], A[o + 5]).applyQuaternion(_yawQ), MC.w);
@@ -65663,7 +65731,7 @@ function swPrecache(extra) {
 })();
 
 /* Studio build: a read-only handle for tests and tooling, only with ?dev in the address. */
-if (/[?&]dev\b/.test(QS)) window.__cqcDev = { EGV, egvWant, enemyDropType, MOCAP, MDIE, mocapDeathStart, mocapFrame, enemySkinSync, eRootUpd, TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmKey, vmhFitMats, VMVR, vmSupIK, vmSupW, vmIkTest: async (g, key) => {   // update 2.22 test: the support IK on the live rig at its idle frame (base identity): miss in m
+if (/[?&]dev\b/.test(QS)) window.__cqcDev = { stairParams, stairFloor, sbAt, mocapStair, EGV, egvWant, enemyDropType, MOCAP, MDIE, mocapDeathStart, mocapFrame, enemySkinSync, eRootUpd, TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmKey, vmhFitMats, VMVR, vmSupIK, vmSupW, vmIkTest: async (g, key) => {   // update 2.22 test: the support IK on the live rig at its idle frame (base identity): miss in m
     const V = await vmLoad(key), F = VM.fit[vmFitKey(g)]; if (!V || !F || !F.Dr) return null;
     const B = VMH.bakes[key], u = B ? B.unit : 1;
     if (V.acts.idle) { for (const a of Object.values(V.acts)) a.stop(); V.acts.idle.reset().play(); V.mixer.update(0); }
