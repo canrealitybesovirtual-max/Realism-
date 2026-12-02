@@ -3758,3 +3758,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC 3.41: the other player's stock out of his chest
 - netGunBack(e): how far his gun copy reaches behind its grip (drawn vertices within 10 cm of the centre line, once per copy). Aimed: the eye-to-grip distance is at least that + 5 cm (stock in the shoulder pocket); compressed / hip ready: the grip at least that + 11 cm ahead of his chest, 3 cm out. Was through his chest in both.
+
+## CQC 3.42: the other player shoulders his rifle (NMOUNT, ?netmount=off; two-device / headset check needed)
+- Aimed, his copy's rifle is mounted from the shoulder, not hung under his eye: netMountGrip puts the butt plate (netGunBack depth, D.buttY = the butt's middle height) in his right shoulder pocket (shoulder joint, 6 cm in toward the chest, 5 cm forward), the bore on the line from there to where he looks. Head: cheek weld down and over the stock (head pitch -0.26 / roll -0.22, neck -0.1 / -0.12 x aim; was -0.14 / -0.12). e.aim eases it (~0.3 s): the gun rises from the ready into the shoulder. Pistols keep the extended hold. Only his copy.

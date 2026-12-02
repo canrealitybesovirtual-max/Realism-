@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.41</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.42</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.41</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.42</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -41245,8 +41245,27 @@ function netGunBack(e) {
       const M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), st = Math.max(1, Math.floor(P.count / 400));
       for (let i = 0; i < P.count; i += st) { v.fromBufferAttribute(P, i).applyMatrix4(M); if (v.z > b && Math.abs(v.x) < 0.1) b = v.z; } });
     D.back = Math.min(0.5, b);
+    let ys = 0, yn = 0;                                             // 3.42: the butt plate's middle height (the stock line), for the shoulder mount
+    r.traverse((o) => { if (!o.isMesh || !o.visible || !o.geometry || (D.ngr && Object.values(D.ngr).includes(o))) return; const P = o.geometry.attributes.position; if (!P) return;
+      const M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), st = Math.max(1, Math.floor(P.count / 400));
+      for (let i = 0; i < P.count; i += st) { v.fromBufferAttribute(P, i).applyMatrix4(M); if (v.z > b - 0.04 && Math.abs(v.x) < 0.1) { ys += v.y; yn++; } } });
+    D.buttY = yn ? ys / yn : 0;
   }
   return D.back;
+}
+/* 3.42 NMOUNT (?netmount=off): the other player's rifle mounted like a shooter does it: the butt plate (netGunBack, D.buttY)
+ * in his right shoulder pocket (shoulder joint, in toward the chest, a little forward), the bore on the line from there to
+ * where he looks; his head welds down and over onto the stock (above). e.aim eases it in ~0.3 s, so the gun rises from the
+ * ready into the shoulder. Pistols keep the extended two-hand hold. Only his copy; his own view is untouched. */
+const NMOUNT = { on: !/[?&]netmount=off\b/.test(QS), p: new THREE.Vector3(), d: new THREE.Vector3(), u: new THREE.Vector3(), r: new THREE.Vector3(), m: new THREE.Matrix4(), q: new THREE.Quaternion() };
+function netMountGrip(e, tgt, out) {
+  const N = NMOUNT, B = e.B, D = e.gun.disp;
+  B.upperArmR.updateWorldMatrix(true, false); N.p.setFromMatrixPosition(B.upperArmR.matrixWorld);
+  B.chest.worldToLocal(N.p); N.p.x -= 0.06; N.p.y -= 0.015; N.p.z -= 0.05; B.chest.localToWorld(N.p);   // the pocket: in from the joint, forward
+  N.d.subVectors(tgt, N.p).normalize();
+  N.m.lookAt(N.p, tgt, _up); N.q.setFromRotationMatrix(N.m);       // the gun's frame as the aimed lookAt below builds it (-z to the target)
+  N.u.set(0, 1, 0).applyQuaternion(N.q);
+  return out.copy(N.p).addScaledVector(N.d, netGunBack(e)).addScaledVector(N.u, -(D.buttY || 0));
 }
 function ngripPre(e) {
   e.ngrOn = e.ngrOn || [false, false]; e.ngrOn[0] = e.ngrOn[1] = false;
@@ -41451,7 +41470,10 @@ function enemyPose(e, dt, now) {
   const hy = clamp(Math.atan2(-_ev.d.x, -_ev.d.z) + (tb ? tb.sx : 0), -1.0, 1.0), hp = clamp(Math.asin(clamp(_ev.d.y, -1, 1)) + (tb ? tb.sy : 0), -0.7, 0.7);   // TB: saccades
   B.neck.rotation.set(hp * 0.4, hy * 0.4, 0, 'YXZ');
   const weld = e.gun.def.cls === 'pistol' ? 0 : e.aim;           // step 66: cheek down onto the stock, head tipped to the gun
-  B.head.rotation.set(hp * 0.6 - 0.14 * weld, hy * 0.6, -0.12 * weld, 'YXZ');
+  if (NMOUNT.on && e.net && weld > 0.001) {                       // 3.42 NMOUNT: the other player's head comes down and over onto the stock (cheek weld), the neck leans in
+    B.neck.rotation.set(hp * 0.4 - 0.1 * weld, hy * 0.4, -0.12 * weld, 'YXZ');
+    B.head.rotation.set(hp * 0.6 - 0.26 * weld, hy * 0.6, -0.22 * weld, 'YXZ');
+  } else B.head.rotation.set(hp * 0.6 - 0.14 * weld, hy * 0.6, -0.12 * weld, 'YXZ');
 
   // --- legs: feet planted on the floor, IK hips -> ankles ---
   _yawQ.setFromAxisAngle(_up, e.yaw + rYaw(e.room));   // step 83: world yaw (the feet are placed in the world)
@@ -41493,7 +41515,7 @@ function enemyPose(e, dt, now) {
   if (aimW > 0.001) {                                             // step 66: aimed from the eye (sights under it, stock in the shoulder)
     if (hasT) _ag.tgt.set(rWX(e.room, _ev.c.x), _ev.c.y, rWZ(e.room, _ev.c.z));
     else enemyEyeW(e, _ag.tgt).addScaledVector(_fw, 5);
-    _egp.lerp(enemyAimGrip(e, _ag.tgt, _ag.out), aimW);
+    _egp.lerp(NMOUNT.on && e.net && e.gun.disp && e.gun.def.cls !== 'pistol' && netGunBack(e) > 0.12 ? netMountGrip(e, _ag.tgt, _ag.out) : enemyAimGrip(e, _ag.tgt, _ag.out), aimW);   // 3.42 NMOUNT: his butt in the shoulder pocket
   }
   if (hasT) e.aimPoint.set(rWX(e.room, _ev.c.x), _ev.c.y, rWZ(e.room, _ev.c.z));
   else e.aimPoint.copy(_egp).addScaledVector(_fw, 5);
