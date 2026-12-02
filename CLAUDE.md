@@ -3768,3 +3768,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC 3.44: the other player's low ready from the shoulder
 - Screenshot check of 3.43: at the hip (not aiming) the AKM / M4 / AWM stocks were still inside his chest (3.41's grip push was not enough for the plate carrier). netReadyMount: a computer / pad player's rifle (not VR, not pistols) is always mounted by netMountGrip: the tactical low ready = butt in the shoulder pocket, muzzle 0.55 rad under his look; aiming lifts it to the target (aimW), the sprint carry blends it out (spk). Replaces NETHIP's chest-height carry for rifles.
+
+## CQC 3.45: the other player shifts between holds (NRDY variety, ?readyvary=off; two-device / headset check needed)
+- nrdyVary(e) inside netReadyMount: his rifle ready is one of NRDY_POSES (all from the shoulder mount: the stock never enters him): low (0.55 rad down), compressed (0.25 down), low left (down and across, canted a little), high (muzzle up), canted, a gun check (rolled 0.95 to look at the gun's side). Standing: a new one every 3-8 s (gun check shorter), moving: only low / compressed, every 2-5 s. Eased by a critically damped spring (~0.7 s, sub-stepped), plus a slow breathing sway; aiming fades it all out. Pistols unchanged.
