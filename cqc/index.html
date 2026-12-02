@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.37</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.38</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.37</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.38</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -33634,6 +33634,35 @@ function vmLoad(key) {
 }
 const _vmM = new THREE.Matrix4(), _vmM2 = new THREE.Matrix4(), _vmP = new THREE.Vector3(), _vmQ = new THREE.Quaternion(), _vmS = new THREE.Vector3(), _vmC = new THREE.Matrix4().makeRotationY(Math.PI), _vmE = new THREE.Euler();
 // Rig space to camera space: the rig's eye (its camera bone, or a fixed eye for the long takes) on the camera, its +z ahead.
+/* 3.38 GUN WEIGHT (?gunweight=off; computer arms view only, the headset never): the gun lags your body's acceleration
+ * (it trails a start, swings on a stop, slides out on a strafe), dips when you land a jump, and on a sprint it drops into
+ * a lowered, canted carry. Springs on top of the existing look sway and bob; all of it fades out while you aim. */
+const GW0 = { px: 0, py: 0, pz: 0, rp: 0, ry: 0, rr: 0 };
+const GW = { on: !/[?&]gunweight=off\b/.test(QS), px: 0, py: 0, pz: 0, rp: 0, ry: 0, rr: 0, vx: 0, vz: 0, ax: 0, az: 0, ox: 0, oz: 0, wx: 0, wz: 0, dip: 0, wd: 0, land: -9, sp: 0, has: false, lx: 0, lz: 0 };
+function gwTick(dt, g) {
+  if (!(dt > 0)) return;
+  const h0 = Math.min(dt, 0.1);
+  let vx = 0, vz = 0;
+  if (GW.has) { vx = (rig.position.x - GW.lx) / dt; vz = (rig.position.z - GW.lz) / dt; if (vx * vx + vz * vz > 64) { vx = GW.vx; vz = GW.vz; } }
+  GW.lx = rig.position.x; GW.lz = rig.position.z; GW.has = true;
+  const kv = 1 - Math.exp(-h0 * 16); vx = GW.vx + (vx - GW.vx) * kv; vz = GW.vz + (vz - GW.vz) * kv;
+  const ka = 1 - Math.exp(-h0 * 10);
+  GW.ax += (clamp((vx - GW.vx) / h0, -14, 14) - GW.ax) * ka; GW.az += (clamp((vz - GW.vz) / h0, -14, 14) - GW.az) * ka;
+  GW.vx = vx; GW.vz = vz;
+  const sy = Math.sin(look.yaw), cy = Math.cos(look.yaw), aF = -GW.ax * sy - GW.az * cy, aR = GW.ax * cy - GW.az * sy;   // camera forward (-sin, -cos), right (cos, -sin)
+  const tx = clamp(-aR * 0.0011, -0.012, 0.012), tz = clamp(aF * 0.0013, -0.014, 0.014);   // trails the push: back on a start (+z), forward on a stop
+  const k = 90, c = 2 * Math.sqrt(k) * 0.45, n = Math.ceil(h0 / 0.008), hh = h0 / n;
+  if (JUMP.landAt > GW.land) { GW.land = JUMP.landAt; GW.wd -= 0.11; }   // landing: a downward kick
+  for (let i = 0; i < n; i++) {
+    GW.wx += (k * (tx - GW.ox) - c * GW.wx) * hh; GW.wz += (k * (tz - GW.oz) - c * GW.wz) * hh; GW.ox += GW.wx * hh; GW.oz += GW.wz * hh;
+    GW.wd += (-120 * GW.dip - 2 * Math.sqrt(120) * 0.5 * GW.wd) * hh; GW.dip += GW.wd * hh;
+  }
+  const spd = Math.hypot(vx, vz), sprint = spd > (CONFIG.player.walkSpeed || 1.4) * 1.45 && keys.has('ShiftLeft') ? 1 : 0;
+  GW.sp += (sprint - GW.sp) * (1 - Math.exp(-h0 * (sprint > GW.sp ? 5 : 8)));
+  const ads = g ? clamp(Math.max(g.ads || 0, deskInput.ads ? 1 : 0)) : 0, free = 1 - ads, sp = smoothstep(0, 1, GW.sp) * free;
+  GW.px = GW.ox * free + 0.018 * sp; GW.py = GW.dip * free - 0.045 * sp; GW.pz = GW.oz * free + 0.02 * sp;
+  GW.rp = -0.17 * sp + GW.dip * 0.6 * free; GW.ry = 0.12 * sp + GW.ox * 1.5 * free; GW.rr = 0.3 * sp - GW.ox * 2.2 * free;
+}
 function vmPlace(V, dt) {
   V.base.matrix.identity(); V.base.updateMatrixWorld(true);
   if (V.head) {
@@ -33643,7 +33672,8 @@ function vmPlace(V, dt) {
   } else _vmM.makeScale(0.01, 0.01, 0.01).multiply(_vmM2.makeTranslation(-V.R.eye[0], -V.R.eye[1], -V.R.eye[2]));
   // a little weight: the gun trails your turns and bobs with your steps (the long takes have no walk clip)
   const s = VM.sway, b = V.acts.walk ? 0 : VM.bob, w = clamp(VM.speed / 3, 0, 1);
-  _vmM2.makeRotationFromEuler(_vmE.set(s.y, s.x, 0)).setPosition(Math.sin(b) * 0.006 * w, -Math.abs(Math.cos(b)) * 0.008 * w + (VM.drawT > 0 ? -0.25 * VM.drawT * VM.drawT : 0), 0);
+  const W = GW.on ? GW : GW0;                                   // 3.38 GUN WEIGHT: lag, landing dip, sprint carry (none while aiming)
+  _vmM2.makeRotationFromEuler(_vmE.set(s.y + W.rp, s.x + W.ry, W.rr)).setPosition(Math.sin(b) * 0.006 * w + W.px, -Math.abs(Math.cos(b)) * 0.008 * w + (VM.drawT > 0 ? -0.25 * VM.drawT * VM.drawT : 0) + W.py, W.pz);
   V.base.matrix.copy(_vmM2).multiply(_vmC).multiply(_vmM);
   V.base.updateMatrixWorld(true);
 }
@@ -33709,6 +33739,7 @@ function vmTick(dt) {
   const dy = Math.atan2(Math.sin(look.yaw - VM.lastLook.yaw), Math.cos(look.yaw - VM.lastLook.yaw)), dp = look.pitch - VM.lastLook.pitch; VM.lastLook.yaw = look.yaw; VM.lastLook.pitch = look.pitch;
   VM.sway.x += (clamp(-dy * 0.9, -0.06, 0.06) - VM.sway.x) * Math.min(1, dt * 5);
   VM.sway.y += (clamp(-dp * 0.9, -0.05, 0.05) - VM.sway.y) * Math.min(1, dt * 5);
+  if (GW.on) gwTick(dt, g);                                     // 3.38 GUN WEIGHT
   if (!g) { if (VM.gun) { vmHideGun(VM.gun, false); VM.gun = null; } VM.vis = false; return; }
   vmSetup();
   const key = vmKey(g);
@@ -40095,6 +40126,34 @@ function edpTick(now, force) {
     } catch (e) { console.warn('[drop pool]', t, e); EDP.next = (force ? performance.now() / 1000 : now) + 20; }
     return;   // one a call
   }
+  if (!force && edpPrefit()) { EDP.builtAt = TICK_AT; EDP.next = now + 0.8; }   // 3.38: then each living man's own drop gun
+}
+// 3.38 PREFIT (?prefit=off): on low memory the pool keeps plain guns and a man's random parts went on in the frame he died
+// (the first fit of a type also builds its part templates: 100-350 ms). Now, while it is quiet, each living man in your room
+// or the next gets his own drop gun fitted ahead (one a call); his death takes it. Freed with him if he never dies.
+const PREFIT = { on: !/[?&]prefit=off\b/.test(QS), made: 0, used: 0 };
+function edpPreFree(e) { const d = e.dropPre; e.dropPre = null; if (d && d.p) { try { removeProp(d.p); } catch (er) { /* gone */ } } }
+function edpPrefit() {
+  if (!PREFIT.on || !EDP.on || !EBUILD.on) return false;
+  const cur = stream.current; if (!cur) return false;
+  for (const e of ENEMY.list) {
+    if (e.dead || e.downed || e.unarmed || e.puppet || e.net || e.mine3p || e.dropPre !== undefined || !e.spec || !e.room) continue;
+    if (e.room !== cur && !(e.room.active && Math.abs(e.room.slot - cur.slot) <= 1)) continue;
+    const t = enemyDropType(e); if (!t) { e.dropPre = null; continue; }
+    if (!EDP.bare) {                                                   // full builds in the pool: reserve one for him (a room's third man of a type built his in the kill frame)
+      if (e.spec.db) { e.dropPre = null; continue; }
+      const pre = edpTake(t); if (!pre) return false;
+      e.spec.db = pre.B; e.dropPre = { p: pre.p, t, B: pre.B }; PREFIT.made++;
+      return true;
+    }
+    const B = e.spec.db || (e.spec.db = ebPickBuild(t));
+    if (!B || (!B.ids.length && !B.muz)) { e.dropPre = null; continue; }   // no parts: the plain pool gun is already right
+    const pre = edpTake(t); if (!pre) return false;                    // the pool refills first
+    try { if (pre.bare) edpFit(t, B, pre.p.item); e.dropPre = { p: pre.p, t, B }; PREFIT.made++; }
+    catch (er) { console.warn('[prefit]', t, er); e.dropPre = null; }
+    return true;                                                       // one a call
+  }
+  return false;
 }
 function edpTake(t) { const a = EDP.pool.get(t); if (!a || !a.length) return null; EDP.used++; return a.pop(); }
 // A plain pooled gun takes his parts: createGun's build step (the per-gun syncs) with the store swapped to his build.
@@ -40495,6 +40554,7 @@ function enemySpawnSpot(room, taken = []) {
   return { x: clamp((occ.length % 4 - 1.5) * 0.9, -room.w / 2 + 0.6, room.w / 2 - 0.6), z: range ? farZ - 2 : -room.d / 4, yaw: 0 };
 }
 function removeEnemy(e) {
+  if (e.dropPre) edpPreFree(e);                                   // 3.38 PREFIT: a fitted drop gun he never dropped
   if (e.enade && e.puppet) enadeEnd(e);                           // multiplayer: a copy's grenade in hand goes with it
   if (e.rag) for (const r of e.rag) { ragByCollider.delete(r.col.handle); world.removeRigidBody(r.body); }
   e.rag = null; e.dying = null; e.wounds = null; e.bleedT = undefined; e.downed = null;   // step 19 (step 91)
@@ -41275,7 +41335,8 @@ function enemyPose(e, dt, now) {
   const B = e.B;
   // --- smoothed pose parameters ---
   const k = 1 - Math.exp(-dt * 7);
-  e.crouch += (clamp(e.crouchT + e.stumble) - e.crouch) * k;
+  e.crouch += (clamp(e.crouchT + e.stumble) - e.crouch) * (MOM.on && (e.net || e.puppet) ? 1 - Math.exp(-dt * 4.2) : k);   // 3.38: the other player / host's men copies crouch and stand more smoothly (packets step it)
+  if (MOM.on && e.net) { const spT = !e.netH && e.aim < 0.3 && e.speed > 2.0 ? 1 : 0; e.spk = (e.spk || 0) + (spT - (e.spk || 0)) * (1 - Math.exp(-dt * (spT ? 4 : 7))); }   // 3.38: his sprint carry
   e.aim += (e.aimT * (e.reloadT > 0 ? 0 : 1) - e.aim) * (1 - Math.exp(-dt * 9));
   e.stumble = Math.max(0, e.stumble - dt * 0.8);
   // hit flinch: a damped spring on the spine
@@ -41308,7 +41369,8 @@ function enemyPose(e, dt, now) {
   // lean toward the side he steps out to (room x, turned into his own right/left)
   const lpv = e.cover && e.cover.source && e.cover.source.aptPv, leanSide = e.cover && e.cover.peek ? (lpv ? Math.sign(lpv[0] * Math.cos(e.yaw) - lpv[1] * Math.sin(e.yaw)) : e.cover.peek * Math.sign(Math.cos(e.yaw) || 1)) * Math.abs(e.peek) : 0;   // apartment cover: lean toward its step-out side
   const lean2 = leanSide + (tb ? tb.lean * (Math.sign(Math.cos(e.yaw)) || 1) : 0);   // TB: slicing the pie, the gun leans out first
-  B.spine.rotation.set(-0.42 * cr - gait * 0.06 - 0.1 * creep + f.p, e.twist * 0.5 + f.y, -lean2 * 0.18 + f.r, 'YXZ');
+  const mo = MOM.on && !e.dead ? momEnemy(e, dt) : null;           // 3.38 MOMENTUM: leans into starts / turns, rocks back on stops
+  B.spine.rotation.set(-0.42 * cr - gait * 0.06 - 0.1 * creep + f.p + (mo ? mo.p : 0) - (e.spk ? 0.13 * smoothstep(0, 1, e.spk) : 0), e.twist * 0.5 + f.y, -lean2 * 0.18 + f.r + (mo ? mo.r : 0), 'YXZ');
   // aim pitch: what he's looking at, relative to the chest
   threatLocal(e, _ev.c);
   const hasT = (e.engaged && (e.los || e.hasKnown)) || !!e.watch;   // step 11: or a noise / a corner he is watching
@@ -41366,6 +41428,8 @@ function enemyPose(e, dt, now) {
   // shouldered: palm in front of the right chest; low ready: lower and angled down
   const rdy = tb ? tb.ready : 0, gc = tb ? tb.gc : 0;          // TB: low ready -> high (compressed) ready as the threat gets close; gun check
   _egp.set(0.07 - 0.03 * gc, 0.02 + 0.07 * rdy + 0.1 * gc, -0.25 - 0.04 * rdy - 0.05 * gc);   // low ready: in front of the right chest
+  const spk = e.spk ? smoothstep(0, 1, e.spk) : 0;              // 3.38 SPRINT: carried low across the body, pumping with the stride
+  if (spk > 0.001) { _egp.x += (0.03 - 0.04 * Math.sin(e.phase)) * spk; _egp.y += (-0.09 + 0.035 * Math.cos(e.phase * 2)) * spk; _egp.z += 0.04 * spk; }
   B.chest.localToWorld(_egp);
   if (tb && hasT) {                                              // TB: the muzzle follows the eyes with a lag (skill)
     if (!tb.gaInit) { tb.ga.copy(_ev.c); tb.gaInit = true; } else tb.ga.lerp(_ev.c, 1 - Math.exp(-dt * mix(6, 12, e.skill || 0.4) * (e.visible ? 1.2 : 0.8)));
@@ -41391,7 +41455,7 @@ function enemyPose(e, dt, now) {
   // low ready: chest yaw, muzzle down 0.7 rad
   // (step 66: from the chest's heading only, so leaning into a crouch doesn't point the muzzle at his feet)
   _ev.d.set(0, 0, -1).applyQuaternion(_ecq);
-  _ev.q.setFromAxisAngle(_up, Math.atan2(-_ev.d.x, -_ev.d.z)).multiply(_ev.q2.setFromEuler(_ev.e.set(-mix(0.72, 0.32, rdy) + 0.55 * gc - 0.4 * (e.reloadT > 0 ? 1 : 0), mix(0.35, 0.14, rdy) + 0.5 * gc, 0.9 * gc)));
+  _ev.q.setFromAxisAngle(_up, Math.atan2(-_ev.d.x, -_ev.d.z)).multiply(_ev.q2.setFromEuler(_ev.e.set(-mix(0.72, 0.32, rdy) + 0.55 * gc - 0.4 * (e.reloadT > 0 ? 1 : 0) - 0.22 * spk, mix(0.35, 0.14, rdy) + 0.5 * gc + (0.35 + 0.12 * Math.sin(e.phase)) * spk, 0.9 * gc + 0.25 * spk)));
   _ev.q.slerp(_egq, aimW);
   // recoil: muzzle climbs and the gun comes back into the shoulder
   _ev.q.multiply(_ev.q2.setFromAxisAngle(_ev.x.set(1, 0, 0), e.recoil * 0.12));
@@ -42453,7 +42517,10 @@ function enemyDropGun(e, dir) {
   try {
     DROP.list = DROP.list.filter((q) => q.inWorld && !q.removing);
     while (DROP.list.length >= DROP.max) { const i = DROP.list.findIndex((q) => !q.holders.length && !q.item.primary); if (i < 0) break; netTakeTx(DROP.list[i]); removeProp(DROP.list[i]); DROP.list.splice(i, 1); }
-    const pre = EDP.on && EBUILD.on && e.spec && !e.spec.db ? edpTake(t) : null;   // update 2.66: built ahead in a quiet moment
+    const dp = e.dropPre && e.dropPre.t === t ? e.dropPre : null;   // 3.38: his own gun, fitted in a quiet moment while he lived (low memory)
+    if (e.dropPre && !dp) edpPreFree(e);
+    e.dropPre = null;
+    const pre = dp ? { p: dp.p, B: dp.B, bare: false } : EDP.on && EBUILD.on && e.spec && !e.spec.db ? edpTake(t) : null;   // update 2.66: built ahead in a quiet moment
     EDP.killT = wnow();
     if (pre && pre.B) e.spec.db = pre.B;
     const B = EBUILD.on && e.spec ? (e.spec.db || (e.spec.db = ebPickBuild(t))) : null;
@@ -58599,6 +58666,46 @@ function bodyLocoSpeed(eye, dt) {
 }
 
 // Before the weapons: head -> neck -> torso -> pelvis -> legs and feet; holster / pouch sockets.
+/* 3.38 MOMENTUM (?momentum=off): weight in starts, stops and turns. The neck's horizontal acceleration (smoothed) pushes the
+ * hips the other way through a slightly underdamped spring: speeding up the chest leans in, stopping it rocks back past
+ * upright and settles, a running turn or strafe banks the body into the turn (centripetal acceleration). Your body (the
+ * camera never moves) and every man / the other player's soldier (spine pitch and roll from his own velocity). */
+const MOM = { on: !/[?&]momentum=off\b/.test(QS), k: 0.0075, max: 0.075, vr: 0.55, spK: 70, spZ: 0.55, eK: 0.028, eMax: 0.16 };
+function momBody(P, C7, dt, s, vr) {
+  const M = BODY.mom || (BODY.mom = { lx: 0, lz: 0, has: false, vx: 0, vz: 0, ax: 0, az: 0, ox: 0, oz: 0, wx: 0, wz: 0 });
+  if (!(dt > 0) || !BODY.init) { M.has = false; M.ox = M.oz = M.wx = M.wz = M.ax = M.az = 0; return; }
+  if (M.has) {
+    let vx = (C7.x - M.lx) / dt, vz = (C7.z - M.lz) / dt;
+    if (vx * vx + vz * vz > 64) { vx = M.vx; vz = M.vz; M.ox = M.oz = M.wx = M.wz = 0; }   // a teleport / recentre: no fling
+    const kv = 1 - Math.exp(-dt * 18), nvx = M.vx + (vx - M.vx) * kv, nvz = M.vz + (vz - M.vz) * kv;
+    const ka = 1 - Math.exp(-dt * 9);
+    M.ax += (bclamp((nvx - M.vx) / dt, -14, 14) - M.ax) * ka; M.az += (bclamp((nvz - M.vz) / dt, -14, 14) - M.az) * ka;
+    M.vx = nvx; M.vz = nvz;
+  }
+  M.lx = C7.x; M.lz = C7.z; M.has = true;
+  const K = MOM.k * s * (vr ? MOM.vr : 1), mx = MOM.max * s;
+  let tx = -M.ax * K, tz = -M.az * K; const tl = Math.hypot(tx, tz); if (tl > mx) { tx *= mx / tl; tz *= mx / tl; }
+  const k = MOM.spK, c = 2 * Math.sqrt(k) * MOM.spZ, n = Math.min(8, Math.ceil(dt / 0.008)), h = Math.min(dt, 0.1) / n;
+  for (let i = 0; i < n; i++) { M.wx += (k * (tx - M.ox) - c * M.wx) * h; M.wz += (k * (tz - M.oz) - c * M.wz) * h; M.ox += M.wx * h; M.oz += M.wz * h; }
+  P.x += M.ox; P.z += M.oz;
+}
+// A man's version: pitch / roll for his spine from his own velocity (room-local), springs per man. Returns e.mom.
+function momEnemy(e, dt) {
+  const M = e.mom || (e.mom = { lx: e.pos.x, lz: e.pos.y, vx: 0, vz: 0, ax: 0, az: 0, p: 0, r: 0, wp: 0, wr: 0 });
+  if (!(dt > 0)) return M;
+  const h0 = Math.min(dt, 0.25);                                     // from his position (copies and the other player's soldier have no AI velocity)
+  let vx = (e.pos.x - M.lx) / dt, vz = (e.pos.y - M.lz) / dt; M.lx = e.pos.x; M.lz = e.pos.y;
+  if (vx * vx + vz * vz > 64) { vx = M.vx; vz = M.vz; }             // a warp (room change, respawn)
+  const kv = 1 - Math.exp(-h0 * 14); vx = M.vx + (vx - M.vx) * kv; vz = M.vz + (vz - M.vz) * kv;
+  const ka = 1 - Math.exp(-h0 * 8);
+  M.ax += (clamp((vx - M.vx) / h0, -12, 12) - M.ax) * ka; M.az += (clamp((vz - M.vz) / h0, -12, 12) - M.az) * ka;
+  M.vx = vx; M.vz = vz;
+  const sy = Math.sin(e.yaw), cy = Math.cos(e.yaw), aF = -M.ax * sy - M.az * cy, aR = M.ax * cy - M.az * sy;   // his forward (-sin, -cos), right (cos, -sin)
+  const tp = clamp(-aF * MOM.eK, -MOM.eMax, MOM.eMax), tr = clamp(-aR * MOM.eK * 0.8, -MOM.eMax, MOM.eMax);   // forward: lean in (spine x < 0); right: lean right (z < 0)
+  const k = MOM.spK * 0.8, c = 2 * Math.sqrt(k) * MOM.spZ, n = Math.min(30, Math.ceil(h0 / 0.008)), h = h0 / n;
+  for (let i = 0; i < n; i++) { M.wp += (k * (tp - M.p) - c * M.wp) * h; M.wr += (k * (tr - M.r) - c * M.wr) * h; M.p += M.wp * h; M.r += M.wr * h; }
+  return M;
+}
 function bodyPre(dt) {
   if (!BODY.ready) return;
   if (!SBODY.state) sbodyTick();                                  // SOLDIER BODY: his clothes, the first frame his model is in
@@ -58673,6 +58780,7 @@ function bodyPre(dt) {
   const Lt = 0.585 * s;
   _bdq.b.setFromAxisAngle(BUP, yaw);
   const P = _bx[3].set(0, -Lt * Math.cos(lean), Lt * Math.sin(lean) - 0.03 * s).applyQuaternion(_bdq.b).add(C7);
+  if (MOM.on) momBody(P, C7, dt, s, vr);                       // 3.38: hips lag the neck's acceleration (lean into starts and turns, rock back on stops)
   // Walking speed from the pelvis.
   if (BODY.hasLast && dt > 0) {
     const v = _bx[4].subVectors(P, BODY.lastP).divideScalar(dt); v.y = 0;
@@ -63875,7 +63983,7 @@ if (/[?&]dev\b/.test(QS)) window.__cqcDev = { TPRE, titlePreload, PCW, AOF, AOG,
     writeBones(h); h.root.matrix.compose(P, Q, one); h.root.matrixWorldNeedsUpdate = true; h.root.visible = true; h.root.updateMatrixWorld(true);
     return !!h.gcLim;
   } };
-if (window.__cqcDev) Object.assign(window.__cqcDev, { SBL, sbAt, sbFlat, sbPool, sbSpill, fxFloorY, updateBloodPools, stairFloor });   // STAIR BLOOD
+if (window.__cqcDev) Object.assign(window.__cqcDev, { PREFIT, EDP, SBL, sbAt, sbFlat, sbPool, sbSpill, fxFloorY, updateBloodPools, stairFloor });   // STAIR BLOOD
 if (window.__cqcDev) Object.assign(window.__cqcDev, { SAFEQ, SPB, GL });   // 2.87 checks
 if (window.__cqcDev) Object.assign(window.__cqcDev, { layoutCheck, layoutIssues, layoutHashOf, roomIdOf, moodApply, MOOD, streamOf: () => stream, normalParams, BAY, BAYD, bayEnv, BAYT, bayTargetAt, bayScore, BAYC, bayButton, bayDeskPress, bayBrassSweep, BAL, balDrift, DRIFT, BRASS, roomMem });   // 3.07 range bay
 if (window.__cqcDev) Object.assign(window.__cqcDev, { bodyPre, bodyArms, BODY, SBODY, sbodyBuild, WEAR, wearApply, rigTick, comfort, VIEW_FIT, viewFitStep, fovFor, TERM, termDraw, updateDeskGunInput });   // body position / field of view checks
