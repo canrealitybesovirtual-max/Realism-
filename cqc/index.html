@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.30</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.31</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.30</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.31</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8809,6 +8809,7 @@ function layVarOf(i, type) {
   return W[0][0];
 }
 // 3.30 step 8 PSHAPE: shapes of a room's first partition (buildCandidate).
+const ALCOVE = { on: !/[?&]alcove=off\b/.test(QS), types: { storage: 0.3, records: 0.3, mechanical: 0.25, lockers: 0.25, office: 0.2 } };   // 3.31: share of rooms with a back-corner nook
 const PSHAPE = { on: !/[?&]pshape=off\b/.test(QS), types: { storage: 0.3, records: 0.25, mechanical: 0.3, lockers: 0.2, hall: 0.3 }, w: [['split', 0.4], ['zig', 0.35], ['bay', 0.25]] };   // share of rooms by type, then the shape
 function doorPatRaw(i, k = 0) {
   const R = mulberry32((roomSeed(i) ^ 0xD0025A ^ k) >>> 0); let r = R();
@@ -9603,6 +9604,28 @@ function buildCandidate(p, R, T) {
     return { sp: { x: (x0 + x1) / 2, z, len, h: pony ? CONFIG.cover.ponyH : H - 0.002, pony, free: sideW < 0 ? 1 : -1, shape }, box: { x0, x1, z0: z - 0.07, z1: z + 0.07 }, span: { wall: pwall, u0: u - 0.1, u1: u + 0.1, kind: 'partition' } };
   };
   const partPut = (pcs) => { for (const q of pcs) { L.partitions.push(q.sp); boxes.push(q.box); spans.push(q.span); } };
+  // 3.31 step 9 ALCOVE: a nook in a back corner: a full-height wall from the side wall 1.3-1.7 m off the back wall,
+  // open on its free side (a closet-like pocket: a hiding spot, a corner to clear). The side away from the exit door;
+  // a cabinet or crate stack against its back wall when it is empty. Own RNG, before the shapes.
+  if (ALCOVE.on && ALCOVE.types[p.plan.type] && mulberry32((p.seed ^ 0xA1C0E5) >>> 0)() < ALCOVE.types[p.plan.type]) {
+    const AR = mulberry32((p.seed ^ 0xA1C0E6) >>> 0), ar = (a, b) => a + (b - a) * AR();
+    const sd = -(Math.sign(p.exitX) || (AR() < 0.5 ? -1 : 1));
+    for (let t = 0; t < 10; t++) {
+      const dep = Math.round(ar(1.3, 1.7) * 100) / 100, len = Math.round(ar(1.5, Math.max(1.6, Math.min(2.3, w * 0.36))) * 10) / 10, z = Math.round((-d / 2 + dep) * 100) / 100;
+      const nx0 = sd < 0 ? -w / 2 : w / 2 - len, nx1 = nx0 + len;
+      if (p.exitX + 0.5 + 0.8 > nx0 && p.exitX - 0.5 - 0.8 < nx1) continue;           // the exit door stays out of the nook
+      const q = partPiece(sd, len, z, false, true);
+      if (!q) continue;
+      q.sp.shape = 'alcove'; partPut([q]);
+      const inside = (b) => b.x1 > nx0 + 0.05 && b.x0 < nx1 - 0.05 && b.z1 > -d / 2 + 0.05 && b.z0 < z - 0.1;
+      if (!boxes.some((b) => b !== q.box && inside(b))) {
+        const C = FURN.cabinet, cx = sd * (w / 2 - 0.35 - C.hz - ar(0, Math.max(0, len - 1.4))), cz = -d / 2 + C.hx + 0.02;
+        if (AR() < 0.6) { L.furniture.push({ type: 'cabinet', x: cx, z: cz, ry: -Math.PI / 2 }); boxes.push({ x0: cx - C.hz, x1: cx + C.hz, z0: cz - C.hx, z1: cz + C.hx }); }
+        else { const sx = sd * (w / 2 - 0.55), sz = -d / 2 + 0.45; L.furniture.push({ type: 'crateA', x: sx, z: sz, ry: ar(-0.1, 0.1), top: 1.05 }); boxes.push({ x0: sx - 0.45, x1: sx + 0.45, z0: sz - 0.35, z1: sz + 0.35 }); }
+      }
+      break;
+    }
+  }
   let shapeDone = shape === 'single';
   for (let tries = 0; tries < 24 && !shapeDone; tries++) {
     const pony = shape !== 'split' || PR() < 0.5;                   // half walls (cover, no tall walls standing in the room); a split may be a full wall with an opening
@@ -15606,7 +15629,7 @@ const NET_WHY = {
 // C3a VERSION: both sides must run the same protocol (bump NET_PROTO on any change to the messages or the room generator).
 // The joiner sends it in its connection metadata and 'hi', the host in 'hi' and the lobby's 'info'; a different or missing
 // one ends the link on both sides with this message, and that code is never dialled again (NET.verBad) on this page.
-const NET_PROTO = 17;                                               // 3.06: gun build keys are strings, the versus seed is small
+const NET_PROTO = 18;                                               // 3.06: gun build keys are strings, the versus seed is small
 const NET_BUILD = (() => { try { const m = /(\d+\.\d+)/.exec((document.getElementById('verTag') || {}).textContent || ''); return m ? m[1] : '?'; } catch (e) { return '?'; } })();
 NET_WHY.version = () => `the other player runs a different version (${NET_BUILD} vs ${NET.verOther || 'an older one'}): both reload the page`;
 NET.verBad = new Set(); NET.verOther = ''; NET.hiOk = false; NET.verSaidAt = -1e9;
