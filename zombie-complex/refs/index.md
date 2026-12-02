@@ -65,3 +65,10 @@ Reference only (kept out of the repo). What they show:
 - **Blast doors**: pair of black steel leaves ~0.3 m thick, bolt rows on the hinge edges, lever handles, CAUTION plates, yellow/black stripes at the foot; grey steel frame; inner grey steel doors with push bars; stair hall behind is white with a light floor.
 - **Decontamination door**: thick white-painted steel leaf on a heavy grey frame, CAUTION "do not push door while in operation", letter-slot vents top and bottom, rusted edges.
 - **Vault vestibule**: dark blue-grey bank vault door (bolt row on the edge, plaque, handle box), cream walls, black rubber cove base, light speckled vinyl tile floor, black runner mats, white egg-crate fluorescent troffer, three alarm bells, intercom, CCTV camera, conduits on the ceiling.
+
+## Matterport dollhouse views from the owner (2026-12-02)
+The tour has 5 floors: 400, 300, 200, 100 and "Floor 1" (the machine room's lower storey).
+- **400**: a ring of rooms round a square middle that was never scanned. The blast tunnel joins one corner of the ring, runs straight off at an angle to the surface portal building beside the helipad, and passes the outside of the ring before it deflects. Corridors have light vinyl floors with blue floor arrows and cream walls with a black base. A classroom has a chalkboard, a pale-blue column and pale chairs. The medical rooms have light blue-grey floors and long counters.
+- **300**: a dense block of offices with straight corridors, white/cream walls and small red columns or pipes at the corridor sides.
+- **200**: the cafeteria sits under 300. It has a teal/blue checkerboard tile floor and a grid of square columns, and its ceiling is visibly lower than the open machine room's.
+- **100**: a long concrete corridor runs out to the Bank of Canada vault, a big separate concrete box, which confirms the vault sits outside the main square. The stair hall is blue-painted with a light floor. The machine room is two storeys tall, with orange steel stairs, red pipes, light green diesel engines and yellow/black edges. Below it are the dorm-like rooms with lockers.
