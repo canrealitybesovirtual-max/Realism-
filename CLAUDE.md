@@ -3872,3 +3872,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Cause: EGV's background builder (egvPrime) only worked while the browser reported over 3 ms of idle time; a busy page (and every requestIdleCallback that fired by its 500 ms timeout) reported none, so after the first template nothing more was ever built and the men kept the old code-made loadout guns (smg / shotgun / pistol models). Now each call gets at least 4 ms.
 - egvFor (spawnEnemy): with no real gun of his type built yet, the factory one is made right there (egvBuild, once per type) instead of handing him the code-made gun.
 - Checked headless: from the title the man held the real M4A1-S, all 5 factory guns built within 3 s, his own parts swapped in at ~15 s; 3-room bot PASS. ?dev exports EGV, egvWant, enemyDropType.
+
+## CQC 3.65: death clips start from the pose he is in
+- A man killed kneeling (hands up), crouched or surrendered popped up to standing for the clip's first frame (the 0.12 s ease), then fell. mocapDeathStart now reads his hips (pelvis height over rest hip height): low (under 0.82, or crouch > 0.3, or surrendered) = only a head shot with the hips under 0.75 and not surrendered plays the crouching head-shot clip; everything else low keeps the old fall. Ease 0.22 s.
+- Checked headless: standing head shot headF, crouched head shot headC (hips never rise), crouched body shot and surrendered head shot = old fall; 3-room bot PASS.
