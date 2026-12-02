@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.35</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.36</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.35</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.36</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -43531,6 +43531,7 @@ function enemyOffscreen(e) {
 function enemiesUpdate(dt, now, dtP = dt, nowP = now) {   // step 45: world dt / time for the men, real for you
   updatePlayerVitals(dtP, nowP);
   enemiesDyingUpdate(dt);                                       // step 19: death motion, drips and bleeding
+  if (ENADE && ENADE.live.size) enadeSweep(now);                         // 3.36: a man killed mid-throw drops his grenade now (the sweep only ran in a living man's turn: it floated until you left the room)
   if (AI_ON()) aiDoors();                                       // step 11: a door opening into a room is heard
   if (SURR.on) surrFrame();                                     // step 117: your bore lines, once a frame
   rfTick(dt, now);                                              // reinforcements (CONFIG.enemy.reinforce, ?reinf=off)
@@ -58133,6 +58134,7 @@ function sbodyBuild(M0) {
     ng.setIndex(cnt > 65535 ? new THREE.Uint32BufferAttribute(tri, 1) : new THREE.Uint16BufferAttribute(tri, 1));
     ng.computeBoundingSphere();
     if (k !== 'boots') sbodySlim(k, pos, si, sw);                  // 2.28: his padded cloth brought down to your body's own girth (the kit sits on it)
+    else if (SB_BOOT.on) sbodyBoots(pos, si, sw);                   // 3.36: boots slimmed with the trousers (their shafts poked through the slimmed legs) and less chunky
     const mat = sm.material.clone();
     mat.side = THREE.DoubleSide; mat.envMapIntensity = 0.12; mat.metalness = 0; if (mat.metalnessMap) mat.metalnessMap = null;   // 2.28: matte cloth (it read as shiny)
     if (mat.roughnessMap) mat.roughness = Math.max(mat.roughness, 1); else mat.roughness = 0.92;
@@ -58169,6 +58171,20 @@ function sbodyReach(geoPos, si, sw, cnt, pick) {                     // per bone
   }
   const q = (a) => { if (a.length < 12) return 0; a.sort((x, y) => x - y); return a[Math.floor((a.length - 1) * SB_SLIM.pct)]; };
   return L.map((A) => A.map(q));
+}
+// 3.36 (?bootslim=off): the boots narrowed about their bones by the trouser slimming of those bones (shafts stay inside the hems)
+// x SB_BOOT.k (less chunky); heights unchanged, so the soles stay on the floor.
+const SB_BOOT = { on: !/[?&]bootslim=off\b/.test(QS), k: 0.88 };
+function sbodyBoots(pos, si, sw) {
+  const f = SBODY.slim && SBODY.slim.pants, ax = BODY.rest.map((m) => new THREE.Vector3().setFromMatrixPosition(m));
+  for (let i = 0, N = pos.length / 3; i < N; i++) {
+    let fx = 0, ff = 0, fb = 0, cx = 0, cz = 0, ws = 0;
+    for (let j = 0; j < 4; j++) { const w = sw[i * 4 + j]; if (!(w > 0)) continue; const b = si[i * 4 + j], F = f && f[b] ? f[b] : [1, 1, 1]; fx += F[0] * w; ff += F[1] * w; fb += F[2] * w; cx += ax[b].x * w; cz += ax[b].z * w; ws += w; }
+    if (ws <= 0) continue;
+    fx /= ws; ff /= ws; fb /= ws; cx /= ws; cz /= ws;
+    const dz = pos[i * 3 + 2] - cz, K = SB_BOOT.k;
+    pos[i * 3] = cx + (pos[i * 3] - cx) * fx * K; pos[i * 3 + 2] = cz + dz * K * (dz < 0 ? Math.max(ff, 0.92) : fb);   // the toe keeps most of its length
+  }
 }
 function sbodySlim(k, pos, si, sw) {
   const src = k === 'jacket' ? BODY.meshes[0] : BODY.meshes[1]; if (!src) return;

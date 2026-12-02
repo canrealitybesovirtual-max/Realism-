@@ -3733,3 +3733,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC 3.35: multi-floor stairwells fixed (headset check needed)
 - See-through flights: on floors above the first, the far and near flights hang over the floor below, but only tread tops and riser faces were drawn, so from under them you saw through. Sloped soffits under both flights on every upper floor (meet the pad and landing soffits). An upper floor's far flight collider is a 0.55 m slab under its treads (was solid down to the floor: rounds hit air under it).
 - Body falling through the steps: footFloor (the body's feet on treads) put feet on floor 0's tread whatever floor you were on, so on a 2-3 floor well your legs went down through the stairs. It now adds the floor you are on.
+
+## CQC 3.36: grenade dropped by a man killed mid-throw, slimmer boots (headset check needed)
+- A man killed (or downed / surrendering) while cocking a grenade left it floating in his hand until you left the room, then it went live: the drop (enadeSweep) only ran from a living man's turn. enemiesUpdate now runs it every frame while any throw is live.
+- Your boots (SOLDIER BODY): the trousers were slimmed (2.28) but the boots kept his padded size, so the shafts poked through the trouser legs. sbodyBoots narrows them by the trousers' own slimming x0.88 (SB_BOOT.k; toes keep most of their length, heights and soles unchanged). ?bootslim=off = old boots.
