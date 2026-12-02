@@ -39,7 +39,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { buildComplex, loadSetsG, levelAtY, LEVEL_Y, DIM } from './zc-build.mjs';
 import { FLOORS, CORE, doorsOf } from './levels.mjs';
 import { finishTextures, signAtlas, LOOK, levelMaterial, waterMaterial, leafHook } from './zc-look.mjs';
-import { packLevel, lmUV, vertexLitList } from './zc-light.mjs';
+import { packLevel, lmUV, lmRect, vertexLitList } from './zc-light.mjs';
 
 const QS = new URLSearchParams(location.search);
 const hud = document.getElementById('hud'), msgEl = document.getElementById('msg');
@@ -54,7 +54,9 @@ const buildMs = performance.now() - t0;
 // ---------------------------------------------------------------- Phase 3: baked light for the replica levels (bake/<key>.*)
 // A level whose bake is missing or out of date (signature) falls back to the greybox material.
 const BAKE = { ok: [], why: [] };
-LOOK.uTex.value = finishTextures();
+const FIN = await finishTextures();
+LOOK.uTexA.value = FIN.alb; LOOK.uTexN.value = FIN.nor; LOOK.uTexO.value = FIN.orm;
+LOOK.uLevel0.value = LEVEL_Y.b; LOOK.uFtf.value = DIM.ftf; LOOK.uDampTop.value = LEVEL_Y.b + DIM.ftf - 0.1;
 await Promise.all(levels.map(async (lv, L) => {
   if (!lv.rep) return;
   try {
@@ -64,7 +66,7 @@ await Promise.all(levels.map(async (lv, L) => {
     const tex = await new THREE.TextureLoader().loadAsync(`bake/${lv.key}.png`);
     tex.flipY = false; tex.colorSpace = THREE.NoColorSpace; tex.generateMipmaps = false; tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
     LOOK.uEmax.value = j.emax;
-    lv.cells.forEach(c => { c.uv = lmUV(c.A, pack); c.vl = new Float32Array(c.A.lq.length * 3); if (c.W.p.length) c.wuv = lmUV(c.W, pack, c.A); });
+    lv.cells.forEach(c => { c.uv = lmUV(c.A, pack); c.uvr = lmRect(c.A, pack); c.vl = new Float32Array(c.A.lq.length * 3); if (c.W.p.length) c.wuv = lmUV(c.W, pack, c.A); });
     const list = vertexLitList(lv);
     for (let k = 0; k < list.length; k += 2) { const c = lv.cells[list[k]], i = list[k + 1], b = 3 * (k / 2); c.vl[3 * i] = vl[b] / 255; c.vl[3 * i + 1] = vl[b + 1] / 255; c.vl[3 * i + 2] = vl[b + 2] / 255; }
     lv.mat = levelMaterial(tex, signAtlas(lv.signs)); lv.wmat = waterMaterial(tex); lv.doorLight = j.doors; lv.baked = true; BAKE.ok.push(lv.key);
@@ -157,7 +159,7 @@ for (const d of DOORS) for (const l of d.leaves) {
 }
 const hwGeo = new THREE.BoxGeometry(1, 1, 1), hwL = new Float32Array(HW.length * 2).fill(-1);
 hwGeo.setAttribute('aLeaf', new THREE.InstancedBufferAttribute(hwL, 2));
-const hwMat = new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.6 }); leafHook(hwMat);
+const hwMat = new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.6 }); leafHook(hwMat, 4);
 const hwMesh = new THREE.InstancedMesh(hwGeo, hwMat, Math.max(1, HW.length)); hwMesh.frustumCulled = false; scene.add(hwMesh);
 { const c = new THREE.Color(); HW.forEach((p, i) => { hwMesh.setColorAt(i, c.setHex(p.c)); (p.l.hw ||= []).push(i); }); }
 function poseLeaf(d, l) {
@@ -183,18 +185,18 @@ for (const d of DOORS) if (portals[d.portal]) portals[d.portal].door = d;
 // ---------------------------------------------------------------- cell meshes, built and dropped by the streamer (time-sliced)
 const cellMesh = new Array(N).fill(null), cellWater = new Array(N).fill(null), cellAcc = [], cellName = [];
 for (const lv of levels) lv.cells.forEach((c, i) => { cellAcc[lv.base + i] = c; cellName[lv.base + i] = c.n; });
-function geoOf(A, uv, vl) {
+function geoOf(A, uv, vl, uvr) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(A.p, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(A.n, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(A.c, 3));
-  if (uv) { g.setAttribute('aLM', new THREE.BufferAttribute(uv, 2)); g.setAttribute('aLay', new THREE.Float32BufferAttribute(A.m, 1)); if (vl) g.setAttribute('aVL', new THREE.BufferAttribute(vl, 3)); g.setAttribute('aSU', new THREE.Float32BufferAttribute(A.su, 2)); }
+  if (uv) { g.setAttribute('aLM', new THREE.BufferAttribute(uv, 2)); if (uvr) g.setAttribute('aLMR', new THREE.BufferAttribute(uvr, 4)); g.setAttribute('aLay', new THREE.Float32BufferAttribute(A.m, 1)); if (vl) g.setAttribute('aVL', new THREE.BufferAttribute(vl, 3)); g.setAttribute('aSU', new THREE.Float32BufferAttribute(A.su, 2)); }
   g.computeBoundingSphere(); return g;
 }
 function buildCell(g) {
   const c = cellAcc[g]; if (cellMesh[g]) return;
   const lv = levels[cellLevel[g]], baked = !!lv.baked;
-  const m = new THREE.Mesh(geoOf(c.A, baked && c.uv, baked && c.vl), baked ? lv.mat : MAT); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; m.visible = false;
+  const m = new THREE.Mesh(geoOf(c.A, baked && c.uv, baked && c.vl, baked && c.uvr), baked ? lv.mat : MAT); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; m.visible = false;
   scene.add(m); cellMesh[g] = m;
   if (c.W.p.length) { const w = new THREE.Mesh(geoOf(c.W, baked && c.wuv), baked ? lv.wmat : WATER); w.matrixAutoUpdate = false; w.visible = false; w.renderOrder = 2; scene.add(w); cellWater[g] = w; }
 }

@@ -3,72 +3,37 @@
 import * as THREE from 'three';
 import { LAY } from './zc-build.mjs';
 
-// ---------------------------------------------------------------- tileable noise
-function hash(x, y, s) { let h = (x * 374761393 + y * 668265263 + s * 2246822519) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
-function vnoise(x, y, p, s) {                           // value noise, period p
-  const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
-  const m = v => ((v % p) + p) % p, a = hash(m(xi), m(yi), s), b = hash(m(xi + 1), m(yi), s), c = hash(m(xi), m(yi + 1), s), d = hash(m(xi + 1), m(yi + 1), s);
-  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
-}
-function fbm(x, y, p, oct, s) { let v = 0, a = 0.5, f = 1, n = 0; for (let o = 0; o < oct; o++) { v += vnoise(x * f, y * f, p * f, s + o) * a; n += a; a *= 0.5; f *= 2; } return v / n; }
+// Finish textures: photo scans (Poly Haven / ambientCG, CC0) prepared by tools/build_finishes.py into three vertical
+// strips (textures/finish_{alb,nor,orm}.jpg, 10 layers of 512 px, layer order = LAY). Loaded into three texture arrays:
+// albedo (sRGB, mean 0.5: the vertex colour sets the hue), GL normal, and ORM (R occlusion, G roughness, B cavity).
+const S = 512, NL = 10;
+// metres per texture repeat and metalness per finish (scan sizes from the sources)
+const SCALE = [2.0, 2.71, 3.0, 0.61, 1.2, 1.0, 0.5, 2.3, 1, 1, 1, 1], METAL = [0, 0, 0, 0, 0.85, 0.3, 0, 0, 0, 0, 0, 0];
+// how much water darkens / soaks into each finish (paint, ceiling, concrete, vinyl, galv, painted steel, rubber, raw)
+const PORO = [0.45, 0.55, 0.9, 0.12, 0.0, 0.04, 0.1, 1.0, 0, 0, 0, 0];
 
-const S = 256;                                          // texels per slice
-// Each generator returns [r, g, b, rough] for a texel (u, v in texels). Colour is a grey-ish detail map (tinted by the
-// vertex colour in the shader), normalised later to a mean of 0.5.
-const GEN = [
-  /* paint: painted concrete, roller stipple, faint patching */ (u, v) => {
-    const m = fbm(u / 64, v / 64, 4, 4, 1), g = vnoise(u / 2.2, v / 2.2, S / 2.2, 9);
-    const k = 0.5 + (m - 0.5) * 0.09 + (g - 0.5) * 0.035; return [k, k, k * 0.99, 0.74 + (m - 0.5) * 0.12];
-  },
-  /* ceiling: board-formed concrete, painted: plank joints every 0.6 m */ (u, v) => {
-    const m = fbm(u / 48, v / 48, 256 / 48, 4, 2), j = v % 77 < 1.6 ? 0.8 : 1, g = vnoise(u / 3, v / 3, S / 3, 5);
-    const k = (0.5 + (m - 0.5) * 0.12 + (g - 0.5) * 0.03) * j; return [k, k, k, 0.86];
-  },
-  /* sealed concrete floor: stains, aggregate, cracks, glossy worn lanes */ (u, v) => {
-    const st = fbm(u / 96, v / 96, 256 / 96, 4, 3), ag = vnoise(u / 1.3, v / 1.3, S / 1.3, 7), cr = Math.abs(fbm(u / 40, v / 40, 256 / 40, 3, 11) - 0.5);
-    const cm = fbm(u / 70, v / 70, 256 / 70, 2, 19);   // cracks only in some areas, hairline
-    let k = 0.5 + (st - 0.5) * 0.22 + (ag > 0.82 ? 0.05 : ag < 0.1 ? -0.04 : 0); if (cr < 0.0045 && cm > 0.55) k *= 0.86;
-    return [k, k * 0.985, k * 0.96, 0.34 + st * 0.4];
-  },
-  /* vinyl tile, 12 in (0.305 m): two tiles per side of the slice, chips, joints */ (u, v) => {
-    const tx = Math.floor(u / 128), ty = Math.floor(v / 128), tone = (hash(tx, ty, 21) - 0.5) * 0.06, ch = vnoise(u / 1.6, v / 1.6, S / 1.6, 13);
-    const jt = u % 128 < 1.2 || v % 128 < 1.2 ? 0.62 : 1, sp = ch > 0.86 ? 0.1 : ch < 0.12 ? -0.09 : 0, sc = fbm(u / 30, v / 30, 256 / 30, 2, 17);
-    const k = (0.5 + tone + sp + (sc - 0.5) * 0.05) * jt; return [k, k, k * 0.97, jt < 1 ? 0.8 : 0.4 + (sc - 0.5) * 0.15];
-  },
-  /* galvanised steel: spangle */ (u, v) => {
-    const sp = vnoise(u / 9, v / 9, S / 9, 31), f = vnoise(u / 2, v / 2, S / 2, 33);
-    const k = 0.5 + (sp - 0.5) * 0.22 + (f - 0.5) * 0.05; return [k, k, k * 1.01, 0.36 + (sp - 0.5) * 0.12];
-  },
-  /* painted steel: fine orange peel, scratches */ (u, v) => {
-    const f = vnoise(u / 2.5, v / 2.5, S / 2.5, 41), s2 = Math.abs(vnoise(u / 60, v / 0.8, 256 / 60, 43) - 0.5) < 0.006 ? 1.25 : 1;
-    const k = (0.5 + (f - 0.5) * 0.05) * s2; return [k, k, k, 0.46];
-  },
-  /* rubber */ (u, v) => { const k = 0.5 + (vnoise(u / 2, v / 2, S / 2, 51) - 0.5) * 0.08; return [k, k, k, 0.88]; },
-  /* raw board-formed concrete: pour lines every 0.6 m, form-tie holes, mottle */ (u, v) => {
-    const m = fbm(u / 40, v / 40, 256 / 40, 5, 61), ag = vnoise(u / 1.5, v / 1.5, S / 1.5, 63);
-    let k = 0.5 + (m - 0.5) * 0.24 + (ag > 0.84 ? 0.05 : ag < 0.08 ? -0.07 : 0);
-    if (Math.abs((v % 64) - 0.5) < 1.1) k *= 0.8;                                     // pour line
-    const hx = (u % 128) - 64, hy = (v % 64) - 32; if (hx * hx + hy * hy < 2.2) k *= 0.72;   // form-tie hole (plugged)
-    return [k, k * 0.99, k * 0.97, 0.88];
-  },
-  /* lamp diffuser */ () => [0.5, 0.5, 0.5, 0.5],
-  /* emergency lamp lens */ () => [0.5, 0.5, 0.5, 0.4],
-];
-// metres per slice repeat and metalness per finish
-const SCALE = [2.0, 2.4, 3.0, 0.61, 0.8, 1.0, 0.5, 2.4, 1, 1, 1, 1], METAL = [0, 0, 0, 0, 0.85, 0.3, 0, 0, 0, 0, 0, 0];
-
-export function finishTextures() {
-  const n = GEN.length, data = new Uint8Array(S * S * 4 * n);
-  for (let l = 0; l < n; l++) {
-    const f = new Float32Array(S * S * 4); let mr = 0, mg = 0, mb = 0;
-    for (let v = 0; v < S; v++) for (let u = 0; u < S; u++) { const c = GEN[l](u, v), o = (v * S + u) * 4; f[o] = c[0]; f[o + 1] = c[1]; f[o + 2] = c[2]; f[o + 3] = c[3]; mr += c[0]; mg += c[1]; mb += c[2]; }
-    const N = S * S, kr = 0.5 / (mr / N), kg = 0.5 / (mg / N), kb = 0.5 / (mb / N), base = l * S * S * 4;
-    for (let i = 0; i < N; i++) { data[base + 4 * i] = Math.min(255, f[4 * i] * kr * 255); data[base + 4 * i + 1] = Math.min(255, f[4 * i + 1] * kg * 255); data[base + 4 * i + 2] = Math.min(255, f[4 * i + 2] * kb * 255); data[base + 4 * i + 3] = Math.min(255, f[4 * i + 3] * 255); }
-  }
-  const t = new THREE.DataArrayTexture(data, S, S, n);
+function arrayTex(data, srgb) {
+  const t = new THREE.DataArrayTexture(data, S, S, NL);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true; t.anisotropy = 4; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
+  t.generateMipmaps = true; t.anisotropy = 8; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true;
   return t;
+}
+async function stripData(url) {
+  const blob = await (await fetch(url)).blob();
+  const bm = await createImageBitmap(blob, { imageOrientation: 'none', colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const cv = document.createElement('canvas'); cv.width = S; cv.height = S * NL;
+  const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(bm, 0, 0, S, S * NL); bm.close?.();
+  return new Uint8Array(g.getImageData(0, 0, S, S * NL).data.buffer);
+}
+// Returns { alb, nor, orm } texture arrays; a failed load gives neutral layers (flat grey, flat normal).
+export async function finishTextures(base = 'textures/') {
+  try {
+    const [a, n, o] = await Promise.all(['alb', 'nor', 'orm'].map(k => stripData(`${base}finish_${k}.jpg`)));
+    return { alb: arrayTex(a, true), nor: arrayTex(n, false), orm: arrayTex(o, false), ok: true };
+  } catch (e) {
+    const fill = (r, g, b) => { const d = new Uint8Array(S * S * NL * 4); for (let i = 0; i < d.length; i += 4) { d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = 255; } return d; };
+    return { alb: arrayTex(fill(188, 188, 188), true), nor: arrayTex(fill(128, 128, 255), false), orm: arrayTex(fill(255, 200, 128), false), ok: false, err: e.message };
+  }
 }
 
 // Sign atlas per level (zc-build signs: 8 x 32 cells of 128 x 32 px, row 0 at the bottom): stencilled room numbers
@@ -96,7 +61,8 @@ export function signAtlas(signs) {
 
 // ---------------------------------------------------------------- shared uniforms (one set for every level material)
 export const LOOK = {
-  uTex: { value: null }, uScale: { value: SCALE }, uMetal: { value: METAL },
+  uTexA: { value: null }, uTexN: { value: null }, uTexO: { value: null }, uScale: { value: SCALE }, uMetal: { value: METAL }, uPoro: { value: PORO },
+  uLevel0: { value: 0 }, uFtf: { value: 3.75 }, uDampTop: { value: -1e4 },
   uBlack: { value: 0 }, uFlick: { value: 1 }, uLMK: { value: 1 }, uEmax: { value: 6 }, uTime: { value: 0 },
   uTorchPos: { value: new THREE.Vector3() }, uTorchDir: { value: new THREE.Vector3(0, 0, -1) }, uTorchCos: { value: Math.cos(0.5) }, uTorchOn: { value: 1 },
   uWaterY: { value: -1e4 }, uRip: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -100, 0)) },
@@ -113,37 +79,96 @@ export function levelMaterial(lm, sign) {
     Object.assign(sh.uniforms, LOOK, { uLM: { value: lm }, uSign: { value: sign } });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-attribute float aLay; attribute vec2 aLM; attribute vec3 aVL; attribute vec2 aSU;
-flat varying int vLay; varying vec2 vLM; varying vec3 vVL; varying vec3 vWPos; varying vec3 vWNrm; varying vec2 vSU;`)
+attribute float aLay; attribute vec2 aLM; attribute vec4 aLMR; attribute vec3 aVL; attribute vec2 aSU;
+flat varying int vLay; varying vec2 vLM; flat varying vec4 vLMR; varying vec3 vVL; varying vec3 vWPos; varying vec3 vWNrm; varying vec2 vSU;`)
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
-vLay = int(aLay + 0.5); vLM = aLM; vVL = aVL; vSU = aSU; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vWNrm = normalize(mat3(modelMatrix) * objectNormal);`);
+vLay = int(aLay + 0.5); vLM = aLM; vLMR = aLMR; vVL = aVL; vSU = aSU; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vWNrm = normalize(mat3(modelMatrix) * objectNormal);`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform highp sampler2DArray uTex; uniform sampler2D uLM, uSign; uniform float uScale[12]; uniform float uMetal[12];
-uniform float uBlack, uFlick, uLMK, uEmax, uTime, uTorchCos, uTorchOn, uWaterY; uniform vec3 uTorchPos, uTorchDir;
-flat varying int vLay; varying vec2 vLM; varying vec3 vVL; varying vec3 vWPos; varying vec3 vWNrm; varying vec2 vSU;
+uniform highp sampler2DArray uTexA, uTexN, uTexO; uniform sampler2D uLM, uSign; uniform float uScale[12]; uniform float uMetal[12]; uniform float uPoro[12];
+uniform float uBlack, uFlick, uLMK, uEmax, uTime, uTorchCos, uTorchOn, uWaterY, uLevel0, uFtf, uDampTop; uniform vec3 uTorchPos, uTorchDir;
+flat varying int vLay; varying vec2 vLM; flat varying vec4 vLMR; varying vec3 vVL; varying vec3 vWPos; varying vec3 vWNrm; varying vec2 vSU;
 float zcCaustic(vec2 p, float t) {
   vec2 q = p * 3.1; float c = 0.0;
   for (int i = 0; i < 3; i++) { q = vec2(q.x + sin(q.y * 1.7 + t * 0.9) * 0.6, q.y + sin(q.x * 1.3 - t * 0.7) * 0.6); c += 1.0 / (1.0 + 30.0 * abs(sin(q.x) * sin(q.y))); q *= 1.6; }
   return c * 0.5;
+}
+float zcH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float zcN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(zcH(i), zcH(i + vec2(1, 0)), f.x), mix(zcH(i + vec2(0, 1)), zcH(i + vec2(1, 1)), f.x), f.y); }
+float zcF(vec2 p) { return zcN(p) * 0.55 + zcN(p * 2.07 + 17.3) * 0.3 + zcN(p * 4.31 + 5.1) * 0.15; }
+// lightmap: cubic B-spline from 4 bilinear taps, each kept inside this quad's rect + its 1-texel border (no texel steps)
+vec4 zcCubic(float v) { vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v; vec4 s = n * n * n; float x = s.x, y = s.y - 4.0 * s.x, z = s.z - 4.0 * s.y + 6.0 * s.x; return vec4(x, y, z, 6.0 - x - y - z) / 6.0; }
+vec4 zcLM(vec2 uv, vec4 r) {
+  vec2 sz = vec2(textureSize(uLM, 0)), st = uv * sz - 0.5, f = fract(st); st -= f;
+  vec4 xc = zcCubic(f.x), yc = zcCubic(f.y), c = st.xxyy + vec2(-0.5, 1.5).xyxy, s = vec4(xc.xz + xc.yw, yc.xz + yc.yw);
+  vec4 o = c + vec4(xc.yw, yc.yw) / s;
+  o = clamp(o, r.xxyy * sz.xxyy + vec4(-0.5, -0.5, -0.5, -0.5), r.zzww * sz.xxyy + vec4(0.5)); o /= sz.xxyy;
+  vec4 a0 = texture2D(uLM, o.xz), a1 = texture2D(uLM, o.yz), a2 = texture2D(uLM, o.xw), a3 = texture2D(uLM, o.yw);
+  float sx = s.x / (s.x + s.y), sy = s.z / (s.z + s.w);
+  return mix(mix(a3, a2, sx), mix(a1, a0, sx), sy);
 }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-vec3 zan = abs(vWNrm); vec2 zuv = zan.y > max(zan.x, zan.z) ? vWPos.xz : (zan.x > zan.z ? vWPos.zy : vWPos.xy);
-vec4 ztx = texture(uTex, vec3(zuv / uScale[vLay], float(min(vLay, 9))));
-diffuseColor.rgb *= ztx.rgb * 2.0;
+// ---- finishes: triplanar (sharp blend: axis-aligned faces read one plane, slopes blend, nothing stretches)
+vec3 zN = normalize(vWNrm), zab = abs(zN);
+vec3 zbw = pow(zab, vec3(8.0)); zbw /= dot(zbw, vec3(1.0));
+vec3 zsg3 = vec3(zN.x < 0.0 ? -1.0 : 1.0, zN.y < 0.0 ? -1.0 : 1.0, zN.z < 0.0 ? -1.0 : 1.0);
+float zL = float(min(vLay, 9)), zLy = vLay == 7 ? 1.0 : zL, zsc = 1.0 / uScale[vLay];   // raw concrete faces up: no form-board lines
+vec2 zux = vec2(vWPos.z * zsg3.x, vWPos.y) * zsc, zuy = vec2(vWPos.x * zsg3.y, vWPos.z) * zsc, zuz = vec2(-vWPos.x * zsg3.z, vWPos.y) * zsc;
+vec2 zdxX = dFdx(zux), zdyX = dFdy(zux), zdxY = dFdx(zuy), zdyY = dFdy(zuy), zdxZ = dFdx(zuz), zdyZ = dFdy(zuz);
+vec3 zalb = vec3(0.0), zorm = vec3(0.0), zwn = vec3(0.0);
+if (zbw.x > 0.004) { vec3 tn = textureGrad(uTexN, vec3(zux, zL), zdxX, zdyX).xyz * 2.0 - 1.0; tn.x *= zsg3.x;
+  zalb += textureGrad(uTexA, vec3(zux, zL), zdxX, zdyX).rgb * zbw.x; zorm += textureGrad(uTexO, vec3(zux, zL), zdxX, zdyX).rgb * zbw.x;
+  tn = vec3(tn.xy + zN.zy, abs(tn.z) * zN.x); zwn += tn.zyx * zbw.x; }
+if (zbw.y > 0.004) { vec3 tn = textureGrad(uTexN, vec3(zuy, zLy), zdxY, zdyY).xyz * 2.0 - 1.0; tn.x *= zsg3.y;
+  zalb += textureGrad(uTexA, vec3(zuy, zLy), zdxY, zdyY).rgb * zbw.y; zorm += textureGrad(uTexO, vec3(zuy, zLy), zdxY, zdyY).rgb * zbw.y;
+  tn = vec3(tn.xy + zN.xz, abs(tn.z) * zN.y); zwn += tn.xzy * zbw.y; }
+if (zbw.z > 0.004) { vec3 tn = textureGrad(uTexN, vec3(zuz, zL), zdxZ, zdyZ).xyz * 2.0 - 1.0; tn.x *= -zsg3.z;
+  zalb += textureGrad(uTexA, vec3(zuz, zL), zdxZ, zdyZ).rgb * zbw.z; zorm += textureGrad(uTexO, vec3(zuz, zL), zdxZ, zdyZ).rgb * zbw.z;
+  tn = vec3(tn.xy + zN.xy, abs(tn.z) * zN.z); zwn += tn.xyz * zbw.z; }
+zwn = normalize(zwn);
+float zpo = uPoro[vLay];
+// large-scale mottle so the scan's repeat does not show across a long corridor
+float zmac = zcF(vWPos.xz * 0.23 + vWPos.y * 0.17) - 0.5;
+diffuseColor.rgb *= zalb * 2.0 * (1.0 + zmac * 0.16 * zpo);
+// ---- wetness, all in world space: the basement is damp throughout, the floors above have leaks
+float zlh = mod(vWPos.y - uLevel0, uFtf);                                    // height over this level's floor
+bool zbase = vWPos.y < uDampTop;
+float zleak = zcF(vWPos.xz * 0.16 + 3.7);                                    // leak patches ~5 m across
+float zwet = zbase ? 0.42 : 0.0, zpud = 0.0, zsalt = 0.0, zstain = 0.0;
+if (zN.y > 0.6) {                                                            // floors: puddles in dips and cracks
+  float t = zbase ? 0.5 : 0.6, v = zleak + (zorm.b - 0.5) * 0.08 + (zcN(vWPos.xz * 1.6) - 0.5) * 0.08;
+  zpud = smoothstep(t + 0.03, t + 0.06, v); zwet = max(zwet, smoothstep(t - 0.06, t + 0.03, v)); zwet = max(zwet, zpud);
+} else if (zN.y < -0.6) {                                                    // ceilings: damp patches with a stain ring
+  float v = zleak * 0.75 + zcF(vWPos.xz * 0.9) * 0.25, t = zbase ? 0.52 : 0.62;
+  zwet = max(zwet, smoothstep(t, t + 0.06, v) * 0.8); zstain = smoothstep(t - 0.05, t, v) * (1.0 - smoothstep(t + 0.01, t + 0.05, v));
+} else {                                                                     // walls: streaks from the ceiling, rising damp
+  float al = dot(vWPos.xz, vec2(-zN.z, zN.x));
+  float run = zcN(vec2(al * 2.6, zlh * 0.22)) * 0.7 + zcN(vec2(al * 7.0, zlh * 0.6)) * 0.3;
+  float src = zcF(vec2(al * 0.35, vWPos.y * 0.05) + 9.1);
+  float streak = smoothstep(0.6, 0.68, run) * smoothstep(zbase ? 0.3 : 0.42, zbase ? 0.45 : 0.58, src) * (0.35 + 0.65 * smoothstep(0.4, 2.4, zlh));
+  float rise = 1.0 - smoothstep(0.06, (zbase ? 1.15 : 0.22) + zcN(vec2(al * 1.3, 2.0)) * (zbase ? 0.6 : 0.3), zlh);
+  zwet = max(zwet, max(streak * 0.85, rise * (zbase ? 0.85 : 0.6 * smoothstep(0.35, 0.6, zleak))));
+  zsalt = smoothstep(0.56, 0.6, run) * (1.0 - smoothstep(0.6, 0.64, run)) * smoothstep(0.42, 0.58, src) + rise * (1.0 - rise) * 1.6;
+}
+if (vWPos.y < uWaterY + 0.08 && vWPos.y > uWaterY - 1.2 && abs(zN.y) < 0.5) {   // flooded walls: soaked below, tide mark above
+  float zw = vWPos.y - uWaterY;
+  if (zw < 0.0) zwet = 1.0; else { zwet = max(zwet, 1.0 - smoothstep(0.0, 0.45, zw)); diffuseColor.rgb *= mix(vec3(0.62, 0.56, 0.45), vec3(1.0), smoothstep(0.0, 0.07, zw)); }
+}
+zwet = clamp(zwet, 0.0, 1.0);
+diffuseColor.rgb *= mix(1.0, 0.42 + 0.5 * (1.0 - zpo), zwet * max(zpo, 0.25));
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.76, 0.72) * (0.7 + 0.3 * zcN(vWPos.xz * 9.0 + vWPos.y * 9.0)), clamp(zsalt, 0.0, 1.0) * zpo * 0.35);
+diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.62, 0.48), zstain * zpo);
 vec4 zsg = vec4(0.0);
-if (vLay >= 10) { zsg = texture2D(uSign, vSU); if (vLay == 10) { if (zsg.a < 0.35) discard; diffuseColor.rgb = zsg.rgb; ztx.a = 0.8; } else { diffuseColor.rgb = zsg.rgb; ztx.a = 0.3; } }
-vec4 zlm = vLM.x >= 0.0 ? texture2D(uLM, vLM) : vec4(vVL, 1.0);
+if (vLay >= 10) { zsg = texture2D(uSign, vSU); if (vLay == 10) { if (zsg.a < 0.35) discard; diffuseColor.rgb = zsg.rgb; } else diffuseColor.rgb = zsg.rgb; zwet = 0.0; zpud = 0.0; zorm = vec3(1.0, vLay == 10 ? 0.8 : 0.3, 0.5); zwn = zN; }
+vec4 zlm = vLM.x >= 0.0 ? zcLM(vLM, vLMR) : vec4(vVL, 1.0);
 float zao = zlm.b;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = ztx.a;
-if (vWPos.y < uWaterY + 0.08 && vWPos.y > uWaterY - 1.2 && abs(vWNrm.y) < 0.5) {   // flooded walls: wet below the line, tide mark above
-  float zw = vWPos.y - uWaterY;
-  if (zw < 0.0) { diffuseColor.rgb *= 0.55; roughnessFactor *= 0.45; }
-  else diffuseColor.rgb *= mix(vec3(0.62, 0.56, 0.45), vec3(1.0), smoothstep(0.0, 0.07, zw));
-}`)
+roughnessFactor = mix(zorm.g, mix(0.32, 0.05, zpud), zwet * (0.55 + 0.45 * max(zpo, 0.3)));`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
 metalnessFactor = uMetal[vLay];`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+normal = normalize(mat3(viewMatrix) * normalize(mix(zwn, zN, max(zpud, zwet * 0.5))));`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 if (vLay == 8) totalEmissiveRadiance = vColor * 4.0 * (1.0 - uBlack) * uFlick;
 if (vLay == 9) totalEmissiveRadiance = vColor * ${EMG} * 2.5 * uBlack;
@@ -155,11 +180,12 @@ if (vWPos.y < uWaterY - 0.03 && uTorchOn > 0.5 && vWNrm.y > 0.7) {
 }`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
 { float zn = zlm.r * zlm.r * uEmax, zb = zlm.g * zlm.g * uEmax;
-  irradiance = (zn * uFlick * (1.0 - uBlack) * ${WARM} + zb * uBlack * ${EMG}) * uLMK + vec3(0.003); }`)
+  irradiance = (zn * uFlick * (1.0 - uBlack) * ${WARM} + zb * uBlack * ${EMG}) * uLMK * mix(1.0, zorm.r, 0.75) + vec3(0.003);
+  radiance += irradiance * (0.06 + 0.14 * zwet + 0.7 * zpud) * mix(1.0, zao, 0.5); }   // glossy / wet surfaces mirror the room's light`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-reflectedLight.directDiffuse *= mix(1.0, zao, 0.6); reflectedLight.directSpecular *= zao;`);
+reflectedLight.directDiffuse *= mix(1.0, zao, 0.6) * mix(1.0, zorm.r, 0.6); reflectedLight.directSpecular *= zao;`);
   };
-  m.customProgramCacheKey = () => 'zc-level-2';
+  m.customProgramCacheKey = () => 'zc-level-3';
   return m;
 }
 
@@ -200,16 +226,36 @@ void main() {
   });
 }
 
-// Door leaves: baked light per leaf (instance attribute aLeaf = normal, blackout irradiance; x < 0 = not baked).
-export function leafHook(mat) {
+// Door leaves and their hardware (unit boxes, instanced): baked light per leaf (instance attribute aLeaf = normal,
+// blackout irradiance; x < 0 = not baked) and a scan finish box-mapped in the part's own frame, in metres (layer).
+export function leafHook(mat, layer = 5) {
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, { uBlack: LOOK.uBlack, uFlick: LOOK.uFlick, uLMK: LOOK.uLMK });
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aLeaf; varying vec2 vLeaf;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLeaf = aLeaf;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uBlack, uFlick, uLMK; varying vec2 vLeaf;')
+    Object.assign(sh.uniforms, { uBlack: LOOK.uBlack, uFlick: LOOK.uFlick, uLMK: LOOK.uLMK, uTexA: LOOK.uTexA, uTexN: LOOK.uTexN, uTexO: LOOK.uTexO, uScale: LOOK.uScale });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aLeaf; varying vec2 vLeaf; varying vec3 vFP; flat varying int vFA; varying vec3 vFT, vFB;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vLeaf = aLeaf;
+{ mat4 im = mat4(1.0);
+#ifdef USE_INSTANCING
+  im = instanceMatrix;
+#endif
+  vec3 sc = vec3(length(im[0].xyz), length(im[1].xyz), length(im[2].xyz)); vFP = position * sc;
+  vec3 an = abs(normal); vFA = an.x > 0.5 ? 0 : (an.y > 0.5 ? 1 : 2);
+  vec3 t = vFA == 0 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0), b = vFA == 1 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+  mat3 mv = mat3(modelViewMatrix) * mat3(im); vFT = normalize(mv * t); vFB = normalize(mv * b); }`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+uniform float uBlack, uFlick, uLMK; uniform float uScale[12]; uniform highp sampler2DArray uTexA, uTexN, uTexO;
+varying vec2 vLeaf; varying vec3 vFP; flat varying int vFA; varying vec3 vFT, vFB;`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+vec2 fuv = (vFA == 0 ? vFP.zy : (vFA == 1 ? vFP.xz : vFP.xy)) / uScale[${layer}];
+vec3 fA = texture(uTexA, vec3(fuv, ${layer}.0)).rgb, fN = texture(uTexN, vec3(fuv, ${layer}.0)).xyz * 2.0 - 1.0, fO = texture(uTexO, vec3(fuv, ${layer}.0)).rgb;
+diffuseColor.rgb *= fA * 2.0;`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, fO.g, 0.7);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+normal = normalize(vFT * fN.x + vFB * fN.y + normal * fN.z);`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
-if (vLeaf.x >= 0.0) irradiance = (vLeaf.x * uFlick * (1.0 - uBlack) * ${WARM} + vLeaf.y * uBlack * ${EMG}) * uLMK + vec3(0.003);`);
+if (vLeaf.x >= 0.0) irradiance = (vLeaf.x * uFlick * (1.0 - uBlack) * ${WARM} + vLeaf.y * uBlack * ${EMG}) * uLMK * mix(1.0, fO.r, 0.7) + vec3(0.003);`);
   };
-  mat.customProgramCacheKey = () => 'zc-leaf-1';
+  mat.customProgramCacheKey = () => 'zc-leaf-2-' + layer;
 }
 export { LAY };

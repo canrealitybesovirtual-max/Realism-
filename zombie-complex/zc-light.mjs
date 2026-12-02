@@ -56,3 +56,15 @@ export function vertexLitList(lv) {
   lv.cells.forEach((c, ci) => { for (let i = 0; i < c.A.lq.length; i++) if (c.A.lq[i] < 0) out.push(ci, i); });
   return out;
 }
+
+// Per-vertex lightmap rect (uv of the quad's texel area, x0 y0 x1 y1) so the runtime's cubic filter never reads past
+// the quad's 1-texel border into a neighbour. Vertex-lit vertices get zeros.
+export function lmRect(A, pack, R = A) {
+  const nv = A.lq.length, out = new Float32Array(nv * 4);
+  for (let i = 0; i < nv; i++) {
+    const q = A.lq[i]; if (q < 0) continue;
+    const r = R.qr[q];
+    out[4 * i] = r[0] / pack.W; out[4 * i + 1] = r[1] / pack.H; out[4 * i + 2] = (r[0] + r[2]) / pack.W; out[4 * i + 3] = (r[1] + r[3]) / pack.H;
+  }
+  return out;
+}
