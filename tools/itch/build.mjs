@@ -66,7 +66,7 @@ function cqxSeal(buf) {
   return out;
 }
 const RELEASE_SUBS = [
-  [/\/\[\?&\]dev\\b\/\.test\(QS\)/g, 'false', 37],
+  [/\/\[\?&\]dev\\b\/\.test\(QS\)/g, 'false', 39],
   [/\/\[\?&\]legal=skip\\b\/\.test\(location\.search\)/g, 'false', 1],
 ];
 
