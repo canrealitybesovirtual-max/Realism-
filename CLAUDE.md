@@ -2,6 +2,9 @@
 
 Only the CQC game is left. Root index.html redirects to cqc/index.html. The office (Nov 8), the apartment / world/ (Nov 9) and Interstate (Nov 19) were deleted; sections below about them are history.
 
+## Agent rule (user)
+- Every subagent / workflow agent prompt must tell the agent to use its tools and connectors (MCP servers: asset libraries, docs / Context7, web search and fetch, browser, etc.) instead of answering from memory or doing by hand what a tool does.
+
 ## Project facts (verified)
 - Vite build output only. Main bundle `assets/index-B2A-NN9Y.js` (minified). Add-ons: `addons/editor.js`, `addons/rally.js` (readable).
 - Patch built files directly. Keep `__vite__mapDeps` (top of the main bundle) consistent with any chunk you add or remove.
@@ -3729,3 +3732,36 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Colliders per floor (activateRoom U branch): treads, half landing, pads (full on the floors between), corridor slabs, core (one walk box for all floors), rail slabs; upper-floor walk boxes only hold from their own floor up. The entry wall's columns over both doorways get a walk box for the floors between (no door there).
 - stairFloor / sbAt (blood on treads): the floor's switchback nearest where you are (the hint) / the highest tread under the point. Test bot walks one switchback per floor.
 - NET_PROTO 20 (plans differ). Checked: layoutcheck 20 seeds x 400 slots PASS (0 overlaps), 6-room bot PASS through a two-floor well going down (slot 9, C-300 to floor 1); one earlier run stopped at a door in slot 6 (the old door flake). Not seen by eye; 3-floor wells only in the layout check.
+
+## CQC 3.35: multi-floor stairwells fixed (headset check needed)
+- See-through flights: on floors above the first, the far and near flights hang over the floor below, but only tread tops and riser faces were drawn, so from under them you saw through. Sloped soffits under both flights on every upper floor (meet the pad and landing soffits). An upper floor's far flight collider is a 0.55 m slab under its treads (was solid down to the floor: rounds hit air under it).
+- Body falling through the steps: footFloor (the body's feet on treads) put feet on floor 0's tread whatever floor you were on, so on a 2-3 floor well your legs went down through the stairs. It now adds the floor you are on.
+
+## CQC 3.36: grenade dropped by a man killed mid-throw, slimmer boots (headset check needed)
+- A man killed (or downed / surrendering) while cocking a grenade left it floating in his hand until you left the room, then it went live: the drop (enadeSweep) only ran from a living man's turn. enemiesUpdate now runs it every frame while any throw is live.
+- Your boots (SOLDIER BODY): the trousers were slimmed (2.28) but the boots kept his padded size, so the shafts poked through the trouser legs. sbodyBoots narrows them by the trousers' own slimming x0.88 (SB_BOOT.k; toes keep most of their length, heights and soles unchanged). ?bootslim=off = old boots.
+
+## CQC 3.37: range floor is the safe room's concrete
+- The bay floor (3.20's dark polished wet-look canvas) now uses the safe room's floor finish: the 'concrete floor' scan set with FLOORS.safe colour, roughness and relief (makeSurfaceMaterial), under the bay's baked light map (x0.6). Same 2 m tile. ?bayfloor=old = the 3.20 floor.
+
+## CQC 3.38: kill hitch, body momentum, gun weight, smoother copies, his sprint carry (headset / two-device check needed)
+- PREFIT (?prefit=off): a man's dropped gun was built with his random parts in the frame he died (first fit of a type also builds its part templates: 100-350 ms, measured 176 ms worst). While it is quiet (edpCalm) each living man in your room or the next gets his own drop gun ahead, one per 0.8 s (edpPrefit after the pool refill in edpTick): low memory fits a plain pool gun with his build, otherwise a pool gun's build is reserved for him (a room's third man of a type built his in the kill frame). enemyDropGun takes e.dropPre; removeEnemy frees an unused one. Bot re-run: no "slow weapons" hitches at kills.
+- MOMENTUM (?momentum=off): your body (momBody in bodyPre): the neck's smoothed horizontal acceleration pushes the hips the other way through an underdamped spring (k 70, zeta 0.55, max 7.5 cm, x0.55 in the headset): lean into starts, rock back on stops, bank into running turns / strafes; the camera never moves. Men, host copies and the other player's soldier (momEnemy from their position): spine pitch / roll up to 0.16 rad.
+- GUN WEIGHT (?gunweight=off, computer arms view only): gwTick springs: the gun trails acceleration (up to 1.2-1.4 cm), dips on a landing (JUMP.landAt), and on a sprint (Shift, over ~2 m/s) drops 4.5 cm into a canted carry (pitch -0.17, roll 0.3); all faded out while aiming.
+- The other player's soldier and the host's men's copies ease crouch / stand at 4.2/s (was 7/s: packets stepped it). His sprint (computer / pad player over 2 m/s, not aiming): gun carried low across the body, pumping with his stride, muzzle down, chest forward (e.spk). A VR player's real hands are unchanged.
+
+## CQC 3.39: the PC player's copy holds his gun forward (NETHIP, ?nethip=off; two-device check needed)
+- Seen from the headset, a computer / pad player not aiming down sights was posed in full low ready (muzzle 0.72 rad down across the chest: TB is off for e.net), while his own view has the gun forward at the hip. His copy (e.net without VR hands) now takes the compressed high ready (rdy 1) with the muzzle 85 % along his look (slerp toward the aimed orientation); aiming and his sprint carry unchanged. Only his copy on the other side; his own view and grips untouched.
+
+## CQC 3.40: the other player's real grip (NGRIP, ?netgrip=off; two-device / headset check needed)
+- His soldier held his gun with the enemy model's own hands at the enemy grip points, not the grip he sees. Now his gun copy wears the fitted glove hands of that gun (vmhFit: the pack hands fitted to each gun, the same fit the headset's gun hands and the computer arms view use): meshes on the copy's root (identity: the fit is in the gun's frame, shared geometry, own finger uniforms), the soldier's arms IK to their wrists (vmhRootM), and his model's hand bones (skin T.handR / handL) are scaled to 0.02 while they show (ngripHands after enemySkinSync). A VR player: his gun hand, and the support hand only while on the gun (sp 1); a hand holding something else keeps NARM. No fits (no arms rigs: Xbox, phones) = the old grip.
+
+## CQC 3.41: the other player's stock out of his chest
+- netGunBack(e): how far his gun copy reaches behind its grip (drawn vertices within 10 cm of the centre line, once per copy). Aimed: the eye-to-grip distance is at least that + 5 cm (stock in the shoulder pocket); compressed / hip ready: the grip at least that + 11 cm ahead of his chest, 3 cm out. Was through his chest in both.
+
+## CQC 3.42: the other player shoulders his rifle (NMOUNT, ?netmount=off; two-device / headset check needed)
+- Aimed, his copy's rifle is mounted from the shoulder, not hung under his eye: netMountGrip puts the butt plate (netGunBack depth, D.buttY = the butt's middle height) in his right shoulder pocket (shoulder joint, 6 cm in toward the chest, 5 cm forward), the bore on the line from there to where he looks. Head: cheek weld down and over the stock (head pitch -0.26 / roll -0.22, neck -0.1 / -0.12 x aim; was -0.14 / -0.12). e.aim eases it (~0.3 s): the gun rises from the ready into the shoulder. Pistols keep the extended hold. Only his copy.
+
+## CQC 3.43: the other player's feet stay planted (NFEET, ?netfeet=off; two-device / headset check needed)
+- His soldier's feet followed a sine stride relative to his root (as the AI men's do), so they slid whenever the stride did not match his speed. nfeetFoot (in enemyPose's leg loop, e.net only): each foot stays at its world x / z while the other swings; a foot over 0.1 m (walking; 0.06 standing) from its target (the old stride spot + his velocity x 0.3 s) steps there over 0.22-0.42 s by speed on a lifted arc (4-12 cm), one foot in the air at a time (the next may leave at 85 %), the landing spot tracks a turn mid-step; over 1.2 m away = snap. The men keep the old cycle.
+- 3.42 checked by render: AKM side view stock in the shoulder, head down on the stock; M4 front view shouldered.

@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.34</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.43</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.34</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.43</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10218,6 +10218,8 @@ function bayShellMats() {
     trap: Std({ color: 0x3a3d40, roughness: 0.55, metalness: 0.8, lightMap: LM.wall, lightMapIntensity: lmK * 0.4 }),
     berm: Std({ color: 0x0c0c0d, roughness: 1, metalness: 0 })
   };
+  { const F = FLOORS.safe, cs = typeof KIT !== 'undefined' && KIT.sets && KIT.sets['concrete floor'];   // 3.37 (?bayfloor=old): the safe room's concrete (its scan set, colour, roughness, relief) under the bay's baked light
+    if (cs && !/[?&]bayfloor=old\b/.test(QS)) BAY.mats.floor = makeSurfaceMaterial(cs, { metalness: 0, metalnessMap: null, color: new THREE.Color(F.color), roughness: F.rough, normalScale: new THREE.Vector2(F.ns, F.ns), lightMap: LM.floor, lightMapIntensity: lmK * 0.6, envMapIntensity: 0.8 }); }
   if (BAY.mats.mat.normalMap) { const nm = BAY.mats.mat.normalMap = BAY.mats.mat.normalMap.clone(); nm.wrapS = nm.wrapT = THREE.RepeatWrapping; nm.repeat.set(240, 64); nm.needsUpdate = true; }   // 3.15: a 4 cm pebble (it was stretched over the whole mat)
   const gc = bayCv(256, 512, (x) => {                                // booth glass: clear with a frosted band and a fine edge frost
     x.clearRect(0, 0, 256, 512); x.fillStyle = 'rgba(240,244,246,0.16)'; x.fillRect(0, 0, 256, 512);
@@ -11573,6 +11575,14 @@ function* stairLevelU(room, bGeo, first = true, last = true) {
     bGeo(nose, M.steel, X(run - (k - 1) * g0 - 0.025), S.h1 + k * rs - 0.006, zNc, 0, Math.PI / 2, 0, 1, 1, 1, false);
   }
   nose.dispose();
+  if (!first) {                                                  // 3.35: an upper floor's flights hang over the floor below: sloped soffits (the treads were see-through from under)
+    const sof = (z, yA, yB) => {                                // yA at q = 0, yB at q = run
+      const dy = yB - yA, geo = surfacePlane(Math.hypot(run, dy), fw, CONFIG.tile.wall);
+      bGeo(geo, M.ceil, X(run / 2), (yA + yB) / 2, z, Math.PI / 2, Math.atan2(-S.side * dy, run), 0); geo.dispose();
+    };
+    sof(zFc, -SL, S.h1 - 0.2);
+    sof(zNc, S.rise - SL, S.h1 - 0.2);
+  }
   // Core wall between the flights: long faces, both ends, top. The end under the top pad closes the space under the near flight.
   const cX = X(run / 2);
   wallP(run, coreTop, RM.wall, cX, coreTop / 2, S.zF, 0, Math.PI, 0);
@@ -12174,7 +12184,7 @@ function activateRoom(room) {
     for (let l = 0; l < K; l++) {
       yo = l * S.rise; const last = l === K - 1;
       for (let k = 1; k < S.nf; k++) {
-        blk((k - 1) * g0, k * g0, -d / 2, S.zF, 0, k * S.riser);
+        blk((k - 1) * g0, k * g0, -d / 2, S.zF, l ? k * S.riser - 0.55 : 0, k * S.riser);   // 3.35: an upper floor's far flight is a slab (rounds below it hit air, not a block)
         blk(S.run - k * g0, S.run - (k - 1) * g0, S.zN, S.zc, Math.max(0, S.h1 + k * S.riser - 0.6), S.h1 + k * S.riser);
       }
       blk(S.run, sEnd, -d / 2, S.zc, S.h1 - 0.3, S.h1, 'concrete', 0.75);              // half landing
@@ -33624,6 +33634,35 @@ function vmLoad(key) {
 }
 const _vmM = new THREE.Matrix4(), _vmM2 = new THREE.Matrix4(), _vmP = new THREE.Vector3(), _vmQ = new THREE.Quaternion(), _vmS = new THREE.Vector3(), _vmC = new THREE.Matrix4().makeRotationY(Math.PI), _vmE = new THREE.Euler();
 // Rig space to camera space: the rig's eye (its camera bone, or a fixed eye for the long takes) on the camera, its +z ahead.
+/* 3.38 GUN WEIGHT (?gunweight=off; computer arms view only, the headset never): the gun lags your body's acceleration
+ * (it trails a start, swings on a stop, slides out on a strafe), dips when you land a jump, and on a sprint it drops into
+ * a lowered, canted carry. Springs on top of the existing look sway and bob; all of it fades out while you aim. */
+const GW0 = { px: 0, py: 0, pz: 0, rp: 0, ry: 0, rr: 0 };
+const GW = { on: !/[?&]gunweight=off\b/.test(QS), px: 0, py: 0, pz: 0, rp: 0, ry: 0, rr: 0, vx: 0, vz: 0, ax: 0, az: 0, ox: 0, oz: 0, wx: 0, wz: 0, dip: 0, wd: 0, land: -9, sp: 0, has: false, lx: 0, lz: 0 };
+function gwTick(dt, g) {
+  if (!(dt > 0)) return;
+  const h0 = Math.min(dt, 0.1);
+  let vx = 0, vz = 0;
+  if (GW.has) { vx = (rig.position.x - GW.lx) / dt; vz = (rig.position.z - GW.lz) / dt; if (vx * vx + vz * vz > 64) { vx = GW.vx; vz = GW.vz; } }
+  GW.lx = rig.position.x; GW.lz = rig.position.z; GW.has = true;
+  const kv = 1 - Math.exp(-h0 * 16); vx = GW.vx + (vx - GW.vx) * kv; vz = GW.vz + (vz - GW.vz) * kv;
+  const ka = 1 - Math.exp(-h0 * 10);
+  GW.ax += (clamp((vx - GW.vx) / h0, -14, 14) - GW.ax) * ka; GW.az += (clamp((vz - GW.vz) / h0, -14, 14) - GW.az) * ka;
+  GW.vx = vx; GW.vz = vz;
+  const sy = Math.sin(look.yaw), cy = Math.cos(look.yaw), aF = -GW.ax * sy - GW.az * cy, aR = GW.ax * cy - GW.az * sy;   // camera forward (-sin, -cos), right (cos, -sin)
+  const tx = clamp(-aR * 0.0011, -0.012, 0.012), tz = clamp(aF * 0.0013, -0.014, 0.014);   // trails the push: back on a start (+z), forward on a stop
+  const k = 90, c = 2 * Math.sqrt(k) * 0.45, n = Math.ceil(h0 / 0.008), hh = h0 / n;
+  if (JUMP.landAt > GW.land) { GW.land = JUMP.landAt; GW.wd -= 0.11; }   // landing: a downward kick
+  for (let i = 0; i < n; i++) {
+    GW.wx += (k * (tx - GW.ox) - c * GW.wx) * hh; GW.wz += (k * (tz - GW.oz) - c * GW.wz) * hh; GW.ox += GW.wx * hh; GW.oz += GW.wz * hh;
+    GW.wd += (-120 * GW.dip - 2 * Math.sqrt(120) * 0.5 * GW.wd) * hh; GW.dip += GW.wd * hh;
+  }
+  const spd = Math.hypot(vx, vz), sprint = spd > (CONFIG.player.walkSpeed || 1.4) * 1.45 && keys.has('ShiftLeft') ? 1 : 0;
+  GW.sp += (sprint - GW.sp) * (1 - Math.exp(-h0 * (sprint > GW.sp ? 5 : 8)));
+  const ads = g ? clamp(Math.max(g.ads || 0, deskInput.ads ? 1 : 0)) : 0, free = 1 - ads, sp = smoothstep(0, 1, GW.sp) * free;
+  GW.px = GW.ox * free + 0.018 * sp; GW.py = GW.dip * free - 0.045 * sp; GW.pz = GW.oz * free + 0.02 * sp;
+  GW.rp = -0.17 * sp + GW.dip * 0.6 * free; GW.ry = 0.12 * sp + GW.ox * 1.5 * free; GW.rr = 0.3 * sp - GW.ox * 2.2 * free;
+}
 function vmPlace(V, dt) {
   V.base.matrix.identity(); V.base.updateMatrixWorld(true);
   if (V.head) {
@@ -33633,7 +33672,8 @@ function vmPlace(V, dt) {
   } else _vmM.makeScale(0.01, 0.01, 0.01).multiply(_vmM2.makeTranslation(-V.R.eye[0], -V.R.eye[1], -V.R.eye[2]));
   // a little weight: the gun trails your turns and bobs with your steps (the long takes have no walk clip)
   const s = VM.sway, b = V.acts.walk ? 0 : VM.bob, w = clamp(VM.speed / 3, 0, 1);
-  _vmM2.makeRotationFromEuler(_vmE.set(s.y, s.x, 0)).setPosition(Math.sin(b) * 0.006 * w, -Math.abs(Math.cos(b)) * 0.008 * w + (VM.drawT > 0 ? -0.25 * VM.drawT * VM.drawT : 0), 0);
+  const W = GW.on ? GW : GW0;                                   // 3.38 GUN WEIGHT: lag, landing dip, sprint carry (none while aiming)
+  _vmM2.makeRotationFromEuler(_vmE.set(s.y + W.rp, s.x + W.ry, W.rr)).setPosition(Math.sin(b) * 0.006 * w + W.px, -Math.abs(Math.cos(b)) * 0.008 * w + (VM.drawT > 0 ? -0.25 * VM.drawT * VM.drawT : 0) + W.py, W.pz);
   V.base.matrix.copy(_vmM2).multiply(_vmC).multiply(_vmM);
   V.base.updateMatrixWorld(true);
 }
@@ -33699,6 +33739,7 @@ function vmTick(dt) {
   const dy = Math.atan2(Math.sin(look.yaw - VM.lastLook.yaw), Math.cos(look.yaw - VM.lastLook.yaw)), dp = look.pitch - VM.lastLook.pitch; VM.lastLook.yaw = look.yaw; VM.lastLook.pitch = look.pitch;
   VM.sway.x += (clamp(-dy * 0.9, -0.06, 0.06) - VM.sway.x) * Math.min(1, dt * 5);
   VM.sway.y += (clamp(-dp * 0.9, -0.05, 0.05) - VM.sway.y) * Math.min(1, dt * 5);
+  if (GW.on) gwTick(dt, g);                                     // 3.38 GUN WEIGHT
   if (!g) { if (VM.gun) { vmHideGun(VM.gun, false); VM.gun = null; } VM.vis = false; return; }
   vmSetup();
   const key = vmKey(g);
@@ -40085,6 +40126,34 @@ function edpTick(now, force) {
     } catch (e) { console.warn('[drop pool]', t, e); EDP.next = (force ? performance.now() / 1000 : now) + 20; }
     return;   // one a call
   }
+  if (!force && edpPrefit()) { EDP.builtAt = TICK_AT; EDP.next = now + 0.8; }   // 3.38: then each living man's own drop gun
+}
+// 3.38 PREFIT (?prefit=off): on low memory the pool keeps plain guns and a man's random parts went on in the frame he died
+// (the first fit of a type also builds its part templates: 100-350 ms). Now, while it is quiet, each living man in your room
+// or the next gets his own drop gun fitted ahead (one a call); his death takes it. Freed with him if he never dies.
+const PREFIT = { on: !/[?&]prefit=off\b/.test(QS), made: 0, used: 0 };
+function edpPreFree(e) { const d = e.dropPre; e.dropPre = null; if (d && d.p) { try { removeProp(d.p); } catch (er) { /* gone */ } } }
+function edpPrefit() {
+  if (!PREFIT.on || !EDP.on || !EBUILD.on) return false;
+  const cur = stream.current; if (!cur) return false;
+  for (const e of ENEMY.list) {
+    if (e.dead || e.downed || e.unarmed || e.puppet || e.net || e.mine3p || e.dropPre !== undefined || !e.spec || !e.room) continue;
+    if (e.room !== cur && !(e.room.active && Math.abs(e.room.slot - cur.slot) <= 1)) continue;
+    const t = enemyDropType(e); if (!t) { e.dropPre = null; continue; }
+    if (!EDP.bare) {                                                   // full builds in the pool: reserve one for him (a room's third man of a type built his in the kill frame)
+      if (e.spec.db) { e.dropPre = null; continue; }
+      const pre = edpTake(t); if (!pre) return false;
+      e.spec.db = pre.B; e.dropPre = { p: pre.p, t, B: pre.B }; PREFIT.made++;
+      return true;
+    }
+    const B = e.spec.db || (e.spec.db = ebPickBuild(t));
+    if (!B || (!B.ids.length && !B.muz)) { e.dropPre = null; continue; }   // no parts: the plain pool gun is already right
+    const pre = edpTake(t); if (!pre) return false;                    // the pool refills first
+    try { if (pre.bare) edpFit(t, B, pre.p.item); e.dropPre = { p: pre.p, t, B }; PREFIT.made++; }
+    catch (er) { console.warn('[prefit]', t, er); e.dropPre = null; }
+    return true;                                                       // one a call
+  }
+  return false;
 }
 function edpTake(t) { const a = EDP.pool.get(t); if (!a || !a.length) return null; EDP.used++; return a.pop(); }
 // A plain pooled gun takes his parts: createGun's build step (the per-gun syncs) with the store swapped to his build.
@@ -40485,6 +40554,7 @@ function enemySpawnSpot(room, taken = []) {
   return { x: clamp((occ.length % 4 - 1.5) * 0.9, -room.w / 2 + 0.6, room.w / 2 - 0.6), z: range ? farZ - 2 : -room.d / 4, yaw: 0 };
 }
 function removeEnemy(e) {
+  if (e.dropPre) edpPreFree(e);                                   // 3.38 PREFIT: a fitted drop gun he never dropped
   if (e.enade && e.puppet) enadeEnd(e);                           // multiplayer: a copy's grenade in hand goes with it
   if (e.rag) for (const r of e.rag) { ragByCollider.delete(r.col.handle); world.removeRigidBody(r.body); }
   e.rag = null; e.dying = null; e.wounds = null; e.bleedT = undefined; e.downed = null;   // step 19 (step 91)
@@ -41087,7 +41157,7 @@ function enemyAimGrip(e, tgt, out) {
   const dir = _ag.dir.subVectors(tgt, eye).normalize();
   const up = _ag.up.set(0, 1, 0).addScaledVector(dir, -dir.y).normalize();
   const sightH = -gd.palm[1] + (pistol ? 0.03 : 0.06);
-  const want = pistol ? 0.56 : 0.27, reach = sk.upper + sk.fore - 0.015;
+  const want = pistol ? 0.56 : Math.max(0.27, e.net ? netGunBack(e) + 0.05 : 0), reach = sk.upper + sk.fore - 0.015;   // 3.40: his real stock ends in the shoulder pocket (it went through his chest)
   e.B.upperArmR.getWorldPosition(_ag.sh); e.B.upperArmL.getWorldPosition(_ag.sh2);
   const fits = (d) => {
     _ag.g.copy(eye).addScaledVector(dir, d).addScaledVector(up, -sightH);
@@ -41160,6 +41230,112 @@ const _fw = new THREE.Vector3(), _rt = new THREE.Vector3(), _up = new THREE.Vect
 // syringe, part, box: the pose packet's hi letters) holds it low in front of the hip, with a small stand-in of it in the
 // fist; a VR player's tracked, fresh hands go where his real hands are. Gun pose <-> off-gun and relaxed <-> item <-> VR
 // hand are each eased over NARM.blend s. Only e.net bodies (enemyPose calls it for them alone): the AI is untouched.
+/* 3.40 NGRIP (?netgrip=off): the other player's soldier holds his gun with the same fitted glove hands his own view uses
+ * (the pack hands fitted to each gun: the computer arms view and the headset's gun hands), so you see his real grip. The
+ * fitted meshes ride his gun copy (children of its root, identity: the fit is in the gun's own frame); the soldier's arms
+ * reach to their wrists; his model's hands are folded to a point while they show. Needs the fits (the arms rigs: not on the
+ * Xbox / phones); none yet = the old grip. A VR player: the gun hand, and the support hand only while it is on the gun. */
+const NGRIP = { on: !/[?&]netgrip=off\b/.test(QS), M: new THREE.Matrix4(), v: new THREE.Vector3() };
+/* 3.43 NFEET (?netfeet=off): the other player's soldier walks with planted feet. Each foot stays where it landed (world
+ * x / z) while the other swings; a foot that falls 0.1 m (walking) behind its spot under him (the sine stride's spot,
+ * plus his velocity x 0.3 s: where it should land) steps there over 0.22-0.4 s by speed, lifted on an arc. One foot in
+ * the air at a time (the second may leave once the first is 85 % down). A jump over 1.2 m (warp, room change) snaps. */
+const NFEET = { on: !/[?&]netfeet=off\b/.test(QS), v: new THREE.Vector3() };
+function nfeetFoot(e, si, T, fy, dt, ox, oz, creep) {
+  const F = e.nfeet || (e.nfeet = { ft: [null, null], lx: ox, lz: oz, vx: 0, vz: 0, at: 0 });
+  if (si === 0) {                                                    // once a frame: his world velocity
+    const h = Math.max(dt, 1e-3); let vx = (ox - F.lx) / h, vz = (oz - F.lz) / h; F.lx = ox; F.lz = oz;
+    if (vx * vx + vz * vz > 64) vx = vz = 0;
+    const k = 1 - Math.exp(-h * 10); F.vx += (vx - F.vx) * k; F.vz += (vz - F.vz) * k;
+  }
+  let f = F.ft[si];
+  const hx = T.x + F.vx * 0.3, hz = T.z + F.vz * 0.3;                // where this foot wants to be
+  if (!f || Math.hypot(f.x - T.x, f.z - T.z) > 1.2) { f = F.ft[si] = { x: T.x, z: T.z, fx: T.x, fz: T.z, tx: T.x, tz: T.z, t: 1, T: 0.3 }; }
+  const o = F.ft[1 - si], sp = Math.hypot(F.vx, F.vz);
+  if (f.t >= 1) {
+    const d = Math.hypot(f.x - hx, f.z - hz), thr = sp > 0.25 ? 0.1 : 0.06;
+    if (d > thr && (!o || o.t >= 0.85) && (sp > 0.25 || d > 0.08)) {
+      f.T = clamp(0.42 - sp * 0.08, 0.22, 0.42); f.t = 0; f.fx = f.x; f.fz = f.z;
+      f.tx = T.x + F.vx * f.T * 1.1; f.tz = T.z + F.vz * f.T * 1.1;
+    }
+  }
+  let lift = 0;
+  if (f.t < 1) {
+    f.t = Math.min(1, f.t + dt / f.T);
+    const k = smoothstep(0, 1, f.t);
+    f.tx += (T.x + F.vx * f.T * (1 - f.t) * 1.1 - f.tx) * Math.min(1, dt * 12);   // the landing spot follows a turn mid-step
+    f.tz += (T.z + F.vz * f.T * (1 - f.t) * 1.1 - f.tz) * Math.min(1, dt * 12);
+    f.x = f.fx + (f.tx - f.fx) * k; f.z = f.fz + (f.tz - f.fz) * k;
+    lift = Math.sin(Math.PI * f.t) * clamp(0.04 + sp * 0.05, 0.04, 0.12) * (1 - 0.45 * creep);
+  }
+  T.set(f.x, fy + lift, f.z);
+}
+// How far his gun copy reaches behind the grip (its root, +z back): the stock. Measured once per copy from its drawn meshes.
+function netGunBack(e) {
+  const D = e.gun && e.gun.disp; if (!D) return 0;
+  if (D.back === undefined) {
+    const r = D.p.root; r.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(r.matrixWorld).invert(), v = new THREE.Vector3(); let b = 0;
+    r.traverse((o) => { if (!o.isMesh || !o.visible || !o.geometry || (D.ngr && Object.values(D.ngr).includes(o))) return; const P = o.geometry.attributes.position; if (!P) return;
+      const M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), st = Math.max(1, Math.floor(P.count / 400));
+      for (let i = 0; i < P.count; i += st) { v.fromBufferAttribute(P, i).applyMatrix4(M); if (v.z > b && Math.abs(v.x) < 0.1) b = v.z; } });
+    D.back = Math.min(0.5, b);
+    let ys = 0, yn = 0;                                             // 3.42: the butt plate's middle height (the stock line), for the shoulder mount
+    r.traverse((o) => { if (!o.isMesh || !o.visible || !o.geometry || (D.ngr && Object.values(D.ngr).includes(o))) return; const P = o.geometry.attributes.position; if (!P) return;
+      const M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), st = Math.max(1, Math.floor(P.count / 400));
+      for (let i = 0; i < P.count; i += st) { v.fromBufferAttribute(P, i).applyMatrix4(M); if (v.z > b - 0.04 && Math.abs(v.x) < 0.1) { ys += v.y; yn++; } } });
+    D.buttY = yn ? ys / yn : 0;
+  }
+  return D.back;
+}
+/* 3.42 NMOUNT (?netmount=off): the other player's rifle mounted like a shooter does it: the butt plate (netGunBack, D.buttY)
+ * in his right shoulder pocket (shoulder joint, in toward the chest, a little forward), the bore on the line from there to
+ * where he looks; his head welds down and over onto the stock (above). e.aim eases it in ~0.3 s, so the gun rises from the
+ * ready into the shoulder. Pistols keep the extended two-hand hold. Only his copy; his own view is untouched. */
+const NMOUNT = { on: !/[?&]netmount=off\b/.test(QS), p: new THREE.Vector3(), d: new THREE.Vector3(), u: new THREE.Vector3(), r: new THREE.Vector3(), m: new THREE.Matrix4(), q: new THREE.Quaternion() };
+function netMountGrip(e, tgt, out) {
+  const N = NMOUNT, B = e.B, D = e.gun.disp;
+  B.upperArmR.updateWorldMatrix(true, false); N.p.setFromMatrixPosition(B.upperArmR.matrixWorld);
+  B.chest.worldToLocal(N.p); N.p.x -= 0.06; N.p.y -= 0.015; N.p.z -= 0.05; B.chest.localToWorld(N.p);   // the pocket: in from the joint, forward
+  N.d.subVectors(tgt, N.p).normalize();
+  N.m.lookAt(N.p, tgt, _up); N.q.setFromRotationMatrix(N.m);       // the gun's frame as the aimed lookAt below builds it (-z to the target)
+  N.u.set(0, 1, 0).applyQuaternion(N.q);
+  return out.copy(N.p).addScaledVector(N.d, netGunBack(e)).addScaledVector(N.u, -(D.buttY || 0));
+}
+function ngripPre(e) {
+  e.ngrOn = e.ngrOn || [false, false]; e.ngrOn[0] = e.ngrOn[1] = false;
+  const D = e.gun && e.gun.disp, G = D && D.ngr; if (G) for (const k in G) if (G[k] && G[k].isMesh) G[k].visible = false;
+}
+function ngripTarget(e, si, side, NH, out) {
+  if (!e.netGunOn || e.netGunWait || !e.gun || !e.gun.disp || !e.gun.root.visible || !HANDS.ready) return false;
+  if (NH && NH.hasQ && (side === (NH.gh === 'L' ? 'R' : 'L')) && NH.sp !== 1) return false;   // a VR player's free hand: where it really is
+  if (!NH && (e.netHi || '')[si] && (e.netHi || '')[si] !== '-') return false;                  // that hand holds something else
+  const D = e.gun.disp, g = D.g, F = vmhFit(g); if (!F) return false;   // false: still being made; null: none for this gun
+  const S = F.sides[side]; if (!S) return false;
+  const G = D.ngr || (D.ngr = {});
+  let m = G[side];
+  if (!m) {
+    const U = vmhFingU(S.FJ);
+    m = G[side] = new THREE.Mesh(S.mesh.geometry, S.mkMats(U)); m.userData.fingU = U;
+    m.matrixAutoUpdate = false; m.frustumCulled = false; m.castShadow = false; m.receiveShadow = true; m.raycast = () => {};
+    D.p.root.add(m); m.updateMatrixWorld(true);
+    const h = HANDS.list.find((x) => x.left === (side === 'L')); if (!h) { G[side] = null; return false; }
+    G['R' + side] = vmhRootM(h, S.H, S.M);
+  }
+  m.visible = true;
+  NGRIP.M.multiplyMatrices(D.p.root.matrixWorld, G['R' + side]);
+  out.setFromMatrixPosition(NGRIP.M);
+  e.ngrOn[si] = true;
+  return true;
+}
+function ngripHands(e) {
+  const T = e.skin && e.skin.T; if (!T || !e.ngrOn) return;
+  for (let si = 0; si < 2; si++) {
+    const b = T[si ? 'handL' : 'handR']; if (!b) continue;
+    const k = e.ngrOn[si] ? 0.02 : 1;
+    if (b.scale.x !== k) { b.scale.setScalar(k); b.updateWorldMatrix(false, true); }
+  }
+}
+const NETHIP = { on: !/[?&]nethip=off\b/.test(QS) };          // 3.39: the other (computer / pad) player's copy holds the gun forward along his look
 const VRARMS = !/[?&]vrarms=off\b/.test(QS), VRARMS_D = 0.22;   // VRARMS (?vrarms=off): his copy's support hand leaves the gun when his doesn't hold it
 const NARM = { on: !/[?&]netarms=off\b/.test(QS), blend: 0.25, stale: 400, geo: null, mats: null,
   v: { sh: new THREE.Vector3(), r: new THREE.Vector3(), i: new THREE.Vector3(), o: new THREE.Vector3(), d: new THREE.Vector3(), d2: new THREE.Vector3(),
@@ -41265,7 +41441,8 @@ function enemyPose(e, dt, now) {
   const B = e.B;
   // --- smoothed pose parameters ---
   const k = 1 - Math.exp(-dt * 7);
-  e.crouch += (clamp(e.crouchT + e.stumble) - e.crouch) * k;
+  e.crouch += (clamp(e.crouchT + e.stumble) - e.crouch) * (MOM.on && (e.net || e.puppet) ? 1 - Math.exp(-dt * 4.2) : k);   // 3.38: the other player / host's men copies crouch and stand more smoothly (packets step it)
+  if (MOM.on && e.net) { const spT = !e.netH && e.aim < 0.3 && e.speed > 2.0 ? 1 : 0; e.spk = (e.spk || 0) + (spT - (e.spk || 0)) * (1 - Math.exp(-dt * (spT ? 4 : 7))); }   // 3.38: his sprint carry
   e.aim += (e.aimT * (e.reloadT > 0 ? 0 : 1) - e.aim) * (1 - Math.exp(-dt * 9));
   e.stumble = Math.max(0, e.stumble - dt * 0.8);
   // hit flinch: a damped spring on the spine
@@ -41298,7 +41475,8 @@ function enemyPose(e, dt, now) {
   // lean toward the side he steps out to (room x, turned into his own right/left)
   const lpv = e.cover && e.cover.source && e.cover.source.aptPv, leanSide = e.cover && e.cover.peek ? (lpv ? Math.sign(lpv[0] * Math.cos(e.yaw) - lpv[1] * Math.sin(e.yaw)) : e.cover.peek * Math.sign(Math.cos(e.yaw) || 1)) * Math.abs(e.peek) : 0;   // apartment cover: lean toward its step-out side
   const lean2 = leanSide + (tb ? tb.lean * (Math.sign(Math.cos(e.yaw)) || 1) : 0);   // TB: slicing the pie, the gun leans out first
-  B.spine.rotation.set(-0.42 * cr - gait * 0.06 - 0.1 * creep + f.p, e.twist * 0.5 + f.y, -lean2 * 0.18 + f.r, 'YXZ');
+  const mo = MOM.on && !e.dead ? momEnemy(e, dt) : null;           // 3.38 MOMENTUM: leans into starts / turns, rocks back on stops
+  B.spine.rotation.set(-0.42 * cr - gait * 0.06 - 0.1 * creep + f.p + (mo ? mo.p : 0) - (e.spk ? 0.13 * smoothstep(0, 1, e.spk) : 0), e.twist * 0.5 + f.y, -lean2 * 0.18 + f.r + (mo ? mo.r : 0), 'YXZ');
   // aim pitch: what he's looking at, relative to the chest
   threatLocal(e, _ev.c);
   const hasT = (e.engaged && (e.los || e.hasKnown)) || !!e.watch;   // step 11: or a noise / a corner he is watching
@@ -41326,7 +41504,10 @@ function enemyPose(e, dt, now) {
   const hy = clamp(Math.atan2(-_ev.d.x, -_ev.d.z) + (tb ? tb.sx : 0), -1.0, 1.0), hp = clamp(Math.asin(clamp(_ev.d.y, -1, 1)) + (tb ? tb.sy : 0), -0.7, 0.7);   // TB: saccades
   B.neck.rotation.set(hp * 0.4, hy * 0.4, 0, 'YXZ');
   const weld = e.gun.def.cls === 'pistol' ? 0 : e.aim;           // step 66: cheek down onto the stock, head tipped to the gun
-  B.head.rotation.set(hp * 0.6 - 0.14 * weld, hy * 0.6, -0.12 * weld, 'YXZ');
+  if (NMOUNT.on && e.net && weld > 0.001) {                       // 3.42 NMOUNT: the other player's head comes down and over onto the stock (cheek weld), the neck leans in
+    B.neck.rotation.set(hp * 0.4 - 0.1 * weld, hy * 0.4, -0.12 * weld, 'YXZ');
+    B.head.rotation.set(hp * 0.6 - 0.26 * weld, hy * 0.6, -0.22 * weld, 'YXZ');
+  } else B.head.rotation.set(hp * 0.6 - 0.14 * weld, hy * 0.6, -0.12 * weld, 'YXZ');
 
   // --- legs: feet planted on the floor, IK hips -> ankles ---
   _yawQ.setFromAxisAngle(_up, e.yaw + rYaw(e.room));   // step 83: world yaw (the feet are placed in the world)
@@ -41343,6 +41524,7 @@ function enemyPose(e, dt, now) {
     const footY = baseY + sk.ankle + lift + (s > 0 ? cr * 0.03 : 0);   // stairs fix: world y of his own floor (was world 0: legs stretched to / folded up from the wrong floor)
     _ev.t.set(ox, footY, oz).addScaledVector(_fw, fwd + 0.03 * cr).addScaledVector(_rt, wide);
     if (tb) _ev.t.addScaledVector(_tb.md, gfwd);
+    if (NFEET.on && e.net) nfeetFoot(e, si, _ev.t, baseY + sk.ankle + (s > 0 ? cr * 0.03 : 0), dt, ox, oz, creep);   // 3.43 NFEET: planted steps (the sine stride slid on the floor)
     _ev.q.copy(_yawQ);
     if (s > 0 && cr > 0.5) _ev.q.multiply(_ev.q2.setFromAxisAngle(_ev.x.set(1, 0, 0), -0.6 * (cr - 0.5) * 2));   // up on the toes when kneeling
     _ev.a.copy(_fw).add(_ev.b.copy(_up).multiplyScalar(0.05));
@@ -41354,8 +41536,12 @@ function enemyPose(e, dt, now) {
   B.chest.getWorldQuaternion(_ecq);
   const aimW = e.aim;
   // shouldered: palm in front of the right chest; low ready: lower and angled down
-  const rdy = tb ? tb.ready : 0, gc = tb ? tb.gc : 0;          // TB: low ready -> high (compressed) ready as the threat gets close; gun check
+  const nhip = NETHIP.on && e.net && !e.netH ? 1 - (e.spk ? smoothstep(0, 1, e.spk) : 0) : 0;   // 3.39 NETHIP: a computer / pad player's copy carries it where he looks (his own view: the gun forward at the hip), not low ready across the chest
+  const rdy = tb ? tb.ready : nhip, gc = tb ? tb.gc : 0;          // TB: low ready -> high (compressed) ready as the threat gets close; gun check
   _egp.set(0.07 - 0.03 * gc, 0.02 + 0.07 * rdy + 0.1 * gc, -0.25 - 0.04 * rdy - 0.05 * gc);   // low ready: in front of the right chest
+  const spk = e.spk ? smoothstep(0, 1, e.spk) : 0;              // 3.38 SPRINT: carried low across the body, pumping with the stride
+  if (e.net && e.gun && e.gun.disp) { const bk = netGunBack(e); if (bk > 0.12) { _egp.z = Math.min(_egp.z, -(bk + 0.11)); _egp.x += 0.03; } }   // 3.40: the butt ahead of his chest, not through it
+  if (spk > 0.001) { _egp.x += (0.03 - 0.04 * Math.sin(e.phase)) * spk; _egp.y += (-0.09 + 0.035 * Math.cos(e.phase * 2)) * spk; _egp.z += 0.04 * spk; }
   B.chest.localToWorld(_egp);
   if (tb && hasT) {                                              // TB: the muzzle follows the eyes with a lag (skill)
     if (!tb.gaInit) { tb.ga.copy(_ev.c); tb.gaInit = true; } else tb.ga.lerp(_ev.c, 1 - Math.exp(-dt * mix(6, 12, e.skill || 0.4) * (e.visible ? 1.2 : 0.8)));
@@ -41364,7 +41550,7 @@ function enemyPose(e, dt, now) {
   if (aimW > 0.001) {                                             // step 66: aimed from the eye (sights under it, stock in the shoulder)
     if (hasT) _ag.tgt.set(rWX(e.room, _ev.c.x), _ev.c.y, rWZ(e.room, _ev.c.z));
     else enemyEyeW(e, _ag.tgt).addScaledVector(_fw, 5);
-    _egp.lerp(enemyAimGrip(e, _ag.tgt, _ag.out), aimW);
+    _egp.lerp(NMOUNT.on && e.net && e.gun.disp && e.gun.def.cls !== 'pistol' && netGunBack(e) > 0.12 ? netMountGrip(e, _ag.tgt, _ag.out) : enemyAimGrip(e, _ag.tgt, _ag.out), aimW);   // 3.42 NMOUNT: his butt in the shoulder pocket
   }
   if (hasT) e.aimPoint.set(rWX(e.room, _ev.c.x), _ev.c.y, rWZ(e.room, _ev.c.z));
   else e.aimPoint.copy(_egp).addScaledVector(_fw, 5);
@@ -41381,8 +41567,8 @@ function enemyPose(e, dt, now) {
   // low ready: chest yaw, muzzle down 0.7 rad
   // (step 66: from the chest's heading only, so leaning into a crouch doesn't point the muzzle at his feet)
   _ev.d.set(0, 0, -1).applyQuaternion(_ecq);
-  _ev.q.setFromAxisAngle(_up, Math.atan2(-_ev.d.x, -_ev.d.z)).multiply(_ev.q2.setFromEuler(_ev.e.set(-mix(0.72, 0.32, rdy) + 0.55 * gc - 0.4 * (e.reloadT > 0 ? 1 : 0), mix(0.35, 0.14, rdy) + 0.5 * gc, 0.9 * gc)));
-  _ev.q.slerp(_egq, aimW);
+  _ev.q.setFromAxisAngle(_up, Math.atan2(-_ev.d.x, -_ev.d.z)).multiply(_ev.q2.setFromEuler(_ev.e.set(-mix(0.72, 0.32, rdy) + 0.55 * gc - 0.4 * (e.reloadT > 0 ? 1 : 0) - 0.22 * spk, mix(0.35, 0.14, rdy) + 0.5 * gc + (0.35 + 0.12 * Math.sin(e.phase)) * spk, 0.9 * gc + 0.25 * spk)));
+  _ev.q.slerp(_egq, Math.max(aimW, 0.85 * nhip));                 // 3.39 NETHIP: muzzle along his look, held at the compressed ready
   // recoil: muzzle climbs and the gun comes back into the shoulder
   _ev.q.multiply(_ev.q2.setFromAxisAngle(_ev.x.set(1, 0, 0), e.recoil * 0.12));
   e.gunQ.copy(_ev.q);
@@ -41399,6 +41585,7 @@ function enemyPose(e, dt, now) {
 
   // --- arms: right hand on the grip, left hand on the handguard ---
   const W = e.gun.wr;
+  if (e.net && NGRIP.on) ngripPre(e);                             // 3.40 NGRIP: his fitted hands hidden until this frame uses them
   for (let si = 0; si < 2; si++) {
     const s = si ? -1 : 1, side = si ? 'L' : 'R', SN = si ? POSE_L : POSE_R;
     if (s > 0) _ev.t.set(0, 0.035, 0.07);                         // wrist sits behind and above the palm
@@ -41417,6 +41604,7 @@ function enemyPose(e, dt, now) {
     _ev.q.copy(e.gunQ).multiply(_hq);
     _ev.p.set(s * 0.7, -0.75, 0.15).applyQuaternion(_ecq);       // elbows down and out
     _ev.c.set(0, 0, -1).applyQuaternion(_ecq);
+    if (e.net && NGRIP.on && ngripTarget(e, si, side, NH, _ev.t)) { /* 3.40 NGRIP: the wrist where his fitted gun hand is */ }
     if (e.net && NARM.on) narmSide(e, si, s, SN, dt, NH, cr);        // NARM: the other player's empty / item hands (never the AI)
     solveIK(B[SN.upperArm], B[SN.foreArm], sk.upper, sk.fore, _ev.t, _ev.p, _ev.c, B[SN.hand], _ev.q);
   }
@@ -41424,6 +41612,7 @@ function enemyPose(e, dt, now) {
   if (e.enade) enadeArm(e, _ecq);                                 // enemy grenades: the throwing arm
   eRootUpd(e, false);
   enemySkinSync(e);                                               // step 66
+  if (e.net && NGRIP.on) ngripHands(e);                           // 3.40 NGRIP: the soldier's own hands folded away where the fitted ones show
   if (CONFIG.enemy.castShadow && (e.speed > 0.15 || e.turning)) motionShadows();
 }
 
@@ -42443,7 +42632,10 @@ function enemyDropGun(e, dir) {
   try {
     DROP.list = DROP.list.filter((q) => q.inWorld && !q.removing);
     while (DROP.list.length >= DROP.max) { const i = DROP.list.findIndex((q) => !q.holders.length && !q.item.primary); if (i < 0) break; netTakeTx(DROP.list[i]); removeProp(DROP.list[i]); DROP.list.splice(i, 1); }
-    const pre = EDP.on && EBUILD.on && e.spec && !e.spec.db ? edpTake(t) : null;   // update 2.66: built ahead in a quiet moment
+    const dp = e.dropPre && e.dropPre.t === t ? e.dropPre : null;   // 3.38: his own gun, fitted in a quiet moment while he lived (low memory)
+    if (e.dropPre && !dp) edpPreFree(e);
+    e.dropPre = null;
+    const pre = dp ? { p: dp.p, B: dp.B, bare: false } : EDP.on && EBUILD.on && e.spec && !e.spec.db ? edpTake(t) : null;   // update 2.66: built ahead in a quiet moment
     EDP.killT = wnow();
     if (pre && pre.B) e.spec.db = pre.B;
     const B = EBUILD.on && e.spec ? (e.spec.db || (e.spec.db = ebPickBuild(t))) : null;
@@ -43523,6 +43715,7 @@ function enemyOffscreen(e) {
 function enemiesUpdate(dt, now, dtP = dt, nowP = now) {   // step 45: world dt / time for the men, real for you
   updatePlayerVitals(dtP, nowP);
   enemiesDyingUpdate(dt);                                       // step 19: death motion, drips and bleeding
+  if (ENADE && ENADE.live.size) enadeSweep(now);                         // 3.36: a man killed mid-throw drops his grenade now (the sweep only ran in a living man's turn: it floated until you left the room)
   if (AI_ON()) aiDoors();                                       // step 11: a door opening into a room is heard
   if (SURR.on) surrFrame();                                     // step 117: your bore lines, once a frame
   rfTick(dt, now);                                              // reinforcements (CONFIG.enemy.reinforce, ?reinf=off)
@@ -58125,6 +58318,7 @@ function sbodyBuild(M0) {
     ng.setIndex(cnt > 65535 ? new THREE.Uint32BufferAttribute(tri, 1) : new THREE.Uint16BufferAttribute(tri, 1));
     ng.computeBoundingSphere();
     if (k !== 'boots') sbodySlim(k, pos, si, sw);                  // 2.28: his padded cloth brought down to your body's own girth (the kit sits on it)
+    else if (SB_BOOT.on) sbodyBoots(pos, si, sw);                   // 3.36: boots slimmed with the trousers (their shafts poked through the slimmed legs) and less chunky
     const mat = sm.material.clone();
     mat.side = THREE.DoubleSide; mat.envMapIntensity = 0.12; mat.metalness = 0; if (mat.metalnessMap) mat.metalnessMap = null;   // 2.28: matte cloth (it read as shiny)
     if (mat.roughnessMap) mat.roughness = Math.max(mat.roughness, 1); else mat.roughness = 0.92;
@@ -58161,6 +58355,20 @@ function sbodyReach(geoPos, si, sw, cnt, pick) {                     // per bone
   }
   const q = (a) => { if (a.length < 12) return 0; a.sort((x, y) => x - y); return a[Math.floor((a.length - 1) * SB_SLIM.pct)]; };
   return L.map((A) => A.map(q));
+}
+// 3.36 (?bootslim=off): the boots narrowed about their bones by the trouser slimming of those bones (shafts stay inside the hems)
+// x SB_BOOT.k (less chunky); heights unchanged, so the soles stay on the floor.
+const SB_BOOT = { on: !/[?&]bootslim=off\b/.test(QS), k: 0.88 };
+function sbodyBoots(pos, si, sw) {
+  const f = SBODY.slim && SBODY.slim.pants, ax = BODY.rest.map((m) => new THREE.Vector3().setFromMatrixPosition(m));
+  for (let i = 0, N = pos.length / 3; i < N; i++) {
+    let fx = 0, ff = 0, fb = 0, cx = 0, cz = 0, ws = 0;
+    for (let j = 0; j < 4; j++) { const w = sw[i * 4 + j]; if (!(w > 0)) continue; const b = si[i * 4 + j], F = f && f[b] ? f[b] : [1, 1, 1]; fx += F[0] * w; ff += F[1] * w; fb += F[2] * w; cx += ax[b].x * w; cz += ax[b].z * w; ws += w; }
+    if (ws <= 0) continue;
+    fx /= ws; ff /= ws; fb /= ws; cx /= ws; cz /= ws;
+    const dz = pos[i * 3 + 2] - cz, K = SB_BOOT.k;
+    pos[i * 3] = cx + (pos[i * 3] - cx) * fx * K; pos[i * 3 + 2] = cz + dz * K * (dz < 0 ? Math.max(ff, 0.92) : fb);   // the toe keeps most of its length
+  }
 }
 function sbodySlim(k, pos, si, sw) {
   const src = k === 'jacket' ? BODY.meshes[0] : BODY.meshes[1]; if (!src) return;
@@ -58447,6 +58655,10 @@ function footFloor(v, snap) {
     let qc, y;
     if (onF) { const k = Math.min(S.nf - 2, Math.floor(q / g)); qc = (k + 0.5) * g; y = (k + 1) * S.riser; }
     else { const k = Math.min(S.nf - 2, Math.floor((S.run - q) / g)); qc = S.run - (k + 0.5) * g; y = S.h1 + (k + 1) * S.riser; }
+    if (S.k > 1) {                                            // 3.35: k-floor wells: the tread of the floor you are on (feet went to floor 0's flight)
+      const ramp = onF ? S.h1 * q / S.run : S.rise - (S.rise - S.h1) * q / S.run;
+      y += Math.round((stairFloor(S, lx, lz, hint) - ramp) / S.rise) * S.rise;
+    }
     v.x = rWX(r, S.xp - S.side * qc);
     return r.origin.y + y;
   }
@@ -58569,6 +58781,46 @@ function bodyLocoSpeed(eye, dt) {
 }
 
 // Before the weapons: head -> neck -> torso -> pelvis -> legs and feet; holster / pouch sockets.
+/* 3.38 MOMENTUM (?momentum=off): weight in starts, stops and turns. The neck's horizontal acceleration (smoothed) pushes the
+ * hips the other way through a slightly underdamped spring: speeding up the chest leans in, stopping it rocks back past
+ * upright and settles, a running turn or strafe banks the body into the turn (centripetal acceleration). Your body (the
+ * camera never moves) and every man / the other player's soldier (spine pitch and roll from his own velocity). */
+const MOM = { on: !/[?&]momentum=off\b/.test(QS), k: 0.0075, max: 0.075, vr: 0.55, spK: 70, spZ: 0.55, eK: 0.028, eMax: 0.16 };
+function momBody(P, C7, dt, s, vr) {
+  const M = BODY.mom || (BODY.mom = { lx: 0, lz: 0, has: false, vx: 0, vz: 0, ax: 0, az: 0, ox: 0, oz: 0, wx: 0, wz: 0 });
+  if (!(dt > 0) || !BODY.init) { M.has = false; M.ox = M.oz = M.wx = M.wz = M.ax = M.az = 0; return; }
+  if (M.has) {
+    let vx = (C7.x - M.lx) / dt, vz = (C7.z - M.lz) / dt;
+    if (vx * vx + vz * vz > 64) { vx = M.vx; vz = M.vz; M.ox = M.oz = M.wx = M.wz = 0; }   // a teleport / recentre: no fling
+    const kv = 1 - Math.exp(-dt * 18), nvx = M.vx + (vx - M.vx) * kv, nvz = M.vz + (vz - M.vz) * kv;
+    const ka = 1 - Math.exp(-dt * 9);
+    M.ax += (bclamp((nvx - M.vx) / dt, -14, 14) - M.ax) * ka; M.az += (bclamp((nvz - M.vz) / dt, -14, 14) - M.az) * ka;
+    M.vx = nvx; M.vz = nvz;
+  }
+  M.lx = C7.x; M.lz = C7.z; M.has = true;
+  const K = MOM.k * s * (vr ? MOM.vr : 1), mx = MOM.max * s;
+  let tx = -M.ax * K, tz = -M.az * K; const tl = Math.hypot(tx, tz); if (tl > mx) { tx *= mx / tl; tz *= mx / tl; }
+  const k = MOM.spK, c = 2 * Math.sqrt(k) * MOM.spZ, n = Math.min(8, Math.ceil(dt / 0.008)), h = Math.min(dt, 0.1) / n;
+  for (let i = 0; i < n; i++) { M.wx += (k * (tx - M.ox) - c * M.wx) * h; M.wz += (k * (tz - M.oz) - c * M.wz) * h; M.ox += M.wx * h; M.oz += M.wz * h; }
+  P.x += M.ox; P.z += M.oz;
+}
+// A man's version: pitch / roll for his spine from his own velocity (room-local), springs per man. Returns e.mom.
+function momEnemy(e, dt) {
+  const M = e.mom || (e.mom = { lx: e.pos.x, lz: e.pos.y, vx: 0, vz: 0, ax: 0, az: 0, p: 0, r: 0, wp: 0, wr: 0 });
+  if (!(dt > 0)) return M;
+  const h0 = Math.min(dt, 0.25);                                     // from his position (copies and the other player's soldier have no AI velocity)
+  let vx = (e.pos.x - M.lx) / dt, vz = (e.pos.y - M.lz) / dt; M.lx = e.pos.x; M.lz = e.pos.y;
+  if (vx * vx + vz * vz > 64) { vx = M.vx; vz = M.vz; }             // a warp (room change, respawn)
+  const kv = 1 - Math.exp(-h0 * 14); vx = M.vx + (vx - M.vx) * kv; vz = M.vz + (vz - M.vz) * kv;
+  const ka = 1 - Math.exp(-h0 * 8);
+  M.ax += (clamp((vx - M.vx) / h0, -12, 12) - M.ax) * ka; M.az += (clamp((vz - M.vz) / h0, -12, 12) - M.az) * ka;
+  M.vx = vx; M.vz = vz;
+  const sy = Math.sin(e.yaw), cy = Math.cos(e.yaw), aF = -M.ax * sy - M.az * cy, aR = M.ax * cy - M.az * sy;   // his forward (-sin, -cos), right (cos, -sin)
+  const tp = clamp(-aF * MOM.eK, -MOM.eMax, MOM.eMax), tr = clamp(-aR * MOM.eK * 0.8, -MOM.eMax, MOM.eMax);   // forward: lean in (spine x < 0); right: lean right (z < 0)
+  const k = MOM.spK * 0.8, c = 2 * Math.sqrt(k) * MOM.spZ, n = Math.min(30, Math.ceil(h0 / 0.008)), h = h0 / n;
+  for (let i = 0; i < n; i++) { M.wp += (k * (tp - M.p) - c * M.wp) * h; M.wr += (k * (tr - M.r) - c * M.wr) * h; M.p += M.wp * h; M.r += M.wr * h; }
+  return M;
+}
 function bodyPre(dt) {
   if (!BODY.ready) return;
   if (!SBODY.state) sbodyTick();                                  // SOLDIER BODY: his clothes, the first frame his model is in
@@ -58643,6 +58895,7 @@ function bodyPre(dt) {
   const Lt = 0.585 * s;
   _bdq.b.setFromAxisAngle(BUP, yaw);
   const P = _bx[3].set(0, -Lt * Math.cos(lean), Lt * Math.sin(lean) - 0.03 * s).applyQuaternion(_bdq.b).add(C7);
+  if (MOM.on) momBody(P, C7, dt, s, vr);                       // 3.38: hips lag the neck's acceleration (lean into starts and turns, rock back on stops)
   // Walking speed from the pelvis.
   if (BODY.hasLast && dt > 0) {
     const v = _bx[4].subVectors(P, BODY.lastP).divideScalar(dt); v.y = 0;
@@ -63845,7 +64098,7 @@ if (/[?&]dev\b/.test(QS)) window.__cqcDev = { TPRE, titlePreload, PCW, AOF, AOG,
     writeBones(h); h.root.matrix.compose(P, Q, one); h.root.matrixWorldNeedsUpdate = true; h.root.visible = true; h.root.updateMatrixWorld(true);
     return !!h.gcLim;
   } };
-if (window.__cqcDev) Object.assign(window.__cqcDev, { SBL, sbAt, sbFlat, sbPool, sbSpill, fxFloorY, updateBloodPools, stairFloor });   // STAIR BLOOD
+if (window.__cqcDev) Object.assign(window.__cqcDev, { PREFIT, EDP, SBL, sbAt, sbFlat, sbPool, sbSpill, fxFloorY, updateBloodPools, stairFloor });   // STAIR BLOOD
 if (window.__cqcDev) Object.assign(window.__cqcDev, { SAFEQ, SPB, GL });   // 2.87 checks
 if (window.__cqcDev) Object.assign(window.__cqcDev, { layoutCheck, layoutIssues, layoutHashOf, roomIdOf, moodApply, MOOD, streamOf: () => stream, normalParams, BAY, BAYD, bayEnv, BAYT, bayTargetAt, bayScore, BAYC, bayButton, bayDeskPress, bayBrassSweep, BAL, balDrift, DRIFT, BRASS, roomMem });   // 3.07 range bay
 if (window.__cqcDev) Object.assign(window.__cqcDev, { bodyPre, bodyArms, BODY, SBODY, sbodyBuild, WEAR, wearApply, rigTick, comfort, VIEW_FIT, viewFitStep, fovFor, TERM, termDraw, updateDeskGunInput });   // body position / field of view checks
