@@ -3672,3 +3672,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - cqc/tools/layoutcheck.js [--seeds 20] [--slots 300] [--seed-list a,b]: runs it in headless Chromium, prints a table per type and every failing room id; exit 1 on a failure or a non-deterministic room.
 - Baseline (20 world seeds x 400 slots): 4326 combat rooms in 10.5 s, 0 failing, 0 not deterministic, 24 QC warnings (records / small locker rooms). Items avg / max: hall 26.5 / 33, lockers 15.1 / 26, mechanical 10.0 / 18, office 13.4 / 20, records 13.0 / 23, storage 15.3 / 24. Checked the checker: a crate in a doorway and a wall across the room are flagged, the hash changes with a 1 cm move.
 - Room ID for bug reports: the M menu's top line shows "Room ID <world seed>-<slot>" (roomIdOf).
+
+## CQC 3.24: fewer repeated room types (step 2 of 10; ?norep=off = old odds)
+- NOREP (before roomPlan): a combat room type seen 2 rooms back weighs x0.25, 3 rooms back x0.6 (the previous room's type was already excluded); stairwells, facility rooms, ranges are skipped when counting back. Plans only (seeded), so both multiplayer sides pick the same; NET_PROTO 11.
+- layoutCheck reports how often a room has the type of the room 1 / 2 / 3 combat rooms back. 20 seeds x 400 slots: 6.4 / 20.8 / 12.4 % before, 0 / 10.2 / 15.5 % now (1 back was not 0 before: a stairwell between let the same type follow).
+- layoutBlockers now uses the furniture's walk boxes turned as activateRoom makes them (it used a padded axis box, stricter than the men's nav: one new storage room read as "doors not connected").
+- Table cut (TABLE_CUT, ?tablecut=off): loosePathFix also leaves out a loose table that closes the men's only door-to-door walk (QC passes it at the player's radius; you can push it, their nav cannot). Found as room 6-97 (storage) once the new type order made it. 20 seeds x 400 slots: 0 failing, 0 not deterministic; bot 3 rooms PASS.

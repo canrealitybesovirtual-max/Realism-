@@ -24,18 +24,19 @@ const freePort = () => new Promise((res) => { const s = net.createServer(); s.li
   const errs = []; page.on('pageerror', (e) => errs.push(String(e).slice(0, 300)));
   let code = 0;
   try {
-    await page.goto(`http://127.0.0.1:${port}/cqc/index.html?dev&legal=skip&device=pc&lite=on&lowmem=on`, { waitUntil: 'domcontentloaded', timeout: 120000 });
+    await page.goto(`http://127.0.0.1:${port}/cqc/index.html?dev&legal=skip&device=pc&lite=on&lowmem=on${arg('url-extra', '') || ''}`, { waitUntil: 'domcontentloaded', timeout: 120000 });
     await page.waitForFunction(() => window.__cqcDev && window.__cqcDev.layoutCheck && window.__cqcDev.isReady && window.__cqcDev.isReady(), null, { timeout: 600000, polling: 1000 });
-    const all = { rooms: 0, fails: [], warns: [], nondet: [], types: {}, ms: 0 };
+    const all = { rooms: 0, fails: [], warns: [], nondet: [], types: {}, rep: [0, 0, 0], ms: 0 };
     for (const s of seeds) {                                        // one seed per call: the page stays responsive between
       const r = await page.evaluate(([s2, n]) => window.__cqcDev.layoutCheck({ seeds: [s2], slots: n }), [s, slots]);
-      all.rooms += r.rooms; all.fails.push(...r.fails); all.warns.push(...r.warns); all.nondet.push(...r.nondet); all.ms += r.ms;
+      all.rooms += r.rooms; all.fails.push(...r.fails); all.warns.push(...r.warns); all.nondet.push(...r.nondet); all.ms += r.ms; if (r.rep) r.rep.forEach((v, i) => { all.rep[i] += v; });
       for (const [t, v] of Object.entries(r.types)) { const a = all.types[t] || (all.types[t] = { n: 0, items: 0, itemsMax: 0, area: 0, areaMin: 1e9, fails: 0 });
         a.items = (a.items * a.n + v.items * v.n) / (a.n + v.n); a.area = (a.area * a.n + v.area * v.n) / (a.n + v.n); a.n += v.n;
         a.itemsMax = Math.max(a.itemsMax, v.itemsMax); a.areaMin = Math.min(a.areaMin, v.areaMin); a.fails += v.fails; }
       process.stdout.write(`seed ${s}: ${r.rooms} rooms, ${r.fails.length} failing, ${r.nondet.length} not deterministic (${r.ms} ms)\n`);
     }
     console.log(`\n${all.rooms} rooms over ${seeds.length} world seeds x ${slots} slots in ${(all.ms / 1000).toFixed(1)} s`);
+    console.log(`same type as 1 / 2 / 3 rooms back: ${all.rep.map((v) => (100 * v / Math.max(1, all.rooms)).toFixed(1) + '%').join(' / ')}`);
     console.log('type        rooms  items avg/max  open floor avg/min (m2)  failing');
     for (const [t, a] of Object.entries(all.types).sort()) console.log(`${t.padEnd(11)} ${String(a.n).padStart(5)}  ${a.items.toFixed(1).padStart(5)} / ${String(a.itemsMax).padEnd(4)}  ${a.area.toFixed(1).padStart(8)} / ${a.areaMin.toFixed(1).padEnd(14)} ${a.fails}`);
     if (all.nondet.length) { code = 1; console.log(`\nNOT DETERMINISTIC (multiplayer would build different rooms): ${all.nondet.length}\n  ` + all.nondet.slice(0, 40).join('\n  ')); }
