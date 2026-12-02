@@ -1,19 +1,17 @@
 // Zombie complex, Phase 1 loader: levels.mjs -> greybox geometry, streaming cells, portals, colliders.
 // Pure data (no three.js), so it runs in Node for tests and in the browser for the game.
 // Plan units metres. world.x = plan x, world.z = plan y, world.y = up.
-import { FLOORS, CORE, doorsOf, buildCells, G } from './levels.mjs';
+import { FLOORS, CORE, COLS, W, H, doorsOf, buildCells, G } from './levels.mjs';
 
 // Placeholder heights until Phase 0 measures them (brief §5).
 export const DIM = {
   slab: 1.5, roomH: 3.0, corrH: 2.7, ftf: 4.5, doorH: 2.1, wallT: 0.2, outerT: 1.0,
   riser: 0.18, tread: 0.28,
-  landU: 3.2, stairHalf: 2.3, coreHalf: 0.15, f1N: 13, f2N: 12, // stair: door landing depth, half usable width, centre wall
+  coreHalf: 0.1, f1N: 13, f2N: 12,                    // stair: centre wall half thickness, risers per flight
   waterH: 0.4, colR: 0.6, railH: 1.05, fireW: 1.8,
 };
 DIM.farY = DIM.f1N * DIM.riser;                       // 2.34: half landing (vault tunnel joins here, between 100 and 200)
-DIM.u1 = DIM.landU + (DIM.f1N - 1) * DIM.tread;       // 6.56: half landing starts
 export const LEVEL_Y = { l400: 13.5, l300: 9, l200: 4.5, l100: 0, b: -4.5 };
-const OUT_X = 160;                                    // plan x past the box = vault tunnel side (100 Level), floor at the half landing
 const E = 1e-6;
 
 // Greybox colours (linear-ish pastels from plan-viewer, darkened for floors).
@@ -70,13 +68,27 @@ function subRect(r, h) {
 }
 const subAll = (rs, holes) => holes.reduce((acc, h) => acc.flatMap(r => subRect(r, h)), rs);
 
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+function basisQuat(X, Y, Z) {                           // rotation matrix with columns X, Y, Z -> quaternion [x, y, z, w]
+  const m00 = X[0], m10 = X[1], m20 = X[2], m01 = Y[0], m11 = Y[1], m21 = Y[2], m02 = Z[0], m12 = Z[1], m22 = Z[2], t = m00 + m11 + m22;
+  if (t > 0) { const s = 0.5 / Math.sqrt(t + 1); return [(m21 - m12) * s, (m02 - m20) * s, (m10 - m01) * s, 0.25 / s]; }
+  if (m00 > m11 && m00 > m22) { const s = 2 * Math.sqrt(1 + m00 - m11 - m22); return [0.25 * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s]; }
+  if (m11 > m22) { const s = 2 * Math.sqrt(1 + m11 - m00 - m22); return [(m01 + m10) / s, 0.25 * s, (m12 + m21) / s, (m02 - m20) / s]; }
+  const s = 2 * Math.sqrt(1 + m22 - m00 - m11); return [(m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s];
+}
+
 // ---------------------------------------------------------------- stairs (same plan position on every level)
 // Local frame: u from the door wall into the room, v along the room's long side (plan y). Door at v = m.
 export function stairFrame(s) {
-  const doorE = s.d === 'e', m = s.h / 2;
-  const X = u => (doorE ? s.x + s.w - u : s.x + u);   // plan x of local u
-  const su = doorE ? -1 : 1;                           // +u direction in plan x
-  return { s, m, X, su, v0: s.y + m - DIM.stairHalf, v1: s.y + m + DIM.stairHalf, vm: s.y + m };
+  // Switchback in the stair room: landing A (door) at the end of the long axis nearest the door, flight 1 up the
+  // first half of the width to the half landing at the far end, flight 2 back up the other half to the next level.
+  const d = doorsOf(s)[0], alongY = s.h >= s.w, L = alongY ? s.h : s.w, Wd = alongY ? s.w : s.h;
+  const dt = alongY ? d.y - s.y : d.x - s.x, flip = dt > L / 2;
+  const P = (u, v) => { const a = flip ? L - u : u; return alongY ? [s.x + v, s.y + a] : [s.x + a, s.y + v]; };
+  const uDir = alongY ? [0, flip ? -1 : 1] : [flip ? -1 : 1, 0], vDir = alongY ? [1, 0] : [0, 1];
+  const la = 1.0, lb = Math.max(0.7, Math.min(1.0, L - la - 2.4));
+  const rect = (u0, v0, u1, v1) => { const a = P(u0, v0), b = P(u1, v1); return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]; };
+  return { s, alongY, L, Wd, P, uDir, vDir, la, lb, u1: L - lb, vm: Wd / 2, rect };
 }
 
 // ---------------------------------------------------------------- one level
@@ -91,15 +103,15 @@ function buildLevel(L) {
   const roomAt = (x, y) => rooms.findIndex(r => x > r.x + E && x < r.x + r.w - E && y > r.y + E && y < r.y + r.h - E);
   const inCorr = (x, y) => corr.some(c => x >= c.x - E && x <= c.x + c.w + E && y >= c.y - E && y <= c.y + c.h + E);
   const spaceAt = (x, y) => { const r = roomAt(x, y); return r >= 0 ? r : inCorr(x, y) ? 'C' : -1; };
-  const outY = x => (x > OUT_X + E ? DIM.farY : 0);   // vault tunnel side sits at the half landing
-  const floorOf = (sp, x) => y0 + outY(x);
+  const outY = (x, y) => (x < -E || x > W + E || y < -E || y > H + E ? (O.dy || 0) : 0);   // outside the box (vault tunnel side)
+  const floorOf = (sp, x, y) => y0 + outY(x, y);
   const heightOf = sp => sp === 'C' ? DIM.corrH : (isStair(sp) || isLift(sp)) ? (top ? DIM.roomH : DIM.ftf) : DIM.roomH;
   const cellAt = (x, y) => S.cellAt(x, y);
 
   const cells = S.cells.map((c, i) => ({ n: c.n, area: c.area, corr: !!c.corr, t: c.r ? c.r.t : 'corr', A: Acc(), W: Acc(), bb: [1e9, 1e9, -1e9, -1e9] }));
   const accOf = i => cells[i] && cells[i].A;
   const grow = (i, x, z) => { const b = cells[i] && cells[i].bb; if (!b) return; b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], z); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], z); };
-  const colliders = [], openings = [], portals = [], doors = [];
+  const colliders = [], openings = [], portals = [], doors = [], openSegs = [];
   const addCol = (c, cs) => colliders.push({ ...c, cells: [...new Set(cs.filter(i => i >= 0))] });
   const cuboid = (x0, y0_, z0, x1, y1, z1, cs, mat = 'concrete') => addCol({ t: 'box', c: [(x0 + x1) / 2, (y0_ + y1) / 2, (z0 + z1) / 2], h: [Math.abs(x1 - x0) / 2, Math.abs(y1 - y0_) / 2, Math.abs(z1 - z0) / 2], mat }, cs);
 
@@ -119,7 +131,7 @@ function buildLevel(L) {
     const tt = d.rot * Math.PI / 180, inX = -Math.sin(tt), inY = Math.cos(tt);
     const other = cellAt(d.x - inX * 0.6, d.y - inY * 0.6);
     const kind = isLift(ri) ? 'lift' : isStair(ri) ? 'stair' : 'room';
-    const fy = floorOf(ri, d.x - inX * 0.6);
+    const fy = floorOf(ri, d.x - inX * 0.6, d.y - inY * 0.6);
     openings.push({ o, c, a: t - d.d / 2, b: t + d.d / 2, y0: fy, y1: fy + DIM.doorH, kind, room: ri, other, dbl: d.dbl, lock: d.lock, inN: [inX, inY], w: d.d });
   }));
   const edgeCoords = { v: new Set(), h: new Set() };
@@ -130,7 +142,7 @@ function buildLevel(L) {
     const sA = o === 'v' ? spaceAt(x - 0.01, y) : spaceAt(x, y - 0.01), sB = o === 'v' ? spaceAt(x + 0.01, y) : spaceAt(x, y + 0.01);
     if (edgeCoords[o].has(+c.toFixed(4)) && sA !== sB) {
       const cA = o === 'v' ? cellAt(x - 0.75, y) : cellAt(x, y - 0.75), cB = o === 'v' ? cellAt(x + G + 0.75, y) : cellAt(x, y + G + 0.75);
-      const fy = Math.max(o === 'v' ? floorOf(sA, x - 0.6) : y0, o === 'v' ? floorOf(sB, x + 0.6) : y0);
+      const fy = Math.max(o === 'v' ? floorOf(sA, x - 0.6, y) : floorOf(sA, x, y - 0.6), o === 'v' ? floorOf(sB, x + 0.6, y) : floorOf(sB, x, y + 0.6));
       openings.push({ o, c, a: t - d / 2, b: t + d / 2, y0: fy, y1: fy + DIM.doorH + 0.2, kind: 'blast', A: cA, B: cB, w: d, outside: cA < 0 || cB < 0 });
     } else freeParts.push({ o, c: c, t, d, kind: 'blast', A: o === 'v' ? cellAt(x - 0.75, y) : cellAt(x, y - 0.75), B: o === 'v' ? cellAt(x + G + 0.75, y) : cellAt(x, y + G + 0.75) });
   }
@@ -138,15 +150,6 @@ function buildLevel(L) {
     const o = o0 === 'v' ? 'v' : 'h';
     freeParts.push({ o, c: (o === 'v' ? x : y) + G / 2, t: o === 'v' ? y : x, d, kind: 'fire',
       A: o === 'v' ? cellAt(x - 0.75, y) : cellAt(x, y - 0.75), B: o === 'v' ? cellAt(x + G + 0.75, y) : cellAt(x, y + G + 0.75) });
-  }
-
-  // Stair usable strip (the rest of the 10 x 16 stair room is closed riser space).
-  const stairOf = ri => isStair(ri) ? stairFrame(rooms[ri]) : null;
-  function clipFaceRange(sp, o, a, b) {
-    if (typeof sp !== 'number' || !isStair(sp)) return [a, b];
-    const f = stairOf(sp);
-    if (o === 'h') return null;                         // long-side walls are hidden in the closed strips
-    return [Math.max(a, f.v0), Math.min(b, f.v1)];
   }
 
   // ---- walls: every plan line where the space on each side differs
@@ -168,13 +171,14 @@ function buildLevel(L) {
       const mid = (a + b) / 2;
       const sL = o === 'v' ? spaceAt(c - 1e-3, mid) : spaceAt(mid, c - 1e-3), sR = o === 'v' ? spaceAt(c + 1e-3, mid) : spaceAt(mid, c + 1e-3);
       if (sL === sR) continue;
+      if (typeof sL === 'number' && typeof sR === 'number' && sL >= 0 && sR >= 0 && rooms[sL].g && rooms[sL].g === rooms[sR].g) { openSegs.push({ o, c, a, b, sL, sR }); continue; }
       wallSegs++;
       const ops = openings.filter(p => p.o === o && Math.abs(p.c - c) < 1e-3 && p.b > a + E && p.a < b - E);
       const cL = sL === -1 ? -1 : sideCell(o, c, a, b, -1), cR = sR === -1 ? -1 : sideCell(o, c, a, b, 1);
       // collider (outer walls thick, outward)
       const outward = sL === -1 ? -1 : sR === -1 ? 1 : 0;
       const t0 = outward ? (outward < 0 ? -DIM.outerT : -DIM.wallT / 2) : -DIM.wallT / 2, t1 = outward ? (outward < 0 ? DIM.wallT / 2 : DIM.outerT) : DIM.wallT / 2;
-      const sides = [[sL, c - 0.5], [sR, c + 0.5]].filter(q => q[0] !== -1).map(([sp, px]) => ({ f: floorOf(sp, o === 'v' ? px : mid), H: heightOf(sp) }));
+      const sides = [[sL, c - 0.5], [sR, c + 0.5]].filter(q => q[0] !== -1).map(([sp, q]) => ({ f: o === 'v' ? floorOf(sp, q, mid) : floorOf(sp, mid, q), H: heightOf(sp) }));
       const yb = Math.min(...sides.map(q => q.f)), ytop = Math.max(y0 + yTop, ...sides.map(q => q.f + q.H));
       for (const [ta, ya, tb, yb2] of subAll([[a, yb, b, ytop]], ops.map(p => [p.a, p.y0, p.b, p.y1]))) {
         if (o === 'v') cuboid(c + t0, ya, ta, c + t1, yb2, tb, [cL, cR]); else cuboid(ta, ya, c + t0, tb, yb2, c + t1, [cL, cR]);
@@ -182,9 +186,8 @@ function buildLevel(L) {
       // faces, one per side
       for (const [sp, cell, sg] of [[sL, cL, -1], [sR, cR, 1]]) {
         if (sp === -1 || cell < 0) continue;
-        const rr = clipFaceRange(sp, o, a, b); if (!rr || rr[1] - rr[0] < 1e-3) continue;
-        const px = o === 'v' ? c + sg * 0.3 : mid;
-        const fy = floorOf(sp, px), H = heightOf(sp);
+        const rr = [a, b];
+        const fy = o === 'v' ? floorOf(sp, c + sg * 0.3, mid) : floorOf(sp, mid, c + sg * 0.3), H = heightOf(sp);
         const col = isLift(sp) ? C_LIFT : sp === 'C' ? C_CORR_WALL : C_WALL;
         const cf = c + sg * DIM.wallT / 2;
         for (const [ta, ya, tb, yb2] of subAll([[rr[0], fy, rr[1], fy + H]], ops.map(p => [p.a, p.y0, p.b, p.y1]))) {
@@ -256,7 +259,7 @@ function buildLevel(L) {
 
   // ---- free-standing partitions across corridors: fire doors and corridor blast doors
   for (const f of freeParts) {
-    const t0 = f.t - f.d / 2, t1 = f.t + f.d / 2, fy = y0 + outY(f.o === 'v' ? f.c : f.t), H = DIM.corrH;
+    const t0 = f.t - f.d / 2, t1 = f.t + f.d / 2, fy = y0 + (f.o === 'v' ? outY(f.c, f.t) : outY(f.t, f.c)), H = DIM.corrH;
     const ow = f.kind === 'blast' ? f.d - 0.04 : Math.min(DIM.fireW, f.d - 0.4);
     const oa = f.t - ow / 2, ob = f.t + ow / 2, oy1 = fy + DIM.doorH + (f.kind === 'blast' ? 0.2 : 0);
     const hT = f.kind === 'blast' ? 0.45 : DIM.wallT / 2;
@@ -273,6 +276,13 @@ function buildLevel(L) {
       inN: f.o === 'v' ? [1, 0] : [0, 1], kind: f.kind, lock: false, portal: pi, swingBoth: true });
   }
 
+  // open portals between rooms of one group (one open space)
+  for (const g of openSegs) {
+    const fy = y0, cy = y0 + DIM.roomH;
+    const q = g.o === 'v' ? [[g.c, fy, g.a], [g.c, fy, g.b], [g.c, cy, g.b], [g.c, cy, g.a]] : [[g.a, fy, g.c], [g.b, fy, g.c], [g.b, cy, g.c], [g.a, cy, g.c]];
+    addPortal({ a: g.sL, b: g.sR, q, kind: 'open', always: true, y: fy });
+  }
+
   // ---- floors and ceilings
   const voidsHere = F.voids.map(v => [v[0], v[1], v[0] + v[2], v[1] + v[3]]);
   const below = FLOORS[L + 1], voidsAbove = (L > 0 ? FLOORS[L - 1].voids : []).map(v => [v[0], v[1], v[0] + v[2], v[1] + v[3]]);
@@ -287,22 +297,24 @@ function buildLevel(L) {
 
   rooms.forEach((r, ri) => {
     if (isStair(ri) || isLift(ri)) return;
-    const fy = floorOf(ri, r.x + r.w / 2), H = heightOf(ri), col = COL[r.t] ?? COL.store;
+    const fy = floorOf(ri, r.x + r.w / 2, r.y + r.h / 2), H = heightOf(ri), col = COL[r.t] ?? COL.store;
     for (const [x0, z0, x1, z1] of subAll([[r.x, r.y, r.x + r.w, r.y + r.h]], voidsHere)) { floorRect(ri, x0, z0, x1, z1, fy, col); slabUnder(x0, z0, x1, z1, fy, [ri]); }
     for (const [x0, z0, x1, z1] of subAll([[r.x, r.y, r.x + r.w, r.y + r.h]], voidsAbove)) ceilRect(ri, x0, z0, x1, z1, fy + H);
-    // columns (flare comes in Phase 2): 8 m grid in large rooms; through the void they run up to the level above's ceiling
-    if (r.w >= 16 && r.h >= 14) for (let gx = Math.ceil((r.x + 2) / 8) * 8; gx <= r.x + r.w - 2; gx += 8) for (let gy = Math.ceil((r.y + 2) / 8) * 8; gy <= r.y + r.h - 2; gy += 8) {
-      if (voidsHere.some(v => gx > v[0] && gx < v[2] && gy > v[1] && gy < v[3])) continue;
-      const tall = voidsAbove.some(v => gx > v[0] && gx < v[2] && gy > v[1] && gy < v[3]);
-      const cy = fy + (tall ? DIM.ftf + DIM.roomH : H), rr = DIM.colR, A = cells[ri].A;
-      for (let k = 0; k < 8; k++) {
-        const a0 = (k + 0.5) * Math.PI / 4, a1 = a0 + Math.PI / 4, am = (a0 + a1) / 2;
-        const p0 = [gx + rr * Math.cos(a0), gy + rr * Math.sin(a0)], p1 = [gx + rr * Math.cos(a1), gy + rr * Math.sin(a1)];
-        quad(A, [p0[0], fy, p0[1]], [p1[0], fy, p1[1]], [p1[0], cy, p1[1]], [p0[0], cy, p0[1]], [Math.cos(am), 0, Math.sin(am)], C_COL, v => 0.7 + 0.3 * Math.min(1, (v[1] - fy) / 1.5));
-      }
-      addCol({ t: 'cyl', c: [gx, (fy + cy) / 2, gy], r: rr, hh: (cy - fy) / 2, mat: 'concrete' }, [ri]);
-    }
   });
+  // columns on the 6.5 m grid, every level (the flared cones come in Phase 2); none inside stairs / the elevator
+  for (const [gx, gy] of COLS) {
+    const ri = roomAt(gx, gy); if (ri >= 0 && (isStair(ri) || isLift(ri))) continue;
+    const ci = cellAt(gx, gy); if (ci < 0) continue;
+    const fy = y0, tall = voidsAbove.some(v => gx > v[0] && gx < v[2] && gy > v[1] && gy < v[3]) || voidsHere.some(v => gx > v[0] && gx < v[2] && gy > v[1] && gy < v[3]);
+    const cy = fy + (tall ? DIM.ftf + DIM.roomH : ri >= 0 ? heightOf(ri) : DIM.corrH), rr = DIM.colR, A = cells[ci].A;
+    for (let k = 0; k < 8; k++) {
+      const a0 = (k + 0.5) * Math.PI / 4, a1 = a0 + Math.PI / 4, am = (a0 + a1) / 2;
+      const p0 = [gx + rr * Math.cos(a0), gy + rr * Math.sin(a0)], p1 = [gx + rr * Math.cos(a1), gy + rr * Math.sin(a1)];
+      quad(A, [p0[0], fy, p0[1]], [p1[0], fy, p1[1]], [p1[0], cy, p1[1]], [p0[0], cy, p0[1]], [Math.cos(am), 0, Math.sin(am)], C_COL, v => 0.7 + 0.3 * Math.min(1, (v[1] - fy) / 1.5));
+    }
+    addCol({ t: 'cyl', c: [gx, (fy + cy) / 2, gy], r: rr, hh: (cy - fy) / 2, mat: 'concrete' }, [ci]);
+  }
+
   // corridor floors/ceilings from the streaming grid (fire-door strips join the cell before them)
   const { grid, nx, ny } = S, R = S.R;
   const lab = new Int32Array(grid.length);
@@ -318,7 +330,7 @@ function buildLevel(L) {
     for (const r of rows) { const k = r[0] + ',' + r[2], m = open.get(k); if (m && m[3] === r[1] - 1) m[3] = r[1]; else { const n = [...r]; merged.push(n); open.set(k, n); } }
     const ci = R + v;
     for (const [ix0, iy0, ix1, iy1] of merged) {
-      const x0 = ix0 * G, z0 = iy0 * G, x1 = (ix1 + 1) * G, z1 = (iy1 + 1) * G, fy = y0 + outY((x0 + x1) / 2);
+      const x0 = ix0 * G, z0 = iy0 * G, x1 = (ix1 + 1) * G, z1 = (iy1 + 1) * G, fy = y0 + outY((x0 + x1) / 2, (z0 + z1) / 2);
       floorRect(ci, x0, z0, x1, z1, fy, COL.corr); ceilRect(ci, x0, z0, x1, z1, fy + DIM.corrH); slabUnder(x0, z0, x1, z1, fy, [ci]);
     }
   }
@@ -334,55 +346,46 @@ function buildLevel(L) {
     }
   }
 
-  // ---- stairs
+  // ---- stairs (switchback; see stairFrame)
   CORE.stairs.forEach((s, k) => {
-    const ri = nStair0 + k, f = stairFrame(s), A = cells[ri].A, { X, su, v0, v1, vm } = f;
-    const U = u => X(u);                                // plan x
-    const xr = (ua, ub) => [Math.min(U(ua), U(ub)), Math.max(U(ua), U(ub))];
-    const [lx0, lx1] = xr(0, DIM.landU), [sx0, sx1] = xr(DIM.landU, s.w);
-    // door landing floor (every level) + ceiling under the slab of the level above
-    floorRect(ri, lx0, v0, lx1, v1, y0, COL.stair); slabUnder(lx0, v0, lx1, v1, y0, [ri]);
-    if (top) ceilRect(ri, Math.min(lx0, sx0), v0, Math.max(lx1, sx1), v1, y0 + DIM.roomH);
-    else ceilRect(ri, lx0, v0, lx1, v1, y0 + DIM.roomH);
-    if (bottom) { floorRect(ri, sx0, v0, sx1, v1, y0, COL.stair); slabUnder(sx0, v0, sx1, v1, y0, [ri]); }
-    // long walls of the shaft (closed strips beyond them)
-    const wTop = y0 + (top ? DIM.roomH : DIM.ftf);
-    for (const [vv, sg] of [[v0, 1], [v1, -1]]) {
-      wallFace(A, 'h', vv, Math.min(lx0, sx0), Math.max(lx1, sx1), y0, wTop, sg, C_WALL, y0);
-      cuboid(Math.min(lx0, sx0), y0, vv - sg * DIM.wallT, Math.max(lx1, sx1), wTop, vv, [ri]);
-    }
-    // slab edge facing the shaft (the landing of the level above)
-    if (!top) wallFace(A, 'v', X(DIM.landU), v0, v1, y0 + DIM.roomH, y0 + DIM.ftf, su, C_SLAB, y0 + DIM.roomH);
-    // centre wall between the flights, floor to floor
-    { const [cx0, cx1] = xr(DIM.landU, DIM.u1); box(A, cx0, y0, vm - DIM.coreHalf, cx1, wTop, vm + DIM.coreHalf, C_WALL, 'tb'); cuboid(cx0, y0, vm - DIM.coreHalf, cx1, wTop, vm + DIM.coreHalf, [ri]); }
+    const ri = nStair0 + k, f = stairFrame(s), A = cells[ri].A;
+    const W3 = (u, v, yy) => { const p = f.P(u, v); return [p[0], yy, p[1]]; };
+    const nW = (nu, nv, ny) => [f.uDir[0] * nu + f.vDir[0] * nv, ny, f.uDir[1] * nu + f.vDir[1] * nv];
+    const Q = (a, b, c, d, n, col, sh) => quad(A, a, b, c, d, nW(...n), col, sh);
+    const wTop = y0 + (top ? DIM.roomH : DIM.ftf), vm = f.vm, ch = DIM.coreHalf;
+    const lr = f.rect(0, 0, f.la, f.Wd), sr = f.rect(f.la, 0, f.L, f.Wd);
+    floorRect(ri, lr[0], lr[1], lr[2], lr[3], y0, COL.stair); slabUnder(lr[0], lr[1], lr[2], lr[3], y0, [ri]);
+    if (top) ceilRect(ri, s.x, s.y, s.x + s.w, s.y + s.h, y0 + DIM.roomH); else ceilRect(ri, lr[0], lr[1], lr[2], lr[3], y0 + DIM.roomH);
+    if (bottom) { floorRect(ri, sr[0], sr[1], sr[2], sr[3], y0, COL.stair); slabUnder(sr[0], sr[1], sr[2], sr[3], y0, [ri]); }
+    if (!top) Q(W3(f.la, 0, y0 + DIM.roomH), W3(f.la, f.Wd, y0 + DIM.roomH), W3(f.la, f.Wd, y0 + DIM.ftf), W3(f.la, 0, y0 + DIM.ftf), [1, 0, 0], C_SLAB);   // slab edge facing the shaft
+    { const cr = f.rect(f.la, vm - ch, f.u1, vm + ch); box(A, cr[0], y0, cr[1], cr[2], wTop, cr[3], C_WALL, 'tb'); cuboid(cr[0], y0, cr[1], cr[2], wTop, cr[3], [ri]); }   // centre wall
     if (top) {                                          // top level: rail along the drop to the flight below
-      const xa = X(DIM.landU);
-      box(A, xa - 0.025, y0 + DIM.railH - 0.05, v0, xa + 0.025, y0 + DIM.railH, vm - DIM.coreHalf, C_RAIL);
-      for (let v = v0 + 0.2; v < vm; v += 1.0) box(A, xa - 0.025, y0, v - 0.025, xa + 0.025, y0 + DIM.railH, v + 0.025, C_RAIL);
-      cuboid(xa - 0.05, y0, v0, xa + 0.05, y0 + DIM.railH, vm - DIM.coreHalf, [ri]);
+      const rr = f.rect(f.la - 0.03, 0, f.la + 0.03, vm - ch);
+      box(A, rr[0], y0 + DIM.railH - 0.05, rr[1], rr[2], y0 + DIM.railH, rr[3], C_RAIL);
+      for (let v = 0.15; v < vm - ch; v += 0.5) { const pr = f.rect(f.la - 0.025, v - 0.025, f.la + 0.025, v + 0.025); box(A, pr[0], y0, pr[1], pr[2], y0 + DIM.railH, pr[3], C_RAIL); }
+      cuboid(rr[0], y0, rr[1], rr[2], y0 + DIM.railH, rr[3], [ri]);
       return;
     }
-    // flight 1 (north half) up from the landing, half landing, flight 2 (south half) up to the level above
     const flight = (uA, yA, uB, yB, N, vA, vB) => {
       const r = (yB - yA) / N, tr = Math.abs(uB - uA) / (N - 1), sgn = Math.sign(uB - uA);
       for (let s1 = 1; s1 <= N; s1++) {
         const uR = uA + sgn * (s1 - 1) * tr, yR0 = yA + (s1 - 1) * r, yR1 = yA + s1 * r;
-        wallFace(A, 'v', X(uR), vA, vB, yR0, yR1, -sgn * su, C_STEP, yR0);                     // riser
-        if (s1 < N) { const xa = X(uR), xb = X(uR + sgn * tr); quad(A, [xa, yR1, vA], [xb, yR1, vA], [xb, yR1, vB], [xa, yR1, vB], [0, 1, 0], C_STEP, null); }
+        Q(W3(uR, vA, yR0), W3(uR, vB, yR0), W3(uR, vB, yR1), W3(uR, vA, yR1), [-sgn, 0, 0], C_STEP, null);                      // riser
+        if (s1 < N) Q(W3(uR, vA, yR1), W3(uR + sgn * tr, vA, yR1), W3(uR + sgn * tr, vB, yR1), W3(uR, vB, yR1), [0, 0, 1], C_STEP, null);   // tread
       }
-      // sloped soffit
-      const th = 0.22;
-      quad(A, [X(uA), yA - th, vA], [X(uB), yB - th, vA], [X(uB), yB - th, vB], [X(uA), yA - th, vB], [0, -1, 0], C_SLAB, null);
-      // collider: a ramp through the nosings
-      const len = Math.hypot(uB - uA, yB - yA), ang = Math.atan2(yB - yA, (uB - uA) * su);
-      const cx = (X(uA) + X(uB)) / 2, cy = (yA + yB) / 2 - 0.15, cz = (vA + vB) / 2;
-      addCol({ t: 'ramp', c: [cx, cy, cz], h: [len / 2 + 0.05, 0.15, (vB - vA) / 2], rz: ang, mat: 'concrete' }, [ri]);
+      const th = 0.2;
+      Q(W3(uA, vA, yA - th), W3(uB, vA, yB - th), W3(uB, vB, yB - th), W3(uA, vB, yA - th), [0, 0, -1], C_SLAB, null);      // sloped soffit
+      // colliders: one block per step, from the flight's foot up to its tread (the controller climbs them with autostep)
+      for (let s1 = 1; s1 < N; s1++) {
+        const uR = uA + sgn * (s1 - 1) * tr, br = f.rect(Math.min(uR, uR + sgn * tr), Math.min(vA, vB), Math.max(uR, uR + sgn * tr), Math.max(vA, vB));
+        cuboid(br[0], yA - 0.15, br[1], br[2], yA + s1 * r, br[3], [ri]);
+      }
     };
-    flight(DIM.landU, y0, DIM.u1, y0 + DIM.farY, DIM.f1N, v0, vm - DIM.coreHalf);
-    const yh = y0 + DIM.farY, [hx0, hx1] = xr(DIM.u1, s.w);
-    box(A, hx0, yh - 0.25, v0, hx1, yh, v1, C_STEP, '');                                            // half landing
-    cuboid(hx0, yh - 0.25, v0, hx1, yh, v1, [ri]);
-    flight(DIM.u1, yh, DIM.landU, y0 + DIM.ftf, DIM.f2N, vm + DIM.coreHalf, v1);
+    flight(f.la, y0, f.u1, y0 + DIM.farY, DIM.f1N, 0, vm - ch);
+    const yh = y0 + DIM.farY, hr = f.rect(f.u1, 0, f.L, f.Wd);
+    box(A, hr[0], yh - 0.25, hr[1], hr[2], yh, hr[3], C_STEP, '');                                                     // half landing
+    cuboid(hr[0], yh - 0.25, hr[1], hr[2], yh, hr[3], [ri]);
+    flight(f.u1, yh, f.la, y0 + DIM.ftf, DIM.f2N, vm + ch, f.Wd);
   });
 
   // lift: dark shaft, floor only at the bottom
@@ -392,7 +395,7 @@ function buildLevel(L) {
   const marks = [];
   for (const [x, y, t] of F.marks) {
     const ci = cellAt(x, y); if (ci < 0) continue;
-    const fy = y0 + outY(x); box(cells[ci].A, x - 0.08, fy, y - 0.08, x + 0.08, fy + 1.1, y + 0.08, C_MARK, 'b');
+    const fy = y0 + outY(x, y); box(cells[ci].A, x - 0.08, fy, y - 0.08, x + 0.08, fy + 1.1, y + 0.08, C_MARK, 'b');
     marks.push({ x, y, t, cell: ci, fy });
   }
   return { key, title: F.title, y0, top, bottom, S, rooms, cells, portals, colliders, doors, marks, nStair0, liftI, wallSegs,
@@ -415,9 +418,8 @@ export function buildComplex() {
   for (let L = 0; L + 1 < levels.length; L++) {
     const up = levels[L], dn = levels[L + 1];
     CORE.stairs.forEach((s, k) => {
-      const f = stairFrame(s), a = gid(up, up.nStair0 + k), b = gid(dn, dn.nStair0 + k), y = up.y0;
-      const xa = f.X(DIM.landU), xb = f.X(s.w), x0 = Math.min(xa, xb), x1 = Math.max(xa, xb);
-      portals.push({ a, b, q: [[x0, y, f.v0], [x1, y, f.v0], [x1, y, f.v1], [x0, y, f.v1]], kind: 'shaft', always: true, L });
+      const f = stairFrame(s), a = gid(up, up.nStair0 + k), b = gid(dn, dn.nStair0 + k), y = up.y0, r = f.rect(f.la, 0, f.L, f.Wd);
+      portals.push({ a, b, q: [[r[0], y, r[1]], [r[2], y, r[1]], [r[2], y, r[3]], [r[0], y, r[3]]], kind: 'shaft', always: true, L });
       adj[a].add(b); adj[b].add(a);
     });
     for (const v of FLOORS[L].voids) {

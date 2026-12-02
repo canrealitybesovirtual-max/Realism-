@@ -1,7 +1,7 @@
 // Phase 1 test suite: node test.mjs   (runs the layout validator, then checks the loader output)
 import { execFileSync } from 'node:child_process';
 import { buildComplex, loadSetsG, DIM } from './zc-build.mjs';
-import { FLOORS } from './levels.mjs';
+import { FLOORS, BUDGET } from './levels.mjs';
 let bad = 0; const fail = (...m) => { console.log('FAIL', ...m); bad++; };
 try { process.stdout.write(execFileSync(process.execPath, ['validate.mjs'], { cwd: new URL('.', import.meta.url) })); }
 catch (e) { process.stdout.write(e.stdout || ''); fail('validate.mjs'); }
@@ -28,5 +28,5 @@ if (cx.portals.filter(p => p.kind === 'void').length !== FLOORS.reduce((s, F) =>
 // streaming sets stay within the brief's budget across levels too
 let worst = 0; for (let g = 0; g < cx.N; g++) { const { pre } = loadSetsG(cx, g); let a = 0; for (const k of pre) a += cx.levels[cx.cellLevel[k]].cells[k - cx.levels[cx.cellLevel[k]].base].area; worst = Math.max(worst, a); }
 console.log(`cross-level prefetch worst ${Math.round(worst)} m²`);
-if (worst > 16000) fail('cross-level prefetch over budget', Math.round(worst));
+if (worst > BUDGET.prefetch) fail('cross-level prefetch over budget', Math.round(worst));
 console.log(bad ? `TESTS FAIL (${bad})` : 'TESTS OK'); process.exit(bad ? 1 : 0);

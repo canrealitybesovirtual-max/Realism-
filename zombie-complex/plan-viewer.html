@@ -32,173 +32,235 @@ svg{display:block;width:100%;height:68vh;touch-action:none;cursor:grab;backgroun
 <div class="legend" id="legend"></div>
 <script>
 /*DATA*/
-const W=160,H=160;
-const R=(n,x,y,w,h,t,d)=>({n,x,y,w,h,t,d});
-function rowW(x0,y0,h,t,d,spec){let x=x0;return spec.map(([n,w,tt,dd])=>{const r=R(n,x,y0,w,h,tt||t,dd||d);x+=w;return r;});}
-function colH(x0,y0,w,t,d,spec){let y=y0;return spec.map(([n,h,tt,dd])=>{const r=R(n,x0,y,w,h,tt||t,dd||d);y+=h;return r;});}
-const nums=(p,a,b,w,t)=>Array.from({length:b-a+1},(_,i)=>[p+(a+i),w,t]);
-// Three stairs serve every level (as at the Diefenbunker) plus the dead lift. Same position on every level.
-const CORE={stairs:[R('STAIR 1',0,70,10,16,'stair','e'),R('STAIR 2',150,70,10,16,'stair','w'),R('STAIR 3',0,134,10,16,'stair','e')],lift:R('LIFT',150,86,10,8,'lift','w')};
-function doorsOf(r){
-  if(!r.d)return [];
-  return r.d.split(',').map(tok=>{
-    const m=tok.match(/^([nsewNSEW])(?::([\d.]+))?(!)?$/);const s=m[1].toLowerCase();
-    const len=(s==='n'||s==='s')?r.w:r.h,off=m[2]!==undefined?+m[2]:len/2;
-    const P={n:[r.x+off,r.y,0],s:[r.x+off,r.y+r.h,180],w:[r.x,r.y+off,-90],e:[r.x+r.w,r.y+off,90]}[s];
-    return {x:P[0],y:P[1],rot:P[2],s,dbl:m[1]!==s,d:m[1]!==s?1.8:1,lock:!!m[3]};
+/*LEVELS*/
+// Zombie complex level data at 1:1, traced from the DND 1999 guide floor plans (Phase 0; tools/trace_plans.py).
+// Units: metres. Plan origin = inner face of the NW outer wall. Plan +x = east, plan +y = south (the plans' top = north).
+// In three.js: world.x = x, world.z = y (north = -Z), world.y = up.
+// Structure: 7 x 7 column bays of 6.5 m (inner faces of the outer walls on grid lines 0 and 7: 45.5 m inside,
+// ~154 ft outside with 0.7 m walls), 36 interior columns on the grid. Rooms the plans leave vague are laid out
+// at real size from the room list. Single source of truth: edit here, then run  node validate.mjs
+const BAY = 6.5, W = 7 * BAY, H = 7 * BAY;
+// R(name, x, y, w, h, type, doors, group). Rooms sharing a group are one open space (no wall between them).
+const R = (n, x, y, w, h, t, d, g) => ({ n, x, y, w, h, t, d, g });
+const COLS = []; for (let i = 1; i < 7; i++) for (let j = 1; j < 7; j++) COLS.push([i * BAY, j * BAY]);
+// Three stairs serve every level (as at the Diefenbunker) plus the elevator. Same plan position on every level.
+// Stair door: the landing end of the switchback is the end the door is nearest.
+const CORE = {
+  stairs: [R('STAIR 1', 8.3, 13.6, 2.2, 4.4, 'stair', 'w:0.65'), R('STAIR 2', 32.3, 10.2, 4.7, 3.4, 'stair', 'n:0.65'),
+           R('STAIR 3', 29.3, 41.5, 2.3, 4.0, 'stair', 'n:0.65')],
+  lift: R('ELEVATOR', 31.6, 41.5, 2.6, 4.0, 'lift', 'n'),
+};
+function doorsOf(r) {
+  if (!r.d) return [];
+  return r.d.split(',').map(tok => {
+    const m = tok.match(/^([nsewNSEW])(?::([\d.]+))?(!)?$/); const s = m[1].toLowerCase();
+    const len = (s === 'n' || s === 's') ? r.w : r.h, off = m[2] !== undefined ? +m[2] : len / 2;
+    const P = { n: [r.x + off, r.y, 0], s: [r.x + off, r.y + r.h, 180], w: [r.x, r.y + off, -90], e: [r.x + r.w, r.y + off, 90] }[s];
+    return { x: P[0], y: P[1], rot: P[2], s, dbl: m[1] !== s, d: m[1] !== s ? 1.8 : 0.9, lock: !!m[3] };
   });
 }
-// Shared outer ring of every level: perimeter rooms + racetrack corridor.
-const RACE=[[10,10,140,3,'NORTH CORRIDOR'],[10,10,3,140],[147,10,3,140],[10,147,140,3,'SOUTH CORRIDOR'],[13,76,134,4,'MAIN CORRIDOR']];
-const SIDES=()=>[
-  ...colH(0,10,10,'store','e',[['Store',30],['Riser',30,'plant']]),
-  ...colH(0,86,10,'store','e',[['Store',24],['Elec room',24,'plant']]),
-  ...colH(150,10,10,'store','w',[['Store',30],['Riser',30,'plant']]),
-  ...colH(150,94,10,'store','w',[['Store',28],['Elec room',28,'plant']])];
-const NROW=spec=>rowW(0,0,10,'store','s',spec), SROW=spec=>rowW(0,150,10,'store','n',spec);
-const FLOORS=[
-{key:'l400',title:'400 Level · Entrance, decon, medical',stairTxt:'DN to 300',tunnel:true,
- note:'Top level. The only way out is the blast tunnel. Contaminated arrivals go airlock → undress → showers before the medical centre. Two escape hatch shafts.',
- corr:[[10,10,52,3,'NORTH CORRIDOR'],[98,10,52,3],[10,10,3,140],[147,10,3,140],[10,147,140,3,'SOUTH CORRIDOR'],[13,76,134,4,'MAIN CORRIDOR'],
-  [62,30,36,6,'ENTRY HALL'],[78,36,4,40],[78,80,4,67],[36,13,3,63],[121,13,3,63],[13,112,65,3],[82,112,65,3]],
- rooms:[
-  ...rowW(0,0,10,'store','s',[['Store',20,0,'s:15'],['Escape hatch 417A',12,'hatch'],['Store',30]]),
-  ...rowW(98,0,10,'store','s',[['Store',30],['Escape hatch 477B',12,'hatch'],['Store',20,0,'s:5']]),
-  R('Blast airlock',62,0,20,10,'entry','s'),R('Freight lock',82,0,16,10,'entry','s'),
-  R('Undress',62,10,20,10,'entry','s'),R('Decon showers 413B',62,20,20,10,'wc','s'),R('Freight bay',82,10,16,20,'entry','S'),
-  ...colH(13,13,23,'med','e',[['Operating room',16],['Laboratory',12],['X-ray',12],['Pharmacy',11],['Dental',12]]),
-  ...colH(39,13,23,'ward','w',[['Ward (male)',20],['Ward (female)',18],['Isolation 403A',8],['Isolation 403B',8],['Nurse station',9,'med']]),
-  ...colH(62,36,16,'store','e',[['Clothing store',12],['Coverall issue',10],['Control room',18,'cmd']]),
-  ...colH(82,36,16,'cmd','w',[['Telecom centre',20],['Secure telecom 424B',20,'cmd','w!']]),
-  ...colH(98,13,23,'cmd','e',[['Phone switching',16],['Telecom shop',16,'plant'],['Computer 436A',16],['Admin office',15,'off']]),
-  ...colH(124,13,23,'off','w',[['Radios 466A',16,'cmd'],['GG suite 462A',18],['Orderly room 461B',16]]),
-  R('Records vault',124,63,23,13,'arm','n!'),
-  ...rowW(13,80,32,'off','n',[['Cypher office',16,'cmd'],['Admin pool',33],['Mail room',16]]),
-  ...rowW(13,115,32,'store','n',[['Staff lounge',20,'rec'],['Washrooms',15,'wc'],['Janitor',10],['Supply room',20]]),
-  ...rowW(82,80,32,'plant','n',[['Comms tech shop',25],['Crypto room',20,'cmd'],['Shift office',20,'off']]),
-  ...rowW(82,115,32,'plant','n',[['Battery room',20],['Elec room',15],['Air handling',30]]),
-  ...SIDES(),
-  ...SROW([['Store',20,0,'n:15'],['Mech room',40,'plant'],['Store',40],['Fan room',40,'plant'],['Store',20,0,'n:5']])],
- water:[],voids:[],blast:[[72,0,'h',4],[90,0,'h',5]],
- marks:[[17,17,'Meds'],[86,60,'EXIT KEY'],[128,66,'Code 4/4'],[63.4,8.6,'Exit keypad'],[171,-5.5,'Chained gate']]},
-{key:'l300',title:'300 Level · Government operations',stairTxt:'UP 400 / DN 200',
- note:'War Cabinet, situation and military information centres in a guarded core, ringed by 13 ministerial suites, the PM suite, CBC studio and the OSAX Faraday cage.',
- corr:[...RACE,[36,36,88,4,'RING CORRIDOR'],[36,120,88,4,'RING CORRIDOR'],[36,36,4,88],[120,36,4,88],[78,13,4,23],[78,124,4,23]],
- rooms:[
-  ...NROW([['Store',20,0,'s:15'],['Archives',40],['Riser',20,'plant'],['Archives',40],['Store',40]]),
-  ...rowW(13,13,23,'off','n',nums('Minister suite ',1,5,13)),
-  ...rowW(82,13,23,'off','n',nums('Minister suite ',6,10,13)),
-  ...colH(13,36,23,'off','e',[['Dept office 303A',20],['Dept office 303B',20]]),
-  ...colH(13,80,23,'off','e',[['Dept office',22],['Dept office',22]]),
-  ...colH(124,36,23,'cmd','w',[['OSAX 307B',20,'cmd','w!'],['OSAX 327A',20]]),
-  ...colH(124,80,23,'cmd','w',[['CBC studio 344A',24],['CBC control',20]]),
-  ...rowW(40,40,36,'cmd','S,n',[['War Cabinet 313A',40],['Cabinet secretariat 332A',40]]),
-  ...rowW(40,80,40,'cmd','N,s',[['Military info centre 343A',40],['Situation centre 331A',40]]),
-  ...rowW(13,124,23,'off','s',[['PM suite 363A',25],['Minister suite 11',13],['Minister suite 12',13],['Minister suite 13',14]]),
-  ...rowW(82,124,23,'bunk','s',[["Women's qtrs 347A",22],["Women's qtrs 347B",22],['Washrooms',21,'wc']]),
-  ...SIDES(),
-  ...SROW([['Store',20,0,'n:15'],['Plant room',40,'plant'],['Archive',40],['Plant room',40,'plant'],['Store',20,0,'n:5']])],
- water:[],voids:[],blast:[[42,78,'v',4],[118,78,'v',4]],
- marks:[[44,44,'Code 3/4'],[17,128,'Pistol'],[128,84,'Radio log']]},
-{key:'l200',title:'200 Level · Quarters and cafeteria',stairTxt:'UP 300 / DN 100',
- note:'Sleeping quarters for 9–21 people each, 28 senior officer rooms, the cafeteria and kitchen, CANEX and laundry. The machinery mezzanine looks down into the 100 Level plant room.',
- corr:[...RACE,[56,13,3,134],[101,13,3,134],[13,27,43,3],[13,58,43,3],[13,112,43,3],[59,112,42,3],[104,112,43,3]],
- rooms:[
-  ...NROW([['Store',20,0,'s:15'],['Linen store',40],['Riser',20,'plant'],['Linen store',40],['Store',40]]),
-  ...rowW(13,13,14,'soq','s',nums('SOQ ',1,7,43/7)),
-  ...rowW(13,30,14,'soq','n',nums('SOQ ',8,14,43/7)),
-  ...rowW(13,44,14,'soq','s',nums('SOQ ',15,21,43/7)),
-  ...rowW(13,61,15,'soq','n',nums('SOQ ',22,28,43/7)),
-  R('Cafeteria',59,13,42,37,'mess','W,E'),R('Kitchen',59,50,27,26,'food','n,s'),R('Food store',86,50,15,26,'food','w'),
-  R('Machinery mezzanine 243B',104,13,43,47,'plant','W'),
-  ...rowW(104,60,16,'plant','s',[['Workshop',21],['Mezz office',22,'off']]),
-  ...rowW(13,80,32,'bunk','n',[['Sleeping 227A',21.5],['Sleeping 227B',21.5]]),
-  ...rowW(13,115,32,'bunk','n',[['Sleeping 227C',21.5],['Sleeping 227D',21.5]]),
-  ...rowW(59,80,32,'rec','n',[['CANEX',18,'food'],['Laundry',12,'wet'],['Barber',12]]),
-  ...rowW(59,115,32,'wc','n',[["Men's washroom",14],["Women's washroom",14],['Showers',14]]),
-  ...rowW(104,80,32,'bunk','n',[['Sleeping 227E',21.5],['Sleeping 227F',21.5]]),
-  ...rowW(104,115,32,'bunk','n',[['Officers common',21.5,'rec'],['Sleeping 227G',21.5]]),
-  ...SIDES(),
-  ...SROW([['Store',20,0,'n:15'],['Plant room',40,'plant'],['Store',40],['Plant room',40,'plant'],['Store',20,0,'n:5']])],
- water:[],voids:[[110,20,31,32]],blast:[],
- marks:[[89,53,'Food'],[63,17,'Food'],[129,64,'Code 2/4'],[17,84,'Rifle']]},
-{key:'l100',title:'100 Level · Machinery, stores, saferoom',stairTxt:'UP 200 / DN B',
- note:'Lowest main level and the start. Main machinery room (generators, chillers, boiler, pumps). The vault tunnel leaves from the Stair 2 landing to the Bank vault under the helipad. Stairs continue down to the basement.',
- corr:[...RACE,[78,13,4,134],[13,45,65,3],[13,112,65,3],[82,112,65,3]],
- rooms:[
-  ...NROW([['Store',20,0,'s:15'],['Intake duct',20,'plant'],['Fuel day tank',40,'plant'],['Exhaust duct',20,'plant'],['Fuel store',40,'plant'],['Store',20,0,'s:5']]),
-  ...rowW(13,13,32,'plant','s',[['Saferoom',27,'safe','S'],['Saferoom store',16,'safe','w'],['Filter room',22]]),
-  ...rowW(13,48,28,'bunk','n',[['Hot-bunk 147B',22],['Hot-bunk 147C',21],['Battery room',22,'plant']]),
-  R('Main machinery room',82,13,65,63,'plant','W,S'),
-  ...rowW(13,80,32,'store','n',[['Food stores',25,'food'],['Morgue 161D',20,'med'],['Med stores',20]]),
-  ...rowW(13,115,32,'arm','n!',[['Radiac room',17,'cmd','w:25'],['Weapons store',16],['Records vault',16],['Spare parts',16,'store','n']]),
-  ...rowW(82,80,32,'plant','n',[['CE workshop',35],['Tool crib',30,'store']]),
-  ...rowW(82,115,32,'plant','n',[['Pump room',30],['Sump',15],['Water treatment',20]]),
-  ...SIDES(),
-  ...SROW([['Store',20,0,'n:15'],['Ramp store',40],['Spare parts',40],['Batteries',40,'plant'],['Store',20,0,'n:5']])],
- out:{corr:[[160,76,16,4,'VAULT TUNNEL'],[176,60,32,4],[176,92,32,4],[176,60,4,36],[204,60,4,36]],rooms:[R('Bank vault',180,64,24,28,'arm','W!')],box:[176,60,32,36],tube:[160,176,76,80]},
- water:[],voids:[],blast:[[160,78,'v',3]],
- marks:[[17,17,'START'],[86,17,'Breaker'],[86,84,'Wrench'],[121,84,'Spare batteries'],[50,119,'Code 1/4'],[34,119,'Guns'],[17,84,'Food'],[183,67.5,'Rare loot']]},
-{key:'b',title:'Basement · Reservoirs and drainage (flooded)',stairTxt:'UP to 100',waterLabel:[45,96],
- note:'Below the 100 Level. A cracked reservoir has flooded the whole level to just under knee height: clear, still water in dark galleries. The bolt cutters are down here.',
- corr:[[10,10,140,3,'DRAIN GALLERY'],[10,10,3,140],[147,10,3,140],[10,147,140,3,'DRAIN GALLERY'],[13,76,134,4,'PIPE SPINE'],[78,13,4,134]],
- rooms:[
-  ...NROW([['Store',20,0,'s:15'],['Intake sump',20,'plant'],['Cable gallery',40,'plant'],['Exhaust sump',20,'plant'],['Pipe gallery',40,'plant'],['Store',20,0,'s:5']]),
-  ...rowW(13,13,63,'plant','s',[['Reservoir 1 (cracked)',40,'res','S'],['Valve room',25]]),
-  ...rowW(82,13,63,'plant','s',[['Reservoir 2',40,'res','S'],['Chlorination',25]]),
-  ...rowW(13,80,67,'plant','n',[['Sewage ejectors',30],['Sump pit room',35]]),
-  ...rowW(82,80,67,'plant','n',[['Pump gallery',35],['Maintenance store',30,'store']]),
-  ...SIDES(),
-  ...SROW([['Store',20,0,'n:15'],['Grease trap',40,'plant'],['Foundation drain',40,'plant'],['Septic tank',40,'plant'],['Store',20,0,'n:5']])],
- water:[[0,0,160,160]],voids:[],blast:[],
- marks:[[121,84,'BOLT CUTTERS'],[86,84,'Pump controls'],[57,17,'Shutoff valve']]}
-];
-// ---- Streaming model: every room is a cell; corridors are split into cells by fire doors (portals). ----
-const G=.5,GW=216,GH=160,BUDGET={now:6500,prefetch:16000};
-function buildCells(F){
-  const nx=GW/G,ny=GH/G,grid=new Int32Array(nx*ny).fill(-1),O=F.out||{corr:[],rooms:[]};
-  const C=[...F.corr,...O.corr].map(c=>({x:c[0],y:c[1],w:c[2],h:c[3],n:c[4]}));
-  const id=(ix,iy)=>iy*nx+ix;
-  for(const c of C)for(let iy=Math.round(c.y/G);iy<Math.round((c.y+c.h)/G);iy++)for(let ix=Math.round(c.x/G);ix<Math.round((c.x+c.w)/G);ix++)grid[id(ix,iy)]=-2;
-  const rooms=[...F.rooms,...O.rooms,...CORE.stairs,CORE.lift];
-  const doors=rooms.flatMap(r=>doorsOf(r));
-  const cuts=[];
-  for(const c of C){const hz=c.w>=c.h,L=hz?c.w:c.h,a0=hz?c.x:c.y;if(L<=30)continue;const n=Math.ceil(L/26);
-    for(let k=1;k<n;k++){const t=a0+L*k/n;let p=null;
-      for(let dd=0;dd<=10&&p===null;dd+=.5)for(const s of [t+dd,t-dd]){
-        if(s<a0+3||s>a0+L-3)continue;
-        const cross=C.some(o=>o!==c&&(hz?(o.x<s+2.5&&o.x+o.w>s-2.5&&o.y<c.y+c.h&&o.y+o.h>c.y):(o.y<s+2.5&&o.y+o.h>s-2.5&&o.x<c.x+c.w&&o.x+o.w>c.x)));
-        const near=doors.some(d=>hz?((d.s==='n'||d.s==='s')&&Math.abs(d.x-s)<1.7&&d.y>=c.y-.1&&d.y<=c.y+c.h+.1):((d.s==='e'||d.s==='w')&&Math.abs(d.y-s)<1.7&&d.x>=c.x-.1&&d.x<=c.x+c.w+.1));
-        if(!cross&&!near){p=Math.round(s/G)*G;break;}}
-      if(p!==null)cuts.push(hz?[p,c.y+c.h/2,'v',c.h]:[c.x+c.w/2,p,'h',c.w]);}}
-  const portals=[...cuts,...F.blast];
-  for(const [x,y,o,d] of portals){
-    if(o==='v'){const ix=Math.round(x/G);for(let iy=Math.round((y-d/2)/G);iy<Math.round((y+d/2)/G);iy++)if(ix>=0&&ix<nx&&iy>=0&&iy<ny&&grid[id(ix,iy)]===-2)grid[id(ix,iy)]=-3;}
-    else{const iy=Math.round(y/G);for(let ix=Math.round((x-d/2)/G);ix<Math.round((x+d/2)/G);ix++)if(ix>=0&&ix<nx&&iy>=0&&iy<ny&&grid[id(ix,iy)]===-2)grid[id(ix,iy)]=-3;}}
-  const comps=[];
-  for(let i=0;i<grid.length;i++)if(grid[i]===-2){const k=comps.length,q=[i];grid[i]=k;let n=0,sx=0,sy=0;
-    while(q.length){const j=q.pop();n++;const ix=j%nx,iy=(j-ix)/nx;sx+=ix;sy+=iy;
-      for(const [a,b] of [[ix+1,iy],[ix-1,iy],[ix,iy+1],[ix,iy-1]])if(a>=0&&a<nx&&b>=0&&b<ny&&grid[id(a,b)]===-2){grid[id(a,b)]=k;q.push(id(a,b));}}
-    const cx=(sx/n+.5)*G,cy=(sy/n+.5)*G,host=C.find(c=>c.n&&cx>=c.x&&cx<=c.x+c.w&&cy>=c.y&&cy<=c.y+c.h);
-    comps.push({n:(host?host.n.toLowerCase().replace(/^./,m=>m.toUpperCase()):'Corridor')+' · '+(k+1),area:n*G*G,k});}
-  const cells=[...rooms.map(r=>({n:r.n,area:r.w*r.h,r})),...comps.map(c=>({...c,corr:true}))],R=rooms.length;
-  const cellAt=(x,y)=>{const ri=rooms.findIndex(r=>x>r.x&&x<r.x+r.w&&y>r.y&&y<r.y+r.h);if(ri>=0)return ri;
-    const ix=Math.floor(x/G),iy=Math.floor(y/G);if(ix<0||ix>=nx||iy<0||iy>=ny)return -1;const v=grid[id(ix,iy)];return v>=0?R+v:-1;};
-  const adj=cells.map(()=>new Set()),orphanDoors=[];
-  const link=(a,b)=>{if(a>=0&&b>=0&&a!==b){adj[a].add(b);adj[b].add(a);}};
-  rooms.forEach((r,ri)=>doorsOf(r).forEach(d=>{const t=d.rot*Math.PI/180,o=cellAt(d.x+.6*Math.sin(t),d.y-.6*Math.cos(t));if(o<0)orphanDoors.push(r.n);link(ri,o);}));
-  for(const [x,y,o] of portals)o==='v'?link(cellAt(x-.75,y),cellAt(x+G+.75,y)):link(cellAt(x,y-.75),cellAt(x,y+G+.75));
-  return {cells,adj,cuts,grid,nx,ny,cellAt,orphanDoors,R};
-}
-function loadSets(S,i){const a=new Set([i,...S.adj[i]]),b=new Set(a);for(const j of a)for(const k of S.adj[j])b.add(k);return {now:a,pre:b};}
-const areaOf=(S,set)=>[...set].reduce((t,i)=>t+S.cells[i].area,0);
-function streamReport(S){let worst={now:0,pre:0,nowN:'',preN:''};
-  S.cells.forEach((c,i)=>{const L=loadSets(S,i),a=areaOf(S,L.now),b=areaOf(S,L.pre);if(a>worst.now)worst={...worst,now:a,nowN:c.n};if(b>worst.pre)worst={...worst,pre:b,preN:c.n};});
-  const seen=new Set([S.R-4]),q=[S.R-4];while(q.length){const i=q.pop();for(const j of S.adj[i])if(!seen.has(j)){seen.add(j);q.push(j);}}
-  return {...worst,unreached:S.cells.filter((c,i)=>!seen.has(i)).map(c=>c.n),orphan:S.orphanDoors,cells:S.cells.length,portals:S.cuts.length};
-}
-/*END*/
+// Rows of rooms between partition x positions (all doors on one side).
+function row(y0, h, xs, names, t, d) { return names.map((n, i) => n && R(n, xs[i], y0, xs[i + 1] - xs[i], h, t, d)).filter(Boolean); }
+function col(x0, w, ys, names, t, d) { return names.map((n, i) => n && R(n, x0, ys[i], w, ys[i + 1] - ys[i], t, d)).filter(Boolean); }
 
+const FLOORS = [
+// ------------------------------------------------------------------ 400
+{ key: 'l400', title: '400 Level · Entrance, decon, medical', stairTxt: 'DN to 300', tunnel: true,
+  note: 'Top level. Front entrance and vestibule from the blast tunnel (south wall), undress and decontamination, medical centre, communications centre, telephone maintenance, toll and switchboard, the Governor General suite and the RCMP vault. Exit hatches at the NW and NE corners.',
+  corr: [
+    [6.5, 6.42, 30.5, 2.23, 'RING CORRIDOR'], [6.5, 6.42, 1.75, 32.56], [37.0, 0, 2.0, 38.98, 'EAST CORRIDOR'], [8.25, 36.88, 28.75, 2.1, 'RING CORRIDOR'],
+    [32.3, 8.65, 4.7, 1.55], [8.25, 21.07, 17.73, 1.18], [25.65, 38.98, 8.55, 2.52, 'ENTRANCE LOBBY'], [25.65, 41.5, 3.65, 4.0]],
+  rooms: [
+    R('Communications centre', 0, 0, 6.5, 9.93, 'cmd', 'e:8'),
+    ...col(0, 6.5, [9.93, 12.8, 16.07, 19.3, 22.6, 25.85, 29.07, 32.33, 38.98],
+      ['MCC 406A', '405B', '405A', '404B', '404A', 'Pharmacy 403B', 'Isolation 403A', 'Medical ward 402B'], 'off', 'e'),
+    R('Escape hatch 417A', 6.5, 0, 3.0, 6.42, 'hatch', 's'),
+    ...row(0, 6.42, [9.5, 12.93, 16.2, 19.43, 22.7, 26.0, 29.25, 32.55, 37.0], ['417B', '427A', '427B', '437A', '437B', '447A', '447B', '457A'], 'off', 's'),
+    R('477A', 39.0, 0, 6.5, 3.5, 'off', 'w'), R('Escape hatch 477B', 39.0, 3.5, 6.5, 3.2, 'hatch', 'w'),
+    ...col(39.0, 6.5, [6.7, 13.22, 16.48, 19.82, 23.02, 26.25, 29.52, 32.75],
+      ['Emergency radios 466A', '465B', '465A', '464B', '464A', '463B', 'Orderly room 461B'], 'off', 'w'),
+    R('Governor General suite 462A', 39.0, 32.75, 6.5, 6.52, 'off', 'w'), R('RCMP vault', 39.0, 39.27, 6.5, 6.23, 'arm', 'w!'),
+    R('Telephone maintenance 416A', 8.25, 8.65, 11.2, 4.95, 'plant', 'n'), R('Building systems computer 436A', 19.45, 8.65, 6.53, 4.3, 'cmd', 'n'),
+    R('CE admin 446A', 25.98, 8.65, 6.32, 4.3, 'off', 'n'),
+    R('Riser 415C', 10.5, 13.6, 2.53, 4.4, 'plant', 'n!'), R('SOR 415B', 13.03, 13.6, 6.42, 7.47, 'cmd', 'n'),
+    R('415A', 8.25, 18.0, 4.78, 3.07, 'off', 'w'),
+    R('CE drafting', 19.45, 12.95, 6.53, 3.48, 'off', 'n'), R('Secure telecom 424B', 19.45, 16.43, 6.53, 4.64, 'cmd', 'n!'),
+    R('Toll', 25.98, 12.95, 6.32, 13.07, 'cmd', 'n'), R('Switchboard', 32.3, 13.6, 4.7, 12.42, 'cmd', 'e'),
+    R('Machine room A/C 5', 8.25, 22.25, 4.78, 10.27, 'plant', 'w'), R('434', 13.03, 22.25, 6.42, 3.77, 'off', 'n'), R('433A', 19.45, 22.25, 6.53, 3.77, 'off', 'n'),
+    R('OLC', 13.03, 26.02, 6.42, 6.5, 'cmd', 'n'), R('FCC', 19.45, 26.02, 12.85, 6.5, 'cmd', 'n:3'), R('Toll 433C', 32.3, 26.02, 4.7, 6.5, 'cmd', 'e'),
+    R('Washroom 412A', 8.25, 32.52, 6.5, 4.36, 'wc', 'w'), R('Coats 422B', 14.75, 32.52, 4.7, 4.36, 'store', 's'), R('432A', 19.45, 32.52, 6.53, 4.36, 'off', 's'),
+    R('Conference room', 25.98, 32.52, 9.72, 4.36, 'off', 's'), R('442A', 35.7, 32.52, 1.3, 4.36, 'store', 'e'),
+    R('Medical centre 402A', 0, 38.98, 10.1, 6.52, 'med', 'n:7.3'), R('411B', 10.1, 38.98, 2.93, 6.52, 'off', 'n'),
+    R('Decontamination showers 413B', 13.03, 38.98, 3.97, 6.52, 'wc', 'n,e:3.5'), R('Undress 431B', 17.0, 38.98, 4.62, 6.52, 'entry', 'e:3.5'),
+    R('Vestibule', 21.62, 38.98, 4.03, 6.52, 'entry', 'e:4'), R('MPOR', 34.2, 38.98, 4.8, 6.52, 'cmd', 'w:1.25')],
+  water: [], voids: [], blast: [[27.47, 45.5, 'h', 2.0]],
+  marks: [[5, 41, 'Meds'], [22.7, 18.7, 'EXIT KEY'], [42, 42, 'Code 4/4'], [27, 40, 'Exit keypad']] },
+// ------------------------------------------------------------------ 300
+{ key: 'l300', title: '300 Level · Government operations', stairTxt: 'UP 400 / DN 200',
+  note: 'OSAX area (Faraday cage), the War Cabinet room and the military information centre, the PM suite, the CBC studio and ministerial offices round the corridors.',
+  corr: [
+    [6.5, 9.62, 1.8, 35.88, 'WEST CORRIDOR'], [22.95, 6.47, 22.55, 1.85, 'NORTH CORRIDOR'], [39.05, 8.32, 2.85, 37.18, 'EAST CORRIDOR'],
+    [32.3, 8.32, 4.7, 1.88], [8.3, 13.0, 2.2, 0.6], [10.5, 17.6, 28.55, 1.88, 'CENTRE CORRIDOR'], [8.3, 18.0, 2.2, 1.48],
+    [8.3, 37.12, 30.75, 1.9, 'SOUTH CORRIDOR'], [29.3, 39.02, 4.9, 2.48]],
+  rooms: [
+    R('OSAX lobby 307B', 0, 0, 8.3, 9.62, 'cmd', 's:7.4'),
+    ...col(0, 6.5, [9.62, 12.97, 16.18, 19.43, 22.65, 25.93, 29.23, 32.52, 35.75, 38.98, 42.23, H],
+      ['306A', '305B', '305A', '304B', '304A', '303B', '303A', '302B', '302A', '301B', '301A'], 'off', 'e'),
+    R('OSAX 327A', 8.3, 0, 14.65, 13.0, 'cmd', 'w:11!'),
+    ...row(0, 6.47, [22.95, 26.25, 29.45, 32.6], ['337B', '347B', '347A'], 'off', 's'),
+    R('357B', 32.6, 0, 6.45, 3.27, 'off', 's'), R('357A', 32.6, 3.27, 6.45, 3.2, 'off', 's'),
+    R('367B', 39.05, 0, 6.45, 3.27, 'off', 's'), R('367A', 39.05, 3.27, 6.45, 3.2, 'off', 's'),
+    R('Shower 326B', 22.95, 8.32, 4.0, 4.68, 'wc', 'n'), R('Washroom', 26.95, 8.32, 5.35, 4.68, 'wc', 'n'), R('Janitor 366', 37.0, 8.32, 2.05, 4.73, 'store', 'e'),
+    ...row(13.0, 4.6, [10.5, 13.0, 16.35, 19.65, 22.9, 26.15, 29.38, 32.3], ['315A', 'Cabinet secretariat 325A', '325B', '335A', '335B', '345B', '345A'], 'off', 's'),
+    R('355B', 32.3, 13.6, 4.7, 4.0, 'off', 's'), R('355A', 37.0, 13.05, 2.05, 4.55, 'off', 'e'),
+    ...row(19.48, 6.47, [8.3, 10.5, 12.9, 15.15, 17.5, 19.7, 21.93, 24.02, 26.12, 28.43, 30.65],
+      ['314-1', '314-2', '324-1', '324-2', '324-3', '334-1', '334-2', '334-3', '344-3', '344-2'], 'off', 'n'),
+    R('CBC studio 344A', 30.65, 19.48, 3.27, 6.47, 'cmd', 'n'), R('CBC control', 33.92, 19.48, 5.13, 6.47, 'cmd', 'n'),
+    R('War Cabinet room 313A', 8.3, 25.95, 17.55, 11.17, 'cmd', 'S'), R('Military information centre 343A', 25.85, 25.95, 6.5, 11.17, 'cmd', 's'),
+    R('PM suite 363A', 32.35, 25.95, 6.7, 11.17, 'off', 'e'),
+    R('311', 8.3, 39.02, 4.55, 6.48, 'off', 'n'), R('321', 12.85, 39.02, 6.38, 6.48, 'off', 'n'), R('Situation centre 331A', 19.23, 39.02, 6.25, 6.48, 'cmd', 'n'),
+    R('341A', 25.48, 39.02, 3.82, 6.48, 'off', 'n'),
+    R('351A', 34.2, 39.02, 4.85, 2.48, 'off', 'w'), R('351-1', 34.2, 41.5, 1.6, 4.0, 'off', 'n'), R('351-2', 35.8, 41.5, 1.6, 4.0, 'off', 'n'), R('351B', 37.4, 41.5, 1.65, 4.0, 'off', 'n'),
+    R('366A', 41.9, 8.32, 3.6, 4.86, 'off', 'w'),
+    ...col(41.9, 3.6, [13.18, 15.12, 17.32, 19.55, 21.68, 23.88, 26.02, 28.07, 30.23, 32.48, 34.65, 36.83, 39.02, 41.23, 43.38, H],
+      ['Minister 1', 'Minister 2', 'Minister 3', 'Minister 4', 'Minister 5', 'Minister 6', 'Minister 7', 'Minister 8', 'Minister 9', 'Minister 10', 'Minister 11', 'Minister 12', 'Minister 13', '361-2', '361-3'], 'off', 'w')],
+  water: [], voids: [], blast: [],
+  marks: [[12, 29, 'Code 3/4'], [35, 30, 'Pistol'], [32, 23, 'Radio log']] },
+// ------------------------------------------------------------------ 200
+{ key: 'l200', title: '200 Level · Quarters and dining', stairTxt: 'UP 300 / DN 100',
+  note: 'Senior officers\' quarters, dormitories, the men\'s washroom and showers, main dining room, kitchen, machine room and its mezzanine (open to the 100 Level machine room), fresh air intake.',
+  corr: [
+    [6.5, 0, 1.8, 26.15, 'WEST CORRIDOR'], [8.3, 6.55, 37.2, 2.05, 'NORTH CORRIDOR'], [10.5, 13.6, 35.0, 1.68, 'CENTRE CORRIDOR'],
+    [32.3, 8.6, 4.7, 1.6], [10.5, 15.28, 2.0, 2.72], [8.3, 18.0, 4.2, 2.5], [26.0, 27.5, 3.2, 12.0, 'SERVICE CORRIDOR'], [26.0, 39.5, 8.2, 2.0]],
+  rooms: [
+    ...col(0, 6.5, [0, 3.45, 6.67, 9.97, 13.28, 16.5, 19.68, 23.0, 26.15],
+      ['Sleeping 207B', 'Sleeping 207A', 'Sleeping 206B', 'Sleeping 206A', 'Sleeping 205B', 'Sleeping 205A', 'Sleeping 204B', 'Sleeping 204A'], 'bunk', 'e'),
+    R('SOQ 217B', 8.3, 0, 4.52, 3.4, 'soq', 'w'), R('SOQ 217A', 8.3, 3.4, 4.52, 3.15, 'soq', 'w'),
+    R('SOQ 227A', 12.82, 0, 3.38, 6.55, 'soq', 's'), R('SOQ 227B', 16.2, 0, 3.4, 6.55, 'soq', 's'),
+    ...Array.from({ length: 8 }, (_, i) => [R('SOQ ' + (237 + 10 * (i >> 1)) + 'EF'[i & 1], 19.6 + i * 3.2375, 0, 3.2375, 3.3, 'soq', 's'),
+      R('SOQ ' + (237 + 10 * (i >> 1)) + 'CD'[i & 1], 19.6 + i * 3.2375, 3.3, 3.2375, 3.25, 'soq', 's')]).flat(),
+    R('216', 8.3, 8.6, 1.25, 5.0, 'store', 'n'), R('Officers common 226A', 9.55, 8.6, 6.77, 5.0, 'rec', 'n'), R('226B', 16.32, 8.6, 3.33, 5.0, 'soq', 'n'),
+    R('Showers 236', 19.65, 8.6, 6.25, 5.0, 'wc', 's'), R('Washroom 246C', 25.9, 8.6, 6.4, 5.0, 'wc', 's'),
+    R('266C', 37.0, 8.6, 2.95, 5.0, 'soq', 's'), R('266D', 39.95, 8.6, 2.85, 5.0, 'soq', 's'), R('266E', 42.8, 8.6, 2.7, 5.0, 'soq', 's'),
+    R('Shower 1', 8.3, 20.5, 4.2, 2.5, 'wc', 'n'), R('Shower 2', 8.3, 23.0, 4.2, 2.45, 'wc', 'e'),
+    R('Barber', 12.5, 15.28, 6.23, 3.47, 'rec', 'n'), R('Laundry', 18.73, 15.28, 7.27, 3.47, 'wet', 'n'),
+    R("Men's washroom", 12.5, 18.75, 13.5, 6.7, 'wc', 'w:0.8'),
+    R('Main dining room', 26.0, 15.28, 19.5, 12.22, 'mess', 'N,s:1.6', 'dine'), R('Main dining room', 32.5, 27.5, 13.0, 6.45, 'mess', '', 'dine'),
+    R('Serving area', 32.5, 33.95, 13.0, 2.6, 'food', '', 'dine'),
+    R("WOs & Sr NCOs dining room", 29.2, 27.5, 3.3, 6.45, 'mess', 'w'),
+    R('Dry storage', 29.2, 33.95, 3.3, 2.0, 'food', 'w'), R('Garbage', 29.2, 35.95, 3.3, 1.65, 'store', 'w'), R('Fridge', 29.2, 37.6, 3.3, 1.9, 'food', 'w'),
+    R('Kitchen', 34.2, 36.55, 11.3, 8.95, 'food', 'n', 'kit'), R('Kitchen', 32.5, 36.55, 1.7, 2.95, 'food', '', 'kit'),
+    R('242A', 26.0, 41.5, 3.3, 4.0, 'store', 'n'),
+    R('Machine room', 8.3, 25.45, 17.7, 6.65, 'plant', 'e:4,S'),
+    R('Machine mezzanine 243B', 0, 26.15, 8.3, 5.95, 'plant', '', 'mezz'), R('Machine mezzanine 243B', 0, 32.1, 26.0, 6.52, 'plant', '', 'mezz'),
+    R('Machine mezzanine 243B', 13.55, 38.62, 12.45, 6.88, 'plant', 'e:2', 'mezz'),
+    R('Fresh air intake', 0, 38.62, 13.55, 6.88, 'plant', 'n')],
+  water: [], voids: [[2.5, 33.0, 9.5, 5.0]], blast: [],
+  marks: [[20, 36, 'Code 2/4'], [38, 40, 'Food'], [30, 35, 'Food'], [3, 5, 'Rifle']] },
+// ------------------------------------------------------------------ 100
+{ key: 'l100', title: '100 Level · Machinery, stores, saferoom', stairTxt: 'UP 200 / DN B',
+  note: 'Lowest main level and the start. Main machine room, filter room, fire tanks, day tank and diesel, sprinkled storage, the records vault, the elevator motor room. The corridor to the Bank of Canada vault leaves through the south wall.',
+  corr: [
+    [0, 6.62, 6.8, 3.26, 'NORTH CORRIDOR'], [6.8, 6.92, 37.43, 2.11], [6.8, 2.5, 1.95, 4.42], [6.8, 9.03, 1.5, 8.97],
+    [0, 18.0, 12.4, 1.6, 'CORRIDOR 103'], [10.5, 13.6, 1.9, 4.4], [32.3, 9.03, 4.7, 1.17],
+    [24.02, 25.65, 2.7, 13.9, 'SERVICE CORRIDOR'], [22.85, 39.55, 6.45, 1.95], [22.85, 41.5, 2.0, 4.0], [29.3, 39.55, 9.18, 1.95]],
+  rooms: [
+    R('107B', 0, 0, 6.8, 3.35, 'store', 'e:2.85'), R('107C', 6.8, 0, 1.95, 2.5, 'store', 's'), R('107A', 0, 3.35, 6.8, 3.27, 'store', 'e'),
+    ...row(0, 6.92, [8.75, 12.82, 16.2, 19.32, 22.6, 25.8, 29.1, 32.35, 35.55, 38.7, 41.98, W],
+      ['117A', '127A', '127B', '137A', '137B', '147A', 'Hot-bunk 147B', '157A Food store', '157B Food store', '167A', '167B'], 'store', 's'),
+    R('166E', 44.23, 6.92, 1.27, 2.08, 'store', 'w'),
+    R('106A', 0, 9.88, 6.8, 3.24, 'store', 'n'), R('105A', 0, 13.12, 6.8, 4.88, 'store', 'e'),
+    R('Saferoom 116A', 8.3, 9.03, 7.77, 4.57, 'safe', 'n,s:3.15'),
+    ...row(9.03, 4.57, [16.07, 19.38, 22.62, 25.8, 29.1, 32.3], ['Saferoom store 126B', '136A', 'CE workshop 136B', '146A', '146B'], 'store', 'n'),
+    R('166A', 37.0, 9.03, 8.5, 4.57, 'store', 'n:3'),
+    R('Radiac maintenance', 12.4, 13.6, 7.48, 6.0, 'cmd', 'w:2'),
+    R('Day tank', 13.5, 19.6, 6.38, 3.67, 'plant', 'w!'), R('Fire tank 2', 13.5, 23.27, 6.38, 3.13, 'plant', 'w!'), R('Fire tank 1', 13.5, 26.4, 6.38, 2.9, 'plant', 'w!'),
+    R('Diesel fuel storage', 19.88, 25.65, 4.14, 3.65, 'plant', 's!'),
+    R('Main machine room', 0, 19.6, 13.5, 18.98, 'plant', 'N', 'mach'),
+    R('Main machine room', 13.5, 29.3, 10.52, 10.25, 'plant', 'e:5.7', 'mach'),
+    R('Main machine room', 13.5, 39.55, 9.35, 3.05, 'plant', 'e:1.0', 'mach'),
+    R('Main machine room', 13.5, 42.6, 6.0, 2.9, 'plant', '', 'mach'),
+    R('Filter room', 0, 38.58, 13.5, 6.92, 'plant', 'n'),
+    R('Weapons store', 19.5, 42.6, 3.35, 2.9, 'arm', 'e!'),
+    R('Sprinkled storage', 19.88, 13.6, 6.12, 3.8, 'store', '', 'stor'), R('Sprinkled storage', 38.7, 13.6, 6.8, 3.8, 'store', '', 'stor'),
+    R('Sprinkled storage', 19.88, 17.4, 25.62, 8.25, 'store', 's:5.5', 'stor'),
+    R('Storage office 138', 26.0, 13.6, 6.3, 3.8, 'off', 's'), R('Storage office 154', 32.3, 13.6, 6.4, 3.8, 'off', 's'),
+    R('Store 133A', 26.72, 25.65, 5.88, 6.25, 'store', 'w'), R('Records vault', 32.6, 25.65, 12.9, 6.25, 'arm', 'w!'),
+    R('Store 152A', 26.72, 31.9, 11.76, 7.65, 'store', 'w,s:6'), R('Refrigerated stores / morgue 161', 38.48, 31.9, 7.02, 9.6, 'med', 'w:7'),
+    R('Elevator motor room', 34.2, 41.5, 4.28, 4.0, 'plant', 'n'), R('161B', 38.48, 41.5, 7.02, 4.0, 'store', 'n'),
+    R('131A', 24.85, 41.5, 4.45, 4.0, 'store', 'w')],
+  out: { dy: 0, corr: [[22.85, 45.5, 2.0, 26.5, 'VAULT TUNNEL'], [15, 72, 18, 2], [15, 72, 2, 16], [31, 72, 2, 16], [15, 86, 18, 2]],
+    rooms: [R('Bank of Canada vault', 17, 74, 14, 12, 'arm', 'N!')], box: [15, 72, 18, 16] },
+  water: [], voids: [], blast: [[23.85, 45.5, 'h', 2.0]],
+  marks: [[11, 11, 'START'], [6, 28, 'Breaker'], [24, 11, 'Wrench'], [38, 28, 'Code 1/4'], [21, 44, 'Guns'], [34, 4, 'Food'], [24, 80, 'Rare loot']] },
+// ------------------------------------------------------------------ basement (game addition)
+{ key: 'b', title: 'Basement · Reservoirs and drainage (flooded)', stairTxt: 'UP to 100',
+  note: 'Below the 100 Level (game addition, same footprint). A cracked reservoir has flooded the whole level to just under knee height. The bolt cutters are down here.',
+  corr: [[6.3, 6.4, 2.0, 35.1, 'DRAIN GALLERY'], [6.3, 6.4, 32.7, 2.2, 'DRAIN GALLERY'], [37.0, 6.4, 2.0, 35.1], [6.3, 39.3, 32.7, 2.2, 'DRAIN GALLERY'], [32.3, 8.6, 4.7, 1.6]],
+  rooms: [
+    R('Intake sump', 0, 0, 15, 6.4, 'plant', 's:7.3'), R('Cable gallery', 15, 0, 15, 6.4, 'plant', 's'), R('Exhaust sump', 30, 0, 15.5, 6.4, 'plant', 's:5'),
+    R('Grease trap', 0, 6.4, 6.3, 17.5, 'plant', 'e'), R('Foundation drain', 0, 23.9, 6.3, 17.6, 'plant', 'e'),
+    R('Septic tank', 0, 41.5, 15, 4.0, 'plant', 'n:7.3'), R('Store B1', 15, 41.5, 14.3, 4.0, 'store', 'n'), R('Store B2', 34.2, 41.5, 11.3, 4.0, 'store', 'n:2'),
+    R('Pipe gallery', 39.0, 6.4, 6.5, 35.1, 'plant', 'w'),
+    R('Valve room', 8.3, 8.6, 2.2, 5.0, 'plant', 'n'), R('Chlorination', 8.3, 18.0, 2.2, 4.6, 'plant', 'w'),
+    R('Reservoir 1 (cracked)', 10.5, 8.6, 11.8, 14.0, 'res', 'n'), R('Reservoir 2', 22.3, 8.6, 10.0, 14.0, 'res', 'n'), R('Pump controls', 32.3, 13.6, 4.7, 9.0, 'plant', 'e'),
+    R('Sewage ejectors', 8.3, 22.6, 14.0, 8.35, 'plant', 'w'), R('Sump pit room', 8.3, 30.95, 14.0, 8.35, 'plant', 'w'),
+    R('Pump gallery', 22.3, 22.6, 14.7, 8.35, 'plant', 'e'), R('Maintenance store', 22.3, 30.95, 14.7, 8.35, 'store', 'e')],
+  water: [[0, 0, W, H]], voids: [], blast: [],
+  marks: [[30, 35, 'BOLT CUTTERS'], [34.5, 18, 'Pump controls'], [9.4, 11, 'Shutoff valve']] },
+];
+
+// ---- Streaming model: every room is a cell; corridors are split into cells by fire doors (portals). ----
+// Rooms of one group are one open space: linked with no door.
+const G = .5, BUDGET = { now: 2500, prefetch: 6000 };
+function extentOf(F) { const O = F.out || { corr: [], rooms: [] }; let gw = W, gh = H; for (const c of O.corr) { gw = Math.max(gw, c[0] + c[2]); gh = Math.max(gh, c[1] + c[3]); } for (const r of O.rooms) { gw = Math.max(gw, r.x + r.w); gh = Math.max(gh, r.y + r.h); } return [Math.ceil(gw + 1), Math.ceil(gh + 1)]; }
+function buildCells(F) {
+  const [GW, GH] = extentOf(F), nx = Math.ceil(GW / G), ny = Math.ceil(GH / G), grid = new Int32Array(nx * ny).fill(-1), O = F.out || { corr: [], rooms: [] };
+  const C = [...F.corr, ...O.corr].map(c => ({ x: c[0], y: c[1], w: c[2], h: c[3], n: c[4] }));
+  const id = (ix, iy) => iy * nx + ix;
+  for (const c of C) for (let iy = Math.round(c.y / G); iy < Math.round((c.y + c.h) / G); iy++) for (let ix = Math.round(c.x / G); ix < Math.round((c.x + c.w) / G); ix++) if (ix >= 0 && iy >= 0 && ix < nx && iy < ny) grid[id(ix, iy)] = -2;
+  const rooms = [...F.rooms, ...O.rooms, ...CORE.stairs, CORE.lift];
+  const doors = rooms.flatMap(r => doorsOf(r));
+  const cuts = [];
+  for (const c of C) { const hz = c.w >= c.h, L = hz ? c.w : c.h, a0 = hz ? c.x : c.y; if (L <= 30) continue; const n = Math.ceil(L / 26);
+    for (let k = 1; k < n; k++) { const t = a0 + L * k / n; let p = null;
+      for (let dd = 0; dd <= 10 && p === null; dd += .5) for (const s of [t + dd, t - dd]) {
+        if (s < a0 + 3 || s > a0 + L - 3) continue;
+        const cross = C.some(o => o !== c && (hz ? (o.x < s + 2.5 && o.x + o.w > s - 2.5 && o.y < c.y + c.h && o.y + o.h > c.y) : (o.y < s + 2.5 && o.y + o.h > s - 2.5 && o.x < c.x + c.w && o.x + o.w > c.x)));
+        const near = doors.some(d => hz ? ((d.s === 'n' || d.s === 's') && Math.abs(d.x - s) < 1.7 && d.y >= c.y - .1 && d.y <= c.y + c.h + .1) : ((d.s === 'e' || d.s === 'w') && Math.abs(d.y - s) < 1.7 && d.x >= c.x - .1 && d.x <= c.x + c.w + .1));
+        if (!cross && !near) { p = Math.round(s / G) * G; break; } }
+      if (p !== null) cuts.push(hz ? [p, c.y + c.h / 2, 'v', c.h] : [c.x + c.w / 2, p, 'h', c.w]); } }
+  const portals = [...cuts, ...F.blast];
+  for (const [x, y, o, d] of portals) {
+    if (o === 'v') { const ix = Math.round(x / G); for (let iy = Math.round((y - d / 2) / G); iy < Math.round((y + d / 2) / G); iy++) if (ix >= 0 && ix < nx && iy >= 0 && iy < ny && grid[id(ix, iy)] === -2) grid[id(ix, iy)] = -3; }
+    else { const iy = Math.round(y / G); for (let ix = Math.round((x - d / 2) / G); ix < Math.round((x + d / 2) / G); ix++) if (ix >= 0 && ix < nx && iy >= 0 && iy < ny && grid[id(ix, iy)] === -2) grid[id(ix, iy)] = -3; } }
+  const comps = [];
+  for (let i = 0; i < grid.length; i++) if (grid[i] === -2) { const k = comps.length, q = [i]; grid[i] = k; let n = 0, sx = 0, sy = 0;
+    while (q.length) { const j = q.pop(); n++; const ix = j % nx, iy = (j - ix) / nx; sx += ix; sy += iy;
+      for (const [a, b] of [[ix + 1, iy], [ix - 1, iy], [ix, iy + 1], [ix, iy - 1]]) if (a >= 0 && a < nx && b >= 0 && b < ny && grid[id(a, b)] === -2) { grid[id(a, b)] = k; q.push(id(a, b)); } }
+    const cx = (sx / n + .5) * G, cy = (sy / n + .5) * G, host = C.find(c => c.n && cx >= c.x && cx <= c.x + c.w && cy >= c.y && cy <= c.y + c.h);
+    comps.push({ n: (host ? host.n.toLowerCase().replace(/^./, m => m.toUpperCase()) : 'Corridor') + ' · ' + (k + 1), area: n * G * G, k }); }
+  const cells = [...rooms.map(r => ({ n: r.n, area: r.w * r.h, r })), ...comps.map(c => ({ ...c, corr: true }))], R0 = rooms.length;
+  const cellAt = (x, y) => { const ri = rooms.findIndex(r => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h); if (ri >= 0) return ri;
+    const ix = Math.floor(x / G), iy = Math.floor(y / G); if (ix < 0 || ix >= nx || iy < 0 || iy >= ny) return -1; const v = grid[id(ix, iy)]; return v >= 0 ? R0 + v : -1; };
+  const adj = cells.map(() => new Set()), orphanDoors = [];
+  const link = (a, b) => { if (a >= 0 && b >= 0 && a !== b) { adj[a].add(b); adj[b].add(a); } };
+  rooms.forEach((r, ri) => doorsOf(r).forEach(d => { const t = d.rot * Math.PI / 180, o = cellAt(d.x + .6 * Math.sin(t), d.y - .6 * Math.cos(t)); if (o < 0) orphanDoors.push(r.n); link(ri, o); }));
+  rooms.forEach((a, i) => { if (a.g) rooms.forEach((b, j) => { if (j > i && b.g === a.g && touch(a, b)) link(i, j); }); });
+  for (const [x, y, o] of portals) o === 'v' ? link(cellAt(x - .75, y), cellAt(x + G + .75, y)) : link(cellAt(x, y - .75), cellAt(x, y + G + .75));
+  return { cells, adj, cuts, grid, nx, ny, cellAt, orphanDoors, R: R0 };
+}
+function touch(a, b) { const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y); return (ox > .5 && Math.abs(oy) < 1e-6) || (oy > .5 && Math.abs(ox) < 1e-6); }
+function loadSets(S, i) { const a = new Set([i, ...S.adj[i]]), b = new Set(a); for (const j of a) for (const k of S.adj[j]) b.add(k); return { now: a, pre: b }; }
+const areaOf = (S, set) => [...set].reduce((t, i) => t + S.cells[i].area, 0);
+function streamReport(S) { let worst = { now: 0, pre: 0, nowN: '', preN: '' };
+  S.cells.forEach((c, i) => { const L = loadSets(S, i), a = areaOf(S, L.now), b = areaOf(S, L.pre); if (a > worst.now) worst = { ...worst, now: a, nowN: c.n }; if (b > worst.pre) worst = { ...worst, pre: b, preN: c.n }; });
+  const seen = new Set([S.R - 4]), q = [S.R - 4]; while (q.length) { const i = q.pop(); for (const j of S.adj[i]) if (!seen.has(j)) { seen.add(j); q.push(j); } }
+  return { ...worst, unreached: S.cells.filter((c, i) => !seen.has(i)).map(c => c.n), orphan: S.orphanDoors, cells: S.cells.length, portals: S.cuts.length };
+}
+
+
+/*END LEVELS*/
 const COL={corr:'#fbfaf6',off:'#efeae0',bunk:'#e3eed9',soq:'#e3eed9',wc:'#d9e9f4',wet:'#d9e9f4',food:'#f5e6c8',mess:'#f5e6c8',safe:'#b9e0bf',store:'#e7e5df',plant:'#dcdee2',med:'#f5dde4',ward:'#f5dde4',cmd:'#e2ddf3',arm:'#f1cdca',rec:'#e1eeeb',entry:'#f6d9bd',hatch:'#c9cfc2',res:'#9cc3de',stair:'#dfe7f1',lift:'#cfcfcf'};
 const NAMES={safe:'Saferoom',bunk:'Sleeping',wc:'Washrooms / decon',food:'Food',med:'Medical',cmd:'Command / comms',arm:'Armory / vault',plant:'Plant / utility',store:'Storage',off:'Office',rec:'Recreation',entry:'Entrance',hatch:'Escape hatch',res:'Reservoir (deep)'};
 const PAPER='#fbfaf6',f=v=>+(+v).toFixed(2);
@@ -221,7 +283,7 @@ function fixtures(r,o){
   }else if(r.t==='res'){o.push(rect(r.x+1,r.y+r.h-3,r.w-2,1.4,'fill="#fff" stroke="#333" stroke-width=".08" stroke-dasharray=".4 .2"'),txt(r.x+r.w/2,r.y+r.h-2.3,'railed catwalk · deep water',.7,'fill="#333"'));
   }else if(r.t==='hatch'){const cx=r.x+r.w/2,cy=r.y+3.2;o.push(`<circle cx="${cx}" cy="${cy}" r="1.8" fill="#fff" stroke="#333" stroke-width=".15"/><path d="M${cx-.6} ${cy-1.4}V${cy+1.4}M${cx+.6} ${cy-1.4}V${cy+1.4}M${cx-.6} ${cy-.7}H${cx+.6}M${cx-.6} ${cy}H${cx+.6}M${cx-.6} ${cy+.7}H${cx+.6}" stroke="#333" stroke-width=".08"/>`);}
   const fs=labelFs(r),hw=r.n.length*fs*.3+.8,cx=r.x+r.w/2,cy=r.y+r.h/2;
-  if(r.w>=16&&r.h>=14)for(let gx=Math.ceil((r.x+2)/8)*8;gx<=r.x+r.w-2;gx+=8)for(let gy=Math.ceil((r.y+2)/8)*8;gy<=r.y+r.h-2;gy+=8)
+  if(false)for(let gx=0;gx<0;gx++)for(let gy=0;gy<0;gy++)
     if(!(Math.abs(gx-cx)<hw&&Math.abs(gy-cy)<fs*1.8))o.push(`<circle cx="${gx}" cy="${gy}" r=".6" fill="#555"/>`);
 }
 function door(d,o,col){
@@ -245,7 +307,7 @@ const corrLabel=(c,o)=>{if(c[4])o.push(txt(c[0]+c[2]/2,c[1]+c[3]/2,c[4],Math.min
 function render(F){
   const o=[`<defs><pattern id="rip" width="3" height="1.6" patternUnits="userSpaceOnUse"><path d="M0 .8Q.75 .4 1.5 .8T3 .8" fill="none" stroke="#2f78a8" stroke-width=".06"/></pattern><pattern id="hx" width="1.4" height="1.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V1.4" stroke="#555" stroke-width=".12"/></pattern><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1 1L9 5L1 9z" fill="#1b1b1b"/></marker></defs>`];
   const O=F.out||{corr:[],rooms:[]};
-  if(F.tunnel)o.push(rect(62,-9,36,9,`fill="${COL.corr}" stroke="#1b1b1b" stroke-width=".8"`),`<path d="M98 -8H178M98 -3H178" stroke="#1b1b1b" stroke-width=".8"/>`,rect(98,-7.6,80,4.2,`fill="${COL.corr}"`),txt(130,-5.5,'BLAST TUNNEL · ~115 m to surface · open-ended',1,'fill="#777" font-style="italic"'));
+  if(F.tunnel)o.push(rect(25.65,45.5,3.65,6,`fill="${COL.corr}" stroke="#1b1b1b" stroke-width=".3"`),txt(27.5,53,'BLAST TUNNEL (Phase 6)',.9,'fill="#777" font-style="italic"'));
   if(O.box)o.push(rect(...O.box,`fill="${PAPER}" stroke="#1b1b1b" stroke-width="1.2"`));if(O.tube){const [a,b,c,d]=O.tube;o.push(`<path d="M${a} ${c}H${b}M${a} ${d}H${b}" stroke="#1b1b1b" stroke-width=".8"/>`,txt((a+b)/2,d+2.2,'from Stair 2 landing',.75,'fill="#555"'));}
   o.push(rect(0,0,W,H,`fill="${PAPER}"`));
   for(const c of [...F.corr,...O.corr])o.push(rect(c[0],c[1],c[2],c[3],`fill="${COL.corr}"`));
@@ -255,6 +317,7 @@ function render(F){
   for(const v of F.voids)o.push(rect(...v,`fill="url(#hx)" stroke="#555" stroke-width=".15" stroke-dasharray=".6 .4"`),txt(v[0]+v[2]/2,v[1]+v[3]-2,'OPEN TO 100 LEVEL BELOW',.9,'fill="#333" font-weight="600"'));
   if(F.water.length){o.push('<g opacity=".32">');for(const w of F.water)o.push(rect(...w,'fill="#5aa0cf"'));o.push('</g><g opacity=".55">');for(const w of F.water)o.push(rect(...w,'fill="url(#rip)"'));o.push('</g>');}
   for(const r of [...F.rooms,...O.rooms])fixtures(r,o);
+  for(const [gx,gy] of COLS)o.push(`<circle cx="${gx}" cy="${gy}" r=".6" fill="#555"/>`);
   for(const s of CORE.stairs)stair(s,F.stairTxt,o);
   const L=CORE.lift;o.push(rect(L.x,L.y,L.w,L.h,`fill="${COL.lift}" stroke="#1b1b1b" stroke-width=".25"`),`<path d="M${L.x+.6} ${L.y+.6}L${L.x+L.w-.6} ${L.y+L.h-.6}M${L.x+L.w-.6} ${L.y+.6}L${L.x+.6} ${L.y+L.h-.6}" stroke="#666" stroke-width=".06"/>`,txt(L.x+L.w/2,L.y+L.h/2,'LIFT · DEAD',.8,'font-weight="600"'));
   o.push(rect(-.8,-.8,W+1.6,H+1.6,'fill="none" stroke="#1b1b1b" stroke-width="1.6"'));
@@ -268,11 +331,11 @@ function render(F){
   for(const c of [...F.corr,...O.corr])corrLabel(c,o);
   if(F.water.length)o.push(txt(...(F.waterLabel||[114.5,68]),'STANDING WATER · CLEAR · ~0.4 m',1.2,'fill="#1d5c86" font-weight="600"'));
   for(const [x,y,t] of F.marks)o.push(`<circle cx="${x}" cy="${y}" r=".9" fill="#f08a24" stroke="#1b1b1b" stroke-width=".12"/>`,`<text x="${x+1.3}" y="${y}" font-size=".95" font-weight="700" dominant-baseline="central" fill="#8a4500" stroke="${PAPER}" stroke-width=".25" paint-order="stroke">${t}</text>`);
-  o.push(`<text x="0" y="-19" font-size="4" font-weight="700">${F.title}</text><text x="0" y="-15" font-size="1.6" fill="#555">CQC Loop zombie complex · after the Diefenbunker (CFS Carp) · 160 × 160 m per level · draft</text>`);
-  o.push(`<g transform="translate(${W-4} -20)"><circle r="2.6" fill="none" stroke="#1b1b1b" stroke-width=".15"/><path d="M0 -2.2L1 1.4L0 .6L-1 1.4z" fill="#1b1b1b"/><text y="-3.3" font-size="1.5" text-anchor="middle" font-weight="700">N</text></g>`);
-  let sb='';[[0,5],[5,10],[10,20],[20,40]].forEach(([a,b],i)=>sb+=rect(a,165,b-a,1.1,`fill="${i%2?'#fff':'#1b1b1b'}" stroke="#1b1b1b" stroke-width=".1"`));
-  [0,5,10,20,40].forEach(v=>sb+=`<text x="${v}" y="168.6" font-size="1.3" text-anchor="middle">${v}</text>`);
-  o.push(sb+`<text x="44" y="166.1" font-size="1.4" dominant-baseline="central">metres</text>`);
+  o.push(`<text x="0" y="-5" font-size="1.8" font-weight="700">${F.title}</text><text x="0" y="-3" font-size=".8" fill="#555">CQC Loop zombie complex · Diefenbunker (CFS Carp) at 1:1 · 45.5 m inside, 6.5 m column bays · traced from the 1999 DND guide plans</text>`);
+  o.push(`<g transform="translate(${W-2} -5) scale(.5)"><circle r="2.6" fill="none" stroke="#1b1b1b" stroke-width=".15"/><path d="M0 -2.2L1 1.4L0 .6L-1 1.4z" fill="#1b1b1b"/><text y="-3.3" font-size="1.5" text-anchor="middle" font-weight="700">N</text></g>`);
+  let sb='';[[0,5],[5,10],[10,20],[20,40]].forEach(([a,b],i)=>sb+=rect(a*.5,H+3,(b-a)*.5,.55,`fill="${i%2?'#fff':'#1b1b1b'}" stroke="#1b1b1b" stroke-width=".1"`));
+  [0,5,10,20,40].forEach(v=>sb+=`<text x="${v*.5}" y="${H+4.4}" font-size=".65" text-anchor="middle">${v}</text>`);
+  o.push(sb+`<text x="22" y="${H+3.3}" font-size=".7" dominant-baseline="central">metres</text>`);
   return o.join('');
 }
 
@@ -288,7 +351,7 @@ function highlight(i){const F=FLOORS[cur],S=cellsOf(F),hl=document.getElementByI
   const L=loadSets(S,i);let h='';for(const j of L.pre)if(!L.now.has(j))h+=cellShapes(S,j,'#f2c94c',.35);for(const j of L.now)h+=cellShapes(S,j,'#f08a24',j===i?.6:.38);hl.innerHTML=h;
   const fmt=n=>Math.round(n).toLocaleString();
   st.textContent=`${S.cells[i].n}: loaded now ${L.now.size} spaces (${fmt(areaOf(S,L.now))} m²) · prefetching ${L.pre.size-L.now.size} more (${fmt(areaOf(S,L.pre))} m² total). Everything else on the level is unloaded.`;}
-const svg=document.getElementById('plan'),BASE={x:-8,y:-26,w:220,h:198};let vb={...BASE},cur=0;
+const svg=document.getElementById('plan'),BASE={x:-3,y:-8,w:52,h:62};let vb={...BASE},cur=0;
 const apply=()=>svg.setAttribute('viewBox',`${f(vb.x)} ${f(vb.y)} ${f(vb.w)} ${f(vb.h)}`);
 function show(i){
   cur=i;const F=FLOORS[i];svg.innerHTML=render(F);apply();
