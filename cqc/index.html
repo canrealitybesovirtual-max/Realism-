@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.29</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.30</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.29</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.30</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8808,6 +8808,8 @@ function layVarOf(i, type) {
   for (const [n, wt] of W) { r -= wt; if (r <= 0) return n; }
   return W[0][0];
 }
+// 3.30 step 8 PSHAPE: shapes of a room's first partition (buildCandidate).
+const PSHAPE = { on: !/[?&]pshape=off\b/.test(QS), types: { storage: 0.3, records: 0.25, mechanical: 0.3, lockers: 0.2, hall: 0.3 }, w: [['split', 0.4], ['zig', 0.35], ['bay', 0.25]] };   // share of rooms by type, then the shape
 function doorPatRaw(i, k = 0) {
   const R = mulberry32((roomSeed(i) ^ 0xD0025A ^ k) >>> 0); let r = R();
   for (const [n, wt] of DOORPAT.w) { r -= wt; if (r <= 0) return n; }
@@ -9232,8 +9234,15 @@ function buildCandidate(p, R, T) {
       const units = clamp(Math.floor((zB - zA) / unitL), 1, 4), len = units * unitL, zc = Math.round(((zA + zB) / 2 + rr(-0.12, 0.12)) * 100) / 100;
       const nR = w >= 9.2 ? 3 : 2, pitch = w / (nR + 1);
       for (let k = 0; k < nR; k++) {
-        const x = Math.round((-w / 2 + pitch * (k + 1) + rr(-0.2, 0.2)) * 100) / 100, bx = { x0: x - S.hx, x1: x + S.hx, z0: zc - len / 2, z1: zc + len / 2 };
-        if (ovHit(boxes, bx.x0, bx.x1, bx.z0, bx.z1, 0.12)) continue;
+        const x0r = -w / 2 + pitch * (k + 1) + rr(-0.2, 0.2);
+        let x = null;
+        for (const dx of [0, 0.45, -0.45, 0.8, -0.8]) {               // 3.30: step round a pillar in the run's line
+          const xt = Math.round((x0r + dx) * 100) / 100;
+          if (Math.abs(xt) > w / 2 - 0.9 || ovHit(boxes, xt - S.hx, xt + S.hx, zc - len / 2, zc + len / 2, 0.12)) continue;
+          x = xt; break;
+        }
+        if (x === null) continue;
+        const bx = { x0: x - S.hx, x1: x + S.hx, z0: zc - len / 2, z1: zc + len / 2 };
         const ry = k % 2 ? Math.PI : 0;
         for (let j = 0; j < units; j++) putF('shelfA', x, zc + (j - (units - 1) / 2) * unitL, ry, { range: true });
         ranges.push(bx);
@@ -9575,7 +9584,47 @@ function buildCandidate(p, R, T) {
   // Large rooms (55 m2 and up: halls, big rooms) get 1-3 more, longer ones, about half of them half walls: the
   // floor is broken up into bays, with cover and soft walls to shoot through.
   const bigP = w * d >= 55, nPart = (R() < T.partition ? 1 : 0) + (BIGPART && bigP ? (w * d > 95 ? 2 : 1) + (R() < 0.35 ? 1 : 0) : 0);   // extra big-room partitions off (user: tall striped walls standing in rooms); ?bigpart=on
-  for (let pn = 0; pn < nPart; pn++) {
+  // 3.30 step 8 PSHAPE: some rooms get partition shapes: split (a wall across with an opening on the walk, half or full
+  // height), zig (two half walls from alternate side walls: an S-walk) or bay (two half walls from one wall, 1.7-2.3 m
+  // apart: a U with the wall). Own RNG; every piece is an ordinary wall-attached partition (free end away from its wall).
+  const PR = mulberry32((p.seed ^ 0x9A7710) >>> 0), shape = PSHAPE.on && PSHAPE.types[p.plan.type] && PR() < PSHAPE.types[p.plan.type] ? (() => { let r = PR(); for (const [n, wt] of PSHAPE.w) { r -= wt; if (r <= 0) return n; } return PSHAPE.w[0][0]; })() : 'single';
+  const partPiece = (sideW, len, z, pony0, walk) => {               // a wall-attached piece, or null when it does not fit
+    let pony = pony0;
+    const pwall = sideW < 0 ? 'left' : 'right', x0 = sideW < 0 ? -w / 2 : w / 2 - len, x1 = x0 + len, freeX = sideW < 0 ? x1 : x0;
+    if (len < 0.7 || overlaps(x0, x1, z - 0.07, z + 0.07, 0.35)) return null;
+    if (walk && lineDist(freeX, z) < 1.0) return null;
+    const u = wallU(pwall, 0, z);
+    if (spanHit(pwall, u - 0.2, u + 0.2)) return null;
+    if (!pony) {
+      if (pwall === cWall || (L.pipes && L.pipes.wall === pwall)) pony = true;
+      if (L.vent.wall === pwall && Math.abs(L.vent.u - z) < 0.4) pony = true;
+      for (const [tx, tz2] of L.troffers) if (tx + 0.31 > x0 && tx - 0.31 < x1 && Math.abs(tz2 - z) < 0.68) pony = true;
+    }
+    return { sp: { x: (x0 + x1) / 2, z, len, h: pony ? CONFIG.cover.ponyH : H - 0.002, pony, free: sideW < 0 ? 1 : -1, shape }, box: { x0, x1, z0: z - 0.07, z1: z + 0.07 }, span: { wall: pwall, u0: u - 0.1, u1: u + 0.1, kind: 'partition' } };
+  };
+  const partPut = (pcs) => { for (const q of pcs) { L.partitions.push(q.sp); boxes.push(q.box); spans.push(q.span); } };
+  let shapeDone = shape === 'single';
+  for (let tries = 0; tries < 24 && !shapeDone; tries++) {
+    const pony = shape !== 'split' || PR() < 0.5;                   // half walls (cover, no tall walls standing in the room); a split may be a full wall with an opening
+    if (shape === 'split') {
+      const z = Math.round(rr(-d / 2 + 1.8, d / 2 - 2.2) * 100) / 100, g = rr(1.2, 1.6), tz = clamp((z - az) / (bz - az));
+      const gx = clamp(ax + (bx - ax) * tz + rr(-0.3, 0.3), -w / 2 + 0.9 + g / 2, w / 2 - 0.9 - g / 2);
+      const a = partPiece(-1, Math.round((gx - g / 2 + w / 2) * 10) / 10, z, pony, false), b = a && partPiece(1, Math.round((w / 2 - gx - g / 2) * 10) / 10, z, pony, false);
+      if (a && b) { partPut([a, b]); shapeDone = true; }
+    } else if (shape === 'zig') {
+      const sd = PR() < 0.5 ? -1 : 1, lenA = Math.round(Math.min(w - 1.4, rr(0.35, 0.55) * w) * 10) / 10, lenB = Math.round(Math.min(w - 1.4, rr(0.35, 0.55) * w) * 10) / 10;
+      const z1 = Math.round((d * 0.18 + rr(-0.25, 0.25)) * 100) / 100, z2 = Math.round((-d * 0.18 + rr(-0.25, 0.25)) * 100) / 100;
+      if (z1 - z2 < 1.7 || z1 > d / 2 - 2.0 || z2 < -d / 2 + 1.4) continue;
+      const a = partPiece(sd, lenA, z1, pony, false), b = a && partPiece(-sd, lenB, z2, pony, false);
+      if (a && b) { partPut([a, b]); shapeDone = true; }
+    } else if (shape === 'bay') {
+      const sd = PR() < 0.5 ? -1 : 1, len = Math.round(rr(1.2, Math.max(1.3, Math.min(1.9, w * 0.3))) * 10) / 10, gap = rr(1.7, 2.3);
+      const z0 = Math.round(rr(-d / 2 + 1.2, d / 2 - 1.8 - gap) * 100) / 100, z1 = Math.round((z0 + gap) * 100) / 100;
+      const a = partPiece(sd, len, z0, pony, true), b = a && partPiece(sd, len, z1, pony, true);
+      if (a && b) { partPut([a, b]); shapeDone = true; }
+    }
+  }
+  for (let pn = 0; pn < nPart; pn++) {                             // the old single partition (no room type rolls one today)
     for (let tries = 0; tries < 24; tries++) {
       let pony = R() < (bigP ? Math.max(T.pony, 0.45) : T.pony);
       const sideW = R() < 0.5 ? -1 : 1, pwall = sideW < 0 ? 'left' : 'right';
@@ -10980,8 +11029,9 @@ function layoutCheck(opt = {}) {
         if (!B[k] || B[k].h !== a.h) rep.nondet.push(`${seed}-${a.slot} ${a.type}`);
         if (a.p.shape) rep.pat[a.p.shape] = (rep.pat[a.p.shape] || 0) + 1;
         if (a.p.pillars) { rep.pat.pillars = (rep.pat.pillars || 0) + 1; rep.pat.pillarCols = (rep.pat.pillarCols || 0) + a.L.furniture.filter((f) => f.type === 'column').length; }
-        if (opt.pick && (opt.pick.includes(a.p.shape) || opt.pick.includes('v:' + a.p.layVar) || (a.p.pillars && opt.pick.includes('pillars'))) && (rep.picked || (rep.picked = [])).length < (opt.pickN || 8))
-          rep.picked.push({ id: `${seed}-${a.slot}`, type: a.type, v: a.p.layVar, shape: a.p.shape, pillars: a.p.pillars, p: { w: a.p.w, d: a.p.d, entryX: a.p.entryX, exitX: a.p.exitX }, B: layoutBlockers(a.p, a.L).map((b) => ({ ...b, t: '' })), F: a.L.furniture.map((f) => f.type) });
+        if (opt.pick && (opt.pick.includes(a.p.shape) || opt.pick.includes('v:' + a.p.layVar) || a.L.partitions.some((q) => q.shape && opt.pick.includes('p:' + q.shape)) || (a.p.pillars && opt.pick.includes('pillars'))) && (rep.picked || (rep.picked = [])).length < (opt.pickN || 8))
+          rep.picked.push({ id: `${seed}-${a.slot}`, type: a.type, v: a.p.layVar, ps: (a.L.partitions.find((q) => q.shape) || {}).shape, full: a.L.partitions.some((q) => q.shape && !q.pony), shape: a.p.shape, pillars: a.p.pillars, p: { w: a.p.w, d: a.p.d, entryX: a.p.entryX, exitX: a.p.exitX }, B: layoutBlockers(a.p, a.L).map((b) => ({ ...b, t: '' })), F: a.L.furniture.map((f) => f.type) });
+        { const sh = new Set(a.L.partitions.map((q) => q.shape).filter((v) => v && v !== 'single')); for (const v of sh) rep.pat['p:' + v] = (rep.pat['p:' + v] || 0) + 1; }
         if (a.p.layVar) rep.pat['v:' + a.p.layVar] = (rep.pat['v:' + a.p.layVar] || 0) + 1;
         if (a.type === 'mechanical') { const pl = a.L.furniture.filter((f) => f.type === 'plant'), key = `plant${pl.length}${pl.some((f) => f.atWall) ? 'w' : ''}:${a.p.layVar}`; rep.pat[key] = (rep.pat[key] || 0) + 1; }
         if (a.p.doorPat) rep.pat[a.p.doorPat] = (rep.pat[a.p.doorPat] || 0) + 1;
@@ -15556,7 +15606,7 @@ const NET_WHY = {
 // C3a VERSION: both sides must run the same protocol (bump NET_PROTO on any change to the messages or the room generator).
 // The joiner sends it in its connection metadata and 'hi', the host in 'hi' and the lobby's 'info'; a different or missing
 // one ends the link on both sides with this message, and that code is never dialled again (NET.verBad) on this page.
-const NET_PROTO = 16;                                               // 3.06: gun build keys are strings, the versus seed is small
+const NET_PROTO = 17;                                               // 3.06: gun build keys are strings, the versus seed is small
 const NET_BUILD = (() => { try { const m = /(\d+\.\d+)/.exec((document.getElementById('verTag') || {}).textContent || ''); return m ? m[1] : '?'; } catch (e) { return '?'; } })();
 NET_WHY.version = () => `the other player runs a different version (${NET_BUILD} vs ${NET.verOther || 'an older one'}): both reload the page`;
 NET.verBad = new Set(); NET.verOther = ''; NET.hiOk = false; NET.verSaidAt = -1e9;
