@@ -3637,3 +3637,11 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Optimisation: TV and panel canvases without mipmaps.
 - Not done (reported): a second panel on the left divider for right-handed VR shooters, merging carrier / panel meshes (~120 fewer draws), shell chunking for culling, short-distance markers at 3-20 m, closer baffles near the line.
 - Checked headless: booth SEND moved the carrier 7 -> 10 -> 15 m, 5 shots scored 4 hits / 37 points / 1 X / MISS, no page errors; screenshots of TV, panel, target, range.
+
+## CQC 3.16: range panel on both sides, fewer draw calls (?baymerge=off = separate meshes; headset check needed)
+- Every booth has a control panel on its left divider too (mirrored, facing the lane), so a right-handed VR shooter can press with the free hand. Both panels of a lane show one face canvas (L.face, drawn once); L.panels = [right, left] (L.panel = right); bayButton(room, L, id, P) pushes the cap on the panel pressed; desktop presses and fingertips test both. TV hint: "Controls: panels on both sides".
+- Draw calls merged (BAYM): each carrier's 12 black / silver parts baked into its frame and merged per material (2 meshes, moving with it), all booths' panel housings + TV bodies and mounts in one black mesh, all bezels in one silver mesh (both now get the light map at their height: the bezels sampled it at the floor), every button cap in one mesh (bayCapMat: per-vertex colour, emissive aEm, slot aB into uniform float uP[n] for the 4 mm push and the light, push axis aAx; one program 'baycap1-n'), and each lane's two faces in one mesh. Picking / fingertips use an Object3D marker per cap.
+- Measured headless (same views, merged vs ?baymerge=off): booth 79 -> 59 draw calls, walkway looking downrange 141 -> 96; bay meshes 268 -> 73.
+
+## CQC 3.17: range panel buttons bigger, real colours
+- BAYC: panel 0.19 x 0.31 m (was 0.16 x 0.26), centre 1.265 m; caps 42 mm (were 34) in 54 mm stainless bezels, 100 mm apart across and 90 mm down; black matte rubber caps with a faint white backlight that brightens when pressed (was green / amber / white / blue); white legends under the caps. Face canvas follows the panel size. Checked headless: both panels press, screenshots.
