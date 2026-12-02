@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.54</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.55</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.54</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.55</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -16005,6 +16005,7 @@ function netStart() {
   if (NET.dial) NET.dial.fin('ok');
   NET.call = null; setTimeout(netVoiceStart, 800);                 // voice chat (the joiner calls; the host answers)
   NET.st = 'on'; NET.buf.length = 0; NET.off = null; NET.pbT = null; NET.lastRx = performance.now();
+  if (re && VS.on && VS.placed && !VS.goAt && NET.role === 'join') setTimeout(() => { if (NET.st === 'on' && VS.on && !VS.goAt) netSendRel({ t: 'vsready' }); }, 1500);   // sweep: a 'vsready' lost in the drop: the host would wait for good
   if (!netHostAI()) { for (const e of [...ENEMY.list]) if (!e.net && !e.puppet) removeEnemy(e); for (const r of stream.rooms.values()) if (r.enemies) r.enemies.length = 0; }   // the joiner / versus: no AI of his own (the host's copies stay: a rejoin keeps the bodies)
   if (NET.mode === 'vs' && NET.role === 'host' && !VS.on) { for (const e of [...ENEMY.list]) if (!e.net) removeEnemy(e); for (const r of stream.rooms.values()) if (r.enemies) r.enemies.length = 0; }
   netSay(re ? 'Multiplayer: reconnected' : `Multiplayer: connected (${NET.mode === 'vs' ? 'versus' : 'together'})`, 3);
@@ -16031,6 +16032,7 @@ function netLeave(quiet = false) {
   if (NET.av) { try { removeEnemy(NET.av); } catch (e) { /* gone */ } NET.av = null; }
   for (const e of NET.pup.values()) { try { if (ENEMY.list.includes(e)) removeEnemy(e); } catch (er) { /* gone */ } }
   NET.pup.clear(); NET.tgt = null; NET.remOk = false; NET.warp = null; VS.on = false; VS.lock = false; stream.revSafe = null;
+  NET.pend.length = 0; if (NET.rest) NET.rest.length = 0; if (NET.nbGone) NET.nbGone.clear();   // sweep: nothing from the old session lands in the next one
   NET.remF = null; NET.hiGot = false; MPW.lays.clear(); MPW.rebuild.clear(); MPW.stale.clear(); if (MPW.facOwn != null) { FAC.on = MPW.facOwn; MPW.facOwn = null; }   // MPSYNC
   NET.hiOk = false; hsyLeave();                                    // C3a: your own rules, night, stealth and mods back
   if (NET_SPOT) NET_SPOT.intensity = 0;
@@ -16475,7 +16477,7 @@ function netVoiceStart() {
   if (!NET.voice || NET.role !== 'join' || !NET.peer || NET.call) return;
   if (MIC.mode !== 'off' && MIC.st === 'idle') netVoiceMic(false);   // may prompt (no press here); the call does not wait for it
   const st = voxStream(); if (!st || !NET.peer) return;
-  try { const c = NET.peer.call('cqc-loop-' + NET.code, st); if (!c) return; NET.call = c; NET.vRetryAt = performance.now(); c.on('stream', netVoicePlay); c.on('close', () => { if (NET.call === c) NET.call = null; }); c.on('error', () => { if (NET.call === c) NET.call = null; }); if (MIC.track) setTimeout(netVoiceReplace, 0); } catch (e) { /* no voice */ }
+  try { const c = NET.peer.call(((NET.cfg && NET.cfg.prefix) || 'cqc-loop-') + NET.code, st); if (!c) return; NET.call = c; NET.vRetryAt = performance.now(); c.on('stream', netVoicePlay); c.on('close', () => { if (NET.call === c) NET.call = null; }); c.on('error', () => { if (NET.call === c) NET.call = null; }); if (MIC.track) setTimeout(netVoiceReplace, 0); } catch (e) { /* no voice */ }
 }
 function netVoiceAnswer(c) {
   if (!NET.voice) { try { c.close(); } catch (e) { /* closed */ } return; }
@@ -16690,7 +16692,7 @@ function ngRate(t, now) {
 }
 // 3.06: clocks, counters and seeds at the top level (c: the sender's ms since its page loaded, past 1e7 after 2.8 h: every
 // pose was dropped; n, r, seq) may be large; any other number stays under 1e7.
-const NG_BIG = { c: 1, n: 1, r: 1, seq: 1, at: 1 };
+const NG_BIG = { c: 1, n: 1, r: 1, seq: 1, at: 1, ls: 1, ir: 1 };   // sweep: ls / ir are light / laser bitmasks (bits 29 / 30 for the gun's own light and laser: every pose dropped while one was on)
 function ngFinite(v, d, key) {                                    // every number finite and sane (a NaN or 1e300 reaches Rapier and the maths)
   if (typeof v === 'number') return Number.isFinite(v) && Math.abs(v) < (d === 1 && NG_BIG[key] ? 1e13 : 1e7);
   if (!v || typeof v !== 'object' || d > 4) return true;
@@ -16737,7 +16739,7 @@ function ngHitOk(m, now) {
         const t = v.dot(S.d); if (t < -0.5) continue;
         best = Math.min(best, v.addScaledVector(S.d, -t).length());
       }
-      if (best > 1.6) continue;
+      if (best > 1.6 + Math.min(2.4, 2.8 * ((NET.delay || 0) + ((NET.link && NET.link.rtt) || 0)) / 1000)) continue;   // sweep: you moved while his trace and the hit travelled (laggy links dropped real hits)
     }
     S.n--; m.k = Math.min(m.k, S.k * 1.05); return true;
   }
@@ -17867,7 +17869,7 @@ function netSample0(rt) {                                        // the old line
   if (a.gq && b.gq && a.gh === b.gh) { _nsQa.set(a.gq[0], a.gq[1], a.gq[2], a.gq[3]); _nsQb.set(b.gq[0], b.gq[1], b.gq[2], b.gq[3]); _nsQa.slerp(_nsQb, k); gq = [_nsQa.x, _nsQa.y, _nsQa.z, _nsQa.w]; }
   const same = a.gh === b.gh && a.gt === b.gt;
   return { s: a.s, k: a.k, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, yw: ang(a.yw, b.yw), p: a.p + (b.p - a.p) * k, e: a.e + (b.e - a.e) * k, g: a.g, d: a.d, r: b.r, a: b.a,
-    hL: l3(a.hL, b.hL), hR: l3(a.hR, b.hR), gq, gp: same ? l3(a.gp, b.gp) : b.gp, gh: b.gh, gt: b.gt, gb: b.gb, ls: b.ls, ir: b.ir, hi: b.hi, hd: b.hd, by: a.by != null && b.by != null ? ang(a.by, b.by) : b.by };
+    hL: l3(a.hL, b.hL), hR: l3(a.hR, b.hR), gq, gp: same ? l3(a.gp, b.gp) : b.gp, gh: b.gh, gt: b.gt, gb: b.gb, ls: b.ls, ir: b.ir, hi: b.hi, hd: b.hd, by: a.by != null && b.by != null ? ang(a.by, b.by) : b.by, sp: b.sp, mo: b.mo, se: b.se, wu: b.wu };   // sweep: the newer fields too (?netsmooth=off lost them)
 }
 const _nsQa = new THREE.Quaternion(), _nsQb = new THREE.Quaternion();
 // Multiplayer: heavy loose props (crates, chairs, drums, boxes you cannot walk through) are frozen at their room spot while
@@ -18522,7 +18524,9 @@ function netTakeTx(p) {
   p.netShared = false;
   if (netLive()) netSendRel({ t: 'take', id: p.netId });
 }
+function netPendDrop(id) { for (let i = NET.pend.length - 1; i >= 0; i--) { const q = NET.pend[i].m; if (q && q.id === id && (q.t === 'drop' || q.t === 'c4p')) NET.pend.splice(i, 1); } }   // sweep: taken back before his room was built here: no ghost copy later
 function netTakeRx(m) {
+  netPendDrop(m.id);
   const p = NET.items.get(m.id);
   if (!p || p.removing) { NET.items.delete(m.id); return; }
   if (p.holders.length || (p.item && p.item.slot)) {                // both took it at once: the host keeps it
@@ -18754,12 +18758,15 @@ function netNadeBoomTx(p, P) {
   const it = p.item, id = p.netId;
   if (!id) return;
   NET.items.delete(id); p.netId = null;
+  if (it.netWait && p.netShared) { (NET.nbGone || (NET.nbGone = new Map())).set(id, performance.now()); }   // sweep: his late 'nb' must not blow it a second time
   if (!netLive() || (it.netWait && p.netShared)) return;          // a copy going off on its own fuse (his 'nb' never came): nothing to send
   p.netShared = false;
   const r = roomContaining(P.x, P.z, 0.3, P.y) || p.spawnRoom || stream.current; if (!r) return;
   netSendRel({ t: 'nb', id, ty: it.type, s: r.slot, rk: mpwK(r), o: [+rLX(r, P.x).toFixed(4), +(P.y - r.origin.y).toFixed(4), +rLZ(r, P.z).toFixed(4)] });
 }
 function netNadeBoomRx(m) {
+  if (NET.nbGone && NET.nbGone.has(m.id)) { NET.nbGone.delete(m.id); return; }   // sweep: its copy went off here on its own fuse already
+  if (NET.nbGone && NET.nbGone.size > 64) { const t = performance.now(); for (const [k, v] of NET.nbGone) if (t - v > 120000) NET.nbGone.delete(k); }
   const r = stream.rooms.get(m.s), p = NET.items.get(m.id);
   NET.items.delete(m.id);
   if (!r || !r.active || !mpwKindOk(r, m.rk)) { if (p && !p.removing) removeProp(p); return; }   // MPSYNC: the other kind of room here: no blast in the wrong frame
@@ -24858,7 +24865,7 @@ function c4NetBoom(p) { const it = p.item; if (netLive() && it.c4mine && it.c4ne
 function c4NetRx(m) {
   if (!C4.on) return;
   const r = stream.rooms.get(m.s), old = C4.net.get(m.id);
-  if (m.t === 'c4u') { if (old) { C4.net.delete(m.id); if (old.inWorld && !old.removing) removeProp(old); } return; }
+  if (m.t === 'c4u') { netPendDrop(m.id); if (old) { C4.net.delete(m.id); if (old.inWorld && !old.removing) removeProp(old); } return; }
   if (!r || !r.active) { if (NET.pend.length < 40) NET.pend.push({ m, at: performance.now(), f: c4NetRx }); return; }   // 2.64: his room is not built here yet: placed / fired when it is (the door stayed shut on one side)
   if (!mpwKindOk(r, m.rk)) return;
   const door = m.a === 'd' ? r.door : null, anchor = door ? door.group : r.group; if (!anchor) return;
@@ -26408,6 +26415,7 @@ function itemGrab(hand, p) {
     }
     stowItem(p); return;
   }
+  for (const o of p.holders) if (o !== hand && o.prop === p) { try { freeForget(o, it); } catch (e) { /* */ } o.prop = null; o.role = null; o.magPinch = null; }   // sweep: taken from the other hand (it stayed in both: the first hand's let-go dropped it out of this one)
   hand.prop = p; p.holders = [hand]; hand.role = 'item';
   hand.hist.length = 0; hand.hasPrev = false;
   setKinematic(p);
@@ -26635,6 +26643,7 @@ function itemRelease(hand, vel) {
   hand.prop = null; hand.role = null;
   const i = p.holders.indexOf(hand);
   if (i >= 0) p.holders.splice(i, 1);
+  if (i < 0 && it.kind !== 'gun' && p.holders.length) return;       // sweep: not this hand's any more (the other hand took it): no drop out of that hand
   if (it.kind === 'gun') {
     const g = it;
     if (g.support === hand) { g.support = null; return; }
@@ -26778,7 +26787,7 @@ function flipTick(dt, now) {
     if (h.fv.length() > 12) h.fv.set(0, 0, 0);                    // a teleport / snap turn, not a hand
   }
   else if (!FLIP.list.length) for (const h of vrHands) h.fpv = null;
-  for (const h of vrHands) if (h.flipArm && !h.prop) { if (now > h.flipArm) h.flipArm = 0; else { h.source.getWorldPosition(FLIP.hp); const fp = flipCatchFind(FLIP.hp, h); if (fp) { h.flipArm = 0; flipCatch(h, fp); } } }
+  for (const h of vrHands) if (h.flipArm && !h.prop && !h.door && !h.shield) { if (now > h.flipArm) h.flipArm = 0; else { h.source.getWorldPosition(FLIP.hp); const fp = flipCatchFind(FLIP.hp, h); if (fp) { h.flipArm = 0; flipCatch(h, fp); } } }
   if (!FLIP.list.length || !(dt > 0)) return;
   headWorld(FLIP.hv);
   for (let i = FLIP.list.length - 1; i >= 0; i--) {
@@ -33231,9 +33240,10 @@ function deskMed() {
 // over SYR.push s and heals; pulling it out early injects what went in. ?medtrig=on = the old trigger press.
 const SYR_STAB = !/[?&]medtrig=on\b/.test(QS);
 const _syT = new THREE.Vector3(), _syP = new THREE.Vector3(), _syA = new THREE.Vector3(), _syB = new THREE.Vector3();
+const _syV = new THREE.Vector3(), _syW = new THREE.Vector3();
 function syrTargets(h, out) {   // closest body point (thigh / torso / the other upper arm) to the tip, in world space
   let best = 1e9;
-  const segs = [[BB.thighL, BB.kneeHL], [BB.thighR, BB.kneeHR], [BB.pelvis, BB.chest], h.left ? [BB.upR, BB.elbHR] : [BB.upL, BB.elbHL]];
+  const segs = [[BB.thighL, BB.kneeHL], [BB.thighR, BB.kneeHR], [BB.pelvis, BB.chest], (h.left || (h.ctrl && h.ctrl.userData && h.ctrl.userData.handedness === 'left')) ? [BB.upR, BB.elbHR] : [BB.upL, BB.elbHL]];   // sweep: VR hands have no .left (the left hand aimed at its own arm)
   for (const [a, b] of segs) {
     _syA.setFromMatrixPosition(BODY.M[a]); _syB.setFromMatrixPosition(BODY.M[b]);
     const ab = _syB.sub(_syA), L2 = ab.lengthSq(), t = L2 > 1e-8 ? clamp(_syT.copy(_syP).sub(_syA).dot(ab) / L2, 0, 1) : 0;
@@ -33253,11 +33263,16 @@ function syrTick(dt) {
     if (S.cap && S.cap.visible) S.cap.visible = false;               // the cap stays in the pouch
     g.updateWorldMatrix(true, false);
     _syP.set(0, -0.106, 0).applyMatrix4(g.matrixWorld);              // needle tip
-    const st = h.syr || (h.syr = { last: _syP.clone(), inK: -1, given: 0 });
-    const v = dt > 0 ? _syT.copy(_syP).sub(st.last).length() / dt : 0; st.last.copy(_syP);
+    const st = h.syr || (h.syr = { last: _syP.clone(), inK: -1, given: 0, arm: false });
     const d = syrTargets(h, _syB);
+    // sweep: only the tip's speed toward the body counts, and only once it has been clear of the body since the grab
+    // (pulling it out of the arm pouch fast stabbed the arm: a sliver of the dose and the syringe gone)
+    let v = 0;
+    if (dt > 0) { _syV.copy(_syB).sub(_syP); const n = _syV.length(); if (n > 1e-6) v = _syW.copy(_syP).sub(st.last).dot(_syV) / (n * dt); }
+    st.last.copy(_syP);
+    if (!st.arm && d > SYR.reach + 0.05) st.arm = true;
     if (st.inK < 0) {
-      if (d < SYR.reach && v > SYR.stab) { st.inK = 0; pulse(h, 0.9, 40); sfx('pouch', 0.6); mpsTx('inj'); }
+      if (st.arm && d < SYR.reach && v > SYR.stab) { st.inK = 0; pulse(h, 0.9, 40); sfx('pouch', 0.6); mpsTx('inj'); }
       continue;
     }
     // in: pushed home over SYR.push s; pulled out (> 6 cm from the body) = stop and give what went in
@@ -40933,7 +40948,9 @@ function enemiesRoomActivated(room) {
   const down = roomMem(room).down;                               // step 111: men left alive on the floor
   const sur = roomMem(room).surr;                                 // polish 2: men who gave up
   let defer = false; try { defer = SAFEQ.on && (gameStarted || LITE.xbox) && room !== stream.current && !room.visible; } catch (e) { defer = false; }   // 2.87: men spawned one a frame while the room is out of sight (C4: co-op host too; the joiner gets them in the next packets)
-  plan.list.forEach((spec, i) => { if (!plan.dead[i]) { if (defer) SAFEQ.men.push({ room, f: () => { if (!plan.dead[i]) spawnEnemy(room, spec, i, taken); } }); else spawnEnemy(room, spec, i, taken); } else if (down && down[i]) downedRestore(room, spec, i, down[i]); else if (sur && sur[i]) surrRestore(room, spec, i, sur[i]); });   // the dead stay dead
+  try { for (let q = SAFEQ.men.length - 1; q >= 0; q--) if (SAFEQ.men[q].room === room) SAFEQ.men.splice(q, 1); } catch (e) { /* no queue yet */ }   // sweep: activated again (the enemy model arrived late): the old queue goes
+  const liveIdx = (i) => ENEMY.list.some((e) => e.room === room && e.idx === i && !e.dead && !e.net && !e.puppet && !e.mine3p);   // sweep: never a second copy of a planned man (late model: the room cleared with one alive)
+  plan.list.forEach((spec, i) => { if (!plan.dead[i]) { if (liveIdx(i)) { const e = ENEMY.list.find((x) => x.room === room && x.idx === i && !x.dead); if (e && !room.enemies.includes(e)) room.enemies.push(e); return; } if (defer) SAFEQ.men.push({ room, f: () => { if (!plan.dead[i] && !liveIdx(i)) spawnEnemy(room, spec, i, taken); } }); else spawnEnemy(room, spec, i, taken); } else if (down && down[i]) downedRestore(room, spec, i, down[i]); else if (sur && sur[i]) surrRestore(room, spec, i, sur[i]); });   // the dead stay dead
 }
 function enemiesRoomUnloaded(room) {
   for (const e of [...ENEMY.list]) if (e.room === room) { if (e.downed && DOWNED.away) downedSave(e); else if (e.surr && !e.dead) surrSave(e); removeEnemy(e); }   // polish 2: so does a man who gave up   // step 111: a man down keeps going in memory
@@ -60050,6 +60067,7 @@ function setShadowSize(size) {
  * shield, doors and props are still held only while the grip is down (throws and pours need the let-go). */
 function gtogKeep(hand, ctrl) {
   if (!comfort.gripToggle || ctrl.userData.tracked || !hand.prop || !hand.prop.item || hand.prop.item.kind !== 'gun') return false;
+  if (hand.role !== 'primary' && hand.role !== 'support') return false;   // sweep: a racking hand lets go (it stayed on the slide: no slam home, no fire)
   if (hand.gtog !== hand.prop) {
     hand.gtog = hand.prop; pulse(hand, 0.18, 18);
     if (!comfort.gripHinted) { comfort.gripHinted = true; comfortChanged(); vrNote('Grip toggle: tap grip again to let go of the gun', 3); }
@@ -60086,7 +60104,8 @@ for (let i = 0; i < 2; i++) {
     ctrl.userData.gamepad = e.data.hand ? trackedPad() : e.data.gamepad;
     if (e.data.handedness === 'right') { remountLight(); }
   });
-  ctrl.addEventListener('disconnected', () => { const h = ctrl.userData.hand; release(h); releaseDoor(h); ctrl.userData.gamepad = null; ctrl.userData.handedness = null; ctrl.userData.tracked = false; });
+  ctrl.addEventListener('disconnected', () => { const h = ctrl.userData.hand; release(h); releaseDoor(h); try { shdRelease(h); } catch (e) { /* no shield */ } h.magPinch = null; h.gtog = null; h.syr = null; h.flipArm = 0;   // sweep: a carried shield / pinch / toggle no longer outlives the controller
+    ctrl.userData.gamepad = null; ctrl.userData.handedness = null; ctrl.userData.tracked = false; });
   // Step 11 (FPS layout): the trigger only ever fires a gun. With empty hands it does nothing,
   // so grabbing or reaching never toggles the torch by accident (the torch is on the right stick click).
   // Step 3: grip button grabs. The grip space (palm) is the hand.
@@ -60643,7 +60662,7 @@ function updateXRInput(dt) {
       pulse(right.userData.hand, 0.25, 30);
     } else if (xrState.crouchLatch && y < 0.3) xrState.crouchLatch = false;
     // Step 24: right stick up kicks (your body's right leg, where you look).
-    if (!emoVr && !xrState.kickLatch && y < -CONFIG.kick.stick && Math.abs(x) < 0.45) {
+    if (!emoVr && !xrState.kickLatch && y < -CONFIG.kick.stick && Math.abs(x) < 0.45 && !SCOPE.looking) {   // sweep: not while the stick zooms a scope
       xrState.kickLatch = true;
       if (kickStart()) pulse(right.userData.hand, 0.2, 20);
     } else if (xrState.kickLatch && y > -0.3) xrState.kickLatch = false;
@@ -63971,7 +63990,7 @@ function scopeTick(dt) {
   swinTick(lens, S.mat, SCOPE.eyeL, SCOPE.looking && !SCOPE.desk);   // VR: both eyes see the picture (at infinity)
   if (!SCOPE.looking || SCOPE.desk) return;        // the computer view zooms the main camera instead
   // zoom: right stick up / down while you look through it (a fixed power stays)
-  const right = vrHands.find((h) => !h.left && h.ctrl && h.ctrl.userData.gamepad);
+  const right = vrHands.find((h) => h.ctrl && h.ctrl.userData.gamepad && h.ctrl.userData.handedness === 'right');
   if (right && S.max > S.min) { const y = stickOf(right.ctrl)[1]; if (Math.abs(y) > 0.4) scopeZoom(Math.exp(-y * dt * 1.4)); }
   U.uEye.value.copy(SCOPE.eyeL); U.uRelief.value = S.relief; U.uBox.value = S.box;
   U.uMag.value = S.mag;
