@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.44</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.48</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.44</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.48</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -41157,7 +41157,7 @@ function enemyAimGrip(e, tgt, out) {
   const dir = _ag.dir.subVectors(tgt, eye).normalize();
   const up = _ag.up.set(0, 1, 0).addScaledVector(dir, -dir.y).normalize();
   const sightH = -gd.palm[1] + (pistol ? 0.03 : 0.06);
-  const want = pistol ? 0.56 : Math.max(0.27, e.net ? netGunBack(e) + 0.05 : 0), reach = sk.upper + sk.fore - 0.015;   // 3.40: his real stock ends in the shoulder pocket (it went through his chest)
+  const want = pistol ? (e.net ? 0.47 : 0.56) : Math.max(0.27, e.net ? netGunBack(e) + 0.05 : 0), reach = sk.upper + sk.fore - 0.015;   // 3.40: his real stock ends in the shoulder pocket (it went through his chest)
   e.B.upperArmR.getWorldPosition(_ag.sh); e.B.upperArmL.getWorldPosition(_ag.sh2);
   const fits = (d) => {
     _ag.g.copy(eye).addScaledVector(dir, d).addScaledVector(up, -sightH);
@@ -41295,7 +41295,7 @@ const NMOUNT = { on: !/[?&]netmount=off\b/.test(QS), p: new THREE.Vector3(), d: 
 function netMountGrip(e, tgt, out) {
   const N = NMOUNT, B = e.B, D = e.gun.disp;
   B.upperArmR.updateWorldMatrix(true, false); N.p.setFromMatrixPosition(B.upperArmR.matrixWorld);
-  B.chest.worldToLocal(N.p); N.p.x -= 0.06; N.p.y -= 0.015; N.p.z -= 0.05; B.chest.localToWorld(N.p);   // the pocket: in from the joint, forward
+  B.chest.worldToLocal(N.p); N.p.set(0.13, N.p.y - 0.03, -(NCLR.front + 0.035)); B.chest.localToWorld(N.p);   // 3.47: the pocket on the front of his shoulder (on the vest, not inside it)
   N.d.subVectors(tgt, N.p).normalize();
   N.m.lookAt(N.p, tgt, _up); N.q.setFromRotationMatrix(N.m);       // the gun's frame as the aimed lookAt below builds it (-z to the target)
   N.u.set(0, 1, 0).applyQuaternion(N.q);
@@ -41303,17 +41303,102 @@ function netMountGrip(e, tgt, out) {
 }
 // 3.44: the tactical low ready: butt in the shoulder pocket, muzzle 0.55 rad below where he looks; aiming lifts it to the
 // target (the same mount). The sprint carry keeps its own pose (blended out by spk). Sets _egp / _ev.q (the gun's pose).
-const NRDY = { t: new THREE.Vector3(), a: new THREE.Vector3(), p: new THREE.Vector3(), q: new THREE.Quaternion(), m: new THREE.Matrix4(), d: new THREE.Vector3() };
+/* 3.45 NRDY variety (?readyvary=off): his ready is not one fixed pose. Holds (all with the butt in the shoulder, so the
+ * stock never enters him): low (0.55 rad down), compressed (0.25 down), low left (down and across), high (muzzle up),
+ * canted, a gun check (rolled to look at the side of the gun). A new one every 3-8 s standing (moving: low / compressed
+ * only, sooner), eased over ~0.7 s (critically damped), plus a slow breathing sway. Aiming fades all of it out. */
+const NRDY_POSES = [
+  { p: 0.55, y: 0, r: 0, w: 3, move: true }, { p: 0.25, y: 0.04, r: 0, w: 3, move: true }, { p: 0.62, y: 0.38, r: 0.18, w: 2 },
+  { p: -0.5, y: 0.12, r: -0.12, w: 1.2 }, { p: 0.4, y: 0.06, r: 0.55, w: 1 }, { p: 0.75, y: 0.3, r: 0.95, w: 0.6, chk: true }];
+function nrdyVary(e, POSES = NRDY_POSES, key = 'nrdy') {
+  const N = e[key] || (e[key] = { i: 0, at: 0, p: POSES[0].p, y: 0, r: 0, z: POSES[0].z || 0, h: POSES[0].h || 0, vp: 0, vy: 0, vr: 0, vz: 0, vh: 0, last: -1, out: { p: 0, y: 0, r: 0, z: 0, h: 0 } });
+  const NRDY_POSES = POSES;
+  const now = performance.now() / 1000, dt = N.last < 0 ? 0 : Math.min(0.1, now - N.last); N.last = now;
+  const moving = e.speed > 0.6, cur = NRDY_POSES[N.i];
+  if (now > N.at || (moving && !cur.move)) {                         // pick another (moving: only the carries you walk with)
+    let tot = 0; for (let k = 0; k < NRDY_POSES.length; k++) if (k !== N.i && (!moving || NRDY_POSES[k].move)) tot += NRDY_POSES[k].w;
+    let r = Math.random() * tot;
+    for (let k = 0; k < NRDY_POSES.length; k++) { if (k === N.i || (moving && !NRDY_POSES[k].move)) continue; r -= NRDY_POSES[k].w; if (r <= 0) { N.i = k; break; } }
+    N.at = now + (moving ? 2 + Math.random() * 3 : 3 + Math.random() * 5) * (NRDY_POSES[N.i].chk ? 0.45 : 1);
+  }
+  const T = NRDY_POSES[N.i], k = 22, c = 2 * Math.sqrt(k);            // ~0.7 s, no overshoot
+  const n = Math.max(1, Math.ceil(dt / 0.016)), h = dt / n;
+  const tz = T.z || 0, th = T.h || 0;
+  for (let i = 0; i < n; i++) { N.vp += (k * (T.p - N.p) - c * N.vp) * h; N.p += N.vp * h; N.vy += (k * (T.y - N.y) - c * N.vy) * h; N.y += N.vy * h; N.vr += (k * (T.r - N.r) - c * N.vr) * h; N.r += N.vr * h;
+    N.vz += (k * (tz - N.z) - c * N.vz) * h; N.z += N.vz * h; N.vh += (k * (th - N.h) - c * N.vh) * h; N.h += N.vh * h; }
+  N.out.p = N.p + 0.015 * Math.sin(now * 1.6); N.out.y = N.y + 0.01 * Math.sin(now * 0.7 + 1); N.out.r = N.r; N.out.z = N.z; N.out.h = N.h + 0.006 * Math.sin(now * 1.6);   // breathing
+  return N.out;
+}
+const NRDY = { on: !/[?&]readyvary=off\b/.test(QS), low: { p: 0.55, y: 0, r: 0 }, rq: new THREE.Quaternion(), zA: new THREE.Vector3(0, 0, 1), t: new THREE.Vector3(), a: new THREE.Vector3(), p: new THREE.Vector3(), q: new THREE.Quaternion(), m: new THREE.Matrix4(), d: new THREE.Vector3() };
 function netReadyMount(e, aimW, spk, hasT) {
   const R = NRDY, w = 1 - spk; if (w <= 0.001) return;
   if (hasT) R.a.set(rWX(e.room, _ev.c.x), _ev.c.y, rWZ(e.room, _ev.c.z)); else enemyEyeW(e, R.a).addScaledVector(_fw, 5);
   enemyEyeW(e, R.t); R.d.subVectors(R.a, R.t).normalize();
-  const hz = Math.hypot(R.d.x, R.d.z) || 1, pitch = Math.atan2(R.d.y, hz) - 0.55;                         // the ready: 0.55 rad under his look
-  R.t.set(R.d.x / hz * Math.cos(pitch), Math.sin(pitch), R.d.z / hz * Math.cos(pitch)).multiplyScalar(5).add(R.t);
+  const V = NRDY.on ? nrdyVary(e) : NRDY.low, fr = 1 - aimW;                                            // 3.45: which ready he is in (eased)
+  const hz = Math.hypot(R.d.x, R.d.z) || 1, pitch = Math.atan2(R.d.y, hz) - V.p, ya = Math.atan2(R.d.x, R.d.z) + V.y * fr;
+  R.t.set(Math.sin(ya) * Math.cos(pitch), Math.sin(pitch), Math.cos(ya) * Math.cos(pitch)).multiplyScalar(5).add(R.t);
   R.t.lerp(R.a, aimW);
   netMountGrip(e, R.t, R.p);
   R.m.lookAt(R.p, R.t, _up); R.q.setFromRotationMatrix(R.m);
+  if (Math.abs(V.r * fr) > 1e-3) R.q.multiply(NRDY.rq.setFromAxisAngle(NRDY.zA, V.r * fr));   // cant about the bore
   _egp.lerp(R.p, w); _ev.q.slerp(R.q, w);
+}
+/* 3.46 NPIST (?pistready=off): the other player's pistol out from his body in real pistol readies instead of the compressed
+ * hold at his chest: low ready (arms ~70 % out, muzzle 0.5 down), extended low, compressed (close, level), muzzle down
+ * near the belly, low left. Chest frame: z out, h height; a new one every 3-8 s standing (moving: low / compressed),
+ * eased like the rifle's (nrdyVary). Aiming extends to the target as before; his sprint carry blends it out. */
+const NPIST_POSES = [
+  { z: 0.3, h: -0.07, p: 0.55, y: 0, r: 0, w: 3, move: true }, { z: 0.36, h: -0.02, p: 0.2, y: 0.03, r: 0, w: 2 },   // 3.48: shoulder to wrist 0.33-0.42 m (arm 0.49): the elbows bend
+  { z: 0.25, h: 0.02, p: 0.08, y: 0, r: 0, w: 2, move: true }, { z: 0.27, h: -0.15, p: 1.05, y: 0.05, r: 0, w: 1.2 },
+  { z: 0.3, h: -0.08, p: 0.45, y: 0.3, r: 0.12, w: 1.2 }];
+const NPIST = { on: !/[?&]pistready=off\b/.test(QS), p: new THREE.Vector3(), q: new THREE.Quaternion(), m: new THREE.Matrix4(), t: new THREE.Vector3(), a: new THREE.Vector3(), d: new THREE.Vector3(), rq: new THREE.Quaternion(), zA: new THREE.Vector3(0, 0, 1) };
+function netPistolReady(e, aimW, spk, hasT) {
+  const P = NPIST, w = (1 - aimW) * (1 - spk); if (w <= 0.001) return;
+  const V = nrdyVary(e, NPIST_POSES, 'npist');
+  P.p.set(0.08, V.h, -V.z); e.B.chest.localToWorld(P.p);              // in front of him, a little right (nearer the gun shoulder)
+  if (hasT) P.a.set(rWX(e.room, _ev.c.x), _ev.c.y, rWZ(e.room, _ev.c.z)); else enemyEyeW(e, P.a).addScaledVector(_fw, 5);
+  P.d.subVectors(P.a, P.p).normalize();
+  const hz = Math.hypot(P.d.x, P.d.z) || 1, pitch = Math.atan2(P.d.y, hz) - V.p, ya = Math.atan2(P.d.x, P.d.z) + V.y;
+  P.t.set(Math.sin(ya) * Math.cos(pitch), Math.sin(pitch), Math.cos(ya) * Math.cos(pitch)).multiplyScalar(5).add(P.p);
+  P.m.lookAt(P.p, P.t, _up); P.q.setFromRotationMatrix(P.m);
+  if (Math.abs(V.r) > 1e-3) P.q.multiply(P.rq.setFromAxisAngle(P.zA, V.r));
+  _egp.lerp(P.p, w); _ev.q.slerp(P.q, w);
+}
+/* 3.47 NCLR (?netclear=off): his gun copy kept out of his own body. His torso in the chest bone's frame (+x right, -z
+ * forward) is an ellipse per height: half width NCLR.w, forward depth NCLR.front (vest; NCLR.pouch below the chest for
+ * the pouches and belt), back NCLR.back, from the hips to the top of the chest. Points along the gun (from 3 cm ahead of
+ * the butt to the muzzle end, plus the magazine) that fall inside it push the whole gun out (the deepest point to the
+ * surface + 1.5 cm), three passes. The butt plate itself rests on the surface (the pocket above). */
+const NCLR = { on: !/[?&]netclear=off\b/.test(QS), w: 0.22, front: 0.165, pouch: 0.255, back: 0.16, top: 0.42, bot: -0.6, pts: [], v: new THREE.Vector3(), w2: new THREE.Vector3(), push: new THREE.Vector3(), inv: new THREE.Matrix4(), mq: new THREE.Quaternion() };
+for (let i = 0; i < 12; i++) NCLR.pts.push(new THREE.Vector3());
+function netGunClear(e) {
+  const C = NCLR, D = e.gun.disp, bk = netGunBack(e), by = D.buttY || 0, B = e.B;
+  const pistol = e.gun.def.cls === 'pistol', L = pistol ? 0.2 : Math.max(0.3, bk + 0.35);
+  B.chest.updateWorldMatrix(true, false); C.inv.copy(B.chest.matrixWorld).invert();
+  for (let pass = 0; pass < 3; pass++) {
+    let best = 0; C.push.set(0, 0, 0);
+    for (let i = 0; i < 11; i++) {                                    // along the gun: butt (+bk) .. front (-L + bk)
+      const t = i / 10, z = pistol ? 0.06 - t * 0.22 : (bk - 0.03) - t * L, y = pistol ? 0 : by * (1 - t);
+      C.v.set(0, y, z);
+      C.v.applyQuaternion(e.gunQ).add(e.gunP).applyMatrix4(C.inv);
+      const r = netTorsoPush(C, C.v); if (r > best) { best = r; C.push.copy(C.w2); }
+    }
+    C.v.set(0, pistol ? -0.08 : -0.14, pistol ? 0.02 : -0.06).applyQuaternion(e.gunQ).add(e.gunP).applyMatrix4(C.inv);   // the magazine
+    { const r = netTorsoPush(C, C.v); if (r > best) { best = r; C.push.copy(C.w2); } }
+    if (best <= 0) break;
+    C.push.transformDirection(B.chest.matrixWorld).multiplyScalar(best + 0.03);   // chest frame -> world (3.48: + 3 cm, the gun's own girth round its centre line)
+    e.gunP.add(C.push);
+  }
+}
+// The push (chest frame, unit direction in C.w2, depth returned) that takes p out of his torso; 0 if outside.
+function netTorsoPush(C, p) {
+  if (p.y > C.top || p.y < C.bot) return 0;
+  const fr = p.z < 0 ? (p.y > 0.15 ? C.front : p.y > 0.05 ? 0.2 : p.y > -0.26 ? C.pouch : 0.2) : C.back, ex = p.x / C.w, ez = p.z / fr, r = Math.hypot(ex, ez);   // 3.47: front measured on his mesh (vest; mag pouches at -0.25..0.05)
+  if (r >= 1) return 0;
+  if (r < 1e-4) { C.w2.set(0, 0, -1); return fr; }
+  const sx = p.x / r, sz = p.z / r;                                    // its point on the surface along the same ray
+  C.w2.set(sx - p.x, 0, sz - p.z); const d = C.w2.length(); C.w2.multiplyScalar(1 / (d || 1));
+  return d;
 }
 function ngripPre(e) {
   e.ngrOn = e.ngrOn || [false, false]; e.ngrOn[0] = e.ngrOn[1] = false;
@@ -41585,9 +41670,11 @@ function enemyPose(e, dt, now) {
   _ev.q.slerp(_egq, Math.max(aimW, 0.85 * nhip));                 // 3.39 NETHIP: muzzle along his look, held at the compressed ready
   // recoil: muzzle climbs and the gun comes back into the shoulder
   _ev.q.multiply(_ev.q2.setFromAxisAngle(_ev.x.set(1, 0, 0), e.recoil * 0.12));
-  if (NMOUNT.on && e.net && !e.netH && e.gun.disp && e.gun.def.cls !== 'pistol' && netGunBack(e) > 0.12) netReadyMount(e, aimW, spk, hasT);   // 3.44: low ready from the shoulder too (the stock was in his chest at the hip)
+  if (NMOUNT.on && e.net && !e.netH && e.gun.disp && e.gun.def.cls !== 'pistol' && netGunBack(e) > 0.12) netReadyMount(e, aimW, spk, hasT);
+  else if (NPIST.on && e.net && !e.netH && e.gun.def.cls === 'pistol') netPistolReady(e, aimW, spk, hasT);   // 3.46: his pistol readies   // 3.44: low ready from the shoulder too (the stock was in his chest at the hip)
   e.gunQ.copy(_ev.q);
   e.gunP.copy(_egp).addScaledVector(_ev.z.set(0, 0, 1).applyQuaternion(e.gunQ), e.recoil * 0.025);
+  if (NCLR.on && e.net && !e.netH && e.gun.disp) netGunClear(e);   // 3.47 NCLR: never inside his own body (pushed out of his torso)
   if (EGC.on && !e.net) egcClip(e, dt);                           // EGC: not through walls, leaves, cover
   const NH = e.net && e.netH;                                     // multiplayer: the VR player's own gun hand and gun turn
   if (NH && NH.hasQ) { const hp = NH.hasP ? NH.P : NH.gh === 'L' ? (NH.hasL ? NH.L : null) : (NH.hasR ? NH.R : null); if (hp) { e.gunP.copy(hp); e.gunQ.copy(NH.q); } }

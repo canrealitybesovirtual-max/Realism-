@@ -3768,3 +3768,16 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC 3.44: the other player's low ready from the shoulder
 - Screenshot check of 3.43: at the hip (not aiming) the AKM / M4 / AWM stocks were still inside his chest (3.41's grip push was not enough for the plate carrier). netReadyMount: a computer / pad player's rifle (not VR, not pistols) is always mounted by netMountGrip: the tactical low ready = butt in the shoulder pocket, muzzle 0.55 rad under his look; aiming lifts it to the target (aimW), the sprint carry blends it out (spk). Replaces NETHIP's chest-height carry for rifles.
+
+## CQC 3.45: the other player shifts between holds (NRDY variety, ?readyvary=off; two-device / headset check needed)
+- nrdyVary(e) inside netReadyMount: his rifle ready is one of NRDY_POSES (all from the shoulder mount: the stock never enters him): low (0.55 rad down), compressed (0.25 down), low left (down and across, canted a little), high (muzzle up), canted, a gun check (rolled 0.95 to look at the gun's side). Standing: a new one every 3-8 s (gun check shorter), moving: only low / compressed, every 2-5 s. Eased by a critically damped spring (~0.7 s, sub-stepped), plus a slow breathing sway; aiming fades it all out. Pistols unchanged.
+
+## CQC 3.46: the other player's pistol readies (NPIST, ?pistready=off; two-device / headset check needed)
+- His pistol was held in the compressed hold right at his chest. netPistolReady (computer / pad player, pistols): NPIST_POSES in the chest frame (z out, h height, muzzle pitch / yaw / cant): low ready (0.42 out, 0.5 down), extended low, compressed (0.3 out, level), muzzle down by the belly, low left; nrdyVary (now taking a pose list and state key) picks one every 3-8 s standing (moving: low / compressed), eased over ~0.7 s, breathing. Aiming extends to the target as before; sprint blends it out.
+
+## CQC 3.47: the other player's gun never inside his body (NCLR, ?netclear=off; two-device / headset check needed)
+- User screenshot of my 3.45 renders: in the low-left and compressed holds the M4 went through his right side. netGunClear (e.net, not VR hands; every hold, pistols too): his torso as a per-height ellipse in the chest bone frame (+x right, -z forward: half width 0.21, front 0.16 at the chest / 0.22 lower for pouches and belt, back 0.14, from -0.6 to +0.24); 11 points along the gun (3 cm ahead of the butt to the front) and the magazine; the deepest point inside pushes the whole gun out to the surface + 1.5 cm, three passes. The shoulder pocket (netMountGrip) is now on that surface (x 0.13, front 0.17) instead of 6 cm inside the joint.
+- Torso numbers measured on his skinned mesh (chest frame): front 0.15-0.18 at the chest, 0.23-0.25 at the magazine pouches (y -0.25..0.05).
+
+## CQC 3.48: the other player's pistol arms bend
+- User: his pistol arms looked locked straight. NPIST_POSES pulled in (0.26-0.4 m out from the chest, was 0.3-0.5) so the elbows bend; aimed his pistol sits 0.47 m from the eye (the AI keeps 0.56).
