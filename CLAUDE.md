@@ -2,6 +2,9 @@
 
 Only the CQC game is left. Root index.html redirects to cqc/index.html. The office (Nov 8), the apartment / world/ (Nov 9) and Interstate (Nov 19) were deleted; sections below about them are history.
 
+## Agent rule (user)
+- Every subagent / workflow agent prompt must tell the agent to use its tools and connectors (MCP servers: asset libraries, docs / Context7, web search and fetch, browser, etc.) instead of answering from memory or doing by hand what a tool does.
+
 ## Project facts (verified)
 - Vite build output only. Main bundle `assets/index-B2A-NN9Y.js` (minified). Add-ons: `addons/editor.js`, `addons/rally.js` (readable).
 - Patch built files directly. Keep `__vite__mapDeps` (top of the main bundle) consistent with any chunk you add or remove.
