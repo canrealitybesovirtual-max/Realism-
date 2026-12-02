@@ -3781,3 +3781,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC 3.48: the other player's pistol arms bend
 - User: his pistol arms looked locked straight. NPIST_POSES pulled in (0.26-0.4 m out from the chest, was 0.3-0.5) so the elbows bend; aimed his pistol sits 0.47 m from the eye (the AI keeps 0.56).
+
+## CQC 3.49: one glove look on the other player
+- User: his pistol showed two different gloves (fitted glove on the gun hand, the soldier's own on the support hand) and hands switched look. NGRIP keeps the fitted grip spots (his wrists go where his real view's hands are) but draws his own soldier hands there for both guns and every hand (they are also his hands off the gun, so nothing switches). ?netgrip=mesh = the 3.40 fitted glove meshes.
