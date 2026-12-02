@@ -58,5 +58,6 @@ A close-quarters shooter for the browser: Meta Quest (WebXR), computer (mouse an
 - meshoptimizer by Arseny Kapoulkine (MIT): enemy level-of-detail meshes (cqc/vendor/meshopt).
 - PeerJS (MIT): multiplayer connections.
 - Textures: Poly Haven and ambientCG photo scans (CC0).
+- Character animation: Mixamo (Adobe), the Pro Rifle Pack locomotion, baked into the game's own format.
 - Sound effects from freesound.org (licences being confirmed; CC-BY sounds will be credited here): 841313 takareads, 874593 samrad20, 812821 beyercreative, 90967 department64, 402791, 675008, 677160, 855656 serutonin-deprivd, 142892 ceremonialchapstick, 184438 capslok, 762911 ienba, 369604 evanboyerman, 121765 / 121766 kno-sfx, 486226 ruben_uitenweerde, 174058 pjkasinski3, 395541 alayan, 712564 newlocknew, 528808 garuda1982, 161622 ryanconway, 172334 knova.
 - Bullet impact sounds: real recordings, CC0 (freesound: dslrguide, InMotionAudio, kevinklang, worthahep88, modusmogulus, lolamadeus, martian, craigsmith, 110110010, jackyyang09, u1769092, dasebr, 221Beimesche, gladkiy, macdaddyno1, ryansitz, rosenberg3; Kenney "Impact Sounds"), and "Oculus Audio Pack 01" by Oculus VR, LLC, CC BY 4.0 (the cardboard hits). Full list: cqc/sounds/src/LICENSES.md.

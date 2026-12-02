@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.60</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.61</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.60</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.61</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -39658,6 +39658,7 @@ function enemyRigidToBones(scene) {
   }
 }
 async function buildEnemyKit() {
+  try { mocapLoad(); } catch (er) { /* procedural legs */ }
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const loader = new GLTFLoader();
   ENEMY.loading = true;   // slow-link pass: spawnEnemy waits until the LODs are made (the kit may now finish after the title)
@@ -42722,6 +42723,97 @@ function narmAfter(e, dt) {
   if (e.skin) enemyCurl(e, A.curl);
 }
 const _egq = new THREE.Quaternion(), _egp = new THREE.Vector3(), _ecq = new THREE.Quaternion(), _hq = new THREE.Quaternion(), _hv = new THREE.Vector3();
+/* 3.61 MOCAP (?mocap=off = the procedural legs): every man's legs, hips and spine move from motion-captured rifle
+ * locomotion (the Mixamo Pro Rifle Pack, baked offline to models/anim/mocap.json: per frame the hips' place and turn,
+ * spine and chest bend, both ankles, knee directions and foot turns, in his own frame, lengths over the T-pose hip
+ * height). Clips: idle / idle aiming / crouch idles, walk / run / sprint / crouch-walk in 8 directions. Blended by how
+ * he really moves (his root's world velocity turned into his own frame: direction between the two nearest of the 8,
+ * speed between walk, run and sprint, crouch by his crouch), one shared phase so the bands stay in step; the phase runs
+ * at his speed over the blended stride, so the feet do not slide. Scaled to his hip height. Standing or shuffling his
+ * feet stay planted (NFEET) on the idle stance. Arms, gun, aim, head and the chest's aim stay as before (the clips'
+ * chest yaw is taken out: the game aims it). Off on stairs, dead, down, surrendered; eased in and out. */
+const MOCAP = { on: !/[?&]mocap=off\b/.test(QS), up: 0.4, idleY: 0.94, ready: false, loading: false, C: null, d: null, F: 35, H: 1,
+  acc: new Float32Array(35), tmp: new Float32Array(35), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), v: new THREE.Vector3(), v2: new THREE.Vector3(),
+  sq: new THREE.Quaternion(), cq: new THREE.Quaternion(), pq: new THREE.Quaternion(), pp: new THREE.Vector3(), e: new THREE.Euler(), r: null };
+function mocapLoad() {
+  if (!MOCAP.on || MOCAP.loading || MOCAP.ready) return;
+  MOCAP.loading = true;
+  fetch('./models/anim/mocap.json').then((r) => r.json()).then((J) => {
+    const bin = atob(J.data), u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    MOCAP.d = new Float32Array(u8.buffer); MOCAP.C = J.clips; MOCAP.F = J.F; MOCAP.H = J.H;
+    const C = J.clips, k = (n) => C[n];
+    MOCAP.dirs = ['walk', 'run', 'sprint', 'cwalk'].map((b) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => k(b + i)));
+    MOCAP.band = MOCAP.dirs.map((L) => { let s = 0, l = 0; for (const c of L) { s += c.spd; l += c.spd * c.dur; } return { spd: s / 8, len: l / 8 }; });   // mean speed and stride (m, T-pose scale) per band
+    MOCAP.idle = [k('idle'), k('idleA'), k('cidle'), k('cidleA')];
+    MOCAP.ready = true;
+  }).catch((er) => { console.warn('[mocap] load', er); MOCAP.loading = false; MOCAP.on = false; });
+}
+// Add clip c (frame position t in frames, looping) times weight w to MOCAP.acc; quaternions sign-aligned to what is there.
+function mocapAdd(c, t, w) {
+  if (w < 1e-4) return;
+  const F = MOCAP.F, n = c.n, d = MOCAP.d, A = MOCAP.acc;
+  t = ((t % n) + n) % n;
+  const i0 = Math.floor(t), f = t - i0, a = c.off + i0 * F, b = c.off + ((i0 + 1) % n) * F;
+  for (let j = 0; j < F; j++) MOCAP.tmp[j] = d[a + j] + (d[b + j] - d[a + j]) * f;
+  for (const q0 of MOCAP_Q) {                                         // the frame pair may flip sign at the loop: nlerp per pair
+    let dt = 0; for (let j = 0; j < 4; j++) dt += d[a + q0 + j] * d[b + q0 + j];
+    if (dt < 0) for (let j = 0; j < 4; j++) MOCAP.tmp[q0 + j] = d[a + q0 + j] * (1 - f) - d[b + q0 + j] * f;
+    let s = 0; for (let j = 0; j < 4; j++) s += A[q0 + j] * MOCAP.tmp[q0 + j];
+    if (s < 0) for (let j = 0; j < 4; j++) MOCAP.tmp[q0 + j] = -MOCAP.tmp[q0 + j];
+  }
+  for (let j = 0; j < F; j++) A[j] += MOCAP.tmp[j] * w;
+}
+const MOCAP_Q = [3, 7, 11, 21, 31];
+function mocapOk(e) {
+  const r = e.room;
+  return MOCAP.ready && e.B && e.sk && !e.dead && !e.downed && !e.surr && !(r && (r.stair || r.yard || r.apt));
+}
+// Once a pose: the blended mocap frame for e into MOCAP.acc (null when off). dt is the pose step.
+function mocapFrame(e, dt, ox, oz, yawW, cr) {
+  const M = e.mc || (e.mc = { w: 0, u: 0, it: Math.random() * 60, lx: ox, lz: oz, vx: 0, vz: 0, aim: 0 });
+  const want = MOCAP.on && mocapOk(e) ? 1 : 0;
+  M.w += (want - M.w) * (1 - Math.exp(-Math.min(dt, 0.25) * 6));
+  if (!want && M.w < 0.01) { M.w = 0; M.lx = ox; M.lz = oz; return null; }
+  if (!MOCAP.ready) return null;
+  const h = Math.max(dt, 1e-3); let vx = (ox - M.lx) / h, vz = (oz - M.lz) / h; M.lx = ox; M.lz = oz;
+  if (vx * vx + vz * vz > 100) vx = vz = 0;                          // a warp or a room change
+  const kv = 1 - Math.exp(-h * 9); M.vx += (vx - M.vx) * kv; M.vz += (vz - M.vz) * kv;
+  const S = e.sk.restHip || (e.sk.hipY + 0.02), k = S / MOCAP.H;     // his size over the clip's
+  const fx = -Math.sin(yawW), fz = -Math.cos(yawW);                 // his forward (world)
+  const vF = M.vx * fx + M.vz * fz, vR = M.vx * -fz + M.vz * fx;     // right = (-fz, fx)
+  const sp = Math.hypot(vF, vR), th = Math.atan2(vR, vF);
+  M.aim += ((e.aimT > 0.5 || e.engaged ? 1 : 0) - M.aim) * (1 - Math.exp(-h * 3));
+  // band weights (stand): walk / run / sprint by speed; crouch: one band
+  const B = MOCAP.band, vw = B[0].spd * k, vr = B[1].spd * k, vs = B[2].spd * k;
+  let ww = 1, wr = 0, wsp = 0;
+  if (sp > vw) { const a = clamp((sp - vw) / (vr - vw)); ww = 1 - a; wr = a; if (sp > vr) { const b2 = clamp((sp - vr) / (vs - vr)); wr = 1 - b2; wsp = b2; ww = 0; } }
+  const mv = smoothstep(0.08, 0.45, sp), st = 1 - cr;               // moving vs idle; stand vs crouch
+  const Lb = (st * (ww * B[0].len + wr * B[1].len + wsp * B[2].len) + cr * B[3].len) * k;   // stride (m) of the blend
+  M.u = (M.u + sp * h / Math.max(0.2, Lb)) % 1;
+  M.it += h * 30;
+  // direction: the two nearest of the 8
+  let di = th / (Math.PI / 4); di = ((di % 8) + 8) % 8;
+  const d0 = Math.floor(di) % 8, d1 = (d0 + 1) % 8, df = di - Math.floor(di);
+  MOCAP.acc.fill(0);
+  const D = MOCAP.dirs, I = MOCAP.idle;
+  const idW = 1 - mv;
+  // idle first (it sets the quaternion signs)
+  mocapAdd(I[0], M.it, idW * st * (1 - M.aim)); mocapAdd(I[1], M.it, idW * st * M.aim);
+  mocapAdd(I[2], M.it, idW * cr * (1 - M.aim)); mocapAdd(I[3], M.it, idW * cr * M.aim);
+  const bw = [st * ww, st * wr, st * wsp, cr];
+  for (let b = 0; b < 4; b++) {
+    const w = mv * bw[b]; if (w < 1e-4) continue;
+    const c0 = D[b][d0], c1 = D[b][d1];
+    mocapAdd(c0, M.u * c0.n, w * (1 - df)); mocapAdd(c1, M.u * c1.n, w * df);
+  }
+  const A = MOCAP.acc;
+  for (const q0 of MOCAP_Q) { const l = Math.hypot(A[q0], A[q0 + 1], A[q0 + 2], A[q0 + 3]) || 1; for (let j = 0; j < 4; j++) A[q0 + j] /= l; }
+  for (const p0 of [18, 28]) { const l = Math.hypot(A[p0], A[p0 + 1], A[p0 + 2]) || 1; for (let j = 0; j < 3; j++) A[p0 + j] /= l; }
+  MOCAP.k = S; MOCAP.sp = sp;
+  return M;
+}
+const _mc = { t: new THREE.Vector3(), p: new THREE.Vector3(), pole: new THREE.Vector3(), fq: new THREE.Quaternion(), q: new THREE.Quaternion(), e: new THREE.Euler() };
 function enemyPose(e, dt, now) {
   const B = e.B;
   // --- smoothed pose parameters ---
@@ -42757,11 +42849,22 @@ function enemyPose(e, dt, now) {
   const wsh = tb ? Math.sin(e.phase) * 0.022 * gait * (0.6 + creep) + Math.sin(tb.wph) * 0.014 * (1 - gait) : 0;   // weight over the stance foot; standing, a slow shift
   B.pelvis.position.set(wsh, hipY, 0.04 * cr);
   B.pelvis.rotation.set(-0.12 * cr - gait * 0.08, 0, Math.sin(e.phase) * 0.04 * gait * (1 - 0.5 * creep) + (tb ? Math.sin(tb.wph) * 0.025 * (1 - gait) : 0));
+  const MC = MOCAP.on ? mocapFrame(e, dt, rWX(e.room, e.pos.x), rWZ(e.room, e.pos.y), e.yaw + rYaw(e.room), cr) : null;   // 3.61 MOCAP: hips, spine and legs from the rifle mocap
+  if (MC) {
+    const A = MOCAP.acc, S = MOCAP.k;
+    B.pelvis.position.lerp(MOCAP.pp.set(A[0] * S, (A[1] + Math.max(0, MOCAP.idleY - A[1]) * MOCAP.up * (1 - cr)) * S, A[2] * S), MC.w);   // standing bands: the hips 40 % back up (the clips walk low and bent-kneed)
+    B.pelvis.quaternion.slerp(MOCAP.pq.set(A[3], A[4], A[5], A[6]), MC.w);
+  }
   // lean toward the side he steps out to (room x, turned into his own right/left)
   const lpv = e.cover && e.cover.source && e.cover.source.aptPv, leanSide = e.cover && e.cover.peek ? (lpv ? Math.sign(lpv[0] * Math.cos(e.yaw) - lpv[1] * Math.sin(e.yaw)) : e.cover.peek * Math.sign(Math.cos(e.yaw) || 1)) * Math.abs(e.peek) : 0;   // apartment cover: lean toward its step-out side
   const lean2 = leanSide + (tb ? tb.lean * (Math.sign(Math.cos(e.yaw)) || 1) : 0);   // TB: slicing the pie, the gun leans out first
   const mo = MOM.on && !e.dead ? momEnemy(e, dt) : null;           // 3.38 MOMENTUM: leans into starts / turns, rocks back on stops
   B.spine.rotation.set(-0.42 * cr - gait * 0.06 - 0.1 * creep + f.p + (mo ? mo.p : 0) - (e.spk ? 0.13 * smoothstep(0, 1, e.spk) : 0), e.twist * 0.5 + f.y, -lean2 * 0.18 + f.r + (mo ? mo.r : 0), 'YXZ');
+  if (MC) {                                                          // MOCAP: the clip's spine bend, his lean / flinch / twist on top
+    const A = MOCAP.acc;
+    _mc.q.setFromEuler(_mc.e.set(f.p + (mo ? mo.p : 0) - (e.spk ? 0.13 * smoothstep(0, 1, e.spk) : 0), e.twist * 0.5 + f.y, -lean2 * 0.18 + f.r + (mo ? mo.r : 0), 'YXZ'));
+    B.spine.quaternion.slerp(MOCAP.sq.set(A[7], A[8], A[9], A[10]).multiply(_mc.q), MC.w);
+  }
   // aim pitch: what he's looking at, relative to the chest
   threatLocal(e, _ev.c);
   const hasT = (e.engaged && (e.los || e.hasKnown)) || !!e.watch;   // step 11: or a noise / a corner he is watching
@@ -42771,6 +42874,11 @@ function enemyPose(e, dt, now) {
   const pitch = Math.atan2(lookH - (hipY + 0.55), Math.max(0.5, flatD));
   const blade = e.gun.def.cls === 'pistol' ? 0 : NREACH.on && e.net && !e.netH && e.gun.disp ? 0.38 : 0.24 * e.aim;   // 3.52: the other player stands bladed with a rifle (left shoulder forward: his support hand reaches the handguard)   // step 66: a long gun turns the chest a little, support shoulder forward
   B.chest.rotation.set(0.25 * cr + clamp(pitch, -0.6, 0.6) * 0.45 * e.aim + (tb ? Math.sin(tb.br) * (0.01 + 0.02 * tb.puff) : 0), e.twist * 0.5 - blade, 0, 'YXZ');   // TB: breathing
+  if (MC) {                                                          // MOCAP: the clip's chest (its yaw taken out at the bake), aim and blade on top
+    const A = MOCAP.acc;
+    _mc.q.setFromEuler(_mc.e.set(clamp(pitch, -0.6, 0.6) * 0.45 * e.aim + (tb ? Math.sin(tb.br) * (0.01 + 0.02 * tb.puff) : 0), e.twist * 0.5 - blade, 0, 'YXZ'));
+    B.chest.quaternion.slerp(MOCAP.cq.set(A[11], A[12], A[13], A[14]).multiply(_mc.q), MC.w);
+  }
   eRootUpd(e, true);
 
   // --- head: look at the threat (or around the room when idle) ---
@@ -42809,10 +42917,21 @@ function enemyPose(e, dt, now) {
     const footY = baseY + sk.ankle + lift + (s > 0 ? cr * 0.03 : 0);   // stairs fix: world y of his own floor (was world 0: legs stretched to / folded up from the wrong floor)
     _ev.t.set(ox, footY, oz).addScaledVector(_fw, fwd + 0.03 * cr).addScaledVector(_rt, wide);
     if (tb) _ev.t.addScaledVector(_tb.md, gfwd);
-    if (NFEET.on && (e.net || EFEET)) nfeetFoot(e, si, _ev.t, baseY + sk.ankle + (s > 0 ? cr * 0.03 : 0), dt, ox, oz, creep);   // 3.43 NFEET: planted steps (the sine stride slid on the floor)
+    if (NFEET.on && (e.net || EFEET) && !MC) nfeetFoot(e, si, _ev.t, baseY + sk.ankle + (s > 0 ? cr * 0.03 : 0), dt, ox, oz, creep);   // 3.43 NFEET: planted steps (the sine stride slid on the floor)
     _ev.q.copy(_yawQ);
     if (s > 0 && cr > 0.5) _ev.q.multiply(_ev.q2.setFromAxisAngle(_ev.x.set(1, 0, 0), -0.6 * (cr - 0.5) * 2));   // up on the toes when kneeling
     _ev.a.copy(_fw).add(_ev.b.copy(_up).multiplyScalar(0.05));
+    if (MC) {                                                        // MOCAP: the clip's ankle, knee direction and foot turn (planted while he stands)
+      const A = MOCAP.acc, S = MOCAP.k, o = si ? 25 : 15;
+      _mc.t.set(ox, baseY + sk.ankle + Math.max(-0.01, A[o + 1] * S), oz).addScaledVector(_rt, A[o] * S).addScaledVector(_fw, -A[o + 2] * S);
+      if (NFEET.on) {
+        _mc.p.copy(_mc.t); nfeetFoot(e, si, _mc.p, _mc.t.y, dt, ox, oz, creep);
+        const pl = 1 - smoothstep(0.25, 0.6, MOCAP.sp); if (pl > 0) _mc.t.lerp(_mc.p, pl);
+      }
+      _ev.t.lerp(_mc.t, MC.w);
+      _ev.a.lerp(_mc.pole.set(A[o + 3], A[o + 4], A[o + 5]).applyQuaternion(_yawQ), MC.w);
+      _ev.q.slerp(_mc.fq.copy(_yawQ).multiply(_mc.q.set(A[o + 6], A[o + 7], A[o + 8], A[o + 9])), MC.w);
+    }
     solveIK(B[SN.thigh], B[SN.shin], sk.thigh, sk.shin, _ev.t, _ev.a, _fw, B[SN.foot], _ev.q);
   }
 
@@ -50008,7 +50127,7 @@ function mwBuild(grid) {
   // itch.io step 6: credits and licences (third-party code and assets the game ships)
   mwNote('help', '<b>Credits</b><br>CQC Loop &copy; 2026. All rights reserved. The game code and its own art may not be copied or re-hosted.<br>'
     + 'three.js (MIT) &middot; Rapier physics (Apache-2.0) &middot; meshoptimizer by Arseny Kapoulkine (MIT) &middot; PeerJS (MIT) &middot; fonts under the SIL Open Font License.<br>'
-    + 'Textures: Poly Haven and ambientCG (CC0).<br>'
+    + 'Textures: Poly Haven and ambientCG (CC0). Character animation: Mixamo (Adobe).<br>'
     + 'Sounds: freesound.org recordings (CC0 and CC BY; authors listed in the release notes), Kenney &ldquo;Impact Sounds&rdquo; (CC0), &ldquo;Oculus Audio Pack 01&rdquo; by Oculus VR, LLC (CC BY 4.0).');
   // keyboard: arrows, Esc handled by the page (mwBack)
   const box = document.getElementById('modWatch');
@@ -65396,7 +65515,7 @@ function swPrecache(extra) {
 })();
 
 /* Studio build: a read-only handle for tests and tooling, only with ?dev in the address. */
-if (/[?&]dev\b/.test(QS)) window.__cqcDev = { TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmKey, vmhFitMats, VMVR, vmSupIK, vmSupW, vmIkTest: async (g, key) => {   // update 2.22 test: the support IK on the live rig at its idle frame (base identity): miss in m
+if (/[?&]dev\b/.test(QS)) window.__cqcDev = { MOCAP, mocapFrame, enemySkinSync, eRootUpd, TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmKey, vmhFitMats, VMVR, vmSupIK, vmSupW, vmIkTest: async (g, key) => {   // update 2.22 test: the support IK on the live rig at its idle frame (base identity): miss in m
     const V = await vmLoad(key), F = VM.fit[vmFitKey(g)]; if (!V || !F || !F.Dr) return null;
     const B = VMH.bakes[key], u = B ? B.unit : 1;
     if (V.acts.idle) { for (const a of Object.values(V.acts)) a.stop(); V.acts.idle.reset().play(); V.mixer.update(0); }
