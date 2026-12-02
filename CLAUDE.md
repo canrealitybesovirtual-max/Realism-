@@ -3771,3 +3771,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC 3.45: the other player shifts between holds (NRDY variety, ?readyvary=off; two-device / headset check needed)
 - nrdyVary(e) inside netReadyMount: his rifle ready is one of NRDY_POSES (all from the shoulder mount: the stock never enters him): low (0.55 rad down), compressed (0.25 down), low left (down and across, canted a little), high (muzzle up), canted, a gun check (rolled 0.95 to look at the gun's side). Standing: a new one every 3-8 s (gun check shorter), moving: only low / compressed, every 2-5 s. Eased by a critically damped spring (~0.7 s, sub-stepped), plus a slow breathing sway; aiming fades it all out. Pistols unchanged.
+
+## CQC 3.46: the other player's pistol readies (NPIST, ?pistready=off; two-device / headset check needed)
+- His pistol was held in the compressed hold right at his chest. netPistolReady (computer / pad player, pistols): NPIST_POSES in the chest frame (z out, h height, muzzle pitch / yaw / cant): low ready (0.42 out, 0.5 down), extended low, compressed (0.3 out, level), muzzle down by the belly, low left; nrdyVary (now taking a pose list and state key) picks one every 3-8 s standing (moving: low / compressed), eased over ~0.7 s, breathing. Aiming extends to the target as before; sprint blends it out.
