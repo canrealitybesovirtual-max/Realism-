@@ -56,3 +56,12 @@ Source: https://360accessibilitygen.com/?tour=65396e123539645c94000329 (18 stops
 | Machine room (100, two storeys) | — | grey, yellow/black striped edges | four light green Mirrlees diesels, orange steel stairs to the upper level; lowest point 75 ft down |
 | Cold storage / morgue | white | brown-grey | chain-link partition with a door, freezer room; concrete lip at the entrance |
 | Bank of Canada vault corridor | light grey | dark brown | red pipes up to the ceiling, silver vault door, smaller pressure door beside it, corner mirrors |
+
+## Tour photos from the owner (2026-12-02, upper level, entrance to stair hall)
+Reference only (kept out of the repo). What they show:
+- **Blast tunnel**: corrugated steel arch (~15 cm deep ribs, bolted seams; painted grey above, brown-dirty below ~1 m), broom-finished concrete floor, raised walkways both sides with yellow-painted kerbs, cross drain grates every ~10 m, pipe run (grey + red fittings) on the right wall, caged bulkhead lamps on the crown. Outer portal: grey panelled double doors, purlin roof with insulation over the ramp.
+- **Inner portal**: concrete headwall round the arch, EXIT sign, pull station, painted ceiling slab with board-form joints, conduits and pipes painted white.
+- **Corridor to the blast doors**: bare concrete walls and floor (cracked, sealed, glossy, rust stains), "ENTRANCE | ENTRÉE →" in green 3-D stencil letters, yellow corner bumpers, a rolling steel fire shutter with a chain-drive motor box, grey steel doors with a vision panel and push bar, hanging wire cable baskets, caged lamps.
+- **Blast doors**: pair of black steel leaves ~0.3 m thick, bolt rows on the hinge edges, lever handles, CAUTION plates, yellow/black stripes at the foot; grey steel frame; inner grey steel doors with push bars; stair hall behind is white with a light floor.
+- **Decontamination door**: thick white-painted steel leaf on a heavy grey frame, CAUTION "do not push door while in operation", letter-slot vents top and bottom, rusted edges.
+- **Vault vestibule**: dark blue-grey bank vault door (bolt row on the edge, plaque, handle box), cream walls, black rubber cove base, light speckled vinyl tile floor, black runner mats, white egg-crate fluorescent troffer, three alarm bells, intercom, CCTV camera, conduits on the ceiling.
