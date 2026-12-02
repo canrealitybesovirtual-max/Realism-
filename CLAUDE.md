@@ -3729,3 +3729,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Colliders per floor (activateRoom U branch): treads, half landing, pads (full on the floors between), corridor slabs, core (one walk box for all floors), rail slabs; upper-floor walk boxes only hold from their own floor up. The entry wall's columns over both doorways get a walk box for the floors between (no door there).
 - stairFloor / sbAt (blood on treads): the floor's switchback nearest where you are (the hint) / the highest tread under the point. Test bot walks one switchback per floor.
 - NET_PROTO 20 (plans differ). Checked: layoutcheck 20 seeds x 400 slots PASS (0 overlaps), 6-room bot PASS through a two-floor well going down (slot 9, C-300 to floor 1); one earlier run stopped at a door in slot 6 (the old door flake). Not seen by eye; 3-floor wells only in the layout check.
+
+## CQC 3.35: multi-floor stairwells fixed (headset check needed)
+- See-through flights: on floors above the first, the far and near flights hang over the floor below, but only tread tops and riser faces were drawn, so from under them you saw through. Sloped soffits under both flights on every upper floor (meet the pad and landing soffits). An upper floor's far flight collider is a 0.55 m slab under its treads (was solid down to the floor: rounds hit air under it).
+- Body falling through the steps: footFloor (the body's feet on treads) put feet on floor 0's tread whatever floor you were on, so on a 2-3 floor well your legs went down through the stairs. It now adds the floor you are on.

@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.34</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.35</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.34</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.35</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -11573,6 +11573,14 @@ function* stairLevelU(room, bGeo, first = true, last = true) {
     bGeo(nose, M.steel, X(run - (k - 1) * g0 - 0.025), S.h1 + k * rs - 0.006, zNc, 0, Math.PI / 2, 0, 1, 1, 1, false);
   }
   nose.dispose();
+  if (!first) {                                                  // 3.35: an upper floor's flights hang over the floor below: sloped soffits (the treads were see-through from under)
+    const sof = (z, yA, yB) => {                                // yA at q = 0, yB at q = run
+      const dy = yB - yA, geo = surfacePlane(Math.hypot(run, dy), fw, CONFIG.tile.wall);
+      bGeo(geo, M.ceil, X(run / 2), (yA + yB) / 2, z, Math.PI / 2, Math.atan2(-S.side * dy, run), 0); geo.dispose();
+    };
+    sof(zFc, -SL, S.h1 - 0.2);
+    sof(zNc, S.rise - SL, S.h1 - 0.2);
+  }
   // Core wall between the flights: long faces, both ends, top. The end under the top pad closes the space under the near flight.
   const cX = X(run / 2);
   wallP(run, coreTop, RM.wall, cX, coreTop / 2, S.zF, 0, Math.PI, 0);
@@ -12174,7 +12182,7 @@ function activateRoom(room) {
     for (let l = 0; l < K; l++) {
       yo = l * S.rise; const last = l === K - 1;
       for (let k = 1; k < S.nf; k++) {
-        blk((k - 1) * g0, k * g0, -d / 2, S.zF, 0, k * S.riser);
+        blk((k - 1) * g0, k * g0, -d / 2, S.zF, l ? k * S.riser - 0.55 : 0, k * S.riser);   // 3.35: an upper floor's far flight is a slab (rounds below it hit air, not a block)
         blk(S.run - k * g0, S.run - (k - 1) * g0, S.zN, S.zc, Math.max(0, S.h1 + k * S.riser - 0.6), S.h1 + k * S.riser);
       }
       blk(S.run, sEnd, -d / 2, S.zc, S.h1 - 0.3, S.h1, 'concrete', 0.75);              // half landing
@@ -58447,6 +58455,10 @@ function footFloor(v, snap) {
     let qc, y;
     if (onF) { const k = Math.min(S.nf - 2, Math.floor(q / g)); qc = (k + 0.5) * g; y = (k + 1) * S.riser; }
     else { const k = Math.min(S.nf - 2, Math.floor((S.run - q) / g)); qc = S.run - (k + 0.5) * g; y = S.h1 + (k + 1) * S.riser; }
+    if (S.k > 1) {                                            // 3.35: k-floor wells: the tread of the floor you are on (feet went to floor 0's flight)
+      const ramp = onF ? S.h1 * q / S.run : S.rise - (S.rise - S.h1) * q / S.run;
+      y += Math.round((stairFloor(S, lx, lz, hint) - ramp) / S.rise) * S.rise;
+    }
     v.x = rWX(r, S.xp - S.side * qc);
     return r.origin.y + y;
   }
