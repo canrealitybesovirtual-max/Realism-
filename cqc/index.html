@@ -20910,7 +20910,8 @@ function mflProfile(g, d) {
   g.mfl = P;
   return P;
 }
-const MFL_MAT = () => [WM.flash, WM.flashDim || WM.flash, WM.flashFaint || WM.flash];
+const _mflM = [null, null, null];                                 // sweep 3: one array, refilled (was a new one per shot)
+const MFL_MAT = () => { _mflM[0] = WM.flash; _mflM[1] = WM.flashDim || WM.flash; _mflM[2] = WM.flashFaint || WM.flash; return _mflM; };
 function flashBurst(g, d) {
   if (MFL.on && g.parts.flashProng) { mflBurst(g, d); return; }
   const f = g.parts.flash, s = g.parts.flashStar, p = g.parts.flashPlume, fs = d.flashShape;
@@ -24593,6 +24594,7 @@ function c4Blast(P, N, door, room) {
   } finally { P10.muteImpact = false; }
   const hurt = nadeGoreScan(door ? Pb : Pf), G = NN.gore;
   NADE.blastT = now;
+  for (const e of ENEMY.list) e.c4x = undefined;                   // sweep 3: a body dead before this blast kept the exposure of an earlier one
   for (const e of ENEMY.list) {
     if ((e.dead && !e.downed) || !e.room || !e.room.active || e.net || e.puppet || !e.B) continue;   // each side hurts what it owns
     if (e.downed && e.downAt >= now) continue;
@@ -24625,7 +24627,13 @@ function c4Blast(P, N, door, room) {
     }
   }
   for (const e of ENEMY.list) if (e.rag) {                         // bodies, loose things and other doors: shoved
-    const x = e.c4x || 0.45, Hm = hurt && hurt.get(e), kx = Hm && Hm.severe ? G.throw : 1;
+    let x = e.c4x;
+    if (x === undefined && e.rag.length) {                         // sweep 3: a body dead before this blast: its own exposure now (was a stale value or 0.45)
+      const t0 = e.rag[0].body.translation(); C4.c.set(t0.x, t0.y, t0.z);
+      x = C4.c.distanceTo(P) < 8.5 ? c4Expose(C4.c, P, Pf, Pb, N, door, hole) : 0.45;
+    }
+    x = x || 0.45;
+    const Hm = hurt && hurt.get(e), kx = Hm && Hm.severe ? G.throw : 1;
     for (const q of e.rag) {
       const t = q.body.translation(); C4.c.set(t.x, t.y, t.z);
       const I = c4I(C4.c.distanceTo(P)) * x; if (I <= 0) continue;
@@ -27090,9 +27098,10 @@ function fireGun(g, now) {
   panel.dirty = true;
 }
 
+const SURF_OF_PROP = { 'ammo can': 'metal', 'steel pipe': 'metal', 'concrete block': 'concrete', 'two-by-four': 'wood', 'small crate': 'wood', board: 'wood', 'drywall chunk': 'plaster', table: 'wood', 'cardboard box': 'wood', 'office chair': 'wood', 'glass bottle': 'glass', 'paint tin': 'metal', 'cardboard flap': 'wood' };   // sweep 3: made once (was a new object per hit)
 function surfaceOfProp(p) {
   if (p.item) return 'metal';
-  return { 'ammo can': 'metal', 'steel pipe': 'metal', 'concrete block': 'concrete', 'two-by-four': 'wood', 'small crate': 'wood', board: 'wood', 'drywall chunk': 'plaster', table: 'wood', 'cardboard box': 'wood', 'office chair': 'wood', 'glass bottle': 'glass', 'paint tin': 'metal', 'cardboard flap': 'wood' }[p.name] || 'metal';
+  return (Object.prototype.hasOwnProperty.call(SURF_OF_PROP, p.name) && SURF_OF_PROP[p.name]) || 'metal';
 }
 // Step 87: shoot-out tubes. A round through a diffuser kills that fitting for the rest of the run (room memory tOut): dark
 // diffuser, an arc on the muzzle-pool light (no new light), sparks, shards, phosphor powder, a pop. assignLights skips a dead
@@ -28657,7 +28666,8 @@ function weaponsUpdate(dt, now) {
     else if (p.holders.length) updateHeldItem(p, dt);
   }
   // Hands holding something: velocity history (throws, ejected-mag motion).
-  for (const h of [...vrHands, deskHand]) {
+  for (let hi = 0; hi <= vrHands.length; hi++) {                 // sweep 3: no array per frame (was [...vrHands, deskHand])
+    const h = hi < vrHands.length ? vrHands[hi] : deskHand;
     if (!h.prop || !h.prop.item) continue;
     h.source.updateWorldMatrix(true, false);
     h.target.setFromMatrixPosition(h.source.matrixWorld);
