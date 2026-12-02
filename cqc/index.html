@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.32</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.33</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.32</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.33</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -15946,7 +15946,7 @@ function netStart() {
   netSay(re ? 'Multiplayer: reconnected' : `Multiplayer: connected (${NET.mode === 'vs' ? 'versus' : 'together'})`, 3);
   if (NET.role === 'host') {
     const sr = netCurSafe(); let ru = null, sw = null; try { ru = hsyRuTx(); sw = hsySwTx(); } catch (e) { /* the 'hi' must go out */ } HSY.txK = JSON.stringify(ru);
-    netSendRel({ t: 'hi', v: 3, p: NET_PROTO, b: NET_BUILD, mode: NET.mode, slot: sr ? sr.slot : null, sess: NET.sess, ru, sw, map: MAP.id });   // 3.06 MAPS: the host's map   // C3a: version, the host's rules and game switches
+    netSendRel({ t: 'hi', v: 3, p: NET_PROTO, b: NET_BUILD, mode: NET.mode, slot: MPW.on && mapDef().last == null ? Math.max(0, stream.frontier - CONFIG.stream.safeBehind) : sr ? sr.slot : null, sess: NET.sess, ru, sw, map: MAP.id });   // 3.06 MAPS: the host's map   // C3a: version, the host's rules and game switches
     if (MPW.on) { RANGE.armed = false; mpwPlansTx(1); }             // MPSYNC: seed, Facility switch, every plan: the joiner adopts them
     netResyncTx();                                                 // doors, the versus match: what he missed (or never had)
   }
@@ -41954,10 +41954,35 @@ function scrbTick(dt, now) {
   }
   x.globalAlpha = 1;
 }
+/* COOPCU (?coopcu=off): together, you died while the other player is rooms ahead. The safe room used to be behind the
+ * slower of you (the lower frontier), so you came back there and walked every room up to him. Now your frontier is set
+ * to his room (his safe room: one past it) once per death, so both sides put the safe room right behind him and you
+ * come back there (waits up to 20 s for it to be built). The rooms behind it are dropped while the screen is dark. */
+const CUP = { on: !/[?&]coopcu=off\b/.test(QS), F: null };
+function coopCatchUp() {
+  if (!CUP.on || VS.on || !netLive() || NET.mode !== 'coop' || !MPW.on) return false;
+  if (CUP.F != null) { stream.frontier = CUP.F; return true; }    // locked for this death (his moving on does not move it again)
+  if (NET.role !== 'host' && !NET.hiGot) return false;
+  if (!NET.remOk || NET.remDead || NET.remSlot == null) return false;
+  const L = NET.buf[NET.buf.length - 1], sb = CONFIG.stream.safeBehind;
+  const F = NET.remSlot + (L && L.k ? sb : 0);                      // he stands in his safe room: it stays the safe room
+  const cur = stream.current ? stream.current.slot : 0;
+  if (F - sb <= cur) return false;                                  // he is not ahead of the room you died in
+  CUP.F = F; stream.frontier = F;
+  return true;
+}
+function coopCatchUpDone(safe) {
+  stream.current = safe;
+  for (const r of [...stream.rooms.values()]) if (r !== safe && r.slot < safe.slot && !(r.door && r.door.holder)) { try { unloadRoom(r); } catch (e) { /* half built */ } }
+  for (let i = stream.ready.length - 1; i >= 0; i--) if (stream.ready[i].slot < safe.slot) { try { unloadRoom(stream.ready[i]); } catch (e) { /* */ } stream.ready.splice(i, 1); }
+  try { roomUi(); } catch (e) { /* */ }
+  netSay('Back in the safe room behind the other player', 3);
+}
 function respawnPlayer() {
   if (VS.on && netVsRespawn()) return;                          // multiplayer versus: back in your own safe room
   // Step 54.1: the plan's safe room (frontier - safeBehind) when it is live, else the newest live one; the plan is
   // pulled back to it so it stays the safe room.
+  const cu = coopCatchUp();                                     // COOPCU: co-op, the other player far ahead: come back in a safe room just behind him
   const planSafe = safeSlotNow();
   let safe = null;
   for (const r of stream.rooms.values()) {
@@ -41967,7 +41992,7 @@ function respawnPlayer() {
   }
   const nowR = performance.now() / 1000;
   if (!safe && !playerState.waitFrom) playerState.waitFrom = nowR;
-  if (!safe && nowR - playerState.waitFrom < 8) { playerState.deadT = 2.2; return; }   // still building: stay down (screen dark) and try next frame, 8 s at most
+  if (!safe && nowR - playerState.waitFrom < (cu ? 20 : 8)) { playerState.deadT = 2.2; return; }   // still building: stay down (screen dark) and try next frame, 8 s at most
   playerState.waitFrom = 0;
   if (safe) stream.frontier = Math.min(stream.frontier, safe.slot + CONFIG.stream.safeBehind);
   if (safe) {
@@ -41990,7 +42015,9 @@ function respawnPlayer() {
     _vel.set(0, 0, 0);
     playerState.hasPrev = false;
     safeRestock(safe);                                          // step 98
+    if (cu && safe.slot === planSafe) coopCatchUpDone(safe);
   }
+  CUP.F = null;
   const keep = netLive() && (!netHostAI() || (netCoop() && !NET.remDead));   // C3b: co-op: the world goes on for the joiner (the host's men are not his to reset; the host keeps fighting him)
   for (const e of ENEMY.list) if (!e.dead && !e.surr && !e.net && !e.puppet) {   // they lose track of you (polish 2: a man who gave up stays where he is, still surrendered)
     if (keep) { if (netHostAI() && !e.tgtR) { e.engaged = false; e.state = 'idle'; e.seen = 0; e.hasKnown = false; e.path = null; e.cover = null; e.alertAt = 0; } continue; }   // C3b: co-op host: only the men on you forget you (no teleport, heal or reload)
