@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.17</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.18</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.17</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.18</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10320,18 +10320,18 @@ function bayPanelDraw(L) {
 // The overhead TV: a 24 in monitor under the header beam over each lane, tilted toward the shooter.
 function bayTvBuild(room, L, SB) {
   const M = bayShellMats(), z0 = room.layout.bay.line;
-  const tg = new THREE.Group(); tg.position.set(L.x, 2.02, z0 + 0.03); tg.rotation.x = 0.45; room.group.add(tg);   // 3.15: tilted down toward the eye (it faced the ceiling)
+  const tg = new THREE.Group(); tg.position.set(L.x, 2.05, z0 + 0.03); tg.rotation.x = 0.45; room.group.add(tg);   // 3.15: tilted down toward the eye (it faced the ceiling)
   tg.userData.noWear = true;
   const add = (geo, mat, x, y, z) => { room.ownGeo.push(geo); const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); tg.add(m); return m; };
-  if (SB) { SB.blk.push(bayBake(new THREE.BoxGeometry(0.56, 0.335, 0.035), tg, 0, 0, 0), bayBake(new THREE.BoxGeometry(0.03, 0.14, 0.03), tg, 0, 0.2, -0.02)); }   // 3.16: merged with the other black parts
+  if (SB) { SB.blk.push(bayBake(new THREE.BoxGeometry(0.8, 0.455, 0.04), tg, 0, 0, 0), bayBake(new THREE.BoxGeometry(0.04, 0.07, 0.03), tg, 0, 0.258, -0.02)); }   // 3.18: a 36 in screen (half the booth's width)   // 3.16: merged with the other black parts
   else {
-    add(new THREE.BoxGeometry(0.56, 0.335, 0.035), M.black, 0, 0, 0);
-    add(new THREE.BoxGeometry(0.03, 0.14, 0.03), M.black, 0, 0.2, -0.02);                            // the mount up to the beam
+    add(new THREE.BoxGeometry(0.8, 0.455, 0.04), M.black, 0, 0, 0);
+    add(new THREE.BoxGeometry(0.04, 0.07, 0.03), M.black, 0, 0.258, -0.02);                            // the mount up to the beam
   }
   const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 576;   // 3.15: drawn at 1.6x (sharp in the headset), no mipmaps (seen close, redrawn often)
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
   const sm = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }); room.ownMat.push(sm); room.ownTex = room.ownTex || []; room.ownTex.push(tex);
-  add(new THREE.PlaneGeometry(0.536, 0.302), sm, 0, 0.004, 0.0181);
+  add(new THREE.PlaneGeometry(0.776, 0.4365), sm, 0, 0.004, 0.0206);
   L.tv = { tg, cv, tex, drawn: '', at: 0 };
   bayTvDraw(L);
 }
