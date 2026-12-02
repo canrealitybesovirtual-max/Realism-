@@ -29238,7 +29238,7 @@ function updateHeldItem(p, dt) {
   p.root.position.copy(_ip); p.root.quaternion.copy(_iq);
   p.root.updateMatrixWorld(true);
   p.body.setNextKinematicTranslation(_ip); p.body.setNextKinematicRotation(_iq);
-  if (it.kind === 'nade' || it.kind === 'att') return;             // step 23 (step 73: attachments feed nothing)
+  if (it.kind !== 'mag' && it.kind !== 'light' && it.kind !== 'shell') return;   // step 23 (step 73: attachments feed nothing); sweep 4: nor wear / kits / syringes / C4 (the loop below only feeds these three: it updated every nearby gun's matrices each frame for nothing)
 
   // Look for a gun to feed: any gun held or lying nearby.
   for (const q of props) {
@@ -30757,6 +30757,7 @@ function trayAtHome(p) {
 function trayDrop(e) {
   for (const o of [e.m, e.lab]) if (o && o.parent) o.parent.remove(o);
   if (e.m && e.m.geometry) e.m.geometry.dispose();                 // perf Task 3: freed (was kept until the room unloaded)
+  if (e.lab && e.lab.geometry) e.lab.geometry.dispose();           // sweep 4: its label plane is its own (trayLabelMesh), never freed before
   for (const h of e.cols) { const c = world.getCollider(h); if (c) world.removeCollider(c, false); colliderInfo.delete(h); const i = e.room.colliderHandles.indexOf(h); if (i >= 0) e.room.colliderHandles.splice(i, 1); }
 }
 function wbTrays(room) {
@@ -30805,7 +30806,7 @@ function wbTrays0(room) {
   // group header strips (flat on the mat at the start of each group's first row in a zone)
   const hk = heads.map((h) => `${h.G.k}@${h.x.toFixed(3)},${h.z.toFixed(3)}`).join(';');
   if (hk !== TRAY.headKey) {
-    for (const o of TRAY.heads) if (o.parent) o.parent.remove(o);
+    for (const o of TRAY.heads) { if (o.parent) o.parent.remove(o); if (o.geometry) o.geometry.dispose(); }   // sweep 4: each header's plane is its own
     TRAY.heads = [];
     for (const h of heads) {
       const o = trayLabelMesh(h.G.name, h.G.col, 0.105, 0.03, true);
@@ -31926,10 +31927,11 @@ function wbUpdate() {
     p.body.setNextKinematicTranslation(_wbP); p.body.setNextKinematicRotation(_wbQ);
   }
   // stuck on the clamped gun
+  let wbR = null;                                                   // sweep 4: the gun root's matrices once a frame (was once per stuck part)
   for (const p of WB.atts) {
     const it = p.item;
     if (!it.stuck || p.holders.length || p.removing || !p.inWorld) continue;
-    const root = it.stuck.g.prop.root; root.updateMatrixWorld(true);
+    const root = it.stuck.g.prop.root; if (root !== wbR) { root.updateMatrixWorld(true); wbR = root; }
     WB.m.multiplyMatrices(root.matrixWorld, it.stuck.m).decompose(_wbP, _wbQ, _wbS);
     p.root.position.copy(_wbP); p.root.quaternion.copy(_wbQ); p.root.updateMatrixWorld(true);
     p.body.setNextKinematicTranslation(_wbP); p.body.setNextKinematicRotation(_wbQ);
@@ -33267,6 +33269,16 @@ function syrTick(dt) {
     }
   }
 }
+// sweep 4: one capsule onto its bones (was a closure and two Vector3 clones per capsule a frame)
+const _rgM = new THREE.Vector3(), _rgD = new THREE.Vector3();
+function rigSeg(c, a, b, r) {
+  const A = RIG.v.setFromMatrixPosition(BODY.M[a]), B = RIG.v2.setFromMatrixPosition(BODY.M[b]);
+  if (a === BB.pelvis) { A.y += 0.02 * BODY.s; B.y -= 0.03 * BODY.s; }   // the torso's capsule stops below the collar: nothing rests on your shoulders
+  const mid = _rgM.addVectors(A, B).multiplyScalar(0.5), d = _rgD.subVectors(B, A), L = d.length();
+  RIG.q.setFromUnitVectors(Y_AXIS, d.normalize());
+  c.b.setNextKinematicTranslation(mid); c.b.setNextKinematicRotation(RIG.q);
+  if (Math.abs(c.L - L) > 0.01) { c.L = L; c.c.setHalfHeight(Math.max(0.02, L / 2 - r)); }
+}
 // every frame after bodyPre: kit follows the bones, the capsules follow torso and thighs, the anchor the chest
 function rigTick(dt) {
   if (!RIG.on) return;
@@ -33277,21 +33289,13 @@ function rigTick(dt) {
     if (!live) continue;
     s.g.matrix.multiplyMatrices(BODY.M[s.bone], s.local); s.g.matrixWorldNeedsUpdate = true;
     if (s.kind === 'nade' && s.nade) s.nade.visible = (MOD.nades || inv[s.type] > s.i);
-    if (s.kind === 'med') s.pens.forEach((p, i) => { p.visible = (inv.med || 0) > i; });
+    if (s.kind === 'med') { const P = s.pens, n = inv.med || 0; for (let i = 0; i < P.length; i++) P[i].visible = n > i; }   // sweep 4: no closure a frame
   }
   if (!live) return;
   // torso: pelvis to chest; thighs: hip to knee
-  const seg = (c, a, b, r) => {
-    const A = RIG.v.setFromMatrixPosition(BODY.M[a]), B = RIG.v2.setFromMatrixPosition(BODY.M[b]);
-    if (a === BB.pelvis) { A.y += 0.02 * BODY.s; B.y -= 0.03 * BODY.s; }   // the torso's capsule stops below the collar: nothing rests on your shoulders
-    const mid = A.clone().add(B).multiplyScalar(0.5), d = B.clone().sub(A), L = d.length();
-    RIG.q.setFromUnitVectors(Y_AXIS, d.normalize());
-    c.b.setNextKinematicTranslation(mid); c.b.setNextKinematicRotation(RIG.q);
-    if (Math.abs(c.L - L) > 0.01) { c.L = L; c.c.setHalfHeight(Math.max(0.02, L / 2 - r)); }
-  };
-  seg(RIG.cap[0], BB.pelvis, BB.chest, RIG.cap[0].r);
-  seg(RIG.cap[1], BB.thighR, BB.kneeHR, RIG.cap[1].r);
-  seg(RIG.cap[2], BB.thighL, BB.kneeHL, RIG.cap[2].r);
+  rigSeg(RIG.cap[0], BB.pelvis, BB.chest, RIG.cap[0].r);
+  rigSeg(RIG.cap[1], BB.thighR, BB.kneeHR, RIG.cap[1].r);
+  rigSeg(RIG.cap[2], BB.thighL, BB.kneeHL, RIG.cap[2].r);
   _wv.copy(SLING.anchorLocal).multiplyScalar(BODY.s).applyQuaternion(BODY.chestQ).add(_wv2.setFromMatrixPosition(BODY.chestM));
   RIG.anchorP = (RIG.anchorP || new THREE.Vector3()).copy(_wv);
   RIG.anchor.setNextKinematicTranslation(_wv);
@@ -37624,8 +37628,7 @@ function traceBullet0(origin, dir, d, type, opts = null) {
   _tbo.copy(origin); _tbE = E; _tbTravel = 0;
   for (let pass = 0; pass < 6; pass++) {
     const cl = BAL.live ? balPiece(dir, E, range) : range;     // TRAJECTORY: the next straight piece of a curved path (dir = its chord)
-    _rapRay.origin = { x: _tbo.x, y: _tbo.y, z: _tbo.z };
-    _rapRay.dir = { x: dir.x, y: dir.y, z: dir.z };
+    { const ro = _rapRay.origin, rd = _rapRay.dir; ro.x = _tbo.x; ro.y = _tbo.y; ro.z = _tbo.z; rd.x = dir.x; rd.y = dir.y; rd.z = dir.z; }   // sweep 4: written in place (two objects a pass: a frag's 70 fragments x every trajectory piece)
     const hit = world.castRayAndGetNormal(_rapRay, cl, true, undefined, fromEnemy ? ENEMY_RAY_GROUPS : RAY_GROUPS);   // APARTMENT DESTRUCTION: breakables only rounds see
     const toi = hit ? (hit.timeOfImpact !== undefined ? hit.timeOfImpact : hit.toi) : cl;
     if (BAL.live) { E = _tbE = E * Math.pow(BAL.ef, toi / Math.max(cl, 1e-6)); BAL.tHit = BAL.tof - BAL.tp * (1 - toi / Math.max(cl, 1e-6)); BAL.vHit = Math.sqrt(Math.max(0, BAL.vk * E)); }   // TRAJECTORY: drag over the way to here (E ~ v^2); 3.15: time and speed at the hit
