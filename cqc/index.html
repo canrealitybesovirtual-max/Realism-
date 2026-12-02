@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.51</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.52</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.51</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.52</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -41406,6 +41406,36 @@ function netTorsoPush(C, p, pad = 0) {
   C.w2.set(sx - p.x, 0, sz - p.z); const d = C.w2.length(); C.w2.multiplyScalar(1 / (d || 1));
   return d;
 }
+/* 3.52 NREACH (?netreach=off): the fitted gloves sat where his real view's hands are, but his arms (0.49 m shoulder to
+ * wrist) could not always get there: the M4's support glove floated 28-35 cm off his left wrist, pistol hands 1-9 cm.
+ * Before the arms are posed: the gun hand out of reach pulls the gun toward that shoulder; a rifle's support glove slides
+ * back along the handguard (up to 0.24 m, bisection) until his left arm reaches it, then the gun is pulled toward the left
+ * shoulder for whatever is left; a pistol's support hand pulls the gun toward that shoulder. Reach = his arm + 5 cm for
+ * the shoulder coming forward (enemyProtract). The torso check runs again after (the caller). */
+const NREACH = { on: !/[?&]netreach=off\b/.test(QS), g: new THREE.Matrix4(), t: new THREE.Matrix4(), w: new THREE.Vector3(), sh: new THREE.Vector3(), d: new THREE.Vector3(), one: new THREE.Vector3(1, 1, 1) };
+function ngripReach(e) {
+  const D = e.gun.disp, G = D && D.ngr, N = NREACH; if (!G) return false;
+  const reach = e.sk.upper + e.sk.fore - 0.01 + 0.05, B = e.B, pistol = e.gun.def.cls === 'pistol';
+  const wristAt = (side, slide, out) => {                              // the glove's wrist (world) for the gun pose now
+    N.g.compose(e.gunP, e.gunQ, N.one); N.t.makeTranslation(0, 0, slide).multiply(G['P' + side]);
+    return out.setFromMatrixPosition(N.g.multiply(N.t).multiply(G['R' + side]));
+  };
+  let moved = false;
+  for (const side of ['R', 'L']) {
+    if (!G['R' + side]) continue;
+    B[side === 'R' ? 'upperArmR' : 'upperArmL'].updateWorldMatrix(true, false); N.sh.setFromMatrixPosition(B[side === 'R' ? 'upperArmR' : 'upperArmL'].matrixWorld);
+    let slide = 0;
+    if (side === 'L' && !pistol && wristAt('L', 0, N.w).distanceTo(N.sh) > reach) {   // a rifle's support hand: back along the handguard
+      let lo = 0, hi = 0.24;
+      if (wristAt('L', hi, N.w).distanceTo(N.sh) > reach) slide = hi;
+      else { for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (wristAt('L', m, N.w).distanceTo(N.sh) > reach) lo = m; else hi = m; } slide = hi; }
+    }
+    G['O' + side].makeTranslation(0, 0, slide);
+    const d = wristAt(side, slide, N.w).distanceTo(N.sh);
+    if (d > reach) { N.d.subVectors(N.sh, N.w).normalize().multiplyScalar(d - reach); e.gunP.add(N.d); moved = true; }
+  }
+  return moved;
+}
 function ngripPre(e) {
   e.ngrOn = e.ngrOn || [false, false]; e.ngrOn[0] = e.ngrOn[1] = false;
   const D = e.gun && e.gun.disp, G = D && D.ngr; if (G) for (const k in G) if (G[k] && G[k].isMesh) G[k].visible = false;
@@ -41424,13 +41454,15 @@ function ngripTarget(e, si, side, NH, out) {
     const U = vmhFingU(mir ? null : S.FJ);
     m = G[side] = new THREE.Mesh(S.mesh.geometry, S.mkMats(U)); m.userData.fingU = U;
     m.matrixAutoUpdate = false; m.frustumCulled = false; m.castShadow = false; m.receiveShadow = true; m.raycast = () => {};
-    if (mir) m.matrix.copy(NGRIP.PS);
+    G['O' + side] = new THREE.Matrix4(); G['P' + side] = mir ? NGRIP.PS.clone() : new THREE.Matrix4();   // 3.52: O = a slide along the gun (reach), P = the mirror
+    m.matrix.copy(G['P' + side]);
     D.p.root.add(m); m.updateMatrixWorld(true);
     const h = HANDS.list.find((x) => x.left === (mir ? false : side === 'L')); if (!h) { G[side] = null; return false; }
-    G['R' + side] = mir ? NGRIP.PS.clone().multiply(vmhRootM(h, S.H, S.M)) : vmhRootM(h, S.H, S.M);
+    G['R' + side] = vmhRootM(h, S.H, S.M);
   }
   m.visible = NGRIP.mesh;
-  NGRIP.M.multiplyMatrices(D.p.root.matrixWorld, G['R' + side]);
+  m.matrix.multiplyMatrices(G['O' + side], G['P' + side]); m.matrixWorldNeedsUpdate = true;
+  NGRIP.M.multiplyMatrices(D.p.root.matrixWorld, m.matrix).multiply(G['R' + side]);
   out.setFromMatrixPosition(NGRIP.M);
   e.ngrOn[si] = true;
   return true;
@@ -41592,7 +41624,7 @@ function enemyPose(e, dt, now) {
   const lookH = hasT ? _ev.c.y - baseY : 1.5;
   const flatD = hasT ? Math.hypot(_ev.c.x - e.pos.x, _ev.c.z - e.pos.y) : 4;
   const pitch = Math.atan2(lookH - (hipY + 0.55), Math.max(0.5, flatD));
-  const blade = e.gun.def.cls === 'pistol' ? 0 : 0.24 * e.aim;   // step 66: a long gun turns the chest a little, support shoulder forward
+  const blade = e.gun.def.cls === 'pistol' ? 0 : NREACH.on && e.net && !e.netH && e.gun.disp ? 0.38 : 0.24 * e.aim;   // 3.52: the other player stands bladed with a rifle (left shoulder forward: his support hand reaches the handguard)   // step 66: a long gun turns the chest a little, support shoulder forward
   B.chest.rotation.set(0.25 * cr + clamp(pitch, -0.6, 0.6) * 0.45 * e.aim + (tb ? Math.sin(tb.br) * (0.01 + 0.02 * tb.puff) : 0), e.twist * 0.5 - blade, 0, 'YXZ');   // TB: breathing
   eRootUpd(e, true);
 
@@ -41683,7 +41715,7 @@ function enemyPose(e, dt, now) {
   else if (NPIST.on && e.net && !e.netH && e.gun.def.cls === 'pistol') netPistolReady(e, aimW, spk, hasT);   // 3.46: his pistol readies   // 3.44: low ready from the shoulder too (the stock was in his chest at the hip)
   e.gunQ.copy(_ev.q);
   e.gunP.copy(_egp).addScaledVector(_ev.z.set(0, 0, 1).applyQuaternion(e.gunQ), e.recoil * 0.025);
-  if (NCLR.on && e.net && !e.netH && e.gun.disp) netGunClear(e);   // 3.47 NCLR: never inside his own body (pushed out of his torso)
+  if (NCLR.on && e.net && !e.netH && e.gun.disp) { netGunClear(e); if (NREACH.on && NGRIP.on && ngripReach(e)) netGunClear(e); }   // 3.52 NREACH: his gloves within his arms' reach (they floated off his wrists)   // 3.47 NCLR: never inside his own body (pushed out of his torso)
   if (EGC.on && !e.net) egcClip(e, dt);                           // EGC: not through walls, leaves, cover
   const NH = e.net && e.netH;                                     // multiplayer: the VR player's own gun hand and gun turn
   if (NH && NH.hasQ) { const hp = NH.hasP ? NH.P : NH.gh === 'L' ? (NH.hasL ? NH.L : null) : (NH.hasR ? NH.R : null); if (hp) { e.gunP.copy(hp); e.gunQ.copy(NH.q); } }
