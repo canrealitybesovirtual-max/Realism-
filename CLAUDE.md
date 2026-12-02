@@ -3899,3 +3899,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - Runtime: levelMaterial() replaces irradiance with the lightmap (warm fluorescent, or warm-yellow emergency in a blackout). Lamps glow, and are off in a blackout; emergency lenses glow in one. The torch is the only real-time light, damped by AO. Door leaves get their baked light through an instance attribute. B toggles blackout: 1.3 s stutter, then a 0.35 s fade. The greybox levels' hemisphere light dims with it.
   - Water (waterMaterial): uses the floor's lightmap texel, plus fresnel alpha, small waves, footstep rings (8-slot pool, one ring per 0.55 m while wading) and a torch highlight. Caustics show on flooded floors only inside the torch cone. Walls get a wet line plus a tide stain at the water level.
   - Fixed on the way: lathe (column flares) and tube triangle winding faced inward.
+- Detail pass (100 Level + basement):
+  - Stencilled room numbers (the plan code, e.g. 136A) are sprayed on the corridor wall beside each door. Each level has a sign atlas canvas (signAtlas, 8 x 32 cells) and its quads carry aSU uvs on layer 10, alpha-cut.
+  - Lit EXIT · SORTIE box signs hang over every stair door on the corridor side (layer 11, always lit, battery-backed).
+  - Light switches sit inside rooms beside the latch jamb.
+  - Corridor fire points every 20 m: an extinguisher on a hook plus a red pull station. These and the emergency units are only mounted on solid wall (wallBehind: no junction behind, no door within 0.6 m).
+  - The 100 machine room has four diesel generator sets on plinths (green crankcase and cylinder block, six rocker covers, lagged exhaust manifold, turbo, exhaust riser to the ceiling, flywheel housing, alternator, control box with gauge panel). They have one collider each, and the light bake includes them.

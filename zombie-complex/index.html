@@ -38,7 +38,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { buildComplex, loadSetsG, levelAtY, LEVEL_Y, DIM } from './zc-build.mjs';
 import { FLOORS, CORE, doorsOf } from './levels.mjs';
-import { finishTextures, LOOK, levelMaterial, waterMaterial, leafHook } from './zc-look.mjs';
+import { finishTextures, signAtlas, LOOK, levelMaterial, waterMaterial, leafHook } from './zc-look.mjs';
 import { packLevel, lmUV, vertexLitList } from './zc-light.mjs';
 
 const QS = new URLSearchParams(location.search);
@@ -67,7 +67,7 @@ await Promise.all(levels.map(async (lv, L) => {
     lv.cells.forEach(c => { c.uv = lmUV(c.A, pack); c.vl = new Float32Array(c.A.lq.length * 3); if (c.W.p.length) c.wuv = lmUV(c.W, pack, c.A); });
     const list = vertexLitList(lv);
     for (let k = 0; k < list.length; k += 2) { const c = lv.cells[list[k]], i = list[k + 1], b = 3 * (k / 2); c.vl[3 * i] = vl[b] / 255; c.vl[3 * i + 1] = vl[b + 1] / 255; c.vl[3 * i + 2] = vl[b + 2] / 255; }
-    lv.mat = levelMaterial(tex); lv.wmat = waterMaterial(tex); lv.doorLight = j.doors; lv.baked = true; BAKE.ok.push(lv.key);
+    lv.mat = levelMaterial(tex, signAtlas(lv.signs)); lv.wmat = waterMaterial(tex); lv.doorLight = j.doors; lv.baked = true; BAKE.ok.push(lv.key);
   } catch (e) { BAKE.why.push(`${lv.key}: no bake (${e.message})`); }
 }));
 LOOK.uWaterY.value = LEVEL_Y.b + DIM.waterH;
@@ -158,7 +158,7 @@ function geoOf(A, uv, vl) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(A.p, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(A.n, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(A.c, 3));
-  if (uv) { g.setAttribute('aLM', new THREE.BufferAttribute(uv, 2)); g.setAttribute('aLay', new THREE.Float32BufferAttribute(A.m, 1)); if (vl) g.setAttribute('aVL', new THREE.BufferAttribute(vl, 3)); }
+  if (uv) { g.setAttribute('aLM', new THREE.BufferAttribute(uv, 2)); g.setAttribute('aLay', new THREE.Float32BufferAttribute(A.m, 1)); if (vl) g.setAttribute('aVL', new THREE.BufferAttribute(vl, 3)); g.setAttribute('aSU', new THREE.Float32BufferAttribute(A.su, 2)); }
   g.computeBoundingSphere(); return g;
 }
 function buildCell(g) {

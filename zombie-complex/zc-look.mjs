@@ -55,7 +55,7 @@ const GEN = [
   /* emergency lamp lens */ () => [0.5, 0.5, 0.5, 0.4],
 ];
 // metres per slice repeat and metalness per finish
-const SCALE = [2.0, 2.4, 3.0, 0.61, 0.8, 1.0, 0.5, 2.4, 1, 1], METAL = [0, 0, 0, 0, 0.85, 0.3, 0, 0, 0, 0];
+const SCALE = [2.0, 2.4, 3.0, 0.61, 0.8, 1.0, 0.5, 2.4, 1, 1, 1, 1], METAL = [0, 0, 0, 0, 0.85, 0.3, 0, 0, 0, 0, 0, 0];
 
 export function finishTextures() {
   const n = GEN.length, data = new Uint8Array(S * S * 4 * n);
@@ -68,6 +68,29 @@ export function finishTextures() {
   const t = new THREE.DataArrayTexture(data, S, S, n);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true; t.anisotropy = 4; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
+  return t;
+}
+
+// Sign atlas per level (zc-build signs: 8 x 32 cells of 128 x 32 px, row 0 at the bottom): stencilled room numbers
+// (black spray paint, soft overspray edge, alpha) and lit EXIT / SORTIE faces (red, white letters).
+export function signAtlas(signs) {
+  const W = 1024, H = 1024, cw = W / 8, ch = H / 32, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  signs.forEach((sg, i) => {
+    const x = (i % 8) * cw, y = H - (Math.floor(i / 8) + 1) * ch;
+    if (sg.kind === 'exit') {
+      g.fillStyle = '#c8211b'; g.fillRect(x, y, cw, ch);
+      g.fillStyle = '#fff4ea'; g.font = 'bold 15px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('EXIT · SORTIE', x + cw / 2, y + ch / 2 + 1);
+    } else {
+      g.save(); g.beginPath(); g.rect(x, y, cw, ch); g.clip();
+      g.font = 'bold 26px "Courier New", Courier, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.shadowColor = 'rgba(20,20,20,0.6)'; g.shadowBlur = 2.5; g.fillStyle = 'rgba(28,28,28,0.95)';
+      g.fillText(sg.t.split('').join(String.fromCharCode(8202)), x + cw / 2, y + ch / 2 + 1);
+      g.restore();
+    }
+  });
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
   return t;
 }
 
@@ -84,21 +107,21 @@ const EMG = 'vec3(1.0, 0.86, 0.62)';                    // battery lamps: warmer
 // Level material: vertex colour x finish texture, baked light from the lightmap (or the per-vertex bake), the torch as
 // the only real-time light, lamps glow (off in a blackout), emergency lamps glow in a blackout. Caustics on flooded floors
 // inside the torch cone.
-export function levelMaterial(lm) {
+export function levelMaterial(lm, sign) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, LOOK, { uLM: { value: lm } });
+    Object.assign(sh.uniforms, LOOK, { uLM: { value: lm }, uSign: { value: sign } });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-attribute float aLay; attribute vec2 aLM; attribute vec3 aVL;
-flat varying int vLay; varying vec2 vLM; varying vec3 vVL; varying vec3 vWPos; varying vec3 vWNrm;`)
+attribute float aLay; attribute vec2 aLM; attribute vec3 aVL; attribute vec2 aSU;
+flat varying int vLay; varying vec2 vLM; varying vec3 vVL; varying vec3 vWPos; varying vec3 vWNrm; varying vec2 vSU;`)
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
-vLay = int(aLay + 0.5); vLM = aLM; vVL = aVL; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vWNrm = normalize(mat3(modelMatrix) * objectNormal);`);
+vLay = int(aLay + 0.5); vLM = aLM; vVL = aVL; vSU = aSU; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vWNrm = normalize(mat3(modelMatrix) * objectNormal);`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform highp sampler2DArray uTex; uniform sampler2D uLM; uniform float uScale[10]; uniform float uMetal[10];
+uniform highp sampler2DArray uTex; uniform sampler2D uLM, uSign; uniform float uScale[12]; uniform float uMetal[12];
 uniform float uBlack, uFlick, uLMK, uEmax, uTime, uTorchCos, uTorchOn, uWaterY; uniform vec3 uTorchPos, uTorchDir;
-flat varying int vLay; varying vec2 vLM; varying vec3 vVL; varying vec3 vWPos; varying vec3 vWNrm;
+flat varying int vLay; varying vec2 vLM; varying vec3 vVL; varying vec3 vWPos; varying vec3 vWNrm; varying vec2 vSU;
 float zcCaustic(vec2 p, float t) {
   vec2 q = p * 3.1; float c = 0.0;
   for (int i = 0; i < 3; i++) { q = vec2(q.x + sin(q.y * 1.7 + t * 0.9) * 0.6, q.y + sin(q.x * 1.3 - t * 0.7) * 0.6); c += 1.0 / (1.0 + 30.0 * abs(sin(q.x) * sin(q.y))); q *= 1.6; }
@@ -106,8 +129,10 @@ float zcCaustic(vec2 p, float t) {
 }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
 vec3 zan = abs(vWNrm); vec2 zuv = zan.y > max(zan.x, zan.z) ? vWPos.xz : (zan.x > zan.z ? vWPos.zy : vWPos.xy);
-vec4 ztx = texture(uTex, vec3(zuv / uScale[vLay], float(vLay)));
+vec4 ztx = texture(uTex, vec3(zuv / uScale[vLay], float(min(vLay, 9))));
 diffuseColor.rgb *= ztx.rgb * 2.0;
+vec4 zsg = vec4(0.0);
+if (vLay >= 10) { zsg = texture2D(uSign, vSU); if (vLay == 10) { if (zsg.a < 0.35) discard; diffuseColor.rgb = zsg.rgb; ztx.a = 0.8; } else { diffuseColor.rgb = zsg.rgb; ztx.a = 0.3; } }
 vec4 zlm = vLM.x >= 0.0 ? texture2D(uLM, vLM) : vec4(vVL, 1.0);
 float zao = zlm.b;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -122,6 +147,7 @@ metalnessFactor = uMetal[vLay];`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 if (vLay == 8) totalEmissiveRadiance = vColor * 4.0 * (1.0 - uBlack) * uFlick;
 if (vLay == 9) totalEmissiveRadiance = vColor * ${EMG} * 2.5 * uBlack;
+if (vLay == 11) totalEmissiveRadiance = zsg.rgb * zsg.rgb * 1.1;                       // exit signs: battery backed, always lit
 if (vWPos.y < uWaterY - 0.03 && uTorchOn > 0.5 && vWNrm.y > 0.7) {
   vec3 zd = vWPos - uTorchPos; float zl = length(zd), zc = dot(zd / zl, uTorchDir);
   float cone = smoothstep(uTorchCos, uTorchCos + 0.06, zc);
@@ -133,7 +159,7 @@ if (vWPos.y < uWaterY - 0.03 && uTorchOn > 0.5 && vWNrm.y > 0.7) {
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 reflectedLight.directDiffuse *= mix(1.0, zao, 0.6); reflectedLight.directSpecular *= zao;`);
   };
-  m.customProgramCacheKey = () => 'zc-level-1';
+  m.customProgramCacheKey = () => 'zc-level-2';
   return m;
 }
 

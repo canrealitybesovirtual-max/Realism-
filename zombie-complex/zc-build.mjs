@@ -24,7 +24,7 @@ const COL = { corr: 0xbdbab2, off: 0xb8ae9c, bunk: 0x9eb08f, soq: 0x9eb08f, wc: 
 const C_WALL = 0xd8d4c8, C_CEIL = 0xb7b7b2, C_CORR_WALL = 0xc9c6bb, C_FRAME = 0x55575a, C_STEP = 0x8a8f96, C_COL = 0x9a9890,
   C_LIFT = 0x141414, C_RAIL = 0xc8a227, C_MARK = 0xf08a24, C_SLAB = 0x8c8a84,
   C_BASE = 0x1e1e1e, C_DUCT = 0x9da3a7, C_PIPE = 0xd8d5cb, C_SPRINK = 0xa3352c, C_COND = 0x8e9295, C_HANG = 0x6d7073, C_LAMP = 0xfff6dc,
-  C_HAND = 0x4a4d50;
+  C_HAND = 0x4a4d50, C_RED = 0xa82a22, C_GEN = 0x7e9a7a, C_GEN2 = 0x5f7a5c;
 const rgb = h => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
 // Replica-level finishes and tints (photos: cream painted walls, bare concrete in the 100 corridors, sealed concrete and
 // vinyl tile floors, painted concrete ceilings).
@@ -49,9 +49,10 @@ function layerOf(col) {
 // Accumulator per cell. Besides position / normal / colour every vertex carries its finish layer (m) and, for the
 // lightmap, the quad it belongs to (lq, -1 = lit per vertex) and its corner parameters (lp: s along a->b, t along a->d).
 // q lists the lightmapped quads (corners a, b, d and the normal).
-function Acc() { return { p: [], n: [], c: [], m: [], lq: [], lp: [], q: [] }; }
+function Acc() { return { p: [], n: [], c: [], m: [], lq: [], lp: [], q: [], su: [] }; }
 // Finish layers (texture array slices, see zc-look.mjs)
-export const LAY = { paint: 0, ceil: 1, concF: 2, vinyl: 3, galv: 4, steel: 5, rubber: 6, raw: 7, lamp: 8, emerg: 9 };
+export const LAY = { paint: 0, ceil: 1, concF: 2, vinyl: 3, galv: 4, steel: 5, rubber: 6, raw: 7, lamp: 8, emerg: 9, stencil: 10, exit: 11 };
+let SIGNUV = null;                                     // [u0, v0, u1, v1] in the level's sign atlas for the next quad
 let LAYER = -1;                                         // set by a caller to force the finish of the next pieces
 const setLayer = l => { LAYER = l; };
 const SHADE_OFF = { on: false };                        // replica levels: the bake supplies shading, no fake darkening
@@ -69,10 +70,11 @@ function quad(A, a, b, c, d, n, col, shade, lmq) {    // a,b,c,d corners in orde
     A.p.push(v[0], v[1], v[2]); A.n.push(n[0], n[1], n[2]);
     const s = shade && !SHADE_OFF.on ? shade(v) : 1; A.c.push(k[0] * s, k[1] * s, k[2] * s);
     A.m.push(lay); A.lq.push(qi); A.lp.push(CS[ST[i]][0], CS[ST[i]][1]);
+    if (SIGNUV) A.su.push(SIGNUV[0] + CS[ST[i]][0] * (SIGNUV[2] - SIGNUV[0]), SIGNUV[1] + CS[ST[i]][1] * (SIGNUV[3] - SIGNUV[1])); else A.su.push(0, 0);
   }
   return qi;
 }
-const pushVL = (A, lay) => { A.m.push(lay); A.lq.push(-1); A.lp.push(0, 0); };   // a per-vertex-lit vertex
+const pushVL = (A, lay) => { A.m.push(lay); A.lq.push(-1); A.lp.push(0, 0); A.su.push(0, 0); };   // a per-vertex-lit vertex
 // Box (axis aligned) -> 6 faces (skip faces in `skip`, e.g. 'b' bottom)
 function box(A, x0, y0, z0, x1, y1, z1, col, skip = '') {
   const s = v => 1;
@@ -431,6 +433,12 @@ function buildLevel(L) {
 
   // corridor ceiling services (replica levels): duct along one wall, insulated pipes + sprinkler main + conduit along
   // the other, hangers every 2 m, caged bulkhead lamps every 5 m (light comes from them in Phase 3)
+  // solid wall behind wall-mounted kit: no corridor junction behind it and no door opening within 0.6 m
+  const wallBehind = (x, z, ox, oz) => {
+    for (const k of [-0.6, 0, 0.6]) { const bx = x + ox * 0.25 + (oz ? k : 0), bz = z + oz * 0.25 + (ox ? k : 0); if (spaceAt(bx, bz) === 'C' || spaceAt(bx, bz) === -1 && outY(bx, bz) !== 0) return false; }
+    for (const p of openings) { const c = p.o === 'v' ? x : z, t = p.o === 'v' ? z : x; if ((p.o === 'v') === !!ox && Math.abs(p.c - c) < 0.4 && t > p.a - 0.6 && t < p.b + 0.6) return false; }
+    return true;
+  };
   function services(ci, x0, z0, x1, z1, fy) {
     const lx = x1 - x0, lz = z1 - z0, alongX = lx >= lz, len = alongX ? lx : lz, wid = alongX ? lz : lx;
     if (wid > 4 || len < 0.6) return;
@@ -449,8 +457,19 @@ function buildLevel(L) {
       const q0 = P(t, wP - 0.45, cyy - 0.22), q1 = P(t, wP + 0.45, cyy - 0.22);
       tube(A, q0, q1, 0.01, 4, C_HANG);
     }
+    for (let t = 11; t < len - 1.5; t += 20) {             // fire point on the duct-side wall: extinguisher on a hook, pull station above
+      const w = side ? wid - 0.06 : 0.06, dn = side ? -1 : 1, q = (tt, ww, y) => P(t + tt, w + dn * ww, y);
+      { const at = P(t + 0.25, side ? wid : 0, 0), ow = side ? 1 : -1; if (!wallBehind(at[0], at[2], alongX ? 0 : ow, alongX ? ow : 0)) continue; }
+      tube(A, q(0, 0.1, fy + 0.62), q(0, 0.1, fy + 1.16), 0.075, 10, C_RED, true);                 // cylinder
+      tube(A, q(0, 0.1, fy + 1.16), q(0, 0.1, fy + 1.24), 0.025, 6, 0x2a2a2a, true);               // valve
+      tube(A, q(0.03, 0.12, fy + 1.24), q(0.11, 0.16, fy + 0.95), 0.012, 4, 0x1a1a1a);            // hose
+      tube(A, q(0, 0, fy + 1.2), q(0, 0.06, fy + 1.2), 0.012, 4, C_HANG);                           // hook
+      const b0 = q(0.45, 0, fy + 1.3), b1 = q(0.58, 0.06, fy + 1.48);
+      box(A, Math.min(b0[0], b1[0]), fy + 1.3, Math.min(b0[2], b1[2]), Math.max(b0[0], b1[0]), fy + 1.48, Math.max(b0[2], b1[2]), C_RED);   // pull station
+    }
     for (let t = 7.5; t < len - 1; t += 15) {              // battery twin-head emergency unit high on the pipe-side wall
       const w = side ? 0.06 : wid - 0.06, c = P(t, w, cyy - 0.5), dn = side ? 1 : -1;
+      { const at = P(t, side ? 0 : wid, 0), ow = side ? -1 : 1; if (!wallBehind(at[0], at[2], alongX ? 0 : ow, alongX ? ow : 0)) continue; }
       emergUnit(A, c, alongX ? [0, 0, dn] : [dn, 0, 0], alongX ? [1, 0, 0] : [0, 0, 1]);
     }
     for (let t = 2.5; t < len - 0.3; t += 5) {             // caged bulkhead lamp on the ceiling centre line
@@ -582,6 +601,72 @@ function buildLevel(L) {
     flight(f.u1, yh, f.la, y0 + DIM.ftf, DIM.f2N, vm + ch, f.Wd);
   });
 
+  // ---- signs (stencilled room numbers by the door, lit EXIT / SORTIE boxes over stair doors), equipment on the walls
+  const signs = [];                                     // texts for the level's sign atlas: { t, kind: 'stencil' | 'exit' }
+  const SIGN_COLS = 8, SIGN_ROWS = 32;                   // atlas grid (1024 x 1024 canvas, 128 x 32 px cells)
+  function signUV(text, kind) {
+    let i = signs.findIndex(g => g.t === text && g.kind === kind); if (i < 0) { i = signs.length; signs.push({ t: text, kind }); }
+    const cx = i % SIGN_COLS, cy = Math.floor(i / SIGN_COLS);
+    return [(cx + 0.02) / SIGN_COLS, (cy + 0.04) / SIGN_ROWS, (cx + 0.98) / SIGN_COLS, (cy + 0.96) / SIGN_ROWS];
+  }
+  // flat sign on a wall face: o/c wall line, t centre along it, y centre, sg = side (normal sign), w x h metres
+  function wallSign(A, o, c, t, y, sg, w, h, text, kind) {
+    const cf = c + sg * (DIM.wallT / 2 + (kind === 'exit' ? 0.06 : 0.004)), P = (tt, yy) => o === 'v' ? [cf, yy, tt] : [tt, yy, cf];
+    const n = o === 'v' ? [sg, 0, 0] : [0, 0, sg], flipT = (o === 'v') === (sg > 0);   // text reads left to right from the front
+    if (kind === 'exit') {                                // lit box sign
+      const c0 = c + sg * DIM.wallT / 2, a = P(t - w / 2, y - h / 2), b = P(t + w / 2, y + h / 2);
+      o === 'v' ? box(A, Math.min(c0, cf), y - h / 2, t - w / 2, Math.max(c0, cf), y + h / 2, t + w / 2, 0xe8e6e0) : box(A, t - w / 2, y - h / 2, Math.min(c0, cf), t + w / 2, y + h / 2, Math.max(c0, cf), 0xe8e6e0);
+      void a; void b;
+    }
+    const cf2 = cf + sg * 0.002, P2 = (tt, yy) => o === 'v' ? [cf2, yy, tt] : [tt, yy, cf2];
+    SIGNUV = signUV(text, kind); setLayer(kind === 'exit' ? LAY.exit : LAY.stencil);
+    const t0 = flipT ? t + w / 2 : t - w / 2, t1 = flipT ? t - w / 2 : t + w / 2;
+    quad(A, P2(t0, y - h / 2), P2(t1, y - h / 2), P2(t1, y + h / 2), P2(t0, y + h / 2), n, 0xffffff);
+    SIGNUV = null; setLayer(-1);
+  }
+  const roomCode = n => (n.match(/\b\d{3}[A-Z]?\b/) || [])[0];
+  if (rep) {
+    for (const p of openings) {
+      if (!p.hit || (p.kind !== 'room' && p.kind !== 'stair')) continue;
+      const r = rooms[p.room]; if (!r) continue;
+      const out = p.o === 'v' ? Math.sign(-p.inN[0]) : Math.sign(-p.inN[1]);              // corridor side of the wall
+      const cell = out < 0 ? p.cL : p.cR, A = cell >= 0 ? cells[cell].A : null; if (!A) continue;
+      if (p.kind === 'stair') { wallSign(A, p.o, p.c, (p.a + p.b) / 2, p.y0 + DIM.doorH + 0.22, out, 0.36, 0.15, 'EXIT', 'exit'); continue; }
+      const code = roomCode(r.n); if (!code) continue;
+      const side = (p.a + p.b) / 2 > (p.o === 'v' ? r.y + r.h / 2 : r.x + r.w / 2) ? -1 : 1;   // the side with more wall
+      const t = side > 0 ? p.b + 0.3 : p.a - 0.3;
+      wallSign(A, p.o, p.c, t + side * 0.2, p.y0 + 1.75, out, 0.4, 0.13, code, 'stencil');
+      // light switch inside the room, beside the latch jamb
+      const B = cells[p.room]?.A; if (!B) continue;
+      const ins = -out, cf = p.c + ins * (DIM.wallT / 2 + 0.008), ts = side > 0 ? p.b + 0.16 : p.a - 0.16;
+      p.o === 'v' ? box(B, Math.min(cf, p.c + ins * DIM.wallT / 2), p.y0 + 1.12, ts - 0.035, Math.max(cf, p.c + ins * DIM.wallT / 2), p.y0 + 1.24, ts + 0.035, 0x2a2b2c)
+                  : box(B, ts - 0.035, p.y0 + 1.12, Math.min(cf, p.c + ins * DIM.wallT / 2), ts + 0.035, p.y0 + 1.24, Math.max(cf, p.c + ins * DIM.wallT / 2), 0x2a2b2c);
+    }
+  }
+
+  // ---- 100 Level machine room: four diesel generator sets (engine + alternator on a plinth, exhaust up to the ceiling)
+  if (key === 'l100') {
+    const GENS = [[3.2, 21.0], [3.2, 27.3], [9.8, 21.0], [9.8, 27.3]];
+    for (const [gx, gz] of GENS) {
+      const ci = cellAt(gx, gz + 2); if (ci < 0) continue;
+      const A = cells[ci].A, fy = y0, L1 = 3.1, L2 = 1.5;   // engine and alternator lengths, along z
+      box(A, gx - 1.0, fy, gz - 0.2, gx + 1.0, fy + 0.22, gz + L1 + L2 + 0.4, C_RAW_WALL, 'b');                 // plinth
+      box(A, gx - 0.62, fy + 0.22, gz, gx + 0.62, fy + 1.05, gz + L1, C_GEN, 'b');                              // crankcase
+      box(A, gx - 0.5, fy + 1.05, gz + 0.1, gx + 0.5, fy + 1.55, gz + L1 - 0.1, C_GEN, 'b');                    // cylinder block
+      for (let k = 0; k < 6; k++) { const z0 = gz + 0.2 + k * 0.47; box(A, gx - 0.32, fy + 1.55, z0, gx + 0.32, fy + 1.7, z0 + 0.4, C_GEN2, 'b');   // rocker covers
+        tube(A, [gx + 0.5, fy + 1.4, z0 + 0.2], [gx + 0.7, fy + 1.4, z0 + 0.2], 0.04, 6, 0x6e6e6a); }       // exhaust stubs
+      tube(A, [gx + 0.72, fy + 1.4, gz + 0.2], [gx + 0.72, fy + 1.4, gz + 2.65], 0.11, 10, 0x8d8a82, true);   // exhaust manifold (lagged)
+      tube(A, [gx + 0.6, fy + 1.55, gz - 0.25], [gx + 0.6, fy + 2.0, gz - 0.25], 0.26, 12, C_GEN2, true);   // turbocharger
+      tube(A, [gx + 0.6, fy + 2.0, gz - 0.25], [gx + 0.6, fy + DIM.roomH - 0.02, gz - 0.25], 0.16, 10, 0xb9b4a8, true);   // exhaust riser
+      tube(A, [gx, fy + 0.85, gz + L1], [gx, fy + 0.85, gz + L1 + 0.12], 0.72, 16, 0x474b47, true);         // flywheel housing
+      tube(A, [gx, fy + 0.85, gz + L1 + 0.12], [gx, fy + 0.85, gz + L1 + L2], 0.6, 16, C_GEN2, true);       // alternator
+      box(A, gx - 0.66, fy + 0.22, gz + L1 + 0.3, gx + 0.66, fy + 0.4, gz + L1 + L2 - 0.1, 0x3c3e3c);        // alternator feet
+      box(A, gx - 0.95, fy + 0.22, gz + 0.4, gx - 0.68, fy + 1.3, gz + 1.0, 0x6c6f70);                       // control box
+      box(A, gx - 0.97, fy + 0.95, gz + 0.5, gx - 0.95, fy + 1.2, gz + 0.9, 0x1d1f20);                       // gauge panel
+      cuboid(gx - 1.0, fy, gz - 0.45, gx + 1.0, fy + 1.7, gz + L1 + L2 + 0.4, [ci], 'metal');
+    }
+  }
+
   // ---- replica lighting fixtures: rooms (grid of fluorescents, emergency unit inside the door), stairs (bulkhead + unit)
   if (rep) {
     const colNear = (x, z) => COLS.some(([gx, gy]) => Math.hypot(gx - x, gy - z) < 1.75);
@@ -621,7 +706,7 @@ function buildLevel(L) {
     const fy = y0 + outY(x, y); box(cells[ci].A, x - 0.08, fy, y - 0.08, x + 0.08, fy + 1.1, y + 0.08, C_MARK, 'b');
     marks.push({ x, y, t, cell: ci, fy });
   }
-  return { key, title: F.title, y0, top, bottom, rep, lights, S, rooms, cells, portals, colliders, doors, marks, nStair0, liftI, wallSegs,
+  return { key, title: F.title, y0, top, bottom, rep, lights, signs, S, rooms, cells, portals, colliders, doors, marks, nStair0, liftI, wallSegs,
     unhit: openings.filter(p => !p.hit).map(p => p.kind + ':' + (p.room >= 0 ? rooms[p.room].n : '?')) };
 }
 
