@@ -3867,3 +3867,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Turn clips (turn 90 left / right, crouching): baked with the turn taken out (each frame de-rotated by how far the hips have turned; per-frame turned angle kept in clips[].ty). mocapFrame measures his yaw rate; standing and turning over ~0.5-1.4 rad/s blends them in (turnW), the frame picked by how far his root has really turned since the turn began (so the feet step with the turn), left or right by the sign; NFEET planting is held off while it plays. Foot slide while pivoting: median 1.5-8 cm/s.
 - Co-op fix: a leg-hit death chose the old fall or a clip at random, so host and joiner could see different falls. Now by the leg: left = old kneel / buckle, right = clip.
 - Checked headless: turn tests at 1.5 / 3 rad/s (screenshots, slide numbers), 3-room bot PASS.
+
+## CQC 3.64: men hold the real guns, never the old code-made ones
+- Cause: EGV's background builder (egvPrime) only worked while the browser reported over 3 ms of idle time; a busy page (and every requestIdleCallback that fired by its 500 ms timeout) reported none, so after the first template nothing more was ever built and the men kept the old code-made loadout guns (smg / shotgun / pistol models). Now each call gets at least 4 ms.
+- egvFor (spawnEnemy): with no real gun of his type built yet, the factory one is made right there (egvBuild, once per type) instead of handing him the code-made gun.
+- Checked headless: from the title the man held the real M4A1-S, all 5 factory guns built within 3 s, his own parts swapped in at ~15 s; 3-room bot PASS. ?dev exports EGV, egvWant, enemyDropType.
