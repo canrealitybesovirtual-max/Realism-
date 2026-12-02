@@ -3784,3 +3784,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC 3.49: one glove look on the other player
 - User: his pistol showed two different gloves (fitted glove on the gun hand, the soldier's own on the support hand) and hands switched look. NGRIP keeps the fitted grip spots (his wrists go where his real view's hands are) but draws his own soldier hands there for both guns and every hand (they are also his hands off the gun, so nothing switches). ?netgrip=mesh = the 3.40 fitted glove meshes.
+
+## CQC 3.50: fitted gloves back, both hands on every gun
+- User: keep the fitted gloves (they grip the gun right). NGRIP.mesh on again (?netgrip=own = 3.49's own hands). The pistol had no fitted support hand (that was the two different gloves): its support hand is now the gun hand's fitted glove mirrored (NGRIP.PS: x mirror, then 1.2 cm left, 1.2 cm down, 1.8 cm forward), wrapped round the firing hand; its wrist from the same mirrored root. Off the gun (empty hands, items) his own hands show as before.
