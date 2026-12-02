@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.13</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.14</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.13</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.14</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -3605,12 +3605,12 @@ const CONFIG = {
     // e = its energy in the game's 9 mm units (CONFIG.cover.energy wins where it lists the gun), defl deg it turns going
     // through something (pistol rounds yaw easily), tum how readily it starts to tumble (5.56 the most).
     rounds: {
-      '9mm': { m: 8.0, v: 360, d: 9.0, form: 1, e: 1, defl: 4, tum: 0.6, bc: 0.15 },
-      '380': { m: 6.2, v: 290, d: 9.0, form: 1, e: 0.7, defl: 5, tum: 0.6, bc: 0.1 },
-      '45': { m: 14.9, v: 255, d: 11.5, form: 1, e: 1.1, defl: 4, tum: 0.5, bc: 0.19 },
-      '556': { m: 4.0, v: 930, d: 5.7, form: 0.8, e: 1.9, defl: 2.5, tum: 1, bc: 0.3 },
-      '762': { m: 7.9, v: 715, d: 7.9, form: 1, e: 2.3, defl: 2, tum: 0.8, bc: 0.29 },
-      '338': { m: 16.2, v: 900, d: 8.6, form: 1.1, e: 4.5, defl: 1, tum: 0.35, bc: 0.67 },
+      '9mm': { m: 8.0, v: 360, d: 9.0, form: 1, e: 1, defl: 4, tum: 0.6, bc: 0.15, sg: 1.6 },
+      '380': { m: 6.2, v: 290, d: 9.0, form: 1, e: 0.7, defl: 5, tum: 0.6, bc: 0.1, sg: 1.4 },
+      '45': { m: 14.9, v: 255, d: 11.5, form: 1, e: 1.1, defl: 4, tum: 0.5, bc: 0.19, sg: 1.5 },
+      '556': { m: 4.0, v: 930, d: 5.7, form: 0.8, e: 1.9, defl: 2.5, tum: 1, bc: 0.3, sg: 1.6 },
+      '762': { m: 7.9, v: 715, d: 7.9, form: 1, e: 2.3, defl: 2, tum: 0.8, bc: 0.29, sg: 1.7 },
+      '338': { m: 16.2, v: 900, d: 8.6, form: 1.1, e: 4.5, defl: 1, tum: 0.35, bc: 0.67, sg: 2.1 },
       buck: { m: 3.5, v: 400, d: 8.4, form: 0.55, e: 0.45, defl: 7, tum: 0, bc: 0.05 },     // one 00 pellet: a lead ball
       frag: { m: 0.6, v: 1000, d: 6.0, form: 0.35, e: 0.8, defl: 10, tum: 0 }      // a grenade fragment
     },
@@ -10143,19 +10143,27 @@ function bayHit(info, P, N, dir) {
   const room = info.room, st = room && room.bay, L = st && st.lanes[info.bay.i];
   if (!L) { impactFx('wood', P, N, 'card'); return; }
   const u = rLX(room, P.x) - L.x, v = L.top - (P.y - room.origin.y), S = BAYT;
-  if (Math.abs(u) <= S.W / 2 && v >= 0 && v <= S.H) {
-    const sc = bayScore(L, u, v), r = Math.max(2, 0.0045 * S.PX);
-    const px = L.cv.width / 2 + u * S.PX, py = v * S.PX;
-    L.holes.push([px, py, r]); if (L.holes.length > 400) L.holes.shift();
-    bayHoleDraw(L, px, py, r); L.tex.needsUpdate = true;
-    if (st.shotAt !== loop.run.shots) {                               // the first sheet a round meets scores (it goes on through)
-      st.shotAt = loop.run.shots; L.hits++; L.pts += sc.n; L.best = Math.max(L.best, sc.n); if (sc.x) L.xs++;
-      if (sc.n > 0) { L.onFig++; L.marks.push([u, v]); if (L.marks.length > 200) L.marks.shift(); }
-      L.last = { n: sc.n, x: !!sc.x, d: L.dist, t: performance.now() };
-      bayTvDraw(L);
+  // 3.14: the hole, the dust and the score come when the round gets there (its time of flight), with its speed and energy
+  const tof = BAL.live ? BAL.tof : 0, vi = BAL.live ? BAL.vEnd : 0, J = BAL.live && BAL.m ? 0.5 * BAL.m / 1000 * vi * vi : 0;
+  const scores = st.shotAt !== loop.run.shots; if (scores) st.shotAt = loop.run.shots;   // the first sheet a round meets scores (it goes on through)
+  const Pc = P.clone(), Nc = N.clone();
+  const land = () => {
+    if (!room.bay) return;
+    if (Math.abs(u) <= S.W / 2 && v >= 0 && v <= S.H) {
+      const sc = bayScore(L, u, v), r = Math.max(2, 0.0045 * S.PX);
+      const px = L.cv.width / 2 + u * S.PX, py = v * S.PX;
+      L.holes.push([px, py, r]); if (L.holes.length > 400) L.holes.shift();
+      bayHoleDraw(L, px, py, r); L.tex.needsUpdate = true;
+      if (scores) {
+        L.hits++; L.pts += sc.n; L.best = Math.max(L.best, sc.n); if (sc.x) L.xs++;
+        if (sc.n > 0) { L.onFig++; L.marks.push([u, v]); if (L.marks.length > 200) L.marks.shift(); }
+        L.last = { n: sc.n, x: !!sc.x, d: L.dist, t: performance.now(), tof, v: vi, J };
+        bayTvDraw(L);
+      }
     }
-  }
-  impactFx('wood', P, N, 'card');
+    impactFx('wood', Pc, Nc, 'card');
+  };
+  if (tof > 0.03) setTimeout(land, tof * 1000); else land();
 }
 function bayTick(dt) {
   const shots = loop.run.shots, ds = shots - (BAY.shots ?? shots); BAY.shots = shots;
@@ -10247,7 +10255,8 @@ function bayTvDraw(L) {
   x.textAlign = 'right'; x.font = `700 22px ${mono}`; x.fillText(`${L.dist < 99.95 ? L.dist.toFixed(1) : Math.round(L.dist)} m`, W - 18, 24);
   x.textAlign = 'center'; x.fillStyle = '#d9b11c'; x.font = `600 15px ${f}`; x.fillText('LAST SHOT', 112, 72);
   const lv = last ? (last.x ? 'X' : last.n ? String(last.n) : 'MISS') : '–';
-  x.fillStyle = last && (last.x || last.n >= 10) ? '#ff3b3f' : '#f4f6f8'; x.font = `800 ${lv.length > 2 ? 52 : 96}px ${f}`; x.fillText(lv, 112, 142);
+  x.fillStyle = last && (last.x || last.n >= 10) ? '#ff3b3f' : '#f4f6f8'; x.font = `800 ${lv.length > 2 ? 52 : 96}px ${f}`; x.fillText(lv, 112, 136);
+  if (last && last.v) { x.fillStyle = '#8b9096'; x.font = `600 15px ${mono}`; x.fillText(`${last.tof.toFixed(2)} s · ${Math.round(last.v)} m/s`, 112, 204); x.fillText(`${Math.round(last.J)} J at the target`, 112, 226); }   // 3.14: time of flight, impact speed and energy
   const row = (lab, val, y) => { x.textAlign = 'left'; x.fillStyle = '#8b9096'; x.font = `600 16px ${f}`; x.fillText(lab, 236, y); x.textAlign = 'right'; x.fillStyle = '#f4f6f8'; x.font = `700 26px ${mono}`; x.fillText(val, 452, y); };
   row('POINTS', String(L.pts), 84); row('HITS', `${L.onFig}/${L.shots}`, 122); row('ACCURACY', acc === null ? '–' : acc + ' %', 160);
   row('X COUNT', String(L.xs), 198); row('GROUP (5)', grp === null ? '–' : grp + ' cm', 236);
@@ -10263,6 +10272,19 @@ function bayTvDraw(L) {
   x.restore();
   T.tex.needsUpdate = true;
 }
+// 3.14 SWEPT BRASS: RESET sweeps that booth's spent cases (its lane width, from 1.5 m past the line back to the near wall)
+// off the floor, with a broom's scrape. Cases on the counter stay; they were counted into the bin when fired.
+function bayBrassSweep(room, L) {
+  const m = roomMem(room), A = m && m.brass; if (!A || !A.length) return 0;
+  const z0 = room.layout.bay.line, half = BAYD.lane / 2 + 0.05;
+  let n = 0;
+  for (let i = A.length - 1; i >= 0; i--) { const e = A[i]; if (Math.abs(e[0] - L.x) < half && e[2] > z0 - 1.5 && e[1] < 0.3) { n += e[8]; A.splice(i, 1); } }
+  if (n) {
+    BRASS.dirty.add(room);
+    try { const t = audio.ctx.currentTime; for (let k = 0; k < 3; k++) nBurst(t + k * 0.28, 0.24, 'bandpass', 2600 + k * 300, 0.8, 0.05, 0.2, 0.3); } catch (e) { /* no audio yet */ }
+  }
+  return n;
+}
 function bayLaneReset(L, style) {
   if (style) L.style = style;
   L.holes.length = 0; L.marks.length = 0; L.hits = L.pts = L.best = L.xs = L.onFig = L.shots = 0; L.last = null;
@@ -10273,7 +10295,7 @@ function bayButton(room, L, id) {
   try { btnSfx('term', B ? B.cap.getWorldPosition(_bcW) : null); } catch (e) { /* no audio yet */ }
   if (id === 'send') { const from = Math.max(L.goal, L.dist); L.goal = BAYC.stops.find((s) => s > from + 0.05) || BAYT.max; }
   else if (id === 'ret') L.goal = BAYC.home;
-  else if (id === 'reset') bayLaneReset(L);
+  else if (id === 'reset') { bayLaneReset(L); bayBrassSweep(room, L); }   // 3.14: fresh sheet and the lane's brass swept
   else if (id === 'type') { const S = BAYT.styles; bayLaneReset(L, S[(S.indexOf(L.style) + 1) % S.length]); }
   bayPanelDraw(L); bayTvDraw(L);
 }
@@ -10336,6 +10358,7 @@ function bayEnv(room) {
     renderer.xr.enabled = xr; scene.remove(cc);
     BAY.env = pmrem.fromCubemap(rt.texture); rt.dispose();
     for (const m of Object.values(BAY.mats)) { m.envMap = BAY.env.texture; m.needsUpdate = true; }
+    bayBrassEnv();
   } catch (e) { console.warn('bay reflections skipped', e); BAY.env = 'off'; }
 }
 // The far plane and the rounds' reach follow the bay (60 m everywhere else).
@@ -10345,6 +10368,13 @@ function bayFarTick() {
   BAY.far = on;
   camera.far = on ? BAYD.far : 60; camera.updateProjectionMatrix();
   CONFIG.weapons.rayRange = on ? BAYD.far : 60;
+  bayBrassEnv();
+}
+// 3.14: spent brass reflects the bay (its own capture) while you are on the range: on the black mat it read as black holes.
+function bayBrassEnv() {
+  if (typeof WM === 'undefined' || !WM.brass) return;
+  const tex = BAY.far && BAY.env && BAY.env.texture ? BAY.env.texture : null;
+  if (WM.brass.envMap !== tex) { WM.brass.envMap = tex; WM.brass.needsUpdate = true; }
 }
 // Runs inside the time-sliced room builder: one candidate per slice, never all in one frame.
 function* generateLayout(room) {
@@ -35733,7 +35763,7 @@ function balCd(M) {
   return Y[i - 1] + (Y[i] - Y[i - 1]) * f;
 }
 const BAL = {
-  live: false, kb: 0, vk: 1, ef: 1, tp: 0, tof: 0, pc: 0, wind: false, zc: {},
+  live: false, kb: 0, vk: 1, ef: 1, tp: 0, tof: 0, pc: 0, wind: false, zc: {}, sg: 0, x: 0, lat: 0, vEnd: 0, rx: 0, rz: 0,   // 3.14: spin drift + Coriolis
   V: new THREE.Vector3(), W: new THREE.Vector3(), R: new THREE.Vector3(), t: new THREE.Vector3(), d: new THREE.Vector3()
 };
 // The drag factor without the Cd: rho pi / (8 BC 703.07) per m.
@@ -35778,6 +35808,8 @@ function balBegin(dir, type, opts) {
   const E0 = CONFIG.cover.energy[type] !== undefined ? CONFIG.cover.energy[type] : PEN_ON ? R.e : 1;   // what traceBullet0 starts with
   BAL.kb = balK(R.bc); BAL.vk = R.v * R.v / E0; BAL.tof = 0; BAL.pc = 0; BAL.live = true;
   const D = BAL.d.copy(dir);
+  { const h = Math.hypot(D.x, D.z) || 1; BAL.rx = -D.z / h; BAL.rz = D.x / h; }   // 3.14: right of the line of fire, level
+  BAL.sg = DRIFT.on ? (R.sg || 0) : 0; BAL.x = 0; BAL.lat = 0; BAL.vEnd = R.v; BAL.m = R.m;
   if (opts && opts.enemy && opts.range !== undefined && opts.range < CONFIG.weapons.rayRange) {   // he holds over for the drop to you
     const a = -balDropAt(BAL.kb, R.v, opts.range) / Math.max(opts.range, 0.5), hz = Math.hypot(D.x, D.z);
     D.y += a * hz; D.normalize();
@@ -35801,10 +35833,23 @@ function balPiece(dir, E, range) {
   } else { balAir(BAL.kb, v, s); V.multiplyScalar(BAL.ef); }
   V.y -= CONFIG.ballistics.g * BAL.tp;
   ve = V.length();
-  BAL.ef = ve * ve / (v * v); BAL.tof += BAL.tp;
+  BAL.ef = ve * ve / (v * v); BAL.tof += BAL.tp; BAL.x += s; BAL.vEnd = ve;
   BAL.t.copy(V).divideScalar(ve);
   dir.multiplyScalar(v).add(V).normalize();                       // the chord: mean of the start and end velocity
+  if (BAL.sg) {                                                    // 3.14: the round drifts right as it flies (right-hand twist) and the earth turns under it
+    const L = balDrift(BAL.sg, BAL.tof, BAL.x), dl = L - BAL.lat; BAL.lat = L;
+    dir.x += BAL.rx * dl / s; dir.z += BAL.rz * dl / s; dir.normalize();
+  }
   return s;
+}
+/* 3.14 SPIN DRIFT + CORIOLIS (?drift=off): a right-hand-twist bullet yaws a little to its right and drifts right as it
+ * slows (Litz: 1.25 (SG + 1.2) t^1.83 inches, SG = the cartridge's gyroscopic stability), and the earth turns under it
+ * (horizontal Coriolis, mid northern latitude 40 deg: Omega sin(lat) x t, to the right). Both from the round's own time
+ * of flight and distance; the sights are not corrected for them (as real ones are not). Measured (page code): .338 at
+ * 500 m 6.2 cm right (0.64 s, 679 m/s), 5.56 7.2 cm (0.76 s, 476 m/s), 7.62x39 12.1 cm, 9 mm 1.3 cm at 100 m; ~0 at 25 m. */
+const DRIFT = { on: !/[?&]drift=off\b/.test(QS), lat: 40 };
+function balDrift(sg, t, x) {
+  return 0.0254 * 1.25 * (sg + 1.2) * Math.pow(t, 1.83) + 7.292e-5 * Math.sin(DRIFT.lat * Math.PI / 180) * x * t;
 }
 // After a trace (enemyShoot / fireGun may read it): s the round took to get where it ended.
 const balTof = () => BAL.tof;
@@ -63060,7 +63105,7 @@ if (/[?&]dev\b/.test(QS)) window.__cqcDev = { TPRE, titlePreload, PCW, AOF, AOG,
   } };
 if (window.__cqcDev) Object.assign(window.__cqcDev, { SBL, sbAt, sbFlat, sbPool, sbSpill, fxFloorY, updateBloodPools, stairFloor });   // STAIR BLOOD
 if (window.__cqcDev) Object.assign(window.__cqcDev, { SAFEQ, SPB, GL });   // 2.87 checks
-if (window.__cqcDev) Object.assign(window.__cqcDev, { BAY, BAYD, bayEnv, BAYT, bayTargetAt, bayScore, BAYC, bayButton, bayDeskPress });   // 3.07 range bay
+if (window.__cqcDev) Object.assign(window.__cqcDev, { BAY, BAYD, bayEnv, BAYT, bayTargetAt, bayScore, BAYC, bayButton, bayDeskPress, bayBrassSweep, BAL, balDrift, DRIFT, BRASS, roomMem });   // 3.07 range bay
 if (window.__cqcDev) Object.assign(window.__cqcDev, { bodyPre, bodyArms, BODY, SBODY, sbodyBuild, WEAR, wearApply, rigTick, comfort, VIEW_FIT, viewFitStep, fovFor, TERM, termDraw, updateDeskGunInput });   // body position / field of view checks
 if (window.__cqcDev) Object.assign(window.__cqcDev, { G17M, G17L, g17MagKit, g17MagModel, g17MagRounds, g17RoundY, g17RoundZ, g17StockLight, SUP_TIP, supTip, wbSupSnap, wbMakeAtt, wbFreeze, createMag, updateMagVisual, seatMag, LIGHT_LENS, LIGHT_BUTTONS, LASER_SW, nearLightSwitch, updateLightMount, emittingGun, gunSwitch, EXTG });   // step 98
 if (window.__cqcDev) Object.assign(window.__cqcDev, { flashBlast, fragBlast, NADE });   // grenade effect tests
