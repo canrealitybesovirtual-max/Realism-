@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.36</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.37</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.36</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.37</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10218,6 +10218,8 @@ function bayShellMats() {
     trap: Std({ color: 0x3a3d40, roughness: 0.55, metalness: 0.8, lightMap: LM.wall, lightMapIntensity: lmK * 0.4 }),
     berm: Std({ color: 0x0c0c0d, roughness: 1, metalness: 0 })
   };
+  { const F = FLOORS.safe, cs = typeof KIT !== 'undefined' && KIT.sets && KIT.sets['concrete floor'];   // 3.37 (?bayfloor=old): the safe room's concrete (its scan set, colour, roughness, relief) under the bay's baked light
+    if (cs && !/[?&]bayfloor=old\b/.test(QS)) BAY.mats.floor = makeSurfaceMaterial(cs, { metalness: 0, metalnessMap: null, color: new THREE.Color(F.color), roughness: F.rough, normalScale: new THREE.Vector2(F.ns, F.ns), lightMap: LM.floor, lightMapIntensity: lmK * 0.6, envMapIntensity: 0.8 }); }
   if (BAY.mats.mat.normalMap) { const nm = BAY.mats.mat.normalMap = BAY.mats.mat.normalMap.clone(); nm.wrapS = nm.wrapT = THREE.RepeatWrapping; nm.repeat.set(240, 64); nm.needsUpdate = true; }   // 3.15: a 4 cm pebble (it was stretched over the whole mat)
   const gc = bayCv(256, 512, (x) => {                                // booth glass: clear with a frosted band and a fine edge frost
     x.clearRect(0, 0, 256, 512); x.fillStyle = 'rgba(240,244,246,0.16)'; x.fillRect(0, 0, 256, 512);

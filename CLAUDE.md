@@ -3737,3 +3737,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC 3.36: grenade dropped by a man killed mid-throw, slimmer boots (headset check needed)
 - A man killed (or downed / surrendering) while cocking a grenade left it floating in his hand until you left the room, then it went live: the drop (enadeSweep) only ran from a living man's turn. enemiesUpdate now runs it every frame while any throw is live.
 - Your boots (SOLDIER BODY): the trousers were slimmed (2.28) but the boots kept his padded size, so the shafts poked through the trouser legs. sbodyBoots narrows them by the trousers' own slimming x0.88 (SB_BOOT.k; toes keep most of their length, heights and soles unchanged). ?bootslim=off = old boots.
+
+## CQC 3.37: range floor is the safe room's concrete
+- The bay floor (3.20's dark polished wet-look canvas) now uses the safe room's floor finish: the 'concrete floor' scan set with FLOORS.safe colour, roughness and relief (makeSurfaceMaterial), under the bay's baked light map (x0.6). Same 2 m tile. ?bayfloor=old = the 3.20 floor.
