@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.24</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.25</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.24</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.25</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8791,6 +8791,18 @@ function roomPlan(i) {
 // Size and door positions of combat room i. Deterministic: room 7 is always the same room 7.
 // Step 8: the size range comes from the room type (a locker room is smaller than a store).
 const _paramCache = new Map();
+// 3.24 step 3 DOORPAT: where the two doors sit. diag = opposite side walls, straight = in line, corner = both by one side wall,
+// centre = both near the middle, free = anywhere (the old roll). Never the same pattern as the room before (raw rolls compared).
+const DOORPAT = { on: !/[?&]doorpat=off\b/.test(QS), types: { records: 1, mechanical: 1, hall: 1 }, w: [['diag', 0.3], ['straight', 0.18], ['corner', 0.2], ['centre', 0.14], ['free', 0.18]] };
+function doorPatRaw(i, k = 0) {
+  const R = mulberry32((roomSeed(i) ^ 0xD0025A ^ k) >>> 0); let r = R();
+  for (const [n, wt] of DOORPAT.w) { r -= wt; if (r <= 0) return n; }
+  return 'free';
+}
+function doorPatOf(i) {
+  const a = doorPatRaw(i);
+  return i > 1 && a === doorPatRaw(i - 1) ? doorPatRaw(i, 0x9E37) : a;
+}
 function normalParams(i) {
   if (_paramCache.has(i)) return _paramCache.get(i);
   const plan = roomPlan(i);
@@ -8813,11 +8825,21 @@ function normalParams(i) {
     if (Math.abs(entryX) < 0.18 * w) entryX = Math.round((entryX < 0 ? -1 : 1) * 0.18 * w * 100) / 100;
     exitX = entryX;
   }
+  let doorPat = '';
+  if (DOORPAT.on && DOORPAT.types[plan.type]) {                    // 3.24 step 3: a door pattern per room (own RNG, so every other roll stays the same)
+    doorPat = doorPatOf(i);
+    const R3 = mulberry32((roomSeed(i) ^ 0xD00125) >>> 0), sd = R3() < 0.5 ? -1 : 1, rc = (v) => Math.round(clamp(v, -lim, lim) * 100) / 100;
+    const far = () => lim * (0.6 + 0.4 * R3());                   // near a side wall
+    if (doorPat === 'diag') { entryX = rc(sd * far()); exitX = rc(-sd * far()); }
+    else if (doorPat === 'straight') { entryX = rc((R3() * 2 - 1) * lim * 0.8); exitX = entryX; }
+    else if (doorPat === 'corner') { entryX = rc(sd * far()); exitX = rc(sd * far()); }
+    else if (doorPat === 'centre') { entryX = rc((R3() * 2 - 1) * lim * 0.25); exitX = rc((R3() * 2 - 1) * lim * 0.25); }
+  }
   if (plan.type === 'office') {                                                                      // out beside the glass office
     officeSide = R69() < 0.5 ? -1 : 1;
     exitX = Math.round(clamp(officeSide * (w / 2 - 3.55), -lim, lim) * 100) / 100;
   }
-  const p = { w, d, entryX, exitX, seed: (roomSeed(i) ^ 0x5bd1e995) >>> 0, plan, officeSide };
+  const p = { w, d, entryX, exitX, seed: (roomSeed(i) ^ 0x5bd1e995) >>> 0, plan, officeSide, doorPat };
   if (ROOM_TYPES[plan.type].bay) { p.entryX = BAYD.w / 2 - CONFIG.room.w / 2 + CONFIG.door.x; p.exitX = 0; p.h = BAYD.h; }   // 3.11: the safe room's whole exit wall meets the bay (its window)   // 3.07: the range bay's doors and height
   _paramCache.set(i, p);
   return p;
@@ -10713,8 +10735,20 @@ function layoutIssues(p, L) {
 }
 function layoutCheck(opt = {}) {
   const seeds = opt.seeds || [CONFIG.stream.worldSeed], N = opt.slots || 200, t0 = performance.now();
-  const keep = { seed: CONFIG.stream.worldSeed, wings: _wings.slice(), plans: _plans.slice(), cache: new Map(_paramCache), armed: RANGE.armed, rnd: Math.random };
-  const reset = () => { _wings.length = 0; _plans.length = 0; _plans.push(null); _paramCache.clear(); RANGE.armed = false; };
+  const keep = { seed: CONFIG.stream.worldSeed, wings: _wings.slice(), plans: _plans.slice(), cache: new Map(_paramCache), armed: RANGE.armed, rnd: Math.random,
+    an: anchors.slice(), anY: anchorY.slice(), fc: _facing.slice() };
+  const reset = () => { _wings.length = 0; _plans.length = 0; _plans.push(null); _paramCache.clear(); RANGE.armed = false;
+    anchors.length = 0; anchorY.length = 0; _facing.length = 0; _facing.push(1, 1); };
+  const ovl = (a, b) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.05 && Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) > 0.05 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.05;
+  const overlaps = (seed) => {                                    // 3.25: rooms streamed at the same time (within 3 slots; a safe room in for any of them) never share space
+    const out = [], NB = [], SB = [];
+    for (let sl = 1; sl <= N; sl++) { NB[sl] = slotBox(sl, 'normal'); SB[sl] = slotBox(sl, 'safe'); }
+    for (let sl = 2; sl <= N; sl++) for (let k = Math.max(1, sl - 3); k < sl; k++) {
+      if (ovl(NB[sl], NB[k])) out.push(`${seed}-${sl} overlaps room ${k}`);
+      if (k < sl - 1 && ovl(SB[k], NB[sl])) out.push(`${seed}-${sl} overlaps a safe room at ${k}`);
+    }
+    return out;
+  };
   const pass = (seed) => {
     CONFIG.stream.worldSeed = seed; reset();
     const res = [];
@@ -10726,16 +10760,18 @@ function layoutCheck(opt = {}) {
     }
     return res;
   };
-  const rep = { rooms: 0, fails: [], warns: [], nondet: [], types: {}, rep: [0, 0, 0], ms: 0 };
+  const rep = { rooms: 0, fails: [], warns: [], nondet: [], types: {}, rep: [0, 0, 0], pat: {}, ms: 0 };
   try {
     for (const seed of seeds) {
       const A = pass(seed);
+      for (const o of overlaps(seed)) rep.fails.push(o);
       const alt = mulberry32(0xDEC0DE ^ seed); Math.random = alt;    // the same seed again with Math.random different: any change = not seeded
       let B; try { B = pass(seed); } finally { Math.random = keep.rnd; }
       for (let k = 0; k < A.length; k++) {
         const a = A[k]; if (!a) continue;
         rep.rooms++;
         if (!B[k] || B[k].h !== a.h) rep.nondet.push(`${seed}-${a.slot} ${a.type}`);
+        if (a.p.doorPat) rep.pat[a.p.doorPat] = (rep.pat[a.p.doorPat] || 0) + 1;
         { let back = 0, j = k - 1; for (; j >= 0 && back < 3; j--) { if (!A[j]) continue; back++; if (A[j].type === a.type) { rep.rep[back - 1]++; break; } } }   // 3.24: same type 1 / 2 / 3 combat rooms back
         const I = layoutIssues(a.p, a.L), T = rep.types[a.type] || (rep.types[a.type] = { n: 0, items: 0, itemsMax: 0, area: 0, areaMin: 1e9, fails: 0 });
         T.n++; T.items += I.n; T.itemsMax = Math.max(T.itemsMax, I.n); T.area += I.area; T.areaMin = Math.min(T.areaMin, I.area);
@@ -10747,6 +10783,7 @@ function layoutCheck(opt = {}) {
     Math.random = keep.rnd; CONFIG.stream.worldSeed = keep.seed;
     _wings.length = 0; _wings.push(...keep.wings); _plans.length = 0; _plans.push(...keep.plans);
     _paramCache.clear(); for (const [k, v] of keep.cache) _paramCache.set(k, v); RANGE.armed = keep.armed;
+    anchors.length = 0; anchors.push(...keep.an); anchorY.length = 0; anchorY.push(...keep.anY); _facing.length = 0; _facing.push(...keep.fc);
   }
   for (const T of Object.values(rep.types)) { T.items = +(T.items / T.n).toFixed(1); T.area = +(T.area / T.n).toFixed(1); T.areaMin = +T.areaMin.toFixed(1); }
   rep.ms = Math.round(performance.now() - t0);
@@ -15306,7 +15343,7 @@ const NET_WHY = {
 // C3a VERSION: both sides must run the same protocol (bump NET_PROTO on any change to the messages or the room generator).
 // The joiner sends it in its connection metadata and 'hi', the host in 'hi' and the lobby's 'info'; a different or missing
 // one ends the link on both sides with this message, and that code is never dialled again (NET.verBad) on this page.
-const NET_PROTO = 11;                                               // 3.06: gun build keys are strings, the versus seed is small
+const NET_PROTO = 12;                                               // 3.06: gun build keys are strings, the versus seed is small
 const NET_BUILD = (() => { try { const m = /(\d+\.\d+)/.exec((document.getElementById('verTag') || {}).textContent || ''); return m ? m[1] : '?'; } catch (e) { return '?'; } })();
 NET_WHY.version = () => `the other player runs a different version (${NET_BUILD} vs ${NET.verOther || 'an older one'}): both reload the page`;
 NET.verBad = new Set(); NET.verOther = ''; NET.hiOk = false; NET.verSaidAt = -1e9;
