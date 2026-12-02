@@ -42,7 +42,7 @@ const freePort = () => new Promise((res) => { const s = net.createServer(); s.li
     for (const [t, a] of Object.entries(all.types).sort()) console.log(`${t.padEnd(11)} ${String(a.n).padStart(5)}  ${a.items.toFixed(1).padStart(5)} / ${String(a.itemsMax).padEnd(4)}  ${a.area.toFixed(1).padStart(8)} / ${a.areaMin.toFixed(1).padEnd(14)} ${a.fails}`);
     if (all.nondet.length) { code = 1; console.log(`\nNOT DETERMINISTIC (multiplayer would build different rooms): ${all.nondet.length}\n  ` + all.nondet.slice(0, 40).join('\n  ')); }
     if (all.fails.length) { code = 1; console.log(`\nFAILING ROOMS: ${all.fails.length}\n  ` + all.fails.slice(0, 80).join('\n  ') + (all.fails.length > 80 ? `\n  ... ${all.fails.length - 80} more` : '')); }
-    if (all.warns.length) console.log(`\nwarnings (playable, generator taste rules not met): ${all.warns.length}\n  ` + all.warns.slice(0, 20).join('\n  '));
+    if (all.warns.length) console.log(`\nwarnings (playable, generator taste rules not met): ${all.warns.length}\n  ` + all.warns.slice(0, +(arg('warn-n', 20))).join('\n  '));
     if (errs.length) { code = 1; console.log('\nPAGE ERRORS:\n  ' + errs.join('\n  ')); }
     console.log(code ? '\nFAIL' : '\nPASS');
   } catch (e) { console.log('harness: ' + (e && e.message || e)); code = 2; }
