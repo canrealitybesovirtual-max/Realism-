@@ -40,6 +40,22 @@ for (const [key, file] of CL) {
     const Dp = D('hips'), Ds = D('spine'), Dc = D('chest');
     fr.push({ P, Dp, Ds, Dc, fL: D('anL'), fR: D('anR') });
   }
+  // 3.63 turn clips: taken out of the turn (the game turns his root): every frame de-rotated by how far his hips have turned
+  let turnTot = 0;
+  if (/turn/.test(key)) {
+    const yawOf = (q) => { const f = new THREE.Vector3(0, 0, -1).applyQuaternion(q); return Math.atan2(-f.x, -f.z); };
+    let px = 0, pz = 0; for (const f of fr) { px += f.P.hips.x; pz += f.P.hips.z; } px /= N; pz /= N;
+    let prev = yawOf(fr[0].Dp), acc = 0; const y0 = prev;
+    fr.forEach((f) => {
+      const y = yawOf(f.Dp); let d = y - prev; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; acc += d; prev = y;
+      const Rt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -acc);
+      for (const k in f.P) { const v = f.P[k]; const r = new THREE.Vector3(v.x - px, 0, v.z - pz).applyQuaternion(Rt); v.x = r.x + px; v.z = r.z + pz; }
+      for (const k of ['Dp', 'Ds', 'Dc', 'fL', 'fR']) f[k].premultiply(Rt);
+      f.acc = acc;
+    });
+    turnTot = acc;
+    console.log('   turn', (acc * 180 / Math.PI).toFixed(0), 'deg');
+  }
   // travel direction: the stance foot's backward slide; speed: median slide speed while the foot is on the ground
   let sx = 0, sz = 0;
   for (let i = 0; i < N; i++) { const A = fr[i], B = fr[(i + 1) % N]; for (const s of ['L', 'R']) { const o = s === 'L' ? 'R' : 'L'; if (A.P['an' + s].y < A.P['an' + o].y) { sx -= B.P['an' + s].x - A.P['an' + s].x; sz -= B.P['an' + s].z - A.P['an' + s].z; } } }
@@ -88,7 +104,7 @@ for (const [key, file] of CL) {
   }
   // canonical quaternion sign continuity
   for (const q0 of [3, 7, 11, 21, 31]) for (let j = 1; j < N; j++) { const a = (j - 1) * F + q0, b = j * F + q0; let d = 0; for (let t = 0; t < 4; t++) d += arr[a + t] * arr[b + t]; if (d < 0) for (let t = 0; t < 4; t++) arr[b + t] *= -1; }
-  out.clips[key] = { n: N, dur: clip.duration, spd: +spd.toFixed(4), dir: +dir.toFixed(4), off: all.length };
+  out.clips[key] = { n: N, dur: clip.duration, spd: +spd.toFixed(4), dir: +dir.toFixed(4), off: all.length, turn: +turnTot.toFixed(4), ty: turnTot ? fr.map((f) => +f.acc.toFixed(4)) : undefined };
   all.push(...arr);
   console.log(key.padEnd(8), file.padEnd(28), 'N', N, 'spd', spd.toFixed(2), 'dir', (dir * 180 / Math.PI).toFixed(0), 'hipY', (fr[0].P.hips.y).toFixed(2));
 }
