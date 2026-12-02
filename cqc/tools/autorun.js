@@ -280,7 +280,7 @@ function installBot(cfg) {
         AR.cur.realMs = +ms.toFixed(0);
         const gl = rend.getContext(); let bad = 0, n = 0;
         for (const p of rend.info.programs || []) { n++; try { if (!gl.getProgramParameter(p.program, gl.LINK_STATUS)) { bad++; AR.programsBad.push({ room: AR.cur.slot, name: p.name, log: gl.getProgramInfoLog(p.program) }); } } catch (e) { /* lost */ } }
-        AR.cur.programs = n; AR.cur.progBad = bad; { const RR = D.stream.current; AR.cur.rw = RR && RR.rw ? RR.rw.filter(Boolean).map((w) => w.segs.length).join('/') : '-'; } AR.cur.lowmem = D.LOWMEM && D.LOWMEM.on ? D.LOWMEM.n : null;
+        AR.cur.programs = n; AR.cur.progBad = bad; AR.cur.mem = rend.info.memory ? rend.info.memory.geometries + 'g/' + rend.info.memory.textures + 't' : '-'; AR.cur.heap = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) + 'MB' : '-'; { const RR = D.stream.current; AR.cur.rw = RR && RR.rw ? RR.rw.filter(Boolean).map((w) => w.segs.length).join('/') : '-'; } AR.cur.lowmem = D.LOWMEM && D.LOWMEM.on ? D.LOWMEM.n : null;
       }
     } else if (AR.cur) { AR.cur.ticks++; AR.cur.tickMs += ms; AR.cur.tickMax = Math.max(AR.cur.tickMax, ms); }
     AR.ticks++;
@@ -345,7 +345,7 @@ if (require.main === module) (async () => {
     const avg = r.ticks ? (r.tickMs / r.ticks).toFixed(1) : '-';
     console.log(`slot ${String(r.slot).padStart(2)} ${String(r.kind).padEnd(6)} ${String(r.type).padEnd(10)} ${String(r.number || '').padEnd(10)} men ${r.men} ` +
       `${r.kind === 'safe' || r.kind === 'stair' ? 'pass' : (r.cleared ? 'CLEARED in ' + r.fightS.toFixed(1) + ' s' : 'NOT CLEARED')} fired ${r.fired ?? '-'} kills ${r.killed ?? '-'} [${r.ends || ''}] racks ${r.racks || 0} reloads ${r.reloads || 0} fallbacks ${r.fallbacks} ` +
-      `tick avg ${avg} ms max ${r.tickMax.toFixed(0)} ms real frame ${r.realMs == null ? '-' : r.realMs + ' ms'} programs ${r.programs} bad ${r.progBad}${r.lowmem == null ? '' : ' shrunk ' + r.lowmem} rw ${r.rw || '-'}`);
+      `tick avg ${avg} ms max ${r.tickMax.toFixed(0)} ms real frame ${r.realMs == null ? '-' : r.realMs + ' ms'} programs ${r.programs} bad ${r.progBad} mem ${r.mem || '-'} heap ${r.heap || '-'}${r.lowmem == null ? '' : ' shrunk ' + r.lowmem} rw ${r.rw || '-'}`);
   }
   if (R.hitch) console.log('hitch causes: ' + JSON.stringify(R.hitch.causes));
   if (R.hlist) for (const h of R.hlist) console.log('  hitch ' + h.ms + ' ms: ' + h.why);

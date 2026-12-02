@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.54</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.55</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.54</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.55</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10067,7 +10067,8 @@ function rwinSafe(room, own) {
   const sill = RWIN.sill || (RWIN.sill = new THREE.MeshStandardMaterial({ color: 0x2c2d30, roughness: 0.28, metalness: 0.05 }));
   const glass = RWIN.glass || (RWIN.glass = new THREE.MeshStandardMaterial({ color: 0xcfe0e4, transparent: true, opacity: 0.22, roughness: 0.04, metalness: 0, envMapIntensity: 2.2, depthWrite: false, side: THREE.DoubleSide }));
   const edge = RWIN.edge || (RWIN.edge = new THREE.MeshStandardMaterial({ color: 0x5f8f86, roughness: 0.1, metalness: 0, transparent: true, opacity: 0.6 }));
-  const box = (sx, sy, sz, mat, x, y, z) => { const m = new THREE.Mesh(own(new THREE.BoxGeometry(sx, sy, sz)), mat); m.position.set(x, y, z); m.castShadow = false; m.receiveShadow = true; kit.add(m); return m; };
+  const blkG = [];                                                   // the black frame parts: one merged mesh (14 draws -> 1; the kit only shows / hides as a whole)
+  const box = (sx, sy, sz, mat, x, y, z) => { if (mat === blk) { blkG.push(new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z)); return null; } const m = new THREE.Mesh(own(new THREE.BoxGeometry(sx, sy, sz)), mat); m.position.set(x, y, z); m.castShadow = false; m.receiveShadow = true; kit.add(m); return m; };
   const zs = -d / 2, zb = -d / 2 - T, zm = (zs + zb) / 2, dep = T + 0.02, fw = 0.055, ft = 0.014;
   box(W, 0.02, dep, blk, cx, y0 + 0.01, zm); box(W, 0.02, dep, blk, cx, y1 - 0.01, zm);                  // liners round the gap
   box(0.02, H, dep, blk, x0 + 0.01, cy, zm); box(0.02, H, dep, blk, x1 - 0.01, cy, zm);
@@ -10079,6 +10080,7 @@ function rwinSafe(room, own) {
   for (const z of [zm + 0.045, zm - 0.045]) { box(W - 0.04, H - 0.04, 0.012, glass, cx, cy, z); }         // double laminated glass
   for (const z of [zm + 0.045, zm - 0.045]) { box(W - 0.04, 0.006, 0.013, edge, cx, y0 + 0.023, z); box(W - 0.04, 0.006, 0.013, edge, cx, y1 - 0.023, z); }   // green glass edges
   for (const k of [1, 2]) box(0.012, H - 0.04, 0.09, blk, x0 + W * k / 3, cy, zm);                       // two mullions: three panes
+  if (blkG.length) { const mg = own(mergeGeometries(blkG, false)); for (const q of blkG) q.dispose(); const m = new THREE.Mesh(mg, blk); m.castShadow = false; m.receiveShadow = true; kit.add(m); }
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 64; const x = cv.getContext('2d');
   x.clearRect(0, 0, 512, 64); x.fillStyle = 'rgba(240,242,244,0.85)'; x.font = '600 22px Archivo, Arial, sans-serif'; x.textBaseline = 'middle';
   x.fillText('RANGE VIEWING  ·  BULLET RESISTANT GLASS  ·  UL 752 L3', 10, 32);
@@ -10152,21 +10154,21 @@ function bayTex(c, srgb, rep) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = Math.max(4, typeof maxAniso === 'number' ? maxAniso : 4);
   if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
-function bayNoise(R, n) { const a = new Float32Array(n * n); for (let i = 0; i < a.length; i++) a[i] = R(); return a; }
 function bayShellMats() {
   if (BAY.mats) return BAY.mats;
   const R = mulberry32(0xB4A0 ^ 0x5151), LM = bayLightMaps(), lmK = LM.k;
   // Epoxy floor (2 m tile): grey resin, fine quartz flecks, faint trowel cloud; roughness map: satin with wear.
-  const S = 512, fH = new Float32Array(S * S);
+  const S = 512, FS = FLOORS.safe, cs = typeof KIT !== 'undefined' && KIT.sets && KIT.sets['concrete floor'], scanFloor = !!(cs && !/[?&]bayfloor=old\b/.test(QS));
+  if (scanFloor) for (let i = 0; i < 14320; i++) R();   // the canvas floor is not used (3.37): skip painting it, but draw its random numbers so the walls and ceiling come out the same
   // 3.20: polished sealed concrete with a wet look: darker, mottled, sparse fine aggregate, glossy (the strips reflect in it).
-  const floorC = bayCv(S, S, (x) => {
+  const floorC = scanFloor ? null : bayCv(S, S, (x) => {
     x.fillStyle = '#4a4d4f'; x.fillRect(0, 0, S, S);
     for (let i = 0; i < 60; i++) { const cx = R() * S, cy = R() * S, rr = 40 + R() * 150, v = R() < 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.07)';
       for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { const g = x.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, rr); g.addColorStop(0, v); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, S, S); } }   // wrapped: no tile seams
     for (let i = 0; i < 2600; i++) { const s = R(); x.fillStyle = s < 0.6 ? 'rgba(28,29,30,0.45)' : 'rgba(125,127,126,0.35)'; const r = 0.6 + R() * 1.6; x.beginPath(); x.arc(R() * S, R() * S, r, 0, 7); x.fill(); }   // aggregate ground flat
     for (let i = 0; i < 1600; i++) { x.fillStyle = 'rgba(12,12,13,0.5)'; x.fillRect(R() * S, R() * S, 1, 1); }                                                    // pores
   });
-  const floorR = bayCv(S, S, (x) => {
+  const floorR = scanFloor ? null : bayCv(S, S, (x) => {
     x.fillStyle = 'rgb(34,34,34)'; x.fillRect(0, 0, S, S);           // ~0.13: polished and sealed, reads wet
     for (let i = 0; i < 70; i++) { const cx = R() * S, cy = R() * S, rr = 30 + R() * 120, c = 70 + R() * 40;
       for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { const g = x.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, rr); g.addColorStop(0, `rgba(${c},${c},${c},0.5)`); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, S, S); } }   // drier, duller patches (wrapped)
@@ -10201,10 +10203,10 @@ function bayShellMats() {
   const wallN = shdNormalFrom(hW, WW, WH, 2.2, false);
   const wallR = bayCv(WW, WH, (x) => { x.fillStyle = 'rgb(214,214,214)'; x.fillRect(0, 0, WW, WH); x.fillStyle = 'rgb(122,122,122)'; x.fillRect(0, wy(1.22), WW, WH); x.fillStyle = 'rgb(70,70,70)'; x.fillRect(0, wy(1.25), WW, wy(1.2) - wy(1.25)); });
   const ceilC = bayCv(256, 256, (x) => { x.fillStyle = '#161719'; x.fillRect(0, 0, 256, 256); for (let i = 0; i < 3000; i++) { x.fillStyle = `rgba(${R() < 0.5 ? '0,0,0' : '255,255,255'},0.05)`; x.fillRect(R() * 256, R() * 256, 1 + R() * 2, 1 + R() * 2); } });
-  const fT = bayTex(floorC, true, true), fR = bayTex(floorR, false, true), wT = bayTex(wallC, true, true), wN = bayTex(wallN, false, true), wR = bayTex(wallR, false, true), cT = bayTex(ceilC, true, true);
+  const fT = floorC && bayTex(floorC, true, true), fR = floorR && bayTex(floorR, false, true), wT = bayTex(wallC, true, true), wN = bayTex(wallN, false, true), wR = bayTex(wallR, false, true), cT = bayTex(ceilC, true, true);
   const Std = (o) => new THREE.MeshStandardMaterial(o);
   BAY.mats = {
-    floor: Std({ map: fT, roughnessMap: fR, roughness: 1, metalness: 0, lightMap: LM.floor, lightMapIntensity: lmK * 0.85, envMapIntensity: 1.25 }),   // 3.20: roughness from the map (polished ~0.13, patches ~0.35)
+    floor: scanFloor ? null : Std({ map: fT, roughnessMap: fR, roughness: 1, metalness: 0, lightMap: LM.floor, lightMapIntensity: lmK * 0.85, envMapIntensity: 1.25 }),   // 3.20: roughness from the map (polished ~0.13, patches ~0.35)
     wall: Std({ map: wT, normalMap: wN, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: wR, roughness: 1, metalness: 0, lightMap: LM.wall, lightMapIntensity: lmK * 0.62, envMapIntensity: 0.5 }),
     ceil: Std({ map: cT, roughness: 0.92, metalness: 0, lightMap: LM.ceil, lightMapIntensity: lmK }),
     line: Std({ color: 0xd9b11c, roughness: 0.45, metalness: 0, lightMap: LM.floor, lightMapIntensity: lmK, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }),
@@ -10218,8 +10220,8 @@ function bayShellMats() {
     trap: Std({ color: 0x3a3d40, roughness: 0.55, metalness: 0.8, lightMap: LM.wall, lightMapIntensity: lmK * 0.4 }),
     berm: Std({ color: 0x0c0c0d, roughness: 1, metalness: 0 })
   };
-  { const F = FLOORS.safe, cs = typeof KIT !== 'undefined' && KIT.sets && KIT.sets['concrete floor'];   // 3.37 (?bayfloor=old): the safe room's concrete (its scan set, colour, roughness, relief) under the bay's baked light
-    if (cs && !/[?&]bayfloor=old\b/.test(QS)) BAY.mats.floor = makeSurfaceMaterial(cs, { metalness: 0, metalnessMap: null, color: new THREE.Color(F.color), roughness: F.rough, normalScale: new THREE.Vector2(F.ns, F.ns), lightMap: LM.floor, lightMapIntensity: lmK * 0.6, envMapIntensity: 0.8 }); }
+  // 3.37 (?bayfloor=old): the safe room's concrete (its scan set, colour, roughness, relief) under the bay's baked light
+  if (scanFloor) BAY.mats.floor = makeSurfaceMaterial(cs, { metalness: 0, metalnessMap: null, color: new THREE.Color(FS.color), roughness: FS.rough, normalScale: new THREE.Vector2(FS.ns, FS.ns), lightMap: LM.floor, lightMapIntensity: lmK * 0.6, envMapIntensity: 0.8 });
   if (BAY.mats.mat.normalMap) { const nm = BAY.mats.mat.normalMap = BAY.mats.mat.normalMap.clone(); nm.wrapS = nm.wrapT = THREE.RepeatWrapping; nm.repeat.set(240, 64); nm.needsUpdate = true; }   // 3.15: a 4 cm pebble (it was stretched over the whole mat)
   const gc = bayCv(256, 512, (x) => {                                // booth glass: clear with a frosted band and a fine edge frost
     x.clearRect(0, 0, 256, 512); x.fillStyle = 'rgba(240,244,246,0.16)'; x.fillRect(0, 0, 256, 512);
@@ -10815,15 +10817,19 @@ function bayTips(room) {
   const C = CONFIG.vrInput;
   for (const vh of vrHands) {
     const T = vrTips(vh), m = T ? tipMask(vh, T, null) : 0;
-    for (const L of room.bay.lanes) if (L.panels) for (const P of L.panels) for (const b of P.btns) {
+    const zP = room.layout.bay.line + 0.42, xi = m ? rLX(room, T.i.x) : 0, xt = m ? rLX(room, T.t.x) : 0, zi = m ? rLZ(room, T.i.z) : 0, zt = m ? rLZ(room, T.t.z) : 0;
+    for (const L of room.bay.lanes) if (L.panels) {
+      const far = !m || ((Math.abs(xi - L.x) > BAYD.lane / 2 + 0.3 || Math.abs(zi - zP) > 0.3) && (Math.abs(xt - L.x) > BAYD.lane / 2 + 0.3 || Math.abs(zt - zP) > 0.3));   // PERF: both tips well clear of this lane's panels (> 0.25 m from every cap)
+      for (const P of L.panels) for (const b of P.btns) {
       const s0 = b.tip && b.tip.get(vh);
-      if (!m) { if (s0) s0[0].armed = s0[1].armed = false; continue; }   // 3.15: no stale arming (a press only after a fresh approach)
+      if (far) { if (s0) s0[0].armed = s0[1].armed = false; continue; }   // 3.15: no stale arming (a press only after a fresh approach)
       b.cap.getWorldPosition(_bcW); if (_bcW.distanceToSquared(T.i) > 0.04 && _bcW.distanceToSquared(T.t) > 0.04) { if (s0) s0[0].armed = s0[1].armed = false; continue; }
       const st = b.tip || (b.tip = new Map()); let s = st.get(vh); if (!s) st.set(vh, s = tipStates());
       for (let k = 0; k < 2; k++) {
         if (!(m & (1 << k))) { s[k].armed = false; continue; }
         b.cap.worldToLocal(_bcV.copy(k ? T.t : T.i));             // cap local: its axis is z (out of the panel)
         if (tipCross(s[k], _bcV.z - 0.006 - C.pad, Math.hypot(_bcV.x, _bcV.y) < BAYC.r + 0.006, 0.0, 0.01)) { bayButton(room, L, b.id, P); try { pulseSoft(vh, 0.2, 18); } catch (e) { /* no pad */ } }
+      }
       }
     }
   }
@@ -12348,7 +12354,14 @@ function unloadRoom(room) {
     if (room.wearBody) { world.removeRigidBody(room.wearBody); room.wearBody = null; }   // step 80: the personal locker
   }
   scene.remove(room.group, room.doorGroup);
-  if (room.sbox) { room.sbox.mesh.dispose(); room.sbox.tape.dispose(); room.sbox = null; }   // SHELF: instance buffers (the box geometry is shared)
+  if (room.sbox) {                                               // SHELF: instance buffers (the box geometry is shared)
+    const sg = room.sbox.mesh.geometry; room.sbox.mesh.dispose(); room.sbox.tape.dispose();
+    if (sg && sg !== SHELF.geo) {                                // CARDBOARD ATLAS: the room's own geometry (shared vertex data + its aCard): only aCard and its VAOs freed
+      for (const k of Object.keys(sg.attributes)) if (k !== 'aCard') sg.deleteAttribute(k);
+      sg.setIndex(null); DISPOSE_Q.push(sg);
+    }
+    room.sbox = null;
+  }
   // Step 25.3: the room is already out of the scene; free its GPU buffers a few per frame (disposeDrain).
   for (const geo of room.ownGeo) DISPOSE_Q.push(geo);       // kit geometry is shared and is NOT disposed
   for (const m of room.ownMat) DISPOSE_Q.push(m);
@@ -15992,6 +16005,7 @@ function netStart() {
   if (NET.dial) NET.dial.fin('ok');
   NET.call = null; setTimeout(netVoiceStart, 800);                 // voice chat (the joiner calls; the host answers)
   NET.st = 'on'; NET.buf.length = 0; NET.off = null; NET.pbT = null; NET.lastRx = performance.now();
+  if (re && VS.on && VS.placed && !VS.goAt && NET.role === 'join') setTimeout(() => { if (NET.st === 'on' && VS.on && !VS.goAt) netSendRel({ t: 'vsready' }); }, 1500);   // sweep: a 'vsready' lost in the drop: the host would wait for good
   if (!netHostAI()) { for (const e of [...ENEMY.list]) if (!e.net && !e.puppet) removeEnemy(e); for (const r of stream.rooms.values()) if (r.enemies) r.enemies.length = 0; }   // the joiner / versus: no AI of his own (the host's copies stay: a rejoin keeps the bodies)
   if (NET.mode === 'vs' && NET.role === 'host' && !VS.on) { for (const e of [...ENEMY.list]) if (!e.net) removeEnemy(e); for (const r of stream.rooms.values()) if (r.enemies) r.enemies.length = 0; }
   netSay(re ? 'Multiplayer: reconnected' : `Multiplayer: connected (${NET.mode === 'vs' ? 'versus' : 'together'})`, 3);
@@ -16018,6 +16032,7 @@ function netLeave(quiet = false) {
   if (NET.av) { try { removeEnemy(NET.av); } catch (e) { /* gone */ } NET.av = null; }
   for (const e of NET.pup.values()) { try { if (ENEMY.list.includes(e)) removeEnemy(e); } catch (er) { /* gone */ } }
   NET.pup.clear(); NET.tgt = null; NET.remOk = false; NET.warp = null; VS.on = false; VS.lock = false; stream.revSafe = null;
+  NET.pend.length = 0; if (NET.rest) NET.rest.length = 0; if (NET.nbGone) NET.nbGone.clear();   // sweep: nothing from the old session lands in the next one
   NET.remF = null; NET.hiGot = false; MPW.lays.clear(); MPW.rebuild.clear(); MPW.stale.clear(); if (MPW.facOwn != null) { FAC.on = MPW.facOwn; MPW.facOwn = null; }   // MPSYNC
   NET.hiOk = false; hsyLeave();                                    // C3a: your own rules, night, stealth and mods back
   if (NET_SPOT) NET_SPOT.intensity = 0;
@@ -16462,7 +16477,7 @@ function netVoiceStart() {
   if (!NET.voice || NET.role !== 'join' || !NET.peer || NET.call) return;
   if (MIC.mode !== 'off' && MIC.st === 'idle') netVoiceMic(false);   // may prompt (no press here); the call does not wait for it
   const st = voxStream(); if (!st || !NET.peer) return;
-  try { const c = NET.peer.call('cqc-loop-' + NET.code, st); if (!c) return; NET.call = c; NET.vRetryAt = performance.now(); c.on('stream', netVoicePlay); c.on('close', () => { if (NET.call === c) NET.call = null; }); c.on('error', () => { if (NET.call === c) NET.call = null; }); if (MIC.track) setTimeout(netVoiceReplace, 0); } catch (e) { /* no voice */ }
+  try { const c = NET.peer.call(((NET.cfg && NET.cfg.prefix) || 'cqc-loop-') + NET.code, st); if (!c) return; NET.call = c; NET.vRetryAt = performance.now(); c.on('stream', netVoicePlay); c.on('close', () => { if (NET.call === c) NET.call = null; }); c.on('error', () => { if (NET.call === c) NET.call = null; }); if (MIC.track) setTimeout(netVoiceReplace, 0); } catch (e) { /* no voice */ }
 }
 function netVoiceAnswer(c) {
   if (!NET.voice) { try { c.close(); } catch (e) { /* closed */ } return; }
@@ -16489,7 +16504,7 @@ NET.rxIv = 33; NET.jws = new Float32Array(90);
 // look points sent relative to the room's floor (each side re-bases its world y on its own: men and the other player
 // looked at the ceiling / the floor), hands only while tracked, near the head and plausible (controllers put down on a
 // table or the floor bent the arms backward). ?mppose=off = the old fields and checks.
-const MPP = { on: !/[?&]mppose=off\b/.test(QS), u: new THREE.Vector3(), reach: 0.8, behind: 0.28, under: 1.15, still: 0.02, stillT: 1.2, headMove: 0.3, sendFar: 1.05 };
+const MPP = { on: !/[?&]mppose=off\b/.test(QS), face: !/[?&]netface=off\b/.test(QS), u: new THREE.Vector3(), reach: 0.8, behind: 0.28, under: 1.15, still: 0.02, stillT: 1.2, headMove: 0.3, sendFar: 1.05 };
 function netTx(dt) {
   if (!netLive() || !NET.fast || !NET.fast.open) return;
   const r = stream.current; if (!r) return;
@@ -16677,7 +16692,7 @@ function ngRate(t, now) {
 }
 // 3.06: clocks, counters and seeds at the top level (c: the sender's ms since its page loaded, past 1e7 after 2.8 h: every
 // pose was dropped; n, r, seq) may be large; any other number stays under 1e7.
-const NG_BIG = { c: 1, n: 1, r: 1, seq: 1, at: 1 };
+const NG_BIG = { c: 1, n: 1, r: 1, seq: 1, at: 1, ls: 1, ir: 1 };   // sweep: ls / ir are light / laser bitmasks (bits 29 / 30 for the gun's own light and laser: every pose dropped while one was on)
 function ngFinite(v, d, key) {                                    // every number finite and sane (a NaN or 1e300 reaches Rapier and the maths)
   if (typeof v === 'number') return Number.isFinite(v) && Math.abs(v) < (d === 1 && NG_BIG[key] ? 1e13 : 1e7);
   if (!v || typeof v !== 'object' || d > 4) return true;
@@ -16724,7 +16739,7 @@ function ngHitOk(m, now) {
         const t = v.dot(S.d); if (t < -0.5) continue;
         best = Math.min(best, v.addScaledVector(S.d, -t).length());
       }
-      if (best > 1.6) continue;
+      if (best > 1.6 + Math.min(2.4, 2.8 * ((NET.delay || 0) + ((NET.link && NET.link.rtt) || 0)) / 1000)) continue;   // sweep: you moved while his trace and the hit travelled (laggy links dropped real hits)
     }
     S.n--; m.k = Math.min(m.k, S.k * 1.05); return true;
   }
@@ -17854,7 +17869,7 @@ function netSample0(rt) {                                        // the old line
   if (a.gq && b.gq && a.gh === b.gh) { _nsQa.set(a.gq[0], a.gq[1], a.gq[2], a.gq[3]); _nsQb.set(b.gq[0], b.gq[1], b.gq[2], b.gq[3]); _nsQa.slerp(_nsQb, k); gq = [_nsQa.x, _nsQa.y, _nsQa.z, _nsQa.w]; }
   const same = a.gh === b.gh && a.gt === b.gt;
   return { s: a.s, k: a.k, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, yw: ang(a.yw, b.yw), p: a.p + (b.p - a.p) * k, e: a.e + (b.e - a.e) * k, g: a.g, d: a.d, r: b.r, a: b.a,
-    hL: l3(a.hL, b.hL), hR: l3(a.hR, b.hR), gq, gp: same ? l3(a.gp, b.gp) : b.gp, gh: b.gh, gt: b.gt, gb: b.gb, ls: b.ls, ir: b.ir, hi: b.hi, hd: b.hd, by: a.by != null && b.by != null ? ang(a.by, b.by) : b.by };
+    hL: l3(a.hL, b.hL), hR: l3(a.hR, b.hR), gq, gp: same ? l3(a.gp, b.gp) : b.gp, gh: b.gh, gt: b.gt, gb: b.gb, ls: b.ls, ir: b.ir, hi: b.hi, hd: b.hd, by: a.by != null && b.by != null ? ang(a.by, b.by) : b.by, sp: b.sp, mo: b.mo, se: b.se, wu: b.wu };   // sweep: the newer fields too (?netsmooth=off lost them)
 }
 const _nsQa = new THREE.Quaternion(), _nsQb = new THREE.Quaternion();
 // Multiplayer: heavy loose props (crates, chairs, drums, boxes you cannot walk through) are frozen at their room spot while
@@ -17989,7 +18004,7 @@ function netAvApply(s, dt) {
   } else e.netH = null;                                            // a computer / pad player: the normal gun pose from his head
   { const L = NET.buf[NET.buf.length - 1];                         // NARM: his hand data is stale (packets stopped): his arms fall back to relaxed / the head-based pose
     e.netFresh = !L || NET.pbT == null || NET.pbT - L.c < NARM.stale; if (!e.netFresh) e.netH = null; }
-  if (MPP.on && e.netH && !/[?&]netface=off\b/.test(QS)) netAvFaceHands(e, s, dt);   // 2.20: his body turns to where his hands are (aiming off his hips twisted him)
+  if (MPP.on && e.netH && MPP.face) netAvFaceHands(e, s, dt);   // 2.20: his body turns to where his hands are (aiming off his hips twisted him)
   if (MPP.on && e.netH) netAvHandsOk(e, s, r, e.netH);            // MPPOSE: a hand that cannot be his (put down, behind him, out of reach) drops to the relaxed / gun pose
   e.netHi = s.hi || ''; e.netHd = s.hd || null; e.netGunOn = !!s.g;                        // NARM: what each hand holds besides a gun ('' = nothing)
   e.reloadT = s.r ? 0.5 : 0;                                      // the reload pose (support hand at the magwell, gun canted)
@@ -18509,7 +18524,9 @@ function netTakeTx(p) {
   p.netShared = false;
   if (netLive()) netSendRel({ t: 'take', id: p.netId });
 }
+function netPendDrop(id) { for (let i = NET.pend.length - 1; i >= 0; i--) { const q = NET.pend[i].m; if (q && q.id === id && (q.t === 'drop' || q.t === 'c4p')) NET.pend.splice(i, 1); } }   // sweep: taken back before his room was built here: no ghost copy later
 function netTakeRx(m) {
+  netPendDrop(m.id);
   const p = NET.items.get(m.id);
   if (!p || p.removing) { NET.items.delete(m.id); return; }
   if (p.holders.length || (p.item && p.item.slot)) {                // both took it at once: the host keeps it
@@ -18741,12 +18758,15 @@ function netNadeBoomTx(p, P) {
   const it = p.item, id = p.netId;
   if (!id) return;
   NET.items.delete(id); p.netId = null;
+  if (it.netWait && p.netShared) { (NET.nbGone || (NET.nbGone = new Map())).set(id, performance.now()); }   // sweep: his late 'nb' must not blow it a second time
   if (!netLive() || (it.netWait && p.netShared)) return;          // a copy going off on its own fuse (his 'nb' never came): nothing to send
   p.netShared = false;
   const r = roomContaining(P.x, P.z, 0.3, P.y) || p.spawnRoom || stream.current; if (!r) return;
   netSendRel({ t: 'nb', id, ty: it.type, s: r.slot, rk: mpwK(r), o: [+rLX(r, P.x).toFixed(4), +(P.y - r.origin.y).toFixed(4), +rLZ(r, P.z).toFixed(4)] });
 }
 function netNadeBoomRx(m) {
+  if (NET.nbGone && NET.nbGone.has(m.id)) { NET.nbGone.delete(m.id); return; }   // sweep: its copy went off here on its own fuse already
+  if (NET.nbGone && NET.nbGone.size > 64) { const t = performance.now(); for (const [k, v] of NET.nbGone) if (t - v > 120000) NET.nbGone.delete(k); }
   const r = stream.rooms.get(m.s), p = NET.items.get(m.id);
   NET.items.delete(m.id);
   if (!r || !r.active || !mpwKindOk(r, m.rk)) { if (p && !p.removing) removeProp(p); return; }   // MPSYNC: the other kind of room here: no blast in the wrong frame
@@ -19993,7 +20013,7 @@ const _inv = new THREE.Matrix4(), _lp = new THREE.Vector3();
 // TOUCH (?touchgrab=off): a VR grab takes what the hand is actually touching: each candidate (its box within reach) is
 // scored by the distance from the palm to its drawn surface (a sparse cloud of its visible vertices, item frame, cached),
 // so a gun's big box no longer wins over the magazine in the hand's palm.
-var TOUCH = { on: !/[?&]touchgrab=off\b/.test(location.search), touch: 0.035, mag: 0.022, n: 1600, v: null, m: null };
+var TOUCH = { on: !/[?&]touchgrab=off\b/.test(QS), touch: 0.035, mag: 0.022, n: 1600, v: null, m: null };
 function touchCloud(p) {
   let n = 0; p.root.traverse((o) => { if (o.isMesh && o.visible) n++; });
   if (p._tc && p._tcN === n) return p._tc;
@@ -20056,7 +20076,7 @@ function nearestProp(point, reach) {
   }
   return best;
 }
-var GRABPICK = !/[?&]grabpick=off\b/.test(location.search);
+var GRABPICK = !/[?&]grabpick=off\b/.test(QS);
 
 // snap = true pulls the prop's centre to the hand (desktop). VR keeps it exactly where you grabbed it.
 function grab(hand, prop, snap = false) {
@@ -20910,7 +20930,8 @@ function mflProfile(g, d) {
   g.mfl = P;
   return P;
 }
-const MFL_MAT = () => [WM.flash, WM.flashDim || WM.flash, WM.flashFaint || WM.flash];
+const _mflM = [null, null, null];                                 // sweep 3: one array, refilled (was a new one per shot)
+const MFL_MAT = () => { _mflM[0] = WM.flash; _mflM[1] = WM.flashDim || WM.flash; _mflM[2] = WM.flashFaint || WM.flash; return _mflM; };
 function flashBurst(g, d) {
   if (MFL.on && g.parts.flashProng) { mflBurst(g, d); return; }
   const f = g.parts.flash, s = g.parts.flashStar, p = g.parts.flashPlume, fs = d.flashShape;
@@ -23377,7 +23398,10 @@ function blastLight(P, rgb, I, T, dist) {
 }
 function fireball(P, kind, size, dur) {
   const F = NADE.fire.find((f) => f.t >= f.dur) || NADE.fire[0];
-  F.s.material = kind === 'flash' ? NADE.flashMat : NADE.fireMat;
+  const fl = kind === 'flash', base = fl ? NADE.flashMat : NADE.fireMat;   // sweep: each fire slot its own copy (same program): two fires at once (C4 makes one each side) wrote each other's opacity / turn
+  let m = fl ? F.flm : F.fm;
+  if (!m && base) { m = base.clone(); (NADE.fireClones || (NADE.fireClones = [])).push(m); if (fl) F.flm = m; else F.fm = m; }
+  F.s.material = m || base;
   F.s.position.copy(P); F.t = 0; F.dur = dur; F.size = size; F.s.visible = true;
   F.s.material.rotation = Math.random() * Math.PI * 2;
 }
@@ -24593,6 +24617,7 @@ function c4Blast(P, N, door, room) {
   } finally { P10.muteImpact = false; }
   const hurt = nadeGoreScan(door ? Pb : Pf), G = NN.gore;
   NADE.blastT = now;
+  for (const e of ENEMY.list) e.c4x = undefined;                   // sweep 3: a body dead before this blast kept the exposure of an earlier one
   for (const e of ENEMY.list) {
     if ((e.dead && !e.downed) || !e.room || !e.room.active || e.net || e.puppet || !e.B) continue;   // each side hurts what it owns
     if (e.downed && e.downAt >= now) continue;
@@ -24625,7 +24650,13 @@ function c4Blast(P, N, door, room) {
     }
   }
   for (const e of ENEMY.list) if (e.rag) {                         // bodies, loose things and other doors: shoved
-    const x = e.c4x || 0.45, Hm = hurt && hurt.get(e), kx = Hm && Hm.severe ? G.throw : 1;
+    let x = e.c4x;
+    if (x === undefined && e.rag.length) {                         // sweep 3: a body dead before this blast: its own exposure now (was a stale value or 0.45)
+      const t0 = e.rag[0].body.translation(); C4.c.set(t0.x, t0.y, t0.z);
+      x = C4.c.distanceTo(P) < 8.5 ? c4Expose(C4.c, P, Pf, Pb, N, door, hole) : 0.45;
+    }
+    x = x || 0.45;
+    const Hm = hurt && hurt.get(e), kx = Hm && Hm.severe ? G.throw : 1;
     for (const q of e.rag) {
       const t = q.body.translation(); C4.c.set(t.x, t.y, t.z);
       const I = c4I(C4.c.distanceTo(P)) * x; if (I <= 0) continue;
@@ -24834,7 +24865,7 @@ function c4NetBoom(p) { const it = p.item; if (netLive() && it.c4mine && it.c4ne
 function c4NetRx(m) {
   if (!C4.on) return;
   const r = stream.rooms.get(m.s), old = C4.net.get(m.id);
-  if (m.t === 'c4u') { if (old) { C4.net.delete(m.id); if (old.inWorld && !old.removing) removeProp(old); } return; }
+  if (m.t === 'c4u') { netPendDrop(m.id); if (old) { C4.net.delete(m.id); if (old.inWorld && !old.removing) removeProp(old); } return; }
   if (!r || !r.active) { if (NET.pend.length < 40) NET.pend.push({ m, at: performance.now(), f: c4NetRx }); return; }   // 2.64: his room is not built here yet: placed / fired when it is (the door stayed shut on one side)
   if (!mpwKindOk(r, m.rk)) return;
   const door = m.a === 'd' ? r.door : null, anchor = door ? door.group : r.group; if (!anchor) return;
@@ -26384,6 +26415,7 @@ function itemGrab(hand, p) {
     }
     stowItem(p); return;
   }
+  for (const o of p.holders) if (o !== hand && o.prop === p) { try { freeForget(o, it); } catch (e) { /* */ } o.prop = null; o.role = null; o.magPinch = null; }   // sweep: taken from the other hand (it stayed in both: the first hand's let-go dropped it out of this one)
   hand.prop = p; p.holders = [hand]; hand.role = 'item';
   hand.hist.length = 0; hand.hasPrev = false;
   setKinematic(p);
@@ -26611,6 +26643,7 @@ function itemRelease(hand, vel) {
   hand.prop = null; hand.role = null;
   const i = p.holders.indexOf(hand);
   if (i >= 0) p.holders.splice(i, 1);
+  if (i < 0 && it.kind !== 'gun' && p.holders.length) return;       // sweep: not this hand's any more (the other hand took it): no drop out of that hand
   if (it.kind === 'gun') {
     const g = it;
     if (g.support === hand) { g.support = null; return; }
@@ -26754,7 +26787,7 @@ function flipTick(dt, now) {
     if (h.fv.length() > 12) h.fv.set(0, 0, 0);                    // a teleport / snap turn, not a hand
   }
   else if (!FLIP.list.length) for (const h of vrHands) h.fpv = null;
-  for (const h of vrHands) if (h.flipArm && !h.prop) { if (now > h.flipArm) h.flipArm = 0; else { h.source.getWorldPosition(FLIP.hp); const fp = flipCatchFind(FLIP.hp, h); if (fp) { h.flipArm = 0; flipCatch(h, fp); } } }
+  for (const h of vrHands) if (h.flipArm && !h.prop && !h.door && !h.shield) { if (now > h.flipArm) h.flipArm = 0; else { h.source.getWorldPosition(FLIP.hp); const fp = flipCatchFind(FLIP.hp, h); if (fp) { h.flipArm = 0; flipCatch(h, fp); } } }
   if (!FLIP.list.length || !(dt > 0)) return;
   headWorld(FLIP.hv);
   for (let i = FLIP.list.length - 1; i >= 0; i--) {
@@ -27090,9 +27123,10 @@ function fireGun(g, now) {
   panel.dirty = true;
 }
 
+const SURF_OF_PROP = { 'ammo can': 'metal', 'steel pipe': 'metal', 'concrete block': 'concrete', 'two-by-four': 'wood', 'small crate': 'wood', board: 'wood', 'drywall chunk': 'plaster', table: 'wood', 'cardboard box': 'wood', 'office chair': 'wood', 'glass bottle': 'glass', 'paint tin': 'metal', 'cardboard flap': 'wood' };   // sweep 3: made once (was a new object per hit)
 function surfaceOfProp(p) {
   if (p.item) return 'metal';
-  return { 'ammo can': 'metal', 'steel pipe': 'metal', 'concrete block': 'concrete', 'two-by-four': 'wood', 'small crate': 'wood', board: 'wood', 'drywall chunk': 'plaster', table: 'wood', 'cardboard box': 'wood', 'office chair': 'wood', 'glass bottle': 'glass', 'paint tin': 'metal', 'cardboard flap': 'wood' }[p.name] || 'metal';
+  return (Object.prototype.hasOwnProperty.call(SURF_OF_PROP, p.name) && SURF_OF_PROP[p.name]) || 'metal';
 }
 // Step 87: shoot-out tubes. A round through a diffuser kills that fitting for the rest of the run (room memory tOut): dark
 // diffuser, an arc on the muzzle-pool light (no new light), sparks, shards, phosphor powder, a pop. assignLights skips a dead
@@ -28657,7 +28691,8 @@ function weaponsUpdate(dt, now) {
     else if (p.holders.length) updateHeldItem(p, dt);
   }
   // Hands holding something: velocity history (throws, ejected-mag motion).
-  for (const h of [...vrHands, deskHand]) {
+  for (let hi = 0; hi <= vrHands.length; hi++) {                 // sweep 3: no array per frame (was [...vrHands, deskHand])
+    const h = hi < vrHands.length ? vrHands[hi] : deskHand;
     if (!h.prop || !h.prop.item) continue;
     h.source.updateWorldMatrix(true, false);
     h.target.setFromMatrixPosition(h.source.matrixWorld);
@@ -29215,7 +29250,7 @@ function updateHeldItem(p, dt) {
   p.root.position.copy(_ip); p.root.quaternion.copy(_iq);
   p.root.updateMatrixWorld(true);
   p.body.setNextKinematicTranslation(_ip); p.body.setNextKinematicRotation(_iq);
-  if (it.kind === 'nade' || it.kind === 'att') return;             // step 23 (step 73: attachments feed nothing)
+  if (it.kind !== 'mag' && it.kind !== 'light' && it.kind !== 'shell') return;   // step 23 (step 73: attachments feed nothing); sweep 4: nor wear / kits / syringes / C4 (the loop below only feeds these three: it updated every nearby gun's matrices each frame for nothing)
 
   // Look for a gun to feed: any gun held or lying nearby.
   for (const q of props) {
@@ -30734,6 +30769,7 @@ function trayAtHome(p) {
 function trayDrop(e) {
   for (const o of [e.m, e.lab]) if (o && o.parent) o.parent.remove(o);
   if (e.m && e.m.geometry) e.m.geometry.dispose();                 // perf Task 3: freed (was kept until the room unloaded)
+  if (e.lab && e.lab.geometry) e.lab.geometry.dispose();           // sweep 4: its label plane is its own (trayLabelMesh), never freed before
   for (const h of e.cols) { const c = world.getCollider(h); if (c) world.removeCollider(c, false); colliderInfo.delete(h); const i = e.room.colliderHandles.indexOf(h); if (i >= 0) e.room.colliderHandles.splice(i, 1); }
 }
 function wbTrays(room) {
@@ -30782,7 +30818,7 @@ function wbTrays0(room) {
   // group header strips (flat on the mat at the start of each group's first row in a zone)
   const hk = heads.map((h) => `${h.G.k}@${h.x.toFixed(3)},${h.z.toFixed(3)}`).join(';');
   if (hk !== TRAY.headKey) {
-    for (const o of TRAY.heads) if (o.parent) o.parent.remove(o);
+    for (const o of TRAY.heads) { if (o.parent) o.parent.remove(o); if (o.geometry) o.geometry.dispose(); }   // sweep 4: each header's plane is its own
     TRAY.heads = [];
     for (const h of heads) {
       const o = trayLabelMesh(h.G.name, h.G.col, 0.105, 0.03, true);
@@ -31692,6 +31728,7 @@ function wbGrabbed(it) {
 function attRefresh(g) {
   if (!g || !g.prop) return;
   atcDirty(g); g._vcloud = null; g._gunZ = null;                                   // attclip (any-gun fit: the drawn cloud is re-read)
+  if (g.def) g.def._stock = undefined;                             // sweep: the arm-vs-stock volume is measured again (a stock change left the old one)
   if (g.type === 'g17') g17Refresh(g);
   else if (g.type === 'akmn') akmRefresh(g);                        // step 102
   else if (g.type === 'm1911') m19Refresh(g);                       // step 108
@@ -31903,10 +31940,11 @@ function wbUpdate() {
     p.body.setNextKinematicTranslation(_wbP); p.body.setNextKinematicRotation(_wbQ);
   }
   // stuck on the clamped gun
+  let wbR = null;                                                   // sweep 4: the gun root's matrices once a frame (was once per stuck part)
   for (const p of WB.atts) {
     const it = p.item;
     if (!it.stuck || p.holders.length || p.removing || !p.inWorld) continue;
-    const root = it.stuck.g.prop.root; root.updateMatrixWorld(true);
+    const root = it.stuck.g.prop.root; if (root !== wbR) { root.updateMatrixWorld(true); wbR = root; }
     WB.m.multiplyMatrices(root.matrixWorld, it.stuck.m).decompose(_wbP, _wbQ, _wbS);
     p.root.position.copy(_wbP); p.root.quaternion.copy(_wbQ); p.root.updateMatrixWorld(true);
     p.body.setNextKinematicTranslation(_wbP); p.body.setNextKinematicRotation(_wbQ);
@@ -33202,9 +33240,10 @@ function deskMed() {
 // over SYR.push s and heals; pulling it out early injects what went in. ?medtrig=on = the old trigger press.
 const SYR_STAB = !/[?&]medtrig=on\b/.test(QS);
 const _syT = new THREE.Vector3(), _syP = new THREE.Vector3(), _syA = new THREE.Vector3(), _syB = new THREE.Vector3();
+const _syV = new THREE.Vector3(), _syW = new THREE.Vector3();
 function syrTargets(h, out) {   // closest body point (thigh / torso / the other upper arm) to the tip, in world space
   let best = 1e9;
-  const segs = [[BB.thighL, BB.kneeHL], [BB.thighR, BB.kneeHR], [BB.pelvis, BB.chest], h.left ? [BB.upR, BB.elbHR] : [BB.upL, BB.elbHL]];
+  const segs = [[BB.thighL, BB.kneeHL], [BB.thighR, BB.kneeHR], [BB.pelvis, BB.chest], (h.left || (h.ctrl && h.ctrl.userData && h.ctrl.userData.handedness === 'left')) ? [BB.upR, BB.elbHR] : [BB.upL, BB.elbHL]];   // sweep: VR hands have no .left (the left hand aimed at its own arm)
   for (const [a, b] of segs) {
     _syA.setFromMatrixPosition(BODY.M[a]); _syB.setFromMatrixPosition(BODY.M[b]);
     const ab = _syB.sub(_syA), L2 = ab.lengthSq(), t = L2 > 1e-8 ? clamp(_syT.copy(_syP).sub(_syA).dot(ab) / L2, 0, 1) : 0;
@@ -33224,11 +33263,16 @@ function syrTick(dt) {
     if (S.cap && S.cap.visible) S.cap.visible = false;               // the cap stays in the pouch
     g.updateWorldMatrix(true, false);
     _syP.set(0, -0.106, 0).applyMatrix4(g.matrixWorld);              // needle tip
-    const st = h.syr || (h.syr = { last: _syP.clone(), inK: -1, given: 0 });
-    const v = dt > 0 ? _syT.copy(_syP).sub(st.last).length() / dt : 0; st.last.copy(_syP);
+    const st = h.syr || (h.syr = { last: _syP.clone(), inK: -1, given: 0, arm: false });
     const d = syrTargets(h, _syB);
+    // sweep: only the tip's speed toward the body counts, and only once it has been clear of the body since the grab
+    // (pulling it out of the arm pouch fast stabbed the arm: a sliver of the dose and the syringe gone)
+    let v = 0;
+    if (dt > 0) { _syV.copy(_syB).sub(_syP); const n = _syV.length(); if (n > 1e-6) v = _syW.copy(_syP).sub(st.last).dot(_syV) / (n * dt); }
+    st.last.copy(_syP);
+    if (!st.arm && d > SYR.reach + 0.05) st.arm = true;
     if (st.inK < 0) {
-      if (d < SYR.reach && v > SYR.stab) { st.inK = 0; pulse(h, 0.9, 40); sfx('pouch', 0.6); mpsTx('inj'); }
+      if (st.arm && d < SYR.reach && v > SYR.stab) { st.inK = 0; pulse(h, 0.9, 40); sfx('pouch', 0.6); mpsTx('inj'); }
       continue;
     }
     // in: pushed home over SYR.push s; pulled out (> 6 cm from the body) = stop and give what went in
@@ -33244,6 +33288,16 @@ function syrTick(dt) {
     }
   }
 }
+// sweep 4: one capsule onto its bones (was a closure and two Vector3 clones per capsule a frame)
+const _rgM = new THREE.Vector3(), _rgD = new THREE.Vector3();
+function rigSeg(c, a, b, r) {
+  const A = RIG.v.setFromMatrixPosition(BODY.M[a]), B = RIG.v2.setFromMatrixPosition(BODY.M[b]);
+  if (a === BB.pelvis) { A.y += 0.02 * BODY.s; B.y -= 0.03 * BODY.s; }   // the torso's capsule stops below the collar: nothing rests on your shoulders
+  const mid = _rgM.addVectors(A, B).multiplyScalar(0.5), d = _rgD.subVectors(B, A), L = d.length();
+  RIG.q.setFromUnitVectors(Y_AXIS, d.normalize());
+  c.b.setNextKinematicTranslation(mid); c.b.setNextKinematicRotation(RIG.q);
+  if (Math.abs(c.L - L) > 0.01) { c.L = L; c.c.setHalfHeight(Math.max(0.02, L / 2 - r)); }
+}
 // every frame after bodyPre: kit follows the bones, the capsules follow torso and thighs, the anchor the chest
 function rigTick(dt) {
   if (!RIG.on) return;
@@ -33254,21 +33308,13 @@ function rigTick(dt) {
     if (!live) continue;
     s.g.matrix.multiplyMatrices(BODY.M[s.bone], s.local); s.g.matrixWorldNeedsUpdate = true;
     if (s.kind === 'nade' && s.nade) s.nade.visible = (MOD.nades || inv[s.type] > s.i);
-    if (s.kind === 'med') s.pens.forEach((p, i) => { p.visible = (inv.med || 0) > i; });
+    if (s.kind === 'med') { const P = s.pens, n = inv.med || 0; for (let i = 0; i < P.length; i++) P[i].visible = n > i; }   // sweep 4: no closure a frame
   }
   if (!live) return;
   // torso: pelvis to chest; thighs: hip to knee
-  const seg = (c, a, b, r) => {
-    const A = RIG.v.setFromMatrixPosition(BODY.M[a]), B = RIG.v2.setFromMatrixPosition(BODY.M[b]);
-    if (a === BB.pelvis) { A.y += 0.02 * BODY.s; B.y -= 0.03 * BODY.s; }   // the torso's capsule stops below the collar: nothing rests on your shoulders
-    const mid = A.clone().add(B).multiplyScalar(0.5), d = B.clone().sub(A), L = d.length();
-    RIG.q.setFromUnitVectors(Y_AXIS, d.normalize());
-    c.b.setNextKinematicTranslation(mid); c.b.setNextKinematicRotation(RIG.q);
-    if (Math.abs(c.L - L) > 0.01) { c.L = L; c.c.setHalfHeight(Math.max(0.02, L / 2 - r)); }
-  };
-  seg(RIG.cap[0], BB.pelvis, BB.chest, RIG.cap[0].r);
-  seg(RIG.cap[1], BB.thighR, BB.kneeHR, RIG.cap[1].r);
-  seg(RIG.cap[2], BB.thighL, BB.kneeHL, RIG.cap[2].r);
+  rigSeg(RIG.cap[0], BB.pelvis, BB.chest, RIG.cap[0].r);
+  rigSeg(RIG.cap[1], BB.thighR, BB.kneeHR, RIG.cap[1].r);
+  rigSeg(RIG.cap[2], BB.thighL, BB.kneeHL, RIG.cap[2].r);
   _wv.copy(SLING.anchorLocal).multiplyScalar(BODY.s).applyQuaternion(BODY.chestQ).add(_wv2.setFromMatrixPosition(BODY.chestM));
   RIG.anchorP = (RIG.anchorP || new THREE.Vector3()).copy(_wv);
   RIG.anchor.setNextKinematicTranslation(_wv);
@@ -37601,8 +37647,7 @@ function traceBullet0(origin, dir, d, type, opts = null) {
   _tbo.copy(origin); _tbE = E; _tbTravel = 0;
   for (let pass = 0; pass < 6; pass++) {
     const cl = BAL.live ? balPiece(dir, E, range) : range;     // TRAJECTORY: the next straight piece of a curved path (dir = its chord)
-    _rapRay.origin = { x: _tbo.x, y: _tbo.y, z: _tbo.z };
-    _rapRay.dir = { x: dir.x, y: dir.y, z: dir.z };
+    { const ro = _rapRay.origin, rd = _rapRay.dir; ro.x = _tbo.x; ro.y = _tbo.y; ro.z = _tbo.z; rd.x = dir.x; rd.y = dir.y; rd.z = dir.z; }   // sweep 4: written in place (two objects a pass: a frag's 70 fragments x every trajectory piece)
     const hit = world.castRayAndGetNormal(_rapRay, cl, true, undefined, fromEnemy ? ENEMY_RAY_GROUPS : RAY_GROUPS);   // APARTMENT DESTRUCTION: breakables only rounds see
     const toi = hit ? (hit.timeOfImpact !== undefined ? hit.timeOfImpact : hit.toi) : cl;
     if (BAL.live) { E = _tbE = E * Math.pow(BAL.ef, toi / Math.max(cl, 1e-6)); BAL.tHit = BAL.tof - BAL.tp * (1 - toi / Math.max(cl, 1e-6)); BAL.vHit = Math.sqrt(Math.max(0, BAL.vk * E)); }   // TRAJECTORY: drag over the way to here (E ~ v^2); 3.15: time and speed at the hit
@@ -39713,7 +39758,7 @@ function enemySkinSync(e) {
   if (m0) {                                                       // the culling sphere follows him (mesh space)
     m0.updateWorldMatrix(true, false);
     S.inv.copy(m0.matrixWorld).invert();
-    S.sphere.center.copy(wpos(B.pelvis, _sk.s)).applyMatrix4(S.inv);
+    S.sphere.center.copy(mwPos(B.pelvis, _sk.s)).applyMatrix4(S.inv);   // sweep 5: the driver is current (refreshed at the top)
     S.sphere.radius = 1.3 / Math.max(1e-3, m0.matrixWorld.getMaxScaleOnAxis());
   }
 }
@@ -40241,6 +40286,23 @@ function egvPart(geo, gi, s0, c0) {
 }
 // A real gun (createGun / his prefitted drop gun) -> a template: merged, simplified meshes in its root's space, its magazine
 // apart (the reload moves it), a muzzle flash at its real muzzle.
+// sweep: the simplify work of a bake spread over idle callbacks (one bake was 135 ms in one go): true when every part is ready.
+function egvPrime(g, dl) {
+  const t0 = performance.now(), flash = g.parts && g.parts.flash, left = () => (dl && dl.timeRemaining ? dl.timeRemaining() > 3 : performance.now() - t0 < 8);
+  let done = true;
+  g.prop.root.traverseVisible((o) => {
+    if (!done || o === flash || o.userData.netSkip || !o.isMesh || o.isSkinnedMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+    const geo = o.geometry, arr = Array.isArray(o.material), mats = arr ? o.material : [o.material], G = EGV.geo.get(geo);
+    const parts = arr && geo.groups.length ? geo.groups.map((gr, i) => [i, gr.start, gr.count, mats[gr.materialIndex]]) : [[-1, 0, Infinity, mats[0]]];
+    for (const [gi, s0, c0, m] of parts) {
+      if (G && G.has(gi)) continue;
+      if (!egvMatOk(m) || (m.transparent && m.opacity < 0.05)) continue;
+      if (!left()) { done = false; return; }
+      egvPart(geo, gi, s0, c0);
+    }
+  });
+  return done;
+}
 function egvBake(g, key, t) {
   const t0 = performance.now(), root = g.prop.root;
   root.updateMatrixWorld(true);
@@ -40377,6 +40439,23 @@ function egvBuild(key) {
   } catch (e) { console.warn('[egv]', key, e); EGV.fail.set(key, performance.now() + 30000); return null; }
   finally { if (p) { try { removeProp(p); } catch (e) { /* gone */ } } }
 }
+function egvBuildIdle(key) {
+  const P = egvParse(key); if (!P) { EGV.fail.set(key, 1e12); return; }
+  EGV.job = true;
+  const later = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 500 }) : setTimeout(f, 30));
+  let p = null;
+  const done = () => { if (p) { try { removeProp(p); } catch (e) { /* gone */ } } p = null; EGV.job = false; };
+  const step = (dl) => {
+    try {
+      if (EGV.tpl.has(key)) { done(); return; }
+      if (!p) { p = ebWithBuild(P.t, P.B || { ids: [], muz: null }, () => createGun(P.t)); later(step); return; }
+      if (!egvPrime(p.item, dl)) { later(step); return; }
+      egvBake(p.item, key, P.t);
+    } catch (e) { console.warn('[egv]', key, e); EGV.fail.set(key, performance.now() + 30000); }
+    done();
+  };
+  later(step);
+}
 function egvReady() { return EGV.on && (!ENEMY_LOD.on || ENEMY_LOD.MS || !ENEMY.loading) && WEAPON && WEAPON.flashGeo; }
 function egvTick(now, force) {
   if (!egvReady() || rleanMap()) return;                             // (no men on the range map)
@@ -40386,7 +40465,8 @@ function egvTick(now, force) {
     for (const t of EDP.types) {
       const k = t + '|';
       if (!GUN_BUILD[t] || !WEAPON_DEFS[t] || EGV.tpl.has(k) || (EGV.fail.get(k) || 0) > performance.now()) continue;
-      egvBuild(k); EGV.builtAt = TICK_AT; EGV.next = now + (force ? 0 : 0.8);
+      if (force) egvBuild(k); else if (!EGV.job) egvBuildIdle(k); else return;   // sweep: in play, between frames and in slices (one build was ~100-150 ms in a frame)
+      EGV.builtAt = TICK_AT; EGV.next = now + (force ? 0 : 0.8);
       return;
     }
   }
@@ -40404,7 +40484,7 @@ function egvTick(now, force) {
         if (!EGV.job) {                                               // between frames (idle time), not inside one
           const dp = e.dropPre, sk = k;
           EGV.job = true; EGV.builtAt = TICK_AT;
-          const run = () => { try { if (!EGV.tpl.has(sk)) { if (src) { if (dp && dp.p && !dp.p.removing) egvBake(dp.p.item, sk, dp.t); } else egvBuild(sk); } } catch (er) { console.warn('[egv]', er); EGV.fail.set(sk, performance.now() + 30000); } EGV.job = false; };
+          const run = (dl) => { try { if (!EGV.tpl.has(sk)) { if (src) { if (dp && dp.p && !dp.p.removing) { if (!egvPrime(dp.p.item, dl)) { if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 500 }); else setTimeout(run, 30); return; } egvBake(dp.p.item, sk, dp.t); } } else egvBuild(sk); } } catch (er) { console.warn('[egv]', er); EGV.fail.set(sk, performance.now() + 30000); } EGV.job = false; };
           if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 500 }); else setTimeout(run, 30);
         }
       }
@@ -40810,6 +40890,7 @@ function removeEnemy(e) {
   if (e.rag) for (const r of e.rag) { ragByCollider.delete(r.col.handle); world.removeRigidBody(r.body); }
   e.rag = null; e.dying = null; e.wounds = null; e.bleedT = undefined; e.downed = null;   // step 19 (step 91)
   if (e.root.parent) e.root.parent.remove(e.root);
+  { const m0 = e.skin && e.skin.meshes && e.skin.meshes[0]; if (m0 && m0.skeleton) m0.skeleton.dispose(); }   // sweep 5: his own skeleton's bone texture (one per man, never freed; three makes it again if drawn)
   const i = ENEMY.list.indexOf(e); if (i >= 0) ENEMY.list.splice(i, 1);
   if (e.room.enemies) { const j = e.room.enemies.indexOf(e); if (j >= 0) e.room.enemies.splice(j, 1); }
 }
@@ -40867,7 +40948,9 @@ function enemiesRoomActivated(room) {
   const down = roomMem(room).down;                               // step 111: men left alive on the floor
   const sur = roomMem(room).surr;                                 // polish 2: men who gave up
   let defer = false; try { defer = SAFEQ.on && (gameStarted || LITE.xbox) && room !== stream.current && !room.visible; } catch (e) { defer = false; }   // 2.87: men spawned one a frame while the room is out of sight (C4: co-op host too; the joiner gets them in the next packets)
-  plan.list.forEach((spec, i) => { if (!plan.dead[i]) { if (defer) SAFEQ.men.push({ room, f: () => { if (!plan.dead[i]) spawnEnemy(room, spec, i, taken); } }); else spawnEnemy(room, spec, i, taken); } else if (down && down[i]) downedRestore(room, spec, i, down[i]); else if (sur && sur[i]) surrRestore(room, spec, i, sur[i]); });   // the dead stay dead
+  try { for (let q = SAFEQ.men.length - 1; q >= 0; q--) if (SAFEQ.men[q].room === room) SAFEQ.men.splice(q, 1); } catch (e) { /* no queue yet */ }   // sweep: activated again (the enemy model arrived late): the old queue goes
+  const liveIdx = (i) => ENEMY.list.some((e) => e.room === room && e.idx === i && !e.dead && !e.net && !e.puppet && !e.mine3p);   // sweep: never a second copy of a planned man (late model: the room cleared with one alive)
+  plan.list.forEach((spec, i) => { if (!plan.dead[i]) { if (liveIdx(i)) { const e = ENEMY.list.find((x) => x.room === room && x.idx === i && !x.dead); if (e && !room.enemies.includes(e)) room.enemies.push(e); return; } if (defer) SAFEQ.men.push({ room, f: () => { if (!plan.dead[i] && !liveIdx(i)) spawnEnemy(room, spec, i, taken); } }); else spawnEnemy(room, spec, i, taken); } else if (down && down[i]) downedRestore(room, spec, i, down[i]); else if (sur && sur[i]) surrRestore(room, spec, i, sur[i]); });   // the dead stay dead
 }
 function enemiesRoomUnloaded(room) {
   for (const e of [...ENEMY.list]) if (e.room === room) { if (e.downed && DOWNED.away) downedSave(e); else if (e.surr && !e.dead) surrSave(e); removeEnemy(e); }   // polish 2: so does a man who gave up   // step 111: a man down keeps going in memory
@@ -41050,7 +41133,7 @@ function enemyEye(e, out) { return e.B.head.getWorldPosition(out).add(_ev.t.set(
 function clearLine(a, b, slack = 0.15) {
   if (!_losRay) _losRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
   _ev.d.subVectors(b, a); const L = _ev.d.length(); if (L < 1e-4) return true; _ev.d.multiplyScalar(1 / L);
-  _losRay.origin = { x: a.x, y: a.y, z: a.z }; _losRay.dir = { x: _ev.d.x, y: _ev.d.y, z: _ev.d.z };
+  const lo = _losRay.origin, ld = _losRay.dir; lo.x = a.x; lo.y = a.y; lo.z = a.z; ld.x = _ev.d.x; ld.y = _ev.d.y; ld.z = _ev.d.z;   // sweep 5: in place (two objects per sight check)
   if (!(RW.on && RW.thru)) return !world.castRay(_losRay, L - slack, true, undefined, LOS_GROUPS);
   let t0 = 0;
   for (let k = 0; k < 4; k++) {                                  // through-holes in room walls do not block (THROUGH WALLS)
@@ -41060,7 +41143,7 @@ function clearLine(a, b, slack = 0.15) {
     if (!sk) return false;
     t0 = t + sk;
     if (t0 >= L - slack) return true;
-    _losRay.origin = { x: a.x + _ev.d.x * t0, y: a.y + _ev.d.y * t0, z: a.z + _ev.d.z * t0 };
+    lo.x = a.x + _ev.d.x * t0; lo.y = a.y + _ev.d.y * t0; lo.z = a.z + _ev.d.z * t0;
   }
   return false;
 }
@@ -41089,7 +41172,7 @@ function roomCanSense(room) {
     if (hr && Math.abs(hr.slot - room.slot) === 1) return true;
   }
   const C = CONFIG.ai.doorSense;
-  for (const s of [room.slot - 1, room.slot]) {
+  for (let s = room.slot - 1; s <= room.slot; s++) {           // sweep 5: no array per call (several calls per man per frame)
     if (s < 0 || s >= anchors.length) continue;
     const A = anchors[s];
     if (Math.hypot(_rs.x - A.x, _rs.z - A.y) < C.near) return true;
@@ -42064,9 +42147,9 @@ function enemyPose(e, dt, now) {
     _ev.p.copy(tb.hl);
   }
   _ev.p.x = rWX(e.room, _ev.p.x); _ev.p.z = rWZ(e.room, _ev.p.z);
-  B.neck.getWorldPosition(_hv);
+  mwPos(B.neck, _hv);                                            // sweep 5: current (eRootUpd just above): no climb to the scene root
   _ev.d.subVectors(_ev.p, _hv).normalize();
-  B.chest.getWorldQuaternion(_ecq);
+  mwQuat(B.chest, _ecq);
   _ev.d.applyQuaternion(_hq.copy(_ecq).invert());               // into chest space
   const hy = clamp(Math.atan2(-_ev.d.x, -_ev.d.z) + (tb ? tb.sx : 0), -1.0, 1.0), hp = clamp(Math.asin(clamp(_ev.d.y, -1, 1)) + (tb ? tb.sy : 0), -0.7, 0.7);   // TB: saccades
   B.neck.rotation.set(hp * 0.4, hy * 0.4, 0, 'YXZ');
@@ -42100,7 +42183,7 @@ function enemyPose(e, dt, now) {
 
   // --- the gun: shouldered and aimed, or low ready ---
   eRootUpd(e, true);
-  B.chest.getWorldQuaternion(_ecq);
+  mwQuat(B.chest, _ecq);                                          // sweep 5: current (just refreshed)
   const aimW = e.aim;
   // shouldered: palm in front of the right chest; low ready: lower and angled down
   const nhip = NETHIP.on && e.net && !e.netH ? 1 - (e.spk ? smoothstep(0, 1, e.spk) : 0) : 0;   // 3.39 NETHIP: a computer / pad player's copy carries it where he looks (his own view: the gun forward at the hip), not low ready across the chest
@@ -42303,6 +42386,7 @@ function egcDropFree(p, e) {
   p.root.position.copy(EGC.o); p.root.quaternion.copy(EGC.q); p.root.updateMatrixWorld(true);
   EGC.stat.drops++;
 }
+const AIMFIX_DY = [0.05, -0.35, -0.7, -1.3];                       // sweep 5: head to belly (was an array per call)
 function aimFixOk(e, dt, now, aimed) {
   if (e.poseAcc > 0) { enemyPose(e, e.poseAcc, now); e.poseAcc = 0; }
   const g = e.gun; g.root.updateWorldMatrix(true, false);
@@ -42312,7 +42396,7 @@ function aimFixOk(e, dt, now, aimed) {
   if (aimed) {
     headWorld(_afx.t);                                              // NET.tgt aware: the player he fights
     let best = -2;
-    for (const dy of [0.05, -0.35, -0.7, -1.3]) { _afx.d.set(_afx.t.x, _afx.t.y + dy, _afx.t.z).sub(_afx.m).normalize(); best = Math.max(best, _afx.d.dot(_afx.b)); }
+    for (const dy of AIMFIX_DY) { _afx.d.set(_afx.t.x, _afx.t.y + dy, _afx.t.z).sub(_afx.m).normalize(); best = Math.max(best, _afx.d.dot(_afx.b)); }
     ok = best > AIMFIX.cos && (clearLine(_afx.m, _afx.t.setY(_afx.t.y - 0.3), 0.1) || clearLine(_afx.m, _afx.t.setY(_afx.t.y + 0.35), 0.1));
   } else ok = clearLine(_afx.m, _afx.t.copy(_afx.m).addScaledVector(_afx.b, 1.5), 0.05);
   if (!ok) AIMFIX.stat.held++;
@@ -43174,7 +43258,9 @@ function ebWithBuild(t, B, fn) {
     if (hadR) RAIL.saved[t] = rail; else delete RAIL.saved[t];
     Object.assign(EXT.mag, extM); EXT.sw = extS; M4A.mag20 = m20;
     if (drum) Object.assign(DRUM.d, drum);
+    let gld = false; try { gld = GL_FLOOR.dirty; } catch (e) { /* load */ }
     try { wsSave(); railSave(); } catch (e) { /* */ }
+    try { GL_FLOOR.dirty = gld; } catch (e) { /* load */ }          // sweep: the store is back as it was: no locker re-measure per enemy drop gun
     W.dirty = true;
   }
 }
@@ -43211,6 +43297,7 @@ function enemyDropGun(e, dir) {
     const pre = dp ? { p: dp.p, B: dp.B, bare: false } : EDP.on && EBUILD.on && e.spec && !e.spec.db ? edpTake(t) : null;   // update 2.66: built ahead in a quiet moment
     EDP.killT = wnow();
     if (pre && pre.B) e.spec.db = pre.B;
+    if (pre && pre.bare && !dp && EGV.on && e.spec && e.gun && e.gun.egv === t + '|') e.spec.db = { ids: [], muz: null };   // sweep: not prefitted, he held the plain gun: it drops plain (fitting his parts here was 120-160 ms in the kill frame)
     const B = EBUILD.on && e.spec ? (e.spec.db || (e.spec.db = ebPickBuild(t))) : null;
     if (pre && pre.bare) edpFit(t, B, pre.p.item);                 // C4: a plain pooled gun (low memory): his parts on it now
     const p = pre ? pre.p : B ? ebWithBuild(t, B, () => createGun(t)) : createGun(t), g = p.item, cap = MAG_DEFS[g.def.magType] ? MAG_DEFS[g.def.magType].capacity : 0;
@@ -43504,6 +43591,7 @@ function addExitWound(e, h, P, dir, E, through = false) {      // step 90: throu
 }
 const _dy = { q: new THREE.Quaternion(), qt: new THREE.Quaternion(), qa: new THREE.Quaternion(), qb: new THREE.Quaternion(),
   v: new THREE.Vector3(), w: new THREE.Vector3(), o: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0) };
+let _dyDrip = null, _dyPump = null;                                // sweep 5: enemiesDyingUpdate's drop presets
 const dEase = (t, a, b) => smoothstep(a, b, t);
 // The fall, by what killed him. Angles in rad about his own right axis (+ swings a hanging limb forward,
 // - tips the torso forward); yaw about up. Muscle fades from fadeAt to T, then he is all ragdoll.
@@ -43555,7 +43643,7 @@ function enemiesDyingUpdate(dt) {
       if (e.wounds && B.on) for (const w of e.wounds) if (Math.random() < dt * B.drip * (w.part === 'limb' ? 0.7 : 1)) {
         w.bone.updateWorldMatrix(true, false);
         _dy.o.copy(w.lp).applyMatrix4(w.bone.matrixWorld);
-        fxEmit(_dy.o, _dy.v.set(0, -1, 0), 0.15, 1, Object.assign({}, BLOOD_DROP, { sp: [0.05, 0.3], land: 1 }));
+        fxEmit(_dy.o, _dy.v.set(0, -1, 0), 0.15, 1, _dyDrip || (_dyDrip = Object.assign({}, BLOOD_DROP, { sp: [0.05, 0.3], land: 1 })));   // sweep 5: one preset (fxEmit copies the values)
       }
       continue;
     }
@@ -43601,7 +43689,8 @@ function enemiesDyingUpdate(dt) {
         _dy.o.copy(w.lp).applyMatrix4(w.bone.matrixWorld);
         _dy.w.setFromMatrixPosition(w.bone.matrixWorld);
         _dy.v.subVectors(_dy.o, _dy.w); if (_dy.v.lengthSq() < 1e-6) _dy.v.set(0, 1, 0); _dy.v.normalize().y += 0.25; _dy.v.normalize();
-        fxEmit(_dy.o, _dy.v, 0.35, 2, Object.assign({}, BLOOD_DROP, { sp: [0.3, 1.1 * k + 0.2], land: 1 }));
+        const PD = _dyPump || (_dyPump = Object.assign({}, BLOOD_DROP, { sp: [0.3, 1], land: 1 })); PD.sp[1] = 1.1 * k + 0.2;
+        fxEmit(_dy.o, _dy.v, 0.35, 2, PD);
       }
     }
   }
@@ -49993,6 +50082,7 @@ function dazzleRender() {
   renderer.autoClear = ac;
 }
 // Enemy sight at night (called from enemySees before any ray is cast).
+const _ncDesk = [deskHand];                                         // sweep 6: no array per sight check
 function nightCanSee(e) {
   const N = CONFIG.night, now = wnow();
   enemyEye(e, _nt.m); headWorld(_nt.h);
@@ -50004,7 +50094,7 @@ function nightCanSee(e) {
     if (dist < (N.laserSee ?? 16) && (lit & 2)) return true;
   } else {
     if ((flashlightOn && !nvgIr('light')) || now - NIGHT.shotT < N.flashMemory) return true;   // your light (step 118: not an IR one), your muzzle flash
-    if (dist < (N.laserSee ?? 16)) for (const h of renderer.xr.isPresenting ? vrHands : [deskHand]) { const g = gunOf(h); if (g && g.laserOn && g.wr.laser && !nvgIr('laser')) return true; }   // step 100 (step 118: he has no night vision: an IR laser is invisible to him): a visible laser in the dark shows where you are
+    if (dist < (N.laserSee ?? 16)) for (const h of renderer.xr.isPresenting ? vrHands : _ncDesk) { const g = gunOf(h); if (g && g.laserOn && g.wr.laser && !nvgIr('laser')) return true; }   // step 100 (step 118: he has no night vision: an IR laser is invisible to him): a visible laser in the dark shows where you are
   }
   if (AWMA.ready && awmGlint(e, _nt.m, true)) return true;         // step 113: his torch back off your scope's glass (C3b: the joiner's scope when it is him)
   if (TRC_SIM && trcSeen(_nt.m, now)) return true;                  // step 121: your tracer showed where you fired from (C3b: the joiner's when it is him; tracer=off only stops drawing them)
@@ -50261,6 +50351,7 @@ function bncTick() {
     if (!r) for (const x of stream.rooms.values()) if (bncWants(x) && !BNC.done.has(x)) { r = x; break; }
     if (r) BNC.job = { room: r, g: bncBakeGen(r) };
   }
+  if (BNC.job && !BNC.job.room.active) BNC.job = null;            // sweep 6: its room unloaded mid-bake: drop it (it would bake on for nothing)
   if (BNC.job) {
     const t0 = performance.now(), J = BNC.job;
     try {
@@ -50578,6 +50669,7 @@ function aofTick() {
     if (!r) { let bd = Infinity; for (const x of stream.rooms.values()) if (aofWants(x) && !AOF.done.has(x)) { const q = aofBoxD2(x, hx, hy, hz); if (q < bd) { bd = q; r = x; } } }
     if (r) AOF.job = { room: r, g: aofBakeGen(r) };
   }
+  if (AOF.job && !AOF.job.room.active) AOF.job = null;            // sweep 6: its room unloaded mid-bake (its body's colliders gone)
   if (AOF.job) {
     const J = AOF.job, t0 = performance.now();
     try {
@@ -51216,7 +51308,7 @@ function nvgUntoned(on) {
     const c0 = m.userData.nvg0 || (m.userData.nvg0 = m.color.clone());
     if (on) m.color.copy(NVG.pl).multiplyScalar(0.2126 * c0.r + 0.7152 * c0.g + 0.0722 * c0.b); else m.color.copy(c0);
   };
-  one(WM.flash); one(WM.flashDim); one(WM.flashFaint); for (const g of NIGHT.glow) one(g.material); one(NADE.fireMat); one(NADE.flashMat);
+  one(WM.flash); one(WM.flashDim); one(WM.flashFaint); for (const g of NIGHT.glow) one(g.material); one(NADE.fireMat); one(NADE.flashMat); for (const m of NADE.fireClones || []) one(m);
 }
 function nvgPre() {
   if (!NVG.on) return;
@@ -54522,7 +54614,7 @@ function updateContact() {
     let eu = 0, ew = 0;
     for (let i = 0; i < 3; i++) { eu += Math.abs(v[2 * i] * ux + v[2 * i + 1] * uz); ew += Math.abs(-v[2 * i] * uz + v[2 * i + 1] * ux); }
     // what it stands on: one ray while it moves, cached while it sleeps
-    if (p.p10Support === undefined || !p.body.isSleeping()) {
+    if (p.p10Support === undefined || !asleep) {
       _p10.a.set(t.x, t.y, t.z); _p10.b.set(0, -1, 0);
       const hit = p10Ray(_p10.a, _p10.b, 3, P10_SUPPORT_RAY, p.body);
       p.p10Support = hit ? t.y - p10Toi(hit) : 0;
@@ -55052,7 +55144,7 @@ function exShot(X, P, dir, E) {
     done.add(X.fi);
     if (!EXH.fx) return E * 0.35;                                    // C2: no jet / hiss (the round is slowed all the same)
     const T = 14 + Math.random() * 2;                                // a 6 kg can empties in ~15 s
-    EXH.vent.push({ p: P.clone(), n: n.clone(), t: 0, T, acc: 1 });
+    EXH.vent.push({ p: P.clone(), lp: X.room.group ? X.room.group.worldToLocal(P.clone()) : null, room: X.room, n: n.clone(), t: 0, T, acc: 1 });   // sweep 6: room-local (a world shift moves the room, not P)
     exHiss(P, T);
   }
   return E * 0.35;
@@ -55096,6 +55188,8 @@ function exTick(dt) {
   if (!EXH.vent.length) return;
   for (let i = EXH.vent.length - 1; i >= 0; i--) {
     const v = EXH.vent[i]; v.t += dt; v.acc += dt;
+    if (v.room && !v.room.active) { EXH.vent.splice(i, 1); continue; }   // sweep 6: its room unloaded: no jet left in the air
+    if (v.lp && v.room.group) v.room.group.localToWorld(v.p.copy(v.lp));
     if (v.acc > 0.06) { v.acc = 0; const u = v.t / v.T; exPowder(v.p, v.n, Math.max(0.1, u < 0.6 ? 1 - 0.25 * u / 0.6 : 0.75 * (1 - (u - 0.6) / 0.4))); }   // full for most of it, sputters out at the end
     if (v.t > v.T) EXH.vent.splice(i, 1);
   }
@@ -55122,7 +55216,7 @@ function ogAdd(room, g, f, fi) {
   }
   G.list.push(P);
 }
-function ogRoomOff(room) { if (OG) OG.list = OG.list.filter((P) => P.room !== room); }
+function ogRoomOff(room) { if (OG) { OG.list = OG.list.filter((P) => P.room !== room); OG.gen = (OG.gen || 0) + 1; } }   // sweep 6: gen: ogPropTick's per-pane sides are by index
 function ogMem(P) {
   const m = roomMem(P.room), M = m.gpane || (m.gpane = {});
   M[P.fi] = [P.state].concat(P.state === 2 ? [] : P.cr);
@@ -55301,9 +55395,10 @@ function ogPropTick() {
       const P = OG.list[i];
       if (P.state === 2 || !P.room.active) continue;
       OG.inv.copy(P.mesh.matrixWorld).invert();
+      if (p.gpZ && p.gpG !== (OG.gen || 0)) p.gpZ = null;            // sweep 6: the list shrank (a room left): its indices moved, so old sides are another pane's
       const l = OG.o.set(t.x, t.y, t.z).applyMatrix4(OG.inv), k = p.gpZ ? p.gpZ[i] : undefined;
       if (k !== undefined && (k < 0) !== (l.z < 0) && Math.abs(l.x) < 0.55 && Math.abs(l.y) < 0.55) ogShatter(P, OG.d.set(v.x, v.y, v.z).normalize());
-      (p.gpZ || (p.gpZ = []))[i] = l.z;
+      (p.gpZ || (p.gpZ = []))[i] = l.z; p.gpG = OG.gen || 0;
     }
   }
 }
@@ -55796,7 +55891,7 @@ function knockTick(p, now) {
 function bodyFallSound(e) {
   VOX.n.fall++;                                                    // step 91 (tests)
   e.B.pelvis.getWorldPosition(_p10.a);
-  _p10.a.y = 0.15;
+  _p10.a.y = enemyBaseY(e) + 0.15;                                 // sweep: his floor (was world 0.15: wrong height on stairs / after a world shift)
   const at = _p10.a.clone();
   P10.pending.push({ at: P10.time + 0.42 + Math.random() * 0.12, fn: () => soundAt(at, () => {
     const t = audio.ctx.currentTime + 0.003;
@@ -59972,6 +60067,7 @@ function setShadowSize(size) {
  * shield, doors and props are still held only while the grip is down (throws and pours need the let-go). */
 function gtogKeep(hand, ctrl) {
   if (!comfort.gripToggle || ctrl.userData.tracked || !hand.prop || !hand.prop.item || hand.prop.item.kind !== 'gun') return false;
+  if (hand.role !== 'primary' && hand.role !== 'support') return false;   // sweep: a racking hand lets go (it stayed on the slide: no slam home, no fire)
   if (hand.gtog !== hand.prop) {
     hand.gtog = hand.prop; pulse(hand, 0.18, 18);
     if (!comfort.gripHinted) { comfort.gripHinted = true; comfortChanged(); vrNote('Grip toggle: tap grip again to let go of the gun', 3); }
@@ -60008,7 +60104,8 @@ for (let i = 0; i < 2; i++) {
     ctrl.userData.gamepad = e.data.hand ? trackedPad() : e.data.gamepad;
     if (e.data.handedness === 'right') { remountLight(); }
   });
-  ctrl.addEventListener('disconnected', () => { const h = ctrl.userData.hand; release(h); releaseDoor(h); ctrl.userData.gamepad = null; ctrl.userData.handedness = null; ctrl.userData.tracked = false; });
+  ctrl.addEventListener('disconnected', () => { const h = ctrl.userData.hand; release(h); releaseDoor(h); try { shdRelease(h); } catch (e) { /* no shield */ } h.magPinch = null; h.gtog = null; h.syr = null; h.flipArm = 0;   // sweep: a carried shield / pinch / toggle no longer outlives the controller
+    ctrl.userData.gamepad = null; ctrl.userData.handedness = null; ctrl.userData.tracked = false; });
   // Step 11 (FPS layout): the trigger only ever fires a gun. With empty hands it does nothing,
   // so grabbing or reaching never toggles the torch by accident (the torch is on the right stick click).
   // Step 3: grip button grabs. The grip space (palm) is the hand.
@@ -60312,6 +60409,7 @@ function xrSysFloor(dt) {
     termMsg(`You have read ${Math.round(-over * 100)} cm under your height for a minute. If the floor moved, CALIBRATE`);
   }
 }
+const _xsSeen = { left: false, right: false }, _xsSides = ['left', 'right'];
 function xrSysFrame(dt) {
   const X = XRSYS, C = CONFIG.xrsys, H = X.head, now = performance.now() / 1000;
   if (!renderer.xr.isPresenting || !XRSYS_ON) { H.ok = true; return; }
@@ -60340,7 +60438,7 @@ function xrSysFrame(dt) {
   } else L.has = false;
   H.ok = st === 'tracked' && now - H.backAt >= C.settle;
   // Hands: each side's own pose from the frame.
-  const ses = renderer.xr.getSession(), seen = { left: false, right: false };
+  const ses = renderer.xr.getSession(), seen = _xsSeen; seen.left = seen.right = false;   // sweep: no object / array per frame
   if (frame && ref && ses) for (const src of ses.inputSources) {
     const side = src.handedness, S = X.hands[side];
     if (!S) continue;
@@ -60352,7 +60450,7 @@ function xrSysFrame(dt) {
     } catch (e) { hs = 'lost'; }
     xrSysHand(S, side, hs, now);
   }
-  for (const side of ['left', 'right']) if (!seen[side]) xrSysHand(X.hands[side], side, 'none', now);
+  for (const side of _xsSides) if (!seen[side]) xrSysHand(X.hands[side], side, 'none', now);
   if (!H.ok) return;
   // The floor your head has covered since the last reset, and the headset floor.
   const A = X.area;
@@ -60442,9 +60540,11 @@ function pressedOnce(c, i) {
   return p && !was;
 }
 // Quest exposes the thumbstick on axes 2/3; some runtimes with no touchpad use 0/1.
+const _stickBuf = [0, 0];   // sweep: reused (every caller reads it at once)
 function stickOf(c) {
-  const ax = c.userData.gamepad.axes;
-  return ax.length >= 4 ? [ax[2] || 0, ax[3] || 0] : [ax[0] || 0, ax[1] || 0];
+  const ax = c.userData.gamepad.axes, i = ax.length >= 4 ? 2 : 0;
+  _stickBuf[0] = ax[i] || 0; _stickBuf[1] = ax[i + 1] || 0;
+  return _stickBuf;
 }
 
 /* ---------------------------------------------------------------------------
@@ -60562,7 +60662,7 @@ function updateXRInput(dt) {
       pulse(right.userData.hand, 0.25, 30);
     } else if (xrState.crouchLatch && y < 0.3) xrState.crouchLatch = false;
     // Step 24: right stick up kicks (your body's right leg, where you look).
-    if (!emoVr && !xrState.kickLatch && y < -CONFIG.kick.stick && Math.abs(x) < 0.45) {
+    if (!emoVr && !xrState.kickLatch && y < -CONFIG.kick.stick && Math.abs(x) < 0.45 && !SCOPE.looking) {   // sweep: not while the stick zooms a scope
       xrState.kickLatch = true;
       if (kickStart()) pulse(right.userData.hand, 0.2, 20);
     } else if (xrState.kickLatch && y > -0.3) xrState.kickLatch = false;
@@ -61817,6 +61917,7 @@ function tick(timeMs) {
   } else {
     filmPass.uniforms.uTime.value = t;
     composer.render(dt);
+    FRAME_ERR.drawn = true;                       // sweep: a later throw (vmRender, overlays) no longer redraws the raw scene over the post-processed frame
   }
   } finally { propLodEnd(); portalCullEnd(); }
   vmRender();            // step 82: the viewmodel over the finished frame
@@ -63749,7 +63850,7 @@ function swinTick(lens, mat, head, on) {
   if (!use) { U.uWin.value = 0; if (W) W.visible = false; return; }
   if (!W) {
     const wm = swinWinMat(mat);
-    W = L.swWin = new THREE.Mesh(new THREE.CircleGeometry(1, 48), wm);
+    W = L.swWin = new THREE.Mesh(_sw.geo || (_sw.geo = new THREE.CircleGeometry(1, 48)), wm);   // sweep: one unit disc for every window (one per lens / scope swap was never freed)
     W.userData.mat = mat; W.renderOrder = 60; W.frustumCulled = false; W.castShadow = W.receiveShadow = false;
     lens.add(W);
   }
@@ -63832,7 +63933,7 @@ function scopeSetup() {
 // The eyepiece disc on a built AWP (x64Build).
 function scopeLens(model, parts) {
   if (!scopeSetup()) return;
-  const m = new THREE.Mesh(new THREE.CircleGeometry(SCOPE.r * 0.97, 48), SCOPE.mat);
+  const m = new THREE.Mesh(SCOPE.lensGeo || (SCOPE.lensGeo = new THREE.CircleGeometry(SCOPE.r * 0.97, 48)), SCOPE.mat);   // sweep: one disc shared by every AWP (one per gun was never freed)
   m.position.set(SCOPE.oc.x, SCOPE.oc.y, SCOPE.oc.z + 0.0015);
   m.renderOrder = 3; m.castShadow = m.receiveShadow = false;
   model.add(m); parts.scopeLens = m; parts.scope = SCOPE.awp;
@@ -63889,7 +63990,7 @@ function scopeTick(dt) {
   swinTick(lens, S.mat, SCOPE.eyeL, SCOPE.looking && !SCOPE.desk);   // VR: both eyes see the picture (at infinity)
   if (!SCOPE.looking || SCOPE.desk) return;        // the computer view zooms the main camera instead
   // zoom: right stick up / down while you look through it (a fixed power stays)
-  const right = vrHands.find((h) => !h.left && h.ctrl && h.ctrl.userData.gamepad);
+  const right = vrHands.find((h) => h.ctrl && h.ctrl.userData.gamepad && h.ctrl.userData.handedness === 'right');
   if (right && S.max > S.min) { const y = stickOf(right.ctrl)[1]; if (Math.abs(y) > 0.4) scopeZoom(Math.exp(-y * dt * 1.4)); }
   U.uEye.value.copy(SCOPE.eyeL); U.uRelief.value = S.relief; U.uBox.value = S.box;
   U.uMag.value = S.mag;
@@ -64680,7 +64781,8 @@ if (window.__cqcDev) Object.assign(window.__cqcDev, { layoutCheck, layoutIssues,
 if (window.__cqcDev) Object.assign(window.__cqcDev, { bodyPre, bodyArms, BODY, SBODY, sbodyBuild, WEAR, wearApply, rigTick, comfort, VIEW_FIT, viewFitStep, fovFor, TERM, termDraw, updateDeskGunInput });   // body position / field of view checks
 if (window.__cqcDev) Object.assign(window.__cqcDev, { G17M, G17L, g17MagKit, g17MagModel, g17MagRounds, g17RoundY, g17RoundZ, g17StockLight, SUP_TIP, supTip, wbSupSnap, wbMakeAtt, wbFreeze, createMag, updateMagVisual, seatMag, LIGHT_LENS, LIGHT_BUTTONS, LASER_SW, nearLightSwitch, updateLightMount, emittingGun, gunSwitch, EXTG });   // step 98
 if (window.__cqcDev) Object.assign(window.__cqcDev, { flashBlast, fragBlast, NADE });   // grenade effect tests
-if (window.__cqcDev) Object.assign(window.__cqcDev, { KIT, PANELLOOK, panelAtlasMat });   // PANELLOOK tests
+if (window.__cqcDev) Object.assign(window.__cqcDev, { KIT, PANELLOOK, panelAtlasMat });
+if (window.__cqcDev) Object.assign(window.__cqcDev, { SKC, skinCullTick, skinCullAdd });   // sweep checks   // PANELLOOK tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { roomFloorAt, rLX, rLZ, enemyDown, surrStart, enemiesDyingUpdate, enemiesPostPhysics, stepPhysics, DROPFIX, dropFixCheck, dropFixSupported, EGC, egcClip, egcDropFree, enemyDropGun, WZ: () => WZ, TERM });   // dropped-gun tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { DG, locomote, stepPhysics, updateDoorsPost, headGuard, HG, netDoorGhost, rWX, rWZ, rLX, rLZ, netDoorRx, nudgeDoor, pushOutOf, doorSide, rebuildWalk, MIC, netVoiceMic, voxPress, voxKey, voxApply, applyMenu, MENU, MOD, MENU_BASE });   // DOORGHOST / VOX / one speed tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { MFL, mflProfile, mflChain, flashBurst, fireGun, BHEAD, bodyHeadYaw, rigNadeAt, enemyShoot, muzSync, muzChain, getMUZ: () => MUZ });   // muzzle flash by device, VR body heading
@@ -65635,8 +65737,11 @@ function akmTick(dt) {
   if (!AKMA.ready) return;
   akmPipTick();                                                      // the reticles' brightness: reticleTick (RETICLE, step 105)
 }
+// The hands that can hold a gun now (VR: both; computer: the desk hand), without a new array every frame.
+var _HANDS_DESK = null;
+function handsNow() { return renderer.xr.isPresenting ? vrHands : (_HANDS_DESK || (_HANDS_DESK = [deskHand])); }
 function akmPipGun() {
-  for (const h of renderer.xr.isPresenting ? vrHands : [deskHand]) { const g = gunOf(h); if (g && g.akLens && !g.prop.removing) return g; }   // any-gun fit: a 2x on any gun
+  for (const h of handsNow()) { const g = gunOf(h); if (g && g.akLens && !g.prop.removing) return g; }   // any-gun fit: a 2x on any gun
   return null;
 }
 function akmPipTick() {
@@ -67308,7 +67413,7 @@ function awmTpl(name) {
       if (top) { m.name = 'awmTopDot'; m.castShadow = m.receiveShadow = false; }
       m.renderOrder = 2; g.add(m);
     }
-    if (scopeSetup()) { const m = new THREE.Mesh(new THREE.CircleGeometry(SCOPE.r * 0.97, 48), SCOPE.mat); m.name = 'awmEyepiece'; m.position.set(SCOPE.oc.x, SCOPE.oc.y, SCOPE.oc.z + 0.0015); m.renderOrder = 3; m.castShadow = m.receiveShadow = false; g.add(m); }
+    if (scopeSetup()) { const m = new THREE.Mesh(SCOPE.lensGeo || (SCOPE.lensGeo = new THREE.CircleGeometry(SCOPE.r * 0.97, 48)), SCOPE.mat); m.name = 'awmEyepiece'; m.position.set(SCOPE.oc.x, SCOPE.oc.y, SCOPE.oc.z + 0.0015); m.renderOrder = 3; m.castShadow = m.receiveShadow = false; g.add(m); }
   }
   else addSpecParts(g, AWM_SPEC[name]());
   if (name === 's10') {                                              // the eyepiece: the picture through the scope (SCOPE)
@@ -67660,7 +67765,7 @@ function awmTick(dt) {
     else if (A.restK) { A.restK = 0; awmRestFx(g, 0); }
   }
   G.on = false;                                                      // the scope in your firing hand: its lens, unless a killflash covers it
-  for (const h of renderer.xr.isPresenting ? vrHands : [deskHand]) {
+  for (const h of handsNow()) {
     const g = gunOf(h);
     if (!g || g.type !== 'awp' || !g.awm || !g.awm.optic || g.awm.kf || g.prop.removing) continue;
     const s10 = g.awm.optic === 's10', sh = g.awm.shade || s10;    // a shade, or the 10x's smaller lens: a tighter, shorter glint
@@ -68211,7 +68316,7 @@ function o2Tick(dt) {
   }
   // the gun in your hand: the cant (desktop: your key; headset: your head behind the offset dot) moves the zero onto that line
   const vr = renderer.xr.isPresenting;
-  for (const h of vr ? vrHands : [deskHand]) {
+  for (const h of handsNow()) {
     const g = gunOf(h); if (!g) continue;
     let want = false;
     if (g._o2Off) {
@@ -68420,28 +68525,49 @@ function railTris(g, skipRail, fn, list = null) {
 }
 const railKey = (x, y, z) => ((Math.floor(x * 100) + 1024) * 2048 + (Math.floor(y * 100) + 1024)) * 2048 + (Math.floor(z * 100) + 1024);
 // Points every 3 mm over the gun's drawn triangles, in 1 cm cells; one per gun type and set of shown meshes.
+const _rck = new THREE.Matrix4(), _rcm = new THREE.Matrix4();
+function railCloudKey(root, meshes) {                             // sweep: same type + same meshes (vertex / draw count, place in the gun) = same cloud
+  _rck.copy(root.matrixWorld).invert(); let k = '';
+  for (const o of meshes) {
+    const G = o.geometry, e = _rcm.multiplyMatrices(_rck, o.matrixWorld).elements, n = G.index ? G.index.count : G.attributes.position.count;
+    k += `${n}.${G.drawRange.start}.${Math.min(n, G.drawRange.count)}@${Math.round(e[12] * 1e4)},${Math.round(e[13] * 1e4)},${Math.round(e[14] * 1e4)},${Math.round(e[0] * 1e3)},${Math.round(e[1] * 1e3)},${Math.round(e[5] * 1e3)},${Math.round(e[9] * 1e3)},${Math.round(e[10] * 1e3)};`;
+  }
+  return k;
+}
 function railCloud(g) {
   const root = g.model, meshes = [];
   root.updateMatrixWorld(true);
   root.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.attributes.position && o.material !== WM.flash && !railSkip(o, root, g, false)) meshes.push(o); });
-  const key = g.type + ':' + meshes.map((o) => o.geometry.id).join(',');
-  let C = RAIL.cloud.get(key);
-  if (C) return C;
-  C = new Map();
-  const add = (x, y, z) => { const k = railKey(x, y, z); let a = C.get(k); if (!a) C.set(k, (a = [])); a.push(x, y, z); };
-  railTris(g, false, (ax, ay, az, bx, by, bz, cx, cy, cz) => {
-    const L = Math.max(Math.hypot(bx - ax, by - ay, bz - az), Math.hypot(cx - ax, cy - ay, cz - az), Math.hypot(cx - bx, cy - by, cz - bz));
-    const n = Math.min(24, Math.max(1, Math.ceil(L / 0.003)));
-    for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const u = i / n, v = j / n; add(ax + (bx - ax) * u + (cx - ax) * v, ay + (by - ay) * u + (cy - ay) * v, az + (bz - az) * u + (cz - az) * v); }
-  }, meshes);
-  for (const [k, a] of C) C.set(k, new Float32Array(a));            // 2.90: packed (the plain arrays held ~100 MB on a phone)
-  const cap = LOWMEM.on ? 8 : 16;                                     // 2.90: was 32 kept (2.93: 4 made the five gun types rebuild each other)
-  while (RAIL.cloud.size >= cap) RAIL.cloud.delete(RAIL.cloud.keys().next().value);
-  RAIL.cloud.set(key, C);
-  return C;
+  // sweep: one cloud per mesh (shape + place in the gun), so a new build of a type only samples its new parts
+  // (each enemy drop gun's random build rebuilt the whole gun's cloud: 50-150 ms in its frame). A list of cell maps.
+  const out = [], one = [null];
+  for (const o of meshes) {
+    one[0] = o;
+    const key = g.type + ':' + railCloudKey(root, one);
+    let C = RAIL.cloud.get(key);
+    if (!C) {
+      C = new Map();
+      const add = (x, y, z) => { const k = railKey(x, y, z); let a = C.get(k); if (!a) C.set(k, (a = [])); a.push(x, y, z); };
+      railTris(g, false, (ax, ay, az, bx, by, bz, cx, cy, cz) => {
+        const L = Math.max(Math.hypot(bx - ax, by - ay, bz - az), Math.hypot(cx - ax, cy - ay, cz - az), Math.hypot(cx - bx, cy - by, cz - bz));
+        const n = Math.min(24, Math.max(1, Math.ceil(L / 0.003)));
+        for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const u = i / n, v = j / n; add(ax + (bx - ax) * u + (cx - ax) * v, ay + (by - ay) * u + (cy - ay) * v, az + (bz - az) * u + (cz - az) * v); }
+      }, [o]);
+      for (const [k, a] of C) C.set(k, new Float32Array(a));            // 2.90: packed (the plain arrays held ~100 MB on a phone)
+      const cap = LOWMEM.on ? 120 : 320;                                  // per-mesh entries now (a gun is 5-40 meshes)
+      while (RAIL.cloud.size >= cap) RAIL.cloud.delete(RAIL.cloud.keys().next().value);
+      RAIL.cloud.set(key, C);
+    } else { RAIL.cloud.delete(key); RAIL.cloud.set(key, C); }         // most recently used last (the cap drops the oldest)
+    if (C.size) out.push(C);
+  }
+  return out;
 }
 // Any gun point inside box b (shrunk by tol)?
-function railCloudHit(C, b, tol) {
+function railCloudHit(L, b, tol) {
+  if (Array.isArray(L)) { for (let i = 0; i < L.length; i++) if (railCloudHit1(L[i], b, tol)) return true; return false; }   // sweep: per-mesh clouds
+  return railCloudHit1(L, b, tol);
+}
+function railCloudHit1(C, b, tol) {
   const x0 = b[0] + tol, x1 = b[1] - tol, y0 = b[2] + tol, y1 = b[3] - tol, z0 = b[4] + tol, z1 = b[5] - tol;
   if (x0 >= x1 || y0 >= y1 || z0 >= z1) return false;
   for (let ix = Math.floor(x0 * 100); ix <= Math.floor(x1 * 100); ix++) for (let iy = Math.floor(y0 * 100); iy <= Math.floor(y1 * 100); iy++) for (let iz = Math.floor(z0 * 100); iz <= Math.floor(z1 * 100); iz++) {
@@ -68815,7 +68941,7 @@ function vlWire(g, p) {
 function vlSync() {
   if (!VLAS.on || !RAIL.on) return;
   const g = WB.open ? WB.gun : null;
-  for (const it of [...VLAS.set]) if (!g || it._vlG !== g || !it.stuck || it.stuck.g !== g || !it._vlP || it._vlP.removing || it.gun) vlUnwire(it);
+  if (VLAS.set.size) for (const it of [...VLAS.set]) if (!g || it._vlG !== g || !it.stuck || it.stuck.g !== g || !it._vlP || it._vlP.removing || it.gun) vlUnwire(it);
   if (!g || !g.prop) return;
   for (const p of props) {
     const it = p.item;
@@ -68912,7 +69038,7 @@ function railGlowMake() {
 function railTick() {
   if (!RAIL.on) return;
   let n = 0;
-  for (const h of renderer.xr.isPresenting ? vrHands : [deskHand]) {
+  for (const h of handsNow()) {
     const g = gunOf(h);
     if (!g || !g.lights || g.lights.length < 2) continue;
     for (const it of g.lights) {
@@ -69351,7 +69477,7 @@ function drumVisual(item) {
     item._drR = item.rounds;
   }
   item._drKick = false;
-  if (K.dbl) { const half = o.geometry.attributes.position.count / 2; o.geometry.clearGroups(); o.geometry.addGroup(0, v, 0); o.geometry.addGroup(half, v, 0); o.material = [drumMats().brass]; }
+  if (K.dbl) { const half = o.geometry.attributes.position.count / 2; o.geometry.clearGroups(); o.geometry.addGroup(0, v, 0); o.geometry.addGroup(half, v, 0); if (!Array.isArray(o.material) || o.material[0] !== drumMats().brass) o.material = [drumMats().brass]; }
 }
 drumSync();
 if (Object.values(DRUM.d).some(Boolean)) { for (const t of Object.keys(DRUM.T)) if (DRUM.d[t]) EXT.mag[t] = false; extApplyCaps(false); }
@@ -73231,7 +73357,7 @@ function ubShotsTick(dt) {
       s.v.x -= k * s.v.x * h; s.v.y -= (9.81 + k * s.v.y) * h; s.v.z -= k * s.v.z * h;
       const L = s.v.length() * h; if (L < 1e-6) continue;
       const d = UB.v.copy(s.v).divideScalar(s.v.length());
-      _ubRay.origin = { x: s.p.x, y: s.p.y, z: s.p.z }; _ubRay.dir = { x: d.x, y: d.y, z: d.z };
+      const RO = _ubRay.origin, RD = _ubRay.dir; RO.x = s.p.x; RO.y = s.p.y; RO.z = s.p.z; RD.x = d.x; RD.y = d.y; RD.z = d.z;
       const hit = world.castRayAndGetNormal(_ubRay, L, true, undefined, RAY_GROUPS), toi = hit ? (hit.timeOfImpact ?? hit.toi) : L;
       const eh = s.remote ? null : enemyRayTest(s.p, d, toi);       // MPSFX: his round (a copy here) never hits men
       if (eh || hit) {
@@ -73763,6 +73889,22 @@ if (window.__cqcDev) Object.assign(window.__cqcDev, { TRAY, wbLayout, CL, CL_CLA
 if (window.__cqcDev) Object.assign(window.__cqcDev, { gfitRefuse, wbStuckGun, wbRestock, wbTableFill, attRefresh, wbUnfreeze, wbFreeze, wbGrabbed, wbHome, WORKSHOP, WB_TABLE, partKind });   // attachment fit tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { WGAR, wgarLoad, wgarBuild, wgarRefresh, wearApply, VMAG, vmagSeat, vmagTake, vmagDesk, vmagDeskR, vmagLoad, vmagDist, vmagVrGrab, vmagAim, updateHeldItem, seatMag, createMag, ejectMag, stripMag, deskClickInteract });   // vise magazine tests
 if (/[?&]dev\b/.test(QS) && window.__cqcDev) Object.assign(window.__cqcDev, { ebWithBuild, ebPickBuild, EBUILD, RAIL });
+
+// sweep test hook (?dev only): attachment sweep from headless tests (/tmp att.js): own every row, clamp a locker gun, click parts.
+if (/[?&]dev\b/.test(QS)) window.__cqcAtt = {
+  ownAll() { for (const it of WS_ITEMS) it.owned = true; wsSave(); },
+  gunNear(t) { const p = props.find((q) => q.item && q.item.kind === 'gun' && q.item.type === t && !q.removing && !q.item.primary); return p ? p.item : null; },
+  clamp(g) { if (WB.open) wbClose('button'); const h = headWorld(new THREE.Vector3()); rig.position.x += rWX(WB.room, WB.vise.x) - h.x + 0.5; rig.position.z += rWZ(WB.room, WB.vise.z) - h.z; rig.updateMatrixWorld(true); wbToggle(null, g); },
+  unclamp() { if (WB.open) wbClose('button'); },
+  tableParts() { return props.filter((q) => q.item && q.item.tableSpot && !q.removing && !q.item.stuck && wbAtHome(q)); },
+  stuckOn(g) { return props.filter((q) => q.item && q.item.stuck && q.item.stuck.g === g && !q.removing); },
+  locked(g) { return (g.atts || []).length; },
+  click(p) { wbDeskAtt(p); },
+  tick(dt) { const t = (this._t = (this._t || performance.now()) + dt * 1000); tickSafe(t); },
+  dispose(g) { /* left in the room */ },
+  state() { return { open: WB.open, gun: WB.gun && WB.gun.type, room: !!WB.room, wbRoomSlot: WB.room && WB.room.slot, cur: stream.current && stream.current.slot }; },
+  hookToast() { const t0 = toast; window.__toasts = []; toast = (m, ...a) => { window.__toasts.push(String(m)); return t0(m, ...a); }; }
+};
 </script>
 </body>
 </html>
