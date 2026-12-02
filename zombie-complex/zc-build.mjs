@@ -12,6 +12,8 @@ export const DIM = {
   waterH: 0.4, colR: 0.6, railH: 1.05, fireW: 1.8,
 };
 DIM.farY = DIM.f1N * DIM.riser;                       // 1.96: half landing (vault tunnel joins here, between 100 and 200)
+// Machine room's orange steel stair: 100 floor up through the 200 void onto the mezzanine (east edge of the void).
+export const MSTAIR = { x0: 12.0 - 20 * DIM.tread, x1: 12.0, z0: 36.75, z1: 37.85 };
 export const LEVEL_Y = { l400: 3 * DIM.ftf, l300: 2 * DIM.ftf, l200: DIM.ftf, l100: 0, b: -DIM.ftf };
 const E = 1e-6;
 
@@ -350,6 +352,7 @@ function buildLevel(L) {
   // flaring to cones at floor and ceiling (10 ft, cut back where a wall is near).
   const wallDist = (x, y) => { let m = 1e9; for (const g of segs) { const [p, q] = g.o === 'v' ? [x, y] : [y, x], dn = Math.abs(p - g.c), dt = Math.max(0, g.a - q, q - g.b); m = Math.min(m, Math.hypot(dn, dt)); } return m; };
   for (const [gx, gy] of COLS) {
+    if (voidsHere.some(v => gx > v[0] && gx < v[2] && gy > v[1] && gy < v[3])) continue;   // the level below draws it full height
     if (rep) {
       const ri = roomAt(gx, gy); if (ri >= 0 && (isStair(ri) || isLift(ri))) continue;
       const ci = cellAt(gx, gy); if (ci < 0) continue;
@@ -437,11 +440,37 @@ function buildLevel(L) {
   for (const v of voidsHere) {
     const ci = roomAt((v[0] + v[2]) / 2, (v[1] + v[3]) / 2);
     const edges = [['h', v[1], v[0], v[2], -1], ['h', v[3], v[0], v[2], 1], ['v', v[0], v[1], v[3], -1], ['v', v[2], v[1], v[3], 1]];
-    for (const [o, c, a, b, sg] of edges) {
-      wallFace(cells[ci].A, o, c, a, b, y0 - DIM.slab, y0, -sg, C_SLAB);           // slab edge facing into the hole
+    for (const [o, c, a0, b0, sg] of edges) {
+      wallFace(cells[ci].A, o, c, a0, b0, y0 - DIM.slab, y0, -sg, C_SLAB);           // slab edge facing into the hole
+      const gap = key === 'l200' && o === 'v' && Math.abs(c - MSTAIR.x1) < 1e-3 ? [MSTAIR.z0, MSTAIR.z1] : null;   // stair arrives here
+      for (const [a, b] of gap ? [[a0, gap[0]], [gap[1], b0]] : [[a0, b0]]) {
       for (let t = a; t <= b + 1e-6; t += 1.5) { const tt = Math.min(t, b); o === 'v' ? box(cells[ci].A, c - 0.03, y0, tt - 0.03, c + 0.03, y0 + DIM.railH, tt + 0.03, C_RAIL) : box(cells[ci].A, tt - 0.03, y0, c - 0.03, tt + 0.03, y0 + DIM.railH, c + 0.03, C_RAIL); }
       for (const ry of [DIM.railH - 0.05, 0.5]) o === 'v' ? box(cells[ci].A, c - 0.025, y0 + ry, a, c + 0.025, y0 + ry + 0.05, b, C_RAIL) : box(cells[ci].A, a, y0 + ry, c - 0.025, b, y0 + ry + 0.05, c + 0.025, C_RAIL);
       o === 'v' ? cuboid(c - 0.05, y0, a, c + 0.05, y0 + DIM.railH, b, [ci]) : cuboid(a, y0, c - 0.05, b, y0 + DIM.railH, c + 0.05, [ci]);
+      }
+    }
+  }
+  // machine room stair (100 -> 200 mezzanine): open steel treads, orange stringers and rails, one collider block per step
+  if (key === 'l100') {
+    const M = MSTAIR, N = 21, r = DIM.riser, tr = (M.x1 - M.x0) / (N - 1), ci = cellAt((M.x0 + M.x1) / 2, (M.z0 + M.z1) / 2);
+    if (ci >= 0) {
+      const A = cells[ci].A, C_OR = 0xc4521f, C_TR = 0x7b7f82;
+      for (let i = 1; i < N; i++) {
+        const xa = M.x0 + (i - 1) * tr, xb = xa + tr + 0.02, yt = y0 + i * r;
+        box(A, xa, yt - 0.035, M.z0 + 0.06, xb, yt, M.z1 - 0.06, C_TR);
+        cuboid(xa, Math.max(y0, yt - 0.4), M.z0, xa + tr, yt, M.z1, [ci]);
+      }
+      for (const [z, sg] of [[M.z0 + 0.03, -1], [M.z1 - 0.03, 1]]) {
+        const p = (x, y, dz) => [x, y, z + dz], d = 0.03;   // stringer: sloped channel plate 0.25 deep
+        const xa = M.x0 - 0.15, xb = M.x1, ya = y0, yb = y0 + DIM.ftf - 0.04, h = 0.26;
+        for (const dz of [-d, d]) quad(A, p(xa, ya, dz), p(xb, yb - h, dz), p(xb, yb, dz), p(xa, ya + h, dz), [0, 0, Math.sign(dz)], C_OR);
+        quad(A, p(xa, ya + h, -d), p(xb, yb, -d), p(xb, yb, d), p(xa, ya + h, d), [-(yb - ya), xb - xa, 0].map(v => v / Math.hypot(yb - ya, xb - xa)), C_OR);
+        quad(A, p(xa, ya, -d), p(xb, yb - h, -d), p(xb, yb - h, d), p(xa, ya, d), [(yb - ya), -(xb - xa), 0].map(v => v / Math.hypot(yb - ya, xb - xa)), C_OR);
+        const zr = z + sg * 0.02;                           // handrail + mid rail + posts
+        for (const hh of [0.95, 0.5]) tube(A, [M.x0 - 0.1, y0 + hh, zr], [M.x1 + 0.3, y0 + DIM.ftf + hh, zr], hh > 0.9 ? 0.022 : 0.016, 6, C_OR, true);
+        for (let i = 1; i < N; i += 4) { const x = M.x0 + (i - 0.5) * tr, yb2 = y0 + i * r; tube(A, [x, yb2, zr], [x, yb2 + 0.95 + 0.5 * r, zr], 0.02, 6, C_OR); }
+      }
+      addCol({ t: 'box', c: [M.x0 - 0.1, y0 + 0.02, (M.z0 + M.z1) / 2], h: [0.12, 0.02, (M.z1 - M.z0) / 2], mat: 'metal' }, [ci]);
     }
   }
 
