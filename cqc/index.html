@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.56</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.57</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.56</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.57</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10154,6 +10154,80 @@ function bayTex(c, srgb, rep) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = Math.max(4, typeof maxAniso === 'number' ? maxAniso : 4);
   if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
+/* 3.57 RANGE LOOK (BAYR, ?bayrich=off = the 3.20 look): the walls are perforated steel acoustic panels you can read (5 mm
+ * holes on a 16 mm staggered grid, unperforated borders, reveals, screw rows, a little grime), over a real steel deflector
+ * plate standing 2.5 cm off the wall (scanned powder coat, sheet seams, a capped top). Booths: frames and beams in the
+ * scanned powder coat, divider and counter-front panels in charcoal acoustic fabric (nylon scan), oak counter tops with a
+ * black rubber edge, rubber-faced baffles. Scan UVs are box-projected in metres (bayMerge: mat.userData.tile). */
+const BAYR = { on: !/[?&]bayrich=off\b/.test(QS), p: 0.016, r: 0.0025, edge: 0.05, lo: 1.3, joint: 2.3 };
+function bayRichHole(m, u) {                                          // inside a perforation hole (panel metres: u across, m up)
+  const R = BAYR, P = BAYD.panel;
+  if (u < R.edge || u > P - R.edge || m < R.lo + 0.03 || m > BAYD.h - 0.06 || Math.abs(m - R.joint) < 0.045) return false;
+  const row = Math.round((m - R.lo) / (R.p * 0.866)), my = R.lo + row * R.p * 0.866, ox = row & 1 ? R.p / 2 : 0;
+  const ux = R.edge + ox + Math.round((u - R.edge - ox) / R.p) * R.p, du = u - ux, dv = m - my;
+  return du * du + dv * dv < R.r * R.r;
+}
+function bayRichH(m, u) {
+  if (m < BAYR.lo) return 0;
+  let v = 0;
+  if (bayRichHole(m, u)) v -= 0.55;
+  if (u < BAYR.edge * 0.4 || u > BAYD.panel - BAYR.edge * 0.4) v -= 0.12;   // the panel's bent edge
+  return v;
+}
+function bayRichPanel(x, WW, WH, wx, wy) {
+  const R = mulberry32(0xA57B), P = BAYD.panel;
+  x.fillStyle = '#858a8e'; x.fillRect(0, wy(BAYD.h), WW, wy(BAYR.lo) - wy(BAYD.h));
+  for (let i = 0; i < 90; i++) {                                     // faint mottling of the paint (no tile seam: kept inside the panel)
+    const cx = wx(0.1 + R() * (P - 0.2)), cy = wy(1.4 + R() * 1.9), rr = 20 + R() * 90, g = x.createRadialGradient(cx, cy, 0, cx, cy, rr);
+    g.addColorStop(0, R() < 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.045)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(cx - rr, cy - rr, 2 * rr, 2 * rr);
+  }
+  const gr = x.createLinearGradient(0, wy(2.1), 0, wy(BAYR.lo));     // grey grime rising off the deflector (lead dust, hands)
+  gr.addColorStop(0, 'rgba(40,40,42,0)'); gr.addColorStop(1, 'rgba(40,40,42,0.16)'); x.fillStyle = gr; x.fillRect(0, wy(2.1), WW, wy(BAYR.lo) - wy(2.1));
+  x.fillStyle = 'rgba(24,25,27,0.78)';                                // the holes (a dark cavity behind)
+  const Rp = BAYR.p, rpx = Math.max(0.9, wx(BAYR.r));
+  for (let row = 0; ; row++) {
+    const m = BAYR.lo + row * Rp * 0.866; if (m > BAYD.h - 0.06) break; if (m < BAYR.lo + 0.03 || Math.abs(m - BAYR.joint) < 0.045) continue;
+    const ox = row & 1 ? Rp / 2 : 0;
+    for (let u = BAYR.edge + ox; u <= P - BAYR.edge; u += Rp) { x.beginPath(); x.arc(wx(u), wy(m), rpx, 0, 6.2832); x.fill(); }
+  }
+  const seam = (yy) => { x.fillStyle = '#3d4044'; x.fillRect(0, yy - 3, WW, 6); x.fillStyle = 'rgba(255,255,255,0.22)'; x.fillRect(0, yy + 3, WW, 1.5); };
+  seam(wy(BAYR.joint));
+  x.fillStyle = '#3d4044'; x.fillRect(0, wy(BAYD.h), 4, WH); x.fillRect(WW - 4, wy(BAYD.h), 4, WH);
+  x.fillStyle = 'rgba(255,255,255,0.18)'; x.fillRect(4, wy(BAYD.h), 1.5, WH); x.fillRect(WW - 5.5, wy(BAYD.h), 1.5, WH);
+  for (let m = BAYR.lo + 0.15; m < BAYD.h - 0.05; m += 0.3) for (const u of [0.022, P - 0.022]) {   // screw rows along the vertical edges
+    if (Math.abs(m - BAYR.joint) < 0.04) continue;
+    const cx = wx(u), cy = wy(m); x.fillStyle = '#5e6266'; x.beginPath(); x.arc(cx, cy, 3.4, 0, 6.29); x.fill();
+    x.fillStyle = 'rgba(255,255,255,0.35)'; x.beginPath(); x.arc(cx - 0.8, cy - 0.8, 1.6, 0, 6.29); x.fill();
+    x.strokeStyle = '#2b2d30'; x.lineWidth = 1; x.beginPath(); x.moveTo(cx - 2.2, cy); x.lineTo(cx + 2.2, cy); x.moveTo(cx, cy - 2.2); x.lineTo(cx, cy + 2.2); x.stroke();
+  }
+  for (let i = 0; i < 26; i++) {                                     // scuffs and the odd fingerprint smudge low on the panels
+    const cx = wx(0.1 + R() * (P - 0.2)), cy = wy(1.35 + R() * 0.55);
+    x.strokeStyle = `rgba(${R() < 0.6 ? '30,30,32' : '210,212,214'},${0.05 + R() * 0.08})`; x.lineWidth = 1 + R() * 2.5;
+    x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + (R() - 0.5) * 70, cy + (R() - 0.5) * 14); x.stroke();
+  }
+}
+function bayRichRough(x, WW, WH, wx, wy) {                             // satin painted steel ~0.55, rougher holes, glossier screws
+  x.fillStyle = 'rgb(150,150,150)'; x.fillRect(0, 0, WW, WH);
+  x.fillStyle = 'rgb(122,122,122)'; x.fillRect(0, wy(BAYR.lo), WW, WH - wy(BAYR.lo));
+  const R = mulberry32(0xA58C);
+  for (let i = 0; i < 60; i++) { const cx = R() * WW, cy = wy(1.4 + R() * 1.9), rr = 30 + R() * 80, g = x.createRadialGradient(cx, cy, 0, cx, cy, rr);
+    g.addColorStop(0, R() < 0.5 ? 'rgba(190,190,190,0.25)' : 'rgba(110,110,110,0.25)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(cx - rr, cy - rr, 2 * rr, 2 * rr); }
+}
+function bayRichMats(M, LM, lmK) {
+  const sets = (typeof KIT !== 'undefined' && KIT.sets) || {}, S = (o) => new THREE.MeshStandardMaterial(o);
+  const scan = (set, tile, o) => {
+    const m = set ? S({ map: set.map, normalMap: set.normalMap, roughnessMap: set.orm, metalnessMap: o.metal ? set.orm : null, aoMap: set.orm, aoMapIntensity: 0.7, roughness: o.rough ?? 1, metalness: o.metal ?? 0, color: new THREE.Color(o.color), lightMap: LM.wall, lightMapIntensity: lmK * o.lm, envMapIntensity: o.env ?? 0.8, normalScale: new THREE.Vector2(o.ns ?? 1, o.ns ?? 1) })
+      : S({ color: new THREE.Color(o.color), roughness: o.plainR ?? 0.6, metalness: o.metal ? 0.4 : 0, lightMap: LM.wall, lightMapIntensity: lmK * o.lm });
+    m.userData.tile = tile; return m;
+  };
+  M.frame = scan(sets['painted steel'], 0.8, { color: '#9da1a6', metal: true, lm: 0.55, env: 0.35 });   // charcoal powder coat
+  M.defl = scan(sets['painted steel'], 0.7, { color: '#b2b5b8', metal: true, lm: 0.55, env: 0.3, ns: 0.8 });    // the deflector plate
+  M.fabric = scan(sets.nylon, 0.45, { color: '#5d626a', lm: 0.62, ns: 1.6, env: 0.25, plainR: 0.95 });          // acoustic fabric over the ballistic panels
+  M.oak = scan(sets['smoked oak'], 1.1, { color: '#ffffff', lm: 0.5, env: 0.5, rough: 1.1, plainR: 0.45 });
+  M.rubber = scan(sets['black plastic'], 0.35, { color: '#3a3c40', lm: 0.5, env: 0.35, plainR: 0.8 });
+  M.baffleR = scan(sets['black plastic'], 0.8, { color: '#6a6e75', lm: 0.6, env: 0.3, plainR: 0.75 });   // rubber-faced baffles
+  M.seam = S({ color: 0x15161a, roughness: 0.8, metalness: 0.2, lightMap: LM.wall, lightMapIntensity: lmK * 0.4 });
+}
 function bayShellMats() {
   if (BAY.mats) return BAY.mats;
   const R = mulberry32(0xB4A0 ^ 0x5151), LM = bayLightMaps(), lmK = LM.k;
@@ -10178,11 +10252,13 @@ function bayShellMats() {
   // trim, then white perforated acoustic panels (seams, a joint at 2.3 m, 4 mm holes on a 25 mm grid).
   const WW = 1024, WH = 1426, wy = (m) => WH - m / BAYD.h * WH, wx = (m) => m / BAYD.panel * WW;
   const hW = new Float32Array(WW * WH);
+  const RICH = BAYR.on;
   const wallC = bayCv(WW, WH, (x) => {
     x.fillStyle = '#7b7f82'; x.fillRect(0, 0, WW, WH);   // 3.20: mid grey acoustic panels (white was glaring)
+    if (RICH) bayRichPanel(x, WW, WH, wx, wy);   // 3.57: perforated steel acoustic panels you can read (holes, seams, screws, grime)
     const g = x.createLinearGradient(0, 0, 0, WH); g.addColorStop(0, 'rgba(0,0,0,0.04)'); g.addColorStop(0.6, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, WW, WH);
     x.fillStyle = 'rgba(90,92,94,0.09)';
-    const p = wx(0.025);
+    const p = wx(0.025); if (!RICH)
     for (let yy = wy(BAYD.h - 0.06); yy < wy(1.3); yy += p) for (let xx = p / 2 + wx(0.04); xx < WW - wx(0.04); xx += p) { if (Math.abs(yy - wy(2.3)) < 10) continue; x.beginPath(); x.arc(xx, yy, 1.15, 0, 7); x.fill(); }
     x.fillStyle = '#5f6366'; x.fillRect(0, 0, 3, WH); x.fillRect(WW - 3, 0, 3, WH); x.fillRect(0, wy(2.3) - 2, WW, 4);
     x.fillStyle = '#2a2c2f'; x.fillRect(0, wy(1.22), WW, WH - wy(1.22));
@@ -10197,11 +10273,12 @@ function bayShellMats() {
     if (m < 1.2) v = 0.6; else if (m < 1.25) v = 1;
     if (i < 3 || i > WW - 4 || Math.abs(m - 2.3) < 0.006) v -= 0.5;
     const p = 0.025, du = ((u - 0.04) % p) - p / 2, dv = ((BAYD.h - 0.06 - m) % p);
+    if (RICH) v += bayRichH(m, u); else
     if (m > 1.3 && m < BAYD.h - 0.06 && Math.abs(m - 2.3) > 0.012 && du * du + (dv - 0) * (dv - 0) < 0.0000045) v -= 0.4;
     hW[j * WW + i] = v;
   }
   const wallN = shdNormalFrom(hW, WW, WH, 2.2, false);
-  const wallR = bayCv(WW, WH, (x) => { x.fillStyle = 'rgb(214,214,214)'; x.fillRect(0, 0, WW, WH); x.fillStyle = 'rgb(122,122,122)'; x.fillRect(0, wy(1.22), WW, WH); x.fillStyle = 'rgb(70,70,70)'; x.fillRect(0, wy(1.25), WW, wy(1.2) - wy(1.25)); });
+  const wallR = RICH ? bayCv(WW, WH, (x) => bayRichRough(x, WW, WH, wx, wy)) : bayCv(WW, WH, (x) => { x.fillStyle = 'rgb(214,214,214)'; x.fillRect(0, 0, WW, WH); x.fillStyle = 'rgb(122,122,122)'; x.fillRect(0, wy(1.22), WW, WH); x.fillStyle = 'rgb(70,70,70)'; x.fillRect(0, wy(1.25), WW, wy(1.2) - wy(1.25)); });
   const ceilC = bayCv(256, 256, (x) => { x.fillStyle = '#161719'; x.fillRect(0, 0, 256, 256); for (let i = 0; i < 3000; i++) { x.fillStyle = `rgba(${R() < 0.5 ? '0,0,0' : '255,255,255'},0.05)`; x.fillRect(R() * 256, R() * 256, 1 + R() * 2, 1 + R() * 2); } });
   const fT = floorC && bayTex(floorC, true, true), fR = floorR && bayTex(floorR, false, true), wT = bayTex(wallC, true, true), wN = bayTex(wallN, false, true), wR = bayTex(wallR, false, true), cT = bayTex(ceilC, true, true);
   const Std = (o) => new THREE.MeshStandardMaterial(o);
@@ -10220,6 +10297,7 @@ function bayShellMats() {
     trap: Std({ color: 0x3a3d40, roughness: 0.55, metalness: 0.8, lightMap: LM.wall, lightMapIntensity: lmK * 0.4 }),
     berm: Std({ color: 0x0c0c0d, roughness: 1, metalness: 0 })
   };
+  if (RICH) bayRichMats(BAY.mats, LM, lmK);   // 3.57: scanned powder coat, acoustic fabric, oak counter tops, steel deflector
   // 3.37 (?bayfloor=old): the safe room's concrete (its scan set, colour, roughness, relief) under the bay's baked light
   if (scanFloor) BAY.mats.floor = makeSurfaceMaterial(cs, { metalness: 0, metalnessMap: null, color: new THREE.Color(FS.color), roughness: FS.rough, normalScale: new THREE.Vector2(FS.ns, FS.ns), lightMap: LM.floor, lightMapIntensity: lmK * 0.6, envMapIntensity: 0.8 });
   if (BAY.mats.mat.normalMap) { const nm = BAY.mats.mat.normalMap = BAY.mats.mat.normalMap.clone(); nm.wrapS = nm.wrapT = THREE.RepeatWrapping; nm.repeat.set(240, 64); nm.needsUpdate = true; }   // 3.15: a 4 cm pebble (it was stretched over the whole mat)
@@ -10262,7 +10340,7 @@ function bayUV(geo, kind) {
 const BLED = { on: !/[?&]boothled=off\b/.test(QS), y: 2.4455, z: 0.62, peak: 0.2, col: [1, 0.95, 0.86] };
 function bayBoothLight() {                                           // two light cards (shared by every booth) and the LED's diffuser
   if (BAY.led) return BAY.led;
-  const card = (wd, dp, cz, y, H) => {                               // plane wd x dp at room z (rel. to the firing line) cz, height y: the puck's light on it
+  const card = (wd, dp, cz, y, H, alb = 1) => {                               // plane wd x dp at room z (rel. to the firing line) cz, height y: the puck's light on it
     const W = 128, Hh = H, cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
     const x = cv.getContext('2d'), im = x.createImageData(W, Hh), h = BLED.y - y, hc = BLED.y - 0.9745, K = BLED.peak * hc * hc;
     for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) {
@@ -10272,10 +10350,10 @@ function bayBoothLight() {                                           // two ligh
     }
     x.putImageData(im, 0, 0);
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.NoColorSpace;   // values are linear light
-    return new THREE.MeshBasicMaterial({ map: t, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+    return new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(alb, alb, alb), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   };
   return BAY.led = {
-    counter: card(BAYD.lane - 0.07, 0.44, 0.22, 0.9745, 48),
+    counter: card(BAYD.lane - 0.07, 0.44, 0.22, 0.9745, 48, BAYR.on ? 0.2 : 1),   // 3.57: x the oak's albedo (an additive card ignores the surface colour)
     floor: card(BAYD.lane - 0.1, BAYD.booth - 0.46, 0.46 + (BAYD.booth - 0.46) / 2, 0, 64),
     lens: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.52, 1.4), toneMapped: false })   // a bright diffuser (blooms on Cinematic)
   };
@@ -10287,6 +10365,14 @@ function bayMerge() {
     const g = geo.index ? geo.toNonIndexed() : geo.clone();
     g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    const tl = mat.userData && mat.userData.tile;
+    if (tl && g.attributes.normal) {                                  // 3.57: box-projected UVs in metres (scanned materials)
+      const P0 = g.attributes.position, N0 = g.attributes.normal, U0 = g.attributes.uv;
+      for (let i = 0; i < P0.count; i++) {
+        const ax = Math.abs(N0.getX(i)), ay = Math.abs(N0.getY(i)), az = Math.abs(N0.getZ(i)), px = P0.getX(i), py = P0.getY(i), pz = P0.getZ(i);
+        if (ax >= ay && ax >= az) U0.setXY(i, pz / tl, py / tl); else if (ay >= az) U0.setXY(i, px / tl, pz / tl); else U0.setXY(i, px / tl, py / tl);
+      }
+    }
     const P = g.attributes.position, uv1 = new Float32Array(P.count * 2);
     for (let i = 0; i < P.count; i++) { uv1[2 * i] = lm === 'floor' ? (P.getX(i) + BAYD.w / 2) / BAYD.w : 0.5; uv1[2 * i + 1] = lm === 'wall' ? P.getY(i) / BAYD.h : 0.5; }
     g.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
@@ -10321,26 +10407,47 @@ function* bayShell(room, own) {
   Q.add(M.line, BX(w - 0.02, 0.003, 0.1), 0, 0.0015, z0 - 0.05, 0, 0, 0, 'floor');
   for (let i = 0; i <= BAYD.lanes; i++) { const x = (i - BAYD.lanes / 2) * BAYD.lane; if (Math.abs(x) > w / 2 - 0.2) continue; Q.add(M.line, BX(0.05, 0.003, 1.5), x, 0.0015, z0 - 0.85, 0, 0, 0, 'floor'); }   // 3.15: paint stops 1.5 m past the line (bare sealed concrete downrange)
   Q.add(M.mat, BX(w - 0.06, 0.012, BAYD.mat), 0, 0.006, z0 + BAYD.mat / 2, 0, 0, 0, 'floor');
-  for (const sd of [-1, 1]) Q.add(M.black, BX(0.012, 0.1, d - 0.02), sd * (w / 2 - 0.006), 0.05, 0);   // rubber cove base along both walls
+  for (const sd of [-1, 1]) Q.add(M.rubber || M.black, BX(0.012, 0.1, d - 0.02), sd * (w / 2 - 0.006), 0.05, 0);   // rubber cove base along both walls
+  if (M.defl) for (const sd of [-1, 1]) {                            // 3.57: the steel deflector plate, 2.5 cm off the wall, sheets 2.44 m wide, a capped top
+    const xw = sd * (w / 2 - 0.031);
+    Q.add(M.defl, BX(0.008, 1.12, d - 0.04), xw, 0.66, 0);
+    Q.add(M.frame, BX(0.034, 0.03, d - 0.04), sd * (w / 2 - 0.018), 1.235, 0);                 // the cap
+    Q.add(M.frame, BX(0.03, 0.012, d - 0.04), sd * (w / 2 - 0.017), 0.106, 0);
+    for (let s = 2.44; s < d - 0.1; s += 2.44) Q.add(M.seam, BX(0.004, 1.12, 0.006), xw - sd * 0.0045, 0.66, d / 2 - s);
+  }
   // --- booths: dividers (black frame, ballistic lower panel, glass upper), counters, the header beam, lane numbers ---
   const bz = z0 + BAYD.booth / 2, divX = [];
   for (let i = 0; i <= BAYD.lanes; i++) divX.push(clamp((i - BAYD.lanes / 2) * BAYD.lane, -w / 2 + 0.12, w / 2 - 0.12));
   for (const x of divX) {
-    for (const zz of [z0 + 0.03, z0 + BAYD.booth - 0.03]) Q.add(M.black, BX(0.06, 2.2, 0.06), x, 1.1, zz);
-    Q.add(M.black, BX(0.06, 0.06, BAYD.booth), x, 2.17, bz);
-    Q.add(M.black, BX(0.05, 0.05, BAYD.booth), x, 1.08, bz);
-    Q.add(M.black, BX(0.035, 1.0, BAYD.booth - 0.06), x, 0.55, bz);
+    const FR = M.frame || M.black;
+    for (const zz of [z0 + 0.03, z0 + BAYD.booth - 0.03]) Q.add(FR, BX(0.06, 2.2, 0.06), x, 1.1, zz);
+    Q.add(FR, BX(0.06, 0.06, BAYD.booth), x, 2.17, bz);
+    Q.add(FR, BX(0.05, 0.05, BAYD.booth), x, 1.08, bz);
+    if (M.fabric) {                                                   // 3.57: a fabric-covered ballistic panel in a powder-coated channel
+      Q.add(M.fabric, BX(0.035, 0.94, BAYD.booth - 0.08), x, 0.565, bz);
+      Q.add(FR, BX(0.041, 0.025, BAYD.booth - 0.06), x, 0.08, bz);
+      Q.add(FR, BX(0.041, 0.02, BAYD.booth - 0.06), x, 1.045, bz);
+    } else Q.add(M.black, BX(0.035, 1.0, BAYD.booth - 0.06), x, 0.55, bz);
     Q.add(M.glass, new THREE.PlaneGeometry(BAYD.booth - 0.08, 1.04).rotateY(Math.PI / 2), x, 1.625, bz);
   }
   for (const x of B.lanes) {
     const cw = BAYD.lane - 0.07;
+    if (M.oak) {                                                      // 3.57: oak top with a black rubber edge, fabric front, powder-coated shelf
+      Q.add(M.oak, BX(cw, 0.035, 0.44), x, 0.955, z0 + 0.22);
+      Q.add(M.rubber, BX(cw, 0.042, 0.01), x, 0.955, z0 - 0.003);
+      Q.add(M.rubber, BX(cw, 0.042, 0.008), x, 0.955, z0 + 0.444);
+      Q.add(M.fabric, BX(cw, 0.86, 0.02), x, 0.47, z0 + 0.012);
+      Q.add(M.frame, BX(cw, 0.06, 0.024), x, 0.03, z0 + 0.012);    // kick plate
+      Q.add(M.frame, BX(cw, 0.02, 0.36), x, 0.45, z0 + 0.2);
+    } else {
     Q.add(M.top, BX(cw, 0.035, 0.44), x, 0.955, z0 + 0.22);
     Q.add(M.silver, BX(cw, 0.04, 0.012), x, 0.955, z0 - 0.004);
     Q.add(M.black, BX(cw, 0.88, 0.02), x, 0.48, z0 + 0.012);
     Q.add(M.black, BX(cw, 0.02, 0.36), x, 0.45, z0 + 0.2);          // a lower shelf
+    }
   }
-  Q.add(M.black, BX(w - 0.02, 0.2, 0.16), 0, 2.36, z0 + 0.14);        // header beam over the booths
-  Q.add(M.black, BX(w - 0.02, 0.03, BAYD.booth), 0, 2.475, bz);        // canopy over the booths
+  Q.add(M.frame || M.black, BX(w - 0.02, 0.2, 0.16), 0, 2.36, z0 + 0.14);        // header beam over the booths
+  Q.add(M.frame || M.black, BX(w - 0.02, 0.03, BAYD.booth), 0, 2.475, bz);        // canopy over the booths
   for (let i = 0; i < B.lanes.length; i++) {                         // lane number boxes under the beam, toward the shooter
     const x = B.lanes[i] - 0.5, nb = BX(0.15, 0.13, 0.1); Q.add(M.black, nb, x, 2.2, z0 + 0.14);   // 3.10: smaller, beside the lane's TV
     const p = new THREE.PlaneGeometry(0.115, 0.115), U = p.attributes.uv;
@@ -10370,8 +10477,8 @@ function* bayShell(room, own) {
   // --- ceiling: angled baffles every 3 m, the LED strips under them, a silver carrier rail per lane on drop rods ---
   const s0 = BAYD.line + 1.5, s1 = d - 1.5;
   const bA = 0.49, bD = 0.9;                                          // baffles 28 deg from the ceiling (25-30 is the code), steel faced with rubber
-  for (let s = s0 + 3.7; s < s1; s += BAYD.baffle) Q.add(M.baffle, BX(w - 0.04, 0.03, bD), 0, h - 0.035 - Math.sin(bA) * bD / 2, d / 2 - s, bA, 0, 0, 'wall');
-  Q.add(M.baffle, BX(w - 0.04, 0.04, 4.2), 0, 2.9, z0 - 1.6, 0, 0, 0, 'wall');   // the shield over the firing line (horizontal, 3.7 m downrange)
+  for (let s = s0 + 3.7; s < s1; s += BAYD.baffle) Q.add(M.baffleR || M.baffle, BX(w - 0.04, 0.03, bD), 0, h - 0.035 - Math.sin(bA) * bD / 2, d / 2 - s, bA, 0, 0, 'wall');
+  Q.add(M.baffleR || M.baffle, BX(w - 0.04, 0.04, 4.2), 0, 2.9, z0 - 1.6, 0, 0, 0, 'wall');   // the shield over the firing line (horizontal, 3.7 m downrange)
   for (let s = BAYD.line + 25; s < d - 10; s += 25) {               // target light banks behind a baffle: a black housing, a lens angled downrange
     Q.add(M.black, BX(w - 0.3, 0.16, 0.2), 0, h - 0.12, d / 2 - s + 0.6);
     Q.add(M.led, BX(w - 0.5, 0.005, 0.09), 0, h - 0.2, d / 2 - s + 0.55, -0.5, 0, 0);
@@ -31400,33 +31507,62 @@ function gunSpan(g, z0, z1, xw, ymin = -0.5, ymax = 0.5) {
 // The same answers as rays, from a field built once per set of drawn meshes (rays against full meshes cost ~4 s when an optic was
 // fitted to a pistol: optTopRun asks ~40 spans of 54 rays each). Model space, 1.2 mm cells: top / bottom y per (x, z) column,
 // widest |x| per (y, z) row; filled by sampling every drawn triangle at ~0.8 mm.
-var GFIELD = { on: !/[?&]gfield=off\b/.test(QS), c: 0.0012 };
+var GFIELD = { on: !/[?&]gfield=off\b/.test(QS), c: 0.0012, cache: new Map(), hits: 0 };
 function gunField(g) {
   const list = gunMeshes(g);
   if (g._vfield && g._vfield.src === list) return g._vfield;
   if (!list.length) return null;
   g.model.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(g.model.matrixWorld).invert(), M = new THREE.Matrix4(), b = new THREE.Box3(), t = new THREE.Box3();
-  for (const o of list) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); M.multiplyMatrices(inv, o.matrixWorld); b.union(t.copy(o.geometry.boundingBox).applyMatrix4(M)); }
-  const c = GFIELD.c, nx = Math.ceil((b.max.x - b.min.x) / c) + 1, ny = Math.ceil((b.max.y - b.min.y) / c) + 1, nz = Math.ceil((b.max.z - b.min.z) / c) + 1;
-  if (nx * nz > 4e6 || ny * nz > 4e6) return null;
-  const top = new Float32Array(nx * nz).fill(-Infinity), bot = new Float32Array(nx * nz).fill(Infinity), side = new Float32Array(ny * nz).fill(0);
-  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
-  const put = (x, y, z) => {
-    const ix = Math.round((x - b.min.x) / c), iy = Math.round((y - b.min.y) / c), iz = Math.round((z - b.min.z) / c), k = iz * nx + ix, kk = iz * ny + iy, ax = Math.abs(x);
-    if (y > top[k]) top[k] = y; if (y < bot[k]) bot[k] = y; if (ax > side[kk]) side[kk] = ax;
-  };
+  const inv = new THREE.Matrix4().copy(g.model.matrixWorld).invert(), M = new THREE.Matrix4(), c = GFIELD.c, parts = [];
+  // 3.57: one field per mesh (shape + place in the gun), kept and merged: a gun with a new set of parts only samples its new
+  // parts (an enemy drop gun's random build rebuilt the whole gun's field: 50-90 ms in the frame it was made)
+  let ix0 = Infinity, iz0 = Infinity, iy0 = Infinity, ix1 = -Infinity, iz1 = -Infinity, iy1 = -Infinity;
   for (const o of list) {
     M.multiplyMatrices(inv, o.matrixWorld);
-    const G = o.geometry, P = G.attributes.position, I = G.index, s0 = Math.max(0, G.drawRange.start), n = Math.min(I ? I.count : P.count, s0 + G.drawRange.count);
-    for (let q = s0; q + 2 < n; q += 3) {
-      A.fromBufferAttribute(P, I ? I.getX(q) : q).applyMatrix4(M); B.fromBufferAttribute(P, I ? I.getX(q + 1) : q + 1).applyMatrix4(M); C.fromBufferAttribute(P, I ? I.getX(q + 2) : q + 2).applyMatrix4(M);
-      const L = Math.max(A.distanceTo(B), B.distanceTo(C), C.distanceTo(A)), m = Math.min(40, Math.max(1, Math.ceil(L / (c * 0.7))));
-      for (let u = 0; u <= m; u++) for (let v = 0; v <= m - u; v++) { const w = m - u - v; put((A.x * u + B.x * v + C.x * w) / m, (A.y * u + B.y * v + C.y * w) / m, (A.z * u + B.z * v + C.z * w) / m); }
-    }
+    const F = gunMeshField(o, M, c); if (!F) continue; parts.push(F);
+    ix0 = Math.min(ix0, F.ix0); iz0 = Math.min(iz0, F.iz0); iy0 = Math.min(iy0, F.iy0);
+    ix1 = Math.max(ix1, F.ix0 + F.nx - 1); iz1 = Math.max(iz1, F.iz0 + F.nz - 1); iy1 = Math.max(iy1, F.iy0 + F.ny - 1);
   }
+  if (!parts.length) return null;
+  const nx = ix1 - ix0 + 1, ny = iy1 - iy0 + 1, nz = iz1 - iz0 + 1;
+  if (nx * nz > 4e6 || ny * nz > 4e6) return null;
+  const top = new Float32Array(nx * nz).fill(-Infinity), bot = new Float32Array(nx * nz).fill(Infinity), side = new Float32Array(ny * nz).fill(0);
+  for (const F of parts) {
+    for (let z = 0; z < F.nz; z++) { const ro = (z + F.iz0 - iz0) * nx + F.ix0 - ix0, rf = z * F.nx;
+      for (let x = 0; x < F.nx; x++) { const t = F.top[rf + x]; if (t > top[ro + x]) top[ro + x] = t; const b2 = F.bot[rf + x]; if (b2 < bot[ro + x]) bot[ro + x] = b2; } }
+    for (let z = 0; z < F.nz; z++) { const ro = (z + F.iz0 - iz0) * ny + F.iy0 - iy0, rf = z * F.ny;
+      for (let y = 0; y < F.ny; y++) { const v = F.side[rf + y]; if (v > side[ro + y]) side[ro + y] = v; } }
+  }
+  const b = new THREE.Box3(new THREE.Vector3(ix0 * c, iy0 * c, iz0 * c), new THREE.Vector3(ix1 * c, iy1 * c, iz1 * c));
   return (g._vfield = { src: list, b, c, nx, ny, nz, top, bot, side });
 }
+function gunMeshField(o, M, c) {
+  const G = o.geometry, P = G.attributes.position; if (!P) return null;
+  const e = M.elements; let key = G.uuid + ':' + G.drawRange.start + ':' + G.drawRange.count + ':' + c;
+  for (let i = 0; i < 16; i++) if (i % 4 !== 3) key += ',' + Math.round(e[i] * 1e4);
+  const C = GFIELD.cache, hit = C.get(key);
+  if (hit) { C.delete(key); C.set(key, hit); GFIELD.hits++; return hit; }
+  if (!G.boundingBox) G.computeBoundingBox();
+  const bb = _gmfB.copy(G.boundingBox).applyMatrix4(M);
+  const ix0 = Math.round(bb.min.x / c) - 1, iy0 = Math.round(bb.min.y / c) - 1, iz0 = Math.round(bb.min.z / c) - 1;
+  const nx = Math.round(bb.max.x / c) + 2 - ix0, ny = Math.round(bb.max.y / c) + 2 - iy0, nz = Math.round(bb.max.z / c) + 2 - iz0;
+  if (nx * nz > 4e6 || ny * nz > 4e6) return null;
+  const top = new Float32Array(nx * nz).fill(-Infinity), bot = new Float32Array(nx * nz).fill(Infinity), side = new Float32Array(ny * nz).fill(0);
+  const A = _gmfA, B = _gmfBv, Cv = _gmfC, I = G.index, s0 = Math.max(0, G.drawRange.start), n = Math.min(I ? I.count : P.count, s0 + G.drawRange.count);
+  for (let q = s0; q + 2 < n; q += 3) {
+    A.fromBufferAttribute(P, I ? I.getX(q) : q).applyMatrix4(M); B.fromBufferAttribute(P, I ? I.getX(q + 1) : q + 1).applyMatrix4(M); Cv.fromBufferAttribute(P, I ? I.getX(q + 2) : q + 2).applyMatrix4(M);
+    const L = Math.max(A.distanceTo(B), B.distanceTo(Cv), Cv.distanceTo(A)), m = Math.min(40, Math.max(1, Math.ceil(L / (c * 0.7))));
+    for (let u = 0; u <= m; u++) for (let v = 0; v <= m - u; v++) {
+      const w = m - u - v, x = (A.x * u + B.x * v + Cv.x * w) / m, y = (A.y * u + B.y * v + Cv.y * w) / m, z = (A.z * u + B.z * v + Cv.z * w) / m;
+      const ix = Math.round(x / c) - ix0, iy = Math.round(y / c) - iy0, iz = Math.round(z / c) - iz0, k = iz * nx + ix, kk = iz * ny + iy, ax = Math.abs(x);
+      if (y > top[k]) top[k] = y; if (y < bot[k]) bot[k] = y; if (ax > side[kk]) side[kk] = ax;
+    }
+  }
+  const F = { ix0, iy0, iz0, nx, ny, nz, top, bot, side };
+  C.set(key, F); while (C.size > (LOWMEM.on ? 120 : 400)) C.delete(C.keys().next().value);
+  return F;
+}
+const _gmfB = new THREE.Box3(), _gmfA = new THREE.Vector3(), _gmfBv = new THREE.Vector3(), _gmfC = new THREE.Vector3();
 function gunFieldSpan(F, z0, z1, xw, ymin, ymax) {
   let top = -Infinity, bot = Infinity, colHi = false;
   for (let a = 0; a <= 8; a++) for (const x of [-xw * 0.5, 0, xw * 0.5]) {
