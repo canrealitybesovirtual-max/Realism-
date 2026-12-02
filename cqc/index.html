@@ -41415,7 +41415,7 @@ function netTorsoPush(C, p, pad = 0) {
 const NREACH = { on: !/[?&]netreach=off\b/.test(QS), g: new THREE.Matrix4(), t: new THREE.Matrix4(), w: new THREE.Vector3(), sh: new THREE.Vector3(), d: new THREE.Vector3(), one: new THREE.Vector3(1, 1, 1) };
 function ngripReach(e) {
   const D = e.gun.disp, G = D && D.ngr, N = NREACH; if (!G) return false;
-  const reach = e.sk.upper + e.sk.fore - 0.01 + 0.05, B = e.B, pistol = e.gun.def.cls === 'pistol';
+  const reach = e.sk.upper + e.sk.fore - 0.045, B = e.B, pistol = e.gun.def.cls === 'pistol';   // no credit for the shoulder coming forward (measured: it left 4-7 cm)
   const wristAt = (side, slide, out) => {                              // the glove's wrist (world) for the gun pose now
     N.g.compose(e.gunP, e.gunQ, N.one); N.t.makeTranslation(0, 0, slide).multiply(G['P' + side]);
     return out.setFromMatrixPosition(N.g.multiply(N.t).multiply(G['R' + side]));
