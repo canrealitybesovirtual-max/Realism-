@@ -33,3 +33,26 @@ The Matterport virtual tour (my.matterport.com/show/?m=JSUticTL3C4) sits behind 
 - Room names are the plan numbers where readable; game roles (saferoom, food store, CE workshop…) are assigned to real rooms of a fitting size and place.
 - Bank of Canada vault: position and corridor length are guesses (the scan cuts off at the sheet edge). Blast tunnel: Phase 6.
 - Basement: game addition, same footprint, own layout.
+
+## Finishes from the accessibility tour (text descriptions, paraphrased)
+Source: https://360accessibilitygen.com/?tour=65396e123539645c94000329 (18 stops of the same Matterport tour, described for blind visitors; data at /dashboard/ada/api/tour?id=…). No pictures; colours as described.
+| Space | Walls | Floor | Other |
+|---|---|---|---|
+| Blast tunnel | corrugated metal tube | concrete | 387 ft, deflects toward the end; grey concrete room at the inner end |
+| Corridors (general) | cream | — | black trim round doorways, dark grey door frames in places |
+| Welcome desk (inside the tunnel) | grey-walled desk area | — | guard post facing the tunnel |
+| Decontamination | cream | — | two doorways, clothes chute in the wall |
+| Medical centre | white | — | blue-green doors and cabinets, glass counter; beds chained to the floor |
+| Message Control Centre | cream corridor | — | black-trim door, pass-through slot to the next room |
+| Emergency transmitter room | — | brown | dark grey frames and barrier, big dark metal cabinets |
+| Situation centre (EMGOVSITCEN) | orange stripe on the wall | — | grey desks, orange chairs, blue / cream maps |
+| War Cabinet | — | — | brown desks; ceiling of white and clear square tiles; TVs hung from the ceiling |
+| OSAX | — | white square raised floor | two cream pillars, metal-lined (TEMPEST) room |
+| Women's quarters (300) | cream | — | dark light switch; twenty such dormitories on the 300 Level, 4–6 women each |
+| CBC studio | — | — | green chalkboard, black square trim, exit sign over a black-trim door |
+| PM suite | cream | — | secretary's office at the front, PM's office, bedroom, bathroom with shower |
+| Cafeteria (200) | — | green square tiles | one purple and one white column, wall mural of the Bow River |
+| CANEX | silver partition | brown square tiles | orange-brown counter top, cream sides |
+| Machine room (100, two storeys) | — | grey, yellow/black striped edges | four light green Mirrlees diesels, orange steel stairs to the upper level; lowest point 75 ft down |
+| Cold storage / morgue | white | brown-grey | chain-link partition with a door, freezer room; concrete lip at the entrance |
+| Bank of Canada vault corridor | light grey | dark brown | red pipes up to the ceiling, silver vault door, smaller pressure door beside it, corner mirrors |
