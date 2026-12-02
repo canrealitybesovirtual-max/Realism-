@@ -65671,8 +65671,11 @@ function akmTick(dt) {
   if (!AKMA.ready) return;
   akmPipTick();                                                      // the reticles' brightness: reticleTick (RETICLE, step 105)
 }
+// The hands that can hold a gun now (VR: both; computer: the desk hand), without a new array every frame.
+var _HANDS_DESK = null;
+function handsNow() { return renderer.xr.isPresenting ? vrHands : (_HANDS_DESK || (_HANDS_DESK = [deskHand])); }
 function akmPipGun() {
-  for (const h of renderer.xr.isPresenting ? vrHands : [deskHand]) { const g = gunOf(h); if (g && g.akLens && !g.prop.removing) return g; }   // any-gun fit: a 2x on any gun
+  for (const h of handsNow()) { const g = gunOf(h); if (g && g.akLens && !g.prop.removing) return g; }   // any-gun fit: a 2x on any gun
   return null;
 }
 function akmPipTick() {
@@ -67696,7 +67699,7 @@ function awmTick(dt) {
     else if (A.restK) { A.restK = 0; awmRestFx(g, 0); }
   }
   G.on = false;                                                      // the scope in your firing hand: its lens, unless a killflash covers it
-  for (const h of renderer.xr.isPresenting ? vrHands : [deskHand]) {
+  for (const h of handsNow()) {
     const g = gunOf(h);
     if (!g || g.type !== 'awp' || !g.awm || !g.awm.optic || g.awm.kf || g.prop.removing) continue;
     const s10 = g.awm.optic === 's10', sh = g.awm.shade || s10;    // a shade, or the 10x's smaller lens: a tighter, shorter glint
@@ -68247,7 +68250,7 @@ function o2Tick(dt) {
   }
   // the gun in your hand: the cant (desktop: your key; headset: your head behind the offset dot) moves the zero onto that line
   const vr = renderer.xr.isPresenting;
-  for (const h of vr ? vrHands : [deskHand]) {
+  for (const h of handsNow()) {
     const g = gunOf(h); if (!g) continue;
     let want = false;
     if (g._o2Off) {
@@ -68851,7 +68854,7 @@ function vlWire(g, p) {
 function vlSync() {
   if (!VLAS.on || !RAIL.on) return;
   const g = WB.open ? WB.gun : null;
-  for (const it of [...VLAS.set]) if (!g || it._vlG !== g || !it.stuck || it.stuck.g !== g || !it._vlP || it._vlP.removing || it.gun) vlUnwire(it);
+  if (VLAS.set.size) for (const it of [...VLAS.set]) if (!g || it._vlG !== g || !it.stuck || it.stuck.g !== g || !it._vlP || it._vlP.removing || it.gun) vlUnwire(it);
   if (!g || !g.prop) return;
   for (const p of props) {
     const it = p.item;
@@ -68948,7 +68951,7 @@ function railGlowMake() {
 function railTick() {
   if (!RAIL.on) return;
   let n = 0;
-  for (const h of renderer.xr.isPresenting ? vrHands : [deskHand]) {
+  for (const h of handsNow()) {
     const g = gunOf(h);
     if (!g || !g.lights || g.lights.length < 2) continue;
     for (const it of g.lights) {
@@ -69387,7 +69390,7 @@ function drumVisual(item) {
     item._drR = item.rounds;
   }
   item._drKick = false;
-  if (K.dbl) { const half = o.geometry.attributes.position.count / 2; o.geometry.clearGroups(); o.geometry.addGroup(0, v, 0); o.geometry.addGroup(half, v, 0); o.material = [drumMats().brass]; }
+  if (K.dbl) { const half = o.geometry.attributes.position.count / 2; o.geometry.clearGroups(); o.geometry.addGroup(0, v, 0); o.geometry.addGroup(half, v, 0); if (!Array.isArray(o.material) || o.material[0] !== drumMats().brass) o.material = [drumMats().brass]; }
 }
 drumSync();
 if (Object.values(DRUM.d).some(Boolean)) { for (const t of Object.keys(DRUM.T)) if (DRUM.d[t]) EXT.mag[t] = false; extApplyCaps(false); }
@@ -73267,7 +73270,7 @@ function ubShotsTick(dt) {
       s.v.x -= k * s.v.x * h; s.v.y -= (9.81 + k * s.v.y) * h; s.v.z -= k * s.v.z * h;
       const L = s.v.length() * h; if (L < 1e-6) continue;
       const d = UB.v.copy(s.v).divideScalar(s.v.length());
-      _ubRay.origin = { x: s.p.x, y: s.p.y, z: s.p.z }; _ubRay.dir = { x: d.x, y: d.y, z: d.z };
+      const RO = _ubRay.origin, RD = _ubRay.dir; RO.x = s.p.x; RO.y = s.p.y; RO.z = s.p.z; RD.x = d.x; RD.y = d.y; RD.z = d.z;
       const hit = world.castRayAndGetNormal(_ubRay, L, true, undefined, RAY_GROUPS), toi = hit ? (hit.timeOfImpact ?? hit.toi) : L;
       const eh = s.remote ? null : enemyRayTest(s.p, d, toi);       // MPSFX: his round (a copy here) never hits men
       if (eh || hit) {
