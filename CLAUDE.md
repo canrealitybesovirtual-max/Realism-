@@ -3645,3 +3645,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC 3.17: range panel buttons bigger, real colours
 - BAYC: panel 0.19 x 0.31 m (was 0.16 x 0.26), centre 1.265 m; caps 42 mm (were 34) in 54 mm stainless bezels, 100 mm apart across and 90 mm down; black matte rubber caps with a faint white backlight that brightens when pressed (was green / amber / white / blue); white legends under the caps. Face canvas follows the panel size. Checked headless: both panels press, screenshots.
+
+## CQC 3.18: bigger lane TV
+- bayTvBuild: a 36 in screen (body 0.80 x 0.455 m, screen 0.776 x 0.437, half the booth's width), centre 2.05 m, still tilted 0.45 rad to the eye; short mount to the beam. Bottom edge stays above the line of sight (targets fully visible when aiming, checked by screenshot); clears the lane number box. Same canvas, so text is 1.45x larger.
