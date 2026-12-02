@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.15</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.16</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.15</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.16</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10093,19 +10093,27 @@ function bayBuild(room) {
   const kraft = new THREE.MeshStandardMaterial({ color: 0x9c7d58, roughness: 0.95, lightMap: LM.wall, lightMapIntensity: LM.k * 0.75 });
   room.ownMat.push(kraft);
   const geoOf = (geo, y0) => { room.ownGeo.push(geo); return bayLmY(geo, y0); };
+  const SB = BAYM.on ? { blk: [], slv: [], caps: [], n: L0.lanes.length * 8 } : null;   // 3.16: shared static parts (merged after the lanes)
   L0.lanes.forEach((x, i) => {
     const cg = new THREE.Group(); cg.name = 'carrier' + i; cg.userData.noWear = true; cg.userData.noSnap = true; g.add(cg);   // 3.15: it moves: not in the hole-snap grid
     const add = (geo, mat, px, py, pz, rx = 0) => { const m = new THREE.Mesh(geoOf(geo.translate(0, 0, 0), py), mat); m.position.set(px, py, pz); m.rotation.x = rx; m.castShadow = true; m.receiveShadow = true; cg.add(m); return m; };
+    const parts = new Map(), part = BAYM.on ? (geo, mat, px, py, pz, rx = 0) => {   // 3.16: baked into the carrier's frame, merged per material below
+      bayBake(geo, null, px, py, pz, rx); let a = parts.get(mat); if (!a) parts.set(mat, a = []); a.push(geo);
+    } : add;
     const yR = BAYD.railY - 0.047;                                    // the rail's underside
-    add(new THREE.BoxGeometry(0.2, 0.12, 0.34), M.black, 0, yR - 0.075, 0);          // trolley housing
-    for (const sz of [-1, 1]) add(new THREE.BoxGeometry(0.206, 0.124, 0.012), M.silver, 0, yR - 0.075, sz * 0.165);   // end plates
-    for (const sz of [-1, 1]) for (const sx of [-1, 1]) add(new THREE.CylinderGeometry(0.022, 0.022, 0.018, 16).rotateZ(Math.PI / 2), M.black, sx * 0.045, yR - 0.006, sz * 0.12);   // wheels in the rail
-    add(new THREE.BoxGeometry(0.16, 0.012, 0.012), M.silver, 0, yR - 0.03, 0.172);                          // status light bar
-    add(new THREE.BoxGeometry(0.3, 0.012, 0.22), M.black, 0, yR - 0.14, -0.09, 0.62);                       // AR500 deflector plate, angled
+    part(new THREE.BoxGeometry(0.2, 0.12, 0.34), M.black, 0, yR - 0.075, 0);          // trolley housing
+    for (const sz of [-1, 1]) part(new THREE.BoxGeometry(0.206, 0.124, 0.012), M.silver, 0, yR - 0.075, sz * 0.165);   // end plates
+    for (const sz of [-1, 1]) for (const sx of [-1, 1]) part(new THREE.CylinderGeometry(0.022, 0.022, 0.018, 16).rotateZ(Math.PI / 2), M.black, sx * 0.045, yR - 0.006, sz * 0.12);   // wheels in the rail
+    part(new THREE.BoxGeometry(0.16, 0.012, 0.012), M.silver, 0, yR - 0.03, 0.172);                          // status light bar
+    part(new THREE.BoxGeometry(0.3, 0.012, 0.22), M.black, 0, yR - 0.14, -0.09, 0.62);                       // AR500 deflector plate, angled
     const DR = BAYT.drop;                                             // 3.15: rods long enough that the figure's feet are just off the floor
-    for (const sx of [-1, 1]) add(new THREE.CylinderGeometry(0.008, 0.008, 0.12 + DR, 8), M.silver, sx * 0.07, yR - 0.195 - DR / 2, 0.02);   // hanger rods
-    add(new THREE.BoxGeometry(S.W + 0.06, 0.03, 0.03), M.silver, 0, yR - 0.265 - DR, 0.02);                      // clamp bar
-    for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.05, 0.06, 0.022), M.black, sx * (S.W / 2 - 0.04), yR - 0.29 - DR, 0.034);   // clips
+    for (const sx of [-1, 1]) part(new THREE.CylinderGeometry(0.008, 0.008, 0.12 + DR, 8), M.silver, sx * 0.07, yR - 0.195 - DR / 2, 0.02);   // hanger rods
+    part(new THREE.BoxGeometry(S.W + 0.06, 0.03, 0.03), M.silver, 0, yR - 0.265 - DR, 0.02);                      // clamp bar
+    for (const sx of [-1, 1]) part(new THREE.BoxGeometry(0.05, 0.06, 0.022), M.black, sx * (S.W / 2 - 0.04), yR - 0.29 - DR, 0.034);   // clips
+    for (const [mat, a] of parts) {                                    // 3.16: 12 carrier parts -> 2 meshes (black, silver)
+      const geo = mergeGeometries(a, false); for (const q of a) q.dispose();
+      const m = new THREE.Mesh(geoOf(geo, 0), mat); m.castShadow = true; m.receiveShadow = true; cg.add(m);
+    }
     const top = yR - 0.28 - DR;
     add(new THREE.BoxGeometry(S.W + 0.02, S.H + 0.02, 0.008), kraft, 0, top - S.H / 2, 0.02);               // corrugated backer
     const cv = document.createElement('canvas'); cv.width = Math.round(S.W * S.PX); cv.height = Math.round(S.H * S.PX);
@@ -10117,8 +10125,45 @@ function bayBuild(room) {
     bayPaperDraw(L);
     st.lanes.push(L);
     bayTargetAt(room, i, S.start);
-    bayPanelBuild(room, L); bayTvBuild(room, L);                     // 3.10: the booth's buttons and its TV
+    bayPanelBuild(room, L, SB); bayTvBuild(room, L, SB);             // 3.10: the booth's buttons and its TV (3.16: a panel on both dividers)
   });
+  if (BAYM.on) bayStaticMerge(room, SB);
+}
+// 3.16 BAYM: the booths' static parts in a few meshes: every panel housing and TV body (black), every bezel (silver), every
+// button cap (one mesh: colour, light and push per cap from a uniform array), each lane's two panel faces (its own canvas).
+const BAYM = { on: !/[?&]baymerge=off\b/.test(QS) };
+const _bbO = new THREE.Object3D(), _bbM = new THREE.Matrix4();
+function bayBake(geo, parent, x, y, z, rx = 0) {                    // geometry into the parent group's frame (room.group space), or its own place
+  _bbO.position.set(x, y, z); _bbO.rotation.set(rx, 0, 0); _bbO.updateMatrix();
+  if (parent) { parent.updateMatrix(); _bbM.multiplyMatrices(parent.matrix, _bbO.matrix); } else _bbM.copy(_bbO.matrix);
+  return geo.applyMatrix4(_bbM);
+}
+function bayCapMat(room, n) {
+  const U = { value: new Float32Array(n) };
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.3, metalness: 0.05 });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uP = U;
+    sh.vertexShader = `#define BAYCAP_N ${n}\nattribute vec3 aEm;\nattribute float aB;\nattribute vec3 aAx;\nuniform float uP[BAYCAP_N];\nvarying vec3 vEm;\nvarying float vPk;\n` + sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n  float pk = uP[int(aB + 0.5)]; vPk = pk; vEm = aEm; transformed -= aAx * (0.004 * sin(min(1.0, pk) * 1.5707963));');
+    sh.fragmentShader = 'varying vec3 vEm;\nvarying float vPk;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n  totalEmissiveRadiance = vEm * (0.14 + 1.8 * vPk);');
+  };
+  m.customProgramCacheKey = () => 'baycap1-' + n;
+  room.ownMat.push(m); room.bay.capU = U; return m;
+}
+function bayStaticMerge(room, SB) {
+  const M = bayShellMats();
+  const mk = (list, mat) => {
+    if (!list.length) return null;
+    const geo = mergeGeometries(list, false); for (const q of list) q.dispose();
+    bayLmY(geo, 0); room.ownGeo.push(geo);
+    const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; m.userData.noWear = true; room.group.add(m); return m;
+  };
+  mk(SB.blk, M.black); mk(SB.slv, M.silver);
+  if (SB.caps.length) {
+    const geo = mergeGeometries(SB.caps, false); for (const q of SB.caps) q.dispose(); room.ownGeo.push(geo);
+    const m = new THREE.Mesh(geo, bayCapMat(room, SB.n)); m.castShadow = true; m.userData.noWear = true; room.group.add(m);
+  }
 }
 // Move a lane's carrier to m metres from the firing line (mesh and colliders).
 function bayTargetAt(room, i, m) {
@@ -10207,30 +10252,58 @@ function bayTick(dt) {
 const BAYC = { stops: [3, 5, 7, 10, 15, 20, 25, 35, 50, 75, 100, 150, 200, 250, 300, 400, 500], home: 3, acc: 3, vNear: 4.5, vFar: 16,
   btns: [['send', 'SEND', '#3fbf6a', 0], ['ret', 'RETURN', '#e3a23a', 1], ['reset', 'RESET', '#e8eaec', 2], ['type', 'TARGET', '#4aa3ff', 3]], r: 0.017 };
 const _bcV = new THREE.Vector3(), _bcW = new THREE.Vector3(), _bcD = new THREE.Vector3(), _bcN = new THREE.Vector3();
-function bayPanelBuild(room, L) {
-  const M = bayShellMats(), LM = bayLightMaps(), B = room.layout.bay, z0 = B.line;
-  const dx = Math.min(L.x + BAYD.lane / 2, room.w / 2 - 0.12) - 0.0195;   // 3.15: flat on the right-hand divider (its 35 mm panel / frame face)
-  const pg = new THREE.Group(); pg.position.set(dx, 1.24, z0 + 0.42);                                   // its foot on the divider's mid rail
-  pg.rotation.y = -Math.PI / 2; room.group.add(pg); pg.userData.noWear = true;
-  const add = (geo, mat, x, y, z, rx = 0) => { room.ownGeo.push(geo); const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; m.receiveShadow = true; pg.add(m); return m; };
-  bayLmY(add(new THREE.BoxGeometry(0.17, 0.27, 0.03), M.black, 0, 0, 0.015).geometry, 1.3);        // the housing (front face at z 0.03)
-  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 404;
+function bayPanelBuild(room, L, SB) {
+  const M = bayShellMats(), B = room.layout.bay, z0 = B.line, hw = room.w / 2 - 0.12;
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 404;              // one face canvas per lane, shown on both panels
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
   const fm = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }); room.ownMat.push(fm); room.ownTex = room.ownTex || []; room.ownTex.push(tex);
-  add(new THREE.PlaneGeometry(0.16, 0.26), fm, 0, 0, 0.0305);
-  L.panel = { pg, cv, tex, btns: [], drawn: '' };
-  BAYC.btns.forEach(([id, , col], k) => {
-    const bx = k % 2 ? 0.038 : -0.038, by = k < 2 ? 0.0 : -0.07;
-    add(new THREE.CylinderGeometry(0.023, 0.023, 0.008, 28).rotateX(Math.PI / 2), M.silver, bx, by, 0.034);   // stainless bezel
-    const capM = new THREE.MeshStandardMaterial({ color: new THREE.Color(col).multiplyScalar(0.55), emissive: new THREE.Color(col), emissiveIntensity: 0.14, roughness: 0.3, metalness: 0.05 });
-    room.ownMat.push(capM);
-    const cap = add(new THREE.CylinderGeometry(0.017, 0.017, 0.012, 28).rotateX(Math.PI / 2), capM, bx, by, 0.042);
-    L.panel.btns.push({ id, cap, capM, z0: 0.042, push: 0, k });
-  });
+  L.face = { cv, tex, drawn: '' }; L.panels = [];
+  const faces = [];
+  for (const sd of [1, -1]) {                                         // 3.16: right-hand divider, then the mirrored one on the left (reach for either hand)
+    const div = sd > 0 ? Math.min(L.x + BAYD.lane / 2, hw) : Math.max(L.x - BAYD.lane / 2, -hw);
+    const pg = new THREE.Group(); pg.position.set(div - sd * 0.0195, 1.24, z0 + 0.42);           // flat on the divider's 35 mm face, its foot on the mid rail
+    pg.rotation.y = -sd * Math.PI / 2; room.group.add(pg); pg.userData.noWear = true; pg.updateMatrix();
+    const pi = L.panels.length, P = { pg, sd, btns: [], i: L.i * 2 + pi };
+    const put = (list, geo, mat, x, y, z) => {                       // merged (SB) or its own mesh in the panel group
+      if (SB) { list.push(bayBake(geo, pg, x, y, z)); return null; }
+      room.ownGeo.push(geo); const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; pg.add(m); return m;
+    };
+    const hous = new THREE.BoxGeometry(0.17, 0.27, 0.03);                                            // the housing (front face at z 0.03)
+    if (!SB) bayLmY(hous, 1.3);
+    put(SB && SB.blk, hous, M.black, 0, 0, 0.015);
+    const fg = new THREE.PlaneGeometry(0.16, 0.26);
+    if (SB) faces.push(bayBake(fg, pg, 0, 0, 0.0305)); else put(null, fg, fm, 0, 0, 0.0305);
+    const ax = new THREE.Vector3(0, 0, 1).applyEuler(pg.rotation);   // the caps' push axis (room space)
+    BAYC.btns.forEach(([id, , col], k) => {
+      const bx = k % 2 ? 0.038 : -0.038, by = k < 2 ? 0.0 : -0.07;
+      put(SB && SB.slv, new THREE.CylinderGeometry(0.023, 0.023, 0.008, 28).rotateX(Math.PI / 2), M.silver, bx, by, 0.034);   // stainless bezel
+      const cap = new THREE.Object3D(); cap.position.set(bx, by, 0.042); pg.add(cap); cap.updateMatrix();   // where the cap is (presses, fingertips)
+      const btn = { id, cap, z0: 0.042, push: 0, k, slot: P.i * 4 + k };
+      const cg = new THREE.CylinderGeometry(0.017, 0.017, 0.012, 28).rotateX(Math.PI / 2);
+      if (SB) {
+        const c = new THREE.Color(col), n = cg.attributes.position.count;
+        const C = new Float32Array(n * 3), E = new Float32Array(n * 3), Bk = new Float32Array(n).fill(btn.slot), X = new Float32Array(n * 3);
+        for (let v = 0; v < n; v++) { C[3 * v] = c.r * 0.55; C[3 * v + 1] = c.g * 0.55; C[3 * v + 2] = c.b * 0.55; E[3 * v] = c.r; E[3 * v + 1] = c.g; E[3 * v + 2] = c.b; X[3 * v] = ax.x; X[3 * v + 1] = ax.y; X[3 * v + 2] = ax.z; }
+        cg.setAttribute('color', new THREE.BufferAttribute(C, 3)); cg.setAttribute('aEm', new THREE.BufferAttribute(E, 3));
+        cg.setAttribute('aB', new THREE.BufferAttribute(Bk, 1)); cg.setAttribute('aAx', new THREE.BufferAttribute(X, 3));
+        SB.caps.push(bayBake(cg, pg, bx, by, 0.042));
+      } else {
+        const capM = new THREE.MeshStandardMaterial({ color: new THREE.Color(col).multiplyScalar(0.55), emissive: new THREE.Color(col), emissiveIntensity: 0.14, roughness: 0.3, metalness: 0.05 });
+        room.ownMat.push(capM); pg.remove(cap); btn.cap = put(null, cg, capM, bx, by, 0.042); btn.capM = capM;
+      }
+      P.btns.push(btn);
+    });
+    L.panels.push(P);
+  }
+  L.panel = L.panels[0];
+  if (faces.length) {                                                 // both faces in one mesh (one draw per lane)
+    const geo = mergeGeometries(faces, false); for (const q of faces) q.dispose(); room.ownGeo.push(geo);
+    const m = new THREE.Mesh(geo, fm); m.userData.noWear = true; room.group.add(m);
+  }
   bayPanelDraw(L);
 }
 function bayPanelDraw(L) {
-  const P = L.panel; if (!P) return;
+  const P = L.face; if (!P) return;
   const moving = Math.abs(L.goal - L.dist) > 0.02, sig = `${L.dist.toFixed(1)}|${moving}|${L.style}`;
   if (sig === P.drawn) return; P.drawn = sig;
   const x = P.cv.getContext('2d'), W = 256, H = 404, f = 'Archivo, "Helvetica Neue", Arial, sans-serif';
@@ -10244,13 +10317,16 @@ function bayPanelDraw(L) {
   P.tex.needsUpdate = true;
 }
 // The overhead TV: a 24 in monitor under the header beam over each lane, tilted toward the shooter.
-function bayTvBuild(room, L) {
+function bayTvBuild(room, L, SB) {
   const M = bayShellMats(), z0 = room.layout.bay.line;
   const tg = new THREE.Group(); tg.position.set(L.x, 2.02, z0 + 0.03); tg.rotation.x = 0.45; room.group.add(tg);   // 3.15: tilted down toward the eye (it faced the ceiling)
   tg.userData.noWear = true;
   const add = (geo, mat, x, y, z) => { room.ownGeo.push(geo); const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); tg.add(m); return m; };
-  add(new THREE.BoxGeometry(0.56, 0.335, 0.035), M.black, 0, 0, 0);
-  add(new THREE.BoxGeometry(0.03, 0.14, 0.03), M.black, 0, 0.2, -0.02);                              // the mount up to the beam
+  if (SB) { SB.blk.push(bayBake(new THREE.BoxGeometry(0.56, 0.335, 0.035), tg, 0, 0, 0), bayBake(new THREE.BoxGeometry(0.03, 0.14, 0.03), tg, 0, 0.2, -0.02)); }   // 3.16: merged with the other black parts
+  else {
+    add(new THREE.BoxGeometry(0.56, 0.335, 0.035), M.black, 0, 0, 0);
+    add(new THREE.BoxGeometry(0.03, 0.14, 0.03), M.black, 0, 0.2, -0.02);                            // the mount up to the beam
+  }
   const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 576;   // 3.15: drawn at 1.6x (sharp in the headset), no mipmaps (seen close, redrawn often)
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
   const sm = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }); room.ownMat.push(sm); room.ownTex = room.ownTex || []; room.ownTex.push(tex);
@@ -10282,7 +10358,7 @@ function bayTvDraw(L) {
   row('X COUNT', String(L.xs), 198); row('GROUP (5)', grp === null ? '–' : grp + ' cm', 236);
   x.fillStyle = '#2a2d32'; x.fillRect(18, 262, W - 36, 2);
   x.textAlign = 'left'; x.fillStyle = '#8b9096'; x.font = `600 18px ${f}`; x.fillText(`TARGET  ${L.style.toUpperCase()} SILHOUETTE`, 18, 290);
-  x.fillText('Controls: panel on your right', 18, 322);
+  x.fillText('Controls: panels on both sides', 18, 322);
   // the target in miniature with the hits on it
   const ox = 548, oy = 62, s = 150 / BAYT.H;
   x.save(); x.translate(ox - BAYT.W / 2 * s, oy); x.fillStyle = '#ebe8df'; x.fillRect(0, 0, BAYT.W * s, BAYT.H * s);
@@ -10311,8 +10387,8 @@ function bayLaneReset(L, style) {
   L.holes.length = 0; L.marks.length = 0; L.hits = L.pts = L.best = L.xs = L.onFig = L.shots = 0; L.last = null;
   bayPaperDraw(L);
 }
-function bayButton(room, L, id) {
-  const B = L.panel && L.panel.btns.find((b) => b.id === id); if (B) B.push = 1;
+function bayButton(room, L, id, P) {
+  P = P || L.panel; const B = P && P.btns.find((b) => b.id === id); if (B) B.push = 1;
   try { btnSfx('term', B ? B.cap.getWorldPosition(_bcW) : null); } catch (e) { /* no audio yet */ }
   if (id === 'send') { const from = Math.max(L.goal, L.dist); L.goal = BAYC.stops.find((s) => s > from + 0.05) || BAYT.max; }
   else if (id === 'ret') L.goal = BAYC.home;
@@ -10325,14 +10401,14 @@ function bayDeskPress() {
   if (renderer.xr.isPresenting || !BAY.live.size) return false;
   camera.getWorldPosition(_bcV); camera.getWorldDirection(_bcD);
   let best = null, bd = Infinity;
-  for (const room of BAY.live) if (room.active && room.bay) for (const L of room.bay.lanes) if (L.panel) for (const b of L.panel.btns) {
+  for (const room of BAY.live) if (room.active && room.bay) for (const L of room.bay.lanes) if (L.panels) for (const P of L.panels) for (const b of P.btns) {
     b.cap.getWorldPosition(_bcW); const d = _bcW.distanceTo(_bcV); if (d > 1.7) continue;
     _bcW.sub(_bcV); const along = _bcW.dot(_bcD); if (along <= 0) continue;
     _bcN.set(0, 0, 1).transformDirection(b.cap.matrixWorld); if (_bcW.dot(_bcN) >= 0) continue;   // 3.15: only from in front of the panel
-    const off = Math.sqrt(Math.max(0, _bcW.lengthSq() - along * along)); if (off < 0.03 && off < bd) { bd = off; best = [room, L, b.id]; }
+    const off = Math.sqrt(Math.max(0, _bcW.lengthSq() - along * along)); if (off < 0.03 && off < bd) { bd = off; best = [room, L, b.id, P]; }
   }
   if (!best) return false;
-  bayButton(best[0], best[1], best[2]);
+  bayButton(best[0], best[1], best[2], best[3]);
   return true;
 }
 // Headset: a fingertip / thumb tip pushing a cap in (each button its own armed state per hand and tip).
@@ -10341,7 +10417,7 @@ function bayTips(room) {
   const C = CONFIG.vrInput;
   for (const vh of vrHands) {
     const T = vrTips(vh), m = T ? tipMask(vh, T, null) : 0;
-    for (const L of room.bay.lanes) if (L.panel) for (const b of L.panel.btns) {
+    for (const L of room.bay.lanes) if (L.panels) for (const P of L.panels) for (const b of P.btns) {
       const s0 = b.tip && b.tip.get(vh);
       if (!m) { if (s0) s0[0].armed = s0[1].armed = false; continue; }   // 3.15: no stale arming (a press only after a fresh approach)
       b.cap.getWorldPosition(_bcW); if (_bcW.distanceToSquared(T.i) > 0.04 && _bcW.distanceToSquared(T.t) > 0.04) { if (s0) s0[0].armed = s0[1].armed = false; continue; }
@@ -10349,7 +10425,7 @@ function bayTips(room) {
       for (let k = 0; k < 2; k++) {
         if (!(m & (1 << k))) { s[k].armed = false; continue; }
         b.cap.worldToLocal(_bcV.copy(k ? T.t : T.i));             // cap local: its axis is z (out of the panel)
-        if (tipCross(s[k], _bcV.z - 0.006 - C.pad, Math.hypot(_bcV.x, _bcV.y) < BAYC.r + 0.006, 0.0, 0.01)) { bayButton(room, L, b.id); try { pulseSoft(vh, 0.2, 18); } catch (e) { /* no pad */ } }
+        if (tipCross(s[k], _bcV.z - 0.006 - C.pad, Math.hypot(_bcV.x, _bcV.y) < BAYC.r + 0.006, 0.0, 0.01)) { bayButton(room, L, b.id, P); try { pulseSoft(vh, 0.2, 18); } catch (e) { /* no pad */ } }
       }
     }
   }
@@ -10370,10 +10446,12 @@ function bayLaneTick(room, L, dt) {
     bayTargetAt(room, L.i, nd);
     if (Math.abs(L.goal - L.dist) <= 0.005 && L.v * dir >= 0) { L.v = 0; bayTargetAt(room, L.i, L.goal); }
   } else L.v = 0;
-  if (L.panel) for (const b of L.panel.btns) if (b.push > 0) {           // the cap goes in 4 mm and its light flares
+  if (L.panels) for (const P of L.panels) for (const b of P.btns) if (b.push > 0) {   // the cap goes in 4 mm and its light flares
     b.push = Math.max(0, b.push - dt / 0.18);
-    b.cap.position.z = b.z0 - 0.004 * Math.sin(Math.min(1, b.push) * Math.PI / 2); b.cap.updateMatrix(); b.cap.updateMatrixWorld(true);
-    b.capM.emissiveIntensity = 0.14 + 1.8 * b.push;
+    if (b.capM) {                                                     // ?baymerge=off: its own mesh and material
+      b.cap.position.z = b.z0 - 0.004 * Math.sin(Math.min(1, b.push) * Math.PI / 2); b.cap.updateMatrix(); b.cap.updateMatrixWorld(true);
+      b.capM.emissiveIntensity = 0.14 + 1.8 * b.push;
+    } else if (room.bay.capU) room.bay.capU.value[b.slot] = b.push;  // 3.16: the merged caps (push and light from the uniform)
   }
 }
 // The bay's own reflections: one cube capture from 30 m down the bay (LED strips, walls, floor), filtered once, set on the
