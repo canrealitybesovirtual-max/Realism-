@@ -3613,3 +3613,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - updateVisibility draws the room on the other side of the window with its door shut; portal culling skips that pair (rwinPair). Wall colliders unchanged (the glass stops you; rounds leave no decal on it: the glass is skipped by hole snapping).
 - NET_PROTO 9 (the bay's entry door moved).
 - Checked headless: kit on / patch off on the range map; screenshots from the safe room (range and targets through the glass), from the bay walkway (the safe room through it) and at the door.
+
+## CQC 3.12: wider range window
+- RWIN x -3.0 .. 1.3 (4.3 m, was 2.9), ending ~10 cm short of the door casing; two mullions (three panes). The SAFE ROOM sign moved right of the exit door (safeLayout, when RWIN is on). Checked by screenshots from the safe room, the door and the bay.

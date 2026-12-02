@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.11</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.12</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.11</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.12</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8940,7 +8940,7 @@ function safeLayout(p) {
     conduit: { side: -1, dropZ: 1.5 },
     vent: { wall: 'front', u: -2.0 },
     switch: null,                                                // no wall switch in the safe room (it sat low by the exit)
-    sign: { x: p.exitX - D.width / 2 - 0.95, y: 1.72 },
+    sign: { x: RWIN.on ? p.exitX + D.width / 2 + 0.95 : p.exitX - D.width / 2 - 0.95, y: 1.72 },   // 3.12: right of the door (the range window takes the left)
     troffers: [[-1.8, -0.5], [1.8, 0.9]],
     // Step 8: the same fixtures every real room has.
     fixtures: [
@@ -9683,7 +9683,7 @@ function rangeCover(L, p, R) {
  * frame on both faces, liners round the 0.2 m gap, double laminated glass, a stone sill, a decal) shows on the range map,
  * a wall patch (same paint, uvs and wear) fills the hole on every other map (rwinSync: on build and on a map change).
  * Rooms on either side of it are drawn through it (updateVisibility) and not portal-culled. Safe-local metres. */
-const RWIN = { on: !/[?&]rangewin=off\b/.test(QS), x0: -2.75, x1: 0.15, y0: 1.3, y1: 2.25 };
+const RWIN = { on: !/[?&]rangewin=off\b/.test(QS), x0: -3.0, x1: 1.3, y0: 1.3, y1: 2.25 };   // 3.12: wider, almost to the door (its casing at 1.42)
 function rwinBay(room) { const dx = room.entryX - CONFIG.door.x; return { x0: RWIN.x0 + dx, x1: RWIN.x1 + dx }; }   // bay-local (same facing)
 function rwinSafe(room, own) {
   const g = room.group, d = room.d, T = CONFIG.stream.wallT, { x0, x1, y0, y1 } = RWIN, W = x1 - x0, H = y1 - y0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
@@ -9705,7 +9705,7 @@ function rwinSafe(room, own) {
   box(W + 2 * fw + 0.04, 0.03, 0.14, sill, cx, y0 - fw - 0.015, zs + 0.07);                                 // stone sill on the safe-room side
   for (const z of [zm + 0.045, zm - 0.045]) { box(W - 0.04, H - 0.04, 0.012, glass, cx, cy, z); }         // double laminated glass
   for (const z of [zm + 0.045, zm - 0.045]) { box(W - 0.04, 0.006, 0.013, edge, cx, y0 + 0.023, z); box(W - 0.04, 0.006, 0.013, edge, cx, y1 - 0.023, z); }   // green glass edges
-  box(0.012, H - 0.04, 0.09, blk, cx, cy, zm);                                                             // centre mullion
+  for (const k of [1, 2]) box(0.012, H - 0.04, 0.09, blk, x0 + W * k / 3, cy, zm);                       // two mullions: three panes
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 64; const x = cv.getContext('2d');
   x.clearRect(0, 0, 512, 64); x.fillStyle = 'rgba(240,242,244,0.85)'; x.font = '600 22px Archivo, Arial, sans-serif'; x.textBaseline = 'middle';
   x.fillText('RANGE VIEWING  ·  BULLET RESISTANT GLASS  ·  UL 752 L3', 10, 32);
