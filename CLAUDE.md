@@ -3787,3 +3787,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC 3.50: fitted gloves back, both hands on every gun
 - User: keep the fitted gloves (they grip the gun right). NGRIP.mesh on again (?netgrip=own = 3.49's own hands). The pistol had no fitted support hand (that was the two different gloves): its support hand is now the gun hand's fitted glove mirrored (NGRIP.PS: x mirror, then 1.2 cm left, 1.2 cm down, 1.8 cm forward), wrapped round the firing hand; its wrist from the same mirrored root. Off the gun (empty hands, items) his own hands show as before.
+
+## CQC 3.51: the other player's forearms out of his body
+- User screenshot: in the pistol compressed hold his right forearm went into his vest / pouches (NCLR only tested the gun). netGunClear also tests each forearm: points from the hand (gun hand: the wrist above the grip; support: wr.support) toward that shoulder (0, 18, 34 %; the elbow hangs 6 cm x t out), against the torso inflated by a forearm (4.5 cm, netTorsoPush pad); any inside pushes the gun out. Pistol compressed / belly holds moved out past the pouches (0.32-0.33 m).
