@@ -3,15 +3,16 @@
 // Plan units metres. world.x = plan x, world.z = plan y, world.y = up.
 import { FLOORS, CORE, COLS, W, H, doorsOf, buildCells, G } from './levels.mjs';
 
-// Placeholder heights until Phase 0 measures them (brief §5).
+// Heights: 3.75 m floor to floor (21 risers of 178.6 mm: 11 + 10, as Stair 3 in the tour photos), 0.45 m slab,
+// 2.75 m finished room ceiling and 2.5 m in corridors (services run above them), 2.1 m doors.
 export const DIM = {
-  slab: 1.5, roomH: 3.0, corrH: 2.7, ftf: 4.5, doorH: 2.1, wallT: 0.2, outerT: 1.0,
-  riser: 0.18, tread: 0.28,
-  coreHalf: 0.1, f1N: 13, f2N: 12,                    // stair: centre wall half thickness, risers per flight
+  slab: 0.45, roomH: 2.75, corrH: 2.5, ftf: 3.75, doorH: 2.1, wallT: 0.2, outerT: 1.0,
+  riser: 3.75 / 21, tread: 0.26,
+  coreHalf: 0.1, f1N: 11, f2N: 10,                    // stair: centre wall half thickness, risers per flight
   waterH: 0.4, colR: 0.6, railH: 1.05, fireW: 1.8,
 };
-DIM.farY = DIM.f1N * DIM.riser;                       // 2.34: half landing (vault tunnel joins here, between 100 and 200)
-export const LEVEL_Y = { l400: 13.5, l300: 9, l200: 4.5, l100: 0, b: -4.5 };
+DIM.farY = DIM.f1N * DIM.riser;                       // 1.96: half landing (vault tunnel joins here, between 100 and 200)
+export const LEVEL_Y = { l400: 3 * DIM.ftf, l300: 2 * DIM.ftf, l200: DIM.ftf, l100: 0, b: -DIM.ftf };
 const E = 1e-6;
 
 // Greybox colours (linear-ish pastels from plan-viewer, darkened for floors).
@@ -86,7 +87,7 @@ export function stairFrame(s) {
   const dt = alongY ? d.y - s.y : d.x - s.x, flip = dt > L / 2;
   const P = (u, v) => { const a = flip ? L - u : u; return alongY ? [s.x + v, s.y + a] : [s.x + a, s.y + v]; };
   const uDir = alongY ? [0, flip ? -1 : 1] : [flip ? -1 : 1, 0], vDir = alongY ? [1, 0] : [0, 1];
-  const la = 1.0, lb = Math.max(0.7, Math.min(1.0, L - la - 2.4));
+  const la = 0.95, lb = Math.max(0.75, Math.min(1.0, L - la - (DIM.f1N - 1) * DIM.tread));   // tread shrinks in short stair rooms
   const rect = (u0, v0, u1, v1) => { const a = P(u0, v0), b = P(u1, v1); return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]; };
   return { s, alongY, L, Wd, P, uDir, vDir, la, lb, u1: L - lb, vm: Wd / 2, rect };
 }
@@ -375,10 +376,10 @@ function buildLevel(L) {
       }
       const th = 0.2;
       Q(W3(uA, vA, yA - th), W3(uB, vA, yB - th), W3(uB, vB, yB - th), W3(uA, vB, yA - th), [0, 0, -1], C_SLAB, null);      // sloped soffit
-      // colliders: one block per step, from the flight's foot up to its tread (the controller climbs them with autostep)
+      // colliders: one block per step, 0.4 m deep under its tread (the controller climbs them with autostep)
       for (let s1 = 1; s1 < N; s1++) {
         const uR = uA + sgn * (s1 - 1) * tr, br = f.rect(Math.min(uR, uR + sgn * tr), Math.min(vA, vB), Math.max(uR, uR + sgn * tr), Math.max(vA, vB));
-        cuboid(br[0], yA - 0.15, br[1], br[2], yA + s1 * r, br[3], [ri]);
+        cuboid(br[0], Math.max(yA - 0.15, yA + s1 * r - 0.4), br[1], br[2], yA + s1 * r, br[3], [ri]);   // under-side follows the soffit (headroom over the flight below)
       }
     };
     flight(f.la, y0, f.u1, y0 + DIM.farY, DIM.f1N, 0, vm - ch);
