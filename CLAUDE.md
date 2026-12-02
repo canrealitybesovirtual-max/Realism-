@@ -3616,3 +3616,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC 3.12: wider range window
 - RWIN x -3.0 .. 1.3 (4.3 m, was 2.9), ending ~10 cm short of the door casing; two mullions (three panes). The SAFE ROOM sign moved right of the exit door (safeLayout, when RWIN is on). Checked by screenshots from the safe room, the door and the bay.
+
+## CQC 3.13: the range map loads lean (RLEAN, ?rangelean=off)
+- Decision: the range stays in the same page (a separate page would duplicate the safe room, guns, workshop and multiplayer), but loads only what it uses. With the title's map on the range (cqc.map.v1 / ?map=range): the enemy model kit (download, parse, detail levels, shaders) is not built at load (ENEMY.xbDefer, ENEMY.rangeLean); no spare drop guns (edpTick) and no warm-up men (rfWarm).
+- enemyKitNeed(): builds it later, in the background: 6 s after Start on the range (your soldier clothes, the emote body, the other player's body need it), when the map changes to one with men (mapSet -> rleanMapChanged), when a multiplayer link starts (netStart) and on an emote (emoSelfStart). The Xbox warm-up fetches it at Start only when the map is not the range.
+- Measured headless (title ready + 8 s, map=range, lean vs ?rangelean=off): 54.6 vs 61.8 MB downloaded, JS heap 395 vs 422 MB, 520 vs 559 geometries, 260 vs 298 textures, 260 vs 276 shader programs; title time unchanged in SwiftShader (22 s). After Start the model came in by itself, no men in the bay or safe room, no page errors.
