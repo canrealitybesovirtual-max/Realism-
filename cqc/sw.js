@@ -34,6 +34,7 @@ self.addEventListener('activate', (e) => {
         const src = await caches.open(n);
         for (const req of await src.keys()) {
           if (REKEY && /\.glb(\?|$)/i.test(req.url)) continue;   // scrambled with the old build's key
+          { const k = keyOf(req); if (!k || FRESH.test(k.rel)) continue; }   // the page is network-first: never carry a stale one
           if (await dst.match(req)) continue;
           const r = await src.match(req); if (!r) continue;
           await dst.put(req, stamp(r, 0, await r.blob()));   // carried over, checked against the server on first use
