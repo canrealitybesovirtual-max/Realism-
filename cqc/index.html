@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.55</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.56</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.55</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.56</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -40248,7 +40248,7 @@ function egvPart(geo, gi, s0, c0) {
   try {
     const P = geo.attributes.position; if (!P || P.count < 3) { G.set(gi, null); return null; }
     const rd = (A, k) => { if (!A) return null; const n = A.count, o = new Float32Array(n * k); for (let i = 0; i < n; i++) { o[i * k] = A.getX(i); if (k > 1) o[i * k + 1] = A.getY(i); if (k > 2) o[i * k + 2] = A.getZ(i); } return o; };
-    let pos = rd(P, 3), nrm = rd(geo.attributes.normal, 3), uv = rd(geo.attributes.uv, 2), uv1 = rd(geo.attributes.uv1, 2), col = rd(geo.attributes.color, 3);
+    let pos = rd(P, 3), nrm = rd(geo.attributes.normal, 3), uv = rd(geo.attributes.uv, 2), uv1 = rd(geo.attributes.uv1, 2), uv2 = rd(geo.attributes.uv2, 2), col = rd(geo.attributes.color, 3);   // 3.56: uv2 too (the M4's maps read it: its copy drew chrome white)
     let idx;
     if (geo.index) {
       const I = geo.index, s = Math.max(0, s0 | 0), e = Math.min(I.count, s0 + c0, geo.drawRange.start + geo.drawRange.count);
@@ -40256,11 +40256,11 @@ function egvPart(geo, gi, s0, c0) {
     } else {
       const s = Math.max(s0 | 0, geo.drawRange.start), e = Math.min(P.count, s0 + c0, geo.drawRange.start + geo.drawRange.count), n = Math.max(0, e - s);
       const T = new THREE.BufferGeometry(), sl = (a, k) => a ? new THREE.BufferAttribute(a.slice(s * k, e * k), k) : null;
-      T.setAttribute('position', sl(pos, 3)); if (nrm) T.setAttribute('normal', sl(nrm, 3)); if (uv) T.setAttribute('uv', sl(uv, 2)); if (uv1) T.setAttribute('uv1', sl(uv1, 2)); if (col) T.setAttribute('color', sl(col, 3));
+      T.setAttribute('position', sl(pos, 3)); if (nrm) T.setAttribute('normal', sl(nrm, 3)); if (uv) T.setAttribute('uv', sl(uv, 2)); if (uv1) T.setAttribute('uv1', sl(uv1, 2)); if (uv2) T.setAttribute('uv2', sl(uv2, 2)); if (col) T.setAttribute('color', sl(col, 3));
       let W = T;
       if (n >= 3 * EGV.minTri) { try { W = MVFAST ? mergeVerticesFast(T) : mergeVertices(T); } catch (e) { W = T; } }   // welded so the simplifier can collapse it
       const g2 = (k) => W.attributes[k] ? W.attributes[k].array : null;
-      pos = g2('position'); nrm = g2('normal'); uv = g2('uv'); uv1 = g2('uv1'); col = g2('color');
+      pos = g2('position'); nrm = g2('normal'); uv = g2('uv'); uv1 = g2('uv1'); uv2 = g2('uv2'); col = g2('color');
       idx = W.index ? new Uint32Array(W.index.array) : (() => { const a = new Uint32Array(n); for (let i = 0; i < n; i++) a[i] = i; return a; })();
     }
     if (idx.length < 3) { G.set(gi, null); return null; }
@@ -40275,7 +40275,7 @@ function egvPart(geo, gi, s0, c0) {
     for (let i = 0; i < idx.length; i++) { const v = idx[i]; if (map[v] < 0) map[v] = n++; }
     const pk = (a, k) => { if (!a) return null; const o = new Float32Array(n * k); for (let v = 0; v < map.length; v++) if (map[v] >= 0) for (let j = 0; j < k; j++) o[map[v] * k + j] = a[v * k + j]; return o; };
     const ix = new Uint32Array(idx.length); for (let i = 0; i < idx.length; i++) ix[i] = map[idx[i]];
-    out = { pos: pk(pos, 3), nrm: pk(nrm, 3), uv: pk(uv, 2), uv1: pk(uv1, 2), col: pk(col, 3), idx: ix };
+    out = { pos: pk(pos, 3), nrm: pk(nrm, 3), uv: pk(uv, 2), uv1: pk(uv1, 2), uv2: pk(uv2, 2), col: pk(col, 3), idx: ix };
     if (!out.nrm) {                                                   // no normals of its own: made once here
       const T = new THREE.BufferGeometry(); T.setAttribute('position', new THREE.BufferAttribute(out.pos, 3)); T.setIndex(new THREE.BufferAttribute(ix, 1)); T.computeVertexNormals();
       out.nrm = T.attributes.normal.array;
@@ -40348,10 +40348,10 @@ function egvBake(g, key, t) {
 function egvMerge(into, parent, T) {
   const v = EGV.v;
   for (const [m, list] of into) {
-    const hasUv = list.some((x) => x[0].uv), hasUv1 = list.some((x) => x[0].uv1), hasCol = !!m.vertexColors;
+    const hasUv = list.some((x) => x[0].uv), hasUv1 = list.some((x) => x[0].uv1), hasUv2 = list.some((x) => x[0].uv2), hasCol = !!m.vertexColors;
     let V = 0, I = 0; for (const [P] of list) { V += P.pos.length / 3; I += P.idx.length; }
     if (!I) continue;
-    const pos = new Float32Array(V * 3), nrm = new Float32Array(V * 3), uv = hasUv ? new Float32Array(V * 2) : null, uv1 = hasUv1 ? new Float32Array(V * 2) : null, col = hasCol ? new Float32Array(V * 3).fill(1) : null;
+    const pos = new Float32Array(V * 3), nrm = new Float32Array(V * 3), uv = hasUv ? new Float32Array(V * 2) : null, uv1 = hasUv1 ? new Float32Array(V * 2) : null, uv2 = hasUv2 ? new Float32Array(V * 2) : null, col = hasCol ? new Float32Array(V * 3).fill(1) : null;
     const idx = V > 65535 ? new Uint32Array(I) : new Uint16Array(I);
     let vo = 0, io = 0;
     for (const [P, M] of list) {
@@ -40362,6 +40362,7 @@ function egvMerge(into, parent, T) {
       }
       if (uv && P.uv) uv.set(P.uv, vo * 2);
       if (uv1) uv1.set(P.uv1 || P.uv || new Float32Array(n * 2), vo * 2);
+      if (uv2) uv2.set(P.uv2 || P.uv1 || P.uv || new Float32Array(n * 2), vo * 2);
       if (col && P.col) col.set(P.col, vo * 3);
       for (let i = 0; i < P.idx.length; i += 3) {
         idx[io + i] = P.idx[i] + vo;
@@ -40374,6 +40375,7 @@ function egvMerge(into, parent, T) {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
     if (uv) geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     if (uv1) geo.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
+    if (uv2) geo.setAttribute('uv2', new THREE.BufferAttribute(uv2, 2));
     if (col) geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeBoundingSphere(); geo.computeBoundingBox();
@@ -40460,6 +40462,10 @@ function egvReady() { return EGV.on && (!ENEMY_LOD.on || ENEMY_LOD.MS || !ENEMY.
 function egvTick(now, force) {
   if (!egvReady() || rleanMap()) return;                             // (no men on the range map)
   const calm = force || edpCalm(now);
+  if (calm && EGRIP.on && VMH.on && HANDS.ready && now >= (EGRIP.fitAt || 0)) {   // 3.56 EGRIP: each gun type's fitted gloves made in a quiet moment (not when a man first shows)
+    for (const t of EDP.types) if (VMH.fits[t] === undefined && !EGRIP.want.has(t)) { EGRIP.fitAt = now + (force ? 0 : 1.2); egripFit(t); break; }
+    for (const t of EDP.types) if (VMH.fits[t] && !EGRIP.warmed.has(t)) { egripWarm(t); break; }
+  }
   // 1) the factory guns, built ahead (title, quiet moments): then no man ever shows a code-made gun
   if (calm && now >= EGV.next && EGV.builtAt !== TICK_AT && EDP.builtAt !== TICK_AT) {
     for (const t of EDP.types) {
@@ -41570,6 +41576,108 @@ const _fw = new THREE.Vector3(), _rt = new THREE.Vector3(), _up = new THREE.Vect
  * reach to their wrists; his model's hands are folded to a point while they show. Needs the fits (the arms rigs: not on the
  * Xbox / phones); none yet = the old grip. A VR player: the gun hand, and the support hand only while it is on the gun. */
 const NGRIP = { on: !/[?&]netgrip=off\b/.test(QS), mesh: !/[?&]netgrip=own\b/.test(QS), PS: new THREE.Matrix4().makeTranslation(-0.012, -0.012, -0.018).multiply(new THREE.Matrix4().makeScale(-1, 1, 1)), M: new THREE.Matrix4(), v: new THREE.Vector3() };   // 3.49: his own hands on the fitted grip spots (one glove look always); ?netgrip=mesh = the fitted glove meshes
+/* 3.56 EGRIP (?egrip=off): the AI men (and the co-op joiner's copies of them) hold their gun with the same fitted glove
+ * hands your own gun hands use (vmhFit: the pack hands fitted to each gun type, in the gun's own frame), so their grip on
+ * the grip and the handguard matches yours instead of the soldier model's closed fists. The gloves ride his gun copy (EGV
+ * root = the real gun's frame), his arms reach to their wrists, his model's hands fold away while they show. Shared per
+ * gun type and side (geometry and materials: no per-man copies). Within EGRIP.far of the camera only (beyond, his own
+ * hands: two draws less a man). The support glove leaves the gun while he reloads or throws. No fit for a type yet (the
+ * arms rigs: none on the Xbox / phones) = the old grip. A rifle's support glove slides back along the handguard when his
+ * arm cannot reach it. */
+const EGRIP = { on: !/[?&]egrip=off\b/.test(QS), far: IS_HEADSET ? 8 : 12, warmed: new Set(), vgDown: 0.012, vgBack: 0.016, vgRake: 0.3, vgCurl: [1.25, 1.45, 0.95], mats: new Map(), want: new Set(), g: new THREE.Matrix4(), t: new THREE.Matrix4(), w: new THREE.Vector3(), sh: new THREE.Vector3(), d: new THREE.Vector3(), one: new THREE.Vector3(1, 1, 1), c: new THREE.Vector3() };
+function egripFit(t) {
+  const F = VMH.fits[t];
+  if (F !== undefined || EGRIP.want.has(t)) return F || null;
+  const p = props.find((q) => q.item && q.item.kind === 'gun' && q.item.type === t && !q.removing);   // the fit is solved on a real gun of the type (once)
+  if (!p) return null;
+  EGRIP.want.add(t);
+  try { return vmhFit(p.item) || null; } catch (er) { console.warn('[egrip] fit', t, er); return null; }
+}
+// One set of glove materials (and its hand-root matrix) per gun type, side and hold: shared by every man.
+function egripMM(t, side, S, mir, vg) {
+  const mk = t + side + (vg ? 'v' : mir ? 'm' : '');
+  let MM = EGRIP.mats.get(mk);
+  if (!MM) {
+    const U = vg || !mir ? vmhFingU(S.FJ) : null, h = HANDS.list.find((x) => x.left === (mir ? false : side === 'L')); if (!h) return null;
+    if (U && S.FJ) {                                                 // the index finger: on the trigger (gun hand), wrapped round the foregrip
+      if (vg) U.uFA.value.fromArray(EGRIP.vgCurl); else U.uFA.value.fromArray(S.FJ.on);
+      if (U.uFS) U.uFS.value = vg ? 0 : (S.FJ.sOn || 0);
+    }
+    MM = { mats: S.mkMats(U), R: vmhRootM(h, S.H, S.M), geo: S.mesh.geometry }; EGRIP.mats.set(mk, MM);
+  }
+  return MM;
+}
+// Their shaders compiled in the background once the type's fit exists (they compiled when the first man showed: a stall mid-fight).
+function egripWarm(t) {
+  const F = VMH.fits[t]; if (!F || !F.sides || EGRIP.warmed.has(t) || !HANDS.ready) return;
+  EGRIP.warmed.add(t);
+  const grp = new THREE.Group(); grp.visible = false; grp.name = 'egrip-warm:' + t;
+  const add = (MM) => { if (MM) { const m = new THREE.Mesh(MM.geo, MM.mats); m.frustumCulled = false; grp.add(m); } };
+  if (F.sides.R) { add(egripMM(t, 'R', F.sides.R, false, false)); add(egripMM(t, 'L', F.sides.R, true, true)); }
+  if (F.sides.L) add(egripMM(t, 'L', F.sides.L, false, false)); else if (F.sides.R) add(egripMM(t, 'L', F.sides.R, true, false));
+  scene.add(grp); try { warmSoon(grp); } catch (e) { /* compiles when it shows */ }
+}
+function egripOn(e) {                                                // AI men and their co-op copies with a real-gun copy in hand
+  return EGRIP.on && !e.net && !e.mine3p && e.gun && e.gun.egv && e.gun.root && e.gun.root.visible && !e.dead && !e.downed && !e.surr && !e.unarmed && HANDS.ready && VMH.on;
+}
+function egripPre(e) {
+  e.ngrOn = e.ngrOn || [false, false]; e.ngrOn[0] = e.ngrOn[1] = false;
+  const G = e.gun && e.gun.egr; if (G) for (const k in G) if (G[k] && G[k].isMesh) G[k].visible = false;
+}
+function egripTarget(e, si, side, out) {
+  if (!egripOn(e)) return false;
+  if (side === 'L' && ((e.reloadT > 0) || (e.msw && e.msw.on) || e.enade || (e.gswW || 0) > 0.12)) return false;   // the support hand is busy
+  if (side === 'R' && e.enade) return false;
+  camera.getWorldPosition(EGRIP.c);
+  if (EGRIP.c.distanceToSquared(e.gunP) > EGRIP.far * EGRIP.far) return false;
+  const t = e.gun.type || (e.gun.egvT && e.gun.egvT.t), F = t && egripFit(t); if (!F || !F.sides) return false;
+  const W = e.gun.wr || {}, vfg = side === 'L' && W.vfg && W.vfg.isVector3 && F.sides.R ? W.vfg : null;   // a vertical grip fitted: the support glove holds it
+  let S = vfg ? F.sides.R : F.sides[side], mir = !!vfg;
+  if (!S && side === 'L' && e.gun.def && e.gun.def.cls === 'pistol' && F.sides.R) { S = F.sides.R; mir = true; }   // the pistol's support hand: the gun hand's glove mirrored (as NGRIP)
+  if (!S) return false;
+  const G = e.gun.egr || (e.gun.egr = {});
+  let m = G[side];
+  if (m && G['V' + side] !== !!vfg) { e.gun.root.remove(m); m = G[side] = null; }   // the grip came or went (a new copy is made per build: rare)
+  if (!m) {
+    const MM = egripMM(t, side, S, mir, !!vfg); if (!MM) return false;
+    m = G[side] = new THREE.Mesh(S.mesh.geometry, MM.mats);
+    m.matrixAutoUpdate = false; m.frustumCulled = false; m.castShadow = false; m.receiveShadow = true; m.raycast = () => {};
+    G['O' + side] = new THREE.Matrix4(); G['R' + side] = MM.R; G['V' + side] = !!vfg;
+    if (vfg) {                                                       // the gun hand's glove mirrored (a left hand round a grip), moved from the pistol grip to the foregrip (palm EGRIP.vgDown under its top), turned with a side-rail grip
+      const r = (e.gun.def && e.gun.def.vfgRoll) || 0;
+      // the gun hand's root is its palm on the back of the pistol grip: put that palm on the back of the foregrip
+      // (EGRIP.vgDown under its top, EGRIP.vgBack behind its axis), the grip's rake turned out (a foregrip is upright)
+      G['P' + side] = new THREE.Matrix4().makeTranslation(vfg.x, vfg.y, vfg.z).multiply(new THREE.Matrix4().makeRotationZ(r))
+        .multiply(new THREE.Matrix4().makeTranslation(0, -EGRIP.vgDown, EGRIP.vgBack)).multiply(new THREE.Matrix4().makeRotationX(EGRIP.vgRake)).multiply(new THREE.Matrix4().makeScale(-1, 1, 1));
+    } else if (mir) G['P' + side] = NGRIP.PS.clone();
+    else {                                                           // the support glove follows where this build holds the support (an M203, an angled grip move it)
+      G['P' + side] = new THREE.Matrix4();
+      const S0 = WR[t] && WR[t].support, S1 = W.support;
+      if (side === 'L' && S0 && S1 && S0.isVector3 && S1.isVector3 && S0.distanceToSquared(S1) > 1e-6) G['P' + side].makeTranslation(S1.x - S0.x, S1.y - S0.y, 0);
+    }
+    e.gun.root.add(m);
+  }
+  // reach: a rifle's support glove slides back along the handguard (up to 24 cm) until his arm gets there
+  let slide = 0;
+  if (side === 'L' && !mir && !vfg && e.B && e.sk) {
+    const reach = e.sk.upper + e.sk.fore - 0.03;
+    e.B.upperArmL.updateWorldMatrix(true, false); EGRIP.sh.setFromMatrixPosition(e.B.upperArmL.matrixWorld);
+    const wristAt = (z) => { EGRIP.g.compose(e.gunP, e.gunQ, EGRIP.one); EGRIP.t.makeTranslation(0, 0, z).multiply(G.PL); return EGRIP.w.setFromMatrixPosition(EGRIP.g.multiply(EGRIP.t).multiply(G.RL)); };
+    if (wristAt(0).distanceTo(EGRIP.sh) > reach) {
+      let lo = 0, hi = 0.24;
+      if (wristAt(hi).distanceTo(EGRIP.sh) > reach) slide = hi;
+      else { for (let i = 0; i < 10; i++) { const k = (lo + hi) / 2; if (wristAt(k).distanceTo(EGRIP.sh) > reach) lo = k; else hi = k; } slide = hi; }
+    }
+  }
+  G['O' + side].makeTranslation(0, 0, slide);
+  m.visible = true;
+  m.matrix.multiplyMatrices(G['O' + side], G['P' + side]); m.matrixWorldNeedsUpdate = true;
+  e.gun.root.updateWorldMatrix(false, false);
+  NGRIP.M.multiplyMatrices(e.gun.root.matrixWorld, m.matrix).multiply(G['R' + side]);
+  out.setFromMatrixPosition(NGRIP.M);
+  e.ngrOn[si] = true;
+  return true;
+}
 /* 3.43 NFEET (?netfeet=off): the other player's soldier walks with planted feet. Each foot stays where it landed (world
  * x / z) while the other swings; a foot that falls 0.1 m (walking) behind its spot under him (the sine stride's spot,
  * plus his velocity x 0.3 s: where it should land) steps there over 0.22-0.4 s by speed, lifted on an arc. One foot in
@@ -41766,7 +41874,7 @@ function gswStow(e, def, outP, outQ) {                             // the holste
   }
 }
 const _gswP = new THREE.Vector3(), _gswQ = new THREE.Quaternion();
-if (/[?&]dev\b/.test(QS) && window.__cqcNet) Object.assign(window.__cqcNet, { MSWAP, EGV, egvTick: (...a) => egvTick(...a), GSW, EFEET, eFlinch, gswWant, mswMag, enemyPose: (...a) => enemyPose(...a), spawnEnemy: (...a) => spawnEnemy(...a), removeEnemy: (...a) => removeEnemy(...a) });
+if (/[?&]dev\b/.test(QS) && window.__cqcNet) Object.assign(window.__cqcNet, { MSWAP, EGV, egvTick: (...a) => egvTick(...a), egvBuild: (k) => egvBuild(k), egvKey: (t, B) => egvKey(t, B), GSW, EFEET, eFlinch, gswWant, mswMag, enemyPose: (...a) => enemyPose(...a), spawnEnemy: (...a) => spawnEnemy(...a), removeEnemy: (...a) => removeEnemy(...a) });
 function gswPose(e, dt) {                                          // enemyPose, after the gun pose: blend toward its place
   const S = e.gsw; if (!S) { e.gswW = 0; return; }
   S.t += dt;
@@ -42240,6 +42348,7 @@ function enemyPose(e, dt, now) {
   // --- arms: right hand on the grip, left hand on the handguard ---
   const W = e.gun.wr;
   if (e.net && NGRIP.on) ngripPre(e);                             // 3.40 NGRIP: his fitted hands hidden until this frame uses them
+  else if (EGRIP.on && !e.net) egripPre(e);                       // 3.56 EGRIP: the AI men's fitted gloves
   for (let si = 0; si < 2; si++) {
     const s = si ? -1 : 1, side = si ? 'L' : 'R', SN = si ? POSE_L : POSE_R;
     if (s > 0) _ev.t.set(0, 0.035, 0.07);                         // wrist sits behind and above the palm
@@ -42260,6 +42369,7 @@ function enemyPose(e, dt, now) {
     _ev.p.set(s * 0.7, -0.75, 0.15).applyQuaternion(_ecq);       // elbows down and out
     _ev.c.set(0, 0, -1).applyQuaternion(_ecq);
     if (e.net && NGRIP.on && ngripTarget(e, si, side, NH, _ev.t)) { /* 3.40 NGRIP: the wrist where his fitted gun hand is */ }
+    else if (EGRIP.on && !e.net && egripTarget(e, si, side, _ev.t)) { /* 3.56 EGRIP: the wrist where his fitted glove is */ }
     if (e.net && NARM.on) narmSide(e, si, s, SN, dt, NH, cr);        // NARM: the other player's empty / item hands (never the AI)
     solveIK(B[SN.upperArm], B[SN.foreArm], sk.upper, sk.fore, _ev.t, _ev.p, _ev.c, B[SN.hand], _ev.q);
   }
@@ -42269,6 +42379,7 @@ function enemyPose(e, dt, now) {
   eRootUpd(e, false);
   enemySkinSync(e);                                               // step 66
   if (e.net && NGRIP.on) ngripHands(e);                           // 3.40 NGRIP: the soldier's own hands folded away where the fitted ones show
+  else if (EGRIP.on && !e.net) ngripHands(e);                     // 3.56 EGRIP: the same for the AI men
   if (CONFIG.enemy.castShadow && (e.speed > 0.15 || e.turning)) motionShadows();
 }
 
@@ -64782,7 +64893,7 @@ if (window.__cqcDev) Object.assign(window.__cqcDev, { bodyPre, bodyArms, BODY, S
 if (window.__cqcDev) Object.assign(window.__cqcDev, { G17M, G17L, g17MagKit, g17MagModel, g17MagRounds, g17RoundY, g17RoundZ, g17StockLight, SUP_TIP, supTip, wbSupSnap, wbMakeAtt, wbFreeze, createMag, updateMagVisual, seatMag, LIGHT_LENS, LIGHT_BUTTONS, LASER_SW, nearLightSwitch, updateLightMount, emittingGun, gunSwitch, EXTG });   // step 98
 if (window.__cqcDev) Object.assign(window.__cqcDev, { flashBlast, fragBlast, NADE });   // grenade effect tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { KIT, PANELLOOK, panelAtlasMat });
-if (window.__cqcDev) Object.assign(window.__cqcDev, { SKC, skinCullTick, skinCullAdd });   // sweep checks   // PANELLOOK tests
+if (window.__cqcDev) Object.assign(window.__cqcDev, { SKC, skinCullTick, skinCullAdd, EGRIP, egripFit, HANDS });   // sweep checks   // PANELLOOK tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { roomFloorAt, rLX, rLZ, enemyDown, surrStart, enemiesDyingUpdate, enemiesPostPhysics, stepPhysics, DROPFIX, dropFixCheck, dropFixSupported, EGC, egcClip, egcDropFree, enemyDropGun, WZ: () => WZ, TERM });   // dropped-gun tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { DG, locomote, stepPhysics, updateDoorsPost, headGuard, HG, netDoorGhost, rWX, rWZ, rLX, rLZ, netDoorRx, nudgeDoor, pushOutOf, doorSide, rebuildWalk, MIC, netVoiceMic, voxPress, voxKey, voxApply, applyMenu, MENU, MOD, MENU_BASE });   // DOORGHOST / VOX / one speed tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { MFL, mflProfile, mflChain, flashBurst, fireGun, BHEAD, bodyHeadYaw, rigNadeAt, enemyShoot, muzSync, muzChain, getMUZ: () => MUZ });   // muzzle flash by device, VR body heading
