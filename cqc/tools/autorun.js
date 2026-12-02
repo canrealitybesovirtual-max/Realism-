@@ -185,8 +185,9 @@ function installBot(cfg) {
           let pts;
           if (S && S.u) {
             const zF = (-S.d / 2 + S.zF) / 2, zN = (S.zN + S.zc) / 2, zC = (S.zc + S.d / 2) / 2, sP = -S.pad / 2, sL = S.run + S.mid / 2;
-            const up = [[X(sP), zC], [X(sP), zF], [X(sL), zF], [X(sL), zN], [X(sP), zN], [X(sP), zC], [R.exitX, zC]];
-            pts = S.up ? up : [[X(sP), zC], [X(sP), zN], [X(sL), zN], [X(sL), zF], [X(sP), zF], [X(sP), zC], [R.exitX, zC]];
+            pts = [[X(sP), zC]];                              // 3.34: one switchback per floor (k-floor wells)
+            for (let l = 0; l < (S.k || 1); l++) pts.push(...(S.up ? [[X(sP), zF], [X(sL), zF], [X(sL), zN], [X(sP), zN]] : [[X(sP), zN], [X(sL), zN], [X(sL), zF], [X(sP), zF]]));
+            pts.push([X(sP), zC], [R.exitX, zC]);
           } else if (S) {                                    // straight switchback (CONFIG.stairs.uturn off): flight 1 across, landing, flight 2 back
             const zL = S.zs * S.uLo, zH = -zL, sP = -S.pad / 2, sL = S.run + S.mid / 2, E = D.exitLeaf(R);
             pts = [[X(sP), zL], [X(sL), zL], [X(sL), zH], [X(sP), zH], [E.x, E.z - Math.sign(E.z) * 0.9]];

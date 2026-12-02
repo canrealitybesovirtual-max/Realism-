@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.33</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.34</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.33</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.34</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -3968,6 +3968,7 @@ const CONFIG = {
     extraChance: 0.3,          // ...and chance it holds one man more than planned
     landing: 1.35,             // m, depth of the corridor along each door wall (step 18); the doors swing over them
     upChance: 0.5,             // up or down, decided per stairwell (deterministic per room index)
+    multi: /[?&]multistair=off\b/.test(location.search) ? null : [0.5, 0.35],   // 3.34: chance of 1 / 2 floors in one stairwell (the rest 3); ?multistair=off = always 1
     uturn: true,               // step 83: the stairwell turns you round; the next wing runs back over (or under) the last
     levels: [-1, 6],           // lowest and highest floor index (0 = the floor the safe room starts on)
     pendant: 0.85,             // m above the upper landing: the pendant fitting over the flight
@@ -8768,7 +8769,10 @@ function roomPlan(i) {
       let dir = R2() < SC.upChance ? 1 : -1;
       if (level0 + dir > SC.levels[1]) dir = -1;
       if (level0 + dir < SC.levels[0]) dir = 1;
-      _plans.push({ slot: s, wing, k, type: 'stair', dir, entryLevel: level0, level: level0 + dir, number: `${wing.letter}-${floorDigit(level0)}00` });
+      let n = 1;                                                      // 3.34 MULTI-FLOOR: 1, 2 or 3 floors in one stairwell (own roll)
+      if (SC.multi) { const rn = mulberry32((roomSeed(s) ^ 0x3F100D)>>> 0)(); n = rn < SC.multi[0] ? 1 : rn < SC.multi[0] + SC.multi[1] ? 2 : 3;
+        while (n > 1 && (level0 + dir * n > SC.levels[1] || level0 + dir * n < SC.levels[0])) n--; }
+      _plans.push({ slot: s, wing, k, type: 'stair', dir, n, entryLevel: level0, level: level0 + dir * n, number: `${wing.letter}-${floorDigit(level0)}00` });
       continue;
     }
     const opts = Object.entries(wing.theme.types).filter(([t]) => !prev || t !== prev.type);
@@ -8910,10 +8914,11 @@ function stairParams(i, plan) {
     // floor; the far flight climbs from the ground pad, the near flight comes back to the top pad beside the corridor.
     const dU = Math.round((lc + 2 * fw + cw) * 100) / 100, zc = dU / 2 - lc;
     const ex2 = Math.round((-w / 2 + m + (w - 2 * m) * R()) * 100) / 100;
+    const k = Math.max(1, Math.min(3, plan.n | 0 || 1)), top = k * SC.rise;   // 3.34: k floors, the switchback stacked k times
     return {
       w, d: dU, entryX, exitX: ex2, seed: (roomSeed(i) ^ 0x5bd1e995) >>> 0, plan,
-      h: SC.rise + CONFIG.room.h, entryY: up ? 0 : SC.rise, exitY: up ? SC.rise : 0,
-      stair: { u: true, n, nf, riser, going: SC.going, run, mid, h1, fw, cw, lc, pad, side, rise: SC.rise, up, zs: 1, uLo: zc, zc, zN: zc - fw, zF: -dU / 2 + fw, d: dU,
+      h: top + CONFIG.room.h, entryY: up ? 0 : top, exitY: up ? top : 0,
+      stair: { u: true, n, nf, riser, going: SC.going, run, mid, h1, fw, cw, lc, pad, side, rise: SC.rise, k, top, up, zs: 1, uLo: zc, zc, zN: zc - fw, zF: -dU / 2 + fw, d: dU,
         uF: 0, xp: side * (w / 2 - pad), guard: SC.guard }
     };
   }
@@ -8953,7 +8958,7 @@ function troffCap(L, room) {
   const w = room ? room.w : 0, d = room ? room.d : 0, long = Math.max(w, d) / Math.max(1e-3, Math.min(w, d)) >= 2.2;
   const want = L.type === 'stair' || (room && room.kind === 'stair') ? 1 : w * d < 30 ? 1 : long ? 3 : 2;
   if (T.length <= want) return;
-  if (want === 1) { L.troffers = [T.slice().sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]))[0]]; if (L.type === 'stair' || (room && room.kind === 'stair')) L.troffers = [T[0]]; return; }
+  if (want === 1) { L.troffers = [T.slice().sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]))[0]]; if (L.type === 'stair' || (room && room.kind === 'stair')) L.troffers = room && room.stair && room.stair.k > 1 ? T.slice(0, 2) : [T[0]]; return; }   // 3.34: a multi-floor well keeps the fitting under the first corridor slab too
   const ax = w >= d ? 0 : 1;
   const s0 = T.slice().sort((a, b) => a[ax] - b[ax]), n = s0.length;
   const pick = Array.from({ length: want }, (_, i) => s0[Math.round((i + 0.5) * n / want - 0.5)]);
@@ -11522,11 +11527,20 @@ function wallWithTwoDoors(w, h, xa, ya, xb, yb, tile) {
 
 // Step 83: the U-turn well. Corridor along the door wall at each floor (the upper one a slab over the lower),
 // the far flight up from the ground pad, the half landing, the near flight back up to the top pad.
+// 3.34 MULTI-FLOOR: a k-floor well is the one-floor switchback stacked k times (y + l x rise). Floor l > 0 starts on a full
+// pad (it carries on from the floor below's top pad), so only the top floor has the top pad's edge, rail and the core's top.
 function* stairBuilderU(room, bGeo) {
+  const S = room.stair, K = S.k || 1;
+  for (let l = 0; l < K; l++) {
+    const yo = l * S.rise;
+    yield* stairLevelU(room, yo ? (geo, mat, x, y, ...a) => bGeo(geo, mat, x, y + yo, ...a) : bGeo, l === 0, l === K - 1);
+  }
+}
+function* stairLevelU(room, bGeo, first = true, last = true) {
   const { w, d } = room, M = KIT.mat, S = room.stair, SC = CONFIG.stairs, RM = room.mats;
   const X = (q) => stairX(S, q), FL = -Math.PI / 2, CE = Math.PI / 2, SL = 0.25;
   const fw = S.fw, g0 = S.going, rs = S.riser, nf = S.nf, run = S.run, mid = S.mid, GH = S.guard, sEnd = run + mid;
-  const zFc = -d / 2 + fw / 2, zNc = S.zc - fw / 2, zCc = S.zc + S.lc / 2, coreTop = S.rise + GH;
+  const zFc = -d / 2 + fw / 2, zNc = S.zc - fw / 2, zCc = S.zc + S.lc / 2, coreTop = last ? S.rise + GH : S.rise;
   const ryP = S.side * Math.PI / 2, ryT = -ryP;                  // a vertical plane facing the pad end / the turn
   const plate = (pw, len, k) => {
     const geo = surfacePlane(pw, len, CONFIG.tile.floor), uv = geo.attributes.uv;
@@ -11536,17 +11550,18 @@ function* stairBuilderU(room, bGeo) {
   const addPlate = (geo, ...args) => { bGeo(geo, RM.floor, ...args); geo.dispose(); };
   const wallP = (pw, ph, mat, ...args) => { const geo = surfacePlane(pw, ph, CONFIG.tile.wall); bGeo(geo, mat, ...args); geo.dispose(); };
   // Floors: both corridors, the ground pad, the top pad, the half landing; soffits under the two slabs.
-  addPlate(plate(w, S.lc, 0), 0, 0, zCc, FL);
+  if (first) addPlate(plate(w, S.lc, 0), 0, 0, zCc, FL);
   addPlate(plate(w, S.lc, 99), 0, S.rise, zCc, FL);
   addPlate(plate(S.pad, S.zc + d / 2, 11), X(-S.pad / 2), 0, (S.zc - d / 2) / 2, FL);
-  addPlate(plate(S.pad, fw, 13), X(-S.pad / 2), S.rise, zNc, FL);
+  if (!first) wallP(S.pad, S.zc + d / 2, M.ceil, X(-S.pad / 2), -SL, (S.zc - d / 2) / 2, CE);   // 3.34: soffit under a full pad
+  if (last) addPlate(plate(S.pad, fw, 13), X(-S.pad / 2), S.rise, zNc, FL);
   addPlate(plate(mid, S.zc + d / 2, 77), X(run + mid / 2), S.h1, (S.zc - d / 2) / 2, FL);
   wallP(w, S.lc, M.ceil, 0, S.rise - SL, zCc, CE);
-  wallP(S.pad, fw, M.ceil, X(-S.pad / 2), S.rise - SL, zNc, CE);
+  if (last) wallP(S.pad, fw, M.ceil, X(-S.pad / 2), S.rise - SL, zNc, CE);
   wallP(mid, S.zc + d / 2, M.ceil, X(run + mid / 2), S.h1 - 0.2, (S.zc - d / 2) / 2, CE);
   // Slab edges: the corridor's over the well, the top pad's over the ground pad.
   wallP(sEnd, SL, RM.wall, X(sEnd / 2), S.rise - SL / 2, S.zc, 0, Math.PI, 0);
-  wallP(S.pad, SL, RM.wall, X(-S.pad / 2), S.rise - SL / 2, S.zN, 0, Math.PI, 0);
+  if (last) wallP(S.pad, SL, RM.wall, X(-S.pad / 2), S.rise - SL / 2, S.zN, 0, Math.PI, 0);
   // Flights: far one climbing from the pad end, near one climbing back to it.
   const nose = rbox(fw - 0.012, 0.014, 0.05, 0.003);
   for (let k = 1; k <= nf; k++) {
@@ -11564,8 +11579,8 @@ function* stairBuilderU(room, bGeo) {
   wallP(run, coreTop, RM.wall, cX, coreTop / 2, S.zN, 0, 0, 0);
   wallP(S.cw, coreTop, RM.wall, X(run), coreTop / 2, (S.zF + S.zN) / 2, 0, ryT, 0);
   wallP(S.cw, coreTop, RM.wall, X(0), coreTop / 2, (S.zF + S.zN) / 2, 0, ryP, 0);
-  wallP(run, S.cw, RM.wall, cX, coreTop, (S.zF + S.zN) / 2, FL, 0, 0);
-  wallP(fw, S.rise - SL, RM.wall, X(0), (S.rise - SL) / 2, zNc, 0, ryP, 0);
+  if (last) wallP(run, S.cw, RM.wall, cX, coreTop, (S.zF + S.zN) / 2, FL, 0, 0);
+  if (first) wallP(fw, S.rise - SL, RM.wall, X(0), (S.rise - SL) / 2, zNc, 0, ryP, 0);   // 3.34: on an upper floor the flight from below arrives here
   // The string wall along the low corridor: solid up to the near flight's nosing line and the half landing.
   {
     const top = 0.06, ny = (q) => (q >= run ? S.h1 : S.rise - (S.rise - S.h1) * q / run - rs * 0.5);
@@ -11614,13 +11629,17 @@ function* stairBuilderU(room, bGeo) {
   rail(zB, sEnd, S.h1 + GH, run, S.h1 + GH, 0.024);
   rail(zB, run, S.h1 + GH, 0, S.rise + GH, 0.024);
   const zH = S.zc + 0.03;                                         // the upper corridor's edge, over the well
-  bal(zH, () => S.rise, () => S.rise + GH, 0.05, sEnd);
-  rail(zH, 0, S.rise + GH, sEnd, S.rise + GH, 0.024);
-  bGeo(postGeo, M.steel, X(sEnd - 0.02), S.rise + (GH + 0.05) / 2, zH, 0, 0, 0, 1, GH + 0.05, 1);
+  if (last) {                                                    // 3.34: below the top floor the next floor's string wall guards this edge
+    bal(zH, () => S.rise, () => S.rise + GH, 0.05, sEnd);
+    rail(zH, 0, S.rise + GH, sEnd, S.rise + GH, 0.024);
+    bGeo(postGeo, M.steel, X(sEnd - 0.02), S.rise + (GH + 0.05) / 2, zH, 0, 0, 0, 1, GH + 0.05, 1);
+  }
   const zP = S.zN + 0.03;                                         // the top pad's edge, over the ground pad
-  for (let q = -S.pad + 0.06; q < -0.03; q += 0.11) bGeo(picket, M.steel, X(q), S.rise + GH / 2, zP, 0, 0, 0, 1, GH, 1, false);
-  rail(zP, -S.pad, S.rise + GH, 0, S.rise + GH, 0.024);
-  bGeo(postGeo, M.steel, X(-0.02), S.rise + (GH + 0.05) / 2, zP, 0, 0, 0, 1, GH + 0.05, 1);
+  if (last) {
+    for (let q = -S.pad + 0.06; q < -0.03; q += 0.11) bGeo(picket, M.steel, X(q), S.rise + GH / 2, zP, 0, 0, 0, 1, GH, 1, false);
+    rail(zP, -S.pad, S.rise + GH, 0, S.rise + GH, 0.024);
+    bGeo(postGeo, M.steel, X(-0.02), S.rise + (GH + 0.05) / 2, zP, 0, 0, 0, 1, GH + 0.05, 1);
+  }
   for (const gg of tmp) gg.dispose();
   picket.dispose(); postGeo.dispose(); capGeo.dispose(); armGeo.dispose();
   yield;
@@ -11818,7 +11837,8 @@ function* stairBuilder(room) {
   };
   const zC = S.u ? S.zc + S.lc / 2 : 0;
   floorPlate(loLv, 0, S.u ? zC : zLowC);
-  floorPlate(hiLv, S.rise, S.u ? zC : zHighC);
+  for (let l = 1; l < (S.k || 1); l++) floorPlate(loLv + l, l * S.rise, zC);   // 3.34: every floor of a multi-floor well
+  floorPlate(hiLv, S.top || S.rise, S.u ? zC : zHighC);
   { const [fx, fz, fry] = fixtureAt('right', S.u ? -zC : -zLowC, w, d); bProto(P.extinguisher, fx, 0, fz, fry); }
   bProto(P.sprinkler, w * 0.25, h, d / 4, 0);   // one head (was two)
   // Pendant rods for any fitting hung below the ceiling.
@@ -12002,6 +12022,18 @@ const _fl = new THREE.Vector3();
 // rise, the pads beside the core are flat, each flight ramps along the nosing line, and the half
 // landing where you turn is flat at h1.
 function stairFloor(S, lx, lz, hint = 0) {
+  if (S.u && S.k > 1) {                                         // 3.34: k floors: each floor's switchback, the one closest to where you are
+    const l0 = Math.max(0, Math.min(S.k - 1, Math.floor(hint / S.rise)));
+    let best = 0, bd = Infinity;
+    for (let l = Math.max(0, l0 - 1); l <= Math.min(S.k - 1, l0 + 1); l++) {
+      const y = l * S.rise + stairFloor1(S, lx, lz, hint - l * S.rise), dd = Math.abs(y - hint);
+      if (dd < bd - 1e-6) { bd = dd; best = y; }
+    }
+    return best;
+  }
+  return stairFloor1(S, lx, lz, hint);
+}
+function stairFloor1(S, lx, lz, hint) {
   if (S.u) {                                                  // step 83: U-turn well (two floors over the corridor and the pad)
     const q = S.side * (S.xp - lx), top = hint > S.rise * 0.5 ? S.rise : 0;
     if (lz >= S.zc) return top;                              // the corridor at either floor
@@ -12124,6 +12156,7 @@ function activateRoom(room) {
       const lowOpen = sills[0] <= 0.01, highOpen = sills[sills.length - 1] > 0.01;
       if (!lowOpen) walk(xm, zc, (x1 - x0) / 2, T / 2, h, 0, { lvTop: sills[0] - 0.3 });                   // under the raised doorway, for the floor below
       else if (!highOpen) walk(xm, zc, (x1 - x0) / 2, T / 2, h, 0, { bot: sills[0] + D.height + 0.2 });  // the wall over the low doorway, for anyone on the floor above
+      else if (room.stair.k > 1) walk(xm, zc, (x1 - x0) / 2, T / 2, h, 0, { bot: D.height + 0.2, lvTop: sills[sills.length - 1] - 0.3 });   // 3.34: the floors between the two doorways
     }
   } else {
     endWall(-d / 2 - T / 2, room.exitX, room.exitY);
@@ -12132,27 +12165,35 @@ function activateRoom(room) {
   if (U) {
     // Step 83: tread blocks of both flights, the half landing, the top pad and the corridor slab, the core.
     // Walk boxes that only hold on one floor: under the near flight and the landing (ground), the edges (above).
-    const S = room.stair, X = (q) => stairX(S, q), g0 = S.going, sEnd = S.run + S.mid, SL = 0.25;
-    const blk = (q0, q1, z0, z1, y0, y1, kind = 'concrete', fr = 0.8) => box(Math.abs(q1 - q0) / 2, (y1 - y0) / 2, Math.abs(z1 - z0) / 2, (X(q0) + X(q1)) / 2, (y0 + y1) / 2, (z0 + z1) / 2, fr, 0, kind);
-    const wbox = (q0, q1, z0, z1, top, lv) => walk((X(q0) + X(q1)) / 2, (z0 + z1) / 2, Math.abs(q1 - q0) / 2, Math.abs(z1 - z0) / 2, top, 0, lv);
-    for (let k = 1; k < S.nf; k++) {
-      blk((k - 1) * g0, k * g0, -d / 2, S.zF, 0, k * S.riser);
-      blk(S.run - k * g0, S.run - (k - 1) * g0, S.zN, S.zc, Math.max(0, S.h1 + k * S.riser - 0.6), S.h1 + k * S.riser);
+    const S = room.stair, X = (q) => stairX(S, q), g0 = S.going, sEnd = S.run + S.mid, SL = 0.25, K = S.k || 1;
+    let yo = 0;                                                   // 3.34: the floor this switchback starts on (k-floor wells: one per floor)
+    const blk = (q0, q1, z0, z1, y0, y1, kind = 'concrete', fr = 0.8) => box(Math.abs(q1 - q0) / 2, (y1 - y0) / 2, Math.abs(z1 - z0) / 2, (X(q0) + X(q1)) / 2, yo + (y0 + y1) / 2, (z0 + z1) / 2, fr, 0, kind);
+    const wbox = (q0, q1, z0, z1, top, lv) => walk((X(q0) + X(q1)) / 2, (z0 + z1) / 2, Math.abs(q1 - q0) / 2, Math.abs(z1 - z0) / 2, yo + top, 0, lv);
+    const lvO = (o) => { const r = {}; if (o.lvTop !== undefined) r.lvTop = yo + o.lvTop; if (o.bot !== undefined) r.bot = yo + o.bot; else if (yo) r.bot = yo + 1.15; return r; };   // a box of an upper floor: not for anyone below that floor
+    wbox(0, S.run, S.zF, S.zN, (K - 1) * S.rise + S.rise + S.guard);   // the core wall, all floors
+    for (let l = 0; l < K; l++) {
+      yo = l * S.rise; const last = l === K - 1;
+      for (let k = 1; k < S.nf; k++) {
+        blk((k - 1) * g0, k * g0, -d / 2, S.zF, 0, k * S.riser);
+        blk(S.run - k * g0, S.run - (k - 1) * g0, S.zN, S.zc, Math.max(0, S.h1 + k * S.riser - 0.6), S.h1 + k * S.riser);
+      }
+      blk(S.run, sEnd, -d / 2, S.zc, S.h1 - 0.3, S.h1, 'concrete', 0.75);              // half landing
+      if (last) blk(-S.pad, 0, S.zN, S.zc, S.rise - SL, S.rise, 'concrete', 0.75);     // top pad
+      else blk(-S.pad, 0, -d / 2, S.zc, S.rise - SL, S.rise, 'concrete', 0.75);         // 3.34: the next floor's full pad
+      box(w / 2 + t, SL / 2, (d / 2 + T - S.zc) / 2, 0, yo + S.rise - SL / 2, (S.zc + d / 2 + T) / 2, 0.75, 0, 'concrete');   // corridor slab
+      blk(0, S.run, S.zF, S.zN, 0, last ? S.rise + S.guard : S.rise, 'plaster', 0.5);   // core wall
+      blk(0, sEnd, S.zc - 0.12, S.zc, 0, S.h1, 'plaster', 0.5);                        // string wall under the near flight and the landing
+      if (!l) {                                                     // floor 0 only: above it the flight from the floor below arrives there
+        blk(-0.06, 0, S.zN, S.zc, 0, S.rise - SL, 'plaster', 0.5);                      // end wall under the top pad
+        wbox(0, sEnd, S.zN, S.zc, S.h1, { lvTop: S.h1 - 0.3 });                         // the space under the near flight and the landing
+        wbox(S.run, sEnd, -d / 2, S.zN, S.h1, { lvTop: S.h1 - 0.3 });
+      }
+      wbox(0, sEnd, S.zc - 0.06, S.zc + 0.06, S.rise + S.guard, lvO({ bot: S.h1 - 0.3 }));   // balustrades along the corridor edge (flight, landing, upper corridor)
+      if (last) wbox(-S.pad, 0, S.zN - 0.03, S.zN + 0.06, S.rise + S.guard, lvO({ bot: S.rise - 0.2 }));   // the top pad's edge
+      // RAILCOL (?railcol=off): the balustrades as thin sloped slabs only bodies and props meet (rounds pass between the pickets)
+      railSlabs(room, X, (q) => yo + (q >= S.run ? S.h1 : S.h1 + (S.rise - S.h1) * (S.run - q) / S.run), 0, sEnd, S.zc - 0.04, S.zc + 0.04, S.guard, [S.run]);
+      if (last) railSlabs(room, X, () => yo + S.rise, -S.pad, 0, S.zN - 0.03, S.zN + 0.04, S.guard);
     }
-    blk(S.run, sEnd, -d / 2, S.zc, S.h1 - 0.3, S.h1, 'concrete', 0.75);              // half landing
-    blk(-S.pad, 0, S.zN, S.zc, S.rise - SL, S.rise, 'concrete', 0.75);               // top pad
-    box(w / 2 + t, SL / 2, (d / 2 + T - S.zc) / 2, 0, S.rise - SL / 2, (S.zc + d / 2 + T) / 2, 0.75, 0, 'concrete');   // corridor slab
-    blk(0, S.run, S.zF, S.zN, 0, S.rise + S.guard, 'plaster', 0.5);                  // core wall
-    blk(0, sEnd, S.zc - 0.12, S.zc, 0, S.h1, 'plaster', 0.5);                        // string wall under the near flight and the landing
-    blk(-0.06, 0, S.zN, S.zc, 0, S.rise - SL, 'plaster', 0.5);                        // end wall under the top pad
-    wbox(0, S.run, S.zF, S.zN, S.rise + S.guard);
-    wbox(0, sEnd, S.zN, S.zc, S.h1, { lvTop: S.h1 - 0.3 });                            // the space under the near flight and the landing
-    wbox(S.run, sEnd, -d / 2, S.zN, S.h1, { lvTop: S.h1 - 0.3 });
-    wbox(0, sEnd, S.zc - 0.06, S.zc + 0.06, S.rise + S.guard, { bot: S.h1 - 0.3 });   // balustrades along the corridor edge (flight, landing, upper corridor)
-    wbox(-S.pad, 0, S.zN - 0.03, S.zN + 0.06, S.rise + S.guard, { bot: S.rise - 0.2 });   // the top pad's edge
-    // RAILCOL (?railcol=off): the balustrades as thin sloped slabs only bodies and props meet (rounds pass between the pickets)
-    railSlabs(room, X, (q) => (q >= S.run ? S.h1 : S.h1 + (S.rise - S.h1) * (S.run - q) / S.run), 0, sEnd, S.zc - 0.04, S.zc + 0.04, S.guard, [S.run]);
-    railSlabs(room, X, () => S.rise, -S.pad, 0, S.zN - 0.03, S.zN + 0.04, S.guard);
   }
   if (room.stair && !U) {
     // Step 18: the switchback. A solid block under every tread of both flights, under the half landing,
@@ -15664,7 +15705,7 @@ const NET_WHY = {
 // C3a VERSION: both sides must run the same protocol (bump NET_PROTO on any change to the messages or the room generator).
 // The joiner sends it in its connection metadata and 'hi', the host in 'hi' and the lobby's 'info'; a different or missing
 // one ends the link on both sides with this message, and that code is never dialled again (NET.verBad) on this page.
-const NET_PROTO = 19;                                               // 3.06: gun build keys are strings, the versus seed is small
+const NET_PROTO = 20;                                               // 3.06: gun build keys are strings, the versus seed is small
 const NET_BUILD = (() => { try { const m = /(\d+\.\d+)/.exec((document.getElementById('verTag') || {}).textContent || ''); return m ? m[1] : '?'; } catch (e) { return '?'; } })();
 NET_WHY.version = () => `the other player runs a different version (${NET_BUILD} vs ${NET.verOther || 'an older one'}): both reload the page`;
 NET.verBad = new Set(); NET.verOther = ''; NET.hiOk = false; NET.verSaidAt = -1e9;
@@ -53016,6 +53057,22 @@ function sbBand(S, lz, o) {
 // The stair surface under room-local (lx, lz) at about height ly: a tread (its top, q span, downhill side), or a pad /
 // landing with the flight's top edge it spills over (qe), or null (corridors, the core, nothing that drops away).
 function sbAt(S, lx, lz, ly) {
+  if (S.u && S.k > 1) {                                          // 3.34: k floors: the highest tread / pad under the point
+    const l0 = Math.max(0, Math.min(S.k - 1, Math.floor(ly / S.rise)));
+    let pick = -1, pt = -Infinity, low = -1;
+    for (let l = Math.max(0, l0 - 1); l <= Math.min(S.k - 1, l0 + 1); l++) {
+      const o = sbAt1(S, lx, lz, ly - l * S.rise); if (!o) return null;
+      const t = l * S.rise + o.top;
+      if (low < 0) low = l;
+      if (t <= ly + 0.35 && t > pt) { pt = t; pick = l; }
+    }
+    const l = pick >= 0 ? pick : low, o = sbAt1(S, lx, lz, ly - l * S.rise);
+    if (o && l) { o.top += l * S.rise; if (o.nTop != null) o.nTop += l * S.rise; }
+    return o;
+  }
+  return sbAt1(S, lx, lz, ly);
+}
+function sbAt1(S, lx, lz, ly) {
   const o = SBL.o, b = sbBand(S, lz, o);
   if (!b) return null;
   const q = S.side * (S.xp - lx), g = S.going, R = S.riser, E = SBL.edge, BIG = 1e3;
