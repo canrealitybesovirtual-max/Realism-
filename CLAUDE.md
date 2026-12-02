@@ -3649,3 +3649,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC 3.18: bigger lane TV
 - bayTvBuild: a 36 in screen (body 0.80 x 0.455 m, screen 0.776 x 0.437, half the booth's width), centre 2.05 m, still tilted 0.45 rad to the eye; short mount to the beam. Bottom edge stays above the line of sight (targets fully visible when aiming, checked by screenshot); clears the lane number box. Same canvas, so text is 1.45x larger.
+
+## CQC 3.19: LED puck in each booth (BLED, ?boothled=off; headset check needed)
+- A minimal LED puck (black housing, bright diffuser that blooms on Cinematic) in the canopy over each booth (z0 + 0.62, y 2.446). Its light is baked, no light object: two additive cards shared by every booth (counter top, booth floor) worked out from the puck (lambertian: E = I h^2 / d^4, peak 0.2 on the counter). On the black rubber mat the floor pool is barely visible, as it would be. Merged with the bay (2 more materials, 3 draws for all booths).
+- Bullet "backwards" report: checked headless, level rounds drop and drift the right way (9 mm at 100 m 0.45 m low and 1.2 cm right, AKM 0.11 m low, AWM 0.06 m; aim 15 cm left / high at 7 m lands 15 cm left / high). fireGun's zero (bore angled up to cross the sight line) read correct. Waiting on the user for what looked inverted.
