@@ -3582,3 +3582,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - While a bay is live (bayFarTick) the camera far plane and CONFIG.weapons.rayRange are 560 m (60 m otherwise). Breakable walls, grime field and bounce bake skip the bay.
 - Old 3.06 targets / steel / board removed (targets come back in step 2). NET_PROTO 6.
 - Checked headless (SwiftShader, Cinematic): builds, no page errors, screenshots from the booth, down range and the walkway.
+
+## CQC 3.08: range step 1 checked against real range design (headset check needed)
+- Checked with the range design guides (NRA Range Source Book excerpts, DoD Range Design Criteria, Action Target catalogue): lanes 42-60 in (NRA UK 1.6 m), baffles 25-30 deg from the ceiling and full width, a horizontal shield over the firing line to ~12 ft downrange, target lighting in protected banks across the range, booth panels at least 6 ft, firing line depth at least 2.5 m, ceiling 10-12 ft.
+- Changes: bay 10 m wide (6 x 1.6 m lanes, was 12 m / 1.9 m), strips at x -3.2 / 0 / 3.2, baffles 28 deg and 0.9 m deep (were 54 deg), the firing-line shield (horizontal, 4.2 m), a target light bank every 25 m (black housing, lens aimed downrange), lighter rubber-faced baffles. NET_PROTO 7.
+- Checked headless: walked from the safe room through its door into the bay up to a booth counter (collision right); rays from the firing line at 0.3-2.0 m height reach the trap at 497 m (rayRange and far plane 560); 23 draw calls / 43k triangles from a booth.
+- CC0 asset catalogues searched (3dassets.dev: silhouette target, target carrier rail, paper target frame) for reference; not imported (models built in code to match the bay).
