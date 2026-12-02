@@ -3588,3 +3588,11 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Changes: bay 10 m wide (6 x 1.6 m lanes, was 12 m / 1.9 m), strips at x -3.2 / 0 / 3.2, baffles 28 deg and 0.9 m deep (were 54 deg), the firing-line shield (horizontal, 4.2 m), a target light bank every 25 m (black housing, lens aimed downrange), lighter rubber-faced baffles. NET_PROTO 7.
 - Checked headless: walked from the safe room through its door into the bay up to a booth counter (collision right); rays from the firing line at 0.3-2.0 m height reach the trap at 497 m (rayRange and far plane 560); 23 draw calls / 43k triangles from a booth.
 - CC0 asset catalogues searched (3dassets.dev: silhouette target, target carrier rail, paper target frame) for reference; not imported (models built in code to match the bay).
+
+## CQC 3.09: range step 2, target carriers and silhouette targets (headset check needed)
+- BAYT section (after bayLightMaps): every lane's rail carries a target carrier (black trolley housing, silver end plates, wheels in the rail, status bar, an angled AR500 deflector, hanger rods, silver clamp bar and clips) holding a life-size silhouette on paper (0.62 x 1.75 m, feet 0.42 m off the floor) over a kraft backer.
+- The figure (bayFigurePath, metres): head, neck, shoulders, arms by the sides, legs apart. Styles black / grey / white (BAYT.style, per lane L.style). Rings on the chest as in the user's reference: X and 10 red, 9 / 8 / 7 ovals with their numbers; 5 anywhere else on the figure, 0 on the paper.
+- Each lane's sheet is its own canvas (620 px/m): every round leaves its hole (lead wipe, torn lip) where it went; the first sheet a round meets scores (L.hits, pts, best, xs, last); rounds go on through to the trap. Colliders: the paper (tagged bay paper) and the deflector plate (metal), moved with the carrier (setTranslationWrtParent).
+- bayTargetAt(room, lane, m): carrier to m metres from the firing line (2-500 m; 7 m at start). Moving parts are lit by the bay's light map at their height (uv1). NET_PROTO 8.
+- Checked headless: 7 traced 9 mm rounds at lane 3 scored 10 / 9 / 8 / 5 / 0 / 0 / miss as the rings say, holes drawn; screenshots from the booth, the target close up and the carriers at 7 / 10 / 15 / 25 m.
+- Next (step 3): the four booth buttons (send / return / reset / target type), carrier travel, overhead TVs.
