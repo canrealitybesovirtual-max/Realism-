@@ -26,20 +26,53 @@ const C_WALL = 0xd8d4c8, C_CEIL = 0xb7b7b2, C_CORR_WALL = 0xc9c6bb, C_FRAME = 0x
   C_BASE = 0x1e1e1e, C_DUCT = 0x9da3a7, C_PIPE = 0xd8d5cb, C_SPRINK = 0xa3352c, C_COND = 0x8e9295, C_HANG = 0x6d7073, C_LAMP = 0xfff6dc,
   C_HAND = 0x4a4d50;
 const rgb = h => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
+// Replica-level finishes and tints (photos: cream painted walls, bare concrete in the 100 corridors, sealed concrete and
+// vinyl tile floors, painted concrete ceilings).
+const C_FL_CONC = 0x8e8a83, C_FL_VINYL = 0xbcb7a9, C_FL_BASE = 0x75716a, C_RAW_WALL = 0xb7b4ab, C_ORANGE = 0xc4521f, C_TREAD = 0x7b7f82, C_EMERG = 0xffe2b0;
+const VINYL_T = new Set(['bunk', 'soq', 'safe', 'off', 'med', 'ward', 'rec', 'cmd', 'mess']);
+function layerOf(col) {
+  switch (col) {
+    case 0xb7b7b2: return LAY.ceil;                                               // C_CEIL
+    case 0x9a9890: case 0x8c8a84: case C_RAW_WALL: return LAY.raw;                // columns, slab edges, bare walls
+    case 0x55575a: case 0x141414: case 0xc8a227: case 0xa3352c: case 0x4a4d50: case C_ORANGE: case C_TREAD: case 0x6b6e70: return LAY.steel;
+    case 0x1e1e1e: return LAY.rubber;
+    case 0x9da3a7: case 0x8e9295: case 0x6d7073: return LAY.galv;
+    case 0xfff6dc: return LAY.lamp;
+    case C_EMERG: return LAY.emerg;
+    case C_FL_CONC: case C_FL_BASE: return LAY.concF;
+    case C_FL_VINYL: return LAY.vinyl;
+    default: return LAY.paint;
+  }
+}
 
 // ---------------------------------------------------------------- geometry accumulator (triangles, per cell)
-function Acc() { return { p: [], n: [], c: [] }; }
-function quad(A, a, b, c, d, n, col, shade) {         // a,b,c,d corners in order round the quad; triangle winding fixed to face n
+// Accumulator per cell. Besides position / normal / colour every vertex carries its finish layer (m) and, for the
+// lightmap, the quad it belongs to (lq, -1 = lit per vertex) and its corner parameters (lp: s along a->b, t along a->d).
+// q lists the lightmapped quads (corners a, b, d and the normal).
+function Acc() { return { p: [], n: [], c: [], m: [], lq: [], lp: [], q: [] }; }
+// Finish layers (texture array slices, see zc-look.mjs)
+export const LAY = { paint: 0, ceil: 1, concF: 2, vinyl: 3, galv: 4, steel: 5, rubber: 6, raw: 7, lamp: 8, emerg: 9 };
+let LAYER = -1;                                         // set by a caller to force the finish of the next pieces
+const setLayer = l => { LAYER = l; };
+const SHADE_OFF = { on: false };                        // replica levels: the bake supplies shading, no fake darkening
+function quad(A, a, b, c, d, n, col, shade, lmq) {    // a,b,c,d corners in order round the quad; triangle winding fixed to face n
   const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
   const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
   const flip = cx * n[0] + cy * n[1] + cz * n[2] < 0;
-  const V = flip ? [a, c, b, a, d, c] : [a, b, c, a, c, d];
-  const k = rgb(col);
-  for (const v of V) {
+  const V = flip ? [a, c, b, a, d, c] : [a, b, c, a, c, d], ST = flip ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3];
+  const k = rgb(col), lay = LAYER >= 0 ? LAYER : layerOf(col);
+  let qi = lmq;
+  if (qi === undefined) { qi = A.q.length; A.q.push({ a, b, d, n }); }
+  const CS = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  for (let i = 0; i < 6; i++) {
+    const v = V[i];
     A.p.push(v[0], v[1], v[2]); A.n.push(n[0], n[1], n[2]);
-    const s = shade ? shade(v) : 1; A.c.push(k[0] * s, k[1] * s, k[2] * s);
+    const s = shade && !SHADE_OFF.on ? shade(v) : 1; A.c.push(k[0] * s, k[1] * s, k[2] * s);
+    A.m.push(lay); A.lq.push(qi); A.lp.push(CS[ST[i]][0], CS[ST[i]][1]);
   }
+  return qi;
 }
+const pushVL = (A, lay) => { A.m.push(lay); A.lq.push(-1); A.lp.push(0, 0); };   // a per-vertex-lit vertex
 // Box (axis aligned) -> 6 faces (skip faces in `skip`, e.g. 'b' bottom)
 function box(A, x0, y0, z0, x1, y1, z1, col, skip = '') {
   const s = v => 1;
@@ -56,29 +89,35 @@ function tube(A, p0, p1, r, n, col, caps = false) {
   const d = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], L = Math.hypot(...d) || 1, w = d.map(v => v / L);
   const ref = Math.abs(w[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
   let u = cross(w, ref); const ul = Math.hypot(...u); u = u.map(v => v / ul); const v = cross(w, u);
-  const k = rgb(col), ring = [];
+  const k = rgb(col), ring = [], lay = LAYER >= 0 ? LAYER : layerOf(col);
   for (let i = 0; i <= n; i++) { const a = i / n * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a); ring.push([u[0] * c + v[0] * s, u[1] * c + v[1] * s, u[2] * c + v[2] * s]); }
   const P = (q, nn) => [q[0] + nn[0] * r, q[1] + nn[1] * r, q[2] + nn[2] * r];
+  // winding: front faces outward (checked on the first segment, the same for all)
+  const f0 = P(p0, ring[0]), f1 = P(p1, ring[0]), f2 = P(p1, ring[1]), cr0 = cross([f1[0] - f0[0], f1[1] - f0[1], f1[2] - f0[2]], [f2[0] - f0[0], f2[1] - f0[1], f2[2] - f0[2]]);
+  const out = cr0[0] * (ring[0][0] + ring[1][0]) + cr0[1] * (ring[0][1] + ring[1][1]) + cr0[2] * (ring[0][2] + ring[1][2]) > 0;
   for (let i = 0; i < n; i++) {
     const n0 = ring[i], n1 = ring[i + 1];
-    for (const [q, nn] of [[p0, n0], [p1, n0], [p1, n1], [p0, n0], [p1, n1], [p0, n1]]) { A.p.push(...P(q, nn)); A.n.push(...nn); A.c.push(...k); }
+    for (const [q, nn] of out ? [[p0, n0], [p1, n0], [p1, n1], [p0, n0], [p1, n1], [p0, n1]] : [[p0, n0], [p1, n1], [p1, n0], [p0, n0], [p0, n1], [p1, n1]]) { A.p.push(...P(q, nn)); A.n.push(...nn); A.c.push(...k); pushVL(A, lay); }
   }
   if (caps) for (const [q, sg] of [[p0, -1], [p1, 1]]) for (let i = 0; i < n; i++) {
     const nn = w.map(x => x * sg);
-    for (const pt of sg > 0 ? [q, P(q, ring[i]), P(q, ring[i + 1])] : [q, P(q, ring[i + 1]), P(q, ring[i])]) { A.p.push(...pt); A.n.push(...nn); A.c.push(...k); }
+    for (const pt of sg > 0 ? [q, P(q, ring[i]), P(q, ring[i + 1])] : [q, P(q, ring[i + 1]), P(q, ring[i])]) { A.p.push(...pt); A.n.push(...nn); A.c.push(...k); pushVL(A, lay); }
   }
 }
 // Surface of revolution about a vertical axis: prof = [[r, y], ...] bottom to top, smooth normals.
 function lathe(A, cx, cz, prof, n, col, shade) {
-  const k = rgb(col);
+  const k = rgb(col), lay = LAYER >= 0 ? LAYER : layerOf(col);
   for (let j = 0; j + 1 < prof.length; j++) {
     const [r0, y0] = prof[j], [r1, y1] = prof[j + 1], dr = (r1 - r0) / ((y1 - y0) || 1e-6);
     const ny = -dr, nl = Math.hypot(1, ny);
     for (let i = 0; i < n; i++) {
       const a0 = i / n * 2 * Math.PI, a1 = (i + 1) / n * 2 * Math.PI;
       const V = (r, y, a) => [cx + r * Math.cos(a), y, cz + r * Math.sin(a)], N = a => [Math.cos(a) / nl, ny / nl, Math.sin(a) / nl];
-      for (const [r, y, a] of [[r0, y0, a0], [r1, y1, a1], [r1, y1, a0], [r0, y0, a0], [r0, y0, a1], [r1, y1, a1]]) {
-        const s = shade ? shade(y) : 1; A.p.push(...V(r, y, a)); A.n.push(...N(a)); A.c.push(k[0] * s, k[1] * s, k[2] * s);
+      const am = (a0 + a1) / 2, nm = N(am), q0 = V(r0, y0, a0), q1 = V(r1, y1, a1), q2 = V(r1, y1, a0);
+      const cr = cross([q1[0] - q0[0], q1[1] - q0[1], q1[2] - q0[2]], [q2[0] - q0[0], q2[1] - q0[1], q2[2] - q0[2]]);
+      const T = cr[0] * nm[0] + cr[1] * nm[1] + cr[2] * nm[2] > 0 ? [[r0, y0, a0], [r1, y1, a1], [r1, y1, a0], [r0, y0, a0], [r0, y0, a1], [r1, y1, a1]] : [[r0, y0, a0], [r1, y1, a0], [r1, y1, a1], [r0, y0, a0], [r1, y1, a1], [r0, y0, a1]];
+      for (const [r, y, a] of T) {
+        const s = shade && !SHADE_OFF.on ? shade(y) : 1; A.p.push(...V(r, y, a)); A.n.push(...N(a)); A.c.push(k[0] * s, k[1] * s, k[2] * s); pushVL(A, lay);
       }
     }
   }
@@ -134,6 +173,8 @@ function buildLevel(L) {
   const top = L === 0, bottom = L === FLOORS.length - 1;
   const rep = key === 'l100' || key === 'b';            // Phase 2 replica detail (100 Level + basement so far)
   const segs = [];                                      // wall segments, for column flare clearance
+  const lights = [];                                    // light sources for the bake: t tube | bulb | emerg, e = emergency (blackout set)
+  SHADE_OFF.on = rep;
   const rooms = [...F.rooms, ...O.rooms, ...CORE.stairs, CORE.lift];   // same order as buildCells
   const nStair0 = F.rooms.length + O.rooms.length, liftI = nStair0 + CORE.stairs.length;
   const corr = [...F.corr, ...O.corr].map(c => ({ x: c[0], y: c[1], w: c[2], h: c[3] }));
@@ -227,7 +268,7 @@ function buildLevel(L) {
         if (sp === -1 || cell < 0) continue;
         const rr = [a, b];
         const fy = o === 'v' ? floorOf(sp, c + sg * 0.3, mid) : floorOf(sp, mid, c + sg * 0.3), H = heightOf(sp);
-        const col = isLift(sp) ? C_LIFT : sp === 'C' ? C_CORR_WALL : C_WALL;
+        const col = isLift(sp) ? C_LIFT : sp === 'C' ? (rep ? C_RAW_WALL : C_CORR_WALL) : C_WALL;
         const cf = c + sg * DIM.wallT / 2;
         for (const [ta, ya, tb, yb2] of subAll([[rr[0], fy, rr[1], fy + H]], ops.map(p => [p.a, p.y0, p.b, p.y1]))) {
           wallFace(cells[cell].A, o, cf, ta, tb, ya, yb2, sg, col, fy);
@@ -335,16 +376,16 @@ function buildLevel(L) {
   const below = FLOORS[L + 1], voidsAbove = (L > 0 ? FLOORS[L - 1].voids : []).map(v => [v[0], v[1], v[0] + v[2], v[1] + v[3]]);
   const shade1 = () => 1;
   function floorRect(cell, x0, z0, x1, z1, fy, col) {
-    const A = cells[cell].A; quad(A, [x0, fy, z0], [x1, fy, z0], [x1, fy, z1], [x0, fy, z1], [0, 1, 0], col, shade1);
+    const A = cells[cell].A, qi = quad(A, [x0, fy, z0], [x1, fy, z0], [x1, fy, z1], [x0, fy, z1], [0, 1, 0], col, shade1);
     grow(cell, x0, z0); grow(cell, x1, z1);
-    if (F.water.length) { const W = cells[cell].W, wy = y0 + DIM.waterH; if (fy < wy - 0.05) quad(W, [x0, wy, z0], [x1, wy, z0], [x1, wy, z1], [x0, wy, z1], [0, 1, 0], 0x3f6f8a, shade1); }
+    if (F.water.length) { const W = cells[cell].W, wy = y0 + DIM.waterH; if (fy < wy - 0.05) quad(W, [x0, wy, z0], [x1, wy, z0], [x1, wy, z1], [x0, wy, z1], [0, 1, 0], 0x3f6f8a, shade1, qi); }
   }
   const ceilRect = (cell, x0, z0, x1, z1, cy) => quad(cells[cell].A, [x0, cy, z0], [x1, cy, z0], [x1, cy, z1], [x0, cy, z1], [0, -1, 0], C_CEIL, shade1);
   const slabUnder = (x0, z0, x1, z1, fy, cs) => cuboid(x0, fy - 0.4, z0, x1, fy, z1, cs);
 
   rooms.forEach((r, ri) => {
     if (isStair(ri) || isLift(ri)) return;
-    const fy = floorOf(ri, r.x + r.w / 2, r.y + r.h / 2), H = heightOf(ri), col = COL[r.t] ?? COL.store;
+    const fy = floorOf(ri, r.x + r.w / 2, r.y + r.h / 2), H = heightOf(ri), col = rep ? (key === 'b' ? C_FL_BASE : VINYL_T.has(r.t) ? C_FL_VINYL : C_FL_CONC) : COL[r.t] ?? COL.store;
     for (const [x0, z0, x1, z1] of subAll([[r.x, r.y, r.x + r.w, r.y + r.h]], voidsHere)) { floorRect(ri, x0, z0, x1, z1, fy, col); slabUnder(x0, z0, x1, z1, fy, [ri]); }
     for (const [x0, z0, x1, z1] of subAll([[r.x, r.y, r.x + r.w, r.y + r.h]], voidsAbove)) ceilRect(ri, x0, z0, x1, z1, fy + H);
   });
@@ -408,13 +449,33 @@ function buildLevel(L) {
       const q0 = P(t, wP - 0.45, cyy - 0.22), q1 = P(t, wP + 0.45, cyy - 0.22);
       tube(A, q0, q1, 0.01, 4, C_HANG);
     }
+    for (let t = 7.5; t < len - 1; t += 15) {              // battery twin-head emergency unit high on the pipe-side wall
+      const w = side ? 0.06 : wid - 0.06, c = P(t, w, cyy - 0.5), dn = side ? 1 : -1;
+      emergUnit(A, c, alongX ? [0, 0, dn] : [dn, 0, 0], alongX ? [1, 0, 0] : [0, 0, 1]);
+    }
     for (let t = 2.5; t < len - 0.3; t += 5) {             // caged bulkhead lamp on the ceiling centre line
       const c = P(t, wid / 2, cyy), h = 0.06;
+      lights.push({ t: 'bulb', p: [c[0], cyy - 0.13, c[2]], I: 2.6, e: false });
       box(A, c[0] - 0.08, cyy - 0.05, c[2] - 0.08, c[0] + 0.08, cyy, c[2] + 0.08, C_HANG, 't');
       tube(A, [c[0], cyy - 0.05, c[2]], [c[0], cyy - 0.17, c[2]], 0.055, 8, C_LAMP, true);
       for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; tube(A, [c[0] + Math.cos(a) * 0.07, cyy - 0.05, c[2] + Math.sin(a) * 0.07], [c[0] + Math.cos(a) * 0.07, cyy - 0.19, c[2] + Math.sin(a) * 0.07], 0.005, 3, C_HANG); }
       void h;
     }
+  }
+  // battery emergency unit: steel box, two lamp heads aimed down and out; `out` = unit's outward normal, `ax` = along the wall
+  function emergUnit(A, c, out, ax) {
+    const o = (u, v, w) => [c[0] + out[0] * u + ax[0] * v, c[1] + w, c[2] + out[2] * u + ax[2] * v];
+    const b0 = o(0, -0.16, -0.1), b1 = o(0.11, 0.16, 0.08);
+    box(A, Math.min(b0[0], b1[0]), Math.min(b0[1], b1[1]), Math.min(b0[2], b1[2]), Math.max(b0[0], b1[0]), Math.max(b0[1], b1[1]), Math.max(b0[2], b1[2]), C_FRAME);
+    for (const v of [-0.11, 0.11]) { tube(A, o(0.13, v, 0.12), o(0.2, v * 1.3, 0.06), 0.035, 8, C_EMERG, true); }
+    lights.push({ t: 'emerg', p: o(0.25, 0, 0.05), d: [out[0] * 0.7, -0.7, out[2] * 0.7], I: 1.4, e: true });
+  }
+  // 1960s surface fluorescent fixture: white body, glowing diffuser underneath, light along its length
+  function fixture(A, x, z, cy, alongX) {
+    const hx = alongX ? 0.61 : 0.14, hz = alongX ? 0.14 : 0.61;
+    box(A, x - hx, cy - 0.085, z - hz, x + hx, cy, z + hz, 0xe2e0d8, 't');
+    setLayer(LAY.lamp); box(A, x - hx + 0.03, cy - 0.1, z - hz + 0.03, x + hx - 0.03, cy - 0.085, z + hz - 0.03, C_LAMP, 't'); setLayer(-1);
+    lights.push({ t: 'tube', p: [x, cy - 0.11, z], ax: alongX ? [1, 0, 0] : [0, 0, 1], len: 1.15, I: 3.2, e: false });
   }
   // corridor floors/ceilings from the streaming grid (fire-door strips join the cell before them)
   const { grid, nx, ny } = S, R = S.R;
@@ -432,7 +493,7 @@ function buildLevel(L) {
     const ci = R + v;
     for (const [ix0, iy0, ix1, iy1] of merged) {
       const x0 = ix0 * G, z0 = iy0 * G, x1 = (ix1 + 1) * G, z1 = (iy1 + 1) * G, fy = y0 + outY((x0 + x1) / 2, (z0 + z1) / 2);
-      floorRect(ci, x0, z0, x1, z1, fy, COL.corr); ceilRect(ci, x0, z0, x1, z1, fy + DIM.corrH); slabUnder(x0, z0, x1, z1, fy, [ci]);
+      floorRect(ci, x0, z0, x1, z1, fy, rep ? (key === 'b' ? C_FL_BASE : C_FL_CONC) : COL.corr); ceilRect(ci, x0, z0, x1, z1, fy + DIM.corrH); slabUnder(x0, z0, x1, z1, fy, [ci]);
       if (rep) services(ci, x0, z0, x1, z1, fy);
     }
   }
@@ -482,9 +543,9 @@ function buildLevel(L) {
     const Q = (a, b, c, d, n, col, sh) => quad(A, a, b, c, d, nW(...n), col, sh);
     const wTop = y0 + (top ? DIM.roomH : DIM.ftf), vm = f.vm, ch = DIM.coreHalf;
     const lr = f.rect(0, 0, f.la, f.Wd), sr = f.rect(f.la, 0, f.L, f.Wd);
-    floorRect(ri, lr[0], lr[1], lr[2], lr[3], y0, COL.stair); slabUnder(lr[0], lr[1], lr[2], lr[3], y0, [ri]);
+    floorRect(ri, lr[0], lr[1], lr[2], lr[3], y0, rep ? C_FL_CONC : COL.stair); slabUnder(lr[0], lr[1], lr[2], lr[3], y0, [ri]);
     if (top) ceilRect(ri, s.x, s.y, s.x + s.w, s.y + s.h, y0 + DIM.roomH); else ceilRect(ri, lr[0], lr[1], lr[2], lr[3], y0 + DIM.roomH);
-    if (bottom) { floorRect(ri, sr[0], sr[1], sr[2], sr[3], y0, COL.stair); slabUnder(sr[0], sr[1], sr[2], sr[3], y0, [ri]); }
+    if (bottom) { floorRect(ri, sr[0], sr[1], sr[2], sr[3], y0, rep ? C_FL_CONC : COL.stair); slabUnder(sr[0], sr[1], sr[2], sr[3], y0, [ri]); }
     if (!top) Q(W3(f.la, 0, y0 + DIM.roomH), W3(f.la, f.Wd, y0 + DIM.roomH), W3(f.la, f.Wd, y0 + DIM.ftf), W3(f.la, 0, y0 + DIM.ftf), [1, 0, 0], C_SLAB);   // slab edge facing the shaft
     { const cr = f.rect(f.la, vm - ch, f.u1, vm + ch); box(A, cr[0], y0, cr[1], cr[2], wTop, cr[3], C_WALL, 'tb'); cuboid(cr[0], y0, cr[1], cr[2], wTop, cr[3], [ri]); }   // centre wall
     if (top) {                                          // top level: rail along the drop to the flight below
@@ -521,6 +582,35 @@ function buildLevel(L) {
     flight(f.u1, yh, f.la, y0 + DIM.ftf, DIM.f2N, vm + ch, f.Wd);
   });
 
+  // ---- replica lighting fixtures: rooms (grid of fluorescents, emergency unit inside the door), stairs (bulkhead + unit)
+  if (rep) {
+    const colNear = (x, z) => COLS.some(([gx, gy]) => Math.hypot(gx - x, gy - z) < 1.75);
+    rooms.forEach((r, ri) => {
+      if (isLift(ri)) return;
+      const A = cells[ri].A, fy = floorOf(ri, r.x + r.w / 2, r.y + r.h / 2);
+      if (isStair(ri)) {
+        const f = stairFrame(r), c = f.P(f.la / 2, f.Wd / 2), cy = fy + DIM.roomH;
+        box(A, c[0] - 0.08, cy - 0.05, c[1] - 0.08, c[0] + 0.08, cy, c[1] + 0.08, C_HANG, 't');
+        tube(A, [c[0], cy - 0.05, c[1]], [c[0], cy - 0.17, c[1]], 0.055, 8, C_LAMP, true);
+        lights.push({ t: 'bulb', p: [c[0], cy - 0.13, c[1]], I: 2.2, e: false });
+        const d = doorsOf(r)[0], tt = d.rot * Math.PI / 180, inX = -Math.sin(tt), inY = Math.cos(tt);
+        emergUnit(A, [d.x + inX * 0.06, fy + DIM.doorH + 0.32, d.y + inY * 0.06], [inX, 0, inY], [Math.abs(inY), 0, Math.abs(inX)]);
+        return;
+      }
+      const alongX = r.w >= r.h, Lr = alongX ? r.w : r.h, Wr = alongX ? r.h : r.w;
+      const n1 = Math.max(1, Math.round((Lr - 0.6) / 3.2)), n2 = Math.max(1, Math.round((Wr - 0.4) / 3.0));
+      for (let i = 0; i < n1; i++) for (let j = 0; j < n2; j++) {
+        const a = (i + 0.5) / n1 * Lr, b = (j + 0.5) / n2 * Wr, x = alongX ? r.x + a : r.x + b, z = alongX ? r.y + b : r.y + a;
+        if (colNear(x, z)) continue;
+        const tall = voidsAbove.some(v => x > v[0] && x < v[2] && z > v[1] && z < v[3]);
+        fixture(A, x, z, fy + (tall ? DIM.ftf + DIM.roomH : DIM.roomH), alongX);
+      }
+      const d = doorsOf(r)[0];
+      if (d && r.w * r.h > 18) { const tt = d.rot * Math.PI / 180, inX = -Math.sin(tt), inY = Math.cos(tt); emergUnit(A, [d.x + inX * 0.11, fy + DIM.doorH + 0.32, d.y + inY * 0.11], [inX, 0, inY], [Math.abs(inY), 0, Math.abs(inX)]); }
+    });
+  }
+  SHADE_OFF.on = false;
+
   // lift: dark shaft, floor only at the bottom
   { const r = CORE.lift; if (bottom) floorRect(liftI, r.x, r.y, r.x + r.w, r.y + r.h, y0, C_LIFT); if (top) ceilRect(liftI, r.x, r.y, r.x + r.w, r.y + r.h, y0 + DIM.roomH); }
 
@@ -531,7 +621,7 @@ function buildLevel(L) {
     const fy = y0 + outY(x, y); box(cells[ci].A, x - 0.08, fy, y - 0.08, x + 0.08, fy + 1.1, y + 0.08, C_MARK, 'b');
     marks.push({ x, y, t, cell: ci, fy });
   }
-  return { key, title: F.title, y0, top, bottom, S, rooms, cells, portals, colliders, doors, marks, nStair0, liftI, wallSegs,
+  return { key, title: F.title, y0, top, bottom, rep, lights, S, rooms, cells, portals, colliders, doors, marks, nStair0, liftI, wallSegs,
     unhit: openings.filter(p => !p.hit).map(p => p.kind + ':' + (p.room >= 0 ? rooms[p.room].n : '?')) };
 }
 

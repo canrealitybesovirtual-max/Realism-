@@ -29,4 +29,13 @@ if (cx.portals.filter(p => p.kind === 'void').length !== FLOORS.reduce((s, F) =>
 let worst = 0; for (let g = 0; g < cx.N; g++) { const { pre } = loadSetsG(cx, g); let a = 0; for (const k of pre) a += cx.levels[cx.cellLevel[k]].cells[k - cx.levels[cx.cellLevel[k]].base].area; worst = Math.max(worst, a); }
 console.log(`cross-level prefetch worst ${Math.round(worst)} m²`);
 if (worst > BUDGET.prefetch) fail('cross-level prefetch over budget', Math.round(worst));
+// baked light (Phase 3): every replica level has a bake that matches its geometry
+{ const { packLevel } = await import('./zc-light.mjs'), fs = await import('node:fs');
+  for (const lv of cx.levels) if (lv.rep) {
+    const f = new URL(`./bake/${lv.key}.json`, import.meta.url);
+    if (!fs.existsSync(f)) { fail(lv.key, 'no light bake: node zombie-complex/tools/bake_light.mjs'); continue; }
+    const j = JSON.parse(fs.readFileSync(f, 'utf8')), sig = packLevel(lv).sig;
+    if (j.sig !== sig) fail(lv.key, 'light bake out of date (geometry changed): node zombie-complex/tools/bake_light.mjs');
+    else console.log(`${lv.key.padEnd(5)} bake: ${j.W}x${j.H} atlas, ${lv.lights.length} lights (${lv.lights.filter(l => l.e).length} emergency), ${j.rays} rays`);
+  } }
 console.log(bad ? `TESTS FAIL (${bad})` : 'TESTS OK'); process.exit(bad ? 1 : 0);

@@ -38,6 +38,8 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { buildComplex, loadSetsG, levelAtY, LEVEL_Y, DIM } from './zc-build.mjs';
 import { FLOORS, CORE, doorsOf } from './levels.mjs';
+import { finishTextures, LOOK, levelMaterial, waterMaterial, leafHook } from './zc-look.mjs';
+import { packLevel, lmUV, vertexLitList } from './zc-light.mjs';
 
 const QS = new URLSearchParams(location.search);
 const hud = document.getElementById('hud'), msgEl = document.getElementById('msg');
@@ -48,6 +50,27 @@ const t0 = performance.now();
 const CX = buildComplex();
 const { levels, N, portals, portalsOf, cellLevel } = CX;
 const buildMs = performance.now() - t0;
+
+// ---------------------------------------------------------------- Phase 3: baked light for the replica levels (bake/<key>.*)
+// A level whose bake is missing or out of date (signature) falls back to the greybox material.
+const BAKE = { ok: [], why: [] };
+LOOK.uTex.value = finishTextures();
+await Promise.all(levels.map(async (lv, L) => {
+  if (!lv.rep) return;
+  try {
+    const pack = packLevel(lv), j = await (await fetch(`bake/${lv.key}.json`, { cache: 'no-cache' })).json();
+    if (j.sig !== pack.sig) { BAKE.why.push(`${lv.key}: bake out of date`); return; }
+    const vl = new Uint8Array(await (await fetch(`bake/${lv.key}.vl`, { cache: 'no-cache' })).arrayBuffer());
+    const tex = await new THREE.TextureLoader().loadAsync(`bake/${lv.key}.png`);
+    tex.flipY = false; tex.colorSpace = THREE.NoColorSpace; tex.generateMipmaps = false; tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
+    LOOK.uEmax.value = j.emax;
+    lv.cells.forEach(c => { c.uv = lmUV(c.A, pack); c.vl = new Float32Array(c.A.lq.length * 3); if (c.W.p.length) c.wuv = lmUV(c.W, pack, c.A); });
+    const list = vertexLitList(lv);
+    for (let k = 0; k < list.length; k += 2) { const c = lv.cells[list[k]], i = list[k + 1], b = 3 * (k / 2); c.vl[3 * i] = vl[b] / 255; c.vl[3 * i + 1] = vl[b + 1] / 255; c.vl[3 * i + 2] = vl[b + 2] / 255; }
+    lv.mat = levelMaterial(tex); lv.wmat = waterMaterial(tex); lv.doorLight = j.doors; lv.baked = true; BAKE.ok.push(lv.key);
+  } catch (e) { BAKE.why.push(`${lv.key}: no bake (${e.message})`); }
+}));
+LOOK.uWaterY.value = LEVEL_Y.b + DIM.waterH;
 
 // ---------------------------------------------------------------- renderer, scene
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -62,7 +85,7 @@ const scene = new THREE.Scene(); scene.background = new THREE.Color(0x000000);
 scene.fog = new THREE.FogExp2(0x050505, 0.028);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 140);
 const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
-scene.add(new THREE.HemisphereLight(0xd9dee6, 0x6a655c, 1.15));
+const hemi = new THREE.HemisphereLight(0xd9dee6, 0x6a655c, 1.15); scene.add(hemi);   // greybox levels only (baked levels ignore it)
 scene.add(new THREE.AmbientLight(0xffffff, 0.12));
 const torch = new THREE.SpotLight(0xfff1dc, 16, 26, 0.5, 0.5, 1.6);
 torch.castShadow = true; torch.shadow.mapSize.set(1024, 1024); torch.shadow.camera.near = 0.1; torch.shadow.camera.far = 26; torch.shadow.bias = -0.0006;
@@ -101,9 +124,13 @@ for (const lv of levels) for (const d of lv.doors) {
   DOORS.push(d);
 }
 const nLeaves = DOORS.reduce((s, d) => s + d.leaves.length, 0);
-const leafMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.65, metalness: 0.15 }), nLeaves);
+const leafMat = new THREE.MeshStandardMaterial({ roughness: 0.65, metalness: 0.15 }); leafHook(leafMat);
+const leafGeo = new THREE.BoxGeometry(1, 1, 1), leafL = new Float32Array(nLeaves * 2).fill(-1);
+leafGeo.setAttribute('aLeaf', new THREE.InstancedBufferAttribute(leafL, 2));
+const leafMesh = new THREE.InstancedMesh(leafGeo, leafMat, nLeaves);
 leafMesh.frustumCulled = false; leafMesh.castShadow = leafMesh.receiveShadow = true; scene.add(leafMesh);
-{ let k = 0; const c = new THREE.Color(); for (const d of DOORS) for (const l of d.leaves) { l.i = k++; leafMesh.setColorAt(l.i, c.setHex(d.lock ? DCOL.lock : DCOL[d.kind] ?? DCOL.room)); } }
+{ let k = 0; const c = new THREE.Color(), di = new Map(); for (const d of DOORS) { const lv = levels[d.L], n = di.get(d.L) ?? 0; di.set(d.L, n + 1);
+    for (const l of d.leaves) { l.i = k++; leafMesh.setColorAt(l.i, c.setHex(d.lock ? DCOL.lock : DCOL[d.kind] ?? DCOL.room)); if (lv.baked && lv.doorLight[n]) { leafL[2 * l.i] = lv.doorLight[n][0]; leafL[2 * l.i + 1] = lv.doorLight[n][1]; } } } }
 const _m = new THREE.Matrix4(), _s = new THREE.Matrix4(), _ax = new THREE.Vector3(), _ay = new THREE.Vector3(0, 1, 0), _az = new THREE.Vector3(), _p = new THREE.Vector3();
 function poseLeaf(d, l) {
   const a = d.cur * d.maxA * d.sign, ca = Math.cos(a), sa = Math.sin(a);
@@ -126,18 +153,20 @@ for (const d of DOORS) if (portals[d.portal]) portals[d.portal].door = d;
 // ---------------------------------------------------------------- cell meshes, built and dropped by the streamer (time-sliced)
 const cellMesh = new Array(N).fill(null), cellWater = new Array(N).fill(null), cellAcc = [], cellName = [];
 for (const lv of levels) lv.cells.forEach((c, i) => { cellAcc[lv.base + i] = c; cellName[lv.base + i] = c.n; });
-function geoOf(A) {
+function geoOf(A, uv, vl) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(A.p, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(A.n, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(A.c, 3));
+  if (uv) { g.setAttribute('aLM', new THREE.BufferAttribute(uv, 2)); g.setAttribute('aLay', new THREE.Float32BufferAttribute(A.m, 1)); if (vl) g.setAttribute('aVL', new THREE.BufferAttribute(vl, 3)); }
   g.computeBoundingSphere(); return g;
 }
 function buildCell(g) {
   const c = cellAcc[g]; if (cellMesh[g]) return;
-  const m = new THREE.Mesh(geoOf(c.A), MAT); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; m.visible = false;
+  const lv = levels[cellLevel[g]], baked = !!lv.baked;
+  const m = new THREE.Mesh(geoOf(c.A, baked && c.uv, baked && c.vl), baked ? lv.mat : MAT); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; m.visible = false;
   scene.add(m); cellMesh[g] = m;
-  if (c.W.p.length) { const w = new THREE.Mesh(geoOf(c.W), WATER); w.matrixAutoUpdate = false; w.visible = false; w.renderOrder = 2; scene.add(w); cellWater[g] = w; }
+  if (c.W.p.length) { const w = new THREE.Mesh(geoOf(c.W, baked && c.wuv), baked ? lv.wmat : WATER); w.matrixAutoUpdate = false; w.visible = false; w.renderOrder = 2; scene.add(w); cellWater[g] = w; }
 }
 function dropCell(g) {
   for (const arr of [cellMesh, cellWater]) { const m = arr[g]; if (m) { scene.remove(m); m.geometry.dispose(); arr[g] = null; } }
@@ -233,6 +262,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyH') { showHud = !showHud; hud.style.display = showHud ? '' : 'none'; }
   if (e.code === 'KeyP') { freeze = !freeze; say(freeze ? 'Culling frozen' : 'Culling live'); }
   if (e.code === 'KeyC') P.crouchT = !P.crouchT;
+  if (e.code === 'KeyB') blackout(!BLK.target);
   const n = '12345'.indexOf(e.key);
   if (n >= 0) { const d = doorsOf(CORE.stairs[0])[0], t = d.rot * Math.PI / 180, y = LEVEL_Y[FLOORS[n].key]; teleport(d.x + Math.sin(t) * 0.9, y, d.y - Math.cos(t) * 0.9, Math.atan2(Math.sin(t), -Math.cos(t))); say(FLOORS[n].title); }
 });
@@ -318,6 +348,24 @@ for (let i = 0; i < 2; i++) {
 renderer.xr.addEventListener('sessionstart', () => { const r = XR.ctrl.find(c => c.userData.hand === 'right') || XR.ctrl[1]; r.add(torch, torch.target); torch.position.set(0, 0, 0); torch.target.position.set(0, 0, -1); });
 renderer.xr.addEventListener('sessionend', () => { camera.add(torch, torch.target); torch.position.set(0.18, -0.15, 0); torch.target.position.set(0.18, -0.15, -1); rig.rotation.set(0, 0, 0); });
 
+// ---------------------------------------------------------------- blackout (B): lamps stutter, then die; emergency units come on
+const BLK = { target: false, t: 0, phase: 'steady' };
+function blackout(on) { if (on === BLK.target) return; BLK.target = on; BLK.phase = 'flicker'; BLK.t = 0; say(on ? 'Power failing…' : 'Power restored'); }
+function blackoutTick(dt) {
+  if (BLK.phase !== 'flicker') return;
+  BLK.t += dt;
+  const f = BLK.t < 1.3 ? (Math.sin(BLK.t * 47) * Math.sin(BLK.t * 13.3 + 1) > (BLK.target ? 0.15 : 0.45) ? 1 : 0.12) : 1;
+  LOOK.uFlick.value = f;
+  if (BLK.t > 1.3) { const k = Math.min(1, (BLK.t - 1.3) / 0.35); LOOK.uBlack.value = BLK.target ? k : 1 - k; if (k >= 1) { BLK.phase = 'steady'; LOOK.uFlick.value = 1; } }
+}
+// footstep rings in the basement water
+const RIP = { i: 0, last: new THREE.Vector3(1e9, 0, 0) };
+function ripples(wading) {
+  if (!wading || P.pos.distanceTo(RIP.last) < 0.55) return;
+  RIP.last.copy(P.pos); LOOK.uRip.value[RIP.i].set(P.pos.x, P.pos.z, LOOK.uTime.value, 1); RIP.i = (RIP.i + 1) % 8;
+}
+const _tp = new THREE.Vector3(), _td = new THREE.Vector3();
+
 // ---------------------------------------------------------------- frame
 const clock = new THREE.Clock(); let fpsT = 0, fpsN = 0, fps = 0, visN = 0, now = 0;
 const wish = new THREE.Vector3(), head = new THREE.Vector3(), headW = new THREE.Vector3();
@@ -356,6 +404,8 @@ function frame() {
   P.pos.x += mv.x; P.pos.y += mv.y; P.pos.z += mv.z;
   body.setNextKinematicTranslation(P.pos);
   doorsTick(dt);
+  blackoutTick(dt); ripples(wading); LOOK.uTime.value = now;
+  hemi.intensity = 1.15 * (1 - 0.88 * LOOK.uBlack.value) * (LOOK.uBlack.value > 0.5 ? 1 : LOOK.uFlick.value);
   world.step();
   findCell(false);
   streamTick(now);
@@ -365,6 +415,7 @@ function frame() {
   rig.updateMatrixWorld(true);
   const cam = xr ? renderer.xr.getCamera() : camera;
   if (!freeze) visN = cull(cam, P.cell >= 0 ? P.cell : STREAM.cur);
+  torch.getWorldPosition(_tp); torch.target.getWorldPosition(_td); LOOK.uTorchPos.value.copy(_tp); LOOK.uTorchDir.value.copy(_td.sub(_tp).normalize()); LOOK.uTorchOn.value = torchOn ? 1 : 0;
   renderer.info.reset();
   renderer.render(scene, camera);
   // HUD
@@ -375,11 +426,12 @@ function frame() {
     hud.textContent = `${FLOORS[P.L].title}\n${cellName[P.cell] ?? '—'}${wading ? '  (wading)' : ''}\n` +
       `cells loaded ${built} / ${N} · now ${STREAM.now.size} · prefetch ${STREAM.pre.size} · drawn ${visN}${freeze ? ' (frozen)' : ''}\n` +
       `draws ${renderer.info.render.calls} · tris ${(renderer.info.render.triangles / 1000).toFixed(1)}k · ${fps.toFixed(0)} fps\n` +
-      `pos ${P.pos.x.toFixed(1)}, ${P.pos.y.toFixed(2)}, ${P.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
+      `pos ${P.pos.x.toFixed(1)}, ${P.pos.y.toFixed(2)}, ${P.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms\n` +
+      `baked ${BAKE.ok.join(', ') || 'none'}${BAKE.why.length ? ' · ' + BAKE.why.join('; ') : ''} · B blackout${LOOK.uBlack.value > 0.5 ? ' (on)' : ''}`;
   }
 }
 renderer.setAnimationLoop(frame);
-window.__zc = { world, RAPIER, allCols, CX, P, teleport, DOORS, STREAM, cellMesh, renderer, camera, scene, keys, useDoor, setPose: (yaw, pitch) => { P.yaw = yaw; P.pitch = pitch; }, frame };
+window.__zc = { LOOK, BAKE, blackout, levels, world, RAPIER, allCols, CX, P, teleport, DOORS, STREAM, cellMesh, renderer, camera, scene, keys, useDoor, setPose: (yaw, pitch) => { P.yaw = yaw; P.pitch = pitch; }, frame };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>
