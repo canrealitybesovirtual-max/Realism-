@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.16</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.17</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.16</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.17</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10140,13 +10140,13 @@ function bayBake(geo, parent, x, y, z, rx = 0) {                    // geometry 
 }
 function bayCapMat(room, n) {
   const U = { value: new Float32Array(n) };
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.3, metalness: 0.05 });
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.62, metalness: 0 });   // 3.17: matte rubber
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uP = U;
     sh.vertexShader = `#define BAYCAP_N ${n}\nattribute vec3 aEm;\nattribute float aB;\nattribute vec3 aAx;\nuniform float uP[BAYCAP_N];\nvarying vec3 vEm;\nvarying float vPk;\n` + sh.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n  float pk = uP[int(aB + 0.5)]; vPk = pk; vEm = aEm; transformed -= aAx * (0.004 * sin(min(1.0, pk) * 1.5707963));');
     sh.fragmentShader = 'varying vec3 vEm;\nvarying float vPk;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\n  totalEmissiveRadiance = vEm * (0.14 + 1.8 * vPk);');
+      '#include <emissivemap_fragment>\n  totalEmissiveRadiance = vEm * (0.03 + 1.1 * vPk);');
   };
   m.customProgramCacheKey = () => 'baycap1-' + n;
   room.ownMat.push(m); room.bay.capU = U; return m;
@@ -10250,45 +10250,46 @@ function bayTick(dt) {
  * the stop. Computer / pad: the dot within 3 cm of a button and E / click (bayDeskPress, first in termDeskPress);
  * headset: a fingertip or thumb tip pushing the cap (tipCross). The TV redraws only when its numbers change (<= 4 Hz). */
 const BAYC = { stops: [3, 5, 7, 10, 15, 20, 25, 35, 50, 75, 100, 150, 200, 250, 300, 400, 500], home: 3, acc: 3, vNear: 4.5, vFar: 16,
-  btns: [['send', 'SEND', '#3fbf6a', 0], ['ret', 'RETURN', '#e3a23a', 1], ['reset', 'RESET', '#e8eaec', 2], ['type', 'TARGET', '#4aa3ff', 3]], r: 0.017 };
+  btns: [['send', 'SEND', '#2a2c2f', 0], ['ret', 'RETURN', '#2a2c2f', 1], ['reset', 'RESET', '#2a2c2f', 2], ['type', 'TARGET', '#2a2c2f', 3]], r: 0.021,   // 3.17: black rubber caps with a white backlit ring (as real retriever keypads)
+  pw: 0.19, ph: 0.31, bx: 0.05, by: [0.0, -0.09], glow: '#dfe8ef' };
 const _bcV = new THREE.Vector3(), _bcW = new THREE.Vector3(), _bcD = new THREE.Vector3(), _bcN = new THREE.Vector3();
 function bayPanelBuild(room, L, SB) {
   const M = bayShellMats(), B = room.layout.bay, z0 = B.line, hw = room.w / 2 - 0.12;
-  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 404;              // one face canvas per lane, shown on both panels
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = Math.round(256 * BAYC.ph / BAYC.pw);   // one face canvas per lane, shown on both panels
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
   const fm = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }); room.ownMat.push(fm); room.ownTex = room.ownTex || []; room.ownTex.push(tex);
   L.face = { cv, tex, drawn: '' }; L.panels = [];
   const faces = [];
   for (const sd of [1, -1]) {                                         // 3.16: right-hand divider, then the mirrored one on the left (reach for either hand)
     const div = sd > 0 ? Math.min(L.x + BAYD.lane / 2, hw) : Math.max(L.x - BAYD.lane / 2, -hw);
-    const pg = new THREE.Group(); pg.position.set(div - sd * 0.0195, 1.24, z0 + 0.42);           // flat on the divider's 35 mm face, its foot on the mid rail
+    const pg = new THREE.Group(); pg.position.set(div - sd * 0.0195, 1.265, z0 + 0.42);           // flat on the divider's 35 mm face, its foot on the mid rail
     pg.rotation.y = -sd * Math.PI / 2; room.group.add(pg); pg.userData.noWear = true; pg.updateMatrix();
     const pi = L.panels.length, P = { pg, sd, btns: [], i: L.i * 2 + pi };
     const put = (list, geo, mat, x, y, z) => {                       // merged (SB) or its own mesh in the panel group
       if (SB) { list.push(bayBake(geo, pg, x, y, z)); return null; }
       room.ownGeo.push(geo); const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; pg.add(m); return m;
     };
-    const hous = new THREE.BoxGeometry(0.17, 0.27, 0.03);                                            // the housing (front face at z 0.03)
-    if (!SB) bayLmY(hous, 1.3);
+    const hous = new THREE.BoxGeometry(BAYC.pw + 0.01, BAYC.ph + 0.01, 0.03);                                            // the housing (front face at z 0.03)
+    if (!SB) bayLmY(hous, 1.265);
     put(SB && SB.blk, hous, M.black, 0, 0, 0.015);
-    const fg = new THREE.PlaneGeometry(0.16, 0.26);
+    const fg = new THREE.PlaneGeometry(BAYC.pw, BAYC.ph);
     if (SB) faces.push(bayBake(fg, pg, 0, 0, 0.0305)); else put(null, fg, fm, 0, 0, 0.0305);
     const ax = new THREE.Vector3(0, 0, 1).applyEuler(pg.rotation);   // the caps' push axis (room space)
     BAYC.btns.forEach(([id, , col], k) => {
-      const bx = k % 2 ? 0.038 : -0.038, by = k < 2 ? 0.0 : -0.07;
-      put(SB && SB.slv, new THREE.CylinderGeometry(0.023, 0.023, 0.008, 28).rotateX(Math.PI / 2), M.silver, bx, by, 0.034);   // stainless bezel
+      const bx = (k % 2 ? 1 : -1) * BAYC.bx, by = BAYC.by[k < 2 ? 0 : 1];   // 3.17: 42 mm caps, 100 mm apart
+      put(SB && SB.slv, new THREE.CylinderGeometry(0.027, 0.027, 0.008, 32).rotateX(Math.PI / 2), M.silver, bx, by, 0.034);   // stainless bezel
       const cap = new THREE.Object3D(); cap.position.set(bx, by, 0.042); pg.add(cap); cap.updateMatrix();   // where the cap is (presses, fingertips)
       const btn = { id, cap, z0: 0.042, push: 0, k, slot: P.i * 4 + k };
-      const cg = new THREE.CylinderGeometry(0.017, 0.017, 0.012, 28).rotateX(Math.PI / 2);
+      const cg = new THREE.CylinderGeometry(0.021, 0.021, 0.012, 32).rotateX(Math.PI / 2);
       if (SB) {
-        const c = new THREE.Color(col), n = cg.attributes.position.count;
+        const c = new THREE.Color(col), e = new THREE.Color(BAYC.glow), n = cg.attributes.position.count;
         const C = new Float32Array(n * 3), E = new Float32Array(n * 3), Bk = new Float32Array(n).fill(btn.slot), X = new Float32Array(n * 3);
-        for (let v = 0; v < n; v++) { C[3 * v] = c.r * 0.55; C[3 * v + 1] = c.g * 0.55; C[3 * v + 2] = c.b * 0.55; E[3 * v] = c.r; E[3 * v + 1] = c.g; E[3 * v + 2] = c.b; X[3 * v] = ax.x; X[3 * v + 1] = ax.y; X[3 * v + 2] = ax.z; }
+        for (let v = 0; v < n; v++) { C[3 * v] = c.r; C[3 * v + 1] = c.g; C[3 * v + 2] = c.b; E[3 * v] = e.r; E[3 * v + 1] = e.g; E[3 * v + 2] = e.b; X[3 * v] = ax.x; X[3 * v + 1] = ax.y; X[3 * v + 2] = ax.z; }
         cg.setAttribute('color', new THREE.BufferAttribute(C, 3)); cg.setAttribute('aEm', new THREE.BufferAttribute(E, 3));
         cg.setAttribute('aB', new THREE.BufferAttribute(Bk, 1)); cg.setAttribute('aAx', new THREE.BufferAttribute(X, 3));
         SB.caps.push(bayBake(cg, pg, bx, by, 0.042));
       } else {
-        const capM = new THREE.MeshStandardMaterial({ color: new THREE.Color(col).multiplyScalar(0.55), emissive: new THREE.Color(col), emissiveIntensity: 0.14, roughness: 0.3, metalness: 0.05 });
+        const capM = new THREE.MeshStandardMaterial({ color: new THREE.Color(col), emissive: new THREE.Color(BAYC.glow), emissiveIntensity: 0.03, roughness: 0.62, metalness: 0 });
         room.ownMat.push(capM); pg.remove(cap); btn.cap = put(null, cg, capM, bx, by, 0.042); btn.capM = capM;
       }
       P.btns.push(btn);
@@ -10306,14 +10307,14 @@ function bayPanelDraw(L) {
   const P = L.face; if (!P) return;
   const moving = Math.abs(L.goal - L.dist) > 0.02, sig = `${L.dist.toFixed(1)}|${moving}|${L.style}`;
   if (sig === P.drawn) return; P.drawn = sig;
-  const x = P.cv.getContext('2d'), W = 256, H = 404, f = 'Archivo, "Helvetica Neue", Arial, sans-serif';
+  const x = P.cv.getContext('2d'), W = P.cv.width, H = P.cv.height, f = 'Archivo, "Helvetica Neue", Arial, sans-serif';
   x.fillStyle = '#141518'; x.fillRect(0, 0, W, H);
   x.fillStyle = '#06110c'; x.fillRect(18, 18, W - 36, 96); x.strokeStyle = '#3a3d42'; x.lineWidth = 3; x.strokeRect(18, 18, W - 36, 96);
   x.fillStyle = '#8df0b4'; x.font = `700 46px ui-monospace, Menlo, Consolas, monospace`; x.textAlign = 'center'; x.textBaseline = 'middle';
   x.fillText(`${L.dist < 99.95 ? L.dist.toFixed(1) : Math.round(L.dist)} m`, W / 2, 58);
   x.font = `600 21px ${f}`; x.fillStyle = moving ? '#e3a23a' : '#5fae80'; x.fillText(moving ? (L.goal > L.dist ? 'SENDING' : 'RETURNING') : `LANE ${L.i + 1} · ${L.style.toUpperCase()}`, W / 2, 96);
-  x.fillStyle = '#c9ccd0'; x.font = `700 20px ${f}`;   // 3.15: was 17 px (unreadable on screens)
-  BAYC.btns.forEach(([, label], k) => { const cx = W / 2 + (k % 2 ? 1 : -1) * 0.038 / 0.16 * W, cy = H / 2 + ((k < 2 ? 0.0 : 0.07) + 0.034) / 0.26 * H; x.fillText(label, cx, cy); });
+  x.fillStyle = '#e4e6e8'; x.font = `700 21px ${f}`;   // 3.17: white legends under the caps
+  BAYC.btns.forEach(([, label], k) => { const cx = W / 2 + (k % 2 ? 1 : -1) * BAYC.bx / BAYC.pw * W, cy = H / 2 + (0.038 - BAYC.by[k < 2 ? 0 : 1]) / BAYC.ph * H; x.fillText(label, cx, cy); });
   P.tex.needsUpdate = true;
 }
 // The overhead TV: a 24 in monitor under the header beam over each lane, tilted toward the shooter.
@@ -10450,7 +10451,7 @@ function bayLaneTick(room, L, dt) {
     b.push = Math.max(0, b.push - dt / 0.18);
     if (b.capM) {                                                     // ?baymerge=off: its own mesh and material
       b.cap.position.z = b.z0 - 0.004 * Math.sin(Math.min(1, b.push) * Math.PI / 2); b.cap.updateMatrix(); b.cap.updateMatrixWorld(true);
-      b.capM.emissiveIntensity = 0.14 + 1.8 * b.push;
+      b.capM.emissiveIntensity = 0.03 + 1.1 * b.push;
     } else if (room.bay.capU) room.bay.capU.value[b.slot] = b.push;  // 3.16: the merged caps (push and light from the uniform)
   }
 }
