@@ -41344,11 +41344,12 @@ function mswPose(e, S, p, out) {
   } else out.lerpVectors(X.g, H0, mswSeg(p, 0.8, 1));
   // the magazine: in the gun, in the hand, gone (dropped / in the pouch)
   if (p >= 0.3 && !S.dropped) { S.dropped = true; if (!e.net && !e.puppet) mswDrop(e, r); }
+  S.hold = false;
   if (hold) {
     X.v.copy(M.grab).applyQuaternion(M.sq).multiply(r.scale);
     r.quaternion.copy(M.sq); r.position.copy(par.worldToLocal(X.s.copy(out))).sub(X.v);
     if (p > 0.48 && p < 0.68) r.quaternion.multiply(X.q.setFromAxisAngle(_mswX, 0.35 * Math.sin(mswSeg(p, 0.48, 0.68) * Math.PI)));   // carried up, a little tipped
-    r.visible = true;
+    r.visible = true; S.hold = true;
   } else if (p >= 0.3 && p < 0.48) r.visible = false;
   else { r.position.copy(M.sp); r.quaternion.copy(M.sq); r.visible = true; }
   return true;
@@ -41357,12 +41358,22 @@ function mswPose(e, S, p, out) {
 function mswAfter(e, dt) {
   const S = e.msw; if (!S || !S.on) return;
   const live = S.live; S.live = false;
+  if (live && S.hold) mswInHand(e, S);                             // onto the hand where the arm really put it
   if (e.reloadT > 0 && live) return;
   if (e.net && (S.ps || 0) < 1 && S.ps !== undefined && !e.dead) {   // his reload ended: finish the seat and back to the handguard
     S.fin = (S.fin || Math.max(0.68, S.ps)) + dt / 0.6;
     if (S.fin < 1) { S.fp = S.fin; return; }
   }
   mswRestore(S.M); S.on = false;
+}
+const _mswH = new THREE.Vector3(), _mswQ = new THREE.Quaternion(), _mswS = new THREE.Vector3();
+function mswInHand(e, S) {
+  const M = S.M, r = M.r, par = r.parent, h = e.B.handL; if (!par || !h) return;
+  h.updateWorldMatrix(true, false); h.matrixWorld.decompose(_mswH, _mswQ, _mswS);
+  _mswH.add(MSWAP.v.set(0.025, -0.075, -0.005).applyQuaternion(_mswQ));   // in the palm (fingers along the hand's -y)
+  par.updateWorldMatrix(true, false);
+  MSWAP.v.copy(M.grab).applyQuaternion(r.quaternion).multiply(r.scale);
+  r.position.copy(par.worldToLocal(_mswH)).sub(MSWAP.v);
 }
 function mswDrop(e, r) {                                           // an AI man lets the empty one go: a loose copy falls to his floor
   const X = MSWAP, room = e.room; if (!room || !room.group || !r.visible) return;
@@ -41874,11 +41885,11 @@ function enemyPose(e, dt, now) {
   // low ready: chest yaw, muzzle down 0.7 rad
   // (step 66: from the chest's heading only, so leaning into a crouch doesn't point the muzzle at his feet)
   _ev.d.set(0, 0, -1).applyQuaternion(_ecq);
-  _ev.q.setFromAxisAngle(_up, Math.atan2(-_ev.d.x, -_ev.d.z)).multiply(_ev.q2.setFromEuler(_ev.e.set(-mix(0.72, 0.32, rdy) + 0.55 * gc - 0.4 * (e.reloadT > 0 ? 1 : 0) - 0.22 * spk, mix(0.35, 0.14, rdy) + 0.5 * gc + (0.35 + 0.12 * Math.sin(e.phase)) * spk, 0.9 * gc + 0.25 * spk)));
+  _ev.q.setFromAxisAngle(_up, Math.atan2(-_ev.d.x, -_ev.d.z)).multiply(_ev.q2.setFromEuler(_ev.e.set(-mix(0.72, 0.32, rdy) + 0.55 * gc + (e.reloadT > 0 ? (MSWAP.on ? 0.38 - 0.3 * rdy : -0.4) : 0) - 0.22 * spk, mix(0.35, 0.14, rdy) + 0.5 * gc + (0.35 + 0.12 * Math.sin(e.phase)) * spk + (e.reloadT > 0 && MSWAP.on ? -0.18 : 0), 0.9 * gc + 0.25 * spk + (e.reloadT > 0 && MSWAP.on ? -0.38 : 0))));
   _ev.q.slerp(_egq, Math.max(aimW, 0.85 * nhip));                 // 3.39 NETHIP: muzzle along his look, held at the compressed ready
   // recoil: muzzle climbs and the gun comes back into the shoulder
   _ev.q.multiply(_ev.q2.setFromAxisAngle(_ev.x.set(1, 0, 0), e.recoil * 0.12));
-  if (NMOUNT.on && e.net && !e.netH && e.gun.disp && e.gun.def.cls !== 'pistol' && netGunBack(e) > 0.12) netReadyMount(e, aimW, spk, hasT);
+  if (NMOUNT.on && e.net && !e.netH && e.gun.disp && e.gun.def.cls !== 'pistol' && netGunBack(e) > 0.12 && !(MSWAP.on && e.reloadT > 0)) netReadyMount(e, aimW, spk, hasT);
   else if (NPIST.on && e.net && !e.netH && e.gun.def.cls === 'pistol') netPistolReady(e, aimW, spk, hasT);   // 3.46: his pistol readies   // 3.44: low ready from the shoulder too (the stock was in his chest at the hip)
   e.gunQ.copy(_ev.q);
   e.gunP.copy(_egp).addScaledVector(_ev.z.set(0, 0, 1).applyQuaternion(e.gunQ), e.recoil * 0.025);
