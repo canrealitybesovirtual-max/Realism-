@@ -37,7 +37,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { buildComplex, loadSetsG, levelAtY, LEVEL_Y, DIM } from './zc-build.mjs';
-import { FLOORS, CORE } from './levels.mjs';
+import { FLOORS, CORE, doorsOf } from './levels.mjs';
 
 const QS = new URLSearchParams(location.search);
 const hud = document.getElementById('hud'), msgEl = document.getElementById('msg');
@@ -83,7 +83,7 @@ for (const lv of levels) for (const c of lv.colliders) {
   if (c.t === 'cyl') d = RAPIER.ColliderDesc.cylinder(c.hh, c.r).setTranslation(...c.c);
   else {
     d = RAPIER.ColliderDesc.cuboid(Math.max(c.h[0], 0.005), Math.max(c.h[1], 0.005), Math.max(c.h[2], 0.005)).setTranslation(...c.c);
-    if (c.t === 'ramp') { _q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), c.rz); d.setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }); }
+    if (c.t === 'ramp') d.setRotation({ x: c.q[0], y: c.q[1], z: c.q[2], w: c.q[3] });
   }
   const col = world.createCollider(d, ground); col.setEnabled(false);
   const rec = { col, cells: c.cells.map(i => lv.base + i), on: false }; allCols.push(rec);
@@ -219,7 +219,7 @@ function findCell(force) {
   else if (force && P.cell < 0) { P.L = L; }
   if (P.cell >= 0) setStreamCell(P.cell);
 }
-const start = (() => { const at = (QS.get('at') || '').split(',').map(Number); return at.length >= 3 && at.every(Number.isFinite) ? at : [26.5, 0, 36, Math.PI]; })();
+const start = (() => { const at = (QS.get('at') || '').split(',').map(Number); return at.length >= 3 && at.every(Number.isFinite) ? at : [12.2, 0, 11.3, Math.PI]; })();
 teleport(start[0], start[1], start[2], start[3] ?? Math.PI);
 if (QS.has('pitch')) P.pitch = +QS.get('pitch');
 streamTick(0, 1e9);
@@ -234,7 +234,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyP') { freeze = !freeze; say(freeze ? 'Culling frozen' : 'Culling live'); }
   if (e.code === 'KeyC') P.crouchT = !P.crouchT;
   const n = '12345'.indexOf(e.key);
-  if (n >= 0) { const s = CORE.stairs[0], y = LEVEL_Y[FLOORS[n].key]; teleport(s.x + s.w + 1.5, y, s.y + s.h / 2, -Math.PI / 2); say(FLOORS[n].title); }
+  if (n >= 0) { const d = doorsOf(CORE.stairs[0])[0], t = d.rot * Math.PI / 180, y = LEVEL_Y[FLOORS[n].key]; teleport(d.x + Math.sin(t) * 0.9, y, d.y - Math.cos(t) * 0.9, Math.atan2(Math.sin(t), -Math.cos(t))); say(FLOORS[n].title); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
 const canvas = renderer.domElement;
