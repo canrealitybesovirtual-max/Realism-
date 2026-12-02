@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.10</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.11</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.10</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.11</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -5657,6 +5657,25 @@ function wallWithDoor(w, h, door, tile) {
   g.setAttribute('macroUv', new THREE.BufferAttribute(muv, 2));
   return g;
 }
+// 3.11 RANGE WINDOW: a wall with its doorway notch and a window hole (x0..x1, y0..y1, wall-local); the same uv / macroUv as
+// wallWithDoor. wallPatch: just the window's rectangle with the same uvs (fills the hole where the window is not used).
+function wallWithDoorWindow(w, h, door, win, tile) {
+  const x0 = door.x - door.width / 2, x1 = door.x + door.width / 2, s = new THREE.Shape();
+  s.moveTo(-w / 2, 0); s.lineTo(x0, 0); s.lineTo(x0, door.height); s.lineTo(x1, door.height); s.lineTo(x1, 0); s.lineTo(w / 2, 0); s.lineTo(w / 2, h); s.lineTo(-w / 2, h); s.lineTo(-w / 2, 0);
+  const hole = new THREE.Path(); hole.moveTo(win.x0, win.y0); hole.lineTo(win.x0, win.y1); hole.lineTo(win.x1, win.y1); hole.lineTo(win.x1, win.y0); hole.lineTo(win.x0, win.y0);
+  s.holes.push(hole);
+  return wallUVs(new THREE.ShapeGeometry(s), w, h, tile);
+}
+function wallPatch(w, h, win, tile) {
+  const s = new THREE.Shape(); s.moveTo(win.x0, win.y0); s.lineTo(win.x1, win.y0); s.lineTo(win.x1, win.y1); s.lineTo(win.x0, win.y1); s.lineTo(win.x0, win.y0);
+  return wallUVs(new THREE.ShapeGeometry(s), w, h, tile);
+}
+function wallUVs(g, w, h, tile) {
+  const p = g.attributes.position, uv = new Float32Array(p.count * 2), muv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i) + w / 2, y = p.getY(i); uv[i * 2] = x / tile; uv[i * 2 + 1] = y / tile; muv[i * 2] = x / w; muv[i * 2 + 1] = y / h; }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('macroUv', new THREE.BufferAttribute(muv, 2));
+  return g;
+}
 // Step 12: a wall whose doorway sill is above the floor (a stairwell's upper landing): a hole, not a notch.
 function wallWithOpening(w, h, door, tile, y0 = 0) {
   if (y0 < 0.001) return wallWithDoor(w, h, door, tile);
@@ -8691,6 +8710,7 @@ function mapSet(id) {
   anchors.length = Math.min(anchors.length, s); anchorY.length = Math.min(anchorY.length, s); _facing.length = Math.min(_facing.length, s);
   for (const k of [...roomMemory.keys()]) { const n = +k.split(':')[1]; if (n >= s && !k.startsWith('safe')) roomMemory.delete(k); }
   RANGE.armed = false;
+  rwinSync();                                                      // 3.11: the range window shows on the range map only
   return true;
 }
 function wingAt(k) {
@@ -8763,7 +8783,7 @@ function normalParams(i) {
     exitX = Math.round(clamp(officeSide * (w / 2 - 3.55), -lim, lim) * 100) / 100;
   }
   const p = { w, d, entryX, exitX, seed: (roomSeed(i) ^ 0x5bd1e995) >>> 0, plan, officeSide };
-  if (ROOM_TYPES[plan.type].bay) { p.entryX = BAYD.entryX; p.exitX = 0; p.h = BAYD.h; }   // 3.07: the range bay's doors and height
+  if (ROOM_TYPES[plan.type].bay) { p.entryX = BAYD.w / 2 - CONFIG.room.w / 2 + CONFIG.door.x; p.exitX = 0; p.h = BAYD.h; }   // 3.11: the safe room's whole exit wall meets the bay (its window)   // 3.07: the range bay's doors and height
   _paramCache.set(i, p);
   return p;
 }
@@ -9658,6 +9678,55 @@ function rangeCover(L, p, R) {
  *  worked out from the LED strips (infinite line lights, cosine emitters) with corner occlusion and a bounce term:
  *  no light objects down range. The camera's far plane and the round range open to 560 m while a bay is live.
  * ========================================================================== */
+/* 3.11 RANGE WINDOW: a 2.9 x 0.95 m viewing window in the safe room's exit wall (above the benches, beside the sign), and
+ * the same hole in the bay's near wall behind it. Both are cut in the walls always; the safe room's kit (black aluminium
+ * frame on both faces, liners round the 0.2 m gap, double laminated glass, a stone sill, a decal) shows on the range map,
+ * a wall patch (same paint, uvs and wear) fills the hole on every other map (rwinSync: on build and on a map change).
+ * Rooms on either side of it are drawn through it (updateVisibility) and not portal-culled. Safe-local metres. */
+const RWIN = { on: !/[?&]rangewin=off\b/.test(QS), x0: -2.75, x1: 0.15, y0: 1.3, y1: 2.25 };
+function rwinBay(room) { const dx = room.entryX - CONFIG.door.x; return { x0: RWIN.x0 + dx, x1: RWIN.x1 + dx }; }   // bay-local (same facing)
+function rwinSafe(room, own) {
+  const g = room.group, d = room.d, T = CONFIG.stream.wallT, { x0, x1, y0, y1 } = RWIN, W = x1 - x0, H = y1 - y0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const patch = mesh(own(wallWearAttr(wallPatch(room.w, room.h, RWIN, CONFIG.tile.wall), room, 'back', 0, room.exitX)), room.mats.wall, true, true);
+  patch.position.z = -d / 2; g.add(patch);
+  const kit = new THREE.Group(); kit.name = 'rangeWindow'; g.add(kit);
+  const blk = RWIN.blk || (RWIN.blk = new THREE.MeshStandardMaterial({ color: 0x1a1b1e, roughness: 0.42, metalness: 0.6 }));
+  const sill = RWIN.sill || (RWIN.sill = new THREE.MeshStandardMaterial({ color: 0x2c2d30, roughness: 0.28, metalness: 0.05 }));
+  const glass = RWIN.glass || (RWIN.glass = new THREE.MeshStandardMaterial({ color: 0xcfe0e4, transparent: true, opacity: 0.14, roughness: 0.04, metalness: 0, envMapIntensity: 1.6, depthWrite: false, side: THREE.DoubleSide }));
+  const edge = RWIN.edge || (RWIN.edge = new THREE.MeshStandardMaterial({ color: 0x5f8f86, roughness: 0.1, metalness: 0, transparent: true, opacity: 0.6 }));
+  const box = (sx, sy, sz, mat, x, y, z) => { const m = new THREE.Mesh(own(new THREE.BoxGeometry(sx, sy, sz)), mat); m.position.set(x, y, z); m.castShadow = false; m.receiveShadow = true; kit.add(m); return m; };
+  const zs = -d / 2, zb = -d / 2 - T, zm = (zs + zb) / 2, dep = T + 0.02, fw = 0.055, ft = 0.014;
+  box(W, 0.02, dep, blk, cx, y0 + 0.01, zm); box(W, 0.02, dep, blk, cx, y1 - 0.01, zm);                  // liners round the gap
+  box(0.02, H, dep, blk, x0 + 0.01, cy, zm); box(0.02, H, dep, blk, x1 - 0.01, cy, zm);
+  for (const z of [zs + ft / 2, zb - ft / 2]) {                                           // face frames, both sides
+    box(W + 2 * fw, fw, ft, blk, cx, y1 + fw / 2, z); box(W + 2 * fw, fw, ft, blk, cx, y0 - fw / 2, z);
+    box(fw, H, ft, blk, x0 - fw / 2, cy, z); box(fw, H, ft, blk, x1 + fw / 2, cy, z);
+  }
+  box(W + 2 * fw + 0.04, 0.03, 0.14, sill, cx, y0 - fw - 0.015, zs + 0.07);                                 // stone sill on the safe-room side
+  for (const z of [zm + 0.045, zm - 0.045]) { box(W - 0.04, H - 0.04, 0.012, glass, cx, cy, z); }         // double laminated glass
+  for (const z of [zm + 0.045, zm - 0.045]) { box(W - 0.04, 0.006, 0.013, edge, cx, y0 + 0.023, z); box(W - 0.04, 0.006, 0.013, edge, cx, y1 - 0.023, z); }   // green glass edges
+  box(0.012, H - 0.04, 0.09, blk, cx, cy, zm);                                                             // centre mullion
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 64; const x = cv.getContext('2d');
+  x.clearRect(0, 0, 512, 64); x.fillStyle = 'rgba(240,242,244,0.85)'; x.font = '600 22px Archivo, Arial, sans-serif'; x.textBaseline = 'middle';
+  x.fillText('RANGE VIEWING  ·  BULLET RESISTANT GLASS  ·  UL 752 L3', 10, 32);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; room.ownTex = room.ownTex || []; room.ownTex.push(t);
+  const dm = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }); room.ownMat.push(dm);
+  const dec = new THREE.Mesh(own(new THREE.PlaneGeometry(0.62, 0.0775)), dm); dec.position.set(x1 - 0.38, y0 + 0.06, zs - 0.001); dec.renderOrder = 3; kit.add(dec);
+  kit.traverse((o) => { o.userData.noWear = true; });
+  room.rwin = { patch, kit };
+  rwinSync(room);
+}
+// Range map: the window shows; any other map: the patch.
+function rwinSync(room) {
+  const list = room ? [room] : [...stream.rooms.values(), ...stream.ready];
+  for (const r of list) if (r && r.rwin) { const on = MAP.id === 'range'; r.rwin.kit.visible = on; r.rwin.patch.visible = !on; }
+}
+// Two rooms that see each other through the window: the safe room and the bay right after it.
+function rwinPair(a, b) {
+  if (!RWIN.on || !a || !b || Math.abs(a.slot - b.slot) !== 1) return false;
+  const s = a.slot < b.slot ? a : b, n = a.slot < b.slot ? b : a;
+  return !!(s.rwin && s.rwin.kit.visible && n.layout && n.layout.bay);
+}
 const BAYD = { w: 10, d: 505, h: 3.4, lanes: 6, lane: 1.6, line: 4.6, booth: 1.25, mat: 2.6, railY: 2.62, stripY: 2.74, stripX: [-3.2, 0, 3.2],
   baffle: 3.0, far: 560, entryX: -3.6, panel: 2.44, lmK: 6.2 };
 const BAY = { live: new Set(), far: false, mats: null, lm: null };
@@ -9840,7 +9909,9 @@ function* bayShell(room, own) {
   plane(new THREE.PlaneGeometry(d, h).rotateY(Math.PI / 2).translate(-w / 2, h / 2, 0), M.wall, 'side');
   plane(new THREE.PlaneGeometry(d, h).rotateY(-Math.PI / 2).translate(w / 2, h / 2, 0), M.wall, 'side');
   plane(wallWithDoor(w, h, { x: room.exitX, width: D.width, height: D.height }, 1).translate(0, 0, -d / 2), M.wall, 'end');
-  plane(wallWithDoor(w, h, { x: -room.entryX, width: D.width, height: D.height }, 1).rotateY(Math.PI).translate(0, 0, d / 2), M.wall, 'end');
+  const bw = rwinBay(room);                                          // 3.11: the window into the safe room (wall-local x flips: the wall is turned)
+  plane((RWIN.on ? wallWithDoorWindow(w, h, { x: -room.entryX, width: D.width, height: D.height }, { x0: -bw.x1, x1: -bw.x0, y0: RWIN.y0, y1: RWIN.y1 }, 1)
+    : wallWithDoor(w, h, { x: -room.entryX, width: D.width, height: D.height }, 1)).rotateY(Math.PI).translate(0, 0, d / 2), M.wall, 'end');
   yield;
   const Q = bayMerge(), BX = (sx, sy, sz) => new THREE.BoxGeometry(sx, sy, sz);
   // --- floor: yellow firing line, lane lines out to 100 m, the black rubber mat behind the line ---
@@ -10399,7 +10470,9 @@ function* roomBuilder(room) {
   floor.rotation.x = -Math.PI / 2;
   const ceiling = mesh(own(surfacePlane(w, d, CONFIG.tile.ceiling)), RM.ceil || M.ceil, false, true);   // facility section: RM.ceil (exposed soffit)
   ceiling.rotation.x = Math.PI / 2; ceiling.position.y = h;
-  const back = mesh(own(wallWearAttr(wallWithDoor(w, h, opening(room.exitX), CONFIG.tile.wall), room, 'back', 0, room.exitX)), RM.wall, true, true);   // step 95: worn walls
+  const winHere = RWIN.on && room.kind === 'safe' && !room.noDoor && stream.revSafe !== room.slot;   // 3.11: the range window (shown on the range map, patched on the others)
+  const back = mesh(own(wallWearAttr(winHere ? wallWithDoorWindow(w, h, opening(room.exitX), RWIN, CONFIG.tile.wall) : wallWithDoor(w, h, opening(room.exitX), CONFIG.tile.wall), room, 'back', 0, room.exitX)), RM.wall, true, true);   // step 95: worn walls
+  if (winHere) rwinSafe(room, own);
   back.position.z = -d / 2;
   let front;
   if (room.entryX !== null) {
@@ -11917,7 +11990,8 @@ function updateVisibility() {
     let vis = r.active && r.slot - c <= CONFIG.stream.ahead && c - r.slot <= Math.max(CONFIG.stream.behind, CONFIG.stream.safeBehind);
     if (vis && r.slot !== c) {
       for (let s = Math.min(c, r.slot); s < Math.max(c, r.slot); s++) if (!doorOpen(s)) { vis = false; break; }
-      if (!vis && RWSEE.on && Math.abs(r.slot - c) === 1 && rwSeeInto(stream.current, r)) vis = true;   // a hole shot through the wall between you: the room behind it is drawn (and lit)
+      if (!vis && RWSEE.on && Math.abs(r.slot - c) === 1 && rwSeeInto(stream.current, r)) vis = true;
+      if (!vis && rwinPair(stream.current, r)) vis = true;                // 3.11: through the range window   // a hole shot through the wall between you: the room behind it is drawn (and lit)
     }
     if (vis !== r.visible) { r.visible = vis; r.group.visible = vis; dirtyShadows(); if (vis) { dynresHint(24); PACE.revealUntil = performance.now() / 1000 + CONFIG.pace.revealWindow; } }   // step 52   // step 37: a room coming into view
     if (vis && Math.abs(r.slot - c) === 1) {
@@ -12056,7 +12130,7 @@ function portalCullBegin(cam) {
     const a = r.slot > c ? c : c - 1;                                      // the doorway next to you on the way to r
     let thru = false;
     for (let s = Math.min(c, r.slot); s <= Math.max(c, r.slot); s++) { const q = stream.rooms.get(s); const M = q && roomMemory.get(q._mk || (q._mk = memKey(q))); if (M && M.rwThru) { thru = true; break; } }
-    if (thru || pcStacked(cur, r) || !pcPortal(a, cams, xr)) { PCULL.stat.skipped++; continue; }
+    if (thru || rwinPair(cur, r) || pcStacked(cur, r) || !pcPortal(a, cams, xr)) { PCULL.stat.skipped++; continue; }   // 3.11: seen through the range window too
     const G = r.group, W = G.matrixWorld;
     for (const e of pcRoomList(r)) {
       PCULL.stat.tested++;
@@ -14885,7 +14959,7 @@ const NET_WHY = {
 // C3a VERSION: both sides must run the same protocol (bump NET_PROTO on any change to the messages or the room generator).
 // The joiner sends it in its connection metadata and 'hi', the host in 'hi' and the lobby's 'info'; a different or missing
 // one ends the link on both sides with this message, and that code is never dialled again (NET.verBad) on this page.
-const NET_PROTO = 8;                                               // 3.06: gun build keys are strings, the versus seed is small
+const NET_PROTO = 9;                                               // 3.06: gun build keys are strings, the versus seed is small
 const NET_BUILD = (() => { try { const m = /(\d+\.\d+)/.exec((document.getElementById('verTag') || {}).textContent || ''); return m ? m[1] : '?'; } catch (e) { return '?'; } })();
 NET_WHY.version = () => `the other player runs a different version (${NET_BUILD} vs ${NET.verOther || 'an older one'}): both reload the page`;
 NET.verBad = new Set(); NET.verOther = ''; NET.hiOk = false; NET.verSaidAt = -1e9;

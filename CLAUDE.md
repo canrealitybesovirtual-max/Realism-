@@ -3605,3 +3605,11 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - A 24 in TV per lane under the header beam, tilted to the shooter: lane and distance, LAST SHOT (X / 10 in red), points, hits on the figure / shots from that booth, accuracy, X count, group of the last 5 hits (cm), the target in miniature with the hits (last one green). Redrawn only when its numbers change (<= 4 Hz). Shots count for the booth you stand in.
 - Not synced in multiplayer yet (each side's carriers and scores are its own).
 - Checked headless: aimed press on SEND twice -> 10 then 15 m, carrier moved 7 -> 8.98 -> 13.52 -> 15; RETURN back to 3 m; 5 traced shots from the booth: 4/5 on the figure, 36 points, 1 X, TV and LCD drawn (screenshots).
+
+## CQC 3.11: range viewing window between the safe room and the bay (?rangewin=off; headset check needed)
+- RWIN section (before BAYD): a 2.9 x 0.95 m window in the safe room's exit wall (safe-local x -2.75 .. 0.15, sill 1.3 m, top 2.25 m: above the two exit-wall benches, left of the SAFE ROOM sign, under the slat band), and the same hole in the bay's near wall behind it (wallWithDoorWindow; wallUVs shared with wallPatch).
+- The bay's entry door is now at x = bay w/2 - safe w/2 + door.x (3 m), so the safe room's whole exit wall meets the bay.
+- Safe room kit (rwinSafe): black aluminium face frames on both walls, liners round the 0.2 m gap, a stone sill on the safe-room side, double laminated glass with green edges and a centre mullion, a RANGE VIEWING / BULLET RESISTANT decal. Shown on the range map only; on every other map a wall patch with the same paint, uvs and wear fills the hole (rwinSync on build and in mapSet).
+- updateVisibility draws the room on the other side of the window with its door shut; portal culling skips that pair (rwinPair). Wall colliders unchanged (the glass stops you; rounds leave no decal on it: the glass is skipped by hole snapping).
+- NET_PROTO 9 (the bay's entry door moved).
+- Checked headless: kit on / patch off on the range map; screenshots from the safe room (range and targets through the glass), from the bay walkway (the safe room through it) and at the door.
