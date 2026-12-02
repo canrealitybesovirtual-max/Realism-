@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.09</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.10</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.09</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.10</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -9868,10 +9868,10 @@ function* bayShell(room, own) {
   Q.add(M.black, BX(w - 0.02, 0.2, 0.16), 0, 2.36, z0 + 0.14);        // header beam over the booths
   Q.add(M.black, BX(w - 0.02, 0.03, BAYD.booth), 0, 2.475, bz);        // canopy over the booths
   for (let i = 0; i < B.lanes.length; i++) {                         // lane number boxes under the beam, toward the shooter
-    const x = B.lanes[i], nb = BX(0.3, 0.26, 0.18); Q.add(M.black, nb, x, 2.13, z0 + 0.14);
-    const p = new THREE.PlaneGeometry(0.24, 0.24), U = p.attributes.uv;
+    const x = B.lanes[i] - 0.5, nb = BX(0.15, 0.13, 0.1); Q.add(M.black, nb, x, 2.2, z0 + 0.14);   // 3.10: smaller, beside the lane's TV
+    const p = new THREE.PlaneGeometry(0.115, 0.115), U = p.attributes.uv;
     for (let k = 0; k < U.count; k++) U.setX(k, (i + U.getX(k)) / 6);
-    Q.add(A.lane, p, x, 2.13, z0 + 0.232);
+    Q.add(A.lane, p, x, 2.2, z0 + 0.191);
   }
   // --- walkway downlights (the pool spots light them) ---
   room.troffers.length = 0;
@@ -10013,10 +10013,11 @@ function bayBuild(room) {
     const pm = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, lightMap: LM.wall, lightMapIntensity: LM.k * 0.85, envMapIntensity: 0.3 });
     room.ownMat.push(pm); room.ownTex = room.ownTex || []; room.ownTex.push(tex);
     add(new THREE.PlaneGeometry(S.W, S.H), pm, 0, top - S.H / 2, 0.025);                                   // the paper
-    const L = { i, x, cg, cv, tex, holes: [], style: S.style, dist: S.start, top, col: null, defl: null, hits: 0, pts: 0, best: 0, xs: 0, shots0: loop.run.shots, last: null };
+    const L = { i, x, cg, cv, tex, holes: [], marks: [], style: S.style, dist: S.start, goal: S.start, v: 0, top, col: null, defl: null, hits: 0, pts: 0, best: 0, xs: 0, onFig: 0, shots: 0, last: null };
     bayPaperDraw(L);
     st.lanes.push(L);
     bayTargetAt(room, i, S.start);
+    bayPanelBuild(room, L); bayTvBuild(room, L);                     // 3.10: the booth's buttons and its TV
   });
 }
 // Move a lane's carrier to m metres from the firing line (mesh and colliders).
@@ -10058,13 +10059,179 @@ function bayHit(info, P, N, dir) {
     bayHoleDraw(L, px, py, r); L.tex.needsUpdate = true;
     if (st.shotAt !== loop.run.shots) {                               // the first sheet a round meets scores (it goes on through)
       st.shotAt = loop.run.shots; L.hits++; L.pts += sc.n; L.best = Math.max(L.best, sc.n); if (sc.x) L.xs++;
+      if (sc.n > 0) { L.onFig++; L.marks.push([u, v]); if (L.marks.length > 200) L.marks.shift(); }
       L.last = { n: sc.n, x: !!sc.x, d: L.dist, t: performance.now() };
+      bayTvDraw(L);
     }
   }
   impactFx('wood', P, N, 'card');
 }
-function bayTick() {
-  for (const room of BAY.live) { if (!room.active) { BAY.live.delete(room); continue; } if (!BAY.env && room.visible) bayEnv(room); }
+function bayTick(dt) {
+  const shots = loop.run.shots, ds = shots - (BAY.shots ?? shots); BAY.shots = shots;
+  for (const room of BAY.live) {
+    if (!room.active) { BAY.live.delete(room); continue; }
+    if (!BAY.env && room.visible) bayEnv(room);
+    const st = room.bay; if (!st) continue;
+    if (ds > 0) {                                                     // shots fired from a booth count for its lane
+      camera.getWorldPosition(_bcV); const lx = rLX(room, _bcV.x), lz = rLZ(room, _bcV.z), z0 = room.layout.bay.line;
+      if (lz > z0 - 0.4 && lz < z0 + 3) { let bl = null, bd = BAYD.lane / 2 + 0.05; for (const L of st.lanes) { const d = Math.abs(L.x - lx); if (d < bd) { bd = d; bl = L; } } if (bl) { bl.shots += ds; bayTvDraw(bl); } }
+    }
+    for (const L of st.lanes) bayLaneTick(room, L, Math.min(dt || 0, 0.1));
+    bayTips(room);
+    if ((BAY.drawT = (BAY.drawT || 0) + (dt || 0)) > 0.25) { BAY.drawT = 0; for (const L of st.lanes) { bayPanelDraw(L); bayTvDraw(L); } }
+  }
+}
+/* 3.10 RANGE STEP 3: each booth's control panel (on its right-hand divider: a small LCD and four lit push buttons:
+ * SEND, RETURN, RESET, TARGET), the carriers' travel, and an overhead TV per lane. SEND: to the next stop
+ * (BAYC.stops); RETURN: back to 3 m; RESET: a fresh sheet, the lane's score cleared; TARGET: the next figure style (a
+ * fresh sheet). Carriers accelerate at 3 m/s2 up to 4.5 m/s near the line and up to 16 m/s on long runs, easing in to
+ * the stop. Computer / pad: the dot within 3 cm of a button and E / click (bayDeskPress, first in termDeskPress);
+ * headset: a fingertip or thumb tip pushing the cap (tipCross). The TV redraws only when its numbers change (<= 4 Hz). */
+const BAYC = { stops: [3, 5, 7, 10, 15, 20, 25, 35, 50, 75, 100, 150, 200, 250, 300, 400, 500], home: 3, acc: 3, vNear: 4.5, vFar: 16,
+  btns: [['send', 'SEND', '#3fbf6a', 0], ['ret', 'RETURN', '#e3a23a', 1], ['reset', 'RESET', '#e8eaec', 2], ['type', 'TARGET', '#4aa3ff', 3]], r: 0.017 };
+const _bcV = new THREE.Vector3(), _bcW = new THREE.Vector3(), _bcD = new THREE.Vector3();
+function bayPanelBuild(room, L) {
+  const M = bayShellMats(), LM = bayLightMaps(), B = room.layout.bay, z0 = B.line;
+  const dx = Math.min(L.x + BAYD.lane / 2, room.w / 2 - 0.12) - 0.05;     // the right-hand divider's face, toward the lane
+  const pg = new THREE.Group(); pg.position.set(dx, 1.3, z0 + 0.42); pg.rotation.y = -Math.PI / 2; room.group.add(pg); pg.userData.noWear = true;
+  const add = (geo, mat, x, y, z, rx = 0) => { room.ownGeo.push(geo); const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; m.receiveShadow = true; pg.add(m); return m; };
+  bayLmY(add(new THREE.BoxGeometry(0.17, 0.27, 0.03), M.black, 0, 0, 0.015).geometry, 1.3);        // the housing (front face at z 0.03)
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 404;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const fm = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }); room.ownMat.push(fm); room.ownTex = room.ownTex || []; room.ownTex.push(tex);
+  add(new THREE.PlaneGeometry(0.16, 0.26), fm, 0, 0, 0.0305);
+  L.panel = { pg, cv, tex, btns: [], drawn: '' };
+  BAYC.btns.forEach(([id, , col], k) => {
+    const bx = k % 2 ? 0.038 : -0.038, by = k < 2 ? 0.0 : -0.07;
+    add(new THREE.CylinderGeometry(0.023, 0.023, 0.008, 28).rotateX(Math.PI / 2), M.silver, bx, by, 0.034);   // stainless bezel
+    const capM = new THREE.MeshStandardMaterial({ color: new THREE.Color(col).multiplyScalar(0.55), emissive: new THREE.Color(col), emissiveIntensity: 0.35, roughness: 0.35 });
+    room.ownMat.push(capM);
+    const cap = add(new THREE.CylinderGeometry(0.017, 0.017, 0.012, 28).rotateX(Math.PI / 2), capM, bx, by, 0.042);
+    L.panel.btns.push({ id, cap, capM, z0: 0.042, push: 0, k });
+  });
+  bayPanelDraw(L);
+}
+function bayPanelDraw(L) {
+  const P = L.panel; if (!P) return;
+  const moving = Math.abs(L.goal - L.dist) > 0.02, sig = `${L.dist.toFixed(1)}|${moving}|${L.style}`;
+  if (sig === P.drawn) return; P.drawn = sig;
+  const x = P.cv.getContext('2d'), W = 256, H = 404, f = 'Archivo, "Helvetica Neue", Arial, sans-serif';
+  x.fillStyle = '#141518'; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#06110c'; x.fillRect(18, 18, W - 36, 96); x.strokeStyle = '#3a3d42'; x.lineWidth = 3; x.strokeRect(18, 18, W - 36, 96);
+  x.fillStyle = '#8df0b4'; x.font = `700 46px ui-monospace, Menlo, Consolas, monospace`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(`${L.dist < 99.95 ? L.dist.toFixed(1) : Math.round(L.dist)} m`, W / 2, 58);
+  x.font = `600 17px ${f}`; x.fillStyle = moving ? '#e3a23a' : '#5fae80'; x.fillText(moving ? (L.goal > L.dist ? 'SENDING' : 'RETURNING') : `LANE ${L.i + 1} · ${L.style.toUpperCase()}`, W / 2, 96);
+  x.fillStyle = '#c9ccd0'; x.font = `700 17px ${f}`;
+  BAYC.btns.forEach(([, label], k) => { const cx = W / 2 + (k % 2 ? 1 : -1) * 0.038 / 0.16 * W, cy = H / 2 + ((k < 2 ? 0.0 : 0.07) + 0.034) / 0.26 * H; x.fillText(label, cx, cy); });
+  P.tex.needsUpdate = true;
+}
+// The overhead TV: a 24 in monitor under the header beam over each lane, tilted toward the shooter.
+function bayTvBuild(room, L) {
+  const M = bayShellMats(), z0 = room.layout.bay.line;
+  const tg = new THREE.Group(); tg.position.set(L.x, 2.09, z0 + 0.03); tg.rotation.x = -0.32; room.group.add(tg); tg.userData.noWear = true;
+  const add = (geo, mat, x, y, z) => { room.ownGeo.push(geo); const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); tg.add(m); return m; };
+  add(new THREE.BoxGeometry(0.56, 0.335, 0.035), M.black, 0, 0, 0);
+  add(new THREE.BoxGeometry(0.03, 0.14, 0.03), M.black, 0, 0.2, -0.02);                              // the mount up to the beam
+  const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const sm = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }); room.ownMat.push(sm); room.ownTex = room.ownTex || []; room.ownTex.push(tex);
+  add(new THREE.PlaneGeometry(0.536, 0.302), sm, 0, 0.004, 0.0181);
+  L.tv = { tg, cv, tex, drawn: '', at: 0 };
+  bayTvDraw(L);
+}
+function bayGroup(L) {                                               // the group's spread (cm) over the last 5 hits on the figure
+  const P = L.marks.slice(-5); let g = 0;
+  for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) g = Math.max(g, Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]));
+  return P.length > 1 ? Math.round(g * 100) : null;
+}
+function bayTvDraw(L) {
+  const T = L.tv; if (!T) return;
+  const acc = L.shots ? Math.round(100 * Math.min(1, L.onFig / L.shots)) : null, grp = bayGroup(L), last = L.last;
+  const sig = `${L.dist.toFixed(1)}|${L.pts}|${L.hits}|${L.shots}|${L.xs}|${last ? last.t : 0}|${L.style}`;
+  if (sig === T.drawn) return; T.drawn = sig;
+  const x = T.cv.getContext('2d'), W = 640, H = 360, f = 'Archivo, "Helvetica Neue", Arial, sans-serif', mono = 'ui-monospace, Menlo, Consolas, monospace';
+  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0d0f12'); g.addColorStop(1, '#07080a'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#e8eaec'; x.fillRect(0, 0, W, 46);
+  x.fillStyle = '#0b0c0e'; x.font = `800 26px ${f}`; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(`LANE ${L.i + 1}`, 18, 24);
+  x.textAlign = 'right'; x.font = `700 22px ${mono}`; x.fillText(`${L.dist < 99.95 ? L.dist.toFixed(1) : Math.round(L.dist)} m`, W - 18, 24);
+  x.textAlign = 'center'; x.fillStyle = '#d9b11c'; x.font = `600 15px ${f}`; x.fillText('LAST SHOT', 112, 72);
+  const lv = last ? (last.x ? 'X' : last.n ? String(last.n) : 'MISS') : '–';
+  x.fillStyle = last && (last.x || last.n >= 10) ? '#ff3b3f' : '#f4f6f8'; x.font = `800 ${lv.length > 2 ? 52 : 96}px ${f}`; x.fillText(lv, 112, 142);
+  const row = (lab, val, y) => { x.textAlign = 'left'; x.fillStyle = '#8b9096'; x.font = `600 16px ${f}`; x.fillText(lab, 236, y); x.textAlign = 'right'; x.fillStyle = '#f4f6f8'; x.font = `700 26px ${mono}`; x.fillText(val, 452, y); };
+  row('POINTS', String(L.pts), 84); row('HITS', `${L.onFig}/${L.shots}`, 122); row('ACCURACY', acc === null ? '–' : acc + ' %', 160);
+  row('X COUNT', String(L.xs), 198); row('GROUP (5)', grp === null ? '–' : grp + ' cm', 236);
+  x.fillStyle = '#2a2d32'; x.fillRect(18, 262, W - 36, 2);
+  x.textAlign = 'left'; x.fillStyle = '#8b9096'; x.font = `600 15px ${f}`; x.fillText(`TARGET  ${L.style.toUpperCase()} SILHOUETTE`, 18, 290);
+  x.fillText('SEND · RETURN · RESET · TARGET  on the panel to your right', 18, 322);
+  // the target in miniature with the hits on it
+  const ox = 548, oy = 62, s = 150 / BAYT.H;
+  x.save(); x.translate(ox - BAYT.W / 2 * s, oy); x.fillStyle = '#ebe8df'; x.fillRect(0, 0, BAYT.W * s, BAYT.H * s);
+  x.fillStyle = L.style === 'black' ? '#141414' : L.style === 'grey' ? '#8e8f90' : '#d8d6d0'; x.fill(bayFigurePath(s, BAYT.W / 2 * s, 0));
+  x.fillStyle = '#e3262b'; x.beginPath(); x.ellipse(BAYT.W / 2 * s, BAYT.cy * s, BAYT.rings[0][1] * s, BAYT.rings[0][2] * s, 0, 0, Math.PI * 2); x.fill();
+  for (let i = 0; i < L.marks.length; i++) { const [u, v] = L.marks[i], nw = i === L.marks.length - 1; x.fillStyle = nw ? '#3fbf6a' : '#ffcf3a'; x.beginPath(); x.arc((BAYT.W / 2 + u) * s, v * s, nw ? 3.4 : 2.4, 0, Math.PI * 2); x.fill(); }
+  x.restore();
+  T.tex.needsUpdate = true;
+}
+function bayLaneReset(L, style) {
+  if (style) L.style = style;
+  L.holes.length = 0; L.marks.length = 0; L.hits = L.pts = L.best = L.xs = L.onFig = L.shots = 0; L.last = null;
+  bayPaperDraw(L);
+}
+function bayButton(room, L, id) {
+  const B = L.panel && L.panel.btns.find((b) => b.id === id); if (B) B.push = 1;
+  try { btnSfx('term', B ? B.cap.getWorldPosition(_bcW) : null); } catch (e) { /* no audio yet */ }
+  if (id === 'send') { const from = Math.max(L.goal, L.dist); L.goal = BAYC.stops.find((s) => s > from + 0.05) || BAYT.max; }
+  else if (id === 'ret') L.goal = BAYC.home;
+  else if (id === 'reset') bayLaneReset(L);
+  else if (id === 'type') { const S = BAYT.styles; bayLaneReset(L, S[(S.indexOf(L.style) + 1) % S.length]); }
+  bayPanelDraw(L); bayTvDraw(L);
+}
+// Computer / pad: the dot on a button within 1.7 m.
+function bayDeskPress() {
+  if (renderer.xr.isPresenting || !BAY.live.size) return false;
+  camera.getWorldPosition(_bcV); camera.getWorldDirection(_bcD);
+  let best = null, bd = Infinity;
+  for (const room of BAY.live) for (const L of room.bay.lanes) if (L.panel) for (const b of L.panel.btns) {
+    b.cap.getWorldPosition(_bcW); const d = _bcW.distanceTo(_bcV); if (d > 1.7) continue;
+    _bcW.sub(_bcV); const along = _bcW.dot(_bcD); if (along <= 0) continue;
+    const off = Math.sqrt(Math.max(0, _bcW.lengthSq() - along * along)); if (off < 0.03 && off < bd) { bd = off; best = [room, L, b.id]; }
+  }
+  if (!best) return false;
+  bayButton(best[0], best[1], best[2]);
+  return true;
+}
+// Headset: a fingertip / thumb tip pushing a cap in (each button its own armed state per hand and tip).
+function bayTips(room) {
+  if (!renderer.xr.isPresenting || typeof vrHands === 'undefined') return;
+  const C = CONFIG.vrInput;
+  for (const vh of vrHands) {
+    const T = vrTips(vh), m = T ? tipMask(vh, T, null) : 0; if (!m) continue;
+    for (const L of room.bay.lanes) if (L.panel) for (const b of L.panel.btns) {
+      b.cap.getWorldPosition(_bcW); if (_bcW.distanceToSquared(T.i) > 0.04 && _bcW.distanceToSquared(T.t) > 0.04) continue;
+      const st = b.tip || (b.tip = new Map()); let s = st.get(vh); if (!s) st.set(vh, s = tipStates());
+      for (let k = 0; k < 2; k++) {
+        if (!(m & (1 << k))) { s[k].armed = false; continue; }
+        b.cap.worldToLocal(_bcV.copy(k ? T.t : T.i));             // cap local: its axis is z (out of the panel)
+        if (tipCross(s[k], _bcV.z - 0.006 - C.pad, Math.hypot(_bcV.x, _bcV.y) < BAYC.r + 0.006, 0.0, 0.01)) { bayButton(room, L, b.id); try { pulseSoft(vh, 0.2, 18); } catch (e) { /* no pad */ } }
+      }
+    }
+  }
+}
+function bayLaneTick(room, L, dt) {
+  const gap = L.goal - L.dist, dir = Math.sign(gap);
+  if (Math.abs(gap) > 0.005) {
+    const vmax = clamp(BAYC.vNear + 0.12 * Math.abs(gap), BAYC.vNear, BAYC.vFar);
+    const vStop = Math.sqrt(2 * BAYC.acc * Math.abs(gap));             // ease into the stop
+    L.v = Math.min(Math.abs(L.v || 0) + BAYC.acc * dt, vmax, vStop);
+    const step = Math.min(Math.abs(gap), L.v * dt);
+    bayTargetAt(room, L.i, L.dist + dir * step);
+    if (Math.abs(L.goal - L.dist) <= 0.005) { L.v = 0; bayTargetAt(room, L.i, L.goal); }
+  } else L.v = 0;
+  if (L.panel) for (const b of L.panel.btns) if (b.push > 0) {           // the cap goes in 4 mm and its light flares
+    b.push = Math.max(0, b.push - dt / 0.18);
+    b.cap.position.z = b.z0 - 0.004 * Math.sin(Math.min(1, b.push) * Math.PI / 2); b.cap.updateMatrix(); b.cap.updateMatrixWorld(true);
+    b.capM.emissiveIntensity = 0.35 + 1.6 * b.push;
+  }
 }
 // The bay's own reflections: one cube capture from 30 m down the bay (LED strips, walls, floor), filtered once, set on the
 // bay's materials (same program: an env map either way). Floor, rails and glass reflect the strips.
@@ -44666,6 +44833,7 @@ function termPress(u, v, hand) {
 }
 // Desktop / phone: E, Grab or a click while the dot is on the screen. Returns true if it took the press.
 function termDeskPress(fromClick = false) {
+  if (bayDeskPress()) return true;                                  // 3.10: a range booth's buttons
   if (benchLampDesk()) return true;                                 // the lamp over the gunsmith bench
   if (wbDeskButton()) return true;                                  // step 88: the VISE button on the gunsmith bench
   if (wsDeskPress()) return true;                                   // the gunsmith workshop computer
@@ -62794,7 +62962,7 @@ if (/[?&]dev\b/.test(QS)) window.__cqcDev = { TPRE, titlePreload, PCW, AOF, AOG,
   } };
 if (window.__cqcDev) Object.assign(window.__cqcDev, { SBL, sbAt, sbFlat, sbPool, sbSpill, fxFloorY, updateBloodPools, stairFloor });   // STAIR BLOOD
 if (window.__cqcDev) Object.assign(window.__cqcDev, { SAFEQ, SPB, GL });   // 2.87 checks
-if (window.__cqcDev) Object.assign(window.__cqcDev, { BAY, BAYD, bayEnv, BAYT, bayTargetAt, bayScore });   // 3.07 range bay
+if (window.__cqcDev) Object.assign(window.__cqcDev, { BAY, BAYD, bayEnv, BAYT, bayTargetAt, bayScore, BAYC, bayButton, bayDeskPress });   // 3.07 range bay
 if (window.__cqcDev) Object.assign(window.__cqcDev, { bodyPre, bodyArms, BODY, SBODY, sbodyBuild, WEAR, wearApply, rigTick, comfort, VIEW_FIT, viewFitStep, fovFor, TERM, termDraw, updateDeskGunInput });   // body position / field of view checks
 if (window.__cqcDev) Object.assign(window.__cqcDev, { G17M, G17L, g17MagKit, g17MagModel, g17MagRounds, g17RoundY, g17RoundZ, g17StockLight, SUP_TIP, supTip, wbSupSnap, wbMakeAtt, wbFreeze, createMag, updateMagVisual, seatMag, LIGHT_LENS, LIGHT_BUTTONS, LASER_SW, nearLightSwitch, updateLightMount, emittingGun, gunSwitch, EXTG });   // step 98
 if (window.__cqcDev) Object.assign(window.__cqcDev, { flashBlast, fragBlast, NADE });   // grenade effect tests

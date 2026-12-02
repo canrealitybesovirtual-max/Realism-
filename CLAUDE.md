@@ -3596,3 +3596,12 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - bayTargetAt(room, lane, m): carrier to m metres from the firing line (2-500 m; 7 m at start). Moving parts are lit by the bay's light map at their height (uv1). NET_PROTO 8.
 - Checked headless: 7 traced 9 mm rounds at lane 3 scored 10 / 9 / 8 / 5 / 0 / 0 / miss as the rings say, holes drawn; screenshots from the booth, the target close up and the carriers at 7 / 10 / 15 / 25 m.
 - Next (step 3): the four booth buttons (send / return / reset / target type), carrier travel, overhead TVs.
+
+## CQC 3.10: range step 3, booth buttons, carrier travel, overhead TVs (headset check needed)
+- Lane numbers smaller (0.15 x 0.13 m box, 11.5 cm number), moved left of each lane's TV.
+- BAYC section (before bayEnv): a control panel on each booth's right-hand divider (1.3 m up, 0.42 m from the line): LCD (distance, SENDING / RETURNING, lane and target style) and four lit push buttons in stainless bezels: SEND (green: next stop of BAYC.stops 3 .. 500 m), RETURN (amber: back to 3 m), RESET (white: fresh sheet, lane score cleared), TARGET (blue: next style black / grey / white, fresh sheet). Caps go in 4 mm and flare when pressed; btnSfx('term') click.
+- Input: computer / pad the dot within 3 cm of a cap within 1.7 m and E / click (bayDeskPress, first in termDeskPress); headset a fingertip or thumb tip pushing the cap (tipCross per button, hand and tip; haptic tick).
+- Carriers travel at 3 m/s2 up to 4.5 m/s near (real retrievers 8-15 ft/s) and up to 16 m/s on long runs, easing into the stop (bayLaneTick).
+- A 24 in TV per lane under the header beam, tilted to the shooter: lane and distance, LAST SHOT (X / 10 in red), points, hits on the figure / shots from that booth, accuracy, X count, group of the last 5 hits (cm), the target in miniature with the hits (last one green). Redrawn only when its numbers change (<= 4 Hz). Shots count for the booth you stand in.
+- Not synced in multiplayer yet (each side's carriers and scores are its own).
+- Checked headless: aimed press on SEND twice -> 10 then 15 m, carrier moved 7 -> 8.98 -> 13.52 -> 15; RETURN back to 3 m; 5 traced shots from the booth: 4/5 on the figure, 36 points, 1 X, TV and LCD drawn (screenshots).
