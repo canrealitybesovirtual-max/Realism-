@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.08</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.09</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.08</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.09</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -9923,7 +9923,112 @@ function* bayShell(room, own) {
   Q.flush(g, own);
   yield;
 }
-function bayBuild(room) { room.bay = { g: room.group }; }
+/* 3.09 RANGE STEP 2: a target carrier on every lane's rail, holding a life-size silhouette (legs apart) printed on paper
+ * over a kraft backer. Scoring rings on the chest: X / 10 (red), 9, 8, 7 (ovals), 5 anywhere else on the figure, 0 on
+ * the paper. Each round leaves its hole on that lane's own sheet (its own canvas) and scores once (the first sheet a
+ * round meets). Carriers sit at BAYT.start m from the firing line; bayTargetAt(room, lane, m) moves one (mesh and its
+ * colliders). Styles: black / grey / white figure (BAYT.style). Moving parts are lit by the bay's light map at their
+ * height (uv1), since the strips are the same all the way down. */
+const BAYT = { start: 7, min: 2, max: 500, W: 0.62, H: 1.75, top: 2.17, PX: 620, cx: 0, cy: 0.58,
+  rings: [[10, 0.055, 0.085], [9, 0.105, 0.16], [8, 0.155, 0.235], [7, 0.205, 0.31]], X: [0.028, 0.042], styles: ['black', 'grey', 'white'], style: 'black' };
+// The figure in metres (x right of centre, y down from the paper's top): head, neck, shoulders, arms by the sides, legs apart.
+function bayFigurePath(k, ox, oy) {
+  const P = new Path2D(), X = (x) => ox + x * k, Y = (y) => oy + y * k;
+  P.ellipse(X(0), Y(0.17), 0.085 * k, 0.108 * k, 0, 0, Math.PI * 2);
+  P.moveTo(X(-0.05), Y(0.25));
+  const side = [[0.05, 0.25], [0.055, 0.31], [0.17, 0.345], [0.215, 0.39], [0.235, 0.5], [0.235, 0.72], [0.245, 0.88], [0.25, 0.95], [0.225, 1.0],
+    [0.2, 1.02], [0.235, 1.3], [0.27, 1.55], [0.3, 1.68], [0.305, 1.72], [0.19, 1.72], [0.175, 1.6], [0.12, 1.35], [0.05, 1.12], [0.02, 1.06], [0, 1.05]];
+  for (const [x, y] of side) P.lineTo(X(x), Y(y));
+  for (let i = side.length - 2; i >= 0; i--) P.lineTo(X(-side[i][0]), Y(side[i][1]));
+  P.closePath();
+  return P;
+}
+function bayPaperDraw(L) {
+  const S = BAYT, x = L.cv.getContext('2d'), W = L.cv.width, H = L.cv.height, k = S.PX, st = L.style;
+  const fig = st === 'black' ? '#141414' : st === 'grey' ? '#8e8f90' : '#f2f1ec', ink = st === 'white' ? '#1a1a1a' : '#f4f4f0';
+  x.fillStyle = '#ebe8df'; x.fillRect(0, 0, W, H);                    // paper (warm white), a fold and a faint grain
+  x.fillStyle = 'rgba(0,0,0,0.035)'; for (let i = 0; i < 900; i++) x.fillRect(Math.random() * W, Math.random() * H, 1, 1);
+  x.fillStyle = 'rgba(0,0,0,0.05)'; x.fillRect(0, H * 0.5, W, 1);
+  const P = bayFigurePath(k, W / 2, 0); L.fig = P;
+  x.fillStyle = fig; x.fill(P);
+  if (st === 'white') { x.strokeStyle = '#1a1a1a'; x.lineWidth = 3; x.stroke(P); }
+  const cy = S.cy * k, cx = W / 2;
+  x.lineWidth = 3; x.strokeStyle = ink;
+  for (const [, rx, ry] of S.rings) { x.beginPath(); x.ellipse(cx, cy, rx * k, ry * k, 0, 0, Math.PI * 2); x.stroke(); }
+  x.fillStyle = st === 'white' ? '#d7262b' : '#e3262b'; x.beginPath(); x.ellipse(cx, cy, S.rings[0][1] * k, S.rings[0][2] * k, 0, 0, Math.PI * 2); x.fill();
+  x.strokeStyle = st === 'white' ? '#1a1a1a' : '#f4f4f0'; x.lineWidth = 2; x.beginPath(); x.ellipse(cx, cy, S.X[0] * k, S.X[1] * k, 0, 0, Math.PI * 2); x.stroke();
+  x.fillStyle = '#f4f4f0'; x.font = `700 ${Math.round(0.03 * k)}px Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('X', cx, cy);
+  x.fillStyle = ink; x.font = `600 ${Math.round(0.028 * k)}px Arial, sans-serif`;
+  for (let i = 1; i < S.rings.length; i++) {
+    const [n] = S.rings[i], [, rxo, ryo] = S.rings[i], [, rxi, ryi] = S.rings[i - 1], mx = (rxo + rxi) / 2 * k, my = (ryo + ryi) / 2 * k;
+    x.fillText(String(n), cx, cy - my); x.fillText(String(n), cx, cy + my); x.fillText(String(n), cx - mx, cy); x.fillText(String(n), cx + mx, cy);
+  }
+  x.fillStyle = 'rgba(30,30,30,0.6)'; x.font = `500 ${Math.round(0.018 * k)}px Arial, sans-serif`; x.textAlign = 'left';
+  x.fillText(`LANE ${L.i + 1}`, 10, H - 14);
+  for (const h of L.holes) bayHoleDraw(L, h[0], h[1], h[2]);
+  L.tex.needsUpdate = true;
+}
+function bayHoleDraw(L, px, py, r) {
+  const x = L.cv.getContext('2d');
+  x.fillStyle = 'rgba(80,70,58,0.35)'; x.beginPath(); x.arc(px, py, r * 1.9, 0, Math.PI * 2); x.fill();     // the grey lead wipe round it
+  x.fillStyle = '#0a0a0a'; x.beginPath(); x.arc(px, py, r, 0, Math.PI * 2); x.fill();
+  x.strokeStyle = 'rgba(255,255,255,0.35)'; x.lineWidth = 1;                                                // a torn paper lip
+  for (let i = 0; i < 6; i++) { const a = Math.random() * 6.28; x.beginPath(); x.moveTo(px + Math.cos(a) * r, py + Math.sin(a) * r); x.lineTo(px + Math.cos(a) * r * 1.6, py + Math.sin(a) * r * 1.6); x.stroke(); }
+}
+function bayScore(L, u, v) {                                          // u right of centre, v down from the top (m)
+  const S = BAYT, du = u - S.cx, dv = v - S.cy;
+  if (Math.hypot(du / S.X[0], dv / S.X[1]) <= 1) return { n: 10, x: true };
+  for (const [n, rx, ry] of S.rings) if (Math.hypot(du / rx, dv / ry) <= 1) return { n };
+  const ctx = BAYT.probe || (BAYT.probe = document.createElement('canvas').getContext('2d'));
+  return { n: ctx.isPointInPath(L.fig, L.cv.width / 2 + u * S.PX, v * S.PX) ? 5 : 0 };
+}
+// Light map uv1 for a moving part: the bay's wall light at each vertex's height (the strips are the same all the way down).
+function bayLmY(geo, y0) {
+  const P = geo.attributes.position, uv1 = new Float32Array(P.count * 2);
+  for (let i = 0; i < P.count; i++) { uv1[2 * i] = 0.5; uv1[2 * i + 1] = clamp((y0 + P.getY(i)) / BAYD.h, 0, 1); }
+  geo.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2)); return geo;
+}
+function bayBuild(room) {
+  const L0 = room.layout.bay, M = bayShellMats(), LM = bayLightMaps(), g = room.group, S = BAYT;
+  const st = room.bay = { g, lanes: [], shotAt: -1 };
+  const kraft = new THREE.MeshStandardMaterial({ color: 0x9c7d58, roughness: 0.95, lightMap: LM.wall, lightMapIntensity: LM.k * 0.75 });
+  room.ownMat.push(kraft);
+  const geoOf = (geo, y0) => { room.ownGeo.push(geo); return bayLmY(geo, y0); };
+  L0.lanes.forEach((x, i) => {
+    const cg = new THREE.Group(); cg.name = 'carrier' + i; cg.userData.noWear = true; g.add(cg);
+    const add = (geo, mat, px, py, pz, rx = 0) => { const m = new THREE.Mesh(geoOf(geo.translate(0, 0, 0), py), mat); m.position.set(px, py, pz); m.rotation.x = rx; m.castShadow = true; m.receiveShadow = true; cg.add(m); return m; };
+    const yR = BAYD.railY - 0.047;                                    // the rail's underside
+    add(new THREE.BoxGeometry(0.2, 0.12, 0.34), M.black, 0, yR - 0.075, 0);          // trolley housing
+    for (const sz of [-1, 1]) add(new THREE.BoxGeometry(0.206, 0.124, 0.012), M.silver, 0, yR - 0.075, sz * 0.165);   // end plates
+    for (const sz of [-1, 1]) for (const sx of [-1, 1]) add(new THREE.CylinderGeometry(0.022, 0.022, 0.018, 16).rotateZ(Math.PI / 2), M.black, sx * 0.045, yR - 0.006, sz * 0.12);   // wheels in the rail
+    add(new THREE.BoxGeometry(0.16, 0.012, 0.012), M.silver, 0, yR - 0.03, 0.172);                          // status light bar
+    add(new THREE.BoxGeometry(0.3, 0.012, 0.22), M.black, 0, yR - 0.14, -0.09, 0.62);                       // AR500 deflector plate, angled
+    for (const sx of [-1, 1]) add(new THREE.CylinderGeometry(0.008, 0.008, 0.12, 8), M.silver, sx * 0.07, yR - 0.195, 0.02);   // hanger rods
+    add(new THREE.BoxGeometry(S.W + 0.06, 0.03, 0.03), M.silver, 0, yR - 0.265, 0.02);                      // clamp bar
+    for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.05, 0.06, 0.022), M.black, sx * (S.W / 2 - 0.04), yR - 0.29, 0.034);   // clips
+    const top = yR - 0.28;
+    add(new THREE.BoxGeometry(S.W + 0.02, S.H + 0.02, 0.008), kraft, 0, top - S.H / 2, 0.02);               // corrugated backer
+    const cv = document.createElement('canvas'); cv.width = Math.round(S.W * S.PX); cv.height = Math.round(S.H * S.PX);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.max(4, typeof maxAniso === 'number' ? maxAniso : 4);
+    const pm = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, lightMap: LM.wall, lightMapIntensity: LM.k * 0.85, envMapIntensity: 0.3 });
+    room.ownMat.push(pm); room.ownTex = room.ownTex || []; room.ownTex.push(tex);
+    add(new THREE.PlaneGeometry(S.W, S.H), pm, 0, top - S.H / 2, 0.025);                                   // the paper
+    const L = { i, x, cg, cv, tex, holes: [], style: S.style, dist: S.start, top, col: null, defl: null, hits: 0, pts: 0, best: 0, xs: 0, shots0: loop.run.shots, last: null };
+    bayPaperDraw(L);
+    st.lanes.push(L);
+    bayTargetAt(room, i, S.start);
+  });
+}
+// Move a lane's carrier to m metres from the firing line (mesh and colliders).
+function bayTargetAt(room, i, m) {
+  const st = room.bay, L = st && st.lanes[i]; if (!L) return;
+  L.dist = clamp(m, BAYT.min, BAYT.max);
+  const z = room.layout.bay.line - L.dist;
+  L.cg.position.set(L.x, 0, z); L.cg.updateMatrix(); L.cg.updateMatrixWorld(true);
+  const cy = L.top - BAYT.H / 2;
+  if (L.col) L.col.setTranslationWrtParent({ x: L.x, y: cy, z: z + 0.025 });
+  if (L.defl) L.defl.setTranslationWrtParent({ x: L.x, y: BAYD.railY - 0.19, z: z - 0.09 });
+}
 function bayActivate(room, box, walk) {
   const B = room.layout.bay; if (!B) return;
   const z0 = B.line, bz = z0 + BAYD.booth / 2;
@@ -9933,9 +10038,31 @@ function bayActivate(room, box, walk) {
   }
   for (const x of B.lanes) { box((BAYD.lane - 0.07) / 2, 0.48, 0.23, x, 0.48, z0 + 0.22, 0.5, 0, 'metal'); walk(x, z0 + 0.22, (BAYD.lane - 0.07) / 2, 0.23, 0.97); }
   box(room.w / 2, 1.6, 0.4, 0, 1.6, B.trapZ + 1.2, 0.5, 0, 'metal'); walk(0, B.trapZ + 0.8, room.w / 2, 1.2);
+  const st = room.bay;
+  if (st) for (const L of st.lanes) {                                 // the paper (rounds go through it to the trap) and the deflector plate
+    L.col = box(BAYT.W / 2, BAYT.H / 2, 0.006, L.x, 0, 0, 0.5, 0, 'wood');
+    const I = colliderInfo.get(L.col.handle); if (I) I.bay = { t: 'paper', i: L.i, room };
+    L.defl = box(0.15, 0.06, 0.1, L.x, 0, 0, 0.5, 0, 'metal');
+    bayTargetAt(room, L.i, L.dist);
+  }
   BAY.live.add(room);
 }
-function bayHit() { return false; }
+function bayHit(info, P, N, dir) {
+  const room = info.room, st = room && room.bay, L = st && st.lanes[info.bay.i];
+  if (!L) { impactFx('wood', P, N, 'card'); return; }
+  const u = rLX(room, P.x) - L.x, v = L.top - (P.y - room.origin.y), S = BAYT;
+  if (Math.abs(u) <= S.W / 2 && v >= 0 && v <= S.H) {
+    const sc = bayScore(L, u, v), r = Math.max(2, 0.0045 * S.PX);
+    const px = L.cv.width / 2 + u * S.PX, py = v * S.PX;
+    L.holes.push([px, py, r]); if (L.holes.length > 400) L.holes.shift();
+    bayHoleDraw(L, px, py, r); L.tex.needsUpdate = true;
+    if (st.shotAt !== loop.run.shots) {                               // the first sheet a round meets scores (it goes on through)
+      st.shotAt = loop.run.shots; L.hits++; L.pts += sc.n; L.best = Math.max(L.best, sc.n); if (sc.x) L.xs++;
+      L.last = { n: sc.n, x: !!sc.x, d: L.dist, t: performance.now() };
+    }
+  }
+  impactFx('wood', P, N, 'card');
+}
 function bayTick() {
   for (const room of BAY.live) { if (!room.active) { BAY.live.delete(room); continue; } if (!BAY.env && room.visible) bayEnv(room); }
 }
@@ -14591,7 +14718,7 @@ const NET_WHY = {
 // C3a VERSION: both sides must run the same protocol (bump NET_PROTO on any change to the messages or the room generator).
 // The joiner sends it in its connection metadata and 'hi', the host in 'hi' and the lobby's 'info'; a different or missing
 // one ends the link on both sides with this message, and that code is never dialled again (NET.verBad) on this page.
-const NET_PROTO = 7;                                               // 3.06: gun build keys are strings, the versus seed is small
+const NET_PROTO = 8;                                               // 3.06: gun build keys are strings, the versus seed is small
 const NET_BUILD = (() => { try { const m = /(\d+\.\d+)/.exec((document.getElementById('verTag') || {}).textContent || ''); return m ? m[1] : '?'; } catch (e) { return '?'; } })();
 NET_WHY.version = () => `the other player runs a different version (${NET_BUILD} vs ${NET.verOther || 'an older one'}): both reload the page`;
 NET.verBad = new Set(); NET.verOther = ''; NET.hiOk = false; NET.verSaidAt = -1e9;
@@ -62667,7 +62794,7 @@ if (/[?&]dev\b/.test(QS)) window.__cqcDev = { TPRE, titlePreload, PCW, AOF, AOG,
   } };
 if (window.__cqcDev) Object.assign(window.__cqcDev, { SBL, sbAt, sbFlat, sbPool, sbSpill, fxFloorY, updateBloodPools, stairFloor });   // STAIR BLOOD
 if (window.__cqcDev) Object.assign(window.__cqcDev, { SAFEQ, SPB, GL });   // 2.87 checks
-if (window.__cqcDev) Object.assign(window.__cqcDev, { BAY, BAYD, bayEnv });   // 3.07 range bay
+if (window.__cqcDev) Object.assign(window.__cqcDev, { BAY, BAYD, bayEnv, BAYT, bayTargetAt, bayScore });   // 3.07 range bay
 if (window.__cqcDev) Object.assign(window.__cqcDev, { bodyPre, bodyArms, BODY, SBODY, sbodyBuild, WEAR, wearApply, rigTick, comfort, VIEW_FIT, viewFitStep, fovFor, TERM, termDraw, updateDeskGunInput });   // body position / field of view checks
 if (window.__cqcDev) Object.assign(window.__cqcDev, { G17M, G17L, g17MagKit, g17MagModel, g17MagRounds, g17RoundY, g17RoundZ, g17StockLight, SUP_TIP, supTip, wbSupSnap, wbMakeAtt, wbFreeze, createMag, updateMagVisual, seatMag, LIGHT_LENS, LIGHT_BUTTONS, LASER_SW, nearLightSwitch, updateLightMount, emittingGun, gunSwitch, EXTG });   // step 98
 if (window.__cqcDev) Object.assign(window.__cqcDev, { flashBlast, fragBlast, NADE });   // grenade effect tests
