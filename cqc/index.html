@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.20</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.21</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2220,7 +2220,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.20</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.21</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -10131,9 +10131,12 @@ function bayBuild(room) {
   L0.lanes.forEach((x, i) => {
     const cg = new THREE.Group(); cg.name = 'carrier' + i; cg.userData.noWear = true; cg.userData.noSnap = true; g.add(cg);   // 3.15: it moves: not in the hole-snap grid
     const add = (geo, mat, px, py, pz, rx = 0) => { const m = new THREE.Mesh(geoOf(geo.translate(0, 0, 0), py), mat); m.position.set(px, py, pz); m.rotation.x = rx; m.castShadow = true; m.receiveShadow = true; cg.add(m); return m; };
-    const parts = new Map(), part = BAYM.on ? (geo, mat, px, py, pz, rx = 0) => {   // 3.16: baked into the carrier's frame, merged per material below
-      bayBake(geo, null, px, py, pz, rx); let a = parts.get(mat); if (!a) parts.set(mat, a = []); a.push(geo);
-    } : add;
+    const PIV = BAYD.railY - 0.047 - 0.135;                           // 3.21: the hanger's pivot (top of the rods): the target rolls down / up from here
+    const hg = new THREE.Group(); hg.position.y = PIV; cg.add(hg); hg.name = 'hanger' + i;
+    const addH = (geo, mat, px, py, pz) => { const m = add(geo, mat, px, py, pz); cg.remove(m); m.position.y -= PIV; hg.add(m); return m; };
+    const parts = new Map(), hparts = new Map(), part = BAYM.on ? (geo, mat, px, py, pz, rx = 0, hang = false) => {   // 3.16: baked into the carrier's frame, merged per material below
+      bayBake(geo, null, px, py, pz, rx); const M2 = hang ? hparts : parts; let a = M2.get(mat); if (!a) M2.set(mat, a = []); a.push(geo);
+    } : (geo, mat, px, py, pz, rx = 0, hang = false) => hang ? addH(geo, mat, px, py, pz) : add(geo, mat, px, py, pz, rx);
     const yR = BAYD.railY - 0.047;                                    // the rail's underside
     part(new THREE.BoxGeometry(0.2, 0.12, 0.34), M.black, 0, yR - 0.075, 0);          // trolley housing
     for (const sz of [-1, 1]) part(new THREE.BoxGeometry(0.206, 0.124, 0.012), M.silver, 0, yR - 0.075, sz * 0.165);   // end plates
@@ -10141,21 +10144,24 @@ function bayBuild(room) {
     part(new THREE.BoxGeometry(0.16, 0.012, 0.012), M.silver, 0, yR - 0.03, 0.172);                          // status light bar
     part(new THREE.BoxGeometry(0.3, 0.012, 0.22), M.black, 0, yR - 0.14, -0.09, 0.62);                       // AR500 deflector plate, angled
     const DR = BAYT.drop;                                             // 3.15: rods long enough that the figure's feet are just off the floor
-    for (const sx of [-1, 1]) part(new THREE.CylinderGeometry(0.008, 0.008, 0.12 + DR, 8), M.silver, sx * 0.07, yR - 0.195 - DR / 2, 0.02);   // hanger rods
-    part(new THREE.BoxGeometry(S.W + 0.06, 0.03, 0.03), M.silver, 0, yR - 0.265 - DR, 0.02);                      // clamp bar
-    for (const sx of [-1, 1]) part(new THREE.BoxGeometry(0.05, 0.06, 0.022), M.black, sx * (S.W / 2 - 0.04), yR - 0.29 - DR, 0.034);   // clips
-    for (const [mat, a] of parts) {                                    // 3.16: 12 carrier parts -> 2 meshes (black, silver)
+    for (const sx of [-1, 1]) part(new THREE.CylinderGeometry(0.008, 0.008, 0.12 + DR, 8), M.silver, sx * 0.07, yR - 0.195 - DR / 2, 0.02, 0, true);   // hanger rods
+    part(new THREE.BoxGeometry(S.W + 0.06, 0.03, 0.03), M.silver, 0, yR - 0.265 - DR, 0.02, 0, true);                      // clamp bar
+    for (const sx of [-1, 1]) part(new THREE.BoxGeometry(0.05, 0.06, 0.022), M.black, sx * (S.W / 2 - 0.04), yR - 0.29 - DR, 0.034, 0, true);   // clips
+    for (const [M2, par, dy] of [[parts, cg, 0], [hparts, hg, PIV]]) for (const [mat, a] of M2) {   // 3.16: carrier parts -> one mesh per material (3.21: trolley / hanger)
       const geo = mergeGeometries(a, false); for (const q of a) q.dispose();
-      const m = new THREE.Mesh(geoOf(geo, 0), mat); m.castShadow = true; m.receiveShadow = true; cg.add(m);
+      geoOf(geo, 0); if (dy) geo.translate(0, -dy, 0);
+      const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; par.add(m);
     }
     const top = yR - 0.28 - DR;
-    add(new THREE.BoxGeometry(S.W + 0.02, S.H + 0.02, 0.008), kraft, 0, top - S.H / 2, 0.02);               // corrugated backer
+    addH(new THREE.BoxGeometry(S.W + 0.02, S.H + 0.02, 0.008), kraft, 0, top - S.H / 2, 0.02);              // corrugated backer
     const cv = document.createElement('canvas'); cv.width = Math.round(S.W * S.PX); cv.height = Math.round(S.H * S.PX);
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.max(4, typeof maxAniso === 'number' ? maxAniso : 4);
     const pm = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, lightMap: LM.wall, lightMapIntensity: LM.k * 0.85, envMapIntensity: 0.3 });
     room.ownMat.push(pm); room.ownTex = room.ownTex || []; room.ownTex.push(tex);
-    add(new THREE.PlaneGeometry(S.W, S.H), pm, 0, top - S.H / 2, 0.025);                                   // the paper
-    const L = { i, x, cg, cv, tex, holes: [], marks: [], style: S.style, dist: S.start, goal: S.start, v: 0, top, col: null, defl: null, hits: 0, pts: 0, best: 0, xs: 0, onFig: 0, shots: 0, last: null, gen: 0, missAt: 0, sweepAt: 0 };
+    addH(new THREE.PlaneGeometry(S.W, S.H), pm, 0, top - S.H / 2, 0.025);                                  // the paper
+    const L = { i, x, cg, hg, show: 0, want: 0, cv, tex, holes: [], marks: [], style: S.style, dist: S.start, goal: S.start, v: 0, top, col: null, defl: null, hits: 0, pts: 0, best: 0, xs: 0, onFig: 0, shots: 0, last: null, gen: 0, missAt: 0, sweepAt: 0 };
+    if (BOOTH.on) { hg.visible = false; hg.scale.y = 0.002; } else L.show = L.want = 1;   // 3.21: rolled up until someone stands in the booth
+    hg.updateMatrix();
     bayPaperDraw(L);
     st.lanes.push(L);
     bayTargetAt(room, i, S.start);
@@ -10222,6 +10228,7 @@ function bayActivate(room, box, walk) {
   if (st) for (const L of st.lanes) {                                 // the paper (rounds go through it to the trap) and the deflector plate
     L.col = box(BAYT.W / 2, BAYT.H / 2, 0.006, L.x, 0, 0, 0.5, 0, 'wood');
     const I = colliderInfo.get(L.col.handle); if (I) I.bay = { t: 'paper', i: L.i, room };
+    if (BOOTH.on && L.show < 0.95) L.col.setEnabled(false);             // 3.21: rolled up: rounds go on to the trap
     L.defl = box(0.15, 0.06, 0.1, L.x, 0, 0, 0.5, 0, 'metal');
     const I2 = colliderInfo.get(L.defl.handle); if (I2) I2.bay = { t: 'steel', i: L.i, room };
     bayTargetAt(room, L.i, L.dist);
@@ -10268,6 +10275,7 @@ function bayTick(dt) {
       if (lz > z0 - 0.4 && lz < z0 + 3) { let bl = null, bd = BAYD.lane / 2 + 0.05; for (const L of st.lanes) { const d = Math.abs(L.x - lx); if (d < bd) { bd = d; bl = L; } } if (bl) { bl.shots += ds; bl.missAt = performance.now() + 1300; bayTvDraw(bl); } }   // 3.15: no hit within its flight = MISS
     }
     const tn = performance.now();
+    if (BOOTH.on) bayBoothWho(room, st);                              // 3.21: a lane's target is down only while someone stands in its booth
     for (const L of st.lanes) {
       bayLaneTick(room, L, Math.min(dt || 0, 0.1));
       if (L.missAt && tn > L.missAt) { L.missAt = 0; L.last = { n: 0, x: false, miss: true, d: L.dist, t: tn }; bayTvDraw(L); }
@@ -10465,7 +10473,29 @@ function bayTips(room) {
     }
   }
 }
+// 3.21 BOOTH TARGETS (?booth=off = always down): each lane's target is rolled up under its carrier and comes down while you (or
+// the other player) stand in that booth; it rolls back up 1.5 s after the booth is left. Rolled up, the paper has no collider.
+const BOOTH = { on: !/[?&]booth=off\b/.test(QS), down: 0.7, up: 0.5, linger: 1.5 };
+function bayInBooth(room, p, L) {
+  const lx = rLX(room, p.x), lz = rLZ(room, p.z), z0 = room.layout.bay.line, y = p.y - room.origin.y;
+  return Math.abs(lx - L.x) < BAYD.lane / 2 && lz > z0 - 0.3 && lz < z0 + BAYD.booth + 0.45 && y > 0.6 && y < 2.6;
+}
+function bayBoothWho(room, st) {
+  const tn = performance.now(); camera.getWorldPosition(_bcV);
+  const rem = typeof NET !== 'undefined' && NET.on && NET.remOk && NET.remW ? NET.remW : null;
+  for (const L of st.lanes) if (bayInBooth(room, _bcV, L) || (rem && bayInBooth(room, rem, L))) L.seenAt = tn;
+}
 function bayLaneTick(room, L, dt) {
+  if (L.hg) {                                                         // 3.21: the target rolls down / up
+    L.want = !BOOTH.on || (L.seenAt && performance.now() - L.seenAt < BOOTH.linger * 1000) ? 1 : 0;
+    if (L.show !== L.want) {
+      const prev = L.show; L.show = L.want > L.show ? Math.min(1, L.show + dt / BOOTH.down) : Math.max(0, L.show - dt / BOOTH.up);
+      const k = L.show * L.show * (3 - 2 * L.show);
+      L.hg.visible = L.show > 0.002; L.hg.scale.y = Math.max(0.002, k); L.hg.updateMatrix(); L.hg.updateMatrixWorld(true);
+      if (L.col && (prev >= 0.95) !== (L.show >= 0.95)) L.col.setEnabled(L.show >= 0.95);
+      if (prev === 0 && L.want) { try { nBurst(audio.ctx.currentTime, 0.5, 'bandpass', 900, 0.6, 0.035, 0.05, 0.35); } catch (e) { /* no audio yet */ } }   // the motor's whirr
+    }
+  }
   const gap = L.goal - L.dist, dir = Math.sign(gap);
   if (Math.abs(gap) > 0.005 || Math.abs(L.v || 0) > 0.01) {
     L.v = L.v || 0;
