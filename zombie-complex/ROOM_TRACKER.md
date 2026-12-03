@@ -191,3 +191,11 @@ facility found (the plans place laundry, kitchen, dormitories on 200, medical on
   bleach and cleaner in facings, tubs, plastic crates; a gas mask on the wall (PPE).
 - Checked by screenshots from both ends and both walls: nothing floating or clipping, 1.7 m aisle.
 - Open: Quest VR check. Next room: #208.
+
+### #208 - 137A Electrical spares store (TESTING)
+- Purpose: electrical spares for the plant. Racks with circuit boards, meters, tape, lamps, toolboxes and cartons; a
+  service cart stocked with the room's goods (it carried workshop oil before), tool chests, a breaker board and a
+  junction box on clear wall.
+- Engine changes (all rooms): wall equipment is only hung where no floor item stands at that height (it was found inside
+  racks, tanks and lockers), and the settle pass drops any wall item that still intersects.
+- Open: Quest VR check. Next room: #209.
