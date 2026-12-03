@@ -73,12 +73,86 @@ export function signAtlas(signs) {
 
 // ---------------------------------------------------------------- shared uniforms (one set for every level material)
 const STREAK0 = (() => { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; return t; })();
+// ---------------------------------------------------------------- dying power: every room's light dims and flickers on its own
+// ROOMK.idx = a map of the floor plan (one texel per 12.5 cm, one row block per level) giving each spot's light group;
+// ROOMK.k = one byte per group (its light now), written every frame by roomLightTick. Shaders read the group at the
+// fragment nudged 0.3 m along its normal (so a wall face takes the room it faces). Groups: a room, or an open room group.
+const R1 = () => { const t = new THREE.DataTexture(new Uint8Array([0, 0]), 1, 1, THREE.RGFormat); t.needsUpdate = true; return t; };
+const RK1 = () => { const t = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat); t.needsUpdate = true; return t; };
+export const ROOMK = { on: false, n: 0, G: [], kTex: null, data: null, ev: new Float32Array(1), t: 0, grpOf: null };
+const ROOMK_U = { uRIdx: { value: R1() }, uRK: { value: RK1() }, uRMap: { value: new THREE.Vector4(0, 0, 8, 1) }, uRMap2: { value: new THREE.Vector4(0, 3.75, 1, 1) }, uROn: { value: 0 } };
+const ROOMK_GLSL = `uniform highp sampler2D uRIdx, uRK; uniform vec4 uRMap, uRMap2; uniform float uROn;
+float zcRoomK(vec3 p, vec3 n) {
+  if (uROn < 0.5) return 1.0;
+  vec3 q = p + n * 0.3;
+  float row = clamp(floor((q.y - uRMap2.x + 0.1) / uRMap2.y), 0.0, uRMap2.z - 1.0);
+  vec2 t = vec2(q.x - uRMap.x, q.z - uRMap.y) * uRMap.z;
+  if (t.x < 0.0 || t.y < 0.0 || t.x >= uRMap.w || t.y >= uRMap2.w) return 1.0;
+  vec2 id = texelFetch(uRIdx, ivec2(int(t.x), int(row * uRMap2.w + t.y)), 0).rg * 255.0;
+  float c = floor(id.x + 0.5) + floor(id.y + 0.5) * 256.0;
+  return c < 0.5 ? 1.0 : texelFetch(uRK, ivec2(int(c), 0), 0).r;
+}`;
+const ROOMK_V = `vRW = transpose(mat3(viewMatrix)) * (mvPosition.xyz - viewMatrix[3].xyz); vRN = transpose(mat3(viewMatrix)) * transformedNormal;`;
+// seeded per group: base level (most full, some dim, a few nearly dead) and how badly it fails
+function rkRand(s) { return () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+// levels: [{ y0, S (cellAt, cells), base }] in any order; ylow / ftf: the lowest level's floor and floor to floor
+export function roomLightInit(levels, ylow, ftf, cs = 0.125, keep = []) {
+  let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+  for (const L of levels) for (const c of L.cells) if (c.bb) { x0 = Math.min(x0, c.bb[0]); z0 = Math.min(z0, c.bb[1]); x1 = Math.max(x1, c.bb[2]); z1 = Math.max(z1, c.bb[3]); }
+  if (x0 > x1) return;
+  x0 -= 1; z0 -= 1; x1 += 1; z1 += 1;
+  const nx = Math.ceil((x1 - x0) / cs), nz = Math.ceil((z1 - z0) / cs), rows = Math.max(1, Math.round(Math.max(...levels.map(L => (L.y0 - ylow) / ftf))) + 1);
+  if (nx > 2048 || nz * rows > 8192) return;
+  // light groups: one per cell, cells of one open room group (r.g) share one
+  const grpOf = new Int32Array(Math.max(...levels.map(L => L.base + L.cells.length)) + 1).fill(0); let n = 0;
+  for (const L of levels) { const byG = new Map();
+    L.S.cells.forEach((c, i) => { const g = c.r && c.r.g; let k = g != null ? byG.get(g) : undefined; if (k === undefined) { k = ++n; if (g != null) byG.set(g, k); } grpOf[L.base + i] = k; }); }
+  if (n > 2040) return;
+  const idx = new Uint8Array(nx * nz * rows * 2);
+  for (const L of levels) { const row = Math.round((L.y0 - ylow) / ftf), o = row * nz;
+    for (let k = 0; k < nz; k++) { const z = z0 + (k + 0.5) * cs; for (let i = 0; i < nx; i++) { const c = L.S.cellAt(x0 + (i + 0.5) * cs, z); if (c < 0) continue;
+      const v = grpOf[L.base + c], j = ((o + k) * nx + i) * 2; idx[j] = v & 255; idx[j + 1] = v >> 8; } } }
+  const it = new THREE.DataTexture(idx, nx, nz * rows, THREE.RGFormat); it.needsUpdate = true;
+  const data = new Uint8Array(n + 1).fill(255), kt = new THREE.DataTexture(data, n + 1, 1, THREE.RedFormat); kt.needsUpdate = true;
+  ROOMK_U.uRIdx.value = it; ROOMK_U.uRK.value = kt; ROOMK_U.uRMap.value.set(x0, z0, 1 / cs, nx); ROOMK_U.uRMap2.value.set(ylow, ftf, rows, nz); ROOMK_U.uROn.value = 1;
+  const G = [];
+  for (let k = 1; k <= n; k++) { const R = rkRand(k * 7919 + 13), r = R(), q = R();
+    const base = r < 0.5 ? 0.95 + 0.05 * R() : r < 0.78 ? 0.7 + 0.18 * R() : r < 0.94 ? 0.42 + 0.2 * R() : 0.18 + 0.14 * R();
+    const type = q < 0.6 ? 0 : q < 0.9 ? 1 : 2;                       // 0 hums (rare dips), 1 failing, 2 badly failing
+    G[k] = { base, type, R, ph: R() * 6.28, hz: 0.8 + R() * 1.4, next: (type === 0 ? 4 : 1) + R() * (type === 0 ? 30 : 8), t0: -1, D: 0, low: 1, rate: 20, sd: k * 13 };
+  }
+  for (const c of keep) { const k = c >= 0 && c < grpOf.length ? grpOf[c] : 0; if (k > 0) Object.assign(G[k], { base: 1, type: 0, next: 1e9 }); }   // steady, full light (the start saferoom)
+  Object.assign(ROOMK, { on: true, n, G, kTex: kt, data, ev: new Float32Array(n + 1).fill(-1), grpOf, t: 0 });
+}
+const rkH = x => { const s = Math.sin(x * 12.9898) * 43758.5453; return s - Math.floor(s); };
+// every frame: each group's light = base x a slow mains hum x its stutters (a burst of on / off flicks, or for a badly
+// failing room sometimes a long dark gap). ROOMK.ev[g] = the time its last stutter started (sound hooks).
+export function roomLightTick(dt) {
+  if (!ROOMK.on) return;
+  const t = (ROOMK.t += dt), d = ROOMK.data;
+  for (let k = 1; k <= ROOMK.n; k++) { const g = ROOMK.G[k];
+    let v = g.base * (1 - 0.03 * (0.5 + 0.5 * Math.sin(t * g.hz * 6.283 + g.ph)) * (0.6 + 0.4 * Math.sin(t * 0.37 + g.ph * 3)));
+    if (g.t0 < 0 && t >= g.next) {                                     // a stutter starts
+      const R = g.R; g.t0 = t; ROOMK.ev[k] = t;
+      if (g.type === 2 && R() < 0.3) { g.D = 0.5 + R() * 1.6; g.low = 0.03 + R() * 0.06; g.rate = 0; }
+      else { g.D = (g.type === 0 ? 0.12 : 0.2) + R() * (g.type === 0 ? 0.35 : 0.9); g.low = (g.type === 0 ? 0.35 : 0.06) + R() * 0.3; g.rate = 14 + R() * 18; }
+      g.sd = (g.sd + 17.31) % 1000;
+    }
+    if (g.t0 >= 0) { const e = t - g.t0;
+      if (e > g.D) { g.t0 = -1; const R = g.R; g.next = t + (g.type === 0 ? 9 + R() * 28 : g.type === 1 ? 2.5 + R() * 7 : 0.5 + R() * 2.5); }
+      else v *= g.rate === 0 ? g.low : (rkH(g.sd + Math.floor(e * g.rate)) > 0.45 ? 1 : g.low);
+    }
+    d[k] = Math.max(0, Math.min(255, Math.round(v * 255)));
+  }
+  ROOMK.kTex.needsUpdate = true;
+}
 export const LOOK = {
   uTexA: { value: null }, uTexN: { value: null }, uTexO: { value: null }, uScale: { value: SCALE }, uMetal: { value: METAL }, uPoro: { value: PORO },
   uLevel0: { value: 0 }, uFtf: { value: 3.75 }, uDampTop: { value: -1e4 },
   uBlack: { value: 0 }, uFlick: { value: 1 }, uDetail: { value: 1 }, uStreak: { value: STREAK0 }, uLMK: { value: 1 }, uEmax: { value: 6 }, uTime: { value: 0 },
   uTorchPos: { value: new THREE.Vector3() }, uTorchDir: { value: new THREE.Vector3(0, 0, -1) }, uTorchCos: { value: Math.cos(0.5) }, uTorchOn: { value: 1 },
   uGrT: { value: new THREE.Vector3(1, 1, 1) }, uGrS: { value: 1 }, uGrC: { value: 1 },   // colour grade of the area you are in (index.html eases it)
+  ...ROOMK_U,
   uWaterY: { value: -1e4 }, uRip: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -100, 0)) },
 };
 // colour grade, before tone mapping (scene-linear): saturation, tint, contrast about mid grey
@@ -112,6 +186,7 @@ vLP = aLP; vE = aE; vLay = int(aLay + 0.5); vLM = aLM; vLMR = aLMR; vVL = aVL; v
     sh.fragmentShader = grade(probeFrag(sh.fragmentShader))
       .replace('#include <common>', `#include <common>
 ${GRADE_U}
+${ROOMK_GLSL}
 uniform highp sampler2DArray uTexA, uTexN, uTexO; uniform sampler2D uStreak; uniform sampler2D uLM, uSign, uLD, uRefl; uniform mat4 uReflVP; uniform float uReflOn, uReflY; uniform float uScale[13]; uniform float uMetal[13]; uniform float uPoro[13];
 uniform float uBlack, uFlick, uLMK, uEmax, uTime, uTorchCos, uTorchOn, uWaterY, uLevel0, uFtf, uDampTop, uDetail; uniform vec3 uTorchPos, uTorchDir;
 flat varying int vLay; varying vec2 vLM; flat varying vec4 vLMR; varying vec3 vVL; varying vec3 vWPos; varying vec3 vWNrm; varying vec2 vSU;
@@ -275,7 +350,8 @@ vec3 zns = normalize(mix(zwn, zN, max(zpud, zwet * 0.5)));
 normal = normalize(mat3(viewMatrix) * zns);
 { vec3 zfw = fwidth(zns); roughnessFactor = max(roughnessFactor, min(0.6, sqrt(dot(zfw, zfw)) * 0.9)); }   // specular anti-aliasing: no sparkle where the normal changes within a pixel`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-if (vLay == 8) totalEmissiveRadiance = vColor * 4.0 * (1.0 - uBlack) * uFlick;
+float zRK = zcRoomK(vWPos, normalize(vWNrm));
+if (vLay == 8) totalEmissiveRadiance = vColor * 4.0 * (1.0 - uBlack) * uFlick * zRK;
 if (vLay == 9) totalEmissiveRadiance = vColor * ${EMG} * 2.5 * uBlack;
 if (vLay == 11) totalEmissiveRadiance = zsg.rgb * zsg.rgb * 1.1;                       // exit signs: battery backed, always lit
 if (vWPos.y < uWaterY - 0.03 && uTorchOn > 0.5 && vWNrm.y > 0.7) {
@@ -295,7 +371,7 @@ if (vWPos.y < uWaterY - 0.03 && uTorchOn > 0.5 && vWNrm.y > 0.7) {
     zn *= clamp(max(dot(zns, dN), 0.0) / max(dot(zgn, dN), 0.2), 0.25, 1.75);
     zb *= clamp(max(dot(zns, dB), 0.0) / max(dot(zgn, dB), 0.2), 0.25, 1.75);
   }
-  irradiance = (zn * uFlick * (1.0 - uBlack) * ${WARM} + zb * uBlack * ${EMG}) * uLMK * mix(1.0, zorm.r, 0.75) + vec3(0.003);
+  irradiance = (zn * uFlick * zRK * (1.0 - uBlack) * ${WARM} + zb * uBlack * ${EMG}) * uLMK * mix(1.0, zorm.r, 0.75) + vec3(0.003);
   vec3 zfake = irradiance * (0.06 + 0.14 * zwet + 0.7 * zpud) * mix(1.0, zao, 0.5);   // no probe yet: a guess at the room's light
   radiance = mix(zfake, radiance * zcSO(zao * mix(1.0, zorm.r, 0.5), normal, geometryViewDir, material.roughness), uPrK);
   if (uReflOn > 0.5 && zN.y > 0.6 && abs(vWPos.y - uReflY) < 0.06) {       // PC: the floor's planar reflection where it is smooth or wet
@@ -307,7 +383,7 @@ if (vWPos.y < uWaterY - 0.03 && uTorchOn > 0.5 && vWNrm.y > 0.7) {
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 reflectedLight.directDiffuse *= mix(1.0, zao, 0.6) * mix(1.0, zorm.r, 0.6); reflectedLight.directSpecular *= zao;`);
   };
-  m.customProgramCacheKey = () => 'zc-level-10' + (GFXOPT.lite ? 'L' : '');
+  m.customProgramCacheKey = () => 'zc-level-11' + (GFXOPT.lite ? 'L' : '');
   return m;
 }
 
@@ -320,6 +396,7 @@ export function waterMaterial(lm) {
     vertexShader: `attribute vec2 aLM; varying vec2 vLM; varying vec3 vW;
 void main() { vLM = aLM; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `${GRADE_U}
+${ROOMK_GLSL}
 uniform sampler2D uLM; uniform float uBlack, uFlick, uLMK, uEmax, uTime, uTorchCos, uTorchOn; uniform vec3 uTorchPos, uTorchDir; uniform vec4 uRip[8];
 varying vec2 vLM; varying vec3 vW;
 void main() {
@@ -335,7 +412,7 @@ void main() {
   vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
   vec3 v = normalize(cameraPosition - vW);
   float fr = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
-  vec4 c = texture2D(uLM, vLM); float e = (c.r * c.r * (1.0 - uBlack) * uFlick + c.g * c.g * uBlack) * uEmax * uLMK;
+  vec4 c = texture2D(uLM, vLM); float e = (c.r * c.r * (1.0 - uBlack) * uFlick * zcRoomK(vW, vec3(0.0, 1.0, 0.0)) + c.g * c.g * uBlack) * uEmax * uLMK;
   vec3 tl = uTorchPos - vW; float td = length(tl); tl /= td;
   float cone = smoothstep(uTorchCos, uTorchCos + 0.06, dot(-tl, uTorchDir)) * uTorchOn;
   float spec = pow(max(dot(n, normalize(tl + v)), 0.0), 220.0) * cone * 22.0 / (1.0 + td * td * 0.3);
@@ -353,8 +430,9 @@ void main() {
 // blackout irradiance; x < 0 = not baked) and a scan finish box-mapped in the part's own frame, in metres (layer).
 export function leafHook(mat, layer = 5) {
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, PROBE, { uGrT: LOOK.uGrT, uGrS: LOOK.uGrS, uGrC: LOOK.uGrC, uBlack: LOOK.uBlack, uFlick: LOOK.uFlick, uLMK: LOOK.uLMK, uTexA: LOOK.uTexA, uTexN: LOOK.uTexN, uTexO: LOOK.uTexO, uScale: LOOK.uScale });
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aLeaf; varying vec2 vLeaf; varying vec3 vFP; flat varying int vFA; varying vec3 vFT, vFB; varying vec3 vZW;').replace('#include <worldpos_vertex>', ZW_V)
+    Object.assign(sh.uniforms, PROBE, ROOMK_U, { uGrT: LOOK.uGrT, uGrS: LOOK.uGrS, uGrC: LOOK.uGrC, uBlack: LOOK.uBlack, uFlick: LOOK.uFlick, uLMK: LOOK.uLMK, uTexA: LOOK.uTexA, uTexN: LOOK.uTexN, uTexO: LOOK.uTexO, uScale: LOOK.uScale });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aLeaf; varying vec2 vLeaf; varying vec3 vFP; flat varying int vFA; varying vec3 vFT, vFB; varying vec3 vZW; varying vec3 vRW, vRN;').replace('#include <worldpos_vertex>', ZW_V)
+      .replace('#include <project_vertex>', '#include <project_vertex>\n' + ROOMK_V)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vLeaf = aLeaf;
 { mat4 im = mat4(1.0);
@@ -368,6 +446,8 @@ vLeaf = aLeaf;
     sh.fragmentShader = grade(probeFrag(sh.fragmentShader)).replace('#include <common>', `#include <common>
 ${GRADE_U}
 uniform float uBlack, uFlick, uLMK; uniform float uScale[13]; uniform highp sampler2DArray uTexA, uTexN, uTexO;
+${ROOMK_GLSL}
+varying vec3 vRW, vRN;
 varying vec2 vLeaf; varying vec3 vFP; flat varying int vFA; varying vec3 vFT, vFB; varying vec3 vZW;`)
       .replace('#include <map_fragment>', `#include <map_fragment>
 zcPW = vZW;
@@ -379,26 +459,28 @@ roughnessFactor = mix(roughnessFactor, fO.g, 0.7);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 normal = normalize(vFT * fN.x + vFB * fN.y + normal * fN.z);`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
-if (vLeaf.x >= 0.0) irradiance = (vLeaf.x * uFlick * (1.0 - uBlack) * ${WARM} + vLeaf.y * uBlack * ${EMG}) * uLMK * mix(1.0, fO.r, 0.7) + vec3(0.003);
+if (vLeaf.x >= 0.0) irradiance = (vLeaf.x * uFlick * zcRoomK(vRW, normalize(vRN)) * (1.0 - uBlack) * ${WARM} + vLeaf.y * uBlack * ${EMG}) * uLMK * mix(1.0, fO.r, 0.7) + vec3(0.003);
 radiance *= uPrK * zcSO(fO.r, normal, geometryViewDir, material.roughness);`);
   };
-  mat.customProgramCacheKey = () => 'zc-leaf-3-' + layer;
+  mat.customProgramCacheKey = () => 'zc-leaf-4-' + layer;
 }
 // Baked models (lv.props, e.g. CQC's extinguisher): their own atlas material, lit by the bake at a point in front of each
 // (instance attribute aPL = normal, blackout irradiance).
 export function propHook(mat) {
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, PROBE, { uGrT: LOOK.uGrT, uGrS: LOOK.uGrS, uGrC: LOOK.uGrC, uBlack: LOOK.uBlack, uFlick: LOOK.uFlick, uLMK: LOOK.uLMK });
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aPL; varying vec2 vPL; varying vec3 vZW;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPL = aPL;').replace('#include <worldpos_vertex>', ZW_V);
-    sh.fragmentShader = grade(probeFrag(sh.fragmentShader)).replace('#include <common>', '#include <common>\n' + GRADE_U + '\nuniform float uBlack, uFlick, uLMK; varying vec2 vPL; varying vec3 vZW;')
+    Object.assign(sh.uniforms, PROBE, ROOMK_U, { uGrT: LOOK.uGrT, uGrS: LOOK.uGrS, uGrC: LOOK.uGrC, uBlack: LOOK.uBlack, uFlick: LOOK.uFlick, uLMK: LOOK.uLMK });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aPL; varying vec2 vPL; varying vec3 vZW; varying vec3 vRW, vRN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPL = aPL;').replace('#include <worldpos_vertex>', ZW_V)
+      .replace('#include <project_vertex>', '#include <project_vertex>\n' + ROOMK_V);
+    sh.fragmentShader = grade(probeFrag(sh.fragmentShader)).replace('#include <common>', '#include <common>\n' + GRADE_U + '\n' + ROOMK_GLSL + '\nuniform float uBlack, uFlick, uLMK; varying vec2 vPL; varying vec3 vZW; varying vec3 vRW, vRN;')
       .replace('#include <map_fragment>', '#include <map_fragment>\nzcPW = vZW;')
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
-irradiance = (vPL.x * uFlick * (1.0 - uBlack) * ${WARM} + vPL.y * uBlack * ${EMG}) * uLMK + vec3(0.003);
+float zRK = zcRoomK(vRW, normalize(vRN));
+irradiance = (vPL.x * uFlick * zRK * (1.0 - uBlack) * ${WARM} + vPL.y * uBlack * ${EMG}) * uLMK + vec3(0.003);
 radiance = mix(irradiance * mix(0.12, 0.7, metalnessFactor), radiance, uPrK);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-totalEmissiveRadiance *= (1.0 - uBlack) * uFlick;`);   // glowing parts (fluorescent tubes): off in a blackout, flicker with the mains
+totalEmissiveRadiance *= (1.0 - uBlack) * uFlick * zcRoomK(vRW, normalize(vRN));`);   // glowing parts (fluorescent tubes): off in a blackout, flicker with the mains
   };
-  mat.customProgramCacheKey = () => 'zc-prop-3';
+  mat.customProgramCacheKey = () => 'zc-prop-4';
 }
 export { LAY };

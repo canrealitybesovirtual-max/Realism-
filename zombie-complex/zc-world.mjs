@@ -4,10 +4,10 @@
 // onCollider?(col, c), onLeaf?(col, d, l), headset?, labels?, props?, say? }.
 import * as THREE from 'three';
 import { buildComplex, loadSetsG, levelAtY, LEVEL_Y, DIM, MSTAIR } from './zc-build.mjs';
-import { GFXOPT, finishTextures, signAtlas, LOOK, levelMaterial, waterMaterial, leafHook, propHook } from './zc-look.mjs';
+import { GFXOPT, finishTextures, signAtlas, LOOK, levelMaterial, waterMaterial, leafHook, propHook, ROOMK, roomLightInit, roomLightTick } from './zc-look.mjs';
 import { packLevel, lmUV, lmRect, vertexLitList } from './zc-light.mjs';
 import { initProps } from './zc-props.mjs';
-export { LOOK, GFXOPT, LEVEL_Y, DIM, levelAtY };
+export { LOOK, GFXOPT, LEVEL_Y, DIM, levelAtY, ROOMK };
 const BASE = new URL('./', import.meta.url).href;
 
 export async function createComplex(opt) {
@@ -335,6 +335,8 @@ const ROOMNO = { on: !!opt.labels, tags: [] };
     sp.position.set((bb[0] + bb[2]) / 2, lv.y0 + 2.05, (bb[1] + bb[3]) / 2); sp.visible = false; sp.matrixAutoUpdate = false; sp.updateMatrix(); scene.add(sp); ROOMNO.tags[g] = sp; }); }
 
 const CELLBOX = []; for (const lv of levels) lv.cells.forEach((c, i) => { if (c.bb) CELLBOX[lv.base + i] = { bb: c.bb, y0: lv.y0 }; });
+// dying power (opt.roomLights !== false): every room's light dims and flickers on its own (zc-look ROOMK)
+if (opt.roomLights !== false) try { const L = levels.filter(ON).filter(lv => lv.S && lv.cells); if (L.length) { const sl = levels[levelAtY(0)], sc = sl && sl.S ? sl.S.cellAt(12.2, 11.3) : -1; roomLightInit(L, Math.min(...L.map(lv => lv.y0)), DIM.ftf, 0.125, sc >= 0 ? [sl.base + sc] : []); } } catch (e) { console.warn('room lights', e); }
 
 function roomTags() { for (let g = 0; g < N; g++) { const sp = ROOMNO.tags[g]; if (sp) sp.visible = ROOMNO.on && !!(cellMesh[g] && cellMesh[g].visible); } }
 function geoOf(A, uv, vl, uvr) {
@@ -486,6 +488,7 @@ function pushDoors(pos, wish) {                            // walking into a clo
 const BLK = { target: false, t: 0, phase: 'steady' };
 function blackout(on) { if (on === BLK.target) return; BLK.target = on; BLK.phase = 'flicker'; BLK.t = 0; say(on ? 'Power failing…' : 'Power restored'); }
 function blackoutTick(dt) {
+  roomLightTick(dt);
   if (BLK.phase !== 'flicker') return;
   BLK.t += dt;
   const f = BLK.t < 1.3 ? (Math.sin(BLK.t * 47) * Math.sin(BLK.t * 13.3 + 1) > (BLK.target ? 0.15 : 0.45) ? 1 : 0.12) : 1;
@@ -535,5 +538,5 @@ function navGrid(key, cs = 0.3, r = 0.3) {
 
 return { navGrid, CX, levels, N, portals, portalsOf, cellLevel, buildMs, BAKE, MAT, WATER, allCols, colByCell, DOORS, KIT, JD, leafL, poseLeaf,
   cellMesh, cellWater, cellAcc, cellName, ROOMNO, CELLBOX, STREAM, streamTick, setStreamCell, cull, sphVis, roomTags, geoOf, buildCell, dropCell,
-  useDoor, nearestDoor, doorsTick, pushDoors, leafCentre, jailTick, propVis, doorPack, BLK, blackout, blackoutTick, cellOfP, start: [12.2, 0, 11.3, Math.PI] };
+  useDoor, nearestDoor, doorsTick, pushDoors, leafCentre, jailTick, propVis, doorPack, BLK, blackout, blackoutTick, cellOfP, ROOMK, start: [12.2, 0, 11.3, Math.PI] };
 }

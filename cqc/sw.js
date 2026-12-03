@@ -13,7 +13,7 @@
  *    "check now" (cheap 304s), not thrown away, so a bump never re-downloads the game on a slow link.
  *  - ?sw=off on the page unregisters it.
  */
-const BUILD = '2026-12-06m';
+const BUILD = '2026-12-06n';
 // The itch.io build (tools/itch/build.mjs) gives every build its own BUILD and sets REKEY: its models are scrambled with a
 // new key each build, so a model kept from an older build would not open; those are not carried into the new cache.
 const REKEY = false;
