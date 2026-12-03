@@ -34,7 +34,7 @@ export const PURPOSES = {
   // named rooms keep their profiles; their inventories name what a real one needs, incl. kinds the library lacks
   hotbunk: { name: 'Hot-bunk dormitory', req: [['bunk', 3], ['locker', 2]] },
   saferoom: { name: 'Saferoom', base: 'saferoom', fill: 0.8, goods: ['gallon', 'gallon', 'medbox', 'fcan2', 'fcan3', 'torch', 'cardboard', 'mthermos', 'medtape', 'fcan4'], must: ['bed', 'bed', 'rack', 'rack'], req: [['bed|bunk', 2], ['rack', 1], ['gasmask', 1], ['gallon', 2]] },
-  safestore: { name: 'Saferoom store', req: [['rack', 2], ['gallon', 2]] },
+  safestore: { name: 'Saferoom store', base: 'store', fill: 0.9, w: { rack: 3, mshelf: 2, pcrates: 1, boxes: 1 }, goods: ['gallon', 'gallon', 'fcan2', 'fcan3', 'fcan4', 'medbox', 'fpills', 'medtape', 'torch', 'cardboard', 'gallon', 'fmatch', 'fcan5'], must: ['rack', 'mshelf', 'rack', 'pcrates'], req: [['rack|mshelf', 2], ['gallon', 2], ['fcan2|fcan3|fcan4|fcan5', 4], ['medbox', 1]] },
   workshop: { name: 'Construction engineers workshop', req: [['bench|desk', 1], ['vice', 1], ['chest', 1], ['drillpress', 1], ['panel', 1]] },
   radiac: { name: 'Radiac instrument maintenance', req: [['radio', 1], ['instrument|meter', 2], ['filing', 1], ['clock', 1]] },
   daytank: { name: 'Diesel day tank room', base: 'plant', w: { drums: 1, jbox: 0.4, toolcart: 0.3 }, goods: null, must: ['tankC', 'drums'], wall: [['panel', 1.2]], req: [['tankC|tankD', 1], ['drum|drumR', 1], ['panel', 1]] },
@@ -54,7 +54,7 @@ export const ROOMS100 = {
   '107B': { p: 'uniform', status: 'TESTING' }, '107C': { p: 'janitor', status: 'TESTING' }, '107A': { p: 'linen', status: 'TESTING' }, '117A': { p: 'medsupply', status: 'TESTING' }, '127A': { p: 'rations', status: 'TESTING' }, '127B': { p: 'waterchem', status: 'TESTING' },
   '137A': { p: 'elecspares', status: 'TESTING' }, '137B': { p: 'plumbspares', status: 'TESTING' }, '147A': { p: 'stationery', status: 'TESTING' }, 'Hot-bunk 147B': { p: 'hotbunk', status: 'TESTING' }, '157A Food store': { p: 'dryfood', status: 'TESTING' },
   '157B Food store': { p: 'rations', status: 'TESTING' }, '167A': { p: 'paintlube', status: 'TESTING' }, '167B': { p: 'toolcrib', status: 'TESTING' }, '166E': { p: 'riser', status: 'TESTING' }, '106A': { p: 'commspares', status: 'TESTING' }, '105A': { p: 'furniture', status: 'TESTING' },
-  'Saferoom 116A': { p: 'saferoom', status: 'TESTING' }, 'Saferoom store 126B': { p: 'safestore' }, '136A': { p: 'filterstore' }, 'CE workshop 136B': { p: 'workshop' }, '146A': { p: 'decon' },
+  'Saferoom 116A': { p: 'saferoom', status: 'TESTING' }, 'Saferoom store 126B': { p: 'safestore', status: 'TESTING' }, '136A': { p: 'filterstore' }, 'CE workshop 136B': { p: 'workshop' }, '146A': { p: 'decon' },
   '146B': { p: 'lampstore' }, '166A': { p: 'general' }, 'Radiac maintenance': { p: 'radiac' }, 'Day tank': { p: 'daytank' }, 'Fire tank 2': { p: 'firetank' },
   'Fire tank 1': { p: 'firetank' }, 'Diesel fuel storage': { p: 'fuel' }, 'Main machine room': { p: 'machine' }, 'Main machine room#2': { p: 'machine' },
   'Main machine room#3': { p: 'machine' }, 'Main machine room#4': { p: 'machine' }, 'Filter room': { p: 'filter' }, 'Weapons store': { p: 'weapons' },
