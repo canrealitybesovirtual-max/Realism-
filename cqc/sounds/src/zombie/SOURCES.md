@@ -9,6 +9,6 @@
 - 554907 Nox_Sound "Male_Breath_Fast_Loop_Stereo" -> zbreath2 (pitched up in game)
 - 653098 roisin.gleeson "Human-suffocating-breaths-female-01" -> zbreath3, zbreath4
 Picked by matching spectral envelope, brightness, rasp and pitch to 333832.
-- 369505 tony01726 "monster exhaling" (user upload) -> zexhale1, zexhale2 (licence not verified)
-- 379503 juliusmabe "creature pant fast" (user upload) -> zbreath5 (licence not verified)
-- 457436 ericssoundschmiede "room noise ambience" (user upload) -> ambRoom (licence not verified)
+- 369505 tony01726 "monster exhaling" (user upload) -> zexhale1, zexhale2 (licence confirmed by the user)
+- 379503 juliusmabe "creature pant fast" (user upload) -> zbreath5 (licence confirmed by the user)
+- 457436 ericssoundschmiede "room noise ambience" (user upload) -> ambRoom (licence confirmed by the user)
