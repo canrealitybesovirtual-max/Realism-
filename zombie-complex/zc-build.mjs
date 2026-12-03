@@ -1058,7 +1058,8 @@ function buildLevel(L) {
           } else if (g === 'crateS') used = one(rnd() < 0.5 ? 'crateC' : 'crateD', 0.28, { open: 1 });
           else if (g === 'jerry') { for (let s = 0; s < 2 + Math.floor(rnd() * 3); s++) { const w = one('jerry', 0.1, { rot: (rnd() - 0.5) * 0.3 }); if (!w) break; used += w - 0.03; u += w - 0.03; } u -= used; }
                     else if (g === 'bed') {                           // bed, head against the wall; a locker-side stool sometimes
-            used = one('bed'); if (used && rnd() < 0.4) { const last = props[props.length - 1], par = props.length - 1; props.push({ par, k: prof === 'morgue' ? (rnd() < 0.5 ? 'medbox' : 'medtape') : ['medbox', 'torch', 'binoculars', 'specs', 'mthermos'][Math.floor(rnd() * 5)], p: [last.p[0], fy + 0.45, last.p[2]], n, ci, ly: fy + 0.9, nocol: true }); }
+            const bk = (prof === 'bunk' && rnd() < 0.85) || (prof === 'saferoom' && rnd() < 0.6) ? 'bunk' : 'bed';   // dormitories: steel bunk beds
+            used = one(bk); if (used && rnd() < 0.4) { const last = props[props.length - 1], par = props.length - 1; props.push({ par, k: prof === 'morgue' ? (rnd() < 0.5 ? 'medbox' : 'medtape') : ['medbox', 'torch', 'binoculars', 'specs', 'mthermos'][Math.floor(rnd() * 5)], p: [last.p[0], fy + (bk === 'bunk' ? PH_DIMS.bunk.tops[1] : 0.45), last.p[2]], n, ci, ly: fy + 0.9, nocol: true }); }
           } else if (g === 'desk' || g === 'bench' || g === 'radio') {   // desk / workbench: chair or stool in front, things on the top
             const f = FOOT.desk, cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, f[1] / 2 + 0.01), [cx2, cz2] = at(cu + (rnd() - 0.5) * 0.4, f[1] + 0.42);
             if (cu + f[0] / 2 <= b && fits('desk', x, z, n, 1.0) && fits(g === 'bench' ? 'stool' : 'chair', cx2, cz2, n, 0.3)) {

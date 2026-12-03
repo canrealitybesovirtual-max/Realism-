@@ -24,3 +24,5 @@ Characters (static, Sketchfab):
 - "Food Collection - Game Ready" by Melon Polygons (https://sketchfab.com/Melonpolygons), CC-BY-4.0: cans, cereal, coffee, pasta, salt, porridge, matches, pills, cleaning bottles (fcan*, fcereal, ...)
 - "Sci-Fi Machinery: Pipes Modular Asset Pack" by emijar (https://sketchfab.com/emijar), CC-BY-4.0: machinery pipe runs (pipe*)
 - "Mop" by ZachWilkins1997 (https://sketchfab.com/3d-models/mop-420bddb8730c4e3aa7653e5f7c5a5a7c), CC-BY-4.0: mop (mop)
+- "Morgue Refrigerator. Dead - 16MB" by Mehdi Shahsavan (https://sketchfab.com/3d-models/morgue-refrigerator-dead-16mb-03c635cac5484a7785a5fc93eba05b15), CC-BY-4.0: morgue cold-store bank (morgue)
+- "bunk bed" by filthycent (https://sketchfab.com/3d-models/bunk-bed-ea60847abaaf4662b5f7c75b44f3ce9d), CC-BY-4.0: steel bunk beds (bunk)

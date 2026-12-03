@@ -32,8 +32,8 @@ export const PURPOSES = {
   textiles: { name: 'Sprinkled textile store', base: 'bigstore', w: { rack: 3, boxes: 3, pcrates: 2 }, goods: ['cardboard', 'cardboard', 'pcrate', 'suitcase', 'boots'], must: ['rack', 'rack', 'boxes', 'pcrates'], req: [['rack', 2], ['cardboard', 4], ['pcrate', 1]] },
   bigsprinkled: { name: 'Sprinkled general storage', base: 'bigstore', w: null, goods: null, must: ['rack', 'rack', 'rack', 'boxes', 'handtruck'], req: [['rack', 4], ['cardboard', 6], ['handtruck', 1]] },
   // named rooms keep their profiles; their inventories name what a real one needs, incl. kinds the library lacks
-  hotbunk: { name: 'Hot-bunk dormitory', req: [['bed', 4], ['locker', 2]] },
-  saferoom: { name: 'Saferoom', req: [['bed', 2], ['rack', 1], ['gasmask', 1], ['gallon', 2]] },
+  hotbunk: { name: 'Hot-bunk dormitory', req: [['bunk', 3], ['locker', 2]] },
+  saferoom: { name: 'Saferoom', req: [['bed|bunk', 1], ['rack', 1], ['gasmask', 1], ['gallon', 2]] },
   safestore: { name: 'Saferoom store', req: [['rack', 2], ['gallon', 2]] },
   workshop: { name: 'Construction engineers workshop', req: [['bench|desk', 1], ['vice', 1], ['chest', 1], ['drillpress', 1], ['panel', 1]] },
   radiac: { name: 'Radiac instrument maintenance', req: [['radio', 1], ['instrument|meter', 2], ['filing', 1], ['clock', 1]] },
@@ -45,7 +45,7 @@ export const PURPOSES = {
   weapons: { name: 'Weapons store', req: [['locker', 2], ['wcrate|mcrate', 2]] },
   stofficeA: { name: 'Storage office', req: [['desk', 1], ['chair', 1], ['filing', 1], ['clock', 1]] },
   records: { name: 'Records vault', req: [['filing', 4], ['rack', 2], ['bookshelf', 1]] },
-  morgue: { name: 'Refrigerated stores / morgue', req: [['bed', 2], ['cabinet', 1], ['fridge_unit', 1]] },
+  morgue: { name: 'Refrigerated stores / morgue', must: ['morgue'], req: [['bed', 2], ['cabinet', 1], ['morgue', 1]] },
   liftmotor: { name: 'Elevator motor room', req: [['lift_motor', 1], ['panel', 1]] },
   vault: { name: 'Bank of Canada vault', req: [['bunkerdoor', 1], ['mcrate|wcrate', 4], ['rack', 2]] },
 };

@@ -9,14 +9,14 @@ Generated table from tools/room_audit.mjs; per-room reports below it.
 |---|---|---|---|---|---|---|---|---|---|
 | 202 | 107B | Clothing and uniform store (QM) | 6.8 x 3.4 | 1 | 2 | fluo, desk, gallon, clipboard, stapler, pipelamp, chair, cabinet, tees 13, rack 3, clothes 9, cardboard 3, boots, vent | 100 % | - | TESTING |
 | 203 | 107C | Janitor closet | 2 x 2.5 | 1 | 1 | fluo, rack, bleach, fdish 2, fbleach, fdeterg 2, dustpan, cleaner5, tub, mop, vent | 100 % | - | TESTING |
-| 204 | 107A | Bedding and linen store | 6.8 x 3.3 | 1 | 2 | fluo, rack 4, bcrate 10, cardboard 14, cabinet, pcrate, mshelf, vent | 100 % | - | AUDITED |
+| 204 | 107A | Bedding and linen store | 6.8 x 3.3 | 1 | 2 | fluo, rack 3, bcrate 11, pcrate 4, cardboard 9, cabinet, mshelf, vent | 100 % | - | AUDITED |
 | 205 | 117A | Medical supply store | 4.1 x 6.9 | 1 | 2 | fluo, mshelf, fpills 27, bleach 11, medtape 5, rack 4, medbox 5, cardboard 5, gallon 4, cabinet, crutches, wheelchair, vent | 100 % | - | AUDITED |
 | 206 | 127A | Ration store (canned) | 3.4 x 6.9 | 1 | 2 | fluo, rack 3, fmatch 7, fcan5 13, fporridge 7, fcan2 20, fcan4 11, fcan3 14, fcoffee 5, cardboard 2, mshelf, gallon 2, bcrate 2, pcrate3 2, pcrate 3, vent | 100 % | - | AUDITED |
 | 207 | 127B | Water treatment chemical store | 3.1 x 6.9 | 1 | 2 | fluo, drumP 2, rack 3, bleach 7, gallon 7, pjerry 6, cleaner5 5, pcrate 4, tub, vent | 100 % | - | AUDITED |
 | 208 | 137A | Electrical spares store | 3.3 x 6.9 | 1 | 2 | fluo, rack 4, meter 5, circuit 8, tape 5, toolbox 4, cardboard 6, pipelamp 3, scart, cleantin, wrench, bleach 2, lube, oiltin, panel, jbox, vent | 100 % | - | AUDITED |
 | 209 | 137B | Plumbing and mechanical spares | 3.2 x 6.9 | 1 | 2 | fluo, rack 4, oilcan 8, cwrench 9, rustcan 7, awrench 5, wrench 6, drainc 3, chest 2, cardboard 8, mjerry 2, vent | 100 % | - | AUDITED |
 | 210 | 147A | Stationery and forms store | 3.3 x 6.9 | 1 | 2 | fluo, rack 2, clipboard 4, stapler 4, binder 3, filing, cardboard 6, vent | 100 % | - | AUDITED |
-| 211 | Hot-bunk 147B | Hot-bunk dormitory | 3.3 x 6.9 | 1 | 2 | fluo, locker 2, bed 3, specs, medbox, torch, cabinet, vent | 50 % | bed x4 | AUDITED |
+| 211 | Hot-bunk 147B | Hot-bunk dormitory | 3.3 x 6.9 | 1 | 2 | fluo, locker 2, bunk 3, vent | 100 % | - | AUDITED |
 | 212 | 157A Food store | Dry food store | 3.2 x 6.9 | 1 | 2 | fluo, rack 4, fporridge 10, fcoffee 10, fpasta 19, fcereal 20, cardboard 9, mshelf, fsalt 5, pcrate 4, vent | 100 % | - | AUDITED |
 | 213 | 157B Food store | Ration store (canned) | 3.2 x 6.9 | 1 | 2 | fluo, rack 4, fcan4 16, fcan3 18, fcan5 19, fmatch 11, cardboard 6, fcan2 13, fporridge 10, mshelf, fcoffee 6, gallon 3, pcrate3 2, pcrate, vent | 100 % | - | AUDITED |
 | 214 | 167A | Paint, oil and lubricant store | 3.3 x 6.9 | 1 | 2 | fluo, rack 3, gallon 6, oiltin 6, oilcan 5, rustcan 3, cleantin 5, drum, lube 2, lpg, propane, mjerry 2, vent | 67 % | drum|drumR x2 | AUDITED |
@@ -24,7 +24,7 @@ Generated table from tools/room_audit.mjs; per-room reports below it.
 | 216 | 166E | Electrical riser closet | 1.3 x 2.1 | 1 | 1 | fluo | 0 % | panel, jbox | AUDITED |
 | 217 | 106A | Radio and battery spares | 6.8 x 3.2 | 1 | 2 | fluo, rack 2, searchlight 8, meter 3, binoculars 2, cardboard 7, circuit 2, torch 4, desk, radio, chair, chest, filing, clock, vent | 100 % | - | AUDITED |
 | 218 | 105A | Spare furniture store | 6.8 x 4.9 | 1 | 2 | fluo, desk 2, torch 2, chair 2, cabinet, filing 2, bed, medbox, clipboard, cigs, pipelamp, vent | 100 % | - | AUDITED |
-| 219 | Saferoom 116A | Saferoom | 7.8 x 4.6 | 2 | 3 | fluo 2, locker 2, rack, torch 3, searchlight 2, cardboard 6, thermos, gallon, bed 2, mthermos, clock, gasmask, vent | 75 % | gallon x2 | AUDITED |
+| 219 | Saferoom 116A | Saferoom | 7.8 x 4.6 | 2 | 3 | fluo 2, locker 2, bunk, bookshelf, searchlight 2, torch 3, binoculars, medbox 3, pot, cigs 2, gallon, cardboard 6, rack, thermos, clock, gasmask, sink, vent | 75 % | gallon x2 | AUDITED |
 | 220 | Saferoom store 126B | Saferoom store | 3.3 x 4.6 | 1 | 1 | fluo, locker 2, cardboard 5, rack 2, gallon 3, mthermos 2, searchlight 3, torch, pcrate 3, pot 2, medtape, medbox 2, kettle, binoculars, vent | 100 % | - | AUDITED |
 | 221 | 136A | Filter cartridge store | 3.2 x 4.6 | 1 | 1 | fluo, wcrate 2, rack, pcrate 2, cardboard 2, mcrate, vent | 100 % | - | AUDITED |
 | 222 | CE workshop 136B | Construction engineers workshop | 3.2 x 4.6 | 1 | 1 | fluo, locker 2, drillpress, toolcart, chest, stool3, clock, panel, sink, vent | 60 % | bench|desk, vice | AUDITED |
@@ -50,7 +50,7 @@ Generated table from tools/room_audit.mjs; per-room reports below it.
 | 242 | Store 133A | Plant spare parts store | 5.9 x 6.3 | 2 | 2 | fluo, rack 2, oilcan 4, circuit 3, pcrate, drainc 3, crateA 2, scart, torch, cardboard 3, chest, compressor, vent | 100 % | - | AUDITED |
 | 243 | Records vault | Records vault | 12.9 x 6.3 | 1 | 4 | fluo 3, locker 2, cabinet, rack, pcrate3, cardboard 9, binder 7, bookshelf, medbox, vent | 33 % | filing x4, rack x2 | AUDITED |
 | 244 | Store 152A | Bulk store (palletised) | 11.8 x 7.6 | 3 | 3 | fluo 2, rack 5, bcrate 3, pjerry 3, pcrate 4, gallon 2, cardboard 11, mjerry, crateA, handtruck, pbin, crateC, rustcan 2, thermos 2, medbox, vent | 100 % | - | AUDITED |
-| 245 | Refrigerated stores / morgue 161 | Refrigerated stores / morgue | 7 x 9.6 | 2 | 7 | fluo 6, cabinet, bed 4, medbox 2, medtape, wheelchair 2, crutches 2, rack, cardboard, oiltin, thermos 2, pjerry, pcrate, mjerry 2, sink, vent | 67 % | fridge_unit | AUDITED |
+| 245 | Refrigerated stores / morgue 161 | Refrigerated stores / morgue | 7 x 9.6 | 2 | 7 | fluo 6, morgue, cabinet 2, bed 2, wheelchair, crutches, sink, vent | 100 % | - | AUDITED |
 | 246 | Elevator motor room | Elevator motor room | 4.3 x 4 | 1 | 1 | fluo, mjerry, jerry 2, drumR, tub, drumP, panel, vent | 50 % | lift_motor | AUDITED |
 | 247 | 161B | Morgue ancillary store | 7 x 4 | 1 | 2 | fluo, rack 4, medbox 10, cardboard 15, bleach 6, gallon 3, cabinet 2, medtape 6, vent | 100 % | - | AUDITED |
 | 248 | 131A | Archive box store | 4.4 x 4 | 1 | 1 | fluo, filing 3, rack, medbox, cardboard 11, binder 2, vent | 100 % | - | AUDITED |
