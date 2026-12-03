@@ -17,8 +17,8 @@ Generated table from tools/room_audit.mjs; per-room reports below it.
 | 209 | 137B | Plumbing and mechanical spares | 3.2 x 6.9 | 1 | 2 | fluo, rack 3, drainc 8, cwrench 13, pipeC1 6, awrench 4, oilcan 2, pipeS2 10, wrench 3, cardboard, chest 2, mjerry, vent | 100 % | - | TESTING |
 | 210 | 147A | Stationery and forms store | 3.3 x 6.9 | 1 | 2 | fluo, rack 2, binder 36, cardboard 14, clipboard 19, filing 2, bookshelf, stapler 2, vent | 100 % | - | TESTING |
 | 211 | Hot-bunk 147B | Hot-bunk dormitory | 3.3 x 6.9 | 1 | 2 | fluo, locker 2, bunk 3, clothes 2, boots 2, tees, vent | 100 % | - | TESTING |
-| 212 | 157A Food store | Dry food store | 3.2 x 6.9 | 1 | 2 | fluo, rack 3, fporridge 54, fpasta 150, fsalt 40, fcereal 13, fcoffee 67, mshelf, cardboard 10, vent | 100 % | - | AUDITED |
-| 213 | 157B Food store | Ration store (canned) | 3.2 x 6.9 | 1 | 2 | fluo, rack 3, fcoffee 58, fporridge 78, fcan3 54, fcan4 122, fmatch 94, fcan2 64, cardboard, mshelf 2, fcan5 99, gallon 2, bcrate 2, pcrate, vent | 100 % | - | AUDITED |
+| 212 | 157A Food store | Dry food store | 3.2 x 6.9 | 1 | 2 | fluo, rack 2, fporridge 97, fpasta 116, fsalt 32, fcereal 14, fcoffee 56, mshelf 2, cardboard 12, pcrate 2, vent | 100 % | - | TESTING |
+| 213 | 157B Food store | Ration store (canned) | 3.2 x 6.9 | 1 | 2 | fluo, rack 3, fcoffee 58, fporridge 78, fcan3 54, fcan4 122, fmatch 94, fcan2 64, cardboard, mshelf 2, fcan5 99, gallon 2, bcrate 2, pcrate, vent | 100 % | - | TESTING |
 | 214 | 167A | Paint, oil and lubricant store | 3.3 x 6.9 | 1 | 2 | fluo, rack 2, gallon 4, oiltin 5, lube 48, oilcan 2, cleantin 22, drumR 2, mjerry 2, rustcan 21, vent | 100 % | - | AUDITED |
 | 215 | 167B | Tool crib | 3.5 x 6.9 | 1 | 2 | fluo, chest 2, toolcart 2, rack 2, lube 31, drainc 2, toolbox 5, gallon, rustcan, circuit, cleantin 12, desk, vice, meter, tape, pipelamp, stool, oilcan, torch 8, cardboard, screwdrivers, wrench, clock, panel, sink, vent | 100 % | - | AUDITED |
 | 216 | 166E | Electrical riser closet | 1.3 x 2.1 | 1 | 1 | fluo | 0 % | panel, jbox | AUDITED |
@@ -230,3 +230,11 @@ facility found (the plans place laundry, kitchen, dormitories on 200, medical on
 - Bug fixed (whole map): the orange objective-marker posts (greybox placeholders, 16 cm x 1.1 m) were still drawn on
   the finished levels; one stood in the middle of this aisle. Not drawn on replica levels now (data kept).
 - Open: Quest VR check. Next room: #213.
+
+### #213 - 157B Food store, canned rations (TESTING)
+- Purpose: second canned-ration store (the bunker held about 30 days of food for 535 people, so several stores share it).
+  3 racks and 2 metal shelf units packed with tins, coffee, porridge and matches in facings; crate stacks on the floor.
+- 582 props, 142k triangles in the room (the view from the door draws 205k with the corridor): the heaviest kind of room,
+  to be measured on the Quest.
+- Checked by screenshots: stocked, aisle clear, nothing floating or clipping.
+- Open: Quest VR check (frame time). Next room: #214.
