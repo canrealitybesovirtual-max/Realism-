@@ -3978,3 +3978,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Hands (zc-player.mjs orient / curl): the soldier's own gloved hands are turned onto the grip (palm on the grip's side,
   knuckles forward) and the handguard (palm up-right) or cup the pistol grip; fingers curl per joint, the index rests on the
   trigger and curls when you fire. Recoil pushes the chest back (Spine02).
+- Holster / sling (zc-arms carryTick, zc-player CARRY): every gun is on your body when not in your hands: Glock muzzle down
+  in a right-hip holster, AKM across the chest muzzle down-left, AWM on the back muzzle up over the right shoulder (body frame
+  points, bore / top directions). Drawing and putting away blend the gun between its spot and your hand over 0.35 s (no
+  firing meanwhile); 1-3 draw (putting the current one back first), Q puts it back. Headset: squeeze the right grip at a
+  gun's spot (25 cm) to draw it, let go and it goes back.

@@ -132,7 +132,7 @@ export function createArms({ scene, camera, renderer, rig, player, hub, enemies 
   const cur = () => state.cur && tpl[state.cur] && tpl[state.cur].v;
   const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion();
   function fire() {
-    const T = cur(); if (!T || state.anim || state.boltT > 0) return;
+    const T = cur(); if (!T || state.anim || state.boltT > 0 || state.trans) return;
     const d = T.d, g = G[state.cur];
     if (!g.chamber) { play('dry1', 1, 0.5); state.trigger = false; return; }
     g.chamber = false;
@@ -184,18 +184,39 @@ export function createArms({ scene, camera, renderer, rig, player, hub, enemies 
     if (g.magIn && g.rounds > 0) { g.rounds--; g.chamber = true; }
     g.locked = false; play(state.cur === 'g17' ? 'glkRackFwd1' : 'akRackFwd1', 1, 0.6);
   }
+  // ---- carrying: every gun lives on your body when not in your hands (zc-player.mjs carry: Glock in the right-hip holster,
+  // AKM slung across the chest, AWM on your back); drawing / putting away moves it between there and your hand (0.35 s)
+  let carryAt = null;   // (type, outPos, outQuat) world, set by the player body
+  const TR = 0.35;
+  function preload() { for (const k of ORDER) { GUNS[k].snd.forEach(sound); GUNS[k].mag.forEach(sound); load(k).then(v => { tpl[k].v = v; }); }
+    ['dry1', 'smgBoltBack', 'smgBoltFwd', 'pickup1', 'glkRackBack1', 'glkRackFwd1', 'akRackBack1', 'akRackFwd1'].forEach(sound); }
   function equip(type) {
-    if (cur()) cur().obj.removeFromParent();
-    if (handMag) { handMag.removeFromParent(); handMag = null; }
-    state.cur = type; state.aim = 0; state.anim = null; hud();
-    if (!type) return;
-    const d = GUNS[type]; d.snd.forEach(sound); d.mag.forEach(sound); ['dry1', 'smgBoltBack', 'smgBoltFwd', 'pickup1', 'glkRackBack1', 'glkRackFwd1', 'akRackBack1', 'akRackFwd1'].forEach(sound);
-    load(type).then((v) => { tpl[type].v = v; if (state.cur === type) { place(); play('pickup1', 1, 0.5); } });
+    if (state.trans) { state.next = type; return; }
+    if (handMag) { handMag.removeFromParent(); handMag = null; } state.anim = null; L.mode = null;
+    if (state.cur && type !== state.cur) { state.trans = { dir: -1, t: 0 }; state.next = type; play('pickup1', 0.9, 0.4); return; }   // put the current one away first
+    if (!type || type === state.cur) return;
+    const v = tpl[type] && tpl[type].v; if (!v) { load(type).then(w => { tpl[type].v = w; equip(type); }); return; }
+    state.cur = type; state.aim = 0; state.trans = { dir: 1, t: 0 }; place(); play('pickup1', 1, 0.5); hud();
   }
   function place() {
     const T = cur(); if (!T) return;
     if (renderer.xr.isPresenting && grip) grip.add(T.obj); else holder.add(T.obj);
   }
+  const _cp = new THREE.Vector3(), _cq = new THREE.Quaternion(), _pm = new THREE.Matrix4(), _cm = new THREE.Matrix4(), _cs = new THREE.Vector3(1, 1, 1);
+  function carryTick(dt) {
+    // guns on the body
+    for (const k of ORDER) { const v = tpl[k] && tpl[k].v; if (!v || k === state.cur) continue;
+      if (v.obj.parent !== scene) { scene.add(v.obj); v.obj.rotation.set(0, 0, 0); v.obj.visible = true; v.slideG.position.z = 0; }
+      if (carryAt) { carryAt(k, v.obj.position, v.obj.quaternion); v.magG.visible = G[k].magIn; } else v.obj.visible = false; }
+    // drawing / putting away: blend the gun's pose in the hand with its carry pose
+    const T = cur(); if (!state.trans || !T || !carryAt) { if (state.trans && !T) state.trans = null; return; }
+    const tr = state.trans; tr.t += dt; let k = ease(Math.min(1, tr.t / TR)); if (tr.dir < 0) k = 1 - k;
+    carryAt(state.cur, _cp, _cq); T.obj.parent.updateMatrixWorld(true); _pm.copy(T.obj.parent.matrixWorld).invert();
+    _cm.compose(_cp, _cq, _cs).premultiply(_pm); _cm.decompose(_cp, _cq, _cs);
+    T.obj.position.lerpVectors(_cp, T.obj.position, k); T.obj.quaternion.slerpQuaternions(_cq, T.obj.quaternion, k);
+    if (tr.t >= TR) { state.trans = null; if (tr.dir < 0) { const nx = state.next; state.cur = null; state.next = null; hud(); if (nx) equip(nx); } }
+  }
+  preload();
 
   // ---- input ----------------------------------------------------------------------------------
   const desk = () => document.pointerLockElement && !renderer.xr.isPresenting;
@@ -203,7 +224,7 @@ export function createArms({ scene, camera, renderer, rig, player, hub, enemies 
     if (!desk() || e.repeat || e.shiftKey) return;
     const i = { Digit1: 0, Digit2: 1, Digit3: 2 }[e.code];
     if (i !== undefined) equip(state.cur === ORDER[i] ? null : ORDER[i]);
-    else if (e.code === 'KeyQ') equip(null);
+    else if (e.code === 'KeyQ') equip(null);   // back in its holster / on its sling
     else if (e.code === 'KeyR') reload();
     else if (e.code === 'KeyV') rack();
   });
@@ -228,10 +249,15 @@ export function createArms({ scene, camera, renderer, rig, player, hub, enemies 
     c.addEventListener('connected', (ev) => { if (ev.data.handedness === 'right') { grip = g; ctrlR = ev.data; ctrlI = i; place(); } else { gripL = g; ctrlL = ev.data; } });
     c.addEventListener('selectstart', () => { if (i === ctrlI && state.cur && !hub.aimed(i)) { state.trigger = true; fire(); } });
     c.addEventListener('selectend', () => { if (i === ctrlI) state.trigger = false; });
-    c.addEventListener('squeezestart', () => { if (i === ctrlI) { const k = ORDER.indexOf(state.cur); equip(k + 1 < ORDER.length ? ORDER[k + 1] : null); } else leftGrab(g); });
-    c.addEventListener('squeezeend', () => { if (i !== ctrlI) leftLet(g); });
+    c.addEventListener('squeezestart', () => { if (i === ctrlI) rightGrab(g); else leftGrab(g); });
+    c.addEventListener('squeezeend', () => { if (i === ctrlI) { if (state.cur) equip(null); } else leftLet(g); });
   }
   const _w = new THREE.Vector3(), _w2 = new THREE.Vector3();
+  function rightGrab(g) {   // the gun whose holster / sling spot your right hand closes on (within 25 cm)
+    if (!carryAt || state.cur) return; g.getWorldPosition(_w); let best = 0.25, k = null;
+    for (const t of ORDER) { if (!(tpl[t] && tpl[t].v)) continue; carryAt(t, _w2, _cq); const d = _w.distanceTo(_w2); if (d < best) { best = d; k = t; } }
+    if (k) { equip(k); pulse(0.4, 20); }
+  }
   function leftGrab(g) {
     const T = cur(); g.getWorldPosition(_w);
     if (pouch && _w.distanceTo(pouch) < 0.16 && state.spares > 0 && !handMag) { state.spares--; if (T) { handMag = magClone(T); g.add(handMag); handMag.position.set(0, -0.02, -0.03); } L.mode = 'mag'; pulseL(0.4, 20); play('pickup1', 1.2, 0.4); return; }
@@ -345,6 +371,7 @@ export function createArms({ scene, camera, renderer, rig, player, hub, enemies 
       fov = scoped ? 2 * Math.atan(Math.tan(baseFov * Math.PI / 360) / state.mag) * 180 / Math.PI : baseFov - state.aim * (T.d.scope ? 0 : 14);
     } else { scopeEl.style.display = 'none'; if (T) { T.obj.position.set(0, 0, state.kick * T.d.rec.kick); T.obj.rotation.set(state.kick * 0.1, 0, 0); T.obj.visible = true; } }
     if (!xr && Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    carryTick(dt);
     hud();
   }
   // where your hands go: R on the grip, L on the handguard / cupping (fitted), or free (reload / rack / your left controller)
@@ -358,6 +385,6 @@ export function createArms({ scene, camera, renderer, rig, player, hub, enemies 
     else { P.guard(T, _hL); T.obj.localToWorld(_hL); HANDS.Lfit = true; HANDS.Lq = null; }
     HANDS.L = _hL; HANDS.Lmag = !!handMag; return HANDS;
   }
-  const setPouch = v => { pouch = v; };
-  return { update, equip, reload, rack, fire, state, GUNS, hands, setPouch, G };
+  const setPouch = v => { pouch = v; }, setCarry = f => { carryAt = f; };
+  return { update, equip, reload, rack, fire, state, GUNS, hands, setPouch, setCarry, G };
 }

@@ -26,7 +26,7 @@
 <div id="start"><div class="card">
   <h1>Zombie Complex · Phase 1 greybox</h1>
   <p>Layout from <code>levels.mjs</code>: all five levels, real doors, fire doors, stairs and streaming. You start in the 100 Level saferoom.</p>
-  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · <kbd>C</kbd> crouch · <kbd>E</kbd> open / close door · walk into a door to push it · <kbd>F</kbd> flashlight · <kbd>H</kbd> stats · <kbd>P</kbd> freeze culling · <kbd>1</kbd> Glock · <kbd>2</kbd> AKM · <kbd>3</kbd> AWM · <kbd>Q</kbd> put away · click fire · right button aim · <kbd>R</kbd> reload · <kbd>V</kbd> rack · <kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>5</kbd> jump to a level's stair 1 · <kbd>L</kbd> room numbers</p>
+  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · <kbd>C</kbd> crouch · <kbd>E</kbd> open / close door · walk into a door to push it · <kbd>F</kbd> flashlight · <kbd>H</kbd> stats · <kbd>P</kbd> freeze culling · <kbd>1</kbd> Glock (hip holster) · <kbd>2</kbd> AKM (chest sling) · <kbd>3</kbd> AWM (back) · <kbd>Q</kbd> put it back · click fire · right button aim · <kbd>R</kbd> reload · <kbd>V</kbd> rack · <kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>5</kbd> jump to a level's stair 1 · <kbd>L</kbd> room numbers</p>
   <p>Headset: left stick walk, right stick turn, trigger opens doors, flashlight on the right hand, left <kbd>Y</kbd> room numbers.</p>
   <div class="row"><button id="go">Walk (computer)</button><button id="vr" class="alt">Enter VR</button></div>
 </div></div>
@@ -716,6 +716,7 @@ renderer.xr.addEventListener('sessionstart', () => { const r = XR.ctrl.find(c =>
 let PB = null, ARMS = null;
 if (!/[?&]body=off/.test(location.search)) try { PB = await initPlayer({ scene, renderer }); window.__zcBody = PB; } catch (e) { console.warn('player body', e); }
 if (!/[?&]guns=off/.test(location.search)) try { ARMS = createArms({ scene, camera, renderer, rig, player: { RAPIER, world, body: pcol, look: P }, hub: { aimed: () => false }, enemies: { proxies: () => (NPC ? NPC.proxies : []) } }); window.__zcArms = ARMS; } catch (e) { console.warn('guns', e); }
+if (ARMS && PB) ARMS.setCarry((t, p, q) => PB.carry(t, p, q));   // holster / sling spots on your body
 const _pouchW = new THREE.Vector3(), _eyeW = new THREE.Vector3(), _bq = new THREE.Quaternion(), _be = new THREE.Euler(), _xrH = { R: new THREE.Vector3(), L: new THREE.Vector3(), q: new THREE.Quaternion() };
 function bodyTick(dt, xr) {
   if (ARMS) ARMS.update(dt, now);

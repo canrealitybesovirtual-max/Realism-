@@ -128,6 +128,15 @@ export async function initPlayer({ scene, renderer, base = 'models/npc/', soldie
   const CURL_GRIP = (t) => [[0.25 + 0.35 * t, 0.45 + 0.35 * t, 0.35], [1.15, 1.25, 0.9], [1.2, 1.25, 0.9], [1.2, 1.2, 0.9]];   // index on the trigger
   const CURL_WRAP = [[1.0, 1.1, 0.8], [1.1, 1.2, 0.85], [1.15, 1.2, 0.85], [1.15, 1.15, 0.85]], CURL_LOOSE = [[0.35, 0.4, 0.3], [0.4, 0.45, 0.3], [0.45, 0.45, 0.3], [0.5, 0.45, 0.3]];
   const pouchW = (out) => root.localToWorld(out.copy(pouchL));
+  // where each gun rides when it is not in your hands (body frame: +x your left, +z forward; the gun's grip point is placed,
+  // its bore along d, its top along u): Glock muzzle down in a right-hip holster, AKM slung across the chest muzzle down-left,
+  // AWM across the back muzzle up over the right shoulder
+  const CARRY = { g17: { p: [-0.21, hipR0.y - 0.12, 0.03], d: [0, -1, 0.06], u: [-1, 0, 0] },
+    akmn: { p: [-0.12, hipR0.y + 0.24, 0.22], d: [0.55, -0.83, 0.04], u: [0, 0, 1] },
+    awp: { p: [0.14, hipR0.y + 0.12, -0.19], d: [-0.38, 0.92, 0], u: [0, 0, -1] } };
+  const CQ = {}; for (const k in CARRY) { const c = CARRY[k], z = new THREE.Vector3().fromArray(c.d).normalize().negate(), y = new THREE.Vector3().fromArray(c.u), x = new THREE.Vector3();
+    y.addScaledVector(z, -y.dot(z)).normalize(); x.crossVectors(y, z); CQ[k] = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)); }
+  function carry(type, outP, outQ) { const c = CARRY[type]; if (!c) return; root.updateMatrixWorld(); outP.fromArray(c.p); root.localToWorld(outP); outQ.copy(root.quaternion).multiply(CQ[type]); }
 
   // per frame. pos: feet (P.pos), yaw: view yaw (camera convention: looks -z at 0), crouch 0..1, run: Shift,
   // hands: { R: Vector3|null, L: Vector3|null } world targets (gun grip / handguard or controllers)
@@ -167,5 +176,5 @@ export async function initPlayer({ scene, renderer, base = 'models/npc/', soldie
       }
     }
   }
-  return { tick, root, setFirstPerson, st, bones, pouchW };
+  return { tick, root, setFirstPerson, st, bones, pouchW, carry };
 }
