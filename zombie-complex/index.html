@@ -236,7 +236,7 @@ for (const d of DOORS) if (portals[d.portal]) portals[d.portal].door = d;
 // ---------------------------------------------------------------- cell meshes, built and dropped by the streamer (time-sliced)
 const cellMesh = new Array(N).fill(null), cellWater = new Array(N).fill(null), cellAcc = [], cellName = [];
 let KIT = null; const KITC = new THREE.Vector3();
-try { KIT = await initProps({ scene, levels, cellMesh, propHook, leafHook }); } catch (e) { console.warn('kit props', e); }
+try { KIT = await initProps({ scene, levels, cellMesh, propHook, leafHook, renderer, inArea: g => STREAM.now.has(g) || !!(cellMesh[g] && cellMesh[g].visible) }); } catch (e) { console.warn('kit props', e); }
 // stair doors: the steel corridor door model (models/ph 'jaildoor': vision panel, push bar, hinges, its own hardware), one leaf
 // per instance scaled to the opening, lit by the leaf's bake; near / far detail, drawn while one of the door's cells is drawn
 const JD = { sx: 1, sy: 1, list: [], meshes: [], dirty: true, acc: 0 };

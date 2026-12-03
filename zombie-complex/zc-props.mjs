@@ -58,7 +58,7 @@ function lockerGeos() {
   return { body: geoOf(body), doors };
 }
 
-export async function initProps({ base = 'models/', scene, levels, cellMesh, propHook, leafHook }) {
+export async function initProps({ base = 'models/', scene, levels, cellMesh, propHook, leafHook, renderer = null, inArea = g => !!cellMesh[g] }) {
   const [man, bin, ph, phb] = await Promise.all([fetch(base + 'kit.json').then(r => r.json()), fetch(base + 'kit.bin').then(r => r.arrayBuffer()),
     fetch(base + 'ph.json').then(r => r.json()), fetch(base + 'ph.bin').then(r => r.arrayBuffer())]);
   const tl = new THREE.TextureLoader(), texCache = {};
@@ -88,18 +88,48 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
 
   // Poly Haven props (tools/import_polyhaven.mjs): indexed, near + far index lists over one vertex set, ARM texture
   // (R occlusion, G roughness, B metal) shared by the three maps that read it; glTF textures are not flipped
-  // standalone headsets (Quest browser): half-size copies in ph/q/ (prop textures 618 -> 169 MB decoded). ?tex=full / ?tex=half to force.
-  const TQ = new URLSearchParams(location.search).get('tex'), HALF = TQ ? TQ === 'half' : /OculusBrowser|Quest|Pico|Android/i.test(navigator.userAgent);
-  const phTex = (f, srgb) => { if (!f) return null; if (HALF) f = f.replace(/^ph\//, 'ph/q/'); if (!texCache[f]) texCache[f] = tl.loadAsync(base + f).then(x => { x.flipY = false; x.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.anisotropy = 8; x.needsUpdate = true; return x; }); return texCache[f]; };
-  const phMat = async m => {
+  // ---- texture streaming. Materials start on 1-px placeholders (same shader as the real maps, so swapping never
+  // recompiles); a kind's textures load at half size (ph/q/) once one of its rooms is in the area (inArea: the room
+  // you are in, the rooms one door away, or a room drawn; so they are there before you see it), go to full size (ph/) while one of its instances is seen within HI_D, and are
+  // freed again when you are gone (FREE_T s with no room of it built). Finished loads are applied one kind per frame
+  // with the GPU upload done there (renderer.initTexture), so a room never brings a burst of uploads into one frame.
+  // ?tex=half: never full size; ?tex=full: full size from the start, no streaming down.
+  const TQ = new URLSearchParams(location.search).get('tex'), HI_D = 3.5, FREE_T = 12, NEAR_HOLD = 5;
+  const px = (r, g, b, srgb) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
+  const PLH = { map: px(150, 150, 150, true), normalMap: px(128, 128, 255), arm: px(255, 255, 0), emissiveMap: px(0, 0, 0, true) };
+  const store = new Map();                              // file -> { p: Promise<Texture>, n: refs, t }
+  const texGet = (f, srgb) => { let e = store.get(f); if (!e) { e = { n: 0, t: null }; e.p = tl.loadAsync(base + f).then(x => { x.flipY = false; x.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.anisotropy = 8; x.needsUpdate = true; e.t = x; return x; }); store.set(f, e); } e.n++; return e.p; };
+  const texDrop = f => { const e = store.get(f); if (!e || --e.n > 0) return; store.delete(f); e.p.then(x => x.dispose(), () => {}); };
+  const fileAt = (f, lvl) => lvl === 2 ? f : f.replace(/^ph\//, 'ph/q/');
+  const phMat = m => {
     let M;
     if (m.glass) M = new THREE.MeshStandardMaterial({ color: 0xdfe6ea, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.2, depthWrite: false });
-    else { const arm = await phTex(m.arm, false);
-      M = new THREE.MeshStandardMaterial({ color: new THREE.Color(m.color[0], m.color[1], m.color[2]), map: await phTex(m.map, true), normalMap: await phTex(m.normalMap, false),
-        roughnessMap: arm, metalnessMap: arm, aoMap: arm, roughness: m.rough, metalness: m.metal, alphaTest: m.cut ? 0.5 : 0, side: m.cut ? THREE.DoubleSide : THREE.FrontSide });
-      if (m.emissive) { M.emissiveMap = await phTex(m.emissive, true); M.emissive.setRGB(1, 1, 1); M.emissiveIntensity = 4; } }
+    else {
+      M = new THREE.MeshStandardMaterial({ color: new THREE.Color(m.color[0], m.color[1], m.color[2]), map: m.map ? PLH.map : null, normalMap: m.normalMap ? PLH.normalMap : null,
+        roughnessMap: m.arm ? PLH.arm : null, metalnessMap: m.arm ? PLH.arm : null, aoMap: m.arm ? PLH.arm : null, roughness: m.rough, metalness: m.metal, alphaTest: m.cut ? 0.5 : 0, side: m.cut ? THREE.DoubleSide : THREE.FrontSide });
+      if (m.emissive) { M.emissiveMap = PLH.emissiveMap; M.emissive.setRGB(1, 1, 1); M.emissiveIntensity = 4; }
+      M.userData.slots = [['map', m.map, true], ['normalMap', m.normalMap, false], ['arm', m.arm, false], ['emissiveMap', m.emissive, true]].filter(x => x[1]);
+    }
     propHook(M); return M;
   };
+  const assign = (M, slot, t) => { if (slot === 'arm') M.roughnessMap = M.metalnessMap = M.aoMap = t; else M[slot] = t; };
+  const applyQ = [];                                    // { G, lvl, tex: [[M, slot, file, texture]] } ready to go on
+  function texLevel(G, lvl) {                           // ask for a level; loads run in the background
+    if (G.wantLvl === lvl) return; G.wantLvl = lvl;
+    if (lvl === 0) { applyQ.push({ G, lvl: 0, tex: [] }); return; }
+    const jobs = [];
+    for (const M of G.mats) for (const [slot, f, srgb] of M.userData.slots) { const ff = fileAt(f, lvl); jobs.push(texGet(ff, srgb).then(t => [M, slot, ff, t])); }
+    Promise.all(jobs).then(tex => { if (G.wantLvl === lvl) applyQ.push({ G, lvl, tex }); else for (const [, , ff] of tex) texDrop(ff); }, e => console.warn('prop textures', G.kind, e));
+  }
+  function applyOne() {                                 // one kind per frame: upload, swap, free the old level
+    const a = applyQ.shift(); if (!a) return;
+    const { G, lvl, tex } = a;
+    if (G.wantLvl !== lvl) { for (const [, , ff] of tex) texDrop(ff); return; }
+    for (const [M, slot, , t] of tex) { if (renderer) renderer.initTexture(t); assign(M, slot, t); }
+    if (lvl === 0) for (const M of G.mats) for (const [slot] of M.userData.slots) assign(M, slot, PLH[slot]);
+    for (const ff of G.files) texDrop(ff);
+    G.files = tex.map(x => x[2]); G.lvl = lvl; G.dirty = true;
+  }
   const phGeos = part => {
     const pos = new THREE.BufferAttribute(new Float32Array(phb, part.pos, part.nv * 3), 3), nrm = new THREE.BufferAttribute(new Float32Array(phb, part.nrm, part.nv * 3), 3), uv = new THREE.BufferAttribute(new Float32Array(phb, part.uv, part.nv * 2), 2);
     return [part.near, part.far].map(l => { const g = new THREE.BufferGeometry(); g.setAttribute('position', pos); g.setAttribute('normal', nrm); g.setAttribute('uv', uv);
@@ -131,7 +161,8 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
         G.meshes.push({ near: mkMesh(dg.body, mat, list), pose }, { near: mkMesh(dg.slots, dmat, list), pose });
       });
     } else if (ph.protos[k]) {
-      for (const part of ph.protos[k].parts) { const mat = await phMat(part.mat), [gn, gf] = phGeos(part); G.meshes.push({ near: mkMesh(gn, mat, list), far: mkMesh(gf, mat, list, true), pose: null }); }
+      for (const part of ph.protos[k].parts) { const mat = phMat(part.mat), [gn, gf] = phGeos(part); G.meshes.push({ near: mkMesh(gn, mat, list), far: mkMesh(gf, mat, list, true), pose: null }); }
+      G.mats = [...new Set(G.meshes.map(x => x.near.material))].filter(M => M.userData.slots && M.userData.slots.length);
     } else {
       const P = man.protos[KIND[k]]; if (!P) continue;
       for (const part of P.parts) {
@@ -142,6 +173,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
         G.meshes.push({ near, far, pose });
       }
     }
+    G.mats ||= []; G.lvl = G.mats.length ? 0 : 2; G.wantLvl = G.lvl; G.files = []; G.tSeen = -1e9; G.tNear = -1e9;
     groups.push(G);
   }
   const _o = new THREE.Matrix4();
@@ -150,7 +182,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
       if (!im || im === 'none') continue;
       let n = 0; const pl = im.userData.pl;
       for (let i = 0; i < G.list.length; i++) {
-        const q = G.list[i]; if (!q.on || !q.vis) continue;
+        const q = G.list[i]; if (!q.on || !q.vis || G.lvl === 0) continue;   // textures not in yet: not drawn
         const lvl = M.far ? (q.far ? 1 : 0) : 0; if (lvl !== want) continue;
         im.setMatrixAt(n, M.pose ? M.pose(q, _o) : q.m); pl.setXY(n, q.L[0], q.L[1]); n++;
       }
@@ -169,8 +201,10 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   // open / close animation; every 0.2 s which cells are drawn, the detail level and screen size (under ~0.4 % of the
   // distance across, about 4 px in the headset: not drawn); every frame what is seen: vis(cell, sphere) = the portal
   // rect test (index.html), else the view frustum. Instances not seen are not packed, so they cost nothing.
+  let T = 0;
   function tick(dt, cam, camera, vis) {
-    acc += dt; const full = acc > 0.2; if (full) acc = 0;
+    acc += dt; T = performance.now() / 1000; const full = acc > 0.2; if (full) acc = 0;   // T: real seconds (frame time stalls when frames are slow)
+    applyOne();
     if (camera) FR.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const G of groups) {
       let ch = false;
@@ -180,6 +214,14 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
         if (full) { const d = q.pos.distanceTo(cam), on = !!(cellMesh[q.g] && cellMesh[q.g].visible) && d < G.cull && q.r > d * 0.004, far = d > LOD_D && q.a === 0 && q.tgt === 0; if (on !== q.on || far !== q.far) { q.on = on; q.far = far; ch = true; } }
         if (q.on) { const v = vis ? vis(q.g, q.sph) : !camera || FR.intersectsSphere(q.sph); if (v !== q.vis) { q.vis = v; ch = true; } }
       }
+      if (full && G.mats.length) {                        // texture level for this kind
+        let built = false, near = false;
+        for (const q of G.list) { if (!built && inArea(q.g)) built = true; if (q.on && q.vis && q.pos.distanceTo(cam) < HI_D + q.r) { near = true; break; } }
+        if (built || near) G.tSeen = T; if (near) G.tNear = T;
+        const lvl = TQ === 'full' ? (T - G.tSeen < FREE_T ? 2 : 0) : T - G.tNear < NEAR_HOLD && TQ !== 'half' ? 2 : T - G.tSeen < FREE_T ? 1 : 0;
+        texLevel(G, lvl);
+      }
+      if (G.dirty) { G.dirty = false; ch = true; }
       if (ch) pack(G);
     }
   }
@@ -199,6 +241,12 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   }
   // a Poly Haven / imported prototype for drawing elsewhere (index.html: the stair-door leaves): near + far geometry and material per part
   const proto = async k => { const P = ph.protos[k]; if (!P) return null; const parts = [];
-    for (const part of P.parts) { const [geo, far] = phGeos(part); parts.push({ geo, far, mat: await phMat(part.mat) }); } return { parts, size: P.size }; };
-  return { tick, use, proto, count: Object.fromEntries(Object.entries(inst).map(([k, v]) => [k, v.length])) };
+    const mats = [];
+    for (const part of P.parts) { const [geo, far] = phGeos(part), mat = phMat(part.mat); parts.push({ geo, far, mat }); if (mat.userData.slots) mats.push(mat); }
+    const lvl = TQ === 'half' || /OculusBrowser|Quest|Pico|Android/i.test(navigator.userAgent) ? 1 : 2;   // kept loaded (stair doors are everywhere)
+    await Promise.all(mats.flatMap(M => M.userData.slots.map(([slot, f, srgb]) => texGet(fileAt(f, lvl), srgb).then(t => assign(M, slot, t)))));
+    return { parts, size: P.size }; };
+  const texDebug = k => { const G = groups.find(G => G.kind === k); return G && { lvl: G.lvl, want: G.wantLvl, T, tSeen: G.tSeen, tNear: G.tNear, inArea: G.list.filter(q => inArea(q.g)).map(q => q.g).slice(0, 5) }; };
+  const texStats = () => ({ files: store.size, levels: Object.fromEntries(groups.filter(G => G.mats.length).map(G => [G.kind, G.lvl])) });
+  return { tick, use, proto, texStats, texDebug, count: Object.fromEntries(Object.entries(inst).map(([k, v]) => [k, v.length])) };
 }
