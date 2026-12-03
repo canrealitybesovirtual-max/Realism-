@@ -42,6 +42,8 @@ import { finishTextures, signAtlas, LOOK, levelMaterial, waterMaterial, leafHook
 import { packLevel, lmUV, lmRect, vertexLitList } from './zc-light.mjs';
 import { initProps } from './zc-props.mjs';
 import { createProbe } from './zc-probe.mjs';
+import { createFX } from './zc-fx.mjs';
+import { createAudio } from './zc-audio.mjs';
 
 const QS = new URLSearchParams(location.search);
 const hud = document.getElementById('hud'), msgEl = document.getElementById('msg');
@@ -305,6 +307,50 @@ function gradeTick(dt) {
   const k = Math.min(1, dt * 0.8);
   LOOK.uGrT.value.lerp(_gT, k); LOOK.uGrS.value += (s - LOOK.uGrS.value) * k; LOOK.uGrC.value += (c - LOOK.uGrC.value) * k;
 }
+// ---------------------------------------------------------------- torch beam, dust motes, drips (zc-fx.mjs); ?fx=off: none
+const HEADSET = /OculusBrowser|Quest|Pico/i.test(navigator.userAgent);
+const FX = QS.get('fx') === 'off' ? null : createFX({ scene, torch, LOOK, headset: HEADSET });
+const _fw = new THREE.Vector3(), _dbs = new THREE.Vector2();
+let onDripSound = null;                                      // set by the audio (zc-audio.mjs)
+function fxTick(dt, xr) {
+  if (!FX) return;
+  camera.getWorldDirection(_fw); renderer.getDrawingBufferSize(_dbs);
+  const fl = LEVEL_Y[FLOORS[P.L].key], c = cellAcc[P.cell >= 0 ? P.cell : STREAM.cur], base = FLOORS[P.L].key === 'b';
+  const ceil = fl + (c && c.corr ? DIM.corrH : DIM.roomH), stair = c && /stair/i.test(c.t || '');
+  FX.drips.visible = !stair;
+  FX.tick(dt, KITC, _fw, fl, ceil, base, LOOK.uWaterY.value, xr ? 1700 : _dbs.y, onDrip);
+}
+function onDrip(x, y, z, water) {
+  if (water) { LOOK.uRip.value[RIP.i].set(x, z, LOOK.uTime.value, 0.45); RIP.i = (RIP.i + 1) % 8; }
+  if (onDripSound) onDripSound(x, y, z, water);
+}
+// ---------------------------------------------------------------- sound (zc-audio.mjs): starts with the first click / headset session
+const cellOfP = (x, y, z) => { const L = levelAtY(y), lv = levels[L]; if (!lv || !lv.S) return -1; const i = lv.S.cellAt(x, z); return i >= 0 ? lv.base + i : -1; };
+const _ln = { p: [0, 0, 0], cell: -1 };
+const AUD = QS.get('audio') === 'off' ? null : createAudio({ cellOf: cellOfP, cellBox: g => cellAcc[g] && cellAcc[g].bb, cellName: g => cellName[g], portals, portalsOf,
+  lightsNear: (c, r) => { const lv = levels[P.L]; let best = r * r, hit = null; for (const l of lv.lights || []) { if (l.e) continue; const dx = l.p[0] - c.x, dy = l.p[1] - c.y, dz = l.p[2] - c.z, d = dx * dx + dy * dy + dz * dz; if (d < best) { best = d; hit = l; } }
+    if (!hit) return null; _ln.p = hit.p; _ln.cell = hit.cell ?? (hit.cell = cellOfP(hit.p[0], hit.p[1] - 1, hit.p[2])); return _ln; } });
+if (AUD) {
+  const gs = []; for (let g = 0; g < N; g++) if (/main machine/i.test(cellName[g] || '') && cellAcc[g] && cellAcc[g].bb) { const b = cellAcc[g].bb; gs.push([(b[0] + b[2]) / 2, levels[cellLevel[g]].y0 + 1.2, (b[1] + b[3]) / 2, g]); }
+  AUD.setGenerators(gs);
+  for (const d of DOORS) { const q = portals[d.portal] && portals[d.portal].q; d.snd = q ? [(q[0][0] + q[2][0]) / 2, q[0][1] + 1.0, (q[0][2] + q[2][2]) / 2] : null; d.sTg = d.tgt; d.sCur = d.cur; }
+  onDripSound = (x, y, z, water) => AUD.shot(water ? AUD.S.plunk : AUD.S.drip, x, y, z, cellOfP(x, y + 0.5, z), P.cell, water ? 0.5 : 0.4, 0.85 + Math.random() * 0.3);
+}
+const _au = new THREE.Vector3(), _aq = new THREE.Quaternion(), _ap = new THREE.Vector3();
+let audLast = null;
+function audioTick(dt, wading) {
+  if (!AUD || !AUD.on) return;
+  if (!audLast) audLast = P.pos.clone();
+  const moved = Math.hypot(P.pos.x - audLast.x, P.pos.z - audLast.z); audLast.copy(P.pos);
+  camera.getWorldQuaternion(_aq); _au.set(0, 1, 0).applyQuaternion(_aq);
+  const c = cellAcc[P.cell], tile = c && /wc|off|safe|med|soq/.test(c.t || '') ? 'tile' : 'conc';
+  for (const d of DOORS) { if (!d.snd) continue;                // doors: a creak as one starts to open, a clunk as one closes
+    if (d.tgt !== d.sTg) { if (d.tgt > d.sTg) AUD.shot(AUD.S.creak, d.snd[0], d.snd[1], d.snd[2], d.cells[0], P.cell, 0.5, 0.9 + Math.random() * 0.2); d.sTg = d.tgt; }
+    if (d.sCur > 0.02 && d.cur <= 0.02) AUD.shot(AUD.S.clunk, d.snd[0], d.snd[1], d.snd[2], d.cells[0], P.cell, 0.8); d.sCur = d.cur; }
+  AUD.tick(dt, KITC, _fw, _au, P.cell, LOOK.uBlack.value, LOOK.uFlick.value, moved > 0.5 ? 0 : moved, wading, tile);
+}
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => AUD && AUD.start(), { passive: true });
+renderer.xr.addEventListener('sessionstart', () => AUD && AUD.start());
 function probeTick() {
   if (!PRB) return;
   const g = P.cell >= 0 ? P.cell : STREAM.cur, cb = CELLBOX[g]; if (!cb) return;
@@ -612,7 +658,7 @@ function frame() {
   if (!freeze) visN = cull(cam, P.cell >= 0 ? P.cell : STREAM.cur);
   roomTags(); wristTick(xr); camera.getWorldPosition(KITC); jailTick(dt, KITC); if (KIT) KIT.tick(dt, KITC, cam, sphVis);
   torch.getWorldPosition(_tp); torch.target.getWorldPosition(_td); LOOK.uTorchPos.value.copy(_tp); LOOK.uTorchDir.value.copy(_td.sub(_tp).normalize()); LOOK.uTorchOn.value = torchOn ? 1 : 0;
-  probeTick(); gradeTick(dt);
+  probeTick(); gradeTick(dt); fxTick(dt, xr); audioTick(dt, wading);
   renderer.info.reset();
   renderer.render(scene, camera);
   // HUD
@@ -630,6 +676,7 @@ function frame() {
 // one bad frame must not leave the headset black: log the first error, keep drawing
 let frameErr = 0;
 renderer.setAnimationLoop(() => { try { frame(); } catch (e) { if (frameErr++ < 3) { console.error('frame', e); say('Error: ' + e.message); } try { renderer.render(scene, camera); } catch (_) {} } });
+window.__zcFX = () => FX; window.__zcAUD = () => AUD;
 window.__zcPR = () => [PRB && PRB.slots.map(s => s.key), (KIT && KIT.texStats().files)];
 window.__zc = { KIT: () => KIT, LOOK, BAKE, blackout, levels, world, RAPIER, allCols, CX, P, teleport, DOORS, STREAM, cellMesh, renderer, camera, scene, keys, useDoor, setPose: (yaw, pitch) => { P.yaw = yaw; P.pitch = pitch; }, frame };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';

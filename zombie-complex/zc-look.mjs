@@ -206,6 +206,15 @@ roughnessFactor = mix(min(1.0, zorm.g + zgrime * 0.25), mix(0.32, 0.05, zpud), z
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
 metalnessFactor = mix(uMetal[vLay], 0.75, zchip);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{ // detail within reach: the same scan at 7x its scale, faded in under ~2 m (pores, grit, brush marks where you look closely)
+  float zdd = length(vWPos - cameraPosition), zdk = 1.0 - smoothstep(0.8, 2.2, zdd);
+  if (zdk > 0.01 && vLay != 10 && vLay != 11) {
+    vec2 duv = (zbw.y > 0.5 ? zuy : (zbw.x > zbw.z ? zux : zuz)) * 7.0;
+    vec3 dn = texture(uTexN, vec3(duv, zbw.y > 0.5 ? zLy : zL)).xyz * 2.0 - 1.0;
+    vec3 ta = zbw.y > 0.5 ? vec3(1, 0, 0) : (zbw.x > zbw.z ? vec3(0, 0, 1) : vec3(1, 0, 0)), tb = zbw.y > 0.5 ? vec3(0, 0, 1) : vec3(0, 1, 0);
+    zwn = normalize(zwn + (ta * dn.x + tb * dn.y) * 0.35 * zdk * (1.0 - zpud));
+  }
+}
 vec3 zns = normalize(mix(zwn, zN, max(zpud, zwet * 0.5)));
 { // rounded box edges (shader bevel): the face's edges shared with another face bend the normal over the last R metres
   vec3 dpx = dFdx(vWPos), dpy = dFdy(vWPos); vec2 dsx = dFdx(vLP), dsy = dFdy(vLP);
@@ -222,7 +231,8 @@ vec3 zns = normalize(mix(zwn, zN, max(zpud, zwet * 0.5)));
     zns = normalize(zns + b * k);
   }
 }
-normal = normalize(mat3(viewMatrix) * zns);`)
+normal = normalize(mat3(viewMatrix) * zns);
+{ vec3 zfw = fwidth(zns); roughnessFactor = max(roughnessFactor, min(0.6, sqrt(dot(zfw, zfw)) * 0.9)); }   // specular anti-aliasing: no sparkle where the normal changes within a pixel`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 if (vLay == 8) totalEmissiveRadiance = vColor * 4.0 * (1.0 - uBlack) * uFlick;
 if (vLay == 9) totalEmissiveRadiance = vColor * ${EMG} * 2.5 * uBlack;
@@ -250,7 +260,7 @@ if (vWPos.y < uWaterY - 0.03 && uTorchOn > 0.5 && vWNrm.y > 0.7) {
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 reflectedLight.directDiffuse *= mix(1.0, zao, 0.6) * mix(1.0, zorm.r, 0.6); reflectedLight.directSpecular *= zao;`);
   };
-  m.customProgramCacheKey = () => 'zc-level-6';
+  m.customProgramCacheKey = () => 'zc-level-7';
   return m;
 }
 
