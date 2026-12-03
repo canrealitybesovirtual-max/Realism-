@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.68</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.69</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.68</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.69</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8760,13 +8760,13 @@ function cpxLoad() {
     CPX.mod = mod;
     mod.GFXOPT.lite = !!(LITE.on || IS_HEADSET); mod.GFXOPT.aniso = mod.GFXOPT.lite ? 4 : 8;
     CPX.group = new THREE.Group(); CPX.group.name = 'zombie complex'; CPX.group.visible = false; scene.add(CPX.group);
-    CPX.room = { cpx: true, kind: 'cpx', slot: -1, active: false, group: CPX.group, origin: new THREE.Vector3(), w: 0, d: 0, h: 4, f: 1 };   // what C4 sticks to (not a CQC room: no decals, no memory)
+    CPX.room = { cpx: true, kind: 'cpx', slot: -1, active: true, group: CPX.group, origin: new THREE.Vector3(), w: 0, d: 0, h: 4, f: 1 };   // the complex as a decal owner (holes, scorch) and what C4 sticks to; never in stream.rooms
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     const kindOf = (m) => (m === 'metal' ? 'metal' : m === 'wood' ? 'wood' : m === 'glass' ? 'glass' : 'concrete');
     cpxSay('Loading the Zombie Complex: building it…');
-    const W = await mod.createComplex({ RAPIER, world, scene: CPX.group, renderer, body, headset: IS_HEADSET, labels: false, allColliders: true,
+    const W = await mod.createComplex({ RAPIER, world, scene: CPX.group, renderer, body, headset: IS_HEADSET, labels: false, allColliders: true, only: ['l100'], noNpc: true,
       groups: COLL.static, leafGroups: COLL.static, say: (t) => { toast(t); vrNote(t); },
-      onCollider: (col, c) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: kindOf(c.mat) }); CPX.boxes.push({ col, c }); },
+      onCollider: (col, c) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: kindOf(c.mat), arch: c.t === 'box' && kindOf(c.mat) === 'concrete' }); CPX.boxes.push({ col, c }); },
       onLeaf: (col) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: 'metal' }); } });
     CPX.W = W;
     shiftWorld(CPX.dx, 0, 0);                                        // the CQC rooms (the safe room) out of the complex's space
@@ -27900,7 +27900,7 @@ function bulletHit(hit, dir, d, k = 1) {      // k: energy left after soft cover
     return;
   }
   const info = colliderInfo.get(h);
-  if (info && info.cpx) { impactFx(info.kind, _fp, _hn); return; }   // ZOMBIE COMPLEX: sparks / dust (no holes there yet)
+  if (info && info.cpx) { if (info.arch) addRoomHole(CPX.room, info.kind, _fp, _hn, true, undefined, PEN.live ? PEN.holeS : 1, true); impactFx(info.kind, _fp, _hn); return; }   // ZOMBIE COMPLEX: holes in walls, floors, ceilings (its furniture colliders are loose boxes: sparks / splinters only)
   if (info && info.bay) { bayHit(info, _fp, _hn, dir); return; }   // 3.06 MAPS: a range target (paper takes the hole on its own sheet, steel rings)
   if (info && info.sbox) {                                        // SHELF: a box on a shelf becomes a real one, takes the round
     const p = shelfWake(info.room, info.sbox, imp, _fp);

@@ -3,7 +3,7 @@
 // is picked. Paths are relative to this file. opt: { RAPIER, world, scene, renderer, body?, groups?, leafGroups?,
 // onCollider?(col, c), onLeaf?(col, d, l), headset?, labels?, props?, say? }.
 import * as THREE from 'three';
-import { buildComplex, loadSetsG, levelAtY, LEVEL_Y, DIM } from './zc-build.mjs';
+import { buildComplex, loadSetsG, levelAtY, LEVEL_Y, DIM, MSTAIR } from './zc-build.mjs';
 import { GFXOPT, finishTextures, signAtlas, LOOK, levelMaterial, waterMaterial, leafHook, propHook } from './zc-look.mjs';
 import { packLevel, lmUV, lmRect, vertexLitList } from './zc-light.mjs';
 import { initProps } from './zc-props.mjs';
@@ -12,6 +12,9 @@ const BASE = new URL('./', import.meta.url).href;
 
 export async function createComplex(opt) {
 const { RAPIER, world, scene, renderer } = opt, HEADSET = !!opt.headset, say = opt.say || (() => {});
+// opt.only: level keys to run (CQC: ['l100'] while the other floors are not ready). Others: no bake, colliders, doors,
+// props or meshes; their stair doors locked, the machine-room stair to the 200 mezzanine barred.
+const ON = lv => !opt.only || opt.only.includes(lv.key);
 const t0 = performance.now();
 const CX = buildComplex();
 const { levels, N, portals, portalsOf, cellLevel } = CX;
@@ -24,7 +27,7 @@ const FIN = await finishTextures(BASE + 'textures/');
 LOOK.uTexA.value = FIN.alb; LOOK.uTexN.value = FIN.nor; LOOK.uTexO.value = FIN.orm;
 LOOK.uLevel0.value = LEVEL_Y.b; LOOK.uFtf.value = DIM.ftf; LOOK.uDampTop.value = LEVEL_Y.b + DIM.ftf - 0.1;
 await Promise.all(levels.map(async (lv, L) => {
-  if (!lv.rep) return;
+  if (!lv.rep || !ON(lv)) return;
   try {
     const pack = packLevel(lv), j = await (await fetch(`${BASE}bake/${lv.key}.json`, { cache: 'no-cache' })).json();
     if (j.sig !== pack.sig) { BAKE.why.push(`${lv.key}: bake out of date`); return; }
@@ -49,7 +52,8 @@ const WATER = new THREE.MeshStandardMaterial({ color: 0x2c5a72, roughness: 0.08,
 const ground = opt.body || world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
 const colByCell = Array.from({ length: N }, () => []), allCols = [];
 const _q = new THREE.Quaternion();
-for (const lv of levels) for (const c of lv.colliders) {
+for (const lv of levels) if (ON(lv)) for (const c of lv.colliders) {
+  if (opt.noNpc && c.npc) continue;                         // CQC: the standalone page's test zombies are not drawn there
   let d;
   if (c.t === 'cyl') d = RAPIER.ColliderDesc.cylinder(c.hh, c.r).setTranslation(...c.c);
   else {
@@ -62,11 +66,26 @@ for (const lv of levels) for (const c of lv.colliders) {
   for (const g of rec.cells) colByCell[g].push(rec);
 }
 
+// The machine-room stair climbs to the 200 Level mezzanine: barred while 200 is not running (a steel bar on posts, solid).
+if (opt.only && opt.only.includes('l100') && !opt.only.includes('l200')) {
+  const M = MSTAIR, x = M.x0 - 0.3, zc = (M.z0 + M.z1) / 2, hz = (M.z1 - M.z0) / 2 + 0.05;
+  const c = { t: 'box', c: [x, 0.6, zc], h: [0.06, 0.6, hz], mat: 'metal', cells: [] };
+  const d = RAPIER.ColliderDesc.cuboid(c.h[0], c.h[1], c.h[2]).setTranslation(...c.c); if (opt.groups != null) d.setCollisionGroups(opt.groups);
+  const col = world.createCollider(d, ground); if (opt.onCollider) opt.onCollider(col, c);
+  const bm = new THREE.MeshStandardMaterial({ color: 0xd2ad1e, roughness: 0.55, metalness: 0.3 }), pm = new THREE.MeshStandardMaterial({ color: 0x2b2d2e, roughness: 0.6, metalness: 0.5 });
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 2 * hz), bm); bar.position.set(x, 0.95, zc); scene.add(bar);
+  for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.0, 10), pm); p.position.set(x, 0.5, zc + s * (hz - 0.03)); scene.add(p); }
+  const sg = document.createElement('canvas'); sg.width = 256; sg.height = 96; const g2 = sg.getContext('2d'); g2.fillStyle = '#c8102e'; g2.fillRect(0, 0, 256, 96); g2.fillStyle = '#fff'; g2.font = 'bold 40px Arial'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText('NO ACCESS', 128, 50);
+  const st = new THREE.CanvasTexture(sg); st.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.16), new THREE.MeshStandardMaterial({ map: st, roughness: 0.6 })); sign.position.set(x - 0.03, 0.8, zc); sign.rotation.y = -Math.PI / 2; scene.add(sign);
+}
+
 // ---------------------------------------------------------------- doors: one instanced mesh for every leaf, kinematic leaf colliders
 const DOORS = [];
 const DCOL = { room: 0x9c8f78, stair: 0x6d7f8f, fire: 0x7d8a6a, blast: 0x7a7e84, lock: 0x8a4038 };
-for (const lv of levels) for (const d of lv.doors) {
+for (const lv of levels) if (ON(lv)) for (const d of lv.doors) {
   d.L = levels.indexOf(lv); d.cur = 0; d.tgt = 0; d.sign = 1; d.idle = 0;
+  if (opt.only && d.kind === 'stair') { d.lock = true; d.lockMsg = 'Locked: this floor only for now'; }   // the other floors are not open yet
   if (!d.lock && (d.kind === 'room' || d.kind === 'stair' || d.kind === 'blast')) { d.cur = d.tgt = 1; }  // ransacked: room doors left open
   d.maxA = d.kind === 'blast' ? Math.PI / 2 : Math.PI * 0.52;
   d.cells = [portals[d.portal]?.a, portals[d.portal]?.b].filter(g => g >= 0);
@@ -112,7 +131,7 @@ const hwMesh = new THREE.InstancedMesh(hwGeo, hwMat, Math.max(1, HW.length)); hw
 // ---------------------------------------------------------------- baked models: CQC's extinguisher (models/extinguisher.bin +
 // its painted atlas), one instanced mesh, an instance shown only while its cell is drawn, lit by the bake (aPL).
 const PROPS = [];
-for (const lv of levels) for (let i = 0; i < (lv.props || []).length; i++) if (lv.props[i].k === 'ext') PROPS.push({ pr: lv.props[i], g: lv.base + lv.props[i].ci, L: lv.baked ? (lv.propLight[i] || [0.6, 0.15]) : [0.6, 0.15], on: false });
+for (const lv of levels) if (ON(lv)) for (let i = 0; i < (lv.props || []).length; i++) if (lv.props[i].k === 'ext') PROPS.push({ pr: lv.props[i], g: lv.base + lv.props[i].ci, L: lv.baked ? (lv.propLight[i] || [0.6, 0.15]) : [0.6, 0.15], on: false });
 let propMesh = null;
 const _pm = new THREE.Matrix4(), _p0 = new THREE.Matrix4().makeScale(0, 0, 0);
 function propVis() {                                   // only the extinguishers seen, packed at the front
@@ -183,7 +202,7 @@ for (const d of DOORS) if (portals[d.portal]) portals[d.portal].door = d;
 // ---------------------------------------------------------------- cell meshes, built and dropped by the streamer (time-sliced)
 const cellMesh = new Array(N).fill(null), cellWater = new Array(N).fill(null), cellAcc = [], cellName = [];
 let KIT = null; const KITC = new THREE.Vector3();
-try { if (opt.props !== false) KIT = await initProps({ base: BASE + 'models/', scene, levels, cellMesh, propHook, leafHook, renderer, shadows: !HEADSET, inArea: g => STREAM.now.has(g) || !!(cellMesh[g] && cellMesh[g].visible) }); } catch (e) { console.warn('kit props', e); }
+try { if (opt.props !== false) KIT = await initProps({ base: BASE + 'models/', scene, levels: levels.filter(ON), cellMesh, propHook, leafHook, renderer, shadows: !HEADSET, inArea: g => STREAM.now.has(g) || !!(cellMesh[g] && cellMesh[g].visible) }); } catch (e) { console.warn('kit props', e); }
 
 // Door models (models/ph), one leaf per instance scaled to its opening, lit by the leaf's bake, near / far by distance,
 // drawn while one of the door's cells is drawn. Stair doors: the steel corridor door ('jaildoor'). Room doors: the user's
@@ -347,7 +366,9 @@ function streamTick(now, budgetMs = 2) {
 }
 function setStreamCell(g) {
   if (g === STREAM.cur || g < 0) return;
-  STREAM.cur = g; const S = loadSetsG(CX, g); STREAM.now = S.now; STREAM.pre = S.pre;
+  STREAM.cur = g; const S = loadSetsG(CX, g);
+  if (opt.only) for (const set of [S.now, S.pre]) for (const k of [...set]) if (!ON(levels[cellLevel[k]])) set.delete(k);   // only the floors that run
+  STREAM.now = S.now; STREAM.pre = S.pre;
   for (const k of S.now) if (!cellMesh[k]) buildCell(k);                                     // must exist now (normally prefetched already)
   STREAM.queue = [...S.pre].filter(k => !cellMesh[k]);
   if (!opt.allColliders) {   // CQC keeps every collider on (dropped guns, rounds and props anywhere in the complex)
@@ -433,7 +454,7 @@ function swingAway(d, pos) {                         // which way to open: away 
 }
 function useDoor(pos, fwd) {
   const d = nearestDoor(pos, fwd, 2.4); if (!d) return;
-  if (d.lock) { say(d.kind === 'blast' ? 'Blast door: sealed (tunnel comes in Phase 6)' : 'Locked'); return; }
+  if (d.lock) { say(d.lockMsg || (d.kind === 'blast' ? 'Blast door: sealed (tunnel comes in Phase 6)' : 'Locked')); return; }
   if (d.tgt < 0.5) { swingAway(d, pos); d.tgt = 1; } else d.tgt = 0;
 }
 function doorsTick(dt, pos) {

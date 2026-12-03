@@ -1020,7 +1020,7 @@ function buildLevel(L) {
       }
       if (key === 'l100' && /Sprinkled storage/.test(nm) && r.w > 20) {   // character lineup (static, T-pose), facing the south door: a look in the headset before rigging
         ['zf1', 'zwoman', 'zgirl'].forEach((k, i) => { const x = r.x + 7.3 + i * 2.2, z = r.y + 3.9;
-          props.push({ k, p: [x, fy, z], n: [0, 1], ci, ly: fy + 1.2, npc: true }); cuboid(x - 0.28, fy, z - 0.18, x + 0.28, fy + 1.75, z + 0.18, [ci], 'concrete');
+          props.push({ k, p: [x, fy, z], n: [0, 1], ci, ly: fy + 1.2, npc: true }); cuboid(x - 0.28, fy, z - 0.18, x + 0.28, fy + 1.75, z + 0.18, [ci], 'concrete'); colliders[colliders.length - 1].npc = true;
           rects.push({ x0: x - 0.9, z0: z - 0.35, x1: x + 0.9, z1: z + 0.35, ci }); });
       }
       // walls: side, inward normal, from-to along it, the wall's line, runs along x
