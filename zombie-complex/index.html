@@ -434,7 +434,7 @@ if (AUD) {
   const gs = []; for (let g = 0; g < N; g++) if (/main machine/i.test(cellName[g] || '') && cellAcc[g] && cellAcc[g].bb) { const b = cellAcc[g].bb; gs.push([(b[0] + b[2]) / 2, levels[cellLevel[g]].y0 + 1.2, (b[1] + b[3]) / 2, g]); }
   AUD.setGenerators(gs);
   for (const d of DOORS) { const q = portals[d.portal] && portals[d.portal].q; d.snd = q ? [(q[0][0] + q[2][0]) / 2, q[0][1] + 1.0, (q[0][2] + q[2][2]) / 2] : null; d.sTg = d.tgt; d.sCur = d.cur; }
-  onDripSound = (x, y, z, water) => AUD.shot(water ? AUD.S.plunk : AUD.S.drip, x, y, z, cellOfP(x, y + 0.5, z), P.cell, water ? 0.5 : 0.4, 0.85 + Math.random() * 0.3);
+  onDripSound = (x, y, z, water) => AUD.shot(water ? AUD.S.plunk : AUD.S.drips && AUD.S.drips.length ? AUD.S.drips[Math.floor(Math.random() * AUD.S.drips.length)] : AUD.S.drip, x, y, z, cellOfP(x, y + 0.5, z), P.cell, water ? 0.5 : 0.4, 0.85 + Math.random() * 0.3);
 }
 const _au = new THREE.Vector3(), _aq = new THREE.Quaternion(), _ap = new THREE.Vector3();
 let audLast = null;

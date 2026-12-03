@@ -65,6 +65,8 @@ export function createAudio({ cellOf, cellBox, cellName, portals, portalsOf, lig
     buzz = voice(true, bz, 0.06); buzz.s.start(); buzz.cell = -1;
     // one-shots
     S.drip = mk(ctx, Math.floor(sr * 0.09), (k) => { const t = k / sr, f = 1700 - 9000 * t; return Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 55) * 0.8; });
+    // recorded drips (SFXMint, CC0; sfx/CREDITS.txt): used instead of the synth once decoded, a random one per drip
+    S.drips = []; for (const f of ['water-drip-75', 'water-drip-50', 'water-drip-61']) fetch('sfx/' + f + '.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(b => ctx.decodeAudioData(b)).then(b => S.drips.push(b)).catch(() => {});
     S.plunk = mk(ctx, Math.floor(sr * 0.16), (k) => { const t = k / sr, f = 900 - 3000 * t; return Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 30) * 0.7 + (Math.random() - 0.5) * Math.exp(-t * 90) * 0.3; });
     let s1 = 0; S.step = mk(ctx, Math.floor(sr * 0.12), (k) => { const t = k / sr; s1 = s1 * 0.8 + (Math.random() - 0.5) * 0.4; return (s1 * 1.6 + Math.sin(2 * Math.PI * 90 * t) * 0.5) * Math.exp(-t * 45); });
     S.tile = mk(ctx, Math.floor(sr * 0.1), (k) => { const t = k / sr; return ((Math.random() - 0.5) * 0.9 + Math.sin(2 * Math.PI * 240 * t) * 0.3) * Math.exp(-t * 60); });
