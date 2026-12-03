@@ -883,6 +883,10 @@ function buildLevel(L) {
         const nn = turn ? (alongX ? [n[1], 0] : [0, -n[0]]) : n, x = alongX ? cu : c + n[0] * off, z = alongX ? c + n[1] * off : cu;
         const nj = [nn[0] * Math.cos(j) + nn[1] * Math.sin(j), -nn[0] * Math.sin(j) + nn[1] * Math.cos(j)];
         props.push({ k, p: [x, y, z], n: nj, ci, ly: y + 0.25, par: stockPar });
+        if (w <= 0.15 && dd <= 0.15) {   // small packs (tins, bottles, jars) are kept in rows front to back, as on a real store shelf
+          const row = Math.floor(off / (dd + 0.012));
+          for (let r2 = 1; r2 <= row; r2++) { if (rnd() > 0.85) break; const o2 = off - r2 * (dd + 0.015 + w * 0.13), xr = alongX ? cu : c + n[0] * o2, zr = alongX ? c + n[1] * o2 : cu; props.push({ k, p: [xr, y, zr], n: nj, ci, ly: y + 0.25, par: stockPar }); }
+        }
         if (k === 'cardboard' && clear - f[2] > f[2] + 0.04 && rnd() < 0.5) props.push({ k, p: [x + (rnd() - 0.5) * 0.04, y + 0.322, z + (rnd() - 0.5) * 0.04], n: nj, ci, ly: y + 0.55, par: stockPar });
         if (k === 'pcrate' && clear - f[2] > f[2] && rnd() < 0.6) props.push({ k, p: [x, y + 0.235, z], n: nj, ci, ly: y + 0.45, par: stockPar });
         u += w + 0.03 + rnd() * 0.08;

@@ -33,7 +33,7 @@ export function settleProps(props, { foot, tops, floorAt, colliders = null, skip
       if (cx < h.r.x0 || cx > h.r.x1 || cz < h.r.z0 || cz > h.r.z1) continue;
       if (h.y <= q.p[1] + 0.065 && h.y > sy) { sy = h.y; sup = h; }
     }
-    const dy = Math.abs(q.p[1] - sy); if (dy <= 0.065 && dy > 0.001) { q.p[1] = sy + 0.0005; snapped++; }
+    const dy = Math.abs(q.p[1] - sy); if (dy <= 0.065 && dy > 0.001) { why.push(['snapped ' + (q.p[1] - sy).toFixed(3) + ' onto ' + (sup ? props[sup.i].k : 'floor') + ' at ' + q.p.map(v => v.toFixed(2)).join(','), q.k]); q.p[1] = sy + 0.0005; snapped++; }
     // 2. on the surface, not hanging off it (floor: no limit)
     if (sup) {
       const s = sup.r, w = r.x1 - r.x0, d = r.z1 - r.z0;
@@ -42,7 +42,7 @@ export function settleProps(props, { foot, tops, floorAt, colliders = null, skip
         if (w > s.x1 - s.x0 + sup.tol || d > s.z1 - s.z0 + sup.tol) { keep[i] = false; why.push(['too big for its shelf', q.k]); continue; }
         const fit = (a0, a1, b0, b1) => a1 - a0 > b1 - b0 ? (b0 + b1 - a0 - a1) / 2 : Math.max(0, b0 - a0) - Math.max(0, a1 - b1);   // centred when wider than the lid
         const dx = fit(r.x0, r.x1, s.x0, s.x1), dz = fit(r.z0, r.z1, s.z0, s.z1);
-        if (Math.abs(dx) + Math.abs(dz) > 1e-4) { q.p[0] += dx; q.p[2] += dz; r = rectOf(q, f); shifted++; }
+        if (Math.abs(dx) + Math.abs(dz) > 1e-4) { why.push(['slid onto ' + props[sup.i].k + ' by ' + dx.toFixed(3) + ',' + dz.toFixed(3), q.k]); q.p[0] += dx; q.p[2] += dz; r = rectOf(q, f); shifted++; }
       }
     }
     let y0 = q.p[1], y1 = q.p[1] + f[2];
@@ -68,7 +68,7 @@ export function settleProps(props, { foot, tops, floorAt, colliders = null, skip
               if (Math.abs(dx) + Math.abs(dz) > 1e-4) { q.p[0] += dx; q.p[2] += dz; r = rectOf(q, f); shifted++; moved = true; } continue;
             }
           }
-        } else if (y0 >= b.y1 - 0.04 && y0 < b.y1) { q.p[1] = b.y1 + 0.0005; y0 = q.p[1]; y1 = y0 + f[2]; snapped++; moved = true; continue; }   // stacked: rest on it
+        } else if (y0 >= b.y1 - 0.04 && y0 < b.y1 && y0 > (b.y0 + b.y1) / 2) { q.p[1] = b.y1 + 0.0005; y0 = q.p[1]; y1 = y0 + f[2]; snapped++; moved = true; continue; }   // stacked: rest on it
         bad = props[j].k; if (globalThis.SETTLE_DBG) console.log(q.k, 'vs', props[j].k, 'y', y0.toFixed(3), y1.toFixed(3), 'b', b.y0.toFixed(3), b.y1.toFixed(3), 'levels', t.map(v => (base + v).toFixed(3)).join(','), 'r', [r.x0, r.x1, r.z0, r.z1].map(v => v.toFixed(2)).join(','), 'b', [b.x0, b.x1, b.z0, b.z1].map(v => v.toFixed(2)).join(','));
       }
       if (!moved) break;
@@ -80,6 +80,7 @@ export function settleProps(props, { foot, tops, floorAt, colliders = null, skip
     const hollow = t.length > 1 || (t.length && t[0] < f[2] - 0.05), ii = hollow ? IN : 0;
     const ins = { x0: r.x0 + ii, x1: r.x1 - ii, z0: r.z0 + ii, z1: r.z1 - ii };
     t.forEach((v, k) => holders.push({ i, r: ins, y: y0 + v, tol: hollow ? 0.002 : 0.05, next: k + 1 < t.length ? y0 + t[k + 1] : Infinity }));
+    if (!t.length) holders.push({ i, r, y: y1, tol: 0.05, next: Infinity });   // anything solid can carry what is stacked on it
   }
   // drop what was left out (and its colliders), remap holder indices
   const map = new Array(N); let n = 0;
