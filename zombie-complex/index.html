@@ -384,7 +384,17 @@ const _pp = new THREE.Vector3(), _pb0 = new THREE.Vector3(), _pb1 = new THREE.Ve
 // colour grade per area, eased: fluorescent green-white upstairs, sodium-warm machinery, cold damp basement, the
 // battery lamps' warm in a blackout (zc-look GRADE, before tone mapping). ?grade=off: none.
 const GRADE_OFF = QS.get("grade") === "off", _gT = new THREE.Vector3(1, 1, 1), _gB = new THREE.Vector3(1.04, 0.97, 0.9);
+// atmosphere (GRAPHICS_PLAN phase 8): faint exponential haze, denser and colder in the flooded basement, warmer in the plant,
+// darker in a blackout; scene fog, so one term per pixel in every standard material. ?fog=off
+const FOG = QS.get('fog') === 'off' ? null : new THREE.FogExp2(0x161412, 0.012), _fogC = new THREE.Color(), _fogT = new THREE.Color(); if (FOG) scene.fog = FOG;
+function fogTick(dt) {
+  if (!FOG) return;
+  const nm = cellName[P.cell] || '', base = FLOORS[P.L] && FLOORS[P.L].key === 'b', bk = LOOK.uBlack.value, k = Math.min(1, dt * 0.8);
+  let d; if (base) { _fogT.setRGB(0.05, 0.06, 0.065); d = 0.032; } else if (/machine|generator|boiler|plant|filter|fuel|pump/i.test(nm)) { _fogT.setRGB(0.085, 0.075, 0.06); d = 0.02; } else { _fogT.setRGB(0.075, 0.072, 0.068); d = 0.011; }
+  _fogT.multiplyScalar(1 - 0.8 * bk); FOG.color.lerp(_fogT, k); FOG.density += (d - FOG.density) * k;
+}
 function gradeTick(dt) {
+  fogTick(dt);
   if (GRADE_OFF) return;
   const nm = cellName[P.cell] || '', bk = LOOK.uBlack.value, base = FLOORS[P.L] && FLOORS[P.L].key === 'b';
   let s, c;

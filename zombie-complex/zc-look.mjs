@@ -33,6 +33,8 @@ async function stripData(url) {
 export async function finishTextures(base = 'textures/') {
   try {
     const [a, n, o] = await Promise.all(['alb', 'nor', 'orm'].map(k => stripData(`${base}finish_${k}.jpg`)));
+    const st = await new THREE.TextureLoader().loadAsync(`${base}streaks.jpg`).catch(() => null);   // photographed water runs (tools/build_streaks.py)
+    if (st) { st.wrapS = st.wrapT = THREE.RepeatWrapping; st.colorSpace = THREE.NoColorSpace; st.anisotropy = 4; LOOK.uStreak.value = st; }
     return { alb: arrayTex(a, true), nor: arrayTex(n, false), orm: arrayTex(o, false), ok: true };
   } catch (e) {
     const fill = (r, g, b) => { const d = new Uint8Array(S * S * NL * 4); for (let i = 0; i < d.length; i += 4) { d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = 255; } return d; };
@@ -64,10 +66,11 @@ export function signAtlas(signs) {
 }
 
 // ---------------------------------------------------------------- shared uniforms (one set for every level material)
+const STREAK0 = (() => { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; return t; })();
 export const LOOK = {
   uTexA: { value: null }, uTexN: { value: null }, uTexO: { value: null }, uScale: { value: SCALE }, uMetal: { value: METAL }, uPoro: { value: PORO },
   uLevel0: { value: 0 }, uFtf: { value: 3.75 }, uDampTop: { value: -1e4 },
-  uBlack: { value: 0 }, uFlick: { value: 1 }, uDetail: { value: 1 }, uLMK: { value: 1 }, uEmax: { value: 6 }, uTime: { value: 0 },
+  uBlack: { value: 0 }, uFlick: { value: 1 }, uDetail: { value: 1 }, uStreak: { value: STREAK0 }, uLMK: { value: 1 }, uEmax: { value: 6 }, uTime: { value: 0 },
   uTorchPos: { value: new THREE.Vector3() }, uTorchDir: { value: new THREE.Vector3(0, 0, -1) }, uTorchCos: { value: Math.cos(0.5) }, uTorchOn: { value: 1 },
   uGrT: { value: new THREE.Vector3(1, 1, 1) }, uGrS: { value: 1 }, uGrC: { value: 1 },   // colour grade of the area you are in (index.html eases it)
   uWaterY: { value: -1e4 }, uRip: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -100, 0)) },
@@ -103,7 +106,7 @@ vLP = aLP; vE = aE; vLay = int(aLay + 0.5); vLM = aLM; vLMR = aLMR; vVL = aVL; v
     sh.fragmentShader = grade(probeFrag(sh.fragmentShader))
       .replace('#include <common>', `#include <common>
 ${GRADE_U}
-uniform highp sampler2DArray uTexA, uTexN, uTexO; uniform sampler2D uLM, uSign, uLD, uRefl; uniform mat4 uReflVP; uniform float uReflOn, uReflY; uniform float uScale[13]; uniform float uMetal[13]; uniform float uPoro[13];
+uniform highp sampler2DArray uTexA, uTexN, uTexO; uniform sampler2D uStreak; uniform sampler2D uLM, uSign, uLD, uRefl; uniform mat4 uReflVP; uniform float uReflOn, uReflY; uniform float uScale[13]; uniform float uMetal[13]; uniform float uPoro[13];
 uniform float uBlack, uFlick, uLMK, uEmax, uTime, uTorchCos, uTorchOn, uWaterY, uLevel0, uFtf, uDampTop, uDetail; uniform vec3 uTorchPos, uTorchDir;
 flat varying int vLay; varying vec2 vLM; flat varying vec4 vLMR; varying vec3 vVL; varying vec3 vWPos; varying vec3 vWNrm; varying vec2 vSU;
 varying vec2 vLP; flat varying vec4 vE;
@@ -179,12 +182,14 @@ if (zN.y > 0.6) {                                                            // 
   zwet = max(zwet, smoothstep(t, t + 0.06, v) * 0.8); zstain = smoothstep(t - 0.05, t, v) * (1.0 - smoothstep(t + 0.01, t + 0.05, v));
 } else {                                                                     // walls: streaks from the ceiling, rising damp
   float al = dot(vWPos.xz, vec2(-zN.z, zN.x));
-  float run = zcN(vec2(al * 2.6, zlh * 0.22)) * 0.7 + zcN(vec2(al * 7.0, zlh * 0.6)) * 0.3;
+  // water runs: a photographed streak pattern (one fetch; channel by 1.7 m stretch of wall), only where the leak source is wet
+  vec3 stx = texture(uStreak, vec2(al * 0.24, (zlh - uFtf) * 0.2)).rgb; float sel = zcN(vec2(al * 0.6, 4.2));
+  float run = sel < 0.33 ? stx.r : (sel < 0.66 ? stx.g : stx.b);
   float src = zcF(vec2(al * 0.35, vWPos.y * 0.05) + 9.1);
-  float streak = smoothstep(0.6, 0.68, run) * smoothstep(zbase ? 0.3 : 0.42, zbase ? 0.45 : 0.58, src) * (0.35 + 0.65 * smoothstep(0.4, 2.4, zlh));
+  float streak = smoothstep(0.05, 0.3, run) * smoothstep(zbase ? 0.3 : 0.42, zbase ? 0.45 : 0.58, src) * (0.35 + 0.65 * smoothstep(0.4, 2.4, zlh));
   float rise = 1.0 - smoothstep(0.06, (zbase ? 1.15 : 0.22) + zcN(vec2(al * 1.3, 2.0)) * (zbase ? 0.6 : 0.3), zlh);
   zwet = max(zwet, max(streak * 0.85, rise * (zbase ? 0.85 : 0.6 * smoothstep(0.35, 0.6, zleak))));
-  zsalt = smoothstep(0.56, 0.6, run) * (1.0 - smoothstep(0.6, 0.64, run)) * smoothstep(0.42, 0.58, src) + rise * (1.0 - rise) * 1.6;
+  zsalt = smoothstep(0.04, 0.12, run) * (1.0 - smoothstep(0.12, 0.3, run)) * smoothstep(0.42, 0.58, src) + rise * (1.0 - rise) * 1.6;   // salt bloom at the run edges
 }
 if (vWPos.y < uWaterY + 0.08 && vWPos.y > uWaterY - 1.2 && abs(zN.y) < 0.5) {   // flooded walls: soaked below, tide mark above
   float zw = vWPos.y - uWaterY;
@@ -281,7 +286,7 @@ if (vWPos.y < uWaterY - 0.03 && uTorchOn > 0.5 && vWNrm.y > 0.7) {
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 reflectedLight.directDiffuse *= mix(1.0, zao, 0.6) * mix(1.0, zorm.r, 0.6); reflectedLight.directSpecular *= zao;`);
   };
-  m.customProgramCacheKey = () => 'zc-level-8' + (GFXOPT.lite ? 'L' : '');
+  m.customProgramCacheKey = () => 'zc-level-9' + (GFXOPT.lite ? 'L' : '');
   return m;
 }
 

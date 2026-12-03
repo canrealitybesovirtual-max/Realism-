@@ -67,3 +67,10 @@ Later (WebGPU only): cluster LOD (three-virtual-geometry), GPU occlusion queries
   static procedural masks (leaks, streaks, rising damp, grime, mottle) into a mask atlas beside the lightmap, which removes
   ~10 noise evaluations per pixel (phase 3b).
 - Phase 4 (multiview): ?mv=on opt-in (vendored three with the CQC patch). Needs a Quest check before default.
+- Phase 6 (decals / surface detail, part 1): wall water runs are photographed (ambientCG Leaking017A / 016A / 012A, CC0,
+  tools/build_streaks.py -> textures/streaks.jpg, 512 px RGB, three patterns): one texture fetch replaces two streak noise
+  evaluations; salt bloom follows the photographed run edges. Still to do: crack / stain / scuff decal atlas on instanced quads.
+- Phase 8 (atmosphere): FogExp2 haze, 0.011 upstairs, 0.02 in plant rooms, 0.032 in the basement (colder), darker in a
+  blackout, eased per area (?fog=off). One term per pixel.
+- Remaining: 3b mask bake, 5 BatchedMesh props, 6 decal atlas, 7 POM, and the on-headset measurement pass (OVR Metrics:
+  GPU / CPU split, which knobs the manager should prefer). Draw calls are already low (15-40), so BatchedMesh is behind 3b.

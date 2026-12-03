@@ -1,4 +1,5 @@
 Finish textures (finish_alb / finish_nor / finish_orm.jpg), built by tools/build_finishes.py from CC0 photo scans:
 - Poly Haven (polyhaven.com, CC0): painted_plaster_wall, concrete_wall_008, concrete_floor_worn_001, concrete_slab_wall
 - ambientCG (ambientcg.com, CC0): Metal009 (galvanised steel), PaintedMetal002 (painted steel), via cqc/textures/scan
+- ambientCG (CC0): Leaking017A, Leaking016A, Leaking012A, wall water runs packed into streaks.jpg (tools/build_streaks.py)
 Vinyl tile, rubber and lamp layers are generated in the script.
