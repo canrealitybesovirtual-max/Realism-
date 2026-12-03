@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.77</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.78</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.77</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.78</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8786,7 +8786,7 @@ function cpxLoad() {
   })().catch((e) => { console.error('zombie complex', e); cpxProg('fail'); CPX.loading = null; CPX.on = false; toast('The Zombie Complex could not load: ' + (e && e.message || e), 5000); return null; });
   return CPX.loading;
 }
-if (/[?&]dev\b/.test(QS)) window.__cqcCpx = () => ({ CPX, cpxEnter, cpxUse, cpxLoad, cpxDoorUse, cpxZombiesTick, cpxZDirector, cpxZRag, ZRG, ZSND, ZBR, cpxZBreathTick, cpxZSound, cpxLos });
+if (/[?&]dev\b/.test(QS)) window.__cqcCpx = () => ({ CPX, cpxEnter, cpxUse, cpxLoad, cpxDoorUse, cpxZombiesTick, cpxZDirector, cpxZRag, ZRG, ZSND, ZBR, CXA, cxaTick, cpxZBreathTick, cpxZSound, cpxLos });
 // The loading panel: what it is doing, a clock, and the usual wait; then "ready" until you walk in. The headset gets the
 // same line as a note every few seconds. Step times go to the console (?dev) to see where the minute goes.
 const CPXL = { el: null, t0: 0, step: '', stepT: 0, iv: 0, noteT: 0, log: [] };
@@ -8892,6 +8892,7 @@ function cpxTick(dt) {
   const b = CPX.bb, h = CPX.h, inside = h.x > b[0] && h.x < b[3] && h.z > b[2] && h.z < b[5] && h.y > b[1] && h.y < b[4];
   if (inside !== CPX.inside) { CPX.inside = inside; CPX.group.visible = inside; if (!inside) { CPX.walk.length = 0; rebuildWalk(); } }
   cpxEnvSet(inside);
+  cxaTick(dt);                                                        // complex ambience (fades out when you leave)
   if (!inside) return;
   const W = CPX.W, now = performance.now() / 1000;
   const g = W.cellOfP(h.x, level.floor + 0.5, h.z); if (g >= 0) { CPX.cell = g; W.setStreamCell(g); }
@@ -9094,7 +9095,7 @@ function cpxZombiesTick(dt) {
   CPX.zInfo.vx = V.vx; CPX.zInfo.vz = V.vz; CPX.zInfo.sprint = CONFIG.player.fast;
   if (CPX.inside && Math.hypot(V.vx, V.vz) > 2.1 && (V.stepT -= dt) <= 0) { V.stepT = 0.5; Z.hear(CPX.zp, 7); }   // running footsteps carry a few metres
   Z.update(dt, CPX.zp, CPX.zh, CPX.zInfo);
-  cpxZRagTick(dt); cpxZDirector(dt); cpxZBreathTick(dt);
+  cpxZRagTick(dt); cpxZDirector(dt); cpxZBreathTick(dt); cpxZIdleBreath(dt);
   for (const z of Z.list) {
     if (z.st === 'dead' || z.removed) { if (z.hb) cpxZHitFree(z); continue; }
     if (!z.hb) continue;
@@ -9185,6 +9186,10 @@ async function cpxZRec() {                                           // recorded
   const ld = (l) => Promise.all(l.map(get)).then((b) => b.filter(Boolean));
   const [sc, sh, br, up] = await Promise.all([ld(N('zscream', 7)), ld(N('zshriek', 5)), ld(['zbreath1', 'zbreath3', 'zbreath4']), ld(['zbreath2', 'breaths'])]);   // up: male takes, pitched up
   ZSND.brUp = up.length; br.push(...up);
+  const [ex, pant, room] = await Promise.all([ld(['zexhale1', 'zexhale2']), ld(['zbreath5']), ld(['ambRoom'])]);
+  if (ex.length) ZSND.rec.breath = ex;
+  if (pant.length) ZSND.pant = pant[0];
+  if (room.length) CXA.buf = room[0];
   if (sc.length) ZSND.rec.scream = sc;
   if (sh.length) ZSND.rec.attack = sh;
   if (br.length) { ZSND.brs = br; ZSND.br = br[0]; }
@@ -9207,8 +9212,8 @@ function cpxZSound(kind, pos, sp) {
   if (kind === 'step') return cpxZStep(pos, sp);
   const rec = ZSND.rec[kind], list = rec || ZSND.b[kind]; if (!list || !list.length) return;
   let i = (Math.random() * list.length) | 0; if (list.length > 1 && i === ZSND.last[kind]) i = (i + 1) % list.length; ZSND.last[kind] = i;
-  const buf = list[i], gain = rec ? (kind === 'scream' ? 1.35 : 1.15) : { groan: 0.55, die: 1.1, scream: 1.5, attack: 1.15, hit: 0.85, breath: 0.6 }[kind] || 1;
-  const rate = rec ? (kind === 'scream' ? 0.9 + Math.random() * 0.2 : 1.02 + Math.random() * 0.2) : 0.95 + Math.random() * 0.1;   // the one recorded scream: every zombie a little different
+  const buf = list[i], gain = rec ? (kind === 'scream' ? 1.35 : kind === 'breath' ? 1.2 : 1.15) : { groan: 0.55, die: 1.1, scream: 1.5, attack: 1.15, hit: 0.85, breath: 0.6 }[kind] || 1;
+  const rate = rec ? (kind === 'scream' ? 0.9 + Math.random() * 0.2 : kind === 'breath' ? 0.9 + Math.random() * 0.2 : 1.02 + Math.random() * 0.2) : 0.95 + Math.random() * 0.1;   // the one recorded scream: every zombie a little different
   soundAt(CPX.zq.copy(pos).setY(pos.y + 1.55), () => {
     const c = audio.ctx, src = c.createBufferSource(), g = c.createGain();
     src.buffer = buf; src.playbackRate.value = rate; g.gain.value = gain;
@@ -9216,6 +9221,16 @@ function cpxZSound(kind, pos, sp) {
     const vs = c.createGain(); vs.gain.value = 0.35; g.connect(vs); vs.connect(audio.verbDest || audio.verb);
     src.start(c.currentTime + (audio.delay || 0));
   });
+}
+// Zombies not hunting you exhale now and then (the uploaded monster exhale, freesound 369505) when you are within 14 m.
+function cpxZIdleBreath(dt) {
+  if (!CPX.inside || !CPX.Z || !ZSND.rec.breath) return;
+  for (const z of CPX.Z.list) {
+    if (z.removed || z.st === 'dead' || z.st === 'chase' || z.st === 'attack') continue;
+    if ((z.exT = (z.exT == null ? 2 + Math.random() * 8 : z.exT) - dt) > 0) continue;
+    z.exT = 6 + Math.random() * 9;
+    if (z.root.position.distanceTo(CPX.zh) < 14) cpxZSound('breath', z.root.position);
+  }
 }
 // Loud ragged panting from every chasing zombie (ZBR, ?zbreath=off): the recorded heavy breaths looped and pitched up per
 // zombie (faster when running), on its own HRTF panner at its head, muffled behind walls; the 3 nearest within 22 m.
@@ -9237,7 +9252,8 @@ function cpxZBreathTick(dt) {
     if (!v) {
       const src = c.createBufferSource(), lp = c.createBiquadFilter(), g = c.createGain(), pan = c.createPanner(), vs = c.createGain();
       pan.panningModel = SPAT.ok ? 'HRTF' : 'equalpower'; pan.distanceModel = 'inverse'; pan.refDistance = 1.4; pan.rolloffFactor = 1.05;
-      const brs = ZSND.brs || [ZSND.br]; if (z.brI == null) { z.brI = (Math.random() * brs.length) | 0; z.brR = z.brI >= brs.length - (ZSND.brUp || 0) ? 1.12 + Math.random() * 0.2 : 0.94 + Math.random() * 0.16; }
+      if (z.brP == null) z.brP = !!ZSND.pant && Math.random() < 0.55;          // the uploaded creature pant (freesound 379503) for half of them
+      const brs = z.brP ? [ZSND.pant] : ZSND.brs || [ZSND.br]; if (z.brI == null) { z.brI = (Math.random() * brs.length) | 0; z.brR = z.brP ? 0.92 + Math.random() * 0.18 : z.brI >= brs.length - (ZSND.brUp || 0) ? 1.12 + Math.random() * 0.2 : 0.94 + Math.random() * 0.16; }
       const bb = brs[z.brI % brs.length]; src.buffer = bb; src.loop = true;
       lp.type = 'lowpass'; lp.frequency.value = 16000; g.gain.value = 0; vs.gain.value = 0.25;
       src.connect(lp); lp.connect(g); g.connect(pan); pan.connect(audio.out); g.connect(vs); vs.connect(audio.verb);
@@ -9257,6 +9273,80 @@ function cpxZBreathTick(dt) {
     if (!v.end) { v.end = t + 0.9; v.g.gain.setTargetAtTime(0, t, 0.2); }
     else if (t > v.end) { try { v.src.stop(); } catch (e) { /* stopped */ } v.pan.disconnect(); ZBR.v.splice(i, 1); }
   }
+}
+// COMPLEX AMBIENCE (CXA, ?cxamb=off): the uploaded room noise (freesound 457436) as a bed shaped by the room you are in
+// (small rooms darker, corridors airier, the plant rooms' machinery rumble, quieter in a blackout), two directional
+// loops placed in the room (an air vent hiss at a ceiling corner, a low hum on the far wall: HRTF panners, so you can
+// tell where they are) crossfaded when you change room, and now and then a sound somewhere out in the complex 10-28 m
+// away in a random direction (a zombie's exhale, a far scream, a pipe knock, metal settling, a drip), muffled through walls.
+const CXA = { on: !/[?&]cxamb=off\b/.test(QS), buf: null, bed: null, em: [], cell: -1, nextT: 6 };
+function cxaLoop(c, rate, off) { const s = c.createBufferSource(); s.buffer = CXA.buf; s.loop = true; s.playbackRate.value = rate; s.start(c.currentTime, off % CXA.buf.duration); return s; }
+function cxaEmitter(c, kind, x, y, z) {
+  const src = cxaLoop(c, kind === 'hum' ? 0.45 : 1.0, Math.random() * 60), f = c.createBiquadFilter(), g = c.createGain(), pan = c.createPanner();
+  if (kind === 'hum') { f.type = 'lowpass'; f.frequency.value = 240; } else { f.type = 'bandpass'; f.frequency.value = 2200; f.Q.value = 0.6; }
+  pan.panningModel = SPAT.ok ? 'HRTF' : 'equalpower'; pan.distanceModel = 'inverse'; pan.refDistance = 1.5; pan.rolloffFactor = 1;
+  setPannerPos(pan, x, y, z); g.gain.value = 0;
+  src.connect(f); f.connect(g); g.connect(pan); pan.connect(audio.out);
+  return { src, g, pan, kind };
+}
+function cxaTick(dt) {
+  const c = audio.ctx; if (!CXA.on || !c || c.state !== 'running' || !CXA.buf || !CPX.W) return;
+  const t = c.currentTime, inside = CPX.inside, W = CPX.W, black = CPX.mod && CPX.mod.LOOK.uBlack.value > 0.5;
+  if (!CXA.bed) {                                                     // the bed: everywhere in the complex, not positional
+    const src = cxaLoop(c, 1, 0), lp = c.createBiquadFilter(), g = c.createGain(), vs = c.createGain();
+    lp.type = 'lowpass'; lp.frequency.value = 4000; g.gain.value = 0; vs.gain.value = 0.2;
+    src.connect(lp); lp.connect(g); g.connect(audio.out); g.connect(vs); vs.connect(audio.verb);
+    CXA.bed = { src, lp, g };
+  }
+  const cell = inside ? CPX.cell : -1, cb = cell >= 0 && W.CELLBOX[cell], acc = cell >= 0 && W.cellAcc[cell];
+  const r = acc && (Array.isArray(acc.r) ? acc.r[0] : acc.r), ty = (r && r.t) || 'corr';
+  const b = cb && cb.bb, w = b ? b[2] - b[0] : 4, d = b ? b[3] - b[1] : 4, big = Math.max(w, d), area = w * d;
+  // bed level and colour
+  const bedK = !inside ? 0 : (ty === 'plant' ? 1.25 : big > 9 ? 1.05 : area < 15 ? 0.7 : 0.9) * (black ? 0.55 : 1);
+  CXA.bed.g.gain.setTargetAtTime(bedK * 1.4, t, 0.8);
+  CXA.bed.lp.frequency.setTargetAtTime(area < 15 ? 1800 : ty === 'plant' ? 2600 : big > 9 ? 6000 : 3600, t, 0.5);
+  if (cell !== CXA.cell) {                                            // a new room: its emitters fade in, the old ones out
+    CXA.cell = cell;
+    for (const e of CXA.em) { e.g.gain.setTargetAtTime(0, t, 0.5); e.end = t + 2.5; }
+    if (b) {
+      const top = cb.y0 + (CPX.mod.DIM.ftf - CPX.mod.DIM.slab) - 0.15, h = CPX.h;
+      const cx = h.x < (b[0] + b[2]) / 2 ? b[2] - 0.4 : b[0] + 0.4, cz = h.z < (b[1] + b[3]) / 2 ? b[3] - 0.4 : b[1] + 0.4;   // the vent: the ceiling corner away from you
+      const v = cxaEmitter(c, 'vent', cx, top, cz); v.k = (ty === 'wc' || area < 12 ? 0.9 : 0.6); CXA.em.push(v);
+      const fx = w > d ? (h.x < (b[0] + b[2]) / 2 ? b[2] - 0.3 : b[0] + 0.3) : (b[0] + b[2]) / 2, fz = w > d ? (b[1] + b[3]) / 2 : (h.z < (b[1] + b[3]) / 2 ? b[3] - 0.3 : b[1] + 0.3);
+      const m = cxaEmitter(c, 'hum', fx, cb.y0 + 1.0, fz); m.k = ty === 'plant' ? 3.2 : ty === 'store' || ty === 'arm' ? 1.3 : 0.8; CXA.em.push(m);
+    }
+  }
+  for (let i = CXA.em.length - 1; i >= 0; i--) {
+    const e = CXA.em[i];
+    if (e.end) { if (t > e.end) { try { e.src.stop(); } catch (x) { /* stopped */ } e.pan.disconnect(); CXA.em.splice(i, 1); } continue; }
+    e.g.gain.setTargetAtTime(e.k * (black && e.kind === 'hum' ? 0.1 : 1) * (inside ? 1 : 0), t, 0.7);
+  }
+  // distant sounds out in the complex, from a direction
+  if (!inside || (CXA.nextT -= dt) > 0) return;
+  CXA.nextT = 7 + Math.random() * 13;
+  const a = Math.random() * Math.PI * 2, dist = 10 + Math.random() * 18, h = CPX.h;
+  CPX.zq.set(h.x + Math.cos(a) * dist, level.floor + 0.5 + Math.random() * 1.8, h.z + Math.sin(a) * dist);
+  const roll = Math.random();
+  if (roll < 0.3 && ZSND.rec.breath) return cxaOne(ZSND.rec.breath, 0.55, 0.8 + Math.random() * 0.25, 1400);
+  if (roll < 0.42 && ZSND.rec.scream) return cxaOne(ZSND.rec.scream, 0.3, 0.85 + Math.random() * 0.2, 900);
+  if (roll < 0.55 && ZSND.pant) return cxaOne([ZSND.pant], 0.5, 0.9, 1500, 2.5 + Math.random() * 2);
+  soundAt(CPX.zq, () => {
+    const tt = audio.ctx.currentTime, j = 0.8 + Math.random() * 0.4;
+    if (roll < 0.72) { for (let k = 0, n = 2 + (Math.random() * 3 | 0); k < n; k++) nBurst(tt + k * (0.14 + Math.random() * 0.1), 0.18, 'bandpass', 180 * j, 3, 0.5, 0.15, 0.6); }   // a pipe knocking
+    else if (roll < 0.88) { nBurst(tt, 0.9, 'bandpass', 900 * j, 6, 0.22, 0.8, 0.5); nBurst(tt + 0.05, 0.4, 'lowpass', 260 * j, 1, 0.3, 0.3, 0.5); }   // metal settling, a long creak
+    else { for (let k = 0; k < 3; k++) nBurst(tt + k * (0.7 + Math.random() * 0.6), 0.05, 'bandpass', 2400 * j, 4, 0.25, 0.04, 0.4); }                   // drips
+  });
+}
+function cxaOne(list, gain, rate, lpf, dur) {
+  const buf = list[(Math.random() * list.length) | 0];
+  soundAt(CPX.zq, () => {
+    const c = audio.ctx, src = c.createBufferSource(), lp = c.createBiquadFilter(), g = c.createGain(), vs = c.createGain();
+    src.buffer = buf; src.playbackRate.value = rate; lp.type = 'lowpass'; lp.frequency.value = lpf; g.gain.value = gain; vs.gain.value = 0.6;
+    src.connect(lp); lp.connect(g); g.connect(audio.dest || audio.out); g.connect(vs); vs.connect(audio.verbDest || audio.verb);
+    const t0 = c.currentTime + (audio.delay || 0);
+    if (dur) { const off = Math.random() * Math.max(0, buf.duration - dur); src.start(t0, off, dur); g.gain.setValueAtTime(gain, t0 + dur - 0.4); g.gain.linearRampToValueAtTime(0, t0 + dur); }
+    else src.start(t0);
+  });
 }
 function cpxZStep(pos, sp) {
   const run = sp > 1.6, crawl = sp < 0, k = crawl ? 0.5 : clamp(0.35 + sp * 0.3, 0.35, 1.1);
