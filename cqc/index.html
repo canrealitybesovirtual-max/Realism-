@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.76</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.77</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.76</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.77</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -9142,7 +9142,7 @@ function cpxLos(a, b) {
 // starved, raw edge (period doubling, a growl under it, breath through the teeth), shrieks for attacks, hungry
 // groans, wet hisses, death gurgles; played at their real pitch. Footsteps: a bare-foot slap and drag on concrete, a
 // heavier slam running, a knee-and-hand thud crawling.
-const ZSND = { b: {}, rec: {}, last: {}, br: null };
+const ZSND = { b: {}, rec: {}, last: {}, br: null, brs: null };
 function zsSrc(sr, P) {
   const n = Math.floor(sr * P.dur), out = new Float32Array(n);
   let ph = 0, ph2 = 0, ph3 = 0, jit = 0, jv = 0, am = 0;
@@ -9179,12 +9179,15 @@ async function zsBake(P) {
   return r;
 }
 const ZS_AH = [[880, 5, 1], [1400, 6, 0.7], [2900, 7, 0.45], [3800, 8, 0.25]], ZS_UH = [[560, 4, 1], [980, 5, 0.6], [2500, 6, 0.25]], ZS_EE = [[480, 5, 0.8], [2300, 7, 0.9], [3200, 8, 0.4]];
-async function cpxZRec() {                                           // the user's recorded scream (freesound 333832) + panting for the chase
+async function cpxZRec() {                                           // recorded screams (the user's freesound 333832 + CC0 matches) + panting for the chase
   const get = (n) => sndFetch('./sounds/' + n + '.mp3').then((r) => r.ok ? r.arrayBuffer() : null).then((b) => b && audio.ctx.decodeAudioData(b)).catch(() => null);
-  const [sc, s1, s2, br] = await Promise.all(['zscream1', 'zshriek1', 'zshriek2', 'breaths'].map(get));
-  if (sc) ZSND.rec.scream = [sc];
-  if (s1 || s2) ZSND.rec.attack = [s1, s2].filter(Boolean);
-  if (br) ZSND.br = br;
+  const N = (p, n) => Array.from({ length: n }, (_, i) => p + (i + 1));
+  const ld = (l) => Promise.all(l.map(get)).then((b) => b.filter(Boolean));
+  const [sc, sh, br, up] = await Promise.all([ld(N('zscream', 7)), ld(N('zshriek', 5)), ld(['zbreath1', 'zbreath3', 'zbreath4']), ld(['zbreath2', 'breaths'])]);   // up: male takes, pitched up
+  ZSND.brUp = up.length; br.push(...up);
+  if (sc.length) ZSND.rec.scream = sc;
+  if (sh.length) ZSND.rec.attack = sh;
+  if (br.length) { ZSND.brs = br; ZSND.br = br[0]; }
 }
 async function cpxZSndBake() {
   if (audio.ctx && !/[?&]zrec=off\b/.test(QS)) cpxZRec();
@@ -9234,10 +9237,11 @@ function cpxZBreathTick(dt) {
     if (!v) {
       const src = c.createBufferSource(), lp = c.createBiquadFilter(), g = c.createGain(), pan = c.createPanner(), vs = c.createGain();
       pan.panningModel = SPAT.ok ? 'HRTF' : 'equalpower'; pan.distanceModel = 'inverse'; pan.refDistance = 1.4; pan.rolloffFactor = 1.05;
-      src.buffer = ZSND.br; src.loop = true; z.brR = z.brR || 1.12 + Math.random() * 0.2;
+      const brs = ZSND.brs || [ZSND.br]; if (z.brI == null) { z.brI = (Math.random() * brs.length) | 0; z.brR = z.brI >= brs.length - (ZSND.brUp || 0) ? 1.12 + Math.random() * 0.2 : 0.94 + Math.random() * 0.16; }
+      const bb = brs[z.brI % brs.length]; src.buffer = bb; src.loop = true;
       lp.type = 'lowpass'; lp.frequency.value = 16000; g.gain.value = 0; vs.gain.value = 0.25;
       src.connect(lp); lp.connect(g); g.connect(pan); pan.connect(audio.out); g.connect(vs); vs.connect(audio.verb);
-      src.start(t, Math.random() * (ZSND.br.duration - 1));
+      src.start(t, Math.random() * Math.max(0, bb.duration - 1));
       v = { z, src, lp, g, pan }; ZBR.v.push(v);
     }
     v.keep = true;
