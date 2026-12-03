@@ -23,3 +23,4 @@ Characters (static, Sketchfab):
 - "Low-Poly Metal Shelf" by Ronstu (https://sketchfab.com/Ronstu), CC-BY-4.0: shelving (mshelf)
 - "Food Collection - Game Ready" by Melon Polygons (https://sketchfab.com/Melonpolygons), CC-BY-4.0: cans, cereal, coffee, pasta, salt, porridge, matches, pills, cleaning bottles (fcan*, fcereal, ...)
 - "Sci-Fi Machinery: Pipes Modular Asset Pack" by emijar (https://sketchfab.com/emijar), CC-BY-4.0: machinery pipe runs (pipe*)
+- "Mop" by ZachWilkins1997 (https://sketchfab.com/3d-models/mop-420bddb8730c4e3aa7653e5f7c5a5a7c), CC-BY-4.0: mop (mop)
