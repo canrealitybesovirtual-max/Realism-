@@ -21,7 +21,7 @@ Generated table from tools/room_audit.mjs; per-room reports below it.
 | 213 | 157B Food store | Ration store (canned) | 3.2 x 6.9 | 1 | 2 | fluo, rack 3, fcoffee 58, fporridge 78, fcan3 54, fcan4 122, fmatch 94, fcan2 64, cardboard, mshelf 2, fcan5 99, gallon 2, bcrate 2, pcrate, vent | 100 % | - | TESTING |
 | 214 | 167A | Paint, oil and lubricant store | 3.3 x 6.9 | 1 | 2 | fluo, rack 4, oiltin 18, gallon 9, rustcan 29, oilcan 8, cleantin 40, lube 58, drum, mjerry 2, drumR, gasmask, vent | 100 % | - | TESTING |
 | 215 | 167B | Tool crib | 3.5 x 6.9 | 1 | 2 | fluo, chest 2, toolcart 2, rack 2, oilcan 3, hacksaw 2, tape 2, toolbox 6, pipelamp 3, wrench 3, meter 3, desk, vice, cleantin, screwdrivers, awrench, stool, clock, panel, sink, vent | 100 % | - | AUDITED |
-| 216 | 166E | Electrical riser closet | 1.3 x 2.1 | 1 | 1 | fluo | 0 % | panel, jbox | AUDITED |
+| 216 | 166E | Electrical riser closet | 1.3 x 2.1 | 1 | 1 | fluo, panel, jbox | 100 % | - | AUDITED |
 | 217 | 106A | Radio and battery spares | 6.8 x 3.2 | 1 | 2 | fluo, rack 2, searchlight 12, meter 3, circuit 3, torch 17, cardboard 5, binoculars 2, radio 2, desk, clipboard, bunsen, chair, chest 2, clock, vent | 100 % | - | AUDITED |
 | 218 | 105A | Spare furniture store | 6.8 x 4.9 | 1 | 2 | fluo, desk 2, torch 2, chair 2, cabinet, filing 2, bed, medbox, clipboard, cigs, pipelamp, vent | 100 % | - | AUDITED |
 | 219 | Saferoom 116A | Saferoom | 7.8 x 4.6 | 2 | 3 | fluo 2, locker 2, bunk, tees 2, boots, cabinet, rack 2, searchlight 4, torch 22, cardboard 7, gallon, pot, mthermos 8, binoculars 2, medbox 2, cigs 36, clock, gasmask, sink, vent | 75 % | gallon x2 | AUDITED |

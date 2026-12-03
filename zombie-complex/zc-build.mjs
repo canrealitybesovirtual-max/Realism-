@@ -954,7 +954,15 @@ function buildLevel(L) {
       let prof = profOf(r, nm); if (prof && SP && SP.P && SP.P.base) prof = SP.P.base; if (!prof) return;
       seed = (L * 7919 + ri * 104729 + 12345) >>> 0; rnd(); rnd();
       const dl = doorsOf(r), wf = DIM.wallT / 2 + 0.02, x0 = r.x + wf, z0 = r.y + wf, x1 = r.x + r.w - wf, z1 = r.y + r.h - wf;
-      if (x1 - x0 < 1.4 || z1 - z0 < 1.4) return;
+      if (x1 - x0 < 1.4 || z1 - z0 < 1.4) {             // a closet: only its wall equipment, on the walls without the door, middle of each
+        if (!(SP && SP.P && SP.P.wall)) return;
+        const ci2 = cellAt(r.x + r.w / 2, r.y + r.h / 2); if (ci2 < 0) return;
+        const fy2 = floorOf(ri, r.x + r.w / 2, r.y + r.h / 2), ws = [['n', [0, 1], x0, x1, r.y + DIM.wallT / 2, true], ['s', [0, -1], x0, x1, r.y + r.h - DIM.wallT / 2, true], ['w', [1, 0], z0, z1, r.x + DIM.wallT / 2, false], ['e', [-1, 0], z0, z1, r.x + r.w - DIM.wallT / 2, false]]
+          .filter(w => !dl.some(d => d.s === w[0])).sort((p2, q2) => (q2[3] - q2[2]) - (p2[3] - p2[2]));
+        SP.P.wall.forEach(([k, y], i) => { const w = ws[i % ws.length]; if (!w) return; const [, n, a, b, c, ax] = w, cu = (a + b) / 2 + (ws.length < SP.P.wall.length && i >= ws.length ? 0.35 : 0) * (i % 2 ? 1 : -1);
+          props.push({ k, p: ax ? [cu, fy2 + y, c + n[1] * 0.004] : [c + n[0] * 0.004, fy2 + y, cu], n, ci: ci2, wall: true, ly: fy2 + y + 0.2 }); });
+        return;
+      }
       const ci = cellAt(r.x + r.w / 2, r.y + r.h / 2); if (ci < 0) return;
       const fy = floorOf(ri, r.x + r.w / 2, r.y + r.h / 2), H = heightOf(ri);
       const nearDoor = (x, z, rad) => dl.some(d => Math.hypot(d.x - x, d.y - z) < rad + 1.0) || cols.some(([gx, gy]) => Math.hypot(gx - x, gy - z) < rad + 0.7);
