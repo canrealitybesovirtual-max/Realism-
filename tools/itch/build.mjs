@@ -195,7 +195,7 @@ for (const f of walk(SRC)) {
   if (r === 'index.html') {
     let src = fs.readFileSync(f, 'utf8'); bytesIn += src.length;
     if (!src.includes("import('../zombie-complex/zc-world.mjs')")) throw new Error('index.html: the Zombie Complex import moved');
-    src = src.replace("import('../zombie-complex/zc-world.mjs')", "import('./zombie-complex/zc-world.mjs')");   // the complex ships beside the game here
+    src = src.split("import('../zombie-complex/").join("import('./zombie-complex/");   // the complex ships beside the game here (every module of it)
     const o = await buildHtml(src); bytesOut += o.length;
     fs.writeFileSync(dst, o);
   } else if (r === 'index-xbox.html') {

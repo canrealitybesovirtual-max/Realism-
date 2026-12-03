@@ -70,9 +70,9 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
   }
   // the next point to walk to from (x, z): a few cells down the gradient
   const _t = { x: 0, z: 0 };
-  function flowStep(x, z) {
+  function flowStep(x, z, steps = 3) {
     let c = cellOf(x, z); if (c < 0 || flow[c] >= 1e9) { c = nearFree(x, z, 4); if (c < 0) return null; }
-    for (let s = 0; s < 3; s++) {
+    for (let s = 0; s < steps; s++) {
       const i = c % NX, k = (c - i) / NX; let best = c, bd = flow[c];
       for (let dk = -1; dk <= 1; dk++) for (let di = -1; di <= 1; di++) { const a = i + di, b = k + dk; if (a < 0 || b < 0 || a >= NX || b >= NZ) continue; const o = b * NX + a; if (flow[o] < bd) { bd = flow[o]; best = o; } }
       if (best === c) break; c = best;
@@ -89,7 +89,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
     const mixer = new THREE.AnimationMixer(root);
     const z0 = { k, t, root, mixer, act: null, clip: '', hp: ZCFG.hp, st: 'idle', stT: 0, yaw, speed: 0, vx: 0, vz: 0,
       head: bone('Head'), hips: bone('Hips'), runner: Math.random() < ZCFG.runShare, walkV: ZCFG.walk[0] + Math.random() * (ZCFG.walk[1] - ZCFG.walk[0]),
-      atkT: 0, atkHit: false, losT: Math.random() * 0.3, sees: false, groanT: 3 + Math.random() * 8, deadT: 0, cell: cellOf(x, z), id: list.length, drawn: true };
+      atkT: 0, atkHit: false, stuckT: 0, noGo: 0, losT: Math.random() * 0.3, sees: false, groanT: 3 + Math.random() * 8, deadT: 0, cell: cellOf(x, z), id: list.length, drawn: true };
     play(z0, 'idle', true);
     list.push(z0);
     return z0;
@@ -146,7 +146,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
         else {
           want = z.runner ? ZCFG.run : z.walkV;
           if (z.sees && dist < ZCFG.close) { tx = player.x; tz = player.z; }
-          else { const s = flowStep(p.x, p.z); if (s) { tx = s.x; tz = s.z; } else want = 0; }
+          else { const s = flowStep(p.x, p.z, z.stuckT > 0 ? 1 : 3); if (s) { tx = s.x; tz = s.z; } else want = 0; }   // caught on a corner: one cell at a time
         }
       }
       // move: toward (tx, tz), apart from the others, never into a blocked cell (slide along x or z)
@@ -155,11 +155,14 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
       for (const o of list) { if (o === z || o.st === 'dead') continue; const ox = p.x - o.root.position.x, oz = p.z - o.root.position.z, d2 = ox * ox + oz * oz; if (d2 > 1e-6 && d2 < ZCFG.sepR * ZCFG.sepR) { const d = Math.sqrt(d2), k = (ZCFG.sepR - d) / ZCFG.sepR; mx += ox / d * k * 1.5; mz += oz / d * k * 1.5; } }
       z.speed += (want - z.speed) * Math.min(1, dt * 4);
       if (want > 0) z.yaw = turnTo(z.yaw, Math.atan2(mx, mz), dt * ZCFG.turn);
-      const sp = z.speed * dt, nx = p.x + mx * sp, nz = p.z + mz * sp;
+      const sp = z.speed * dt, nx = p.x + mx * sp, nz = p.z + mz * sp, ox = p.x, oz = p.z;
       if (sp > 0) {
         if (freeAt(nx, nz)) { p.x = nx; p.z = nz; } else if (freeAt(nx, p.z)) p.x = nx; else if (freeAt(p.x, nz)) p.z = nz;
         if (z.speed > 0.2) { _v.set(Math.sin(z.yaw), 0, Math.cos(z.yaw)); host.door(p, _v); }
       }
+      // no headway while trying to walk: steer cell by cell for a while
+      if (want > 0 && Math.hypot(p.x - ox, p.z - oz) < sp * 0.3) { if ((z.noGo = (z.noGo || 0) + dt) > 0.6) { z.stuckT = 2.5; z.noGo = 0; } } else z.noGo = 0;
+      if (z.stuckT > 0) z.stuckT -= dt;
       p.y = G.y; z.root.rotation.y = z.yaw;
       // clips by what he does
       if (z.st === 'chase' || z.st === 'idle') {
@@ -186,5 +189,8 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
   }
   const dbg = (px, pz) => { let free = 0, reach = 0; for (let c = 0; c < NC; c++) { if (G.free[c]) free++; if (flow[c] < 1e9) reach++; }
     return { nx: NX, nz: NZ, free, reach, flowAt, pc: cellOf(px, pz), pfree: G.free[cellOf(px, pz)], zs: list.map(z => { const c = cellOf(z.root.position.x, z.root.position.z); return [c, G.free[c], Math.round(flow[c]), +z.speed.toFixed(2)]; }) }; };
-  return { list, spawn, hit, hear, update, spots, kinds: tk, remove, dbg, alive: () => list.filter(z => z.st !== 'dead').length };
+  const probe = i => { const z = list[i], p = z.root.position, c = cellOf(p.x, p.z), ii = c % NX, kk = (c - ii) / NX, nb = [];
+    for (let dk = -1; dk <= 1; dk++) for (let di = -1; di <= 1; di++) { const o = (kk + dk) * NX + ii + di; nb.push(G.free[o] ? Math.round(flow[o] * 10) / 10 : '#'); }
+    const s = flowStep(p.x, p.z, 1); return { st: z.st, speed: z.speed, runner: z.runner, walkV: z.walkV, stuckT: z.stuckT, f: Math.round(flow[c] * 10) / 10, nb, step: s && [s.x - p.x, s.z - p.z], p: [p.x, p.z] }; };
+  return { list, spawn, hit, hear, update, spots, kinds: tk, remove, dbg, probe, alive: () => list.filter(z => z.st !== 'dead').length };
 }
