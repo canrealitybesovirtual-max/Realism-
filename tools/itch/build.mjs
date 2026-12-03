@@ -193,7 +193,9 @@ for (const f of walk(SRC)) {
   const r = rel(f), dst = path.join(OUT, r);
   fs.mkdirSync(path.dirname(dst), { recursive: true });
   if (r === 'index.html') {
-    const src = fs.readFileSync(f, 'utf8'); bytesIn += src.length;
+    let src = fs.readFileSync(f, 'utf8'); bytesIn += src.length;
+    if (!src.includes("import('../zombie-complex/zc-world.mjs')")) throw new Error('index.html: the Zombie Complex import moved');
+    src = src.replace("import('../zombie-complex/zc-world.mjs')", "import('./zombie-complex/zc-world.mjs')");   // the complex ships beside the game here
     const o = await buildHtml(src); bytesOut += o.length;
     fs.writeFileSync(dst, o);
   } else if (r === 'index-xbox.html') {
@@ -209,6 +211,32 @@ for (const f of walk(SRC)) {
     fs.writeFileSync(dst, cqxSeal(glbMark(fs.readFileSync(f))));
   } else fs.copyFileSync(f, dst);
   files++;
+}
+// ZOMBIE COMPLEX map: its runtime goes in zombie-complex/ beside the game (the game imports it only when the map is
+// picked). Scripts minified; prop textures shipped as KTX2 only, packed one file per prop kind and size (ph/, ph/q/), so
+// the build stays under itch.io's 1000 files.
+{
+  const ZC = path.join(REPO, 'zombie-complex'), ZO = path.join(OUT, 'zombie-complex');
+  const JS = ['zc-world.mjs', 'zc-build.mjs', 'zc-look.mjs', 'zc-light.mjs', 'zc-props.mjs', 'levels.mjs', 'rooms100.mjs', 'props-dims.mjs', 'zc-scrap.mjs', 'zc-settle.mjs', 'zc-probe.mjs', 'zc-mirror.mjs'];
+  const put = (r, data) => { const d = path.join(ZO, r); fs.mkdirSync(path.dirname(d), { recursive: true }); fs.writeFileSync(d, data); files++; };
+  for (const f of JS) {
+    let src = fs.readFileSync(path.join(ZC, f), 'utf8');
+    if (f === 'zc-props.mjs') {
+      if (!src.includes("const PHPACK = null;") || !src.includes("'../cqc/vendor/three/examples/jsm/libs/basis/'")) throw new Error('zc-props.mjs: pack / transcoder hooks moved');
+      src = src.replace("const PHPACK = null;", "const PHPACK = 'phpack.json';").replace("'../cqc/vendor/three/examples/jsm/libs/basis/'", "'../vendor/three/examples/jsm/libs/basis/'");
+    }
+    put(f, await minJs(src, true, 'zombie-complex/' + f));
+  }
+  for (const d of ['bake', 'textures', 'models/kit']) for (const f of walk(path.join(ZC, d))) put(path.relative(ZC, f).split(path.sep).join('/'), fs.readFileSync(f));
+  for (const f of ['kit.json', 'kit.bin', 'ph.json', 'ph.bin', 'extinguisher.bin', 'ext_map.jpg', 'ext_orm.png', 'CREDITS.txt']) put('models/' + f, fs.readFileSync(path.join(ZC, 'models', f)));
+  const ix = {}, packs = new Map();
+  for (const [dir, tag] of [['ph', ''], ['ph/q', '_q']]) for (const f of fs.readdirSync(path.join(ZC, 'models', dir)).filter((n) => n.endsWith('.ktx2'))) {
+    const kind = f.replace(/_\d+_[a-z]+\.ktx2$/, ''), name = 'phpack/' + kind + tag + '.bin';
+    if (!packs.has(name)) packs.set(name, []);
+    packs.get(name).push([dir + '/' + f, fs.readFileSync(path.join(ZC, 'models', dir, f))]);
+  }
+  for (const [name, list] of packs) { let off = 0; for (const [k, b] of list) { ix[k] = [name, off, b.length]; off += b.length; } put('models/' + name, Buffer.concat(list.map((x) => x[1]))); }
+  put('models/phpack.json', JSON.stringify(ix));
 }
 console.log(`${TEST ? 'test' : 'release'} build: ${files} files in ${path.relative(REPO, OUT)} (scripts ${(bytesIn / 1e6).toFixed(2)} MB -> ${(bytesOut / 1e6).toFixed(2)} MB) in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 if (files > 1000) console.warn('  itch.io allows at most 1000 files in an HTML game');

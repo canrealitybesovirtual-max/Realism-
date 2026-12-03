@@ -107,7 +107,18 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   let kl = null;
   if (renderer && KQ !== 'off') try { kl = new KTX2Loader().setTranscoderPath(new URL('../cqc/vendor/three/examples/jsm/libs/basis/', import.meta.url).href).detectSupport(renderer); } catch (e) { console.warn('ktx2', e); }
   const finishTex = (x, srgb) => { x.flipY = false; x.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.anisotropy = GFXOPT.aniso; x.wrapS = x.wrapT = THREE.RepeatWrapping; x.needsUpdate = true; return x; };
-  const loadTex = (f, srgb) => kl ? kl.loadAsync(base + f.replace(/\.(jpg|png)$/, '.ktx2')).then(x => finishTex(x, srgb), () => tl.loadAsync(base + f).then(x => finishTex(x, srgb)))
+  // itch.io build (tools/itch/build.mjs): ph/ and ph/q/ KTX2 files packed one file per prop kind (itch allows 1000 files):
+  // PHPACK names the index (file -> [pack, offset, length]); a pack is fetched once and dropped a few seconds after.
+  const PHPACK = null;
+  let packIx = null; const packBuf = new Map();
+  const packUrl = async (f) => {
+    if (!packIx) packIx = fetch(base + PHPACK).then(r => r.json());
+    const e = (await packIx)[f]; if (!e) throw new Error('not packed: ' + f);
+    let p = packBuf.get(e[0]); if (!p) { p = fetch(base + e[0]).then(r => r.arrayBuffer()); packBuf.set(e[0], p); setTimeout(() => packBuf.delete(e[0]), 8000); }
+    return URL.createObjectURL(new Blob([new Uint8Array(await p, e[1], e[2])]));
+  };
+  const loadPacked = (f, srgb) => packUrl(f.replace(/\.(jpg|png)$/, '.ktx2')).then(u => kl.loadAsync(u).then(x => { URL.revokeObjectURL(u); return finishTex(x, srgb); }, e => { URL.revokeObjectURL(u); throw e; }));
+  const loadTex = (f, srgb) => PHPACK && kl ? loadPacked(f, srgb) : kl ? kl.loadAsync(base + f.replace(/\.(jpg|png)$/, '.ktx2')).then(x => finishTex(x, srgb), () => tl.loadAsync(base + f).then(x => finishTex(x, srgb)))
     : tl.loadAsync(base + f).then(x => finishTex(x, srgb));
   const texGet = (f, srgb) => { let e = store.get(f); if (!e) { e = { n: 0, t: null }; e.p = loadTex(f, srgb).then(x => { e.t = x; return x; }); store.set(f, e); } e.n++; return e.p; };
   const texDrop = f => { const e = store.get(f); if (!e || --e.n > 0) return; store.delete(f); e.p.then(x => x.dispose(), () => {}); };
