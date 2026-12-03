@@ -59,7 +59,7 @@ function lockerGeos() {
   return { body: geoOf(body), doors };
 }
 
-export async function initProps({ base = 'models/', scene, levels, cellMesh, propHook, leafHook, renderer = null, inArea = g => !!cellMesh[g] }) {
+export async function initProps({ base = 'models/', scene, levels, cellMesh, propHook, leafHook, renderer = null, inArea = g => !!cellMesh[g], shadows = true }) {
   const [man, bin, ph, phb] = await Promise.all([fetch(base + 'kit.json').then(r => r.json()), fetch(base + 'kit.bin').then(r => r.arrayBuffer()),
     fetch(base + 'ph.json').then(r => r.json()), fetch(base + 'ph.bin').then(r => r.arrayBuffer())]);
   const tl = new THREE.TextureLoader(), texCache = {};
@@ -172,7 +172,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _t = new THREE.Matrix4(), Z = new THREE.Matrix4().makeScale(0, 0, 0);
   // Each mesh draws only its visible instances, packed at the front (count = how many): hidden ones cost nothing.
   const mkMesh = (geo, mat, list, far = false) => { const pl = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 2), 2); pl.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aPL', pl); geo.setAttribute('aLeaf', pl);
-    const im = new THREE.InstancedMesh(geo, mat, list.length); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = !far; im.userData.pl = pl; scene.add(im); return im; };
+    const im = new THREE.InstancedMesh(geo, mat, list.length); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = !far && shadows; im.receiveShadow = !far && shadows; im.userData.pl = pl; scene.add(im); return im; };
   for (const [k, list] of Object.entries(inst)) {
     const G = { kind: k, list, meshes: [] };
     if (k === 'locker') {

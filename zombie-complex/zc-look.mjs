@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { LAY } from './zc-build.mjs';
 import { PROBE, PROBE_PARS, PROBE_SO } from './zc-probe.mjs';
+import { MIRROR } from './zc-mirror.mjs';
 const probeFrag = f => f.replace('#include <envmap_physical_pars_fragment>', PROBE_PARS + PROBE_SO);
 const ZW_V = '#include <worldpos_vertex>\n#if defined( USE_ENVMAP )\nvZW = worldPosition.xyz;\n#endif';
 
@@ -87,7 +88,7 @@ const LDIR0 = (() => { const t = new THREE.DataTexture(new Uint8Array([128, 128,
 export function levelMaterial(lm, sign, ldir = null) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, LOOK, PROBE, { uLM: { value: lm }, uSign: { value: sign }, uLD: { value: ldir || LDIR0 } });
+    Object.assign(sh.uniforms, LOOK, PROBE, MIRROR, { uLM: { value: lm }, uSign: { value: sign }, uLD: { value: ldir || LDIR0 } });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
 attribute float aLay; attribute vec2 aLM; attribute vec4 aLMR; attribute vec3 aVL; attribute vec2 aSU; attribute vec2 aLP; attribute vec4 aE;
@@ -98,7 +99,7 @@ vLP = aLP; vE = aE; vLay = int(aLay + 0.5); vLM = aLM; vLMR = aLMR; vVL = aVL; v
     sh.fragmentShader = grade(probeFrag(sh.fragmentShader))
       .replace('#include <common>', `#include <common>
 ${GRADE_U}
-uniform highp sampler2DArray uTexA, uTexN, uTexO; uniform sampler2D uLM, uSign, uLD; uniform float uScale[13]; uniform float uMetal[13]; uniform float uPoro[13];
+uniform highp sampler2DArray uTexA, uTexN, uTexO; uniform sampler2D uLM, uSign, uLD, uRefl; uniform mat4 uReflVP; uniform float uReflOn, uReflY; uniform float uScale[13]; uniform float uMetal[13]; uniform float uPoro[13];
 uniform float uBlack, uFlick, uLMK, uEmax, uTime, uTorchCos, uTorchOn, uWaterY, uLevel0, uFtf, uDampTop; uniform vec3 uTorchPos, uTorchDir;
 flat varying int vLay; varying vec2 vLM; flat varying vec4 vLMR; varying vec3 vVL; varying vec3 vWPos; varying vec3 vWNrm; varying vec2 vSU;
 varying vec2 vLP; flat varying vec4 vE;
@@ -256,11 +257,17 @@ if (vWPos.y < uWaterY - 0.03 && uTorchOn > 0.5 && vWNrm.y > 0.7) {
   }
   irradiance = (zn * uFlick * (1.0 - uBlack) * ${WARM} + zb * uBlack * ${EMG}) * uLMK * mix(1.0, zorm.r, 0.75) + vec3(0.003);
   vec3 zfake = irradiance * (0.06 + 0.14 * zwet + 0.7 * zpud) * mix(1.0, zao, 0.5);   // no probe yet: a guess at the room's light
-  radiance = mix(zfake, radiance * zcSO(zao * mix(1.0, zorm.r, 0.5), normal, geometryViewDir, material.roughness), uPrK); }   // the room itself, from the probe`)
+  radiance = mix(zfake, radiance * zcSO(zao * mix(1.0, zorm.r, 0.5), normal, geometryViewDir, material.roughness), uPrK);
+  if (uReflOn > 0.5 && zN.y > 0.6 && abs(vWPos.y - uReflY) < 0.06) {       // PC: the floor's planar reflection where it is smooth or wet
+    vec4 rc = uReflVP * vec4(vWPos + vec3(zns.x, 0.0, zns.z) * 0.06, 1.0);
+    vec2 ruv = rc.xy / rc.w * 0.5 + 0.5;
+    float sm = (1.0 - smoothstep(0.08, 0.42, material.roughness)) * smoothstep(0.0, 0.05, min(min(ruv.x, 1.0 - ruv.x), min(ruv.y, 1.0 - ruv.y)));
+    if (rc.w > 0.0 && sm > 0.0) radiance = mix(radiance, texture2D(uRefl, ruv).rgb * zcSO(zao, normal, geometryViewDir, material.roughness), sm);
+  } }   // the room itself, from the probe`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 reflectedLight.directDiffuse *= mix(1.0, zao, 0.6) * mix(1.0, zorm.r, 0.6); reflectedLight.directSpecular *= zao;`);
   };
-  m.customProgramCacheKey = () => 'zc-level-7';
+  m.customProgramCacheKey = () => 'zc-level-8';
   return m;
 }
 

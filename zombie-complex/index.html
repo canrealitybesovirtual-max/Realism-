@@ -44,6 +44,7 @@ import { initProps } from './zc-props.mjs';
 import { createProbe } from './zc-probe.mjs';
 import { createFX } from './zc-fx.mjs';
 import { createAudio } from './zc-audio.mjs';
+import { createMirror } from './zc-mirror.mjs';
 
 const QS = new URLSearchParams(location.search);
 const hud = document.getElementById('hud'), msgEl = document.getElementById('msg');
@@ -85,7 +86,8 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'hi
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+const HEADSET_UA = /OculusBrowser|Quest|Pico/i.test(navigator.userAgent);   // standalone headset: no torch shadows, no planar reflection, no supersampling (PC only)
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = HEADSET_UA ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.xr.enabled = true;
 renderer.info.autoReset = false;
 document.body.prepend(renderer.domElement);
@@ -96,10 +98,10 @@ const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
 const hemi = new THREE.HemisphereLight(0xd9dee6, 0x6a655c, 1.15); scene.add(hemi);   // greybox levels only (baked levels ignore it)
 scene.add(new THREE.AmbientLight(0xffffff, 0.12));
 const torch = new THREE.SpotLight(0xfff1dc, 16, 26, 0.5, 0.5, 1.6);
-torch.castShadow = true; torch.shadow.mapSize.set(1024, 1024); torch.shadow.camera.near = 0.1; torch.shadow.camera.far = 26; torch.shadow.bias = -0.0006;
+torch.castShadow = !HEADSET_UA; torch.shadow.mapSize.set(2048, 2048); torch.shadow.camera.near = 0.1; torch.shadow.camera.far = 26; torch.shadow.bias = -0.0006;
 torch.position.set(0.18, -0.15, 0); torch.target.position.set(0.18, -0.15, -1);
 camera.add(torch, torch.target);
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); if (typeof MIR !== 'undefined' && MIR) MIR.resize(); });
 
 const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0 });
 const WATER = new THREE.MeshStandardMaterial({ color: 0x2c5a72, roughness: 0.08, metalness: 0.0, transparent: true, opacity: 0.55, depthWrite: false });
@@ -241,7 +243,7 @@ for (const d of DOORS) if (portals[d.portal]) portals[d.portal].door = d;
 // ---------------------------------------------------------------- cell meshes, built and dropped by the streamer (time-sliced)
 const cellMesh = new Array(N).fill(null), cellWater = new Array(N).fill(null), cellAcc = [], cellName = [];
 let KIT = null; const KITC = new THREE.Vector3();
-try { KIT = await initProps({ scene, levels, cellMesh, propHook, leafHook, renderer, inArea: g => STREAM.now.has(g) || !!(cellMesh[g] && cellMesh[g].visible) }); } catch (e) { console.warn('kit props', e); }
+try { KIT = await initProps({ scene, levels, cellMesh, propHook, leafHook, renderer, shadows: !HEADSET_UA, inArea: g => STREAM.now.has(g) || !!(cellMesh[g] && cellMesh[g].visible) }); } catch (e) { console.warn('kit props', e); }
 // stair doors: the steel corridor door model (models/ph 'jaildoor': vision panel, push bar, hinges, its own hardware), one leaf
 // per instance scaled to the opening, lit by the leaf's bake; near / far detail, drawn while one of the door's cells is drawn
 const JD = { sx: 1, sy: 1, list: [], meshes: [], dirty: true, acc: 0 };
@@ -308,7 +310,7 @@ function gradeTick(dt) {
   LOOK.uGrT.value.lerp(_gT, k); LOOK.uGrS.value += (s - LOOK.uGrS.value) * k; LOOK.uGrC.value += (c - LOOK.uGrC.value) * k;
 }
 // ---------------------------------------------------------------- torch beam, dust motes, drips (zc-fx.mjs); ?fx=off: none
-const HEADSET = /OculusBrowser|Quest|Pico/i.test(navigator.userAgent);
+const HEADSET = HEADSET_UA;
 const FX = QS.get('fx') === 'off' ? null : createFX({ scene, torch, LOOK, headset: HEADSET });
 const _fw = new THREE.Vector3(), _dbs = new THREE.Vector2();
 let onDripSound = null;                                      // set by the audio (zc-audio.mjs)
@@ -351,6 +353,23 @@ function audioTick(dt, wading) {
 }
 for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => AUD && AUD.start(), { passive: true });
 renderer.xr.addEventListener('sessionstart', () => AUD && AUD.start());
+// ---------------------------------------------------------------- PC: planar floor reflection (zc-mirror.mjs) and dynamic supersampling
+const MIR = HEADSET_UA || QS.get('mirror') === 'off' ? null : createMirror({ renderer, scale: 0.5 });
+function mirrorTick(xr) {
+  if (!MIR || xr) return;
+  MIR.render(scene, camera, LEVEL_Y[FLOORS[P.L].key], mirrorHide);
+}
+function mirrorHide(h) { if (FX) FX.motes.visible = FX.drips.visible = !h; if (h) { for (let g = 0; g < N; g++) { const sp = ROOMNO.tags[g]; if (sp) sp.visible = false; } } else roomTags(); }
+// smoother edges on PC: draw above the screen's resolution (up to 2x) while the frame rate has room, back down when it has not
+const SS = { pr: Math.min(devicePixelRatio, 1.5), t: 0, ok: 0, bad: 0 };
+function superTick(dt, xr) {
+  if (HEADSET_UA || xr || QS.has('nosuper')) return;
+  SS.t += dt; if (SS.t < 1) return; const f = fps; SS.t = 0;
+  if (f > 70) { SS.ok++; SS.bad = 0; } else if (f < 52) { SS.bad++; SS.ok = 0; } else { SS.ok = 0; SS.bad = 0; }
+  const max = Math.min(2, devicePixelRatio * 1.5), min = Math.min(devicePixelRatio, 1);
+  let pr = SS.pr; if (SS.ok >= 3 && pr < max) pr = Math.min(max, pr + 0.25); else if (SS.bad >= 2 && pr > min) pr = Math.max(min, pr - 0.25);
+  if (pr !== SS.pr) { SS.pr = pr; SS.ok = SS.bad = 0; renderer.setPixelRatio(pr); if (MIR) MIR.resize(); }
+}
 function probeTick() {
   if (!PRB) return;
   const g = P.cell >= 0 ? P.cell : STREAM.cur, cb = CELLBOX[g]; if (!cb) return;
@@ -658,7 +677,7 @@ function frame() {
   if (!freeze) visN = cull(cam, P.cell >= 0 ? P.cell : STREAM.cur);
   roomTags(); wristTick(xr); camera.getWorldPosition(KITC); jailTick(dt, KITC); if (KIT) KIT.tick(dt, KITC, cam, sphVis);
   torch.getWorldPosition(_tp); torch.target.getWorldPosition(_td); LOOK.uTorchPos.value.copy(_tp); LOOK.uTorchDir.value.copy(_td.sub(_tp).normalize()); LOOK.uTorchOn.value = torchOn ? 1 : 0;
-  probeTick(); gradeTick(dt); fxTick(dt, xr); audioTick(dt, wading);
+  probeTick(); gradeTick(dt); fxTick(dt, xr); audioTick(dt, wading); mirrorTick(xr); superTick(dt, xr);
   renderer.info.reset();
   renderer.render(scene, camera);
   // HUD

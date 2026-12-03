@@ -108,6 +108,9 @@ choose those on purpose:
 
 ## 5. Order of work
 
+Done (Dec 2026): KTX2 prop textures, room reflection probes, directional lightmaps, AO grime and ledge dust, colour grade per area, torch beam and dust, detail normals, drips, synthesized audio with door muffling, and the PC tier: torch shadows, planar floor reflections and supersampling. Still to do: KTX2 for the finish arrays and door / kit textures, SSR, GTAO, TAA, generator fuel as gameplay, animated zombies with probe light.
+
+
 1. KTX2 textures (Quest memory, upload hitches) and spread texture uploads to doors and finishes. Make the upload queue
    (done for props) the rule for every texture.
 2. Baked reflection probes per room, and directional lightmaps (a rebake of 100 Level and the basement).
