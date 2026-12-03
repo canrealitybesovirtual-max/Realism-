@@ -12,3 +12,4 @@ Keep this list current: add a line when a room needs something the library canno
 | Canteen tables and benches (bolted, 1960s) | cafeteria (Floor 300) | none |
 | Wall electrical distribution board, large (open cabinet with busbars) | #216 riser, plant rooms | small breaker box |
 | Folded blanket / bed sheet stacks, pillows | #204 bedding and linen store, dormitories | cartons |
+| Paper ream boxes, stacks of printed forms, typewriter | #210 stationery and forms store, offices | binders, cartons |

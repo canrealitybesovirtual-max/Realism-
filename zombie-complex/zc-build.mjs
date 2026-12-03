@@ -1114,7 +1114,7 @@ function buildLevel(L) {
           } else if (g === 'bookshelf') {                   // worn wooden bookshelf, stocked shelf by shelf (binders, boxes...)
             const f = FOOT.bookshelf, cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, f[1] / 2 + 0.01);
             if (cu + f[0] / 2 <= b && fits('bookshelf', x, z, n, 0.6)) { put('bookshelf', x, fy, z, n, ci); stockPar = props.length - 1;
-              const tops = PH_DIMS.bookshelf.tops, gl = prof === 'records' || prof === 'office' ? SMALL.records : SMALL.safe;
+              const tops = PH_DIMS.bookshelf.tops, gl = SP && SP.P && SP.P.goods ? SP.P.goods : prof === 'records' || prof === 'office' ? SMALL.records : SMALL.safe;
               tops.slice(0, -1).forEach((ty, i) => { const clear = tops[i + 1] - ty - 0.05; if (clear < 0.12) return;
                 stock(gl, ci, n, alongX, c, cu - f[0] / 2 + 0.06, cu + f[0] / 2 - 0.06, fy + ty, f[1] - 0.1, clear, 0.6); });
               used = f[0] + 0.05; }

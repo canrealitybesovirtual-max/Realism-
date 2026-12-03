@@ -15,7 +15,7 @@ Generated table from tools/room_audit.mjs; per-room reports below it.
 | 207 | 127B | Water treatment chemical store | 3.1 x 6.9 | 1 | 2 | fluo, drumP 2, rack 2, bleach 14, gallon 2, pjerry 4, cleaner5 4, tub 2, pcrate 2, gasmask, vent | 100 % | - | TESTING |
 | 208 | 137A | Electrical spares store | 3.3 x 6.9 | 1 | 2 | fluo, rack 4, meter 7, cardboard 8, pipelamp 5, tape 4, circuit 9, scart, toolbox 3, chest 2, panel, jbox, vent | 100 % | - | TESTING |
 | 209 | 137B | Plumbing and mechanical spares | 3.2 x 6.9 | 1 | 2 | fluo, rack 3, drainc 11, pipeC1 6, cwrench 5, wrench 4, cardboard 6, pipeS2 4, oilcan 2, awrench 2, chest 2, mjerry, vent | 100 % | - | TESTING |
-| 210 | 147A | Stationery and forms store | 3.3 x 6.9 | 1 | 2 | fluo, rack, cardboard 10, stapler 4, filing 2, bookshelf, binder 5, medbox 2, vent | 100 % | - | AUDITED |
+| 210 | 147A | Stationery and forms store | 3.3 x 6.9 | 1 | 2 | fluo, rack 2, binder 11, cardboard 8, clipboard 6, filing, bookshelf 2, stapler 2, vent | 100 % | - | AUDITED |
 | 211 | Hot-bunk 147B | Hot-bunk dormitory | 3.3 x 6.9 | 1 | 2 | fluo, locker 2, bunk 3, vent | 100 % | - | AUDITED |
 | 212 | 157A Food store | Dry food store | 3.2 x 6.9 | 1 | 2 | fluo, rack 4, fporridge 106, fsalt 108, fpasta 132, fcoffee 81, fcereal 10, mshelf, cardboard 8, vent | 100 % | - | AUDITED |
 | 213 | 157B Food store | Ration store (canned) | 3.2 x 6.9 | 1 | 2 | fluo, rack 3, fcoffee 101, fporridge 83, fcan3 52, cardboard 3, fmatch 12, fcan2 61, fcan4 38, mshelf, fcan5 37, gallon 2, pcrate3 4, pcrate, vent | 100 % | - | AUDITED |
