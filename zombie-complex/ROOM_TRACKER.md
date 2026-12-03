@@ -13,8 +13,8 @@ Generated table from tools/room_audit.mjs; per-room reports below it.
 | 205 | 117A | Medical supply store | 4.1 x 6.9 | 1 | 2 | fluo, mshelf 2, fpills 243, medtape 40, bleach 75, gallon 5, rack 2, cardboard 6, medbox 3, cabinet 2, crutches 2, vent | 100 % | - | TESTING |
 | 206 | 127A | Ration store (canned) | 3.4 x 6.9 | 1 | 2 | fluo, rack 3, gallon 6, fporridge 69, fcoffee 49, fcan3 65, fcan2 77, cardboard 3, fcan4 57, mshelf, fmatch 60, fcan5 38, bcrate, pcrate3, pcrate 5, vent | 100 % | - | TESTING |
 | 207 | 127B | Water treatment chemical store | 3.1 x 6.9 | 1 | 2 | fluo, drumP 2, rack 2, bleach 14, gallon 2, pjerry 4, cleaner5 4, tub 2, pcrate 2, gasmask, vent | 100 % | - | TESTING |
-| 208 | 137A | Electrical spares store | 3.3 x 6.9 | 1 | 2 | fluo, rack 4, meter 7, cardboard 8, pipelamp 5, tape 4, circuit 9, scart, toolbox 3, chest 2, panel, jbox, vent | 100 % | - | AUDITED |
-| 209 | 137B | Plumbing and mechanical spares | 3.2 x 6.9 | 1 | 2 | fluo, rack 3, drainc 11, pipeC1 6, cwrench 5, wrench 4, cardboard 6, pipeS2 4, oilcan 2, awrench 2, chest 2, mjerry, vent | 100 % | - | AUDITED |
+| 208 | 137A | Electrical spares store | 3.3 x 6.9 | 1 | 2 | fluo, rack 4, meter 7, cardboard 8, pipelamp 5, tape 4, circuit 9, scart, toolbox 3, chest 2, panel, jbox, vent | 100 % | - | TESTING |
+| 209 | 137B | Plumbing and mechanical spares | 3.2 x 6.9 | 1 | 2 | fluo, rack 3, drainc 11, pipeC1 6, cwrench 5, wrench 4, cardboard 6, pipeS2 4, oilcan 2, awrench 2, chest 2, mjerry, vent | 100 % | - | TESTING |
 | 210 | 147A | Stationery and forms store | 3.3 x 6.9 | 1 | 2 | fluo, rack, cardboard 10, stapler 4, filing 2, bookshelf, binder 5, medbox 2, vent | 100 % | - | AUDITED |
 | 211 | Hot-bunk 147B | Hot-bunk dormitory | 3.3 x 6.9 | 1 | 2 | fluo, locker 2, bunk 3, vent | 100 % | - | AUDITED |
 | 212 | 157A Food store | Dry food store | 3.2 x 6.9 | 1 | 2 | fluo, rack 4, fporridge 106, fsalt 108, fpasta 132, fcoffee 81, fcereal 10, mshelf, cardboard 8, vent | 100 % | - | AUDITED |
@@ -199,3 +199,10 @@ facility found (the plans place laundry, kitchen, dormitories on 200, medical on
 - Engine changes (all rooms): wall equipment is only hung where no floor item stands at that height (it was found inside
   racks, tanks and lockers), and the settle pass drops any wall item that still intersects.
 - Open: Quest VR check. Next room: #209.
+
+### #209 - 137B Plumbing and mechanical spares (TESTING)
+- Purpose: pipe, fittings and tools for the plant. Racks with elbow fittings, drain covers, pipe and adjustable wrenches,
+  oil cans and cartons; tool chests; a stack of spare pipe lengths (red sprinkler-main pipe, 1.8 m) lying along the wall,
+  3-4 below and 2-3 on top, with one collider for the stack.
+- Engine: new wall group 'pipes' (stacked pipe lengths); usable by any room spec.
+- Open: Quest VR check. Next room: #210.
