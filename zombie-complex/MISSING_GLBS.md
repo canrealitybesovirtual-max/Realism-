@@ -14,3 +14,4 @@ Keep this list current: add a line when a room needs something the library canno
 | Folded blanket / bed sheet stacks, pillows | #204 bedding and linen store, dormitories | cartons |
 | Paper ream boxes, stacks of printed forms, typewriter | #210 stationery and forms store, offices | binders, cartons |
 | Yellow flammable-liquids safety cabinet, paint tins (labelled) | #214 paint, oil and lubricant store, workshops | racks of oil tins |
+| Valve radio sets, battery banks / racks of lead-acid cells | #217 radio and battery spares, comms rooms | radios, cartons |

@@ -1100,6 +1100,11 @@ function buildLevel(L) {
               if (rnd() < 0.5) { const sh = (rnd() < 0.5 ? -1 : 1) * 0.55, dep = FOOT.bunk[1] + 0.16; const [bx, bz] = at(u + FOOT.bunk[0] / 2 + 0.02 + sh, dep); props.push({ k: 'boots', p: [bx, fy, bz], n, ci, ly: fy + 0.3, nocol: true, rot: (rnd() - 0.5) * 0.5 }); }
             }
             if (used && rnd() < 0.4) { const last = props[props.length - 1], par = props.length - 1; props.push({ par, k: prof === 'morgue' ? (rnd() < 0.5 ? 'medbox' : 'medtape') : ['medbox', 'torch', 'binoculars', 'specs', 'mthermos'][Math.floor(rnd() * 5)], p: [last.p[0], fy + (bk === 'bunk' ? PH_DIMS.bunk.tops[1] : 0.45), last.p[2]], n, ci, ly: fy + 0.9, nocol: true }); }
+          } else if (g === 'desk' && SP && SP.P && SP.P.store) {   // a furniture store: desks put away against the wall, cartons on them, no chair at them
+            const f = FOOT.desk, cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, f[1] / 2 + 0.01);
+            if (cu + f[0] / 2 <= b && fits('desk', x, z, n, 1.0)) { put('desk', x, fy, z, n, ci); const dk = props.length - 1, ty = fy + PH_DIMS.desk.tops.at(-1);
+              for (let i = 0; i < 1 + Math.floor(rnd() * 2); i++) { const [xx, zz] = at(cu + (i - 0.5) * 0.55 + (rnd() - 0.5) * 0.1, f[1] / 2); props.push({ k: 'cardboard', p: [xx, ty, zz], n, ci, ly: ty + 0.3, par: dk, rot: (rnd() - 0.5) * 0.3 }); }
+              used = f[0] + 0.05; }
           } else if (g === 'desk' || g === 'bench' || g === 'radio') {   // desk / workbench: chair or stool in front, things on the top
             const f = FOOT.desk, cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, f[1] / 2 + 0.01), [cx2, cz2] = at(cu + (rnd() - 0.5) * 0.4, f[1] + 0.42);
             if (cu + f[0] / 2 <= b && fits('desk', x, z, n, 1.0) && fits(g === 'bench' ? 'stool' : 'chair', cx2, cz2, n, 0.3)) {
