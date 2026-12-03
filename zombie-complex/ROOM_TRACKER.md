@@ -19,7 +19,7 @@ Generated table from tools/room_audit.mjs; per-room reports below it.
 | 211 | Hot-bunk 147B | Hot-bunk dormitory | 3.3 x 6.9 | 1 | 2 | fluo, locker 2, bunk 3, clothes 2, boots 2, tees, vent | 100 % | - | TESTING |
 | 212 | 157A Food store | Dry food store | 3.2 x 6.9 | 1 | 2 | fluo, rack 2, fporridge 97, fpasta 116, fsalt 32, fcereal 14, fcoffee 56, mshelf 2, cardboard 12, pcrate 2, vent | 100 % | - | TESTING |
 | 213 | 157B Food store | Ration store (canned) | 3.2 x 6.9 | 1 | 2 | fluo, rack 3, fcoffee 58, fporridge 78, fcan3 54, fcan4 122, fmatch 94, fcan2 64, cardboard, mshelf 2, fcan5 99, gallon 2, bcrate 2, pcrate, vent | 100 % | - | TESTING |
-| 214 | 167A | Paint, oil and lubricant store | 3.3 x 6.9 | 1 | 2 | fluo, rack 2, gallon 4, oiltin 5, lube 48, oilcan 2, cleantin 22, drumR 2, mjerry 2, rustcan 21, vent | 100 % | - | AUDITED |
+| 214 | 167A | Paint, oil and lubricant store | 3.3 x 6.9 | 1 | 2 | fluo, rack 4, oiltin 18, gallon 9, rustcan 29, oilcan 8, cleantin 40, lube 58, drum, mjerry 2, drumR, gasmask, vent | 100 % | - | TESTING |
 | 215 | 167B | Tool crib | 3.5 x 6.9 | 1 | 2 | fluo, chest 2, toolcart 2, rack 2, lube 31, drainc 2, toolbox 5, gallon, rustcan, circuit, cleantin 12, desk, vice, meter, tape, pipelamp, stool, oilcan, torch 8, cardboard, screwdrivers, wrench, clock, panel, sink, vent | 100 % | - | AUDITED |
 | 216 | 166E | Electrical riser closet | 1.3 x 2.1 | 1 | 1 | fluo | 0 % | panel, jbox | AUDITED |
 | 217 | 106A | Radio and battery spares | 6.8 x 3.2 | 1 | 2 | fluo, rack 2, searchlight 12, meter 3, circuit 3, torch 17, cardboard 5, binoculars 2, radio 2, desk, clipboard, bunsen, chair, chest 2, clock, vent | 100 % | - | AUDITED |
@@ -238,3 +238,11 @@ facility found (the plans place laundry, kitchen, dormitories on 200, medical on
   to be measured on the Quest.
 - Checked by screenshots: stocked, aisle clear, nothing floating or clipping.
 - Open: Quest VR check (frame time). Next room: #214.
+
+### #214 - 167A Paint, oil and lubricant store (TESTING)
+- Purpose: lubricants, oils, cleaners and paint for the plant. Was nearly empty (2 racks, 2 drums, east wall bare); now 4
+  racks stocked 85 % with oil tins, cleaner tins, lube bottles, oil cans and gallons, oil and red drums, metal jerrycans,
+  a gas mask on the wall.
+- Missing asset: yellow flammable-liquids safety cabinet, labelled paint tins (MISSING_GLBS.md).
+- Checked by screenshots from both ends and both walls: nothing floating or clipping, aisle clear.
+- Open: Quest VR check. Next room: #215.
