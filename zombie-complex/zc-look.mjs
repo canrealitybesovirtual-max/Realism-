@@ -68,18 +68,26 @@ export const LOOK = {
   uLevel0: { value: 0 }, uFtf: { value: 3.75 }, uDampTop: { value: -1e4 },
   uBlack: { value: 0 }, uFlick: { value: 1 }, uLMK: { value: 1 }, uEmax: { value: 6 }, uTime: { value: 0 },
   uTorchPos: { value: new THREE.Vector3() }, uTorchDir: { value: new THREE.Vector3(0, 0, -1) }, uTorchCos: { value: Math.cos(0.5) }, uTorchOn: { value: 1 },
+  uGrT: { value: new THREE.Vector3(1, 1, 1) }, uGrS: { value: 1 }, uGrC: { value: 1 },   // colour grade of the area you are in (index.html eases it)
   uWaterY: { value: -1e4 }, uRip: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -100, 0)) },
 };
+// colour grade, before tone mapping (scene-linear): saturation, tint, contrast about mid grey
+const GRADE_U = 'uniform vec3 uGrT; uniform float uGrS, uGrC;';
+const GRADE = `{ vec3 gc = max(gl_FragColor.rgb, vec3(0.0)); float gl = dot(gc, vec3(0.2126, 0.7152, 0.0722));
+  gc = mix(vec3(gl), gc, uGrS) * uGrT; gl_FragColor.rgb = pow(gc / 0.18 + 1e-6, vec3(uGrC)) * 0.18; }
+#include <tonemapping_fragment>`;
+const grade = f => f.replace('#include <tonemapping_fragment>', GRADE);
 const WARM = 'vec3(1.0, 0.93, 0.82)';                   // 1960s fluorescent / incandescent mix
 const EMG = 'vec3(1.0, 0.86, 0.62)';                    // battery lamps: warmer, yellowish
 
 // Level material: vertex colour x finish texture, baked light from the lightmap (or the per-vertex bake), the torch as
 // the only real-time light, lamps glow (off in a blackout), emergency lamps glow in a blackout. Caustics on flooded floors
 // inside the torch cone.
-export function levelMaterial(lm, sign) {
+const LDIR0 = (() => { const t = new THREE.DataTexture(new Uint8Array([128, 128, 128, 128]), 1, 1); t.needsUpdate = true; return t; })();   // no direction: straight on
+export function levelMaterial(lm, sign, ldir = null) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, LOOK, PROBE, { uLM: { value: lm }, uSign: { value: sign } });
+    Object.assign(sh.uniforms, LOOK, PROBE, { uLM: { value: lm }, uSign: { value: sign }, uLD: { value: ldir || LDIR0 } });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
 attribute float aLay; attribute vec2 aLM; attribute vec4 aLMR; attribute vec3 aVL; attribute vec2 aSU; attribute vec2 aLP; attribute vec4 aE;
@@ -87,9 +95,10 @@ varying vec2 vLP; flat varying vec4 vE;
 flat varying int vLay; varying vec2 vLM; flat varying vec4 vLMR; varying vec3 vVL; varying vec3 vWPos; varying vec3 vWNrm; varying vec2 vSU;`)
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
 vLP = aLP; vE = aE; vLay = int(aLay + 0.5); vLM = aLM; vLMR = aLMR; vVL = aVL; vSU = aSU; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vWNrm = normalize(mat3(modelMatrix) * objectNormal);`);
-    sh.fragmentShader = probeFrag(sh.fragmentShader)
+    sh.fragmentShader = grade(probeFrag(sh.fragmentShader))
       .replace('#include <common>', `#include <common>
-uniform highp sampler2DArray uTexA, uTexN, uTexO; uniform sampler2D uLM, uSign; uniform float uScale[13]; uniform float uMetal[13]; uniform float uPoro[13];
+${GRADE_U}
+uniform highp sampler2DArray uTexA, uTexN, uTexO; uniform sampler2D uLM, uSign, uLD; uniform float uScale[13]; uniform float uMetal[13]; uniform float uPoro[13];
 uniform float uBlack, uFlick, uLMK, uEmax, uTime, uTorchCos, uTorchOn, uWaterY, uLevel0, uFtf, uDampTop; uniform vec3 uTorchPos, uTorchDir;
 flat varying int vLay; varying vec2 vLM; flat varying vec4 vLMR; varying vec3 vVL; varying vec3 vWPos; varying vec3 vWNrm; varying vec2 vSU;
 varying vec2 vLP; flat varying vec4 vE;
@@ -176,9 +185,24 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.62, 0.48), zstain * zpo);
 vec4 zsg = vec4(0.0);
 if (vLay == 10 || vLay == 11) { zsg = texture2D(uSign, vSU); if (vLay == 10) { if (zsg.a < 0.35) discard; diffuseColor.rgb = zsg.rgb; } else diffuseColor.rgb = zsg.rgb; zwet = 0.0; zpud = 0.0; zorm = vec3(1.0, vLay == 10 ? 0.8 : 0.3, 0.5); zwn = zN; }
 vec4 zlm = vLM.x >= 0.0 ? zcLM(vLM, vLMR) : vec4(vVL, 1.0);
-float zao = zlm.b;`)
+float zao = zlm.b;
+// ---- grime where dirt really collects (no decals: the baked AO knows the corners, under things, along the walls),
+// a dark band at the foot of walls, and dust settled on ledges, duct tops and capitals (faces up, off the floor)
+float zgrime = 0.0;
+if (vLay != 10 && vLay != 11 && vLay != 8 && vLay != 9) {
+  float gn = zcF(vWPos.xz * 1.7 + vWPos.y * 2.3), gn2 = zcN(vWPos.xz * 7.0 + vWPos.y * 5.0);
+  zgrime = smoothstep(0.92, 0.45, zao) * (0.55 + 0.45 * gn);                  // corners, under things, inside recesses
+  if (abs(zN.y) < 0.5) zgrime = max(zgrime, (1.0 - smoothstep(0.02, 0.12 + 0.22 * gn, zlh)) * 0.8);   // kick marks and mop line at the wall foot
+  if (zN.y > 0.6 && zlh < 0.05) zgrime = max(zgrime, smoothstep(0.95, 0.6, zao) * 0.6 * gn);         // floor dirt drifts along the walls
+  zgrime *= 0.7 + 0.3 * gn2;
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.6, 0.56, 0.5), clamp(zgrime, 0.0, 1.0) * (1.0 - zpud));
+  if (zN.y > 0.6 && zlh > 0.35 && zlh < uFtf - 0.6) {                        // dust on ledges
+    float du = smoothstep(0.3, 0.7, zcF(vWPos.xz * 3.1 + 1.3)) * 0.55 * (1.0 - zwet);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.48, 0.45) / max(vColor, vec3(0.05)), du); zgrime = max(zgrime, du);
+  }
+}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = mix(zorm.g, mix(0.32, 0.05, zpud), zwet * (0.55 + 0.45 * max(zpo, 0.3)));`)
+roughnessFactor = mix(min(1.0, zorm.g + zgrime * 0.25), mix(0.32, 0.05, zpud), zwet * (0.55 + 0.45 * max(zpo, 0.3)));`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
 metalnessFactor = mix(uMetal[vLay], 0.75, zchip);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -210,13 +234,23 @@ if (vWPos.y < uWaterY - 0.03 && uTorchOn > 0.5 && vWNrm.y > 0.7) {
 }`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
 { float zn = zlm.r * zlm.r * uEmax, zb = zlm.g * zlm.g * uEmax;
+  if (vLM.x >= 0.0) {                                                        // directional lightmap: bumps and bevels answer the baked light
+    vec2 luv = clamp(vLM, vLMR.xy - 0.5 / vec2(textureSize(uLD, 0)), vLMR.zw + 0.5 / vec2(textureSize(uLD, 0)));
+    vec4 ld = texture2D(uLD, luv) * 2.0 - 1.0;
+    vec3 zgn = normalize(vWNrm); vec3 zda = abs(zgn);
+    vec3 ta, tb; if (zda.x >= zda.y && zda.x >= zda.z) { ta = vec3(0, 0, 1); tb = vec3(0, 1, 0); } else if (zda.y >= zda.z) { ta = vec3(1, 0, 0); tb = vec3(0, 0, 1); } else { ta = vec3(1, 0, 0); tb = vec3(0, 1, 0); }
+    vec3 dN = ta * ld.x + tb * ld.y, dB = ta * ld.z + tb * ld.w;
+    dN += zgn * sqrt(max(0.0, 1.0 - dot(dN, dN))); dB += zgn * sqrt(max(0.0, 1.0 - dot(dB, dB)));
+    zn *= clamp(max(dot(zns, dN), 0.0) / max(dot(zgn, dN), 0.2), 0.25, 1.75);
+    zb *= clamp(max(dot(zns, dB), 0.0) / max(dot(zgn, dB), 0.2), 0.25, 1.75);
+  }
   irradiance = (zn * uFlick * (1.0 - uBlack) * ${WARM} + zb * uBlack * ${EMG}) * uLMK * mix(1.0, zorm.r, 0.75) + vec3(0.003);
   vec3 zfake = irradiance * (0.06 + 0.14 * zwet + 0.7 * zpud) * mix(1.0, zao, 0.5);   // no probe yet: a guess at the room's light
   radiance = mix(zfake, radiance * zcSO(zao * mix(1.0, zorm.r, 0.5), normal, geometryViewDir, material.roughness), uPrK); }   // the room itself, from the probe`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 reflectedLight.directDiffuse *= mix(1.0, zao, 0.6) * mix(1.0, zorm.r, 0.6); reflectedLight.directSpecular *= zao;`);
   };
-  m.customProgramCacheKey = () => 'zc-level-4';
+  m.customProgramCacheKey = () => 'zc-level-6';
   return m;
 }
 
@@ -228,7 +262,8 @@ export function waterMaterial(lm) {
     uniforms: u, transparent: true, depthWrite: false,
     vertexShader: `attribute vec2 aLM; varying vec2 vLM; varying vec3 vW;
 void main() { vLM = aLM; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `uniform sampler2D uLM; uniform float uBlack, uFlick, uLMK, uEmax, uTime, uTorchCos, uTorchOn; uniform vec3 uTorchPos, uTorchDir; uniform vec4 uRip[8];
+    fragmentShader: `${GRADE_U}
+uniform sampler2D uLM; uniform float uBlack, uFlick, uLMK, uEmax, uTime, uTorchCos, uTorchOn; uniform vec3 uTorchPos, uTorchDir; uniform vec4 uRip[8];
 varying vec2 vLM; varying vec3 vW;
 void main() {
   vec2 p = vW.xz; vec2 g = vec2(0.0);
@@ -251,7 +286,7 @@ void main() {
   vec3 col = body + vec3(0.62, 0.7, 0.74) * (e * 0.22 * fr + spec);
   float a = clamp(0.22 + 0.7 * fr + (1.0 - c.b) * 0.08 + spec, 0.0, 0.95);
   gl_FragColor = vec4(col, a);
-  #include <tonemapping_fragment>
+  ${GRADE}
   #include <colorspace_fragment>
 }`,
   });
@@ -261,7 +296,7 @@ void main() {
 // blackout irradiance; x < 0 = not baked) and a scan finish box-mapped in the part's own frame, in metres (layer).
 export function leafHook(mat, layer = 5) {
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, PROBE, { uBlack: LOOK.uBlack, uFlick: LOOK.uFlick, uLMK: LOOK.uLMK, uTexA: LOOK.uTexA, uTexN: LOOK.uTexN, uTexO: LOOK.uTexO, uScale: LOOK.uScale });
+    Object.assign(sh.uniforms, PROBE, { uGrT: LOOK.uGrT, uGrS: LOOK.uGrS, uGrC: LOOK.uGrC, uBlack: LOOK.uBlack, uFlick: LOOK.uFlick, uLMK: LOOK.uLMK, uTexA: LOOK.uTexA, uTexN: LOOK.uTexN, uTexO: LOOK.uTexO, uScale: LOOK.uScale });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aLeaf; varying vec2 vLeaf; varying vec3 vFP; flat varying int vFA; varying vec3 vFT, vFB; varying vec3 vZW;').replace('#include <worldpos_vertex>', ZW_V)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vLeaf = aLeaf;
@@ -273,7 +308,8 @@ vLeaf = aLeaf;
   vec3 an = abs(normal); vFA = an.x > 0.5 ? 0 : (an.y > 0.5 ? 1 : 2);
   vec3 t = vFA == 0 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0), b = vFA == 1 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
   mat3 mv = mat3(modelViewMatrix) * mat3(im); vFT = normalize(mv * t); vFB = normalize(mv * b); }`);
-    sh.fragmentShader = probeFrag(sh.fragmentShader).replace('#include <common>', `#include <common>
+    sh.fragmentShader = grade(probeFrag(sh.fragmentShader)).replace('#include <common>', `#include <common>
+${GRADE_U}
 uniform float uBlack, uFlick, uLMK; uniform float uScale[13]; uniform highp sampler2DArray uTexA, uTexN, uTexO;
 varying vec2 vLeaf; varying vec3 vFP; flat varying int vFA; varying vec3 vFT, vFB; varying vec3 vZW;`)
       .replace('#include <map_fragment>', `#include <map_fragment>
@@ -295,10 +331,10 @@ radiance *= uPrK * zcSO(fO.r, normal, geometryViewDir, material.roughness);`);
 // (instance attribute aPL = normal, blackout irradiance).
 export function propHook(mat) {
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, PROBE, { uBlack: LOOK.uBlack, uFlick: LOOK.uFlick, uLMK: LOOK.uLMK });
+    Object.assign(sh.uniforms, PROBE, { uGrT: LOOK.uGrT, uGrS: LOOK.uGrS, uGrC: LOOK.uGrC, uBlack: LOOK.uBlack, uFlick: LOOK.uFlick, uLMK: LOOK.uLMK });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aPL; varying vec2 vPL; varying vec3 vZW;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPL = aPL;').replace('#include <worldpos_vertex>', ZW_V);
-    sh.fragmentShader = probeFrag(sh.fragmentShader).replace('#include <common>', '#include <common>\nuniform float uBlack, uFlick, uLMK; varying vec2 vPL; varying vec3 vZW;')
+    sh.fragmentShader = grade(probeFrag(sh.fragmentShader)).replace('#include <common>', '#include <common>\n' + GRADE_U + '\nuniform float uBlack, uFlick, uLMK; varying vec2 vPL; varying vec3 vZW;')
       .replace('#include <map_fragment>', '#include <map_fragment>\nzcPW = vZW;')
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
 irradiance = (vPL.x * uFlick * (1.0 - uBlack) * ${WARM} + vPL.y * uBlack * ${EMG}) * uLMK + vec3(0.003);

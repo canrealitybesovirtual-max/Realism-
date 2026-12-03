@@ -66,12 +66,14 @@ await Promise.all(levels.map(async (lv, L) => {
     if (j.sig !== pack.sig) { BAKE.why.push(`${lv.key}: bake out of date`); return; }
     const vl = new Uint8Array(await (await fetch(`bake/${lv.key}.vl`, { cache: 'no-cache' })).arrayBuffer());
     const tex = await new THREE.TextureLoader().loadAsync(`bake/${lv.key}.png`);
+    const ldir = await new THREE.TextureLoader().loadAsync(`bake/${lv.key}_d.png`).catch(() => null);   // light direction (bake_light.mjs); none = flat
     tex.flipY = false; tex.colorSpace = THREE.NoColorSpace; tex.generateMipmaps = false; tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
+    if (ldir) { ldir.flipY = false; ldir.colorSpace = THREE.NoColorSpace; ldir.generateMipmaps = false; ldir.minFilter = ldir.magFilter = THREE.LinearFilter; ldir.needsUpdate = true; }
     LOOK.uEmax.value = j.emax;
     lv.cells.forEach(c => { c.uv = lmUV(c.A, pack); c.uvr = lmRect(c.A, pack); c.vl = new Float32Array(c.A.lq.length * 3); if (c.W.p.length) c.wuv = lmUV(c.W, pack, c.A); });
     const list = vertexLitList(lv);
     for (let k = 0; k < list.length; k += 2) { const c = lv.cells[list[k]], i = list[k + 1], b = 3 * (k / 2); c.vl[3 * i] = vl[b] / 255; c.vl[3 * i + 1] = vl[b + 1] / 255; c.vl[3 * i + 2] = vl[b + 2] / 255; }
-    lv.mat = levelMaterial(tex, signAtlas(lv.signs)); lv.wmat = waterMaterial(tex); lv.doorLight = j.doors; lv.propLight = j.props || []; lv.baked = true; BAKE.ok.push(lv.key);
+    lv.mat = levelMaterial(tex, signAtlas(lv.signs), ldir); lv.wmat = waterMaterial(tex); lv.doorLight = j.doors; lv.propLight = j.props || []; lv.baked = true; BAKE.ok.push(lv.key);
   } catch (e) { BAKE.why.push(`${lv.key}: no bake (${e.message})`); }
 }));
 LOOK.uWaterY.value = LEVEL_Y.b + DIM.waterH;
@@ -289,6 +291,20 @@ const ROOMNO = { on: !QS.has('nolabels'), tags: [] };
 const CELLBOX = []; for (const lv of levels) lv.cells.forEach((c, i) => { if (c.bb) CELLBOX[lv.base + i] = { bb: c.bb, y0: lv.y0 }; });
 const PRB = QS.get('probe') === 'off' ? null : createProbe({ renderer, scene, torch, size: /OculusBrowser|Quest|Pico/i.test(navigator.userAgent) ? 64 : 128 });
 const _pp = new THREE.Vector3(), _pb0 = new THREE.Vector3(), _pb1 = new THREE.Vector3();
+// colour grade per area, eased: fluorescent green-white upstairs, sodium-warm machinery, cold damp basement, the
+// battery lamps' warm in a blackout (zc-look GRADE, before tone mapping). ?grade=off: none.
+const GRADE_OFF = QS.get("grade") === "off", _gT = new THREE.Vector3(1, 1, 1), _gB = new THREE.Vector3(1.04, 0.97, 0.9);
+function gradeTick(dt) {
+  if (GRADE_OFF) return;
+  const nm = cellName[P.cell] || '', bk = LOOK.uBlack.value, base = FLOORS[P.L] && FLOORS[P.L].key === 'b';
+  let s, c;
+  if (/machine|generator|boiler|plant|filter|fuel|pump/i.test(nm)) { _gT.set(1.07, 1.0, 0.86); s = 0.9; c = 1.05; }
+  else if (base) { _gT.set(0.9, 0.98, 1.07); s = 0.8; c = 1.07; }
+  else { _gT.set(0.96, 1.02, 0.97); s = 0.88; c = 1.04; }
+  _gT.lerp(_gB, bk); s += (0.78 - s) * bk; c += (1.1 - c) * bk;
+  const k = Math.min(1, dt * 0.8);
+  LOOK.uGrT.value.lerp(_gT, k); LOOK.uGrS.value += (s - LOOK.uGrS.value) * k; LOOK.uGrC.value += (c - LOOK.uGrC.value) * k;
+}
 function probeTick() {
   if (!PRB) return;
   const g = P.cell >= 0 ? P.cell : STREAM.cur, cb = CELLBOX[g]; if (!cb) return;
@@ -596,7 +612,7 @@ function frame() {
   if (!freeze) visN = cull(cam, P.cell >= 0 ? P.cell : STREAM.cur);
   roomTags(); wristTick(xr); camera.getWorldPosition(KITC); jailTick(dt, KITC); if (KIT) KIT.tick(dt, KITC, cam, sphVis);
   torch.getWorldPosition(_tp); torch.target.getWorldPosition(_td); LOOK.uTorchPos.value.copy(_tp); LOOK.uTorchDir.value.copy(_td.sub(_tp).normalize()); LOOK.uTorchOn.value = torchOn ? 1 : 0;
-  probeTick();
+  probeTick(); gradeTick(dt);
   renderer.info.reset();
   renderer.render(scene, camera);
   // HUD

@@ -4,6 +4,7 @@
 // <key>.vl (3 bytes per vertex-lit vertex, same encoding) and <key>.json (signature, sizes, door leaf light).
 // Usage: node zombie-complex/tools/bake_light.mjs [--rays 24] [--workers 4] [--only l100]
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+const DS = 8;                                           // direct buffer per sample: normal, blackout, normal-set direction (3), blackout-set direction (3)
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -110,7 +111,7 @@ function trace(B, tri, ox, oy, oz, dx, dy, dz, tmax, any) {
 
 // ---------------------------------------------------------------- light at a point
 function direct(ctx, lights, px, py, pz, nx, ny, nz, out) {
-  let en = 0, eb = 0;
+  let en = 0, eb = 0, nx_ = 0, ny_ = 0, nz_ = 0, bx_ = 0, by_ = 0, bz_ = 0;   // + the light's mean direction per set
   const ox = px + nx * 0.01, oy = py + ny * 0.01, oz = pz + nz * 0.01;
   for (const L of lights) {
     const pts = L.t === 'tube' ? [-0.38, 0, 0.38] : [0], wgt = 1 / pts.length;
@@ -126,10 +127,10 @@ function direct(ctx, lights, px, py, pz, nx, ny, nz, out) {
       else { const c = -(dx * L.d[0] + dy * L.d[1] + dz * L.d[2]); pat = c > 0 ? c * c : 0; }
       const e = L.I * wgt * pat * cs / (d2 + 0.04); if (e < 0.002) continue;
       if (trace(ctx.bvh, ctx.tri, ox, oy, oz, dx, dy, dz, d - 0.02, true) < d - 0.02) continue;
-      if (L.e) eb += e; else en += e;
+      if (L.e) { eb += e; bx_ += e * dx; by_ += e * dy; bz_ += e * dz; } else { en += e; nx_ += e * dx; ny_ += e * dy; nz_ += e * dz; }
     }
   }
-  out[0] = en; out[1] = eb;
+  out[0] = en; out[1] = eb; out[2] = nx_; out[3] = ny_; out[4] = nz_; out[5] = bx_; out[6] = by_; out[7] = bz_;
 }
 // cosine-weighted hemisphere directions (fixed, rotated per sample)
 function hemi(K) { const D = []; const g = Math.PI * (3 - Math.sqrt(5)); for (let i = 0; i < K; i++) { const z = Math.sqrt(1 - (i + 0.5) / K), r = Math.sqrt(1 - z * z), a = i * g; D.push(Math.cos(a) * r, Math.sin(a) * r, z); } return D; }
@@ -140,10 +141,10 @@ function directAtHit(ctx, Dbuf, tHit, u, v, out) {
   if (q >= 0) {
     const s = A.lp[2 * v0] * (1 - u - v) + A.lp[2 * v0 + 2] * u + A.lp[2 * v0 + 4] * v, t = A.lp[2 * v0 + 1] * (1 - u - v) + A.lp[2 * v0 + 3] * u + A.lp[2 * v0 + 5] * v;
     const r = A.qr[q], i = Math.min(r[2] - 1, Math.max(0, Math.floor(s * r[2]))), j = Math.min(r[3] - 1, Math.max(0, Math.floor(t * r[3])));
-    const k = ctx.quadBase[ci][q] + j * r[2] + i; out[0] = Dbuf[2 * k]; out[1] = Dbuf[2 * k + 1];
+    const k = ctx.quadBase[ci][q] + j * r[2] + i; out[0] = Dbuf[DS * k]; out[1] = Dbuf[DS * k + 1];
   } else {
     const m = ctx.vlIndex[ci]; let en = 0, eb = 0;
-    for (const [vi, w] of [[v0, 1 - u - v], [v0 + 1, u], [v0 + 2, v]]) { const k = m.get(vi); if (k !== undefined) { en += Dbuf[2 * k] * w; eb += Dbuf[2 * k + 1] * w; } }
+    for (const [vi, w] of [[v0, 1 - u - v], [v0 + 1, u], [v0 + 2, v]]) { const k = m.get(vi); if (k !== undefined) { en += Dbuf[DS * k] * w; eb += Dbuf[DS * k + 1] * w; } }
     out[0] = en; out[1] = eb;
   }
   const c = A.c, al = (c[3 * v0] + c[3 * v0 + 1] + c[3 * v0 + 2]) / 3;
@@ -153,10 +154,10 @@ function directAtHit(ctx, Dbuf, tHit, u, v, out) {
 // ---------------------------------------------------------------- worker
 if (!isMainThread) {
   const { key, phase, from, to, K, Dsab, Rsab } = workerData;
-  const ctx = setup(key), lights = ctx.lv.lights, S = ctx.smp, o2 = [0, 0];
+  const ctx = setup(key), lights = ctx.lv.lights, S = ctx.smp, o2 = [0, 0, 0, 0, 0, 0, 0, 0];
   if (phase === 'direct') {
     const D = new Float32Array(Dsab);
-    for (let s = from; s < to; s++) { direct(ctx, lights, S[6 * s], S[6 * s + 1], S[6 * s + 2], S[6 * s + 3], S[6 * s + 4], S[6 * s + 5], o2); D[2 * s] = o2[0]; D[2 * s + 1] = o2[1]; }
+    for (let s = from; s < to; s++) { direct(ctx, lights, S[6 * s], S[6 * s + 1], S[6 * s + 2], S[6 * s + 3], S[6 * s + 4], S[6 * s + 5], o2); for (let c = 0; c < DS; c++) D[DS * s + c] = o2[c]; }
   } else {
     const D = new Float32Array(Dsab), R = new Float32Array(Rsab), H = hemi(K);
     for (let s = from; s < to; s++) {
@@ -187,7 +188,7 @@ if (!isMainThread) {
 async function run(key, K, nW) {
   const t0 = Date.now(), ctx = setup(key), nS = ctx.smp.length / 6;
   console.log(`${key}: ${ctx.nT} occluding triangles, ${ctx.lv.lights.length} lights, ${ctx.nTex} texels + ${ctx.nVert} vertices + ${ctx.lv.doors.length * 2} door points, atlas ${ctx.pack.W}x${ctx.pack.H}`);
-  const Dsab = new SharedArrayBuffer(nS * 2 * 4), Rsab = new SharedArrayBuffer(nS * 4 * 4);
+  const Dsab = new SharedArrayBuffer(nS * DS * 4), Rsab = new SharedArrayBuffer(nS * 4 * 4);
   const phase = ph => Promise.all(Array.from({ length: nW }, (_, w) => new Promise((res, rej) => {
     const from = Math.floor(nS * w / nW), to = Math.floor(nS * (w + 1) / nW);
     const wk = new Worker(fileURLToPath(import.meta.url), { workerData: { key, phase: ph, from, to, K, Dsab, Rsab } });
@@ -213,15 +214,27 @@ async function run(key, K, nW) {
     }));
   }
   const enc = e => Math.max(0, Math.min(255, Math.round(255 * Math.sqrt(Math.max(0, e) / LMCFG.emax))));
-  const val = s => [D[2 * s] + R[4 * s] * BOUNCE, D[2 * s + 1] + R[4 * s + 1] * BOUNCE, R[4 * s + 2]];   // the gather already sees occluders: AO only damps the torch
+  const val = s => [D[DS * s] + R[4 * s] * BOUNCE, D[DS * s + 1] + R[4 * s + 1] * BOUNCE, R[4 * s + 2]];   // the gather already sees occluders: AO only damps the torch
   // atlas
-  const { W, H } = ctx.pack, img = new Uint8Array(W * H * 4), have = new Uint8Array(W * H);
+  const { W, H } = ctx.pack, img = new Uint8Array(W * H * 4), have = new Uint8Array(W * H), dimg = new Uint8Array(W * H * 4);
+  // direction atlas (<key>_d.png): per light set, where the direct light comes from, in the face's two in-plane world
+  // axes (|nx| largest: z, y; |ny|: x, z; |nz|: x, y), times how directional it is (|mean direction|); 128 = straight on
+  const dirEnc = (s, set, nx, ny, nz, out, o) => {
+    const e = D[DS * s + set], tot = D[DS * s] + D[DS * s + 1] + (R[4 * s] + R[4 * s + 1]) * BOUNCE;
+    let x = D[DS * s + 2 + 3 * set], y = D[DS * s + 3 + 3 * set], z = D[DS * s + 4 + 3 * set];
+    const k = e > 1e-6 ? 1 / e : 0; x *= k; y *= k; z *= k;            // mean direction (length = how directional)
+    const share = tot > 1e-6 ? Math.min(1, D[DS * s + set] / Math.max(1e-6, set ? D[DS * s + 1] + R[4 * s + 1] * BOUNCE : D[DS * s] + R[4 * s] * BOUNCE)) : 0;   // direct share of this set's light
+    x *= share; y *= share; z *= share;
+    const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz), [u, v] = ax >= ay && ax >= az ? [z, y] : ay >= az ? [x, z] : [x, y];
+    out[o] = Math.max(0, Math.min(255, Math.round(128 + 127 * u))); out[o + 1] = Math.max(0, Math.min(255, Math.round(128 + 127 * v)));
+  };
   let s = 0;
   ctx.lv.cells.forEach(c => c.A.q.forEach((q, qi) => {
     const r = c.A.qr[qi];
     for (let j = 0; j < r[3]; j++) for (let i = 0; i < r[2]; i++, s++) {
       const [n, b, ao] = val(s), p = (r[1] + j) * W + r[0] + i;
       img[4 * p] = enc(n); img[4 * p + 1] = enc(b); img[4 * p + 2] = Math.round(ao * 255); img[4 * p + 3] = 255; have[p] = 1;
+      const S6 = ctx.smp; dirEnc(s, 0, S6[6 * s + 3], S6[6 * s + 4], S6[6 * s + 5], dimg, 4 * p); dirEnc(s, 1, S6[6 * s + 3], S6[6 * s + 4], S6[6 * s + 5], dimg, 4 * p + 2);
     }
   }));
   for (let pass = 0; pass < 2; pass++) {                  // dilate into the 1-texel borders
@@ -233,10 +246,10 @@ async function run(key, K, nW) {
         if (have[q]) { add.push(p, q); break; }
       }
     }
-    for (let k = 0; k < add.length; k += 2) { const p = add[k], q = add[k + 1]; for (let c = 0; c < 4; c++) img[4 * p + c] = img[4 * q + c]; have[p] = 1; }
+    for (let k = 0; k < add.length; k += 2) { const p = add[k], q = add[k + 1]; for (let c = 0; c < 4; c++) { img[4 * p + c] = img[4 * q + c]; dimg[4 * p + c] = dimg[4 * q + c]; } have[p] = 1; }
   }
   mkdirSync(OUT, { recursive: true });
-  writeFileSync(join(OUT, key + '.png'), png(W, H, img));
+  writeFileSync(join(OUT, key + '.png'), png(W, H, img)); writeFileSync(join(OUT, key + '_d.png'), png(W, H, dimg));
   const vl = new Uint8Array(ctx.vmap.length * 3);
   ctx.vmap.forEach((smp, k) => { const [n, b, ao] = val(smp); vl[3 * k] = enc(n); vl[3 * k + 1] = enc(b); vl[3 * k + 2] = Math.round(ao * 255); });
   writeFileSync(join(OUT, key + '.vl'), vl);
