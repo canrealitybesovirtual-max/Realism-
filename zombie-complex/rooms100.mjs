@@ -53,7 +53,7 @@ export const PURPOSES = {
 export const ROOMS100 = {
   '107B': { p: 'uniform', status: 'TESTING' }, '107C': { p: 'janitor', status: 'TESTING' }, '107A': { p: 'linen', status: 'TESTING' }, '117A': { p: 'medsupply', status: 'TESTING' }, '127A': { p: 'rations', status: 'TESTING' }, '127B': { p: 'waterchem', status: 'TESTING' },
   '137A': { p: 'elecspares', status: 'TESTING' }, '137B': { p: 'plumbspares', status: 'TESTING' }, '147A': { p: 'stationery', status: 'TESTING' }, 'Hot-bunk 147B': { p: 'hotbunk', status: 'TESTING' }, '157A Food store': { p: 'dryfood', status: 'TESTING' },
-  '157B Food store': { p: 'rations', status: 'TESTING' }, '167A': { p: 'paintlube', status: 'TESTING' }, '167B': { p: 'toolcrib' }, '166E': { p: 'riser' }, '106A': { p: 'commspares' }, '105A': { p: 'furniture' },
+  '157B Food store': { p: 'rations', status: 'TESTING' }, '167A': { p: 'paintlube', status: 'TESTING' }, '167B': { p: 'toolcrib', status: 'TESTING' }, '166E': { p: 'riser' }, '106A': { p: 'commspares' }, '105A': { p: 'furniture' },
   'Saferoom 116A': { p: 'saferoom' }, 'Saferoom store 126B': { p: 'safestore' }, '136A': { p: 'filterstore' }, 'CE workshop 136B': { p: 'workshop' }, '146A': { p: 'decon' },
   '146B': { p: 'lampstore' }, '166A': { p: 'general' }, 'Radiac maintenance': { p: 'radiac' }, 'Day tank': { p: 'daytank' }, 'Fire tank 2': { p: 'firetank' },
   'Fire tank 1': { p: 'firetank' }, 'Diesel fuel storage': { p: 'fuel' }, 'Main machine room': { p: 'machine' }, 'Main machine room#2': { p: 'machine' },
