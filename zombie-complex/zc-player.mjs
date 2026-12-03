@@ -55,9 +55,17 @@ export async function initPlayer({ scene, renderer, base = 'models/npc/', soldie
   // bones with no direction of their own (head, toes) take their parent's swing
   const hipS0 = S('Hips').position.clone(), hipT = tb.Hip, hipR0 = wp(tb.Hip), kH = hipR0.y / wp(S('Hips')).y;   // root is at the origin here: hipR0 is in root space
   const bones = {}; for (const k in tb) bones[k] = tb[k];
+  // hand frames at bind: fingers (wrist -> middle knuckle) and palm normal (toward the body's middle), in the hand bone's own frame
+  const HF = {}; for (const sd of ['L', 'R']) { const h = tb[sd + '_Hand'], m = tb[sd + '_Mid1'], th = tb[sd + '_Thumb1']; if (!h || !m || !th) continue;
+    const hp = wp(h), F = wp(m).sub(hp).normalize(); let N = new THREE.Vector3().crossVectors(F, wp(th).sub(hp)).normalize();
+    if (N.dot(new THREE.Vector3(-hp.x, 0, 0)) < 0) N.negate();
+    const inv = wq(h).invert(); HF[sd] = { f: F.applyQuaternion(inv), n: N.applyQuaternion(inv) };
+    HF[sd].fingers = ['Index', 'Mid', 'Ring', 'Pinky'].map(f => [1, 2, 3].map(j => tb[sd + '_' + f + j]).filter(Boolean));
+    HF[sd].thumb = [1, 2, 3].map(j => tb[sd + '_Thumb' + j]).filter(Boolean); }
+  const pouchL = new THREE.Vector3(0.16, hipR0.y - 0.03, 0.07);   // magazine pouch on your left hip (root frame: left = +x)
   // ---- state
   const st = { yaw: 0, bodyYaw: 0, phase: 0, w: {}, fp: true, ik: { R: null, L: null }, last: new THREE.Vector3(), vel: new THREE.Vector3(), init: false };
-  const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3();
+  const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 
   function setFirstPerson(fp) { st.fp = fp; model.traverse(o => { if (o.isMesh && o.userData.fpHide) o.visible = !fp; }); }
   setFirstPerson(true);
@@ -106,9 +114,24 @@ export async function initPlayer({ scene, renderer, base = 'models/npc/', soldie
     rot(lo, wp(hand).sub(wp(lo)), a.clone().addScaledVector(dir, d).sub(wp(lo)));
   };
 
+  // turn a hand so its fingers point along F and its palm faces N (world), then curl the fingers (rad per joint)
+  const _bF = new THREE.Matrix4(), _bL = new THREE.Matrix4(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();
+  function orient(sd, F, N) { const h = bones[sd + '_Hand'], H = HF[sd]; if (!H) return;
+    _x.copy(F).normalize(); _y.copy(N).addScaledVector(_x, -N.dot(_x)).normalize(); _z.crossVectors(_x, _y); _bF.makeBasis(_x, _y, _z);
+    _x.copy(H.f); _y.copy(H.n).addScaledVector(_x, -H.n.dot(_x)).normalize(); _z.crossVectors(_x, _y); _bL.makeBasis(_x, _y, _z).invert();
+    _q.setFromRotationMatrix(_bF.multiply(_bL)); h.quaternion.copy(h.parent.getWorldQuaternion(_q2).invert().multiply(_q)); h.updateMatrixWorld(true); }
+  function curl(sd, ks, thumbK) { const H = HF[sd]; if (!H) return; const h = bones[sd + '_Hand'], hq = wq(h);
+    const F = H.f.clone().applyQuaternion(hq), N = H.n.clone().applyQuaternion(hq), A = new THREE.Vector3().crossVectors(F, N).normalize();
+    H.fingers.forEach((ch, i) => ch.forEach((b, j) => { const k = ks[i][j]; if (!k) return; _q.setFromAxisAngle(A, k).multiply(wq(b)); b.quaternion.copy(b.parent.getWorldQuaternion(_q2).invert().multiply(_q)); b.updateMatrixWorld(true); }));
+    H.thumb.forEach((b, j) => { _q.setFromAxisAngle(F, (sd === 'R' ? -1 : 1) * thumbK * (j ? 0.5 : 0.3)).multiply(wq(b)); b.quaternion.copy(b.parent.getWorldQuaternion(_q2).invert().multiply(_q)); b.updateMatrixWorld(true); }); }
+  const gx = new THREE.Vector3(), gy = new THREE.Vector3(), gz = new THREE.Vector3(), _F = new THREE.Vector3(), _N = new THREE.Vector3(), _W = new THREE.Vector3();
+  const CURL_GRIP = (t) => [[0.25 + 0.35 * t, 0.45 + 0.35 * t, 0.35], [1.15, 1.25, 0.9], [1.2, 1.25, 0.9], [1.2, 1.2, 0.9]];   // index on the trigger
+  const CURL_WRAP = [[1.0, 1.1, 0.8], [1.1, 1.2, 0.85], [1.15, 1.2, 0.85], [1.15, 1.15, 0.85]], CURL_LOOSE = [[0.35, 0.4, 0.3], [0.4, 0.45, 0.3], [0.45, 0.45, 0.3], [0.5, 0.45, 0.3]];
+  const pouchW = (out) => root.localToWorld(out.copy(pouchL));
+
   // per frame. pos: feet (P.pos), yaw: view yaw (camera convention: looks -z at 0), crouch 0..1, run: Shift,
   // hands: { R: Vector3|null, L: Vector3|null } world targets (gun grip / handguard or controllers)
-  function tick(dt, pos, yaw, crouch, run, hands, eye) {
+  function tick(dt, pos, yaw, crouch, run, hands, eye, recoil = 0) {
     // shoulders follow the view with a little lag; past 60 deg they catch up at once
     let dy = yaw - st.bodyYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     st.bodyYaw += Math.abs(dy) > 1.05 ? dy - Math.sign(dy) * 1.05 : dy * Math.min(1, dt * 6);
@@ -118,10 +141,31 @@ export async function initPlayer({ scene, renderer, base = 'models/npc/', soldie
     root.position.set((eye ? eye.x : pos.x) + bx, pos.y, (eye ? eye.z : pos.z) + bz); root.rotation.y = st.bodyYaw + Math.PI;
     root.updateMatrixWorld(true);
     retarget();
+    if (recoil > 0.001 && bones.Spine02) { _q.setFromAxisAngle(_v.set(Math.cos(st.bodyYaw), 0, -Math.sin(st.bodyYaw)), -0.07 * recoil).multiply(wq(bones.Spine02));   // the shot pushes your chest and shoulders back
+      bones.Spine02.quaternion.copy(bones.Spine02.parent.getWorldQuaternion(_q2).invert().multiply(_q)); bones.Spine02.updateMatrixWorld(true); }
     if (hands) {
-      if (hands.R) ik(bones.R_Upperarm, bones.R_Forearm, bones.R_Hand, hands.R, wp(bones.R_Upperarm).add(_v.set(Math.cos(st.bodyYaw) * 0.4, -0.6, -Math.sin(st.bodyYaw) * 0.4)));
-      if (hands.L) ik(bones.L_Upperarm, bones.L_Forearm, bones.L_Hand, hands.L, wp(bones.L_Upperarm).add(_v.set(-Math.cos(st.bodyYaw) * 0.4, -0.6, Math.sin(st.bodyYaw) * 0.4)));
+      const poleR = wp(bones.R_Upperarm).add(_v.set(Math.cos(st.bodyYaw) * 0.4, -0.6, -Math.sin(st.bodyYaw) * 0.4)), poleL = wp(bones.L_Upperarm).add(_v2.set(-Math.cos(st.bodyYaw) * 0.4, -0.6, Math.sin(st.bodyYaw) * 0.4));
+      if (hands.q) { gx.set(1, 0, 0).applyQuaternion(hands.q); gy.set(0, 1, 0).applyQuaternion(hands.q); gz.set(0, 0, -1).applyQuaternion(hands.q); }   // gun right, up, forward
+      if (hands.R) {
+        if (hands.q) {   // firing hand fitted to the grip: palm on the grip's right side, knuckles forward, wrist behind
+          _F.copy(gz).multiplyScalar(0.92).addScaledVector(gy, 0.25).normalize(); _N.copy(gx).negate();
+          _W.copy(hands.R).addScaledVector(gx, 0.022).addScaledVector(_F, -0.07).addScaledVector(_N, -0.012);
+          ik(bones.R_Upperarm, bones.R_Forearm, bones.R_Hand, _W, poleR); orient('R', _F, _N); curl('R', CURL_GRIP(hands.trig || 0), 0.9);
+        } else ik(bones.R_Upperarm, bones.R_Forearm, bones.R_Hand, hands.R, poleR);
+      }
+      if (hands.L) {
+        if (hands.q && hands.Lfit) {   // support hand: under the handguard (rifle) or cupping the firing hand (pistol)
+          if (hands.kind === 'pistol') { _N.copy(gx).multiplyScalar(0.9).addScaledVector(gy, 0.3).normalize(); _F.copy(gz).multiplyScalar(0.6).addScaledVector(gy, -0.5).addScaledVector(gx, 0.4).normalize(); }
+          else { _N.copy(gy).multiplyScalar(0.75).addScaledVector(gx, 0.65).normalize(); _F.copy(gz).multiplyScalar(0.85).addScaledVector(gx, 0.45).normalize(); }
+          _W.copy(hands.L).addScaledVector(_N, -0.03).addScaledVector(_F, -0.065);
+          ik(bones.L_Upperarm, bones.L_Forearm, bones.L_Hand, _W, poleL); orient('L', _F, _N); curl('L', CURL_WRAP, 0.8);
+        } else {
+          ik(bones.L_Upperarm, bones.L_Forearm, bones.L_Hand, hands.L, poleL);
+          if (hands.Lq) { _F.set(0, -0.6, -0.8).applyQuaternion(hands.Lq); _N.set(1, 0, 0).applyQuaternion(hands.Lq); orient('L', _F, _N); }   // your left controller's pose
+          curl('L', hands.Lmag ? CURL_WRAP : CURL_LOOSE, 0.5);
+        }
+      }
     }
   }
-  return { tick, root, setFirstPerson, st, bones };
+  return { tick, root, setFirstPerson, st, bones, pouchW };
 }

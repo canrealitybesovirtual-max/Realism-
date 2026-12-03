@@ -26,7 +26,7 @@
 <div id="start"><div class="card">
   <h1>Zombie Complex · Phase 1 greybox</h1>
   <p>Layout from <code>levels.mjs</code>: all five levels, real doors, fire doors, stairs and streaming. You start in the 100 Level saferoom.</p>
-  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · <kbd>C</kbd> crouch · <kbd>E</kbd> open / close door · walk into a door to push it · <kbd>F</kbd> flashlight · <kbd>H</kbd> stats · <kbd>P</kbd> freeze culling · <kbd>1</kbd> Glock · <kbd>2</kbd> AKM · <kbd>3</kbd> AWM · <kbd>Q</kbd> put away · click fire · right button aim · <kbd>R</kbd> reload · <kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>5</kbd> jump to a level's stair 1 · <kbd>L</kbd> room numbers</p>
+  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · <kbd>C</kbd> crouch · <kbd>E</kbd> open / close door · walk into a door to push it · <kbd>F</kbd> flashlight · <kbd>H</kbd> stats · <kbd>P</kbd> freeze culling · <kbd>1</kbd> Glock · <kbd>2</kbd> AKM · <kbd>3</kbd> AWM · <kbd>Q</kbd> put away · click fire · right button aim · <kbd>R</kbd> reload · <kbd>V</kbd> rack · <kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>5</kbd> jump to a level's stair 1 · <kbd>L</kbd> room numbers</p>
   <p>Headset: left stick walk, right stick turn, trigger opens doors, flashlight on the right hand, left <kbd>Y</kbd> room numbers.</p>
   <div class="row"><button id="go">Walk (computer)</button><button id="vr" class="alt">Enter VR</button></div>
 </div></div>
@@ -716,16 +716,17 @@ renderer.xr.addEventListener('sessionstart', () => { const r = XR.ctrl.find(c =>
 let PB = null, ARMS = null;
 if (!/[?&]body=off/.test(location.search)) try { PB = await initPlayer({ scene, renderer }); window.__zcBody = PB; } catch (e) { console.warn('player body', e); }
 if (!/[?&]guns=off/.test(location.search)) try { ARMS = createArms({ scene, camera, renderer, rig, player: { RAPIER, world, body: pcol, look: P }, hub: { aimed: () => false }, enemies: { proxies: () => (NPC ? NPC.proxies : []) } }); window.__zcArms = ARMS; } catch (e) { console.warn('guns', e); }
-const _eyeW = new THREE.Vector3(), _bq = new THREE.Quaternion(), _be = new THREE.Euler(), _xrH = { R: new THREE.Vector3(), L: new THREE.Vector3() };
+const _pouchW = new THREE.Vector3(), _eyeW = new THREE.Vector3(), _bq = new THREE.Quaternion(), _be = new THREE.Euler(), _xrH = { R: new THREE.Vector3(), L: new THREE.Vector3(), q: new THREE.Quaternion() };
 function bodyTick(dt, xr) {
   if (ARMS) ARMS.update(dt, now);
   if (!PB) return;
   camera.getWorldPosition(_eyeW);
   const yaw = xr ? _be.setFromQuaternion(camera.getWorldQuaternion(_bq), 'YXZ').y : P.yaw;
   let hands = ARMS ? ARMS.hands() : null;
-  if (xr) { const r = XR.ctrl.find(c => c.userData.hand === 'right'), l = XR.ctrl.find(c => c.userData.hand === 'left');   // your real hands
-    hands = { R: hands ? hands.R : r ? r.getWorldPosition(_xrH.R) : null, L: l ? l.getWorldPosition(_xrH.L) : null }; }
-  PB.tick(dt, P.pos, yaw, P.crouch, keys.has('ShiftLeft') || keys.has('ShiftRight'), hands, _eyeW);
+  if (xr && !hands) { const r = XR.ctrl.find(c => c.userData.hand === 'right'), l = XR.ctrl.find(c => c.userData.hand === 'left');   // no gun: your real hands
+    hands = { R: r ? r.getWorldPosition(_xrH.R) : null, L: l ? l.getWorldPosition(_xrH.L) : null, Lq: l ? l.getWorldQuaternion(_xrH.q) : null }; }
+  PB.tick(dt, P.pos, yaw, P.crouch, keys.has('ShiftLeft') || keys.has('ShiftRight'), hands, _eyeW, ARMS ? ARMS.state.recoil || 0 : 0);
+  if (ARMS) ARMS.setPouch(PB.pouchW(_pouchW));
 }
 renderer.xr.addEventListener('sessionend', () => { camera.add(torch, torch.target); torch.position.set(0.18, -0.15, 0); torch.target.position.set(0.18, -0.15, -1); rig.rotation.set(0, 0, 0); });
 

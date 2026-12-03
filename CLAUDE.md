@@ -3969,3 +3969,12 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   fire, right button aim (AWM scope, wheel zoom), R reload; headset right grip cycles guns, trigger fires (right trigger no
   longer opens doors while a gun is out). Level jumps moved to Shift+1-5. Rounds hit the zombie NPCs (invisible capsule
   per NPC): hit reactions, the fourth round a death, he gets up after 7 s.
+- Gun handling (zc-arms.mjs): each gun has a chamber, a magazine (in or out, rounds) and a slide / handle / bolt (slideG,
+  TRAVEL); no round in the chamber = dry click; a pistol locks open when empty. Computer: R = reload timeline (left hand to
+  the magazine, it drops as a Rapier rigid body, hand to the pouch on your left hip, new magazine in, racks if the chamber
+  was empty), V = rack (a chambered round comes out). Headset: A drops the magazine, left grip at the hip pouch takes one,
+  push its top into the magwell (7 cm), left grip on the slide / charging handle / bolt and pull back to rack, B releases a
+  locked slide, left grip on the handguard holds it. Spares: 5 magazines.
+- Hands (zc-player.mjs orient / curl): the soldier's own gloved hands are turned onto the grip (palm on the grip's side,
+  knuckles forward) and the handguard (palm up-right) or cup the pistol grip; fingers curl per joint, the index rests on the
+  trigger and curls when you fire. Recoil pushes the chest back (Spine02).

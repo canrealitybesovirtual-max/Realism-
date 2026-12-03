@@ -25,10 +25,10 @@ const GUNS = {
     snd: ['awp1'], rate: 1, reload: 2.2, hip: [0.16, -0.19, -0.2], mag: ['akMagOut2', 'akMagIn1'], spread: 0.04, scope: true },
 };
 const ORDER = ['g17', 'akmn', 'awp'];
+const TRAVEL = { g17: 0.045, akmn: 0.11, awp: 0.085 };   // slide / charging handle / bolt travel (m)
 
 export function createArms({ scene, camera, renderer, rig, player, hub, enemies }) {
   const tpl = {}, state = { cur: null, rounds: {}, aim: 0, mag: 6, reloading: 0, nextShot: 0, kick: 0, trigger: false };
-  for (const k of ORDER) state.rounds[k] = GUNS[k].cap;
   const holder = new THREE.Group(); camera.add(holder);           // computer: in front of the eye
   const loader = new GLTFLoader();
   const hold = (d, a) => new THREE.Vector3(a[0] - d.palm[0] + HOLD[0], a[1] - d.palm[1] + HOLD[1], a[2] - d.palm[2] + HOLD[2]);
@@ -67,8 +67,16 @@ export function createArms({ scene, camera, renderer, rig, player, hub, enemies 
       }
       const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, color: '#ffd9a0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
       flash.position.copy(hold(d, d.muzzle)).add(new THREE.Vector3(0, 0, -0.04)); flash.scale.setScalar(type === 'g17' ? 0.12 : 0.22); flash.visible = false; obj.add(flash);
+      // moving parts: the slide / charging handle / bolt (racks along +z) and the magazine (comes out, its top is the magwell)
+      const slideG = new THREE.Group(), magG = new THREE.Group();
+      for (const m of [...obj.children]) { if (m.userData.part === 'slide') slideG.add(m); else if (m.userData.part === 'mag') magG.add(m); }
+      obj.add(slideG, magG);
+      const bb = g => new THREE.Box3().setFromObject(g), mb = bb(magG), sbb = bb(slideG);
+      const magTop = new THREE.Vector3((mb.min.x + mb.max.x) / 2, mb.max.y, (mb.min.z + mb.max.z) / 2), magSize = mb.getSize(new THREE.Vector3());
+      // where the left hand pulls: pistol = the slide's rear serrations, AKM = the charging handle (right side), AWM = the bolt handle
+      const handle = type === 'g17' ? new THREE.Vector3(0, (sbb.min.y + sbb.max.y) / 2, sbb.max.z - 0.012) : new THREE.Vector3(sbb.max.x, (sbb.min.y + sbb.max.y) / 2, (sbb.min.z + sbb.max.z) / 2);
       obj.traverse((o) => { o.frustumCulled = false; });
-      return { d, obj, eye, muzzle: hold(d, d.muzzle), flash };
+      return { d, obj, eye, muzzle: hold(d, d.muzzle), flash, slideG, magG, magTop, magSize, magCtr: mb.getCenter(new THREE.Vector3()), handle, travel: TRAVEL[type] };
     }));
   }
   const flashTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,250,230,1)'); g.addColorStop(0.25, 'rgba(255,190,90,0.8)'); g.addColorStop(1, 'rgba(255,120,30,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
@@ -118,12 +126,16 @@ export function createArms({ scene, camera, renderer, rig, player, hub, enemies 
     }
     if (best) best.fn();
   }
+  // ---- per-gun state: chamber, magazine in the gun, rounds in it, slide / bolt position, locked open; spare magazines
+  const G = {}; for (const k of ORDER) G[k] = { chamber: true, magIn: true, rounds: GUNS[k].cap - 1, slideT: 0, locked: false };
+  state.spares = 5;   // full magazines in your pouches (each gun takes its own; refilled by picking up ... later)
+  const cur = () => state.cur && tpl[state.cur] && tpl[state.cur].v;
   const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion();
   function fire() {
-    const T = state.cur && tpl[state.cur] && tpl[state.cur].v; if (!T || state.reloading > 0 || state.boltT > 0) return;
-    const d = T.d;
-    if (state.rounds[state.cur] <= 0) { play('dry1', 1, 0.5); state.trigger = false; return; }
-    state.rounds[state.cur]--;
+    const T = cur(); if (!T || state.anim || state.boltT > 0) return;
+    const d = T.d, g = G[state.cur];
+    if (!g.chamber) { play('dry1', 1, 0.5); state.trigger = false; return; }
+    g.chamber = false;
     play(d.snd[Math.floor(Math.random() * d.snd.length)], d.rate, 0.75);
     T.flash.visible = true; T.flash.material.rotation = Math.random() * 6.28; state.flashT = 0.045;
     const xr = renderer.xr.isPresenting;
@@ -135,35 +147,65 @@ export function createArms({ scene, camera, renderer, rig, player, hub, enemies 
       player.look.pitch = Math.min(1.45, player.look.pitch + d.rec.rise * (0.6 + 0.4 * Math.random()));
       player.look.yaw += (Math.random() - 0.5) * d.rec.rise * 0.4;
     }
-    state.kick = 1;
+    state.kick = 1; state.recoil = Math.min(1.5, (state.recoil || 0) + (state.cur === 'g17' ? 0.5 : state.cur === 'awp' ? 1.2 : 0.7));
     shoot(_o, _d);
-    if (d.bolt) { state.boltT = d.bolt; setTimeout(() => play('smgBoltBack', 0.8, 0.5), 350); setTimeout(() => play('smgBoltFwd', 0.8, 0.5), 700); }
+    if (d.bolt) {   // bolt action: worked by hand (computer: automatic after 0.35 s)
+      state.boltT = d.bolt; state.boltAuto = !xr;
+    } else if (g.magIn && g.rounds > 0) { g.rounds--; g.chamber = true; state.cycle = 1; }   // the slide cycles, the next round goes in
+    else if (state.cur === 'g17') g.locked = true;   // empty: the slide locks back
+    else state.cycle = 1;
     if (xr) pulse(0.8, 40);
   }
+  // ---- dropped magazines: real rigid bodies (Rapier), gone after 40 s, at most 10
+  const drops = [];
+  function magClone(T) { const grp = new THREE.Group(); for (const m of T.magG.children) { const c = new THREE.Mesh(m.geometry, m.material); c.raycast = () => {}; c.position.copy(T.magCtr).negate(); grp.add(c); } return grp; }   // origin = the magazine's centre
+  function dropMag(T, pos, quat, vel) {
+    const grp = magClone(T), R = player.RAPIER;
+    const b = player.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(pos.x, pos.y, pos.z).setRotation(quat).setLinvel(vel.x, vel.y, vel.z).setAngvel({ x: (Math.random() - 0.5) * 4, y: (Math.random() - 0.5) * 4, z: (Math.random() - 0.5) * 4 }));
+    player.world.createCollider(R.ColliderDesc.cuboid(T.magSize.x / 2, T.magSize.y / 2, T.magSize.z / 2).setDensity(900).setFriction(0.8).setRestitution(0.15), b);
+    scene.add(grp); drops.push({ grp, b, t: 0 }); if (drops.length > 10) killDrop(drops.shift());
+  }
+  const dropFromGun = (T, vel) => { T.obj.updateMatrixWorld(true); dropMag(T, T.obj.localToWorld(T.magCtr.clone()), T.obj.getWorldQuaternion(new THREE.Quaternion()), vel); };
+  function killDrop(D) { D.grp.removeFromParent(); try { player.world.removeRigidBody(D.b); } catch (e) {} }
+  // ---- a magazine in your left hand (reloads)
+  let handMag = null;
+  // ---- reload / rack: timelines that move your left hand (computer); the headset does them by hand
+  const ease = t => t * t * (3 - 2 * t);
   function reload() {
-    const T = state.cur && tpl[state.cur] && tpl[state.cur].v; if (!T || state.reloading > 0 || state.rounds[state.cur] >= T.d.cap) return;
-    state.reloading = T.d.reload; play(T.d.mag[0], 1, 0.6); setTimeout(() => play(T.d.mag[1], 1, 0.6), T.d.reload * 600);
+    const T = cur(); if (!T || state.anim || renderer.xr.isPresenting) return;
+    const g = G[state.cur]; if (g.magIn && g.rounds >= T.d.cap - (g.chamber ? 1 : 0) && !g.locked) return;
+    if (state.spares <= 0) { play('dry1', 0.8, 0.4); return; }
+    state.anim = { kind: 'reload', t: 0, rack: !g.chamber, ev: {} };
+  }
+  function rack() { const T = cur(); if (!T || state.anim || renderer.xr.isPresenting || T.d.bolt) return; state.anim = { kind: 'rack', t: 0, ev: {} }; }
+  function doRack(T) {   // the slide / handle goes back and home: a chambered round flies out, the next one goes in
+    const g = G[state.cur];
+    if (g.chamber) { g.chamber = false; play('pickup1', 1.6, 0.3); }
+    if (g.magIn && g.rounds > 0) { g.rounds--; g.chamber = true; }
+    g.locked = false; play(state.cur === 'g17' ? 'glkRackFwd1' : 'akRackFwd1', 1, 0.6);
   }
   function equip(type) {
-    if (state.cur && tpl[state.cur] && tpl[state.cur].v) tpl[state.cur].v.obj.removeFromParent();
-    state.cur = type; state.aim = 0; hud();
+    if (cur()) cur().obj.removeFromParent();
+    if (handMag) { handMag.removeFromParent(); handMag = null; }
+    state.cur = type; state.aim = 0; state.anim = null; hud();
     if (!type) return;
-    const d = GUNS[type]; d.snd.forEach(sound); d.mag.forEach(sound); ['dry1', 'smgBoltBack', 'smgBoltFwd', 'pickup1'].forEach(sound);
+    const d = GUNS[type]; d.snd.forEach(sound); d.mag.forEach(sound); ['dry1', 'smgBoltBack', 'smgBoltFwd', 'pickup1', 'glkRackBack1', 'glkRackFwd1', 'akRackBack1', 'akRackFwd1'].forEach(sound);
     load(type).then((v) => { tpl[type].v = v; if (state.cur === type) { place(); play('pickup1', 1, 0.5); } });
   }
   function place() {
-    const T = state.cur && tpl[state.cur] && tpl[state.cur].v; if (!T) return;
+    const T = cur(); if (!T) return;
     if (renderer.xr.isPresenting && grip) grip.add(T.obj); else holder.add(T.obj);
   }
 
   // ---- input ----------------------------------------------------------------------------------
   const desk = () => document.pointerLockElement && !renderer.xr.isPresenting;
   addEventListener('keydown', (e) => {
-    if (!desk() || e.repeat) return;
+    if (!desk() || e.repeat || e.shiftKey) return;
     const i = { Digit1: 0, Digit2: 1, Digit3: 2 }[e.code];
     if (i !== undefined) equip(state.cur === ORDER[i] ? null : ORDER[i]);
     else if (e.code === 'KeyQ') equip(null);
     else if (e.code === 'KeyR') reload();
+    else if (e.code === 'KeyV') rack();
   });
   addEventListener('mousedown', (e) => {
     if (!desk()) return;
@@ -174,19 +216,42 @@ export function createArms({ scene, camera, renderer, rig, player, hub, enemies 
   addEventListener('contextmenu', (e) => e.preventDefault());
   addEventListener('wheel', (e) => { if (desk() && state.cur === 'awp' && state.aim > 0.5) state.mag = Math.max(3, Math.min(25, state.mag * (e.deltaY > 0 ? 0.85 : 1.18))); });
 
-  // headset: the right hand's grip space holds the gun; its controller ray fires
-  let grip = null, ctrlR = null, ctrlI = -1, gpPrev = {};
+  // headset: the right hand's grip space holds the gun (right grip cycles guns), trigger fires, A drops the magazine,
+  // B releases a locked slide; the left hand takes a magazine from the pouch on your left hip, pushes it into the magwell,
+  // grabs the slide / charging handle / bolt and pulls it back to rack, or holds the handguard
+  let grip = null, gripL = null, ctrlR = null, ctrlL = null, ctrlI = -1, gpPrev = {};
+  const L = { mode: null, start: new THREE.Vector3(), t0: 0 };   // left hand: null | 'mag' | 'rack' | 'guard'
+  const grips = [];
   for (let i = 0; i < 2; i++) {
     const g = renderer.xr.getControllerGrip(i), c = renderer.xr.getController(i);
-    rig.add(g);
-    c.addEventListener('connected', (ev) => { if (ev.data.handedness === 'right') { grip = g; ctrlR = ev.data; ctrlI = i; place(); } });
+    rig.add(g); grips.push(g);
+    c.addEventListener('connected', (ev) => { if (ev.data.handedness === 'right') { grip = g; ctrlR = ev.data; ctrlI = i; place(); } else { gripL = g; ctrlL = ev.data; } });
     c.addEventListener('selectstart', () => { if (i === ctrlI && state.cur && !hub.aimed(i)) { state.trigger = true; fire(); } });
     c.addEventListener('selectend', () => { if (i === ctrlI) state.trigger = false; });
-    c.addEventListener('squeezestart', () => { if (i === ctrlI) { const k = ORDER.indexOf(state.cur); equip(k + 1 < ORDER.length ? ORDER[k + 1] : null); } });
+    c.addEventListener('squeezestart', () => { if (i === ctrlI) { const k = ORDER.indexOf(state.cur); equip(k + 1 < ORDER.length ? ORDER[k + 1] : null); } else leftGrab(g); });
+    c.addEventListener('squeezeend', () => { if (i !== ctrlI) leftLet(g); });
+  }
+  const _w = new THREE.Vector3(), _w2 = new THREE.Vector3();
+  function leftGrab(g) {
+    const T = cur(); g.getWorldPosition(_w);
+    if (pouch && _w.distanceTo(pouch) < 0.16 && state.spares > 0 && !handMag) { state.spares--; if (T) { handMag = magClone(T); g.add(handMag); handMag.position.set(0, -0.02, -0.03); } L.mode = 'mag'; pulseL(0.4, 20); play('pickup1', 1.2, 0.4); return; }
+    if (!T) return;
+    T.obj.updateMatrixWorld(true);
+    if (_w.distanceTo(_w2.copy(T.handle).applyMatrix4(T.obj.matrixWorld)) < 0.1) { L.mode = 'rack'; L.start.copy(_w); pulseL(0.3, 15); return; }
+    const guard = _w2.set(0, T.muzzle.y - 0.045, T.muzzle.z * 0.5 + HOLD[2] * 0.5).applyMatrix4(T.obj.matrixWorld);
+    if (_w.distanceTo(guard) < 0.16 || (state.cur === 'g17' && _w.distanceTo(_w2.set(0, HOLD[1], HOLD[2]).applyMatrix4(T.obj.matrixWorld)) < 0.14)) L.mode = 'guard';
+  }
+  function leftLet(g) {
+    const T = cur();
+    if (L.mode === 'mag' && handMag) { if (T) dropMag(T, handMag.getWorldPosition(new THREE.Vector3()), handMag.getWorldQuaternion(new THREE.Quaternion()), new THREE.Vector3()); handMag.removeFromParent(); handMag = null; }   // let go of a magazine: it falls
+    if (L.mode === 'rack' && T) { const gg = G[state.cur]; if (gg.slideT > 0.85) { doRack(T); if (T.d.bolt) state.boltT = 0; } gg.slideT = 0; }
+    L.mode = null;
   }
   renderer.xr.addEventListener('sessionstart', place);
   renderer.xr.addEventListener('sessionend', place);
   function pulse(k, ms) { const a = ctrlR && ctrlR.gamepad && ctrlR.gamepad.hapticActuators && ctrlR.gamepad.hapticActuators[0]; if (a && a.pulse) a.pulse(k, ms); }
+  function pulseL(k, ms) { const a = ctrlL && ctrlL.gamepad && ctrlL.gamepad.hapticActuators && ctrlL.gamepad.hapticActuators[0]; if (a && a.pulse) a.pulse(k, ms); }
+  let pouch = null;   // world position of the magazine pouch (the player body sets it each frame: setPouch)
 
   // ---- HUD and scope ----------------------------------------------------------------------------
   const hudEl = document.createElement('div');
@@ -199,33 +264,81 @@ export function createArms({ scene, camera, renderer, rig, player, hub, enemies 
   document.body.appendChild(scopeEl);
   let hudText = '';
   function hud() {
-    const t = state.cur ? `${GUNS[state.cur].label} · ${state.reloading > 0 ? 'reloading' : state.rounds[state.cur] + ' / ' + GUNS[state.cur].cap}` : (document.pointerLockElement ? '1 Glock · 2 AKM · 3 AWM' : '');
+    const g = state.cur && G[state.cur], t = state.cur ? `${GUNS[state.cur].label} · ${g.magIn ? g.rounds : '-'}+${g.chamber ? 1 : 0} · mags ${state.spares}${g.locked ? ' · locked open' : ''}` : (document.pointerLockElement ? '1 Glock · 2 AKM · 3 AWM' : '');
     if (t !== hudText) { hudText = t; hudEl.textContent = t; }
   }
   const baseFov = camera.fov;
 
   // ---- per frame --------------------------------------------------------------------------------
-  const hipV = new THREE.Vector3(), adsV = new THREE.Vector3();
+  const hipV = new THREE.Vector3(), adsV = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _gq = new THREE.Quaternion();
+  // left-hand points in the gun's frame (world each frame): handguard / pistol cup, magazine bottom, slide handle
+  const P = {
+    guard: (T, out) => state.cur === 'g17' ? out.set(HOLD[0] - 0.035, HOLD[1] - 0.045, HOLD[2]) : out.set(0, T.muzzle.y - 0.045, T.muzzle.z * 0.5 + HOLD[2] * 0.5),
+    well: (T, out) => out.copy(T.magCtr).add(_b.set(0, -T.magSize.y * 0.5, 0)),
+    under: (T, out) => out.copy(T.magCtr).add(_b.set(0, -T.magSize.y * 0.5 - 0.1, 0.03)),
+    handle: (T, out) => out.copy(T.handle).add(_b.set(state.cur === 'g17' ? 0 : 0.02, 0, G[state.cur].slideT * T.travel)),
+  };
+  const toW = (T, f) => { const v = f(T, new THREE.Vector3()); return T.obj.localToWorld(v); };
+  // timelines: [time, where] (where: a P key or 'pouch'), events at times
+  const TL = {
+    reload: (a) => [[0, 'guard'], [0.3, 'well'], [0.65, 'pouch'], [1.0, 'under'], [1.15, 'well'], ...(a.rack ? [[1.4, 'handle'], [1.6, 'handle'], [1.85, 'guard']] : [[1.4, 'guard']])],
+    rack: () => [[0, 'guard'], [0.25, 'handle'], [0.45, 'handle'], [0.7, 'guard']],
+  };
+  function animTick(T, dt) {
+    const a = state.anim, g = G[state.cur]; a.t += dt; const key = TL[a.kind](a), end = key[key.length - 1][0];
+    const ev = (t, f) => { if (a.t >= t && !a.ev[t]) { a.ev[t] = 1; f(); } };
+    if (a.kind === 'reload') {
+      ev(0.3, () => { if (g.magIn) { dropFromGun(T, _a.set(0, -0.5, 0)); g.magIn = false; } play(T.d.mag[0], 1, 0.6); });
+      ev(0.65, () => { state.spares--; handMag = magClone(T); scene.add(handMag); play('pickup1', 1.3, 0.3); });
+      ev(1.15, () => { if (handMag) { handMag.removeFromParent(); handMag = null; } g.magIn = true; g.rounds = T.d.cap; play(T.d.mag[1], 1, 0.6); });
+      if (a.rack) { ev(1.4, () => play(state.cur === 'g17' ? 'glkRackBack1' : 'akRackBack1', 1, 0.6)); ev(1.6, () => doRack(T)); g.slideT = a.t > 1.4 && a.t < 1.6 ? ease((a.t - 1.4) / 0.2) : 0; }
+    } else { ev(0.25, () => play(state.cur === 'g17' ? 'glkRackBack1' : 'akRackBack1', 1, 0.6)); ev(0.45, () => doRack(T)); g.slideT = a.t > 0.25 && a.t < 0.45 ? ease((a.t - 0.25) / 0.2) : 0; }
+    // left hand between keyframes
+    let k = 0; while (k + 1 < key.length && key[k + 1][0] <= a.t) k++;
+    const at = w => w === 'pouch' ? (pouch ? _b.copy(pouch) : toW(T, P.guard)) : toW(T, P[w]);
+    const A = at(key[k][1]).clone(), B = k + 1 < key.length ? at(key[k + 1][1]) : A;
+    const u = k + 1 < key.length ? ease(Math.min(1, (a.t - key[k][0]) / (key[k + 1][0] - key[k][0]))) : 1;
+    state.Lw.copy(A).lerp(B, u);
+    if (handMag) { handMag.position.copy(state.Lw).add(_a.set(0, 0.06, 0)); handMag.quaternion.copy(T.obj.getWorldQuaternion(_gq)); }
+    if (a.t >= end) { state.anim = null; g.slideT = 0; }
+  }
+  state.Lw = new THREE.Vector3();
   function update(dt, now) {
-    const T = state.cur && tpl[state.cur] && tpl[state.cur].v;
-    if (state.reloading > 0) { state.reloading -= dt; if (state.reloading <= 0) state.rounds[state.cur] = GUNS[state.cur].cap; }
-    if (state.boltT > 0) state.boltT -= dt;
+    const T = cur(), g = state.cur && G[state.cur], xr = renderer.xr.isPresenting;
+    for (let i = drops.length - 1; i >= 0; i--) { const D = drops[i]; D.t += dt; const p = D.b.translation(), q = D.b.rotation(); D.grp.position.set(p.x, p.y, p.z); D.grp.quaternion.set(q.x, q.y, q.z, q.w); if (D.t > 40) { killDrop(D); drops.splice(i, 1); } }
     if (state.flashT > 0) { state.flashT -= dt; if (state.flashT <= 0 && T) T.flash.visible = false; }
-    if (T && state.trigger && T.d.rpm && now >= state.nextShot) { fire(); state.nextShot = now + 60 / T.d.rpm; }
-    for (const u of dusts) if (u.t < 1.2) { u.t += dt; u.s.position.addScaledVector(u.v, dt); u.v.multiplyScalar(0.92); u.s.scale.setScalar(0.04 + u.t * 0.25); u.s.material.opacity = Math.max(0, 0.7 * (1 - u.t / 1.2)); if (u.t >= 1.2) u.s.visible = false; }
+    state.recoil = Math.max(0, (state.recoil || 0) - dt * 5);
+    if (T && state.trigger && T.d.rpm && now >= state.nextShot && g.chamber) { fire(); state.nextShot = now + 60 / T.d.rpm; }
     state.kick = Math.max(0, state.kick - dt * 9);
-    const xr = renderer.xr.isPresenting;
-    const aB = !!(xr && ctrlR && ctrlR.gamepad && ctrlR.gamepad.buttons[4] && ctrlR.gamepad.buttons[4].pressed);   // A: reload
-    if (aB && !gpPrev.a) reload(); gpPrev.a = aB;
-    const aimT = T && !xr && state.aimHeld && state.reloading <= 0 ? 1 : 0;
+    if (T) {
+      // bolt (computer: worked for you), the slide's short cycle after a shot, a locked slide, the magazine shown or not
+      if (state.boltT > 0) { state.boltT -= dt; if (xr) state.boltT = 0; else { const t = T.d.bolt - state.boltT; g.slideT = t > 0.3 && t < 0.7 ? Math.sin((t - 0.3) / 0.4 * Math.PI) : 0; if (t > 0.3 && !state.bb) { state.bb = 1; play('smgBoltBack', 0.8, 0.5); } if (state.boltT <= 0) { state.bb = 0; doRack(T); play('smgBoltFwd', 0.8, 0.5); } } }
+      state.cycle = Math.max(0, (state.cycle || 0) - dt * 12);
+      if (state.anim) animTick(T, dt);
+      T.slideG.position.z = T.travel * Math.max(g.slideT, g.locked ? 1 : 0, Math.sin(state.cycle * Math.PI));
+      T.magG.visible = g.magIn;
+      // headset: A drops the magazine, B releases a locked slide, the left hand racks / inserts
+      if (xr) {
+        const gp = ctrlR && ctrlR.gamepad, aB = !!(gp && gp.buttons[4] && gp.buttons[4].pressed), bB = !!(gp && gp.buttons[5] && gp.buttons[5].pressed);
+        if (aB && !gpPrev.a && g.magIn) { dropFromGun(T, _a.set(0, -0.4, 0)); g.magIn = false; play(T.d.mag[0], 1, 0.6); pulse(0.3, 20); }
+        if (bB && !gpPrev.b && g.locked && g.magIn && g.rounds > 0) { g.locked = false; g.rounds--; g.chamber = true; play('glkRackFwd1', 1, 0.6); pulse(0.4, 25); }
+        gpPrev.a = aB; gpPrev.b = bB;
+        if (L.mode === 'rack' && gripL) { T.obj.updateMatrixWorld(true); gripL.getWorldPosition(_a).sub(L.start); const back = _b.set(0, 0, 1).transformDirection(T.obj.matrixWorld); const was = g.slideT;
+          g.slideT = Math.max(0, Math.min(1, _a.dot(back) / T.travel)); if (g.slideT > 0.85 && was <= 0.85) { play(state.cur === 'g17' ? 'glkRackBack1' : 'akRackBack1', 1, 0.6); pulseL(0.5, 25); } }
+        if (L.mode === 'mag' && handMag && !g.magIn) { T.obj.updateMatrixWorld(true); const top = handMag.localToWorld(_a.set(0, T.magSize.y / 2, 0)), well = T.obj.localToWorld(_b.copy(T.magTop));
+          if (top.distanceTo(well) < 0.07) { handMag.removeFromParent(); handMag = null; L.mode = null; g.magIn = true; g.rounds = T.d.cap; play(T.d.mag[1], 1, 0.6); pulseL(0.6, 30); pulse(0.3, 20); } }
+      }
+    }
+    const aimT = T && !xr && state.aimHeld && !state.anim ? 1 : 0;
     state.aim += (aimT - state.aim) * Math.min(1, dt * 12);
     let fov = baseFov;
     if (T && !xr) {
       hipV.fromArray(T.d.hip); adsV.copy(T.eye).negate();
       T.obj.position.lerpVectors(hipV, adsV, state.aim);
       T.obj.position.z += state.kick * T.d.rec.kick;
-      T.obj.position.y -= (state.reloading > 0 ? Math.sin(Math.min(1, 1 - state.reloading / T.d.reload) * Math.PI) * 0.12 : 0);
-      T.obj.rotation.set(state.kick * T.d.rec.rise * 1.2, 0, 0);
+      const rl = state.anim && state.anim.kind === 'reload' ? Math.sin(Math.min(1, state.anim.t / 1.6) * Math.PI) : 0;   // reload: gun comes in, magwell turned to you
+      T.obj.position.y -= rl * 0.06; T.obj.position.x -= rl * 0.04;
+      T.obj.rotation.set(state.kick * T.d.rec.rise * 1.2 + rl * 0.25, rl * 0.3, rl * 0.45);
       const scoped = T.d.scope && state.aim > 0.85;
       scopeEl.style.display = scoped ? 'block' : 'none';
       T.obj.visible = !scoped;
@@ -234,13 +347,17 @@ export function createArms({ scene, camera, renderer, rig, player, hub, enemies 
     if (!xr && Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
     hud();
   }
-  // where your hands go (world): the grip, and the support hand on the handguard (rifles) or cupping the grip (pistol)
-  const _hR = new THREE.Vector3(), _hL = new THREE.Vector3(), HANDS = { R: _hR, L: _hL };
+  // where your hands go: R on the grip, L on the handguard / cupping (fitted), or free (reload / rack / your left controller)
+  const _hR = new THREE.Vector3(), _hL = new THREE.Vector3(), _lq = new THREE.Quaternion(), HANDS = { R: _hR, L: _hL, q: new THREE.Quaternion(), kind: 'rifle', trig: 0, Lfit: true, Lq: null };
   function hands() {
-    const T = state.cur && tpl[state.cur] && tpl[state.cur].v; if (!T || !T.obj.parent || !T.obj.visible) return null;
-    T.obj.updateMatrixWorld(true); _hR.set(HOLD[0], HOLD[1] - 0.03, HOLD[2] + 0.02);
-    if (state.cur === 'g17') _hL.set(HOLD[0] - 0.035, HOLD[1] - 0.045, HOLD[2] + 0.0); else _hL.set(0, T.muzzle.y - 0.045, T.muzzle.z * 0.5 + HOLD[2] * 0.5);
-    T.obj.localToWorld(_hR); T.obj.localToWorld(_hL); return HANDS;
+    const T = cur(); if (!T || !T.obj.parent || !T.obj.visible) return null;
+    T.obj.updateMatrixWorld(true); T.obj.getWorldQuaternion(HANDS.q); HANDS.kind = state.cur === 'g17' ? 'pistol' : 'rifle'; HANDS.trig = state.trigger ? 1 : 0;
+    _hR.set(HOLD[0], HOLD[1], HOLD[2]); T.obj.localToWorld(_hR);
+    if (state.anim) { _hL.copy(state.Lw); HANDS.Lfit = false; HANDS.Lq = null; }
+    else if (renderer.xr.isPresenting && L.mode !== 'guard') { if (!gripL) return HANDS.L = null, HANDS; gripL.getWorldPosition(_hL); HANDS.Lfit = false; HANDS.Lq = gripL.getWorldQuaternion(_lq); }
+    else { P.guard(T, _hL); T.obj.localToWorld(_hL); HANDS.Lfit = true; HANDS.Lq = null; }
+    HANDS.L = _hL; HANDS.Lmag = !!handMag; return HANDS;
   }
-  return { update, equip, reload, fire, state, GUNS, hands };
+  const setPouch = v => { pouch = v; };
+  return { update, equip, reload, rack, fire, state, GUNS, hands, setPouch, G };
 }
