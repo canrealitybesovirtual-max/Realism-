@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.71</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.72</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.71</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.72</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8831,9 +8831,27 @@ function cpxDoorUse(door) {
   if (!CPX.ready) { if (!CPX.loading) cpxLoad(); const t = 'The Zombie Complex is still loading…'; toast(t); vrNote(t); return true; }
   cpxEnter(); return true;
 }
+// Walking in unarmed: the locker's pistol goes in your holster and its AKM on your chest sling (spare magazines are in
+// your pouches as always). Says where your guns are either way.
+function cpxArm() {
+  const carried = props.filter((p) => p.item && p.item.kind === 'gun' && !p.removing && (p.holders.length || p.item.slot));
+  const has = (pist) => carried.some((p) => (p.item.def.cls === 'pistol') === pist);
+  const took = [];
+  const take = (keys) => { for (const k of keys) { const p = GL.guns && GL.guns[k]; if (!p || p.removing || !p.inWorld || p.holders.length || p.item.slot || p.item.cradle) continue;
+    const g = p.item, sl = slotFor(g); if (slotTaken(sl)) return; stowGun(g); if (g.stw) g.stw.t = 1; took.push(g); carried.push(p); return; } };
+  if (!has(true)) take(['g17', 'm1911']);
+  if (!has(false)) take(['akmn', 'm4a1s', 'awp']);
+  const nm = (p) => (GL.tag[p.item.type] || p.item.def.label || 'gun');
+  const where = carried.map((p) => nm(p) + (p.holders.length ? ' in your hand' : p.item.slot === 'chest' ? ' on your chest sling' : ' in your holster')).join(', ');
+  const keys = renderer.xr.isPresenting ? 'grab them off your body' : '1 = holster, 2 = sling';
+  if (where) cpxSay((took.length ? 'Armed from the gun locker: ' : 'Your guns: ') + where + ' (' + keys + ').', 6);
+  else cpxSay('No guns: take them from the safe room gun locker.', 6);
+}
 function cpxEnter() {
   const W = CPX.W, [sx, sy, sz, syaw] = W.start;
   for (const h of [deskHand, ...vrHands]) if (h && h.prop && !gunOf(h) && h.prop.kind !== 'mag') release(h, new THREE.Vector3());   // loose props stay in the safe room
+  try { cpxArm(); } catch (e) { console.warn('complex arm', e); }
+  deathFade = 1;                                                    // a cut through black (fades back over ~0.7 s)
   stance.crouchOn = false; xrState.crouchOn = false; xrState.crouchCur = 0;
   level.floor = sy; level.flat = true; applyHeight(); rig.updateMatrixWorld(true);
   if (renderer.xr.isPresenting) rotateRigAroundHead(syaw - yawOf(camera)); else { look.yaw = syaw; look.pitch = 0; applyLook(); }
@@ -8844,11 +8862,24 @@ function cpxEnter() {
   CPX.inside = true; CPX.enterAt = performance.now();
   const g = W.cellOfP(sx, sy + 0.5, sz); if (g >= 0) { CPX.cell = g; W.setStreamCell(g); } W.streamTick(performance.now() / 1000, 1e9);
   CPX.group.visible = true; rebuildWalk();
-  const t = 'Zombie Complex. Restart (watch / M menu) takes you back to the safe room.'; toast(t, 4000); vrNote(t, 4);
+}
+// The safe room's exit door on this map: walking up to it (shut, 0.55 m off its face, moving at it) takes you in too,
+// so the empty space past it is never seen.
+const CPXD = { p: new THREE.Vector3(), q: new THREE.Quaternion(), n: new THREE.Vector3() };
+function cpxDoorWalk() {
+  if (MAP.id !== 'complex' || !CPX.ready || CPX.inside || playerState.dead) return;
+  const r = stream.current, d = r && r.kind === 'safe' && r.door; if (!d || !d.group) return;
+  d.group.getWorldPosition(CPXD.p); d.group.getWorldQuaternion(CPXD.q);
+  headWorld(CPX.h);
+  const dx = CPX.h.x - CPXD.p.x, dz = CPX.h.z - CPXD.p.z;
+  CPXD.n.set(0, 0, 1).applyQuaternion(CPXD.q);                     // the leaf's normal (either side)
+  const off = Math.abs(dx * CPXD.n.x + dz * CPXD.n.z), side = Math.hypot(dx - CPXD.n.x * (dx * CPXD.n.x + dz * CPXD.n.z), dz - CPXD.n.z * (dx * CPXD.n.x + dz * CPXD.n.z));
+  if (off < 0.55 && side < 0.75 && Math.abs(CPX.h.y - level.floor - 1.2) < 1.2 && Math.hypot(_vel.x, _vel.z) > 0.25) cpxEnter();
 }
 // Early in the frame: inside or not, the streamer, doors, your floor's walk boxes.
 function cpxTick(dt) {
   if (!CPX.ready) return;
+  cpxDoorWalk();
   CPX.dt = dt; CPX.t += dt;
   headWorld(CPX.h);
   const b = CPX.bb, h = CPX.h, inside = h.x > b[0] && h.x < b[3] && h.z > b[2] && h.z < b[5] && h.y > b[1] && h.y < b[4];
