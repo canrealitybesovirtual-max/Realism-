@@ -4,7 +4,7 @@
 import { FLOORS, CORE, COLS, W, H, doorsOf, buildCells, G } from './levels.mjs';
 import { PH_DIMS } from './props-dims.mjs';
 import { settleProps } from './zc-settle.mjs';
-export const settleLog = [];
+export const settleLog = [], settleLists = [];
 import { SCRAP, MAT } from './zc-scrap.mjs';
 import { roomSpec } from './rooms100.mjs';
 
@@ -1116,7 +1116,7 @@ function buildLevel(L) {
           } else if (g === 'mjerry') { for (let s = 0; s < 1 + Math.floor(rnd() * 3); s++) { const w = one('mjerry', undefined, { rot: (rnd() - 0.5) * 0.25 }); if (!w) break; used += w - 0.03; u += w - 0.03; } u -= used;
           } else if (g === 'scart') {                       // steel storage cart, things on its shelves
             used = one('scart', undefined, { rot: (rnd() - 0.5) * 0.15 });
-            if (used) { stockPar = props.length - 1; const last = props[props.length - 1], tops = PH_DIMS.scart.tops, gl = prof === 'workshop' ? SMALL.work : SMALL.plant, cu = u + FOOT.scart[0] / 2 + 0.02;
+            if (used) { stockPar = props.length - 1; const last = props[props.length - 1], tops = PH_DIMS.scart.tops, gl = SP && SP.P && SP.P.goods ? SP.P.goods : prof === 'workshop' ? SMALL.work : SMALL.plant, cu = u + FOOT.scart[0] / 2 + 0.02;
               [tops.at(-2), tops.at(-1)].forEach((ty, i) => stock(gl, ci, n, alongX, c, cu - 0.7, cu + 0.7, fy + ty, FOOT.scart[1] - 0.15, i ? 0.5 : tops.at(-1) - tops.at(-2) - 0.05, 0.5)); void last; }
           } else if (g === 'wet') { used = one('wetsign', 0.25, { rot: (rnd() - 0.5) * 1.2 }); if (!used) used = 0.3; }
           else if (g === 'mcrate') used = one('mcrate', 0.5);
@@ -1133,8 +1133,13 @@ function buildLevel(L) {
       }
       // on the walls: a clock in offices, a breaker board in plant rooms / workshop, a gas mask in the saferoom, a return-air grille
       const wallItem = (k, y, along = 0.5) => { for (const w of walls) { const [side, n, a, b, c, alongX] = w; if (dl.some(d => d.s === side)) continue;
-        for (let tries = 0; tries < 6; tries++) { const cu = a + 0.5 + (b - a - 1) * (along + (rnd() - 0.5) * 0.6), x = alongX ? cu : c - n[0] * 0.016, z = alongX ? c - n[1] * 0.016 : cu;
+        for (let tries = 0; tries < 14; tries++) { const cu = a + 0.5 + (b - a - 1) * (tries < 6 ? along + (rnd() - 0.5) * 0.6 : rnd()), x = alongX ? cu : c - n[0] * 0.016, z = alongX ? c - n[1] * 0.016 : cu;
           if (nearDoor(x, z, 0.2) || props.some(q => q.ci === ci && q.wall && Math.hypot(q.p[0] - x, q.p[2] - z) < 0.8)) continue;
+          // never behind / inside a floor item standing at that height (rack, cart, tank, locker)
+          const fw = FOOT[k] || [0.4, 0.15, 0.4], hw = (alongX ? fw[0] : fw[1]) / 2 + 0.05, hd = (alongX ? fw[1] : fw[0]) / 2 + 0.05, cx = x + n[0] * fw[1] / 2, cz = z + n[1] * fw[1] / 2;
+          if (props.some(q => { if (q.ci !== ci || q.wall || q.nocol) return false; const g = FOOT[q.k]; if (!g || q.p[1] > fy + y + fw[2] || q.p[1] + g[2] < fy + y) return false;
+            const qa = Math.abs(q.n[0]) > Math.abs(q.n[1]), qx = (qa ? g[1] : g[0]) / 2, qz = (qa ? g[0] : g[1]) / 2;
+            return Math.abs(q.p[0] - cx) < qx + (alongX ? hw : hd) && Math.abs(q.p[2] - cz) < qz + (alongX ? hd : hw); })) continue;
           props.push({ k, p: [x, fy + y, z], n, ci, wall: true, ly: fy + y + 0.2 }); return; } } };
       if (prof === 'office' || prof === 'radiac' || prof === 'saferoom' || prof === 'workshop') wallItem('clock', Math.min(2.1, H - 0.45));
       if (/plant|mach|workshop|bstore/.test(prof)) wallItem('panel', 1.15, 0.3);
@@ -1155,7 +1160,7 @@ function buildLevel(L) {
     for (const [k, d] of Object.entries(PH_DIMS)) TOPS[k] = d.tops;
     const st = settleProps(props, { foot: FOOT, tops: TOPS, floorAt: (x, z) => y0 + outY(x, z), colliders });
     settleCheck = settleProps(JSON.parse(JSON.stringify(props)), { foot: FOOT, tops: TOPS, floorAt: (x, z) => y0 + outY(x, z) });   // a second pass must find nothing (test.mjs)
-    if (st.dropped || st.snapped || st.shifted) settleLog.push(`${key}: ${st.snapped} snapped, ${st.shifted} slid onto their shelf, ${st.dropped} left out` + (st.list.length ? ' (' + st.list.slice(0, 6).map(w => w[1] + ': ' + w[0]).join(', ') + (st.list.length > 6 ? ', ...' : '') + ')' : ''));
+    settleLists.push([key, st.list]); if (st.dropped || st.snapped || st.shifted) settleLog.push(`${key}: ${st.snapped} snapped, ${st.shifted} slid onto their shelf, ${st.dropped} left out` + (st.list.length ? ' (' + st.list.slice(0, 6).map(w => w[1] + ': ' + w[0]).join(', ') + (st.list.length > 6 ? ', ...' : '') + ')' : ''));
   }
   for (const q of props) { const s = SCRAP[q.k]; if (s) { q.mat = MAT[s.m]; q.pick = s.pick; } }   // recycling: material ID (zc-scrap.mjs), pickup or not
   return { key, title: F.title, y0, top, bottom, rep, lights, props, settleCheck, signs, S, rooms, cells, portals, colliders, doors, marks, nStair0, liftI, wallSegs,

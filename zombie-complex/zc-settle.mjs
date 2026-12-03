@@ -82,6 +82,16 @@ export function settleProps(props, { foot, tops, floorAt, colliders = null, skip
     t.forEach((v, k) => holders.push({ i, r: ins, y: y0 + v, tol: hollow ? 0.002 : 0.05, next: k + 1 < t.length ? y0 + t[k + 1] : Infinity }));
     if (!t.length) holders.push({ i, r, y: y1, tol: 0.05, next: Infinity });   // anything solid can carry what is stacked on it
   }
+  // 4. wall-mounted things (boards, boxes, masks, clocks, grilles) never sit inside a floor item standing against that wall
+  for (let i = 0; i < N; i++) {
+    const q = props[i], f = foot[q.k]; if (!keep[i] || !q.wall || !f || skip.has(q.k)) continue;
+    const l = Math.hypot(q.n[0], q.n[1]) || 1, nx = q.n[0] / l, nz = q.n[1] / l, d = f[1] / 2;   // back on the wall: centre d out
+    const r = rectOf({ p: [q.p[0] + nx * d, q.p[1], q.p[2] + nz * d], n: q.n, rot: q.rot }, f), y0 = q.p[1], y1 = y0 + f[2];
+    for (let j = 0; j < N; j++) {
+      const b = box[j]; if (!b || !keep[j] || props[j].ci !== q.ci) continue;
+      if (Math.min(r.x1, b.x1) - Math.max(r.x0, b.x0) > 0.01 && Math.min(r.z1, b.z1) - Math.max(r.z0, b.z0) > 0.01 && Math.min(y1, b.y1) - Math.max(y0, b.y0) > 0.01) { keep[i] = false; why.push(['wall item overlaps ' + props[j].k, q.k]); break; }
+    }
+  }
   // drop what was left out (and its colliders), remap holder indices
   const map = new Array(N); let n = 0;
   for (let i = 0; i < N; i++) map[i] = keep[i] ? n++ : -1;
