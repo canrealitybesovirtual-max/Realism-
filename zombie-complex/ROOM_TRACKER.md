@@ -8,17 +8,17 @@ Generated table from tools/room_audit.mjs; per-room reports below it.
 | # | Room | Purpose | Size m | Doors | Fixtures | Props placed | Inventory | Missing | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | 202 | 107B | Clothing and uniform store (QM) | 6.8 x 3.4 | 1 | 2 | fluo, desk, gallon, clipboard, stapler, thermos, specs, pipelamp, chair, cabinet, tees 13, rack 3, clothes 9, cardboard 3, boots, vent | 100 % | - | TESTING |
-| 203 | 107C | Janitor closet | 2 x 2.5 | 1 | 1 | fluo, rack, bleach 5, dustpan 2, cleaner5, gallon, plunger 2, tub, vent | 75 % | wetsign | AUDITED |
-| 204 | 107A | Bedding and linen store | 6.8 x 3.3 | 1 | 2 | fluo, rack 3, bcrate 7, cardboard 13, cabinet, pcrate 6, vent | 100 % | - | AUDITED |
-| 205 | 117A | Medical supply store | 4.1 x 6.9 | 1 | 2 | fluo, rack 3, medbox 6, bleach 5, cabinet 2, cardboard 8, medtape 6, vent | 100 % | - | AUDITED |
-| 206 | 127A | Ration store (canned) | 3.4 x 6.9 | 1 | 2 | fluo, rack 4, bcrate 10, rustcan 10, thermos 5, cardboard 8, gallon 7, pcrate, vent | 100 % | - | AUDITED |
+| 203 | 107C | Janitor closet | 2 x 2.5 | 1 | 1 | fluo, rack, bleach, fdish 2, fbleach, fdeterg 2, dustpan, cleaner5, tub, wetsign, vent | 100 % | - | AUDITED |
+| 204 | 107A | Bedding and linen store | 6.8 x 3.3 | 1 | 2 | fluo, rack 4, bcrate 10, cardboard 15, cabinet, pcrate, mshelf, vent | 100 % | - | AUDITED |
+| 205 | 117A | Medical supply store | 4.1 x 6.9 | 1 | 2 | fluo, mshelf, fpills 22, bleach 6, medtape 6, rack 2, medbox 2, cardboard 8, gallon 2, cabinet 2, crutches, vent | 100 % | - | AUDITED |
+| 206 | 127A | Ration store (canned) | 3.4 x 6.9 | 1 | 2 | fluo, rack 3, fmatch 7, fcan5 13, fporridge 7, fcan2 20, fcan4 11, fcan3 14, fcoffee 5, cardboard 2, mshelf, gallon 2, bcrate 2, pcrate3 2, pcrate 3, vent | 100 % | - | AUDITED |
 | 207 | 127B | Water treatment chemical store | 3.1 x 6.9 | 1 | 2 | fluo, drumP 2, rack 3, bleach 7, gallon 7, pjerry 6, cleaner5 5, pcrate 4, tub, vent | 100 % | - | AUDITED |
 | 208 | 137A | Electrical spares store | 3.3 x 6.9 | 1 | 2 | fluo, rack 4, meter 5, circuit 8, tape 5, toolbox 4, cardboard 6, pipelamp 3, scart, cleantin, wrench, bleach 2, lube, oiltin, panel, jbox, vent | 100 % | - | AUDITED |
 | 209 | 137B | Plumbing and mechanical spares | 3.2 x 6.9 | 1 | 2 | fluo, rack 4, oilcan 8, cwrench 9, rustcan 7, awrench 5, wrench 6, drainc 3, chest 2, cardboard 9, mjerry 2, vent | 100 % | - | AUDITED |
 | 210 | 147A | Stationery and forms store | 3.3 x 6.9 | 1 | 2 | fluo, rack 2, clipboard 4, stapler 4, binder 3, filing, cardboard 6, vent | 100 % | - | AUDITED |
 | 211 | Hot-bunk 147B | Hot-bunk dormitory | 3.3 x 6.9 | 1 | 2 | fluo, locker 2, bed 3, specs, medbox, torch, cabinet, vent | 50 % | bed x4 | AUDITED |
-| 212 | 157A Food store | Dry food store | 3.2 x 6.9 | 1 | 2 | fluo, rack 3, pcrate 6, cardboard 17, gallon 2, bcrate 10, vent | 100 % | - | AUDITED |
-| 213 | 157B Food store | Ration store (canned) | 3.2 x 6.9 | 1 | 2 | fluo, rack 3, bcrate 6, rustcan 6, gallon 4, cardboard 7, thermos 2, pcrate3, pcrate 3, vent | 100 % | - | AUDITED |
+| 212 | 157A Food store | Dry food store | 3.2 x 6.9 | 1 | 2 | fluo, rack 4, fporridge 10, fcoffee 10, fpasta 19, fcereal 20, cardboard 9, mshelf, fsalt 5, pcrate 4, vent | 100 % | - | AUDITED |
+| 213 | 157B Food store | Ration store (canned) | 3.2 x 6.9 | 1 | 2 | fluo, rack 4, fcan4 16, fcan3 18, fcan5 19, fmatch 11, cardboard 6, fcan2 13, fporridge 10, mshelf, fcoffee 6, gallon 3, pcrate3 2, pcrate, vent | 100 % | - | AUDITED |
 | 214 | 167A | Paint, oil and lubricant store | 3.3 x 6.9 | 1 | 2 | fluo, rack 3, gallon 6, oiltin 6, oilcan 5, rustcan 3, cleantin 5, drum, lube 2, lpg, propane, mjerry 2, vent | 67 % | drum|drumR x2 | AUDITED |
 | 215 | 167B | Tool crib | 3.5 x 6.9 | 1 | 2 | fluo, chest, toolcart 2, rack 2, tape 4, rustcan 3, toolbox 5, meter 2, cardboard 2, awrench, lube, torch 4, circuit, pcrate, clock, panel, sink, vent | 100 % | - | AUDITED |
 | 216 | 166E | Electrical riser closet | 1.3 x 2.1 | 1 | 1 | fluo | 0 % | panel, jbox | AUDITED |
@@ -32,10 +32,10 @@ Generated table from tools/room_audit.mjs; per-room reports below it.
 | 224 | 146B | Lamp and tube store | 3.2 x 4.6 | 1 | 1 | fluo, rack 2, circuit, searchlight 5, cardboard 12, torch 2, pipelamp 2, tape 2, ladder, vent | 100 % | - | AUDITED |
 | 225 | 166A | General stores | 8.5 x 4.6 | 1 | 3 | fluo 2, rack 2, torch 4, toolbox 2, rustcan, cardboard 5, medbox, oiltin, gallon, pcrate, thermos, mjerry 2, mcrate, crateD, jerry, drumR, vent | 100 % | - | AUDITED |
 | 226 | Radiac maintenance | Radiac instrument maintenance | 7.5 x 6 | 1 | 5 | fluo 4, rack 2, wrench 4, pcrate, cleantin, rustcan 2, circuit 2, cardboard, toolbox 3, screwdrivers, tape, drainc, stool3 2, desk, radio, meter, torch, magnifier, chair, filing, chest, clock, vent | 75 % | instrument|meter x2 | AUDITED |
-| 227 | Day tank | Diesel day tank room | 6.4 x 3.7 | 1 | 2 | fluo, tub, jbox 2, jerry, mjerry, genset 2, lpg, panel, vent | 33 % | tank, drum|drumR | AUDITED |
-| 228 | Fire tank 2 | Fire water tank room | 6.4 x 3.1 | 1 | 2 | fluo, lpg, jerry, mjerry, genset, jbox, tub, panel, vent, manhole | 33 % | tank, pipevalve | AUDITED |
-| 229 | Fire tank 1 | Fire water tank room | 6.4 x 2.9 | 1 | 2 | fluo, jbox, bin, tub, mjerry, toolcart, panel, vent, manhole | 33 % | tank, pipevalve | AUDITED |
-| 230 | Diesel fuel storage | Diesel fuel storage | 4.1 x 3.6 | 1 | 1 | fluo, lpg, bin, mjerry 2, toolcart, jbox, panel, vent, manhole | 33 % | tank x2, drum|drumR x2 | AUDITED |
+| 227 | Day tank | Diesel day tank room | 6.4 x 3.7 | 1 | 2 | fluo, tankC, drumR, toolcart, jbox 2, drumP, panel 2, vent | 100 % | - | AUDITED |
+| 228 | Fire tank 2 | Fire water tank room | 6.4 x 3.1 | 1 | 2 | fluo, tankA, tankB, cpump, panel 2, vent | 100 % | - | AUDITED |
+| 229 | Fire tank 1 | Fire water tank room | 6.4 x 2.9 | 1 | 2 | fluo, tankA, tankB, cpump, jbox 2, panel 2, vent | 100 % | - | AUDITED |
+| 230 | Diesel fuel storage | Diesel fuel storage | 4.1 x 3.6 | 1 | 1 | fluo, tankD, drumR, mjerry, panel 2, vent | 100 % | - | AUDITED |
 | 231 | Main machine room | Main machine room (generators) | 13.5 x 19 | 6 | 13 | fluo 12, genset, welder 2, compressor 2, chest, jbox 2, drum, rack, bleach, drainc, cardboard 2, oiltin, pcrate, pjerry, rustcan, panel, vent, manhole | 50 % | toolcart, drum|drumR x2 | AUDITED |
 | 232 | Main machine room | Main machine room (generators) | 10.5 x 10.2 | 4 | 5 | fluo 4, scart 2, pjerry 4, oilcan 5, toolbox 4, rack 2, drainc 3, wrench 2, torch 3, bleach, pcrate, toolcart, jbox 2, lube, mjerry, chest, welder, propane, oiltin, cardboard, cleantin, drumR, compressor, panel, vent | 75 % | drum|drumR x2 | AUDITED |
 | 233 | Main machine room | Main machine room (generators) | 9.4 x 3 | 3 | 3 | fluo 2, genset 2, lpg, welder, chest, propane, rack, pcrate 2, torch 2, bleach 2, oilcan, oiltin, drainc, pjerry, compressor, drum, panel, vent, manhole | 50 % | toolcart, drum|drumR x2 | AUDITED |

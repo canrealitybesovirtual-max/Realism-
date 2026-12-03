@@ -39,7 +39,7 @@ export const PURPOSES = {
   radiac: { name: 'Radiac instrument maintenance', req: [['radio', 1], ['instrument|meter', 2], ['filing', 1], ['clock', 1]] },
   daytank: { name: 'Diesel day tank room', base: 'plant', w: { drums: 1, jbox: 0.4, toolcart: 0.3 }, goods: null, must: ['tankC', 'drums'], wall: [['panel', 1.2]], req: [['tankC|tankD', 1], ['drum|drumR', 1], ['panel', 1]] },
   firetank: { name: 'Fire water tank room', base: 'plant', w: { jbox: 0.5, bin: 0.2 }, goods: null, must: ['tankA', 'tankB', 'cpump'], wall: [['panel', 1.2]], req: [['tankA|tankB', 1], ['cpump', 1], ['panel', 1]] },
-  fuel: { name: 'Diesel fuel storage', base: 'plant', w: { drums: 1, mjerry: 1, jerry: 0.5 }, goods: null, must: ['tankD', 'tankC', 'drums', 'mjerry'], wall: [['panel', 1.2]], req: [['tankC|tankD', 2], ['drum|drumR', 2], ['jerry|mjerry', 1]] },
+  fuel: { name: 'Diesel fuel storage', base: 'plant', w: { drums: 1, mjerry: 1, jerry: 0.5 }, goods: null, must: ['tankD', 'drums', 'mjerry', 'tankC'], wall: [['panel', 1.2]], req: [['tankC|tankD', 1], ['drum|drumR', 1], ['jerry|mjerry', 1]] },
   machine: { name: 'Main machine room (generators)', builtin: ['genset_big'], req: [['genset_big', 2], ['toolcart', 1], ['panel', 1], ['drum|drumR', 2]] },
   filter: { name: 'Air filter room', req: [['ahu', 2], ['panel', 1]] },
   weapons: { name: 'Weapons store', req: [['locker', 2], ['wcrate|mcrate', 2]] },
