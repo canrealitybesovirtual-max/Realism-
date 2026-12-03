@@ -94,7 +94,8 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
     if (m.glass) M = new THREE.MeshStandardMaterial({ color: 0xdfe6ea, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.2, depthWrite: false });
     else { const arm = await phTex(m.arm, false);
       M = new THREE.MeshStandardMaterial({ color: new THREE.Color(m.color[0], m.color[1], m.color[2]), map: await phTex(m.map, true), normalMap: await phTex(m.normalMap, false),
-        roughnessMap: arm, metalnessMap: arm, aoMap: arm, roughness: m.rough, metalness: m.metal, alphaTest: m.cut ? 0.5 : 0, side: m.cut ? THREE.DoubleSide : THREE.FrontSide }); }
+        roughnessMap: arm, metalnessMap: arm, aoMap: arm, roughness: m.rough, metalness: m.metal, alphaTest: m.cut ? 0.5 : 0, side: m.cut ? THREE.DoubleSide : THREE.FrontSide });
+      if (m.emissive) { M.emissiveMap = await phTex(m.emissive, true); M.emissive.setRGB(1, 1, 1); M.emissiveIntensity = 4; } }
     propHook(M); return M;
   };
   const phGeos = part => {
@@ -193,5 +194,8 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
     if (!best) return false;
     best.tgt = best.tgt > 0.5 ? 0 : 1; return true;
   }
-  return { tick, use, count: Object.fromEntries(Object.entries(inst).map(([k, v]) => [k, v.length])) };
+  // a Poly Haven / imported prototype for drawing elsewhere (index.html: the stair-door leaves): near + far geometry and material per part
+  const proto = async k => { const P = ph.protos[k]; if (!P) return null; const parts = [];
+    for (const part of P.parts) { const [geo, far] = phGeos(part); parts.push({ geo, far, mat: await phMat(part.mat) }); } return { parts, size: P.size }; };
+  return { tick, use, proto, count: Object.fromEntries(Object.entries(inst).map(([k, v]) => [k, v.length])) };
 }

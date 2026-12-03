@@ -564,10 +564,10 @@ function buildLevel(L) {
     lights.push({ t: 'emerg', p: o(0.25, 0, 0.05), d: [out[0] * 0.7, -0.7, out[2] * 0.7], I: 1.4, e: true });
   }
   // 1960s surface fluorescent fixture: white body, glowing diffuser underneath, light along its length
+  // The fixture itself is the weathered fluorescent model (models/ph, 'fluo': 1.26 m batten, 9 cm deep, tubes glow off the mains)
   function fixture(A, x, z, cy, alongX) {
-    const hx = alongX ? 0.61 : 0.14, hz = alongX ? 0.14 : 0.61;
-    box(A, x - hx, cy - 0.085, z - hz, x + hx, cy, z + hz, 0xe2e0d8, 't');
-    setLayer(LAY.lamp); box(A, x - hx + 0.03, cy - 0.1, z - hz + 0.03, x + hx - 0.03, cy - 0.085, z + hz - 0.03, C_LAMP, 't'); setLayer(-1);
+    const ci = cellAt(x, z);
+    if (ci >= 0) props.push({ k: 'fluo', p: [x, cy - PH_DIMS.fluo.s[1], z], n: alongX ? [1, 0] : [0, 1], ci, nocol: true, ly: cy - 0.45 });
     lights.push({ t: 'tube', p: [x, cy - 0.11, z], ax: alongX ? [1, 0, 0] : [0, 0, 1], len: 1.15, I: 3.2, e: false });
   }
   // corridor floors/ceilings from the streaming grid (fire-door strips join the cell before them)
@@ -813,7 +813,7 @@ function buildLevel(L) {
   // Poly Haven photoscanned props (props-dims.mjs). Each room gets a profile by its use: items stand along the walls (front
   // to the room) away from doors and columns and never overlap one another or a collider (generators, stairs); shelves,
   // desks and benches are stocked. Floor items get a collider; things on shelves / desks and on walls do not.
-  if (rep) {
+  {   // replica levels: every room by its use; other levels: washrooms only
     const FOOT = { crateA: [0.85, 0.65, 0.6], crateC: [0.65, 0.55, 0.45], crateD: [0.65, 0.55, 0.45], locker: [0.9, 0.45, 1.86], ahu: [2.44, 1.86, 1.65] };
     for (const [k, d] of Object.entries(PH_DIMS)) FOOT[k] = [d.s[0], d.s[2], d.s[1]];   // [along the wall, depth, height]
     const METAL = new Set(['locker', 'ahu', 'rack', 'drum', 'drumR', 'drumP', 'chest', 'toolcart', 'welder', 'desk', 'jbox', 'bin', 'bed', 'wheelchair']);
@@ -872,6 +872,8 @@ function buildLevel(L) {
       bstore: { rack: 3, drums: 2, pcrates: 1.5, boots: 1, tub: 1, boxes: 1 },
     };
     const profOf = (r, nm) => {
+      if (r.t === 'wc') return /Shower|Decontamination/i.test(nm) ? null : 'wc';
+      if (!rep) return null;
       if (r.t === 'safe') return 'saferoom';
       if (/Saferoom store/i.test(nm)) return 'safestore';
       if (/Food/i.test(nm)) return 'food';
@@ -887,6 +889,17 @@ function buildLevel(L) {
       return null;
     };
     const lockRoom = /bunk|Saferoom|workshop|Weapons|Records/i;
+    rooms.forEach((r, ri) => {                         // the Bank of Canada vault: an old steel hatch, swung open, round its locked door
+      if (!/Bank of Canada vault/.test(r.n || '')) return;
+      const d = doorsOf(r)[0]; if (!d) return;
+      const tt = d.rot * Math.PI / 180, ox = Math.sin(tt), oz = -Math.cos(tt), fy = floorOf(ri, d.x, d.y), k = PH_DIMS.bunkerdoor.s[2] / 1.403;   // out of the vault
+      const wx = d.x + ox * DIM.wallT / 2, wz = d.y + oz * DIM.wallT / 2, x = wx + ox * 0.6 * k, z = wz + oz * 0.6 * k, ci = cellAt(wx + ox * 0.5, wz + oz * 0.5);
+      if (ci < 0) return;
+      props.push({ k: 'bunkerdoor', p: [x, fy, z], n: [ox, oz], ci, nocol: true, ly: fy + 1.4 });
+      const rx = oz, rz = -ox, at = (u, v) => [x + rx * u + ox * v, z + rz * u + oz * v];   // model x / z in the world
+      const [ax, az] = at(-0.17 * k, -0.13 * k), [bx, bz] = at(0.58 * k, 0.72 * k);          // the open leaf
+      cuboid(Math.min(ax, bx), fy, Math.min(az, bz), Math.max(ax, bx), fy + 2.2, Math.max(az, bz), [ci], 'metal');
+    });
     F.rooms.forEach((r, ri) => {
       const t = r.t, nm = r.n || '', prof = profOf(r, nm); if (!prof) return;
       seed = (L * 7919 + ri * 104729 + 12345) >>> 0; rnd(); rnd();
@@ -898,6 +911,36 @@ function buildLevel(L) {
       // a floor item: free footprint (turned to the wall), off doors and columns
       const fits = (k, x, z, n, rad) => { const f = FOOT[k], hw = (n[0] ? f[1] : f[0]) / 2, hd = (n[0] ? f[0] : f[1]) / 2;
         return !nearDoor(x, z, rad) && !hit(x - hw, z - hd, x + hw, z + hd, ci, fy, f[2]); };
+      // a wall-hung item (sink): back on the wall face, footprint clear from the floor to its top; collider over its bowl
+      const hang = (k, cu, c, n, alongX, y, ex = {}) => { const f = FOOT[k], hw = (n[0] ? f[1] : f[0]) / 2, hd = (n[0] ? f[0] : f[1]) / 2;
+        const x = alongX ? cu : c - n[0] * 0.016, z = alongX ? c - n[1] * 0.016 : cu, cx = x + n[0] * f[1] / 2, cz = z + n[1] * f[1] / 2;
+        if (nearDoor(cx, cz, 0.3) || hit(cx - hw, cz - hd, cx + hw, cz + hd, ci, fy, y + f[2]) || props.some(q => q.ci === ci && q.wall && q.k !== k && Math.hypot(q.p[0] - x, q.p[2] - z) < 0.75)) return false;
+        props.push(Object.assign({ k, p: [x, fy + y, z], n, ci, wall: true, ly: fy + y + 0.3 }, ex)); rects.push({ x0: cx - hw, z0: cz - hd, x1: cx + hw, z1: cz + hd, ci });
+        cuboid(cx - hw, fy + y + 0.2, cz - hd, cx + hw, fy + y + f[2] - 0.05, cz + hd, [ci], 'metal'); return true; };
+      if (prof === 'wc') {                                 // washroom: a row of stalls (steel partitions, a toilet in each) on the longest
+        const A = cells[ri].A, ws = [['n', [0, 1], x0, x1, z0, true], ['s', [0, -1], x0, x1, z1, true], ['w', [1, 0], z0, z1, x0, false], ['e', [-1, 0], z0, z1, x1, false]];   // wall, sinks facing them
+        const score = w => (w[3] - w[2]) - (dl.some(d => d.s === w[0]) ? 3 : 0);
+        const tw = ws.reduce((a, b) => score(b) > score(a) ? b : a), [ts, tn, ta, tb, tc, tx] = tw;
+        const SW = 0.92, SD = 1.45, nSt = Math.min(6, Math.floor((tb - ta - 0.3) / SW));
+        let u0 = ta + 0.15 + (tb - ta - 0.3 - nSt * SW) * rnd(), made = 0;
+        for (let i = 0; i < nSt; i++) {
+          const cu = u0 + SW * (i + 0.5), [mx, mz] = tx ? [cu, tc + tn[1] * SD / 2] : [tc + tn[0] * SD / 2, cu];
+          if (nearDoor(mx, mz, 0.6)) continue;
+          const x = tx ? cu : tc - tn[0] * 0.016, z = tx ? tc - tn[1] * 0.016 : cu, f = FOOT.toilet;
+          props.push({ k: 'toilet', p: [x, fy, z], n: tn, ci, wall: true, ly: fy + 0.7, rot: (rnd() - 0.5) * 0.06 });
+          const cx = x + tn[0] * f[1] / 2, cz = z + tn[1] * f[1] / 2, hw = (tn[0] ? f[1] : f[0]) / 2, hd = (tn[0] ? f[0] : f[1]) / 2;
+          cuboid(cx - hw, fy, cz - hd, cx + hw, fy + 0.42, cz + hd, [ci], 'metal'); rects.push({ x0: cx - hw, z0: cz - hd, x1: cx + hw, z1: cz + hd, ci });
+          for (const e of [cu - SW / 2, cu + SW / 2]) {     // partitions (painted steel, 15 cm off the floor, 1.8 m tall)
+            if (e < ta + 0.05 || e > tb - 0.05) continue;
+            const [px0, pz0] = tx ? [e - 0.015, Math.min(tc, tc + tn[1] * SD)] : [Math.min(tc, tc + tn[0] * SD), e - 0.015], [px1, pz1] = tx ? [e + 0.015, Math.max(tc, tc + tn[1] * SD)] : [Math.max(tc, tc + tn[0] * SD), e + 0.015];
+            box(A, px0, fy + 0.15, pz0, px1, fy + 1.95, pz1, 0x7d8478); cuboid(px0, fy + 0.15, pz0, px1, fy + 1.95, pz1, [ci], 'metal');
+          }
+          made++;
+        }
+        const op = ws.find(w => w[1][0] === -tn[0] && w[1][1] === -tn[1]);   // sinks on the opposite wall
+        if (op) { const [, sn, sa, sb, sc, sx] = op; for (let cu = sa + 0.6; cu < sb - 0.5; cu += 0.72) hang('sink', cu, sc, sn, sx, 0.45); }
+        void made; return;
+      }
       if (prof === 'filter') {                             // two air handlers on the long axis, panels facing the room's length
         const along = r.w >= r.h, cx = r.x + r.w / 2, cz = r.y + r.h / 2;
         for (const s of [-1, 1]) { const x = along ? cx + s * r.w * 0.24 : cx, z = along ? cz : cz + s * r.h * 0.24;
@@ -991,6 +1034,8 @@ function buildLevel(L) {
       if (prof === 'office' || prof === 'radiac' || prof === 'saferoom' || prof === 'workshop') wallItem('clock', Math.min(2.1, H - 0.45));
       if (/plant|mach|workshop|bstore/.test(prof)) wallItem('panel', 1.15, 0.3);
       if (prof === 'saferoom' || prof === 'weapons') wallItem('gasmask', 0.65, 0.7);
+      if (prof === 'saferoom' || prof === 'workshop' || prof === 'morgue') for (const w of walls) { const [side, n, a, b, c, alongX] = w; if (dl.some(d => d.s === side)) continue;
+        let ok = false; for (let tries = 0; tries < 8 && !ok; tries++) ok = hang('sink', a + 0.5 + (b - a - 1) * rnd(), c, n, alongX, 0.45); if (ok) break; }
       { const side = walls.find(w => !dl.some(d => d.s === w[0])) || walls[0], [, n, a, b, c, alongX] = side, cu = (a + b) / 2 + (rnd() - 0.5) * (b - a) * 0.4;
         props.push({ k: 'vent', p: alongX ? [cu, fy + 2.25, c - n[1] * 0.02] : [c - n[0] * 0.02, fy + 2.25, cu], n, ci, wall: true }); }   // return-air grille high on a wall
       if (key === 'b' && rnd() < 0.5) { const w = walls[0], [, n, a, b, c, alongX] = w, cu = a + (b - a) * (0.2 + rnd() * 0.6), x = alongX ? cu : c + n[0] * 0.6, z = alongX ? c + n[1] * 0.6 : cu;

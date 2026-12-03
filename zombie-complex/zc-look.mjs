@@ -294,8 +294,10 @@ export function propHook(mat) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uBlack, uFlick, uLMK; varying vec2 vPL;')
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
 irradiance = (vPL.x * uFlick * (1.0 - uBlack) * ${WARM} + vPL.y * uBlack * ${EMG}) * uLMK + vec3(0.003);
-radiance += irradiance * mix(0.12, 0.7, metalnessFactor);`);
+radiance += irradiance * mix(0.12, 0.7, metalnessFactor);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance *= (1.0 - uBlack) * uFlick;`);   // glowing parts (fluorescent tubes): off in a blackout, flicker with the mains
   };
-  mat.customProgramCacheKey = () => 'zc-prop-1';
+  mat.customProgramCacheKey = () => 'zc-prop-2';
 }
 export { LAY };

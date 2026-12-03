@@ -29,6 +29,9 @@ export const LIST = [
   ['panel', 'power_box_01', 0, true], ['jbox', 'utility_box_01', 0, true], ['bin', 'metal_trash_can', 0],
   ['tub', 'industrial_pastic_container', 0], ['wetsign', 'WetFloorSign_01', 0], ['boots', 'rubber_boots', 0],
   ['alarm', 'fire_alarm', 0, true], ['wrench', 'pipe_wrench', 0, false, 1, 90], ['torch', 'signal_flashlight', 0],
+  // Sketchfab, CC-BY-4.0 (models/CREDITS.txt): the user's uploads, GLB converted to a glTF folder of the same layout
+  ['toilet', 'prison_toilet', 0, true], ['sink', 'metal_sink', 0, true], ['fluo', 'fluo_lamp', 0],
+  ['jaildoor', 'jail_door', 180], ['bunkerdoor', 'bunker_door', 0, false, 0.009],
 ];
 
 const mul = (a, b) => { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
@@ -112,7 +115,7 @@ for (const [key, id, yawD, wall, scl = 1, rxD = 0] of LIST) {
     const mat = { name: m.name, glass, cut,
       color: (pb.baseColorFactor || [1, 1, 1, 1]).slice(0, 3), opacity: (pb.baseColorFactor || [1, 1, 1, 1])[3], rough: pb.roughnessFactor ?? 1, metal: pb.metallicFactor ?? 1,
       map: glass ? null : tex(pb.baseColorTexture?.index, 'd', cut), normalMap: glass ? null : tex(m.normalTexture?.index, 'n'),
-      arm: glass ? null : tex(pb.metallicRoughnessTexture?.index, 'a') };
+      arm: glass ? null : tex(pb.metallicRoughnessTexture?.index, 'a'), emissive: glass ? null : tex(m.emissiveTexture?.index, 'e') };
     parts.push({ nv: c, pos: put(cP), nrm: put(cN), uv: put(cU), i16: c < 65536, near: { o: put(nI), n: nI.length }, far: { o: put(fI), n: fI.length }, mat });
     report.push(`${key} m${mi} ${ni / 3} -> ${nI.length / 3} / ${fI.length / 3} tris, ${c} verts, ${res}px${glass ? ' glass' : ''}${cut ? ' cut' : ''}`);
   }

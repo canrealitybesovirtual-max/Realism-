@@ -195,8 +195,9 @@ function poseLeaf(d, l) {
   _ax.set(ex, 0, ez); _az.set(-ez, 0, ex);
   const cx = l.hinge[0] + ex * l.w / 2, cz = l.hinge[1] + ez * l.w / 2, cy = d.y0 + d.h / 2;
   _m.makeBasis(_ax, _ay, _az).setPosition(cx, cy, cz);
-  leafMesh.setMatrixAt(l.i, _s.copy(_m).multiply(_sc.makeScale(l.w, d.h, d.thick)));
-  if (l.hw) for (const i of l.hw) { const p = HW[i]; _s.copy(_m).multiply(_sc.makeTranslation(p.x, p.y, p.z)).multiply(_sc.makeScale(p.sx, p.sy, p.sz)); hwMesh.setMatrixAt(i, _s); }
+  if (l.jm) { l.jm.copy(_m).multiply(_sc.makeTranslation(0, -d.h / 2, 0)).multiply(_sc.makeScale(l.w / JD.sx, d.h / JD.sy, 0.7)); JD.dirty = true; leafMesh.setMatrixAt(l.i, _p0); }
+  else leafMesh.setMatrixAt(l.i, _s.copy(_m).multiply(_sc.makeScale(l.w, d.h, d.thick)));
+  if (l.hw && !l.jm) for (const i of l.hw) { const p = HW[i]; _s.copy(_m).multiply(_sc.makeTranslation(p.x, p.y, p.z)).multiply(_sc.makeScale(p.sx, p.sy, p.sz)); hwMesh.setMatrixAt(i, _s); }
   _q.setFromRotationMatrix(_m);
   if (!l.body) {
     l.body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(cx, cy, cz).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }));
@@ -213,6 +214,37 @@ for (const d of DOORS) if (portals[d.portal]) portals[d.portal].door = d;
 const cellMesh = new Array(N).fill(null), cellWater = new Array(N).fill(null), cellAcc = [], cellName = [];
 let KIT = null; const KITC = new THREE.Vector3();
 try { KIT = await initProps({ scene, levels, cellMesh, propHook, leafHook }); } catch (e) { console.warn('kit props', e); }
+// stair doors: the steel corridor door model (models/ph 'jaildoor': vision panel, push bar, hinges, its own hardware), one leaf
+// per instance scaled to the opening, lit by the leaf's bake; near / far detail, drawn while one of the door's cells is drawn
+const JD = { sx: 1, sy: 1, list: [], meshes: [], dirty: true, acc: 0 };
+if (KIT) try {
+  const P = await KIT.proto('jaildoor');
+  if (P) {
+    JD.sx = P.size[0]; JD.sy = P.size[1];
+    for (const d of DOORS) if (d.kind === 'stair') for (const l of d.leaves) { l.jm = new THREE.Matrix4(); JD.list.push({ d, l, near: false }); if (l.hw) for (const i of l.hw) hwMesh.setMatrixAt(i, _p0); }
+    for (const pt of P.parts) for (const g of [pt.geo, pt.far]) {
+      const pl = new THREE.InstancedBufferAttribute(new Float32Array(JD.list.length * 2), 2); g.setAttribute('aPL', pl);
+      const im = new THREE.InstancedMesh(g, pt.mat, Math.max(1, JD.list.length)); im.frustumCulled = false; im.castShadow = true; im.count = 0; im.userData.pl = pl; im.userData.far = g === pt.far;
+      scene.add(im); JD.meshes.push(im);
+    }
+    for (const q of JD.list) poseLeaf(q.d, q.l);
+    leafMesh.instanceMatrix.needsUpdate = true; hwMesh.instanceMatrix.needsUpdate = true;
+  }
+} catch (e) { console.warn('stair door model', e); }
+const _jv = new THREE.Vector3();
+function jailTick(dt, cam) {
+  if (!JD.meshes.length) return;
+  JD.acc += dt; if (!JD.dirty && JD.acc < 0.25) return; JD.acc = 0; JD.dirty = false;
+  for (const im of JD.meshes) {
+    let n = 0; const pl = im.userData.pl;
+    for (const q of JD.list) {
+      if (!q.d.cells.some(g => cellMesh[g] && cellMesh[g].visible)) continue;
+      _jv.setFromMatrixPosition(q.l.jm); if ((_jv.distanceTo(cam) > 7) !== im.userData.far) continue;
+      im.setMatrixAt(n, q.l.jm); pl.setXY(n, leafL[2 * q.l.i], leafL[2 * q.l.i + 1]); n++;
+    }
+    im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true; pl.needsUpdate = true;
+  }
+}
 for (const lv of levels) lv.cells.forEach((c, i) => { cellAcc[lv.base + i] = c; cellName[lv.base + i] = c.n; });
 function geoOf(A, uv, vl, uvr) {
   const g = new THREE.BufferGeometry();
@@ -466,7 +498,7 @@ function frame() {
   if (kcc.computedGrounded()) P.vy = 0;
   P.pos.x += mv.x; P.pos.y += mv.y; P.pos.z += mv.z;
   body.setNextKinematicTranslation(P.pos);
-  doorsTick(dt); if (KIT) KIT.tick(dt, camera.getWorldPosition(KITC), renderer.xr.isPresenting ? renderer.xr.getCamera() : camera);
+  doorsTick(dt); jailTick(dt, camera.getWorldPosition(KITC)); if (KIT) KIT.tick(dt, camera.getWorldPosition(KITC), renderer.xr.isPresenting ? renderer.xr.getCamera() : camera);
   blackoutTick(dt); ripples(wading); LOOK.uTime.value = now;
   hemi.intensity = 1.15 * (1 - 0.88 * LOOK.uBlack.value) * (LOOK.uBlack.value > 0.5 ? 1 : LOOK.uFlick.value);
   world.step();
