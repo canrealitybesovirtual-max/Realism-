@@ -1,0 +1,136 @@
+// Poly Haven props (CC0, photoscanned) -> zombie-complex/models/ph.json + ph.bin + ph/*.jpg|png, plus props-dims.mjs.
+// Usage: node zombie-complex/tools/import_polyhaven.mjs <dir>   (<dir>/<id>/<id>.gltf + textures, the 1k glTF downloads)
+// Per asset (LIST below): every primitive put in the asset's frame (node transforms), turned so its front faces +z,
+// stood on y 0 and centred in x / z (wall pieces: back on z 0). Primitives merged per material. Near detail is
+// simplified with meshoptimizer's attribute-aware simplifier (normals + uv) to a triangle budget by size, the far
+// level to a fifth of that (collapses across uv seams allowed where the seams stop it). Indexed geometry, float32 position / normal / uv. Textures resized by size of the model
+// (256 / 512 / 1024 px): base colour, GL normal, ARM (R ambient occlusion, G roughness, B metal: three reads G / B,
+// aoMap reads R). Glass parts are kept as a clear material, cut-out parts (alpha) as alpha-tested PNGs.
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+import { execFileSync } from 'child_process';
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..'), OUT = join(ROOT, 'models'), TEX = join(OUT, 'ph');
+const SRC = process.argv[2];
+const { MeshoptSimplifier: MS } = await import('../../cqc/vendor/meshopt/meshopt_simplifier.js');
+await MS.ready;
+
+// key, Poly Haven id, yaw (deg, turns the model so its front faces +z; checked with tools/ph_preview.html), wall-mounted,
+// optional scale, optional tilt about x (deg, e.g. to lay a tool flat)
+export const LIST = [
+  ['rack', 'worn_metal_rack', 0], ['cardboard', 'cardboard_box_01', 0], ['pcrate', 'plastic_crate_02', 0],
+  ['mcrate', 'old_military_crate', 0], ['wcrate', 'wooden_military_crate', 0], ['ammo', 'ammo_box', 0],
+  ['jerry', 'metal_jerrycan_green', 0], ['drum', 'barrel_03', 0], ['drumR', 'Barrel_01', 0], ['drumP', 'Barrel_02', 0],
+  ['chest', 'metal_tool_chest', 0], ['toolcart', 'tool_cart', 0], ['vice', 'bench_vice_01', 0], ['toolbox', 'metal_toolbox', 0],
+  ['stool', 'metal_stool_02', 0], ['welder', 'portable_welding_cart', 0], ['desk', 'metal_office_desk', 0],
+  ['chair', 'SchoolChair_01', 0], ['filing', 'vintage_wooden_drawer_01', 0], ['radio', 'vintage_radio_transceiver', 0],
+  ['meter', 'retro_multimeter', 0], ['clock', 'wall_clock', 0, true], ['bed', 'old_bed_frame', 180], ['medbox', 'medical_box', 0],
+  ['gasmask', 'old_gas_mask', 0, true], ['gallon', 'plastic_bottle_gallon', 0], ['wheelchair', 'wheelchair_01', 0],
+  ['panel', 'power_box_01', 0, true], ['jbox', 'utility_box_01', 0, true], ['bin', 'metal_trash_can', 0],
+  ['tub', 'industrial_pastic_container', 0], ['wetsign', 'WetFloorSign_01', 0], ['boots', 'rubber_boots', 0],
+  ['alarm', 'fire_alarm', 0, true], ['wrench', 'pipe_wrench', 0, false, 1, 90], ['torch', 'signal_flashlight', 0],
+];
+
+const mul = (a, b) => { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
+function trs(n) {
+  if (n.matrix) return n.matrix.slice();
+  const [x, y, z, w] = n.rotation || [0, 0, 0, 1], [sx, sy, sz] = n.scale || [1, 1, 1], t = n.translation || [0, 0, 0];
+  return [(1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + z * w) * sx, 2 * (x * z - y * w) * sx, 0,
+    2 * (x * y - z * w) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + x * w) * sy, 0,
+    2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0, t[0], t[1], t[2], 1];
+}
+function load(id) {
+  const dir = join(SRC, id), g = JSON.parse(readFileSync(join(dir, id + '.gltf')));
+  const bufs = g.buffers.map(b => readFileSync(join(dir, b.uri)));
+  const acc = i => { const a = g.accessors[i], v = g.bufferViews[a.bufferView], b = bufs[v.buffer], off = b.byteOffset + (v.byteOffset || 0) + (a.byteOffset || 0);
+    const w = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[a.type], T = { 5126: Float32Array, 5125: Uint32Array, 5123: Uint16Array, 5121: Uint8Array }[a.componentType];
+    const st = v.byteStride ? v.byteStride / T.BYTES_PER_ELEMENT : w, src = new T(b.buffer, off, (a.count - 1) * st + w), out = new (T === Float32Array ? Float32Array : Uint32Array)(a.count * w);
+    for (let i = 0; i < a.count; i++) for (let k = 0; k < w; k++) out[i * w + k] = src[i * st + k]; return out; };
+  const prims = [];
+  const walk = (ni, M) => { const n = g.nodes[ni], W = mul(M, trs(n));
+    if (n.mesh !== undefined) for (const p of g.meshes[n.mesh].primitives) {
+      const P = acc(p.attributes.POSITION), N = acc(p.attributes.NORMAL), U = p.attributes.TEXCOORD_0 !== undefined ? acc(p.attributes.TEXCOORD_0) : new Float32Array(P.length / 3 * 2);
+      const I = p.indices !== undefined ? acc(p.indices) : Uint32Array.from({ length: P.length / 3 }, (_, i) => i);
+      const Mw = n.skin !== undefined ? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] : W;   // skinned: vertices are already in model space
+      for (let i = 0; i < P.length; i += 3) { const [x, y, z] = [P[i], P[i + 1], P[i + 2]], [a, b, c] = [N[i], N[i + 1], N[i + 2]];
+        P[i] = Mw[0] * x + Mw[4] * y + Mw[8] * z + Mw[12]; P[i + 1] = Mw[1] * x + Mw[5] * y + Mw[9] * z + Mw[13]; P[i + 2] = Mw[2] * x + Mw[6] * y + Mw[10] * z + Mw[14];
+        const nx = Mw[0] * a + Mw[4] * b + Mw[8] * c, ny = Mw[1] * a + Mw[5] * b + Mw[9] * c, nz = Mw[2] * a + Mw[6] * b + Mw[10] * c, l = Math.hypot(nx, ny, nz) || 1;
+        N[i] = nx / l; N[i + 1] = ny / l; N[i + 2] = nz / l; }
+      prims.push({ P, N, U, I, mat: p.material ?? 0 });
+    }
+    for (const c of n.children || []) walk(c, W); };
+  for (const r of g.scenes[g.scene || 0].nodes) walk(r, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  return { g, dir, prims };
+}
+function texPath(g, ti) { if (ti === undefined) return null; const img = g.images[g.textures[ti].source]; return img.uri; }
+function simplify(P, N, U, I, target, err, flags = []) {
+  if (I.length / 3 <= target) return I;
+  const nv = P.length / 3, A = new Float32Array(nv * 5);
+  for (let i = 0; i < nv; i++) { A[i * 5] = N[i * 3]; A[i * 5 + 1] = N[i * 3 + 1]; A[i * 5 + 2] = N[i * 3 + 2]; A[i * 5 + 3] = U[i * 2]; A[i * 5 + 4] = U[i * 2 + 1]; }
+  const [out] = MS.simplifyWithAttributes(I, P, 3, A, 5, [0.6, 0.6, 0.6, 1.2, 1.2], null, Math.floor(target) * 3, err, flags);
+  return out;
+}
+
+mkdirSync(TEX, { recursive: true });
+const blob = []; let off = 0;
+const put = arr => { const b = Buffer.from(arr.buffer, arr.byteOffset, arr.byteLength); const o = off; blob.push(b); off += b.length; const pad = (4 - (b.length % 4)) % 4; if (pad) { blob.push(Buffer.alloc(pad)); off += pad; } return o; };
+const man = { protos: {} }, dims = {}, report = [];
+for (const [key, id, yawD, wall, scl = 1, rxD = 0] of LIST) {
+  const { g, dir, prims } = load(id), yaw = yawD * Math.PI / 180, cy = Math.cos(yaw), sy = Math.sin(yaw), rc = Math.cos(rxD * Math.PI / 180), rs = Math.sin(rxD * Math.PI / 180);
+  if (rxD) for (const p of prims) for (const A of [p.P, p.N]) for (let i = 0; i < A.length; i += 3) { const y = A[i + 1], z = A[i + 2]; A[i + 1] = rc * y - rs * z; A[i + 2] = rs * y + rc * z; }
+  let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  for (const p of prims) for (let i = 0; i < p.P.length; i += 3) {
+    const x = p.P[i] * scl, z = p.P[i + 2] * scl; p.P[i] = cy * x + sy * z; p.P[i + 1] *= scl; p.P[i + 2] = -sy * x + cy * z;
+    const nx = p.N[i], nz = p.N[i + 2]; p.N[i] = cy * nx + sy * nz; p.N[i + 2] = -sy * nx + cy * nz;
+    for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p.P[i + k]); hi[k] = Math.max(hi[k], p.P[i + k]); } }
+  const sh = [-(lo[0] + hi[0]) / 2, -lo[1], wall ? -lo[2] : -(lo[2] + hi[2]) / 2];
+  for (const p of prims) for (let i = 0; i < p.P.length; i += 3) for (let k = 0; k < 3; k++) p.P[i + k] += sh[k];
+  const size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]], big = Math.max(...size);
+  const res = big < 0.4 ? 256 : big < 1.3 ? 512 : 1024, budget = big < 0.4 ? 700 : big < 1.0 ? 1500 : big < 1.6 ? 3000 : 4500;
+  // merge per material
+  const byMat = new Map();
+  for (const p of prims) { const L = byMat.get(p.mat) || []; L.push(p); byMat.set(p.mat, L); }
+  const totalTris = prims.reduce((s, p) => s + p.I.length / 3, 0), parts = [];
+  for (const [mi, L] of byMat) {
+    const nv = L.reduce((s, p) => s + p.P.length / 3, 0), ni = L.reduce((s, p) => s + p.I.length, 0);
+    const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), U = new Float32Array(nv * 2), I = new Uint32Array(ni);
+    let v = 0, k = 0; for (const p of L) { P.set(p.P, v * 3); N.set(p.N, v * 3); U.set(p.U, v * 2); for (const x of p.I) I[k++] = x + v; v += p.P.length / 3; }
+    const share = ni / 3 / totalTris, nearI = simplify(P, N, U, I, budget * share, 0.012), farT = Math.max(40, budget * share * 0.2);
+    let farI = simplify(P, N, U, nearI, farT, 0.05);
+    if (farI.length / 3 > farT * 1.5) farI = simplify(P, N, U, nearI, farT, 0.05, ['Permissive']);   // uv seams stopped it: far away, collapses may cross them
+    // compact to the vertices the near level uses (the far level uses a subset)
+    const used = new Int32Array(nv).fill(-1); let c = 0; for (const x of nearI) if (used[x] < 0) used[x] = c++;
+    const cP = new Float32Array(c * 3), cN = new Float32Array(c * 3), cU = new Float32Array(c * 2);
+    for (let i = 0; i < nv; i++) { const j = used[i]; if (j < 0) continue; cP.set(P.subarray(i * 3, i * 3 + 3), j * 3); cN.set(N.subarray(i * 3, i * 3 + 3), j * 3); cU.set(U.subarray(i * 2, i * 2 + 2), j * 2); }
+    const rI = a => { const o = c < 65536 ? new Uint16Array(a.length) : new Uint32Array(a.length); for (let i = 0; i < a.length; i++) o[i] = used[a[i]]; return o; };
+    const nI = rI(nearI), fI = rI(farI);
+    const m = g.materials[mi] || {}, pb = m.pbrMetallicRoughness || {}, glass = m.alphaMode === 'BLEND' && (/glass/i.test(m.name || '') || !pb.baseColorTexture);
+    const cut = (m.alphaMode === 'BLEND' || m.alphaMode === 'MASK') && !glass;
+    const tex = (ti, suf, alpha) => { const uri = texPath(g, ti); if (!uri) return null; const name = `${key}_${mi}_${suf}.${alpha ? 'png' : 'jpg'}`;
+      execFileSync('python3', ['-I', '-c', `import sys;from PIL import Image;im=Image.open(sys.argv[1]);im=im.convert('RGBA' if sys.argv[4]=='1' else 'RGB').resize((int(sys.argv[3]),int(sys.argv[3])),Image.LANCZOS);im.save(sys.argv[2],**({} if sys.argv[4]=='1' else {'quality':88}))`, join(dir, uri), join(TEX, name), String(res), alpha ? '1' : '0']);
+      return 'ph/' + name; };
+    const mat = { name: m.name, glass, cut,
+      color: (pb.baseColorFactor || [1, 1, 1, 1]).slice(0, 3), opacity: (pb.baseColorFactor || [1, 1, 1, 1])[3], rough: pb.roughnessFactor ?? 1, metal: pb.metallicFactor ?? 1,
+      map: glass ? null : tex(pb.baseColorTexture?.index, 'd', cut), normalMap: glass ? null : tex(m.normalTexture?.index, 'n'),
+      arm: glass ? null : tex(pb.metallicRoughnessTexture?.index, 'a') };
+    parts.push({ nv: c, pos: put(cP), nrm: put(cN), uv: put(cU), i16: c < 65536, near: { o: put(nI), n: nI.length }, far: { o: put(fI), n: fI.length }, mat });
+    report.push(`${key} m${mi} ${ni / 3} -> ${nI.length / 3} / ${fI.length / 3} tris, ${c} verts, ${res}px${glass ? ' glass' : ''}${cut ? ' cut' : ''}`);
+  }
+  const s = size.map(x => +x.toFixed(3));
+  // tops: heights of upward-facing surfaces (shelves, desk tops, lids) that cover at least a quarter of the footprint
+  const bins = new Map();
+  for (const p of prims) for (let t = 0; t < p.I.length; t += 3) {
+    const a = p.I[t] * 3, b = p.I[t + 1] * 3, c = p.I[t + 2] * 3, P = p.P;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz); if (!l || ny / l < 0.95) continue;
+    const y = (P[a + 1] + P[b + 1] + P[c + 1]) / 3, k = Math.round(y * 50); bins.set(k, (bins.get(k) || 0) + l / 2);
+  }
+  const foot = size[0] * size[2], tops = [];
+  for (const [k, ar] of [...bins].sort((x, y) => x[0] - y[0])) if (ar >= foot * 0.25 && k / 50 > 0.08) { const y = k / 50; if (tops.length && y - tops[tops.length - 1] < 0.06) tops[tops.length - 1] = y; else tops.push(+y.toFixed(3)); }
+  man.protos[key] = { id, parts, size: s, wall: !!wall, tops };
+  dims[key] = { s, tops };
+}
+writeFileSync(join(OUT, 'ph.bin'), Buffer.concat(blob));
+writeFileSync(join(OUT, 'ph.json'), JSON.stringify(man));
+writeFileSync(join(ROOT, 'props-dims.mjs'), '// Generated by tools/import_polyhaven.mjs: per Poly Haven prop: s = size [x, y, z] in metres as placed (front +z),\n// tops = heights of its shelves / top surfaces (where other props can stand).\nexport const PH_DIMS = ' + JSON.stringify(dims) + ';\n');
+console.log(report.join('\n')); console.log('bin', (off / 1024 / 1024).toFixed(2), 'MB');

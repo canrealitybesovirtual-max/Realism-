@@ -1,0 +1,46 @@
+<!doctype html><meta charset="utf-8"><title>PH props preview</title>
+<style>body{margin:0;background:#666}canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "../../cqc/vendor/three/build/three.module.js", "three/addons/": "../../cqc/vendor/three/examples/jsm/" } }</script>
+<script type="module">
+// Dev preview of models/ph.json: every prop in a grid, front (+z) toward the camera. ?view=front|top|side|back, ?lod=far, ?only=key
+import * as THREE from 'three';
+const Q = new URLSearchParams(location.search), base = '../models/';
+const man = await (await fetch(base + 'ph.json')).json(), bin = await (await fetch(base + 'ph.bin')).arrayBuffer();
+const R = new THREE.WebGLRenderer({ antialias: true }); R.setSize(innerWidth, innerHeight); document.body.appendChild(R.domElement);
+const S = new THREE.Scene(); S.background = new THREE.Color(0x5a5f66);
+S.add(new THREE.HemisphereLight(0xffffff, 0x404040, 1.6)); const d = new THREE.DirectionalLight(0xffffff, 2.2); d.position.set(2, 4, 5); S.add(d);
+const tl = new THREE.TextureLoader(), T = f => f ? tl.load(base + f, t => { t.flipY = false; t.colorSpace = /_d\./.test(f) ? THREE.SRGBColorSpace : THREE.NoColorSpace; }) : null;
+const keys = Object.keys(man.protos).filter(k => !Q.get('only') || Q.get('only').split(',').includes(k)), cols = Math.ceil(Math.sqrt(keys.length * 1.6));
+const cv = document.createElement('canvas'), cx = cv.getContext('2d');
+keys.forEach((k, i) => {
+  const P = man.protos[k], g0 = new THREE.Group(), x = (i % cols) * 2.2, z = -Math.floor(i / cols) * 2.4;
+  for (const p of P.parts) {
+    const g = new THREE.BufferGeometry(), lv = Q.get('lod') === 'far' ? p.far : p.near;
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bin, p.pos, p.nv * 3), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(bin, p.nrm, p.nv * 3), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(bin, p.uv, p.nv * 2), 2));
+    g.setIndex(new THREE.BufferAttribute(p.i16 ? new Uint16Array(bin, lv.o, lv.n) : new Uint32Array(bin, lv.o, lv.n), 1));
+    const m = p.mat, arm = T(m.arm);
+    const M = m.glass ? new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.05, transparent: true, opacity: 0.25 })
+      : new THREE.MeshStandardMaterial({ map: T(m.map), normalMap: T(m.normalMap), roughnessMap: arm, metalnessMap: arm, aoMap: arm, metalness: 1, roughness: 1, alphaTest: m.cut ? 0.5 : 0 });
+    g0.add(new THREE.Mesh(g, M));
+  }
+  g0.position.set(x, 0, z); S.add(g0);
+  const c2 = document.createElement('canvas'); c2.width = 256; c2.height = 40; const c = c2.getContext('2d'); c.fillStyle = '#fff'; c.font = '28px sans-serif'; c.fillText(k + ' ' + P.size.join('x'), 4, 30);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c2) })); sp.scale.set(1.6, 0.25, 1); sp.position.set(x, -0.25, z + 0.8); S.add(sp);
+});
+const W = cols * 2.2, Hh = Math.ceil(keys.length / cols) * 2.4, v = Q.get('view') || 'front';
+const cam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 200);
+const cxm = (W - 2.2) / 2, czm = -(Hh - 2.4) / 2, dist = Math.max(W, Hh) * 1.5;
+if (v === 'top') { cam.position.set(cxm, dist, czm + 0.01); cam.lookAt(cxm, 0, czm); }
+else { const dir = { front: [0, 0.5, 1], side: [1, 0.4, 0.2], back: [0, 0.5, -1] }[v]; cam.position.set(cxm + dir[0] * dist, dir[1] * dist, czm + dir[2] * dist); cam.lookAt(cxm, 0.4, czm); }
+if (keys.length === 1) {   // one prop: front (+z) on the left, from +x on the right, framed
+  const P = man.protos[keys[0]], r = Math.max(...P.size) * 0.62 + 0.05, cy = P.size[1] / 2, w2 = innerWidth / 2;
+  const c1 = new THREE.PerspectiveCamera(35, w2 / innerHeight, 0.01, 50), c2 = c1.clone(), D = r / Math.tan(17 * Math.PI / 180);
+  c1.position.set(0, cy + D * 0.25, (P.wall ? 0 : 0) + D); c1.lookAt(0, cy, 0); c2.position.set(D, cy + D * 0.25, 0); c2.lookAt(0, cy, 0);
+  const draw = () => { R.setScissorTest(true); R.setViewport(0, 0, w2, innerHeight); R.setScissor(0, 0, w2, innerHeight); R.render(S, c1);
+    R.setViewport(w2, 0, w2, innerHeight); R.setScissor(w2, 0, w2, innerHeight); R.render(S, c2); };
+  S.children.filter(o => o.isSprite).forEach(o => o.visible = false); draw(); setInterval(draw, 200);
+} else { R.render(S, cam); setInterval(() => R.render(S, cam), 200); }
+window.ready = true;
+</script>

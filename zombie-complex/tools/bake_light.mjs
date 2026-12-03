@@ -45,8 +45,8 @@ function setup(key) {
     const l = d.leaves[0], cx2 = l.hinge[0] + l.e[0] * l.w / 2, cz = l.hinge[1] + l.e[1] * l.w / 2, cy = d.y0 + 1.1;
     for (const sg of [1, -1]) S.push(cx2 + d.n[0] * 0.3 * sg, cy, cz + d.n[1] * 0.3 * sg, d.n[0] * sg, 0, d.n[1] * sg);
   }
-  const propS = S.length / 6;                            // baked models (lv.props): one point in front of each, at mid height
-  for (const pr of lv.props) S.push(pr.p[0] + pr.n[0] * 0.25, pr.p[1] + 0.8, pr.p[2] + pr.n[1] * 0.25, pr.n[0], 0, pr.n[1]);
+  const propS = S.length / 6;                            // baked models (lv.props): one point in front of each, at mid height (pr.ly when set)
+  for (const pr of lv.props) { const l = Math.hypot(pr.n[0], pr.n[1]) || 1, nx = pr.n[0] / l, nz = pr.n[1] / l; S.push(pr.p[0] + nx * 0.25, pr.ly ?? pr.p[1] + 0.8, pr.p[2] + nz * 0.25, nx, 0, nz); }
   const smp = new Float32Array(S);
   // hit -> which sample holds the direct light at that point (texel of its quad, or the nearest vertex-lit vertex)
   const quadBase = []; { let b = 0; lv.cells.forEach((c, ci) => { quadBase[ci] = []; c.A.q.forEach((q, qi) => { quadBase[ci][qi] = b; const r = c.A.qr[qi]; b += r[2] * r[3]; }); }); }

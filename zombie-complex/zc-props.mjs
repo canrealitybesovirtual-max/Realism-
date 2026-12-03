@@ -1,5 +1,6 @@
 // Furniture from levels' props (zc-build furnishing): CQC's crates, air handler and wall grilles (models/kit.*, exported
-// from the CQC kit), and openable steel lockers built here with CQC's locker finish. One InstancedMesh per part and
+// from the CQC kit), openable steel lockers built here with CQC's locker finish, and Poly Haven photoscanned props
+// (models/ph.*: racks, drums, desks, beds, boxes...). One InstancedMesh per part and
 // detail level; an instance is drawn only while its cell is drawn, at full detail within LOD_D, simplified beyond.
 // Crate lids and locker doors are separate parts posed per instance: use() opens / closes the one you look at.
 import * as THREE from 'three';
@@ -58,7 +59,8 @@ function lockerGeos() {
 }
 
 export async function initProps({ base = 'models/', scene, levels, cellMesh, propHook, leafHook }) {
-  const man = await (await fetch(base + 'kit.json')).json(), bin = await (await fetch(base + 'kit.bin')).arrayBuffer();
+  const [man, bin, ph, phb] = await Promise.all([fetch(base + 'kit.json').then(r => r.json()), fetch(base + 'kit.bin').then(r => r.arrayBuffer()),
+    fetch(base + 'ph.json').then(r => r.json()), fetch(base + 'ph.bin').then(r => r.arrayBuffer())]);
   const tl = new THREE.TextureLoader(), texCache = {};
   const tex = async t => { if (!t) return null; if (!texCache[t.file]) texCache[t.file] = tl.loadAsync(base + t.file).then(x => { x.colorSpace = t.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.anisotropy = 8; x.wrapS = x.wrapT = THREE.RepeatWrapping; return x; }); return texCache[t.file]; };
   const matOf = async m => {
@@ -84,19 +86,36 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
     return g;
   };
 
+  // Poly Haven props (tools/import_polyhaven.mjs): indexed, near + far index lists over one vertex set, ARM texture
+  // (R occlusion, G roughness, B metal) shared by the three maps that read it; glTF textures are not flipped
+  const phTex = (f, srgb) => { if (!f) return null; if (!texCache[f]) texCache[f] = tl.loadAsync(base + f).then(x => { x.flipY = false; x.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.anisotropy = 8; x.needsUpdate = true; return x; }); return texCache[f]; };
+  const phMat = async m => {
+    let M;
+    if (m.glass) M = new THREE.MeshStandardMaterial({ color: 0xdfe6ea, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.2, depthWrite: false });
+    else { const arm = await phTex(m.arm, false);
+      M = new THREE.MeshStandardMaterial({ color: new THREE.Color(m.color[0], m.color[1], m.color[2]), map: await phTex(m.map, true), normalMap: await phTex(m.normalMap, false),
+        roughnessMap: arm, metalnessMap: arm, aoMap: arm, roughness: m.rough, metalness: m.metal, alphaTest: m.cut ? 0.5 : 0, side: m.cut ? THREE.DoubleSide : THREE.FrontSide }); }
+    propHook(M); return M;
+  };
+  const phGeos = part => {
+    const pos = new THREE.BufferAttribute(new Float32Array(phb, part.pos, part.nv * 3), 3), nrm = new THREE.BufferAttribute(new Float32Array(phb, part.nrm, part.nv * 3), 3), uv = new THREE.BufferAttribute(new Float32Array(phb, part.uv, part.nv * 2), 2);
+    return [part.near, part.far].map(l => { const g = new THREE.BufferGeometry(); g.setAttribute('position', pos); g.setAttribute('normal', nrm); g.setAttribute('uv', uv);
+      g.setIndex(new THREE.BufferAttribute(part.i16 ? new Uint16Array(phb, l.o, l.n) : new Uint32Array(phb, l.o, l.n), 1)); return g; });
+  };
+
   // instances per kind, in level order
   const inst = {};
   for (const lv of levels) (lv.props || []).forEach((pr, i) => {
     if (pr.k === 'ext') return;
     const L = lv.baked && lv.propLight && lv.propLight[i] ? lv.propLight[i] : [0.6, 0.15];
-    const m = new THREE.Matrix4().makeRotationY(Math.atan2(pr.n[0], pr.n[1])).setPosition(pr.p[0], pr.p[1], pr.p[2]);
+    const m = new THREE.Matrix4().makeRotationY(Math.atan2(pr.n[0], pr.n[1]) + (pr.rot || 0)).setPosition(pr.p[0], pr.p[1], pr.p[2]);
     (inst[pr.k] ||= []).push({ pr, g: lv.base + pr.ci, L, m, a: 0, tgt: 0, on: false, far: false, pos: new THREE.Vector3(pr.p[0], pr.p[1], pr.p[2]) });
   });
   const groups = [];                                     // { kind, list, meshes: [{ near, far, pose }] }
   const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _t = new THREE.Matrix4(), Z = new THREE.Matrix4().makeScale(0, 0, 0);
   // Each mesh draws only its visible instances, packed at the front (count = how many): hidden ones cost nothing.
   const mkMesh = (geo, mat, list) => { const pl = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 2), 2); pl.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aPL', pl); geo.setAttribute('aLeaf', pl);
-    const im = new THREE.InstancedMesh(geo, mat, list.length); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.count = 0; im.frustumCulled = false; im.castShadow = true; im.userData.pl = pl; scene.add(im); return im; };
+    const im = new THREE.InstancedMesh(geo, mat, list.length); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = true; im.userData.pl = pl; scene.add(im); return im; };
   for (const [k, list] of Object.entries(inst)) {
     const G = { kind: k, list, meshes: [] };
     if (k === 'locker') {
@@ -108,6 +127,8 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
         const pose = (q, out) => out.multiplyMatrices(q.m, _t.makeTranslation(dg.x, 0, LK.d / 2)).multiply(_r.makeRotationY((di ? -1 : 1) * -q.a * 1.75));
         G.meshes.push({ near: mkMesh(dg.body, mat, list), pose }, { near: mkMesh(dg.slots, dmat, list), pose });
       });
+    } else if (ph.protos[k]) {
+      for (const part of ph.protos[k].parts) { const mat = await phMat(part.mat), [gn, gf] = phGeos(part); G.meshes.push({ near: mkMesh(gn, mat, list), far: mkMesh(gf, mat, list), pose: null }); }
     } else {
       const P = man.protos[KIND[k]]; if (!P) continue;
       for (const part of P.parts) {
@@ -126,22 +147,34 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
       if (!im || im === 'none') continue;
       let n = 0; const pl = im.userData.pl;
       for (let i = 0; i < G.list.length; i++) {
-        const q = G.list[i]; if (!q.on) continue;
+        const q = G.list[i]; if (!q.on || !q.vis) continue;
         const lvl = M.far ? (q.far ? 1 : 0) : 0; if (lvl !== want) continue;
         im.setMatrixAt(n, M.pose ? M.pose(q, _o) : q.m); pl.setXY(n, q.L[0], q.L[1]); n++;
       }
-      im.count = n; im.instanceMatrix.needsUpdate = true; pl.needsUpdate = true;
+      im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true; pl.needsUpdate = true;
     }
   }
   let acc = 0;
-  function tick(dt, cam) {
+  // bounding sphere per instance (kind's size, centre half way up), for frustum and distance culling
+  for (const G of groups) {
+    const P = ph.protos[G.kind], K = man.protos[KIND[G.kind]], sz = P ? P.size : K ? [K.max[0] - K.min[0], K.max[1] - K.min[1], K.max[2] - K.min[2]] : [LK.w, LK.h, LK.d];
+    const r = 0.5 * Math.hypot(sz[0], sz[1], sz[2]), cy = (K ? (K.max[1] + K.min[1]) / 2 : sz[1] / 2), cz = P && P.wall ? sz[2] / 2 : 0;
+    G.cull = r < 0.3 ? 14 : 1e9;                          // small things are not drawn past 14 m
+    for (const q of G.list) { q.sph = new THREE.Sphere(new THREE.Vector3(0, cy, cz).applyMatrix4(q.m), r + 0.2); q.vis = false; }
+  }
+  const FR = new THREE.Frustum(), _pm = new THREE.Matrix4();
+  // open / close animation; every 0.2 s which cells are drawn and the detail level; every frame the view frustum
+  // (instances outside it are not packed, so turning round redraws only the groups whose visible set changed)
+  function tick(dt, cam, camera) {
     acc += dt; const full = acc > 0.2; if (full) acc = 0;
+    if (camera) FR.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const G of groups) {
       let ch = false;
       for (let i = 0; i < G.list.length; i++) {
         const q = G.list[i];
         if (q.a !== q.tgt) { const s = Math.sign(q.tgt - q.a) * dt * 1.6; q.a = Math.abs(q.tgt - q.a) <= Math.abs(s) ? q.tgt : q.a + s; ch = true; }
-        if (full) { const on = !!(cellMesh[q.g] && cellMesh[q.g].visible), far = q.pos.distanceTo(cam) > LOD_D && q.a === 0 && q.tgt === 0; if (on !== q.on || far !== q.far) { q.on = on; q.far = far; ch = true; } }
+        if (full) { const d = q.pos.distanceTo(cam), on = !!(cellMesh[q.g] && cellMesh[q.g].visible) && d < G.cull, far = d > LOD_D && q.a === 0 && q.tgt === 0; if (on !== q.on || far !== q.far) { q.on = on; q.far = far; ch = true; } }
+        if (q.on) { const v = !camera || FR.intersectsSphere(q.sph); if (v !== q.vis) { q.vis = v; ch = true; } }
       }
       if (ch) pack(G);
     }

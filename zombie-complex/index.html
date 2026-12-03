@@ -466,7 +466,7 @@ function frame() {
   if (kcc.computedGrounded()) P.vy = 0;
   P.pos.x += mv.x; P.pos.y += mv.y; P.pos.z += mv.z;
   body.setNextKinematicTranslation(P.pos);
-  doorsTick(dt); if (KIT) KIT.tick(dt, camera.getWorldPosition(KITC));
+  doorsTick(dt); if (KIT) KIT.tick(dt, camera.getWorldPosition(KITC), renderer.xr.isPresenting ? renderer.xr.getCamera() : camera);
   blackoutTick(dt); ripples(wading); LOOK.uTime.value = now;
   hemi.intensity = 1.15 * (1 - 0.88 * LOOK.uBlack.value) * (LOOK.uBlack.value > 0.5 ? 1 : LOOK.uFlick.value);
   world.step();

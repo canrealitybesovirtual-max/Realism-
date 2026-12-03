@@ -2,6 +2,7 @@
 // Pure data (no three.js), so it runs in Node for tests and in the browser for the game.
 // Plan units metres. world.x = plan x, world.z = plan y, world.y = up.
 import { FLOORS, CORE, COLS, W, H, doorsOf, buildCells, G } from './levels.mjs';
+import { PH_DIMS } from './props-dims.mjs';
 
 // Heights: 3.75 m floor to floor (21 risers of 178.6 mm: 11 + 10, as Stair 3 in the tour photos), 0.45 m slab,
 // 2.75 m finished room ceiling and 2.5 m in corridors (services run above them), 2.1 m doors.
@@ -538,8 +539,7 @@ function buildLevel(L) {
       const w = side ? wid - 0.06 : 0.06, dn = side ? -1 : 1, q = (tt, ww, y) => P(t + tt, w + dn * ww, y);
       { const at = P(t + 0.25, side ? wid : 0, 0), ow = side ? 1 : -1; if (!wallBehind(at[0], at[2], alongX ? 0 : ow, alongX ? ow : 0)) continue; }
       { const at = P(t, side ? wid - DIM.wallT / 2 - 0.004 : DIM.wallT / 2 + 0.004, fy); props.push({ k: 'ext', p: at, n: alongX ? [0, dn] : [dn, 0], ci }); }   // CQC's baked extinguisher
-      const b0 = q(0.45, 0.04, fy + 1.3), b1 = q(0.58, 0.1, fy + 1.48);
-      box(A, Math.min(b0[0], b1[0]), fy + 1.3, Math.min(b0[2], b1[2]), Math.max(b0[0], b1[0]), fy + 1.48, Math.max(b0[2], b1[2]), C_RED);   // pull station
+      { const at = P(t + 0.52, side ? wid - DIM.wallT / 2 - 0.004 : DIM.wallT / 2 + 0.004, fy + 1.32); props.push({ k: 'alarm', p: at, n: alongX ? [0, dn] : [dn, 0], ci, wall: true, ly: fy + 1.5 }); }   // pull station (Poly Haven)
     }
     for (let t = 7.5; t < len - 1; t += 15) {              // battery twin-head emergency unit high on the pipe-side wall
       const w = side ? 0.06 : wid - 0.06, c = P(t, w, cyy - 0.5), dn = side ? 1 : -1;
@@ -809,67 +809,192 @@ function buildLevel(L) {
     const fy = y0 + outY(x, y); box(cells[ci].A, x - 0.08, fy, y - 0.08, x + 0.08, fy + 1.1, y + 0.08, C_MARK, 'b');
     marks.push({ x, y, t, cell: ci, fy });
   }
-  // ---- furnishing (replica levels): CQC's crates, its air handler and wall grilles, openable steel lockers. Placed along
-  // the walls away from doors and columns, each with a collider; the runtime draws them (instanced) and opens lids / doors.
+  // ---- furnishing (replica levels). CQC's crates, its air handler and wall grilles, openable steel lockers, and the
+  // Poly Haven photoscanned props (props-dims.mjs). Each room gets a profile by its use: items stand along the walls (front
+  // to the room) away from doors and columns and never overlap one another or a collider (generators, stairs); shelves,
+  // desks and benches are stocked. Floor items get a collider; things on shelves / desks and on walls do not.
   if (rep) {
     const FOOT = { crateA: [0.85, 0.65, 0.6], crateC: [0.65, 0.55, 0.45], crateD: [0.65, 0.55, 0.45], locker: [0.9, 0.45, 1.86], ahu: [2.44, 1.86, 1.65] };
+    for (const [k, d] of Object.entries(PH_DIMS)) FOOT[k] = [d.s[0], d.s[2], d.s[1]];   // [along the wall, depth, height]
+    const METAL = new Set(['locker', 'ahu', 'rack', 'drum', 'drumR', 'drumP', 'chest', 'toolcart', 'welder', 'desk', 'jbox', 'bin', 'bed', 'wheelchair']);
     let seed = 0;
     const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const rects = [];                                     // placed floor footprints (this level)
+    const hit = (x0, z0, x1, z1, ci, fy, h, m = 0.03) => rects.some(r => r.ci === ci && x0 - m < r.x1 && x1 + m > r.x0 && z0 - m < r.z1 && z1 + m > r.z0)   // m: gap kept to other items
+      || colliders.some(c => c.t === 'box' && c.cells.includes(ci) && c.c[1] + c.h[1] > fy + 0.06 && c.c[1] - c.h[1] < fy + h
+        && x0 < c.c[0] + c.h[0] - 0.01 && x1 > c.c[0] - c.h[0] + 0.01 && z0 < c.c[2] + c.h[2] - 0.01 && z1 > c.c[2] - c.h[2] + 0.01);
+    // put(k, x, y, z, n): n is the direction the item's front faces (into the room). ex: { open, top, ly, nocol, rot (extra yaw) }
     const put = (k, x, fy, z, n, ci, ex = {}) => {
       props.push(Object.assign({ k, p: [x, fy, z], n, ci }, ex));
-      const f = FOOT[k]; if (!f) return;
+      const f = FOOT[k]; if (!f || ex.nocol || ex.wall) return;
       const hw = (n[0] ? f[1] : f[0]) / 2, hd = (n[0] ? f[0] : f[1]) / 2;
-      cuboid(x - hw, fy, z - hd, x + hw, fy + f[2] + (ex.top || 0), z + hd, [ci], k === 'locker' || k === 'ahu' ? 'metal' : 'wood');
+      rects.push({ x0: x - hw, z0: z - hd, x1: x + hw, z1: z + hd, ci });
+      cuboid(x - hw, fy, z - hd, x + hw, fy + f[2] + (ex.top || 0), z + hd, [ci], METAL.has(k) ? 'metal' : 'wood');
     };
+    // things that fit on a shelf / top of a given clear height and depth
+    const SMALL = { stock: ['cardboard', 'cardboard', 'cardboard', 'pcrate', 'pcrate', 'gallon', 'medbox', 'toolbox', 'ammo', 'torch'], food: ['cardboard', 'cardboard', 'pcrate', 'gallon', 'gallon'],
+      safe: ['gallon', 'gallon', 'medbox', 'medbox', 'cardboard', 'cardboard', 'torch'], arm: ['ammo', 'ammo', 'cardboard', 'medbox'], records: ['cardboard', 'cardboard', 'cardboard', 'pcrate', 'medbox'],
+      work: ['toolbox', 'toolbox', 'meter', 'pcrate', 'gallon', 'cardboard', 'torch', 'wrench'], plant: ['gallon', 'gallon', 'toolbox', 'pcrate', 'pcrate', 'cardboard', 'jerry', 'torch', 'wrench'] };
+    const TINY = new Set(['torch', 'wrench', 'meter', 'gallon']);
+    // fill a shelf (top at y, from u0 to u1 along the wall, depth d in front of the wall line c) with small items
+    const stock = (list, ci, n, alongX, c, u0, u1, y, d, clear, fill) => {
+      let u = u0 + 0.02;
+      while (u < u1 - 0.08) {
+        if (rnd() > fill) { u += 0.15 + rnd() * 0.2; continue; }
+        let k = list[Math.floor(rnd() * list.length)]; if (TINY.has(k) && rnd() < 0.5) k = list[Math.floor(rnd() * list.length)];
+        const f = FOOT[k]; if (!f || f[2] > clear - 0.03) { u += 0.1; continue; }
+        const turn = f[1] <= d - 0.04 ? 0 : 1, w = turn ? f[1] : f[0], dd = turn ? f[0] : f[1]; if (dd > d + 0.02) { u += 0.1; continue; }
+        if (u + w > u1 - 0.02) break;
+        const cu = u + w / 2, off = dd / 2 + 0.02 + rnd() * Math.max(0, d - dd - 0.04), j = (rnd() - 0.5) * 0.25;
+        const nn = turn ? (alongX ? [n[1], 0] : [0, -n[0]]) : n, x = alongX ? cu : c + n[0] * off, z = alongX ? c + n[1] * off : cu;
+        const nj = [nn[0] * Math.cos(j) + nn[1] * Math.sin(j), -nn[0] * Math.sin(j) + nn[1] * Math.cos(j)];
+        props.push({ k, p: [x, y, z], n: nj, ci, ly: y + 0.25 });
+        if (k === 'cardboard' && clear - f[2] > f[2] + 0.04 && rnd() < 0.5) props.push({ k, p: [x + (rnd() - 0.5) * 0.04, y + 0.322, z + (rnd() - 0.5) * 0.04], n: nj, ci, ly: y + 0.55 });
+        if (k === 'pcrate' && clear - f[2] > f[2] && rnd() < 0.6) props.push({ k, p: [x, y + 0.235, z], n: nj, ci, ly: y + 0.45 });
+        u += w + 0.03 + rnd() * 0.08;
+      }
+    };
+    const PROF = {   // weights of wall groups per room use
+      store: { rack: 3, crateA: 2, crateS: 1.5, boxes: 2, drums: 0.8, pcrates: 1, tub: 0.6, jerry: 0.5, wcrate: 0.5, mcrate: 0.3 },
+      food: { rack: 5, boxes: 3, pcrates: 2, crateS: 0.5 },
+      bigstore: { rack: 4, crateA: 2, crateS: 1.5, boxes: 2, drums: 1, pcrates: 1, tub: 0.8, wcrate: 0.8, mcrate: 0.5, welder: 0.2 },
+      saferoom: { bed: 5, rack: 1, boxes: 1 },
+      safestore: { rack: 5, boxes: 2, pcrates: 1 },
+      bunk: { bed: 6 },
+      records: { filing: 4, rack: 2, boxes: 1 },
+      weapons: { wcrate: 2, mcrate: 1, ammo: 2, rack: 1 },
+      workshop: { bench: 9, chest: 2, toolcart: 2, welder: 1, rack: 1 },
+      office: { desk: 9, filing: 3, rack: 1 },
+      radiac: { radio: 9, filing: 2, rack: 2, chest: 1 },
+      morgue: { bed: 4, wheelchair: 1, rack: 1, drumsP: 0.5 },
+      plant: { drums: 3, jerry: 1, tub: 0.8, bin: 0.3, toolcart: 0.25, jbox: 0.4 },
+      mach: { drums: 2, toolcart: 1, welder: 1, chest: 1, jbox: 1, rack: 1 },
+      bstore: { rack: 3, drums: 2, pcrates: 1.5, boots: 1, tub: 1, boxes: 1 },
+    };
+    const profOf = (r, nm) => {
+      if (r.t === 'safe') return 'saferoom';
+      if (/Saferoom store/i.test(nm)) return 'safestore';
+      if (/Food/i.test(nm)) return 'food';
+      if (/bunk/i.test(nm)) return 'bunk';
+      if (/Records/i.test(nm)) return 'records';
+      if (/Weapons/i.test(nm)) return 'weapons';
+      if (/workshop/i.test(nm)) return 'workshop';
+      if (/Radiac/i.test(nm)) return 'radiac';
+      if (r.t === 'off') return 'office';
+      if (r.t === 'med') return 'morgue';
+      if (r.t === 'plant') return /Main machine/i.test(nm) ? 'mach' : /Filter/i.test(nm) ? 'filter' : 'plant';
+      if (r.t === 'store') return key === 'b' ? 'bstore' : /Sprinkled|Store 1|Maintenance/i.test(nm) ? 'bigstore' : 'store';
+      return null;
+    };
+    const lockRoom = /bunk|Saferoom|workshop|Weapons|Records/i;
     F.rooms.forEach((r, ri) => {
-      const t = r.t, nm = r.n || '';
-      const lockers = /bunk|Saferoom|workshop|Weapons|Records/i.test(nm) || t === 'safe' || t === 'arm';
-      const ahu = /Filter room/i.test(nm);
-      if (!(t === 'store' || t === 'safe' || t === 'arm' || ahu)) return;
+      const t = r.t, nm = r.n || '', prof = profOf(r, nm); if (!prof) return;
       seed = (L * 7919 + ri * 104729 + 12345) >>> 0; rnd(); rnd();
       const dl = doorsOf(r), wf = DIM.wallT / 2 + 0.02, x0 = r.x + wf, z0 = r.y + wf, x1 = r.x + r.w - wf, z1 = r.y + r.h - wf;
       if (x1 - x0 < 1.4 || z1 - z0 < 1.4) return;
       const ci = cellAt(r.x + r.w / 2, r.y + r.h / 2); if (ci < 0) return;
-      const fy = floorOf(ri, r.x + r.w / 2, r.y + r.h / 2);
-      const clear = (x, z, rad) => !dl.some(d => Math.hypot(d.x - x, d.y - z) < rad + 1.1) && !COLS.some(([gx, gy]) => Math.hypot(gx - x, gy - z) < rad + 0.75)
-        && !props.some(q => q.ci === ci && Math.hypot(q.p[0] - x, q.p[2] - z) < rad + 0.25 && !q.wall);
-      if (ahu) {                                          // two air handlers on the long axis, panels facing the room's length
+      const fy = floorOf(ri, r.x + r.w / 2, r.y + r.h / 2), H = heightOf(ri);
+      const nearDoor = (x, z, rad) => dl.some(d => Math.hypot(d.x - x, d.y - z) < rad + 1.0) || COLS.some(([gx, gy]) => Math.hypot(gx - x, gy - z) < rad + 0.7);
+      // a floor item: free footprint (turned to the wall), off doors and columns
+      const fits = (k, x, z, n, rad) => { const f = FOOT[k], hw = (n[0] ? f[1] : f[0]) / 2, hd = (n[0] ? f[0] : f[1]) / 2;
+        return !nearDoor(x, z, rad) && !hit(x - hw, z - hd, x + hw, z + hd, ci, fy, f[2]); };
+      if (prof === 'filter') {                             // two air handlers on the long axis, panels facing the room's length
         const along = r.w >= r.h, cx = r.x + r.w / 2, cz = r.y + r.h / 2;
         for (const s of [-1, 1]) { const x = along ? cx + s * r.w * 0.24 : cx, z = along ? cz : cz + s * r.h * 0.24;
-          if (clear(x, z, 1.2)) put('ahu', x, fy, z, along ? [0, 1] : [1, 0], ci); }
+          if (!nearDoor(x, z, 1.2)) put('ahu', x, fy, z, along ? [0, 1] : [1, 0], ci); }
       }
-      // walls: side, inward normal, from-to along it
+      // walls: side, inward normal, from-to along it, the wall's line, runs along x
       const walls = [['n', [0, 1], x0, x1, z0, true], ['s', [0, -1], x0, x1, z1, true], ['w', [1, 0], z0, z1, x0, false], ['e', [-1, 0], z0, z1, x1, false]];
       for (let i = walls.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [walls[i], walls[j]] = [walls[j], walls[i]]; }   // deterministic shuffle (sort with a random comparator differs between engines)
-      let lockRun = lockers ? 1 : 0;
+      const W = PROF[prof === 'filter' ? 'plant' : prof], tot = Object.values(W).reduce((a, b) => a + b, 0);
+      const pickG = () => { let x = rnd() * tot; for (const [g, w] of Object.entries(W)) { x -= w; if (x <= 0) return g; } return Object.keys(W)[0]; };
+      let lockRun = lockRoom.test(nm) || t === 'safe' || t === 'arm' ? 1 : 0, once = new Set();
+      const goods = prof === 'food' ? SMALL.food : prof === 'safestore' || prof === 'saferoom' ? SMALL.safe : prof === 'weapons' ? SMALL.arm : prof === 'records' ? SMALL.records
+        : prof === 'workshop' || prof === 'radiac' ? SMALL.work : /plant|mach|bstore/.test(prof) ? SMALL.plant : SMALL.stock;
       for (const [side, n, a, b, c, alongX] of walls) {
-        if (dl.some(d => d.s === side) && rnd() < 0.7) continue;                 // keep the door wall mostly free
+        if (dl.some(d => d.s === side) && rnd() < (prof === 'office' || prof === 'workshop' ? 0.4 : 0.7)) continue;   // keep the door wall mostly free
+        const at = (cu, dep) => alongX ? [cu, c + n[1] * dep] : [c + n[0] * dep, cu];
         let u = a + 0.25;
         while (u < b - 0.4) {
-          const pick = rnd();
           if (lockRun && lockRun < 5) {                    // a run of lockers side by side
-            const half = 0.45, cu = u + half, x = alongX ? cu : c + n[0] * 0.225, z = alongX ? c + n[1] * 0.225 : cu;
-            if (cu + half <= b && clear(x, z, 0.5)) { put('locker', x, fy, z, n, ci, { open: 1 }); u += 0.92; lockRun++; continue; }
+            const half = 0.45, cu = u + half, [x, z] = at(cu, 0.225);
+            if (cu + half <= b && fits('locker', x, z, n, 0.5)) { put('locker', x, fy, z, n, ci, { open: 1 }); u += 0.92; lockRun++; continue; }
             lockRun = lockRun >= 3 ? 0 : lockRun; u += 0.3; continue;
           }
-          if (t === 'arm' || /Records/i.test(nm)) break;
-          if (pick < 0.3) {                                 // big crate, sometimes a small one on it
-            const half = 0.43, cu = u + half, x = alongX ? cu : c + n[0] * 0.33, z = alongX ? c + n[1] * 0.33 : cu;
-            if (cu + half <= b && clear(x, z, 0.55)) {
+          let g = pickG();
+          if ((g === 'bench' || g === 'desk' || g === 'radio') && once.has(g) && rnd() < 0.7) g = prof === 'workshop' ? 'chest' : 'filing';
+          // the item(s) of the group, their width along the wall
+          const one = (k, dep, ex = {}) => { const f = FOOT[k], cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, dep ?? f[1] / 2 + 0.01);
+            if (cu + f[0] / 2 > b || !fits(k, x, z, n, Math.max(f[0], f[1]) / 2)) return 0; put(k, x, fy, z, n, ci, ex); return f[0] + 0.05; };
+          let used = 0;
+          if (g === 'rack') {
+            const f = FOOT.rack, cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, f[1] / 2 + 0.01);
+            if (cu + f[0] / 2 <= b && fits('rack', x, z, n, 0.55)) {
+              put('rack', x, fy, z, n, ci);
+              const tops = PH_DIMS.rack.tops, fill = prof === 'store' || prof === 'bigstore' || prof === 'bstore' ? 0.65 : 0.85;
+              [0.06, ...tops].forEach((ty, i) => { const clear = i < tops.length ? tops[i] - ty - 0.04 : Math.min(0.5, H - ty - 0.1); if (clear < 0.12) return;
+                stock(goods, ci, n, alongX, c, cu - f[0] / 2 + 0.03, cu + f[0] / 2 - 0.03, fy + ty, f[1] - 0.06, clear, fill); });
+              used = f[0] + 0.04 + (rnd() < 0.6 ? 0 : 0.3 + rnd());
+            }
+          } else if (g === 'boxes') {                       // a stack of cardboard boxes, sometimes two side by side
+            const nb = 1 + Math.floor(rnd() * 2);
+            for (let s = 0; s < nb; s++) { const w = one('cardboard', 0.27, {}); if (!w) break;
+              const last = props[props.length - 1], h = 1 + Math.floor(rnd() * 3);
+              for (let k2 = 1; k2 < h; k2++) props.push({ k: 'cardboard', p: [last.p[0] + (rnd() - 0.5) * 0.05, fy + 0.322 * k2, last.p[2] + (rnd() - 0.5) * 0.05], n: [n[0] + (rnd() - 0.5) * 0.2, n[1] + (rnd() - 0.5) * 0.2], ci, ly: fy + 0.322 * k2 + 0.3 });
+              rects[rects.length - 1] && (colliders[colliders.length - 1].h[1] = 0.161 * h, colliders[colliders.length - 1].c[1] = fy + 0.161 * h);
+              used += w; u += w; }
+            u -= used;
+          } else if (g === 'pcrates') {
+            const w = one('pcrate', 0.22); if (w) { const last = props[props.length - 1], h = 1 + Math.floor(rnd() * 4);
+              for (let k2 = 1; k2 < h; k2++) props.push({ k: 'pcrate', p: [last.p[0], fy + 0.235 * k2, last.p[2]], n, ci, ly: fy + 0.235 * k2 + 0.3 });
+              colliders[colliders.length - 1].h[1] = 0.12 * h + 0.01; colliders[colliders.length - 1].c[1] = fy + 0.12 * h; used = w; }
+          } else if (g === 'drums' || g === 'drumsP') {     // two or three drums in a row, mixed
+            const nd = 2 + Math.floor(rnd() * 2);
+            for (let s = 0; s < nd; s++) { const k = g === 'drumsP' ? 'drumP' : ['drum', 'drum', 'drumR', 'drumP'][Math.floor(rnd() * 4)];
+              const w = one(k, 0.34, { rot: rnd() * 6.28 }); if (!w) break; used += w - 0.03; u += w - 0.03; }
+            u -= used;
+          } else if (g === 'crateA') {
+            const f = FOOT.crateA, cu = u + 0.45, [x, z] = at(cu, 0.33);
+            if (cu + 0.43 <= b && fits('crateA', x, z, n, 0.55)) {
               const stack = rnd() < 0.45;
               put('crateA', x, fy, z, n, ci, { open: stack ? 0 : 1, top: stack ? 0.45 : 0 });
               if (stack) props.push({ k: rnd() < 0.5 ? 'crateC' : 'crateD', p: [x + (rnd() - 0.5) * 0.06, fy + 0.602, z + (rnd() - 0.5) * 0.06], n, ci, open: 1 });
-              u += 1.2 + rnd() * 1.6; continue;
+              used = f[0] + 0.2 + rnd() * 1.2;
             }
-          } else if (pick < 0.5) {                          // a small crate
-            const half = 0.33, cu = u + half, x = alongX ? cu : c + n[0] * 0.28, z = alongX ? c + n[1] * 0.28 : cu;
-            if (cu + half <= b && clear(x, z, 0.45)) { put(rnd() < 0.5 ? 'crateC' : 'crateD', x, fy, z, n, ci, { open: 1 }); u += 0.9 + rnd() * 1.4; continue; }
-          }
-          u += 1.0 + rnd() * 2.0;
+          } else if (g === 'crateS') used = one(rnd() < 0.5 ? 'crateC' : 'crateD', 0.28, { open: 1 });
+          else if (g === 'jerry') { for (let s = 0; s < 2 + Math.floor(rnd() * 3); s++) { const w = one('jerry', 0.1, { rot: (rnd() - 0.5) * 0.3 }); if (!w) break; used += w - 0.03; u += w - 0.03; } u -= used; }
+          else if (g === 'ammo') { const w = one('wcrate'); if (w) { const last = props[props.length - 1]; for (let s = 0; s < 3; s++) props.push({ k: 'ammo', p: [last.p[0] + (alongX ? (s - 1) * 0.16 : 0), fy + 0.44, last.p[2] + (alongX ? 0 : (s - 1) * 0.16)], n, ci, ly: fy + 0.8 }); used = w; } }
+          else if (g === 'bed') {                           // bed, head against the wall; a locker-side stool sometimes
+            used = one('bed'); if (used && rnd() < 0.4) { const last = props[props.length - 1]; props.push({ k: rnd() < 0.5 ? 'medbox' : 'torch', p: [last.p[0], fy + 0.45, last.p[2]], n, ci, ly: fy + 0.9, nocol: true }); }
+          } else if (g === 'desk' || g === 'bench' || g === 'radio') {   // desk / workbench: chair or stool in front, things on the top
+            const f = FOOT.desk, cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, f[1] / 2 + 0.01), [cx2, cz2] = at(cu + (rnd() - 0.5) * 0.4, f[1] + 0.42);
+            if (cu + f[0] / 2 <= b && fits('desk', x, z, n, 1.0) && fits(g === 'bench' ? 'stool' : 'chair', cx2, cz2, n, 0.3)) {
+              put('desk', x, fy, z, n, ci); once.add(g);
+              const ty = fy + PH_DIMS.desk.tops.at(-1), on = (k, du, dd, ex = {}) => { const [xx, zz] = at(cu + du, f[1] / 2 + 0.01 + dd); props.push(Object.assign({ k, p: [xx, ty, zz], n, ci, ly: ty + 0.3 }, ex)); };
+              if (g === 'bench') { on('vice', -0.55, 0.36); on('toolbox', 0.45, -0.15, { n: [n[0] * 0.9 + n[1] * 0.4, n[1] * 0.9 - n[0] * 0.4] }); on('meter', 0.05, -0.2); if (rnd() < 0.7) on('wrench', -0.15, 0.2); }
+              else if (g === 'radio') { on('radio', -0.2, -0.12); on('meter', 0.55, 0); if (rnd() < 0.6) on('torch', 0.8, 0.15); }
+              else { if (rnd() < 0.5) on('medbox', 0.55, -0.1); if (rnd() < 0.4) on('torch', -0.7, 0.05); if (rnd() < 0.4) on('gallon', 0.85, -0.25); }
+              put(g === 'bench' ? 'stool' : 'chair', cx2, fy, cz2, [-n[0], -n[1]], ci, { rot: (rnd() - 0.5) * 0.6 });
+              used = f[0] + 0.3;
+            }
+          } else if (g === 'wet') { used = one('wetsign', 0.25, { rot: (rnd() - 0.5) * 1.2 }); if (!used) used = 0.3; }
+          else if (g === 'mcrate') used = one('mcrate', 0.5);
+          else used = FOOT[g] ? one(g, undefined, g === 'bin' || g === 'tub' || g === 'boots' || g === 'welder' ? { rot: (rnd() - 0.5) * 0.4 } : {}) : 0;
+          u += used ? used + rnd() * (prof === 'mach' || prof === 'plant' ? 2.8 : 1.2) : 0.35 + rnd() * 0.5;
         }
       }
+      // on the walls: a clock in offices, a breaker board in plant rooms / workshop, a gas mask in the saferoom, a return-air grille
+      const wallItem = (k, y, along = 0.5) => { for (const w of walls) { const [side, n, a, b, c, alongX] = w; if (dl.some(d => d.s === side)) continue;
+        for (let tries = 0; tries < 6; tries++) { const cu = a + 0.5 + (b - a - 1) * (along + (rnd() - 0.5) * 0.6), x = alongX ? cu : c - n[0] * 0.016, z = alongX ? c - n[1] * 0.016 : cu;
+          if (nearDoor(x, z, 0.2) || props.some(q => q.ci === ci && q.wall && Math.hypot(q.p[0] - x, q.p[2] - z) < 0.8)) continue;
+          props.push({ k, p: [x, fy + y, z], n, ci, wall: true, ly: fy + y + 0.2 }); return; } } };
+      if (prof === 'office' || prof === 'radiac' || prof === 'saferoom' || prof === 'workshop') wallItem('clock', Math.min(2.1, H - 0.45));
+      if (/plant|mach|workshop|bstore/.test(prof)) wallItem('panel', 1.15, 0.3);
+      if (prof === 'saferoom' || prof === 'weapons') wallItem('gasmask', 0.65, 0.7);
       { const side = walls.find(w => !dl.some(d => d.s === w[0])) || walls[0], [, n, a, b, c, alongX] = side, cu = (a + b) / 2 + (rnd() - 0.5) * (b - a) * 0.4;
         props.push({ k: 'vent', p: alongX ? [cu, fy + 2.25, c - n[1] * 0.02] : [c - n[0] * 0.02, fy + 2.25, cu], n, ci, wall: true }); }   // return-air grille high on a wall
+      if (key === 'b' && rnd() < 0.5) { const w = walls[0], [, n, a, b, c, alongX] = w, cu = a + (b - a) * (0.2 + rnd() * 0.6), x = alongX ? cu : c + n[0] * 0.6, z = alongX ? c + n[1] * 0.6 : cu;
+        if (!nearDoor(x, z, 0) && !hit(x - 0.2, z - 0.2, x + 0.2, z + 0.2, ci, fy, 0.6)) props.push({ k: rnd() < 0.5 ? 'wetsign' : 'boots', p: [x, fy, z], n: [n[0] + rnd() - 0.5, n[1] + rnd() - 0.5], ci }); }
     });
   }
   return { key, title: F.title, y0, top, bottom, rep, lights, props, signs, S, rooms, cells, portals, colliders, doors, marks, nStair0, liftI, wallSegs,
