@@ -8,51 +8,51 @@ Generated table from tools/room_audit.mjs; per-room reports below it.
 | # | Room | Purpose | Size m | Doors | Fixtures | Props placed | Inventory | Missing | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | 202 | 107B | Clothing and uniform store (QM) | 6.8 x 3.4 | 1 | 2 | fluo, desk, gallon, clipboard, stapler, pipelamp, chair, cabinet, tees 11, clothes 16, rack 4, cardboard 2, boots, vent | 100 % | - | TESTING |
-| 203 | 107C | Janitor closet | 2 x 2.5 | 1 | 1 | fluo, rack, bleach 6, fbleach 2, cleaner5, fdeterg 23, dustpan 2, vent | 50 % | tub, mop|broom | TESTING |
+| 203 | 107C | Janitor closet | 2 x 2.5 | 1 | 1 | fluo, rack, bleach 2, cleaner5 2, fbleach 2, dustpan 2, tub, vent | 75 % | mop|broom | TESTING |
 | 204 | 107A | Bedding and linen store | 6.8 x 3.3 | 1 | 2 | fluo, rack 4, bcrate 7, cardboard 14, pcrate 5, cabinet, mshelf, vent | 100 % | - | TESTING |
-| 205 | 117A | Medical supply store | 4.1 x 6.9 | 1 | 2 | fluo, mshelf, fpills 342, medtape 81, gallon 6, bleach 30, rack 3, medbox 6, cabinet 2, crutches, cardboard 3, vent | 100 % | - | TESTING |
+| 205 | 117A | Medical supply store | 4.1 x 6.9 | 1 | 2 | fluo, mshelf, fpills 255, medtape 5, bleach 13, gallon 7, rack 4, medbox 9, cabinet 2, cardboard 2, vent | 100 % | - | TESTING |
 | 206 | 127A | Ration store (canned) | 3.4 x 6.9 | 1 | 2 | fluo, rack 3, gallon 5, fporridge 77, fcan3 89, fcan2 44, fcan5 78, fcan4 178, mshelf 2, fcoffee 52, fmatch 33, cardboard 3, bcrate 4, pcrate 2, vent | 100 % | - | TESTING |
-| 207 | 127B | Water treatment chemical store | 3.1 x 6.9 | 1 | 2 | fluo, drumP 2, rack, bleach 7, pjerry 3, gallon 2, cleaner5, tub 2, pcrate 3, gasmask, vent | 100 % | - | TESTING |
+| 207 | 127B | Water treatment chemical store | 3.1 x 6.9 | 1 | 2 | fluo, drumP 2, rack 3, bleach 3, cleaner5 3, gallon 5, pjerry 4, pcrate 3, tub, gasmask, vent | 100 % | - | TESTING |
 | 208 | 137A | Electrical spares store | 3.3 x 6.9 | 1 | 2 | fluo, rack 3, meter 3, circuit 8, cardboard 8, tape, scart, toolbox 2, chest 2, panel, jbox, vent | 100 % | - | TESTING |
 | 209 | 137B | Plumbing and mechanical spares | 3.2 x 6.9 | 1 | 2 | fluo, rack 3, drainc 8, cwrench 13, pipeC1 6, awrench 4, oilcan 2, pipeS2 10, wrench 3, cardboard, chest 2, mjerry, vent | 100 % | - | TESTING |
 | 210 | 147A | Stationery and forms store | 3.3 x 6.9 | 1 | 2 | fluo, rack 2, binder 36, cardboard 14, clipboard 19, filing 2, bookshelf, stapler 2, vent | 100 % | - | TESTING |
 | 211 | Hot-bunk 147B | Hot-bunk dormitory | 3.3 x 6.9 | 1 | 2 | fluo, locker 2, bunk 3, clothes 2, boots 2, tees, vent | 100 % | - | TESTING |
 | 212 | 157A Food store | Dry food store | 3.2 x 6.9 | 1 | 2 | fluo, rack 2, fporridge 97, fpasta 116, fsalt 32, fcereal 14, fcoffee 56, mshelf 2, cardboard 12, pcrate 2, vent | 100 % | - | TESTING |
 | 213 | 157B Food store | Ration store (canned) | 3.2 x 6.9 | 1 | 2 | fluo, rack 3, fcoffee 58, fporridge 78, fcan3 54, fcan4 122, fmatch 94, fcan2 64, cardboard, mshelf 2, fcan5 99, gallon 2, bcrate 2, pcrate, vent | 100 % | - | TESTING |
-| 214 | 167A | Paint, oil and lubricant store | 3.3 x 6.9 | 1 | 2 | fluo, rack 4, oiltin 18, gallon 9, rustcan 29, oilcan 8, cleantin 40, lube 58, drum, mjerry 2, drumR, gasmask, vent | 100 % | - | TESTING |
+| 214 | 167A | Paint, oil and lubricant store | 3.3 x 6.9 | 1 | 2 | fluo, rack 4, oiltin 13, gallon 8, rustcan 12, lube 11, oilcan 9, cleantin 13, drumR, mjerry 2, drum, gasmask, vent | 100 % | - | TESTING |
 | 215 | 167B | Tool crib | 3.5 x 6.9 | 1 | 2 | fluo, chest 2, toolcart 2, rack 2, oilcan 3, hacksaw 2, tape 2, toolbox 6, pipelamp 3, wrench 3, meter 3, desk, vice, cleantin, screwdrivers, awrench, stool, clock, panel, sink, vent | 100 % | - | TESTING |
 | 216 | 166E | Electrical riser closet | 1.3 x 2.1 | 1 | 1 | fluo, panel, jbox | 100 % | - | TESTING |
-| 217 | 106A | Radio and battery spares | 6.8 x 3.2 | 1 | 2 | fluo, rack 2, torch 53, cardboard 5, binoculars 2, circuit 3, searchlight 5, meter 2, desk, radio, clipboard, chair, chest 2, filing, clock, vent | 100 % | - | TESTING |
-| 218 | 105A | Spare furniture store | 6.8 x 4.9 | 1 | 2 | fluo, desk 2, cardboard 3, cabinet, filing, bed, chair 2, bookshelf, vent | 100 % | - | AUDITED |
-| 219 | Saferoom 116A | Saferoom | 7.8 x 4.6 | 2 | 3 | fluo 2, locker 2, bed 2, rack 2, torch 15, fcan2 32, fcan3 7, gallon 7, mthermos 4, medbox, cardboard 2, clock, gasmask, sink, vent | 100 % | - | AUDITED |
-| 220 | Saferoom store 126B | Saferoom store | 3.3 x 4.6 | 1 | 1 | fluo, locker 2, cardboard 4, rack 2, pot 4, thermos 21, torch 46, binoculars 3, gallon 3, kettle 2, medtape 14, mthermos 4, vent | 100 % | - | AUDITED |
+| 217 | 106A | Radio and battery spares | 6.8 x 3.2 | 1 | 2 | fluo, rack 2, torch 5, searchlight 2, circuit 3, cardboard 9, meter 4, desk, radio, clipboard, chair, filing, clock, vent | 100 % | - | TESTING |
+| 218 | 105A | Spare furniture store | 6.8 x 4.9 | 1 | 2 | fluo, desk 2, cardboard 3, cabinet, filing, bed, chair 2, bookshelf, vent | 100 % | - | TESTING |
+| 219 | Saferoom 116A | Saferoom | 7.8 x 4.6 | 2 | 3 | fluo 2, locker 2, bunk 2, tees 2, clothes, boots, rack 2, gallon 5, torch 2, fcan3 14, medbox, mthermos, fcan2 20, medtape, cardboard 2, fcan4 44, cabinet, clock, gasmask, sink, vent | 100 % | - | AUDITED |
+| 220 | Saferoom store 126B | Saferoom store | 3.3 x 4.6 | 1 | 1 | fluo, locker 2, cardboard 7, rack, pot, thermos 2, searchlight 2, torch 4, medbox, pcrate, vent | 0 % | rack x2, gallon x2 | AUDITED |
 | 221 | 136A | Filter cartridge store | 3.2 x 4.6 | 1 | 1 | fluo, wcrate 2, rack, pcrate 2, cardboard 3, vent | 50 % | wcrate|mcrate x3 | AUDITED |
 | 222 | CE workshop 136B | Construction engineers workshop | 3.2 x 4.6 | 1 | 1 | fluo, locker 2, drillpress, toolcart, chest, stool3, clock, panel, sink, vent | 60 % | bench|desk, vice | AUDITED |
-| 223 | 146A | Decontamination supply store | 3.3 x 4.6 | 1 | 1 | fluo, rack, bleach 13, medbox, cardboard, cleaner5, tub 2, boots 2, gasmask, vent | 100 % | - | AUDITED |
-| 224 | 146B | Lamp and tube store | 3.2 x 4.6 | 1 | 1 | fluo, rack 2, searchlight 5, cardboard 5, torch 31, pipelamp, tape 2, circuit, ladder, vent | 100 % | - | AUDITED |
-| 225 | 166A | General stores | 8.5 x 4.6 | 1 | 3 | fluo 2, rack 2, torch 11, oiltin 3, toolbox, gallon 3, cardboard 8, thermos, pcrate 2, bcrate, medbox, scart, oilcan, bleach 11, cement 3, crateC, tub, mjerry 2, pcrate3 3, drumP, wcrate, vent | 100 % | - | AUDITED |
-| 226 | Radiac maintenance | Radiac instrument maintenance | 7.5 x 6 | 1 | 5 | fluo 4, rack, meter, rustcan 6, cardboard, drainc, toolbox, wrench, pjerry, gallon, desk, radio, instrument, torch, chair, stool3, filing 2, cabinet, clock, vent | 100 % | - | AUDITED |
+| 223 | 146A | Decontamination supply store | 3.3 x 4.6 | 1 | 1 | fluo, rack 2, bleach 3, cleaner5, tub, boots 2, cardboard, medbox, gallon, drumP, gasmask, vent | 100 % | - | AUDITED |
+| 224 | 146B | Lamp and tube store | 3.2 x 4.6 | 1 | 1 | fluo, rack 2, searchlight 7, cardboard 7, torch 2, tape 2, circuit, ladder, vent | 100 % | - | AUDITED |
+| 225 | 166A | General stores | 8.5 x 4.6 | 1 | 3 | fluo 2, rack 2, torch 2, rustcan, oiltin 2, toolbox, pcrate 5, gallon 2, cardboard 9, bcrate 4, thermos, handtruck, jerry, propane, vent | 100 % | - | AUDITED |
+| 226 | Radiac maintenance | Radiac instrument maintenance | 7.5 x 6 | 1 | 5 | fluo 4, rack 2, meter 2, rustcan 2, lube, tape 2, torch 2, awrench 3, drainc 3, pcrate, toolbox 3, gallon, wrench 2, desk, radio, chair, filing, cabinet, cardboard 2, clock, vent | 100 % | - | AUDITED |
 | 227 | Day tank | Diesel day tank room | 6.4 x 3.7 | 1 | 2 | fluo, tankC, drumR, toolcart, jbox 2, drumP, panel 2, vent | 100 % | - | AUDITED |
 | 228 | Fire tank 2 | Fire water tank room | 6.4 x 3.1 | 1 | 2 | fluo, tankA, tankB, cpump, panel 2, vent | 100 % | - | AUDITED |
 | 229 | Fire tank 1 | Fire water tank room | 6.4 x 2.9 | 1 | 2 | fluo, tankA, tankB, cpump, jbox 2, panel 2, vent | 100 % | - | AUDITED |
 | 230 | Diesel fuel storage | Diesel fuel storage | 4.1 x 3.6 | 1 | 1 | fluo, tankD, drumR, mjerry, panel 2, vent | 100 % | - | AUDITED |
-| 231 | Main machine room | Main machine room (generators) | 13.5 x 19 | 6 | 13 | fluo 12, genset, welder 2, compressor 2, chest, jbox 2, drum, rack, oilcan, wrench 2, cardboard 2, oiltin, gallon, rustcan 10, bleach 3, drainc, pcrate 4, scart, lpg, panel, vent | 50 % | toolcart, drum|drumR x2 | AUDITED |
-| 232 | Main machine room | Main machine room (generators) | 10.5 x 10.2 | 4 | 5 | fluo 4, scart 2, pjerry 4, oilcan 4, rack, rustcan 7, gallon 2, pcrate, bleach 9, wrench, cleantin 13, chest 2, welder 2, drum, toolcart, jbox, compressor, propane, panel, vent, manhole | 75 % | drum|drumR x2 | AUDITED |
-| 233 | Main machine room | Main machine room (generators) | 9.4 x 3 | 3 | 3 | fluo 2, genset 2, lpg, welder, chest, propane, rack, pcrate 2, bleach 8, torch 17, cardboard, rustcan 3, lube 13, oiltin, toolcart, panel, vent | 75 % | drum|drumR x2 | AUDITED |
-| 234 | Main machine room | Main machine room (generators) | 6 x 2.9 | 1 | 1 | fluo, genset, rack, gallon 3, oilcan, torch 16, bleach 10, pjerry, drum, scart, chest, drumP, panel, vent | 50 % | toolcart, drum|drumR x2 | AUDITED |
+| 231 | Main machine room | Main machine room (generators) | 13.5 x 19 | 6 | 13 | fluo 12, genset, welder 2, compressor 2, chest 2, jbox 2, drum, rack, oilcan, wrench 4, cardboard 2, oiltin, gallon, rustcan, drainc, bleach, toolbox, propane 2, panel, vent | 50 % | toolcart, drum|drumR x2 | AUDITED |
+| 232 | Main machine room | Main machine room (generators) | 10.5 x 10.2 | 4 | 5 | fluo 4, scart 2, pjerry 5, oilcan 3, rack, rustcan 2, torch 2, pcrate 2, lube, gallon 2, cleantin 2, wrench, drum, welder 2, propane 2, compressor, chest 2, panel, vent | 50 % | toolcart, drum|drumR x2 | AUDITED |
+| 233 | Main machine room | Main machine room (generators) | 9.4 x 3 | 3 | 3 | fluo 2, genset 2, lpg, welder, chest 2, propane, rack, pcrate 3, bleach 2, wrench 2, torch, toolcart, jbox, panel, vent | 75 % | drum|drumR x2 | AUDITED |
+| 234 | Main machine room | Main machine room (generators) | 6 x 2.9 | 1 | 1 | fluo, genset, rack 2, gallon 2, oilcan 2, torch, oiltin 3, bleach 7, pcrate 2, mjerry, welder, drainc, lube 2, rustcan, compressor, chest, jbox, drum, panel, vent | 50 % | toolcart, drum|drumR x2 | AUDITED |
 | 235 | Filter room | Air filter room | 13.5 x 6.9 | 1 | 4 | fluo 3, ahu 2, drumR, drum, tub 2, propane, bin 2, toolcart 2, compressor, mjerry, jerry, genset 2, vent | 50 % | panel | AUDITED |
 | 236 | Weapons store | Weapons store | 3.4 x 2.9 | 1 | 1 | fluo, locker 2, wcrate, rack, searchlight 2, cardboard 4, gasmask, vent | 50 % | wcrate|mcrate x2 | AUDITED |
 | 237 | Sprinkled storage | Sprinkled paper archive | 6.1 x 3.8 | 1 | 1 | fluo, rack 4, cardboard 16, binder 31, filing, vent | 100 % | - | AUDITED |
 | 238 | Sprinkled storage | Sprinkled textile store | 6.8 x 3.8 | 1 | 1 | fluo, rack 6, pcrate 11, cardboard 17, vent | 100 % | - | AUDITED |
-| 239 | Sprinkled storage | Sprinkled general storage | 25.6 x 8.3 | 5 | 10 | fluo 9, zf1, zwoman, zgirl, human, rack 6, torch 23, oiltin 4, medbox 4, pjerry 3, gallon 3, cardboard 7, toolbox 2, bcrate 5, handtruck 2, pcrate 6, thermos 11, crateA 2, cement 3, crateC, drumP, wcrate 2, welder, pbin, propane, crateD, vent | 100 % | - | AUDITED |
-| 240 | Storage office 138 | Storage office | 6.3 x 3.8 | 1 | 2 | fluo, bookshelf, medbox 2, binder 13, pcrate 2, filing, rack, torch 12, cardboard, rustcan 3, toolbox, clock, vent | 50 % | desk, chair | AUDITED |
-| 241 | Storage office 154 | Storage office | 6.4 x 3.8 | 1 | 2 | fluo, bookshelf, binder 17, medbox 4, pcrate3, pcrate, rack, pjerry, thermos 9, torch 8, gallon 2, cardboard, desk 2, cigs, kettle, chair 2, clipboard, filing, clock, vent | 100 % | - | AUDITED |
+| 239 | Sprinkled storage | Sprinkled general storage | 25.6 x 8.3 | 5 | 10 | fluo 9, zf1, zwoman, zgirl, human, rack 4, torch 2, bcrate 3, pjerry 3, pcrate 6, medbox, gallon 2, cardboard 12, toolbox 2, oiltin 3, handtruck 2, mjerry 2, crateC 2, cement 2, pbin, ladder, crateA 2, drum, wcrate, pcrate3, drumR, lpg, vent | 100 % | - | AUDITED |
+| 240 | Storage office 138 | Storage office | 6.3 x 3.8 | 1 | 2 | fluo, bookshelf, medbox 2, binder 13, pcrate 2, filing, rack, torch, cardboard 3, clock, vent | 50 % | desk, chair | AUDITED |
+| 241 | Storage office 154 | Storage office | 6.4 x 3.8 | 1 | 2 | fluo, bookshelf, binder 16, medbox 3, pcrate3, pcrate 4, rack 2, pjerry, thermos 2, toolbox, torch 2, rustcan, gallon, bcrate, oiltin, cardboard, mjerry, clock, vent | 25 % | desk, chair, filing | AUDITED |
 | 242 | Store 133A | Plant spare parts store | 5.9 x 6.3 | 2 | 2 | fluo, rack 3, circuit, toolbox 2, pcrate 7, drainc, crateA 2, crateD, scart, cardboard 3, awrench 4, oilcan 3, compressor, drumP 2, vent | 100 % | - | AUDITED |
 | 243 | Records vault | Records vault | 12.9 x 6.3 | 1 | 4 | fluo 3, locker 2, cabinet, rack 2, pcrate3 3, binder 17, pcrate, cardboard 5, medbox 2, filing, vent | 33 % | filing x4, bookshelf | AUDITED |
-| 244 | Store 152A | Bulk store (palletised) | 11.8 x 7.6 | 3 | 3 | fluo 2, rack 4, bcrate 5, cardboard 10, pcrate 9, oiltin, gallon, medbox 2, torch 8, pjerry, crateA 2, handtruck, pbin, mcrate, thermos 3, cement, vent | 100 % | - | AUDITED |
+| 244 | Store 152A | Bulk store (palletised) | 11.8 x 7.6 | 3 | 3 | fluo 2, rack 4, bcrate 3, cardboard 8, pcrate 4, oiltin, gallon 2, medbox, torch, pjerry 5, crateA, handtruck, rustcan 2, thermos, vent | 100 % | - | AUDITED |
 | 245 | Refrigerated stores / morgue 161 | Refrigerated stores / morgue | 7 x 9.6 | 2 | 7 | fluo 6, morgue, cabinet 2, bed 2, wheelchair, crutches, sink, vent | 100 % | - | AUDITED |
 | 246 | Elevator motor room | Elevator motor room | 4.3 x 4 | 1 | 1 | fluo, mjerry, jerry 2, drumR, tub, drumP, panel, vent | 50 % | lift_motor | AUDITED |
-| 247 | 161B | Morgue ancillary store | 7 x 4 | 1 | 2 | fluo, rack 4, gallon 6, medbox 8, bleach 33, cabinet, cardboard 8, medtape 53, wheelchair 2, vent | 100 % | - | AUDITED |
+| 247 | 161B | Morgue ancillary store | 7 x 4 | 1 | 2 | fluo, rack 3, gallon 4, medbox 7, bleach 5, cabinet 2, cardboard 8, vent | 100 % | - | AUDITED |
 | 248 | 131A | Archive box store | 4.4 x 4 | 1 | 1 | fluo, filing 2, rack, pcrate3, pcrate, cardboard 11, binder 14, vent | 100 % | - | AUDITED |
 | 249 | Bank of Canada vault | Bank of Canada vault | 14 x 12 | 1 | 7 | fluo 6 | 0 % | bunkerdoor, mcrate|wcrate x4, rack x2 | AUDITED |
 | 250 | STAIR 1 | (unassigned) | 2.2 x 4.4 | 1 | 2 | - | - | - | AUDITED |

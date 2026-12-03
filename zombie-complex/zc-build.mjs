@@ -880,7 +880,7 @@ function buildLevel(L) {
         const f = FOOT[k]; if (!f || f[2] > clear - 0.03) { u += 0.1; continue; }
         const turn = f[1] <= d - 0.04 ? 0 : 1, w = turn ? f[1] : f[0], dd = turn ? f[0] : f[1]; if (dd > d + 0.02) { u += 0.1; continue; }
         if (u + w > u1 - 0.02) break;
-        const small = w <= 0.15 && dd <= 0.15;
+        const small = w <= 0.15 && dd <= 0.15 && /^f[a-z]/.test(k);   // food and pharmacy packs stand in facings; other small things one at a time
         // small packs (tins, bottles, jars, boxes of pills) stand as facings: 1-3 columns of one kind, each a row from the front
         // edge back to the wall, as on a real store shelf; bigger things one at a time, anywhere in the depth
         const cols = small ? 1 + Math.floor(rnd() * 3) : 1, j = (rnd() - 0.5) * (small ? 0.12 : 0.25);
@@ -1092,7 +1092,7 @@ function buildLevel(L) {
           } else if (g === 'crateS') used = one(rnd() < 0.5 ? 'crateC' : 'crateD', 0.28, { open: 1 });
           else if (g === 'jerry') { for (let s = 0; s < 2 + Math.floor(rnd() * 3); s++) { const w = one('jerry', 0.1, { rot: (rnd() - 0.5) * 0.3 }); if (!w) break; used += w - 0.03; u += w - 0.03; } u -= used; }
                     else if (g === 'bed') {                           // bed, head against the wall; a locker-side stool sometimes
-            const bk = (prof === 'bunk' && rnd() < 0.85) || (prof === 'saferoom' && rnd() < 0.6) ? 'bunk' : 'bed';   // dormitories: steel bunk beds
+            const bk = (prof === 'bunk' && rnd() < 0.85) || (prof === 'saferoom' && rnd() < 0.95) ? 'bunk' : 'bed';   // dormitories: steel bunk beds
             used = one(bk);
             if (used && bk === 'bunk') {                    // someone sleeps here: folded kit on a mattress, boots on the floor by the bunk
               const last = props[props.length - 1], par = props.length - 1, tp = PH_DIMS.bunk.tops, ax = alongX ? [1, 0] : [0, 1];
