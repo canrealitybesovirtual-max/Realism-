@@ -24,7 +24,7 @@ Generated table from tools/room_audit.mjs; per-room reports below it.
 | 216 | 166E | Electrical riser closet | 1.3 x 2.1 | 1 | 1 | fluo, panel, jbox | 100 % | - | TESTING |
 | 217 | 106A | Radio and battery spares | 6.8 x 3.2 | 1 | 2 | fluo, rack 2, torch 5, searchlight 2, circuit 3, cardboard 9, meter 4, desk, radio, clipboard, chair, filing, clock, vent | 100 % | - | TESTING |
 | 218 | 105A | Spare furniture store | 6.8 x 4.9 | 1 | 2 | fluo, desk 2, cardboard 3, cabinet, filing, bed, chair 2, bookshelf, vent | 100 % | - | TESTING |
-| 219 | Saferoom 116A | Saferoom | 7.8 x 4.6 | 2 | 3 | fluo 2, locker 2, bunk 2, tees 2, clothes, boots, rack 2, gallon 5, torch 2, fcan3 14, medbox, mthermos, fcan2 20, medtape, cardboard 2, fcan4 44, cabinet, clock, gasmask, sink, vent | 100 % | - | AUDITED |
+| 219 | Saferoom 116A | Saferoom | 7.8 x 4.6 | 2 | 3 | fluo 2, bunk 2, tees 2, clothes 2, boots 2, locker 2, rack 2, torch 3, fcan2 21, fcan3 14, medbox, gallon 6, mthermos 5, cardboard, cabinet 2, fcan4 9, clock, gasmask, sink, vent | 100 % | - | TESTING |
 | 220 | Saferoom store 126B | Saferoom store | 3.3 x 4.6 | 1 | 1 | fluo, locker 2, cardboard 7, rack, pot, thermos 2, searchlight 2, torch 4, medbox, pcrate, vent | 0 % | rack x2, gallon x2 | AUDITED |
 | 221 | 136A | Filter cartridge store | 3.2 x 4.6 | 1 | 1 | fluo, wcrate 2, rack, pcrate 2, cardboard 3, vent | 50 % | wcrate|mcrate x3 | AUDITED |
 | 222 | CE workshop 136B | Construction engineers workshop | 3.2 x 4.6 | 1 | 1 | fluo, locker 2, drillpress, toolcart, chest, stool3, clock, panel, sink, vent | 60 % | bench|desk, vice | AUDITED |
@@ -275,3 +275,11 @@ facility found (the plans place laundry, kitchen, dormitories on 200, medical on
 - Engine: room spec flag `store` (furniture stored, not set up as a working office).
 - Checked by screenshots: nothing floating or clipping. Open: dust sheets over furniture (no asset); Quest VR check.
   Next room: #219.
+
+### #219 - Saferoom 116A (TESTING)
+- Purpose: protected shelter for staff (bunks, stored water, food and medical supplies). Two bunks side by side, heads to
+  the west wall (both long walls have doors in the middle), facing each other across a 0.8 m aisle, kit on the bunks and
+  boots on the floor; 2 racks of water, food and medical stores; locker.
+- Engine: sleeping rooms place all their beds first as one row on a wall (long side to the wall, else heads to the wall),
+  slid along until clear of the doors; no bed turned backwards.
+- Checked by screenshot. Open: Quest VR check. Next room: #220.

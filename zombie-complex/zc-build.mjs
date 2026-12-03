@@ -1025,21 +1025,25 @@ function buildLevel(L) {
       const mustQ = SP && SP.P && SP.P.must ? [...SP.P.must] : [];   // the room's primary equipment first
       // sleeping rooms: the beds stand side by side along one wall (the longest one without a door), not scattered
       if ((prof === 'saferoom' || prof === 'bunk') && mustQ.includes('bed')) {
-        const nb = mustQ.filter(g => g === 'bed').length, kind = prof === 'bunk' || rnd() < 0.95 ? 'bunk' : 'bed', f = FOOT[kind], gap = 0.12;
+        const nb = mustQ.filter(g => g === 'bed').length, kind = prof === 'bunk' || rnd() < 0.95 ? 'bunk' : 'bed', f = FOOT[kind];
         const dw = w => dl.some(d => d.s === w[0]) ? 1 : 0, cand = [...walls].sort((p2, q2) => dw(p2) - dw(q2) || (q2[3] - q2[2]) - (p2[3] - p2[2]));   // walls without a door first, longest first
-        for (const [, n, a, b, c, alongX] of cand) {
-          const L = nb * f[0] + (nb - 1) * gap; if (b - a - 0.4 < L) continue;
-          const at2 = (cu, dep) => alongX ? [cu, c + n[1] * dep] : [c + n[0] * dep, cu], u0 = a + 0.2 + rnd() * (b - a - 0.4 - L);
-          const spots = Array.from({ length: nb }, (_, i) => { const cu = u0 + f[0] / 2 + i * (f[0] + gap), [x, z] = at2(cu, f[1] / 2 + 0.01); return [x, z, cu]; });
-          if (!spots.every(([x, z]) => fits(kind, x, z, n, 0.3))) continue;
-          for (const [x, z, cu] of spots) {
-            put(kind, x, fy, z, n, ci, kind === 'bed' ? { rot: Math.PI } : {}); const par = props.length - 1;
-            if (kind === 'bunk') { const tp = PH_DIMS.bunk.tops, ax = alongX ? [1, 0] : [0, 1];
+        // long side to the wall in a row (gap 12 cm); else heads to the wall side by side, pairs facing each other across a 0.8 m aisle
+        const plan = (perp) => { for (const [, n, a, b, c, alongX] of cand) {
+          const wid = perp ? f[1] : f[0], dep = perp ? f[0] : f[1], gap = perp ? 0.8 : 0.12, L = nb * wid + (nb - 1) * gap; if (b - a - 0.4 < L) continue;
+          const at2 = (cu, d2) => alongX ? [cu, c + n[1] * d2] : [c + n[0] * d2, cu], span = b - a - 0.4 - L, r0 = rnd(), ax = alongX ? [1, 0] : [0, 1];
+          const row = u0 => Array.from({ length: nb }, (_, i) => { const cu = u0 + wid / 2 + i * (wid + gap), [x, z] = at2(cu, dep / 2 + 0.01);
+            const fn = perp ? (i % 2 ? [-ax[0], -ax[1]] : ax) : n; return [x, z, cu, fn]; });   // perp: front toward the shared aisle
+          for (let k = 0, nk = Math.max(1, Math.ceil(span / 0.1)); k <= nk; k++) { const r = row(a + 0.2 + ((r0 + k / nk) % 1) * span); if (r.every(([x, z, , fn]) => fits(kind, x, z, fn, 0.3))) return { r, n, alongX, at2, perp }; }   // slid along the wall until it clears the doors
+        } return null; };
+        const P = plan(false) || plan(true);
+        if (P) {
+          for (const [x, z, cu, fn] of P.r) {
+            put(kind, x, fy, z, fn, ci); const par = props.length - 1;
+            if (kind === 'bunk') { const tp = PH_DIMS.bunk.tops, ax = [Math.abs(fn[1]), Math.abs(fn[0])];   // along the bunk
               for (const [lv, pr] of [[1, 0.6], [3, 0.35]]) if (rnd() < pr) { const sh = (rnd() - 0.5) * 1.2; props.push({ par, k: rnd() < 0.5 ? 'clothes' : 'tees', p: [x + ax[0] * sh, fy + tp[lv], z + ax[1] * sh], n: ax, ci, ly: fy + tp[lv] + 0.3 }); }
-              if (rnd() < 0.5) { const [bx, bz] = at2(cu + (rnd() - 0.5) * 1.2, f[1] + 0.16); props.push({ k: 'boots', p: [bx, fy, bz], n, ci, ly: fy + 0.3, nocol: true, rot: (rnd() - 0.5) * 0.5 }); } }
+              if (rnd() < 0.5) { const sh = (rnd() - 0.5) * 1.2, o = f[1] / 2 + 0.16; props.push({ k: 'boots', p: [x + fn[0] * o + ax[0] * sh, fy, z + fn[1] * o + ax[1] * sh], n: fn, ci, ly: fy + 0.3, nocol: true, rot: (rnd() - 0.5) * 0.5 }); } }
           }
           for (let i = mustQ.length - 1; i >= 0; i--) if (mustQ[i] === 'bed') mustQ.splice(i, 1);
-          break;
         }
       }
       let lastMust = null; const pickG = () => { lastMust = null; if (mustQ.length) { const g = mustQ.shift(); gN[g] = (gN[g] || 0) + 1; lastMust = g; return g; } for (let tries = 0; tries < 10; tries++) { let x = rnd() * tot, g = Object.keys(W)[0]; for (const [gg, w] of Object.entries(W)) { x -= w; if (x <= 0) { g = gg; break; } } if ((gN[g] || 0) < gCap(g)) { gN[g] = (gN[g] || 0) + 1; return g; } } return null; };
