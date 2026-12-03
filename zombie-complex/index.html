@@ -463,7 +463,7 @@ const XR = { ctrl: [], turnArmed: true };
 if (!navigator.xr) vrBtn.disabled = true, vrBtn.textContent = 'VR not available';
 else navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (!ok) { vrBtn.disabled = true; vrBtn.textContent = 'VR not available'; } });
 vrBtn.onclick = async () => {
-  const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
+  let s; try { s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] }); } catch (e) { say('VR could not start: ' + e.message); return; }
   renderer.xr.setReferenceSpaceType('local-floor');
   await renderer.xr.setSession(s);
   document.getElementById('start').style.display = 'none';
@@ -497,7 +497,7 @@ const _tp = new THREE.Vector3(), _td = new THREE.Vector3();
 
 // ---------------------------------------------------------------- frame
 const clock = new THREE.Clock(); let fpsT = 0, fpsN = 0, fps = 0, visN = 0, now = 0;
-const wish = new THREE.Vector3(), head = new THREE.Vector3(), headW = new THREE.Vector3();
+const wish = new THREE.Vector3(), head = new THREE.Vector3(), headW = new THREE.Vector3(), _hq = new THREE.Quaternion(), _he = new THREE.Euler();
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.1); now += dt;
   const xr = renderer.xr.isPresenting;
@@ -508,8 +508,8 @@ function frame() {
     for (const c of XR.ctrl) {
       const gp = c.userData.gp; if (!gp || gp.axes.length < 4) continue;
       const ax = gp.axes[2], ay = gp.axes[3];
-      if (c.userData.hand === 'left') { const yaw = new THREE.Euler().setFromQuaternion(renderer.xr.getCamera().getWorldQuaternion(new THREE.Quaternion()), 'YXZ').y; const s = Math.sin(yaw), co = Math.cos(yaw); wish.set(ax * co + ay * s, 0, -ax * s + ay * co); if (gp.buttons[0]?.pressed) speed = 2.6; }
-      else { if (Math.abs(ax) > 0.7 && XR.turnArmed) { XR.turnArmed = false; renderer.xr.getCamera().getWorldPosition(headW); rig.position.sub(headW).applyAxisAngle(_ay, -Math.sign(ax) * Math.PI / 6).add(headW); rig.rotation.y -= Math.sign(ax) * Math.PI / 6; } if (Math.abs(ax) < 0.3) XR.turnArmed = true; }
+      if (c.userData.hand === 'left') { const yaw = _he.setFromQuaternion(camera.getWorldQuaternion(_hq), 'YXZ').y; const s = Math.sin(yaw), co = Math.cos(yaw); wish.set(ax * co + ay * s, 0, -ax * s + ay * co); if (gp.buttons[0]?.pressed) speed = 2.6; }
+      else { if (Math.abs(ax) > 0.7 && XR.turnArmed) { XR.turnArmed = false; camera.getWorldPosition(headW); rig.position.sub(headW).applyAxisAngle(_ay, -Math.sign(ax) * Math.PI / 6).add(headW); rig.rotation.y -= Math.sign(ax) * Math.PI / 6; } if (Math.abs(ax) < 0.3) XR.turnArmed = true; }
     }
   } else if (locked || QS.has('auto')) {
     const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), r = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
@@ -525,7 +525,8 @@ function frame() {
   pushDoors(wish);
   // character controller (head-follow in VR)
   const desired = new THREE.Vector3().copy(wish).multiplyScalar(speed * dt);
-  if (xr) { renderer.xr.getCamera().getWorldPosition(head); desired.x += head.x - P.pos.x; desired.z += head.z - P.pos.z; }
+  if (xr) { camera.getWorldPosition(head);   // the user camera: three sets it from the headset pose each XR frame (the XR camera's own position is not kept)
+    desired.x += head.x - P.pos.x; desired.z += head.z - P.pos.z; }
   P.vy = Math.max(P.vy - 9.81 * dt, -20); desired.y = P.vy * dt;
   kcc.computeColliderMovement(pcol, desired);
   const mv = kcc.computedMovement();
@@ -560,7 +561,9 @@ function frame() {
       `baked ${BAKE.ok.join(', ') || 'none'}${BAKE.why.length ? ' · ' + BAKE.why.join('; ') : ''} · B blackout${LOOK.uBlack.value > 0.5 ? ' (on)' : ''}`;
   }
 }
-renderer.setAnimationLoop(frame);
+// one bad frame must not leave the headset black: log the first error, keep drawing
+let frameErr = 0;
+renderer.setAnimationLoop(() => { try { frame(); } catch (e) { if (frameErr++ < 3) { console.error('frame', e); say('Error: ' + e.message); } try { renderer.render(scene, camera); } catch (_) {} } });
 window.__zc = { KIT: () => KIT, LOOK, BAKE, blackout, levels, world, RAPIER, allCols, CX, P, teleport, DOORS, STREAM, cellMesh, renderer, camera, scene, keys, useDoor, setPose: (yaw, pitch) => { P.yaw = yaw; P.pitch = pitch; }, frame };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>

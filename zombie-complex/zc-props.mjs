@@ -88,7 +88,9 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
 
   // Poly Haven props (tools/import_polyhaven.mjs): indexed, near + far index lists over one vertex set, ARM texture
   // (R occlusion, G roughness, B metal) shared by the three maps that read it; glTF textures are not flipped
-  const phTex = (f, srgb) => { if (!f) return null; if (!texCache[f]) texCache[f] = tl.loadAsync(base + f).then(x => { x.flipY = false; x.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.anisotropy = 8; x.needsUpdate = true; return x; }); return texCache[f]; };
+  // standalone headsets (Quest browser): half-size copies in ph/q/ (prop textures 618 -> 169 MB decoded). ?tex=full / ?tex=half to force.
+  const TQ = new URLSearchParams(location.search).get('tex'), HALF = TQ ? TQ === 'half' : /OculusBrowser|Quest|Pico|Android/i.test(navigator.userAgent);
+  const phTex = (f, srgb) => { if (!f) return null; if (HALF) f = f.replace(/^ph\//, 'ph/q/'); if (!texCache[f]) texCache[f] = tl.loadAsync(base + f).then(x => { x.flipY = false; x.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.anisotropy = 8; x.needsUpdate = true; return x; }); return texCache[f]; };
   const phMat = async m => {
     let M;
     if (m.glass) M = new THREE.MeshStandardMaterial({ color: 0xdfe6ea, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.2, depthWrite: false });
