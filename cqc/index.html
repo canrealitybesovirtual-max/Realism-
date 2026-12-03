@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.70</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.71</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.70</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.71</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8755,7 +8755,7 @@ function cpxLoad() {
   if (CPX.off || CPX.loading) return CPX.loading;
   CPX.on = true;
   CPX.loading = (async () => {
-    cpxSay('Loading the Zombie Complex…');
+    cpxProg('Downloading');
     const mod = await import('../zombie-complex/zc-world.mjs');
     CPX.mod = mod;
     mod.GFXOPT.lite = !!(LITE.on || IS_HEADSET); mod.GFXOPT.aniso = mod.GFXOPT.lite ? 4 : 8;
@@ -8763,23 +8763,52 @@ function cpxLoad() {
     CPX.room = { cpx: true, kind: 'cpx', slot: -1, active: true, group: CPX.group, origin: new THREE.Vector3(), w: 0, d: 0, h: 4, f: 1 };   // the complex as a decal owner (holes, scorch) and what C4 sticks to; never in stream.rooms
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     const kindOf = (m) => (m === 'metal' ? 'metal' : m === 'wood' ? 'wood' : m === 'glass' ? 'glass' : 'concrete');
-    cpxSay('Loading the Zombie Complex: building it…');
+    cpxProg('Building the floor');
     const W = await mod.createComplex({ RAPIER, world, scene: CPX.group, renderer, body, headset: IS_HEADSET, labels: false, allColliders: true, only: ['l100'], noNpc: true,
       groups: COLL.static, leafGroups: COLL.static, say: (t) => { toast(t); vrNote(t); },
       onCollider: (col, c) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: kindOf(c.mat), arch: c.t === 'box' && kindOf(c.mat) === 'concrete' }); CPX.boxes.push({ col, c }); },
       onLeaf: (col) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: 'metal' }); } });
     CPX.W = W;
     shiftWorld(CPX.dx, 0, 0);                                        // the CQC rooms (the safe room) out of the complex's space
-    if (!CPX.noZ) try { cpxSay('Loading the Zombie Complex: zombies…'); await cpxZombiesLoad(); } catch (e) { console.error('zombies', e); }
-    cpxSay('Loading the Zombie Complex: preparing graphics…');
+    if (!CPX.noZ) try { cpxProg('Waking the zombies'); await cpxZombiesLoad(); } catch (e) { console.error('zombies', e); }
+    cpxProg('Preparing graphics');
     await cpxWarm();                                                 // its shaders and the first rooms before you walk in (no freeze at the door)
     CPX.ready = true;
-    cpxSay('Zombie Complex ready: go through the safe room exit door', 5);
+    cpxProg('ready');
     return W;
-  })().catch((e) => { console.error('zombie complex', e); CPX.loading = null; CPX.on = false; toast('The Zombie Complex could not load: ' + (e && e.message || e), 5000); return null; });
+  })().catch((e) => { console.error('zombie complex', e); cpxProg('fail'); CPX.loading = null; CPX.on = false; toast('The Zombie Complex could not load: ' + (e && e.message || e), 5000); return null; });
   return CPX.loading;
 }
-if (/[?&]dev\b/.test(QS)) window.__cqcCpx = () => ({ CPX, cpxEnter, cpxUse, cpxLoad, cpxDoorUse, cpxZombiesTick, cpxWave });
+if (/[?&]dev\b/.test(QS)) window.__cqcCpx = () => ({ CPX, cpxEnter, cpxUse, cpxLoad, cpxDoorUse, cpxZombiesTick, cpxWave, cpxLos });
+// The loading panel: what it is doing, a clock, and the usual wait; then "ready" until you walk in. The headset gets the
+// same line as a note every few seconds. Step times go to the console (?dev) to see where the minute goes.
+const CPXL = { el: null, t0: 0, step: '', stepT: 0, iv: 0, noteT: 0, log: [] };
+function cpxProg(step) {
+  const now = performance.now() / 1000;
+  if (!CPXL.t0) CPXL.t0 = now;
+  if (CPXL.step && CPXL.step !== 'ready') CPXL.log.push(CPXL.step + ' ' + (now - CPXL.stepT).toFixed(1) + ' s');
+  CPXL.step = step; CPXL.stepT = now;
+  if (step === 'ready' && /[?&]dev\b/.test(QS)) console.log('zombie complex load', (now - CPXL.t0).toFixed(1) + ' s:', CPXL.log.join(', '));
+  if (!CPXL.el) {
+    const e = CPXL.el = document.createElement('div');
+    e.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:40;padding:10px 18px;border-radius:8px;background:rgba(10,12,14,.82);border:1px solid rgba(255,255,255,.14);color:#e9e5dc;font:600 15px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;min-width:300px';
+    document.body.appendChild(e);
+    CPXL.iv = setInterval(cpxProgDraw, 500);
+  }
+  cpxProgDraw();
+}
+function cpxProgDraw() {
+  const e = CPXL.el; if (!e) return;
+  const now = performance.now() / 1000, t = Math.floor(now - CPXL.t0), mm = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+  let line, sub;
+  if (CPXL.step === 'ready') { line = 'Zombie Complex ready'; sub = 'Go through the safe room exit door · loaded in ' + mm; }
+  else if (CPXL.step === 'fail') { line = 'The Zombie Complex could not load'; sub = 'Restart the game to try again'; }
+  else { line = 'Loading the Zombie Complex · ' + mm; sub = CPXL.step + '… usually about a minute, you can look round the safe room meanwhile'; }
+  e.innerHTML = line + '<div style="font-weight:400;font-size:12.5px;opacity:.75;margin-top:2px">' + sub + '</div>';
+  const done = CPXL.step === 'ready' && (CPX.inside || now - CPXL.stepT > 90), gone = CPXL.step === 'fail' && now - CPXL.stepT > 12;
+  if (done || gone) { e.remove(); CPXL.el = null; clearInterval(CPXL.iv); return; }
+  if ((IS_HEADSET || renderer.xr.isPresenting) && now - CPXL.noteT > 3) { CPXL.noteT = now; try { vrNote(CPXL.step === 'ready' ? line + ': ' + sub : line + ' · ' + CPXL.step, 3.2); } catch (er) { /* not yet */ } }
+}
 function cpxSay(t, s = 3) { try { toast(t, s * 1000); vrNote(t, s); } catch (e) { /* not yet */ } }
 // Before the first entry: the start rooms built and every material of them (and the door models / props) compiled in
 // the background, the group hidden again after. Parallel compile where the browser has it, else one blocking compile here
@@ -8894,7 +8923,7 @@ function cpxDraw() {
 // round there (bulletHit -> cpxZombieShot) does 12 x its momentum (9 mm ~35, 7.62x39 ~67, .338 ~175), x4 to the head;
 // grenades / C4 by distance. They hear your shots (26 m, a can 9 m), see you within 18 m, hunt you along a flow field
 // on the floor's walking grid, open shut doors they walk into, and hit you within reach (14-22).
-Object.assign(CPX, { noZ: /[?&]zombies=off\b/.test(QS), Z: null, zh: new THREE.Vector3(), zWave: 0, zWait: 0, zMax: 14, zRay: null, zPred: null, zp: new THREE.Vector3(), zq: new THREE.Vector3(), zKills: 0 });
+Object.assign(CPX, { zv: { x: 0, z: 0, vx: 0, vz: 0, ok: false, stepT: 0 }, zInfo: { vx: 0, vz: 0, sprint: 2.6 }, zo: new THREE.Vector3(), zd: new THREE.Vector3(), noZ: /[?&]zombies=off\b/.test(QS), Z: null, zh: new THREE.Vector3(), zWave: 0, zWait: 0, zMax: 14, zRay: null, zPred: null, zp: new THREE.Vector3(), zq: new THREE.Vector3(), zKills: 0 });
 async function cpxZombiesLoad() {
   const zm = await import('../zombie-complex/zc-zombies.mjs');
   const W = CPX.W, grid = W.navGrid('l100');
@@ -8925,7 +8954,12 @@ function cpxZHitFree(z) { for (const k of ['hb', 'hh']) if (z[k]) { colliderInfo
 function cpxZombiesTick(dt) {
   const Z = CPX.Z; if (!Z) return;
   headWorld(CPX.zh); CPX.zp.set(CPX.zh.x, level.floor, CPX.zh.z);
-  Z.update(dt, CPX.zp, CPX.zh);
+  // your velocity (smoothed) and sprint speed: they sprint (95 % of it) only while you sprint away or after you shot at them
+  const V = CPX.zv; if (dt > 0 && V.ok && CPX.inside) { const k = Math.min(1, dt * 6), jx = (CPX.zp.x - V.x) / dt, jz = (CPX.zp.z - V.z) / dt; if (Math.hypot(jx, jz) < 12) { V.vx += (jx - V.vx) * k; V.vz += (jz - V.vz) * k; } }
+  V.x = CPX.zp.x; V.z = CPX.zp.z; V.ok = true; if (!CPX.inside) V.vx = V.vz = 0;
+  CPX.zInfo.vx = V.vx; CPX.zInfo.vz = V.vz; CPX.zInfo.sprint = CONFIG.player.fast;
+  if (CPX.inside && Math.hypot(V.vx, V.vz) > 2.1 && (V.stepT -= dt) <= 0) { V.stepT = 0.5; Z.hear(CPX.zp, 7); }   // running footsteps carry a few metres
+  Z.update(dt, CPX.zp, CPX.zh, CPX.zInfo);
   for (const z of Z.list) {
     if (z.st === 'dead' || z.removed) { if (z.hb) cpxZHitFree(z); continue; }
     if (!z.hb) continue;
@@ -8953,6 +8987,14 @@ function cpxZKill(z, head) {
   CPX.zKills++; cpxZHitFree(z);
   try { if (!modAny()) xpAdd(head ? 60 : 40, head ? 'Zombie, head shot' : 'Zombie'); } catch (e) { /* no XP */ }
 }
+// your shot: heard along the corridors (path distance: pistol 24 m, rifles 30 m, the AWM 36 m, a can 8 m); zombies near
+// the round's line that can see you know it was at them (they sprint)
+function cpxZShot(g) {
+  headWorld(CPX.zo); const d = g.def, r = g.sup ? 8 : g.type === 'awp' ? 36 : d.cls === 'pistol' ? 24 : 30;
+  g.prop.root.updateMatrixWorld(true); CPX.zd.setFromMatrixColumn(g.prop.root.matrixWorld, 2).negate().normalize();
+  if (!renderer.xr.isPresenting) camera.getWorldDirection(CPX.zd);
+  CPX.Z.shotAt(CPX.zo, CPX.zd, r);
+}
 function cpxLos(a, b) {
   if (!CPX.zRay) { CPX.zRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }); CPX.zPred = (c) => { const i = colliderInfo.get(c.handle); return !!(i && i.cpx && !i.zomb); }; }
   const R = CPX.zRay, dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L = Math.hypot(dx, dy, dz); if (L < 0.05) return true;
@@ -8963,8 +9005,8 @@ function cpxLos(a, b) {
 // their voices: the dying-man recordings pitched down and darkened (groan / die), grunts (scream / attack / hit)
 function cpxZSound(kind, pos) {
   if (!audio.ctx) return; if (!VOX.loading) voxLoad(audio.ctx);
-  const pre = kind === 'groan' || kind === 'die' ? 'moan' : 'grunt', list = VOX_FILES.filter((n) => n.startsWith(pre) && VOX.bufs[n]); if (!list.length) return;
-  const buf = VOX.bufs[list[(Math.random() * list.length) | 0]], rate = { groan: 0.58, die: 0.5, scream: 0.62, attack: 0.72, hit: 0.7 }[kind] || 0.65, gain = { groan: 0.7, die: 1.1, scream: 1.4, attack: 1.1, hit: 0.9 }[kind] || 1;
+  const pre = kind === 'groan' || kind === 'die' ? 'moan' : kind === 'breath' ? 'dbreath' : 'grunt', list = VOX_FILES.filter((n) => n.startsWith(pre) && VOX.bufs[n]); if (!list.length) return;
+  const buf = VOX.bufs[list[(Math.random() * list.length) | 0]], rate = { groan: 0.58, die: 0.5, scream: 0.62, attack: 0.72, hit: 0.7, breath: 0.6 }[kind] || 0.65, gain = { groan: 0.7, die: 1.1, scream: 1.4, attack: 1.1, hit: 0.9, breath: 0.8 }[kind] || 1;
   soundAt(CPX.zq.copy(pos).setY(pos.y + 1.6), () => {
     const c = audio.ctx, src = c.createBufferSource(), g = c.createGain(), lp = c.createBiquadFilter();
     src.buffer = buf; src.playbackRate.value = rate * (0.94 + Math.random() * 0.12); lp.type = 'lowpass'; lp.frequency.value = 2600; g.gain.value = gain;
@@ -27798,7 +27840,7 @@ function muzzleBlast(o, fd, fx, g, now) {
 }
 const RECOIL_BACK = 1.15;   // 2.00: player guns kick back 15 % harder (climb unchanged)
 function fireGun(g, now) {
-  if (CPX.Z && CPX.inside) { headWorld(CPX.zh); CPX.Z.hear(CPX.zh, g.sup ? 9 : 26); }   // ZOMBIE COMPLEX: they hear the shot (a can: much less)
+  if (CPX.Z && CPX.inside) cpxZShot(g);                         // ZOMBIE COMPLEX: they hear the shot (along the corridors) and know when it was at them
   emo3Shot();                                                     // EMOTES 3p: a shot ends the emote, first person at once
   sbS().myGt = g.type;                                            // SCOREBOARD: the gun of your last shot
   const d = g.def, root = g.prop.root;
