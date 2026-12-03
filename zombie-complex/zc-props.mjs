@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { GFXOPT } from './zc-look.mjs';
 
-const OPT = { lod: 1 }, LOD_D0 = 5.0, KIND = { crateA: 'crateA', crateC: 'crateC', crateD: 'crateD', vent: 'vent', ahu: 'plant' };
+const OPT = { lod: 1 }, LOD_D0 = 8.0, KIND = { crateA: 'crateA', crateC: 'crateC', crateD: 'crateD', vent: 'vent', ahu: 'plant' };
 const LK = { w: 0.9, d: 0.45, h: 1.86, t: 0.012, plinth: 0.08 };   // locker: 2 compartments, front +z, origin floor centre
 
 // ---- locker geometry (metres, box-mapped UVs at 1 m, darker inside)
@@ -220,7 +220,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   for (const G of groups) {
     const P = ph.protos[G.kind], K = man.protos[KIND[G.kind]], sz = P ? P.size : K ? [K.max[0] - K.min[0], K.max[1] - K.min[1], K.max[2] - K.min[2]] : [LK.w, LK.h, LK.d];
     const r = 0.5 * Math.hypot(sz[0], sz[1], sz[2]), cy = (K ? (K.max[1] + K.min[1]) / 2 : sz[1] / 2), cz = P && P.wall ? sz[2] / 2 : 0;
-    G.cull = r < 0.3 ? 14 : 1e9;                          // small things are not drawn past 14 m
+    G.cull = r < 0.3 ? 22 : 1e9;                          // small things are not drawn past 22 m
     for (const q of G.list) { q.sph = new THREE.Sphere(new THREE.Vector3(0, cy, cz).applyMatrix4(q.m), r + 0.05); q.r = r; q.vis = false; }
   }
   const FR = new THREE.Frustum(), _pm = new THREE.Matrix4();
@@ -237,7 +237,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
       for (let i = 0; i < G.list.length; i++) {
         const q = G.list[i];
         if (q.a !== q.tgt) { const s = Math.sign(q.tgt - q.a) * dt * 1.6; q.a = Math.abs(q.tgt - q.a) <= Math.abs(s) ? q.tgt : q.a + s; ch = true; }
-        if (full) { const d = q.pos.distanceTo(cam), on = !!(cellMesh[q.g] && cellMesh[q.g].visible) && d < G.cull && q.r > d * 0.004, far = d > LOD_D0 * OPT.lod && q.a === 0 && q.tgt === 0; if (on !== q.on || far !== q.far) { q.on = on; q.far = far; ch = true; } }
+        if (full) { const d = q.pos.distanceTo(cam), on = !!(cellMesh[q.g] && cellMesh[q.g].visible) && d < G.cull && q.r > d * 0.0025, far = d > LOD_D0 * OPT.lod && q.a === 0 && q.tgt === 0; if (on !== q.on || far !== q.far) { q.on = on; q.far = far; ch = true; } }
         if (q.on) { const v = vis ? vis(q.g, q.sph) : !camera || FR.intersectsSphere(q.sph); if (v !== q.vis) { q.vis = v; ch = true; } }
       }
       if (full && G.mats.length) {                        // texture level for this kind

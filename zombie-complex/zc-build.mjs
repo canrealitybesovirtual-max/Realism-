@@ -384,6 +384,9 @@ function buildLevel(L) {
       quad(A, P(a, ya, -tA), P(a, ya, tB), P(a, yb, tB), P(a, yb, -tA), nA, col);       // jamb at a faces +t
       quad(A, P(b, ya, -tA), P(b, ya, tB), P(b, yb, tB), P(b, yb, -tA), nB, col);       // jamb at b faces -t
       quad(A, P(a, yb, -tA), P(b, yb, -tA), P(b, yb, tB), P(a, yb, tB), [0, -1, 0], col); // head soffit
+      // floor across the opening's whole depth, drawn by both sides: with the far cell not drawn (door shut) nothing shows
+      // through under the leaf or along the wall line (was a slit to the void)
+      if (rep) quad(A, P(a, ya + 0.002, -tA), P(b, ya + 0.002, -tA), P(b, ya + 0.002, tB), P(a, ya + 0.002, tB), [0, 1, 0], key === 'b' ? C_FL_BASE : C_FL_CONC);
       // casing trims on both faces (5 cm proud)
       for (const [n0, sg] of [[-tA, -1], [tB, 1]]) {
         const n1 = n0 + sg * 0.02, w = 0.07;
@@ -544,12 +547,17 @@ function buildLevel(L) {
     const lo = alongX ? z0 : x0, side = Math.round(lo / G) % 2 ? 1 : 0;   // which wall gets the duct (varies along the plan)
     const wD = side ? wid - 0.38 : 0.38, wP = side ? 0.3 : wid - 0.3;
     // duct 0.5 x 0.28
-    { const a = P(0, wD - 0.25, cyy - 0.3), b = P(len, wD + 0.25, cyy - 0.02);
+    // the corridor's grid rect reaches over the wall band at its ends: runs stop 2 cm inside the end walls, never through them
+    let ta = 0, tb = len; { const ok = t => { const q = P(t, wid / 2, 0); return spaceAt(q[0], q[2]) === 'C'; };
+      if (!ok(0.01)) { while (ta < len && !ok(ta)) ta += 0.01; ta = Math.max(0, ta - DIM.wallT / 2 + 0.02); }
+      if (!ok(len - 0.01)) { while (tb > ta && !ok(tb)) tb -= 0.01; tb = Math.min(len, tb + DIM.wallT / 2 - 0.02); } }
+    if (tb - ta < 0.3) return;
+    { const a = P(ta, wD - 0.25, cyy - 0.3), b = P(tb, wD + 0.25, cyy - 0.02);
       box(A, Math.min(a[0], b[0]), cyy - 0.3, Math.min(a[2], b[2]), Math.max(a[0], b[0]), cyy - 0.02, Math.max(a[2], b[2]), C_DUCT, 't' + (alongX ? 'xX' : 'zZ')); }
     for (const [dw, r, y, col] of [[0, 0.075, cyy - 0.14, C_PIPE], [0.2 * (side ? 1 : -1), 0.055, cyy - 0.12, C_PIPE], [0.38 * (side ? 1 : -1), 0.04, cyy - 0.09, C_SPRINK]])
-      tube(A, P(0, wP + dw, y), P(len, wP + dw, y), r, 8, col);
-    for (const dw of [0.5, 0.56]) tube(A, P(0, wP + dw * (side ? 1 : -1), cyy - 0.03), P(len, wP + dw * (side ? 1 : -1), cyy - 0.03), 0.012, 5, C_COND);
-    for (let t = 0.4; t < len - 0.2; t += 2) {             // hangers: rod + strap under the pipes
+      tube(A, P(ta, wP + dw, y), P(tb, wP + dw, y), r, 8, col);
+    for (const dw of [0.5, 0.56]) tube(A, P(ta, wP + dw * (side ? 1 : -1), cyy - 0.03), P(tb, wP + dw * (side ? 1 : -1), cyy - 0.03), 0.012, 5, C_COND);
+    for (let t = ta + 0.4; t < tb - 0.2; t += 2) {             // hangers: rod + strap under the pipes
       tube(A, P(t, wP, cyy), P(t, wP, cyy - 0.23), 0.006, 4, C_HANG);
       const q0 = P(t, wP - 0.45, cyy - 0.22), q1 = P(t, wP + 0.45, cyy - 0.22);
       tube(A, q0, q1, 0.01, 4, C_HANG);
