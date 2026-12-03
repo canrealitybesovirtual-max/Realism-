@@ -136,15 +136,15 @@ export function createArms({ scene, camera, renderer, rig, player, hub, enemies 
     const d = T.d, g = G[state.cur];
     if (!g.chamber) { play('dry1', 1, 0.5); state.trigger = false; return; }
     g.chamber = false;
-    play(d.snd[Math.floor(Math.random() * d.snd.length)], d.rate, 0.75);
-    T.flash.visible = true; T.flash.material.rotation = Math.random() * 6.28; state.flashT = 0.045;
+    play(d.snd[Math.floor(Math.random() * d.snd.length)], d.rate * (T.can ? 0.85 : 1), T.can ? 0.22 : 0.75);
+    T.flash.visible = !T.can; T.flash.material.rotation = Math.random() * 6.28; state.flashT = 0.045;
     const xr = renderer.xr.isPresenting;
-    if (xr) { T.obj.updateMatrixWorld(true); _o.copy(T.muzzle).applyMatrix4(T.obj.matrixWorld); _d.set(0, 0, -1).transformDirection(T.obj.matrixWorld); }
+    if (xr) { T.obj.updateMatrixWorld(true); _o.copy(T.muzzleEnd || T.muzzle).applyMatrix4(T.obj.matrixWorld); _d.set(0, 0, -1).transformDirection(T.obj.matrixWorld); }
     else {
       camera.getWorldPosition(_o); camera.getWorldDirection(_d);
       const sp = d.spread * (1 - state.aim);           // hip fire scatters, aimed fire goes to the dot
       _d.x += (Math.random() - 0.5) * sp; _d.y += (Math.random() - 0.5) * sp; _d.z += (Math.random() - 0.5) * sp; _d.normalize();
-      player.look.pitch = Math.min(1.45, player.look.pitch + d.rec.rise * (0.6 + 0.4 * Math.random()));
+      player.look.pitch = Math.min(1.45, player.look.pitch + d.rec.rise * (T.comp ? 0.65 : 1) * (0.6 + 0.4 * Math.random()));
       player.look.yaw += (Math.random() - 0.5) * d.rec.rise * 0.4;
     }
     state.kick = 1; state.recoil = Math.min(1.5, (state.recoil || 0) + (state.cur === 'g17' ? 0.5 : state.cur === 'awp' ? 1.2 : 0.7));
@@ -217,6 +217,62 @@ export function createArms({ scene, camera, renderer, rig, player, hub, enemies 
     if (tr.t >= TR) { state.trans = null; if (tr.dir < 0) { const nx = state.next; state.cur = null; state.next = null; hud(); if (nx) equip(nx); } }
   }
   preload();
+
+  // ---- attachments (the CQC gunsmith parts: cqc/models/att/*.glb, origins on the mating face, front -z, metres)
+  // slots per gun: muzzle device on the muzzle, optic on top (Glock: on the slide, rides with it), weapon light under the bore
+  // (the torch moves onto it). Effects: a can = quiet report, no flash; a comp = less muzzle rise; a flash hider = small flash.
+  // Optics move the sight line (desktop aim) to their window. Choices kept in localStorage zc.att.v1. Gunsmith panel: G.
+  const SLOTS = {
+    g17: { muzzle: [null, ['g17', 'comp'], ['g17', 'canSB100'], ['g17', 'canMD3']], optic: [null, ['g17', 'dot']], light: [null, 'light'] },
+    akmn: { muzzle: [null, ['akm', 'fh'], ['akm', 'comp'], ['akm', 'ats5']], optic: [null, ['akm', 'dot'], ['akm', 'holo'], ['akm', 'x2']], light: [null, 'light'] },
+    awp: { muzzle: [null, ['akm', 'ats5']], optic: [null], light: [null] } };
+  const ATT_NAME = { comp: 'compensator', canSB100: 'compact can', canMD3: 'can (MD3)', fh: 'flash hider', ats5: 'suppressor (ATS-5)', dot: 'red dot', holo: 'holographic', x2: '2x prism', light: 'weapon light' };
+  let attSel = {}; try { attSel = JSON.parse(localStorage.getItem('zc.att.v1') || '{}'); } catch (e) {}
+  for (const k of ORDER) attSel[k] = Object.assign({ muzzle: 0, optic: 0, light: 0 }, attSel[k] || {});
+  const ATT = {}; const attLoad = Promise.all([['g17', '../cqc/models/att/g17-att.glb'], ['akm', '../cqc/models/att/akm-att.glb']].map(([k, f]) => loader.loadAsync(f).then(g => { ATT[k] = {}; g.scene.traverse(o => { if (o.isMesh) ATT[k][o.name] = o; }); }).catch(e => console.warn('att', k, e))));
+  const lightProto = (() => { const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0x18191b, roughness: 0.5, metalness: 0.6 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.085, 16), m); body.rotation.x = Math.PI / 2; body.position.z = -0.042; g.add(body);
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.017, 0.022, 16), m); head.rotation.x = Math.PI / 2; head.position.z = -0.09; g.add(head);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.017, 16), new THREE.MeshBasicMaterial({ color: 0xfff6dc })); lens.position.z = -0.1015; lens.rotation.y = Math.PI; g.add(lens);
+    const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.014, 0.04), m); clamp.position.set(0, 0.018, -0.03); g.add(clamp); return g; })();
+  // a gun's measured top (y of its highest point over a z range) and bottom under the bore, in its held frame
+  function topY(T, z0, z1, group) { let y = -Infinity; (group || T.obj).traverse(o => { if (!o.isMesh || o.userData.att) return; const A = o.geometry.attributes.position; for (let i = 0; i < A.count; i++) { const z = A.getZ(i); if (z > z0 && z < z1 && Math.abs(A.getX(i)) < 0.012) y = Math.max(y, A.getY(i)); } }); return y; }
+  function botY(T, z0, z1) { let y = Infinity; T.obj.traverse(o => { if (!o.isMesh || o.userData.att || o.parent === T.magG) return; const A = o.geometry.attributes.position; for (let i = 0; i < A.count; i++) { const z = A.getZ(i); if (z > z0 && z < z1 && Math.abs(A.getX(i)) < 0.012) y = Math.min(y, A.getY(i)); } }); return y; }
+  async function attApply(type) {
+    await attLoad; const T = tpl[type] && await tpl[type]; if (!T) return; const v = T.v || T, S = SLOTS[type], sel = attSel[type];
+    v.attG = v.attG || []; for (const m of v.attG) m.removeFromParent(); v.attG = [];
+    const add = (spec, parent, pos) => { if (!spec) return null; let o; if (spec === 'light') o = lightProto.clone(); else { const src = ATT[spec[0]] && ATT[spec[0]][spec[1]]; if (!src) return null; o = new THREE.Group(); const m = new THREE.Mesh(src.geometry, src.material); o.add(m);
+        if (spec[1] === 'dot' || spec[1] === 'holo') { const gl = ATT[spec[0]][spec[1] === 'dot' ? (spec[0] === 'g17' ? 'dotGlass' : 'dot') : 'holo']; } if (spec[1] === 'ats5' && ATT.akm.ats5Sleeve) o.add(new THREE.Mesh(ATT.akm.ats5Sleeve.geometry, ATT.akm.ats5Sleeve.material)); if (spec[0] === 'g17' && spec[1] === 'dot' && ATT.g17.dotGlass) o.add(new THREE.Mesh(ATT.g17.dotGlass.geometry, ATT.g17.dotGlass.material)); }
+      o.traverse(c => { c.userData.att = 1; c.frustumCulled = false; c.raycast = () => {}; }); o.position.copy(pos); parent.add(o); v.attG.push(o); return o; };
+    // muzzle: on the bore at the muzzle point
+    const mz = S.muzzle[sel.muzzle]; v.can = !!(mz && /can|ats5/.test(mz[1])); v.comp = !!(mz && mz[1] === 'comp'); v.fh = !!(mz && mz[1] === 'fh');
+    const mo = add(mz, v.obj, v.muzzle.clone()); v.muzzleEnd = mo ? v.muzzle.clone().add(new THREE.Vector3(0, 0, -new THREE.Box3().setFromObject(mo).getSize(new THREE.Vector3()).z)) : v.muzzle.clone();
+    v.flash.position.copy(v.muzzleEnd).add(new THREE.Vector3(0, 0, -0.03)); v.flash.scale.setScalar((type === 'g17' ? 0.12 : 0.22) * (v.fh ? 0.5 : v.comp ? 1.2 : 1));
+    // optic: Glock on the slide's top rear (rides with the slide); AKM on the dust cover's rear; the sight line goes through its window
+    const op = S.optic[sel.optic]; v.eyeOpt = null;
+    if (op) { const zr = HOLD[2] - 0.02, onSlide = type === 'g17', y = onSlide ? topY(v, zr - 0.06, zr, v.slideG) : topY(v, v.eye.z - 0.2, v.eye.z - 0.08);
+      const pz = onSlide ? zr - 0.03 : v.eye.z - 0.14, o = add(op, onSlide ? v.slideG : v.obj, new THREE.Vector3(0, y, pz));
+      if (o) { const win = op[1] === 'holo' ? [0, 0.0387, -0.033] : op[1] === 'x2' ? [0, 0.0198, 0.036] : onSlide ? [0, 0.014, -0.012] : [0, 0.0198, -0.0127]; v.eyeOpt = new THREE.Vector3(0, y + win[1], pz + win[2] + (op[1] === 'x2' ? 0.06 : 0.25)); } }
+    // light: under the bore, a third of the way back from the muzzle
+    v.lightO = null; if (S.light[sel.light]) { const lz = type === 'g17' ? v.muzzle.z + 0.06 : v.muzzle.z * 0.55 + HOLD[2] * 0.45, y = botY(v, lz - 0.02, lz + 0.02); v.lightO = add('light', v.obj, new THREE.Vector3(0, (isFinite(y) ? y : -0.03) - 0.02, lz + 0.05)); }
+    try { localStorage.setItem('zc.att.v1', JSON.stringify(attSel)); } catch (e) {}
+  }
+  for (const k of ORDER) attApply(k);
+  function attSet(type, slot, i) { attSel[type][slot] = i; attApply(type); play('pickup1', 1.4, 0.4); }
+  // gunsmith panel (computer): G
+  const smith = document.createElement('div');
+  smith.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);min-width:420px;background:rgba(14,15,16,0.94);color:#ddd;font:14px system-ui,sans-serif;padding:16px 18px;border:1px solid #3a3d40;border-radius:6px;z-index:20;display:none';
+  document.body.appendChild(smith);
+  function smithDraw() { const t = state.cur || 'g17'; const S = SLOTS[t];
+    smith.innerHTML = `<div style="font-weight:700;font-size:16px;margin-bottom:8px">Gunsmith · ${GUNS[t].label}</div>` + ORDER.map(k => `<button data-g="${k}" style="margin:0 6px 10px 0;padding:4px 10px;background:${k === t ? '#5b6' : '#2a2d30'};color:#eee;border:0;border-radius:4px;cursor:pointer">${GUNS[k].label}</button>`).join('') +
+      Object.entries(S).map(([slot, opts]) => `<div style="margin:8px 0 4px;color:#9aa">${slot}</div>` + opts.map((o, i) => `<button data-s="${slot}" data-i="${i}" style="margin:2px 6px 2px 0;padding:5px 10px;background:${attSel[t][slot] === i ? '#d8a23a' : '#2a2d30'};color:${attSel[t][slot] === i ? '#111' : '#eee'};border:0;border-radius:4px;cursor:pointer">${o ? ATT_NAME[o === 'light' ? 'light' : o[1]] : 'none'}</button>`).join('')).join('') +
+      '<div style="margin-top:12px;color:#889;font-size:12px">G or Esc closes · click the view to carry on</div>';
+    smith.dataset.t = t; }
+  smith.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const t = smith.dataset.t;
+    if (b.dataset.g) { if (state.cur !== b.dataset.g) equip(b.dataset.g); smith.dataset.t = b.dataset.g; setTimeout(smithDraw, 50); return; }
+    attSet(t, b.dataset.s, +b.dataset.i); smithDraw(); });
+  addEventListener('keydown', e => { if (e.code === 'KeyG' && !renderer.xr.isPresenting) { const open = smith.style.display === 'none'; smith.style.display = open ? 'block' : 'none'; if (open) { smithDraw(); document.exitPointerLock && document.exitPointerLock(); } } else if (e.code === 'Escape') smith.style.display = 'none'; });
+
 
   // ---- input ----------------------------------------------------------------------------------
   const desk = () => document.pointerLockElement && !renderer.xr.isPresenting;
@@ -359,7 +415,7 @@ export function createArms({ scene, camera, renderer, rig, player, hub, enemies 
     state.aim += (aimT - state.aim) * Math.min(1, dt * 12);
     let fov = baseFov;
     if (T && !xr) {
-      hipV.fromArray(T.d.hip); adsV.copy(T.eye).negate();
+      hipV.fromArray(T.d.hip); adsV.copy(T.eyeOpt || T.eye).negate();
       T.obj.position.lerpVectors(hipV, adsV, state.aim);
       T.obj.position.z += state.kick * T.d.rec.kick;
       const rl = state.anim && state.anim.kind === 'reload' ? Math.sin(Math.min(1, state.anim.t / 1.6) * Math.PI) : 0;   // reload: gun comes in, magwell turned to you
@@ -372,6 +428,8 @@ export function createArms({ scene, camera, renderer, rig, player, hub, enemies 
     } else { scopeEl.style.display = 'none'; if (T) { T.obj.position.set(0, 0, state.kick * T.d.rec.kick); T.obj.rotation.set(state.kick * 0.1, 0, 0); T.obj.visible = true; } }
     if (!xr && Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
     carryTick(dt);
+    if (torchRef) { const want = T && T.lightO && !state.trans ? T.lightO : torchRef.userData.home;   // the torch rides on the weapon light
+      if (want && torchRef.parent !== want) { want.add(torchRef, torchRef.target); if (want === torchRef.userData.home) { torchRef.position.copy(torchRef.userData.hp); torchRef.target.position.copy(torchRef.userData.tp); } else { torchRef.position.set(0, 0, -0.105); torchRef.target.position.set(0, 0, -1.1); } } }
     hud();
   }
   // where your hands go: R on the grip, L on the handguard / cupping (fitted), or free (reload / rack / your left controller)
@@ -385,6 +443,7 @@ export function createArms({ scene, camera, renderer, rig, player, hub, enemies 
     else { P.guard(T, _hL); T.obj.localToWorld(_hL); HANDS.Lfit = true; HANDS.Lq = null; }
     HANDS.L = _hL; HANDS.Lmag = !!handMag; return HANDS;
   }
-  const setPouch = v => { pouch = v; }, setCarry = f => { carryAt = f; };
-  return { update, equip, reload, rack, fire, state, GUNS, hands, setPouch, setCarry, G };
+  let torchRef = null;
+  const setPouch = v => { pouch = v; }, setCarry = f => { carryAt = f; }, setTorch = t => { torchRef = t; t.userData.home = t.parent; t.userData.hp = t.position.clone(); t.userData.tp = t.target.position.clone(); }, setTorchHome = () => { if (torchRef) { torchRef.userData.home = torchRef.parent; torchRef.userData.hp = torchRef.position.clone(); torchRef.userData.tp = torchRef.target.position.clone(); } };
+  return { update, equip, reload, rack, fire, state, GUNS, hands, setPouch, setCarry, setTorch, setTorchHome, G, attSet, SLOTS };
 }

@@ -3983,3 +3983,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   points, bore / top directions). Drawing and putting away blend the gun between its spot and your hand over 0.35 s (no
   firing meanwhile); 1-3 draw (putting the current one back first), Q puts it back. Headset: squeeze the right grip at a
   gun's spot (25 cm) to draw it, let go and it goes back.
+- Attachments (zc-arms SLOTS / attApply; cqc/models/att GLBs + a built weapon light): Glock: comp / compact can / MD3 can,
+  red dot on the slide (rides with it), light; AKM: flash hider / comp / ATS-5 can, red dot / holo / 2x on the dust cover,
+  light; AWM: ATS-5 can. Can = quiet (gain 0.22) and no flash, comp = 35 % less rise, flash hider = half flash. Optics move
+  the aim line to their window; a fitted light carries the torch (F still switches it). Gunsmith panel: G (computer, frees
+  the mouse). Kept in localStorage zc.att.v1. Not yet: a gunsmith bench / headset fitting, extended magazines.

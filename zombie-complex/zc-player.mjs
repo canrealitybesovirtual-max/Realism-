@@ -132,7 +132,7 @@ export async function initPlayer({ scene, renderer, base = 'models/npc/', soldie
   // its bore along d, its top along u): Glock muzzle down in a right-hip holster, AKM slung across the chest muzzle down-left,
   // AWM across the back muzzle up over the right shoulder
   const CARRY = { g17: { p: [-0.21, hipR0.y - 0.12, 0.03], d: [0, -1, 0.06], u: [-1, 0, 0] },
-    akmn: { p: [-0.12, hipR0.y + 0.24, 0.22], d: [0.55, -0.83, 0.04], u: [0, 0, 1] },
+    akmn: { p: [-0.17, hipR0.y + 0.1, 0.19], d: [0.42, -0.9, 0.08], u: [-0.3, 0, 1] },
     awp: { p: [0.14, hipR0.y + 0.12, -0.19], d: [-0.38, 0.92, 0], u: [0, 0, -1] } };
   const CQ = {}; for (const k in CARRY) { const c = CARRY[k], z = new THREE.Vector3().fromArray(c.d).normalize().negate(), y = new THREE.Vector3().fromArray(c.u), x = new THREE.Vector3();
     y.addScaledVector(z, -y.dot(z)).normalize(); x.crossVectors(y, z); CQ[k] = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)); }
