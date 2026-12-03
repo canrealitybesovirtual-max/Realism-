@@ -836,7 +836,7 @@ function buildLevel(L) {
   const marks = [];
   for (const [x, y, t] of F.marks) {
     const ci = cellAt(x, y); if (ci < 0) continue;
-    const fy = y0 + outY(x, y); box(cells[ci].A, x - 0.08, fy, y - 0.08, x + 0.08, fy + 1.1, y + 0.08, C_MARK, 'b');
+    const fy = y0 + outY(x, y); if (!rep) box(cells[ci].A, x - 0.08, fy, y - 0.08, x + 0.08, fy + 1.1, y + 0.08, C_MARK, 'b');   // the orange posts are greybox placeholders: not drawn on finished levels
     marks.push({ x, y, t, cell: ci, fy });
   }
   // ---- furnishing (replica levels). CQC's crates, its air handler and wall grilles, openable steel lockers, and the

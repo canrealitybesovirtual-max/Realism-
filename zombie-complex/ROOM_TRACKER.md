@@ -223,3 +223,10 @@ facility found (the plans place laundry, kitchen, dormitories on 200, medical on
   overlap-checked too; a loose item in the way of a fixture (toilet, sink) is removed instead of the fixture.
 - Checked by screenshots from both ends and both aisles: nothing floating or clipping, 1.4 m aisle.
 - Open: Quest VR check; a dorm this size would really hold 4 bunks (the door end is kept clear). Next room: #212.
+
+### #212 - 157A Food store, dry food (TESTING)
+- Purpose: dry rations. 2 racks and 2 metal shelf units packed with pasta, porridge, coffee, salt and cereal in facings;
+  carton stacks and a crate stack on the floor. 55k triangles.
+- Bug fixed (whole map): the orange objective-marker posts (greybox placeholders, 16 cm x 1.1 m) were still drawn on
+  the finished levels; one stood in the middle of this aisle. Not drawn on replica levels now (data kept).
+- Open: Quest VR check. Next room: #213.
