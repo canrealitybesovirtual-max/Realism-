@@ -879,17 +879,23 @@ function buildLevel(L) {
         const f = FOOT[k]; if (!f || f[2] > clear - 0.03) { u += 0.1; continue; }
         const turn = f[1] <= d - 0.04 ? 0 : 1, w = turn ? f[1] : f[0], dd = turn ? f[0] : f[1]; if (dd > d + 0.02) { u += 0.1; continue; }
         if (u + w > u1 - 0.02) break;
-        const cu = u + w / 2, off = dd / 2 + 0.02 + rnd() * Math.max(0, d - dd - 0.04), j = (rnd() - 0.5) * 0.25;
-        const nn = turn ? (alongX ? [n[1], 0] : [0, -n[0]]) : n, x = alongX ? cu : c + n[0] * off, z = alongX ? c + n[1] * off : cu;
-        const nj = [nn[0] * Math.cos(j) + nn[1] * Math.sin(j), -nn[0] * Math.sin(j) + nn[1] * Math.cos(j)];
-        props.push({ k, p: [x, y, z], n: nj, ci, ly: y + 0.25, par: stockPar });
-        if (w <= 0.15 && dd <= 0.15) {   // small packs (tins, bottles, jars) are kept in rows front to back, as on a real store shelf
-          const row = Math.floor(off / (dd + 0.012));
-          for (let r2 = 1; r2 <= row; r2++) { if (rnd() > 0.85) break; const o2 = off - r2 * (dd + 0.015 + w * 0.13), xr = alongX ? cu : c + n[0] * o2, zr = alongX ? c + n[1] * o2 : cu; props.push({ k, p: [xr, y, zr], n: nj, ci, ly: y + 0.25, par: stockPar }); }
+        const small = w <= 0.15 && dd <= 0.15;
+        // small packs (tins, bottles, jars, boxes of pills) stand as facings: 1-3 columns of one kind, each a row from the front
+        // edge back to the wall, as on a real store shelf; bigger things one at a time, anywhere in the depth
+        const cols = small ? 1 + Math.floor(rnd() * 3) : 1, j = (rnd() - 0.5) * (small ? 0.12 : 0.25);
+        const nn = turn ? (alongX ? [n[1], 0] : [0, -n[0]]) : n, nj = [nn[0] * Math.cos(j) + nn[1] * Math.sin(j), -nn[0] * Math.sin(j) + nn[1] * Math.cos(j)];
+        const pitch = w + 0.008 + dd * 0.07, step = dd + 0.012 + w * 0.07;
+        let cu = u + w / 2, made = 0;
+        for (let cc = 0; cc < cols && cu + w / 2 <= u1 - 0.02; cc++, cu += pitch) {
+          const off = small ? d - dd / 2 - 0.02 - rnd() * 0.02 : dd / 2 + 0.02 + rnd() * Math.max(0, d - dd - 0.04);
+          const row = small ? Math.floor((off - dd / 2 - 0.01) / step) : 0;
+          for (let r2 = 0; r2 <= row; r2++) { if (r2 && rnd() > 0.9) break; const o2 = off - r2 * step, x = alongX ? cu : c + n[0] * o2, z = alongX ? c + n[1] * o2 : cu; props.push({ k, p: [x, y, z], n: nj, ci, ly: y + 0.25, par: stockPar }); }
+          made++;
         }
+        const x = props[props.length - 1].p[0], z = props[props.length - 1].p[2];
         if (k === 'cardboard' && clear - f[2] > f[2] + 0.04 && rnd() < 0.5) props.push({ k, p: [x + (rnd() - 0.5) * 0.04, y + 0.322, z + (rnd() - 0.5) * 0.04], n: nj, ci, ly: y + 0.55, par: stockPar });
         if (k === 'pcrate' && clear - f[2] > f[2] && rnd() < 0.6) props.push({ k, p: [x, y + 0.235, z], n: nj, ci, ly: y + 0.45, par: stockPar });
-        u += w + 0.03 + rnd() * 0.08;
+        u += small ? made * pitch + 0.02 + rnd() * 0.05 : w + 0.03 + rnd() * 0.08;
       }
     };
     const PROF = {   // weights of wall groups per room use
