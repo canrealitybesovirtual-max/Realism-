@@ -67,7 +67,7 @@ void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1
 
   // ---- drips: world-anchored sources on a 14 m tile (the nearest copy of each), only where the ceiling is damp
   const ND = 48, T = 14, dp = new Float32Array(ND * 3), da = new Float32Array(ND * 4), src = [];   // da: top y, floor y, phase, on
-  for (let i = 0; i < ND; i++) src.push({ sx: rnd() * T, sz: rnd() * T, per: 1.4 + rnd() * 3.2, ph: rnd(), last: 0, x: 0, z: 0 });
+  for (let i = 0; i < ND; i++) src.push({ sx: rnd() * T, sz: rnd() * T, per: 5 + rnd() * 9, ph: rnd(), last: 0, x: 0, z: 0 });   // a drop every 5-14 s
   const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(dp, 3).setUsage(THREE.DynamicDrawUsage)); dg.setAttribute('aD', new THREE.BufferAttribute(da, 4).setUsage(THREE.DynamicDrawUsage));
   const drips = new THREE.Points(dg, new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false,
     vertexShader: `attribute vec4 aD; uniform float uPx, uTorchOn; uniform vec3 uTorchPos, uTorchDir; varying float vB; varying float vF;
@@ -90,13 +90,13 @@ void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; q.x *= 1.0 + vF * 1.6; float r
   drips.frustumCulled = false; drips.renderOrder = 6; scene.add(drips);
 
   // tick: camera position / forward, the floor and ceiling of where you are, basement?, the flood water level, time
-  function tick(dt, cam, fwd, floorY, ceilY, basement, waterY, pxH, onDrip) {
+  function tick(dt, cam, fwd, floorY, ceilY, basement, waterY, pxH, onDrip, here = null) {
     U.uCam.value.copy(cam); U.uFwd.value.copy(fwd); U.uPx.value = pxH;
     U.uDamp.value += ((basement ? 1 : 0) - U.uDamp.value) * Math.min(1, dt * 0.7);
-    const now = LOOK.uTime.value, thr = basement ? 0.5 : 0.62;
+    const now = LOOK.uTime.value, thr = basement ? 0.62 : 0.76;   // only the wettest patches leak (rare upstairs)
     for (let i = 0; i < ND; i++) {
       const s = src[i], x = s.sx + T * Math.round((cam.x - s.sx) / T), z = s.sz + T * Math.round((cam.z - s.sz) / T);
-      const on = leakAt(x, z) > thr && Math.abs(x - cam.x) < 7 && Math.abs(z - cam.z) < 7 ? 1 : 0;
+      const on = leakAt(x, z) > thr && Math.abs(x - cam.x) < 7 && Math.abs(z - cam.z) < 7 && (!here || here(x, z)) ? 1 : 0;   // only in the space you are in (its ceiling and floor)
       const t = (now / s.per + s.ph) % 1, cyc = Math.floor(now / s.per + s.ph);
       dp[3 * i] = x; dp[3 * i + 1] = ceilY; dp[3 * i + 2] = z;
       const fy = basement && waterY > floorY ? waterY : floorY;

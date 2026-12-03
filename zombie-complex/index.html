@@ -412,13 +412,15 @@ const HEADSET = HEADSET_UA;
 const FX = QS.get('fx') === 'off' ? null : createFX({ scene, torch, LOOK, headset: HEADSET });
 const _fw = new THREE.Vector3(), _dbs = new THREE.Vector2();
 let onDripSound = null;                                      // set by the audio (zc-audio.mjs)
+let _dripFl = 0; const dripHere = (x, z) => cellOfP(x, _dripFl + 0.5, z) === P.cell;   // drips only in the space you are in
 function fxTick(dt, xr) {
   if (!FX) return;
   camera.getWorldDirection(_fw); renderer.getDrawingBufferSize(_dbs);
   const fl = LEVEL_Y[FLOORS[P.L].key], c = cellAcc[P.cell >= 0 ? P.cell : STREAM.cur], base = FLOORS[P.L].key === 'b';
   const ceil = fl + (c && c.corr ? DIM.corrH : DIM.roomH), stair = c && /stair/i.test(c.t || '');
   FX.drips.visible = !stair;
-  FX.tick(dt, KITC, _fw, fl, ceil, base, LOOK.uWaterY.value, xr ? 1700 : _dbs.y, onDrip);
+  _dripFl = fl;
+  FX.tick(dt, KITC, _fw, fl, ceil, base, LOOK.uWaterY.value, xr ? 1700 : _dbs.y, onDrip, P.cell >= 0 ? dripHere : null);
 }
 function onDrip(x, y, z, water) {
   if (water) { LOOK.uRip.value[RIP.i].set(x, z, LOOK.uTime.value, 0.45); RIP.i = (RIP.i + 1) % 8; }
