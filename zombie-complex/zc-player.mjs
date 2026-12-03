@@ -24,7 +24,7 @@ const TCHILD = { Hip: 'Waist', Waist: 'Spine01', Spine01: 'Spine02', Spine02: 'N
 const GAIT = { walk: 1.8, run: 4.8, cwalk: 1.1 };      // clip speeds (m/s, X Bot size; CQC 3.61 measured)
 const HIDE_FP = /HeadMasked|Helmet1|SunGlusses|Eye/;   // not drawn in first person
 
-export async function initPlayer({ scene, renderer, base = 'models/npc/', soldier = '../cqc/models/enemy-soldier.glb' }) {
+export async function initPlayer({ scene, renderer, base = 'models/npc/', soldier = '../cqc/models/enemy-soldier.glb', vmHands = '../cqc/models/vm/vm-ak.glb' }) {
   const [J, bin, gltf] = await Promise.all([fetch(base + 'panim.json').then(r => r.json()), fetch(base + 'panim.bin').then(r => r.arrayBuffer()), new GLTFLoader().loadAsync(soldier)]);
   const Qa = new Int16Array(bin, 0, J.qn), Ha = new Float32Array(bin, J.qn * 2, J.hn);
   // ---- source: X Bot skeleton (not drawn)
@@ -175,6 +175,60 @@ export async function initPlayer({ scene, renderer, base = 'models/npc/', soldie
         }
       }
     }
+    handsVM();
   }
+  // ---- your CQC glove hands (the viewmodel pack's gloved hands, cqc/models/vm/vm-ak.glb, cut at the wrist like CQC step 104):
+  // each pack hand is fitted onto the soldier's hand (wrist frame and length), its bones hang under the soldier's hand bone
+  // and each finger joint takes the turn the soldier's matching finger joint made since bind (so the grip / curl poses drive
+  // it). The soldier's own glove mesh is hidden. Opt-in (?cqchands=on), untested: on hold while the complex moves into CQC as a map.
+  const PACK = { wrist: 'Hand', thumb1: 'Thumb1', thumb2: 'Thumb2', thumb3: 'Thumb3', point1: 'Index1', point2: 'Index2', point3: 'Index3',
+    middle1: 'Mid1', middle2: 'Mid2', middle3: 'Mid3', ring1: 'Ring1', ring2: 'Ring2', ring3: 'Ring3', pink1: 'Pinky1', pink2: 'Pinky2', pink3: 'Pinky3' };
+  const VMH = { sides: [] };
+  if (/[?&]cqchands=on/.test(location.search)) new GLTFLoader().loadAsync(vmHands).then(gl => {
+    let arms = null; gl.scene.traverse(o => { if (o.isSkinnedMesh && !arms) arms = o; }); if (!arms) return;
+    gl.scene.updateMatrixWorld(true); root.updateMatrixWorld(true);
+    // fit at the soldier's bind: put the root back at the origin and the hands' bones at bind while measuring
+    const rp = root.position.clone(), rq = root.quaternion.clone(); root.position.set(0, 0, 0); root.quaternion.identity();
+    model.traverse(o => { if (o.isSkinnedMesh) o.skeleton.pose(); }); root.updateMatrixWorld(true);   // soldier at bind (open hands) for the fit
+    const sk = arms.skeleton, nm = b => b.name.replace(/_\d+$/, ''), V3 = THREE.Vector3;
+    const mat = [].concat(arms.material)[0].clone(); if (arms.geometry.attributes.tangent && mat.normalScale) mat.normalScale.y *= -1; mat.side = THREE.DoubleSide;
+    for (const sd of ['L', 'R']) {
+      const wr = sk.bones.find(b => nm(b) === sd + '_wrist'); if (!wr || !bones[sd + '_Hand']) continue;
+      const list = []; wr.traverse(b => { if (b.isBone) list.push(b); });
+      const I = new THREE.Matrix4(), bind = list.map(b => { const i = sk.bones.indexOf(b); return i >= 0 && !sk.boneInverses[i].equals(I) ? sk.boneInverses[i].clone().invert() : null; });
+      list.forEach((b, k) => { if (!bind[k]) bind[k] = bind[list.indexOf(b.parent)].clone().multiply(new THREE.Matrix4().makeTranslation(b.position.x, b.position.y, b.position.z)); });
+      const at = n => list.findIndex(b => nm(b) === sd + '_' + n), P = k => new V3().setFromMatrixPosition(bind[k]);
+      const frame = (w, m, a, b) => { const x = m.clone().sub(w).normalize(), n = new V3().crossVectors(a.clone().sub(w), b.clone().sub(w)); const y = n.addScaledVector(x, -n.dot(x)).normalize(), z = new V3().crossVectors(x, y); return new THREE.Matrix4().makeBasis(x, y, z).setPosition(w); };
+      const B = n => bones[sd + '_' + n], Wc = wp(B('Hand')), Mc = wp(B('Mid1')), Ic = wp(B('Index1')), Kc = wp(B('Pinky1'));
+      const Fp = frame(P(0), P(at('middle1')), P(at('point1')), P(at('pink1'))), Fc = frame(Wc, Mc, Ic, Kc);
+      const k = Wc.distanceTo(Mc) / P(0).distanceTo(P(at('middle1')));
+      const X = Fc.clone().multiply(new THREE.Matrix4().makeScale(k, k, k)).multiply(Fp.clone().invert());   // pack bind space -> world (soldier at bind)
+      const BW = bind.map(m => X.clone().multiply(m));                                                    // pack bones' bind (world)
+      // geometry: vertices with half or more of their weight on this wrist's bones, into world at bind
+      const g = arms.geometry, Pa = g.attributes.position, Na = g.attributes.normal, UVa = g.attributes.uv, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, Ix = g.index;
+      const kOf = new Int16Array(sk.bones.length).fill(-1); list.forEach((b, j) => { const i = sk.bones.indexOf(b); if (i >= 0) kOf[i] = j; });
+      const M = X.clone().multiply(arms.bindMatrix), Nm = new THREE.Matrix3().getNormalMatrix(M), map = new Int32Array(Pa.count).fill(-1), pos = [], nrm = [], uv = [], si = [], sw = [], idx = [], v = new V3();
+      for (let i = 0; i < Pa.count; i++) { let w = 0; for (let c = 0; c < 4; c++) if (kOf[SI.getComponent(i, c)] >= 0) w += SW.getComponent(i, c); if (w < 0.5) continue;
+        map[i] = pos.length / 3; v.fromBufferAttribute(Pa, i).applyMatrix4(M); pos.push(v.x, v.y, v.z); v.fromBufferAttribute(Na, i).applyMatrix3(Nm).normalize(); nrm.push(v.x, v.y, v.z); uv.push(UVa.getX(i), UVa.getY(i));
+        let tw = 0; const ws = []; for (let c = 0; c < 4; c++) { const kk = kOf[SI.getComponent(i, c)]; ws.push([kk < 0 ? 0 : kk, SW.getComponent(i, c)]); } ws.forEach(([kk, ww]) => { si.push(kk); sw.push(ww); }); }
+      const cnt = Ix ? Ix.count : Pa.count; for (let t = 0; t + 2 < cnt; t += 3) { const a = map[Ix ? Ix.getX(t) : t], b = map[Ix ? Ix.getX(t + 1) : t + 1], c = map[Ix ? Ix.getX(t + 2) : t + 2]; if (a >= 0 && b >= 0 && c >= 0) idx.push(a, b, c); }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4)); geo.setIndex(idx);
+      // bones: the wrist hangs under the soldier's hand bone, the rest under their pack parents (bind locals)
+      const nb = list.map(() => new THREE.Bone()), hb = B('Hand'), hbInv = hb.matrixWorld.clone().invert();
+      list.forEach((b, j) => { const pj = list.indexOf(b.parent), L = pj < 0 ? hbInv.clone().multiply(BW[j]) : BW[pj].clone().invert().multiply(BW[j]); L.decompose(nb[j].position, nb[j].quaternion, nb[j].scale); (pj < 0 ? hb : nb[pj]).add(nb[j]); });
+      const mesh = new THREE.SkinnedMesh(geo, mat); mesh.frustumCulled = false; mesh.castShadow = true; scene.add(mesh); mesh.bindMode = 'detached';
+      mesh.bind(new THREE.Skeleton(nb, BW.map(m => m.clone().invert())), new THREE.Matrix4());
+      // finger drivers: soldier finger bind world turn, pack bone bind world turn
+      const drv = list.map((b, j) => { const c = PACK[nm(b).slice(2)]; if (!c || c === 'Hand' || !B(c)) return null; return { j, cc: B(c), c0: wq(B(c)), p0: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(BW[j])) }; }).filter(Boolean);
+      VMH.sides.push({ sd, nb, drv, mesh });
+    }
+    root.position.copy(rp); root.quaternion.copy(rq); root.updateMatrixWorld(true);
+    if (VMH.sides.length) model.traverse(o => { if (o.isMesh && /Gloves/.test(o.material && o.material.name || '')) o.visible = false; });   // the soldier's own gloves
+  }).catch(e => console.warn('cqc hands', e));
+  const _hq = new THREE.Quaternion();
+  function handsVM() { for (const S of VMH.sides) for (const d of S.drv) {   // pack finger joint world = soldier joint's turn since bind x pack bind
+    _q.copy(wq(d.cc)).multiply(_hq.copy(d.c0).invert()).multiply(d.p0); const b = S.nb[d.j]; b.quaternion.copy(b.parent.getWorldQuaternion(_q2).invert().multiply(_q)); b.updateMatrixWorld(true); } }
+
   return { tick, root, setFirstPerson, st, bones, pouchW, carry };
 }
