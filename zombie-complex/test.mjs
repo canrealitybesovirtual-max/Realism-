@@ -2,10 +2,13 @@
 import { execFileSync } from 'node:child_process';
 import { buildComplex, loadSetsG, DIM } from './zc-build.mjs';
 import { FLOORS, BUDGET } from './levels.mjs';
+import { SCRAP } from './zc-scrap.mjs';
 let bad = 0; const fail = (...m) => { console.log('FAIL', ...m); bad++; };
 try { process.stdout.write(execFileSync(process.execPath, ['validate.mjs'], { cwd: new URL('.', import.meta.url) })); }
 catch (e) { process.stdout.write(e.stdout || ''); fail('validate.mjs'); }
 const cx = buildComplex();
+// every placed prop kind has a material ID for recycling (zc-scrap.mjs); people and vents are not props to recycle
+{ const miss = new Set(); for (const lv of cx.levels) for (const q of lv.props || []) if (!SCRAP[q.k] && !/^(zf1|zwoman|zgirl|human)$/.test(q.k)) miss.add(q.k); if (miss.size) fail('props without a material ID', [...miss].join(' ')); }
 for (const lv of cx.levels) {
   if (lv.unhit.length) fail(lv.key, 'openings not on any wall', lv.unhit.join(', '));
   lv.cells.forEach((c, i) => {

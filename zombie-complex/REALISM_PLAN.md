@@ -122,3 +122,14 @@ Done (Dec 2026): KTX2 prop textures, room reflection probes, directional lightma
 
 Every step has a test in test.mjs: views over budget fail, shaders compiled after start fail, a frame over 20 ms
 during a 60 s scripted walk fails (desktop and the IWER headset emulator).
+
+## Performance techniques for more detail (research, Dec 2026)
+What already runs: per-cell portal culling + seen-only props, instanced props with near / far LODs, KTX2 (Basis) textures with streaming, baked light, probes captured once per room. Next, in order of payoff for adding detail:
+1. **BatchedMesh + BVH for props** (three.js example `webgl_batch_lod_bvh`, `@three.ez/batched-mesh-extensions`): one draw for all prop kinds sharing a material atlas, per-instance LOD and BVH frustum culling. Cuts the ~100 instanced draws a room to a handful; needs props packed into texture arrays (same trick as the level finishes).
+2. **Texture arrays / atlases for props**: KTX2 array per size class so BatchedMesh can draw many kinds with one material.
+3. **Fewer real-time lights, more baked**: torch is the only real-time light; keep it that way (fixtures already halved by use, Dec 2026). Small lights fake via emissive + bake.
+4. **Meshlet / cluster LOD (Nanite-style)**: `three-virtual-geometry` (WebGPU, three r180+, meshoptimizer clusters, GPU culling). Not for WebXR on Quest yet (WebGPU in XR is not there); keep as the PC path when we move to WebGPURenderer.
+5. **GPU occlusion queries**: only in three's WebGPURenderer today; our portal system already gives most of it (Meta's guide recommends portals for exactly this).
+6. **Quest specifics (Meta WebXR perf guide)**: find CPU- vs GPU-bound first (render nothing and compare), one change at a time, measure on the headset (OVR Metrics Tool, chrome://inspect trace); multiview, fixed foveation (~medium), KTX2, 72 Hz default.
+7. **Detail without triangles**: parallax / detail normals, decals (instanced quads, one atlas), baked AO + directional lightmaps (done), impostors for far clutter.
+Sources: threejs.org/examples/webgl_batch_lod_bvh.html, github.com/agargaro/batched-mesh-extensions, developers.meta.com/horizon/documentation/web/webxr-perf-bp/, developers.meta.com/horizon/documentation/web/webxr-perf-workflow/, unpkg.com/three-virtual-geometry, github.com/Scthe/nanite-webgpu.

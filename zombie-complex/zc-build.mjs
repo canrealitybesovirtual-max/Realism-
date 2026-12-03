@@ -3,6 +3,7 @@
 // Plan units metres. world.x = plan x, world.z = plan y, world.y = up.
 import { FLOORS, CORE, COLS, W, H, doorsOf, buildCells, G } from './levels.mjs';
 import { PH_DIMS } from './props-dims.mjs';
+import { SCRAP, MAT } from './zc-scrap.mjs';
 
 // Heights: 3.75 m floor to floor (21 risers of 178.6 mm: 11 + 10, as Stair 3 in the tour photos), 0.45 m slab,
 // 2.75 m finished room ceiling and 2.5 m in corridors (services run above them), 2.1 m doors.
@@ -795,11 +796,17 @@ function buildLevel(L) {
         emergUnit(A, [d.x + inX * 0.06, fy + DIM.doorH + 0.32, d.y + inY * 0.06], [inX, 0, inY], [Math.abs(inY), 0, Math.abs(inX)]);
         return;
       }
-      const alongX = r.w >= r.h, Lr = alongX ? r.w : r.h, Wr = alongX ? r.h : r.w;
-      const n1 = Math.max(1, Math.round((Lr - 0.6) / 3.2)), n2 = Math.max(1, Math.round((Wr - 0.4) / 3.0));
+      // fixtures only as many as the use needs: spacing by use (stores / plant dimmer and wider apart, offices and
+      // operations brighter), one centred in small rooms, rows along the long axis kept >= 0.9 m off the walls; a fixture
+      // that would hit a column capital slides along its row instead of leaving a dark hole
+      const alongX = r.w >= r.h, Lr = alongX ? r.w : r.h, Wr = alongX ? r.h : r.w, area = r.w * r.h;
+      const S = /store|plant|food|arm|res/.test(r.t || '') ? 4.6 : /wc|wet/.test(r.t || '') ? 3.8 : /cmd|med|mess/.test(r.t || '') ? 3.3 : 3.8;
+      const n1 = area < 12 ? 1 : Math.max(1, Math.round((Lr - 1.0) / S)), n2 = area < 12 || Wr < 4.2 ? 1 : Math.max(1, Math.min(Wr > 9 ? 3 : 2, Math.round((Wr - 0.8) / S)));
+      const pos = (L, n, k) => n === 1 ? L / 2 : Math.max(0.9, Math.min(L - 0.9, (k + 0.5) / n * L));
       for (let i = 0; i < n1; i++) for (let j = 0; j < n2; j++) {
-        const a = (i + 0.5) / n1 * Lr, b = (j + 0.5) / n2 * Wr, x = alongX ? r.x + a : r.x + b, z = alongX ? r.y + b : r.y + a;
-        if (colNear(x, z)) continue;
+        let a = pos(Lr, n1, i); const b = pos(Wr, n2, j), at = a2 => [alongX ? r.x + a2 : r.x + b, alongX ? r.y + b : r.y + a2];
+        let [x, z] = at(a);
+        if (colNear(x, z)) { let ok = false; for (const dd of [0.4, -0.4, 0.8, -0.8, 1.2, -1.2]) { const a2 = a + dd; if (a2 < 0.7 || a2 > Lr - 0.7) continue; const q = at(a2); if (!colNear(q[0], q[1])) { [x, z] = q; ok = true; break; } } if (!ok) continue; }
         const tall = voidsAbove.some(v => x > v[0] && x < v[2] && z > v[1] && z < v[3]);
         fixture(A, x, z, fy + (tall ? DIM.ftf + DIM.roomH : DIM.roomH), alongX);
       }
@@ -1105,6 +1112,7 @@ function buildLevel(L) {
         if (!nearDoor(x, z, 0) && !hit(x - 0.2, z - 0.2, x + 0.2, z + 0.2, ci, fy, 0.6)) props.push({ k: rnd() < 0.5 ? 'wetsign' : 'boots', p: [x, fy, z], n: [n[0] + rnd() - 0.5, n[1] + rnd() - 0.5], ci }); }
     });
   }
+  for (const q of props) { const s = SCRAP[q.k]; if (s) { q.mat = MAT[s.m]; q.pick = s.pick; } }   // recycling: material ID (zc-scrap.mjs), pickup or not
   return { key, title: F.title, y0, top, bottom, rep, lights, props, signs, S, rooms, cells, portals, colliders, doors, marks, nStair0, liftI, wallSegs,
     unhit: openings.filter(p => !p.hit).map(p => p.kind + ':' + (p.room >= 0 ? rooms[p.room].n : '?')) };
 }
