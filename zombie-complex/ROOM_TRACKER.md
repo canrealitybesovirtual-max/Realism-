@@ -268,3 +268,10 @@ facility found (the plans place laundry, kitchen, dormitories on 200, medical on
 - Checked by screenshots from both ends; shelf fill raised (the big searchlights left them looking bare).
 - Missing asset: valve radio sets / battery banks, telephone switchboard (MISSING_GLBS.md). Open: Quest VR check.
   Next room: #218.
+
+### #218 - 105A Spare furniture store (TESTING)
+- Purpose: spare furniture put away. Desks pushed against the walls with cartons on them (no chairs at them, nothing set
+  out), spare chairs, an empty bookshelf, a cabinet, a filing chest and a bed frame stored along the walls.
+- Engine: room spec flag `store` (furniture stored, not set up as a working office).
+- Checked by screenshots: nothing floating or clipping. Open: dust sheets over furniture (no asset); Quest VR check.
+  Next room: #219.
