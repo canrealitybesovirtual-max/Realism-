@@ -3961,3 +3961,11 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   limb chain) and cycle the 33 clips of the user's "Not So Scary Zombie Pack" + 9 separate Mixamo clips (models/npc/zanim.*, tools/bake_zanim.mjs:
   30 fps, int16 quats, root drift removed = in place), a new clip every 3 s with its name over the head, head looks at you in
   idles. Test setup: user judges them in the headset (no NPC screenshots to the user).
+- You (zc-player.mjs, ?body=off): the CQC soldier (cqc/models/enemy-soldier.glb, its own rig) retargeted in world space from the
+  X Bot playing the Mixamo Pro Rifle Pack locomotion (models/npc/panim.*, bake_zanim.mjs player): 8-direction walk / run /
+  crouch walk blended by your real velocity, rifle idle; first person (head, helmet, glasses hidden), body 12 cm behind the
+  eyes, shoulders lag the view; arms two-bone IK to the held gun (computer) or the controllers (headset).
+- Guns (zc-arms.mjs, ?guns=off; the apartment's arms.js brought back): CQC Glock 17 / AKM / AWM, keys 1 / 2 / 3, Q away, click
+  fire, right button aim (AWM scope, wheel zoom), R reload; headset right grip cycles guns, trigger fires (right trigger no
+  longer opens doors while a gun is out). Level jumps moved to Shift+1-5. Rounds hit the zombie NPCs (invisible capsule
+  per NPC): hit reactions, the fourth round a death, he gets up after 7 s.

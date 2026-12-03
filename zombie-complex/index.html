@@ -26,7 +26,7 @@
 <div id="start"><div class="card">
   <h1>Zombie Complex · Phase 1 greybox</h1>
   <p>Layout from <code>levels.mjs</code>: all five levels, real doors, fire doors, stairs and streaming. You start in the 100 Level saferoom.</p>
-  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · <kbd>C</kbd> crouch · <kbd>E</kbd> open / close door · walk into a door to push it · <kbd>F</kbd> flashlight · <kbd>H</kbd> stats · <kbd>P</kbd> freeze culling · <kbd>1</kbd>–<kbd>5</kbd> jump to a level's stair 1 · <kbd>L</kbd> room numbers</p>
+  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · <kbd>C</kbd> crouch · <kbd>E</kbd> open / close door · walk into a door to push it · <kbd>F</kbd> flashlight · <kbd>H</kbd> stats · <kbd>P</kbd> freeze culling · <kbd>1</kbd> Glock · <kbd>2</kbd> AKM · <kbd>3</kbd> AWM · <kbd>Q</kbd> put away · click fire · right button aim · <kbd>R</kbd> reload · <kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>5</kbd> jump to a level's stair 1 · <kbd>L</kbd> room numbers</p>
   <p>Headset: left stick walk, right stick turn, trigger opens doors, flashlight on the right hand, left <kbd>Y</kbd> room numbers.</p>
   <div class="row"><button id="go">Walk (computer)</button><button id="vr" class="alt">Enter VR</button></div>
 </div></div>
@@ -42,6 +42,8 @@ import { GFXOPT, finishTextures, signAtlas, LOOK, levelMaterial, waterMaterial, 
 import { packLevel, lmUV, lmRect, vertexLitList } from './zc-light.mjs';
 import { initProps } from './zc-props.mjs';
 import { initNPC } from './zc-npc.mjs';
+import { initPlayer } from './zc-player.mjs';
+import { createArms } from './zc-arms.mjs';
 import { createProbe } from './zc-probe.mjs';
 import { createFX } from './zc-fx.mjs';
 import { createAudio } from './zc-audio.mjs';
@@ -625,7 +627,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyC') P.crouchT = !P.crouchT;
   if (e.code === 'KeyB') blackout(!BLK.target);
   if (e.code === 'KeyL') { ROOMNO.on = !ROOMNO.on; say(ROOMNO.on ? 'Room numbers on' : 'Room numbers off'); }
-  const n = '12345'.indexOf(e.key);
+  const n = e.shiftKey ? ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].indexOf(e.code) : -1;   // Shift+1-5: jump to a level (1-3 pick guns)
   if (n >= 0) { const d = doorsOf(CORE.stairs[0])[0], t = d.rot * Math.PI / 180, y = LEVEL_Y[FLOORS[n].key]; teleport(d.x + Math.sin(t) * 0.9, y, d.y - Math.cos(t) * 0.9, Math.atan2(Math.sin(t), -Math.cos(t))); say(FLOORS[n].title); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -706,9 +708,25 @@ vrBtn.onclick = async () => {
 for (let i = 0; i < 2; i++) {
   const c = renderer.xr.getController(i); rig.add(c); XR.ctrl.push(c);
   c.addEventListener('connected', e => { c.userData.hand = e.data.handedness; c.userData.gp = e.data.gamepad; });
-  c.addEventListener('selectstart', () => { const p = c.getWorldPosition(new THREE.Vector3()), f = c.getWorldDirection(new THREE.Vector3()).negate(); if (!(KIT && KIT.use(p, f))) useDoor(p, f); });
+  c.addEventListener('selectstart', () => { if (ARMS && ARMS.state.cur && c.userData.hand === 'right') return; const p = c.getWorldPosition(new THREE.Vector3()), f = c.getWorldDirection(new THREE.Vector3()).negate(); if (!(KIT && KIT.use(p, f))) useDoor(p, f); });
 }
 renderer.xr.addEventListener('sessionstart', () => { const r = XR.ctrl.find(c => c.userData.hand === 'right') || XR.ctrl[1]; r.add(torch, torch.target); torch.position.set(0, 0, 0); torch.target.position.set(0, 0, -1); });
+
+// ---------------------------------------------------------------- you: the CQC soldier body (zc-player.mjs) and the CQC guns (zc-arms.mjs); ?body=off / ?guns=off
+let PB = null, ARMS = null;
+if (!/[?&]body=off/.test(location.search)) try { PB = await initPlayer({ scene, renderer }); window.__zcBody = PB; } catch (e) { console.warn('player body', e); }
+if (!/[?&]guns=off/.test(location.search)) try { ARMS = createArms({ scene, camera, renderer, rig, player: { RAPIER, world, body: pcol, look: P }, hub: { aimed: () => false }, enemies: { proxies: () => (NPC ? NPC.proxies : []) } }); window.__zcArms = ARMS; } catch (e) { console.warn('guns', e); }
+const _eyeW = new THREE.Vector3(), _bq = new THREE.Quaternion(), _be = new THREE.Euler(), _xrH = { R: new THREE.Vector3(), L: new THREE.Vector3() };
+function bodyTick(dt, xr) {
+  if (ARMS) ARMS.update(dt, now);
+  if (!PB) return;
+  camera.getWorldPosition(_eyeW);
+  const yaw = xr ? _be.setFromQuaternion(camera.getWorldQuaternion(_bq), 'YXZ').y : P.yaw;
+  let hands = ARMS ? ARMS.hands() : null;
+  if (xr) { const r = XR.ctrl.find(c => c.userData.hand === 'right'), l = XR.ctrl.find(c => c.userData.hand === 'left');   // your real hands
+    hands = { R: hands ? hands.R : r ? r.getWorldPosition(_xrH.R) : null, L: l ? l.getWorldPosition(_xrH.L) : null }; }
+  PB.tick(dt, P.pos, yaw, P.crouch, keys.has('ShiftLeft') || keys.has('ShiftRight'), hands, _eyeW);
+}
 renderer.xr.addEventListener('sessionend', () => { camera.add(torch, torch.target); torch.position.set(0.18, -0.15, 0); torch.target.position.set(0.18, -0.15, -1); rig.rotation.set(0, 0, 0); });
 
 // ---------------------------------------------------------------- blackout (B): lamps stutter, then die; emergency units come on
@@ -779,7 +797,7 @@ function frame() {
   rig.updateMatrixWorld(true);
   const cam = xr ? renderer.xr.getCamera() : camera;
   if (!freeze) visN = cull(cam, P.cell >= 0 ? P.cell : STREAM.cur);
-  roomTags(); wristTick(xr); camera.getWorldPosition(KITC); jailTick(dt, KITC); if (KIT) KIT.tick(dt, KITC, cam, sphVis); if (NPC) NPC.tick(dt, KITC);
+  roomTags(); wristTick(xr); camera.getWorldPosition(KITC); jailTick(dt, KITC); if (KIT) KIT.tick(dt, KITC, cam, sphVis); if (NPC) NPC.tick(dt, KITC); bodyTick(dt, xr);
   torch.getWorldPosition(_tp); torch.target.getWorldPosition(_td); LOOK.uTorchPos.value.copy(_tp); LOOK.uTorchDir.value.copy(_td.sub(_tp).normalize()); LOOK.uTorchOn.value = torchOn ? 1 : 0;
   probeTick(); gradeTick(dt); fxTick(dt, xr); audioTick(dt, wading); mirrorTick(xr); superTick(dt, xr);
   renderer.info.reset();

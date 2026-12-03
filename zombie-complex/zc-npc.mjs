@@ -20,7 +20,9 @@ export async function initNPC({ scene, levels, KIT, cellMesh, base = 'models/npc
   const Qa = new Int16Array(bin, 0, J.qn), Ha = new Float32Array(bin, J.qn * 2, J.hn);
   const list = [];
   for (const lv of levels) (lv.props || []).forEach((pr, i) => { if (pr.npc) list.push({ pr, g: lv.base + pr.ci, L: lv.baked && lv.propLight && lv.propLight[i] ? lv.propLight[i] : [0.6, 0.15] }); });
-  const npcs = [];
+  const npcs = [], proxies = [];
+  const clipNamed = (N, n) => N.clips.find(c => c.name === n);
+  const playOnce = (N, c) => { const a = N.mixer.clipAction(c); a.reset().setLoop(THREE.LoopOnce).play(); a.clampWhenFinished = true; if (N.act && N.act !== a) N.act.crossFadeTo(a, 0.12, false); N.act = a; N.write(c.name); };
   for (const [ni, it] of list.entries()) {
     const P = await KIT.proto(it.pr.k); if (!P) continue;
     npcs.push(build(P, it, ni));
@@ -92,7 +94,12 @@ export async function initNPC({ scene, levels, KIT, cellMesh, base = 'models/npc
     const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })); label.scale.set(0.9, 0.17, 1); label.position.set(0, H + 0.28, 0); root.add(label);
     const write = t => { const c = cv.getContext('2d'); c.clearRect(0, 0, 512, 96); c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(0, 0, 512, 96); c.fillStyle = '#ffd36a'; c.font = 'bold 44px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, 256, 50); tex.needsUpdate = true; };
     root.position.fromArray(it.pr.p); root.rotation.y = Math.atan2(it.pr.n[0], it.pr.n[1]) + (it.pr.rot || 0); scene.add(root);
-    const N = { root, mixer, clips, act: null, ci: -1, t: CYCLE, g: it.g, head: B('Head'), neck: B('Neck'), write, look: 0 };
+    const N = { root, mixer, clips, act: null, ci: -1, t: CYCLE, g: it.g, head: B('Head'), neck: B('Neck'), write, look: 0, hits: 0, hold: 0 };
+    // shootable: an invisible capsule (zc-arms.mjs rays); a round plays a hit reaction, the fourth a death, then he gets up
+    const px = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, H, 8), new THREE.MeshBasicMaterial()); px.visible = false; px.position.y = H / 2; root.add(px);
+    px.userData.onBulletHit = () => { N.hits++; const dead = N.hits >= 4, c = clipNamed(N, dead ? 'death' : ['hit reaction', 'hit reaction 2', 'hit reaction 3'][N.hits % 3]);
+      if (!c) return; playOnce(N, c); N.hold = dead ? 7 : c.duration; if (dead) { N.hits = 0; N.getUp = true; } };
+    proxies.push(px);
     return N;
   }
 
@@ -100,7 +107,9 @@ export async function initNPC({ scene, levels, KIT, cellMesh, base = 'models/npc
   function tick(dt, cam) {
     for (const N of npcs) {
       const on = !!(cellMesh[N.g] && cellMesh[N.g].visible); N.root.visible = on; if (!on) continue;
-      if ((N.t += dt) >= CYCLE) {   // next ability
+      if (N.hold > 0) { N.hold -= dt; N.t = 0;   // reacting to a hit (or lying dead): no ability cycle
+        if (N.hold <= 0 && N.getUp) { N.getUp = false; const c = clipNamed(N, 'stand up'); if (c) { playOnce(N, c); N.hold = c.duration; } } }
+      else if ((N.t += dt) >= CYCLE) {   // next ability
         N.t = 0; N.ci = (N.ci + 1) % N.clips.length; const a = N.mixer.clipAction(N.clips[N.ci]); a.reset().setLoop(THREE.LoopRepeat).play();
         if (N.act) N.act.crossFadeTo(a, FADE, false); N.act = a; N.write(`${N.ci + 1}/${N.clips.length}  ${N.clips[N.ci].name}`);
       }
@@ -118,5 +127,5 @@ export async function initNPC({ scene, levels, KIT, cellMesh, base = 'models/npc
       }
     }
   }
-  return { tick, npcs };
+  return { tick, npcs, proxies };
 }
