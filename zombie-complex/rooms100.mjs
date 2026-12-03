@@ -51,7 +51,7 @@ export const PURPOSES = {
 };
 // room name (+ '#n' for the n-th of a repeated name, plan order) -> { p: purpose, status, notes }
 export const ROOMS100 = {
-  '107B': { p: 'uniform', status: 'TESTING' }, '107C': { p: 'janitor' }, '107A': { p: 'linen' }, '117A': { p: 'medsupply' }, '127A': { p: 'rations' }, '127B': { p: 'waterchem' },
+  '107B': { p: 'uniform', status: 'TESTING' }, '107C': { p: 'janitor', status: 'TESTING' }, '107A': { p: 'linen' }, '117A': { p: 'medsupply' }, '127A': { p: 'rations' }, '127B': { p: 'waterchem' },
   '137A': { p: 'elecspares' }, '137B': { p: 'plumbspares' }, '147A': { p: 'stationery' }, 'Hot-bunk 147B': { p: 'hotbunk' }, '157A Food store': { p: 'dryfood' },
   '157B Food store': { p: 'rations' }, '167A': { p: 'paintlube' }, '167B': { p: 'toolcrib' }, '166E': { p: 'riser' }, '106A': { p: 'commspares' }, '105A': { p: 'furniture' },
   'Saferoom 116A': { p: 'saferoom' }, 'Saferoom store 126B': { p: 'safestore' }, '136A': { p: 'filterstore' }, 'CE workshop 136B': { p: 'workshop' }, '146A': { p: 'decon' },

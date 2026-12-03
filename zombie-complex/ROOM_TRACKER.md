@@ -8,7 +8,7 @@ Generated table from tools/room_audit.mjs; per-room reports below it.
 | # | Room | Purpose | Size m | Doors | Fixtures | Props placed | Inventory | Missing | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | 202 | 107B | Clothing and uniform store (QM) | 6.8 x 3.4 | 1 | 2 | fluo, desk, gallon, clipboard, stapler, thermos, specs, pipelamp, chair, cabinet, tees 13, rack 3, clothes 9, cardboard 3, boots, vent | 100 % | - | TESTING |
-| 203 | 107C | Janitor closet | 2 x 2.5 | 1 | 1 | fluo, rack, bleach, fdish 2, fbleach, fdeterg 2, dustpan, cleaner5, tub, wetsign, vent | 100 % | - | AUDITED |
+| 203 | 107C | Janitor closet | 2 x 2.5 | 1 | 1 | fluo, rack, bleach, fdish 2, fbleach, fdeterg 2, dustpan, cleaner5, tub, wetsign, vent | 100 % | - | TESTING |
 | 204 | 107A | Bedding and linen store | 6.8 x 3.3 | 1 | 2 | fluo, rack 4, bcrate 10, cardboard 15, cabinet, pcrate, mshelf, vent | 100 % | - | AUDITED |
 | 205 | 117A | Medical supply store | 4.1 x 6.9 | 1 | 2 | fluo, mshelf, fpills 22, bleach 6, medtape 6, rack 2, medbox 2, cardboard 8, gallon 2, cabinet 2, crutches, vent | 100 % | - | AUDITED |
 | 206 | 127A | Ration store (canned) | 3.4 x 6.9 | 1 | 2 | fluo, rack 3, fmatch 7, fcan5 13, fporridge 7, fcan2 20, fcan4 11, fcan3 14, fcoffee 5, cardboard 2, mshelf, gallon 2, bcrate 2, pcrate3 2, pcrate 3, vent | 100 % | - | AUDITED |
@@ -157,3 +157,11 @@ facility found (the plans place laundry, kitchen, dormitories on 200, medical on
 - Open: on-headset VR check (frame time, reach to shelves, doorway clearance). New kinds stream in ~20 s in headless
   SwiftShader (normal on hardware). Next room: #203 (107C, janitor closet).
 
+
+### #203 - 107C Janitor closet (TESTING)
+- Purpose: cleaning store off the north corridor (2 x 2.5 m). Inventory 100 %: steel rack stocked with bleach, cleaner,
+  dish soap, detergent, dustpan; tub on the floor, wet-floor sign by the door, wall vent, one fluorescent.
+- Checked by screenshots from the door and the corner: nothing floating or clipping, door swing clear, rack reachable.
+- Assets: no new ones (the food pack's bleach / detergent bottles from the upload). Search for a mop bucket with
+  wringer failed (asset library needs re-login).
+- Open: mop bucket + mop (missing asset), Quest VR check. Next room: #204.
