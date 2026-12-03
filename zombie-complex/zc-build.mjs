@@ -34,7 +34,8 @@ function layerOf(col) {
   switch (col) {
     case 0xb7b7b2: return LAY.ceil;                                               // C_CEIL
     case 0x9a9890: case 0x8c8a84: case C_RAW_WALL: return LAY.raw;                // columns, slab edges, bare walls
-    case 0x55575a: case 0x141414: case 0xc8a227: case 0xa3352c: case 0x4a4d50: case C_ORANGE: case C_TREAD: case 0x6b6e70: return LAY.steel;
+    case 0xc8a227: case C_ORANGE: case 0xf08a24: return LAY.wpaint;              // worn safety paint: rails, machine stair, posts
+    case 0x55575a: case 0x141414: case 0xa3352c: case 0x4a4d50: case C_TREAD: case 0x6b6e70: return LAY.steel;
     case 0x1e1e1e: return LAY.rubber;
     case 0x9da3a7: case 0x8e9295: case 0x6d7073: return LAY.galv;
     case 0xfff6dc: return LAY.lamp;
@@ -51,8 +52,9 @@ function layerOf(col) {
 // q lists the lightmapped quads (corners a, b, d and the normal).
 function Acc() { return { p: [], n: [], c: [], m: [], lq: [], lp: [], q: [], su: [] }; }
 // Finish layers (texture array slices, see zc-look.mjs)
-export const LAY = { paint: 0, ceil: 1, concF: 2, vinyl: 3, galv: 4, steel: 5, rubber: 6, raw: 7, lamp: 8, emerg: 9, stencil: 10, exit: 11 };
+export const LAY = { paint: 0, ceil: 1, concF: 2, vinyl: 3, galv: 4, steel: 5, rubber: 6, raw: 7, lamp: 8, emerg: 9, stencil: 10, exit: 11, wpaint: 12 };
 let SIGNUV = null;                                     // [u0, v0, u1, v1] in the level's sign atlas for the next quad
+let EDGE = null;                                        // box(): which edges of the next quad are rounded (shader bevel) + radius
 let LAYER = -1;                                         // set by a caller to force the finish of the next pieces
 const setLayer = l => { LAYER = l; };
 const SHADE_OFF = { on: false };                        // replica levels: the bake supplies shading, no fake darkening
@@ -63,7 +65,7 @@ function quad(A, a, b, c, d, n, col, shade, lmq) {    // a,b,c,d corners in orde
   const V = flip ? [a, c, b, a, d, c] : [a, b, c, a, c, d], ST = flip ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3];
   const k = rgb(col), lay = LAYER >= 0 ? LAYER : layerOf(col);
   let qi = lmq;
-  if (qi === undefined) { qi = A.q.length; A.q.push({ a, b, d, n }); }
+  if (qi === undefined) { qi = A.q.length; A.q.push(EDGE ? { a, b, d, n, e: [EDGE.m, Math.hypot(ux, uy, uz), Math.hypot(d[0] - a[0], d[1] - a[1], d[2] - a[2]), EDGE.R] } : { a, b, d, n }); }
   const CS = [[0, 0], [1, 0], [1, 1], [0, 1]];
   for (let i = 0; i < 6; i++) {
     const v = V[i];
@@ -77,14 +79,26 @@ function quad(A, a, b, c, d, n, col, shade, lmq) {    // a,b,c,d corners in orde
 const pushVL = (A, lay) => { A.m.push(lay); A.lq.push(-1); A.lp.push(0, 0); A.su.push(0, 0); };   // a per-vertex-lit vertex
 // Box (axis aligned) -> 6 faces (skip faces in `skip`, e.g. 'b' bottom)
 function box(A, x0, y0, z0, x1, y1, z1, col, skip = '') {
+  // Every face carries the edges it shares with another face of this box that is drawn: the shader rounds those by R
+  // (no extra triangles); edges against a skipped face (sitting on a floor, built into a wall) stay sharp.
+  const R = Math.min(0.016, 0.4 * Math.min(x1 - x0, y1 - y0, z1 - z0));
+  const side = p => (Math.abs(p[0] - x0) < 1e-6 ? 'x' : Math.abs(p[0] - x1) < 1e-6 ? 'X' : '') + (Math.abs(p[1] - y0) < 1e-6 ? 'b' : Math.abs(p[1] - y1) < 1e-6 ? 't' : '') + (Math.abs(p[2] - z0) < 1e-6 ? 'z' : Math.abs(p[2] - z1) < 1e-6 ? 'Z' : '');
+  const F = (a, b, c, d, n, sh, own) => {
+    let m = 0;
+    [[a, d, 1], [b, c, 2], [a, b, 4], [d, c, 8]].forEach(([p, q, bit]) => {     // edges s=0, s=1, t=0, t=1
+      const mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2], nb = side(mid).replace(own, '');
+      if (nb.length === 1 && !skip.includes(nb)) m |= bit;
+    });
+    EDGE = R > 0.002 && m ? { m, R } : null; quad(A, a, b, c, d, n, col, sh); EDGE = null;
+  };
   const s = v => 1;
-  if (!skip.includes('t')) quad(A, [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], [0, 1, 0], col, s);
-  if (!skip.includes('b')) quad(A, [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], col, s);
+  if (!skip.includes('t')) F([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], [0, 1, 0], s, 't');
+  if (!skip.includes('b')) F([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], s, 'b');
   const sh = v => (v[1] - y0 < 0.01 ? 0.8 : 1);
-  if (!skip.includes('x')) quad(A, [x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1], [-1, 0, 0], col, sh);
-  if (!skip.includes('X')) quad(A, [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1], [1, 0, 0], col, sh);
-  if (!skip.includes('z')) quad(A, [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [0, 0, -1], col, sh);
-  if (!skip.includes('Z')) quad(A, [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], col, sh);
+  if (!skip.includes('x')) F([x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1], [-1, 0, 0], sh, 'x');
+  if (!skip.includes('X')) F([x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1], [1, 0, 0], sh, 'X');
+  if (!skip.includes('z')) F([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [0, 0, -1], sh, 'z');
+  if (!skip.includes('Z')) F([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], sh, 'Z');
 }
 // Tube (n-sided prism) from p0 to p1, radius r, smooth normals.
 function tube(A, p0, p1, r, n, col, caps = false) {
@@ -105,6 +119,64 @@ function tube(A, p0, p1, r, n, col, caps = false) {
     const nn = w.map(x => x * sg);
     for (const pt of sg > 0 ? [q, P(q, ring[i]), P(q, ring[i + 1])] : [q, P(q, ring[i + 1]), P(q, ring[i])]) { A.p.push(...pt); A.n.push(...nn); A.c.push(...k); pushVL(A, lay); }
   }
+}
+// Bent pipe along a polyline: corners rounded with radius rad (arc segments), rings carried along by parallel transport,
+// so a handrail is one continuous tube with smooth bends. Ends capped with a domed cap. Vertex-lit.
+function roundPath(pts, rad, seg = 6) {
+  const out = [pts[0]];
+  for (let i = 1; i + 1 < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], c = pts[i + 1];
+    const d0 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], d1 = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
+    const l0 = Math.hypot(...d0), l1 = Math.hypot(...d1); if (l0 < 1e-6 || l1 < 1e-6) continue;
+    const u0 = d0.map(v => v / l0), u1 = d1.map(v => v / l1), cosA = u0[0] * u1[0] + u0[1] * u1[1] + u0[2] * u1[2];
+    if (cosA > 0.9995) { out.push(b); continue; }
+    const half = Math.acos(Math.max(-1, Math.min(1, cosA))) / 2, t = Math.min(rad * Math.tan(half), l0 * 0.49, l1 * 0.49);
+    const p0 = b.map((v, k) => v - u0[k] * t), p2 = b.map((v, k) => v + u1[k] * t);
+    for (let j = 0; j <= seg; j++) { const s = j / seg, q0 = p0.map((v, k) => v + (b[k] - v) * s), q1 = b.map((v, k) => v + (p2[k] - v) * s); out.push(q0.map((v, k) => v + (q1[k] - v) * s)); }
+  }
+  out.push(pts[pts.length - 1]); return out;
+}
+function pipe(A, pts, r, n, col, caps = true) {
+  const k = rgb(col), lay = LAYER >= 0 ? LAYER : layerOf(col), m = pts.length;
+  const T = pts.map((p, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(m - 1, i + 1)], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d) || 1; return d.map(v => v / l); });
+  const t0 = T[0]; let u = cross(t0, Math.abs(t0[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]); { const l = Math.hypot(...u); u = u.map(v => v / l); }
+  const rings = [];
+  for (let i = 0; i < m; i++) {
+    if (i) { const t = T[i], dp = u[0] * t[0] + u[1] * t[1] + u[2] * t[2]; u = u.map((v, kk) => v - t[kk] * dp); const l = Math.hypot(...u) || 1; u = u.map(v => v / l); }
+    const v = cross(T[i], u), ring = [];
+    for (let j = 0; j <= n; j++) { const a = j / n * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a); ring.push([u[0] * c + v[0] * s, u[1] * c + v[1] * s, u[2] * c + v[2] * s]); }
+    rings.push(ring);
+  }
+  const P = (q, nn) => [q[0] + nn[0] * r, q[1] + nn[1] * r, q[2] + nn[2] * r];
+  const emit = (q, nn) => { A.p.push(...P(q, nn)); A.n.push(...nn); A.c.push(...k); pushVL(A, lay); };
+  for (let i = 0; i + 1 < m; i++) for (let j = 0; j < n; j++) {
+    const a = [pts[i], rings[i][j]], b = [pts[i + 1], rings[i + 1][j]], c = [pts[i + 1], rings[i + 1][j + 1]], d = [pts[i], rings[i][j + 1]];
+    const f0 = P(...a), f1 = P(...b), f2 = P(...c), cr = cross([f1[0] - f0[0], f1[1] - f0[1], f1[2] - f0[2]], [f2[0] - f0[0], f2[1] - f0[1], f2[2] - f0[2]]);
+    const nn = rings[i][j], out = cr[0] * nn[0] + cr[1] * nn[1] + cr[2] * nn[2] > 0;
+    for (const q of out ? [a, b, c, a, c, d] : [a, c, b, a, d, c]) emit(q[0], q[1]);
+  }
+  if (caps) for (const [i, sg] of [[0, -1], [m - 1, 1]]) {           // domed end cap: two rings toward the axis
+    const q = pts[i], t = T[i].map(v => v * sg), ring = rings[i], mid = q.map((v, kk) => v + t[kk] * r * 0.55), tip = q.map((v, kk) => v + t[kk] * r * 0.85);
+    for (let j = 0; j < n; j++) {
+      const a0 = P(q, ring[j]), a1 = P(q, ring[j + 1]);
+      const b0 = ring[j].map((v, kk) => mid[kk] + v * r * 0.72), b1 = ring[j + 1].map((v, kk) => mid[kk] + v * r * 0.72);
+      const nA0 = ring[j], nA1 = ring[j + 1], nB0 = ring[j].map((v, kk) => v * 0.6 + t[kk] * 0.8), nB1 = ring[j + 1].map((v, kk) => v * 0.6 + t[kk] * 0.8);
+      const tri = (p1, n1, p2, n2, p3, n3) => {
+        const cr = cross([p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]], [p3[0] - p1[0], p3[1] - p1[1], p3[2] - p1[2]]);
+        const flip = cr[0] * t[0] + cr[1] * t[1] + cr[2] * t[2] < 0;
+        for (const [pp, nn] of flip ? [[p1, n1], [p3, n3], [p2, n2]] : [[p1, n1], [p2, n2], [p3, n3]]) { A.p.push(...pp); A.n.push(...nn); A.c.push(...k); pushVL(A, lay); }
+      };
+      tri(a0, nA0, a1, nA1, b1, nB1); tri(a0, nA0, b1, nB1, b0, nB0); tri(b0, nB0, b1, nB1, tip, t);
+    }
+  }
+}
+// Wall bracket for a handrail: round wall rose, cranked arm, saddle under the rail. w = wall point, o = unit out of the wall.
+function railBracket(A, w, o, rail, col) {
+  const rose = [w[0] + o[0] * 0.008, w[1], w[2] + o[2] * 0.008];
+  tube(A, w, rose, 0.032, 10, col, true);
+  const elbow = [w[0] + o[0] * 0.035, rail[1] - 0.055, w[2] + o[2] * 0.035], under = [rail[0], rail[1] - 0.034, rail[2]];
+  pipe(A, roundPath([[w[0] + o[0] * 0.008, rail[1] - 0.055, w[2] + o[2] * 0.008], elbow, [under[0], rail[1] - 0.055, under[2]], under], 0.012, 3), 0.007, 6, col, false);
+  tube(A, [under[0], under[1] - 0.004, under[2]], [under[0], under[1] + 0.012, under[2]], 0.014, 8, col, true);   // saddle
 }
 // Surface of revolution about a vertical axis: prof = [[r, y], ...] bottom to top, smooth normals.
 function lathe(A, cx, cz, prof, n, col, shade) {
@@ -175,6 +247,7 @@ function buildLevel(L) {
   const top = L === 0, bottom = L === FLOORS.length - 1;
   const rep = key === 'l100' || key === 'b';            // Phase 2 replica detail (100 Level + basement so far)
   const segs = [];                                      // wall segments, for column flare clearance
+  const props = [];                                     // baked models placed by the runtime: { k, p: [x, y, z] wall foot, n: [nx, nz] out of the wall, ci }
   const lights = [];                                    // light sources for the bake: t tube | bulb | emerg, e = emergency (blackout set)
   SHADE_OFF.on = rep;
   const rooms = [...F.rooms, ...O.rooms, ...CORE.stairs, CORE.lift];   // same order as buildCells
@@ -460,11 +533,8 @@ function buildLevel(L) {
     for (let t = 11; t < len - 1.5; t += 20) {             // fire point on the duct-side wall: extinguisher on a hook, pull station above
       const w = side ? wid - 0.06 : 0.06, dn = side ? -1 : 1, q = (tt, ww, y) => P(t + tt, w + dn * ww, y);
       { const at = P(t + 0.25, side ? wid : 0, 0), ow = side ? 1 : -1; if (!wallBehind(at[0], at[2], alongX ? 0 : ow, alongX ? ow : 0)) continue; }
-      tube(A, q(0, 0.1, fy + 0.62), q(0, 0.1, fy + 1.16), 0.075, 10, C_RED, true);                 // cylinder
-      tube(A, q(0, 0.1, fy + 1.16), q(0, 0.1, fy + 1.24), 0.025, 6, 0x2a2a2a, true);               // valve
-      tube(A, q(0.03, 0.12, fy + 1.24), q(0.11, 0.16, fy + 0.95), 0.012, 4, 0x1a1a1a);            // hose
-      tube(A, q(0, 0, fy + 1.2), q(0, 0.06, fy + 1.2), 0.012, 4, C_HANG);                           // hook
-      const b0 = q(0.45, 0, fy + 1.3), b1 = q(0.58, 0.06, fy + 1.48);
+      { const at = P(t, side ? wid - DIM.wallT / 2 - 0.004 : DIM.wallT / 2 + 0.004, fy); props.push({ k: 'ext', p: at, n: alongX ? [0, dn] : [dn, 0], ci }); }   // CQC's baked extinguisher
+      const b0 = q(0.45, 0.04, fy + 1.3), b1 = q(0.58, 0.1, fy + 1.48);
       box(A, Math.min(b0[0], b1[0]), fy + 1.3, Math.min(b0[2], b1[2]), Math.max(b0[0], b1[0]), fy + 1.48, Math.max(b0[2], b1[2]), C_RED);   // pull station
     }
     for (let t = 7.5; t < len - 1; t += 15) {              // battery twin-head emergency unit high on the pipe-side wall
@@ -546,9 +616,14 @@ function buildLevel(L) {
         for (const dz of [-d, d]) quad(A, p(xa, ya, dz), p(xb, yb - h, dz), p(xb, yb, dz), p(xa, ya + h, dz), [0, 0, Math.sign(dz)], C_OR);
         quad(A, p(xa, ya + h, -d), p(xb, yb, -d), p(xb, yb, d), p(xa, ya + h, d), [-(yb - ya), xb - xa, 0].map(v => v / Math.hypot(yb - ya, xb - xa)), C_OR);
         quad(A, p(xa, ya, -d), p(xb, yb - h, -d), p(xb, yb - h, d), p(xa, ya, d), [(yb - ya), -(xb - xa), 0].map(v => v / Math.hypot(yb - ya, xb - xa)), C_OR);
-        const zr = z + sg * 0.02;                           // handrail + mid rail + posts
-        for (const hh of [0.95, 0.5]) tube(A, [M.x0 - 0.1, y0 + hh, zr], [M.x1 + 0.3, y0 + DIM.ftf + hh, zr], hh > 0.9 ? 0.022 : 0.016, 6, C_OR, true);
-        for (let i = 1; i < N; i += 4) { const x = M.x0 + (i - 0.5) * tr, yb2 = y0 + i * r; tube(A, [x, yb2, zr], [x, yb2 + 0.95 + 0.5 * r, zr], 0.02, 6, C_OR); }
+        // handrail, knee rail and posts: one welded frame per side. End posts stand on the floor / mezzanine, the top rail
+        // bends over them; intermediate posts sit on the stringer; 42 mm top rail, 33 mm knee rail and posts.
+        const zr = z + sg * 0.045, nose = x => y0 + r + (x - M.x0) / tr * r, hh = 0.95;
+        const xs = M.x0 - 0.12, xe = M.x1 + 0.3, yTop = y0 + DIM.ftf, ys = nose(M.x0) + hh, ye = yTop + hh;
+        pipe(A, roundPath([[xs, y0 + 0.01, zr], [xs, ys, zr], [M.x1, ye, zr], [xe, ye, zr], [xe, yTop + 0.01, zr]], 0.12, 7), 0.021, 10, C_OR);
+        pipe(A, roundPath([[xs, nose(M.x0) + 0.45, zr], [M.x1, yTop + 0.45, zr], [xe, yTop + 0.45, zr]], 0.1, 6), 0.016, 8, C_OR, false);   // knee rail
+        for (const x of [xs, xe]) { const yb = x === xs ? y0 : yTop; tube(A, [x, yb, zr], [x, yb + 0.01, zr], 0.055, 10, C_OR, true); }   // base plates
+        for (let x = M.x0 + 1.2; x < M.x1 - 0.4; x += 1.25) { const yb = nose(x) - r - 0.12; tube(A, [x, yb, zr], [x, nose(x) + hh - 0.02, zr], 0.0165, 8, C_OR, true); }
       }
       addCol({ t: 'box', c: [M.x0 - 0.1, y0 + 0.02, (M.z0 + M.z1) / 2], h: [0.12, 0.02, (M.z1 - M.z0) / 2], mat: 'metal' }, [ci]);
     }
@@ -581,11 +656,6 @@ function buildLevel(L) {
         Q(W3(uR, vA, yR0), W3(uR, vB, yR0), W3(uR, vB, yR1), W3(uR, vA, yR1), [-sgn, 0, 0], C_STEP, null);                      // riser
         if (s1 < N) Q(W3(uR, vA, yR1), W3(uR + sgn * tr, vA, yR1), W3(uR + sgn * tr, vB, yR1), W3(uR, vB, yR1), [0, 0, 1], C_STEP, null);   // tread
       }
-      { // handrail on the centre wall side of the flight, 0.9 m over the nosings
-        const vr = vA < vm ? vB - 0.07 : vA + 0.07, hh = 0.9;
-        tube(A, W3(uA, vr, yA + hh + r), W3(uB, vr, yB + hh), 0.022, 6, C_HAND, true);
-        for (const t of [0.15, 0.5, 0.85]) { const u = uA + (uB - uA) * t, y = yA + (yB - yA) * t + hh; tube(A, W3(u, vr, y), W3(u, vr + (vA < vm ? 0.07 : -0.07), y), 0.008, 4, C_HAND); }
-      }
       const th = 0.2;
       Q(W3(uA, vA, yA - th), W3(uB, vA, yB - th), W3(uB, vB, yB - th), W3(uA, vB, yA - th), [0, 0, -1], C_SLAB, null);      // sloped soffit
       // colliders: one block per step, 0.4 m deep under its tread (the controller climbs them with autostep)
@@ -599,6 +669,35 @@ function buildLevel(L) {
     box(A, hr[0], yh - 0.25, hr[1], hr[2], yh, hr[3], C_STEP, '');                                                     // half landing
     cuboid(hr[0], yh - 0.25, hr[1], hr[2], yh, hr[3], [ri]);
     flight(f.u1, yh, f.la, y0 + DIM.ftf, DIM.f2N, vm + ch, f.Wd);
+    { // handrails, both sides of both flights (42 mm steel pipe, centre 65 mm off the wall, 0.9 m over the nosing line):
+      // the wall-side rail runs on round the half landing without a break, the inner rail wraps the end of the centre wall
+      // rising by a riser; 300 mm level extensions at top and bottom; ends return into the wall; brackets every ~1 m.
+      const hh = 0.9, R = 0.021, off = 0.065, wf = DIM.wallT / 2, yT = y0 + DIM.ftf;
+      const r1 = DIM.farY / DIM.f1N, t1 = (f.u1 - f.la) / (DIM.f1N - 1), r2 = (yT - yh) / DIM.f2N, t2 = (f.u1 - f.la) / (DIM.f2N - 1);
+      const rail1 = u => y0 + r1 + hh + (u - f.la) * r1 / t1, rail2 = u => yh + r2 + hh + (f.u1 - u) * r2 / t2;
+      const v1 = wf + off, v2 = f.Wd - wf - off, uE = f.L - wf - off, uB = Math.max(wf + off + 0.05, f.la - t1 - 0.3), uT = Math.max(0.15, f.la - 0.3);
+      const W = q => W3(q[0], q[1], q[2]);
+      const outer = [[uB, wf + 0.004, y0 + hh], [uB, v1, y0 + hh], [f.la - t1, v1, y0 + hh], [f.u1, v1, yh + hh], [uE, v1, yh + hh], [uE, v2, yh + hh],
+        [f.u1 + t2, v2, yh + hh], [f.la, v2, yT + hh], [uT, v2, yT + hh], [uT, f.Wd - wf - 0.004, yT + hh]];
+      pipe(A, roundPath(outer.map(W), 0.09, 6), R, 10, C_HAND);
+      const vc1 = vm - ch - off, vc2 = vm + ch + off, ua = f.la + 0.07, inner = [[ua, vm - ch - 0.004, rail1(ua)], [ua, vc1, rail1(ua)], [f.u1, vc1, yh + hh]];
+      for (let k = 1; k < 12; k++) { const a = -Math.PI / 2 + Math.PI * k / 12; inner.push([f.u1 + (ch + off) * Math.cos(a), vm + (ch + off) * Math.sin(a), yh + hh + r2 * k / 12]); }
+      inner.push([f.u1, vc2, rail2(f.u1)], [ua, vc2, rail2(ua)], [ua, vm + ch + 0.004, rail2(ua)]);
+      pipe(A, roundPath(inner.map(W), 0.06, 5), R, 10, C_HAND);
+      const brk = (a, b, wallV, wallU, o) => {           // brackets along the rail segment a -> b (u, v, y), wall at v = wallV (or u = wallU)
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(len / 1.05));
+        for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+          const w = wallU === undefined ? [q[0], wallV, q[2] - 0.055] : [wallU, q[1], q[2] - 0.055];
+          railBracket(A, W(w), nW(o[0], o[1], 0), W(q), C_HAND); }
+      };
+      brk([f.la - t1, v1, y0 + hh], [f.u1, v1, yh + hh], wf, undefined, [0, 1]);
+      brk([f.u1 + 0.2, v1, yh + hh], [uE - 0.15, v1, yh + hh], wf, undefined, [0, 1]);
+      brk([uE, v1 + 0.15, yh + hh], [uE, v2 - 0.15, yh + hh], 0, f.L - wf, [-1, 0]);
+      brk([uE - 0.15, v2, yh + hh], [f.u1 + t2, v2, yh + hh], f.Wd - wf, undefined, [0, -1]);
+      brk([f.u1 + t2, v2, yh + hh], [f.la, v2, yT + hh], f.Wd - wf, undefined, [0, -1]);
+      brk([ua + 0.2, vc1, rail1(ua + 0.2)], [f.u1 - 0.1, vc1, rail1(f.u1 - 0.1)], vm - ch, undefined, [0, -1]);
+      brk([f.u1 - 0.1, vc2, rail2(f.u1 - 0.1)], [ua + 0.2, vc2, rail2(ua + 0.2)], vm + ch, undefined, [0, 1]);
+    }
   });
 
   // ---- signs (stencilled room numbers by the door, lit EXIT / SORTIE boxes over stair doors), equipment on the walls
@@ -706,7 +805,70 @@ function buildLevel(L) {
     const fy = y0 + outY(x, y); box(cells[ci].A, x - 0.08, fy, y - 0.08, x + 0.08, fy + 1.1, y + 0.08, C_MARK, 'b');
     marks.push({ x, y, t, cell: ci, fy });
   }
-  return { key, title: F.title, y0, top, bottom, rep, lights, signs, S, rooms, cells, portals, colliders, doors, marks, nStair0, liftI, wallSegs,
+  // ---- furnishing (replica levels): CQC's crates, its air handler and wall grilles, openable steel lockers. Placed along
+  // the walls away from doors and columns, each with a collider; the runtime draws them (instanced) and opens lids / doors.
+  if (rep) {
+    const FOOT = { crateA: [0.85, 0.65, 0.6], crateC: [0.65, 0.55, 0.45], crateD: [0.65, 0.55, 0.45], locker: [0.9, 0.45, 1.86], ahu: [2.44, 1.86, 1.65] };
+    let seed = 0;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const put = (k, x, fy, z, n, ci, ex = {}) => {
+      props.push(Object.assign({ k, p: [x, fy, z], n, ci }, ex));
+      const f = FOOT[k]; if (!f) return;
+      const hw = (n[0] ? f[1] : f[0]) / 2, hd = (n[0] ? f[0] : f[1]) / 2;
+      cuboid(x - hw, fy, z - hd, x + hw, fy + f[2] + (ex.top || 0), z + hd, [ci], k === 'locker' || k === 'ahu' ? 'metal' : 'wood');
+    };
+    F.rooms.forEach((r, ri) => {
+      const t = r.t, nm = r.n || '';
+      const lockers = /bunk|Saferoom|workshop|Weapons|Records/i.test(nm) || t === 'safe' || t === 'arm';
+      const ahu = /Filter room/i.test(nm);
+      if (!(t === 'store' || t === 'safe' || t === 'arm' || ahu)) return;
+      seed = (L * 7919 + ri * 104729 + 12345) >>> 0; rnd(); rnd();
+      const dl = doorsOf(r), wf = DIM.wallT / 2 + 0.02, x0 = r.x + wf, z0 = r.y + wf, x1 = r.x + r.w - wf, z1 = r.y + r.h - wf;
+      if (x1 - x0 < 1.4 || z1 - z0 < 1.4) return;
+      const ci = cellAt(r.x + r.w / 2, r.y + r.h / 2); if (ci < 0) return;
+      const fy = floorOf(ri, r.x + r.w / 2, r.y + r.h / 2);
+      const clear = (x, z, rad) => !dl.some(d => Math.hypot(d.x - x, d.y - z) < rad + 1.1) && !COLS.some(([gx, gy]) => Math.hypot(gx - x, gy - z) < rad + 0.75)
+        && !props.some(q => q.ci === ci && Math.hypot(q.p[0] - x, q.p[2] - z) < rad + 0.25 && !q.wall);
+      if (ahu) {                                          // two air handlers on the long axis, panels facing the room's length
+        const along = r.w >= r.h, cx = r.x + r.w / 2, cz = r.y + r.h / 2;
+        for (const s of [-1, 1]) { const x = along ? cx + s * r.w * 0.24 : cx, z = along ? cz : cz + s * r.h * 0.24;
+          if (clear(x, z, 1.2)) put('ahu', x, fy, z, along ? [0, 1] : [1, 0], ci); }
+      }
+      // walls: side, inward normal, from-to along it
+      const walls = [['n', [0, 1], x0, x1, z0, true], ['s', [0, -1], x0, x1, z1, true], ['w', [1, 0], z0, z1, x0, false], ['e', [-1, 0], z0, z1, x1, false]];
+      for (let i = walls.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [walls[i], walls[j]] = [walls[j], walls[i]]; }   // deterministic shuffle (sort with a random comparator differs between engines)
+      let lockRun = lockers ? 1 : 0;
+      for (const [side, n, a, b, c, alongX] of walls) {
+        if (dl.some(d => d.s === side) && rnd() < 0.7) continue;                 // keep the door wall mostly free
+        let u = a + 0.25;
+        while (u < b - 0.4) {
+          const pick = rnd();
+          if (lockRun && lockRun < 5) {                    // a run of lockers side by side
+            const half = 0.45, cu = u + half, x = alongX ? cu : c + n[0] * 0.225, z = alongX ? c + n[1] * 0.225 : cu;
+            if (cu + half <= b && clear(x, z, 0.5)) { put('locker', x, fy, z, n, ci, { open: 1 }); u += 0.92; lockRun++; continue; }
+            lockRun = lockRun >= 3 ? 0 : lockRun; u += 0.3; continue;
+          }
+          if (t === 'arm' || /Records/i.test(nm)) break;
+          if (pick < 0.3) {                                 // big crate, sometimes a small one on it
+            const half = 0.43, cu = u + half, x = alongX ? cu : c + n[0] * 0.33, z = alongX ? c + n[1] * 0.33 : cu;
+            if (cu + half <= b && clear(x, z, 0.55)) {
+              const stack = rnd() < 0.45;
+              put('crateA', x, fy, z, n, ci, { open: stack ? 0 : 1, top: stack ? 0.45 : 0 });
+              if (stack) props.push({ k: rnd() < 0.5 ? 'crateC' : 'crateD', p: [x + (rnd() - 0.5) * 0.06, fy + 0.602, z + (rnd() - 0.5) * 0.06], n, ci, open: 1 });
+              u += 1.2 + rnd() * 1.6; continue;
+            }
+          } else if (pick < 0.5) {                          // a small crate
+            const half = 0.33, cu = u + half, x = alongX ? cu : c + n[0] * 0.28, z = alongX ? c + n[1] * 0.28 : cu;
+            if (cu + half <= b && clear(x, z, 0.45)) { put(rnd() < 0.5 ? 'crateC' : 'crateD', x, fy, z, n, ci, { open: 1 }); u += 0.9 + rnd() * 1.4; continue; }
+          }
+          u += 1.0 + rnd() * 2.0;
+        }
+      }
+      { const side = walls.find(w => !dl.some(d => d.s === w[0])) || walls[0], [, n, a, b, c, alongX] = side, cu = (a + b) / 2 + (rnd() - 0.5) * (b - a) * 0.4;
+        props.push({ k: 'vent', p: alongX ? [cu, fy + 2.25, c - n[1] * 0.02] : [c - n[0] * 0.02, fy + 2.25, cu], n, ci, wall: true }); }   // return-air grille high on a wall
+    });
+  }
+  return { key, title: F.title, y0, top, bottom, rep, lights, props, signs, S, rooms, cells, portals, colliders, doors, marks, nStair0, liftI, wallSegs,
     unhit: openings.filter(p => !p.hit).map(p => p.kind + ':' + (p.room >= 0 ? rooms[p.room].n : '?')) };
 }
 

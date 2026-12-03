@@ -6,7 +6,7 @@ Usage: python3 zombie-complex/tools/build_finishes.py <polyhaven-src-dir>
   painted_plaster_wall, concrete_wall_008, concrete_floor_worn_001, concrete_slab_wall
   (https://polyhaven.com/a/<name>). Metal sets come from cqc/textures/scan (ambientCG CC0).
 
-Writes zombie-complex/textures/finish_{alb,nor,orm}.jpg: vertical strips of 10 layers of S x S (layer order = LAY in
+Writes zombie-complex/textures/finish_{alb,nor,orm}.jpg: vertical strips of 11 layers of S x S (layers 0-9 = LAY 0-9, layer 10 = LAY.wpaint 12; order as in
 zc-build.mjs). Each layer is stored flipped vertically, so the first row of the strip is t = 0 and the GL normal map's
 green points toward +t.
   alb: albedo / mean, partly desaturated (the vertex colour sets the hue), x0.5, sRGB-encoded (mean 0.5 linear).
@@ -132,7 +132,7 @@ def flat(r):
 
 
 def build():
-    L = [None] * 10
+    L = [None] * 11
     # 0 painted concrete walls (eggshell paint over plaster)
     L[0] = scanset('painted_plaster_wall', SRC, 0.6, 1.6, 1.6, rough=lambda r, l: 0.62 + (r - 0.92) * 2.5 + (0.5 - l) * 0.4)
     # 1 painted board-formed ceiling
@@ -148,12 +148,18 @@ def build():
     L[7] = scanset('concrete_slab_wall', SRC, 0.55, 1.5, 2.2, rough=lambda r, l: 0.86 + (r - 0.86) * 2 + (0.5 - l) * 0.3, ao_pow=1.5)
     L[8] = flat(0.5)
     L[9] = flat(0.4)
+    # 10 worn safety paint (yellow rails, orange stair, posts): paint body from the painted-metal scan, its bare-metal
+    # chips as a mask in B (the shader shows steel / concrete there)
+    pd = load(os.path.join(SCAN, 'paint_diff.jpg'), lin=True); pn = load(os.path.join(SCAN, 'paint_nor.jpg')); pa = load(os.path.join(SCAN, 'paint_arm.jpg'))
+    chip = np.clip((blur(pa[..., 2], 1) - 0.25) * 2.5, 0, 1)
+    al = albedo(pd, 0.9, 0.55, 1.08)
+    L[10] = (al, normal(pn, 1.4), np.stack([pa[..., 0], np.clip(0.48 + (pa[..., 1] - 0.56) * 1.2 - chip * 0.12, 0.05, 1), chip], -1))
     out = os.path.join(ROOT, 'textures'); os.makedirs(out, exist_ok=True)
     for i, key in enumerate(['alb', 'nor', 'orm']):
-        strip = np.concatenate([L[l][i][::-1] for l in range(10)], 0)    # flip each layer: first row = t 0
+        strip = np.concatenate([L[l][i][::-1] for l in range(11)], 0)    # flip each layer: first row = t 0
         if key == 'alb': strip = l2s(strip)
         Image.fromarray((np.clip(strip, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, f'finish_{key}.jpg'), quality=92, subsampling=0 if key != 'alb' else 2)
-        print(key, strip.shape, [round(float(L[l][i].mean()), 3) for l in range(10)])
+        print(key, strip.shape, [round(float(L[l][i].mean()), 3) for l in range(11)])
 
 
 build()

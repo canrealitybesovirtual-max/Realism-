@@ -45,11 +45,13 @@ function setup(key) {
     const l = d.leaves[0], cx2 = l.hinge[0] + l.e[0] * l.w / 2, cz = l.hinge[1] + l.e[1] * l.w / 2, cy = d.y0 + 1.1;
     for (const sg of [1, -1]) S.push(cx2 + d.n[0] * 0.3 * sg, cy, cz + d.n[1] * 0.3 * sg, d.n[0] * sg, 0, d.n[1] * sg);
   }
+  const propS = S.length / 6;                            // baked models (lv.props): one point in front of each, at mid height
+  for (const pr of lv.props) S.push(pr.p[0] + pr.n[0] * 0.25, pr.p[1] + 0.8, pr.p[2] + pr.n[1] * 0.25, pr.n[0], 0, pr.n[1]);
   const smp = new Float32Array(S);
   // hit -> which sample holds the direct light at that point (texel of its quad, or the nearest vertex-lit vertex)
   const quadBase = []; { let b = 0; lv.cells.forEach((c, ci) => { quadBase[ci] = []; c.A.q.forEach((q, qi) => { quadBase[ci][qi] = b; const r = c.A.qr[qi]; b += r[2] * r[3]; }); }); }
   const vlIndex = lv.cells.map(() => null); { let k = 0; for (let j = 0; j < vl.length; j += 2) { const ci = vl[j]; (vlIndex[ci] ||= new Map()).set(vl[j + 1], vmap[k++]); } }
-  return { lv, pack, tri, tref, nT, bvh, smp, nTex, nVert, doorS, vmap, quadBase, vlIndex };
+  return { lv, pack, tri, tref, nT, bvh, smp, nTex, nVert, doorS, propS, vmap, quadBase, vlIndex };
 }
 
 // ---------------------------------------------------------------- BVH (median split, leaves <= 4 triangles)
@@ -239,7 +241,8 @@ async function run(key, K, nW) {
   ctx.vmap.forEach((smp, k) => { const [n, b, ao] = val(smp); vl[3 * k] = enc(n); vl[3 * k + 1] = enc(b); vl[3 * k + 2] = Math.round(ao * 255); });
   writeFileSync(join(OUT, key + '.vl'), vl);
   const doors = ctx.lv.doors.map((d, i) => { const a = val(ctx.doorS + 2 * i), b = val(ctx.doorS + 2 * i + 1); return [+((a[0] + b[0]) / 2).toFixed(3), +((a[1] + b[1]) / 2).toFixed(3)]; });
-  writeFileSync(join(OUT, key + '.json'), JSON.stringify({ key, sig: ctx.pack.sig, nvl: ctx.vmap.length, W, H, emax: LMCFG.emax, rays: K, doors }));
+  const props = ctx.lv.props.map((pr, i) => { const a = val(ctx.propS + i); return [+a[0].toFixed(3), +a[1].toFixed(3)]; });
+  writeFileSync(join(OUT, key + '.json'), JSON.stringify({ key, sig: ctx.pack.sig, nvl: ctx.vmap.length, W, H, emax: LMCFG.emax, rays: K, doors, props }));
   console.log(`  ${key} done in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 }
 function png(W, H, rgba) {

@@ -6,11 +6,11 @@ import { LAY } from './zc-build.mjs';
 // Finish textures: photo scans (Poly Haven / ambientCG, CC0) prepared by tools/build_finishes.py into three vertical
 // strips (textures/finish_{alb,nor,orm}.jpg, 10 layers of 512 px, layer order = LAY). Loaded into three texture arrays:
 // albedo (sRGB, mean 0.5: the vertex colour sets the hue), GL normal, and ORM (R occlusion, G roughness, B cavity).
-const S = 512, NL = 10;
+const S = 512, NL = 11;                                // array layer 10 = LAY.wpaint (12)
 // metres per texture repeat and metalness per finish (scan sizes from the sources)
-const SCALE = [2.0, 2.71, 3.0, 0.61, 1.2, 1.0, 0.5, 2.3, 1, 1, 1, 1], METAL = [0, 0, 0, 0, 0.85, 0.3, 0, 0, 0, 0, 0, 0];
+const SCALE = [2.0, 2.71, 3.0, 0.61, 1.2, 1.0, 0.5, 2.3, 1, 1, 1, 1, 1.0], METAL = [0, 0, 0, 0, 0.85, 0.3, 0, 0, 0, 0, 0, 0, 0.1];
 // how much water darkens / soaks into each finish (paint, ceiling, concrete, vinyl, galv, painted steel, rubber, raw)
-const PORO = [0.45, 0.55, 0.9, 0.12, 0.0, 0.04, 0.1, 1.0, 0, 0, 0, 0];
+const PORO = [0.45, 0.55, 0.9, 0.12, 0.0, 0.04, 0.1, 1.0, 0, 0, 0, 0, 0.05];
 
 function arrayTex(data, srgb) {
   const t = new THREE.DataArrayTexture(data, S, S, NL);
@@ -79,15 +79,17 @@ export function levelMaterial(lm, sign) {
     Object.assign(sh.uniforms, LOOK, { uLM: { value: lm }, uSign: { value: sign } });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-attribute float aLay; attribute vec2 aLM; attribute vec4 aLMR; attribute vec3 aVL; attribute vec2 aSU;
+attribute float aLay; attribute vec2 aLM; attribute vec4 aLMR; attribute vec3 aVL; attribute vec2 aSU; attribute vec2 aLP; attribute vec4 aE;
+varying vec2 vLP; flat varying vec4 vE;
 flat varying int vLay; varying vec2 vLM; flat varying vec4 vLMR; varying vec3 vVL; varying vec3 vWPos; varying vec3 vWNrm; varying vec2 vSU;`)
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
-vLay = int(aLay + 0.5); vLM = aLM; vLMR = aLMR; vVL = aVL; vSU = aSU; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vWNrm = normalize(mat3(modelMatrix) * objectNormal);`);
+vLP = aLP; vE = aE; vLay = int(aLay + 0.5); vLM = aLM; vLMR = aLMR; vVL = aVL; vSU = aSU; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vWNrm = normalize(mat3(modelMatrix) * objectNormal);`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform highp sampler2DArray uTexA, uTexN, uTexO; uniform sampler2D uLM, uSign; uniform float uScale[12]; uniform float uMetal[12]; uniform float uPoro[12];
+uniform highp sampler2DArray uTexA, uTexN, uTexO; uniform sampler2D uLM, uSign; uniform float uScale[13]; uniform float uMetal[13]; uniform float uPoro[13];
 uniform float uBlack, uFlick, uLMK, uEmax, uTime, uTorchCos, uTorchOn, uWaterY, uLevel0, uFtf, uDampTop; uniform vec3 uTorchPos, uTorchDir;
 flat varying int vLay; varying vec2 vLM; flat varying vec4 vLMR; varying vec3 vVL; varying vec3 vWPos; varying vec3 vWNrm; varying vec2 vSU;
+varying vec2 vLP; flat varying vec4 vE;
 float zcCaustic(vec2 p, float t) {
   vec2 q = p * 3.1; float c = 0.0;
   for (int i = 0; i < 3; i++) { q = vec2(q.x + sin(q.y * 1.7 + t * 0.9) * 0.6, q.y + sin(q.x * 1.3 - t * 0.7) * 0.6); c += 1.0 / (1.0 + 30.0 * abs(sin(q.x) * sin(q.y))); q *= 1.6; }
@@ -113,7 +115,7 @@ vec4 zcLM(vec2 uv, vec4 r) {
 vec3 zN = normalize(vWNrm), zab = abs(zN);
 vec3 zbw = pow(zab, vec3(8.0)); zbw /= dot(zbw, vec3(1.0));
 vec3 zsg3 = vec3(zN.x < 0.0 ? -1.0 : 1.0, zN.y < 0.0 ? -1.0 : 1.0, zN.z < 0.0 ? -1.0 : 1.0);
-float zL = float(min(vLay, 9)), zLy = vLay == 7 ? 1.0 : zL, zsc = 1.0 / uScale[vLay];   // raw concrete faces up: no form-board lines
+float zL = vLay == 12 ? 10.0 : float(min(vLay, 9)), zLy = vLay == 7 ? 1.0 : zL, zsc = 1.0 / uScale[vLay];   // raw concrete faces up: no form-board lines
 vec2 zux = vec2(vWPos.z * zsg3.x, vWPos.y) * zsc, zuy = vec2(vWPos.x * zsg3.y, vWPos.z) * zsc, zuz = vec2(-vWPos.x * zsg3.z, vWPos.y) * zsc;
 vec2 zdxX = dFdx(zux), zdyX = dFdy(zux), zdxY = dFdx(zuy), zdyY = dFdy(zuy), zdxZ = dFdx(zuz), zdyZ = dFdy(zuz);
 vec3 zalb = vec3(0.0), zorm = vec3(0.0), zwn = vec3(0.0);
@@ -127,10 +129,18 @@ if (zbw.z > 0.004) { vec3 tn = textureGrad(uTexN, vec3(zuz, zL), zdxZ, zdyZ).xyz
   zalb += textureGrad(uTexA, vec3(zuz, zL), zdxZ, zdyZ).rgb * zbw.z; zorm += textureGrad(uTexO, vec3(zuz, zL), zdxZ, zdyZ).rgb * zbw.z;
   tn = vec3(tn.xy + zN.xy, abs(tn.z) * zN.z); zwn += tn.xyz * zbw.z; }
 zwn = normalize(zwn);
-float zpo = uPoro[vLay];
+float zpo = uPoro[vLay], zlhp = mod(vWPos.y - uLevel0, uFtf);
 // large-scale mottle so the scan's repeat does not show across a long corridor
 float zmac = zcF(vWPos.xz * 0.23 + vWPos.y * 0.17) - 0.5;
 diffuseColor.rgb *= zalb * 2.0 * (1.0 + zmac * 0.16 * zpo);
+float zchip = 0.0;
+if (vLay == 12) {                                                            // worn safety paint: chipped to steel (or concrete on floors), rust round the chips
+  zchip = smoothstep(0.3, 0.7, zorm.b); float rr = smoothstep(0.06, 0.3, zorm.b) * (1.0 - zchip);
+  vec3 vc = max(vColor, vec3(0.04)), bare = (zN.y > 0.6 ? vec3(0.27, 0.26, 0.24) : vec3(0.36, 0.36, 0.35)) * zalb * 2.0;
+  diffuseColor.rgb = mix(diffuseColor.rgb, bare / vc, zchip);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.1, 0.05) / vc, rr * 0.45);
+  diffuseColor.rgb *= 0.78 + 0.22 * smoothstep(0.0, 0.9, zlhp);              // grime low down
+}
 // ---- wetness, all in world space: the basement is damp throughout, the floors above have leaks
 float zlh = mod(vWPos.y - uLevel0, uFtf);                                    // height over this level's floor
 bool zbase = vWPos.y < uDampTop;
@@ -160,15 +170,31 @@ diffuseColor.rgb *= mix(1.0, 0.42 + 0.5 * (1.0 - zpo), zwet * max(zpo, 0.25));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.76, 0.72) * (0.7 + 0.3 * zcN(vWPos.xz * 9.0 + vWPos.y * 9.0)), clamp(zsalt, 0.0, 1.0) * zpo * 0.35);
 diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.62, 0.48), zstain * zpo);
 vec4 zsg = vec4(0.0);
-if (vLay >= 10) { zsg = texture2D(uSign, vSU); if (vLay == 10) { if (zsg.a < 0.35) discard; diffuseColor.rgb = zsg.rgb; } else diffuseColor.rgb = zsg.rgb; zwet = 0.0; zpud = 0.0; zorm = vec3(1.0, vLay == 10 ? 0.8 : 0.3, 0.5); zwn = zN; }
+if (vLay == 10 || vLay == 11) { zsg = texture2D(uSign, vSU); if (vLay == 10) { if (zsg.a < 0.35) discard; diffuseColor.rgb = zsg.rgb; } else diffuseColor.rgb = zsg.rgb; zwet = 0.0; zpud = 0.0; zorm = vec3(1.0, vLay == 10 ? 0.8 : 0.3, 0.5); zwn = zN; }
 vec4 zlm = vLM.x >= 0.0 ? zcLM(vLM, vLMR) : vec4(vVL, 1.0);
 float zao = zlm.b;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = mix(zorm.g, mix(0.32, 0.05, zpud), zwet * (0.55 + 0.45 * max(zpo, 0.3)));`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-metalnessFactor = uMetal[vLay];`)
+metalnessFactor = mix(uMetal[vLay], 0.75, zchip);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-normal = normalize(mat3(viewMatrix) * normalize(mix(zwn, zN, max(zpud, zwet * 0.5))));`)
+vec3 zns = normalize(mix(zwn, zN, max(zpud, zwet * 0.5)));
+{ // rounded box edges (shader bevel): the face's edges shared with another face bend the normal over the last R metres
+  vec3 dpx = dFdx(vWPos), dpy = dFdy(vWPos); vec2 dsx = dFdx(vLP), dsy = dFdy(vLP);
+  float det = dsx.x * dsy.y - dsx.y * dsy.x;
+  if (vE.w > 0.0 && abs(det) > 1e-12) {
+    vec3 Ts = normalize((dpx * dsy.y - dpy * dsx.y) / det), Tt = normalize((dpy * dsx.x - dpx * dsy.x) / det);
+    float R = vE.w, px = max(length(dpx), length(dpy)), k = smoothstep(0.8, 2.2, R / max(px, 1e-5));
+    int m = int(vE.x + 0.5); vec3 b = vec3(0.0);
+    float d0 = vLP.x * vE.y, d1 = (1.0 - vLP.x) * vE.y, d2 = vLP.y * vE.z, d3 = (1.0 - vLP.y) * vE.z;
+    if ((m & 1) != 0) b -= Ts * tan(0.78 * pow(max(1.0 - d0 / R, 0.0), 2.0));
+    if ((m & 2) != 0) b += Ts * tan(0.78 * pow(max(1.0 - d1 / R, 0.0), 2.0));
+    if ((m & 4) != 0) b -= Tt * tan(0.78 * pow(max(1.0 - d2 / R, 0.0), 2.0));
+    if ((m & 8) != 0) b += Tt * tan(0.78 * pow(max(1.0 - d3 / R, 0.0), 2.0));
+    zns = normalize(zns + b * k);
+  }
+}
+normal = normalize(mat3(viewMatrix) * zns);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 if (vLay == 8) totalEmissiveRadiance = vColor * 4.0 * (1.0 - uBlack) * uFlick;
 if (vLay == 9) totalEmissiveRadiance = vColor * ${EMG} * 2.5 * uBlack;
@@ -243,7 +269,7 @@ vLeaf = aLeaf;
   vec3 t = vFA == 0 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0), b = vFA == 1 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
   mat3 mv = mat3(modelViewMatrix) * mat3(im); vFT = normalize(mv * t); vFB = normalize(mv * b); }`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-uniform float uBlack, uFlick, uLMK; uniform float uScale[12]; uniform highp sampler2DArray uTexA, uTexN, uTexO;
+uniform float uBlack, uFlick, uLMK; uniform float uScale[13]; uniform highp sampler2DArray uTexA, uTexN, uTexO;
 varying vec2 vLeaf; varying vec3 vFP; flat varying int vFA; varying vec3 vFT, vFB;`)
       .replace('#include <map_fragment>', `#include <map_fragment>
 vec2 fuv = (vFA == 0 ? vFP.zy : (vFA == 1 ? vFP.xz : vFP.xy)) / uScale[${layer}];
@@ -257,5 +283,19 @@ normal = normalize(vFT * fN.x + vFB * fN.y + normal * fN.z);`)
 if (vLeaf.x >= 0.0) irradiance = (vLeaf.x * uFlick * (1.0 - uBlack) * ${WARM} + vLeaf.y * uBlack * ${EMG}) * uLMK * mix(1.0, fO.r, 0.7) + vec3(0.003);`);
   };
   mat.customProgramCacheKey = () => 'zc-leaf-2-' + layer;
+}
+// Baked models (lv.props, e.g. CQC's extinguisher): their own atlas material, lit by the bake at a point in front of each
+// (instance attribute aPL = normal, blackout irradiance).
+export function propHook(mat) {
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, { uBlack: LOOK.uBlack, uFlick: LOOK.uFlick, uLMK: LOOK.uLMK });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aPL; varying vec2 vPL;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPL = aPL;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uBlack, uFlick, uLMK; varying vec2 vPL;')
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+irradiance = (vPL.x * uFlick * (1.0 - uBlack) * ${WARM} + vPL.y * uBlack * ${EMG}) * uLMK + vec3(0.003);
+radiance += irradiance * mix(0.12, 0.7, metalnessFactor);`);
+  };
+  mat.customProgramCacheKey = () => 'zc-prop-1';
 }
 export { LAY };
