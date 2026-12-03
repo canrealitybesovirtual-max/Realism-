@@ -206,3 +206,12 @@ facility found (the plans place laundry, kitchen, dormitories on 200, medical on
   3-4 below and 2-3 on top, with one collider for the stack.
 - Engine: new wall group 'pipes' (stacked pipe lengths); usable by any room spec.
 - Open: Quest VR check. Next room: #210.
+
+### #210 - 147A Stationery and forms store (TESTING)
+- Purpose: forms, binders and office stock for the bunker's offices. 2 racks and a bookshelf with piles of binders and
+  clipboards (3-11 high), staplers, cartons; two wooden filing chests; carton stacks on the floor.
+- Engine changes (all rooms): flat paper items are stocked in piles; flat tins two high at most; the settle pass accepts
+  piles inside a shelf unit (about 1,600 items on Floor 100 were being dropped by it before); bookshelves are stocked with
+  the room's own goods (medical boxes were showing up here).
+- Missing asset: paper ream boxes, printed form stacks, typewriter (MISSING_GLBS.md).
+- Open: Quest VR check. Next room: #211.
