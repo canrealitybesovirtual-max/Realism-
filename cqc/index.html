@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.73</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.74</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.73</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.74</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8769,6 +8769,9 @@ function cpxLoad() {
       onCollider: (col, c) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: kindOf(c.mat), arch: c.t === 'box' && kindOf(c.mat) === 'concrete' }); CPX.boxes.push({ col, c }); },
       onLeaf: (col) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: 'metal' }); } });
     CPX.W = W;
+    { const B = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];                  // its box from every built room (the vault tunnel runs far past the main block)
+      for (const cb of W.CELLBOX) if (cb) { B[0] = Math.min(B[0], cb.bb[0]); B[2] = Math.min(B[2], cb.bb[1]); B[3] = Math.max(B[3], cb.bb[2]); B[5] = Math.max(B[5], cb.bb[3]); B[1] = Math.min(B[1], cb.y0); B[4] = Math.max(B[4], cb.y0); }
+      if (B[0] < B[3]) CPX.bb = [B[0] - 6, B[1] - 10, B[2] - 6, B[3] + 6, B[4] + 20, B[5] + 6]; }
     if (!/[?&]cpxprobe=off\b/.test(QS)) try {                       // reflection probe: the room you are in (shine on wet floors, metal, paint); 256 = CQC's own env size, so swapping never recompiles
       const pm = await import('../zombie-complex/zc-probe.mjs');
       CPX.prb = pm.createProbe({ renderer, scene, torch: flashlight, size: 256, keep: IS_HEADSET ? 2 : 3, setEnv: (t) => { CPX.envTex = t; if (CPX.inside) cpxEnvSet(true); } });
