@@ -495,7 +495,45 @@ function blackoutTick(dt) {
 
 const cellOfP = (x, y, z) => { const L = levelAtY(y), lv = levels[L]; if (!lv || !lv.S) return -1; const i = lv.S.cellAt(x, z); return i >= 0 ? lv.base + i : -1; };
 
-return { CX, levels, N, portals, portalsOf, cellLevel, buildMs, BAKE, MAT, WATER, allCols, colByCell, DOORS, KIT, JD, leafL, poseLeaf,
+// Walking grid of one level (zombies): cs m cells over the level's bounding box; a cell is free when it lies in a room /
+// corridor of that level (not a stairwell) and no collider that stands between 0.4 m and 1.7 m over the floor comes within
+// r of its centre. Returns { x0, z0, cs, nx, nz, y, free: Uint8Array, cell: Int16Array (global cell index) }.
+function navGrid(key, cs = 0.3, r = 0.3) {
+  const L = levels.findIndex(lv => lv.key === key), lv = levels[L]; if (!lv) return null;
+  let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+  for (const c of lv.cells) if (c.bb) { x0 = Math.min(x0, c.bb[0]); z0 = Math.min(z0, c.bb[1]); x1 = Math.max(x1, c.bb[2]); z1 = Math.max(z1, c.bb[3]); }
+  const nx = Math.ceil((x1 - x0) / cs), nz = Math.ceil((z1 - z0) / cs), free = new Uint8Array(nx * nz), cell = new Int16Array(nx * nz).fill(-1), y = lv.y0;
+  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
+    const ci = lv.S.cellAt(x0 + (i + 0.5) * cs, z0 + (k + 0.5) * cs); if (ci < 0) continue;
+    const c = lv.cells[ci]; if (/stair/i.test(c.t || '') || /stair/i.test(c.n || '')) continue;
+    free[k * nx + i] = 1; cell[k * nx + i] = lv.base + ci;
+  }
+  for (const c of lv.colliders) {
+    if (c.t === 'ramp' || (opt.noNpc && c.npc)) continue;
+    const hx = (c.t === 'cyl' ? c.r : c.h[0]) + r, hz = (c.t === 'cyl' ? c.r : c.h[2]) + r, hy = c.t === 'cyl' ? c.hh : c.h[1];
+    if (c.c[1] + hy < y + 0.4 || c.c[1] - hy > y + 1.7) continue;
+    const i0 = Math.max(0, Math.floor((c.c[0] - hx - x0) / cs)), i1 = Math.min(nx - 1, Math.floor((c.c[0] + hx - x0) / cs));
+    const k0 = Math.max(0, Math.floor((c.c[2] - hz - z0) / cs)), k1 = Math.min(nz - 1, Math.floor((c.c[2] + hz - z0) / cs));
+    for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
+      if (c.t === 'cyl') { const dx = x0 + (i + 0.5) * cs - c.c[0], dz = z0 + (k + 0.5) * cs - c.c[2]; if (dx * dx + dz * dz > hx * hx) continue; }
+      free[k * nx + i] = 0;
+    }
+  }
+  // doorways and open gaps (portals of this level): the gap in the wall belongs to no cell and the walls' padding closes it, so it is carved in after the colliders, 12 cm off each jamb (locked doors stay shut)
+  for (const p of portals) {
+    if (p.L !== L || !p.q || (p.door && p.door.lock)) continue;
+    const a = p.q[0], b = p.q[1], wx = b[0] - a[0], wz = b[2] - a[2], W = Math.hypot(wx, wz); if (W < 0.2) continue;
+    const ex = wx / W, ez = wz / W, nX = -ez, nZ = ex;
+    for (let t = 0.12; t <= W - 0.12; t += cs * 0.5) for (let o = -0.5; o <= 0.5; o += cs * 0.5) {
+      const x = a[0] + ex * t + nX * o, z = a[2] + ez * t + nZ * o, i = Math.floor((x - x0) / cs), k = Math.floor((z - z0) / cs);
+      if (i < 0 || k < 0 || i >= nx || k >= nz || free[k * nx + i]) continue;
+      free[k * nx + i] = 1; cell[k * nx + i] = p.a >= 0 ? p.a : p.b;
+    }
+  }
+  return { x0, z0, cs, nx, nz, y, free, cell };
+}
+
+return { navGrid, CX, levels, N, portals, portalsOf, cellLevel, buildMs, BAKE, MAT, WATER, allCols, colByCell, DOORS, KIT, JD, leafL, poseLeaf,
   cellMesh, cellWater, cellAcc, cellName, ROOMNO, CELLBOX, STREAM, streamTick, setStreamCell, cull, sphVis, roomTags, geoOf, buildCell, dropCell,
   useDoor, nearestDoor, doorsTick, pushDoors, leafCentre, jailTick, propVis, doorPack, BLK, blackout, blackoutTick, cellOfP, start: [12.2, 0, 11.3, Math.PI] };
 }

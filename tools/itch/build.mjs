@@ -217,7 +217,7 @@ for (const f of walk(SRC)) {
 // the build stays under itch.io's 1000 files.
 {
   const ZC = path.join(REPO, 'zombie-complex'), ZO = path.join(OUT, 'zombie-complex');
-  const JS = ['zc-world.mjs', 'zc-build.mjs', 'zc-look.mjs', 'zc-light.mjs', 'zc-props.mjs', 'levels.mjs', 'rooms100.mjs', 'props-dims.mjs', 'zc-scrap.mjs', 'zc-settle.mjs', 'zc-probe.mjs', 'zc-mirror.mjs'];
+  const JS = ['zc-world.mjs', 'zc-build.mjs', 'zc-look.mjs', 'zc-light.mjs', 'zc-props.mjs', 'levels.mjs', 'rooms100.mjs', 'props-dims.mjs', 'zc-scrap.mjs', 'zc-settle.mjs', 'zc-probe.mjs', 'zc-mirror.mjs', 'zc-zombies.mjs', 'zc-npc.mjs'];
   const put = (r, data) => { const d = path.join(ZO, r); fs.mkdirSync(path.dirname(d), { recursive: true }); fs.writeFileSync(d, data); files++; };
   for (const f of JS) {
     let src = fs.readFileSync(path.join(ZC, f), 'utf8');
@@ -229,6 +229,7 @@ for (const f of walk(SRC)) {
   }
   for (const d of ['bake', 'textures', 'models/kit']) for (const f of walk(path.join(ZC, d))) put(path.relative(ZC, f).split(path.sep).join('/'), fs.readFileSync(f));
   for (const f of ['kit.json', 'kit.bin', 'ph.json', 'ph.bin', 'extinguisher.bin', 'ext_map.jpg', 'ext_orm.png', 'CREDITS.txt']) put('models/' + f, fs.readFileSync(path.join(ZC, 'models', f)));
+  for (const f of ['zanim.json', 'zanim.bin']) put('models/npc/' + f, fs.readFileSync(path.join(ZC, 'models', 'npc', f)));
   const ix = {}, packs = new Map();
   for (const [dir, tag] of [['ph', ''], ['ph/q', '_q']]) for (const f of fs.readdirSync(path.join(ZC, 'models', dir)).filter((n) => n.endsWith('.ktx2'))) {
     const kind = f.replace(/_\d+_[a-z]+\.ktx2$/, ''), name = 'phpack/' + kind + tag + '.bin';

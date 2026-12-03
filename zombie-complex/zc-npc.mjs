@@ -29,6 +29,52 @@ export async function initNPC({ scene, levels, KIT, cellMesh, base = 'models/npc
   }
 
   function build(P, it, ni) {
+    const { root, meshes, clips, H, B } = skinProto(P, J, Qa, Ha, it.L);
+    const mixer = new THREE.AnimationMixer(root);
+    // label over the head
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 96; const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })); label.scale.set(0.9, 0.17, 1); label.position.set(0, H + 0.28, 0); root.add(label);
+    const write = t => { const c = cv.getContext('2d'); c.clearRect(0, 0, 512, 96); c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(0, 0, 512, 96); c.fillStyle = '#ffd36a'; c.font = 'bold 44px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, 256, 50); tex.needsUpdate = true; };
+    root.position.fromArray(it.pr.p); root.rotation.y = Math.atan2(it.pr.n[0], it.pr.n[1]) + (it.pr.rot || 0); scene.add(root);
+    const N = { root, mixer, clips, act: null, ci: -1, t: CYCLE, g: it.g, head: B('Head'), neck: B('Neck'), write, look: 0, hits: 0, hold: 0 };
+    // shootable: an invisible capsule (zc-arms.mjs rays); a round plays a hit reaction, the fourth a death, then he gets up
+    const px = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, H, 8), new THREE.MeshBasicMaterial()); px.visible = false; px.position.y = H / 2; root.add(px);
+    px.userData.onBulletHit = () => { N.hits++; const dead = N.hits >= 4, c = clipNamed(N, dead ? 'death' : ['hit reaction', 'hit reaction 2', 'hit reaction 3'][N.hits % 3]);
+      if (!c) return; playOnce(N, c); N.hold = dead ? 7 : c.duration; if (dead) { N.hits = 0; N.getUp = true; } };
+    proxies.push(px);
+    return N;
+  }
+
+  const q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(), tv = new THREE.Vector3(), hv = new THREE.Vector3(), fw = new THREE.Vector3();
+  function tick(dt, cam) {
+    for (const N of npcs) {
+      const on = !!(cellMesh[N.g] && cellMesh[N.g].visible); N.root.visible = on; if (!on) continue;
+      if (N.hold > 0) { N.hold -= dt; N.t = 0;   // reacting to a hit (or lying dead): no ability cycle
+        if (N.hold <= 0 && N.getUp) { N.getUp = false; const c = clipNamed(N, 'stand up'); if (c) { playOnce(N, c); N.hold = c.duration; } } }
+      else if ((N.t += dt) >= CYCLE) {   // next ability
+        N.t = 0; N.ci = (N.ci + 1) % N.clips.length; const a = N.mixer.clipAction(N.clips[N.ci]); a.reset().setLoop(THREE.LoopRepeat).play();
+        if (N.act) N.act.crossFadeTo(a, FADE, false); N.act = a; N.write(`${N.ci + 1}/${N.clips.length}  ${N.clips[N.ci].name}`);
+      }
+      N.mixer.update(dt);
+      // look at you during the idles (head + neck share the turn, limited to 60 deg)
+      const want = /idle/.test(N.clips[N.ci].name) ? 1 : 0; N.look += (want - N.look) * Math.min(1, dt * 3);
+      if (N.look > 0.01 && cam) {
+        N.root.updateMatrixWorld(true); N.head.getWorldPosition(hv); tv.copy(cam).sub(hv); if (tv.lengthSq() < 1e-4) continue; tv.normalize();
+        N.head.getWorldQuaternion(q0); fw.set(0, 0, 1).applyQuaternion(q0);   // the X Bot's head faces +z
+        const ang = Math.min(fw.angleTo(tv), 1.05); if (ang < 1e-3) continue;
+        q1.setFromUnitVectors(fw, tv.clone().lerp(fw, 1 - ang / Math.max(fw.angleTo(tv), 1e-6)).normalize());
+        q1.slerp(q0.identity(), 1 - N.look);
+        for (const [b, k] of [[N.neck, 0.4], [N.head, 0.6]]) { const pq = b.parent.getWorldQuaternion(new THREE.Quaternion()), wq = b.getWorldQuaternion(new THREE.Quaternion());
+          const part = new THREE.Quaternion().slerp(q1, k); b.quaternion.copy(pq.clone().invert().multiply(part).multiply(wq)); b.updateMatrixWorld(true); }
+      }
+    }
+  }
+  return { tick, npcs, proxies };
+}
+
+// Skin a character model (KIT.proto) to the zombie pack's X Bot skeleton and make its clips. L = its baked light [a, b]
+// (aPL). Returns { root, meshes, clips, H, B(name) -> bone, bones }. Used by the lineup above and by zc-zombies.mjs.
+export function skinProto(P, J, Qa, Ha, L) {
     // the model: all parts' near geometry (model space: stood on y 0, facing +z, like the X Bot)
     const pts = []; for (const pt of P.parts) { const a = pt.geo.attributes.position; for (let i = 0; i < a.count; i++) pts.push(a.getX(i), a.getY(i), a.getZ(i)); }
     let H = 0, mx = 0; for (let i = 0; i < pts.length; i += 3) { H = Math.max(H, pts[i + 1]); mx = Math.max(mx, Math.abs(pts[i])); }
@@ -75,7 +121,7 @@ export async function initNPC({ scene, levels, KIT, cellMesh, base = 'models/npc
         for (let j = 0; j < seg.length; j++) if (ok.has(seg[j].i)) cand.push([seg[j].i, 1 / (Math.pow(d[j] + 0.004, 5))]);
         cand.sort((p, q) => q[1] - p[1]); const top = cand.slice(0, 4), sum = top.reduce((a, c) => a + c[1], 0);
         top.forEach(([bi2, w], m) => { si[k * 4 + m] = bi2; sw[k * 4 + m] = w / sum; });
-        pl[k * 2] = it.L[0]; pl[k * 2 + 1] = it.L[1];
+        pl[k * 2] = L[0]; pl[k * 2 + 1] = L[1];
       }
       g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4)); g.setAttribute('aPL', new THREE.Float32BufferAttribute(pl, 2));
       const m = new THREE.SkinnedMesh(g, pt.mat); m.frustumCulled = false; m.castShadow = true; root.add(m); meshes.push(m);
@@ -88,44 +134,10 @@ export async function initNPC({ scene, levels, KIT, cellMesh, base = 'models/npc
       const hp = new Float32Array(c.N * 3); for (let e = 0; e < c.N * 3; e++) hp[e] = Ha[c.ho + e] * s;
       tr.push(new THREE.VectorKeyframeTrack(bones[0].name + '.position', times, hp));
       return new THREE.AnimationClip(c.n, c.dur, tr); });
-    const mixer = new THREE.AnimationMixer(root);
-    // label over the head
-    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 96; const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })); label.scale.set(0.9, 0.17, 1); label.position.set(0, H + 0.28, 0); root.add(label);
-    const write = t => { const c = cv.getContext('2d'); c.clearRect(0, 0, 512, 96); c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(0, 0, 512, 96); c.fillStyle = '#ffd36a'; c.font = 'bold 44px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, 256, 50); tex.needsUpdate = true; };
-    root.position.fromArray(it.pr.p); root.rotation.y = Math.atan2(it.pr.n[0], it.pr.n[1]) + (it.pr.rot || 0); scene.add(root);
-    const N = { root, mixer, clips, act: null, ci: -1, t: CYCLE, g: it.g, head: B('Head'), neck: B('Neck'), write, look: 0, hits: 0, hold: 0 };
-    // shootable: an invisible capsule (zc-arms.mjs rays); a round plays a hit reaction, the fourth a death, then he gets up
-    const px = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, H, 8), new THREE.MeshBasicMaterial()); px.visible = false; px.position.y = H / 2; root.add(px);
-    px.userData.onBulletHit = () => { N.hits++; const dead = N.hits >= 4, c = clipNamed(N, dead ? 'death' : ['hit reaction', 'hit reaction 2', 'hit reaction 3'][N.hits % 3]);
-      if (!c) return; playOnce(N, c); N.hold = dead ? 7 : c.duration; if (dead) { N.hits = 0; N.getUp = true; } };
-    proxies.push(px);
-    return N;
-  }
-
-  const q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(), tv = new THREE.Vector3(), hv = new THREE.Vector3(), fw = new THREE.Vector3();
-  function tick(dt, cam) {
-    for (const N of npcs) {
-      const on = !!(cellMesh[N.g] && cellMesh[N.g].visible); N.root.visible = on; if (!on) continue;
-      if (N.hold > 0) { N.hold -= dt; N.t = 0;   // reacting to a hit (or lying dead): no ability cycle
-        if (N.hold <= 0 && N.getUp) { N.getUp = false; const c = clipNamed(N, 'stand up'); if (c) { playOnce(N, c); N.hold = c.duration; } } }
-      else if ((N.t += dt) >= CYCLE) {   // next ability
-        N.t = 0; N.ci = (N.ci + 1) % N.clips.length; const a = N.mixer.clipAction(N.clips[N.ci]); a.reset().setLoop(THREE.LoopRepeat).play();
-        if (N.act) N.act.crossFadeTo(a, FADE, false); N.act = a; N.write(`${N.ci + 1}/${N.clips.length}  ${N.clips[N.ci].name}`);
-      }
-      N.mixer.update(dt);
-      // look at you during the idles (head + neck share the turn, limited to 60 deg)
-      const want = /idle/.test(N.clips[N.ci].name) ? 1 : 0; N.look += (want - N.look) * Math.min(1, dt * 3);
-      if (N.look > 0.01 && cam) {
-        N.root.updateMatrixWorld(true); N.head.getWorldPosition(hv); tv.copy(cam).sub(hv); if (tv.lengthSq() < 1e-4) continue; tv.normalize();
-        N.head.getWorldQuaternion(q0); fw.set(0, 0, 1).applyQuaternion(q0);   // the X Bot's head faces +z
-        const ang = Math.min(fw.angleTo(tv), 1.05); if (ang < 1e-3) continue;
-        q1.setFromUnitVectors(fw, tv.clone().lerp(fw, 1 - ang / Math.max(fw.angleTo(tv), 1e-6)).normalize());
-        q1.slerp(q0.identity(), 1 - N.look);
-        for (const [b, k] of [[N.neck, 0.4], [N.head, 0.6]]) { const pq = b.parent.getWorldQuaternion(new THREE.Quaternion()), wq = b.getWorldQuaternion(new THREE.Quaternion());
-          const part = new THREE.Quaternion().slerp(q1, k); b.quaternion.copy(pq.clone().invert().multiply(part).multiply(wq)); b.updateMatrixWorld(true); }
-      }
-    }
-  }
-  return { tick, npcs, proxies };
+    return { root, meshes, clips, H, B, bones };
+}
+// The zombie pack's clips (zanim.json / .bin), loaded once.
+export async function loadZanim(base) {
+  const [J, bin] = await Promise.all([fetch(base + 'zanim.json').then(r => r.json()), fetch(base + 'zanim.bin').then(r => r.arrayBuffer())]);
+  return { J, Qa: new Int16Array(bin, 0, J.qn), Ha: new Float32Array(bin, J.qn * 2, J.hn) };
 }
