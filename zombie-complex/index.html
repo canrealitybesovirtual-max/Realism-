@@ -38,13 +38,15 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { buildComplex, loadSetsG, levelAtY, LEVEL_Y, DIM } from './zc-build.mjs';
 import { FLOORS, CORE, doorsOf } from './levels.mjs';
-import { finishTextures, signAtlas, LOOK, levelMaterial, waterMaterial, leafHook, propHook } from './zc-look.mjs';
+import { GFXOPT, finishTextures, signAtlas, LOOK, levelMaterial, waterMaterial, leafHook, propHook } from './zc-look.mjs';
 import { packLevel, lmUV, lmRect, vertexLitList } from './zc-light.mjs';
 import { initProps } from './zc-props.mjs';
 import { createProbe } from './zc-probe.mjs';
 import { createFX } from './zc-fx.mjs';
 import { createAudio } from './zc-audio.mjs';
-import { createMirror } from './zc-mirror.mjs';
+import { createGfx, pickProfile } from './zc-gfx.mjs';
+import { createMirror, MIRROR } from './zc-mirror.mjs';
+const MIRROR_OFF = () => { MIRROR.uReflOn.value = 0; };
 
 const QS = new URLSearchParams(location.search);
 const hud = document.getElementById('hud'), msgEl = document.getElementById('msg');
@@ -87,6 +89,8 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 const HEADSET_UA = /OculusBrowser|Quest|Pico/i.test(navigator.userAgent);   // standalone headset: no torch shadows, no planar reflection, no supersampling (PC only)
+GFXOPT.lite = QS.get('lite') === 'on' || (QS.get('lite') !== 'off' && (HEADSET_UA || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)));   // cheaper level shader (zc-look ZC_LITE)
+GFXOPT.aniso = GFXOPT.lite ? 4 : 8;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = HEADSET_UA ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.xr.enabled = true;
 renderer.info.autoReset = false;
@@ -191,7 +195,7 @@ if (PROPS.length) try {
   g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(buf, 8 + nv * 12, nv * 3), 3));
   g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(buf, 8 + nv * 24, nv * 2), 2));
   const tl = new THREE.TextureLoader(), [map, orm] = await Promise.all([tl.loadAsync('models/ext_map.jpg'), tl.loadAsync('models/ext_orm.png')]);
-  map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = orm.anisotropy = 8;
+  map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = orm.anisotropy = GFXOPT.aniso;
   const mat = new THREE.MeshStandardMaterial({ map, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1 }); propHook(mat);
   const pl = new Float32Array(PROPS.length * 2); PROPS.forEach((q, i) => { pl[2 * i] = q.L[0]; pl[2 * i + 1] = q.L[1]; });
   g.setAttribute('aPL', new THREE.InstancedBufferAttribute(pl, 2));
@@ -322,7 +326,7 @@ function makeDoorLabels(qs) {
   });
   const im = x.getImageData(0, 0, W, H).data, r8 = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) r8[i] = im[4 * i];   // grey only: one channel
   const tex = new THREE.DataTexture(r8, W, H, THREE.RedFormat); tex.flipY = false; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = 8; tex.needsUpdate = true;
+  tex.anisotropy = GFXOPT.aniso; tex.needsUpdate = true;
   const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   propHook(mat); const ob = mat.onBeforeCompile;
   mat.onBeforeCompile = sh => { ob(sh);
@@ -438,20 +442,23 @@ renderer.xr.addEventListener('sessionstart', () => AUD && AUD.start());
 // ---------------------------------------------------------------- PC: planar floor reflection (zc-mirror.mjs) and dynamic supersampling
 const MIR = HEADSET_UA || QS.get('mirror') === 'off' ? null : createMirror({ renderer, scale: 0.5 });
 function mirrorTick(xr) {
-  if (!MIR || xr) return;
+  if (!MIR || xr || !GQ.mirror) { if (MIR) MIRROR_OFF(); return; }
   MIR.render(scene, camera, LEVEL_Y[FLOORS[P.L].key], mirrorHide);
 }
 function mirrorHide(h) { if (FX) FX.motes.visible = FX.drips.visible = !h; if (h) { for (let g = 0; g < N; g++) { const sp = ROOMNO.tags[g]; if (sp) sp.visible = false; } } else roomTags(); }
-// smoother edges on PC: draw above the screen's resolution (up to 2x) while the frame rate has room, back down when it has not
-const SS = { pr: Math.min(devicePixelRatio, 1.5), t: 0, ok: 0, bad: 0 };
-function superTick(dt, xr) {
-  if (HEADSET_UA || xr || QS.has('nosuper')) return;
-  SS.t += dt; if (SS.t < 1) return; const f = fps; SS.t = 0;
-  if (f > 70) { SS.ok++; SS.bad = 0; } else if (f < 52) { SS.bad++; SS.ok = 0; } else { SS.ok = 0; SS.bad = 0; }
-  const max = Math.min(2, devicePixelRatio * 1.5), min = Math.min(devicePixelRatio, 1);
-  let pr = SS.pr; if (SS.ok >= 3 && pr < max) pr = Math.min(max, pr + 0.25); else if (SS.bad >= 2 && pr > min) pr = Math.max(min, pr - 0.25);
-  if (pr !== SS.pr) { SS.pr = pr; SS.ok = SS.bad = 0; renderer.setPixelRatio(pr); if (MIR) MIR.resize(); }
-}
+// graphics manager (zc-gfx.mjs): quality level from real frame times, per profile (Quest 3 / mobile / desktop); ?gfx=quest|mobile|desktop, ?gfxlevel=0..4 fixes it
+const GQ = { level: 3, pr: 1, xrScale: 1, fov: 1, probe: 4, mirror: false, shadow: 0, dust: 1, lod: 1, detail: 1 };
+const GFX = createGfx({ profile: pickProfile(navigator.userAgent, QS), fixed: QS.has('gfxlevel') ? +QS.get('gfxlevel') : (QS.has('nosuper') ? 3 : null), set: k => {
+  Object.assign(GQ, k);
+  if (!renderer.xr.isPresenting) { const pr = Math.min(k.pr * Math.min(devicePixelRatio, 1.5), 2); if (Math.abs(renderer.getPixelRatio() - pr) > 0.01) { renderer.setPixelRatio(pr); if (MIR) MIR.resize(); } }
+  renderer.xr.setFoveation(k.fov);
+  const sh = k.shadow > 0 && !HEADSET_UA; if (torch.castShadow !== sh || (sh && torch.shadow.mapSize.x !== k.shadow)) {
+    torch.castShadow = sh; if (sh && torch.shadow.mapSize.x !== k.shadow) { torch.shadow.mapSize.set(k.shadow, k.shadow); if (torch.shadow.map) { torch.shadow.map.dispose(); torch.shadow.map = null; } } }
+  if (FX) FX.motes.geometry.setDrawRange(0, Math.round(FX.motes.geometry.attributes.position.count * k.dust));
+  if (KIT && KIT.setLod) KIT.setLod(k.lod);
+  LOOK.uDetail.value = k.detail;
+} });
+function superTick(dt, xr) { GFX.tick(dt, xr, renderer.xr.getSession && renderer.xr.getSession()); }
 function probeTick() {
   if (!PRB) return;
   const g = P.cell >= 0 ? P.cell : STREAM.cur, cb = CELLBOX[g]; if (!cb) return;
@@ -459,7 +466,7 @@ function probeTick() {
   if (bk > 0.02 && bk < 0.98) return;                         // the lights are changing: capture once they settle
   let key = g + ':' + (bk > 0.5 ? 1 : 0);
   _pp.set((b[0] + b[2]) / 2, cb.y0 + 1.6, (b[1] + b[3]) / 2);
-  if (Math.max(w, d) > 9) { const sx = w > d ? 4 * Math.round(P.pos.x / 4) : _pp.x, sz = w > d ? _pp.z : 4 * Math.round(P.pos.z / 4);
+  if (Math.max(w, d) > 9) { const ps = GQ.probe, sx = w > d ? ps * Math.round(P.pos.x / ps) : _pp.x, sz = w > d ? _pp.z : ps * Math.round(P.pos.z / ps);
     _pp.x = Math.min(Math.max(sx, b[0] + 0.6), b[2] - 0.6); _pp.z = Math.min(Math.max(sz, b[1] + 0.6), b[3] - 0.6); key += ':' + _pp.x + ',' + _pp.z; }
   _pb0.set(b[0], cb.y0 - 0.02, b[1]); _pb1.set(b[2], cb.y0 + DIM.ftf - DIM.slab, b[3]);
   PRB.want(key, _pp, _pb0, _pb1, bk > 0.5 ? 1 : 0);
@@ -676,8 +683,9 @@ if (!navigator.xr) vrBtn.disabled = true, vrBtn.textContent = 'VR not available'
 else navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (!ok) { vrBtn.disabled = true; vrBtn.textContent = 'VR not available'; } });
 vrBtn.onclick = async () => {
   let s; try { s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] }); } catch (e) { say('VR could not start: ' + e.message); return; }
-  renderer.xr.setReferenceSpaceType('local-floor');
-  await renderer.xr.setSession(s);
+  renderer.xr.setReferenceSpaceType('local-floor'); renderer.xr.setFramebufferScaleFactor(GQ.xrScale);
+  renderer.xr.multiview = QS.get('mv') === 'on';   // one draw for both eyes (vendored three, CQC patch): opt-in until checked on a Quest
+  await renderer.xr.setSession(s); GFX.sessionStart(s);
   document.getElementById('start').style.display = 'none';
   camera.rotation.set(0, 0, 0); rig.rotation.set(0, P.yaw, 0);
 };
@@ -769,7 +777,7 @@ function frame() {
     let built = 0; for (let g = 0; g < N; g++) if (cellMesh[g]) built++;
     hud.textContent = `${FLOORS[P.L].title}\n${P.cell >= 0 ? 'Room #' + (P.cell + 1) + ' · ' : ''}${cellName[P.cell] ?? '—'}${wading ? '  (wading)' : ''}\n` +
       `cells loaded ${built} / ${N} · now ${STREAM.now.size} · prefetch ${STREAM.pre.size} · drawn ${visN}${freeze ? ' (frozen)' : ''}\n` +
-      `draws ${renderer.info.render.calls} · tris ${(renderer.info.render.triangles / 1000).toFixed(1)}k · ${fps.toFixed(0)} fps\n` +
+      `gfx ${GFX.G.P.name} L${GFX.G.level}${GFX.G.hz ? ' ' + GFX.G.hz + ' Hz' : ''} · draws ${renderer.info.render.calls} · tris ${(renderer.info.render.triangles / 1000).toFixed(1)}k · ${fps.toFixed(0)} fps\n` +
       `pos ${P.pos.x.toFixed(1)}, ${P.pos.y.toFixed(2)}, ${P.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms\n` +
       `baked ${BAKE.ok.join(', ') || 'none'}${BAKE.why.length ? ' · ' + BAKE.why.join('; ') : ''} · B blackout${LOOK.uBlack.value > 0.5 ? ' (on)' : ''} · L room numbers`;
   }

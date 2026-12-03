@@ -1,0 +1,89 @@
+{
+ "quest": true,
+ "extra": "&gfxlevel=3",
+ "load": 1.373,
+ "mb": 33.9,
+ "spots": [
+  {
+   "name": "stair hall 100",
+   "ms": 648.7,
+   "calls": 15,
+   "tris": 37486,
+   "programs": 19,
+   "tex": 65,
+   "geo": 24,
+   "heapMB": 164
+  },
+  {
+   "name": "sprinkled storage",
+   "ms": 595.6,
+   "calls": 21,
+   "tris": 27271,
+   "programs": 22,
+   "tex": 68,
+   "geo": 38,
+   "heapMB": 185
+  },
+  {
+   "name": "corridor 100",
+   "ms": 531.1,
+   "calls": 34,
+   "tris": 29813,
+   "programs": 28,
+   "tex": 110,
+   "geo": 57,
+   "heapMB": 185
+  },
+  {
+   "name": "machine room",
+   "ms": 799.6,
+   "calls": 11,
+   "tris": 15918,
+   "programs": 30,
+   "tex": 122,
+   "geo": 60,
+   "heapMB": 189
+  },
+  {
+   "name": "basement",
+   "ms": 868.5,
+   "calls": 11,
+   "tris": 8481,
+   "programs": 32,
+   "tex": 44,
+   "geo": 65,
+   "heapMB": 206
+  },
+  {
+   "name": "flooded store",
+   "ms": 387.4,
+   "calls": 13,
+   "tris": 8889,
+   "programs": 32,
+   "tex": 50,
+   "geo": 64,
+   "heapMB": 191
+  },
+  {
+   "name": "200 level",
+   "ms": 76.3,
+   "calls": 6,
+   "tris": 10101,
+   "programs": 32,
+   "tex": 49,
+   "geo": 55,
+   "heapMB": 193
+  },
+  {
+   "name": "300 level",
+   "ms": 90,
+   "calls": 14,
+   "tris": 42682,
+   "programs": 32,
+   "tex": 49,
+   "geo": 61,
+   "heapMB": 197
+  }
+ ],
+ "errors": []
+}

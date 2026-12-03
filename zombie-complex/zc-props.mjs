@@ -5,8 +5,9 @@
 // Crate lids and locker doors are separate parts posed per instance: use() opens / closes the one you look at.
 import * as THREE from 'three';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { GFXOPT } from './zc-look.mjs';
 
-const LOD_D = 5.0, KIND = { crateA: 'crateA', crateC: 'crateC', crateD: 'crateD', vent: 'vent', ahu: 'plant' };
+const OPT = { lod: 1 }, LOD_D0 = 5.0, KIND = { crateA: 'crateA', crateC: 'crateC', crateD: 'crateD', vent: 'vent', ahu: 'plant' };
 const LK = { w: 0.9, d: 0.45, h: 1.86, t: 0.012, plinth: 0.08 };   // locker: 2 compartments, front +z, origin floor centre
 
 // ---- locker geometry (metres, box-mapped UVs at 1 m, darker inside)
@@ -63,7 +64,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   const [man, bin, ph, phb] = await Promise.all([fetch(base + 'kit.json').then(r => r.json()), fetch(base + 'kit.bin').then(r => r.arrayBuffer()),
     fetch(base + 'ph.json').then(r => r.json()), fetch(base + 'ph.bin').then(r => r.arrayBuffer())]);
   const tl = new THREE.TextureLoader(), texCache = {};
-  const tex = async t => { if (!t) return null; if (!texCache[t.file]) texCache[t.file] = tl.loadAsync(base + t.file).then(x => { x.colorSpace = t.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.anisotropy = 8; x.wrapS = x.wrapT = THREE.RepeatWrapping; return x; }); return texCache[t.file]; };
+  const tex = async t => { if (!t) return null; if (!texCache[t.file]) texCache[t.file] = tl.loadAsync(base + t.file).then(x => { x.colorSpace = t.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.anisotropy = GFXOPT.aniso; x.wrapS = x.wrapT = THREE.RepeatWrapping; return x; }); return texCache[t.file]; };
   const matOf = async m => {
     if (leafHook && m.metalMap && m.mean && m.mean < 0.15) {   // painted steel: the complex's own worn finish (box-mapped, 1 m) in CQC's colour
       const M = new THREE.MeshStandardMaterial({ color: m.color, roughness: 0.55, metalness: 0.2, vertexColors: !!m.vc }); leafHook(M, 5); return M;
@@ -105,7 +106,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   const KQ = new URLSearchParams(location.search).get('ktx2');
   let kl = null;
   if (renderer && KQ !== 'off') try { kl = new KTX2Loader().setTranscoderPath(new URL('../cqc/vendor/three/examples/jsm/libs/basis/', location.href).href).detectSupport(renderer); } catch (e) { console.warn('ktx2', e); }
-  const finishTex = (x, srgb) => { x.flipY = false; x.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.anisotropy = 8; x.wrapS = x.wrapT = THREE.RepeatWrapping; x.needsUpdate = true; return x; };
+  const finishTex = (x, srgb) => { x.flipY = false; x.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.anisotropy = GFXOPT.aniso; x.wrapS = x.wrapT = THREE.RepeatWrapping; x.needsUpdate = true; return x; };
   const loadTex = (f, srgb) => kl ? kl.loadAsync(base + f.replace(/\.(jpg|png)$/, '.ktx2')).then(x => finishTex(x, srgb), () => tl.loadAsync(base + f).then(x => finishTex(x, srgb)))
     : tl.loadAsync(base + f).then(x => finishTex(x, srgb));
   const texGet = (f, srgb) => { let e = store.get(f); if (!e) { e = { n: 0, t: null }; e.p = loadTex(f, srgb).then(x => { e.t = x; return x; }); store.set(f, e); } e.n++; return e.p; };
@@ -236,7 +237,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
       for (let i = 0; i < G.list.length; i++) {
         const q = G.list[i];
         if (q.a !== q.tgt) { const s = Math.sign(q.tgt - q.a) * dt * 1.6; q.a = Math.abs(q.tgt - q.a) <= Math.abs(s) ? q.tgt : q.a + s; ch = true; }
-        if (full) { const d = q.pos.distanceTo(cam), on = !!(cellMesh[q.g] && cellMesh[q.g].visible) && d < G.cull && q.r > d * 0.004, far = d > LOD_D && q.a === 0 && q.tgt === 0; if (on !== q.on || far !== q.far) { q.on = on; q.far = far; ch = true; } }
+        if (full) { const d = q.pos.distanceTo(cam), on = !!(cellMesh[q.g] && cellMesh[q.g].visible) && d < G.cull && q.r > d * 0.004, far = d > LOD_D0 * OPT.lod && q.a === 0 && q.tgt === 0; if (on !== q.on || far !== q.far) { q.on = on; q.far = far; ch = true; } }
         if (q.on) { const v = vis ? vis(q.g, q.sph) : !camera || FR.intersectsSphere(q.sph); if (v !== q.vis) { q.vis = v; ch = true; } }
       }
       if (full && G.mats.length) {                        // texture level for this kind
@@ -273,5 +274,5 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
     return { parts, size: P.size }; };
   const texDebug = k => { const G = groups.find(G => G.kind === k); return G && { lvl: G.lvl, want: G.wantLvl, T, tSeen: G.tSeen, tNear: G.tNear, inArea: G.list.filter(q => inArea(q.g)).map(q => q.g).slice(0, 5) }; };
   const texStats = () => ({ files: store.size, levels: Object.fromEntries(groups.filter(G => G.mats.length).map(G => [G.kind, G.lvl])) });
-  return { tick, use, proto, texStats, texDebug, count: Object.fromEntries(Object.entries(inst).map(([k, v]) => [k, v.length])) };
+  return { tick, use, proto, texStats, texDebug, setLod: k => { OPT.lod = k; }, count: Object.fromEntries(Object.entries(inst).map(([k, v]) => [k, v.length])) };
 }

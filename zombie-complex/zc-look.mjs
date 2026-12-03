@@ -19,7 +19,7 @@ const PORO = [0.45, 0.55, 0.9, 0.12, 0.0, 0.04, 0.1, 1.0, 0, 0, 0, 0, 0.05];
 function arrayTex(data, srgb) {
   const t = new THREE.DataArrayTexture(data, S, S, NL);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true; t.anisotropy = 8; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true;
+  t.generateMipmaps = true; t.anisotropy = GFXOPT.aniso; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true;
   return t;
 }
 async function stripData(url) {
@@ -67,7 +67,7 @@ export function signAtlas(signs) {
 export const LOOK = {
   uTexA: { value: null }, uTexN: { value: null }, uTexO: { value: null }, uScale: { value: SCALE }, uMetal: { value: METAL }, uPoro: { value: PORO },
   uLevel0: { value: 0 }, uFtf: { value: 3.75 }, uDampTop: { value: -1e4 },
-  uBlack: { value: 0 }, uFlick: { value: 1 }, uLMK: { value: 1 }, uEmax: { value: 6 }, uTime: { value: 0 },
+  uBlack: { value: 0 }, uFlick: { value: 1 }, uDetail: { value: 1 }, uLMK: { value: 1 }, uEmax: { value: 6 }, uTime: { value: 0 },
   uTorchPos: { value: new THREE.Vector3() }, uTorchDir: { value: new THREE.Vector3(0, 0, -1) }, uTorchCos: { value: Math.cos(0.5) }, uTorchOn: { value: 1 },
   uGrT: { value: new THREE.Vector3(1, 1, 1) }, uGrS: { value: 1 }, uGrC: { value: 1 },   // colour grade of the area you are in (index.html eases it)
   uWaterY: { value: -1e4 }, uRip: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -100, 0)) },
@@ -85,8 +85,12 @@ const EMG = 'vec3(1.0, 0.86, 0.62)';                    // battery lamps: warmer
 // the only real-time light, lamps glow (off in a blackout), emergency lamps glow in a blackout. Caustics on flooded floors
 // inside the torch cone.
 const LDIR0 = (() => { const t = new THREE.DataTexture(new Uint8Array([128, 128, 128, 128]), 1, 1); t.needsUpdate = true; return t; })();   // no direction: straight on
+// ZC_LITE (Quest / mobile, GRAPHICS_PLAN.md phase 3): the same look with fewer shader instructions: one bilinear
+// lightmap tap instead of the 4-tap cubic, single-octave noise instead of 3, no close-up detail normals.
+export const GFXOPT = { lite: false, aniso: 8 };   // aniso: 4 on Quest / mobile (8x on the triplanar arrays measured ~35 % of the frame in SwiftShader)
 export function levelMaterial(lm, sign, ldir = null) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
+  if (GFXOPT.lite) m.defines = { ZC_LITE: '' };
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, LOOK, PROBE, MIRROR, { uLM: { value: lm }, uSign: { value: sign }, uLD: { value: ldir || LDIR0 } });
     sh.vertexShader = sh.vertexShader
@@ -100,7 +104,7 @@ vLP = aLP; vE = aE; vLay = int(aLay + 0.5); vLM = aLM; vLMR = aLMR; vVL = aVL; v
       .replace('#include <common>', `#include <common>
 ${GRADE_U}
 uniform highp sampler2DArray uTexA, uTexN, uTexO; uniform sampler2D uLM, uSign, uLD, uRefl; uniform mat4 uReflVP; uniform float uReflOn, uReflY; uniform float uScale[13]; uniform float uMetal[13]; uniform float uPoro[13];
-uniform float uBlack, uFlick, uLMK, uEmax, uTime, uTorchCos, uTorchOn, uWaterY, uLevel0, uFtf, uDampTop; uniform vec3 uTorchPos, uTorchDir;
+uniform float uBlack, uFlick, uLMK, uEmax, uTime, uTorchCos, uTorchOn, uWaterY, uLevel0, uFtf, uDampTop, uDetail; uniform vec3 uTorchPos, uTorchDir;
 flat varying int vLay; varying vec2 vLM; flat varying vec4 vLMR; varying vec3 vVL; varying vec3 vWPos; varying vec3 vWNrm; varying vec2 vSU;
 varying vec2 vLP; flat varying vec4 vE;
 float zcCaustic(vec2 p, float t) {
@@ -111,10 +115,17 @@ float zcCaustic(vec2 p, float t) {
 float zcH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float zcN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(zcH(i), zcH(i + vec2(1, 0)), f.x), mix(zcH(i + vec2(0, 1)), zcH(i + vec2(1, 1)), f.x), f.y); }
+#ifdef ZC_LITE
+float zcF(vec2 p) { return zcN(p); }
+#else
 float zcF(vec2 p) { return zcN(p) * 0.55 + zcN(p * 2.07 + 17.3) * 0.3 + zcN(p * 4.31 + 5.1) * 0.15; }
+#endif
 // lightmap: cubic B-spline from 4 bilinear taps, each kept inside this quad's rect + its 1-texel border (no texel steps)
 vec4 zcCubic(float v) { vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v; vec4 s = n * n * n; float x = s.x, y = s.y - 4.0 * s.x, z = s.z - 4.0 * s.y + 6.0 * s.x; return vec4(x, y, z, 6.0 - x - y - z) / 6.0; }
 vec4 zcLM(vec2 uv, vec4 r) {
+#ifdef ZC_LITE
+  vec2 hs = 0.5 / vec2(textureSize(uLM, 0)); return texture2D(uLM, clamp(uv, r.xy - hs, r.zw + hs));
+#endif
   vec2 sz = vec2(textureSize(uLM, 0)), st = uv * sz - 0.5, f = fract(st); st -= f;
   vec4 xc = zcCubic(f.x), yc = zcCubic(f.y), c = st.xxyy + vec2(-0.5, 1.5).xyxy, s = vec4(xc.xz + xc.yw, yc.xz + yc.yw);
   vec4 o = c + vec4(xc.yw, yc.yw) / s;
@@ -208,7 +219,10 @@ roughnessFactor = mix(min(1.0, zorm.g + zgrime * 0.25), mix(0.32, 0.05, zpud), z
 metalnessFactor = mix(uMetal[vLay], 0.75, zchip);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 { // detail within reach: the same scan at 7x its scale, faded in under ~2 m (pores, grit, brush marks where you look closely)
-  float zdd = length(vWPos - cameraPosition), zdk = 1.0 - smoothstep(0.8, 2.2, zdd);
+  float zdd = length(vWPos - cameraPosition), zdk = (1.0 - smoothstep(0.8, 2.2, zdd)) * uDetail;   // uDetail: graphics manager (zc-gfx.mjs)
+#ifdef ZC_LITE
+  zdk = 0.0;
+#endif
   if (zdk > 0.01 && vLay != 10 && vLay != 11) {
     vec2 duv = (zbw.y > 0.5 ? zuy : (zbw.x > zbw.z ? zux : zuz)) * 7.0;
     vec3 dn = texture(uTexN, vec3(duv, zbw.y > 0.5 ? zLy : zL)).xyz * 2.0 - 1.0;
@@ -267,7 +281,7 @@ if (vWPos.y < uWaterY - 0.03 && uTorchOn > 0.5 && vWNrm.y > 0.7) {
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 reflectedLight.directDiffuse *= mix(1.0, zao, 0.6) * mix(1.0, zorm.r, 0.6); reflectedLight.directSpecular *= zao;`);
   };
-  m.customProgramCacheKey = () => 'zc-level-8';
+  m.customProgramCacheKey = () => 'zc-level-8' + (GFXOPT.lite ? 'L' : '');
   return m;
 }
 
