@@ -41,6 +41,7 @@ import { FLOORS, CORE, doorsOf } from './levels.mjs';
 import { GFXOPT, finishTextures, signAtlas, LOOK, levelMaterial, waterMaterial, leafHook, propHook } from './zc-look.mjs';
 import { packLevel, lmUV, lmRect, vertexLitList } from './zc-light.mjs';
 import { initProps } from './zc-props.mjs';
+import { initNPC } from './zc-npc.mjs';
 import { createProbe } from './zc-probe.mjs';
 import { createFX } from './zc-fx.mjs';
 import { createAudio } from './zc-audio.mjs';
@@ -248,6 +249,7 @@ for (const d of DOORS) if (portals[d.portal]) portals[d.portal].door = d;
 const cellMesh = new Array(N).fill(null), cellWater = new Array(N).fill(null), cellAcc = [], cellName = [];
 let KIT = null; const KITC = new THREE.Vector3();
 try { KIT = await initProps({ scene, levels, cellMesh, propHook, leafHook, renderer, shadows: !HEADSET_UA, inArea: g => STREAM.now.has(g) || !!(cellMesh[g] && cellMesh[g].visible) }); } catch (e) { console.warn('kit props', e); }
+let NPC = null; if (KIT && !/[?&]npc=off/.test(location.search)) try { NPC = await initNPC({ scene, levels, KIT, cellMesh }); window.__zcNPC = NPC; } catch (e) { console.warn('npc', e); }   // animated characters (zc-npc.mjs; ?npc=off)
 // Door models (models/ph), one leaf per instance scaled to its opening, lit by the leaf's bake, near / far by distance,
 // drawn while one of the door's cells is drawn. Stair doors: the steel corridor door ('jaildoor'). Room doors: the user's
 // office doors (Sketchfab, CC-BY), 'odoorB' (storage plate) on stores / plant / armoury / food rooms, 'odoorA' (name plate
@@ -775,7 +777,7 @@ function frame() {
   rig.updateMatrixWorld(true);
   const cam = xr ? renderer.xr.getCamera() : camera;
   if (!freeze) visN = cull(cam, P.cell >= 0 ? P.cell : STREAM.cur);
-  roomTags(); wristTick(xr); camera.getWorldPosition(KITC); jailTick(dt, KITC); if (KIT) KIT.tick(dt, KITC, cam, sphVis);
+  roomTags(); wristTick(xr); camera.getWorldPosition(KITC); jailTick(dt, KITC); if (KIT) KIT.tick(dt, KITC, cam, sphVis); if (NPC) NPC.tick(dt, KITC);
   torch.getWorldPosition(_tp); torch.target.getWorldPosition(_td); LOOK.uTorchPos.value.copy(_tp); LOOK.uTorchDir.value.copy(_td.sub(_tp).normalize()); LOOK.uTorchOn.value = torchOn ? 1 : 0;
   probeTick(); gradeTick(dt); fxTick(dt, xr); audioTick(dt, wading); mirrorTick(xr); superTick(dt, xr);
   renderer.info.reset();

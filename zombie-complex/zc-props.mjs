@@ -162,7 +162,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   // instances per kind, in level order
   const inst = {};
   for (const lv of levels) (lv.props || []).forEach((pr, i) => {
-    if (pr.k === 'ext') return;
+    if (pr.k === 'ext' || pr.npc) return;   // animated characters are drawn by zc-npc.mjs
     const L = lv.baked && lv.propLight && lv.propLight[i] ? lv.propLight[i] : [0.6, 0.15];
     const m = new THREE.Matrix4().makeRotationY(Math.atan2(pr.n[0], pr.n[1]) + (pr.rot || 0)).setPosition(pr.p[0], pr.p[1], pr.p[2]);
     const q = { pr, g: lv.base + pr.ci, L, m, a: 0, tgt: 0, on: false, far: false, pos: new THREE.Vector3(pr.p[0], pr.p[1], pr.p[2]) };
