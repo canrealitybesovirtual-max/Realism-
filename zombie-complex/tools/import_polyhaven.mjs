@@ -135,7 +135,8 @@ for (const [key, id, yawD, wall, scl = 1, rxD = 0, budgetMax = 0] of LIST) {
       execFileSync('python3', ['-I', '-c', `import sys;from PIL import Image;im=Image.open(sys.argv[1]);im=im.convert('RGBA' if sys.argv[4]=='1' else 'RGB').resize((int(sys.argv[3]),int(sys.argv[3])),Image.LANCZOS);im.save(sys.argv[2],**({} if sys.argv[4]=='1' else {'quality':88}))`, join(dir, uri), join(TEX, name), String(pres), alpha ? '1' : '0']);
       return 'ph/' + name; };
     const mat = { name: m.name, glass, cut,
-      color: (c3 => c3.every(v => v === 0) ? [0.11, 0.09, 0.075] : c3)((pb.baseColorFactor || [1, 1, 1, 1]).slice(0, 3)),   // black factor (vertex-coloured hair here): dark brown opacity: (pb.baseColorFactor || [1, 1, 1, 1])[3], rough: pb.roughnessFactor ?? 1, metal: pb.metallicFactor ?? 1,
+      // a black base-colour factor (vertex-coloured hair here) becomes dark brown
+      color: (c3 => c3.every(v => v === 0) ? [0.11, 0.09, 0.075] : c3)((pb.baseColorFactor || [1, 1, 1, 1]).slice(0, 3)), opacity: (pb.baseColorFactor || [1, 1, 1, 1])[3], rough: pb.roughnessFactor ?? 1, metal: pb.metallicFactor ?? 1,
       map: glass ? null : tex(pb.baseColorTexture?.index, 'd', cut), normalMap: glass ? null : tex(m.normalTexture?.index, 'n'),
       arm: glass ? null : tex(pb.metallicRoughnessTexture?.index, 'a'), emissive: glass ? null : tex(m.emissiveTexture?.index, 'e') };
     parts.push({ nv: c, pos: put(cP), nrm: put(cN), uv: put(cU), i16: c < 65536, near: { o: put(nI), n: nI.length }, far: { o: put(fI), n: fI.length }, mat });
