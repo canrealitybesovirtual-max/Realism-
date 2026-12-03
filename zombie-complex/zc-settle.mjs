@@ -10,7 +10,7 @@
 // settleProps(props, { foot, tops, floorAt, colliders }) -> { snapped, shifted, dropped, list } and filters props in place
 // (par indices remapped). foot[k] = [x size, z size, height] in the model's frame; tops[k] = top surface heights.
 const IN = 0.02;   // legs / frame: items inside a holder keep this far from its outline
-export function settleProps(props, { foot, tops, floorAt, colliders = null, skip = new Set(['fluo', 'manhole']) }) {
+export function settleProps(props, { foot, tops, floorAt, colliders = null, skip = new Set(['fluo', 'manhole', 'bunkerdoor']) }) {
   const N = props.length, box = new Array(N), keep = new Array(N).fill(true), why = [];
   let snapped = 0, shifted = 0;
   const rectOf = (q, f) => {   // world AABB of the rotated footprint
@@ -22,7 +22,7 @@ export function settleProps(props, { foot, tops, floorAt, colliders = null, skip
   const live = i => keep[i];
   for (let i = 0; i < N; i++) {
     const q = props[i], f = foot[q.k];
-    if (!f || q.wall || q.nocol || skip.has(q.k)) continue;
+    if (!f || q.wall || skip.has(q.k)) continue;
     if (q.par !== undefined && q.par !== null && !keep[q.par]) { keep[i] = false; why.push(['parent left out', q.k]); continue; }
     let r = rectOf(q, f);
     const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
@@ -89,7 +89,7 @@ export function settleProps(props, { foot, tops, floorAt, colliders = null, skip
     const r = rectOf({ p: [q.p[0] + nx * d, q.p[1], q.p[2] + nz * d], n: q.n, rot: q.rot }, f), y0 = q.p[1], y1 = y0 + f[2];
     for (let j = 0; j < N; j++) {
       const b = box[j]; if (!b || !keep[j] || props[j].ci !== q.ci) continue;
-      if (Math.min(r.x1, b.x1) - Math.max(r.x0, b.x0) > 0.01 && Math.min(r.z1, b.z1) - Math.max(r.z0, b.z0) > 0.01 && Math.min(y1, b.y1) - Math.max(y0, b.y0) > 0.01) { keep[i] = false; why.push(['wall item overlaps ' + props[j].k, q.k]); break; }
+      if (Math.min(r.x1, b.x1) - Math.max(r.x0, b.x0) > 0.01 && Math.min(r.z1, b.z1) - Math.max(r.z0, b.z0) > 0.01 && Math.min(y1, b.y1) - Math.max(y0, b.y0) > 0.01) { if (props[j].nocol && !(tops[props[j].k] || []).length) { keep[j] = false; why.push(['overlaps the fixture ' + q.k, props[j].k]); continue; } keep[i] = false; why.push(['wall item overlaps ' + props[j].k, q.k]); break; }   // a loose thing in the way of a fixture goes, not the fixture
     }
   }
   // drop what was left out (and its colliders), remap holder indices
