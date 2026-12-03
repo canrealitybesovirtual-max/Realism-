@@ -58,8 +58,8 @@ export function settleProps(props, { foot, tops, floorAt, colliders = null, skip
         if (Math.min(y1, b.y1) - Math.max(y0, b.y0) <= 0.01) continue;
         const t = tops[props[j].k] || [], base = props[j].p[1];
         if (t.length) {
-          const levels = [base, ...t.map(v => base + v)], li = levels.findIndex(v => Math.abs(v - y0) < 0.012);
-          if (li === levels.length - 1) continue;                    // on its top
+          const levels = [base, ...t.map(v => base + v)], li = levels.reduce((m, v, k) => v <= y0 + 0.012 ? k : m, -1);   // the deck it stands on (or on a pile on that deck)
+          if (li === levels.length - 1 && y0 >= levels[li] - 0.012) continue;   // on its top
           if (li >= 0 && y1 <= levels[li + 1] - 0.02) {
             const ix0 = b.x0 + IN, ix1 = b.x1 - IN, iz0 = b.z0 + IN, iz1 = b.z1 - IN;
             if (r.x0 >= ix0 - 1e-4 && r.x1 <= ix1 + 1e-4 && r.z0 >= iz0 - 1e-4 && r.z1 <= iz1 + 1e-4) continue;

@@ -866,6 +866,7 @@ function buildLevel(L) {
     const SMALL = { stock: ['cardboard', 'cardboard', 'cardboard', 'pcrate', 'pcrate', 'gallon', 'medbox', 'toolbox', 'torch', 'oiltin', 'pjerry', 'thermos', 'rustcan', 'bcrate', 'mjerry'], food: ['cardboard', 'cardboard', 'pcrate', 'gallon', 'gallon', 'thermos', 'rustcan', 'rustcan', 'bcrate', 'pot', 'jug'],
       safe: ['gallon', 'gallon', 'medbox', 'medbox', 'cardboard', 'cardboard', 'torch', 'thermos', 'cigs', 'kettle', 'pot', 'mthermos', 'searchlight', 'binoculars', 'medtape'], arm: ['cardboard', 'cardboard', 'medbox', 'pcrate', 'pcrate3', 'searchlight'], records: ['cardboard', 'cardboard', 'cardboard', 'pcrate', 'medbox', 'binder', 'binder', 'pcrate3'],
       work: ['toolbox', 'toolbox', 'meter', 'pcrate', 'gallon', 'cardboard', 'torch', 'wrench', 'oiltin', 'cleantin', 'pjerry', 'oilcan', 'lube', 'rustcan', 'screwdrivers', 'tape', 'awrench', 'circuit', 'drainc'], plant: ['gallon', 'gallon', 'toolbox', 'pcrate', 'pcrate', 'cardboard', 'jerry', 'torch', 'wrench', 'oiltin', 'cleantin', 'pjerry', 'bleach', 'oilcan', 'lube', 'rustcan', 'mjerry', 'drainc'] };
+    const PAPER = new Set(['binder', 'clipboard', 'notepads']);
     const TINY = new Set(['torch', 'wrench', 'meter', 'gallon', 'cigs', 'oiltin', 'cleantin', 'thermos', 'oilcan', 'lube', 'rustcan', 'screwdrivers', 'tape', 'awrench', 'drainc', 'medtape', 'binoculars', 'mthermos']);
     // fill a shelf (top at y, from u0 to u1 along the wall, depth d in front of the wall line c) with small items
     let stockPar;                                       // the shelf unit things are stocked on (props index): they are only drawn once it is
@@ -889,7 +890,10 @@ function buildLevel(L) {
         for (let cc = 0; cc < cols && cu + w / 2 <= u1 - 0.02; cc++, cu += pitch) {
           const off = small ? d - dd / 2 - 0.02 - rnd() * 0.02 : dd / 2 + 0.02 + rnd() * Math.max(0, d - dd - 0.04);
           const row = small ? Math.floor((off - dd / 2 - 0.01) / step) : 0;
-          for (let r2 = 0; r2 <= row; r2++) { if (r2 && rnd() > 0.9) break; const o2 = off - r2 * step, x = alongX ? cu : c + n[0] * o2, z = alongX ? c + n[1] * o2 : cu; props.push({ k, p: [x, y, z], n: nj, ci, ly: y + 0.25, par: stockPar }); }
+          // flat things (notebooks, binders, clipboards) are kept in piles, a few to a dozen high
+          const pile = f[2] < 0.05 ? Math.min(Math.floor((clear - 0.03) / f[2]), PAPER.has(k) ? 3 + Math.floor(rnd() * 9) : 1 + Math.floor(rnd() * 2)) : 1;   // paper piles high; flat tins two at most
+          for (let r2 = 0; r2 <= row; r2++) { if (r2 && rnd() > 0.9) break; const o2 = off - r2 * step, x = alongX ? cu : c + n[0] * o2, z = alongX ? c + n[1] * o2 : cu;
+            for (let h2 = 0; h2 < pile; h2++) { const jj = (rnd() - 0.5) * 0.08, nh = h2 ? [nj[0] * Math.cos(jj) + nj[1] * Math.sin(jj), -nj[0] * Math.sin(jj) + nj[1] * Math.cos(jj)] : nj; props.push({ k, p: [x, y + h2 * (f[2] + 0.001), z], n: nh, ci, ly: y + 0.25, par: stockPar }); } }
           made++;
         }
         const x = props[props.length - 1].p[0], z = props[props.length - 1].p[2];
