@@ -19,8 +19,7 @@ await MS.ready;
 // optional scale, optional tilt about x (deg, e.g. to lay a tool flat)
 export const LIST = [
   ['rack', 'worn_metal_rack', 0], ['cardboard', 'cardboard_box_01', 0], ['pcrate', 'plastic_crate_02', 0],
-  ['mcrate', 'old_military_crate', 0], ['wcrate', 'wooden_military_crate', 0], ['ammo', 'ammo_box', 0],
-  ['jerry', 'metal_jerrycan_green', 0], ['drum', 'barrel_03', 0], ['drumR', 'Barrel_01', 0], ['drumP', 'Barrel_02', 0],
+  ['mcrate', 'old_military_crate', 0], ['wcrate', 'wooden_military_crate', 0], ['jerry', 'metal_jerrycan_green', 0], ['drum', 'barrel_03', 0], ['drumR', 'Barrel_01', 0], ['drumP', 'Barrel_02', 0],
   ['chest', 'metal_tool_chest', 0], ['toolcart', 'tool_cart', 0], ['vice', 'bench_vice_01', 0], ['toolbox', 'metal_toolbox', 0],
   ['stool', 'metal_stool_02', 0], ['welder', 'portable_welding_cart', 0], ['desk', 'metal_office_desk', 0],
   ['chair', 'SchoolChair_01', 0], ['filing', 'vintage_wooden_drawer_01', 0], ['radio', 'vintage_radio_transceiver', 0],
@@ -42,7 +41,7 @@ export const LIST = [
   ['crt', 'television_02', 0], ['clipboard', 'clipboard', 0, false, 1, 0, 300], ['binder', 'binder_notebook', 0, false, 1, 0, 400],
   ['stapler', 'vintage_stapler', 0, false, 1, 0, 300], ['notepads', 'office_notepads', 0, false, 1, 0, 200], ['instrument', 'vintage_spacecraft_instrument', 0],
   ['microscope', 'industrial_microscope', 0, false, 1, 0, 1200], ['chemset', 'chemistry_set', 0, false, 1, 0, 1500], ['crutches', 'vintage_crutches_01', 0, false, 1, 0, 1200],
-  ['rifle', 'bolt_action_rifle_7_62', 0, false, 1, 90, 1500], ['stickgren', 'stick_grenade', 0, false, 1, 0, 300], ['cigs', 'cigarette_pack', 0, false, 1, 0, 150],
+  ['cigs', 'cigarette_pack', 0, false, 1, 0, 150],
   ['thermos', 'plastic_thermos', 0, false, 1, 0, 400], ['mousetrap', 'mousetrap', 0, false, 1, 0, 200], ['cctv', 'security_camera_01', 0, true, 1, 0, 1200],
   // characters (static, for a look in the headset before rigging): Sketchfab, CC-BY-4.0; human_female: Sketchfab Standard licence
   ['zf1', 'zombie_female1', 0, false, 0.01, 0, 9000], ['zwoman', 'zombie_woman', 0, false, 0.01, 0, 9000],

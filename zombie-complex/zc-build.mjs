@@ -837,10 +837,10 @@ function buildLevel(L) {
       cuboid(x - hw, fy, z - hd, x + hw, fy + f[2] + (ex.top || 0), z + hd, [ci], METAL.has(k) ? 'metal' : 'wood');
     };
     // things that fit on a shelf / top of a given clear height and depth
-    const SMALL = { stock: ['cardboard', 'cardboard', 'cardboard', 'pcrate', 'pcrate', 'gallon', 'medbox', 'toolbox', 'ammo', 'torch', 'oiltin', 'pjerry', 'thermos'], food: ['cardboard', 'cardboard', 'pcrate', 'gallon', 'gallon', 'thermos'],
-      safe: ['gallon', 'gallon', 'medbox', 'medbox', 'cardboard', 'cardboard', 'torch', 'thermos', 'cigs'], arm: ['ammo', 'ammo', 'cardboard', 'medbox', 'rifle', 'rifle', 'stickgren'], records: ['cardboard', 'cardboard', 'cardboard', 'pcrate', 'medbox', 'binder'],
+    const SMALL = { stock: ['cardboard', 'cardboard', 'cardboard', 'pcrate', 'pcrate', 'gallon', 'medbox', 'toolbox', 'torch', 'oiltin', 'pjerry', 'thermos'], food: ['cardboard', 'cardboard', 'pcrate', 'gallon', 'gallon', 'thermos'],
+      safe: ['gallon', 'gallon', 'medbox', 'medbox', 'cardboard', 'cardboard', 'torch', 'thermos', 'cigs'], arm: ['cardboard', 'cardboard', 'medbox', 'pcrate'], records: ['cardboard', 'cardboard', 'cardboard', 'pcrate', 'medbox', 'binder'],
       work: ['toolbox', 'toolbox', 'meter', 'pcrate', 'gallon', 'cardboard', 'torch', 'wrench', 'oiltin', 'cleantin', 'pjerry'], plant: ['gallon', 'gallon', 'toolbox', 'pcrate', 'pcrate', 'cardboard', 'jerry', 'torch', 'wrench', 'oiltin', 'cleantin', 'pjerry', 'bleach'] };
-    const TINY = new Set(['torch', 'wrench', 'meter', 'gallon', 'cigs', 'oiltin', 'cleantin', 'thermos', 'stickgren']);
+    const TINY = new Set(['torch', 'wrench', 'meter', 'gallon', 'cigs', 'oiltin', 'cleantin', 'thermos']);
     // fill a shelf (top at y, from u0 to u1 along the wall, depth d in front of the wall line c) with small items
     const stock = (list, ci, n, alongX, c, u0, u1, y, d, clear, fill) => {
       let u = u0 + 0.02;
@@ -867,7 +867,7 @@ function buildLevel(L) {
       safestore: { rack: 5, boxes: 2, pcrates: 1 },
       bunk: { bed: 6 },
       records: { filing: 4, rack: 2, boxes: 1 },
-      weapons: { wcrate: 2, mcrate: 1, ammo: 2, rack: 1 },
+      weapons: { wcrate: 2, mcrate: 1, rack: 1 },
       workshop: { bench: 9, chest: 2, toolcart: 2, welder: 1, rack: 1, drillpress: 1.5, compressor: 0.8, ladder: 0.3 },
       office: { desk: 9, filing: 3, rack: 1 },
       radiac: { radio: 9, filing: 2, rack: 2, chest: 1 },
@@ -1022,8 +1022,7 @@ function buildLevel(L) {
             }
           } else if (g === 'crateS') used = one(rnd() < 0.5 ? 'crateC' : 'crateD', 0.28, { open: 1 });
           else if (g === 'jerry') { for (let s = 0; s < 2 + Math.floor(rnd() * 3); s++) { const w = one('jerry', 0.1, { rot: (rnd() - 0.5) * 0.3 }); if (!w) break; used += w - 0.03; u += w - 0.03; } u -= used; }
-          else if (g === 'ammo') { const w = one('wcrate'); if (w) { const last = props[props.length - 1]; for (let s = 0; s < 3; s++) props.push({ k: 'ammo', p: [last.p[0] + (alongX ? (s - 1) * 0.16 : 0), fy + 0.44, last.p[2] + (alongX ? 0 : (s - 1) * 0.16)], n, ci, ly: fy + 0.8 }); used = w; } }
-          else if (g === 'bed') {                           // bed, head against the wall; a locker-side stool sometimes
+                    else if (g === 'bed') {                           // bed, head against the wall; a locker-side stool sometimes
             used = one('bed'); if (used && rnd() < 0.4) { const last = props[props.length - 1]; props.push({ k: rnd() < 0.5 ? 'medbox' : 'torch', p: [last.p[0], fy + 0.45, last.p[2]], n, ci, ly: fy + 0.9, nocol: true }); }
           } else if (g === 'desk' || g === 'bench' || g === 'radio') {   // desk / workbench: chair or stool in front, things on the top
             const f = FOOT.desk, cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, f[1] / 2 + 0.01), [cx2, cz2] = at(cu + (rnd() - 0.5) * 0.4, f[1] + 0.42);
