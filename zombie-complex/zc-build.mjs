@@ -1027,7 +1027,9 @@ function buildLevel(L) {
               put(g, x, fy, z, n, ci); stockPar = props.length - 1;
               const tops = PH_DIMS[g].tops, fill = SP && SP.P && SP.P.fill ? SP.P.fill : prof === 'store' || prof === 'bigstore' || prof === 'bstore' ? 0.65 : 0.85;
               [0.06, ...tops].forEach((ty, i) => { const clear = i < tops.length ? tops[i] - ty - 0.04 : Math.min(0.5, H - ty - 0.1); if (clear < 0.12) return;
-                stock(goods, ci, n, alongX, c, cu - f[0] / 2 + 0.03, cu + f[0] / 2 - 0.03, fy + ty, f[1] - 0.06, clear, fill); });
+                // on the floor under the lowest deck only bulk goods (cartons, crates, gallons): small things are not kept on the floor
+                let gl = i === 0 ? goods.filter(k => FOOT[k] && FOOT[k][2] >= 0.15) : goods; if (!gl.length) gl = ['cardboard', 'pcrate', 'bcrate'];
+                stock(gl, ci, n, alongX, c, cu - f[0] / 2 + 0.03, cu + f[0] / 2 - 0.03, fy + ty, f[1] - 0.06, clear, fill); });
               used = f[0] + 0.04 + (rnd() < 0.6 ? 0 : 0.3 + rnd());
             }
           } else if (g === 'boxes') {                       // a stack of cardboard boxes, sometimes two side by side
