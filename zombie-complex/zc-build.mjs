@@ -1176,7 +1176,7 @@ function buildLevel(L) {
           props.push({ k, p: [x, fy + y, z], n, ci, wall: true, ly: fy + y + 0.2 }); return; } } };
       if (prof === 'office' || prof === 'radiac' || prof === 'saferoom' || prof === 'workshop') wallItem('clock', Math.min(2.1, H - 0.45));
       if (/plant|mach|workshop|bstore/.test(prof)) wallItem('panel', 1.15, 0.3);
-      if (prof === 'saferoom' || prof === 'weapons') wallItem('gasmask', 0.65, 0.7);
+      if (prof === 'saferoom' || prof === 'weapons') wallItem('gasmask', 1.45, 0.7);
       if (SP && SP.P && SP.P.wall) for (const [k, y] of SP.P.wall) wallItem(k, y, 0.3 + 0.4 * rnd());   // the purpose's wall equipment
       if (prof === 'saferoom' || prof === 'workshop' || prof === 'morgue') for (const w of walls) { const [side, n, a, b, c, alongX] = w; if (dl.some(d => d.s === side)) continue;
         let ok = false; for (let tries = 0; tries < 8 && !ok; tries++) ok = hang('sink', a + 0.5 + (b - a - 1) * rnd(), c, n, alongX, 0.45); if (ok) break; }

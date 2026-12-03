@@ -33,7 +33,7 @@ export const PURPOSES = {
   bigsprinkled: { name: 'Sprinkled general storage', base: 'bigstore', w: null, goods: null, must: ['rack', 'rack', 'rack', 'boxes', 'handtruck'], req: [['rack', 4], ['cardboard', 6], ['handtruck', 1]] },
   // named rooms keep their profiles; their inventories name what a real one needs, incl. kinds the library lacks
   hotbunk: { name: 'Hot-bunk dormitory', req: [['bunk', 3], ['locker', 2]] },
-  saferoom: { name: 'Saferoom', req: [['bed|bunk', 1], ['rack', 1], ['gasmask', 1], ['gallon', 2]] },
+  saferoom: { name: 'Saferoom', base: 'saferoom', fill: 0.8, goods: ['gallon', 'gallon', 'medbox', 'fcan2', 'fcan3', 'torch', 'cardboard', 'mthermos', 'medtape', 'fcan4'], must: ['bed', 'bed', 'rack', 'rack'], req: [['bed|bunk', 2], ['rack', 1], ['gasmask', 1], ['gallon', 2]] },
   safestore: { name: 'Saferoom store', req: [['rack', 2], ['gallon', 2]] },
   workshop: { name: 'Construction engineers workshop', req: [['bench|desk', 1], ['vice', 1], ['chest', 1], ['drillpress', 1], ['panel', 1]] },
   radiac: { name: 'Radiac instrument maintenance', req: [['radio', 1], ['instrument|meter', 2], ['filing', 1], ['clock', 1]] },

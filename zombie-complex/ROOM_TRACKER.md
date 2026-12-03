@@ -23,8 +23,8 @@ Generated table from tools/room_audit.mjs; per-room reports below it.
 | 215 | 167B | Tool crib | 3.5 x 6.9 | 1 | 2 | fluo, chest 2, toolcart 2, rack 2, oilcan 3, hacksaw 2, tape 2, toolbox 6, pipelamp 3, wrench 3, meter 3, desk, vice, cleantin, screwdrivers, awrench, stool, clock, panel, sink, vent | 100 % | - | TESTING |
 | 216 | 166E | Electrical riser closet | 1.3 x 2.1 | 1 | 1 | fluo, panel, jbox | 100 % | - | TESTING |
 | 217 | 106A | Radio and battery spares | 6.8 x 3.2 | 1 | 2 | fluo, rack 2, torch 53, cardboard 5, binoculars 2, circuit 3, searchlight 5, meter 2, desk, radio, clipboard, chair, chest 2, filing, clock, vent | 100 % | - | TESTING |
-| 218 | 105A | Spare furniture store | 6.8 x 4.9 | 1 | 2 | fluo, desk 2, torch 2, chair 2, cabinet, filing 2, bed, medbox, clipboard, cigs, pipelamp, vent | 100 % | - | AUDITED |
-| 219 | Saferoom 116A | Saferoom | 7.8 x 4.6 | 2 | 3 | fluo 2, locker 2, bunk, tees 2, boots, cabinet, rack 2, searchlight 4, torch 22, cardboard 7, gallon, pot, mthermos 8, binoculars 2, medbox 2, cigs 36, clock, gasmask, sink, vent | 75 % | gallon x2 | AUDITED |
+| 218 | 105A | Spare furniture store | 6.8 x 4.9 | 1 | 2 | fluo, desk 2, cardboard 3, cabinet, filing, bed, chair 2, bookshelf, vent | 100 % | - | AUDITED |
+| 219 | Saferoom 116A | Saferoom | 7.8 x 4.6 | 2 | 3 | fluo 2, locker 2, bed 2, rack 2, torch 15, fcan2 32, fcan3 7, gallon 7, mthermos 4, medbox, cardboard 2, clock, gasmask, sink, vent | 100 % | - | AUDITED |
 | 220 | Saferoom store 126B | Saferoom store | 3.3 x 4.6 | 1 | 1 | fluo, locker 2, cardboard 4, rack 2, pot 4, thermos 21, torch 46, binoculars 3, gallon 3, kettle 2, medtape 14, mthermos 4, vent | 100 % | - | AUDITED |
 | 221 | 136A | Filter cartridge store | 3.2 x 4.6 | 1 | 1 | fluo, wcrate 2, rack, pcrate 2, cardboard 3, vent | 50 % | wcrate|mcrate x3 | AUDITED |
 | 222 | CE workshop 136B | Construction engineers workshop | 3.2 x 4.6 | 1 | 1 | fluo, locker 2, drillpress, toolcart, chest, stool3, clock, panel, sink, vent | 60 % | bench|desk, vice | AUDITED |
