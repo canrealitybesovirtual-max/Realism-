@@ -63,7 +63,7 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 const HEADSET_UA = /OculusBrowser|Quest|Pico/i.test(navigator.userAgent);   // standalone headset: no torch shadows, no planar reflection, no supersampling (PC only)
 GFXOPT.lite = QS.get('lite') === 'on' || (QS.get('lite') !== 'off' && (HEADSET_UA || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)));   // cheaper level shader (zc-look ZC_LITE)
-GFXOPT.aniso = GFXOPT.lite ? 4 : 8;
+GFXOPT.aniso = GFXOPT.lite ? 4 : 8; GFXOPT.hd = !GFXOPT.lite && QS.get('hd') !== 'off';   // PC: 1024 px finishes
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = HEADSET_UA ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.xr.enabled = true;
 renderer.info.autoReset = false;

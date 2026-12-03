@@ -11,13 +11,16 @@ zc-build.mjs). Each layer is stored flipped vertically, so the first row of the 
 green points toward +t.
   alb: albedo / mean, partly desaturated (the vertex colour sets the hue), x0.5, sRGB-encoded (mean 0.5 linear).
   nor: tangent-space normal (GL), xy boosted per finish.
-  orm: R ambient occlusion (cavity), G roughness, B spare (cavity height for water pooling).
+  orm: R ambient occlusion (cavity), G roughness, B height (0.5 = surface; parallax depth, low spots hold water;
+       layer 10: the paint's chip mask instead).
+  FIN_SIZE=1024 FIN_SUFFIX=_hd with the 2k maps (+ {name}_disp.png heights) builds the PC set.
 """
 import sys, os
 import numpy as np
 from PIL import Image
 
-S = 512
+S = int(os.environ.get('FIN_SIZE', '512'))       # FIN_SIZE=1024 FIN_SUFFIX=_hd for the PC set (2k sources)
+SUF = os.environ.get('FIN_SUFFIX', '')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(ROOT)
 SRC = sys.argv[1] if len(sys.argv) > 1 else '.'
@@ -91,6 +94,16 @@ def fbm(p, oct, s):
     return v / n
 
 
+def disp(path):
+    # height (Poly Haven 16-bit PNG), resized, normalised: mean 0.5, 2.5 sigma = full range
+    im = Image.open(path)
+    a = np.asarray(im).astype(np.float64)
+    if a.ndim == 3: a = a[..., 0]
+    a = np.asarray(Image.fromarray(a.astype(np.float32), 'F').resize((S, S), Image.LANCZOS)).astype(np.float64)
+    a = (a - a.mean()) / max(a.std(), 1e-6)
+    return np.clip(0.5 + a / 5.0, 0, 1)
+
+
 def scanset(name, src, desat, contrast, nboost, rough=None, ao_pow=1.0, nor='nor_gl', cap=2.0):
     d = load(os.path.join(src, f'{name}_diff.jpg'), lin=True)
     n = load(os.path.join(src, f'{name}_{nor}.jpg'))
@@ -99,32 +112,42 @@ def scanset(name, src, desat, contrast, nboost, rough=None, ao_pow=1.0, nor='nor
     lum = alb.mean(-1)
     ao = np.clip(arm[..., 0], 0, 1) ** ao_pow
     r = arm[..., 1] if rough is None else rough(arm[..., 1], lum)
-    cav = np.clip(0.5 + (blur(lum, 6) - lum) * 4 + (1 - ao) * 2, 0, 1)   # low, dark spots hold water
-    return alb, normal(n, nboost), np.stack([ao, np.clip(r, 0.03, 1), cav], -1)
+    dp = os.path.join(src, f'{name}_disp.png')
+    if os.path.exists(dp): h = disp(dp)                                  # B = height (parallax depth; low spots hold water)
+    else: h = np.clip(0.5 - ((blur(lum, 6) - lum) * 4 + (1 - ao) * 2) * 0.5, 0, 1)
+    return alb, normal(n, nboost), np.stack([ao, np.clip(r, 0.03, 1), h], -1)
 
 
 def vinyl():
-    # 12 in tiles, 2 x 2 per 0.61 m: tone per tile, chips, worn wax, 1.5 mm bevel joints
+    # 12 in vinyl composition tiles (VCT), 2 x 2 per 0.61 m: each tile its own tone and marble streak direction, dark and
+    # light chips through the body, waxed (glossy) with dull traffic wear, scuffs and heel marks, 1.5 mm bevel joints
     T = S // 2; y, x = np.mgrid[0:S, 0:S]
     tx, ty = x // T, y // T
-    tone = np.array([[0.0, 0.05], [-0.04, 0.02]])[ty, tx]
-    fleck = vnoise(160, 31); chips = (fleck > 0.8) * 0.12 - (fleck < 0.12) * 0.1
-    scuff = fbm(6, 3, 41)
+    tone = np.array([[0.0, 0.07], [-0.06, 0.03]])[ty, tx]
+    u = x / S * 2 * np.pi; v = y / S * 2 * np.pi
+    turn = np.array([[0.0, 1.0], [1.0, 0.0]])[ty, tx]                      # alternate tiles quarter-turned (the laying pattern)
+    w = fbm(8, 4, 61); w2 = fbm(16, 3, 67)
+    along = np.where(turn > 0.5, u, v)
+    streak = np.sin(along * 6 + w * 9 + w2 * 4) * 0.5 + 0.5               # marbled streaks
+    streak = streak ** 3
+    fl = vnoise(S // 3, 31); fl2 = vnoise(S // 5, 37)
+    chips = (fl > 0.86) * 0.22 - (fl2 > 0.88) * 0.25
+    scuff = fbm(6, 3, 41); heel = np.clip((vnoise(40, 71) - 0.93) * 12, 0, 1) * (vnoise(9, 73) > 0.5)
     jd = np.minimum(np.minimum(x % T, T - 1 - x % T), np.minimum(y % T, T - 1 - y % T)).astype(float)
-    joint = np.clip(jd / 2.2, 0, 1)
-    v = (1 + tone + chips + (scuff - 0.5) * 0.12) * (0.45 + 0.55 * joint)
-    alb = np.repeat((v * 0.5)[..., None], 3, -1); alb[..., 2] *= 0.97
-    h = joint * 0.6 + (fleck - 0.5) * 0.04 + (scuff - 0.5) * 0.05
-    rough = np.where(joint < 1, 0.85, 0.33 + (scuff - 0.5) * 0.3)
-    cav = np.clip(1 - joint, 0, 1)
-    return np.clip(alb, 0, 1), height_to_normal(h, 3.0), np.stack([0.55 + 0.45 * joint, rough, cav], -1)
+    joint = np.clip(jd / (2.2 * S / 512), 0, 1)
+    val = (1 + tone + chips + streak * 0.16 - 0.08 + (scuff - 0.5) * 0.14 - heel * 0.35) * (0.4 + 0.6 * joint)
+    alb = np.repeat((val * 0.5)[..., None], 3, -1); alb[..., 2] *= 0.96; alb[..., 0] *= 1.01
+    h = joint * 0.55 + (fl - 0.5) * 0.03 + (scuff - 0.5) * 0.06 + streak * 0.02
+    traffic = fbm(3, 3, 79)                                               # wax worn off in lanes
+    rough = np.where(joint < 1, 0.8, 0.14 + traffic * 0.32 + (scuff - 0.5) * 0.2 + heel * 0.3)
+    return np.clip(alb, 0, 1), height_to_normal(h, 3.0 * S / 512), np.stack([0.5 + 0.5 * joint, np.clip(rough, 0.06, 1), np.clip(0.25 + h * 0.6, 0, 1)], -1)
 
 
 def rubber():
     g = vnoise(220, 51); m = fbm(5, 3, 53)
     v = 1 + (g - 0.5) * 0.12 + (m - 0.5) * 0.1
     alb = np.repeat((v * 0.5)[..., None], 3, -1)
-    return np.clip(alb, 0, 1), height_to_normal(g * 0.4, 2.0), np.stack([np.ones((S, S)) * 0.95, 0.8 + (m - 0.5) * 0.15, 0.5 + (0.5 - g) * 0.3], -1)
+    return np.clip(alb, 0, 1), height_to_normal(g * 0.4, 2.0), np.stack([np.ones((S, S)) * 0.95, 0.8 + (m - 0.5) * 0.15, 0.5 + (g - 0.5) * 0.3], -1)
 
 
 def flat(r):
@@ -158,7 +181,7 @@ def build():
     for i, key in enumerate(['alb', 'nor', 'orm']):
         strip = np.concatenate([L[l][i][::-1] for l in range(11)], 0)    # flip each layer: first row = t 0
         if key == 'alb': strip = l2s(strip)
-        Image.fromarray((np.clip(strip, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, f'finish_{key}.jpg'), quality=92, subsampling=0 if key != 'alb' else 2)
+        Image.fromarray((np.clip(strip, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, f'finish_{key}{SUF}.jpg'), quality=92, subsampling=0 if key != 'alb' else 2)
         print(key, strip.shape, [round(float(L[l][i].mean()), 3) for l in range(11)])
 
 

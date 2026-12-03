@@ -9,8 +9,9 @@ const ZW_V = '#include <worldpos_vertex>\n#if defined( USE_ENVMAP )\nvZW = world
 
 // Finish textures: photo scans (Poly Haven / ambientCG, CC0) prepared by tools/build_finishes.py into three vertical
 // strips (textures/finish_{alb,nor,orm}.jpg, 10 layers of 512 px, layer order = LAY). Loaded into three texture arrays:
-// albedo (sRGB, mean 0.5: the vertex colour sets the hue), GL normal, and ORM (R occlusion, G roughness, B cavity).
-const S = 512, NL = 11;                                // array layer 10 = LAY.wpaint (12)
+// albedo (sRGB, mean 0.5: the vertex colour sets the hue), GL normal, and ORM (R occlusion, G roughness, B height).
+// PC (GFXOPT.hd): the same at 1024 px from 2k scans (finish_*_hd.jpg).
+let S = 512; const NL = 11;                                // array layer 10 = LAY.wpaint (12)
 // metres per texture repeat and metalness per finish (scan sizes from the sources)
 const SCALE = [2.0, 2.71, 3.0, 0.61, 1.2, 1.0, 0.5, 2.3, 1, 1, 1, 1, 1.0], METAL = [0, 0, 0, 0, 0.85, 0.3, 0, 0, 0, 0, 0, 0, 0.1];
 // how much water darkens / soaks into each finish (paint, ceiling, concrete, vinyl, galv, painted steel, rubber, raw)
@@ -32,7 +33,12 @@ async function stripData(url) {
 // Returns { alb, nor, orm } texture arrays; a failed load gives neutral layers (flat grey, flat normal).
 export async function finishTextures(base = 'textures/') {
   try {
-    const [a, n, o] = await Promise.all(['alb', 'nor', 'orm'].map(k => stripData(`${base}finish_${k}.jpg`)));
+    let a, n, o;
+    if (GFXOPT.hd) {                                     // PC: the 1024 px set from 2k scans (else the 512 px one)
+      S = 1024;
+      try { [a, n, o] = await Promise.all(['alb', 'nor', 'orm'].map(k => stripData(`${base}finish_${k}_hd.jpg`))); } catch (e) { S = 512; a = null; }
+    }
+    if (!a) { S = 512; [a, n, o] = await Promise.all(['alb', 'nor', 'orm'].map(k => stripData(`${base}finish_${k}.jpg`))); }
     const st = await new THREE.TextureLoader().loadAsync(`${base}streaks.jpg`).catch(() => null);   // photographed water runs (tools/build_streaks.py)
     if (st) { st.wrapS = st.wrapT = THREE.RepeatWrapping; st.colorSpace = THREE.NoColorSpace; st.anisotropy = 4; LOOK.uStreak.value = st; }
     return { alb: arrayTex(a, true), nor: arrayTex(n, false), orm: arrayTex(o, false), ok: true };
@@ -90,7 +96,7 @@ const EMG = 'vec3(1.0, 0.86, 0.62)';                    // battery lamps: warmer
 const LDIR0 = (() => { const t = new THREE.DataTexture(new Uint8Array([128, 128, 128, 128]), 1, 1); t.needsUpdate = true; return t; })();   // no direction: straight on
 // ZC_LITE (Quest / mobile, GRAPHICS_PLAN.md phase 3): the same look with fewer shader instructions: one bilinear
 // lightmap tap instead of the 4-tap cubic, single-octave noise instead of 3, no close-up detail normals.
-export const GFXOPT = { lite: false, aniso: 8 };   // aniso: 4 on Quest / mobile (8x on the triplanar arrays measured ~35 % of the frame in SwiftShader)
+export const GFXOPT = { lite: false, aniso: 8, hd: false };   // hd: 1024 px finishes (PC)   // aniso: 4 on Quest / mobile (8x on the triplanar arrays measured ~35 % of the frame in SwiftShader)
 export function levelMaterial(lm, sign, ldir = null) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
   if (GFXOPT.lite) m.defines = { ZC_LITE: '' };
@@ -147,6 +153,21 @@ float zL = vLay == 12 ? 10.0 : float(min(vLay, 9)), zLy = vLay == 7 ? 1.0 : zL, 
 vec2 zux = vec2(vWPos.z * zsg3.x, vWPos.y) * zsc, zuy = vec2(vWPos.x * zsg3.y, vWPos.z) * zsc, zuz = vec2(-vWPos.x * zsg3.z, vWPos.y) * zsc;
 vec2 zdxX = dFdx(zux), zdyX = dFdy(zux), zdxY = dFdx(zuy), zdyY = dFdy(zuy), zdxZ = dFdx(zuz), zdyZ = dFdy(zuz);
 vec3 zalb = vec3(0.0), zorm = vec3(0.0), zwn = vec3(0.0);
+#ifndef ZC_LITE
+// parallax (height in ORM.b, 0.5 = the surface): each plane's uv moves along the view by the depth at that texel, two
+// refinement steps; real relief depth per finish (ZPD, metres), faded out past ~9 m and at grazing angles
+const float ZPD[13] = float[13](0.006, 0.009, 0.005, 0.0015, 0.0, 0.0, 0.002, 0.016, 0.0, 0.0, 0.0, 0.0, 0.0);
+vec3 zV = normalize(cameraPosition - vWPos);
+float zpd = ZPD[vLay] * zsc * (1.0 - smoothstep(5.0, 9.0, length(cameraPosition - vWPos)));
+if (zpd > 0.0) {
+  if (zbw.x > 0.004) { vec2 o = -vec2(zV.z * zsg3.x, zV.y) / max(abs(zV.x), 0.35);
+    float h = textureGrad(uTexO, vec3(zux, zL), zdxX, zdyX).b; h = textureGrad(uTexO, vec3(zux + o * (0.5 - h) * zpd, zL), zdxX, zdyX).b; zux += o * (0.5 - h) * zpd; }
+  if (zbw.y > 0.004) { vec2 o = -vec2(zV.x * zsg3.y, zV.z) / max(abs(zV.y), 0.35);
+    float h = textureGrad(uTexO, vec3(zuy, zLy), zdxY, zdyY).b; h = textureGrad(uTexO, vec3(zuy + o * (0.5 - h) * zpd, zLy), zdxY, zdyY).b; zuy += o * (0.5 - h) * zpd; }
+  if (zbw.z > 0.004) { vec2 o = -vec2(-zV.x * zsg3.z, zV.y) / max(abs(zV.z), 0.35);
+    float h = textureGrad(uTexO, vec3(zuz, zL), zdxZ, zdyZ).b; h = textureGrad(uTexO, vec3(zuz + o * (0.5 - h) * zpd, zL), zdxZ, zdyZ).b; zuz += o * (0.5 - h) * zpd; }
+}
+#endif
 if (zbw.x > 0.004) { vec3 tn = textureGrad(uTexN, vec3(zux, zL), zdxX, zdyX).xyz * 2.0 - 1.0; tn.x *= zsg3.x;
   zalb += textureGrad(uTexA, vec3(zux, zL), zdxX, zdyX).rgb * zbw.x; zorm += textureGrad(uTexO, vec3(zux, zL), zdxX, zdyX).rgb * zbw.x;
   tn = vec3(tn.xy + zN.zy, abs(tn.z) * zN.x); zwn += tn.zyx * zbw.x; }
@@ -175,7 +196,7 @@ bool zbase = vWPos.y < uDampTop;
 float zleak = zcF(vWPos.xz * 0.16 + 3.7);                                    // leak patches ~5 m across
 float zwet = zbase ? 0.42 : 0.0, zpud = 0.0, zsalt = 0.0, zstain = 0.0;
 if (zN.y > 0.6) {                                                            // floors: puddles in dips and cracks
-  float t = zbase ? 0.5 : 0.6, v = zleak + (zorm.b - 0.5) * 0.08 + (zcN(vWPos.xz * 1.6) - 0.5) * 0.08;
+  float t = zbase ? 0.5 : 0.6, v = zleak + (0.5 - zorm.b) * 0.12 + (zcN(vWPos.xz * 1.6) - 0.5) * 0.08;
   zpud = smoothstep(t + 0.03, t + 0.06, v); zwet = max(zwet, smoothstep(t - 0.06, t + 0.03, v)); zwet = max(zwet, zpud);
 } else if (zN.y < -0.6) {                                                    // ceilings: damp patches with a stain ring
   float v = zleak * 0.75 + zcF(vWPos.xz * 0.9) * 0.25, t = zbase ? 0.52 : 0.62;
@@ -286,7 +307,7 @@ if (vWPos.y < uWaterY - 0.03 && uTorchOn > 0.5 && vWNrm.y > 0.7) {
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 reflectedLight.directDiffuse *= mix(1.0, zao, 0.6) * mix(1.0, zorm.r, 0.6); reflectedLight.directSpecular *= zao;`);
   };
-  m.customProgramCacheKey = () => 'zc-level-9' + (GFXOPT.lite ? 'L' : '');
+  m.customProgramCacheKey = () => 'zc-level-10' + (GFXOPT.lite ? 'L' : '');
   return m;
 }
 
