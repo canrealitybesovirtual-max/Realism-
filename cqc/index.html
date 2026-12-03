@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.66</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.67</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1728,6 +1728,7 @@
         <span>Map</span>
         <button type="button" data-tmap="loop" aria-pressed="true">CQC Loop</button>
         <button type="button" data-tmap="range" aria-pressed="false">Gun range</button>
+        <button type="button" data-tmap="complex" aria-pressed="false">Zombie Complex</button>
       </div>
       <p id="mapNote" class="mpnote"></p>
       <div class="pick">
@@ -1860,7 +1861,8 @@
   if (role === 'browse') role = 'quick';                            // a browse pick is not kept between visits
   // 3.06 MAPS: the map row (above the modes: Single player starts at once). One entry per map, its modes; the game's MAPS has the rooms.
   const MAP_CARDS = { loop: { note: 'The endless loop: clear a room, move on, bank in the safe room.', modes: ['solo', 'coop', 'vs'] },
-    range: { note: 'A 56 m gun range off the safe room: paper at 10 / 25 / 40 m, steel at 15 / 30 / 45 m, a score board. No enemies.', modes: ['solo', 'coop'] } };
+    range: { note: 'A 56 m gun range off the safe room: paper at 10 / 25 / 40 m, steel at 15 / 30 / 45 m, a score board. No enemies.', modes: ['solo', 'coop'] },
+    complex: { note: 'The Zombie Complex: a Cold War bunker, five levels. Gear up in the safe room, then go through its exit door. Loads only when you pick it.', modes: ['solo'] } };
   const mapBtns = Array.from(step2.querySelectorAll('[data-tmap]')), mapNote = document.getElementById('mapNote');
   let map = 'loop'; try { const m = localStorage.getItem('cqc.map.v1'); if (MAP_CARDS[m]) map = m; } catch (e) { /* default */ }
   const qm = /[?&]map=(\w+)/.exec(location.search); if (qm && MAP_CARDS[qm[1]]) map = qm[1];
@@ -2220,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.66</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.67</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8699,10 +8701,11 @@ function rangeReplan() {
 const RLEAN = { on: !/[?&]rangelean=off\b/.test(QS) };
 function rleanMap() {
   if (!RLEAN.on) return false;
-  try { if (gameStarted) return MAP.id === 'range'; } catch (e) { /* not declared yet: the title's pick */ }
-  try { return (window.CQC_MAP ? window.CQC_MAP() : MAP.id) === 'range' || MAP.id === 'range'; } catch (e) { return false; }
+  const lean = (id) => id === 'range' || id === 'complex';          // maps with no men
+  try { if (gameStarted) return lean(MAP.id); } catch (e) { /* not declared yet: the title's pick */ }
+  try { return lean(window.CQC_MAP ? window.CQC_MAP() : MAP.id) || lean(MAP.id); } catch (e) { return false; }
 }
-function rleanMapChanged() { if (MAP.id !== 'range') enemyKitNeed(); }
+function rleanMapChanged() { if (MAP.id !== 'range' && MAP.id !== 'complex') enemyKitNeed(); }
 // The enemy model after all (another map, the other player's body in multiplayer, your own emote body).
 function enemyKitNeed() {
   if (!ENEMY.xbDefer || ENEMY.kitP) return;
@@ -8712,7 +8715,8 @@ function enemyKitNeed() {
 }
 const MAPS = {
   loop: { id: 'loop', name: 'CQC Loop', modes: ['solo', 'coop', 'vs'] },
-  range: { id: 'range', name: 'Gun range', modes: ['solo', 'coop'], type: (s) => (s === 1 ? 'bay' : null), last: 1 }
+  range: { id: 'range', name: 'Gun range', modes: ['solo', 'coop'], type: (s) => (s === 1 ? 'bay' : null), last: 1 },
+  complex: { id: 'complex', name: 'Zombie Complex', modes: ['solo'], last: 0 }     // ZOMBIE COMPLEX: only the safe room here; the complex is zombie-complex/zc-world.mjs
 };
 const MAP = { id: 'loop' };
 function mapDef() { return MAPS[MAP.id] || MAPS.loop; }
@@ -8733,6 +8737,141 @@ function mapSet(id) {
   rwinSync();                                                      
   rleanMapChanged();                                               // 3.13: a map with men: their model now                                                      // 3.11: the range window shows on the range map only
   return true;
+}
+/* ZOMBIE COMPLEX MAP (?complex=off: the map loads nothing). The complex (zombie-complex/zc-world.mjs: geometry, baked
+ * light, colliders, doors, props, streaming, portal culling) is imported only when this map is picked, at Start, so
+ * nothing of it is downloaded otherwise. The map's only CQC room is the safe room (gear up there); its exit door takes
+ * you into the complex (fade, head put on the complex's start). The CQC world is shifted CPX.dx along x once the complex
+ * is in, so the two never share space, and the floating origin is off on this map. Inside: your body meets the complex's
+ * colliders as walk boxes (the ones near you, rebuilt every frame), your floor is the complex collider under you (stairs:
+ * eased), rounds hit its walls (sparks / dust, no holes yet), doors open with E / a hand or by walking into them. Out
+ * (Restart in the watch / M menu, a death): the safe room as usual. No men in the complex yet. */
+const CPX = { off: /[?&]complex=off\b/.test(QS), on: false, loading: null, W: null, mod: null, ready: false, inside: false, dx: -300,
+  group: null, handles: new Set(), boxes: [], walk: [], base: 0, cell: -1, dt: 0.016, t: 0, enterAt: 0, ray: null, pred: null,
+  h: new THREE.Vector3(), fwd: new THREE.Vector3(), bb: [-6, -10, -6, 58, 20, 58], pct: 0 };
+function cpxLoad() {
+  if (CPX.off || CPX.loading) return CPX.loading;
+  CPX.on = true;
+  CPX.loading = (async () => {
+    const mod = await import('../zombie-complex/zc-world.mjs');
+    CPX.mod = mod;
+    mod.GFXOPT.lite = !!(LITE.on || IS_HEADSET); mod.GFXOPT.aniso = mod.GFXOPT.lite ? 4 : 8;
+    CPX.group = new THREE.Group(); CPX.group.name = 'zombie complex'; CPX.group.visible = false; scene.add(CPX.group);
+    const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    const kindOf = (m) => (m === 'metal' ? 'metal' : m === 'wood' ? 'wood' : m === 'glass' ? 'glass' : 'concrete');
+    const W = await mod.createComplex({ RAPIER, world, scene: CPX.group, renderer, body, headset: IS_HEADSET, labels: false,
+      groups: COLL.static, leafGroups: COLL.static, say: (t) => { toast(t); vrNote(t); },
+      onCollider: (col, c) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: kindOf(c.mat) }); CPX.boxes.push({ col, c }); },
+      onLeaf: (col) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: 'metal' }); } });
+    CPX.W = W;
+    shiftWorld(CPX.dx, 0, 0);                                        // the CQC rooms (the safe room) out of the complex's space
+    CPX.ready = true;
+    const t = 'Zombie Complex ready: go through the safe room exit door'; toast(t, 4000); vrNote(t, 4);
+    return W;
+  })().catch((e) => { console.error('zombie complex', e); CPX.loading = null; CPX.on = false; toast('The Zombie Complex could not load: ' + (e && e.message || e), 5000); return null; });
+  return CPX.loading;
+}
+if (/[?&]dev\b/.test(QS)) window.__cqcCpx = () => ({ CPX, cpxEnter, cpxUse, cpxLoad, cpxDoorUse });
+// The safe room's exit door on this map: into the complex.
+function cpxDoorUse(door) {
+  if (MAP.id !== 'complex' || !door || !door.room || door.room.kind !== 'safe' || door.sec) return false;
+  if (!CPX.ready) { if (!CPX.loading) cpxLoad(); const t = 'The Zombie Complex is still loading…'; toast(t); vrNote(t); return true; }
+  cpxEnter(); return true;
+}
+function cpxEnter() {
+  const W = CPX.W, [sx, sy, sz, syaw] = W.start;
+  for (const h of [deskHand, ...vrHands]) if (h && h.prop && !gunOf(h) && h.prop.kind !== 'mag') release(h, new THREE.Vector3());   // loose props stay in the safe room
+  stance.crouchOn = false; xrState.crouchOn = false; xrState.crouchCur = 0;
+  level.floor = sy; level.flat = true; applyHeight(); rig.updateMatrixWorld(true);
+  if (renderer.xr.isPresenting) rotateRigAroundHead(syaw - yawOf(camera)); else { look.yaw = syaw; look.pitch = 0; applyLook(); }
+  rig.updateMatrixWorld(true);
+  headWorld(CPX.h);
+  rig.position.x += sx - CPX.h.x; rig.position.z += sz - CPX.h.z; rig.updateMatrixWorld(true);
+  _vel.set(0, 0, 0); playerState.hasPrev = false;
+  CPX.inside = true; CPX.enterAt = performance.now();
+  const g = W.cellOfP(sx, sy + 0.5, sz); if (g >= 0) { CPX.cell = g; W.setStreamCell(g); } W.streamTick(performance.now() / 1000, 1e9);
+  CPX.group.visible = true; rebuildWalk();
+  const t = 'Zombie Complex. Restart (watch / M menu) takes you back to the safe room.'; toast(t, 4000); vrNote(t, 4);
+}
+// Early in the frame: inside or not, the streamer, doors, your floor's walk boxes.
+function cpxTick(dt) {
+  if (!CPX.ready) return;
+  CPX.dt = dt; CPX.t += dt;
+  headWorld(CPX.h);
+  const b = CPX.bb, h = CPX.h, inside = h.x > b[0] && h.x < b[3] && h.z > b[2] && h.z < b[5] && h.y > b[1] && h.y < b[4];
+  if (inside !== CPX.inside) { CPX.inside = inside; CPX.group.visible = inside; if (!inside) { CPX.walk.length = 0; rebuildWalk(); } }
+  if (!inside) return;
+  const W = CPX.W, now = performance.now() / 1000;
+  const g = W.cellOfP(h.x, level.floor + 0.5, h.z); if (g >= 0) { CPX.cell = g; W.setStreamCell(g); }
+  W.streamTick(now);
+  W.pushDoors(h, _vel); W.doorsTick(dt, h); W.blackoutTick(dt);
+  CPX.mod.LOOK.uTime.value = CPX.t;
+  cpxWalk();
+}
+// Walk boxes from the complex's colliders around you (enabled cells only): what you cannot step onto and your head meets.
+function cpxWalk() {
+  const h = CPX.h, fy = level.floor, R = 4.5, out = CPX.walk; let n = 0;
+  for (const B of CPX.boxes) {
+    const c = B.c; if (c.t === 'ramp' || !B.col.isEnabled()) continue;
+    const hx = c.t === 'cyl' ? c.r : c.h[0], hz = c.t === 'cyl' ? c.r : c.h[2], hy = c.t === 'cyl' ? c.hh : c.h[1];
+    if (Math.abs(c.c[0] - h.x) > R + hx || Math.abs(c.c[2] - h.z) > R + hz) continue;
+    const top = c.c[1] + hy, bot = c.c[1] - hy;
+    if (top <= fy + 0.45 || bot >= fy + 1.95) continue;            // a step / the floor, or over your head
+    const o = out[n] || (out[n] = { room: null, x: 0, z: 0, c: 1, s: 0, hx: 0, hz: 0, top: 0, bot: 0, cpx: true }); n++;
+    o.x = c.c[0]; o.z = c.c[2]; o.hx = hx; o.hz = hz; o.top = top; o.bot = bot;
+  }
+  for (const d of CPX.W.DOORS) {                                    // shut-ish leaves (a kinematic body each; drawn by the leaf pose)
+    if (Math.abs(d.y0 - fy) > 1 || d.cur > 0.9) continue;
+    const a = d.cur * d.maxA * d.sign, ca = Math.cos(a), sa = Math.sin(a);
+    for (const l of d.leaves) {
+      const ex = l.e[0] * ca + d.n[0] * sa, ez = l.e[1] * ca + d.n[1] * sa, cx = l.hinge[0] + ex * l.w / 2, cz = l.hinge[1] + ez * l.w / 2;
+      if (Math.abs(cx - h.x) > R || Math.abs(cz - h.z) > R) continue;
+      const o = out[n] || (out[n] = { room: null, x: 0, z: 0, c: 1, s: 0, hx: 0, hz: 0, top: 0, bot: 0, cpx: true }); n++;
+      const yaw = Math.atan2(-ez, ex);                              // box x along the leaf
+      o.x = cx; o.z = cz; o.c = Math.cos(yaw); o.s = Math.sin(yaw); o.hx = l.w / 2; o.hz = d.thick / 2 + 0.01; o.top = d.y0 + d.h; o.bot = d.y0;
+    }
+  }
+  for (let i = n; i < out.length; i++) { out[i].c = 1; out[i].s = 0; }
+  out.length = n;
+  colliders.length = CPX.base;
+  for (let i = 0; i < n; i++) colliders.push(out[i]);
+}
+// Your floor inside: the complex collider under your head (from half a metre above your feet down), eased (stairs).
+function cpxFloor() {
+  if (!CPX.ray) { CPX.ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }); CPX.pred = (col) => CPX.handles.has(col.handle); }
+  headWorld(CPX.h);
+  const R = CPX.ray, top = level.floor + 0.5; R.origin.x = CPX.h.x; R.origin.y = top; R.origin.z = CPX.h.z;
+  const hit = world.castRay(R, 14, true, undefined, undefined, undefined, undefined, CPX.pred);
+  if (!hit) return;
+  const toi = hit.timeOfImpact !== undefined ? hit.timeOfImpact : hit.toi, y = top - toi;
+  const d = y - level.floor; if (Math.abs(d) < 1e-4) return;
+  level.floor = Math.abs(d) < 0.004 || d < -1.2 ? y : level.floor + d * Math.min(1, CPX.dt * (d > 0 ? 14 : 10));
+  level.flat = true; applyHeight(); rig.updateMatrixWorld(true);
+}
+// Just before the draw: portal culling, the door models and the props for this view.
+function cpxDraw() {
+  if (!CPX.ready || !CPX.inside) return;
+  const W = CPX.W, cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+  camera.updateMatrixWorld(true);
+  W.cull(cam, CPX.cell >= 0 ? CPX.cell : W.STREAM.cur);
+  camera.getWorldPosition(CPX.fwd);
+  W.jailTick(CPX.dt, CPX.fwd);
+  if (W.KIT) W.KIT.tick(CPX.dt, CPX.fwd, cam, W.sphVis);
+}
+// Headset: a door or prop within reach of an empty hand that grips (the hand's pointing direction).
+function cpxUseAt(p, grip) {
+  const W = CPX.W; grip.getWorldDirection(CPX.fwd).negate();
+  if (W.KIT && W.KIT.use(p, CPX.fwd)) return true;
+  const d = W.nearestDoor(p, null, 0.9); if (!d) return false;
+  W.useDoor(p, null); return true;
+}
+// E / a click in the complex: a prop (crate lid, locker) or the door in front of you.
+function cpxUse() {
+  if (!CPX.inside) return false;
+  const W = CPX.W; headWorld(CPX.h); camera.getWorldDirection(CPX.fwd);
+  if (W.KIT && W.KIT.use(CPX.h, CPX.fwd)) return true;
+  const d = W.nearestDoor(CPX.h, CPX.fwd, 2.4); if (!d) return false;
+  W.useDoor(CPX.h, CPX.fwd); return true;
 }
 function wingAt(k) {
   while (_wings.length <= k) {
@@ -12557,6 +12696,7 @@ function stairFloor1(S, lx, lz, hint) {
 function stairFlat(S, lx, lz) { return S.u ? (lz >= S.zc || S.side * (S.xp - lx) <= 0) : (Math.abs(S.zs * lz) >= S.uLo || S.side * (S.xp - lx) <= 0); }
 function roomFloorAt(r, lx, lz, hint = 0) { return r.stair ? stairFloor(r.stair, lx, lz, hint) : r.facMz ? facFloor(r.facMz, lx, lz, hint) : 0; }   // outdoor start: stairs, catwalk, tower   // facility section: the checkpoint landing
 function updateFloor() {
+  if (CPX.inside) { cpxFloor(); return; }                         // ZOMBIE COMPLEX: its own floor
   rig.updateMatrixWorld(true);
   headWorld(_fl);
   const c = stream.current;
@@ -12883,6 +13023,7 @@ function rebuildWalk() {
       bot: b.bot !== undefined ? r.origin.y + b.bot : r.origin.y, lvTop: b.lvTop !== undefined ? r.origin.y + b.lvTop : undefined });   // step 83: level-bound boxes (U-turn stairwells); step 89: a plain room's boxes start at its floor; a stairwell's too (nothing of it is under its lowest floor: two U wells in a row put a well right over a safe room, whose walls then walled the room below)
   }
   for (const dr of doors) colliders.push(dr.walk);
+  CPX.base = colliders.length; for (const o of CPX.walk) colliders.push(o);   // ZOMBIE COMPLEX: its walk boxes ride on top (cpxWalk)
 }
 
 function headRoom() {
@@ -13084,11 +13225,11 @@ function updateStreaming() {
 
   // Floating origin: far from (0, 0), shift the whole world back.
   headWorld(_sh);
-  if (Math.hypot(_sh.x, _sh.z) > S.rebaseDistance) { shiftWorld(-stream.current.origin.x, -stream.current.origin.z); _vfStale = true; }
+  if (!CPX.on && Math.hypot(_sh.x, _sh.z) > S.rebaseDistance) { shiftWorld(-stream.current.origin.x, -stream.current.origin.z); _vfStale = true; }
   // Step 12: vertical floating origin. Standing on a landing or in a room whose floor isn't at
   // y = 0, shift everything so it is: the room you fight in is always at y = 0.
   updateFloor();
-  if (level.flat && Math.abs(level.floor) > 0.05) { shiftWorld(0, 0, -level.floor); _vfStale = true; }
+  if (!CPX.on && level.flat && Math.abs(level.floor) > 0.05) { shiftWorld(0, 0, -level.floor); _vfStale = true; }   // ZOMBIE COMPLEX: no floating origin (the complex does not move)
 
   netCoopFrontier();                                               // together: one plan for both (same safe rooms)
   // What should exist right now.
@@ -13869,7 +14010,8 @@ function updateDoorsPre(now) {
     const next = door.sec ? null : stream.rooms.get(door.room.slot + 1);
     const netOpen = DG.on && ((door.netT && now - door.netT < 0.5) || (door.dgUntil || 0) > now);   // DOORGHOST: the other player opened it / walks through it: not held shut here
     if (((door.sec ? door.sec.locked : (!next || !next.active)) && !netOpen) || VS.lock) {   // multiplayer versus: shut until the countdown ends     // outdoor start: a side door is locked only when it leads nowhere
-      if (door.holder) { const hl = door.holder; releaseDoor(hl); if (now - (door.rattleAt || 0) > 0.4) { door.rattleAt = now; doorSfx(door, 'rattle'); pulse(hl, 0.45, 35); } }   // step 86: it won't give
+      if (door.holder && door.room && door.room.kind === 'safe' && MAP.id === 'complex') { const hl = door.holder; releaseDoor(hl); pulse(hl, 0.3, 20); cpxDoorUse(door); }   // ZOMBIE COMPLEX
+      else if (door.holder) { const hl = door.holder; releaseDoor(hl); if (now - (door.rattleAt || 0) > 0.4) { door.rattleAt = now; doorSfx(door, 'rattle'); pulse(hl, 0.45, 35); } }   // step 86: it won't give
       door.drive = null; k = 60; c = 15; mode = 'locked';
     }
     if (door.holder) {
@@ -14049,6 +14191,7 @@ function doorOpenBy(door, how, now) {
 }
 // A press from the computer or the phone. heldFn: still pressed? null = already decided by forced.
 function doorPress(door, heldFn, forced) {
+  if (cpxDoorUse(door)) return;                                   // ZOMBIE COMPLEX: the safe room's exit door leads in
   const now = performance.now() / 1000;
   if (Math.abs(door.angle) >= 0.5) { operateDoor(door); return; }   // open: a press swings it shut, as before
   leverHold(door, now + 0.3);
@@ -20816,6 +20959,7 @@ function deskToggleGrab() {
   if (emoBusy()) return;                                           // emote gun fix: E never drops or grabs while an emote plays (the camera is behind you)
   if (SURR.on && surrDetainDesk()) { syncButtons(); return; }      // step 117: E on a man who gave up ties his hands
   if (VMAG.on && vmagDesk()) return;                               // VISE MAGAZINES: a magazine into / out of the clamped gun
+  if (CPX.inside && cpxUse()) return;                               // ZOMBIE COMPLEX: a door, a locker or crate lid in front of you
   if (deskHand.prop) {
     // Step 22.1: with a gun in your hand, E on a magazine, shell or weapon light picks it up (pouch / rail).
     // Before, E always dropped the gun, so attachments and spares could never be taken with a gun out.
@@ -27731,6 +27875,7 @@ function bulletHit(hit, dir, d, k = 1) {      // k: energy left after soft cover
     return;
   }
   const info = colliderInfo.get(h);
+  if (info && info.cpx) { impactFx(info.kind, _fp, _hn); return; }   // ZOMBIE COMPLEX: sparks / dust (no holes there yet)
   if (info && info.bay) { bayHit(info, _fp, _hn, dir); return; }   // 3.06 MAPS: a range target (paper takes the hole on its own sheet, steel rings)
   if (info && info.sbox) {                                        // SHELF: a box on a shelf becomes a real one, takes the round
     const p = shelfWake(info.room, info.sbox, imp, _fp);
@@ -38383,6 +38528,7 @@ function penHit(hit, toi, P, N, dir, d, E) {
   if (PEN.n >= B.maxPen || E <= 0.02) return null;
   const prop = propByCollider.get(h), door = prop ? null : doorByCollider.get(h), info = prop || door ? null : colliderInfo.get(h);
   if (!prop && !door && !info) return null;
+  if (info && info.cpx) return null;                               // ZOMBIE COMPLEX: rounds stop in its walls
   const cosI = Math.abs(N.dot(dir));
   if (cosI < B.graze) return null;                                 // glancing: it skids off
   const th = penThick(col, P, dir, PEN.ex, PEN.en);
@@ -54799,7 +54945,7 @@ function poolAt(at, s1, slow) {
   const info = colliderInfo.get(hit.collider.handle);
   if (!info || coverByCollider.has(hit.collider.handle)) return;   // the floor itself, not a crate top
   _p10.c.y -= p10Toi(hit);
-  const sb = SBL.on && info.room.stair ? sbPool(info.room, _p10.c, s1) : null;   // STAIR BLOOD: on the tread, across the flight
+  const sb = SBL.on && info.room && info.room.stair ? sbPool(info.room, _p10.c, s1) : null;   // STAIR BLOOD: on the tread, across the flight
   if (sb) _p10.c.copy(SBL.p).y -= 0.05;
   // Step 70: liquid joins liquid. A pool landing on a spreading one makes that one bigger instead of a
   // second layer on top of it (stacked rims and doubled gloss).
@@ -61101,6 +61247,7 @@ for (let i = 0; i < 2; i++) {
     if (p) { grab(hand, p); return; }
     const d = nearestDoorHandle(_cur, CONFIG.doorPhys.grabReach);   // step 4: or a door lever
     if (d) { grabDoor(hand, d); return; }
+    if (CPX.inside && cpxUseAt(_cur, grip)) return;                  // ZOMBIE COMPLEX: a door / locker / crate lid at your hand
     if (benchLampGrip(hand)) return;                                 // the lamp over the gunsmith bench: grip its head
     if (lootGrab(hand)) return;                                      // step 72: a magazine off a body
     tryPouch(hand);                                                  // step 5: a magazine / shell from the belt
@@ -61317,6 +61464,7 @@ function headGuard(dt) {
   HG.e.setFromQuaternion(camera.quaternion, 'YXZ');
   const cy = HG.e.y;
   if (playerState.dead) { HG.bad = false; HG.out = HG.deep = 0; HG.camHas = false; return; }   // respawn puts you somewhere good
+  if (CPX.inside) { HG.bad = false; HG.out = HG.deep = 0; HG.camHas = false; return; }   // ZOMBIE COMPLEX: not a CQC room (its own walls hold you)
   rig.updateMatrixWorld(true);
   if (vr && HG.camHas) {                                           // 1. a recentre or a tracking jump in the play space
     const C = CONFIG.xrsys, d = camera.position.distanceTo(HG.cam), dy = bwrap(cy - HG.cy);
@@ -62262,6 +62410,7 @@ function startGame(mode) {
   if (window.CQC_LEGAL && !window.CQC_LEGAL.ok()) { window.CQC_LEGAL.show(); return; }   // 2.26: the legal acknowledgement first
   try { const mp = window.CQC_MP ? window.CQC_MP() : null, want = window.CQC_MAP ? window.CQC_MAP() : 'loop';   // 3.06 MAPS: the title's map (a joiner plays the host's: it comes in 'hi')
     if (!(mp && (mp.sel === 'join' || mp.sel === 'quick' || mp.mode === 'vs'))) mapSet(want); } catch (e) { console.warn('map', e); }
+  if (MAP.id === 'complex') cpxLoad();                             // ZOMBIE COMPLEX: only now, and only on this map
   try { const mp = window.CQC_MP ? window.CQC_MP() : null; if (mp && mp.sel && mp.sel !== 'off') netSpotEnsure(); } catch (e) { /* made when the link starts */ }   // C6: the other player's light before the Xbox warm-up compiles (this visit's pick)
   if (LITE.xbox && mode !== 'vr' && !XBW.done) {
     if (XBW.busy) return;
@@ -62800,6 +62949,7 @@ function tick(timeMs) {
   const dtW = dtRaw;                               // the world's dt (step 58: one clock again)
   const t = timeMs / 1000, tW = t;
   padPoll(dt);           // Xbox / gamepad
+  cpxTick(dt);           // ZOMBIE COMPLEX: streamer, doors, its walk boxes around you
   updateDesktopMove(dt);
   updateStance(dt);      // step 6: desktop lean / crouch
   trackedSourcePoses();  // step 25.5: tracked hands drive the grip and aim (three.js leaves them frozen)
@@ -62881,6 +63031,7 @@ function tick(timeMs) {
   bodyCamLivePre(dt, performance.now() / 1000);   // step 23.3: live body cam (off / BOOST / headset: uBody = 0, no motion)
   eyeAdaptPre(dt);       // step 96: eye adaptation (computer, outside body cam mode)
   nvgPre();              // step 118: night vision down: the tube's tone map and gain for this frame's draw
+  cpxDraw();             // ZOMBIE COMPLEX: portal culling, door models, props for this view
   portalCullBegin(camera);   // performance pass, Task 2: other rooms' parts not seen through the doorway sit out this draw
   propLodBegin(camera);      // performance pass, Task 5: items lying in the world drawn from their LODs where the error is under a pixel
   try {
