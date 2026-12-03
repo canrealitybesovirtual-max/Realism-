@@ -17,3 +17,4 @@ Characters (static, Sketchfab):
 - "Zombie Woman" by samsikua (https://sketchfab.com/samsikua), CC-BY-4.0: zwoman
 - "Zombie Girl" by amitsushil (https://sketchfab.com/amitsushil), CC-BY-4.0: zgirl
 - "Realistic Human Female full body" by patromes (https://sketchfab.com/patromes), Sketchfab Standard licence (not CC; check its terms before release): human
+- "Stack of folded t-shirts" and "Folded Clothes Stack" by Paweł Wałasiewicz (BlenderKit, royalty free): folded uniforms in the QM store (tees / clothes), recoloured to issue olive and khaki

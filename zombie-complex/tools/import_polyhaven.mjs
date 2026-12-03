@@ -30,7 +30,7 @@ export const LIST = [
   ['alarm', 'fire_alarm', 0, true], ['wrench', 'pipe_wrench', 0, false, 1, 90], ['torch', 'signal_flashlight', 0],
   // Sketchfab, CC-BY-4.0 (models/CREDITS.txt): the user's uploads, GLB converted to a glTF folder of the same layout
   ['toilet', 'prison_toilet', 0, true], ['sink', 'metal_sink', 0, true], ['fluo', 'fluo_lamp', 0],
-  ['jaildoor', 'jail_door', 180], ['odoorA', 'office_door_a', 0, false, 1, 0, 1600], ['odoorB', 'office_door_b', 0, false, 1, 0, 1600], ['bunkerdoor', 'bunker_door', 0, false, 0.009],   // odoorA / B: room doors (two sign styles)
+  ['jaildoor', 'jail_door', 180], ['odoorA', 'office_door_a', 0, false, 1, 0, 1600], ['odoorB', 'office_door_b', 0, false, 1, 0, 1600], ['bunkerdoor', 'bunker_door', 0, false, 0.009], ['tees', 'folded_tees', 0, false, 1, 0, 1500], ['clothes', 'folded_clothes', 0, false, 1, 0, 2500],   // BlenderKit photoscans (royalty free), recoloured to issue olive / khaki   // odoorA / B: room doors (two sign styles)
   // second batch: bunker clutter (budget kept low: they are many and mostly small)
   ['propane', 'propane_tank', 0], ['lpg', 'small_lpg_tank', 0], ['handtruck', 'hand_truck', 0, false, 1, 0, 1800], ['pjerry', 'plastic_jerrycan', 0],
   ['pbin', 'plastic_container', 0], ['cement', 'cement_bag', 0], ['trashbag', 'trashbag', 0], ['compressor', 'old_military_compressor', 90, false, 1, 0, 3000],

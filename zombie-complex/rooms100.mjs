@@ -6,7 +6,7 @@
 // kinds not in the prop library (e.g. 'tank') count as missing until an asset is found or built.
 export const PURPOSES = {
   linen: { name: 'Bedding and linen store', base: 'store', w: { rack: 4, boxes: 3, pcrates: 1, cabinet: 1 }, goods: ['cardboard', 'cardboard', 'cardboard', 'pcrate', 'bcrate', 'suitcase'], must: ['rack', 'rack', 'boxes'], req: [['rack', 2], ['cardboard', 4], ['cabinet', 1]] },
-  uniform: { name: 'Clothing and uniform store (QM)', base: 'store', w: { rack: 3, cabinet: 2, boxes: 2, boots: 0.8, suitcase: 0.5 }, goods: ['cardboard', 'cardboard', 'boots', 'pcrate', 'suitcase'], must: ['rack', 'cabinet', 'boxes'], req: [['rack', 2], ['cabinet', 1], ['boots', 1]] },
+  uniform: { name: 'Clothing and uniform store (QM)', base: 'store', fill: 0.92, w: { rack: 3, cabinet: 1, boxes: 1, boots: 0.6 }, goods: ['clothes', 'tees', 'clothes', 'tees', 'cardboard', 'clothes'], must: ['desk', 'cabinet', 'rack', 'rack', 'rack', 'boots', 'rack'], req: [['rack', 3], ['clothes|tees', 12], ['desk', 1], ['cabinet', 1], ['boots', 1]] },
   janitor: { name: 'Janitor closet', base: 'store', w: { tub: 1, wet: 1, bin: 1, rack: 1, broom: 1 }, goods: ['bleach', 'cleaner5', 'dustpan', 'plunger', 'gallon', 'bleach'], must: ['rack', 'tub', 'wet'], req: [['rack', 1], ['tub', 1], ['wetsign', 1], ['bleach|cleaner5', 2]] },
   medsupply: { name: 'Medical supply store', base: 'store', w: { rack: 4, cabinet: 1.5, boxes: 1, wheelchair: 0.3, crutches: 0.4 }, goods: ['medbox', 'medbox', 'medbox', 'medtape', 'gallon', 'chemset', 'cardboard', 'bleach'], must: ['rack', 'rack', 'cabinet'], req: [['rack', 2], ['cabinet', 1], ['medbox', 3]] },
   rations: { name: 'Ration store (canned)', base: 'food', w: { rack: 5, bcrates: 1.5, pcrates: 1 }, goods: ['cardboard', 'rustcan', 'rustcan', 'gallon', 'thermos', 'cardboard', 'bcrate'], must: ['rack', 'rack', 'bcrates'], req: [['rack', 2], ['cardboard', 3], ['bcrate|pcrate3', 1]] },
@@ -51,7 +51,7 @@ export const PURPOSES = {
 };
 // room name (+ '#n' for the n-th of a repeated name, plan order) -> { p: purpose, status, notes }
 export const ROOMS100 = {
-  '107B': { p: 'uniform' }, '107C': { p: 'janitor' }, '107A': { p: 'linen' }, '117A': { p: 'medsupply' }, '127A': { p: 'rations' }, '127B': { p: 'waterchem' },
+  '107B': { p: 'uniform', status: 'TESTING' }, '107C': { p: 'janitor' }, '107A': { p: 'linen' }, '117A': { p: 'medsupply' }, '127A': { p: 'rations' }, '127B': { p: 'waterchem' },
   '137A': { p: 'elecspares' }, '137B': { p: 'plumbspares' }, '147A': { p: 'stationery' }, 'Hot-bunk 147B': { p: 'hotbunk' }, '157A Food store': { p: 'dryfood' },
   '157B Food store': { p: 'rations' }, '167A': { p: 'paintlube' }, '167B': { p: 'toolcrib' }, '166E': { p: 'riser' }, '106A': { p: 'commspares' }, '105A': { p: 'furniture' },
   'Saferoom 116A': { p: 'saferoom' }, 'Saferoom store 126B': { p: 'safestore' }, '136A': { p: 'filterstore' }, 'CE workshop 136B': { p: 'workshop' }, '146A': { p: 'decon' },

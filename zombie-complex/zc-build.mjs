@@ -988,7 +988,7 @@ function buildLevel(L) {
       const gN = {}, gCap = g => g === 'rack' ? (prof === 'bigstore' ? 6 : /store|food|safestore|bstore/.test(prof) ? 4 : 2) : g === 'bed' ? (prof === 'bunk' ? 8 : 4)
         : g === 'boxes' ? 3 : g === 'bench' || g === 'desk' || g === 'radio' ? 3 : g === 'filing' ? 3 : 2;
       const mustQ = SP && SP.P && SP.P.must ? [...SP.P.must] : [];   // the room's primary equipment first
-      const pickG = () => { if (mustQ.length) { const g = mustQ.shift(); gN[g] = (gN[g] || 0) + 1; return g; } for (let tries = 0; tries < 10; tries++) { let x = rnd() * tot, g = Object.keys(W)[0]; for (const [gg, w] of Object.entries(W)) { x -= w; if (x <= 0) { g = gg; break; } } if ((gN[g] || 0) < gCap(g)) { gN[g] = (gN[g] || 0) + 1; return g; } } return null; };
+      let lastMust = null; const pickG = () => { lastMust = null; if (mustQ.length) { const g = mustQ.shift(); gN[g] = (gN[g] || 0) + 1; lastMust = g; return g; } for (let tries = 0; tries < 10; tries++) { let x = rnd() * tot, g = Object.keys(W)[0]; for (const [gg, w] of Object.entries(W)) { x -= w; if (x <= 0) { g = gg; break; } } if ((gN[g] || 0) < gCap(g)) { gN[g] = (gN[g] || 0) + 1; return g; } } return null; };
       let lockRun = lockRoom.test(nm) || t === 'safe' || t === 'arm' ? 1 : 0, once = new Set();
       const goods = SP && SP.P && SP.P.goods ? SP.P.goods : prof === 'food' ? SMALL.food : prof === 'safestore' || prof === 'saferoom' ? SMALL.safe : prof === 'weapons' ? SMALL.arm : prof === 'records' ? SMALL.records
         : prof === 'workshop' || prof === 'radiac' ? SMALL.work : /plant|mach|bstore/.test(prof) ? SMALL.plant : SMALL.stock;
@@ -1012,7 +1012,7 @@ function buildLevel(L) {
             const f = FOOT.rack, cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, f[1] / 2 + 0.01);
             if (cu + f[0] / 2 <= b && fits('rack', x, z, n, 0.55)) {
               put('rack', x, fy, z, n, ci); stockPar = props.length - 1;
-              const tops = PH_DIMS.rack.tops, fill = prof === 'store' || prof === 'bigstore' || prof === 'bstore' ? 0.65 : 0.85;
+              const tops = PH_DIMS.rack.tops, fill = SP && SP.P && SP.P.fill ? SP.P.fill : prof === 'store' || prof === 'bigstore' || prof === 'bstore' ? 0.65 : 0.85;
               [0.06, ...tops].forEach((ty, i) => { const clear = i < tops.length ? tops[i] - ty - 0.04 : Math.min(0.5, H - ty - 0.1); if (clear < 0.12) return;
                 stock(goods, ci, n, alongX, c, cu - f[0] / 2 + 0.03, cu + f[0] / 2 - 0.03, fy + ty, f[1] - 0.06, clear, fill); });
               used = f[0] + 0.04 + (rnd() < 0.6 ? 0 : 0.3 + rnd());
@@ -1094,7 +1094,13 @@ function buildLevel(L) {
               [tops[1], tops[3]].forEach((ty, i) => stock(gl, ci, n, alongX, c, cu - 0.7, cu + 0.7, fy + ty, FOOT.scart[1] - 0.15, i ? 0.5 : tops[3] - tops[1] - 0.05, 0.5)); void last; }
           } else if (g === 'wet') { used = one('wetsign', 0.25, { rot: (rnd() - 0.5) * 1.2 }); if (!used) used = 0.3; }
           else if (g === 'mcrate') used = one('mcrate', 0.5);
+          else if (g === 'cabinet' && SP && SP.P && SP.P.goods) {   // dresser + open hutch: the room's goods on the counter and the hutch shelves
+            const f = FOOT.cabinet, cu = u + f[0] / 2 + 0.02; used = one('cabinet');
+            if (used) { stockPar = props.length - 1; const u0 = cu - f[0] / 2 + 0.06, u1 = cu + f[0] / 2 - 0.06;
+              stock(SP.P.goods, ci, n, alongX, c, u0, u1, fy + 0.92, 0.55, 0.6, 0.55);
+              for (const [ty, clr] of [[1.58, 0.3], [1.9, 0.26]]) stock(SP.P.goods, ci, n, alongX, c, u0, u1, fy + ty, 0.3, clr, 0.8); } }
           else used = FOOT[g] ? one(g, undefined, g === 'bin' || g === 'tub' || g === 'boots' || g === 'welder' ? { rot: (rnd() - 0.5) * 0.4 } : {}) : 0;
+          if (!used && lastMust) { mustQ.unshift(lastMust); gN[lastMust]--; lastMust = null; }   // primary equipment that did not fit here: try the next spot / wall
           u += used ? used + rnd() * (prof === 'mach' || prof === 'plant' ? 2.8 : 1.2) : 0.35 + rnd() * 0.5;
         }
       }
