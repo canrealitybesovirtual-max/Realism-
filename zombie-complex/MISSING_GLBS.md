@@ -15,3 +15,4 @@ Keep this list current: add a line when a room needs something the library canno
 | Paper ream boxes, stacks of printed forms, typewriter | #210 stationery and forms store, offices | binders, cartons |
 | Yellow flammable-liquids safety cabinet, paint tins (labelled) | #214 paint, oil and lubricant store, workshops | racks of oil tins |
 | Valve radio sets, battery banks / racks of lead-acid cells | #217 radio and battery spares, comms rooms | radios, cartons |
+| CBR / HEPA air filter canisters and cartridges | #221 filter cartridge store, air handling rooms | cartons |
