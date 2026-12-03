@@ -16,7 +16,10 @@ const NAMES = {   // file -> short label shown over the NPC
   'walking.fbx': 'walk', 'walking (2).fbx': 'walk 2', 'zombie running.fbx': 'run', 'zombie stumbling.fbx': 'stumble and fall',
   'zombie attack.fbx': 'attack', 'zombie punching.fbx': 'punch', 'zombie punching (2).fbx': 'punch 2', 'zombie headbutt.fbx': 'headbutt',
   'zombie kicking.fbx': 'kick', 'zombie kicking (2).fbx': 'kick 2', 'zombie reaction hit.fbx': 'hit reaction', 'zombie reaction hit (2).fbx': 'hit reaction 2',
-  'zombie stand up.fbx': 'stand up', 'zombie stand up (2).fbx': 'stand up 2', 'zombie stand up (3).fbx': 'stand up 3' };
+  'zombie stand up.fbx': 'stand up', 'zombie stand up (2).fbx': 'stand up 2', 'zombie stand up (3).fbx': 'stand up 3',
+  // second batch (uploaded separately)
+  'Thriller_Idle.fbx': 'thriller idle', 'Zombie_Scream.fbx': 'scream', 'Zombie_Attack.fbx': 'attack 2', 'Zombie_Neck_Bite.fbx': 'neck bite',
+  'Zombie_Reaction_Hit.fbx': 'hit reaction 3', 'Zombie_Crawl.fbx': 'crawl', 'Zombie_Dying.fbx': 'dying', 'Zombie_Death.fbx': 'death', 'Zombie_Stand_Up.fbx': 'stand up 4' };
 const Q = [], H = []; let qo = 0, ho = 0;
 for (const [file, n] of Object.entries(NAMES)) {
   const o = load(file), clip = o.animations[0], ob = []; o.traverse(b => { if (b.isBone) ob[idx.get(b.name)] = b; });
