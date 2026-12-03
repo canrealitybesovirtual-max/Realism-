@@ -171,10 +171,10 @@ for (const [key, id, yawD, wall, scl = 1, rxD = 0, budgetMax = 0] of LIST) {
     const a = p.I[t] * 3, b = p.I[t + 1] * 3, c = p.I[t + 2] * 3, P = p.P;
     const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz); if (!l || ny / l < 0.95) continue;
-    const y = (P[a + 1] + P[b + 1] + P[c + 1]) / 3, k = Math.round(y * 50); bins.set(k, (bins.get(k) || 0) + l / 2);
+    const y = (P[a + 1] + P[b + 1] + P[c + 1]) / 3, k = Math.round(y * 50), bb = bins.get(k) || { a: 0, ya: 0 }; bb.a += l / 2; bb.ya += y * l / 2; bins.set(k, bb);   // exact height per bin (area-weighted), not rounded
   }
   const foot = size[0] * size[2], tops = [];
-  for (const [k, ar] of [...bins].sort((x, y) => x[0] - y[0])) if (ar >= foot * 0.25 && k / 50 > 0.08) { const y = k / 50; if (tops.length && y - tops[tops.length - 1] < 0.06) tops[tops.length - 1] = y; else tops.push(+y.toFixed(3)); }
+  for (const [k, bb] of [...bins].sort((x, y) => x[0] - y[0])) if (bb.a >= foot * 0.25 && k / 50 > 0.08) { const y = +(bb.ya / bb.a).toFixed(4); if (tops.length && y - tops[tops.length - 1] < 0.06) tops[tops.length - 1] = y; else tops.push(+y.toFixed(3)); }
   man.protos[key] = { id, parts, size: s, wall: !!wall, tops };
   dims[key] = { s, tops };
 }

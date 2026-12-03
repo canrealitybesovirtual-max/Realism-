@@ -28,3 +28,10 @@ Absolute rules: realism throughout; every room a real purpose; every prop justif
 thing; believable construction; enough depth; performance considered while building; keep quality when optimising;
 reuse without repetitive rooms; keep lighting / colours / architecture; do not rewrite unrelated systems; modular code;
 save often; never skip a room; never call a room finished with open issues.
+
+## Production rules added by the user (Dec 3), enforced in code
+- No prop clips through another prop. No prop floats above (or sinks into) the floor, a shelf, a desk or a lid.
+  zc-settle.mjs runs after the room dressing: snaps each item onto the surface under it, slides items back onto their
+  shelf / desk and off shelf legs, and leaves out anything that still intersects (with what stands on it); test.mjs fails
+  if a second pass would still change anything. Shelf / desk heights come from the drawn meshes (tools/fix_tops.mjs).
+- No see-through wall edges: wall faces close convex corners (and free wall ends get an end face) in zc-build.

@@ -3,6 +3,8 @@
 // Plan units metres. world.x = plan x, world.z = plan y, world.y = up.
 import { FLOORS, CORE, COLS, W, H, doorsOf, buildCells, G } from './levels.mjs';
 import { PH_DIMS } from './props-dims.mjs';
+import { settleProps } from './zc-settle.mjs';
+export const settleLog = [];
 import { SCRAP, MAT } from './zc-scrap.mjs';
 import { roomSpec } from './rooms100.mjs';
 
@@ -251,7 +253,7 @@ function buildLevel(L) {
   const top = L === 0, bottom = L === FLOORS.length - 1;
   const rep = key === 'l100' || key === 'b';            // Phase 2 replica detail (100 Level + basement so far)
   const segs = [];                                      // wall segments, for column flare clearance
-  const props = [];                                     // baked models placed by the runtime: { k, p: [x, y, z] wall foot, n: [nx, nz] out of the wall, ci }
+  const props = []; let settleCheck = null;                                     // baked models placed by the runtime: { k, p: [x, y, z] wall foot, n: [nx, nz] out of the wall, ci }
   const lights = [];                                    // light sources for the bake: t tube | bulb | emerg, e = emergency (blackout set)
   SHADE_OFF.on = rep;
   const rooms = [...F.rooms, ...O.rooms, ...CORE.stairs, CORE.lift];   // same order as buildCells
@@ -345,9 +347,19 @@ function buildLevel(L) {
       // faces, one per side
       for (const [sp, cell, sg] of [[sL, cL, -1], [sR, cR, 1]]) {
         if (sp === -1 || cell < 0) continue;
-        const rr = [a, b];
+        // a face ends on the plan line; at a convex corner (the wall stops and this side's space wraps round it) that
+        // leaves a wallT/2 x wallT/2 column with no face, seen through as a bright line: the face runs on to close it
+        const T2 = DIM.wallT / 2, at = (t, q) => o === 'v' ? spaceAt(q, t) : spaceAt(t, q);
+        const convex = (t, dir) => { const q = t + dir * 0.02; if (at(q, c + sg * (T2 + 0.02)) !== sp) return false;
+          return at(q, c - 1e-3) === at(q, c + 1e-3); };   // no wall carries on along this line
+        const eA = convex(a, -1), eB = convex(b, 1); const rr = [a - (eA ? T2 : 0), b + (eB ? T2 : 0)];
         const fy = o === 'v' ? floorOf(sp, c + sg * 0.3, mid) : floorOf(sp, mid, c + sg * 0.3), H = heightOf(sp);
         const col = isLift(sp) ? C_LIFT : sp === 'C' ? (rep ? C_RAW_WALL : C_CORR_WALL) : C_WALL;
+        if (sg < 0) for (const [t, dir, e] of [[a, -1, eA], [b, 1, eB]]) {   // a free wall end (both sides wrap round it): close its end
+          if (!e) continue; const sg2 = 1, q2 = t + dir * 0.02; if (at(q2, c + sg2 * (T2 + 0.02)) !== sR || sR === -1 || cR < 0) continue;
+          const te = t + dir * T2, B = cells[cell].A;
+          o === 'v' ? quad(B, [c - T2, fy, te], [c + T2, fy, te], [c + T2, fy + H, te], [c - T2, fy + H, te], [0, 0, dir], col) : quad(B, [te, fy, c + T2], [te, fy, c - T2], [te, fy + H, c - T2], [te, fy + H, c + T2], [dir, 0, 0], col);
+        }
         const cf = c + sg * DIM.wallT / 2;
         for (const [ta, ya, tb, yb2] of subAll([[rr[0], fy, rr[1], fy + H]], ops.map(p => [p.a, p.y0, p.b, p.y1]))) {
           wallFace(cells[cell].A, o, cf, ta, tb, ya, yb2, sg, col, fy);
@@ -848,6 +860,7 @@ function buildLevel(L) {
       const hw = (n[0] ? f[1] : f[0]) / 2, hd = (n[0] ? f[0] : f[1]) / 2;
       rects.push({ x0: x - hw, z0: z - hd, x1: x + hw, z1: z + hd, ci });
       cuboid(x - hw, fy, z - hd, x + hw, fy + f[2] + (ex.top || 0), z + hd, [ci], METAL.has(k) ? 'metal' : 'wood');
+      props[props.length - 1].col = colliders[colliders.length - 1];   // dropped with the prop if the settle pass leaves it out
     };
     // things that fit on a shelf / top of a given clear height and depth
     const SMALL = { stock: ['cardboard', 'cardboard', 'cardboard', 'pcrate', 'pcrate', 'gallon', 'medbox', 'toolbox', 'torch', 'oiltin', 'pjerry', 'thermos', 'rustcan', 'bcrate', 'mjerry'], food: ['cardboard', 'cardboard', 'pcrate', 'gallon', 'gallon', 'thermos', 'rustcan', 'rustcan', 'bcrate', 'pot', 'jug'],
@@ -1091,7 +1104,7 @@ function buildLevel(L) {
           } else if (g === 'scart') {                       // steel storage cart, things on its shelves
             used = one('scart', undefined, { rot: (rnd() - 0.5) * 0.15 });
             if (used) { stockPar = props.length - 1; const last = props[props.length - 1], tops = PH_DIMS.scart.tops, gl = prof === 'workshop' ? SMALL.work : SMALL.plant, cu = u + FOOT.scart[0] / 2 + 0.02;
-              [tops[1], tops[3]].forEach((ty, i) => stock(gl, ci, n, alongX, c, cu - 0.7, cu + 0.7, fy + ty, FOOT.scart[1] - 0.15, i ? 0.5 : tops[3] - tops[1] - 0.05, 0.5)); void last; }
+              [tops.at(-2), tops.at(-1)].forEach((ty, i) => stock(gl, ci, n, alongX, c, cu - 0.7, cu + 0.7, fy + ty, FOOT.scart[1] - 0.15, i ? 0.5 : tops.at(-1) - tops.at(-2) - 0.05, 0.5)); void last; }
           } else if (g === 'wet') { used = one('wetsign', 0.25, { rot: (rnd() - 0.5) * 1.2 }); if (!used) used = 0.3; }
           else if (g === 'mcrate') used = one('mcrate', 0.5);
           else if (g === 'cabinet' && SP && SP.P && SP.P.goods) {   // dresser + open hutch: the room's goods on the counter and the hutch shelves
@@ -1122,9 +1135,16 @@ function buildLevel(L) {
       if (key === 'b' && rnd() < 0.5) { const w = walls[0], [, n, a, b, c, alongX] = w, cu = a + (b - a) * (0.2 + rnd() * 0.6), x = alongX ? cu : c + n[0] * 0.6, z = alongX ? c + n[1] * 0.6 : cu;
         if (!nearDoor(x, z, 0) && !hit(x - 0.2, z - 0.2, x + 0.2, z + 0.2, ci, fy, 0.6)) props.push({ k: rnd() < 0.5 ? 'wetsign' : 'boots', p: [x, fy, z], n: [n[0] + rnd() - 0.5, n[1] + rnd() - 0.5], ci }); }
     });
+    // production rules (zc-settle.mjs): everything stands exactly on the floor or a shelf / desk / lid, not off its edge,
+    // and nothing intersects another prop
+    const TOPS = { crateA: [FOOT.crateA[2]], crateC: [FOOT.crateC[2]], crateD: [FOOT.crateD[2]] };
+    for (const [k, d] of Object.entries(PH_DIMS)) TOPS[k] = d.tops;
+    const st = settleProps(props, { foot: FOOT, tops: TOPS, floorAt: (x, z) => y0 + outY(x, z), colliders });
+    settleCheck = settleProps(JSON.parse(JSON.stringify(props)), { foot: FOOT, tops: TOPS, floorAt: (x, z) => y0 + outY(x, z) });   // a second pass must find nothing (test.mjs)
+    if (st.dropped || st.snapped || st.shifted) settleLog.push(`${key}: ${st.snapped} snapped, ${st.shifted} slid onto their shelf, ${st.dropped} left out` + (st.list.length ? ' (' + st.list.slice(0, 6).map(w => w[1] + ': ' + w[0]).join(', ') + (st.list.length > 6 ? ', ...' : '') + ')' : ''));
   }
   for (const q of props) { const s = SCRAP[q.k]; if (s) { q.mat = MAT[s.m]; q.pick = s.pick; } }   // recycling: material ID (zc-scrap.mjs), pickup or not
-  return { key, title: F.title, y0, top, bottom, rep, lights, props, signs, S, rooms, cells, portals, colliders, doors, marks, nStair0, liftI, wallSegs,
+  return { key, title: F.title, y0, top, bottom, rep, lights, props, settleCheck, signs, S, rooms, cells, portals, colliders, doors, marks, nStair0, liftI, wallSegs,
     unhit: openings.filter(p => !p.hit).map(p => p.kind + ':' + (p.room >= 0 ? rooms[p.room].n : '?')) };
 }
 

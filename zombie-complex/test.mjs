@@ -10,6 +10,9 @@ const cx = buildComplex();
 // every placed prop kind has a material ID for recycling (zc-scrap.mjs); people and vents are not props to recycle
 { const miss = new Set(); for (const lv of cx.levels) for (const q of lv.props || []) if (!SCRAP[q.k] && !/^(zf1|zwoman|zgirl|human)$/.test(q.k)) miss.add(q.k); if (miss.size) fail('props without a material ID', [...miss].join(' ')); }
 for (const lv of cx.levels) {
+  // production rules: props stand on something, nothing intersects (a second settle pass must find nothing to do)
+  const sc = lv.settleCheck; if (sc && (sc.dropped || sc.shifted || sc.snapped)) fail(lv.key, `props not settled: ${sc.snapped} floating / sunk, ${sc.shifted} off their shelf, ${sc.dropped} intersecting`, sc.list.slice(0, 4).map(w => w.join(' ')).join('; '));
+  for (const q of lv.props) if (q.p.some(v => !Number.isFinite(v))) fail(lv.key, 'NaN prop', q.k);
   if (lv.unhit.length) fail(lv.key, 'openings not on any wall', lv.unhit.join(', '));
   lv.cells.forEach((c, i) => {
     if (!c.A.p.length) fail(lv.key, 'cell has no geometry', c.n);
