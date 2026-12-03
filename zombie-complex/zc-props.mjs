@@ -105,7 +105,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   // (or ?ktx2=off, or no renderer) falls back to the JPEG / PNG.
   const KQ = new URLSearchParams(location.search).get('ktx2');
   let kl = null;
-  if (renderer && KQ !== 'off') try { kl = new KTX2Loader().setTranscoderPath(new URL('../cqc/vendor/three/examples/jsm/libs/basis/', location.href).href).detectSupport(renderer); } catch (e) { console.warn('ktx2', e); }
+  if (renderer && KQ !== 'off') try { kl = new KTX2Loader().setTranscoderPath(new URL('../cqc/vendor/three/examples/jsm/libs/basis/', import.meta.url).href).detectSupport(renderer); } catch (e) { console.warn('ktx2', e); }
   const finishTex = (x, srgb) => { x.flipY = false; x.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.anisotropy = GFXOPT.aniso; x.wrapS = x.wrapT = THREE.RepeatWrapping; x.needsUpdate = true; return x; };
   const loadTex = (f, srgb) => kl ? kl.loadAsync(base + f.replace(/\.(jpg|png)$/, '.ktx2')).then(x => finishTex(x, srgb), () => tl.loadAsync(base + f).then(x => finishTex(x, srgb)))
     : tl.loadAsync(base + f).then(x => finishTex(x, srgb));

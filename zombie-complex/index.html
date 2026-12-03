@@ -36,11 +36,10 @@
 <script type="module">
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { buildComplex, loadSetsG, levelAtY, LEVEL_Y, DIM } from './zc-build.mjs';
+import { levelAtY, LEVEL_Y, DIM } from './zc-build.mjs';
+import { createComplex } from './zc-world.mjs';
 import { FLOORS, CORE, doorsOf } from './levels.mjs';
-import { GFXOPT, finishTextures, signAtlas, LOOK, levelMaterial, waterMaterial, leafHook, propHook } from './zc-look.mjs';
-import { packLevel, lmUV, lmRect, vertexLitList } from './zc-light.mjs';
-import { initProps } from './zc-props.mjs';
+import { GFXOPT, LOOK } from './zc-look.mjs';
 import { initNPC } from './zc-npc.mjs';
 import { initPlayer } from './zc-player.mjs';
 import { createArms } from './zc-arms.mjs';
@@ -55,36 +54,7 @@ const QS = new URLSearchParams(location.search);
 const hud = document.getElementById('hud'), msgEl = document.getElementById('msg');
 let msgT = 0; const say = t => { msgEl.textContent = t; msgEl.style.opacity = 1; msgT = 2.2; };
 
-await RAPIER.init();
-const t0 = performance.now();
-const CX = buildComplex();
-const { levels, N, portals, portalsOf, cellLevel } = CX;
-const buildMs = performance.now() - t0;
 
-// ---------------------------------------------------------------- Phase 3: baked light for the replica levels (bake/<key>.*)
-// A level whose bake is missing or out of date (signature) falls back to the greybox material.
-const BAKE = { ok: [], why: [] };
-const FIN = await finishTextures();
-LOOK.uTexA.value = FIN.alb; LOOK.uTexN.value = FIN.nor; LOOK.uTexO.value = FIN.orm;
-LOOK.uLevel0.value = LEVEL_Y.b; LOOK.uFtf.value = DIM.ftf; LOOK.uDampTop.value = LEVEL_Y.b + DIM.ftf - 0.1;
-await Promise.all(levels.map(async (lv, L) => {
-  if (!lv.rep) return;
-  try {
-    const pack = packLevel(lv), j = await (await fetch(`bake/${lv.key}.json`, { cache: 'no-cache' })).json();
-    if (j.sig !== pack.sig) { BAKE.why.push(`${lv.key}: bake out of date`); return; }
-    const vl = new Uint8Array(await (await fetch(`bake/${lv.key}.vl`, { cache: 'no-cache' })).arrayBuffer());
-    const tex = await new THREE.TextureLoader().loadAsync(`bake/${lv.key}.png`);
-    const ldir = await new THREE.TextureLoader().loadAsync(`bake/${lv.key}_d.png`).catch(() => null);   // light direction (bake_light.mjs); none = flat
-    tex.flipY = false; tex.colorSpace = THREE.NoColorSpace; tex.generateMipmaps = false; tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
-    if (ldir) { ldir.flipY = false; ldir.colorSpace = THREE.NoColorSpace; ldir.generateMipmaps = false; ldir.minFilter = ldir.magFilter = THREE.LinearFilter; ldir.needsUpdate = true; }
-    LOOK.uEmax.value = j.emax;
-    lv.cells.forEach(c => { c.uv = lmUV(c.A, pack); c.uvr = lmRect(c.A, pack); c.vl = new Float32Array(c.A.lq.length * 3); if (c.W.p.length) c.wuv = lmUV(c.W, pack, c.A); });
-    const list = vertexLitList(lv);
-    for (let k = 0; k < list.length; k += 2) { const c = lv.cells[list[k]], i = list[k + 1], b = 3 * (k / 2); c.vl[3 * i] = vl[b] / 255; c.vl[3 * i + 1] = vl[b + 1] / 255; c.vl[3 * i + 2] = vl[b + 2] / 255; }
-    lv.mat = levelMaterial(tex, signAtlas(lv.signs), ldir); lv.wmat = waterMaterial(tex); lv.doorLight = j.doors; lv.propLight = j.props || []; lv.baked = true; BAKE.ok.push(lv.key);
-  } catch (e) { BAKE.why.push(`${lv.key}: no bake (${e.message})`); }
-}));
-LOOK.uWaterY.value = LEVEL_Y.b + DIM.waterH;
 
 // ---------------------------------------------------------------- renderer, scene
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -110,279 +80,20 @@ torch.position.set(0.18, -0.15, 0); torch.target.position.set(0.18, -0.15, -1);
 camera.add(torch, torch.target);
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); if (typeof MIR !== 'undefined' && MIR) MIR.resize(); });
 
-const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0 });
-const WATER = new THREE.MeshStandardMaterial({ color: 0x2c5a72, roughness: 0.08, metalness: 0.0, transparent: true, opacity: 0.55, depthWrite: false });
-
-// ---------------------------------------------------------------- physics (all colliders made once, enabled per loaded cell)
+// ---------------------------------------------------------------- the world (zc-world.mjs: also CQC's Zombie Complex map)
+await RAPIER.init();
 const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
-const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-const colByCell = Array.from({ length: N }, () => []), allCols = [];
-const _q = new THREE.Quaternion();
-for (const lv of levels) for (const c of lv.colliders) {
-  let d;
-  if (c.t === 'cyl') d = RAPIER.ColliderDesc.cylinder(c.hh, c.r).setTranslation(...c.c);
-  else {
-    d = RAPIER.ColliderDesc.cuboid(Math.max(c.h[0], 0.005), Math.max(c.h[1], 0.005), Math.max(c.h[2], 0.005)).setTranslation(...c.c);
-    if (c.t === 'ramp') d.setRotation({ x: c.q[0], y: c.q[1], z: c.q[2], w: c.q[3] });
-  }
-  const col = world.createCollider(d, ground); col.setEnabled(false);
-  const rec = { col, cells: c.cells.map(i => lv.base + i), on: false }; allCols.push(rec);
-  for (const g of rec.cells) colByCell[g].push(rec);
-}
+const W = await createComplex({ RAPIER, world, scene, renderer, headset: HEADSET_UA, labels: !QS.has('nolabels'), say });
+const { CX, levels, N, portals, portalsOf, cellLevel, buildMs, BAKE, MAT, WATER, allCols, DOORS, KIT, JD, leafL, cellMesh, cellWater, cellAcc, cellName, ROOMNO, CELLBOX, STREAM,
+  streamTick, setStreamCell, cull, sphVis, roomTags, useDoor, doorsTick, pushDoors, jailTick, BLK, blackout, blackoutTick, cellOfP } = W;
+const KITC = new THREE.Vector3(), _ay = new THREE.Vector3(0, 1, 0); let freeze = false;
 
-// ---------------------------------------------------------------- doors: one instanced mesh for every leaf, kinematic leaf colliders
-const DOORS = [];
-const DCOL = { room: 0x9c8f78, stair: 0x6d7f8f, fire: 0x7d8a6a, blast: 0x7a7e84, lock: 0x8a4038 };
-for (const lv of levels) for (const d of lv.doors) {
-  d.L = levels.indexOf(lv); d.cur = 0; d.tgt = 0; d.sign = 1; d.idle = 0;
-  if (!d.lock && (d.kind === 'room' || d.kind === 'stair' || d.kind === 'blast')) { d.cur = d.tgt = 1; }  // ransacked: room doors left open
-  d.maxA = d.kind === 'blast' ? Math.PI / 2 : Math.PI * 0.52;
-  d.cells = [portals[d.portal]?.a, portals[d.portal]?.b].filter(g => g >= 0);
-  DOORS.push(d);
-}
-const nLeaves = DOORS.reduce((s, d) => s + d.leaves.length, 0);
-const leafMat = new THREE.MeshStandardMaterial({ roughness: 0.65, metalness: 0.15 }); leafHook(leafMat);
-const leafGeo = new THREE.BoxGeometry(1, 1, 1), leafL = new Float32Array(nLeaves * 2).fill(-1), leafM = new Float32Array(nLeaves * 16);   // sources (per leaf); the mesh gets only the visible ones
-const leafA = new THREE.InstancedBufferAttribute(new Float32Array(nLeaves * 2), 2); leafGeo.setAttribute('aLeaf', leafA);
-const leafMesh = new THREE.InstancedMesh(leafGeo, leafMat, nLeaves);
-leafMesh.frustumCulled = false; leafMesh.castShadow = leafMesh.receiveShadow = true; scene.add(leafMesh);
-{ let k = 0; const c = new THREE.Color(), di = new Map(); for (const d of DOORS) { const lv = levels[d.L], n = di.get(d.L) ?? 0; di.set(d.L, n + 1);
-    for (const l of d.leaves) { l.i = k++; leafMesh.setColorAt(l.i, c.setHex(d.lock ? DCOL.lock : DCOL[d.kind] ?? DCOL.room)); if (lv.baked && lv.doorLight[n]) { leafL[2 * l.i] = lv.doorLight[n][0]; leafL[2 * l.i + 1] = lv.doorLight[n][1]; } } } }
-const _m = new THREE.Matrix4(), _s = new THREE.Matrix4(), _sc = new THREE.Matrix4(), _ax = new THREE.Vector3(), _ay = new THREE.Vector3(0, 1, 0), _az = new THREE.Vector3(), _p = new THREE.Vector3();
-// door hardware: kick plates, lever handles + roses, vision panels, push bars, blast-door handles and hazard stripes.
-// One instanced mesh; each part rides its leaf (offset in the leaf frame: x from the leaf centre toward the latch, y up, z out).
-const HW = [], HWC = { steel: 0xa7aaac, black: 0x1e1f20, glass: 0x1d2a32, yellow: 0xd2ad1e, dark: 0x2b2d2e };
-for (const d of DOORS) for (const l of d.leaves) {
-  const w = l.w, h = d.h, t = d.thick / 2, add = (x, y, z, sx, sy, sz, c) => HW.push({ l, d, x, y: y - h / 2, z, sx, sy, sz, c });
-  const both = (x, y, z, sx, sy, sz, c) => { add(x, y, z + t, sx, sy, sz, c); add(x, y, -z - t, sx, sy, sz, c); };
-  if (d.kind === 'blast') {
-    both(w / 2 - 0.2, 1.0, 0.06, 0.06, 0.9, 0.06, HWC.dark);                                   // grab bar on standoffs
-    for (let k = 0; k < Math.floor(w / 0.16); k++) if (k % 2 === 0) both(-w / 2 + 0.08 + k * 0.16, 0.12, 0.002, 0.15, 0.16, 0.004, HWC.yellow);
-    continue;
-  }
-  both(0, 0.17, 0.0015, w - 0.08, 0.25, 0.003, HWC.steel);                                     // kick plates
-  if (d.kind === 'fire') {
-    both(0.02, 1.0, 0.045, w * 0.78, 0.045, 0.035, HWC.steel);                                 // push bar
-    both(-w * 0.36, 1.0, 0.022, 0.03, 0.07, 0.045, HWC.dark); both(w * 0.4, 1.0, 0.022, 0.06, 0.08, 0.045, HWC.dark);
-    both(0, 1.5, 0.001, 0.22, 0.42, 0.002, HWC.glass);                                        // wired-glass panel
-  } else {
-    both(w / 2 - 0.08, 1.05, 0.006, 0.065, 0.065, 0.012, HWC.steel);                           // rose
-    both(w / 2 - 0.13, 1.05, 0.045, 0.13, 0.022, 0.022, HWC.steel);                            // lever
-    both(w / 2 - 0.08, 1.05, 0.025, 0.02, 0.02, 0.04, HWC.steel);
-    if (d.kind === 'stair') both(0, 1.45, 0.001, 0.16, 0.6, 0.002, HWC.glass);                // narrow vision panel
-  }
-}
-const hwGeo = new THREE.BoxGeometry(1, 1, 1), hwL = new Float32Array(HW.length * 2).fill(-1), hwM = new Float32Array(HW.length * 16);
-const hwA = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, HW.length) * 2), 2); hwGeo.setAttribute('aLeaf', hwA);
-const hwMat = new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.6 }); leafHook(hwMat, 4);
-const hwMesh = new THREE.InstancedMesh(hwGeo, hwMat, Math.max(1, HW.length)); hwMesh.frustumCulled = false; scene.add(hwMesh);
-{ const c = new THREE.Color(); HW.forEach((p, i) => { hwMesh.setColorAt(i, c.setHex(p.c)); (p.l.hw ||= []).push(i); }); }
-// ---------------------------------------------------------------- baked models: CQC's extinguisher (models/extinguisher.bin +
-// its painted atlas), one instanced mesh, an instance shown only while its cell is drawn, lit by the bake (aPL).
-const PROPS = [];
-for (const lv of levels) for (let i = 0; i < (lv.props || []).length; i++) if (lv.props[i].k === 'ext') PROPS.push({ pr: lv.props[i], g: lv.base + lv.props[i].ci, L: lv.baked ? (lv.propLight[i] || [0.6, 0.15]) : [0.6, 0.15], on: false });
-let propMesh = null;
-const _pm = new THREE.Matrix4(), _p0 = new THREE.Matrix4().makeScale(0, 0, 0);
-function propVis() {                                   // only the extinguishers seen, packed at the front
-  if (!propMesh) return; let ch = false;
-  for (const q of PROPS) { const v = sphVis(q.g, q.sph); if (v !== q.on) { q.on = v; ch = true; } }
-  if (!ch) return;
-  let n = 0; const pl = propMesh.geometry.attributes.aPL;
-  for (const q of PROPS) if (q.on) { propMesh.setMatrixAt(n, q.m); pl.setXY(n, q.L[0], q.L[1]); n++; }
-  propMesh.count = n; propMesh.visible = n > 0; propMesh.instanceMatrix.needsUpdate = true; pl.needsUpdate = true;
-}
-if (PROPS.length) try {
-  const buf = await (await fetch('models/extinguisher.bin')).arrayBuffer(), nv = new Uint32Array(buf, 4, 1)[0];
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(buf, 8, nv * 3), 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(buf, 8 + nv * 12, nv * 3), 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(buf, 8 + nv * 24, nv * 2), 2));
-  const tl = new THREE.TextureLoader(), [map, orm] = await Promise.all([tl.loadAsync('models/ext_map.jpg'), tl.loadAsync('models/ext_orm.png')]);
-  map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = orm.anisotropy = GFXOPT.aniso;
-  const mat = new THREE.MeshStandardMaterial({ map, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1 }); propHook(mat);
-  const pl = new Float32Array(PROPS.length * 2); PROPS.forEach((q, i) => { pl[2 * i] = q.L[0]; pl[2 * i + 1] = q.L[1]; });
-  g.setAttribute('aPL', new THREE.InstancedBufferAttribute(pl, 2));
-  propMesh = new THREE.InstancedMesh(g, mat, PROPS.length); propMesh.frustumCulled = false; propMesh.castShadow = true;
-  PROPS.forEach((q, i) => { const [nx, nz] = q.pr.n; q.m = new THREE.Matrix4().makeRotationY(Math.atan2(nx, nz)).setPosition(q.pr.p[0], q.pr.p[1], q.pr.p[2]); propMesh.setMatrixAt(i, _p0);
-    q.sph = new THREE.Sphere(new THREE.Vector3(q.pr.p[0] + nx * 0.1, q.pr.p[1] + 0.6, q.pr.p[2] + nz * 0.1), 0.55); });
-  propMesh.count = 0; propMesh.visible = false;
-  scene.add(propMesh);
-} catch (e) { console.warn('extinguisher model', e); }
-function poseLeaf(d, l) {
-  const a = d.cur * d.maxA * d.sign, ca = Math.cos(a), sa = Math.sin(a);
-  const ex = l.e[0] * ca + d.n[0] * sa, ez = l.e[1] * ca + d.n[1] * sa;
-  _ax.set(ex, 0, ez); _az.set(-ez, 0, ex);
-  const cx = l.hinge[0] + ex * l.w / 2, cz = l.hinge[1] + ez * l.w / 2, cy = d.y0 + d.h / 2;
-  _m.makeBasis(_ax, _ay, _az).setPosition(cx, cy, cz);
-  if (l.jm) { const G = l.jg; l.jm.copy(_m).multiply(_sc.makeTranslation(0, -d.h / 2, 0)).multiply(_sc.makeScale(l.w / G.sx, d.h / G.sy, G.sz)); JD.dirty = true; }
-  else _s.copy(_m).multiply(_sc.makeScale(l.w, d.h, d.thick)).toArray(leafM, l.i * 16);
-  if (l.hw && !l.jm) for (const i of l.hw) { const p = HW[i]; _s.copy(_m).multiply(_sc.makeTranslation(p.x, p.y, p.z)).multiply(_sc.makeScale(p.sx, p.sy, p.sz)).toArray(hwM, i * 16); }
-  DP.dirty = true;
-  _q.setFromRotationMatrix(_m);
-  if (!l.body) {
-    l.body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(cx, cy, cz).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }));
-    l.col = world.createCollider(RAPIER.ColliderDesc.cuboid(l.w / 2, d.h / 2, d.thick / 2), l.body); l.col.setEnabled(false);
-  } else { l.body.setNextKinematicTranslation({ x: cx, y: cy, z: cz }); l.body.setNextKinematicRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }); }
-}
-// Door leaves and their hardware: each frame only the doors seen (a door cell drawn and the opening inside its portal rect)
-// are packed into the two meshes (matrices, colours, baked light); hidden doors cost nothing.
-const DP = { dirty: true, leafC: leafMesh.instanceColor.array.slice(), hwC: hwMesh.instanceColor.array.slice() };
-for (const d of DOORS) { let x = 0, z = 0; for (const l of d.leaves) { x += l.hinge[0] + l.e[0] * l.w / 2; z += l.hinge[1] + l.e[1] * l.w / 2; }
-  d.sph = new THREE.Sphere(new THREE.Vector3(x / d.leaves.length, d.y0 + d.h / 2, z / d.leaves.length), 0.6 + d.leaves.reduce((a, l) => a + l.w, 0)); d.vis = 0; }
-for (const d of DOORS) for (const l of d.leaves) poseLeaf(d, l);
-HW.forEach((p, i) => { hwL[2 * i] = leafL[2 * p.l.i]; hwL[2 * i + 1] = leafL[2 * p.l.i + 1]; });
-function doorPack() {
-  let ch = DP.dirty; DP.dirty = false;
-  for (const d of DOORS) { const v = d.cells.some(g => sphVis(g, d.sph)) ? 1 : 0; if (v !== d.vis) { d.vis = v; ch = true; } }
-  if (!ch) return;
-  const LM = leafMesh.instanceMatrix.array, LC = leafMesh.instanceColor.array, HM = hwMesh.instanceMatrix.array, HC = hwMesh.instanceColor.array;
-  let n = 0, h = 0;
-  for (const d of DOORS) { if (!d.vis) continue;
-    for (const l of d.leaves) { if (l.jm) continue;
-      LM.set(leafM.subarray(l.i * 16, l.i * 16 + 16), n * 16); LC.set(DP.leafC.subarray(l.i * 3, l.i * 3 + 3), n * 3); leafA.array[2 * n] = leafL[2 * l.i]; leafA.array[2 * n + 1] = leafL[2 * l.i + 1]; n++;
-      if (l.hw) for (const i of l.hw) { HM.set(hwM.subarray(i * 16, i * 16 + 16), h * 16); HC.set(DP.hwC.subarray(i * 3, i * 3 + 3), h * 3); hwA.array[2 * h] = hwL[2 * i]; hwA.array[2 * h + 1] = hwL[2 * i + 1]; h++; } } }
-  leafMesh.count = n; leafMesh.visible = n > 0; hwMesh.count = h; hwMesh.visible = h > 0;
-  for (const a of [leafMesh.instanceMatrix, leafMesh.instanceColor, leafA, hwMesh.instanceMatrix, hwMesh.instanceColor, hwA]) a.needsUpdate = true;
-}
-const portalOpen = p => p.always || !p.door || p.door.cur > 0.04;
-for (const d of DOORS) if (portals[d.portal]) portals[d.portal].door = d;
 
-// ---------------------------------------------------------------- cell meshes, built and dropped by the streamer (time-sliced)
-const cellMesh = new Array(N).fill(null), cellWater = new Array(N).fill(null), cellAcc = [], cellName = [];
-let KIT = null; const KITC = new THREE.Vector3();
-try { KIT = await initProps({ scene, levels, cellMesh, propHook, leafHook, renderer, shadows: !HEADSET_UA, inArea: g => STREAM.now.has(g) || !!(cellMesh[g] && cellMesh[g].visible) }); } catch (e) { console.warn('kit props', e); }
+
+
 let NPC = null; if (KIT && !/[?&]npc=off/.test(location.search)) try { NPC = await initNPC({ scene, levels, KIT, cellMesh }); window.__zcNPC = NPC; } catch (e) { console.warn('npc', e); }   // animated characters (zc-npc.mjs; ?npc=off)
-// Door models (models/ph), one leaf per instance scaled to its opening, lit by the leaf's bake, near / far by distance,
-// drawn while one of the door's cells is drawn. Stair doors: the steel corridor door ('jaildoor'). Room doors: the user's
-// office doors (Sketchfab, CC-BY), 'odoorB' (storage plate) on stores / plant / armoury / food rooms, 'odoorA' (name plate
-// with an OCCUPIED slider) on the rest. The office model has one lever (front only): a mirrored copy goes on the back; its
-// front (the sign) faces the corridor (a single leaf hinges on the other jamb when that is needed). Each sign plate gets a
-// label (room name, ROOM #n) from one R8 atlas, drawn over the plate within 12 m.
-const JD = { groups: [], list: [], meshes: [], dirty: true, lab: null };
-const ROOMUSE = { off: 'OFFICE', soq: 'QUARTERS', store: 'STORE', arm: 'ARMOURY', bunk: 'BUNK ROOM', med: 'MEDICAL', food: 'FOOD STORE', plant: 'PLANT ROOM', mess: 'MESS', rec: 'RECORDS', wc: 'WASHROOM', cmd: 'OPERATIONS' };
-const PLATE = { odoorA: [0.0316, 1.798, 0.4405, 1.9141, -0.0009, 'A'], odoorB: [0.0344, 1.834, 0.435, 1.9362, -0.0009, 'B'] };   // model x0 y0 x1 y1, face z
-function prepOffice(P) {           // centre the leaf in z, turn 180 deg (lever on the latch side), mirror the lever onto the back
-  const z0 = -0.0345, hand = (x, y, z) => x > -0.53 && x < -0.29 && y > 0.9 && y < 1.11 && z > -0.002;
-  for (const pt of P.parts) {
-    const g = pt.geo, pos = g.attributes.position.array, nrm = g.attributes.normal.array, uv = g.attributes.uv.array, nv = pos.length / 3;
-    const isH = new Uint8Array(nv); for (let i = 0; i < nv; i++) isH[i] = hand(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]) ? 1 : 0;
-    const hv = []; for (let i = 0; i < nv; i++) if (isH[i]) hv.push(i);
-    const P2 = new Float32Array((nv + hv.length) * 3), N2 = new Float32Array((nv + hv.length) * 3), U2 = new Float32Array((nv + hv.length) * 2), map = new Int32Array(nv).fill(-1);
-    P2.set(pos); N2.set(nrm); U2.set(uv);
-    hv.forEach((i, k) => { const j = nv + k; map[i] = j; P2[3 * j] = pos[3 * i]; P2[3 * j + 1] = pos[3 * i + 1]; P2[3 * j + 2] = 2 * z0 - pos[3 * i + 2];
-      N2[3 * j] = nrm[3 * i]; N2[3 * j + 1] = nrm[3 * i + 1]; N2[3 * j + 2] = -nrm[3 * i + 2]; U2[2 * j] = uv[2 * i]; U2[2 * j + 1] = uv[2 * i + 1]; });
-    for (let i = 0; i < P2.length; i += 3) { P2[i] = -P2[i]; P2[i + 2] = -(P2[i + 2] - z0); N2[i] = -N2[i]; N2[i + 2] = -N2[i + 2]; }
-    const attr = { position: new THREE.BufferAttribute(P2, 3), normal: new THREE.BufferAttribute(N2, 3), uv: new THREE.BufferAttribute(U2, 2) };
-    const idx = src => { const I = src.index.array, out = []; for (let t = 0; t < I.length; t += 3) { out.push(I[t], I[t + 1], I[t + 2]);
-      if (isH[I[t]] && isH[I[t + 1]] && isH[I[t + 2]]) out.push(map[I[t]], map[I[t + 2]], map[I[t + 1]]); }   // mirrored: winding reversed
-      const ng = new THREE.BufferGeometry(); for (const k in attr) ng.setAttribute(k, attr[k]); ng.setIndex(out); ng.boundingSphere = src.boundingSphere; return ng; };
-    const far = pt.far === pt.geo ? null : pt.far; pt.geo = idx(g); pt.far = far ? idx(far) : pt.geo;
-  }
-}
-if (KIT) try {
-  for (const d of DOORS) if (d.kind === 'room') { const lv = levels[d.L], c = d.cells.map(g => cellAcc[g] || levels[cellLevel[g]].cells[g - levels[cellLevel[g]].base]).find(c => c && !c.corr);
-    d.style = c && /store|plant|arm|food/.test(c.t || '') ? 'odoorB' : 'odoorA'; }
-  for (const [key, sz, sel] of [['jaildoor', 0.7, d => d.kind === 'stair'], ['odoorA', 0.62, d => d.style === 'odoorA'], ['odoorB', 0.62, d => d.style === 'odoorB']]) {
-    const P = await KIT.proto(key); if (!P) continue;
-    if (PLATE[key]) prepOffice(P);
-    const G = { key, sx: P.size[0], sy: P.size[1], sz, list: [], meshes: [], plate: PLATE[key] };
-    for (const d of DOORS) if (sel(d)) for (const l of d.leaves) { l.jm = new THREE.Matrix4(); l.jg = G; const q = { d, l, s: -1 }; G.list.push(q); JD.list.push(q); }
-    for (const pt of P.parts) for (const g of [pt.geo, pt.far]) {
-      if (G.meshes.some(m => m.geometry === g)) continue;
-      const pl = new THREE.InstancedBufferAttribute(new Float32Array(G.list.length * 2), 2); g.setAttribute('aPL', pl);
-      const im = new THREE.InstancedMesh(g, pt.mat, Math.max(1, G.list.length)); im.frustumCulled = false; im.count = 0; im.userData.pl = pl; im.userData.far = g === pt.far && pt.far !== pt.geo; im.castShadow = !im.userData.far; im.userData.both = pt.far === pt.geo;
-      scene.add(im); G.meshes.push(im); JD.meshes.push(im);
-    }
-    JD.groups.push(G);
-  }
-  // sign faces the corridor: front of a prepared office leaf (closed) = (e.z, -e.x); hinge on the other jamb when it faces a room and the other side is a corridor
-  const cellAtW = (d, x, z) => { const lv = levels[d.L], i = lv.S.cellAt(x, z); return i >= 0 ? lv.base + i : -1; };
-  const isCorr = g => g >= 0 && !!(levels[cellLevel[g]].cells[g - levels[cellLevel[g]].base].corr);
-  for (const q of JD.list) { const { d, l } = q; if (!l.jg.plate) continue;
-    const cx = l.hinge[0] + l.e[0] * l.w / 2, cz = l.hinge[1] + l.e[1] * l.w / 2, fx = l.e[1], fz = -l.e[0];
-    const fr = cellAtW(d, cx + fx * 0.5, cz + fz * 0.5), bk = cellAtW(d, cx - fx * 0.5, cz - fz * 0.5);
-    if (d.leaves.length === 1 && !isCorr(fr) && isCorr(bk)) { l.hinge = [l.hinge[0] + l.e[0] * (l.w + 0.01), l.hinge[1] + l.e[1] * (l.w + 0.01)]; l.e = [-l.e[0], -l.e[1]]; q.room = fr; }
-    else q.room = isCorr(bk) ? fr : bk;
-  }
-  for (const q of JD.list) poseLeaf(q.d, q.l);
-  JD.lab = makeDoorLabels(JD.list.filter(q => q.l.jg.plate));
-} catch (e) { console.warn('door models', e); }
-function makeDoorLabels(qs) {
-  if (!qs.length) return null;
-  const CW = 224, CH = 64, COLS = 9, ROWS = Math.ceil(qs.length / COLS), W = CW * COLS, H = ROWS * CH;   // 3.5 : 1 cells, ~4 MB with mips
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d');
-  x.fillStyle = '#000'; x.fillRect(0, 0, W, H); x.textAlign = 'center'; x.textBaseline = 'middle';
-  const fit = (t, px, maxW) => { let s = px; do { x.font = `bold ${s}px Arial, Helvetica, sans-serif`; s--; } while (x.measureText(t).width > maxW && s > 8); };
-  qs.forEach((q, i) => {
-    const ox = (i % COLS) * CW, oy = Math.floor(i / COLS) * CH, g = q.room, A = q.l.jg.plate[5] === 'A';
-    const c = g >= 0 ? levels[cellLevel[g]].cells[g - levels[cellLevel[g]].base] : null;
-    let name = (c ? c.n : 'ROOM').toUpperCase(); if (c && /^\d+[A-Z]?$/.test(c.n) && ROOMUSE[c.t]) name = ROOMUSE[c.t] + ' ' + c.n;
-    const no = 'ROOM ' + (g + 1);
-    x.save(); x.translate(ox, oy); x.scale(CW / 256, CH / 72);   // drawn in a 256 x 72 frame
-    if (A) {                                   // grey bar, a groove, then the lower bar split (number | OCCUPIED)
-      x.fillStyle = '#d4d4d2'; x.fillRect(0, 0, 256, 72); x.fillStyle = '#9a9a96'; x.fillRect(0, 39, 256, 3); x.fillRect(128, 42, 2, 24); x.fillRect(0, 66, 256, 2);
-      x.fillStyle = '#202020'; fit(name, 22, 238); x.fillText(name, 128, 20); fit(no, 16, 116); x.fillText(no, 64, 54); fit('OCCUPIED', 15, 116); x.fillText('OCCUPIED', 192, 54);
-    } else {                                   // rounded brushed plate, two lines
-      x.fillStyle = '#4a3020'; x.fillRect(0, 0, 256, 72); x.fillStyle = '#c9c9c7'; x.beginPath(); x.roundRect(2, 2, 252, 68, 9); x.fill();
-      x.fillStyle = '#1c1c1c'; fit(name, 22, 234); x.fillText(name, 128, 25); fit(no, 18, 216); x.fillText(no, 128, 52);
-    }
-    x.restore();
-  });
-  const im = x.getImageData(0, 0, W, H).data, r8 = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) r8[i] = im[4 * i];   // grey only: one channel
-  const tex = new THREE.DataTexture(r8, W, H, THREE.RedFormat); tex.flipY = false; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = GFXOPT.aniso; tex.needsUpdate = true;
-  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  propHook(mat); const ob = mat.onBeforeCompile;
-  mat.onBeforeCompile = sh => { ob(sh);
-    sh.uniforms.uCell = { value: new THREE.Vector2(CW / W, CH / H) };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aCell; uniform vec2 uCell;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = vec2(uv.x, 1.0 - uv.y) * uCell + aCell;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'float zcLab = texture2D(map, vMapUv).r; diffuseColor.rgb *= vec3(pow(zcLab, 2.2));');
-  };
-  mat.customProgramCacheKey = () => 'zc-doorlab-1';
-  const geo = new THREE.PlaneGeometry(1, 1), cell = new Float32Array(qs.length * 2), pl = new THREE.InstancedBufferAttribute(new Float32Array(qs.length * 2), 2), ca = new THREE.InstancedBufferAttribute(new Float32Array(qs.length * 2), 2);
-  qs.forEach((q, i) => { cell[2 * i] = (i % COLS) * CW / W; cell[2 * i + 1] = Math.floor(i / COLS) * CH / H;
-    const [x0, y0, x1, y1, zf] = q.l.jg.plate; q.lm = new THREE.Matrix4().makeTranslation(-(x0 + x1) / 2, (y0 + y1) / 2, -(zf + 0.0345) - 0.0006).multiply(new THREE.Matrix4().makeRotationY(Math.PI)).multiply(new THREE.Matrix4().makeScale(x1 - x0, y1 - y0, 1)); });
-  geo.setAttribute('aPL', pl); geo.setAttribute('aCell', ca);
-  const mesh = new THREE.InstancedMesh(geo, mat, qs.length); mesh.frustumCulled = false; mesh.count = 0; scene.add(mesh);
-  return { mesh, qs, cell, pl, ca, m: new THREE.Matrix4() };
-}
-const _jv = new THREE.Vector3(); window.__zcJD = JD; JD.close = d => { d.cur = d.tgt = 0; for (const l of d.leaves) poseLeaf(d, l); };
-function jailTick(dt, cam) {
-  if (!JD.meshes.length) return;
-  let ch = JD.dirty; JD.dirty = false;
-  for (const q of JD.list) { const s = q.d.vis ? (_jv.setFromMatrixPosition(q.l.jm).distanceTo(cam) > 7 ? 2 : 1) : 0, lab = s && _jv.distanceToSquared(cam) < 144 ? 1 : 0; if (s !== q.s || lab !== q.lab) { q.s = s; q.lab = lab; ch = true; } }   // 0 hidden, 1 near, 2 far
-  if (!ch) return;
-  for (const G of JD.groups) for (const im of G.meshes) {
-    let n = 0; const pl = im.userData.pl;
-    for (const q of G.list) {
-      if (!q.s || (im.userData.both ? false : q.s !== (im.userData.far ? 2 : 1))) continue;
-      im.setMatrixAt(n, q.l.jm); pl.setXY(n, leafL[2 * q.l.i], leafL[2 * q.l.i + 1]); n++;
-    }
-    im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true; pl.needsUpdate = true;
-  }
-  const L = JD.lab; if (L) { let n = 0;
-    for (let i = 0; i < L.qs.length; i++) { const q = L.qs[i]; if (!q.lab) continue;
-      L.m.multiplyMatrices(q.l.jm, q.lm); L.mesh.setMatrixAt(n, L.m); L.pl.setXY(n, leafL[2 * q.l.i], leafL[2 * q.l.i + 1]); L.ca.setXY(n, L.cell[2 * i], L.cell[2 * i + 1]); n++; }
-    L.mesh.count = n; L.mesh.visible = n > 0; L.mesh.instanceMatrix.needsUpdate = true; L.pl.needsUpdate = true; L.ca.needsUpdate = true; }
-}
-for (const lv of levels) lv.cells.forEach((c, i) => { cellAcc[lv.base + i] = c; cellName[lv.base + i] = c.n; });
-// ---------------------------------------------------------------- room numbers (for bug reports): every cell (room, corridor
-// segment, stair hall) has a fixed number = its global cell index + 1 (ROOMS.md lists them). A tag floats at 2.05 m in
-// the middle of each cell, drawn while the cell is drawn; L (desktop) or the left controller's Y button shows / hides them.
-const ROOMNO = { on: !QS.has('nolabels'), tags: [] };
-{ const CW = 128, CH = 64, COLS = 16, cv = document.createElement('canvas'); cv.width = CW * COLS; cv.height = CH * Math.ceil(N / COLS);
-  const g2 = cv.getContext('2d'); g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.font = 'bold 44px sans-serif';
-  for (let g = 0; g < N; g++) { const x = (g % COLS) * CW, y = Math.floor(g / COLS) * CH;
-    g2.fillStyle = '#c8102e'; g2.beginPath(); g2.roundRect(x + 4, y + 4, CW - 8, CH - 8, 12); g2.fill(); g2.strokeStyle = '#fff'; g2.lineWidth = 3; g2.stroke();
-    g2.fillStyle = '#fff'; g2.fillText('#' + (g + 1), x + CW / 2, y + CH / 2 + 2); }
-  const atlas = new THREE.CanvasTexture(cv); atlas.colorSpace = THREE.SRGBColorSpace; atlas.anisotropy = 4;
-  for (const lv of levels) lv.cells.forEach((c, i) => { const g = lv.base + i, bb = c.bb; if (!bb) return;
-    const t = atlas.clone(); t.repeat.set(1 / COLS, CH / cv.height); t.offset.set((g % COLS) / COLS, 1 - (Math.floor(g / COLS) + 1) * CH / cv.height);
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, toneMapped: false, fog: false })); sp.scale.set(0.5, 0.25, 1);
-    sp.position.set((bb[0] + bb[2]) / 2, lv.y0 + 2.05, (bb[1] + bb[3]) / 2); sp.visible = false; sp.matrixAutoUpdate = false; sp.updateMatrix(); scene.add(sp); ROOMNO.tags[g] = sp; }); }
 // ---------------------------------------------------------------- reflection probe (zc-probe.mjs): the room you are in, box-projected
 // on its bounding box; long rooms (corridors) get a new capture every 4 m along them. ?probe=off: no probe (the old glossy guess).
-const CELLBOX = []; for (const lv of levels) lv.cells.forEach((c, i) => { if (c.bb) CELLBOX[lv.base + i] = { bb: c.bb, y0: lv.y0 }; });
 const PRB = QS.get('probe') === 'off' ? null : createProbe({ renderer, scene, torch, size: /OculusBrowser|Quest|Pico/i.test(navigator.userAgent) ? 64 : 128 });
 const _pp = new THREE.Vector3(), _pb0 = new THREE.Vector3(), _pb1 = new THREE.Vector3();
 // colour grade per area, eased: fluorescent green-white upstairs, sodium-warm machinery, cold damp basement, the
@@ -429,7 +140,6 @@ function onDrip(x, y, z, water) {
   if (onDripSound) onDripSound(x, y, z, water);
 }
 // ---------------------------------------------------------------- sound (zc-audio.mjs): starts with the first click / headset session
-const cellOfP = (x, y, z) => { const L = levelAtY(y), lv = levels[L]; if (!lv || !lv.S) return -1; const i = lv.S.cellAt(x, z); return i >= 0 ? lv.base + i : -1; };
 const _ln = { p: [0, 0, 0], cell: -1 };
 const AUD = QS.get('audio') === 'off' ? null : createAudio({ cellOf: cellOfP, cellBox: g => cellAcc[g] && cellAcc[g].bb, cellName: g => cellName[g], portals, portalsOf,
   lightsNear: (c, r) => { const lv = levels[P.L]; let best = r * r, hit = null; for (const l of lv.lights || []) { if (l.e) continue; const dx = l.p[0] - c.x, dy = l.p[1] - c.y, dz = l.p[2] - c.z, d = dx * dx + dy * dy + dz * dz; if (d < best) { best = d; hit = l; } }
@@ -502,97 +212,6 @@ function wristTick(xr) {
   g2.fillStyle = '#ff3b4f'; g2.font = 'bold 50px sans-serif'; g2.textBaseline = 'middle'; g2.fillText(P.cell >= 0 ? '#' + (P.cell + 1) : '#—', 16, 50);
   g2.fillStyle = '#fff'; g2.font = '30px sans-serif'; g2.fillText((cellName[P.cell] ?? '').slice(0, 24), 175, 50); wristTex.needsUpdate = true;
 }
-function roomTags() { for (let g = 0; g < N; g++) { const sp = ROOMNO.tags[g]; if (sp) sp.visible = ROOMNO.on && !!(cellMesh[g] && cellMesh[g].visible); } }
-function geoOf(A, uv, vl, uvr) {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(A.p, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(A.n, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(A.c, 3));
-  if (uv) { g.setAttribute('aLM', new THREE.BufferAttribute(uv, 2)); g.setAttribute('aLP', new THREE.Float32BufferAttribute(A.lp, 2));
-    { const nv = A.lq.length, e = new Float32Array(nv * 4); for (let i = 0; i < nv; i++) { const q = A.lq[i] >= 0 && A.q[A.lq[i]]; if (q && q.e) e.set(q.e, 4 * i); } g.setAttribute('aE', new THREE.BufferAttribute(e, 4)); } if (uvr) g.setAttribute('aLMR', new THREE.BufferAttribute(uvr, 4)); g.setAttribute('aLay', new THREE.Float32BufferAttribute(A.m, 1)); if (vl) g.setAttribute('aVL', new THREE.BufferAttribute(vl, 3)); g.setAttribute('aSU', new THREE.Float32BufferAttribute(A.su, 2)); }
-  g.computeBoundingSphere(); return g;
-}
-function buildCell(g) {
-  const c = cellAcc[g]; if (cellMesh[g]) return;
-  const lv = levels[cellLevel[g]], baked = !!lv.baked;
-  const m = new THREE.Mesh(geoOf(c.A, baked && c.uv, baked && c.vl, baked && c.uvr), baked ? lv.mat : MAT); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; m.visible = false;
-  scene.add(m); cellMesh[g] = m;
-  if (c.W.p.length) { const w = new THREE.Mesh(geoOf(c.W, baked && c.wuv), baked ? lv.wmat : WATER); w.matrixAutoUpdate = false; w.visible = false; w.renderOrder = 2; scene.add(w); cellWater[g] = w; }
-}
-function dropCell(g) {
-  for (const arr of [cellMesh, cellWater]) { const m = arr[g]; if (m) { scene.remove(m); m.geometry.dispose(); arr[g] = null; } }
-}
-const STREAM = { cur: -1, pre: new Set(), now: new Set(), lastNeed: new Float64Array(N), queue: [], builds: 0, drops: 0 };
-function streamTick(now, budgetMs = 2) {
-  const { pre } = STREAM;
-  for (const g of pre) STREAM.lastNeed[g] = now;
-  const t = performance.now();
-  while (STREAM.queue.length && performance.now() - t < budgetMs) { const g = STREAM.queue.shift(); if (pre.has(g) && !cellMesh[g]) { buildCell(g); STREAM.builds++; } }
-  for (let g = 0; g < N; g++) if (cellMesh[g] && !pre.has(g) && now - STREAM.lastNeed[g] > 3) { dropCell(g); STREAM.drops++; }   // hysteresis: two doors away for 3 s
-}
-function setStreamCell(g) {
-  if (g === STREAM.cur || g < 0) return;
-  STREAM.cur = g; const S = loadSetsG(CX, g); STREAM.now = S.now; STREAM.pre = S.pre;
-  for (const k of S.now) if (!cellMesh[k]) buildCell(k);                                     // must exist now (normally prefetched already)
-  STREAM.queue = [...S.pre].filter(k => !cellMesh[k]);
-  for (const r of allCols) { const on = r.cells.some(k => S.pre.has(k)); if (on !== r.on) { r.col.setEnabled(on); r.on = on; } }
-  for (const d of DOORS) { const on = d.cells.some(k => S.pre.has(k)); for (const l of d.leaves) if (l.col && l.col.isEnabled() !== on) l.col.setEnabled(on); }
-}
-
-// ---------------------------------------------------------------- portal culling (screen-rect narrowing through open portals)
-const visMark = new Int32Array(N), rects = new Float32Array(N * 4); let frameNo = 0, freeze = false;
-const vp = new THREE.Matrix4(), _v4 = new THREE.Vector4();
-const stack = [];
-function cull(cam, g0) {
-  frameNo++;
-  vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-  const e = vp.elements;
-  let visible = 0;
-  const mark = (g, x0, y0, x1, y1) => {
-    const o = g * 4;
-    if (visMark[g] === frameNo) {
-      if (x0 >= rects[o] && y0 >= rects[o + 1] && x1 <= rects[o + 2] && y1 <= rects[o + 3]) return false;
-      rects[o] = Math.min(rects[o], x0); rects[o + 1] = Math.min(rects[o + 1], y0); rects[o + 2] = Math.max(rects[o + 2], x1); rects[o + 3] = Math.max(rects[o + 3], y1);
-      return true;
-    }
-    visMark[g] = frameNo; visible++; rects[o] = x0; rects[o + 1] = y0; rects[o + 2] = x1; rects[o + 3] = y1; return true;
-  };
-  stack.length = 0; mark(g0, -1, -1, 1, 1); stack.push(g0, -1, -1, 1, 1);
-  let guard = 0;
-  while (stack.length && guard++ < 4000) {
-    const y1 = stack.pop(), x1 = stack.pop(), y0 = stack.pop(), x0 = stack.pop(), g = stack.pop();
-    for (const pi of portalsOf[g]) {
-      const p = portals[pi], o = p.a === g ? p.b : p.a;
-      if (o < 0 || !cellMesh[o] || !portalOpen(p)) continue;
-      let ax = 1e9, ay = 1e9, bx = -1e9, by = -1e9, behind = 0;
-      for (const q of p.q) {
-        const w = e[3] * q[0] + e[7] * q[1] + e[11] * q[2] + e[15];
-        if (w < 0.05) { behind++; continue; }
-        const sx = (e[0] * q[0] + e[4] * q[1] + e[8] * q[2] + e[12]) / w, sy = (e[1] * q[0] + e[5] * q[1] + e[9] * q[2] + e[13]) / w;
-        ax = Math.min(ax, sx); ay = Math.min(ay, sy); bx = Math.max(bx, sx); by = Math.max(by, sy);
-      }
-      if (behind === 4) continue;
-      if (behind) { ax = x0; ay = y0; bx = x1; by = y1; }                                   // portal crosses the camera plane: keep the parent rect
-      const nx0 = Math.max(ax, x0), ny0 = Math.max(ay, y0), nx1 = Math.min(bx, x1), ny1 = Math.min(by, y1);
-      if (nx0 >= nx1 || ny0 >= ny1) continue;
-      if (mark(o, nx0, ny0, nx1, ny1)) stack.push(o, nx0, ny0, nx1, ny1);
-    }
-  }
-  for (let g = 0; g < N; g++) { const v = visMark[g] === frameNo; if (cellMesh[g]) cellMesh[g].visible = v; if (cellWater[g]) cellWater[g].visible = v; }
-  pE00 = Math.abs(cam.projectionMatrix.elements[0]) * 1.2; pE11 = Math.abs(cam.projectionMatrix.elements[5]) * 1.2;
-  propVis(); doorPack();
-  return visible;
-}
-// A bounding sphere is seen this frame when its cell is drawn and it overlaps the screen rect the portals narrowed that cell
-// to (props in a room seen through a doorway are drawn only if they show through the opening).
-let pE00 = 1, pE11 = 1;
-function sphVis(g, s) {
-  if (g < 0 || visMark[g] !== frameNo) return false;
-  const e = vp.elements, c = s.center, r = s.radius, w = e[3] * c.x + e[7] * c.y + e[11] * c.z + e[15];
-  if (w < r + 0.1) return w > -r;                                                   // reaches the camera plane
-  const sx = (e[0] * c.x + e[4] * c.y + e[8] * c.z + e[12]) / w, sy = (e[1] * c.x + e[5] * c.y + e[9] * c.z + e[13]) / w, kx = r * pE00 / w, ky = r * pE11 / w, o = g * 4;
-  return sx + kx > rects[o] && sx - kx < rects[o + 2] && sy + ky > rects[o + 1] && sy - ky < rects[o + 3];
-}
 
 // ---------------------------------------------------------------- player (Rapier character controller)
 const P = { pos: new THREE.Vector3(), vy: 0, yaw: Math.PI, pitch: 0, crouch: 0, eye: 1.62, cell: -1, L: 3 };
@@ -642,55 +261,6 @@ addEventListener('mousemove', e => {
 const camWorldPos = () => camera.getWorldPosition(new THREE.Vector3());
 const camFwd = () => camera.getWorldDirection(new THREE.Vector3());
 
-// doors: E / trigger toggles the nearest door in front; walking into a closed door pushes it open
-function leafCentre(d, l) { const a = 0, ex = l.e[0], ez = l.e[1]; return [l.hinge[0] + ex * l.w / 2, l.hinge[1] + ez * l.w / 2]; }
-function nearestDoor(pos, fwd, reach) {
-  let best = null, bd = reach;
-  for (const d of DOORS) {
-    if (Math.abs(pos.y - (d.y0 + 1.2)) > 1.6) continue;
-    for (const l of d.leaves) {
-      const [cx, cz] = leafCentre(d, l), dx = cx - pos.x, dz = cz - pos.z, dist = Math.hypot(dx, dz);
-      if (dist > bd) continue;
-      if (fwd && (dx * fwd.x + dz * fwd.z) / (dist || 1) < 0.35) continue;
-      best = d; bd = dist;
-    }
-  }
-  return best;
-}
-function swingAway(d, pos) {                         // which way to open: away from whoever opens it (one-way doors keep their side)
-  if (!d.both) { d.sign = 1; return; }
-  const l = d.leaves[0], [cx, cz] = leafCentre(d, l);
-  d.sign = ((pos.x - cx) * d.n[0] + (pos.z - cz) * d.n[1]) > 0 ? -1 : 1;
-}
-function useDoor(pos, fwd) {
-  const d = nearestDoor(pos, fwd, 2.4); if (!d) return;
-  if (d.lock) { say(d.kind === 'blast' ? 'Blast door: sealed (tunnel comes in Phase 6)' : 'Locked'); return; }
-  if (d.tgt < 0.5) { swingAway(d, pos); d.tgt = 1; } else d.tgt = 0;
-}
-function doorsTick(dt) {
-  let moved = false;
-  for (const d of DOORS) {
-    if (d.kind === 'fire' && d.tgt === 1) {             // fire doors self-close once nobody is near
-      const [cx, cz] = leafCentre(d, d.leaves[0]);
-      if (Math.hypot(P.pos.x - cx, P.pos.z - cz) > 3) { d.idle += dt; if (d.idle > 6) d.tgt = 0; } else d.idle = 0;
-    }
-    if (d.cur === d.tgt) continue;
-    const sp = d.kind === 'blast' ? 0.35 : 1.4;
-    d.cur = d.tgt > d.cur ? Math.min(d.tgt, d.cur + sp * dt) : Math.max(d.tgt, d.cur - sp * dt);
-    for (const l of d.leaves) poseLeaf(d, l); moved = true;
-  }
-  if (moved) DP.dirty = true;
-}
-function pushDoors(wish) {                            // walking into a closed door opens it
-  if (wish.lengthSq() < 1e-4) return;
-  for (const d of DOORS) {
-    if (d.lock || d.tgt > 0.5 || Math.abs(P.pos.y - d.y0) > 0.6) continue;
-    for (const l of d.leaves) {
-      const [cx, cz] = leafCentre(d, l), dx = cx - P.pos.x, dz = cz - P.pos.z, dist = Math.hypot(dx, dz);
-      if (dist < 0.85 && (dx * wish.x + dz * wish.z) > 0) { swingAway(d, P.pos); d.tgt = 1; d.idle = 0; break; }
-    }
-  }
-}
 
 // ---------------------------------------------------------------- VR
 const vrBtn = document.getElementById('vr');
@@ -732,16 +302,6 @@ function bodyTick(dt, xr) {
 }
 renderer.xr.addEventListener('sessionend', () => { camera.add(torch, torch.target); torch.position.set(0.18, -0.15, 0); torch.target.position.set(0.18, -0.15, -1); rig.rotation.set(0, 0, 0); });
 
-// ---------------------------------------------------------------- blackout (B): lamps stutter, then die; emergency units come on
-const BLK = { target: false, t: 0, phase: 'steady' };
-function blackout(on) { if (on === BLK.target) return; BLK.target = on; BLK.phase = 'flicker'; BLK.t = 0; say(on ? 'Power failing…' : 'Power restored'); }
-function blackoutTick(dt) {
-  if (BLK.phase !== 'flicker') return;
-  BLK.t += dt;
-  const f = BLK.t < 1.3 ? (Math.sin(BLK.t * 47) * Math.sin(BLK.t * 13.3 + 1) > (BLK.target ? 0.15 : 0.45) ? 1 : 0.12) : 1;
-  LOOK.uFlick.value = f;
-  if (BLK.t > 1.3) { const k = Math.min(1, (BLK.t - 1.3) / 0.35); LOOK.uBlack.value = BLK.target ? k : 1 - k; if (k >= 1) { BLK.phase = 'steady'; LOOK.uFlick.value = 1; } }
-}
 // footstep rings in the basement water
 const RIP = { i: 0, last: new THREE.Vector3(1e9, 0, 0) };
 function ripples(wading) {
@@ -777,7 +337,7 @@ function frame() {
   if (P.crouch > 0.5) speed = Math.min(speed, 0.75);
   const L = levelAtY(P.pos.y), wading = FLOORS[L].water.length && P.pos.y < LEVEL_Y[FLOORS[L].key] + DIM.waterH - 0.05;
   if (wading) speed *= 0.62;
-  pushDoors(wish);
+  pushDoors(P.pos, wish);
   // character controller (head-follow in VR)
   const desired = new THREE.Vector3().copy(wish).multiplyScalar(speed * dt);
   if (xr) { camera.getWorldPosition(head);   // the user camera: three sets it from the headset pose each XR frame (the XR camera's own position is not kept)
@@ -788,7 +348,7 @@ function frame() {
   if (kcc.computedGrounded()) P.vy = 0;
   P.pos.x += mv.x; P.pos.y += mv.y; P.pos.z += mv.z;
   body.setNextKinematicTranslation(P.pos);
-  doorsTick(dt);
+  doorsTick(dt, P.pos);
   blackoutTick(dt); ripples(wading); LOOK.uTime.value = now;
   hemi.intensity = 1.15 * (1 - 0.88 * LOOK.uBlack.value) * (LOOK.uBlack.value > 0.5 ? 1 : LOOK.uFlick.value);
   world.step();
