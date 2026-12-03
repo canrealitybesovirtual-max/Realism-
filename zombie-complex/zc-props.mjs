@@ -4,6 +4,7 @@
 // detail level; an instance is drawn only while its cell is drawn, at full detail within LOD_D, simplified beyond.
 // Crate lids and locker doors are separate parts posed per instance: use() opens / closes the one you look at.
 import * as THREE from 'three';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
 const LOD_D = 5.0, KIND = { crateA: 'crateA', crateC: 'crateC', crateD: 'crateD', vent: 'vent', ahu: 'plant' };
 const LK = { w: 0.9, d: 0.45, h: 1.86, t: 0.012, plinth: 0.08 };   // locker: 2 compartments, front +z, origin floor centre
@@ -98,7 +99,16 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   const px = (r, g, b, srgb) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
   const PLH = { map: px(150, 150, 150, true), normalMap: px(128, 128, 255), arm: px(255, 255, 0), emissiveMap: px(0, 0, 0, true) };
   const store = new Map();                              // file -> { p: Promise<Texture>, n: refs, t }
-  const texGet = (f, srgb) => { let e = store.get(f); if (!e) { e = { n: 0, t: null }; e.p = tl.loadAsync(base + f).then(x => { x.flipY = false; x.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.anisotropy = 8; x.needsUpdate = true; e.t = x; return x; }); store.set(f, e); } e.n++; return e.p; };
+  // KTX2 (Basis ETC1S, tools/ktx2_props.mjs): transcoded to the GPU's own compressed format (ASTC / ETC2 on Quest,
+  // BC on PC), so a texture stays compressed in GPU memory: about 4-6x less than a decoded JPEG. A file that fails
+  // (or ?ktx2=off, or no renderer) falls back to the JPEG / PNG.
+  const KQ = new URLSearchParams(location.search).get('ktx2');
+  let kl = null;
+  if (renderer && KQ !== 'off') try { kl = new KTX2Loader().setTranscoderPath(new URL('../cqc/vendor/three/examples/jsm/libs/basis/', location.href).href).detectSupport(renderer); } catch (e) { console.warn('ktx2', e); }
+  const finishTex = (x, srgb) => { x.flipY = false; x.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.anisotropy = 8; x.wrapS = x.wrapT = THREE.RepeatWrapping; x.needsUpdate = true; return x; };
+  const loadTex = (f, srgb) => kl ? kl.loadAsync(base + f.replace(/\.(jpg|png)$/, '.ktx2')).then(x => finishTex(x, srgb), () => tl.loadAsync(base + f).then(x => finishTex(x, srgb)))
+    : tl.loadAsync(base + f).then(x => finishTex(x, srgb));
+  const texGet = (f, srgb) => { let e = store.get(f); if (!e) { e = { n: 0, t: null }; e.p = loadTex(f, srgb).then(x => { e.t = x; return x; }); store.set(f, e); } e.n++; return e.p; };
   const texDrop = f => { const e = store.get(f); if (!e || --e.n > 0) return; store.delete(f); e.p.then(x => x.dispose(), () => {}); };
   const fileAt = (f, lvl) => lvl === 2 ? f : f.replace(/^ph\//, 'ph/q/');
   const phMat = m => {
@@ -258,7 +268,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   const proto = async k => { const P = ph.protos[k]; if (!P) return null; const parts = [];
     const mats = [];
     for (const part of P.parts) { const [geo, far] = phGeos(part), mat = phMat(part.mat); parts.push({ geo, far, mat }); if (mat.userData.slots) mats.push(mat); }
-    const lvl = TQ === 'half' || /OculusBrowser|Quest|Pico|Android/i.test(navigator.userAgent) ? 1 : 2;   // kept loaded (stair doors are everywhere)
+    const lvl = TQ === 'half' || (!kl && /OculusBrowser|Quest|Pico|Android/i.test(navigator.userAgent)) ? 1 : 2;   // kept loaded (stair doors are everywhere); half on a headset without KTX2
     await Promise.all(mats.flatMap(M => M.userData.slots.map(([slot, f, srgb]) => texGet(fileAt(f, lvl), srgb).then(t => assign(M, slot, t)))));
     return { parts, size: P.size }; };
   const texDebug = k => { const G = groups.find(G => G.kind === k); return G && { lvl: G.lvl, want: G.wantLvl, T, tSeen: G.tSeen, tNear: G.tNear, inArea: G.list.filter(q => inArea(q.g)).map(q => q.g).slice(0, 5) }; };

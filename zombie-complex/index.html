@@ -41,6 +41,7 @@ import { FLOORS, CORE, doorsOf } from './levels.mjs';
 import { finishTextures, signAtlas, LOOK, levelMaterial, waterMaterial, leafHook, propHook } from './zc-look.mjs';
 import { packLevel, lmUV, lmRect, vertexLitList } from './zc-light.mjs';
 import { initProps } from './zc-props.mjs';
+import { createProbe } from './zc-probe.mjs';
 
 const QS = new URLSearchParams(location.search);
 const hud = document.getElementById('hud'), msgEl = document.getElementById('msg');
@@ -283,6 +284,24 @@ const ROOMNO = { on: !QS.has('nolabels'), tags: [] };
     const t = atlas.clone(); t.repeat.set(1 / COLS, CH / cv.height); t.offset.set((g % COLS) / COLS, 1 - (Math.floor(g / COLS) + 1) * CH / cv.height);
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, toneMapped: false, fog: false })); sp.scale.set(0.5, 0.25, 1);
     sp.position.set((bb[0] + bb[2]) / 2, lv.y0 + 2.05, (bb[1] + bb[3]) / 2); sp.visible = false; sp.matrixAutoUpdate = false; sp.updateMatrix(); scene.add(sp); ROOMNO.tags[g] = sp; }); }
+// ---------------------------------------------------------------- reflection probe (zc-probe.mjs): the room you are in, box-projected
+// on its bounding box; long rooms (corridors) get a new capture every 4 m along them. ?probe=off: no probe (the old glossy guess).
+const CELLBOX = []; for (const lv of levels) lv.cells.forEach((c, i) => { if (c.bb) CELLBOX[lv.base + i] = { bb: c.bb, y0: lv.y0 }; });
+const PRB = QS.get('probe') === 'off' ? null : createProbe({ renderer, scene, torch, size: /OculusBrowser|Quest|Pico/i.test(navigator.userAgent) ? 64 : 128 });
+const _pp = new THREE.Vector3(), _pb0 = new THREE.Vector3(), _pb1 = new THREE.Vector3();
+function probeTick() {
+  if (!PRB) return;
+  const g = P.cell >= 0 ? P.cell : STREAM.cur, cb = CELLBOX[g]; if (!cb) return;
+  const b = cb.bb, w = b[2] - b[0], d = b[3] - b[1], bk = LOOK.uBlack.value;
+  if (bk > 0.02 && bk < 0.98) return;                         // the lights are changing: capture once they settle
+  let key = g + ':' + (bk > 0.5 ? 1 : 0);
+  _pp.set((b[0] + b[2]) / 2, cb.y0 + 1.6, (b[1] + b[3]) / 2);
+  if (Math.max(w, d) > 9) { const sx = w > d ? 4 * Math.round(P.pos.x / 4) : _pp.x, sz = w > d ? _pp.z : 4 * Math.round(P.pos.z / 4);
+    _pp.x = Math.min(Math.max(sx, b[0] + 0.6), b[2] - 0.6); _pp.z = Math.min(Math.max(sz, b[1] + 0.6), b[3] - 0.6); key += ':' + _pp.x + ',' + _pp.z; }
+  _pb0.set(b[0], cb.y0 - 0.02, b[1]); _pb1.set(b[2], cb.y0 + DIM.ftf - DIM.slab, b[3]);
+  PRB.want(key, _pp, _pb0, _pb1, bk > 0.5 ? 1 : 0);
+  if (PRB.busy()) { const tags = ROOMNO.on; ROOMNO.on = false; roomTags(); PRB.tick(); ROOMNO.on = tags; roomTags(); }
+}
 // headset: the room you are in, shown just above the left controller (the HUD is desktop only)
 const wristCv = document.createElement('canvas'); wristCv.width = 512; wristCv.height = 96;
 const wristTex = new THREE.CanvasTexture(wristCv); wristTex.colorSpace = THREE.SRGBColorSpace;
@@ -577,6 +596,7 @@ function frame() {
   if (!freeze) visN = cull(cam, P.cell >= 0 ? P.cell : STREAM.cur);
   roomTags(); wristTick(xr); camera.getWorldPosition(KITC); jailTick(dt, KITC); if (KIT) KIT.tick(dt, KITC, cam, sphVis);
   torch.getWorldPosition(_tp); torch.target.getWorldPosition(_td); LOOK.uTorchPos.value.copy(_tp); LOOK.uTorchDir.value.copy(_td.sub(_tp).normalize()); LOOK.uTorchOn.value = torchOn ? 1 : 0;
+  probeTick();
   renderer.info.reset();
   renderer.render(scene, camera);
   // HUD
@@ -594,6 +614,7 @@ function frame() {
 // one bad frame must not leave the headset black: log the first error, keep drawing
 let frameErr = 0;
 renderer.setAnimationLoop(() => { try { frame(); } catch (e) { if (frameErr++ < 3) { console.error('frame', e); say('Error: ' + e.message); } try { renderer.render(scene, camera); } catch (_) {} } });
+window.__zcPR = () => [PRB && PRB.slots.map(s => s.key), (KIT && KIT.texStats().files)];
 window.__zc = { KIT: () => KIT, LOOK, BAKE, blackout, levels, world, RAPIER, allCols, CX, P, teleport, DOORS, STREAM, cellMesh, renderer, camera, scene, keys, useDoor, setPose: (yaw, pitch) => { P.yaw = yaw; P.pitch = pitch; }, frame };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
