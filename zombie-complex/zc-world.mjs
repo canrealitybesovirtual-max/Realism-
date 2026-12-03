@@ -57,7 +57,7 @@ for (const lv of levels) for (const c of lv.colliders) {
     if (c.t === 'ramp') d.setRotation({ x: c.q[0], y: c.q[1], z: c.q[2], w: c.q[3] });
   }
   if (opt.groups != null) d.setCollisionGroups(opt.groups);
-  const col = world.createCollider(d, ground); col.setEnabled(false); if (opt.onCollider) opt.onCollider(col, c);
+  const col = world.createCollider(d, ground); col.setEnabled(!!opt.allColliders); if (opt.onCollider) opt.onCollider(col, c);
   const rec = { col, cells: c.cells.map(i => lv.base + i), on: false }; allCols.push(rec);
   for (const g of rec.cells) colByCell[g].push(rec);
 }
@@ -154,7 +154,7 @@ function poseLeaf(d, l) {
   if (!l.body) {
     l.body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(cx, cy, cz).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }));
     const cd = RAPIER.ColliderDesc.cuboid(l.w / 2, d.h / 2, d.thick / 2); if (opt.leafGroups != null) cd.setCollisionGroups(opt.leafGroups);
-    l.col = world.createCollider(cd, l.body); l.col.setEnabled(false); if (opt.onLeaf) opt.onLeaf(l.col, d, l);
+    l.col = world.createCollider(cd, l.body); l.col.setEnabled(!!opt.allColliders); if (opt.onLeaf) opt.onLeaf(l.col, d, l);
   } else { l.body.setNextKinematicTranslation({ x: cx, y: cy, z: cz }); l.body.setNextKinematicRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }); }
 }
 // Door leaves and their hardware: each frame only the doors seen (a door cell drawn and the opening inside its portal rect)
@@ -350,8 +350,10 @@ function setStreamCell(g) {
   STREAM.cur = g; const S = loadSetsG(CX, g); STREAM.now = S.now; STREAM.pre = S.pre;
   for (const k of S.now) if (!cellMesh[k]) buildCell(k);                                     // must exist now (normally prefetched already)
   STREAM.queue = [...S.pre].filter(k => !cellMesh[k]);
-  for (const r of allCols) { const on = r.cells.some(k => S.pre.has(k)); if (on !== r.on) { r.col.setEnabled(on); r.on = on; } }
-  for (const d of DOORS) { const on = d.cells.some(k => S.pre.has(k)); for (const l of d.leaves) if (l.col && l.col.isEnabled() !== on) l.col.setEnabled(on); }
+  if (!opt.allColliders) {   // CQC keeps every collider on (dropped guns, rounds and props anywhere in the complex)
+    for (const r of allCols) { const on = r.cells.some(k => S.pre.has(k)); if (on !== r.on) { r.col.setEnabled(on); r.on = on; } }
+    for (const d of DOORS) { const on = d.cells.some(k => S.pre.has(k)); for (const l of d.leaves) if (l.col && l.col.isEnabled() !== on) l.col.setEnabled(on); }
+  }
 }
 
 // ---------------------------------------------------------------- portal culling (screen-rect narrowing through open portals)

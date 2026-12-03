@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.67</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.68</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.67</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.68</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8748,31 +8748,54 @@ function mapSet(id) {
  * (Restart in the watch / M menu, a death): the safe room as usual. No men in the complex yet. */
 const CPX = { off: /[?&]complex=off\b/.test(QS), on: false, loading: null, W: null, mod: null, ready: false, inside: false, dx: -300,
   group: null, handles: new Set(), boxes: [], walk: [], base: 0, cell: -1, dt: 0.016, t: 0, enterAt: 0, ray: null, pred: null,
-  h: new THREE.Vector3(), fwd: new THREE.Vector3(), bb: [-6, -10, -6, 58, 20, 58], pct: 0 };
+  h: new THREE.Vector3(), fwd: new THREE.Vector3(), bb: [-6, -10, -6, 58, 20, 58], pct: 0, killY: -12, room: null };
+// Inside the complex's box (and loaded): loose things there are not "outside every room".
+function cpxHas(x, y, z) { const b = CPX.bb; return CPX.ready && x > b[0] && x < b[3] && z > b[2] && z < b[5] && y > b[1] - 3 && y < b[4]; }
 function cpxLoad() {
   if (CPX.off || CPX.loading) return CPX.loading;
   CPX.on = true;
   CPX.loading = (async () => {
+    cpxSay('Loading the Zombie Complex…');
     const mod = await import('../zombie-complex/zc-world.mjs');
     CPX.mod = mod;
     mod.GFXOPT.lite = !!(LITE.on || IS_HEADSET); mod.GFXOPT.aniso = mod.GFXOPT.lite ? 4 : 8;
     CPX.group = new THREE.Group(); CPX.group.name = 'zombie complex'; CPX.group.visible = false; scene.add(CPX.group);
+    CPX.room = { cpx: true, kind: 'cpx', slot: -1, active: false, group: CPX.group, origin: new THREE.Vector3(), w: 0, d: 0, h: 4, f: 1 };   // what C4 sticks to (not a CQC room: no decals, no memory)
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     const kindOf = (m) => (m === 'metal' ? 'metal' : m === 'wood' ? 'wood' : m === 'glass' ? 'glass' : 'concrete');
-    const W = await mod.createComplex({ RAPIER, world, scene: CPX.group, renderer, body, headset: IS_HEADSET, labels: false,
+    cpxSay('Loading the Zombie Complex: building it…');
+    const W = await mod.createComplex({ RAPIER, world, scene: CPX.group, renderer, body, headset: IS_HEADSET, labels: false, allColliders: true,
       groups: COLL.static, leafGroups: COLL.static, say: (t) => { toast(t); vrNote(t); },
       onCollider: (col, c) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: kindOf(c.mat) }); CPX.boxes.push({ col, c }); },
       onLeaf: (col) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: 'metal' }); } });
     CPX.W = W;
     shiftWorld(CPX.dx, 0, 0);                                        // the CQC rooms (the safe room) out of the complex's space
+    cpxSay('Loading the Zombie Complex: preparing graphics…');
+    await cpxWarm();                                                 // its shaders and the first rooms before you walk in (no freeze at the door)
     CPX.ready = true;
-    const t = 'Zombie Complex ready: go through the safe room exit door'; toast(t, 4000); vrNote(t, 4);
+    cpxSay('Zombie Complex ready: go through the safe room exit door', 5);
     return W;
   })().catch((e) => { console.error('zombie complex', e); CPX.loading = null; CPX.on = false; toast('The Zombie Complex could not load: ' + (e && e.message || e), 5000); return null; });
   return CPX.loading;
 }
 if (/[?&]dev\b/.test(QS)) window.__cqcCpx = () => ({ CPX, cpxEnter, cpxUse, cpxLoad, cpxDoorUse });
-// The safe room's exit door on this map: into the complex.
+function cpxSay(t, s = 3) { try { toast(t, s * 1000); vrNote(t, s); } catch (e) { /* not yet */ } }
+// Before the first entry: the start rooms built and every material of them (and the door models / props) compiled in
+// the background, the group hidden again after. Parallel compile where the browser has it, else one blocking compile here
+// (in the safe room, not at the door).
+async function cpxWarm() {
+  const W = CPX.W, [sx, sy, sz] = W.start, g = W.cellOfP(sx, sy + 0.5, sz);
+  if (g >= 0) { W.setStreamCell(g); W.streamTick(performance.now() / 1000, 1e9); }
+  const vis = []; CPX.group.traverse((o) => { if (o.isMesh || o.isSprite) { vis.push([o, o.visible]); o.visible = true; } });
+  CPX.group.visible = true;
+  try {
+    const par = renderer.getContext().getExtension('KHR_parallel_shader_compile');
+    if (par && renderer.compileAsync) await Promise.race([renderer.compileAsync(CPX.group, camera, scene), new Promise((r) => setTimeout(r, 20000))]);
+    else renderer.compile(CPX.group, camera, scene);
+  } catch (e) { console.warn('complex warm-up', e); }
+  for (const [o, v] of vis) o.visible = v;
+  CPX.group.visible = CPX.inside;
+}
 function cpxDoorUse(door) {
   if (MAP.id !== 'complex' || !door || !door.room || door.room.kind !== 'safe' || door.sec) return false;
   if (!CPX.ready) { if (!CPX.loading) cpxLoad(); const t = 'The Zombie Complex is still loading…'; toast(t); vrNote(t); return true; }
@@ -20992,6 +21015,7 @@ function deskClickInteract() {
   const gun = gunOf(deskHand);
   if (deskHand.prop && !gun) return false;                 // holding a box or a plank: the click throws it
   if (gun && deskInput.ads) return false;                  // step 89: aimed down the sights, the click is the trigger (a door or a mag in reach used to take it)
+  if (CPX.inside && cpxUse()) return true;                 // ZOMBIE COMPLEX: the door / locker / crate lid the dot is on
   const p = gun ? aimedProp(true, true) : aimedProp(), d = aimedDoor();
   camera.getWorldPosition(_eye);
   const pd = p ? p.root.position.distanceTo(_eye) : Infinity;
@@ -21136,7 +21160,8 @@ function stepPhysics(dt) {
     // Safety net: anything that ends up outside every loaded room goes back to where it
     // started, or is removed if its room has been unloaded.
     const rc = roomContaining(t.x, t.z, 0.3, t.y);
-    if (!rc || t.y < rc.origin.y - 0.5 || t.y > rc.origin.y + rc.h + 0.5) {
+    if (!rc && cpxHas(t.x, t.y, t.z) && t.y > CPX.killY) { /* ZOMBIE COMPLEX: loose things there stay there */ }
+    else if (!rc || t.y < rc.origin.y - 0.5 || t.y > rc.origin.y + rc.h + 0.5) {
       if (p.spawnRoom && p.spawnRoom.active && !p.debris) resetProp(p); else removeProp(p);   // debris has no home: it goes
       continue;
     }
@@ -25123,7 +25148,7 @@ function c4Surface(o, d, maxT) {
   const t = p10Toi(hit), door = doorByCollider.get(hit.collider.handle) || null, info = door ? null : colliderInfo.get(hit.collider.handle);
   const P = new THREE.Vector3().copy(o).addScaledVector(d, t), n = new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z);
   if (n.dot(d) > 0) n.negate();
-  const room = door ? door.room : (info && info.room) || roomContaining(P.x, P.z, 0.1, P.y);
+  const room = door ? door.room : (info && info.cpx ? CPX.room : (info && info.room)) || roomContaining(P.x, P.z, 0.1, P.y);   // ZOMBIE COMPLEX: sticks to its walls
   if (!room || !room.group) return null;
   return { p: P, n, t, door, room };
 }
@@ -50447,6 +50472,7 @@ function mwBuild(grid) {
   mwButton('game', null, 'Choose class / loadout', 'Preset builds for your guns: free, real parts (also on the terminal, GEAR)', () => clOpen());   // classes
   const rb = mwButton('game', 'mwRestart', 'Restart in safe room', 'Two presses within 3 s. The run ends: banked points stay, at-risk points are lost', () => restartTap());
   rb.classList.add('mw-restart');
+  mwButton('game', 'mwCpxBack', 'Back to the safe room', 'Zombie Complex: walk out to the safe room (your gear, the run and your points stay)', () => { if (CPX.inside) { respawnPlayer(); modPanelToggle(false); } });   // ZOMBIE COMPLEX
   const eb = mwButton('game', 'mwExit', 'Exit to main menu', 'Two presses within 3 s. Leaves the run (and multiplayer) and goes back to the title screen', () => exitTap());   // 2.78
   eb.classList.add('mw-restart');
   mwButton('game', null, 'Controls panel', 'Every key and button (H)', () => { ui.hud.classList.toggle('hidden'); });
@@ -50588,6 +50614,7 @@ function modDomSync() {
   for (const b of document.querySelectorAll('#mwGrid button[data-mod]')) { const on = !!MOD[b.dataset.mod]; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.querySelector('b').textContent = on ? 'ON' : 'OFF'; }
   const rb = document.getElementById('mwRestart');
   if (rb) { const a = restartArmed(); mwCellText(rb, a ? 'Restart in safe room: PRESS AGAIN' : 'Restart in safe room'); rb.setAttribute('aria-pressed', a ? 'true' : 'false'); }
+  const cbx = document.getElementById('mwCpxBack'); if (cbx) cbx.style.display = CPX.inside ? '' : 'none';   // ZOMBIE COMPLEX
   const ebx = document.getElementById('mwExit');
   if (ebx) { const a = exitArmed(); mwCellText(ebx, a ? 'Exit to main menu: PRESS AGAIN' : 'Exit to main menu'); ebx.setAttribute('aria-pressed', a ? 'true' : 'false'); }
   const sub = document.getElementById('mwSub'); if (sub) sub.textContent = (modAny() ? 'Mods on: this run scores nothing' : 'Score is on') + (stream.current ? ` · Room ID ${roomIdOf(stream.current)}` : '');   // 3.23: room id for bug reports
