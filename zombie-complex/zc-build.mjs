@@ -954,7 +954,7 @@ function buildLevel(L) {
       if (ci < 0) return;
       props.push({ k: 'bunkerdoor', p: [x, fy, z], n: [ox, oz], ci, nocol: true, ly: fy + 1.4 });
       const rx = oz, rz = -ox, at = (u, v) => [x + rx * u + ox * v, z + rz * u + oz * v];   // model x / z in the world
-      const [ax, az] = at(-0.17 * k, -0.13 * k), [bx, bz] = at(0.58 * k, 0.72 * k);          // the open leaf
+      const [ax, az] = at(0.5 * k, -0.08 * k), [bx, bz] = at(0.97 * k, 0.84 * k);            // the open leaf (zc-props bunkerOpen: swung clear of the doorway)
       cuboid(Math.min(ax, bx), fy, Math.min(az, bz), Math.max(ax, bx), fy + 2.2, Math.max(az, bz), [ci], 'metal');
     });
     F.rooms.forEach((r, ri) => {

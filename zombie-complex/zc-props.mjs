@@ -60,6 +60,18 @@ function lockerGeos() {
   return { body: geoOf(body), doors };
 }
 
+// The vault's steel hatch (bunkerdoor) came swung only ~40 deg, half across its opening: its leaf (everything in front of
+// the frame, model z > -0.08) turned a further 61 deg about its hinge, so it stands open clear of the doorway (zc-build's
+// collider for it matches: model x 0.5-0.97, z -0.08-0.84).
+function bunkerOpen(pos, nrm) {
+  const P = new Float32Array(pos.array), N = new Float32Array(nrm.array), n = P.length / 3;
+  let hx = -1e9, hz = 1e9; for (let i = 0; i < n; i++) if (P[3 * i + 2] > -0.08) { hx = Math.max(hx, P[3 * i]); hz = Math.min(hz, P[3 * i + 2]); }
+  const c = Math.cos(-61 * Math.PI / 180), s = Math.sin(-61 * Math.PI / 180);
+  for (let i = 0; i < n; i++) { if (P[3 * i + 2] <= -0.08) continue;
+    const dx = P[3 * i] - hx, dz = P[3 * i + 2] - hz; P[3 * i] = hx + dx * c - dz * s; P[3 * i + 2] = hz + dx * s + dz * c;
+    const nx = N[3 * i], nz = N[3 * i + 2]; N[3 * i] = nx * c - nz * s; N[3 * i + 2] = nx * s + nz * c; }
+  pos.array = P; nrm.array = N;
+}
 export async function initProps({ base = 'models/', scene, levels, cellMesh, propHook, leafHook, renderer = null, inArea = g => !!cellMesh[g], shadows = true }) {
   const [man, bin, ph, phb] = await Promise.all([fetch(base + 'kit.json').then(r => r.json()), fetch(base + 'kit.bin').then(r => r.arrayBuffer()),
     fetch(base + 'ph.json').then(r => r.json()), fetch(base + 'ph.bin').then(r => r.arrayBuffer())]);
@@ -166,6 +178,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   }
   const phGeos = part => {
     const pos = new THREE.BufferAttribute(new Float32Array(phb, part.pos, part.nv * 3), 3), nrm = new THREE.BufferAttribute(new Float32Array(phb, part.nrm, part.nv * 3), 3), uv = new THREE.BufferAttribute(new Float32Array(phb, part.uv, part.nv * 2), 2);
+    if (part.mat && part.mat.name === 'Bunker_Door') bunkerOpen(pos, nrm);
     return [part.near, part.far].map(l => { const g = new THREE.BufferGeometry(); g.setAttribute('position', pos); g.setAttribute('normal', nrm); g.setAttribute('uv', uv);
       g.setIndex(new THREE.BufferAttribute(part.i16 ? new Uint16Array(phb, l.o, l.n) : new Uint32Array(phb, l.o, l.n), 1)); return g; });
   };

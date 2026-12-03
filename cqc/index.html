@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.80</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.81</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1862,7 +1862,7 @@
   // 3.06 MAPS: the map row (above the modes: Single player starts at once). One entry per map, its modes; the game's MAPS has the rooms.
   const MAP_CARDS = { loop: { note: 'The endless loop: clear a room, move on, bank in the safe room.', modes: ['solo', 'coop', 'vs'] },
     range: { note: 'A 56 m gun range off the safe room: paper at 10 / 25 / 40 m, steel at 15 / 30 / 45 m, a score board. No enemies.', modes: ['solo', 'coop'] },
-    complex: { note: 'The Zombie Complex: a Cold War bunker, five levels. Gear up in the safe room, then go through its exit door. Loads only when you pick it.', modes: ['solo'] } };
+    complex: { note: 'The Zombie Complex: a Cold War bunker, five levels. Gear up in the safe room inside the old bank vault, then go out through the vault door. Loads only when you pick it.', modes: ['solo'] } };
   const mapBtns = Array.from(step2.querySelectorAll('[data-tmap]')), mapNote = document.getElementById('mapNote');
   let map = 'loop'; try { const m = localStorage.getItem('cqc.map.v1'); if (MAP_CARDS[m]) map = m; } catch (e) { /* default */ }
   const qm = /[?&]map=(\w+)/.exec(location.search); if (qm && MAP_CARDS[qm[1]]) map = qm[1];
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.80</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.81</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8748,7 +8748,7 @@ function mapSet(id) {
  * (Restart in the watch / M menu, a death): the safe room as usual. No men in the complex yet. */
 const CPX = { off: /[?&]complex=off\b/.test(QS), on: false, loading: null, W: null, mod: null, ready: false, inside: false, dx: -300,
   group: null, handles: new Set(), boxes: [], walk: [], base: 0, cell: -1, dt: 0.016, t: 0, enterAt: 0, ray: null, pred: null,
-  h: new THREE.Vector3(), fwd: new THREE.Vector3(), bb: [-6, -10, -6, 58, 20, 58], pct: 0, killY: -12, room: null };
+  h: new THREE.Vector3(), fwd: new THREE.Vector3(), bb: [-6, -10, -6, 58, 20, 58], pct: 0, killY: -12, room: null, near: false, inSafe: false, vault: false, armed: false };
 // Inside the complex's box (and loaded): loose things there are not "outside every room".
 function cpxHas(x, y, z) { const b = CPX.bb; return CPX.ready && x > b[0] && x < b[3] && z > b[2] && z < b[5] && y > b[1] - 3 && y < b[4]; }
 function cpxLoad() {
@@ -8765,7 +8765,7 @@ function cpxLoad() {
     const kindOf = (m) => (m === 'metal' ? 'metal' : m === 'wood' ? 'wood' : m === 'glass' ? 'glass' : 'concrete');
     cpxProg('Building the floor');
     const W = await mod.createComplex({ RAPIER, world, scene: CPX.group, renderer, body, headset: IS_HEADSET, labels: false, allColliders: true, only: ['l100'], noNpc: true, roomLights: !/[?&]roomlight=off\b/.test(QS),
-      groups: COLL.static, leafGroups: COLL.static, say: (t) => { toast(t); vrNote(t); },
+      groups: COLL.static, leafGroups: COLL.static, say: (t) => { toast(t); vrNote(t); }, doorEdit: cpxVaultDoor,
       onCollider: (col, c) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: kindOf(c.mat), arch: c.t === 'box' && kindOf(c.mat) === 'concrete' }); CPX.boxes.push({ col, c }); },
       onLeaf: (col) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: 'metal' }); } });
     CPX.W = W;
@@ -8776,7 +8776,7 @@ function cpxLoad() {
       const pm = await import('../zombie-complex/zc-probe.mjs');
       CPX.prb = pm.createProbe({ renderer, scene, torch: flashlight, size: 256, keep: IS_HEADSET ? 2 : 3, setEnv: (t) => { CPX.envTex = t; if (CPX.inside) cpxEnvSet(true); } });
     } catch (e) { console.warn('complex probe', e); }
-    shiftWorld(CPX.dx, 0, 0);                                        // the CQC rooms (the safe room) out of the complex's space
+    cpxVaultPlace(W);                                                // the safe room stands in the Bank of Canada vault (its door is the vault door); else far off
     if (!CPX.noZ) try { cpxProg('Waking the zombies'); await cpxZombiesLoad(); } catch (e) { console.error('zombies', e); }
     cpxProg('Preparing graphics');
     await cpxWarm();                                                 // its shaders and the first rooms before you walk in (no freeze at the door)
@@ -8786,7 +8786,7 @@ function cpxLoad() {
   })().catch((e) => { console.error('zombie complex', e); cpxProg('fail'); CPX.loading = null; CPX.on = false; toast('The Zombie Complex could not load: ' + (e && e.message || e), 5000); return null; });
   return CPX.loading;
 }
-if (/[?&]dev\b/.test(QS)) window.__cqcCpx = () => ({ CPX, cpxEnter, cpxUse, cpxLoad, cpxDoorUse, cpxZombiesTick, cpxZDirector, cpxZRag, ZRG, ZSND, ZBR, CXA, cxaTick, cpxZBreathTick, cpxZSound, cpxLos });
+if (/[?&]dev\b/.test(QS)) window.__cqcCpx = () => ({ CPX, CPXV, cpxInSafe, cpxEnter, cpxUse, cpxLoad, cpxDoorUse, cpxZombiesTick, cpxZDirector, cpxZRag, ZRG, ZSND, ZBR, CXA, cxaTick, cpxZBreathTick, cpxZSound, cpxLos });
 // The loading panel: what it is doing, a clock, and the usual wait; then "ready" until you walk in. The headset gets the
 // same line as a note every few seconds. Step times go to the console (?dev) to see where the minute goes.
 const CPXL = { el: null, t0: 0, step: '', stepT: 0, iv: 0, noteT: 0, log: [] };
@@ -8808,7 +8808,7 @@ function cpxProgDraw() {
   const e = CPXL.el; if (!e) return;
   const now = performance.now() / 1000, t = Math.floor(now - CPXL.t0), mm = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
   let line, sub;
-  if (CPXL.step === 'ready') { line = 'Zombie Complex ready'; sub = 'Go through the safe room exit door · loaded in ' + mm; }
+  if (CPXL.step === 'ready') { line = 'Zombie Complex ready'; sub = (CPX.vault ? 'Go out through the vault door' : 'Go through the safe room exit door') + ' · loaded in ' + mm; }
   else if (CPXL.step === 'fail') { line = 'The Zombie Complex could not load'; sub = 'Restart the game to try again'; }
   else { line = 'Loading the Zombie Complex · ' + mm; sub = CPXL.step + '… usually about a minute, you can look round the safe room meanwhile'; }
   e.innerHTML = line + '<div style="font-weight:400;font-size:12.5px;opacity:.75;margin-top:2px">' + sub + '</div>';
@@ -8821,7 +8821,7 @@ function cpxSay(t, s = 3) { try { toast(t, s * 1000); vrNote(t, s); } catch (e) 
 // the background, the group hidden again after. Parallel compile where the browser has it, else one blocking compile here
 // (in the safe room, not at the door).
 async function cpxWarm() {
-  const W = CPX.W, [sx, sy, sz] = W.start, g = W.cellOfP(sx, sy + 0.5, sz);
+  const W = CPX.W, [sx, sy, sz] = CPX.vault ? CPXV.out : W.start, g = W.cellOfP(sx, sy + 0.5, sz);
   if (g >= 0) { W.setStreamCell(g); W.streamTick(performance.now() / 1000, 1e9); }
   const vis = []; CPX.group.traverse((o) => { if (o.isMesh || o.isSprite) { vis.push([o, o.visible]); o.visible = true; } });
   CPX.group.visible = true;
@@ -8831,10 +8831,49 @@ async function cpxWarm() {
     else renderer.compile(CPX.group, camera, scene);
   } catch (e) { console.warn('complex warm-up', e); }
   for (const [o, v] of vis) o.visible = v;
-  CPX.group.visible = CPX.inside;
+  CPX.group.visible = CPX.near;
+}
+// VAULT (?cpxvault=off = the old way: the safe room 300 m off, its exit door a cut into 116A). The CQC safe room
+// stands inside Floor 100's Bank of Canada vault (14 x 12 m, the 8 x 6 m room against its north wall), its exit wall on
+// the vault's north wall and its doorway in the vault door's opening: the vault door (unlocked, shut, the old steel
+// hatch swung open outside it) is the only way out of the safe room and into it. The safe room has no door of its own
+// there; the vault cell is never drawn (the safe room is), its floor and ceiling colliders are off (the safe room's
+// own hold you), and zombies never go in (cpxSafeBoxes).
+const CPXV = { x: 24, z: 74, bb: [17, 74, 31, 86], out: [23.85, 0, 70], cell: -1 };
+function cpxVaultDoor(d, lv) {
+  if (CPX.off || /[?&]cpxvault=off\b/.test(QS) || lv.key !== 'l100' || d.kind !== 'room' || d.leaves.length !== 1) return;
+  const l = d.leaves[0], hx = l.hinge[0], hz = l.hinge[1], cx = hx + l.e[0] * l.w / 2, cz = hz + l.e[1] * l.w / 2;
+  if (Math.abs(cz - CPXV.z) > 0.05 || Math.abs(cx - CPXV.x) > 0.3) return;
+  d.lock = false; d.cur = d.tgt = 0; d.vault = true; CPXV.door = d;
+}
+function cpxVaultPlace(W) {
+  const r = stream.current, D = CONFIG.door;
+  if (!CPXV.door || !r || r.kind !== 'safe' || r.f !== 1 || r.w > 13.6 || r.d > 11.6 || Math.abs(r.exitX) + D.width / 2 > r.w / 2) { shiftWorld(CPX.dx, 0, 0); return; }
+  CPX.vault = true; CPXV.room = r;
+  const wallIn = CPXV.z + 0.1;                                           // the vault's north wall: plan line 74, 0.2 m thick
+  shiftWorld(CPXV.x - (r.origin.x + r.exitX), wallIn - (r.origin.z - r.d / 2), 0 - r.origin.y);
+  // no door of its own: the vault door fills the doorway
+  if (r.door) {
+    const dr = r.door, i = doors.indexOf(dr); if (i >= 0) doors.splice(i, 1);
+    doorByCollider.delete(dr.colHandle);
+    try { world.removeRigidBody(dr.body); } catch (e) { console.warn('safe room door', e); }
+    r.door = null;
+  }
+  r.noDoor = true; r.doorGroup.visible = false;
+  // the vault itself: never drawn (the safe room is), its floor and ceiling colliders off
+  CPXV.cell = W.cellOfP(24, 0.5, 80); if (CPXV.cell >= 0) { W.hideCell(CPXV.cell); const cb = W.CELLBOX[CPXV.cell]; if (cb) CPXV.bb = cb.bb.slice(); }
+  const [x0, z0, x1, z1] = CPXV.bb;
+  for (const B of CPX.boxes) { const c = B.c.c; if (c[0] > x0 + 0.15 && c[0] < x1 - 0.15 && c[2] > z0 + 0.15 && c[2] < z1 - 0.15 && c[1] > -1 && c[1] < 4) { B.col.setEnabled(false); B.off = true; } }
+  rebuildWalk();
+}
+// your head inside the safe room (its box, the doorway's wall thickness not counted)
+function cpxInSafe(h) {
+  const r = CPXV.room; if (!CPX.vault || !r || !r.active) return false;
+  const lx = h.x - r.origin.x, lz = h.z - r.origin.z, ly = h.y - r.origin.y;
+  return Math.abs(lx) < r.w / 2 && Math.abs(lz) < r.d / 2 && ly > -0.5 && ly < r.h + 0.5;
 }
 function cpxDoorUse(door) {
-  if (MAP.id !== 'complex' || !door || !door.room || door.room.kind !== 'safe' || door.sec) return false;
+  if (CPX.vault || MAP.id !== 'complex' || !door || !door.room || door.room.kind !== 'safe' || door.sec) return false;
   if (!CPX.ready) { if (!CPX.loading) cpxLoad(); const t = 'The Zombie Complex is still loading…'; toast(t); vrNote(t); return true; }
   cpxEnter(); return true;
 }
@@ -8874,7 +8913,7 @@ function cpxEnter() {
 // so the empty space past it is never seen.
 const CPXD = { p: new THREE.Vector3(), q: new THREE.Quaternion(), n: new THREE.Vector3() };
 function cpxDoorWalk() {
-  if (MAP.id !== 'complex' || !CPX.ready || CPX.inside || playerState.dead) return;
+  if (CPX.vault || MAP.id !== 'complex' || !CPX.ready || CPX.inside || playerState.dead) return;
   const r = stream.current, d = r && r.kind === 'safe' && r.door; if (!d || !d.group) return;
   d.group.getWorldPosition(CPXD.p); d.group.getWorldQuaternion(CPXD.q);
   headWorld(CPX.h);
@@ -8900,18 +8939,23 @@ function cpxTick(dt) {
   cpxDoorWalk();
   CPX.dt = dt; CPX.t += dt;
   headWorld(CPX.h);
-  const b = CPX.bb, h = CPX.h, inside = h.x > b[0] && h.x < b[3] && h.z > b[2] && h.z < b[5] && h.y > b[1] && h.y < b[4];
-  if (inside !== CPX.inside) { CPX.inside = inside; CPX.group.visible = inside; if (!inside) { CPX.walk.length = 0; rebuildWalk(); } }
+  // near: in the complex's box (the vault's safe room too: the vault door, its walls and the zombies work from there);
+  // inside: in the complex proper (its floor, light, sound, no CQC room guard)
+  const b = CPX.bb, h = CPX.h, near = h.x > b[0] && h.x < b[3] && h.z > b[2] && h.z < b[5] && h.y > b[1] && h.y < b[4];
+  CPX.inSafe = near && cpxInSafe(h);
+  const inside = near && !CPX.inSafe;
+  if (near !== CPX.near) { CPX.near = near; CPX.group.visible = near; if (!near) { CPX.walk.length = 0; rebuildWalk(); } }
+  if (inside !== CPX.inside) { CPX.inside = inside; if (inside && CPX.vault && !CPX.armed) { CPX.armed = true; try { cpxArm(); } catch (e) { console.warn('complex arm', e); } } }
   cpxEnvSet(inside);
   cxaTick(dt);                                                        // complex ambience (fades out when you leave)
-  if (!inside) return;
+  if (!near) return;
   const W = CPX.W, now = performance.now() / 1000;
   const g = W.cellOfP(h.x, level.floor + 0.5, h.z); if (g >= 0) { CPX.cell = g; W.setStreamCell(g); }
   W.streamTick(now);
   W.pushDoors(h, _vel); W.doorsTick(dt, h); W.blackoutTick(dt);
-  cpxFlickSnd(W);                                                     // the room you are in stutters: a ballast crackle
+  if (inside) cpxFlickSnd(W);                                         // the room you are in stutters: a ballast crackle
   cpxZombiesTick(dt);
-  cpxProbeTick();
+  if (inside) cpxProbeTick();
   CPX.mod.LOOK.uTime.value = CPX.t;
   cpxWalk();
 }
@@ -8982,7 +9026,7 @@ function cpxFloor() {
 }
 // Just before the draw: portal culling, the door models and the props for this view.
 function cpxDraw() {
-  if (!CPX.ready || !CPX.inside) return;
+  if (!CPX.ready || !CPX.near) return;
   const W = CPX.W, cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
   camera.updateMatrixWorld(true);
   W.cull(cam, CPX.cell >= 0 ? CPX.cell : W.STREAM.cur);
@@ -9001,8 +9045,9 @@ Object.assign(CPX, { zv: { x: 0, z: 0, vx: 0, vz: 0, ok: false, stepT: 0 }, zInf
 // the start saferoom (116A) is a safe place: zombies never spawn, walk or hit you in it, and lose you once you are inside
 function cpxSafeBoxes(W) {
   if (/[?&]zsafe=off\b/.test(QS)) return [];
-  const c = W.cellOfP(W.start[0], W.start[1], W.start[2]), B = c >= 0 && W.CELLBOX[c];
-  return B ? [B.bb.slice()] : [];
+  const c = W.cellOfP(W.start[0], W.start[1], W.start[2]), B = c >= 0 && W.CELLBOX[c], out = B ? [B.bb.slice()] : [];
+  if (CPX.vault) out.push(CPXV.bb.slice());                         // the vault, where the CQC safe room stands
+  return out;
 }
 async function cpxZombiesLoad() {
   const zm = await import('../zombie-complex/zc-zombies.mjs');
@@ -9129,7 +9174,7 @@ function cpxZombieShot(info, P, dir, d, k) {
   if (CPX.Z.hit(z, info.part, dmg, dir) && z.st === 'dead') cpxZKill(z, info.part === 'head');
 }
 function cpxZombieBlast(P, R, dmax) {
-  if (!CPX.Z || !CPX.inside) return;
+  if (!CPX.Z || !CPX.near) return;
   for (const z of CPX.Z.list) {
     if (z.st === 'dead') continue; const d = z.root.position.distanceTo(P); if (d > R) continue;
     CPX.zq.copy(z.root.position).sub(P).normalize(); CPX.zq.y = 0.35; CPX.zq.normalize();
@@ -9385,7 +9430,7 @@ function cpxUseAt(p, grip) {
 }
 // E / a click in the complex: a prop (crate lid, locker) or the door in front of you.
 function cpxUse() {
-  if (!CPX.inside) return false;
+  if (!CPX.near) return false;
   const W = CPX.W; headWorld(CPX.h); camera.getWorldDirection(CPX.fwd);
   if (W.KIT && W.KIT.use(CPX.h, CPX.fwd)) return true;
   const d = W.nearestDoor(CPX.h, CPX.fwd, 2.4); if (!d) return false;
@@ -21477,7 +21522,7 @@ function deskToggleGrab() {
   if (emoBusy()) return;                                           // emote gun fix: E never drops or grabs while an emote plays (the camera is behind you)
   if (SURR.on && surrDetainDesk()) { syncButtons(); return; }      // step 117: E on a man who gave up ties his hands
   if (VMAG.on && vmagDesk()) return;                               // VISE MAGAZINES: a magazine into / out of the clamped gun
-  if (CPX.inside && cpxUse()) return;                               // ZOMBIE COMPLEX: a door, a locker or crate lid in front of you
+  if (CPX.near && cpxUse()) return;                                 // ZOMBIE COMPLEX: a door, a locker or crate lid in front of you
   if (deskHand.prop) {
     // Step 22.1: with a gun in your hand, E on a magazine, shell or weapon light picks it up (pouch / rail).
     // Before, E always dropped the gun, so attachments and spares could never be taken with a gun out.
@@ -21510,7 +21555,7 @@ function deskClickInteract() {
   const gun = gunOf(deskHand);
   if (deskHand.prop && !gun) return false;                 // holding a box or a plank: the click throws it
   if (gun && deskInput.ads) return false;                  // step 89: aimed down the sights, the click is the trigger (a door or a mag in reach used to take it)
-  if (CPX.inside && cpxUse()) return true;                 // ZOMBIE COMPLEX: the door / locker / crate lid the dot is on
+  if (CPX.near && cpxUse()) return true;                   // ZOMBIE COMPLEX: the door / locker / crate lid the dot is on
   const p = gun ? aimedProp(true, true) : aimedProp(), d = aimedDoor();
   camera.getWorldPosition(_eye);
   const pd = p ? p.root.position.distanceTo(_eye) : Infinity;
@@ -28203,7 +28248,7 @@ function muzzleBlast(o, fd, fx, g, now) {
 }
 const RECOIL_BACK = 1.15;   // 2.00: player guns kick back 15 % harder (climb unchanged)
 function fireGun(g, now) {
-  if (CPX.Z && CPX.inside) cpxZShot(g);                         // ZOMBIE COMPLEX: they hear the shot (along the corridors) and know when it was at them
+  if (CPX.Z && CPX.near) cpxZShot(g);                         // ZOMBIE COMPLEX: they hear the shot (along the corridors) and know when it was at them
   emo3Shot();                                                     // EMOTES 3p: a shot ends the emote, first person at once
   sbS().myGt = g.type;                                            // SCOREBOARD: the gun of your last shot
   const d = g.def, root = g.prop.root;
@@ -61774,7 +61819,7 @@ for (let i = 0; i < 2; i++) {
     if (p) { grab(hand, p); return; }
     const d = nearestDoorHandle(_cur, CONFIG.doorPhys.grabReach);   // step 4: or a door lever
     if (d) { grabDoor(hand, d); return; }
-    if (CPX.inside && cpxUseAt(_cur, grip)) return;                  // ZOMBIE COMPLEX: a door / locker / crate lid at your hand
+    if (CPX.near && cpxUseAt(_cur, grip)) return;                  // ZOMBIE COMPLEX: a door / locker / crate lid at your hand
     if (benchLampGrip(hand)) return;                                 // the lamp over the gunsmith bench: grip its head
     if (lootGrab(hand)) return;                                      // step 72: a magazine off a body
     tryPouch(hand);                                                  // step 5: a magazine / shell from the belt

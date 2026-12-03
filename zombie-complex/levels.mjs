@@ -155,7 +155,7 @@ const FLOORS = [
     R('Elevator motor room', 34.2, 41.5, 4.28, 4.0, 'plant', 'n'), R('161B', 38.48, 41.5, 7.02, 4.0, 'store', 'n'),
     R('131A', 24.85, 41.5, 4.45, 4.0, 'store', 'w')],
   out: { dy: 0, corr: [[22.85, 45.5, 2.0, 26.5, 'VAULT TUNNEL'], [15, 72, 18, 2], [15, 72, 2, 16], [31, 72, 2, 16], [15, 86, 18, 2]],
-    rooms: [R('Bank of Canada vault', 17, 74, 14, 12, 'arm', 'N!')], box: [15, 72, 18, 16] },
+    rooms: [R('Bank of Canada vault', 17, 74, 14, 12, 'arm', 'n!')], box: [15, 72, 18, 16] },
   water: [], voids: [], blast: [[23.85, 45.5, 'h', 2.0]],
   marks: [[11, 11, 'START'], [6, 28, 'Breaker'], [24, 11, 'Wrench'], [38, 28, 'Code 1/4'], [21, 44, 'Guns'], [34, 4, 'Food'], [24, 80, 'Rare loot']] },
 // ------------------------------------------------------------------ basement (game addition)

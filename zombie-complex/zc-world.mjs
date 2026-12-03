@@ -87,6 +87,7 @@ for (const lv of levels) if (ON(lv)) for (const d of lv.doors) {
   d.L = levels.indexOf(lv); d.cur = 0; d.tgt = 0; d.sign = 1; d.idle = 0;
   if (opt.only && d.kind === 'stair') { d.lock = true; d.lockMsg = 'Locked: this floor only for now'; }   // the other floors are not open yet
   if (!d.lock && (d.kind === 'room' || d.kind === 'stair' || d.kind === 'blast')) { d.cur = d.tgt = 1; }  // ransacked: room doors left open
+  if (opt.doorEdit) opt.doorEdit(d, lv);                     // CQC: the vault door is the safe room's door (unlocked, shut)
   d.maxA = d.kind === 'blast' ? Math.PI / 2 : Math.PI * 0.52;
   d.cells = [portals[d.portal]?.a, portals[d.portal]?.b].filter(g => g >= 0);
   DOORS.push(d);
@@ -98,7 +99,7 @@ const leafA = new THREE.InstancedBufferAttribute(new Float32Array(nLeaves * 2), 
 const leafMesh = new THREE.InstancedMesh(leafGeo, leafMat, nLeaves);
 leafMesh.frustumCulled = false; leafMesh.castShadow = leafMesh.receiveShadow = true; scene.add(leafMesh);
 { let k = 0; const c = new THREE.Color(), di = new Map(); for (const d of DOORS) { const lv = levels[d.L], n = di.get(d.L) ?? 0; di.set(d.L, n + 1);
-    for (const l of d.leaves) { l.i = k++; leafMesh.setColorAt(l.i, c.setHex(d.lock ? DCOL.lock : DCOL[d.kind] ?? DCOL.room)); if (lv.baked && lv.doorLight[n]) { leafL[2 * l.i] = lv.doorLight[n][0]; leafL[2 * l.i + 1] = lv.doorLight[n][1]; } } } }
+    for (const l of d.leaves) { l.i = k++; leafMesh.setColorAt(l.i, c.setHex(d.lock ? DCOL.lock : d.vault ? DCOL.blast : DCOL[d.kind] ?? DCOL.room)); if (lv.baked && lv.doorLight[n]) { leafL[2 * l.i] = lv.doorLight[n][0]; leafL[2 * l.i + 1] = lv.doorLight[n][1]; } } } }
 const _m = new THREE.Matrix4(), _s = new THREE.Matrix4(), _sc = new THREE.Matrix4(), _ax = new THREE.Vector3(), _ay = new THREE.Vector3(0, 1, 0), _az = new THREE.Vector3(), _p = new THREE.Vector3();
 // door hardware: kick plates, lever handles + roses, vision panels, push bars, blast-door handles and hazard stripes.
 // One instanced mesh; each part rides its leaf (offset in the leaf frame: x from the leaf centre toward the latch, y up, z out).
@@ -106,7 +107,7 @@ const HW = [], HWC = { steel: 0xa7aaac, black: 0x1e1f20, glass: 0x1d2a32, yellow
 for (const d of DOORS) for (const l of d.leaves) {
   const w = l.w, h = d.h, t = d.thick / 2, add = (x, y, z, sx, sy, sz, c) => HW.push({ l, d, x, y: y - h / 2, z, sx, sy, sz, c });
   const both = (x, y, z, sx, sy, sz, c) => { add(x, y, z + t, sx, sy, sz, c); add(x, y, -z - t, sx, sy, sz, c); };
-  if (d.kind === 'blast') {
+  if (d.kind === 'blast' || d.vault) {                       // CQC's vault door: plain steel like a blast leaf
     both(w / 2 - 0.2, 1.0, 0.06, 0.06, 0.9, 0.06, HWC.dark);                                   // grab bar on standoffs
     for (let k = 0; k < Math.floor(w / 0.16); k++) if (k % 2 === 0) both(-w / 2 + 0.08 + k * 0.16, 0.12, 0.002, 0.15, 0.16, 0.004, HWC.yellow);
     continue;
@@ -232,7 +233,7 @@ function prepOffice(P) {           // centre the leaf in z, turn 180 deg (lever 
   }
 }
 if (KIT) try {
-  for (const d of DOORS) if (d.kind === 'room') { const lv = levels[d.L], c = d.cells.map(g => cellAcc[g] || levels[cellLevel[g]].cells[g - levels[cellLevel[g]].base]).find(c => c && !c.corr);
+  for (const d of DOORS) if (d.kind === 'room' && !d.vault) { const lv = levels[d.L], c = d.cells.map(g => cellAcc[g] || levels[cellLevel[g]].cells[g - levels[cellLevel[g]].base]).find(c => c && !c.corr);
     d.style = c && /store|plant|arm|food/.test(c.t || '') ? 'odoorB' : 'odoorA'; }
   for (const [key, sz, sel] of [['jaildoor', 0.7, d => d.kind === 'stair'], ['odoorA', 0.62, d => d.style === 'odoorA'], ['odoorB', 0.62, d => d.style === 'odoorB']]) {
     const P = await KIT.proto(key); if (!P) continue;
@@ -381,6 +382,8 @@ function setStreamCell(g) {
 
 // ---------------------------------------------------------------- portal culling (screen-rect narrowing through open portals)
 const visMark = new Int32Array(N), rects = new Float32Array(N * 4); let frameNo = 0, freeze = false;
+const HIDE = new Uint8Array(N);   // cells never drawn (CQC: the vault, where its safe room stands); the portals still lead through them
+function hideCell(g) { if (g >= 0 && g < N) HIDE[g] = 1; }
 const vp = new THREE.Matrix4(), _v4 = new THREE.Vector4();
 const stack = [];
 function cull(cam, g0) {
@@ -418,7 +421,7 @@ function cull(cam, g0) {
       if (mark(o, nx0, ny0, nx1, ny1)) stack.push(o, nx0, ny0, nx1, ny1);
     }
   }
-  for (let g = 0; g < N; g++) { const v = visMark[g] === frameNo; if (cellMesh[g]) cellMesh[g].visible = v; if (cellWater[g]) cellWater[g].visible = v; }
+  for (let g = 0; g < N; g++) { const v = visMark[g] === frameNo && !HIDE[g]; if (cellMesh[g]) cellMesh[g].visible = v; if (cellWater[g]) cellWater[g].visible = v; }
   pE00 = Math.abs(cam.projectionMatrix.elements[0]) * 1.2; pE11 = Math.abs(cam.projectionMatrix.elements[5]) * 1.2;
   propVis(); doorPack();
   return visible;
@@ -427,7 +430,7 @@ function cull(cam, g0) {
 // to (props in a room seen through a doorway are drawn only if they show through the opening).
 let pE00 = 1, pE11 = 1;
 function sphVis(g, s) {
-  if (g < 0 || visMark[g] !== frameNo) return false;
+  if (g < 0 || visMark[g] !== frameNo || HIDE[g]) return false;
   const e = vp.elements, c = s.center, r = s.radius, w = e[3] * c.x + e[7] * c.y + e[11] * c.z + e[15];
   if (w < r + 0.1) return w > -r;                                                   // reaches the camera plane
   const sx = (e[0] * c.x + e[4] * c.y + e[8] * c.z + e[12]) / w, sy = (e[1] * c.x + e[5] * c.y + e[9] * c.z + e[13]) / w, kx = r * pE00 / w, ky = r * pE11 / w, o = g * 4;
@@ -538,5 +541,5 @@ function navGrid(key, cs = 0.3, r = 0.3) {
 
 return { navGrid, CX, levels, N, portals, portalsOf, cellLevel, buildMs, BAKE, MAT, WATER, allCols, colByCell, DOORS, KIT, JD, leafL, poseLeaf,
   cellMesh, cellWater, cellAcc, cellName, ROOMNO, CELLBOX, STREAM, streamTick, setStreamCell, cull, sphVis, roomTags, geoOf, buildCell, dropCell,
-  useDoor, nearestDoor, doorsTick, pushDoors, leafCentre, jailTick, propVis, doorPack, BLK, blackout, blackoutTick, cellOfP, ROOMK, start: [12.2, 0, 11.3, Math.PI] };
+  useDoor, nearestDoor, doorsTick, pushDoors, leafCentre, jailTick, propVis, doorPack, hideCell, BLK, blackout, blackoutTick, cellOfP, ROOMK, start: [12.2, 0, 11.3, Math.PI] };
 }
