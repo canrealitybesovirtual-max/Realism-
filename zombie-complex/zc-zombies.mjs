@@ -37,7 +37,7 @@ const ATK = [['punch', 0.33, 0.55, 1], ['attack 2', 1.07, 0.7, 1.15], ['headbutt
 const IDLES = ['idle', 'idle 2', 'idle 3', 'scratch idle', 'agonizing', 'transition 2', 'thriller idle'];
 const IDLE_W = [3, 3, 3, 2, 1, 1, 0.25];
 
-export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'zgirl', 'zwoman'], seed = null }) {
+export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'zgirl', 'zwoman'], seed = null, safe = [] }) {
   const Z = await loadZanim(BASE + 'models/npc/');
   const T = {};                                            // template per kind
   for (const k of kinds) {
@@ -48,25 +48,37 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
   }
   const tk = Object.keys(T); if (!tk.length) throw new Error('no zombie models');
   const G = grid, NX = G.nx, NZ = G.nz, NC = NX * NZ;
+  // safe rooms ([x0, z0, x1, z1] boxes): their cells are never walkable for a zombie (own copy of the grid's free map),
+  // nobody spawns there, and a player standing inside one is out of reach: no chase, no hits, they lose interest
+  const FREE = new Uint8Array(G.free); const SAFE = safe.map(b => b.slice());
+  for (const b of SAFE) for (let k = 0; k < NZ; k++) for (let i = 0; i < NX; i++) {
+    const x = G.x0 + (i + 0.5) * G.cs, z = G.z0 + (k + 0.5) * G.cs;
+    if (x > b[0] - 0.15 && x < b[2] + 0.15 && z > b[1] - 0.15 && z < b[3] + 0.15) FREE[k * NX + i] = 0;
+  }
+  const inSafe = (x, z, m = 0) => SAFE.some(b => x > b[0] - m && x < b[2] + m && z > b[1] - m && z < b[3] + m);
+  let pSafe = false;
   const flow = new Float32Array(NC).fill(1e9), noise = new Float32Array(NC).fill(1e9);
   const heap = new Int32Array(NC * 8), hkey = new Float32Array(NC * 8);
   const list = [];
   const reach = new Uint8Array(NC);
   const cellOf = (x, z) => { const i = Math.floor((x - G.x0) / G.cs), k = Math.floor((z - G.z0) / G.cs); return i < 0 || k < 0 || i >= NX || k >= NZ ? -1 : k * NX + i; };
-  const freeAt = (x, z) => { const c = cellOf(x, z); return c >= 0 && G.free[c] === 1; };
+  const freeAt = (x, z) => { const c = cellOf(x, z); return c >= 0 && FREE[c] === 1; };
   const cx = c => G.x0 + ((c % NX) + 0.5) * G.cs, cz = c => G.z0 + (Math.floor(c / NX) + 0.5) * G.cs;
   const nearFree = (x, z, R = 6) => {
-    const c0 = cellOf(x, z); if (c0 >= 0 && G.free[c0]) return c0;
+    const c0 = cellOf(x, z); if (c0 >= 0 && FREE[c0]) return c0;
     const i0 = Math.floor((x - G.x0) / G.cs), k0 = Math.floor((z - G.z0) / G.cs);
     for (let r = 1; r < R; r++) for (let k = k0 - r; k <= k0 + r; k++) for (let i = i0 - r; i <= i0 + r; i++) {
       if (i < 0 || k < 0 || i >= NX || k >= NZ || (Math.abs(i - i0) !== r && Math.abs(k - k0) !== r)) continue;
-      if (G.free[k * NX + i]) return k * NX + i;
+      if (FREE[k * NX + i]) return k * NX + i;
     }
     return -1;
   };
-  if (seed) { const s0 = nearFree(seed.x, seed.z, 8); if (s0 >= 0) { const st = [s0]; reach[s0] = 1;
+  const nearFreeAll = (x, z, R) => { const c0 = cellOf(x, z); if (c0 >= 0 && G.free[c0]) return c0; const i0 = Math.floor((x - G.x0) / G.cs), k0 = Math.floor((z - G.z0) / G.cs);
+    for (let r = 1; r < R; r++) for (let k = k0 - r; k <= k0 + r; k++) for (let i = i0 - r; i <= i0 + r; i++) { if (i < 0 || k < 0 || i >= NX || k >= NZ || (Math.abs(i - i0) !== r && Math.abs(k - k0) !== r)) continue; if (G.free[k * NX + i]) return k * NX + i; } return -1; };
+  if (seed) { const s0 = nearFreeAll(seed.x, seed.z, 8); if (s0 >= 0) { const st = [s0]; reach[s0] = 1;
     while (st.length) { const c = st.pop(), i = c % NX, k = (c - i) / NX; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ii = i + a, kk = k + b; if (ii < 0 || kk < 0 || ii >= NX || kk >= NZ) continue; const o = kk * NX + ii; if (G.free[o] && !reach[o]) { reach[o] = 1; st.push(o); } } } } }
   else reach.set(G.free);
+  for (let c = 0; c < NC; c++) if (!FREE[c]) reach[c] = 0;           // flood over the whole floor, then the safe rooms out
   // Dijkstra over the grid from one cell into F (metres along the grid), up to maxM
   function dijkstra(F, goal, maxM) {
     F.fill(1e9); if (goal < 0) return;
@@ -79,8 +91,8 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
       const i = c % NX, k = (c - i) / NX;
       for (let dk = -1; dk <= 1; dk++) for (let di = -1; di <= 1; di++) {
         if (!di && !dk) continue; const a = i + di, b = k + dk; if (a < 0 || b < 0 || a >= NX || b >= NZ) continue;
-        const o = b * NX + a; if (!G.free[o]) continue;
-        if (di && dk && (!G.free[k * NX + a] || !G.free[b * NX + i])) continue;   // no corner cutting
+        const o = b * NX + a; if (!FREE[o]) continue;
+        if (di && dk && (!FREE[k * NX + a] || !FREE[b * NX + i])) continue;   // no corner cutting
         const d = top + (di && dk ? dg : cs); if (d < F[o]) { F[o] = d; push(o, d); }
       }
     }
@@ -223,9 +235,9 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
     z.roamV = ZCFG.roamV[0] + Math.random() * (ZCFG.roamV[1] - ZCFG.roamV[0]);
     const p = z.root.position, R = ZCFG.roamR; let c = -1;
     if (Math.random() < pressure()) {                                   // toward you: somewhere near, not on you
-      for (let t = 0; t < 40 && c < 0; t++) { const a = Math.random() * 6.28, r = 4 + Math.random() * 7, q = cellOf(player.x + Math.cos(a) * r, player.z + Math.sin(a) * r); if (q >= 0 && G.free[q] && reach[q]) c = q; }
+      for (let t = 0; t < 40 && c < 0; t++) { const a = Math.random() * 6.28, r = 4 + Math.random() * 7, q = cellOf(player.x + Math.cos(a) * r, player.z + Math.sin(a) * r); if (q >= 0 && FREE[q] && reach[q]) c = q; }
     }
-    for (let t = 0; t < 80 && c < 0; t++) { const a = Math.random() * 6.28, r = 5 + Math.random() * R, q = cellOf(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r); if (q >= 0 && G.free[q] && reach[q]) c = q; }
+    for (let t = 0; t < 80 && c < 0; t++) { const a = Math.random() * 6.28, r = 5 + Math.random() * R, q = cellOf(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r); if (q >= 0 && FREE[q] && reach[q]) c = q; }
     z.rfC = c; if (c < 0) { z.st = 'idle'; z.idleT = 3; }
   }
   function roamTick() {
@@ -238,7 +250,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
   // a new zombie out of sight and far off (the host decides when): n tries for a cell >= minD from (x, z), not drawn
   function spawnFar(x, z, minD = 18, los = null) {
     for (let t = 0; t < 400; t++) {
-      const c = Math.floor(Math.random() * NC); if (!G.free[c] || !reach[c]) continue;
+      const c = Math.floor(Math.random() * NC); if (!FREE[c] || !reach[c]) continue;
       const px = cx(c), pz = cz(c); if (Math.hypot(px - x, pz - z) < minD) continue;
       if (drawnAt(px, pz)) continue;
       if (list.some(o => !o.removed && Math.hypot(o.root.position.x - px, o.root.position.z - pz) < 2)) continue;
@@ -257,7 +269,9 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
     if ((noiseT -= dt) <= 0 && noiseQ) flushNoise();
     roamTick();
     for (const z of list) if (z.st === 'chase' || z.st === 'attack') { lastFight = clock; break; }
-    if ((flowT -= dt) <= 0) { flowT = ZCFG.flowDt; const pc = nearFree(player.x, player.z, 5); if (pc >= 0) { dijkstra(flow, pc, ZCFG.flowMax * G.cs); flowAt = pc; } }
+    pSafe = inSafe(player.x, player.z, -0.05);
+    if (pSafe) { if (flowAt !== -2) { flow.fill(1e9); flowAt = -2; } flowT = 0; }
+    else if ((flowT -= dt) <= 0) { flowT = ZCFG.flowDt; const pc = nearFree(player.x, player.z, 5); if (pc >= 0) { dijkstra(flow, pc, ZCFG.flowMax * G.cs); flowAt = pc; } }
     for (const z of list) {
       z.stT += dt; z.clipT += dt;
       const p = z.root.position, dx = player.x - p.x, dz = player.z - p.z, dist = Math.hypot(dx, dz), sameFloor = Math.abs(player.y - G.y) < 1.2;
@@ -272,6 +286,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
         z.losT = 0.25; const alert = z.alertT > 0 || z.st === 'chase';
         const fov = alert ? ZCFG.fovAlert : ZCFG.fov, rng = alert ? ZCFG.sightAlert : ZCFG.sight;
         let can = z.st !== 'down' && sameFloor && dist < rng && (dist < ZCFG.near || Math.abs(angTo) < fov || z.st === 'chase');
+        if (can && pSafe) can = false;
         if (can) { _h.set(p.x, G.y + z.t.H * 0.9, p.z); can = host.los(_h, eye); }
         z.sees = can; if (can) { z.seenAt = clock; z.lastSeen.set(player.x, G.y, player.z); notice(z, dist); }
       }
@@ -317,6 +332,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
           break;
         }
         case 'notice': {
+          if (pSafe) { z.st = 'search'; z.stT = 0; z.scanT = 3 + Math.random() * 3; z.turnOff = 0; break; }
           look = 1; z.lookTarget = eye;
           if (z.ph === 'startle') {                                       // the transition clip: he hunches, a breath
             if (z.stT > 0.35) { z.ph = 'turn'; z.stT = 0; }
@@ -355,16 +371,17 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
         }
         case 'attack': {
           const A = z.atk, ts = 1.35;
-          if (!z.atkHit && z.stT > A[1] / ts) { z.atkHit = true; if (dist < ZCFG.reach + 0.4 && sameFloor && Math.abs(angTo) < 1.2) host.hurt((ZCFG.dmg[0] + Math.random() * (ZCFG.dmg[1] - ZCFG.dmg[0])) * A[3], p); }
+          if (!z.atkHit && z.stT > A[1] / ts) { z.atkHit = true; if (!pSafe && dist < ZCFG.reach + 0.4 && sameFloor && Math.abs(angTo) < 1.2) host.hurt((ZCFG.dmg[0] + Math.random() * (ZCFG.dmg[1] - ZCFG.dmg[0])) * A[3], p); }
           if (z.stT > (A[1] + A[2]) / ts) toChase(z);
           faceTo = toYaw; z.turnRate = 2.2; look = 0.6; z.lookTarget = eye; break;
         }
         case 'chase': {
           z.chaseT += dt; look = 0.55; z.lookTarget = eye;
-          if (!z.sees && clock - z.seenAt > ZCFG.loseT && z.enrageT <= 0 && !z.crawl) { z.st = 'search'; z.stT = 0; z.scanT = 6; break; }
+          if ((pSafe && !z.crawl) || (!z.sees && clock - z.seenAt > ZCFG.loseT && z.enrageT <= 0 && !z.crawl)) { z.st = 'search'; z.stT = 0; z.scanT = 6; break; }
           if (z.crawl) {
             want = ZCFG.crawlV * 0.85;
-            if (dist < 1.0 && sameFloor) { want = 0; if (z.stT > 1.6) { z.stT = 0; host.hurt(7 + Math.random() * 4, p); host.sound('attack', p); } }
+            if (pSafe) want = 0;
+            else if (dist < 1.0 && sameFloor) { want = 0; if (z.stT > 1.6) { z.stT = 0; host.hurt(7 + Math.random() * 4, p); host.sound('attack', p); } }
           } else if (dist < ZCFG.reach && sameFloor) {
             z.st = 'attack'; z.stT = 0; z.atkHit = false; z.atk = pick(ATK); play(z, z.atk[0], false, 0.12, 1.35); host.sound('attack', p); break;
           } else {
@@ -444,7 +461,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
     }
   }
   function sampleTurn(F, k) { const f = k * (F.d.length - 1), i = Math.min(F.d.length - 2, Math.floor(f)), t = f - i; return F.d[i] + (F.d[i + 1] - F.d[i]) * t; }
-  function sightLine(p, I) { const c = cellOf((p.x + I.x) / 2, (p.z + I.z) / 2); return c >= 0 && G.free[c]; }
+  function sightLine(p, I) { const c = cellOf((p.x + I.x) / 2, (p.z + I.z) / 2); return c >= 0 && FREE[c]; }
   function drawnAt(x, z) {
     for (const [a, b] of [[0, 0], [0.45, 0], [-0.45, 0], [0, 0.45], [0, -0.45]]) { const c = cellOf(x + a, z + b); if (c >= 0 && host.drawn(G.cell[c] ?? -1)) return true; }
     return false;
@@ -454,14 +471,14 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
   function spots(n, x, z, minD = 12) {
     const out = [], tries = 4000;
     for (let t = 0; t < tries && out.length < n; t++) {
-      const c = Math.floor(Math.random() * NC); if (!G.free[c] || !reach[c]) continue;
+      const c = Math.floor(Math.random() * NC); if (!FREE[c] || !reach[c]) continue;
       const px = cx(c), pz = cz(c); if (Math.hypot(px - x, pz - z) < minD) continue;
       if (out.some(o => Math.hypot(o[0] - px, o[1] - pz) < 3)) continue;
       out.push([px, pz]);
     }
     return out;
   }
-  const dbg = () => { let free = 0, rch = 0; for (let c = 0; c < NC; c++) { if (G.free[c]) free++; if (flow[c] < 1e9) rch++; }
+  const dbg = () => { let free = 0, rch = 0; for (let c = 0; c < NC; c++) { if (FREE[c]) free++; if (flow[c] < 1e9) rch++; }
     return { nx: NX, nz: NZ, free, reach: rch, flowAt, zs: list.map(z => [z.st, z.ph, z.clip, +z.speed.toFixed(2)]) }; };
   const probe = i => { const z = list[i], p = z.root.position; return { st: z.st, ph: z.ph, clip: z.clip, ts: z.act && +z.act.timeScale.toFixed(2), w: z.act && +z.act.getEffectiveWeight().toFixed(2), speed: +z.speed.toFixed(2), sees: z.sees, enrage: +z.enrageT.toFixed(1), sprint: +z.sprintT.toFixed(1), chaseT: +z.chaseT.toFixed(1), p: [+p.x.toFixed(2), +p.z.toFixed(2)], inv: z.inv && [+z.inv.x.toFixed(1), +z.inv.z.toFixed(1), +z.inv.d.toFixed(1)] }; };
   return { list, spawn, spawnFar, pressure, hit, hear, shotAt, update, spots, kinds: tk, remove, dbg, probe, ZCFG, sprintV, fieldAt: (x, z) => fieldAt(noise, x, z), alive: () => list.filter(z => z.st !== 'dead').length };
