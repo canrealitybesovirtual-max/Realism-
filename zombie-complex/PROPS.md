@@ -114,6 +114,8 @@ Triangles are near / far. Texture is the base colour size in px. Size is metres,
 | sink | metal_sink | 0.45 x 0.54 x 0.39 | 1971 / 517 | 512 | washrooms, saferoom, workshop, morgue (wall-hung) |
 | fluo | fluo_lamp | 0.13 x 0.09 x 1.26 | 2999 / 594 | 512 | room ceiling grid |
 | jaildoor | jail_door | 1.01 x 2.40 x 0.14 | 3044 / 900 | 1024 | every stair door leaf |
+| odoorA | office_door_a | 1.20 x 2.35 x 0.17 | 1576 / ~320 (+ mirrored back lever) | 1024 | room doors (name plate relabelled per room) |
+| odoorB | office_door_b | 1.20 x 2.35 x 0.17 | 1576 / ~400 (+ mirrored back lever) | 1024 | store / plant / armoury / food room doors |
 | bunkerdoor | bunker_door | 1.44 x 2.34 x 1.26 | 4902 / 892 | 1024 | Bank of Canada vault |
 | propane | propane_tank | 0.34 x 0.55 x 0.34 | 1499 / 414 | 512 | gas group (stores, plant) |
 | lpg | small_lpg_tank | 0.41 x 0.64 x 0.41 | 2196 / 598 | 512 | gas group |

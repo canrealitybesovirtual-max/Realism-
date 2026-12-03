@@ -9,6 +9,7 @@ Sketchfab models, CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/), conv
 - "Filthy Metal Sink - 4096px²" by Mark Peters: sink (metal_sink)
 - "Weathered Fluorescent Light/Lamp - 4096px²" by Mark Peters: ceiling fluorescents (fluo_lamp)
 - "Prison Hallway Door - 2048px²" by Mark Peters: stair doors (jail_door)
+- "Office doors" by Sousinho (https://sketchfab.com/sousinho): room doors (office_door_a / office_door_b; sign plates relabelled in game)
 - "Old metal bunker door" by rakutin (https://sketchfab.com/rakutin): hatch at the Bank of Canada vault (bunker_door)
 
 Characters (static, Sketchfab):

@@ -9,6 +9,7 @@ export function createMirror({ renderer, scale = 0.5 }) {
   const sz = new THREE.Vector2(); renderer.getDrawingBufferSize(sz);
   const rt = new THREE.WebGLRenderTarget(Math.max(4, Math.floor(sz.x * scale)), Math.max(4, Math.floor(sz.y * scale)), { type: THREE.HalfFloatType, samples: 0 });
   MIRROR.uRefl.value = rt.texture;
+  const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true;   // bound in the mirror's own pass (no feedback loop)
   const cam = new THREE.PerspectiveCamera(), n = new THREE.Vector3(0, 1, 0), plane = new THREE.Plane(), clip = new THREE.Vector4(), q = new THREE.Vector4();
   const pos = new THREE.Vector3(), tgt = new THREE.Vector3(), dir = new THREE.Vector3(), up = new THREE.Vector3(), rq = new THREE.Quaternion();
   function resize() { renderer.getDrawingBufferSize(sz); rt.setSize(Math.max(4, Math.floor(sz.x * scale)), Math.max(4, Math.floor(sz.y * scale))); }
@@ -29,9 +30,9 @@ export function createMirror({ renderer, scale = 0.5 }) {
     clip.multiplyScalar(2 / clip.dot(q)); e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1; e[14] = clip.w;
     MIRROR.uReflVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); MIRROR.uReflY.value = y;
     const prev = renderer.getRenderTarget(), xr = renderer.xr.enabled;
-    MIRROR.uReflOn.value = 0; if (hide) hide(true);
+    MIRROR.uReflOn.value = 0; MIRROR.uRefl.value = blank; if (hide) hide(true);
     renderer.xr.enabled = false; renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam);
-    renderer.setRenderTarget(prev); renderer.xr.enabled = xr; if (hide) hide(false);
+    renderer.setRenderTarget(prev); renderer.xr.enabled = xr; if (hide) hide(false); MIRROR.uRefl.value = rt.texture;
     MIRROR.uReflOn.value = 1;
   }
   return { render, resize, rt };

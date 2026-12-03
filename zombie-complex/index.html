@@ -207,7 +207,7 @@ function poseLeaf(d, l) {
   _ax.set(ex, 0, ez); _az.set(-ez, 0, ex);
   const cx = l.hinge[0] + ex * l.w / 2, cz = l.hinge[1] + ez * l.w / 2, cy = d.y0 + d.h / 2;
   _m.makeBasis(_ax, _ay, _az).setPosition(cx, cy, cz);
-  if (l.jm) { l.jm.copy(_m).multiply(_sc.makeTranslation(0, -d.h / 2, 0)).multiply(_sc.makeScale(l.w / JD.sx, d.h / JD.sy, 0.7)); JD.dirty = true; }
+  if (l.jm) { const G = l.jg; l.jm.copy(_m).multiply(_sc.makeTranslation(0, -d.h / 2, 0)).multiply(_sc.makeScale(l.w / G.sx, d.h / G.sy, G.sz)); JD.dirty = true; }
   else _s.copy(_m).multiply(_sc.makeScale(l.w, d.h, d.thick)).toArray(leafM, l.i * 16);
   if (l.hw && !l.jm) for (const i of l.hw) { const p = HW[i]; _s.copy(_m).multiply(_sc.makeTranslation(p.x, p.y, p.z)).multiply(_sc.makeScale(p.sx, p.sy, p.sz)).toArray(hwM, i * 16); }
   DP.dirty = true;
@@ -244,36 +244,118 @@ for (const d of DOORS) if (portals[d.portal]) portals[d.portal].door = d;
 const cellMesh = new Array(N).fill(null), cellWater = new Array(N).fill(null), cellAcc = [], cellName = [];
 let KIT = null; const KITC = new THREE.Vector3();
 try { KIT = await initProps({ scene, levels, cellMesh, propHook, leafHook, renderer, shadows: !HEADSET_UA, inArea: g => STREAM.now.has(g) || !!(cellMesh[g] && cellMesh[g].visible) }); } catch (e) { console.warn('kit props', e); }
-// stair doors: the steel corridor door model (models/ph 'jaildoor': vision panel, push bar, hinges, its own hardware), one leaf
-// per instance scaled to the opening, lit by the leaf's bake; near / far detail, drawn while one of the door's cells is drawn
-const JD = { sx: 1, sy: 1, list: [], meshes: [], dirty: true, acc: 0 };
-if (KIT) try {
-  const P = await KIT.proto('jaildoor');
-  if (P) {
-    JD.sx = P.size[0]; JD.sy = P.size[1];
-    for (const d of DOORS) if (d.kind === 'stair') for (const l of d.leaves) { l.jm = new THREE.Matrix4(); JD.list.push({ d, l, near: false }); }
-    for (const pt of P.parts) for (const g of [pt.geo, pt.far]) {
-      const pl = new THREE.InstancedBufferAttribute(new Float32Array(JD.list.length * 2), 2); g.setAttribute('aPL', pl);
-      const im = new THREE.InstancedMesh(g, pt.mat, Math.max(1, JD.list.length)); im.frustumCulled = false; im.castShadow = g !== pt.far; im.count = 0; im.userData.pl = pl; im.userData.far = g === pt.far;
-      scene.add(im); JD.meshes.push(im);
-    }
-    for (const q of JD.list) poseLeaf(q.d, q.l);
+// Door models (models/ph), one leaf per instance scaled to its opening, lit by the leaf's bake, near / far by distance,
+// drawn while one of the door's cells is drawn. Stair doors: the steel corridor door ('jaildoor'). Room doors: the user's
+// office doors (Sketchfab, CC-BY), 'odoorB' (storage plate) on stores / plant / armoury / food rooms, 'odoorA' (name plate
+// with an OCCUPIED slider) on the rest. The office model has one lever (front only): a mirrored copy goes on the back; its
+// front (the sign) faces the corridor (a single leaf hinges on the other jamb when that is needed). Each sign plate gets a
+// label (room name, ROOM #n) from one R8 atlas, drawn over the plate within 12 m.
+const JD = { groups: [], list: [], meshes: [], dirty: true, lab: null };
+const ROOMUSE = { off: 'OFFICE', soq: 'QUARTERS', store: 'STORE', arm: 'ARMOURY', bunk: 'BUNK ROOM', med: 'MEDICAL', food: 'FOOD STORE', plant: 'PLANT ROOM', mess: 'MESS', rec: 'RECORDS', wc: 'WASHROOM', cmd: 'OPERATIONS' };
+const PLATE = { odoorA: [0.0316, 1.798, 0.4405, 1.9141, -0.0009, 'A'], odoorB: [0.0344, 1.834, 0.435, 1.9362, -0.0009, 'B'] };   // model x0 y0 x1 y1, face z
+function prepOffice(P) {           // centre the leaf in z, turn 180 deg (lever on the latch side), mirror the lever onto the back
+  const z0 = -0.0345, hand = (x, y, z) => x > -0.53 && x < -0.29 && y > 0.9 && y < 1.11 && z > -0.002;
+  for (const pt of P.parts) {
+    const g = pt.geo, pos = g.attributes.position.array, nrm = g.attributes.normal.array, uv = g.attributes.uv.array, nv = pos.length / 3;
+    const isH = new Uint8Array(nv); for (let i = 0; i < nv; i++) isH[i] = hand(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]) ? 1 : 0;
+    const hv = []; for (let i = 0; i < nv; i++) if (isH[i]) hv.push(i);
+    const P2 = new Float32Array((nv + hv.length) * 3), N2 = new Float32Array((nv + hv.length) * 3), U2 = new Float32Array((nv + hv.length) * 2), map = new Int32Array(nv).fill(-1);
+    P2.set(pos); N2.set(nrm); U2.set(uv);
+    hv.forEach((i, k) => { const j = nv + k; map[i] = j; P2[3 * j] = pos[3 * i]; P2[3 * j + 1] = pos[3 * i + 1]; P2[3 * j + 2] = 2 * z0 - pos[3 * i + 2];
+      N2[3 * j] = nrm[3 * i]; N2[3 * j + 1] = nrm[3 * i + 1]; N2[3 * j + 2] = -nrm[3 * i + 2]; U2[2 * j] = uv[2 * i]; U2[2 * j + 1] = uv[2 * i + 1]; });
+    for (let i = 0; i < P2.length; i += 3) { P2[i] = -P2[i]; P2[i + 2] = -(P2[i + 2] - z0); N2[i] = -N2[i]; N2[i + 2] = -N2[i + 2]; }
+    const attr = { position: new THREE.BufferAttribute(P2, 3), normal: new THREE.BufferAttribute(N2, 3), uv: new THREE.BufferAttribute(U2, 2) };
+    const idx = src => { const I = src.index.array, out = []; for (let t = 0; t < I.length; t += 3) { out.push(I[t], I[t + 1], I[t + 2]);
+      if (isH[I[t]] && isH[I[t + 1]] && isH[I[t + 2]]) out.push(map[I[t]], map[I[t + 2]], map[I[t + 1]]); }   // mirrored: winding reversed
+      const ng = new THREE.BufferGeometry(); for (const k in attr) ng.setAttribute(k, attr[k]); ng.setIndex(out); ng.boundingSphere = src.boundingSphere; return ng; };
+    const far = pt.far === pt.geo ? null : pt.far; pt.geo = idx(g); pt.far = far ? idx(far) : pt.geo;
   }
-} catch (e) { console.warn('stair door model', e); }
-const _jv = new THREE.Vector3();
+}
+if (KIT) try {
+  for (const d of DOORS) if (d.kind === 'room') { const lv = levels[d.L], c = d.cells.map(g => cellAcc[g] || levels[cellLevel[g]].cells[g - levels[cellLevel[g]].base]).find(c => c && !c.corr);
+    d.style = c && /store|plant|arm|food/.test(c.t || '') ? 'odoorB' : 'odoorA'; }
+  for (const [key, sz, sel] of [['jaildoor', 0.7, d => d.kind === 'stair'], ['odoorA', 0.62, d => d.style === 'odoorA'], ['odoorB', 0.62, d => d.style === 'odoorB']]) {
+    const P = await KIT.proto(key); if (!P) continue;
+    if (PLATE[key]) prepOffice(P);
+    const G = { key, sx: P.size[0], sy: P.size[1], sz, list: [], meshes: [], plate: PLATE[key] };
+    for (const d of DOORS) if (sel(d)) for (const l of d.leaves) { l.jm = new THREE.Matrix4(); l.jg = G; const q = { d, l, s: -1 }; G.list.push(q); JD.list.push(q); }
+    for (const pt of P.parts) for (const g of [pt.geo, pt.far]) {
+      if (G.meshes.some(m => m.geometry === g)) continue;
+      const pl = new THREE.InstancedBufferAttribute(new Float32Array(G.list.length * 2), 2); g.setAttribute('aPL', pl);
+      const im = new THREE.InstancedMesh(g, pt.mat, Math.max(1, G.list.length)); im.frustumCulled = false; im.count = 0; im.userData.pl = pl; im.userData.far = g === pt.far && pt.far !== pt.geo; im.castShadow = !im.userData.far; im.userData.both = pt.far === pt.geo;
+      scene.add(im); G.meshes.push(im); JD.meshes.push(im);
+    }
+    JD.groups.push(G);
+  }
+  // sign faces the corridor: front of a prepared office leaf (closed) = (e.z, -e.x); hinge on the other jamb when it faces a room and the other side is a corridor
+  const cellAtW = (d, x, z) => { const lv = levels[d.L], i = lv.S.cellAt(x, z); return i >= 0 ? lv.base + i : -1; };
+  const isCorr = g => g >= 0 && !!(levels[cellLevel[g]].cells[g - levels[cellLevel[g]].base].corr);
+  for (const q of JD.list) { const { d, l } = q; if (!l.jg.plate) continue;
+    const cx = l.hinge[0] + l.e[0] * l.w / 2, cz = l.hinge[1] + l.e[1] * l.w / 2, fx = l.e[1], fz = -l.e[0];
+    const fr = cellAtW(d, cx + fx * 0.5, cz + fz * 0.5), bk = cellAtW(d, cx - fx * 0.5, cz - fz * 0.5);
+    if (d.leaves.length === 1 && !isCorr(fr) && isCorr(bk)) { l.hinge = [l.hinge[0] + l.e[0] * (l.w + 0.01), l.hinge[1] + l.e[1] * (l.w + 0.01)]; l.e = [-l.e[0], -l.e[1]]; q.room = fr; }
+    else q.room = isCorr(bk) ? fr : bk;
+  }
+  for (const q of JD.list) poseLeaf(q.d, q.l);
+  JD.lab = makeDoorLabels(JD.list.filter(q => q.l.jg.plate));
+} catch (e) { console.warn('door models', e); }
+function makeDoorLabels(qs) {
+  if (!qs.length) return null;
+  const CW = 224, CH = 64, COLS = 9, ROWS = Math.ceil(qs.length / COLS), W = CW * COLS, H = ROWS * CH;   // 3.5 : 1 cells, ~4 MB with mips
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d');
+  x.fillStyle = '#000'; x.fillRect(0, 0, W, H); x.textAlign = 'center'; x.textBaseline = 'middle';
+  const fit = (t, px, maxW) => { let s = px; do { x.font = `bold ${s}px Arial, Helvetica, sans-serif`; s--; } while (x.measureText(t).width > maxW && s > 8); };
+  qs.forEach((q, i) => {
+    const ox = (i % COLS) * CW, oy = Math.floor(i / COLS) * CH, g = q.room, A = q.l.jg.plate[5] === 'A';
+    const c = g >= 0 ? levels[cellLevel[g]].cells[g - levels[cellLevel[g]].base] : null;
+    let name = (c ? c.n : 'ROOM').toUpperCase(); if (c && /^\d+[A-Z]?$/.test(c.n) && ROOMUSE[c.t]) name = ROOMUSE[c.t] + ' ' + c.n;
+    const no = 'ROOM ' + (g + 1);
+    x.save(); x.translate(ox, oy); x.scale(CW / 256, CH / 72);   // drawn in a 256 x 72 frame
+    if (A) {                                   // grey bar, a groove, then the lower bar split (number | OCCUPIED)
+      x.fillStyle = '#d4d4d2'; x.fillRect(0, 0, 256, 72); x.fillStyle = '#9a9a96'; x.fillRect(0, 39, 256, 3); x.fillRect(128, 42, 2, 24); x.fillRect(0, 66, 256, 2);
+      x.fillStyle = '#202020'; fit(name, 22, 238); x.fillText(name, 128, 20); fit(no, 16, 116); x.fillText(no, 64, 54); fit('OCCUPIED', 15, 116); x.fillText('OCCUPIED', 192, 54);
+    } else {                                   // rounded brushed plate, two lines
+      x.fillStyle = '#4a3020'; x.fillRect(0, 0, 256, 72); x.fillStyle = '#c9c9c7'; x.beginPath(); x.roundRect(2, 2, 252, 68, 9); x.fill();
+      x.fillStyle = '#1c1c1c'; fit(name, 22, 234); x.fillText(name, 128, 25); fit(no, 18, 216); x.fillText(no, 128, 52);
+    }
+    x.restore();
+  });
+  const im = x.getImageData(0, 0, W, H).data, r8 = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) r8[i] = im[4 * i];   // grey only: one channel
+  const tex = new THREE.DataTexture(r8, W, H, THREE.RedFormat); tex.flipY = false; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 8; tex.needsUpdate = true;
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  propHook(mat); const ob = mat.onBeforeCompile;
+  mat.onBeforeCompile = sh => { ob(sh);
+    sh.uniforms.uCell = { value: new THREE.Vector2(CW / W, CH / H) };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aCell; uniform vec2 uCell;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = vec2(uv.x, 1.0 - uv.y) * uCell + aCell;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'float zcLab = texture2D(map, vMapUv).r; diffuseColor.rgb *= vec3(pow(zcLab, 2.2));');
+  };
+  mat.customProgramCacheKey = () => 'zc-doorlab-1';
+  const geo = new THREE.PlaneGeometry(1, 1), cell = new Float32Array(qs.length * 2), pl = new THREE.InstancedBufferAttribute(new Float32Array(qs.length * 2), 2), ca = new THREE.InstancedBufferAttribute(new Float32Array(qs.length * 2), 2);
+  qs.forEach((q, i) => { cell[2 * i] = (i % COLS) * CW / W; cell[2 * i + 1] = Math.floor(i / COLS) * CH / H;
+    const [x0, y0, x1, y1, zf] = q.l.jg.plate; q.lm = new THREE.Matrix4().makeTranslation(-(x0 + x1) / 2, (y0 + y1) / 2, -(zf + 0.0345) - 0.0006).multiply(new THREE.Matrix4().makeRotationY(Math.PI)).multiply(new THREE.Matrix4().makeScale(x1 - x0, y1 - y0, 1)); });
+  geo.setAttribute('aPL', pl); geo.setAttribute('aCell', ca);
+  const mesh = new THREE.InstancedMesh(geo, mat, qs.length); mesh.frustumCulled = false; mesh.count = 0; scene.add(mesh);
+  return { mesh, qs, cell, pl, ca, m: new THREE.Matrix4() };
+}
+const _jv = new THREE.Vector3(); window.__zcJD = JD; JD.close = d => { d.cur = d.tgt = 0; for (const l of d.leaves) poseLeaf(d, l); };
 function jailTick(dt, cam) {
   if (!JD.meshes.length) return;
   let ch = JD.dirty; JD.dirty = false;
-  for (const q of JD.list) { const s = q.d.vis ? (_jv.setFromMatrixPosition(q.l.jm).distanceTo(cam) > 7 ? 2 : 1) : 0; if (s !== q.s) { q.s = s; ch = true; } }   // 0 hidden, 1 near, 2 far
+  for (const q of JD.list) { const s = q.d.vis ? (_jv.setFromMatrixPosition(q.l.jm).distanceTo(cam) > 7 ? 2 : 1) : 0, lab = s && _jv.distanceToSquared(cam) < 144 ? 1 : 0; if (s !== q.s || lab !== q.lab) { q.s = s; q.lab = lab; ch = true; } }   // 0 hidden, 1 near, 2 far
   if (!ch) return;
-  for (const im of JD.meshes) {
+  for (const G of JD.groups) for (const im of G.meshes) {
     let n = 0; const pl = im.userData.pl;
-    for (const q of JD.list) {
-      if (q.s !== (im.userData.far ? 2 : 1)) continue;
+    for (const q of G.list) {
+      if (!q.s || (im.userData.both ? false : q.s !== (im.userData.far ? 2 : 1))) continue;
       im.setMatrixAt(n, q.l.jm); pl.setXY(n, leafL[2 * q.l.i], leafL[2 * q.l.i + 1]); n++;
     }
     im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true; pl.needsUpdate = true;
   }
+  const L = JD.lab; if (L) { let n = 0;
+    for (let i = 0; i < L.qs.length; i++) { const q = L.qs[i]; if (!q.lab) continue;
+      L.m.multiplyMatrices(q.l.jm, q.lm); L.mesh.setMatrixAt(n, L.m); L.pl.setXY(n, leafL[2 * q.l.i], leafL[2 * q.l.i + 1]); L.ca.setXY(n, L.cell[2 * i], L.cell[2 * i + 1]); n++; }
+    L.mesh.count = n; L.mesh.visible = n > 0; L.mesh.instanceMatrix.needsUpdate = true; L.pl.needsUpdate = true; L.ca.needsUpdate = true; }
 }
 for (const lv of levels) lv.cells.forEach((c, i) => { cellAcc[lv.base + i] = c; cellName[lv.base + i] = c.n; });
 // ---------------------------------------------------------------- room numbers (for bug reports): every cell (room, corridor

@@ -30,7 +30,7 @@ export const LIST = [
   ['alarm', 'fire_alarm', 0, true], ['wrench', 'pipe_wrench', 0, false, 1, 90], ['torch', 'signal_flashlight', 0],
   // Sketchfab, CC-BY-4.0 (models/CREDITS.txt): the user's uploads, GLB converted to a glTF folder of the same layout
   ['toilet', 'prison_toilet', 0, true], ['sink', 'metal_sink', 0, true], ['fluo', 'fluo_lamp', 0],
-  ['jaildoor', 'jail_door', 180], ['bunkerdoor', 'bunker_door', 0, false, 0.009],
+  ['jaildoor', 'jail_door', 180], ['odoorA', 'office_door_a', 0, false, 1, 0, 1600], ['odoorB', 'office_door_b', 0, false, 1, 0, 1600], ['bunkerdoor', 'bunker_door', 0, false, 0.009],   // odoorA / B: room doors (two sign styles)
   // second batch: bunker clutter (budget kept low: they are many and mostly small)
   ['propane', 'propane_tank', 0], ['lpg', 'small_lpg_tank', 0], ['handtruck', 'hand_truck', 0, false, 1, 0, 1800], ['pjerry', 'plastic_jerrycan', 0],
   ['pbin', 'plastic_container', 0], ['cement', 'cement_bag', 0], ['trashbag', 'trashbag', 0], ['compressor', 'old_military_compressor', 90, false, 1, 0, 3000],
@@ -172,7 +172,7 @@ for (const [key, id, yawD, wall, scl = 1, rxD = 0, budgetMax = 0] of LIST) {
 mkdirSync(join(TEX, 'q'), { recursive: true });
 execFileSync('python3', ['-I', '-c', `import sys,glob,os
 from PIL import Image
-for f in glob.glob(os.path.join(sys.argv[1],'*.*')):
+for f in [g for e in ('*.jpg','*.png') for g in glob.glob(os.path.join(sys.argv[1],e))]:
   im=Image.open(f); w,h=im.size; nw=max(128,w//2) if w>256 else w; nh=max(128,h//2) if h>256 else h
   o=os.path.join(sys.argv[1],'q',os.path.basename(f)); im2=im.resize((nw,nh),Image.LANCZOS) if (nw,nh)!=(w,h) else im
   im2.save(o) if f.endswith('.png') else im2.convert('RGB').save(o,quality=86)`, TEX]);

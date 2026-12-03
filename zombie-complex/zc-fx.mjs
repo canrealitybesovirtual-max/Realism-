@@ -42,9 +42,9 @@ void main() {
   beam.position.set(0, 0, 0);
 
   // ---- dust motes (world space, wrapped in a 5 m box 2.4 m ahead of you; lit by the cone)
-  const NM = headset ? 220 : 420, mp = new Float32Array(NM * 3), ms = new Float32Array(NM);
+  const NM = headset ? 700 : 1600, mp = new Float32Array(NM * 3), ms = new Float32Array(NM);
   let sd = 12345; const rnd = () => (sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296;
-  for (let i = 0; i < NM; i++) { mp[3 * i] = rnd(); mp[3 * i + 1] = rnd(); mp[3 * i + 2] = rnd(); ms[i] = 0.5 + rnd(); }
+  for (let i = 0; i < NM; i++) { mp[3 * i] = rnd(); mp[3 * i + 1] = rnd(); mp[3 * i + 2] = rnd(); ms[i] = 0.35 + rnd() * rnd() * 1.3; }   // mostly fine, a few coarse
   const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(mp, 3)); mg.setAttribute('aS', new THREE.BufferAttribute(ms, 1));
   const motes = new THREE.Points(mg, new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: `attribute float aS; uniform float uTime, uPx, uTorchOn, uDamp; uniform vec3 uCam, uFwd, uTorchPos, uTorchDir; varying float vB;
@@ -54,10 +54,12 @@ void main() {
   vec3 d = p - uTorchPos; float l = length(d), cs = dot(d / l, uTorchDir);
   vB = uTorchOn * smoothstep(0.86, 0.95, cs) / (1.0 + l * l * 0.18) * smoothstep(0.25, 0.6, l) * (0.55 + 0.9 * uDamp);
   vec4 mv = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
-  gl_PointSize = vB > 0.002 ? clamp(0.0045 * aS * uPx * projectionMatrix[1][1] / -mv.z, 1.0, 6.0) : 0.0; }`,
+  float px = 0.0016 * aS * uPx * projectionMatrix[1][1] / -mv.z;     // ~1-3 mm specks: under a pixel they keep 1 px and dim by area
+  vB *= min(1.0, px) * (0.6 + 0.4 * sin(uTime * (1.3 + aS) + position.x * 40.0));   // a fleck catches the light as it turns
+  gl_PointSize = vB > 0.0015 ? clamp(px, 1.0, 2.5) : 0.0; }`,
     fragmentShader: `varying float vB;
 void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard;
-  gl_FragColor = vec4(vec3(1.0, 0.95, 0.86) * vB * (1.0 - r) * 0.9, 1.0);
+  gl_FragColor = vec4(vec3(0.62, 0.55, 0.46) * vB * (1.0 - 0.6 * r) * 1.5, 1.0);   // dull grey-brown grit, not snow
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }` }));
