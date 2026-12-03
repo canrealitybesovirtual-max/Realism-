@@ -980,7 +980,7 @@ function buildLevel(L) {
         if (op) { const [, sn, sa, sb, sc, sx] = op, cu = sa + 0.25, at2 = (dep, du = 0) => sx ? [cu + du, sc + sn[1] * dep] : [sc + sn[0] * dep, cu + du];
           const [bx, bz] = at2(0.25); if (!nearDoor(bx, bz, 0.2)) { props.push({ k: 'bleach', p: [bx, fy, bz], n: sn, ci, ly: fy + 0.4, nocol: true }); const [cx2, cz2] = at2(0.25, 0.18); props.push({ k: 'cleaner5', p: [cx2, fy, cz2], n: sn, ci, ly: fy + 0.4, nocol: true }); } }
         { const [, cn, ca, cb, cc, cx_] = tw, cu = cb - 0.35, [x, z] = cx_ ? [cu, cc + cn[1] * 0.3] : [cc + cn[0] * 0.3, cu];
-          if (!nearDoor(x, z, 0.3) && !hit(x - 0.3, z - 0.3, x + 0.3, z + 0.3, ci, fy, 1.2)) { props.push({ k: 'broom', p: [x, fy, z], n: cn, ci, ly: fy + 0.8, nocol: true, rot: 2.2 }); props.push({ k: 'dustpan', p: [x + 0.25, fy, z + 0.2], n: cn, ci, ly: fy + 0.3, nocol: true }); } }
+          if (!nearDoor(x, z, 0.3) && !hit(x - 0.3, z - 0.3, x + 0.3, z + 0.3, ci, fy, 1.2)) { if (rnd() < 0.75) props.push({ k: 'mop', p: [x, fy, z], n: cn, ci, ly: fy + 0.8, nocol: true }); else { props.push({ k: 'broom', p: [x, fy, z], n: cn, ci, ly: fy + 0.8, nocol: true, rot: 2.2 }); props.push({ k: 'dustpan', p: [x + 0.25, fy, z + 0.2], n: cn, ci, ly: fy + 0.3, nocol: true }); } } }
         void made; return;
       }
       if (prof === 'filter') {                             // two air handlers on the long axis, panels facing the room's length
@@ -1112,6 +1112,7 @@ function buildLevel(L) {
             if (used) { stockPar = props.length - 1; const u0 = cu - f[0] / 2 + 0.06, u1 = cu + f[0] / 2 - 0.06;
               stock(SP.P.goods, ci, n, alongX, c, u0, u1, fy + 0.92, 0.55, 0.6, 0.55);
               for (const [ty, clr] of [[1.58, 0.3], [1.9, 0.26]]) stock(SP.P.goods, ci, n, alongX, c, u0, u1, fy + ty, 0.3, clr, 0.8); } }
+          else if (g === 'mop') used = one(rnd() < 0.2 ? 'broom' : 'mop');   // now and then a broom stands in for the mop
           else used = FOOT[g] ? one(g, undefined, g === 'bin' || g === 'tub' || g === 'boots' || g === 'welder' ? { rot: (rnd() - 0.5) * 0.4 } : {}) : 0;
           if (!used && lastMust) { mustQ.unshift(lastMust); gN[lastMust]--; lastMust = null; }   // primary equipment that did not fit here: try the next spot / wall
           u += used ? used + rnd() * (prof === 'mach' || prof === 'plant' ? 2.8 : 1.2) : 0.35 + rnd() * 0.5;

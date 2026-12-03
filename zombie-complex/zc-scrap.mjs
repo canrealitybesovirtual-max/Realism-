@@ -31,7 +31,7 @@ export const SCRAP = {
   circuit: P('metal', { metal: 1, plastic: 1 }), stapler: P('metal', { metal: 1 }), thermos: P('metal', { metal: 1 }), mthermos: P('metal', { metal: 1 }),
   kettle: P('metal', { metal: 1 }), pot: P('metal', { metal: 1 }), mousetrap: P('wood', { wood: 1, metal: 1 }), gasmask: P('plastic', { plastic: 1, glass: 1 }, false),
   boots: P('plastic', { plastic: 1 }), tees: P('plastic', { plastic: 1 }), clothes: P('plastic', { plastic: 1 }), wetsign: P('plastic', { plastic: 1 }), tape: P('plastic', { plastic: 1 }), dustpan: P('plastic', { plastic: 1 }),   // tees / clothes: textiles, synthetic fibre scrap
-  plunger: P('plastic', { plastic: 1, wood: 1 }), broom: P('plastic', { plastic: 1 }), clipboard: P('wood', { wood: 1, metal: 1 }), binder: P('plastic', { plastic: 1 }), notepads: P('wood', { wood: 1 }),
+  plunger: P('plastic', { plastic: 1, wood: 1 }), broom: P('plastic', { plastic: 1 }), mop: P('metal', { metal: 1, plastic: 1 }), clipboard: P('wood', { wood: 1, metal: 1 }), binder: P('plastic', { plastic: 1 }), notepads: P('wood', { wood: 1 }),
   stool: P('metal', { metal: 2 }), stool3: P('metal', { metal: 2 }), chair: P('wood', { wood: 2, metal: 1 }), crutches: P('metal', { metal: 1 }), handtruck: P('metal', { metal: 3 }),
   ladder: P('wood', { wood: 4 }), drainc: P('metal', { metal: 2 }), manhole: P('metal', { metal: 4 }, false),
   // furniture, machines, fixtures: an ID for dismantling, not pickups
