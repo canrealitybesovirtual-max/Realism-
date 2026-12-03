@@ -79,6 +79,7 @@ function quad(A, a, b, c, d, n, col, shade, lmq) {    // a,b,c,d corners in orde
 }
 const pushVL = (A, lay) => { A.m.push(lay); A.lq.push(-1); A.lp.push(0, 0); A.su.push(0, 0); };   // a per-vertex-lit vertex
 // Box (axis aligned) -> 6 faces (skip faces in `skip`, e.g. 'b' bottom)
+let colsDropped = 0;   // columns left out because they stood in front of a doorway (all levels)
 function box(A, x0, y0, z0, x1, y1, z1, col, skip = '') {
   // Every face carries the edges it shares with another face of this box that is drawn: the shader rounds those by R
   // (no extra triangles); edges against a skipped face (sitting on a floor, built into a wall) stay sharp.
@@ -465,10 +466,14 @@ function buildLevel(L) {
     for (const [x0, z0, x1, z1] of subAll([[r.x, r.y, r.x + r.w, r.y + r.h]], voidsHere)) { floorRect(ri, x0, z0, x1, z1, fy, col); slabUnder(x0, z0, x1, z1, fy, [ri]); }
     for (const [x0, z0, x1, z1] of subAll([[r.x, r.y, r.x + r.w, r.y + r.h]], voidsAbove)) ceilRect(ri, x0, z0, x1, z1, fy + H);
   });
+  // columns kept clear of doorways: none standing within 1.9 m in front of / behind an opening, or 0.7 m to either side of it
+  const cols = COLS.filter(([gx, gy]) => !openings.some(p => { const t = p.o === 'v' ? gy : gx, c = p.o === 'v' ? gx : gy; return t > p.a - 0.7 && t < p.b + 0.7 && Math.abs(c - p.c) < 1.9; })
+    && !freeParts.some(f => f.t !== undefined && f.c !== undefined && (() => { const t = f.o === 'v' ? gy : gx, c = f.o === 'v' ? gx : gy; return Math.abs(t - f.t) < 1.6 && Math.abs(c - f.c) < 1.9; })()));
+  colsDropped += COLS.length - cols.length;
   // columns on the 6.5 m grid; none inside stairs / the elevator. Replica levels: 0.9 m chamfered square shaft
   // flaring to cones at floor and ceiling (10 ft, cut back where a wall is near).
   const wallDist = (x, y) => { let m = 1e9; for (const g of segs) { const [p, q] = g.o === 'v' ? [x, y] : [y, x], dn = Math.abs(p - g.c), dt = Math.max(0, g.a - q, q - g.b); m = Math.min(m, Math.hypot(dn, dt)); } return m; };
-  for (const [gx, gy] of COLS) {
+  for (const [gx, gy] of cols) {
     if (voidsHere.some(v => gx > v[0] && gx < v[2] && gy > v[1] && gy < v[3])) continue;   // the level below draws it full height
     if (rep) {
       const ri = roomAt(gx, gy); if (ri >= 0 && (isStair(ri) || isLift(ri))) continue;
@@ -777,7 +782,7 @@ function buildLevel(L) {
 
   // ---- replica lighting fixtures: rooms (grid of fluorescents, emergency unit inside the door), stairs (bulkhead + unit)
   if (rep) {
-    const colNear = (x, z) => COLS.some(([gx, gy]) => Math.hypot(gx - x, gy - z) < 1.75);
+    const colNear = (x, z) => cols.some(([gx, gy]) => Math.hypot(gx - x, gy - z) < 1.75);
     rooms.forEach((r, ri) => {
       if (isLift(ri)) return;
       const A = cells[ri].A, fy = floorOf(ri, r.x + r.w / 2, r.y + r.h / 2);
@@ -821,7 +826,7 @@ function buildLevel(L) {
   {   // replica levels: every room by its use; other levels: washrooms only
     const FOOT = { crateA: [0.85, 0.65, 0.6], crateC: [0.65, 0.55, 0.45], crateD: [0.65, 0.55, 0.45], locker: [0.9, 0.45, 1.86], ahu: [2.44, 1.86, 1.65] };
     for (const [k, d] of Object.entries(PH_DIMS)) FOOT[k] = [d.s[0], d.s[2], d.s[1]];   // [along the wall, depth, height]
-    const METAL = new Set(['locker', 'ahu', 'rack', 'drum', 'drumR', 'drumP', 'chest', 'toolcart', 'welder', 'desk', 'jbox', 'bin', 'bed', 'wheelchair']);
+    const METAL = new Set(['locker', 'ahu', 'rack', 'drum', 'drumR', 'drumP', 'chest', 'toolcart', 'welder', 'desk', 'jbox', 'bin', 'bed', 'wheelchair', 'scart', 'stool3', 'mjerry']);
     let seed = 0;
     const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
     const rects = [];                                     // placed floor footprints (this level)
@@ -837,44 +842,47 @@ function buildLevel(L) {
       cuboid(x - hw, fy, z - hd, x + hw, fy + f[2] + (ex.top || 0), z + hd, [ci], METAL.has(k) ? 'metal' : 'wood');
     };
     // things that fit on a shelf / top of a given clear height and depth
-    const SMALL = { stock: ['cardboard', 'cardboard', 'cardboard', 'pcrate', 'pcrate', 'gallon', 'medbox', 'toolbox', 'torch', 'oiltin', 'pjerry', 'thermos'], food: ['cardboard', 'cardboard', 'pcrate', 'gallon', 'gallon', 'thermos'],
-      safe: ['gallon', 'gallon', 'medbox', 'medbox', 'cardboard', 'cardboard', 'torch', 'thermos', 'cigs'], arm: ['cardboard', 'cardboard', 'medbox', 'pcrate'], records: ['cardboard', 'cardboard', 'cardboard', 'pcrate', 'medbox', 'binder'],
-      work: ['toolbox', 'toolbox', 'meter', 'pcrate', 'gallon', 'cardboard', 'torch', 'wrench', 'oiltin', 'cleantin', 'pjerry'], plant: ['gallon', 'gallon', 'toolbox', 'pcrate', 'pcrate', 'cardboard', 'jerry', 'torch', 'wrench', 'oiltin', 'cleantin', 'pjerry', 'bleach'] };
-    const TINY = new Set(['torch', 'wrench', 'meter', 'gallon', 'cigs', 'oiltin', 'cleantin', 'thermos']);
+    const SMALL = { stock: ['cardboard', 'cardboard', 'cardboard', 'pcrate', 'pcrate', 'gallon', 'medbox', 'toolbox', 'torch', 'oiltin', 'pjerry', 'thermos', 'rustcan', 'bcrate', 'mjerry'], food: ['cardboard', 'cardboard', 'pcrate', 'gallon', 'gallon', 'thermos', 'rustcan', 'rustcan', 'bcrate', 'pot', 'jug'],
+      safe: ['gallon', 'gallon', 'medbox', 'medbox', 'cardboard', 'cardboard', 'torch', 'thermos', 'cigs', 'kettle', 'pot', 'mthermos', 'searchlight', 'binoculars', 'medtape'], arm: ['cardboard', 'cardboard', 'medbox', 'pcrate', 'pcrate3', 'searchlight'], records: ['cardboard', 'cardboard', 'cardboard', 'pcrate', 'medbox', 'binder', 'binder', 'pcrate3'],
+      work: ['toolbox', 'toolbox', 'meter', 'pcrate', 'gallon', 'cardboard', 'torch', 'wrench', 'oiltin', 'cleantin', 'pjerry', 'oilcan', 'lube', 'rustcan', 'screwdrivers', 'tape', 'awrench', 'circuit', 'drainc'], plant: ['gallon', 'gallon', 'toolbox', 'pcrate', 'pcrate', 'cardboard', 'jerry', 'torch', 'wrench', 'oiltin', 'cleantin', 'pjerry', 'bleach', 'oilcan', 'lube', 'rustcan', 'mjerry', 'drainc'] };
+    const TINY = new Set(['torch', 'wrench', 'meter', 'gallon', 'cigs', 'oiltin', 'cleantin', 'thermos', 'oilcan', 'lube', 'rustcan', 'screwdrivers', 'tape', 'awrench', 'drainc', 'medtape', 'binoculars', 'mthermos']);
     // fill a shelf (top at y, from u0 to u1 along the wall, depth d in front of the wall line c) with small items
+    let stockPar;                                       // the shelf unit things are stocked on (props index): they are only drawn once it is
     const stock = (list, ci, n, alongX, c, u0, u1, y, d, clear, fill) => {
-      let u = u0 + 0.02;
+      let u = u0 + 0.02, lastK = '', lastK2 = '';
       while (u < u1 - 0.08) {
         if (rnd() > fill) { u += 0.15 + rnd() * 0.2; continue; }
         let k = list[Math.floor(rnd() * list.length)]; if (TINY.has(k) && rnd() < 0.5) k = list[Math.floor(rnd() * list.length)];
+        for (let r2 = 0; r2 < 3 && k === lastK && k === lastK2; r2++) k = list[Math.floor(rnd() * list.length)];   // no three of a kind in a row
+        lastK2 = lastK; lastK = k;
         const f = FOOT[k]; if (!f || f[2] > clear - 0.03) { u += 0.1; continue; }
         const turn = f[1] <= d - 0.04 ? 0 : 1, w = turn ? f[1] : f[0], dd = turn ? f[0] : f[1]; if (dd > d + 0.02) { u += 0.1; continue; }
         if (u + w > u1 - 0.02) break;
         const cu = u + w / 2, off = dd / 2 + 0.02 + rnd() * Math.max(0, d - dd - 0.04), j = (rnd() - 0.5) * 0.25;
         const nn = turn ? (alongX ? [n[1], 0] : [0, -n[0]]) : n, x = alongX ? cu : c + n[0] * off, z = alongX ? c + n[1] * off : cu;
         const nj = [nn[0] * Math.cos(j) + nn[1] * Math.sin(j), -nn[0] * Math.sin(j) + nn[1] * Math.cos(j)];
-        props.push({ k, p: [x, y, z], n: nj, ci, ly: y + 0.25 });
-        if (k === 'cardboard' && clear - f[2] > f[2] + 0.04 && rnd() < 0.5) props.push({ k, p: [x + (rnd() - 0.5) * 0.04, y + 0.322, z + (rnd() - 0.5) * 0.04], n: nj, ci, ly: y + 0.55 });
-        if (k === 'pcrate' && clear - f[2] > f[2] && rnd() < 0.6) props.push({ k, p: [x, y + 0.235, z], n: nj, ci, ly: y + 0.45 });
+        props.push({ k, p: [x, y, z], n: nj, ci, ly: y + 0.25, par: stockPar });
+        if (k === 'cardboard' && clear - f[2] > f[2] + 0.04 && rnd() < 0.5) props.push({ k, p: [x + (rnd() - 0.5) * 0.04, y + 0.322, z + (rnd() - 0.5) * 0.04], n: nj, ci, ly: y + 0.55, par: stockPar });
+        if (k === 'pcrate' && clear - f[2] > f[2] && rnd() < 0.6) props.push({ k, p: [x, y + 0.235, z], n: nj, ci, ly: y + 0.45, par: stockPar });
         u += w + 0.03 + rnd() * 0.08;
       }
     };
     const PROF = {   // weights of wall groups per room use
-      store: { rack: 3, crateA: 2, crateS: 1.5, boxes: 2, drums: 0.8, pcrates: 1, tub: 0.6, jerry: 0.5, wcrate: 0.5, mcrate: 0.3, gas: 0.4, pbin: 0.5, cement: 0.4, trashbag: 0.25, handtruck: 0.2 },
-      food: { rack: 5, boxes: 3, pcrates: 2, crateS: 0.5 },
-      bigstore: { rack: 4, crateA: 2, crateS: 1.5, boxes: 2, drums: 1, pcrates: 1, tub: 0.8, wcrate: 0.8, mcrate: 0.5, welder: 0.2, gas: 0.6, pbin: 0.6, cement: 0.6, handtruck: 0.3, ladder: 0.2 },
-      saferoom: { bed: 5, rack: 1, boxes: 1 },
+      store: { rack: 3, crateA: 2, crateS: 1.5, boxes: 2, drums: 0.8, pcrates: 1, tub: 0.6, jerry: 0.5, wcrate: 0.5, mcrate: 0.3, gas: 0.4, pbin: 0.5, cement: 0.4, trashbag: 0.25, handtruck: 0.2, scart: 0.3, bcrates: 0.6, mjerry: 0.3 },
+      food: { rack: 5, boxes: 3, pcrates: 2, crateS: 0.5, bcrates: 1.2 },
+      bigstore: { rack: 4, crateA: 2, crateS: 1.5, boxes: 2, drums: 1, pcrates: 1, tub: 0.8, wcrate: 0.8, mcrate: 0.5, welder: 0.2, gas: 0.6, pbin: 0.6, cement: 0.6, handtruck: 0.3, ladder: 0.2, scart: 0.5, bcrates: 0.6, mjerry: 0.3 },
+      saferoom: { bed: 5, rack: 1, boxes: 1, cabinet: 0.6, bookshelf: 0.6, suitcase: 0.5 },
       safestore: { rack: 5, boxes: 2, pcrates: 1 },
-      bunk: { bed: 6 },
-      records: { filing: 4, rack: 2, boxes: 1 },
-      weapons: { wcrate: 2, mcrate: 1, rack: 1 },
-      workshop: { bench: 9, chest: 2, toolcart: 2, welder: 1, rack: 1, drillpress: 1.5, compressor: 0.8, ladder: 0.3 },
-      office: { desk: 9, filing: 3, rack: 1 },
-      radiac: { radio: 9, filing: 2, rack: 2, chest: 1 },
-      morgue: { bed: 4, wheelchair: 1, rack: 1, drumsP: 0.5, crutches: 0.6 },
-      plant: { drums: 3, jerry: 1, tub: 0.8, bin: 0.3, toolcart: 0.25, jbox: 0.4, gas: 0.8, compressor: 0.3, genset: 0.3, trashbag: 0.2 },
-      mach: { drums: 2, toolcart: 1, welder: 1, chest: 1, jbox: 1, rack: 1, compressor: 1, genset: 0.7, gas: 0.7 },
-      bstore: { rack: 3, drums: 2, pcrates: 1.5, boots: 1, tub: 1, boxes: 1, pbin: 1, cement: 0.6, trashbag: 0.5 },
+      bunk: { bed: 6, suitcase: 1, cabinet: 0.4 },
+      records: { filing: 4, rack: 2, boxes: 1, bookshelf: 2, cabinet: 0.8 },
+      weapons: { wcrate: 2, mcrate: 1, rack: 1, mjerry: 0.4 },
+      workshop: { bench: 9, chest: 2, toolcart: 2, welder: 1, rack: 1, drillpress: 1.5, compressor: 0.8, ladder: 0.3, scart: 1, stool3: 0.6 },
+      office: { desk: 9, filing: 3, rack: 1, bookshelf: 1.2, cabinet: 0.8 },
+      radiac: { radio: 9, filing: 2, rack: 2, chest: 1, cabinet: 1, stool3: 0.5 },
+      morgue: { bed: 4, wheelchair: 1, rack: 1, drumsP: 0.5, crutches: 0.6, cabinet: 0.8 },
+      plant: { drums: 3, jerry: 1, tub: 0.8, bin: 0.3, toolcart: 0.25, jbox: 0.4, gas: 0.8, compressor: 0.3, genset: 0.3, trashbag: 0.2, mjerry: 0.5 },
+      mach: { drums: 2, toolcart: 1, welder: 1, chest: 1, jbox: 1, rack: 1, compressor: 1, genset: 0.7, gas: 0.7, scart: 0.8 },
+      bstore: { rack: 3, drums: 2, pcrates: 1.5, boots: 1, tub: 1, boxes: 1, pbin: 1, cement: 0.6, trashbag: 0.5, bcrates: 0.6, mjerry: 0.4 },
     };
     const profOf = (r, nm) => {
       if (r.t === 'wc') return /Shower|Decontamination/i.test(nm) ? null : 'wc';
@@ -912,7 +920,7 @@ function buildLevel(L) {
       if (x1 - x0 < 1.4 || z1 - z0 < 1.4) return;
       const ci = cellAt(r.x + r.w / 2, r.y + r.h / 2); if (ci < 0) return;
       const fy = floorOf(ri, r.x + r.w / 2, r.y + r.h / 2), H = heightOf(ri);
-      const nearDoor = (x, z, rad) => dl.some(d => Math.hypot(d.x - x, d.y - z) < rad + 1.0) || COLS.some(([gx, gy]) => Math.hypot(gx - x, gy - z) < rad + 0.7);
+      const nearDoor = (x, z, rad) => dl.some(d => Math.hypot(d.x - x, d.y - z) < rad + 1.0) || cols.some(([gx, gy]) => Math.hypot(gx - x, gy - z) < rad + 0.7);
       // a floor item: free footprint (turned to the wall), off doors and columns
       const fits = (k, x, z, n, rad) => { const f = FOOT[k], hw = (n[0] ? f[1] : f[0]) / 2, hd = (n[0] ? f[0] : f[1]) / 2;
         return !nearDoor(x, z, rad) && !hit(x - hw, z - hd, x + hw, z + hd, ci, fy, f[2]); };
@@ -966,7 +974,10 @@ function buildLevel(L) {
       const walls = [['n', [0, 1], x0, x1, z0, true], ['s', [0, -1], x0, x1, z1, true], ['w', [1, 0], z0, z1, x0, false], ['e', [-1, 0], z0, z1, x1, false]];
       for (let i = walls.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [walls[i], walls[j]] = [walls[j], walls[i]]; }   // deterministic shuffle (sort with a random comparator differs between engines)
       const W = PROF[prof === 'filter' ? 'plant' : prof], tot = Object.values(W).reduce((a, b) => a + b, 0);
-      const pickG = () => { let x = rnd() * tot; for (const [g, w] of Object.entries(W)) { x -= w; if (x <= 0) return g; } return Object.keys(W)[0]; };
+      // variety: each wall group (and so each big kind) only a few times per room; a group at its cap is re-rolled
+      const gN = {}, gCap = g => g === 'rack' ? (prof === 'bigstore' ? 6 : /store|food|safestore|bstore/.test(prof) ? 4 : 2) : g === 'bed' ? (prof === 'bunk' ? 8 : 4)
+        : g === 'boxes' ? 3 : g === 'bench' || g === 'desk' || g === 'radio' ? 3 : g === 'filing' ? 3 : 2;
+      const pickG = () => { for (let tries = 0; tries < 10; tries++) { let x = rnd() * tot, g = Object.keys(W)[0]; for (const [gg, w] of Object.entries(W)) { x -= w; if (x <= 0) { g = gg; break; } } if ((gN[g] || 0) < gCap(g)) { gN[g] = (gN[g] || 0) + 1; return g; } } return null; };
       let lockRun = lockRoom.test(nm) || t === 'safe' || t === 'arm' ? 1 : 0, once = new Set();
       const goods = prof === 'food' ? SMALL.food : prof === 'safestore' || prof === 'saferoom' ? SMALL.safe : prof === 'weapons' ? SMALL.arm : prof === 'records' ? SMALL.records
         : prof === 'workshop' || prof === 'radiac' ? SMALL.work : /plant|mach|bstore/.test(prof) ? SMALL.plant : SMALL.stock;
@@ -980,7 +991,7 @@ function buildLevel(L) {
             if (cu + half <= b && fits('locker', x, z, n, 0.5)) { put('locker', x, fy, z, n, ci, { open: 1 }); u += 0.92; lockRun++; continue; }
             lockRun = lockRun >= 3 ? 0 : lockRun; u += 0.3; continue;
           }
-          let g = pickG();
+          stockPar = undefined; let g = pickG(); if (!g) break;                   // every group used up for this room
           if ((g === 'bench' || g === 'desk' || g === 'radio') && once.has(g) && rnd() < 0.7) g = prof === 'workshop' ? 'chest' : 'filing';
           // the item(s) of the group, their width along the wall
           const one = (k, dep, ex = {}) => { const f = FOOT[k], cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, dep ?? f[1] / 2 + 0.01);
@@ -989,7 +1000,7 @@ function buildLevel(L) {
           if (g === 'rack') {
             const f = FOOT.rack, cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, f[1] / 2 + 0.01);
             if (cu + f[0] / 2 <= b && fits('rack', x, z, n, 0.55)) {
-              put('rack', x, fy, z, n, ci);
+              put('rack', x, fy, z, n, ci); stockPar = props.length - 1;
               const tops = PH_DIMS.rack.tops, fill = prof === 'store' || prof === 'bigstore' || prof === 'bstore' ? 0.65 : 0.85;
               [0.06, ...tops].forEach((ty, i) => { const clear = i < tops.length ? tops[i] - ty - 0.04 : Math.min(0.5, H - ty - 0.1); if (clear < 0.12) return;
                 stock(goods, ci, n, alongX, c, cu - f[0] / 2 + 0.03, cu + f[0] / 2 - 0.03, fy + ty, f[1] - 0.06, clear, fill); });
@@ -1023,20 +1034,25 @@ function buildLevel(L) {
           } else if (g === 'crateS') used = one(rnd() < 0.5 ? 'crateC' : 'crateD', 0.28, { open: 1 });
           else if (g === 'jerry') { for (let s = 0; s < 2 + Math.floor(rnd() * 3); s++) { const w = one('jerry', 0.1, { rot: (rnd() - 0.5) * 0.3 }); if (!w) break; used += w - 0.03; u += w - 0.03; } u -= used; }
                     else if (g === 'bed') {                           // bed, head against the wall; a locker-side stool sometimes
-            used = one('bed'); if (used && rnd() < 0.4) { const last = props[props.length - 1]; props.push({ k: rnd() < 0.5 ? 'medbox' : 'torch', p: [last.p[0], fy + 0.45, last.p[2]], n, ci, ly: fy + 0.9, nocol: true }); }
+            used = one('bed'); if (used && rnd() < 0.4) { const last = props[props.length - 1], par = props.length - 1; props.push({ par, k: prof === 'morgue' ? (rnd() < 0.5 ? 'medbox' : 'medtape') : ['medbox', 'torch', 'binoculars', 'specs', 'mthermos'][Math.floor(rnd() * 5)], p: [last.p[0], fy + 0.45, last.p[2]], n, ci, ly: fy + 0.9, nocol: true }); }
           } else if (g === 'desk' || g === 'bench' || g === 'radio') {   // desk / workbench: chair or stool in front, things on the top
             const f = FOOT.desk, cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, f[1] / 2 + 0.01), [cx2, cz2] = at(cu + (rnd() - 0.5) * 0.4, f[1] + 0.42);
             if (cu + f[0] / 2 <= b && fits('desk', x, z, n, 1.0) && fits(g === 'bench' ? 'stool' : 'chair', cx2, cz2, n, 0.3)) {
-              put('desk', x, fy, z, n, ci); once.add(g);
-              const ty = fy + PH_DIMS.desk.tops.at(-1), on = (k, du, dd, ex = {}) => { const [xx, zz] = at(cu + du, f[1] / 2 + 0.01 + dd); props.push(Object.assign({ k, p: [xx, ty, zz], n, ci, ly: ty + 0.3 }, ex)); };
+              put('desk', x, fy, z, n, ci); once.add(g); const dk = props.length - 1;
+              const ty = fy + PH_DIMS.desk.tops.at(-1), on = (k, du, dd, ex = {}) => { const [xx, zz] = at(cu + du, f[1] / 2 + 0.01 + dd); props.push(Object.assign({ k, p: [xx, ty, zz], n, ci, ly: ty + 0.3, par: dk }, ex)); };
               const jt = () => ({ rot: (rnd() - 0.5) * 0.8 });
               if (g === 'bench') { on('vice', -0.55, 0.36); on('toolbox', 0.45, -0.15, { n: [n[0] * 0.9 + n[1] * 0.4, n[1] * 0.9 - n[0] * 0.4] }); on('meter', 0.05, -0.2); if (rnd() < 0.7) on('wrench', -0.15, 0.2);
-                if (rnd() < 0.6) on('oiltin', 0.85, -0.2, jt()); if (rnd() < 0.5) on('cleantin', 0.75, 0.1, jt()); }
+                if (rnd() < 0.6) on('oiltin', 0.85, -0.2, jt()); if (rnd() < 0.5) on('cleantin', 0.75, 0.1, jt());
+                const bx = [['screwdrivers', 0.3], ['tape', 0.3], ['hacksaw', 0.25], ['awrench', 0.3], ['cwrench', 0.3], ['lube', 0.35], ['oilcan', 0.3], ['magnifier', 0.15]];
+                let du = -0.95; for (const [k, pr] of bx) if (rnd() < pr && du < -0.25) { on(k, du, 0.25 + rnd() * 0.08, jt()); du += 0.18; }
+                if (rnd() < 0.55) on('pipelamp', -0.85, -0.18, { rot: 0.4 + rnd() * 0.5 }); }
               else if (g === 'radio') { on('radio', -0.2, -0.12); if (prof === 'radiac' && rnd() < 0.6) on('instrument', 0.55, -0.12); else on('meter', 0.55, 0); if (rnd() < 0.6) on('torch', 0.8, 0.15);
-                if (prof === 'radiac' && rnd() < 0.4) on('clipboard', 0.25, 0.15, jt()); }
+                if (prof === 'radiac' && rnd() < 0.4) on('clipboard', 0.25, 0.15, jt());
+                if (prof === 'radiac' && rnd() < 0.35) on('circuit', -0.75, -0.08, jt()); if (rnd() < 0.25) on('magnifier', 0.1, 0.22, jt()); if (prof === 'radiac' && rnd() < 0.25) on('bunsen', -0.75, -0.15); }
               else { if (rnd() < 0.5) on('medbox', 0.55, -0.1); if (rnd() < 0.4) on('torch', -0.7, 0.05); if (rnd() < 0.4) on('gallon', 0.85, -0.25);
                 if (rnd() < 0.6) on('clipboard', -0.1, 0.12, jt()); if (rnd() < 0.5) on('binder', -0.55, -0.15, jt()); if (rnd() < 0.4) on('stapler', 0.3, 0.05, jt());
-                if (rnd() < 0.35) on('thermos', 0.75, -0.2); if (rnd() < 0.3) on('cigs', 0.15, -0.2, jt()); }
+                if (rnd() < 0.35) on(rnd() < 0.5 ? 'thermos' : 'mthermos', 0.75, -0.2); if (rnd() < 0.3) on(rnd() < 0.6 ? 'cigs' : 'cigcase', 0.15, -0.2, jt());
+                if (rnd() < 0.25) on('specs', -0.3, 0.2, jt()); if (rnd() < 0.3) on('pipelamp', -0.8, -0.2, { rot: 0.5 + rnd() * 0.4 }); else if (rnd() < 0.15) on('kettle', -0.75, -0.15, jt()); }
               put(g === 'bench' ? 'stool' : 'chair', cx2, fy, cz2, [-n[0], -n[1]], ci, { rot: (rnd() - 0.5) * 0.6 });
               used = f[0] + 0.3;
             }
@@ -1048,6 +1064,23 @@ function buildLevel(L) {
             used = one('cement', undefined, { rot: (rnd() - 0.5) * 0.3 }); if (used) { const last = props[props.length - 1], h = 1 + Math.floor(rnd() * 4);
               for (let k2 = 1; k2 < h; k2++) props.push({ k: 'cement', p: [last.p[0] + (rnd() - 0.5) * 0.06, fy + 0.15 * k2, last.p[2] + (rnd() - 0.5) * 0.06], n: [n[0] + (rnd() - 0.5) * 0.3, n[1] + (rnd() - 0.5) * 0.3], ci, ly: fy + 0.15 * k2 + 0.3 });
               colliders[colliders.length - 1].h[1] = 0.09 * h + 0.01; colliders[colliders.length - 1].c[1] = fy + 0.09 * h; }
+          } else if (g === 'bookshelf') {                   // worn wooden bookshelf, stocked shelf by shelf (binders, boxes...)
+            const f = FOOT.bookshelf, cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, f[1] / 2 + 0.01);
+            if (cu + f[0] / 2 <= b && fits('bookshelf', x, z, n, 0.6)) { put('bookshelf', x, fy, z, n, ci); stockPar = props.length - 1;
+              const tops = PH_DIMS.bookshelf.tops, gl = prof === 'records' || prof === 'office' ? SMALL.records : SMALL.safe;
+              tops.slice(0, -1).forEach((ty, i) => { const clear = tops[i + 1] - ty - 0.05; if (clear < 0.12) return;
+                stock(gl, ci, n, alongX, c, cu - f[0] / 2 + 0.06, cu + f[0] / 2 - 0.06, fy + ty, f[1] - 0.1, clear, 0.6); });
+              used = f[0] + 0.05; }
+          } else if (g === 'bcrates') {                     // milk crates, two kinds, stacked 1-3 high
+            const k = rnd() < 0.5 ? 'bcrate' : 'pcrate3', w = one(k, undefined, { rot: (rnd() - 0.5) * 0.2 });
+            if (w) { const last = props[props.length - 1], hh = PH_DIMS[k].s[1] - 0.01, h = 1 + Math.floor(rnd() * 3);
+              for (let k2 = 1; k2 < h; k2++) props.push({ k, p: [last.p[0] + (rnd() - 0.5) * 0.03, fy + hh * k2, last.p[2] + (rnd() - 0.5) * 0.03], n: [n[0] + (rnd() - 0.5) * 0.12, n[1] + (rnd() - 0.5) * 0.12], ci, ly: fy + hh * k2 + 0.3 });
+              colliders[colliders.length - 1].h[1] = hh * h / 2 + 0.01; colliders[colliders.length - 1].c[1] = fy + hh * h / 2; used = w; }
+          } else if (g === 'mjerry') { for (let s = 0; s < 1 + Math.floor(rnd() * 3); s++) { const w = one('mjerry', undefined, { rot: (rnd() - 0.5) * 0.25 }); if (!w) break; used += w - 0.03; u += w - 0.03; } u -= used;
+          } else if (g === 'scart') {                       // steel storage cart, things on its shelves
+            used = one('scart', undefined, { rot: (rnd() - 0.5) * 0.15 });
+            if (used) { stockPar = props.length - 1; const last = props[props.length - 1], tops = PH_DIMS.scart.tops, gl = prof === 'workshop' ? SMALL.work : SMALL.plant, cu = u + FOOT.scart[0] / 2 + 0.02;
+              [tops[1], tops[3]].forEach((ty, i) => stock(gl, ci, n, alongX, c, cu - 0.7, cu + 0.7, fy + ty, FOOT.scart[1] - 0.15, i ? 0.5 : tops[3] - tops[1] - 0.05, 0.5)); void last; }
           } else if (g === 'wet') { used = one('wetsign', 0.25, { rot: (rnd() - 0.5) * 1.2 }); if (!used) used = 0.3; }
           else if (g === 'mcrate') used = one('mcrate', 0.5);
           else used = FOOT[g] ? one(g, undefined, g === 'bin' || g === 'tub' || g === 'boots' || g === 'welder' ? { rot: (rnd() - 0.5) * 0.4 } : {}) : 0;
@@ -1066,6 +1099,8 @@ function buildLevel(L) {
         let ok = false; for (let tries = 0; tries < 8 && !ok; tries++) ok = hang('sink', a + 0.5 + (b - a - 1) * rnd(), c, n, alongX, 0.45); if (ok) break; }
       { const side = walls.find(w => !dl.some(d => d.s === w[0])) || walls[0], [, n, a, b, c, alongX] = side, cu = (a + b) / 2 + (rnd() - 0.5) * (b - a) * 0.4;
         props.push({ k: 'vent', p: alongX ? [cu, fy + 2.25, c - n[1] * 0.02] : [c - n[0] * 0.02, fy + 2.25, cu], n, ci, wall: true }); }   // return-air grille high on a wall
+      if (/plant|mach/.test(prof) && rnd() < 0.5) { const x = r.x + r.w * (0.3 + rnd() * 0.4), z = r.y + r.h * (0.3 + rnd() * 0.4);   // a drain cover flush in the floor
+        if (!nearDoor(x, z, 0.4) && !hit(x - 0.36, z - 0.36, x + 0.36, z + 0.36, ci, fy, 0.1)) { props.push({ k: 'manhole', p: [x, fy - 0.06, z], n: [Math.cos(rnd() * 6.28), Math.sin(rnd() * 6.28)], ci, nocol: true, ly: fy + 0.2 }); rects.push({ x0: x - 0.36, z0: z - 0.36, x1: x + 0.36, z1: z + 0.36, ci }); } }
       if (key === 'b' && rnd() < 0.5) { const w = walls[0], [, n, a, b, c, alongX] = w, cu = a + (b - a) * (0.2 + rnd() * 0.6), x = alongX ? cu : c + n[0] * 0.6, z = alongX ? c + n[1] * 0.6 : cu;
         if (!nearDoor(x, z, 0) && !hit(x - 0.2, z - 0.2, x + 0.2, z + 0.2, ci, fy, 0.6)) props.push({ k: rnd() < 0.5 ? 'wetsign' : 'boots', p: [x, fy, z], n: [n[0] + rnd() - 0.5, n[1] + rnd() - 0.5], ci }); }
     });

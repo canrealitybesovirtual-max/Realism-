@@ -113,21 +113,33 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
     propHook(M); return M;
   };
   const assign = (M, slot, t) => { if (slot === 'arm') M.roughnessMap = M.metalnessMap = M.aoMap = t; else M[slot] = t; };
-  const applyQ = [];                                    // { G, lvl, tex: [[M, slot, file, texture]] } ready to go on
+  const applyQ = []; let lvl0Changed = false;                                    // { G, lvl, tex: [[M, slot, file, texture]] } ready to go on
   function texLevel(G, lvl) {                           // ask for a level; loads run in the background
     if (G.wantLvl === lvl) return; G.wantLvl = lvl;
     if (lvl === 0) { applyQ.push({ G, lvl: 0, tex: [] }); return; }
+    if (lvl === 2 && G.lvl === 0 && !G.half) load(G, 1);  // nothing shown yet: the half size comes first (small, quick), so a kind is never missing while its full size loads
+    load(G, lvl);
+  }
+  const keep = (G, lvl) => G.wantLvl === lvl || (lvl === 1 && G.lvl === 0 && G.wantLvl === 2);
+  function load(G, lvl) {
+    if (lvl === 1) G.half = true;
     const jobs = [];
     for (const M of G.mats) for (const [slot, f, srgb] of M.userData.slots) { const ff = fileAt(f, lvl); jobs.push(texGet(ff, srgb).then(t => [M, slot, ff, t])); }
-    Promise.all(jobs).then(tex => { if (G.wantLvl === lvl) applyQ.push({ G, lvl, tex }); else for (const [, , ff] of tex) texDrop(ff); }, e => console.warn('prop textures', G.kind, e));
+    Promise.all(jobs).then(tex => { if (lvl === 1) G.half = false; if (keep(G, lvl)) applyQ.push({ G, lvl, tex }); else for (const [, , ff] of tex) texDrop(ff); }, e => { if (lvl === 1) G.half = false; console.warn('prop textures', G.kind, e); });
   }
-  function applyOne() {                                 // one kind per frame: upload, swap, free the old level
-    const a = applyQ.shift(); if (!a) return;
+  function applyOne() {                                 // kinds not shown yet first, then upgrades; up to ~3 ms of uploads a frame
+    const t0 = performance.now();
+    for (let k = 0; k < 6 && applyQ.length && performance.now() - t0 < 3; k++) applyNext();
+  }
+  function applyNext() {
+    let i = applyQ.findIndex(a => a.G.lvl === 0 && a.lvl > 0); if (i < 0) i = 0;
+    const a = applyQ.splice(i, 1)[0];
     const { G, lvl, tex } = a;
-    if (G.wantLvl !== lvl) { for (const [, , ff] of tex) texDrop(ff); return; }
+    if (!keep(G, lvl) || (lvl === 1 && G.lvl === 2)) { for (const [, , ff] of tex) texDrop(ff); return; }
     for (const [M, slot, , t] of tex) { if (renderer) renderer.initTexture(t); assign(M, slot, t); }
     if (lvl === 0) for (const M of G.mats) for (const [slot] of M.userData.slots) assign(M, slot, PLH[slot]);
     for (const ff of G.files) texDrop(ff);
+    if ((G.lvl === 0) !== (lvl === 0)) lvl0Changed = true;   // things held by this kind repack too
     G.files = tex.map(x => x[2]); G.lvl = lvl; G.dirty = true;
   }
   const phGeos = part => {
@@ -142,8 +154,10 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
     if (pr.k === 'ext') return;
     const L = lv.baked && lv.propLight && lv.propLight[i] ? lv.propLight[i] : [0.6, 0.15];
     const m = new THREE.Matrix4().makeRotationY(Math.atan2(pr.n[0], pr.n[1]) + (pr.rot || 0)).setPosition(pr.p[0], pr.p[1], pr.p[2]);
-    (inst[pr.k] ||= []).push({ pr, g: lv.base + pr.ci, L, m, a: 0, tgt: 0, on: false, far: false, pos: new THREE.Vector3(pr.p[0], pr.p[1], pr.p[2]) });
+    const q = { pr, g: lv.base + pr.ci, L, m, a: 0, tgt: 0, on: false, far: false, pos: new THREE.Vector3(pr.p[0], pr.p[1], pr.p[2]) };
+    (inst[pr.k] ||= []).push(q); (lv.propQ ||= [])[i] = q;
   });
+  for (const lv of levels) if (lv.propQ) lv.propQ.forEach(q => { if (q && q.pr.par !== undefined) q.pq = lv.propQ[q.pr.par] || null; });   // things on a shelf / desk / bed: drawn only once their holder is
   const groups = [];                                     // { kind, list, meshes: [{ near, far, pose }] }
   const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _t = new THREE.Matrix4(), Z = new THREE.Matrix4().makeScale(0, 0, 0);
   // Each mesh draws only its visible instances, packed at the front (count = how many): hidden ones cost nothing.
@@ -174,6 +188,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
       }
     }
     G.mats ||= []; G.lvl = G.mats.length ? 0 : 2; G.wantLvl = G.lvl; G.files = []; G.tSeen = -1e9; G.tNear = -1e9;
+    for (const q of list) q.G = G;
     groups.push(G);
   }
   const _o = new THREE.Matrix4();
@@ -182,7 +197,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
       if (!im || im === 'none') continue;
       let n = 0; const pl = im.userData.pl;
       for (let i = 0; i < G.list.length; i++) {
-        const q = G.list[i]; if (!q.on || !q.vis || G.lvl === 0) continue;   // textures not in yet: not drawn
+        const q = G.list[i]; if (!q.on || !q.vis || G.lvl === 0 || (q.pq && q.pq.G && q.pq.G.lvl === 0)) continue;   // textures (its own or its holder's) not in yet: not drawn
         const lvl = M.far ? (q.far ? 1 : 0) : 0; if (lvl !== want) continue;
         im.setMatrixAt(n, M.pose ? M.pose(q, _o) : q.m); pl.setXY(n, q.L[0], q.L[1]); n++;
       }
@@ -204,7 +219,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   let T = 0;
   function tick(dt, cam, camera, vis) {
     acc += dt; T = performance.now() / 1000; const full = acc > 0.2; if (full) acc = 0;   // T: real seconds (frame time stalls when frames are slow)
-    applyOne();
+    applyOne(); if (lvl0Changed) { lvl0Changed = false; for (const G of groups) G.dirty = true; }
     if (camera) FR.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const G of groups) {
       let ch = false;

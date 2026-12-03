@@ -43,6 +43,18 @@ export const LIST = [
   ['microscope', 'industrial_microscope', 0, false, 1, 0, 1200], ['chemset', 'chemistry_set', 0, false, 1, 0, 1500], ['crutches', 'vintage_crutches_01', 0, false, 1, 0, 1200],
   ['cigs', 'cigarette_pack', 0, false, 1, 0, 150],
   ['thermos', 'plastic_thermos', 0, false, 1, 0, 400], ['mousetrap', 'mousetrap', 0, false, 1, 0, 200], ['cctv', 'security_camera_01', 0, true, 1, 0, 1200],
+  // third batch: per room use (workshop tools, saferoom belongings, radiac bench, records, food store, basement)
+  ['oilcan', 'small_oil_can_01', 0, false, 1, 0, 400], ['lube', 'lubricant_spray', 0, false, 1, 0, 250], ['rustcan', 'can_rusted', 0, false, 1, 0, 250],
+  ['mjerry', 'metal_jerrycan', 0, false, 1, 0, 900], ['cwrench', 'combination_wrench', 0, false, 1, 0, 200], ['awrench', 'adjustable_wrench', 0, false, 1, 90, 300],
+  ['screwdrivers', 'screwdrivers_02', 0, false, 1, 0, 400], ['tape', 'measuring_tape_01', 0, false, 1, 0, 250], ['hacksaw', 'rusted_hacksaw', 0, false, 1, 90, 400],
+  ['pipelamp', 'industrial_pipe_lamp', 0, false, 1, 0, 900], ['stool3', 'metal_stool_03', 0, false, 1, 0, 1200], ['scart', 'industrial_storage_cart', 0, false, 1, 0, 2000],
+  ['drainc', 'drain_cleaner', 0, false, 1, 0, 300], ['manhole', 'water_manhole_cover', 0, false, 1, 0, 600], ['pcrate3', 'plastic_crate_03', 0, false, 1, 0, 1200],
+  ['bcrate', 'plastic_crate_01', 0, false, 1, 0, 1200], ['suitcase', 'vintage_suitcase', 0, false, 1, 0, 1200], ['kettle', 'vintage_electric_kettle', 0, false, 1, 0, 800],
+  ['searchlight', 'portable_searchlight', 0, false, 1, 0, 1000], ['mthermos', 'modified_thermos', 0, false, 1, 0, 600], ['pot', 'pot_enamel_01', 0, false, 1, 0, 700],
+  ['jug', 'jug_01', 0, false, 1, 0, 500], ['bunsen', 'bunsen_burner', 0, false, 1, 0, 700], ['circuit', 'circuit_board', 0, false, 1, 0, 800],
+  ['binoculars', 'binoculars', 0, false, 1, 0, 900], ['magnifier', 'magnifying_glass_01', 0, false, 1, 90, 400], ['specs', 'round_spectacles', 0, false, 1, 0, 400],
+  ['bookshelf', 'wooden_bookshelf_worn', 0, false, 1, 0, 2000], ['cabinet', 'painted_wooden_cabinet_02', 0, false, 1, 0, 900], ['cigcase', 'cigarette_case', 0, false, 1, 0, 300],
+  ['medtape', 'medical_tape', 0, false, 1, 0, 300],
   // characters (static, for a look in the headset before rigging): Sketchfab, CC-BY-4.0; human_female: Sketchfab Standard licence
   ['zf1', 'zombie_female1', 0, false, 0.01, 0, 9000], ['zwoman', 'zombie_woman', 0, false, 0.01, 0, 9000],
   ['zgirl', 'zombie_girl', 0, false, 0.01, 0, 9000], ['human', 'human_female', 0, false, 1, 0, 14000],
