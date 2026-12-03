@@ -253,3 +253,10 @@ facility found (the plans place laundry, kitchen, dormitories on 200, medical on
   torches before), stool, clock, breaker board, hand-wash sink.
 - Checked by screenshots: nothing floating or clipping, bench and carts reachable.
 - Open: Quest VR check. Next room: #216.
+
+### #216 - 166E Electrical riser closet (TESTING)
+- Purpose: vertical electrical riser for the level's distribution. Was empty: rooms under 1.4 m were skipped by the
+  dressing. Closets now get their purpose's wall equipment on the walls without the door: a breaker board and a junction
+  box.
+- Checked by screenshot: board and box on the walls, door clear.
+- Missing asset: a large open distribution board with busbars and conduits (MISSING_GLBS.md). Next room: #217.
