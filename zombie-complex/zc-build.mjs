@@ -474,21 +474,25 @@ function buildLevel(L) {
       const ci = cellAt(gx, gy); if (ci < 0) continue;
       const fy = y0, tall = voidsAbove.some(v => gx > v[0] && gx < v[2] && gy > v[1] && gy < v[3]) || voidsHere.some(v => gx > v[0] && gx < v[2] && gy > v[1] && gy < v[3]);
       const cy = fy + (tall ? DIM.ftf + DIM.roomH : ri >= 0 ? heightOf(ri) : DIM.corrH), A = cells[ci].A;
-      const hw = 0.45, ch = 0.09, rs = 0.6, clr = wallDist(gx, gy), R = Math.min(1.52, clr - 0.06);
-      const flare = R > rs + 0.15, hf = flare ? Math.min(0.5, (R - rs) * 0.55 + 0.15) : 0, hc = flare ? Math.min(0.95, (R - rs) * 0.9 + 0.2) : 0;
+      // one lofted shape: the chamfered square section (0.9 m, 90 mm chamfers) swells concave into a 1.2 m foot and a
+      // drop capital under the slab (up to 2.5 m across, kept off walls). Same section all the way, so nothing intersects.
+      const hw = 0.45, clr = wallDist(gx, gy), Rf = Math.max(hw, Math.min(0.6, clr - 0.04)), Rc = Math.max(hw, Math.min(1.25, clr - 0.06));
+      const hf = Rf > hw + 0.02 ? 0.28 : 0, hc = Rc > hw + 0.05 ? Math.min(0.85, (Rc - hw) * 1.05 + 0.12) : 0;
       const sh = y => 0.68 + 0.32 * Math.min(1, (y - fy) / 1.5);
-      const pts = [[hw, hw - ch], [hw - ch, hw], [-hw + ch, hw], [-hw, hw - ch], [-hw, -hw + ch], [-hw + ch, -hw], [hw - ch, -hw], [hw, -hw + ch]];
-      const ya = fy + hf * 0.5, yb = cy - hc * 0.5;
-      for (let k = 0; k < 8; k++) {
-        const a = pts[k], b = pts[(k + 1) % 8], nx = b[1] - a[1], nz = -(b[0] - a[0]), nl = Math.hypot(nx, nz);
-        quad(A, [gx + a[0], ya, gy + a[1]], [gx + b[0], ya, gy + b[1]], [gx + b[0], yb, gy + b[1]], [gx + a[0], yb, gy + a[1]], [nx / nl, 0, nz / nl], C_COL, v => sh(v[1]));
+      const sec = s => { const c = 0.09 * s / hw; return [[s, s - c], [s - c, s], [-s + c, s], [-s, s - c], [-s, -s + c], [-s + c, -s], [s - c, -s], [s, -s + c]]; };
+      const prof = [];
+      if (hf) for (let i = 0; i <= 4; i++) { const t = i / 4; prof.push([hw + (Rf - hw) * (1 - t) * (1 - t), fy + hf * t]); } else prof.push([hw, fy]);
+      if (hc) for (let i = 0; i <= 6; i++) { const t = i / 6; prof.push([hw + (Rc - hw) * t * t, cy - hc + hc * t]); } else prof.push([hw, cy]);
+      for (let j = 0; j + 1 < prof.length; j++) {
+        const [s0, y0r] = prof[j], [s1, y1r] = prof[j + 1], P0 = sec(s0), P1 = sec(s1);
+        for (let k = 0; k < 8; k++) {
+          const a0 = P0[k], b0 = P0[(k + 1) % 8], a1 = P1[k], b1 = P1[(k + 1) % 8];
+          const ex = b0[0] - a0[0], ez = b0[1] - a0[1], el = Math.hypot(ex, ez), ox = ez / el, oz = -ex / el;   // outward in plan
+          const dr = ((a1[0] + b1[0]) - (a0[0] + b0[0])) / 2 * ox + ((a1[1] + b1[1]) - (a0[1] + b0[1])) / 2 * oz, dy = y1r - y0r, l = Math.hypot(dr, dy) || 1;
+          quad(A, [gx + a0[0], y0r, gy + a0[1]], [gx + b0[0], y0r, gy + b0[1]], [gx + b1[0], y1r, gy + b1[1]], [gx + a1[0], y1r, gy + a1[1]], [ox * dy / l, -dr / l, oz * dy / l], C_COL, v => sh(v[1]));
+        }
       }
-      if (flare) {
-        const foot = [], cap = [];
-        for (let i = 0; i <= 5; i++) { const t = i / 5; foot.push([rs + (R - rs) * (1 - t) * (1 - t), fy + hf * t]); cap.push([rs + (R - rs) * t * t, cy - hc + hc * t]); }
-        lathe(A, gx, gy, foot, 24, C_COL, sh); lathe(A, gx, gy, cap, 24, C_COL, sh);
-        addCol({ t: 'cyl', c: [gx, fy + hf * 0.25, gy], r: rs + (R - rs) * 0.3, hh: hf * 0.25, mat: 'concrete' }, [ci]);
-      }
+      if (hf) addCol({ t: 'cyl', c: [gx, fy + hf * 0.35, gy], r: Rf - 0.06, hh: hf * 0.35, mat: 'concrete' }, [ci]);
       addCol({ t: 'cyl', c: [gx, (fy + cy) / 2, gy], r: 0.5, hh: (cy - fy) / 2, mat: 'concrete' }, [ci]);
       continue;
     }
