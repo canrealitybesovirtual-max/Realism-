@@ -1008,11 +1008,11 @@ function buildLevel(L) {
           const one = (k, dep, ex = {}) => { const f = FOOT[k], cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, dep ?? f[1] / 2 + 0.01);
             if (cu + f[0] / 2 > b || !fits(k, x, z, n, Math.max(f[0], f[1]) / 2)) return 0; put(k, x, fy, z, n, ci, ex); return f[0] + 0.05; };
           let used = 0;
-          if (g === 'rack') {
-            const f = FOOT.rack, cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, f[1] / 2 + 0.01);
-            if (cu + f[0] / 2 <= b && fits('rack', x, z, n, 0.55)) {
-              put('rack', x, fy, z, n, ci); stockPar = props.length - 1;
-              const tops = PH_DIMS.rack.tops, fill = SP && SP.P && SP.P.fill ? SP.P.fill : prof === 'store' || prof === 'bigstore' || prof === 'bstore' ? 0.65 : 0.85;
+          if (g === 'rack' || g === 'mshelf') {             // steel shelving: the worn rack or the lighter shelf unit, stocked shelf by shelf
+            const f = FOOT[g], cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, f[1] / 2 + 0.01);
+            if (cu + f[0] / 2 <= b && fits(g, x, z, n, 0.55)) {
+              put(g, x, fy, z, n, ci); stockPar = props.length - 1;
+              const tops = PH_DIMS[g].tops, fill = SP && SP.P && SP.P.fill ? SP.P.fill : prof === 'store' || prof === 'bigstore' || prof === 'bstore' ? 0.65 : 0.85;
               [0.06, ...tops].forEach((ty, i) => { const clear = i < tops.length ? tops[i] - ty - 0.04 : Math.min(0.5, H - ty - 0.1); if (clear < 0.12) return;
                 stock(goods, ci, n, alongX, c, cu - f[0] / 2 + 0.03, cu + f[0] / 2 - 0.03, fy + ty, f[1] - 0.06, clear, fill); });
               used = f[0] + 0.04 + (rnd() < 0.6 ? 0 : 0.3 + rnd());

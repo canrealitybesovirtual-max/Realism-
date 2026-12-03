@@ -30,7 +30,13 @@ export const LIST = [
   ['alarm', 'fire_alarm', 0, true], ['wrench', 'pipe_wrench', 0, false, 1, 90], ['torch', 'signal_flashlight', 0],
   // Sketchfab, CC-BY-4.0 (models/CREDITS.txt): the user's uploads, GLB converted to a glTF folder of the same layout
   ['toilet', 'prison_toilet', 0, true], ['sink', 'metal_sink', 0, true], ['fluo', 'fluo_lamp', 0],
-  ['jaildoor', 'jail_door', 180], ['odoorA', 'office_door_a', 0, false, 1, 0, 1600], ['odoorB', 'office_door_b', 0, false, 1, 0, 1600], ['bunkerdoor', 'bunker_door', 0, false, 0.009], ['tees', 'folded_tees', 0, false, 1, 0, 1500], ['clothes', 'folded_clothes', 0, false, 1, 0, 2500],   // BlenderKit photoscans (royalty free), recoloured to issue olive / khaki   // odoorA / B: room doors (two sign styles)
+  ['jaildoor', 'jail_door', 180], ['odoorA', 'office_door_a', 0, false, 1, 0, 1600], ['odoorB', 'office_door_b', 0, false, 1, 0, 1600], ['bunkerdoor', 'bunker_door', 0, false, 0.009], ['tees', 'folded_tees', 0, false, 1, 0, 1500],
+  // user uploads Dec 3 (Sketchfab, CC-BY-4.0, split by tools/split_glb.py): tanks, pump, shelf, food, machinery pipes
+  ['tankA', 'tank_a', 0, false, 0.01, 0, 2500], ['tankB', 'tank_b', 0, false, 0.01, 0, 2500], ['tankC', 'tank_c', 0, false, 0.01, 0, 2500], ['tankD', 'tank_d', 0, false, 0.01, 0, 2500],
+  ['cpump', 'cpump', 0, false, 0.0254, 0, 6000], ['mshelf', 'mshelf', 90],
+  ['fcan1', 'fcan1', 0, false, 1, 0, 300],  ['fcan2', 'fcan2', 0, false, 1, 0, 300],  ['fcan3', 'fcan3', 0, false, 1, 0, 300],  ['fcan4', 'fcan4', 0, false, 1, 0, 300],  ['fcan5', 'fcan5', 0, false, 1, 0, 300],  ['fcereal', 'fcereal', 0, false, 1, 0, 300],  ['fcoffee', 'fcoffee', 0, false, 1, 0, 300],  ['fpasta', 'fpasta', 0, false, 1, 0, 300],  ['fsalt', 'fsalt', 0, false, 1, 0, 300],  ['fporridge', 'fporridge', 0, false, 1, 0, 300],  ['fsaus', 'fsaus', 0, false, 1, 0, 300],  ['fmatch', 'fmatch', 0, false, 1, 0, 300],  ['fpills', 'fpills', 0, false, 1, 0, 300],  ['fdeterg', 'fdeterg', 0, false, 1, 0, 300],  ['fdish', 'fdish', 0, false, 1, 0, 300],  ['fbleach', 'fbleach', 0, false, 1, 0, 300],  ['foil', 'foil', 0, false, 1, 0, 300],
+  ['pipeS1', 'pipeS1', 0, false, 0.01, 0, 600], ['pipeS2', 'pipeS2', 0, false, 0.01, 0, 600], ['pipeC1', 'pipeC1', 0, false, 0.01, 0, 600], ['pipeP1', 'pipeP1', 0, false, 0.01, 0, 900], ['pipeP2', 'pipeP2', 0, false, 0.01, 0, 900],
+ ['clothes', 'folded_clothes', 0, false, 1, 0, 2500],   // BlenderKit photoscans (royalty free), recoloured to issue olive / khaki   // odoorA / B: room doors (two sign styles)
   // second batch: bunker clutter (budget kept low: they are many and mostly small)
   ['propane', 'propane_tank', 0], ['lpg', 'small_lpg_tank', 0], ['handtruck', 'hand_truck', 0, false, 1, 0, 1800], ['pjerry', 'plastic_jerrycan', 0],
   ['pbin', 'plastic_container', 0], ['cement', 'cement_bag', 0], ['trashbag', 'trashbag', 0], ['compressor', 'old_military_compressor', 90, false, 1, 0, 3000],
@@ -78,14 +84,18 @@ function load(id) {
   const prims = [];
   const walk = (ni, M) => { const n = g.nodes[ni], W = mul(M, trs(n));
     if (n.mesh !== undefined) for (const p of g.meshes[n.mesh].primitives) {
-      const P = acc(p.attributes.POSITION), N = acc(p.attributes.NORMAL), U = p.attributes.TEXCOORD_0 !== undefined ? acc(p.attributes.TEXCOORD_0) : new Float32Array(P.length / 3 * 2);
+      if (p.mode !== undefined && p.mode !== 4) continue;   // lines / points (CAD edge outlines): not surfaces
+      const P = acc(p.attributes.POSITION), N = p.attributes.NORMAL !== undefined ? acc(p.attributes.NORMAL) : null, U = p.attributes.TEXCOORD_0 !== undefined ? acc(p.attributes.TEXCOORD_0) : new Float32Array(P.length / 3 * 2);
       const I = p.indices !== undefined ? acc(p.indices) : Uint32Array.from({ length: P.length / 3 }, (_, i) => i);
+      const Nn = N || (() => { const nn = new Float32Array(P.length); for (let t = 0; t < I.length; t += 3) { const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;   // no normals: area-weighted face normals
+        const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2], fx = uy * vz - uz * vy, fy = uz * vx - ux * vz, fz = ux * vy - uy * vx;
+        for (const v of [a, b, c]) { nn[v] += fx; nn[v + 1] += fy; nn[v + 2] += fz; } } return nn; })();
       const Mw = n.skin !== undefined ? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] : W;   // skinned: vertices are already in model space
-      for (let i = 0; i < P.length; i += 3) { const [x, y, z] = [P[i], P[i + 1], P[i + 2]], [a, b, c] = [N[i], N[i + 1], N[i + 2]];
+      for (let i = 0; i < P.length; i += 3) { const [x, y, z] = [P[i], P[i + 1], P[i + 2]], [a, b, c] = [Nn[i], Nn[i + 1], Nn[i + 2]];
         P[i] = Mw[0] * x + Mw[4] * y + Mw[8] * z + Mw[12]; P[i + 1] = Mw[1] * x + Mw[5] * y + Mw[9] * z + Mw[13]; P[i + 2] = Mw[2] * x + Mw[6] * y + Mw[10] * z + Mw[14];
         const nx = Mw[0] * a + Mw[4] * b + Mw[8] * c, ny = Mw[1] * a + Mw[5] * b + Mw[9] * c, nz = Mw[2] * a + Mw[6] * b + Mw[10] * c, l = Math.hypot(nx, ny, nz) || 1;
-        N[i] = nx / l; N[i + 1] = ny / l; N[i + 2] = nz / l; }
-      prims.push({ P, N, U, I, mat: p.material ?? 0 });
+        Nn[i] = nx / l; Nn[i + 1] = ny / l; Nn[i + 2] = nz / l; }
+      prims.push({ P, N: Nn, U, I, mat: p.material ?? 0 });
     }
     for (const c of n.children || []) walk(c, W); };
   for (const r of g.scenes[g.scene || 0].nodes) walk(r, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);

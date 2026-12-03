@@ -18,3 +18,8 @@ Characters (static, Sketchfab):
 - "Zombie Girl" by amitsushil (https://sketchfab.com/amitsushil), CC-BY-4.0: zgirl
 - "Realistic Human Female full body" by patromes (https://sketchfab.com/patromes), Sketchfab Standard licence (not CC; check its terms before release): human
 - "Stack of folded t-shirts" and "Folded Clothes Stack" by Paweł Wałasiewicz (BlenderKit, royalty free): folded uniforms in the QM store (tees / clothes), recoloured to issue olive and khaki
+- "Rusted liquid storages" by maxpsr (https://sketchfab.com/maxpsr), CC-BY-4.0: tanks in the day tank, fire tank and fuel rooms (tankA-D)
+- "CENTRIFUGAL PUMP | BOMBA CENTRÍFUGA" by ENGIPROS (https://sketchfab.com/engipros), CC-BY-4.0: fire pumps (cpump)
+- "Low-Poly Metal Shelf" by Ronstu (https://sketchfab.com/Ronstu), CC-BY-4.0: shelving (mshelf)
+- "Food Collection - Game Ready" by Melon Polygons (https://sketchfab.com/Melonpolygons), CC-BY-4.0: cans, cereal, coffee, pasta, salt, porridge, matches, pills, cleaning bottles (fcan*, fcereal, ...)
+- "Sci-Fi Machinery: Pipes Modular Asset Pack" by emijar (https://sketchfab.com/emijar), CC-BY-4.0: machinery pipe runs (pipe*)

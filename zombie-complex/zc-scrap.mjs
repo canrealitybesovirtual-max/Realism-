@@ -40,6 +40,12 @@ export const SCRAP = {
   genset: P('metal', { metal: 6, chemicals: 1 }, false), drillpress: P('metal', { metal: 8 }, false), locker: P('metal', { metal: 6 }, false), ahu: P('metal', { metal: 10 }, false),
   clock: P('plastic', { plastic: 1, glass: 1 }, false), panel: P('metal', { metal: 3 }, false), jbox: P('metal', { metal: 2 }, false), alarm: P('metal', { metal: 1 }, false), cctv: P('metal', { metal: 1, glass: 1 }, false),
   ext: P('chemicals', { metal: 2, chemicals: 1 }), bunkerdoor: P('metal', { metal: 12 }, false), vent: P('metal', { metal: 1 }, false),
+  // user uploads (Dec 3): tanks, pump, shelf, food packaging, machinery pipes
+  tankA: P('metal', { metal: 12 }, false), tankB: P('metal', { metal: 12 }, false), tankC: P('metal', { metal: 10 }, false), tankD: P('metal', { metal: 10 }, false),
+  cpump: P('metal', { metal: 10 }, false), mshelf: P('metal', { metal: 4 }, false), pipeS1: P('metal', { metal: 3 }, false), pipeS2: P('metal', { metal: 2 }, false), pipeC1: P('metal', { metal: 1 }, false), pipeP1: P('metal', { metal: 5 }, false), pipeP2: P('metal', { metal: 3 }, false),
+  fcan1: P('metal', { metal: 1 }), fcan2: P('metal', { metal: 1 }), fcan3: P('metal', { metal: 1 }), fcan4: P('metal', { metal: 1 }), fcan5: P('metal', { metal: 1 }), fcoffee: P('metal', { metal: 1 }),
+  fcereal: P('wood', { wood: 1 }), fpasta: P('wood', { wood: 1 }), fsalt: P('wood', { wood: 1 }), fporridge: P('wood', { wood: 1 }), fmatch: P('wood', { wood: 1 }), fpills: P('chemicals', { chemicals: 1 }),
+  fdeterg: P('chemicals', { chemicals: 1, wood: 1 }), fdish: P('chemicals', { chemicals: 1, plastic: 1 }), fbleach: P('chemicals', { chemicals: 1, plastic: 1 }), foil: P('glass', { glass: 1 }), fsaus: P('plastic', { plastic: 1 }),
   toilet: P('metal', { metal: 4 }, false), sink: P('metal', { metal: 3 }, false), fluo: P('metal', { metal: 2, glass: 1 }, false),
 };
 export const scrapOf = k => SCRAP[k] || null;
