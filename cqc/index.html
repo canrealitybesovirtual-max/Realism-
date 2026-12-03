@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.75</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.76</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.75</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.76</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8786,7 +8786,7 @@ function cpxLoad() {
   })().catch((e) => { console.error('zombie complex', e); cpxProg('fail'); CPX.loading = null; CPX.on = false; toast('The Zombie Complex could not load: ' + (e && e.message || e), 5000); return null; });
   return CPX.loading;
 }
-if (/[?&]dev\b/.test(QS)) window.__cqcCpx = () => ({ CPX, cpxEnter, cpxUse, cpxLoad, cpxDoorUse, cpxZombiesTick, cpxZDirector, cpxZRag, ZRG, ZSND, cpxZSound, cpxLos });
+if (/[?&]dev\b/.test(QS)) window.__cqcCpx = () => ({ CPX, cpxEnter, cpxUse, cpxLoad, cpxDoorUse, cpxZombiesTick, cpxZDirector, cpxZRag, ZRG, ZSND, ZBR, cpxZBreathTick, cpxZSound, cpxLos });
 // The loading panel: what it is doing, a clock, and the usual wait; then "ready" until you walk in. The headset gets the
 // same line as a note every few seconds. Step times go to the console (?dev) to see where the minute goes.
 const CPXL = { el: null, t0: 0, step: '', stepT: 0, iv: 0, noteT: 0, log: [] };
@@ -9094,7 +9094,7 @@ function cpxZombiesTick(dt) {
   CPX.zInfo.vx = V.vx; CPX.zInfo.vz = V.vz; CPX.zInfo.sprint = CONFIG.player.fast;
   if (CPX.inside && Math.hypot(V.vx, V.vz) > 2.1 && (V.stepT -= dt) <= 0) { V.stepT = 0.5; Z.hear(CPX.zp, 7); }   // running footsteps carry a few metres
   Z.update(dt, CPX.zp, CPX.zh, CPX.zInfo);
-  cpxZRagTick(dt); cpxZDirector(dt);
+  cpxZRagTick(dt); cpxZDirector(dt); cpxZBreathTick(dt);
   for (const z of Z.list) {
     if (z.st === 'dead' || z.removed) { if (z.hb) cpxZHitFree(z); continue; }
     if (!z.hb) continue;
@@ -9142,7 +9142,7 @@ function cpxLos(a, b) {
 // starved, raw edge (period doubling, a growl under it, breath through the teeth), shrieks for attacks, hungry
 // groans, wet hisses, death gurgles; played at their real pitch. Footsteps: a bare-foot slap and drag on concrete, a
 // heavier slam running, a knee-and-hand thud crawling.
-const ZSND = { b: {}, last: {} };
+const ZSND = { b: {}, rec: {}, last: {}, br: null };
 function zsSrc(sr, P) {
   const n = Math.floor(sr * P.dur), out = new Float32Array(n);
   let ph = 0, ph2 = 0, ph3 = 0, jit = 0, jv = 0, am = 0;
@@ -9179,7 +9179,15 @@ async function zsBake(P) {
   return r;
 }
 const ZS_AH = [[880, 5, 1], [1400, 6, 0.7], [2900, 7, 0.45], [3800, 8, 0.25]], ZS_UH = [[560, 4, 1], [980, 5, 0.6], [2500, 6, 0.25]], ZS_EE = [[480, 5, 0.8], [2300, 7, 0.9], [3200, 8, 0.4]];
+async function cpxZRec() {                                           // the user's recorded scream (freesound 333832) + panting for the chase
+  const get = (n) => sndFetch('./sounds/' + n + '.mp3').then((r) => r.ok ? r.arrayBuffer() : null).then((b) => b && audio.ctx.decodeAudioData(b)).catch(() => null);
+  const [sc, s1, s2, br] = await Promise.all(['zscream1', 'zshriek1', 'zshriek2', 'breaths'].map(get));
+  if (sc) ZSND.rec.scream = [sc];
+  if (s1 || s2) ZSND.rec.attack = [s1, s2].filter(Boolean);
+  if (br) ZSND.br = br;
+}
 async function cpxZSndBake() {
+  if (audio.ctx && !/[?&]zrec=off\b/.test(QS)) cpxZRec();
   const add = async (k, P) => { (ZSND.b[k] || (ZSND.b[k] = [])).push(await zsBake(P)); };
   for (let v = 0; v < 3; v++) {
     const w = v * 0.5;
@@ -9194,16 +9202,57 @@ async function cpxZSndBake() {
 function cpxZSound(kind, pos, sp) {
   if (!audio.ctx) return;
   if (kind === 'step') return cpxZStep(pos, sp);
-  const list = ZSND.b[kind]; if (!list || !list.length) return;
+  const rec = ZSND.rec[kind], list = rec || ZSND.b[kind]; if (!list || !list.length) return;
   let i = (Math.random() * list.length) | 0; if (list.length > 1 && i === ZSND.last[kind]) i = (i + 1) % list.length; ZSND.last[kind] = i;
-  const buf = list[i], gain = { groan: 0.55, die: 1.1, scream: 1.5, attack: 1.15, hit: 0.85, breath: 0.6 }[kind] || 1;
+  const buf = list[i], gain = rec ? (kind === 'scream' ? 1.35 : 1.15) : { groan: 0.55, die: 1.1, scream: 1.5, attack: 1.15, hit: 0.85, breath: 0.6 }[kind] || 1;
+  const rate = rec ? (kind === 'scream' ? 0.9 + Math.random() * 0.2 : 1.02 + Math.random() * 0.2) : 0.95 + Math.random() * 0.1;   // the one recorded scream: every zombie a little different
   soundAt(CPX.zq.copy(pos).setY(pos.y + 1.55), () => {
     const c = audio.ctx, src = c.createBufferSource(), g = c.createGain();
-    src.buffer = buf; src.playbackRate.value = 0.95 + Math.random() * 0.1; g.gain.value = gain;
+    src.buffer = buf; src.playbackRate.value = rate; g.gain.value = gain;
     src.connect(g); g.connect(audio.dest || audio.out);
     const vs = c.createGain(); vs.gain.value = 0.35; g.connect(vs); vs.connect(audio.verbDest || audio.verb);
     src.start(c.currentTime + (audio.delay || 0));
   });
+}
+// Loud ragged panting from every chasing zombie (ZBR, ?zbreath=off): the recorded heavy breaths looped and pitched up per
+// zombie (faster when running), on its own HRTF panner at its head, muffled behind walls; the 3 nearest within 22 m.
+const ZBR = { v: [], max: 3, on: !/[?&]zbreath=off\b/.test(QS) };
+function cpxZBreathTick(dt) {
+  const c = audio.ctx; if (!ZBR.on || !c || c.state !== 'running' || !ZSND.br) return;
+  const cand = [];
+  if (CPX.inside && CPX.Z) for (const z of CPX.Z.list) {
+    if (z.removed || z.st === 'dead') continue;
+    const hunt = z.st === 'chase' || z.st === 'attack';
+    if (!hunt) continue;
+    const d = z.root.position.distanceTo(CPX.zh); if (d < 22) cand.push([d, z]);
+  }
+  cand.sort((a, b) => a[0] - b[0]); if (cand.length > ZBR.max) cand.length = ZBR.max;
+  const t = c.currentTime;
+  for (const v of ZBR.v) v.keep = false;
+  for (const [, z] of cand) {
+    let v = ZBR.v.find((q) => q.z === z && !q.end);
+    if (!v) {
+      const src = c.createBufferSource(), lp = c.createBiquadFilter(), g = c.createGain(), pan = c.createPanner(), vs = c.createGain();
+      pan.panningModel = SPAT.ok ? 'HRTF' : 'equalpower'; pan.distanceModel = 'inverse'; pan.refDistance = 1.4; pan.rolloffFactor = 1.05;
+      src.buffer = ZSND.br; src.loop = true; z.brR = z.brR || 1.12 + Math.random() * 0.2;
+      lp.type = 'lowpass'; lp.frequency.value = 16000; g.gain.value = 0; vs.gain.value = 0.25;
+      src.connect(lp); lp.connect(g); g.connect(pan); pan.connect(audio.out); g.connect(vs); vs.connect(audio.verb);
+      src.start(t, Math.random() * (ZSND.br.duration - 1));
+      v = { z, src, lp, g, pan }; ZBR.v.push(v);
+    }
+    v.keep = true;
+    const p = z.root.position, hy = p.y + 1.5, sp = Math.min(1, (z.speed || 0) / 2.4);
+    setPannerPos(v.pan, p.x, hy, p.z);
+    v.src.playbackRate.setTargetAtTime(z.brR * (1 + 0.16 * sp), t, 0.4);
+    CPX.zq.set(p.x, hy, p.z); const occ = occluded(CPX.zh, CPX.zq);
+    v.lp.frequency.setTargetAtTime(occ ? 900 : 16000, t, 0.12);
+    v.g.gain.setTargetAtTime((occ ? 1.1 : 1.6) * (0.75 + 0.45 * sp), t, 0.25);
+  }
+  for (let i = ZBR.v.length - 1; i >= 0; i--) {
+    const v = ZBR.v[i]; if (v.keep) continue;
+    if (!v.end) { v.end = t + 0.9; v.g.gain.setTargetAtTime(0, t, 0.2); }
+    else if (t > v.end) { try { v.src.stop(); } catch (e) { /* stopped */ } v.pan.disconnect(); ZBR.v.splice(i, 1); }
+  }
 }
 function cpxZStep(pos, sp) {
   const run = sp > 1.6, crawl = sp < 0, k = crawl ? 0.5 : clamp(0.35 + sp * 0.3, 0.35, 1.1);
