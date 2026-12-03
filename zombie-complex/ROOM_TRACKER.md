@@ -8,51 +8,51 @@ Generated table from tools/room_audit.mjs; per-room reports below it.
 | # | Room | Purpose | Size m | Doors | Fixtures | Props placed | Inventory | Missing | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | 202 | 107B | Clothing and uniform store (QM) | 6.8 x 3.4 | 1 | 2 | fluo, desk, gallon, clipboard, stapler, pipelamp, chair, cabinet, tees 13, rack 3, clothes 9, cardboard 3, boots, vent | 100 % | - | TESTING |
-| 203 | 107C | Janitor closet | 2 x 2.5 | 1 | 1 | fluo, rack, bleach 2, fdish, fbleach 3, cleaner5 3, fdeterg 2, plunger, tub, mop, vent | 100 % | - | TESTING |
-| 204 | 107A | Bedding and linen store | 6.8 x 3.3 | 1 | 2 | fluo, rack 3, bcrate 11, pcrate 4, cardboard 9, cabinet, mshelf, vent | 100 % | - | AUDITED |
-| 205 | 117A | Medical supply store | 4.1 x 6.9 | 1 | 2 | fluo, mshelf, fpills 26, bleach 11, rack 3, gallon 2, cardboard 9, medtape 5, medbox 4, cabinet 2, vent | 100 % | - | AUDITED |
-| 206 | 127A | Ration store (canned) | 3.4 x 6.9 | 1 | 2 | fluo, rack 3, gallon 8, fporridge 15, fcan3 12, fmatch 11, fcan4 12, fcan5 10, fcan2 17, fcoffee 10, cardboard 2, mshelf 2, pcrate3, pcrate 4, bcrate 3, vent | 100 % | - | AUDITED |
-| 207 | 127B | Water treatment chemical store | 3.1 x 6.9 | 1 | 2 | fluo, drumP 2, rack 3, bleach 7, gallon 7, pjerry 6, cleaner5 5, pcrate 4, tub, vent | 100 % | - | AUDITED |
-| 208 | 137A | Electrical spares store | 3.3 x 6.9 | 1 | 2 | fluo, rack 3, toolbox 6, meter 3, cardboard 5, pipelamp 2, tape, circuit 2, scart, pcrate, bleach, chest 2, panel, jbox, vent | 100 % | - | AUDITED |
-| 209 | 137B | Plumbing and mechanical spares | 3.2 x 6.9 | 1 | 2 | fluo, rack 4, oilcan 9, cwrench 8, wrench 6, rustcan 7, cardboard 4, drainc 6, awrench 2, chest 2, mjerry 2, vent | 100 % | - | AUDITED |
+| 203 | 107C | Janitor closet | 2 x 2.5 | 1 | 1 | fluo, rack, bleach 33, fbleach 2, fdeterg 17, fdish 23, tub, mop, wetsign, vent | 100 % | - | TESTING |
+| 204 | 107A | Bedding and linen store | 6.8 x 3.3 | 1 | 2 | fluo, rack 3, bcrate 11, pcrate 4, cardboard 9, cabinet, mshelf, vent | 100 % | - | TESTING |
+| 205 | 117A | Medical supply store | 4.1 x 6.9 | 1 | 2 | fluo, mshelf 2, fpills 243, medtape 40, bleach 75, gallon 5, rack 2, cardboard 6, medbox 3, cabinet 2, crutches 2, vent | 100 % | - | TESTING |
+| 206 | 127A | Ration store (canned) | 3.4 x 6.9 | 1 | 2 | fluo, rack 3, gallon 6, fporridge 69, fcoffee 49, fcan3 65, fcan2 77, cardboard 3, fcan4 57, mshelf, fmatch 60, fcan5 38, bcrate, pcrate3, pcrate 5, vent | 100 % | - | TESTING |
+| 207 | 127B | Water treatment chemical store | 3.1 x 6.9 | 1 | 2 | fluo, drumP 2, rack 4, bleach 69, gallon 11, pjerry 11, cleaner5 7, tub 2, pcrate 2, vent | 100 % | - | AUDITED |
+| 208 | 137A | Electrical spares store | 3.3 x 6.9 | 1 | 2 | fluo, rack 3, toolbox 5, meter 4, cardboard 7, pipelamp 2, tape, circuit 2, scart 2, pcrate, bleach 5, chest, lube 24, wrench, pjerry, drainc, gallon 2, panel, jbox, vent | 100 % | - | AUDITED |
+| 209 | 137B | Plumbing and mechanical spares | 3.2 x 6.9 | 1 | 2 | fluo, rack 4, oilcan 3, cwrench 10, wrench 7, rustcan 60, cardboard 9, drainc 5, awrench, chest 2, mjerry 2, vent | 100 % | - | AUDITED |
 | 210 | 147A | Stationery and forms store | 3.3 x 6.9 | 1 | 2 | fluo, rack, cardboard 10, stapler 4, filing 2, bookshelf, binder 5, medbox 2, vent | 100 % | - | AUDITED |
 | 211 | Hot-bunk 147B | Hot-bunk dormitory | 3.3 x 6.9 | 1 | 2 | fluo, locker 2, bunk 3, vent | 100 % | - | AUDITED |
-| 212 | 157A Food store | Dry food store | 3.2 x 6.9 | 1 | 2 | fluo, rack 4, fporridge 10, fcoffee 10, fpasta 19, fcereal 20, cardboard 9, mshelf, fsalt 5, pcrate 4, vent | 100 % | - | AUDITED |
-| 213 | 157B Food store | Ration store (canned) | 3.2 x 6.9 | 1 | 2 | fluo, rack 3, fcoffee 12, fporridge 12, gallon 9, fcan4 19, fcan5 10, fmatch 10, fcan2 22, fcan3 9, mshelf 2, cardboard, bcrate 2, vent | 100 % | - | AUDITED |
-| 214 | 167A | Paint, oil and lubricant store | 3.3 x 6.9 | 1 | 2 | fluo, rack 3, gallon 6, oiltin 6, oilcan 5, rustcan 5, cleantin 3, drum, lube 2, lpg, propane, mjerry 2, vent | 67 % | drum|drumR x2 | AUDITED |
-| 215 | 167B | Tool crib | 3.5 x 6.9 | 1 | 2 | fluo, chest 2, toolcart 2, rack 2, lube 2, torch 4, oiltin 2, drainc, toolbox 4, gallon 3, meter 2, pjerry 2, cardboard, tape 2, circuit, cleantin, screwdrivers, desk, vice, wrench, magnifier, pipelamp, stool, clock, panel, sink, vent | 100 % | - | AUDITED |
+| 212 | 157A Food store | Dry food store | 3.2 x 6.9 | 1 | 2 | fluo, rack 4, fporridge 106, fsalt 108, fpasta 132, fcoffee 81, fcereal 10, mshelf, cardboard 8, vent | 100 % | - | AUDITED |
+| 213 | 157B Food store | Ration store (canned) | 3.2 x 6.9 | 1 | 2 | fluo, rack 3, fcoffee 101, fporridge 83, fcan3 52, cardboard 3, fmatch 12, fcan2 61, fcan4 38, mshelf, fcan5 37, gallon 2, pcrate3 4, pcrate, vent | 100 % | - | AUDITED |
+| 214 | 167A | Paint, oil and lubricant store | 3.3 x 6.9 | 1 | 2 | fluo, rack, gallon 2, oiltin, oilcan, rustcan 2, lube 10, drum, mjerry 2, lpg, vent | 67 % | drum|drumR x2 | AUDITED |
+| 215 | 167B | Tool crib | 3.5 x 6.9 | 1 | 2 | fluo, chest 4, toolcart 2, rack, lube 46, rustcan 8, toolbox 2, tape, circuit, screwdrivers, oilcan, oiltin, cleantin 12, desk, vice, meter, wrench, magnifier, pipelamp, stool, clock, panel, sink, vent | 100 % | - | AUDITED |
 | 216 | 166E | Electrical riser closet | 1.3 x 2.1 | 1 | 1 | fluo | 0 % | panel, jbox | AUDITED |
-| 217 | 106A | Radio and battery spares | 6.8 x 3.2 | 1 | 2 | fluo, rack 2, searchlight 4, meter 3, binoculars 2, cardboard 7, circuit 2, torch 5, desk, radio, instrument, chair, chest, clock, vent | 100 % | - | AUDITED |
+| 217 | 106A | Radio and battery spares | 6.8 x 3.2 | 1 | 2 | fluo, rack 2, searchlight 3, meter 5, binoculars 3, cardboard 3, circuit 2, torch 20, radio 2, desk, clipboard, chair, chest, clock, vent | 100 % | - | AUDITED |
 | 218 | 105A | Spare furniture store | 6.8 x 4.9 | 1 | 2 | fluo, desk 2, torch 2, chair 2, cabinet, filing 2, bed, medbox, clipboard, cigs, pipelamp, vent | 100 % | - | AUDITED |
-| 219 | Saferoom 116A | Saferoom | 7.8 x 4.6 | 2 | 3 | fluo 2, locker 2, bunk, bookshelf, searchlight 2, torch 3, binoculars, medbox 2, pot, cigs 2, gallon 2, cardboard 6, rack, thermos, mthermos, clock, gasmask, sink, vent | 100 % | - | AUDITED |
-| 220 | Saferoom store 126B | Saferoom store | 3.3 x 4.6 | 1 | 1 | fluo, locker 2, cardboard 4, rack 2, pot 2, medbox 3, medtape 2, torch 2, searchlight 2, gallon, kettle, thermos, mthermos, binoculars 2, vent | 50 % | gallon x2 | AUDITED |
+| 219 | Saferoom 116A | Saferoom | 7.8 x 4.6 | 2 | 3 | fluo 2, locker 2, bunk, bookshelf, searchlight 3, torch 19, medbox 2, pot 5, cigs 19, gallon 2, cardboard 5, rack, kettle, medtape 7, clock, gasmask, sink, vent | 100 % | - | AUDITED |
+| 220 | Saferoom store 126B | Saferoom store | 3.3 x 4.6 | 1 | 1 | fluo, locker 2, cardboard 13, rack, pot, medbox, medtape 9, torch 13, searchlight 3, vent | 0 % | rack x2, gallon x2 | AUDITED |
 | 221 | 136A | Filter cartridge store | 3.2 x 4.6 | 1 | 1 | fluo, wcrate 2, rack, pcrate 2, cardboard 2, mcrate, vent | 100 % | - | AUDITED |
 | 222 | CE workshop 136B | Construction engineers workshop | 3.2 x 4.6 | 1 | 1 | fluo, locker 2, drillpress, toolcart, chest, stool3, clock, panel, sink, vent | 60 % | bench|desk, vice | AUDITED |
-| 223 | 146A | Decontamination supply store | 3.3 x 4.6 | 1 | 1 | fluo, rack, bleach 4, cardboard, tub 2, boots 2, drumP, gasmask, vent | 100 % | - | AUDITED |
-| 224 | 146B | Lamp and tube store | 3.2 x 4.6 | 1 | 1 | fluo, rack 2, searchlight 4, torch 3, cardboard 11, pipelamp 2, tape 2, ladder, vent | 100 % | - | AUDITED |
-| 225 | 166A | General stores | 8.5 x 4.6 | 1 | 3 | fluo 2, rack 3, torch 4, toolbox 2, rustcan 2, cardboard 9, gallon 3, bcrate 2, thermos, medbox, crateD, jerry, propane, pjerry, pcrate 6, cement 3, vent | 100 % | - | AUDITED |
-| 226 | Radiac maintenance | Radiac instrument maintenance | 7.5 x 6 | 1 | 5 | fluo 4, rack 2, meter 2, torch 3, rustcan 2, circuit, wrench 2, cardboard 2, toolbox 2, desk, radio, instrument, chair, gallon, oilcan, lube 2, drainc, awrench, screwdrivers, stool3, filing 2, cabinet, clock, vent | 100 % | - | AUDITED |
+| 223 | 146A | Decontamination supply store | 3.3 x 4.6 | 1 | 1 | fluo, rack 2, bleach 18, cardboard 2, medbox 2, tub, boots 2, gallon 2, cleaner5 2, gasmask, vent | 100 % | - | AUDITED |
+| 224 | 146B | Lamp and tube store | 3.2 x 4.6 | 1 | 1 | fluo, rack 3, searchlight 13, torch 28, cardboard, pipelamp 6, circuit 2, tape 2, ladder, vent | 100 % | - | AUDITED |
+| 225 | 166A | General stores | 8.5 x 4.6 | 1 | 3 | fluo 2, rack 4, torch 35, oiltin, thermos 5, pjerry 2, cardboard 6, gallon 2, pcrate 3, toolbox 3, mjerry, jerry, bcrate, crateA, crateD, vent | 100 % | - | AUDITED |
+| 226 | Radiac maintenance | Radiac instrument maintenance | 7.5 x 6 | 1 | 5 | fluo 4, rack 2, meter, torch 15, rustcan 19, drainc, cardboard, toolbox 2, pjerry 2, oilcan 2, cleantin 6, lube 17, wrench, cabinet, filing 2, clock, vent | 50 % | radio, instrument|meter x2 | AUDITED |
 | 227 | Day tank | Diesel day tank room | 6.4 x 3.7 | 1 | 2 | fluo, tankC, drumR, toolcart, jbox 2, drumP, panel 2, vent | 100 % | - | AUDITED |
 | 228 | Fire tank 2 | Fire water tank room | 6.4 x 3.1 | 1 | 2 | fluo, tankA, tankB, cpump, panel 2, vent | 100 % | - | AUDITED |
 | 229 | Fire tank 1 | Fire water tank room | 6.4 x 2.9 | 1 | 2 | fluo, tankA, tankB, cpump, jbox 2, panel 2, vent | 100 % | - | AUDITED |
 | 230 | Diesel fuel storage | Diesel fuel storage | 4.1 x 3.6 | 1 | 1 | fluo, tankD, drumR, mjerry, panel 2, vent | 100 % | - | AUDITED |
-| 231 | Main machine room | Main machine room (generators) | 13.5 x 19 | 6 | 13 | fluo 12, genset, welder 2, compressor 2, chest 2, jbox 2, drum, rack, oilcan, wrench, cardboard 3, oiltin 2, gallon 2, pjerry, drainc, scart, rustcan, cleantin, pcrate, propane 2, panel, vent | 50 % | toolcart, drum|drumR x2 | AUDITED |
-| 232 | Main machine room | Main machine room (generators) | 10.5 x 10.2 | 4 | 5 | fluo 4, scart 2, pjerry 4, oilcan 4, toolbox, rack 2, rustcan, drainc 2, bleach 5, lube, torch 3, pcrate 3, gallon, drumR, cardboard, cleantin, mjerry, welder, chest, wrench, jbox 2, genset, propane, panel, vent | 50 % | toolcart, drum|drumR x2 | AUDITED |
-| 233 | Main machine room | Main machine room (generators) | 9.4 x 3 | 3 | 3 | fluo 2, genset 2, lpg, welder 2, chest, propane, rack, pcrate, bleach 4, lube, oiltin 3, drainc, pjerry, torch, toolcart, panel, vent, manhole | 75 % | drum|drumR x2 | AUDITED |
-| 234 | Main machine room | Main machine room (generators) | 6 x 2.9 | 1 | 1 | fluo, genset 2, rack, gallon 2, lube, torch, pjerry, oiltin, bleach, toolbox, drum, chest, compressor, welder, panel, vent | 50 % | toolcart, drum|drumR x2 | AUDITED |
+| 231 | Main machine room | Main machine room (generators) | 13.5 x 19 | 6 | 13 | fluo 12, genset, welder 2, compressor 2, chest 2, jbox 2, drum, rack, oilcan, wrench, cardboard 3, oiltin 2, gallon, pjerry 2, drainc, scart, rustcan 7, pcrate, propane 2, panel, vent | 50 % | toolcart, drum|drumR x2 | AUDITED |
+| 232 | Main machine room | Main machine room (generators) | 10.5 x 10.2 | 4 | 5 | fluo 4, scart 2, pjerry 4, oilcan 5, toolbox 2, rack 2, rustcan 8, bleach 28, lube 8, gallon 3, wrench 4, pcrate 2, torch 19, welder, propane 2, chest, compressor, oiltin 3, panel, vent | 50 % | toolcart, drum|drumR x2 | AUDITED |
+| 233 | Main machine room | Main machine room (generators) | 9.4 x 3 | 3 | 3 | fluo 2, genset 2, lpg, welder 2, chest 2, propane, rack, pcrate 3, bleach 12, oiltin, torch 17, pjerry, gallon 2, panel, vent | 50 % | toolcart, drum|drumR x2 | AUDITED |
+| 234 | Main machine room | Main machine room (generators) | 6 x 2.9 | 1 | 1 | fluo, genset, rack, gallon, lube 16, bleach 28, pcrate, torch 10, pjerry, toolcart, lpg, chest, drumP, panel, vent | 75 % | drum|drumR x2 | AUDITED |
 | 235 | Filter room | Air filter room | 13.5 x 6.9 | 1 | 4 | fluo 3, ahu 2, drumR, drum, tub 2, propane, bin 2, toolcart 2, compressor, mjerry, jerry, genset 2, vent | 50 % | panel | AUDITED |
 | 236 | Weapons store | Weapons store | 3.4 x 2.9 | 1 | 1 | fluo, locker 2, wcrate, rack, searchlight 2, cardboard 3, pcrate3, gasmask, vent | 50 % | wcrate|mcrate x2 | AUDITED |
 | 237 | Sprinkled storage | Sprinkled paper archive | 6.1 x 3.8 | 1 | 1 | fluo, rack 4, cardboard 21, binder 2, filing, vent | 100 % | - | AUDITED |
 | 238 | Sprinkled storage | Sprinkled textile store | 6.8 x 3.8 | 1 | 1 | fluo, rack 6, pcrate 7, cardboard 18, vent | 100 % | - | AUDITED |
-| 239 | Sprinkled storage | Sprinkled general storage | 25.6 x 8.3 | 5 | 10 | fluo 9, zf1, zwoman, zgirl, human, rack 4, torch 2, pjerry 4, medbox, rustcan 3, oiltin 4, bcrate, toolbox, thermos, gallon, pcrate 8, cardboard 9, handtruck 2, crateC, mjerry, pcrate3 3, crateD, cement 2, pbin 2, ladder, crateA, drum, wcrate, drumR, mcrate, tub 2, lpg, vent | 100 % | - | AUDITED |
+| 239 | Sprinkled storage | Sprinkled general storage | 25.6 x 8.3 | 5 | 10 | fluo 9, zf1, zwoman, zgirl, human, rack 3, torch 17, pjerry 4, toolbox, rustcan 18, oiltin 3, bcrate 4, medbox, cardboard 4, mjerry 2, gallon, pcrate 4, handtruck, tub 2, crateA, propane, pcrate3 2, cement, ladder, drum, pbin, wcrate, mcrate, drumR, lpg, vent | 33 % | rack x4, cardboard x6 | AUDITED |
 | 240 | Storage office 138 | Storage office | 6.3 x 3.8 | 1 | 2 | fluo, bookshelf, medbox, binder 2, pcrate3, filing, cabinet, clock, vent | 50 % | desk, chair | AUDITED |
 | 241 | Storage office 154 | Storage office | 6.4 x 3.8 | 1 | 2 | fluo, bookshelf 2, binder 6, medbox 3, pcrate3 2, desk, gallon, cigs, specs, chair, cabinet, pcrate, clock, vent | 75 % | filing | AUDITED |
-| 242 | Store 133A | Plant spare parts store | 5.9 x 6.3 | 2 | 2 | fluo, rack 2, circuit 2, cardboard 3, drainc 4, pcrate 3, crateA 2, scart, rustcan, drumR, chest 2, oilcan 2, compressor, crateC, vent | 100 % | - | AUDITED |
+| 242 | Store 133A | Plant spare parts store | 5.9 x 6.3 | 2 | 2 | fluo, rack 3, circuit 4, cardboard, drainc 4, pcrate 7, crateA, scart, rustcan 12, bleach 11, mjerry, wrench, oilcan, compressor, vent | 100 % | - | AUDITED |
 | 243 | Records vault | Records vault | 12.9 x 6.3 | 1 | 4 | fluo 3, locker 2, cabinet, rack, pcrate3, cardboard 9, binder 7, bookshelf, medbox, vent | 33 % | filing x4, rack x2 | AUDITED |
-| 244 | Store 152A | Bulk store (palletised) | 11.8 x 7.6 | 3 | 3 | fluo 2, rack 6, bcrate 5, pjerry 5, pcrate 6, gallon 4, cardboard 18, mjerry 2, crateA, handtruck, pbin, crateC, thermos 2, toolbox, rustcan, medbox, mcrate, scart, torch, wrench, vent | 100 % | - | AUDITED |
+| 244 | Store 152A | Bulk store (palletised) | 11.8 x 7.6 | 3 | 3 | fluo 2, rack 5, bcrate 3, pjerry 4, pcrate 4, gallon 2, cardboard 8, mjerry 2, crateA, handtruck, pbin, crateC, thermos 13, rustcan 3, medbox, torch 6, cement, drumP, vent | 100 % | - | AUDITED |
 | 245 | Refrigerated stores / morgue 161 | Refrigerated stores / morgue | 7 x 9.6 | 2 | 7 | fluo 6, morgue, cabinet 2, bed 2, wheelchair, crutches, sink, vent | 100 % | - | AUDITED |
 | 246 | Elevator motor room | Elevator motor room | 4.3 x 4 | 1 | 1 | fluo, mjerry, jerry 2, drumR, tub, drumP, panel, vent | 50 % | lift_motor | AUDITED |
-| 247 | 161B | Morgue ancillary store | 7 x 4 | 1 | 2 | fluo, rack 4, gallon 7, bleach 6, medbox 13, cabinet 2, medtape 3, cardboard 11, vent | 100 % | - | AUDITED |
+| 247 | 161B | Morgue ancillary store | 7 x 4 | 1 | 2 | fluo, rack 4, gallon 7, bleach 67, medbox 12, cabinet, drumP, cardboard 9, wheelchair, vent | 100 % | - | AUDITED |
 | 248 | 131A | Archive box store | 4.4 x 4 | 1 | 1 | fluo, filing 3, rack, pcrate3, medbox 2, cardboard 14, pcrate, vent | 100 % | - | AUDITED |
 | 249 | Bank of Canada vault | Bank of Canada vault | 14 x 12 | 1 | 7 | fluo 6 | 0 % | bunkerdoor, mcrate|wcrate x4, rack x2 | AUDITED |
 | 250 | STAIR 1 | (unassigned) | 2.2 x 4.4 | 1 | 2 | - | - | - | AUDITED |
@@ -165,3 +165,23 @@ facility found (the plans place laundry, kitchen, dormitories on 200, medical on
 - Assets: no new ones (the food pack's bleach / detergent bottles from the upload). Search for a mop bucket with
   wringer failed (asset library needs re-login).
 - Open: mop bucket + mop (missing asset), Quest VR check. Next room: #204.
+
+### #204 - 107A Bedding and linen store (TESTING)
+- Purpose: linen and bedding for the dormitories, kept in cartons and crates. Inventory 100 %: 3 racks and a metal shelf
+  unit filled 90 % with cartons and crates, cabinet, floor stacks.
+- Checked by screenshots: shelves stocked, nothing floating or clipping.
+- Open: folded blankets / sheets / pillows have no asset (MISSING_GLBS.md); Quest VR check. Next room: #205.
+
+### #205 - 117A Medical supply store (TESTING)
+- Purpose: first-aid and pharmacy stock. Racks, metal shelf, cabinets with pill boxes in facings (rows front to back),
+  medical kits, medical tape, bleach, cartons; wheelchair and crutches by the wall.
+- Engine changes (all rooms): small packs are stocked as facings of 1-3 columns, each a row from the shelf edge back to the
+  wall; only bulk goods (cartons, crates, gallons) stand on the floor under the lowest shelf.
+- Performance: 382 props, 73k triangles (instanced, small items culled past 14 m).
+- Open: Quest VR check. Next room: #206.
+
+### #206 - 127A Ration store, canned (TESTING)
+- Purpose: tinned rations. 2 racks and metal shelves packed with tins, coffee, porridge and matches in facings; crates and
+  cartons on the floor. 437 props, 129k triangles (heaviest store so far; watch on the headset).
+- Checked by screenshots: shelves read as a stocked store, aisle clear.
+- Open: Quest VR check. Next room: #207.
