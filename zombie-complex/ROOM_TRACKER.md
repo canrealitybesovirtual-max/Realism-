@@ -26,7 +26,7 @@ Generated table from tools/room_audit.mjs; per-room reports below it.
 | 218 | 105A | Spare furniture store | 6.8 x 4.9 | 1 | 2 | fluo, desk 2, cardboard 3, cabinet, filing, bed, chair 2, bookshelf, vent | 100 % | - | TESTING |
 | 219 | Saferoom 116A | Saferoom | 7.8 x 4.6 | 2 | 3 | fluo 2, bunk 2, tees 2, clothes 2, boots 2, locker 2, rack 2, torch 3, fcan2 21, fcan3 14, medbox, gallon 6, mthermos 5, cardboard, cabinet 2, fcan4 9, clock, gasmask, sink, vent | 100 % | - | TESTING |
 | 220 | Saferoom store 126B | Saferoom store | 3.3 x 4.6 | 1 | 1 | fluo, locker 2, rack 2, gallon 9, torch 7, fcan3 23, cardboard 3, fcan5 40, fpills 49, mshelf, fmatch 12, fcan2 34, fcan4 30, medtape 4, medbox, pcrate 2, vent | 100 % | - | TESTING |
-| 221 | 136A | Filter cartridge store | 3.2 x 4.6 | 1 | 1 | fluo, wcrate 2, rack, pcrate 2, cardboard 3, vent | 50 % | wcrate|mcrate x3 | AUDITED |
+| 221 | 136A | Filter cartridge store | 3.2 x 4.6 | 1 | 1 | fluo, wcrate 2, rack, pcrate, cardboard 3, mcrate, gasmask, vent | 67 % | cardboard x4 | TESTING |
 | 222 | CE workshop 136B | Construction engineers workshop | 3.2 x 4.6 | 1 | 1 | fluo, locker 2, drillpress, toolcart, chest, stool3, clock, panel, sink, vent | 60 % | bench|desk, vice | AUDITED |
 | 223 | 146A | Decontamination supply store | 3.3 x 4.6 | 1 | 1 | fluo, rack 2, bleach 3, cleaner5, tub, boots 2, cardboard, medbox, gallon, drumP, gasmask, vent | 100 % | - | AUDITED |
 | 224 | 146B | Lamp and tube store | 3.2 x 4.6 | 1 | 1 | fluo, rack 2, searchlight 7, cardboard 7, torch 2, tape 2, circuit, ladder, vent | 100 % | - | AUDITED |
@@ -291,3 +291,10 @@ facility found (the plans place laundry, kitchen, dormitories on 200, medical on
 - Engine: purpose spec added (was only a requirement list, so the shelves were half empty with stray cartons).
 - Checked by screenshots from the room centre (three directions). Open: blankets / water drums would fit (MISSING_GLBS.md:
   folded blanket stacks); Quest VR check. Next room: #221.
+
+### #221 - 136A Filter cartridge store (TESTING)
+- Purpose: spare cartridges for the blast-protection ventilation (gas / particulate filters for the air handlers), kept in
+  their shipping crates. 2 wooden filter crates, a metal crate, a rack of cartoned cartridges and a plastic crate; a gas
+  mask on the wall (filter changes are done masked).
+- Checked by screenshots from three sides: nothing floating or clipping, door swing clear.
+- Missing asset: CBR filter canisters / cartridges themselves (cartons stand in). Open: Quest VR check. Next room: #222.
