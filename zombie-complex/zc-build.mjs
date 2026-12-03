@@ -1031,7 +1031,17 @@ function buildLevel(L) {
           const one = (k, dep, ex = {}) => { const f = FOOT[k], cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, dep ?? f[1] / 2 + 0.01);
             if (cu + f[0] / 2 > b || !fits(k, x, z, n, Math.max(f[0], f[1]) / 2)) return 0; put(k, x, fy, z, n, ci, ex); return f[0] + 0.05; };
           let used = 0;
-          if (g === 'rack' || g === 'mshelf') {             // steel shelving: the worn rack or the lighter shelf unit, stocked shelf by shelf
+          if (g === 'pipes') {                               // spare pipe lengths lying along the wall, a small stack (bottom row of 3-4, 2-3 on top)
+            const L = FOOT.pipeS2[1], D = FOOT.pipeS2[0] + 0.006, nb = 3 + (rnd() < 0.5 ? 1 : 0), cu = u + L / 2 + 0.03, nt = alongX ? [1, 0] : [0, 1];
+            const [x0, z0] = at(cu, nb * D / 2 + 0.02);
+            if (cu + L / 2 <= b && fits('pipeS2', x0, z0, nt, L / 2)) {
+              for (let i = 0; i < nb; i++) { const [x, z] = at(cu + (rnd() - 0.5) * 0.06, 0.02 + D / 2 + i * D); props.push({ k: 'pipeS2', p: [x, fy, z], n: nt, ci, ly: fy + 0.3 }); }
+              for (let i = 0; i < nb - 1 - (rnd() < 0.4 ? 1 : 0); i++) { const [x, z] = at(cu + (rnd() - 0.5) * 0.06, 0.02 + D + i * D); props.push({ k: 'pipeS2', p: [x, fy + D * 0.87, z], n: nt, ci, ly: fy + 0.3 }); }
+              const [xa, za] = at(cu - L / 2, 0.02), [xb, zb] = at(cu + L / 2, 0.02 + nb * D);
+              rects.push({ x0: Math.min(xa, xb), z0: Math.min(za, zb), x1: Math.max(xa, xb), z1: Math.max(za, zb), ci }); cuboid(Math.min(xa, xb), fy, Math.min(za, zb), Math.max(xa, xb), fy + D * 1.9, Math.max(za, zb), [ci], 'metal');
+              used = L + 0.08;
+            }
+          } else if (g === 'rack' || g === 'mshelf') {             // steel shelving: the worn rack or the lighter shelf unit, stocked shelf by shelf
             const f = FOOT[g], cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, f[1] / 2 + 0.01);
             if (cu + f[0] / 2 <= b && fits(g, x, z, n, 0.55)) {
               put(g, x, fy, z, n, ci); stockPar = props.length - 1;
