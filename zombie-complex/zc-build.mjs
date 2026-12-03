@@ -4,6 +4,7 @@
 import { FLOORS, CORE, COLS, W, H, doorsOf, buildCells, G } from './levels.mjs';
 import { PH_DIMS } from './props-dims.mjs';
 import { SCRAP, MAT } from './zc-scrap.mjs';
+import { roomSpec } from './rooms100.mjs';
 
 // Heights: 3.75 m floor to floor (21 risers of 178.6 mm: 11 + 10, as Stair 3 in the tour photos), 0.45 m slab,
 // 2.75 m finished room ceiling and 2.5 m in corridors (services run above them), 2.1 m doors.
@@ -908,6 +909,7 @@ function buildLevel(L) {
       if (r.t === 'store') return key === 'b' ? 'bstore' : /Sprinkled|Store 1|Maintenance/i.test(nm) ? 'bigstore' : 'store';
       return null;
     };
+    const nameSeen = {};
     const lockRoom = /bunk|Saferoom|workshop|Weapons|Records/i;
     rooms.forEach((r, ri) => {                         // the Bank of Canada vault: an old steel hatch, swung open, round its locked door
       if (!/Bank of Canada vault/.test(r.n || '')) return;
@@ -921,7 +923,8 @@ function buildLevel(L) {
       cuboid(Math.min(ax, bx), fy, Math.min(az, bz), Math.max(ax, bx), fy + 2.2, Math.max(az, bz), [ci], 'metal');
     });
     F.rooms.forEach((r, ri) => {
-      const t = r.t, nm = r.n || '', prof = profOf(r, nm); if (!prof) return;
+      const t = r.t, nm = r.n || '', nth = (nameSeen[nm] = (nameSeen[nm] ?? -1) + 1), SP = key === 'l100' ? roomSpec(nm, nth) : null;   // Floor 100 purpose (rooms100.mjs)
+      let prof = profOf(r, nm); if (prof && SP && SP.P && SP.P.base) prof = SP.P.base; if (!prof) return;
       seed = (L * 7919 + ri * 104729 + 12345) >>> 0; rnd(); rnd();
       const dl = doorsOf(r), wf = DIM.wallT / 2 + 0.02, x0 = r.x + wf, z0 = r.y + wf, x1 = r.x + r.w - wf, z1 = r.y + r.h - wf;
       if (x1 - x0 < 1.4 || z1 - z0 < 1.4) return;
@@ -980,13 +983,14 @@ function buildLevel(L) {
       // walls: side, inward normal, from-to along it, the wall's line, runs along x
       const walls = [['n', [0, 1], x0, x1, z0, true], ['s', [0, -1], x0, x1, z1, true], ['w', [1, 0], z0, z1, x0, false], ['e', [-1, 0], z0, z1, x1, false]];
       for (let i = walls.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [walls[i], walls[j]] = [walls[j], walls[i]]; }   // deterministic shuffle (sort with a random comparator differs between engines)
-      const W = PROF[prof === 'filter' ? 'plant' : prof], tot = Object.values(W).reduce((a, b) => a + b, 0);
+      const W = (SP && SP.P && SP.P.w) || PROF[prof === 'filter' ? 'plant' : prof], tot = Object.values(W).reduce((a, b) => a + b, 0);
       // variety: each wall group (and so each big kind) only a few times per room; a group at its cap is re-rolled
       const gN = {}, gCap = g => g === 'rack' ? (prof === 'bigstore' ? 6 : /store|food|safestore|bstore/.test(prof) ? 4 : 2) : g === 'bed' ? (prof === 'bunk' ? 8 : 4)
         : g === 'boxes' ? 3 : g === 'bench' || g === 'desk' || g === 'radio' ? 3 : g === 'filing' ? 3 : 2;
-      const pickG = () => { for (let tries = 0; tries < 10; tries++) { let x = rnd() * tot, g = Object.keys(W)[0]; for (const [gg, w] of Object.entries(W)) { x -= w; if (x <= 0) { g = gg; break; } } if ((gN[g] || 0) < gCap(g)) { gN[g] = (gN[g] || 0) + 1; return g; } } return null; };
+      const mustQ = SP && SP.P && SP.P.must ? [...SP.P.must] : [];   // the room's primary equipment first
+      const pickG = () => { if (mustQ.length) { const g = mustQ.shift(); gN[g] = (gN[g] || 0) + 1; return g; } for (let tries = 0; tries < 10; tries++) { let x = rnd() * tot, g = Object.keys(W)[0]; for (const [gg, w] of Object.entries(W)) { x -= w; if (x <= 0) { g = gg; break; } } if ((gN[g] || 0) < gCap(g)) { gN[g] = (gN[g] || 0) + 1; return g; } } return null; };
       let lockRun = lockRoom.test(nm) || t === 'safe' || t === 'arm' ? 1 : 0, once = new Set();
-      const goods = prof === 'food' ? SMALL.food : prof === 'safestore' || prof === 'saferoom' ? SMALL.safe : prof === 'weapons' ? SMALL.arm : prof === 'records' ? SMALL.records
+      const goods = SP && SP.P && SP.P.goods ? SP.P.goods : prof === 'food' ? SMALL.food : prof === 'safestore' || prof === 'saferoom' ? SMALL.safe : prof === 'weapons' ? SMALL.arm : prof === 'records' ? SMALL.records
         : prof === 'workshop' || prof === 'radiac' ? SMALL.work : /plant|mach|bstore/.test(prof) ? SMALL.plant : SMALL.stock;
       for (const [side, n, a, b, c, alongX] of walls) {
         if (dl.some(d => d.s === side) && rnd() < (prof === 'office' || prof === 'workshop' ? 0.4 : 0.7)) continue;   // keep the door wall mostly free
@@ -1102,6 +1106,7 @@ function buildLevel(L) {
       if (prof === 'office' || prof === 'radiac' || prof === 'saferoom' || prof === 'workshop') wallItem('clock', Math.min(2.1, H - 0.45));
       if (/plant|mach|workshop|bstore/.test(prof)) wallItem('panel', 1.15, 0.3);
       if (prof === 'saferoom' || prof === 'weapons') wallItem('gasmask', 0.65, 0.7);
+      if (SP && SP.P && SP.P.wall) for (const [k, y] of SP.P.wall) wallItem(k, y, 0.3 + 0.4 * rnd());   // the purpose's wall equipment
       if (prof === 'saferoom' || prof === 'workshop' || prof === 'morgue') for (const w of walls) { const [side, n, a, b, c, alongX] = w; if (dl.some(d => d.s === side)) continue;
         let ok = false; for (let tries = 0; tries < 8 && !ok; tries++) ok = hang('sink', a + 0.5 + (b - a - 1) * rnd(), c, n, alongX, 0.45); if (ok) break; }
       { const side = walls.find(w => !dl.some(d => d.s === w[0])) || walls[0], [, n, a, b, c, alongX] = side, cu = (a + b) / 2 + (rnd() - 0.5) * (b - a) * 0.4;
