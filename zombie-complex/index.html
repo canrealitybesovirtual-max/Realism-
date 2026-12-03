@@ -128,8 +128,8 @@ for (const lv of levels) for (const d of lv.doors) {
 }
 const nLeaves = DOORS.reduce((s, d) => s + d.leaves.length, 0);
 const leafMat = new THREE.MeshStandardMaterial({ roughness: 0.65, metalness: 0.15 }); leafHook(leafMat);
-const leafGeo = new THREE.BoxGeometry(1, 1, 1), leafL = new Float32Array(nLeaves * 2).fill(-1);
-leafGeo.setAttribute('aLeaf', new THREE.InstancedBufferAttribute(leafL, 2));
+const leafGeo = new THREE.BoxGeometry(1, 1, 1), leafL = new Float32Array(nLeaves * 2).fill(-1), leafM = new Float32Array(nLeaves * 16);   // sources (per leaf); the mesh gets only the visible ones
+const leafA = new THREE.InstancedBufferAttribute(new Float32Array(nLeaves * 2), 2); leafGeo.setAttribute('aLeaf', leafA);
 const leafMesh = new THREE.InstancedMesh(leafGeo, leafMat, nLeaves);
 leafMesh.frustumCulled = false; leafMesh.castShadow = leafMesh.receiveShadow = true; scene.add(leafMesh);
 { let k = 0; const c = new THREE.Color(), di = new Map(); for (const d of DOORS) { const lv = levels[d.L], n = di.get(d.L) ?? 0; di.set(d.L, n + 1);
@@ -158,8 +158,8 @@ for (const d of DOORS) for (const l of d.leaves) {
     if (d.kind === 'stair') both(0, 1.45, 0.001, 0.16, 0.6, 0.002, HWC.glass);                // narrow vision panel
   }
 }
-const hwGeo = new THREE.BoxGeometry(1, 1, 1), hwL = new Float32Array(HW.length * 2).fill(-1);
-hwGeo.setAttribute('aLeaf', new THREE.InstancedBufferAttribute(hwL, 2));
+const hwGeo = new THREE.BoxGeometry(1, 1, 1), hwL = new Float32Array(HW.length * 2).fill(-1), hwM = new Float32Array(HW.length * 16);
+const hwA = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, HW.length) * 2), 2); hwGeo.setAttribute('aLeaf', hwA);
 const hwMat = new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.6 }); leafHook(hwMat, 4);
 const hwMesh = new THREE.InstancedMesh(hwGeo, hwMat, Math.max(1, HW.length)); hwMesh.frustumCulled = false; scene.add(hwMesh);
 { const c = new THREE.Color(); HW.forEach((p, i) => { hwMesh.setColorAt(i, c.setHex(p.c)); (p.l.hw ||= []).push(i); }); }
@@ -169,10 +169,13 @@ const PROPS = [];
 for (const lv of levels) for (let i = 0; i < (lv.props || []).length; i++) if (lv.props[i].k === 'ext') PROPS.push({ pr: lv.props[i], g: lv.base + lv.props[i].ci, L: lv.baked ? (lv.propLight[i] || [0.6, 0.15]) : [0.6, 0.15], on: false });
 let propMesh = null;
 const _pm = new THREE.Matrix4(), _p0 = new THREE.Matrix4().makeScale(0, 0, 0);
-function propVis() {
+function propVis() {                                   // only the extinguishers seen, packed at the front
   if (!propMesh) return; let ch = false;
-  for (let i = 0; i < PROPS.length; i++) { const q = PROPS[i], v = !!(cellMesh[q.g] && cellMesh[q.g].visible); if (v !== q.on) { q.on = v; propMesh.setMatrixAt(i, v ? q.m : _p0); ch = true; } }
-  if (ch) propMesh.instanceMatrix.needsUpdate = true;
+  for (const q of PROPS) { const v = sphVis(q.g, q.sph); if (v !== q.on) { q.on = v; ch = true; } }
+  if (!ch) return;
+  let n = 0; const pl = propMesh.geometry.attributes.aPL;
+  for (const q of PROPS) if (q.on) { propMesh.setMatrixAt(n, q.m); pl.setXY(n, q.L[0], q.L[1]); n++; }
+  propMesh.count = n; propMesh.visible = n > 0; propMesh.instanceMatrix.needsUpdate = true; pl.needsUpdate = true;
 }
 if (PROPS.length) try {
   const buf = await (await fetch('models/extinguisher.bin')).arrayBuffer(), nv = new Uint32Array(buf, 4, 1)[0];
@@ -186,7 +189,9 @@ if (PROPS.length) try {
   const pl = new Float32Array(PROPS.length * 2); PROPS.forEach((q, i) => { pl[2 * i] = q.L[0]; pl[2 * i + 1] = q.L[1]; });
   g.setAttribute('aPL', new THREE.InstancedBufferAttribute(pl, 2));
   propMesh = new THREE.InstancedMesh(g, mat, PROPS.length); propMesh.frustumCulled = false; propMesh.castShadow = true;
-  PROPS.forEach((q, i) => { const [nx, nz] = q.pr.n; q.m = new THREE.Matrix4().makeRotationY(Math.atan2(nx, nz)).setPosition(q.pr.p[0], q.pr.p[1], q.pr.p[2]); propMesh.setMatrixAt(i, _p0); });
+  PROPS.forEach((q, i) => { const [nx, nz] = q.pr.n; q.m = new THREE.Matrix4().makeRotationY(Math.atan2(nx, nz)).setPosition(q.pr.p[0], q.pr.p[1], q.pr.p[2]); propMesh.setMatrixAt(i, _p0);
+    q.sph = new THREE.Sphere(new THREE.Vector3(q.pr.p[0] + nx * 0.1, q.pr.p[1] + 0.6, q.pr.p[2] + nz * 0.1), 0.55); });
+  propMesh.count = 0; propMesh.visible = false;
   scene.add(propMesh);
 } catch (e) { console.warn('extinguisher model', e); }
 function poseLeaf(d, l) {
@@ -195,18 +200,36 @@ function poseLeaf(d, l) {
   _ax.set(ex, 0, ez); _az.set(-ez, 0, ex);
   const cx = l.hinge[0] + ex * l.w / 2, cz = l.hinge[1] + ez * l.w / 2, cy = d.y0 + d.h / 2;
   _m.makeBasis(_ax, _ay, _az).setPosition(cx, cy, cz);
-  if (l.jm) { l.jm.copy(_m).multiply(_sc.makeTranslation(0, -d.h / 2, 0)).multiply(_sc.makeScale(l.w / JD.sx, d.h / JD.sy, 0.7)); JD.dirty = true; leafMesh.setMatrixAt(l.i, _p0); }
-  else leafMesh.setMatrixAt(l.i, _s.copy(_m).multiply(_sc.makeScale(l.w, d.h, d.thick)));
-  if (l.hw && !l.jm) for (const i of l.hw) { const p = HW[i]; _s.copy(_m).multiply(_sc.makeTranslation(p.x, p.y, p.z)).multiply(_sc.makeScale(p.sx, p.sy, p.sz)); hwMesh.setMatrixAt(i, _s); }
+  if (l.jm) { l.jm.copy(_m).multiply(_sc.makeTranslation(0, -d.h / 2, 0)).multiply(_sc.makeScale(l.w / JD.sx, d.h / JD.sy, 0.7)); JD.dirty = true; }
+  else _s.copy(_m).multiply(_sc.makeScale(l.w, d.h, d.thick)).toArray(leafM, l.i * 16);
+  if (l.hw && !l.jm) for (const i of l.hw) { const p = HW[i]; _s.copy(_m).multiply(_sc.makeTranslation(p.x, p.y, p.z)).multiply(_sc.makeScale(p.sx, p.sy, p.sz)).toArray(hwM, i * 16); }
+  DP.dirty = true;
   _q.setFromRotationMatrix(_m);
   if (!l.body) {
     l.body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(cx, cy, cz).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }));
     l.col = world.createCollider(RAPIER.ColliderDesc.cuboid(l.w / 2, d.h / 2, d.thick / 2), l.body); l.col.setEnabled(false);
   } else { l.body.setNextKinematicTranslation({ x: cx, y: cy, z: cz }); l.body.setNextKinematicRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }); }
 }
+// Door leaves and their hardware: each frame only the doors seen (a door cell drawn and the opening inside its portal rect)
+// are packed into the two meshes (matrices, colours, baked light); hidden doors cost nothing.
+const DP = { dirty: true, leafC: leafMesh.instanceColor.array.slice(), hwC: hwMesh.instanceColor.array.slice() };
+for (const d of DOORS) { let x = 0, z = 0; for (const l of d.leaves) { x += l.hinge[0] + l.e[0] * l.w / 2; z += l.hinge[1] + l.e[1] * l.w / 2; }
+  d.sph = new THREE.Sphere(new THREE.Vector3(x / d.leaves.length, d.y0 + d.h / 2, z / d.leaves.length), 0.6 + d.leaves.reduce((a, l) => a + l.w, 0)); d.vis = 0; }
 for (const d of DOORS) for (const l of d.leaves) poseLeaf(d, l);
-leafMesh.instanceMatrix.needsUpdate = true; hwMesh.instanceMatrix.needsUpdate = true;
 HW.forEach((p, i) => { hwL[2 * i] = leafL[2 * p.l.i]; hwL[2 * i + 1] = leafL[2 * p.l.i + 1]; });
+function doorPack() {
+  let ch = DP.dirty; DP.dirty = false;
+  for (const d of DOORS) { const v = d.cells.some(g => sphVis(g, d.sph)) ? 1 : 0; if (v !== d.vis) { d.vis = v; ch = true; } }
+  if (!ch) return;
+  const LM = leafMesh.instanceMatrix.array, LC = leafMesh.instanceColor.array, HM = hwMesh.instanceMatrix.array, HC = hwMesh.instanceColor.array;
+  let n = 0, h = 0;
+  for (const d of DOORS) { if (!d.vis) continue;
+    for (const l of d.leaves) { if (l.jm) continue;
+      LM.set(leafM.subarray(l.i * 16, l.i * 16 + 16), n * 16); LC.set(DP.leafC.subarray(l.i * 3, l.i * 3 + 3), n * 3); leafA.array[2 * n] = leafL[2 * l.i]; leafA.array[2 * n + 1] = leafL[2 * l.i + 1]; n++;
+      if (l.hw) for (const i of l.hw) { HM.set(hwM.subarray(i * 16, i * 16 + 16), h * 16); HC.set(DP.hwC.subarray(i * 3, i * 3 + 3), h * 3); hwA.array[2 * h] = hwL[2 * i]; hwA.array[2 * h + 1] = hwL[2 * i + 1]; h++; } } }
+  leafMesh.count = n; leafMesh.visible = n > 0; hwMesh.count = h; hwMesh.visible = h > 0;
+  for (const a of [leafMesh.instanceMatrix, leafMesh.instanceColor, leafA, hwMesh.instanceMatrix, hwMesh.instanceColor, hwA]) a.needsUpdate = true;
+}
 const portalOpen = p => p.always || !p.door || p.door.cur > 0.04;
 for (const d of DOORS) if (portals[d.portal]) portals[d.portal].door = d;
 
@@ -221,25 +244,25 @@ if (KIT) try {
   const P = await KIT.proto('jaildoor');
   if (P) {
     JD.sx = P.size[0]; JD.sy = P.size[1];
-    for (const d of DOORS) if (d.kind === 'stair') for (const l of d.leaves) { l.jm = new THREE.Matrix4(); JD.list.push({ d, l, near: false }); if (l.hw) for (const i of l.hw) hwMesh.setMatrixAt(i, _p0); }
+    for (const d of DOORS) if (d.kind === 'stair') for (const l of d.leaves) { l.jm = new THREE.Matrix4(); JD.list.push({ d, l, near: false }); }
     for (const pt of P.parts) for (const g of [pt.geo, pt.far]) {
       const pl = new THREE.InstancedBufferAttribute(new Float32Array(JD.list.length * 2), 2); g.setAttribute('aPL', pl);
-      const im = new THREE.InstancedMesh(g, pt.mat, Math.max(1, JD.list.length)); im.frustumCulled = false; im.castShadow = true; im.count = 0; im.userData.pl = pl; im.userData.far = g === pt.far;
+      const im = new THREE.InstancedMesh(g, pt.mat, Math.max(1, JD.list.length)); im.frustumCulled = false; im.castShadow = g !== pt.far; im.count = 0; im.userData.pl = pl; im.userData.far = g === pt.far;
       scene.add(im); JD.meshes.push(im);
     }
     for (const q of JD.list) poseLeaf(q.d, q.l);
-    leafMesh.instanceMatrix.needsUpdate = true; hwMesh.instanceMatrix.needsUpdate = true;
   }
 } catch (e) { console.warn('stair door model', e); }
 const _jv = new THREE.Vector3();
 function jailTick(dt, cam) {
   if (!JD.meshes.length) return;
-  JD.acc += dt; if (!JD.dirty && JD.acc < 0.25) return; JD.acc = 0; JD.dirty = false;
+  let ch = JD.dirty; JD.dirty = false;
+  for (const q of JD.list) { const s = q.d.vis ? (_jv.setFromMatrixPosition(q.l.jm).distanceTo(cam) > 7 ? 2 : 1) : 0; if (s !== q.s) { q.s = s; ch = true; } }   // 0 hidden, 1 near, 2 far
+  if (!ch) return;
   for (const im of JD.meshes) {
     let n = 0; const pl = im.userData.pl;
     for (const q of JD.list) {
-      if (!q.d.cells.some(g => cellMesh[g] && cellMesh[g].visible)) continue;
-      _jv.setFromMatrixPosition(q.l.jm); if ((_jv.distanceTo(cam) > 7) !== im.userData.far) continue;
+      if (q.s !== (im.userData.far ? 2 : 1)) continue;
       im.setMatrixAt(n, q.l.jm); pl.setXY(n, leafL[2 * q.l.i], leafL[2 * q.l.i + 1]); n++;
     }
     im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true; pl.needsUpdate = true;
@@ -322,8 +345,19 @@ function cull(cam, g0) {
     }
   }
   for (let g = 0; g < N; g++) { const v = visMark[g] === frameNo; if (cellMesh[g]) cellMesh[g].visible = v; if (cellWater[g]) cellWater[g].visible = v; }
-  propVis();
+  pE00 = Math.abs(cam.projectionMatrix.elements[0]) * 1.2; pE11 = Math.abs(cam.projectionMatrix.elements[5]) * 1.2;
+  propVis(); doorPack();
   return visible;
+}
+// A bounding sphere is seen this frame when its cell is drawn and it overlaps the screen rect the portals narrowed that cell
+// to (props in a room seen through a doorway are drawn only if they show through the opening).
+let pE00 = 1, pE11 = 1;
+function sphVis(g, s) {
+  if (g < 0 || visMark[g] !== frameNo) return false;
+  const e = vp.elements, c = s.center, r = s.radius, w = e[3] * c.x + e[7] * c.y + e[11] * c.z + e[15];
+  if (w < r + 0.1) return w > -r;                                                   // reaches the camera plane
+  const sx = (e[0] * c.x + e[4] * c.y + e[8] * c.z + e[12]) / w, sy = (e[1] * c.x + e[5] * c.y + e[9] * c.z + e[13]) / w, kx = r * pE00 / w, ky = r * pE11 / w, o = g * 4;
+  return sx + kx > rects[o] && sx - kx < rects[o + 2] && sy + ky > rects[o + 1] && sy - ky < rects[o + 3];
 }
 
 // ---------------------------------------------------------------- player (Rapier character controller)
@@ -410,7 +444,7 @@ function doorsTick(dt) {
     d.cur = d.tgt > d.cur ? Math.min(d.tgt, d.cur + sp * dt) : Math.max(d.tgt, d.cur - sp * dt);
     for (const l of d.leaves) poseLeaf(d, l); moved = true;
   }
-  if (moved) { leafMesh.instanceMatrix.needsUpdate = true; hwMesh.instanceMatrix.needsUpdate = true; }
+  if (moved) DP.dirty = true;
 }
 function pushDoors(wish) {                            // walking into a closed door opens it
   if (wish.lengthSq() < 1e-4) return;
@@ -498,7 +532,7 @@ function frame() {
   if (kcc.computedGrounded()) P.vy = 0;
   P.pos.x += mv.x; P.pos.y += mv.y; P.pos.z += mv.z;
   body.setNextKinematicTranslation(P.pos);
-  doorsTick(dt); jailTick(dt, camera.getWorldPosition(KITC)); if (KIT) KIT.tick(dt, camera.getWorldPosition(KITC), renderer.xr.isPresenting ? renderer.xr.getCamera() : camera);
+  doorsTick(dt);
   blackoutTick(dt); ripples(wading); LOOK.uTime.value = now;
   hemi.intensity = 1.15 * (1 - 0.88 * LOOK.uBlack.value) * (LOOK.uBlack.value > 0.5 ? 1 : LOOK.uFlick.value);
   world.step();
@@ -510,6 +544,7 @@ function frame() {
   rig.updateMatrixWorld(true);
   const cam = xr ? renderer.xr.getCamera() : camera;
   if (!freeze) visN = cull(cam, P.cell >= 0 ? P.cell : STREAM.cur);
+  camera.getWorldPosition(KITC); jailTick(dt, KITC); if (KIT) KIT.tick(dt, KITC, cam, sphVis);
   torch.getWorldPosition(_tp); torch.target.getWorldPosition(_td); LOOK.uTorchPos.value.copy(_tp); LOOK.uTorchDir.value.copy(_td.sub(_tp).normalize()); LOOK.uTorchOn.value = torchOn ? 1 : 0;
   renderer.info.reset();
   renderer.render(scene, camera);

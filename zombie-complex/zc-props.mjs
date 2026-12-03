@@ -115,8 +115,8 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   const groups = [];                                     // { kind, list, meshes: [{ near, far, pose }] }
   const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _t = new THREE.Matrix4(), Z = new THREE.Matrix4().makeScale(0, 0, 0);
   // Each mesh draws only its visible instances, packed at the front (count = how many): hidden ones cost nothing.
-  const mkMesh = (geo, mat, list) => { const pl = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 2), 2); pl.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aPL', pl); geo.setAttribute('aLeaf', pl);
-    const im = new THREE.InstancedMesh(geo, mat, list.length); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = true; im.userData.pl = pl; scene.add(im); return im; };
+  const mkMesh = (geo, mat, list, far = false) => { const pl = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 2), 2); pl.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aPL', pl); geo.setAttribute('aLeaf', pl);
+    const im = new THREE.InstancedMesh(geo, mat, list.length); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = !far; im.userData.pl = pl; scene.add(im); return im; };
   for (const [k, list] of Object.entries(inst)) {
     const G = { kind: k, list, meshes: [] };
     if (k === 'locker') {
@@ -129,12 +129,12 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
         G.meshes.push({ near: mkMesh(dg.body, mat, list), pose }, { near: mkMesh(dg.slots, dmat, list), pose });
       });
     } else if (ph.protos[k]) {
-      for (const part of ph.protos[k].parts) { const mat = await phMat(part.mat), [gn, gf] = phGeos(part); G.meshes.push({ near: mkMesh(gn, mat, list), far: mkMesh(gf, mat, list), pose: null }); }
+      for (const part of ph.protos[k].parts) { const mat = await phMat(part.mat), [gn, gf] = phGeos(part); G.meshes.push({ near: mkMesh(gn, mat, list), far: mkMesh(gf, mat, list, true), pose: null }); }
     } else {
       const P = man.protos[KIND[k]]; if (!P) continue;
       for (const part of P.parts) {
         const mat = await matOf(part.mat), near = mkMesh(partGeo(part, part.o, part.n), mat, list);
-        const far = part.lod ? (part.lod.n ? mkMesh(partGeo(part, part.lod.o, part.lod.n), mat, list) : 'none') : null;
+        const far = part.lod ? (part.lod.n ? mkMesh(partGeo(part, part.lod.o, part.lod.n), mat, list, true) : 'none') : null;
         const hz = P.min[2], hy = P.max[1];
         const pose = part.lid ? (q, out) => out.multiplyMatrices(q.m, _t.makeTranslation(0, hy, hz)).multiply(_r.makeRotationX(-q.a * 1.85)).multiply(_m.makeTranslation(0, -hy, -hz)) : null;
         G.meshes.push({ near, far, pose });
@@ -161,12 +161,13 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
     const P = ph.protos[G.kind], K = man.protos[KIND[G.kind]], sz = P ? P.size : K ? [K.max[0] - K.min[0], K.max[1] - K.min[1], K.max[2] - K.min[2]] : [LK.w, LK.h, LK.d];
     const r = 0.5 * Math.hypot(sz[0], sz[1], sz[2]), cy = (K ? (K.max[1] + K.min[1]) / 2 : sz[1] / 2), cz = P && P.wall ? sz[2] / 2 : 0;
     G.cull = r < 0.3 ? 14 : 1e9;                          // small things are not drawn past 14 m
-    for (const q of G.list) { q.sph = new THREE.Sphere(new THREE.Vector3(0, cy, cz).applyMatrix4(q.m), r + 0.2); q.vis = false; }
+    for (const q of G.list) { q.sph = new THREE.Sphere(new THREE.Vector3(0, cy, cz).applyMatrix4(q.m), r + 0.05); q.r = r; q.vis = false; }
   }
   const FR = new THREE.Frustum(), _pm = new THREE.Matrix4();
-  // open / close animation; every 0.2 s which cells are drawn and the detail level; every frame the view frustum
-  // (instances outside it are not packed, so turning round redraws only the groups whose visible set changed)
-  function tick(dt, cam, camera) {
+  // open / close animation; every 0.2 s which cells are drawn, the detail level and screen size (under ~0.4 % of the
+  // distance across, about 4 px in the headset: not drawn); every frame what is seen: vis(cell, sphere) = the portal
+  // rect test (index.html), else the view frustum. Instances not seen are not packed, so they cost nothing.
+  function tick(dt, cam, camera, vis) {
     acc += dt; const full = acc > 0.2; if (full) acc = 0;
     if (camera) FR.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const G of groups) {
@@ -174,8 +175,8 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
       for (let i = 0; i < G.list.length; i++) {
         const q = G.list[i];
         if (q.a !== q.tgt) { const s = Math.sign(q.tgt - q.a) * dt * 1.6; q.a = Math.abs(q.tgt - q.a) <= Math.abs(s) ? q.tgt : q.a + s; ch = true; }
-        if (full) { const d = q.pos.distanceTo(cam), on = !!(cellMesh[q.g] && cellMesh[q.g].visible) && d < G.cull, far = d > LOD_D && q.a === 0 && q.tgt === 0; if (on !== q.on || far !== q.far) { q.on = on; q.far = far; ch = true; } }
-        if (q.on) { const v = !camera || FR.intersectsSphere(q.sph); if (v !== q.vis) { q.vis = v; ch = true; } }
+        if (full) { const d = q.pos.distanceTo(cam), on = !!(cellMesh[q.g] && cellMesh[q.g].visible) && d < G.cull && q.r > d * 0.004, far = d > LOD_D && q.a === 0 && q.tgt === 0; if (on !== q.on || far !== q.far) { q.on = on; q.far = far; ch = true; } }
+        if (q.on) { const v = vis ? vis(q.g, q.sph) : !camera || FR.intersectsSphere(q.sph); if (v !== q.vis) { q.vis = v; ch = true; } }
       }
       if (ch) pack(G);
     }

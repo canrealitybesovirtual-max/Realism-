@@ -32,6 +32,21 @@ export const LIST = [
   // Sketchfab, CC-BY-4.0 (models/CREDITS.txt): the user's uploads, GLB converted to a glTF folder of the same layout
   ['toilet', 'prison_toilet', 0, true], ['sink', 'metal_sink', 0, true], ['fluo', 'fluo_lamp', 0],
   ['jaildoor', 'jail_door', 180], ['bunkerdoor', 'bunker_door', 0, false, 0.009],
+  // second batch: bunker clutter (budget kept low: they are many and mostly small)
+  ['propane', 'propane_tank', 0], ['lpg', 'small_lpg_tank', 0], ['handtruck', 'hand_truck', 0, false, 1, 0, 1800], ['pjerry', 'plastic_jerrycan', 0],
+  ['pbin', 'plastic_container', 0], ['cement', 'cement_bag', 0], ['trashbag', 'trashbag', 0], ['compressor', 'old_military_compressor', 90, false, 1, 0, 3000],
+  ['genset', 'portable_generator', 0], ['drillpress', 'old_drill_press', 0], ['oiltin', 'oil_tin', 0, false, 1, 0, 300], ['cleantin', 'cleaner_tin_01', 0, false, 1, 0, 300],
+  ['crowbar', 'crowbar_01', 0, false, 1, 0, 300], ['sledge', 'sledgehammer_01', 0, false, 1, 0, 400], ['cutters', 'bolt_cutters_01', 0, false, 1, 0, 600],
+  ['ladder', 'wooden_ladder', 0, false, 1, 0, 1800], ['broom', 'plastic_broom', 0, false, 1, 0, 800], ['dustpan', 'dustpan', 0, false, 1, 0, 300],
+  ['plunger', 'plunger', 0, false, 1, 0, 300], ['bleach', 'bleach_bottle', 0, false, 1, 0, 300], ['cleaner5', 'multi_cleaner_5_litre', 0, false, 1, 0, 300],
+  ['crt', 'television_02', 0], ['clipboard', 'clipboard', 0, false, 1, 0, 300], ['binder', 'binder_notebook', 0, false, 1, 0, 400],
+  ['stapler', 'vintage_stapler', 0, false, 1, 0, 300], ['notepads', 'office_notepads', 0, false, 1, 0, 200], ['instrument', 'vintage_spacecraft_instrument', 0],
+  ['microscope', 'industrial_microscope', 0, false, 1, 0, 1200], ['chemset', 'chemistry_set', 0, false, 1, 0, 1500], ['crutches', 'vintage_crutches_01', 0, false, 1, 0, 1200],
+  ['rifle', 'bolt_action_rifle_7_62', 0, false, 1, 90, 1500], ['stickgren', 'stick_grenade', 0, false, 1, 0, 300], ['cigs', 'cigarette_pack', 0, false, 1, 0, 150],
+  ['thermos', 'plastic_thermos', 0, false, 1, 0, 400], ['mousetrap', 'mousetrap', 0, false, 1, 0, 200], ['cctv', 'security_camera_01', 0, true, 1, 0, 1200],
+  // characters (static, for a look in the headset before rigging): Sketchfab, CC-BY-4.0; human_female: Sketchfab Standard licence
+  ['zf1', 'zombie_female1', 0, false, 0.01, 0, 9000], ['zwoman', 'zombie_woman', 0, false, 0.01, 0, 9000],
+  ['zgirl', 'zombie_girl', 0, false, 0.01, 0, 9000], ['human', 'human_female', 0, false, 1, 0, 14000],
 ];
 
 const mul = (a, b) => { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
@@ -78,7 +93,7 @@ mkdirSync(TEX, { recursive: true });
 const blob = []; let off = 0;
 const put = arr => { const b = Buffer.from(arr.buffer, arr.byteOffset, arr.byteLength); const o = off; blob.push(b); off += b.length; const pad = (4 - (b.length % 4)) % 4; if (pad) { blob.push(Buffer.alloc(pad)); off += pad; } return o; };
 const man = { protos: {} }, dims = {}, report = [];
-for (const [key, id, yawD, wall, scl = 1, rxD = 0] of LIST) {
+for (const [key, id, yawD, wall, scl = 1, rxD = 0, budgetMax = 0] of LIST) {
   const { g, dir, prims } = load(id), yaw = yawD * Math.PI / 180, cy = Math.cos(yaw), sy = Math.sin(yaw), rc = Math.cos(rxD * Math.PI / 180), rs = Math.sin(rxD * Math.PI / 180);
   if (rxD) for (const p of prims) for (const A of [p.P, p.N]) for (let i = 0; i < A.length; i += 3) { const y = A[i + 1], z = A[i + 2]; A[i + 1] = rc * y - rs * z; A[i + 2] = rs * y + rc * z; }
   let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
@@ -89,7 +104,7 @@ for (const [key, id, yawD, wall, scl = 1, rxD = 0] of LIST) {
   const sh = [-(lo[0] + hi[0]) / 2, -lo[1], wall ? -lo[2] : -(lo[2] + hi[2]) / 2];
   for (const p of prims) for (let i = 0; i < p.P.length; i += 3) for (let k = 0; k < 3; k++) p.P[i + k] += sh[k];
   const size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]], big = Math.max(...size);
-  const res = big < 0.4 ? 256 : big < 1.3 ? 512 : 1024, budget = big < 0.4 ? 700 : big < 1.0 ? 1500 : big < 1.6 ? 3000 : 4500;
+  const res = big < 0.4 ? 256 : big < 1.3 ? 512 : 1024, budget = budgetMax || (big < 0.4 ? 700 : big < 1.0 ? 1500 : big < 1.6 ? 3000 : 4500);
   // merge per material
   const byMat = new Map();
   for (const p of prims) { const L = byMat.get(p.mat) || []; L.push(p); byMat.set(p.mat, L); }
@@ -98,7 +113,10 @@ for (const [key, id, yawD, wall, scl = 1, rxD = 0] of LIST) {
     const nv = L.reduce((s, p) => s + p.P.length / 3, 0), ni = L.reduce((s, p) => s + p.I.length, 0);
     const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), U = new Float32Array(nv * 2), I = new Uint32Array(ni);
     let v = 0, k = 0; for (const p of L) { P.set(p.P, v * 3); N.set(p.N, v * 3); U.set(p.U, v * 2); for (const x of p.I) I[k++] = x + v; v += p.P.length / 3; }
-    const share = ni / 3 / totalTris, nearI = simplify(P, N, U, I, budget * share, 0.012), farT = Math.max(40, budget * share * 0.2);
+    const share = ni / 3 / totalTris, nearT = budget * share, farT = Math.max(40, budget * share * 0.2);
+    let nearI = simplify(P, N, U, I, nearT, 0.012);
+    if (nearI.length / 3 > nearT * 1.6) nearI = simplify(P, N, U, I, nearT, 0.035);                       // dense scans: allow a little more error
+    if (nearI.length / 3 > nearT * 1.6) nearI = simplify(P, N, U, I, nearT, 0.035, ['Permissive']);       // uv seams stopped it
     let farI = simplify(P, N, U, nearI, farT, 0.05);
     if (farI.length / 3 > farT * 1.5) farI = simplify(P, N, U, nearI, farT, 0.05, ['Permissive']);   // uv seams stopped it: far away, collapses may cross them
     // compact to the vertices the near level uses (the far level uses a subset)
@@ -107,13 +125,18 @@ for (const [key, id, yawD, wall, scl = 1, rxD = 0] of LIST) {
     for (let i = 0; i < nv; i++) { const j = used[i]; if (j < 0) continue; cP.set(P.subarray(i * 3, i * 3 + 3), j * 3); cN.set(N.subarray(i * 3, i * 3 + 3), j * 3); cU.set(U.subarray(i * 2, i * 2 + 2), j * 2); }
     const rI = a => { const o = c < 65536 ? new Uint16Array(a.length) : new Uint32Array(a.length); for (let i = 0; i < a.length; i++) o[i] = used[a[i]]; return o; };
     const nI = rI(nearI), fI = rI(farI);
-    const m = g.materials[mi] || {}, pb = m.pbrMetallicRoughness || {}, glass = m.alphaMode === 'BLEND' && (/glass/i.test(m.name || '') || !pb.baseColorTexture);
+    const m = g.materials[mi] || {}, sg = m.extensions?.KHR_materials_pbrSpecularGlossiness,
+      pb = sg && !m.pbrMetallicRoughness?.baseColorTexture ? { baseColorTexture: sg.diffuseTexture, baseColorFactor: sg.diffuseFactor, roughnessFactor: 0.8, metallicFactor: 0 } : m.pbrMetallicRoughness || {}, glass = /cornea/i.test(m.name || '') || m.alphaMode === 'BLEND' && (/glass/i.test(m.name || '') || !pb.baseColorTexture);
     const cut = (m.alphaMode === 'BLEND' || m.alphaMode === 'MASK') && !glass;
+    // small parts (eyes, teeth, nails) get smaller textures than the model's
+
+    const pBig = Math.max(...[0, 1, 2].map(k => { let a = 1e9, b = -1e9; for (let i = k; i < c * 3; i += 3) { a = Math.min(a, cP[i]); b = Math.max(b, cP[i]); } return b - a; }));
+    const pres = Math.min(res, pBig < 0.06 ? 128 : pBig < 0.2 ? 256 : pBig < 0.5 ? 512 : 1024);
     const tex = (ti, suf, alpha) => { const uri = texPath(g, ti); if (!uri) return null; const name = `${key}_${mi}_${suf}.${alpha ? 'png' : 'jpg'}`;
-      execFileSync('python3', ['-I', '-c', `import sys;from PIL import Image;im=Image.open(sys.argv[1]);im=im.convert('RGBA' if sys.argv[4]=='1' else 'RGB').resize((int(sys.argv[3]),int(sys.argv[3])),Image.LANCZOS);im.save(sys.argv[2],**({} if sys.argv[4]=='1' else {'quality':88}))`, join(dir, uri), join(TEX, name), String(res), alpha ? '1' : '0']);
+      execFileSync('python3', ['-I', '-c', `import sys;from PIL import Image;im=Image.open(sys.argv[1]);im=im.convert('RGBA' if sys.argv[4]=='1' else 'RGB').resize((int(sys.argv[3]),int(sys.argv[3])),Image.LANCZOS);im.save(sys.argv[2],**({} if sys.argv[4]=='1' else {'quality':88}))`, join(dir, uri), join(TEX, name), String(pres), alpha ? '1' : '0']);
       return 'ph/' + name; };
     const mat = { name: m.name, glass, cut,
-      color: (pb.baseColorFactor || [1, 1, 1, 1]).slice(0, 3), opacity: (pb.baseColorFactor || [1, 1, 1, 1])[3], rough: pb.roughnessFactor ?? 1, metal: pb.metallicFactor ?? 1,
+      color: (c3 => c3.every(v => v === 0) ? [0.11, 0.09, 0.075] : c3)((pb.baseColorFactor || [1, 1, 1, 1]).slice(0, 3)),   // black factor (vertex-coloured hair here): dark brown opacity: (pb.baseColorFactor || [1, 1, 1, 1])[3], rough: pb.roughnessFactor ?? 1, metal: pb.metallicFactor ?? 1,
       map: glass ? null : tex(pb.baseColorTexture?.index, 'd', cut), normalMap: glass ? null : tex(m.normalTexture?.index, 'n'),
       arm: glass ? null : tex(pb.metallicRoughnessTexture?.index, 'a'), emissive: glass ? null : tex(m.emissiveTexture?.index, 'e') };
     parts.push({ nv: c, pos: put(cP), nrm: put(cN), uv: put(cU), i16: c < 65536, near: { o: put(nI), n: nI.length }, far: { o: put(fI), n: fI.length }, mat });
