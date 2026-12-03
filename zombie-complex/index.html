@@ -26,8 +26,8 @@
 <div id="start"><div class="card">
   <h1>Zombie Complex · Phase 1 greybox</h1>
   <p>Layout from <code>levels.mjs</code>: all five levels, real doors, fire doors, stairs and streaming. You start in the 100 Level saferoom.</p>
-  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · <kbd>C</kbd> crouch · <kbd>E</kbd> open / close door · walk into a door to push it · <kbd>F</kbd> flashlight · <kbd>H</kbd> stats · <kbd>P</kbd> freeze culling · <kbd>1</kbd>–<kbd>5</kbd> jump to a level's stair 1</p>
-  <p>Headset: left stick walk, right stick turn, trigger opens doors, flashlight on the right hand.</p>
+  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · <kbd>C</kbd> crouch · <kbd>E</kbd> open / close door · walk into a door to push it · <kbd>F</kbd> flashlight · <kbd>H</kbd> stats · <kbd>P</kbd> freeze culling · <kbd>1</kbd>–<kbd>5</kbd> jump to a level's stair 1 · <kbd>L</kbd> room numbers</p>
+  <p>Headset: left stick walk, right stick turn, trigger opens doors, flashlight on the right hand, left <kbd>Y</kbd> room numbers.</p>
   <div class="row"><button id="go">Walk (computer)</button><button id="vr" class="alt">Enter VR</button></div>
 </div></div>
 <script type="importmap">
@@ -269,6 +269,35 @@ function jailTick(dt, cam) {
   }
 }
 for (const lv of levels) lv.cells.forEach((c, i) => { cellAcc[lv.base + i] = c; cellName[lv.base + i] = c.n; });
+// ---------------------------------------------------------------- room numbers (for bug reports): every cell (room, corridor
+// segment, stair hall) has a fixed number = its global cell index + 1 (ROOMS.md lists them). A tag floats at 2.05 m in
+// the middle of each cell, drawn while the cell is drawn; L (desktop) or the left controller's Y button shows / hides them.
+const ROOMNO = { on: !QS.has('nolabels'), tags: [] };
+{ const CW = 128, CH = 64, COLS = 16, cv = document.createElement('canvas'); cv.width = CW * COLS; cv.height = CH * Math.ceil(N / COLS);
+  const g2 = cv.getContext('2d'); g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.font = 'bold 44px sans-serif';
+  for (let g = 0; g < N; g++) { const x = (g % COLS) * CW, y = Math.floor(g / COLS) * CH;
+    g2.fillStyle = '#c8102e'; g2.beginPath(); g2.roundRect(x + 4, y + 4, CW - 8, CH - 8, 12); g2.fill(); g2.strokeStyle = '#fff'; g2.lineWidth = 3; g2.stroke();
+    g2.fillStyle = '#fff'; g2.fillText('#' + (g + 1), x + CW / 2, y + CH / 2 + 2); }
+  const atlas = new THREE.CanvasTexture(cv); atlas.colorSpace = THREE.SRGBColorSpace; atlas.anisotropy = 4;
+  for (const lv of levels) lv.cells.forEach((c, i) => { const g = lv.base + i, bb = c.bb; if (!bb) return;
+    const t = atlas.clone(); t.repeat.set(1 / COLS, CH / cv.height); t.offset.set((g % COLS) / COLS, 1 - (Math.floor(g / COLS) + 1) * CH / cv.height);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, toneMapped: false, fog: false })); sp.scale.set(0.5, 0.25, 1);
+    sp.position.set((bb[0] + bb[2]) / 2, lv.y0 + 2.05, (bb[1] + bb[3]) / 2); sp.visible = false; sp.matrixAutoUpdate = false; sp.updateMatrix(); scene.add(sp); ROOMNO.tags[g] = sp; }); }
+// headset: the room you are in, shown just above the left controller (the HUD is desktop only)
+const wristCv = document.createElement('canvas'); wristCv.width = 512; wristCv.height = 96;
+const wristTex = new THREE.CanvasTexture(wristCv); wristTex.colorSpace = THREE.SRGBColorSpace;
+const wrist = new THREE.Sprite(new THREE.SpriteMaterial({ map: wristTex, toneMapped: false, fog: false, depthTest: false })); wrist.scale.set(0.16, 0.03, 1); wrist.position.set(0, 0.07, 0.02); wrist.renderOrder = 10; wrist.visible = false;
+let wristCell = -2;
+function wristTick(xr) {
+  const c = XR.ctrl.find(c => c.userData.hand === 'left');
+  wrist.visible = xr && ROOMNO.on && !!c; if (!wrist.visible) return;
+  if (wrist.parent !== c) c.add(wrist);
+  if (P.cell === wristCell) return; wristCell = P.cell;
+  const g2 = wristCv.getContext('2d'); g2.clearRect(0, 0, 512, 96); g2.fillStyle = 'rgba(20,20,20,0.85)'; g2.beginPath(); g2.roundRect(2, 2, 508, 92, 14); g2.fill();
+  g2.fillStyle = '#ff3b4f'; g2.font = 'bold 50px sans-serif'; g2.textBaseline = 'middle'; g2.fillText(P.cell >= 0 ? '#' + (P.cell + 1) : '#—', 16, 50);
+  g2.fillStyle = '#fff'; g2.font = '30px sans-serif'; g2.fillText((cellName[P.cell] ?? '').slice(0, 24), 175, 50); wristTex.needsUpdate = true;
+}
+function roomTags() { for (let g = 0; g < N; g++) { const sp = ROOMNO.tags[g]; if (sp) sp.visible = ROOMNO.on && !!(cellMesh[g] && cellMesh[g].visible); } }
 function geoOf(A, uv, vl, uvr) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(A.p, 3));
@@ -392,6 +421,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyP') { freeze = !freeze; say(freeze ? 'Culling frozen' : 'Culling live'); }
   if (e.code === 'KeyC') P.crouchT = !P.crouchT;
   if (e.code === 'KeyB') blackout(!BLK.target);
+  if (e.code === 'KeyL') { ROOMNO.on = !ROOMNO.on; say(ROOMNO.on ? 'Room numbers on' : 'Room numbers off'); }
   const n = '12345'.indexOf(e.key);
   if (n >= 0) { const d = doorsOf(CORE.stairs[0])[0], t = d.rot * Math.PI / 180, y = LEVEL_Y[FLOORS[n].key]; teleport(d.x + Math.sin(t) * 0.9, y, d.y - Math.cos(t) * 0.9, Math.atan2(Math.sin(t), -Math.cos(t))); say(FLOORS[n].title); }
 });
@@ -508,7 +538,7 @@ function frame() {
     for (const c of XR.ctrl) {
       const gp = c.userData.gp; if (!gp || gp.axes.length < 4) continue;
       const ax = gp.axes[2], ay = gp.axes[3];
-      if (c.userData.hand === 'left') { const yaw = _he.setFromQuaternion(camera.getWorldQuaternion(_hq), 'YXZ').y; const s = Math.sin(yaw), co = Math.cos(yaw); wish.set(ax * co + ay * s, 0, -ax * s + ay * co); if (gp.buttons[0]?.pressed) speed = 2.6; }
+      if (c.userData.hand === 'left') { const yb = !!gp.buttons[5]?.pressed; if (yb && !XR.yWas) { ROOMNO.on = !ROOMNO.on; } XR.yWas = yb; const yaw = _he.setFromQuaternion(camera.getWorldQuaternion(_hq), 'YXZ').y; const s = Math.sin(yaw), co = Math.cos(yaw); wish.set(ax * co + ay * s, 0, -ax * s + ay * co); if (gp.buttons[0]?.pressed) speed = 2.6; }
       else { if (Math.abs(ax) > 0.7 && XR.turnArmed) { XR.turnArmed = false; camera.getWorldPosition(headW); rig.position.sub(headW).applyAxisAngle(_ay, -Math.sign(ax) * Math.PI / 6).add(headW); rig.rotation.y -= Math.sign(ax) * Math.PI / 6; } if (Math.abs(ax) < 0.3) XR.turnArmed = true; }
     }
   } else if (locked || QS.has('auto')) {
@@ -545,7 +575,7 @@ function frame() {
   rig.updateMatrixWorld(true);
   const cam = xr ? renderer.xr.getCamera() : camera;
   if (!freeze) visN = cull(cam, P.cell >= 0 ? P.cell : STREAM.cur);
-  camera.getWorldPosition(KITC); jailTick(dt, KITC); if (KIT) KIT.tick(dt, KITC, cam, sphVis);
+  roomTags(); wristTick(xr); camera.getWorldPosition(KITC); jailTick(dt, KITC); if (KIT) KIT.tick(dt, KITC, cam, sphVis);
   torch.getWorldPosition(_tp); torch.target.getWorldPosition(_td); LOOK.uTorchPos.value.copy(_tp); LOOK.uTorchDir.value.copy(_td.sub(_tp).normalize()); LOOK.uTorchOn.value = torchOn ? 1 : 0;
   renderer.info.reset();
   renderer.render(scene, camera);
@@ -554,11 +584,11 @@ function frame() {
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.style.opacity = 0;
   if (showHud && !xr) {
     let built = 0; for (let g = 0; g < N; g++) if (cellMesh[g]) built++;
-    hud.textContent = `${FLOORS[P.L].title}\n${cellName[P.cell] ?? '—'}${wading ? '  (wading)' : ''}\n` +
+    hud.textContent = `${FLOORS[P.L].title}\n${P.cell >= 0 ? 'Room #' + (P.cell + 1) + ' · ' : ''}${cellName[P.cell] ?? '—'}${wading ? '  (wading)' : ''}\n` +
       `cells loaded ${built} / ${N} · now ${STREAM.now.size} · prefetch ${STREAM.pre.size} · drawn ${visN}${freeze ? ' (frozen)' : ''}\n` +
       `draws ${renderer.info.render.calls} · tris ${(renderer.info.render.triangles / 1000).toFixed(1)}k · ${fps.toFixed(0)} fps\n` +
       `pos ${P.pos.x.toFixed(1)}, ${P.pos.y.toFixed(2)}, ${P.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms\n` +
-      `baked ${BAKE.ok.join(', ') || 'none'}${BAKE.why.length ? ' · ' + BAKE.why.join('; ') : ''} · B blackout${LOOK.uBlack.value > 0.5 ? ' (on)' : ''}`;
+      `baked ${BAKE.ok.join(', ') || 'none'}${BAKE.why.length ? ' · ' + BAKE.why.join('; ') : ''} · B blackout${LOOK.uBlack.value > 0.5 ? ' (on)' : ''} · L room numbers`;
   }
 }
 // one bad frame must not leave the headset black: log the first error, keep drawing
