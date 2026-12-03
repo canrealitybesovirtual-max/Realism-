@@ -12,7 +12,7 @@ Generated table from tools/room_audit.mjs; per-room reports below it.
 | 204 | 107A | Bedding and linen store | 6.8 x 3.3 | 1 | 2 | fluo, rack 3, bcrate 11, pcrate 4, cardboard 9, cabinet, mshelf, vent | 100 % | - | TESTING |
 | 205 | 117A | Medical supply store | 4.1 x 6.9 | 1 | 2 | fluo, mshelf 2, fpills 243, medtape 40, bleach 75, gallon 5, rack 2, cardboard 6, medbox 3, cabinet 2, crutches 2, vent | 100 % | - | TESTING |
 | 206 | 127A | Ration store (canned) | 3.4 x 6.9 | 1 | 2 | fluo, rack 3, gallon 6, fporridge 69, fcoffee 49, fcan3 65, fcan2 77, cardboard 3, fcan4 57, mshelf, fmatch 60, fcan5 38, bcrate, pcrate3, pcrate 5, vent | 100 % | - | TESTING |
-| 207 | 127B | Water treatment chemical store | 3.1 x 6.9 | 1 | 2 | fluo, drumP 2, rack 4, bleach 69, gallon 11, pjerry 11, cleaner5 7, tub 2, pcrate 2, vent | 100 % | - | AUDITED |
+| 207 | 127B | Water treatment chemical store | 3.1 x 6.9 | 1 | 2 | fluo, drumP 2, rack 2, bleach 14, gallon 2, pjerry 4, cleaner5 4, tub 2, pcrate 2, gasmask, vent | 100 % | - | TESTING |
 | 208 | 137A | Electrical spares store | 3.3 x 6.9 | 1 | 2 | fluo, rack 3, toolbox 5, meter 4, cardboard 7, pipelamp 2, tape, circuit 2, scart 2, pcrate, bleach 5, chest, lube 24, wrench, pjerry, drainc, gallon 2, panel, jbox, vent | 100 % | - | AUDITED |
 | 209 | 137B | Plumbing and mechanical spares | 3.2 x 6.9 | 1 | 2 | fluo, rack 4, oilcan 3, cwrench 10, wrench 7, rustcan 60, cardboard 9, drainc 5, awrench, chest 2, mjerry 2, vent | 100 % | - | AUDITED |
 | 210 | 147A | Stationery and forms store | 3.3 x 6.9 | 1 | 2 | fluo, rack, cardboard 10, stapler 4, filing 2, bookshelf, binder 5, medbox 2, vent | 100 % | - | AUDITED |
@@ -185,3 +185,9 @@ facility found (the plans place laundry, kitchen, dormitories on 200, medical on
   cartons on the floor. 437 props, 129k triangles (heaviest store so far; watch on the headset).
 - Checked by screenshots: shelves read as a stocked store, aisle clear.
 - Open: Quest VR check. Next room: #207.
+
+### #207 - 127B Water treatment chemical store (TESTING)
+- Purpose: chlorine and treatment chemicals for the water plant. Blue chemical drums, 4 racks with jerrycans, gallons,
+  bleach and cleaner in facings, tubs, plastic crates; a gas mask on the wall (PPE).
+- Checked by screenshots from both ends and both walls: nothing floating or clipping, 1.7 m aisle.
+- Open: Quest VR check. Next room: #208.
