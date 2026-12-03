@@ -1,4 +1,4 @@
-// Animated characters (test: the first and last of the 100 Level lineup). The character models have no skeleton: each is
+// Animated characters (the 100 Level lineup: zf1, zwoman, zgirl). The character models have no skeleton: each is
 // skinned at load to the Mixamo X Bot skeleton of the "Not So Scary Zombie Pack" (models/npc/zanim.*, tools/bake_zanim.mjs):
 //  1. fit: skeleton scaled to the model's height; arms fitted to the model's arms (T-pose: length and height of the arm line;
 //     arms down: the arm chain turned onto the model's arm, so that pose is the bind pose);
