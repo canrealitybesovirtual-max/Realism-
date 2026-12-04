@@ -5,7 +5,7 @@
 // Usage: node zombie-complex/tools/bake_light.mjs [--rays 24] [--workers 4] [--only l100]
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 const DS = 8;                                           // direct buffer per sample: normal, blackout, normal-set direction (3), blackout-set direction (3)
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -21,8 +21,11 @@ function setup(key) {
   // triangles (all cells, lamp layers excluded from occlusion), with per-triangle refs back to cell / vertex
   const T = [];
   lv.cells.forEach((c, ci) => { const A = c.A; for (let v = 0; v < A.p.length / 3; v += 3) { const m = A.m[v]; if (m === LAY.lamp || m === LAY.emerg) continue; T.push(ci, v); } });
+  const PT = propOccluders(lv);                           // props cast baked shadows too (boxes, or the far mesh for open frames)
+  for (let k = 0; k < PT.ref.length; k++) T.push(-1 - PT.ref[k], -1);
   const nT = T.length / 2, tri = new Float32Array(nT * 9), tref = new Int32Array(T);
-  for (let t = 0; t < nT; t++) { const A = lv.cells[T[2 * t]].A, v = T[2 * t + 1]; for (let k = 0; k < 9; k++) tri[t * 9 + k] = A.p[v * 3 + k]; }
+  for (let t = 0; t < nT; t++) { if (T[2 * t] < 0) continue; const A = lv.cells[T[2 * t]].A, v = T[2 * t + 1]; for (let k = 0; k < 9; k++) tri[t * 9 + k] = A.p[v * 3 + k]; }
+  tri.set(PT.tri, (nT - PT.ref.length) * 9);
   const bvh = buildBVH(tri, nT);
   // samples: lightmap texels, then vertex-lit vertices (deduped), then door leaf points (2 per door)
   const S = [];                                         // px py pz nx ny nz
@@ -52,7 +55,60 @@ function setup(key) {
   // hit -> which sample holds the direct light at that point (texel of its quad, or the nearest vertex-lit vertex)
   const quadBase = []; { let b = 0; lv.cells.forEach((c, ci) => { quadBase[ci] = []; c.A.q.forEach((q, qi) => { quadBase[ci][qi] = b; const r = c.A.qr[qi]; b += r[2] * r[3]; }); }); }
   const vlIndex = lv.cells.map(() => null); { let k = 0; for (let j = 0; j < vl.length; j += 2) { const ci = vl[j]; (vlIndex[ci] ||= new Map()).set(vl[j + 1], vmap[k++]); } }
-  return { lv, pack, tri, tref, nT, bvh, smp, nTex, nVert, doorS, propS, vmap, quadBase, vlIndex };
+  return { lv, pack, tri, tref, nT, bvh, smp, nTex, nVert, doorS, propS, vmap, quadBase, vlIndex, nProp: PT.n, nPropT: PT.ref.length };
+}
+
+// ---------------------------------------------------------------- props as occluders
+// Every placed prop of 0.3 m or more (not lamps, characters, the extinguisher or the vault hatch): open frames (racks,
+// shelving, desks, beds, carts, chairs) by their far LOD mesh so light passes between shelves and legs, everything else
+// by its bounding box shrunk 6 % (boxes, drums, machines, crates). Same pose as zc-props (turn about y, then the spot).
+const PROP_ALB = 0.32;                                   // light a prop throws back onto what is near it (mean albedo)
+const OPEN = new Set(['rack', 'mshelf', 'bookshelf', 'desk', 'chair', 'bed', 'bunk', 'toolcart', 'scart', 'handtruck', 'ladder', 'wheelchair', 'welder', 'drillpress', 'stool', 'stool3', 'crutches', 'morgue']);
+const SKIP = new Set(['ext', 'bunkerdoor', 'fluo', 'pipelamp', 'searchlight', 'torch']);
+const KITK = { crateA: 'crateA', crateC: 'crateC', crateD: 'crateD', ahu: 'plant', vent: 'vent' }, LKB = { w: 0.9, d: 0.45, h: 1.86 };
+let PHM = null;
+function phLoad() {
+  if (PHM) return PHM;
+  const M = join(HERE, '..', 'models');
+  PHM = { ph: JSON.parse(readFileSync(join(M, 'ph.json'), 'utf8')).protos, phb: readFileSync(join(M, 'ph.bin')), kit: JSON.parse(readFileSync(join(M, 'kit.json'), 'utf8')).protos, box: {} };
+  return PHM;
+}
+function propOccluders(lv) {
+  const { ph, phb, kit, box } = phLoad(), tri = [], ref = []; let n = 0;
+  const f32 = (o, c) => new Float32Array(phb.buffer, phb.byteOffset + o, c);
+  const bounds = k => {                                    // model-space box of a prop kind (all non-glass parts)
+    if (box[k]) return box[k];
+    let mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+    const P = ph[k];
+    if (P) for (const part of P.parts) { if (part.mat.glass) continue; const v = f32(part.pos, part.nv * 3); for (let i = 0; i < v.length; i += 3) for (let a = 0; a < 3; a++) { if (v[i + a] < mn[a]) mn[a] = v[i + a]; if (v[i + a] > mx[a]) mx[a] = v[i + a]; } }
+    else if (k === 'locker') { mn = [-LKB.w / 2, 0, -LKB.d / 2]; mx = [LKB.w / 2, LKB.h, LKB.d / 2]; }
+    else if (KITK[k] && kit[KITK[k]]) { mn = kit[KITK[k]].min.slice(); mx = kit[KITK[k]].max.slice(); }
+    else return (box[k] = null);
+    const c = [0, 1, 2].map(a => (mn[a] + mx[a]) / 2), h = [0, 1, 2].map(a => (mx[a] - mn[a]) / 2 * 0.94);
+    return (box[k] = { mn: c.map((x, a) => x - h[a]), mx: c.map((x, a) => x + h[a]) });
+  };
+  lv.props.forEach((pr, i) => {
+    if (pr.npc || SKIP.has(pr.k)) return;
+    const P = ph[pr.k]; if (P && P.parts.some(x => x.mat.emissive)) return;
+    const b = bounds(pr.k); if (!b || Math.max(b.mx[0] - b.mn[0], b.mx[1] - b.mn[1], b.mx[2] - b.mn[2]) < 0.3) return;
+    const a = Math.atan2(pr.n[0], pr.n[1]) + (pr.rot || 0), c = Math.cos(a), s = Math.sin(a);
+    const xf = (x, y, z) => [c * x + s * z + pr.p[0], y + pr.p[1], -s * x + c * z + pr.p[2]];   // = makeRotationY(a), then the spot
+    const add = (p0, p1, p2) => { tri.push(...p0, ...p1, ...p2); ref.push(i); };
+    if (P && OPEN.has(pr.k)) {
+      for (const part of P.parts) {
+        if (part.mat.glass) continue;
+        const v = f32(part.pos, part.nv * 3), ix = part.i16 ? new Uint16Array(phb.buffer, phb.byteOffset + part.far.o, part.far.n) : new Uint32Array(phb.buffer, phb.byteOffset + part.far.o, part.far.n);
+        const W = j => xf(v[3 * j], v[3 * j + 1], v[3 * j + 2]);
+        for (let t = 0; t < ix.length; t += 3) add(W(ix[t]), W(ix[t + 1]), W(ix[t + 2]));
+      }
+    } else {
+      const C = [];
+      for (let z = 0; z < 2; z++) for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) C.push(xf(x ? b.mx[0] : b.mn[0], y ? b.mx[1] : b.mn[1], z ? b.mx[2] : b.mn[2]));
+      for (const [q0, q1, q2, q3] of [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]) { add(C[q0], C[q1], C[q2]); add(C[q0], C[q2], C[q3]); }
+    }
+    n++;
+  });
+  return { tri: new Float32Array(tri), ref, n };
 }
 
 // ---------------------------------------------------------------- BVH (median split, leaves <= 4 triangles)
@@ -137,6 +193,7 @@ function hemi(K) { const D = []; const g = Math.PI * (3 - Math.sqrt(5)); for (le
 
 // direct light stored at the sample that covers a triangle hit (texel of its quad, or a vertex-lit vertex)
 function directAtHit(ctx, Dbuf, tHit, u, v, out) {
+  if (ctx.tref[tHit * 2] < 0) { const k = ctx.propS + (-1 - ctx.tref[tHit * 2]); out[0] = Dbuf[DS * k] * PROP_ALB; out[1] = Dbuf[DS * k + 1] * PROP_ALB; return; }   // a prop: its own light sample
   const ci = ctx.tref[tHit * 2], v0 = ctx.tref[tHit * 2 + 1], A = ctx.lv.cells[ci].A, q = A.lq[v0];
   if (q >= 0) {
     const s = A.lp[2 * v0] * (1 - u - v) + A.lp[2 * v0 + 2] * u + A.lp[2 * v0 + 4] * v, t = A.lp[2 * v0 + 1] * (1 - u - v) + A.lp[2 * v0 + 3] * u + A.lp[2 * v0 + 5] * v;
@@ -173,8 +230,8 @@ if (!isMainThread) {
         const dx = tx * a + bx * b + nx * c, dy = ty * a + by * b + ny * c, dz = tz * a + bz * b + nz * c;
         const t = trace(ctx.bvh, ctx.tri, ox, oy, oz, dx, dy, dz, 12, false);
         if (HIT.tri < 0) continue;
-        { const ci = ctx.tref[HIT.tri * 2], v0 = ctx.tref[HIT.tri * 2 + 1], An = ctx.lv.cells[ci].A.n;   // inside solid geometry: hidden texel
-          if (An[3 * v0] * dx + An[3 * v0 + 1] * dy + An[3 * v0 + 2] * dz > 0.05) { back++; continue; } }
+        { const ci = ctx.tref[HIT.tri * 2], v0 = ctx.tref[HIT.tri * 2 + 1];   // inside solid geometry: hidden texel (props: winding not trusted)
+          if (ci >= 0) { const An = ctx.lv.cells[ci].A.n; if (An[3 * v0] * dx + An[3 * v0 + 1] * dy + An[3 * v0 + 2] * dz > 0.05) { back++; continue; } } }
         if (t < 0.6) occ += 1 - t / 0.6;
         directAtHit(ctx, D, HIT.tri, HIT.u, HIT.v, o2); gn += o2[0]; gb += o2[1];
       }
@@ -187,7 +244,7 @@ if (!isMainThread) {
 // ---------------------------------------------------------------- main
 async function run(key, K, nW) {
   const t0 = Date.now(), ctx = setup(key), nS = ctx.smp.length / 6;
-  console.log(`${key}: ${ctx.nT} occluding triangles, ${ctx.lv.lights.length} lights, ${ctx.nTex} texels + ${ctx.nVert} vertices + ${ctx.lv.doors.length * 2} door points, atlas ${ctx.pack.W}x${ctx.pack.H}`);
+  console.log(`${key}: ${ctx.nT} occluding triangles (${ctx.nPropT} from ${ctx.nProp} props), ${ctx.lv.lights.length} lights, ${ctx.nTex} texels + ${ctx.nVert} vertices + ${ctx.lv.doors.length * 2} door points, atlas ${ctx.pack.W}x${ctx.pack.H}`);
   const Dsab = new SharedArrayBuffer(nS * DS * 4), Rsab = new SharedArrayBuffer(nS * 4 * 4);
   const phase = ph => Promise.all(Array.from({ length: nW }, (_, w) => new Promise((res, rej) => {
     const from = Math.floor(nS * w / nW), to = Math.floor(nS * (w + 1) / nW);

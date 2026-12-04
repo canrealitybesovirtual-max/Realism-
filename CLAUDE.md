@@ -4047,5 +4047,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 - Zombie Complex graphics (GRAPHICS_PLAN.md phases 3b and 6; CQC files untouched): baked noise masks (tools/bake_masks.mjs -> bake/<key>_m.webp + _m.json, one tap in the level shader instead of 12 noise evaluations, ?masks=off; test.mjs checks the signature; rerun after geometry changes) and surface decals (zc-decals.mjs: cracks, scuffs, floor stains, grime, one multiply-blended draw per drawn cell, ?decals=off). Checked headless on PC and Quest paths: same look with masks, decals visible, 2-5 % faster on PC.
 
+- Zombie Complex baked shadows from props (tools/bake_light.mjs propOccluders): every placed prop of 0.3 m+ (not lamps, characters, extinguisher, vault hatch) is an occluder in the light bake: open frames (racks, shelving, desks, beds, carts, chairs) by their far LOD mesh, everything else by its bounding box shrunk 6 %; rays that hit a prop take its own light sample x 0.32. l100 + basement rebaked (48 rays, ~2 min with 4 workers; ~960 props, 160k prop triangles). Checked headless: shadows under / behind racks and crates, no stray dark patches.
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.
