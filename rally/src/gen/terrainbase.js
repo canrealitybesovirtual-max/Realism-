@@ -1,0 +1,13 @@
+// Natural ground before the road is cut in. Pure function of (world, x, z).
+import { fbm, ridged, warped, noise2 } from './noise.js';
+import { BIOMES } from './world.js';
+export function baseHeight(w, x, z) {
+  const B = BIOMES[w.biome], s = w.seed, R = B.relief;
+  const cont = fbm(s + 11, x / 2200, z / 2200, 3) * R * 1.3;
+  const hills = warped(s + 23, x / 650, z / 650, 5, 0.7) * R * 0.55;
+  const rid = (ridged(s + 37, x / 950, z / 950, 5) - 0.45) * R * B.ridge * 1.7;
+  // gullies: inverted ridges cut small valleys (water erosion look)
+  const gul = -Math.max(0, ridged(s + 41, x / 260, z / 260, 3) - 0.62) * R * 0.25;
+  const det = fbm(s + 53, x / 70, z / 70, 3) * 1.6 + noise2(s + 59, x / 9, z / 9) * 0.25;
+  return cont + hills + rid + gul + det;
+}

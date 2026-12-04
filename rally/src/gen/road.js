@@ -1,0 +1,131 @@
+// Rally stage centreline: pacenote segments (straights, corners with clothoid entries,
+// hairpins, chicanes) integrated into 2 m samples, elevation from the land with grade limits
+// and vertical curves, width / camber / bank / surface along the stage, and a spatial index.
+import { rngAt, STREAM } from './rng.js';
+import { fbm, noise2 } from './noise.js';
+import { BIOMES } from './world.js';
+import { baseHeight } from './terrainbase.js';
+
+export const DS = 2;                 // metres between samples
+export const SURF = { gravel: 0, asphalt: 1, mud: 2, snow: 3, ice: 4, sand: 5 };
+const CELL = 32;
+
+export function buildRoad(w) {
+  const B = BIOMES[w.biome], rng = rngAt(w.seed, STREAM.ROAD, 0, 0, 1);
+  const L = w.stageKm * 1000, N = Math.ceil(L / DS) + 1;
+  const kArr = new Float32Array(N);              // curvature per sample (1/m, + = left)
+  // ---- 1. curvature profile from pacenotes -----------------------------------------
+  const hairpinP = { mountain: 0.16, snow: 0.08, forest: 0.07, tarmac: 0.08, desert: 0.03, mud: 0.04 }[w.biome] ?? 0.06;
+  const ptsX = new Float32Array(N), ptsZ = new Float32Array(N), head = new Float32Array(N);
+  const occ = new Map(); const key = (x, z) => ((Math.floor(x / 60) + 4096) << 13) ^ (Math.floor(z / 60) + 4096);
+  const occAdd = (i) => { const k = key(ptsX[i], ptsZ[i]); let a = occ.get(k); if (!a) occ.set(k, a = []); a.push(i); };
+  const clearOf = (x, z, upto, minD) => {         // is (x,z) >= minD from samples [0, upto)?
+    const cx = Math.floor(x / 60), cz = Math.floor(z / 60);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const l = occ.get(((cx + a + 4096) << 13) ^ (cz + b + 4096)); if (!l) continue;
+      for (const j of l) if (j < upto && (ptsX[j] - x) ** 2 + (ptsZ[j] - z) ** 2 < minD * minD) return false;
+    } return true;
+  };
+  let i = 0, x = 0, z = 0, h = rng.range(0, Math.PI * 2);
+  const goal = h;                                   // stage runs broadly away from the start
+  const push = k => { if (i >= N) return; kArr[i] = k; ptsX[i] = x; ptsZ[i] = z; head[i] = h; occAdd(i); h += k * DS; x += Math.cos(h) * DS; z += Math.sin(h) * DS; i++; };
+  // simulate a curvature list from the current state without committing; true if it stays clear
+  const fits = ks => { let sx = x, sz = z, sh = h; for (let n = 0; n < ks.length; n++) { sh += ks[n] * DS; sx += Math.cos(sh) * DS; sz += Math.sin(sh) * DS; if (n % 4 === 0 && !clearOf(sx, sz, Math.max(0, i - 40), 55)) return false; } return true; };
+  const corner = (R, ang, dir) => {                 // clothoid in, arc, clothoid out
+    const k = dir / R, Lc = Math.min(70, Math.max(12, R * 0.45)), arc = Math.max(0, ang * R - Lc);
+    const ks = []; const nc = Math.round(Lc / DS), na = Math.round(arc / DS);
+    for (let n = 0; n < nc; n++) ks.push(k * (n + 0.5) / nc);
+    for (let n = 0; n < na; n++) ks.push(k);
+    for (let n = 0; n < nc; n++) ks.push(k * (1 - (n + 0.5) / nc));
+    return ks;
+  };
+  const straight = len => new Array(Math.round(len / DS)).fill(0);
+  for (const k of straight(140)) push(k);          // start area
+  let guard = 0;
+  while (i < N - 80 && guard++ < 5000) {
+    const dev = Math.atan2(Math.sin(h - goal), Math.cos(h - goal));   // heading off the stage direction
+    const roll = rng.next(); let cand;
+    const steer = Math.abs(dev) > 1.0 ? -Math.sign(dev) : rng.sign();
+    if (roll < 0.22) cand = [straight(rng.range(40, 260))];
+    else if (roll < 0.22 + hairpinP && Math.abs(dev) < 0.6) {
+      // hairpin pair (a switchback climbs in the real world): there and back again
+      const R = rng.range(10, 17), d = rng.sign();
+      cand = [corner(R, rng.range(2.7, 3.15), d), straight(rng.range(40, 120)), corner(R * rng.range(0.9, 1.2), rng.range(2.7, 3.15), -d)];
+    } else if (roll < 0.36 + hairpinP) {
+      const R = rng.range(35, 70), d = rng.sign();      // chicane / S
+      cand = [corner(R, rng.range(0.35, 0.8), d), straight(rng.range(0, 20)), corner(R * rng.range(0.8, 1.3), rng.range(0.35, 0.8), -d)];
+    } else {
+      const sharp = rng.next();
+      const R = sharp < 0.25 ? rng.range(18, 35) : sharp < 0.65 ? rng.range(35, 110) : rng.range(110, 320);
+      const ang = R < 40 ? rng.range(0.9, 2.1) : rng.range(0.2, 1.2);
+      cand = [corner(R, ang, steer), straight(rng.range(10, 90))];
+    }
+    let ks = cand.flat();
+    if (!fits(ks)) {                                   // mirror it, then shrink it, then a short straight
+      const m = ks.map(k => -k); if (fits(m)) ks = m;
+      else { const half = ks.slice(0, Math.max(4, ks.length >> 1)).map(k => k * 0.5); ks = fits(half) ? half : straight(20); }
+    }
+    for (const k of ks) push(k);
+  }
+  while (i < N) push(0);
+  // ---- 2. elevation: land profile, grade limits, vertical curves ------------------
+  const nat = new Float32Array(N); for (let n = 0; n < N; n++) nat[n] = baseHeight(w, ptsX[n], ptsZ[n]);
+  let y = smooth(nat, 30); const g = (w.biome === 'mountain' ? 0.13 : 0.1) * DS;
+  for (let n = 1; n < N; n++) y[n] = Math.min(y[n], y[n - 1] + g), y[n] = Math.max(y[n], y[n - 1] - g);
+  for (let n = N - 2; n >= 0; n--) y[n] = Math.min(y[n], y[n + 1] + g), y[n] = Math.max(y[n], y[n + 1] - g);
+  y = smooth(smooth(y, 10), 8);                      // crests and dips become round
+  // ---- 3. cross-section along the stage ---------------------------------------------
+  const width = new Float32Array(N), bank = new Float32Array(N), surf = new Uint8Array(N);
+  const base = SURF[B.surface] ?? 0;
+  const kS = smooth(kArr, 8);
+  for (let n = 0; n < N; n++) {
+    const s = n * DS;
+    width[n] = (B.surface === 'asphalt' ? 6.8 : 5.6) + fbm(w.seed + 71, s / 900, 0.5, 2) * 1.2 - Math.min(1.2, Math.abs(kS[n]) * 25);
+    bank[n] = Math.max(-0.07, Math.min(0.07, kS[n] * 4));    // slope across, inside lower
+    let sf = base;
+    if (base === SURF.gravel && fbm(w.seed + 73, s / 400, 3.1, 2) > 0.42) sf = SURF.mud;           // muddy dips
+    if (base === SURF.snow && noise2(w.seed + 79, s / 180, 1.7) > 0.32) sf = SURF.ice;             // ice patches
+    if (base === SURF.mud && fbm(w.seed + 83, s / 500, 7.7, 2) > 0.3) sf = SURF.gravel;
+    surf[n] = sf;
+  }
+  // ---- 4. spatial index ----------------------------------------------------------------
+  const grid = new Map(); const gk = (cx, cz) => ((cx + 32768) << 16) | (cz + 32768);
+  for (let n = 0; n < N - 1; n++) {
+    const x0 = Math.min(ptsX[n], ptsX[n + 1]), x1 = Math.max(ptsX[n], ptsX[n + 1]), z0 = Math.min(ptsZ[n], ptsZ[n + 1]), z1 = Math.max(ptsZ[n], ptsZ[n + 1]);
+    for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) for (let cz = Math.floor(z0 / CELL); cz <= Math.floor(z1 / CELL); cz++) {
+      const kk = gk(cx, cz); let a = grid.get(kk); if (!a) grid.set(kk, a = []); a.push(n);
+    }
+  }
+  const road = { N, L: (N - 1) * DS, x: ptsX, z: ptsZ, y, heading: head, curv: kS, width, bank, surf, grid, gk };
+  let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9; for (let n = 0; n < N; n++) { minX = Math.min(minX, ptsX[n]); maxX = Math.max(maxX, ptsX[n]); minZ = Math.min(minZ, ptsZ[n]); maxZ = Math.max(maxZ, ptsZ[n]); }
+  road.bounds = [minX, minZ, maxX, maxZ];
+  return road;
+}
+function smooth(a, r) { const n = a.length, o = new Float32Array(n); let s = 0, c = 0; for (let i = 0; i < Math.min(n, r); i++) { s += a[i]; c++; } for (let i = 0; i < n; i++) { if (i + r < n) { s += a[i + r]; c++; } if (i - r - 1 >= 0) { s -= a[i - r - 1]; c--; } o[i] = s / c; } return o; }
+
+// Nearest point of the centreline to (x,z) within `reach` m. Writes into `out`:
+// {i (segment), t, s (m along), d (signed lateral, + = left), cx, cz (closest point), dist}.
+// `hint` (a segment index) makes repeated physics queries a short local search.
+export function nearest(road, x, z, out, reach = 40, hint = -1) {
+  let best = 1e18, bi = -1, bt = 0;
+  const test = n => {
+    if (n < 0 || n >= road.N - 1) return;
+    const ax = road.x[n], az = road.z[n], ex = road.x[n + 1] - ax, ez = road.z[n + 1] - az;
+    let t = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez); t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const px = ax + ex * t - x, pz = az + ez * t - z, dd = px * px + pz * pz;
+    if (dd < best) { best = dd; bi = n; bt = t; }
+  };
+  if (hint >= 0) { for (let n = hint - 12; n <= hint + 12; n++) test(n); if (best > 64) { best = 1e18; bi = -1; } }
+  if (bi < 0) {
+    const r = Math.ceil(reach / CELL), cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) { const l = road.grid.get(road.gk(cx + a, cz + b)); if (l) for (const n of l) test(n); }
+  }
+  if (bi < 0) { out.i = -1; out.dist = 1e9; return out; }
+  const n = bi, ex = road.x[n + 1] - road.x[n], ez = road.z[n + 1] - road.z[n], len = Math.hypot(ex, ez);
+  out.i = n; out.t = bt; out.s = (n + bt) * DS; out.cx = road.x[n] + ex * bt; out.cz = road.z[n] + ez * bt;
+  out.dist = Math.sqrt(best);
+  out.d = ((x - out.cx) * -ez + (z - out.cz) * ex) / len;   // left of travel = +
+  return out;
+}
+// Interpolate a per-sample array at segment i, t.
+export const at = (arr, i, t) => arr[i] + (arr[Math.min(i + 1, arr.length - 1)] - arr[i]) * t;
