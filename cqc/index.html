@@ -9056,7 +9056,7 @@ function cpxWalk() {
     const top = c.c[1] + hy, bot = c.c[1] - hy;
     if (top <= fy + 0.45 || bot >= fy + 1.95) continue;            // a step / the floor, or over your head
     const o = out[n] || (out[n] = { room: null, x: 0, z: 0, c: 1, s: 0, hx: 0, hz: 0, top: 0, bot: 0, cpx: true }); n++;
-    o.x = c.c[0]; o.z = c.c[2]; o.hx = hx; o.hz = hz; o.top = top; o.bot = bot;
+    o.x = c.c[0]; o.z = c.c[2]; o.c = 1; o.s = 0; o.hx = hx; o.hz = hz; o.top = top; o.bot = bot;   // 3.97: slot may hold a door leaf's turn
   }
   for (const d of CPX.W.DOORS) {                                    // shut-ish leaves (a kinematic body each; drawn by the leaf pose)
     if (Math.abs(d.y0 - fy) > 1 || d.cur > 0.9) continue;
@@ -9229,7 +9229,7 @@ function cpxZRagTick(dt) {
 }
 // two kinematic hit shapes per zombie (rounds only: the ray groups see them; nothing collides with them)
 function cpxZHit(z) {
-  const mk = (desc, part) => { const b = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()); const c = world.createCollider(desc.setCollisionGroups(groups(GROUP.STATIC, GROUP.PROP)), b);
+  const mk = (desc, part) => { const b = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()); const c = world.createCollider(desc.setCollisionGroups(groups(GROUP.STATIC, GROUP.PROP)).setSolverGroups(0), b);   // 3.97: rays only, no shoving
     colliderInfo.set(c.handle, { cpx: true, zomb: z, part, kind: 'flesh', room: null }); return { b, c }; };
   z.hb = mk(RAPIER.ColliderDesc.capsule(0.42, 0.24), 'body'); z.hh = mk(RAPIER.ColliderDesc.ball(0.13), 'head');
 }
@@ -9269,7 +9269,7 @@ function cpxZombieBlast(P, R, dmax) {
     const d = z.root.position.distanceTo(P); if (d > R) continue;
     CPX.zq.copy(z.root.position).sub(P).normalize(); CPX.zq.y = 0.35; CPX.zq.normalize();
     ZRG.hit = { imp: 160 * (1 - d / R), blast: true };
-    if (CPX.Z.hit(z, 'body', dmax * (1 - d / R) ** 1.5, CPX.zq) && z.st === 'dead') { if (CPXN.remBlast) { cpxZHitFree(z); try { netSendRel({ t: 'zk', h: 0 }); } catch (e) { /* closing */ } } else cpxZKill(z, false); }   // CPXNET: his grenade / C4: his kill
+    if (CPX.Z.hit(z, 'body', dmax * (1 - d / R) ** 1.5, CPX.zq) && z.st === 'dead') { if (CPXN.remBlast) { cpxZHitFree(z); CPX.zKills++; CPX.zQ += CPX.zPer; try { netSendRel({ t: 'zk', h: 0 }); } catch (e) { /* closing */ } } else cpxZKill(z, false); }   // CPXNET: his grenade / C4: his kill
   }
   CPX.Z.hear(P, 40);
 }
@@ -9361,7 +9361,7 @@ function cpxNetRx(m) {
     const z = Z.byNid.get(m.i); if (!z || z.pup || z.st === 'dead') return;
     const dir = V(m.d); if (!dir || dir.lengthSq() < 1e-6) return; dir.normalize();
     ZRG.hit = { imp: clamp(+m.imp || 3, 0, 40), p: V(m.p) };
-    if (Z.hit(z, m.part === 'head' ? 'head' : 'body', clamp(+m.dmg || 0, 0, 400), dir) && z.st === 'dead') { cpxZHitFree(z); netSendRel({ t: 'zk', h: m.part === 'head' ? 1 : 0 }); }
+    if (Z.hit(z, m.part === 'head' ? 'head' : 'body', clamp(+m.dmg || 0, 0, 400), dir) && z.st === 'dead') { cpxZHitFree(z); CPX.zKills++; CPX.zQ += CPX.zPer; netSendRel({ t: 'zk', h: m.part === 'head' ? 1 : 0 }); }
   } else if (m.t === 'zk') {                                       // joiner: your round killed it
     CPX.zKills++; try { if (!modAny()) xpAdd(m.h ? 60 : 40, m.h ? 'Zombie, head shot' : 'Zombie'); } catch (e) { /* no XP */ }
   } else if (m.t === 'zhurt') {                                    // joiner: a zombie of the host's hit you
