@@ -4137,6 +4137,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Cause: with Real lighting on, the shadow maps add 5 texture units; the complex's floors / walls needed 20 and the CQC room shell (safe room walls, floors, ceilings) 19. Most PC browsers (Windows / Mac) allow 16 per shader, so they failed to link and the shader guard rebuilt them plain: no baked light, no textures. Measured headless (SwiftShader allows 32, so it linked here).
 - Complex materials get GFXOPT.defs { CQC_SAFE, ZC_NOREFL } (zc-look zcDefs / zcDefsSh, applied at creation and in onBeforeCompile): no bounce volume, grime field, capsule shadows, room fill, planar floor mirror (none apply in the complex). The bounce chunk is now guarded by CQC_SAFE too.
 - SAMP_LEAN also on a computer with Real lighting and <= 16 texture units (?samplean=on forces): no bounce volume, no grit textures.
+- Shader guard: a failed complex surface (userData.zcMat) is rebuilt first with ZC_LITE + CQC_SAFE + ZC_NOREFL (keeps baked light and textures), plain only if that fails too (user report: Floor 100 was a blank grey box, the plain rebuild).
 - Measured with Real lighting + ?samplean=on: 537 programs, the largest 16 units, none failed; complex corridor and safe room drawn lit and textured.
 
 ## Direction (user, Dec 3)

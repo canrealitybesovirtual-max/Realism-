@@ -175,7 +175,7 @@ const LDIR0 = (() => { const t = new THREE.DataTexture(new Uint8Array([128, 128,
 // lightmap tap instead of the 4-tap cubic, single-octave noise instead of 3, no close-up detail normals.
 export const GFXOPT = { lite: false, aniso: 8, hd: false, defs: null };   // defs: extra shader defines for every complex material (CQC: CQC_SAFE, ZC_NOREFL)
 export function zcDefsSh(sh) { if (GFXOPT.defs) sh.defines = Object.assign({}, sh.defines || {}, GFXOPT.defs); }   // in onBeforeCompile: materials made before CQC set GFXOPT.defs get them too
-export function zcDefs(m, own) { const d = Object.assign({}, m.defines || {}, own || {}, GFXOPT.defs || {}); if (Object.keys(d).length) m.defines = d; return m; }   // hd: 1024 px finishes (PC)   // aniso: 4 on Quest / mobile (8x on the triplanar arrays measured ~35 % of the frame in SwiftShader)
+export function zcDefs(m, own) { m.userData.zcMat = true; const d = Object.assign({}, m.defines || {}, own || {}, GFXOPT.defs || {}); if (Object.keys(d).length) m.defines = d; return m; }   // hd: 1024 px finishes (PC)   // aniso: 4 on Quest / mobile (8x on the triplanar arrays measured ~35 % of the frame in SwiftShader)
 export function levelMaterial(lm, sign, ldir = null, mask = null) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
   zcDefs(m, GFXOPT.lite ? { ZC_LITE: '' } : null);

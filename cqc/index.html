@@ -52716,6 +52716,7 @@ function shgTick(now) {
     if (!pr || !SHG.bad.has(pr.program) || m.userData.shgP === pr.program) return;   // 3.97: already rebuilt from this one, not drawn yet
     m.userData.shgP = pr.program;
     const L = m.userData.shgL = (m.userData.shgL || 0) + 1;
+    if (m.userData.zcMat && L === 1) { m.defines = Object.assign({}, m.defines, { CQC_SAFE: '', ZC_NOREFL: '', ZC_LITE: '' }); m.needsUpdate = true; SHG.fixed++; return; }   // 4.02: complex surfaces first try their own lighter build (keeps baked light and textures), plain only if that fails too
     if (L === 1 && /ampler/.test(SHG.log)) m.userData.shgL = 2;                            // 3.99: too many textures: the plain build at once (CQC_SAFE keeps them)
     if (m.userData.shgL === 1) { m.defines = Object.assign({}, m.defines, { CQC_SAFE: 1 }); }
     else if (m.userData.shgL === 2) { m.onBeforeCompile = function () { /* plain */ }; m.customProgramCacheKey = function () { return 'shg-plain'; }; }
