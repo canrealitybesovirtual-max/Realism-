@@ -6338,6 +6338,9 @@ const TFILL = { on: !/[?&]tfill=off\b/.test(QS), max: LITE.on ? 1 : 2, maxXR: 1,
 tfillChunk();                                     // room fill: every ceiling fitting lights the room (before anything compiles)
 // BOUNCE: the light the room's own floor, walls and ceiling throw back (a small radiosity solve per room, CPU, at load),
 // as an irradiance grid that shapes the ambient fill: ceilings and far corners darker, the floor's colour on the walls.
+// 3.98 SAMP_LEAN (?samplean=off): Quest allows 16 texture units per shader; the room shell used 14 + shadow / light maps and
+// failed to link ('Sampler location or component exceeds max allowed'). In the headset: no bounce volume, no grit textures.
+const SAMP_LEAN = IS_HEADSET && !/[?&]samplean=off\b/.test(QS);
 const BNC = { on: !/[?&]bounce=off\b/.test(QS) && !IS_HEADSET, NX: 24, NZ: 24, tex: null, room: null, job: null, done: new WeakMap(),
   u: { uBvT: { value: null }, uBvO: { value: new THREE.Vector4(0, 0, 0, 1) }, uBvS: { value: new THREE.Vector4(1, 1, 1, 0) },
     uBvN: { value: new THREE.Vector4(2, 2, 0.3, 0) }, uBvK: { value: new THREE.Vector4(0, 3, 0.5, 0) } } };   // K: on, gain (x3: the room has more lights than the 2 pool spots), share of the old fill kept
@@ -6543,9 +6546,6 @@ maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), LITE.on && !IS_HEA
  *  Headset: roughness / AO scans sampled once (the two-sample blend stays on map, normal map and albedo scan).
  *  Off until all six scans have loaded (uSfK.x), so nothing ever samples a missing texture. One program per kind (+|sf1).
  * ------------------------------------------------------------------------- */
-// 3.98 SAMP_LEAN (?samplean=off): Quest allows 16 texture units per shader; the room shell used 14 + shadow / light maps and
-// failed to link ('Sampler location or component exceeds max allowed'). In the headset: no bounce volume, no grit textures.
-const SAMP_LEAN = IS_HEADSET && !/[?&]samplean=off\b/.test(QS);
 const SURF = { on: !/[?&]surf=off\b/.test(QS), failed: false,
   u: { uSfA: { value: null }, uSfN: { value: null }, uSfO: { value: null }, uSfPN: { value: null }, uSfPO: { value: null }, uSfG: { value: null },
     uSfK: { value: new THREE.Vector4(0, 0, 0, 0) }, uSfM: { value: new THREE.Vector4(0.25, 0.6, 0.6, 0.8) } } };
