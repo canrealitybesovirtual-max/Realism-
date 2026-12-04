@@ -4076,5 +4076,11 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - MICRO (?micro=off, not Xbox): props / furniture / auto-worn parts (propWear, object space: paint orange peel, brushed steel lines, wood fibre, fabric weave, plastic stipple) and guns (gunWear: bead blast / stipple by roughness) get a fine relief normal from screen-space derivatives, faded by pixel size. Keys |pw97-...m, cqc-gunwear3.
 - Checked headless: 340 programs linked (278 Lite), no errors; on/off renders show the soft pool under a man and darkening at crate / block bases; 3-room bot PASS. Not checked in a headset.
 
+## CQC 3.92: men's arms no longer stretched when aiming (AIMNT, ?aimmount=off; headset check needed)
+- Measured headless: aiming, an AI man's grip was 52-56 cm from his shoulder joint (the eye-first hold), so both arms locked straight at full reach (elbow 10 deg) and the clavicles swung to their limit: stretched sleeves, squashed shoulders (30 % of clavicle edges under 0.7 of their bind length).
+- Long guns now mount from the shoulder: egunBack measures his gun's butt (once per gun), aiMountGrip puts the butt plate in the right shoulder pocket (chest-local x 0.14, the vest's front) with the bore on the line to the target; his cheek welds onto the stock (the 3.42 head pose, e._amnt). Rifle elbow 62 deg, upper arm 48 deg down, grip 44 cm from the joint.
+- Pistols: no overshoot allowance in the reach check (elbows 33-42 deg, not locked). Clavicle protraction only past 96 % of reach, at most 0.3 rad.
+- Right clavicle squash 30 -> 14 %, upper-arm stretch near the idle level. Left shoulder still squashes some when the support arm is raised (skin weights). Checked by renders from 4 sides (rifle, pistol, M4), 3-room bot PASS.
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.
