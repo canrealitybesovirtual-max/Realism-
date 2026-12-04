@@ -4112,5 +4112,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC 3.98: Quest shaders under the texture-unit limit (SAMP_LEAN, ?samplean=off; headset check needed)
 - The Quest's own error (3.96 readout): "Sampler location or component exceeds max allowed" on the room shell (|sf1): it used 14 samplers in the emulated headset, + shadow / light maps on the device, over the 16 a shader may use. In the headset: no bounce-volume sampler (BNC off: it was never drawn in VR), no SURF grit normal (uSfG), no grime grit texture (uAoG, constant 0.5): 11 before shadow maps.
 
+## CQC 3.99: surrendering men have hands again; shader guard goes plain for too many textures (headset check needed)
+- Cause: EGRIP (3.56) shrinks his own hand bones to 0.02 while the fitted gloves hold his gun; only enemyPose (ngripHands) put them back. Surrender (surrPose), downed (downedApply), death / ragdoll, emotes pose elsewhere, so the hands stayed shrunk (hands up with no hands). enemySkinSync restores them when this frame's pose was not enemyPose's (e._ngrAt). Checked headless: armed 0.02, surrendered 1.0.
+- Walls only appearing after walking in (user's Quest screenshot: lining gone, studs and block wall seen): the room-shell shader failing on Quest's 16-texture limit (3.98). Emulated headset view through a door into room 1: walls drawn, portal culling on / off the same. Shader guard: a sampler-limit error rebuilds a material plain at once (CQC_SAFE kept the textures).
+- ?dev adds PCULL, TEXQ, doorPress, exitLeaf, RW.
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.
