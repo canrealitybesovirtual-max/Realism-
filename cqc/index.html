@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.03</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.04</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2227,7 +2227,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.03</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.04</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -9784,7 +9784,7 @@ function stairLayout(p) {
   const S = p.stair;
   if (S.u) return {                                           // step 83: over the flights, over the half landing, and one at each corridor floor
     type: 'stair', furniture: [], props: [], partitions: [], items: [], fixtures: [], exitSign: true,
-    troffers: [[stairX(S, (S.run + S.mid) / 2), (S.zc - S.d / 2) / 2, p.h], [0, S.zc + S.lc / 2, S.rise - 0.262]]   // ceiling over the well, surface fitting under the corridor slab
+    troffers: [[stairX(S, (S.run + S.mid) / 2), (S.zc - S.d / 2) / 2, p.h], [0, S.zc + S.lc / 2, (S.k > 1 && !/[?&]stairwalls=off\b/.test(QS) ? S.top : S.rise) - 0.262]]   // 4.04: under the top corridor slab (no slabs between floors)   // ceiling over the well, surface fitting under the corridor slab
   };
   return {
     type: 'stair', furniture: [], props: [], partitions: [], items: [], fixtures: [], exitSign: true,
@@ -12805,6 +12805,7 @@ function* stairLevelU(room, bGeo, first = true, last = true) {
   const fw = S.fw, g0 = S.going, rs = S.riser, nf = S.nf, run = S.run, mid = S.mid, GH = S.guard, sEnd = run + mid;
   const zFc = -d / 2 + fw / 2, zNc = S.zc - fw / 2, zCc = S.zc + S.lc / 2, coreTop = last ? S.rise + GH : S.rise;
   const ryP = S.side * Math.PI / 2, ryT = -ryP;                  // a vertical plane facing the pad end / the turn
+  const MW = (S.k || 1) > 1 && !/[?&]stairwalls=off\b/.test(QS);   // 4.04: k-floor wells: no corridor slab between the floors, the flights walled on the corridor side (an empty platform in mid air before)
   const plate = (pw, len, k) => {
     const geo = surfacePlane(pw, len, CONFIG.tile.floor), uv = geo.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) + k * 0.61, uv.getY(i) + k * 0.37);
@@ -12814,16 +12815,16 @@ function* stairLevelU(room, bGeo, first = true, last = true) {
   const wallP = (pw, ph, mat, ...args) => { const geo = surfacePlane(pw, ph, CONFIG.tile.wall); bGeo(geo, mat, ...args); geo.dispose(); };
   // Floors: both corridors, the ground pad, the top pad, the half landing; soffits under the two slabs.
   if (first) addPlate(plate(w, S.lc, 0), 0, 0, zCc, FL);
-  addPlate(plate(w, S.lc, 99), 0, S.rise, zCc, FL);
+  if (last || !MW) addPlate(plate(w, S.lc, 99), 0, S.rise, zCc, FL);
   addPlate(plate(S.pad, S.zc + d / 2, 11), X(-S.pad / 2), 0, (S.zc - d / 2) / 2, FL);
   if (!first) wallP(S.pad, S.zc + d / 2, M.stairSof, X(-S.pad / 2), -SL, (S.zc - d / 2) / 2, CE);   // 3.34: soffit under a full pad
   if (last) addPlate(plate(S.pad, fw, 13), X(-S.pad / 2), S.rise, zNc, FL);
   addPlate(plate(mid, S.zc + d / 2, 77), X(run + mid / 2), S.h1, (S.zc - d / 2) / 2, FL);
-  wallP(w, S.lc, M.stairSof, 0, S.rise - SL, zCc, CE);
+  if (last || !MW) wallP(w, S.lc, M.stairSof, 0, S.rise - SL, zCc, CE);
   if (last) wallP(S.pad, fw, M.stairSof, X(-S.pad / 2), S.rise - SL, zNc, CE);
   wallP(mid, S.zc + d / 2, M.stairSof, X(run + mid / 2), S.h1 - 0.2, (S.zc - d / 2) / 2, CE);
   // Slab edges: the corridor's over the well, the top pad's over the ground pad.
-  wallP(sEnd, SL, RM.wall, X(sEnd / 2), S.rise - SL / 2, S.zc, 0, Math.PI, 0);
+  if (last || !MW) wallP(sEnd, SL, RM.wall, X(sEnd / 2), S.rise - SL / 2, S.zc, 0, Math.PI, 0);
   if (last) wallP(S.pad, SL, RM.wall, X(-S.pad / 2), S.rise - SL / 2, S.zN, 0, Math.PI, 0);
   // Flights: far one climbing from the pad end, near one climbing back to it.
   const nose = rbox(fw - 0.012, 0.014, 0.05, 0.003);
@@ -12856,7 +12857,8 @@ function* stairLevelU(room, bGeo, first = true, last = true) {
   {
     const top = 0.06, ny = (q) => (q >= run ? S.h1 : S.rise - (S.rise - S.h1) * q / run - rs * 0.5);
     const sh = new THREE.Shape(), xl = (q) => -S.side * q;         // wall-local x, the plane facing +z (ShapeGeometry winds it so)
-    sh.moveTo(xl(0), 0); sh.lineTo(xl(sEnd), 0); sh.lineTo(xl(sEnd), S.h1 + top); sh.lineTo(xl(run), S.h1 + top); sh.lineTo(xl(0), ny(0) + top); sh.lineTo(xl(0), 0);
+    if (MW) { const yT = last ? S.rise - SL : S.rise; sh.moveTo(xl(0), 0); sh.lineTo(xl(sEnd), 0); sh.lineTo(xl(sEnd), yT); sh.lineTo(xl(0), yT); sh.lineTo(xl(0), 0); }   // 4.04: full height, up to the next floor's wall / the top corridor slab
+    else { sh.moveTo(xl(0), 0); sh.lineTo(xl(sEnd), 0); sh.lineTo(xl(sEnd), S.h1 + top); sh.lineTo(xl(run), S.h1 + top); sh.lineTo(xl(0), ny(0) + top); sh.lineTo(xl(0), 0); }
     const sg = new THREE.ShapeGeometry(sh), sp = sg.attributes.position, T2 = CONFIG.tile.wall;
     const uv = new Float32Array(sp.count * 2), muv = new Float32Array(sp.count * 2);
     for (let i = 0; i < sp.count; i++) { uv[i * 2] = sp.getX(i) / T2; uv[i * 2 + 1] = sp.getY(i) / T2; muv[i * 2] = Math.abs(sp.getX(i)) / sEnd; muv[i * 2 + 1] = sp.getY(i) / (S.rise + top); }
@@ -12864,7 +12866,7 @@ function* stairLevelU(room, bGeo, first = true, last = true) {
     bGeo(sg, RM.wall, S.xp, 0, S.zc, 0, 0, 0);
     bGeo(sg, RM.wall, S.xp, 0, S.zc - 0.002, 0, Math.PI, 0, -1, 1, 1);   // and its back, seen from the flight
     sg.dispose();
-    if (!/[?&]stairsof=off\b/.test(QS)) {   // 4.03: a precast cap along its top (sloped by the near flight, level by the half landing), a shadow line under it
+    if (!MW && !/[?&]stairsof=off\b/.test(QS)) {   // 4.03: a precast cap along its top (sloped by the near flight, level by the half landing), a shadow line under it
       const cap = (q0, y0, q1, y1) => {
         const dx = X(q1) - X(q0), dy = y1 - y0, len = Math.hypot(dx, dy), g = rbox(len + 0.03, 0.045, 0.13, 0.01);
         bGeo(g, M.concreteCol || RM.wall, (X(q0) + X(q1)) / 2, (y0 + y1) / 2 + 0.022, S.zc - 0.001, 0, 0, Math.atan2(dy, dx)); g.dispose();
@@ -12903,9 +12905,11 @@ function* stairLevelU(room, bGeo, first = true, last = true) {
   const nNose = (q) => (q >= run ? S.h1 : Math.min(S.rise, S.h1 + rs * (1 + (run - q) / g0)));
   const zB = S.zc - 0.03;                                         // near flight and half landing, over the low corridor
   const railYB = (q) => (q >= run ? S.h1 : S.h1 + (S.rise - S.h1) * (run - q) / run) + GH;   // picket tops end inside the top rail (they ran the nosing line, up to a riser above it)
-  bal(zB, nTread, (q) => railYB(q) - 0.012, 0.05, sEnd);
-  rail(zB, sEnd, S.h1 + GH, run, S.h1 + GH, 0.024);
-  rail(zB, run, S.h1 + GH, 0, S.rise + GH, 0.024);
+  if (!MW) {
+    bal(zB, nTread, (q) => railYB(q) - 0.012, 0.05, sEnd);
+    rail(zB, sEnd, S.h1 + GH, run, S.h1 + GH, 0.024);
+    rail(zB, run, S.h1 + GH, 0, S.rise + GH, 0.024);
+  } else wallRail(S.zc - inset, S.zc - inset / 2, run, S.h1 + rs, 0, S.rise);   // 4.04: a wall handrail on the new wall
   const zH = S.zc + 0.03;                                         // the upper corridor's edge, over the well
   if (last) {                                                    // 3.34: below the top floor the next floor's string wall guards this edge
     bal(zH, () => S.rise, () => S.rise + GH, 0.05, sEnd);
@@ -13459,18 +13463,19 @@ function activateRoom(room) {
       blk(S.run, sEnd, -d / 2, S.zc, S.h1 - 0.3, S.h1, 'concrete', 0.75);              // half landing
       if (last) blk(-S.pad, 0, S.zN, S.zc, S.rise - SL, S.rise, 'concrete', 0.75);     // top pad
       else blk(-S.pad, 0, -d / 2, S.zc, S.rise - SL, S.rise, 'concrete', 0.75);         // 3.34: the next floor's full pad
-      box(w / 2 + t, SL / 2, (d / 2 + T - S.zc) / 2, 0, yo + S.rise - SL / 2, (S.zc + d / 2 + T) / 2, 0.75, 0, 'concrete');   // corridor slab
+      const MW = K > 1 && !/[?&]stairwalls=off\b/.test(QS);   // 4.04: no slab between the floors, the string wall full height
+      if (last || !MW) box(w / 2 + t, SL / 2, (d / 2 + T - S.zc) / 2, 0, yo + S.rise - SL / 2, (S.zc + d / 2 + T) / 2, 0.75, 0, 'concrete');   // corridor slab
       blk(0, S.run, S.zF, S.zN, 0, last ? S.rise + S.guard : S.rise, 'plaster', 0.5);   // core wall
-      blk(0, sEnd, S.zc - 0.12, S.zc, 0, S.h1, 'plaster', 0.5);                        // string wall under the near flight and the landing
+      blk(0, sEnd, S.zc - 0.12, S.zc, 0, MW ? (last ? S.rise - SL : S.rise) : S.h1, 'plaster', 0.5);   // string wall under the near flight and the landing
       if (!l) {                                                     // floor 0 only: above it the flight from the floor below arrives there
         blk(-0.06, 0, S.zN, S.zc, 0, S.rise - SL, 'plaster', 0.5);                      // end wall under the top pad
         wbox(0, sEnd, S.zN, S.zc, S.h1, { lvTop: S.h1 - 0.3 });                         // the space under the near flight and the landing
         wbox(S.run, sEnd, -d / 2, S.zN, S.h1, { lvTop: S.h1 - 0.3 });
       }
-      wbox(0, sEnd, S.zc - 0.06, S.zc + 0.06, S.rise + S.guard, lvO({ bot: S.h1 - 0.3 }));   // balustrades along the corridor edge (flight, landing, upper corridor)
+      wbox(0, sEnd, S.zc - 0.06, S.zc + 0.06, S.rise + S.guard, lvO({ bot: MW ? 0 : S.h1 - 0.3 }));   // balustrades along the corridor edge (flight, landing, upper corridor)
       if (last) wbox(-S.pad, 0, S.zN - 0.03, S.zN + 0.06, S.rise + S.guard, lvO({ bot: S.rise - 0.2 }));   // the top pad's edge
       // RAILCOL (?railcol=off): the balustrades as thin sloped slabs only bodies and props meet (rounds pass between the pickets)
-      railSlabs(room, X, (q) => yo + (q >= S.run ? S.h1 : S.h1 + (S.rise - S.h1) * (S.run - q) / S.run), 0, sEnd, S.zc - 0.04, S.zc + 0.04, S.guard, [S.run]);
+      if (!MW) railSlabs(room, X, (q) => yo + (q >= S.run ? S.h1 : S.h1 + (S.rise - S.h1) * (S.run - q) / S.run), 0, sEnd, S.zc - 0.04, S.zc + 0.04, S.guard, [S.run]);
       if (last) railSlabs(room, X, () => yo + S.rise, -S.pad, 0, S.zN - 0.03, S.zN + 0.04, S.guard);
     }
   }
@@ -16994,7 +16999,7 @@ const NET_WHY = {
 // C3a VERSION: both sides must run the same protocol (bump NET_PROTO on any change to the messages or the room generator).
 // The joiner sends it in its connection metadata and 'hi', the host in 'hi' and the lobby's 'info'; a different or missing
 // one ends the link on both sides with this message, and that code is never dialled again (NET.verBad) on this page.
-const NET_PROTO = 22;                                               // 3.06: gun build keys are strings, the versus seed is small
+const NET_PROTO = 23;                                               // 3.06: gun build keys are strings, the versus seed is small
 const NET_BUILD = (() => { try { const m = /(\d+\.\d+)/.exec((document.getElementById('verTag') || {}).textContent || ''); return m ? m[1] : '?'; } catch (e) { return '?'; } })();
 NET_WHY.version = () => `the other player runs a different version (${NET_BUILD} vs ${NET.verOther || 'an older one'}): both reload the page`;
 NET.verBad = new Set(); NET.verOther = ''; NET.hiOk = false; NET.verSaidAt = -1e9;
@@ -35127,20 +35132,22 @@ const _vmM = new THREE.Matrix4(), _vmM2 = new THREE.Matrix4(), _vmP = new THREE.
  * (it trails a start, swings on a stop, slides out on a strafe), dips when you land a jump, and on a sprint it drops into
  * a lowered, canted carry. Springs on top of the existing look sway and bob; all of it fades out while you aim. */
 const GW0 = { px: 0, py: 0, pz: 0, rp: 0, ry: 0, rr: 0 };
+const GWS = { on: !/[?&]gwsmooth=off\b/.test(QS) };   // 4.04: gun weight smoothed (?gwsmooth=off = 3.38's springs)
 const GW = { on: !/[?&]gunweight=off\b/.test(QS), px: 0, py: 0, pz: 0, rp: 0, ry: 0, rr: 0, vx: 0, vz: 0, ax: 0, az: 0, ox: 0, oz: 0, wx: 0, wz: 0, dip: 0, wd: 0, land: -9, sp: 0, has: false, lx: 0, lz: 0 };
 function gwTick(dt, g) {
   if (!(dt > 0)) return;
   const h0 = Math.min(dt, 0.1);
   let vx = 0, vz = 0;
-  if (GW.has) { vx = (rig.position.x - GW.lx) / dt; vz = (rig.position.z - GW.lz) / dt; if (vx * vx + vz * vz > 64) { vx = GW.vx; vz = GW.vz; } }
+  if (GWS.on) { vx = _vel.x; vz = _vel.z; }                       // 4.04: your walking velocity itself (rig steps from wall pushes, re-bases and uneven frames made it jerk: arms trailing / hitching)
+  else if (GW.has) { vx = (rig.position.x - GW.lx) / dt; vz = (rig.position.z - GW.lz) / dt; if (vx * vx + vz * vz > 64) { vx = GW.vx; vz = GW.vz; } }
   GW.lx = rig.position.x; GW.lz = rig.position.z; GW.has = true;
   const kv = 1 - Math.exp(-h0 * 16); vx = GW.vx + (vx - GW.vx) * kv; vz = GW.vz + (vz - GW.vz) * kv;
   const ka = 1 - Math.exp(-h0 * 10);
   GW.ax += (clamp((vx - GW.vx) / h0, -14, 14) - GW.ax) * ka; GW.az += (clamp((vz - GW.vz) / h0, -14, 14) - GW.az) * ka;
   GW.vx = vx; GW.vz = vz;
   const sy = Math.sin(look.yaw), cy = Math.cos(look.yaw), aF = -GW.ax * sy - GW.az * cy, aR = GW.ax * cy - GW.az * sy;   // camera forward (-sin, -cos), right (cos, -sin)
-  const tx = clamp(-aR * 0.0011, -0.012, 0.012), tz = clamp(aF * 0.0013, -0.014, 0.014);   // trails the push: back on a start (+z), forward on a stop
-  const k = 90, c = 2 * Math.sqrt(k) * 0.45, n = Math.ceil(h0 / 0.008), hh = h0 / n;
+  const gk = GWS.on ? 0.45 : 1, tx = clamp(-aR * 0.0011 * gk, -0.012 * gk, 0.012 * gk), tz = clamp(aF * 0.0013 * gk, -0.014 * gk, 0.014 * gk);   // trails the push: back on a start (+z), forward on a stop
+  const k = 90, c = 2 * Math.sqrt(k) * (GWS.on ? 1 : 0.45), n = Math.ceil(h0 / 0.008), hh = h0 / n;
   if (JUMP.landAt > GW.land) { GW.land = JUMP.landAt; GW.wd -= 0.11; }   // landing: a downward kick
   for (let i = 0; i < n; i++) {
     GW.wx += (k * (tx - GW.ox) - c * GW.wx) * hh; GW.wz += (k * (tz - GW.oz) - c * GW.wz) * hh; GW.ox += GW.wx * hh; GW.oz += GW.wz * hh;
@@ -61764,7 +61771,7 @@ function bodyLocoSpeed(eye, dt) {
  * hips the other way through a slightly underdamped spring: speeding up the chest leans in, stopping it rocks back past
  * upright and settles, a running turn or strafe banks the body into the turn (centripetal acceleration). Your body (the
  * camera never moves) and every man / the other player's soldier (spine pitch and roll from his own velocity). */
-const MOM = { on: !/[?&]momentum=off\b/.test(QS), k: 0.0075, max: 0.075, vr: 0.55, spK: 70, spZ: 0.55, eK: 0.028, eMax: 0.16 };
+const MOM = { on: !/[?&]momentum=off\b/.test(QS), k: 0.0075, max: 0.075, vr: /[?&]momvr=on\b/.test(QS) ? 0.55 : 0,   /* 4.04: none on your own headset body: its shoulders swayed under hands that stay on the controllers (arms trailing / hitching) */ spK: 70, spZ: 0.55, eK: 0.028, eMax: 0.16 };
 function momBody(P, C7, dt, s, vr) {
   const M = BODY.mom || (BODY.mom = { lx: 0, lz: 0, has: false, vx: 0, vz: 0, ax: 0, az: 0, ox: 0, oz: 0, wx: 0, wz: 0 });
   if (!(dt > 0) || !BODY.init) { M.has = false; M.ox = M.oz = M.wx = M.wz = M.ax = M.az = 0; return; }

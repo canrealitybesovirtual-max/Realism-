@@ -4145,5 +4145,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Stairwells: a one-floor U well kept only the ceiling fitting, so the low corridor under the slab was black: it keeps its corridor fitting now (?stairlight=off). Stair soffits / slab undersides use M.stairSof (the ceiling material with its hooks, a faint glow for floor bounce; same program; ?stairsof=off). A precast cap runs along the string wall's top under the balustrade (it stood on a bare wall edge). Layout and colliders unchanged.
 - Hitch check: 5-room bot PASS, no shader compiles or new causes found in play (the rest is SwiftShader GPU time).
 
+## CQC 4.04: multi-floor stairwells walled, arms steadier (headset / PC check needed)
+- 2-3 floor U stairwells (?stairwalls=off = 3.34's look): no corridor slab between the floors (an empty platform in mid air with no door); the string wall beside the near flight runs full height up to the next floor (top floor: to the top corridor slab), so every flight has a wall each side, with a wall handrail; the floor-0 corridor is a tall shaft lit from under the top corridor slab. Colliders / walk boxes follow (no intermediate slab, full-height string wall). One-floor wells unchanged. NET_PROTO bumped.
+- Arms trailing / hitching: your own headset body has no momentum sway (MOM.vr 0; ?momvr=on = 3.38): its shoulders swayed under hands that stay on the controllers. Computer gun weight (GWS, ?gwsmooth=off) reads your walking velocity itself (not rig steps from wall pushes / re-bases), critically damped, under half the trail.
+- Checked: headless renders of a 3-floor well (walled flights, top corridor). Not checked in a headset.
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.
