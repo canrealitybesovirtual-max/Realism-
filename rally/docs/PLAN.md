@@ -44,7 +44,7 @@ Branch `rally-sim`, everything under `rally/`. Open `rally/index.html` through a
 | 9 | Multiplayer: host-authoritative countdown and results, ghosts, co-driver | done, headless-tested (NEXT.md item 3); real-device test open |
 | 10 | Weather / biome pass: each biome and weather screenshot-checked | |
 | 11 | Performance: Quest budget (tris, draws, texture memory), profiling overlay numbers | |
-| 12 | Credits screen (CC-BY), approved-seed list, determinism test, autorun stage test | |
+| 12 | Credits screen (CC-BY), approved-seed list, determinism test, autorun stage test | done (src/ui/, tools/tests/determinism.mjs, autorun.cjs; pause / settings too; VR pause open) |
 
 ## Decisions
 - D-1 One page, ES modules, no build step.

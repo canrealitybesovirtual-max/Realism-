@@ -7,6 +7,7 @@
   "concrete_road_barrier_02",
   "covered_car",
   "hand_truck",
+  "hay_bale",
   "korean_fire_extinguisher_01",
   "metal_jerrycan_green",
   "metal_trash_can",
@@ -18,6 +19,15 @@
   "portable_generator",
   "propane_tank",
   "street_lamp_01",
+  "tent_canopy",
+  "traffic_bar",
+  "traffic_barrier_panel",
+  "traffic_bollard",
+  "traffic_cone",
+  "traffic_cone_lamp",
+  "traffic_cone_small",
+  "traffic_cone_tall",
+  "traffic_panel_lamp",
   "utility_box_01",
   "wooden_crate_01"
  ],
@@ -292,5 +302,139 @@
   "snowy_hillside",
   "sunset_forest",
   "winter_lake_01"
- ]
+ ],
+ "colliders": {
+  "hay_bale": {
+   "shape": "box",
+   "half": [
+    0.467,
+    0.197,
+    0.234
+   ],
+   "center": [
+    0,
+    0.197,
+    0
+   ],
+   "mass": 22
+  },
+  "traffic_cone": {
+   "shape": "cylinder",
+   "radius": 0.174,
+   "height": 0.734,
+   "center": [
+    0,
+    0.367,
+    0
+   ],
+   "mass": 3
+  },
+  "traffic_cone_small": {
+   "shape": "cylinder",
+   "radius": 0.13,
+   "height": 0.48,
+   "center": [
+    0,
+    0.24,
+    0
+   ],
+   "mass": 1.5
+  },
+  "traffic_cone_tall": {
+   "shape": "cylinder",
+   "radius": 0.174,
+   "height": 0.937,
+   "center": [
+    0,
+    0.469,
+    0
+   ],
+   "mass": 4.5
+  },
+  "traffic_barrier_panel": {
+   "shape": "box",
+   "half": [
+    0.225,
+    0.726,
+    0.35
+   ],
+   "center": [
+    0,
+    0.726,
+    0
+   ],
+   "mass": 9
+  },
+  "traffic_bollard": {
+   "shape": "cylinder",
+   "radius": 0.156,
+   "height": 1.198,
+   "center": [
+    0,
+    0.599,
+    0
+   ],
+   "mass": 6
+  },
+  "traffic_bar": {
+   "shape": "box",
+   "half": [
+    0.046,
+    0.015,
+    0.523
+   ],
+   "center": [
+    0,
+    0,
+    0
+   ]
+  },
+  "tent_canopy": {
+   "shape": "box",
+   "half": [
+    3.019,
+    1.329,
+    3.54
+   ],
+   "center": [
+    0,
+    1.329,
+    0
+   ],
+   "solid": false,
+   "note": "open frame: only the sloped leg frames on the two long sides are solid",
+   "legs": {
+    "x": 2.928,
+    "zFrom": -3.54,
+    "zTo": 3.54,
+    "radius": 0.03
+   }
+  }
+ },
+ "mounts": {
+  "traffic_cone_lamp": {
+   "on": "traffic_cone",
+   "y": 0.61,
+   "note": "clamps on the cone top"
+  },
+  "traffic_panel_lamp": {
+   "on": "traffic_barrier_panel",
+   "y": 1.34,
+   "note": "on top of the panel post (rotate it 90 deg about Y to face +Z like the panel)"
+  },
+  "traffic_bar": {
+   "on": "traffic_cone or traffic_barrier_panel",
+   "y": [
+    0.69,
+    1.42
+   ],
+   "note": "origin at the bar centre; 1.05 m long along z"
+  }
+ },
+ "credits_ccby": [
+  "\"Hay bales\" by Zbrojmistrz, https://sketchfab.com/3d-models/hay-bales-d6e087f9a2a9416c94918f0503943c17, CC BY 4.0",
+  "\"Traffic Cones\" by NotAnotherApocalypticCo., https://sketchfab.com/3d-models/traffic-cones-e03b1d2dfdc0416bb8324d15573ea60c, CC BY 4.0",
+  "\"Tent canopy rectangular\" by MozillaHubs, https://sketchfab.com/3d-models/tent-canopy-rectangular-256b7c9e92d54a49af295be120b5ec59, CC BY 4.0"
+ ],
+ "colliders_note": "metres, in the prop's own frame (origin at the base centre unless noted); box = half extents; cylinder = radius / height; mass kg (suggested, for knock-over props)"
 }

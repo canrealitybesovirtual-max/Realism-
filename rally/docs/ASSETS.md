@@ -345,6 +345,10 @@ recording would fill them.
 - "Mannequin Man" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0. Changes: mesh simplified, textures dropped (used as an animation clip source).
 - "Skoda Fabia R5 Rally Car" by SenturyUK (https://sketchfab.com/3d-models/skoda-fabia-r5-rally-car-fe062f0fd05e43a6a32a88a1aa39ef14), CC BY 4.0 (from the GLB's asset metadata). Exterior of the player car.
 - "Rally Car" by SpatialNeglect (https://sketchfab.com/3d-models/rally-car-e0dfd3b6d19947df85002fd8de0a3a02), CC BY-NC 4.0 (non-commercial): cockpit interior, development only until a commercially licensed interior replaces it.
+- "car racer driver, T pose" by Chenzoss (https://sketchfab.com/3d-models/car-racer-driver-t-pose-938a6ebaa28e46f380240b43a8c2a008), CC BY 4.0. Changes: rescaled, auto-rigged to a Mixamo skeleton, seated poses added, simplified, textures re-encoded (assets/characters/driver_rigged*.glb).
+- "Hay bales" by Zbrojmistrz (https://sketchfab.com/3d-models/hay-bales-d6e087f9a2a9416c94918f0503943c17), CC BY 4.0. Changes: one bale of the pair kept, LOD, textures re-encoded (assets/props/hay_bale_*.glb).
+- "Traffic Cones" by NotAnotherApocalypticCo. (https://sketchfab.com/3d-models/traffic-cones-e03b1d2dfdc0416bb8324d15573ea60c), CC BY 4.0. Changes: set split into single pieces, LOD, textures re-encoded (assets/props/traffic_*.glb).
+- "Tent canopy rectangular" by MozillaHubs (https://sketchfab.com/3d-models/tent-canopy-rectangular-256b7c9e92d54a49af295be120b5ec59), CC BY 4.0. Changes: rescaled, double-sided, textures re-encoded (assets/props/tent_canopy_*.glb).
 
 ## Needs owner download (login required; all free; check each licence on the page)
 - Driver for the cockpit, realistic race suit + helmet, CC-BY 4.0, 19.7k tris, T-pose:
@@ -359,3 +363,77 @@ recording would fill them.
 - Original WAV/FLAC of any sound above (higher quality than the previews): the freesound page of each id, free login.
 - Not found anywhere free: a start / finish arch or gantry, timing boards and rally-style spectator cars that
   look real; recommended to build them in code (simple geometry) with the sign faces and prop textures above.
+
+## Vegetation in the game (step 3, Dec 4): assets/veg/
+Built by `node --max-old-space-size=10000 tools/build_trees.mjs prep`, the bake page `tools/bake/vegbake.html` (driver: one headless Chromium, renders the real needle geometry), `tools/build_trees.mjs pack`, `node tools/build_veg.mjs`, `python3 tools/build_blades.py`. Preview: `tools/preview.html?scene=forest|row|grass|props`.
+No generated trees: every tree is the real Poly Haven geometry; its needles are rendered from the real twig meshes into card atlases and octahedral impostors.
+
+| kind(s) | runtime asset | source | author | licence | tris LOD0 / LOD1 | notes |
+|---|---|---|---|---|---|---|
+| fir0-2, snag | trees.bin fir0/1/2, snag | https://polyhaven.com/a/fir_tree_01 | Rico Cilliers, Rob Tuytel | CC0 | 6.8k / 1.5k (fir0) | real trunk + branches (meshoptimizer), 450 / 100 needle sprays as 3 crossed cards each, cards_fir atlas (32 sprays x 3 views, 2048x3072) rendered from 2.2-4.1 M real needle triangles; impostor 8x8 hemi-octahedral frames, albedo + normal + depth; snag = fir c without needles |
+| pine0-2 | trees.bin pine0/1/2 | https://polyhaven.com/a/pine_tree_01 | Rico Cilliers, Rob Tuytel | CC0 | 6.8k / 1.5k | same pipeline from 4.1-6.8 M needle triangles (cards_pine) |
+| sapFir, sapPine | trees.bin | https://polyhaven.com/a/fir_sapling , https://polyhaven.com/a/pine_sapling_small | Rob Tuytel, Rico Cilliers | CC0 | 1.1k / 0.5k | cards from the sapling needles (shared species atlas) |
+| grass, grass2, grass3 | props tuftA/B/C | ambientCG Foliage001 / 002 / 006 / 007 (https://ambientcg.com/view?id=Foliage001 ...) | ambientCG (Lennart Demes) | CC0 | 1.6-2.1k / 0.4-0.5k | photographed blades (colour, opacity, normal) on curved blade strips, 6-8 tufts per 1.5 m patch; blade atlas blades_c/_n |
+| grassDry | props grassDry | https://polyhaven.com/a/grass_medium_01 , grass_medium_02 (dry_diff) | Rob Tuytel, Rico Cilliers | CC0 | 4.0k / 0.9k | scanned clumps arranged in patches |
+| fern, fern2 | fernA/B | https://polyhaven.com/a/fern_02 | Rob Tuytel, Rico Cilliers | CC0 | 2.4k / 1.0k | alpha from fern_02_alpha |
+| shrub, shrub2 | shrubA/B | https://polyhaven.com/a/shrub_02 | Rico Cilliers | CC0 | 5.2k / 1.6k | |
+| weed | weed | https://polyhaven.com/a/weed_plant_02 | Poly Haven | CC0 | 3.0k / 0.8k | |
+| deadTree | deadTree | blendkit e8a296ed-99e1-4312-8c51-2a0bf23c7f27 | Joshua Whitney | CC0 | 5.0k / 1.1k | photoscan |
+| log, logPine, logTrunk | logLarge, logPine, logTrunk | blendkit 4de77d24..., bd32e89c...; https://polyhaven.com/a/dead_tree_trunk_02 | Joshua Whitney; Poly Haven | CC0 | 1.8-2.8k / 0.45-0.7k | |
+| stump, roots | stump, roots | https://polyhaven.com/a/tree_stump_02 , https://polyhaven.com/a/pine_roots | Rob Tuytel | CC0 | 2.2k, 2.4k / 0.55k, 0.6k | |
+| twigs | twigs | blendkit b18868f0-2fd3-45cd-9ee8-b165e47d29c9 | PBRPX | CC0 | 1.1k / 0.3k | |
+| mossRock, mossRock2, mossRock3 | mossRockA/B/C | https://polyhaven.com/a/rock_moss_set_02 | Poly Haven | CC0 | 1.8k / 0.45k | |
+| scrub, boulder, quiver (desert) | scrub, boulder, quiver | https://polyhaven.com/a/wild_rooibos_bush , namaqualand_boulder_02, dead_quiver_branch_01 | Poly Haven | CC0 | 5.0k, 2.6k, 1.5k | |
+| rock, roadStone, branches | assets/models (earlier pass) | rock_07, rock_09, dry_branches_medium_01 (Poly Haven) | Poly Haven | CC0 | | unchanged |
+
+Sizes: assets/veg/trees.bin 3.3 MB, props.bin 4.0 MB, textures 33 MB (hi) / 12 MB (lo) WebP. Not used: Poly Haven grass_medium patches for green grass (wiry, read sparse), vinish / freegameui conifers (rejected, see above). The LOLIPOP Sketchfab packs (CC-BY, login) would still be an upgrade for denser spruce crowns.
+
+## Owner downloads, processed (Dec 4): props + rigged driver (all CC-BY 4.0, credits above)
+Sources in assets-src/owner/ (git-ignored). Props: tools/build_owner_props.mjs (same convention as build_extra.mjs:
+metres, origin at the base centre, LOD0 / LOD1 with meshoptimizer, WebP 1024 / 512, prune, KHR_mesh_quantization;
+the source credit is in each GLB's asset.extras). Collision shapes and mount points: assets/stage_assets.json
+"colliders" (box half extents / cylinder radius + height, suggested mass) and "mounts". Every GLB passes the glTF
+validator with 0 errors (tent: 1 warning, tangents generated at runtime). Contact sheets: docs/sheets/owner_props_sheet.jpg,
+docs/sheets/driver_clips_sheet.jpg, docs/sheets/driver_poses_sheet.jpg.
+
+| runtime file | source / author | source tris | LOD0 / LOD1 tris | KB LOD0 / LOD1 | size (m) | use |
+|---|---|---|---|---|---|---|
+| props/hay_bale_{0,1}.glb | "Hay bales", Zbrojmistrz | 3060 (pair) | 900 / 300 | 666 / 163 | 0.93 x 0.39 x 0.47 (body; straw cards stick out) | small square bale, alpha-tested straw; stack for chicanes and spectator banks. LOD1 drops the loose straw |
+| props/traffic_cone_{0,1}.glb | "Traffic Cones", NotAnotherApocalypticCo. | 19k (set of 31) | 752 / 200 | 407 / 128 | 0.73 high | standard cone, two reflective bands |
+| props/traffic_cone_small_{0,1}.glb | same | | 752 / 200 | 407 / 128 | 0.48 high | small cone |
+| props/traffic_cone_tall_{0,1}.glb | same | | 752 / 200 | 407 / 128 | 0.94 high | tall cone |
+| props/traffic_barrier_panel_{0,1}.glb | same | | 236 / 135 | 397 / 128 | 0.70 x 1.45 x 0.45, face +Z | red/white chevron delineator panel on a rubber foot (turned to face +Z) |
+| props/traffic_bollard_{0,1}.glb | same | | 434 / 150 | 400 / 127 | 1.20 high | orange flexible bollard on a foot |
+| props/traffic_bar_{0,1}.glb | same | | 220 / 80 | 392 / 123 | 1.05 long (along Z), origin at the centre | yellow/black bar between cones (y 0.69) or panels (y 1.42) |
+| props/traffic_cone_lamp_{0,1}.glb | same | | 710 / 201 | 419 / 132 | | amber warning lamp (emissive lens), clamps on a cone top (y 0.61) |
+| props/traffic_panel_lamp_{0,1}.glb | same | | 626 / 199 | 416 / 132 | | amber lamp for the panel post (y 1.34) |
+| props/tent_canopy_{0,1}.glb | "Tent canopy rectangular", MozillaHubs | 1976 | 1976 / 1954 | 580 / 188 | 6.0 x 2.66 x 7.1, eave 2.2 | service-park / spectator canopy: stylised open frame of thin bars with a blue tiled roof; made double-sided. LOD1 only re-encodes textures (the frame is 2-triangle bars, nothing to simplify) |
+
+Notes:
+- The tent model is not a 3 x 4.5 m pop-up gazebo: its proportions (41 x 48 footprint, 15 eave, 18 ridge, in model units)
+  give a 1.3 m roof at 3 m width. It was scaled uniformly so the eave is 2.2 m (6 x 7.1 m footprint) instead; it
+  reads as an open marquee frame, quite stylised (blue chequered roof). A real pop-up gazebo model is still wanted.
+- The cone set also holds tipped / stacked cones; the upright exemplars were taken. Pieces share one 1024 atlas
+  (each file carries its own copy, ~0.3 MB; LOD1 512).
+
+### Driver (rigged here) -> assets/characters/driver_rigged.glb (19 677 tris, 1024 WebP, 692 KB) + driver_rigged_1.glb (4 999 tris, 512, 262 KB)
+"car racer driver, T pose" by Chenzoss (19.7k tris, not rigged), CC BY 4.0. tools/rig_driver.mjs rigs it to the
+65-bone Mixamo skeleton of anim_library.glb (same bone names, identity rest rotations, T-pose), so the library
+clips play on it directly (src/people/driver.js adaptClip scales the Hips translation: 0.836 m rest hips here vs 0.961).
+- Height 1.80 m with the helmet, feet on y = 0, facing +Z.
+- Joints from landmarks on a dense surface sampling: armpit, thinnest wrist section, knuckles, the thumb lobe,
+  crotch, knee, ankle, heel / toe, collar / helmet bottom; spine spaced like the library. The gloves are mitten-like
+  (index finger separate, middle / ring / pinky fused): the three fused fingers get their own bones but curl together.
+- Weights: distance to bone segments with side / region masks (arms never on the torso, one leg never on the other,
+  hands not on the sleeve), Gaussian falloff (18 mm), 4 smoothing passes over the welded mesh, max 4 influences,
+  normalised; helmet rigid on the head.
+- Clips in the file: Drive (seated, hands at 9 and 3 on a 0.175 m wheel tilted 0.42 rad, right foot on the throttle,
+  left by the clutch) and CoDriver (seated, an open pacenote book held palms-up in both hands, head down to read),
+  both 4 s loops with a slow breath. Pose space: origin on the seat cushion under the hips, +Z forward;
+  wheel / book reference points are in asset.extras.poseRef (wheelCenter [0, 0.455, 0.306], bookCenter [0, 0.396, 0.237]).
+- Runtime: src/people/driver.js (loadDriver, setPose, playClip, setHands(left, right, {center, normal}) two-bone IK
+  onto the rim with a grip frame, rimPoint / wheelFrame helpers, lookAt with clamped eased head / neck), src/people/ik.js.
+- Checked: library clips (Sitting Idle, Wave, Walk, Cheering, Clapping, Squat, Talking On Phone, Pointing) and the
+  poses rendered on the rig in Node (CPU skinning, tools/rig_driver.mjs maths) and in headless Chromium
+  (docs/sheets/driver_*_sheet.jpg); validator 0 errors.
+

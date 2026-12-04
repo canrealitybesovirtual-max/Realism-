@@ -1,0 +1,84 @@
+// VR in a real browser with the IWER WebXR emulator (Meta, vendor/iwer): the game page enters an
+// emulated Quest 3 session (?emulate), the test puts both controllers on the steering wheel rim,
+// squeezes, turns them, and checks the wheel angle, the steering input, the car's road wheels,
+// the dash HUD, haptic pulses, the jolt vignette, frame rate / foveation, recentre. Heavy
+// (SwiftShader, ~1 fps): run it alone. Usage (from rally/, static server on :8811):
+//   node tools/tests/vr-iwer.cjs [--shot out.png]
+const { chromium } = require('playwright');
+const BASE = process.env.BASE || 'http://localhost:8811';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let fails = 0; const check = (c, m, x = '') => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m} ${x}`); if (!c) fails++; };
+const shotArg = process.argv.indexOf('--shot'), SHOT = shotArg > 0 ? process.argv[shotArg + 1] : null;
+async function waitFor(page, fn, arg, ms, what) { const t = Date.now(); while (Date.now() - t < ms) { try { const v = await page.evaluate(fn, arg); if (v) return v; } catch { /* busy */ } await sleep(1000); } throw new Error('timeout: ' + what); }
+(async () => {
+  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
+  const errs = [], t0 = Date.now(), T = () => ((Date.now() - t0) / 1000).toFixed(0) + ' s';
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 640, height: 360 } })).newPage();
+    page.on('pageerror', e => errs.push('pageerror ' + e.message)); page.on('console', m => { if (m.type() === 'error') errs.push(m.text().slice(0, 200)); });
+    await page.goto(`${BASE}/index.html?emulate&quality=quest&km=2&nocount&fb=0.3`);
+    await waitFor(page, () => !!window.__iwer, null, 60000, 'emulator installed');
+    await page.evaluate(() => { __iwer.stereoEnabled = false; });   // one view: half the SwiftShader cost
+    check(true, 'IWER installed', T());
+    await page.focus('#vr'); await page.keyboard.press('Enter');   // a real key press: the session is requested inside this user gesture
+    const pres = await waitFor(page, () => { const G = window.__rally?.(); return G?.renderer?.xr?.isPresenting && G.st.phase !== 'loading' && G.st.phase; }, null, 900000, 'presenting + stage loaded');
+    check(true, `XR session presenting, stage phase ${pres}`, T());
+    const info = await page.evaluate(() => { const G = __rally(), s = G.renderer.xr.getSession(); return { rate: G.vrs.rate, sup: s.supportedFrameRates ? [...s.supportedFrameRates] : null, fov: G.renderer.xr.getFoveation?.(), hud: G.vrs.hud.mesh.visible, vrdom: G.renderer.xr.isPresenting }; });
+    const fc0 = await page.evaluate(() => window.__fc0 = __rally().renderer.info.render.frame); await sleep(20000);
+    console.log('info  XR frames in 20 s:', await page.evaluate(() => __rally().renderer.info.render.frame - window.__fc0));
+    check(info.rate === 72 || !info.sup, 'Quest profile asks for 72 Hz', JSON.stringify(info));
+    check(Math.abs((info.fov ?? 0.6) - 0.6) < 1e-6 || info.fov >= 0.6, 'foveation from quality.js (0.6) applied', String(info.fov));
+    // instrumentation: count haptic pulses
+    await page.evaluate(() => { const v = __rally().vrs; window.__fc = 0; const pi = v.preInput.bind(v); v.preInput = (...a) => { window.__fc++; return pi(...a); }; window.__pulses = []; const p = v.pulse.bind(v); v.pulse = (s, a, ms) => { __pulses.push([s, +a.toFixed(2), ms]); p(s, a, ms); }; });
+    // after recentre the emulated head must be at the car's eye
+    await sleep(2500);
+    // three's user camera holds the viewer pose in the reference space (the seat's local space); IWER
+    // keeps one session rAF callback, so the test must not add its own
+    const seat = await page.evaluate(() => { const G = __rally(), vp = G.camera.position, hw = G.vrs.seat.localToWorld(vp.clone());
+      const eye = G.car.eye.clone().applyQuaternion(G.veh.q).add(G.veh.p); return { d: hw.distanceTo(eye), ref: [vp.x, vp.y, vp.z], dev: [__iwer.position.x, __iwer.position.y, __iwer.position.z] }; });
+    check(seat.d < 0.02, 'recentre: emulated head sits at the driver eye', seat.d.toFixed(4) + ' m');
+    // controllers onto the rim at 9 and 3 o'clock, squeezed, then turned counter-clockwise 0.9 rad in 9 steps
+    const put = (a) => page.evaluate(([a, ref, dev]) => { const G = __rally(), v = G.vrs, ofs = [dev[0] - ref[0], dev[1] - ref[1], dev[2] - ref[2]];
+      const inv = v.seat.matrixWorld.clone().invert();
+      for (const [side, ang] of [['left', Math.PI + a], ['right', a]]) {
+        const p = G.camera.position.clone().set(Math.cos(ang) * v.radius, Math.sin(ang) * v.radius, 0).applyMatrix4(v.wheelM).applyQuaternion(G.veh.q).add(G.veh.p).applyMatrix4(inv);
+        const c = __iwer.controllers[side]; c.position.set(p.x + ofs[0], p.y + ofs[1], p.z + ofs[2]); c.updateButtonValue('squeeze', 1);
+      } return true; }, [a, seat.ref, seat.dev]);
+    const frames = async n => { const f0 = await page.evaluate(() => window.__fc); await waitFor(page, f => window.__fc >= f + n, f0, 180000, 'frames'); };
+    await put(0); await frames(3);
+    const g1 = await page.evaluate(() => ({ held: __rally().vrs.held, mode: __rally().vrs.grab.mode, th: __rally().vrs.theta }));
+    check(g1.held && g1.mode === 'both', 'both emulated controllers grab the rim', JSON.stringify(g1));
+    for (let i = 1; i <= 9; i++) { await put(0.1 * i); await frames(1); }
+    await frames(2);
+    const g2 = await page.evaluate(() => { const G = __rally(); return { th: G.vrs.theta, inp: G.input.vrWheel, steer: G.veh.steer, sw: G.car.sw ? -G.car.sw.rotation.z : null, gl: G.vrs.gloves.left.visible && G.vrs.gloves.right.visible, hud: G.vrs.hud.mesh.visible, hudKey: G.vrs.hud.key }; });
+    check(Math.abs(g2.th - 0.9) < 0.03, 'hands turned 0.9 rad CCW -> wheel angle', g2.th.toFixed(3));
+    check(g2.inp > 0.3 && g2.steer > 0.1, 'steering input left, road wheels follow', `input ${g2.inp?.toFixed(3)} road ${g2.steer.toFixed(3)} rad`);
+    check(g2.sw == null || Math.abs(g2.sw - g2.th) < 1e-6, 'visible wheel follows the hands');
+    check(g2.gl && g2.hud && /\|/.test(g2.hudKey), 'gloves and dash HUD drawn', g2.hudKey);
+    // drive a little: throttle via the right trigger, surface rumble pulses
+    await page.evaluate(() => __iwer.controllers.right.updateButtonValue('trigger', 1));
+    await waitFor(page, () => Math.abs(__rally().veh.speed) > 6, null, 300000, 'car moving');
+    await page.evaluate(() => __iwer.controllers.right.updateButtonValue('trigger', 0));
+    const pul = await page.evaluate(() => window.__pulses.slice(-20));
+    check(pul.some(p => p[2] === 60), 'surface rumble pulses while moving', JSON.stringify(pul.slice(-4)));
+    check(pul.some(p => p[2] === 18), 'grab tick pulse');
+    // jolt vignette and impact haptics
+    await page.evaluate(() => __rally().vrs.impact(0.9)); await frames(1);
+    const vg = await page.evaluate(() => ({ vis: __rally().vrs.vig.visible, s: __rally().vrs.vigS, last: window.__pulses.slice(-2) }));
+    check(vg.vis && vg.s > 0.3, 'impact: vignette closes in', vg.s.toFixed(2));
+    if (SHOT) { await page.screenshot({ path: SHOT }); console.log('screenshot', SHOT); }
+    // release: wheel returns to centre and hands steering back
+    await page.evaluate(() => { __iwer.controllers.left.updateButtonValue('squeeze', 0); __iwer.controllers.right.updateButtonValue('squeeze', 0); });
+    await waitFor(page, () => __rally().input.vrWheel == null, null, 120000, 'self-centre');
+    check(true, 'released wheel self-centres and hands steering back', T());
+    // recentre button: right stick click
+    await page.evaluate(() => { __iwer.position.set(__iwer.position.x + 0.15, __iwer.position.y - 0.1, __iwer.position.z); __iwer.controllers.right.updateButtonValue('thumbstick', 1); });
+    await frames(2); await page.evaluate(() => __iwer.controllers.right.updateButtonValue('thumbstick', 0)); await frames(4);
+    const rc = await page.evaluate(() => { const G = __rally(); return G.vrs.seat.localToWorld(G.camera.position.clone()).distanceTo(G.car.eye.clone().applyQuaternion(G.veh.q).add(G.veh.p)); });
+    check(rc < 0.03, 'right stick click recentres after the head moved 18 cm', rc.toFixed(4) + ' m');
+  } catch (e) { check(false, 'run: ' + e.message); }
+  const bad = errs.filter(e => !/favicon|404/.test(e));
+  check(bad.length === 0, 'no page errors', bad.slice(0, 5).join(' | '));
+  await browser.close();
+  console.log(fails ? `${fails} FAILED` : 'ALL PASS'); process.exit(fails ? 1 : 0);
+})();

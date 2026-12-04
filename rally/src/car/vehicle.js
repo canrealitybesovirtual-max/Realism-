@@ -35,11 +35,13 @@ const RPM = 60 / (2 * Math.PI);
 
 export const CAR = {
   mass: 1390, I: new THREE.Vector3(2350, 2550, 640),      // with crew; pitch (x, left axis), yaw (y), roll (z, forward axis)
-  cogH: 0.5, wheelR: 0.33, wheelI: 1.15, track: 1.54, front: 1.13, rear: 1.37,
+  // geometry measured from the car model (assets/cars/fabia.json, tools/build_cars.mjs): wheelbase 2.477, track 1.575,
+  // tyre radius 0.321 (the real Fabia R5: 2.478 m wheelbase); the cog keeps the tuned 45 / 55 split along the wheelbase
+  cogH: 0.5, wheelR: 0.321, wheelI: 1.15, track: 1.575, front: 1.12, rear: 1.357,
   Lmax: 0.40, Lmin: 0.16, k: [34000, 34000, 30000, 30000], cB: 2800, cR: 4300, bump: 220000, arb: [9000, 6500],
   maxSteer: 0.56, brakeT: 3400, brakeBias: 0.72, handbrakeT: 3600,
   gears: [-3.0, 0, 2.93, 2.29, 1.79, 1.4, 1.1], final: 4.3, Ie: 0.17, clutchT: 650,
-  CdA: 0.78, ClA: 0.35, box: new THREE.Vector3(0.88, 0.72, 2.05), boxY: 0.42,
+  CdA: 0.78, ClA: 0.35, box: new THREE.Vector3(0.91, 0.72, 2.0), boxY: 0.42,   // body half extents (model: 1.82 x 3.99 m)
 };
 // Tuning that does not depend on the body shape (tyre carcass, bump stops, drivetrain logic).
 export const TUNE = {
@@ -446,18 +448,28 @@ export class Vehicle {
       const dx = o.x - this.p.x, dz = o.z - this.p.z;
       if (dx * dx + dz * dz > (o.r + reach) * (o.r + reach)) continue;
       const lx = dx * left.x + dz * left.z, lz = dx * fwd.x + dz * fwd.z;     // local (x left, z fwd)
-      const cx = clamp(lx, -B.x, B.x), cz = clamp(lz, -B.z, B.z);
+      let cx = clamp(lx, -B.x, B.x), cz = clamp(lz, -B.z, B.z);
       let ex = lx - cx, ez = lz - cz, dist = Math.sqrt(ex * ex + ez * ez);
       if (dist >= o.r) continue;
-      if (dist < 1e-4) { ex = lx; ez = 0; }
-      const pen = o.r - dist, el = Math.sqrt(ex * ex + ez * ez) || 1;
+      let pen = o.r - dist;
+      if (dist < 1e-4) {   // centre inside the footprint (fast hit): push out through the nearest edge, never sideways through
+        const dX = B.x - Math.abs(lx), dZ = B.z - Math.abs(lz);
+        if (dZ < dX) { ex = 0; ez = lz < 0 ? -1 : 1; cz = ez * B.z; pen = o.r + dZ; } else { ez = 0; ex = lx < 0 ? -1 : 1; cx = ex * B.x; pen = o.r + dX; }
+      }
+      const el = Math.sqrt(ex * ex + ez * ez) || 1;
       n.set(-(ex / el) * left.x - (ez / el) * fwd.x, 0, -(ex / el) * left.z - (ez / el) * fwd.z).normalize();   // pushes car away
       wp.set(this.p.x + cx * left.x + cz * fwd.x, this.p.y, this.p.z + cx * left.z + cz * fwd.z);
       r.subVectors(wp, this.p); vp.crossVectors(this.w, r).add(this.v);
       const vn = vp.dot(n);
       if (o.t >= 2 && o.brk && this.breakProp(o, vn, n, r, F, Tq, dt)) continue;
       const kS = o.soft ? 60000 : 900000, cS = o.soft ? 9000 : 40000;
-      const fN = Math.max(0, kS * pen - cS * vn);
+      let fN;
+      if (!o.soft && vn < -0.5) {   // closing on a hard obstacle: one inelastic impulse (effective mass at the contact) stops
+        _q.copy(this.q).invert();   // the approach this step; a spring alone lets a fast car run 0.5 m into a tree
+        const rb = T.tmp.copy(r).applyQuaternion(_q), nb = T.Iw.copy(n).applyQuaternion(_q);
+        const ax = rb.y * nb.z - rb.z * nb.y, ay = rb.z * nb.x - rb.x * nb.z, az = rb.x * nb.y - rb.y * nb.x;
+        fN = kS * pen + -vn * (1 + 0.15 * Math.min(1, 4 / -vn)) / (1 / C.mass + ax * ax / C.I.x + ay * ay / C.I.y + az * az / C.I.z) / dt;
+      } else fN = Math.max(0, kS * pen - cS * vn);
       ft.copy(vp).addScaledVector(n, -vn); const vt = ft.length(); if (vt > 1e-3) ft.multiplyScalar(-Math.min(0.4 * fN, vt * 6000) / vt); else ft.set(0, 0, 0);
       f.copy(n).multiplyScalar(fN).add(ft); F.add(f); Tq.add(T.tmp.crossVectors(r, f));
       if (vn < -2 && !o.soft) this.hit(cx, 0.2, cz, -vn, o.t === 0 ? 'tree' : 'rock');
@@ -489,6 +501,13 @@ export class Vehicle {
     this.impacts.push({ local: new THREE.Vector3(x, y, z), v, k, what, t: performance.now() });
     if (this.impacts.length > 16) this.impacts.shift();
   }
-  shift(d) { if (this.shiftT > 0) return; this.auto = false; const n = Math.max(0, Math.min(CAR.gears.length - 1, this.gear + d)); if (n !== this.gear) { this.gear = n; this.shiftT = 0.07; this.locked = false; } }
+  // Manual sequential shift. Like the real box: reverse only near standstill, and the ECU refuses a
+  // downshift that would take the engine past the limiter (a 'money shift' would lock the wheels).
+  shift(d) {
+    if (this.shiftT > 0) return; this.auto = false; const n = Math.max(0, Math.min(CAR.gears.length - 1, this.gear + d));
+    if (n === this.gear || (n === 0 && Math.abs(this.speed) > 2)) return;
+    if (n >= 2 && d < 0 && this.gear >= 2 && this.rpm * CAR.gears[n] / CAR.gears[this.gear] > TUNE.revCut) return;
+    this.gear = n; this.shiftT = 0.07; this.locked = false;
+  }
   state() { return { p: this.p.toArray(), q: this.q.toArray(), v: this.v.toArray(), w: this.w.toArray(), rpm: this.rpm, gear: this.gear, steer: this.steer, spins: this.wheels.map(w => w.spin), L: this.wheels.map(w => w.L) }; }
 }

@@ -183,6 +183,8 @@ for (const A of ASSETS) {
     for (const n of meshNodes(doc, A.nodes)) for (const p of n.getMesh().listPrimitives()) ps.push(primArrays(n, p));
     // centre on the base
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, y0 = 1e9; for (const d of ps) for (let i = 0; i < d.pos.length; i += 3) { x0 = Math.min(x0, d.pos[i]); x1 = Math.max(x1, d.pos[i]); z0 = Math.min(z0, d.pos[i + 2]); z1 = Math.max(z1, d.pos[i + 2]); y0 = Math.min(y0, d.pos[i + 1]); }
+    // solid props: base at the 2nd percentile of height (a stray root / splinter below must not lift it)
+    if (!A.cards) { const ys = []; for (const d of ps) for (let i = 1; i < d.pos.length; i += 3) ys.push(d.pos[i]); ys.sort((a, b) => a - b); y0 = ys[Math.floor(ys.length * 0.02)]; }
     for (const d of ps) for (let i = 0; i < d.pos.length; i += 3) { d.pos[i] -= (x0 + x1) / 2; d.pos[i + 1] -= y0; d.pos[i + 2] -= (z0 + z1) / 2; }
     // group by material
     const byMat = new Map(); for (const d of ps) { const k = d.mat; if (!byMat.has(k)) byMat.set(k, []); byMat.get(k).push(d); }

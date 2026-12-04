@@ -18,7 +18,7 @@ const CSS = `
 .ui-panel .col{display:flex;flex-direction:column;gap:8px}
 .ui-panel .muted{color:#8d99a6;font-size:12px}
 .ui-credits li{margin:6px 0;color:#d6dde4;font-size:13px}
-.ui-credits li a{color:#9cc8ff}
+.ui-panel a{color:#9cc8ff}
 .ui-nc{display:inline-block;margin-right:6px;padding:0 6px;border-radius:4px;background:#7a2a1d;color:#ffd9cf;font:700 11px system-ui}
 .ui-stages{display:flex;flex-direction:column;gap:6px;margin:6px 0 4px}
 .ui-stage{text-align:left;padding:8px 10px;border-radius:6px;border:1px solid #33404c;background:#0b0f13;color:#e8eaed;cursor:pointer;font:12px ui-monospace,monospace}
@@ -51,7 +51,7 @@ export class Modal {
     document.body.appendChild(this.root);
   }
   get isOpen() { return !this.root.hidden; }
-  open() { this.root.hidden = false; this.back = document.activeElement; (this.root.querySelector('button,select,input,a') || this.closeBtn).focus(); padNav(this.root, () => this.isOpen, () => this.close()); }
+  open() { this.root.hidden = false; this.back = document.activeElement; (this.root.querySelector('button:not(:disabled),select,input,a[href]') || this.closeBtn).focus(); padNav(this.root, () => this.isOpen, () => this.close(), () => !this.suspended); }
   close() { if (this.root.hidden) return; this.root.hidden = true; this.back?.focus?.(); this.onClose?.(); }
 }
 // Arrow keys move focus between the panel's controls (buttons, selects, inputs, links).
@@ -64,16 +64,16 @@ export function navKeys(e, root) {
 }
 // Gamepad while a panel is open: d-pad / stick moves focus, A activates, B closes. Runs its own
 // rAF poll until the panel closes (the game loop's input stays untouched).
-export function padNav(root, isOpen, close) {
+export function padNav(root, isOpen, close, active = () => true) {
   if (!navigator.getGamepads) return;
-  const prev = {}; let first = true, repeatT = 0;
+  const prev = {}, tok = root._padTok = (root._padTok || 0) + 1; let first = true, repeatT = 0;
   const tick = () => {
-    if (!isOpen()) return;
+    if (!isOpen() || root._padTok !== tok) return;   // closed, or a newer open() runs its own poll
     for (const p of navigator.getGamepads() || []) {
       if (!p || p.mapping !== 'standard') continue;
       const b = i => (p.buttons[i]?.value || 0) > 0.5, ay = p.axes[1] || 0;
       const st = { up: b(12) || ay < -0.6, down: b(13) || ay > 0.6, a: b(0), b: b(1), start: b(9) };
-      if (first) { Object.assign(prev, st); first = false; continue; }   // a button held while opening does not act
+      if (first || !active()) { Object.assign(prev, st); first = false; continue; }   // a button held while opening (or while a sub-panel is on top) does not act
       const f = [...root.querySelectorAll('button:not(:disabled),select,input,a[href]')].filter(x => x.offsetParent !== null);
       const i = f.indexOf(document.activeElement), now = performance.now();
       if ((st.down && !prev.down) || (st.up && !prev.up) || ((st.down || st.up) && now > repeatT)) {

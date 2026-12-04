@@ -10,6 +10,7 @@
 // lib[kind] = { bands: [{ d, parts: [{ geo, mat, shadow }] }], obst: { r, h } | null, size: Vector3 }
 // Band d = maximum camera distance for that band (metres, before q.lodScale).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { U } from './materials.js';
 import { model, set } from './assets.js';
 import { LOOK } from './look.js';
@@ -60,7 +61,7 @@ function windMat(m, k, flut, key, extra) {
   return m;
 }
 // light through thin foliage toward the eye (back-lit needles / grass glow), and crown normal blend
-function foliageExtra({ crown = false, ground = false, groundTex = null, bias = -0.6, trans = 0.55 } = {}) {
+function foliageExtra({ crown = false, ground = false, groundTex = null, bias = -0.6, trans = 0.55, fadeEnd = 0 } = {}) {
   return s => {
     let mapCode = `vec4 sampledDiffuseColor = texture2D(map, vMapUv, ${bias.toFixed(2)}); diffuseColor *= sampledDiffuseColor;`;
     if (crown) {
@@ -92,7 +93,8 @@ function foliageExtra({ crown = false, ground = false, groundTex = null, bias = 
           wp0 = instanceMatrix[3].xyz;
           #endif
           vec3 g0 = textureLod(tG0, wp0.xz * uGS.x, 7.).rgb, g1 = textureLod(tG1, wp0.xz * uGS.y, 7.).rgb;
-          vGround = mix(g1, g0, aInst.x); vH = transformed.y;`);
+          vGround = mix(g1, g0, aInst.x); vH = transformed.y;
+          ${fadeEnd ? `transformed *= smoothstep(${fadeEnd.toFixed(1)}, ${(fadeEnd * 0.72).toFixed(1)}, length((modelMatrix * vec4(wp0, 1.)).xyz - cameraPosition));` : ''}`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGround; varying float vH;');
       mapCode += ` float bh = smoothstep(.0, .3, vH); diffuseColor.rgb = mix(vGround * .75, diffuseColor.rgb, .35 + .65 * bh) * mix(.55, 1., bh);`;
     }
@@ -166,7 +168,7 @@ let impQuad; const quad = () => impQuad || (impQuad = (() => { const g = new THR
 
 // distance bands per kind group (metres, PC; multiplied by q.lodScale)
 const BANDS = {
-  tree: [40, 95, Infinity], sap: [30, 70], deadTree: [45, 120], grass: [14, 32], fern: [18, 42], shrub: [32, 90],
+  tree: [40, 95, Infinity], sap: [30, 70], deadTree: [45, 120], grass: [18, 44], fern: [22, 50], shrub: [32, 90],
   rock: [35, 120], log: [35, 110], small: [18, 40],
 };
 // kind -> asset
@@ -183,7 +185,7 @@ export async function buildVegLib(renderer, q, world) {
   const B = BIOMES[world?.biome || 'forest'], gs = [set(B.ground[0]).diff, set(B.ground[1]).diff, new THREE.Vector2(1 / 3.2, 1 / 2.4)];
   const [TJ, TB] = await bin('trees'), [PJ, PB] = await bin('props');
   const lib = {}, mats = new Map();
-  const band = (key, list) => BANDS[key].map((d, i) => ({ d: d * s, parts: list[i] || [] }));
+  const band = (key, list) => BANDS[key].map((d, i) => ({ d: d * s * (key === 'grass' || key === 'fern' || key === 'small' ? (q.groundScale ?? 1) : 1), parts: list[i] || [] }));
   // ---- trees ----
   const cardMat = {};
   for (const sp of ['fir', 'pine']) {
@@ -195,8 +197,16 @@ export async function buildVegLib(renderer, q, world) {
     windMat(m, 0.0011, 0.004, 'wood2'); mats.set(k, m); return m; };
   for (const [kind, id] of Object.entries(TREE_K)) {
     const t = TJ.trees[id]; if (!t) continue;
-    const lodParts = t.lods.map(l => [
-      ...l.wood.map(w => ({ geo: geom(TB, w), mat: woodMat(w.tex), shadow: true })),
+    // wood: separate trunk / branch / dead-branch materials near (PC); one merged part with the trunk
+    // bark material for LOD1 and on Quest (fewer draw calls, bark reads the same at that size)
+    const lite = q.texQ === 'lo';
+    const woodParts = (l, L) => {
+      if (L === 0 && !lite) return l.wood.map(w => ({ geo: geom(TB, w), mat: woodMat(w.tex), shadow: true }));
+      const trunk = l.wood.find(w => /trunk/.test(w.mat)) || l.wood[0];
+      return [{ geo: mergeGeometries(l.wood.map(w => geom(TB, w))), mat: woodMat(trunk.tex), shadow: true }];
+    };
+    const lodParts = t.lods.map((l, L) => [
+      ...woodParts(l, L),
       ...(l.cards ? [{ geo: geom(TB, l.cards, { crown: [l.cards.crown, 3], shade: [l.cards.shade, 1] }), mat: cardMat[t.sp], shadow: true }] : []),
     ]);
     let parts = lodParts;
@@ -205,7 +215,7 @@ export async function buildVegLib(renderer, q, world) {
       const cT = vtex(`imp_${id}_c`, { srgb: true, flip: true, q: tq }), nT = vtex(`imp_${id}_n`, { flip: true, q: tq });
       for (const x of [cT, nT]) { x.wrapS = x.wrapT = THREE.ClampToEdgeWrapping; }
       const mat = impostorMaterial(cT, nT, imp, q), dm = impostorMaterial(cT, nT, imp, q, true);
-      parts = [...lodParts, [{ geo: quad(), mat, depthMat: dm, shadow: true, imp: true }]];
+      parts = [...lodParts, [{ geo: quad(), mat, depthMat: dm, shadow: (q.shadowFar || 0) > BANDS.tree[1] * s, imp: true }]];
     }
     lib[kind] = { bands: band(t.small ? 'sap' : 'tree', parts), obst: t.small ? null : { r: t.trunkR + 0.05, h: 30 }, size: new THREE.Vector3(t.radius * 2, t.height, t.radius * 2), height: t.height };
   }
@@ -215,7 +225,7 @@ export async function buildVegLib(renderer, q, world) {
     const m = new THREE.MeshStandardMaterial({ map: p.tex.map && vtex(p.tex.map, { srgb: true, q: tq, flip: fl }), normalMap: p.tex.nor && vtex(p.tex.nor, { q: tq, flip: fl }), roughnessMap: p.tex.arm && vtex(p.tex.arm, { q: tq, flip: fl }),
       roughness: p.tex.arm ? 1 : (p.rough ?? 0.85), metalness: 0, side: p.double ? THREE.DoubleSide : THREE.FrontSide, alphaTest: p.cut ? 0.45 : 0, alphaToCoverage: p.cut && ms, vertexColors: !!p.vcol });
     const [wk, fl2] = WINDY[grp] || [0, 0];
-    if (p.cut) windMat(m, wk, fl2, 'prop' + grp + ground + (p.vcol ? 'v' : ''), foliageExtra({ ground, groundTex: gs, trans: grp === 'grass' ? 1.3 : 0.8 }));
+    if (p.cut) windMat(m, wk, fl2, 'prop' + grp + ground + (p.vcol ? 'v' : ''), foliageExtra({ ground, groundTex: gs, trans: grp === 'grass' ? 1.3 : 0.8, fadeEnd: ground ? BANDS[grp][1] * s * (q.groundScale ?? 1) : 0 }));
     else if (wk) windMat(m, wk, fl2, 'propw' + grp);
     mats.set(k, m); return m; };
   for (const [kind, [id, grp]] of Object.entries(PROP_K)) {

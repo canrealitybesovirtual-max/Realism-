@@ -1,0 +1,121 @@
+{
+ "id": "rallycar",
+ "credit": "Rally Car by SpatialNeglect, CC-BY-NC-4.0 (NON-COMMERCIAL, development only), https://sketchfab.com/3d-models/rally-car-e0dfd3b6d19947df85002fd8de0a3a02",
+ "licence": "CC-BY-NC-4.0",
+ "lhd": true,
+ "wheels": [
+  {
+   "c": [
+    0.7847,
+    0.3293,
+    1.2388
+   ],
+   "r": 0.3296,
+   "width": 0.2121
+  },
+  {
+   "c": [
+    -0.7778,
+    0.3293,
+    1.2392
+   ],
+   "r": 0.3296,
+   "width": 0.2121
+  },
+  {
+   "c": [
+    0.7946,
+    0.3293,
+    -1.2393
+   ],
+   "r": 0.3296,
+   "width": 0.2121
+  },
+  {
+   "c": [
+    -0.791,
+    0.3293,
+    -1.238
+   ],
+   "r": 0.3296,
+   "width": 0.2121
+  }
+ ],
+ "wheelbase": 2.4776,
+ "track": 1.574,
+ "wheelR": 0.3296,
+ "sw": {
+  "hub": [
+   0.3797,
+   0.8293,
+   0.2336
+  ],
+  "normal": [
+   0.0006,
+   -0.2006,
+   0.9797
+  ],
+  "tilt": 0.202,
+  "yaw": 0.0006
+ },
+ "body": {
+  "min": [
+   -0.913,
+   0.103,
+   -2.097
+  ],
+  "max": [
+   0.917,
+   1.366,
+   2.109
+  ]
+ },
+ "tris": 84391,
+ "parts": {
+  "interior": 24003,
+  "body": 16379,
+  "paint": 18000,
+  "sw": 3330,
+  "glass": 1368,
+  "disp_lcd": 2,
+  "driver": 3000,
+  "hub0": 869,
+  "tyre0": 3600,
+  "disc0": 92,
+  "hub2": 895,
+  "tyre2": 3599,
+  "disc2": 92,
+  "hub3": 885,
+  "tyre3": 3600,
+  "disc3": 92,
+  "hub1": 893,
+  "tyre1": 3600,
+  "disc1": 92
+ },
+ "kb": 5891,
+ "lod1": {
+  "tris": 22212,
+  "kb": 1420,
+  "parts": {
+   "interior": 7045,
+   "body": 4386,
+   "paint": 4499,
+   "sw": 1993,
+   "glass": 684,
+   "disp_lcd": 2,
+   "driver": 761,
+   "hub0": 110,
+   "tyre0": 532,
+   "disc0": 92,
+   "hub2": 112,
+   "tyre2": 532,
+   "disc2": 92,
+   "hub3": 116,
+   "tyre3": 484,
+   "disc3": 92,
+   "hub1": 104,
+   "tyre1": 484,
+   "disc1": 92
+  }
+ }
+}

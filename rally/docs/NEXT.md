@@ -50,6 +50,21 @@ headless or in Node, report honestly, tick docs/PLAN.md.
 6. **Shipping pieces**: credits screen (all CC-BY lines, NC flagged), approved-seed list in the
    menu, determinism test (same stage code -> identical chunk hashes), autorun stage test,
    pause menu, restart / reset, settings saved.
+   Done (src/ui/: panel.js, settings.js, credits.js, seeds.js, pause.js; small hooks in main.js and
+   APPROVED in src/gen/world.js). Credits are parsed at runtime from docs/ASSETS.md (sections named
+   "Credits" or CC-BY), NC lines flagged "dev only", plus CC0 sources and software licences. Approved
+   stages list in the menu (click loads the code into every control; other GEN_VERSION greyed).
+   Settings (quality, km/h / mph, camera, volume, spoken pacenotes) in localStorage `rally.settings.v1`.
+   Pause: Esc / pad Menu / on-screen button; solo freezes physics, clock, audio and speech; resume,
+   restart stage, reset to road (+5 s), settings, quit to menu (reloads the page without autostart).
+   `?autopilot[=k]` makes src/car/autopilot.js drive the run. Tests: `node tools/tests/determinism.mjs`
+   (31 checks, ~5 s: same code -> identical road + chunk terrain / road / vegetation hashes in two
+   build orders, other seed differs, each modifier changes only its part, no Math.random) and
+   `node tools/tests/autorun.cjs [--secs N] [--extra "&biome=snow"]` (menu checks + real page with
+   autopilot; ~7 min for 8 s of game time in SwiftShader). Left open: no pause in the headset (no
+   in-world panel; Esc ignored while presenting); restart does not rebuild props broken on the run;
+   speech volume does not follow the volume slider; autorun covers seconds, not a full stage
+   (Node physics.mjs covers full stages).
 7. **Pull every other asset the game needs from the internet** (CC0 first, CC-BY with credits):
    recorded engine / turbo / anti-lag / gearbox / gravel / tarmac / skid / impact / rain / wind /
    forest ambience / spectator crowd sounds, co-driver voice samples; rigged characters (driver and

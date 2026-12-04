@@ -154,7 +154,11 @@ function veg(w, road, ox, oz, lod) {
     }
     // saplings: gaps (low clump value) inside forest, forest edges, road verge thicket
     const sapP = dens0 * (0.08 * fm * sm(0.2, -0.3, cl) + 0.22 * edge + 0.28 * verge * (rd > 3 ? 1 : 0)) * (snowy ? 0.7 : 1);
-    if (p < sapP && st < 0.8) { put(r.next() < pineShare(x, z) ? K.sapPine : K.sapFir, x, z, rot, 1.1 + r.next() * r.next() * 2.4, r, 0.85 + r.next() * 0.3, 0.06, fm); continue; }
+    if (p < sapP && st < 0.8) {
+      const pine = r.next() < pineShare(x, z);
+      if (r.next() < 0.4) put(pine ? K.pine1 : (r.next() < 0.5 ? K.fir1 : K.fir0), x, z, rot, 0.28 + r.next() * 0.3, r, 0.85 + r.next() * 0.3, 0.05, fm);   // young trees: the mid layer
+      else put(pine ? K.sapPine : K.sapFir, x, z, rot, 1.1 + r.next() * r.next() * 2.4, r, 0.85 + r.next() * 0.3, 0.06, fm);
+      continue; }
     let q = p - sapP;
     if (q < 0.10 * rockiness) { const v = r.next(); put(st > 0.4 || !fm ? K.rock : v < 0.33 ? K.mossRock : v < 0.66 ? K.mossRock2 : K.mossRock3, x, z, rot, 0.45 + r.next() * r.next() * 1.4, r, 0.85 + r.next() * 0.3, 0.5, fm); continue; }
     q -= 0.10 * rockiness;
@@ -179,13 +183,13 @@ function veg(w, road, ox, oz, lod) {
     if (desert) { if (p < 0.05) put(K.grassDry, x, z, rot, 0.6 + r.next() * 0.5, r, 0.9 + r.next() * 0.2, 0.2, 0); continue; }
     const cover = fm * dens0, patch = fbm(w.seed + 131, x / 16, z / 16, 2), verge = rd < 7 ? 1 - rd / 7 : 0;
     // grass: verges and openings dense, under the canopy sparse
-    const gp = Math.min(0.92, (0.86 * (1 - cover) + 0.18 * cover + 0.35 * verge) * (0.6 + 0.8 * sm(-0.4, 0.3, patch)));
+    const gp = Math.min(0.95, (0.9 * (1 - cover) + 0.22 * cover + 0.6 * verge) * (0.65 + 0.7 * sm(-0.4, 0.3, patch)));
     if (p < gp) {
       const dryG = r.next() < dry * 0.9 + (rd < 2.5 ? 0.15 : 0);
       const v = r.next(); put(dryG ? K.grassDry : v < 0.4 ? K.grass : v < 0.75 ? K.grass2 : K.grass3, x, z, rot, 0.75 + r.next() * 0.45, r, 0.85 + r.next() * 0.3, 0.12, fm); continue;
     }
     const q = (p - gp) / Math.max(0.08, 1 - gp);
-    if (cover > 0.3 && q < 0.22 * (0.5 + patch)) { put(r.next() < 0.5 ? K.fern : K.fern2, x, z, rot, 0.75 + r.next() * 0.6, r, 0.85 + r.next() * 0.3, 0.15, fm); continue; }
+    if (cover > 0.3 && q < 0.36 * (0.5 + patch)) { put(r.next() < 0.5 ? K.fern : K.fern2, x, z, rot, 0.75 + r.next() * 0.6, r, 0.85 + r.next() * 0.3, 0.15, fm); continue; }
     if (q < 0.30 && cover > 0.2) { put(r.next() < 0.5 ? K.twigs : K.branches, x, z, rot, 0.8 + r.next() * 0.9, r, 0.9 + r.next() * 0.2, 0.1, fm); continue; }
     if (q < 0.36 && cover < 0.6) put(K.weed, x, z, rot, 1.2 + r.next() * 1.2, r, 0.9 + r.next() * 0.2, 0.15, fm);
   }

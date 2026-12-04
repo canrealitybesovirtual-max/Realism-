@@ -29,7 +29,9 @@ just tighter; relief 0 vs 2 is the same hills flattened or exaggerated.
 ## Approval workflow
 1. Pick a seed and modifiers in the menu (or URL: `?seed=1977&biome=forest&jumps=0.6&relief=1.5`).
 2. Drive it or preview spots with `?auto&at=<metres>` (starts the car that far along the stage).
-3. Approved stages: add the stage code to `APPROVED` in `src/gen/world.js` (list shown in the menu).
+3. Approved stages: add the stage code to `APPROVED` in `src/gen/world.js` (a string, or
+   `{ code, name }`). The menu lists them under "Approved stages"; clicking one loads it into the controls
+   (codes made with another `GEN_VERSION` are shown greyed out).
 4. Changing the generator bumps `GEN_VERSION`; old codes then refuse to load in multiplayer
    instead of silently building a different stage.
 
@@ -37,3 +39,6 @@ just tighter; relief 0 vs 2 is the same hills flattened or exaggerated.
 - Never `Math.random()` in `src/gen/`. Use `rand(seed, STREAM.X, ...)` / `rngAt(...)`.
 - New features get their own stream (or a new key index) so existing placement does not move.
 - A cell's content depends only on (seed, stream, cell coordinates), never on generation order.
+- Check with `node tools/tests/determinism.mjs [--code <stage code>]` (Node, ~5 s): same code -> identical
+  road and chunk (terrain, road ribbon, vegetation) hashes, built in two orders; another seed differs;
+  each modifier changes only what the table above says; no `Math.random` during generation.

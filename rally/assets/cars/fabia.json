@@ -1,0 +1,121 @@
+{
+ "id": "fabia",
+ "credit": "Skoda Fabia R5 Rally Car by SenturyUK, CC-BY-4.0, https://sketchfab.com/3d-models/skoda-fabia-r5-rally-car-fe062f0fd05e43a6a32a88a1aa39ef14",
+ "licence": "CC-BY-4.0",
+ "lhd": true,
+ "wheels": [
+  {
+   "c": [
+    0.7892,
+    0.3226,
+    1.2386
+   ],
+   "r": 0.3214,
+   "width": 0.2337
+  },
+  {
+   "c": [
+    -0.7858,
+    0.3226,
+    1.2386
+   ],
+   "r": 0.3214,
+   "width": 0.2337
+  },
+  {
+   "c": [
+    0.7892,
+    0.3226,
+    -1.2388
+   ],
+   "r": 0.3214,
+   "width": 0.2337
+  },
+  {
+   "c": [
+    -0.7858,
+    0.3226,
+    -1.2388
+   ],
+   "r": 0.3214,
+   "width": 0.2337
+  }
+ ],
+ "wheelbase": 2.4774,
+ "track": 1.575,
+ "wheelR": 0.3214,
+ "sw": {
+  "hub": [
+   0.3164,
+   0.8485,
+   0.2296
+  ],
+  "normal": [
+   -0.0003,
+   -0.2885,
+   0.9575
+  ],
+  "tilt": 0.2926,
+  "yaw": -0.0004
+ },
+ "body": {
+  "min": [
+   -0.911,
+   0.099,
+   -1.904
+  ],
+  "max": [
+   0.907,
+   1.632,
+   2.087
+  ]
+ },
+ "tris": 112054,
+ "parts": {
+  "tyre1": 4280,
+  "tyre3": 4280,
+  "tyre0": 4285,
+  "tyre2": 4285,
+  "rim0": 2738,
+  "rim1": 2738,
+  "rim2": 2738,
+  "rim3": 2738,
+  "disp_shift": 8,
+  "body": 20938,
+  "paint": 23174,
+  "sw": 4102,
+  "interior": 31999,
+  "glass": 3381,
+  "disp_gear": 2,
+  "disc0": 92,
+  "disc1": 92,
+  "disc2": 92,
+  "disc3": 92
+ },
+ "kb": 4080,
+ "lod1": {
+  "tris": 26058,
+  "kb": 668,
+  "parts": {
+   "tyre1": 687,
+   "tyre3": 687,
+   "tyre0": 689,
+   "tyre2": 689,
+   "rim0": 1320,
+   "rim1": 1335,
+   "rim2": 1320,
+   "rim3": 1335,
+   "disp_shift": 8,
+   "body": 6172,
+   "paint": 5207,
+   "sw": 1364,
+   "interior": 3188,
+   "glass": 1687,
+   "disp_gear": 2,
+   "disc0": 92,
+   "disc1": 92,
+   "disc2": 92,
+   "disc3": 92
+  }
+ }
+}

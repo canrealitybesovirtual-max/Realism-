@@ -1,0 +1,62 @@
+<!doctype html><html><body style="margin:0;background:#000;overflow:hidden"><script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js","three/addons/":"../vendor/three/addons/"}}</script>
+<script type="module">
+// Car preview: a raw GLB (?f=assets-src/cars/x.glb) or the game's car model (?game=fabia|rallycar)
+// on a gravel plane under a shadowing sun, sky IBL and AgX, the game's light balance.
+// ?cam=x,y,z,tx,ty,tz  &fov  &hide=regex (node / mesh / material names)  &only=regex  &cockpit=1
+// &steer=-1..1 &spin=rad &L=suspension (game mode) &dirt=0..1 &dent=x,y,z,k &w &h
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { set } from '../src/render/assets.js';
+const P = new URLSearchParams(location.search), W = +(P.get('w') || 640), H = +(P.get('h') || 360);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H); renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = +(P.get('exp') || 1.0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x9fb8d4);
+const hdr = await new RGBELoader().loadAsync('../assets/hdri/' + (P.get('hdr') || 'kloofendal_48d_partly_cloudy') + '.hdr');
+const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromEquirectangular(hdr).texture; scene.environmentIntensity = +(P.get('env') || 0.8);
+if (P.has('bg')) { hdr.mapping = THREE.EquirectangularReflectionMapping; scene.background = hdr; }
+const sunDir = new THREE.Vector3(...(P.get('sun') || '-0.45,0.62,0.35').split(',').map(Number)).normalize();
+const sun = new THREE.DirectionalLight(0xfff0dc, +(P.get('sunI') || 3.2)); sun.position.copy(sunDir).multiplyScalar(30); scene.add(sun, sun.target);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); const sc = sun.shadow.camera; sc.left = sc.bottom = -6; sc.right = sc.top = 6; sc.near = 1; sc.far = 80; sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.02;
+const g = set('gravel_road'); for (const t of [g.diff, g.nor, g.arm]) t.repeat.set(20, 20);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: g.diff, normalMap: g.nor, aoMap: g.arm, roughnessMap: g.arm, metalnessMap: g.arm }));
+ground.receiveShadow = true; scene.add(ground);
+const hide = P.get('hide') ? new RegExp(P.get('hide'), 'i') : null, only = P.get('only') ? new RegExp(P.get('only'), 'i') : null;
+const nm = o => [o.name, o.parent?.name, o.material?.name].join('|');
+let car = null, root;
+if (P.has('game')) {
+  const { buildCar } = await import('../src/car/carModel.js'); const { CAR } = await import('../src/car/vehicle.js');
+  car = await buildCar(P.get('seed') || '1977', { id: P.get('game'), lod: +(P.get('lod') || 0) });
+  root = car.root; scene.add(root);
+  // a vehicle stand-in: at rest on the ground
+  const steer = +(P.get('steer') || 0) * CAR.maxSteer, L = +(P.get('L') || 0);
+  const wb = CAR.front + CAR.rear, wheels = [0, 1, 2, 3].map(i => { const fz0 = CAR.mass * 9.81 * (i < 2 ? CAR.rear : CAR.front) / wb / 2, Lst = CAR.Lmax - fz0 / CAR.k[i];
+    return { mount: new THREE.Vector3((i % 2 === 0 ? 1 : -1) * CAR.track / 2, CAR.wheelR - CAR.cogH + Lst, i < 2 ? CAR.front : -CAR.rear), L: Lst + L, angle: i < 2 ? steer : 0, spin: +(P.get('spin') || 0) }; });
+  const veh = { p: new THREE.Vector3(0, CAR.cogH + L, 0), q: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), +(P.get('yaw') || 0)), wheels, steer, dist: { gravel: +(P.get('dirt') || 0) * 20000 }, speed: 0, rpm: 3500, gear: 3 };
+  car.sync(veh, 0.016); if (car.setDirt) car.setDirt(+(P.get('dirt') || 0));
+  if (P.has('dent')) { const d = P.get('dent').split(',').map(Number); car.dent(new THREE.Vector3(d[0], d[1], d[2]), d[3]); }
+  car.cockpit.visible = P.has('cockpit'); if (car.setView) car.setView(P.has('cockpit') ? 'cockpit' : 'chase');
+  car.drawGauges?.({ rpm: 5200, gear: 3, kmh: 87 });
+  window.car = car; window.CAR = CAR; window.veh = veh;
+} else {
+  const gl = await new GLTFLoader().loadAsync('../' + P.get('f')); root = gl.scene; scene.add(root);
+  if (P.has('s')) root.scale.setScalar(+P.get('s'));
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root); const c = box.getCenter(new THREE.Vector3());
+  if (!P.has('raw')) { root.position.x -= c.x; root.position.z -= c.z; root.position.y -= box.min.y; }
+  if (P.has('livery')) { let src = null, dst = []; root.traverse(o => { if (o.isMesh && o.material.name === P.get('livery').split(':')[0]) src = o.material; if (o.isMesh && o.material.name === P.get('livery').split(':')[1]) dst.push(o); }); for (const o of dst) { o.material = o.material.clone(); o.material.map = src.map; o.material.color.set(0xffffff); o.material.metalness = 0.1; o.material.roughness = 0.4; } }
+  window.list = []; root.traverse(o => { if (o.isMesh) window.list.push(nm(o)); });
+}
+root.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true;
+  const n = nm(o); if (hide && hide.test(n)) o.visible = false; if (only && !only.test(n)) o.visible = false;
+  if (P.has('mark') && new RegExp(P.get('mark'), 'i').test(n)) o.material = new THREE.MeshBasicMaterial({ color: 0xff00ff }); });
+const cam = new THREE.PerspectiveCamera(+(P.get('fov') || 45), W / H, 0.02, 500);
+if (P.has('eye') && car) { const v = P.get('eye').split(',').map(Number), h = car.info.sw.hub; car.eye.set(h[0] + v[0], h[1] + v[1], h[2] + v[2]).add(car.model.position); }
+if (P.get('cam') === 'eye' && car) { root.updateMatrixWorld(true); const e = car.eye.clone().applyMatrix4(root.matrixWorld); const d = (P.get('dir') || '0,-0.12,1').split(',').map(Number); cam.position.copy(e); cam.lookAt(e.x + d[0], e.y + d[1], e.z + d[2]); }
+else { const c = (P.get('cam') || '4.5,1.6,5.5,0,0.6,0').split(',').map(Number); cam.position.set(c[0], c[1], c[2]); cam.lookAt(c[3], c[4], c[5]); }
+window.frame = () => { renderer.render(scene, cam); const i = renderer.info.render; return { calls: i.calls, tris: i.triangles }; };
+await new Promise(r => setTimeout(r, +(P.get('wait') || 2500)));
+window.info = window.frame(); window.ready = true;
+</script></body></html>

@@ -32,6 +32,7 @@ canvas{display:block}
   <label>Length (km) <input id="km" type="number" min="2" max="30" value="12"></label>
   <details id="modsBox"><summary style="cursor:pointer;margin:10px 0;color:#c9d2db">Seed modifiers</summary><div id="mods"></div></details>
   <div class="note" id="code"></div>
+  <label>Car <select id="car"><option value="fabia">Skoda Fabia R5</option><option value="rallycar">Rally Car (CC-BY-NC, dev only)</option></select></label>
   <label>Drivetrain <select id="drive"><option value="awd">AWD</option><option value="rwd">RWD</option><option value="fwd">FWD</option></select></label>
   <label>Quality <select id="quality"><option value="auto">Auto</option><option value="pc">PC / PC VR</option><option value="quest">Quest 3 standalone</option></select></label>
   <label>VR comfort <span style="display:flex;gap:6px"><select id="vrHorizon" title="Horizon lock keeps your head level when the car rolls" style="width:107px"><option value="0">Horizon: car</option><option value="1">Horizon: level</option></select><select id="vrVignette" title="Darken the edges of the view on big jolts" style="width:107px"><option value="1">Vignette on</option><option value="0">Vignette off</option></select></span></label>
@@ -39,7 +40,7 @@ canvas{display:block}
   <label id="codeRow" hidden>Room code <input id="room" placeholder="4 digits"></label>
   <label id="nameRow">Driver name <input id="pname" maxlength="16" placeholder="shown on the results board"></label>
   <div class="row"><button class="go" id="play">Drive</button><button id="vr">Drive in VR</button></div>
-  <div class="note">Keys: W/S or arrows throttle / brake, A/D steer, Space handbrake, Q/E gear down / up, C camera, R reset to road, F3 profiler.<br>Pad: triggers, left stick, A/B gears, X handbrake. VR: grab the wheel with the grips (one or both hands), right trigger throttle, left trigger brake, X handbrake, A / B gears, Y reset, right stick click recentre, left stick click horizon lock.<br>Multiplayer: host presses Enter (pad Start / A) to start each run, B shows the board, V picks the car you watch, co-driver: E / Space / A calls the next note.</div>
+  <div class="note">Keys: W/S or arrows throttle / brake, A/D steer, Space handbrake, Q/E gear down / up, C camera, R reset to road, F3 profiler, Esc pause menu (restart, settings, quit).<br>Pad: triggers, left stick, A/B gears, X handbrake. VR: grab the wheel with the grips (one or both hands), right trigger throttle, left trigger brake, X handbrake, A / B gears, Y reset, right stick click recentre, left stick click horizon lock.<br>Multiplayer: host presses Enter (pad Start / A) to start each run, B shows the board, V picks the car you watch, co-driver: E / Space / A calls the next note.</div>
   <div class="note" id="load"></div>
 </div></div>
 <div id="hud"></div><div id="note"></div><div id="pace" style="position:fixed;left:50%;top:8%;transform:translateX(-50%);font:700 26px system-ui;color:#ffcf4a;text-shadow:0 2px 6px #000;pointer-events:none"></div><div id="prof"></div>
