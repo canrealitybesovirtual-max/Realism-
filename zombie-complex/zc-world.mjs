@@ -7,6 +7,7 @@ import { buildComplex, loadSetsG, levelAtY, LEVEL_Y, DIM, MSTAIR } from './zc-bu
 import { GFXOPT, finishTextures, signAtlas, LOOK, levelMaterial, waterMaterial, leafHook, propHook, ROOMK, roomLightInit, roomLightTick } from './zc-look.mjs';
 import { packLevel, lmUV, lmRect, vertexLitList } from './zc-light.mjs';
 import { initProps, HATCH } from './zc-props.mjs';
+import { decalAtlas, decalMaterial, decalGeo } from './zc-decals.mjs';
 export { LOOK, GFXOPT, LEVEL_Y, DIM, levelAtY, ROOMK };
 const BASE = new URL('./', import.meta.url).href;
 
@@ -36,11 +37,20 @@ await Promise.all(levels.map(async (lv, L) => {
     const ldir = await new THREE.TextureLoader().loadAsync(`${BASE}bake/${lv.key}_d.png`).catch(() => null);   // light direction (bake_light.mjs); none = flat
     tex.flipY = false; tex.colorSpace = THREE.NoColorSpace; tex.generateMipmaps = false; tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
     if (ldir) { ldir.flipY = false; ldir.colorSpace = THREE.NoColorSpace; ldir.generateMipmaps = false; ldir.minFilter = ldir.magFilter = THREE.LinearFilter; ldir.needsUpdate = true; }
+    // baked noise masks (tools/bake_masks.mjs): optional, must match this pack; ?masks=off evaluates the noise instead
+    let mask = null;
+    if (!/[?&]masks=off\b/.test(location.search)) try {
+      const mj = await (await fetch(`${BASE}bake/${lv.key}_m.json`, { cache: 'no-cache' })).json();
+      if (mj.sig === pack.sig) {
+        mask = await new THREE.TextureLoader().loadAsync(`${BASE}bake/${lv.key}_m.webp`).catch(() => new THREE.TextureLoader().loadAsync(`${BASE}bake/${lv.key}_m.png`));
+        mask.flipY = false; mask.colorSpace = THREE.NoColorSpace; mask.premultiplyAlpha = false; mask.generateMipmaps = false; mask.minFilter = mask.magFilter = THREE.LinearFilter; mask.needsUpdate = true;
+      } else BAKE.why.push(`${lv.key}: mask bake out of date`);
+    } catch (e) { mask = null; }
     LOOK.uEmax.value = j.emax;
     lv.cells.forEach(c => { c.uv = lmUV(c.A, pack); c.uvr = lmRect(c.A, pack); c.vl = new Float32Array(c.A.lq.length * 3); if (c.W.p.length) c.wuv = lmUV(c.W, pack, c.A); });
     const list = vertexLitList(lv);
     for (let k = 0; k < list.length; k += 2) { const c = lv.cells[list[k]], i = list[k + 1], b = 3 * (k / 2); c.vl[3 * i] = vl[b] / 255; c.vl[3 * i + 1] = vl[b + 1] / 255; c.vl[3 * i + 2] = vl[b + 2] / 255; }
-    lv.mat = levelMaterial(tex, signAtlas(lv.signs), ldir); lv.wmat = waterMaterial(tex); lv.doorLight = j.doors; lv.propLight = j.props || []; lv.baked = true; BAKE.ok.push(lv.key);
+    lv.mat = levelMaterial(tex, signAtlas(lv.signs), ldir, mask); lv.masked = !!mask; lv.wmat = waterMaterial(tex); lv.doorLight = j.doors; lv.propLight = j.props || []; lv.baked = true; BAKE.ok.push(lv.key);
   } catch (e) { BAKE.why.push(`${lv.key}: no bake (${e.message})`); }
 }));
 LOOK.uWaterY.value = LEVEL_Y.b + DIM.waterH;
@@ -352,6 +362,9 @@ const CELLBOX = []; for (const lv of levels) lv.cells.forEach((c, i) => { if (c.
 if (opt.roomLights !== false) try { const L = levels.filter(ON).filter(lv => lv.S && lv.cells); if (L.length) { const sl = levels[levelAtY(0)], sc = sl && sl.S ? sl.S.cellAt(12.2, 11.3) : -1; roomLightInit(L, Math.min(...L.map(lv => lv.y0)), DIM.ftf, 0.125, sc >= 0 ? [sl.base + sc] : []); } } catch (e) { console.warn('room lights', e); }
 
 function roomTags() { for (let g = 0; g < N; g++) { const sp = ROOMNO.tags[g]; if (sp) sp.visible = ROOMNO.on && !!(cellMesh[g] && cellMesh[g].visible); } }
+// surface decals (zc-decals.mjs, GRAPHICS_PLAN.md phase 6): cracks, scuffs, stains, grime; one multiply-blended draw per drawn cell. ?decals=off
+const DECAL = { mat: null, n: 0 };
+if (opt.decals !== false && !(typeof location !== 'undefined' && /[?&]decals=off\b/.test(location.search))) try { DECAL.mat = decalMaterial(decalAtlas()); } catch (e) { console.warn('decals', e); }
 function geoOf(A, uv, vl, uvr) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(A.p, 3));
@@ -366,10 +379,11 @@ function buildCell(g) {
   const lv = levels[cellLevel[g]], baked = !!lv.baked;
   const m = new THREE.Mesh(geoOf(c.A, baked && c.uv, baked && c.vl, baked && c.uvr), baked ? lv.mat : MAT); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; m.visible = false;
   scene.add(m); cellMesh[g] = m;
+  if (baked && DECAL.mat) { const dg = decalGeo(c.A, g + 1); if (dg) { const d = new THREE.Mesh(dg, DECAL.mat); d.matrixAutoUpdate = false; d.renderOrder = 1; m.add(d); DECAL.n += dg.index.count / 6; } }   // rides the cell mesh
   if (c.W.p.length) { const w = new THREE.Mesh(geoOf(c.W, baked && c.wuv), baked ? lv.wmat : WATER); w.matrixAutoUpdate = false; w.visible = false; w.renderOrder = 2; scene.add(w); cellWater[g] = w; }
 }
 function dropCell(g) {
-  for (const arr of [cellMesh, cellWater]) { const m = arr[g]; if (m) { scene.remove(m); m.geometry.dispose(); arr[g] = null; } }
+  for (const arr of [cellMesh, cellWater]) { const m = arr[g]; if (m) { scene.remove(m); m.geometry.dispose(); for (const ch of m.children) ch.geometry && ch.geometry.dispose(); arr[g] = null; } }
 }
 const STREAM = { cur: -1, pre: new Set(), now: new Set(), lastNeed: new Float64Array(N), queue: [], builds: 0, drops: 0 };
 function streamTick(now, budgetMs = 2) {
@@ -552,7 +566,7 @@ function navGrid(key, cs = 0.3, r = 0.3) {
   return { x0, z0, cs, nx, nz, y, free, cell };
 }
 
-return { navGrid, CX, levels, N, portals, portalsOf, cellLevel, buildMs, BAKE, MAT, WATER, allCols, colByCell, DOORS, KIT, JD, leafL, poseLeaf,
+return { DECAL, navGrid, CX, levels, N, portals, portalsOf, cellLevel, buildMs, BAKE, MAT, WATER, allCols, colByCell, DOORS, KIT, JD, leafL, poseLeaf,
   cellMesh, cellWater, cellAcc, cellName, ROOMNO, CELLBOX, STREAM, streamTick, setStreamCell, cull, sphVis, roomTags, geoOf, buildCell, dropCell,
   useDoor, nearestDoor, doorsTick, pushDoors, leafCentre, jailTick, propVis, doorPack, hideCell, seen: g => g >= 0 && visMark[g] === frameNo, BLK, blackout, blackoutTick, cellOfP, ROOMK, start: [12.2, 0, 11.3, Math.PI] };
 }

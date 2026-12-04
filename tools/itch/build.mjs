@@ -217,7 +217,7 @@ for (const f of walk(SRC)) {
 // the build stays under itch.io's 1000 files.
 {
   const ZC = path.join(REPO, 'zombie-complex'), ZO = path.join(OUT, 'zombie-complex');
-  const JS = ['zc-world.mjs', 'zc-build.mjs', 'zc-look.mjs', 'zc-light.mjs', 'zc-props.mjs', 'levels.mjs', 'rooms100.mjs', 'props-dims.mjs', 'zc-scrap.mjs', 'zc-settle.mjs', 'zc-probe.mjs', 'zc-mirror.mjs', 'zc-zombies.mjs', 'zc-npc.mjs'];
+  const JS = ['zc-world.mjs', 'zc-build.mjs', 'zc-look.mjs', 'zc-light.mjs', 'zc-props.mjs', 'levels.mjs', 'rooms100.mjs', 'props-dims.mjs', 'zc-scrap.mjs', 'zc-settle.mjs', 'zc-probe.mjs', 'zc-mirror.mjs', 'zc-zombies.mjs', 'zc-npc.mjs', 'zc-decals.mjs'];
   const put = (r, data) => { const d = path.join(ZO, r); fs.mkdirSync(path.dirname(d), { recursive: true }); fs.writeFileSync(d, data); files++; };
   for (const f of JS) {
     let src = fs.readFileSync(path.join(ZC, f), 'utf8');

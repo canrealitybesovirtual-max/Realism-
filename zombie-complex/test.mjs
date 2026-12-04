@@ -43,5 +43,7 @@ if (worst > BUDGET.prefetch) fail('cross-level prefetch over budget', Math.round
     const j = JSON.parse(fs.readFileSync(f, 'utf8')), sig = packLevel(lv).sig;
     if (j.sig !== sig) fail(lv.key, 'light bake out of date (geometry changed): node zombie-complex/tools/bake_light.mjs');
     else console.log(`${lv.key.padEnd(5)} bake: ${j.W}x${j.H} atlas, ${lv.lights.length} lights (${lv.lights.filter(l => l.e).length} emergency), ${j.rays} rays`);
+    const fm = new URL(`./bake/${lv.key}_m.json`, import.meta.url);   // noise masks (phase 3b): cheap, always kept in step
+    if (!fs.existsSync(fm) || JSON.parse(fs.readFileSync(fm, 'utf8')).sig !== sig) fail(lv.key, 'mask bake missing or out of date: node zombie-complex/tools/bake_masks.mjs');
   } }
 console.log(bad ? `TESTS FAIL (${bad})` : 'TESTS OK'); process.exit(bad ? 1 : 0);

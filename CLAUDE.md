@@ -4045,5 +4045,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 - 3.83: the vault's steel hatch is the safe room's door (no inner steel leaf): zc-props splits the bunkerdoor model into frame + leaf (HATCH; triangles joining the two left out so nothing stretches), zc-world gives the vault door that leaf (hinge on the hatch's own hinge, opens out, 0.12 m thick, portal always open), the box leaf and its hardware are not drawn; the old static open-leaf collider is gone. Checked headless: shut blocks, E opens, walked out and back.
 
+- Zombie Complex graphics (GRAPHICS_PLAN.md phases 3b and 6; CQC files untouched): baked noise masks (tools/bake_masks.mjs -> bake/<key>_m.webp + _m.json, one tap in the level shader instead of 12 noise evaluations, ?masks=off; test.mjs checks the signature; rerun after geometry changes) and surface decals (zc-decals.mjs: cracks, scuffs, floor stains, grime, one multiply-blended draw per drawn cell, ?decals=off). Checked headless on PC and Quest paths: same look with masks, decals visible, 2-5 % faster on PC.
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.

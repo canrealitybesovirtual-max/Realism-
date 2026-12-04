@@ -174,11 +174,11 @@ const LDIR0 = (() => { const t = new THREE.DataTexture(new Uint8Array([128, 128,
 // ZC_LITE (Quest / mobile, GRAPHICS_PLAN.md phase 3): the same look with fewer shader instructions: one bilinear
 // lightmap tap instead of the 4-tap cubic, single-octave noise instead of 3, no close-up detail normals.
 export const GFXOPT = { lite: false, aniso: 8, hd: false };   // hd: 1024 px finishes (PC)   // aniso: 4 on Quest / mobile (8x on the triplanar arrays measured ~35 % of the frame in SwiftShader)
-export function levelMaterial(lm, sign, ldir = null) {
+export function levelMaterial(lm, sign, ldir = null, mask = null) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
   if (GFXOPT.lite) m.defines = { ZC_LITE: '' };
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, LOOK, PROBE, MIRROR, { uLM: { value: lm }, uSign: { value: sign }, uLD: { value: ldir || LDIR0 } });
+    Object.assign(sh.uniforms, LOOK, PROBE, MIRROR, { uLM: { value: lm }, uSign: { value: sign }, uLD: { value: ldir || LDIR0 }, uMK: { value: mask || LDIR0 }, uMKOn: { value: mask ? 1 : 0 } });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
 attribute float aLay; attribute vec2 aLM; attribute vec4 aLMR; attribute vec3 aVL; attribute vec2 aSU; attribute vec2 aLP; attribute vec4 aE;
@@ -190,7 +190,7 @@ vLP = aLP; vE = aE; vLay = int(aLay + 0.5); vLM = aLM; vLMR = aLMR; vVL = aVL; v
       .replace('#include <common>', `#include <common>
 ${GRADE_U}
 ${ROOMK_GLSL}
-uniform highp sampler2DArray uTexA, uTexN, uTexO; uniform sampler2D uStreak; uniform sampler2D uLM, uSign, uLD, uRefl; uniform mat4 uReflVP; uniform float uReflOn, uReflY; uniform float uScale[13]; uniform float uMetal[13]; uniform float uPoro[13];
+uniform highp sampler2DArray uTexA, uTexN, uTexO; uniform sampler2D uStreak; uniform sampler2D uLM, uSign, uLD, uRefl, uMK; uniform float uMKOn; uniform mat4 uReflVP; uniform float uReflOn, uReflY; uniform float uScale[13]; uniform float uMetal[13]; uniform float uPoro[13];
 uniform float uBlack, uFlick, uLMK, uEmax, uTime, uTorchCos, uTorchOn, uWaterY, uLevel0, uFtf, uDampTop, uDetail; uniform vec3 uTorchPos, uTorchDir;
 flat varying int vLay; varying vec2 vLM; flat varying vec4 vLMR; varying vec3 vVL; varying vec3 vWPos; varying vec3 vWNrm; varying vec2 vSU;
 varying vec2 vLP; flat varying vec4 vE;
@@ -257,8 +257,12 @@ if (zbw.z > 0.004) { vec3 tn = textureGrad(uTexN, vec3(zuz, zL), zdxZ, zdyZ).xyz
   tn = vec3(tn.xy + zN.xy, abs(tn.z) * zN.z); zwn += tn.xyz * zbw.z; }
 zwn = normalize(zwn);
 float zpo = uPoro[vLay], zlhp = mod(vWPos.y - uLevel0, uFtf);
+// baked masks (tools/bake_masks.mjs, phase 3b): the static noise fields, one tap inside this quad's lightmap rect; vertex-lit
+// surfaces (and a level without a mask bake) evaluate them as before
+vec4 zmk = vec4(0.0); bool zhm = uMKOn > 0.5 && vLM.x >= 0.0;
+if (zhm) { vec2 hs = 0.5 / vec2(textureSize(uMK, 0)); zmk = texture2D(uMK, clamp(vLM, vLMR.xy - hs, vLMR.zw + hs)); }
 // large-scale mottle so the scan's repeat does not show across a long corridor
-float zmac = zcF(vWPos.xz * 0.23 + vWPos.y * 0.17) - 0.5;
+float zmac = (zhm ? zmk.r : zcF(vWPos.xz * 0.23 + vWPos.y * 0.17)) - 0.5;
 diffuseColor.rgb *= zalb * 2.0 * (1.0 + zmac * 0.16 * zpo);
 float zchip = 0.0;
 if (vLay == 12) {                                                            // worn safety paint: chipped to steel (or concrete on floors), rust round the chips
@@ -271,20 +275,20 @@ if (vLay == 12) {                                                            // 
 // ---- wetness, all in world space: the basement is damp throughout, the floors above have leaks
 float zlh = mod(vWPos.y - uLevel0, uFtf);                                    // height over this level's floor
 bool zbase = vWPos.y < uDampTop;
-float zleak = zcF(vWPos.xz * 0.16 + 3.7);                                    // leak patches ~5 m across
+float zleak = zhm ? zmk.g : zcF(vWPos.xz * 0.16 + 3.7);                                    // leak patches ~5 m across
 float zwet = zbase ? 0.42 : 0.0, zpud = 0.0, zsalt = 0.0, zstain = 0.0;
 if (zN.y > 0.6) {                                                            // floors: puddles in dips and cracks
-  float t = zbase ? 0.5 : 0.6, v = zleak + (0.5 - zorm.b) * 0.12 + (zcN(vWPos.xz * 1.6) - 0.5) * 0.08;
+  float t = zbase ? 0.5 : 0.6, v = zleak + (0.5 - zorm.b) * 0.12 + ((zhm ? zmk.b : zcN(vWPos.xz * 1.6)) - 0.5) * 0.08;
   zpud = smoothstep(t + 0.03, t + 0.06, v); zwet = max(zwet, smoothstep(t - 0.06, t + 0.03, v)); zwet = max(zwet, zpud);
 } else if (zN.y < -0.6) {                                                    // ceilings: damp patches with a stain ring
-  float v = zleak * 0.75 + zcF(vWPos.xz * 0.9) * 0.25, t = zbase ? 0.52 : 0.62;
+  float v = zleak * 0.75 + (zhm ? zmk.b : zcF(vWPos.xz * 0.9)) * 0.25, t = zbase ? 0.52 : 0.62;
   zwet = max(zwet, smoothstep(t, t + 0.06, v) * 0.8); zstain = smoothstep(t - 0.05, t, v) * (1.0 - smoothstep(t + 0.01, t + 0.05, v));
 } else {                                                                     // walls: streaks from the ceiling, rising damp
   float al = dot(vWPos.xz, vec2(-zN.z, zN.x));
   // water runs: a photographed streak pattern (one fetch; channel by 1.7 m stretch of wall), only where the leak source is wet
   vec3 stx = texture(uStreak, vec2(al * 0.24, (zlh - uFtf) * 0.2)).rgb; float sel = zcN(vec2(al * 0.6, 4.2));
   float run = sel < 0.33 ? stx.r : (sel < 0.66 ? stx.g : stx.b);
-  float src = zcF(vec2(al * 0.35, vWPos.y * 0.05) + 9.1);
+  float src = zhm ? zmk.b : zcF(vec2(al * 0.35, vWPos.y * 0.05) + 9.1);
   float streak = smoothstep(0.05, 0.3, run) * smoothstep(zbase ? 0.3 : 0.42, zbase ? 0.45 : 0.58, src) * (0.35 + 0.65 * smoothstep(0.4, 2.4, zlh));
   float rise = 1.0 - smoothstep(0.06, (zbase ? 1.15 : 0.22) + zcN(vec2(al * 1.3, 2.0)) * (zbase ? 0.6 : 0.3), zlh);
   zwet = max(zwet, max(streak * 0.85, rise * (zbase ? 0.85 : 0.6 * smoothstep(0.35, 0.6, zleak))));
@@ -306,7 +310,7 @@ float zao = zlm.b;
 // a dark band at the foot of walls, and dust settled on ledges, duct tops and capitals (faces up, off the floor)
 float zgrime = 0.0;
 if (vLay != 10 && vLay != 11 && vLay != 8 && vLay != 9) {
-  float gn = zcF(vWPos.xz * 1.7 + vWPos.y * 2.3), gn2 = zcN(vWPos.xz * 7.0 + vWPos.y * 5.0);
+  float gn = zhm ? zmk.a : zcF(vWPos.xz * 1.7 + vWPos.y * 2.3), gn2 = zcN(vWPos.xz * 7.0 + vWPos.y * 5.0);
   zgrime = smoothstep(0.92, 0.45, zao) * (0.55 + 0.45 * gn);                  // corners, under things, inside recesses
   if (abs(zN.y) < 0.5) zgrime = max(zgrime, (1.0 - smoothstep(0.02, 0.12 + 0.22 * gn, zlh)) * 0.8);   // kick marks and mop line at the wall foot
   if (zN.y > 0.6 && zlh < 0.05) zgrime = max(zgrime, smoothstep(0.95, 0.6, zao) * 0.6 * gn);         // floor dirt drifts along the walls

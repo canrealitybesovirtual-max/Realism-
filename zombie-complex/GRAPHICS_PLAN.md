@@ -72,5 +72,16 @@ Later (WebGPU only): cluster LOD (three-virtual-geometry), GPU occlusion queries
   evaluations; salt bloom follows the photographed run edges. Still to do: crack / stain / scuff decal atlas on instanced quads.
 - Phase 8 (atmosphere): FogExp2 haze, 0.011 upstairs, 0.02 in plant rooms, 0.032 in the basement (colder), darker in a
   blackout, eased per area (?fog=off). One term per pixel.
-- Remaining: 3b mask bake, 5 BatchedMesh props, 6 decal atlas, 7 POM, and the on-headset measurement pass (OVR Metrics:
+- Phase 3b (mask atlas): done. tools/bake_masks.mjs bakes the static noise fields (mottle, leak patches, puddle edge /
+  ceiling damp / wall streak source, grime) per lightmap texel into bake/<key>_m.webp (6 bits per channel, lossless WebP,
+  1.3 MB l100 / 1 MB basement; <key>_m.json = pack signature, checked by test.mjs). The level shader reads them with one
+  bilinear tap inside the quad's rect (12 noise evaluations fewer per pixel on PC; on Quest the full 3-octave pattern now
+  costs one fetch instead of a single-octave one). Vertex-lit surfaces keep the noise. ?masks=off. Rerun after any geometry
+  change (takes ~3 s). Measured (SwiftShader): PC 2-5 % faster frames, Quest no change; same look.
+- Phase 6 part 2 (decals): done. zc-decals.mjs: generated 4 x 4 atlas (cracks, scuffs, floor stains, grime splats), placed
+  per cell from its own wall / floor quads (seeded, inside each face), one multiply-blended mesh per cell riding the cell
+  mesh (needs no lighting, right in a blackout and on wet floors), faded by fog. +2-3 draws a view, no measurable time.
+  ?decals=off.
+- Phase 7 (POM): already in the PC level shader (parallax per triplanar plane, 3.73); off on Quest by design.
+- Remaining: 5 BatchedMesh props (draw calls are 70-110, not the bottleneck: skipped until a headset measurement says so), and the on-headset measurement pass (OVR Metrics:
   GPU / CPU split, which knobs the manager should prefer). Draw calls are already low (15-40), so BatchedMesh is behind 3b.
