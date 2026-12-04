@@ -22,3 +22,10 @@ headless or in Node, report honestly, tick docs/PLAN.md.
 6. **Shipping pieces**: credits screen (all CC-BY lines, NC flagged), approved-seed list in the
    menu, determinism test (same stage code -> identical chunk hashes), autorun stage test,
    pause menu, restart / reset, settings saved.
+7. **Pull every other asset the game needs from the internet** (CC0 first, CC-BY with credits):
+   recorded engine / turbo / anti-lag / gearbox / gravel / tarmac / skid / impact / rain / wind /
+   forest ambience / spectator crowd sounds, co-driver voice samples; rigged characters (driver and
+   co-driver with helmets for the cockpit, spectators and marshals along the stage, animated); stage
+   props (start / finish arch, timing boards, stage arrows, marker posts, hay bales, tape, flags,
+   spectator cars, service area); road signs; HDRIs per biome and time of day; anything else that
+   would make a real rally stage feel complete.
