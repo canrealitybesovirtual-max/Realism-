@@ -60,17 +60,26 @@ function lockerGeos() {
   return { body: geoOf(body), doors };
 }
 
-// The vault's steel hatch (bunkerdoor) came swung only ~40 deg, half across its opening: its leaf (everything in front of
-// the frame, model z > -0.08) turned a further 61 deg about its hinge, so it stands open clear of the doorway (zc-build's
-// collider for it matches: model x 0.5-0.97, z -0.08-0.84).
-function bunkerOpen(pos, nrm) {
-  const P = new Float32Array(pos.array), N = new Float32Array(nrm.array), n = P.length / 3;
-  let hx = -1e9, hz = 1e9; for (let i = 0; i < n; i++) if (P[3 * i + 2] > -0.08) { hx = Math.max(hx, P[3 * i]); hz = Math.min(hz, P[3 * i + 2]); }
-  const c = Math.cos(-61 * Math.PI / 180), s = Math.sin(-61 * Math.PI / 180);
-  for (let i = 0; i < n; i++) { if (P[3 * i + 2] <= -0.08) continue;
-    const dx = P[3 * i] - hx, dz = P[3 * i + 2] - hz; P[3 * i] = hx + dx * c - dz * s; P[3 * i + 2] = hz + dx * s + dz * c;
-    const nx = N[3 * i], nz = N[3 * i + 2]; N[3 * i] = nx * c - nz * s; N[3 * i + 2] = nx * s + nz * c; }
-  pos.array = P; nrm.array = N;
+// The vault's steel hatch (bunkerdoor) is the vault door: its model is split into the frame (drawn as the prop) and the
+// leaf (everything in front of the frame, model z > -0.08), which is posed about its hinge by the door it belongs to
+// (zc-world: the vault door's leaf is this hatch; KIT.hatch(angle)). HATCH: the hinge in model metres, the leaf's length
+// across the opening, and the turn that brings the modelled leaf (swung ~40 deg) shut (lying along model -x).
+export const HATCH = { hx: 0.58, hz: -0.10, w: 0.92, shut: 50 * Math.PI / 180, cut: -0.08 };
+function hatchSplit(part, pos, nrm, uv, ixs) {     // -> [[frameNear, frameFar], [leafNear, leafFar]]
+  const P = pos.array, n = P.length / 3, isL = i => P[3 * i + 2] > HATCH.cut;
+  const LP = new Float32Array(P), LN = new Float32Array(nrm.array), c = Math.cos(HATCH.shut), s = Math.sin(HATCH.shut);
+  for (let i = 0; i < n; i++) {                    // leaf-local: hinge at the origin, shut (three rotY(-shut): x' = x c - z s, z' = x s + z c)
+    const x = LP[3 * i] - HATCH.hx, z = LP[3 * i + 2] - HATCH.hz; LP[3 * i] = x * c - z * s; LP[3 * i + 2] = x * s + z * c;
+    const nx = LN[3 * i], nz = LN[3 * i + 2]; LN[3 * i] = nx * c - nz * s; LN[3 * i + 2] = nx * s + nz * c; }
+  const lpos = new THREE.BufferAttribute(LP, 3), lnrm = new THREE.BufferAttribute(LN, 3);
+  const out = [[], []];
+  for (const I of ixs) {
+    const F = [], L = [];
+    for (let t = 0; t < I.length; t += 3) { const k = (isL(I[t]) ? 1 : 0) + (isL(I[t + 1]) ? 1 : 0) + (isL(I[t + 2]) ? 1 : 0); if (k === 3) L.push(I[t], I[t + 1], I[t + 2]); else if (k === 0) F.push(I[t], I[t + 1], I[t + 2]); }   // the few that join leaf and frame (hinge webs) are left out: they would stretch as it swings
+    const mk = (idx, p, nn) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', p); g.setAttribute('normal', nn); g.setAttribute('uv', uv); g.setIndex(new THREE.BufferAttribute(n > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), 1)); return g; };
+    out[0].push(mk(F, pos, nrm)); out[1].push(mk(L, lpos, lnrm));
+  }
+  return out;
 }
 export async function initProps({ base = 'models/', scene, levels, cellMesh, propHook, leafHook, renderer = null, inArea = g => !!cellMesh[g], shadows = true, hold = false }) {
   const [man, bin, ph, phb] = await Promise.all([fetch(base + 'kit.json').then(r => r.json()), fetch(base + 'kit.bin').then(r => r.arrayBuffer()),
@@ -178,7 +187,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   }
   const phGeos = part => {
     const pos = new THREE.BufferAttribute(new Float32Array(phb, part.pos, part.nv * 3), 3), nrm = new THREE.BufferAttribute(new Float32Array(phb, part.nrm, part.nv * 3), 3), uv = new THREE.BufferAttribute(new Float32Array(phb, part.uv, part.nv * 2), 2);
-    if (part.mat && part.mat.name === 'Bunker_Door') bunkerOpen(pos, nrm);
+    if (part.mat && part.mat.name === 'Bunker_Door') { const ix = [part.near, part.far].map(l => part.i16 ? new Uint16Array(phb, l.o, l.n) : new Uint32Array(phb, l.o, l.n)); const [fr, lf] = hatchSplit(part, pos, nrm, uv, ix); part._leaf = lf; return fr; }
     return [part.near, part.far].map(l => { const g = new THREE.BufferGeometry(); g.setAttribute('position', pos); g.setAttribute('normal', nrm); g.setAttribute('uv', uv);
       g.setIndex(new THREE.BufferAttribute(part.i16 ? new Uint16Array(phb, l.o, l.n) : new Uint32Array(phb, l.o, l.n), 1)); return g; });
   };
@@ -210,7 +219,9 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
         G.meshes.push({ near: mkMesh(dg.body, mat, list), pose }, { near: mkMesh(dg.slots, dmat, list), pose });
       });
     } else if (ph.protos[k]) {
-      for (const part of ph.protos[k].parts) { const mat = phMat(part.mat), [gn, gf] = phGeos(part); G.meshes.push({ near: mkMesh(gn, mat, list), far: mkMesh(gf, mat, list, true), pose: null }); }
+      for (const part of ph.protos[k].parts) { const mat = phMat(part.mat), [gn, gf] = phGeos(part); G.meshes.push({ near: mkMesh(gn, mat, list), far: mkMesh(gf, mat, list, true), pose: null });
+        if (part._leaf) { const pose = (q, out) => out.multiplyMatrices(q.m, _t.makeTranslation(HATCH.hx, 0, HATCH.hz)).multiply(_r.makeRotationY(q.ha || 0));   // the vault hatch's leaf about its hinge
+          G.meshes.push({ near: mkMesh(part._leaf[0], mat, list), far: mkMesh(part._leaf[1], mat, list, true), pose }); } }
       G.mats = [...new Set(G.meshes.map(x => x.near.material))].filter(M => M.userData.slots && M.userData.slots.length);
     } else {
       const P = man.protos[KIND[k]]; if (!P) continue;
@@ -298,7 +309,8 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
     return { parts, size: P.size }; };
   const texDebug = k => { const G = groups.find(G => G.kind === k); return G && { lvl: G.lvl, want: G.wantLvl, T, tSeen: G.tSeen, tNear: G.tNear, inArea: G.list.filter(q => inArea(q.g)).map(q => q.g).slice(0, 5) }; };
   const texStats = () => ({ files: store.size, levels: Object.fromEntries(groups.filter(G => G.mats.length).map(G => [G.kind, G.lvl])) });
+  const hatch = (ang) => { for (const G of groups) if (G.kind === 'bunkerdoor') for (const q of G.list) if (q.ha !== ang) { q.ha = ang; G.dirty = true; } };   // the vault door's angle (rad, + = open)
   const warm = (lvl = 1) => { for (const G of groups) if (G.mats.length) texLevel(G, Math.max(lvl, G.wantLvl || 0)); };   // every kind loaded ahead (CQC: in the safe room)
   const pending = () => applyQ.length;
-  return { tick, use, proto, texStats, texDebug, warm, pending, setLod: k => { OPT.lod = k; }, count: Object.fromEntries(Object.entries(inst).map(([k, v]) => [k, v.length])) };
+  return { tick, use, proto, texStats, texDebug, warm, pending, hatch, setLod: k => { OPT.lod = k; }, count: Object.fromEntries(Object.entries(inst).map(([k, v]) => [k, v.length])) };
 }

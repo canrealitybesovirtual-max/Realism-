@@ -953,9 +953,7 @@ function buildLevel(L) {
       const wx = d.x + ox * DIM.wallT / 2, wz = d.y + oz * DIM.wallT / 2, x = wx + ox * 0.6 * k, z = wz + oz * 0.6 * k, ci = cellAt(wx + ox * 0.5, wz + oz * 0.5);
       if (ci < 0) return;
       props.push({ k: 'bunkerdoor', p: [x, fy, z], n: [ox, oz], ci, nocol: true, ly: fy + 1.4 });
-      const rx = oz, rz = -ox, at = (u, v) => [x + rx * u + ox * v, z + rz * u + oz * v];   // model x / z in the world
-      const [ax, az] = at(0.5 * k, -0.08 * k), [bx, bz] = at(0.97 * k, 0.84 * k);            // the open leaf (zc-props bunkerOpen: swung clear of the doorway)
-      cuboid(Math.min(ax, bx), fy, Math.min(az, bz), Math.max(ax, bx), fy + 2.2, Math.max(az, bz), [ci], 'metal');
+      // its leaf is the vault door's leaf (zc-world): it collides as the door, no fixed collider here
     });
     F.rooms.forEach((r, ri) => {
       const t = r.t, nm = r.n || '', nth = (nameSeen[nm] = (nameSeen[nm] ?? -1) + 1), SP = key === 'l100' ? roomSpec(nm, nth) : null;   // Floor 100 purpose (rooms100.mjs)

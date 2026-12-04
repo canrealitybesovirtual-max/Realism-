@@ -4043,5 +4043,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - Lights (zc-look roomLightTick): stutters slow (3-6.5 flicks a second, was 14-32), eased, and only dim (to 45-82 %); black only in real outages of 2-5 s (35 % of the bad rooms' events, 8 % of the failing ones'); gaps 12-40 / 5-14 / 2-6 s; the dimmest rooms 0.34-0.46 (was 0.18-0.32).
   - Zombies faster (chase 1.15 -> 2.0 m/s over 4 s, jog 2.5 after 6 s, rush 3.0, sprint 98 % of yours), the run clip at speed / 2.55 (0.85-1.3) so it never plays in slow motion. Screams x2.5 (3.4), attack shrieks 2.2.
 
+- 3.83: the vault's steel hatch is the safe room's door (no inner steel leaf): zc-props splits the bunkerdoor model into frame + leaf (HATCH; triangles joining the two left out so nothing stretches), zc-world gives the vault door that leaf (hinge on the hatch's own hinge, opens out, 0.12 m thick, portal always open), the box leaf and its hardware are not drawn; the old static open-leaf collider is gone. Checked headless: shut blocks, E opens, walked out and back.
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.

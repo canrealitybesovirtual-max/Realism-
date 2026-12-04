@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { buildComplex, loadSetsG, levelAtY, LEVEL_Y, DIM, MSTAIR } from './zc-build.mjs';
 import { GFXOPT, finishTextures, signAtlas, LOOK, levelMaterial, waterMaterial, leafHook, propHook, ROOMK, roomLightInit, roomLightTick } from './zc-look.mjs';
 import { packLevel, lmUV, lmRect, vertexLitList } from './zc-light.mjs';
-import { initProps } from './zc-props.mjs';
+import { initProps, HATCH } from './zc-props.mjs';
 export { LOOK, GFXOPT, LEVEL_Y, DIM, levelAtY, ROOMK };
 const BASE = new URL('./', import.meta.url).href;
 
@@ -82,6 +82,16 @@ if (opt.only && opt.only.includes('l100') && !opt.only.includes('l200')) {
 
 // ---------------------------------------------------------------- doors: one instanced mesh for every leaf, kinematic leaf colliders
 const DOORS = [];
+// The Bank of Canada vault's steel hatch (bunkerdoor prop) is the vault door itself: the door's one leaf becomes the
+// hatch's leaf (hinge, length, swing out of the vault), drawn from the model by zc-props (KIT.hatch), no box leaf.
+for (const lv of levels) if (ON(lv)) for (const pr of lv.props || []) if (pr.k === 'bunkerdoor') {
+  const th = Math.atan2(pr.n[0], pr.n[1]), c = Math.cos(th), sn = Math.sin(th);             // model -> world: x' = x c + z s, z' = -x s + z c
+  let best = null, bd = 1.6;
+  for (const d of lv.doors) { if (d.kind !== 'room' || d.leaves.length !== 1) continue; const l = d.leaves[0], cx = l.hinge[0] + l.e[0] * l.w / 2, cz = l.hinge[1] + l.e[1] * l.w / 2, dd = Math.hypot(cx - pr.p[0], cz - pr.p[2]); if (dd < bd) { bd = dd; best = d; } }
+  if (!best) continue;
+  best.leaves = [{ hinge: [pr.p[0] + HATCH.hx * c + HATCH.hz * sn, pr.p[2] - HATCH.hx * sn + HATCH.hz * c], e: [-c, sn], w: HATCH.w, hatch: true }];
+  best.n = [sn, c]; best.both = false; best.hatch = true; best.thick = 0.12; best.h = Math.min(best.h, 2.0);
+}
 const DCOL = { room: 0x9c8f78, stair: 0x6d7f8f, fire: 0x7d8a6a, blast: 0x7a7e84, lock: 0x8a4038 };
 for (const lv of levels) if (ON(lv)) for (const d of lv.doors) {
   d.L = levels.indexOf(lv); d.cur = 0; d.tgt = 0; d.sign = 1; d.idle = 0;
@@ -90,6 +100,7 @@ for (const lv of levels) if (ON(lv)) for (const d of lv.doors) {
   if (opt.doorEdit) opt.doorEdit(d, lv);                     // CQC: the vault door is the safe room's door (unlocked, shut)
   d.maxA = d.kind === 'blast' ? Math.PI / 2 : Math.PI * 0.52;
   d.cells = [portals[d.portal]?.a, portals[d.portal]?.b].filter(g => g >= 0);
+  if (d.hatch && portals[d.portal]) portals[d.portal].always = true;   // the hatch stands 0.5 m out of the wall: the opening behind it is always seen through
   DOORS.push(d);
 }
 const nLeaves = DOORS.reduce((s, d) => s + d.leaves.length, 0);
@@ -107,7 +118,8 @@ const HW = [], HWC = { steel: 0xa7aaac, black: 0x1e1f20, glass: 0x1d2a32, yellow
 for (const d of DOORS) for (const l of d.leaves) {
   const w = l.w, h = d.h, t = d.thick / 2, add = (x, y, z, sx, sy, sz, c) => HW.push({ l, d, x, y: y - h / 2, z, sx, sy, sz, c });
   const both = (x, y, z, sx, sy, sz, c) => { add(x, y, z + t, sx, sy, sz, c); add(x, y, -z - t, sx, sy, sz, c); };
-  if (d.kind === 'blast' || d.vault) {                       // CQC's vault door: plain steel like a blast leaf
+  if (d.hatch) continue;                                     // the vault hatch: the model's own hardware
+  if (d.kind === 'blast' || d.vault) {
     both(w / 2 - 0.2, 1.0, 0.06, 0.06, 0.9, 0.06, HWC.dark);                                   // grab bar on standoffs
     for (let k = 0; k < Math.floor(w / 0.16); k++) if (k % 2 === 0) both(-w / 2 + 0.08 + k * 0.16, 0.12, 0.002, 0.15, 0.16, 0.004, HWC.yellow);
     continue;
@@ -191,7 +203,7 @@ function doorPack() {
   const LM = leafMesh.instanceMatrix.array, LC = leafMesh.instanceColor.array, HM = hwMesh.instanceMatrix.array, HC = hwMesh.instanceColor.array;
   let n = 0, h = 0;
   for (const d of DOORS) { if (!d.vis) continue;
-    for (const l of d.leaves) { if (l.jm) continue;
+    for (const l of d.leaves) { if (l.jm || l.hatch) continue;
       LM.set(leafM.subarray(l.i * 16, l.i * 16 + 16), n * 16); LC.set(DP.leafC.subarray(l.i * 3, l.i * 3 + 3), n * 3); leafA.array[2 * n] = leafL[2 * l.i]; leafA.array[2 * n + 1] = leafL[2 * l.i + 1]; n++;
       if (l.hw) for (const i of l.hw) { HM.set(hwM.subarray(i * 16, i * 16 + 16), h * 16); HC.set(DP.hwC.subarray(i * 3, i * 3 + 3), h * 3); hwA.array[2 * h] = hwL[2 * i]; hwA.array[2 * h + 1] = hwL[2 * i + 1]; h++; } } }
   leafMesh.count = n; leafMesh.visible = n > 0; hwMesh.count = h; hwMesh.visible = h > 0;
@@ -464,6 +476,7 @@ function useDoor(pos, fwd) {
 }
 function doorsTick(dt, pos) {
   let moved = false;
+  if (KIT && KIT.hatch) for (const d of DOORS) if (d.hatch) KIT.hatch(d.cur * d.maxA * d.sign);   // the vault hatch's leaf follows its door
   for (const d of DOORS) {
     if (d.kind === 'fire' && d.tgt === 1) {             // fire doors self-close once nobody is near
       const [cx, cz] = leafCentre(d, d.leaves[0]);
