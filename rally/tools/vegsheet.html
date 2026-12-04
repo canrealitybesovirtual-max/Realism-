@@ -1,0 +1,43 @@
+<!doctype html><html><body style="margin:0;background:#888"><script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js","three/addons/":"../vendor/three/addons/"}}</script>
+<script type="module">
+// Contact-sheet renderer for vegetation candidates: one asset per call, neutral daylight, sun shadows,
+// grey ground, camera framed on the bounding box. Used headless by the asset research step.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const W = 512, H = 512;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.0;
+document.body.appendChild(renderer.domElement);
+const loader = new GLTFLoader();
+window.shot = async (url, opts = {}) => {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xa9bfd6);
+  scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x5a5348, 1.1));
+  const sun = new THREE.DirectionalLight(0xfff1dd, 3.2); scene.add(sun, sun.target);
+  const g = await loader.loadAsync(url);
+  const root = g.scene;
+  if (opts.node) { const keep = root.getObjectByName(opts.node); if (keep) { root.children.slice().forEach(c => { if (c !== keep) root.remove(c); }); } }
+  root.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { if (m.transparent && m.map) { m.transparent = false; m.alphaTest = 0.5; } }); } });
+  scene.add(root); root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  // stand on the ground plane
+  root.position.y -= box.min.y; box.translate(new THREE.Vector3(0, -box.min.y, 0)); c.y = size.y / 2;
+  const R = Math.max(size.x, size.y, size.z) * 0.5;
+  const gnd = new THREE.Mesh(new THREE.CircleGeometry(R * 6 + 1, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x7c776f, roughness: 1 }));
+  gnd.receiveShadow = true; scene.add(gnd);
+  sun.position.set(c.x + R * 2.5, R * 4 + 2, c.z + R * 1.5); sun.target.position.copy(c);
+  const sc = sun.shadow.camera; sc.left = sc.bottom = -R * 2.2; sc.right = sc.top = R * 2.2; sc.near = 0.1; sc.far = R * 12 + 10;
+  sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
+  const cam = new THREE.PerspectiveCamera(35, W / H, Math.max(0.01, R * 0.01), R * 40 + 50);
+  const dist = R / Math.sin(THREE.MathUtils.degToRad(17.5)) * 1.05;
+  const dir = new THREE.Vector3(0.55, 0.28, 1).normalize();
+  cam.position.copy(c).addScaledVector(dir, dist); cam.lookAt(c);
+  let tris = 0; root.traverse(o => { if (o.isMesh) { const gg = o.geometry; tris += (gg.index ? gg.index.count : gg.attributes.position.count) / 3; } });
+  renderer.render(scene, cam);
+  const url2 = renderer.domElement.toDataURL('image/jpeg', 0.9);
+  scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { Object.values(m).forEach(v => v && v.isTexture && v.dispose()); m.dispose(); }); } });
+  return { img: url2, tris: Math.round(tris), size: size.toArray().map(v => +v.toFixed(2)) };
+};
+window.ready = true;
+</script></body></html>

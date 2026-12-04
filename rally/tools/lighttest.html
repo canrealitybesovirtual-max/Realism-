@@ -1,0 +1,63 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>light test</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js","three/addons/":"../vendor/three/addons/"}}</script>
+</head><body>
+<script type="module">
+// Minimal lighting test bench: our real look.js / sky.js / materials on a small scene (ground, road
+// strip, boxes, a tree-like cone, a terrain bank), so shadows / balance / fog can be checked in
+// seconds instead of a full stage load. ?quality=pc|quest &cam=near|far|xr &weather=clear|overcast|rain
+import * as THREE from 'three';
+import { pickProfile } from '../src/quality.js';
+import { ASSET } from '../src/render/assets.js';
+import { makeSky } from '../src/render/sky.js';
+import { installFog, setupLook, prepObject, lookUpdate, render, LOOK } from '../src/render/look.js';
+import { BIOMES } from '../src/gen/world.js';
+import { U } from '../src/render/materials.js';
+const P = new URLSearchParams(location.search);
+const q = pickProfile(P.get('quality') || 'pc'); ASSET.q = q.texQ;
+const weather = P.get('weather') || 'clear', biome = P.get('biome') || 'forest';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight); renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = q.shadows > 0; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.05, q.view * 1.25 + 400);
+const B = BIOMES[biome];
+installFog(LOOK.sunDir);
+const sky = makeSky(scene, renderer, B, weather, q);
+setupLook(renderer, scene, camera, q, sky);
+if (P.has('exp')) renderer.toneMappingExposure = +P.get('exp');
+// ground: a big gently rolling plane with a bank on the sun side
+const gg = new THREE.PlaneGeometry(1600, 1600, 200, 200); gg.rotateX(-Math.PI / 2);
+const pa = gg.attributes.position;
+for (let i = 0; i < pa.count; i++) { const x = pa.getX(i), z = pa.getZ(i); let y = Math.sin(x * 0.01) * 3 + Math.cos(z * 0.013) * 2; if (x < -6) y += Math.min(9, (-6 - x) * 1.4); pa.setY(i, y + (x > 300 ? (x - 300) * 0.3 : 0)); }
+gg.computeVertexNormals();
+const groundH = (x, z) => { let y = Math.sin(x * 0.01) * 3 + Math.cos(z * 0.013) * 2; if (x < -6) y += Math.min(9, (-6 - x) * 1.4); return y + (x > 300 ? (x - 300) * 0.3 : 0); };
+const ground = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ color: 0x5a6a3a, roughness: 0.95 })); ground.receiveShadow = true; ground.castShadow = P.has('terrcast'); scene.add(ground);
+const road = new THREE.Mesh(new THREE.PlaneGeometry(7, 1600, 2, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8a7a66, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+{ const p = road.geometry.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, groundH(p.getX(i), p.getZ(i)) + 0.02); road.geometry.computeVertexNormals(); }
+road.receiveShadow = true; scene.add(road);
+// "car" at origin and boxes / poles along the road
+const car = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.3, 4.1), new THREE.MeshStandardMaterial({ color: 0xc02020, roughness: 0.35 })); car.position.set(0, groundH(0, 0) + 0.75, 0); car.castShadow = car.receiveShadow = true; scene.add(car);
+const poleM = new THREE.MeshStandardMaterial({ color: 0x6a4a30, roughness: 0.9 }), crownM = new THREE.MeshStandardMaterial({ color: 0x2c4422, roughness: 0.9 });
+const trunkG = new THREE.CylinderGeometry(0.25, 0.35, 18, 8).translate(0, 9, 0), crownG = new THREE.ConeGeometry(3, 14, 10).translate(0, 13, 0);
+const N = 60, tI = new THREE.InstancedMesh(trunkG, poleM, N * 2), cI = new THREE.InstancedMesh(crownG, crownM, N * 2), m4 = new THREE.Matrix4();
+for (let i = 0; i < N * 2; i++) { const side = i % 2 ? 1 : -1, z = -20 - Math.floor(i / 2) * 22 + (i % 2) * 8, x = side * (8 + (i * 7 % 5)); m4.makeTranslation(x, groundH(x, z), z); tI.setMatrixAt(i, m4); cI.setMatrixAt(i, m4); }
+for (const im of [tI, cI]) { im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); }
+for (let i = 1; i < 6; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xbbbbbb, roughness: 0.7 })); b.position.set(2.5, groundH(2.5, -i * 25) + 0.5, -i * 25); b.castShadow = b.receiveShadow = true; scene.add(b); }
+prepObject(scene);
+const cam = P.get('cam') || 'near';
+if (cam === 'near') { camera.position.set(-3.5, groundH(0, 6) + 2.2, 7.5); camera.lookAt(0, groundH(0, -6), -6); }
+else if (cam === 'far') { camera.position.set(0, groundH(0, 12) + 2.5, 12); camera.lookAt(0, groundH(0, -80) + 2, -80); }
+else if (cam === 'top') { camera.position.set(25, 40, 25); camera.lookAt(0, 0, -10); }
+else if (cam === 'sun') { const d = LOOK.sunDir; camera.position.set(-d.x * 30, 3, -d.z * 30 + 5); camera.lookAt(d.x * 300, 40, d.z * 300); }
+camera.updateMatrixWorld();
+let frames = 0;
+renderer.setAnimationLoop(() => {
+  U.uTime.value += 0.016; sky.follow(camera.position.clone().setY(0));
+  lookUpdate(camera); render(renderer, scene, camera); frames++;
+  window.__frames = frames;
+});
+window.__lt = { renderer, scene, camera, LOOK, sky };
+</script></body></html>
