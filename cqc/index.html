@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.92</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.93</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.92</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.93</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -40644,7 +40644,11 @@ const GRIP_CURL = {
   L: { thumb: [0.45, 0.4, 0.3], index: [0.95, 1.05, 0.6], mid: [1.05, 1.1, 0.65], ring: [1.1, 1.15, 0.65], pinky: [1.15, 1.15, 0.65] }
 };
 const DEAD_CURL = 0.4;                      // a dead hand half opens
-const ARM_REACH = 0.49;                     // shoulder joint to wrist (m) the models are brought up to
+// 3.93 ESCALE (?escale=off): the soldier model stood 1.75 m to the top of his helmet (about 1.70 m without it, eye 1.57 m):
+// short beside a real soldier in boots (~1.80 m, helmet top ~1.84). The whole model is scaled at calibration, so his joints,
+// limb lengths, eye, hit shapes and the driver all follow; the arms are brought up by the same share as before (x1.09).
+const ESC = { k: /[?&]escale=off\b/.test(QS) ? 1 : 1.05 };
+const ARM_REACH = 0.49 * ESC.k;              // shoulder joint to wrist (m) the models are brought up to
 const _sk = { a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), x: new THREE.Vector3(), y: new THREE.Vector3(), z: new THREE.Vector3(),
   q: new THREE.Quaternion(), q2: new THREE.Quaternion(), m: new THREE.Matrix4(), s: new THREE.Vector3() };
 
@@ -40688,12 +40692,61 @@ function enemyMergeModel(scene) {
     home.add(sm);
     out.push(sm);
   }
+  try { enemyAoBake(out); } catch (err) { console.warn('enemy AO bake', err); }   // 3.93 EAO
   for (const sm of out) {                                         // bounds that cover a crouch or a reach
     sm.geometry.computeBoundingSphere();
     sm.geometry.boundingSphere.radius *= 1.35;
     sm.frustumCulled = true;
   }
   return out;
+}
+/* 3.93 EAO (?eao=off): baked shadowing between his parts (the vest over the shirt, pouches against the vest and each other,
+ * under the helmet, the collar, the belt, between the legs). His merged parts in their bind pose are voxelised together
+ * (110 cells along the body), then from each vertex 12 cosine-weighted rays march 11 cells; what they meet close counts
+ * more. Stored as cqcAo (0 .. 0.65) on the shared geometry (LODs and every man share it), read by his materials
+ * (enemyBloodMat): indirect light and reflections, and some of the direct (no shadow maps by default). Once per model. */
+const EAO = { on: !/[?&]eao=off\b/.test(QS), ms: 0, nv: 0 };
+function enemyAoBake(meshes) {
+  if (!EAO.on || !meshes.length) return;
+  const t0 = performance.now();
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (const m of meshes) { const P = m.geometry.attributes.position.array;
+    for (let i = 0; i < P.length; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; } }
+  const L = Math.max(x1 - x0, y1 - y0, z1 - z0); if (!(L > 0)) return;
+  const cs = L / 110, inv = 1 / cs, nx = Math.ceil((x1 - x0) * inv) + 3, ny = Math.ceil((y1 - y0) * inv) + 3, nz = Math.ceil((z1 - z0) * inv) + 3;
+  const G = new Uint8Array(nx * ny * nz);
+  const cell = (x, y, z) => { const i = Math.floor((x - x0) * inv) + 1, j = Math.floor((y - y0) * inv) + 1, k = Math.floor((z - z0) * inv) + 1; return i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz ? -1 : (k * ny + j) * nx + i; };
+  for (const m of meshes) {
+    const g = m.geometry, P = g.attributes.position.array, I = g.index ? g.index.array : null, n = I ? I.length : P.length / 3;
+    for (let t = 0; t + 2 < n; t += 3) {
+      const a = 3 * (I ? I[t] : t), b = 3 * (I ? I[t + 1] : t + 1), c = 3 * (I ? I[t + 2] : t + 2);
+      const ax = P[a], ay = P[a + 1], az = P[a + 2], bx = P[b] - ax, by = P[b + 1] - ay, bz = P[b + 2] - az, cx = P[c] - ax, cy = P[c + 1] - ay, cz = P[c + 2] - az;
+      const e = Math.max(Math.hypot(bx, by, bz), Math.hypot(cx, cy, cz)), q = Math.min(16, Math.max(1, Math.ceil(e * inv * 1.5)));
+      for (let i = 0; i <= q; i++) for (let j = 0; j <= q - i; j++) { const u = i / q, v = j / q, k = cell(ax + bx * u + cx * v, ay + by * u + cy * v, az + bz * u + cz * v); if (k >= 0) G[k] = 1; }
+    }
+  }
+  const D = []; for (let i = 0; i < 12; i++) { const a = i * 2.39996, r = Math.sqrt((i + 0.5) / 12); D.push([Math.cos(a) * r, Math.sin(a) * r, Math.sqrt(1 - r * r)]); }
+  const R = 11;
+  for (const m of meshes) {
+    const g = m.geometry, P = g.attributes.position.array, N = g.attributes.normal && g.attributes.normal.array, n = P.length / 3, ao = new Float32Array(n);
+    if (!N) continue;
+    for (let v = 0; v < n; v++) {
+      let wx = N[3 * v], wy = N[3 * v + 1], wz = N[3 * v + 2]; const l = Math.hypot(wx, wy, wz) || 1; wx /= l; wy /= l; wz /= l;
+      const tx = Math.abs(wx) < 0.9 ? 1 : 0, ty = tx ? 0 : 1;
+      let ux = ty * wz, uy = -tx * wz, uz = tx * wy - ty * wx; const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
+      const vx = wy * uz - wz * uy, vy = wz * ux - wx * uz, vz = wx * uy - wy * ux;
+      const ox = P[3 * v] + wx * cs * 1.7, oy = P[3 * v + 1] + wy * cs * 1.7, oz = P[3 * v + 2] + wz * cs * 1.7;
+      let occ = 0;
+      for (const d of D) {
+        const dx = ux * d[0] + vx * d[1] + wx * d[2], dy = uy * d[0] + vy * d[1] + wy * d[2], dz = uz * d[0] + vz * d[1] + wz * d[2];
+        for (let k = 1; k <= R; k++) { const c = cell(ox + dx * k * cs, oy + dy * k * cs, oz + dz * k * cs); if (c < 0) break; if (G[c]) { occ += 1 - (k - 1) / R; break; } }
+      }
+      ao[v] = Math.min(0.72, occ / D.length * 1.3);
+    }
+    g.setAttribute('cqcAo', new THREE.BufferAttribute(ao, 1));
+    EAO.nv += n;
+  }
+  EAO.ms += performance.now() - t0;
 }
 function enemyMaterials(scene) {
   const seen = new Set();
@@ -40920,6 +40973,7 @@ function enemyCalibrate(def, gscene) {
   enemyRigidToBones(gscene);                                       // step 69: loose gear rides the body
   const holder = new THREE.Group();                               // the models face +Z; the game faces -Z
   holder.rotation.y = Math.PI;
+  holder.scale.setScalar(ESC.k);                                  // 3.93 ESCALE
   holder.add(gscene);
   holder.updateMatrixWorld(true);
   const bones = {};
@@ -41163,8 +41217,11 @@ function enemyBloodMat(m, U) {
   c.onBeforeCompile = (sh) => {
     sh.uniforms.uBloodW = U.uBloodW; sh.uniforms.uBloodN = U.uBloodN; sh.uniforms.uBloodWet = U.uBloodWet;
     sh.uniforms.uBloodA = U.uBloodA; sh.uniforms.uBloodT = U.uBloodT; sh.uniforms.uGoreX = G90U.uGoreX;   // step 90
-    sh.vertexShader = 'varying vec3 vBloodW; varying vec3 vBloodO; varying vec3 vBloodN;\n' + sh.vertexShader.replace('#include <skinning_vertex>',
-      '#include <skinning_vertex>\n  vBloodO = position; vBloodW = (modelMatrix * vec4(transformed, 1.0)).xyz; vBloodN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.vertexShader = 'varying vec3 vBloodW; varying vec3 vBloodO; varying vec3 vBloodN;\n' + (EAO.on ? 'attribute float cqcAo; varying float vEAo;\n' : '') + sh.vertexShader.replace('#include <skinning_vertex>',
+      '#include <skinning_vertex>\n  vBloodO = position; vBloodW = (modelMatrix * vec4(transformed, 1.0)).xyz; vBloodN = normalize(mat3(modelMatrix) * objectNormal);' + (EAO.on ? ' vEAo = cqcAo;' : ''));
+    if (EAO.on) sh.fragmentShader = 'varying float vEAo;\n' + sh.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
+  reflectedLight.indirectDiffuse *= 1.0 - vEAo; reflectedLight.indirectSpecular *= 1.0 - 0.85 * vEAo;   // 3.93 EAO: baked shadowing between his parts
+  reflectedLight.directDiffuse *= 1.0 - 0.5 * vEAo; reflectedLight.directSpecular *= 1.0 - 0.6 * vEAo;`);
     sh.fragmentShader = BB_GLSL_NOISE + '\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
   float bloodK = 0.0, bloodCore = 0.0, gWet = 0.0, gHole = 0.0, gRim = 0.0, gThr = 0.0, gFresh = 0.0, gClot = 0.0, gGrain = 0.5, gMid = 0.0;   // step 90: g*; GRITTY BLOOD: gClot, gGrain, gMid
   vec3 gCol = vec3(0.0), gBump = vec3(0.0), gCloth = diffuseColor.rgb;
@@ -41231,7 +41288,8 @@ function enemyBloodMat(m, U) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if (uGoreX > 0.0) normal = normalize(normal + mat3(viewMatrix) * gBump);   // step 90: the rim dips (entry) or bulges (exit); inside, the wall`);
   };
-  c.customProgramCacheKey = () => 'enemyBlood90';   // step 90 (was enemyBlood1): still one program per variant for every man
+  c.customProgramCacheKey = () => 'enemyBlood90' + (EAO.on ? 'a' : '');
+  if (EAO.on) c.defaultAttributeValues = Object.assign({}, c.defaultAttributeValues, { cqcAo: [0] });   // step 90 (was enemyBlood1): still one program per variant for every man
   return c;
 }
 // Per frame: his wounds into his uniforms.
@@ -43547,7 +43605,7 @@ const NMOUNT = { on: !/[?&]netmount=off\b/.test(QS), p: new THREE.Vector3(), d: 
 function netMountGrip(e, tgt, out) {
   const N = NMOUNT, B = e.B, D = e.gun.disp;
   B.upperArmR.updateWorldMatrix(true, false); N.p.setFromMatrixPosition(B.upperArmR.matrixWorld);
-  B.chest.worldToLocal(N.p); N.p.set(0.13, N.p.y - 0.03, -(NCLR.front + 0.035)); B.chest.localToWorld(N.p);   // 3.47: the pocket on the front of his shoulder (on the vest, not inside it)
+  B.chest.worldToLocal(N.p); N.p.set(AIMNT.on ? 0.14 : 0.13, N.p.y - 0.03, -(NCLR.front + (AIMNT.on ? -0.01 : 0.035))); B.chest.localToWorld(N.p);   // 3.47: the pocket on the front of his shoulder (on the vest, not inside it); 3.93: as the AI men's (3.92), so his elbows bend too
   N.d.subVectors(tgt, N.p).normalize();
   N.m.lookAt(N.p, tgt, _up); N.q.setFromRotationMatrix(N.m);       // the gun's frame as the aimed lookAt below builds it (-z to the target)
   N.u.set(0, 1, 0).applyQuaternion(N.q);
@@ -67081,7 +67139,7 @@ function swPrecache(extra) {
 })();
 
 /* Studio build: a read-only handle for tests and tooling, only with ?dev in the address. */
-if (/[?&]dev\b/.test(QS)) window.__cqcDev = { CSH, RFILL, cshTick, aogMode, enemyAimGrip, enemyEyeW, AIMNT, egunBack, stairParams, stairFloor, sbAt, mocapStair, EGV, egvWant, enemyDropType, MOCAP, MDIE, mocapDeathStart, mocapFrame, enemySkinSync, eRootUpd, TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmKey, vmhFitMats, VMVR, vmSupIK, vmSupW, vmIkTest: async (g, key) => {   // update 2.22 test: the support IK on the live rig at its idle frame (base identity): miss in m
+if (/[?&]dev\b/.test(QS)) window.__cqcDev = { CSH, RFILL, cshTick, aogMode, enemyAimGrip, enemyEyeW, AIMNT, egunBack, EAO, ESC, stairParams, stairFloor, sbAt, mocapStair, EGV, egvWant, enemyDropType, MOCAP, MDIE, mocapDeathStart, mocapFrame, enemySkinSync, eRootUpd, TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmKey, vmhFitMats, VMVR, vmSupIK, vmSupW, vmIkTest: async (g, key) => {   // update 2.22 test: the support IK on the live rig at its idle frame (base identity): miss in m
     const V = await vmLoad(key), F = VM.fit[vmFitKey(g)]; if (!V || !F || !F.Dr) return null;
     const B = VMH.bakes[key], u = B ? B.unit : 1;
     if (V.acts.idle) { for (const a of Object.values(V.acts)) a.stop(); V.acts.idle.reset().play(); V.mixer.update(0); }

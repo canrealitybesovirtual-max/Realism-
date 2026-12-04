@@ -4082,5 +4082,11 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Pistols: no overshoot allowance in the reach check (elbows 33-42 deg, not locked). Clavicle protraction only past 96 % of reach, at most 0.3 rad.
 - Right clavicle squash 30 -> 14 %, upper-arm stretch near the idle level. Left shoulder still squashes some when the support arm is raised (skin weights). Checked by renders from 4 sides (rifle, pistol, M4), 3-room bot PASS.
 
+## CQC 3.93: men at real height, baked shadowing on them, the other player's rifle mounted like the AI's (headset / two-device check needed)
+- ESC (?escale=off): measured, the soldier stood 1.75 m to his helmet top (eye 1.57 m, about 1.70 m tall). The model is scaled x1.05 at calibration (enemyCalibrate holder): helmet top 1.85 m, eye 1.65 m, shoulders 0.42 m, legs and arms follow; ARM_REACH 0.49 x 1.05 (same x1.09 arm lengthening). Everything built from his joints (driver, sk, eye, hit capsules, your soldier clothes via sbody's own scale) follows.
+- EAO (?eao=off): enemyAoBake in enemyMergeModel voxelises his merged parts in bind pose (110 cells along the body) and marches 12 rays 11 cells from each vertex: cqcAo (0..0.72) on the shared geometry (every man and LOD). enemyBloodMat reads it: indirect x (1 - ao), reflections x (1 - 0.85 ao), direct x (1 - 0.5 ao). 57k vertices, ~85 ms once at load (SwiftShader). Program key enemyBlood90a.
+- The other player's copy: netMountGrip's shoulder pocket = the AI's (3.92, x 0.14, the vest front), so his elbows bend instead of reaching. Your own view and his own view are untouched (only the copy each side draws of the other). He also gets ESC and EAO (same model).
+- Checked: side renders with / without the bake (shadow under the vest edge, collar, between pouches), height measured, 3-room bot PASS. Two-device check not run.
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.
