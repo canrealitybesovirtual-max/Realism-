@@ -4065,5 +4065,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 - 3.88 BULLET CRACK (?crack=off = the old 1 m snap; headset check needed): rounds passing you. Supersonic (Mach > 1.05: 5.56, 7.62, .338, buckshot) = an N-wave crack (buffers 0.3 / 0.45 / 0.7 ms) heard up to 12 m off the round's line, amplitude ~ sqrt(d) (M^2-1)^0.125 / r^0.75, from where the shock cone meets you (closest point moved back r sqrt(M^2-1)), timed to the round's arrival (before his report), a wall ring after it and an ear-tearing hiss within 0.6 m. Subsonic (.45, 9 mm at 360 m/s) = a whiz within 2.5 m sweeping down in pitch. Stress within 2 m of a supersonic round. Your partner's rounds use it too (netNearMiss). There are no outdoor maps now, so no outdoor echo. Bot 3 rooms PASS; not heard by ear.
 
+- 3.89 (headset check needed): complex too dark in the headset (user screenshots, body cam realism on). Not reproduced black in the IWER emulator, but dark there too: baked light x1.2 in the headset (LOOK.uLMK set each frame from cpxTick: 0.9 computer, was 0.75), the dimmest rooms' dying power 0.5-0.6 (were 0.34-0.46), outages to 12-18 % (were 3-7 %). Emulated headset with body cam: corridor mean 28 -> 44, 116A 20 -> 34.
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.

@@ -117,7 +117,7 @@ export function roomLightInit(levels, ylow, ftf, cs = 0.125, keep = []) {
   ROOMK_U.uRIdx.value = it; ROOMK_U.uRK.value = kt; ROOMK_U.uRMap.value.set(x0, z0, 1 / cs, nx); ROOMK_U.uRMap2.value.set(ylow, ftf, rows, nz); ROOMK_U.uROn.value = 1;
   const G = [];
   for (let k = 1; k <= n; k++) { const R = rkRand(k * 7919 + 13), r = R(), q = R();
-    const base = r < 0.5 ? 0.95 + 0.05 * R() : r < 0.78 ? 0.7 + 0.18 * R() : r < 0.94 ? 0.5 + 0.17 * R() : 0.34 + 0.12 * R();
+    const base = r < 0.5 ? 0.95 + 0.05 * R() : r < 0.78 ? 0.75 + 0.15 * R() : r < 0.94 ? 0.6 + 0.15 * R() : 0.5 + 0.1 * R();   // 3.89: the dimmest rooms 0.5 (0.34 read black in the headset)
     const type = q < 0.6 ? 0 : q < 0.9 ? 1 : 2;                       // 0 hums (rare dips), 1 failing, 2 badly failing
     G[k] = { base, type, R, ph: R() * 6.28, hz: 0.8 + R() * 1.4, next: (type === 0 ? 4 : 1) + R() * (type === 0 ? 30 : 8), t0: -1, D: 0, low: 1, rate: 20, sd: k * 13 };
   }
@@ -135,7 +135,7 @@ export function roomLightTick(dt) {
     if (g.t0 < 0 && t >= g.next) {                                     // a stutter starts
       const R = g.R; g.t0 = t; ROOMK.ev[k] = t;
       // the lights going out (dark) only as a real outage of a few seconds; stutters are slow and only dim
-      if ((g.type === 2 && R() < 0.35) || (g.type === 1 && R() < 0.08)) { g.D = 2 + R() * 3; g.low = 0.03 + R() * 0.04; g.rate = 0; }
+      if ((g.type === 2 && R() < 0.35) || (g.type === 1 && R() < 0.08)) { g.D = 2 + R() * 3; g.low = 0.12 + R() * 0.06; g.rate = 0; }
       else { g.D = (g.type === 0 ? 0.6 : 0.9) + R() * (g.type === 0 ? 0.9 : 1.8); g.low = (g.type === 0 ? 0.62 : 0.45) + R() * 0.2; g.rate = 3 + R() * 3.5; }
       g.sd = (g.sd + 17.31) % 1000;
     }
@@ -152,7 +152,7 @@ export function roomLightTick(dt) {
 export const LOOK = {
   uTexA: { value: null }, uTexN: { value: null }, uTexO: { value: null }, uScale: { value: SCALE }, uMetal: { value: METAL }, uPoro: { value: PORO },
   uLevel0: { value: 0 }, uFtf: { value: 3.75 }, uDampTop: { value: -1e4 },
-  uBlack: { value: 0 }, uFlick: { value: 1 }, uDetail: { value: 1 }, uStreak: { value: STREAK0 }, uLMK: { value: 0.75 }, uEmax: { value: 6 }, uTime: { value: 0 },
+  uBlack: { value: 0 }, uFlick: { value: 1 }, uDetail: { value: 1 }, uStreak: { value: STREAK0 }, uLMK: { value: 0.9 }, uEmax: { value: 6 }, uTime: { value: 0 },
   uTorchPos: { value: new THREE.Vector3() }, uTorchDir: { value: new THREE.Vector3(0, 0, -1) }, uTorchCos: { value: Math.cos(0.5) }, uTorchOn: { value: 1 },
   uGrT: { value: new THREE.Vector3(1, 1, 1) }, uGrS: { value: 1 }, uGrC: { value: 1 },   // colour grade of the area you are in (index.html eases it)
   ...ROOMK_U,
