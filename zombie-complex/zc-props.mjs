@@ -312,5 +312,6 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   const hatch = (ang) => { for (const G of groups) if (G.kind === 'bunkerdoor') for (const q of G.list) if (q.ha !== ang) { q.ha = ang; G.dirty = true; } };   // the vault door's angle (rad, + = open)
   const warm = (lvl = 1) => { for (const G of groups) if (G.mats.length) texLevel(G, Math.max(lvl, G.wantLvl || 0)); };   // every kind loaded ahead (CQC: in the safe room)
   const pending = () => applyQ.length;
-  return { tick, use, proto, texStats, texDebug, warm, pending, hatch, setLod: k => { OPT.lod = k; }, count: Object.fromEntries(Object.entries(inst).map(([k, v]) => [k, v.length])) };
+  const opens = []; for (const G of groups) for (const q of G.list) if (q.pr.open) opens.push(q);   // openables in a fixed order (multiplayer sync)
+  return { opens, tick, use, proto, texStats, texDebug, warm, pending, hatch, setLod: k => { OPT.lod = k; }, count: Object.fromEntries(Object.entries(inst).map(([k, v]) => [k, v.length])) };
 }

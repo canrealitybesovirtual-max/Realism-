@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.84</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.85</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.84</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.85</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -9092,11 +9092,12 @@ async function cpxZombiesLoad() {
 }
 // one more every 22-40 s while fewer than zMax are alive: far off and out of sight (they walk in from the dark)
 function cpxZDirector(dt) {
-  const Z = CPX.Z; if (!CPX.inside || cpxPup()) return;
+  const Z = CPX.Z; if (cpxPup()) return;
+  const oth = cpxNetOther(0); if (!CPX.inside && !(oth && !oth.dead && CPX.W && CPX.W.cellOfP(oth.p.x, 0.5, oth.p.z) >= 0)) return;   // CPXNET: either player out in the complex
   if ((CPX.zNext -= dt) > 0) return;
   CPX.zNext = 22 + Math.random() * 18;
   if (Z.alive() >= CPX.zMax) return;
-  const zz = Z.spawnFar(CPX.zp.x, CPX.zp.z, 20); if (zz) cpxZHit(zz);
+  const zz = Z.spawnFar(CPX.zp.x, CPX.zp.z, 20, null, oth); if (zz) cpxZHit(zz);   // CPXNET: and away from / out of the other player's view
 }
 // ---- ragdoll deaths: capsules on the skeleton's segments, ball joints, the bones follow the bodies. The hit pushes the
 // part that was hit; his own run carries the rest.
@@ -9176,6 +9177,7 @@ function cpxZHit(z) {
 function cpxZHitFree(z) { for (const k of ['hb', 'hh']) if (z[k]) { colliderInfo.delete(z[k].c.handle); world.removeRigidBody(z[k].b); z[k] = null; } }
 function cpxZombiesTick(dt) {
   const Z = CPX.Z; if (!Z) return;
+  cpxNetSoloCheck(dt);                                              // CPXNET: the link gone for good: your own zombies again
   headWorld(CPX.zh); CPX.zp.set(CPX.zh.x, level.floor, CPX.zh.z);
   // your velocity (smoothed) and sprint speed: they sprint (95 % of it) only while you sprint away or after you shot at them
   const V = CPX.zv; if (dt > 0 && V.ok && CPX.inside) { const k = Math.min(1, dt * 6), jx = (CPX.zp.x - V.x) / dt, jz = (CPX.zp.z - V.z) / dt; if (Math.hypot(jx, jz) < 12) { V.vx += (jx - V.vx) * k; V.vz += (jz - V.vz) * k; } }
@@ -9208,7 +9210,7 @@ function cpxZombieBlast(P, R, dmax) {
     const d = z.root.position.distanceTo(P); if (d > R) continue;
     CPX.zq.copy(z.root.position).sub(P).normalize(); CPX.zq.y = 0.35; CPX.zq.normalize();
     ZRG.hit = { imp: 160 * (1 - d / R), blast: true };
-    if (CPX.Z.hit(z, 'body', dmax * (1 - d / R) ** 1.5, CPX.zq) && z.st === 'dead') cpxZKill(z, false);
+    if (CPX.Z.hit(z, 'body', dmax * (1 - d / R) ** 1.5, CPX.zq) && z.st === 'dead') { if (CPXN.remBlast) { cpxZHitFree(z); try { netSendRel({ t: 'zk', h: 0 }); } catch (e) { /* closing */ } } else cpxZKill(z, false); }   // CPXNET: his grenade / C4: his kill
   }
   CPX.Z.hear(P, 40);
 }
@@ -9225,7 +9227,16 @@ function cpxZKill(z, head) {
  * ('cdr'), the host sends every door every 4 s, and his body pushes doors open on your side. His body stays drawn out in
  * the complex (it rides the safe room's group, which is hidden there). Versus: the host starts in the vault safe room, the
  * joiner in 116A; deaths (to him or to zombies) score as in the loop's versus; respawns there. */
-const CPXN = { rem: false, types: { zs: 1, zh: 1, zd: 1, zk: 1, zhurt: 1, cdr: 1 }, acc: 0, seq: 0, cleared: false, last: null, full: 0, other: { p: new THREE.Vector3(), e: new THREE.Vector3(), vx: 0, vz: 0, sprint: 2.6, dead: false }, stepT: 0, avPar: null, avRoot: null, v: new THREE.Vector3(), w: new THREE.Vector3() };
+const CPXN = { remBlast: false, offT: 0, rem: false, types: { zs: 1, zh: 1, zd: 1, zk: 1, zhurt: 1, cdr: 1 }, acc: 0, seq: 0, cleared: false, last: null, full: 0, other: { p: new THREE.Vector3(), e: new THREE.Vector3(), vx: 0, vz: 0, sprint: 2.6, dead: false }, stepT: 0, avPar: null, avRoot: null, v: new THREE.Vector3(), w: new THREE.Vector3() };
+function cpxNetSoloCheck(dt) {
+  if (!CPXN.cleared) return;
+  if (typeof netLive === 'function' && netLive()) { CPXN.offT = 0; return; }
+  if ((CPXN.offT += dt) < 10) return;                               // a short drop: he may be back (the copies wait)
+  const Z = CPX.Z; CPXN.cleared = false; CPXN.offT = 0;
+  for (const z of [...Z.list]) if (z.pup) { cpxZHitFree(z); Z.remove(z); }
+  const [sx, , sz] = CPX.W.start; for (const [x, z] of Z.spots(LITE.on || IS_HEADSET ? 3 : 5, sx, sz, 16)) cpxZHit(Z.spawn(x, z));
+  CPX.zNext = 20;
+}
 function cpxPup() { return typeof netLive === 'function' && netLive() && NET.role === 'join'; }
 function cpxNetOther(dt) {
   if (typeof netLive !== 'function' || !netLive() || NET.role !== 'host' || !NET.remOk || !CPX.Z) return null;
@@ -9248,13 +9259,18 @@ function cpxNetTick(dt) {
   // doors: what changed here goes over; the host sends them all every 4 s; his body pushes doors open here too
   const D = W.DOORS; if (!CPXN.last || CPXN.last.length !== D.length) CPXN.last = D.map((d) => d.tgt);
   for (let i = 0; i < D.length; i++) if (D[i].tgt !== CPXN.last[i]) { CPXN.last[i] = D[i].tgt; try { netSendRel({ t: 'cdr', i, g: D[i].tgt, s: D[i].sign }); } catch (e) { /* closing */ } }
-  if (NET.role === 'host' && now - CPXN.full > 4000) { CPXN.full = now; try { netSendRel({ t: 'cdr', a: D.map((d) => d.tgt), s: D.map((d) => d.sign) }); } catch (e) { /* closing */ } }
+  const O = (W.KIT && W.KIT.opens) || []; if (!CPXN.lastO || CPXN.lastO.length !== O.length) CPXN.lastO = O.map((q) => q.tgt);   // locker doors, crate lids
+  for (let i = 0; i < O.length; i++) if (O[i].tgt !== CPXN.lastO[i]) { CPXN.lastO[i] = O[i].tgt; try { netSendRel({ t: 'cdr', o: i, g: O[i].tgt }); } catch (e) { /* closing */ } }
+  if (NET.role === 'host' && now - CPXN.full > 4000) { CPXN.full = now; try { netSendRel({ t: 'cdr', a: D.map((d) => d.tgt), s: D.map((d) => d.sign), oa: O.map((q) => (q.tgt > 0.5 ? 1 : 0)) }); } catch (e) { /* closing */ } }
   if (NET.remOk && !NET.remDead) W.pushDoors(NET.remW, NET.remV);
 }
 function cpxNetRx(m) {
   const Z = CPX.Z, now = performance.now(), V = (a) => (Array.isArray(a) && a.length >= 3 ? new THREE.Vector3(a[0], a[1], a[2]) : null);
   if (m.t === 'cdr') {
     if (!CPX.W) return; const D = CPX.W.DOORS; if (!CPXN.last || CPXN.last.length !== D.length) CPXN.last = D.map((d) => d.tgt);
+    const O = (CPX.W.KIT && CPX.W.KIT.opens) || []; if (!CPXN.lastO || CPXN.lastO.length !== O.length) CPXN.lastO = O.map((q) => q.tgt);
+    if (Array.isArray(m.oa) && m.oa.length === O.length) m.oa.forEach((g, i) => { if (g === 0 || g === 1) { O[i].tgt = g; CPXN.lastO[i] = g; } });
+    if (m.o != null) { const q = O[m.o | 0]; if (q && (m.g === 0 || m.g === 1)) { q.tgt = m.g; CPXN.lastO[m.o | 0] = m.g; } return; }
     if (Array.isArray(m.a)) { if (m.a.length !== D.length) return; m.a.forEach((g, i) => { if (g === 0 || g === 1) { D[i].tgt = g; if (m.s && (m.s[i] === 1 || m.s[i] === -1)) D[i].sign = m.s[i]; CPXN.last[i] = g; } }); return; }
     const d = D[m.i | 0]; if (!d || !(m.g === 0 || m.g === 1)) return;
     d.tgt = m.g; if (m.s === 1 || m.s === -1) d.sign = m.s; CPXN.last[m.i | 0] = m.g; return;
@@ -20110,7 +20126,8 @@ function netNadeBoomTx(p, P) {
   const r = roomContaining(P.x, P.z, 0.3, P.y) || p.spawnRoom || stream.current; if (!r) return;
   netSendRel({ t: 'nb', id, ty: it.type, s: r.slot, rk: mpwK(r), o: [+rLX(r, P.x).toFixed(4), +(P.y - r.origin.y).toFixed(4), +rLZ(r, P.z).toFixed(4)] });
 }
-function netNadeBoomRx(m) {
+function netNadeBoomRx(m) { CPXN.remBlast = NET.role === 'host'; try { return netNadeBoomRx0(m); } finally { CPXN.remBlast = false; } }   // CPXNET: zombies his blast kills are his
+function netNadeBoomRx0(m) {
   if (NET.nbGone && NET.nbGone.has(m.id)) { NET.nbGone.delete(m.id); return; }   // sweep: its copy went off here on its own fuse already
   if (NET.nbGone && NET.nbGone.size > 64) { const t = performance.now(); for (const [k, v] of NET.nbGone) if (t - v > 120000) NET.nbGone.delete(k); }
   const r = stream.rooms.get(m.s), p = NET.items.get(m.id);
@@ -26213,7 +26230,8 @@ function c4NetPlace(p) {
 }
 function c4NetTake(p) { const id = p.item.c4netId; if (id && netLive() && p.item.c4mine) netSendRel({ t: 'c4u', id }); p.item.c4netId = null; }
 function c4NetBoom(p) { const it = p.item; if (netLive() && it.c4mine && it.c4netId) netSendRel(Object.assign({ t: 'c4b', id: it.c4netId }, c4AnchorMsg(p))); }
-function c4NetRx(m) {
+function c4NetRx(m) { CPXN.remBlast = NET.role === 'host' && m.t === 'c4b'; try { return c4NetRx0(m); } finally { CPXN.remBlast = false; } }   // CPXNET
+function c4NetRx0(m) {
   if (!C4.on) return;
   const r = stream.rooms.get(m.s), old = C4.net.get(m.id);
   if (m.t === 'c4u') { netPendDrop(m.id); if (old) { C4.net.delete(m.id); if (old.inWorld && !old.removing) removeProp(old); } return; }

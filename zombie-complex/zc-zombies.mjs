@@ -253,11 +253,13 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
     z.ph = 'walk'; z.stT = 0;
   }
   // a new zombie out of sight and far off (the host decides when): n tries for a cell >= minD from (x, z), not drawn
-  function spawnFar(x, z, minD = 18, los = null) {
+  // other: the second player { p, e } (co-op / versus): not near him and not in his view either
+  function spawnFar(x, z, minD = 18, los = null, other = null) {
     for (let t = 0; t < 400; t++) {
       const c = Math.floor(Math.random() * NC); if (!FREE[c] || !reach[c]) continue;
       const px = cx(c), pz = cz(c); if (Math.hypot(px - x, pz - z) < minD) continue;
       if (drawnAt(px, pz)) continue;
+      if (other && other.p) { if (Math.hypot(px - other.p.x, pz - other.p.z) < minD) continue; if (other.e) { _h.set(px, G.y + 1.5, pz); if (host.los(_h, other.e)) continue; } }
       if (list.some(o => !o.removed && Math.hypot(o.root.position.x - px, o.root.position.z - pz) < 2)) continue;
       const zz = spawn(px, pz); zz.idleT = 1 + Math.random() * 4; return zz;
     }

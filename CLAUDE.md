@@ -4057,5 +4057,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Versus in the complex (VS.cpx): host starts in the vault safe room, joiner in 116A; deaths to him or to zombies score; respawn at the same spots; no countdown. NG_RATE limits for the new messages.
 - Checked headless (two pages, local PeerJS broker): copies within 3-7 cm, the joiner's head shot kills the host's zombie on both, a zombie kills the joiner (co-op respawn in the vault; versus respawn in 116A, score 1:0 / 0:1), door sync, no page errors; solo complex and a 2-room loop bot unchanged.
 
+- 3.85 (CPXNET follow-up): a grenade or C4 of the joiner's that kills the host's zombies gives the joiner the kill ('zk'; CPXN.remBlast round netNadeBoomRx / c4NetRx on the host); new zombies spawn 20 m+ from both players and out of the other's view (spawnFar other); the director runs while either player is out in the complex; locker doors and crate lids are synced like doors (KIT.opens; 'cdr' o / oa); the link gone 10 s: the joiner's copies go and his own zombies come back. Checked headless: player-vs-player in the complex (the host's AKM killed the joiner, score counted on both), no page errors.
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.
