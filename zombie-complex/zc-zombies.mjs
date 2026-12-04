@@ -29,7 +29,7 @@ export const ZCFG = {
   stare: [0.55, 1.3], turnRate: 1.9, enrageT: 9, sprintHold: 1.5,
   turn: 4.6, sepR: 0.55, flowDt: 0.4, flowMax: 260, noiseDt: 0.3,
   knockDmg: 45, corpseMax: 8, corpseT: 90,
-  roamV: [0.32, 0.62], roamIdle: [4, 11], roamR: 24, stride: { 'walk 2': 0.42, walk: 0.62, run: 0.95, crawl: 0.5 }
+  anim: 1.3, roamV: [0.32, 0.62], roamIdle: [4, 11], roamR: 24, stride: { 'walk 2': 0.42, walk: 0.62, run: 0.95, crawl: 0.5 }
 };
 // attacks: [clip, hit time (s at time scale 1: the peak reach, measured), recover after the hit (s), damage x]
 const ATK = [['punch', 0.33, 0.55, 1], ['attack 2', 1.07, 0.7, 1.15], ['headbutt', 0.62, 0.7, 1], ['kick', 0.87, 0.8, 1.1],
@@ -132,6 +132,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
   }
   // play a clip: a new one fades in over `fade` (between locomotion loops the same foot stays forward); the same one
   // only takes the new time scale. A one-shot holds its last frame.
+  const AK = ZCFG.anim || 1;                                      // one-shot clips this much quicker (timers follow)
   const LOCO = { 'walk': 1, 'walk 2': 1, 'run': 1, 'crawl': 1 };
   function play(z, name, loop, fade = 0.25, ts = 1) {
     const c = z.t.by[name]; if (!c) return;
@@ -166,11 +167,11 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
     z.alertT = ZCFG.alertT;
     if (z.enrageT > 0 || dist < ZCFG.near + 0.5) {
       if (dist < 2) { toChase(z, 'rush'); return; }
-      z.st = 'notice'; z.ph = 'scream'; z.stT = 0.6; play(z, 'scream', false, 0.15, 1.6); host.sound('scream', z.root.position); return;
+      z.st = 'notice'; z.ph = 'scream'; z.stT = 0.6 / AK; play(z, 'scream', false, 0.15, 1.6 * AK); host.sound('scream', z.root.position); return;
     }
     z.st = 'notice'; z.ph = 'startle'; z.stT = 0; z.inv = null;
     z.stareT = ZCFG.stare[0] + Math.random() * (ZCFG.stare[1] - ZCFG.stare[0]);
-    play(z, 'transition', false, 0.15, 1.5); host.sound('breath', z.root.position); lastFight = clock;
+    play(z, 'transition', false, 0.15, 1.5 * AK); host.sound('breath', z.root.position); lastFight = clock;
   }
   // a round, a fragment, a blast: dmg in hit points, part 'head' | 'body', dir = the push
   function hit(z, part, dmg, dir) {
@@ -182,11 +183,11 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
     if (dmg >= ZCFG.knockDmg && Math.random() < 0.55 && !z.crawl) { knock(z); return true; }
     if (z.st !== 'attack' && !z.crawl && Math.random() < (z.speed > 2 ? 0.3 : 0.55)) {
       z.st = 'stagger'; z.stT = 0; z.turnOff = 0; const n = part === 'head' ? 'hit reaction 3' : dmg > 30 ? 'hit reaction 2' : 'hit reaction';
-      z.stagT = n === 'hit reaction 2' ? 1.0 : 0.75; play(z, n, false, 0.08, 1.5); z.speed *= 0.3;
+      z.stagT = (n === 'hit reaction 2' ? 1.0 : 0.75) / AK; play(z, n, false, 0.08, 1.5 * AK); z.speed *= 0.3;
     } else if (z.st !== 'attack' && z.st !== 'stagger') toChase(z);
     return true;
   }
-  function knock(z) { z.st = 'down'; z.ph = 'fall'; z.stT = 0; z.speed = 0; z.turnOff = 0; play(z, 'stumble and fall', false, 0.1, 1.35); }
+  function knock(z) { z.st = 'down'; z.ph = 'fall'; z.stT = 0; z.speed = 0; z.turnOff = 0; play(z, 'stumble and fall', false, 0.1, 1.35 * AK); }
   function die(z, part, dir) {
     z.st = 'dead'; z.stT = 0; z.deadT = 0; z.speed = 0; z.hp = 0; z.look = 0; z.turnOff = 0;
     if (host.ragdoll && host.ragdoll(z, part, dir)) { z.rag = true; z.mixer.stopAllAction(); z.act = null; z.clip = ''; }   // the body falls as it was hit (physics)
@@ -365,12 +366,12 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
           if (pSafe) { z.st = 'search'; z.stT = 0; z.scanT = 3 + Math.random() * 3; z.turnOff = 0; break; }
           look = 1; z.lookTarget = eye;
           if (z.ph === 'startle') {                                       // the transition clip: he hunches, a breath
-            if (z.stT > 0.35) { z.ph = 'turn'; z.stT = 0; }
+            if (z.stT > 0.35 / AK) { z.ph = 'turn'; z.stT = 0; }
           } else if (z.ph === 'turn') {                                   // slowly round to you, head first
-            if (Math.abs(angTo) > 1.5 && angTo < 0 && z.t.face.turn) { z.ph = 'turnclip'; z.stT = 0; z.turnBase = z.yaw; play(z, 'turn', false, 0.25, 1.3); }
+            if (Math.abs(angTo) > 1.5 && angTo < 0 && z.t.face.turn) { z.ph = 'turnclip'; z.stT = 0; z.turnBase = z.yaw; play(z, 'turn', false, 0.25, 1.3 * AK); }
             else { faceTo = toYaw; z.turnRate = ZCFG.turnRate; play(z, 'idle 4', true, 0.35); if (Math.abs(angTo) < 0.25 || z.stT > 3) { z.ph = 'stare'; z.stT = 0; } }
           } else if (z.ph === 'turnclip') {                               // the turn clip's own turn carried into the root
-            const F = z.t.face.turn, k = Math.min(1, z.stT * 1.3 / F.dur), d = sampleTurn(F, k);   // game time (also when he is not drawn)
+            const F = z.t.face.turn, k = Math.min(1, z.stT * 1.3 * AK / F.dur), d = sampleTurn(F, k);   // game time (also when he is not drawn)
             z.yaw = z.turnBase + d; z.turnOff = -d;
             if (k >= 0.97 || Math.abs(wrap(toYaw - z.yaw)) < 0.3) { z.turnOff = 0; z.ph = 'turn'; z.stT = 0; z.clip = ''; play(z, 'idle 4', true, 0); }
           } else if (z.ph === 'stare') {                                  // stock still, eyes on you
@@ -379,28 +380,28 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
               dijkstra(noise, nearFree(z.lastSeen.x, z.lastSeen.z, 6), 40);
               z.inv = { x: z.lastSeen.x, z: z.lastSeen.z, d: 4, r: 40, loud: 0.5 }; z.st = 'investigate'; z.ph = 'walk'; z.stT = 0; break;
             }
-            if (z.stT > z.stareT || dist < 3) { z.ph = 'scream'; z.stT = 0; play(z, 'scream', false, 0.12, 1.3); host.sound('scream', p); }
+            if (z.stT > z.stareT || dist < 3) { z.ph = 'scream'; z.stT = 0; play(z, 'scream', false, 0.12, 1.3 * AK); host.sound('scream', p); }
           } else if (z.ph === 'scream') {
             faceTo = toYaw; z.turnRate = 2;
-            if (z.stT > 1.1 || dist < 2) toChase(z, 'rush');
+            if (z.stT > 1.1 / AK || dist < 2) toChase(z, 'rush');
           }
           break;
         }
         case 'stagger': if (z.stT > z.stagT) toChase(z); break;
         case 'down': {
-          if (z.ph === 'fall') { if (z.stT > clipDur(z, 'stumble and fall') / 1.35 - 0.05) { z.ph = 'lying'; z.stT = 0; z.downT = 0.8 + Math.random() * 1.6; } }
+          if (z.ph === 'fall') { if (z.stT > clipDur(z, 'stumble and fall') / (1.35 * AK) - 0.05) { z.ph = 'lying'; z.stT = 0; z.downT = 0.8 + Math.random() * 1.6; } }
           else if (z.ph === 'lying') {
             if (z.stT > z.downT) {
               if (z.hp < 45 && Math.random() < 0.45) { z.crawl = true; z.st = 'chase'; z.ph = ''; z.stT = 0; z.chaseT = 0; play(z, 'crawl', true, 0.7, 0.85); }
-              else { const n = pick(['stand up', 'stand up 3', 'stand up 4']); z.ph = 'getup'; z.stT = 0; z.getup = n; z.yaw += z.t.face.fallTo[n] || 0; play(z, n, false, 0.35, 1.35); }
+              else { const n = pick(['stand up', 'stand up 3', 'stand up 4']); z.ph = 'getup'; z.stT = 0; z.getup = n; z.yaw += z.t.face.fallTo[n] || 0; play(z, n, false, 0.35, 1.35 * AK); }
             }
           } else if (z.ph === 'getup') {
-            if (z.stT > clipDur(z, z.getup) / 1.35 - 0.05) { z.yaw += z.t.face.off[z.getup] || 0; z.clip = ''; play(z, 'idle 4', true, 0); z.st = 'stagger'; toChase(z); }
+            if (z.stT > clipDur(z, z.getup) / (1.35 * AK) - 0.05) { z.yaw += z.t.face.off[z.getup] || 0; z.clip = ''; play(z, 'idle 4', true, 0); z.st = 'stagger'; toChase(z); }
           }
           break;
         }
         case 'attack': {
-          const A = z.atk, ts = 1.35;
+          const A = z.atk, ts = 1.35 * AK;
           if (!z.atkHit && z.stT > A[1] / ts) { z.atkHit = true; if (!pSafe && dist < ZCFG.reach + 0.4 && sameFloor && Math.abs(angTo) < 1.2) host.hurt((ZCFG.dmg[0] + Math.random() * (ZCFG.dmg[1] - ZCFG.dmg[0])) * A[3], p, z.ti || 0); }
           if (z.stT > (A[1] + A[2]) / ts) toChase(z);
           faceTo = toYaw; z.turnRate = 2.2; look = 0.6; z.lookTarget = eye; break;
@@ -413,7 +414,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
             if (pSafe) want = 0;
             else if (dist < 1.0 && sameFloor) { want = 0; if (z.stT > 1.6) { z.stT = 0; host.hurt(7 + Math.random() * 4, p, z.ti || 0); host.sound('attack', p); } }
           } else if (dist < ZCFG.reach && sameFloor) {
-            z.st = 'attack'; z.stT = 0; z.atkHit = false; z.atk = pick(ATK); play(z, z.atk[0], false, 0.12, 1.35); host.sound('attack', p); break;
+            z.st = 'attack'; z.stT = 0; z.atkHit = false; z.atk = pick(ATK); play(z, z.atk[0], false, 0.12, 1.35 * AK); host.sound('attack', p); break;
           } else {
             // a slow walk that grows the longer he hunts you, a jog later, the rush after the scream; a sprint
             // (95 % of yours) only while you sprint away from him or after you shot at him

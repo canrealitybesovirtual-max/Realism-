@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.86</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.87</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.86</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.87</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -9066,7 +9066,7 @@ function cpxSafeShow() { for (const o of CPXH) o.visible = true; CPXH.length = 0
 // round there (bulletHit -> cpxZombieShot) does 12 x its momentum (9 mm ~35, 7.62x39 ~67, .338 ~175), x4 to the head;
 // grenades / C4 by distance. They hear your shots (26 m, a can 9 m), see you within 18 m, hunt you along a flow field
 // on the floor's walking grid, open shut doors they walk into, and hit you within reach (14-22).
-Object.assign(CPX, { zv: { x: 0, z: 0, vx: 0, vz: 0, ok: false, stepT: 0 }, zInfo: { vx: 0, vz: 0, sprint: 2.6 }, zo: new THREE.Vector3(), zd: new THREE.Vector3(), noZ: /[?&]zombies=off\b/.test(QS), Z: null, zh: new THREE.Vector3(), zWave: 0, zWait: 0, zMax: 12, zNext: 25, zRay: null, zPred: null, zp: new THREE.Vector3(), zq: new THREE.Vector3(), zKills: 0 });
+Object.assign(CPX, { zv: { x: 0, z: 0, vx: 0, vz: 0, ok: false, stepT: 0 }, zInfo: { vx: 0, vz: 0, sprint: 2.6 }, zo: new THREE.Vector3(), zd: new THREE.Vector3(), noZ: /[?&]zombies=off\b/.test(QS), Z: null, zh: new THREE.Vector3(), zWave: 0, zWait: 0, zMax: 12, zNext: 25, zRay: null, zPred: null, zp: new THREE.Vector3(), zq: new THREE.Vector3(), zKills: 0, zQ: 0, zQT: 0, zPer: 2, zHard: 20 });
 // the start saferoom (116A) is a safe place: zombies never spawn, walk or hit you in it, and lose you once you are inside
 function cpxSafeBoxes(W) {
   if (/[?&]zsafe=off\b/.test(QS)) return [];
@@ -9087,16 +9087,19 @@ async function cpxZombiesLoad() {
     ragdoll: (z, part, dir) => { cpxNetDeathTx(z, part, dir); return cpxZRag(z, part, dir); }, unrag: (z) => cpxZUnrag(z) } });
   try { await cpxZSndBake(); } catch (e) { console.warn('zombie voices', e); }
   const lite = !!(LITE.on || IS_HEADSET), [sx, , sz] = CPX.W.start;
-  CPX.zMax = lite ? 7 : 12;
+  CPX.zMax = lite ? 7 : 12; CPX.zHard = lite ? 10 : 20;
   if (!cpxPup()) for (const [x, z] of CPX.Z.spots(lite ? 3 : 5, sx, sz, 16)) { const zz = CPX.Z.spawn(x, z); cpxZHit(zz); }   // CPXNET: the joiner only shows the host's
 }
 // one more every 22-40 s while fewer than zMax are alive: far off and out of sight (they walk in from the dark)
 function cpxZDirector(dt) {
   const Z = CPX.Z; if (cpxPup()) return;
   const oth = cpxNetOther(0); if (!CPX.inside && !(oth && !oth.dead && CPX.W && CPX.W.cellOfP(oth.p.x, 0.5, oth.p.z) >= 0)) return;   // CPXNET: either player out in the complex
+  // every kill queues CPX.zPer more, one every 2.5-4.5 s; the cap grows by one each 3 kills up to zHard (the frame budget)
+  const cap = Math.min(CPX.zHard, CPX.zMax + Math.floor(CPX.zKills / 3));
+  if (CPX.zQ > 0 && (CPX.zQT -= dt) <= 0) { CPX.zQT = 2.5 + Math.random() * 2; if (Z.alive() < cap) { const zz = Z.spawnFar(CPX.zp.x, CPX.zp.z, 18, null, oth); if (zz) { cpxZHit(zz); CPX.zQ--; } } }
   if ((CPX.zNext -= dt) > 0) return;
   CPX.zNext = 22 + Math.random() * 18;
-  if (Z.alive() >= CPX.zMax) return;
+  if (Z.alive() >= cap) return;
   const zz = Z.spawnFar(CPX.zp.x, CPX.zp.z, 20, null, oth); if (zz) cpxZHit(zz);   // CPXNET: and away from / out of the other player's view
 }
 // ---- ragdoll deaths: capsules on the skeleton's segments, ball joints, the bones follow the bodies. The hit pushes the
@@ -9215,7 +9218,7 @@ function cpxZombieBlast(P, R, dmax) {
   CPX.Z.hear(P, 40);
 }
 function cpxZKill(z, head) {
-  CPX.zKills++; cpxZHitFree(z);
+  CPX.zKills++; cpxZHitFree(z); if (!cpxPup()) CPX.zQ += CPX.zPer;   // every kill brings more (cpxZDirector)
   try { if (!modAny()) xpAdd(head ? 60 : 40, head ? 'Zombie, head shot' : 'Zombie'); } catch (e) { /* no XP */ }
 }
 /* CPXNET: the Zombie Complex in co-op and versus (same link, messages and rules as the CQC loop).
@@ -9372,7 +9375,7 @@ function cpxLos(a, b) {
 // starved, raw edge (period doubling, a growl under it, breath through the teeth), shrieks for attacks, hungry
 // groans, wet hisses, death gurgles; played at their real pitch. Footsteps: a bare-foot slap and drag on concrete, a
 // heavier slam running, a knee-and-hand thud crawling.
-const ZSND = { b: {}, rec: {}, last: {}, br: null, brs: null };
+const ZSND = { b: {}, rec: {}, last: {}, br: null, brs: null, yelled: new WeakSet() };
 function zsSrc(sr, P) {
   const n = Math.floor(sr * P.dur), out = new Float32Array(n);
   let ph = 0, ph2 = 0, ph3 = 0, jit = 0, jv = 0, am = 0;
@@ -9441,7 +9444,8 @@ function cpxZSound(kind, pos, sp) {
   if (kind === 'step') return cpxZStep(pos, sp);
   const rec = ZSND.rec[kind], list = rec || ZSND.b[kind]; if (!list || !list.length) return;
   let i = (Math.random() * list.length) | 0; if (list.length > 1 && i === ZSND.last[kind]) i = (i + 1) % list.length; ZSND.last[kind] = i;
-  const buf = list[i], gain = rec ? (kind === 'scream' ? 3.4 : kind === 'breath' ? 1.2 : kind === 'attack' ? 2.2 : 1.15) : { groan: 0.55, die: 1.1, scream: 3.4, attack: 2.2, hit: 0.85, breath: 0.6 }[kind] || 1;
+  const first = kind === 'scream' && !ZSND.yelled.has(pos); if (first) ZSND.yelled.add(pos);   // only a zombie's first scream is loud (later ones: x0.3)
+  const buf = list[i], gain = (kind === 'scream' && !first ? 0.3 : 1) * (rec ? (kind === 'scream' ? 3.4 : kind === 'breath' ? 1.2 : kind === 'attack' ? 2.2 : 1.15) : { groan: 0.55, die: 1.1, scream: 3.4, attack: 2.2, hit: 0.85, breath: 0.6 }[kind] || 1);
   const rate = rec ? (kind === 'scream' ? 0.9 + Math.random() * 0.2 : kind === 'breath' ? 0.9 + Math.random() * 0.2 : 1.02 + Math.random() * 0.2) : 0.95 + Math.random() * 0.1;   // the one recorded scream: every zombie a little different
   soundAt(CPX.zq.copy(pos).setY(pos.y + 1.55), () => {
     const c = audio.ctx, src = c.createBufferSource(), g = c.createGain();
@@ -43710,7 +43714,7 @@ function mocapLoad() {
     if (J.ddata) {                                                   // 3.62: death clips
       const b2 = atob(J.ddata), u2 = new Uint8Array(b2.length);
       for (let i = 0; i < b2.length; i++) u2[i] = b2.charCodeAt(i);
-      MOCAP.dd = new Float32Array(u2.buffer); MOCAP.deaths = J.deaths; MOCAP.dF = J.dF; MOCAP.dKey = {}; J.dKeys.forEach((k, j) => { MOCAP.dKey[k] = j; });
+      MOCAP.dd = new Float32Array(u2.buffer); MOCAP.deaths = J.deaths; MOCAP.crawl = J.crawl || null; MOCAP.dF = J.dF; MOCAP.dKey = {}; J.dKeys.forEach((k, j) => { MOCAP.dKey[k] = j; });
       for (const k in J.deaths) {                                      // the clip plays on the bones until his hips are 2/3 of the way down (then physics)
         const c = J.deaths[k], y0 = MOCAP.dd[c.off + 1]; let i = 0;
         while (i < c.n - 1 && MOCAP.dd[c.off + i * J.dF + 1] > MDIE.kinY * y0) i++;
@@ -45034,7 +45038,8 @@ function ebPickType(e) {
 function ebPickBuild(t) {
   const ids = [], cats = new Map();
   for (const it of WS_ITEMS) {
-    if (it.gun !== t || it.hw || !it.model || EBUILD.skip.has(it.cat) || (UB_ROWS[t] && UB_ROWS[t][it.id])) continue;   // update 2.66: no launchers / bayonets on his gun (the seat search cost up to 0.5 s)
+    if (it.gun !== t || it.hw || !it.model || EBUILD.skip.has(it.cat) || (UB_ROWS[t] && UB_ROWS[t][it.id])) continue;
+    if (LOWMEM.on && it.cosmetic && it.cat === 'grip') continue;      // 3.87: low memory makes the M1911 panel maps on first use (~100 ms in the frame): not for a dead man's gun   // update 2.66: no launchers / bayonets on his gun (the seat search cost up to 0.5 s)
     if (!cats.has(it.cat)) cats.set(it.cat, []);
     cats.get(it.cat).push(it.id);
   }
@@ -46080,6 +46085,7 @@ function downedApply(e, D) {
   if (D.wArm) downedArm(e, D, D.wArm);                            // a held arm first, then the hand on it
   if (D.wArm !== 'L') downedArm(e, D, 'L');
   if (D.wArm !== 'R') downedArm(e, D, 'R');
+  downedCrawlMC(e, D);                                            // 3.87: the motion-captured crawl while he drags himself
   const w = D.phase === 'fall' ? smoothstep(0, 0.26, D.t) : 1;   // the first moment blends out of the pose he was in
   if (w < 1) {
     for (let i = 0; i < DRIVE_ORDER.length; i++) { const b = B[DRIVE_ORDER[i]]; V.q.copy(D.snap[i]).slerp(b.quaternion, w); b.quaternion.copy(V.q); }
@@ -46087,6 +46093,35 @@ function downedApply(e, D) {
   }
   eRootUpd(e, false);
   enemySkinSync(e);
+}
+/* 3.87 CRAWLMC (?crawlmc=off = the procedural pulls): a man down crawling (D.act 'crawl') wears the user's motion-captured
+ * Zombie Crawl 2 (mocap.json `crawl`, tools/bake_mocap_crawl.mjs): belly down, arms reaching and dragging him, legs pushing.
+ * Its phase follows the ground he really covers (one cycle = the clip's travel at his size), so the hands and knees keep their
+ * grip; it eases in over 0.4 s when a bout starts and out when he stops. A wounded arm held to the wound keeps its own pose. */
+const CRAWLMC = { on: !/[?&]crawlmc=off\b/.test(QS), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), rq: new THREE.Quaternion(), v: new THREE.Vector3(),
+  order: ['pelvis', 'spine', 'neck', 'thighL', 'thighR', 'shinL', 'shinR', 'upperArmL', 'upperArmR', 'foreArmL', 'foreArmR'] };
+function downedCrawlMC(e, D) {
+  const c = MOCAP.crawl; if (!CRAWLMC.on || !c || !MOCAP.dd || !MOCAP.dKey) return;
+  const now = D.t, dt = Math.min(0.1, Math.max(0, now - (D.mcT == null ? now : D.mcT))); D.mcT = now;
+  const on = D.act === 'crawl' && !D.away;
+  D.mcw = clamp((D.mcw || 0) + (on ? dt / 0.4 : -dt / 0.5), 0, 1);
+  const S = (e.sk && e.sk.restHip) || 0.95, cyc = Math.max(0.3, c.travel * S);
+  if (D.mcx != null) { const mv = Math.hypot(e.pos.x - D.mcx, e.pos.y - D.mcz); if (mv < 0.5) D.mcph = ((D.mcph || 0) + mv / cyc) % 1; }
+  D.mcx = e.pos.x; D.mcz = e.pos.y;
+  if (D.mcw <= 0) return;
+  const w = smoothstep(0, 1, D.mcw), B = e.B, F = MOCAP.dF, DD = MOCAP.dd, f = (D.mcph || 0) * (c.n - 1);
+  const i0 = Math.min(c.n - 2, Math.floor(f)), ft = f - i0, a = c.off + i0 * F;
+  e.root.updateWorldMatrix(true, false); e.root.getWorldQuaternion(CRAWLMC.rq);
+  for (const k of CRAWLMC.order) {
+    if (D.wArm && (k === 'upperArm' + D.wArm || k === 'foreArm' + D.wArm)) continue;   // the arm held to his wound
+    const b = B[k], j = MOCAP.dKey[k]; if (!b || j == null) continue;
+    mdieQ(c, f, j, false, CRAWLMC.q); CRAWLMC.q.premultiply(CRAWLMC.rq);   // world
+    b.parent.updateWorldMatrix(true, false); b.getWorldQuaternion(CRAWLMC.q2);
+    CRAWLMC.q2.slerp(CRAWLMC.q, w);
+    b.parent.getWorldQuaternion(CRAWLMC.q); b.quaternion.copy(CRAWLMC.q.invert().multiply(CRAWLMC.q2));
+    if (k === 'pelvis') b.position.lerp(CRAWLMC.v.set((DD[a] + (DD[a + F] - DD[a]) * ft) * S, (DD[a + 1] + (DD[a + 1 + F] - DD[a + 1]) * ft) * S, (DD[a + 2] + (DD[a + 2 + F] - DD[a + 2]) * ft) * S), w);
+    b.updateWorldMatrix(false, true);
+  }
 }
 // Bleeding on the floor: drips from every wound with the heartbeat, weaker as he runs dry.
 function downedBleed(e, D, dt, left) {
@@ -53523,9 +53558,10 @@ function acPregen() {
   const step = () => {
     const ctx = audio.ctx;
     if (!ctx || ROOMAC.slots.length < 2 || !CONFIG.polish.audio.acoustics) return;
-    let key = null; for (const k in ACOUSTICS) if (!ROOMAC.irs[k]) { key = k; break; }
+    const cur = stream.current, nx = cur && stream.rooms.get(cur.slot + 1);   // 3.87: the next room's kind first (the range bay built its tail on entry)
+    let key = null; try { const k0 = nx ? roomAcoustic(nx) : null; if (k0 && ACOUSTICS[k0] && !ROOMAC.irs[k0]) key = k0; } catch (e) { /* none yet */ }
+    if (!key) for (const k in ACOUSTICS) if (!ROOMAC.irs[k]) { key = k; break; }
     if (!key) return;
-    const cur = stream.current;
     if (cur && cur.kind === 'safe') { try { acousticIR(ctx, key); if (ROOMAC.keep && !IS_HEADSET) acSlot(ctx, key); } catch (e) { return; } }   // 2.84: its convolver readied too (computer)
     setTimeout(() => later(step), 1500);
   };
@@ -70340,7 +70376,7 @@ if (/[?&]dev\b/.test(QS)) window.__cqcO2 = { wbTable, retOvMat, RETICLE, mpbDist
 const RAIL = {
   on: !/[?&]rails=off\b/.test(QS), key: 'cqc.rails.v1', saved: {}, pl2Seen: false,
   laserSlots: 6, sideX: 0.0212, sightR: 0.006, gunTol: 0.0006, devTol: 0.0003, onRail: 0.6, reach: 0.12, near: 0.32,
-  cloud: new Map(), kit: {}, fc: {}, mat: null, glow: [], nearL: null, nearLt: null,
+  cloud: new Map(), sec: new Map(), kit: {}, fc: {}, mat: null, glow: [], nearL: null, nearLt: null,
   I: new THREE.Matrix4(), M: new THREE.Matrix4(), v: new THREE.Vector3(), q: new THREE.Quaternion()
 };
 /* Device boxes in the device's frame (origin on the rail, +y into the gun, -z forward): [x0, x1, y0, y1, z0, z1].
@@ -70486,7 +70522,7 @@ function railCloud(g) {
         for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const u = i / n, v = j / n; add(ax + (bx - ax) * u + (cx - ax) * v, ay + (by - ay) * u + (cy - ay) * v, az + (bz - az) * u + (cz - az) * v); }
       }, [o]);
       for (const [k, a] of C) C.set(k, new Float32Array(a));            // 2.90: packed (the plain arrays held ~100 MB on a phone)
-      const cap = LOWMEM.on ? 120 : 320;                                  // per-mesh entries now (a gun is 5-40 meshes)
+      const cap = LOWMEM.on ? 400 : 800;                                  // per-mesh entries now (a gun is 5-40 meshes; 3.87: 120 thrashed between the five types on low memory: 20-110 ms rebuilds)
       while (RAIL.cloud.size >= cap) RAIL.cloud.delete(RAIL.cloud.keys().next().value);
       RAIL.cloud.set(key, C);
     } else { RAIL.cloud.delete(key); RAIL.cloud.set(key, C); }         // most recently used last (the cap drops the oldest)
@@ -70510,6 +70546,14 @@ function railCloudHit1(C, b, tol) {
 }
 // The drawn gun's section over z zr..zf (zr rear): half width about the bore, bottom, top (plane cuts every 4 mm). null = nothing there.
 function railSection(g, zr, zf) {
+  // 3.87: cached per gun type, z span and drawn meshes (enemy drop builds asked it again for every gun: 20-60 ms)
+  const root = g.model, ms = []; root.updateMatrixWorld(true);
+  root.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.attributes.position && o.material !== WM.flash && !railSkip(o, root, g, true)) ms.push(o); });
+  const key = g.type + '|' + zr.toFixed(4) + '|' + zf.toFixed(4) + '|' + railCloudKey(root, ms);
+  if (RAIL.sec.has(key)) return RAIL.sec.get(key);
+  const r = railSection0(g, zr, zf, ms); if (RAIL.sec.size > 200) RAIL.sec.clear(); RAIL.sec.set(key, r); return r;
+}
+function railSection0(g, zr, zf, ms) {
   let hx = 0, y0 = Infinity, y1 = -Infinity;
   const planes = [];
   for (let z = zr - 0.002; z >= zf + 0.002 - 1e-9; z -= 0.004) planes.push(z);
@@ -70518,7 +70562,7 @@ function railSection(g, zr, zf) {
     const lo = Math.min(az, bz, cz), hi = Math.max(az, bz, cz);
     if (hi < zf || lo > zr) return;
     for (const z of planes) if (z > lo && z < hi) { cut(ax, ay, az, bx, by, bz, z); cut(bx, by, bz, cx, cy, cz, z); cut(cx, cy, cz, ax, ay, az, z); }
-  });
+  }, ms);
   return Number.isFinite(y0) && hx > 0.002 ? { hx, y0, y1 } : null;
 }
 // Where the triangles of a design-space geometry cross the plane (axis ax: 0 x, 1 y, 2 z) at v, of the crossings f(x, y, z) passes.
