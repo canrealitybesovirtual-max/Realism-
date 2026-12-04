@@ -40,7 +40,6 @@ import { levelAtY, LEVEL_Y, DIM } from './zc-build.mjs';
 import { createComplex } from './zc-world.mjs';
 import { FLOORS, CORE, doorsOf } from './levels.mjs';
 import { GFXOPT, LOOK } from './zc-look.mjs';
-import { initNPC } from './zc-npc.mjs';
 import { initPlayer } from './zc-player.mjs';
 import { createArms } from './zc-arms.mjs';
 import { createProbe } from './zc-probe.mjs';
@@ -91,7 +90,6 @@ const KITC = new THREE.Vector3(), _ay = new THREE.Vector3(0, 1, 0); let freeze =
 
 
 
-let NPC = null; if (KIT && !/[?&]npc=off/.test(location.search)) try { NPC = await initNPC({ scene, levels, KIT, cellMesh }); window.__zcNPC = NPC; } catch (e) { console.warn('npc', e); }   // animated characters (zc-npc.mjs; ?npc=off)
 // ---------------------------------------------------------------- reflection probe (zc-probe.mjs): the room you are in, box-projected
 // on its bounding box; long rooms (corridors) get a new capture every 4 m along them. ?probe=off: no probe (the old glossy guess).
 const PRB = QS.get('probe') === 'off' ? null : createProbe({ renderer, scene, torch, size: /OculusBrowser|Quest|Pico/i.test(navigator.userAgent) ? 64 : 128 });
@@ -360,7 +358,7 @@ function frame() {
   rig.updateMatrixWorld(true);
   const cam = xr ? renderer.xr.getCamera() : camera;
   if (!freeze) visN = cull(cam, P.cell >= 0 ? P.cell : STREAM.cur);
-  roomTags(); wristTick(xr); camera.getWorldPosition(KITC); jailTick(dt, KITC); if (KIT) KIT.tick(dt, KITC, cam, sphVis); if (NPC) NPC.tick(dt, KITC); bodyTick(dt, xr);
+  roomTags(); wristTick(xr); camera.getWorldPosition(KITC); jailTick(dt, KITC); if (KIT) KIT.tick(dt, KITC, cam, sphVis); bodyTick(dt, xr);
   torch.getWorldPosition(_tp); torch.target.getWorldPosition(_td); LOOK.uTorchPos.value.copy(_tp); LOOK.uTorchDir.value.copy(_td.sub(_tp).normalize()); LOOK.uTorchOn.value = torchOn ? 1 : 0;
   probeTick(); gradeTick(dt); fxTick(dt, xr); audioTick(dt, wading); mirrorTick(xr); superTick(dt, xr);
   renderer.info.reset();

@@ -58,6 +58,7 @@ const FLOORS = [
     R('Medical centre 402A', 0, 38.98, 10.1, 6.52, 'med', 'n:7.3'), R('411B', 10.1, 38.98, 2.93, 6.52, 'off', 'n'),
     R('Decontamination showers 413B', 13.03, 38.98, 3.97, 6.52, 'wc', 'n,e:3.5'), R('Undress 431B', 17.0, 38.98, 4.62, 6.52, 'entry', 'e:3.5'),
     R('Vestibule', 21.62, 38.98, 4.03, 6.52, 'entry', 'e:4'), R('MPOR', 34.2, 38.98, 4.8, 6.52, 'cmd', 'w:1.25')],
+  out: { dy: 0, corr: [[26.27, 45.5, 2.4, 34.0, 'BLAST TUNNEL']], rooms: [] },   // the way out: through the blast doors, south up the tunnel
   water: [], voids: [], blast: [[27.47, 45.5, 'h', 2.0]],
   marks: [[5, 41, 'Meds'], [22.7, 18.7, 'EXIT KEY'], [42, 42, 'Code 4/4'], [27, 40, 'Exit keypad']] },
 // ------------------------------------------------------------------ 300
@@ -123,7 +124,7 @@ const FLOORS = [
   water: [], voids: [[2.5, 33.0, 9.5, 5.0]], blast: [],
   marks: [[20, 36, 'Code 2/4'], [38, 40, 'Food'], [30, 35, 'Food'], [3, 5, 'Rifle']] },
 // ------------------------------------------------------------------ 100
-{ key: 'l100', title: '100 Level · Machinery, stores, saferoom', stairTxt: 'UP 200 / DN B',
+{ key: 'l100', title: '100 Level · Machinery, stores, saferoom', stairTxt: 'UP 200',
   note: 'Lowest main level and the start. Main machine room, filter room, fire tanks, day tank and diesel, sprinkled storage, the records vault, the elevator motor room. The corridor to the Bank of Canada vault leaves through the south wall.',
   corr: [
     [0, 6.62, 6.8, 3.26, 'NORTH CORRIDOR'], [6.8, 6.92, 37.43, 2.11], [6.8, 2.5, 1.95, 4.42], [6.8, 9.03, 1.5, 8.97],
@@ -158,21 +159,6 @@ const FLOORS = [
     rooms: [R('Bank of Canada vault', 17, 74, 14, 12, 'arm', 'n!')], box: [15, 72, 18, 16] },
   water: [], voids: [], blast: [[23.85, 45.5, 'h', 2.0]],
   marks: [[11, 11, 'START'], [6, 28, 'Breaker'], [24, 11, 'Wrench'], [38, 28, 'Code 1/4'], [21, 44, 'Guns'], [34, 4, 'Food'], [24, 80, 'Rare loot']] },
-// ------------------------------------------------------------------ basement (game addition)
-{ key: 'b', title: 'Basement · Reservoirs and drainage (flooded)', stairTxt: 'UP to 100',
-  note: 'Below the 100 Level (game addition, same footprint). A cracked reservoir has flooded the whole level to just under knee height. The bolt cutters are down here.',
-  corr: [[6.3, 6.4, 2.0, 35.1, 'DRAIN GALLERY'], [6.3, 6.4, 32.7, 2.2, 'DRAIN GALLERY'], [37.0, 6.4, 2.0, 35.1], [6.3, 39.3, 32.7, 2.2, 'DRAIN GALLERY'], [32.3, 8.6, 4.7, 1.6]],
-  rooms: [
-    R('Intake sump', 0, 0, 15, 6.4, 'plant', 's:7.3'), R('Cable gallery', 15, 0, 15, 6.4, 'plant', 's'), R('Exhaust sump', 30, 0, 15.5, 6.4, 'plant', 's:5'),
-    R('Grease trap', 0, 6.4, 6.3, 17.5, 'plant', 'e'), R('Foundation drain', 0, 23.9, 6.3, 17.6, 'plant', 'e'),
-    R('Septic tank', 0, 41.5, 15, 4.0, 'plant', 'n:7.3'), R('Store B1', 15, 41.5, 14.3, 4.0, 'store', 'n'), R('Store B2', 34.2, 41.5, 11.3, 4.0, 'store', 'n:2'),
-    R('Pipe gallery', 39.0, 6.4, 6.5, 35.1, 'plant', 'w'),
-    R('Valve room', 8.3, 8.6, 2.2, 5.0, 'plant', 'n'), R('Chlorination', 8.3, 18.0, 2.2, 4.6, 'plant', 'w'),
-    R('Reservoir 1 (cracked)', 10.5, 8.6, 11.8, 14.0, 'res', 'n'), R('Reservoir 2', 22.3, 8.6, 10.0, 14.0, 'res', 'n'), R('Pump controls', 32.3, 13.6, 4.7, 9.0, 'plant', 'e'),
-    R('Sewage ejectors', 8.3, 22.6, 14.0, 8.35, 'plant', 'w'), R('Sump pit room', 8.3, 30.95, 14.0, 8.35, 'plant', 'w'),
-    R('Pump gallery', 22.3, 22.6, 14.7, 8.35, 'plant', 'e'), R('Maintenance store', 22.3, 30.95, 14.7, 8.35, 'store', 'e')],
-  water: [[0, 0, W, H]], voids: [], blast: [],
-  marks: [[30, 35, 'BOLT CUTTERS'], [34.5, 18, 'Pump controls'], [9.4, 11, 'Shutoff valve']] },
 ];
 
 // ---- Streaming model: every room is a cell; corridors are split into cells by fire doors (portals). ----

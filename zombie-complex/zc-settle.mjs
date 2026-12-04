@@ -12,7 +12,7 @@
 const IN = 0.02;   // legs / frame: items inside a holder keep this far from its outline
 export function settleProps(props, { foot, tops, floorAt, colliders = null, skip = new Set(['fluo', 'manhole', 'bunkerdoor']) }) {
   const N = props.length, box = new Array(N), keep = new Array(N).fill(true), why = [];
-  let snapped = 0, shifted = 0;
+  let snapped = 0, shifted = 0; const movedI = new Set();
   const rectOf = (q, f) => {   // world AABB of the rotated footprint
     const a = Math.atan2(q.n[0], q.n[1]) + (q.rot || 0), c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
     const hx = (f[0] * c + f[1] * s) / 2, hz = (f[0] * s + f[1] * c) / 2;
@@ -33,7 +33,7 @@ export function settleProps(props, { foot, tops, floorAt, colliders = null, skip
       if (cx < h.r.x0 || cx > h.r.x1 || cz < h.r.z0 || cz > h.r.z1) continue;
       if (h.y <= q.p[1] + 0.065 && h.y > sy) { sy = h.y; sup = h; }
     }
-    const dy = Math.abs(q.p[1] - sy); if (dy <= 0.065 && dy > 0.001) { why.push(['snapped ' + (q.p[1] - sy).toFixed(3) + ' onto ' + (sup ? props[sup.i].k : 'floor') + ' at ' + q.p.map(v => v.toFixed(2)).join(','), q.k]); q.p[1] = sy + 0.0005; snapped++; }
+    const dy = Math.abs(q.p[1] - sy); if (dy <= 0.065 && dy > 0.001) { why.push(['snapped ' + (q.p[1] - sy).toFixed(3) + ' onto ' + (sup ? props[sup.i].k : 'floor') + ' at ' + q.p.map(v => v.toFixed(2)).join(','), q.k]); q.p[1] = sy + 0.0005; snapped++; movedI.add(i); }
     // 2. on the surface, not hanging off it (floor: no limit)
     if (sup) {
       const s = sup.r, w = r.x1 - r.x0, d = r.z1 - r.z0;
@@ -42,7 +42,7 @@ export function settleProps(props, { foot, tops, floorAt, colliders = null, skip
         if (w > s.x1 - s.x0 + sup.tol || d > s.z1 - s.z0 + sup.tol) { keep[i] = false; why.push(['too big for its shelf', q.k]); continue; }
         const fit = (a0, a1, b0, b1) => a1 - a0 > b1 - b0 ? (b0 + b1 - a0 - a1) / 2 : Math.max(0, b0 - a0) - Math.max(0, a1 - b1);   // centred when wider than the lid
         const dx = fit(r.x0, r.x1, s.x0, s.x1), dz = fit(r.z0, r.z1, s.z0, s.z1);
-        if (Math.abs(dx) + Math.abs(dz) > 1e-4) { why.push(['slid onto ' + props[sup.i].k + ' by ' + dx.toFixed(3) + ',' + dz.toFixed(3), q.k]); q.p[0] += dx; q.p[2] += dz; r = rectOf(q, f); shifted++; }
+        if (Math.abs(dx) + Math.abs(dz) > 1e-4) { why.push(['slid onto ' + props[sup.i].k + ' by ' + dx.toFixed(3) + ',' + dz.toFixed(3), q.k]); q.p[0] += dx; q.p[2] += dz; r = rectOf(q, f); shifted++; movedI.add(i); }
       }
     }
     let y0 = q.p[1], y1 = q.p[1] + f[2];
@@ -65,10 +65,10 @@ export function settleProps(props, { foot, tops, floorAt, colliders = null, skip
             if (r.x0 >= ix0 - 1e-4 && r.x1 <= ix1 + 1e-4 && r.z0 >= iz0 - 1e-4 && r.z1 <= iz1 + 1e-4) continue;
             if (r.x1 - r.x0 <= ix1 - ix0 && r.z1 - r.z0 <= iz1 - iz0) {
               const dx = Math.max(0, ix0 - r.x0) - Math.max(0, r.x1 - ix1), dz = Math.max(0, iz0 - r.z0) - Math.max(0, r.z1 - iz1);
-              if (Math.abs(dx) + Math.abs(dz) > 1e-4) { q.p[0] += dx; q.p[2] += dz; r = rectOf(q, f); shifted++; moved = true; } continue;
+              if (Math.abs(dx) + Math.abs(dz) > 1e-4) { q.p[0] += dx; q.p[2] += dz; r = rectOf(q, f); shifted++; movedI.add(i); moved = true; } continue;
             }
           }
-        } else if (y0 >= b.y1 - 0.04 && y0 < b.y1 && y0 > (b.y0 + b.y1) / 2) { q.p[1] = b.y1 + 0.0005; y0 = q.p[1]; y1 = y0 + f[2]; snapped++; moved = true; continue; }   // stacked: rest on it
+        } else if (y0 >= b.y1 - 0.04 && y0 < b.y1 && y0 > (b.y0 + b.y1) / 2) { q.p[1] = b.y1 + 0.0005; y0 = q.p[1]; y1 = y0 + f[2]; snapped++; movedI.add(i); moved = true; continue; }   // stacked: rest on it
         bad = props[j].k; if (globalThis.SETTLE_DBG) console.log(q.k, 'vs', props[j].k, 'y', y0.toFixed(3), y1.toFixed(3), 'b', b.y0.toFixed(3), b.y1.toFixed(3), 'levels', t.map(v => (base + v).toFixed(3)).join(','), 'r', [r.x0, r.x1, r.z0, r.z1].map(v => v.toFixed(2)).join(','), 'b', [b.x0, b.x1, b.z0, b.z1].map(v => v.toFixed(2)).join(','));
       }
       if (!moved) break;
@@ -99,5 +99,5 @@ export function settleProps(props, { foot, tops, floorAt, colliders = null, skip
   const out = props.filter((_, i) => keep[i]);
   for (const q of out) { if (q.par !== undefined && q.par !== null) q.par = map[q.par] >= 0 ? map[q.par] : undefined; delete q.col; }
   props.length = 0; props.push(...out);
-  return { snapped, shifted, dropped: N - n, list: why };
+  return { snapped, shifted, dropped: N - n, list: why, movedI };
 }

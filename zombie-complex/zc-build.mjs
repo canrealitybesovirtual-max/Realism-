@@ -19,6 +19,8 @@ export const DIM = {
 DIM.farY = DIM.f1N * DIM.riser;                       // 1.96: half landing (vault tunnel joins here, between 100 and 200)
 // Machine room's orange steel stair: 100 floor up through the 200 void onto the mezzanine (east edge of the void).
 export const MSTAIR = { x0: 12.0 - 20 * DIM.tread, x1: 12.0, z0: 36.75, z1: 37.85 };
+// LEAN: fewer props (the user: clear floors for the squad fights). keep = share of wall groups placed; fill = shelf stock.
+export const LEAN = { keep: 0.45, fill: 0.4 };
 export const LEVEL_Y = { l400: 3 * DIM.ftf, l300: 2 * DIM.ftf, l200: DIM.ftf, l100: 0, b: -DIM.ftf };
 const E = 1e-6;
 
@@ -251,7 +253,7 @@ export function stairFrame(s) {
 function buildLevel(L) {
   const F = FLOORS[L], key = F.key, y0 = LEVEL_Y[key], O = F.out || { corr: [], rooms: [] };
   const top = L === 0, bottom = L === FLOORS.length - 1;
-  const rep = key === 'l100' || key === 'b';            // Phase 2 replica detail (100 Level + basement so far)
+  const rep = true;                                      // Phase 2 replica detail on every level
   const segs = [];                                      // wall segments, for column flare clearance
   const props = []; let settleCheck = null;                                     // baked models placed by the runtime: { k, p: [x, y, z] wall foot, n: [nx, nz] out of the wall, ci }
   const lights = [];                                    // light sources for the bake: t tube | bulb | emerg, e = emergency (blackout set)
@@ -1016,11 +1018,6 @@ function buildLevel(L) {
         for (const s of [-1, 1]) { const x = along ? cx + s * r.w * 0.24 : cx, z = along ? cz : cz + s * r.h * 0.24;
           if (!nearDoor(x, z, 1.2)) put('ahu', x, fy, z, along ? [0, 1] : [1, 0], ci); }
       }
-      if (key === 'l100' && /Sprinkled storage/.test(nm) && r.w > 20) {   // character lineup (static, T-pose), facing the south door: a look in the headset before rigging
-        ['zf1', 'zwoman', 'zgirl'].forEach((k, i) => { const x = r.x + 7.3 + i * 2.2, z = r.y + 3.9;
-          props.push({ k, p: [x, fy, z], n: [0, 1], ci, ly: fy + 1.2, npc: true }); cuboid(x - 0.28, fy, z - 0.18, x + 0.28, fy + 1.75, z + 0.18, [ci], 'concrete'); colliders[colliders.length - 1].npc = true;
-          rects.push({ x0: x - 0.9, z0: z - 0.35, x1: x + 0.9, z1: z + 0.35, ci }); });
-      }
       // walls: side, inward normal, from-to along it, the wall's line, runs along x
       const walls = [['n', [0, 1], x0, x1, z0, true], ['s', [0, -1], x0, x1, z1, true], ['w', [1, 0], z0, z1, x0, false], ['e', [-1, 0], z0, z1, x1, false]];
       for (let i = walls.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [walls[i], walls[j]] = [walls[j], walls[i]]; }   // deterministic shuffle (sort with a random comparator differs between engines)
@@ -1066,6 +1063,7 @@ function buildLevel(L) {
             if (cu + half <= b && fits('locker', x, z, n, 0.5)) { put('locker', x, fy, z, n, ci, { open: 1 }); u += 0.92; lockRun++; continue; }
             lockRun = lockRun >= 3 ? 0 : lockRun; u += 0.3; continue;
           }
+          if (!mustQ.length && rnd() > LEAN.keep) { u += 0.8 + rnd() * 1.6; continue; }   // LEAN: about half the wall groups (clear floors to fight across)
           stockPar = undefined; let g = pickG(); if (!g) break;                   // every group used up for this room
           if ((g === 'bench' || g === 'desk' || g === 'radio') && once.has(g) && rnd() < 0.7) g = prof === 'workshop' ? 'chest' : 'filing';
           // the item(s) of the group, their width along the wall
@@ -1086,7 +1084,7 @@ function buildLevel(L) {
             const f = FOOT[g], cu = u + f[0] / 2 + 0.02, [x, z] = at(cu, f[1] / 2 + 0.01);
             if (cu + f[0] / 2 <= b && fits(g, x, z, n, 0.55)) {
               put(g, x, fy, z, n, ci); stockPar = props.length - 1;
-              const tops = PH_DIMS[g].tops, fill = SP && SP.P && SP.P.fill ? SP.P.fill : prof === 'store' || prof === 'bigstore' || prof === 'bstore' ? 0.65 : 0.85;
+              const tops = PH_DIMS[g].tops, fill = LEAN.fill * (SP && SP.P && SP.P.fill ? SP.P.fill : prof === 'store' || prof === 'bigstore' || prof === 'bstore' ? 0.65 : 0.85);
               [0.06, ...tops].forEach((ty, i) => { const clear = i < tops.length ? tops[i] - ty - 0.04 : Math.min(0.5, H - ty - 0.1); if (clear < 0.12) return;
                 // on the floor under the lowest deck only bulk goods (cartons, crates, gallons): small things are not kept on the floor
                 let gl = i === 0 ? goods.filter(k => FOOT[k] && FOOT[k][2] >= 0.15) : goods; if (!gl.length) gl = ['cardboard', 'pcrate', 'bcrate'];
@@ -1221,6 +1219,10 @@ function buildLevel(L) {
     const TOPS = { crateA: [FOOT.crateA[2]], crateC: [FOOT.crateC[2]], crateD: [FOOT.crateD[2]] };
     for (const [k, d] of Object.entries(PH_DIMS)) TOPS[k] = d.tops;
     const st = settleProps(props, { foot: FOOT, tops: TOPS, floorAt: (x, z) => y0 + outY(x, z), colliders });
+    for (let pass = 0; pass < 6; pass++) { const s2 = settleProps(props, { foot: FOOT, tops: TOPS, floorAt: (x, z) => y0 + outY(x, z), colliders }); if (!s2.shifted && !s2.snapped && !s2.dropped) break; }   // more passes: a pile one item settled onto can shift the next
+    for (let it = 0; it < 6; it++) { const cp = JSON.parse(JSON.stringify(props)), s3 = settleProps(cp, { foot: FOOT, tops: TOPS, floorAt: (x, z) => y0 + outY(x, z) });   // anything still moving (a pair that keeps swapping, a pile over it): left out
+      if (!(s3.shifted || s3.snapped) || s3.dropped || cp.length !== props.length) break;
+      for (let i = props.length - 1; i >= 0; i--) if (s3.movedI.has(i) && !props.some((o) => o.par === i)) { props.splice(i, 1); for (const o of props) if (o.par > i) o.par--; } }
     settleCheck = settleProps(JSON.parse(JSON.stringify(props)), { foot: FOOT, tops: TOPS, floorAt: (x, z) => y0 + outY(x, z) });   // a second pass must find nothing (test.mjs)
     settleLists.push([key, st.list]); if (st.dropped || st.snapped || st.shifted) settleLog.push(`${key}: ${st.snapped} snapped, ${st.shifted} slid onto their shelf, ${st.dropped} left out` + (st.list.length ? ' (' + st.list.slice(0, 6).map(w => w[1] + ': ' + w[0]).join(', ') + (st.list.length > 6 ? ', ...' : '') + ')' : ''));
   }

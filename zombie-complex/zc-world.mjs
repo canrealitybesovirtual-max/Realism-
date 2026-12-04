@@ -105,7 +105,7 @@ for (const lv of levels) if (ON(lv)) for (const pr of lv.props || []) if (pr.k =
 const DCOL = { room: 0x9c8f78, stair: 0x6d7f8f, fire: 0x7d8a6a, blast: 0x7a7e84, lock: 0x8a4038 };
 for (const lv of levels) if (ON(lv)) for (const d of lv.doors) {
   d.L = levels.indexOf(lv); d.cur = 0; d.tgt = 0; d.sign = 1; d.idle = 0;
-  if (opt.only && d.kind === 'stair') { d.lock = true; d.lockMsg = 'Locked: this floor only for now'; }   // the other floors are not open yet
+  if (opt.only && opt.only.length < 2 && d.kind === 'stair') { d.lock = true; d.lockMsg = 'Locked: this floor only for now'; }   // one floor only: its stairs shut
   if (!d.lock && (d.kind === 'room' || d.kind === 'stair' || d.kind === 'blast')) { d.cur = d.tgt = 1; }  // ransacked: room doors left open
   if (opt.doorEdit) opt.doorEdit(d, lv);                     // CQC: the vault door is the safe room's door (unlocked, shut)
   d.maxA = d.kind === 'blast' ? Math.PI / 2 : Math.PI * 0.52;

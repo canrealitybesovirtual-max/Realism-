@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.99</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.00</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1728,7 +1728,7 @@
         <span>Map</span>
         <button type="button" data-tmap="loop" aria-pressed="true">CQC Loop</button>
         <button type="button" data-tmap="range" aria-pressed="false">Gun range</button>
-        <button type="button" data-tmap="complex" aria-pressed="false">Zombie Complex</button>
+        <button type="button" data-tmap="complex" aria-pressed="false">The Complex</button>
       </div>
       <p id="mapNote" class="mpnote"></p>
       <div class="pick">
@@ -1862,7 +1862,7 @@
   // 3.06 MAPS: the map row (above the modes: Single player starts at once). One entry per map, its modes; the game's MAPS has the rooms.
   const MAP_CARDS = { loop: { note: 'The endless loop: clear a room, move on, bank in the safe room.', modes: ['solo', 'coop', 'vs'] },
     range: { note: 'A 56 m gun range off the safe room: paper at 10 / 25 / 40 m, steel at 15 / 30 / 45 m, a score board. No enemies.', modes: ['solo', 'coop'] },
-    complex: { note: 'The Zombie Complex: a Cold War bunker, five levels. Gear up in the safe room inside the old bank vault, then go out through the vault door. Co-op: the zombies hunt you both. Versus: you fight each other with the zombies on. Loads only when you pick it.', modes: ['solo', 'coop', 'vs'] } };
+    complex: { note: 'The Complex: a Cold War bunker, four levels. Gear up in the safe room inside the old bank vault on the 100 Level, then fight your way up to the 400 Level and out through the blast tunnel. Enemy squads come in from the entrance and work down at you. Versus: you fight each other. Loads only when you pick it.', modes: ['solo', 'vs'] } };
   const mapBtns = Array.from(step2.querySelectorAll('[data-tmap]')), mapNote = document.getElementById('mapNote');
   let map = 'loop'; try { const m = localStorage.getItem('cqc.map.v1'); if (MAP_CARDS[m]) map = m; } catch (e) { /* default */ }
   const qm = /[?&]map=(\w+)/.exec(location.search); if (qm && MAP_CARDS[qm[1]]) map = qm[1];
@@ -2225,7 +2225,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.99</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.00</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8758,11 +8758,11 @@ function rangeReplan() {
 const RLEAN = { on: !/[?&]rangelean=off\b/.test(QS) };
 function rleanMap() {
   if (!RLEAN.on) return false;
-  const lean = (id) => id === 'range' || id === 'complex';          // maps with no men
+  const lean = (id) => id === 'range';                              // maps with no men (the complex has its squads now)
   try { if (gameStarted) return lean(MAP.id); } catch (e) { /* not declared yet: the title's pick */ }
   try { return lean(window.CQC_MAP ? window.CQC_MAP() : MAP.id) || lean(MAP.id); } catch (e) { return false; }
 }
-function rleanMapChanged() { if (MAP.id !== 'range' && MAP.id !== 'complex') enemyKitNeed(); }
+function rleanMapChanged() { if (MAP.id !== 'range') enemyKitNeed(); }
 // The enemy model after all (another map, the other player's body in multiplayer, your own emote body).
 function enemyKitNeed() {
   if (!ENEMY.xbDefer || ENEMY.kitP) return;
@@ -8773,11 +8773,17 @@ function enemyKitNeed() {
 const MAPS = {
   loop: { id: 'loop', name: 'CQC Loop', modes: ['solo', 'coop', 'vs'] },
   range: { id: 'range', name: 'Gun range', modes: ['solo', 'coop'], type: (s) => (s === 1 ? 'bay' : null), last: 1 },
-  complex: { id: 'complex', name: 'Zombie Complex', modes: ['solo', 'coop', 'vs'], last: 0 }     // ZOMBIE COMPLEX: only the safe room here; the complex is zombie-complex/zc-world.mjs
+  complex: { id: 'complex', name: 'The Complex', modes: ['solo', 'vs'], last: 0 }     // ZOMBIE COMPLEX: only the safe room here; the complex is zombie-complex/zc-world.mjs
 };
 const MAP = { id: 'loop' };
 function mapDef() { return MAPS[MAP.id] || MAPS.loop; }
 // Switch map before play (Start, or the host's map in co-op): everything past the safe room is planned and built again.
+function hudMapText() {
+  const h = document.querySelector('#hud h1'), p = document.querySelector('#hud p.sub'); if (!h || !p) return;
+  if (!h.dataset.loop) { h.dataset.loop = h.textContent; p.dataset.loop = p.innerHTML; }
+  if (MAP.id === 'complex') { h.textContent = 'The Complex'; p.textContent = 'Get out: from the vault on the 100 Level up the stairs to the 400 Level, then south through the blast tunnel. Squads come in from the entrance and work down at you. A death puts you back in the vault. H hides this panel.'; }
+  else { h.textContent = h.dataset.loop; p.innerHTML = p.dataset.loop; }
+}
 function mapSet(id) {
   id = MAPS[id] ? id : 'loop';
   if (id === MAP.id) return false;
@@ -8792,6 +8798,7 @@ function mapSet(id) {
   for (const k of [...roomMemory.keys()]) { const n = +k.split(':')[1]; if (n >= s && !k.startsWith('safe')) roomMemory.delete(k); }
   RANGE.armed = false;
   rwinSync();                                                      
+  hudMapText();                                                    // 4.00: the help panel's title and line for this map
   rleanMapChanged();                                               // 3.13: a map with men: their model now                                                      // 3.11: the range window shows on the range map only
   return true;
 }
@@ -8802,7 +8809,7 @@ function mapSet(id) {
  * is in, so the two never share space, and the floating origin is off on this map. Inside: your body meets the complex's
  * colliders as walk boxes (the ones near you, rebuilt every frame), your floor is the complex collider under you (stairs:
  * eased), rounds hit its walls (sparks / dust, no holes yet), doors open with E / a hand or by walking into them. Out
- * (Restart in the watch / M menu, a death): the safe room as usual. No men in the complex yet. */
+ * (Restart in the watch / M menu, a death): the safe room as usual. The fight: COMPLEX ASSAULT (CPXW) below. */
 const CPX = { off: /[?&]complex=off\b/.test(QS), on: false, loading: null, W: null, mod: null, ready: false, inside: false, dx: -300,
   group: null, handles: new Set(), boxes: [], walk: [], base: 0, cell: -1, dt: 0.016, t: 0, enterAt: 0, ray: null, pred: null,
   h: new THREE.Vector3(), fwd: new THREE.Vector3(), bb: [-6, -10, -6, 58, 20, 58], pct: 0, killY: -12, room: null, near: false, inSafe: false, vault: false, armed: false };
@@ -8812,6 +8819,7 @@ function cpxLoad() {
   if (CPX.off || CPX.loading) return CPX.loading;
   CPX.on = true;
   CPX.loading = (async () => {
+    try { enemyKitNeed(); } catch (e) { /* later */ }               // COMPLEX ASSAULT: the squads need the soldier model
     cpxProg('Downloading');
     const mod = await import('../zombie-complex/zc-world.mjs');
     CPX.mod = mod;
@@ -8821,11 +8829,12 @@ function cpxLoad() {
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     const kindOf = (m) => (m === 'metal' ? 'metal' : m === 'wood' ? 'wood' : m === 'glass' ? 'glass' : 'concrete');
     cpxProg('Building the floor');
-    const W = await mod.createComplex({ RAPIER, world, scene: CPX.group, renderer, body, headset: IS_HEADSET, labels: false, allColliders: true, only: ['l100'], noNpc: true, propHold: true, roomLights: !/[?&]roomlight=off\b/.test(QS),
+    const W = await mod.createComplex({ RAPIER, world, scene: CPX.group, renderer, body, headset: IS_HEADSET, labels: false, allColliders: true, only: ['l100', 'l200', 'l300', 'l400'], noNpc: true, propHold: true, roomLights: !/[?&]roomlight=off\b/.test(QS),
       groups: COLL.static, leafGroups: COLL.static, say: (t) => { toast(t); vrNote(t); }, doorEdit: cpxVaultDoor,
       onCollider: (col, c) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: kindOf(c.mat), arch: c.t === 'box' && kindOf(c.mat) === 'concrete' }); CPX.boxes.push({ col, c }); },
       onLeaf: (col) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: 'metal' }); } });
     CPX.W = W;
+    try { cpxwRooms(W); } catch (e) { console.error('complex floors', e); }   // COMPLEX ASSAULT: one enemy room per floor
     if (W.KIT && W.KIT.warm) W.KIT.warm(1);                          // every prop kind's textures in while you gear up (no uploads on the way round)
     { const B = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];                  // its box from every built room (the vault tunnel runs far past the main block)
       for (const cb of W.CELLBOX) if (cb) { B[0] = Math.min(B[0], cb.bb[0]); B[2] = Math.min(B[2], cb.bb[1]); B[3] = Math.max(B[3], cb.bb[2]); B[5] = Math.max(B[5], cb.bb[3]); B[1] = Math.min(B[1], cb.y0); B[4] = Math.max(B[4], cb.y0); }
@@ -8835,16 +8844,15 @@ function cpxLoad() {
       CPX.prb = pm.createProbe({ renderer, scene, torch: flashlight, size: 256, keep: IS_HEADSET ? 2 : 3, root: CPX.group, setEnv: (t) => { CPX.envTex = t; cpxEnvSet(); } });
     } catch (e) { console.warn('complex probe', e); }
     cpxVaultPlace(W);                                                // the safe room stands in the Bank of Canada vault (its door is the vault door); else far off
-    if (!CPX.noZ) try { cpxProg('Waking the zombies'); await cpxZombiesLoad(); } catch (e) { console.error('zombies', e); }
     cpxProg('Preparing graphics');
     await cpxWarm();                                                 // its shaders and the first rooms before you walk in (no freeze at the door)
     CPX.ready = true;
     cpxProg('ready');
     return W;
-  })().catch((e) => { console.error('zombie complex', e); cpxProg('fail'); CPX.loading = null; CPX.on = false; toast('The Zombie Complex could not load: ' + (e && e.message || e), 5000); return null; });
+  })().catch((e) => { console.error('zombie complex', e); cpxProg('fail'); CPX.loading = null; CPX.on = false; toast('The Complex could not load: ' + (e && e.message || e), 5000); return null; });
   return CPX.loading;
 }
-if (/[?&]dev\b/.test(QS)) window.__cqcCpx = () => ({ CPXN, cpxNetRx, cpxNetShot, cpxZombieShot, cpxVsApply, cpxVsTick, CPX, CPXV, cpxInSafe, cpxEnter, cpxUse, cpxLoad, cpxDoorUse, cpxZombiesTick, cpxZDirector, cpxZRag, ZRG, ZSND, ZBR, CXA, cxaTick, cpxZBreathTick, cpxZSound, cpxLos });
+if (/[?&]dev\b/.test(QS)) window.__cqcCpx = () => ({ CPXN, cpxNetRx, cpxVsApply, cpxVsTick, CPX, CPXV, cpxInSafe, cpxEnter, cpxUse, cpxLoad, cpxDoorUse, CXA, cxaTick, cpxLos, CPXW, CPXW_C, cpxwSquad, cpxwRooms, cpxwTick, cpxwFloor, cpxwEntries, cpxwReset });
 // The loading panel: what it is doing, a clock, and the usual wait; then "ready" until you walk in. The headset gets the
 // same line as a note every few seconds. Step times go to the console (?dev) to see where the minute goes.
 const CPXL = { el: null, t0: 0, step: '', stepT: 0, iv: 0, noteT: 0, log: [] };
@@ -8866,9 +8874,9 @@ function cpxProgDraw() {
   const e = CPXL.el; if (!e) return;
   const now = performance.now() / 1000, t = Math.floor(now - CPXL.t0), mm = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
   let line, sub;
-  if (CPXL.step === 'ready') { line = 'Zombie Complex ready'; sub = (CPX.vault ? 'Go out through the vault door' : 'Go through the safe room exit door') + ' · loaded in ' + mm; }
-  else if (CPXL.step === 'fail') { line = 'The Zombie Complex could not load'; sub = 'Restart the game to try again'; }
-  else { line = 'Loading the Zombie Complex · ' + mm; sub = CPXL.step + '… usually about a minute, you can look round the safe room meanwhile'; }
+  if (CPXL.step === 'ready') { line = 'The Complex is ready'; sub = (CPX.vault ? 'Go out through the vault door' : 'Go through the safe room exit door') + ' · loaded in ' + mm; }
+  else if (CPXL.step === 'fail') { line = 'The Complex could not load'; sub = 'Restart the game to try again'; }
+  else { line = 'Loading the Complex · ' + mm; sub = CPXL.step + '… usually about a minute, you can look round the safe room meanwhile'; }
   e.innerHTML = line + '<div style="font-weight:400;font-size:12.5px;opacity:.75;margin-top:2px">' + sub + '</div>';
   const done = CPXL.step === 'ready' && (CPX.inside || now - CPXL.stepT > 90), gone = CPXL.step === 'fail' && now - CPXL.stepT > 12;
   if (done || gone) { e.remove(); CPXL.el = null; clearInterval(CPXL.iv); return; }
@@ -8903,7 +8911,7 @@ async function cpxWarm() {
 // the vault's north wall and its doorway in the vault door's opening: the vault door (unlocked, shut, the old steel
 // hatch swung open outside it) is the only way out of the safe room and into it. The safe room has no door of its own
 // there; the vault cell is never drawn (the safe room is), its floor and ceiling colliders are off (the safe room's
-// own hold you), and zombies never go in (cpxSafeBoxes).
+// own hold you).
 const CPXV = { x: 24, z: 74, bb: [17, 74, 31, 86], out: [23.85, 0, 70], cell: -1 };
 function cpxVaultDoor(d, lv) {
   if (CPX.off || /[?&]cpxvault=off\b/.test(QS) || lv.key !== 'l100' || !d.hatch) return;   // the vault's steel hatch (zc-world)
@@ -8937,7 +8945,7 @@ function cpxInSafe(h) {
 }
 function cpxDoorUse(door) {
   if (CPX.vault || MAP.id !== 'complex' || !door || !door.room || door.room.kind !== 'safe' || door.sec) return false;
-  if (!CPX.ready) { if (!CPX.loading) cpxLoad(); const t = 'The Zombie Complex is still loading…'; toast(t); vrNote(t); return true; }
+  if (!CPX.ready) { if (!CPX.loading) cpxLoad(); const t = 'The Complex is still loading…'; toast(t); vrNote(t); return true; }
   cpxEnter(); return true;
 }
 // Walking in unarmed: the locker's pistol goes in your holster and its AKM on your chest sling (spare magazines are in
@@ -9003,7 +9011,7 @@ function cpxTick(dt) {
   cpxDoorWalk();
   CPX.dt = dt; CPX.t += dt;
   headWorld(CPX.h);
-  // near: in the complex's box (the vault's safe room too: the vault door, its walls and the zombies work from there);
+  // near: in the complex's box (the vault's safe room too: the vault door and its walls work from there);
   // inside: in the complex proper (its floor, light, sound, no CQC room guard)
   const b = CPX.bb, h = CPX.h, near = h.x > b[0] && h.x < b[3] && h.z > b[2] && h.z < b[5] && h.y > b[1] && h.y < b[4];
   CPX.inSafe = near && cpxInSafe(h);
@@ -9019,7 +9027,8 @@ function cpxTick(dt) {
   W.pushDoors(h, _vel); W.doorsTick(dt, h); W.blackoutTick(dt);
   if (CPX.mod && CPX.mod.LOOK) CPX.mod.LOOK.uLMK.value = renderer.xr.isPresenting ? CPX.lmkXR : CPX.lmk;   // 3.90: a dying bunker: dim baked light (the headset a little more: its panel reads darker), your weapon light does the work
   if (inside) cpxFlickSnd(W);                                         // the room you are in stutters: a ballast crackle
-  cpxZombiesTick(dt);
+  cpxNetTick(dt);
+  cpxwTick(dt);                                                       // COMPLEX ASSAULT: the squads, the way out
   if (inside) cpxProbeTick();
   CPX.mod.LOOK.uTime.value = CPX.t;
   cpxWalk();
@@ -9031,7 +9040,7 @@ function cpxEnvSet() {
   const t = CPX.envTex; if (!t || CPX.envOn === t) return; CPX.envOn = t;
   for (const m of CPX.envMats || []) if (m.envMap !== t) m.envMap = t;
 }
-function cpxEnvMats() {                                              // every lit material of the complex (cells, props, doors, zombies) takes the probe
+function cpxEnvMats() {                                              // every lit material of the complex (cells, props, doors) takes the probe
   const L = CPX.envMats || (CPX.envMats = []), seen = new Set(L);
   CPX.group.traverse((o) => { if (!o.material) return; for (const m of [].concat(o.material)) if (m && !seen.has(m) && (m.isMeshStandardMaterial || m.isMeshPhysicalMaterial) && !m.envMap) { seen.add(m); L.push(m); if (CPX.envTex) m.envMap = CPX.envTex; } });
 }
@@ -9072,11 +9081,7 @@ function cpxWalk() {
       o.x = cx; o.z = cz; o.c = Math.cos(yaw); o.s = Math.sin(yaw); o.hx = l.w / 2; o.hz = d.thick / 2 + 0.01; o.top = d.y0 + d.h; o.bot = d.y0;
     }
   }
-  if (CPX.Z) for (const z of CPX.Z.list) {                           // the zombies: you cannot walk through them
-    if (z.st === 'dead') continue; const p = z.root.position; if (Math.abs(p.x - h.x) > R || Math.abs(p.z - h.z) > R) continue;
-    const o = out[n] || (out[n] = { room: null, x: 0, z: 0, c: 1, s: 0, hx: 0, hz: 0, top: 0, bot: 0, cpx: true }); n++;
-    o.x = p.x; o.z = p.z; o.c = 1; o.s = 0; o.hx = o.hz = 0.22; o.top = p.y + 1.7; o.bot = p.y;
-  }
+
   for (let i = n; i < out.length; i++) { out[i].c = 1; out[i].s = 0; }
   out.length = n;
   colliders.length = CPX.base;
@@ -9118,211 +9123,17 @@ function cpxSafeHide(W) {
     if (q.x > x0 && q.x < x1 && q.z > z0 && q.z < z1) { if (p.cpxLit === undefined) { p.cpxLit = false; o.traverse((c) => { if (c.isLight) p.cpxLit = true; }); } if (!p.cpxLit) { o.visible = false; CPXH.push(o); } } }
 }
 function cpxSafeShow() { for (const o of CPXH) o.visible = true; CPXH.length = 0; cpxNetAvBack(); }
-// ZOMBIES (zombie-complex/zc-zombies.mjs, ?zombies=off): Floor 100's zombies. A few across the floor when it loads
-// (spawned hidden, so their shaders compile in the warm-up); then no waves: one more every 22-40 s, out of sight and far
-// off, up to CPX.zMax alive (cpxZDirector). They roam the rooms and, the quieter it has been, drift toward you.
-// Deaths are ragdolls (cpxZRag); voices and footsteps are synthesized (cpxZSnd). Each has two kinematic hit shapes in CQC's world (body capsule on the hips, head ball): a
-// round there (bulletHit -> cpxZombieShot) does 12 x its momentum (9 mm ~35, 7.62x39 ~67, .338 ~175), x4 to the head;
-// grenades / C4 by distance. They hear your shots (26 m, a can 9 m), see you within 18 m, hunt you along a flow field
-// on the floor's walking grid, open shut doors they walk into, and hit you within reach (14-22).
-Object.assign(CPX, { zv: { x: 0, z: 0, vx: 0, vz: 0, ok: false, stepT: 0 }, zInfo: { vx: 0, vz: 0, sprint: 2.6 }, zo: new THREE.Vector3(), zd: new THREE.Vector3(), noZ: /[?&]zombies=off\b/.test(QS), Z: null, zh: new THREE.Vector3(), zWave: 0, zWait: 0, zMax: 12, zNext: 25, zRay: null, zPred: null, zp: new THREE.Vector3(), zq: new THREE.Vector3(), zKills: 0, zQ: 0, zQT: 0, zPer: 2, zHard: 20, flK: 0.14, flIn: null, lmk: 0.32, lmkXR: 0.45 });
-// the start saferoom (116A) is a safe place: zombies never spawn, walk or hit you in it, and lose you once you are inside
-function cpxSafeBoxes(W) {
-  if (/[?&]zsafe=off\b/.test(QS)) return [];
-  const c = W.cellOfP(W.start[0], W.start[1], W.start[2]), B = c >= 0 && W.CELLBOX[c], out = B ? [B.bb.slice()] : [];
-  if (CPX.vault) out.push(CPXV.bb.slice());                         // the vault, where the CQC safe room stands
-  return out;
-}
-async function cpxZombiesLoad() {
-  const zm = await import('../zombie-complex/zc-zombies.mjs');
-  const W = CPX.W, grid = W.navGrid('l100');
-  if (!grid || !W.KIT) return;
-  CPX.Z = await zm.createZombies({ scene: CPX.group, KIT: W.KIT, grid, kinds: ['zf1', 'zgirl', 'zwoman'], seed: { x: W.start[0], z: W.start[2] }, safe: cpxSafeBoxes(W), host: {
-    los: (a, b) => cpxLos(a, b),
-    hurt: (dmg, from, ti) => { if (ti === 1) { cpxNetHurtTx(dmg, from); return; } if (!CPX.inside) return; CPX.zq.copy(from).sub(CPX.zh).normalize(); playerHit('body', CPX.zq, 1, dmg / CONFIG.enemy.playerDmg.body); },
-    sound: (kind, pos, sp) => cpxZSound(kind, pos, sp),
-    door: (pos, dir) => W.pushDoors(pos, dir),
-    drawn: (g) => g >= 0 && !!(W.cellMesh[g] && W.cellMesh[g].visible),
-    ragdoll: (z, part, dir) => { cpxNetDeathTx(z, part, dir); return cpxZRag(z, part, dir); }, unrag: (z) => cpxZUnrag(z) } });
-  try { await cpxZSndBake(); } catch (e) { console.warn('zombie voices', e); }
-  const lite = !!(LITE.on || IS_HEADSET), [sx, , sz] = CPX.W.start;
-  CPX.zMax = lite ? 7 : 12; CPX.zHard = lite ? 10 : 20;
-  if (!cpxPup()) for (const [x, z] of CPX.Z.spots(lite ? 3 : 5, sx, sz, 16)) { const zz = CPX.Z.spawn(x, z); cpxZHit(zz); }   // CPXNET: the joiner only shows the host's
-}
-// one more every 22-40 s while fewer than zMax are alive: far off and out of sight (they walk in from the dark)
-function cpxZDirector(dt) {
-  const Z = CPX.Z; if (cpxPup()) return;
-  const oth = cpxNetOther(0); if (!CPX.inside && !(oth && !oth.dead && CPX.W && CPX.W.cellOfP(oth.p.x, 0.5, oth.p.z) >= 0)) return;   // CPXNET: either player out in the complex
-  // every kill queues CPX.zPer more, one every 2.5-4.5 s; the cap grows by one each 3 kills up to zHard (the frame budget)
-  const cap = Math.min(CPX.zHard, CPX.zMax + Math.floor(CPX.zKills / 3));
-  if (CPX.zQ > 0 && (CPX.zQT -= dt) <= 0) { CPX.zQT = 2.5 + Math.random() * 2; if (Z.alive() < cap) { const zz = Z.spawnFar(CPX.zp.x, CPX.zp.z, 18, null, oth); if (zz) { cpxZHit(zz); CPX.zQ--; } } }
-  if ((CPX.zNext -= dt) > 0) return;
-  CPX.zNext = 22 + Math.random() * 18;
-  if (Z.alive() >= cap) return;
-  const zz = Z.spawnFar(CPX.zp.x, CPX.zp.z, 20, null, oth); if (zz) cpxZHit(zz);   // CPXNET: and away from / out of the other player's view
-}
-// ---- ragdoll deaths: capsules on the skeleton's segments, ball joints, the bones follow the bodies. The hit pushes the
-// part that was hit; his own run carries the rest.
-const ZRAG_PARTS = [   // [bone, end bone (or length up), radius, parent index, mass share]
-  ['Hips', 'Spine1', 0.14, -1], ['Spine1', 'Neck', 0.15, 0], ['Head', null, 0.105, 1],
-  ['LeftArm', 'LeftForeArm', 0.05, 1], ['LeftForeArm', 'LeftHand', 0.045, 3], ['RightArm', 'RightForeArm', 0.05, 1], ['RightForeArm', 'RightHand', 0.045, 5],
-  ['LeftUpLeg', 'LeftLeg', 0.075, 0], ['LeftLeg', 'LeftFoot', 0.06, 7], ['RightUpLeg', 'RightLeg', 0.075, 0], ['RightLeg', 'RightFoot', 0.06, 9]];
-const ZRG = { a: new THREE.Vector3(), b: new THREE.Vector3(), m: new THREE.Vector3(), d: new THREE.Vector3(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), up: new THREE.Vector3(0, 1, 0), hit: null, list: [] };
-function cpxZRag(z, part, dir) {
-  if (/[?&]zrag=off\b/.test(QS)) return false;
-  const root = z.root; root.updateMatrixWorld(true);
-  const B = (n) => { let r = null; root.traverse((o) => { if (!r && o.isBone && o.name === n) r = o; }); return r; };
-  const gr = groups(GROUP.ENEMY, GROUP.STATIC | GROUP.PROP | GROUP.DOOR);
-  const parts = [], fwd = ZRG.d.set(Math.sin(z.yaw), 0, Math.cos(z.yaw)).multiplyScalar(z.speed * 0.9);
-  const vx = fwd.x, vz = fwd.z;
-  for (const [bn, en, r, pi] of ZRAG_PARTS) {
-    const b = B(bn); if (!b) return false;
-    b.getWorldPosition(ZRG.a);
-    const e = en && B(en); if (e) e.getWorldPosition(ZRG.b); else { b.getWorldQuaternion(ZRG.q); ZRG.b.set(0, 0.22, 0).applyQuaternion(ZRG.q).add(ZRG.a); }
-    if (bn.endsWith('ForeArm')) ZRG.b.sub(ZRG.a).multiplyScalar(1.3).add(ZRG.a);   // the hand's length too
-    const L = Math.max(0.05, ZRG.a.distanceTo(ZRG.b)); ZRG.m.addVectors(ZRG.a, ZRG.b).multiplyScalar(0.5);
-    ZRG.d.subVectors(ZRG.b, ZRG.a).normalize(); ZRG.q.setFromUnitVectors(ZRG.up, ZRG.d);
-    const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(ZRG.m.x, ZRG.m.y, ZRG.m.z).setRotation({ x: ZRG.q.x, y: ZRG.q.y, z: ZRG.q.z, w: ZRG.q.w })
-      .setLinearDamping(0.4).setAngularDamping(bn === 'Head' ? 6 : 3).setCcdEnabled(true));
-    const col = world.createCollider(RAPIER.ColliderDesc.capsule(Math.max(0.01, L / 2 - r * 0.8), r).setDensity(985).setFriction(0.9).setRestitution(0.05).setCollisionGroups(gr), body);
-    body.setLinvel({ x: vx, y: 0, z: vz }, true);
-    colliderInfo.set(col.handle, { cpx: true, zrag: z, body, kind: 'flesh', room: null });
-    b.getWorldQuaternion(ZRG.q2);
-    const rel = ZRG.q.clone().invert().multiply(ZRG.q2);             // bone in the body's frame
-    const off = b.getWorldPosition(new THREE.Vector3()).sub(ZRG.m).applyQuaternion(ZRG.q.clone().invert());
-    parts.push({ b, body, col, rel, off, pi, a: ZRG.a.clone() });
-  }
-  for (const P of parts) if (P.pi >= 0) {                            // ball joints at the child's root
-    const A = parts[P.pi], at = P.a;
-    const la = (bd) => { const t = bd.translation(), r = bd.rotation(); ZRG.q.set(r.x, r.y, r.z, r.w).invert(); return ZRG.m.set(at.x - t.x, at.y - t.y, at.z - t.z).applyQuaternion(ZRG.q).clone(); };
-    const a1 = la(A.body), a2 = la(P.body);
-    P.joint = world.createImpulseJoint(RAPIER.JointData.spherical({ x: a1.x, y: a1.y, z: a1.z }, { x: a2.x, y: a2.y, z: a2.z }), A.body, P.body, true);
-  }
-  // the hit: the part hit takes the round's push (a blast pushes them all)
-  const H = ZRG.hit; ZRG.hit = null;
-  if (dir) {
-    const imp = H ? H.imp : 9, idx = part === 'head' ? 2 : H && H.p ? parts.reduce((bi, P, i) => (P.body.translation().y > 0 && Math.abs(P.body.translation().y - H.p.y) < Math.abs(parts[bi].body.translation().y - H.p.y) ? i : bi), 1) : 1;
-    if (H && H.blast) for (const P of parts) P.body.applyImpulse({ x: dir.x * imp * 0.25, y: Math.max(0.5, dir.y) * imp * 0.12, z: dir.z * imp * 0.25 }, true);
-    else parts[idx].body.applyImpulse({ x: dir.x * imp, y: dir.y * imp * 0.5, z: dir.z * imp }, true);
-  }
-  z.ragP = parts; z.ragT = 0; ZRG.list.push(z);
-  return true;
-}
-function cpxZUnrag(z) {
-  const P = z.ragP; if (!P) return; z.ragP = null;
-  for (const p of P) { colliderInfo.delete(p.col.handle); try { world.removeRigidBody(p.body); } catch (e) { /* gone */ } }
-  const i = ZRG.list.indexOf(z); if (i >= 0) ZRG.list.splice(i, 1);
-}
+Object.assign(CPX, { zo: new THREE.Vector3(), zd: new THREE.Vector3(), zh: new THREE.Vector3(), zq: new THREE.Vector3() });   // scratch vectors
 // bones from the bodies (hips: place and turn; the rest: turn), top down; stops once he has lain still a while
-function cpxZRagTick(dt) {
-  for (const z of ZRG.list) {
-    const P = z.ragP; if (!P) continue;
-    z.ragT += dt;
-    let awake = false; for (const p of P) if (!p.body.isSleeping()) { awake = true; break; }
-    if (!awake && z.ragT > 1.5) { if (z.ragDone) continue; z.ragDone = true; } else z.ragDone = false;
-    for (let i = 0; i < P.length; i++) {
-      const p = P[i], t = p.body.translation(), r = p.body.rotation(), b = p.b;
-      ZRG.q.set(r.x, r.y, r.z, r.w); ZRG.q2.copy(ZRG.q).multiply(p.rel);
-      b.parent.updateWorldMatrix(true, false); b.parent.getWorldQuaternion(ZRG.q);
-      b.quaternion.copy(ZRG.q.invert().multiply(ZRG.q2));
-      if (i === 0) { ZRG.m.copy(p.off).applyQuaternion(ZRG.q.set(r.x, r.y, r.z, r.w)).add(ZRG.a.set(t.x, t.y, t.z)); b.parent.worldToLocal(b.position.copy(ZRG.m)); }
-      b.updateMatrixWorld(true);
-    }
-  }
-}
-// two kinematic hit shapes per zombie (rounds only: the ray groups see them; nothing collides with them)
-function cpxZHit(z) {
-  const mk = (desc, part) => { const b = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()); const c = world.createCollider(desc.setCollisionGroups(groups(GROUP.STATIC, GROUP.PROP)).setSolverGroups(0), b);   // 3.97: rays only, no shoving
-    colliderInfo.set(c.handle, { cpx: true, zomb: z, part, kind: 'flesh', room: null }); return { b, c }; };
-  z.hb = mk(RAPIER.ColliderDesc.capsule(0.42, 0.24), 'body'); z.hh = mk(RAPIER.ColliderDesc.ball(0.13), 'head');
-}
-function cpxZHitFree(z) { for (const k of ['hb', 'hh']) if (z[k]) { colliderInfo.delete(z[k].c.handle); world.removeRigidBody(z[k].b); z[k] = null; } }
-function cpxZombiesTick(dt) {
-  const Z = CPX.Z; if (!Z) return;
-  cpxNetSoloCheck(dt);                                              // CPXNET: the link gone for good: your own zombies again
-  headWorld(CPX.zh); CPX.zp.set(CPX.zh.x, level.floor, CPX.zh.z);
-  // your velocity (smoothed) and sprint speed: they sprint (95 % of it) only while you sprint away or after you shot at them
-  const V = CPX.zv; if (dt > 0 && V.ok && CPX.inside) { const k = Math.min(1, dt * 6), jx = (CPX.zp.x - V.x) / dt, jz = (CPX.zp.z - V.z) / dt; if (Math.hypot(jx, jz) < 12) { V.vx += (jx - V.vx) * k; V.vz += (jz - V.vz) * k; } }
-  V.x = CPX.zp.x; V.z = CPX.zp.z; V.ok = true; if (!CPX.inside) V.vx = V.vz = 0;
-  CPX.zInfo.vx = V.vx; CPX.zInfo.vz = V.vz; CPX.zInfo.sprint = CONFIG.player.fast;
-  if (CPX.inside && Math.hypot(V.vx, V.vz) > 2.1 && (V.stepT -= dt) <= 0) { V.stepT = 0.5; Z.hear(CPX.zp, 7); }   // running footsteps carry a few metres
-  CPX.zInfo.dead = !!playerState.dead;
-  Z.update(dt, CPX.zp, CPX.zh, CPX.zInfo, cpxNetOther(dt));   // CPXNET: the other player is a target too (host)
-  cpxNetTick(dt);
-  cpxZRagTick(dt); cpxZDirector(dt); cpxZBreathTick(dt); cpxZIdleBreath(dt);
-  for (const z of Z.list) {
-    if (z.st === 'dead' || z.removed) { if (z.hb) cpxZHitFree(z); continue; }
-    if (!z.hb) continue;
-    z.root.updateMatrixWorld(true);
-    z.hips.getWorldPosition(CPX.zq); z.hb.b.setNextKinematicTranslation({ x: CPX.zq.x, y: CPX.zq.y + 0.12, z: CPX.zq.z });
-    z.head.getWorldPosition(CPX.zq); z.hh.b.setNextKinematicTranslation({ x: CPX.zq.x, y: CPX.zq.y + 0.08, z: CPX.zq.z });
-  }
-}
-function cpxZombieShot(info, P, dir, d, k) {
-  const z = info.zomb, dmg = 12 * bulletP(d, k);
-  if (cpxNetShot(z, info.part, dmg, P, dir, d, k)) return;          // CPXNET: a replayed round (blood only), or the joiner's hit (to the host)
-  ZRG.hit = { imp: 1.6 * bulletP(d, k), p: P.clone() };
-  bloodFx(P, dir, info.part === 'head' ? 'head' : 'body', Math.min(1.6, 0.6 + dmg / 60));
-  if (CPX.Z.hit(z, info.part, dmg, dir) && z.st === 'dead') cpxZKill(z, info.part === 'head');
-}
-function cpxZombieBlast(P, R, dmax) {
-  if (!CPX.Z || !CPX.near) return;
-  for (const z of CPX.Z.list) {
-    if (z.st === 'dead' || z.pup) continue;                         // CPXNET: the joiner's copies take blasts on the host
-    const d = z.root.position.distanceTo(P); if (d > R) continue;
-    CPX.zq.copy(z.root.position).sub(P).normalize(); CPX.zq.y = 0.35; CPX.zq.normalize();
-    ZRG.hit = { imp: 160 * (1 - d / R), blast: true };
-    if (CPX.Z.hit(z, 'body', dmax * (1 - d / R) ** 1.5, CPX.zq) && z.st === 'dead') { if (CPXN.remBlast) { cpxZHitFree(z); CPX.zKills++; CPX.zQ += CPX.zPer; try { netSendRel({ t: 'zk', h: 0 }); } catch (e) { /* closing */ } } else cpxZKill(z, false); }   // CPXNET: his grenade / C4: his kill
-  }
-  CPX.Z.hear(P, 40);
-}
-function cpxZKill(z, head) {
-  CPX.zKills++; cpxZHitFree(z); if (!cpxPup()) CPX.zQ += CPX.zPer;   // every kill brings more (cpxZDirector)
-  try { if (!modAny()) xpAdd(head ? 60 : 40, head ? 'Zombie, head shot' : 'Zombie'); } catch (e) { /* no XP */ }
-}
-/* CPXNET: the Zombie Complex in co-op and versus (same link, messages and rules as the CQC loop).
- * The host runs the zombies: they hunt whichever player is nearer along the corridors, or the one they see (zc-zombies
- * targets), and hit him; a hit on the joiner goes to him ('zhurt'). The joiner sees copies (puppets: place, turn and clip
- * from 'zs', 15 Hz on the fast channel; their sounds made locally from what they do); his rounds on a copy go to the host
- * ('zh': the host applies the damage, 'zk' back when it kills), a death comes as 'zd' (the copy falls the same way). Each
- * side's replayed rounds of the other player only bleed (CPXN.rem). Doors of the complex: a change on either side is sent
- * ('cdr'), the host sends every door every 4 s, and his body pushes doors open on your side. His body stays drawn out in
- * the complex (it rides the safe room's group, which is hidden there). Versus: the host starts in the vault safe room, the
- * joiner in 116A; deaths (to him or to zombies) score as in the loop's versus; respawns there. */
-const CPXN = { ragAcc: 0, remBlast: false, offT: 0, rem: false, types: { zs: 1, zh: 1, zd: 1, zk: 1, zhurt: 1, cdr: 1, zr: 1 }, acc: 0, seq: 0, cleared: false, last: null, full: 0, other: { p: new THREE.Vector3(), e: new THREE.Vector3(), vx: 0, vz: 0, sprint: 2.6, dead: false }, stepT: 0, avPar: null, avRoot: null, v: new THREE.Vector3(), w: new THREE.Vector3() };
-function cpxNetSoloCheck(dt) {
-  if (!CPXN.cleared) return;
-  if (typeof netLive === 'function' && netLive()) { CPXN.offT = 0; return; }
-  if ((CPXN.offT += dt) < 10) return;                               // a short drop: he may be back (the copies wait)
-  const Z = CPX.Z; CPXN.cleared = false; CPXN.offT = 0;
-  for (const z of [...Z.list]) if (z.pup) { cpxZHitFree(z); Z.remove(z); }
-  const [sx, , sz] = CPX.W.start; for (const [x, z] of Z.spots(LITE.on || IS_HEADSET ? 3 : 5, sx, sz, 16)) cpxZHit(Z.spawn(x, z));
-  CPX.zNext = 20;
-}
+/* CPXNET: the complex in co-op and versus (same link, messages and rules as the CQC loop). Doors of the complex: a change on
+ * either side is sent ('cdr'), the host sends every door every 4 s, and his body pushes doors open on your side. His body
+ * stays drawn out in the complex (it rides the safe room's group, which is hidden there). Versus: the host starts in the
+ * vault safe room, the joiner in 116A; deaths score as in the loop's versus; respawns there. */
+const CPXN = { remBlast: false, rem: false, types: { cdr: 1 }, last: null, lastO: null, full: 0, avPar: null, avRoot: null };
 function cpxPup() { return typeof netLive === 'function' && netLive() && NET.role === 'join'; }
-function cpxNetOther(dt) {
-  if (typeof netLive !== 'function' || !netLive() || NET.role !== 'host' || !NET.remOk || !CPX.Z) return null;
-  const o = CPXN.other; o.e.copy(NET.remW); o.p.set(NET.remW.x, NET.remFl != null ? NET.remFl : NET.remW.y - 1.6, NET.remW.z);
-  o.vx = NET.remV.x; o.vz = NET.remV.z; o.sprint = CONFIG.player.fast; o.dead = !!NET.remDead;
-  if (Math.hypot(o.vx, o.vz) > 2.1 && (CPXN.stepT -= dt) <= 0) { CPXN.stepT = 0.5; CPX.Z.hear(o.p, 7); }   // his running footsteps
-  return o;
-}
 function cpxNetTick(dt) {
   if (typeof netLive !== 'function' || !netLive() || !CPX.ready) return;
-  const Z = CPX.Z, W = CPX.W, now = performance.now();
-  if (Z && cpxPup()) {
-    if (!CPXN.cleared) { CPXN.cleared = true; for (const z of [...Z.list]) if (!z.pup) { cpxZHitFree(z); Z.remove(z); } }   // the host's zombies only
-    for (const z of [...Z.list]) if (z.pup && z.st !== 'dead' && now - (z.netT || now) > 3000) { cpxZHitFree(z); Z.remove(z); }   // gone on the host
-  }
-  if (Z && NET.role === 'host' && NET.fast && NET.fast.open && (CPXN.acc += dt) >= 1 / 15) {
-    CPXN.acc = 0; const L = Z.netState(), n = ++CPXN.seq;
-    for (let i = 0; i < L.length || i === 0; i += 18) netSendFast({ t: 'zs', n, L: L.slice(i, i + 18) });
-  }
-  if (Z && NET.role === 'host' && NET.fast && NET.fast.open && (CPXN.ragAcc += dt) >= 1 / 15) {   // RAGSYNC: each falling zombie's ragdoll parts
-    CPXN.ragAcc = 0;
-    for (const z of Z.list) { if (z.pup || !z.ragP) continue; const P = ragPack(z.ragP, null, z); if (P) netSendFast({ t: 'zr', i: z.nid, P: P.P, z: P.z }); }
-  }
-  if (Z && cpxPup()) for (const z of Z.list) if (z.pup && z.ragP && z.ragNet) ragFollow(z.ragP, dt, null);
+  const W = CPX.W, now = performance.now();
   // doors: what changed here goes over; the host sends them all every 4 s; his body pushes doors open here too
   const D = W.DOORS; if (!CPXN.last || CPXN.last.length !== D.length) CPXN.last = D.map((d) => d.tgt);
   for (let i = 0; i < D.length; i++) if (D[i].tgt !== CPXN.last[i]) { CPXN.last[i] = D[i].tgt; try { netSendRel({ t: 'cdr', i, g: D[i].tgt, s: D[i].sign }); } catch (e) { /* closing */ } }
@@ -9332,58 +9143,14 @@ function cpxNetTick(dt) {
   if (NET.remOk && !NET.remDead) W.pushDoors(NET.remW, NET.remV);
 }
 function cpxNetRx(m) {
-  const Z = CPX.Z, now = performance.now(), V = (a) => (Array.isArray(a) && a.length >= 3 ? new THREE.Vector3(a[0], a[1], a[2]) : null);
-  if (m.t === 'cdr') {
-    if (!CPX.W) return; const D = CPX.W.DOORS; if (!CPXN.last || CPXN.last.length !== D.length) CPXN.last = D.map((d) => d.tgt);
-    const O = (CPX.W.KIT && CPX.W.KIT.opens) || []; if (!CPXN.lastO || CPXN.lastO.length !== O.length) CPXN.lastO = O.map((q) => q.tgt);
-    if (Array.isArray(m.oa) && m.oa.length === O.length) m.oa.forEach((g, i) => { if (g === 0 || g === 1) { O[i].tgt = g; CPXN.lastO[i] = g; } });
-    if (m.o != null) { const q = O[m.o | 0]; if (q && (m.g === 0 || m.g === 1)) { q.tgt = m.g; CPXN.lastO[m.o | 0] = m.g; } return; }
-    if (Array.isArray(m.a)) { if (m.a.length !== D.length) return; m.a.forEach((g, i) => { if (g === 0 || g === 1) { D[i].tgt = g; if (m.s && (m.s[i] === 1 || m.s[i] === -1)) D[i].sign = m.s[i]; CPXN.last[i] = g; } }); return; }
-    const d = D[m.i | 0]; if (!d || !(m.g === 0 || m.g === 1)) return;
-    d.tgt = m.g; if (m.s === 1 || m.s === -1) d.sign = m.s; CPXN.last[m.i | 0] = m.g; return;
-  }
-  if (!Z) return;
-  if (m.t === 'zs') {
-    if (NET.role !== 'join' || !Array.isArray(m.L)) return;
-    if (!CPXN.cleared) cpxNetTick(0);
-    for (const a of m.L) {
-      if (!Array.isArray(a) || a.length < 9) continue;
-      let z = Z.byNid.get(a[0]);
-      if (!z) { if (a[8] === 2) continue; z = Z.puppet(a[0], a[1] | 0, a[2] / 100, a[3] / 100, a[4] / 1000); cpxZHit(z); }
-      if (!z.pup || m.n < (z.netN || 0)) continue; z.netN = m.n; z.netT = now;
-      if (a[8] === 2) { if (z.st !== 'dead') { Z.pupDie(z, 'body', null); cpxZHitFree(z); } continue; }
-      Z.pupSet(z, a[2] / 100, a[3] / 100, a[4] / 1000, String(a[5] || ''), clamp(a[6] / 100, 0.1, 4), !!a[7], a[8] | 0);
-    }
-  } else if (m.t === 'zr') {                                       // RAGSYNC: the host's falling zombie
-    const z = Z.byNid.get(m.i); if (z && z.pup && z.ragP && ragTake(z.ragP, m.P, null)) z.ragNet = true;
-  } else if (m.t === 'zd') {                                       // joiner: the host's zombie died, his copy falls the same way
-    const z = Z.byNid.get(m.i); if (!z || !z.pup || z.st === 'dead') return;
-    ZRG.hit = { imp: clamp(+m.imp || 9, 0, 300), p: V(m.p), blast: !!m.b }; const dir = V(m.d); if (dir) dir.normalize();
-    Z.pupDie(z, m.part === 'head' ? 'head' : 'body', dir); cpxZHitFree(z);
-  } else if (m.t === 'zh') {                                       // host: the joiner's round on a zombie
-    const z = Z.byNid.get(m.i); if (!z || z.pup || z.st === 'dead') return;
-    const dir = V(m.d); if (!dir || dir.lengthSq() < 1e-6) return; dir.normalize();
-    ZRG.hit = { imp: clamp(+m.imp || 3, 0, 40), p: V(m.p) };
-    if (Z.hit(z, m.part === 'head' ? 'head' : 'body', clamp(+m.dmg || 0, 0, 400), dir) && z.st === 'dead') { cpxZHitFree(z); CPX.zKills++; CPX.zQ += CPX.zPer; netSendRel({ t: 'zk', h: m.part === 'head' ? 1 : 0 }); }
-  } else if (m.t === 'zk') {                                       // joiner: your round killed it
-    CPX.zKills++; try { if (!modAny()) xpAdd(m.h ? 60 : 40, m.h ? 'Zombie, head shot' : 'Zombie'); } catch (e) { /* no XP */ }
-  } else if (m.t === 'zhurt') {                                    // joiner: a zombie of the host's hit you
-    const f = V(m.f); if (!f || !CPX.inside || playerState.dead) return;
-    headWorld(CPX.zh); CPX.zq.copy(f).sub(CPX.zh).normalize(); playerHit('body', CPX.zq, 1, clamp(+m.dmg || 0, 0, 40) / CONFIG.enemy.playerDmg.body);
-  }
-}
-// a round on a zombie: replayed (the other player's: blood only), or the joiner's on a copy (to the host); else false
-function cpxNetShot(z, part, dmg, P, dir, d, k) {
-  if (!CPXN.rem && !z.pup) return false;
-  bloodFx(P, dir, part === 'head' ? 'head' : 'body', Math.min(1.6, 0.6 + dmg / 60));
-  if (!CPXN.rem && z.pup && z.st !== 'dead') try { netSendRel({ t: 'zh', i: z.nid, part, dmg: +dmg.toFixed(1), imp: +(1.6 * bulletP(d, k)).toFixed(2), p: [+P.x.toFixed(3), +P.y.toFixed(3), +P.z.toFixed(3)], d: [+dir.x.toFixed(4), +dir.y.toFixed(4), +dir.z.toFixed(4)] }); } catch (e) { /* closing */ }
-  ZRG.hit = null; return true;
-}
-function cpxNetHurtTx(dmg, from) { try { netSendRel({ t: 'zhurt', dmg: +dmg.toFixed(1), f: [+from.x.toFixed(2), +from.y.toFixed(2), +from.z.toFixed(2)] }); } catch (e) { /* closing */ } }
-function cpxNetDeathTx(z, part, dir) {
-  if (z.pup || typeof netLive !== 'function' || !netLive() || NET.role !== 'host') return;
-  const H = ZRG.hit;
-  try { netSendRel({ t: 'zd', i: z.nid, part, d: dir ? [+dir.x.toFixed(4), +dir.y.toFixed(4), +dir.z.toFixed(4)] : null, imp: +(H ? H.imp : 9).toFixed(2), p: H && H.p ? [+H.p.x.toFixed(3), +H.p.y.toFixed(3), +H.p.z.toFixed(3)] : null, b: H && H.blast ? 1 : 0 }); } catch (e) { /* closing */ }
+  if (m.t !== 'cdr' || !CPX.W) return;
+  const D = CPX.W.DOORS; if (!CPXN.last || CPXN.last.length !== D.length) CPXN.last = D.map((d) => d.tgt);
+  const O = (CPX.W.KIT && CPX.W.KIT.opens) || []; if (!CPXN.lastO || CPXN.lastO.length !== O.length) CPXN.lastO = O.map((q) => q.tgt);
+  if (Array.isArray(m.oa) && m.oa.length === O.length) m.oa.forEach((g, i) => { if (g === 0 || g === 1) { O[i].tgt = g; CPXN.lastO[i] = g; } });
+  if (m.o != null) { const q = O[m.o | 0]; if (q && (m.g === 0 || m.g === 1)) { q.tgt = m.g; CPXN.lastO[m.o | 0] = m.g; } return; }
+  if (Array.isArray(m.a)) { if (m.a.length !== D.length) return; m.a.forEach((g, i) => { if (g === 0 || g === 1) { D[i].tgt = g; if (m.s && (m.s[i] === 1 || m.s[i] === -1)) D[i].sign = m.s[i]; CPXN.last[i] = g; } }); return; }
+  const d = D[m.i | 0]; if (!d || !(m.g === 0 || m.g === 1)) return;
+  d.tgt = m.g; if (m.s === 1 || m.s === -1) d.sign = m.s; CPXN.last[m.i | 0] = m.g;
 }
 // his body rides the safe room's group: out in the complex (the group hidden for the draw) it goes to the scene for the draw
 function cpxNetAvOut(r) {
@@ -9395,7 +9162,7 @@ function cpxNetAvBack() { if (!CPXN.avRoot) return; const o = CPXN.avRoot, p = C
 function cpxVsApply(m, side) {
   Object.assign(VS, { on: true, cpx: true, B: 0, side, my: 0, lock: false, goAt: 0, ready: false, otherReady: false, placed: false, score: [0, 0], wasDead: false, last: -1, over: false, endAt: 0, minSaid: -1, again: 0 });
   VS.m = m;
-  netSay('Versus in the Zombie Complex: ' + (side ? 'you start in the 116A saferoom' : 'you start in the vault safe room') + ', the zombies hunt you both', 4);
+  netSay('Versus in the complex: ' + (side ? 'you start in the 116A saferoom' : 'you start in the vault safe room'), 4);
 }
 function cpxVsPlace() {
   if (VS.side && CPX.W) cpxEnter();
@@ -9415,162 +9182,195 @@ function cpxVsRespawn() {
   BODY.init = false; BODY.feet = null; BODY.hasLast = false; BODY.vel.set(0, 0, 0); BODY.gait = false; BODY.drop = 0; BODY.relearn = true;
   return true;
 }
-// your shot: heard along the corridors (path distance: pistol 24 m, rifles 30 m, the AWM 36 m, a can 8 m); zombies near
-// the round's line that can see you know it was at them (they sprint)
-function cpxZShot(g) {
-  headWorld(CPX.zo); const d = g.def, r = g.sup ? 8 : g.type === 'awp' ? 36 : d.cls === 'pistol' ? 24 : 30;
-  g.prop.root.updateMatrixWorld(true); CPX.zd.setFromMatrixColumn(g.prop.root.matrixWorld, 2).negate().normalize();
-  if (!renderer.xr.isPresenting) camera.getWorldDirection(CPX.zd);
-  CPX.Z.shotAt(CPX.zo, CPX.zd, r);
+/* COMPLEX ASSAULT (CPXW, ?cpxwaves=off): no zombies. You start in the vault safe room on the 100 Level and get out by the
+ * blast tunnel on the 400 Level (the bunker's front entrance); squads come in from that entrance and work their way down
+ * at you. Each floor (100, 200, 300, 400) is one CQC enemy room (cpxwRoom): room-local = the complex's plan, its walking
+ * grid from the complex's colliders (zc-world navGrid: doorways carved in, stairwells left out), cover at crates /
+ * racks / lockers and beside every doorway (they stack on doors and step out round the jamb). A squad (3-5 men) comes
+ * onto your floor out of a stair door away from you, or on the 400 Level through the entrance lobby, already hunting
+ * you (they know roughly where you are); the next squad 45-70 s later, or 6-11 s after the last man of the last one is
+ * down; at most 6 alive (4 on Lite / the headset). Men on a floor you left a while ago and not fighting go (they come
+ * down again with the next squad). They open the complex's doors by walking into them. Reaching the end of the blast
+ * tunnel = escaped (points banked, XP, a summary); then back to the vault. A death or Restart: back to the vault, the
+ * squads cleared, the run starts again when you step out. */
+const CPXW = { on: !/[?&]cpxwaves=off\b/.test(QS), rooms: [], wave: 0, next: 0, started: false, done: false, t0: 0, kills0: 0, L: -1, el: null, hudT: 0, said: -1, flag: 0,
+  h: new THREE.Vector3(), v: new THREE.Vector3(), p: new THREE.Vector3(), pv: new THREE.Vector3() };
+const CPXW_C = { first: 7, gap: [45, 70], after: [6, 11], max: 6, maxLite: 4, squad: [3, 3, 4, 4, 5], behind: 25, tunnelZ: 74, keys: ['l100', 'l200', 'l300', 'l400'], floorN: ['100', '200', '300', '400'] };
+// one CQC room per floor (built when the complex has loaded)
+function cpxwRooms(W) {
+  if (!CPXW.on || CPXW.rooms.length) return;
+  for (const key of CPXW_C.keys) {
+    const L = W.levels.findIndex((lv) => lv.key === key); if (L < 0) continue;
+    const G = W.navGrid(key, 0.25, 0.3); if (!G) continue;
+    const w = G.nx * G.cs, d = G.nz * G.cs, g = new Uint8Array(G.nx * G.nz);
+    for (let i = 0; i < g.length; i++) g[i] = G.free[i] ? 0 : 1;
+    if (key === 'l100') {                                             // the vault (the CQC safe room stands in it) and its tunnel: no man goes in
+      for (let k = 0; k < G.nz; k++) for (let i = 0; i < G.nx; i++) { const z = G.z0 + (k + 0.5) * G.cs; if (z > 46.2) g[k * G.nx + i] = 1; }
+    }
+    const grp = new THREE.Group(); grp.name = 'complex floor ' + key;
+    const origin = new THREE.Vector3(G.x0 + w / 2, G.y, G.z0 + d / 2);
+    grp.position.copy(origin); CPX.group.add(grp);
+    const room = { cpxf: true, cpx: true, kind: 'cpxf', key, L, slot: 9000 + CPXW.rooms.length, active: true, visible: true, group: grp, doorGroup: grp, origin,
+      w, d, h: 3.3, f: 1, entryX: 0, exitX: 0, walkLocal: [], enemies: [], troffers: [], ownGeo: [], ownMat: [], layout: null, cover: null, plan: null, door: null };
+    room.navCache = room._navG = { g, nx: G.nx, nz: G.nz, cs: G.cs, w, d, sig: null };
+    room.cpxCover = cpxwCover(W, L, room);
+    CPXW.rooms.push(room);
+  }
+  cpxwExitMark(W);
+}
+// the end of the blast tunnel: daylight round the outer doors and a lit EXIT sign (no light object: emissive only)
+function cpxwExitMark(W) {
+  const lv = W.levels.find((l) => l.key === 'l400'); if (!lv) return;
+  const y0 = lv.y0, x0 = 26.27, x1 = 28.67, z = 79.37, g = new THREE.Group(); g.name = 'complex exit';
+  const day = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0 - 0.3, 2.0), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.35, 2.6), toneMapped: true }));
+  day.position.set((x0 + x1) / 2, y0 + 1.03, z); day.rotation.y = Math.PI; g.add(day);
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 96; const c = cv.getContext('2d');
+  c.fillStyle = '#0d3b1c'; c.fillRect(0, 0, 256, 96); c.fillStyle = '#5dff8a'; c.font = 'bold 64px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('EXIT', 128, 52);
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.225), new THREE.MeshBasicMaterial({ map: tx, color: new THREE.Color(1.6, 1.6, 1.6) }));
+  sign.position.set((x0 + x1) / 2, y0 + 2.27, z - 0.01); sign.rotation.y = Math.PI; g.add(sign);
+  CPX.group.add(g);
+}
+// cover: sides of crates / racks / lockers / machines (0.95-2.6 m tall, not walls), and both sides of every doorway
+function cpxwCover(W, L, room) {
+  const out = [], lv = W.levels[L], y0 = lv.y0, G = room.navCache, gap = 0.42;
+  const free = (x, z) => navFree(G, x - room.origin.x, z - room.origin.z);
+  const add = (x, z, nx, nz, top, pv) => { if (!free(x, z)) return; out.push({ x, z, nx, nz, height: top < 1.3 ? 'low' : 'high', peek: pv ? 1 : 0, soft: true, useable: top >= 0.95 && (top < 1.3 || !!pv), source: { cpxc: true, aptPv: pv } }); };
+  for (const c of lv.colliders || []) {
+    if (c.t !== 'box' || c.npc) continue;
+    const top = c.c[1] + c.h[1] - y0, bot = c.c[1] - c.h[1] - y0, hx = c.h[0], hz = c.h[2];
+    if (top < 0.95 || top > 2.6 || bot > 0.3 || Math.max(hx, hz) > 1.6 || Math.min(hx, hz) < 0.12) continue;
+    for (const [ax, az, ext] of [[1, 0, hx], [-1, 0, hx], [0, 1, hz], [0, -1, hz]]) {
+      const x = c.c[0] + ax * (ext + gap), z = c.c[2] + az * (ext + gap), ten = ax ? hz : hx;
+      let pv = null;                                                 // a tall one: step out round its nearer free end
+      if (top >= 1.3) for (const s of [1, -1]) { const tx = -az * s, tz = ax * s; if (free(x + tx * (ten + 0.5), z + tz * (ten + 0.5))) { pv = [tx, tz]; break; } }
+      add(x, z, ax, az, top, pv);
+    }
+  }
+  for (const p of W.portals || []) {                                 // doorways: against the wall each side of the opening, stepping out into it
+    if (p.L !== L || !p.q || p.kind === 'shaft' || p.always) continue;
+    const a = p.q[0], b = p.q[1], wx = b[0] - a[0], wz = b[2] - a[2], Wd = Math.hypot(wx, wz); if (Wd < 0.6 || Wd > 3) continue;
+    const ex = wx / Wd, ez = wz / Wd, nx = -ez, nz = ex;
+    for (const s of [1, -1]) {
+      add(a[0] - ex * 0.45 + nx * s * gap, a[2] - ez * 0.45 + nz * s * gap, nx * s, nz * s, 2.1, [ex, ez]);
+      add(b[0] + ex * 0.45 + nx * s * gap, b[2] + ez * 0.45 + nz * s * gap, nx * s, nz * s, 2.1, [-ex, -ez]);
+    }
+  }
+  return out;
+}
+// your floor (index into CPXW.rooms), from your feet
+function cpxwFloor() { const y = level.floor + 0.3; let best = -1, by = -1e9; for (let i = 0; i < CPXW.rooms.length; i++) { const r = CPXW.rooms[i]; if (r.origin.y <= y && r.origin.y > by) { by = r.origin.y; best = i; } } return best; }
+function cpxwAlive() { let n = 0; for (const r of CPXW.rooms) for (const e of r.enemies) if (!e.dead && !e.surr) n++; return n; }
+// where a squad comes onto floor i: its stair doors (the corridor side), on the 400 Level the entrance lobby too
+function cpxwEntries(i) {
+  const W = CPX.W, room = CPXW.rooms[i], out = [], lvK = room.key;
+  for (const d of W.DOORS) {
+    if (d.kind !== 'stair' || !d.leaves || !d.leaves.length) continue;
+    const lv = W.levels[d.L]; if (!lv || lv.key !== lvK) continue;
+    const l = d.leaves[0], cx = l.hinge[0] + l.e[0] * l.w / 2 * (d.leaves.length > 1 ? 2 : 1), cz = l.hinge[1] + l.e[1] * l.w / 2 * (d.leaves.length > 1 ? 2 : 1);
+    let hit = null;                                                  // the corridor side of the door: the nearest free spot straight out of it
+    for (let t = 0.9; t <= 2.6 && !hit; t += 0.25) for (const s of [1, -1]) { const x = cx + d.n[0] * s * t, z = cz + d.n[1] * s * t; if (W.cellOfP(x, lv.y0 + 0.5, z) >= 0 && navFree(room.navCache, x - room.origin.x, z - room.origin.z)) { hit = { x, z, fx: d.n[0] * s, fz: d.n[1] * s, name: 'stairwell' }; break; } }
+    if (hit) out.push(hit);
+  }
+  if (lvK === 'l400') for (const [x, z] of [[27.5, 43.6], [27.5, 40.3]]) if (navFree(room.navCache, x - room.origin.x, z - room.origin.z)) { out.push({ x, z, fx: 0, fz: -1, name: 'entrance', w: 2 }); break; }
+  return out;
+}
+function cpxwSquad(i) {
+  const room = CPXW.rooms[i]; if (!room || !ENEMY.models[0]) return false;
+  const E = cpxwEntries(i); if (!E.length) return false;
+  headWorld(CPXW.h);
+  // away from you and out of your sight; the entrance first on the 400 Level
+  let best = null, bs = -1e9;
+  for (const c of E) {
+    const dd = Math.hypot(c.x - CPXW.h.x, c.z - CPXW.h.z); CPXW.p.set(c.x, room.origin.y + 1.5, c.z);
+    let s = Math.min(dd, 30) + (cpxLos(CPXW.h, CPXW.p) ? -40 : 0) + (dd < 9 ? -30 : 0) + (c.w ? 25 : 0) + Math.random() * 6;
+    if (s > bs) { bs = s; best = c; }
+  }
+  const lite = LITE.on || IS_HEADSET, cap = lite ? CPXW_C.maxLite : CPXW_C.max;
+  const n = Math.min(CPXW_C.squad[Math.min(CPXW.wave, CPXW_C.squad.length - 1)], cap - cpxwAlive()); if (n <= 0) return false;
+  CPXW.wave++;
+  const guns = ['smg', 'smg', 'shotgun', 'smg', 'pistol'], plx = CPXW.h.x - room.origin.x, plz = CPXW.h.z - room.origin.z;
+  const sx = -best.fz, sz = best.fx;                                 // across the corridor
+  for (let k = 0; k < n; k++) {
+    const spec = { gun: guns[(CPXW.wave + k) % guns.length], skill: clamp(0.45 + 0.05 * CPXW.wave + Math.random() * 0.15, 0, 0.9), aggr: 0.55 + Math.random() * 0.35 };
+    spec.rf = true; const e = spawnEnemy(room, spec, room.enemies.length, []); spec.rf = undefined; if (!e) break;   // spec.rf: no spawn-spot search (placed here)
+    let lx = best.x - room.origin.x - best.fx * 0.9 * k + sx * (k % 2 ? 0.55 : -0.55), lz = best.z - room.origin.z - best.fz * 0.9 * k + sz * (k % 2 ? 0.55 : -0.55);
+    const sn = navSnap(room.navCache, lx, lz); if (sn) { const c = navCenter(room.navCache, sn[0], sn[1]); lx = c[0]; lz = c[1]; }
+    e.pos.set(lx, lz); e.home.set(lx, lz); e.anchor.set(lx, lz); e.yaw = e.homeYaw = Math.atan2(-best.fx, -best.fz);
+    e.root.position.set(lx, 0, lz); e.root.rotation.set(0, e.yaw, 0);
+    e.cpxw = { wave: CPXW.wave, born: wnow(), far: 0 };
+    aiNoise(e, plx + rnd2(-2.5, 2.5), plz + rnd2(-2.5, 2.5), 1.2);    // they come in hunting you (roughly where you are)
+  }
+  cpxSay(`Contact: a squad of ${n} coming in from the ${best.name}`, 3.5);
+  try { loopCue([330, 247]); } catch (e) { /* no cue */ }
+  return true;
+}
+// men open the complex's doors by walking into them; men left behind on another floor (not fighting) go
+function cpxwMen(dt, now, iF) {
+  const W = CPX.W;
+  for (let i = 0; i < CPXW.rooms.length; i++) {
+    const room = CPXW.rooms[i];
+    for (let k = room.enemies.length - 1; k >= 0; k--) {
+      const e = room.enemies[k];
+      if (e.dead) { if (e.rag || e.dying) continue; continue; }
+      if (e.vel && (e.vel.x || e.vel.y)) { CPXW.p.set(room.origin.x + e.pos.x, room.origin.y, room.origin.z + e.pos.y); CPXW.v.set(e.vel.x, 0, e.vel.y); W.pushDoors(CPXW.p, CPXW.v); }
+      if (i !== iF && !e.engaged && !e.surr && e.cpxw) { if ((e.cpxw.far += dt) > CPXW_C.behind) { removeEnemy(e); } } else if (e.cpxw) e.cpxw.far = 0;
+    }
+  }
+}
+function cpxwTick(dt) {
+  if (!CPXW.on || !CPX.ready || !CPXW.rooms.length || (VS.on && VS.cpx)) return;
+  const now = wnow(), iF = cpxwFloor();
+  if (iF !== CPXW.L) { CPXW.L = iF; if (CPX.inside && iF >= 0) cpxSay(`${CPXW_C.floorN[iF]} Level` + (iF < 3 ? ': up to the 400 Level, out by the blast tunnel' : ': the entrance lobby, then the blast tunnel south'), 3); }
+  if (!CPX.inside) { if (!CPXW.started) return; }
+  else if (!CPXW.started) { CPXW.started = true; CPXW.done = false; CPXW.wave = 0; CPXW.t0 = now; CPXW.kills0 = loop.run.kills; CPXW.next = now + CPXW_C.first; cpxSay('Get out: up to the 400 Level and out through the blast tunnel. Squads are coming down from the entrance', 4.5); }
+  if (cpxPup()) return;                                                  // co-op: the host runs the squads (its men are sent like the loop's)
+  cpxwMen(dt, now, iF);
+  if (CPXW.done) return;
+  // escaped: the far end of the blast tunnel on the 400 Level
+  headWorld(CPXW.h);
+  if (iF === 3 && CPXW.h.z > CPXW_C.tunnelZ && CPXW.h.x > 25.5 && CPXW.h.x < 29.5) { cpxwEscape(now); return; }
+  const alive = cpxwAlive();
+  if (!alive && CPXW.wave && CPXW.next > now + CPXW_C.after[1]) CPXW.next = now + rnd2(CPXW_C.after[0], CPXW_C.after[1]);
+  if (CPX.inside && iF >= 0 && now >= CPXW.next) { if (cpxwSquad(iF)) CPXW.next = now + rnd2(CPXW_C.gap[0], CPXW_C.gap[1]); else CPXW.next = now + 4; }
+  cpxwHud(now, iF, alive);
+}
+function cpxwEscape(now) {
+  CPXW.done = true;
+  const t = now - CPXW.t0, k = loop.run.kills - CPXW.kills0, mm = Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+  try { if (!modAny()) xpAdd(1000, 'Escaped the complex'); } catch (e) { /* no XP */ }
+  try { loopCue([523, 659, 784]); } catch (e) { /* no cue */ }
+  cpxSay(`ESCAPED · ${mm} · ${k} down · ${CPXW.wave} squads. Back to the vault…`, 6);
+  for (const r of CPXW.rooms) for (const e of [...r.enemies]) if (!e.dead) removeEnemy(e);
+  setTimeout(() => { try { if (CPX.inside && !playerState.dead) respawnPlayer(); } catch (e) { console.warn('escape', e); } }, 6000);
+}
+// back in the vault (a death, Restart, Back to the safe room): the squads go, the next run starts when you step out
+function cpxwReset() {
+  if (!CPXW.rooms.length) return;
+  for (const r of CPXW.rooms) { for (const e of [...r.enemies]) removeEnemy(e); r.enemies.length = 0; if (r.ai) r.ai.has = false; }
+  CPXW.started = false; CPXW.done = false; CPXW.wave = 0; CPXW.L = -1;
+}
+function cpxwHud(now, iF, alive) {
+  if (renderer.xr.isPresenting) { if (CPXW.el) CPXW.el.style.display = 'none'; return; }
+  if (now < CPXW.hudT) return; CPXW.hudT = now + 0.5;
+  if (!CPXW.el) { const e = CPXW.el = document.createElement('div'); e.style.cssText = 'position:fixed;left:14px;top:52px;z-index:30;padding:6px 10px;border-radius:6px;background:rgba(10,12,14,.55);color:#e9e5dc;font:600 13px/1.35 system-ui,sans-serif;pointer-events:none;letter-spacing:.02em'; document.body.appendChild(e); }
+  const show = CPX.inside && CPXW.started && !CPXW.done;
+  CPXW.el.style.display = show ? '' : 'none'; if (!show) return;
+  const fl = iF >= 0 ? CPXW_C.floorN[iF] : '?', nx = Math.max(0, Math.ceil(CPXW.next - now));
+  CPXW.el.textContent = `ESCAPE · ${fl} Level → 400 blast tunnel · Squad ${CPXW.wave}` + (alive ? ` · ${alive} hostile${alive > 1 ? 's' : ''}` : ` · next in ${nx} s`);
 }
 function cpxLos(a, b) {
-  if (!CPX.zRay) { CPX.zRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }); CPX.zPred = (c) => { const i = colliderInfo.get(c.handle); return !!(i && i.cpx && !i.zomb && !i.zrag); }; }
+  if (!CPX.zRay) { CPX.zRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }); CPX.zPred = (c) => { const i = colliderInfo.get(c.handle); return !!(i && i.cpx); }; }
   const R = CPX.zRay, dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L = Math.hypot(dx, dy, dz); if (L < 0.05) return true;
   R.origin.x = a.x; R.origin.y = a.y; R.origin.z = a.z; R.dir.x = dx / L; R.dir.y = dy / L; R.dir.z = dz / L;
   const h = world.castRay(R, L - 0.15, true, undefined, undefined, undefined, undefined, CPX.zPred);
   return !h;
 }
-// Their voices, synthesized once at load (cpxZSndBake: OfflineAudioContext): a young woman's terrified scream with a
-// starved, raw edge (period doubling, a growl under it, breath through the teeth), shrieks for attacks, hungry
-// groans, wet hisses, death gurgles; played at their real pitch. Footsteps: a bare-foot slap and drag on concrete, a
-// heavier slam running, a knee-and-hand thud crawling.
-const ZSND = { b: {}, rec: {}, last: {}, br: null, brs: null, yelled: new WeakSet() };
-function zsSrc(sr, P) {
-  const n = Math.floor(sr * P.dur), out = new Float32Array(n);
-  let ph = 0, ph2 = 0, ph3 = 0, jit = 0, jv = 0, am = 0;
-  for (let i = 0; i < n; i++) {
-    const t = i / sr, u = t / P.dur;
-    let f = u < P.at ? P.f[0] + (P.f[1] - P.f[0]) * Math.pow(u / P.at, 0.55) : u < P.hold ? P.f[1] * (1 + P.rise * (u - P.at)) : P.f[1] * (1 + P.rise * (P.hold - P.at)) + (P.f[2] - P.f[1] * (1 + P.rise * (P.hold - P.at))) * Math.pow((u - P.hold) / (1 - P.hold), 1.4);
-    jv += (Math.random() * 2 - 1) * 0.004; jv *= 0.995; jit += jv; jit *= 0.999;
-    f *= 1 + P.vib * Math.sin(2 * Math.PI * 6.3 * t) + jit * P.jit;
-    ph = (ph + f / sr) % 1; ph2 = (ph2 + f / 2 / sr) % 1;
-    const saw = 2 * ph - 1, puls = ph < 0.45 ? Math.sin(Math.PI * ph / 0.45) : -0.15;
-    const rough = P.rough * (0.4 + 0.6 * Math.sin(Math.PI * Math.min(1, u * 1.2)));
-    const sub = Math.sin(2 * Math.PI * ph2) * rough;
-    const gf = P.gf * (1 + 0.15 * Math.sin(2 * Math.PI * 3.1 * t)); ph3 = (ph3 + gf / sr) % 1;
-    am += ((Math.random() < 0.5 ? 0 : 1) - am) * 0.05;               // gurgle flutter
-    const growl = (2 * ph3 - 1) * (0.55 + 0.45 * am) * P.growl * Math.sin(Math.PI * Math.min(1, u * 1.1));
-    const nz = (Math.random() * 2 - 1) * P.noise;
-    let env = Math.min(1, t / P.att) * Math.min(1, (P.dur - t) / P.rel);
-    if (P.breaks && Math.random() < 0.00012) am = 0.8;                // voice breaks
-    out[i] = (saw * 0.45 + puls * 0.35 + sub + growl + nz) * env;
-  }
-  return out;
-}
-async function zsBake(P) {
-  const sr = 44100, n = Math.floor(sr * P.dur), oc = new OfflineAudioContext(1, n, sr);
-  const buf = oc.createBuffer(1, n, sr); buf.copyToChannel(zsSrc(sr, P), 0);
-  const src = oc.createBufferSource(); src.buffer = buf;
-  const sum = oc.createGain(), sh = oc.createWaveShaper(), cv = new Float32Array(1024);
-  for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; cv[i] = Math.tanh(x * P.drive); } sh.curve = cv;
-  for (const [f, q, g] of P.F) { const bp = oc.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q; const gn = oc.createGain(); gn.gain.value = g; src.connect(bp); bp.connect(gn); gn.connect(sum); }
-  const lp = oc.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = P.lp || 7000;
-  sum.connect(sh); sh.connect(lp); lp.connect(oc.destination); src.start();
-  const r = await oc.startRendering(), d = r.getChannelData(0); let m = 0; for (let i = 0; i < d.length; i++) m = Math.max(m, Math.abs(d[i]));
-  if (m > 0) for (let i = 0; i < d.length; i++) d[i] *= 0.9 / m;
-  return r;
-}
-const ZS_AH = [[880, 5, 1], [1400, 6, 0.7], [2900, 7, 0.45], [3800, 8, 0.25]], ZS_UH = [[560, 4, 1], [980, 5, 0.6], [2500, 6, 0.25]], ZS_EE = [[480, 5, 0.8], [2300, 7, 0.9], [3200, 8, 0.4]];
-async function cpxZRec() {                                           // recorded screams (the user's freesound 333832 + CC0 matches) + panting for the chase
-  const get = (n) => sndFetch('./sounds/' + n + '.mp3').then((r) => r.ok ? r.arrayBuffer() : null).then((b) => b && audio.ctx.decodeAudioData(b)).catch(() => null);
-  const N = (p, n) => Array.from({ length: n }, (_, i) => p + (i + 1));
-  const ld = (l) => Promise.all(l.map(get)).then((b) => b.filter(Boolean));
-  const [sc, sh, br, up] = await Promise.all([ld(N('zscream', 7)), ld(N('zshriek', 5)), ld(['zbreath1', 'zbreath3', 'zbreath4']), ld(['zbreath2', 'breaths'])]);   // up: male takes, pitched up
-  ZSND.brUp = up.length; br.push(...up);
-  const [ex, pant, room] = await Promise.all([ld(['zexhale1', 'zexhale2']), ld(['zbreath5']), ld(['ambRoom'])]);
-  if (ex.length) ZSND.rec.breath = ex;
-  if (pant.length) ZSND.pant = pant[0];
-  if (room.length) CXA.buf = room[0];
-  if (sc.length) ZSND.rec.scream = sc;
-  if (sh.length) ZSND.rec.attack = sh;
-  if (br.length) { ZSND.brs = br; ZSND.br = br[0]; }
-}
-async function cpxZSndBake() {
-  if (audio.ctx && !/[?&]zrec=off\b/.test(QS)) cpxZRec();
-  const add = async (k, P) => { (ZSND.b[k] || (ZSND.b[k] = [])).push(await zsBake(P)); };
-  for (let v = 0; v < 3; v++) {
-    const w = v * 0.5;
-    await add('scream', { dur: 1.55 + v * 0.2, f: [560 + w * 80, 1050 + w * 140, 640], at: 0.08, hold: 0.62, rise: 0.12, vib: 0.03, jit: 0.9, rough: 0.32 + v * 0.06, gf: 105 + v * 12, growl: 0.32, noise: 0.24, att: 0.03, rel: 0.28, drive: 2.6, F: v === 1 ? ZS_EE : ZS_AH, breaks: true });
-    await add('attack', { dur: 0.42 + v * 0.06, f: [800, 1250 + w * 120, 900], at: 0.15, hold: 0.55, rise: 0.05, vib: 0.02, jit: 1.2, rough: 0.45, gf: 120, growl: 0.4, noise: 0.3, att: 0.012, rel: 0.12, drive: 3.2, F: ZS_AH });
-    await add('groan', { dur: 1.1 + v * 0.3, f: [150 + w * 30, 190 + w * 40, 120], at: 0.25, hold: 0.7, rise: 0.05, vib: 0.04, jit: 1.5, rough: 0.5, gf: 70, growl: 0.55, noise: 0.18, att: 0.12, rel: 0.4, drive: 2, F: ZS_UH, lp: 3200 });
-    await add('breath', { dur: 0.65 + v * 0.15, f: [300, 340, 260], at: 0.3, hold: 0.7, rise: 0, vib: 0.02, jit: 1, rough: 0.2, gf: 85, growl: 0.25, noise: 0.85, att: 0.05, rel: 0.25, drive: 1.6, F: ZS_EE, lp: 5200 });
-    await add('hit', { dur: 0.32 + v * 0.05, f: [900, 760, 520], at: 0.1, hold: 0.4, rise: 0, vib: 0.02, jit: 1.4, rough: 0.5, gf: 110, growl: 0.35, noise: 0.3, att: 0.008, rel: 0.12, drive: 3, F: ZS_AH });
-    await add('die', { dur: 1.3 + v * 0.2, f: [820, 900, 180], at: 0.1, hold: 0.35, rise: 0, vib: 0.05, jit: 2, rough: 0.6, gf: 80, growl: 0.6, noise: 0.35, att: 0.02, rel: 0.5, drive: 2.4, F: ZS_AH, lp: 4200 });
-  }
-}
-function cpxZSound(kind, pos, sp) {
-  if (!audio.ctx) return;
-  if (kind === 'step') return cpxZStep(pos, sp);
-  const rec = ZSND.rec[kind], list = rec || ZSND.b[kind]; if (!list || !list.length) return;
-  let i = (Math.random() * list.length) | 0; if (list.length > 1 && i === ZSND.last[kind]) i = (i + 1) % list.length; ZSND.last[kind] = i;
-  const first = kind === 'scream' && !ZSND.yelled.has(pos); if (first) ZSND.yelled.add(pos);   // only a zombie's first scream is loud (later ones: x0.3)
-  const buf = list[i], gain = (kind === 'scream' && !first ? 0.3 : 1) * (rec ? (kind === 'scream' ? 3.4 : kind === 'breath' ? 1.2 : kind === 'attack' ? 2.2 : 1.15) : { groan: 0.55, die: 1.1, scream: 3.4, attack: 2.2, hit: 0.85, breath: 0.6 }[kind] || 1);
-  const rate = rec ? (kind === 'scream' ? 0.9 + Math.random() * 0.2 : kind === 'breath' ? 0.9 + Math.random() * 0.2 : 1.02 + Math.random() * 0.2) : 0.95 + Math.random() * 0.1;   // the one recorded scream: every zombie a little different
-  soundAt(CPX.zq.copy(pos).setY(pos.y + 1.55), () => {
-    const c = audio.ctx, src = c.createBufferSource(), g = c.createGain();
-    src.buffer = buf; src.playbackRate.value = rate; g.gain.value = gain;
-    src.connect(g); g.connect(audio.dest || audio.out);
-    const vs = c.createGain(); vs.gain.value = 0.35; g.connect(vs); vs.connect(audio.verbDest || audio.verb);
-    src.start(c.currentTime + (audio.delay || 0));
-  });
-}
-// Zombies not hunting you exhale now and then (the uploaded monster exhale, freesound 369505) when you are within 14 m.
-function cpxZIdleBreath(dt) {
-  if (!CPX.inside || !CPX.Z || !ZSND.rec.breath) return;
-  for (const z of CPX.Z.list) {
-    if (z.removed || z.st === 'dead' || z.st === 'chase' || z.st === 'attack') continue;
-    if ((z.exT = (z.exT == null ? 2 + Math.random() * 8 : z.exT) - dt) > 0) continue;
-    z.exT = 6 + Math.random() * 9;
-    if (z.root.position.distanceTo(CPX.zh) < 14) cpxZSound('breath', z.root.position);
-  }
-}
-// Loud ragged panting from every chasing zombie (ZBR, ?zbreath=off): the recorded heavy breaths looped and pitched up per
-// zombie (faster when running), on its own HRTF panner at its head, muffled behind walls; the 3 nearest within 22 m.
-const ZBR = { v: [], max: 3, on: !/[?&]zbreath=off\b/.test(QS) };
-function cpxZBreathTick(dt) {
-  const c = audio.ctx; if (!ZBR.on || !c || c.state !== 'running' || !ZSND.br) return;
-  const cand = [];
-  if (CPX.inside && CPX.Z) for (const z of CPX.Z.list) {
-    if (z.removed || z.st === 'dead') continue;
-    const hunt = z.st === 'chase' || z.st === 'attack';
-    if (!hunt) continue;
-    const d = z.root.position.distanceTo(CPX.zh); if (d < 22) cand.push([d, z]);
-  }
-  cand.sort((a, b) => a[0] - b[0]); if (cand.length > ZBR.max) cand.length = ZBR.max;
-  const t = c.currentTime;
-  for (const v of ZBR.v) v.keep = false;
-  for (const [, z] of cand) {
-    let v = ZBR.v.find((q) => q.z === z && !q.end);
-    if (!v) {
-      const src = c.createBufferSource(), lp = c.createBiquadFilter(), g = c.createGain(), pan = c.createPanner(), vs = c.createGain();
-      pan.panningModel = SPAT.ok ? 'HRTF' : 'equalpower'; pan.distanceModel = 'inverse'; pan.refDistance = 1.4; pan.rolloffFactor = 1.05;
-      if (z.brP == null) z.brP = !!ZSND.pant && Math.random() < 0.55;          // the uploaded creature pant (freesound 379503) for half of them
-      const brs = z.brP ? [ZSND.pant] : ZSND.brs || [ZSND.br]; if (z.brI == null) { z.brI = (Math.random() * brs.length) | 0; z.brR = z.brP ? 0.92 + Math.random() * 0.18 : z.brI >= brs.length - (ZSND.brUp || 0) ? 1.12 + Math.random() * 0.2 : 0.94 + Math.random() * 0.16; }
-      const bb = brs[z.brI % brs.length]; src.buffer = bb; src.loop = true;
-      lp.type = 'lowpass'; lp.frequency.value = 16000; g.gain.value = 0; vs.gain.value = 0.25;
-      src.connect(lp); lp.connect(g); g.connect(pan); pan.connect(audio.out); g.connect(vs); vs.connect(audio.verb);
-      src.start(t, Math.random() * Math.max(0, bb.duration - 1));
-      v = { z, src, lp, g, pan }; ZBR.v.push(v);
-    }
-    v.keep = true;
-    const p = z.root.position, hy = p.y + 1.5, sp = Math.min(1, (z.speed || 0) / 2.4);
-    setPannerPos(v.pan, p.x, hy, p.z);
-    v.src.playbackRate.setTargetAtTime(z.brR * (1 + 0.16 * sp), t, 0.4);
-    CPX.zq.set(p.x, hy, p.z); const occ = occluded(CPX.zh, CPX.zq);
-    v.lp.frequency.setTargetAtTime(occ ? 900 : 16000, t, 0.12);
-    v.g.gain.setTargetAtTime((occ ? 1.1 : 1.6) * (0.75 + 0.45 * sp), t, 0.25);
-  }
-  for (let i = ZBR.v.length - 1; i >= 0; i--) {
-    const v = ZBR.v[i]; if (v.keep) continue;
-    if (!v.end) { v.end = t + 0.9; v.g.gain.setTargetAtTime(0, t, 0.2); }
-    else if (t > v.end) { try { v.src.stop(); } catch (e) { /* stopped */ } v.pan.disconnect(); ZBR.v.splice(i, 1); }
-  }
-}
 // COMPLEX AMBIENCE (CXA, ?cxamb=off): the uploaded room noise (freesound 457436) as a bed shaped by the room you are in
 // (small rooms darker, corridors airier, the plant rooms' machinery rumble, quieter in a blackout), two directional
 // loops placed in the room (an air vent hiss at a ceiling corner, a low hum on the far wall: HRTF panners, so you can
 // tell where they are) crossfaded when you change room, and now and then a sound somewhere out in the complex 10-28 m
-// away in a random direction (a zombie's exhale, a far scream, a pipe knock, metal settling, a drip), muffled through walls.
+// away in a random direction (a pipe knock, metal settling, a drip), muffled through walls.
 const CXA = { on: !/[?&]cxamb=off\b/.test(QS), buf: null, bed: null, em: [], cell: -1, nextT: 6 };
 function cxaLoop(c, rate, off) { const s = c.createBufferSource(); s.buffer = CXA.buf; s.loop = true; s.playbackRate.value = rate; s.start(c.currentTime, off % CXA.buf.duration); return s; }
 function cxaEmitter(c, kind, x, y, z) {
@@ -9619,35 +9419,11 @@ function cxaTick(dt) {
   const a = Math.random() * Math.PI * 2, dist = 10 + Math.random() * 18, h = CPX.h;
   CPX.zq.set(h.x + Math.cos(a) * dist, level.floor + 0.5 + Math.random() * 1.8, h.z + Math.sin(a) * dist);
   const roll = Math.random();
-  if (roll < 0.3 && ZSND.rec.breath) return cxaOne(ZSND.rec.breath, 0.55, 0.8 + Math.random() * 0.25, 1400);
-  if (roll < 0.42 && ZSND.rec.scream) return cxaOne(ZSND.rec.scream, 0.3, 0.85 + Math.random() * 0.2, 900);
-  if (roll < 0.55 && ZSND.pant) return cxaOne([ZSND.pant], 0.5, 0.9, 1500, 2.5 + Math.random() * 2);
   soundAt(CPX.zq, () => {
     const tt = audio.ctx.currentTime, j = 0.8 + Math.random() * 0.4;
     if (roll < 0.72) { for (let k = 0, n = 2 + (Math.random() * 3 | 0); k < n; k++) nBurst(tt + k * (0.14 + Math.random() * 0.1), 0.18, 'bandpass', 180 * j, 3, 0.5, 0.15, 0.6); }   // a pipe knocking
     else if (roll < 0.88) { nBurst(tt, 0.9, 'bandpass', 900 * j, 6, 0.22, 0.8, 0.5); nBurst(tt + 0.05, 0.4, 'lowpass', 260 * j, 1, 0.3, 0.3, 0.5); }   // metal settling, a long creak
     else { for (let k = 0; k < 3; k++) nBurst(tt + k * (0.7 + Math.random() * 0.6), 0.05, 'bandpass', 2400 * j, 4, 0.25, 0.04, 0.4); }                   // drips
-  });
-}
-function cxaOne(list, gain, rate, lpf, dur) {
-  const buf = list[(Math.random() * list.length) | 0];
-  soundAt(CPX.zq, () => {
-    const c = audio.ctx, src = c.createBufferSource(), lp = c.createBiquadFilter(), g = c.createGain(), vs = c.createGain();
-    src.buffer = buf; src.playbackRate.value = rate; lp.type = 'lowpass'; lp.frequency.value = lpf; g.gain.value = gain; vs.gain.value = 0.6;
-    src.connect(lp); lp.connect(g); g.connect(audio.dest || audio.out); g.connect(vs); vs.connect(audio.verbDest || audio.verb);
-    const t0 = c.currentTime + (audio.delay || 0);
-    if (dur) { const off = Math.random() * Math.max(0, buf.duration - dur); src.start(t0, off, dur); g.gain.setValueAtTime(gain, t0 + dur - 0.4); g.gain.linearRampToValueAtTime(0, t0 + dur); }
-    else src.start(t0);
-  });
-}
-function cpxZStep(pos, sp) {
-  const run = sp > 1.6, crawl = sp < 0, k = crawl ? 0.5 : clamp(0.35 + sp * 0.3, 0.35, 1.1);
-  soundAt(CPX.zq.copy(pos).setY(pos.y + 0.05), () => {
-    const t = audio.ctx.currentTime + 0.003, j = 0.85 + Math.random() * 0.3;
-    if (crawl) { nBurst(t, 0.12, 'lowpass', 300 * j, 0.8, 0.5 * k, 0.1, 0.3); nBurst(t + 0.05, 0.25, 'bandpass', 1300 * j, 0.8, 0.12, 0.2, 0.2); return; }
-    nBurst(t, 0.07, 'lowpass', (run ? 380 : 520) * j, 0.9, 0.55 * k, run ? 0.08 : 0.05, 0.3);   // heel / bare foot slap
-    nBurst(t + 0.008, 0.05, 'bandpass', 2600 * j, 1.2, 0.16 * k, 0.035, 0.2);                   // skin on grit
-    if (!run && Math.random() < 0.55) nBurst(t + 0.09, 0.28, 'bandpass', 1500 * j, 0.7, 0.06, 0.22, 0.15);   // a dragging foot
   });
 }
 // Headset: a door or prop within reach of an empty hand that grips (the hand's pointing direction).
@@ -17150,7 +16926,7 @@ const NET_WHY = {
 // C3a VERSION: both sides must run the same protocol (bump NET_PROTO on any change to the messages or the room generator).
 // The joiner sends it in its connection metadata and 'hi', the host in 'hi' and the lobby's 'info'; a different or missing
 // one ends the link on both sides with this message, and that code is never dialled again (NET.verBad) on this page.
-const NET_PROTO = 21;                                               // 3.06: gun build keys are strings, the versus seed is small
+const NET_PROTO = 22;                                               // 3.06: gun build keys are strings, the versus seed is small
 const NET_BUILD = (() => { try { const m = /(\d+\.\d+)/.exec((document.getElementById('verTag') || {}).textContent || ''); return m ? m[1] : '?'; } catch (e) { return '?'; } })();
 NET_WHY.version = () => `the other player runs a different version (${NET_BUILD} vs ${NET.verOther || 'an older one'}): both reload the page`;
 NET.verBad = new Set(); NET.verOther = ''; NET.hiOk = false; NET.verSaidAt = -1e9;
@@ -18103,7 +17879,7 @@ const NG_RATE = {                                                 // [per second
   hi: [1, 4], ver: [1, 3], ru: [2, 6], hsw: [1, 3],                // C3a
   rc: [2, 6],                                                      // 3.05: room clears (C3b)
   stl: [6, 12],                                                    // 3.60: steel lane buttons
-  zs: [40, 80], zh: [80, 120], zd: [20, 40], zk: [20, 40], zhurt: [10, 20], cdr: [20, 40], zr: [240, 400],   // CPXNET
+  cdr: [20, 40],   // CPXNET
   er: [240, 400],                                                  // RAGSYNC
 };
 const NG = { b: Object.create(null), drop: Object.create(null), shots: [], deep: { lay: 1, wp: 1, wsig: 1 }, _o: null, _d: null, _h: null };
@@ -18184,7 +17960,7 @@ function netRx(m) {
   if (!m || typeof m !== 'object') return;
   if (!ngCheck(m)) return;                                        // NETGUARD
   const now = performance.now(); NET.lastRx = now;
-  if (CPXN.types[m.t]) { cpxNetRx(m); return; }                   // CPXNET: zombies and doors in the complex
+  if (CPXN.types[m.t]) { cpxNetRx(m); return; }                   // CPXNET: doors in the complex
   if (m.t === 's') {
     const o = now - m.c; NET.off = NET.off == null || o < NET.off ? o : NET.off + (o - NET.off) * 0.002;   // clock offset (low edge: the fastest packets; a slow creep follows clock drift and route changes)
     NET.jw[NET.ji] = o - NET.off; NET.ji = (NET.ji + 1) % NET.jw.length; NET.jn++;   // how late each packet is: the playback delay covers its 95th percentile
@@ -18290,7 +18066,6 @@ function netRemoteShot(m) {
       for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, rr = (def.spread || 0) * Math.sqrt(Math.random()); d2.copy(d).addScaledVector(fx, Math.cos(a) * rr).addScaledVector(fy, Math.sin(a) * rr).normalize(); traceBullet(o, d2, def, m.g, op); if (!i) netNearMiss(o, d2); } }
   } catch (e2) { /* no trace */ } finally { CPXN.rem = false; }
   if (netCoop() && NET.role === 'host') netRemoteHear(r, o);
-  if (CPX.Z && NET.role === 'host' && CPX.near) try { CPX.Z.shotAt(o, d, m.sup ? 8 : m.g === 'awp' ? 36 : def.cls === 'pistol' ? 24 : 30); } catch (e3) { /* no zombies */ }   // CPXNET: the host's zombies hear his shot too
   headWorld(NET._h);
   const snd = WEAPON_DEFS[m.g] && WEAPON_DEFS[m.g].sound && shotBufs(WEAPON_DEFS[m.g].sound) ? WEAPON_DEFS[m.g].sound : (e && e.w ? e.w.gun : 'smg');   // his own gun's report
   enemyShotSfx(o.distanceTo(NET._h), snd, o.clone(), !!m.sup);
@@ -25242,7 +25017,6 @@ function colArea(c) {
 }
 function fragBlast(P, inHand) {
   const C = CONFIG.nade, N = CONFIG.polish.nade, now = wnow();
-  cpxZombieBlast(P, 7, 260);                                         // ZOMBIE COMPLEX
   blastLight(P, [1, 0.6, 0.28], C.fragLight * N.flash.light, 0.16 * N.flash.dur, 16);   // step 115: x flash.light / dur
   fireball(P, 'fire', 1.3, 0.3);
   blastSparks(P, 46);
@@ -26156,7 +25930,6 @@ function c4ChargeMark(room, Ps, Pf, N) {
   addBloodDecal(room, 'scorch', wp, wn.clone(), Math.random() * Math.PI * 2, s);
 }
 function c4Blast(P, N, door, room) {
-  cpxZombieBlast(P, 9, 400);                                         // ZOMBIE COMPLEX
   const now = wnow(), Pf = P.clone().addScaledVector(N, 0.09), Pb = P.clone().addScaledVector(N, door ? -0.13 : -0.3), NN = CONFIG.polish.nade;
   dynresHint(60); bodyCamFxBlast(P);
   blastLight(Pf, [1, 0.7, 0.4], CONFIG.nade.fragLight * NN.flash.light * 2.4, 0.2 * NN.flash.dur, 24);
@@ -28613,7 +28386,6 @@ function muzzleBlast(o, fd, fx, g, now) {
 }
 const RECOIL_BACK = 1.15;   // 2.00: player guns kick back 15 % harder (climb unchanged)
 function fireGun(g, now) {
-  if (CPX.Z && CPX.near) cpxZShot(g);                         // ZOMBIE COMPLEX: they hear the shot (along the corridors) and know when it was at them
   emo3Shot();                                                     // EMOTES 3p: a shot ends the emote, first person at once
   sbS().myGt = g.type;                                            // SCOREBOARD: the gun of your last shot
   const d = g.def, root = g.prop.root;
@@ -28808,8 +28580,7 @@ function bulletHit(hit, dir, d, k = 1) {      // k: energy left after soft cover
     return;
   }
   const info = colliderInfo.get(h);
-  if (info && info.zomb) { cpxZombieShot(info, _fp, dir, d, k); return; }
-  if (info && info.zrag) { info.body.applyImpulseAtPoint({ x: dir.x * 1.2 * bulletP(d, k), y: dir.y * 1.2 * bulletP(d, k), z: dir.z * 1.2 * bulletP(d, k) }, { x: _fp.x, y: _fp.y, z: _fp.z }, true); bloodFx(_fp, dir, 'body', 0.7); return; }   // a body on the floor takes the round   // ZOMBIE COMPLEX: a zombie
+
   if (info && info.cpx) { if (info.arch) addRoomHole(CPX.room, info.kind, _fp, _hn, true, undefined, PEN.live ? PEN.holeS : 1, true); impactFx(info.kind, _fp, _hn); return; }   // ZOMBIE COMPLEX: holes in walls, floors, ceilings (its furniture colliders are loose boxes: sparks / splinters only)
   if (info && info.bay) { bayHit(info, _fp, _hn, dir); return; }   // 3.06 MAPS: a range target (paper takes the hole on its own sheet, steel rings)
   if (info && info.sbox) {                                        // SHELF: a box on a shelf becomes a real one, takes the round
@@ -40466,6 +40237,7 @@ function deskShove(fromButton = false) {
  * ------------------------------------------------------------------------- */
 const ESTK_ON = !/[?&]estk=off\b/.test(QS);                          // ESTK (declared early: coverPoints can run while the module is still loading)
 function coverPoints(room) {
+  if (room && room.cpxCover) return room.cpxCover;                 // COMPLEX ASSAULT: a floor of the complex
   const out = [];
   if (!room || !room.cover) return out;
   const gap = 0.42;
@@ -42864,7 +42636,7 @@ function roomCanSense(room) {
 function enemiesHear(worldPos) {
   const cur = stream.current;
   for (const e of ENEMY.list) {
-    if (e.dead || (!cur || Math.abs(e.room.slot - cur.slot) > 1)) continue;
+    if (e.dead || ((!cur || Math.abs(e.room.slot - cur.slot) > 1) && !(e.room.cpxf && CPX.inside))) continue;   // COMPLEX ASSAULT: the floors of the complex
     if (Math.hypot(rLX(e.room, worldPos.x) - e.pos.x, rLZ(e.room, worldPos.z) - e.pos.y) > CONFIG.enemy.hear) continue;
     if (!roomCanSense(e.room)) continue;                         // step 22.3: a shut door keeps it in
     e.lastKnown.set(rLX(e.room, worldPos.x), enemyBaseY(e) + 1.3, rLZ(e.room, worldPos.z)); e.hasKnown = true;
@@ -44958,6 +44730,7 @@ function coopCatchUpDone(safe) {
   netSay('Back in the safe room behind the other player', 3);
 }
 function respawnPlayer() {
+  try { if (CPXW.rooms.length) cpxwReset(); } catch (e) { console.warn('complex reset', e); }   // COMPLEX ASSAULT: back to the vault, the squads go
   if (VS.on && netVsRespawn()) return;                          // multiplayer versus: back in your own safe room
   // Step 54.1: the plan's safe room (frontier - safeBehind) when it is live, else the newest live one; the plan is
   // pulled back to it so it stays the safe room.
@@ -51569,7 +51342,7 @@ function mwBuild(grid) {
   mwButton('game', null, 'Choose class / loadout', 'Preset builds for your guns: free, real parts (also on the terminal, GEAR)', () => clOpen());   // classes
   const rb = mwButton('game', 'mwRestart', 'Restart in safe room', 'Two presses within 3 s. The run ends: banked points stay, at-risk points are lost', () => restartTap());
   rb.classList.add('mw-restart');
-  mwButton('game', 'mwCpxBack', 'Back to the safe room', 'Zombie Complex: walk out to the safe room (your gear, the run and your points stay)', () => { if (CPX.inside) { respawnPlayer(); modPanelToggle(false); } });   // ZOMBIE COMPLEX
+  mwButton('game', 'mwCpxBack', 'Back to the safe room', 'The Complex: walk out to the safe room (your gear, the run and your points stay)', () => { if (CPX.inside) { respawnPlayer(); modPanelToggle(false); } });   // ZOMBIE COMPLEX
   const eb = mwButton('game', 'mwExit', 'Exit to main menu', 'Two presses within 3 s. Leaves the run (and multiplayer) and goes back to the title screen', () => exitTap());   // 2.78
   eb.classList.add('mw-restart');
   mwButton('game', null, 'Controls panel', 'Every key and button (H)', () => { ui.hud.classList.toggle('hidden'); });
