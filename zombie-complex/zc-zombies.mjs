@@ -59,7 +59,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
   let pSafe = false;
   const flow = new Float32Array(NC).fill(1e9), noise = new Float32Array(NC).fill(1e9);
   const heap = new Int32Array(NC * 8), hkey = new Float32Array(NC * 8);
-  const list = [];
+  const list = [], byNid = new Map(); let nidSeq = 0;
   const reach = new Uint8Array(NC);
   const cellOf = (x, z) => { const i = Math.floor((x - G.x0) / G.cs), k = Math.floor((z - G.z0) / G.cs); return i < 0 || k < 0 || i >= NX || k >= NZ ? -1 : k * NX + i; };
   const freeAt = (x, z) => { const c = cellOf(x, z); return c >= 0 && FREE[c] === 1; };
@@ -126,6 +126,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
       turnBase: 0, turnOff: 0, turnRate: 0, stareT: 0, downT: 0, stagT: 0, getup: '' };
     z0.idleT = 9 + Math.random() * 12; z0.idleClip = pickW(IDLES, IDLE_W); play(z0, z0.idleClip, true, 0);
     z0.act.time = Math.random() * z0.act.getClip().duration;
+    z0.nid = ++nidSeq; byNid.set(z0.nid, z0);
     list.push(z0);
     return z0;
   }
@@ -146,6 +147,10 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
   const pick = a => a[Math.floor(Math.random() * a.length)];
   function pickW(a, w) { let s = 0; for (const x of w) s += x; let r = Math.random() * s; for (let i = 0; i < a.length; i++) { r -= w[i]; if (r <= 0) return a[i]; } return a[0]; }
   const P = { vx: 0, vz: 0, sprint: 2.6, speed: 0 };
+  // Targets (co-op: the host's zombies hunt both players): [0] the player on this machine, [1] the other player. Each
+  // has its own flow field; a zombie goes for the nearer one along the corridors, or the one he sees.
+  const mkT = (F, PP) => ({ F, at: -1, t: 0, p: null, e: null, P: PP, safe: false, dead: false });
+  const T2 = [mkT(flow, P), mkT(new Float32Array(NC).fill(1e9), { vx: 0, vz: 0, sprint: 2.6, speed: 0 })];
   const sprintV = () => ZCFG.sprintK * P.sprint;
 
   // ---- state changes ----
@@ -190,7 +195,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
     host.sound('die', z.root.position);
     const dead = list.filter(q => q.st === 'dead'); if (dead.length > ZCFG.corpseMax) remove(dead[0]);
   }
-  function remove(z) { const i = list.indexOf(z); if (i >= 0) list.splice(i, 1); scene.remove(z.root); z.mixer.stopAllAction(); z.removed = true; if (z.rag && host.unrag) host.unrag(z); }
+  function remove(z) { byNid.delete(z.nid); const i = list.indexOf(z); if (i >= 0) list.splice(i, 1); scene.remove(z.root); z.mixer.stopAllAction(); z.removed = true; if (z.rag && host.unrag) host.unrag(z); }
 
   // ---- what they hear: a noise at pos heard r metres along the corridors ----
   let noiseT = 0, noiseQ = null; const noiseP = new THREE.Vector3();
@@ -202,7 +207,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
     if (!noiseQ) return; const { pos, r } = noiseQ; noiseQ = null; noiseT = ZCFG.noiseDt;
     dijkstra(noise, nearFree(pos.x, pos.z, 6), r + 2);
     for (const z of list) {
-      if (z.st === 'dead' || z.st === 'chase' || z.st === 'attack' || z.st === 'down' || z.st === 'notice' || z.st === 'stagger') continue;
+      if (z.pup || z.st === 'dead' || z.st === 'chase' || z.st === 'attack' || z.st === 'down' || z.st === 'notice' || z.st === 'stagger') continue;
       const pd = fieldAt(noise, z.root.position.x, z.root.position.z); if (pd > r) continue;
       // toward the sound, not to it: the farther away he heard it, the vaguer his idea of where
       const err = 1.2 + pd * 0.14, a = Math.random() * 6.28, e = err * Math.sqrt(Math.random());
@@ -216,7 +221,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
   const _o = new THREE.Vector3(), _w = new THREE.Vector3();
   function shotAt(origin, dir, r = 30) {
     for (const z of list) {
-      if (z.st === 'dead') continue;
+      if (z.st === 'dead' || z.pup) continue;
       _w.set(z.root.position.x, G.y + 1.2, z.root.position.z).sub(origin); const along = _w.dot(dir); if (along < 0 || along > 40) continue;
       const off = Math.sqrt(Math.max(0, _w.lengthSq() - along * along)); if (off > 0.9 + along * 0.05) continue;
       _o.set(z.root.position.x, G.y + 1.5, z.root.position.z); if (!host.los(_o, origin)) continue;
@@ -262,21 +267,37 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
   const _v = new THREE.Vector3(), _h = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _ax = new THREE.Vector3();
   let clock = 0;
   // player = feet (world), eye = head (world), info = { vx, vz (his velocity, m/s), sprint (his sprint speed, m/s) }
-  function update(dt, player, eye, info) {
+  // other: the second player { p: feet, e: eye, vx, vz, sprint, dead } or null (one player)
+  function update(dt, player0, eye0, info, other = null) {
     clock += dt;
     if (info) { P.vx = info.vx || 0; P.vz = info.vz || 0; if (info.sprint) P.sprint = info.sprint; }
     P.speed = Math.hypot(P.vx, P.vz);
+    const NT = other && other.p ? 2 : 1;
+    T2[0].p = player0; T2[0].e = eye0; T2[0].dead = !!(info && info.dead);
+    if (NT > 1) { const B = T2[1]; B.p = other.p; B.e = other.e; B.dead = !!other.dead; B.P.vx = other.vx || 0; B.P.vz = other.vz || 0; B.P.sprint = other.sprint || P.sprint; B.P.speed = Math.hypot(B.P.vx, B.P.vz); }
     if ((noiseT -= dt) <= 0 && noiseQ) flushNoise();
     roamTick();
     for (const z of list) if (z.st === 'chase' || z.st === 'attack') { lastFight = clock; break; }
-    pSafe = inSafe(player.x, player.z, -0.05);
-    if (pSafe) { if (flowAt !== -2) { flow.fill(1e9); flowAt = -2; } flowT = 0; }
-    else if ((flowT -= dt) <= 0) { flowT = ZCFG.flowDt; const pc = nearFree(player.x, player.z, 5); if (pc >= 0) { dijkstra(flow, pc, ZCFG.flowMax * G.cs); flowAt = pc; } }
+    let ai = false; for (const z of list) if (!z.pup) { ai = true; break; }
+    for (let ti = 0; ti < NT && ai; ti++) {                          // each target's flow field (none while he is safe or dead)
+      const t = T2[ti]; t.safe = t.dead || inSafe(t.p.x, t.p.z, -0.05);
+      if (t.safe) { if (t.at !== -2) { t.F.fill(1e9); t.at = -2; } t.t = 0; }
+      else if ((t.t -= dt) <= 0) { t.t = ZCFG.flowDt * (ti ? 1.1 : 1); const pc = nearFree(t.p.x, t.p.z, 5); if (pc >= 0) { dijkstra(t.F, pc, ZCFG.flowMax * G.cs); t.at = pc; } }
+    }
+    pSafe = T2[0].safe; flowAt = T2[0].at;
     for (const z of list) {
+      if (z.pup) { pupTick(z, dt, player0); continue; }
       z.stT += dt; z.clipT += dt;
-      const p = z.root.position, dx = player.x - p.x, dz = player.z - p.z, dist = Math.hypot(dx, dz), sameFloor = Math.abs(player.y - G.y) < 1.2;
-      const toYaw = Math.atan2(dx, dz), angTo = wrap(toYaw - z.yaw);
-      z.drawn = drawnAt(p.x, p.z) || dist < 6;
+      const p = z.root.position;
+      if (NT < 2 || z.st === 'dead') z.ti = 0;
+      else if ((z.tiT = (z.tiT || 0) - dt) <= 0) {                   // which player: the nearer along the corridors (a 2 m margin to switch)
+        z.tiT = 0.5; const cur = z.ti || 0, cost = t => (t.safe ? 1e9 : Math.min(1e8, fieldAt(t.F, p.x, p.z)));
+        const c0 = cost(T2[cur]) - (z.sees ? 3 : 0), c1 = cost(T2[1 - cur]); if (c1 < c0 - 2) { z.ti = 1 - cur; z.sees = false; z.losT = 0; }
+      }
+      let TG = T2[z.ti || 0], player = TG.p, eye = TG.e, pSafe = TG.safe, flow = TG.F;
+      let dx = player.x - p.x, dz = player.z - p.z, dist = Math.hypot(dx, dz), sameFloor = Math.abs(player.y - G.y) < 1.2;
+      let toYaw = Math.atan2(dx, dz), angTo = wrap(toYaw - z.yaw);
+      z.drawn = drawnAt(p.x, p.z) || Math.hypot(player0.x - p.x, player0.z - p.z) < 6;
       if (z.st === 'dead') { z.deadT += dt; if (z.deadT > ZCFG.corpseT) { remove(z); continue; } if (z.drawn && z.deadT < 6 && !z.rag) z.mixer.update(dt); z.root.visible = z.drawn; continue; }
       if (z.enrageT > 0) z.enrageT -= dt;
       if (z.alertT > 0) z.alertT -= dt;
@@ -288,6 +309,13 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
         let can = z.st !== 'down' && sameFloor && dist < rng && (dist < ZCFG.near || Math.abs(angTo) < fov || z.st === 'chase');
         if (can && pSafe) can = false;
         if (can) { _h.set(p.x, G.y + z.t.H * 0.9, p.z); can = host.los(_h, eye); }
+        if (!can && NT > 1 && z.st !== 'chase' && z.st !== 'attack') {   // the other player in view: he is the one
+          const o = T2[1 - (z.ti || 0)], ox = o.p.x - p.x, oz = o.p.z - p.z, od = Math.hypot(ox, oz), oa = wrap(Math.atan2(ox, oz) - z.yaw);
+          if (!o.safe && Math.abs(o.p.y - G.y) < 1.2 && z.st !== 'down' && od < rng && (od < ZCFG.near || Math.abs(oa) < fov)) {
+            _h.set(p.x, G.y + z.t.H * 0.9, p.z);
+            if (host.los(_h, o.e)) { can = true; z.ti = 1 - (z.ti || 0); TG = o; player = o.p; eye = o.e; pSafe = o.safe; flow = o.F; dx = ox; dz = oz; dist = od; sameFloor = true; toYaw = Math.atan2(dx, dz); angTo = oa; z.tiT = 2; }
+          }
+        }
         z.sees = can; if (can) { z.seenAt = clock; z.lastSeen.set(player.x, G.y, player.z); notice(z, dist); }
       }
       if ((z.groanT -= dt) <= 0) { z.groanT = (z.st === 'idle' ? 7 : 3) + Math.random() * 6; if (dist < 25 && z.st !== 'notice') host.sound('groan', p); }
@@ -371,7 +399,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
         }
         case 'attack': {
           const A = z.atk, ts = 1.35;
-          if (!z.atkHit && z.stT > A[1] / ts) { z.atkHit = true; if (!pSafe && dist < ZCFG.reach + 0.4 && sameFloor && Math.abs(angTo) < 1.2) host.hurt((ZCFG.dmg[0] + Math.random() * (ZCFG.dmg[1] - ZCFG.dmg[0])) * A[3], p); }
+          if (!z.atkHit && z.stT > A[1] / ts) { z.atkHit = true; if (!pSafe && dist < ZCFG.reach + 0.4 && sameFloor && Math.abs(angTo) < 1.2) host.hurt((ZCFG.dmg[0] + Math.random() * (ZCFG.dmg[1] - ZCFG.dmg[0])) * A[3], p, z.ti || 0); }
           if (z.stT > (A[1] + A[2]) / ts) toChase(z);
           faceTo = toYaw; z.turnRate = 2.2; look = 0.6; z.lookTarget = eye; break;
         }
@@ -381,7 +409,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
           if (z.crawl) {
             want = ZCFG.crawlV * 0.85;
             if (pSafe) want = 0;
-            else if (dist < 1.0 && sameFloor) { want = 0; if (z.stT > 1.6) { z.stT = 0; host.hurt(7 + Math.random() * 4, p); host.sound('attack', p); } }
+            else if (dist < 1.0 && sameFloor) { want = 0; if (z.stT > 1.6) { z.stT = 0; host.hurt(7 + Math.random() * 4, p, z.ti || 0); host.sound('attack', p); } }
           } else if (dist < ZCFG.reach && sameFloor) {
             z.st = 'attack'; z.stT = 0; z.atkHit = false; z.atk = pick(ATK); play(z, z.atk[0], false, 0.12, 1.35); host.sound('attack', p); break;
           } else {
@@ -391,7 +419,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
             want = (C.v0 + (C.v1 - C.v0) * k) * z.vk; if (z.chaseT > C.jogAt) want = C.jog * z.vk;
             if (dist < 6) want += C.near;
             if (z.rushT > 0) want = Math.max(want, C.rush);
-            const away = P.speed > 0.85 * P.sprint && (P.vx * dx + P.vz * dz) > 0.45 * P.speed * dist;
+            const TP = TG.P, away = TP.speed > 0.85 * TP.sprint && (TP.vx * dx + TP.vz * dz) > 0.45 * TP.speed * dist;
             if ((away && (z.sees || clock - z.seenAt < 2)) || z.enrageT > 0) z.sprintT = ZCFG.sprintHold;
             if (z.sprintT > 0) { z.sprintT -= dt; want = sprintV(); }
           }
@@ -441,6 +469,41 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
       }
     }
   }
+  // ---- co-op: the joiner's copies of the host's zombies (puppets: no AI; place, turn and clip from the host's state).
+  // Their sounds are made here from what they do (a scream or attack clip starting, steps by the distance walked, groans).
+  const STRIDE = { run: 1.5, walk: 0.62, 'walk 2': 0.5, crawl: 0.7 };
+  function puppet(nid, kind, x, z, yaw) {
+    const k = typeof kind === 'number' ? tk[kind] : kind, zz = spawn(x, z, yaw, k);
+    byNid.delete(zz.nid); zz.nid = nid; byNid.set(nid, zz); zz.pup = true; zz.tx = x; zz.tz = z; zz.tyaw = yaw; zz.pclip = zz.clip; zz.ploop = true; zz.pts = 1; zz.seen = clock;
+    return zz;
+  }
+  function pupSet(z, x, zz, yaw, clip, ts, loop, stc) { if (stc != null && z.st !== 'dead') z.st = stc === 1 ? 'chase' : 'idle'; z.tx = x; z.tz = zz; z.tyaw = yaw; if (clip) { z.pclip = clip === 'turn' ? 'idle 4' : clip; z.pts = ts; z.ploop = loop; } z.seen = clock; }
+  function pupTick(z, dt, me) {
+    z.stT += dt; const p = z.root.position;
+    if (z.st === 'dead') { z.deadT += dt; if (z.rag) return; z.drawn = drawnAt(p.x, p.z); if (z.drawn && z.deadT < 6) z.mixer.update(dt); z.root.visible = z.drawn; return; }
+    const ox = p.x, oz = p.z, ex = z.tx - p.x, ez = z.tz - p.z;
+    if (Math.hypot(ex, ez) > 3) { p.x = z.tx; p.z = z.tz; } else { const k = 1 - Math.exp(-dt * 10); p.x += ex * k; p.z += ez * k; }
+    z.yaw += wrap(z.tyaw - z.yaw) * (1 - Math.exp(-dt * 12)); p.y = G.y; z.root.rotation.y = z.yaw;
+    const moved = Math.hypot(p.x - ox, p.z - oz); if (dt > 0) z.speed += (Math.min(6, moved / dt) - z.speed) * Math.min(1, dt * 8);
+    if (z.pclip && z.pclip !== z.clip) {
+      const was = z.clip; play(z, z.pclip, z.ploop, 0.2, z.pts);
+      if (z.pclip === 'scream') host.sound('scream', p); else if (/punch|attack|headbutt|bite/.test(z.pclip)) host.sound('attack', p);
+      else if (/hit reaction/.test(z.pclip)) host.sound('hit', p); else if (z.pclip === 'transition' && was !== 'transition') host.sound('breath', p);
+    } else if (z.act) z.act.timeScale = z.pts;
+    const md = Math.hypot(me.x - p.x, me.z - p.z);
+    if (moved > 0 && md < 26) { z.stepD = (z.stepD || 0) + moved; const sl = STRIDE[z.clip] || 0.6; if (z.stepD > sl) { z.stepD -= sl; host.sound('step', p, z.clip === 'crawl' ? -1 : z.speed); } }
+    if ((z.groanT -= dt) <= 0) { z.groanT = 4 + Math.random() * 7; if (md < 25 && z.clip !== 'scream') host.sound('groan', p); }
+    z.drawn = drawnAt(p.x, p.z) || md < 6; z.root.visible = z.drawn;
+    if (z.drawn) z.mixer.update(dt);
+  }
+  function pupDie(z, part, dir) { if (z.st === 'dead') return; die(z, part, dir); }
+  // the host's zombies as plain numbers: [nid, kind, x cm, z cm, yaw mrad, clip, time scale x100, loop, state (0 calm, 1 hunting, 2 dead)]
+  function netState() {
+    const out = [];
+    for (const z of list) { if (z.pup || z.removed) continue; const p = z.root.position, a = z.act;
+      out.push([z.nid, tk.indexOf(z.k), Math.round(p.x * 100), Math.round(p.z * 100), Math.round(wrap(z.yaw) * 1000), z.clip || '', a ? Math.round(a.timeScale * 100) : 100, a && a.loop !== THREE.LoopOnce ? 1 : 0, z.st === 'dead' ? 2 : z.st === 'chase' || z.st === 'attack' || z.st === 'notice' ? 1 : 0]); }
+    return out;
+  }
   // the turn clip's own rotation taken back out of the hips (the root turns instead)
   function counterTurn(z, a) {
     _q.setFromAxisAngle(_up, a); z.hips.quaternion.premultiply(_q);
@@ -481,7 +544,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
   const dbg = () => { let free = 0, rch = 0; for (let c = 0; c < NC; c++) { if (FREE[c]) free++; if (flow[c] < 1e9) rch++; }
     return { nx: NX, nz: NZ, free, reach: rch, flowAt, zs: list.map(z => [z.st, z.ph, z.clip, +z.speed.toFixed(2)]) }; };
   const probe = i => { const z = list[i], p = z.root.position; return { st: z.st, ph: z.ph, clip: z.clip, ts: z.act && +z.act.timeScale.toFixed(2), w: z.act && +z.act.getEffectiveWeight().toFixed(2), speed: +z.speed.toFixed(2), sees: z.sees, enrage: +z.enrageT.toFixed(1), sprint: +z.sprintT.toFixed(1), chaseT: +z.chaseT.toFixed(1), p: [+p.x.toFixed(2), +p.z.toFixed(2)], inv: z.inv && [+z.inv.x.toFixed(1), +z.inv.z.toFixed(1), +z.inv.d.toFixed(1)] }; };
-  return { list, spawn, spawnFar, pressure, hit, hear, shotAt, update, spots, kinds: tk, remove, dbg, probe, ZCFG, sprintV, fieldAt: (x, z) => fieldAt(noise, x, z), alive: () => list.filter(z => z.st !== 'dead').length };
+  return { list, byNid, puppet, pupSet, pupDie, netState, isSafe: (x, z) => inSafe(x, z, -0.05), spawn, spawnFar, pressure, hit, hear, shotAt, update, spots, kinds: tk, remove, dbg, probe, ZCFG, sprintV, fieldAt: (x, z) => fieldAt(noise, x, z), alive: () => list.filter(z => z.st !== 'dead').length };
 }
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);

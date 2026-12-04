@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.83</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.84</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1862,7 +1862,7 @@
   // 3.06 MAPS: the map row (above the modes: Single player starts at once). One entry per map, its modes; the game's MAPS has the rooms.
   const MAP_CARDS = { loop: { note: 'The endless loop: clear a room, move on, bank in the safe room.', modes: ['solo', 'coop', 'vs'] },
     range: { note: 'A 56 m gun range off the safe room: paper at 10 / 25 / 40 m, steel at 15 / 30 / 45 m, a score board. No enemies.', modes: ['solo', 'coop'] },
-    complex: { note: 'The Zombie Complex: a Cold War bunker, five levels. Gear up in the safe room inside the old bank vault, then go out through the vault door. Loads only when you pick it.', modes: ['solo'] } };
+    complex: { note: 'The Zombie Complex: a Cold War bunker, five levels. Gear up in the safe room inside the old bank vault, then go out through the vault door. Co-op: the zombies hunt you both. Versus: you fight each other with the zombies on. Loads only when you pick it.', modes: ['solo', 'coop', 'vs'] } };
   const mapBtns = Array.from(step2.querySelectorAll('[data-tmap]')), mapNote = document.getElementById('mapNote');
   let map = 'loop'; try { const m = localStorage.getItem('cqc.map.v1'); if (MAP_CARDS[m]) map = m; } catch (e) { /* default */ }
   const qm = /[?&]map=(\w+)/.exec(location.search); if (qm && MAP_CARDS[qm[1]]) map = qm[1];
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.83</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.84</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8716,7 +8716,7 @@ function enemyKitNeed() {
 const MAPS = {
   loop: { id: 'loop', name: 'CQC Loop', modes: ['solo', 'coop', 'vs'] },
   range: { id: 'range', name: 'Gun range', modes: ['solo', 'coop'], type: (s) => (s === 1 ? 'bay' : null), last: 1 },
-  complex: { id: 'complex', name: 'Zombie Complex', modes: ['solo'], last: 0 }     // ZOMBIE COMPLEX: only the safe room here; the complex is zombie-complex/zc-world.mjs
+  complex: { id: 'complex', name: 'Zombie Complex', modes: ['solo', 'coop', 'vs'], last: 0 }     // ZOMBIE COMPLEX: only the safe room here; the complex is zombie-complex/zc-world.mjs
 };
 const MAP = { id: 'loop' };
 function mapDef() { return MAPS[MAP.id] || MAPS.loop; }
@@ -8787,7 +8787,7 @@ function cpxLoad() {
   })().catch((e) => { console.error('zombie complex', e); cpxProg('fail'); CPX.loading = null; CPX.on = false; toast('The Zombie Complex could not load: ' + (e && e.message || e), 5000); return null; });
   return CPX.loading;
 }
-if (/[?&]dev\b/.test(QS)) window.__cqcCpx = () => ({ CPX, CPXV, cpxInSafe, cpxEnter, cpxUse, cpxLoad, cpxDoorUse, cpxZombiesTick, cpxZDirector, cpxZRag, ZRG, ZSND, ZBR, CXA, cxaTick, cpxZBreathTick, cpxZSound, cpxLos });
+if (/[?&]dev\b/.test(QS)) window.__cqcCpx = () => ({ CPXN, cpxNetRx, cpxNetShot, cpxZombieShot, cpxVsApply, cpxVsTick, CPX, CPXV, cpxInSafe, cpxEnter, cpxUse, cpxLoad, cpxDoorUse, cpxZombiesTick, cpxZDirector, cpxZRag, ZRG, ZSND, ZBR, CXA, cxaTick, cpxZBreathTick, cpxZSound, cpxLos });
 // The loading panel: what it is doing, a clock, and the usual wait; then "ready" until you walk in. The headset gets the
 // same line as a note every few seconds. Step times go to the console (?dev) to see where the minute goes.
 const CPXL = { el: null, t0: 0, step: '', stepT: 0, iv: 0, noteT: 0, log: [] };
@@ -9053,12 +9053,12 @@ const CPXH = [];
 function cpxSafeHide(W) {
   const r = CPXV.room; if (!CPX.vault || !CPX.inside || !r || !r.active || W.seen(CPXV.cell)) return;
   if (r.hasLight === undefined) { r.hasLight = false; for (const g of [r.group, r.doorGroup]) g.traverse((o) => { if (o.isLight) r.hasLight = true; }); }
-  if (!r.hasLight) for (const g of [r.group, r.doorGroup]) if (g.visible) { g.visible = false; CPXH.push(g); }
+  if (!r.hasLight) { cpxNetAvOut(r); for (const g of [r.group, r.doorGroup]) if (g.visible) { g.visible = false; CPXH.push(g); } }
   const x0 = r.origin.x - r.w / 2 - 0.3, x1 = r.origin.x + r.w / 2 + 0.3, z0 = r.origin.z - r.d / 2 - 0.3, z1 = r.origin.z + r.d / 2 + 0.3;
   for (const p of props) { const o = p.root; if (!o || !o.visible || o.parent !== scene || p.holders.length) continue; const q = o.position;
     if (q.x > x0 && q.x < x1 && q.z > z0 && q.z < z1) { if (p.cpxLit === undefined) { p.cpxLit = false; o.traverse((c) => { if (c.isLight) p.cpxLit = true; }); } if (!p.cpxLit) { o.visible = false; CPXH.push(o); } } }
 }
-function cpxSafeShow() { for (const o of CPXH) o.visible = true; CPXH.length = 0; }
+function cpxSafeShow() { for (const o of CPXH) o.visible = true; CPXH.length = 0; cpxNetAvBack(); }
 // ZOMBIES (zombie-complex/zc-zombies.mjs, ?zombies=off): Floor 100's zombies. A few across the floor when it loads
 // (spawned hidden, so their shaders compile in the warm-up); then no waves: one more every 22-40 s, out of sight and far
 // off, up to CPX.zMax alive (cpxZDirector). They roam the rooms and, the quieter it has been, drift toward you.
@@ -9080,19 +9080,19 @@ async function cpxZombiesLoad() {
   if (!grid || !W.KIT) return;
   CPX.Z = await zm.createZombies({ scene: CPX.group, KIT: W.KIT, grid, kinds: ['zf1', 'zgirl', 'zwoman'], seed: { x: W.start[0], z: W.start[2] }, safe: cpxSafeBoxes(W), host: {
     los: (a, b) => cpxLos(a, b),
-    hurt: (dmg, from) => { if (!CPX.inside) return; CPX.zq.copy(from).sub(CPX.zh).normalize(); playerHit('body', CPX.zq, 1, dmg / CONFIG.enemy.playerDmg.body); },
+    hurt: (dmg, from, ti) => { if (ti === 1) { cpxNetHurtTx(dmg, from); return; } if (!CPX.inside) return; CPX.zq.copy(from).sub(CPX.zh).normalize(); playerHit('body', CPX.zq, 1, dmg / CONFIG.enemy.playerDmg.body); },
     sound: (kind, pos, sp) => cpxZSound(kind, pos, sp),
     door: (pos, dir) => W.pushDoors(pos, dir),
     drawn: (g) => g >= 0 && !!(W.cellMesh[g] && W.cellMesh[g].visible),
-    ragdoll: (z, part, dir) => cpxZRag(z, part, dir), unrag: (z) => cpxZUnrag(z) } });
+    ragdoll: (z, part, dir) => { cpxNetDeathTx(z, part, dir); return cpxZRag(z, part, dir); }, unrag: (z) => cpxZUnrag(z) } });
   try { await cpxZSndBake(); } catch (e) { console.warn('zombie voices', e); }
   const lite = !!(LITE.on || IS_HEADSET), [sx, , sz] = CPX.W.start;
   CPX.zMax = lite ? 7 : 12;
-  for (const [x, z] of CPX.Z.spots(lite ? 3 : 5, sx, sz, 16)) { const zz = CPX.Z.spawn(x, z); cpxZHit(zz); }
+  if (!cpxPup()) for (const [x, z] of CPX.Z.spots(lite ? 3 : 5, sx, sz, 16)) { const zz = CPX.Z.spawn(x, z); cpxZHit(zz); }   // CPXNET: the joiner only shows the host's
 }
 // one more every 22-40 s while fewer than zMax are alive: far off and out of sight (they walk in from the dark)
 function cpxZDirector(dt) {
-  const Z = CPX.Z; if (!CPX.inside) return;
+  const Z = CPX.Z; if (!CPX.inside || cpxPup()) return;
   if ((CPX.zNext -= dt) > 0) return;
   CPX.zNext = 22 + Math.random() * 18;
   if (Z.alive() >= CPX.zMax) return;
@@ -9182,7 +9182,9 @@ function cpxZombiesTick(dt) {
   V.x = CPX.zp.x; V.z = CPX.zp.z; V.ok = true; if (!CPX.inside) V.vx = V.vz = 0;
   CPX.zInfo.vx = V.vx; CPX.zInfo.vz = V.vz; CPX.zInfo.sprint = CONFIG.player.fast;
   if (CPX.inside && Math.hypot(V.vx, V.vz) > 2.1 && (V.stepT -= dt) <= 0) { V.stepT = 0.5; Z.hear(CPX.zp, 7); }   // running footsteps carry a few metres
-  Z.update(dt, CPX.zp, CPX.zh, CPX.zInfo);
+  CPX.zInfo.dead = !!playerState.dead;
+  Z.update(dt, CPX.zp, CPX.zh, CPX.zInfo, cpxNetOther(dt));   // CPXNET: the other player is a target too (host)
+  cpxNetTick(dt);
   cpxZRagTick(dt); cpxZDirector(dt); cpxZBreathTick(dt); cpxZIdleBreath(dt);
   for (const z of Z.list) {
     if (z.st === 'dead' || z.removed) { if (z.hb) cpxZHitFree(z); continue; }
@@ -9194,6 +9196,7 @@ function cpxZombiesTick(dt) {
 }
 function cpxZombieShot(info, P, dir, d, k) {
   const z = info.zomb, dmg = 12 * bulletP(d, k);
+  if (cpxNetShot(z, info.part, dmg, P, dir, d, k)) return;          // CPXNET: a replayed round (blood only), or the joiner's hit (to the host)
   ZRG.hit = { imp: 1.6 * bulletP(d, k), p: P.clone() };
   bloodFx(P, dir, info.part === 'head' ? 'head' : 'body', Math.min(1.6, 0.6 + dmg / 60));
   if (CPX.Z.hit(z, info.part, dmg, dir) && z.st === 'dead') cpxZKill(z, info.part === 'head');
@@ -9201,7 +9204,8 @@ function cpxZombieShot(info, P, dir, d, k) {
 function cpxZombieBlast(P, R, dmax) {
   if (!CPX.Z || !CPX.near) return;
   for (const z of CPX.Z.list) {
-    if (z.st === 'dead') continue; const d = z.root.position.distanceTo(P); if (d > R) continue;
+    if (z.st === 'dead' || z.pup) continue;                         // CPXNET: the joiner's copies take blasts on the host
+    const d = z.root.position.distanceTo(P); if (d > R) continue;
     CPX.zq.copy(z.root.position).sub(P).normalize(); CPX.zq.y = 0.35; CPX.zq.normalize();
     ZRG.hit = { imp: 160 * (1 - d / R), blast: true };
     if (CPX.Z.hit(z, 'body', dmax * (1 - d / R) ** 1.5, CPX.zq) && z.st === 'dead') cpxZKill(z, false);
@@ -9211,6 +9215,120 @@ function cpxZombieBlast(P, R, dmax) {
 function cpxZKill(z, head) {
   CPX.zKills++; cpxZHitFree(z);
   try { if (!modAny()) xpAdd(head ? 60 : 40, head ? 'Zombie, head shot' : 'Zombie'); } catch (e) { /* no XP */ }
+}
+/* CPXNET: the Zombie Complex in co-op and versus (same link, messages and rules as the CQC loop).
+ * The host runs the zombies: they hunt whichever player is nearer along the corridors, or the one they see (zc-zombies
+ * targets), and hit him; a hit on the joiner goes to him ('zhurt'). The joiner sees copies (puppets: place, turn and clip
+ * from 'zs', 15 Hz on the fast channel; their sounds made locally from what they do); his rounds on a copy go to the host
+ * ('zh': the host applies the damage, 'zk' back when it kills), a death comes as 'zd' (the copy falls the same way). Each
+ * side's replayed rounds of the other player only bleed (CPXN.rem). Doors of the complex: a change on either side is sent
+ * ('cdr'), the host sends every door every 4 s, and his body pushes doors open on your side. His body stays drawn out in
+ * the complex (it rides the safe room's group, which is hidden there). Versus: the host starts in the vault safe room, the
+ * joiner in 116A; deaths (to him or to zombies) score as in the loop's versus; respawns there. */
+const CPXN = { rem: false, types: { zs: 1, zh: 1, zd: 1, zk: 1, zhurt: 1, cdr: 1 }, acc: 0, seq: 0, cleared: false, last: null, full: 0, other: { p: new THREE.Vector3(), e: new THREE.Vector3(), vx: 0, vz: 0, sprint: 2.6, dead: false }, stepT: 0, avPar: null, avRoot: null, v: new THREE.Vector3(), w: new THREE.Vector3() };
+function cpxPup() { return typeof netLive === 'function' && netLive() && NET.role === 'join'; }
+function cpxNetOther(dt) {
+  if (typeof netLive !== 'function' || !netLive() || NET.role !== 'host' || !NET.remOk || !CPX.Z) return null;
+  const o = CPXN.other; o.e.copy(NET.remW); o.p.set(NET.remW.x, NET.remFl != null ? NET.remFl : NET.remW.y - 1.6, NET.remW.z);
+  o.vx = NET.remV.x; o.vz = NET.remV.z; o.sprint = CONFIG.player.fast; o.dead = !!NET.remDead;
+  if (Math.hypot(o.vx, o.vz) > 2.1 && (CPXN.stepT -= dt) <= 0) { CPXN.stepT = 0.5; CPX.Z.hear(o.p, 7); }   // his running footsteps
+  return o;
+}
+function cpxNetTick(dt) {
+  if (typeof netLive !== 'function' || !netLive() || !CPX.ready) return;
+  const Z = CPX.Z, W = CPX.W, now = performance.now();
+  if (Z && cpxPup()) {
+    if (!CPXN.cleared) { CPXN.cleared = true; for (const z of [...Z.list]) if (!z.pup) { cpxZHitFree(z); Z.remove(z); } }   // the host's zombies only
+    for (const z of [...Z.list]) if (z.pup && z.st !== 'dead' && now - (z.netT || now) > 3000) { cpxZHitFree(z); Z.remove(z); }   // gone on the host
+  }
+  if (Z && NET.role === 'host' && NET.fast && NET.fast.open && (CPXN.acc += dt) >= 1 / 15) {
+    CPXN.acc = 0; const L = Z.netState(), n = ++CPXN.seq;
+    for (let i = 0; i < L.length || i === 0; i += 18) netSendFast({ t: 'zs', n, L: L.slice(i, i + 18) });
+  }
+  // doors: what changed here goes over; the host sends them all every 4 s; his body pushes doors open here too
+  const D = W.DOORS; if (!CPXN.last || CPXN.last.length !== D.length) CPXN.last = D.map((d) => d.tgt);
+  for (let i = 0; i < D.length; i++) if (D[i].tgt !== CPXN.last[i]) { CPXN.last[i] = D[i].tgt; try { netSendRel({ t: 'cdr', i, g: D[i].tgt, s: D[i].sign }); } catch (e) { /* closing */ } }
+  if (NET.role === 'host' && now - CPXN.full > 4000) { CPXN.full = now; try { netSendRel({ t: 'cdr', a: D.map((d) => d.tgt), s: D.map((d) => d.sign) }); } catch (e) { /* closing */ } }
+  if (NET.remOk && !NET.remDead) W.pushDoors(NET.remW, NET.remV);
+}
+function cpxNetRx(m) {
+  const Z = CPX.Z, now = performance.now(), V = (a) => (Array.isArray(a) && a.length >= 3 ? new THREE.Vector3(a[0], a[1], a[2]) : null);
+  if (m.t === 'cdr') {
+    if (!CPX.W) return; const D = CPX.W.DOORS; if (!CPXN.last || CPXN.last.length !== D.length) CPXN.last = D.map((d) => d.tgt);
+    if (Array.isArray(m.a)) { if (m.a.length !== D.length) return; m.a.forEach((g, i) => { if (g === 0 || g === 1) { D[i].tgt = g; if (m.s && (m.s[i] === 1 || m.s[i] === -1)) D[i].sign = m.s[i]; CPXN.last[i] = g; } }); return; }
+    const d = D[m.i | 0]; if (!d || !(m.g === 0 || m.g === 1)) return;
+    d.tgt = m.g; if (m.s === 1 || m.s === -1) d.sign = m.s; CPXN.last[m.i | 0] = m.g; return;
+  }
+  if (!Z) return;
+  if (m.t === 'zs') {
+    if (NET.role !== 'join' || !Array.isArray(m.L)) return;
+    if (!CPXN.cleared) cpxNetTick(0);
+    for (const a of m.L) {
+      if (!Array.isArray(a) || a.length < 9) continue;
+      let z = Z.byNid.get(a[0]);
+      if (!z) { if (a[8] === 2) continue; z = Z.puppet(a[0], a[1] | 0, a[2] / 100, a[3] / 100, a[4] / 1000); cpxZHit(z); }
+      if (!z.pup || m.n < (z.netN || 0)) continue; z.netN = m.n; z.netT = now;
+      if (a[8] === 2) { if (z.st !== 'dead') { Z.pupDie(z, 'body', null); cpxZHitFree(z); } continue; }
+      Z.pupSet(z, a[2] / 100, a[3] / 100, a[4] / 1000, String(a[5] || ''), clamp(a[6] / 100, 0.1, 4), !!a[7], a[8] | 0);
+    }
+  } else if (m.t === 'zd') {                                       // joiner: the host's zombie died, his copy falls the same way
+    const z = Z.byNid.get(m.i); if (!z || !z.pup || z.st === 'dead') return;
+    ZRG.hit = { imp: clamp(+m.imp || 9, 0, 300), p: V(m.p), blast: !!m.b }; const dir = V(m.d); if (dir) dir.normalize();
+    Z.pupDie(z, m.part === 'head' ? 'head' : 'body', dir); cpxZHitFree(z);
+  } else if (m.t === 'zh') {                                       // host: the joiner's round on a zombie
+    const z = Z.byNid.get(m.i); if (!z || z.pup || z.st === 'dead') return;
+    const dir = V(m.d); if (!dir || dir.lengthSq() < 1e-6) return; dir.normalize();
+    ZRG.hit = { imp: clamp(+m.imp || 3, 0, 40), p: V(m.p) };
+    if (Z.hit(z, m.part === 'head' ? 'head' : 'body', clamp(+m.dmg || 0, 0, 400), dir) && z.st === 'dead') { cpxZHitFree(z); netSendRel({ t: 'zk', h: m.part === 'head' ? 1 : 0 }); }
+  } else if (m.t === 'zk') {                                       // joiner: your round killed it
+    CPX.zKills++; try { if (!modAny()) xpAdd(m.h ? 60 : 40, m.h ? 'Zombie, head shot' : 'Zombie'); } catch (e) { /* no XP */ }
+  } else if (m.t === 'zhurt') {                                    // joiner: a zombie of the host's hit you
+    const f = V(m.f); if (!f || !CPX.inside || playerState.dead) return;
+    headWorld(CPX.zh); CPX.zq.copy(f).sub(CPX.zh).normalize(); playerHit('body', CPX.zq, 1, clamp(+m.dmg || 0, 0, 40) / CONFIG.enemy.playerDmg.body);
+  }
+}
+// a round on a zombie: replayed (the other player's: blood only), or the joiner's on a copy (to the host); else false
+function cpxNetShot(z, part, dmg, P, dir, d, k) {
+  if (!CPXN.rem && !z.pup) return false;
+  bloodFx(P, dir, part === 'head' ? 'head' : 'body', Math.min(1.6, 0.6 + dmg / 60));
+  if (!CPXN.rem && z.pup && z.st !== 'dead') try { netSendRel({ t: 'zh', i: z.nid, part, dmg: +dmg.toFixed(1), imp: +(1.6 * bulletP(d, k)).toFixed(2), p: [+P.x.toFixed(3), +P.y.toFixed(3), +P.z.toFixed(3)], d: [+dir.x.toFixed(4), +dir.y.toFixed(4), +dir.z.toFixed(4)] }); } catch (e) { /* closing */ }
+  ZRG.hit = null; return true;
+}
+function cpxNetHurtTx(dmg, from) { try { netSendRel({ t: 'zhurt', dmg: +dmg.toFixed(1), f: [+from.x.toFixed(2), +from.y.toFixed(2), +from.z.toFixed(2)] }); } catch (e) { /* closing */ } }
+function cpxNetDeathTx(z, part, dir) {
+  if (z.pup || typeof netLive !== 'function' || !netLive() || NET.role !== 'host') return;
+  const H = ZRG.hit;
+  try { netSendRel({ t: 'zd', i: z.nid, part, d: dir ? [+dir.x.toFixed(4), +dir.y.toFixed(4), +dir.z.toFixed(4)] : null, imp: +(H ? H.imp : 9).toFixed(2), p: H && H.p ? [+H.p.x.toFixed(3), +H.p.y.toFixed(3), +H.p.z.toFixed(3)] : null, b: H && H.blast ? 1 : 0 }); } catch (e) { /* closing */ }
+}
+// his body rides the safe room's group: out in the complex (the group hidden for the draw) it goes to the scene for the draw
+function cpxNetAvOut(r) {
+  const e = typeof NET !== 'undefined' && NET.av; if (!e || !e.root || e.root.parent !== r.group || !e.root.visible) return;
+  r.group.updateMatrixWorld(true); scene.attach(e.root); CPXN.avPar = r.group; CPXN.avRoot = e.root;
+}
+function cpxNetAvBack() { if (!CPXN.avRoot) return; const o = CPXN.avRoot, p = CPXN.avPar; CPXN.avRoot = CPXN.avPar = null; if (o.parent === scene && p) p.attach(o); }
+// versus in the complex
+function cpxVsApply(m, side) {
+  Object.assign(VS, { on: true, cpx: true, B: 0, side, my: 0, lock: false, goAt: 0, ready: false, otherReady: false, placed: false, score: [0, 0], wasDead: false, last: -1, over: false, endAt: 0, minSaid: -1, again: 0 });
+  VS.m = m;
+  netSay('Versus in the Zombie Complex: ' + (side ? 'you start in the 116A saferoom' : 'you start in the vault safe room') + ', the zombies hunt you both', 4);
+}
+function cpxVsPlace() {
+  if (VS.side && CPX.W) cpxEnter();
+  else { const r = CPXV.room && CPXV.room.active ? CPXV.room : netCurSafe(); if (r) netPlaceIn(r, false); }
+}
+function cpxVsTick() {
+  if (!VS.placed && CPX.ready) { cpxVsPlace(); refillInventory(); VS.placed = true; VS.goAt = performance.now(); netSay(`Versus: GO. First to ${VS_RULES.kills} kills`, 3); }
+  if (playerState.dead && !VS.wasDead && !VS.over && !playerState.selfDeath) { VS.score[1]++; netSendRel({ t: 'vsdead' }); netSay(`Down. You ${VS.score[0]} : ${VS.score[1]} them`, 3); }
+  VS.wasDead = playerState.dead;
+  netVsClock();
+}
+function cpxVsRespawn() {
+  if (!CPX.ready) return false;
+  refillInventory(); playerState.dead = false; playerState.hp = CONFIG.enemy.playerHealth; playerState.hurt = 0; xrState.crouchOn = false; hpUi();
+  cpxVsPlace();
+  _vel.set(0, 0, 0); playerState.hasPrev = false;
+  BODY.init = false; BODY.feet = null; BODY.hasLast = false; BODY.vel.set(0, 0, 0); BODY.gait = false; BODY.drop = 0; BODY.relearn = true;
+  return true;
 }
 // your shot: heard along the corridors (path distance: pistol 24 m, rifles 30 m, the AWM 36 m, a can 8 m); zombies near
 // the round's line that can see you know it was at them (they sprint)
@@ -13825,7 +13943,7 @@ function updateStreaming() {
   const want = STRM.want; want.clear(); want.set(safeSlot, 'safe');   // one Map, cleared each frame (same insertion order as a new one)
   for (let s = Math.max(safeSlot + 1, c - S.behind); s <= c + S.ahead; s++) { want.set(s, roomPlan(s).type === 'stair' ? 'stair' : 'normal'); }
   netCoopWant(want);                                              // together: the other player's room and the next one are built here too
-  if (VS.on) netVsWant(want);                                     // multiplayer versus: the match map only   // outdoor only: nothing past the yard
+  if (VS.on && !VS.cpx) netVsWant(want);                                     // multiplayer versus: the match map only   // outdoor only: nothing past the yard
   else if (mapDef().last != null) for (const s of want.keys()) if (s > mapDef().last) want.delete(s);   // 3.06 MAPS: nothing past the map's last room
 
   // Unload what's no longer wanted, but never in view.
@@ -17899,6 +18017,7 @@ const NG_RATE = {                                                 // [per second
   hi: [1, 4], ver: [1, 3], ru: [2, 6], hsw: [1, 3],                // C3a
   rc: [2, 6],                                                      // 3.05: room clears (C3b)
   stl: [6, 12],                                                    // 3.60: steel lane buttons
+  zs: [40, 80], zh: [80, 120], zd: [20, 40], zk: [20, 40], zhurt: [10, 20], cdr: [20, 40],   // CPXNET
 };
 const NG = { b: Object.create(null), drop: Object.create(null), shots: [], deep: { lay: 1, wp: 1, wsig: 1 }, _o: null, _d: null, _h: null };
 function ngDrop(t) { NG.drop[t] = (NG.drop[t] || 0) + 1; return false; }
@@ -17978,6 +18097,7 @@ function netRx(m) {
   if (!m || typeof m !== 'object') return;
   if (!ngCheck(m)) return;                                        // NETGUARD
   const now = performance.now(); NET.lastRx = now;
+  if (CPXN.types[m.t]) { cpxNetRx(m); return; }                   // CPXNET: zombies and doors in the complex
   if (m.t === 's') {
     const o = now - m.c; NET.off = NET.off == null || o < NET.off ? o : NET.off + (o - NET.off) * 0.002;   // clock offset (low edge: the fastest packets; a slow creep follows clock drift and route changes)
     NET.jw[NET.ji] = o - NET.off; NET.ji = (NET.ji + 1) % NET.jw.length; NET.jn++;   // how late each packet is: the playback delay covers its 95th percentile
@@ -18038,7 +18158,7 @@ function netRx(m) {
       if (hsySwRx(m.sw)) return;                                 // C3a: his game switches differ: reloading with them
       NET.hiOk = true;
       NET.mode = m.mode === 'vs' ? 'vs' : 'coop';
-      if (NET.mode === 'coop' && typeof m.map === 'string' && MAPS[m.map] && !(m.sess && m.sess === NET.sess)) { if (mapSet(m.map)) netSay(`Together: the host's map, ${MAPS[m.map].name}`, 3); }   // 3.06 MAPS: the host's map (his plans follow in 'wp')
+      if ((NET.mode === 'coop' || m.map === 'complex' || MAP.id === 'complex') && typeof m.map === 'string' && MAPS[m.map] && !(m.sess && m.sess === NET.sess)) { if (mapSet(m.map)) netSay(`${NET.mode === 'vs' ? 'Versus' : 'Together'}: the host's map, ${MAPS[m.map].name}`, 3); if (MAP.id === 'complex') try { if (gameStarted) cpxLoad(); } catch (e) { /* not started */ } }   // CPXNET: the complex in co-op and versus   // 3.06 MAPS: the host's map (his plans follow in 'wp')
       if (NET.st !== 'on' && NET.rel && NET.rel.open && NET.fast && NET.fast.open) netStart();   // C3a: the link starts once the version is known
       const back = m.sess && m.sess === NET.sess; NET.sess = m.sess || null;   // a rejoin of the same session: stay where you are
       if (back) { /* resync comes as 'drs' / 'vsr' and the next packets */ }
@@ -18074,13 +18194,15 @@ function netRemoteShot(m) {
   }
   try {                                                            // holes and dust where it went (his hit decides your damage)
     if (m.tr && TRC_SIM && CONFIG.tracer.guns[m.g]) { TRC.arm = 1; TRC.key = CONFIG.tracer.guns[m.g]; TRC.his = false; TRC.rem = true; }   // 2.64: his tracer (C3b: his, not yours: the men near where he fired see him)
+    CPXN.rem = true;                                               // CPXNET: his replayed rounds never damage zombies here (his hit comes as 'zh')
     const n = Math.max(1, Math.min(12, def.pellets | 0)), op = { enemy: true, range: CONFIG.weapons.rayRange, remote: true };   // 2.64: every pellet of his shotgun (one hole before); C3b: remote = his rounds crack past the host's men
     if (n === 1) { traceBullet(o, d, def, m.g, op); netNearMiss(o, d); }
     else { const fx = NET._fx || (NET._fx = new THREE.Vector3()), fy = NET._fy || (NET._fy = new THREE.Vector3()), d2 = NET._d2 || (NET._d2 = new THREE.Vector3());
       fx.set(0, 1, 0).cross(d); if (fx.lengthSq() < 1e-6) fx.set(1, 0, 0); fx.normalize(); fy.crossVectors(d, fx);
       for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, rr = (def.spread || 0) * Math.sqrt(Math.random()); d2.copy(d).addScaledVector(fx, Math.cos(a) * rr).addScaledVector(fy, Math.sin(a) * rr).normalize(); traceBullet(o, d2, def, m.g, op); if (!i) netNearMiss(o, d2); } }
-  } catch (e2) { /* no trace */ }
+  } catch (e2) { /* no trace */ } finally { CPXN.rem = false; }
   if (netCoop() && NET.role === 'host') netRemoteHear(r, o);
+  if (CPX.Z && NET.role === 'host' && CPX.near) try { CPX.Z.shotAt(o, d, m.sup ? 8 : m.g === 'awp' ? 36 : def.cls === 'pistol' ? 24 : 30); } catch (e3) { /* no zombies */ }   // CPXNET: the host's zombies hear his shot too
   headWorld(NET._h);
   const snd = WEAPON_DEFS[m.g] && WEAPON_DEFS[m.g].sound && shotBufs(WEAPON_DEFS[m.g].sound) ? WEAPON_DEFS[m.g].sound : (e && e.w ? e.w.gun : 'smg');   // his own gun's report
   enemyShotSfx(o.distanceTo(NET._h), snd, o.clone(), !!m.sup);
@@ -18927,13 +19049,15 @@ function netEsRx(m) {
 // --- versus ----------------------------------------------------------------------------------------------------
 function netVsBegin() {
   if (NET.role !== 'host' || !netLive() || NET.mode !== 'vs') return;
+  if (MAP.id === 'complex') { const m = { t: 'vs', cpx: 1, B: 0, k: [], r: Math.floor(Math.random() * 9e6) }; netSendRel(m); netVsApply(m, 0); return; }   // CPXNET: versus in the Zombie Complex
   let top = _plans.length; for (const r of stream.rooms.values()) top = Math.max(top, r.slot + 1);
   const B = top + 30 + Math.floor(Math.random() * 400), k = [Math.random() < 0.35 ? 'stair' : 'room', Math.random() < 0.35 ? 'stair' : 'room'];
   const m = { t: 'vs', B, k, r: Math.floor(Math.random() * 9e6) };   // 3.06: under NETGUARD's 1e7 number cap (a seed up to 1e9 was dropped by the joiner: every match split)
   netSendRel(m); netVsApply(m, 0);
 }
 function netVsApply(m, side) {
-  if (VS.on && VS.m && VS.m.B === m.B && VS.m.r === m.r && VS.side === side) return;   // 3.06: the same match again (a resend): nothing to rebuild
+  if (VS.on && VS.m && VS.m.B === m.B && VS.m.r === m.r && VS.side === side) return;
+  if (m.cpx) { cpxVsApply(m, side); return; }                       // CPXNET   // 3.06: the same match again (a resend): nothing to rebuild
   RANGE.armed = false;
   for (const r of roomsArr().slice()) if (r.slot >= m.B && r !== stream.current) { try { unloadRoom(r); } catch (e) { /* gone */ } }   // 3.06: rooms built from an older plan at these slots (they were never rebuilt: the joiner's signature check rebuilt them forever)
   roomPlan(m.B + 4);
@@ -18962,7 +19086,7 @@ function netVsApply(m, side) {
   _facing.length = Math.min(_facing.length, m.B);
   anchors.length = Math.min(anchors.length, m.B); anchorY.length = Math.min(anchorY.length, m.B);
   stream.revSafe = m.B + 3;                                        // the joiner's safe room opens back into B+2 (makeRoom)
-  Object.assign(VS, { on: true, B: m.B, side, my: side ? m.B + 3 : m.B, lock: true, goAt: 0, ready: false, otherReady: false, placed: false, score: [0, 0], wasDead: false, last: -1, over: false, endAt: 0, minSaid: -1, again: 0 });
+  Object.assign(VS, { on: true, cpx: false, B: m.B, side, my: side ? m.B + 3 : m.B, lock: true, goAt: 0, ready: false, otherReady: false, placed: false, score: [0, 0], wasDead: false, last: -1, over: false, endAt: 0, minSaid: -1, again: 0 });
   VS.m = m;                                                        // a rejoin gets the same match again (netResyncTx)
   netSay(`Versus: building the map (${m.k.map((x) => x === 'stair' ? 'stairwell' : 'room').join(' + ')} between you)`, 4);
 }
@@ -18970,6 +19094,7 @@ function netVsApply(m, side) {
 function netVsWant(want) { want.clear(); want.set(VS.B, 'safe'); for (const j of [1, 2]) want.set(VS.B + j, roomPlan(VS.B + j).type === 'stair' ? 'stair' : 'normal'); want.set(VS.B + 3, 'safe'); }
 function netVsTick() {
   if (!VS.on) return;
+  if (VS.cpx) { cpxVsTick(); return; }                              // CPXNET
   let all = true;
   for (let j = 0; j < 4; j++) { const r = stream.rooms.get(VS.B + j); if (!(r && r.active)) { all = false; break; } }
   const mine = stream.rooms.get(VS.my);
@@ -18985,6 +19110,7 @@ function netVsTick() {
   netVsClock();                                                    // the round clock, the match end, the rematch
 }
 function netVsRespawn() {
+  if (VS.cpx) return cpxVsRespawn();                                // CPXNET
   const r = stream.rooms.get(VS.my); if (!r || !r.active || r.kind !== 'safe') return false;
   netPlaceIn(r, false);                                           // your own safe room, facing its door (the joiner's is turned round to open into the match)
   refillInventory(); playerState.dead = false; playerState.hp = CONFIG.enemy.playerHealth; playerState.hurt = 0; xrState.crouchOn = false; hpUi();

@@ -4049,5 +4049,13 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 - Zombie Complex baked shadows from props (tools/bake_light.mjs propOccluders): every placed prop of 0.3 m+ (not lamps, characters, extinguisher, vault hatch) is an occluder in the light bake: open frames (racks, shelving, desks, beds, carts, chairs) by their far LOD mesh, everything else by its bounding box shrunk 6 %; rays that hit a prop take its own light sample x 0.32. l100 + basement rebaked (48 rays, ~2 min with 4 workers; ~960 props, 160k prop triangles). Checked headless: shadows under / behind racks and crates, no stray dark patches.
 
+## CQC 3.84: Zombie Complex in co-op and versus (CPXNET; two-device / headset check needed)
+- MAPS.complex modes solo / coop / vs (title card too). The joiner takes the host's map in both modes and loads the complex then.
+- Host runs the zombies (zc-zombies update(dt, me, eye, info, other)): two targets with their own flow fields; a zombie goes for the nearer one along the corridors (2 m margin, checked every 0.5 s), or the one he sees; hits on the joiner go as 'zhurt'. The host's zombies hear the joiner's shots and running steps.
+- Joiner: copies (zc-zombies puppet / pupSet / pupDie: place, turn, clip from 'zs' at 15 Hz on the fast channel, sounds made locally from what they do), his own zombies removed; his rounds on a copy go to the host ('zh', the host applies the damage, 'zk' back for the XP); deaths come as 'zd' (same ragdoll push). Replayed rounds of the other player only bleed (CPXN.rem). Copies not in 'zs' for 3 s go.
+- Complex doors: a change on either side is sent ('cdr'), the host sends them all every 4 s, his body pushes doors open on your side. His body stays drawn out in the complex (moved out of the hidden safe room group for the draw).
+- Versus in the complex (VS.cpx): host starts in the vault safe room, joiner in 116A; deaths to him or to zombies score; respawn at the same spots; no countdown. NG_RATE limits for the new messages.
+- Checked headless (two pages, local PeerJS broker): copies within 3-7 cm, the joiner's head shot kills the host's zombie on both, a zombie kills the joiner (co-op respawn in the vault; versus respawn in 116A, score 1:0 / 0:1), door sync, no page errors; solo complex and a 2-room loop bot unchanged.
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.
