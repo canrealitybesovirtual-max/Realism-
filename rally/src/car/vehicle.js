@@ -62,7 +62,7 @@ const ARB_SIGN = [1, -1, 1, -1];
 class GroundCache {
   constructor(fn, step = 0.5, bits = 13) {
     this.fn = fn; this.h = step; this.inv = 1 / step; const n = 1 << bits; this.mask = n - 2;
-    this.kx = new Int32Array(n).fill(-2147483648); this.kz = new Int32Array(n); this.v = new Float64Array(n); this.lru = new Uint8Array(n >> 1); this.misses = 0;
+    this.kx = new Int32Array(n).fill(-2147483648); this.kz = new Int32Array(n); this.v = new Float64Array(n); this.lru = new Uint8Array(n >> 1); this.misses = 0; this.y = 0.5;
   }
   node(ix, iz) {
     let hh = Math.imul(ix, 0x9E3779B1) ^ Math.imul(iz + 0x632BE5AB, 0x85EBCA77); hh ^= hh >>> 15; hh = Math.imul(hh, 0x2C1B3C6D); hh ^= hh >>> 12;
@@ -76,6 +76,13 @@ class GroundCache {
     const fx = x * this.inv, fz = z * this.inv, ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz;
     const a = this.node(ix, iz), b = this.node(ix + 1, iz), c = this.node(ix, iz + 1), d = this.node(ix + 1, iz + 1);
     return a + (b - a) * tx + (c - a) * tz + (a - b - c + d) * tx * tz;
+  }
+  // Height (-> this.y) and unit normal (-> out) in one call: doubles passed to a non-inlined call
+  // are boxed, so the hot loops make one call per point instead of two.
+  sample(x, z, out) {
+    const e = this.h; this.y = this.height(x, z);
+    const hx = this.height(x + e, z) - this.height(x - e, z), hz = this.height(x, z + e) - this.height(x, z - e);
+    const l = 1 / Math.sqrt(hx * hx + 4 * e * e + hz * hz); out.x = -hx * l; out.y = 2 * e * l; out.z = -hz * l;
   }
   // Unit normal by central differences one cell wide (continuous as the point moves).
   normal(x, z, out) {
@@ -151,10 +158,29 @@ export class Vehicle {
   surfaceAt(wh, x, z) {
     if (this.gsurf) { wh.surf = this.gsurf(x, z); wh.onRoad = true; return; }
     if (!this.road) { wh.surf = 'gravel'; wh.onRoad = true; return; }
-    const q = nearest(this.road, x, z, this._wq, 64, this.roadHint);
+    const q = this.roadNear(x, z, this._wq, 64);
     if (q.i < 0) { wh.onRoad = false; wh.surf = this.offSurface(); return; }
     const hw = at(this.road.width, q.i, q.t) * 0.5;
     wh.onRoad = Math.abs(q.d) <= hw + 0.9; wh.surf = wh.onRoad ? SURFNAME[this.road.surf[q.i]] || 'gravel' : this.offSurface();
+  }
+  // nearest() with the hinted window searched inline (no closure: called 5x a step); same result.
+  roadNear(x, z, out, reach) {
+    const r = this.road, h = this.roadHint;
+    if (h >= 0) {
+      let best = 1e18, bi = -1, bt = 0; const n0 = Math.max(0, h - 12), n1 = Math.min(r.N - 2, h + 12), X = r.x, Z = r.z;
+      for (let n = n0; n <= n1; n++) {
+        const ax = X[n], az = Z[n], ex = X[n + 1] - ax, ez = Z[n + 1] - az;
+        let t = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez); t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const px = ax + ex * t - x, pz = az + ez * t - z, dd = px * px + pz * pz;
+        if (dd < best) { best = dd; bi = n; bt = t; }
+      }
+      if (best <= 64) {
+        const ex = X[bi + 1] - X[bi], ez = Z[bi + 1] - Z[bi], len = Math.sqrt(ex * ex + ez * ez);
+        out.i = bi; out.t = bt; out.s = (bi + bt) * DS; out.cx = X[bi] + ex * bt; out.cz = Z[bi] + ez * bt; out.dist = Math.sqrt(best);
+        out.d = ((x - out.cx) * -ez + (z - out.cz) * ex) / len; return out;
+      }
+    }
+    return nearest(r, x, z, out, reach, -1);
   }
   tyreMu(s, wh) {
     let mu = TYRE[s].mu; const wet = this.weather.wet;
@@ -188,7 +214,7 @@ export class Vehicle {
     let contacts = 0;
     for (let wi = 0; wi < 4; wi++) { const wh = W[wi];
       const hp = T.hp.copy(wh.mount).applyQuaternion(this.q).add(this.p);
-      const gy = gc.height(hp.x, hp.z), n = gc.normal(hp.x, hp.z, wh.n), nu = n.dot(up);
+      gc.sample(hp.x, hp.z, wh.n); const gy = gc.y, n = wh.n, nu = n.x * up.x + n.y * up.y + n.z * up.z;
       wh.Lprev = wh.L; wh.distPrev = wh.dist;
       if (nu < 0.35 || up.y < 0.3) { wh.dist = C.Lmax + 1; wh.L = C.Lmax; wh.contact = false; wh.defl = 0; continue; }   // on its side / roof
       const dist = (n.y * (hp.y - gy) - R) / nu;
@@ -380,7 +406,7 @@ export class Vehicle {
   }
   updateStagePos() {
     if (!this.road) return;
-    const q = nearest(this.road, this.p.x, this.p.z, this._nq, 80, this.roadHint);
+    const q = this.roadNear(this.p.x, this.p.z, this._nq, 80);
     if (q.i >= 0) { this.roadHint = q.i; this.s = q.s; this.d = q.d; this.offRoad = Math.abs(q.d) > at(this.road.width, q.i, q.t) * 0.5 + 1; }
   }
   collideBody(dt, F, Tq, up, fwd, left) {

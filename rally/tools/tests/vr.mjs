@@ -1,0 +1,150 @@
+// VR wheel / seat tests (Node, no browser): node tools/tests/vr.mjs   (cwd: rally/)
+// 1. WheelGrab maths: one hand, two hands, re-grab without jumps, lock slip, angle wrap, release.
+// 2. Steering ratio: the wheel angle maps to the same road-wheel angle at every speed (Vehicle run).
+// 3. VRSeat end to end with a stub renderer / XR frame: recentre, rig placement (incl. horizon
+//    lock), controller poses in the reference space -> car -> wheel frame -> input.vrWheel.
+import * as THREE from 'three';
+import { WheelGrab, WHEEL, steerFromWheel, wheelFromRoad, speedFactor } from '../../src/xr/wheel.js';
+import { Vehicle, CAR } from '../../src/car/vehicle.js';
+import { makeWorld } from '../../src/gen/world.js';
+
+let fails = 0, n = 0;
+const ok = (c, msg, extra = '') => { n++; if (!c) { fails++; console.log('FAIL', msg, extra); } else console.log('ok  ', msg, extra); };
+const near = (a, b, e = 1e-6) => Math.abs(a - b) <= e;
+const R = 0.17;
+const at = (ang, r = R, z = 0) => ({ x: Math.cos(ang) * r, y: Math.sin(ang) * r, z });
+
+// ---------------------------------------------------------------- 1. grab maths
+{
+  const w = new WheelGrab(R);
+  // a hand near the rim without squeezing does not grab; squeezing does
+  w.update({ left: { grip: 0, p: at(Math.PI) } }); ok(!w.held, 'open hand on the rim does not grab');
+  w.update({ left: { grip: 1, p: at(Math.PI) } }); ok(w.held && w.hands.left.held, 'squeeze on the rim grabs');
+  ok(w.events().some(e => e.type === 'grab'), 'grab event');
+  // turn the hand 0.5 rad counter-clockwise (driver view) across the +-pi seam: wheel follows
+  let th = 0; for (let i = 1; i <= 20; i++) th = w.update({ left: { grip: 1, p: at(Math.PI - 0.025 * i) } });   // clockwise -> negative
+  ok(near(th, -0.5, 1e-9), 'one hand clockwise 0.5 rad -> theta -0.5 (seam crossed)', th.toFixed(4));
+  for (let i = 1; i <= 40; i++) th = w.update({ left: { grip: 1, p: at(Math.PI - 0.5 + 0.025 * i) } });
+  ok(near(th, 0.5, 1e-9), 'back counter-clockwise 1.0 rad -> theta +0.5', th.toFixed(4));
+  // second hand joins at 3 o'clock: no jump
+  const L = at(Math.PI), Rr = at(0);
+  th = w.update({ left: { grip: 1, p: at(Math.PI) }, right: { grip: 1, p: at(0) } });
+  ok(near(th, 0.5, 1e-9) && w.mode === 'both', 'second hand joins without a jump', th.toFixed(4));
+  // both turn 0.3 rad more counter-clockwise
+  for (let i = 1; i <= 10; i++) th = w.update({ left: { grip: 1, p: at(Math.PI + 0.03 * i) }, right: { grip: 1, p: at(0.03 * i) } });
+  ok(near(th, 0.8, 1e-9), 'two hands +0.3 rad -> 0.8', th.toFixed(4));
+  // two hands with the hub mis-placed 3 cm (recentre error): the line between the hands still turns the wheel exactly
+  const off = { x: 0.03, y: -0.02, z: 0.01 }, sh = p => ({ x: p.x + off.x, y: p.y + off.y, z: p.z + off.z });
+  const w2 = new WheelGrab(R); w2.update({ left: { grip: 1, p: sh(at(Math.PI)) }, right: { grip: 1, p: sh(at(0)) } });
+  let t2 = 0; for (let i = 1; i <= 10; i++) t2 = w2.update({ left: { grip: 1, p: sh(at(Math.PI + 0.06 * i)) }, right: { grip: 1, p: sh(at(0.06 * i)) } });
+  ok(near(t2, 0.6, 1e-9), 'two hands with a 3.7 cm hub error still exact', t2.toFixed(5));
+  // left lets go: right alone carries on without a jump
+  th = w.update({ left: { grip: 0.1, p: at(Math.PI + 0.3) }, right: { grip: 1, p: at(0.3) } });
+  ok(near(th, 0.8, 1e-9) && w.mode === 'right', 'one hand releases: no jump', th.toFixed(4));
+  // turn past the lock: clamps, hand slips, turning back reduces the angle at once
+  for (let i = 1; i <= 40; i++) th = w.update({ right: { grip: 1, p: at(0.3 + 0.05 * i) } });
+  ok(near(th, WHEEL.lock, 1e-12), 'clamped at the lock', th.toFixed(3));
+  ok(w.events().some(e => e.type === 'lock'), 'lock event (haptic tick)');
+  th = w.update({ right: { grip: 1, p: at(0.3 + 0.05 * 40 - 0.1) } });
+  ok(near(th, WHEEL.lock - 0.1, 1e-9), 'slipped hand: back off the lock immediately', th.toFixed(4));
+  // a hand pulled away from the rim lets go
+  th = w.update({ right: { grip: 1, p: { x: 0.5, y: 0.2, z: 0.3 } } });
+  ok(!w.held, 'hand pulled 0.3 m off the rim lets go');
+  // re-grab while the wheel shows some angle (free): no jump
+  w.update({}, 0.42); th = w.update({ left: { grip: 1, p: at(2.0) } }, 0.42);
+  ok(near(th, 0.42, 1e-9), 're-grab keeps the shown angle', th.toFixed(4));
+  ok(!new WheelGrab(R).canGrab({ x: 0, y: 0, z: 0 }), 'hub centre is not the rim');
+}
+// ---------------------------------------------------------------- 2. ratio vs the vehicle
+{
+  const W0 = makeWorld({ seed: 1977, biome: 'tarmac', weather: 'clear' });
+  ok(near(steerFromWheel(WHEEL.lock, 0), 1) && near(wheelFromRoad(CAR.maxSteer, CAR.maxSteer), WHEEL.lock), 'full lock both ways at rest');
+  for (const target of [0, 15, 30]) {
+    const v = new Vehicle(W0, null, null, 'awd', { ground: { height: () => 0, surf: () => 'asphalt' } });
+    const FR = 1 / 72, theta = 0.35; let road = [];
+    for (let i = 0; i < 72 * 14; i++) {
+      const sp = v.speed, t = i * FR, steerOn = t > 11;
+      v.in.throttle = sp < target - 0.5 ? 1 : sp < target ? 0.3 : 0; v.in.brake = 0; v.in.handbrake = 0;
+      v.in.steer = steerOn ? steerFromWheel(theta, sp) : 0;
+      v.update(FR); if (t > 13) road.push(v.steer);
+    }
+    const got = road.reduce((a, b) => a + b, 0) / road.length, want = theta / WHEEL.lock * CAR.maxSteer;
+    ok(Math.abs(got - want) < 0.004, `wheel 0.35 rad -> road angle at ${Math.round(Math.abs(v.speed) * 3.6)} km/h`, `${got.toFixed(4)} vs ${want.toFixed(4)} (factor ${speedFactor(v.speed).toFixed(2)})`);
+  }
+}
+// ---------------------------------------------------------------- 3. VRSeat end to end (stubbed XR)
+{
+  const ctx = new Proxy({}, { get: (o, k) => k === 'measureText' ? () => ({ width: 0 }) : k in o ? o[k] : () => {}, set: (o, k, v) => { o[k] = v; return true; } });
+  globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx, style: {} }), getElementById: () => null, body: { appendChild() {} } };
+  globalThis.localStorage = { getItem: () => null, setItem() {} };
+  const { VRSeat } = await import('../../src/xr/vr.js');
+  // car as in carModel.js: cockpit group, wheel group with a torus rim, eye
+  const cogH = CAR.cogH, root = new THREE.Group(), cock = new THREE.Group(); root.add(cock);
+  const sw = new THREE.Group(); sw.position.set(0.37, 0.92 - cogH, 0.12); sw.rotation.x = -0.42; cock.add(sw);
+  sw.add(new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.016, 10, 40)));
+  const car = { root, sw, eye: new THREE.Vector3(0.37, 1.13 - cogH, -0.3), cockpit: cock };
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), rig = new THREE.Group(); rig.add(camera); scene.add(rig);
+  // stub XR: reference-space poses we control
+  const head = { p: new THREE.Vector3(0.1, 1.25, 0.05), q: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.4) };   // seated user 1.2 m up, turned 23 deg
+  const ctrl = { left: { p: new THREE.Vector3(), q: new THREE.Quaternion(), grip: 0 }, right: { p: new THREE.Vector3(), q: new THREE.Quaternion(), grip: 0 } };
+  const tf = (p, q) => ({ transform: { position: p, orientation: q } });
+  const sources = ['left', 'right'].map(h => ({ handedness: h, gripSpace: h, gamepad: { buttons: [{ value: 0 }, { get value() { return ctrl[h].grip; } }], axes: [0, 0, 0, 0] } }));
+  const frame = { session: { inputSources: sources }, getViewerPose: () => tf(head.p, head.q), getPose: (sp) => tf(ctrl[sp].p, ctrl[sp].q) };
+  const listeners = {};
+  const renderer = { xr: { isPresenting: true, getFrame: () => frame, getReferenceSpace: () => ({ addEventListener() {} }), addEventListener: (t, f) => (listeners[t] = f), setFoveation() {}, getSession: () => frame.session } };
+  const input = { vrWheel: null, xrStick: 0 };
+  const q = { name: 'Quest 3', foveation: 0.6 };
+  const seat = new VRSeat({ renderer, rig, camera, scene, car, q, input });
+  ok(Math.abs(seat.radius - 0.17) < 0.01, 'rim radius measured from the wheel mesh', seat.radius.toFixed(3));
+  listeners.sessionstart();
+  // the car somewhere, yawed, pitched and rolled
+  const veh = { p: new THREE.Vector3(120, 35, -40), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.08, 1.1, 0.21, 'YXZ')), speed: 0, steer: 0, v: new THREE.Vector3(), w: new THREE.Vector3(), wheels: [], gear: 2, rpm: 900 };
+  const place = () => { seat.place(veh); root.position.copy(veh.p); root.quaternion.copy(veh.q); scene.updateMatrixWorld(true); };
+  place(); seat.preInput(0.3, veh); place();   // first frames: recentre happens
+  // after the recentre the head must be at the car's eye, looking forward (car +z)
+  const headW = head.p.clone().applyMatrix4(seat.seat.matrixWorld), eyeW = car.eye.clone().applyQuaternion(veh.q).add(veh.p);
+  ok(headW.distanceTo(eyeW) < 1e-6, 'recentre: head at the driver eye', headW.distanceTo(eyeW).toExponential(1));
+  const lookW = new THREE.Vector3(0, 0, -1).applyQuaternion(head.q).applyQuaternion(seat.seat.getWorldQuaternion(new THREE.Quaternion()));
+  const carF = new THREE.Vector3(0, 0, 1).applyQuaternion(veh.q);
+  const yawErr = Math.atan2(lookW.x, lookW.z) - Math.atan2(carF.x, carF.z);
+  ok(Math.abs(Math.atan2(Math.sin(yawErr), Math.cos(yawErr))) < 1e-6, 'recentre: looking along the car');
+  // put the controllers on the rim (world -> reference space through the rig and seat), at 9 and 3 o'clock
+  const refFromWorld = () => new THREE.Matrix4().copy(seat.seat.matrixWorld).invert();
+  const rimWorld = ang => new THREE.Vector3(Math.cos(ang) * 0.17, Math.sin(ang) * 0.17, 0).applyMatrix4(seat.wheelM).applyQuaternion(veh.q).add(veh.p);
+  const setHands = (aL, aR, g = 1) => { const M = refFromWorld(); ctrl.left.p.copy(rimWorld(aL)).applyMatrix4(M); ctrl.right.p.copy(rimWorld(aR)).applyMatrix4(M); ctrl.left.grip = ctrl.right.grip = g; };
+  // where is "left" for the driver? the rim point at angle pi must be on the driver's left
+  const lw = rimWorld(Math.PI).sub(eyeW), carLeft = new THREE.Vector3(1, 0, 0).applyQuaternion(veh.q);
+  ok(lw.dot(carLeft) > 0.12, 'wheel frame: angle pi is on the driver\'s left');
+  setHands(Math.PI, 0); seat.preInput(1 / 72, veh);
+  ok(seat.held && seat.grab.mode === 'both', 'both controllers grab the rim');
+  for (let i = 1; i <= 30; i++) { setHands(Math.PI + 0.02 * i, 0.02 * i); place(); seat.preInput(1 / 72, veh); }
+  ok(near(seat.theta, 0.6, 1e-6), 'hands turn 0.6 rad counter-clockwise -> wheel +0.6 (left)', seat.theta.toFixed(5));
+  ok(near(input.vrWheel, steerFromWheel(0.6, 0), 1e-9), 'input.vrWheel = steer for that angle', input.vrWheel.toFixed(4));
+  // car moves and rotates (hands held fixed relative to the car): steering must not change
+  veh.p.add(new THREE.Vector3(3, 0.4, 2)); veh.q.premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.05, 0.3, -0.1))); place();
+  setHands(Math.PI + 0.6, 0.6); seat.preInput(1 / 72, veh);
+  ok(near(seat.theta, 0.6, 1e-6), 'car moves / rotates: wheel angle unchanged', seat.theta.toFixed(5));
+  // per-frame update (wheel visual, gloves, HUD, haptics, vignette) runs without errors
+  veh.s = 1234; veh.auto = true; veh.wheels = [0, 1, 2, 3].map(i => ({ L: 0.3, contact: true, surf: 'gravel', onRoad: true, slipV: 1 })); veh.speed = 20; veh.v.set(0, 0, 20);
+  let upd = true; try { for (let i = 0; i < 10; i++) seat.update(1 / 72, veh, { phase: 'run', t: 12.3 }, { L: 12000 }, () => {}); } catch (e) { upd = e.message; }
+  ok(upd === true, 'update(): HUD, gloves, haptics, vignette run', upd === true ? '' : upd);
+  ok(near(-sw.rotation.z, 0.6, 1e-9), 'visible wheel follows the hands');
+  const gl = seat.gloves.left.getWorldPosition(new THREE.Vector3()), rimL = rimWorld(Math.PI + 0.6);
+  ok(gl.distanceTo(rimL) < 0.035, 'left glove sits on the rim where the hand holds it', gl.distanceTo(rimL).toFixed(3) + ' m');
+  // horizon lock: rig drops the roll; the hands still land on the rim
+  seat.opt.horizon = true; place();
+  const rigUp = new THREE.Vector3(0, 1, 0).applyQuaternion(rig.quaternion), rigR = new THREE.Vector3(1, 0, 0).applyQuaternion(rig.quaternion);
+  ok(Math.abs(rigR.y) < 1e-9, 'horizon lock: rig has no roll', `rig right.y ${rigR.y.toExponential(1)}`);
+  const rigBack = new THREE.Vector3(0, 0, 1).applyQuaternion(rig.quaternion), carB = new THREE.Vector3(0, 0, -1).applyQuaternion(veh.q);
+  ok(rigBack.distanceTo(carB) < 1e-9, 'horizon lock: keeps heading and pitch');
+  setHands(Math.PI + 0.7, 0.7); seat.preInput(1 / 72, veh);
+  ok(near(seat.theta, 0.7, 1e-6), 'horizon lock: wheel still tracks the hands', seat.theta.toFixed(5));
+  // let go: wheel self-centres, steering returns to the stick
+  ctrl.left.grip = ctrl.right.grip = 0; let k = 0;
+  while (input.vrWheel != null && k < 400) { seat.preInput(1 / 72, veh); k++; }
+  ok(k > 5 && k < 400 && !seat.held, 'released wheel self-centres then hands back to the stick', `${(k / 72).toFixed(2)} s`);
+  // system recentre ('reset') -> next frame re-seats
+  head.p.set(-0.2, 1.1, 0.3); seat.recentre(); seat.preInput(1 / 72, veh); place();
+  ok(head.p.clone().applyMatrix4(seat.seat.matrixWorld).distanceTo(car.eye.clone().applyQuaternion(veh.q).add(veh.p)) < 1e-6, 'recentre again after the user moved');
+}
+console.log(`\n${n - fails}/${n} passed`); process.exit(fails ? 1 : 0);

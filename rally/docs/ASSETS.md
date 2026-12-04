@@ -343,6 +343,8 @@ recording would fill them.
 ## Credits (CC-BY: must appear in the credits screen)
 - "Rally Co-Driver Pacenote Cues" by SentientMattress (https://freesound.org/people/SentientMattress/sounds/833028/), CC BY 4.0. Changes: cut into single calls, faded.
 - "Mannequin Man" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0. Changes: mesh simplified, textures dropped (used as an animation clip source).
+- "Skoda Fabia R5 Rally Car" by SenturyUK (https://sketchfab.com/3d-models/skoda-fabia-r5-rally-car-fe062f0fd05e43a6a32a88a1aa39ef14), CC BY 4.0 (from the GLB's asset metadata). Exterior of the player car.
+- "Rally Car" by SpatialNeglect (https://sketchfab.com/3d-models/rally-car-e0dfd3b6d19947df85002fd8de0a3a02), CC BY-NC 4.0 (non-commercial): cockpit interior, development only until a commercially licensed interior replaces it.
 
 ## Needs owner download (login required; all free; check each licence on the page)
 - Driver for the cockpit, realistic race suit + helmet, CC-BY 4.0, 19.7k tris, T-pose:

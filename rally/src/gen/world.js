@@ -2,6 +2,11 @@
 // never generated geometry.
 import { seedOf, hash } from './rng.js';
 export const GEN_VERSION = 'rally-gen-2';
+// Approved stages (docs/SEEDS.md): stage codes the owner has driven and signed off, listed in the
+// menu (click one to load it into the controls). A string, or { code, name } to give it a name.
+export const APPROVED = [
+  { code: '1977:forest:clear:12:biome:0:1:0.3:0.5:0.5:1:1:rally-gen-2', name: 'Default forest stage' },
+];
 
 export const BIOMES = {
   forest:   { name: 'Dense forest',     relief: 55, ridge: 0.35, treeDensity: 1.0, surface: 'gravel',  ground: ['forrest_ground_01', 'sparse_grass', 'mossy_rock', 'rock_boulder_dry'], ibl: 'misty_pines', fog: [0.62, 0.68, 0.70], snow: 0, dryness: 0.2 },

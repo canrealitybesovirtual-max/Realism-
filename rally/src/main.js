@@ -17,9 +17,11 @@ import { Weather } from './fx/weather.js';
 import { CarAudio } from './fx/audio.js';
 import { Pacenotes } from './pacenotes.js';
 import { Net } from './net/net.js';
+import { VRSeat, requestVR } from './xr/vr.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
+if (params.has('emulate')) await import('./xr/emulate.js').then(m => m.installEmulator(params.get('emulate')));   // IWER WebXR emulator (tests, no headset)
 for (const k of ['seed', 'biome', 'weather', 'km', 'drive', 'quality', 'mp', 'room']) if (params.has(k)) $(k).value = params.get(k);
 // seed modifier controls, built from MODS (docs/SEEDS.md)
 const LABEL = { road: 'Road surface', trend: 'Downhill / uphill', relief: 'Terrain height (0 flat)', jumps: 'Jumps and crests', sharpness: 'Turn sharpness', twist: 'Randomness / twistiness', trees: 'Tree density', width: 'Road width' };
@@ -36,11 +38,11 @@ $('mp').onchange = () => { $('codeRow').hidden = !/join|codriver/.test($('mp').v
 $('mp').onchange();
 let G = null;
 $('play').onclick = () => start(false);
-$('vr').onclick = () => start(true);
+$('vr').onclick = () => start(true, null, requestVR());   // ask for the session inside the click (WebXR needs the gesture)
 if (params.has('auto')) setTimeout(() => start(false), 50);
 if (params.has('mods')) document.getElementById('modsBox').open = true;
 
-async function start(vr, override) {
+async function start(vr, override, xrReq) {
   const sel = override || { seed: $('seed').value, biome: $('biome').value, weather: $('weather').value, stageKm: +$('km').value, drive: $('drive').value, quality: $('quality').value, mp: $('mp').value, code: $('room').value, mods: modsSel() };
   $('load').textContent = 'Generating stage…';
   const net = sel.mp !== 'solo' ? new Net() : null;
@@ -79,16 +81,17 @@ async function start(vr, override) {
   const input = new Input(), pace = new Pacenotes(road, world);
   // ---- camera rig (VR: the rig rides in the car, the headset moves the camera inside it)
   const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
+  const vrs = new VRSeat({ renderer, rig, camera, scene, car, q, input, noWheel: net?.role === 'codriver' });   // src/xr/vr.js: seat, wheel, dash HUD, haptics, comfort
   let camMode = vr ? 0 : 1; const CAMS = ['cockpit', 'chase', 'bonnet'];
   const chase = { p: new THREE.Vector3(), look: new THREE.Vector3(), init: false };
   // preload the start area before the clock starts
   const st = { t: 0, phase: 'loading', count: 3, finish: road.L - 60, best: +localStorage.getItem('rally.best.' + worldCode(world)) || 0, split: [] };
-  G = { renderer, scene, camera, world, road, chunks, veh, car, q, st, net };
+  G = { renderer, scene, camera, world, road, chunks, veh, car, q, st, net, input, rig, vrs };
   $('menu').style.display = 'none';
   const audio = new CarAudio(); audio.start();
   const prof = $('prof'); let showProf = params.has('prof');
   const note = (t, ms = 1600) => { $('note').textContent = t; clearTimeout(note.h); note.h = setTimeout(() => $('note').textContent = '', ms); };
-  if (vr) await enterVR(renderer, q);
+  if (vr) await vrs.enter(xrReq);
   // ---- loop
   let last = performance.now(), fpsT = 0, frames = 0, fps = 0, frameMs = 0;
   const sp = new THREE.Vector3();
@@ -97,9 +100,11 @@ async function start(vr, override) {
     const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
     U.uTime.value += dt;
     const xr = renderer.xr.isPresenting ? renderer.xr : null;
+    if (xr) vrs.preInput(dt, veh);   // controller poses -> wheel angle -> input.vrWheel
     const inp = input.read(dt, xr);
     for (const e of input.events()) {
       if (net?.key(e)) continue;   // multiplayer: start (host), board, spectate target, co-driver calls
+      if (vrs.key(e)) continue;     // VR recentre (right stick click / Home), horizon lock (left stick click / J)
       if (e === 'KeyC') { camMode = (camMode + 1) % 3; note(CAMS[camMode]); }
       else if (e === 'KeyE') veh.shift(1); else if (e === 'KeyQ') veh.shift(-1);
       else if (e === 'KeyR') { veh.resetTo(Math.max(10, veh.s - 10), 0); st.t += 5; st.pen = (st.pen || 0) + 5; note('Reset +5 s'); }
@@ -115,11 +120,11 @@ async function start(vr, override) {
     if (net?.riding) net.applyDriver(veh); else veh.update(dt);   // co-driver / spectator ride in another car
     if (st.phase === 'run') pace.update(veh.s, veh.speed);
     // damage feedback
-    while (veh.impacts.length) { const h = veh.impacts.shift(); car.dent(h.local, h.k); fx.impact(veh, h); audio.impact(h.k, h.what); haptic(renderer, h.k); }
+    while (veh.impacts.length) { const h = veh.impacts.shift(); car.dent(h.local, h.k); fx.impact(veh, h); audio.impact(h.k, h.what); vrs.impact(h.k); }
     car.sync(veh);
     contact.material.opacity = contact.userData.base * veh.wheels.reduce((n, w) => n + (w.contact ? 0.25 : 0), 0);
     // cameras
-    if (xr) { placeRig(rig, car, veh); }
+    if (xr) { vrs.place(veh); }
     else {
       if (camMode === 0) { rig.position.set(0, 0, 0); rig.quaternion.identity(); camera.position.copy(car.eye).applyQuaternion(veh.q).add(veh.p); camera.quaternion.copy(veh.q).multiply(qY180); }
       else if (camMode === 2) { rig.position.set(0, 0, 0); rig.quaternion.identity(); camera.position.set(0, 0.95 - CAR.cogH, 0.9).applyQuaternion(veh.q).add(veh.p); camera.quaternion.copy(veh.q).multiply(qY180); }
@@ -135,6 +140,7 @@ async function start(vr, override) {
       camera.fov = camMode === 1 ? 68 + Math.min(10, Math.abs(veh.speed) * 0.15) : 74; camera.updateProjectionMatrix();
     }
     car.cockpit.visible = camMode === 0 || !!xr;
+    vrs.update(dt, veh, st, road, note);   // XR only: wheel follows the hands, dash HUD, haptics, jolt vignette, foveation
     chunks.update(veh.p, veh.v, q.budgetMs); chunks.vegUpdate(camera);
     sky.follow(veh.p); weather.update(dt, veh, camera);
     fx.update(dt, veh, camera);
@@ -143,7 +149,7 @@ async function start(vr, override) {
     if ((frames & 3) === 0) car.drawGauges({ rpm: veh.rpm, gear: veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : veh.gear - 1, kmh: Math.abs(veh.speed) * 3.6 });
     // HUD
     const gear = veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : veh.gear - 1;
-    $('hud').innerHTML = `<div class="big">${Math.round(Math.abs(veh.speed) * 3.6)}<span style="font-size:16px"> km/h</span></div>gear ${gear}${veh.auto ? ' A' : ''} · ${Math.round(veh.rpm)} rpm<br>${fmt(st.t)} · ${(veh.s / 1000).toFixed(2)} / ${(road.L / 1000).toFixed(1)} km${st.best ? ' · best ' + fmt(st.best) : ''}<br>${dmgText(veh.damage)}${net ? '<br>' + net.status() : ''}`;
+    if (!xr) $('hud').innerHTML = `<div class="big">${Math.round(Math.abs(veh.speed) * 3.6)}<span style="font-size:16px"> km/h</span></div>gear ${gear}${veh.auto ? ' A' : ''} · ${Math.round(veh.rpm)} rpm<br>${fmt(st.t)} · ${(veh.s / 1000).toFixed(2)} / ${(road.L / 1000).toFixed(1)} km${st.best ? ' · best ' + fmt(st.best) : ''}<br>${dmgText(veh.damage)}${net ? '<br>' + net.status() : ''}`;
     const t1 = performance.now();
     lookUpdate(xr ? renderer.xr.getCamera() : camera); render(renderer, scene, camera);
     frameMs = frameMs * 0.9 + (performance.now() - t1 + (t1 - now)) * 0.1; frames++; fpsT += dt; if (fpsT > 0.5) { fps = frames / fpsT; frames = 0; fpsT = 0; }
@@ -157,21 +163,4 @@ async function start(vr, override) {
 const qY180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 const dmgText = d => { const w = Math.max(d.front, d.rear, d.left, d.right); return w > 0.05 ? `damage ${Math.round(w * 100)}%${d.engine > 0.1 ? ' · engine ' + Math.round(d.engine * 100) + '%' : ''}` : ''; };
-// VR: the rig sits so the headset's local origin is the driver's eye in the seat.
-function placeRig(rig, car, veh) {
-  rig.position.copy(car.eye).applyQuaternion(veh.q).add(veh.p);
-  rig.quaternion.copy(veh.q).multiply(qY180);
-  if (!placeRig.ofs) placeRig.ofs = true;
-}
-async function enterVR(renderer, q) {
-  if (!navigator.xr) return;
-  try {
-    const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'hand-tracking'] });
-    await renderer.xr.setSession(s);
-    if (renderer.xr.setFoveation) renderer.xr.setFoveation(q.foveation);
-    // Quest: 90 Hz when the profile can hold it, else 72
-    const rates = s.supportedFrameRates; if (rates && s.updateTargetFrameRate) { const want = q.name === 'Quest 3' ? 72 : 90; if ([...rates].includes(want)) s.updateTargetFrameRate(want).catch(() => {}); }
-  } catch (e) { console.warn('VR', e); }
-}
-function haptic(renderer, k) { const s = renderer.xr.getSession?.(); if (!s) return; for (const src of s.inputSources) src.gamepad?.hapticActuators?.[0]?.pulse?.(Math.min(1, k), 60 + k * 120); }
 window.__rally = () => G;

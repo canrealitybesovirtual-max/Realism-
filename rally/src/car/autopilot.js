@@ -57,10 +57,15 @@ export function autopilot(veh, road, k = 0.65) {
   OUT.steer = Math.max(-1, Math.min(1, delta / lock));
   // speed: throttle / threshold brake, easing off when the wheels slip too much
   const e = vt - v; let thr = e > 1.5 ? 1 : e > 0 ? 0.35 + 0.43 * e : 0, brk = e < -0.8 ? Math.min(1, (-e - 0.8) * 0.3 + 0.25) : 0;
-  let kMin = 0, kMax = 0; for (const w of veh.wheels) if (w.contact) { kMin = Math.min(kMin, w.kappa); kMax = Math.max(kMax, w.kappa); }
+  let kMin = 0, kMax = 0; const W = veh.wheels;
+  for (let i = 0; i < 4; i++) { const w = W[i]; if (w.contact) { kMin = Math.min(kMin, w.kappa); kMax = Math.max(kMax, w.kappa); } }
   if (brk > 0 && kMin < -0.18) brk *= 0.55;
-  if (thr > 0 && kMax > 0.35 && v > 4) thr *= 0.7;
-  if (Math.abs(beta) > 0.2 && v > 5) thr *= Math.max(0, 1 - (Math.abs(beta) - 0.2) * 3);     // lift to catch a slide
+  // traction: keep the driven wheels near peak slip. Two driven wheels (RWD / FWD) carry all the torque,
+  // so they get a proportional cut; a RWD car also lifts earlier when the tail steps out.
+  const two = veh.drive !== 'awd', kT = two ? 0.14 : 0.35;
+  if (thr > 0 && kMax > kT && v > 4) thr *= two ? Math.max(0.15, 1 - (kMax - kT) * 4) : 0.7;
+  const bL = veh.drive === 'rwd' ? 0.12 : 0.2;
+  if (Math.abs(beta) > bL && v > 5) thr *= Math.max(0, 1 - (Math.abs(beta) - bL) * 3);     // lift to catch a slide
   OUT.throttle = thr; OUT.brake = brk; OUT.handbrake = 0; OUT.vt = vt;
   return OUT;
 }

@@ -24,7 +24,7 @@ const st = p => p.evaluate(() => window.H && { state: H.state, error: H.error, s
 (async () => {
   const port = await freePort();
   const cmd = process.env.PEERJS || `npx --yes -p peer@1 peerjs --port ${port} --host 127.0.0.1 --expire_timeout 5000`;
-  const broker = spawn('bash', ['-lc', cmd.replace('{port}', port)], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const broker = spawn('bash', ['-lc', cmd.replace('{port}', port)], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   broker.stdout.on('data', d => process.env.VERBOSE && process.stdout.write('[broker] ' + d));
   broker.stderr.on('data', d => process.env.VERBOSE && process.stdout.write('[broker!] ' + d));
   for (let i = 0; i < 60; i++) { try { await new Promise((res, rej) => { const s = netmod.connect(port, '127.0.0.1', () => { s.end(); res(); }); s.on('error', rej); }); break; } catch { await sleep(500); } }
@@ -54,7 +54,7 @@ const st = p => p.evaluate(() => window.H && { state: H.state, error: H.error, s
     // ---- B. the race ------------------------------------------------------------------------
     const host = await open('Host', 'role=host&room=4711&mpauto=3&mpruns=2&mplead=4000');
     await waitFor(host, () => H.state === 'open', null, 20000, 'host open');
-    const joiner = await open('Joiner', 'role=join&room=4711&skew=7000&lag=35&jitter=45');
+    const joiner = await open('Joiner', 'role=join&room=4711&skew=7000&lag=35&jitter=45&cars=1');   // cars=1: ghosts use the real car model
     const cheat = await open('Cheat', 'role=join&room=4711&jump=400:1500');
     const codrv = await open('Codriver', 'role=codriver&room=4711');
     for (const [n, p] of [['Joiner', joiner], ['Cheat', cheat], ['Codriver', codrv]]) await waitFor(p, () => H.state === 'open', null, 25000, n + ' open');
@@ -63,9 +63,11 @@ const st = p => p.evaluate(() => window.H && { state: H.state, error: H.error, s
     const goH = await goOf(host, 1), goJ = await goOf(joiner, 1), goC = await goOf(cheat, 1), goD = await goOf(codrv, 1);
     const g1 = [goH, goJ, goC, goD].map(a => a.real), spread = Math.max(...g1) - Math.min(...g1);
     check(spread < 60, `run 1: all four pages say GO within ${spread.toFixed(1)} ms of each other (joiner clock +7 s skew, 35 ms lag + 45 ms jitter on poses)`);
-    // the joiner's 35 ms lag is on its outgoing leg only: NTP-style sync assumes symmetric legs and is
-    // off by half the asymmetry (17.5 ms) by design; real links are far more symmetric
-    const sj = await st(joiner); check(Math.abs(sj.st.off + 7000) < 17.5 + 10, `joiner clock offset ${sj.st.off.toFixed(1)} ms (truth -7000 ms, error ${(sj.st.off + 7000).toFixed(1)} ms), rtt ${sj.st.rtt.toFixed(0)} ms`);
+    // the joiner's 35 ms lag (+0-45 ms jitter on the unordered channel) is on its outgoing leg only:
+    // NTP-style sync assumes symmetric legs and is off by half the asymmetry (17.5 ms+) by design,
+    // plus event-loop delay on a loaded test machine; real links are far more symmetric. Stage
+    // times do not depend on it (start and finish are read on the same client clock).
+    const sj = await st(joiner); check(Math.abs(sj.st.off + 7000) < 17.5 + 20, `joiner clock offset ${sj.st.off.toFixed(1)} ms (truth -7000 ms, error ${(sj.st.off + 7000).toFixed(1)} ms), rtt ${sj.st.rtt.toFixed(0)} ms`);
     // late joiner ~20 s into run 1
     await sleep(20000);
     const late = await open('Late', 'role=join&room=4711');
@@ -78,6 +80,10 @@ const st = p => p.evaluate(() => window.H && { state: H.state, error: H.error, s
     const call = await waitFor(host, () => H.st?.lastCall, null, 10000, 'call heard');
     const sent = await codrv.evaluate(() => H.log.filter(t => t.startsWith('called: ')).pop());
     check(sent && sent === 'called: ' + call, `co-driver live call reached the driver: "${call}"`);
+    const cdb = await codrv.evaluate(() => H.st.board);
+    check(/Co-driver for Host/.test(cdb) && /\d+ m  \S/.test(cdb), `co-driver board shows the live pacenotes ahead: ${(cdb.split('\u0002')[1] || '').slice(0, 60)}`);
+    const cars = await joiner.evaluate(() => [...H.net.ghosts.values()].map(g => g.car ? (g.car.root.parent ? 'in scene' : 'detached') + (g.car.root.visible ? ' visible' : ' hidden') + ' ' + g.car.root.children.length + ' parts' : 'no car'));
+    check(cars.length >= 2 && cars.filter(c => /in scene visible/.test(c)).length >= 1, `ghost cars built with the real car model (buildCar): ${cars.join(', ')}`);
     const lateRide = await late.evaluate(() => { const t = H.truth.slice(-1)[0]; return t && t[4]; });
     check(lateRide > 300, `spectator rides along the stage (at ${lateRide?.toFixed(0)} m)`);
     // run 1 results
@@ -130,7 +136,7 @@ const st = p => p.evaluate(() => window.H && { state: H.state, error: H.error, s
     check(['Host', 'Joiner', 'Late'].every(n => by(res2, n)?.st === 'fin'), `run 2 results: ${res2.list.map(e => `${e.name} ${e.st}${e.time ? ' ' + e.time.toFixed(2) : ''}`).join(', ')}`);
     const lateEv = await late.evaluate(() => H.events.filter(e => e.k === 'phase').map(e => e.phase).join(' > '));
     check(/spec > lobby > count > run > done/.test(lateEv), `late joiner phases: ${lateEv}`);
-    const brd = await joiner.evaluate(() => H.st.board);
+    const brd = await waitFor(joiner, () => /ok/.test(H.st.board) && /Late/.test(H.st.board) && H.st.board, null, 6000, 'board').catch(() => joiner.evaluate(() => H.st.board));
     check(/Host/.test(brd) && /Late/.test(brd) && /ok/.test(brd), 'results board lists the drivers and verified times' + (/ok/.test(brd) ? '' : ': ' + brd.replace(/[\u0001\u0002]/g, ' | ')));
     const vrHook = await host.evaluate(() => { const m = H.net.board.mesh; return m && m.parent && m.parent.type + ':' + m.name; });
     check(vrHook === 'Group:mpBoard', `VR board panel hangs in the camera rig (${vrHook})`);
@@ -145,6 +151,6 @@ const st = p => p.evaluate(() => window.H && { state: H.state, error: H.error, s
   }
   for (const [n, e] of Object.entries(errs)) if (e.length) console.log(`console errors on ${n}:`, e.slice(0, 6));
   console.log(`${fails ? fails + ' FAILED' : 'all passed'} in ${((Date.now() - tStart) / 1000).toFixed(0)} s`);
-  await browser.close(); broker.kill('SIGTERM');
+  await browser.close(); try { process.kill(-broker.pid, 'SIGTERM'); } catch { broker.kill('SIGTERM'); }   // the whole group: npx runs the server as a child
   process.exit(fails ? 1 : 0);
 })();

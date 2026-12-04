@@ -39,9 +39,9 @@ Branch `rally-sim`, everything under `rally/`. Open `rally/index.html` through a
 | 4 | Ground realism: terrain texturing (stochastic tiling, scans), shoulders, ditches, debris | |
 | 5 | Car: GLB exterior + cockpit, wheels / steering / suspension sync, LODs, eye point | |
 | 6 | Realism review: judges compare screenshots with real rally photos; fix list; repeat | |
-| 7 | Physics validation: autopilot full-stage runs per surface / drivetrain, tuning | |
+| 7 | Physics validation: autopilot full-stage runs per surface / drivetrain, tuning | done (tools/tests/physics.mjs; road self-crossings left, see NEXT.md) |
 | 8 | VR: wheel grab, seated recentre, comfort, haptics, world-space HUD, frame rate | |
-| 9 | Multiplayer: host-authoritative countdown and results, ghosts, co-driver | |
+| 9 | Multiplayer: host-authoritative countdown and results, ghosts, co-driver | done, headless-tested (NEXT.md item 3); real-device test open |
 | 10 | Weather / biome pass: each biome and weather screenshot-checked | |
 | 11 | Performance: Quest budget (tris, draws, texture memory), profiling overlay numbers | |
 | 12 | Credits screen (CC-BY), approved-seed list, determinism test, autorun stage test | |

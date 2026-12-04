@@ -119,6 +119,46 @@ async function texture(t, name, alphaFile, opts = {}) {
   texDone.set(key, name); return name;
 }
 
+
+// ---------- photographed-blade grass tufts (ambientCG Foliage blades, tools/build_blades.py) ----------
+const BLADES = existsSync(join(SRC, 'blades.json')) ? JSON.parse(readFileSync(join(SRC, 'blades.json'))) : [];
+function tuftPatch(T, lod) {
+  const rnd = hrand(T.seed * 104729 + 17), pos = [], nor = [], uv = [], col = [], idx = [];
+  const pick = type => { const l = BLADES.filter(b => b.type === type && !b.horizontal); return l[Math.floor(rnd() * l.length)]; };
+  const SEG = lod ? 2 : 4;
+  const blade = (rx, rz, L, type, lean) => {
+    const b = pick(type); if (!b) return; const w = Math.min(0.06, L * b.aspect * (type === 'seed' ? 1 : 1.15)), a = rnd() * 6.283, dx = Math.cos(a), dz = Math.sin(a);
+    const tw = (rnd() - 0.5) * 1.2, wx = -dz * Math.cos(tw), wz = dx * Math.cos(tw), wy = Math.sin(tw) * 0.2;
+    const tint = [0.92 + rnd() * 0.16, 0.92 + rnd() * 0.16, 0.85 + rnd() * 0.2], base = pos.length / 3;
+    let x = rx, y = 0, z = rz;
+    for (let k = 0; k <= SEG; k++) {
+      const t = k / SEG, th = lean * Math.pow(t, 1.6), tx = dx * Math.sin(th), ty = Math.cos(th), tz = dz * Math.sin(th);
+      const ww = w * (type === 'seed' ? 0.5 : 0.5 * (1 - 0.25 * t));
+      pos.push(x - wx * ww, y - wy * ww, z - wz * ww, x + wx * ww, y + wy * ww, z + wz * ww);
+      // normal: blade face bent toward up (soft, grass-like lighting)
+      let nx = wy * tz - wz * ty, ny = wz * tx - wx * tz, nz = wx * ty - wy * tx; nx = nx * 0.45; ny = ny * 0.45 + 0.75; nz = nz * 0.45; const l = Math.hypot(nx, ny, nz);
+      nor.push(nx / l, ny / l, nz / l, nx / l, ny / l, nz / l);
+      const v = b.uv[1] + (b.uv[3] - b.uv[1]) * t; uv.push(b.uv[0], v, b.uv[2], v);
+      const ao = 0.5 + 0.5 * Math.pow(t, 0.7); for (let j = 0; j < 2; j++) col.push(tint[0] * ao, tint[1] * ao, tint[2] * ao);
+      if (k < SEG) { x += tx * L / SEG; y += ty * L / SEG; z += tz * L / SEG; }
+    }
+    for (let k = 0; k < SEG; k++) { const q = base + k * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+  };
+  const keep = () => !lod || rnd() < 0.45;
+  for (let t = 0; t < T.tufts; t++) {
+    const a = rnd() * 6.283, r = Math.sqrt(rnd()) * T.r, cx = Math.cos(a) * r, cz = Math.sin(a) * r, n = T.blades[0] + Math.floor(rnd() * (T.blades[1] - T.blades[0]));
+    for (let i = 0; i < n; i++) { const aa = rnd() * 6.283, rr = rnd() * 0.12, L = T.h[0] + rnd() * (T.h[1] - T.h[0]), type = rnd() < T.seed_ ? 'seed' : rnd() < T.thin ? 'thin' : 'blade';
+      if (keep()) blade(cx + Math.cos(aa) * rr, cz + Math.sin(aa) * rr, type === 'seed' ? L * 1.35 : L, type, 0.25 + rnd() * rnd() * 1.3); }
+  }
+  for (let i = 0; i < T.loose; i++) { const a = rnd() * 6.283, r = Math.sqrt(rnd()) * (T.r + 0.15), L = T.h[0] * 0.8 + rnd() * (T.h[1] - T.h[0]) * 0.8; if (keep()) blade(Math.cos(a) * r, Math.sin(a) * r, L, rnd() < T.thin ? 'thin' : 'blade', 0.3 + rnd() * 1.0); }
+  return { pos: new Float32Array(pos), nor: new Float32Array(nor), uv: new Float32Array(uv), col: new Float32Array(col), idx: new Uint32Array(idx) };
+}
+const TUFTS = [
+  { id: 'tuftA', seed: 11, tufts: 6, blades: [20, 34], r: 0.62, h: [0.22, 0.55], seed_: 0.04, thin: 0.25, loose: 40 },
+  { id: 'tuftB', seed: 23, tufts: 7, blades: [24, 40], r: 0.7, h: [0.3, 0.75], seed_: 0.12, thin: 0.3, loose: 50 },
+  { id: 'tuftC', seed: 37, tufts: 8, blades: [18, 28], r: 0.66, h: [0.12, 0.32], seed_: 0.0, thin: 0.35, loose: 60 },
+];
+
 const json = { props: {} }, bin = new Bin(), report = [];
 for (const A of ASSETS) {
   let parts0;   // list of {pos,nor,uv,idx,mat}
@@ -168,6 +208,14 @@ for (const A of ASSETS) {
   let size = [0, 0, 0]; { let mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9]; for (const d of parts0) for (let i = 0; i < d.pos.length; i += 3) for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], d.pos[i + k]); mx[k] = Math.max(mx[k], d.pos[i + k]); } size = mx.map((v, k) => +(v - mn[k]).toFixed(3)); }
   json.props[A.id] = { lods, size, cards: !!A.cards };
   report.push({ id: A.id, srcTris: tot0, lod0: lods[0].reduce((s, p) => s + p.tris, 0), lod1: lods[1].reduce((s, p) => s + p.tris, 0), size: size.join('x') });
+}
+
+for (const T of TUFTS) {
+  const lods = [0, 1].map(L => { const d = tuftPatch(T, L);
+    return [{ mat: 'blades', tex: { map: 'blades_c', nor: 'blades_n', arm: null }, flip: true, cut: true, double: true, rough: 0.85, color: [1, 1, 1], vcol: bin.add(d.col),
+      pos: bin.add(d.pos), nor: bin.add(d.nor), uv: bin.add(d.uv), idx: bin.add(d.idx), tris: d.idx.length / 3 }]; });
+  json.props[T.id] = { lods, size: [T.r * 2 + 0.3, T.h[1], T.r * 2 + 0.3], cards: true };
+  report.push({ id: T.id, srcTris: 0, lod0: lods[0][0].tris, lod1: lods[1][0].tris, size: 'blades' });
 }
 writeFileSync(join(OUT, 'props.bin'), bin.buf()); writeFileSync(join(OUT, 'props.json'), JSON.stringify(json));
 console.table(report); console.log('props.bin', (bin.off / 1e6).toFixed(2), 'MB');

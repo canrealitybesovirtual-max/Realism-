@@ -50,6 +50,11 @@ rally photos before it is called done.
   a fixed world point keeps the same sub-texel position while the camera moves and turns). Light 0 is the sun,
   cascade lights 1..n are dark; the patched `lights_fragment_begin` picks the finest cascade per fragment and blends
   across a 6 % border band. Every material gets it automatically (no per-material setup).
+- Caster sets: vegetation is instanced per chunk / pool and frustum-culled for the camera, so each cascade draws
+  compact copies of only the casters inside its light-space footprint (rebuilt as it moves; coarser cascades use the
+  next LOD, Quest the cheapest), taken from the vegetation pool's unculled band lists, so trees behind or beside the
+  camera still shade the road. Quest numbers at the start of seed 1977 (forest, chase cam): main pass 193 calls /
+  0.76 M tris; cascade 0 128 calls / 0.25 M; cascade 1 (every 2nd frame) 105 calls / 0.38 M.
 - Bench for quick checks: `tools/lighttest.html?cam=near|far|top|low&sun=<elev>,<az>&weather=..&real&wet=1&terrcast`
   (the game's sky / look / road / terrain on a small scene, seconds instead of a full stage load).
 

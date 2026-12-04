@@ -209,6 +209,7 @@ export class SunCascades {
   update(cam) {
     if (!cam.isArrayCamera) cam.updateWorldMatrix(true, false);   // XR cameras are posed by WebXRManager
     const u = this.corners(cam); this.frame++;
+    if (!u.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))) return;   // XR camera before its first pose
     let cx = 0, cy = 0; for (const p of u) { cx += p.x / 4; cy += p.y / 4; }
     // light-space footprint (x, y, depth) of each slice: a caster can only shadow a receiver with
     // the same light-space x, y, so this bounds what each cascade needs to draw
@@ -363,9 +364,9 @@ export function setupLook(renderer, scene, camera, q, sky) {
   comp.addPass(new RenderPass(scene, camera));
   const ao = new GTAOPass(scene, camera, w, h);
   ao.setGBuffer(rt.depthTexture, null);                 // depth of the main pass, normals from depth
-  ao.updateGtaoMaterial({ radius: 1.2, distanceExponent: 1.6, thickness: 1.5, scale: 1.0, samples: 12, distanceFallOff: 1.0 });
+  ao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.4, thickness: 1.8, scale: 1.7, samples: 16, distanceFallOff: 1.0 });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
-  ao.blendIntensity = 0.8;
+  ao.blendIntensity = 0.9;
   const aoRender = ao.render.bind(ao);   // the composer ping-pongs: read the depth of this frame's buffer
   ao.render = (r, wb, rb, ...x) => { ao.gtaoMaterial.uniforms.tDepth.value = ao.pdMaterial.uniforms.tDepth.value = rb.depthTexture; aoRender(r, wb, rb, ...x); };
   if (P.has('aoview')) ao.output = GTAOPass.OUTPUT.Denoise;     // debug: show the AO term alone

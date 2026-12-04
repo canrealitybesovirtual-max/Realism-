@@ -87,7 +87,7 @@ export class VegPool {
   }
   upload(b, n) {
     if (!b.mat && n === 0) return;
-    for (const m of b.meshes) m.count = n;
+    for (const m of b.meshes) { m.count = n; m.visible = n > 0; }
     for (const [a, sz] of [[b.mat, 16], [b.col, 3], [b.inst, 2]]) { a.clearUpdateRanges(); if (n) a.addUpdateRange(0, n * sz); a.needsUpdate = true; }
   }
   update(camera) {

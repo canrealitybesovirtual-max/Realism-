@@ -205,7 +205,13 @@ export class Net {
     let tries = 0;
     const again = () => {
       if (!this.hostLost || this.peer.destroyed) return;
-      if (++tries > 6) { this.say('The host is gone: you are driving solo now', 6000); this.spec = false; return; }
+      if (++tries > 6) {
+        this.say('The host is gone: you are driving solo now', 6000);
+        // waiting on the line or spectating: give this client its own start (times unverified)
+        const ph = this.st?.phase; this.spec = false;
+        if ((ph === 'lobby' || ph === 'spec') && this.role !== 'codriver') { if (ph === 'spec' && this.veh) { this.veh.resetTo(START_S, 0); this.veh.s = START_S; } this.st.phase = 'lobby'; this.race = { run: this.myRun + 1, phase: 'count', at: this.now() + 4000, entrants: [this.id], finish: this.finishS }; }
+        return;
+      }
       this.dial(() => {}, false).catch(() => setTimeout(again, 3000));
     };
     setTimeout(again, 1500);
@@ -422,7 +428,9 @@ export class Net {
   }
   // ---- spectating / co-driver ----------------------------------------------------------------
   nextTarget() {
-    const ids = this.roster.filter(r => r.role === 'driver' && r.id !== this.id).map(r => r.id);
+    // drivers still on the stage first, then the rest
+    const racing = id => this.results.list.some(e => e.id === id && e.st === 'racing') ? 0 : 1;
+    const ids = this.roster.filter(r => r.role === 'driver' && r.id !== this.id).map(r => r.id).sort((a, b) => racing(a) - racing(b));
     if (!ids.length) { this.rideId = this.hostId; return; }
     const i = ids.indexOf(this.rideId); this.rideId = ids[(i + 1) % ids.length];
     if (this.role === 'codriver') this.sendHost({ t: 'ride', id: this.rideId });

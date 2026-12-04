@@ -116,9 +116,11 @@ const SKY_GLSL = /* glsl */`
 uniform sampler2D uLut; uniform vec3 uSunDir, uSunE, uSkyE, uOvL, uAlb, uWall; uniform float uOver, uOvW, uCanopy, uEnv, uTime, uFogD;
 varying vec3 vD;
 vec2 skyUV(vec3 d){ float e = asin(clamp(d.y, -1., 1.)); return vec2(atan(d.z, d.x) / 6.2831853 + .5, .5 + .5 * sign(e) * sqrt(abs(e) / 1.5707963)); }
+uniform sampler2D uCloud;
 float sh(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
 float sn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(sh(i),sh(i+vec2(1,0)),f.x), mix(sh(i+vec2(0,1)),sh(i+vec2(1,1)),f.x), f.y); }
-float sfb(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++){ s += a * sn(p); p = mat2(1.6,1.2,-1.2,1.6) * p; a *= .5; } return s; }
+// 5-octave fbm baked into a tileable texture (one fetch instead of ~20 hashes per sky pixel; Quest)
+float sfb(vec2 p){ return texture2D(uCloud, p * .125).r; }
 vec3 skyRadiance(vec3 d){
   float y = max(d.y, -.02); vec3 dd = normalize(vec3(d.x, y, d.z));
   vec3 L = texture2D(uLut, skyUV(dd)).rgb;
@@ -143,6 +145,26 @@ vec3 envGround(vec3 d){
 }
 `;
 
+// tileable fbm (value noise, periodic lattice) for the cloud layer, made once
+let CLOUD = null;
+function cloudTexture() {
+  if (CLOUD) return CLOUD;
+  const N = 256, data = new Uint8Array(N * N); let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const oct = [8, 16, 32, 64, 128].map(P => { const g = new Float32Array(P * P); for (let i = 0; i < g.length; i++) g[i] = rnd(); return { P, g }; });
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    let s = 0, a = 0.5;
+    for (const { P, g } of oct) {
+      const fx = x / N * P, fy = y / N * P, ix = Math.floor(fx), iy = Math.floor(fy); let tx = fx - ix, ty = fy - iy; tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty);
+      const v = (i, j) => g[((j % P) * P) + (i % P)];
+      s += a * ((v(ix, iy) * (1 - tx) + v(ix + 1, iy) * tx) * (1 - ty) + (v(ix, iy + 1) * (1 - tx) + v(ix + 1, iy + 1) * tx) * ty); a *= 0.5;
+    }
+    data[y * N + x] = Math.round(Math.min(1, s) * 255);
+  }
+  CLOUD = new THREE.DataTexture(data, N, N, THREE.RedFormat, THREE.UnsignedByteType);
+  CLOUD.wrapS = CLOUD.wrapT = THREE.RepeatWrapping; CLOUD.magFilter = THREE.LinearFilter; CLOUD.minFilter = THREE.LinearMipmapLinearFilter; CLOUD.generateMipmaps = true; CLOUD.needsUpdate = true;
+  return CLOUD;
+}
 // haze toward the sky at infinite distance (the table already holds the clear air)
 const ATMO_SKY = /* glsl */`
 vec3 atmoSky(vec3 L, vec3 d){
@@ -181,7 +203,7 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
   const uni = () => ({
     uLut: { value: lut }, uSunDir: { value: sunDir }, uSunE: { value: new THREE.Vector3(...sunE) }, uSkyE: { value: new THREE.Vector3(skyE, skyE, skyE) },
     uOvL: { value: new THREE.Vector3(...ovTint.map(x => x * ovLum)) }, uOvW: { value: ovW }, uOver: { value: cover }, uAlb: { value: new THREE.Vector3(...alb) },
-    uWall: { value: new THREE.Vector3() }, uFogD: { value: fogD }, uCanopy: { value: A.canopy * Math.min(1, B.treeDensity * 1.2) }, uEnv: { value: 0 }, uTime: U.uTime,
+    uWall: { value: new THREE.Vector3() }, uFogD: { value: fogD }, uCloud: { value: cloudTexture() }, uCanopy: { value: A.canopy * Math.min(1, B.treeDensity * 1.2) }, uEnv: { value: 0 }, uTime: U.uTime,
   });
   // ---- the visible dome: sky + sun disk + clouds, then the same haze as the terrain at infinity
   const domeMat = new THREE.ShaderMaterial({
