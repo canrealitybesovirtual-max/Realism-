@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { buildComplex, LAY } from '../zc-build.mjs';
 import { packLevel, vertexLitList, LMCFG } from '../zc-light.mjs';
+import { MeshoptSimplifier } from '../../cqc/vendor/meshopt/meshopt_simplifier.js';
+await MeshoptSimplifier.ready;
 
 const HERE = dirname(fileURLToPath(import.meta.url)), OUT = join(HERE, '..', 'bake');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
@@ -26,7 +28,9 @@ function setup(key) {
   const nT = T.length / 2, tri = new Float32Array(nT * 9), tref = new Int32Array(T);
   for (let t = 0; t < nT; t++) { if (T[2 * t] < 0) continue; const A = lv.cells[T[2 * t]].A, v = T[2 * t + 1]; for (let k = 0; k < 9; k++) tri[t * 9 + k] = A.p[v * 3 + k]; }
   tri.set(PT.tri, (nT - PT.ref.length) * 9);
-  const bvh = buildBVH(tri, nT);
+  const bvh = buildBVH(tri, nT); TREF = tref;
+  const kids = lv.props.map(() => []); lv.props.forEach((pr, i) => { if (pr.par !== undefined && kids[pr.par]) kids[pr.par].push(i); });
+  const propSkip = i => { const st = new Set([i, ...kids[i]]); const pr = lv.props[i]; if (pr.par !== undefined) { st.add(pr.par); for (const j of kids[pr.par]) st.add(j); } return st; };
   // samples: lightmap texels, then vertex-lit vertices (deduped), then door leaf points (2 per door)
   const S = [];                                         // px py pz nx ny nz
   lv.cells.forEach(c => c.A.q.forEach((q, qi) => {
@@ -50,12 +54,13 @@ function setup(key) {
     for (const sg of [1, -1]) S.push(cx2 + d.n[0] * 0.3 * sg, cy, cz + d.n[1] * 0.3 * sg, d.n[0] * sg, 0, d.n[1] * sg);
   }
   const propS = S.length / 6;                            // baked models (lv.props): one point in front of each, at mid height (pr.ly when set)
-  for (const pr of lv.props) { const l = Math.hypot(pr.n[0], pr.n[1]) || 1, nx = pr.n[0] / l, nz = pr.n[1] / l; S.push(pr.p[0] + nx * 0.25, pr.ly ?? pr.p[1] + 0.8, pr.p[2] + nz * 0.25, nx, 0, nz); }
+  for (const pr of lv.props) { const l = Math.hypot(pr.n[0], pr.n[1]) || 1, nx = pr.n[0] / l, nz = pr.n[1] / l, hi = pr.wall || pr.p[1] - lv.y0 > 0.6, o = pr.wall ? 0.15 : 0.25;   // wall / high things (vents, panels): at their own height (a vent's point was over the ceiling: black)
+    S.push(pr.p[0] + nx * o, pr.ly ?? (hi ? pr.p[1] + 0.05 : pr.p[1] + 0.8), pr.p[2] + nz * o, nx, 0, nz); }
   const smp = new Float32Array(S);
   // hit -> which sample holds the direct light at that point (texel of its quad, or the nearest vertex-lit vertex)
   const quadBase = []; { let b = 0; lv.cells.forEach((c, ci) => { quadBase[ci] = []; c.A.q.forEach((q, qi) => { quadBase[ci][qi] = b; const r = c.A.qr[qi]; b += r[2] * r[3]; }); }); }
   const vlIndex = lv.cells.map(() => null); { let k = 0; for (let j = 0; j < vl.length; j += 2) { const ci = vl[j]; (vlIndex[ci] ||= new Map()).set(vl[j + 1], vmap[k++]); } }
-  return { lv, pack, tri, tref, nT, bvh, smp, nTex, nVert, doorS, propS, vmap, quadBase, vlIndex, nProp: PT.n, nPropT: PT.ref.length };
+  return { propSkip, lv, pack, tri, tref, nT, bvh, smp, nTex, nVert, doorS, propS, vmap, quadBase, vlIndex, nProp: PT.n, nPropT: PT.ref.length };
 }
 
 // ---------------------------------------------------------------- props as occluders
@@ -64,7 +69,7 @@ function setup(key) {
 // by its bounding box shrunk 6 % (boxes, drums, machines, crates). Same pose as zc-props (turn about y, then the spot).
 const PROP_ALB = 0.32;                                   // light a prop throws back onto what is near it (mean albedo)
 const OPEN = new Set(['rack', 'mshelf', 'bookshelf', 'desk', 'chair', 'bed', 'bunk', 'toolcart', 'scart', 'handtruck', 'ladder', 'wheelchair', 'welder', 'drillpress', 'stool', 'stool3', 'crutches', 'morgue']);
-const SKIP = new Set(['ext', 'bunkerdoor', 'fluo', 'pipelamp', 'searchlight', 'torch']);
+const SKIPK = new Set(['ext', 'bunkerdoor', 'fluo', 'pipelamp', 'searchlight', 'torch']);
 const KITK = { crateA: 'crateA', crateC: 'crateC', crateD: 'crateD', ahu: 'plant', vent: 'vent' }, LKB = { w: 0.9, d: 0.45, h: 1.86 };
 let PHM = null;
 function phLoad() {
@@ -72,6 +77,21 @@ function phLoad() {
   const M = join(HERE, '..', 'models');
   PHM = { ph: JSON.parse(readFileSync(join(M, 'ph.json'), 'utf8')).protos, phb: readFileSync(join(M, 'ph.bin')), kit: JSON.parse(readFileSync(join(M, 'kit.json'), 'utf8')).protos, box: {} };
   return PHM;
+}
+// a photoscanned prop's far mesh (all non-glass parts), simplified to ~260 triangles for the bake (cached per kind)
+function simpOf(k, P) {
+  const C = PHM.simp || (PHM.simp = {}); if (k in C) return C[k];
+  const { phb } = PHM, pos = [], ix = [];
+  for (const part of P.parts) {
+    if (part.mat.glass) continue;
+    const v = new Float32Array(phb.buffer, phb.byteOffset + part.pos, part.nv * 3), b = pos.length / 3;
+    const f = part.i16 ? new Uint16Array(phb.buffer, phb.byteOffset + part.far.o, part.far.n) : new Uint32Array(phb.buffer, phb.byteOffset + part.far.o, part.far.n);
+    for (let i = 0; i < v.length; i++) pos.push(v[i]); for (let i = 0; i < f.length; i++) ix.push(f[i] + b);
+  }
+  if (!ix.length) return (C[k] = null);
+  const V = new Float32Array(pos); let I = new Uint32Array(ix);
+  if (I.length > 780) { try { const [r] = MeshoptSimplifier.simplifySloppy(I, V, 3, null, 780, 0.03); if (r && r.length >= 36) I = r; } catch (e) { /* keep the far mesh */ } }
+  return (C[k] = { v: V, ix: I });
 }
 function propOccluders(lv) {
   const { ph, phb, kit, box } = phLoad(), tri = [], ref = []; let n = 0;
@@ -88,13 +108,17 @@ function propOccluders(lv) {
     return (box[k] = { mn: c.map((x, a) => x - h[a]), mx: c.map((x, a) => x + h[a]) });
   };
   lv.props.forEach((pr, i) => {
-    if (pr.npc || SKIP.has(pr.k)) return;
+    if (pr.npc || SKIPK.has(pr.k)) return;
     const P = ph[pr.k]; if (P && P.parts.some(x => x.mat.emissive)) return;
     const b = bounds(pr.k); if (!b || Math.max(b.mx[0] - b.mn[0], b.mx[1] - b.mn[1], b.mx[2] - b.mn[2]) < 0.3) return;
     const a = Math.atan2(pr.n[0], pr.n[1]) + (pr.rot || 0), c = Math.cos(a), s = Math.sin(a);
     const xf = (x, y, z) => [c * x + s * z + pr.p[0], y + pr.p[1], -s * x + c * z + pr.p[2]];   // = makeRotationY(a), then the spot
     const add = (p0, p1, p2) => { tri.push(...p0, ...p1, ...p2); ref.push(i); };
-    if (P && OPEN.has(pr.k)) {
+    const SM = P && !OPEN.has(pr.k) ? simpOf(pr.k, P) : null;
+    if (SM) {                                                   // the prop's own shape, simplified (round drums cast round shadows)
+      const W = j => xf(SM.v[3 * j], SM.v[3 * j + 1], SM.v[3 * j + 2]);
+      for (let t = 0; t < SM.ix.length; t += 3) add(W(SM.ix[t]), W(SM.ix[t + 1]), W(SM.ix[t + 2]));
+    } else if (P && OPEN.has(pr.k)) {
       for (const part of P.parts) {
         if (part.mat.glass) continue;
         const v = f32(part.pos, part.nv * 3), ix = part.i16 ? new Uint16Array(phb.buffer, phb.byteOffset + part.far.o, part.far.n) : new Uint32Array(phb.buffer, phb.byteOffset + part.far.o, part.far.n);
@@ -134,6 +158,7 @@ function buildBVH(tri, nT) {
 const stk = new Int32Array(256);
 // closest hit within tmax; returns t (or tmax if none); sets HIT.tri, HIT.u, HIT.v
 const HIT = { tri: -1, u: 0, v: 0 };
+let TREF = null, SKIP = null;                          // SKIP: props whose triangles a ray ignores (a prop's own light sample: itself, its holder, what stands on it)
 function trace(B, tri, ox, oy, oz, dx, dy, dz, tmax, any) {
   const N = B.N, C = B.C, idx = B.idx, ix = 1 / dx, iy = 1 / dy, iz = 1 / dz;
   let sp = 0, best = tmax; stk[sp++] = 0; HIT.tri = -1;
@@ -149,6 +174,7 @@ function trace(B, tri, ox, oy, oz, dx, dy, dz, tmax, any) {
     if (c1 < 0) {
       for (let k = C[n * 2], e = k - c1; k < e; k++) {
         const t = idx[k], b = t * 9;
+        if (SKIP && TREF[2 * t] < 0 && SKIP.has(-1 - TREF[2 * t])) continue;
         const e1x = tri[b + 3] - tri[b], e1y = tri[b + 4] - tri[b + 1], e1z = tri[b + 5] - tri[b + 2];
         const e2x = tri[b + 6] - tri[b], e2y = tri[b + 7] - tri[b + 1], e2z = tri[b + 8] - tri[b + 2];
         const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x, det = e1x * px + e1y * py + e1z * pz;
@@ -214,10 +240,12 @@ if (!isMainThread) {
   const ctx = setup(key), lights = ctx.lv.lights, S = ctx.smp, o2 = [0, 0, 0, 0, 0, 0, 0, 0];
   if (phase === 'direct') {
     const D = new Float32Array(Dsab);
-    for (let s = from; s < to; s++) { direct(ctx, lights, S[6 * s], S[6 * s + 1], S[6 * s + 2], S[6 * s + 3], S[6 * s + 4], S[6 * s + 5], o2); for (let c = 0; c < DS; c++) D[DS * s + c] = o2[c]; }
+    for (let s = from; s < to; s++) { SKIP = s >= ctx.propS ? ctx.propSkip(s - ctx.propS) : null; direct(ctx, lights, S[6 * s], S[6 * s + 1], S[6 * s + 2], S[6 * s + 3], S[6 * s + 4], S[6 * s + 5], o2); for (let c = 0; c < DS; c++) D[DS * s + c] = o2[c]; }
+    SKIP = null;
   } else {
     const D = new Float32Array(Dsab), R = new Float32Array(Rsab), H = hemi(K);
     for (let s = from; s < to; s++) {
+      SKIP = s >= ctx.propS ? ctx.propSkip(s - ctx.propS) : null;
       const px = S[6 * s], py = S[6 * s + 1], pz = S[6 * s + 2], nx = S[6 * s + 3], ny = S[6 * s + 4], nz = S[6 * s + 5];
       const ref = Math.abs(ny) < 0.9 ? [0, 1, 0] : [1, 0, 0];
       let tx = ref[1] * nz - ref[2] * ny, ty = ref[2] * nx - ref[0] * nz, tz = ref[0] * ny - ref[1] * nx; const tl = Math.hypot(tx, ty, tz); tx /= tl; ty /= tl; tz /= tl;
@@ -253,7 +281,7 @@ async function run(key, K, nW) {
   })));
   await phase('direct'); console.log(`  direct ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   await phase('gather'); console.log(`  bounce ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-  const D = new Float32Array(Dsab), R = new Float32Array(Rsab), BOUNCE = 1.35;
+  const D = new Float32Array(Dsab), R = new Float32Array(Rsab), BOUNCE = 1.1;
   { // denoise the gathered bounce and AO: box blur (radius 3 texels, then 2) inside each quad's own rectangle
     let base = 0;
     ctx.lv.cells.forEach(c => c.A.q.forEach((q, qi) => {

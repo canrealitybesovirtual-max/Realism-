@@ -64,20 +64,48 @@ function lockerGeos() {
 // leaf (everything in front of the frame, model z > -0.08), which is posed about its hinge by the door it belongs to
 // (zc-world: the vault door's leaf is this hatch; KIT.hatch(angle)). HATCH: the hinge in model metres, the leaf's length
 // across the opening, and the turn that brings the modelled leaf (swung ~40 deg) shut (lying along model -x).
-export const HATCH = { hx: 0.58, hz: -0.10, w: 0.92, shut: 50 * Math.PI / 180, cut: -0.08 };
+export const HATCH = { hx: 0.58, hz: -0.10, w: 0.92, shut: 50 * Math.PI / 180, cut: -0.08, pz: [0.068, 0.075] };
 function hatchSplit(part, pos, nrm, uv, ixs) {     // -> [[frameNear, frameFar], [leafNear, leafFar]]
   const P = pos.array, n = P.length / 3, isL = i => P[3 * i + 2] > HATCH.cut;
   const LP = new Float32Array(P), LN = new Float32Array(nrm.array), c = Math.cos(HATCH.shut), s = Math.sin(HATCH.shut);
   for (let i = 0; i < n; i++) {                    // leaf-local: hinge at the origin, shut (three rotY(-shut): x' = x c - z s, z' = x s + z c)
     const x = LP[3 * i] - HATCH.hx, z = LP[3 * i + 2] - HATCH.hz; LP[3 * i] = x * c - z * s; LP[3 * i + 2] = x * s + z * c;
     const nx = LN[3 * i], nz = LN[3 * i + 2]; LN[3 * i] = nx * c - nz * s; LN[3 * i + 2] = nx * s + nz * c; }
-  const lpos = new THREE.BufferAttribute(LP, 3), lnrm = new THREE.BufferAttribute(LN, 3);
-  const out = [[], []];
+  // the model's leaf is an outer shell (from the safe room you looked into its hollow back and through its gaps): a solid
+  // steel plate behind the skin, a rounded rectangle the leaf's outline inset 10 %
+  const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+  for (let i = 0; i < n; i++) if (isL(i)) for (let a = 0; a < 3; a++) { const v = LP[3 * i + a]; if (v < mn[a]) mn[a] = v; if (v > mx[a]) mx[a] = v; }
+  let lpos = new THREE.BufferAttribute(LP, 3), lnrm = new THREE.BufferAttribute(LN, 3), luv = uv; const PL = [], MV = new Int32Array(n).fill(-1); let nAdd = 0;
+  if (mn[0] < mx[0]) {
+    const w = mx[0] - mn[0], h = mx[1] - mn[1], d = mx[2] - mn[2], cx = (mn[0] + mx[0]) / 2, cy = (mn[1] + mx[1]) / 2, cz = (mn[2] + mx[2]) / 2;
+    const hw = w * 0.45, hh = h * 0.45, r = Math.min(hw, hh) * 0.6, ring = [];
+    for (const [sx, sy, a0] of [[1, 1, 0], [-1, 1, Math.PI / 2], [-1, -1, Math.PI], [1, -1, 1.5 * Math.PI]]) for (let k = 0; k <= 5; k++) { const a = a0 + k / 5 * Math.PI / 2; ring.push([cx + sx * (hw - r) + Math.cos(a) * r, cy + sy * (hh - r) + Math.sin(a) * r]); }
+    // the shell is open on the safe-room side (+z, shut, leaf-local): the plate closes it there (z 0.068..0.075, measured from the views), coloured from the skin's middle texel
+    let bi = 0, bd = 1e9; for (let i = 0; i < n; i++) if (isL(i) && LN[3 * i + 2] > 0.7) { const dd = (LP[3 * i] - cx) ** 2 + (LP[3 * i + 1] - cy) ** 2; if (dd < bd) { bd = dd; bi = i; } }
+    const m = ring.length, z0 = HATCH.pz[0], z1 = HATCH.pz[1], u0 = uv.array[2 * bi], v0 = uv.array[2 * bi + 1];
+    const AP = [], AN = [], AU = [];
+    const vtx = (x, y, z, nx, ny, nz) => { AP.push(x, y, z); AN.push(nx, ny, nz); AU.push(u0, v0); return n + AP.length / 3 - 1; };
+    const c0 = vtx(cx, cy, z0, 0, 0, -1), c1 = vtx(cx, cy, z1, 0, 0, 1), f0 = [], f1 = [];
+    for (const [x, y] of ring) { f0.push(vtx(x, y, z0, 0, 0, -1)); f1.push(vtx(x, y, z1, 0, 0, 1)); }
+    for (let k = 0; k < m; k++) { const j = (k + 1) % m; PL.push(c0, f0[j], f0[k], c1, f1[k], f1[j]);
+      const [ax, ay] = ring[k], [bx, by] = ring[j], ex = by - ay, ey = -(bx - ax), el = Math.hypot(ex, ey) || 1;
+      const s0 = vtx(ax, ay, z0, ex / el, ey / el, 0), s1 = vtx(bx, by, z0, ex / el, ey / el, 0), s2 = vtx(bx, by, z1, ex / el, ey / el, 0), s3 = vtx(ax, ay, z1, ex / el, ey / el, 0); PL.push(s0, s1, s2, s0, s2, s3); }
+    // the open side gets the front's detail too (bunker hatches have a wheel both sides): every leaf vertex in front of the
+    // plate mirrored through it at half depth, same texture, winding reversed in the index pass below
+    const UV = uv.array;
+    for (let i = 0; i < n; i++) { if (!isL(i) || LP[3 * i + 2] >= z0) continue;
+      const nz2 = -2 * LN[3 * i + 2], nl = Math.hypot(LN[3 * i], LN[3 * i + 1], nz2) || 1;
+      MV[i] = n + AP.length / 3; AP.push(LP[3 * i], LP[3 * i + 1], z1 + (z0 - LP[3 * i + 2]) * 0.5); AN.push(LN[3 * i] / nl, LN[3 * i + 1] / nl, nz2 / nl); AU.push(UV[2 * i], UV[2 * i + 1]); }
+    const cat = (A, B, k) => { const o = new Float32Array(A.length + B.length); o.set(A); o.set(B, A.length); return new THREE.BufferAttribute(o, k); };
+    lpos = cat(LP, AP, 3); lnrm = cat(LN, AN, 3); luv = cat(uv.array, AU, 2); nAdd = AP.length / 3;
+  }
+  const out = [[], []], big = n + nAdd > 65535;
   for (const I of ixs) {
     const F = [], L = [];
-    for (let t = 0; t < I.length; t += 3) { const k = (isL(I[t]) ? 1 : 0) + (isL(I[t + 1]) ? 1 : 0) + (isL(I[t + 2]) ? 1 : 0); if (k === 3) L.push(I[t], I[t + 1], I[t + 2]); else if (k === 0) F.push(I[t], I[t + 1], I[t + 2]); }   // the few that join leaf and frame (hinge webs) are left out: they would stretch as it swings
-    const mk = (idx, p, nn) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', p); g.setAttribute('normal', nn); g.setAttribute('uv', uv); g.setIndex(new THREE.BufferAttribute(n > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), 1)); return g; };
-    out[0].push(mk(F, pos, nrm)); out[1].push(mk(L, lpos, lnrm));
+    for (let t = 0; t < I.length; t += 3) { const k = (isL(I[t]) ? 1 : 0) + (isL(I[t + 1]) ? 1 : 0) + (isL(I[t + 2]) ? 1 : 0); if (k === 3) { L.push(I[t], I[t + 1], I[t + 2]); const a = MV[I[t]], b = MV[I[t + 1]], c = MV[I[t + 2]]; if (a >= 0 && b >= 0 && c >= 0) L.push(a, c, b); } else if (k === 0) F.push(I[t], I[t + 1], I[t + 2]); }   // the few that join leaf and frame (hinge webs) are left out: they would stretch as it swings
+    L.push(...PL);
+    const mk = (idx, p, nn, uu) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', p); g.setAttribute('normal', nn); g.setAttribute('uv', uu); g.setIndex(new THREE.BufferAttribute(big || n > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), 1)); return g; };
+    out[0].push(mk(F, pos, nrm, uv)); out[1].push(mk(L, lpos, lnrm, luv));
   }
   return out;
 }
@@ -219,7 +247,8 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
         G.meshes.push({ near: mkMesh(dg.body, mat, list), pose }, { near: mkMesh(dg.slots, dmat, list), pose });
       });
     } else if (ph.protos[k]) {
-      for (const part of ph.protos[k].parts) { const mat = phMat(part.mat), [gn, gf] = phGeos(part); G.meshes.push({ near: mkMesh(gn, mat, list), far: mkMesh(gf, mat, list, true), pose: null });
+      for (const part of ph.protos[k].parts) { const mat = phMat(part.mat), [gn, gf] = phGeos(part); if (part._leaf) mat.side = THREE.DoubleSide;   // the vault hatch: both faces
+        G.meshes.push({ near: mkMesh(gn, mat, list), far: mkMesh(gf, mat, list, true), pose: null });
         if (part._leaf) { const pose = (q, out) => out.multiplyMatrices(q.m, _t.makeTranslation(HATCH.hx, 0, HATCH.hz)).multiply(_r.makeRotationY(q.ha || 0));   // the vault hatch's leaf about its hinge
           G.meshes.push({ near: mkMesh(part._leaf[0], mat, list), far: mkMesh(part._leaf[1], mat, list, true), pose }); } }
       G.mats = [...new Set(G.meshes.map(x => x.near.material))].filter(M => M.userData.slots && M.userData.slots.length);

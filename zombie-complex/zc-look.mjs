@@ -152,7 +152,7 @@ export function roomLightTick(dt) {
 export const LOOK = {
   uTexA: { value: null }, uTexN: { value: null }, uTexO: { value: null }, uScale: { value: SCALE }, uMetal: { value: METAL }, uPoro: { value: PORO },
   uLevel0: { value: 0 }, uFtf: { value: 3.75 }, uDampTop: { value: -1e4 },
-  uBlack: { value: 0 }, uFlick: { value: 1 }, uDetail: { value: 1 }, uStreak: { value: STREAK0 }, uLMK: { value: 1 }, uEmax: { value: 6 }, uTime: { value: 0 },
+  uBlack: { value: 0 }, uFlick: { value: 1 }, uDetail: { value: 1 }, uStreak: { value: STREAK0 }, uLMK: { value: 0.75 }, uEmax: { value: 6 }, uTime: { value: 0 },
   uTorchPos: { value: new THREE.Vector3() }, uTorchDir: { value: new THREE.Vector3(0, 0, -1) }, uTorchCos: { value: Math.cos(0.5) }, uTorchOn: { value: 1 },
   uGrT: { value: new THREE.Vector3(1, 1, 1) }, uGrS: { value: 1 }, uGrC: { value: 1 },   // colour grade of the area you are in (index.html eases it)
   ...ROOMK_U,

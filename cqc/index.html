@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.85</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.86</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.85</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.86</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -9227,7 +9227,7 @@ function cpxZKill(z, head) {
  * ('cdr'), the host sends every door every 4 s, and his body pushes doors open on your side. His body stays drawn out in
  * the complex (it rides the safe room's group, which is hidden there). Versus: the host starts in the vault safe room, the
  * joiner in 116A; deaths (to him or to zombies) score as in the loop's versus; respawns there. */
-const CPXN = { remBlast: false, offT: 0, rem: false, types: { zs: 1, zh: 1, zd: 1, zk: 1, zhurt: 1, cdr: 1 }, acc: 0, seq: 0, cleared: false, last: null, full: 0, other: { p: new THREE.Vector3(), e: new THREE.Vector3(), vx: 0, vz: 0, sprint: 2.6, dead: false }, stepT: 0, avPar: null, avRoot: null, v: new THREE.Vector3(), w: new THREE.Vector3() };
+const CPXN = { ragAcc: 0, remBlast: false, offT: 0, rem: false, types: { zs: 1, zh: 1, zd: 1, zk: 1, zhurt: 1, cdr: 1, zr: 1 }, acc: 0, seq: 0, cleared: false, last: null, full: 0, other: { p: new THREE.Vector3(), e: new THREE.Vector3(), vx: 0, vz: 0, sprint: 2.6, dead: false }, stepT: 0, avPar: null, avRoot: null, v: new THREE.Vector3(), w: new THREE.Vector3() };
 function cpxNetSoloCheck(dt) {
   if (!CPXN.cleared) return;
   if (typeof netLive === 'function' && netLive()) { CPXN.offT = 0; return; }
@@ -9256,6 +9256,11 @@ function cpxNetTick(dt) {
     CPXN.acc = 0; const L = Z.netState(), n = ++CPXN.seq;
     for (let i = 0; i < L.length || i === 0; i += 18) netSendFast({ t: 'zs', n, L: L.slice(i, i + 18) });
   }
+  if (Z && NET.role === 'host' && NET.fast && NET.fast.open && (CPXN.ragAcc += dt) >= 1 / 15) {   // RAGSYNC: each falling zombie's ragdoll parts
+    CPXN.ragAcc = 0;
+    for (const z of Z.list) { if (z.pup || !z.ragP) continue; const P = ragPack(z.ragP, null, z); if (P) netSendFast({ t: 'zr', i: z.nid, P: P.P, z: P.z }); }
+  }
+  if (Z && cpxPup()) for (const z of Z.list) if (z.pup && z.ragP && z.ragNet) ragFollow(z.ragP, dt, null);
   // doors: what changed here goes over; the host sends them all every 4 s; his body pushes doors open here too
   const D = W.DOORS; if (!CPXN.last || CPXN.last.length !== D.length) CPXN.last = D.map((d) => d.tgt);
   for (let i = 0; i < D.length; i++) if (D[i].tgt !== CPXN.last[i]) { CPXN.last[i] = D[i].tgt; try { netSendRel({ t: 'cdr', i, g: D[i].tgt, s: D[i].sign }); } catch (e) { /* closing */ } }
@@ -9287,6 +9292,8 @@ function cpxNetRx(m) {
       if (a[8] === 2) { if (z.st !== 'dead') { Z.pupDie(z, 'body', null); cpxZHitFree(z); } continue; }
       Z.pupSet(z, a[2] / 100, a[3] / 100, a[4] / 1000, String(a[5] || ''), clamp(a[6] / 100, 0.1, 4), !!a[7], a[8] | 0);
     }
+  } else if (m.t === 'zr') {                                       // RAGSYNC: the host's falling zombie
+    const z = Z.byNid.get(m.i); if (z && z.pup && z.ragP && ragTake(z.ragP, m.P, null)) z.ragNet = true;
   } else if (m.t === 'zd') {                                       // joiner: the host's zombie died, his copy falls the same way
     const z = Z.byNid.get(m.i); if (!z || !z.pup || z.st === 'dead') return;
     ZRG.hit = { imp: clamp(+m.imp || 9, 0, 300), p: V(m.p), blast: !!m.b }; const dir = V(m.d); if (dir) dir.normalize();
@@ -18033,7 +18040,8 @@ const NG_RATE = {                                                 // [per second
   hi: [1, 4], ver: [1, 3], ru: [2, 6], hsw: [1, 3],                // C3a
   rc: [2, 6],                                                      // 3.05: room clears (C3b)
   stl: [6, 12],                                                    // 3.60: steel lane buttons
-  zs: [40, 80], zh: [80, 120], zd: [20, 40], zk: [20, 40], zhurt: [10, 20], cdr: [20, 40],   // CPXNET
+  zs: [40, 80], zh: [80, 120], zd: [20, 40], zk: [20, 40], zhurt: [10, 20], cdr: [20, 40], zr: [240, 400],   // CPXNET
+  er: [240, 400],                                                  // RAGSYNC
 };
 const NG = { b: Object.create(null), drop: Object.create(null), shots: [], deep: { lay: 1, wp: 1, wsig: 1 }, _o: null, _d: null, _h: null };
 function ngDrop(t) { NG.drop[t] = (NG.drop[t] || 0) + 1; return false; }
@@ -18153,6 +18161,7 @@ function netRx(m) {
   else if (m.t === 'edet') { if (NET.role === 'host') netDetainRx(m); }
   else if (m.t === 'ebq') { if (NET.role === 'host') netBodyReqRx(m); }
   else if (m.t === 'ebd') { if (NET.role === 'join') netBodyRx(m); }
+  else if (m.t === 'er') { if (NET.role === 'join') netRagRx(m); }   // RAGSYNC
   else if (m.t === 'vsend') { if (NET.role === 'join') netVsEndRx(m); }
   else if (m.t === 'sbd') sbRx(m);                                // SCOREBOARD: his numbers (co-op)
   else if (m.t === 'en') { if (NET.role === 'join') netEnRx(m); }
@@ -19301,6 +19310,7 @@ function netTick(dt, now) {
   netRemStRx(NET.buf[NET.buf.length - 1]);                         // his stealth state (C3b: and his visible light / laser, his scope's glint)
   if (NET.off == null) return;
   if (NET.mode === 'coop' && NET.role === 'host') netEnTx(dt);
+  if (NET.mode === 'coop') { if (NET.role === 'host') netRagTx(dt); else netRagTick(dt); }   // RAGSYNC: bodies fall the same way on both sides
   netVoiceTick();
   netVsTick();
   if (NET.warp != null) { const wr = stream.rooms.get(NET.warp); if (wr && wr.active && wr.kind === 'safe') { netPlaceIn(wr, false); NET.warp = null; } }
@@ -19826,6 +19836,62 @@ function netLaserCast(e, g, S, L) {
 }
 // --- drops ---
 const netRoomQ = (r, q) => { if (rF(r) < 0) q.premultiply(_nhY); return q; };   // world <-> room-local turn (a turned room is half a turn)
+/* RAGSYNC (?ragsync=off): a body falls the same way on both sides. The host (owner of the men and the zombies) sends every
+ * ragdoll part (place and turn; men room-local, zombies in the complex's frame) 15 times a second while any part is awake,
+ * once more when it has settled. The joiner's copy turns its own ragdoll parts kinematic on the first packet and eases
+ * them to the host's (a snap past 1 m), so the body lands where it lies on the host; his rounds into it go to the host
+ * ('eh') and come back as movement. */
+const RAGS = { on: !/[?&]ragsync=off\b/.test(QS), acc: 0, q: new THREE.Quaternion(), v: new THREE.Vector3() };
+// parts -> [[x, y, z, qx, qy, qz, qw]...] (r: the room for room-local, null: world), z: 1 when all asleep (sent once)
+function ragPack(parts, r, owner) {
+  if (!RAGS.on || !parts || !parts.length) return null;
+  let awake = false; for (const q of parts) if (!q.body.isSleeping()) { awake = true; break; }
+  if (!awake) { if (owner.ragSent) return null; owner.ragSent = true; } else owner.ragSent = false;
+  const rd = (x) => +x.toFixed(3), P = [];
+  for (const q of parts) {
+    const t = q.body.translation(), o = q.body.rotation(); RAGS.q.set(o.x, o.y, o.z, o.w); if (r) netRoomQ(r, RAGS.q);
+    P.push([r ? rd(rLX(r, t.x)) : rd(t.x), r ? rd(t.y - r.origin.y) : rd(t.y), r ? rd(rLZ(r, t.z)) : rd(t.z), rd(RAGS.q.x), rd(RAGS.q.y), rd(RAGS.q.z), rd(RAGS.q.w)]);
+  }
+  return { P, z: awake ? 0 : 1 };
+}
+function ragTake(parts, P, r) {
+  if (!RAGS.on || !Array.isArray(P) || P.length !== parts.length) return false;
+  for (let i = 0; i < parts.length; i++) {
+    const a = P[i], q = parts[i]; if (!Array.isArray(a) || a.length < 7) return false;
+    if (!q.kin) { try { q.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true); } catch (e) { return false; } q.kin = true; }
+    q.tP = q.tP || new THREE.Vector3(); q.tQ = q.tQ || new THREE.Quaternion();
+    if (r) { q.tP.set(rWX(r, a[0]), r.origin.y + a[1], rWZ(r, a[2])); netRoomQ(r, q.tQ.set(a[3], a[4], a[5], a[6]).normalize()); }
+    else { q.tP.set(a[0], a[1], a[2]); q.tQ.set(a[3], a[4], a[5], a[6]).normalize(); }
+  }
+  return true;
+}
+function ragFollow(parts, dt) {
+  const k = 1 - Math.exp(-dt * 16);
+  for (const q of parts) {
+    if (!q.kin || !q.tP) continue;
+    const t = q.body.translation(), o = q.body.rotation();
+    RAGS.v.set(t.x, t.y, t.z); const dd = RAGS.v.distanceTo(q.tP), far = dd > 1; RAGS.v.lerp(q.tP, far ? 1 : k);
+    if (dd > 0.002 && q.body.isSleeping()) q.body.wakeUp();
+    RAGS.q.set(o.x, o.y, o.z, o.w); if (far) RAGS.q.copy(q.tQ); else RAGS.q.slerp(q.tQ, k);
+    q.body.setNextKinematicTranslation({ x: RAGS.v.x, y: RAGS.v.y, z: RAGS.v.z }); q.body.setNextKinematicRotation({ x: RAGS.q.x, y: RAGS.q.y, z: RAGS.q.z, w: RAGS.q.w });
+  }
+}
+// host: the men's bodies (co-op), each in its own packet (12 parts x 8 numbers)
+function netRagTx(dt) {
+  if (!RAGS.on || !NET.fast || !NET.fast.open || (RAGS.acc += dt) < 1 / 15) return; RAGS.acc = 0;
+  for (const e of ENEMY.list) {
+    if (!e.dead || !e.rag || e.net || e.puppet || !e.room || !e.room.active || e.nid == null) continue;
+    if (NET.remRoom && Math.abs(NET.remRoom.slot - e.room.slot) > 2) continue;   // only near the joiner
+    const P = ragPack(e.rag, e.room, e); if (P) netSendFast({ t: 'er', i: e.nid, s: e.room.slot, rk: mpwK(e.room), P: e.rag.map((q, j) => [q.seg, ...P.P[j]]), z: P.z });
+  }
+}
+function netRagRx(m) {
+  const e = NET.pup.get(m.i); if (!e || !e.rag || !Array.isArray(m.P)) return;
+  const r = stream.rooms.get(m.s); if (!r || !r.active || !mpwKindOk(r, m.rk) || r !== e.room) return;
+  const P = []; for (const q of e.rag) { const a = m.P.find((x) => Array.isArray(x) && x[0] === q.seg); if (!a) return; P.push(a.slice(1)); }
+  if (ragTake(e.rag, P, r)) e.ragNet = true;
+}
+function netRagTick(dt) { if (!RAGS.on) return; for (const e of NET.pup.values()) if (e.ragNet && e.rag && e.room) ragFollow(e.rag, dt); }
 function netDropTx(p, vel, room = null) {
   if (!netLive() || !p || !p.item || p.removing) return;
   const it = p.item; if (it.kind === 'nade') { netNadeTx(p, vel, room); return; }   // a live grenade: its own message (fuse, the blast)
@@ -45413,7 +45479,7 @@ function mdieQ(c, f, j, mir, out) {
 }
 // The kinematic phase ends: the parts become physics again with the speed the clip gave them (and the round's shove).
 function mdieRelease(e, D, dt) {
-  const M = D.mc; if (!M.kin) return;
+  const M = D.mc; if (!M.kin || e.ragNet) return;
   M.kin = false;
   const h = Math.max(dt, 1 / 120);
   for (const r of e.rag) {
@@ -45426,6 +45492,7 @@ function mdieRelease(e, D, dt) {
   e.ragT = 0; e.stillT = 0;
 }
 function mocapDeathTick(e, D, dt) {
+  if (e.ragNet) { e.dying = null; return; }                         // RAGSYNC: the host's body drives this copy
   const M = D.mc, c = M.c;
   D.t += dt;
   if (D.t >= M.T) { if (M.kin) mdieRelease(e, D, dt); e.dying = null; return; }
