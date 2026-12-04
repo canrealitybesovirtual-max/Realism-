@@ -34762,7 +34762,7 @@ function rigBuild() {
   for (const [r] of [[0.128], [0.078], [0.078]]) {
     const b = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -20, 0));
     const c = world.createCollider(RAPIER.ColliderDesc.capsule(0.2, r).setCollisionGroups(tg).setFriction(0.6), b);
-    RIG.cap.push({ b, c, r });
+    RIG.cap.push({ b, c, r, L: -1 });
   }
   RIG.ready = true;
 }
@@ -37923,7 +37923,7 @@ function coverRegisterPartition(room, pi, sp, collider) {
 // Centre (out) and yaw (_cv.q) of a furniture box; returns its half sizes.
 function furnBox(rec, out) {
   const f = rec.f, s = rec.s, r = rec.room;
-  out.set(rWX(r, f.x), (s.y0 + s.y1) / 2, rWZ(r, f.z));
+  out.set(rWX(r, f.x), r.origin.y + (s.y0 + s.y1) / 2, rWZ(r, f.z));
   _cv.q.setFromAxisAngle(Y_AXIS, (f.ry || 0) + rYaw(r));
   return [s.hx, (s.y1 - s.y0) / 2, s.hz];
 }
@@ -39844,7 +39844,7 @@ function breakCrate(rec, dir, P) {
 
   // The crate comes apart into its boards, thrown along the shot.
   const hy = (s.y1 - s.y0) / 2, n = f.type === 'crateA' ? 7 : 5, yaw = (f.ry || 0) + rYaw(room);
-  _bkC.set(rWX(room, f.x), s.y0 + hy, rWZ(room, f.z));
+  _bkC.set(rWX(room, f.x), room.origin.y + s.y0 + hy, rWZ(room, f.z));
   _bkQ.setFromAxisAngle(Y_AXIS, yaw);
   for (let i = 0; i < n; i++) {
     const def = COVER.kit.boards[i % COVER.kit.boards.length];
@@ -39869,8 +39869,8 @@ function breakCrate(rec, dir, P) {
 
 function partHit(rec, P, N, dir, E) {
   const room = rec.room, sp = rec.sp, C = CONFIG.cover;
-  _cv.c.set(rWX(room, sp.x), sp.h / 2, rWZ(room, sp.z));
-  const fr = rF(room), lx = fr * (P.x - _cv.c.x), ly = P.y, lz = fr * (P.z - _cv.c.z);
+  _cv.c.set(rWX(room, sp.x), room.origin.y + sp.h / 2, rWZ(room, sp.z));
+  const fr = rF(room), lx = fr * (P.x - _cv.c.x), ly = P.y - room.origin.y, lz = fr * (P.z - _cv.c.z);
   if (ly > sp.h - 0.002) {                                // the pine cap on a half wall
     const k = sp.pony ? 'wood' : 'plaster';
     addRoomHole(room, k, P, N, true); impactFx(k, P, N); coverSfx(sp.pony ? 'wood' : 'plaster', E);
@@ -39882,12 +39882,12 @@ function partHit(rec, P, N, dir, E) {
   }
   _cv.q.identity(); if (fr < 0) _cv.q.copy(_qTurn);
   const through = obbExit(P, dir, _cv.c, _cv.q, sp.len / 2, sp.h / 2, PART_T / 2, _cv.ex, _cv.en);
-  const ox = fr * (_cv.ex.x - _cv.c.x), oy = _cv.ex.y, oz = fr * (_cv.ex.z - _cv.c.z);
+  const ox = fr * (_cv.ex.x - _cv.c.x), oy = _cv.ex.y - room.origin.y, oz = fr * (_cv.ex.z - _cv.c.z);
   E = partSheet(rec, lz > 0 ? 0 : 1, lx, ly, P, N, E, dir);
   if (E <= 0) return STOP;
   const x0 = Math.min(lx, ox) - 0.02, x1 = Math.max(lx, ox) + 0.02;   // a light-gauge stud in the way?
   for (const sx of rec.studXs) if (sx > x0 && sx < x1) {
-    _cv.v.set(_cv.c.x + fr * sx, (ly + oy) / 2, _cv.c.z + fr * (lz + oz) / 2);
+    _cv.v.set(_cv.c.x + fr * sx, room.origin.y + (ly + oy) / 2, _cv.c.z + fr * (lz + oz) / 2);
     impactFx('metal', _cv.v, N);
     E -= C.resist.stud;
     break;
@@ -39963,24 +39963,24 @@ function destroyCell(rec, b, dir) {
     if (rec.hp[b2] <= 0) continue;
     for (let k = 0; k < 2; k++) {
       const along = (Math.random() - 0.5) * 0.7;
-      _dcP.set(rWX(room, sp.x + cx + dc * (cw / 2 + 0.03) + (dr ? along * cw : 0)), cy + dr * (ch / 2 + 0.03) + (dc ? along * ch : 0), rWZ(room, sp.z + zs));
+      _dcP.set(rWX(room, sp.x + cx + dc * (cw / 2 + 0.03) + (dr ? along * cw : 0)), room.origin.y + cy + dr * (ch / 2 + 0.03) + (dc ? along * ch : 0), rWZ(room, sp.z + zs));
       addRoomHole(room, 'plaster', _dcP, _dcN, true, `p${rec.pi}:${b2}`);
     }
   }
-  _dcP.set(rWX(room, sp.x + cx), cy, rWZ(room, sp.z + zs));
+  _dcP.set(rWX(room, sp.x + cx), room.origin.y + cy, rWZ(room, sp.z + zs));
   impactFx('plaster', _dcP, _dcN); impactFx('plaster', _dcP, _dcN);
   _dcN2.copy(_dcN).negate();
   _dcP.z -= fr * zs * 1.8;
   impactFx('plaster', _dcP, _dcN2);
   if (Math.random() < 0.8) {                             // a chunk of board comes away along the shot
     const def = COVER.kit.chunks[Math.floor(Math.random() * COVER.kit.chunks.length)];
-    _dcP.set(rWX(room, sp.x + cx), cy, rWZ(room, sp.z + zs)).addScaledVector(dir, 0.04);
+    _dcP.set(rWX(room, sp.x + cx), room.origin.y + cy, rWZ(room, sp.z + zs)).addScaledVector(dir, 0.04);
     _dcQ.setFromEuler(_cv.e.set((Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.6, Math.random() * Math.PI));
     _dcV.copy(dir).multiplyScalar(0.5 + Math.random() * 1.2); _dcV.y += 0.3 + Math.random() * 0.6;
     spawnDebris(room, def, _dcP, _dcQ, _dcV, _dcN2.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10));
   }
   // wall dust: crumbled gypsum falls out of the break (grit + powder that drops and settles), a hanging cloud, 1-2 small bits
-  _dcP.set(rWX(room, sp.x + cx), cy, rWZ(room, sp.z + zs));
+  _dcP.set(rWX(room, sp.x + cx), room.origin.y + cy, rWZ(room, sp.z + zs));
   if (WEAPON.fx) {
     _dcN2.copy(_dcN).multiplyScalar(0.35); _dcN2.y -= 1;
     fxEmit(_dcP, _dcN2, 0.5, 18, PEN_FX.plaster.bits);
@@ -42055,7 +42055,7 @@ function egvEvict() {
   while (EGV.tpl.size > EGV.max && L.length) {
     const T = L.shift(); EGV.tpl.delete(T.key);
     if (T.root.parent) T.root.parent.remove(T.root);
-    T.root.traverse((o) => { if (o.isMesh && o.name === 'egv') o.geometry.dispose(); });
+    T.root.traverse((o) => { if (o.isMesh && o.name === 'egv') { try { const sg = enemyLodSig(o.geometry), h = sg && ENEMY_LOD_SIG.get(sg); if (h) { for (const l of h) if (l && l.dispose && l !== o.geometry) l.dispose(); ENEMY_LOD_SIG.delete(sg); } } catch (e) { /* none */ } o.geometry.dispose(); } });   // 3.97: its LOD cache entry too
   }
 }
 // His copy of a template (shared geometry and materials), as e.gun.
@@ -42901,7 +42901,7 @@ function chooseCover(e) {
     s -= penCoverMalus(e, c);                                    // step 119: soft cover your rounds came through
     if (e.cover && Math.hypot(e.cover.lx - lx, e.cover.lz - lz) < 0.3) s -= 1.5;   // move somewhere new
     // Does it actually hide him from where you are standing now?
-    _ev.p.set(c.x, (c.y0 || 0) + (c.height === 'low' ? 0.95 : 1.55), c.z);   // apartment: y0 = its floor
+    _ev.p.set(c.x, room.origin.y + (c.height === 'low' ? 0.95 : 1.55), c.z);   // 3.97: his room's floor
     if (!clearLine(_ev.h, _ev.p, 0.05)) s += 1.5;
     if (s > bestS) { bestS = s; best = { lx, lz, nx: c.nx, nz: c.nz, low: c.height === 'low', peek: c.peek, source: c.source }; }
   }
