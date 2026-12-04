@@ -4109,5 +4109,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Co-op: the host sends its round rule in 'es' (n, gt): the joiner draws the rifle round, not buckshot, before its copy's real gun exists. NET_PROTO 21 (3.93 enemy scale changes hit capsules).
 - Not fixed: per-frame allocations in cshTick, a failed complex load leaves its first group / body (retry), small per-frame allocs in complex breath / probe / joiner ticks.
 
+## CQC 3.98: Quest shaders under the texture-unit limit (SAMP_LEAN, ?samplean=off; headset check needed)
+- The Quest's own error (3.96 readout): "Sampler location or component exceeds max allowed" on the room shell (|sf1): it used 14 samplers in the emulated headset, + shadow / light maps on the device, over the 16 a shader may use. In the headset: no bounce-volume sampler (BNC off: it was never drawn in VR), no SURF grit normal (uSfG), no grime grit texture (uAoG, constant 0.5): 11 before shadow maps.
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.

@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.97</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.98</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2225,7 +2225,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.97</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.98</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -6338,7 +6338,7 @@ const TFILL = { on: !/[?&]tfill=off\b/.test(QS), max: LITE.on ? 1 : 2, maxXR: 1,
 tfillChunk();                                     // room fill: every ceiling fitting lights the room (before anything compiles)
 // BOUNCE: the light the room's own floor, walls and ceiling throw back (a small radiosity solve per room, CPU, at load),
 // as an irradiance grid that shapes the ambient fill: ceilings and far corners darker, the floor's colour on the walls.
-const BNC = { on: !/[?&]bounce=off\b/.test(QS), NX: 24, NZ: 24, tex: null, room: null, job: null, done: new WeakMap(),
+const BNC = { on: !/[?&]bounce=off\b/.test(QS) && !IS_HEADSET, NX: 24, NZ: 24, tex: null, room: null, job: null, done: new WeakMap(),
   u: { uBvT: { value: null }, uBvO: { value: new THREE.Vector4(0, 0, 0, 1) }, uBvS: { value: new THREE.Vector4(1, 1, 1, 0) },
     uBvN: { value: new THREE.Vector4(2, 2, 0.3, 0) }, uBvK: { value: new THREE.Vector4(0, 3, 0.5, 0) } } };   // K: on, gain (x3: the room has more lights than the 2 pool spots), share of the old fill kept
 bncChunk();
@@ -6543,11 +6543,14 @@ maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), LITE.on && !IS_HEA
  *  Headset: roughness / AO scans sampled once (the two-sample blend stays on map, normal map and albedo scan).
  *  Off until all six scans have loaded (uSfK.x), so nothing ever samples a missing texture. One program per kind (+|sf1).
  * ------------------------------------------------------------------------- */
+// 3.98 SAMP_LEAN (?samplean=off): Quest allows 16 texture units per shader; the room shell used 14 + shadow / light maps and
+// failed to link ('Sampler location or component exceeds max allowed'). In the headset: no bounce volume, no grit textures.
+const SAMP_LEAN = IS_HEADSET && !/[?&]samplean=off\b/.test(QS);
 const SURF = { on: !/[?&]surf=off\b/.test(QS), failed: false,
   u: { uSfA: { value: null }, uSfN: { value: null }, uSfO: { value: null }, uSfPN: { value: null }, uSfPO: { value: null }, uSfG: { value: null },
     uSfK: { value: new THREE.Vector4(0, 0, 0, 0) }, uSfM: { value: new THREE.Vector4(0.25, 0.6, 0.6, 0.8) } } };
 const SF_GLSL = `
-uniform sampler2D uSfA, uSfN, uSfO, uSfPN, uSfPO, uSfG; uniform vec4 uSfK, uSfM;
+uniform sampler2D uSfA, uSfN, uSfO, uSfPN, uSfPO${SAMP_LEAN ? '' : ', uSfG'}; uniform vec4 uSfK, uSfM;
 float sfH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float sfV(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(sfH(i), sfH(i + vec2(1.0, 0.0)), f.x), mix(sfH(i + vec2(0.0, 1.0)), sfH(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -6593,8 +6596,8 @@ if (uSfK.x > 0.5) { ${scanA}
       .replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz', 'vec3 mapN = sfTex( normalMap, vNormalMapUv ).xyz')
       .replace('normal = normalize( tbn * mapN );', `if (uSfK.x > 0.5) {
     vec3 sN = sfTexS(${nor}, sfSUv, SF_SK).xyz * 2.0 - 1.0; sN.xy *= ${f(P[2])}; mapN = sfBlendN(mapN, sN);
-    if (sfFade > 0.001) { vec3 gN = texture2D(uSfG, vMapUv * SF_GK).xyz * 2.0 - 1.0; gN.xy *= ${f(P[3])} * sfFade; mapN = sfBlendN(mapN, gN); }
-  }
+${SAMP_LEAN ? '' : `    if (sfFade > 0.001) { vec3 gN = texture2D(uSfG, vMapUv * SF_GK).xyz * 2.0 - 1.0; gN.xy *= ${f(P[3])} * sfFade; mapN = sfBlendN(mapN, gN); }
+`}  }
   normal = normalize( tbn * mapN );`))
     .replace('#include <aomap_fragment>', `#include <aomap_fragment>\nif (uSfK.x > 0.5) reflectedLight.indirectDiffuse *= mix(1.0, sfO.r, ${f(P[4])});`);
 }
@@ -52631,7 +52634,7 @@ function aofChunk() {
   C.lights_pars_begin += `
 #define CQC_AOF
 uniform mediump sampler3D uAoT;
-uniform sampler2D uAoG;
+${SAMP_LEAN ? '' : 'uniform sampler2D uAoG;'}
 uniform vec4 uAoO, uAoS, uAoR, uAoO2, uAoS2, uAoR2, uAoK;
 uniform float uAoX;
 float aofT( vec3 c, float s ) { c.y = ( s + clamp( c.y, ${SY}, 1.0 - ${SY} ) ) * ${SK}; return texture( uAoT, c ).r; }
@@ -52667,7 +52670,7 @@ if ( uAoK.x > 0.5 && uAoX < 0.75 ) {
     if ( aofOcc > 0.004 && uAoX < 0.25 ) {                       // 3.91: things that move take the occlusion, not the grime
       vec3 aoA = abs( aoN );
       vec2 aoUV = aoA.y > max( aoA.x, aoA.z ) ? aoW.xz : ( aoA.x > aoA.z ? aoW.zy : aoW.xy );
-      vec4 aoG = texture( uAoG, aoUV * 1.65 );                    // 0.6 m tile: R grit (5 mm), G blotches, B runs down walls
+      vec4 aoG = ${SAMP_LEAN ? 'vec4( 0.5, 0.5, 0.5, 0.5 )' : 'texture( uAoG, aoUV * 1.65 )'};                    // 0.6 m tile: R grit (5 mm), G blotches, B runs down walls
       float aoM = aofOcc * ( 0.5 + 0.95 * aoG.g ) * mix( 1.0, mix( 0.65, 1.4, aoG.b ), 1.0 - aoA.y );
       aoM = smoothstep( 0.08, 0.9, aoM ) * mix( 0.55, 1.3, aoG.r ) * uAoK.z;
       aoM = clamp( aoM, 0.0, 1.0 );
