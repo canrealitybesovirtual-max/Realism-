@@ -1,30 +1,54 @@
-# Rally VR: build list
+# Rally VR: plan (v2, restarted Dec 4)
 
-One item at a time. Each is committed on its own, with what was checked.
+Branch `rally-sim`, everything under `rally/`. Open `rally/index.html` through a local server.
 
-| # | Item | State |
-|---|------|-------|
-| 0 | Inspect: empty branch `rally-sim`; reuse vendored three.js r170 (from cqc/vendor) and PeerJS. Rapier left out (see D-3). | done |
-| 1 | Asset research + inventory (docs/ASSETS.md) + fetch script (tools/fetch_assets.mjs) | |
-| 2 | Asset pipeline: resize / WebP textures, KTX2 when `toktx` exists (tools/build_assets.mjs) | |
-| 3 | Deterministic core: hashed PRNG streams, noise, world config + generator version | |
-| 4 | Road generator: spline stage, corner sequences, hairpins, elevation, camber, width, surfaces | |
-| 5 | Terrain generator: heightfield, erosion-like ridges, road carve, ditches, shoulders | |
-| 6 | Chunking + streaming in a Web Worker, predictive preload, LOD rings | |
-| 7 | Materials: layered terrain (grass / soil / moss / rock / gravel), road shader (stones, ruts, tyre marks, puddles) | |
-| 8 | Vegetation: scanned bark + needle cards on generated pine geometry, impostors, rocks, logs, ferns, grass; instanced per chunk | |
-| 9 | Vehicle dynamics: raycast suspension, Pacejka tyres, slip, drivetrain, diff, handbrake, surfaces | |
-| 10 | Car model + cockpit camera, controls (keyboard, pad, VR controllers) | |
-| 11 | Environmental physics: tree / rock / bank collisions, damage, dust / gravel / mud particles, tyre tracks, surface sound | |
-| 12 | Weather + biomes: forest, snow, mountain, desert, mud, wet asphalt; rain, snow, fog; grip follows | |
-| 13 | WebXR: seated cockpit, foveation, framebuffer scale, Quest / PC profiles | |
-| 14 | Multiplayer: seed + config sync, ghosts of other cars, host-authoritative race state | |
-| 15 | Profiler overlay (FPS, ms, draws, tris, chunks, instances, memory, physics ms, gen ms, net) | |
-| 16 | Validation pass: determinism test, headless perf numbers, autorun drive | |
+## What the owner asked for (whole conversation)
+- Photorealistic, enormous procedural rally stages in Three.js + WebXR; Quest 3 standalone and PC VR.
+- Deterministic stages from a seed; one seed reshaped by modifiers (road type, downhill / uphill,
+  terrain height from flat to alpine, jumps, turn sharpness, randomness, weather, trees) and approved
+  by the owner (docs/SEEDS.md).
+- Real scanned / photographic assets and PBR, the best legally usable ones, researched broadly.
+- Extreme light and shadow, no flat or poor depth anywhere, every three.js technique that helps,
+  and still good performance (docs/VISUALS.md is the standard every change is checked against).
+- Real rally physics per surface; damage; multiplayer from the seed; co-driver.
+- A rigged / detailed car interior for VR and a matching realistic exterior.
+- Work in a focused order, nothing missed; agents in parallel, fast.
+
+## Kept from the first pass (sound, tested)
+- Deterministic core: hashed PRNG streams, noise, world config + `GEN_VERSION`, seed modifiers.
+- Road generator (pacenote segments, clothoids, hairpins, grade limits, jumps), terrain carving.
+- Chunk streaming in Web Workers with LOD rings, cache, predictive focus, horizon terrain.
+- Vehicle dynamics (raycast suspension, Pacejka per surface, drivetrain), pacenotes, net, audio.
+- Photogrammetry road surfaces baked from the owner's scans (gravel, mud, with real height).
+
+## Rebuilt (the first pass looked fake)
+| Area | Why it read fake | Correct approach |
+|---|---|---|
+| Trees | generated geometry + keyed needle cards, flat colour, no self-shadow | real game-ready conifer assets (alpha branch cards, real bark), LOD chain, octahedral impostors with normal + depth baked from the real model, crown AO, translucency, shadows |
+| Grass / ground cover | vertex-coloured blades | scanned grass / fern / debris clumps, dense near-field instancing with wind, colour from the ground under it |
+| Shadows | CSM lights created but no visible shadow | fix and verify: car, trees and banks shadow the road; soft contact shadows |
+| Light | flat ambient, washed out | physically balanced sun : sky ratio, AgX, height fog + aerial perspective, GTAO on PC, specular on wet / polished surfaces |
+| Car | procedural box body | Skoda Fabia R5 exterior (CC-BY) + detailed cockpit (rally_car, CC-BY-NC: dev only until a commercial interior is found) |
+
+## Ordered pipeline (each step: implement, screenshot-verify against real photos, then next)
+| # | Step | State |
+|---|---|---|
+| 1 | Asset research: realistic trees, grass, ground cover, rocks; licences; contact sheets | |
+| 2 | Lighting fix: working cascaded shadows, sun / sky balance, fog, tone mapping, post | |
+| 3 | Vegetation rebuild: asset pipeline (LODs, impostors), runtime, placement density | |
+| 4 | Ground realism: terrain texturing (stochastic tiling, scans), shoulders, ditches, debris | |
+| 5 | Car: GLB exterior + cockpit, wheels / steering / suspension sync, LODs, eye point | |
+| 6 | Realism review: judges compare screenshots with real rally photos; fix list; repeat | |
+| 7 | Physics validation: autopilot full-stage runs per surface / drivetrain, tuning | |
+| 8 | VR: wheel grab, seated recentre, comfort, haptics, world-space HUD, frame rate | |
+| 9 | Multiplayer: host-authoritative countdown and results, ghosts, co-driver | |
+| 10 | Weather / biome pass: each biome and weather screenshot-checked | |
+| 11 | Performance: Quest budget (tris, draws, texture memory), profiling overlay numbers | |
+| 12 | Credits screen (CC-BY), approved-seed list, determinism test, autorun stage test | |
 
 ## Decisions
-- D-1 One page (`rally/index.html`), ES modules under `rally/src/`, no build step (matches the rest of the repo).
-- D-2 Assets are CC0 only (Poly Haven, ambientCG): no attribution risk, commercial use fine.
-- D-3 No general physics engine for the car: a dedicated vehicle model raycasts an analytic ground function (terrain + road), which is exact, deterministic and cheaper than a Rapier heightfield. Obstacles are circles / boxes per chunk.
-- D-4 The scanned fir tree from Poly Haven is 7.8 M triangles: unusable at runtime and needle cards do not survive mesh simplification. Trees are generated geometry (trunk, branch whorls, needle cards) wearing the scan's own bark and twig textures. Distant trees are baked impostor cards.
-- D-5 Everything procedural derives from `hash(seed, stream, cell)`, never from creation order, so adding a feature never moves existing ones.
+- D-1 One page, ES modules, no build step.
+- D-2 Assets: CC0 first, CC-BY with credits; CC-BY-NC only for development, flagged.
+- D-3 Dedicated vehicle model on the analytic ground (no general physics engine for the car).
+- D-4 (replaced) Trees are real assets now, not generated geometry.
+- D-5 Every generated thing derives from hash(seed, stream, cell), never creation order.
