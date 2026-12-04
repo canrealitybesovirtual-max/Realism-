@@ -115,7 +115,7 @@ async function start(vr, override, xrReq) {
   const sp = new THREE.Vector3();
   const mpCtx = { pace, note, audio, get loaded() { return chunks.live.size > 12 && chunks.stats.queued === 0; } };   // multiplayer stage phases (src/net/net.js)
   renderer.setAnimationLoop(() => {
-    const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const now = performance.now(), dt = Math.min(net ? 0.1 : 0.05, (now - last) / 1000); last = now;   // multiplayer times run on the shared clock: a slow device (10-20 fps) must not run its physics slower than real time
     U.uTime.value += dt;
     const xr = renderer.xr.isPresenting ? renderer.xr : null;
     if (xr) vrs.preInput(dt, veh);   // controller poses -> wheel angle -> input.vrWheel

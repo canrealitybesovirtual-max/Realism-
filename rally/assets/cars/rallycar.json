@@ -70,9 +70,9 @@
    2.109
   ]
  },
- "tris": 84391,
+ "tris": 84059,
  "parts": {
-  "interior": 24003,
+  "interior": 23671,
   "body": 16379,
   "paint": 18000,
   "sw": 3330,
@@ -92,30 +92,30 @@
   "tyre1": 3600,
   "disc1": 92
  },
- "kb": 5891,
+ "kb": 5903,
  "lod1": {
-  "tris": 22212,
-  "kb": 1420,
+  "tris": 17981,
+  "kb": 1475,
   "parts": {
-   "interior": 7045,
-   "body": 4386,
+   "interior": 3460,
+   "body": 4376,
    "paint": 4499,
-   "sw": 1993,
+   "sw": 494,
    "glass": 684,
    "disp_lcd": 2,
-   "driver": 761,
-   "hub0": 110,
-   "tyre0": 532,
-   "disc0": 92,
-   "hub2": 112,
-   "tyre2": 532,
-   "disc2": 92,
-   "hub3": 116,
-   "tyre3": 484,
-   "disc3": 92,
-   "hub1": 104,
-   "tyre1": 484,
-   "disc1": 92
+   "driver": 910,
+   "hub0": 318,
+   "tyre0": 514,
+   "disc0": 42,
+   "hub2": 322,
+   "tyre2": 513,
+   "disc2": 40,
+   "hub3": 338,
+   "tyre3": 514,
+   "disc3": 60,
+   "hub1": 324,
+   "tyre1": 509,
+   "disc1": 62
   }
  }
 }

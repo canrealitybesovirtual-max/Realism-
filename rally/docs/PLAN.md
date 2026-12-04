@@ -35,12 +35,12 @@ Branch `rally-sim`, everything under `rally/`. Open `rally/index.html` through a
 |---|---|---|
 | 1 | Asset research: realistic trees, grass, ground cover, rocks; licences; contact sheets | |
 | 2 | Lighting fix: working cascaded shadows, sun / sky balance, fog, tone mapping, post | |
-| 3 | Vegetation rebuild: asset pipeline (LODs, impostors), runtime, placement density | |
+| 3 | Vegetation rebuild: asset pipeline (LODs, impostors), runtime, placement density | first pass done (Dec 4): real PH trees with needle cards baked from the real geometry, octahedral impostors, blade-photo grass, per-instance LOD pool |
 | 4 | Ground realism: terrain texturing (stochastic tiling, scans), shoulders, ditches, debris | |
-| 5 | Car: GLB exterior + cockpit, wheels / steering / suspension sync, LODs, eye point | |
+| 5 | Car: GLB exterior + cockpit, wheels / steering / suspension sync, LODs, eye point | done in the car viewer + game (tools/build_cars.mjs, tools/carview.html); headset check open |
 | 6 | Realism review: judges compare screenshots with real rally photos; fix list; repeat | |
 | 7 | Physics validation: autopilot full-stage runs per surface / drivetrain, tuning | done (tools/tests/physics.mjs; road self-crossings left, see NEXT.md) |
-| 8 | VR: wheel grab, seated recentre, comfort, haptics, world-space HUD, frame rate | |
+| 8 | VR: wheel grab, seated recentre, comfort, haptics, world-space HUD, frame rate | done, Node + IWER emulator tested (NEXT.md item 2); real-headset test open |
 | 9 | Multiplayer: host-authoritative countdown and results, ghosts, co-driver | done, headless-tested (NEXT.md item 3); real-device test open |
 | 10 | Weather / biome pass: each biome and weather screenshot-checked | |
 | 11 | Performance: Quest budget (tris, draws, texture memory), profiling overlay numbers | |

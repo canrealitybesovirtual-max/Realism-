@@ -24,6 +24,9 @@ let seed = 12345; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0
   ok(c.synced && worst < 25, `clock offset within 25 ms of truth after 8 pings (worst ${worst.toFixed(1)} ms, rtt min ${c.rtt.toFixed(0)} ms)`);
   // slew: a later 300 ms step in the target moves the clock at most 4 ms per sample
   const before = c.offset; c.add(t, t + 300 + OFF + 20, t + 40); ok(Math.abs(c.offset - before) <= 4.01, `clock slews instead of jumping (${(c.offset - before).toFixed(2)} ms)`);
+  // held (net.js holds it while the driver is on the stage): no movement at all
+  c.hold = true; const held = c.offset; for (let i = 0; i < 5; i++) c.add(t + i, t + i + 300 + OFF + 20, t + i + 40); ok(c.offset === held, 'held clock does not move during a run');
+  c.hold = false; c.maxSlew = 25; c.add(t + 9, t + 9 + 300 + OFF + 20, t + 49); ok(Math.abs(c.offset - held) <= 25.01 && c.offset !== held, 'released clock converges again');
 }
 
 // ---- interpolation: a car on a 60 m radius circle at 28 m/s, poses at 20 Hz with 30-110 ms
@@ -88,6 +91,15 @@ let seed = 12345; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0
   const startFar = legit().map(x => ({ ...x, s: x.s + 900 }));
   v = checkFinish(startFar, { at: cross - 900 / 28 * 1000, pen: 0, rx: cross - 900 / 28 * 1000 + 60 }, race); ok(!v.ok, `starting down the stage refused: ${v.reason}`);
   v = checkFinish([], { at: cross, pen: 0, rx: cross }, race); ok(!v.ok, `no track refused: ${v.reason}`);
+  // crossing claimed early while the later reports still show the car short of the line
+  v = checkFinish(legit(), { at: cross - 300, pen: 0, rx: cross + 60 }, race); ok(!v.ok && /before the reports reach the line/.test(v.reason), `crossing claimed 0.3 s early refused: ${v.reason}`);
+  v = checkFinish(legit(), { at: cross + 40, pen: 0, rx: cross + 100 }, race); ok(v.ok, 'crossing claimed a frame late accepted');
+  // reports arriving out of order on the unordered pose channel
+  const shuffled = legit(); for (let i = 1; i + 1 < shuffled.length; i += 7) [shuffled[i], shuffled[i + 1]] = [shuffled[i + 1], shuffled[i]];
+  v = checkFinish(shuffled, { at: cross, pen: 0, rx: cross + 60 }, race); ok(v.ok, `out-of-order reports accepted (${v.reason || 'ok'})`);
+  // a reset right after the finish (car pulled back 10 m behind the line) is not a short crossing
+  const resetAfter = legit().map(x => x.t > cross + 400 ? { ...x, s: 1935, rs: 1 } : x);
+  v = checkFinish(resetAfter, { at: cross, pen: 0, rx: cross + 60 }, race); ok(v.ok && v.pen === 0, `reset after the finish ignored (${v.reason || 'ok'})`);
   ok(VMAX * 3.6 > 250, 'VMAX allows > 250 km/h');
 }
 

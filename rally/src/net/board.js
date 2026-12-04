@@ -7,8 +7,8 @@ export class Board {
   constructor() {
     this.show = true; this.key = ''; this.data = { title: '', rows: [], foot: '' };
     if (typeof document === 'undefined') return;
-    const el = this.el = document.createElement('div'); el.id = 'mpBoard';
-    el.style.cssText = 'position:fixed;left:14px;top:14px;min-width:300px;max-width:min(460px,90vw);background:#0b0f13d9;border:1px solid #2b3540;border-radius:8px;padding:10px 12px;font:13px/1.45 ui-monospace,monospace;color:#e8eaed;pointer-events:none;z-index:4;white-space:pre';
+    const el = this.el = document.createElement('div'); el.id = 'mpBoard';   // top left, under the pause menu button (#menuBtn)
+    el.style.cssText = 'position:fixed;left:14px;top:54px;min-width:300px;max-width:min(460px,90vw);background:#0b0f13d9;border:1px solid #2b3540;border-radius:8px;padding:10px 12px;font:13px/1.45 ui-monospace,monospace;color:#e8eaed;pointer-events:none;z-index:4;white-space:pre';
     document.body.appendChild(el);
     const c = this.canvas = document.createElement('canvas'); c.width = W; c.height = H; this.ctx = c.getContext('2d');
     this.tex = new THREE.CanvasTexture(c); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.generateMipmaps = false; this.tex.minFilter = THREE.LinearFilter;

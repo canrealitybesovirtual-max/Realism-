@@ -181,11 +181,11 @@ const OLD_K = { rock: ['rock_07', 'rock'], roadStone: ['rock_09', 'small'], bran
 const WINDY = { fern: [0.18, 0.02], shrub: [0.012, 0.015], grass: [0.55, 0.0], small: [0, 0], rock: [0, 0], log: [0, 0], deadTree: [0.0008, 0.0] };
 
 export async function buildVegLib(renderer, q, world) {
-  const tq = q.texQ || 'hi', s = q.lodScale || 1, ms = q.msaa > 0;
+  const tq = q.texQ || 'hi', s = q.lodScale || 1, ms = q.msaa > 0, lite = tq === 'lo';
   const B = BIOMES[world?.biome || 'forest'], gs = [set(B.ground[0]).diff, set(B.ground[1]).diff, new THREE.Vector2(1 / 3.2, 1 / 2.4)];
   const [TJ, TB] = await bin('trees'), [PJ, PB] = await bin('props');
   const lib = {}, mats = new Map();
-  const band = (key, list) => BANDS[key].map((d, i) => ({ d: d * s * (key === 'grass' || key === 'fern' || key === 'small' ? (q.groundScale ?? 1) : 1), parts: list[i] || [] }));
+  const band = (key, list) => BANDS[key].map((d, i) => ({ d: d * s * (key === 'grass' || key === 'fern' || key === 'small' ? (q.groundScale ?? 1) : key === 'tree' ? (q.treeScale ?? 1) : 1), parts: list[i] || [] }));
   // ---- trees ----
   const cardMat = {};
   for (const sp of ['fir', 'pine']) {
@@ -199,11 +199,10 @@ export async function buildVegLib(renderer, q, world) {
     const t = TJ.trees[id]; if (!t) continue;
     // wood: separate trunk / branch / dead-branch materials near (PC); one merged part with the trunk
     // bark material for LOD1 and on Quest (fewer draw calls, bark reads the same at that size)
-    const lite = q.texQ === 'lo';
     const woodParts = (l, L) => {
       if (L === 0 && !lite) return l.wood.map(w => ({ geo: geom(TB, w), mat: woodMat(w.tex), shadow: true }));
-      const trunk = l.wood.find(w => /trunk/.test(w.mat)) || l.wood[0];
-      return [{ geo: mergeGeometries(l.wood.map(w => geom(TB, w))), mat: woodMat(trunk.tex), shadow: true }];
+      const lw = lite ? t.lods[1].wood : l.wood, trunk = lw.find(w => /trunk/.test(w.mat)) || lw[0];   // Quest: LOD1 wood also near
+      return [{ geo: mergeGeometries(lw.map(w => geom(TB, w))), mat: woodMat(trunk.tex), shadow: true }];
     };
     const lodParts = t.lods.map((l, L) => [
       ...woodParts(l, L),
@@ -215,7 +214,7 @@ export async function buildVegLib(renderer, q, world) {
       const cT = vtex(`imp_${id}_c`, { srgb: true, flip: true, q: tq }), nT = vtex(`imp_${id}_n`, { flip: true, q: tq });
       for (const x of [cT, nT]) { x.wrapS = x.wrapT = THREE.ClampToEdgeWrapping; }
       const mat = impostorMaterial(cT, nT, imp, q), dm = impostorMaterial(cT, nT, imp, q, true);
-      parts = [...lodParts, [{ geo: quad(), mat, depthMat: dm, shadow: (q.shadowFar || 0) > BANDS.tree[1] * s, imp: true }]];
+      parts = [...lodParts, [{ geo: quad(), mat, depthMat: dm, shadow: (q.shadowFar || 0) > BANDS.tree[1] * s * (q.treeScale ?? 1), imp: true }]];
     }
     lib[kind] = { bands: band(t.small ? 'sap' : 'tree', parts), obst: t.small ? null : { r: t.trunkR + 0.05, h: 30 }, size: new THREE.Vector3(t.radius * 2, t.height, t.radius * 2), height: t.height };
   }
@@ -231,7 +230,7 @@ export async function buildVegLib(renderer, q, world) {
   for (const [kind, [id, grp]] of Object.entries(PROP_K)) {
     const P = PJ.props[id]; if (!P) continue;
     const ground = grp === 'grass' || grp === 'fern';
-    const lods = P.lods.map((l, L) => l.map(p => ({ geo: geom(PB, p, p.vcol ? { color: [p.vcol, 3] } : {}), mat: propMat(p, grp, ground), shadow: L === 0 && (grp === 'rock' || grp === 'log' || grp === 'shrub' || grp === 'deadTree'), ground })));
+    const lods = P.lods.map((l, L) => (lite && grp === 'grass' ? P.lods[1] : l).map(p => ({ geo: geom(PB, p, p.vcol ? { color: [p.vcol, 3] } : {}), mat: propMat(p, grp, ground), shadow: L === 0 && (grp === 'rock' || grp === 'log' || grp === 'shrub' || grp === 'deadTree'), ground })));
     const size = new THREE.Vector3(...P.size);
     const obst = grp === 'rock' ? { r: Math.max(size.x, size.z) * 0.4, h: size.y, rock: true } : (kind === 'stump' ? { r: 0.45, h: 0.5, rock: true } : kind === 'deadTree' ? { r: 0.15, h: 2.5 } : null);
     lib[kind] = { bands: band(grp, lods), obst, size };

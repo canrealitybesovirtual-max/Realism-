@@ -20,9 +20,43 @@ headless or in Node, report honestly, tick docs/PLAN.md.
      road generator (GEN_VERSION bump). The test lists them in its `roads` suite.
    - Remaining allocation is V8 number boxing (~2 KB/step flat, more on terrain cache misses inside
      terrain.js noise); no object or vector is created in step().
+   - Verification pass (adversarial, Node): fixed a fast tree hit slipping sideways through the trunk
+     above ~120 km/h (inside-footprint push-out + one inelastic impulse; `crash` suite, <= 14 cm
+     penetration to 200 km/h), the auto box cascading 5th -> 1st under hard braking and locking the
+     wheels with engine braking (downshift refused if the road speed would over-rev the lower gear),
+     a 4 kg marker post / tape / arrow board stopping the car below ~30 km/h (rigid props now snap when
+     they cannot stop the car), manual shifts into reverse at speed or past the limiter (`gearbox`
+     suite). Still all R5 targets with the car agent's new geometry (wheelbase 2.477, track 1.575).
+     Stage airtime no longer counts time on the roof; the 'ice road' row was the snow biome default
+     (now 'snow road' in the forest). Only the mountain stage fails, all its resets at the generator
+     crossings. Two trees hit in the same step each take a full impulse (over-bounce; rare).
 2. **VR**: grab the steering wheel with both grips (hands drive the wheel angle), seated recentre,
    world-space dash HUD and pacenote board, haptics per surface / impacts, comfort (horizon lock
    option, vignette on big jolts), 72 / 90 Hz, foveation, IWER emulator test.
+   Done (src/xr/vr.js, src/xr/wheel.js, src/input.js; tests `node tools/tests/vr.mjs` in Node and
+   `node tools/tests/vr-iwer.cjs` in headless Chromium with the IWER emulator, `?emulate`):
+   - Wheel: squeeze a grip within 8.5 cm of the rim (one or both hands). One hand: its angle round
+     the hub. Two hands: the angle of the line between them (a hub / recentre error does not bias
+     it). Re-anchors on grab / release (no jumps), hands slip past the 2.4 rad lock (haptic tick),
+     a hand pulled 26 cm off the rim lets go. Fixed ratio: wheel 2.4 rad = full road lock at every
+     speed (divides out vehicle.js's speed reduction, `speedFactor`; keep them in step). Released,
+     it self-centres (caster) then hands steering back to the left stick. Gloves sit on the rim.
+   - Seated recentre: right stick click / Home, automatic at session start, at every countdown
+     and after the system recentre ('reset' event). Seat group between rig and camera.
+   - Dash HUD (canvas plane on the car, centre of the dash, no depth test): speed, gear, rpm
+     bar, time, progress, best, pacenote and messages. DOM HUD skipped in XR.
+   - Haptics (hapticActuators[0].pulse, vibrationActuator fallback): surface rumble by surface and
+     speed through the rim hands, suspension hits, tyre scrub, impacts, gear shifts, grab, lock.
+   - Comfort: horizon lock (drops car roll, keeps heading / pitch; menu + left stick click / J),
+     jolt vignette (smoothed acceleration, roll / pitch rate, impacts; menu toggle). Saved in
+     localStorage rally.vr.
+   - 72 Hz Quest profile / 90 Hz PC (nearest offered), foveation from quality.js, raised by 0.15
+     while frames are late, lowered back after 10 s on time. Session requested inside the click
+     (it was requested after seconds of loading, which browsers refuse); "Enter VR" button
+     fallback.
+   Left open: real headset test (grip reach, glove look, rumble strength, HUD place against the
+   new cockpit model: it reads car.sw / car.eye, falls back to the old dimensions), hand-tracking
+   grab (pinch), grabbable handbrake / shifter, steering-torque feel through haptics.
 3. **Multiplayer**: host-authoritative countdown with a shared start time, finish times checked by
    the host, results board, late join, ghost cars with the real car model, co-driver seat with live
    pacenotes, version / stage-code handshake. Two-page headless test with a local PeerJS broker.

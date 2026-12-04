@@ -105,7 +105,7 @@ headless Chromium (three r170, SwiftShader) for the sheets.
   (Grab3D), every freesound recording except the co-driver take, the sign faces (drawn by us).
 - CC-BY 4.0 (credit in the credits screen): co-driver take (SentientMattress), animation library
   mannequin (vinish.dev). Lines are under "Credits" below.
-- Nothing CC-BY-NC was added.
+- CC-BY-NC 4.0 (non-commercial, flagged): only the optional second car "Rally Car" (assets/cars/rallycar*.glb).
 - AI disclosure: the Grab3D people start from AI-generated base meshes (Meshy) reworked in Blender
   (stated by Grab3D). Freesound audio is recorded, not generated.
 
@@ -343,12 +343,30 @@ recording would fill them.
 ## Credits (CC-BY: must appear in the credits screen)
 - "Rally Co-Driver Pacenote Cues" by SentientMattress (https://freesound.org/people/SentientMattress/sounds/833028/), CC BY 4.0. Changes: cut into single calls, faded.
 - "Mannequin Man" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0. Changes: mesh simplified, textures dropped (used as an animation clip source).
-- "Skoda Fabia R5 Rally Car" by SenturyUK (https://sketchfab.com/3d-models/skoda-fabia-r5-rally-car-fe062f0fd05e43a6a32a88a1aa39ef14), CC BY 4.0 (from the GLB's asset metadata). Exterior of the player car.
-- "Rally Car" by SpatialNeglect (https://sketchfab.com/3d-models/rally-car-e0dfd3b6d19947df85002fd8de0a3a02), CC BY-NC 4.0 (non-commercial): cockpit interior, development only until a commercially licensed interior replaces it.
+- "Skoda Fabia R5 Rally Car" by SenturyUK (https://sketchfab.com/3d-models/skoda-fabia-r5-rally-car-fe062f0fd05e43a6a32a88a1aa39ef14), CC BY 4.0 (from the GLB's asset metadata). The default player car, exterior and its own cockpit, and other players' cars. Changes: baked to metres in the car frame, wheels split per corner, simplified (LOD0 / LOD1), livery map re-linked to the body, textures to WebP, quantized (assets/cars/fabia*.glb, tools/build_cars.mjs). The livery carries Škoda / sponsor trademarks: replace it before any commercial release.
+- "Rally Car" by SpatialNeglect (https://sketchfab.com/3d-models/rally-car-e0dfd3b6d19947df85002fd8de0a3a02), CC BY-NC 4.0 (NON-COMMERCIAL, development only): the selectable second car (menu "Car", ?car=rallycar), complete with cockpit and driver. Not used in the default car (the Fabia's own cockpit fitted better). Changes as for the Fabia (assets/cars/rallycar*.glb). Remove before any commercial release.
 - "car racer driver, T pose" by Chenzoss (https://sketchfab.com/3d-models/car-racer-driver-t-pose-938a6ebaa28e46f380240b43a8c2a008), CC BY 4.0. Changes: rescaled, auto-rigged to a Mixamo skeleton, seated poses added, simplified, textures re-encoded (assets/characters/driver_rigged*.glb).
 - "Hay bales" by Zbrojmistrz (https://sketchfab.com/3d-models/hay-bales-d6e087f9a2a9416c94918f0503943c17), CC BY 4.0. Changes: one bale of the pair kept, LOD, textures re-encoded (assets/props/hay_bale_*.glb).
 - "Traffic Cones" by NotAnotherApocalypticCo. (https://sketchfab.com/3d-models/traffic-cones-e03b1d2dfdc0416bb8324d15573ea60c), CC BY 4.0. Changes: set split into single pieces, LOD, textures re-encoded (assets/props/traffic_*.glb).
 - "Tent canopy rectangular" by MozillaHubs (https://sketchfab.com/3d-models/tent-canopy-rectangular-256b7c9e92d54a49af295be120b5ec59), CC BY 4.0. Changes: rescaled, double-sided, textures re-encoded (assets/props/tent_canopy_*.glb).
+
+## Cars (step 5) -> assets/cars/<id>.glb (LOD0, player) / <id>_lod1.glb (other players) / <id>.json (measured)
+Built by tools/build_cars.mjs from the owner's uploads in assets-src/cars (git-ignored). The JSON holds
+the measured wheel centres, wheelbase, track, tyre radius, steering hub + column tilt and body bounds;
+src/car/vehicle.js CAR uses them (wheelbase 2.477, track 1.575, tyre radius 0.321: the real Fabia R5
+has a 2.478 m wheelbase).
+
+| id | source | author | licence | source tris / MB | LOD0 tris / KB | LOD1 tris / KB |
+|---|---|---|---|---|---|---|
+| fabia | https://sketchfab.com/3d-models/skoda-fabia-r5-rally-car-fe062f0fd05e43a6a32a88a1aa39ef14 | SenturyUK | CC-BY-4.0 | 520k / 30.2 | 118k / 5181 | 23k / 1049 |
+| rallycar | https://sketchfab.com/3d-models/rally-car-e0dfd3b6d19947df85002fd8de0a3a02 | SpatialNeglect | CC-BY-NC-4.0 (dev only) | 206k / 30.6 | 84k / 5903 | 18k / 1475 |
+
+Found while building: the Fabia has a complete cockpit of its own (dash, steering wheel, shift lights,
+gear display, bucket seats with harnesses, roll cage, carbon door cards, hydraulic handbrake), aligned
+with its own windscreen and pillars, so it is the cockpit of the default car; the Rally Car (a
+different body: Impreza-style saloon) is offered whole as the second car instead of transplanting its
+interior. The Fabia's body mesh had lost its livery map in the Sketchfab export; the livery atlas
+(mat_18) maps onto its UVs exactly.
 
 ## Needs owner download (login required; all free; check each licence on the page)
 - Driver for the cockpit, realistic race suit + helmet, CC-BY 4.0, 19.7k tris, T-pose:
@@ -413,6 +431,8 @@ Notes:
 - The tent model is not a 3 x 4.5 m pop-up gazebo: its proportions (41 x 48 footprint, 15 eave, 18 ridge, in model units)
   give a 1.3 m roof at 3 m width. It was scaled uniformly so the eave is 2.2 m (6 x 7.1 m footprint) instead; it
   reads as an open marquee frame, quite stylised (blue chequered roof). A real pop-up gazebo model is still wanted.
+- In the sheet (no environment map) the metallic reflective bands read dark grey and the lamp lenses beige (emissive
+  amber washed out by AgX); with the stage IBL the bands brighten. Tune the lens emissiveIntensity at runtime if needed.
 - The cone set also holds tipped / stacked cones; the upright exemplars were taken. Pieces share one 1024 atlas
   (each file carries its own copy, ~0.3 MB; LOD1 512).
 

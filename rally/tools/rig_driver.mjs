@@ -341,7 +341,7 @@ function poseCoDriver() {
   for (const s of [1, -1]) {
     // palms up under the book, fingers toward its middle, thumbs along the edge toward the top
     const under = center.clone().add(new THREE.Vector3(s * 0.105, 0, 0)).addScaledVector(ub, -0.03);
-    armTo(sk, s, under, new THREE.Vector3(-s, 0, 0), ub, new THREE.Vector3(s * 0.085, -0.03, 0.0), [0.35, 0.3, 0.2], [0.1, 0.05, 0.05]);
+    armTo(sk, s, under, new THREE.Vector3(-s, 0, 0), ub, new THREE.Vector3(s * 0.085, -0.03, 0.0), [0.12, 0.1, 0.05], [0.1, 0.05, 0.05]);
   }
   const hipR = wp(sk.B.get('mixamorigRightUpLeg')), hipL = wp(sk.B.get('mixamorigLeftUpLeg'));
   legTo(sk, -1, new THREE.Vector3(-0.17, hipR.y - 0.3, 0.5), new THREE.Vector3(-0.05, 0.25, 0.97).normalize());

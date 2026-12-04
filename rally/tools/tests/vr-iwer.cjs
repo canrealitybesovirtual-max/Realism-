@@ -44,7 +44,7 @@ async function waitFor(page, fn, arg, ms, what) { const t = Date.now(); while (D
         const p = G.camera.position.clone().set(Math.cos(ang) * v.radius, Math.sin(ang) * v.radius, 0).applyMatrix4(v.wheelM).applyQuaternion(G.veh.q).add(G.veh.p).applyMatrix4(inv);
         const c = __iwer.controllers[side]; c.position.set(p.x + ofs[0], p.y + ofs[1], p.z + ofs[2]); c.updateButtonValue('squeeze', 1);
       } return true; }, [a, seat.ref, seat.dev]);
-    const frames = async n => { const f0 = await page.evaluate(() => window.__fc); await waitFor(page, f => window.__fc >= f + n, f0, 180000, 'frames'); };
+    const frames = async n => { const f0 = await page.evaluate(() => window.__fc); await waitFor(page, ([f, k]) => window.__fc >= f + k, [f0, n], 180000, 'frames'); };
     await put(0); await frames(3);
     const g1 = await page.evaluate(() => ({ held: __rally().vrs.held, mode: __rally().vrs.grab.mode, th: __rally().vrs.theta }));
     check(g1.held && g1.mode === 'both', 'both emulated controllers grab the rim', JSON.stringify(g1));

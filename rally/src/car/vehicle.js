@@ -379,7 +379,11 @@ export class Vehicle {
       // up when the next gear pulls at least as hard at this speed (or near the limiter)
       const up = this.gear < C.gears.length - 1 && this.rpm > 5200 && torqueAt(this.rpm * C.gears[this.gear + 1] / C.gears[this.gear]) * C.gears[this.gear + 1] >= torqueAt(this.rpm) * C.gears[this.gear];
       if (this.gear < C.gears.length - 1 && contacts > 0 && ((up || this.rpm > U.upRpm) && thr > 0.3 || this.rpm > U.revCut - 150)) { this.gear++; this.shiftT = 0.07; this.locked = false; }
-      else if (this.rpm < U.downRpm && this.gear > 2 && this.rpm * C.gears[this.gear - 1] / C.gears[this.gear] < U.upRpm - 200) { this.gear--; this.shiftT = 0.07; this.locked = false; }
+      // down when the engine is low, unless the road speed would over-rev the lower gear: with the clutch
+      // open after a shift the engine sat below downRpm, so hard braking cascaded 5th -> 1st in 0.25 s
+      // and the engine braking then locked the wheels at 100 km/h
+      else if (this.rpm < U.downRpm && this.gear > 2 && this.rpm * C.gears[this.gear - 1] / C.gears[this.gear] < U.upRpm - 200
+        && Math.abs(sp) / R * C.gears[this.gear - 1] * C.final * RPM < U.upRpm - 200) { this.gear--; this.shiftT = 0.07; this.locked = false; }
     }
     // ---- aero
     const v2 = this.v.lengthSq(), vl = Math.sqrt(v2);
@@ -480,7 +484,10 @@ export class Vehicle {
   breakProp(o, vn, n, r, F, Tq, dt) {
     if (vn >= -0.3) return false;
     const mr = o.m * CAR.mass / (o.m + CAR.mass), J = mr * -vn * 1.15;   // closing impulse, a little bounce
-    if (J < o.brk) return false;                                          // pushed slowly: it holds (collides)
+    // A rigid prop holds only if it can stop the car (whose push is the car's momentum, not the prop's:
+    // a 4 kg marker post must not stop a 1.4 t car at 25 km/h); a soft one (hay bale) squashes and holds
+    // up to its own share. Pushed slowly: it holds (collides).
+    if ((o.soft ? J : CAR.mass * -vn) < o.brk) return false;
     o.broken = true;
     const f = T.f.copy(n).multiplyScalar(J / dt); F.add(f); Tq.add(T.tmp.crossVectors(r, f));
     const vp = Math.min(J / o.m, 40);                                      // prop leaves along the push, up a little
@@ -506,7 +513,7 @@ export class Vehicle {
   shift(d) {
     if (this.shiftT > 0) return; this.auto = false; const n = Math.max(0, Math.min(CAR.gears.length - 1, this.gear + d));
     if (n === this.gear || (n === 0 && Math.abs(this.speed) > 2)) return;
-    if (n >= 2 && d < 0 && this.gear >= 2 && this.rpm * CAR.gears[n] / CAR.gears[this.gear] > TUNE.revCut) return;
+    if (n >= 2 && d < 0 && Math.abs(this.speed) / CAR.wheelR * CAR.gears[n] * CAR.final * RPM > TUNE.revCut) return;
     this.gear = n; this.shiftT = 0.07; this.locked = false;
   }
   state() { return { p: this.p.toArray(), q: this.q.toArray(), v: this.v.toArray(), w: this.w.toArray(), rpm: this.rpm, gear: this.gear, steer: this.steer, spins: this.wheels.map(w => w.spin), L: this.wheels.map(w => w.L) }; }

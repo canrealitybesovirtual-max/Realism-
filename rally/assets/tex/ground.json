@@ -1,0 +1,182 @@
+{
+ "forrest_ground_03": {
+  "metres": 2.0,
+  "authors": "Rob Tuytel",
+  "mean": [
+   83,
+   68,
+   52
+  ]
+ },
+ "forest_leaves_02": {
+  "metres": 3.001,
+  "authors": "Rob Tuytel",
+  "mean": [
+   99,
+   89,
+   42
+  ]
+ },
+ "sparse_grass": {
+  "metres": 2.0,
+  "authors": "Amal Kumar",
+  "mean": [
+   103,
+   91,
+   41
+  ]
+ },
+ "stony_dirt_path": {
+  "metres": 2.17,
+  "authors": "eye-candy.xyz",
+  "mean": [
+   85,
+   66,
+   48
+  ]
+ },
+ "forest_ground_04": {
+  "metres": 3.15,
+  "authors": "Rob Tuytel, Rico Cilliers",
+  "mean": [
+   110,
+   94,
+   72
+  ]
+ },
+ "mud_forest": {
+  "metres": 2.35,
+  "authors": "eye-candy.xyz",
+  "mean": [
+   52,
+   39,
+   24
+  ]
+ },
+ "brown_mud_rocks_01": {
+  "metres": 1.3,
+  "authors": "Rob Tuytel",
+  "mean": [
+   97,
+   86,
+   69
+  ]
+ },
+ "lichen_rock": {
+  "metres": 2.0,
+  "authors": "Rico Cilliers",
+  "mean": [
+   95,
+   83,
+   70
+  ]
+ },
+ "rock_boulder_dry": {
+  "metres": 1.8,
+  "authors": "Dimitrios Savva, Rico Cilliers",
+  "mean": [
+   120,
+   113,
+   103
+  ]
+ },
+ "snow_02": {
+  "metres": 2.0,
+  "authors": "Rob Tuytel",
+  "mean": [
+   165,
+   165,
+   167
+  ]
+ },
+ "snow_03": {
+  "metres": 2.0,
+  "authors": "Rob Tuytel",
+  "mean": [
+   180,
+   178,
+   174
+  ]
+ },
+ "grass_ground": {
+  "metres": 2.51,
+  "authors": "Charlotte Baglioni",
+  "mean": [
+   103,
+   94,
+   59
+  ]
+ },
+ "leafy_grass": {
+  "metres": 2.0,
+  "authors": "Charlotte Baglioni",
+  "mean": [
+   94,
+   91,
+   54
+  ]
+ },
+ "brown_mud_02": {
+  "metres": 1.3,
+  "authors": "Rob Tuytel",
+  "mean": [
+   73,
+   63,
+   50
+  ]
+ },
+ "mossy_rock": {
+  "metres": 3.0,
+  "authors": "Rob Tuytel",
+  "mean": [
+   92,
+   93,
+   75
+  ]
+ },
+ "red_sand": {
+  "metres": 3.0,
+  "authors": "Rohit Seervi",
+  "mean": [
+   128,
+   89,
+   69
+  ]
+ },
+ "sandy_gravel_02": {
+  "metres": 2.53,
+  "authors": "Dario Barresi",
+  "mean": [
+   153,
+   115,
+   81
+  ]
+ },
+ "dry_ground_rocks": {
+  "metres": 4.0,
+  "authors": "Rob Tuytel",
+  "mean": [
+   148,
+   115,
+   78
+  ]
+ },
+ "rock_face": {
+  "metres": 2.38,
+  "authors": "Greg Zaal, Dario Barresi",
+  "mean": [
+   96,
+   69,
+   49
+  ]
+ },
+ "rocky_gravel": {
+  "metres": 1.81,
+  "authors": "Dario Barresi, Dimitrios Savva",
+  "mean": [
+   104,
+   67,
+   36
+  ]
+ }
+}

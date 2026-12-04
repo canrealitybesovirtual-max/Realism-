@@ -17,7 +17,7 @@ import sharp from 'sharp';
 import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { io, bake, T, tris } from './_bake.mjs';
+import { io, bake, T, tris } from './gltf_bake.mjs';
 const H = dirname(fileURLToPath(import.meta.url)), SRC = join(H, '..', 'assets-src', 'cars'), OUT = join(H, '..', 'assets', 'cars');
 mkdirSync(OUT, { recursive: true });
 await MeshoptSimplifier.ready;
@@ -40,7 +40,7 @@ const CARS = {
     // the Car_body mesh lost its livery map in the Sketchfab export; mat_18 holds the livery atlas and its UVs fit
     fixMaterials(doc) { const ms = doc.getRoot().listMaterials(), by = n => ms.find(m => m.getName() === n); const liv = by('mat_18'), body = by('Car_body'); body.setBaseColorTexture(liv.getBaseColorTexture()).setBaseColorFactor([1, 1, 1, 1]); },
     // [LOD0, LOD1] triangle budgets: per wheel for wheel parts, else per material within the part
-    budget: { tyre: [5000, 560, 0.02, 0.05], rim: [2800, 520], disc: [92, 40], hub: [600, 120], paint: [23000, 5200], body: [0.65, 0.16], glass: [1, 0.5], interior: [32000, 3000], sw: [3200, 500], disp_shift: [1, 1], disp_gear: [1, 1] },
+    budget: { tyre: [5000, 560, 0.02, 0.05], rim: [2800, 520], disc: [92, 40], hub: [600, 120], paint: [23000, 7000], body: [0.65, 0.16], glass: [1, 0.5], interior: [32000, 3000], sw: [3200, 500], disp_shift: [1, 1], disp_gear: [1, 1] },
   },
   rallycar: {
     src: 'rally_car_nc.glb', M: [0.0075, 0, 0, 0, 0, 0.0075, 0, 0, 0, 0, 0.0075, 0, 0.035, 0.06, -0.17475, 1], lhd: true,
@@ -84,7 +84,7 @@ function subPrimitive(doc, p, tri) {
 }
 function centroid(pos, idx, t, out) { out[0] = out[1] = out[2] = 0; for (let j = 0; j < 3; j++) { const v = idx[t * 3 + j]; for (let k = 0; k < 3; k++) out[k] += pos[v * 3 + k] / 3; } return out; }
 // Attribute-aware simplification to `target` triangles (normals and UVs weigh in, so seams and hard edges hold).
-function simplifyTo(p, target, maxErr) {
+function simplifyTo(p, target, maxErr, sloppy = false, uvW = 1.2, flags = []) {
   weldPrimitive(p, { overwrite: true });
   const idx = new Uint32Array(p.getIndices().getArray()), n = tris(p);
   if (target >= n) return;
@@ -92,9 +92,9 @@ function simplifyTo(p, target, maxErr) {
   const nor = p.getAttribute('NORMAL')?.getArray(), uv = p.getAttribute('TEXCOORD_0')?.getArray();
   const stride = 5, attr = new Float32Array(cnt * stride);
   for (let i = 0; i < cnt; i++) { if (nor) for (let k = 0; k < 3; k++) attr[i * 5 + k] = nor[i * 3 + k]; if (uv) { attr[i * 5 + 3] = uv[i * 2]; attr[i * 5 + 4] = uv[i * 2 + 1]; } }
-  const [out] = MeshoptSimplifier.simplifyWithAttributes(idx, pos, 3, attr, stride, [0.5, 0.5, 0.5, uv ? 1.2 : 0, uv ? 1.2 : 0], null, Math.max(3, Math.floor(target) * 3), maxErr, []);
+  const [out] = MeshoptSimplifier.simplifyWithAttributes(idx, pos, 3, attr, stride, [0.5, 0.5, 0.5, uv ? uvW : 0, uv ? uvW : 0], null, Math.max(3, Math.floor(target) * 3), maxErr, flags);
   let res = out;
-  if (res.length / 3 > target * 1.35) { const [s] = MeshoptSimplifier.simplifySloppy(idx, pos, 3, null, Math.floor(target) * 3, maxErr * 2); if (s.length >= 3) res = s; }   // thin / disconnected parts
+  if (sloppy && res.length / 3 > target * 1.35) { const [q] = MeshoptSimplifier.simplifySloppy(idx, pos, 3, null, Math.floor(target) * 3, maxErr * 2); if (q.length >= 3) res = q; }   // untextured parts only (tyres: disconnected tread blocks); it scrambles UVs
   p.getIndices().setArray(new Uint32Array(res));
   compactPrimitive(p);
 }
@@ -158,7 +158,7 @@ async function build(id, lod) {
       for (const p of g) if (!p.getIndices()) p.setIndices(doc.createAccessor().setType('SCALAR').setArray(indexArray(p)).setBuffer(root.listBuffers()[0]));
       const j = g.length > 1 ? joinPrimitives(g) : g[0];
       const n = tris(j), want = target <= 1 ? Math.ceil(n * target) : Math.ceil(target * n / nTot);
-      simplifyTo(j, want, b[2 + lod] ?? (lod ? 0.02 : 0.004));
+      simplifyTo(j, want, b[2 + lod] ?? (lod ? 0.05 : 0.004), base === 'tyre', lod ? 0.35 : 1.2, lod ? ['Permissive'] : []);   // LOD1: may collapse across UV seams (Permissive), keeps UVs sane unlike sloppy
       mesh.addPrimitive(j);
     }
     const node = doc.createNode(k).setMesh(mesh); scene.addChild(node);

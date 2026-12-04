@@ -76,7 +76,7 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
   };
   // pacenote book, fixed in the pose space where the CoDriver clip holds it
   const book = makeBook(ref.CoDriver.bookSize);
-  book.position.fromArray(ref.CoDriver.bookCenter); book.rotation.x = -(Math.PI / 2 - ref.CoDriver.bookTilt); book.visible = false;
+  book.position.fromArray(ref.CoDriver.bookCenter); book.rotation.x = -(Math.PI / 2 + ref.CoDriver.bookTilt);   // pages (local +Z) toward the eyes book.visible = false;
   root.add(book);
 
   const hands = { Left: null, Right: null }, wheel = { center: new THREE.Vector3(), normal: new THREE.Vector3(), has: false };

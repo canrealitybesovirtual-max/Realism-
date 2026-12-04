@@ -1,0 +1,75 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>ground test</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js","three/addons/":"../vendor/three/addons/"}}</script>
+</head><body>
+<script type="module">
+// Ground bench: the game's own world / road / chunk generation (terrain grid + verge ribbon + road
+// ribbon) with the game's terrain / road materials, sky, fog and shadows, but no vegetation, so the
+// ground can be checked in seconds. ?seed=&biome=&s=<m along the stage>&cam=road|low|ditch|far|top|bank
+// &quality=pc|quest&weather=&wet=0..1&side=1|-1&r=<chunks radius>
+import * as THREE from 'three';
+import { pickProfile } from '../src/quality.js';
+import { ASSET } from '../src/render/assets.js';
+import { makeSky } from '../src/render/sky.js';
+import { installFog, setupLook, prepObject, lookUpdate, render, LOOK } from '../src/render/look.js';
+import { makeWorld, BIOMES, surfaceOf } from '../src/gen/world.js';
+import { buildRoad, DS } from '../src/gen/road.js';
+import { genChunk, CHUNK } from '../src/gen/chunk.js';
+import { height } from '../src/gen/terrain.js';
+import * as M from '../src/render/materials.js';
+const P = new URLSearchParams(location.search);
+const q = pickProfile(P.get('quality') || 'pc'); ASSET.q = q.texQ; ASSET.maxAniso = q.aniso;
+const world = makeWorld({ seed: P.get('seed') || '1977', biome: P.get('biome') || 'forest', weather: P.get('weather') || 'clear' });
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight); renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.9;
+renderer.shadowMap.enabled = q.shadows > 0; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(+(P.get('fov') || 70), innerWidth / innerHeight, 0.05, 3000);
+const B = BIOMES[world.biome];
+const sun = await import('../src/render/sky.js').then(m => m.sunFor?.(world)); if (sun) LOOK.sunDir.copy(sun);
+if (P.has('sun')) { const [el, az] = P.get('sun').split(',').map(x => +x * Math.PI / 180); LOOK.sunDir.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)); }
+installFog(LOOK.sunDir, 0.009, q.cascades);
+const sky = makeSky(scene, renderer, B, world.weather, q, world.biome);
+setupLook(renderer, scene, camera, q, sky);
+const road = buildRoad(world);
+const mats = { terrain: M.terrainMaterial(world.biome), road: M.roadMaterial(world.biome, surfaceOf(world)) };
+if (P.get('dbg') === 'nospec') { const ob = mats.terrain.onBeforeCompile; mats.terrain.onBeforeCompile = sh => { ob(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= 0.; reflectedLight.indirectSpecular *= 0.;'); }; mats.terrain.customProgramCacheKey = () => 'dbgns'; }
+if (P.get('dbg') === 'nofog') { scene.fog = null; }
+if (P.has('wet')) { M.U.uWet.value = +P.get('wet'); M.U.uRain.value = M.U.uWet.value; }
+// camera spot on the stage
+const s = +(P.get('s') || 300), n = Math.round(s / DS), side = +(P.get('side') || 1);
+const rx = road.x[n], rz = road.z[n], hd = road.heading[n], fx = Math.cos(hd), fz = Math.sin(hd), lx = -Math.sin(hd), lz = Math.cos(hd), hw = road.width[n] / 2;
+const R = +(P.get('r') || 2), ccx = Math.floor(rx / CHUNK), ccz = Math.floor(rz / CHUNK);
+let tris = 0;
+for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) {
+  const lod = Math.max(Math.abs(a), Math.abs(b)) <= 1 ? 0 : 1, d = genChunk(world, road, ccx + a, ccz + b, lod), T = d.terrain;
+  const g = new THREE.Group(); g.position.set(d.cx * CHUNK, 0, d.cz * CHUNK);
+  const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(T.pos, 3)); tg.setAttribute('normal', new THREE.BufferAttribute(T.nor, 3));
+  const ib = new THREE.InterleavedBuffer(T.mat, 8); tg.setAttribute('aMat', new THREE.InterleavedBufferAttribute(ib, 4, 0, true)); tg.setAttribute('aMat2', new THREE.InterleavedBufferAttribute(ib, 4, 4, true));
+  tg.setAttribute('aAux', new THREE.BufferAttribute(T.aux, 3)); tg.setIndex(new THREE.BufferAttribute(T.idx, 1)); tg.computeBoundingSphere();
+  const tm = new THREE.Mesh(tg, mats.terrain); tm.receiveShadow = tm.castShadow = true; g.add(tm); tris += T.idx.length / 3;
+  if (d.road) { const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(d.road.pos, 3)); rg.setAttribute('aRU', new THREE.BufferAttribute(d.road.uv, 2)); rg.setAttribute('aSf', new THREE.BufferAttribute(d.road.sf, 2)); rg.setIndex(new THREE.BufferAttribute(d.road.idx, 1)); rg.computeVertexNormals(); rg.computeBoundingSphere(); const rm = new THREE.Mesh(rg, mats.road); rm.receiveShadow = true; g.add(rm); tris += d.road.idx.length / 3; }
+  scene.add(g);
+}
+if (P.has('car')) { const car = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.3, 4.1), new THREE.MeshStandardMaterial({ color: 0xc02020, roughness: 0.35 })); car.position.set(rx, height(world, road, rx, rz) + 0.75, rz); car.rotation.y = -hd + Math.PI / 2; car.castShadow = true; scene.add(car); }
+prepObject(scene);
+const H = (x, z) => height(world, road, x, z);
+const cam = P.get('cam') || 'road', at = (dx, dl, dy) => { const x = rx + fx * dx + lx * dl, z = rz + fz * dx + lz * dl; return new THREE.Vector3(x, H(x, z) + dy, z); };
+const C = {
+  road: [at(-6, 0.4, 1.25), at(30, 0, 0.3)],               // driver eye looking down the stage
+  low: [at(-2, side * (hw - 0.6), 0.8), at(10, side * (hw + 2.5), -0.2)],   // along the edge: shoulder, ditch
+  ditch: [at(0, side * (hw + 0.2), 1.4), at(3, side * (hw + 3.2), -0.4)],   // looking down into the ditch
+  bank: [at(0, -side * 1, 1.6), at(4, side * (hw + 9), 1.5)],               // across at the cut bank
+  far: [at(-2, 0, 2.2), at(120, 0, 0)],
+  top: [at(-8, side * 10, 14), at(6, 0, 0)],
+  macro: [at(0, side * (hw + 0.6), 0.45), at(0.6, side * (hw + 1.2), -0.3)],   // close-up of the shoulder edge
+}[cam];
+camera.position.copy(C[0]); camera.lookAt(C[1]); camera.updateMatrixWorld();
+let frames = 0;
+await M.groundReady;
+renderer.setAnimationLoop(() => { M.U.uTime.value += 0.016; sky.follow(camera.position.clone().setY(0)); lookUpdate(camera); render(renderer, scene, camera); frames++; window.__frames = frames; });
+window.__gt = { renderer, scene, camera, tris, world, road };
+console.log('ground test tris', tris);
+</script></body></html>

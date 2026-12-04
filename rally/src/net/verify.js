@@ -15,7 +15,7 @@ export function checkFinish(track, claim, race) {
   if (!Number.isFinite(claim.at)) return fail('no finish time');
   if (claim.at < race.at) return fail('finished before the start');
   if (claim.at > race.now + 2500) return fail('finish time is in the future');
-  const run = track.filter(x => x.t >= race.at - 1000);
+  const run = track.filter(x => x.t >= race.at - 1000).sort((a, b) => a.t - b.t);   // the pose channel is unordered
   if (!run.length) return fail('no position reports from the stage');
   const T = (claim.at - race.at) / 1000;
   const minT = Math.max(0, race.finish - race.startS) / VMAX;
@@ -44,8 +44,19 @@ export function checkFinish(track, claim, race) {
   let last = null; for (const x of run) if (x.t <= claim.at + 50) last = x;
   if (!last) return fail('no report before the finish');
   if (last.s + VMAX * Math.max(0, claim.at - last.t) / 1000 + SLACK < race.finish) return fail(`finish claimed ${Math.round(race.finish - last.s)} m from the last known position`);
+  // the crossing seen in the reports (interpolated between the last one short of the line and the
+  // first one past it) may not come after the claimed one: refuses a crossing claimed early. A
+  // reset after the claim is ignored; with no report past the line yet nothing can be compared.
+  const rsAt = last.rs || 0; let pa = null;
+  for (const x of run) {
+    if (x.t < race.at || (x.rs || 0) > rsAt) continue;
+    if (x.s < race.finish) { pa = x; continue; }
+    const tx = pa && x.s > pa.s ? pa.t + (race.finish - pa.s) / (x.s - pa.s) * (x.t - pa.t) : x.t;
+    if (claim.at < tx - 150) return fail(`finish claimed ${((tx - claim.at) / 1000).toFixed(2)} s before the reports reach the line`);
+    break;
+  }
   // penalties: every reset seen in the reports costs RESET_PEN
-  let rs0 = Infinity, rs1 = -Infinity; for (const x of inRace) { rs0 = Math.min(rs0, x.rs || 0); rs1 = Math.max(rs1, x.rs || 0); }
+  let rs0 = Infinity, rs1 = -Infinity; for (const x of inRace) if (x.t <= claim.at) { rs0 = Math.min(rs0, x.rs || 0); rs1 = Math.max(rs1, x.rs || 0); }   // a reset after the line costs nothing
   const resets = Number.isFinite(rs0) ? rs1 - rs0 : 0;
   const pen = Math.max(claim.pen || 0, resets * RESET_PEN);
   return { ok: true, time: T + pen, pen, resets };

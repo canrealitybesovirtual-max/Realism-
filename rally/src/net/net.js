@@ -208,13 +208,19 @@ export class Net {
       if (++tries > 6) {
         this.say('The host is gone: you are driving solo now', 6000);
         // waiting on the line or spectating: give this client its own start (times unverified)
-        const ph = this.st?.phase; this.spec = false;
-        if ((ph === 'lobby' || ph === 'spec') && this.role !== 'codriver') { if (ph === 'spec' && this.veh) { this.veh.resetTo(START_S, 0); this.veh.s = START_S; } this.st.phase = 'lobby'; this.race = { run: this.myRun + 1, phase: 'count', at: this.now() + 4000, entrants: [this.id], finish: this.finishS }; }
+        const ph = this.st?.phase; this.spec = false; this.gaveUp = true;
+        if ((ph === 'lobby' || ph === 'spec') && this.role !== 'codriver') this.soloRun();
         return;
       }
       this.dial(() => {}, false).catch(() => setTimeout(again, 3000));
     };
     setTimeout(again, 1500);
+  }
+  // No host any more: this client gives itself a start (times unverified).
+  soloRun() {
+    if (!this.st || this.st.phase === 'loading') return;
+    if (this.st.phase === 'spec' && this.veh) { this.veh.resetTo(START_S, 0); this.veh.s = START_S; }
+    this.st.phase = 'lobby'; this.race = { run: this.myRun + 1, phase: 'count', at: this.now() + 4000, entrants: [this.id], finish: this.finishS };
   }
   // Host: a client knocks.
   incoming(c) {
@@ -282,7 +288,7 @@ export class Net {
       case 'ping': if (this.isHost && rec) { rec.ping = d.rtt || rec.ping; rec.ph = d.ph || rec.ph; this.sendTo(rec, { t: 'pong', a: d.a, h: now }, true); } return;
       case 'pong': if (!this.isHost) this.clock.add(d.a, d.h, this.local()); return;
       case 'ready': if (this.isHost && rec) { rec.loaded = true; rec.ph = 'lobby'; this.pushRoster(true); } return;
-      case 'finish': if (this.isHost && rec) this.judge(from, rec.track, d, now); return;
+      case 'finish': if (this.isHost && rec) { const tr = rec.track; setTimeout(() => this.judge(from, tr, d, now), 600); } return;
       case 'ride': if (this.isHost && rec) { rec.rides = d.id; this.pushRoster(true); if (d.id === this.id) this.say(`${rec.name} is your co-driver`); else { const t = this.conns.get(d.id); if (t) this.sendTo(t, { t: 'note', text: `${rec.name} is your co-driver` }); } } return;
       case 'call': {
         if (this.isHost && d.to !== this.id) { const t = this.conns.get(d.to); if (t) this.sendTo(t, { t: 'call', to: d.to, text: d.text, from: rec?.name }); return; }
@@ -354,11 +360,16 @@ export class Net {
     this.st = st; this.ctx = ctx; this.veh = veh; if (ctx.pace) this.pace = ctx.pace;
     if (st.finish) this.finishS = st.finish;
     if (this.isHost && !this.race.finish) this.race.finish = this.finishS;
+    // shared clock: held still while this car is on the stage (clock error cancels out of the stage
+    // time, a clock that moves during the run does not); elsewhere it converges fast
+    this.clock.hold = st.phase === 'run' && !this.riding; this.clock.maxSlew = 25;
     const now = this.now(), R = this.race, I = veh.in;
+    // veh.s was simulated up to the previous phases() call (main.js updates the car after this)
+    const simT = this.simT ?? now; this.simT = now;
     const hold = thr => { I.throttle = thr; I.brake = 0; I.steer = 0; I.handbrake = 1; };
     if (st.phase === 'loading') {
       hold(0);
-      if (ctx.loaded && (this.isHost || this.clock.synced || this.hostLost)) { st.phase = 'lobby'; this.loaded = true; this.board.show = true; if (this.isHost) this.pushRoster(true); else this.sendHost({ t: 'ready', name: this.name }); }
+      if (ctx.loaded && (this.isHost || this.clock.synced || this.hostLost)) { st.phase = 'lobby'; this.loaded = true; this.board.show = true; if (this.isHost) this.pushRoster(true); else this.sendHost({ t: 'ready', name: this.name }); if (this.gaveUp && this.role !== 'codriver') this.soloRun(); }
       return;
     }
     if (R.run > this.myRun && (R.phase === 'count' || R.phase === 'run')) this.joinRun(st, veh, now);
@@ -371,7 +382,7 @@ export class Net {
         const cd = (R.at - now) / 1000, c = Math.ceil(cd);
         if (c !== this.lastC && c <= 3 && c >= 1) { ctx.note?.(String(c), 900); ctx.audio?.beep?.(600); }
         this.lastC = c;
-        if (cd <= 0) this.go(st, veh, now);
+        if (cd <= dt / 2) this.go(st, veh, now);   // the car moves from the next update: release at the nearest frame
         break;
       }
       case 'run': {
@@ -386,13 +397,13 @@ export class Net {
         const fin = this.finishS;
         if (veh.s >= fin && this.prevS < fin && this.prevS > fin - 300) {      // crossing, interpolated inside the frame
           const k = Math.max(0, Math.min(1, (fin - this.prevS) / Math.max(1e-6, veh.s - this.prevS)));
-          const at = this.prevT + k * (now - this.prevT), pen = st.pen || 0;
+          const at = this.prevT + k * (simT - this.prevT), pen = st.pen || 0;
           st.phase = 'done'; st.t = (at - R.at) / 1000 + pen; this.verdict = null; this.board.show = true;
           ctx.note?.(`FINISH  ${fmtTime(st.t)}  ${this.hostLost ? '(not verified: no host)' : '(host checking…)'}`, 5000);
           const claim = { t: 'finish', run: this.myRun, at, pen };
           if (this.isHost) this.judge(this.id, this.selfTrack, claim, now); else this.sendHost(claim);
         }
-        this.prevS = veh.s; this.prevT = now;
+        this.prevS = veh.s; this.prevT = simT;
         break;
       }
       case 'done': if (!codrv) { I.throttle = 0; I.brake = 0.6; I.steer = inp.steer; I.handbrake = 0; } else hold(0); break;
@@ -413,7 +424,7 @@ export class Net {
     if (now >= R.at) this.go(st, veh, now);
   }
   go(st, veh, now) {
-    st.phase = 'run'; this.prevS = veh.s; this.prevT = now; this.board.show = false;
+    st.phase = 'run'; this.prevS = veh.s; this.prevT = now; if (this.role !== 'codriver') this.board.show = false;   // the co-driver reads the next notes on the board
     this.ctx?.note?.('GO', 900); this.ctx?.audio?.beep?.(1200); this.pace?.reset?.(veh.s);
   }
   // ---- keys (main.js offers every key event first) -------------------------------------------
@@ -421,7 +432,8 @@ export class Net {
     if (e === 'KeyB') { this.board.toggle(); return true; }
     const st = this.st; if (!st) return false;
     const idle = st.phase === 'lobby' || this.race.phase === 'over' || (st.phase === 'done' && this.race.phase !== 'count');
-    if (this.isHost && (e === 'Enter' || e === 'NumpadEnter' || ((e === 'KeyE' || e === 'Escape') && idle))) { this.requestStart(); return true; }
+    if (this.isHost && (e === 'Enter' || e === 'NumpadEnter' || (e === 'KeyE' && idle))) { this.requestStart(); return true; }
+    if (this.gaveUp && (e === 'Enter' || e === 'NumpadEnter' || (e === 'KeyE' && idle)) && this.role !== 'codriver') { this.soloRun(); return true; }
     if (this.riding && e === 'KeyV') { this.nextTarget(); return true; }
     if (this.role === 'codriver' && (e === 'KeyE' || e === 'Space' || e === 'Enter')) { this.callNext(); return true; }
     return false;
@@ -493,7 +505,10 @@ export class Net {
       const ridden = this.riding && id === this.rideId;
       const stale = L - (g.seen || 0) > 6000;
       g.car.root.visible = g.ok && !ridden && !stale;
-      if (g.car.root.visible) { g.car.sync(g.proxy); if (g.tag && g.tagName !== this.nameOf(id)) setTag(g, this.nameOf(id)); }
+      if (g.car.root.visible) {
+        try { g.car.sync(g.proxy); } catch (e) { if (!g.syncErr) { g.syncErr = true; console.warn('ghost car sync', e); } }
+        if (g.tag && g.tagName !== this.nameOf(id)) setTag(g, this.nameOf(id));
+      }
     }
     // board: VR panel lives in the camera rig
     if (rig && this.board.mesh && this.board.mesh.parent !== rig) rig.add(this.board.mesh);
@@ -576,7 +591,7 @@ export class Net {
     return `${who}${R.run ? ` · run ${R.run}` : ''}${this.lastCall ? ' · call: ' + this.lastCall : ''}`;
   }
   statsText() { return `net ${this.role} peers ${this.conns.size} rtt ${this.clock.rtt.toFixed(0)} ms off ${this.clock.offset.toFixed(0)} ms rx ${this.rx} tx ${this.tx}`; }
-  close() { clearInterval(this.timer); if (this.onHide) removeEventListener('pagehide', this.onHide); try { this.peer?.destroy(); } catch { /* gone */ } this.board.dispose(); for (const id of [...this.ghosts.keys()]) this.dropGhost(id); }
+  close() { try { if (this.peer && !this.peer.destroyed) this.broadcast({ t: 'bye', reason: 'left' }); } catch { /* closing */ } clearInterval(this.timer); if (this.onHide) removeEventListener('pagehide', this.onHide); try { this.peer?.destroy(); } catch { /* gone */ } this.board.dispose(); for (const id of [...this.ghosts.keys()]) this.dropGhost(id); }
 }
 // A stand-in vehicle for the car model's sync(): only the fields it reads, filled from poses.
 function makeProxy(veh) {

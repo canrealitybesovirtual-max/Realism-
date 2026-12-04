@@ -4,7 +4,7 @@
 //   node tools/tests/physics.mjs launch brake    only these suites
 //   node tools/tests/physics.mjs stage --quick   short stages (3 km)
 //   --json out.json  also write the raw results;  --jobs N  worker threads (default 3)
-// Suites: rest slope launch brake skidpad jump roll reset prop roads alloc stage
+// Suites: rest slope launch brake skidpad jump roll reset prop crash gearbox roads alloc stage
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
@@ -176,7 +176,7 @@ const SUITES = {
   // Breakable props: posts snap, a hay bale is pushed slowly then bursts at speed, a tree stops the car
   prop() {
     const rows = [];
-    for (const [kind, kmh] of [['post', 60], ['arrow', 60], ['bale', 8], ['bale', 70], ['tree', 40]]) {
+    for (const [kind, kmh] of [['post', 60], ['post', 15], ['arrow', 60], ['arrow', 20], ['tape', 25], ['bale', 8], ['bale', 70], ['tree', 40], ['tree', 150]]) {
       const v = synth(flat('gravel')); v.place(0, 0, 0);
       const P = kind === 'tree' ? { t: 0, r: 0.3, h: 30, y: 0 } : { ...PROP[kind], y: 0 };
       v.props.push({ ...P, x: 60, z: 0 });
@@ -185,6 +185,30 @@ const SUITES = {
       rows.push({ test: 'prop', kind, in_kmh: Math.round(vIn), out_kmh: Math.round(vOut), broke, dmg: +Math.max(...Object.values(v.damage)).toFixed(2), ok: kind === 'tree' ? !broke && vOut < 5 : kind === 'bale' && kmh < 20 ? !broke : broke });
     }
     return rows;
+  },
+  // Fast hits on a tree (rolling in at speed, no input): the trunk must never end up deep inside the
+  // body footprint (it used to slip sideways through it above ~120 km/h); head-on the car stops
+  crash() {
+    const rows = [];
+    for (const kmh of [60, 100, 150, 200]) for (const off of [0, 0.4, 0.75]) {
+      const v = synth(flat('gravel')); v.place(0, 0, 0); v.v.set(kmh / KMH, 0, 0); for (const w of v.wheels) w.omega = kmh / KMH / CAR.wheelR;
+      const tr = { t: 0, r: 0.3, h: 30, y: 0, x: 8, z: off }; v.props.push(tr); let pen = 0;
+      const st = run(v, 4, () => { v.in.throttle = 0; v.in.steer = 0; const f = v.forward, dx = tr.x - v.p.x, dz = tr.z - v.p.z, lx = dx * f.z - dz * f.x, lz = dx * f.x + dz * f.z;
+        const cx = Math.max(-CAR.box.x, Math.min(CAR.box.x, lx)), cz = Math.max(-CAR.box.z, Math.min(CAR.box.z, lz)), d = Math.hypot(lx - cx, lz - cz);
+        pen = Math.max(pen, d < 1e-6 ? Math.min(CAR.box.x - Math.abs(lx), CAR.box.z - Math.abs(lz)) + tr.r : tr.r - d); });
+      const through = off === 0 && v.p.x > tr.x;
+      rows.push({ test: 'crash', kmh, offset_m: off, maxPen_cm: +(pen * 100).toFixed(1), endX: +v.p.x.toFixed(1), endV: +v.v.length().toFixed(1), dmg: +Math.max(...Object.values(v.damage)).toFixed(2), ok: st === true && pen < 0.25 && !through });
+    }
+    return rows;
+  },
+  // Gearbox: brake held at a standstill selects reverse and backs up; manual shifts refuse reverse at
+  // speed and a downshift that would pass the limiter
+  gearbox() {
+    const v = synth(flat('asphalt')); let st = run(v, 4, () => { v.in.brake = 1; }); const rev = v.gear === 0 && v.speed < -3;
+    const m = synth(flat('asphalt')); st = st === true && run(m, 30, t => { m.in.steer = holdLine(m); m.in.throttle = t < 9 ? 1 : 0; m.in.brake = t < 9 ? 0 : 0.6; if (t > 9 && m.speed * KMH < 90) return false; }) !== 'nan';
+    const g0 = m.gear, kmh = m.speed * KMH, top = [];
+    for (let i = 0; i < 8; i++) { m.in.brake = 0; m.shift(-1); top.push(m.gear); m.shiftT = 0; m.update(FR); }   // hammer the downshift paddle
+    return [{ test: 'gearbox', reverse_ok: rev, revSpeed_kmh: Math.round(v.speed * KMH), at_kmh: Math.round(kmh), fromGear: g0 - 1, downshifts: top.map(g => g - 1).join(' '), maxRpm: Math.round(m.rpm), ok: st === true && rev && Math.min(...top) >= 2 && top.length && top[top.length - 1] < g0 && m.rpm < TUNE.revCut + 450 }];
   },
   // Autopilot over a full stage: resets when stuck, rolled or lost
   stage({ biome, drive = "awd", mods = {}, km = 12, weather, k = 0.65, label }) {
@@ -197,7 +221,7 @@ const SUITES = {
       if (!fin(v)) { nan = true; break; }
       if (v.offRoad) off += FR;
       maxV = Math.max(maxV, v.speed);
-      if (v.contacts === 0) { air += FR; landV = Math.min(landV, v.v.y); } else { maxAir = Math.max(maxAir, air); air = 0; }
+      if (v.contacts === 0 && v.up.y > 0.3) { air += FR; landV = Math.min(landV, v.v.y); } else { maxAir = Math.max(maxAir, air); air = 0; }   // not on its roof
       for (const wh of v.wheels) maxDefl = Math.max(maxDefl, wh.defl);
       lost = Math.abs(v.d) > 20 ? lost + FR : 0;
       if (v.stuckT > 3 || v.upsideT > 2 || lost > 2) {
@@ -261,16 +285,19 @@ function jobs(names, quick) {
   if (want('roll')) J.push(['roll', { surf: 'gravel' }]), J.push(['roll', { surf: 'asphalt' }]);
   if (want('reset')) for (const [biome, mods] of [['forest', {}], ['mountain', { relief: 3, sharpness: 1 }], ['forest', { jumps: 1 }], ['snow', {}]]) J.push(['reset', { biome, mods }]);
   if (want('prop')) J.push(['prop', {}]);
+  if (want('crash')) J.push(['crash', {}]);
+  if (want('gearbox')) J.push(['gearbox', {}]);
   if (want('roads')) J.push(['roads', {}]);
   if (want('alloc')) J.push(['alloc', {}]);
   if (want('stage')) {
     const km = quick ? 3 : 12;
     for (const biome of ['forest', 'tarmac', 'mud', 'snow', 'desert', 'mountain']) J.push(['stage', { biome, km }]);
     for (const drive of ['rwd', 'fwd']) for (const biome of ['forest', 'tarmac']) J.push(['stage', { biome, drive, km }]);
+    // ('snow road' runs in the forest: road 'snow' in the snow biome is its default; there is no ice option)
     for (const [label, biome, mods, extra] of [
       ['flat', 'forest', { relief: 0 }], ['alpine', 'mountain', { relief: 3 }], ['jumps 1', 'forest', { jumps: 1 }], ['sharp 1', 'forest', { sharpness: 1 }],
       ['twist 1', 'forest', { twist: 1 }], ['downhill', 'mountain', { trend: -1 }], ['uphill', 'mountain', { trend: 1 }], ['mixed', 'forest', { road: 'mixed' }],
-      ['ice road', 'snow', { road: 'snow' }, { weather: 'snow' }], ['wet tarmac', 'tarmac', {}, { weather: 'rain' }], ['narrow', 'forest', { width: 0.7 }]])
+      ['snow road', 'forest', { road: 'snow' }, { weather: 'snow' }], ['wet tarmac', 'tarmac', {}, { weather: 'rain' }], ['narrow', 'forest', { width: 0.7 }]])
       J.push(['stage', { biome, mods, km, label, ...(extra || {}) }]);
   }
   return J;
