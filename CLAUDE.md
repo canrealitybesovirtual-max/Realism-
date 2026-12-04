@@ -4125,5 +4125,13 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - The complex now needs the soldier model (rleanMap: only the range is lean; cpxLoad calls enemyKitNeed).
 - Checked headless (?dev&lite&lowmem): loads in ~50 s, 4 floor rooms (cover 17-121 points, 3-4 entries each), a squad spawned from the l100 stairwell and moved / took cover toward the player, escape fired at the tunnel end, no page or frame errors; zombie-complex test.mjs TESTS OK. Not checked: by eye in play, a headset, versus in the complex, Quest load time / memory with four floors.
 
+## CQC 4.01: Complex Escape, squads push, lag and dark Floor 100 fixed (headset check needed)
+- Map renamed "Complex Escape". All four floors stay open, the escape tunnel on l400 as in 4.00. Only the 100 Level has the replica design and baked light (zc-build rep = l100); l200 / l300 / l400 are plain greybox again, their bakes removed.
+- Fixed (4.00 bug): Floor 100 drew black. The complex's light values (CPX.lmk / lmkXR / flK / flIn) were deleted with the zombie code; restored. zc-look ROOMK index / level textures get unpackAlignment 1 (rows of any width read right with four floors).
+- Hardcore squads (CPXW_C): first squad 5 s in, 30-45 s apart (4-8 s after the last falls), 4-6 men (mostly SMGs, a shotgun, a pistol), skill 0.62 + 0.05 per squad, aggressive; up to 7 alive (5 Lite / headset). Men spawn one a frame from a queue (CPXW.q).
+- Push (cpxwIntel, one man a frame): a man on your floor not seeing you and not reloading walks a path to near you every ~7 s (guess error 6 m shrinking to 2 m over a minute). Headless: squads close ~24 m and kill the player in ~20 s.
+- Lag: FASTSHAPE (?fastshape=off): world.intersectionWithShape runs the plural query (spatial index); the single one called its predicate on every collider when nothing hit (gun clip 7.3 s -> 0.08 s a minute of fight). CPXFC (?floorcols=off): complex colliders more than one floor from yours (and floors with nothing loose or ragdolled on them) are switched off every 2 s (physics step 12.9 -> 9.0 s a minute). Frame p95 61 -> 38 ms headless.
+- Co-op still off on this map.
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.

@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.00</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.01</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1728,7 +1728,7 @@
         <span>Map</span>
         <button type="button" data-tmap="loop" aria-pressed="true">CQC Loop</button>
         <button type="button" data-tmap="range" aria-pressed="false">Gun range</button>
-        <button type="button" data-tmap="complex" aria-pressed="false">The Complex</button>
+        <button type="button" data-tmap="complex" aria-pressed="false">Complex Escape</button>
       </div>
       <p id="mapNote" class="mpnote"></p>
       <div class="pick">
@@ -1862,7 +1862,7 @@
   // 3.06 MAPS: the map row (above the modes: Single player starts at once). One entry per map, its modes; the game's MAPS has the rooms.
   const MAP_CARDS = { loop: { note: 'The endless loop: clear a room, move on, bank in the safe room.', modes: ['solo', 'coop', 'vs'] },
     range: { note: 'A 56 m gun range off the safe room: paper at 10 / 25 / 40 m, steel at 15 / 30 / 45 m, a score board. No enemies.', modes: ['solo', 'coop'] },
-    complex: { note: 'The Complex: a Cold War bunker, four levels. Gear up in the safe room inside the old bank vault on the 100 Level, then fight your way up to the 400 Level and out through the blast tunnel. Enemy squads come in from the entrance and work down at you. Versus: you fight each other. Loads only when you pick it.', modes: ['solo', 'vs'] } };
+    complex: { note: 'Complex Escape: a Cold War bunker, four levels (the 100 Level finished, the others plain for now). Gear up in the safe room inside the old bank vault on the 100 Level, then fight your way up to the 400 Level and out through the blast tunnel. Enemy squads come in from the entrance and work down at you. Versus: you fight each other. Loads only when you pick it.', modes: ['solo', 'vs'] } };
   const mapBtns = Array.from(step2.querySelectorAll('[data-tmap]')), mapNote = document.getElementById('mapNote');
   let map = 'loop'; try { const m = localStorage.getItem('cqc.map.v1'); if (MAP_CARDS[m]) map = m; } catch (e) { /* default */ }
   const qm = /[?&]map=(\w+)/.exec(location.search); if (qm && MAP_CARDS[qm[1]]) map = qm[1];
@@ -2225,7 +2225,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.00</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.01</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8773,7 +8773,7 @@ function enemyKitNeed() {
 const MAPS = {
   loop: { id: 'loop', name: 'CQC Loop', modes: ['solo', 'coop', 'vs'] },
   range: { id: 'range', name: 'Gun range', modes: ['solo', 'coop'], type: (s) => (s === 1 ? 'bay' : null), last: 1 },
-  complex: { id: 'complex', name: 'The Complex', modes: ['solo', 'vs'], last: 0 }     // ZOMBIE COMPLEX: only the safe room here; the complex is zombie-complex/zc-world.mjs
+  complex: { id: 'complex', name: 'Complex Escape', modes: ['solo', 'vs'], last: 0 }     // ZOMBIE COMPLEX: only the safe room here; the complex is zombie-complex/zc-world.mjs
 };
 const MAP = { id: 'loop' };
 function mapDef() { return MAPS[MAP.id] || MAPS.loop; }
@@ -8781,7 +8781,7 @@ function mapDef() { return MAPS[MAP.id] || MAPS.loop; }
 function hudMapText() {
   const h = document.querySelector('#hud h1'), p = document.querySelector('#hud p.sub'); if (!h || !p) return;
   if (!h.dataset.loop) { h.dataset.loop = h.textContent; p.dataset.loop = p.innerHTML; }
-  if (MAP.id === 'complex') { h.textContent = 'The Complex'; p.textContent = 'Get out: from the vault on the 100 Level up the stairs to the 400 Level, then south through the blast tunnel. Squads come in from the entrance and work down at you. A death puts you back in the vault. H hides this panel.'; }
+  if (MAP.id === 'complex') { h.textContent = 'Complex Escape'; p.textContent = 'Get out: from the vault on the 100 Level up the stairs to the 400 Level, then south through the blast tunnel. Squads come in from the entrance and work down at you. A death puts you back in the vault. H hides this panel.'; }
   else { h.textContent = h.dataset.loop; p.innerHTML = p.dataset.loop; }
 }
 function mapSet(id) {
@@ -8849,7 +8849,7 @@ function cpxLoad() {
     CPX.ready = true;
     cpxProg('ready');
     return W;
-  })().catch((e) => { console.error('zombie complex', e); cpxProg('fail'); CPX.loading = null; CPX.on = false; toast('The Complex could not load: ' + (e && e.message || e), 5000); return null; });
+  })().catch((e) => { console.error('zombie complex', e); cpxProg('fail'); CPX.loading = null; CPX.on = false; toast('Complex Escape could not load: ' + (e && e.message || e), 5000); return null; });
   return CPX.loading;
 }
 if (/[?&]dev\b/.test(QS)) window.__cqcCpx = () => ({ CPXN, cpxNetRx, cpxVsApply, cpxVsTick, CPX, CPXV, cpxInSafe, cpxEnter, cpxUse, cpxLoad, cpxDoorUse, CXA, cxaTick, cpxLos, CPXW, CPXW_C, cpxwSquad, cpxwRooms, cpxwTick, cpxwFloor, cpxwEntries, cpxwReset });
@@ -8874,9 +8874,9 @@ function cpxProgDraw() {
   const e = CPXL.el; if (!e) return;
   const now = performance.now() / 1000, t = Math.floor(now - CPXL.t0), mm = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
   let line, sub;
-  if (CPXL.step === 'ready') { line = 'The Complex is ready'; sub = (CPX.vault ? 'Go out through the vault door' : 'Go through the safe room exit door') + ' · loaded in ' + mm; }
-  else if (CPXL.step === 'fail') { line = 'The Complex could not load'; sub = 'Restart the game to try again'; }
-  else { line = 'Loading the Complex · ' + mm; sub = CPXL.step + '… usually about a minute, you can look round the safe room meanwhile'; }
+  if (CPXL.step === 'ready') { line = 'Complex Escape is ready'; sub = (CPX.vault ? 'Go out through the vault door' : 'Go through the safe room exit door') + ' · loaded in ' + mm; }
+  else if (CPXL.step === 'fail') { line = 'Complex Escape could not load'; sub = 'Restart the game to try again'; }
+  else { line = 'Loading Complex Escape · ' + mm; sub = CPXL.step + '… usually about a minute, you can look round the safe room meanwhile'; }
   e.innerHTML = line + '<div style="font-weight:400;font-size:12.5px;opacity:.75;margin-top:2px">' + sub + '</div>';
   const done = CPXL.step === 'ready' && (CPX.inside || now - CPXL.stepT > 90), gone = CPXL.step === 'fail' && now - CPXL.stepT > 12;
   if (done || gone) { e.remove(); CPXL.el = null; clearInterval(CPXL.iv); return; }
@@ -8945,7 +8945,7 @@ function cpxInSafe(h) {
 }
 function cpxDoorUse(door) {
   if (CPX.vault || MAP.id !== 'complex' || !door || !door.room || door.room.kind !== 'safe' || door.sec) return false;
-  if (!CPX.ready) { if (!CPX.loading) cpxLoad(); const t = 'The Complex is still loading…'; toast(t); vrNote(t); return true; }
+  if (!CPX.ready) { if (!CPX.loading) cpxLoad(); const t = 'Complex Escape is still loading…'; toast(t); vrNote(t); return true; }
   cpxEnter(); return true;
 }
 // Walking in unarmed: the locker's pistol goes in your holster and its AKM on your chest sling (spare magazines are in
@@ -9029,6 +9029,7 @@ function cpxTick(dt) {
   if (inside) cpxFlickSnd(W);                                         // the room you are in stutters: a ballast crackle
   cpxNetTick(dt);
   cpxwTick(dt);                                                       // COMPLEX ASSAULT: the squads, the way out
+  cpxFloorCols();                                                      // 4.01: colliders of floors 2+ away from you off (physics step cost)
   if (inside) cpxProbeTick();
   CPX.mod.LOOK.uTime.value = CPX.t;
   cpxWalk();
@@ -9057,6 +9058,28 @@ function cpxProbeTick() {
   _cpb[1].set(b[0], cb.y0 - 0.02, b[1]); _cpb[2].set(b[2], cb.y0 + CPX.mod.DIM.ftf - CPX.mod.DIM.slab, b[3]);
   P.want(key, pp, _cpb[1], _cpb[2], bk > 0.5 ? 1 : 0);
   if (P.busy()) P.tick();
+}
+// 4.01 FLOOR COLLIDERS (?floorcols=off): every collider of all four floors in Rapier made each physics step ~2.5x dearer
+// than one floor (broadphase), measured 1.6 vs 0.95 ms idle, ~4 ms in a fight. A floor two or more away from yours has its
+// colliders off unless something loose (a dropped gun, a magazine, a body part, a prop) lies on it (it would fall);
+// checked when your floor changes and every 2 s. Rounds, men and you only meet your floor and the ones next to it.
+const CPXFC = { on: !/[?&]floorcols=off\b/.test(QS), L: -9, t: 0, off: new Set() };
+function cpxFloorCols() {
+  if (!CPXFC.on || !CPX.W || !CPX.mod) return;
+  const now = performance.now() / 1000, myL = CPX.near ? CPX.mod.levelAtY(level.floor + 0.3) : -9;
+  if (myL === CPXFC.L && now < CPXFC.t) return;
+  CPXFC.L = myL; CPXFC.t = now + 2;
+  const busy = new Set();                                              // floors with something loose on them
+  for (const p of props) { if (!p.inWorld || !p.body || p.kinematic || (p.holders && p.holders.length)) continue; const y = p.root.position.y; busy.add(CPX.mod.levelAtY(y + 0.3)); }
+  for (const e of ENEMY.list) if (e.rag) busy.add(CPX.mod.levelAtY((e.room ? e.room.origin.y : 0) + 0.3));
+  const keep = (L) => myL < -1 || Math.abs(L - myL) <= 1 || busy.has(L);
+  for (const B of CPX.boxes) {
+    if (B.off) continue;                                               // the vault's own (never on)
+    const L = B.L != null ? B.L : (B.L = CPX.mod.levelAtY(B.c.c[1] - (B.c.h ? B.c.h[1] : 0) + 0.3)), on = keep(L);
+    if (on === !CPXFC.off.has(B.col.handle)) continue;
+    try { B.col.setEnabled(on); } catch (e) { continue; }
+    if (on) CPXFC.off.delete(B.col.handle); else CPXFC.off.add(B.col.handle);
+  }
 }
 // Walk boxes from the complex's colliders around you (enabled cells only): what you cannot step onto and your head meets.
 function cpxWalk() {
@@ -9123,7 +9146,7 @@ function cpxSafeHide(W) {
     if (q.x > x0 && q.x < x1 && q.z > z0 && q.z < z1) { if (p.cpxLit === undefined) { p.cpxLit = false; o.traverse((c) => { if (c.isLight) p.cpxLit = true; }); } if (!p.cpxLit) { o.visible = false; CPXH.push(o); } } }
 }
 function cpxSafeShow() { for (const o of CPXH) o.visible = true; CPXH.length = 0; cpxNetAvBack(); }
-Object.assign(CPX, { zo: new THREE.Vector3(), zd: new THREE.Vector3(), zh: new THREE.Vector3(), zq: new THREE.Vector3() });   // scratch vectors
+Object.assign(CPX, { zo: new THREE.Vector3(), zd: new THREE.Vector3(), zh: new THREE.Vector3(), zq: new THREE.Vector3(), zRay: null, zPred: null, flK: 0.14, flIn: null, lmk: 0.32, lmkXR: 0.45 });   // scratch vectors; 3.90 light levels (baked light x lmk, your weapon light x flK)
 // bones from the bodies (hips: place and turn; the rest: turn), top down; stops once he has lain still a while
 /* CPXNET: the complex in co-op and versus (same link, messages and rules as the CQC loop). Doors of the complex: a change on
  * either side is sent ('cdr'), the host sends every door every 4 s, and his body pushes doors open on your side. His body
@@ -9193,9 +9216,9 @@ function cpxVsRespawn() {
  * down again with the next squad). They open the complex's doors by walking into them. Reaching the end of the blast
  * tunnel = escaped (points banked, XP, a summary); then back to the vault. A death or Restart: back to the vault, the
  * squads cleared, the run starts again when you step out. */
-const CPXW = { on: !/[?&]cpxwaves=off\b/.test(QS), rooms: [], wave: 0, next: 0, started: false, done: false, t0: 0, kills0: 0, L: -1, el: null, hudT: 0, said: -1, flag: 0,
+const CPXW = { on: !/[?&]cpxwaves=off\b/.test(QS), q: [], intelI: 0, rooms: [], wave: 0, next: 0, started: false, done: false, t0: 0, kills0: 0, L: -1, el: null, hudT: 0, said: -1, flag: 0,
   h: new THREE.Vector3(), v: new THREE.Vector3(), p: new THREE.Vector3(), pv: new THREE.Vector3() };
-const CPXW_C = { first: 7, gap: [45, 70], after: [6, 11], max: 6, maxLite: 4, squad: [3, 3, 4, 4, 5], behind: 25, tunnelZ: 74, keys: ['l100', 'l200', 'l300', 'l400'], floorN: ['100', '200', '300', '400'] };
+const CPXW_C = { first: 5, gap: [30, 45], after: [4, 8], max: 7, maxLite: 5, squad: [4, 4, 5, 5, 6], behind: 25, intel: 7, tunnelZ: 74, keys: ['l100', 'l200', 'l300', 'l400'], floorN: ['100', '200', '300', '400'] };
 // one CQC room per floor (built when the complex has loaded)
 function cpxwRooms(W) {
   if (!CPXW.on || CPXW.rooms.length) return;
@@ -9287,23 +9310,46 @@ function cpxwSquad(i) {
     if (s > bs) { bs = s; best = c; }
   }
   const lite = LITE.on || IS_HEADSET, cap = lite ? CPXW_C.maxLite : CPXW_C.max;
-  const n = Math.min(CPXW_C.squad[Math.min(CPXW.wave, CPXW_C.squad.length - 1)], cap - cpxwAlive()); if (n <= 0) return false;
+  const n = Math.min(CPXW_C.squad[Math.min(CPXW.wave, CPXW_C.squad.length - 1)], cap - cpxwAlive() - CPXW.q.length); if (n <= 0) return false;
   CPXW.wave++;
-  const guns = ['smg', 'smg', 'shotgun', 'smg', 'pistol'], plx = CPXW.h.x - room.origin.x, plz = CPXW.h.z - room.origin.z;
+  const guns = ['smg', 'smg', 'shotgun', 'smg', 'smg', 'pistol'], plx = CPXW.h.x - room.origin.x, plz = CPXW.h.z - room.origin.z;   // hardcore: mostly rifles
   const sx = -best.fz, sz = best.fx;                                 // across the corridor
   for (let k = 0; k < n; k++) {
-    const spec = { gun: guns[(CPXW.wave + k) % guns.length], skill: clamp(0.45 + 0.05 * CPXW.wave + Math.random() * 0.15, 0, 0.9), aggr: 0.55 + Math.random() * 0.35 };
-    spec.rf = true; const e = spawnEnemy(room, spec, room.enemies.length, []); spec.rf = undefined; if (!e) break;   // spec.rf: no spawn-spot search (placed here)
+    const spec = { gun: guns[(CPXW.wave + k) % guns.length], skill: clamp(0.62 + 0.05 * CPXW.wave + Math.random() * 0.12, 0, 0.95), aggr: 0.75 + Math.random() * 0.25 };   // hardcore: trained, pushy
     let lx = best.x - room.origin.x - best.fx * 0.9 * k + sx * (k % 2 ? 0.55 : -0.55), lz = best.z - room.origin.z - best.fz * 0.9 * k + sz * (k % 2 ? 0.55 : -0.55);
     const sn = navSnap(room.navCache, lx, lz); if (sn) { const c = navCenter(room.navCache, sn[0], sn[1]); lx = c[0]; lz = c[1]; }
-    e.pos.set(lx, lz); e.home.set(lx, lz); e.anchor.set(lx, lz); e.yaw = e.homeYaw = Math.atan2(-best.fx, -best.fz);
-    e.root.position.set(lx, 0, lz); e.root.rotation.set(0, e.yaw, 0);
-    e.cpxw = { wave: CPXW.wave, born: wnow(), far: 0 };
-    aiNoise(e, plx + rnd2(-2.5, 2.5), plz + rnd2(-2.5, 2.5), 1.2);    // they come in hunting you (roughly where you are)
+    CPXW.q.push({ room, spec, lx, lz, yaw: Math.atan2(-best.fx, -best.fz), wave: CPXW.wave, plx, plz });   // spawned one a frame (cpxwSpawnOne: no hitch when a squad arrives)
   }
   cpxSay(`Contact: a squad of ${n} coming in from the ${best.name}`, 3.5);
   try { loopCue([330, 247]); } catch (e) { /* no cue */ }
   return true;
+}
+function cpxwSpawnOne() {
+  const Q = CPXW.q.shift(); if (!Q) return;
+  const { room, spec } = Q;
+  spec.rf = true; const e = spawnEnemy(room, spec, room.enemies.length, []); spec.rf = undefined; if (!e) return;   // spec.rf: no spawn-spot search (placed here)
+  e.pos.set(Q.lx, Q.lz); e.home.set(Q.lx, Q.lz); e.anchor.set(Q.lx, Q.lz); e.yaw = e.homeYaw = Q.yaw;
+  e.root.position.set(Q.lx, 0, Q.lz); e.root.rotation.set(0, e.yaw, 0);
+  e.cpxw = { wave: Q.wave, born: wnow(), far: 0 };
+  aiNoise(e, Q.plx + rnd2(-2.5, 2.5), Q.plz + rnd2(-2.5, 2.5), 1.2);    // they come in hunting you (roughly where you are)
+}
+// Hardcore push: a man who cannot see you gets a fresh rough fix on where you are every CPXW_C.intel s (2-6 m off, closer the
+// longer he has hunted) and RUNS a path there (state move, intent push: the loop's push, slowing to a walk in the last
+// 3.5 m) instead of drifting into a slow search. One man a frame (a path on the floor's grid each), round robin.
+function cpxwIntel(now) {
+  const iF = cpxwFloor(); if (iF < 0) return;
+  const room = CPXW.rooms[iF], E = room.enemies; if (!E.length) return;
+  const e = E[CPXW.intelI = (CPXW.intelI + 1) % E.length];
+  if (!e || e.dead || e.surr || e.los || !e.cpxw || now < (e.cpxw.push || 0) || e.reloadT > 0) return;
+  if (e.state === 'react' || (e.state === 'move' && e.intent === 'push' && e.path && e.pathI < e.path.length)) return;
+  headWorld(CPXW.h);
+  const px = CPXW.h.x - room.origin.x, pz = CPXW.h.z - room.origin.z;
+  if (Math.hypot(px - e.pos.x, pz - e.pos.y) < 4.5) return;          // close: his own fight / search takes it from here
+  e.cpxw.push = now + rnd2(CPXW_C.intel * 0.75, CPXW_C.intel * 1.15);
+  const err = Math.max(2, 6 - (now - e.cpxw.born) / 20), tx = px + rnd2(-err, err), tz = pz + rnd2(-err, err);
+  const path = findPath(room, e.pos.x, e.pos.y, tx, tz); if (!path) return;
+  e.lastKnown.set(tx, enemyBaseY(e) + 1.3, tz); e.hasKnown = true; e.watch = null; e.search = null;
+  e.path = path; e.pathI = 0; e.cover = null; e.intent = 'push'; e.state = 'move';
 }
 // men open the complex's doors by walking into them; men left behind on another floor (not fighting) go
 function cpxwMen(dt, now, iF) {
@@ -9325,7 +9371,9 @@ function cpxwTick(dt) {
   if (!CPX.inside) { if (!CPXW.started) return; }
   else if (!CPXW.started) { CPXW.started = true; CPXW.done = false; CPXW.wave = 0; CPXW.t0 = now; CPXW.kills0 = loop.run.kills; CPXW.next = now + CPXW_C.first; cpxSay('Get out: up to the 400 Level and out through the blast tunnel. Squads are coming down from the entrance', 4.5); }
   if (cpxPup()) return;                                                  // co-op: the host runs the squads (its men are sent like the loop's)
+  if (CPXW.q.length) cpxwSpawnOne();
   cpxwMen(dt, now, iF);
+  if (CPXW.started && !CPXW.done && CPX.inside) cpxwIntel(now);
   if (CPXW.done) return;
   // escaped: the far end of the blast tunnel on the 400 Level
   headWorld(CPXW.h);
@@ -9348,7 +9396,7 @@ function cpxwEscape(now) {
 function cpxwReset() {
   if (!CPXW.rooms.length) return;
   for (const r of CPXW.rooms) { for (const e of [...r.enemies]) removeEnemy(e); r.enemies.length = 0; if (r.ai) r.ai.has = false; }
-  CPXW.started = false; CPXW.done = false; CPXW.wave = 0; CPXW.L = -1;
+  CPXW.started = false; CPXW.done = false; CPXW.wave = 0; CPXW.L = -1; CPXW.q.length = 0;
 }
 function cpxwHud(now, iF, alive) {
   if (renderer.xr.isPresenting) { if (CPXW.el) CPXW.el.style.display = 'none'; return; }
@@ -9357,7 +9405,7 @@ function cpxwHud(now, iF, alive) {
   const show = CPX.inside && CPXW.started && !CPXW.done;
   CPXW.el.style.display = show ? '' : 'none'; if (!show) return;
   const fl = iF >= 0 ? CPXW_C.floorN[iF] : '?', nx = Math.max(0, Math.ceil(CPXW.next - now));
-  CPXW.el.textContent = `ESCAPE · ${fl} Level → 400 blast tunnel · Squad ${CPXW.wave}` + (alive ? ` · ${alive} hostile${alive > 1 ? 's' : ''}` : ` · next in ${nx} s`);
+  CPXW.el.textContent = `COMPLEX ESCAPE · ${fl} Level → 400 blast tunnel · Squad ${CPXW.wave}` + (alive ? ` · ${alive} hostile${alive > 1 ? 's' : ''}` : ` · next in ${nx} s`);
 }
 function cpxLos(a, b) {
   if (!CPX.zRay) { CPX.zRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }); CPX.zPred = (c) => { const i = colliderInfo.get(c.handle); return !!(i && i.cpx); }; }
@@ -21157,6 +21205,7 @@ async function initPhysics() {
   await RAPIER.init();
   world = new RAPIER.World({ x: 0, y: CONFIG.physics.gravity, z: 0 });
   physNanGuard();
+  physFastShape();                                               // 4.01: single-hit shape queries through the spatial index (they scanned every collider on a miss)
   physDeadGuard();                                               // 2.63: nothing touches a removed body / collider (one stale use locked Rapier for good: 'recursive use of an object detected')
   // More solver iterations keep stacks (can on crate, crate on crate) from creeping.
   const ip = world.integrationParameters;
@@ -51342,7 +51391,7 @@ function mwBuild(grid) {
   mwButton('game', null, 'Choose class / loadout', 'Preset builds for your guns: free, real parts (also on the terminal, GEAR)', () => clOpen());   // classes
   const rb = mwButton('game', 'mwRestart', 'Restart in safe room', 'Two presses within 3 s. The run ends: banked points stay, at-risk points are lost', () => restartTap());
   rb.classList.add('mw-restart');
-  mwButton('game', 'mwCpxBack', 'Back to the safe room', 'The Complex: walk out to the safe room (your gear, the run and your points stay)', () => { if (CPX.inside) { respawnPlayer(); modPanelToggle(false); } });   // ZOMBIE COMPLEX
+  mwButton('game', 'mwCpxBack', 'Back to the safe room', 'Complex Escape: walk out to the safe room (your gear, the run and your points stay)', () => { if (CPX.inside) { respawnPlayer(); modPanelToggle(false); } });   // ZOMBIE COMPLEX
   const eb = mwButton('game', 'mwExit', 'Exit to main menu', 'Two presses within 3 s. Leaves the run (and multiplayer) and goes back to the title screen', () => exitTap());   // 2.78
   eb.classList.add('mw-restart');
   mwButton('game', null, 'Controls panel', 'Every key and button (H)', () => { ui.hud.classList.toggle('hidden'); });
@@ -54866,6 +54915,19 @@ const PHYS_NAN = { n: 0, seen: new Set() };
 // (the game kept running but physics was gone). Removed handles are kept; a call on one returns a harmless value instead,
 // and a second removal is skipped. ?dev logs each place that did it once.
 const PHYS_DEAD = { on: !/[?&]deadguard=off\b/.test(QS), b: new Set(), c: new Set(), n: 0, seen: new Set() };
+// 4.01 FASTSHAPE (?fastshape=off): Rapier's world.intersectionWithShape (one hit) called the filter predicate on EVERY
+// collider whenever nothing intersected (measured: 2907 predicate calls for a query in empty space, 4 when it hit), so a
+// gun / hand clip check in free air cost a full scan. The many-hits version walks the spatial index (0 calls in empty
+// space); the first hit it reports ends it. Same result, a fraction of the work (every room; most in the complex).
+const FSH = { hit: null, cb: (c) => { FSH.hit = c; return false; } };
+function physFastShape() {
+  if (/[?&]fastshape=off\b/.test(QS) || !world || typeof world.intersectionsWithShape !== 'function') return;
+  world.intersectionWithShape = function (pos, rot, shape, flags, groups, exCol, exBody, pred) {
+    FSH.hit = null;
+    this.intersectionsWithShape(pos, rot, shape, FSH.cb, flags, groups, exCol, exBody, pred);
+    const h = FSH.hit; FSH.hit = null; return h;
+  };
+}
 function physDeadGuard() {
   if (!PHYS_DEAD.on || !RAPIER.RigidBody || !RAPIER.Collider) return;
   const Db = PHYS_DEAD.b, Dc = PHYS_DEAD.c, dev = /[?&]dev\b/.test(QS);

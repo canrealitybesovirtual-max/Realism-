@@ -112,8 +112,8 @@ export function roomLightInit(levels, ylow, ftf, cs = 0.125, keep = []) {
   for (const L of levels) { const row = Math.round((L.y0 - ylow) / ftf), o = row * nz;
     for (let k = 0; k < nz; k++) { const z = z0 + (k + 0.5) * cs; for (let i = 0; i < nx; i++) { const c = L.S.cellAt(x0 + (i + 0.5) * cs, z); if (c < 0) continue;
       const v = grpOf[L.base + c], j = ((o + k) * nx + i) * 2; idx[j] = v & 255; idx[j + 1] = v >> 8; } } }
-  const it = new THREE.DataTexture(idx, nx, nz * rows, THREE.RGFormat); it.needsUpdate = true;
-  const data = new Uint8Array(n + 1).fill(255), kt = new THREE.DataTexture(data, n + 1, 1, THREE.RedFormat); kt.needsUpdate = true;
+  const it = new THREE.DataTexture(idx, nx, nz * rows, THREE.RGFormat); it.unpackAlignment = 1; it.needsUpdate = true;   // rows of any byte length (4 floors: an odd width shifted every row)
+  const data = new Uint8Array(n + 1).fill(255), kt = new THREE.DataTexture(data, n + 1, 1, THREE.RedFormat); kt.unpackAlignment = 1; kt.needsUpdate = true;
   ROOMK_U.uRIdx.value = it; ROOMK_U.uRK.value = kt; ROOMK_U.uRMap.value.set(x0, z0, 1 / cs, nx); ROOMK_U.uRMap2.value.set(ylow, ftf, rows, nz); ROOMK_U.uROn.value = 1;
   const G = [];
   for (let k = 1; k <= n; k++) { const R = rkRand(k * 7919 + 13), r = R(), q = R();

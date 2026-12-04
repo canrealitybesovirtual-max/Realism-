@@ -253,7 +253,7 @@ export function stairFrame(s) {
 function buildLevel(L) {
   const F = FLOORS[L], key = F.key, y0 = LEVEL_Y[key], O = F.out || { corr: [], rooms: [] };
   const top = L === 0, bottom = L === FLOORS.length - 1;
-  const rep = true;                                      // Phase 2 replica detail on every level
+  const rep = key === 'l100';                            // Phase 2 replica detail (100 Level only: the other floors are not built yet)
   const segs = [];                                      // wall segments, for column flare clearance
   const props = []; let settleCheck = null;                                     // baked models placed by the runtime: { k, p: [x, y, z] wall foot, n: [nx, nz] out of the wall, ci }
   const lights = [];                                    // light sources for the bake: t tube | bulb | emerg, e = emergency (blackout set)
