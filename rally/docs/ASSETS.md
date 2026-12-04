@@ -56,3 +56,12 @@ Triangle budgets: rocks 1.4k / 350, moss rock set 3k / 700, stump 1.8k / 450, fa
 ## Not done
 - KTX2 / Basis: no `toktx` / `basisu` in this environment. The loader path (KTX2Loader + vendored transcoder) is ready; run toktx on assets/tex to switch. WebP keeps download small but not GPU memory.
 - boulder_01 rejected (66k tris, does not simplify).
+
+## Uploaded photogrammetry (CC-BY 4.0: attribution required)
+By SPLEEN VISION (https://sketchfab.com/spleen.vision), CC-BY 4.0:
+- "detailed gravel" https://sketchfab.com/3d-models/detailed-gravel-85943973a9774c0dbf4db3be9de0005f -> scan_gravel (0.75 m tile, 37 mm relief): gravel road surface, shoulders.
+- "muddy road with tire tracks" https://sketchfab.com/3d-models/muddy-road-with-tire-tracks-23de5f8d88ee42308d53eaae4accaf43 -> scan_mud (1.29 x 2.15 m, 126 mm relief): mud surface, tyre tracks run along the road.
+- "long detailed country road" https://sketchfab.com/3d-models/long-detailed-country-road-9caebdd975ed4d5d85fcc747406a96d6: covered strip only 0.3 m wide in top view, not used.
+"Race Track: Forest Loop Raceway" by Nicholas-3D (CC-BY 4.0): a concept image only; used as the mood reference for the wet tarmac biome.
+Pipeline: copy the GLBs to assets-src/scans/, open tools/bake/bake.html through a local server (top-down colour + height render), then python3 tools/build_scans.py.
+These credits must appear in the game's credits screen.
