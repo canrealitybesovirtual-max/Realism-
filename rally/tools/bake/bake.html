@@ -1,0 +1,23 @@
+<!doctype html><html><body style="margin:0"><script type="importmap">{"imports":{"three":"../../vendor/three/build/three.module.js","three/addons/":"../../vendor/three/addons/"}}</script>
+<script type="module">
+// Top-down bake of a photogrammetry patch: colour (unlit) and height (encoded in RGB, 24 bit).
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+window.bake = async (file, px) => {
+  const g = await new GLTFLoader().loadAsync(file); const sc = g.scene; sc.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(sc);
+  const r = new THREE.WebGLRenderer({ preserveDrawingBuffer: true }); const W = box.max.x - box.min.x, D = box.max.z - box.min.z;
+  const w = px, h = Math.round(px * D / W); r.setSize(w, h); document.body.appendChild(r.domElement);
+  const cam = new THREE.OrthographicCamera(box.min.x, box.max.x, -box.min.z, -box.max.z, 0.01, 100);
+  cam.position.set(0, box.max.y + 10, 0); cam.up.set(0, 0, -1); cam.lookAt(0, box.min.y - 1, 0);
+  const s = new THREE.Scene(); s.add(sc);
+  const maps = []; sc.traverse(o => { if (o.isMesh) { maps.push([o, o.material]); } });
+  for (const [o, m] of maps) o.material = new THREE.MeshBasicMaterial({ map: m.map });
+  r.setClearColor(0xff00ff, 1); r.render(s, cam); const col = r.domElement.toDataURL('image/png');
+  const hm = new THREE.ShaderMaterial({ uniforms: { y0: { value: box.min.y }, y1: { value: box.max.y } }, vertexShader: 'varying float vy; void main(){ vec4 w = modelMatrix * vec4(position,1.); vy = w.y; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: 'uniform float y0,y1; varying float vy; void main(){ float t = clamp((vy-y0)/(y1-y0),0.,1.) * 16777215.; float r = floor(t/65536.), gg = floor((t - r*65536.)/256.), b = t - r*65536. - gg*256.; gl_FragColor = vec4(r/255., gg/255., b/255., 1.); }' });
+  for (const [o] of maps) o.material = hm;
+  r.setClearColor(0x000000, 1); r.render(s, cam); const hgt = r.domElement.toDataURL('image/png');
+  return { col, hgt, size: [W, D], yr: [box.min.y, box.max.y] };
+};
+</script></body></html>

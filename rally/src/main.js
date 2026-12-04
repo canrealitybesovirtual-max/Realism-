@@ -1,0 +1,165 @@
+// Rally VR: bootstrap, frame loop, cameras, stage timing, VR seat + wheel, profiler.
+import * as THREE from 'three';
+import { makeWorld, worldCode, BIOMES, WEATHER, MODS, surfaceOf } from './gen/world.js';
+import { buildRoad, DS } from './gen/road.js';
+import { pickProfile } from './quality.js';
+import { ASSET } from './render/assets.js';
+import { terrainMaterial, roadMaterial, U } from './render/materials.js';
+import { makeSky } from './render/sky.js';
+import { buildVegLib } from './render/veg.js';
+import { Chunks } from './world/chunks.js';
+import { Vehicle, CAR } from './car/vehicle.js';
+import { buildCar } from './car/carModel.js';
+import { Input } from './input.js';
+import { Fx } from './fx/fx.js';
+import { Weather } from './fx/weather.js';
+import { CarAudio } from './fx/audio.js';
+import { Pacenotes } from './pacenotes.js';
+import { Net } from './net/net.js';
+
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+for (const k of ['seed', 'biome', 'weather', 'km', 'drive', 'quality', 'mp', 'room']) if (params.has(k)) $(k).value = params.get(k);
+// seed modifier controls, built from MODS (docs/SEEDS.md)
+const LABEL = { road: 'Road surface', trend: 'Downhill / uphill', relief: 'Terrain height (0 flat)', jumps: 'Jumps and crests', sharpness: 'Turn sharpness', twist: 'Randomness / twistiness', trees: 'Tree density', width: 'Road width' };
+for (const [k, m] of Object.entries(MODS)) {
+  const l = document.createElement('label'); l.textContent = LABEL[k];
+  if (m.opts) { const s = document.createElement('select'); s.id = 'm_' + k; for (const o of m.opts) s.add(new Option(o === 'biome' ? 'from biome' : o, o)); s.value = params.get(k) ?? m.def; l.appendChild(s); }
+  else { const w = document.createElement('span'); w.style.display = 'flex'; w.style.gap = '6px'; const r = document.createElement('input'); r.type = 'range'; r.id = 'm_' + k; r.min = m.min; r.max = m.max; r.step = 0.05; r.value = params.get(k) ?? m.def; const o = document.createElement('output'); o.textContent = r.value; r.oninput = () => { o.textContent = r.value; showCode(); }; w.append(r, o); l.appendChild(w); }
+  $('mods').appendChild(l);
+}
+const modsSel = () => Object.fromEntries(Object.keys(MODS).map(k => [k, $('m_' + k).value]));
+const showCode = () => { $('code').textContent = 'Stage code: ' + worldCode(makeWorld({ seed: $('seed').value, biome: $('biome').value, weather: $('weather').value, stageKm: +$('km').value, mods: modsSel() })); };
+for (const id of ['seed', 'biome', 'weather', 'km']) $(id).addEventListener('input', showCode); document.querySelectorAll('#mods select').forEach(s => s.onchange = showCode); showCode();
+$('mp').onchange = () => { $('codeRow').hidden = !/join|codriver/.test($('mp').value); };
+$('mp').onchange();
+let G = null;
+$('play').onclick = () => start(false);
+$('vr').onclick = () => start(true);
+if (params.has('auto')) setTimeout(() => start(false), 50);
+if (params.has('mods')) document.getElementById('modsBox').open = true;
+
+async function start(vr, override) {
+  const sel = override || { seed: $('seed').value, biome: $('biome').value, weather: $('weather').value, stageKm: +$('km').value, drive: $('drive').value, quality: $('quality').value, mp: $('mp').value, code: $('room').value, mods: modsSel() };
+  $('load').textContent = 'Generating stage…';
+  const net = sel.mp !== 'solo' ? new Net() : null;
+  let world = makeWorld(sel);
+  if (net) world = await net.open(sel.mp, sel.code, world, msg => $('load').textContent = msg);   // joiners take the host's world
+  const q = pickProfile(sel.quality); ASSET.q = q.texQ; ASSET.maxAniso = q.aniso;
+  // ---- renderer
+  const renderer = new THREE.WebGLRenderer({ antialias: q.msaa > 0, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(q.pixelRatio); renderer.setSize(innerWidth, innerHeight);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = +(params.get('exp') || 0.42); renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = q.shadows > 0; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = true;
+  renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local'); renderer.xr.setFramebufferScaleFactor(q.fbScale);
+  document.body.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, q.view * 1.25 + 400);
+  addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+  // ---- world
+  const B = BIOMES[world.biome];
+  const sky = makeSky(scene, renderer, B, world.weather, q);
+  const tRoad = performance.now(); const road = buildRoad(world); const roadMs = performance.now() - tRoad;
+  const mats = { terrain: terrainMaterial(world.biome), road: roadMaterial(world.biome, surfaceOf(world)) };
+  const lib = await buildVegLib(renderer, q);
+  const chunks = new Chunks(scene, world, mats, lib, q);
+  await chunks.ready;
+  const veh = new Vehicle(world, road, chunks, sel.drive); if (params.has('at')) veh.resetTo(+params.get('at'));
+  const car = buildCar(world.seedText); scene.add(car.root);
+  const weather = new Weather(scene, camera, world, q);
+  const fx = new Fx(scene, world, road, q);
+  const input = new Input(), pace = new Pacenotes(road, world);
+  // ---- camera rig (VR: the rig rides in the car, the headset moves the camera inside it)
+  const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
+  let camMode = vr ? 0 : 1; const CAMS = ['cockpit', 'chase', 'bonnet'];
+  const chase = { p: new THREE.Vector3(), look: new THREE.Vector3(), init: false };
+  // preload the start area before the clock starts
+  const st = { t: 0, phase: 'loading', count: 3, finish: road.L - 60, best: +localStorage.getItem('rally.best.' + worldCode(world)) || 0, split: [] };
+  G = { renderer, scene, camera, world, road, chunks, veh, car, q, st, net };
+  $('menu').style.display = 'none';
+  const audio = new CarAudio(); audio.start();
+  const prof = $('prof'); let showProf = params.has('prof');
+  const note = (t, ms = 1600) => { $('note').textContent = t; clearTimeout(note.h); note.h = setTimeout(() => $('note').textContent = '', ms); };
+  if (vr) await enterVR(renderer, q);
+  // ---- loop
+  let last = performance.now(), fpsT = 0, frames = 0, fps = 0, frameMs = 0;
+  const sp = new THREE.Vector3();
+  renderer.setAnimationLoop(() => {
+    const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
+    U.uTime.value += dt;
+    const xr = renderer.xr.isPresenting ? renderer.xr : null;
+    const inp = input.read(dt, xr);
+    for (const e of input.events()) {
+      if (e === 'KeyC') { camMode = (camMode + 1) % 3; note(CAMS[camMode]); }
+      else if (e === 'KeyE') veh.shift(1); else if (e === 'KeyQ') veh.shift(-1);
+      else if (e === 'KeyR') { veh.resetTo(Math.max(10, veh.s - 10), 0); st.t += 5; note('Reset +5 s'); }
+      else if (e === 'F3' || e === 'KeyP') showProf = !showProf;
+      else if (e === 'KeyT') { car.repair(); Object.keys(veh.damage).forEach(k => veh.damage[k] = 0); }
+    }
+    // stage phases
+    if (st.phase === 'loading') { if (chunks.live.size > 12 && chunks.stats.queued === 0) { st.phase = 'count'; st.cd = params.has('nocount') ? 0.01 : 3.5; } veh.in.throttle = veh.in.brake = 0; veh.in.handbrake = 1; }
+    else if (st.phase === 'count') { st.cd -= dt; const c = Math.ceil(st.cd); if (c !== st.lastC && c >= 0) { note(c ? String(c) : 'GO', 900); st.lastC = c; audio.beep(c ? 600 : 1200); } if (st.cd <= 0) { st.phase = 'run'; pace.reset(veh.s); } Object.assign(veh.in, { throttle: inp.throttle * 0.6, brake: 0, steer: 0, handbrake: 1 }); }
+    else if (st.phase === 'run') { Object.assign(veh.in, inp); st.t += dt; if (veh.s >= st.finish) { st.phase = 'done'; const b = st.best ? Math.min(st.best, st.t) : st.t; localStorage.setItem('rally.best.' + worldCode(world), b); note(`FINISH  ${fmt(st.t)}${st.best && st.t < st.best ? '  NEW BEST' : ''}`, 8000); st.best = b; net?.finish(st.t); } }
+    else { Object.assign(veh.in, { throttle: 0, brake: 0.6, steer: inp.steer, handbrake: 0 }); }
+    if (net?.role === 'codriver') { net.applyDriver(veh); } else veh.update(dt);
+    if (st.phase === 'run') pace.update(veh.s, veh.speed);
+    // damage feedback
+    while (veh.impacts.length) { const h = veh.impacts.shift(); car.dent(h.local, h.k); fx.impact(veh, h); audio.impact(h.k, h.what); haptic(renderer, h.k); }
+    car.sync(veh);
+    // cameras
+    if (xr) { placeRig(rig, car, veh); }
+    else {
+      if (camMode === 0) { rig.position.set(0, 0, 0); rig.quaternion.identity(); camera.position.copy(car.eye).applyQuaternion(veh.q).add(veh.p); camera.quaternion.copy(veh.q).multiply(qY180); }
+      else if (camMode === 2) { rig.position.set(0, 0, 0); rig.quaternion.identity(); camera.position.set(0, 0.95 - CAR.cogH, 0.9).applyQuaternion(veh.q).add(veh.p); camera.quaternion.copy(veh.q).multiply(qY180); }
+      else {
+        rig.position.set(0, 0, 0); rig.quaternion.identity();
+        const f = veh.forward, vdir = veh.v.lengthSq() > 4 ? sp.copy(veh.v).setY(0).normalize() : sp.copy(f).setY(0).normalize();
+        const want = new THREE.Vector3().copy(veh.p).addScaledVector(vdir.lerp(f, 0.5).normalize(), -5.6).add(new THREE.Vector3(0, 1.9, 0));
+        if (!chase.init) { chase.p.copy(want); chase.init = true; }
+        chase.p.lerp(want, 1 - Math.exp(-dt * 6));
+        camera.position.copy(chase.p);
+        chase.look.lerp(new THREE.Vector3().copy(veh.p).add(new THREE.Vector3(0, 0.8, 0)), 1 - Math.exp(-dt * 12)); camera.lookAt(chase.look);
+      }
+      camera.fov = camMode === 1 ? 68 + Math.min(10, Math.abs(veh.speed) * 0.15) : 74; camera.updateProjectionMatrix();
+    }
+    car.cockpit.visible = camMode === 0 || !!xr;
+    chunks.update(veh.p, veh.v, q.budgetMs);
+    sky.follow(veh.p); weather.update(dt, veh, camera);
+    fx.update(dt, veh, camera);
+    audio.update(veh, dt, camMode === 0 || !!xr);
+    net?.tick(dt, veh, st, scene);
+    if ((frames & 3) === 0) car.drawGauges({ rpm: veh.rpm, gear: veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : veh.gear - 1, kmh: Math.abs(veh.speed) * 3.6 });
+    // HUD
+    const gear = veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : veh.gear - 1;
+    $('hud').innerHTML = `<div class="big">${Math.round(Math.abs(veh.speed) * 3.6)}<span style="font-size:16px"> km/h</span></div>gear ${gear}${veh.auto ? ' A' : ''} · ${Math.round(veh.rpm)} rpm<br>${fmt(st.t)} · ${(veh.s / 1000).toFixed(2)} / ${(road.L / 1000).toFixed(1)} km${st.best ? ' · best ' + fmt(st.best) : ''}<br>${dmgText(veh.damage)}${net ? '<br>' + net.status() : ''}`;
+    const t1 = performance.now();
+    renderer.render(scene, camera);
+    frameMs = frameMs * 0.9 + (performance.now() - t1 + (t1 - now)) * 0.1; frames++; fpsT += dt; if (fpsT > 0.5) { fps = frames / fpsT; frames = 0; fpsT = 0; }
+    if (showProf) {
+      const i = renderer.info, m = performance.memory;
+      prof.style.display = 'block';
+      prof.textContent = `${q.name}${xr ? ' XR' : ''}  ${fps.toFixed(0)} fps  cpu ${frameMs.toFixed(1)} ms\ndraws ${i.render.calls}  tris ${(i.render.triangles / 1000).toFixed(0)}k\nchunks ${chunks.stats.live}  queued ${chunks.stats.queued}  inst ${chunks.stats.instances}\ngeo ${i.memory.geometries}  tex ${i.memory.textures}${m ? `  heap ${(m.usedJSHeapSize / 1048576).toFixed(0)} MB` : ''}\nphysics ${veh.ms.toFixed(2)} ms/frame\ngen ${chunks.stats.genMs.toFixed(0)} ms/chunk  build ${chunks.stats.buildMs.toFixed(1)} ms\nroad ${roadMs.toFixed(0)} ms (${road.N} samples)\n${net ? net.statsText() : 'solo'}\nseed ${worldCode(world)}`;
+    } else prof.style.display = 'none';
+  });
+}
+const qY180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+const dmgText = d => { const w = Math.max(d.front, d.rear, d.left, d.right); return w > 0.05 ? `damage ${Math.round(w * 100)}%${d.engine > 0.1 ? ' · engine ' + Math.round(d.engine * 100) + '%' : ''}` : ''; };
+// VR: the rig sits so the headset's local origin is the driver's eye in the seat.
+function placeRig(rig, car, veh) {
+  rig.position.copy(car.eye).applyQuaternion(veh.q).add(veh.p);
+  rig.quaternion.copy(veh.q).multiply(qY180);
+  if (!placeRig.ofs) placeRig.ofs = true;
+}
+async function enterVR(renderer, q) {
+  if (!navigator.xr) return;
+  try {
+    const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'hand-tracking'] });
+    await renderer.xr.setSession(s);
+    if (renderer.xr.setFoveation) renderer.xr.setFoveation(q.foveation);
+    // Quest: 90 Hz when the profile can hold it, else 72
+    const rates = s.supportedFrameRates; if (rates && s.updateTargetFrameRate) { const want = q.name === 'Quest 3' ? 72 : 90; if ([...rates].includes(want)) s.updateTargetFrameRate(want).catch(() => {}); }
+  } catch (e) { console.warn('VR', e); }
+}
+function haptic(renderer, k) { const s = renderer.xr.getSession?.(); if (!s) return; for (const src of s.inputSources) src.gamepad?.hapticActuators?.[0]?.pulse?.(Math.min(1, k), 60 + k * 120); }
+window.__rally = () => G;

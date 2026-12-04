@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rally VR</title>
+<style>
+html,body{margin:0;height:100%;background:#0b0d10;color:#e8eaed;font:14px/1.4 system-ui,sans-serif;overflow:hidden}
+canvas{display:block}
+#menu{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 30%,#1d2630,#07090b 70%);z-index:5}
+#menu .box{width:min(520px,92vw);padding:28px 30px;background:#12171ccc;border:1px solid #2b3540;border-radius:10px}
+#menu h1{margin:0 0 4px;font-size:30px;letter-spacing:.06em}
+#menu .sub{color:#8d99a6;margin-bottom:18px}
+#menu label{display:flex;justify-content:space-between;align-items:center;margin:8px 0;gap:12px}
+#menu input[type=range]{width:160px;padding:0}#menu output{width:44px;text-align:right;color:#ffcf4a;font:600 12px ui-monospace,monospace}
+#menu input,#menu select{background:#0b0f13;color:#e8eaed;border:1px solid #33404c;border-radius:6px;padding:6px 8px;font:inherit;width:220px}
+#menu .row{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}
+#menu button{flex:1;padding:11px 14px;font:600 14px system-ui;border-radius:7px;border:1px solid #3a4754;background:#1b232b;color:#e8eaed;cursor:pointer}
+#menu button.go{background:#d4a017;color:#111;border-color:#d4a017}
+#menu button:focus-visible{outline:2px solid #ffcf4a;outline-offset:2px}
+#menu .note{color:#7c8894;font-size:12px;margin-top:14px}
+#hud{position:fixed;left:16px;bottom:14px;font:600 15px ui-monospace,monospace;text-shadow:0 1px 3px #000;pointer-events:none}
+#hud .big{font-size:42px;line-height:1}
+#note{position:fixed;left:50%;top:18%;transform:translateX(-50%);font:700 22px system-ui;text-shadow:0 2px 6px #000;pointer-events:none;text-align:center}
+#prof{position:fixed;right:8px;top:8px;font:11px/1.35 ui-monospace,monospace;background:#000a;padding:6px 8px;border-radius:5px;white-space:pre;pointer-events:none;display:none}
+#load{position:fixed;left:50%;bottom:12%;transform:translateX(-50%);color:#9aa6b2}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+</head><body>
+<div id="menu"><div class="box">
+  <h1>RALLY VR</h1><div class="sub">Procedural stages. Same seed, same stage, for everyone.</div>
+  <label>Stage seed <input id="seed" value="1977"></label>
+  <label>Biome <select id="biome"><option value="forest">Dense forest (gravel)</option><option value="snow">Snow forest</option><option value="mountain">Mountain roads</option><option value="desert">Desert</option><option value="mud">Muddy countryside</option><option value="tarmac">Wet asphalt</option></select></label>
+  <label>Weather <select id="weather"><option value="clear">Clear</option><option value="overcast">Overcast</option><option value="rain">Rain</option><option value="fog">Fog</option><option value="snow">Snowfall</option></select></label>
+  <label>Length (km) <input id="km" type="number" min="2" max="30" value="12"></label>
+  <details id="modsBox"><summary style="cursor:pointer;margin:10px 0;color:#c9d2db">Seed modifiers</summary><div id="mods"></div></details>
+  <div class="note" id="code"></div>
+  <label>Drivetrain <select id="drive"><option value="awd">AWD</option><option value="rwd">RWD</option><option value="fwd">FWD</option></select></label>
+  <label>Quality <select id="quality"><option value="auto">Auto</option><option value="pc">PC / PC VR</option><option value="quest">Quest 3 standalone</option></select></label>
+  <label>Multiplayer <select id="mp"><option value="solo">Solo</option><option value="host">Host race</option><option value="join">Join race</option><option value="codriver">Co-driver (join)</option></select></label>
+  <label id="codeRow" hidden>Room code <input id="room" placeholder="4 digits"></label>
+  <div class="row"><button class="go" id="play">Drive</button><button id="vr">Drive in VR</button></div>
+  <div class="note">Keys: W/S or arrows throttle / brake, A/D steer, Space handbrake, Q/E gear down / up, C camera, R reset to road, F3 profiler.<br>Pad: triggers, left stick, A/B gears, X handbrake. VR: grab the wheel with both grips, triggers for throttle / brake.</div>
+  <div class="note" id="load"></div>
+</div></div>
+<div id="hud"></div><div id="note"></div><div id="pace" style="position:fixed;left:50%;top:8%;transform:translateX(-50%);font:700 26px system-ui;color:#ffcf4a;text-shadow:0 2px 6px #000;pointer-events:none"></div><div id="prof"></div>
+<script type="module" src="./src/main.js"></script>
+</body></html>

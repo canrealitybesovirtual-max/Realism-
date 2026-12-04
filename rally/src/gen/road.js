@@ -3,7 +3,7 @@
 // and vertical curves, width / camber / bank / surface along the stage, and a spatial index.
 import { rngAt, STREAM } from './rng.js';
 import { fbm, noise2 } from './noise.js';
-import { BIOMES } from './world.js';
+import { BIOMES, surfaceOf } from './world.js';
 import { baseHeight } from './terrainbase.js';
 
 export const DS = 2;                 // metres between samples
@@ -11,11 +11,13 @@ export const SURF = { gravel: 0, asphalt: 1, mud: 2, snow: 3, ice: 4, sand: 5 };
 const CELL = 32;
 
 export function buildRoad(w) {
-  const B = BIOMES[w.biome], rng = rngAt(w.seed, STREAM.ROAD, 0, 0, 1);
+  const B = BIOMES[w.biome], rng = rngAt(w.seed, STREAM.ROAD, 0, 0, 1), M = w.mods;
+  const sharpK = 1.6 - 1.2 * M.sharpness;   // radius multiplier: 1.6 (open) .. 0.4 (tight)
   const L = w.stageKm * 1000, N = Math.ceil(L / DS) + 1;
   const kArr = new Float32Array(N);              // curvature per sample (1/m, + = left)
   // ---- 1. curvature profile from pacenotes -----------------------------------------
-  const hairpinP = { mountain: 0.16, snow: 0.08, forest: 0.07, tarmac: 0.08, desert: 0.03, mud: 0.04 }[w.biome] ?? 0.06;
+  const hairpinP = ({ mountain: 0.16, snow: 0.08, forest: 0.07, tarmac: 0.08, desert: 0.03, mud: 0.04 }[w.biome] ?? 0.06) * 2 * M.sharpness;
+  const straightP = 0.42 - 0.36 * M.twist;   // twist 0: long straights; 1: corner after corner
   const ptsX = new Float32Array(N), ptsZ = new Float32Array(N), head = new Float32Array(N);
   const occ = new Map(); const key = (x, z) => ((Math.floor(x / 60) + 4096) << 13) ^ (Math.floor(z / 60) + 4096);
   const occAdd = (i) => { const k = key(ptsX[i], ptsZ[i]); let a = occ.get(k); if (!a) occ.set(k, a = []); a.push(i); };
@@ -26,7 +28,7 @@ export function buildRoad(w) {
       for (const j of l) if (j < upto && (ptsX[j] - x) ** 2 + (ptsZ[j] - z) ** 2 < minD * minD) return false;
     } return true;
   };
-  let i = 0, x = 0, z = 0, h = rng.range(0, Math.PI * 2);
+  rng.next(); let i = 0, x = 0, z = 0, h = w.goal;
   const goal = h;                                   // stage runs broadly away from the start
   const push = k => { if (i >= N) return; kArr[i] = k; ptsX[i] = x; ptsZ[i] = z; head[i] = h; occAdd(i); h += k * DS; x += Math.cos(h) * DS; z += Math.sin(h) * DS; i++; };
   // simulate a curvature list from the current state without committing; true if it stays clear
@@ -46,17 +48,17 @@ export function buildRoad(w) {
     const dev = Math.atan2(Math.sin(h - goal), Math.cos(h - goal));   // heading off the stage direction
     const roll = rng.next(); let cand;
     const steer = Math.abs(dev) > 1.0 ? -Math.sign(dev) : rng.sign();
-    if (roll < 0.22) cand = [straight(rng.range(40, 260))];
-    else if (roll < 0.22 + hairpinP && Math.abs(dev) < 0.6) {
+    if (roll < straightP) cand = [straight(rng.range(40, 260) * (1.6 - M.twist))];
+    else if (roll < straightP + hairpinP && Math.abs(dev) < 0.6) {
       // hairpin pair (a switchback climbs in the real world): there and back again
-      const R = rng.range(10, 17), d = rng.sign();
+      const R = rng.range(10, 17) * Math.max(0.8, sharpK), d = rng.sign();
       cand = [corner(R, rng.range(2.7, 3.15), d), straight(rng.range(40, 120)), corner(R * rng.range(0.9, 1.2), rng.range(2.7, 3.15), -d)];
-    } else if (roll < 0.36 + hairpinP) {
-      const R = rng.range(35, 70), d = rng.sign();      // chicane / S
+    } else if (roll < straightP + 0.14 + hairpinP) {
+      const R = rng.range(35, 70) * sharpK, d = rng.sign();      // chicane / S
       cand = [corner(R, rng.range(0.35, 0.8), d), straight(rng.range(0, 20)), corner(R * rng.range(0.8, 1.3), rng.range(0.35, 0.8), -d)];
     } else {
       const sharp = rng.next();
-      const R = sharp < 0.25 ? rng.range(18, 35) : sharp < 0.65 ? rng.range(35, 110) : rng.range(110, 320);
+      const R = Math.max(14, (sharp < 0.25 ? rng.range(18, 35) : sharp < 0.65 ? rng.range(35, 110) : rng.range(110, 320)) * sharpK);
       const ang = R < 40 ? rng.range(0.9, 2.1) : rng.range(0.2, 1.2);
       cand = [corner(R, ang, steer), straight(rng.range(10, 90))];
     }
@@ -70,22 +72,41 @@ export function buildRoad(w) {
   while (i < N) push(0);
   // ---- 2. elevation: land profile, grade limits, vertical curves ------------------
   const nat = new Float32Array(N); for (let n = 0; n < N; n++) nat[n] = baseHeight(w, ptsX[n], ptsZ[n]);
-  let y = smooth(nat, 30); const g = (w.biome === 'mountain' ? 0.13 : 0.1) * DS;
+  let y = smooth(nat, 30); const g = (w.biome === 'mountain' ? 0.13 : 0.1) * DS * (1 + 0.5 * Math.abs(M.trend));
   for (let n = 1; n < N; n++) y[n] = Math.min(y[n], y[n - 1] + g), y[n] = Math.max(y[n], y[n - 1] - g);
   for (let n = N - 2; n >= 0; n--) y[n] = Math.min(y[n], y[n + 1] + g), y[n] = Math.max(y[n], y[n + 1] - g);
-  y = smooth(smooth(y, 10), 8);                      // crests and dips become round
+  y = smooth(smooth(y, Math.round(10 - 6 * M.jumps)), Math.round(8 - 5 * M.jumps));   // crests and dips become round (less so with jumps)
+  // jumps: short crests ("yumps") placed by the seed: a 30-55 m rise and a steep take-off lip
+  if (M.jumps > 0) {
+    const jr = rngAt(w.seed, STREAM.ROAD, 0, 0, 7);
+    for (let s0 = 300; s0 < (N - 60) * DS; s0 += jr.range(260, 900) * (1.3 - M.jumps)) {
+      if (Math.abs(fbm(w.seed + 311, s0 / 500, 2.2, 2)) > 0.5) continue;                 // not every slot
+      const len = jr.range(30, 55), amp = M.jumps * jr.range(1.2, 3.2), n0 = Math.floor(s0 / DS), nl = Math.floor(len / DS);
+      let straightish = true; for (let k = 0; k < nl; k++) if (Math.abs(kArr[n0 + k] || 0) > 1 / 120) straightish = false;
+      if (!straightish) continue;                                                         // jumps only where you land straight
+      // rise to a crest (lip ~10-20 %), then the road falls away over twice the length: at speed the
+      // car leaves the ground because the road drops faster than it does
+      const rise = Math.floor(nl * 0.6), fall = nl * 2;
+      for (let k = 0; k <= rise + fall && n0 + k < N; k++) {
+        const add = k <= rise ? amp * Math.sin(k / rise * Math.PI / 2) ** 2 : amp * (1 - (1 - Math.cos((k - rise) / fall * Math.PI)) / 2 * 1.25);
+        y[n0 + k] += add;
+      }
+      for (let k = rise + fall + 1; k < rise + fall + 12 && n0 + k < N; k++) y[n0 + k] -= amp * 0.25 * (1 - (k - rise - fall) / 12);
+    }
+  }
   // ---- 3. cross-section along the stage ---------------------------------------------
   const width = new Float32Array(N), bank = new Float32Array(N), surf = new Uint8Array(N);
-  const base = SURF[B.surface] ?? 0;
+  const surface = surfaceOf(w), base = surface === 'mixed' ? SURF.gravel : (SURF[surface] ?? 0);
   const kS = smooth(kArr, 8);
   for (let n = 0; n < N; n++) {
     const s = n * DS;
-    width[n] = (B.surface === 'asphalt' ? 6.8 : 5.6) + fbm(w.seed + 71, s / 900, 0.5, 2) * 1.2 - Math.min(1.2, Math.abs(kS[n]) * 25);
+    width[n] = ((surface === 'asphalt' ? 6.8 : 5.6) + fbm(w.seed + 71, s / 900, 0.5, 2) * 1.2 - Math.min(1.2, Math.abs(kS[n]) * 25)) * M.width;
     bank[n] = Math.max(-0.07, Math.min(0.07, kS[n] * 4));    // slope across, inside lower
     let sf = base;
     if (base === SURF.gravel && fbm(w.seed + 73, s / 400, 3.1, 2) > 0.42) sf = SURF.mud;           // muddy dips
     if (base === SURF.snow && noise2(w.seed + 79, s / 180, 1.7) > 0.32) sf = SURF.ice;             // ice patches
     if (base === SURF.mud && fbm(w.seed + 83, s / 500, 7.7, 2) > 0.3) sf = SURF.gravel;
+    if (surface === 'mixed') { const m = fbm(w.seed + 89, s / 1500, 4.4, 2); sf = m > 0.25 ? SURF.asphalt : m < -0.3 ? SURF.mud : SURF.gravel; }
     surf[n] = sf;
   }
   // ---- 4. spatial index ----------------------------------------------------------------

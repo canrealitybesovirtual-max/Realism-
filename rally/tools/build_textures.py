@@ -23,7 +23,7 @@ tw = Image.open(os.path.join(B, 'fir_tree_01_twig_diff_1k.jpg')).convert('RGB')
 a = np.asarray(tw).astype(np.float32) / 255; L = a.mean(2)
 g = lambda x, r: np.asarray(Image.fromarray(np.clip(x * 255, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(r))).astype(np.float32) / 255
 bl = g(L, 6); e = g(np.clip(np.abs(L - bl) * 6, 0, 1), 1.2); dark = np.clip((bl - L) * 9, 0, 1)
-mask = np.clip(np.maximum(e * 1.6, dark) * 2.6 - 0.45, 0, 1)
+mask = np.clip(np.maximum(e * 1.6, dark) * 5.0 - 0.35, 0, 1)
 boxes = [(300, 400, 660, 790), (650, 450, 990, 850), (660, 30, 960, 390), (180, 40, 440, 320)]
 atlas = np.zeros((1024, 1024, 4), np.float32)
 for i, (x0, y0, x1, y1) in enumerate(boxes):

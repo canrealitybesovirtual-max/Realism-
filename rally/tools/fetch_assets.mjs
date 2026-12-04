@@ -26,6 +26,7 @@ for (const id of Object.keys(man.models)) {
   const dir = join(root, 'models', id);
   get(g.url, join(dir, `${id}.gltf`));
   for (const [p, e] of Object.entries(g.include || {})) get(e.url, join(dir, p));
+  const al = files(id).Alpha?.['1k']?.jpg; if (al) get(al.url, join(dir, 'alpha.jpg'));   // cutout mask lives in its own map
   const i = info(id); inv.push({ id, kind: 'model', use: man.models[id].use, authors: Object.keys(i.authors || {}).join(', '), tris: i.polycount });
 }
 for (const id of Object.keys(man.hdris)) {
