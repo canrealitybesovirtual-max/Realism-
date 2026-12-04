@@ -1,0 +1,34 @@
+{
+  "source": "Poly Haven (polyhaven.com), all CC0 1.0",
+  "textures": {
+    "gravel_road":     { "use": "road surface: gravel stages" },
+    "rocky_gravel":    { "use": "road shoulder, loose stones" },
+    "worn_asphalt":    { "use": "road surface: asphalt stages" },
+    "muddy_tracks":    { "use": "road surface: mud stages, ruts" },
+    "snow_02":         { "use": "terrain + road: snow biome" },
+    "forest_ground_04":{ "use": "terrain: forest floor (needles, soil)" },
+    "leafy_grass":     { "use": "terrain: grass" },
+    "mossy_rock":      { "use": "terrain: moss on slopes" },
+    "rock_face":       { "use": "terrain: cliffs / steep slopes" },
+    "red_sand":        { "use": "terrain + road: desert biome" },
+    "brown_mud_02":    { "use": "terrain: ditches, mud countryside" }
+  },
+  "models": {
+    "fir_tree_01":          { "use": "bark + twig textures only (D-4)", "texturesOnly": true },
+    "boulder_01":           { "use": "rejected: 66k tris that do not simplify (UV seams); rock_07 / rock_09 scaled up instead", "rejected": true },
+    "rock_07":              { "use": "medium rocks" },
+    "rock_09":              { "use": "medium rocks" },
+    "rock_moss_set_01":     { "use": "mossy rock clusters" },
+    "tree_stump_01":        { "use": "stumps" },
+    "dead_tree_trunk":      { "use": "fallen logs" },
+    "fern_02":              { "use": "ferns" },
+    "shrub_03":             { "use": "bushes" },
+    "dry_branches_medium_01": { "use": "forest debris" }
+  },
+  "hdris": {
+    "misty_pines":      { "use": "IBL: forest" },
+    "snowy_forest":     { "use": "IBL: snow" },
+    "kloofendal_overcast": { "use": "IBL: mountain / mud / wet" },
+    "drakensberg_solitary_mountain": { "use": "IBL: desert" }
+  }
+}
