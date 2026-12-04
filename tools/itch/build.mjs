@@ -186,6 +186,7 @@ function swBuild(src) {
   return src.replace(re, (m, b) => `const BUILD = '${b}-${CQX_K.toString(36)}';`).replace('const REKEY = false;', 'const REKEY = true;');
 }
 
+const SHIP_COMPLEX = process.argv.includes('--complex');   // Complex Escape ships only when asked (else 'coming soon')
 const t0 = Date.now();
 fs.rmSync(OUT, { recursive: true, force: true });
 let bytesIn = 0, bytesOut = 0, files = 0;
@@ -196,6 +197,11 @@ for (const f of walk(SRC)) {
     let src = fs.readFileSync(f, 'utf8'); bytesIn += src.length;
     if (!src.includes("import('../zombie-complex/zc-world.mjs')")) throw new Error('index.html: the Zombie Complex import moved');
     src = src.split("import('../zombie-complex/").join("import('./zombie-complex/");   // the complex ships beside the game here (every module of it)
+    if (!SHIP_COMPLEX) {   // Complex Escape not in the release yet: 'coming soon' on the title, never loaded
+      for (const [k, v] of [['const CPX_SOON = false;', 'const CPX_SOON = true;'], ['const MAP_SOON = { complex: false };', 'const MAP_SOON = { complex: true };']]) {
+        if (src.split(k).length !== 2) throw new Error('index.html: ' + k + ' not found once'); src = src.replace(k, v);
+      }
+    }
     const o = await buildHtml(src); bytesOut += o.length;
     fs.writeFileSync(dst, o);
   } else if (r === 'index-xbox.html') {
@@ -215,7 +221,7 @@ for (const f of walk(SRC)) {
 // ZOMBIE COMPLEX map: its runtime goes in zombie-complex/ beside the game (the game imports it only when the map is
 // picked). Scripts minified; prop textures shipped as KTX2 only, packed one file per prop kind and size (ph/, ph/q/), so
 // the build stays under itch.io's 1000 files.
-{
+if (SHIP_COMPLEX) {
   const ZC = path.join(REPO, 'zombie-complex'), ZO = path.join(OUT, 'zombie-complex');
   const JS = ['zc-world.mjs', 'zc-build.mjs', 'zc-look.mjs', 'zc-light.mjs', 'zc-props.mjs', 'levels.mjs', 'rooms100.mjs', 'props-dims.mjs', 'zc-scrap.mjs', 'zc-settle.mjs', 'zc-probe.mjs', 'zc-mirror.mjs', 'zc-decals.mjs'];
   const put = (r, data) => { const d = path.join(ZO, r); fs.mkdirSync(path.dirname(d), { recursive: true }); fs.writeFileSync(d, data); files++; };

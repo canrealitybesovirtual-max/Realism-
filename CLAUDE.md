@@ -4140,5 +4140,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Shader guard: a failed complex surface (userData.zcMat) is rebuilt first with ZC_LITE + CQC_SAFE + ZC_NOREFL (keeps baked light and textures), plain only if that fails too (user report: Floor 100 was a blank grey box, the plain rebuild).
 - Measured with Real lighting + ?samplean=on: 537 programs, the largest 16 units, none failed; complex corridor and safe room drawn lit and textured.
 
+## CQC 4.03: complex 'coming soon' on itch.io, stairwell light and wall cap (headset check needed)
+- itch.io release (tools/itch/build.mjs): Complex Escape is not shipped (no zombie-complex/ files); the title shows its map button greyed "Complex Escape · Coming soon" (MAP_SOON in the title script) and mapSet never picks it (CPX_SOON in the module), even from a saved choice, ?map=complex or a host's map. `node build.mjs --complex` ships it as before. The readable source (Render site) keeps the map.
+- Stairwells: a one-floor U well kept only the ceiling fitting, so the low corridor under the slab was black: it keeps its corridor fitting now (?stairlight=off). Stair soffits / slab undersides use M.stairSof (the ceiling material with its hooks, a faint glow for floor bounce; same program; ?stairsof=off). A precast cap runs along the string wall's top under the balustrade (it stood on a bare wall edge). Layout and colliders unchanged.
+- Hitch check: 5-room bot PASS, no shader compiles or new causes found in play (the rest is SwiftShader GPU time).
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.
