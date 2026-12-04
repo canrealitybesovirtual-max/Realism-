@@ -53,7 +53,7 @@ for name, frac in (('gravel', (1, 1)), ('mud', (0.6, 1)), ('country', (1, 0.16))
     hn = (h - h.min()) / (np.ptp(h) + 1e-9)
     lum = c.mean(2); rough = np.clip(0.95 - 0.25 * hn + 0.1 * (lum - lum.mean()), 0.45, 1)   # tops of stones polished a bit
     ao = np.clip(0.55 + 0.45 * (hn - np.asarray(Image.fromarray((hn * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(12))) / 255 + 0.5), 0, 1)
-    arm = np.dstack([ao, rough, np.zeros_like(ao)])
+    arm = np.dstack([ao, rough, hn])   # B = height (0..1 over reliefMm) for road parallax; metalness unused
     q = lambda x: (np.clip(x, 0, 1) * 255).astype(np.uint8)
     save(q(c), f'scan_{name}_diff', 1024); save(q(n * 0.5 + 0.5), f'scan_{name}_nor', 1024); save(q(arm), f'scan_{name}_arm', 1024)
     metres = [c.shape[1] * mpp, c.shape[0] * mpp]

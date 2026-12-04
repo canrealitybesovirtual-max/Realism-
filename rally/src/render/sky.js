@@ -3,9 +3,10 @@
 import * as THREE from 'three';
 import { U } from './materials.js';
 import { hdr } from './assets.js';
+import { LOOK } from './look.js';
 
 export function makeSky(scene, renderer, B, weather, q) {
-  const sunDir = new THREE.Vector3(-0.45, 0.62, 0.35).normalize();
+  const sunDir = LOOK.sunDir;
   const overcast = weather === 'clear' ? 0 : weather === 'overcast' ? 0.7 : 1;
   const fogCol = new THREE.Color().fromArray(B.fog).multiplyScalar(1 - overcast * 0.25);
   const mat = new THREE.ShaderMaterial({
@@ -32,7 +33,7 @@ export function makeSky(scene, renderer, B, weather, q) {
   const dome = new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 16), mat); dome.frustumCulled = false; dome.renderOrder = -1;
   scene.add(dome);
   scene.fog = new THREE.FogExp2(fogCol, 0.0006); scene.background = null;
-  const sun = new THREE.DirectionalLight(0xfff1dc, 2.6 * (1 - overcast * 0.75));
+  const sun = new THREE.DirectionalLight(0xfff1dc, 5.2 * (1 - overcast * 0.75));
   sun.position.copy(sunDir).multiplyScalar(200);
   sun.castShadow = q.shadows > 0;
   if (sun.castShadow) {
@@ -41,9 +42,9 @@ export function makeSky(scene, renderer, B, weather, q) {
     sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
   }
   scene.add(sun, sun.target);
-  const hemi = new THREE.HemisphereLight(0xbfd3ea, 0x3a3428, 0.25 + overcast * 0.2); scene.add(hemi);
+  const hemi = new THREE.HemisphereLight(0xbfd3ea, 0x3a3428, 0.12 + overcast * 0.35); scene.add(hemi);
   const pm = new THREE.PMREMGenerator(renderer);
-  hdr(B.ibl).then(t => { scene.environment = pm.fromEquirectangular(t).texture; scene.environmentIntensity = 0.55 + overcast * 0.25; t.dispose(); }).catch(() => {});
+  hdr(B.ibl).then(t => { scene.environment = pm.fromEquirectangular(t).texture; scene.environmentIntensity = 0.38 + overcast * 0.4; t.dispose(); }).catch(() => {});
   return {
     dome, sun, hemi, fogCol, sunDir,
     follow(p) { dome.position.copy(p); sun.target.position.copy(p); sun.position.copy(p).addScaledVector(sunDir, 250); },

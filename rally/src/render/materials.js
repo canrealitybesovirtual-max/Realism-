@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { set, tex } from './assets.js';
 import { BIOMES } from '../gen/world.js';
+import { LOOK } from './look.js';
 
 export const U = { uTime: { value: 0 }, uWet: { value: 0 }, uSnow: { value: 0 }, uRain: { value: 0 }, uWind: { value: new THREE.Vector2(1, 0.3) } };
 
@@ -88,17 +89,18 @@ const ROADSET = { mixed: ['scan_gravel', 'worn_asphalt'], gravel: ['scan_gravel'
 const ALTID = { mixed: 1, gravel: 2, asphalt: 0, mud: 0, snow: 4, sand: 0 };
 const TILE = { scan_gravel: [0.75, 0.75], scan_mud: [1.29, 2.15] };
 const tileOf = id => TILE[id] || [2.2, 2.2];
+const RELIEF = { scan_gravel: 0.037, scan_mud: 0.126 };   // metres (tools/build_scans.py)
 const SURFID = { gravel: 0, asphalt: 1, mud: 2, snow: 3, sand: 5 };
 export function roadMaterial(biome, surface = BIOMES[biome].surface) {
   const B = BIOMES[biome], k = surface, ids = ROADSET[k], [a, b] = ids.map(set), sh = set(biome === 'desert' ? 'rocky_gravel' : 'scan_gravel');
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U, { tA: { value: a.diff }, tAN: { value: a.nor }, tAR: { value: a.arm }, tB: { value: b.diff }, tBN: { value: b.nor }, tS: { value: sh.diff }, tSN: { value: sh.nor },
-      uMain: { value: SURFID[k] ?? 0 }, uAlt: { value: ALTID[k] }, uTA: { value: new THREE.Vector2(...tileOf(ids[0])) }, uTB: { value: new THREE.Vector2(...tileOf(ids[1])) }, uAsph: { value: k === 'asphalt' ? 1 : 0 }, uSnowRoad: { value: k === 'snow' ? 1 : 0 } });
+      uMain: { value: SURFID[k] ?? 0 }, uAlt: { value: ALTID[k] }, uTA: { value: new THREE.Vector2(...tileOf(ids[0])) }, uPOM: { value: RELIEF[ids[0]] || 0 }, uTB: { value: new THREE.Vector2(...tileOf(ids[1])) }, uAsph: { value: k === 'asphalt' ? 1 : 0 }, uSnowRoad: { value: k === 'snow' ? 1 : 0 } });
     inject(s, {
       vert: 'attribute vec2 aSf; attribute vec2 aRU; varying vec2 vRU; varying vec2 vSf; varying vec3 vW;',
       vMain: 'vRU = aRU; vSf = aSf; vW = (modelMatrix * vec4(transformed, 1.)).xyz;',
-      fPars: `uniform sampler2D tA,tAN,tAR,tB,tBN,tS,tSN; uniform vec2 uTA, uTB; uniform float uAlt, uMain, uAsph, uSnowRoad, uWet, uRain, uTime;
+      fPars: `uniform sampler2D tA,tAN,tAR,tB,tBN,tS,tSN; uniform vec2 uTA, uTB; uniform float uPOM, uAlt, uMain, uAsph, uSnowRoad, uWet, uRain, uTime;
         varying vec2 vRU; varying vec2 vSf; varying vec3 vW; vec3 gAlb; vec3 gN; float gRough;`,
       frag: {
         map_fragment: `{
@@ -106,6 +108,19 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           float u = vRU.x, hw = vSf.y, au = abs(u); vec2 p = vW.xz;
           float alt = 1. - clamp(abs(vSf.x - uAlt) * 2., 0., 1.); float mudD = (1. - clamp(abs(vSf.x - 2.) * 2., 0., 1.)) * (1. - alt);
           vec2 ruv = vec2(u, vRU.y); vec2 tuv = ruv / uTA, tuvB = ruv / uTB;
+          // parallax occlusion: march the scanned height field along the view ray (stones stand up,
+          // ruts sink). Tangent frame from screen derivatives (road UVs are in metres).
+          vec3 dp1 = dFdx(vW), dp2 = dFdy(vW); vec2 du1 = dFdx(ruv), du2 = dFdy(ruv);   // derivatives outside the branch
+          if (uPOM > 0. && dist < 30.) {
+            vec3 Nw = vec3(0., 1., 0.); vec3 dp2p = cross(dp2, Nw), dp1p = cross(Nw, dp1);
+            vec3 Tt = dp2p * du1.x + dp1p * du2.x, Bt = dp2p * du1.y + dp1p * du2.y; float im = inversesqrt(max(dot(Tt,Tt), dot(Bt,Bt)));
+            Tt *= im; Bt *= im;
+            vec3 Vw = normalize(cameraPosition - vW); vec3 Vt = vec3(dot(Vw, Tt), dot(Vw, Bt), max(dot(Vw, Nw), .15));
+            float fade = 1. - smoothstep(18., 30., dist);
+            vec2 stepUV = -Vt.xy / Vt.z * uPOM / uTA / 12. * fade; float lay = 1., hT = texture2D(tAR, tuv).b; vec2 t2 = tuv;
+            for (int i = 0; i < 12; i++) { if (hT >= lay) break; lay -= 1. / 12.; t2 += stepUV; hT = texture2D(tAR, t2).b; }
+            tuv = t2;
+          }
           vec4 ca = tsample(tA, tuv, far), cb = tsample(tB, tuvB, far);
           vec3 alb = mix(ca.rgb, cb.rgb, alt) * (1. - mudD * .35); vec3 nT = mix(nsample(tAN, tuv, far), nsample(tBN, tuvB, far), alt);
           float rough = mix(texture2D(tAR, tuv).g, .85, alt);
@@ -162,6 +177,12 @@ export function foliageMaterial(map, { wind = 0.0012, aShade = true, alphaToCove
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WIND + (aShade ? 'vShade = aShade;' : ''));
     if (aShade) s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vShade;')
       .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(.45, 1., vShade);');
+    // translucency: sun shining through the needles toward the eye (thin foliage glows when back-lit)
+    const d = LOOK.sunDir;
+    s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      { vec3 V = normalize(vViewPosition); vec3 L = normalize((viewMatrix * vec4(${d.x.toFixed(4)}, ${d.y.toFixed(4)}, ${d.z.toFixed(4)}, 0.)).xyz);
+        float back = pow(max(dot(V, L), 0.), 4.) * .9 + .12;
+        reflectedLight.directDiffuse += diffuseColor.rgb * vec3(.9, 1., .55) * back * 1.4 ${aShade ? '* vShade' : ''}; }`);
   };
   m.customProgramCacheKey = () => 'fol' + wind + aShade;
   return m;

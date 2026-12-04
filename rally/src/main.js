@@ -6,6 +6,7 @@ import { pickProfile } from './quality.js';
 import { ASSET } from './render/assets.js';
 import { terrainMaterial, roadMaterial, U } from './render/materials.js';
 import { makeSky } from './render/sky.js';
+import { installFog, setupLook, prepObject, lookUpdate, render, LOOK } from './render/look.js';
 import { buildVegLib } from './render/veg.js';
 import { Chunks } from './world/chunks.js';
 import { Vehicle, CAR } from './car/vehicle.js';
@@ -49,7 +50,7 @@ async function start(vr, override) {
   // ---- renderer
   const renderer = new THREE.WebGLRenderer({ antialias: q.msaa > 0, powerPreference: 'high-performance' });
   renderer.setPixelRatio(q.pixelRatio); renderer.setSize(innerWidth, innerHeight);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = +(params.get('exp') || 0.42); renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = +(params.get('exp') || 0.9); renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = q.shadows > 0; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = true;
   renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local'); renderer.xr.setFramebufferScaleFactor(q.fbScale);
   document.body.appendChild(renderer.domElement);
@@ -58,14 +59,16 @@ async function start(vr, override) {
   addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
   // ---- world
   const B = BIOMES[world.biome];
+  installFog(LOOK.sunDir, world.mods.relief > 1.5 ? 0.008 : 0.012);
   const sky = makeSky(scene, renderer, B, world.weather, q);
+  setupLook(renderer, scene, camera, q, sky);
   const tRoad = performance.now(); const road = buildRoad(world); const roadMs = performance.now() - tRoad;
   const mats = { terrain: terrainMaterial(world.biome), road: roadMaterial(world.biome, surfaceOf(world)) };
   const lib = await buildVegLib(renderer, q);
-  const chunks = new Chunks(scene, world, mats, lib, q);
+  const chunks = new Chunks(scene, world, mats, lib, q); chunks.onAdd = prepObject;
   await chunks.ready;
   const veh = new Vehicle(world, road, chunks, sel.drive); if (params.has('at')) veh.resetTo(+params.get('at'));
-  const car = buildCar(world.seedText); scene.add(car.root);
+  const car = buildCar(world.seedText); scene.add(car.root); prepObject(car.root);
   const weather = new Weather(scene, camera, world, q);
   const fx = new Fx(scene, world, road, q);
   const input = new Input(), pace = new Pacenotes(road, world);
@@ -133,7 +136,7 @@ async function start(vr, override) {
     const gear = veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : veh.gear - 1;
     $('hud').innerHTML = `<div class="big">${Math.round(Math.abs(veh.speed) * 3.6)}<span style="font-size:16px"> km/h</span></div>gear ${gear}${veh.auto ? ' A' : ''} · ${Math.round(veh.rpm)} rpm<br>${fmt(st.t)} · ${(veh.s / 1000).toFixed(2)} / ${(road.L / 1000).toFixed(1)} km${st.best ? ' · best ' + fmt(st.best) : ''}<br>${dmgText(veh.damage)}${net ? '<br>' + net.status() : ''}`;
     const t1 = performance.now();
-    renderer.render(scene, camera);
+    lookUpdate(xr ? renderer.xr.getCamera() : camera); render(renderer, scene, camera);
     frameMs = frameMs * 0.9 + (performance.now() - t1 + (t1 - now)) * 0.1; frames++; fpsT += dt; if (fpsT > 0.5) { fps = frames / fpsT; frames = 0; fpsT = 0; }
     if (showProf) {
       const i = renderer.info, m = performance.memory;

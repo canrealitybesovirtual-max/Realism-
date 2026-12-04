@@ -15,16 +15,31 @@ export class Chunks {
     const n = q.workers;
     this.ready = Promise.all(Array.from({ length: n }, () => new Promise(res => {
       const w = new Worker(new URL('../gen/worker.js', import.meta.url), { type: 'module' });
-      w.busy = 0; w.onmessage = e => { if (e.data.type === 'ready') { this.roadMs = e.data.ms; res(); } else this.onChunk(w, e.data); };
+      w.busy = 0; w.onmessage = e => { if (e.data.type === 'ready') { this.roadMs = e.data.ms; res(); } else if (e.data.type === 'far') this.onFar(e.data); else this.onChunk(w, e.data); };
       w.onerror = e => console.error('worker', e.message); w.postMessage({ type: 'init', world });
       this.workers.push(w);
     })));
     this.colliders = new Map();   // chunk key -> obstacle list for physics
   }
   key(cx, cz) { return cx + ',' + cz; }
+  // Horizon: one coarse mesh out to q.farField, rebuilt (in a worker) every 700 m of travel.
+  farUpdate(pos) {
+    if (!this.q.farField || this.farBusy) return;
+    if (this.farAt && Math.hypot(pos.x - this.farAt.x, pos.z - this.farAt.z) < 700) return;
+    this.farBusy = true; this.farAt = pos.clone();
+    this.workers[0].postMessage({ type: 'far', x: Math.round(pos.x), z: Math.round(pos.z), size: this.q.farField * 2, res: 160, inner: this.q.view * 0.92 });
+  }
+  onFar(d) {
+    this.farBusy = false;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(d.col, 3)); g.setIndex(new THREE.BufferAttribute(d.idx, 1)); g.computeVertexNormals(); g.computeBoundingSphere();
+    if (!this.farMat) this.farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 });
+    const m = new THREE.Mesh(g, this.farMat); m.position.set(d.x, 0, d.z); m.renderOrder = -0.5;
+    if (this.far) { this.scene.remove(this.far); this.far.geometry.dispose(); }
+    this.far = m; this.scene.add(m); this.onAdd?.(m);
+  }
   lodFor(d) { const s = this.q.lodScale; return d < RINGS[0] * s ? 0 : d < RINGS[1] * s ? 1 : d < RINGS[2] * s ? 2 : 3; }
   update(pos, vel, budgetMs = 4) {
-    this.focus.copy(pos).addScaledVector(vel, 2.0);          // predictive: where the car will be in 2 s
+    this.focus.copy(pos).addScaledVector(vel, 2.0); this.farUpdate(pos);          // predictive: where the car will be in 2 s
     const R = this.q.view, f = this.focus, cr = Math.ceil(R / CHUNK), fcx = Math.floor(f.x / CHUNK), fcz = Math.floor(f.z / CHUNK);
     const want = [];
     for (let a = -cr; a <= cr; a++) for (let b = -cr; b <= cr; b++) {
@@ -91,7 +106,7 @@ export class Chunks {
       }
     });
     g.userData = { lod: d.lod, inst }; g.matrixAutoUpdate = false; g.updateMatrix(); g.traverse(o => { if (o !== g) { o.matrixAutoUpdate = false; o.updateMatrix(); } });
-    this.scene.add(g);
+    this.scene.add(g); this.onAdd?.(g);
     if (old) this.dispose(old.group);
     this.live.set(k, { group: g, lod: d.lod, seen: performance.now(), inst });
     this.colliders.set(k, obst);
