@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.90</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.91</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.90</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.91</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -5357,13 +5357,29 @@ function propWearSync(dx = 0, dy = 0, dz = 0) {
   const F = PROP_WEAR.u.uPW97F.value;
   F.x -= dx; F.y -= dy; F.z -= dz; F.w = level.floor;
 }
+// 3.91 MICRO DETAIL (?micro=off): fine relief seen up close, from a height in the object's own space (it never swims),
+// turned into a normal with screen-space derivatives; faded by how big a pixel is, so it never shimmers.
+const MICRO_GLSL = `
+float cqcMh( vec3 p ) { p = fract( p * 0.3183099 + 0.1 ); p *= 17.0; return fract( p.x * p.y * p.z * ( p.x + p.y + p.z ) ); }
+float cqcMn( vec3 x ) {
+  vec3 i = floor( x ); vec3 f = fract( x ); f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( mix( cqcMh( i ), cqcMh( i + vec3( 1.0, 0.0, 0.0 ) ), f.x ), mix( cqcMh( i + vec3( 0.0, 1.0, 0.0 ) ), cqcMh( i + vec3( 1.0, 1.0, 0.0 ) ), f.x ), f.y ),
+              mix( mix( cqcMh( i + vec3( 0.0, 0.0, 1.0 ) ), cqcMh( i + vec3( 1.0, 0.0, 1.0 ) ), f.x ), mix( cqcMh( i + vec3( 0.0, 1.0, 1.0 ) ), cqcMh( i + vec3( 1.0, 1.0, 1.0 ) ), f.x ), f.y ), f.z );
+}
+vec3 cqcMicro( vec3 N, vec3 Pv, float h ) {
+  vec3 dx = dFdx( Pv ), dy = dFdy( Pv ); float hx = dFdx( h ), hy = dFdy( h );
+  vec3 r1 = cross( dy, N ), r2 = cross( N, dx ); float det = dot( dx, r1 );
+  if ( abs( det ) < 1e-12 ) return N;
+  return normalize( abs( det ) * N - sign( det ) * ( hx * r1 + hy * r2 ) );
+}`;
+const MICRO_ON = !/[?&]micro=off\b/.test(QS) && !LITE.xbox;
 function propWearApply(mat, kind, seed, q) {   // seed (0..1): fixed wear seed (AUTO WEAR: things that move); q [edge, scratch, dust] strength (default 1, 1, 1)
   if (!PROP_WEAR.on || !mat || PROP_WEAR.mats.has(mat)) return mat;
   const k = PW97_KINDS[kind], prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey, fx = seed !== undefined;
   PROP_WEAR.mats.add(mat);
   const sdU = fx ? { value: seed } : null, qU = q ? { value: new THREE.Vector3(q[0], q[1], q[2] ?? 1) } : (PROP_WEAR.q1 || (PROP_WEAR.q1 = { value: new THREE.Vector3(1, 1, 1) }));
   mat.onBeforeCompile = (sh, r) => { if (prev) prev.call(mat, sh, r); propWearInject(sh, k, sdU, qU); };
-  mat.customProgramCacheKey = () => prevKey.call(mat) + '|pw97-' + k + (fx ? 's' : '');
+  mat.customProgramCacheKey = () => prevKey.call(mat) + '|pw97-' + k + (fx ? 's' : '') + (MICRO_ON ? 'm' : '');
   return mat;
 }
 function propWearInject(sh, k, sdU, qU) {
@@ -5412,7 +5428,25 @@ varying vec3 vPW97X;
 varying vec3 vPW97W;
 varying vec4 vPW97B;
 varying vec3 vPW97H;
-varying float vPW97S;`)
+varying float vPW97S;` + (MICRO_ON ? MICRO_GLSL : ''))
+    .replace('#include <normal_fragment_maps>', MICRO_ON ? `#include <normal_fragment_maps>
+{
+  vec3 mp = vPW97P; float mfw = length( fwidth( mp ) ), mh = 0.0, mper = 0.003;
+#if PW97_KIND == 0
+  mper = 0.004; mh = cqcMn( mp * 250.0 ) * 0.00006;                                         // paint: orange peel
+#elif PW97_KIND == 1
+  vec3 ma = abs( vPW97N ); vec3 ms = ma.x >= ma.y && ma.x >= ma.z ? vec3( 8.0, 1400.0, 1400.0 ) : ( ma.y >= ma.z ? vec3( 1400.0, 1400.0, 8.0 ) : vec3( 8.0, 1400.0, 1400.0 ) );
+  mper = 0.0014; mh = cqcMn( mp * ms ) * 0.000012;                                         // brushed steel: fine lines one way
+#elif PW97_KIND == 2
+  mper = 0.002; mh = cqcMn( mp * vec3( 30.0, 700.0, 700.0 ) ) * 0.00004;                     // wood: fibres along the board
+#elif PW97_KIND == 3
+  mper = 0.0024; mh = ( sin( mp.x * 2600.0 ) * sin( mp.z * 2600.0 + mp.y * 2600.0 ) * 0.5 + 0.5 ) * 0.00003;   // fabric: the weave
+#else
+  mper = 0.0016; mh = cqcMn( mp * 900.0 ) * 0.000025;                                      // plastic: stipple
+#endif
+  float mfade = 1.0 - smoothstep( mper * 0.18, mper * 0.45, mfw );
+  if ( mfade > 0.0 ) normal = normalize( mix( normal, cqcMicro( normal, - vViewPosition, mh ), mfade ) );
+}` : '#include <normal_fragment_maps>')
     .replace('#include <color_fragment>', `#include <color_fragment>
 float pwChip = 0.0, pwDust = 0.0, pwGrime = 0.0, pwScr = 0.0, pwRv = 1.0, pwStain = 0.0, pwStreak = 0.0, pwPol = 0.0, pwPill = 0.0;
 {
@@ -6317,16 +6351,28 @@ const AOF = { on: !/[?&]aofield=off\b/.test(QS) && !LITE.xbox, NX: 96, NY: 32, N
     uAoO: { value: new THREE.Vector4(0, -1e5, 0, 1) }, uAoS: { value: new THREE.Vector4(1, 1, 1, 0) }, uAoR: { value: new THREE.Vector4(0.4, 0.4, 0.4, 0) },
     uAoO2: { value: new THREE.Vector4(0, -1e5, 0, 1) }, uAoS2: { value: new THREE.Vector4(1, 1, 1, 0) }, uAoR2: { value: new THREE.Vector4(0.4, 0.4, 0.4, 0) },
     uAoK: { value: new THREE.Vector4(0, 0.86, 1, 0) } } };   // O origin + turn, S size + slot, R blur reach + fade (two rooms); K: on, indirect strength, grime, light path (1 = one sample: headset / lite)
-const AOG = { prog: null, info: new WeakMap(), want: 0, main: false, kinds: new Set(['gun', 'mag', 'att', 'kit', 'shell']) };
+const AOG = { prog: null, info: new WeakMap(), want: 0, main: false, kinds: new Set(['gun', 'mag', 'att', 'kit', 'shell']),
+  dyn: !/[?&]aogdyn=off\b/.test(QS) };   // 3.91: guns, men and your body take the room's occlusion (no world-space grime: it would swim on them)
 aofChunk();
-if (AOF.on) {                                    // guns stay clean: uAoX (not a three uniform) set per draw from the object drawn
+// 3.91 CAPSULE CONTACT SHADOWS (?capshadow=off): men, the other player and loose props are capsules (world space, a
+// uniform array, nearest to your eyes first); every lit pixel takes their soft occlusion (ambient) and a soft shadow
+// from above (the ceiling fittings: wider with height). Self-shadowing skipped per draw (uCsX, like uAoX).
+const CSH = { on: !/[?&]capshadow=off\b/.test(QS), N: 16, n: 0, at: -1, ver: 1, own: new Set(), list: [], cand: [],
+  u: { uCsA: { value: [] }, uCsB: { value: [] }, uCsK: { value: new THREE.Vector4(0, 0, 0.9, 0.62) } } };   // A: a + r, B: b + strength; K: on, count, ambient, shadow
+cshChunk();
+if (AOF.on || CSH.on) {                          // per draw: uAoX (grime / occlusion mode) and uCsX (whose capsules to skip), not three uniforms
   const gl = renderer.getContext(), up = gl.useProgram;
   gl.useProgram = function (p) { AOG.prog = p; return up.call(gl, p); };
   const aogSet = () => {
     const p = AOG.prog; if (!p) return;
     let I = AOG.info.get(p);
-    if (I === undefined) { const loc = gl.getUniformLocation(p, 'uAoX'); I = loc ? { loc, v: 0 } : null; AOG.info.set(p, I); }
-    if (I && I.v !== AOG.want) { gl.uniform1f(I.loc, AOG.want); I.v = AOG.want; }
+    if (I === undefined) {
+      const loc = gl.getUniformLocation(p, 'uAoX'), lc = gl.getUniformLocation(p, 'uCsX');
+      I = loc || lc ? { loc, v: -1, lc, a: -1, b: -1 } : null; AOG.info.set(p, I);
+    }
+    if (!I) return;
+    if (I.loc && I.v !== AOG.want) { gl.uniform1f(I.loc, AOG.want); I.v = AOG.want; }
+    if (I.lc && (I.a !== CSH.xa || I.b !== CSH.xb)) { gl.uniform2f(I.lc, CSH.xa, CSH.xb); I.a = CSH.xa; I.b = CSH.xb; }
   };
   for (const fn of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements']) {
     const f = gl[fn]; if (!f) continue;
@@ -6334,7 +6380,9 @@ if (AOF.on) {                                    // guns stay clean: uAoX (not a
   }
   const rbd = renderer.renderBufferDirect;
   renderer.renderBufferDirect = function (camera, sc, geometry, material, object, group) {
-    AOG.want = AOG.main && !aogGun(object) ? 0 : 1;
+    AOG.want = AOG.main ? aogMode(object) : 1;
+    CSH.xa = 0; CSH.xb = 0;
+    if (CSH.n) { const w = cshOwner(object); if (w && w._csF === CSH.at) { CSH.xa = w._csI; CSH.xb = w._csN; } }
     return rbd.call(this, camera, sc, geometry, material, object, group);
   };
   const r0 = renderer.render.bind(renderer);
@@ -6342,7 +6390,9 @@ if (AOF.on) {                                    // guns stay clean: uAoX (not a
     const m = AOG.main; let me = false;
     try { me = s === scene; } catch (e) { me = false; }
     AOG.main = me;
-    try { return r0(s, c); } finally { AOG.main = m; }
+    const K = CSH.u.uCsK.value, kx = K.x;
+    if (me && CSH.on) { try { cshTick(); } catch (e) { CSH.n = 0; } K.x = CSH.n ? 1 : 0; } else K.x = 0;
+    try { return r0(s, c); } finally { AOG.main = m; K.x = kx; }
   };
 }
 if (/[?&]dev\b/.test(QS)) window.__cqcBounce = { BNC, get SPORT() { return SPORT; }, get soundPortal() { return soundPortal; }, get occluded() { return occluded; } };   // tests
@@ -24105,11 +24155,19 @@ function gunWear(mat, hex, metal, rough, amount) {
       .replace('#include <common>', '#include <common>\nattribute float cqcEdge;\nvarying float vCqcEdge;\nvarying vec3 vCqcP;\nattribute float cqcAo;\nvarying float vCqcAo;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCqcEdge = cqcEdge;\nvCqcP = position;\nvCqcAo = cqcAo;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + GUN_WEAR_PARS + '\nvarying float vCqcAo;')
+      .replace('#include <common>', '#include <common>\n' + GUN_WEAR_PARS + '\nvarying float vCqcAo;' + (MICRO_ON ? MICRO_GLSL : ''))
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + GUN_WEAR_APPLY)
+      .replace('#include <normal_fragment_maps>', MICRO_ON ? `#include <normal_fragment_maps>
+{
+  float gmfw = length( fwidth( vCqcP ) ), gmfade = 1.0 - smoothstep( 0.00022, 0.0006, gmfw );   // 3.91 MICRO: bead blast / stipple up close
+  if ( gmfade > 0.0 ) {
+    float gmh = ( cqcMn( vCqcP * 1900.0 ) * 0.6 + cqcMn( vCqcP * 4100.0 ) * 0.4 ) * mix( 0.000004, 0.000012, roughnessFactor ) * ( 1.0 - 0.6 * metalnessFactor );
+    normal = normalize( mix( normal, cqcMicro( normal, - vViewPosition, gmh ), gmfade ) );
+  }
+}` : '#include <normal_fragment_maps>')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= 1.0 - vCqcAo; reflectedLight.indirectSpecular *= 1.0 - 0.8 * vCqcAo;');   // 3.90 SPECAO: baked occlusion
   };
-  mat.customProgramCacheKey = () => 'cqc-gunwear2';
+  mat.customProgramCacheKey = () => 'cqc-gunwear3';
   // Meshes of these finishes built without the attribute (weapon light, enemy kit) must read 0,
   // never a value another program left in that attribute slot.
   mat.defaultAttributeValues = Object.assign({}, mat.defaultAttributeValues, { cqcEdge: [0], cqcAo: [0] });
@@ -52479,7 +52537,7 @@ float aofT( vec3 c, float s ) { c.y = ( s + clamp( c.y, ${SY}, 1.0 - ${SY} ) ) *
 #ifdef CQC_AOF
 #define CQC_AOF_SET
 float aofOcc = 0.0;
-if ( uAoK.x > 0.5 && uAoX < 0.5 ) {
+if ( uAoK.x > 0.5 && uAoX < 0.75 ) {
   mat3 aoVR = transpose( mat3( viewMatrix ) );
   vec3 aoW = aoVR * ( - vViewPosition - viewMatrix[ 3 ].xyz );
   vec3 aoN = normalize( aoVR * nonPerturbedNormal );
@@ -52502,7 +52560,7 @@ if ( uAoK.x > 0.5 && uAoX < 0.5 ) {
     if ( uAoK.w < 0.5 ) aoO1 = 0.55 * aoO1 + 0.62 * max( 0.0, ( aofT( aoC + aoD * ( 0.7 * aoR ), aoSs.w ) - 0.045 ) / 0.955 );
     else aoO1 *= 1.12;
     aofOcc = clamp( ( aoO1 - 0.05 ) * 1.12, 0.0, 1.0 ) * aoRr.w;
-    if ( aofOcc > 0.004 ) {
+    if ( aofOcc > 0.004 && uAoX < 0.25 ) {                       // 3.91: things that move take the occlusion, not the grime
       vec3 aoA = abs( aoN );
       vec2 aoUV = aoA.y > max( aoA.x, aoA.z ) ? aoW.xz : ( aoA.x > aoA.z ? aoW.zy : aoW.xy );
       vec4 aoG = texture( uAoG, aoUV * 1.65 );                    // 0.6 m tile: R grit (5 mm), G blotches, B runs down walls
@@ -52570,6 +52628,157 @@ function aogGun(o) {
   }
   o.__aoP = o.parent; o.__aoF = f;
   return f;
+}
+// 3.91: how a drawn object takes the grime field: 0 all of it (the room), 0.5 occlusion only (guns, men, your body: they
+// move, world-space grit would swim on them), 1 none. Cached per object until its parent changes.
+function aogMode(o) {
+  if (!AOG.dyn) return aogGun(o) ? 1 : 0;
+  if (o.__amP === o.parent && o.__amF !== undefined) return o.__amF;
+  let f = 0;
+  if (aogGun(o)) f = 0.5;
+  else for (let x = o; x; x = x.parent) { const u = x.userData; if (u.noSnap || u.cqcDyn || u.enemy) { f = 0.5; break; } }
+  o.__amP = o.parent; o.__amF = f;
+  return f;
+}
+function cshChunk() {
+  if (!CSH.on) return;
+  const C = THREE.ShaderChunk, L = THREE.ShaderLib;
+  let maxU = 1024;
+  try { maxU = renderer.getContext().getParameter(renderer.getContext().MAX_FRAGMENT_UNIFORM_VECTORS) || 1024; } catch (e) { /* default */ }
+  CSH.N = maxU < 512 || IS_HEADSET ? 6 : LITE.on ? 8 : 16;
+  const N = CSH.N;
+  for (let i = 0; i < N; i++) { CSH.u.uCsA.value.push(new THREE.Vector4(0, -1e4, 0, 0.01)); CSH.u.uCsB.value.push(new THREE.Vector4(0, -1e4, 0, 0)); }
+  C.lights_pars_begin += `
+#define CQC_CSH
+uniform vec4 uCsA[ ${N} ], uCsB[ ${N} ], uCsK;
+uniform vec2 uCsX;
+`;
+  C.aomap_fragment += `
+#ifdef CQC_CSH
+if ( uCsK.x > 0.5 ) {
+  mat3 csVR = transpose( mat3( viewMatrix ) );
+  vec3 csP = csVR * ( geometryPosition - viewMatrix[ 3 ].xyz ), csN = csVR * geometryNormal;
+  float csAo = 1.0, csSh = 0.0;
+  for ( int i = 0; i < ${N}; i ++ ) {
+    if ( float( i ) >= uCsK.y ) break;
+    if ( float( i ) >= uCsX.x && float( i ) < uCsX.x + uCsX.y ) continue;
+    vec4 cA = uCsA[ i ], cB = uCsB[ i ];
+    vec3 cab = cB.xyz - cA.xyz, cap = csP - cA.xyz;
+    float r = cA.w, t = clamp( dot( cap, cab ) / max( dot( cab, cab ), 1e-6 ), 0.0, 1.0 );
+    vec3 cd = cA.xyz + cab * t - csP; float l2 = dot( cd, cd );
+    if ( l2 < 20.0 * r * r ) {                                    // soft occlusion: a sphere's cosine-weighted solid angle, x1.35 for the capsule's length
+      float oc = clamp( dot( csN, cd ) * inversesqrt( max( l2, 1e-6 ) ), 0.0, 1.0 ) * min( r * r / max( l2, 1e-6 ), 1.0 ) * 1.35;
+      csAo *= 1.0 - clamp( oc * ( 1.0 - l2 / ( 20.0 * r * r ) ) * cB.w, 0.0, 0.9 );
+    }
+    vec2 hab = cab.xz;                                            // from above: the point of it nearest your column, how high, how far aside
+    float s = clamp( dot( csP.xz - cA.xz, hab ) / max( dot( hab, hab ), 1e-6 ), 0.0, 1.0 );
+    vec3 cc = cA.xyz + cab * s; float h = cc.y - csP.y;
+    if ( h > 0.02 && h < 2.6 ) {
+      float dh = length( cc.xz - csP.xz ), w = 0.05 + 0.42 * h;
+      float sh = ( 1.0 - smoothstep( r * 0.5, r + w, dh ) ) * ( 1.0 - smoothstep( 1.1, 2.6, h ) ) * cB.w;
+      csSh = 1.0 - ( 1.0 - csSh ) * ( 1.0 - sh );
+    }
+  }
+  float csAm = mix( 1.0, csAo, uCsK.z ), csDs = 1.0 - uCsK.w * csSh * clamp( 0.35 + 0.65 * csN.y, 0.0, 1.0 );
+  reflectedLight.indirectDiffuse *= csAm;
+  reflectedLight.indirectSpecular *= mix( 1.0, csAm, 0.7 );
+  reflectedLight.directDiffuse *= csDs;
+  reflectedLight.directSpecular *= csDs;
+}
+#endif
+`;
+  for (const k in CSH.u) { const v = CSH.u[k].value; if (v && v.clone) v.clone = function () { return this; }; }
+  CSH.u.uCsA.value.clone = CSH.u.uCsB.value.clone = undefined;
+  for (const k of ['standard', 'physical', 'lambert', 'phong', 'toon']) if (L[k]) {
+    L[k].uniforms.uCsK = CSH.u.uCsK; L[k].uniforms.uCsA = CSH.u.uCsA; L[k].uniforms.uCsB = CSH.u.uCsB;
+  }
+}
+// Whose capsules a drawn object is (a man's, a prop's): set on the root when it is first chosen (CSH.ver re-reads the cache)
+function cshOwner(o) {
+  if (o.__csP === o.parent && o.__csV === CSH.ver) return o.__csO;
+  let w = null;
+  for (let x = o; x; x = x.parent) { if (x.userData.cqcCs) { w = x.userData.cqcCs; break; } }
+  o.__csP = o.parent; o.__csV = CSH.ver; o.__csO = w;
+  return w;
+}
+const _csV = new THREE.Vector3(), _csW = new THREE.Vector3(), _csH = new THREE.Vector3(), _csX = new THREE.Vector3();
+function cshTag(root, w) { if (root && root.userData.cqcCs !== w) { root.userData.cqcCs = w; CSH.ver++; } }
+function cshPut(a, b, r, str) {
+  const i = CSH.n; if (i >= CSH.N) return false;
+  CSH.u.uCsA.value[i].set(a.x, a.y, a.z, r); CSH.u.uCsB.value[i].set(b.x, b.y, b.z, str);
+  CSH.n++; return true;
+}
+// Once a frame, at the main scene's first draw: the nearest men (4 capsules each) and loose props (one each) to your eyes.
+function cshTick() {
+  if (CSH.at === TICK_AT) return;
+  CSH.at = TICK_AT; CSH.n = 0;
+  headWorld(_csH);
+  const C = CSH.cand; C.length = 0;
+  const man = (e) => {
+    if (!e || !e.root || !e.B || !e.B.pelvis || !e.root.visible || !e.root.parent) return;
+    if (e.room && e.room.group && !e.room.group.visible) return;
+    mwPos(e.B.pelvis, _csV); const d = _csV.distanceToSquared(_csH);
+    if (d < 144) C.push({ w: e, d, man: true });
+  };
+  for (const e of ENEMY.list) man(e);
+  try { if (typeof NET !== 'undefined' && NET.av && !ENEMY.list.includes(NET.av)) man(NET.av); } catch (e) { /* not yet */ }
+  try { const se = EMO.self && EMO.self.e; if (se && !ENEMY.list.includes(se)) man(se); } catch (e) { /* not yet */ }
+  for (const p of props) {
+    if (!p.inWorld || !p.root || !p.root.visible || !p.half || p.item) continue;
+    const h = p.half, big = Math.max(h.x, h.y, h.z);
+    if (big < 0.12 || big > 1.2) continue;
+    _csV.setFromMatrixPosition(p.root.matrixWorld); const d = _csV.distanceToSquared(_csH);
+    if (d < 49) C.push({ w: p, d, man: false });
+  }
+  C.sort((a, b) => a.d - b.d);
+  for (const c of C) {
+    const w = c.w, i0 = CSH.n;
+    if (c.man) {
+      if (CSH.n + 4 > CSH.N) continue;
+      const B = w.B;
+      mwPos(B.pelvis, _csV); mwPos(B.neck || B.chest || B.pelvis, _csW);
+      cshPut(_csV, _csW, 0.15, 1);
+      if (B.head) { mwPos(B.head, _csV); _csV.y += 0.08; cshPut(_csV, _csV, 0.11, 1); }
+      for (const [t, f] of [[B.thighL, B.footL], [B.thighR, B.footR]]) if (t && f) { mwPos(t, _csV); mwPos(f, _csW); cshPut(_csV, _csW, 0.075, 1); }
+      cshTag(w.root, w);
+    } else {
+      if (CSH.n + 1 > CSH.N) continue;
+      const e = w.root.matrixWorld.elements, h = w.half;
+      const ax = [h.x, h.y, h.z]; let li = 0; if (ax[1] > ax[li]) li = 1; if (ax[2] > ax[li]) li = 2;
+      const o = li * 4, L = Math.hypot(e[o], e[o + 1], e[o + 2]) || 1, len = Math.max(0, ax[li] - 0.5 * (ax[0] + ax[1] + ax[2] - ax[li]) * 0.5);
+      _csX.set(e[o] / L, e[o + 1] / L, e[o + 2] / L).multiplyScalar(len);
+      _csV.setFromMatrixPosition(w.root.matrixWorld); _csW.copy(_csV).add(_csX); _csV.sub(_csX);
+      cshPut(_csV, _csW, 0.85 * (ax[0] + ax[1] + ax[2] - ax[li]) * 0.5, 0.8);
+      cshTag(w.root, w);
+    }
+    w._csF = CSH.at; w._csI = i0; w._csN = CSH.n - i0;
+    if (CSH.n >= CSH.N) break;
+  }
+  const K = CSH.u.uCsK.value; K.y = CSH.n;
+  cshFillTick();
+}
+// 3.91 ROOM FILL COLOUR (?roomfill=off): the flat fill (Real lighting off) takes the room's own colours: its floor's from
+// below (the bounce that lights things from underneath), its ceiling's and walls' from above. Brightness kept.
+const RFILL = { on: !/[?&]roomfill=off\b/.test(QS), room: null, sky: new THREE.Color(), gnd: new THREE.Color(), t: 0, c: new THREE.Color() };
+function cshFillTick() {
+  if (!RFILL.on || !pool.fill) return;
+  const cur = stream.current, now = performance.now(), dt = Math.min(0.1, (now - (RFILL.t || now)) / 1000); RFILL.t = now;
+  if (cur !== RFILL.room) {
+    RFILL.room = cur;
+    const L = CONFIG.look, RM = cur && cur.mats;
+    const tint = (base, mat, k, out) => {
+      out.set(base);
+      const a = RM && mat ? bncAlbedo(mat, null) : null; if (!a) return out;
+      const lum = 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2]; if (lum < 0.01) return out;
+      const bl = 0.2126 * out.r + 0.7152 * out.g + 0.0722 * out.b;
+      RFILL.c.setRGB(a[0] / lum * bl, a[1] / lum * bl, a[2] / lum * bl);
+      return out.lerp(RFILL.c, k);
+    };
+    tint(L.fillGround, RM && RM.floor, 0.8, RFILL.gnd);
+    tint(L.fillSky, RM && (RM.ceil || RM.wall), 0.3, RFILL.sky);
+  }
+  const k = 1 - Math.exp(-dt * 2);
+  pool.fill.groundColor.lerp(RFILL.gnd, k); pool.fill.color.lerp(RFILL.sky, k);
 }
 const aofWants = (r) => !!(AOF.on && r && r.active && r.body && r.w > 0.5 && r.d > 0.5 && r.h > 0.5 && !r.yard && !r.apt && !(r.layout && r.layout.bay));   // 3.07: the range bay has its own baked light
 const aofSig = (r) => { try { let n = 0; const B = r.body, c = B.numColliders(); for (let i = 0; i < c; i++) { const q = B.collider(i); if (q && q.isEnabled()) n++; } return n; } catch (e) { return -1; } };
@@ -56731,7 +56940,7 @@ function updateContact() {
         if (_p10.b.y - fy < 0.3) add(_p10.b.x, fy, _p10.b.z, 0.26, 0.22, 0, C.feet * (1 - (_p10.b.y - fy) / 0.3));
       }
       e.B.pelvis.getWorldPosition(_p10.b);
-      add(_p10.b.x, e.room.origin.y, _p10.b.z, 0.7, 0.7, 0, C.body);
+      add(_p10.b.x, e.room.origin.y, _p10.b.z, 0.7, 0.7, 0, C.body * (CSH.n ? 0.35 : 1));   // 3.91: the capsules shadow his body
     } else if (e.rag || e.downed) {                                // step 91: a man down too
       for (let si = 0; si < UC_SEGS.length; si += 2) {
         const b = e.B[UC_SEGS[si]], w = UC_SEGS[si + 1];
@@ -60879,7 +61088,7 @@ function bodyBuild() {
     return m;
   };
   BODY.shirt = mk(SH, BODY.mats.shirt, true); BODY.shirtTorso = torsoN; mk(PA, BODY.mats.pants, true); mk(LE, BODY.mats.leather); mk(NY, BODY.mats.nylon); mk(PO, BODY.mats.poly); mk(RU, BODY.mats.rubber);
-  BODY.root = root; BODY.bones = bones; BODY.skel = skel;
+  BODY.root = root; BODY.bones = bones; BODY.skel = skel; root.userData.cqcDyn = true;   // 3.91 aogMode: occlusion, no grime
   BODY.M = BODY_BONES.map(() => new THREE.Matrix4());
   // Holster socket (pelvis space) and the pouch centres.
   const sock = new THREE.Matrix4().compose(bv(SLOT_HOLSTER.pos), new THREE.Quaternion().setFromEuler(SLOT_ROT.hip), new THREE.Vector3(1, 1, 1));
@@ -66842,7 +67051,7 @@ function swPrecache(extra) {
 })();
 
 /* Studio build: a read-only handle for tests and tooling, only with ?dev in the address. */
-if (/[?&]dev\b/.test(QS)) window.__cqcDev = { stairParams, stairFloor, sbAt, mocapStair, EGV, egvWant, enemyDropType, MOCAP, MDIE, mocapDeathStart, mocapFrame, enemySkinSync, eRootUpd, TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmKey, vmhFitMats, VMVR, vmSupIK, vmSupW, vmIkTest: async (g, key) => {   // update 2.22 test: the support IK on the live rig at its idle frame (base identity): miss in m
+if (/[?&]dev\b/.test(QS)) window.__cqcDev = { CSH, RFILL, cshTick, aogMode, stairParams, stairFloor, sbAt, mocapStair, EGV, egvWant, enemyDropType, MOCAP, MDIE, mocapDeathStart, mocapFrame, enemySkinSync, eRootUpd, TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmKey, vmhFitMats, VMVR, vmSupIK, vmSupW, vmIkTest: async (g, key) => {   // update 2.22 test: the support IK on the live rig at its idle frame (base identity): miss in m
     const V = await vmLoad(key), F = VM.fit[vmFitKey(g)]; if (!V || !F || !F.Dr) return null;
     const B = VMH.bakes[key], u = B ? B.unit : 1;
     if (V.acts.idle) { for (const a of Object.values(V.acts)) a.stop(); V.acts.idle.reset().play(); V.mixer.update(0); }
