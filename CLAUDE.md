@@ -4101,5 +4101,13 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC 3.96: Quest shader error readout (headset check needed)
 - The user's Quest reported 17 failed shaders (3.94's guard). Measured in the emulated Quest: fragment uniforms ~110 vectors, samplers <= 14 of 16, varyings <= 19 of 31, so no limit is hit; the cause is the Quest's own compiler. shgCapture: the first failed program's shader / link info log (+ its cache key end) goes in the guard's note (20 s, headset too), console, and localStorage cqc.shglog.v1, shown on the title's first screen ("Last shader error").
 
+## CQC 3.97: bug sweep (start, middle, recent changes; headset / two-device check needed)
+- Complex: walk-box slots reused from a door leaf kept its turn (phantom walls near doors) -> reset c / s; zombie hit shapes only for rays (setSolverGroups 0: they shoved dropped guns / grenades); the joiner's zombie kills (rounds, blasts) bring more zombies on the host; flashlight strength refreshed on leaving the complex box.
+- Rooms off y 0 (past a U-turn well, co-op other floor): furniture penetration boxes, crate boards, partition hits / studs / break dust and debris, men's cover "hidden" test now add room.origin.y.
+- Enemy LOD cache entry freed with an evicted gun template (leak); RIG capsules resize (L -1).
+- Shader guard: rescans every 3 s while a failed program exists (new materials reusing it, e.g. later rooms / men), never strips a material's patch twice for the same program; note only on new failures. Capsule shadows off on the Xbox. Room fill colour runs every frame on its own (was only with capsule shadows: never in the headset). Micro detail: no derivatives inside a per-pixel branch. Title shader-error line only for the current update.
+- Co-op: the host sends its round rule in 'es' (n, gt): the joiner draws the rifle round, not buckshot, before its copy's real gun exists. NET_PROTO 21 (3.93 enemy scale changes hit capsules).
+- Not fixed: per-frame allocations in cshTick, a failed complex load leaves its first group / body (retry), small per-frame allocs in complex breath / probe / joiner ticks.
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.

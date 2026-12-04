@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.96</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.97</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1944,7 +1944,7 @@
     n.textContent = `Last visit stopped while: ${P.stage}${P.slot >= 0 ? ' (room ' + P.slot + ')' : ''}, ${Math.round((P.at - P.t0) / 1000)} s after picking ${P.dev}${P.heap ? ' · memory ' + P.heap + ' of ' + P.limit + ' MB' : ''}${P.programs ? ' · ' + P.programs + ' shaders' : ''}`;
     step1.insertBefore(n, step1.children[1] || null); } } catch (e) { /* none */ }
   // 3.96: the last shader failure's own message (Quest), on the first screen
-  try { const L = JSON.parse(localStorage.getItem('cqc.shglog.v1') || 'null'); if (L && L.log) { const n = document.createElement('p'); n.className = 'diag'; n.style.color = '#ffd27a'; n.style.wordBreak = 'break-all';
+  try { const L = JSON.parse(localStorage.getItem('cqc.shglog.v1') || 'null'); if (L && L.log && L.ver === ((document.getElementById('verTag') || {}).textContent || '')) { const n = document.createElement('p'); n.className = 'diag'; n.style.color = '#ffd27a'; n.style.wordBreak = 'break-all';
     n.textContent = 'Last shader error (' + (L.ver || '') + '): ' + L.log.slice(0, 600); step1.insertBefore(n, step1.children[1] || null); } } catch (e) { /* none */ }
   let gl2 = 'unknown';
   gl2 = window.WebGL2RenderingContext ? 'yes' : 'NO';   // no test context: the Xbox allows few, and a lost one blocked the game's own
@@ -2225,7 +2225,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.96</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.97</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -5448,7 +5448,7 @@ varying float vPW97S;` + (MICRO_ON ? MICRO_GLSL : ''))
   mper = 0.0016; mh = cqcMn( mp * 900.0 ) * 0.000025;                                      // plastic: stipple
 #endif
   float mfade = 1.0 - smoothstep( mper * 0.18, mper * 0.45, mfw );
-  if ( mfade > 0.0 ) normal = normalize( mix( normal, cqcMicro( normal, - vViewPosition, mh ), mfade ) );
+  normal = normalize( mix( normal, cqcMicro( normal, - vViewPosition, mh ), mfade ) );   // 3.97: no derivatives in a per-pixel branch
 }` : '#include <normal_fragment_maps>')
     .replace('#include <color_fragment>', `#include <color_fragment>
 float pwChip = 0.0, pwDust = 0.0, pwGrime = 0.0, pwScr = 0.0, pwRv = 1.0, pwStain = 0.0, pwStreak = 0.0, pwPol = 0.0, pwPill = 0.0;
@@ -6360,7 +6360,7 @@ aofChunk();
 // 3.91 CAPSULE CONTACT SHADOWS (?capshadow=off): men, the other player and loose props are capsules (world space, a
 // uniform array, nearest to your eyes first); every lit pixel takes their soft occlusion (ambient) and a soft shadow
 // from above (the ceiling fittings: wider with height). Self-shadowing skipped per draw (uCsX, like uAoX).
-const CSH = { on: !/[?&]capshadow=off\b/.test(QS) && (!IS_HEADSET || /[?&]capshadow=on\b/.test(QS)), N: 16,   // 3.94: off in the headset (the room shell went undrawn on Quest)
+const CSH = { on: !/[?&]capshadow=off\b/.test(QS) && !LITE.xbox && (!IS_HEADSET || /[?&]capshadow=on\b/.test(QS)), N: 16,   // 3.94: off in the headset (the room shell went undrawn on Quest)
   n: 0, at: -1, ver: 1, own: new Set(), list: [], cand: [],
   u: { uCsA: { value: [] }, uCsB: { value: [] }, uCsK: { value: new THREE.Vector4(0, 0, 0.9, 0.62) } } };   // A: a + r, B: b + strength; K: on, count, ambient, shadow
 cshChunk();
@@ -9008,13 +9008,13 @@ function cpxTick(dt) {
   if (near !== CPX.near) { CPX.near = near; CPX.group.visible = near; if (!near) { CPX.walk.length = 0; rebuildWalk(); } }
   if (inside !== CPX.inside) { CPX.inside = inside; if (inside && CPX.vault && !CPX.armed) { CPX.armed = true; try { cpxArm(); } catch (e) { console.warn('complex arm', e); } } }
   cxaTick(dt);                                                        // complex ambience (fades out when you leave)
+  if (CPX.inside !== CPX.flIn) { CPX.flIn = CPX.inside; if (flashlightOn) setFlashlight(true); }   // the beam's strength follows (flashPeak); 3.97: also when leaving the box
   if (!near) return;
   const W = CPX.W, now = performance.now() / 1000;
   const g = W.cellOfP(h.x, level.floor + 0.5, h.z); if (g >= 0) { CPX.cell = g; W.setStreamCell(g); }
   W.streamTick(now);
   W.pushDoors(h, _vel); W.doorsTick(dt, h); W.blackoutTick(dt);
   if (CPX.mod && CPX.mod.LOOK) CPX.mod.LOOK.uLMK.value = renderer.xr.isPresenting ? CPX.lmkXR : CPX.lmk;   // 3.90: a dying bunker: dim baked light (the headset a little more: its panel reads darker), your weapon light does the work
-  if (CPX.inside !== CPX.flIn) { CPX.flIn = CPX.inside; if (flashlightOn) setFlashlight(true); }   // the beam's strength follows (flashPeak)
   if (inside) cpxFlickSnd(W);                                         // the room you are in stutters: a ballast crackle
   cpxZombiesTick(dt);
   if (inside) cpxProbeTick();
@@ -17147,7 +17147,7 @@ const NET_WHY = {
 // C3a VERSION: both sides must run the same protocol (bump NET_PROTO on any change to the messages or the room generator).
 // The joiner sends it in its connection metadata and 'hi', the host in 'hi' and the lobby's 'info'; a different or missing
 // one ends the link on both sides with this message, and that code is never dialled again (NET.verBad) on this page.
-const NET_PROTO = 20;                                               // 3.06: gun build keys are strings, the versus seed is small
+const NET_PROTO = 21;                                               // 3.06: gun build keys are strings, the versus seed is small
 const NET_BUILD = (() => { try { const m = /(\d+\.\d+)/.exec((document.getElementById('verTag') || {}).textContent || ''); return m ? m[1] : '?'; } catch (e) { return '?'; } })();
 NET_WHY.version = () => `the other player runs a different version (${NET_BUILD} vs ${NET.verOther || 'an older one'}): both reload the page`;
 NET.verBad = new Set(); NET.verOther = ''; NET.hiOk = false; NET.verSaidAt = -1e9;
@@ -19102,7 +19102,7 @@ function netEdRx(m) {
 function netEnShot(e, o, d, tr = false) {
   if (!netCoop() || NET.role !== 'host' || !e.nid) return;
   const r = e.room, f = rF(r);
-  netSendRel({ t: 'es', i: e.nid, o: [rLX(r, o.x), o.y - r.origin.y, rLZ(r, o.z)], d: [d.x * f, d.y, d.z * f], tr: tr ? 1 : undefined });
+  const SP = eShotSpec(e); netSendRel({ t: 'es', i: e.nid, o: [rLX(r, o.x), o.y - r.origin.y, rLZ(r, o.z)], d: [d.x * f, d.y, d.z * f], tr: tr ? 1 : undefined, n: SP.n, gt: SP.gun });   // 3.97: the host's round rule
 }
 // C3b: the joiner sees his shot as the host does: every pellet (his loadout's spread round the bore), his tracer, the case or
 // the hull after the pump, the muzzle smoke, and its crack past you (a round that hit you: no crack, the host's 'hit' brings it).
@@ -19110,7 +19110,7 @@ function netEsRx(m) {
   const e = NET.pup.get(m.i); if (!e || e.dead || !e.room || !e.room.active) return;
   const r = e.room, f = rF(r), o = NET._p.set(rWX(r, m.o[0]), r.origin.y + m.o[1], rWZ(r, m.o[2])), d = NET._d.set(m.d[0] * f, m.d[1], m.d[2] * f).normalize();
   if (e.gun) { flashBurst(e.gun, e.gun.def); if (e.gun.def.flashLight > 0) { pool.muzzle.position.copy(o).addScaledVector(d, 0.5); pool.muzzleI = e.gun.def.flashLight; pool.muzzle.intensity = pool.muzzleI; pool.muzzleT = pool.muzzleT0 = 0.045; } e.recoilV += (e.w && e.w.recoil) || 0.6; }
-  const W = e.w, SP = eShotSpec(e), gun = SP.gun || 'smg', def = e.gun ? SP.def || e.gun.def : WEAPON_DEFS.smg, n = Math.max(1, Math.min(12, SP.n | 0)), SPR = SP.spread;   // EGV: his loadout's round, as on the host (3.95: or the rifle he holds)
+  const W = e.w, SP = eShotSpec(e), hg = m.n === 1 && typeof m.gt === 'string' && WEAPON_DEFS[m.gt] ? m.gt : null, gun = hg || SP.gun || 'smg', def = hg ? WEAPON_DEFS[hg] : e.gun ? SP.def || e.gun.def : WEAPON_DEFS.smg, n = Math.max(1, Math.min(12, (m.n || SP.n) | 0)), SPR = hg ? ENEMY_LOADOUTS.smg.spread : SP.spread;   // EGV: his loadout's round, as on the host (3.95: or the rifle he holds)
   if (m.tr && TRC_SIM && CONFIG.tracer.guns[gun]) { TRC.arm = 1; TRC.key = CONFIG.tracer.guns[gun]; TRC.his = true; }
   try {
     for (let i = 0; i < n; i++) {
@@ -24164,9 +24164,9 @@ function gunWear(mat, hex, metal, rough, amount) {
       .replace('#include <normal_fragment_maps>', MICRO_ON ? `#include <normal_fragment_maps>
 {
   float gmfw = length( fwidth( vCqcP ) ), gmfade = 1.0 - smoothstep( 0.00022, 0.0006, gmfw );   // 3.91 MICRO: bead blast / stipple up close
-  if ( gmfade > 0.0 ) {
+  {
     float gmh = ( cqcMn( vCqcP * 1900.0 ) * 0.6 + cqcMn( vCqcP * 4100.0 ) * 0.4 ) * mix( 0.000004, 0.000012, roughnessFactor ) * ( 1.0 - 0.6 * metalnessFactor );
-    normal = normalize( mix( normal, cqcMicro( normal, - vViewPosition, gmh ), gmfade ) );
+    normal = normalize( mix( normal, cqcMicro( normal, - vViewPosition, gmh ), gmfade ) );   // 3.97: no derivatives in a per-pixel branch
   }
 }` : '#include <normal_fragment_maps>')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= 1.0 - vCqcAo; reflectedLight.indirectSpecular *= 1.0 - 0.8 * vCqcAo;');   // 3.90 SPECAO: baked occlusion
@@ -52859,7 +52859,6 @@ function cshTick() {
     if (CSH.n >= CSH.N) break;
   }
   const K = CSH.u.uCsK.value; K.y = CSH.n;
-  cshFillTick();
 }
 // 3.94 SHADER GUARD (?shguard=off): a program the GPU would not link draws nothing (with the error check off, the
 // default, three uses it anyway): on the Quest the room shell went undrawn (black walls, floor, ceiling). Each new program
@@ -52879,11 +52878,13 @@ function shgTick(now) {
     SHG.seen.add(P);
     if (!gl.getProgramParameter(P, gl.LINK_STATUS)) { SHG.bad.add(P); SHG.n++; neu = true; if (!SHG.log) shgCapture(gl, pg); }
   }
-  if (!neu) return;
+  if (!neu && (!SHG.bad.size || now < (SHG.scanAt || 0))) return;   // 3.97: later materials reuse a failed program: rescan every 3 s
+  SHG.scanAt = now + 3000;
   const fix = (m) => {
     if (!m || !m.isMaterial) return;
     let pr = null; try { pr = renderer.properties.get(m).currentProgram; } catch (e) { /* none */ }
-    if (!pr || !SHG.bad.has(pr.program)) return;
+    if (!pr || !SHG.bad.has(pr.program) || m.userData.shgP === pr.program) return;   // 3.97: already rebuilt from this one, not drawn yet
+    m.userData.shgP = pr.program;
     const L = m.userData.shgL = (m.userData.shgL || 0) + 1;
     if (L === 1) { m.defines = Object.assign({}, m.defines, { CQC_SAFE: 1 }); }
     else if (L === 2) { m.onBeforeCompile = function () { /* plain */ }; m.customProgramCacheKey = function () { return 'shg-plain'; }; }
@@ -52893,6 +52894,7 @@ function shgTick(now) {
   const walk = (o) => { if (o.material) { if (Array.isArray(o.material)) o.material.forEach(fix); else fix(o.material); } };
   scene.traverse(walk);
   try { if (typeof VM !== 'undefined' && VM.scene) VM.scene.traverse(walk); } catch (e) { /* no arms view */ }
+  if (!neu) return;
   try { window.CQC_CRUMB && window.CQC_CRUMB.set('shader link failed x' + SHG.n + ', rebuilt ' + SHG.fixed); } catch (e) { /* none */ }
   if (/[?&]dev\b/.test(QS)) console.warn('SHG: ' + SHG.n + ' programs failed to link, ' + SHG.fixed + ' materials rebuilt');
   try { const t = 'Graphics: ' + SHG.n + ' shader(s) failed, redrawn simpler (' + SHG.fixed + ')' + (SHG.log ? '. Error: ' + SHG.log.slice(0, 220) : ''); if (renderer.xr.isPresenting && typeof vrNote === 'function') vrNote(t, 20); else toast(t, 20000); } catch (e) { /* no note */ }
@@ -64261,7 +64263,8 @@ var TICK_AT = 0;                                                    // last game
 function tick(timeMs) {
   TICK_AT = performance.now();
   if (!ready) return;
-  try { shgTick(TICK_AT); } catch (e) { /* guard only */ }   // 3.94: shaders the GPU would not link get rebuilt
+  try { shgTick(TICK_AT); } catch (e) { /* guard only */ }
+  try { cshFillTick(); } catch (e) { /* none */ }   // 3.97: room fill runs without capsule shadows too (headset)   // 3.94: shaders the GPU would not link get rebuilt
   if (TICK_AT - (tick.cr || 0) > 3000) { tick.cr = TICK_AT; try { const C = stream.current, I = renderer.info; window.CQC_CRUMB && window.CQC_CRUMB.set(gameStarted ? 'playing' : 'title', { slot: C ? C.slot : -1, kind: C ? C.kind : '', programs: I.programs ? I.programs.length : 0, tex: I.memory.textures, geo: I.memory.geometries, men: ENEMY.list.length, sec: Math.round((Date.now() - window.CQC_CRUMB.cur.t0) / 1000) }); } catch (e) { /* none */ } }   // 2.95 crash log
   emoCamPre();           // EMOTES 3p: your own view (and the headset rig) back before anything reads them
   bzPre();               // bench zoom: your own view back before anything reads or moves it
