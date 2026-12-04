@@ -1,13 +1,28 @@
-// Lighting / atmosphere / post (docs/VISUALS.md). Everything here is about depth and light:
-//  - Cascaded shadow maps (3 on PC, 2 on Quest): crisp contact shadows at the wheels, forest
-//    shadow across the road 100+ m out, no shimmering (CSM snaps to texels).
-//  - Height fog with sun in-scatter and aerial perspective, replacing three's fog chunks for
-//    every material (valleys hold haze, ridges stay clear, distance turns blue, glow toward the sun).
-//  - AgX tone mapping (film-like highlight roll-off for sun on gravel / wet road).
-//  - Desktop only: GTAO (ground-truth ambient occlusion), subtle bloom, SMAA. In VR the post
-//    chain is skipped (baked AO + shadows carry it) to hold frame rate.
+// Lighting / atmosphere / post (docs/VISUALS.md). Everything here is about depth and light.
+//
+//  Sun shadows: hand-rolled cascaded shadow maps (3 x 2048 to 240 m on PC, 2 x 1024 to 70 m on
+//    Quest). Each cascade is a bounding sphere of a slice of the view frustum (desktop camera or
+//    the XR union frustum), so its size never changes with camera rotation, and its centre snaps
+//    to whole shadow texels in light space: no shimmer when driving or turning. Cascade lights
+//    1..n are dark (intensity 0); only light 0 (the sun) lights, and the shader picks, per
+//    fragment, the finest cascade that contains it (blending across a band at cascade borders).
+//    This is a global lights_fragment_begin patch: every lit material (including instanced,
+//    onBeforeCompile and newly added ones) gets it, nothing has to be "prepared".
+//    (Why not three's CSM addon: it lit every material that missed setupMaterial with all the
+//    cascade lights at once, depended on a per-material uniform set, and was fitted to the
+//    camera projection at construction. The real reason shadows looked absent was the light
+//    balance: the misty HDRI IBL at 0.38 gave as much light as the sun, see sky.js.)
+//  Atmosphere: aerial perspective (distance hands colour over to the sky's own horizon colour,
+//    bluish away from the sun) + exponential height fog with a Mie forward lobe (sun glow in the
+//    haze), installed as three's fog chunks so every material gets it, and the same function
+//    is applied to the sky dome so terrain and sky meet without a seam.
+//  Tone mapping: AgX with a mild "punchy" look (power / saturation in AgX log space), exposure
+//    set from the scene's actual horizontal irradiance (like a camera's metering).
+//  Specular anti-aliasing: roughness widened by the screen-space variance of the shading normal
+//    (normal maps included; Tokuyoshi & Kaplanyan 2019), so gravel and wet roads do not sparkle.
+//  Desktop only: GTAO (from the main pass's depth, so alpha-tested foliage is right and there is
+//    no second geometry pass), subtle bloom, SMAA. In VR the post chain is skipped.
 import * as THREE from 'three';
-import { CSM } from 'three/addons/csm/CSM.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -15,23 +30,59 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-export const LOOK = { csm: null, composer: null, prepped: new WeakSet(), sunDir: new THREE.Vector3(-0.45, 0.62, 0.35).normalize() };
+const f4 = n => (+n).toFixed(6), v3 = a => `vec3(${a.map(f4).join(',')})`;
+export const LOOK = {
+  sunDir: new THREE.Vector3(-0.45, 0.62, 0.35).normalize(),
+  shadows: null, near: null, casterLod: new Map(), composer: null, ao: null, prepped: new WeakSet(), atmo: null, skyInfo: null, falloff: 0.01,
+  // called by sky.js once the sky is known: fog / aerial perspective colours
+  setAtmosphere(a) { this.atmo = a; installAtmosphere(); },
+  atmoGLSL() { return atmoGLSL(this.atmo); },
+};
 
-// ---- height fog: installed before anything compiles ------------------------------------------
-export function installFog(sunDir, falloff = 0.012, sunCol = [1.0, 0.86, 0.66]) {
-  const f = n => n.toFixed(4);
-  THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogW;\n#endif';
-  THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\n vFogW = (inverse(viewMatrix) * mvPosition).xyz;\n#endif';
-  THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG
+// ---- atmosphere --------------------------------------------------------------------------------
+function atmoGLSL(a) {
+  // aerial-perspective extinction: Rayleigh coefficients x 3 (scenery is compressed: a 9 km
+  // horizon should read like 30 km of air); less when the air is already grey with cloud
+  const br = [5.8e-6, 13.6e-6, 33.1e-6].map(x => x * 3.0 * (1 - 0.5 * a.ovW));
+  const fiso = a.horizAway.map(x => x * 0.75);
+  const fsun = a.sunE.map(x => x * 0.9);
+  return /* glsl */`
+  #ifndef ATMO_FN
+  #define ATMO_FN
+  const vec3 AT_SUN = ${v3([a.sunDir.x, a.sunDir.y, a.sunDir.z])};
+  const vec3 AT_HS = ${v3(a.horizSun)}, AT_HA = ${v3(a.horizAway)}, AT_BR = ${v3(br)}, AT_FISO = ${v3(fiso)}, AT_FSUN = ${v3(fsun)};
+  const float AT_B = ${f4(LOOK.falloff)};
+  float atHG(float c){ const float g = .6; return (1. - g*g) / (12.566 * pow(1. + g*g - 2.*g*c, 1.5)); }
+  // col seen at distance dist along unit ray rd from height h0, through haze of density dens
+  vec3 atmoApply(vec3 col, vec3 rd, float dist, float h0, float dens){
+    float cs = dot(rd, AT_SUN);
+    vec3 Tr = exp(-AT_BR * dist);
+    vec3 hz = mix(AT_HA, AT_HS, smoothstep(-.3, 1., cs));
+    col = col * Tr + hz * (1. - Tr);
+    float ry = abs(rd.y) < 1e-4 ? 1e-4 : rd.y;
+    float tauM = dens * exp(-AT_B * h0) * (1. - exp(-ry * dist * AT_B)) / (ry * AT_B);
+    float Tm = exp(-max(tauM, 0.));
+    vec3 fc = AT_FISO + AT_FSUN * atHG(cs);
+    return col * Tm + fc * (1. - Tm);
+  }
+  #endif
+  `;
+}
+function installAtmosphere() {
+  const C = THREE.ShaderChunk;
+  C.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogW;\n#endif';
+  // world position from the view-space position without a per-vertex matrix inverse (V is rigid)
+  C.fog_vertex = '#ifdef USE_FOG\n vFogW = (mvPosition.xyz - viewMatrix[3].xyz) * mat3(viewMatrix);\n#endif';
+  C.fog_pars_fragment = `#ifdef USE_FOG
     uniform vec3 fogColor; varying vec3 vFogW;
     #ifdef FOG_EXP2
       uniform float fogDensity;
     #else
       uniform float fogNear; uniform float fogFar;
     #endif
+    ${atmoGLSL(LOOK.atmo)}
   #endif`;
-  // exponential height fog integrated along the view ray (Quilez), + sun in-scatter, + blue shift
-  THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
+  C.fog_fragment = `#ifdef USE_FOG
     {
       vec3 rd = vFogW - cameraPosition; float dist = length(rd); rd /= max(dist, 1e-4);
       #ifdef FOG_EXP2
@@ -39,58 +90,316 @@ export function installFog(sunDir, falloff = 0.012, sunCol = [1.0, 0.86, 0.66]) 
       #else
         float dens = 1.5 / fogFar;
       #endif
-      float b = ${f(falloff)}, h0 = cameraPosition.y;
-      float ry = abs(rd.y) < 1e-3 ? 1e-3 * sign(rd.y + 1e-6) : rd.y;
-      float fogAmt = dens * exp(-b * (h0 - 40.)) * (1. - exp(-ry * dist * b)) / (ry * b);
-      fogAmt = 1. - exp(-max(fogAmt, 0.));
-      float sunAmt = pow(max(dot(rd, vec3(${f(sunDir.x)}, ${f(sunDir.y)}, ${f(sunDir.z)})), 0.), 8.);
-      vec3 fc = mix(fogColor, fogColor * vec3(${sunCol.map(f).join(',')}) * 1.6, sunAmt);
-      // aerial perspective: far things lose contrast and turn bluish before the fog swallows them
-      float aer = 1. - exp(-dist * 0.00018);
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(.82, .9, 1.05) + vec3(.02, .03, .05), aer);
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, fc, fogAmt);
+      gl_FragColor.rgb = atmoApply(gl_FragColor.rgb, rd, dist, cameraPosition.y, dens);
     }
   #endif`;
 }
 
+// ---- global shader patches (before anything compiles) ------------------------------------------
+let patched = false;
+function patchChunks(nCascades) {
+  if (patched) return; patched = true;
+  const C = THREE.ShaderChunk;
+  // 1. cascaded sun shadow: light 0 is the sun; shadow from the finest cascade containing the point
+  const orig = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )\n\tDirectionalLight directionalLight;';
+  const a = C.lights_fragment_begin.indexOf(orig), b = C.lights_fragment_begin.indexOf('#if ( NUM_RECT_AREA_LIGHTS > 0 )', a);
+  if (a < 0 || b < 0) { console.warn('look: lights_fragment_begin layout changed; cascades disabled'); return; }
+  const dirBlock = C.lights_fragment_begin.slice(a, b);
+  const casc = /* glsl */`
+#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct ) && defined( USE_SHADOWMAP ) && ( NUM_DIR_LIGHT_SHADOWS == SUN_CASCADES )
+	DirectionalLight directionalLight;
+	DirectionalLightShadow directionalLightShadow;
+	{
+		directionalLight = directionalLights[ 0 ];
+		getDirectionalLightInfo( directionalLight, directLight );
+		float sunSh = 0.0, sunRem = 1.0;
+		if ( directLight.visible && receiveShadow ) {
+			#pragma unroll_loop_start
+			for ( int i = 0; i < NUM_DIR_LIGHT_SHADOWS; i ++ ) {
+				if ( sunRem > 0.001 ) {
+					vec4 scw = vDirectionalShadowCoord[ i ];
+					vec3 sc = scw.xyz / scw.w;
+					vec2 e2 = min( sc.xy, 1.0 - sc.xy );
+					float edge = min( e2.x, e2.y );
+					if ( edge > 0.0 && sc.z <= 1.0 ) {
+						directionalLightShadow = directionalLightShadows[ i ];
+						float s = getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, scw );
+						float w = smoothstep( 0.0, 0.06, edge );
+						sunSh += sunRem * w * s; sunRem *= 1.0 - w;
+					}
+				}
+			}
+			#pragma unroll_loop_end
+		}
+		directLight.color *= sunSh + sunRem;
+		RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+	}
+	#if ( NUM_DIR_LIGHTS > NUM_DIR_LIGHT_SHADOWS )
+	#pragma unroll_loop_start
+	for ( int i = NUM_DIR_LIGHT_SHADOWS; i < NUM_DIR_LIGHTS; i ++ ) {
+		directionalLight = directionalLights[ i ];
+		getDirectionalLightInfo( directionalLight, directLight );
+		RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+	}
+	#pragma unroll_loop_end
+	#endif
+#else
+${dirBlock}
+#endif
+`;
+  C.lights_fragment_begin = C.lights_fragment_begin.slice(0, a) + casc + C.lights_fragment_begin.slice(b);
+  C.lights_pars_begin = `#ifndef SUN_CASCADES\n#define SUN_CASCADES ${nCascades}\n#endif\n` + C.lights_pars_begin;
+  // 2. specular AA: widen roughness by the screen-space variance of the (normal-mapped) normal
+  const rOld = 'material.roughness = max( roughnessFactor, 0.0525 );material.roughness += geometryRoughness;';
+  if (C.lights_physical_fragment.includes(rOld)) C.lights_physical_fragment = C.lights_physical_fragment.replace(rOld, /* glsl */`
+    float rAA = max( roughnessFactor, 0.0525 );
+    { vec3 dnx = dFdx( normal ), dny = dFdy( normal );
+      float nVar = 0.25 * ( dot( dnx, dnx ) + dot( dny, dny ) );
+      float a2 = rAA * rAA * rAA * rAA + min( 2.0 * nVar, 0.18 );
+      rAA = sqrt( sqrt( min( a2, 1.0 ) ) ); }
+    material.roughness = max( rAA, max( roughnessFactor, 0.0525 ) + geometryRoughness * 0.5 );`);
+  // 3. AgX look: a little more contrast and saturation than the base AgX (which reads grey)
+  const agx = 'color = agxDefaultContrastApprox( color );';
+  if (C.tonemapping_pars_fragment.includes(agx)) C.tonemapping_pars_fragment = C.tonemapping_pars_fragment.replace(agx, `${agx}
+	color = pow( max( color, vec3( 0.0 ) ), vec3( 1.12 ) );
+	{ float agxL = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ); color = agxL + 1.18 * ( color - agxL ); }`);
+}
+
+// kept for main.js: installs the global patches; the fog colours come from sky.js
+export function installFog(sunDir, falloff = 0.01, nCascades = 3) {
+  if (sunDir && sunDir !== LOOK.sunDir) LOOK.sunDir.copy(sunDir);
+  LOOK.falloff = falloff; patchChunks(nCascades);
+  if (!LOOK.atmo) LOOK.setAtmosphere({ sunDir: LOOK.sunDir, sunE: [4, 3.9, 3.7], skyE: 0.8, horizSun: [1, 0.95, 0.85], horizAway: [0.55, 0.62, 0.72], cover: 0, ovW: 0 });
+}
+
+// ---- cascaded sun shadows ------------------------------------------------------------------------
+const _inv = new THREE.Matrix4(), _v = new THREE.Vector3(), _c = new THREE.Vector3(), _X = new THREE.Vector3(), _Y = new THREE.Vector3();
+export class SunCascades {
+  constructor(scene, sun, q) {
+    this.n = q.cascades; this.size = q.shadows; this.sun = sun; this.frame = 0; this.dir = LOOK.sunDir;
+    const far = q.shadowFar, nearS = 0.5, lam = 0.78; this.splits = [0.05];
+    for (let i = 1; i < this.n; i++) { const lg = nearS * (far / nearS) ** (i / this.n), un = nearS + (far - nearS) * i / this.n; this.splits.push(lam * lg + (1 - lam) * un); }
+    this.splits.push(far);
+    // reach toward the sun for casters above the cascade: tallest trees (~40 m) for the near ones,
+    // ridges for the last; kept short because every chunk the column touches is drawn into the map
+    const sinE = Math.max(0.2, this.dir.y);
+    this.up = this.splits.slice(1).map((_, i) => Math.min(420, (i === this.n - 1 && this.n > 2 ? 140 : i === 0 ? 38 : 60) / sinE));
+    this.period = q.shadowLazy || this.splits.map(() => 1);   // re-render every k frames per cascade
+    this.lights = []; this.r = [];
+    for (let i = 0; i < this.n; i++) {
+      const l = i === 0 ? sun : new THREE.DirectionalLight(sun.color, 0);
+      l.castShadow = true; l.shadow.mapSize.set(this.size, this.size); l.shadow.autoUpdate = false; l.shadow.needsUpdate = true;
+      l.shadow.radius = 1; l.shadow.blurSamples = 8;
+      if (i > 0) scene.add(l, l.target);
+      this.lights.push(l); this.r.push(0);
+    }
+    _X.crossVectors(new THREE.Vector3(0, 1, 0), this.dir); if (_X.lengthSq() < 1e-6) _X.set(1, 0, 0); _X.normalize(); _Y.crossVectors(this.dir, _X).normalize();
+    this.X = _X.clone(); this.Y = _Y.clone();
+    this.unit = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    this.box = this.splits.slice(1).map(() => new Float64Array(6)); this.fwd = new THREE.Vector3(0, 0, -1);
+    this.cheap = q.texQ === 'lo';     // Quest: coarser cascades draw the cheapest geometric LOD
+  }
+  // unit-depth frustum corner rays of the (possibly XR union) projection
+  corners(cam) {
+    _inv.copy(cam.projectionMatrix).invert();
+    const u = this.unit, ndc = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    for (let k = 0; k < 4; k++) { u[k].set(ndc[k][0], ndc[k][1], -1).applyMatrix4(_inv); u[k].multiplyScalar(1 / -u[k].z); }
+    return u;
+  }
+  update(cam) {
+    if (!cam.isArrayCamera) cam.updateWorldMatrix(true, false);   // XR cameras are posed by WebXRManager
+    const u = this.corners(cam); this.frame++;
+    let cx = 0, cy = 0; for (const p of u) { cx += p.x / 4; cy += p.y / 4; }
+    // light-space footprint (x, y, depth) of each slice: a caster can only shadow a receiver with
+    // the same light-space x, y, so this bounds what each cascade needs to draw
+    const mw = cam.matrixWorld; this.fwd.set(-mw.elements[8], -mw.elements[9], -mw.elements[10]).normalize();
+    for (let i = 0; i < this.n; i++) { const bx = this.box[i]; bx.fill(0); bx[0] = bx[2] = bx[4] = 1e9; bx[1] = bx[3] = bx[5] = -1e9;
+      for (const d of [this.splits[i], this.splits[i + 1]]) for (const p of u) { _v.set(p.x * d, p.y * d, -d).applyMatrix4(mw);
+        const x = _v.dot(this.X), y = _v.dot(this.Y), z = _v.dot(this.dir); bx[0] = Math.min(bx[0], x); bx[1] = Math.max(bx[1], x); bx[2] = Math.min(bx[2], y); bx[3] = Math.max(bx[3], y); bx[4] = Math.min(bx[4], z); bx[5] = Math.max(bx[5], z); } }
+    let k2 = 0; for (const p of u) k2 = Math.max(k2, (p.x - cx) ** 2 + (p.y - cy) ** 2);
+    for (let i = 0; i < this.n; i++) {
+      if ((this.frame + i) % this.period[i] !== 0 && this.r[i] > 0) continue;
+      const d0 = this.splits[i], d1 = this.splits[i + 1];
+      const dc = Math.min(d1, (d0 + d1) * (1 + k2) / 2);
+      let r = 0; _c.set(cx * dc, cy * dc, -dc);
+      for (const d of [d0, d1]) for (const p of u) r = Math.max(r, _v.set(p.x * d, p.y * d, -d).distanceTo(_c));
+      // hysteresis: the cascade only grows / shrinks in steps (chase-cam FOV breathes with speed)
+      const L = this.lights[i], sh = L.shadow, cam2 = sh.camera;
+      if (r > this.r[i] || r < this.r[i] * 0.82) { this.r[i] = r * 1.06; const R = this.r[i];
+        Object.assign(cam2, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 2 * R + this.up[i] + 6 }); cam2.updateProjectionMatrix(); }
+      const R = this.r[i], texel = 2 * R / this.size;
+      _c.applyMatrix4(cam.matrixWorld);
+      let x = _c.dot(this.X), y = _c.dot(this.Y); const z = _c.dot(this.dir);
+      x = Math.round(x / texel) * texel; y = Math.round(y / texel) * texel;
+      L.target.position.copy(this.X).multiplyScalar(x).addScaledVector(this.Y, y).addScaledVector(this.dir, z);
+      L.position.copy(L.target.position).addScaledVector(this.dir, R + this.up[i]);
+      sh.bias = -0.6 * texel / (cam2.far - cam2.near); sh.normalBias = 1.6 * texel;
+      sh.needsUpdate = true;
+    }
+  }
+}
+
+// ---- caster sets per cascade ---------------------------------------------------------------------
+// Vegetation is instanced per 128 m chunk, and three culls shadow casters per object, so a small
+// cascade would draw every instance of every chunk it touches (millions of triangles on Quest).
+// Each cascade instead renders compact copies holding only the instances whose light-space
+// position falls in its column (rebuilt after the cascade moves by a tenth of its size, with that
+// much extra margin). Cascades past the first use the cheaper LOD of each caster when one is
+// registered in LOOK.casterLod (geometry -> { geo, mat }), because their texels are coarse anyway.
+const _m4 = new THREE.Matrix4(), _p = new THREE.Vector3(), _s = new THREE.Sphere();
+class CasterSets {
+  constructor(scene, n) { this.scene = scene; this.src = new Set(); this.pools = []; this.ver = 0; this.vis = new Map(); this.sets = Array.from({ length: n }, () => ({ proxy: new Map(), c: [1e9, 1e9, 1e9], R: 0, ver: -1, fwd: new THREE.Vector3() })); }
+  add(obj) { obj.traverse(o => { if (o.isInstancedMesh && o.castShadow) { this.src.add(o); this.ver++; } }); }
+  // a vegetation pool (world/vegpool.js): its drawn meshes are frustum-culled for the camera, so
+  // shadows are built from its unculled band lists instead (trees behind you still shade the road)
+  addPool(pool) { this.pools.push(pool); this.ver++; }
+  proxyFor(set, geo, mat, depthMat) {
+    const k = geo.uuid + mat.uuid; let p = set.proxy.get(k);
+    if (!p) {
+      // own copies of per-instance attributes (aInst ...), everything else shared with the source
+      const g = new THREE.BufferGeometry(); g.index = geo.index; g.inst = [];
+      for (const [name, at] of Object.entries(geo.attributes)) {
+        if (at.isInstancedBufferAttribute) { const c = new THREE.InstancedBufferAttribute(new Float32Array(256 * at.itemSize), at.itemSize); c.setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, c); g.inst.push(name); }
+        else g.setAttribute(name, at);
+      }
+      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
+      p = new THREE.InstancedMesh(g, mat, 256); p.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (depthMat) p.customDepthMaterial = depthMat;
+      p.castShadow = true; p.receiveShadow = false; p.visible = false; p.frustumCulled = false; p.count = 0; p.matrixAutoUpdate = false; this.scene.add(p); set.proxy.set(k, p);
+    }
+    return p;
+  }
+  push(p, M, mo, G) {
+    if (p.count >= p.instanceMatrix.count) this.grow(p);
+    const k = p.count++; for (let j = 0; j < 16; j++) p.instanceMatrix.array[k * 16 + j] = M[mo + j];
+    if (G) for (const name of p.geometry.inst) { const at = p.geometry.attributes[name], s = at.itemSize; if (s === G.s) for (let j = 0; j < s; j++) at.array[k * s + j] = G.a[G.o + j]; }
+  }
+  grow(p) {
+    const n = p.instanceMatrix.count * 2, b = new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16); b.array.set(p.instanceMatrix.array); b.setUsage(THREE.DynamicDrawUsage); p.instanceMatrix = b;
+    for (const name of p.geometry.inst) { const at = p.geometry.attributes[name], c = new THREE.InstancedBufferAttribute(new Float32Array(n * at.itemSize), at.itemSize); c.array.set(at.array); c.setUsage(THREE.DynamicDrawUsage); p.geometry.setAttribute(name, c); }
+  }
+  update(S) {
+    for (const o of this.src) { let r = o; while (r.parent) r = r.parent; if (r !== this.scene || !o.castShadow) { this.src.delete(o); this.ver++; } }
+    const poolMeshes = new Set(); let pv = 0;
+    for (const P of this.pools) { pv += P.refT || 0; for (const K of P.kinds || []) for (const b of K.bands) for (const m of b.meshes || []) poolMeshes.add(m); }
+    for (let i = 0; i < this.sets.length; i++) {
+      const set = this.sets[i], L = S.lights[i], R = S.r[i], c = L.target.position;
+      const cx = c.dot(S.X), cy = c.dot(S.Y), cz = c.dot(S.dir), mv = Math.max(Math.abs(cx - set.c[0]), Math.abs(cy - set.c[1]), Math.abs(cz - set.c[2]));
+      if (mv < R * 0.1 && R === set.R && set.ver === this.ver + pv && S.fwd.dot(set.fwd) > 0.985) continue;
+      set.c = [cx, cy, cz]; set.R = R; set.ver = this.ver + pv; set.fwd = S.fwd.clone();
+      // footprint of the slice in light space, widened by what the camera may still move / turn
+      // before the next rebuild (a tenth of the cascade, ~10 deg)
+      const bx = S.box[i], mg = R * 0.22 + 6, x0 = bx[0] - mg, x1 = bx[1] + mg, y0 = bx[2] - mg, y1 = bx[3] + mg, lo = bx[4] - mg, hi = bx[5] + mg + S.up[i], lod = i > 0 ? LOOK.casterLod : null;
+      const inCol = (x, y, z, rad) => { const u = x * S.X.x + y * S.X.y + z * S.X.z, v = x * S.Y.x + y * S.Y.y + z * S.Y.z, w = x * S.dir.x + y * S.dir.y + z * S.dir.z;
+        return u > x0 - rad && u < x1 + rad && v > y0 - rad && v < y1 + rad && w > lo - rad && w < hi + rad; };
+      for (const p of set.proxy.values()) p.count = 0;
+      // plain instanced casters
+      for (const o of this.src) {
+        if (poolMeshes.has(o)) continue;
+        if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+        _s.copy(o.boundingSphere || o.geometry.boundingSphere).applyMatrix4(o.matrixWorld); if (!o.boundingSphere) _s.radius += 200;
+        if (!inCol(_s.center.x, _s.center.y, _s.center.z, _s.radius)) continue;
+        const lw = lod?.get(o.geometry), p = this.proxyFor(set, lw ? lw.geo : o.geometry, lw ? lw.mat : o.material, o.customDepthMaterial), a = o.instanceMatrix.array, mw = o.matrixWorld;
+        for (let k = 0; k < o.count; k++) {
+          _p.set(a[k * 16 + 12], a[k * 16 + 13], a[k * 16 + 14]).applyMatrix4(mw);
+          if (!inCol(_p.x, _p.y, _p.z, 0)) continue;
+          _m4.fromArray(a, k * 16).premultiply(mw); _m4.toArray(_tmp16); this.push(p, _tmp16, 0, null);
+        }
+      }
+      // vegetation pools: every instance of every band (not frustum-culled); coarser cascades use
+      // the next band's (cheaper) parts
+      for (const P of this.pools) for (const K of P.kinds || []) {
+        const nb = K.bands.length, lastGeo = K.bands.reduce((a, b, bi) => (b.parts.some(x => x.imp) ? a : bi), 0);
+        const rad = (K.r || 3) * 2;
+        K.bands.forEach((b, bi) => {
+          const ub = i === 0 || bi > lastGeo ? bi : S.cheap ? lastGeo : Math.min(bi + i, lastGeo), parts = (K.bands[ub] || b).parts.filter(x => x.shadow);
+          if (!parts.length) return;
+          const prox = parts.map(x => this.proxyFor(set, x.geo, x.mat, x.depthMat));
+          if (b.near) { const cnd = b.cand || [];
+            for (let j = 0; j < cnd.length; j += 2) { const e = cnd[j], k = cnd[j + 1];
+              if (!inCol(e.P[k * 3], e.P[k * 3 + 1], e.P[k * 3 + 2], rad)) continue;
+              for (const p of prox) this.push(p, e.M, k * 16, { a: e.G, o: k * 2, s: 2 }); } }
+          else if (b.mat && b.fill) { const M = b.mat.array, Gi = b.inst?.array;
+            for (let k = 0; k < b.fill; k++) { if (!inCol(M[k * 16 + 12], M[k * 16 + 13], M[k * 16 + 14], rad)) continue;
+              for (const p of prox) this.push(p, M, k * 16, Gi ? { a: Gi, o: k * 2, s: 2 } : null); } }
+        });
+      }
+      for (const p of set.proxy.values()) { p.instanceMatrix.needsUpdate = true; for (const name of p.geometry.inst) p.geometry.attributes[name].needsUpdate = true; }
+    }
+  }
+  // while cascade i renders its map: chunk / pool meshes hidden, its compact copies shown
+  swap(i, on) {
+    if (on) { for (const o of this.src) { this.vis.set(o, o.visible); o.visible = false; } }
+    else { for (const [o, v] of this.vis) o.visible = v; this.vis.clear(); }
+    for (const p of this.sets[i].proxy.values()) p.visible = on && p.count > 0;
+  }
+}
+const _tmp16 = new Float32Array(16);
+
+// ---- setup ---------------------------------------------------------------------------------------
 export function setupLook(renderer, scene, camera, q, sky) {
   renderer.toneMapping = THREE.AgXToneMapping;
+  // metering: a mid-grey (0.18) surface under the scene's horizontal irradiance maps to ~mid grey
+  const P = new URLSearchParams(location.search);
+  // partial adaptation: the eye / camera opens up under cloud but a rainy day still reads darker
+  const E = Math.max(0.2, sky.eTotal ?? 3.2), Eref = 3.2;
+  LOOK.exposure = (Math.PI / Eref) * 1.15 * Math.pow(Eref / E, 0.62);
+  renderer.toneMappingExposure = LOOK.exposure * (P.has('exp') ? +P.get('exp') : 1);
   if (q.shadows > 0) {
-    const csm = new CSM({
-      camera, parent: scene, cascades: q.cascades, maxFar: q.shadowFar, mode: 'practical', shadowMapSize: q.shadows,
-      lightDirection: LOOK.sunDir.clone().negate(), lightIntensity: sky.sun.intensity, lightNear: 1, lightFar: q.shadowFar * 2.2, lightMargin: 60, shadowBias: -0.00025, fade: true,
-    });
-    csm.lights.forEach(l => { l.color.copy(sky.sun.color); l.shadow.normalBias = 0.5; l.shadow.radius = 2; });
-    sky.sun.castShadow = false; sky.sun.intensity = 0; LOOK.csm = csm;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    const S0 = LOOK.shadows = new SunCascades(scene, sky.sun, q);
+    // each cascade renders its own compact caster set (see CasterSets)
+    const near = LOOK.near = new CasterSets(scene, S0.n), S = S0, sm = renderer.shadowMap, orig = sm.render.bind(sm);
+    sm.render = (lights, sc, cam) => {
+      if (sc !== scene || (!near.src.size && !near.pools.length)) return orig(lights, sc, cam);
+      const other = [];
+      for (const l of lights) { const i = S.lights.indexOf(l); if (i < 0) { other.push(l); continue; } if (!l.shadow.needsUpdate) continue; near.swap(i, true); orig([l], sc, cam); near.swap(i, false); }
+      if (other.length) orig(other, sc, cam);
+    };
   }
   if (!q.post) return;
-  const comp = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
+  const w = innerWidth, h = innerHeight, pr = renderer.getPixelRatio();
+  const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(w, h) });
+  const comp = new EffectComposer(renderer, rt);
   comp.addPass(new RenderPass(scene, camera));
-  const ao = new GTAOPass(scene, camera, innerWidth, innerHeight); ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.4, thickness: 1.2, scale: 1.1, samples: 12 }); ao.blendIntensity = 0.85;
-  comp.addPass(ao);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.18, 0.5, 0.92); comp.addPass(bloom);
+  const ao = new GTAOPass(scene, camera, w, h);
+  ao.setGBuffer(rt.depthTexture, null);                 // depth of the main pass, normals from depth
+  ao.updateGtaoMaterial({ radius: 1.2, distanceExponent: 1.6, thickness: 1.5, scale: 1.0, samples: 12, distanceFallOff: 1.0 });
+  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+  ao.blendIntensity = 0.8;
+  const aoRender = ao.render.bind(ao);   // the composer ping-pongs: read the depth of this frame's buffer
+  ao.render = (r, wb, rb, ...x) => { ao.gtaoMaterial.uniforms.tDepth.value = ao.pdMaterial.uniforms.tDepth.value = rb.depthTexture; aoRender(r, wb, rb, ...x); };
+  if (P.has('aoview')) ao.output = GTAOPass.OUTPUT.Denoise;     // debug: show the AO term alone
+  comp.addPass(ao); LOOK.ao = ao;
+  comp.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), 0.12, 0.6, 2.2));   // only real highlights (sun, glints)
   comp.addPass(new OutputPass());
-  comp.addPass(new SMAAPass(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()));
+  comp.addPass(new SMAAPass(w * pr, h * pr));
+  comp.setSize(w, h);
   addEventListener('resize', () => comp.setSize(innerWidth, innerHeight));
   LOOK.composer = comp;
 }
-// Every material that receives the sun goes through here once (chains our own shader edits).
-export function prepObject(obj) {
-  const csm = LOOK.csm; if (!csm) return;
-  obj.traverse(o => {
-    if (!o.isMesh) return; const ms = Array.isArray(o.material) ? o.material : [o.material];
-    for (const m of ms) {
-      if (!m || LOOK.prepped.has(m) || m.isShaderMaterial || m.isMeshBasicMaterial) continue;
-      LOOK.prepped.add(m);
-      const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
-      csm.setupMaterial(m); const mine = m.onBeforeCompile;
-      m.onBeforeCompile = (s, r) => { prev?.call(m, s, r); mine.call(m, s, r); };
-      m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|csm';
-      m.needsUpdate = true;
-    }
-  });
+// Contact shadow under the car: the sky cannot reach the ground under the floor pan, which the
+// sun shadow (offset by the sun angle) does not cover. A soft occlusion footprint (dark core,
+// smooth falloff ~0.35 m past the body), multiplied by how many wheels touch the ground so it
+// fades when the car is in the air. Works on Quest (no GTAO there). Parent it to the car root.
+export function makeContactShadow(width = 1.85, length = 4.1) {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d'), img = x.createImageData(64, 128);
+  for (let j = 0; j < 128; j++) for (let i = 0; i < 64; i++) {
+    // signed distance to a rounded rectangle (inner core), in units of the texture
+    const u = (i + 0.5) / 64 * 2 - 1, v = (j + 0.5) / 128 * 2 - 1, qx = Math.abs(u) - 0.62, qy = Math.abs(v) - 0.78;
+    const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0);
+    const a = Math.max(0, Math.min(1, 1 - (d + 0.06) / 0.34)); const o = (j * 64 + i) * 4;
+    img.data[o] = img.data[o + 1] = img.data[o + 2] = 0; img.data[o + 3] = Math.round(255 * a * a * (3 - 2 * a));
+  }
+  x.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c);
+  const m = new THREE.MeshBasicMaterial({ map: t, color: 0x000000, transparent: true, opacity: 0.82, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12, fog: false, toneMapped: false });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width * 1.45, length * 1.22).rotateX(-Math.PI / 2), m);
+  mesh.renderOrder = 1; mesh.castShadow = mesh.receiveShadow = false; mesh.userData.base = 0.82;
+  return mesh;
 }
-export function lookUpdate(camera) { if (LOOK.csm) { LOOK.csm.camera = camera; LOOK.csm.update(); } }
+// Kept for callers (chunks.onAdd, car): the shadow / fog patches are global, so nothing per material.
+export function prepObject(obj) { if (LOOK.near && obj) LOOK.near.add(obj); }
+export function lookUpdate(camera) { if (LOOK.shadows) { LOOK.shadows.update(camera); LOOK.near?.update(LOOK.shadows); } }
 export function render(renderer, scene, camera) {
   if (LOOK.composer && !renderer.xr.isPresenting) LOOK.composer.render(); else renderer.render(scene, camera);
 }
+if (typeof window !== 'undefined') window.__look = LOOK;   // debug / tools

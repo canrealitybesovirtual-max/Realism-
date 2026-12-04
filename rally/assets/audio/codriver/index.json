@@ -1,0 +1,577 @@
+{
+ "source": "https://freesound.org/people/SentientMattress/sounds/833028/",
+ "license": "CC-BY 4.0",
+ "author": "SentientMattress",
+ "clips": [
+  {
+   "file": "five.ogg",
+   "text": "Five,",
+   "start": 0,
+   "dur": 0.96
+  },
+  {
+   "file": "four.ogg",
+   "text": "four,",
+   "start": 0.96,
+   "dur": 0.78
+  },
+  {
+   "file": "three.ogg",
+   "text": "three,",
+   "start": 1.74,
+   "dur": 1.25
+  },
+  {
+   "file": "two.ogg",
+   "text": "two,",
+   "start": 2.99,
+   "dur": 0.87
+  },
+  {
+   "file": "one.ogg",
+   "text": "one,",
+   "start": 3.86,
+   "dur": 1.05
+  },
+  {
+   "file": "go.ogg",
+   "text": "go.",
+   "start": 4.91,
+   "dur": 1.78
+  },
+  {
+   "file": "one_left.ogg",
+   "text": "One left,",
+   "start": 6.69,
+   "dur": 5.87
+  },
+  {
+   "file": "into_one_left.ogg",
+   "text": "into one left,",
+   "start": 12.56,
+   "dur": 1.03
+  },
+  {
+   "file": "and_one_left.ogg",
+   "text": "and one left,",
+   "start": 13.59,
+   "dur": 2.51
+  },
+  {
+   "file": "one_right.ogg",
+   "text": "one right,",
+   "start": 16.1,
+   "dur": 1.72
+  },
+  {
+   "file": "into_one_right.ogg",
+   "text": "into one right,",
+   "start": 17.82,
+   "dur": 1.29
+  },
+  {
+   "file": "and_one_right.ogg",
+   "text": "and one right,",
+   "start": 19.11,
+   "dur": 2.35
+  },
+  {
+   "file": "two_left.ogg",
+   "text": "two left,",
+   "start": 21.46,
+   "dur": 1.36
+  },
+  {
+   "file": "into_two_left.ogg",
+   "text": "into two left,",
+   "start": 22.82,
+   "dur": 1.66
+  },
+  {
+   "file": "and_two_left.ogg",
+   "text": "and two left,",
+   "start": 24.48,
+   "dur": 1.3
+  },
+  {
+   "file": "two_right.ogg",
+   "text": "2 right",
+   "start": 25.78,
+   "dur": 1.96
+  },
+  {
+   "file": "into_two_right.ogg",
+   "text": "into 2 right",
+   "start": 27.74,
+   "dur": 1.92
+  },
+  {
+   "file": "and_two_right.ogg",
+   "text": "and 2 right,",
+   "start": 29.66,
+   "dur": 1.91
+  },
+  {
+   "file": "three_left.ogg",
+   "text": "3 left",
+   "start": 31.57,
+   "dur": 1.97
+  },
+  {
+   "file": "into_three_left.ogg",
+   "text": "into 3 left",
+   "start": 33.54,
+   "dur": 1.66
+  },
+  {
+   "file": "and_three_left.ogg",
+   "text": "and 3 left,",
+   "start": 35.2,
+   "dur": 2.08
+  },
+  {
+   "file": "three_right.ogg",
+   "text": "3 right",
+   "start": 37.28,
+   "dur": 1.5
+  },
+  {
+   "file": "into_three_right.ogg",
+   "text": "into 3 right",
+   "start": 38.78,
+   "dur": 1.78
+  },
+  {
+   "file": "and_three_right.ogg",
+   "text": "and 3 right,",
+   "start": 40.56,
+   "dur": 2.35
+  },
+  {
+   "file": "four_left.ogg",
+   "text": "4 left",
+   "start": 42.91,
+   "dur": 1.17
+  },
+  {
+   "file": "into_four_left.ogg",
+   "text": "into 4 left",
+   "start": 44.08,
+   "dur": 1.75
+  },
+  {
+   "file": "and_four_left.ogg",
+   "text": "and 4 left,",
+   "start": 45.83,
+   "dur": 2.44
+  },
+  {
+   "file": "four_right.ogg",
+   "text": "4 right",
+   "start": 48.27,
+   "dur": 1.41
+  },
+  {
+   "file": "into_four_right.ogg",
+   "text": "into 4 right",
+   "start": 49.68,
+   "dur": 1.7
+  },
+  {
+   "file": "and_four_right.ogg",
+   "text": "and 4 right,",
+   "start": 51.38,
+   "dur": 2.25
+  },
+  {
+   "file": "five_left.ogg",
+   "text": "5 left",
+   "start": 53.63,
+   "dur": 1.61
+  },
+  {
+   "file": "and_into_five_left.ogg",
+   "text": "and into five left",
+   "start": 55.24,
+   "dur": 1.55
+  },
+  {
+   "file": "and_five_left.ogg",
+   "text": "and five left",
+   "start": 56.79,
+   "dur": 1.85
+  },
+  {
+   "file": "five_right.ogg",
+   "text": "five right",
+   "start": 58.64,
+   "dur": 2.53
+  },
+  {
+   "file": "into_five_right.ogg",
+   "text": "into five right",
+   "start": 61.17,
+   "dur": 1.84
+  },
+  {
+   "file": "and_five_right.ogg",
+   "text": "and five right",
+   "start": 63.01,
+   "dur": 2.73
+  },
+  {
+   "file": "opens.ogg",
+   "text": "opens",
+   "start": 65.74,
+   "dur": 1.36
+  },
+  {
+   "file": "tightens.ogg",
+   "text": "tightens",
+   "start": 67.1,
+   "dur": 4.1
+  },
+  {
+   "file": "and_opens.ogg",
+   "text": "and opens",
+   "start": 71.2,
+   "dur": 1.52
+  },
+  {
+   "file": "and_tightens.ogg",
+   "text": "and tightens",
+   "start": 72.72,
+   "dur": 2.34
+  },
+  {
+   "file": "crest.ogg",
+   "text": "crest",
+   "start": 75.06,
+   "dur": 3.3
+  },
+  {
+   "file": "into_crest.ogg",
+   "text": "into crest",
+   "start": 78.36,
+   "dur": 1.74
+  },
+  {
+   "file": "and_crest.ogg",
+   "text": "and crest",
+   "start": 80.1,
+   "dur": 1.58
+  },
+  {
+   "file": "and_crest_2.ogg",
+   "text": "and crest",
+   "start": 81.68,
+   "dur": 1.32
+  },
+  {
+   "file": "over_crest.ogg",
+   "text": "over crest",
+   "start": 83.0,
+   "dur": 2.78
+  },
+  {
+   "file": "jump.ogg",
+   "text": "Jump.",
+   "start": 85.78,
+   "dur": 2.04
+  },
+  {
+   "file": "into_jump.ogg",
+   "text": "Into jump.",
+   "start": 87.82,
+   "dur": 1.55
+  },
+  {
+   "file": "and_jump.ogg",
+   "text": "And jump.",
+   "start": 89.37,
+   "dur": 1.96
+  },
+  {
+   "file": "over_jump.ogg",
+   "text": "Over jump.",
+   "start": 91.33,
+   "dur": 1.1
+  },
+  {
+   "file": "care.ogg",
+   "text": "Care.",
+   "start": 92.43,
+   "dur": 4.29
+  },
+  {
+   "file": "caution.ogg",
+   "text": "Caution.",
+   "start": 96.72,
+   "dur": 2.47
+  },
+  {
+   "file": "double.ogg",
+   "text": "Double",
+   "start": 99.19,
+   "dur": 0.42
+  },
+  {
+   "file": "caution_2.ogg",
+   "text": "caution.",
+   "start": 99.61,
+   "dur": 0.91
+  },
+  {
+   "file": "triple.ogg",
+   "text": "Triple",
+   "start": 100.52,
+   "dur": 0.73
+  },
+  {
+   "file": "caution_3.ogg",
+   "text": "caution.",
+   "start": 101.25,
+   "dur": 0.62
+  },
+  {
+   "file": "dont_cut.ogg",
+   "text": "Don't cut.",
+   "start": 101.87,
+   "dur": 2.1
+  },
+  {
+   "file": "40.ogg",
+   "text": "40,",
+   "start": 103.97,
+   "dur": 3.25
+  },
+  {
+   "file": "50.ogg",
+   "text": "50,",
+   "start": 107.22,
+   "dur": 0.79
+  },
+  {
+   "file": "60.ogg",
+   "text": "60,",
+   "start": 108.01,
+   "dur": 1.04
+  },
+  {
+   "file": "70.ogg",
+   "text": "70,",
+   "start": 109.05,
+   "dur": 1.17
+  },
+  {
+   "file": "80.ogg",
+   "text": "80,",
+   "start": 110.22,
+   "dur": 0.89
+  },
+  {
+   "file": "90.ogg",
+   "text": "90,",
+   "start": 111.11,
+   "dur": 0.9
+  },
+  {
+   "file": "100.ogg",
+   "text": "100,",
+   "start": 112.01,
+   "dur": 1.04
+  },
+  {
+   "file": "110.ogg",
+   "text": "110,",
+   "start": 113.05,
+   "dur": 1.11
+  },
+  {
+   "file": "120.ogg",
+   "text": "120,",
+   "start": 114.16,
+   "dur": 1.1
+  },
+  {
+   "file": "130.ogg",
+   "text": "130,",
+   "start": 115.26,
+   "dur": 1.11
+  },
+  {
+   "file": "140.ogg",
+   "text": "140,",
+   "start": 116.37,
+   "dur": 0.93
+  },
+  {
+   "file": "150.ogg",
+   "text": "150,",
+   "start": 117.3,
+   "dur": 1.09
+  },
+  {
+   "file": "160.ogg",
+   "text": "160,",
+   "start": 118.39,
+   "dur": 1.25
+  },
+  {
+   "file": "170.ogg",
+   "text": "170,",
+   "start": 119.64,
+   "dur": 1.08
+  },
+  {
+   "file": "180.ogg",
+   "text": "180,",
+   "start": 120.72,
+   "dur": 1.13
+  },
+  {
+   "file": "190.ogg",
+   "text": "190,",
+   "start": 121.85,
+   "dur": 1.47
+  },
+  {
+   "file": "200.ogg",
+   "text": "200.",
+   "start": 123.32,
+   "dur": 1.93
+  },
+  {
+   "file": "onto_mud.ogg",
+   "text": "Onto mud",
+   "start": 125.25,
+   "dur": 2.11
+  },
+  {
+   "file": "onto_dirt.ogg",
+   "text": "Onto dirt",
+   "start": 127.36,
+   "dur": 1.57
+  },
+  {
+   "file": "onto_snow.ogg",
+   "text": "Onto snow",
+   "start": 128.93,
+   "dur": 1.76
+  },
+  {
+   "file": "onto_asphalt.ogg",
+   "text": "Onto asphalt",
+   "start": 130.69,
+   "dur": 1.63
+  },
+  {
+   "file": "onto_tarmac.ogg",
+   "text": "Onto tarmac",
+   "start": 132.32,
+   "dur": 4.05
+  },
+  {
+   "file": "jump_2.ogg",
+   "text": "jump,",
+   "start": 136.37,
+   "dur": 7.52
+  },
+  {
+   "file": "jump_3.ogg",
+   "text": "jump,",
+   "start": 143.89,
+   "dur": 1.75
+  },
+  {
+   "file": "into_jump_2.ogg",
+   "text": "into jump,",
+   "start": 145.64,
+   "dur": 1.32
+  },
+  {
+   "file": "and_jump_2.ogg",
+   "text": "and jump,",
+   "start": 146.96,
+   "dur": 2.08
+  },
+  {
+   "file": "hairpin_left.ogg",
+   "text": "hairpin left,",
+   "start": 149.04,
+   "dur": 1.83
+  },
+  {
+   "file": "into_hairpin_left.ogg",
+   "text": "into hairpin left,",
+   "start": 150.87,
+   "dur": 1.97
+  },
+  {
+   "file": "and_hairpin_left.ogg",
+   "text": "and hairpin left,",
+   "start": 152.84,
+   "dur": 1.71
+  },
+  {
+   "file": "hairpin_right.ogg",
+   "text": "hairpin right,",
+   "start": 154.55,
+   "dur": 4.56
+  },
+  {
+   "file": "into_hairpin_right.ogg",
+   "text": "into hairpin right,",
+   "start": 159.11,
+   "dur": 2.47
+  },
+  {
+   "file": "and_hairpin_right.ogg",
+   "text": "and hairpin right,",
+   "start": 161.58,
+   "dur": 2.69
+  },
+  {
+   "file": "square_left.ogg",
+   "text": "square left,",
+   "start": 164.27,
+   "dur": 1.98
+  },
+  {
+   "file": "into_square_left.ogg",
+   "text": "into square left,",
+   "start": 166.25,
+   "dur": 2.57
+  },
+  {
+   "file": "and_square_left.ogg",
+   "text": "and square left,",
+   "start": 168.82,
+   "dur": 1.18
+  },
+  {
+   "file": "square_right.ogg",
+   "text": "square right,",
+   "start": 170.0,
+   "dur": 2.5
+  },
+  {
+   "file": "into_square_right.ogg",
+   "text": "into square right,",
+   "start": 172.5,
+   "dur": 2.5
+  },
+  {
+   "file": "and_square_right.ogg",
+   "text": "and square right,",
+   "start": 175.0,
+   "dur": 2.09
+  },
+  {
+   "file": "to_finish.ogg",
+   "text": "to finish.",
+   "start": 177.09,
+   "dur": 0.75
+  }
+ ]
+}

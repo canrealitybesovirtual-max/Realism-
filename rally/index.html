@@ -36,8 +36,9 @@ canvas{display:block}
   <label>Quality <select id="quality"><option value="auto">Auto</option><option value="pc">PC / PC VR</option><option value="quest">Quest 3 standalone</option></select></label>
   <label>Multiplayer <select id="mp"><option value="solo">Solo</option><option value="host">Host race</option><option value="join">Join race</option><option value="codriver">Co-driver (join)</option></select></label>
   <label id="codeRow" hidden>Room code <input id="room" placeholder="4 digits"></label>
+  <label id="nameRow">Driver name <input id="pname" maxlength="16" placeholder="shown on the results board"></label>
   <div class="row"><button class="go" id="play">Drive</button><button id="vr">Drive in VR</button></div>
-  <div class="note">Keys: W/S or arrows throttle / brake, A/D steer, Space handbrake, Q/E gear down / up, C camera, R reset to road, F3 profiler.<br>Pad: triggers, left stick, A/B gears, X handbrake. VR: grab the wheel with both grips, triggers for throttle / brake.</div>
+  <div class="note">Keys: W/S or arrows throttle / brake, A/D steer, Space handbrake, Q/E gear down / up, C camera, R reset to road, F3 profiler.<br>Pad: triggers, left stick, A/B gears, X handbrake. VR: grab the wheel with both grips, triggers for throttle / brake.<br>Multiplayer: host presses Enter (pad Start / A) to start each run, B shows the board, V picks the car you watch, co-driver: E / Space / A calls the next note.</div>
   <div class="note" id="load"></div>
 </div></div>
 <div id="hud"></div><div id="note"></div><div id="pace" style="position:fixed;left:50%;top:8%;transform:translateX(-50%);font:700 26px system-ui;color:#ffcf4a;text-shadow:0 2px 6px #000;pointer-events:none"></div><div id="prof"></div>

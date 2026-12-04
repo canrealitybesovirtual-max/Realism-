@@ -25,7 +25,10 @@ rally photos before it is called done.
 ## Technique table
 | Technique | Where | PC | Quest |
 |---|---|---|---|
-| Cascaded shadow maps | sun | 3 x 2048, 240 m | 2 x 1024, 70 m |
+| Cascaded shadow maps (sphere-fit, texel-snapped, global shader patch) | sun; terrain + LOD0/1 trees cast | 3 x 2048, 240 m | 2 x 1024, 70 m, far cascade every 2nd frame |
+| Physical sky (Rayleigh + Mie + ozone table), sun colour from transmittance, IBL rendered from the same sky | sky.js | yes | yes (64 px cube) |
+| Specular anti-aliasing (normal-variance roughness) | all lit materials | yes | yes |
+| Contact occlusion under the car | car | yes | yes |
 | Height fog + aerial perspective + sun in-scatter | all materials (fog chunk) | yes | yes |
 | AgX tone mapping | renderer | yes | yes |
 | GTAO, bloom, SMAA | post chain | yes | no (baked AO instead) |
@@ -35,6 +38,20 @@ rally photos before it is called done.
 | Horizon terrain (coarse, canopy raised) | > streamed radius | 9 km | 4 km |
 | Instancing per chunk, chunk LOD rings, frustum culling | vegetation | yes | yes |
 | Texture sizes | WebP 1024 hi / 512 lo, KTX2 when toktx is available | hi | lo |
+
+## Light model (src/render/sky.js, look.js)
+- Sun direction from the seed (elevation 24-44 deg on clear days). One atmosphere model gives the sun's colour at the
+  ground, the sky radiance, the fog / aerial-perspective colours and the environment map, all in one unit system
+  (a directional light of intensity E gives irradiance E). Clear-sky sun : sky irradiance on flat ground comes out at
+  ~4-7 : 1 for those elevations; overcast keeps 3-25 % of the sun and ~0.3x the clear-day total.
+- Exposure is metered from that total irradiance with partial adaptation (rain still reads darker than sun).
+- Shadow cascades: each is the bounding sphere of a view-frustum slice (desktop camera or the XR union frustum),
+  so its texel size never changes when you turn, and its centre snaps to whole texels in light space (checked:
+  a fixed world point keeps the same sub-texel position while the camera moves and turns). Light 0 is the sun,
+  cascade lights 1..n are dark; the patched `lights_fragment_begin` picks the finest cascade per fragment and blends
+  across a 6 % border band. Every material gets it automatically (no per-material setup).
+- Bench for quick checks: `tools/lighttest.html?cam=near|far|top|low&sun=<elev>,<az>&weather=..&real&wet=1&terrcast`
+  (the game's sky / look / road / terrain on a small scene, seconds instead of a full stage load).
 
 ## How it is checked
 `?auto&quality=pc|quest&nocount&at=<metres>` places the car on the stage. Screenshots at fixed spots are

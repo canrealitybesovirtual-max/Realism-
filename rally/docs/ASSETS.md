@@ -65,3 +65,295 @@ By SPLEEN VISION (https://sketchfab.com/spleen.vision), CC-BY 4.0:
 "Race Track: Forest Loop Raceway" by Nicholas-3D (CC-BY 4.0): a concept image only; used as the mood reference for the wet tarmac biome.
 Pipeline: copy the GLBs to assets-src/scans/, open tools/bake/bake.html through a local server (top-down colour + height render), then python3 tools/build_scans.py.
 These credits must appear in the game's credits screen.
+
+## Vegetation research, step 1 (Dec 4; sources in assets-src/veg/, git-ignored; nothing in assets/ yet)
+Contact sheet: assets-src/veg/contact_sheet.jpg (rendered by tools/vegsheet.html, neutral daylight + sun shadow, AgX).
+Rule applied: no stylised / low-poly / AI-generated meshes; Blendkit "Royalty Free" assets are NOT usable (their terms forbid shipping open-format models a player can extract, i.e. any web GLB); only Blendkit CC0.
+
+| local dir | what | source | author | licence | tris | notes |
+|---|---|---|---|---|---|---|
+| ph_pine_tree_01 | 3 Scots-type pines, real needle geometry | https://polyhaven.com/a/pine_tree_01 | Rico Cilliers, Rob Tuytel | CC0 | 17.2M (958 MB) | photoreal; source for baked branch cards + octahedral impostors only |
+| models/fir_tree_01 | 3 firs | https://polyhaven.com/a/fir_tree_01 | Rico Cilliers, Rob Tuytel | CC0 | 7.0M | same use |
+| ph_fir_sapling, ph_fir_sapling_medium, ph_pine_sapling_small | young conifers | polyhaven.com/a/<id> | Rob Tuytel, Rico Cilliers | CC0 | 433k / 1.53M / 398k | bake to cards / impostors |
+| ph_grass_medium_01/02, ph_grass_bermuda_01 | scanned grass clumps (alpha cards) | polyhaven.com/a/<id> | Rob Tuytel, Rico Cilliers | CC0 | 0.5-1.5k per clump | 1k glTF ships diffuse without alpha: *_rgba.gltf uses diff+alpha PNG merged; dry_diff variant exists |
+| ph_fern_02, ph_nettle_plant, ph_weed_plant_02, ph_dandelion_01, ph_periwinkle_plant, ph_shrub_01/02/04, ph_moss_01 | ground cover | polyhaven.com/a/<id> | Poly Haven team | CC0 | 0.2k-31k | check real-world scale per variant |
+| ph_tree_stump_02, ph_dead_tree_trunk_02, ph_pine_roots, ph_root_cluster_01/02, ph_single_root, ph_rock_moss_set_02, ph_stone_01 | forest props | polyhaven.com/a/<id> | Poly Haven team | CC0 | 50k-340k | decimate (build_models.mjs) |
+| ph_wild_rooibos_bush, ph_didelta_spinosa, ph_namaqualand_boulder_02, ph_namaqualand_stones_01, ph_dead_quiver_branch_01 | desert scrub / rocks | polyhaven.com/a/<id> | Poly Haven team | CC0 | 15k-417k | desert biome |
+| bk_small_photoscanned_tree_02 | photoscanned dead tree 2.5 m | https://www.blendkit.com/asset-gallery-detail/e8a296ed-99e1-4312-8c51-2a0bf23c7f27/ | Joshua Whitney | CC0 | 61k | Draco: use *_dec.glb |
+| bk_large_log, bk_pine_log_03 | photoscanned logs | blendkit 4de77d24-c88c-4624-9060-250600381406, bd32e89c-aa37-4b26-bbae-7105c08bf212 | Joshua Whitney | CC0 | 35k / 7.7k | |
+| bk_debris_twigs | stick / twig debris | blendkit b18868f0-2fd3-45cd-9ee8-b165e47d29c9 | PBRPX | CC0 | 2.2k | ~30 more PBRPX CC0 "Debris and twigs" / "Tree bark debris" variants exist |
+| bk_high_grass_clump | grass clump | blendkit 973a530c-c5bc-4035-80ab-89cf35a83562 | Slinc_HD Janzen | CC0 | 1.2k | modelled at 0.1 m, scale x8; yellowish |
+| acg/Foliage001-008, PineNeedles001, LeafSet0xx | photographed blade / needle / leaf atlases (colour, normal, opacity, roughness) | https://ambientcg.com/view?id=<id> | ambientCG (Lennart Demes) | CC0 | n/a | for building grass cards; contact_sheet_acg_atlases.jpg |
+| freegameui_conifer_kit | 3 conifers, card foliage | https://3d.freegameui.net/en/models/nature-tree-conifer-kit | freegameui | CC0 | 7k | rejected: illustrated (AI-like) sprig atlas, blob crowns |
+| vinish_conifers | 12 conifers | https://vinish.dev/free-3d-models/conifers | vinish.dev | CC-BY 4.0 | 4k-50k | rejected: procedural drawn needles, toy silhouettes |
+| bk_alpha_trees | 3 crossed-card firs | blendkit 45f8b2c9-08d1-4d0d-b3c5-80713c5b12fd | EB Adventure Photoscans | CC0 | 6 | rejected: flat billboards (renders as dark cards without alpha) |
+
+---
+
+# Stage assets (NEXT.md item 7, Dec 4)
+
+Fetched and processed by: tools/build_extra.mjs (props, characters), tools/build_audio.py (audio),
+tools/split_codriver.py (co-driver calls), tools/make_signs.py (sign faces), tools/build_prop_textures.py
+(ambientCG sets), tools/assetsheet.html + tools/assetsheet.mjs (headless contact sheets),
+tools/inspect_assets.mjs (triangle / skin / clip report). Sources live in assets-src/ (git-ignored).
+Machine-readable list for the runtime: assets/stage_assets.json. Contact sheets: docs/sheets/assets_*.jpg.
+Every GLB passes the Khronos glTF validator with 0 errors; every model was loaded and rendered in
+headless Chromium (three r170, SwiftShader) for the sheets.
+
+## Licence summary
+- CC0 (no attribution needed): all HDRIs and props (Poly Haven), prop textures (ambientCG), people
+  (Grab3D), every freesound recording except the co-driver take, the sign faces (drawn by us).
+- CC-BY 4.0 (credit in the credits screen): co-driver take (SentientMattress), animation library
+  mannequin (vinish.dev). Lines are under "Credits" below.
+- Nothing CC-BY-NC was added.
+- AI disclosure: the Grab3D people start from AI-generated base meshes (Meshy) reworked in Blender
+  (stated by Grab3D). Freesound audio is recorded, not generated.
+
+## HDRIs (Poly Haven, CC0): 25 added, 1k HDR at runtime (assets/hdri/<id>.hdr), 2k source in assets-src/hdri/sets
+Per biome and time of day (existing four kept: misty_pines, snowy_forest, kloofendal_overcast, drakensberg_solitary_mountain).
+
+| biome | morning | noon | overcast | dusk / night |
+|---|---|---|---|---|
+| forest | monks_forest | epping_forest_02 | misty_pines (old), niederwihl_forest | sunset_forest |
+| snow | snowy_forest_path_01 | snowy_hillside, passendorf_snow | snowy_forest (old), snow_field | winter_lake_01 |
+| mountain | rosendal_mountain_midmorning | fouriesburg_mountain_midday | fouriesburg_mountain_cloudy | fouriesburg_mountain_lookout |
+| desert | drakensberg_solitary_mountain (old) | goegap | quarry_cloudy | goegap_road |
+| tarmac | meadow_2 | rural_asphalt_road | kloofendal_overcast (old) | evening_road_01_puresky, lonely_road_afternoon_puresky |
+| mud / wet | approaching_storm (stormy) | kloofendal_48d_partly_cloudy | muddy_autumn_forest | kiara_1_dawn |
+| night stage | | | | dikhololo_night |
+
+*_puresky files have a synthetic lower hemisphere (sky only): good for IBL and sky, not as visible ground.
+
+| id | authors | tags | runtime |
+|---|---|---|---|
+| approaching_storm | Greg Zaal | morning-afternoon, partly cloudy, low contrast | 1565 KB |
+| dikhololo_night | Greg Zaal | night, clear, low contrast | 1704 KB |
+| epping_forest_02 | Andreas Mischok | midday, partly cloudy, medium contrast | 1732 KB |
+| evening_road_01_puresky | Jarod Guest, Sergej Majboroda | sunrise-sunset, partly cloudy, medium contrast, pure skies | 1278 KB |
+| fouriesburg_mountain_cloudy | Dimitrios Savva, Jarod Guest | low contrast, morning-afternoon, overcast | 1529 KB |
+| fouriesburg_mountain_lookout | Dimitrios Savva, Jarod Guest | partly cloudy, sunrise-sunset, high contrast | 1360 KB |
+| fouriesburg_mountain_midday | Dimitrios Savva, Jarod Guest | partly cloudy, midday, high contrast | 1435 KB |
+| goegap | Greg Zaal | midday, clear, high contrast, collection: namaqualand | 1329 KB |
+| goegap_road | Greg Zaal, James Ray Cock | partly cloudy, high contrast, sunrise-sunset, collection: namaqualand | 1550 KB |
+| kiara_1_dawn | Greg Zaal | sunrise-sunset, partly cloudy, medium contrast | 1440 KB |
+| kloofendal_48d_partly_cloudy | Greg Zaal | midday, partly cloudy, high contrast, collection: verdant_trail | 1598 KB |
+| lonely_road_afternoon_puresky | Dimitrios Savva, Jarod Guest | clear, sunrise-sunset, high contrast, pure skies | 1170 KB |
+| meadow_2 | Sergej Majboroda | partly cloudy, clear, high contrast, morning-afternoon | 1516 KB |
+| monks_forest | Greg Zaal | morning-afternoon, medium contrast | 1883 KB |
+| muddy_autumn_forest | Andreas Mischok | midday, overcast, low contrast | 1850 KB |
+| niederwihl_forest | Adrian Kubasa | low contrast, midday, overcast | 1800 KB |
+| passendorf_snow | Grzegorz Wronkowski | high contrast, clear, morning-afternoon | 1326 KB |
+| quarry_cloudy | Dimitrios Savva, Jarod Guest | partly cloudy, low contrast, morning-afternoon, midday | 1607 KB |
+| rosendal_mountain_midmorning | Dimitrios Savva, Jarod Guest | clear, high contrast, midday | 1605 KB |
+| rural_asphalt_road | Alexander Scholten | partly cloudy, high contrast, midday | 1448 KB |
+| snow_field | Sergej Majboroda | overcast, low contrast, morning-afternoon | 1332 KB |
+| snowy_forest_path_01 | Oliksiy Yakovlyev | morning-afternoon, clear, low contrast | 1664 KB |
+| snowy_hillside | Andreas Mischok | morning-afternoon, partly cloudy, high contrast | 1572 KB |
+| sunset_forest | Andreas Mischok | sunrise-sunset, partly cloudy, low contrast | 1800 KB |
+| winter_lake_01 | Sergej Majboroda | sunrise-sunset, partly cloudy, low contrast | 1461 KB |
+
+## Props (Poly Haven, CC0) -> assets/props/<id>_0.glb (near) / _1.glb (far)
+Photoscanned / PBR game props for the roadside, barriers and service park. Simplified with meshoptimizer,
+WebP textures (LOD0 512-1024 px, LOD1 half), KHR_mesh_quantization (no decoder needed).
+Chain-link wire: the Poly Haven alpha map is baked into the base colour, alpha test 0.3, double sided.
+modular_chainlink_fence and modular_electricity_poles are kits (several pieces laid out in one file):
+pick nodes by name. https://polyhaven.com/a/<id> is each page.
+
+| id | authors | source tris | LOD0 / LOD1 tris | use |
+|---|---|---|---|---|
+| concrete_road_barrier_02 | Amal Kumar | 23.8k | 2500 / 596 | concrete blocks at junctions, stage closures |
+| modular_chainlink_fence | James Ray Cock, Amal Kumar | 89k | 11.1k / 2.5k | spectator areas, service park fence |
+| old_tyre | MP | 2.9k | 1400 / 400 | tyre chicanes, stacks at junctions |
+| metal_jerrycan_green / plastic_jerrycan | Ulan Cabanilla | 9.6k / 7.3k | 1.6k / 1.2k | service park, marshal posts |
+| portable_generator | James Ray Cock | 26.4k | 12k / 3.6k | service park, timing controls |
+| plastic_crate_01 | PierreB3D | 18.3k | 10.3k / 10.3k (lattice does not simplify) | spectator seats, service clutter (keep few) |
+| metal_trash_can | GurJas Studios | 14k | 3.1k / 0.8k | spectator areas |
+| utility_box_01 | James Ray Cock | 4.4k | 1500 / 400 | roadside electrics |
+| propane_tank | Slinc | 5.2k | 1500 / 400 | spectator camps |
+| Barrel_01 | Jorge Camacho | 2.7k | 1500 / 424 | fuel drums, service park |
+| cardboard_box_01 | Rahul Chaudhary | 17k | 800 / 200 | service clutter |
+| korean_fire_extinguisher_01 | UM JOORIN | 9.9k | 2.1k / 620 | marshal posts (Korean label on the stand) |
+| street_lamp_01 | Josh Dean | 30.6k | 4.2k / 1.1k | village sections (old-town lamp) |
+| covered_car | MP | 12.6k | 6k / 1.8k | parked spectator car under a cover |
+| wooden_crate_01 | James Ray Cock | 6.6k | 1.3k / 292 | clutter |
+| cement_bag | PierreB3D | 844 | 844 / 250 | clutter |
+| hand_truck | Mutanzom3D | 13.2k | 2.8k / 638 | service park |
+| modular_electricity_poles | James Ray Cock | 106k (kit) | 42k / 18k (kit total) | rural power poles along roads; use single poles |
+
+## Characters -> assets/characters
+| file | source | licence | tris LOD0 / LOD1 | rig / clips | use |
+|---|---|---|---|---|---|
+| marshal_vest_0/1.glb | Grab3D "Construction Worker" https://grab3d.com/models/characters/construction-worker/ | CC0 | 16.0k / 4.7k | 24 joints, walk, run | marshal (orange hi-vis vest, hard hat) |
+| spectator_man_0/1.glb | Grab3D "Casual Man" https://grab3d.com/models/characters/man/ | CC0 | 16.0k / 4.5k | 54 joints (fingers), walk, run | spectator |
+| spectator_woman_0/1.glb | Grab3D "Casual Woman" https://grab3d.com/models/characters/woman/ | CC0 | 16.0k / 4.5k | 54 joints, walk, run | spectator |
+| spectator_elderly_man_0/1.glb | Grab3D "Elderly Man" https://grab3d.com/models/characters/elderly-man/ | CC0 | 16.7k / 4.5k | 24 joints, walk, run | spectator (flat cap) |
+| police_officer_0/1.glb | Grab3D "Police Officer" https://grab3d.com/models/characters/police-officer/ | CC0 | 16.0k / 4.5k | 24 joints, walk, run | road-closure police |
+| anim_library.glb | vinish.dev "Mannequin Man" https://vinish.dev/free-3d-models/character-animations | CC-BY 4.0 | 6k (mesh only a carrier) | 65 bones, Mixamo names, 36 clips | clip source: Idle, Wave, Cheering, Clapping, Pointing, Sitting Idle, Sitting On Ground, Look Around, Talking On Phone, Walk, Run ... |
+
+Source tris were 240-300k (4K textures); LODs keep the skin and both clips, textures 1024 / 512 WebP.
+LOD1 shows smeared UV patches up close (permissive simplification across UV seams): use it from ~25 m.
+Style is semi-stylised (Pixar-like faces), realistic clothes; read well at spectator distance, not in a close-up.
+Retargeting the library clips to the people: same Mixamo names without the prefix, except the spine order
+(mixamorig:Spine -> Spine02, Spine1 -> Spine01, Spine2 -> Spine, Neck -> neck); rest poses differ
+(T-pose library, A-pose people), so use SkeletonUtils.retargetClip (three/addons/utils/SkeletonUtils.js,
+not vendored yet) or bake offline. The map is in assets/stage_assets.json.
+Rejected: vinish.dev "people" (8 rigged, 14k, CC-BY): faceless mannequin look; Quaternius / Kenney /
+KayKit / Vuena characters: cartoon; Grab3D props (finish arch, start gantry, hay bales, cones, tents):
+"Lightweight Stylized" mint/pastel look, not photoreal.
+
+## Driver / co-driver (cockpit)
+Not found under CC0 / CC-BY as a free download that can be fetched without a login. Needs the owner (below).
+The anim_library has "Sitting Idle" for a seated pose; a steering-wheel driving clip needs Mixamo.
+
+## Sign faces (drawn here, CC0) -> assets/signs/<id>.webp (512 px RGBA) + signs.json (size in m, use)
+- FIA control boards (0.7 m discs): fia_tc_*, fia_stage_start_*, fia_flying_finish_*, fia_stop_* in yellow
+  (warning) and red (control), fia_end_of_zone (beige, three bars).
+- Stage chevron boards: chevron_{bw,yb,rw}_{left,right} (board in v 0.25..0.75 of the square texture).
+- Hazard boards caution_1..3 (!, !!, !!!).
+- Road signs: warn_curve_left/right, warn_double_bend, warn_danger, warn_loose_chippings, warn_deer,
+  no_entry, road_closed, no_spectators. Pictograms are simplified, not official artwork.
+Wikimedia Commons (public-domain German StVO SVGs) was tried first but rate-limited this machine (HTTP 429).
+
+## Prop textures (ambientCG, CC0) -> assets/tex/props/<name>_{diff,nor,rough}.webp
+| name | ambientCG id | use |
+|---|---|---|
+| tape_red_white | Tape002 (opacity in diff alpha) | spectator / barrier tape ribbons |
+| tape_yellow_black | Tape001 | danger tape |
+| sign_warning_plate | Sign001 | metal sign plate back / blank warning disc |
+| straw | ThatchedRoof001A | hay / straw bales built in code |
+| plastic_textured | Plastic006 | marker posts, tent poles, barriers built in code |
+| rubber | Rubber004 | mats, tyre walls |
+https://ambientcg.com/view?id=<id> is each page.
+
+## Audio -> assets/audio/<group>/<name>.ogg (Ogg Vorbis q5, 44.1 kHz, EBU R128 normalised)
+All from freesound.org, CC0 unless marked. Files are the freesound high-quality previews (the original
+WAV/FLAC download needs a freesound login; previews are the same recordings, ~128-192 kbps). Engine loops
+are steady-rpm windows cut from real recordings and crossfaded to loop seamlessly; the rpm in the name is
+estimated from the firing frequency (4-cylinder assumption), checked again on the output files.
+Engine set to drive a granular / crossfade engine model: rallycross_idle_1650, rally_ext_1330 / 2500 /
+4000 / 5600 / 6150 (one real rally car, exterior), onboard_3100, interior_3100 / 4000, turbo_dyno_4900 / 5350,
+plus full takes (rev sweeps, pass-bys, onboard contact mic) to cut more. Modes: cut = looped window,
+loop = steadiest window made seamless, shot = one-shot trimmed.
+
+| runtime file | freesound source | author | licence | mode | size |
+|---|---|---|---|---|---|
+| audio/engine/rallycross_idle_1650.ogg | [179668](https://freesound.org/people/ikbenraar/sounds/179668/) Rally_Cross_Idle and start.aif | ikbenraar | CC0 | cut | 32 KB |
+| audio/engine/rally_ext_1330.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | cut | 13 KB |
+| audio/engine/rally_ext_2500.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | cut | 49 KB |
+| audio/engine/rally_ext_4000.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | cut | 11 KB |
+| audio/engine/rally_ext_5600.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | cut | 16 KB |
+| audio/engine/rally_ext_6150.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | cut | 14 KB |
+| audio/engine/onboard_3100.ogg | [481726](https://freesound.org/people/craigsmith/sounds/481726/) R20-37-Constant Fast Car Engine.wav | craigsmith | CC0 | cut | 115 KB |
+| audio/engine/interior_3100.ogg | [152661](https://freesound.org/people/alexftw123/sounds/152661/) Car Acceleration Inside Car.wav | alexftw123 | CC0 | cut | 11 KB |
+| audio/engine/interior_4000.ogg | [152661](https://freesound.org/people/alexftw123/sounds/152661/) Car Acceleration Inside Car.wav | alexftw123 | CC0 | cut | 11 KB |
+| audio/engine/turbo_dyno_4900.ogg | [496171](https://freesound.org/people/editboy23/sounds/496171/) Import car revs on Chassis Dyno with Turbo.wav | editboy23 | CC0 | cut | 20 KB |
+| audio/engine/turbo_dyno_5350.ogg | [496171](https://freesound.org/people/editboy23/sounds/496171/) Import car revs on Chassis Dyno with Turbo.wav | editboy23 | CC0 | cut | 23 KB |
+| audio/engine/wrx_idle_revs.ogg | [273334](https://freesound.org/people/ulose2piranha/sounds/273334/) WRX - Exhaust sounds | ulose2piranha | CC0 | shot | 306 KB |
+| audio/engine/dyno_rev_sweep.ogg | [496171](https://freesound.org/people/editboy23/sounds/496171/) Import car revs on Chassis Dyno with Turbo.wav | editboy23 | CC0 | shot | 363 KB |
+| audio/engine/rallycross_start.ogg | [179667](https://freesound.org/people/ikbenraar/sounds/179667/) Rally_Cross_Start.aif | ikbenraar | CC0 | shot | 342 KB |
+| audio/engine/rally_passby.ogg | [377133](https://freesound.org/people/jaromarsalek/sounds/377133/) rally_car_passthru.wav | jaromarsalek | CC0 | shot | 176 KB |
+| audio/engine/racing_passby.ogg | [319397](https://freesound.org/people/Tito%20Lahaye/sounds/319397/) racingcar3.wav | Tito Lahaye | CC0 | shot | 207 KB |
+| audio/engine/ascona_passby_distant.ogg | [536281](https://freesound.org/people/eklensounds/sounds/536281/) Rally_Bohemia_V2_Sportcar_Passby_Opel_Ascona_A_Dis | eklensounds | CC0 | shot | 364 KB |
+| audio/engine/onboard_contact_mini.ogg | [669622](https://freesound.org/people/TheLittleCrow/sounds/669622/) Car Engine Contact Recording-Mini Cooper S 2019_Gu | TheLittleCrow | CC0 | shot | 293 KB |
+| audio/engine/underhood_accel.ogg | [141240](https://freesound.org/people/lovretta/sounds/141240/) Renault 19 underhood acceleration | lovretta | CC0 | shot | 380 KB |
+| audio/turbo/spool_blowoff.ogg | [659544](https://freesound.org/people/EwanPenman11/sounds/659544/) Turbo Spooling and Blow Off.WAV | EwanPenman11 | CC0 | shot | 63 KB |
+| audio/antilag/antilag_bangs.ogg | [797835](https://freesound.org/people/modusmogulus/sounds/797835/) Car Antilag (No cleanup, 32float) | modusmogulus | CC0 | shot | 106 KB |
+| audio/antilag/backfire_1.ogg | [105351](https://freesound.org/people/CeebFrack/sounds/105351/) BACKFIRE.ogg | CeebFrack | CC0 | shot | 20 KB |
+| audio/antilag/backfire_2.ogg | [385935](https://freesound.org/people/P%C3%B3l/sounds/385935/) S012_Engine_Backfire_Mono.wav | Pól | CC0 | shot | 8 KB |
+| audio/antilag/backfire_reverb.ogg | [675723](https://freesound.org/people/craigsmith/sounds/675723/) S41-25 Car backfires; reverberant.wav | craigsmith | CC0 | shot | 69 KB |
+| audio/gearbox/shift_lotus_up.ogg | [697836](https://freesound.org/people/conicity/sounds/697836/) Shifting Lotus Elise 1-6 Interior | conicity | CC0 | shot | 118 KB |
+| audio/gearbox/shift_lotus_down.ogg | [697837](https://freesound.org/people/conicity/sounds/697837/) Shifting Lotus Elise 6-1 Interior | conicity | CC0 | shot | 118 KB |
+| audio/gearbox/gear_select.ogg | [629324](https://freesound.org/people/greatsoundstube/sounds/629324/) gear select.wav | greatsoundstube | CC0 | shot | 20 KB |
+| audio/gearbox/column_select.ogg | [118243](https://freesound.org/people/E-Audio/sounds/118243/) Column Gear Select Up (mono).wav | E-Audio | CC0 | shot | 12 KB |
+| audio/gearbox/shift_elantra.ogg | [116598](https://freesound.org/people/mrmccormack/sounds/116598/) MrM_ElantraGearShfit.wav | mrmccormack | CC0 | shot | 68 KB |
+| audio/surface/gravel_tyres_1.ogg | [251661](https://freesound.org/people/OBXJohn/sounds/251661/) Tires on Gravel Road 1 | OBXJohn | CC0 | loop | 100 KB |
+| audio/surface/gravel_tyres_2.ogg | [251662](https://freesound.org/people/OBXJohn/sounds/251662/) Tires on Gravel Road 2 | OBXJohn | CC0 | loop | 164 KB |
+| audio/surface/gravel_road.ogg | [341069](https://freesound.org/people/seth-m/sounds/341069/) gravel road | seth-m | CC0 | loop | 66 KB |
+| audio/surface/gravel_long.ogg | [521272](https://freesound.org/people/leo153/sounds/521272/) driving on gravel road.wav | leo153 | CC0 | loop | 296 KB |
+| audio/surface/gravel_wheelspin.ogg | [152657](https://freesound.org/people/alexftw123/sounds/152657/) Wheel Spin on Gravel.wav | alexftw123 | CC0 | shot | 43 KB |
+| audio/surface/forest_road_gravel.ogg | [411206](https://freesound.org/people/straget/sounds/411206/) Going on a forest road gravel and grass.wav | straget | CC0 | loop | 230 KB |
+| audio/surface/gravel_interior.ogg | [784177](https://freesound.org/people/loganzsound/sounds/784177/) Honda CRV 2014 Interior Gravel Road 03 | loganzsound | CC0 | loop | 283 KB |
+| audio/surface/stones_hits.ogg | [179365](https://freesound.org/people/lolamadeus/sounds/179365/) Small Rock and Stone Hits.wav | lolamadeus | CC0 | shot | 160 KB |
+| audio/surface/gravel_impacts.ogg | [179341](https://freesound.org/people/lolamadeus/sounds/179341/) Gravel Impacts and Falls.wav | lolamadeus | CC0 | shot | 160 KB |
+| audio/surface/tarmac_interior_1.ogg | [383476](https://freesound.org/people/Daphne_in_Wonderland/sounds/383476/) Car interior driving 02.wav | Daphne_in_Wonderland | CC0 | loop | 282 KB |
+| audio/surface/tarmac_interior_2.ogg | [50910](https://freesound.org/people/RutgerMuller/sounds/50910/) In Car Driving.aif | RutgerMuller | CC0 | loop | 273 KB |
+| audio/surface/tarmac_interior_3.ogg | [179121](https://freesound.org/people/jc144940/sounds/179121/) Car Interior Driving Down Road.aiff | jc144940 | CC0 | loop | 290 KB |
+| audio/surface/tyre_squeak.ogg | [104026](https://freesound.org/people/RutgerMuller/sounds/104026/) Tires Squeaking.aif | RutgerMuller | CC0 | shot | 20 KB |
+| audio/surface/handbrake_turn_1.ogg | [76804](https://freesound.org/people/audible-edge/sounds/76804/) AE0090 Volvo 740 GLE handbrake turn 01.flac | audible-edge | CC0 | shot | 99 KB |
+| audio/surface/handbrake_turn_2.ogg | [76805](https://freesound.org/people/audible-edge/sounds/76805/) AE0091 Volvo 740 GLE handbrake turn 02.flac | audible-edge | CC0 | shot | 72 KB |
+| audio/surface/handbrake_turn_3.ogg | [71741](https://freesound.org/people/audible-edge/sounds/71741/) Nissan Maxima handbrake turn (04-25-2009).wav | audible-edge | CC0 | shot | 97 KB |
+| audio/surface/tyre_squeal.ogg | [71739](https://freesound.org/people/audible-edge/sounds/71739/) Chrysler LHS tire squeal 04 (04-25-2009).wav | audible-edge | CC0 | shot | 161 KB |
+| audio/surface/mud_stuck_wheelspin.ogg | [675266](https://freesound.org/people/craigsmith/sounds/675266/) S07-20 car stuck in mud; medium distance engine re | craigsmith | CC0 | shot | 393 KB |
+| audio/surface/mud_pool_loop.ogg | [783118](https://freesound.org/people/qubodup/sounds/783118/) Mudpool Loop with Background Sounds | qubodup | CC0 | loop | 130 KB |
+| audio/surface/puddle_splash.ogg | [563021](https://freesound.org/people/cookies+policy/sounds/563021/) Water Puddle Splash | cookies+policy | CC0 | shot | 48 KB |
+| audio/surface/puddle_car.ogg | [18412](https://freesound.org/people/Tristan/sounds/18412/) tg_on puddle+car.wav | Tristan | CC0 | shot | 372 KB |
+| audio/surface/offroad_4x4_dirt_puddles.ogg | [668552](https://freesound.org/people/felix.blume/sounds/668552/) Car driving in exterior, Toyota Landcruiser 4x4, m | felix.blume | CC0 | loop | 374 KB |
+| audio/surface/snow_ice_tyres.ogg | [71099](https://freesound.org/people/dunebuggy/sounds/71099/) tires_snow_ice_slow.wav | dunebuggy | CC0 | loop | 85 KB |
+| audio/surface/wet_snow_cars.ogg | [66048](https://freesound.org/people/Bidone/sounds/66048/) cars drive slow wet snow.mp3 | Bidone | CC0 | loop | 354 KB |
+| audio/surface/snow_crunch_steps.ogg | [559459](https://freesound.org/people/mshahen/sounds/559459/) Footsteps or Walking in Hard Crunchy Snow | mshahen | CC0 | loop | 162 KB |
+| audio/impact/car_crash.ogg | [237375](https://freesound.org/people/squareal/sounds/237375/) Car Crash | squareal | CC0 | shot | 44 KB |
+| audio/impact/car_crash_glass.ogg | [592388](https://freesound.org/people/magnuswaker/sounds/592388/) Car Crash (with Glass) | magnuswaker | CC0 | shot | 27 KB |
+| audio/impact/metal_hit.ogg | [321482](https://freesound.org/people/dslrguide/sounds/321482/) Metal Hit 2  | dslrguide | CC0 | shot | 15 KB |
+| audio/impact/hood_impact.ogg | [329516](https://freesound.org/people/LPA134/sounds/329516/) Hood Impact | LPA134 | CC0 | shot | 21 KB |
+| audio/impact/fast_collision.ogg | [332056](https://freesound.org/people/qubodup/sounds/332056/) Fast Collision | qubodup | CC0 | shot | 6 KB |
+| audio/impact/collision.ogg | [332058](https://freesound.org/people/qubodup/sounds/332058/) Collision | qubodup | CC0 | shot | 13 KB |
+| audio/impact/clank_collision.ogg | [151624](https://freesound.org/people/qubodup/sounds/151624/) Clank Car Crash Collision | qubodup | CC0 | shot | 9 KB |
+| audio/impact/tree_trunk_hits.ogg | [550918](https://freesound.org/people/Profispiesser/sounds/550918/) FXSaSc Wood Tree Trunk Impact Ground Forest 5 Vari | Profispiesser | CC0 | shot | 136 KB |
+| audio/impact/rock_smash.ogg | [512243](https://freesound.org/people/NeoSpica/sounds/512243/) Rock Smash | NeoSpica | CC0 | shot | 81 KB |
+| audio/impact/tree_falling.ogg | [139952](https://freesound.org/people/ecfike/sounds/139952/) A Tree Falling Down.wav | ecfike | CC0 | shot | 49 KB |
+| audio/glass/glass_break.ogg | [221528](https://freesound.org/people/unfa/sounds/221528/) Glass Break | unfa | CC0 | shot | 11 KB |
+| audio/glass/glass_smash.ogg | [244238](https://freesound.org/people/chewiesmissus/sounds/244238/) Glass Smash.wav | chewiesmissus | CC0 | shot | 21 KB |
+| audio/glass/breaking_glass_long.ogg | [204777](https://freesound.org/people/ngruber/sounds/204777/) Breaking Glass  | ngruber | CC0 | shot | 182 KB |
+| audio/ambience/rain_on_car_hood.ogg | [79872](https://freesound.org/people/RoofDog/sounds/79872/) Rain on Car Hood.wav | RoofDog | CC0 | loop | 492 KB |
+| audio/ambience/rain_inside_car.ogg | [219245](https://freesound.org/people/pulswelle/sounds/219245/) Inside Car - Raining Outside | pulswelle | CC0 | loop | 827 KB |
+| audio/ambience/rain_light_rural.ogg | [200273](https://freesound.org/people/jmbphilmes/sounds/200273/) Rain light 2 (rural) | jmbphilmes | CC0 | loop | 503 KB |
+| audio/ambience/rain_heavy.ogg | [507902](https://freesound.org/people/inuetc/sounds/507902/) Heavy Rain Sound - Inu Etc.mp3 | inuetc | CC0 | loop | 473 KB |
+| audio/ambience/wind_strong.ogg | [459981](https://freesound.org/people/florianreichelt/sounds/459981/) Strong Wind | florianreichelt | CC0 | loop | 405 KB |
+| audio/ambience/wind_inside_car.ogg | [82267](https://freesound.org/people/ra_gun/sounds/82267/) Wind-inside car-091007.wav | ra_gun | CC0 | loop | 741 KB |
+| audio/ambience/wind_in_trees.ogg | [150174](https://freesound.org/people/deleted_user_229898/sounds/150174/) wind in the trees | deleted_user_229898 | CC0 | loop | 733 KB |
+| audio/ambience/wind_strong_2.ogg | [97397](https://freesound.org/people/jpnien/sounds/97397/) Wind strong JPN.wav | jpnien | CC0 | loop | 269 KB |
+| audio/ambience/forest_spring_afternoon.ogg | [385280](https://freesound.org/people/bajko/sounds/385280/) sfx_amb_forest_spring_afternoon-01.wav | bajko | CC0 | loop | 1108 KB |
+| audio/ambience/wind_trees_birds.ogg | [538197](https://freesound.org/people/HighPeakEmma/sounds/538197/) Wind in the Trees with Birds.m4a | HighPeakEmma | CC0 | loop | 356 KB |
+| audio/ambience/forest_day.ogg | [517042](https://freesound.org/people/sonidosreales245/sounds/517042/) ForestDay_BW.66.wav | sonidosreales245 | CC0 | loop | 1052 KB |
+| audio/ambience/mountain_wind_birds.ogg | [288899](https://freesound.org/people/petebuchwald/sounds/288899/) Rocky Mountain Outdoors:  wind and birds | petebuchwald | CC0 | loop | 1189 KB |
+| audio/crowd/large_crowd_distance.ogg | [360703](https://freesound.org/people/eguobyte/sounds/360703/) Large_crowd_medium_distance_stereo.wav | eguobyte | CC0 | loop | 764 KB |
+| audio/crowd/roaring_crowd.ogg | [130568](https://freesound.org/people/benfree/sounds/130568/) RoaringCrowd.wav | benfree | CC0 | shot | 191 KB |
+| audio/crowd/crowd_cheering.ogg | [365132](https://freesound.org/people/SoundsExciting/sounds/365132/) Crowd Cheering | SoundsExciting | CC0 | shot | 234 KB |
+| audio/crowd/cheer_clap.ogg | [221568](https://freesound.org/people/AlaskaRobotics/sounds/221568/) cheering and clapping crowd 1 | AlaskaRobotics | CC0 | shot | 292 KB |
+| audio/crowd/applause_large.ogg | [160493](https://freesound.org/people/Bansemer/sounds/160493/) Large crowd applause.wav | Bansemer | CC0 | loop | 383 KB |
+| audio/crowd/rallycross_passby_commentator.ogg | [179666](https://freesound.org/people/ikbenraar/sounds/179666/) Rally_Cross_passing by and commentator.aif | ikbenraar | CC0 | shot | 272 KB |
+| audio/crowd/airhorn.ogg | [64476](https://freesound.org/people/guitarguy1985/sounds/64476/) airhorn.wav | guitarguy1985 | CC0 | shot | 129 KB |
+| audio/crowd/airhorn_short.ogg | [68999](https://freesound.org/people/guitarguy1985/sounds/68999/) airhorn-short.wav | guitarguy1985 | CC0 | shot | 41 KB |
+| audio/start/short_beep_countdown.ogg | [368779](https://freesound.org/people/gurie/sounds/368779/) Short beep countdown | gurie | CC0 | shot | 18 KB |
+| audio/start/countdown_signal.ogg | [385928](https://freesound.org/people/P%C3%B3l/sounds/385928/) S001_Countdown_Signal.wav | Pól | CC0 | shot | 28 KB |
+| audio/start/race_countdown.ogg | [434795](https://freesound.org/people/aditwayer/sounds/434795/) Race Countdown.wav | aditwayer | CC0 | shot | 61 KB |
+| audio/misc/flag_waving.ogg | [221090](https://freesound.org/people/AlaskaRobotics/sounds/221090/) waving flag | AlaskaRobotics | CC0 | loop | 131 KB |
+| audio/misc/helicopter_bell407.ogg | [348991](https://freesound.org/people/bzamecnik/sounds/348991/) Powerful helicopter sound Bell 407 OK-ALB | bzamecnik | CC0 | loop | 554 KB |
+
+
+### Co-driver calls -> assets/audio/codriver/<call>.ogg + index.json (CC-BY 4.0)
+"Rally Co-Driver Pacenote Cues" by SentientMattress, https://freesound.org/people/SentientMattress/sounds/833028/
+(radio-filtered real voice). Transcribed with faster-whisper (small.en), cut at the quietest point between
+calls (tools/split_codriver.py): 95 clips: countdown 5..1 + go; one..five left/right with "into" and "and"
+variants; opens, tightens, crest, over crest, jump, into/over jump, care, caution, double / triple caution,
+don't cut; distances 40..200 (every 10); onto mud / dirt / snow / asphalt / tarmac; hairpin left/right,
+square left/right (+ into / and); to finish. Missing: six, "long", "keep in/out", "brake": TTS or a new
+recording would fill them.
+
+## Credits (CC-BY: must appear in the credits screen)
+- "Rally Co-Driver Pacenote Cues" by SentientMattress (https://freesound.org/people/SentientMattress/sounds/833028/), CC BY 4.0. Changes: cut into single calls, faded.
+- "Mannequin Man" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0. Changes: mesh simplified, textures dropped (used as an animation clip source).
+
+## Needs owner download (login required; all free; check each licence on the page)
+- Driver for the cockpit, realistic race suit + helmet, CC-BY 4.0, 19.7k tris, T-pose:
+  "car racer driver, T pose" by Chenzoss https://sketchfab.com/3d-models/car-racer-driver-t-pose-938a6ebaa28e46f380240b43a8c2a008
+  Lower-poly alternative: "Race Car Driver" by tomkart (CC-BY, 5.1k) https://sketchfab.com/3d-models/race-car-driver-a8503189a20a441893b66e4c57d3231b
+  Then rig it on https://www.mixamo.com (auto-rigger) and take Mixamo "Driving" / "Sitting" clips (Adobe login; Mixamo terms allow use in games).
+- Hay bales: "Hay bales" by Zbrojmistrz (CC-BY, 3.1k, realistic) https://sketchfab.com/3d-models/hay-bales-d6e087f9a2a9416c94918f0503943c17 ;
+  photoscan "Hay bales" by Abby Crawford (CC-BY, 333k, needs decimation) https://sketchfab.com/3d-models/hay-bales-9a9f28d0e59a43e49d860912c47b8767 ;
+  "Hay bale" by NoodlePoodle (CC-BY, 9.5k, + snowy version) https://sketchfab.com/3d-models/hay-bale-e01a6a0f9ed843279adfac2427c99679
+- Traffic cones / barricades / lights: "Traffic Cones" by NotAnotherApocalypticCo. (CC-BY, 13 meshes, 4K PBR) https://sketchfab.com/3d-models/traffic-cones-e03b1d2dfdc0416bb8324d15573ea60c
+- Tent canopy for service / spectator areas: "Tent Canopy - rectangular" by MozillaHubs (CC-BY, 2k) https://sketchfab.com/3d-models/tent-canopy-rectangular-256b7c9e92d54a49af295be120b5ec59
+- Original WAV/FLAC of any sound above (higher quality than the previews): the freesound page of each id, free login.
+- Not found anywhere free: a start / finish arch or gantry, timing boards and rally-style spectator cars that
+  look real; recommended to build them in code (simple geometry) with the sign faces and prop textures above.

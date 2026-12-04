@@ -142,7 +142,9 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           alb *= mix(.88, 1.08, fbm2(vec2(vRU.y / 60., u * .05)));
           // wet: darker, puddles collect in ruts and dips, rain rings on them
           float pud = smoothstep(.55, .72, fbm2(vec2(vRU.y * .09, u * .35)) + rutD * .25) * uWet * (1. - sh) * (1. - uSnowRoad);
-          alb *= 1. - uWet * .3; rough = mix(rough, .3, uWet * .6);
+          // wet gravel: water fills the pores (albedo -45 %), a film glazes the compacted lanes (glossy),
+          // loose stone on the crown and berms stays rougher; specular AA (look.js) keeps it from sparkling
+          alb *= 1. - uWet * .45; rough = mix(rough, mix(.32, .14, rutD), uWet * .8);
           alb = mix(alb, alb * .45, pud); rough = mix(rough, .03, pud);
           vec2 rp = p * 3.; vec2 ri = floor(rp); vec2 rf = fract(rp) - .5; float rt = fract(uTime * .9 + hsh(ri) );
           float ring = uRain * pud * smoothstep(.04, 0., abs(length(rf) - rt * .45)) * (1. - rt);

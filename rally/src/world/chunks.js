@@ -4,6 +4,7 @@
 // one is in), and dropped 4 s after leaving the radius. Generated data is cached (LRU).
 import * as THREE from 'three';
 import { CHUNK, KIND, IREC } from '../gen/chunk.js';
+import { VegPool } from './vegpool.js';
 
 const RINGS = [75, 260, 620];     // LOD 0 / 1 / 2 boundaries (m); beyond = LOD 3
 export class Chunks {
@@ -20,6 +21,7 @@ export class Chunks {
       this.workers.push(w);
     })));
     this.colliders = new Map();   // chunk key -> obstacle list for physics
+    this.veg = new VegPool(scene, lib, q, o => this.onAdd?.(o));   // vegetation: global instancing, per-instance LOD bands
   }
   key(cx, cz) { return cx + ',' + cz; }
   // Horizon: one coarse mesh out to q.farField, rebuilt (in a worker) every 700 m of travel.
@@ -75,36 +77,24 @@ export class Chunks {
     tg.setAttribute('position', new THREE.BufferAttribute(T.pos, 3)); tg.setAttribute('normal', new THREE.BufferAttribute(T.nor, 3));
     tg.setAttribute('aMat', new THREE.BufferAttribute(T.mat, 4)); tg.setAttribute('aAux', new THREE.BufferAttribute(T.aux, 3)); tg.setIndex(new THREE.BufferAttribute(T.idx, 1));
     tg.computeBoundingSphere();
-    const tm = new THREE.Mesh(tg, this.mats.terrain); tm.receiveShadow = d.lod <= 1; g.add(tm);
+    const tm = new THREE.Mesh(tg, this.mats.terrain); tm.receiveShadow = d.lod <= 1; tm.castShadow = d.lod <= (this.q.shadowLod ?? 1) && this.q.shadows > 0; g.add(tm);   // banks / ridges shadow the road
     if (d.road) {
       const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(d.road.pos, 3));
       rg.setAttribute('aRU', new THREE.BufferAttribute(d.road.uv, 2)); rg.setAttribute('aSf', new THREE.BufferAttribute(d.road.sf, 2)); rg.setIndex(new THREE.BufferAttribute(d.road.idx, 1));
       rg.computeVertexNormals(); rg.computeBoundingSphere();
       const rm = new THREE.Mesh(rg, this.mats.road); rm.receiveShadow = true; g.add(rm);
     }
-    let inst = 0; const tier = Math.min(2, d.lod), m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3();
-    const obst = [];
+    // vegetation: physics obstacles here, drawing in the shared pool (per-instance LOD)
+    let inst = 0; const obst = [];
     d.veg.forEach((arr, ki) => {
-      if (!arr) return; const kind = KIND[ki], parts = this.lib[kind]?.[tier]; const n = arr.length / IREC;
-      if (d.lod <= 1) for (let i = 0; i < n; i++) {   // physics obstacles (trees, rocks, logs, stumps)
-        const o = i * IREC, sc = arr[o + 4], x = arr[o] + d.cx * CHUNK, z = arr[o + 2] + d.cz * CHUNK;
-        if (ki <= 3) obst.push({ t: 0, x, z, y: arr[o + 1], r: (this.lib[kind].trunkR || 0.25) * sc + 0.05, h: 30 });
-        else if (kind === 'rock' || kind === 'mossRock') { const sz = this.lib[kind].size; obst.push({ t: 1, x, z, y: arr[o + 1], r: Math.max(sz.x, sz.z) * 0.42 * sc, h: sz.y * sc }); }
-        else if (kind === 'stump') obst.push({ t: 1, x, z, y: arr[o + 1], r: 0.35 * sc, h: 0.6 * sc });
-      }
-      if (!parts || !parts.length) return;
-      for (const p of parts) {
-        const im = new THREE.InstancedMesh(p.geo, p.mat, n);
-        for (let i = 0; i < n; i++) {
-          const o = i * IREC; v.set(arr[o], arr[o + 1] - 0.05, arr[o + 2]); e.set(arr[o + 5], arr[o + 3], arr[o + 6]); qq.setFromEuler(e);
-          const sc = arr[o + 4]; s.set(sc, sc, sc); im.setMatrixAt(i, m4.compose(v, qq, s));
-          if (p.mat.vertexColors !== true) { /* tint via instanceColor */ }
-        }
-        if (n && 'setColorAt' in im) { const col = new THREE.Color(); for (let i = 0; i < n; i++) { const t = arr[i * IREC + 7]; im.setColorAt(i, col.setRGB(t, t * (0.97 + 0.06 * (i % 3) / 2), t * 0.95)); } }
-        im.computeBoundingSphere(); im.castShadow = p.shadow && d.lod === 0 && this.q.shadows > 0; im.receiveShadow = d.lod === 0;
-        g.add(im); inst += n;
+      if (!arr) return; const kind = KIND[ki], ob = this.lib[kind]?.obst, n = arr.length / IREC; inst += n;
+      if (!ob || d.lod > 1) return;
+      for (let i = 0; i < n; i++) {
+        const o = i * IREC, sc = arr[o + 4];
+        obst.push({ t: ob.rock ? 1 : 0, x: arr[o] + d.cx * CHUNK, z: arr[o + 2] + d.cz * CHUNK, y: arr[o + 1], r: ob.r * sc + (ob.rock ? 0 : 0.0), h: ob.h * (ob.rock ? sc : 1) });
       }
     });
+    this.veg.set(k, d.cx * CHUNK, d.cz * CHUNK, d.veg);
     g.userData = { lod: d.lod, inst }; g.matrixAutoUpdate = false; g.updateMatrix(); g.traverse(o => { if (o !== g) { o.matrixAutoUpdate = false; o.updateMatrix(); } });
     this.scene.add(g); this.onAdd?.(g);
     if (old) this.dispose(old.group);
@@ -112,7 +102,8 @@ export class Chunks {
     this.colliders.set(k, obst);
     this.stats.instances = [...this.live.values()].reduce((a, c) => a + c.inst, 0);
   }
-  drop(k) { const c = this.live.get(k); if (!c) return; this.dispose(c.group); this.live.delete(k); this.colliders.delete(k); }
+  drop(k) { const c = this.live.get(k); if (!c) return; this.dispose(c.group); this.live.delete(k); this.colliders.delete(k); this.veg.remove(k); }
+  vegUpdate(camera) { this.veg.update(camera); this.stats.vegDrawn = this.veg.stats.drawn; }
   dispose(g) { this.scene.remove(g); g.traverse(o => { if (o.isMesh && !o.isInstancedMesh) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); }
   // Obstacles within radius r of (x,z): for the vehicle's collision pass.
   obstacles(x, z, out) {

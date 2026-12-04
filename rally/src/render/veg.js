@@ -1,85 +1,227 @@
-// Vegetation library: per KIND, the parts (geometry + material) drawn at each tier.
-// tier 0 = near chunks (LOD0), 1 = mid chunks (LOD1), 2 = far chunks (impostors / nothing).
+// Vegetation library (step 3 rebuild): every KIND maps to real assets per distance band.
+//  Trees (Poly Haven fir_tree_01 / pine_tree_01 / saplings, CC0): real trunk + branch geometry
+//    (meshoptimizer LODs) carrying cards that sit exactly where the real needle sprays are, textured
+//    from renders of the real needle geometry (tools/build_trees.mjs + tools/bake/vegbake.html);
+//    crown occlusion + crown normal per card vertex; translucency; wind. Far: octahedral
+//    (hemisphere) impostors baked from the real model with albedo, normal and depth, 3-frame
+//    blending, lit by the scene sun, casting shadows.
+//  Ground cover / dead wood / rocks: scanned assets (tools/build_veg.mjs), grass and ferns take
+//    the colour of the ground they stand on (terrain texture at the instance position).
+// lib[kind] = { bands: [{ d, parts: [{ geo, mat, shadow }] }], obst: { r, h } | null, size: Vector3 }
+// Band d = maximum camera distance for that band (metres, before q.lodScale).
 import * as THREE from 'three';
-import { pineGeometry, PINE } from './pine.js';
-import { foliageMaterial, barkMaterial, needles, U } from './materials.js';
-import { model } from './assets.js';
+import { U } from './materials.js';
+import { model, set } from './assets.js';
+import { LOOK } from './look.js';
 import { KIND } from '../gen/chunk.js';
+import { BIOMES } from '../gen/world.js';
 
-const MODEL = { rock: 'rock_07', mossRock: 'rock_moss_set_01', stump: 'tree_stump_01', log: 'dead_tree_trunk', fern: 'fern_02', shrub: 'shrub_03', branches: 'dry_branches_medium_01', roadStone: 'rock_09' };
-const MODEL_SIZE = { rock: 1.0, mossRock: 1.4, stump: 1.0, log: 1.0, fern: 1.0, shrub: 1.0, branches: 1.0, roadStone: 1.0 };
-function addWind(m, k) {
+const BASE = new URL('../../assets/veg/', import.meta.url).href;
+export const VU = { uSun: { value: LOOK.sunDir } };
+const tl = new THREE.TextureLoader();
+const TEX = new Map();
+function vtex(name, { srgb = false, flip = false, q }) {
+  const key = name + srgb + flip; if (TEX.has(key)) return TEX.get(key);
+  const t = tl.load(`${BASE}tex/${q}/${name}.webp`); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.flipY = flip;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; TEX.set(key, t); return t;
+}
+async function bin(name) { const [j, b] = await Promise.all([fetch(BASE + name + '.json').then(r => r.json()), fetch(BASE + name + '.bin').then(r => r.arrayBuffer())]); return [j, b]; }
+function geom(b, p, extra = {}) {
+  const A = (T, [o, n]) => new T(b, o, n), g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(A(Float32Array, p.pos), 3)); g.setAttribute('normal', new THREE.BufferAttribute(A(Float32Array, p.nor), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(A(Float32Array, p.uv), 2)); g.setIndex(new THREE.BufferAttribute(A(Uint32Array, p.idx), 1));
+  for (const [k, [n, sz]] of Object.entries(extra)) g.setAttribute(k, new THREE.BufferAttribute(A(Float32Array, n), sz));
+  g.computeBoundingSphere(); return g;
+}
+
+// ---------- shared shader pieces ----------
+const WIND_PARS = 'uniform float uTime, uWindK, uFlut; uniform vec2 uWind;';
+// trunk sway grows with height^2; branch tips flutter (amplitude from distance to the trunk)
+const WIND = /* glsl */`
+  vec3 ip = vec3(0.);
+  #ifdef USE_INSTANCING
+  ip = instanceMatrix[3].xyz;
+  #endif
+  float ph = uTime * 1.25 + ip.x * .071 + ip.z * .053;
+  float sw = uWindK * transformed.y * transformed.y;
+  transformed.xz += uWind * sw * (sin(ph) * .6 + sin(ph * 2.3 + 1.7) * .3);
+  float lr = length(transformed.xz);
+  transformed.y += uFlut * lr * sin(uTime * 3.1 + transformed.x * 2.3 + transformed.z * 1.9 + ip.x) * length(uWind);
+`;
+function windMat(m, k, flut, key, extra) {
   const prev = m.onBeforeCompile;
-  m.onBeforeCompile = (s, r) => { prev?.(s, r); Object.assign(s.uniforms, U, { uWindK: { value: k } });
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uWindK; uniform vec2 uWind;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vec3 ip = vec3(0.);
-        #ifdef USE_INSTANCING
-        ip = instanceMatrix[3].xyz;
-        #endif
-        transformed.xz += uWind * uWindK * transformed.y * transformed.y * sin(uTime * 2.1 + ip.x * .3 + ip.z * .2 + transformed.y * 2.);`); };
-  m.customProgramCacheKey = () => 'wind' + k;
+  m.onBeforeCompile = (s, r) => {
+    prev?.call(m, s, r);
+    Object.assign(s.uniforms, U, VU, { uWindK: { value: k }, uFlut: { value: flut } });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + WIND_PARS).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WIND);
+    extra?.(s);
+  };
+  m.customProgramCacheKey = () => key;
+  return m;
 }
-function grassClump() {
-  // 14 curved blades, vertex colours from base (dark) to tip (straw-green)
-  const p = [], c = [], n = [], idx = []; const base = new THREE.Color(0x2e3a1c), tip = new THREE.Color(0x8c9a55);
-  let s = 7;
-  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  for (let b = 0; b < 14; b++) {
-    const a = rnd() * 6.28, r = rnd() * 0.18, h = 0.25 + rnd() * 0.45, lean = 0.1 + rnd() * 0.3, w = 0.012 + rnd() * 0.01;
-    const bx = Math.cos(a) * r, bz = Math.sin(a) * r, dx = Math.cos(a), dz = Math.sin(a), k0 = p.length / 3;
-    for (let i = 0; i <= 3; i++) {
-      const t = i / 3, y = h * t, off = lean * t * t, ww = w * (1 - t * 0.9);
-      p.push(bx + dx * off - dz * ww, y, bz + dz * off + dx * ww, bx + dx * off + dz * ww, y, bz + dz * off - dx * ww);
-      const col = base.clone().lerp(tip, t); c.push(col.r, col.g, col.b, col.r, col.g, col.b); n.push(dx * 0.3, 1, dz * 0.3, dx * 0.3, 1, dz * 0.3);
+// light through thin foliage toward the eye (back-lit needles / grass glow), and crown normal blend
+function foliageExtra({ crown = false, ground = false, groundTex = null, bias = -0.6 } = {}) {
+  return s => {
+    let mapCode = `vec4 sampledDiffuseColor = texture2D(map, vMapUv, ${bias.toFixed(2)}); diffuseColor *= sampledDiffuseColor;`;
+    if (crown) {
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 crown; attribute float shade; varying vec3 vCrownV; varying float vShade;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vShade = shade; vec3 cn = crown;
+          #ifdef USE_INSTANCING
+          cn = mat3(instanceMatrix) * cn;
+          #endif
+          vCrownV = normalize(mat3(viewMatrix) * mat3(modelMatrix) * cn);`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCrownV; varying float vShade;')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(mix(normal, vCrownV, .5));');
+      mapCode += ' diffuseColor.rgb *= vShade;';
     }
-    for (let i = 0; i < 3; i++) { const q = k0 + i * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
-  }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setIndex(idx); g.computeBoundingSphere();
-  return g;
+    if (ground) {
+      // colour from the ground under the plant: terrain textures sampled at the instance position
+      Object.assign(s.uniforms, { tG0: { value: groundTex[0] }, tG1: { value: groundTex[1] }, uGS: { value: groundTex[2] } });
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform sampler2D tG0, tG1; uniform vec2 uGS; attribute vec2 aInst; varying vec3 vGround; varying float vH;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vec3 wp0 = vec3(0.);
+          #ifdef USE_INSTANCING
+          wp0 = instanceMatrix[3].xyz;
+          #endif
+          vec3 g0 = textureLod(tG0, wp0.xz * uGS.x, 7.).rgb, g1 = textureLod(tG1, wp0.xz * uGS.y, 7.).rgb;
+          vGround = mix(g1, g0, aInst.x); vH = transformed.y;`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGround; varying float vH;');
+      mapCode += ` float bh = smoothstep(.0, .3, vH); diffuseColor.rgb = mix(vGround * .75, diffuseColor.rgb, .35 + .65 * bh) * mix(.55, 1., bh);`;
+    }
+    s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', mapCode)
+      // alpha to coverage without three's fwidth sharpening: mip-averaged needle / blade coverage stays
+      // partial (sky shows through sprays at distance instead of solid blobs)
+      .replace('#include <alphatest_fragment>', `#ifdef ALPHA_TO_COVERAGE
+          diffuseColor.a = clamp((diffuseColor.a - .22) / .42, 0., 1.); if (diffuseColor.a < .03) discard;
+        #else
+          if (diffuseColor.a < alphaTest) discard;
+        #endif`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      { vec3 V = normalize(vViewPosition); vec3 L = normalize((viewMatrix * vec4(uSun, 0.)).xyz);
+        float back = pow(max(dot(V, L), 0.), 5.) * .75 + .08;
+        reflectedLight.directDiffuse += diffuseColor.rgb * vec3(.85, 1., .5) * back * ${crown ? 'vShade *' : ''} 1.2; }`)
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSun;');
+  };
 }
-// Bake a side view of a tree into an RGBA texture for the impostor.
-function bakeImpostor(renderer, wood, leaves, H, R, bark, fol) {
-  const W = 256, Hh = 512, rt = new THREE.WebGLRenderTarget(W, Hh, { samples: 4 });
-  const sc = new THREE.Scene(), cam = new THREE.OrthographicCamera(-R * 1.15, R * 1.15, H * 1.05, -0.05 * H, 0.1, 100);
-  cam.position.set(0, 0, 50); cam.lookAt(0, 0, 0);
-  sc.add(new THREE.AmbientLight(0xffffff, 1.6)); const d = new THREE.DirectionalLight(0xffffff, 1.6); d.position.set(0.3, 1, 1); sc.add(d);
-  const bm = new THREE.MeshLambertMaterial({ map: bark.map }), fm = new THREE.MeshLambertMaterial({ map: fol.map, alphaTest: 0.42, side: THREE.DoubleSide });
-  sc.add(new THREE.Mesh(wood, bm)); if (leaves) sc.add(new THREE.Mesh(leaves, fm));
-  const prevT = renderer.getRenderTarget(), prevC = renderer.getClearColor(new THREE.Color()), prevA = renderer.getClearAlpha(), xr = renderer.xr.enabled;
-  renderer.xr.enabled = false; renderer.setRenderTarget(rt); renderer.setClearColor(0x2a3320, 0); renderer.clear(); renderer.render(sc, cam);
-  renderer.setRenderTarget(prevT); renderer.setClearColor(prevC, prevA); renderer.xr.enabled = xr; bm.dispose(); fm.dispose();
-  // two crossed quads
-  const q = (rot) => { const g = new THREE.PlaneGeometry(R * 2.3, H * 1.1, 1, 1); g.translate(0, H * 0.5 - 0.05 * H + 0.05 * H, 0); g.rotateY(rot);
-    const nm = g.attributes.normal; for (let i = 0; i < nm.count; i++) nm.setXYZ(i, nm.getX(i) * 0.5, 0.85, nm.getZ(i) * 0.5); return g; };
-  const geo = mergeTwo(q(0), q(Math.PI / 2));
-  const mat = new THREE.MeshStandardMaterial({ map: rt.texture, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 });
-  addWind(mat, 0.0006);
-  return { geo, mat };
-}
-function mergeTwo(a, b) { const g = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'uv']) { const A = a.attributes[k].array, Bb = b.attributes[k].array, o = new Float32Array(A.length + Bb.length); o.set(A); o.set(Bb, A.length); g.setAttribute(k, new THREE.BufferAttribute(o, a.attributes[k].itemSize)); } const ia = a.index.array, ib = b.index.array, off = a.attributes.position.count; g.setIndex([...ia, ...Array.from(ib, v => v + off)]); g.computeBoundingSphere(); return g; }
 
-export async function buildVegLib(renderer, q) {
-  const bark = barkMaterial(), fol = foliageMaterial(needles(), { alphaToCoverage: q.msaa > 0 });
-  const lib = {};
-  for (const k of ['pineA', 'pineB', 'pineC', 'deadPine']) {
-    const g0 = pineGeometry(k, 0), g1 = pineGeometry(k, 1);
-    const imp = bakeImpostor(renderer, g0.wood, g0.leaves, g0.height, PINE[k].r + 0.4, bark, fol);
-    const parts = g => [{ geo: g.wood, mat: bark, shadow: true }, ...(g.leaves ? [{ geo: g.leaves, mat: fol, shadow: true }] : [])];
-    lib[k] = [parts(g0), parts(g1), [{ geo: imp.geo, mat: imp.mat, shadow: false }]];
-    lib[k].trunkR = 0.28 * PINE[k].taper;
+// ---------- octahedral impostor ----------
+const IMP_VERT = /* glsl */`
+uniform float uN, uR, uCy; varying vec2 vF0, vF1, vF2; varying vec3 vW; varying vec3 vBX, vBY, vBZ;
+vec3 octDec(vec2 uv){ vec2 t = uv * 2. - 1.; vec2 p = vec2(t.x + t.y, t.x - t.y) * .5; float y = max(1. - abs(p.x) - abs(p.y), 0.); return normalize(vec3(p.x, y, p.y)); }
+vec2 octEnc(vec3 d){ d.y = max(d.y, .02); d /= (abs(d.x) + abs(d.y) + abs(d.z)); vec2 p = d.xz; return vec2(p.x + p.y, p.x - p.y) * .5 + .5; }
+void frameBasis(vec3 d, out vec3 x, out vec3 y){ vec3 up = abs(d.y) > .999 ? vec3(0.,0.,-1.) : vec3(0.,1.,0.); x = normalize(cross(up, d)); y = cross(d, x); }
+vec2 frameUV(vec2 cell, vec3 P){ vec3 d = octDec(cell / (uN - 1.)); vec3 x, y; frameBasis(d, x, y); vec3 q = P - vec3(0., uCy, 0.); return vec2(dot(q, x), dot(q, y)) / uR * .5 + .5; }
+`;
+function impostorMaterial(cTex, nTex, t, q, depth = false) {
+  const m = depth ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: 0.5, map: cTex })
+    : new THREE.MeshStandardMaterial({ map: cTex, alphaTest: 0.45, roughness: 0.9, metalness: 0, alphaToCoverage: !depth && q.msaa > 0 });
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, { uN: { value: t.n }, uR: { value: t.R }, uCy: { value: t.cy }, tImpN: { value: nTex } }, VU);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + IMP_VERT + 'varying vec3 vWgt; varying vec4 vCells; varying vec2 vCell2;')
+      .replace('#include <begin_vertex>', `
+        mat4 im = modelMatrix;
+        #ifdef USE_INSTANCING
+        im = modelMatrix * instanceMatrix;
+        #endif
+        vec3 camL = (inverse(im) * vec4(cameraPosition, 1.)).xyz;
+        vec3 V = normalize(camL - vec3(0., uCy, 0.)); V.y = max(V.y, .02); V = normalize(V);
+        vec3 bx, by; frameBasis(V, bx, by);
+        vec3 transformed = vec3(0., uCy, 0.) + (position.x * bx + position.y * by) * uR;
+        vec2 g = octEnc(V) * (uN - 1.); vec2 c0 = clamp(floor(g), 0., uN - 2.); vec2 f = g - c0;
+        vec2 c1, c2; vec3 w;
+        if (f.x > f.y) { c1 = c0 + vec2(1., 0.); c2 = c0 + vec2(1., 1.); w = vec3(1. - f.x, f.x - f.y, f.y); }
+        else { c1 = c0 + vec2(0., 1.); c2 = c0 + vec2(1., 1.); w = vec3(1. - f.y, f.y - f.x, f.x); }
+        vF0 = frameUV(c0, transformed); vF1 = frameUV(c1, transformed); vF2 = frameUV(c2, transformed);
+        vWgt = w; vCells = vec4(c0, c1); vCell2 = c2;
+        mat3 nm = mat3(viewMatrix) * mat3(im); vBX = normalize(nm[0]); vBY = normalize(nm[1]); vBZ = normalize(nm[2]);
+      `)
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0., 0., 1.);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+        uniform float uN; uniform sampler2D tImpN; varying vec2 vF0, vF1, vF2; varying vec3 vWgt; varying vec4 vCells; varying vec2 vCell2; varying vec3 vBX, vBY, vBZ;
+        vec2 cellUV(vec2 c, vec2 f){ return (c + clamp(f, .004, .996)) / uN; }
+        vec4 impS(sampler2D t){ return texture2D(t, cellUV(vCells.xy, vF0)) * vWgt.x + texture2D(t, cellUV(vCells.zw, vF1)) * vWgt.y + texture2D(t, cellUV(vCell2, vF2)) * vWgt.z; }`)
+      .replace('#include <map_fragment>', `vec4 ic = impS(map); diffuseColor *= ic;`)
+      .replace('#include <alphatest_fragment>', 'if (diffuseColor.a < .45) discard;');
+    if (!depth) s.fragmentShader = s.fragmentShader
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+        { vec3 on = impS(tImpN).xyz * 2. - 1.; normal = normalize(vBX * on.x + vBY * on.y + vBZ * on.z); }`)
+      .replace('#include <normal_fragment_maps>', '')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        { vec3 V = normalize(vViewPosition); vec3 L = normalize((viewMatrix * vec4(uSun, 0.)).xyz);
+          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(.85, 1., .5) * (pow(max(dot(V, L), 0.), 5.) * .6 + .05); }`)
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSun;');
+  };
+  m.customProgramCacheKey = () => 'imp2' + (depth ? 'd' : '');
+  return m;
+}
+let impQuad; const quad = () => impQuad || (impQuad = (() => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5); return g; })());
+
+// distance bands per kind group (metres, PC; multiplied by q.lodScale)
+const BANDS = {
+  tree: [40, 95, Infinity], sap: [30, 70], deadTree: [45, 120], grass: [14, 32], fern: [18, 42], shrub: [32, 90],
+  rock: [35, 120], log: [35, 110], small: [18, 40],
+};
+// kind -> asset
+const TREE_K = { fir0: 'fir0', fir1: 'fir1', fir2: 'fir2', pine0: 'pine0', pine1: 'pine1', pine2: 'pine2', snag: 'snag', sapFir: 'sapFir', sapPine: 'sapPine' };
+const PROP_K = { deadTree: ['deadTree', 'deadTree'], mossRock: ['mossRockA', 'rock'], mossRock2: ['mossRockB', 'rock'], mossRock3: ['mossRockC', 'rock'], boulder: ['boulder', 'rock'],
+  stump: ['stump', 'log'], log: ['logLarge', 'log'], logPine: ['logPine', 'log'], logTrunk: ['logTrunk', 'log'], roots: ['roots', 'log'],
+  fern: ['fernA', 'fern'], fern2: ['fernB', 'fern'], shrub: ['shrubA', 'shrub'], shrub2: ['shrubB', 'shrub'], weed: ['weed', 'fern'],
+  grass: ['grassA', 'grass'], grass2: ['grassB', 'grass'], grass3: ['grassC', 'grass'], grassDry: ['grassDry', 'grass'], twigs: ['twigs', 'small'], scrub: ['scrub', 'shrub'], quiver: ['quiver', 'small'] };
+const OLD_K = { rock: ['rock_07', 'rock'], roadStone: ['rock_09', 'small'], branches: ['dry_branches_medium_01', 'small'] };
+const WINDY = { fern: [0.18, 0.02], shrub: [0.012, 0.015], grass: [0.55, 0.0], small: [0, 0], rock: [0, 0], log: [0, 0], deadTree: [0.0008, 0.0] };
+
+export async function buildVegLib(renderer, q, world) {
+  const tq = q.texQ || 'hi', s = q.lodScale || 1, ms = q.msaa > 0;
+  const B = BIOMES[world?.biome || 'forest'], gs = [set(B.ground[0]).diff, set(B.ground[1]).diff, new THREE.Vector2(1 / 3.2, 1 / 2.4)];
+  const [TJ, TB] = await bin('trees'), [PJ, PB] = await bin('props');
+  const lib = {}, mats = new Map();
+  const band = (key, list) => BANDS[key].map((d, i) => ({ d: d * s, parts: list[i] || [] }));
+  // ---- trees ----
+  const cardMat = {};
+  for (const sp of ['fir', 'pine']) {
+    const m = new THREE.MeshStandardMaterial({ map: vtex(`cards_${sp}_c`, { srgb: true, flip: true, q: tq }), normalMap: vtex(`cards_${sp}_n`, { flip: true, q: tq }), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.82, metalness: 0, alphaToCoverage: ms });
+    cardMat[sp] = windMat(m, 0.0011, 0.012, 'cards2', foliageExtra({ crown: true }));
   }
-  await Promise.all(Object.entries(MODEL).map(async ([k, id]) => {
+  const woodMat = (tex) => { const k = 'w' + tex.diff; if (mats.has(k)) return mats.get(k);
+    const m = new THREE.MeshStandardMaterial({ map: vtex(tex.diff, { srgb: true, q: tq }), normalMap: tex.nor && vtex(tex.nor, { q: tq }), roughnessMap: tex.arm && vtex(tex.arm, { q: tq }), roughness: 1, metalness: 0 });
+    windMat(m, 0.0011, 0.004, 'wood2'); mats.set(k, m); return m; };
+  for (const [kind, id] of Object.entries(TREE_K)) {
+    const t = TJ.trees[id]; if (!t) continue;
+    const lodParts = t.lods.map(l => [
+      ...l.wood.map(w => ({ geo: geom(TB, w), mat: woodMat(w.tex), shadow: true })),
+      ...(l.cards ? [{ geo: geom(TB, l.cards, { crown: [l.cards.crown, 3], shade: [l.cards.shade, 1] }), mat: cardMat[t.sp], shadow: true }] : []),
+    ]);
+    let parts = lodParts;
+    if (!t.small) {
+      const imp = { n: TJ.imp.n, R: Math.hypot(t.height / 2, t.radius) * 1.02, cy: t.height / 2 };
+      const cT = vtex(`imp_${id}_c`, { srgb: true, flip: true, q: tq }), nT = vtex(`imp_${id}_n`, { flip: true, q: tq });
+      for (const x of [cT, nT]) { x.wrapS = x.wrapT = THREE.ClampToEdgeWrapping; }
+      const mat = impostorMaterial(cT, nT, imp, q), dm = impostorMaterial(cT, nT, imp, q, true);
+      parts = [...lodParts, [{ geo: quad(), mat, depthMat: dm, shadow: true, imp: true }]];
+    }
+    lib[kind] = { bands: band(t.small ? 'sap' : 'tree', parts), obst: t.small ? null : { r: t.trunkR + 0.05, h: 30 }, size: new THREE.Vector3(t.radius * 2, t.height, t.radius * 2), height: t.height };
+  }
+  // ---- scanned props ----
+  const propMat = (p, grp, ground) => { const k = p.tex.map + grp + ground; if (mats.has(k)) return mats.get(k);
+    const m = new THREE.MeshStandardMaterial({ map: p.tex.map && vtex(p.tex.map, { srgb: true, q: tq }), normalMap: p.tex.nor && vtex(p.tex.nor, { q: tq }), roughnessMap: p.tex.arm && vtex(p.tex.arm, { q: tq }),
+      roughness: 1, metalness: 0, side: p.double ? THREE.DoubleSide : THREE.FrontSide, alphaTest: p.cut ? 0.45 : 0, alphaToCoverage: p.cut && ms });
+    const [wk, fl] = WINDY[grp] || [0, 0];
+    if (p.cut) windMat(m, wk, fl, 'prop' + grp + ground, foliageExtra({ ground, groundTex: gs }));
+    else if (wk) windMat(m, wk, fl, 'propw' + grp);
+    mats.set(k, m); return m; };
+  for (const [kind, [id, grp]] of Object.entries(PROP_K)) {
+    const P = PJ.props[id]; if (!P) continue;
+    const ground = grp === 'grass' || grp === 'fern';
+    const lods = P.lods.map((l, L) => l.map(p => ({ geo: geom(PB, p), mat: propMat(p, grp, ground), shadow: L === 0 && (grp === 'rock' || grp === 'log' || grp === 'shrub' || grp === 'deadTree'), ground })));
+    const size = new THREE.Vector3(...P.size);
+    const obst = grp === 'rock' ? { r: Math.max(size.x, size.z) * 0.4, h: size.y, rock: true } : (kind === 'stump' ? { r: 0.45, h: 0.5, rock: true } : kind === 'deadTree' ? { r: 0.15, h: 2.5 } : null);
+    lib[kind] = { bands: band(grp, lods), obst, size };
+  }
+  await Promise.all(Object.entries(OLD_K).map(async ([kind, [id, grp]]) => {
     const [m0, m1] = await Promise.all([model(id, 0), model(id, 1)]);
-    if (k === 'fern' || k === 'shrub') for (const m of [m0, m1]) { m.mat.side = THREE.DoubleSide; addWind(m.mat, 0.25); m.mat.alphaToCoverage = q.msaa > 0; }
-    const s = MODEL_SIZE[k];
-    const t = g => { const c = g.clone(); c.scale(s, s, s); c.computeBoundingSphere(); return c; };
-    const near = (k === 'fern' || k === 'shrub') ? m1 : m0;   // alpha-card plants: the LOD1 mesh already reads full at 40 m
-    lib[k] = [[{ geo: t(near.geo), mat: near.mat, shadow: k !== 'roadStone' && k !== 'branches' && k !== 'fern' }], [{ geo: t(m1.geo), mat: m1.mat, shadow: false }], []];
-    lib[k].size = m0.size.clone().multiplyScalar(s);
+    lib[kind] = { bands: band(grp, [[{ geo: m0.geo, mat: m0.mat, shadow: grp === 'rock' }], [{ geo: m1.geo, mat: m1.mat, shadow: false }]]), obst: grp === 'rock' ? { r: Math.max(m0.size.x, m0.size.z) * 0.42, h: m0.size.y, rock: true } : null, size: m0.size.clone() };
   }));
-  const gm = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 }); addWind(gm, 0.9);
-  lib.grass = [[{ geo: grassClump(), mat: gm, shadow: false }], [], []];
-  for (const k of KIND) if (!lib[k]) lib[k] = [[], [], []];
+  for (const k of KIND) if (!lib[k]) lib[k] = { bands: [], obst: null, size: new THREE.Vector3(1, 1, 1) };
   return lib;
 }

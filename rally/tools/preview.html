@@ -1,0 +1,46 @@
+<!doctype html><html><body style="margin:0;background:#000;overflow:hidden"><script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js","three/addons/":"../vendor/three/addons/"}}</script>
+<script type="module">
+// Vegetation preview: the game's vegetation library + instancing pool on a textured ground under a
+// sun with shadows, sky light and AgX. ?scene=forest|row|grass|props &cam=x,y,z,tx,ty,tz &q=hi|lo &kind=fir0
+import * as THREE from 'three';
+import { buildVegLib } from '../src/render/veg.js';
+import { VegPool } from '../src/world/vegpool.js';
+import { KIND, IREC } from '../src/gen/chunk.js';
+import { set, ASSET } from '../src/render/assets.js';
+import { LOOK } from '../src/render/look.js';
+const P = new URLSearchParams(location.search), W = +(P.get('w') || 640), H = +(P.get('h') || 360);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H); renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = +(P.get('exp') || 1.0);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x9fb8d4); scene.fog = new THREE.FogExp2(0xa9bccb, +(P.get('fog') || 0.004));
+const sunDir = new THREE.Vector3(-0.45, 0.62, 0.35).normalize(); LOOK.sunDir.copy(sunDir);
+const sun = new THREE.DirectionalLight(0xfff0dc, 3.4); sun.position.copy(sunDir).multiplyScalar(120); scene.add(sun, sun.target);
+sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); const sc = sun.shadow.camera; sc.left = sc.bottom = -70; sc.right = sc.top = 70; sc.near = 1; sc.far = 400; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
+scene.add(new THREE.HemisphereLight(0xb9d0ff, 0x4a4436, 0.85));
+ASSET.q = P.get('q') || 'hi';
+const q = { texQ: ASSET.q, lodScale: +(P.get('lod') || 1), msaa: 4, shadows: 2048 };
+const lib = await buildVegLib(renderer, q, { biome: P.get('biome') || 'forest' });
+const g = set('forrest_ground_01'); g.diff.repeat.set(60, 60); g.nor.repeat.set(60, 60);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: g.diff, normalMap: g.nor, roughness: 1 }));
+ground.receiveShadow = true; scene.add(ground);
+const pool = new VegPool(scene, lib, q, null);
+// instance lists
+let s = 12345; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+const lists = KIND.map(() => []);
+const put = (k, x, z, sc = 1, rot = rnd() * 6.28, tint = 0.9 + rnd() * 0.2) => lists[KIND.indexOf(k)].push(x, 0, z, rot, sc, 0, 0, tint, 0.8);
+const scn = P.get('scene') || 'forest';
+if (scn === 'row') { const ks = (P.get('kinds') || 'fir0,fir1,fir2,pine0,pine1,pine2,snag,sapFir,sapPine').split(','); ks.forEach((k, i) => put(k, (i - (ks.length - 1) / 2) * 9, 0, +(P.get('sc') || 1), 0.3)); }
+else if (scn === 'forest') {
+  for (let i = 0; i < 900; i++) { const x = (rnd() - .5) * 240, z = (rnd() - .5) * 240; if (Math.abs(x) < 7) continue; const v = rnd(); put(v < .12 ? 'pine0' : v < .2 ? 'pine1' : v < .28 ? 'pine2' : v < .58 ? 'fir0' : v < .85 ? 'fir1' : v < .95 ? 'fir2' : 'snag', x, z, 0.7 + rnd() * 0.7); }
+  for (let i = 0; i < 6000; i++) { const x = (rnd() - .5) * 80, z = (rnd() - .5) * 80; if (Math.abs(x) < 3) continue; const v = rnd(); put(Math.abs(x) < 9 ? (v < .35 ? 'grass' : v < .7 ? 'grass2' : 'grass3') : v < .3 ? 'fern' : v < .5 ? 'fern2' : v < .7 ? 'twigs' : v < .8 ? 'branches' : 'grass', x, z, 0.8 + rnd() * 0.5); }
+  for (let i = 0; i < 120; i++) { const x = (rnd() - .5) * 120, z = (rnd() - .5) * 120; if (Math.abs(x) < 4) continue; const v = rnd(); put(v < .2 ? 'sapFir' : v < .3 ? 'sapPine' : v < .45 ? 'log' : v < .55 ? 'logTrunk' : v < .65 ? 'stump' : v < .75 ? 'mossRock' : v < .85 ? 'shrub' : v < .92 ? 'deadTree' : 'mossRock2', x, z, v < .3 ? 1.5 + rnd() * 1.5 : 0.8 + rnd() * 0.5); }
+} else if (scn === 'grass') { for (let i = 0; i < 2500; i++) { const x = (rnd() - .5) * 40, z = (rnd() - .5) * 40; const v = rnd(); put(v < .3 ? 'grass' : v < .6 ? 'grass2' : v < .8 ? 'grass3' : v < .9 ? 'fern' : 'weed', x, z, 0.8 + rnd() * 0.5); } }
+else if (scn === 'props') { const ks = (P.get('kinds') || 'deadTree,stump,log,logPine,logTrunk,roots,mossRock,mossRock2,mossRock3,shrub,shrub2,fern,fern2,weed,grass,grassDry,twigs,branches,scrub,boulder,quiver').split(','); ks.forEach((k, i) => put(k, (i % 7 - 3) * 3, Math.floor(i / 7) * 3, 1, 0.4, 1)); }
+pool.set('a', 0, 0, lists.map(l => l.length ? new Float32Array(l) : null));
+const cam = new THREE.PerspectiveCamera(+(P.get('fov') || 60), W / H, 0.05, 2000);
+const c = (P.get('cam') || '0,1.6,-40,0,6,30').split(',').map(Number); cam.position.set(c[0], c[1], c[2]); cam.lookAt(c[3], c[4], c[5]);
+window.frame = () => { pool.update(cam); renderer.render(scene, cam); const i = renderer.info.render; return { calls: i.calls, tris: i.triangles, drawn: pool.stats.drawn }; };
+// let textures load
+await new Promise(r => setTimeout(r, +(P.get('wait') || 3000)));
+window.info = window.frame(); window.ready = true;
+</script></body></html>

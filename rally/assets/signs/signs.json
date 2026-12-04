@@ -1,0 +1,191 @@
+{
+ "fia_tc_yellow": {
+  "size_m": [
+   0.7,
+   0.7
+  ],
+  "use": "time control, yellow board"
+ },
+ "fia_stage_start_yellow": {
+  "size_m": [
+   0.7,
+   0.7
+  ],
+  "use": "special stage start, yellow board"
+ },
+ "fia_flying_finish_yellow": {
+  "size_m": [
+   0.7,
+   0.7
+  ],
+  "use": "flying finish, yellow board"
+ },
+ "fia_stop_yellow": {
+  "size_m": [
+   0.7,
+   0.7
+  ],
+  "use": "stop point, yellow board"
+ },
+ "fia_tc_red": {
+  "size_m": [
+   0.7,
+   0.7
+  ],
+  "use": "time control, red board"
+ },
+ "fia_stage_start_red": {
+  "size_m": [
+   0.7,
+   0.7
+  ],
+  "use": "special stage start, red board"
+ },
+ "fia_flying_finish_red": {
+  "size_m": [
+   0.7,
+   0.7
+  ],
+  "use": "flying finish, red board"
+ },
+ "fia_stop_red": {
+  "size_m": [
+   0.7,
+   0.7
+  ],
+  "use": "stop point, red board"
+ },
+ "fia_end_of_zone": {
+  "size_m": [
+   0.7,
+   0.7
+  ],
+  "use": "end of control zone (beige, three bars)"
+ },
+ "chevron_bw_left": {
+  "size_m": [
+   1.2,
+   0.6
+  ],
+  "use": "stage direction board; texture is square, board occupies v 0.25..0.75"
+ },
+ "chevron_bw_right": {
+  "size_m": [
+   1.2,
+   0.6
+  ],
+  "use": "stage direction board; texture is square, board occupies v 0.25..0.75"
+ },
+ "chevron_yb_left": {
+  "size_m": [
+   1.2,
+   0.6
+  ],
+  "use": "stage direction board; texture is square, board occupies v 0.25..0.75"
+ },
+ "chevron_yb_right": {
+  "size_m": [
+   1.2,
+   0.6
+  ],
+  "use": "stage direction board; texture is square, board occupies v 0.25..0.75"
+ },
+ "chevron_rw_left": {
+  "size_m": [
+   1.2,
+   0.6
+  ],
+  "use": "stage direction board; texture is square, board occupies v 0.25..0.75"
+ },
+ "chevron_rw_right": {
+  "size_m": [
+   1.2,
+   0.6
+  ],
+  "use": "stage direction board; texture is square, board occupies v 0.25..0.75"
+ },
+ "caution_1": {
+  "size_m": [
+   0.6,
+   0.6
+  ],
+  "use": "hazard board, 1 exclamation marks"
+ },
+ "caution_2": {
+  "size_m": [
+   0.6,
+   0.6
+  ],
+  "use": "hazard board, 2 exclamation marks"
+ },
+ "caution_3": {
+  "size_m": [
+   0.6,
+   0.6
+  ],
+  "use": "hazard board, 3 exclamation marks"
+ },
+ "warn_curve_left": {
+  "size_m": [
+   0.9,
+   0.79
+  ],
+  "use": "bend to the left"
+ },
+ "warn_curve_right": {
+  "size_m": [
+   0.9,
+   0.79
+  ],
+  "use": "bend to the right"
+ },
+ "warn_double_bend": {
+  "size_m": [
+   0.9,
+   0.79
+  ],
+  "use": "double bend"
+ },
+ "warn_danger": {
+  "size_m": [
+   0.9,
+   0.79
+  ],
+  "use": "other danger"
+ },
+ "warn_loose_chippings": {
+  "size_m": [
+   0.9,
+   0.79
+  ],
+  "use": "loose chippings / gravel"
+ },
+ "warn_deer": {
+  "size_m": [
+   0.9,
+   0.79
+  ],
+  "use": "wild animals"
+ },
+ "no_entry": {
+  "size_m": [
+   0.6,
+   0.6
+  ],
+  "use": "no entry"
+ },
+ "road_closed": {
+  "size_m": [
+   0.6,
+   0.6
+  ],
+  "use": "closed to all vehicles"
+ },
+ "no_spectators": {
+  "size_m": [
+   0.6,
+   0.6
+  ],
+  "use": "prohibited area for spectators"
+ }
+}

@@ -5,8 +5,8 @@ import { buildRoad, DS } from './gen/road.js';
 import { pickProfile } from './quality.js';
 import { ASSET } from './render/assets.js';
 import { terrainMaterial, roadMaterial, U } from './render/materials.js';
-import { makeSky } from './render/sky.js';
-import { installFog, setupLook, prepObject, lookUpdate, render, LOOK } from './render/look.js';
+import { makeSky, sunFor } from './render/sky.js';
+import { installFog, setupLook, prepObject, lookUpdate, render, LOOK, makeContactShadow } from './render/look.js';
 import { buildVegLib } from './render/veg.js';
 import { Chunks } from './world/chunks.js';
 import { Vehicle, CAR } from './car/vehicle.js';
@@ -45,7 +45,7 @@ async function start(vr, override) {
   $('load').textContent = 'Generating stage…';
   const net = sel.mp !== 'solo' ? new Net() : null;
   let world = makeWorld(sel);
-  if (net) world = await net.open(sel.mp, sel.code, world, msg => $('load').textContent = msg);   // joiners take the host's world
+  if (net) { try { world = await net.open(sel.mp, sel.code, world, msg => $('load').textContent = msg); } catch (e) { $('load').textContent = e.message || String(e); net.close(); return; } }   // joiners take the host's world; a refusal (version / stage mismatch, no room) is shown in the menu
   const q = pickProfile(sel.quality); ASSET.q = q.texQ; ASSET.maxAniso = q.aniso;
   // ---- renderer
   const renderer = new THREE.WebGLRenderer({ antialias: q.msaa > 0, powerPreference: 'high-performance' });
@@ -55,20 +55,25 @@ async function start(vr, override) {
   renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local'); renderer.xr.setFramebufferScaleFactor(q.fbScale);
   document.body.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, q.view * 1.25 + 400);
+  const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, Math.max(q.view * 1.25 + 400, (q.farField || 0) * 1.05));   // far: the horizon terrain must be inside the frustum
   addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
   // ---- world
   const B = BIOMES[world.biome];
-  installFog(LOOK.sunDir, world.mods.relief > 1.5 ? 0.008 : 0.012);
-  const sky = makeSky(scene, renderer, B, world.weather, q);
+  LOOK.sunDir.copy(sunFor(world));                         // the seed decides the sun (same light for every player)
+  installFog(LOOK.sunDir, world.mods.relief > 1.5 ? 0.006 : 0.009, q.cascades);
+  const sky = makeSky(scene, renderer, B, world.weather, q, world.biome);
   setupLook(renderer, scene, camera, q, sky);
-  const tRoad = performance.now(); const road = buildRoad(world); const roadMs = performance.now() - tRoad;
+  const tRoad = performance.now(); const road = net?.road || buildRoad(world); const roadMs = performance.now() - tRoad;
   const mats = { terrain: terrainMaterial(world.biome), road: roadMaterial(world.biome, surfaceOf(world)) };
-  const lib = await buildVegLib(renderer, q);
-  const chunks = new Chunks(scene, world, mats, lib, q); chunks.onAdd = prepObject;
+  const lib = await buildVegLib(renderer, q, world);
+  // coarser shadow cascades draw the next LOD of each caster (look.js CasterSets)
+  for (const t of Object.values(lib)) if (Array.isArray(t) && t[0] && t[1]) t[0].forEach((p, j) => { const lo = t[1][j]; if (p?.geo && lo?.geo && lo.geo !== p.geo) LOOK.casterLod.set(p.geo, { geo: lo.geo, mat: lo.mat }); });
+  const chunks = new Chunks(scene, world, mats, lib, q); chunks.onAdd = prepObject; if (chunks.veg) LOOK.near?.addPool(chunks.veg);   // shadows from the unculled vegetation lists
   await chunks.ready;
   const veh = new Vehicle(world, road, chunks, sel.drive); if (params.has('at')) veh.resetTo(+params.get('at'));
   const car = buildCar(world.seedText); scene.add(car.root); prepObject(car.root);
+  const contact = makeContactShadow(); contact.position.set(0, -CAR.cogH + 0.03, -0.12); car.root.add(contact);   // sky occlusion under the floor
+  if (net?.role === 'codriver' && car.eye) car.eye.x *= -1;   // co-driver: the other seat of the driver's car
   const weather = new Weather(scene, camera, world, q);
   const fx = new Fx(scene, world, road, q);
   const input = new Input(), pace = new Pacenotes(road, world);
@@ -87,28 +92,32 @@ async function start(vr, override) {
   // ---- loop
   let last = performance.now(), fpsT = 0, frames = 0, fps = 0, frameMs = 0;
   const sp = new THREE.Vector3();
+  const mpCtx = { pace, note, audio, get loaded() { return chunks.live.size > 12 && chunks.stats.queued === 0; } };   // multiplayer stage phases (src/net/net.js)
   renderer.setAnimationLoop(() => {
     const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
     U.uTime.value += dt;
     const xr = renderer.xr.isPresenting ? renderer.xr : null;
     const inp = input.read(dt, xr);
     for (const e of input.events()) {
+      if (net?.key(e)) continue;   // multiplayer: start (host), board, spectate target, co-driver calls
       if (e === 'KeyC') { camMode = (camMode + 1) % 3; note(CAMS[camMode]); }
       else if (e === 'KeyE') veh.shift(1); else if (e === 'KeyQ') veh.shift(-1);
-      else if (e === 'KeyR') { veh.resetTo(Math.max(10, veh.s - 10), 0); st.t += 5; note('Reset +5 s'); }
+      else if (e === 'KeyR') { veh.resetTo(Math.max(10, veh.s - 10), 0); st.t += 5; st.pen = (st.pen || 0) + 5; note('Reset +5 s'); }
       else if (e === 'F3' || e === 'KeyP') showProf = !showProf;
       else if (e === 'KeyT') { car.repair(); Object.keys(veh.damage).forEach(k => veh.damage[k] = 0); }
     }
     // stage phases
-    if (st.phase === 'loading') { if (chunks.live.size > 12 && chunks.stats.queued === 0) { st.phase = 'count'; st.cd = params.has('nocount') ? 0.01 : 3.5; } veh.in.throttle = veh.in.brake = 0; veh.in.handbrake = 1; }
+    if (net) net.phases(st, veh, inp, dt, mpCtx);   // host-authoritative countdown, finish checks, spectating
+    else if (st.phase === 'loading') { if (chunks.live.size > 12 && chunks.stats.queued === 0) { st.phase = 'count'; st.cd = params.has('nocount') ? 0.01 : 3.5; } veh.in.throttle = veh.in.brake = 0; veh.in.handbrake = 1; }
     else if (st.phase === 'count') { st.cd -= dt; const c = Math.ceil(st.cd); if (c !== st.lastC && c >= 0) { note(c ? String(c) : 'GO', 900); st.lastC = c; audio.beep(c ? 600 : 1200); } if (st.cd <= 0) { st.phase = 'run'; pace.reset(veh.s); } Object.assign(veh.in, { throttle: inp.throttle * 0.6, brake: 0, steer: 0, handbrake: 1 }); }
-    else if (st.phase === 'run') { Object.assign(veh.in, inp); st.t += dt; if (veh.s >= st.finish) { st.phase = 'done'; const b = st.best ? Math.min(st.best, st.t) : st.t; localStorage.setItem('rally.best.' + worldCode(world), b); note(`FINISH  ${fmt(st.t)}${st.best && st.t < st.best ? '  NEW BEST' : ''}`, 8000); st.best = b; net?.finish(st.t); } }
+    else if (st.phase === 'run') { Object.assign(veh.in, inp); st.t += dt; if (veh.s >= st.finish) { st.phase = 'done'; const b = st.best ? Math.min(st.best, st.t) : st.t; localStorage.setItem('rally.best.' + worldCode(world), b); note(`FINISH  ${fmt(st.t)}${st.best && st.t < st.best ? '  NEW BEST' : ''}`, 8000); st.best = b; } }
     else { Object.assign(veh.in, { throttle: 0, brake: 0.6, steer: inp.steer, handbrake: 0 }); }
-    if (net?.role === 'codriver') { net.applyDriver(veh); } else veh.update(dt);
+    if (net?.riding) net.applyDriver(veh); else veh.update(dt);   // co-driver / spectator ride in another car
     if (st.phase === 'run') pace.update(veh.s, veh.speed);
     // damage feedback
     while (veh.impacts.length) { const h = veh.impacts.shift(); car.dent(h.local, h.k); fx.impact(veh, h); audio.impact(h.k, h.what); haptic(renderer, h.k); }
     car.sync(veh);
+    contact.material.opacity = contact.userData.base * veh.wheels.reduce((n, w) => n + (w.contact ? 0.25 : 0), 0);
     // cameras
     if (xr) { placeRig(rig, car, veh); }
     else {
@@ -126,11 +135,11 @@ async function start(vr, override) {
       camera.fov = camMode === 1 ? 68 + Math.min(10, Math.abs(veh.speed) * 0.15) : 74; camera.updateProjectionMatrix();
     }
     car.cockpit.visible = camMode === 0 || !!xr;
-    chunks.update(veh.p, veh.v, q.budgetMs);
+    chunks.update(veh.p, veh.v, q.budgetMs); chunks.vegUpdate(camera);
     sky.follow(veh.p); weather.update(dt, veh, camera);
     fx.update(dt, veh, camera);
     audio.update(veh, dt, camMode === 0 || !!xr);
-    net?.tick(dt, veh, st, scene);
+    net?.tick(dt, veh, st, scene, rig, !!xr);
     if ((frames & 3) === 0) car.drawGauges({ rpm: veh.rpm, gear: veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : veh.gear - 1, kmh: Math.abs(veh.speed) * 3.6 });
     // HUD
     const gear = veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : veh.gear - 1;

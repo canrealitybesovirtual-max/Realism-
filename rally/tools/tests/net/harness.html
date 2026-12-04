@@ -1,0 +1,73 @@
+<!doctype html>
+<!-- Multiplayer test page: the real src/net code, world, road, vehicle and pacenotes, driven
+     the same way src/main.js drives them, but with no renderer (nothing is drawn). The car
+     follows the road centreline on a rail (?drive=rail, default: tests the network, not the
+     physics) or uses the autopilot and the real vehicle dynamics (?drive=auto).
+     Used by tools/tests/net/mp.cjs; window.H holds the logs. -->
+<html><head><meta charset="utf-8"><title>rally mp harness</title>
+<script type="importmap">{"imports":{"three":"../../../vendor/three/build/three.module.js","three/addons/":"../../../vendor/three/addons/"}}</script>
+</head><body>
+<div id="note"></div><div id="pace"></div>
+<script type="module">
+import * as THREE from 'three';
+import { makeWorld } from '../../../src/gen/world.js';
+import { buildRoad } from '../../../src/gen/road.js';
+import { Vehicle } from '../../../src/car/vehicle.js';
+import { autopilot } from '../../../src/car/autopilot.js';
+import { Pacenotes } from '../../../src/pacenotes.js';
+import { Net } from '../../../src/net/net.js';
+const q = new URLSearchParams(location.search);
+const role = q.get('role') || 'host', drive = q.get('drive') || 'rail', vmax = +(q.get('vmax') || 32), loadMs = +(q.get('load') || 300);
+const net = new Net({ name: q.get('name') || role, skewMs: +(q.get('skew') || 0), lagMs: +(q.get('lag') || 0), jitterMs: +(q.get('jitter') || 0), gen: q.get('gen') || undefined, proto: q.has('proto') ? +q.get('proto') : undefined, profileSalt: q.has('salt') });
+const H = window.H = { log: [], events: [], truth: [], ghosts: [], keys: [], state: 'opening', net };
+const real = () => performance.timeOrigin + performance.now();
+const ev = (k, x = {}) => H.events.push({ k, real: real(), shared: net.peer ? net.now() : 0, ...x });
+H.key = code => H.keys.push(code);
+let world = makeWorld({ seed: q.get('seed') || 1977, stageKm: +(q.get('km') || 2) });
+try { world = await net.open(role, q.get('room'), world, m => H.log.push(m)); }
+catch (e) { H.state = 'refused'; H.error = e.message; ev('refused', { msg: e.message }); throw e; }
+H.state = 'open'; H.code = net.code; H.id = net.id; ev('open', { code: net.code });
+const road = net.road || buildRoad(world);
+const veh = new Vehicle(world, road, null, q.get('dt') || 'awd');
+const pace = new Pacenotes(road, world); pace.on = false;
+const st = { t: 0, phase: 'loading', finish: road.L - 60, pen: 0 };
+const scene = new THREE.Scene(), rig = new THREE.Group(); scene.add(rig);
+const t0 = performance.now();
+const ctx = { pace, note: t => { H.log.push(t); if (t === 'GO') ev('go'); }, audio: { beep: f => ev('beep', { f }) }, get loaded() { return performance.now() - t0 > loadMs; } };
+// rail driver: speed limited by the curvature ahead, pose on the centreline
+const DSr = road.L / (road.N - 1), up = new THREE.Vector3(0, 1, 0);
+function rail(dt) {
+  let k = 0; for (let n = Math.floor(veh.s / DSr), e = Math.min(road.N - 1, n + 25); n < e; n++) k = Math.max(k, Math.abs(road.curv[n]));
+  const vt = Math.min(vmax, Math.sqrt(0.9 * 9.81 / Math.max(k, 1e-4)));
+  veh.speed += Math.max(-9 * dt, Math.min(6 * dt, vt - veh.speed)); veh.s = Math.min(road.L - 2, veh.s + veh.speed * dt);
+  if (H.jump && veh.s >= H.jump[0]) { veh.s = H.jump[1]; H.jump = null; ev('jumped', { to: veh.s }); }
+  const f = veh.s / DSr, n = Math.min(road.N - 2, Math.floor(f)), u = f - n, L = (a, b) => a + (b - a) * u;
+  const h = road.heading[n] + (road.heading[n + 1] - road.heading[n]) * u, vy = (road.y[n + 1] - road.y[n]) / DSr * veh.speed;
+  // position integrated from the velocity, like real dynamics (consistent poses for Hermite);
+  // snapped to the centreline when it drifts (start, teleport)
+  const cx = L(road.x[n], road.x[n + 1]), cy = L(road.y[n], road.y[n + 1]) + 0.6, cz = L(road.z[n], road.z[n + 1]);
+  veh.v.set(Math.cos(h) * veh.speed, vy, Math.sin(h) * veh.speed); veh.p.addScaledVector(veh.v, dt);
+  if (Math.hypot(veh.p.x - cx, veh.p.z - cz) > 3) veh.p.set(cx, cy, cz);
+  veh.q.setFromAxisAngle(up, Math.PI / 2 - h); veh.d = 0;
+  for (const w of veh.wheels) w.spin = (w.spin + veh.speed * dt / 0.33) % (Math.PI * 2);
+}
+if (q.has('jump')) H.jump = q.get('jump').split(':').map(Number);     // ?jump=600:1500 teleports at 600 m
+let last = performance.now(), lastPhase = '', frames = 0;
+const inp = { throttle: 0, brake: 0, steer: 0, handbrake: 0 };
+setInterval(() => {
+  const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now; frames++;
+  for (const k of H.keys.splice(0)) net.key(k);
+  net.phases(st, veh, inp, dt, ctx);
+  if (net.riding) net.applyDriver(veh);
+  else if (drive === 'rail') { if (st.phase === 'run') rail(dt); }
+  else { if (st.phase === 'run') Object.assign(veh.in, autopilot(veh, road, 0.7)); veh.update(dt); }
+  if (st.phase === 'run') pace.update(veh.s, veh.speed);
+  net.tick(dt, veh, st, q.get('cars') === '1' ? scene : null, rig, false);
+  if (st.phase !== lastPhase) { ev('phase', { phase: st.phase, run: net.myRun, s: veh.s }); lastPhase = st.phase; }
+  const sh = net.now();
+  if (st.phase === 'run' || st.phase === 'done' || net.riding) H.truth.push([sh, veh.p.x, veh.p.y, veh.p.z, veh.s]);
+  for (const [id, g] of net.ghosts) if (g.ok && g.proxy) H.ghosts.push([id, sh, g.tr, g.proxy.p.x, g.proxy.p.y, g.proxy.p.z, g.buf.delay, g.proxy.v.x, g.proxy.v.z]);
+  if (H.truth.length > 20000) H.truth.splice(0, 5000); if (H.ghosts.length > 40000) H.ghosts.splice(0, 10000);
+  H.st = { phase: st.phase, t: st.t, s: veh.s, run: net.myRun, spec: net.spec, riding: net.riding, rideId: net.rideId, frames, off: net.clock.offset, rtt: net.clock.rtt, verdict: net.verdict, results: net.results, race: net.race, roster: net.roster, hostLost: net.hostLost, lastCall: net.lastCall, board: net.board.key };
+}, 15);
+</script></body></html>

@@ -11,9 +11,9 @@ import * as THREE from 'three';
 import { pickProfile } from '../src/quality.js';
 import { ASSET } from '../src/render/assets.js';
 import { makeSky } from '../src/render/sky.js';
-import { installFog, setupLook, prepObject, lookUpdate, render, LOOK } from '../src/render/look.js';
+import { installFog, setupLook, prepObject, lookUpdate, render, LOOK, makeContactShadow } from '../src/render/look.js';
 import { BIOMES } from '../src/gen/world.js';
-import { U } from '../src/render/materials.js';
+import { U, roadMaterial, terrainMaterial } from '../src/render/materials.js';
 const P = new URLSearchParams(location.search);
 const q = pickProfile(P.get('quality') || 'pc'); ASSET.q = q.texQ;
 const weather = P.get('weather') || 'clear', biome = P.get('biome') || 'forest';
@@ -24,22 +24,33 @@ document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.05, q.view * 1.25 + 400);
 const B = BIOMES[biome];
-installFog(LOOK.sunDir);
-const sky = makeSky(scene, renderer, B, weather, q);
+if (P.has('sun')) { const [el, az] = P.get('sun').split(',').map(x => +x * Math.PI / 180); LOOK.sunDir.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)); }
+installFog(LOOK.sunDir, 0.009, q.cascades);
+const sky = makeSky(scene, renderer, B, weather, q, biome);
 setupLook(renderer, scene, camera, q, sky);
-if (P.has('exp')) renderer.toneMappingExposure = +P.get('exp');
+console.log('sky', JSON.stringify(LOOK.skyInfo), 'exposure', renderer.toneMappingExposure);
 // ground: a big gently rolling plane with a bank on the sun side
 const gg = new THREE.PlaneGeometry(1600, 1600, 200, 200); gg.rotateX(-Math.PI / 2);
 const pa = gg.attributes.position;
 for (let i = 0; i < pa.count; i++) { const x = pa.getX(i), z = pa.getZ(i); let y = Math.sin(x * 0.01) * 3 + Math.cos(z * 0.013) * 2; if (x < -6) y += Math.min(9, (-6 - x) * 1.4); pa.setY(i, y + (x > 300 ? (x - 300) * 0.3 : 0)); }
 gg.computeVertexNormals();
 const groundH = (x, z) => { let y = Math.sin(x * 0.01) * 3 + Math.cos(z * 0.013) * 2; if (x < -6) y += Math.min(9, (-6 - x) * 1.4); return y + (x > 300 ? (x - 300) * 0.3 : 0); };
-const ground = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ color: 0x5a6a3a, roughness: 0.95 })); ground.receiveShadow = true; ground.castShadow = P.has('terrcast'); scene.add(ground);
+const ground = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ color: 0x5a6a3a, roughness: 0.95 })); ground.receiveShadow = true; ground.castShadow = P.has('terrcast'); scene.add(ground); scene.fog.density = 0.0004;
 const road = new THREE.Mesh(new THREE.PlaneGeometry(7, 1600, 2, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8a7a66, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
 { const p = road.geometry.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, groundH(p.getX(i), p.getZ(i)) + 0.02); road.geometry.computeVertexNormals(); }
 road.receiveShadow = true; scene.add(road);
+if (P.has('real')) {   // the game's own road / terrain materials (attributes they expect)
+  const rg = road.geometry, rp = rg.attributes.position, n = rp.count, ru = new Float32Array(n * 2), sf = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) { ru[i * 2] = rp.getX(i); ru[i * 2 + 1] = -rp.getZ(i); sf[i * 2] = 0; sf[i * 2 + 1] = 3.5; }
+  rg.setAttribute('aRU', new THREE.BufferAttribute(ru, 2)); rg.setAttribute('aSf', new THREE.BufferAttribute(sf, 2)); road.material = roadMaterial(biome);
+  const gp = gg.attributes.position, m = gg.attributes.position.count, am = new Float32Array(m * 4), ax = new Float32Array(m * 3);
+  for (let i = 0; i < m; i++) { const x = gp.getX(i); am.set([0.6, 0.3, 0.05, x < -6 ? 0.4 : 0.05], i * 4); ax.set([Math.max(0, Math.abs(x) - 3.5), 1, 0], i * 3); }
+  gg.setAttribute('aMat', new THREE.BufferAttribute(am, 4)); gg.setAttribute('aAux', new THREE.BufferAttribute(ax, 3)); ground.material = terrainMaterial(biome);
+}
+if (P.has('wet')) { U.uWet.value = +P.get('wet'); U.uRain.value = U.uWet.value; }
 // "car" at origin and boxes / poles along the road
 const car = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.3, 4.1), new THREE.MeshStandardMaterial({ color: 0xc02020, roughness: 0.35 })); car.position.set(0, groundH(0, 0) + 0.75, 0); car.castShadow = car.receiveShadow = true; scene.add(car);
+if (!P.has('nocontact')) { const cs = makeContactShadow(1.8, 4.1); cs.position.y = -0.72; car.add(cs); }
 const poleM = new THREE.MeshStandardMaterial({ color: 0x6a4a30, roughness: 0.9 }), crownM = new THREE.MeshStandardMaterial({ color: 0x2c4422, roughness: 0.9 });
 const trunkG = new THREE.CylinderGeometry(0.25, 0.35, 18, 8).translate(0, 9, 0), crownG = new THREE.ConeGeometry(3, 14, 10).translate(0, 13, 0);
 const N = 60, tI = new THREE.InstancedMesh(trunkG, poleM, N * 2), cI = new THREE.InstancedMesh(crownG, crownM, N * 2), m4 = new THREE.Matrix4();
@@ -51,6 +62,7 @@ const cam = P.get('cam') || 'near';
 if (cam === 'near') { camera.position.set(-3.5, groundH(0, 6) + 2.2, 7.5); camera.lookAt(0, groundH(0, -6), -6); }
 else if (cam === 'far') { camera.position.set(0, groundH(0, 12) + 2.5, 12); camera.lookAt(0, groundH(0, -80) + 2, -80); }
 else if (cam === 'top') { camera.position.set(25, 40, 25); camera.lookAt(0, 0, -10); }
+else if (cam === 'low') { camera.position.set(4.2, groundH(4, 4) + 1.6, 4.5); camera.lookAt(-1.5, groundH(0, -2), -2.5); }
 else if (cam === 'sun') { const d = LOOK.sunDir; camera.position.set(-d.x * 30, 3, -d.z * 30 + 5); camera.lookAt(d.x * 300, 40, d.z * 300); }
 camera.updateMatrixWorld();
 let frames = 0;

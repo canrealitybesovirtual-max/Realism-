@@ -17,8 +17,9 @@ window.shot = async (url, opts = {}) => {
   const sun = new THREE.DirectionalLight(0xfff1dd, 3.2); scene.add(sun, sun.target);
   const g = await loader.loadAsync(url);
   const root = g.scene;
-  if (opts.node) { const keep = root.getObjectByName(opts.node); if (keep) { root.children.slice().forEach(c => { if (c !== keep) root.remove(c); }); } }
-  root.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { if (m.transparent && m.map) { m.transparent = false; m.alphaTest = 0.5; } }); } });
+  if (opts.nodes) { const keep = new Set(); opts.nodes.forEach(n => { const k = root.getObjectByName(n); if (k) k.traverse(o => keep.add(o)); });
+    const drop = []; root.traverse(o => { if (o.isMesh && !keep.has(o)) drop.push(o); }); drop.forEach(o => o.parent.remove(o)); }
+  root.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { if ((m.transparent || opts.alphaTest) && m.map) { m.transparent = false; m.alphaTest = 0.5; } }); } });
   scene.add(root); root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
   // stand on the ground plane
