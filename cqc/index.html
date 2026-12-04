@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.87</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.88</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.87</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.88</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -44445,8 +44445,37 @@ function playerRayHit(o, dir) {
   if (SHD.carry) best = shdRayYou(o, dir, best);                 // BALLISTIC SHIELD: legs and the gun arm stay out
   return best;
 }
+/* 3.88 BULLET CRACK (?crack=off = the old 1 m snap): rounds passing you are heard as real rounds are. A supersonic round
+ * (Mach > 1.05: 5.56, 7.62, .338, buckshot, 9 mm barely) drags a shock cone: its N-wave crack is heard up to ~12 m off its
+ * line (louder for a bigger, faster round: amplitude ~ d^0.5 (M^2-1)^0.125 / r^0.75) and comes from where the cone meets
+ * you: the closest point moved back toward the shooter by r * sqrt(M^2 - 1), at the moment the round gets there (before
+ * his report, which travels at the speed of sound). Very close (< 0.6 m) a hiss-snap layer; slower rounds (.45, subsonic)
+ * only whiz past within 2.5 m: a band of noise sweeping down in pitch as it goes by (Doppler). Stress within 2 m of a
+ * supersonic round (1 m otherwise). N-wave buffers made once (0.3 / 0.45 / 0.7 ms). */
+const CRACK = { on: !/[?&]crack=off\b/.test(QS), nw: null, src: new THREE.Vector3() };
+function crackBufs() {
+  if (CRACK.nw) return CRACK.nw; const c = audio.ctx, sr = c.sampleRate;
+  CRACK.nw = [0.0003, 0.00045, 0.0007].map((T) => { const n = Math.ceil(T * sr) + 8, b = c.createBuffer(1, n, sr), d = b.getChannelData(0), m = Math.ceil(T * sr);
+    for (let i = 0; i < m; i++) d[i + 2] = 1 - 2 * i / m;           // jump up, a straight fall through zero, jump back
+    return b; });
+  return CRACK.nw;
+}
+function crackPlay(t, gain, len) {
+  const c = audio.ctx, B = crackBufs(), src = c.createBufferSource(), g = c.createGain(); t += audio.delay || 0;
+  src.buffer = B[len < 1.5 ? 0 : len < 4 ? 1 : 2]; g.gain.value = gain;
+  src.connect(g); g.connect(audio.dest || audio.out);
+  const s = c.createGain(); s.gain.value = 0.55; g.connect(s); s.connect(audio.verbDest || audio.verb);   // the room's answer to a crack is loud
+  src.start(t);
+}
+function whizPlay(t, gain, f0, f1, dur) {
+  const c = audio.ctx, src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); t += audio.delay || 0;
+  src.buffer = audio.noise; f.type = 'bandpass'; f.Q.value = 3; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + dur * 0.45); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+  src.connect(f); f.connect(g); g.connect(audio.dest || audio.out); src.start(t, Math.random() * 0.4); src.stop(t + dur + 0.02);
+}
 function nearMiss(o, dir) {
   if (NET.tgt) return;
+  if (CRACK.on) { nearMissCrack(o, dir); return; }
   headWorld(_pr.h);
   _pr.a.subVectors(_pr.h, o);
   const t = _pr.a.dot(dir);
@@ -44458,6 +44487,32 @@ function nearMiss(o, dir) {
     playerState.crackAt = now;
     _p10.n.copy(o).addScaledVector(dir, t);                       // step 10: the snap comes from where it passed you
     soundAt(_p10.n, () => nBurst(audio.ctx.currentTime + 0.003, 0.03, 'highpass', 3200, 0.8, 0.5 * (1 - miss * 0.6), 0.02, 0.25), { occlude: false });
+  }
+}
+function nearMissCrack(o, dir) {
+  headWorld(_pr.h);
+  _pr.a.subVectors(_pr.h, o);
+  const t = _pr.a.dot(dir);
+  if (t < 0.5 || t > _tbTravel + 0.3) return;
+  const miss = _pr.a.addScaledVector(dir, -t).length(), R = PEN.R, v = (R && R.v) || 700, M = v / 343, sup = M > 1.05, d = (R && R.d) || 7.6;
+  const now = performance.now() / 1000;
+  if (miss < (sup ? 2 : 1)) loopNearMiss();                     // step 9: stress (a crack is suppressive at 2 m)
+  if (miss > (sup ? 12 : 2.5) || now - playerState.crackAt < 0.05 || !audio.ctx || audio.ctx.state !== 'running' || !audio.noise) return;
+  playerState.crackAt = now;
+  if (sup) {
+    const back = Math.min(t - 0.3, miss * Math.sqrt(M * M - 1)), tc = Math.max(0, t - back);   // where the cone meets you
+    CRACK.src.copy(o).addScaledVector(dir, tc);
+    const g = clamp(0.42 * Math.sqrt(d / 7.6) * Math.pow(M * M - 1, 0.125) * Math.pow(Math.max(0.35, miss), -0.75), 0.02, 1.1), at = tc / v;
+    soundAt(CRACK.src, () => {
+      const t0 = audio.ctx.currentTime + 0.003 + at;
+      crackPlay(t0, g, Math.sqrt(d / 7.6) * Math.pow(Math.max(0.2, miss), 0.25) * 2.2);
+      nBurst(t0 + 0.001, 0.05, 'highpass', 2600, 0.7, 0.12 * g, 0.035, 0.35);   // the snap's ring off the walls round you
+      if (miss < 0.6) nBurst(t0 - 0.012, 0.03, 'highpass', 5200, 0.9, 0.35 * (1 - miss / 0.6), 0.02, 0.1);   // the air torn right by your ear
+    }, { occlude: false });
+  } else {
+    _p10.n.copy(o).addScaledVector(dir, t);
+    const g = clamp(0.32 * (1 - miss / 2.5) * Math.sqrt(d / 9), 0.02, 0.5), dur = clamp(0.5 / Math.max(80, v) * 60, 0.09, 0.3);
+    soundAt(_p10.n, () => whizPlay(audio.ctx.currentTime + 0.003 + t / v - dur * 0.45, g, 2400 * (1 + v / 343 * 0.3), 900, dur), { occlude: false });
   }
 }
 // Step 9: k scales the hit (a buckshot pellet is a share of a 9 mm round). Nine pellets
