@@ -4093,5 +4093,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Capsule contact shadows (CSH) off in the headset (?capshadow=on forces them).
 - SHG shader guard (?shguard=off): once a second each new program's link status is read (after its parallel compile); a material on a failed one is rebuilt with CQC_SAFE (no capsule shadows, grime field, room fill lights), then if it fails again without its own shader patch. Logged in the crash log line ("shader link failed xN, rebuilt M"). Tested headless with a deliberately broken shader: rebuilt and drawn within a second.
 
+## CQC 3.95: shotgunners fire the rifle they hold, guard note (headset check needed)
+- User: an enemy holding an M16-style rifle threw red shotgun hulls. Since EGV (3.54) men hold real guns, and no real shotgun exists, so a shotgun loadout held an AKM / M4A1-S but fired buckshot with a pump hull. eShotSpec(e) (?eshotreal=off): such a man fires what he holds (one round of that gun's def and type: penetration, tracer, brass, report family) at the SMG spread; the joiner's replay uses the same. His ammo count, timing and reload are still the shotgun loadout's.
+- Shader guard (3.94) shows a note when it rebuilds surfaces (headset: a 6 s panel; computer: toast).
+- Second Quest screenshot: drywall lining not drawn (cavity studs and block wall seen), floor black: same failure as 3.94 reported, probably before reloading.
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.

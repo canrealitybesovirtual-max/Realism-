@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.94</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.95</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.94</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.95</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -19107,13 +19107,13 @@ function netEsRx(m) {
   const e = NET.pup.get(m.i); if (!e || e.dead || !e.room || !e.room.active) return;
   const r = e.room, f = rF(r), o = NET._p.set(rWX(r, m.o[0]), r.origin.y + m.o[1], rWZ(r, m.o[2])), d = NET._d.set(m.d[0] * f, m.d[1], m.d[2] * f).normalize();
   if (e.gun) { flashBurst(e.gun, e.gun.def); if (e.gun.def.flashLight > 0) { pool.muzzle.position.copy(o).addScaledVector(d, 0.5); pool.muzzleI = e.gun.def.flashLight; pool.muzzle.intensity = pool.muzzleI; pool.muzzleT = pool.muzzleT0 = 0.045; } e.recoilV += (e.w && e.w.recoil) || 0.6; }
-  const W = e.w, gun = W ? W.gun : 'smg', def = e.gun ? (e.gun.egv && W && WEAPON_DEFS[W.gun]) || e.gun.def : WEAPON_DEFS.smg, n = Math.max(1, Math.min(12, (W && W.pellets) | 0));   // EGV: his loadout's round, as on the host
+  const W = e.w, SP = eShotSpec(e), gun = SP.gun || 'smg', def = e.gun ? SP.def || e.gun.def : WEAPON_DEFS.smg, n = Math.max(1, Math.min(12, SP.n | 0)), SPR = SP.spread;   // EGV: his loadout's round, as on the host (3.95: or the rifle he holds)
   if (m.tr && TRC_SIM && CONFIG.tracer.guns[gun]) { TRC.arm = 1; TRC.key = CONFIG.tracer.guns[gun]; TRC.his = true; }
   try {
     for (let i = 0; i < n; i++) {
       const d2 = i ? (NET._d3 || (NET._d3 = new THREE.Vector3())) : d;
       if (i) {
-        const fx = NET._fx || (NET._fx = new THREE.Vector3()), fy = NET._fy || (NET._fy = new THREE.Vector3()), a = Math.random() * Math.PI * 2, rr = ((W && W.spread) || 0) * Math.sqrt(Math.random());
+        const fx = NET._fx || (NET._fx = new THREE.Vector3()), fy = NET._fy || (NET._fy = new THREE.Vector3()), a = Math.random() * Math.PI * 2, rr = (SPR || 0) * Math.sqrt(Math.random());
         fx.set(0, 1, 0).cross(d); if (fx.lengthSq() < 1e-6) fx.set(1, 0, 0); fx.normalize(); fy.crossVectors(d, fx);
         d2.copy(d).addScaledVector(fx, Math.cos(a) * rr).addScaledVector(fy, Math.sin(a) * rr).normalize();
       }
@@ -44422,8 +44422,18 @@ function aimFixOk(e, dt, now, aimed) {
   return ok;
 }
 const _es = { o: new THREE.Vector3(), m: new THREE.Vector3(), d: new THREE.Vector3(), d1: new THREE.Vector3(), b: new THREE.Vector3(), x: new THREE.Vector3(), y: new THREE.Vector3() };
+// 3.95 (?eshotreal=off): a shotgunner whose drawn gun is a real rifle / pistol (EGV: no real shotgun exists) fires what he
+// holds: one round of that gun, its brass and its report, at an SMG man's spread. The hulls and buckshot out of an M4 are gone.
+const ESR = { on: !/[?&]eshotreal=off\b/.test(QS), out: { def: null, n: 1, spread: 0, gun: '' } };
+function eShotSpec(e) {
+  const g = e.gun, W = e.w || ENEMY_LOADOUTS.smg, gd = g ? g.def : WEAPON_DEFS.smg, o = ESR.out;
+  if (ESR.on && g && g.egv && W.pellets > 1 && gd && gd.action !== 'pump' && g.type && WEAPON_DEFS[g.type]) {
+    o.def = gd; o.n = 1; o.spread = ENEMY_LOADOUTS.smg.spread; o.gun = g.type; return o;
+  }
+  o.def = g && g.egv ? (WEAPON_DEFS[W.gun] || gd) : gd; o.n = Math.max(1, W.pellets | 0); o.spread = W.spread; o.gun = W.gun; return o;
+}
 function enemyShoot(e, now) {
-  const g = e.gun, W = e.w, gd = g.def, d = g.egv ? (WEAPON_DEFS[W.gun] || gd) : gd;   // EGV: the round, the pump and the light are his loadout's (gameplay); the case and flash his gun's
+  const g = e.gun, W = e.w, gd = g.def, SP = eShotSpec(e), d = SP.def, NP = SP.n, SPR = SP.spread, GT = SP.gun;   // EGV: the round, the pump and the light are his loadout's (gameplay); the case and flash his gun's (3.95: a shotgunner holding a rifle fires the rifle)
   g.root.updateWorldMatrix(true, false);
   _es.o.copy(g.wr.chamber).applyMatrix4(g.root.matrixWorld);
   _es.m.copy(g.wr.muzzle).applyMatrix4(g.root.matrixWorld);
@@ -44431,16 +44441,16 @@ function enemyShoot(e, now) {
   _es.x.set(1, 0, 0).applyQuaternion(e.gunQ); _es.y.set(0, 1, 0).applyQuaternion(e.gunQ);
   // Step 9: buckshot is 9 pellets, each its own round through cover. A pellet that reaches you is a share of a 9 mm hit.
   let missed = false;
-  if (TRC_SIM) trcArm(e, W.gun, true);                             // step 121: his rifles load tracers too
+  if (TRC_SIM) trcArm(e, GT, true);                             // step 121: his rifles load tracers too
   const trE = TRC.arm === 1;                                       // C3b: the joiner draws it too
-  for (let i = 0; i < W.pellets; i++) {
-    const a = Math.random() * Math.PI * 2, r = W.spread * Math.sqrt(Math.random()) * (W.pellets > 1 ? 1 : 1 + e.armHit);
+  for (let i = 0; i < NP; i++) {
+    const a = Math.random() * Math.PI * 2, r = SPR * Math.sqrt(Math.random()) * (NP > 1 ? 1 : 1 + e.armHit);
     _es.d.copy(_es.b).addScaledVector(_es.x, Math.cos(a) * r).addScaledVector(_es.y, Math.sin(a) * r).normalize();
     if (!i) _es.d1.copy(_es.d);                                    // C3b: a single round's own line goes to the joiner
     // Where would this round meet you? Trace only that far; anything in between (cover) gets its say.
     const pt = playerRayHit(_es.o, _es.d);
-    const reached = traceBullet(_es.o, _es.d, d, W.gun, { enemy: true, range: pt ? pt.t : CONFIG.weapons.rayRange });
-    if (pt && reached && !PEN.miss) playerHit(PEN.part || pt.part, _es.d, _tbE, (W.pellets > 1 ? CONFIG.loop.pellet : 1) * (W.dmgK || 1) * penYouK());   // outdoor start: dmgK (the .338)   // step 119: through a wall it may have turned
+    const reached = traceBullet(_es.o, _es.d, d, GT, { enemy: true, range: pt ? pt.t : CONFIG.weapons.rayRange });
+    if (pt && reached && !PEN.miss) playerHit(PEN.part || pt.part, _es.d, _tbE, (NP > 1 ? CONFIG.loop.pellet : 1) * (W.dmgK || 1) * penYouK());   // outdoor start: dmgK (the .338)   // step 119: through a wall it may have turned
     else if (!missed) { missed = true; nearMiss(_es.o, _es.d); }
   }
   _es.d.copy(_es.b);
@@ -44460,10 +44470,10 @@ function enemyShoot(e, now) {
   else if (W.bolt) { e.boltAt = now + W.bolt[0]; e.boltPh = 0; }   // outdoor start: a bolt gun ejects when he works the bolt
   else spawnCasing(g, gd.casing || d.casing);
   e.recoilV += W.recoil;
-  muzzleSmoke(_es.m, _es.b, W.gun);                             // step 10
+  muzzleSmoke(_es.m, _es.b, GT);                             // step 10
   headWorld(_ev.h);
-  enemyShotSfx(_es.m.distanceTo(_ev.h), W.gun, _es.m, !!W.sup);
-  netEnShot(e, _es.m, W.pellets > 1 ? _es.b : _es.d1, trE);     // multiplayer (together): the joiner sees it (C3b: buckshot spreads round the bore there)
+  enemyShotSfx(_es.m.distanceTo(_ev.h), GT, _es.m, !!W.sup);
+  netEnShot(e, _es.m, NP > 1 ? _es.b : _es.d1, trE);     // multiplayer (together): the joiner sees it (C3b: buckshot spreads round the bore there)
 }
 function enemyShotSfx(dist, type = 'smg', at = null, sup = false) {
   if (!audio.ctx || audio.ctx.state !== 'running') return;
@@ -52882,6 +52892,7 @@ function shgTick(now) {
   try { if (typeof VM !== 'undefined' && VM.scene) VM.scene.traverse(walk); } catch (e) { /* no arms view */ }
   try { window.CQC_CRUMB && window.CQC_CRUMB.set('shader link failed x' + SHG.n + ', rebuilt ' + SHG.fixed); } catch (e) { /* none */ }
   if (/[?&]dev\b/.test(QS)) console.warn('SHG: ' + SHG.n + ' programs failed to link, ' + SHG.fixed + ' materials rebuilt');
+  try { const t = 'Graphics: ' + SHG.n + ' surface shader(s) failed on this device, redrawn simpler (' + SHG.fixed + ')'; if (renderer.xr.isPresenting && typeof vrNote === 'function') vrNote(t, 6); else toast(t, 6000); } catch (e) { /* no note */ }
 }
 // 3.91 ROOM FILL COLOUR (?roomfill=off): the flat fill (Real lighting off) takes the room's own colours: its floor's from
 // below (the bounce that lights things from underneath), its ceiling's and walls' from above. Brightness kept.
@@ -67178,7 +67189,7 @@ function swPrecache(extra) {
 })();
 
 /* Studio build: a read-only handle for tests and tooling, only with ?dev in the address. */
-if (/[?&]dev\b/.test(QS)) window.__cqcDev = { SHG, CSH, RFILL, cshTick, aogMode, enemyAimGrip, enemyEyeW, AIMNT, egunBack, EAO, ESC, stairParams, stairFloor, sbAt, mocapStair, EGV, egvWant, enemyDropType, MOCAP, MDIE, mocapDeathStart, mocapFrame, enemySkinSync, eRootUpd, TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmKey, vmhFitMats, VMVR, vmSupIK, vmSupW, vmIkTest: async (g, key) => {   // update 2.22 test: the support IK on the live rig at its idle frame (base identity): miss in m
+if (/[?&]dev\b/.test(QS)) window.__cqcDev = { eShotSpec, enemyShoot, SHG, CSH, RFILL, cshTick, aogMode, enemyAimGrip, enemyEyeW, AIMNT, egunBack, EAO, ESC, stairParams, stairFloor, sbAt, mocapStair, EGV, egvWant, enemyDropType, MOCAP, MDIE, mocapDeathStart, mocapFrame, enemySkinSync, eRootUpd, TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmKey, vmhFitMats, VMVR, vmSupIK, vmSupW, vmIkTest: async (g, key) => {   // update 2.22 test: the support IK on the live rig at its idle frame (base identity): miss in m
     const V = await vmLoad(key), F = VM.fit[vmFitKey(g)]; if (!V || !F || !F.Dr) return null;
     const B = VMH.bakes[key], u = B ? B.unit : 1;
     if (V.acts.idle) { for (const a of Object.values(V.acts)) a.stop(); V.acts.idle.reset().play(); V.mixer.update(0); }
