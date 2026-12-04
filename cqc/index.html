@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.01</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.02</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2225,7 +2225,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.01</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.02</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -6340,8 +6340,10 @@ tfillChunk();                                     // room fill: every ceiling fi
 // as an irradiance grid that shapes the ambient fill: ceilings and far corners darker, the floor's colour on the walls.
 // 3.98 SAMP_LEAN (?samplean=off): Quest allows 16 texture units per shader; the room shell used 14 + shadow / light maps and
 // failed to link ('Sampler location or component exceeds max allowed'). In the headset: no bounce volume, no grit textures.
-const SAMP_LEAN = IS_HEADSET && !/[?&]samplean=off\b/.test(QS);
-const BNC = { on: !/[?&]bounce=off\b/.test(QS) && !IS_HEADSET, NX: 24, NZ: 24, tex: null, room: null, job: null, done: new WeakMap(),
+// 4.02: also on a computer whose GPU allows 16 texture units (Windows / Mac browsers) when Real lighting adds its shadow
+// maps (+5): the room shell needed 19 and failed to link (the shader guard then rebuilt it plain: no textures). ?samplean=on forces.
+const SAMP_LEAN = !/[?&]samplean=off\b/.test(QS) && (IS_HEADSET || /[?&]samplean=on\b/.test(QS) || (REAL_LIGHT && (renderer.capabilities.maxTextures || 16) <= 16));
+const BNC = { on: !/[?&]bounce=off\b/.test(QS) && !IS_HEADSET && !SAMP_LEAN, NX: 24, NZ: 24, tex: null, room: null, job: null, done: new WeakMap(),
   u: { uBvT: { value: null }, uBvO: { value: new THREE.Vector4(0, 0, 0, 1) }, uBvS: { value: new THREE.Vector4(1, 1, 1, 0) },
     uBvN: { value: new THREE.Vector4(2, 2, 0.3, 0) }, uBvK: { value: new THREE.Vector4(0, 3, 0.5, 0) } } };   // K: on, gain (x3: the room has more lights than the 2 pool spots), share of the old fill kept
 bncChunk();
@@ -8823,6 +8825,7 @@ function cpxLoad() {
     cpxProg('Downloading');
     const mod = await import('../zombie-complex/zc-world.mjs');
     CPX.mod = mod;
+    mod.GFXOPT.defs = { CQC_SAFE: '', ZC_NOREFL: '' };   // 4.02: the complex is not a CQC room (no bounce volume, grime field, capsule shadows, room fill, planar floor mirror): 4 texture units fewer, so it links on 16-unit GPUs with Real lighting
     mod.GFXOPT.lite = !!(LITE.on || IS_HEADSET); mod.GFXOPT.aniso = mod.GFXOPT.lite ? 4 : 8; mod.GFXOPT.hd = /[?&]cpxhd=on\b/.test(QS) || (!mod.GFXOPT.lite && !LOWMEM && !/[?&]cpxhd=off\b/.test(QS));   // PC: 1024 px finishes with parallax
     CPX.group = new THREE.Group(); CPX.group.name = 'zombie complex'; CPX.group.visible = false; scene.add(CPX.group);
     CPX.room = { cpx: true, kind: 'cpx', slot: -1, active: true, group: CPX.group, origin: new THREE.Vector3(), w: 0, d: 0, h: 4, f: 1 };   // the complex as a decal owner (holes, scorch) and what C4 sticks to; never in stream.rooms
@@ -52275,7 +52278,7 @@ function bncChunk() {
   BNC.tex = t; BNC.u.uBvT.value = t;
   C.lights_pars_begin += '\nuniform mediump sampler3D uBvT;\nuniform vec4 uBvO, uBvS, uBvN, uBvK;\n';
   C.lights_fragment_maps += `
-#if defined( RE_IndirectDiffuse )
+#if defined( RE_IndirectDiffuse ) && ! defined( CQC_SAFE )
 if ( uBvK.x > 0.0 ) {
   vec3 bvW = transpose( mat3( viewMatrix ) ) * ( geometryPosition - viewMatrix[ 3 ].xyz );
   vec3 bvL = vec3( uBvO.w * ( bvW.x - uBvO.x ), bvW.y - uBvO.y, uBvO.w * ( bvW.z - uBvO.z ) ), bvH = uBvS.xyz * 0.5;

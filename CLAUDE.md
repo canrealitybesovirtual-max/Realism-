@@ -4133,5 +4133,11 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Lag: FASTSHAPE (?fastshape=off): world.intersectionWithShape runs the plural query (spatial index); the single one called its predicate on every collider when nothing hit (gun clip 7.3 s -> 0.08 s a minute of fight). CPXFC (?floorcols=off): complex colliders more than one floor from yours (and floors with nothing loose or ragdolled on them) are switched off every 2 s (physics step 12.9 -> 9.0 s a minute). Frame p95 61 -> 38 ms headless.
 - Co-op still off on this map.
 
+## CQC 4.02: complex and safe room lost their light and textures with Real lighting (headset / PC check needed)
+- Cause: with Real lighting on, the shadow maps add 5 texture units; the complex's floors / walls needed 20 and the CQC room shell (safe room walls, floors, ceilings) 19. Most PC browsers (Windows / Mac) allow 16 per shader, so they failed to link and the shader guard rebuilt them plain: no baked light, no textures. Measured headless (SwiftShader allows 32, so it linked here).
+- Complex materials get GFXOPT.defs { CQC_SAFE, ZC_NOREFL } (zc-look zcDefs / zcDefsSh, applied at creation and in onBeforeCompile): no bounce volume, grime field, capsule shadows, room fill, planar floor mirror (none apply in the complex). The bounce chunk is now guarded by CQC_SAFE too.
+- SAMP_LEAN also on a computer with Real lighting and <= 16 texture units (?samplean=on forces): no bounce volume, no grit textures.
+- Measured with Real lighting + ?samplean=on: 537 programs, the largest 16 units, none failed; complex corridor and safe room drawn lit and textured.
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.

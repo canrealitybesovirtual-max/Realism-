@@ -173,11 +173,14 @@ const EMG = 'vec3(1.0, 0.86, 0.62)';                    // battery lamps: warmer
 const LDIR0 = (() => { const t = new THREE.DataTexture(new Uint8Array([128, 128, 128, 128]), 1, 1); t.needsUpdate = true; return t; })();   // no direction: straight on
 // ZC_LITE (Quest / mobile, GRAPHICS_PLAN.md phase 3): the same look with fewer shader instructions: one bilinear
 // lightmap tap instead of the 4-tap cubic, single-octave noise instead of 3, no close-up detail normals.
-export const GFXOPT = { lite: false, aniso: 8, hd: false };   // hd: 1024 px finishes (PC)   // aniso: 4 on Quest / mobile (8x on the triplanar arrays measured ~35 % of the frame in SwiftShader)
+export const GFXOPT = { lite: false, aniso: 8, hd: false, defs: null };   // defs: extra shader defines for every complex material (CQC: CQC_SAFE, ZC_NOREFL)
+export function zcDefsSh(sh) { if (GFXOPT.defs) sh.defines = Object.assign({}, sh.defines || {}, GFXOPT.defs); }   // in onBeforeCompile: materials made before CQC set GFXOPT.defs get them too
+export function zcDefs(m, own) { const d = Object.assign({}, m.defines || {}, own || {}, GFXOPT.defs || {}); if (Object.keys(d).length) m.defines = d; return m; }   // hd: 1024 px finishes (PC)   // aniso: 4 on Quest / mobile (8x on the triplanar arrays measured ~35 % of the frame in SwiftShader)
 export function levelMaterial(lm, sign, ldir = null, mask = null) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
-  if (GFXOPT.lite) m.defines = { ZC_LITE: '' };
+  zcDefs(m, GFXOPT.lite ? { ZC_LITE: '' } : null);
   m.onBeforeCompile = sh => {
+    zcDefsSh(sh);
     Object.assign(sh.uniforms, LOOK, PROBE, MIRROR, { uLM: { value: lm }, uSign: { value: sign }, uLD: { value: ldir || LDIR0 }, uMK: { value: mask || LDIR0 }, uMKOn: { value: mask ? 1 : 0 } });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
@@ -397,7 +400,9 @@ if (vWPos.y < uWaterY - 0.03 && uTorchOn > 0.5 && vWNrm.y > 0.7) {
     vec4 rc = uReflVP * vec4(vWPos + vec3(zns.x, 0.0, zns.z) * 0.06, 1.0);
     vec2 ruv = rc.xy / rc.w * 0.5 + 0.5;
     float sm = (1.0 - smoothstep(0.08, 0.42, material.roughness)) * smoothstep(0.0, 0.05, min(min(ruv.x, 1.0 - ruv.x), min(ruv.y, 1.0 - ruv.y)));
+#ifndef ZC_NOREFL
     if (rc.w > 0.0 && sm > 0.0) radiance = mix(radiance, texture2D(uRefl, ruv).rgb * zcSO(zao, normal, geometryViewDir, material.roughness), sm);
+#endif
   } }   // the room itself, from the probe`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 reflectedLight.directDiffuse *= mix(1.0, zao, 0.6) * mix(1.0, zorm.r, 0.6); reflectedLight.directSpecular *= zao;`);
@@ -448,7 +453,9 @@ void main() {
 // Door leaves and their hardware (unit boxes, instanced): baked light per leaf (instance attribute aLeaf = normal,
 // blackout irradiance; x < 0 = not baked) and a scan finish box-mapped in the part's own frame, in metres (layer).
 export function leafHook(mat, layer = 5) {
+  zcDefs(mat);
   mat.onBeforeCompile = sh => {
+    zcDefsSh(sh);
     Object.assign(sh.uniforms, PROBE, ROOMK_U, { uGrT: LOOK.uGrT, uGrS: LOOK.uGrS, uGrC: LOOK.uGrC, uBlack: LOOK.uBlack, uFlick: LOOK.uFlick, uLMK: LOOK.uLMK, uTexA: LOOK.uTexA, uTexN: LOOK.uTexN, uTexO: LOOK.uTexO, uScale: LOOK.uScale });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aLeaf; varying vec2 vLeaf; varying vec3 vFP; flat varying int vFA; varying vec3 vFT, vFB; varying vec3 vZW; varying vec3 vRW, vRN;').replace('#include <worldpos_vertex>', ZW_V)
       .replace('#include <project_vertex>', '#include <project_vertex>\n' + ROOMK_V)
@@ -486,7 +493,9 @@ radiance *= uPrK * zcSO(fO.r, normal, geometryViewDir, material.roughness);`);
 // Baked models (lv.props, e.g. CQC's extinguisher): their own atlas material, lit by the bake at a point in front of each
 // (instance attribute aPL = normal, blackout irradiance).
 export function propHook(mat) {
+  zcDefs(mat);
   mat.onBeforeCompile = sh => {
+    zcDefsSh(sh);
     Object.assign(sh.uniforms, PROBE, ROOMK_U, { uGrT: LOOK.uGrT, uGrS: LOOK.uGrS, uGrC: LOOK.uGrC, uBlack: LOOK.uBlack, uFlick: LOOK.uFlick, uLMK: LOOK.uLMK });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aPL; varying vec2 vPL; varying vec3 vZW; varying vec3 vRW, vRN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPL = aPL;').replace('#include <worldpos_vertex>', ZW_V)
