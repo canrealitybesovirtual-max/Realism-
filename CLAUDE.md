@@ -4088,5 +4088,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - The other player's copy: netMountGrip's shoulder pocket = the AI's (3.92, x 0.14, the vest front), so his elbows bend instead of reaching. Your own view and his own view are untouched (only the copy each side draws of the other). He also gets ESC and EAO (same model).
 - Checked: side renders with / without the bake (shadow under the vest edge, collar, between pouches), height measured, 3-room bot PASS. Two-device check not run.
 
+## CQC 3.94: room shell went undrawn on the Quest, shader guard (headset check needed)
+- User screenshots from the Quest: safe room walls, floor and ceiling not drawn (black, outlets and cables floating), furniture and props drawn. Not reproduced in the emulated headset (SwiftShader links every program); most likely the room shell's shader (the heaviest: wear, scans, grime field, fill lights, shadows) failed to link on the Quest's GPU after 3.91 added the capsule-shadow loop.
+- Capsule contact shadows (CSH) off in the headset (?capshadow=on forces them).
+- SHG shader guard (?shguard=off): once a second each new program's link status is read (after its parallel compile); a material on a failed one is rebuilt with CQC_SAFE (no capsule shadows, grime field, room fill lights), then if it fails again without its own shader patch. Logged in the crash log line ("shader link failed xN, rebuilt M"). Tested headless with a deliberately broken shader: rebuilt and drawn within a second.
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.
