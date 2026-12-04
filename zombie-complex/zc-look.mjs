@@ -117,7 +117,7 @@ export function roomLightInit(levels, ylow, ftf, cs = 0.125, keep = []) {
   ROOMK_U.uRIdx.value = it; ROOMK_U.uRK.value = kt; ROOMK_U.uRMap.value.set(x0, z0, 1 / cs, nx); ROOMK_U.uRMap2.value.set(ylow, ftf, rows, nz); ROOMK_U.uROn.value = 1;
   const G = [];
   for (let k = 1; k <= n; k++) { const R = rkRand(k * 7919 + 13), r = R(), q = R();
-    const base = r < 0.5 ? 0.95 + 0.05 * R() : r < 0.78 ? 0.7 + 0.18 * R() : r < 0.94 ? 0.42 + 0.2 * R() : 0.18 + 0.14 * R();
+    const base = r < 0.5 ? 0.95 + 0.05 * R() : r < 0.78 ? 0.7 + 0.18 * R() : r < 0.94 ? 0.5 + 0.17 * R() : 0.34 + 0.12 * R();
     const type = q < 0.6 ? 0 : q < 0.9 ? 1 : 2;                       // 0 hums (rare dips), 1 failing, 2 badly failing
     G[k] = { base, type, R, ph: R() * 6.28, hz: 0.8 + R() * 1.4, next: (type === 0 ? 4 : 1) + R() * (type === 0 ? 30 : 8), t0: -1, D: 0, low: 1, rate: 20, sd: k * 13 };
   }
@@ -129,20 +129,23 @@ const rkH = x => { const s = Math.sin(x * 12.9898) * 43758.5453; return s - Math
 // failing room sometimes a long dark gap). ROOMK.ev[g] = the time its last stutter started (sound hooks).
 export function roomLightTick(dt) {
   if (!ROOMK.on) return;
-  const t = (ROOMK.t += dt), d = ROOMK.data;
+  const t = (ROOMK.t += dt), d = ROOMK.data, ke = Math.min(1, dt * 9);
   for (let k = 1; k <= ROOMK.n; k++) { const g = ROOMK.G[k];
-    let v = g.base * (1 - 0.03 * (0.5 + 0.5 * Math.sin(t * g.hz * 6.283 + g.ph)) * (0.6 + 0.4 * Math.sin(t * 0.37 + g.ph * 3)));
+    let v = g.base * (1 - 0.03 * (0.5 + 0.5 * Math.sin(t * g.hz * 6.283 + g.ph)) * (0.6 + 0.4 * Math.sin(t * 0.37 + g.ph * 3))), out = false;
     if (g.t0 < 0 && t >= g.next) {                                     // a stutter starts
       const R = g.R; g.t0 = t; ROOMK.ev[k] = t;
-      if (g.type === 2 && R() < 0.3) { g.D = 0.5 + R() * 1.6; g.low = 0.03 + R() * 0.06; g.rate = 0; }
-      else { g.D = (g.type === 0 ? 0.12 : 0.2) + R() * (g.type === 0 ? 0.35 : 0.9); g.low = (g.type === 0 ? 0.35 : 0.06) + R() * 0.3; g.rate = 14 + R() * 18; }
+      // the lights going out (dark) only as a real outage of a few seconds; stutters are slow and only dim
+      if ((g.type === 2 && R() < 0.35) || (g.type === 1 && R() < 0.08)) { g.D = 2 + R() * 3; g.low = 0.03 + R() * 0.04; g.rate = 0; }
+      else { g.D = (g.type === 0 ? 0.6 : 0.9) + R() * (g.type === 0 ? 0.9 : 1.8); g.low = (g.type === 0 ? 0.62 : 0.45) + R() * 0.2; g.rate = 3 + R() * 3.5; }
       g.sd = (g.sd + 17.31) % 1000;
     }
     if (g.t0 >= 0) { const e = t - g.t0;
-      if (e > g.D) { g.t0 = -1; const R = g.R; g.next = t + (g.type === 0 ? 9 + R() * 28 : g.type === 1 ? 2.5 + R() * 7 : 0.5 + R() * 2.5); }
-      else v *= g.rate === 0 ? g.low : (rkH(g.sd + Math.floor(e * g.rate)) > 0.45 ? 1 : g.low);
+      if (e > g.D) { g.t0 = -1; const R = g.R; g.next = t + (g.type === 0 ? 12 + R() * 28 : g.type === 1 ? 5 + R() * 9 : 2 + R() * 4); }
+      else if (g.rate === 0) { v *= g.low; out = true; }
+      else v *= rkH(g.sd + Math.floor(e * g.rate)) > 0.45 ? 1 : g.low;
     }
-    d[k] = Math.max(0, Math.min(255, Math.round(v * 255)));
+    g.v = g.v === undefined ? v : g.v + (v - g.v) * (out ? Math.min(1, dt * 14) : ke);   // eased: soft, slow flicker
+    d[k] = Math.max(0, Math.min(255, Math.round(g.v * 255)));
   }
   ROOMK.kTex.needsUpdate = true;
 }

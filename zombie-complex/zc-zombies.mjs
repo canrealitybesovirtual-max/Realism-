@@ -22,9 +22,9 @@ const BASE = new URL('./', import.meta.url).href;
 export const ZCFG = {
   hp: 100, headK: 4, reach: 1.15, dmg: [14, 22],
   sight: 22, sightAlert: 28, fov: 1.3, fovAlert: 1.75, near: 3.5,          // m, half-angle (rad) of view, seen anyway within near
-  sprintK: 0.95,                                                          // x the player's sprint speed
+  sprintK: 0.98,                                                          // x the player's sprint speed
   walk2V: 0.343, walkV: 0.563, runV: 3.1, crawlV: 0.437,                  // m/s of the clips at time scale 1 (measured)
-  chase: { v0: 0.95, v1: 1.75, ramp: 5, jogAt: 8, jog: 2.15, rush: 2.45, rushT: 2.6, near: 0.4 },
+  chase: { v0: 1.15, v1: 2.0, ramp: 4, jogAt: 6, jog: 2.5, rush: 3.0, rushT: 2.8, near: 0.45 },
   investV: [0.45, 0.8], loseT: 12, searchT: [5, 9], alertT: 60,
   stare: [0.55, 1.3], turnRate: 1.9, enrageT: 9, sprintHold: 1.5,
   turn: 4.6, sepR: 0.55, flowDt: 0.4, flowMax: 260, noiseDt: 0.3,
@@ -429,7 +429,7 @@ export async function createZombies({ scene, KIT, grid, host, kinds = ['zf1', 'z
           if (band === 'stand') play(z, 'idle 4', true, 0.35);
           else if (band === 'walk 2') play(z, 'walk 2', true, 0.4, clamp(v / ZCFG.walk2V, 0.6, 1.6));
           else if (band === 'walk') play(z, 'walk', true, 0.4, clamp(v / ZCFG.walkV, 0.7, 2.4));
-          else play(z, 'run', true, 0.3, clamp(v / ZCFG.runV, 0.62, 1.1));
+          else play(z, 'run', true, 0.3, clamp(v / 2.55, 0.85, 1.3));   // the run clip a little quicker than the ground speed: a scrambling run, never slow motion
         }
       }
       z.look += (look - z.look) * Math.min(1, dt * 4);

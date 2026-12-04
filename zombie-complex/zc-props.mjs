@@ -72,7 +72,7 @@ function bunkerOpen(pos, nrm) {
     const nx = N[3 * i], nz = N[3 * i + 2]; N[3 * i] = nx * c - nz * s; N[3 * i + 2] = nx * s + nz * c; }
   pos.array = P; nrm.array = N;
 }
-export async function initProps({ base = 'models/', scene, levels, cellMesh, propHook, leafHook, renderer = null, inArea = g => !!cellMesh[g], shadows = true }) {
+export async function initProps({ base = 'models/', scene, levels, cellMesh, propHook, leafHook, renderer = null, inArea = g => !!cellMesh[g], shadows = true, hold = false }) {
   const [man, bin, ph, phb] = await Promise.all([fetch(base + 'kit.json').then(r => r.json()), fetch(base + 'kit.bin').then(r => r.arrayBuffer()),
     fetch(base + 'ph.json').then(r => r.json()), fetch(base + 'ph.bin').then(r => r.arrayBuffer())]);
   const tl = new THREE.TextureLoader(), texCache = {};
@@ -163,7 +163,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   }
   function applyOne() {                                 // kinds not shown yet first, then upgrades; up to ~3 ms of uploads a frame
     const t0 = performance.now();
-    for (let k = 0; k < 6 && applyQ.length && performance.now() - t0 < 3; k++) applyNext();
+    for (let k = 0; k < (hold ? 2 : 6) && applyQ.length && performance.now() - t0 < 3; k++) applyNext();
   }
   function applyNext() {
     let i = applyQ.findIndex(a => a.G.lvl === 0 && a.lvl > 0); if (i < 0) i = 0;
@@ -269,7 +269,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
         for (const q of G.list) { if (!built && inArea(q.g)) built = true; if (q.on && q.vis && q.pos.distanceTo(cam) < HI_D + q.r) { near = true; break; } }
         if (built || near) G.tSeen = T; if (near) G.tNear = T;
         const lvl = TQ === 'full' ? (T - G.tSeen < FREE_T ? 2 : 0) : T - G.tNear < NEAR_HOLD && TQ !== 'half' ? 2 : T - G.tSeen < FREE_T ? 1 : 0;
-        texLevel(G, lvl);
+        texLevel(G, hold ? Math.max(lvl, G.wantLvl || 0) : lvl);   // hold (CQC): a level once loaded stays (no freeing, no full-to-half swaps: they re-uploaded all the time)
       }
       if (G.dirty) { G.dirty = false; ch = true; }
       if (ch) pack(G);
@@ -298,5 +298,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
     return { parts, size: P.size }; };
   const texDebug = k => { const G = groups.find(G => G.kind === k); return G && { lvl: G.lvl, want: G.wantLvl, T, tSeen: G.tSeen, tNear: G.tNear, inArea: G.list.filter(q => inArea(q.g)).map(q => q.g).slice(0, 5) }; };
   const texStats = () => ({ files: store.size, levels: Object.fromEntries(groups.filter(G => G.mats.length).map(G => [G.kind, G.lvl])) });
-  return { tick, use, proto, texStats, texDebug, setLod: k => { OPT.lod = k; }, count: Object.fromEntries(Object.entries(inst).map(([k, v]) => [k, v.length])) };
+  const warm = (lvl = 1) => { for (const G of groups) if (G.mats.length) texLevel(G, Math.max(lvl, G.wantLvl || 0)); };   // every kind loaded ahead (CQC: in the safe room)
+  const pending = () => applyQ.length;
+  return { tick, use, proto, texStats, texDebug, warm, pending, setLod: k => { OPT.lod = k; }, count: Object.fromEntries(Object.entries(inst).map(([k, v]) => [k, v.length])) };
 }

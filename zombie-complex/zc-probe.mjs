@@ -38,7 +38,7 @@ vec3 zcPW = vec3(0.0);
 // specular occlusion (Lagarde): from an AO value, the view angle and roughness
 export const PROBE_SO = `float zcSO(float ao, vec3 n, vec3 v, float r) { float nv = clamp(dot(n, v), 0.0, 1.0); return clamp(pow(nv + ao, exp2(-16.0 * r - 1.0)) - 1.0 + ao, 0.0, 1.0); }`;
 
-export function createProbe({ renderer, scene, torch, size = 128, keep = 4, setEnv = null }) {   // setEnv(tex): the host puts it where it wants (CQC: only while you are inside); default scene.environment
+export function createProbe({ renderer, scene, torch, size = 128, keep = 4, setEnv = null, root = null }) {   // root (CQC): only that group is captured, and the host puts the texture on its own materials (no scene.environment swap: that recompiled every material)   // setEnv(tex): the host puts it where it wants (CQC: only while you are inside); default scene.environment
   const env = setEnv || ((t) => { scene.environment = t; });
   const pmrem = new THREE.PMREMGenerator(renderer);
   const cube = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
@@ -46,7 +46,7 @@ export function createProbe({ renderer, scene, torch, size = 128, keep = 4, setE
   const slots = [];
   for (let i = 0; i < keep; i++) slots.push({ rt: pmrem.fromCubemap(cube.texture), key: null, pos: new THREE.Vector3(), b0: new THREE.Vector3(), b1: new THREE.Vector3(), black: -1, used: 0 });
   const cc = new THREE.CubeCamera(0.08, 60, cube); scene.add(cc);
-  if (!setEnv) scene.environment = slots[0].rt.texture;
+  if (!setEnv) scene.environment = slots[0].rt.texture; else setEnv(slots[0].rt.texture);
   let job = null, cur = null, use = 0;
   // want(key, pos, b0, b1, black): the probe the frame should use; starts a capture when it is not cached
   function want(key, pos, b0, b1, black) {
@@ -66,8 +66,8 @@ export function createProbe({ renderer, scene, torch, size = 128, keep = 4, setE
     try {
       if (job.face < 6) {
         cc.position.copy(job.pos); cc.updateMatrixWorld(true);
-        const e0 = scene.environment; scene.environment = cur ? cur.rt.texture : e0;
-        renderer.setRenderTarget(cube, job.face); renderer.render(scene, cams[job.face]); scene.environment = e0;
+        const e0 = scene.environment; if (!root) scene.environment = cur ? cur.rt.texture : e0;
+        renderer.setRenderTarget(cube, job.face); renderer.render(root || scene, cams[job.face]); scene.environment = e0;
         job.face++;
       } else {
         pmrem.fromCubemap(cube.texture, job.slot.rt);

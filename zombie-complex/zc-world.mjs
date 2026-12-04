@@ -203,7 +203,7 @@ for (const d of DOORS) if (portals[d.portal]) portals[d.portal].door = d;
 // ---------------------------------------------------------------- cell meshes, built and dropped by the streamer (time-sliced)
 const cellMesh = new Array(N).fill(null), cellWater = new Array(N).fill(null), cellAcc = [], cellName = [];
 let KIT = null; const KITC = new THREE.Vector3();
-try { if (opt.props !== false) KIT = await initProps({ base: BASE + 'models/', scene, levels: levels.filter(ON), cellMesh, propHook, leafHook, renderer, shadows: !HEADSET, inArea: g => STREAM.now.has(g) || !!(cellMesh[g] && cellMesh[g].visible) }); } catch (e) { console.warn('kit props', e); }
+try { if (opt.props !== false) KIT = await initProps({ base: BASE + 'models/', scene, levels: levels.filter(ON), cellMesh, propHook, leafHook, renderer, shadows: !HEADSET, hold: !!opt.propHold, inArea: g => STREAM.now.has(g) || !!(cellMesh[g] && cellMesh[g].visible) }); } catch (e) { console.warn('kit props', e); }
 
 // Door models (models/ph), one leaf per instance scaled to its opening, lit by the leaf's bake, near / far by distance,
 // drawn while one of the door's cells is drawn. Stair doors: the steel corridor door ('jaildoor'). Room doors: the user's
@@ -541,5 +541,5 @@ function navGrid(key, cs = 0.3, r = 0.3) {
 
 return { navGrid, CX, levels, N, portals, portalsOf, cellLevel, buildMs, BAKE, MAT, WATER, allCols, colByCell, DOORS, KIT, JD, leafL, poseLeaf,
   cellMesh, cellWater, cellAcc, cellName, ROOMNO, CELLBOX, STREAM, streamTick, setStreamCell, cull, sphVis, roomTags, geoOf, buildCell, dropCell,
-  useDoor, nearestDoor, doorsTick, pushDoors, leafCentre, jailTick, propVis, doorPack, hideCell, BLK, blackout, blackoutTick, cellOfP, ROOMK, start: [12.2, 0, 11.3, Math.PI] };
+  useDoor, nearestDoor, doorsTick, pushDoors, leafCentre, jailTick, propVis, doorPack, hideCell, seen: g => g >= 0 && visMark[g] === frameNo, BLK, blackout, blackoutTick, cellOfP, ROOMK, start: [12.2, 0, 11.3, Math.PI] };
 }

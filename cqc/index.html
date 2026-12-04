@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.81</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.82</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.81</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.82</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8764,17 +8764,18 @@ function cpxLoad() {
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     const kindOf = (m) => (m === 'metal' ? 'metal' : m === 'wood' ? 'wood' : m === 'glass' ? 'glass' : 'concrete');
     cpxProg('Building the floor');
-    const W = await mod.createComplex({ RAPIER, world, scene: CPX.group, renderer, body, headset: IS_HEADSET, labels: false, allColliders: true, only: ['l100'], noNpc: true, roomLights: !/[?&]roomlight=off\b/.test(QS),
+    const W = await mod.createComplex({ RAPIER, world, scene: CPX.group, renderer, body, headset: IS_HEADSET, labels: false, allColliders: true, only: ['l100'], noNpc: true, propHold: true, roomLights: !/[?&]roomlight=off\b/.test(QS),
       groups: COLL.static, leafGroups: COLL.static, say: (t) => { toast(t); vrNote(t); }, doorEdit: cpxVaultDoor,
       onCollider: (col, c) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: kindOf(c.mat), arch: c.t === 'box' && kindOf(c.mat) === 'concrete' }); CPX.boxes.push({ col, c }); },
       onLeaf: (col) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: 'metal' }); } });
     CPX.W = W;
+    if (W.KIT && W.KIT.warm) W.KIT.warm(1);                          // every prop kind's textures in while you gear up (no uploads on the way round)
     { const B = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];                  // its box from every built room (the vault tunnel runs far past the main block)
       for (const cb of W.CELLBOX) if (cb) { B[0] = Math.min(B[0], cb.bb[0]); B[2] = Math.min(B[2], cb.bb[1]); B[3] = Math.max(B[3], cb.bb[2]); B[5] = Math.max(B[5], cb.bb[3]); B[1] = Math.min(B[1], cb.y0); B[4] = Math.max(B[4], cb.y0); }
       if (B[0] < B[3]) CPX.bb = [B[0] - 6, B[1] - 10, B[2] - 6, B[3] + 6, B[4] + 20, B[5] + 6]; }
     if (!/[?&]cpxprobe=off\b/.test(QS)) try {                       // reflection probe: the room you are in (shine on wet floors, metal, paint); 256 = CQC's own env size, so swapping never recompiles
       const pm = await import('../zombie-complex/zc-probe.mjs');
-      CPX.prb = pm.createProbe({ renderer, scene, torch: flashlight, size: 256, keep: IS_HEADSET ? 2 : 3, setEnv: (t) => { CPX.envTex = t; if (CPX.inside) cpxEnvSet(true); } });
+      CPX.prb = pm.createProbe({ renderer, scene, torch: flashlight, size: 256, keep: IS_HEADSET ? 2 : 3, root: CPX.group, setEnv: (t) => { CPX.envTex = t; cpxEnvSet(); } });
     } catch (e) { console.warn('complex probe', e); }
     cpxVaultPlace(W);                                                // the safe room stands in the Bank of Canada vault (its door is the vault door); else far off
     if (!CPX.noZ) try { cpxProg('Waking the zombies'); await cpxZombiesLoad(); } catch (e) { console.error('zombies', e); }
@@ -8823,12 +8824,19 @@ function cpxSay(t, s = 3) { try { toast(t, s * 1000); vrNote(t, s); } catch (e) 
 async function cpxWarm() {
   const W = CPX.W, [sx, sy, sz] = CPX.vault ? CPXV.out : W.start, g = W.cellOfP(sx, sy + 0.5, sz);
   if (g >= 0) { W.setStreamCell(g); W.streamTick(performance.now() / 1000, 1e9); }
+  cpxEnvMats();
   const vis = []; CPX.group.traverse((o) => { if (o.isMesh || o.isSprite) { vis.push([o, o.visible]); o.visible = true; } });
   CPX.group.visible = true;
   try {
     const par = renderer.getContext().getExtension('KHR_parallel_shader_compile');
     if (par && renderer.compileAsync) await Promise.race([renderer.compileAsync(CPX.group, camera, scene), new Promise((r) => setTimeout(r, 20000))]);
     else renderer.compile(CPX.group, camera, scene);
+    if (CPX.prb) {                                                  // the probe's captures: the group alone into a linear half-float target
+      const rt0 = renderer.getRenderTarget(), tmp = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+      renderer.setRenderTarget(tmp);
+      try { renderer.compile(CPX.group, camera, CPX.group); }       // sync: the programs start compiling now (the target only picks the output variant)
+      finally { renderer.setRenderTarget(rt0); tmp.dispose(); }
+    }
   } catch (e) { console.warn('complex warm-up', e); }
   for (const [o, v] of vis) o.visible = v;
   CPX.group.visible = CPX.near;
@@ -8859,7 +8867,7 @@ function cpxVaultPlace(W) {
     try { world.removeRigidBody(dr.body); } catch (e) { console.warn('safe room door', e); }
     r.door = null;
   }
-  r.noDoor = true; r.doorGroup.visible = false;
+  r.noDoor = true; for (const c of [...r.doorGroup.children]) r.doorGroup.remove(c);   // its frame, leaf, threshold and backer (the group itself is re-shown every frame)
   // the vault itself: never drawn (the safe room is), its floor and ceiling colliders off
   CPXV.cell = W.cellOfP(24, 0.5, 80); if (CPXV.cell >= 0) { W.hideCell(CPXV.cell); const cb = W.CELLBOX[CPXV.cell]; if (cb) CPXV.bb = cb.bb.slice(); }
   const [x0, z0, x1, z1] = CPXV.bb;
@@ -8935,6 +8943,7 @@ function cpxFlickSnd(W) {
   if (Math.random() < 0.6) nBurst(t + 0.12 + Math.random() * 0.1, 0.07, 'highpass', 4500, 1, 0.03 * gk, 0.05, 0.3);
 }
 function cpxTick(dt) {
+  cpxSafeShow();                                                      // what the last draw hid
   if (!CPX.ready) return;
   cpxDoorWalk();
   CPX.dt = dt; CPX.t += dt;
@@ -8946,7 +8955,6 @@ function cpxTick(dt) {
   const inside = near && !CPX.inSafe;
   if (near !== CPX.near) { CPX.near = near; CPX.group.visible = near; if (!near) { CPX.walk.length = 0; rebuildWalk(); } }
   if (inside !== CPX.inside) { CPX.inside = inside; if (inside && CPX.vault && !CPX.armed) { CPX.armed = true; try { cpxArm(); } catch (e) { console.warn('complex arm', e); } } }
-  cpxEnvSet(inside);
   cxaTick(dt);                                                        // complex ambience (fades out when you leave)
   if (!near) return;
   const W = CPX.W, now = performance.now() / 1000;
@@ -8959,11 +8967,16 @@ function cpxTick(dt) {
   CPX.mod.LOOK.uTime.value = CPX.t;
   cpxWalk();
 }
-// The probe's capture is the environment only while you are inside (CQC keeps its own outside).
-function cpxEnvSet(on) {
-  const t = on && CPX.envTex;
-  if (t) { if (scene.environment !== t) { if (!CPX.envOwn) { CPX.envOwn = scene.environment; CPX.envK = scene.environmentIntensity; } scene.environment = t; scene.environmentIntensity = 1; } }
-  else if (CPX.envOwn) { scene.environment = CPX.envOwn; scene.environmentIntensity = CPX.envK; CPX.envOwn = null; }
+// The probe's capture goes on the complex's own materials only (envMap; a texture of the same size: swapping never
+// recompiles). It used to be scene.environment while you were inside: every CQC material in view (your guns, body,
+// arms) compiled again the moment you stepped out of the safe room.
+function cpxEnvSet() {
+  const t = CPX.envTex; if (!t || CPX.envOn === t) return; CPX.envOn = t;
+  for (const m of CPX.envMats || []) if (m.envMap !== t) m.envMap = t;
+}
+function cpxEnvMats() {                                              // every lit material of the complex (cells, props, doors, zombies) takes the probe
+  const L = CPX.envMats || (CPX.envMats = []), seen = new Set(L);
+  CPX.group.traverse((o) => { if (!o.material) return; for (const m of [].concat(o.material)) if (m && !seen.has(m) && (m.isMeshStandardMaterial || m.isMeshPhysicalMaterial) && !m.envMap) { seen.add(m); L.push(m); if (CPX.envTex) m.envMap = CPX.envTex; } });
 }
 const _cpb = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 function cpxProbeTick() {
@@ -9033,7 +9046,21 @@ function cpxDraw() {
   camera.getWorldPosition(CPX.fwd);
   W.jailTick(CPX.dt, CPX.fwd);
   if (W.KIT) W.KIT.tick(CPX.dt, CPX.fwd, cam, W.sphVis);
+  cpxSafeHide(W);
 }
+// Out in the complex the CQC safe room (locker guns, benches, screens: ~60 draws) is drawn only when the vault shows
+// through the portals (the vault door's opening in view). Hidden just for the draw, put back at the start of the next
+// frame (cpxSafeShow), so game code never sees it hidden. A group holding a light is never hidden (the light count).
+const CPXH = [];
+function cpxSafeHide(W) {
+  const r = CPXV.room; if (!CPX.vault || !CPX.inside || !r || !r.active || W.seen(CPXV.cell)) return;
+  if (r.hasLight === undefined) { r.hasLight = false; for (const g of [r.group, r.doorGroup]) g.traverse((o) => { if (o.isLight) r.hasLight = true; }); }
+  if (!r.hasLight) for (const g of [r.group, r.doorGroup]) if (g.visible) { g.visible = false; CPXH.push(g); }
+  const x0 = r.origin.x - r.w / 2 - 0.3, x1 = r.origin.x + r.w / 2 + 0.3, z0 = r.origin.z - r.d / 2 - 0.3, z1 = r.origin.z + r.d / 2 + 0.3;
+  for (const p of props) { const o = p.root; if (!o || !o.visible || o.parent !== scene || p.holders.length) continue; const q = o.position;
+    if (q.x > x0 && q.x < x1 && q.z > z0 && q.z < z1) { if (p.cpxLit === undefined) { p.cpxLit = false; o.traverse((c) => { if (c.isLight) p.cpxLit = true; }); } if (!p.cpxLit) { o.visible = false; CPXH.push(o); } } }
+}
+function cpxSafeShow() { for (const o of CPXH) o.visible = true; CPXH.length = 0; }
 // ZOMBIES (zombie-complex/zc-zombies.mjs, ?zombies=off): Floor 100's zombies. A few across the floor when it loads
 // (spawned hidden, so their shaders compile in the warm-up); then no waves: one more every 22-40 s, out of sight and far
 // off, up to CPX.zMax alive (cpxZDirector). They roam the rooms and, the quieter it has been, drift toward you.
@@ -9275,7 +9302,7 @@ function cpxZSound(kind, pos, sp) {
   if (kind === 'step') return cpxZStep(pos, sp);
   const rec = ZSND.rec[kind], list = rec || ZSND.b[kind]; if (!list || !list.length) return;
   let i = (Math.random() * list.length) | 0; if (list.length > 1 && i === ZSND.last[kind]) i = (i + 1) % list.length; ZSND.last[kind] = i;
-  const buf = list[i], gain = rec ? (kind === 'scream' ? 1.35 : kind === 'breath' ? 1.2 : 1.15) : { groan: 0.55, die: 1.1, scream: 1.5, attack: 1.15, hit: 0.85, breath: 0.6 }[kind] || 1;
+  const buf = list[i], gain = rec ? (kind === 'scream' ? 3.4 : kind === 'breath' ? 1.2 : kind === 'attack' ? 2.2 : 1.15) : { groan: 0.55, die: 1.1, scream: 3.4, attack: 2.2, hit: 0.85, breath: 0.6 }[kind] || 1;
   const rate = rec ? (kind === 'scream' ? 0.9 + Math.random() * 0.2 : kind === 'breath' ? 0.9 + Math.random() * 0.2 : 1.02 + Math.random() * 0.2) : 0.95 + Math.random() * 0.1;   // the one recorded scream: every zombie a little different
   soundAt(CPX.zq.copy(pos).setY(pos.y + 1.55), () => {
     const c = audio.ctx, src = c.createBufferSource(), g = c.createGain();
