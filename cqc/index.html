@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.89</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.90</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2222,7 +2222,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.89</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.90</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -6634,7 +6634,7 @@ async function buildKit() {
       const sget = (f, srgb) => scanLoad(ld, 'textures/scan/', f).then((t) => {
         t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = maxAniso; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; });
       const ms = async (k, f) => { try { const [map, normalMap, orm] = await Promise.all([sget(f + '_diff.jpg', true), sget(f + '_nor.jpg', false), sget(f + '_arm.jpg', false)]); sets[k] = { map, normalMap, orm, scan: true }; } catch (e) { console.warn('[material scan]', f, e); } };
-      await Promise.all([ms('painted steel', 'paint'), ms('brushed steel', 'steel'), ms('black plastic', 'plastic'), ms('nylon', 'nylon'), ms('pipe red', 'pipered'), ms('pipe jacket', 'pipejacket'), ms('rubber mat', 'rubbermat')]);   // 2.57: pipe scans; 3.58: recycled rubber floor (ambientCG Rubber001)
+      await Promise.all([ms('painted steel', 'paint'), ms('brushed steel', 'steel'), ms('black plastic', 'plastic'), ms('nylon', 'nylon'), ms('pipe red', 'pipered'), ms('pipe jacket', 'pipejacket'), ms('rubber mat', 'rubbermat'), ms('att anod', 'anod'), ms('att poly', 'poly'), ms('att rubber', 'rubber')]);   // 3.90: attachment scans (ambientCG Metal046A, Plastic012A, Rubber004)   // 2.57: pipe scans; 3.58: recycled rubber floor (ambientCG Rubber001)
     }
   }
   setLoad('Baking grime and contact occlusion', jobs.length / (jobs.length + 1));
@@ -8959,7 +8959,8 @@ function cpxTick(dt) {
   const g = W.cellOfP(h.x, level.floor + 0.5, h.z); if (g >= 0) { CPX.cell = g; W.setStreamCell(g); }
   W.streamTick(now);
   W.pushDoors(h, _vel); W.doorsTick(dt, h); W.blackoutTick(dt);
-  if (CPX.mod && CPX.mod.LOOK) CPX.mod.LOOK.uLMK.value = renderer.xr.isPresenting ? 1.2 : 0.9;   // 3.89: the headset shows no bloom or post grade and its panel reads darker: baked light x1.2 there (it read black)
+  if (CPX.mod && CPX.mod.LOOK) CPX.mod.LOOK.uLMK.value = renderer.xr.isPresenting ? CPX.lmkXR : CPX.lmk;   // 3.90: a dying bunker: dim baked light (the headset a little more: its panel reads darker), your weapon light does the work
+  if (CPX.inside !== CPX.flIn) { CPX.flIn = CPX.inside; if (flashlightOn) setFlashlight(true); }   // the beam's strength follows (flashPeak)
   if (inside) cpxFlickSnd(W);                                         // the room you are in stutters: a ballast crackle
   cpxZombiesTick(dt);
   if (inside) cpxProbeTick();
@@ -9067,7 +9068,7 @@ function cpxSafeShow() { for (const o of CPXH) o.visible = true; CPXH.length = 0
 // round there (bulletHit -> cpxZombieShot) does 12 x its momentum (9 mm ~35, 7.62x39 ~67, .338 ~175), x4 to the head;
 // grenades / C4 by distance. They hear your shots (26 m, a can 9 m), see you within 18 m, hunt you along a flow field
 // on the floor's walking grid, open shut doors they walk into, and hit you within reach (14-22).
-Object.assign(CPX, { zv: { x: 0, z: 0, vx: 0, vz: 0, ok: false, stepT: 0 }, zInfo: { vx: 0, vz: 0, sprint: 2.6 }, zo: new THREE.Vector3(), zd: new THREE.Vector3(), noZ: /[?&]zombies=off\b/.test(QS), Z: null, zh: new THREE.Vector3(), zWave: 0, zWait: 0, zMax: 12, zNext: 25, zRay: null, zPred: null, zp: new THREE.Vector3(), zq: new THREE.Vector3(), zKills: 0, zQ: 0, zQT: 0, zPer: 2, zHard: 20 });
+Object.assign(CPX, { zv: { x: 0, z: 0, vx: 0, vz: 0, ok: false, stepT: 0 }, zInfo: { vx: 0, vz: 0, sprint: 2.6 }, zo: new THREE.Vector3(), zd: new THREE.Vector3(), noZ: /[?&]zombies=off\b/.test(QS), Z: null, zh: new THREE.Vector3(), zWave: 0, zWait: 0, zMax: 12, zNext: 25, zRay: null, zPred: null, zp: new THREE.Vector3(), zq: new THREE.Vector3(), zKills: 0, zQ: 0, zQT: 0, zPer: 2, zHard: 20, flK: 0.14, flIn: null, lmk: 0.32, lmkXR: 0.45 });
 // the start saferoom (116A) is a safe place: zombies never spawn, walk or hit you in it, and lose you once you are inside
 function cpxSafeBoxes(W) {
   if (/[?&]zsafe=off\b/.test(QS)) return [];
@@ -15558,7 +15559,7 @@ flashlight.shadow.autoUpdate = false;           // flushShadows() redraws it alo
 // ?beam=off keeps the old flat cone. FLASH_BEAM.hot is the old cone (haze and motes still use it).
 const FLASH_BEAM = { on: !/[?&]beam=off\b/.test(QS), angle: 0.62, penumbra: 0.12, hot: 0.38, gain: 1.6,
   w: [0.08, 0.22, 0.7], lum: 1 };   // longer flashlight: spill / corona / hot spot weights (were 0.15 / 0.45 / 0.4: a throw light's hot spot); lum = the lead light's it.lum (PL-2 0.55)
-const flashPeak = () => CONFIG.light.flashlight * (FLASH_BEAM.on ? FLASH_BEAM.gain : 1) * FLASH_BEAM.lum;   // the hot spot's intensity (game cd; x DZ cd = real cd)   // gain: the map peaks at 1, so the light runs brighter (centre 1.6x, corona about the old cone)
+const flashPeak = () => CONFIG.light.flashlight * (FLASH_BEAM.on ? FLASH_BEAM.gain : 1) * FLASH_BEAM.lum * (typeof CPX !== 'undefined' && CPX.inside ? CPX.flK : 1);   // 3.90: the complex's dark rooms: x CPX.flK (it read as a blown white disc)   // the hot spot's intensity (game cd; x DZ cd = real cd)   // gain: the map peaks at 1, so the light runs brighter (centre 1.6x, corona about the old cone)
 if (FLASH_BEAM.on) {
   const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N;
   const cx = cv.getContext('2d'), img = cx.createImageData(N, N), T = Math.tan(FLASH_BEAM.angle);
@@ -23103,6 +23104,7 @@ const MAG_SPECS = {
 
 // Build a part list into merged meshes, one per material key.
 const METAL_LOOK = !/[?&]metallook=off\b/.test(QS);
+const ATTSCAN = !/[?&]attscan=off\b/.test(QS);   // 3.90: CC0 scans on attachment / furniture finishes
 const GUN_MATS = {
   poly: ['polymer', 0.07, true], polyD: ['polymer', 0.07, false], grip: ['stipple', 0.03, false], dark: ['#dark', 0.3, false],   // step 17: real stipple
   red: ['#redPaint', 0.3, false], btn: ['btnHiVis', 0.3, false],   // step 29: high-visibility switch caps
@@ -23112,10 +23114,10 @@ const GUN_MATS = {
   wood: ['akWood', 0.45, true], woodD: ['#dark', 0.45, false], akBlk: ['akBlack', 0.3, true], glass: ['opticGlass', 0.3, false],
   od: ['od', 0.1, true], nSteel: ['nadeSteel', 0.3, true],
   ppkGripD: ['#dark', 0.07, false], can: ['can', 0.3, true], canD: ['#dark', 0.3, false], anod: ['anodized', 0.3, true], anodD: ['#dark', 0.3, false],
-  furn: ['furniture', 0.07, true], furnD: ['#dark', 0.07, false], rubber: ['#vinyl', 0.07, true], steelB: ['blued', 0.3, true],
+  furn: ['furniture', 0.07, true], furnD: ['#dark', 0.07, false], rubber: ['rubberAtt', 0.07, true], steelB: ['blued', 0.3, true],
   brass: ['brass', 0.3, false], copper: ['copper', 0.3, false], tan: ['tan', 0.07, true], laser: ['laserLens', 0.3, false]
 };
-function gunMat(key) { const n = GUN_MATS[key][0]; return n[0] === '#' ? KIT.mat[n.slice(1)] : WM[n]; }
+function gunMat(key) { const n = GUN_MATS[key][0]; return n[0] === '#' ? KIT.mat[n.slice(1)] : WM[n] || (n === 'rubberAtt' ? KIT.mat.vinyl : undefined); }
 // Step 29: parts in these keep their crisp edges (dark slots and marks, glass, tritium, laser, cartridges).
 const SHARP_MATS = new Set(Object.keys(GUN_MATS).filter((k) => GUN_MATS[k][0] === '#dark').concat(['tritium', 'laser', 'glass', 'red', 'brass', 'copper']));
 function applyCmds(s, cmds) {
@@ -23596,11 +23598,59 @@ function addSpecParts(parent, list) {
     else put(q.m, { k: 'e', m: q.m, a: [q.a[0], 0.0012], path: q.path, holes: null, taper: null, p: q.p, r: q.r });   // ?sculpt=off: step 26 slab
   }
   _filletBoxes = filletBoxes(list);                 // step 29: which corners are joints
+  const made = [];
   for (const [m, qs] of by) {
     gTile = GUN_MATS[m][1];
-    parent.add(merged(qs.map((q) => (q.isBufferGeometry ? q : partGeo(q))), gunMat(m), GUN_MATS[m][2]));
+    const ms = merged(qs.map((q) => (q.isBufferGeometry ? q : partGeo(q))), gunMat(m), GUN_MATS[m][2]); made.push(ms);
+    parent.add(ms);
   }
   _filletBoxes = null;
+  specAo(made);                                     // 3.90: baked occlusion where the parts close in on each other
+}
+/* 3.90 SPECAO (?specao=off): ambient occlusion baked once into every procedural part set (attachments, launchers, optics,
+ * code-made guns, the shield's spec parts): the parts of one group are voxelised (64 cells along their longest side, at least
+ * 0.8 mm), then from each vertex 10 cosine-weighted rays march 8 cells; what they meet close to the surface counts more.
+ * Stored as cqcAo (0 open .. 0.7), read by the gun-wear materials: indirect light x (1 - ao), reflections x (1 - 0.8 ao).
+ * Copies of a template share its geometry, so a part set is baked once. */
+const SPECAO = { on: !/[?&]specao=off\b/.test(QS), dirs: null, ms: 0, n: 0 };
+function specAo(meshes) {
+  if (!SPECAO.on || !meshes.length) return;
+  const t0 = performance.now();
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, nv = 0;
+  for (const m of meshes) { const P = m.geometry.attributes.position.array; nv += P.length / 3;
+    for (let i = 0; i < P.length; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; } }
+  const L = Math.max(x1 - x0, y1 - y0, z1 - z0); if (!(L > 0) || nv > 400000) return;
+  const cs = Math.max(0.0008, L / 64), inv = 1 / cs, nx = Math.ceil((x1 - x0) * inv) + 3, ny = Math.ceil((y1 - y0) * inv) + 3, nz = Math.ceil((z1 - z0) * inv) + 3;
+  const G = new Uint8Array(nx * ny * nz);
+  const cell = (x, y, z) => { const i = Math.floor((x - x0) * inv) + 1, j = Math.floor((y - y0) * inv) + 1, k = Math.floor((z - z0) * inv) + 1; return i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz ? -1 : (k * ny + j) * nx + i; };
+  for (const m of meshes) { const P = m.geometry.attributes.position.array;
+    for (let t = 0; t + 8 < P.length; t += 9) {
+      const ax = P[t], ay = P[t + 1], az = P[t + 2], bx = P[t + 3] - ax, by = P[t + 4] - ay, bz = P[t + 5] - az, cx = P[t + 6] - ax, cy = P[t + 7] - ay, cz = P[t + 8] - az;
+      const e = Math.max(Math.hypot(bx, by, bz), Math.hypot(cx, cy, cz)), n = Math.min(24, Math.max(1, Math.ceil(e * inv * 1.5)));
+      for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const u = i / n, v = j / n, c = cell(ax + bx * u + cx * v, ay + by * u + cy * v, az + bz * u + cz * v); if (c >= 0) G[c] = 1; }
+    } }
+  if (!SPECAO.dirs) { SPECAO.dirs = []; for (let i = 0; i < 10; i++) { const a = i * 2.39996, r = Math.sqrt((i + 0.5) / 10); SPECAO.dirs.push([Math.cos(a) * r, Math.sin(a) * r, Math.sqrt(1 - r * r)]); } }
+  const D = SPECAO.dirs, R = 8;
+  for (const m of meshes) {
+    const g = m.geometry, P = g.attributes.position.array, N = g.attributes.normal && g.attributes.normal.array, n = P.length / 3, ao = new Float32Array(n);
+    if (!N) continue;
+    for (let v = 0; v < n; v++) {
+      const px = P[3 * v], py = P[3 * v + 1], pz = P[3 * v + 2]; let wx = N[3 * v], wy = N[3 * v + 1], wz = N[3 * v + 2];
+      const l = Math.hypot(wx, wy, wz) || 1; wx /= l; wy /= l; wz /= l;
+      let tx = Math.abs(wx) < 0.9 ? 1 : 0, ty = tx ? 0 : 1, tz = 0;                 // a basis round the normal
+      let ux = ty * wz - tz * wy, uy = tz * wx - tx * wz, uz = tx * wy - ty * wx; const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
+      const vx = wy * uz - wz * uy, vy = wz * ux - wx * uz, vz = wx * uy - wy * ux;
+      const ox = px + wx * cs * 1.6, oy = py + wy * cs * 1.6, oz = pz + wz * cs * 1.6;
+      let occ = 0;
+      for (const d of D) {
+        const dx = ux * d[0] + vx * d[1] + wx * d[2], dy = uy * d[0] + vy * d[1] + wy * d[2], dz = uz * d[0] + vz * d[1] + wz * d[2];
+        for (let k = 1; k <= R; k++) { const c = cell(ox + dx * k * cs, oy + dy * k * cs, oz + dz * k * cs); if (c < 0) break; if (G[c]) { occ += 1 - (k - 1) / R; break; } }
+      }
+      ao[v] = Math.min(0.7, occ / D.length);
+    }
+    g.setAttribute('cqcAo', new THREE.BufferAttribute(ao, 1));
+  }
+  SPECAO.ms += performance.now() - t0; SPECAO.n++;
 }
 function buildSpecGun(key) {
   const d = WEAPON_DEFS[key], S = GUN_SPECS[key](), { root, model, parts } = gunShell(d);
@@ -24052,24 +24102,31 @@ function gunWear(mat, hex, metal, rough, amount) {
     sh.uniforms.uWear = { value: amount };
     sh.uniforms.uWearMR = { value: new THREE.Vector2(metal, rough) };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float cqcEdge;\nvarying float vCqcEdge;\nvarying vec3 vCqcP;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCqcEdge = cqcEdge;\nvCqcP = position;');
+      .replace('#include <common>', '#include <common>\nattribute float cqcEdge;\nvarying float vCqcEdge;\nvarying vec3 vCqcP;\nattribute float cqcAo;\nvarying float vCqcAo;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCqcEdge = cqcEdge;\nvCqcP = position;\nvCqcAo = cqcAo;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + GUN_WEAR_PARS)
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + GUN_WEAR_APPLY);
+      .replace('#include <common>', '#include <common>\n' + GUN_WEAR_PARS + '\nvarying float vCqcAo;')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + GUN_WEAR_APPLY)
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= 1.0 - vCqcAo; reflectedLight.indirectSpecular *= 1.0 - 0.8 * vCqcAo;');   // 3.90 SPECAO: baked occlusion
   };
-  mat.customProgramCacheKey = () => 'cqc-gunwear';
+  mat.customProgramCacheKey = () => 'cqc-gunwear2';
   // Meshes of these finishes built without the attribute (weapon light, enemy kit) must read 0,
   // never a value another program left in that attribute slot.
-  mat.defaultAttributeValues = Object.assign({}, mat.defaultAttributeValues, { cqcEdge: [0] });
+  mat.defaultAttributeValues = Object.assign({}, mat.defaultAttributeValues, { cqcEdge: [0], cqcAo: [0] });
 }
 function buildWeaponKit() {
   const sets = KIT.sets;
   // --- Materials ---
-  WM.polymer = makeSurfaceMaterial(sets['concrete floor'], {
+  // 3.90 ATTSCAN (?attscan=off): real CC0 scans on the attachment / furniture finishes (tools/prep_att_scans.py): grey maps at
+  // sRGB mean 220 (so a colour is divided by 0.716 in linear), roughness and cavity AO from the scan, re-centred per finish
+  const AS = ATTSCAN && sets['att anod'] && sets['att poly'] && sets['att rubber'];
+  const asCol = (hex) => { const c = new THREE.Color(hex); return AS ? c.multiplyScalar(1 / 0.716) : c; };
+  WM.polymer = AS ? makeSurfaceMaterial(sets['att poly'], { color: asCol('#4a4b4d'), metalness: 0, metalnessMap: null, roughness: 1.15, normalScale: new THREE.Vector2(0.8, 0.8) })
+    : makeSurfaceMaterial(sets['concrete floor'], {
     color: new THREE.Color('#4a4b4d'), metalness: 0, metalnessMap: null, roughnessMap: null, roughness: 0.74,
     normalScale: new THREE.Vector2(0.55, 0.55)
   });
+  WM.rubberAtt = AS ? makeSurfaceMaterial(sets['att rubber'], { color: asCol('#161617'), metalness: 0, metalnessMap: null, roughness: 1, normalScale: new THREE.Vector2(0.7, 0.7) }) : null;
   WM.slide = makeSurfaceMaterial(sets['brushed steel'], { color: new THREE.Color('#55585c') });
   WM.blued = makeSurfaceMaterial(sets['brushed steel'], { color: new THREE.Color('#3b4351') });
   WM.blackPaint = makeSurfaceMaterial(sets['painted steel'], { color: new THREE.Color('#3a3c3f') });
@@ -24081,11 +24138,13 @@ function buildWeaponKit() {
   WM.melonite = makeSurfaceMaterial(sets['brushed steel'], { color: new THREE.Color('#2f3236') });
   // METAL LOOK (?metallook=off = the old painted look): hard-anodised aluminium (dark, satin, metallic, a faint machining
   // grain) for every attachment body built from 'anod' parts and the bench lights / lasers; cans a metallic cerakote.
-  WM.anodized = METAL_LOOK ? makeSurfaceMaterial(sets['brushed steel'], { color: new THREE.Color('#383a3e'), roughnessMap: null, roughness: 0.4, metalness: 0.72, normalScale: new THREE.Vector2(0.3, 0.3) })
+  WM.anodized = METAL_LOOK && AS ? makeSurfaceMaterial(sets['att anod'], { color: asCol('#34363a'), metalnessMap: null, roughness: 1, metalness: 0.72, normalScale: new THREE.Vector2(0.45, 0.45) })
+    : METAL_LOOK ? makeSurfaceMaterial(sets['brushed steel'], { color: new THREE.Color('#383a3e'), roughnessMap: null, roughness: 0.4, metalness: 0.72, normalScale: new THREE.Vector2(0.3, 0.3) })
     : makeSurfaceMaterial(sets['painted steel'], { color: new THREE.Color('#2c2e31') });
-  WM.can = METAL_LOOK ? makeSurfaceMaterial(sets['brushed steel'], { color: new THREE.Color('#222326'), roughnessMap: null, roughness: 0.55, metalness: 0.6, normalScale: new THREE.Vector2(0.18, 0.18) })
+  WM.can = METAL_LOOK && AS ? makeSurfaceMaterial(sets['att anod'], { color: asCol('#202124'), metalnessMap: null, roughness: 1.3, metalness: 0.55, normalScale: new THREE.Vector2(0.3, 0.3) })
+    : METAL_LOOK ? makeSurfaceMaterial(sets['brushed steel'], { color: new THREE.Color('#222326'), roughnessMap: null, roughness: 0.55, metalness: 0.6, normalScale: new THREE.Vector2(0.18, 0.18) })
     : makeSurfaceMaterial(sets['painted steel'], { color: new THREE.Color('#1f2022') });
-  const plastic = (hex, rough) => makeSurfaceMaterial(sets['concrete floor'], {
+  const plastic = (hex, rough) => AS ? makeSurfaceMaterial(sets['att poly'], { color: asCol(hex), metalness: 0, metalnessMap: null, roughness: rough / 0.62, normalScale: new THREE.Vector2(0.7, 0.7) }) : makeSurfaceMaterial(sets['concrete floor'], {
     color: new THREE.Color(hex), metalness: 0, metalnessMap: null, roughnessMap: null, roughness: rough, normalScale: new THREE.Vector2(0.4, 0.4)
   });
   WM.furniture = plastic('#262728', 0.62);
@@ -24158,6 +24217,7 @@ function buildWeaponKit() {
   gunWear(WM.polymer, '#626366', 0, 0.42, 0.55);    // polymer polishes rather than chips
   gunWear(WM.furniture, '#48494b', 0, 0.42, 0.55);
   gunWear(WM.tan, '#aca48f', 0, 0.55, 0.5);
+  if (WM.rubberAtt) gunWear(WM.rubberAtt, '#2b2b2c', 0, 0.8, 0.3);   // 3.90: the rubber scan (caps, pads) also reads the baked occlusion
   gunWear(WM.fde, '#c6ab84', 0, 0.5, 0.5);           // step 23
   gunWear(WM.bronze, '#c8b2a2', 1, 0.3, 0.8);
   gunWear(WM.akBlack, '#9ea2a7', 1, 0.32, 1);
@@ -35101,7 +35161,7 @@ function vmSetup() {
   VM.cam = new THREE.PerspectiveCamera(VM.fov, 1, 0.01, 10);
   VM.scene.add(new THREE.HemisphereLight(0xd8dee8, 0x2a2622, 1.7));
   const key = new THREE.DirectionalLight(0xfff2e0, 1.9); key.position.set(-0.6, 1, 0.5); VM.scene.add(key);
-  VM.lamp = new THREE.PointLight(0xfff4e6, 0, 3, 2); VM.lamp.position.set(0.15, -0.1, -0.2); VM.scene.add(VM.lamp);   // your weapon light, when it is on
+  VM.lamp = new THREE.PointLight(0xfff4e6, 0, 3, 2); VM.lampK = 0.35; VM.lamp.position.set(0.15, -0.1, -0.2); VM.scene.add(VM.lamp);   // your weapon light, when it is on
   VM.light = new THREE.PointLight(0xffb36a, 0, 4, 2); VM.scene.add(VM.light);                                        // the muzzle flash on your hands
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -35311,7 +35371,7 @@ function vmTick(dt) {
   VM.flash.visible = false;
   VM.light.intensity = VM.flashT > 0 ? 3.5 * (VM.flashK || 1) * VM.flashT / 0.05 : 0;
   if (VM.flashT > 0) { VM.light.position.copy(g.wr.muzzle); VM.light.position.z -= 0.06; VM.light.position.applyMatrix4(VM.holder.matrix); }   // 2.37: 6 cm ahead of the muzzle, not inside the gun
-  VM.lamp.intensity = flashlightOn ? 1.6 : 0;
+  VM.lamp.intensity = flashlightOn ? VM.lampK : 0;   // 3.90: 0.35 (1.6 at 25 cm blew your gloves white)
   VM.vis = true;
 }
 // The shot: called from fireGun for the gun in your desktop hand
@@ -53197,7 +53257,7 @@ function nvgBeam() {
     if (!k) P10U.uLOn.value = 0;                                    // no beam in the haze
   }
   if (!k && RAIL.on) for (let i = 0; i < RAIL.glow.length; i++) RAIL.glow[i].visible = false;
-  if (VM.vis && VM.lamp) VM.lamp.intensity = flashlightOn ? 1.6 * k : 0;
+  if (VM.vis && VM.lamp) VM.lamp.intensity = flashlightOn ? VM.lampK * k : 0;
 }
 // laserCast: an IR laser draws nothing unless the tubes are down (and casts no ray).
 function nvgLaserHide(S) {
@@ -75917,7 +75977,7 @@ function clFirst(t0 = performance.now()) {
   clOpen(true);
 }
 if (window.__cqcDev) Object.assign(window.__cqcDev, { mergeVerticesFast, mergeVerticesThree: mergeVertices });
-if (window.__cqcDev) Object.assign(window.__cqcDev, { TRAY, wbLayout, CL, CL_CLASSES, clOpen, clClose, clApply, clPrepare, clShot, clRows, clFirst, clChoose });
+if (window.__cqcDev) Object.assign(window.__cqcDev, { SPECAO, TRAY, wbLayout, CL, CL_CLASSES, clOpen, clClose, clApply, clPrepare, clShot, clRows, clFirst, clChoose });
 if (window.__cqcDev) Object.assign(window.__cqcDev, { gfitRefuse, wbStuckGun, wbRestock, wbTableFill, attRefresh, wbUnfreeze, wbFreeze, wbGrabbed, wbHome, WORKSHOP, WB_TABLE, partKind });   // attachment fit tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { WGAR, wgarLoad, wgarBuild, wgarRefresh, wearApply, VMAG, vmagSeat, vmagTake, vmagDesk, vmagDeskR, vmagLoad, vmagDist, vmagVrGrab, vmagAim, updateHeldItem, seatMag, createMag, ejectMag, stripMag, deskClickInteract });   // vise magazine tests
 if (/[?&]dev\b/.test(QS) && window.__cqcDev) Object.assign(window.__cqcDev, { ebWithBuild, ebPickBuild, EBUILD, RAIL });

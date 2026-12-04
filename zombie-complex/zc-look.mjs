@@ -256,6 +256,18 @@ if (zbw.z > 0.004) { vec3 tn = textureGrad(uTexN, vec3(zuz, zL), zdxZ, zdyZ).xyz
   zalb += textureGrad(uTexA, vec3(zuz, zL), zdxZ, zdyZ).rgb * zbw.z; zorm += textureGrad(uTexO, vec3(zuz, zL), zdxZ, zdyZ).rgb * zbw.z;
   tn = vec3(tn.xy + zN.xy, abs(tn.z) * zN.z); zwn += tn.xyz * zbw.z; }
 zwn = normalize(zwn);
+#ifndef ZC_LITE
+// macro variation (3.90): the finish read again on its dominant plane at a quarter of the scale, turned 37 deg, as a ratio to
+// the layer's mean (its smallest mip): broad patches of lighter / darker and rougher / smoother wear that never line up with
+// the tile, so big walls and floors stop repeating. Two fetches, computer only.
+{ vec2 zmu = zbw.x >= zbw.y && zbw.x >= zbw.z ? zux : zbw.y >= zbw.z ? zuy : zuz; float zml = zbw.y >= zbw.x && zbw.y >= zbw.z ? zLy : zL;
+  zmu = mat2(0.799, -0.602, 0.602, 0.799) * zmu * 0.23 + vec2(0.37, 0.61);
+  vec3 zma = texture(uTexA, vec3(zmu, zml)).rgb, zmm = textureLod(uTexA, vec3(0.5, 0.5, zml), 12.0).rgb;
+  vec3 zmo = texture(uTexO, vec3(zmu, zml)).rgb, zmn = textureLod(uTexO, vec3(0.5, 0.5, zml), 12.0).rgb;
+  const vec3 ZLW = vec3(0.2126, 0.7152, 0.0722);
+  zalb *= mix(1.0, clamp(dot(zma, ZLW) / max(1e-3, dot(zmm, ZLW)), 0.62, 1.4), 0.5);
+  zorm.g *= mix(1.0, clamp(zmo.g / max(1e-3, zmn.g), 0.7, 1.35), 0.55); }
+#endif
 float zpo = uPoro[vLay], zlhp = mod(vWPos.y - uLevel0, uFtf);
 // baked masks (tools/bake_masks.mjs, phase 3b): the static noise fields, one tap inside this quad's lightmap rect; vertex-lit
 // surfaces (and a level without a mask bake) evaluate them as before
@@ -390,7 +402,7 @@ if (vWPos.y < uWaterY - 0.03 && uTorchOn > 0.5 && vWNrm.y > 0.7) {
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 reflectedLight.directDiffuse *= mix(1.0, zao, 0.6) * mix(1.0, zorm.r, 0.6); reflectedLight.directSpecular *= zao;`);
   };
-  m.customProgramCacheKey = () => 'zc-level-11' + (GFXOPT.lite ? 'L' : '');
+  m.customProgramCacheKey = () => 'zc-level-12' + (GFXOPT.lite ? 'L' : '');
   return m;
 }
 

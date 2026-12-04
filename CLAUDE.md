@@ -4067,5 +4067,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 - 3.89 (headset check needed): complex too dark in the headset (user screenshots, body cam realism on). Not reproduced black in the IWER emulator, but dark there too: baked light x1.2 in the headset (LOOK.uLMK set each frame from cpxTick: 0.9 computer, was 0.75), the dimmest rooms' dying power 0.5-0.6 (were 0.34-0.46), outages to 12-18 % (were 3-7 %). Emulated headset with body cam: corridor mean 28 -> 44, 116A 20 -> 34.
 
+- 3.90 (headset check needed): the CQC flashlight works in the complex at x0.14 (CPX.flK: real spot light, beam map, falloff; was a white disc) and the complex is much darker: baked light 0.32 computer / 0.45 headset (CPX.lmk / lmkXR, was 0.9 / 1.2). Computer arms-view lamp x0.35 (VM.lampK; gloves read white). Level shader (zc-level-12, PC only): a rotated quarter-scale second fetch varies albedo and roughness so the scans no longer tile. Attachments (ATTSCAN, ?attscan=off): real CC0 ambientCG scans (anodised metal, textured polymer, rubber: tools/prep_att_scans.py -> cqc/textures/scan/{anod,poly,rubber}_*, lite copies) with roughness re-centred, and baked vertex AO on every spec-built part (SPECAO: voxel grid, 10 rays, cap 0.7, cqcAo darkens indirect light / reflections; ~15 ms a part at build). 7-room bot PASS.
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.
