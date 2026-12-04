@@ -4098,5 +4098,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Shader guard (3.94) shows a note when it rebuilds surfaces (headset: a 6 s panel; computer: toast).
 - Second Quest screenshot: drywall lining not drawn (cavity studs and block wall seen), floor black: same failure as 3.94 reported, probably before reloading.
 
+## CQC 3.96: Quest shader error readout (headset check needed)
+- The user's Quest reported 17 failed shaders (3.94's guard). Measured in the emulated Quest: fragment uniforms ~110 vectors, samplers <= 14 of 16, varyings <= 19 of 31, so no limit is hit; the cause is the Quest's own compiler. shgCapture: the first failed program's shader / link info log (+ its cache key end) goes in the guard's note (20 s, headset too), console, and localStorage cqc.shglog.v1, shown on the title's first screen ("Last shader error").
+
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.

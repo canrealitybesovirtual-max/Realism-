@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.95</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 3.96</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -1943,6 +1943,9 @@
   try { const P = window.CQC_CRUMB && window.CQC_CRUMB.prev; if (P && !P.ok && P.dev) { const n = document.createElement('p'); n.className = 'diag'; n.id = 'crashNote'; n.style.color = '#ffb49a';
     n.textContent = `Last visit stopped while: ${P.stage}${P.slot >= 0 ? ' (room ' + P.slot + ')' : ''}, ${Math.round((P.at - P.t0) / 1000)} s after picking ${P.dev}${P.heap ? ' · memory ' + P.heap + ' of ' + P.limit + ' MB' : ''}${P.programs ? ' · ' + P.programs + ' shaders' : ''}`;
     step1.insertBefore(n, step1.children[1] || null); } } catch (e) { /* none */ }
+  // 3.96: the last shader failure's own message (Quest), on the first screen
+  try { const L = JSON.parse(localStorage.getItem('cqc.shglog.v1') || 'null'); if (L && L.log) { const n = document.createElement('p'); n.className = 'diag'; n.style.color = '#ffd27a'; n.style.wordBreak = 'break-all';
+    n.textContent = 'Last shader error (' + (L.ver || '') + '): ' + L.log.slice(0, 600); step1.insertBefore(n, step1.children[1] || null); } } catch (e) { /* none */ }
   let gl2 = 'unknown';
   gl2 = window.WebGL2RenderingContext ? 'yes' : 'NO';   // no test context: the Xbox allows few, and a lost one blocked the game's own
   const uaShort = (navigator.userAgent.match(/(Edg|Edge|Chrome|Firefox|Safari)\/[\d.]+/g) || []).join(' ') + (/Xbox/i.test(navigator.userAgent) ? ' Xbox' : '');
@@ -2222,7 +2225,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.95</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 3.96</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -52863,7 +52866,7 @@ function cshTick() {
 // is checked once (after its parallel compile finishes); a material on a failed one is rebuilt without the 3.91 capsule
 // shadows, the grime field and the room fill (CQC_SAFE), and if that fails too without its own shader patch. Logged in the
 // crash log line.
-const SHG = { on: !/[?&]shguard=off\b/.test(QS), seen: new WeakSet(), bad: new Set(), at: 0, n: 0, fixed: 0, ext: null };
+const SHG = { on: !/[?&]shguard=off\b/.test(QS), seen: new WeakSet(), bad: new Set(), at: 0, n: 0, fixed: 0, ext: null, log: '' };
 function shgTick(now) {
   if (!SHG.on || now < SHG.at) return;
   SHG.at = now + 1000;
@@ -52874,7 +52877,7 @@ function shgTick(now) {
     const P = pg.program; if (!P || SHG.seen.has(P)) continue;
     if (SHG.ext && !gl.getProgramParameter(P, SHG.ext.COMPLETION_STATUS_KHR)) continue;   // still compiling: no wait
     SHG.seen.add(P);
-    if (!gl.getProgramParameter(P, gl.LINK_STATUS)) { SHG.bad.add(P); SHG.n++; neu = true; }
+    if (!gl.getProgramParameter(P, gl.LINK_STATUS)) { SHG.bad.add(P); SHG.n++; neu = true; if (!SHG.log) shgCapture(gl, pg); }
   }
   if (!neu) return;
   const fix = (m) => {
@@ -52892,7 +52895,24 @@ function shgTick(now) {
   try { if (typeof VM !== 'undefined' && VM.scene) VM.scene.traverse(walk); } catch (e) { /* no arms view */ }
   try { window.CQC_CRUMB && window.CQC_CRUMB.set('shader link failed x' + SHG.n + ', rebuilt ' + SHG.fixed); } catch (e) { /* none */ }
   if (/[?&]dev\b/.test(QS)) console.warn('SHG: ' + SHG.n + ' programs failed to link, ' + SHG.fixed + ' materials rebuilt');
-  try { const t = 'Graphics: ' + SHG.n + ' surface shader(s) failed on this device, redrawn simpler (' + SHG.fixed + ')'; if (renderer.xr.isPresenting && typeof vrNote === 'function') vrNote(t, 6); else toast(t, 6000); } catch (e) { /* no note */ }
+  try { const t = 'Graphics: ' + SHG.n + ' shader(s) failed, redrawn simpler (' + SHG.fixed + ')' + (SHG.log ? '. Error: ' + SHG.log.slice(0, 220) : ''); if (renderer.xr.isPresenting && typeof vrNote === 'function') vrNote(t, 20); else toast(t, 20000); } catch (e) { /* no note */ }
+}
+// 3.96: the device's own compiler message for the first failed program (shown in the note, kept for the title screen)
+function shgCapture(gl, pg) {
+  try {
+    const parts = [];
+    for (const sh of gl.getAttachedShaders(pg.program) || []) {
+      const ok = gl.getShaderParameter(sh, gl.COMPILE_STATUS), lg = (gl.getShaderInfoLog(sh) || '').trim();
+      if (!ok || lg) parts.push((gl.getShaderParameter(sh, gl.SHADER_TYPE) === gl.VERTEX_SHADER ? 'VS' : 'FS') + (ok ? '' : ' FAIL') + ': ' + lg.replace(/\s+/g, ' ').slice(0, 400));
+    }
+    const pl = (gl.getProgramInfoLog(pg.program) || '').trim();
+    if (pl) parts.push('LINK: ' + pl.replace(/\s+/g, ' ').slice(0, 400));
+    const key = String(pg.cacheKey || '').replace(/\s+/g, ' ');
+    const tag = (key.match(/\|[\w.-]+(?:\|[\w.-]+)*$/) || [''])[0] || key.slice(-60);
+    SHG.log = (parts.join(' / ') || 'no message') + ' [' + (pg.name || '') + tag + ']';
+    try { localStorage.setItem('cqc.shglog.v1', JSON.stringify({ at: Date.now(), ver: (document.getElementById('verTag') || {}).textContent || '', log: SHG.log })); } catch (e) { /* storage */ }
+    console.warn('SHG first failure: ' + SHG.log);
+  } catch (e) { SHG.log = 'log read failed: ' + (e && e.message || e); }
 }
 // 3.91 ROOM FILL COLOUR (?roomfill=off): the flat fill (Real lighting off) takes the room's own colours: its floor's from
 // below (the bounce that lights things from underneath), its ceiling's and walls' from above. Brightness kept.
