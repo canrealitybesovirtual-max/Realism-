@@ -4,12 +4,12 @@
 // density is above 0 (and none at trees 0), ground cover exists (outside the desert), the road material
 // compiled with this surface's cross-section relief, RoadBits has stones, the desktop cameras cycle
 // (cockpit / chase / bonnet) and move the camera, snow lies on trees in the snow biome. One screenshot per run.
-// Usage (from rally/, static server on :8811): node tools/tests/matrix.cjs [--jobs 2] [--only 1,4] [--shots dir] [--wall 300]
+// Usage (from rally/, static server on :8811): node tools/tests/matrix.cjs [--jobs 2] [--only 1,4] [--shots dir] [--wall 700]
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const BASE = process.env.BASE || 'http://localhost:8811';
 const argv = process.argv.slice(2), arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
-const JOBS = +arg('--jobs', 2), WALL = +arg('--wall', 300) * 1000, SHOTS = arg('--shots', path.join(__dirname, 'matrix-shots')), ONLY = arg('--only', '');
+const JOBS = +arg('--jobs', 2), WALL = +arg('--wall', 700) * 1000, SHOTS = arg('--shots', path.join(__dirname, 'matrix-shots')), ONLY = arg('--only', '');
 const IGNORE = /favicon|Autoplay|AudioContext was not allowed|speechSynthesis|GPU stall due to ReadPixels|WebGL.*performance warning|ERR_CONNECTION_REFUSED|peerjs/i;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // biome x weather classes; modifier extremes ride along so each run covers more
@@ -45,7 +45,11 @@ async function one(browser, R, i) {
       check(pre, 'pre-stage phase reached');
       if (pre) { const rd = await waitFor(page, () => { const G = window.__rally(); return G.st.ready && { board: !!G.board?.group?.parent, cam: G.prestage.active }; }, WALL);
         check(rd && rd.board && rd.cam, `pre-stage: stage ready, map board in the scene, walk camera active (${JSON.stringify(rd)})`);
-        await page.evaluate(() => window.__rally().prestage.getIn()); }
+        await page.evaluate(() => window.__rally().prestage.getIn());
+        // get-in animation (src/ui/entry.js): it must start and run; then skip it (as a click does: ~0.4 fps here)
+        const en = await waitFor(page, () => { const G = window.__rally(); return G.st.phase === 'entry' && G.entry.t > 0.2 && G.entry.t; }, 120000);
+        check(en, `get-in animation runs (entry t ${en})`);
+        if (en) await page.evaluate(() => window.__rally().entry.skip()); }
     }
     const ph = await waitFor(page, () => window.__rally?.()?.st?.phase === 'run', WALL);
     res.load = ((Date.now() - t0) / 1000).toFixed(0);
@@ -57,8 +61,10 @@ async function one(browser, R, i) {
       const out = {};
       // mirrors: read the shared rear image
       const M = G.mirrors; out.mirror = null;
-      if (M?.rt) { M.frame = 0; M.update(true); const w = M.rt.width, h = M.rt.height, px = new Uint8Array(w * h * 4); G.renderer.readRenderTargetPixels(M.rt, 0, 0, w, h, px);
-        let s = 0, s2 = 0, n = 0; for (let k = 0; k < px.length; k += 4) { const l = (px[k] + px[k + 1] + px[k + 2]) / 3; s += l; s2 += l * l; n++; }
+      if (M?.rt) { M.frame = 0; M.update(true); const THREE = await import('three'), w = M.rt.width, h = M.rt.height, half = M.rt.texture.type === THREE.HalfFloatType;   // PC: half-float, linear
+        const px = half ? new Uint16Array(w * h * 4) : new Uint8Array(w * h * 4); G.renderer.readRenderTargetPixels(M.rt, 0, 0, w, h, px);
+        const v = half ? k => Math.min(255, 255 * Math.pow(Math.max(0, THREE.DataUtils.fromHalfFloat(px[k])), 1 / 2.2)) : k => px[k];
+        let s = 0, s2 = 0, n = 0; for (let k = 0; k < px.length; k += 4) { const l = (v(k) + v(k + 1) + v(k + 2)) / 3; s += l; s2 += l * l; n++; }
         const mean = s / n; out.mirror = { mean, sd: Math.sqrt(Math.max(0, s2 / n - mean * mean)), glass: M.glass.length, visible: M.glass.every(g => g.parent) }; }
       // vegetation per family
       const fam = {}; let trees = 0, cover = 0;
@@ -95,7 +101,7 @@ async function one(browser, R, i) {
     check(modes === '2,0,1' && dif(pos[0], pos[1]) > 0.3 && dif(pos[1], pos[2]) > 1, `desktop cameras cycle (${modes}; cockpit shown only in cockpit: ${pos.map(p => p.cock).join(',')})`);
     check(pos[1].cock && !pos[2].cock, 'cockpit visibility follows the camera');
     fs.mkdirSync(SHOTS, { recursive: true });
-    await page.keyboard.press('KeyC'); await waitFor(page, () => window.__rally().getCam() === 1, 30000); await sleep(4000);   // back to chase for the screenshot
+    await sleep(2000);   // the third press is back on chase: screenshot
     await page.screenshot({ timeout: 120000, path: path.join(SHOTS, `${String(i + 1).padStart(2, '0')}-${R.biome}-${R.weather}.png`) });
   } catch (e) { res.errs.push('test: ' + e.message); }
   finally { res.secs = ((Date.now() - t0) / 1000).toFixed(0); await ctx.close().catch(() => {}); }
