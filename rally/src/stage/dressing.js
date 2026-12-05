@@ -25,6 +25,8 @@ import { PROP } from '../car/vehicle.js';
 import { buildNotes } from '../pacenotes.js';
 import { Crowd } from './people.js';
 import { LOOK } from '../render/look.js';
+import { ASSET } from '../render/assets.js';
+const ASSET_Q = () => (ASSET.q === 'lo' ? 'lo' : 'hi');
 
 const DRESS = 41;   // own rng stream (src/gen/rng.js STREAM ids stop at 10): adding dressing moves nothing else
 const BASE = new URL('../../assets/', import.meta.url).href;
@@ -38,6 +40,9 @@ function frame(road, s) {
   const n = Math.max(0, Math.min(road.N - 2, Math.floor(s / DS))), t = Math.min(1, Math.max(0, s / DS - n)), h = road.heading[n];
   return { n, t, x: road.x[n] + (road.x[n + 1] - road.x[n]) * t, z: road.z[n] + (road.z[n + 1] - road.z[n]) * t, h, lx: -Math.sin(h), lz: Math.cos(h), hw: road.width[n] * 0.5 };
 }
+const POLE_H = 8.6;   // m above the ground line (the pole is set 0.3 m into the ground)
+const wireEnd = (pole, dx) => { const c = Math.cos(pole.yaw), sn = Math.sin(pole.yaw); return [pole.x + c * dx, pole.y + POLE_H - 0.12, pole.z - sn * dx]; };   // crossarm is along the pole's local x
+const surfaceKind = world => world.mods?.road && world.mods.road !== 'biome' ? world.mods.road : world.biome === 'tarmac' ? 'asphalt' : 'gravel';
 // yaw that turns a +Z-facing object to face travel direction h (+Z along travel), or against it
 const yawAlong = h => Math.atan2(Math.cos(h), Math.sin(h));
 const yawAgainst = h => Math.atan2(-Math.cos(h), -Math.sin(h));
@@ -109,6 +114,9 @@ export function planStage(world, road) {
       const cs = n.s - (55 + r.next() * 35), cBoard = n.grade === 'hairpin' ? 'caution_3' : n.grade === '1' ? 'caution_2' : 'caution_1';
       if (cs > 160) { const p = at(cs, frame(road, cs).hw + 1.0); put(cBoard, p.px, p.pz, yawAgainst(p.h), { phys: 'arrow' }); }
     }
+    // 'no spectators' board on the outside where a car would go off (prohibited zone), facing the road
+    const rb = R(11, ci);   // own stream: the draws below (bales, spectators) stay as they were
+    if (severe && rb.next() < 0.4) { const s = n.apex + rb.range(5, 18), p = at(s, out * (frame(road, s).hw + 3.2 + rb.next())), c = at(s, 0); put('no_spectators', p.px, p.pz, yawTo(p.px, p.pz, c.x, c.z), { phys: 'arrow' }); }
     // hay bales on the inside apex of hairpins (stops the cut)
     if (n.grade === 'hairpin' || (n.grade === '1' && r.next() < 0.5)) {
       for (let j = -1; j <= 1; j++) {
@@ -151,6 +159,43 @@ export function planStage(world, road) {
       const p = at(ss, sd * (f.hw + 0.75 + r.next() * 0.25));
       put(sd > 0 ? 'post_r' : 'post_l', p.px, p.pz, yawAlong(f.h) + r.range(-0.06, 0.06), { phys: 'post', tilt: r.range(-0.05, 0.05) });
     }
+  }
+  // ---- timber stacks: cut logs piled beside forest roads for the haulage trucks (a sight on almost every
+  // forest stage), on fairly level ground just off the verge, logs along the road; plus the odd public road
+  // sign (loose chippings, danger) left standing on the stage
+  const forest = (world.mods?.trees ?? 1) > 0.2 && /forest|snow|mud|mountain/.test(world.biome);
+  for (let s = 260, k = 0; forest && s < finish - 200; k++) {
+    const r = R(60, k); s += 380 + r.next() * 620;
+    if (!free(s - 40, s + 40)) continue;
+    const f = frame(road, s); if (Math.abs(road.curv[f.n]) > 1 / 180) continue;
+    const sd = r.sign(), off = f.hw + 2.4 + r.next() * 1.6, p = at(s, sd * off), e1 = at(s - 2.2, sd * off), e2 = at(s + 2.2, sd * off);
+    const y = gy(p.px, p.pz), y1 = gy(e1.px, e1.pz), y2 = gy(e2.px, e2.pz), yr = deck(s, sd * f.hw);
+    if (Math.abs(y1 - y2) > 0.6 || Math.abs(y - yr) > 1.4) continue;   // on a bank or down in a ditch: no truck could load there
+    put('logpile_' + (k % 3), p.px, p.pz, yawAlong(f.h) + r.range(-0.12, 0.12), { y: Math.min(y, y1, y2) - 0.04 });
+    if (r.next() < 0.35) { const q2 = at(s + 6 + r.next() * 4, sd * (off + r.range(-0.4, 0.6))); put('logpile_' + ((k + 1) % 3), q2.px, q2.pz, yawAlong(f.h) + r.range(-0.2, 0.2)); }
+  }
+  // ---- overhead lines: wooden poles with a crossarm and three wires, along straight-ish runs on one side
+  // (rural power / telephone lines follow the forest roads); a run stops at a corner tighter than ~R 160
+  for (let s = 300, k = 0; s < finish - 300; k++) {
+    const r = R(62, k); s += 500 + r.next() * 1500; if (r.next() < 0.35) continue;
+    const sd = r.sign(), off = 5 + r.next() * 3, len = 400 + r.next() * 900, step = 42 + r.next() * 8; let prev = null;
+    for (let ss = s; ss < Math.min(s + len, finish - 150); ss += step + r.range(-3, 3)) {
+      const f = frame(road, ss); if (Math.abs(road.curv[f.n]) > 1 / 160 || !free(ss - 6, ss + 6)) { prev = null; continue; }
+      const p = at(ss, sd * (f.hw + off)), y = gy(p.px, p.pz);
+      if (Math.abs(y - deck(ss, sd * f.hw)) > 3.5) { prev = null; continue; }   // deep in a cutting / high on a bank: the line leaves the road there
+      const pole = put('pole', p.px, p.pz, yawAlong(f.h) + r.range(-0.05, 0.05), { y: y - 0.3, tilt: r.range(-0.025, 0.025) });
+      if (prev) for (const dx of [-0.8, 0, 0.8]) {   // three wires from crossarm to crossarm
+        const a = wireEnd(prev, dx), b = wireEnd(pole, dx); put('wire', a[0], a[2], 0, { y: a[1], to: b, a: prev, b: pole, sag: 0.012 * Math.hypot(b[0] - a[0], b[2] - a[2]) });
+      }
+      prev = pole;
+    }
+    s += len;
+  }
+  for (let s = 700, k = 0; s < finish - 300; k++) {
+    const r = R(61, k); s += 900 + r.next() * 1400;
+    const f = frame(road, s); if (Math.abs(road.curv[f.n]) > 1 / 150 || !free(s - 20, s + 20)) continue;
+    const kind = surfaceKind(world) === 'asphalt' || r.next() < 0.5 ? 'warn_loose_chippings' : 'warn_danger', p = at(s, f.hw + 1.3 + r.next() * 0.5);
+    put(kind, p.px, p.pz, yawAgainst(f.h) + r.range(-0.1, 0.1), { phys: 'arrow', tilt: r.range(-0.04, 0.04) });
   }
   return { items, people, spots, sets, notes, start, finish };
 
@@ -262,6 +307,95 @@ function tapeGeo() {
 }
 function tapePostGeo() { const g = new THREE.CylinderGeometry(0.018, 0.022, 1.05, 6); g.translate(0, 0.5, 0); return g; }
 
+// timber stack: logs (bark sides, sawn end grain) piled in rows, ends staggered. One geometry per variant,
+// one material: aCap marks end-grain vertices, aCapUV the position on the end disc (units of the radius),
+// aLog a per-log random (colour, ring count, paint mark).
+function logPileGeo(v, seed) {
+  const rows = [[5, 4, 3, 2], [7, 6, 5], [3, 2, 1]][v], R0 = [0.15, 0.12, 0.2][v], LEN = [4, 4.6, 3][v], SEG = 9;
+  let st = (hash(seed, DRESS, 900 + v) >>> 0) || 1; const rnd = () => (st = (st * 16807) % 2147483647) / 2147483647;
+  const pos = [], nor = [], uv = [], cap = [], cuv = [], lg = [], idx = [];
+  const width = rows[0] * R0 * 2;
+  rows.forEach((n, row) => {
+    for (let j = 0; j < n; j++) {
+      const r = R0 * (0.8 + rnd() * 0.4), x = -width / 2 + R0 + (j + row * 0.5) * R0 * 2 * 0.98 + (rnd() - 0.5) * 0.03;
+      const y = R0 + row * R0 * 1.72, z0 = -LEN / 2 + (rnd() - 0.5) * 0.35, z1 = LEN / 2 + (rnd() - 0.5) * 0.35, taper = 0.85 + rnd() * 0.1, rk = rnd();
+      const yaw = (rnd() - 0.5) * 0.04, rot = rnd() * 6.28;
+      const P = (px, py, pz) => { const c = Math.cos(yaw), s2 = Math.sin(yaw); return [px * c + pz * s2, py, -px * s2 + pz * c]; };
+      // sides
+      const base = pos.length / 3;
+      for (let i = 0; i <= SEG; i++) {
+        const a = rot + i / SEG * 6.2832, ca = Math.cos(a), sa = Math.sin(a);
+        for (const [z, k] of [[z0, 1], [z1, taper]]) { pos.push(...P(x + ca * r * k, y + sa * r * k, z)); nor.push(...P(ca, sa, 0)); uv.push(i / SEG * 2 * r * 3.1416 / 0.6, z / 0.6); cap.push(0); cuv.push(0, 0); lg.push(rk); }
+      }
+      for (let i = 0; i < SEG; i++) { const a = base + i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+      // end discs (fan): the far end narrower (taper)
+      for (const [z, k, sg] of [[z0, 1, -1], [z1, taper, 1]]) {
+        const c0 = pos.length / 3; pos.push(...P(x, y, z)); nor.push(...P(0, 0, sg)); uv.push(0, 0); cap.push(1); cuv.push(0, 0); lg.push(rk);
+        for (let i = 0; i <= SEG; i++) { const a = rot + i / SEG * 6.2832; pos.push(...P(x + Math.cos(a) * r * k, y + Math.sin(a) * r * k, z)); nor.push(...P(0, 0, sg)); uv.push(0, 0); cap.push(1); cuv.push(Math.cos(a), Math.sin(a)); lg.push(rk); }
+        for (let i = 0; i < SEG; i++) sg > 0 ? idx.push(c0, c0 + 1 + i, c0 + 2 + i) : idx.push(c0, c0 + 2 + i, c0 + 1 + i);
+      }
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('aCap', new THREE.Float32BufferAttribute(cap, 1)); g.setAttribute('aCapUV', new THREE.Float32BufferAttribute(cuv, 2)); g.setAttribute('aLog', new THREE.Float32BufferAttribute(lg, 1));
+  g.setIndex(idx); g.computeBoundingSphere(); return g;
+}
+// wooden utility pole (POLE_H above ground + 0.3 m set in), crossarm with three insulators; vertex colours
+// tint the bark texture to creosoted / grey weathered wood, the insulators white porcelain
+function poleGeo() {
+  const parts = [], col = (g, c) => { const a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) a.set(c, i); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+  const H = POLE_H + 0.3, pole = new THREE.CylinderGeometry(0.11, 0.15, H, 8, 1, false); pole.translate(0, H / 2, 0);
+  const uv = pole.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.8, uv.getY(i) * H / 0.8);
+  parts.push(col(pole, [0.42, 0.36, 0.3]));
+  const arm = new THREE.BoxGeometry(2.0, 0.1, 0.1); arm.translate(0, H - 0.45, 0.08); parts.push(col(arm, [0.36, 0.31, 0.26]));
+  for (const x of [-0.8, 0, 0.8]) { const ins = new THREE.CylinderGeometry(0.035, 0.05, 0.16, 6); ins.translate(x, H - 0.33, 0.08); parts.push(col(ins, [1.6, 1.6, 1.55])); }
+  const brace = new THREE.BoxGeometry(0.05, 0.6, 0.04); brace.rotateZ(0.9); brace.translate(-0.25, H - 0.7, 0.08); parts.push(col(brace, [0.3, 0.3, 0.3]));
+  const g = mergeGeometries(parts.map(p => { const q = p.toNonIndexed(); if (!q.attributes.uv) q.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(q.attributes.position.count * 2), 2)); return q; }));
+  g.computeVertexNormals(); g.computeBoundingSphere(); return g;
+}
+// wire span: unit length along +x, catenary-like sag of 0.25 at mid-span (the item scales y by 4 x sag), crossed ribbons ~1.6 cm
+function wireGeo() {
+  const N = 16, pos = [], idx = [];
+  for (const [oy, oz] of [[0.004, 0], [0, 0.008]]) { const b = pos.length / 3;
+    for (let i = 0; i <= N; i++) { const t = i / N, y = -4 * t * (1 - t) * 0.25; pos.push(t, y - oy, -oz, t, y + oy, oz); }
+    for (let i = 0; i < N; i++) { const a = b + i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere(); return g;
+}
+let logMat = null;
+function logMaterial(snow) {
+  if (logMat) return logMat;
+  const m = logMat = new THREE.MeshStandardMaterial({ map: ptex(`tex/${ASSET_Q()}/bark_diff.webp`, true), normalMap: ptex(`tex/${ASSET_Q()}/bark_nor.webp`), roughness: 0.92 });
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCap, aLog; attribute vec2 aCapUV; varying float vCap, vLog; varying vec2 vCapUV; varying float vUp;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCap = aCap; vLog = aLog; vCapUV = aCapUV;')
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n{ mat3 im = mat3(modelMatrix);\n#ifdef USE_INSTANCING\n im = im * mat3(instanceMatrix);\n#endif\n vUp = normalize(im * objectNormal).y; }');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying float vCap, vLog; varying vec2 vCapUV; varying float vUp;
+      float lh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float capK = step(.5, vCap);
+        diffuseColor.rgb *= mix(.75, 1.1, fract(vLog * 7.3));   // logs differ (age, species)
+        if (capK > 0.) {
+          float r = length(vCapUV), a = atan(vCapUV.y, vCapUV.x), rings = 10. + vLog * 14.;
+          float ring = .5 + .5 * sin(r * rings * 6.283 + sin(a * 3. + vLog * 9.) * .6);
+          vec3 wood = mix(vec3(.62, .48, .30), vec3(.78, .63, .42), ring * .6 + .2) * mix(.8, 1.05, fract(vLog * 13.1));   // weathered spruce / pine end grain
+          wood = mix(wood, wood * vec3(.72, .62, .5), smoothstep(.55, .85, r) * .5);   // darker heartwood / sapwood boundary
+          wood *= 1. - .55 * smoothstep(.04, 0., abs(fract(a / 6.283 * 3. + vLog * 5.) - .5) - .47) * smoothstep(.15, .5, r);   // radial checks (drying cracks)
+          wood = mix(wood, vec3(.16, .11, .07), smoothstep(.86, .93, r));   // bark ring
+          wood *= mix(.7, 1., smoothstep(.0, .12, r));                       // pith
+          float paint = step(.72, fract(vLog * 31.7)) * (1. - smoothstep(.28, .34, length(vCapUV - vec2(.12, .1))));   // forestry spray mark
+          vec3 pc = fract(vLog * 3.7) < .5 ? vec3(.05, .22, .62) : vec3(.85, .25, .04);
+          diffuseColor.rgb = mix(wood, pc, paint * .9);
+        }`)
+      .replace('#include <normal_fragment_maps>', '#ifdef USE_NORMALMAP_TANGENTSPACE\nif (vCap < .5) {\n#endif\n#include <normal_fragment_maps>\n#ifdef USE_NORMALMAP_TANGENTSPACE\n}\n#endif')
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        ${snow ? 'float snowK = smoothstep(.35, .7, vUp) * (.75 + .25 * lh(floor(vCapUV * 9.) + vLog));' : 'float snowK = 0.;'}
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .88, .92), snowK); roughnessFactor = mix(roughnessFactor, .75, snowK);`);
+  };
+  m.customProgramCacheKey = () => 'logpile' + (snow ? 's' : '');
+  return m;
+}
 // ============================================================================== gantry / clock ======
 function canvasTex(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); draw(x, w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.userData = { c, x }; return t; }
 // aluminium box truss (0.29 m), from a to b (Vector3), as merged thin tubes
@@ -328,7 +462,9 @@ const KINDS = {   // draw distance (m, PC), LOD0 distance, physics, source
   wooden_crate_01: { d: 110, lod: 25 }, plastic_crate_01: { d: 90, lod: 20 }, metal_trash_can: { d: 100, lod: 25 },
 };
 const SIGN = { d: 380 };
-const TREE_R = { tent_canopy: 3.2, covered_car: 2.2, portable_generator: 0.5 };   // checked against trunks once their chunk is live
+for (let i = 0; i < 3; i++) KINDS['logpile_' + i] = { d: 300, src: 'code' };
+KINDS.pole = { d: 520, src: 'code' }; KINDS.wire = { d: 360, src: 'code', shadow: false };
+const TREE_R = { pole: 0.5, logpile_0: 2.1, logpile_1: 2.3, logpile_2: 1.6, tent_canopy: 3.2, covered_car: 2.2, portable_generator: 0.5 };   // checked against trunks once their chunk is live
 const PHYS = { post: PROP.post, arrow: PROP.arrow, tape: PROP.tape, bale: { t: 4, m: 30, brk: 260, r: 0.42, h: 0.4, soft: 1 }, cone: { t: 2, m: 3, brk: 15, r: 0.18, h: 0.74 }, bollard: { t: 2, m: 6, brk: 30, r: 0.16, h: 1.2 } };
 
 export class Stage {
@@ -350,7 +486,7 @@ export class Stage {
     for (const it of P.items) {
       if (it.phys) { const ph = PHYS[it.phys]; it.ob = { ...ph, x: it.x, z: it.z, y: it.y, r: ph.r, h: ph.h, item: it }; }
       it.q = new THREE.Quaternion().setFromEuler(_e.set(it.tilt || 0, it.yaw, 0));
-      if (it.k === 'tape') { const d = new THREE.Vector3(it.to[0] - it.x, it.to[1] - it.y, it.to[2] - it.z); it.len = d.length(); it.q.setFromUnitVectors(new THREE.Vector3(1, 0, 0), d.normalize()); }
+      if (it.k === 'tape' || it.k === 'wire') { const d = new THREE.Vector3(it.to[0] - it.x, it.to[1] - it.y, it.to[2] - it.z); it.len = d.length(); it.q.setFromUnitVectors(new THREE.Vector3(1, 0, 0), d.normalize()); }
       it.p0 = { x: it.x, y: it.y, z: it.z, q: it.q.clone() };
       const bk = Math.floor(it.x / BUCKET) + ',' + Math.floor(it.z / BUCKET); let b = this.buckets.get(bk); if (!b) this.buckets.set(bk, b = []); b.push(it);
     }
@@ -365,6 +501,11 @@ export class Stage {
       else if (k.startsWith('fia_')) { const s = k.slice(4); lods = [boardKind(s, 0.7, 0.7, 0, 1, 1, 1.15, true)]; }
       else if (k.startsWith('chevron_')) lods = [boardKind(k, 1.2, 0.6, 0.25, 0.75, 2, 0.45, false)];
       else if (k.startsWith('caution_')) lods = [boardKind(k, 0.6, 0.6, 0, 1, 1, 1.0, false)];
+      else if (k === 'no_spectators') lods = [boardKind(k, 0.6, 0.6, 0, 1, 1, 1.25, true)];
+      else if (k.startsWith('warn_')) lods = [boardKind(k, 0.9, 0.9, 0, 1, 1, 1.35, true)];
+      else if (k === 'pole') lods = [[{ geo: poleGeo(), mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, map: ptex(`tex/${ASSET_Q()}/bark_diff.webp`, true) }) }]];
+      else if (k === 'wire') lods = [[{ geo: wireGeo(), mat: new THREE.MeshStandardMaterial({ color: 0x1b1c1d, roughness: 0.45, metalness: 0.6, side: THREE.DoubleSide }) }]];
+      else if (k.startsWith('logpile_')) lods = [[{ geo: logPileGeo(+k.slice(8), this.world.seed), mat: logMaterial(this.world.biome === 'snow' || this.world.weather === 'snow') }]];
       else lods = await Promise.all([loadProp(k, 0), loadProp(k, 1)]);
       const items = P.items.filter(i => i.k === k), cap = items.length;
       const K = { k, def: { ...def }, lods: lods.map(parts => parts.map(({ geo, mat }) => { const im = new THREE.InstancedMesh(geo, mat, cap); im.count = 0; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.castShadow = def.shadow !== false; im.receiveShadow = true; im.frustumCulled = false; this.group.add(im); return im; })), dirty: true };
@@ -395,6 +536,7 @@ export class Stage {
   // matrix of an item (flying ones carry their own pose)
   matrixOf(it, out) {
     if (it.k === 'tape') return out.compose(_p.set(it.x, it.y, it.z), it.q, _s.set(it.len, 1, 1));
+    if (it.k === 'wire') return out.compose(_p.set(it.x, it.y, it.z), it.q, _s.set(it.len, it.sag * 4, 1));
     return out.compose(_p.set(it.x, it.y, it.z), it.q, _s.set(1, 1, 1));
   }
   // rewrite instance lists of every kind from the buckets near the camera
@@ -407,6 +549,7 @@ export class Stage {
         if (it.hidden) continue;
         if (it.tree === undefined && TREE_R[it.k]) { const c = this.clearOfTrees(it.x, it.z, TREE_R[it.k]); if (c === null) continue; it.tree = c; if (!c) it.hidden = true; }
         if (it.tree === false) continue;
+        if (it.k === 'wire' && (it.a.tree === false || it.b.tree === false)) continue;   // a pole left out (tree): its spans go too
         const K = this.kinds.get(it.k); if (!K) continue;
         const dx = it.x - cam.x, dz = it.z - cam.z, d2 = dx * dx + dz * dz, D = K.def.d;
         if (d2 > D * D) continue;

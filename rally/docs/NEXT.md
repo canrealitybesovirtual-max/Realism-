@@ -281,6 +281,20 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   (CC0) and a straight-cut whine loop from freesound 275805 (CC BY 3.0), pitched at runtime and blended
   over the synth (tools/build_audio.py modes tone / hpclip). Still synth: blow-off (the Commons HKS BOV
   file, CC BY 3.0, was rate-limited from here; see docs/ASSETS.md), gear rattle. Levels to check in the headset.
+  Fixed (Dec 5, owner: "tapping motor noise, sounds like a bad loop"): cause: the engine was 0.8-1.3 s loops
+  (idle = the "1330" loop slowed to 0.71: a 1.44 s pattern, envelope autocorrelation 0.99 at 1.44 s; 5000 rpm
+  0.65 at 1.44 s; overrun 4000 0.89 at 0.78 s from the baked overrun() skip pattern), seams with steps up to
+  9.6x the largest normal sample step (interior_3100, rally_ext_4000, rally_off_4000: a tick every loop),
+  and the idle rattle was noise gated by a square wave. Now: AudioWorklet grain players (src/fx/engine-
+  grains.js) over pools of real takes with every firing cycle marked (tools/build_audio.py GRAIN_POOLS): random
+  runs of 3-9 cycles near the wanted rpm, joined at cycle starts with a one-cycle power-matched crossfade (at
+  most 2 runs sounding), per-cycle level spread and weak firings drawn at runtime, slow pitch / level drift
+  < 0.5 %; real overrun (owner dyno 496171 lift-off + an 814880 lift), a real rally idle (sim idle 950 maps
+  to the take's ~1700 rpm pitch region: sound rpm compressed below 2600), the cabin layer as grains too,
+  rattle as random ticks on the idle firing pulses. Measured (offline Chromium render, steady holds 8 s):
+  envelope autocorrelation 0.09-0.15 everywhere (noise level), level at joins within 0.25 dB, no step above
+  normal at joins. Old loops kept only as the no-AudioWorklet fallback; rally_off_* deleted. Left open:
+  owner listening test (levels of on / off / idle / rattle).
 
 **D. Settings and assists**
 - D1 Adjustable controls: steering sensitivity, linearity, deadzone, speed-sensitive steering, return

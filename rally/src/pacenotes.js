@@ -115,7 +115,7 @@ export function buildNotes(road) {
   // crests and jumps: elevation turning downward sharply
   for (let n = 10; n < N - 10; n += 5) {
     const c = road.y[n + 10] - 2 * road.y[n] + road.y[n - 10];
-    if (c < -0.9 && !out.some(o => Math.abs(o.s - n * DS) < 40)) out.push({ s: n * DS, e: n * DS, apex: n * DS, kind: c < -2.4 ? 'jump' : 'crest', big: c < -1.6, c, mods: [], link: null });
+    if (c < -0.9 && !out.some(o => Math.abs(o.s - n * DS) < 40)) out.push({ s: n * DS, e: n * DS, apex: n * DS, kind: c < -2.4 ? 'jump' : 'crest', big: c < -1.6, c, flat: straightAt(k, n, 40), mods: [], link: null });
   }
   // surface changes that last (60 m+)
   if (road.surf) {
@@ -130,11 +130,23 @@ export function buildNotes(road) {
   out.sort((a, b) => a.s - b.s);
   // the stage ends 60 m before the end of the road (main.js st.finish)
   const fin = road.L - 60; out.push({ s: fin - 200, e: fin - 200, apex: fin, kind: 'finish', mods: [], link: null });
+  // long straights (the straight end of the Corners modifier): the co-driver never goes quiet for more
+  // than ~1 km; a "flat out" call every 800 m or so, each followed by the distance to the next call
+  for (let m = 0, prevE = 0; m < out.length; m++) {
+    const gap = out[m].s - prevE;
+    if (gap > 1000) {   // evenly between the two calls (the first right after the start when the stage opens with a straight)
+      const parts = Math.ceil(gap / 800), q0 = m === 0 ? 0 : 1;
+      for (let q = parts - 1; q >= q0; q--) { const sq = Math.max(10, Math.round(prevE + q * gap / parts)); out.splice(m, 0, { s: sq, e: sq, apex: sq, kind: 'straight', mods: [], link: null }); }
+      m += parts - q0;
+    }
+    prevE = out[m].e;
+  }
   // distances and links
   for (let m = 0; m < out.length - 1; m++) {
     const gap = out[m + 1].s - out[m].e;
     if (gap < 25 && out[m + 1].kind === 'corner') out[m].link = 'into';
-    else if (gap > 60 && out[m + 1].kind !== 'finish') out[m].dist = Math.min(300, Math.round(gap / 10) * 10);
+    else if (gap > 300) out[m].dist = Math.round(gap / (gap < 1000 ? 50 : 100)) * (gap < 1000 ? 50 : 100);   // "400 straight"
+    else if (gap > 60 && out[m + 1].kind !== 'finish') out[m].dist = Math.round(gap / 10) * 10;
   }
   // text and spoken words
   let prevInto = false;
@@ -149,15 +161,22 @@ export function buildNotes(road) {
         w.push(prevInto ? (CLIP_HINT.has(`into_${base}`) ? `into_${base}` : CLIP_HINT.has(`and_into_${base}`) ? `and_into_${base}` : base) : base);
       }
       for (const m of n.mods) { n.text += ' ' + (m === 'dont_cut' ? "don't cut" : m); w.push(m === 'long' ? '~long' : m); }
-    } else if (n.kind === 'crest') { n.text = (prevInto ? 'into ' : 'over ') + (n.big ? 'big crest, caution' : 'crest'); w.push(prevInto ? 'into_crest' : 'over_crest'); if (n.big) w.push('caution'); }
+    } else if (n.kind === 'crest') {
+      const flat = n.flat && !n.big && !prevInto;   // a small crest on a straight: keep it flat
+      n.text = (prevInto ? 'into ' : flat ? 'flat over ' : 'over ') + (n.big ? 'big crest, caution' : 'crest'); if (flat) w.push('~flat');
+      w.push(prevInto ? 'into_crest' : 'over_crest'); if (n.big) w.push('caution');
+    } else if (n.kind === 'straight') { n.text = 'flat out'; w.push('~flat out'); }
     else if (n.kind === 'jump') { n.text = (prevInto ? 'into ' : 'over ') + 'jump, caution'; w.push(prevInto ? 'into_jump' : 'over_jump', 'caution'); }
     else if (n.kind === 'surface') { n.text = 'onto ' + n.surf; w.push(SURF_WORD[n.surf] || `~onto ${n.surf}`); }
     else if (n.kind === 'finish') { n.text = '200 to finish'; w.push('200', 'to_finish'); }
     if (n.link === 'into') n.text += ' into';
+    else if (n.dist > 300) { n.text += `, ${n.dist} straight`; w.push(`~${n.dist} straight`); }
     else if (n.dist) { n.text += ', ' + n.dist; w.push(n.dist <= 200 ? String(n.dist) : `~${n.dist}`); }
     n.words = w; prevInto = n.link === 'into';
   }
   return out;
 }
+// no corner within `r` samples of n (|curvature| under 1/400 m: flat out in a rally car)
+function straightAt(k, n, r) { for (let m = Math.max(0, n - r); m < Math.min(k.length, n + r); m++) if (Math.abs(k[m]) > 1 / 400) return false; return true; }
 // the recorded "into ..." variants (assets/audio/codriver/index.json): pick an existing one when building words
 const CLIP_HINT = new Set(['into_one_left', 'into_one_right', 'into_two_left', 'into_two_right', 'into_three_left', 'into_three_right', 'into_four_left', 'into_four_right', 'into_five_right', 'and_into_five_left', 'into_hairpin_left', 'into_hairpin_right']);

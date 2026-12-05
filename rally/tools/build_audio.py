@@ -1,6 +1,6 @@
 # Runtime audio from the freesound sources in assets-src/audio/<kind>/<id>.ogg -> assets/audio/<kind>/<name>.ogg
-#  - engine loops: steady-rpm windows cut from real recordings (rpm estimated from the firing frequency,
-#    4-cylinder assumption) and made seamless with an equal-power crossfade
+#  - engine grain pools (GRAIN_POOLS below, played by src/fx/engine-grains.js): real takes with every firing
+#    cycle marked and labelled with its rpm; the old steady-rpm loops (mode cut) remain as the fallback
 #  - loops (surfaces, weather, ambience, crowd): the steadiest window of the take, crossfaded
 #  - one-shots: silence trimmed, faded
 # all loudness-normalised (EBU R128, ffmpeg loudnorm), Ogg Vorbis 44.1 kHz. python3 tools/build_audio.py [name filter ...]
@@ -41,27 +41,6 @@ def trim(x, thr_db=-45, pad=0.03):
     s, e = max(0, idx[0] - int(pad * SR)), min(len(x), idx[-1] + int(pad * 4 * SR))
     y = x[s:e].copy(); f = min(len(y) // 4, int(0.01 * SR)); y[:f] *= np.linspace(0, 1, f)[:, None]; g = min(len(y) // 4, int(0.08 * SR)); y[-g:] *= np.linspace(1, 0, g)[:, None]
     return y
-def overrun(x, rpm, seed):
-    # off-load (overrun) version of a seamless on-load engine loop, for the load crossfade at runtime.
-    # On overrun the throttle is shut: the cylinders fire weakly and unevenly (burble, an occasional
-    # skipped or late firing), the low-end punch drops and intake / exhaust flow noise is left.
-    # Every step is periodic over the loop (an integer number of firing cycles, FFT filtering), so the
-    # result loops as seamlessly as the source.
-    rng = np.random.default_rng(seed); n = len(x); ff = rpm / 30.0                # 4-cyl: 2 firings / rev
-    K = max(4, int(round(n * ff / SR))); L = n / K                                 # whole firing cycles
-    u = rng.random(K); g = 0.5 + 0.3 * rng.random(K); g[u < 0.12] = 0.12; g[u > 0.94] = 1.35   # skip / burble pop
-    t = (np.arange(n) / L) % K; k0 = np.floor(t).astype(int); fr = t - k0       # position within each cycle
-    w = 0.5 - 0.5 * np.cos(np.pi * np.clip((fr - 0.85) / 0.15, 0, 1))           # 15 % ramp into the next cycle
-    env = g[k0] * (1 - w) + g[(k0 + 1) % K] * w
-    y = x[:, 0] * env
-    f = np.fft.rfftfreq(n, 1 / SR); Y = np.fft.rfft(y)
-    fc = max(900.0, ff * 7)
-    H = 1 / np.sqrt(1 + (f / fc) ** 4)                                            # 2nd-order low-pass
-    H *= np.where(f < ff * 1.6, 10 ** (-5 / 20), 1.0)                             # less low-end punch
-    y = np.fft.irfft(Y * H, n)
-    hiss = np.fft.irfft(np.fft.rfft(rng.standard_normal(n)) * np.exp(-((np.log(np.maximum(f, 1) / 1800)) ** 2) / 0.35), n)
-    y = y + hiss / (np.abs(hiss).max() + 1e-9) * np.abs(y).max() * 0.12 * env
-    return y[:, None]
 def highpass(x, hz):
     # zero-phase FFT high-pass (4th order magnitude): strips the engine from a turbo / gear whine take
     f = np.fft.rfftfreq(len(x), 1 / SR); H = 1 / np.sqrt(1 + (hz / np.maximum(f, 1)) ** 8)
@@ -82,12 +61,6 @@ JOBS = [
   ('engine/rally_ext_4000', 'engine/814880', 'cut', (60.9, 61.8), 1, -17),
   ('engine/rally_ext_5600', 'engine/814880', 'cut', (99.3, 100.7), 1, -16),
   ('engine/rally_ext_6150', 'engine/814880', 'cut', (20.8, 21.9), 1, -16),
-  # off-load (overrun) loops at the same rpm points, derived from the on-load windows (overrun())
-  ('engine/rally_off_1330', 'engine/814880', 'off', (87.25, 88.4, 1330), 1, -24),
-  ('engine/rally_off_2500', 'engine/814880', 'off', (41.8, 45.85, 2500), 1, -22),
-  ('engine/rally_off_4000', 'engine/814880', 'off', (60.9, 61.8, 4000), 1, -21),
-  ('engine/rally_off_5600', 'engine/814880', 'off', (99.3, 100.7, 5600), 1, -20),
-  ('engine/rally_off_6150', 'engine/814880', 'off', (20.8, 21.9, 6150), 1, -20),
   ('engine/onboard_3100', 'engine/481726', 'cut', (8.0, 21.3), 1, -18),
   ('engine/interior_3100', 'engine/152661', 'cut', (9.05, 10.1), 1, -18),
   ('engine/interior_4000', 'engine/152661', 'cut', (18.95, 20.1), 1, -17),
@@ -186,8 +159,109 @@ JOBS = [
   ('misc/flag_waving', 'misc/221090', 'loop', 10, 2, -22),
   ('misc/helicopter_bell407', 'misc/348991', 'loop', 30, 2, -20),
 ]
+# ---- engine grain pools (src/fx/engine-grains.js) ------------------------------------------------------
+# A pool is real engine sound with every firing cycle marked and labelled with its rpm. At runtime the
+# grain player strings together runs of a few consecutive cycles picked at random from cycles near the
+# wanted rpm, resampled to it and joined at cycle starts (phase-aligned), so nothing ever repeats at a
+# loop period. Material: windows of real recordings where one engine line can be followed (steady, rising
+# or, for overrun, falling revs: a sweep is fine, every cycle carries its own rpm).
+#   segment = (source, start s, end s, (lo, hi) Hz band of the tracked engine line, rpm per Hz of that line)
+#   firing line (2nd order of a 4-cylinder) -> 30 rpm / Hz; its 2x harmonic -> 15
+OWNER_DYNO = 'owner/freesound_496171_editboy23_dyno_turbo.wav'
+GRAIN_POOLS = {
+  # on load: the rally car of 814880 (the same takes as the old loops, now whole sweeps instead of 1 s windows)
+  'engine/grains_on': ([
+    ('engine/814880', 86.9, 88.55, (72, 108), 30),    # ~2650 rpm (the old "1330" window: firing 88 Hz)
+    ('engine/814880', 42.2, 46.7, (72, 100), 30),     # ~2500 held
+    ('engine/814880', 60.7, 62.25, (235, 300), 15),   # ~4000 (2x firing line tracked)
+    ('engine/814880', 96.95, 100.9, (88, 200), 30),   # 3000 -> 5700 pull
+    ('engine/814880', 91.0, 93.4, (66, 260), 30),     # 2250 -> 7300 pull
+    ('engine/814880', 94.0, 95.5, (150, 260), 30),    # 5100 -> 7200 pull
+    ('engine/814880', 20.0, 22.2, (190, 262), 30),    # 7200 -> 6150
+  ], -18, 3.5),
+  # overrun (throttle shut, revs falling): the lift after the dyno pull (owner recording 496171, 6300 ->
+  # 1500 rpm under engine braking) and a lift of the 814880 car (4500 -> 3800)
+  'engine/grains_off': ([
+    (OWNER_DYNO, 25.6, 29.2, (80, 440), 15),
+    ('engine/814880', 4.3, 5.4, (90, 168), 30),
+  ], -22, 2.5),
+  # interior (cabin layer under the exterior engine): an onboard acceleration take (152661, 1950 -> 4200 rpm)
+  'engine/grains_cabin': ([
+    ('engine/152661', 2.6, 5.5, (60, 112), 30),
+    ('engine/152661', 6.3, 8.4, (108, 150), 30),
+    ('engine/152661', 9.1, 13.8, (95, 132), 30),
+    ('engine/152661', 14.3, 20.6, (112, 150), 30),
+    ('engine/152661', 21.6, 24.8, (100, 125), 30),
+  ], -18, 2),
+  # idle: a rally car's lumpy idle (179668, ~1700 rpm) and the 814880 car's idle before its launch
+  'engine/grains_idle': ([
+    ('engine/179668', 40.0, 49.0, (46, 68), 30),
+    ('engine/179668', 31.0, 36.3, (46, 68), 30),
+    ('engine/814880', 0.05, 1.08, (46, 68), 30),
+  ], -20, 0),
+}
+def line_track(x, band, n=4096, hop=128):
+    # strongest continuous spectral line inside band (Viterbi over log-frequency, parabolic refinement)
+    lo, hi = band; nfft = 4 * n; hw = np.hanning(n); m = len(x); pad = np.pad(x, (n // 2, n // 2))
+    T = 1 + (m - 1) // hop; f = np.fft.rfftfreq(nfft, 1 / SR); kb = np.where((f >= lo) & (f <= hi))[0]
+    A = np.empty((len(kb), T), np.float32)
+    for j in range(T): A[:, j] = np.log(np.abs(np.fft.rfft(pad[j * hop:j * hop + n] * hw, nfft))[kb] + 1e-7)
+    L = np.log(f[kb]); jump = (L[:, None] - L[None, :]) ** 2 * 4e4
+    D = A.copy(); B = np.zeros(A.shape, np.int32)
+    for j in range(1, T): M = D[:, j - 1][None, :] - jump; B[:, j] = M.argmax(1); D[:, j] += M.max(1)
+    p = np.zeros(T, int); p[-1] = D[:, -1].argmax()
+    for j in range(T - 1, 0, -1): p[j - 1] = B[p[j], j]
+    q = np.clip(p, 1, len(kb) - 2); a, b, c = A[q - 1, np.arange(T)], A[q, np.arange(T)], A[q + 1, np.arange(T)]
+    d = np.clip(0.5 * (a - c) / (a - 2 * b + c - 1e-9), -0.5, 0.5)
+    fr = f[kb][q] + d * (f[1] - f[0])
+    return np.interp(np.arange(m), np.arange(T) * hop, fr)            # Hz per sample
+def cycle_marks(x, line, per_firing):
+    # phase of the tracked line by heterodyning (integrated frequency + the measured residual phase), so the
+    # marks sit at the same point of every cycle; per_firing = line cycles per firing cycle (1 or 2)
+    ph = 2 * np.pi * np.cumsum(line) / SR
+    z = x * np.exp(-1j * ph); w = int(SR / line.min() * 2)
+    k = np.ones(w) / w; zf = np.convolve(z.real, k, 'same') + 1j * np.convolve(z.imag, k, 'same')
+    # residual phase smoothed over ~6 cycles: it only trims the slow drift of the integrated frequency, so a
+    # noisy moment (weak line, a crackle) cannot add or drop a cycle
+    r = np.unwrap(np.angle(zf)); w6 = int(SR / np.median(line) * 6); r = np.convolve(np.pad(r, (w6, w6), 'edge'), np.ones(w6) / w6, 'same')[w6:-w6]
+    P = (ph + r) / (2 * np.pi)
+    P = np.maximum.accumulate(P)                                       # never runs backwards
+    c = np.floor(P[w:-w]).astype(int); e = w + np.where(np.diff(c) > 0)[0] + 1
+    return e[::per_firing]
+def grain_pool(name, segs, level, slope):
+    out, meta = [], []; pos = 0; gap = np.zeros(2048, np.float32)
+    for src, a, b, band, rph in segs:
+        x = decode(os.path.join(SRC, src if os.path.splitext(src)[1] else src + '.ogg'), 1)[:, 0]
+        x = x[int(a * SR):int(b * SR)].astype(np.float64); x -= x.mean()
+        line = line_track(x, band); per = 2 if rph == 15 else 1
+        e = cycle_marks(x, line, per)
+        rpm = rph * line[e[:-1]]                                       # label from the tracked line (smooth)
+        # level: each cycle's loudness (0.25 s smoothed) set to the pool's curve over rpm (louder at high
+        # revs), keeping the fast cycle-to-cycle variation of the take
+        r = np.array([np.sqrt((x[e[i]:e[i + 1]] ** 2).mean()) for i in range(len(e) - 1)])
+        k = max(1, int(0.25 * len(r) / ((e[-1] - e[0]) / SR)))
+        sm = np.exp(np.convolve(np.log(np.r_[r[:k], r, r[-k:]] + 1e-6), np.ones(2 * k + 1) / (2 * k + 1), 'same')[k:-k])
+        tgt = 10 ** ((level + slope * np.clip((rpm - 2500) / 4000, -0.5, 1.2)) / 20)
+        g = np.clip(tgt / sm, 10 ** (-15 / 20), 10 ** (15 / 20))
+        gs = np.interp(np.arange(e[0], e[-1]), e[:-1], g)
+        y = (x[e[0]:e[-1]] * gs).astype(np.float32)
+        marks = (e - e[0]).tolist()
+        y[:64] *= np.linspace(0, 1, 64); y[-64:] *= np.linspace(1, 0, 64)   # no step at the segment ends
+        meta.append({'at': pos, 'marks': marks, 'rpm': [int(round(v)) for v in rpm], 'src': src, 't': [a, b]})
+        out += [y, gap]; pos += len(y) + len(gap)
+    y = np.concatenate(out)[:, None]; pk = np.abs(y).max()
+    if pk > 0.95: y *= 0.95 / pk; print(name, 'peak scaled', pk)
+    path = os.path.join(OUT, name + '.ogg'); os.makedirs(os.path.dirname(path), exist_ok=True)
+    w = os.path.join(TMP, 'enc.wav'); f = wave.open(w, 'wb'); f.setnchannels(1); f.setsampwidth(2); f.setframerate(SR)
+    f.writeframes((np.clip(y, -1, 1) * 32767).astype(np.int16).tobytes()); f.close()
+    # static gain only (no loudnorm: its dynamic mode would undo the per-cycle levels); 16-bit WAV kept for the
+    # mark check, the runtime reads the Ogg (decoders give sample-exact starts for Vorbis)
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', w, '-c:a', 'libvorbis', '-q:a', '6', path], check=True)
+    with open(os.path.join(OUT, name + '.json'), 'w') as fj: json.dump({'sr': SR, 'segs': meta}, fj, separators=(',', ':'))
+    lo = min(min(s['rpm']) for s in meta); hi = max(max(s['rpm']) for s in meta); nc = sum(len(s['rpm']) for s in meta)
+    return '%.1fs %d cycles %d-%d rpm' % (len(y) / SR, nc, lo, hi)
 import sys
-ONLY = sys.argv[1:]   # optional name filters: python3 tools/build_audio.py engine/rally_off
+ONLY = sys.argv[1:]   # optional name filters: python3 tools/build_audio.py engine/grains
 report = []
 for name, src, mode, arg, ch, lufs in JOBS:
     if ONLY and not any(o in name for o in ONLY): continue
@@ -195,7 +269,6 @@ for name, src, mode, arg, ch, lufs in JOBS:
     if not os.path.exists(p) or os.path.getsize(p) < 1000: report.append((name, 'MISSING')); continue
     x = decode(p, ch)
     if mode == 'cut': y = loopify(x[int(arg[0] * SR):int(arg[1] * SR)], 0.12 if arg[1] - arg[0] < 1.5 else 0.25)
-    elif mode == 'off': y = overrun(loopify(x[int(arg[0] * SR):int(arg[1] * SR)], 0.12 if arg[1] - arg[0] < 1.5 else 0.25), arg[2], arg[2])
     elif mode == 'loop': y = loopify(steadiest(x, arg + 0.5), 0.5)
     elif mode == 'clip': y = fade(x[int(arg[0] * SR):int(arg[1] * SR)])
     elif mode == 'tone': y = loopify(highpass(x[int(arg[0] * SR):int(arg[1] * SR)], arg[2]), 0.3)
@@ -205,4 +278,7 @@ for name, src, mode, arg, ch, lufs in JOBS:
         if arg and len(y) > arg * SR: y = fade(y[:int(arg * SR)])
     out = os.path.join(OUT, name + '.ogg'); encode(y, out, lufs)
     report.append((name, '%.1fs' % (len(y) / SR), '%d KB' % (os.path.getsize(out) // 1024)))
+for name, (segs, level, slope) in GRAIN_POOLS.items():
+    if ONLY and not any(o in name for o in ONLY): continue
+    report.append((name, grain_pool(name, segs, level, slope), '%d KB' % (os.path.getsize(os.path.join(OUT, name + '.ogg')) // 1024)))
 for r in report: print(*r)

@@ -18,6 +18,10 @@ export function buildRoad(w) {
   // ---- 1. curvature profile from pacenotes -----------------------------------------
   const hairpinP = ({ mountain: 0.16, snow: 0.08, forest: 0.07, tarmac: 0.08, desert: 0.03, mud: 0.04 }[w.biome] ?? 0.06) * 2 * M.sharpness;
   const straightP = 0.42 - 0.36 * M.twist;   // twist 0: long straights; 1: corner after corner
+  // twist below 0 (the straight end of the Corners slider): the same pacenote draws, every bend scaled
+  // down (smaller angle, wider radius: corners become fast kinks, then nothing) and fewer hairpins.
+  // bend 1 at twist >= 0 (stages unchanged), 0 at twist -1: dead straight in plan view.
+  const bend = M.twist < 0 ? (1 + M.twist) ** 1.5 : 1;
   const ptsX = new Float32Array(N), ptsZ = new Float32Array(N), head = new Float32Array(N);
   const occ = new Map(); const key = (x, z) => ((Math.floor(x / 60) + 4096) << 13) ^ (Math.floor(z / 60) + 4096);
   const occAdd = (i) => { const k = key(ptsX[i], ptsZ[i]); let a = occ.get(k); if (!a) occ.set(k, a = []); a.push(i); };
@@ -54,7 +58,7 @@ export function buildRoad(w) {
     const roll = rng.next(); let cand;
     const steer = Math.abs(dev) > 1.0 ? -Math.sign(dev) : rng.sign();
     if (roll < straightP) cand = [straight(rng.range(40, 260) * (1.6 - M.twist))];
-    else if (roll < straightP + hairpinP && Math.abs(dev) < 0.6) {
+    else if (roll < straightP + hairpinP * bend * bend && Math.abs(dev) < 0.6) {
       // hairpin pair (a switchback climbs in the real world): there and back again
       const R = rng.range(10, 17) * Math.max(0.8, sharpK), d = rng.sign();
       cand = [corner(R, rng.range(2.7, 3.15), d), straight(rng.range(40, 120)), corner(R * rng.range(0.9, 1.2), rng.range(2.7, 3.15), -d)];
@@ -68,6 +72,7 @@ export function buildRoad(w) {
       cand = [corner(R, ang, steer), straight(rng.range(10, 90))];
     }
     let ks = cand.flat();
+    if (bend < 1) ks = ks.map(k => bend > 0 ? k * bend : 0);
     if (!fits(ks)) {                                   // mirror it, then shrink it, then a short straight
       const m = ks.map(k => -k); if (fits(m)) ks = m;
       else { const half = ks.slice(0, Math.max(4, ks.length >> 1)).map(k => k * 0.5); ks = fits(half) ? half : fits(straight(20)) ? straight(20) : escape(); }
@@ -78,7 +83,8 @@ export function buildRoad(w) {
   while (i < N) { let ks = fits(straight(20)) ? straight(20) : escape(); if (!ks) { if (backs < 2000 && backtrack(2 + (backs % 4))) { while (i < N - 80) { const e = escape() || straight(20); stack.push({ i, x, z, h }); for (const k of e) push(k); } continue; } ks = straight(20); } for (const k of ks) push(k); }
   // ---- 2. elevation: land profile, grade limits, vertical curves ------------------
   const nat = new Float32Array(N); for (let n = 0; n < N; n++) nat[n] = baseHeight(w, ptsX[n], ptsZ[n]);
-  let y = smooth(nat, 30); const g = (w.biome === 'mountain' ? 0.13 : 0.1) * DS * (1 + 0.5 * Math.abs(M.trend));
+  // straighter stages get longer vertical curves (more cut and fill, like a road engineered straight)
+  let y = smooth(nat, 30 + (M.twist < 0 ? Math.round(-40 * M.twist) : 0)); const g = (w.biome === 'mountain' ? 0.13 : 0.1) * DS * (1 + 0.5 * Math.abs(M.trend));
   for (let n = 1; n < N; n++) y[n] = Math.min(y[n], y[n - 1] + g), y[n] = Math.max(y[n], y[n - 1] - g);
   for (let n = N - 2; n >= 0; n--) y[n] = Math.min(y[n], y[n + 1] + g), y[n] = Math.max(y[n], y[n + 1] - g);
   y = smooth(smooth(y, Math.round(10 - 6 * M.jumps)), Math.round(8 - 5 * M.jumps));   // crests and dips become round (less so with jumps)

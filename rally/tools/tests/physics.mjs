@@ -321,7 +321,7 @@ function jobs(names, quick) {
     // ('snow road' runs in the forest: road 'snow' in the snow biome is its default; there is no ice option)
     for (const [label, biome, mods, extra] of [
       ['flat', 'forest', { relief: 0 }], ['alpine', 'mountain', { relief: 3 }], ['jumps 1', 'forest', { jumps: 1 }], ['sharp 1', 'forest', { sharpness: 1 }],
-      ['twist 1', 'forest', { twist: 1 }], ['downhill', 'mountain', { trend: -1 }], ['uphill', 'mountain', { trend: 1 }], ['mixed', 'forest', { road: 'mixed' }],
+      ['twist 1', 'forest', { twist: 1 }], ['straight', 'forest', { twist: -1 }], ['straight yumps', 'mountain', { twist: -1, jumps: 1, relief: 2 }], ['kinks', 'forest', { twist: -0.5 }], ['downhill', 'mountain', { trend: -1 }], ['uphill', 'mountain', { trend: 1 }], ['mixed', 'forest', { road: 'mixed' }],
       ['snow road', 'forest', { road: 'snow' }, { weather: 'snow' }], ['wet tarmac', 'tarmac', {}, { weather: 'rain' }], ['narrow', 'forest', { width: 0.7 }]])
       J.push(['stage', { biome, mods, km, label, ...(extra || {}) }]);
   }

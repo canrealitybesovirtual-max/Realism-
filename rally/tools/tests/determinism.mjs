@@ -84,10 +84,12 @@ const T = [
   ['jumps 1 (heights only)', withMod('jumps', 1), [...plan, 'curv', 'width', 'surf'], ['y'], null, null],
   ['sharpness 0.9 (corners: plan changes, surface pattern kept)', withMod('sharpness', 0.9), ['surf'], ['x', 'curv'], false, null],
   ['twist 0.1 (plan changes, surface pattern kept)', withMod('twist', 0.1), ['surf'], ['x', 'curv'], false, null],
+  ['twist -1 (dead straight: plan changes, surface pattern kept)', withMod('twist', -1), ['surf'], ['x', 'curv'], false, null],
 ];
 for (let [label, w, keep, change, terrSame, vegSame] of T) {
   // --code with a base that already has this value: nothing to compare
   if (worldCode(w) === worldCode(w0)) { console.log(`SKIP  ${label}: the base stage code already has this value`); continue; }
+  if (/^sharpness/.test(label) && w0.mods.twist <= -1) { console.log(`SKIP  ${label}: the base stage is dead straight (twist -1), corner sharpness has nothing to act on`); continue; }
   if (/^road /.test(label) && surfaceOf(w) === surfaceOf(w0)) { console.log(`SKIP  ${label}: the base stage already drives on ${surfaceOf(w0)}`); continue; }
   // a biome with no trees, or the desert (src/gen/chunk.js uses a fixed sparse density there): the multiplier changes nothing
   if (/^trees/.test(label) && (!(BIOMES[w0.biome].treeDensity > 0) || BIOMES[w0.biome].dryness > 0.8)) { vegSame = null; console.log(`      (${w0.biome}: tree density is fixed, the vegetation check is skipped)`); }
@@ -105,6 +107,20 @@ for (let [label, w, keep, change, terrSame, vegSame] of T) {
   const r2 = buildRoad(makeWorld({ ...w0, seed: w0.seedText, mods: w0.mods, stageKm: w0.stageKm + 4 })), n = Math.floor(rA.N * 0.8);
   let d = 0; for (let i = 0; i < n; i++) d = Math.max(d, Math.hypot(rA.x[i] - r2.x[i], rA.z[i] - r2.z[i]));
   check(d < 1e-6, `km +4: the first 80 % of the route is unchanged (max xz difference ${d.toExponential(1)} m)`);
+}
+// ---- 4b. straight stages (Corners slider at its straight end, twist < 0)
+{
+  const code = worldCode(withMod('twist', -1)), wa = parseWorldCode(code), ra = buildRoad(wa), rb = buildRoad(parseWorldCode(code));
+  check(same(roadHash(ra), roadHash(rb)), `straight stage (twist -1): identical road samples from the same code (hash ${roadAll(ra)})`);
+  const ks = chunkKeys(ra), ca2 = chunkHashes(wa, ra, ks), cb2 = chunkHashes(parseWorldCode(code), rb, [...ks].reverse());
+  check(same(ca2, Object.fromEntries(Object.keys(ca2).map(k => [k, cb2[k]]))), `straight stage: identical chunk terrain + road + vegetation (${ks.length} chunks, reverse order)`);
+  let mk = 0, dh = 0; for (let n = 0; n < ra.N; n++) { mk = Math.max(mk, Math.abs(ra.curv[n])); dh = Math.max(dh, Math.abs(ra.heading[n] - ra.heading[0])); }
+  const reach = Math.hypot(ra.x[ra.N - 1] - ra.x[0], ra.z[ra.N - 1] - ra.z[0]);
+  check(mk === 0 && dh === 0 && Math.abs(reach - ra.L) < 0.01 * ra.L, `straight stage: no curvature, constant heading, finish ${(reach / 1000).toFixed(2)} km from the start in a line (${(ra.L / 1000).toFixed(2)} km road)`);
+  const maxK = r => r.curv.reduce((a, k) => Math.max(a, Math.abs(k)), 0), turned = r => r.curv.reduce((a, k) => a + Math.abs(k) * DS, 0);
+  const tw = [-0.75, -0.5, -0.25, 0].map(t => turned(buildRoad(withMod('twist', t))));
+  check(tw.slice(0, 3).every(v => v > 0 && v < tw[3]) && tw[0] === Math.min(...tw), `Corners slider: the straight range turns less than the old minimum (total turning at twist -0.75 / -0.5 / -0.25 / 0: ${tw.map(v => Math.round(v * 57.3) + '°').join(' / ')})`);
+  check(maxK(buildRoad(withMod('twist', -0.75))) < 1 / 200, 'twist -0.75: only fast kinks (no bend tighter than 200 m radius)');
 }
 // ---- 5. no Math.random in generation
 {

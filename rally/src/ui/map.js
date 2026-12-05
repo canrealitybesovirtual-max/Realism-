@@ -60,7 +60,9 @@ export function drawStageMap(cv, m, { profile = true, carS = -1 } = {}) {
 function flag(x, [px, py], col, label) {
   x.fillStyle = col; x.strokeStyle = '#05070a'; x.lineWidth = 2; x.beginPath(); x.arc(px, py, 6, 0, 7); x.fill(); x.stroke();
   x.font = '800 10px system-ui,sans-serif'; x.textAlign = 'left'; x.textBaseline = 'middle';
-  const w = x.measureText(label).width + 8; x.fillStyle = '#05070acc'; x.fillRect(px + 9, py - 8, w, 16); x.fillStyle = col; x.fillText(label, px + 13, py);
+  const w = x.measureText(label).width + 8, W = x.canvas.clientWidth || x.canvas.width;
+  const lx = px + 9 + w > W - 2 ? px - 9 - w : px + 9;   // flip to the left at the right edge (long straight stages end there)
+  x.fillStyle = '#05070acc'; x.fillRect(lx, py - 8, w, 16); x.fillStyle = col; x.fillText(label, lx + 4, py);
 }
 // Elevation profile with km ticks, splits and the slow corners along the bottom.
 function drawProfile(x, m, X, Y, W, H, carS) {

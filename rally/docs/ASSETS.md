@@ -258,12 +258,20 @@ All from freesound.org, CC0 unless marked. Files are the freesound high-quality 
 WAV/FLAC download needs a freesound login; previews are the same recordings, ~128-192 kbps). Engine loops
 are steady-rpm windows cut from real recordings and crossfaded to loop seamlessly; the rpm in the name is
 estimated from the firing frequency (4-cylinder assumption), checked again on the output files.
-Engine set to drive a granular / crossfade engine model: rallycross_idle_1650, rally_ext_1330 / 2500 /
-4000 / 5600 / 6150 (one real rally car, exterior), onboard_3100, interior_3100 / 4000, turbo_dyno_4900 / 5350,
-plus full takes (rev sweeps, pass-bys, onboard contact mic) to cut more. Modes: cut = looped window,
-loop = steadiest window made seamless, shot = one-shot trimmed, off = the on-load window turned into an
-overrun (off-load) loop by tools/build_audio.py overrun() (uneven / skipped firings per cycle, low-end
-cut, high cut, intake hiss; periodic, so it loops as seamlessly as the source).
+Engine (2026-12-05, replaces the 1 s loops and the synthesised overrun loops, which repeated audibly):
+four grain pools played by src/fx/engine-grains.js (tools/build_audio.py GRAIN_POOLS: every firing cycle
+of the take marked by heterodyne tracking of one engine line and labelled with its rpm; levels evened per
+cycle, Ogg q6 + a JSON of the marks). Runtime picks random runs of 3-9 cycles near the wanted rpm, so no
+loop. grains_on: 814880 sweeps (86.9-88.55, 42.2-46.7, 60.7-62.25, 96.95-100.9, 91.0-93.4, 94.0-95.5,
+20.0-22.2 s; 2460-7150 rpm). grains_off (real overrun): the lift-off after the dyno pull in the owner's
+496171 (25.6-29.2 s, 5830 -> 1720 rpm under engine braking) and an 814880 lift (4.3-5.4 s). grains_idle:
+179668 (40.0-49.0, 31.0-36.3 s) and the 814880 car's idle before its launch (0.05-1.08 s), ~1700 rpm.
+grains_cabin: 152661 (2.6-5.5, 6.3-8.4, 9.1-13.8, 14.3-20.6, 21.6-24.8 s; 2220-4240 rpm). The rpm labels
+take the strongest line as the firing frequency (2nd order, 4 cylinders), except the dyno take where it is
+the 4th order; so the old "1330" window of 814880 is really ~2650 rpm. Kept as the no-AudioWorklet
+fallback: rally_ext_* and interior_* loops (cut). Removed: rally_off_* (the baked overrun() loops).
+Other engine takes for later cuts: rallycross_idle_1650, onboard_3100, turbo_dyno_4900 / 5350 (these
+two are ~2450 / 2700 rpm by the same rule), rev sweeps, pass-bys, onboard contact mic.
 Drivetrain recordings (2026-12): the turbo whistle (held at full boost) and the spool-down whistle are cut
 from the owner's copy of freesound 496171 (assets-src/audio/owner/, CC0 confirmed on the freesound page),
 high-passed to strip the engine (tools/build_audio.py modes tone / hpclip); the straight-cut gear whine
@@ -272,7 +280,7 @@ blended over the quieter synth. Still synthesised in src/fx/audio.js (no legal r
 blow-off hiss (best candidate: Wikimedia Commons "Peugeot 406 Turbo (turbocharged, HKS blow-off valve) -
 engine and exhaust sound (YouTube kx0Tvu4 K04).opus", nick7100, CC BY 3.0, 77 s; the file host answered
 429 to every download from here: fetch it and cut the blow-offs to replace the synth), intake rush, idle
-gear rattle (no CC0 / CC BY gear-rattle take found on freesound, Commons, OpenGameArt or the GameCrew
+gear rattle (now random-strength ticks on the idle grains' firing pulses in engine-grains.js; no CC0 / CC BY gear-rattle take found on freesound, Commons, OpenGameArt or the GameCrew
 library) and the shift thump under the recorded gear select. Anti-lag: recorded (797835 below). Not used:
 SFXMint (AI-generated, not recordings).
 
@@ -284,11 +292,10 @@ SFXMint (AI-generated, not recordings).
 | audio/engine/rally_ext_4000.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | cut | 11 KB |
 | audio/engine/rally_ext_5600.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | cut | 16 KB |
 | audio/engine/rally_ext_6150.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | cut | 14 KB |
-| audio/engine/rally_off_1330.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff (derived: overrun) | monte32 | CC0 | off | 12 KB |
-| audio/engine/rally_off_2500.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff (derived: overrun) | monte32 | CC0 | off | 35 KB |
-| audio/engine/rally_off_4000.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff (derived: overrun) | monte32 | CC0 | off | 10 KB |
-| audio/engine/rally_off_5600.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff (derived: overrun) | monte32 | CC0 | off | 15 KB |
-| audio/engine/rally_off_6150.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff (derived: overrun) | monte32 | CC0 | off | 13 KB |
+| audio/engine/grains_on.ogg (+ .json) | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | grains: 7 windows, see above | 226 KB |
+| audio/engine/grains_off.ogg (+ .json) | [496171](https://freesound.org/people/editboy23/sounds/496171/) Import car revs on Chassis Dyno with Turbo.wav (owner upload, full WAV) 25.6-29.2 s; [814880](https://freesound.org/people/monte32/sounds/814880/) 4.3-5.4 s | editboy23; monte32 | CC0 | grains (overrun) | 56 KB |
+| audio/engine/grains_idle.ogg (+ .json) | [179668](https://freesound.org/people/ikbenraar/sounds/179668/) Rally_Cross_Idle and start.aif; [814880](https://freesound.org/people/monte32/sounds/814880/) 0.05-1.08 s | ikbenraar; monte32 | CC0 | grains (idle) | 153 KB |
+| audio/engine/grains_cabin.ogg (+ .json) | [152661](https://freesound.org/people/alexftw123/sounds/152661/) Car Acceleration Inside Car.wav | alexftw123 | CC0 | grains (interior) | 174 KB |
 | audio/engine/onboard_3100.ogg | [481726](https://freesound.org/people/craigsmith/sounds/481726/) R20-37-Constant Fast Car Engine.wav | craigsmith | CC0 | cut | 115 KB |
 | audio/engine/interior_3100.ogg | [152661](https://freesound.org/people/alexftw123/sounds/152661/) Car Acceleration Inside Car.wav | alexftw123 | CC0 | cut | 11 KB |
 | audio/engine/interior_4000.ogg | [152661](https://freesound.org/people/alexftw123/sounds/152661/) Car Acceleration Inside Car.wav | alexftw123 | CC0 | cut | 11 KB |

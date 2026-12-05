@@ -45,7 +45,7 @@ const apK = params.has('autopilot') ? (+params.get('autopilot') || 0.65) : 0;   
 if (params.has('emulate')) await import('./xr/emulate.js').then(m => m.installEmulator(params.get('emulate')));   // IWER WebXR emulator (tests, no headset)
 for (const k of ['seed', 'biome', 'weather', 'km', 'drive', 'car', 'quality', 'mp', 'room']) if (params.has(k)) $(k).value = params.get(k);
 // seed modifier controls, built from MODS (docs/SEEDS.md)
-const LABEL = { road: 'Road surface', trend: 'Downhill / uphill', relief: 'Terrain height (0 flat)', jumps: 'Jumps and crests', sharpness: 'Turn sharpness', twist: 'Randomness / twistiness', trees: 'Tree density', width: 'Road width' };
+const LABEL = { road: 'Road surface', trend: 'Downhill / uphill', relief: 'Terrain height (0 flat)', jumps: 'Jumps and crests', sharpness: 'Turn sharpness', twist: 'Corners (straight to twisty)', trees: 'Tree density', width: 'Road width' };
 for (const [k, m] of Object.entries(MODS)) {
   const l = document.createElement('label'); l.textContent = LABEL[k];
   if (m.opts) { const s = document.createElement('select'); s.id = 'm_' + k; for (const o of m.opts) s.add(new Option(o === 'biome' ? 'from biome' : o, o)); s.value = params.get(k) ?? m.def; l.appendChild(s); }
@@ -132,7 +132,8 @@ async function start(vr, override, xrReq) {
   const st = { t: 0, phase: 'loading', count: 3, finish: road.L - 60, best: +localStorage.getItem('rally.best.' + worldCode(world)) || 0, split: [] };
   G = { renderer, scene, camera, world, road, chunks, veh, car, q, st, net, input, rig, vrs };
   $('menu').style.display = 'none';
-  const audio = new CarAudio(world); audio.start(); stage.audio = audio; pace.useAudio(audio.ctx, audio.voice);   // recorded engine / surfaces / crowd, recorded co-driver words
+  const audio = new CarAudio(world); audio.start(); stage.audio = audio;
+  { const shot = audio.shot?.bind(audio); if (shot) audio.shot = (n, o) => { if (/^antilag\//.test(n)) car.backfire?.(1); return shot(n, o); }; }   // a flame at the tailpipe with every recorded bang / pop (src/car/carModel.js) pace.useAudio(audio.ctx, audio.voice);   // recorded engine / surfaces / crowd, recorded co-driver words
   const applyAudio = () => { if (audio.out) audio.out.gain.value = 0.5 * settings.volume; pace.on = settings.voice; pace.setVolume(settings.volume * settings.volVoice); pace.leadK = settings.paceTiming;
     for (const b of [audio.world3d, audio.dry]) if (b) b.gain.value = settings.volAmbient; audio.mix = { engine: settings.volEngine, effects: settings.volEffects }; }; applyAudio();   // engine / effects mix: read by src/fx/audio.js
   await stage.ready.catch(e => console.warn('stage dressing', e)); LS.mark('stage dressing', 0.8, 'Compiling shaders');

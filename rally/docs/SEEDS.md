@@ -17,7 +17,7 @@ e.g. `1977:forest:clear:12:biome:0:1:0.3:0.5:0.5:1:1:rally-gen-6`
 | relief | 0 to 3 | Terrain height. 0 = completely flat, 1 = normal, 3 = alpine. |
 | jumps | 0 to 1 | Crests and yumps, placed only on straights so you land straight. 1 = big jumps. |
 | sharpness | 0 to 1 | Corner radii (0 open and fast, 1 tight) and how often hairpins come. |
-| twist | 0 to 1 | Randomness: 0 long straights, 1 corner after corner. |
+| twist | -1 to 1 | The **Corners** slider (Straight … Twisty). -1 dead straight in plan view (no corners at all; crests, dips, jumps and grade still come from their own modifiers), -0.75 long straights with fast kinks only, -0.5 long straights, kinks and the odd gentle corner, 0 long straights between real corners, 1 corner after corner. |
 | trees | 0 to 2 | Forest density multiplier (trees and the canopy shade baked into the ground under them; no effect in the desert). |
 | width | 0.7 to 1.4 | Road width multiplier. |
 
@@ -46,6 +46,20 @@ just tighter; relief 0 vs 2 is the same hills flattened or exaggerated.
   Above 1 the cell shrinks to 4 m / sqrt(trees) with the same per-cell chance (trees 2: 2.8 m cells, ~2x the
   trees; seed 1977 forest, 36 chunks: 16.9k -> 33.6k, was 23.5k). The horizon canopy uses the same cap. At
   trees <= 1 every tree is where gen-5 put it; roads and terrain are unchanged.
+
+## Straight stages (twist below 0)
+The straight half of the Corners slider was added under the old minimum, so every stage with twist 0 to 1
+is unchanged (still `rally-gen-6`). Below 0 the generator draws exactly the same pacenote segments, then
+scales every bend by `(1 + twist)^1.5` (smaller angle, wider radius: corners become fast kinks, then
+nothing) and makes hairpins rarer; straights also get longer vertical curves (box smoothing of the land
+profile 60 m -> up to 140 m each side), so a straight over hills cuts through crests and runs on embankments
+across dips (terrain.js carves the cut / fill banks as before). The stage still never crosses itself and
+runs along the seed's stage direction (12 km straight = 12 km from the start; the 30 km maximum stays well
+inside the terrain and spatial-index range). Pacenotes: gaps over 300 m are called as "400 straight"
+(rounded to 50 m, 100 m above 1 km), a small crest on a straight is "flat over crest", and on long straights
+the co-driver says "flat out, 750 straight" about every 800 m so he never goes quiet. The Stage step shows
+"Straight · longest" (share of the stage with no bend tighter than 400 m radius, and the longest straight).
+Corner sharpness has nothing to act on at twist -1.
 
 ## Determinism rules (for anyone editing generation)
 - Never `Math.random()` in `src/gen/`. Use `rand(seed, STREAM.X, ...)` / `rngAt(...)`.

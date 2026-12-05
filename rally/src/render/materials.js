@@ -11,7 +11,28 @@ import { set, tex, ASSET } from './assets.js';
 import { BIOMES } from '../gen/world.js';
 import { LOOK } from './look.js';
 
-export const U = { uTime: { value: 0 }, uWet: { value: 0 }, uSnow: { value: 0 }, uRain: { value: 0 }, uWind: { value: new THREE.Vector2(1, 0.3) } };
+export const U = { uTime: { value: 0 }, uWet: { value: 0 }, uSnow: { value: 0 }, uRain: { value: 0 }, uWind: { value: new THREE.Vector2(1, 0.3) },
+  uLine: { value: null }, uLineN: { value: new THREE.Vector3(0, 2, 0) } };   // racing line (setRoadLine): texture, (samples, DS, row width)
+// Racing line along the stage (render only, from the road's curvature; nothing generated changes): per road
+// sample R = the line's lateral offset (m, toward the inside of the corner: drivers cut, so the wheel lanes,
+// the windrow between them and the polished tracks move in), G = corner-cut strength (signed by side: inside
+// wheels run over the inner edge, dragging dirt onto tarmac and widening the worn edge on gravel).
+// LINE.off / LINE.cut are the same numbers for the CPU (src/fx/fx.js RoadBits).
+export const LINE = { off: null, cut: null, DS: 2 };
+export function setRoadLine(road, DS) {
+  const N = road.N, k = road.curv, ks = new Float32Array(N), off = new Float32Array(N), cut = new Float32Array(N), H = Math.max(1, Math.round(14 / DS));
+  let acc = 0; for (let i = -H; i <= H; i++) acc += k[Math.min(N - 1, Math.max(0, i))];
+  for (let n = 0; n < N; n++) { ks[n] = acc / (2 * H + 1); acc += k[Math.min(N - 1, n + H + 1)] - k[Math.max(0, n - H)]; }
+  for (let n = 0; n < N; n++) {
+    const a = Math.abs(ks[n]), sg = Math.sign(ks[n]), hw = road.width[n] * 0.5;
+    off[n] = sg * Math.min(1, Math.max(0, a * 70 - 0.12)) * Math.max(0, hw - 1.45);   // R ~60 m and tighter: the line runs at the inside
+    cut[n] = sg * Math.min(1, Math.max(0, a * 55 - 0.35));
+  }
+  const W = 1024, R = Math.ceil(N / W), d = new Float32Array(W * R * 2);
+  for (let n = 0; n < N; n++) { d[n * 2] = off[n]; d[n * 2 + 1] = cut[n]; }
+  const t = new THREE.DataTexture(d, W, R, THREE.RGFormat, THREE.FloatType); t.needsUpdate = true;
+  U.uLine.value = t; U.uLineN.value.set(N, DS, W); Object.assign(LINE, { off, cut, DS });
+}
 
 const NOISE = /* glsl */`
 float hsh(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -240,9 +261,16 @@ export const profScale = (surface, code) => code === ALTID[surface] ? (ALTK[surf
 const WETBASE = { mud: 0.45 };   // standing water in the ruts whatever the weather
 // cross-section profile (vertex: displacement + slope + sun occlusion; same r1 as the fragment's tracks)
 const PROFILE = /* glsl */`
-uniform vec4 uPrf; uniform float uAltK, uAltP;
+uniform vec4 uPrf; uniform float uAltK, uAltP; uniform sampler2D uLine; uniform vec3 uLineN;
+vec2 lineAt(float v) {   // (offset m, cut) at distance v along the stage, linear between samples
+  if (uLineN.x < 2.) return vec2(0.);
+  float f = clamp(v / uLineN.y, 0., uLineN.x - 1.001); int i = int(f), W = int(uLineN.z);
+  vec2 a = texelFetch(uLine, ivec2(i % W, i / W), 0).rg, b = texelFetch(uLine, ivec2((i + 1) % W, (i + 1) / W), 0).rg;
+  return mix(a, b, fract(f));
+}
 float trackAt(float au, float c, float w) { float x = (au - c) / w; return exp(-x * x); }
 float lanes(float u, float v, float hw) {
+  u -= lineAt(v).x;
   float au = abs(u), wide = smoothstep(2.6, 3.3, hw), c1 = mix(.8, hw * .5 - .78, wide), c2 = hw * .5 + .78;
   float wob = (fbm2(vec2(v * .05, 1.7)) - .5) * .5;   // the racing line wanders
   float r1 = max(trackAt(au + wob * sign(u), c1, .36), trackAt(au + wob * sign(u), c2, .36) * wide);
@@ -251,7 +279,7 @@ float lanes(float u, float v, float hw) {
 float prof(float u, float v, float hw) {
   float au = abs(u), wide = smoothstep(2.6, 3.3, hw), r1 = lanes(u, v, hw);
   float nv = fbm2(vec2(v * .17, u * 1.3)), edgeN = (fbm2(vec2(v * .35, u * .2)) - .5) * .7;
-  float wc = (1. - smoothstep(.15, .7, abs(au - mix(0., hw * .5, wide)))) * (1. - r1);     // centre windrow
+  float wc = (1. - smoothstep(.15, .7, abs(abs(u - lineAt(v).x) - mix(0., hw * .5, wide)))) * (1. - r1);     // centre windrow (between the lanes, moves with the line)
   float xb = au + edgeN * .6 - (hw - .35), wb = exp(-xb * xb / .18);                        // edge berm
   float xk = au + edgeN * .8 - (hw + .28), bank = exp(-xk * xk / .1) * (1. - smoothstep(hw + .6, hw + .88, au));   // snow bank
   float off = 1. - smoothstep(.2, .65, r1);                                                  // beside the lanes
@@ -306,7 +334,8 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           float wide = smoothstep(2.6, 3.3, hw), c1 = mix(.8, hw * .5 - .78, wide), c2 = hw * .5 + .78;
           float r1 = lanes(u, vRU.y, hw);
           float edgeN = (fbm2(vec2(vRU.y * .35, u * .2)) - .5) * .7;
-          float wrC = (1. - smoothstep(.3, .85, abs(au - mix(0., hw * .5, wide)))) * (1. - r1 * .8);   // centre windrow
+          vec2 ln = lineAt(vRU.y); float cutIn = abs(ln.y) * smoothstep(hw - 1.7, hw - .3, u * sign(ln.y));   // inside edge of a corner the cars cut
+          float wrC = (1. - smoothstep(.3, .85, abs(abs(u - ln.x) - mix(0., hw * .5, wide)))) * (1. - r1 * .8);   // centre windrow
           float wrE = smoothstep(hw - 1.1, hw - .35, au + edgeN * .6);                              // edge windrows / berms
           float loose = clamp(max(max(wrC, wrE), .35 * (1. - r1)) * (.65 + .6 * fbm2(vec2(vRU.y * .17, u * 1.3))), 0., 1.) * (1. - uAsph * .9);   // between the tracks the gravel is loose
           // main surface: parallax close up (the scanned stones stand up, gaps sink), anti-tiled further out
@@ -359,6 +388,11 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           float shz = smoothstep(hw - .1, hw + .45, au + edgeN);
           vec2 suv = p * 1.3; vec3 cs = textureGrad(tS, suv, dFdx(p) * 1.3, dFdy(p) * 1.3).rgb * vec3(.8, .76, .7);
           cs = mix(cs, vec3(.84, .86, .9), uSnowRoad); alb = mix(alb, cs, shz * .8); nT = mix(nT, textureGrad(tSN, suv, dFdx(p) * 1.3, dFdy(p) * 1.3).xy * 2. - 1., shz * .8); rough = mix(rough, .9, shz);
+          // corner cuts: on tarmac the inside wheels drag dirt and stones onto the road (streaks along the line of travel,
+          // thickest at the edge); on loose roads the inside edge is churned darker
+          { float streak = smoothstep(.35, .75, fbm2(vec2(vRU.y * .12, u * 2.6)) + cutIn * .35), dk = cutIn * streak;
+            alb = mix(alb, mix(cs, cs * vec3(.8, .72, .6), .5) * mix(1., .85, uWet), dk * (uAsph * .85 + (1. - uAsph) * (1. - uSnowRoad) * .35));
+            nT = mix(nT, nT * .5 + (vec2(fbm2(p * 9.), fbm2(p * 9. + 3.)) - .5) * .6, dk * uAsph); rough = mix(rough, .92, dk * uAsph); }
           // macro tint along the stage (fresh-graded vs dusty sections)
           alb *= mix(.9, 1.07, fbm2(vec2(vRU.y / 60., u * .05))) * mix(.95, 1.04, vnoise(vec2(vRU.y / 9., u * .4)));
           { float ochre = smoothstep(.35, .75, fbm2(p * .045 + 3.1)) * (1. - uAsph) * (1. - uSnowRoad);   // ochre / rust patches in the gravel
@@ -383,7 +417,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           gSpec = mix(mix(.45, 1., rutD) * (1. - uAsph) + uAsph * .9, 1., max(max(uWet * .8, mudK * uWetBase * 1.6), pud)) * mix(.6, 1., gCav);   // dry crushed rock: little sheen, stone gaps shadow it
           diffuseColor.rgb = gAlb;
           // ragged outer edge: stones and gaps; the verge (terrain ribbon underneath) shows through
-          float rag = hw + .12 + (edgeN + .35) * .55 + (vnoise(ruv * 2.3) - .5) * .35 + (ca.r - .5) * .15;
+          float rag = hw + .12 + (edgeN + .35) * .55 + (vnoise(ruv * 2.3) - .5) * .35 + (ca.r - .5) * .15 + step(0., u * ln.y) * abs(ln.y) * .45 * (1. - uAsph);   // cut corners wear the inside edge wider
           rag = mix(rag, hw + .8 + (vnoise(ruv * 2.3) - .5) * .12, uSnowRoad);   // snow: the bank runs to the ribbon's end (it comes back down to the verge there)
           if (au > rag) discard;
         }`,
@@ -413,7 +447,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vSunSh = 1. - occ * .85 * kD;
         } }`);
   };
-  m.customProgramCacheKey = () => 'road3' + (lo ? 'q' : 'p');
+  m.customProgramCacheKey = () => 'road4' + (lo ? 'q' : 'p');
   return m;
 }
 

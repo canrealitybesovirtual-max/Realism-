@@ -14,7 +14,7 @@
 // moves, A selects, B back, LB / RB steps, right stick turns the car, triggers zoom.
 import * as THREE from 'three';
 import { MODS, BIOMES, makeWorld, worldCode } from '../gen/world.js';
-import { buildRoad, SURF } from '../gen/road.js';
+import { buildRoad, SURF, DS } from '../gen/road.js';
 import { hash } from '../gen/rng.js';
 import { buildNotes } from '../pacenotes.js';
 import { stageMap, drawStageMap } from './map.js';
@@ -50,7 +50,7 @@ export function todSun(base, tod) {
   const az = Math.atan2(base.z, base.x), el = e * Math.PI / 180;
   return new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
 }
-const MOD_ENDS = { trend: ['Downhill', 'Uphill'], relief: ['Flat', 'Alpine'], jumps: ['Smooth', 'Big jumps'], sharpness: ['Flowing', 'Hairpins'], twist: ['Straights', 'Corner after corner'], trees: ['Open', 'Dense'], width: ['Narrow', 'Wide'] };
+const MOD_ENDS = { trend: ['Downhill', 'Uphill'], relief: ['Flat', 'Alpine'], jumps: ['Smooth', 'Big jumps'], sharpness: ['Flowing', 'Hairpins'], twist: ['Straight', 'Twisty'], trees: ['Open', 'Dense'], width: ['Narrow', 'Wide'] };
 const SURF_UI = [['gravel', 'Gravel', '#c9a46a'], ['asphalt', 'Tarmac', '#6f7c89'], ['mud', 'Mud', '#7a5a36'], ['snow', 'Snow', '#e9f1f8'], ['ice', 'Ice', '#9fd3ff'], ['sand', 'Sand', '#e9ab5f']];
 const COMP_COL = { auto: '#7c8996', gravelSoft: '#ffd84a', gravelHard: '#e9edf1', tarmacSoft: '#ff5a4f', tarmacHard: '#58a6ff', wet: '#3ecf6e', mud: '#a0703a', snowStuds: '#b48cff' };
 const PAINTS = ['#ffffff', '#16171b', '#c8102e', '#0b4ea2', '#ffc21a', '#1e7a3c', '#f26b1d', '#8a929c', '#5b2a86', '#00a6b8'];
@@ -208,7 +208,9 @@ function preview() {
     const t0 = performance.now(), road = buildRoad(w), m = stageMap(road, buildNotes(road));
     const mix = new Array(6).fill(0); for (let i = 0; i < road.N; i += 2) mix[road.surf[i]]++;
     let up = 0, down = 0; for (let i = 5; i < road.N; i += 5) { const d = road.y[i] - road.y[i - 5]; if (d > 0) up += d; else down -= d; }
-    S.preview = { w, road, m, mix, up, down, par: parTime(road, w), ms: performance.now() - t0 };
+    // straights: no bend tighter than 400 m radius (flat out); share of the stage and the longest one
+    let st = 0, run = 0, longest = 0; for (let i = 0; i < road.N; i++) { if (Math.abs(road.curv[i]) < 1 / 400) { st++; run++; if (run > longest) longest = run; } else run = 0; }
+    S.preview = { w, road, m, mix, up, down, straight: st / road.N, longest: longest * DS, par: parTime(road, w), ms: performance.now() - t0 };
     S.previewKey = key;
   } catch (e) { console.warn('stage preview', e); }
   $('flBusy').classList.remove('on');
@@ -222,7 +224,9 @@ function stats() {
   const hp = p.m.corners.filter(c => c.grade === 'hairpin').length, tot = p.mix.reduce((a, b) => a + b, 0) || 1;
   const mix = SURF_UI.map(([k, l, c]) => [l, c, p.mix[SURF[k]] / tot]).filter(x => x[2] > 0.005);
   const stat = (v, l) => `<div class="fl-stat"><b>${v}</b><span>${l}</span></div>`;
-  $('flStats').innerHTML = stat((p.road.L / 1000).toFixed(1) + ' km', 'Length') + stat(fmtT(p.par), 'Par time') + stat(p.m.corners.length, 'Slow corners') + stat(hp, 'Hairpins') + stat(`+${Math.round(p.up)} / −${Math.round(p.down)} m`, 'Climb / descent') +
+  const len = m => m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m) + ' m';
+  $('flStats').innerHTML = stat((p.road.L / 1000).toFixed(1) + ' km', 'Length') + stat(fmtT(p.par), 'Par time') + stat(`${p.m.corners.length} · ${hp}`, 'Slow corners · hairpins') +
+    stat(`${Math.round(p.straight * 100)}% · ${len(p.longest)}`, 'Straight · longest') + stat(`+${Math.round(p.up)} / −${Math.round(p.down)} m`, 'Climb / descent') +
     `<div class="fl-stat"><span>Surface</span><div class="fl-mix">${mix.map(([, c, f]) => `<i style="width:${(f * 100).toFixed(1)}%;background:${c}"></i>`).join('')}</div><div class="fl-mixl">${mix.map(([l, , f]) => `${l} ${Math.round(f * 100)}%`).join(' · ')}</div></div>`;
 }
 function drawMaps() {

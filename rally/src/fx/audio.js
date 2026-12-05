@@ -1,9 +1,12 @@
 // Car and stage sound. Recorded (assets/audio, freesound CC0, see docs/ASSETS.md), with the old
 // synthesiser kept as the fallback while files load or if they fail:
-//  - engine: five steady-rpm loops of one rally car (exterior, 1330..6150 rpm) on load and the same
-//    five on overrun (off-load: tools/build_audio.py overrun()), crossfaded by rpm (equal power between
-//    the two neighbours, each resampled to the exact rpm) and by load (smoothed throttle); in the cabin
-//    two interior loops join, the engine bus gets a body boom and everything is muffled (high cut)
+//  - engine: grain players (src/fx/engine-grains.js, AudioWorklet) over four pools of real takes with every
+//    firing cycle marked and labelled with its rpm (tools/build_audio.py GRAIN_POOLS): on load, overrun
+//    (a real lift-off: the owner's dyno take 496171 and a lift of the 814880 car), idle (a rally car's lumpy
+//    idle, with the gear rattle ticked on its firing pulses) and the cabin layer. Runs of a few cycles are
+//    picked at random near the wanted rpm and joined phase-aligned, so nothing loops; idle / on / off are
+//    crossfaded with equal power by rpm and a smoothed load. In the cabin the engine bus gets a body boom and
+//    everything is muffled (high cut). Without AudioWorklet: the old steady-rpm on-load loops
 //  - drivetrain: turbo whistle from a lagged boost model (recorded compressor whistle, freesound 496171,
 //    pitched by boost and revs, over a quiet synth tone), spool-down whistle (recorded) and a synthesised
 //    blow-off hiss on lift without anti-lag, anti-lag bangs and overrun crackle (recorded), straight-cut
@@ -21,7 +24,7 @@ import { BIOMES, WEATHER } from '../gen/world.js';
 
 const BASE = new URL('../../assets/audio/', import.meta.url).href;
 const ENGINE = [['rally_ext_1330', 1330], ['rally_ext_2500', 2500], ['rally_ext_4000', 4000], ['rally_ext_5600', 5600], ['rally_ext_6150', 6150]];
-const OFF = [['rally_off_1330', 1330], ['rally_off_2500', 2500], ['rally_off_4000', 4000], ['rally_off_5600', 5600], ['rally_off_6150', 6150]];
+const GRAINS = { on: { spread: 0.06, misfire: 0 }, off: { spread: 0.14, misfire: 0.05 }, idle: { spread: 0.1, misfire: 0.01 }, cabin: { spread: 0.06, misfire: 0 } };   // src/fx/engine-grains.js pools
 const CABIN = [['interior_3100', 3100], ['interior_4000', 4000]];
 const SURF = { gravel: 'surface/gravel_tyres_1', gravelIn: 'surface/gravel_interior', asphalt: 'surface/tarmac_interior_2', mud: 'surface/offroad_4x4_dirt_puddles', snow: 'surface/snow_ice_tyres', sand: 'surface/gravel_road' };
 const SURF_OF = { gravel: 'gravel', grass: 'gravel', sand: 'sand', mud: 'mud', snow: 'snow', ice: 'snow', asphalt: 'asphalt' };
@@ -87,21 +90,43 @@ export class CarAudio {
     return this.buf.get(name);
   }
   loop(buf, dest, gain = 0) { const A = this.ctx, s = A.createBufferSource(); s.buffer = buf; s.loop = true; const g = A.createGain(); g.gain.value = gain; s.connect(g).connect(dest); s.start(0, rnd() * buf.duration); return { s, g }; }
+  // one AudioWorklet node per pool (on load, overrun, idle); output 1 of the idle node is the gear rattle
+  async grains() {
+    const A = this.ctx; if (!A.audioWorklet) throw new Error('no AudioWorklet');
+    this.cOut = A.createGain(); this.cOut.gain.value = 0; this.cOut.connect(this.engBus);
+    await A.audioWorklet.addModule(new URL('./engine-grains.js', import.meta.url));
+    const names = Object.keys(GRAINS), gr = {};
+    const pools = await Promise.all(names.map(async n => {
+      const [meta, buf] = await Promise.all([fetch(BASE + 'engine/grains_' + n + '.json').then(r => { if (!r.ok) throw new Error(n); return r.json(); }), this.get('engine/grains_' + n)]);
+      if (!buf) throw new Error('grains_' + n); return { ...meta, data: buf.getChannelData(0) };
+    }));
+    names.forEach((n, i) => {
+      const node = new AudioWorkletNode(A, 'engine-grains', { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [1, 1], processorOptions: { seed: 1 + i * 7919 + ((Math.random() * 1e6) | 0) } });
+      node.port.postMessage(pools[i]); node.connect(n === 'cabin' ? this.cOut : this.eLoad, 0);
+      if (n === 'idle') node.connect(this.engBus, 1);
+      const P = node.parameters; P.get('spread').value = GRAINS[n].spread; P.get('misfire').value = GRAINS[n].misfire;
+      gr[n] = { node, rpm: P.get('rpm'), gain: P.get('gain'), rattle: P.get('rattle') };
+    });
+    return gr;
+  }
   async load() {
     const A = this.ctx;
     // engine first (it is the sound that matters most)
-    const [eng, off] = await Promise.all([Promise.all(ENGINE.map(([n]) => this.get('engine/' + n))), Promise.all(OFF.map(([n]) => this.get('engine/' + n)))]);
-    if (eng.every(Boolean)) {
-      this.eLoad = A.createBiquadFilter(); this.eLoad.type = 'lowpass'; this.eLoad.Q.value = 0.7;
-      this.eBody = A.createBiquadFilter(); this.eBody.type = 'peaking'; this.eBody.frequency.value = 140; this.eBody.Q.value = 0.9;
-      this.eOut = A.createGain(); this.eOut.gain.value = 0;
-      this.eLoad.connect(this.eBody).connect(this.eOut).connect(this.engBus);
-      const hasOff = off.every(Boolean);   // overrun set missing: the on-load loops alone (darker off throttle)
-      this.eng = eng.map((b, i) => ({ on: this.loop(b, this.eLoad), off: hasOff ? this.loop(off[i], this.eLoad) : null, rpm: ENGINE[i][1] }));
+    this.eLoad = A.createBiquadFilter(); this.eLoad.type = 'lowpass'; this.eLoad.Q.value = 0.7;
+    this.eBody = A.createBiquadFilter(); this.eBody.type = 'peaking'; this.eBody.frequency.value = 140; this.eBody.Q.value = 0.9;
+    this.eOut = A.createGain(); this.eOut.gain.value = 0;
+    this.eLoad.connect(this.eBody).connect(this.eOut).connect(this.engBus);
+    // grain player (no loops: see engine-grains.js); the old on-load loops only where AudioWorklet is missing
+    this.gr = await this.grains().catch(e => { console.warn('audio: engine grains unavailable, loops instead', e); return null; });
+    if (!this.gr) {
+      const eng = await Promise.all(ENGINE.map(([n]) => this.get('engine/' + n)));
+      if (eng.every(Boolean)) this.eng = eng.map((b, i) => ({ on: this.loop(b, this.eLoad), rpm: ENGINE[i][1] }));
+    }
+    if (!this.gr && this.eng) {
       const cab = await Promise.all(CABIN.map(([n]) => this.get('engine/' + n)));
       if (cab.every(Boolean)) { this.cOut = A.createGain(); this.cOut.gain.value = 0; this.cOut.connect(this.engBus); this.cab = cab.map((b, i) => ({ ...this.loop(b, this.cOut), rpm: CABIN[i][1] })); }
-      this.rec = true;
     }
+    this.rec = !!(this.gr || this.eng);
     // surfaces, one-shots
     const sb = await Promise.all(Object.values(SURF).map(n => this.get(n)));
     this.sBus = A.createGain(); this.sBus.connect(this.fxBus);
@@ -148,30 +173,41 @@ export class CarAudio {
   update(veh, dt, inCabin, stage) {
     if (!this.ctx) return; const A = this.ctx, t = A.currentTime, s = (p, v, k = 0.04) => p.setTargetAtTime(v, t, k);
     const rpm = Math.max(800, veh.rpm), thr = veh.in.throttle * (veh.shiftT > 0 ? 0 : 1), f = rpm / 60 * 2, sp = Math.abs(veh.speed);
-    // ---- engine: rpm crossfade between the recorded points, load crossfade between on-load and overrun
+    // ---- engine: idle / on-load / overrun grain streams (or the fallback loops' rpm crossfade)
     const mix = this.mix || {}; s(this.engBus.gain, mix.engine ?? 1, 0.1); s(this.fxBus.gain, mix.effects ?? 1, 0.1);
     s(this.boom.gain, inCabin ? 5 : 0, 0.2);
     const lift = thr < 0.1 && rpm > 1700;                        // overrun: throttle shut above idle
     this.ld += ((lift ? 0 : Math.max(thr, rpm < 1700 ? 0.35 : 0.15)) - this.ld) * Math.min(1, dt / (thr > this.ld ? 0.05 : 0.09));
     const load = this.ld;
-    if (this.rec && this.eng) {
+    if (this.rec && this.gr) {
+      s(this.synthK.gain, 0, 0.3);
+      // sound rpm: the recordings' idle is a rally car's ~1700 rpm, the sim idles at 950: the low range is
+      // compressed (950 -> 1600, 2600 and up unchanged) so the idle plays near its own pitch
+      const sr = rpm < 2600 ? 1600 + (rpm - 950) * (1000 / 1650) : rpm;
+      const idle = Math.min(1, Math.max(0, (1700 - rpm) / 600)) * (1 - Math.min(1, thr * 2.5));
+      const G = this.gr, k = 1 - idle;                                // equal power over the three streams
+      s(G.on.gain, Math.sqrt(k * load) * 1.7, 0.03); s(G.off.gain, Math.sqrt(k * (1 - load)) * 1.1, 0.03); s(G.idle.gain, Math.sqrt(idle), 0.05);
+      for (const n in G) s(G[n].rpm, sr, 0.02);
+      s(G.cabin.gain, inCabin ? 1 : 0, 0.15);                         // interior layer (level on cOut below)
+      s(G.idle.rattle, !veh.stalled ? (inCabin ? 0.35 : 0.15) * (1 - Math.min(1, sp / 8) * 0.5) : 0, 0.08);
+    } else if (this.rec && this.eng) {
       s(this.synthK.gain, 0, 0.3);
       const E = this.eng; let i = 0; while (i < E.length - 2 && rpm > E[i + 1].rpm) i++;
       const x = Math.min(1, Math.max(0, (rpm - E[i].rpm) / (E[i + 1].rpm - E[i].rpm)));
-      const wOn = Math.sqrt(E[0].off ? load : 1), wOff = E[0].off ? Math.sqrt(1 - load) : 0;   // equal power
       for (let k = 0; k < E.length; k++) {
         const e = E[k], w = k === i ? Math.cos(x * Math.PI / 2) : k === i + 1 ? Math.sin(x * Math.PI / 2) : 0, r = Math.min(1.9, Math.max(0.55, rpm / e.rpm));
-        s(e.on.g.gain, w * wOn, 0.03); s(e.on.s.playbackRate, r, 0.02);
-        if (e.off) { s(e.off.g.gain, w * wOff, 0.03); s(e.off.s.playbackRate, r, 0.02); }
+        s(e.on.g.gain, w, 0.03); s(e.on.s.playbackRate, r, 0.02);
       }
+    } else s(this.synthK.gain, 1, 0.1);
+    if (this.rec) {
       s(this.eLoad.frequency, 900 + load * 7000 + rpm * 0.4, 0.05); s(this.eBody.gain, 2 + load * 4, 0.1);
       s(this.eOut.gain, (inCabin ? 0.55 : 0.85) * (0.5 + 0.5 * load) * (veh.cutT > 0 ? 0.4 : 1), 0.04);
       if (this.cab) {
         const C = this.cab, y = Math.min(1, Math.max(0, (rpm - 3100) / 900));
         for (let k = 0; k < C.length; k++) { s(C[k].g.gain, k ? Math.sin(y * Math.PI / 2) : Math.cos(y * Math.PI / 2), 0.05); s(C[k].s.playbackRate, Math.min(2.1, Math.max(0.4, rpm / C[k].rpm)), 0.02); }
-        s(this.cOut.gain, inCabin ? 0.35 * (0.5 + 0.5 * load) : 0, 0.15);
       }
-    } else s(this.synthK.gain, 1, 0.1);
+      if (this.cOut) s(this.cOut.gain, inCabin ? 0.35 * (0.5 + 0.5 * load) : 0, 0.15);
+    }
     s(this.o1.frequency, f); s(this.o2.frequency, f * 2); s(this.o3.frequency, f * 0.5);
     s(this.eF.frequency, 300 + rpm * 0.35 + thr * 2400); s(this.eG.gain, 0.09 + thr * 0.16);
     s(this.nEF.frequency, f * 3); s(this.nEG.gain, 0.02 + thr * 0.06);
@@ -209,7 +245,7 @@ export class CarAudio {
     if (this.gw) { s(this.gw.s.playbackRate, Math.max(0.2, Math.min(4, (40 + wheelHz * fd * PINION) / 362)), 0.03); s(this.gw.g.gain, whK * (inCabin ? 0.09 : 0.03), 0.06); }
     // ---- gear rattle at idle (light throttle, low revs)
     s(this.rLfo.frequency, rpm / 30, 0.05);
-    s(this.rG.gain, rpm < 1650 && thr < 0.15 && !veh.stalled ? (inCabin ? 0.05 : 0.018) * (1 - Math.min(1, sp / 8) * 0.5) : 0, 0.08);
+    s(this.rG.gain, !this.gr && rpm < 1650 && thr < 0.15 && !veh.stalled ? (inCabin ? 0.05 : 0.018) * (1 - Math.min(1, sp / 8) * 0.5) : 0, 0.08);
     // ---- shift: dog-ring clunk (recorded select + thump), louder inside
     if (veh.gear !== this.gearWas) {
       if (veh.gear !== 1 && this.rec) this.shot('gearbox/gear_select', { gain: inCabin ? 0.5 : 0.15, rate: (veh.gear > this.gearWas ? 1 : 0.85) * (0.9 + rnd() * 0.2), lp: inCabin ? 0 : 2500, dest: this.engBus });

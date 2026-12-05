@@ -22,7 +22,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const BASE = new URL('../../assets/cars/', import.meta.url).href;
 export const CARS = {
-  fabia: { name: 'Skoda Fabia R5', eye: [0, 0.33, -0.5],           // eye: offset from the steering hub (driver's head)
+  fabia: { name: 'Skoda Fabia R5', eye: [0, 0.33, -0.5], exhaust: [-0.34, 0.27, -1.9],   // exhaust: tailpipe exit under the rear bumper (model frame; the GLB has no pipe node)           // eye: offset from the steering hub (driver's head)
     // mirror glass (model frame, m; measured from the housings / windscreen): src/render/mirrors.js.
     // The model has door-mirror housings but no glass and no rear-view mirror: both are added there.
     mirrors: [
@@ -79,6 +79,96 @@ function addDirt(mat, U, k = 1) {
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\n material.clearcoat *= 1.0 - dirtM * 1.05; material.clearcoatRoughness = mix(material.clearcoatRoughness, 0.7, dirtM);\n#endif');
   };
   mat.customProgramCacheKey = () => 'cardirt' + k;
+}
+// ---- windscreen dirt: the film of dust / mud spray the stage leaves on the glass, wiped clean in the
+// wiper's arc (one central wiper, as on R5 cars) with smeared streaks along the arc; the corners and the
+// band along the bottom stay dirty. Seen from inside (the inner shell, eye in the cabin) the glass is nearly invisible except for
+// the dirt, which lights up when the sun is ahead (forward scattering: the real "dirty windscreen into the
+// sun" glare). Side / rear windows get a lighter film. Model frame: windscreen bottom edge at y 0.92,
+// z 1.10, rising back to y 1.32 (measured from fabia.glb).
+function glassDirt(mat, U) {
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv; varying vec3 vDirtP;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvDirtP = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DIRT_PARS + '\nfloat gDirt, gInner;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        { vec3 gn = normalize(cross(dFdx(vDirtP), dFdy(vDirtP)));   // geometric normal, model frame (sign free)
+          float screen = smoothstep(.25, .45, abs(gn.z)) * step(.85, vDirtP.y) * step(.0, vDirtP.z);   // forward-raked glass above the bonnet
+          vec2 w = vec2(vDirtP.x, length(vDirtP.yz - vec2(.918, 1.104)) + .04);   // on the glass: across, up the slope from the pivot
+          float r = length(w), ang = atan(w.y, w.x);
+          float n = dNoise(vDirtP * 23.) * .6 + dNoise(vDirtP * 71.) * .4;
+          float swept = smoothstep(.8, .74, r + (n - .5) * .03) * smoothstep(.1, .16, r) * smoothstep(.0, .05, w.y - .04);
+          float streak = dNoise(vec3(r * 60., ang * 2., 3.)) * smoothstep(.55, .78, r);   // smears along the arc, heavier at its edge
+          float edge = smoothstep(.7, .79, r) * (1. - smoothstep(.79, .86, r));          // the rim of muck the blade pushes out
+          float speck = smoothstep(.62, .8, dNoise(vDirtP * vec3(40., 90., 90.)));       // spray droplets dried to spots
+          float film = mix(.16, 1., 1. - swept) * (.65 + .5 * n) + streak * .25 * swept + edge * .5 + speck * .45;
+          float side = .3 * (.6 + .6 * n) + speck * .3;                                  // side / rear windows: lighter, low down more
+          gDirt = clamp(uDirt * mix(side * (1.3 - smoothstep(.9, 1.3, vDirtP.y)), film, screen) * .9, 0., .85);
+          vec3 ce = (uCarInv * vec4(cameraPosition, 1.)).xyz;   // eye inside the cabin: the glass's inner shell faces it
+          gInner = step(abs(ce.x), .78) * step(.35, ce.y) * step(ce.y, 1.4) * step(-1.6, ce.z) * step(ce.z, 1.15); float inner = gInner;
+          diffuseColor.a = mix(diffuseColor.a * (1. - inner * .6), .9, gDirt);
+          diffuseColor.rgb = mix(diffuseColor.rgb, uDirtCol * 1.15, gDirt); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .85, gDirt);')
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+        { float inner = gInner;
+          reflectedLight.indirectSpecular *= mix(1. - inner * .5, .15, gDirt); reflectedLight.directSpecular *= mix(1. - inner * .4, .2, gDirt);
+          #if NUM_DIR_LIGHTS > 0
+          float c = dot(-geometryViewDir, directLight.direction), g = .6, hg = (1. - g * g) / pow(1. + g * g - 2. * g * c, 1.5);
+          reflectedLight.directDiffuse += diffuseColor.rgb * directLight.color * hg * gDirt * .18 * RECIPROCAL_PI;   // glare into the sun
+          #endif
+        }`);
+  };
+  mat.customProgramCacheKey = () => 'glassdirt1';
+}
+// ---- brake discs glow when hot: per-wheel temperature (instance attribute aHeat, C above ambient) drives a
+// blackbody-like emission on the friction ring (not the hat): dull red from ~550 C, orange-yellow toward 900 C.
+function discGlow(im, node, c0) {
+  const g = im.geometry, heat = new THREE.InstancedBufferAttribute(new Float32Array(4), 1).setUsage(THREE.DynamicDrawUsage);
+  g.setAttribute('aHeat', heat); im.userData.heat = heat;
+  g.computeBoundingBox(); const bb = g.boundingBox, rMax = Math.max(bb.max.y - bb.min.y, bb.max.z - bb.min.z) * 0.5, ctr = bb.getCenter(new THREE.Vector3());
+  const m = im.material = im.material.clone();
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aHeat; varying float vHeat; varying float vRing;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvHeat = aHeat; vRing = smoothstep(${(rMax * 0.55).toFixed(3)}, ${(rMax * 0.68).toFixed(3)}, length(position.yz - vec2(${ctr.y.toFixed(4)}, ${ctr.z.toFixed(4)})));`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHeat; varying float vRing;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        { float t = clamp((vHeat - 520.) / 420., 0., 1.);   // 0 at ~550 C, 1 at ~940 C
+          vec3 bb = mix(vec3(.6, .03, 0.), vec3(2.2, .75, .12), t * t) * t;
+          totalEmissiveRadiance += bb * vRing * 6.; }`);
+  };
+  m.customProgramCacheKey = () => 'discglow';
+}
+// exhaust flame: a short additive burst at the tailpipe (crossed quads along the pipe + a disc facing back),
+// procedural flickering core (blue-white at the pipe, orange tongue), ~70-140 ms per bang. No light (a point
+// light would recompile every lit program).
+function exhaustFlame(at, model) {
+  const g = new THREE.BufferGeometry(), P = [], UV = [];
+  const quad = (ax) => { for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) { const w = (u - 0.5) * 0.24; P.push(ax ? w : 0, ax ? 0 : w, -v * 0.55); UV.push(u, v); } };
+  quad(0); quad(1);
+  for (let i = 0; i < 8; i++) for (const k of [0, i, i + 1]) { const a = k / 8 * 6.283; P.push(k ? Math.cos(a) * 0.09 : 0, k ? Math.sin(a) * 0.09 : 0, -0.02); UV.push(k ? 0.5 + Math.cos(a) * 0.5 : 0.5, k ? 0.5 + Math.sin(a) * 0.5 : 0.5); }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
+  const n = P.length / 3, disc = new Float32Array(n); disc.fill(1, 12); g.setAttribute('aDisc', new THREE.BufferAttribute(disc, 1));
+  const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uK: { value: 0 }, uT: { value: 0 }, uL: { value: 1 } },
+    vertexShader: 'attribute float aDisc; uniform float uL; varying vec2 vU; varying float vD; void main(){ vU = uv; vD = aDisc; vec3 p = position; p.z *= uL; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); }',
+    fragmentShader: `uniform float uK, uT; varying vec2 vU; varying float vD;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
+      float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.), f.x), f.y); }
+      void main(){
+        float a;
+        vec3 c;
+        if (vD > .5) { float r = length(vU - .5) * 2.; a = (1. - smoothstep(.2, 1., r)); c = mix(vec3(1., .95, .85), vec3(1., .45, .1), r); }
+        else { float x = abs(vU.x - .5) * 2., v = vU.y, w = .85 - .7 * v + (n(vec2(v * 6. - uT * 30., uT * 7.)) - .5) * .4;
+          a = (1. - smoothstep(w * .5, w, x)) * (1. - smoothstep(.35, 1., v)) * (.6 + .6 * n(vec2(x * 4., v * 9. - uT * 40.)));
+          c = mix(mix(vec3(.55, .65, 1.), vec3(1., .85, .5), smoothstep(.0, .15, v)), vec3(1., .35, .05), smoothstep(.2, .8, v)); }
+        gl_FragColor = vec4(c * a * uK * 3., 1.);
+      }` });
+  const m = new THREE.Mesh(g, mat); m.position.set(at[0], at[1], at[2]); m.visible = false; m.frustumCulled = false; m.renderOrder = 4; model.add(m);
+  let k = 0, t = 0;
+  return {
+    fire(s) { k = Math.max(k, 0.7 + 0.3 * Math.min(1, s)); t = Math.random() * 10; mat.uniforms.uL.value = 0.6 + Math.random() * 0.9; m.rotation.z = Math.random() * 6.28; },
+    update(dt) { if (k <= 0) { m.visible = false; return; } t += dt; k -= dt / 0.11; mat.uniforms.uK.value = Math.max(0, k); mat.uniforms.uT.value = t; m.visible = k > 0; },
+  };
 }
 // ---- cabin: matte powder-coat / padded finishes instead of showroom gloss, and a cockpit occlusion
 // term (no GTAO in VR): the footwell, under the dash and the seat bottoms see little of the sky, the
@@ -153,7 +243,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
   }
   // ---- glass: reflective tinted glass, no transmission pass (Quest)
   const glass = part('glass');
-  if (glass) { glass.traverse(o => { if (o.isMesh) { o.material = once(o.material, () => new THREE.MeshPhysicalMaterial({ color: 0x1c2328, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.3, envMapIntensity: 1.7, specularIntensity: 1, depthWrite: false, side: THREE.FrontSide })); o.renderOrder = 2; o.castShadow = false; } }); model.add(glass); }
+  if (glass) { glass.traverse(o => { if (o.isMesh) { o.material = once(o.material, () => { const g = new THREE.MeshPhysicalMaterial({ color: 0x1c2328, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.3, envMapIntensity: 1.7, specularIntensity: 1, depthWrite: false, side: THREE.FrontSide }); if (lod === 0) glassDirt(g, U); return g; }); o.renderOrder = 2; o.castShadow = false; } }); model.add(glass); }
   // ---- body trim, interior, driver
   const body = part('body'), interior = part('interior'), driver = part('driver');
   const tweak = (k) => o => { if (!o.isMesh) return; o.material = once(o.material, m => { const c = m.clone(); if (c.transmission) c.transmission = 0; if (k) addDirt(c, U, k); return c; }); };
@@ -183,8 +273,10 @@ export async function buildCar(seedText = '1977', opts = {}) {
   for (const n of ['tyre', 'rim', 'disc']) {
     const ps = [0, 1, 2, 3].map(i => part(n + i)); if (!ps.every(p => p?.isMesh)) continue;
     tweak(n === 'disc' ? 0 : 0.8)(ps[0]);
-    const im = instKinds[n] = wheelIM(ps[0].geometry, ps[0].material, ps[0].matrixWorld.clone());
+    const geo = n === 'disc' && lod === 0 ? ps[0].geometry.clone() : ps[0].geometry;
+    const im = instKinds[n] = wheelIM(geo, ps[0].material, ps[0].matrixWorld.clone());
     im.castShadow = !proxied; im.receiveShadow = true;
+    if (n === 'disc' && lod === 0) discGlow(im, ps[0].matrixWorld, c0);
   }
   for (let i = 0; i < 4; i++) {
     const w = new THREE.Group(), spinner = new THREE.Group(), c = info.wheels[i].c;
@@ -264,13 +356,15 @@ export async function buildCar(seedText = '1977', opts = {}) {
       model.add(mi); swb.add(ms); lowCab = { interior: mi, sw: ms };
     }
   }
+  // ---- exhaust flame on overrun / anti-lag (src/fx/audio.js bangs and pops call car.backfire through main.js)
+  const flame = lod === 0 ? exhaustFlame(CARS[id].exhaust || [-0.34, 0.27, -1.9], model) : null;
   let view = '';
   // ---- crew: driver (hands on the real rim, head toward the road) and co-driver (reading the book)
   const crew = opts.crew !== false && lod === 0 ? await makeCrew(root, sw, eye, !!driver, { ...opts, controls, model }) : null;
   // ---- dents: push paint vertices near the impact toward the car's centre
   const _d = new THREE.Vector3(), centre = new THREE.Vector3(0, 0.65, 0);
   const DIRT0 = 0.3;   // start of a stage: dust from the liaison and the stages before (never showroom clean)
-  let lastT = 0, dirt = DIRT0; U.uDirt.value = DIRT0;
+  let lastT = 0, lastHeatT = 0, dirt = DIRT0; U.uDirt.value = DIRT0;
   const col = U.uDirtCol.value, tmpC = new THREE.Color();
   return {
     id, info, root, model, wheels, sw, eye, cockpit, crew, controls, door, exterior: [paint, body, glass].filter(Boolean), drawGauges, mirrors: lod === 0 ? CARS[id].mirrors : null,
@@ -291,6 +385,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
     },
     repair() { for (const d of deformables) { d.geo.attributes.position.array.set(d.rest); d.geo.attributes.position.needsUpdate = true; d.geo.computeVertexNormals(); } dirt = DIRT0; U.uDirt.value = DIRT0; },
     setDirt(v) { dirt = v; U.uDirt.value = v; },
+    backfire(k = 1) { if (flame) flame.fire(k); },
     // 'cockpit' (desktop cockpit, VR), 'chase' (chase / bonnet camera), 'pre' (pre-stage walk-round: everything whole)
     setView(mode) {
       if (mode === view) return; view = mode;
@@ -309,6 +404,14 @@ export async function buildCar(seedText = '1977', opts = {}) {
         if (wInst.length) { w.updateMatrix(); sp.updateMatrix(); _wm.multiplyMatrices(w.matrix, sp.matrix); for (const { im, B } of wInst) im.setMatrixAt(i, _wm2.multiplyMatrices(_wm, B[i])); }
       });
       for (const { im } of wInst) im.instanceMatrix.needsUpdate = true;
+      // brake disc temperature (C above ambient): brake power into ~6 kg of iron, convective cooling that grows
+      // with road speed. A stop from 100 km/h adds ~50 C per front disc; glow starts ~550 C (repeated hard stops on tarmac).
+      const heat = instKinds.disc?.userData.heat;
+      if (heat) { const hdt = Math.min(0.1, Math.max(0, (performance.now() - (lastHeatT || performance.now())) / 1000)); lastHeatT = performance.now();
+        const vs = Math.abs(veh.speed || 0);
+        veh.wheels.forEach((wh, i) => { const T = heat.array[i], P = (wh.tb || 0) * Math.abs(wh.omega || 0);
+          heat.array[i] = Math.max(0, T + (P / 2800 - T * (0.012 + vs * 0.0016)) * hdt); });
+        heat.needsUpdate = true; }
       sw.rotation.z = -veh.steer / CAR.maxSteer * 2.4;
       // dirt from distance driven on loose surfaces (wheels in contact), colour drifts to the surface's
       const now = performance.now(), dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 0; lastT = now;
@@ -320,6 +423,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
       }
       model.updateWorldMatrix(true, false); U.uCarInv.value.copy(model.matrixWorld).invert();
       if (controls && dt) controls.update(dt, veh);
+      if (flame && dt) flame.update(dt);
       door?.update();
     },
   };

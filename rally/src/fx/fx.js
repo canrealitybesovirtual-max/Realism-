@@ -5,9 +5,10 @@ import * as THREE from 'three';
 import { BIOMES, WEATHER, surfaceOf } from '../gen/world.js';
 import { height, deckY } from '../gen/terrain.js';
 import { DS } from '../gen/road.js';
-import { PRF, profScale } from '../render/materials.js';
+import { PRF, profScale, setRoadLine, LINE } from '../render/materials.js';
 
 import { LOOK } from '../render/look.js';
+import { Dust } from './dust.js';
 // tyre groove depth (m) and rim height factor per surface (soft ground pushes material out beside the tyre)
 const TRACK = { gravel: [0.014, 0.5], sand: [0.035, 1], mud: [0.045, 1], snow: [0.055, 1], ice: [0.004, 0], asphalt: [0, 0], grass: [0.02, 0.6] };
 const COL = { gravel: [0.42, 0.38, 0.33], sand: [0.72, 0.52, 0.36], mud: [0.25, 0.19, 0.13], snow: [0.92, 0.94, 0.98], ice: [0.85, 0.9, 0.95], asphalt: [0.5, 0.5, 0.5], grass: [0.3, 0.34, 0.2] };
@@ -80,7 +81,10 @@ export class Fx {
           float a = max(max(g.r, g.g), g.b) > 1. ? 1. : 0.; gl_FragColor = vec4(clamp(g - a, 0., 1.), a);
         }` });
     this.tm = tm;
+    setRoadLine(road, DS);   // racing line + corner cuts for the road shader (render only)
     this.bits = new RoadBits(scene, world, road);
+    // dust plumes / snow powder / impact clouds: lit, shadowed soft puffs (src/fx/dust.js)
+    this.quest = /quest/i.test(q.name); this.dust = new Dust(scene, Math.max(48, Math.round(q.particles * (this.quest ? 0.24 : 0.21))), this.quest); this.dAcc = [0, 0, 0, 0];
     this.tracks = new THREE.Mesh(tg, tm); this.tracks.frustumCulled = false; scene.add(this.tracks); this.tcur = 0; this.last = [null, null, null, null]; this.lastV = [];
   }
   emit(x, y, z, vx, vy, vz, life, size, r, g, b, a, kind = 0) {
@@ -92,7 +96,8 @@ export class Fx {
   impact(veh, h) {
     const p = h.local.clone().applyQuaternion(veh.q).add(veh.p);
     for (let i = 0; i < 20 * h.k + 5; i++) this.emit(p.x, p.y, p.z, (rnd() - 0.5) * 6, rnd() * 4, (rnd() - 0.5) * 6, 0.8 + rnd(), 0.05 + rnd() * 0.06, 0.6, 0.62, 0.66, 0.9, 1);
-    for (let i = 0; i < 6; i++) this.emit(p.x, p.y, p.z, (rnd() - 0.5) * 2, rnd() * 1.5, (rnd() - 0.5) * 2, 2.5, 1.4, 0.45, 0.42, 0.38, 0.25, 0);
+    const c = COL[veh.wheels[0]?.surf] || COL.gravel, snow = veh.wheels[0]?.surf === 'snow';   // a cloud of whatever the car hit / ploughed into
+    for (let i = 0; i < 3 + 4 * Math.min(1, h.k); i++) this.dust.puff(p.x + (rnd() - 0.5), p.y + 0.2, p.z + (rnd() - 0.5), veh.v.x * 0.3 + (rnd() - 0.5) * 3, 0.5 + rnd() * 1.5, veh.v.z * 0.3 + (rnd() - 0.5) * 3, 0.9 + rnd() * 0.6, 4 + rnd() * 3, snow ? 0.9 : c[0] * 1.25, snow ? 0.92 : c[1] * 1.25, snow ? 0.96 : c[2] * 1.25, this.wet > 0.4 && !snow ? 0.2 : 0.5, 2.5);
   }
   update(dt, veh, cam) {
     this.bits.update(veh);
@@ -107,14 +112,29 @@ export class Fx {
       for (let k = 0; k < n; k++) {
         if (rnd() > Math.min(1, n - k)) break;
         const vx = veh.v.x * 0.4 + (rnd() - 0.5) * 2, vz = veh.v.z * 0.4 + (rnd() - 0.5) * 2, up = 0.8 + rnd() * 2.2 + slip * 0.2;
-        if (this.wet > 0.3 && !loose) { this.emit(cp.x, cp.y + 0.05, cp.z, vx, up * 0.6, vz, 0.5 + rnd() * 0.4, 0.18, 0.8, 0.82, 0.85, 0.22, 0); continue; }
+        if (this.wet > 0.3 && !loose) { this.emit(cp.x, cp.y + 0.05, cp.z, vx * 1.2, up * 0.8, vz * 1.2, 0.4 + rnd() * 0.3, 0.02, 0.55, 0.58, 0.6, 0.8, 1); continue; }   // droplets (the mist is a dust puff below)
         const stone = rnd() < 0.35 && s !== 'snow';
         if (stone) this.emit(cp.x, cp.y + 0.05, cp.z, vx * 1.3 - veh.v.x * 0.6, up, vz * 1.3 - veh.v.z * 0.6, 0.7 + rnd() * 0.5, 0.03 + rnd() * 0.04, c[0] * 0.8, c[1] * 0.8, c[2] * 0.8, 1, 1);
-        else this.emit(cp.x, cp.y + 0.1, cp.z, vx * 0.5, up * 0.5, vz * 0.5, 1 + rnd() * 1.5, 0.35 + rnd() * 0.3, c[0], c[1], c[2], s === 'mud' ? 0.6 : 0.35, s === 'mud' ? 1 : 0);
+        else this.emit(cp.x, cp.y + 0.08, cp.z, vx * 1.1 - veh.v.x * 0.3, up * 0.9, vz * 1.1 - veh.v.z * 0.3, 0.6 + rnd() * 0.5, (s === 'mud' ? 0.05 : 0.035) + rnd() * 0.06, c[0] * 0.9, c[1] * 0.9, c[2] * 0.9, 1, 1);   // roost: clods / snow lumps / grit (the cloud is src/fx/dust.js)
       }
-      // dust cloud: dry loose ground behind a fast car (the classic rally plume)
-      if (loose && s !== 'mud' && this.wet < 0.4 && sp > 8 && rnd() < dt * (sp * 0.25 + slip) * (0.5 + this.dry)) {
-        this.emit(cp.x, cp.y + 0.4, cp.z, veh.v.x * 0.15 + (rnd() - 0.5), 0.4 + rnd() * 0.6, veh.v.z * 0.15 + (rnd() - 0.5), 4 + rnd() * 3, 2.5 + rnd() * 2, c[0] * 1.15, c[1] * 1.12, c[2] * 1.1, 0.18 + this.dry * 0.12, 2);
+      // dust plume: dry loose ground behind a moving car, rear wheels most (the classic rally cloud that hangs
+      // over the road); snow: a lighter, short-lived powder cloud. Puffs per second by speed and slip.
+      const dry = loose && s !== 'mud' && (this.wet < 0.4 || s === 'snow') && sp > 3;
+      if (dry) {
+        const powder = s === 'snow', rear = wh.front ? 0.45 : 1, rate = (sp * 0.42 + slip * 2.2) * rear * (powder ? 0.8 : 0.35 + this.dry * 0.9) * (this.quest ? 0.55 : 1);
+        let acc = this.dAcc[wh.i] + rate * dt;
+        while (acc >= 1) { acc -= 1;
+          const life = (powder ? 2.2 : 6 + this.dry * 5) * (this.quest ? 0.6 : 1) * (0.8 + rnd() * 0.4), sz = (powder ? 0.5 : 0.7) + rnd() * 0.4 + sp * 0.012;
+          const k = powder ? 1 : 1.3, cr = powder ? 0.93 : Math.min(1, c[0] * k), cg = powder ? 0.95 : Math.min(1, c[1] * k), cb = powder ? 0.99 : Math.min(1, c[2] * k);
+          this.dust.puff(cp.x - veh.v.x * dt * rnd(), cp.y + 0.25 + rnd() * 0.3, cp.z - veh.v.z * dt * rnd(), veh.v.x * 0.3 + (rnd() - 0.5) * 2.4, 0.6 + rnd() * 1.2 + slip * 0.08, veh.v.z * 0.3 + (rnd() - 0.5) * 2.4,
+            sz, life, cr, cg, cb, (powder ? 0.55 : 0.3 + this.dry * 0.25) * Math.min(1, sp / 15 + slip * 0.1), powder ? 2 : 3.2);
+        }
+        this.dAcc[wh.i] = acc;
+      } else if (this.wet > 0.3 && !loose && sp > 6) {   // wet tarmac: spray mist off the tyres, hangs briefly behind the car
+        let acc = this.dAcc[wh.i] + sp * 0.3 * this.wet * (wh.front ? 0.4 : 1) * (this.quest ? 0.55 : 1) * dt;
+        while (acc >= 1) { acc -= 1;
+          this.dust.puff(cp.x, cp.y + 0.2 + rnd() * 0.2, cp.z, veh.v.x * 0.45 + (rnd() - 0.5) * 1.5, 0.5 + rnd() * 0.8, veh.v.z * 0.45 + (rnd() - 0.5) * 1.5, 0.45 + rnd() * 0.3, 1.2 + rnd() * 0.8, 0.82, 0.85, 0.88, 0.3 * Math.min(1, sp / 25), 2.2); }
+        this.dAcc[wh.i] = acc;
       }
       // tracks: soft surfaces always, hard ones when sliding
       const mark = loose ? 0.25 + Math.min(0.5, slip * 0.08) : slip > 3 ? Math.min(0.7, slip * 0.06) : 0;
@@ -139,6 +159,7 @@ export class Fx {
     }
     this.aPos.needsUpdate = true; this.aCol.needsUpdate = true; this.aSz.needsUpdate = true;
     this.points.material.uniforms.uScale.value = innerHeight * 0.5;
+    this.dust.update(dt, cam);
     // fade old tracks slowly
   }
   seg(a, b, wh, alpha) {
@@ -167,14 +188,16 @@ const vn = (x, y) => { const ix = Math.floor(x), iy = Math.floor(y); let fx = x 
   const a = hs(ix, iy), b = hs(ix + 1, iy), c = hs(ix, iy + 1), d = hs(ix + 1, iy + 1); return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy; };
 const fbm = (x, y) => vn(x, y) * 0.5 + vn(x * 2.03 + 7.1, y * 2.03 + 7.1) * 0.3 + vn(x * 4.1 - 3.3, y * 4.1 - 3.3) * 0.2;
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const lineOff = v => { const o = LINE.off; if (!o) return 0; const f = Math.min(o.length - 1.001, Math.max(0, v / LINE.DS)), i = Math.floor(f); return o[i] + (o[i + 1] - o[i]) * (f - i); };   // = materials.js lineAt().x
 function lanes(u, v, hw) {
+  u -= lineOff(v);
   const au = Math.abs(u), wide = smooth(2.6, 3.3, hw), c1 = 0.8 + (hw * 0.5 - 0.78 - 0.8) * wide, c2 = hw * 0.5 + 0.78, wob = (fbm(v * 0.05, 1.7) - 0.5) * 0.5, x = au + wob * Math.sign(u);
   const r1 = Math.max(Math.exp(-(((x - c1) / 0.36) ** 2)), Math.exp(-(((x - c2) / 0.36) ** 2)) * wide);
   return Math.min(1, Math.max(0, r1 * (0.85 + 0.3 * fbm(v * 0.3, u))));
 }
 function prof(P, u, v, hw) {   // = materials.js PROFILE prof()
   const au = Math.abs(u), wide = smooth(2.6, 3.3, hw), r1 = lanes(u, v, hw), nv = fbm(v * 0.17, u * 1.3), edgeN = (fbm(v * 0.35, u * 0.2) - 0.5) * 0.7;
-  const wc = (1 - smooth(0.15, 0.7, Math.abs(au - hw * 0.5 * wide))) * (1 - r1);
+  const wc = (1 - smooth(0.15, 0.7, Math.abs(Math.abs(u - lineOff(v)) - hw * 0.5 * wide))) * (1 - r1);
   const xb = au + edgeN * 0.6 - (hw - 0.35), wb = Math.exp(-xb * xb / 0.18);
   const xk = au + edgeN * 0.8 - (hw + 0.28), bank = Math.exp(-xk * xk / 0.1) * (1 - smooth(hw + 0.6, hw + 0.88, au));
   const off = 1 - smooth(0.2, 0.65, r1);

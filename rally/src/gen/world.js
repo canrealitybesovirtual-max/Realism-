@@ -34,7 +34,7 @@ export const MODS = {
   relief:    { def: 1, min: 0, max: 3 },      // land height: 0 completely flat .. 3 alpine
   jumps:     { def: 0.3, min: 0, max: 1 },    // crests and yumps: 0 smooth .. 1 big jumps
   sharpness: { def: 0.5, min: 0, max: 1 },    // corner tightness, hairpins
-  twist:     { def: 0.5, min: 0, max: 1 },    // randomness: long straights (0) .. corner after corner (1)
+  twist:     { def: 0.5, min: -1, max: 1 },   // corners: -1 dead straight, -0.5 long straights + fast kinks, 0 long straights .. 1 corner after corner
   trees:     { def: 1, min: 0, max: 2 },      // forest density multiplier
   width:     { def: 1, min: 0.7, max: 1.4 },  // road width multiplier
 };
