@@ -148,22 +148,22 @@ export class Chunks {
     const T = d.terrain, far = d.lod >= 2 && !d.road && T.pos.length <= SLOT_V * 3 && T.idx.length <= SLOT_I;
     let g = null;
     if (!far) {
-    g = new THREE.Group(); g.position.set(d.cx * CHUNK, 0, d.cz * CHUNK);
-    const tg = new THREE.BufferGeometry();
-    tg.setAttribute('position', new THREE.BufferAttribute(T.pos, 3)); tg.setAttribute('normal', new THREE.BufferAttribute(T.nor, 3));
-    const ib = new THREE.InterleavedBuffer(T.mat, 8);   // 8 ground-layer weights (u8) -> aMat, aMat2
-    tg.setAttribute('aMat', new THREE.InterleavedBufferAttribute(ib, 4, 0, true)); tg.setAttribute('aMat2', new THREE.InterleavedBufferAttribute(ib, 4, 4, true));
-    tg.setAttribute('aAux', new THREE.BufferAttribute(T.aux, 3)); tg.setIndex(new THREE.BufferAttribute(T.idx, 1));
-    if (T.bs) tg.boundingSphere = new THREE.Sphere(new THREE.Vector3(T.bs[0], T.bs[1], T.bs[2]), T.bs[3]); else tg.computeBoundingSphere();   // worker-computed
-    const tm = new THREE.Mesh(tg, this.mats.terrain); tm.receiveShadow = d.lod <= 1; tm.castShadow = d.lod <= (this.q.shadowLod ?? 1) && this.q.shadows > 0; g.add(tm);   // banks / ridges shadow the road
-    if (d.road) {
-      const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(d.road.pos, 3));
-      rg.setAttribute('aRU', new THREE.BufferAttribute(d.road.uv, 2)); rg.setAttribute('aSf', new THREE.BufferAttribute(d.road.sf, 2)); rg.setIndex(new THREE.BufferAttribute(d.road.idx, 1));
-      for (const [k, a] of [['aLX', d.road.lx]]) if (a) rg.setAttribute(k, new THREE.BufferAttribute(a, 2));   // across-road direction (road shader: berm shadows)
-      if (d.road.nor) rg.setAttribute('normal', new THREE.BufferAttribute(d.road.nor, 3)); else rg.computeVertexNormals();
-      if (d.road.bs) rg.boundingSphere = new THREE.Sphere(new THREE.Vector3(d.road.bs[0], d.road.bs[1], d.road.bs[2]), d.road.bs[3]); else rg.computeBoundingSphere();
-      const rm = new THREE.Mesh(rg, this.mats.road); rm.receiveShadow = true; g.add(rm);
-    }
+      g = new THREE.Group(); g.position.set(d.cx * CHUNK, 0, d.cz * CHUNK);
+      const tg = new THREE.BufferGeometry();
+      tg.setAttribute('position', new THREE.BufferAttribute(T.pos, 3)); tg.setAttribute('normal', new THREE.BufferAttribute(T.nor, 3));
+      const ib = new THREE.InterleavedBuffer(T.mat, 8);   // 8 ground-layer weights (u8) -> aMat, aMat2
+      tg.setAttribute('aMat', new THREE.InterleavedBufferAttribute(ib, 4, 0, true)); tg.setAttribute('aMat2', new THREE.InterleavedBufferAttribute(ib, 4, 4, true));
+      tg.setAttribute('aAux', new THREE.BufferAttribute(T.aux, 3)); tg.setIndex(new THREE.BufferAttribute(T.idx, 1));
+      if (T.bs) tg.boundingSphere = new THREE.Sphere(new THREE.Vector3(T.bs[0], T.bs[1], T.bs[2]), T.bs[3]); else tg.computeBoundingSphere();   // worker-computed
+      const tm = new THREE.Mesh(tg, this.mats.terrain); tm.receiveShadow = d.lod <= 1; tm.castShadow = d.lod <= (this.q.shadowLod ?? 1) && this.q.shadows > 0; g.add(tm);   // banks / ridges shadow the road
+      if (d.road) {
+        const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(d.road.pos, 3));
+        rg.setAttribute('aRU', new THREE.BufferAttribute(d.road.uv, 2)); rg.setAttribute('aSf', new THREE.BufferAttribute(d.road.sf, 2)); rg.setIndex(new THREE.BufferAttribute(d.road.idx, 1));
+        for (const [k, a] of [['aLX', d.road.lx]]) if (a) rg.setAttribute(k, new THREE.BufferAttribute(a, 2));   // across-road direction (road shader: berm shadows)
+        if (d.road.nor) rg.setAttribute('normal', new THREE.BufferAttribute(d.road.nor, 3)); else rg.computeVertexNormals();
+        if (d.road.bs) rg.boundingSphere = new THREE.Sphere(new THREE.Vector3(d.road.bs[0], d.road.bs[1], d.road.bs[2]), d.road.bs[3]); else rg.computeBoundingSphere();
+        const rm = new THREE.Mesh(rg, this.mats.road); rm.receiveShadow = true; g.add(rm);
+      }
     }
     // vegetation: physics obstacles here, drawing in the shared pool (per-instance LOD)
     let inst = 0; const obst = [];

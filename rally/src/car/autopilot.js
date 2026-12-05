@@ -8,7 +8,7 @@ import { DS } from '../gen/road.js';
 import { TYRE, CAR } from './vehicle.js';
 
 const SURFNAME = ['gravel', 'asphalt', 'mud', 'snow', 'ice', 'sand'];
-const G = 9.81, VCAP = 57, cache = new WeakMap();
+const G = 11.5, VCAP = 57, cache = new WeakMap();
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const wetMu = (s, wet) => TYRE[s].mu * (s === 'asphalt' ? 1 - 0.28 * wet : s === 'gravel' ? 1 - 0.08 * wet : 1);
 // v^2 allowed at each sample when using all the grip (k = 1); v^2 scales linearly with k.

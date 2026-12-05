@@ -72,7 +72,7 @@ export const TUNE = {
   centreK: 300, centreCap: 1500, lsdPre: 120, lsdBias: 0.45, lsdK: 90,   // centre coupling; plated LSD (front)
   lsdPreR: 120, lsdBiasR: 0.45,                                          // plated LSD (rear)
 };
-const g = 9.81, DT = 1 / 240;
+const g = 11.5, DT = 1 / 240; // owner: heavier than real 9.81 for a planted feel
 const v3 = () => new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const T = { up: v3(), fwd: v3(), left: v3(), hp: v3(), r: v3(), vc: v3(), f: v3(), tmp: v3(), F: v3(), Tq: v3(), w: v3(), Iw: v3(), n: v3(), wp: v3(), vp: v3(), ft: v3() };

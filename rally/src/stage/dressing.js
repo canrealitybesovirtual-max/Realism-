@@ -449,7 +449,7 @@ export class Stage {
   fly(dt) {
     const keep = [];
     for (const it of this.flying) {
-      it.flyT += dt; it.vel.y -= 9.81 * dt;
+      it.flyT += dt; it.vel.y -= 11.5 * dt;
       it.x += it.vel.x * dt; it.y += it.vel.y * dt; it.z += it.vel.z * dt;
       _q.setFromEuler(_e.set(it.spin.x * dt, it.spin.y * dt, it.spin.z * dt, 'XYZ')); it.q.premultiply(_q);
       const g = height(this.world, this.road, it.x, it.z) + (it.k === 'hay_bale' ? 0.2 : 0.05);

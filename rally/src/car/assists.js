@@ -19,7 +19,7 @@
 import { DS } from '../gen/road.js';
 import { speedProfile } from './autopilot.js';
 
-const G = 9.81;
+const G = 11.5; // matches vehicle.js g
 // Peak of the Pacejka curve sin(C atan(s - E (s - atan s))) in normalised slip s (= kappa * B):
 // C atan(u) = pi / 2 at u = tan(pi / 2C); solve s - E (s - atan s) = u by Newton. Cached on the
 // surface table entry the first time a wheel meets it.
