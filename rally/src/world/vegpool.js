@@ -18,9 +18,10 @@
 //    sweep (occ.ms per frame) out to occ.R; near ones on every reclassification.
 //  - band distances scale with the tree's height (screen size): a 25 m spruce keeps its model further out
 //    than a 5 m pole.
-//  - near trees never visibly switch (owner, Quest): within occ.keep (40 m) a tree always draws its model
-//    (no occlusion impostor / cull), the model -> impostor switch is never nearer than that, occlusion has
-//    hysteresis, and every LOD boundary (model band -> next band, last band -> impostor) is a screen-door
+//  - near trees never visibly switch (owner, Quest): within occ.keep (25 m) a tree always draws its model
+//    (no occlusion impostor / cull); an occluded tree past it crossfades to its impostor at occ.keep (no more
+//    models than before: the band distances and the culling beyond are unchanged); occlusion has
+//    hysteresis (1.3 x occ.full to leave the model), and every LOD boundary (model band -> next band, last band -> impostor) is a screen-door
 //    crossfade over W = max(3, 0.15 D) m: the tree is in both bands there, aInst.y = +D (fading out) / -D
 //    (fading in; impostor: 2 + D) and the shaders dither by the live camera distance (lodFade below,
 //    veg.js impostor), so the fade is smooth between reclassifications. Membership margin: FADE_M.
@@ -68,7 +69,7 @@ export class VegPool {
     Object.assign(this, { scene, lib, q, onAdd });
     this.chunks = new Map(); this.ref = new THREE.Vector3(1e9, 0, 0); this.refT = 0; this.dirty = true;
     const o = q.occ || {};
-    this.occ = { full: o.full ?? 2.6, cull: o.cull ?? 0, R: o.R ?? 0, ms: o.ms ?? 0, size: o.size || [0.6, 1.6], keep: o.keep ?? 40 };
+    this.occ = { full: o.full ?? 2.6, cull: o.cull ?? 0, R: o.R ?? 0, ms: o.ms ?? 0, size: o.size || [0.6, 1.6], keep: o.keep ?? 25 };
     this.grid = new Map(); this.dirtyBlocks = new Set(); this.sw = null;
     this.kinds = []; this.byKi = []; let imp = null;
     KIND.forEach((k, ki) => {
@@ -88,7 +89,7 @@ export class VegPool {
         imp.r = Math.max(imp.r, r);
       }
       if (!bands.length && K.layer < 0) return;
-      for (const b of bands) { b.code = []; if (K.layer >= 0) for (const p of b.parts) lodFade(p.mat); }   // trees: LOD crossfade per instance
+      for (const b of bands) { b.code = []; b.xcand = []; b.xcode = []; if (K.layer >= 0) for (const p of b.parts) lodFade(p.mat); }   // trees: LOD crossfade per instance
       this.kinds.push(K); this.byKi[ki] = K;
     });
     if (imp) { this.kinds.push(imp); this.impK = imp; this.far = imp.bands[0]; }
@@ -243,7 +244,7 @@ export class VegPool {
   }
   // near-band candidate lists by distance from `pos`; tree kinds also by forest occlusion (see the top)
   classify(pos) {
-    for (const K of this.kinds) for (const b of K.bands) if (b.near) { b.cand.length = 0; b.code.length = 0; }
+    for (const K of this.kinds) for (const b of K.bands) if (b.near) { b.cand.length = 0; b.code.length = 0; b.xcand.length = 0; b.xcode.length = 0; }
     const R = this.maxD + 100, O = this.occ, cull = O.cull > 0 ? O.cull : Infinity, tMax = cull < Infinity ? cull : O.full;
     let total = 0, full = 0, imp = 0, hid = 0;
     for (const c of this.chunks.values()) {
@@ -269,18 +270,20 @@ export class VegPool {
   }
   // one tree: model bands (with crossfades) / impostor / hidden. Returns true when a model band draws it.
   //  - within occ.keep m: always the model, never occlusion-tested (near trees must not switch)
-  //  - band b ends at D_b = band distance / screen-size factor (real metres); the last model band ends no nearer
-  //    than occ.keep; around each D_b the tree is in both neighbours, crossfaded by the shaders
+  //  - band b ends at D_b = band distance / screen-size factor (real metres); an occluded tree's last band ends
+  //    at occ.keep; around each D_b the tree is in both neighbours, crossfaded by the shaders; only its own
+  //    band lists it in cand (the shadow casters, look.js), the partner copy is in xcand (drawn only)
   //  - occlusion (past occ.keep) with hysteresis: a model stays a model until tau > 1.3 x occ.full
   tree(pos, e, i, K, d, nb, cull, tMax) {
     const O = this.occ, B = K.bands, k = Math.min(O.size[1], Math.max(O.size[0], HREF / (K.H * e.G[i * 2 + 1])));   // screen size: tall trees keep their model further out
-    let Dimp = Math.max(K.nearD / k, O.keep);
+    let Dimp = K.nearD / k;   // the model -> impostor distance is the band table's (no extra models: Quest budget)
     const st0 = e.st[i], wasModel = st0 === 1 || st0 === 3;
     if (!nb || d > Dimp + FADE_M) { if (wasModel) this.setState(e, i, e.tau[i] >= cull ? 2 : 0); return false; }
     e.tau[i] = 0;
-    if (Dimp > O.keep && d >= O.keep - fadeW(O.keep) - FADE_M) {   // occluded (behind the first rows): the impostor switch comes in to occ.keep
+    const keep = Math.min(O.keep, Dimp);
+    if (Dimp > keep && d >= keep - fadeW(keep) - FADE_M) {   // occluded (behind the first rows): the impostor switch comes in to occ.keep, crossfaded
       const thr = wasModel ? O.full * 1.3 : O.full, t = e.tau[i] = this.occTau(pos, e, i, K, thr, Math.max(tMax, thr));
-      if (t >= thr) Dimp = O.keep;
+      if (t >= thr) Dimp = keep;
       if (d > Dimp + FADE_M) { this.setState(e, i, t >= cull ? 2 : 0); return false; }
     }
     // model bands: band j shows [D_{j-1} - W_{j-1}, D_j]; members within FADE_M of that range
@@ -290,7 +293,8 @@ export class VegPool {
       if (Dj > d0 && d >= lo - FADE_M && d <= Dj + FADE_M) {   // (a band squeezed out by an occluded tree's nearer switch draws nothing)
         const inFade = d0 > -Infinity && d <= d0 + FADE_M, outFade = d >= Dj - fadeW(Dj) - FADE_M;
         const code = outFade && (!inFade || d - d0 > Dj - d) ? Dj : inFade ? -d0 : 0;
-        B[j].cand.push(e, i); B[j].code.push(code);
+        if (d > d0 && d <= Dj) { B[j].cand.push(e, i); B[j].code.push(code); }   // its own band (also the shadow caster list, look.js)
+        else { B[j].xcand.push(e, i); B[j].xcode.push(code); }                    // crossfade partner only: drawn, casts no second shadow
       }
       d0 = Dj;
     }
@@ -343,9 +347,10 @@ export class VegPool {
     let drawn = 0;
     for (const K of this.kinds) for (const b of K.bands) {
       if (!b.near) { drawn += b.meshes[0]?.count || 0; continue; }
-      const c = b.cand, n0 = c.length / 2; this.ensure(K, b, n0); let n = 0;
-      for (let j = 0; j < c.length; j += 2) {
-        const e = c[j], i = c[j + 1], sc = e.G[i * 2 + 1], code = b.code[j >> 1];
+      const c = b.cand, x = b.xcand, nc = c.length, n0 = (nc + x.length) / 2; this.ensure(K, b, n0); let n = 0;
+      for (let jj = 0; jj < nc + x.length; jj += 2) {
+        const own = jj < nc, j = own ? jj : jj - nc, L = own ? c : x;
+        const e = L[j], i = L[j + 1], sc = e.G[i * 2 + 1], code = (own ? b.code : b.xcode)[j >> 1];
         _sph.center.set(e.P[i * 3], e.P[i * 3 + 1] + K.cy * sc, e.P[i * 3 + 2]); _sph.radius = K.r * sc + 2;
         if (_sph.center.distanceToSquared(pos) > 64 && !_f.intersectsSphere(_sph)) continue;
         const M = b.mat.array, C = b.col.array, I = b.inst.array;   // plain copies: subarray() views here were ~1k short-lived objects per frame
