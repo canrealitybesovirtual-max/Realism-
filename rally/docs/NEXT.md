@@ -195,3 +195,14 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   beams), night sky, reflective marker posts.
 - G4 Service area: a service park where the player personally modifies the car (walk around it,
   open panels, fit upgrades / tyres, repair damage) between stages; uses package F's setup / upgrades.
+
+**H. Crashes and damage (owner, Dec 5)**
+- H1 Realistic crash physics: car-vs-tree / rock / bank impacts with real energy (mass, speed,
+  contact point), rollovers that tumble believably, airborne crashes, no bouncing off trees like walls.
+- H2 Environment damage: trees snap / lean / shed branches, saplings and bushes bend and flatten,
+  fences, posts, hay bales, tape, signs and spectator props break or scatter (pooled debris, settles
+  and sleeps), ruts and marks stay where the car went off.
+- H3 Car damage: visual (panel deformation by impact point, bumpers / mirrors / lights falling off,
+  broken glass, scrapes, dirt) and mechanical (suspension bent -> pull and camber, steering offset,
+  radiator / engine overheating, gearbox losing gears, punctures and rim damage, broken driveshaft).
+  Repairs cost money in the service area (G4 / F3).
