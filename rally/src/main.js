@@ -20,7 +20,10 @@ import { Stage } from './stage/dressing.js';
 import { Net } from './net/net.js';
 import { VRSeat, requestVR } from './xr/vr.js';
 import { autopilot } from './car/autopilot.js';
-import { settings, change as setSetting, onSettings, openSettings, speedOut } from './ui/settings.js';
+import { settings, change as setSetting, onSettings, openSettings, speedOut, applyHud } from './ui/settings.js';
+import { applyAssists } from './car/assists.js';
+import { applySetup } from './car/setup.js';
+import { DesktopView, hudAids } from './view.js';
 import { openCredits } from './ui/credits.js';
 import { mountApproved } from './ui/seeds.js';
 import { PauseMenu } from './ui/pause.js';
@@ -60,7 +63,7 @@ async function start(vr, override, xrReq) {
   const net = sel.mp !== 'solo' ? new Net() : null;
   let world = makeWorld(sel);
   if (net) { try { world = await net.open(sel.mp, sel.code, world, msg => $('load').textContent = msg); } catch (e) { $('load').textContent = e.message || String(e); net.close(); return; } }   // joiners take the host's world; a refusal (version / stage mismatch, no room) is shown in the menu
-  const q = pickProfile(sel.quality); ASSET.q = q.texQ; ASSET.maxAniso = q.aniso;
+  const q = pickProfile(sel.quality, settings);   // + the player's graphics overrides ASSET.q = q.texQ; ASSET.maxAniso = q.aniso;
   // ---- renderer
   const renderer = new THREE.WebGLRenderer({ antialias: q.msaa > 0, powerPreference: 'high-performance' });
   renderer.setPixelRatio(q.pixelRatio); renderer.setSize(innerWidth, innerHeight);
@@ -85,9 +88,11 @@ async function start(vr, override, xrReq) {
   const chunks = new Chunks(scene, world, mats, lib, q); chunks.onAdd = prepObject; if (chunks.veg) LOOK.near?.addPool(chunks.veg);   // shadows from the unculled vegetation lists
   await chunks.ready;
   const veh = new Vehicle(world, road, chunks, sel.drive); if (params.has('at')) veh.resetTo(+params.get('at'));
+  applySetup(veh); applyAssists(veh, settings);   // the garage's tuning and upgrades (src/car/setup.js), driver aids
   const car = await buildCar(world.seedText, { id: sel.car }); scene.add(car.root); prepObject(car.root);   // src/car/carModel.js: GLB car (?car=fabia|rallycar)
   const contact = makeContactShadow(); contact.position.set(0, -CAR.cogH + 0.03, -0.12); car.root.add(contact);   // sky occlusion under the floor
   if (net?.role === 'codriver' && car.eye) car.eye.x *= -1;   // co-driver: the other seat of the driver's car
+  const view = new DesktopView(camera, car, CAR.cogH);   // src/view.js: desktop cameras + seat / FOV / shake / chase settings
   const weather = new Weather(scene, camera, world, q);
   const fx = new Fx(scene, world, road, q);
   const input = new Input(), pace = new Pacenotes(road, world);
@@ -96,21 +101,23 @@ async function start(vr, override, xrReq) {
   const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
   const vrs = new VRSeat({ renderer, rig, camera, scene, car, q, input, noWheel: net?.role === 'codriver' });   // src/xr/vr.js: seat, wheel, dash HUD, haptics, comfort
   let camMode = vr ? 0 : Math.max(0, ['cockpit', 'chase', 'bonnet'].indexOf(params.get('cam') || settings.camera)); const CAMS = ['cockpit', 'chase', 'bonnet'];
-  const chase = { p: new THREE.Vector3(), look: new THREE.Vector3(), init: false };
   // preload the start area before the clock starts
   const st = { t: 0, phase: 'loading', count: 3, finish: road.L - 60, best: +localStorage.getItem('rally.best.' + worldCode(world)) || 0, split: [] };
   G = { renderer, scene, camera, world, road, chunks, veh, car, q, st, net, input, rig, vrs };
   $('menu').style.display = 'none';
   const audio = new CarAudio(world); audio.start(); stage.audio = audio; pace.useAudio(audio.ctx, audio.voice);   // recorded engine / surfaces / crowd, recorded co-driver words
-  const applyAudio = () => { if (audio.out) audio.out.gain.value = 0.5 * settings.volume; pace.on = settings.voice; pace.setVolume(settings.volume); }; applyAudio();
+  const applyAudio = () => { if (audio.out) audio.out.gain.value = 0.5 * settings.volume; pace.on = settings.voice; pace.setVolume(settings.volume * settings.volVoice); pace.leadK = settings.paceTiming;
+    for (const b of [audio.world3d, audio.dry]) if (b) b.gain.value = settings.volAmbient; audio.mix = { engine: settings.volEngine, effects: settings.volEffects }; }; applyAudio();   // engine / effects mix: read by src/fx/audio.js
   await stage.ready.catch(e => console.warn('stage dressing', e));
   Object.assign(G, { audio, stage, pace });
-  onSettings(k => { applyAudio(); if (k === 'camera' && !renderer.xr.isPresenting) camMode = Math.max(0, CAMS.indexOf(settings.camera)); });
+  onSettings(k => { applyAudio(); if (k === 'camera' && !renderer.xr.isPresenting) camMode = Math.max(0, CAMS.indexOf(settings.camera));
+    applyAssists(veh, settings); applyHud($('hud')); if (k === 'seatY' || k === 'seatZ') view.applySeat(); });
+  applyHud($('hud'));
   const prof = $('prof'); let showProf = params.has('prof');
   const note = (t, ms = 1600) => { $('note').textContent = t; clearTimeout(note.h); note.h = setTimeout(() => $('note').textContent = '', ms); };
   // pause menu (src/ui/pause.js): Esc / pad Menu / on-screen button. Solo: the stage freezes while it is open.
   const resetToRoad = () => { veh.resetTo(Math.max(10, veh.s - 10), 0); st.t += 5; st.pen = (st.pen || 0) + 5; note('Reset +5 s'); };
-  const restartStage = () => { veh.resetTo(20, 0); veh.impacts.length = 0; for (const k of Object.keys(veh.damage)) veh.damage[k] = 0; car.repair(); stage.reset(); globalThis.speechSynthesis?.cancel(); Object.assign(st, { t: 0, pen: 0, split: [], phase: st.phase === 'loading' ? 'loading' : 'count', cd: params.has('nocount') ? 0.01 : 3.5, lastC: null }); pace.reset(veh.s); $('pace').textContent = ''; chase.init = false; note('Restart'); };
+  const restartStage = () => { veh.resetTo(20, 0); veh.impacts.length = 0; for (const k of Object.keys(veh.damage)) veh.damage[k] = 0; car.repair(); stage.reset(); globalThis.speechSynthesis?.cancel(); Object.assign(st, { t: 0, pen: 0, split: [], phase: st.phase === 'loading' ? 'loading' : 'count', cd: params.has('nocount') ? 0.01 : 3.5, lastC: null }); pace.reset(veh.s); $('pace').textContent = ''; view.reset(); note('Restart'); };
   const pause = new PauseMenu({ pause: () => { if (!net) { audio.ctx?.suspend?.(); globalThis.speechSynthesis?.pause(); } }, resume: () => { audio.ctx?.resume?.(); globalThis.speechSynthesis?.resume(); }, restart: restartStage, reset: resetToRoad, quit: () => quitToMenu(renderer, net), canRestart: () => net ? 'Multiplayer: the host starts each run.' : true });
   G.pause = pause; G.restart = restartStage; vrs.pause = pause;   // VR: the pause menu as an in-world panel
   if (vr) await vrs.enter(xrReq);
@@ -123,7 +130,7 @@ async function start(vr, override, xrReq) {
     U.uTime.value += dt;
     const xr = renderer.xr.isPresenting ? renderer.xr : null;
     if (xr) vrs.preInput(dt, veh);   // controller poses -> wheel angle -> input.vrWheel
-    const inp = input.read(dt, xr);
+    const inp = input.read(dt, xr, veh.speed);
     for (const e of input.events()) {
       if ((e === 'Escape' && !xr) || e === 'VRMenu') { pause.toggle(); continue; }   // pause menu; in the headset (hold Y) it is the in-world panel, src/xr/vrpanel.js
       if (pause.isOpen || pause.justClosed) continue;           // menu input is not driving input (Enter / pad A on a menu button must not start the race or call a note)
@@ -152,18 +159,7 @@ async function start(vr, override, xrReq) {
     // cameras
     if (xr) { vrs.place(veh); }
     else {
-      if (camMode === 0) { rig.position.set(0, 0, 0); rig.quaternion.identity(); camera.position.copy(car.eye).applyQuaternion(veh.q).add(veh.p); camera.quaternion.copy(veh.q).multiply(qY180); }
-      else if (camMode === 2) { rig.position.set(0, 0, 0); rig.quaternion.identity(); camera.position.set(0, 0.95 - CAR.cogH, 0.9).applyQuaternion(veh.q).add(veh.p); camera.quaternion.copy(veh.q).multiply(qY180); }
-      else {
-        rig.position.set(0, 0, 0); rig.quaternion.identity();
-        const f = veh.forward, vdir = veh.v.lengthSq() > 4 ? sp.copy(veh.v).setY(0).normalize() : sp.copy(f).setY(0).normalize();
-        const want = new THREE.Vector3().copy(veh.p).addScaledVector(vdir.lerp(f, 0.5).normalize(), -5.6).add(new THREE.Vector3(0, 1.9, 0));
-        if (!chase.init) { chase.p.copy(want); chase.init = true; }
-        chase.p.lerp(want, 1 - Math.exp(-dt * 6));
-        camera.position.copy(chase.p);
-        chase.look.lerp(new THREE.Vector3().copy(veh.p).add(new THREE.Vector3(0, 0.8, 0)), 1 - Math.exp(-dt * 12)); camera.lookAt(chase.look);
-      }
-      camera.fov = camMode === 1 ? 68 + Math.min(10, Math.abs(veh.speed) * 0.15) : 74; camera.updateProjectionMatrix();
+      rig.position.set(0, 0, 0); rig.quaternion.identity(); view.update(dt, veh, camMode);
     }
     car.cockpit.visible = camMode === 0 || !!xr; car.setView?.(camMode === 0 || xr ? 'cockpit' : 'chase');
     vrs.update(dt, veh, st, road, note);   // XR only: wheel follows the hands, dash HUD, haptics, jolt vignette, foveation
@@ -177,7 +173,7 @@ async function start(vr, override, xrReq) {
     if ((frames & 3) === 0) car.drawGauges({ rpm: veh.rpm, gear: veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : veh.gear - 1, kmh: Math.abs(veh.speed) * 3.6 });
     // HUD
     const gear = veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : veh.gear - 1;
-    if (!xr) $('hud').innerHTML = `<div class="big">${Math.round(speedOut(veh.speed).v)}<span style="font-size:16px"> ${speedOut(veh.speed).unit}</span></div>gear ${gear}${veh.auto ? ' A' : ''} · ${Math.round(veh.rpm)} rpm<br>${fmt(st.t)} · ${(veh.s / 1000).toFixed(2)} / ${(road.L / 1000).toFixed(1)} km${st.best ? ' · best ' + fmt(st.best) : ''}<br>${dmgText(veh.damage)}${net ? '<br>' + net.status() : ''}`;
+    if (!xr) $('hud').innerHTML = `<div class="big">${Math.round(speedOut(veh.speed).v)}<span style="font-size:16px"> ${speedOut(veh.speed).unit}</span></div>gear ${gear}${veh.auto ? ' A' : ''} · ${Math.round(veh.rpm)} rpm<br>${fmt(st.t)} · ${(veh.s / 1000).toFixed(2)} / ${(road.L / 1000).toFixed(1)} km${st.best ? ' · best ' + fmt(st.best) : ''}<br>${dmgText(veh.damage)}${net ? '<br>' + net.status() : ''}<br>${hudAids(veh, speedOut)}`;
     const t1 = performance.now();
     lookUpdate(xr ? renderer.xr.getCamera() : camera); render(renderer, scene, camera);
     frameMs = frameMs * 0.9 + (performance.now() - t1 + (t1 - now)) * 0.1; frames++; fpsT += dt; if (fpsT > 0.5) { fps = frames / fpsT; frames = 0; fpsT = 0; }

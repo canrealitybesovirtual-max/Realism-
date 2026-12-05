@@ -91,12 +91,11 @@ export function buildControls(id, interior, model) {
     parts[name] = { pivot, grip: p.grip.clone().sub(p.pivot), travel: spec[name].travel, a: 0 };
   }
   const hold = { handbrake: null, shifter: null };
-  let prevGear = null, kick = 0, kickT = 0;
+  let prevGear = null, kick = 0, kickT = 0, handT = 0;   // handT: the animated right hand stays on the lever a moment after a shift
   return {
     parts, hold, shiftPrefs,
     // world position of a part's grip point (lever knob / pedal pad), at the part's current angle
     grip(name, out = new THREE.Vector3()) { const p = parts[name]; p.pivot.updateWorldMatrix(true, false); return out.copy(p.grip).applyMatrix4(p.pivot.matrixWorld); },
-    // the lever's knob travel direction (world): + = forward
     update(dt, veh) {
       const I = veh.in || {}, k = 1 - Math.exp(-dt * 22);
       // auto clutch (vehicle.js): the left foot holds the pedal down while the clutch is open (standstill, launch)
@@ -106,14 +105,14 @@ export function buildControls(id, interior, model) {
       hb.a += (hv - hb.a) * (hold.handbrake != null ? 1 : k); hb.pivot.rotation.x = hb.a * hb.travel;
       // shifter: a manual shift flicks it to the end of its travel and the spring brings it back
       const sh = parts.shifter;
-      if (prevGear != null && veh.gear !== prevGear && !veh.auto && hold.shifter == null) { kick = (veh.gear > prevGear ? -1 : 1) * (shiftPrefs.pullUp ? 1 : -1); kickT = 0.11; }
+      if (prevGear != null && veh.gear !== prevGear && !veh.auto && hold.shifter == null) { kick = (veh.gear > prevGear ? -1 : 1) * (shiftPrefs.pullUp ? 1 : -1); kickT = 0.11; handT = 0.5; }
       prevGear = veh.gear;
-      let want = 0; if (kickT > 0) { kickT -= dt; want = kick; }
+      let want = 0; handT = Math.max(0, handT - dt); if (kickT > 0) { kickT -= dt; want = kick; }
       if (hold.shifter != null) want = hold.shifter;
       sh.a += (want - sh.a) * (hold.shifter != null ? 1 : 1 - Math.exp(-dt * (kickT > 0 ? 40 : 14)));
       sh.pivot.rotation.x = sh.a * sh.travel;
     },
     // where the right hand is wanted by the animation: 'shifter' during a shift, 'handbrake' while pulled
-    get busy() { return kickT > 0 || Math.abs(parts.shifter.a) > 0.25 ? 'shifter' : parts.handbrake.a > 0.08 ? 'handbrake' : null; },
+    get busy() { return handT > 0 || Math.abs(parts.shifter.a) > 0.25 ? 'shifter' : parts.handbrake.a > 0.08 ? 'handbrake' : null; },
   };
 }

@@ -51,3 +51,13 @@ export class DesktopView {
     cam.updateProjectionMatrix();
   }
 }
+// Desktop HUD line for the driver aids: the braking cue (distance to the braking point and the corner's
+// safe speed) and lamps for the aids acting now. Empty when nothing to show.
+export function hudAids(veh, speedOut) {
+  const A = veh.assist; if (!A) return '';
+  let s = '';
+  if (settings.brakeCue && A.cue) { const v = speedOut(A.vCorner); s += `<span style="color:${A.cue === 2 ? '#ff5a3c' : '#ffcf4a'}">${A.cue === 2 ? 'BRAKE' : 'brake in ' + Math.round(A.cueDist) + ' m'} · ${Math.round(v.v)} ${v.unit}</span> `; }
+  for (const [k, t] of [['abs', 'ABS'], ['tc', 'TC'], ['esc', 'ESC'], ['brake', 'BA']]) if (A.on[k] > 0) s += `<span style="color:#ffcf4a">${t}</span> `;
+  if (veh.stalled) s += '<span style="color:#ff5a3c">STALLED: clutch in</span>';
+  return s;
+}
