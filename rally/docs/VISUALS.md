@@ -40,7 +40,11 @@ rally photos before it is called done.
 | Specular occlusion per layer (litter, moss, grass keep little sheen; wet / water full) | terrain, road | yes | yes |
 | Foliage translucency, wind | foliage shaders | yes | yes |
 | Octahedral impostors | trees beyond LOD1 | yes | yes |
-| Horizon terrain (coarse, canopy raised) | > streamed radius | 9 km | 4 km |
+| Horizon terrain (coarse, canopy raised; crown speckle texture fading below 1 px; never drawn inside 0.8 x the streamed radius) | > streamed radius | 9 km | 4 km |
+| Forest structure (round 2, src/gen/chunk.js treeField): stands with 15 m groups, gaps and 70 m clearings, stand age (young dense pole stands, old stands with big trees, snags, fallen wood), trees lean downhill on slopes, light-loving regrowth of young trees / bushes on the road cut, grass only where light reaches the floor | generation | yes | yes |
+| Tree shade baked into the terrain AO from the same tree field: contact darkening at each trunk base (LOD 0), drip-line shade (LOD 0 / 1) | terrain aAux.y | yes | yes |
+| Forest-floor decals (litter kind): needle-duff ring at every trunk, needle / leaf litter and moss patches under canopy, oriented to the slope (ambientCG scans, tools/build_veg_litter.mjs) | < 55 m | 1 draw | 1 draw (< 27 m) |
+| Aerial perspective in steps: light haze (clear / overcast) thinned to 0.5 for scenery and Rayleigh x4.5, so each farther tree line is bluer / paler and the last ridges stay a silhouette against the sky (sky dome keeps the full haze) | fog chunk | yes | yes |
 | Instancing per chunk, chunk LOD rings, frustum culling | vegetation | yes | yes |
 | Texture sizes | WebP 1024 hi / 512 lo, KTX2 when toktx is available | hi | lo |
 

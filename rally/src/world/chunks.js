@@ -43,14 +43,26 @@ export class Chunks {
       const inner = { value: this.q.view * 0.8 }, outer = { value: this.q.view };
       this.farMat.onBeforeCompile = s => {
         s.uniforms.uFarIn = inner; s.uniforms.uFarR = outer;
-        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan; uniform float uFarR; varying vec3 vFarW;')
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan; uniform float uFarR; varying vec3 vFarW; varying float vCan;')
           .replace('#include <begin_vertex>', `#include <begin_vertex>
             { vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; float o = smoothstep(uFarR, uFarR + 180., length(wp.xz - cameraPosition.xz));
-              transformed.y += aCan * o - 6. * (1. - o); }`)
+              transformed.y += aCan * o - 6. * (1. - o); vCan = aCan / 14.; }`)
           .replace('#include <project_vertex>', '#include <project_vertex>\nvFarW = (modelMatrix * vec4(transformed, 1.)).xyz;');
-        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFarIn; varying vec3 vFarW;').replace('void main() {', 'void main() {\n if (length(vFarW.xz - cameraPosition.xz) < uFarIn) discard;');
+        // canopy texture: the far forest is a flat vertex colour; real distant forest is a speckle of lit
+        // crowns and dark gaps (crowns 3-6 m), fading to its mean where a crown gets under ~1 px (no shimmer)
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+            uniform float uFarIn; varying vec3 vFarW; varying float vCan;
+            float fhash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+            float crowns(vec2 p) { vec2 i = floor(p), f = fract(p); float d = 9.;
+              for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(x, y), o = vec2(fhash(i + g), fhash(i + g + 7.3)); d = min(d, length(g + o - f)); }
+              return d; }`)
+          .replace('void main() {', 'void main() {\n if (length(vFarW.xz - cameraPosition.xz) < uFarIn) discard;')
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            { vec2 cp = vFarW.xz / 4.2; float px = length(fwidth(cp)), vis = 1. - smoothstep(.35, 1.1, px);
+              float c = crowns(cp), crown = 1. - smoothstep(.25, .75, c);   // 1 on a crown, 0 in the gaps
+              diffuseColor.rgb *= mix(1., mix(.45, 1.35, crown), clamp(vCan * 1.4, 0., 1.) * vis); }`);
       };
-      this.farMat.customProgramCacheKey = () => 'far3';
+      this.farMat.customProgramCacheKey = () => 'far4';
     }
     const m = new THREE.Mesh(g, this.farMat); m.position.set(d.x, 0, d.z); m.renderOrder = -0.5;
     if (this.far) { this.scene.remove(this.far); this.far.geometry.dispose(); }

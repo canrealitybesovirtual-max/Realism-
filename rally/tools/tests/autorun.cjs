@@ -34,8 +34,9 @@ async function waitFor(page, fn, arg, ms, what) { const t = Date.now(); while (D
       check(cr.items >= 5 && /SentientMattress/.test(cr.txt) && /SPLEEN VISION/.test(cr.txt) && /SenturyUK/.test(cr.txt), `credits screen lists the CC-BY lines from docs/ASSETS.md (${cr.items} entries)`);
       check(cr.nc >= 1 && /development only/i.test(cr.txt), `credits flag non-commercial (NC) assets as development only (${cr.nc} flags)`);
       await page.keyboard.press('Escape'); check(await page.evaluate(() => document.getElementById('uiCredits').hidden), 'Esc closes the credits screen');
-      await page.click('#settingsBtn'); await page.selectOption('#set_units', 'mph'); await page.selectOption('#set_camera', 'cockpit'); await page.selectOption('#set_quality', 'quest');
-      await page.$eval('#set_volume', e => { e.value = 0.35; e.dispatchEvent(new Event('input')); }); await page.uncheck('#set_voice');
+      const tab = t => page.click(`#uiSettings .ui-tabs button:text-is("${t}")`);   // one tab per settings group
+      await page.click('#settingsBtn'); await tab('HUD'); await page.selectOption('#set_units', 'mph'); await tab('View'); await page.selectOption('#set_camera', 'cockpit'); await tab('Graphics'); await page.selectOption('#set_quality', 'quest');
+      await tab('Audio'); await page.$eval('#set_volume', e => { e.value = 0.35; e.dispatchEvent(new Event('input')); }); await tab('Co-driver'); await page.uncheck('#set_voice');
       await page.reload(); await page.waitForSelector('#approvedBox');
       const saved = await page.evaluate(() => ({ s: JSON.parse(localStorage.getItem('rally.settings.v1') || '{}'), q: document.getElementById('quality').value }));
       check(saved.s.units === 'mph' && saved.s.camera === 'cockpit' && saved.s.volume === 0.35 && saved.s.voice === false && saved.q === 'quest', `settings saved and restored after reload (${JSON.stringify(saved.s)}, menu quality ${saved.q})`);

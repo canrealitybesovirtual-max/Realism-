@@ -35,6 +35,13 @@ just tighter; relief 0 vs 2 is the same hills flattened or exaggerated.
 4. Changing the generator bumps `GEN_VERSION`; old codes then refuse to load in multiplayer
    instead of silently building a different stage.
 
+## Generator versions
+- rally-gen-4: forest round 2 (tree field with stands / clearings / age mix / lean, edge regrowth, floor
+  decals, tree shade in the ground AO). Roads and terrain heights are unchanged from rally-gen-3; the
+  vegetation and the baked canopy shade differ.
+- rally-gen-5: LOLIPOP spruce / birch models and birch patches on the gen-4 tree field (plus forest-edge
+  regrowth scaled by the forest mask, no floor decals in the desert).
+
 ## Determinism rules (for anyone editing generation)
 - Never `Math.random()` in `src/gen/`. Use `rand(seed, STREAM.X, ...)` / `rngAt(...)`.
 - New features get their own stream (or a new key index) so existing placement does not move.
