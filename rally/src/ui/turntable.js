@@ -126,7 +126,7 @@ export class Turntable {
   // camera presets the controls ask for while they change something: 'side' (ride height), 'front'
   // (camber), 'wheel' (tyres, rims), 'hero' (default)
   focus(view) {
-    const V = { hero: { yaw: 0.65, pitch: 0.2, dist: 8.6, ty: 0.55 }, side: { yaw: Math.PI / 2, pitch: 0.06, dist: 7.2, ty: 0.45 }, front: { yaw: 0.02, pitch: 0.05, dist: 6.4, ty: 0.45 }, camber: { yaw: 0.5, pitch: 0.0, dist: 4.4, ty: 0.32 }, wheel: { yaw: 0.95, pitch: 0.12, dist: 4.8, ty: 0.35 } }[view] || null;
+    const V = { hero: { yaw: 0.65, pitch: 0.2, dist: 8.6, ty: 0.55 }, side: { yaw: Math.PI / 2, pitch: 0.06, dist: 7.2, ty: 0.45 }, front: { yaw: 0.02, pitch: 0.05, dist: 6.4, ty: 0.45 }, camber: { yaw: 0.55, pitch: 0.02, dist: 5.6, ty: 0.4 }, wheel: { yaw: 0.95, pitch: 0.12, dist: 4.8, ty: 0.35 } }[view] || null;
     if (!V) return; Object.assign(this.t, V); this.t.yaw -= this.spin.rotation.y; this.idle = 0; this.held = view !== 'hero';
   }
   _pose() {
@@ -178,7 +178,11 @@ export class Turntable {
     this.renderer.render(this.scene, c);
   }
   // a picture of the car (Drive summary): rendered and read in the same task, so no preserved buffer is needed
-  snapshot() { try { this._frame(); return this.renderer.domElement.toDataURL('image/webp', 0.85); } catch { return null; } }
+  snapshot() {
+    const o = { ...this.o }, t = { ...this.t };
+    try { Object.assign(this.o, { yaw: 0.65 - this.spin.rotation.y, pitch: 0.2, dist: 8.6, ty: 0.55 }); Object.assign(this.t, this.o); this._frame(); return this.renderer.domElement.toDataURL('image/webp', 0.85); }
+    catch { return null; } finally { Object.assign(this.o, o); Object.assign(this.t, t); }
+  }
   dispose() {
     if (!this.alive) return; this.alive = false; this.running = false; cancelAnimationFrame(this.raf); removeEventListener('resize', this._resize);
     // free every GPU resource the turntable used (the car's GLB geometry and textures stay cached in JS:
