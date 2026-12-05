@@ -458,4 +458,15 @@ Owner: "gravel doesn't look deep, snow too, mud also; check anything causing bad
     Fixed (Quest perf pass): it was the mirror pass. On Quest (no post) its target is now flagged like the
     XR target (tone-mapped, sRGB-encoded, stored as plain RGBA8, the glass passes the image through), so
     it shares the main pass's programs; the plain shadow-depth program and the spectators' skinned
-    programs are warmed at load (look.js CasterSets.warmUp, people.js Crowd.warmUp).
+    programs are warmed at load (look.js CasterSets.update, people.js Crowd.warmUp). Probe after the
+    mirror fix: 13 mid-drive compiles -> 1 (the car paint's alpha-tested shadow-depth variant); the warm
+    caster now carries a map + alphaTest to match it, not yet re-probed.
+  - Quest perf left open (perf pass, rendering agent):
+    - A terrain chunk's first upload is still whole (one chunk build per frame limits it to ~1 MB a
+      frame); a pooled geometry per LOD filled by bufferSubData slices (as the horizon now is) would fix it.
+    - The car is 42 draws / 158k tris in the main pass and casts all of it into the near cascade:
+      merge its static parts per material and give it a low-poly shadow proxy.
+    - Terrain 64-65 draws: merge LOD 2/3 chunks into larger draws.
+    - Multiview (OCULUS_multiview) needs a three.js upgrade past r170; dynamic resolution is not
+      practical with r170's projection layers (foveation already rises when frames run late).
+    - Real headset numbers: check ?prof on the Quest (trees near / occl ms line).
