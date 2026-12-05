@@ -6,7 +6,7 @@ import { pickProfile } from './quality.js';
 import { ASSET } from './render/assets.js';
 import { terrainMaterial, roadMaterial, U } from './render/materials.js';
 import { makeSky, sunFor } from './render/sky.js';
-import { installFog, setupLook, prepObject, lookUpdate, render, LOOK, makeContactShadow } from './render/look.js';
+import { installFog, setupLook, prepObject, addShadowOnly, lookUpdate, render, LOOK, makeContactShadow } from './render/look.js';
 import { buildVegLib } from './render/veg.js';
 import { Chunks } from './world/chunks.js';
 import { Vehicle, CAR } from './car/vehicle.js';
@@ -30,6 +30,7 @@ import { mountApproved } from './ui/seeds.js';
 import { PauseMenu } from './ui/pause.js';
 import { stageMap, MiniMap, splitsOf } from './ui/map.js';
 import { LoadingScreen } from './ui/loading.js';
+import { MapBoard, startVRLoading } from './ui/mapboard.js';
 import { PreStage } from './ui/prestage.js';
 import { openGarage, garageOpen } from './ui/garage.js';
 import { showResults } from './ui/results.js';
@@ -81,6 +82,11 @@ async function start(vr, override, xrReq) {
   renderer.shadowMap.enabled = q.shadows > 0; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = true;
   renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local'); renderer.xr.setFramebufferScaleFactor(+(params.get('fb') || q.fbScale));   // ?fb= override (emulator tests)
   document.body.appendChild(renderer.domElement);
+  // the stage map board (src/ui/mapboard.js): in the headset from the first second of loading, then beside the car in the pre-stage
+  const board = new MapBoard(); board.info(LS.title.textContent, LS.meta.textContent);
+  { const mark = LS.mark.bind(LS); LS.mark = (name, frac, next) => { mark(name, frac, next); board.progress(frac, next || ''); }; }
+  const vload = vr ? await startVRLoading(renderer, xrReq, board, q.foveation || 0) : null;   // VR: session now, map panel in front of the head
+  window.__rallyLoading = () => ({ board, vload, presenting: renderer.xr.isPresenting });   // tests (tools/tests/vr-iwer.cjs)
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, Math.max(q.view * 1.25 + 400, (q.farField || 0) * 1.05));   // far: the horizon terrain must be inside the frustum
   addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
@@ -91,8 +97,8 @@ async function start(vr, override, xrReq) {
   const sky = makeSky(scene, renderer, B, world.weather, q, world.biome);
   setupLook(renderer, scene, camera, q, sky);
   const tRoad = performance.now(); const road = net?.road || buildRoad(world); const roadMs = performance.now() - tRoad;
-  const smap = stageMap(road, buildNotes(road)); LS.map(smap); LS.mark('road', 0.12, 'Trees and ground cover');
-  const carP = buildCar(world.seedText, { id: sel.car });   // the car loads while the vegetation and terrain build
+  const smap = stageMap(road, buildNotes(road)); LS.map(smap); board.map(smap); LS.mark('road', 0.12, 'Trees and ground cover');
+  const carP = buildCar(world.seedText, { id: sel.car, lite: !!q.carLite });   // lite (Quest): cockpit-visible exterior only, LOD1 cabin in the chase view   // the car loads while the vegetation and terrain build
   const mats = { terrain: terrainMaterial(world.biome), road: roadMaterial(world.biome, surfaceOf(world)) };
   const lib = await buildVegLib(renderer, q, world); LS.mark('vegetation', 0.35, 'Terrain around the start');
   // coarser shadow cascades draw the next LOD of each caster (look.js CasterSets)
@@ -102,7 +108,7 @@ async function start(vr, override, xrReq) {
   await chunks.ready; LS.mark('terrain workers', 0.5, 'The car');
   const veh = new Vehicle(world, road, chunks, sel.drive); if (params.has('at')) veh.resetTo(+params.get('at'));
   applySetup(veh); startDamage(veh); applyAssists(veh, settings);   // the garage's tuning and upgrades (src/car/setup.js), driver aids
-  const car = await carP; LS.mark('car', 0.62, 'Stage dressing and crowd'); scene.add(car.root); prepObject(car.root);   // src/car/carModel.js: GLB car (?car=fabia|rallycar)
+  const car = await carP; LS.mark('car', 0.62, 'Stage dressing and crowd'); scene.add(car.root); prepObject(car.root); addShadowOnly(car.shadowOnly);   // src/car/carModel.js: GLB car (?car=fabia|rallycar)
   const contact = makeContactShadow(); contact.position.set(0, -CAR.cogH + 0.03, -0.12); car.root.add(contact);   // sky occlusion under the floor
   if (net?.role === 'codriver' && car.eye) car.eye.x *= -1;   // co-driver: the other seat of the driver's car
   const view = new DesktopView(camera, car, CAR.cogH);   // src/view.js: desktop cameras + seat / FOV / shake / chase settings
@@ -139,7 +145,7 @@ async function start(vr, override, xrReq) {
     map: () => ({ m: smap, s: veh.s }), garage: o => openGarage({ ...o, veh, world }), canGarage: () => !net && st.phase !== 'run' && st.phase !== 'count' });
   G.pause = pause; G.restart = restartStage; vrs.pause = pause;
   // pre-stage (src/ui/prestage.js): walk round the car, garage, get in -> countdown
-  const prestage = new PreStage({ camera, rig, car, veh, renderer, onGetIn: () => { st.phase = 'count'; st.cd = 3.5; st.lastC = null; view.reset(); }, onGarage: () => openGarage({ veh, world }), onHint: t => note(t, 4000) });
+  const prestage = new PreStage({ camera, rig, car, veh, renderer, board: board.group, canGetIn: () => st.ready, onGetIn: () => { st.phase = 'count'; st.cd = 3.5; st.lastC = null; view.reset(); }, onGarage: () => openGarage({ veh, world }), onHint: t => note(t, 4000) });
   prestage.paused = () => pause.isOpen || garageOpen(); G.prestage = prestage; G.minimap = minimap;
   const ghostPts = [], ghosts = () => { ghostPts.length = 0; if (net) for (const g of net.ghosts.values()) if (g.ok && g.proxy?.p) ghostPts.push(g.proxy.p); return ghostPts; };
   const finishRun = newBest => {   // solo results: prize money, carried damage (src/ui/results.js)
@@ -174,9 +180,15 @@ async function start(vr, override, xrReq) {
     const frozen = !net && pause.isOpen;
     if (frozen) { /* paused */ }
     else if (net) net.phases(st, veh, inp, dt, mpCtx);   // host-authoritative countdown, finish checks, spectating
-    else if (st.phase === 'loading') { if (nearReady(chunks, veh.p, q)) { LS.hide(); if (preOn) { st.phase = 'prestage'; prestage.begin(); } else { st.phase = 'count'; st.cd = params.has('nocount') ? 0.01 : 3.5; } } veh.in.throttle = veh.in.brake = 0; veh.in.handbrake = 1; }
+    else if (st.phase === 'loading') {   // pre-stage: walk round the car as soon as the ground around it is in; the start waits for the rest
+      const walk = preOn ? nearFrac(chunks, veh.p, WALK_R, false) : 0, all = (frames & 7) === 0 || walk >= 1 ? nearFrac(chunks, veh.p, startR(q)) : -1;
+      if (all >= 0) board.progress(0.9 + 0.1 * (preOn ? walk : all), preOn ? 'Ground around the car' : 'Terrain near the start');
+      if (walk >= 1 || all >= 1) { LS.hide(); if (preOn) { st.phase = 'prestage'; st.ready = all >= 1; vload?.stop(); board.standing(); scene.add(board.group); prestage.begin(); } else { st.phase = 'count'; st.cd = params.has('nocount') ? 0.01 : 3.5; } }
+      veh.in.throttle = veh.in.brake = 0; veh.in.handbrake = 1; }
     else if (st.phase === 'count') { st.cd -= dt; const c = Math.ceil(st.cd); if (c !== st.lastC && c >= 0) { note(c ? String(c) : 'GO', 900); st.lastC = c; audio.beep(c ? 600 : 1200); pace.count(c); } if (st.cd <= 0) { st.phase = 'run'; pace.reset(veh.s); } Object.assign(veh.in, { throttle: inp.throttle * 0.6, brake: 0, steer: 0, handbrake: 1 }); }
-    else if (st.phase === 'prestage') { veh.in.throttle = veh.in.brake = veh.in.steer = 0; veh.in.handbrake = 1; }
+    else if (st.phase === 'prestage') { veh.in.throttle = veh.in.brake = veh.in.steer = 0; veh.in.handbrake = 1;
+      if (!st.ready && (frames & 7) === 0) { const f = nearFrac(chunks, veh.p, startR(q)); st.ready = f >= 1; board.progress(st.ready ? 1 : 0.6 + 0.4 * f, 'Streaming the stage', st.ready ? (xr ? 'Ready: walk to the driver\'s door, A gets in' : 'Ready: walk to the driver\'s door, F gets in') : 'Walk round the car while the stage loads'); }
+      board.tick(); }
     else if (st.phase === 'run') { Object.assign(veh.in, apK ? autopilot(veh, road, apK) : inp); st.t += dt;
       if (st.split.length < splits.length && veh.s >= splits[st.split.length]) { st.split.push({ s: splits[st.split.length], t: st.t }); note(`SPLIT ${st.split.length}  ${fmt(st.t)}`, 2500); } if (veh.s >= st.finish) { st.phase = 'done'; const b = st.best ? Math.min(st.best, st.t) : st.t; localStorage.setItem('rally.best.' + worldCode(world), b); const nb = !st.best || st.t < st.best; note(`FINISH  ${fmt(st.t)}${st.best && st.t < st.best ? '  NEW BEST' : ''}`, 8000); st.best = b; if (!net) finishRun(nb); } }
     else { Object.assign(veh.in, { throttle: 0, brake: 0.6, steer: inp.steer, handbrake: 0 }); }
@@ -194,10 +206,11 @@ async function start(vr, override, xrReq) {
     else {
       rig.position.set(0, 0, 0); rig.quaternion.identity(); view.update(dt, veh, camMode);
     }
-    car.cockpit.visible = camMode === 0 || !!xr || pre; car.setView?.(!pre && (camMode === 0 || xr) ? 'cockpit' : 'chase');
+    car.cockpit.visible = camMode === 0 || !!xr || pre; car.setView?.(pre ? 'pre' : camMode === 0 || xr ? 'cockpit' : 'chase');
     vrs.update(dt, veh, st, road, note);   // XR only: wheel follows the hands, dash HUD, haptics, jolt vignette, foveation
     const loadingFast = st.phase === 'loading' && !xr;   // behind the loading screen: build chunks with most of the frame, draw only now and then
-    chunks.update(veh.p, veh.v, loadingFast ? 20 : q.budgetMs); chunks.vegUpdate(camera);
+    const vrLoading = st.phase === 'loading' && xr && vload;   // headset: only the map panel is drawn, so most of the frame builds chunks
+    chunks.update(veh.p, veh.v, loadingFast ? 20 : vrLoading ? 12 : st.phase === 'prestage' && !st.ready ? q.budgetMs * 1.5 : q.budgetMs); chunks.vegUpdate(camera);
     sky.follow(veh.p); weather.update(dt, veh, camera);
     fx.update(dt, veh, camera);
     stage.update(dt, camera.getWorldPosition(camW), veh, st);
@@ -211,7 +224,8 @@ async function start(vr, override, xrReq) {
     const gear = veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : veh.gear - 1;
     if (!xr && (frames & 3) === 0) setHud(`<div class="big">${Math.round(speedOut(veh.speed).v)}<span style="font-size:16px"> ${speedOut(veh.speed).unit}</span></div>gear ${gear}${veh.auto ? ' A' : ''} · ${Math.round(veh.rpm)} rpm<br>${fmt(st.t)} · ${(veh.s / 1000).toFixed(2)} / ${(road.L / 1000).toFixed(1)} km${st.best ? ' · best ' + fmt(st.best) : ''}<br>${dmgText(veh.damage)}${net ? '<br>' + net.status() : ''}<br>${hudAids(veh, speedOut)}`);   // ~15 Hz, and only when the text changed (innerHTML re-layouts the HUD)
     const t1 = performance.now();
-    if (!loadingFast || (frames & 15) === 0) { lookUpdate(xr ? renderer.xr.getCamera() : camera); mirrors.update(camMode === 0 || !!xr); render(renderer, scene, camera); }   // the occasional draw compiles shaders as chunks arrive
+    if (vrLoading) vload.render();
+    else if (!loadingFast || (frames & 15) === 0) { lookUpdate(xr ? renderer.xr.getCamera() : camera); mirrors.update(camMode === 0 || !!xr); render(renderer, scene, camera); }   // the occasional draw compiles shaders as chunks arrive
     frameMs = frameMs * 0.9 + (performance.now() - t1 + (t1 - now)) * 0.1; frames++; fpsT += dt; if (fpsT > 0.5) { fps = frames / fpsT; frames = 0; fpsT = 0; }
     if (showProf) {
       const i = renderer.info, m = performance.memory;
@@ -232,14 +246,15 @@ const qY180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0)
 const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 let hudHtml = ''; const setHud = h => { if (h !== hudHtml) { hudHtml = h; $('hud').innerHTML = h; } };
 const dmgText = d => { const w = Math.max(d.front, d.rear, d.left, d.right); return w > 0.05 ? `damage ${Math.round(w * 100)}%${d.engine > 0.1 ? ' · engine ' + Math.round(d.engine * 100) + '%' : ''}` : ''; };
-// Near the car: every chunk cell within 1.6 chunk sizes of it is built (far rings keep streaming while
-// the player is in the pre-stage or already driving).
-function nearReady(chunks, p, q) {
-  const r = Math.min(q.view, CHUNK * 1.6), cr = Math.ceil(r / CHUNK), fx = Math.floor(p.x / CHUNK), fz = Math.floor(p.z / CHUNK);
+// Near the car: every chunk cell within 1.6 chunk sizes of it is built before the start (far rings keep
+// streaming while the player is in the pre-stage or already driving); the pre-stage walk starts at 40 m.
+const WALK_R = 40, startR = q => Math.min(q.view, CHUNK * 1.6);   // m: ground built before the walk-round / before the start
+function nearFrac(chunks, p, r, strict = true) {   // fraction of the chunk cells within r of p that are built (1: all; strict: and nothing waiting to build)
+  const cr = Math.ceil(r / CHUNK), fx = Math.floor(p.x / CHUNK), fz = Math.floor(p.z / CHUNK); let n = 0, ok = 0;
   for (let a = -cr; a <= cr; a++) for (let b = -cr; b <= cr; b++) {
     const mx = (fx + a + 0.5) * CHUNK, mz = (fz + b + 0.5) * CHUNK; if (Math.hypot(mx - p.x, mz - p.z) - CHUNK * 0.5 > r) continue;
-    if (!chunks.live.has(chunks.key(fx + a, fz + b))) return false;
+    n++; if (chunks.live.has(chunks.key(fx + a, fz + b))) ok++;
   }
-  return chunks.inbox.length === 0;
+  return ok < n ? ok / n : !strict || chunks.inbox.length === 0 ? 1 : 0.99;
 }
 window.__rally = () => G;

@@ -1,8 +1,9 @@
 // Cockpit controls that move: the three floor-hinged pedals (clutch / brake / gas), the hydraulic
 // handbrake and the sequential shift lever. The car GLBs bake them into the one 'interior' mesh, so at
-// load they are cut out of it by connected component (each part = the components whose bounds lie in
-// its box, see SPEC) into meshes that share the interior's vertex buffers (no extra GPU memory, one
-// draw call per part) and hang under a pivot at the part's hinge.
+// load they are found in it by connected component (each part = the components whose bounds lie in
+// its box, see SPEC) and tagged per vertex (aCtl = part number); they stay in the interior's draw call and
+// the interior material's vertex shader moves each part by its pivot's matrix (uCtl[part], 0 = at rest),
+// so the five parts cost no extra draws. Each part has a pivot group at its hinge (grip points, VR).
 //
 //   const ctl = buildControls('fabia', interiorMesh, modelGroup);   // null if the car has no spec
 //   ctl.update(dt, veh);                       // after the vehicle step: pedals from veh.in, lever from shifts
@@ -62,15 +63,18 @@ function split(mesh, spec) {
     const idx = geo.index.array, keep = [], tris = Object.fromEntries(Object.keys(spec).map(k => [k, []]));
     for (let t = 0; t < idx.length; t += 3) { const o = owner.get(root[idx[t]]); (o ? tris[o] : keep).push(idx[t], idx[t + 1], idx[t + 2]); }
     if (Object.values(tris).every(a => a.length)) {
-      const sub = list => { const g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(geo.attributes)) g.setAttribute(k, a); g.setIndex(list); g.boundingSphere = geo.boundingSphere; g.boundingBox = geo.boundingBox; return g; };
-      out = { interior: sub(keep), parts: {} };
+      // the whole interior, each vertex tagged with its part (0: static)
+      const g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(geo.attributes)) g.setAttribute(k, a);
+      const tag = new Uint8Array(n); Object.values(tris).forEach((list, j) => { for (const i of list) tag[i] = j + 1; });
+      g.setAttribute('aCtl', new THREE.BufferAttribute(tag, 1)); g.setIndex(geo.index); g.boundingSphere = geo.boundingSphere; g.boundingBox = geo.boundingBox;
+      out = { interior: g, parts: {} };
       for (const [name, list] of Object.entries(tris)) {
         // hinge = the lowest vertices of the part, grip = its highest (lever knob / pedal pad top)
         let y0 = 1e9, y1 = -1e9; for (const i of list) { y0 = Math.min(y0, P[i * 3 + 1]); y1 = Math.max(y1, P[i * 3 + 1]); }
         const lo = new THREE.Vector3(), hi = new THREE.Vector3(); let nl = 0, nh = 0;
         for (const i of new Set(list)) { const y = P[i * 3 + 1]; if (y < y0 + 0.02) { lo.x += P[i * 3]; lo.y += y; lo.z += P[i * 3 + 2]; nl++; } if (y > y1 - (spec[name].lever ? 0.04 : 0.09)) { hi.x += P[i * 3]; hi.y += y; hi.z += P[i * 3 + 2]; nh++; } }
         lo.divideScalar(nl); hi.divideScalar(nh);
-        out.parts[name] = { geo: sub(list), pivot: lo, grip: hi };
+        out.parts[name] = { pivot: lo, grip: hi };
       }
     } else console.warn('car controls: a part was not found in the interior mesh', Object.fromEntries(Object.entries(tris).map(([k, a]) => [k, a.length / 3])));
   }
@@ -81,15 +85,22 @@ export function buildControls(id, interior, model) {
   const spec = SPEC[id]; if (!spec || !interior?.isMesh) return null;
   const s = split(interior, spec); if (!s) return null;
   interior.geometry = s.interior;
-  const parts = {}, m = new THREE.Matrix4();
+  // uCtl[k] (interior mesh frame) = Mi^-1 * pivot.matrix * T(-hinge) * Mi, Mi = the interior's own matrix
+  const parts = {}, Mi = interior.matrix.clone(), Minv = Mi.clone().invert(), uCtl = [new THREE.Matrix4()], list = [];
   for (const [name, p] of Object.entries(s.parts)) {
-    const pivot = new THREE.Group(); pivot.name = 'ctl-' + name; pivot.position.copy(p.pivot);
-    const mesh = new THREE.Mesh(p.geo, interior.material); mesh.name = name;
-    m.makeTranslation(-p.pivot.x, -p.pivot.y, -p.pivot.z).multiply(interior.matrix); m.decompose(mesh.position, mesh.quaternion, mesh.scale);
-    mesh.castShadow = false; mesh.receiveShadow = true;   // too small for the shadow map
-    pivot.add(mesh); model.add(pivot);
-    parts[name] = { pivot, grip: p.grip.clone().sub(p.pivot), travel: spec[name].travel, a: 0 };
+    const pivot = new THREE.Group(); pivot.name = 'ctl-' + name; pivot.position.copy(p.pivot); model.add(pivot);
+    const P = parts[name] = { pivot, grip: p.grip.clone().sub(p.pivot), travel: spec[name].travel, a: 0, toHinge: new THREE.Matrix4().makeTranslation(-p.pivot.x, -p.pivot.y, -p.pivot.z).multiply(Mi) };
+    uCtl.push(new THREE.Matrix4()); list.push(P);
   }
+  const mat = interior.material, prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey?.() || '';
+  mat.onBeforeCompile = (sh, r) => {
+    prev?.call(mat, sh, r); sh.uniforms.uCtl = { value: uCtl };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nattribute float aCtl; uniform mat4 uCtl[${uCtl.length}];`)
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nmat4 ctlM = uCtl[int(aCtl + 0.5)]; objectNormal = mat3(ctlM) * objectNormal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = (ctlM * vec4(transformed, 1.0)).xyz;');
+  };
+  mat.customProgramCacheKey = () => prevKey + 'ctl' + uCtl.length;
+  const pose = () => list.forEach((P, j) => { P.pivot.updateMatrix(); uCtl[j + 1].copy(Minv).multiply(P.pivot.matrix).multiply(P.toHinge); });
   const hold = { handbrake: null, shifter: null };
   let prevGear = null, kick = 0, kickT = 0, handT = 0;   // handT: the animated right hand stays on the lever a moment after a shift
   const pedal = (p, v, k) => { p.a += (v - p.a) * k; p.pivot.rotation.x = p.a * p.travel; };
@@ -112,6 +123,7 @@ export function buildControls(id, interior, model) {
       if (hold.shifter != null) want = hold.shifter;
       sh.a += (want - sh.a) * (hold.shifter != null ? 1 : 1 - Math.exp(-dt * (kickT > 0 ? 40 : 14)));
       sh.pivot.rotation.x = sh.a * sh.travel;
+      pose();
     },
     // where the right hand is wanted by the animation: 'shifter' during a shift, 'handbrake' while pulled
     get busy() { return handT > 0 || Math.abs(parts.shifter.a) > 0.25 ? 'shifter' : parts.handbrake.a > 0.08 ? 'handbrake' : null; },

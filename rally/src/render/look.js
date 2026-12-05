@@ -33,7 +33,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 const f4 = n => (+n).toFixed(6), v3 = a => `vec3(${a.map(f4).join(',')})`;
 export const LOOK = {
   sunDir: new THREE.Vector3(-0.45, 0.62, 0.35).normalize(),
-  shadows: null, near: null, casterLod: new Map(), composer: null, ao: null, prepped: new WeakSet(), atmo: null, skyInfo: null, falloff: 0.01,
+  shadows: null, near: null, casterLod: new Map(), shadowOnly: new Set(), composer: null, ao: null, prepped: new WeakSet(), atmo: null, skyInfo: null, falloff: 0.01,
   // called by sky.js once the sky is known: fog / aerial perspective colours
   setAtmosphere(a) { this.atmo = a; installAtmosphere(); },
   atmoGLSL() { return atmoGLSL(this.atmo); },
@@ -256,7 +256,7 @@ export class SunCascades {
 const _m4 = new THREE.Matrix4(), _p = new THREE.Vector3(), _s = new THREE.Sphere();
 class CasterSets {
   constructor(scene, n) { this.scene = scene; this.src = new Set(); this.pools = []; this.ver = 0; this.vis = new Map(); this.sets = Array.from({ length: n }, () => ({ proxy: new Map(), c: [1e9, 1e9, 1e9], R: 0, ver: -1, fwd: new THREE.Vector3() })); }
-  add(obj) { obj.traverse(o => { if (o.isInstancedMesh && o.castShadow) { this.src.add(o); this.ver++; } }); }
+  add(obj) { obj.traverse(o => { if (o.isInstancedMesh && o.castShadow && !o.userData.ownShadow) { this.src.add(o); this.ver++; } }); }   // ownShadow: moving instances (car wheels) cast as they are
   // a vegetation pool (world/vegpool.js): its drawn meshes are frustum-culled for the camera, so
   // shadows are built from its unculled band lists instead (trees behind you still shade the road)
   addPool(pool) { this.pools.push(pool); this.ver++; }
@@ -402,10 +402,12 @@ export function setupLook(renderer, scene, camera, q, sky) {
     // each cascade renders its own compact caster set (see CasterSets)
     const near = LOOK.near = new CasterSets(scene, S0.n), S = S0, sm = renderer.shadowMap, orig = sm.render.bind(sm);
     sm.render = (lights, sc, cam) => {
-      if (sc !== scene || (!near.src.size && !near.pools.length)) return orig(lights, sc, cam);
+      for (const o of LOOK.shadowOnly) o.visible = true;   // shadow-map-only casters (the car's LOD1 hull)
+      if (sc !== scene || (!near.src.size && !near.pools.length)) { orig(lights, sc, cam); for (const o of LOOK.shadowOnly) o.visible = false; return; }
       const other = [];
       for (const l of lights) { const i = S.lights.indexOf(l); if (i < 0) { other.push(l); continue; } if (!l.shadow.needsUpdate) continue; near.swap(i, true, S); orig([l], sc, cam); near.swap(i, false); }
       if (other.length) orig(other, sc, cam);
+      for (const o of LOOK.shadowOnly) o.visible = false;
     };
   }
   if (!q.post) return;
@@ -450,6 +452,9 @@ export function makeContactShadow(width = 1.85, length = 4.1) {
 }
 // Kept for callers (chunks.onAdd, car): the shadow / fog patches are global, so nothing per material.
 export function prepObject(obj) { if (LOOK.near && obj) LOOK.near.add(obj); }
+// Casters drawn into the shadow maps only (never in the main pass): visible just while the maps render.
+// Used for low-poly stand-ins of detailed models (src/car/carModel.js shadowOnly: the car's LOD1 hull).
+export function addShadowOnly(list) { for (const o of list || []) { o.visible = false; LOOK.shadowOnly.add(o); } }
 export function lookUpdate(camera) { if (LOOK.shadows) { LOOK.shadows.update(camera); LOOK.near?.update(LOOK.shadows); } }
 export function render(renderer, scene, camera) {
   if (LOOK.composer && !renderer.xr.isPresenting) LOOK.composer.render(); else renderer.render(scene, camera);

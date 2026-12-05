@@ -21,10 +21,24 @@ async function waitFor(page, fn, arg, ms, what) { const t = Date.now(); while (D
     await page.evaluate(() => { __iwer.stereoEnabled = false; });   // one view: half the SwiftShader cost
     check(true, 'IWER installed', T());
     await page.focus('#vr'); await page.keyboard.press('Enter');   // a real key press: the session is requested inside this user gesture
+    // loading in the headset: the session starts at once and the stage map board is drawn in front of the head (src/ui/mapboard.js)
+    const ld = await waitFor(page, () => { const L = window.__rallyLoading?.(); return L?.vload && L.board.m && L.presenting && { prog: L.board.frac, inScene: !!L.board.group.parent, z: L.board.group.position.z }; }, null, 600000, 'VR loading panel with the map');
+    check(ld.inScene && ld.z < -1, 'VR loading: session presenting during the load, map panel in front of the head', JSON.stringify(ld) + ' ' + T());
     const pres = await waitFor(page, () => { const G = window.__rally?.(); return G?.renderer?.xr?.isPresenting && G.st.phase !== 'loading' && G.st.phase; }, null, 900000, 'presenting + stage loaded');
     check(true, `XR session presenting, stage phase ${pres}`, T());
     // the pre-stage walk round the car (src/ui/prestage.js) comes first now: get in at once, no countdown wait
-    if (pres === 'prestage') { await page.evaluate(() => { const G = __rally(); G.prestage.getIn(); G.st.cd = 0.01; }); await waitFor(page, () => __rally().st.phase === 'run', null, 300000, 'in the car, run'); check(true, 'pre-stage: got in, run', T()); }
+    if (pres === 'prestage') {
+      const b = await page.evaluate(() => { const G = __rally(), L = __rallyLoading(); return { onBoard: L.board.group.parent === G.scene, ready: G.st.ready, d: L.board.group.position.distanceTo(G.veh.p) }; });
+      check(b.onBoard && b.d < 8, 'pre-stage: the map board stands beside the car', JSON.stringify(b));
+      // walking: left stick forward moves where the head looks (the rig is turned toward the car), right = strafe right
+      const walk = async (x, y) => { const p0 = await page.evaluate(() => __rally().prestage.p.toArray()); await page.evaluate(([x, y]) => __iwer.controllers.left.updateAxes('thumbstick', x, y), [x, y]);
+        const f0 = await page.evaluate(() => __rally().renderer.info.render.frame); await waitFor(page, f => __rally().renderer.info.render.frame >= f + 4, f0, 180000, 'walk frames');
+        await page.evaluate(() => __iwer.controllers.left.updateAxes('thumbstick', 0, 0));
+        return page.evaluate(p0 => { const G = __rally(), p = G.prestage.p, d = G.camera.getWorldDirection(p.clone()); const mx = p.x - p0[0], mz = p.z - p0[2], L = Math.hypot(mx, mz) || 1; return { fwd: (mx * d.x + mz * d.z) / L / Math.hypot(d.x, d.z), right: (mx * -d.z + mz * d.x) / L / Math.hypot(d.x, d.z), moved: Math.hypot(mx, mz) }; }, p0); };
+      const wf = await walk(0, -1); check(wf.moved > 0.02 && wf.fwd > 0.95, 'VR pre-stage: left stick forward walks where the head looks', JSON.stringify(wf));
+      const wr = await walk(1, 0); check(wr.moved > 0.02 && wr.right > 0.95, 'VR pre-stage: left stick right strafes to the right', JSON.stringify(wr));
+      await waitFor(page, () => __rally().st.ready, null, 900000, 'stage ready in the pre-stage');
+      await page.evaluate(() => { const G = __rally(); G.prestage.getIn(); G.st.cd = 0.01; }); await waitFor(page, () => __rally().st.phase === 'run', null, 300000, 'in the car, run'); check(true, 'pre-stage: got in, run', T()); }
     const info = await page.evaluate(() => { const G = __rally(), s = G.renderer.xr.getSession(); return { rate: G.vrs.rate, sup: s.supportedFrameRates ? [...s.supportedFrameRates] : null, fov: G.renderer.xr.getFoveation?.(), hud: G.vrs.hud.mesh.visible, vrdom: G.renderer.xr.isPresenting }; });
     const fc0 = await page.evaluate(() => window.__fc0 = __rally().renderer.info.render.frame); await sleep(20000);
     console.log('info  XR frames in 20 s:', await page.evaluate(() => __rally().renderer.info.render.frame - window.__fc0));

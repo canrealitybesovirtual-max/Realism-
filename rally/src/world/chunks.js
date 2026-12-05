@@ -2,13 +2,24 @@
 // per-frame time budget. Chunks are requested nearest-first around a point that leads the car
 // by its velocity, upgraded / downgraded in LOD without holes (the old mesh stays until the new
 // one is in), and dropped 4 s after leaving the radius. Generated data is cached (LRU).
+// Draw calls and upload hitches (Quest perf):
+//  - far terrain (LOD 2 / 3: no road, no shadows) is not one mesh per chunk: each 4 x 4 block of chunks is one
+//    mesh with a fixed slot per chunk; a chunk arriving / changing LOD writes only its slot (bufferSubData) and
+//    the block's compact index, so ~40 far chunks are ~6 draws and nothing uploads a whole buffer mid-drive
+//    (empty blocks go back to a pool with their GPU buffers).
+//  - near chunks (LOD 0 / 1) built while driving reach the GPU over several frames: an uploader mesh (drawn
+//    with an empty range, so three uploads its attributes without drawing) carries ~100 KB of the new
+//    chunk's attributes per frame; the chunk replaces the old one (or its block slot) once all of it is up.
 import * as THREE from 'three';
-import { CHUNK, KIND, IREC } from '../gen/chunk.js';
+import { CHUNK, KIND, IREC, LOD_STEP } from '../gen/chunk.js';
 import { VegPool } from './vegpool.js';
 
 const FAR_SLICE = 4096;          // horizon vertices uploaded per frame during a rebuild (~160 KB)
 const farSphere = d => new THREE.Sphere(new THREE.Vector3(d.bs[0], d.bs[1], d.bs[2]), d.bs[3]);
 const RINGS = [75, 260, 620];     // LOD 0 / 1 / 2 boundaries (m); beyond = LOD 3
+const BLK = 4, BN = CHUNK / LOD_STEP[2] + 1;                      // far blocks: 4 x 4 chunks; LOD 2 grid side
+const SLOT_V = BN * BN + 4 * (BN - 1), SLOT_I = (BN - 1) ** 2 * 6 + 4 * (BN - 1) * 12;   // grid + skirt ring (src/gen/chunk.js)
+const STAGE_BYTES = 110 * 1024;   // near-chunk upload per frame
 export class Chunks {
   constructor(scene, world, mats, lib, q) {
     Object.assign(this, { scene, world, mats, lib, q });
@@ -23,6 +34,7 @@ export class Chunks {
       this.workers.push(w);
     })));
     this.colliders = new Map();   // chunk key -> obstacle list for physics
+    this.blocks = new Map(); this.blockOf = new Map(); this.blockPool = []; this.stageQ = [];   // far blocks, staged near chunks
     this.veg = new VegPool(scene, lib, q, o => this.onAdd?.(o));   // vegetation: global instancing, per-instance LOD bands
   }
   key(cx, cz) { return cx + ',' + cz; }
@@ -99,7 +111,7 @@ export class Chunks {
   }
   lodFor(d) { const s = this.q.lodScale; return d < RINGS[0] * s ? 0 : d < RINGS[1] * s ? 1 : d < RINGS[2] * s ? 2 : 3; }
   update(pos, vel, budgetMs = 4) {
-    this.focus.copy(pos).addScaledVector(vel, 2.0); this.farUpdate(pos); this.farStep();          // predictive: where the car will be in 2 s
+    this.focus.copy(pos).addScaledVector(vel, 2.0); this.farUpdate(pos); this.farStep(); this.stageStep();   // predictive: where the car will be in 2 s
     const R = this.q.view, f = this.focus, cr = Math.ceil(R / CHUNK), fcx = Math.floor(f.x / CHUNK), fcz = Math.floor(f.z / CHUNK);
     const want = [];
     for (let a = -cr; a <= cr; a++) for (let b = -cr; b <= cr; b++) {
@@ -127,14 +139,17 @@ export class Chunks {
     const t0 = performance.now(); let nb = 0;
     while (this.inbox.length && performance.now() - t0 < budgetMs && (nb < 1 || !this.streaming)) { this.build(this.inbox.shift()); nb++; }
     if (!this.streaming && this.live.size > 12 && this.pending.size === 0) this.streaming = true;
-    this.stats.buildMs = performance.now() - t0; this.stats.live = this.live.size; this.stats.queued = this.pending.size;
+    this.stats.buildMs = performance.now() - t0; this.stats.live = this.live.size; this.stats.queued = this.pending.size; this.stats.staged = this.stageQ.length;
   }
   onChunk(w, d) { w.busy--; this.stats.gen++; this.stats.genMs = this.stats.genMs * 0.9 + d.ms * 0.1; this.cache.set(d.key, d); if (this.cache.size > 160) this.cache.delete(this.cache.keys().next().value); this.inbox.push(d); }
   build(d) {
     this.pending.delete(d.key);
     const k = this.key(d.cx, d.cz), old = this.live.get(k);
-    const g = new THREE.Group(); g.position.set(d.cx * CHUNK, 0, d.cz * CHUNK);
-    const T = d.terrain, tg = new THREE.BufferGeometry();
+    const T = d.terrain, far = d.lod >= 2 && !d.road && T.pos.length <= SLOT_V * 3 && T.idx.length <= SLOT_I;
+    let g = null;
+    if (!far) {
+    g = new THREE.Group(); g.position.set(d.cx * CHUNK, 0, d.cz * CHUNK);
+    const tg = new THREE.BufferGeometry();
     tg.setAttribute('position', new THREE.BufferAttribute(T.pos, 3)); tg.setAttribute('normal', new THREE.BufferAttribute(T.nor, 3));
     const ib = new THREE.InterleavedBuffer(T.mat, 8);   // 8 ground-layer weights (u8) -> aMat, aMat2
     tg.setAttribute('aMat', new THREE.InterleavedBufferAttribute(ib, 4, 0, true)); tg.setAttribute('aMat2', new THREE.InterleavedBufferAttribute(ib, 4, 4, true));
@@ -149,6 +164,7 @@ export class Chunks {
       if (d.road.bs) rg.boundingSphere = new THREE.Sphere(new THREE.Vector3(d.road.bs[0], d.road.bs[1], d.road.bs[2]), d.road.bs[3]); else rg.computeBoundingSphere();
       const rm = new THREE.Mesh(rg, this.mats.road); rm.receiveShadow = true; g.add(rm);
     }
+    }
     // vegetation: physics obstacles here, drawing in the shared pool (per-instance LOD)
     let inst = 0; const obst = [];
     d.veg.forEach((arr, ki) => {
@@ -160,16 +176,109 @@ export class Chunks {
       }
     });
     this.veg.set(k, d.cx * CHUNK, d.cz * CHUNK, d.veg);
-    g.userData = { lod: d.lod, inst }; g.matrixAutoUpdate = false; g.updateMatrix(); g.traverse(o => { if (o !== g) { o.matrixAutoUpdate = false; o.updateMatrix(); } });
-    this.scene.add(g); this.onAdd?.(g);
-    if (old) this.dispose(old.group);
-    this.live.set(k, { group: g, lod: d.lod, seen: performance.now(), inst });
+    // what is drawn for this chunk: c.group (own meshes) or c.slot (a far block slot); c.pend: a near chunk
+    // still uploading (the old drawing stays until it is all on the GPU)
+    const c = old || { group: null, slot: false, pend: null };
+    Object.assign(c, { lod: d.lod, seen: performance.now(), inst });
+    this.cancel(c);
+    if (far) { this.unshow(k, c, true); this.blockPut(k, d); c.slot = true; }
+    else {
+      g.userData = { lod: d.lod, inst }; g.matrixAutoUpdate = false; g.updateMatrix(); g.traverse(o => { if (o !== g) { o.matrixAutoUpdate = false; o.updateMatrix(); } });
+      if (this.streaming) this.stage(k, c, g); else this.show(k, c, g);
+    }
+    this.live.set(k, c);
     this.colliders.set(k, obst);
     this.stats.instances += inst - (old ? old.inst : 0);
   }
-  drop(k) { const c = this.live.get(k); if (!c) return; this.dispose(c.group); this.live.delete(k); this.colliders.delete(k); this.veg.remove(k); this.stats.instances -= c.inst; }
+  // put a built near chunk on screen in place of whatever this chunk drew before
+  show(k, c, g) { this.unshow(k, c, false); this.scene.add(g); this.onAdd?.(g); c.group = g; }
+  unshow(k, c, keepSlot) { if (c.group) { this.dispose(c.group); c.group = null; } if (c.slot && !keepSlot) { this.blockRemove(k); c.slot = false; } }
+  drop(k) { const c = this.live.get(k); if (!c) return; this.cancel(c); this.unshow(k, c, false); this.live.delete(k); this.colliders.delete(k); this.veg.remove(k); this.stats.instances -= c.inst; }
   vegUpdate(camera) { this.veg.update(camera); this.stats.vegDrawn = this.veg.stats.drawn; }
   dispose(g) { this.scene.remove(g); g.traverse(o => { if (o.isMesh && !o.isInstancedMesh) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); }
+  // ---- far blocks ----------------------------------------------------------------------------------
+  blockPut(k, d) {
+    const bx = Math.floor(d.cx / BLK), bz = Math.floor(d.cz / BLK), bk = bx + ',' + bz;
+    let B = this.blocks.get(bk);
+    if (!B) { B = this.blockPool.pop() || this.newBlock(); B.members.clear(); B.free = Array.from({ length: BLK * BLK }, (_, i) => BLK * BLK - 1 - i);
+      B.mesh.position.set(bx * BLK * CHUNK, 0, bz * BLK * CHUNK); B.mesh.updateMatrix(); B.mesh.geometry.setDrawRange(0, 0); this.scene.add(B.mesh); this.blocks.set(bk, B); }
+    this.blockOf.set(k, B);
+    let m = B.members.get(k); if (!m) { m = { slot: B.free.pop() }; B.members.set(k, m); }
+    const T = d.terrain, G = B.mesh.geometry, A = G.attributes, nv = T.pos.length / 3, v0 = m.slot * SLOT_V;
+    const ox = (d.cx - bx * BLK) * CHUNK, oz = (d.cz - bz * BLK) * CHUNK, P = A.position.array;
+    for (let i = 0; i < nv; i++) { P[(v0 + i) * 3] = T.pos[i * 3] + ox; P[(v0 + i) * 3 + 1] = T.pos[i * 3 + 1]; P[(v0 + i) * 3 + 2] = T.pos[i * 3 + 2] + oz; }
+    A.normal.array.set(T.nor, v0 * 3); A.aAux.array.set(T.aux, v0 * 3); A.aMat.data.array.set(T.mat, v0 * 8);
+    for (const [a, sz] of [[A.position, 3], [A.normal, 3], [A.aAux, 3], [A.aMat.data, 8]]) { a.addUpdateRange(v0 * sz, nv * sz); a.needsUpdate = true; }
+    m.idx = T.idx; m.bs = T.bs ? [T.bs[0] + ox, T.bs[1], T.bs[2] + oz, T.bs[3]] : [ox + CHUNK / 2, 0, oz + CHUNK / 2, CHUNK];
+    this.blockIndex(B);
+  }
+  blockRemove(k) {
+    const B = this.blockOf.get(k); if (!B) return; this.blockOf.delete(k);
+    const m = B.members.get(k); if (m) { B.members.delete(k); B.free.push(m.slot); }
+    if (B.members.size) { this.blockIndex(B); return; }
+    for (const [bk, x] of this.blocks) if (x === B) this.blocks.delete(bk);
+    this.scene.remove(B.mesh); this.blockPool.push(B);   // GPU buffers kept for the next block
+  }
+  // compact index of the members (each slot's triangles, offset to the slot), bounds from the members' spheres
+  blockIndex(B) {
+    const I = B.mesh.geometry.index, a = I.array; let n = 0;
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (const m of B.members.values()) { const v0 = m.slot * SLOT_V, x = m.idx; for (let i = 0; i < x.length; i++) a[n + i] = x[i] + v0; n += x.length;
+      for (let j = 0; j < 3; j++) { lo[j] = Math.min(lo[j], m.bs[j] - m.bs[3]); hi[j] = Math.max(hi[j], m.bs[j] + m.bs[3]); } }
+    I.clearUpdateRanges(); I.addUpdateRange(0, n); I.needsUpdate = true; B.mesh.geometry.setDrawRange(0, n);
+    const bs = B.mesh.geometry.boundingSphere; bs.center.set((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2); bs.radius = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2;
+  }
+  newBlock() {
+    const N = BLK * BLK * SLOT_V, g = new THREE.BufferGeometry(), dyn = a => a.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position', dyn(new THREE.BufferAttribute(new Float32Array(N * 3), 3))); g.setAttribute('normal', dyn(new THREE.BufferAttribute(new Float32Array(N * 3), 3)));
+    const ib = dyn(new THREE.InterleavedBuffer(new Uint8Array(N * 8), 8));
+    g.setAttribute('aMat', new THREE.InterleavedBufferAttribute(ib, 4, 0, true)); g.setAttribute('aMat2', new THREE.InterleavedBufferAttribute(ib, 4, 4, true));
+    g.setAttribute('aAux', dyn(new THREE.BufferAttribute(new Float32Array(N * 3), 3))); g.setIndex(dyn(new THREE.BufferAttribute(new Uint16Array(BLK * BLK * SLOT_I), 1)));
+    g.boundingSphere = new THREE.Sphere();
+    const mesh = new THREE.Mesh(g, this.mats.terrain); mesh.name = 'terrain-block'; mesh.receiveShadow = mesh.castShadow = false; mesh.matrixAutoUpdate = false;
+    this.stats.blocks = (this.stats.blocks || 0) + 1;
+    return { mesh, members: new Map(), free: [] };
+  }
+  // ---- staged first upload of near chunks --------------------------------------------------------------
+  stage(k, c, g) {
+    const attrs = [];   // [attribute or index, bytes], index with its mesh's attributes in the same step
+    g.traverse(o => { if (!o.isMesh) return; const G = o.geometry, seen = new Set();
+      if (G.index) attrs.push([G.index, G.index.array.byteLength, true]);
+      for (const a of Object.values(G.attributes)) { const x = a.isInterleavedBufferAttribute ? a.data : a; if (seen.has(x)) continue; seen.add(x); attrs.push([a, x.array.byteLength, false]); } });
+    const steps = []; let cur = null;
+    for (const [a, b, isIdx] of attrs) { if (!cur || (cur.bytes + b > STAGE_BYTES && cur.bytes) || (isIdx && cur.index)) steps.push(cur = { bytes: 0, attrs: [], index: null }); cur.bytes += b; if (isIdx) cur.index = a; else cur.attrs.push(a); }
+    c.pend = { k, g, steps, i: 0, all: attrs };
+    this.stageQ.push(c);
+  }
+  cancel(c) {
+    const P = c.pend; if (!P) return; c.pend = null;
+    const qi = this.stageQ.indexOf(c); if (qi >= 0) this.stageQ.splice(qi, 1);
+    // free what already went to the GPU: three releases a geometry's buffers when a geometry it has drawn is
+    // disposed, so hand them to a throwaway geometry on the uploader and dispose that
+    if (P.i > 0 || (this.upl && this.upl.geometry === P.ug)) { const u = P.ug || new THREE.BufferGeometry(); let n = 0;
+      for (const [a, , isIdx] of P.all) { if (isIdx) { if (!u.index) u.setIndex(a); } else u.setAttribute('x' + n++, a); }
+      this.uplDrop(u); }
+    P.g.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
+  }
+  uplDrop(u) { if (this.upl.geometry === u) this.upl.geometry = this.uplIdle; u.dispose(); }
+  stageStep() {
+    if (!this.upl) {
+      this.uplIdle = new THREE.BufferGeometry();
+      this.upl = new THREE.Mesh(this.uplIdle, this.mats.terrain); this.upl.frustumCulled = false; this.upl.visible = false; this.upl.name = 'chunk-uploader';
+      this.upl.receiveShadow = this.upl.castShadow = false; this.upl.onBeforeRender = () => { this.uplSeen = true; }; this.scene.add(this.upl);
+    }
+    const c = this.stageQ[0]; if (!c) { this.upl.visible = false; return; }
+    const P = c.pend;
+    if (P.ug && this.upl.geometry === P.ug) { if (!this.uplSeen) return; P.i++; }   // the renderer took the last step
+    if (P.i >= P.steps.length) {   // all of it is on the GPU: swap it in
+      const u = P.ug; for (const n of Object.keys(u.attributes)) u.deleteAttribute(n); u.setIndex(null); this.uplDrop(u);   // drop the carrier only, not the buffers
+      this.stageQ.shift(); c.pend = null; this.show(P.k, c, P.g); this.stageStep(); return;
+    }
+    const st = P.steps[P.i], u = P.ug || (P.ug = new THREE.BufferGeometry());
+    for (const n of Object.keys(u.attributes)) u.deleteAttribute(n);
+    st.attrs.forEach((a, j) => u.setAttribute('a' + j, a)); u.setIndex(st.index); u.setDrawRange(0, 0);
+    this.upl.geometry = u; this.upl.visible = true; this.uplSeen = false;
+  }
   // Obstacles within radius r of (x,z): for the vehicle's collision pass.
   obstacles(x, z, out) {
     out.length = 0; const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);

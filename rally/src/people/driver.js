@@ -16,6 +16,7 @@
 // assets/characters/anim_library.glb plays on this rig too (same bone names): pass it through adaptClip().
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { setWorldQuat, handQuat, aimBone, limbIK, frameQuat, twistAngle } from './ik.js';
 
 const BASE = new URL('../../assets/characters/', import.meta.url).href;
@@ -47,12 +48,14 @@ function makeBook([w, h, t]) {
     for (let y = 16; y < 186; y += 14) { let px = 10 + Math.random() * 6; const end = 40 + Math.random() * 200; x.beginPath(); x.moveTo(px, y); while (px < end) { px += 3 + Math.random() * 5; x.lineTo(px, y - 2 - Math.random() * 6); } x.stroke(); }
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; pageMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 });
   }
+  // both halves' covers in one geometry and both pages in another (3 draws with the spine, not 5)
+  const backs = [], pages = [], m = new THREE.Matrix4();
   for (const s of [-1, 1]) {
-    const half = new THREE.Group(); half.rotation.y = s * 0.08;   // pages slightly V around the spine
-    const back = new THREE.Mesh(new THREE.BoxGeometry(w / 2, h, t * 0.3), cover); back.position.set(s * w / 4, 0, -t * 0.35);
-    const page = new THREE.Mesh(new THREE.BoxGeometry(w / 2 - 0.006, h - 0.008, t * 0.6), pageMat); page.position.set(s * w / 4, 0, t * 0.1);
-    half.add(back, page); g.add(half);
+    const half = new THREE.Matrix4().makeRotationY(s * 0.08);   // pages slightly V around the spine
+    backs.push(new THREE.BoxGeometry(w / 2, h, t * 0.3).applyMatrix4(m.makeTranslation(s * w / 4, 0, -t * 0.35).premultiply(half)));
+    pages.push(new THREE.BoxGeometry(w / 2 - 0.006, h - 0.008, t * 0.6).applyMatrix4(m.makeTranslation(s * w / 4, 0, t * 0.1).premultiply(half)));
   }
+  g.add(new THREE.Mesh(mergeGeometries(backs), cover), new THREE.Mesh(mergeGeometries(pages), pageMat));
   const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, h, 8), new THREE.MeshStandardMaterial({ color: 0x777777, metalness: 0.8, roughness: 0.35 }));
   g.add(spine);
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });

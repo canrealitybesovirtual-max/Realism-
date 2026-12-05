@@ -102,7 +102,9 @@ export class VRSeat {
   }
   // ---- session
   async enter(req) {
-    const r = this.renderer; let s = req ? await req : null;
+    const r = this.renderer;
+    if (r.xr.isPresenting) { this.onStart(); this.setRate(r.xr.getSession()); return true; }   // the loading screen (src/ui/mapboard.js) already started it
+    let s = req ? await req : null;
     if (!s) { this.offerButton(); return false; }
     await this.startSession(s); return true;
   }

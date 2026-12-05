@@ -41,6 +41,13 @@ export class PreStage {
     const v = this.veh, side = Math.sign(this.car.eye?.x || 1);
     this.local(side * (HALF.x + 1.6), -0.6, this.p); this.p.y = v.gc.height(this.p.x, this.p.z);
     this.yaw = Math.atan2(v.p.x - this.p.x, v.p.z - this.p.z); this.pitch = -0.12;   // looking at the car
+    const b = this.board;   // the stage map board (src/ui/mapboard.js) stands ahead of the driver's corner, facing the player
+    if (b) {
+      this.local(side * 1.5, HALF.z + 1.6, b.position); b.position.y = v.gc.height(b.position.x, b.position.z) + 1.75;
+      b.rotation.set(0, Math.atan2(this.p.x - b.position.x, this.p.z - b.position.z), 0);
+      const yb = Math.atan2(b.position.x - this.p.x, b.position.z - this.p.z); let d = yb - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.yaw += d * 0.5;   // car and board both in view
+    }
     this.active = true; this.ui.hidden = false; this.keys.clear();
     if (this.renderer.xr.isPresenting) { this.rig.quaternion.setFromAxisAngle(this._v.set(0, 1, 0), this.yaw + Math.PI); }
     this.car.setView?.('chase');
@@ -48,7 +55,8 @@ export class PreStage {
   }
   driverVis(v) { const d = this.car.crew?.driver?.root; if (d) d.visible = v; }
   end() { this.driverVis(true); this.active = false; this.ui.hidden = true; if (document.pointerLockElement) document.exitPointerLock?.(); }
-  getIn() { if (!this.active) return; this.end(); this.onGetIn?.(); }
+  // the stage may still be streaming in: walking is allowed, getting in waits for it (canGetIn)
+  getIn() { if (!this.active) return; if (this.canGetIn && !this.canGetIn()) { this.onHint?.('The stage is still loading: the map board shows how far'); return; } this.end(); this.onGetIn?.(); }
   garage() { if (!this.active) return; if (document.pointerLockElement) document.exitPointerLock?.(); this.keys.clear(); this.onGarage?.(); }
   // car-local (x left, z forward) -> world, ground level of the car
   local(x, z, out) { return out.set(x, 0, z).applyQuaternion(this.veh.q).add(this.veh.p); }
@@ -73,10 +81,11 @@ export class PreStage {
     this.p.y = this.veh.gc.height(this.p.x, this.p.z);
     // near the driver's door?
     const side = Math.sign(this.car.eye?.x || 1), door = this.local(side * (HALF.x + 0.35), (this.car.eye?.z ?? 0) - 0.2, this._v);
-    const near = Math.hypot(door.x - this.p.x, door.z - this.p.z) < DOOR_D;
-    if (near !== this.near || !this.hint.textContent) {
-      this.near = near; this.inBtn.classList.toggle('go', near);
-      this.hint.textContent = xr ? (near ? 'A: get in' : 'Left stick walk · right stick turn · A at the door gets in') : near ? 'At the door: F or Enter to get in' : 'W A S D walk, mouse looks (click), G garage. Walk to the driver\'s door.';
+    const near = Math.hypot(door.x - this.p.x, door.z - this.p.z) < DOOR_D, ready = !this.canGetIn || this.canGetIn();
+    if (near !== this.near || ready !== this.ready || !this.hint.textContent) {
+      this.near = near; this.ready = ready; this.inBtn.classList.toggle('go', near && ready); this.inBtn.disabled = !ready;
+      this.hint.textContent = !ready ? (xr ? 'Stage loading: walk round the car, left stick walks, right stick turns' : 'Stage loading: walk round the car (W A S D, mouse looks), G garage')
+        : xr ? (near ? 'A: get in' : 'Left stick walk · right stick turn · A at the door gets in') : near ? 'At the door: F or Enter to get in' : 'W A S D walk, mouse looks (click), G garage. Walk to the driver\'s door.';
       if (xr) this.onHint?.(this.hint.textContent);   // the headset has no DOM: main.js shows it as a note
     }
     if (xr) {
@@ -123,6 +132,9 @@ export class PreStage {
     return { mx, mz, turn };
   }
   // yaw of the headset in the world (VR walking follows the head)
-  headYaw(xr) { xr.getCamera().getWorldDirection(this._v); return Math.atan2(this._v.x, this._v.z); }
+  // The user camera (child of the rig) carries the head pose WebXR gave last frame; the XR ArrayCamera
+  // must not be asked: getWorldDirection() recomposes its world matrix from its rig-local pose, which
+  // dropped the rig's turn (the walk went off by the rig yaw: backwards / sideways) and broke its matrix.
+  headYaw() { this.camera.getWorldDirection(this._v); return Math.atan2(this._v.x, this._v.z); }
   dispose() { removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKey); removeEventListener('mousemove', this.onMove); this.renderer.domElement.removeEventListener('click', this.onClick); this.ui.remove(); }
 }

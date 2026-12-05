@@ -221,6 +221,48 @@ export async function buildCar(seedText = '1977', opts = {}) {
       t.needsUpdate = true;
     }
   };
+  // ---- shadow proxy (player's car): the LOD1 hull merged into one shadow-only draw, LOD1 tyres instanced
+  let shadowOnly = [];
+  if (lo) {
+    lo.scene.updateMatrixWorld(true);
+    const hull = [], under = (o, n) => { for (let x = o; x; x = x.parent) if (x.name === n) return true; return false; };
+    lo.scene.traverse(o => { if (o.isMesh && (under(o, 'paint') || under(o, 'body') || o.name === 'interior')) hull.push(bakeGeo(o, ['position'])); });
+    const g = hull.length ? mergeGeometries(hull) : null;
+    if (g) {
+      g.computeBoundingSphere();
+      const proxy = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); proxy.name = 'shadow-proxy';
+      proxy.castShadow = true; proxy.receiveShadow = false; proxy.visible = false; model.add(proxy); shadowOnly.push(proxy);
+    }
+    const t0 = lo.scene.getObjectByName('tyre0');
+    if (t0?.isMesh && instKinds.tyre) { const im = wheelIM(bakeGeo(t0, ['position']), new THREE.MeshBasicMaterial(), new THREE.Matrix4()); im.name = 'shadow-tyres'; im.castShadow = true; im.visible = false; shadowOnly.push(im); }
+  }
+  // ---- Quest (lite): cockpit view draws only the exterior triangles visible from the seat (masks), chase view
+  // draws the LOD1 cabin; parts with only a few sliver triangles seen from the corners of the head box are hidden
+  const cockpitSet = [], SLIVER = 8;
+  let wheelsHidden = false, lowCab = null;
+  if (masks?.parts) {
+    const M = masks.parts, few = n => M[n] && (M[n].raw ?? M[n].seen) <= SLIVER;
+    for (const grp of [paint, body, glass]) grp?.traverse(o => {
+      const m = o.isMesh && M[o.name], g = o.geometry; if (!m) return;
+      const n = g.index ? g.index.count / 3 : g.attributes.position.count / 3; if (m.tris !== n) return;
+      if (few(o.name)) { cockpitSet.push([o, g, null]); return; }
+      const bits = atob(m.vis), list = [];
+      for (let t = 0; t < n; t++) if (bits.charCodeAt(t >> 3) & (1 << (t & 7))) for (let k = 0; k < 3; k++) list.push(g.index ? g.index.getX(t * 3 + k) : t * 3 + k);
+      const cg = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) cg.setAttribute(k, a);
+      cg.setIndex(list); cg.boundingSphere = g.boundingSphere; cg.boundingBox = g.boundingBox; cockpitSet.push([o, g, cg]);
+    });
+    wheelsHidden = [0, 1, 2, 3].every(i => ['tyre', 'rim', 'disc'].every(n => !M[n + i] || few(n + i)));
+  }
+  if (lite && lo && interior?.isMesh && swNode) {
+    const li = lo.scene.getObjectByName('interior'), ls = lo.scene.getObjectByName('sw');
+    if (li?.isMesh && ls?.isMesh) {
+      const gi = bakeGeo(li, ['position', 'normal', 'uv']); gi.setAttribute('aCtl', new THREE.BufferAttribute(new Uint8Array(gi.attributes.position.count), 1));   // controls shader (src/car/controls.js): part 0, at rest
+      const mi = new THREE.Mesh(gi, interior.material), ms = new THREE.Mesh(bakeGeo(ls, ['position', 'normal', 'uv']), swNode.isMesh ? swNode.material : ls.material);
+      for (const x of [mi, ms]) { x.visible = false; x.receiveShadow = true; }
+      model.add(mi); swb.add(ms); lowCab = { interior: mi, sw: ms };
+    }
+  }
+  let view = '';
   // ---- crew: driver (hands on the real rim, head toward the road) and co-driver (reading the book)
   const crew = opts.crew !== false && lod === 0 ? await makeCrew(root, sw, eye, !!driver, { ...opts, controls, model }) : null;
   // ---- dents: push paint vertices near the impact toward the car's centre
@@ -230,29 +272,40 @@ export async function buildCar(seedText = '1977', opts = {}) {
   const col = U.uDirtCol.value, tmpC = new THREE.Color();
   return {
     id, info, root, model, wheels, sw, eye, cockpit, crew, controls, exterior: [paint, body, glass].filter(Boolean), drawGauges, mirrors: lod === 0 ? CARS[id].mirrors : null,
+    shadowOnly,   // shadow-map-only meshes (src/render/look.js addShadowOnly)
     dent(local, k) {
       if (!deformables.length) return;
       const lx = local.x - model.position.x, ly = local.y - model.position.y, lz = local.z - model.position.z;
       _d.set(centre.x - lx, centre.y - ly, centre.z - lz).normalize();
       for (const d of deformables) {
-        const p = d.m.geometry.attributes.position, a = p.array;
+        const p = d.geo.attributes.position, a = p.array;
         for (let i = 0; i < a.length; i += 3) {
           const dx = a[i] - lx, dy = a[i + 1] - ly, dz = a[i + 2] - lz, dd = Math.sqrt(dx * dx + dy * dy + dz * dz);
           if (dd > 0.55) continue; const f = (1 - dd / 0.55) ** 1.5 * Math.min(1.5, k) * 0.07;
           a[i] += _d.x * f; a[i + 1] += _d.y * f * 0.5; a[i + 2] += _d.z * f;
         }
-        p.needsUpdate = true; d.m.geometry.computeVertexNormals();
+        p.needsUpdate = true; d.geo.computeVertexNormals();
       }
     },
-    repair() { for (const d of deformables) { d.m.geometry.attributes.position.array.set(d.rest); d.m.geometry.attributes.position.needsUpdate = true; d.m.geometry.computeVertexNormals(); } dirt = DIRT0; U.uDirt.value = DIRT0; },
+    repair() { for (const d of deformables) { d.geo.attributes.position.array.set(d.rest); d.geo.attributes.position.needsUpdate = true; d.geo.computeVertexNormals(); } dirt = DIRT0; U.uDirt.value = DIRT0; },
     setDirt(v) { dirt = v; U.uDirt.value = v; },
-    setView(mode) { if (driver) driver.visible = mode !== 'cockpit'; if (crew) crew.view = mode; },
+    // 'cockpit' (desktop cockpit, VR), 'chase' (chase / bonnet camera), 'pre' (pre-stage walk-round: everything whole)
+    setView(mode) {
+      if (mode === view) return; view = mode;
+      const cp = mode === 'cockpit';
+      if (driver) driver.visible = !cp; if (crew) crew.view = cp ? 'cockpit' : 'chase';
+      for (const [o, g, cg] of cockpitSet) { o.geometry = cp && cg ? cg : g; o.visible = !cp || !!cg; }
+      if (wheelsHidden) for (const { im } of wInst) if (!shadowOnly.includes(im)) im.visible = !cp;
+      if (lowCab) { const lc = mode === 'chase'; interior.visible = swNode.visible = !lc; lowCab.interior.visible = lowCab.sw.visible = lc; }
+    },
     sync(veh) {
       root.position.copy(veh.p); root.quaternion.copy(veh.q);
       veh.wheels.forEach((wh, i) => {
-        const w = wheels[i]; w.position.set(wh.mount.x, wh.mount.y - wh.L, wh.mount.z);
-        w.rotation.set(0, wh.angle, 0); w.userData.spinner.rotation.x = wh.spin;
+        const w = wheels[i], sp = w.userData.spinner; w.position.set(wh.mount.x, wh.mount.y - wh.L, wh.mount.z);
+        w.rotation.set(0, wh.angle, 0); sp.rotation.x = wh.spin;
+        if (wInst.length) { w.updateMatrix(); sp.updateMatrix(); _wm.multiplyMatrices(w.matrix, sp.matrix); for (const { im, B } of wInst) im.setMatrixAt(i, _wm2.multiplyMatrices(_wm, B[i])); }
       });
+      for (const { im } of wInst) im.instanceMatrix.needsUpdate = true;
       sw.rotation.z = -veh.steer / CAR.maxSteer * 2.4;
       // dirt from distance driven on loose surfaces (wheels in contact), colour drifts to the surface's
       const now = performance.now(), dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 0; lastT = now;
@@ -268,6 +321,16 @@ export async function buildCar(seedText = '1977', opts = {}) {
   };
 }
 
+const _wm = new THREE.Matrix4(), _wm2 = new THREE.Matrix4();
+// a GLB mesh's geometry baked into the model frame as float attributes (LOD1 proxies and the chase cabin)
+function bakeGeo(o, keys) {
+  const g = new THREE.BufferGeometry();
+  for (const k of keys) { const a = o.geometry.attributes[k]; if (!a) continue; const n = a.itemSize, f = new Float32Array(a.count * n);
+    for (let i = 0; i < a.count; i++) { f[i * n] = a.getX(i); if (n > 1) f[i * n + 1] = a.getY(i); if (n > 2) f[i * n + 2] = a.getZ(i); }
+    g.setAttribute(k, new THREE.BufferAttribute(f, n)); }
+  if (o.geometry.index) g.setIndex(new THREE.BufferAttribute(new Uint32Array(o.geometry.index.array), 1));
+  g.applyMatrix4(o.matrixWorld); g.computeBoundingSphere(); return g;
+}
 // ---- crew ---------------------------------------------------------------------------------------------
 // The rigged driver / co-driver (src/people/driver.js). The driver's eyes are at the car's eye point (the
 // camera in the cockpit view and the VR seat); the co-driver's hips sit on his cushion. Both clips sit
