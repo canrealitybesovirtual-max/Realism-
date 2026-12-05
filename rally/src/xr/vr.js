@@ -19,7 +19,8 @@ const OPT_KEY = 'rally.vr';
 const DEF = { horizon: false, vignette: true, haptics: true, seatY: 0, seatZ: 0, seqPull: true };
 export function vrOptions() { try { return { ...DEF, ...JSON.parse(localStorage.getItem(OPT_KEY) || '{}') }; } catch { return { ...DEF }; } }
 export function saveVrOptions(o) { shiftPrefs.pullUp = o.seqPull !== false; try { localStorage.setItem(OPT_KEY, JSON.stringify(o)); } catch { /* private mode */ } }
-const SESSION_INIT = { optionalFeatures: ['local-floor', 'hand-tracking', 'layers'] };
+// 'layers' (WebXR Layers / XRProjectionLayer) is off by default: on Quest the system recorder and casting can miss layer content. ?layers turns it back on.
+const SESSION_INIT = { optionalFeatures: ['local-floor', 'hand-tracking', ...(new URLSearchParams(globalThis.location?.search || '').has('layers') ? ['layers'] : [])] };
 // Ask for the session inside the click handler (WebXR needs the user's gesture; the stage takes
 // seconds to generate, so asking later would be refused). Returns a promise of the session or null.
 export function requestVR() {
