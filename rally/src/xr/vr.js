@@ -261,10 +261,10 @@ export class VRSeat {
       const f = this._v.set(0, 0, 1).applyQuaternion(veh.q).setY(0); if (f.lengthSq() < 1e-4) f.set(0, 0, 1); f.normalize();
       const yaw = Math.atan2(f.x, f.z);
       this.chaseYaw = this.chaseInit ? this.chaseYaw + Math.atan2(Math.sin(yaw - this.chaseYaw), Math.cos(yaw - this.chaseYaw)) * (1 - Math.exp(-dt * 4)) : yaw;
-      const want = this._hx.set(-Math.sin(this.chaseYaw) * 5.5, 1.1, -Math.cos(this.chaseYaw) * 5.5).add(veh.p);
+      const want = this._hx.set(-Math.sin(this.chaseYaw) * 6.2, 2.1, -Math.cos(this.chaseYaw) * 6.2).add(veh.p);   // eye about 2.6 m over the road, 6 m back
       if (!this.chaseInit) { this.chasePos = (this.chasePos || new THREE.Vector3()).copy(want); this.chaseInit = true; }
       this.chasePos.lerp(want, 1 - Math.exp(-dt * 8)); rig.position.copy(this.chasePos);
-      rig.quaternion.setFromAxisAngle(UP, this.chaseYaw + Math.PI);
+      rig.quaternion.setFromAxisAngle(UP, this.chaseYaw + Math.PI).multiply(this._q.setFromAxisAngle(this._hy.set(1, 0, 0), -0.14));   // fixed 8 deg look-down onto the car (no pitch / roll follow: comfort)
     } else {
       const ex = this.view === 2 ? this._hx.set(0, 0.95 - (car.cogH ?? 0.5), 0.9) : this._hx.set(car.eye.x, car.eye.y + (this.opt.seatY || 0), car.eye.z + (this.opt.seatZ || 0));
       rig.position.copy(ex).applyQuaternion(veh.q).add(veh.p);
