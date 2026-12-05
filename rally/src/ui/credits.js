@@ -18,7 +18,8 @@ export function parseCredits(md) {
     const line = raw.trim();
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
     if (h) {
-      const t = h[2], want = /credit/i.test(t) || (/CC[- ]?BY/i.test(t) && !/needs owner|reject|research/i.test(t));
+      // a heading that points back at the credits ("... CC-BY 4.0, credits above") is processing notes, not credits
+      const t = h[2], want = !/credits? (above|below)|see credits/i.test(t) && (/credit/i.test(t) || (/CC[- ]?BY/i.test(t) && !/needs owner|reject|research/i.test(t)));
       sec = want ? { title: t.replace(/\s*\(.*\)\s*$/, ''), groups: [] } : null; grp = null; if (sec) out.push(sec); continue;
     }
     if (!sec || !line || line.startsWith('|')) continue;
@@ -28,6 +29,7 @@ export function parseCredits(md) {
       if (!grp) sec.groups.push(grp = { head: '', nc: false, items: [] });
       grp.items.push({ text: item[1], nc: isNC(item[1]) || grp.nc }); continue;
     }
+    if (/concept image only|reference only/i.test(line)) continue;   // looked at, nothing from it ships
     if (/CC[- ]?BY/i.test(line)) {                       // a paragraph naming a licence: an author block or a single credit
       if (/:\s*$/.test(line)) sec.groups.push(grp = { head: line.replace(/:\s*$/, ''), nc: isNC(line), items: [] });
       else sec.groups.push(grp = { head: '', nc: false, items: [{ text: line, nc: isNC(line) }] });

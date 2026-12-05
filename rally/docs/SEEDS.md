@@ -18,7 +18,7 @@ e.g. `1977:forest:clear:12:biome:0:1:0.3:0.5:0.5:1:1:rally-gen-2`
 | jumps | 0 to 1 | Crests and yumps, placed only on straights so you land straight. 1 = big jumps. |
 | sharpness | 0 to 1 | Corner radii (0 open and fast, 1 tight) and how often hairpins come. |
 | twist | 0 to 1 | Randomness: 0 long straights, 1 corner after corner. |
-| trees | 0 to 2 | Forest density multiplier. |
+| trees | 0 to 2 | Forest density multiplier (trees and the canopy shade baked into the ground under them; no effect in the desert). |
 | width | 0.7 to 1.4 | Road width multiplier. |
 
 ## How the knobs keep a seed's character

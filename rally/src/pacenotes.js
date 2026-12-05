@@ -12,7 +12,7 @@ export class Pacenotes {
     const lead = 45 + Math.max(0, v) * 2.6;
     while (this.i < this.notes.length && this.notes[this.i].s - lead < s) {
       const n = this.notes[this.i++]; if (n.s < s - 10) continue;
-      if (this.voice && this.on) { const u = new SpeechSynthesisUtterance(n.text); u.rate = 1.35; u.pitch = 0.95; speechSynthesis.speak(u); }
+      if (this.voice && this.on) { const u = new SpeechSynthesisUtterance(n.text); u.rate = 1.35; u.pitch = 0.95; u.volume = this.vol ?? 1; speechSynthesis.speak(u); }   // vol: the settings volume (main.js)
       const box = document.getElementById('pace'); if (box) box.textContent = n.text;
     }
   }

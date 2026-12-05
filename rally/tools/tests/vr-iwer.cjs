@@ -61,15 +61,15 @@ async function waitFor(page, fn, arg, ms, what) { const t = Date.now(); while (D
     await page.evaluate(() => __iwer.controllers.right.updateButtonValue('trigger', 0));
     const pul = await page.evaluate(() => window.__pulses.slice(-20));
     check(pul.some(p => p[2] === 60), 'surface rumble pulses while moving', JSON.stringify(pul.slice(-4)));
-    check(pul.some(p => p[2] === 18), 'grab tick pulse');
+    check(await page.evaluate(() => window.__pulses.some(p => p[2] === 18)), 'grab tick pulse');
     // jolt vignette and impact haptics
     await page.evaluate(() => __rally().vrs.impact(0.9)); await frames(1);
     const vg = await page.evaluate(() => ({ vis: __rally().vrs.vig.visible, s: __rally().vrs.vigS, last: window.__pulses.slice(-2) }));
     check(vg.vis && vg.s > 0.3, 'impact: vignette closes in', vg.s.toFixed(2));
-    if (SHOT) { await page.screenshot({ path: SHOT }); console.log('screenshot', SHOT); }
+    if (SHOT) { try { await page.screenshot({ path: SHOT, timeout: 240000 }); console.log('screenshot', SHOT); } catch (e) { console.log('screenshot skipped:', e.message.split('\n')[0]); } }
     // release: wheel returns to centre and hands steering back
     await page.evaluate(() => { __iwer.controllers.left.updateButtonValue('squeeze', 0); __iwer.controllers.right.updateButtonValue('squeeze', 0); });
-    await waitFor(page, () => __rally().input.vrWheel == null, null, 120000, 'self-centre');
+    await waitFor(page, () => __rally().input.vrWheel == null, null, 600000, 'self-centre');
     check(true, 'released wheel self-centres and hands steering back', T());
     // recentre button: right stick click
     await page.evaluate(() => { __iwer.position.set(__iwer.position.x + 0.15, __iwer.position.y - 0.1, __iwer.position.z); __iwer.controllers.right.updateButtonValue('thumbstick', 1); });

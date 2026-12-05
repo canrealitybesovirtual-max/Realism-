@@ -55,6 +55,25 @@ const at = (ang, r = R, z = 0) => ({ x: Math.cos(ang) * r, y: Math.sin(ang) * r,
   ok(near(th, 0.42, 1e-9), 're-grab keeps the shown angle', th.toFixed(4));
   ok(!new WheelGrab(R).canGrab({ x: 0, y: 0, z: 0 }), 'hub centre is not the rim');
 }
+// ---------------------------------------------------------------- 1b. tracking edge cases
+{
+  // a tracked hand pushed straight through the hub must not flip the wheel half a turn
+  const w = new WheelGrab(R); w.update({ left: { grip: 1, p: at(Math.PI) } }); let th = 0;
+  for (let i = 0; i <= 40; i++) th = w.update({ left: { grip: 1, p: { x: -R + 2 * R * i / 40, y: 0.002, z: 0 } } });
+  ok(Math.abs(th) < 0.1, 'hand pushed through the hub: no half-turn flip', th.toFixed(3));
+  // two hands close together with 1 mm tracking noise: no jitter from the short line between them
+  const w2 = new WheelGrab(R), P = at(Math.PI / 2 + 0.05), Q = at(Math.PI / 2 - 0.05); w2.update({ left: { grip: 1, p: P }, right: { grip: 1, p: Q } });
+  let mx = 0, s = 7; const nz = () => ((s = (s * 16807) % 2147483647) / 2147483647 - 0.5) * 0.002;
+  for (let i = 0; i < 200; i++) mx = Math.max(mx, Math.abs(w2.update({ left: { grip: 1, p: { x: P.x + nz(), y: P.y + nz(), z: 0 } }, right: { grip: 1, p: { x: Q.x + nz(), y: Q.y + nz(), z: 0 } } })));
+  ok(mx < 0.02, 'hands 1.6 cm apart, 1 mm noise: wheel steady', mx.toFixed(4));
+  // both hands on the same spot: the degenerate line does not spin the wheel
+  const w3 = new WheelGrab(R), C = at(Math.PI / 2); w3.update({ left: { grip: 1, p: C }, right: { grip: 1, p: { ...C } } });
+  const t3 = w3.update({ left: { grip: 1, p: { x: C.x + 0.001, y: C.y, z: 0 } }, right: { grip: 1, p: { x: C.x, y: C.y + 0.001, z: 0 } } });
+  ok(Math.abs(t3) < 0.02, 'coincident hands: no spin', t3.toFixed(4));
+  // tracking lost while holding: the hand lets go
+  const w4 = new WheelGrab(R); w4.update({ left: { grip: 1, p: at(Math.PI) } }); w4.update({ left: { grip: 1, p: null } });
+  ok(!w4.held, 'tracking lost: hand lets go');
+}
 // ---------------------------------------------------------------- 2. ratio vs the vehicle
 {
   const W0 = makeWorld({ seed: 1977, biome: 'tarmac', weather: 'clear' });

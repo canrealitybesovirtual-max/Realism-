@@ -49,7 +49,7 @@ mountApproved($('seed').parentElement.parentElement, $('seed').parentElement);
 { const r = document.createElement('div'); r.className = 'row'; const b = (t, fn) => { const e = document.createElement('button'); e.textContent = t; e.onclick = fn; r.appendChild(e); return e; }; b('Settings', () => openSettings()).id = 'settingsBtn'; b('Credits', () => openCredits()).id = 'creditsBtn'; $('play').parentElement.after(r); }
 let G = null;
 $('play').onclick = () => start(false);
-$('vr').onclick = () => start(true, null, requestVR());   // ask for the session inside the click (WebXR needs the gesture)
+$('vr').onclick = () => { const req = requestVR(); start(true, null, req).catch(e => { console.error(e); $('load').textContent = 'Could not start: ' + (e.message || e); }).finally(() => { if (!G) req.then(s => s?.end().catch(() => {})); }); };   // ask for the session inside the click (WebXR needs the gesture); a start that fails or stops in the menu ends it
 if (params.has('auto')) setTimeout(() => start(false), 50);
 if (params.has('mods')) document.getElementById('modsBox').open = true;
 
@@ -100,13 +100,13 @@ async function start(vr, override, xrReq) {
   G = { renderer, scene, camera, world, road, chunks, veh, car, q, st, net, input, rig, vrs };
   $('menu').style.display = 'none';
   const audio = new CarAudio(); audio.start();
-  const applyAudio = () => { if (audio.out) audio.out.gain.value = 0.5 * settings.volume; pace.on = settings.voice; }; applyAudio();
+  const applyAudio = () => { if (audio.out) audio.out.gain.value = 0.5 * settings.volume; pace.on = settings.voice; pace.vol = settings.volume; }; applyAudio();
   onSettings(k => { applyAudio(); if (k === 'camera' && !renderer.xr.isPresenting) camMode = Math.max(0, CAMS.indexOf(settings.camera)); });
   const prof = $('prof'); let showProf = params.has('prof');
   const note = (t, ms = 1600) => { $('note').textContent = t; clearTimeout(note.h); note.h = setTimeout(() => $('note').textContent = '', ms); };
   // pause menu (src/ui/pause.js): Esc / pad Menu / on-screen button. Solo: the stage freezes while it is open.
   const resetToRoad = () => { veh.resetTo(Math.max(10, veh.s - 10), 0); st.t += 5; st.pen = (st.pen || 0) + 5; note('Reset +5 s'); };
-  const restartStage = () => { veh.resetTo(20, 0); veh.impacts.length = 0; for (const k of Object.keys(veh.damage)) veh.damage[k] = 0; car.repair(); Object.assign(st, { t: 0, pen: 0, split: [], phase: st.phase === 'loading' ? 'loading' : 'count', cd: params.has('nocount') ? 0.01 : 3.5, lastC: null }); pace.reset(veh.s); $('pace').textContent = ''; chase.init = false; note('Restart'); };
+  const restartStage = () => { veh.resetTo(20, 0); veh.impacts.length = 0; for (const k of Object.keys(veh.damage)) veh.damage[k] = 0; car.repair(); globalThis.speechSynthesis?.cancel(); Object.assign(st, { t: 0, pen: 0, split: [], phase: st.phase === 'loading' ? 'loading' : 'count', cd: params.has('nocount') ? 0.01 : 3.5, lastC: null }); pace.reset(veh.s); $('pace').textContent = ''; chase.init = false; note('Restart'); };
   const pause = new PauseMenu({ pause: () => { if (!net) { audio.ctx?.suspend?.(); globalThis.speechSynthesis?.pause(); } }, resume: () => { audio.ctx?.resume?.(); globalThis.speechSynthesis?.resume(); }, restart: restartStage, reset: resetToRoad, quit: () => quitToMenu(renderer, net), canRestart: () => net ? 'Multiplayer: the host starts each run.' : true });
   G.pause = pause; G.restart = restartStage;
   if (vr) await vrs.enter(xrReq);
@@ -121,9 +121,9 @@ async function start(vr, override, xrReq) {
     if (xr) vrs.preInput(dt, veh);   // controller poses -> wheel angle -> input.vrWheel
     const inp = input.read(dt, xr);
     for (const e of input.events()) {
-      if (net?.key(e)) continue;   // multiplayer: start (host), board, spectate target, co-driver calls
       if (e === 'Escape' && !xr) { pause.toggle(); continue; }   // pause menu (not in the headset: no in-world panel yet)
-      if (pause.isOpen || pause.justClosed) continue;           // menu input is not driving input
+      if (pause.isOpen || pause.justClosed) continue;           // menu input is not driving input (Enter / pad A on a menu button must not start the race or call a note)
+      if (net?.key(e)) continue;   // multiplayer: start (host), board, spectate target, co-driver calls
       if (vrs.key(e)) continue;     // VR recentre (right stick click / Home), horizon lock (left stick click / J)
       if (e === 'KeyC') { camMode = (camMode + 1) % 3; note(CAMS[camMode]); setSetting('camera', CAMS[camMode]); }
       else if (e === 'KeyE') veh.shift(1); else if (e === 'KeyQ') veh.shift(-1);

@@ -20,6 +20,7 @@ export const WHEEL = {
 const TAU = Math.PI * 2;
 export const wrapPi = a => a - TAU * Math.floor((a + Math.PI) / TAU);
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const smooth01 = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 
 // The vehicle (src/car/vehicle.js step()) scales the steer input down with speed:
 // road angle = steer * maxSteer * (1 - min(0.45, |v| / 90)). A real wheel has a fixed ratio, so
@@ -34,7 +35,7 @@ export class WheelGrab {
   constructor(radius = 0.17, opts = {}) {
     this.o = { ...WHEEL, ...opts }; this.r = radius;
     this.theta = 0;                 // wheel angle (rad)
-    this.hands = {}; for (const h of ['left', 'right']) this.hands[h] = { held: false, phi: 0, u: 0, off: 0, d: 0, alpha: 0 };
+    this.hands = {}; for (const h of ['left', 'right']) this.hands[h] = { held: false, phi: 0, u: 0, du: 0, off: 0, d: 0, alpha: 0 };
     this.pair = { u: 0, prev: 0, off: 0, on: false };
     this.mode = '';                 // '', 'left', 'right', 'both'
     this.ev = [];                   // { type: 'grab' | 'release' | 'lock', hand }
@@ -54,13 +55,20 @@ export class WheelGrab {
         if (!p || (i.grip ?? 0) < o.gripOff || this.rimDist(p) > o.pullOff) { h.held = false; this.ev.push({ type: 'release', hand: side }); }
       } else if (p && (i.grip ?? 0) > o.gripOn && this.canGrab(p)) { h.held = true; h.phi = Math.atan2(p.y, p.x); h.u = h.phi; this.ev.push({ type: 'grab', hand: side }); }
     }
-    // unwrapped hand angles
+    // unwrapped hand angles. A tracked hand near the hub has no usable angle (a 1 mm move there
+    // swings atan2 by radians, and a hand pushed through the hub would flip the wheel half a turn):
+    // its angle steps count less and less inside 0.6 r and not at all inside 0.3 r.
     for (const side of ['left', 'right']) {
-      const h = H[side], p = input[side]?.p; if (!h.held || !p) continue;
-      const a = Math.atan2(p.y, p.x); h.u += wrapPi(a - h.phi); h.phi = a; h.d = Math.hypot(p.x, p.y);
+      const h = H[side], p = input[side]?.p; h.du = 0; if (!h.held || !p) continue;
+      const a = Math.atan2(p.y, p.x); h.d = Math.hypot(p.x, p.y);
+      h.du = wrapPi(a - h.phi) * smooth01((h.d - 0.3 * this.r) / (0.3 * this.r)); h.u += h.du; h.phi = a;
     }
     const both = H.left.held && H.right.held, mode = both ? 'both' : H.left.held ? 'left' : H.right.held ? 'right' : '';
-    if (both) { const L = input.left.p, R = input.right.p, a = Math.atan2(R.y - L.y, R.x - L.x); if (this.mode !== 'both') { this.pair.u = a; this.pair.prev = a; } else { this.pair.u += wrapPi(a - this.pair.prev); this.pair.prev = a; } }
+    if (both) {   // the line between the hands; with the hands close together its angle is noise, so it fades to the hands' own mean
+      const L = input.left.p, R = input.right.p, a = Math.atan2(R.y - L.y, R.x - L.x), sep = Math.hypot(R.x - L.x, R.y - L.y);
+      if (this.mode !== 'both') { this.pair.u = a; this.pair.prev = a; }
+      else { const k = smooth01((sep - 0.04) / 0.12); this.pair.u += k * wrapPi(a - this.pair.prev) + (1 - k) * 0.5 * (H.left.du + H.right.du); this.pair.prev = a; }
+    }
     if (mode !== this.mode) {   // hands changed: re-anchor so the wheel does not jump
       if (mode === 'both') this.pair.off = this.theta - this.pair.u;
       else if (mode) H[mode].off = this.theta - H[mode].u;

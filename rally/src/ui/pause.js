@@ -21,7 +21,7 @@ export class PauseMenu {
     this.m.body.prepend(el('div', { className: 'muted', textContent: 'Esc or pad Menu resumes.', style: { marginBottom: '10px' } }));
     // the on-screen menu button (mouse / touch)
     this.button = document.getElementById('menuBtn') || el('button', { id: 'menuBtn', title: 'Menu (Esc)', textContent: '☰', 'aria-label': 'Pause menu' });
-    this.button.onclick = () => this.toggle();
+    this.button.onclick = () => { this.button.blur(); this.toggle(); };   // never keep focus: Space (handbrake) / Enter would press it again
     if (!this.button.isConnected) document.body.appendChild(this.button);
     this.button.style.display = 'block';
     this.sub = false;
@@ -34,7 +34,7 @@ export class PauseMenu {
     if (this.m.isOpen) return;
     const r = this.h.canRestart ? this.h.canRestart() : true;
     this.restartBtn.disabled = r !== true; this.why.textContent = r === true ? '' : r;
-    this.m.open(); this.h.pause?.();
+    this.m.open(); this.m.closeBtn.focus(); this.h.pause?.();   // Resume has the focus: a stray Enter / pad A must not restart the stage
   }
   close() { if (this.sub) return; this.m.close(); }
   toggle() { if (this.sub) return; this.m.isOpen ? this.close() : this.open(); }

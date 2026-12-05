@@ -1,21 +1,22 @@
 # Runtime textures from assets-src: WebP at two sizes (hi = PC, lo = Quest), plus the
 # needle-card atlas keyed out of the scanned fir twig texture (D-4).
-# python3 tools/build_textures.py
+# python3 tools/build_textures.py            (everything)
+#         tools/build_textures.py --ground [ids...] / --road   (ground arrays / road normal re-centring)
 import json, os
 import numpy as np
 from PIL import Image, ImageFilter
 H = os.path.dirname(os.path.abspath(__file__)); SRC = os.path.join(H, '..', 'assets-src'); OUT = os.path.join(H, '..', 'assets', 'tex')
 SIZES = {'hi': 1024, 'lo': 512}
 
-# ---- Ground layer arrays (terrain material, src/render/materials.js groundArrays) -------------
+# ---- Ground layer arrays (src/render/materials.js terrainMaterial) ------------------------------
 # Each ground set becomes two RGB images that the runtime stacks into two texture arrays:
 #   g_<id>_c : albedo, de-lit (large-scale shading blotches flattened so tiling does not show)
 #              and colour-balanced toward a northern-forest palette (target mean sRGB, chroma blend)
 #   g_<id>_n : R,G = tangent normal (GL), B = height (displacement, 1..99 percentile stretch)
 # Height drives the height-based layer blend and the hex-tiling blend weights.
-# python3 tools/build_textures.py --ground
+# python3 tools/build_textures.py --ground [ids...]
 GROUND = {   # id: (target mean sRGB or None = keep, chroma blend 0..1, flatten 0..1)
-    'forrest_ground_03': ((84, 70, 54), .5, .65),   # needle / cone litter
+    'forrest_ground_03': ((80, 66, 50), .5, .35),   # needle / cone litter (keep its contrast: twigs, cones)
     'forest_leaves_02': ((88, 94, 46), .45, .6),    # feather-moss carpet with twigs
     'sparse_grass': ((90, 96, 56), .4, .6),         # verge / clearing grass
     'stony_dirt_path': ((92, 80, 66), .4, .6),      # bare cut-bank soil
@@ -35,10 +36,11 @@ def lin2srgb(x): x = np.clip(x, 0, 1); return np.where(x <= .0031308, x * 12.92,
 def blur_wrap(x, r):   # gaussian blur of a tileable image (FFT: wraps exactly)
     fy = np.fft.fftfreq(x.shape[0])[:, None]; fx = np.fft.fftfreq(x.shape[1])[None, :]
     return np.real(np.fft.ifft2(np.fft.fft2(x) * np.exp(-2 * (np.pi * r) ** 2 * (fx * fx + fy * fy)))).astype(np.float32)
-def ground():
+def ground(only=()):
     import subprocess
-    meta = {}
+    mp = os.path.join(OUT, 'ground.json'); meta = json.load(open(mp)) if only and os.path.exists(mp) else {}
     for gid, (tgt, chroma, flat) in GROUND.items():
+        if only and gid not in only: continue
         p = lambda m: os.path.join(SRC, 'tex', f'{gid}_{m}.jpg')
         if not os.path.exists(p('diff')) or not os.path.exists(p('disp')): print('missing', gid); continue
         S = 1024   # work size (hi output)
@@ -54,6 +56,10 @@ def ground():
         nrm = np.asarray(Image.open(p('nor')).convert('RGB').resize((S, S), Image.LANCZOS)).astype(np.float32)
         h = np.asarray(Image.open(p('disp')).convert('L').resize((S, S), Image.LANCZOS)).astype(np.float32)
         lo_, hi_ = np.percentile(h, [1, 99]); h = np.clip((h - lo_) / max(hi_ - lo_, 1), 0, 1) * 255
+        # the scans' normal maps carry a net tilt (mean x / y off zero); rotated copies in the anti-tiling
+        # would then light whole patches differently, so re-centre them on 'flat'
+        nx, ny = nrm[..., 0] / 127.5 - 1, nrm[..., 1] / 127.5 - 1; nx -= nx.mean(); ny -= ny.mean()
+        nrm = np.dstack([(nx + 1) * 127.5, (ny + 1) * 127.5]).clip(0, 255)
         n = np.dstack([nrm[..., 0], nrm[..., 1], h]).astype(np.uint8)
         for k, s in SIZES.items():
             os.makedirs(os.path.join(OUT, k), exist_ok=True)
@@ -64,13 +70,22 @@ def ground():
         dims = info.get('dimensions') or [2000, 2000]
         meta[gid] = {'metres': round(dims[0] / 1000, 3), 'authors': ', '.join(info.get('authors', {}).keys()) or 'Poly Haven', 'mean': [int(x) for x in c.reshape(-1, 3).mean(0)]}
         print('ground', gid, meta[gid])
-    json.dump(meta, open(os.path.join(OUT, 'ground.json'), 'w'), indent=1)
-import sys
-if '--ground' in sys.argv: ground(); raise SystemExit
+    json.dump(meta, open(mp, 'w'), indent=1)
+def road_normals():
+    # road sets are sampled with rotated copies (anti-tiling): re-centre their normal maps on 'flat'
+    for tid in ('snow_02', 'worn_asphalt', 'red_sand', 'rocky_gravel', 'muddy_tracks', 'gravel_floor', 'gravel_floor_03'):
+        pth = os.path.join(SRC, 'tex', f'{tid}_nor.jpg')
+        if not os.path.exists(pth): continue
+        a = np.asarray(Image.open(pth).convert('RGB')).astype(np.float32) / 127.5 - 1
+        a[..., 0] -= a[..., 0].mean(); a[..., 1] -= a[..., 1].mean(); a[..., 2] = np.sqrt(np.clip(1 - a[..., 0] ** 2 - a[..., 1] ** 2, 0, 1))
+        save(Image.fromarray(((a + 1) * 127.5).clip(0, 255).astype(np.uint8)), f'{tid}_nor'); print('road normal', tid)
 def save(im, name, alpha=False):
     for k, s in SIZES.items():
         os.makedirs(os.path.join(OUT, k), exist_ok=True)
         im.resize((s, s), Image.LANCZOS).save(os.path.join(OUT, k, name + '.webp'), 'WEBP', quality=88 if not alpha else 92, method=6)
+import sys
+if '--road' in sys.argv: road_normals(); raise SystemExit   # python3 tools/build_textures.py --road
+if '--ground' in sys.argv: ground(sys.argv[sys.argv.index('--ground') + 1:]); raise SystemExit   # --ground [ids...]
 man = json.load(open(os.path.join(H, 'assets.json')))
 for tid in man['textures']:
     for m in ('diff', 'nor', 'arm'):
@@ -102,5 +117,5 @@ for r in (2, 6, 16):
     br = np.dstack([g(rgb[..., k], r) for k in range(3)]); bw = g(wsum[..., 0], r)[..., None]
     fill = br / np.maximum(bw, 1e-3); atlas[..., :3] = np.where(atlas[..., 3:] > 0.05, atlas[..., :3], fill)
 save(Image.fromarray((np.clip(atlas, 0, 1) * 255).astype(np.uint8), 'RGBA'), 'needles', alpha=True)
-ground()
+ground(); road_normals()
 print('textures written to', OUT)

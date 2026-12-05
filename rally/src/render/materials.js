@@ -31,69 +31,72 @@ function inject(sh, { vert = '', vMain = '', frag = '', fPars = '' }) {
 // ---- terrain ---------------------------------------------------------------------------
 // Eight scanned ground sets per biome (slots, see src/gen/chunk.js groundAttr) live in two
 // texture arrays: albedo (sRGB) and normal.xy + height. Per pixel only the K heaviest layers are
-// sampled (Quest 2, PC 3), each with hex tiling (Mikkelsen 2022: three randomly offset / rotated
-// tiles on a triangle grid, blended by barycentrics sharpened by the scanned height), so no repeat
-// shows at any distance. Layers blend by height (stones stick up through grass), cut banks use a
+// sampled (Quest 2, PC 3), each with noise-indexed offset / rotation anti-tiling (two taps, the
+// scanned height decides the blend), so no repeat shows at any distance. Layers blend by height (stones stick up through grass), cut banks use a
 // side projection, a detail normal adds grain close up, and macro noise varies tone and moisture
 // over tens / hundreds of metres. Ditches darken and hold standing water when wet.
 const GSET = {
   forest: ['forrest_ground_03', 'forest_leaves_02', 'sparse_grass', 'stony_dirt_path', 'mud_forest', 'brown_mud_rocks_01', 'mossy_rock', 'snow_02'],
   tarmac: ['forrest_ground_03', 'forest_leaves_02', 'sparse_grass', 'stony_dirt_path', 'mud_forest', 'brown_mud_rocks_01', 'mossy_rock', 'snow_02'],
   snow: ['forrest_ground_03', 'forest_leaves_02', 'snow_03', 'stony_dirt_path', 'mud_forest', 'snow_03', 'rock_boulder_dry', 'snow_02'],
-  mountain: ['forest_ground_04', 'forest_leaves_02', 'grass_ground', 'stony_dirt_path', 'mud_forest', 'brown_mud_rocks_01', 'rock_boulder_dry', 'snow_02'],
+  mountain: ['grass_ground', 'forest_leaves_02', 'forest_ground_04', 'stony_dirt_path', 'mud_forest', 'brown_mud_rocks_01', 'rock_boulder_dry', 'snow_02'],
   mud: ['brown_mud_02', 'leafy_grass', 'grass_ground', 'stony_dirt_path', 'mud_forest', 'brown_mud_rocks_01', 'mossy_rock', 'snow_02'],
   desert: ['red_sand', 'sandy_gravel_02', 'dry_ground_rocks', 'dry_ground_rocks', 'red_sand', 'rocky_gravel', 'rock_face', 'snow_02'],
 };
 // tile size (m) per set (tools/build_textures.py --ground writes assets/tex/ground.json; these are the same numbers)
 const GTILE = { forrest_ground_03: 2, forest_leaves_02: 3, sparse_grass: 2, stony_dirt_path: 2.17, forest_ground_04: 3.15, mud_forest: 2.35, brown_mud_rocks_01: 1.3, lichen_rock: 2, rock_boulder_dry: 1.8, snow_02: 2, snow_03: 2, grass_ground: 2.51, leafy_grass: 2, brown_mud_02: 1.3, mossy_rock: 3, red_sand: 3, sandy_gravel_02: 2.53, dry_ground_rocks: 4, rock_face: 2.38, rocky_gravel: 1.81 };
 // base roughness per slot: litter, moss, grass, soil, ditch mud, stones, rock, snow
-const GROUGH = [0.93, 0.86, 0.9, 0.9, 0.62, 0.84, 0.78, 0.55];
+const GROUGH = [0.93, 0.86, 0.9, 0.9, 0.74, 0.84, 0.78, 0.55];
+// specular strength per slot: litter / moss / grass are not a smooth dielectric interface, their fibres
+// and gaps shadow most of the forward sheen (dry); bare soil, stones and rock keep more of it
+const GSPEC = [0.3, 0.35, 0.3, 0.5, 0.5, 0.6, 0.8, 0.9];
 const GBASE = new URL('../../assets/tex/', import.meta.url).href;
 async function texArray(names, srgb) {
   const imgs = await Promise.all(names.map(n => fetch(`${GBASE}${ASSET.q}/${n}.webp`).then(r => r.blob()).then(b => createImageBitmap(b))));
   const S = imgs[0].width, cv = new OffscreenCanvas(S, S), cx = cv.getContext('2d', { willReadFrequently: true });
   const data = new Uint8Array(S * S * 4 * imgs.length);
-  imgs.forEach((im, i) => { cx.clearRect(0, 0, S, S); cx.drawImage(im, 0, 0, S, S); data.set(cx.getImageData(0, 0, S, S).data, i * S * S * 4); im.close?.(); });
-  const t = new THREE.DataArrayTexture(data, S, S, imgs.length);
+  const means = [], lin = x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+  imgs.forEach((im, i) => {
+    cx.clearRect(0, 0, S, S); cx.drawImage(im, 0, 0, S, S); const px = cx.getImageData(0, 0, S, S).data; data.set(px, i * S * S * 4); im.close?.();
+    const m = new THREE.Vector3(); let c = 0;   // mean (linear) colour: the anti-tiling blend preserves variance around it
+    for (let k = 0; k < px.length; k += 4 * 61) { m.x += srgb ? lin(px[k] / 255) : px[k] / 255; m.y += srgb ? lin(px[k + 1] / 255) : px[k + 1] / 255; m.z += srgb ? lin(px[k + 2] / 255) : px[k + 2] / 255; c++; }
+    means.push(m.multiplyScalar(1 / c));
+  });
+  const t = new THREE.DataArrayTexture(data, S, S, imgs.length); t.userData.means = means;
   t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
   t.anisotropy = ASSET.maxAniso; t.needsUpdate = true; return t;
 }
 const blankArray = v => { const t = new THREE.DataArrayTexture(new Uint8Array(8 * 4).fill(v), 1, 1, 8); t.needsUpdate = true; return t; };
 export let groundReady = Promise.resolve();
-const HEXGRID = /* glsl */`
-// hex tiling (Mikkelsen, "Practical Real-Time Hex-Tiling", JCGT 2022)
-void triGrid(vec2 uv, out vec3 w, out vec2 v1, out vec2 v2, out vec2 v3) {
-  uv *= 3.4641016; vec2 sk = vec2(uv.x, -0.57735027 * uv.x + 1.15470054 * uv.y);
-  vec2 b = floor(sk); vec3 t = vec3(fract(sk), 0.); t.z = 1. - t.x - t.y;
-  float s = step(0., -t.z), s2 = 2. * s - 1.;
-  w = vec3(-t.z * s2, s - t.y * s2, s - t.x * s2);
-  v1 = b + vec2(s, s); v2 = b + vec2(s, 1. - s); v3 = b + vec2(1. - s, s);
-}
-vec2 hx2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
-vec2 hexCentre(vec2 v) { return vec2(v.x + .5 * v.y, .8660254 * v.y) / 3.4641016; }
-`;
-const HEX = HEXGRID + /* glsl */`
-// one layer: albedo, tangent normal xy (in uv space), height
+const HEX = /* glsl */`
+// one layer: albedo, tangent normal xy (in uv space), height.
+// Anti-tiling by noise-indexed offsets (Quilez, "texture repetition" #3): a smooth noise picks
+// one of many random offset + rotation pairs; between two neighbouring picks the two samples blend
+// with a variance-preserving blend, so patches are irregular, never a grid, and keep their contrast.
+mat2 rotK(float i) { float a = fract(sin(i * 12.9898) * 43758.5453) * 6.2831853; float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+vec2 offK(float i) { return fract(sin(vec2(i * 3.13, i * 7.71 + 1.3)) * 43758.5453) * 7.3; }
 void hexLayer(float id, vec2 uv, vec2 dx, vec2 dy, out vec3 col, out vec2 nxy, out float h) {
-  vec3 w; vec2 v[3]; triGrid(uv, w, v[0], v[1], v[2]);
-  vec3 c[3]; vec2 n[3]; vec3 hh;
-  for (int j = 0; j < 3; j++) {
-    vec2 r = hx2(v[j]); float a = r.x * 6.2831853, ca = cos(a), sa = sin(a); mat2 R = mat2(ca, sa, -sa, ca);
-    vec2 ce = hexCentre(v[j]), u = R * (uv - ce) + ce + r * 7.31;
-    vec4 A = textureGrad(tGC, vec3(u, id), R * dx, R * dy), N = textureGrad(tGN, vec3(u, id), R * dx, R * dy);
-    c[j] = A.rgb; n[j] = (N.xy * 2. - 1.) * R; hh[j] = N.b;
-  }
-  vec3 k = pow(max(w, 0.) * (.6 + hh), vec3(3.)); k /= max(k.x + k.y + k.z, 1e-6);
-  col = c[0] * k.x + c[1] * k.y + c[2] * k.z; nxy = n[0] * k.x + n[1] * k.y + n[2] * k.z; h = dot(hh, k);
+  float l = vnoise(uv * .55 + id * 17.3) * 9., ia = floor(l), f = fract(l);
+  mat2 Ra = rotK(ia + id * 31.), Rb = rotK(ia + 1. + id * 31.);
+  vec2 ua = Ra * uv + offK(ia + id * 31.), ub = Rb * uv + offK(ia + 1. + id * 31.);
+  vec4 A0 = textureGrad(tGC, vec3(ua, id), Ra * dx, Ra * dy), N0 = textureGrad(tGN, vec3(ua, id), Ra * dx, Ra * dy);
+  vec4 A1 = textureGrad(tGC, vec3(ub, id), Rb * dx, Rb * dy), N1 = textureGrad(tGN, vec3(ub, id), Rb * dx, Rb * dy);
+  // variance-preserving blend (Heitz & Neyret 2018): the transition keeps the texture's contrast
+  // instead of washing out into a visibly smoother band
+  float t = smoothstep(.15, .85, f), w0 = 1. - t, w1 = t, k = inversesqrt(w0 * w0 + w1 * w1);
+  vec3 mu = uGM[int(id)];
+  col = max(mu + ((A0.rgb - mu) * w0 + (A1.rgb - mu) * w1) * k, 0.);
+  nxy = ((N0.xy * 2. - 1.) * Ra * w0 + (N1.xy * 2. - 1.) * Rb * w1) * k; h = clamp(.5 + ((N0.b - .5) * w0 + (N1.b - .5) * w1) * k, 0., 1.);
 }
 `;
+
 export function terrainMaterial(biome) {
   const B = BIOMES[biome], ids = GSET[biome] || GSET.forest, rs = set(biome === 'desert' ? 'red_sand' : 'scan_gravel');
   const lo = ASSET.q === 'lo';
-  const UG = { tGC: { value: blankArray(110) }, tGN: { value: blankArray(128) }, uGS: { value: ids.map(id => 1 / (GTILE[id] || 2)) }, uGR: { value: GROUGH }, uSnowB: { value: B.snow }, uRoadT: { value: rs.diff } };
+  const UG = { tGC: { value: blankArray(110) }, tGN: { value: blankArray(128) }, uGS: { value: ids.map(id => 1 / (GTILE[id] || 2)) }, uGR: { value: GROUGH }, uGP: { value: GSPEC }, uGM: { value: ids.map(() => new THREE.Vector3(0.1, 0.1, 0.1)) }, uSnowB: { value: B.snow }, uRoadT: { value: rs.diff } };
   groundReady = Promise.all([texArray(ids.map(i => `g_${i}_c`), true), texArray(ids.map(i => `g_${i}_n`), false)])
-    .then(([c, n]) => { UG.tGC.value = c; UG.tGN.value = n; }).catch(e => console.error('ground textures', e));
+    .then(([c, n]) => { UG.tGC.value = c; UG.tGN.value = n; c.userData.means.forEach((m, i) => UG.uGM.value[i].copy(m)); }).catch(e => console.error('ground textures', e));
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U, UG);
@@ -101,9 +104,9 @@ export function terrainMaterial(biome) {
       vert: 'attribute vec4 aMat, aMat2; attribute vec3 aAux; varying vec4 vMat, vMat2; varying vec3 vAux; varying vec3 vW; varying vec3 vWN;',
       vMain: 'vMat = aMat; vMat2 = aMat2; vAux = aAux; vW = (modelMatrix * vec4(transformed, 1.)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);',
       fPars: `#define GK ${lo ? 2 : 3}
-        uniform highp sampler2DArray tGC, tGN; uniform sampler2D uRoadT; uniform float uGS[8], uGR[8]; uniform float uWet, uSnow, uSnowB, uRain, uTime;
+        uniform highp sampler2DArray tGC, tGN; uniform sampler2D uRoadT; uniform float uGS[8], uGR[8], uGP[8]; uniform vec3 uGM[8]; uniform float uWet, uSnow, uSnowB, uRain, uTime;
         varying vec4 vMat, vMat2; varying vec3 vAux; varying vec3 vW; varying vec3 vWN;
-        vec3 gAlb; vec3 gNW; float gRough; float gAO;` + HEX,
+        vec3 gAlb; vec3 gNW; float gRough; float gAO; float gSpec; float gWat;` + HEX,
       frag: {
         map_fragment: `{
           float dist = length(vW - cameraPosition);
@@ -129,11 +132,11 @@ export function terrainMaterial(biome) {
             bl[k] = bw[k];
           }
           // height blend: the higher (stone, tuft) wins near the transition
-          vec3 hb = bl + vec3(hl[0], hl[1], hl[2]) * .55 * step(.001, bl); float mx = max(hb.x, max(hb.y, hb.z));
-          vec3 bb = max(hb - (mx - .18), 0.) * step(.001, bl); bb /= max(bb.x + bb.y + bb.z, 1e-5);
+          vec3 hb = bl + vec3(hl[0], hl[1], hl[2]) * .35 * step(.001, bl); float mx = max(hb.x, max(hb.y, hb.z));
+          vec3 bb = max(hb - (mx - .3), 0.) * step(.001, bl); bb /= max(bb.x + bb.y + bb.z, 1e-5);
           vec3 alb = cl[0] * bb.x + cl[1] * bb.y + cl[2] * bb.z;
           vec2 nT = nl[0] * bb.x + nl[1] * bb.y + nl[2] * bb.z; float hgt = hl[0] * bb.x + hl[1] * bb.y + hl[2] * bb.z;
-          float rough = uGR[id[0]] * bb.x + uGR[id[1]] * bb.y + uGR[id[2]] * bb.z;
+          float rough = uGR[id[0]] * bb.x + uGR[id[1]] * bb.y + uGR[id[2]] * bb.z, spec = uGP[id[0]] * bb.x + uGP[id[1]] * bb.y + uGP[id[2]] * bb.z;
           float rockW = (id[0] == 6 ? bb.x : 0.) + (id[1] == 6 ? bb.y : 0.) + (id[2] == 6 ? bb.z : 0.);
           // detail normal close up (fine grain of the dominant set at 3.7x)
           float near = 1. - smoothstep(4., 14., dist);
@@ -151,28 +154,29 @@ export function terrainMaterial(biome) {
           float dd = vAux.z;
           alb *= 1. - .28 * smoothstep(.15, .7, dd);
           float flatG = smoothstep(.8, .97, Ng.y), wet = uWet * (.55 + .45 * smoothstep(.1, .6, dd));
-          alb *= 1. - wet * (.42 - .2 * rockW); rough = mix(rough, mix(.32, .12, smoothstep(.2, .8, dd)), wet * (.5 + .5 * flatG));
-          float water = uWet * smoothstep(1.02 - uWet * .7, 1.1 - uWet * .7, dd + (1. - hgt) * .22 + (m3 - .5) * .12) * flatG;
+          alb *= 1. - wet * (.34 - .16 * rockW); rough = mix(rough, mix(.32, .12, smoothstep(.2, .8, dd)), wet * (.5 + .5 * flatG));
+          float water = uWet * smoothstep(1.02 - uWet * .5, 1.1 - uWet * .5, dd + (1. - hgt) * .22 + (m3 - .5) * .25) * flatG;   // pools in the ditch bottom, not a canal
           // snow cover on ground facing up (thinner on rock), sampled from the snow set
           float snow = clamp(max(uSnow, uSnowB) * smoothstep(.55, .85, Ng.y + (fbm2(p * .25) - .5) * .3 + (hgt - .5) * .25) * (1. - rockW * .6), 0., 1.);
           if (snow > .01) { vec3 sc; vec2 sn; float sh; hexLayer(7., p * uGS[7], pdx * uGS[7], pdy * uGS[7], sc, sn, sh);
             alb = mix(alb, sc * 1.08, snow); nT = mix(nT, sn, snow); rough = mix(rough, .55, snow); cav = mix(cav, 1., snow); water *= 1. - snow; }
-          alb = mix(alb, alb * .3 + vec3(.012, .014, .012), water); rough = mix(rough, .03, water);
+          alb = mix(alb, alb * .3 + vec3(.012, .014, .012), water); rough = mix(rough, .03, water); gWat = water;
           // rain rings on the water
           vec2 rp = p * 3.; vec2 ri = floor(rp), rf = fract(rp) - .5; float rt = fract(uTime * .9 + hsh(ri));
-          float ring = uRain * water * smoothstep(.04, 0., abs(length(rf) - rt * .45)) * (1. - rt);
-          nT = mix(nT, rf * ring * 5., water);
+          float ring = uRain * water * smoothstep(.03, 0., abs(length(rf) - rt * .45)) * (1. - rt) * step(hsh(ri + 7.1), .45);
+          nT = mix(nT, rf * ring * 3., water);
           // world-space normal: tangent frame from the ground plane (u = +x, v = +z) or the side projection
           float fd = 1. - smoothstep(60., 220., dist) * .6; nT *= fd;
           vec3 T = normalize(vec3(1., 0., 0.) - Ng * Ng.x), Bt = cross(Ng, T);
           if (rockW > .5 && side > .01) { vec3 ax = sx ? vec3(0., 0., -sign(Ng.x)) : vec3(sign(Ng.z), 0., 0.); T = normalize(ax - Ng * dot(ax, Ng)); Bt = normalize(vec3(0., 1., 0.) - Ng * Ng.y); }
           gNW = normalize(T * nT.x + Bt * nT.y + Ng * max(.25, sqrt(max(0., 1. - dot(nT, nT)))));
           gAO = vAux.y * cav; gAlb = alb; gRough = clamp(rough, .03, 1.);
+          gSpec = mix(mix(spec, 1., max(wet * .7, snow * .6)), 1., water) * mix(.55, 1., cav);   // wet films and water are smooth interfaces
           diffuseColor.rgb = gAlb;
         }`,
         roughnessmap_fragment: 'float roughnessFactor = gRough;',
         normal_fragment_maps: 'normal = normalize((viewMatrix * vec4(gNW, 0.)).xyz);',
-        aomap_fragment: 'reflectedLight.indirectDiffuse *= gAO; reflectedLight.indirectSpecular *= gAO * gAO; reflectedLight.directDiffuse *= mix(1., gAO, .4);',
+        aomap_fragment: 'reflectedLight.indirectDiffuse *= gAO; reflectedLight.indirectSpecular *= mix(gAO * gAO, 1., gWat) * gSpec; reflectedLight.directSpecular *= gSpec; reflectedLight.directDiffuse *= mix(1., gAO, .4);',
       },
     });
   };
@@ -196,18 +200,17 @@ const tileOf = id => TILE[id] || [2.2, 2.2];
 const RELIEF = { scan_gravel: 0.037, scan_mud: 0.126 };   // metres (tools/build_scans.py)
 const SURFID = { gravel: 0, asphalt: 1, mud: 2, snow: 3, sand: 5 };
 // colour of the main set per surface (northern forest gravel is a warm light grey-beige, crushed granite)
-const RTINT = { gravel: [1.1, 1.03, 0.92], mixed: [1.1, 1.03, 0.92], mud: [1, 1, 1], asphalt: [1, 1, 1], snow: [1, 1, 1], sand: [1, 1, 1] };
+const RTINT = { gravel: [1.04, 0.95, 0.8], mixed: [1.04, 0.95, 0.8], mud: [1, 1, 1], asphalt: [1, 1, 1], snow: [1, 1, 1], sand: [1, 1, 1] };
 const HEX2 = /* glsl */`
+mat2 rotK(float i) { float a = fract(sin(i * 12.9898) * 43758.5453) * 6.2831853; float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+vec2 offK(float i) { return fract(sin(vec2(i * 3.13, i * 7.71 + 1.3)) * 43758.5453) * 7.3; }
 void hex2(sampler2D tc, sampler2D tn, sampler2D th, vec2 uv, vec2 dx, vec2 dy, out vec3 col, out vec2 nxy, out vec2 rh) {
-  vec3 w; vec2 v[3]; triGrid(uv, w, v[0], v[1], v[2]);
-  vec3 c[3]; vec2 n[3]; vec2 r[3]; vec3 hh;
-  for (int j = 0; j < 3; j++) {
-    vec2 q = hx2(v[j]); float a = q.x * 6.2831853, ca = cos(a), sa = sin(a); mat2 R = mat2(ca, sa, -sa, ca);
-    vec2 ce = hexCentre(v[j]), u = R * (uv - ce) + ce + q * 7.31;
-    c[j] = textureGrad(tc, u, R * dx, R * dy).rgb; n[j] = (textureGrad(tn, u, R * dx, R * dy).xy * 2. - 1.) * R; r[j] = textureGrad(th, u, R * dx, R * dy).gb; hh[j] = r[j].y;
-  }
-  vec3 k = pow(max(w, 0.) * (.6 + hh), vec3(3.)); k /= max(k.x + k.y + k.z, 1e-6);
-  col = c[0] * k.x + c[1] * k.y + c[2] * k.z; nxy = n[0] * k.x + n[1] * k.y + n[2] * k.z; rh = r[0] * k.x + r[1] * k.y + r[2] * k.z;
+  float l = vnoise(uv * .55) * 9., ia = floor(l), f = fract(l);
+  mat2 Ra = rotK(ia), Rb = rotK(ia + 1.); vec2 ua = Ra * uv + offK(ia), ub = Rb * uv + offK(ia + 1.);
+  vec2 r0 = textureGrad(th, ua, Ra * dx, Ra * dy).gb, r1 = textureGrad(th, ub, Rb * dx, Rb * dy).gb;
+  float t = smoothstep(.3, .7, f + (r1.y - r0.y) * .35);
+  col = mix(textureGrad(tc, ua, Ra * dx, Ra * dy).rgb, textureGrad(tc, ub, Rb * dx, Rb * dy).rgb, t);
+  nxy = mix((textureGrad(tn, ua, Ra * dx, Ra * dy).xy * 2. - 1.) * Ra, (textureGrad(tn, ub, Rb * dx, Rb * dy).xy * 2. - 1.) * Rb, t); rh = mix(r0, r1, t);
 }
 `;
 export function roadMaterial(biome, surface = BIOMES[biome].surface) {
@@ -222,8 +225,8 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
       vert: 'attribute vec2 aSf; attribute vec2 aRU; varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN;',
       vMain: 'vRU = aRU; vSf = aSf; vW = (modelMatrix * vec4(transformed, 1.)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);',
       fPars: `uniform sampler2D tA,tAN,tAR,tB,tBN,tS,tSN; uniform vec2 uTA, uTB; uniform vec3 uTint; uniform float uPOM, uAlt, uMain, uAsph, uSnowRoad, uWet, uRain, uTime;
-        varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; vec3 gAlb; vec3 gNW; float gRough;
-        float trackAt(float au, float c, float w) { float x = (au - c) / w; return exp(-x * x); }` + HEXGRID + HEX2,
+        varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; vec3 gAlb; vec3 gNW; float gRough; float gSpec; float gCav;
+        float trackAt(float au, float c, float w) { float x = (au - c) / w; return exp(-x * x); }` + HEX2,
       frag: {
         map_fragment: `{
           float dist = length(vW - cameraPosition), far = smoothstep(20., 140., dist);
@@ -242,9 +245,9 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           float r1 = max(trackAt(au + wob * sign(u), c1, .36), trackAt(au + wob * sign(u), c2, .36) * wide);
           r1 = clamp(r1 * (.85 + .3 * fbm2(vec2(vRU.y * .3, u))), 0., 1.);
           float edgeN = (fbm2(vec2(vRU.y * .35, u * .2)) - .5) * .7;
-          float wrC = (1. - smoothstep(.25, .7, abs(au - mix(0., hw * .5, wide)))) * (1. - r1);      // centre windrow
+          float wrC = (1. - smoothstep(.3, .85, abs(au - mix(0., hw * .5, wide)))) * (1. - r1 * .8);   // centre windrow
           float wrE = smoothstep(hw - 1.1, hw - .35, au + edgeN * .6);                              // edge windrows / berms
-          float loose = clamp(max(wrC * .85, wrE) * (.6 + .6 * fbm2(vec2(vRU.y * .17, u * 1.3))), 0., 1.) * (1. - uAsph * .9);
+          float loose = clamp(max(max(wrC, wrE), .35 * (1. - r1)) * (.65 + .6 * fbm2(vec2(vRU.y * .17, u * 1.3))), 0., 1.) * (1. - uAsph * .9);   // between the tracks the gravel is loose
           // main surface: parallax close up (the scanned stones stand up, gaps sink), hex-tiled further out
           vec2 t2 = tuv; float hex = smoothstep(9., 15., dist);
           if (uPOM > 0. && dist < 16.) {
@@ -262,14 +265,14 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vec3 cb = textureGrad(tB, tuvB, bdx, bdy).rgb; vec2 nb = textureGrad(tBN, tuvB, bdx, bdy).xy * 2. - 1.;
           // loose stones sit on top (height-weighted): stones poke out of the windrow edge
           float lw = clamp(loose * 1.4 + (rl.y - ra.y) * .6 * loose - .2, 0., 1.);
-          vec3 alb = mix(ca * uTint, cl * uTint * .9, lw); vec2 nT = mix(na * .85, nl * 1.35, lw); float rough = mix(ra.x, min(1., ra.x + .08), lw);
+          vec3 alb = mix(ca * uTint, cl * uTint * .8, lw); vec2 nT = mix(na * .85, nl * 1.35, lw); float rough = mix(ra.x, min(1., ra.x + .08), lw);
           alb = mix(alb, cb, alt) * (1. - mudD * .35); nT = mix(nT, nb, alt); rough = mix(rough, .85, alt);
           // tracks: compacted (finer, smoother, dusted lighter) on gravel; tyre-polished on asphalt
           float rutD = r1 * (1. - uAsph * .6) * (1. - lw * .7);
-          if (uAsph < .5 && uSnowRoad < .5) { alb = mix(alb, alb * vec3(1.06, 1.04, 1.0) + vec3(.012, .01, .006), rutD * .6); nT *= 1. - rutD * .55; rough -= rutD * .1; }
+          if (uAsph < .5 && uSnowRoad < .5) { alb = mix(alb, alb * vec3(1.1, 1.07, 1.02) + vec3(.014, .012, .008), rutD * .75); nT *= 1. - rutD * .6; rough -= rutD * .1; }
           if (uAsph > .5) { alb *= 1. - r1 * .12; rough -= r1 * .12; }
           // snow road: packed white with icy glazed lanes
-          if (uSnowRoad > .5) { alb = mix(alb, alb * vec3(.82, .88, .95), r1); rough = mix(rough, .12, r1 * .7 + alt * .8); }
+          if (uSnowRoad > .5) { alb = mix(alb, mix(alb * vec3(.72, .78, .86), textureGrad(tS, p * 1.3, dFdx(p) * 1.3, dFdy(p) * 1.3).rgb * .55, .22), r1); nT *= 1. - r1 * .5; rough = mix(rough, .12, r1 * .7 + alt * .8); }   // packed, glazed, dirty tracks
           // outer strip (past the deck): loose stone in dirt, then the ribbon breaks up into the verge
           float shz = smoothstep(hw - .1, hw + .45, au + edgeN);
           vec2 suv = p * 1.3; vec3 cs = textureGrad(tS, suv, dFdx(p) * 1.3, dFdy(p) * 1.3).rgb * vec3(.8, .76, .7);
@@ -281,11 +284,13 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           alb *= 1. - uWet * .45; rough = mix(rough, mix(.32, .14, rutD), uWet * .8);
           alb = mix(alb, alb * .45, pud); rough = mix(rough, .03, pud);
           vec2 rp = p * 3.; vec2 ri = floor(rp); vec2 rf = fract(rp) - .5; float rt = fract(uTime * .9 + hsh(ri));
-          float ring = uRain * pud * smoothstep(.04, 0., abs(length(rf) - rt * .45)) * (1. - rt);
-          nT = mix(nT, rf * ring * 6., pud); nT += rf * ring * 3.;
+          float ring = uRain * pud * smoothstep(.03, 0., abs(length(rf) - rt * .45)) * (1. - rt) * step(hsh(ri + 7.1), .45);
+          nT = mix(nT, rf * ring * 5., pud);
           nT *= 1. - far * .5;
           gNW = normalize(Tt * nT.x + Bt * nT.y + Nw * sqrt(max(.06, 1. - dot(nT, nT))));
           gAlb = alb; gRough = clamp(rough, .03, 1.);
+          float hgt = mix(ra.y, rl.y, lw); gCav = mix(.6, 1., smoothstep(.0, .6, hgt + rutD * .3));
+          gSpec = mix(mix(.5, .75, rutD) * (1. - uAsph) + uAsph * .9, 1., max(uWet * .8, pud)) * mix(.6, 1., gCav);   // dry crushed rock: little sheen, stone gaps shadow it
           diffuseColor.rgb = gAlb;
           // ragged outer edge: stones and gaps; the verge (terrain ribbon underneath) shows through
           float rag = hw + .12 + (edgeN + .35) * .55 + (vnoise(ruv * 2.3) - .5) * .35 + (ca.r - .5) * .15;
@@ -293,6 +298,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
         }`,
         roughnessmap_fragment: 'float roughnessFactor = gRough;',
         normal_fragment_maps: 'normal = normalize((viewMatrix * vec4(gNW, 0.)).xyz);',
+        aomap_fragment: 'reflectedLight.indirectDiffuse *= gCav; reflectedLight.directSpecular *= gSpec; reflectedLight.indirectSpecular *= gSpec * gCav;',
       },
     });
   };

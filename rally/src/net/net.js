@@ -470,7 +470,7 @@ export class Net {
   heardCall(text, from) {
     const box = typeof document !== 'undefined' && document.getElementById('pace'); if (box) box.textContent = 'CO-DRIVER: ' + text;
     this.lastCall = text;
-    if (typeof speechSynthesis !== 'undefined' && this.pace?.on !== false) { try { const u = new SpeechSynthesisUtterance(text); u.rate = 1.3; u.pitch = 1.15; speechSynthesis.speak(u); } catch { /* no voice */ } }
+    if (typeof speechSynthesis !== 'undefined' && this.pace?.on !== false) { try { const u = new SpeechSynthesisUtterance(text); u.rate = 1.3; u.pitch = 1.15; u.volume = this.pace?.vol ?? 1; speechSynthesis.speak(u); } catch { /* no voice */ } }
     this.log.push(`call from ${from || 'co-driver'}: ${text}`);
   }
 

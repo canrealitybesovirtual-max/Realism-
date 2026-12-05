@@ -29,7 +29,7 @@ const clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;
 export class VRSeat {
   constructor({ renderer, rig, camera, scene, car, q, input, noWheel = false }) {
     Object.assign(this, { renderer, rig, camera, car, q, input, noWheel });
-    this._v = new THREE.Vector3(); this._q = new THREE.Quaternion(); this._m = new THREE.Matrix4(); this._m2 = new THREE.Matrix4();
+    this._v = new THREE.Vector3(); this._q = new THREE.Quaternion(); this._m = new THREE.Matrix4(); this._m2 = new THREE.Matrix4(); this._hx = new THREE.Vector3(); this._hy = new THREE.Vector3();
     this.opt = vrOptions();
     // seat: rig -> seat -> camera; the seat holds the recentre offset (identity on the desktop)
     this.seat = new THREE.Group(); this.seat.name = 'vr-seat';
@@ -105,6 +105,9 @@ export class VRSeat {
   }
   offerButton() {
     if (!navigator.xr || document.getElementById('vrgo')) return;
+    Promise.resolve(navigator.xr.isSessionSupported?.('immersive-vr') ?? true).catch(() => false).then(ok => { if (ok && !document.getElementById('vrgo')) this.makeButton(); });   // no headset: no button
+  }
+  makeButton() {
     const b = document.createElement('button'); b.id = 'vrgo'; b.textContent = 'Enter VR';
     b.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:9;padding:12px 18px;font:600 15px system-ui;border-radius:8px;border:1px solid #d4a017;background:#d4a017;color:#111;cursor:pointer';
     b.onclick = async () => { const s = await requestVR(); if (s) { b.remove(); await this.startSession(s); } };
@@ -120,6 +123,7 @@ export class VRSeat {
     this.seat.position.set(0, 0, 0); this.seat.quaternion.identity();
     for (const g of Object.values(this.gloves)) g.visible = false;
     this.hud.mesh.visible = false; this.vig.visible = false; this.input.vrWheel = null; this.held = false; this.selfOn = false;
+    this.grab = new WheelGrab(this.radius); this.theta = this.self = 0;   // a later session starts with empty hands
   }
   recentre() { this.recentrePending = true; }
   doRecentre(pose) {
@@ -180,7 +184,7 @@ export class VRSeat {
     rig.quaternion.copy(veh.q).multiply(qY180);
     if (this.opt.horizon) {   // keep the head level: drop the car's roll, keep its heading and pitch
       const back = this._v.set(0, 0, -1).applyQuaternion(veh.q);   // rig +z = car backward
-      if (Math.abs(back.y) < 0.95) { const x = new THREE.Vector3().crossVectors(UP, back).normalize(), y = new THREE.Vector3().crossVectors(back, x); rig.quaternion.setFromRotationMatrix(this._m.makeBasis(x, y, back)); }
+      if (Math.abs(back.y) < 0.95) { const x = this._hx.crossVectors(UP, back).normalize(), y = this._hy.crossVectors(back, x); rig.quaternion.setFromRotationMatrix(this._m.makeBasis(x, y, back)); }
     }
     rig.updateMatrix();
     // rig in car space (for the hands)
@@ -277,7 +281,7 @@ export class VRSeat {
     if (!this.opt.vignette) { this.vig.visible = false; this.vigS = 0; return; }
     if (this.haveV && dt > 0) { const a = this._v.copy(veh.v).sub(this.vPrev).divideScalar(dt); this.aS.lerp(a, 1 - Math.exp(-dt / 0.06)); }
     this.vPrev.copy(veh.v); this.haveV = true;
-    const fwd = this._m.makeRotationFromQuaternion(veh.q), up = new THREE.Vector3().setFromMatrixColumn(fwd, 1), yawRate = veh.w.dot(up);
+    const fwd = this._m.makeRotationFromQuaternion(veh.q), up = this._hy.setFromMatrixColumn(fwd, 1), yawRate = veh.w.dot(up);
     const rollPitch = Math.sqrt(Math.max(0, veh.w.lengthSq() - yawRate * yawRate));
     const want = Math.min(0.85, clamp01((this.aS.length() - 14) / 24) + clamp01((rollPitch - 1.3) / 3));
     this.vigS += (want - this.vigS) * (1 - Math.exp(-dt * (want > this.vigS ? 14 : 1.6)));
@@ -301,7 +305,8 @@ function makeGlove(side) {
   const palm = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.028, 0.085), m); palm.position.set(0, 0, 0.01); g.add(palm);
   const fingers = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.024, 0.06), m); fingers.position.set(0, -0.012, -0.055); fingers.rotation.x = 0.6; g.add(fingers);
   const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, 0.05), m); thumb.position.set(side === 'left' ? 0.045 : -0.045, 0, -0.01); thumb.rotation.y = side === 'left' ? -0.5 : 0.5; g.add(thumb);
-  const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.05), acc); cuff.position.set(0, 0, 0.075); g.add(cuff);
+  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.06, 12), m); cuff.rotation.x = Math.PI / 2; cuff.scale.set(1, 1, 0.75); cuff.position.set(0, 0.004, 0.075); g.add(cuff);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0385, 0.0385, 0.012, 12), acc); band.rotation.x = Math.PI / 2; band.scale.set(1, 1, 0.75); band.position.set(0, 0.004, 0.05); g.add(band);
   return g;
 }
 function makeHud() {

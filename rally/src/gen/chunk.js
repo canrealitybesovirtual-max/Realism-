@@ -41,7 +41,7 @@ export function genChunk(w, road, cx, cz, lod) {
     let nx = -hx, ny = 2 * step, nz = -hz; const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
     const x = ox + i * step, z = oz + j * step, rd = RD[p];
     // inside the verge ribbon the coarse grid sinks out of sight (the ribbon draws the exact profile)
-    pos[v * 3] = i * step; pos[v * 3 + 1] = h - (verge && rd < VERGE_R ? 0.8 : 0); pos[v * 3 + 2] = j * step;
+    pos[v * 3] = i * step; pos[v * 3 + 1] = h - (verge && rd < VERGE_R ? 0.3 : 0); pos[v * 3 + 2] = j * step;
     nor[v * 3] = nx; nor[v * 3 + 1] = ny; nor[v * 3 + 2] = nz;
     const avg = (H[p + 1] + H[p - 1] + H[p + P] + H[p - P]) * 0.25;
     groundAttr(w, B, x, z, ny, rd, Math.max(-1, Math.min(1, (h - avg) / step * 2)), DD[p], mat, aux, v);
@@ -91,14 +91,14 @@ function groundAttr(w, B, x, z, ny, rd, conc, dd, mat, aux, v) {
   const W = WT; W.fill(0);
   const rock = sm(0.3, 0.55, slope + fbm(s + 111, x / 30, z / 30, 2) * 0.14 + (rd > 3 && rd < 25 ? 0.06 : 0));
   // floor under the canopy: moss carpet and needle litter in patches (moss likes flat, moist ground)
-  const mossy = sm(-0.35, 0.35, n1 + 0.25 * conc - slope * 0.8 + (dry > 0.5 ? -0.6 : 0)) * (snowy ? 0.5 : 1);
+  const mossy = sm(-0.3, 0.3, n1 * 0.55 + n2 * 0.45 + n3 * 0.3 + 0.2 + 0.25 * conc - slope * 0.8 + (dry > 0.5 ? -0.6 : 0)) * (snowy ? 0.5 : 1);   // patches at 2-25 m, moss the commoner
   W[0] = fm * (1 - mossy) * (0.75 + 0.5 * sm(-0.2, 0.4, n2));
   W[1] = fm * mossy * (1 - dry);
-  W[2] = (1 - fm) * (0.7 + 0.6 * sm(-0.5, 0.4, n2)) + 0.5 * sm(8, 1.5, rd) * sm(0.9, 1.8, rd + n3 * 0.5);   // openings, the verge strip
+  W[2] = (1 - fm) * (0.7 + 0.6 * sm(-0.5, 0.4, n2)) + 1.1 * sm(9, 2, rd) * sm(0.8, 1.6, rd + n3 * 0.5) * (0.6 + 0.6 * sm(-0.4, 0.3, n1));   // openings, the grassy verge and ditch walls
   // bare soil: fresh cut banks next to the road, eroded slopes, worn patches
   W[3] = sm(0.12, 0.35, slope) * sm(18, 3, rd) * (0.7 + 0.6 * n2) + 0.25 * sm(0.25, 0.6, n2) * (1 - fm) * 0.5;
   // ditch: wet mud in the bottom, spreads with depth; hollows elsewhere collect some too
-  W[4] = Math.max(sm(0.08, 0.5, dd + n3 * 0.15) * 1.6, sm(-0.25, -0.55, conc) * 0.6);
+  W[4] = Math.max(sm(0.5, 0.92, dd + n3 * 0.25 + n2 * 0.1) * 2.2, sm(-0.3, -0.6, conc) * 0.5);   // wet mud in the ditch bottom, damp hollows
   // loose stones: the shoulder past the deck, kicked-out gravel on the bank toe, scattered
   W[5] = 1.6 * sm(1.35, 0.55, rd + n3 * 0.45 + n2 * 0.25) + 0.35 * sm(0.35, 0.8, n2) * sm(4, 1.5, rd) + 0.25 * rock * sm(0.3, 0.7, n3);
   const rest = 1 - rock;
@@ -114,7 +114,7 @@ function groundAttr(w, B, x, z, ny, rd, conc, dd, mat, aux, v) {
 // Verge ribbon: the exact cross-section from under the road edge out past the ditch (shoulder,
 // gap, ditch, bank toe), one row per road sample, so ditches are real geometry at every LOD 0/1
 // chunk and ground cover sits on the drawn surface. Outer edge has a skirt that hides the step
-// to the coarse grid (which is sunk 0.8 m inside VERGE_R).
+// to the coarse grid (which is sunk 0.3 m inside VERGE_R).
 function vergeRibbon(w, road, ox, oz) {
   const M = 12, list = [];
   for (let k = 0; k < road.N; k++) { const x = road.x[k], z = road.z[k]; if (x >= ox - M && x < ox + CHUNK + M && z >= oz - M && z < oz + CHUNK + M) list.push(k); }

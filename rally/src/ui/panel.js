@@ -51,7 +51,8 @@ export class Modal {
     document.body.appendChild(this.root);
   }
   get isOpen() { return !this.root.hidden; }
-  open() { this.root.hidden = false; this.back = document.activeElement; (this.root.querySelector('button:not(:disabled),select,input,a[href]') || this.closeBtn).focus(); padNav(this.root, () => this.isOpen, () => this.close(), () => !this.suspended); }
+  // open() re-appends the panel last in the body: one opened from another (settings from the pause menu) draws on top
+  open() { document.body.appendChild(this.root); this.root.hidden = false; this.back = document.activeElement; (this.root.querySelector('button:not(:disabled),select,input,a[href]') || this.closeBtn).focus(); padNav(this.root, () => this.isOpen, () => this.close(), () => !this.suspended); }
   close() { if (this.root.hidden) return; this.root.hidden = true; this.back?.focus?.(); this.onClose?.(); }
 }
 // Arrow keys move focus between the panel's controls (buttons, selects, inputs, links).

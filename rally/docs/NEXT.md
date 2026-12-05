@@ -54,6 +54,12 @@ headless or in Node, report honestly, tick docs/PLAN.md.
      while frames are late, lowered back after 10 s on time. Session requested inside the click
      (it was requested after seconds of loading, which browsers refuse); "Enter VR" button
      fallback.
+   IWER run (emulated Quest 3, SwiftShader, `?emulate&fb=0.3`, ~0.4 fps): session from the menu
+   key press, 72 Hz picked of [72, 80, 90, 120], foveation 0.6, head re-seated at the eye, both
+   controllers grab the GLB car's rim (radius measured 0.161 m), turned 0.9 rad -> wheel 0.88,
+   input 0.37, road wheels 0.21 rad left, gloves + dash HUD drawn (screenshot checked), rumble /
+   grab / gear pulses, impact vignette, release self-centres, stick click recentres. All pass.
+   Note: IWER keeps one session rAF callback, so tests must not call session.requestAnimationFrame.
    Left open: real headset test (grip reach, glove look, rumble strength, HUD place against the
    new cockpit model: it reads car.sw / car.eye, falls back to the old dimensions), hand-tracking
    grab (pinch), grabbable handbrake / shifter, steering-torque feel through haptics.
@@ -61,7 +67,7 @@ headless or in Node, report honestly, tick docs/PLAN.md.
    the host, results board, late join, ghost cars with the real car model, co-driver seat with live
    pacenotes, version / stage-code handshake. Two-page headless test with a local PeerJS broker.
    Done (src/net/: net.js, clock.js, interp.js, verify.js, board.js; main.js calls net.phases /
-   net.key / net.tick / net.applyDriver). Host starts each run (Enter, pad Start, A); the start is a
+   net.key / net.tick / net.applyDriver). Host starts each run (Enter, A; Esc / pad Start stay the pause menu); the start is a
    time on the host's clock, clients sync to it by ping (min-RTT NTP style), all cars leave together.
    Stage time = shared clock - start + reset penalties; the host accepts a finish only if the pose
    track it received makes it possible (teleport, early start, impossible time, back-dated stamps
@@ -78,6 +84,21 @@ headless or in Node, report honestly, tick docs/PLAN.md.
    (real game page hosting). Left open: not tried on two real devices / over the internet (TURN);
    VR board not seen in a headset; pacenotes and calls still use speech synthesis, not the recorded
    co-driver samples in assets/audio/codriver; star topology (host relays poses), max 8 players.
+   Verification pass (adversarial): stage times were 1.5 frames long (finish stamped with the
+   frame time, not the time the position was simulated to; the car released a frame after the
+   start): a 30 fps player lost ~32 ms to a 90 fps one; now the crossing uses the simulation time
+   and the car leaves on the frame nearest the start (Node: mean error ~0 at 15-90 fps, max half a
+   frame). The shared clock no longer slews during a run (a correction moved the stage time); it
+   converges at 25 ms per ping elsewhere. A finish claimed up to ~0.8 s early was accepted: the
+   host now waits 0.6 s and compares with the crossing interpolated from the reports after it
+   (reports sorted, the pose channel is unordered; a reset after the line costs nothing). The host
+   no longer starts the race on Esc (it opened nothing else: the pause menu was unreachable in the
+   lobby). Multiplayer frame cap 0.1 s (physics kept real time down to 10 fps). After giving up on
+   the host a client starts a solo run (also once loading ends) and Enter gives another. Co-driver
+   keeps the board at GO (VR has no key to show it); board moved under the menu button; ghost car
+   sync guarded; close() says goodbye. Not fixed: ghost car paint geometry not freed on drop; the
+   ghost uses the default car, not the other player's choice; a seed with ':' races the part before
+   it (stage code format).
 4. **Weather and biomes pass**: every biome x weather screenshot-checked against the visual standard.
 5. **Performance**: Quest budget (tris, draws, texture memory), KTX2 if a tool is available,
    profiler numbers recorded in docs/PERF.md.
@@ -97,8 +118,20 @@ headless or in Node, report honestly, tick docs/PLAN.md.
    `node tools/tests/autorun.cjs [--secs N] [--extra "&biome=snow"]` (menu checks + real page with
    autopilot; ~7 min for 8 s of game time in SwiftShader). Left open: no pause in the headset (no
    in-world panel; Esc ignored while presenting); restart does not rebuild props broken on the run;
-   speech volume does not follow the volume slider; autorun covers seconds, not a full stage
-   (Node physics.mjs covers full stages).
+   autorun covers seconds, not a full stage (Node physics.mjs covers full stages).
+   Verification pass (adversarial): in multiplayer, Enter / pad A on a pause-menu button also went
+   to net.key (the host started the race, the co-driver called a note): menu input now never reaches
+   net.key. Pause opened with the focus on Restart (a stray Enter / pad A restarted the stage): Resume
+   has it now. The ☰ button kept the focus after a click, so Space (handbrake) reopened the menu:
+   it blurs itself. Settings opened from the pause menu drew behind it once the settings panel had
+   been opened in the start menu (same z-index, earlier in the DOM): a panel moves last on open.
+   Credits listed processing notes ("Owner downloads, processed ... credits above") and a concept
+   image nothing ships from: skipped. Spoken pacenotes and co-driver calls follow the volume setting;
+   restart drops queued speech. determinism.mjs: trees now also bakes canopy shade into the ground
+   (chunk.js AO), so the trees rows check terrain geometry / materials / other channels unchanged;
+   rows whose value equals a --code base, the asphalt row on a tarmac base and the desert's fixed
+   tree density are skipped (the tool gave false failures with --code). Help text: pad Start is the
+   pause menu, not the host start. Not done: gamepad and pause still untested on a real pad.
 7. **Pull every other asset the game needs from the internet** (CC0 first, CC-BY with credits):
    recorded engine / turbo / anti-lag / gearbox / gravel / tarmac / skid / impact / rain / wind /
    forest ambience / spectator crowd sounds, co-driver voice samples; rigged characters (driver and

@@ -3,7 +3,7 @@
 // arrays (built twice, once in reverse order, so generation order cannot leak in). A different seed ->
 // different road and chunks. Each seed modifier changes only what docs/SEEDS.md says it does.
 // Pure Node, no browser. Usage (from rally/): node tools/tests/determinism.mjs [--code <stage code>] [--quick]
-import { makeWorld, parseWorldCode, worldCode, GEN_VERSION } from '../../src/gen/world.js';
+import { makeWorld, parseWorldCode, worldCode, GEN_VERSION, BIOMES, surfaceOf } from '../../src/gen/world.js';
 import { buildRoad, DS } from '../../src/gen/road.js';
 import { genChunk, CHUNK } from '../../src/gen/chunk.js';
 
@@ -41,7 +41,9 @@ function chunkHashes(w, road, keys) {
   const out = {};
   for (const [cx, cz, lod] of keys) {
     const c = genChunk(w, road, cx, cz, lod);
-    out[`${cx},${cz},L${lod}`] = { terrain: hx(hashAny(c.terrain)), road: hx(hashAny(c.road)), veg: hx(hashAny(c.veg)), vegCount: (c.veg || []).reduce((n, a) => n + (a ? a.length : 0), 0) };
+    // geo: the terrain without the baked canopy shade (aux channel 1, AO), which follows the tree density on purpose
+    const t = c.terrain, auxNoAo = t?.aux ? t.aux.filter((_, i) => i % 3 !== 1) : null;
+    out[`${cx},${cz},L${lod}`] = { terrain: hx(hashAny(c.terrain)), geo: hx(hashAny(t ? { pos: t.pos, nor: t.nor, mat: t.mat, idx: t.idx, aux: auxNoAo } : t)), road: hx(hashAny(c.road)), veg: hx(hashAny(c.veg)), vegCount: (c.veg || []).reduce((n, a) => n + (a ? a.length : 0), 0) };
   }
   return out;
 }
@@ -71,8 +73,9 @@ const plan = ['x', 'z', 'heading'];
 const T = [
   // [label, world, road parts that must be unchanged, parts that must change, chunk terrain same?, chunk veg same?]
   ['weather rain (changes no geometry)', makeWorld({ ...w0, seed: w0.seedText, mods: w0.mods, weather: 'rain' }), ROAD_PARTS, [], true, true],
-  ['trees 2 (vegetation only)', withMod('trees', 2), ROAD_PARTS, [], true, false],
-  ['trees 0 (vegetation only)', withMod('trees', 0), ROAD_PARTS, [], true, false],
+  // trees: 'geo' = terrain geometry, ground materials and every baked channel but the canopy shade (AO under the trees)
+  ['trees 2 (vegetation + canopy shade only)', withMod('trees', 2), ROAD_PARTS, [], 'geo', false],
+  ['trees 0 (vegetation + canopy shade only)', withMod('trees', 0), ROAD_PARTS, [], 'geo', false],
   ['width 1.3 (road width only)', withMod('width', 1.3), ['x', 'z', 'y', 'heading', 'curv', 'bank', 'surf'], ['width'], null, null],
   ['road asphalt (surface + width)', withMod('road', 'asphalt'), ['x', 'z', 'y', 'heading', 'curv', 'bank'], ['surf', 'width'], null, null],
   ['relief 2.5 (heights only)', withMod('relief', 2.5), [...plan, 'curv', 'width', 'surf'], ['y'], false, null],
@@ -82,13 +85,19 @@ const T = [
   ['sharpness 0.9 (corners: plan changes, surface pattern kept)', withMod('sharpness', 0.9), ['surf'], ['x', 'curv'], false, null],
   ['twist 0.1 (plan changes, surface pattern kept)', withMod('twist', 0.1), ['surf'], ['x', 'curv'], false, null],
 ];
-for (const [label, w, keep, change, terrSame, vegSame] of T) {
+for (let [label, w, keep, change, terrSame, vegSame] of T) {
+  // --code with a base that already has this value: nothing to compare
+  if (worldCode(w) === worldCode(w0)) { console.log(`SKIP  ${label}: the base stage code already has this value`); continue; }
+  if (/^road /.test(label) && surfaceOf(w) === surfaceOf(w0)) { console.log(`SKIP  ${label}: the base stage already drives on ${surfaceOf(w0)}`); continue; }
+  // a biome with no trees, or the desert (src/gen/chunk.js uses a fixed sparse density there): the multiplier changes nothing
+  if (/^trees/.test(label) && (!(BIOMES[w0.biome].treeDensity > 0) || BIOMES[w0.biome].dryness > 0.8)) { vegSame = null; console.log(`      (${w0.biome}: tree density is fixed, the vegetation check is skipped)`); }
   const r = buildRoad(w), h0 = roadHash(rA), h1 = roadHash(r);
   const kept = keep.filter(k => h0[k] !== h1[k]), notChanged = change.filter(k => h0[k] === h1[k]);
   check(kept.length === 0 && notChanged.length === 0, `${label}: road ${keep.length ? 'keeps ' + keep.join('/') : ''}${change.length ? '; changes ' + change.join('/') : ''}${kept.length ? '  (WRONGLY changed: ' + kept.join(',') + ')' : ''}${notChanged.length ? '  (did NOT change: ' + notChanged.join(',') + ')' : ''}`);
   if (terrSame === null && vegSame === null) continue;
   const c = chunkHashes(w, r, keys), ks = Object.keys(cA);
-  if (terrSame !== null) { const s = ks.filter(k => cA[k].terrain === c[k].terrain).length; check(terrSame ? s === ks.length : s < ks.length, `${label}: chunk terrain ${terrSame ? 'identical' : 'differs'} (${s}/${ks.length} equal)`); }
+  if (terrSame === 'geo') { const s = ks.filter(k => cA[k].geo === c[k].geo).length; check(s === ks.length, `${label}: chunk terrain geometry, materials and baked channels other than canopy shade identical (${s}/${ks.length} equal)`); }
+  else if (terrSame !== null) { const s = ks.filter(k => cA[k].terrain === c[k].terrain).length; check(terrSame ? s === ks.length : s < ks.length, `${label}: chunk terrain ${terrSame ? 'identical' : 'differs'} (${s}/${ks.length} equal)`); }
   if (vegSame !== null) { const s = ks.filter(k => cA[k].veg === c[k].veg).length; check(vegSame ? s === ks.length : s < ks.length, `${label}: chunk vegetation ${vegSame ? 'identical' : 'differs'} (${s}/${ks.length} equal)`); }
 }
 // ---- 4. stage length: a longer stage keeps the same route for the shared part
