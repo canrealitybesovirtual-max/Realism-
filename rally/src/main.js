@@ -181,7 +181,7 @@ async function start(vr, override, xrReq) {
       if (st.split.length < splits.length && veh.s >= splits[st.split.length]) { st.split.push({ s: splits[st.split.length], t: st.t }); note(`SPLIT ${st.split.length}  ${fmt(st.t)}`, 2500); } if (veh.s >= st.finish) { st.phase = 'done'; const b = st.best ? Math.min(st.best, st.t) : st.t; localStorage.setItem('rally.best.' + worldCode(world), b); const nb = !st.best || st.t < st.best; note(`FINISH  ${fmt(st.t)}${st.best && st.t < st.best ? '  NEW BEST' : ''}`, 8000); st.best = b; if (!net) finishRun(nb); } }
     else { Object.assign(veh.in, { throttle: 0, brake: 0.6, steer: inp.steer, handbrake: 0 }); }
     if (st.phase !== 'loading') LS.hide();   // multiplayer phases leave 'loading' in src/net/net.js
-    if (net?.riding) net.applyDriver(veh); else if (!frozen) veh.update(dt);   // co-driver / spectator ride in another car
+    if (net?.riding) net.applyDriver(veh); else if (!frozen) veh.update(dt, net ? 24 : 8);   // solo: at most 8 steps (33 ms) of catch-up per frame   // co-driver / spectator ride in another car
     if (st.phase === 'run') pace.update(veh.s, veh.speed);
     // damage feedback
     while (veh.impacts.length) { const h = veh.impacts.shift(); car.dent(h.local, h.k); fx.impact(veh, h); audio.impact(h.k, h.what); vrs.impact(h.k); }
@@ -209,7 +209,7 @@ async function start(vr, override, xrReq) {
     minimap.visible = !xr && showMap && settings.hud && settings.miniMap !== false && st.phase !== 'loading' && !pre;
     if (!xr && showMap && st.phase !== 'loading') minimap.update(dt, veh.p, veh.forward, veh.s, ghosts());
     const gear = veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : veh.gear - 1;
-    if (!xr) $('hud').innerHTML = `<div class="big">${Math.round(speedOut(veh.speed).v)}<span style="font-size:16px"> ${speedOut(veh.speed).unit}</span></div>gear ${gear}${veh.auto ? ' A' : ''} · ${Math.round(veh.rpm)} rpm<br>${fmt(st.t)} · ${(veh.s / 1000).toFixed(2)} / ${(road.L / 1000).toFixed(1)} km${st.best ? ' · best ' + fmt(st.best) : ''}<br>${dmgText(veh.damage)}${net ? '<br>' + net.status() : ''}<br>${hudAids(veh, speedOut)}`;
+    if (!xr && (frames & 3) === 0) setHud(`<div class="big">${Math.round(speedOut(veh.speed).v)}<span style="font-size:16px"> ${speedOut(veh.speed).unit}</span></div>gear ${gear}${veh.auto ? ' A' : ''} · ${Math.round(veh.rpm)} rpm<br>${fmt(st.t)} · ${(veh.s / 1000).toFixed(2)} / ${(road.L / 1000).toFixed(1)} km${st.best ? ' · best ' + fmt(st.best) : ''}<br>${dmgText(veh.damage)}${net ? '<br>' + net.status() : ''}<br>${hudAids(veh, speedOut)}`);   // ~15 Hz, and only when the text changed (innerHTML re-layouts the HUD)
     const t1 = performance.now();
     if (!loadingFast || (frames & 15) === 0) { lookUpdate(xr ? renderer.xr.getCamera() : camera); mirrors.update(camMode === 0 || !!xr); render(renderer, scene, camera); }   // the occasional draw compiles shaders as chunks arrive
     frameMs = frameMs * 0.9 + (performance.now() - t1 + (t1 - now)) * 0.1; frames++; fpsT += dt; if (fpsT > 0.5) { fps = frames / fpsT; frames = 0; fpsT = 0; }
@@ -230,6 +230,7 @@ function quitToMenu(renderer, net) {
 }
 const qY180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+let hudHtml = ''; const setHud = h => { if (h !== hudHtml) { hudHtml = h; $('hud').innerHTML = h; } };
 const dmgText = d => { const w = Math.max(d.front, d.rear, d.left, d.right); return w > 0.05 ? `damage ${Math.round(w * 100)}%${d.engine > 0.1 ? ' · engine ' + Math.round(d.engine * 100) + '%' : ''}` : ''; };
 // Near the car: every chunk cell within 1.6 chunk sizes of it is built (far rings keep streaming while
 // the player is in the pre-stage or already driving).

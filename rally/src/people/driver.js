@@ -30,6 +30,7 @@ const LIB_HIPS_Y = 0.961;   // anim_library.glb rest hips height
 const AX = { armL: { h: new THREE.Vector3(0, -1, 0) }, armR: { h: new THREE.Vector3(0, 1, 0) }, leg: { h: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0) } };
 const TWIST_MAX = 1.9, WRIST_MAX = 1.25, CLAV_MAX = 0.3;   // rad: forearm roll range, wrist bend range, shoulder roll forward
 const _hq = new THREE.Quaternion(), _fq = new THREE.Quaternion(), _wr = new THREE.Vector3(), _pl = new THREE.Vector3(), _S2 = new THREE.Vector3(), _C2 = new THREE.Vector3();
+const _fv = new THREE.Vector3(), _tv = new THREE.Vector3(), _n0 = new THREE.Vector3(), _n1 = new THREE.Vector3(), _cq = new THREE.Quaternion();   // per-frame scratch (no allocations in update)
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _rq = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 
 // a pacenote book: two pages open in a shallow V on a dark spiral-bound cover (built in code, 0.3 x 0.2 m)
@@ -258,7 +259,7 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions } 
       clipU.uClipR.value = clipR ? clipR + (lean.on ? Math.hypot(wx - want.x, wy - want.y, wz - want.z) : 0) : 0;
       lean.d.lerp(want, Math.min(1, dt * 12));
       if ((lean.d.lengthSq() > 1e-6 || api.recline.lengthSq() > 0) && B.spine) {
-        const n0 = B.neck.getWorldPosition(new THREE.Vector3()), n1 = root.worldToLocal(n0.clone()).add(lean.d).add(api.recline); root.localToWorld(n1);
+        const n0 = B.neck.getWorldPosition(_n0), n1 = root.worldToLocal(_n1.copy(n0)).add(lean.d).add(api.recline); root.localToWorld(n1);
         const nq = B.neck.getWorldQuaternion(_q2);
         aimBone(B.spine, n0, n1);
         setWorldQuat(B.neck, nq);   // the head keeps its direction (a reclined driver still looks ahead)
@@ -273,11 +274,11 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions } 
         if (free[S]) { fingers = free[S].fingers; thumb = free[S].thumb; }
         else if (wheel.has) {
           const radial = _v.subVectors(tgt, wheel.center); radial.addScaledVector(wheel.normal, -radial.dot(wheel.normal)).normalize();
-          fingers = wheel.normal.clone().multiplyScalar(0.92).addScaledVector(radial, -0.4).normalize();
-          thumb = new THREE.Vector3().crossVectors(wheel.normal, radial).multiplyScalar(side);
+          fingers = _fv.copy(wheel.normal).multiplyScalar(0.92).addScaledVector(radial, -0.4).normalize();
+          thumb = _tv.crossVectors(wheel.normal, radial).multiplyScalar(side);
         } else {
-          fingers = new THREE.Vector3(-side * 0.4, 0.35, 0.85).normalize().applyQuaternion(rq);
-          thumb = new THREE.Vector3(0, 1, 0).applyQuaternion(rq);
+          fingers = _fv.set(-side * 0.4, 0.35, 0.85).normalize().applyQuaternion(rq);
+          thumb = _tv.set(0, 1, 0).applyQuaternion(rq);
         }
         const hq = handQuat(side, fingers, thumb, _hq);
         const off = _w.set(side * 0.095, -0.028, 0).applyQuaternion(hq);   // palm centre relative to the wrist
@@ -329,7 +330,7 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions } 
       if (lookW > 0.001) {
         for (const [bn, k] of [[B.neck, 0.35], [B.head, 1]]) {
           const target = _q.copy(rq).multiply(_q2.setFromEuler(_e.set(yaw.p * k, yaw.v * k, 0)));
-          const cur = bn.getWorldQuaternion(new THREE.Quaternion());
+          const cur = bn.getWorldQuaternion(_cq);
           setWorldQuat(bn, cur.slerp(target, lookW));
         }
       }

@@ -450,5 +450,8 @@ Owner: "gravel doesn't look deep, snow too, mud also; check anything causing bad
   - Re-measured later on the combined tree (others' forest occlusion added): veg median 1.6, p95 9.9;
     7 programs still compile mid-drive. Probe: instanced MeshStandardMaterial meshes parented to the
     scene (frames 17-73; likely VegPool.ensure() swapping in new meshes as a band grows, or RoadBits),
-    one spectator skinned mesh, one car shadow-depth variant. Cause of the new cache key not yet
-    pinned (scratch probe progprobe2.cjs prints the key diff).
+    one spectator skinned mesh, one car shadow-depth variant. Key diff vs the compiled program: output
+    colour space srgb -> srgb-linear and tone mapping 6 -> 0, i.e. the render-TARGET variant: a second
+    pass that renders the scene into a linear target (env / reflection probe, mirror or capture)
+    compiles each mesh the first time that pass sees it. Fix: include that pass in the warm-up (run it
+    once over the scene at load, or compileAsync with that target bound).

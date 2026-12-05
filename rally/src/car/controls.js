@@ -92,6 +92,7 @@ export function buildControls(id, interior, model) {
   }
   const hold = { handbrake: null, shifter: null };
   let prevGear = null, kick = 0, kickT = 0, handT = 0;   // handT: the animated right hand stays on the lever a moment after a shift
+  const pedal = (p, v, k) => { p.a += (v - p.a) * k; p.pivot.rotation.x = p.a * p.travel; };
   return {
     parts, hold, shiftPrefs,
     // world position of a part's grip point (lever knob / pedal pad), at the part's current angle
@@ -100,7 +101,7 @@ export function buildControls(id, interior, model) {
       const I = veh.in || {}, k = 1 - Math.exp(-dt * 22);
       // auto clutch (vehicle.js): the left foot holds the pedal down while the clutch is open (standstill, launch)
       const clutch = Math.max(1 - (veh.clutch ?? 1), 1 - (I.clutch ?? 1)) * (veh.gear === 1 ? 0 : 1);
-      for (const [name, v] of [['gas', I.throttle || 0], ['brake', I.brake || 0], ['clutch', clutch]]) { const p = parts[name]; p.a += (v - p.a) * k; p.pivot.rotation.x = p.a * p.travel; }
+      pedal(parts.gas, I.throttle || 0, k); pedal(parts.brake, I.brake || 0, k); pedal(parts.clutch, clutch, k);   // no per-frame arrays
       const hb = parts.handbrake, hv = hold.handbrake ?? (I.handbrake || 0);
       hb.a += (hv - hb.a) * (hold.handbrake != null ? 1 : k); hb.pivot.rotation.x = hb.a * hb.travel;
       // shifter: a manual shift flicks it to the end of its travel and the spring brings it back

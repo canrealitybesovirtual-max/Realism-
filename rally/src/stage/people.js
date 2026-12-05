@@ -129,9 +129,17 @@ class Person {
       if (l) o.traverse(m => { if (m.isMesh) m.castShadow = false; });   // far LOD: no shadow pass draw (contact is lost in the cascade anyway)
       const mixer = new THREE.AnimationMixer(o), acts = {};
       for (const [n, c] of Object.entries(clips)) acts[n] = mixer.clipAction(c);
+      // three re-uploads every skinned mesh's bone texture on every render (main, mirror) even when the pose did not
+      // change; a person far away animates every 3rd frame or not at all. Upload only after a pose change.
+      // Meshes of one character bound to the same bones share one skeleton (one bone texture, not one per mesh).
+      const skm = [], sks = new Set(); o.traverse(m => { if (m.isSkinnedMesh) skm.push(m); });
+      for (let i = 1; i < skm.length; i++) for (let j = 0; j < i; j++) { const a = skm[j].skeleton, b = skm[i].skeleton;
+        if (a !== b && a.bones.length === b.bones.length && a.bones.every((x, k) => x === b.bones[k]) && a.boneInverses.every((M, k) => M.equals(b.boneInverses[k]))) { skm[i].skeleton = a; break; } }
+      for (const m of skm) sks.add(m.skeleton);
+      for (const sk of sks) { const up = sk.update.bind(sk); sk.dirty = true; sk.update = () => { if (sk.dirty) { up(); sk.dirty = false; } }; }
       const bones = {}; o.traverse(b => { if (b.isBone) bones[b.name] = b; });
       const head = bones.Head, neck = bones.neck;
-      this.objs[l] = { o, mixer, acts, head, neck, cur: null, headRest: head ? head.getWorldQuaternion(new THREE.Quaternion()) : null };
+      this.objs[l] = { o, mixer, acts, head, neck, cur: null, headRest: head ? head.getWorldQuaternion(new THREE.Quaternion()) : null, sks: [...sks] };
       this.play(this.objs[l], this.state === 'react' ? this.cheer : this.idle, 0, this.phase);
     }
     return this.objs[l];
@@ -159,18 +167,33 @@ export class Crowd {
   constructor(scene, specs, seed, q) {
     this.scene = scene; this.q = q; this.group = new THREE.Group(); this.group.name = 'people'; scene.add(this.group);
     let s = (seed ^ 0x51ed) >>> 0; const rnd = () => ((s = Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x6d2b79f5 >>> 0) / 4294967296);   // visuals only
-    this.people = []; this.ready = preloadPeople(specs.map(p => p.type)).then(() => Promise.all(specs.map(async sp => this.people.push(new Person(sp, await loadType(sp.type), rnd)))));
+    this.people = []; this.ready = preloadPeople(specs.map(p => p.type)).then(() => Promise.all(specs.map(async sp => this.people.push(new Person(sp, await loadType(sp.type), rnd))))).then(() => this.warmUp(specs));
     const quest = /quest/i.test(q.name);   // profile name is 'Quest 3'
-    this.frame = 0; this.near = quest ? 80 : 170; this.lod0 = quest ? 18 : 32;   // Quest: fewer skinned draws
+    this.quest = quest; this.frame = 0; this.near = quest ? 80 : 170; this.lod0 = quest ? 18 : 32;   // Quest: fewer skinned draws
     // at most this many people drawn (nearest first; each is a skinned draw + bone upload), and at most
     // max0 of them at full LOD: the start area alone has ~40 people inside the Quest draw distance
     this.max = quest ? 18 : 60; this.max0 = quest ? 6 : 16; this.rank = [];
     this.carD = 1e9;
   }
+  // shader warm-up: one LOD0 and one LOD1 clone of each type, out of sight under the first spot, in the scene
+  // while main.js precompiles and for the first few drawn frames (shadow-depth variants), so the first
+  // spectator in range does not compile a skinned program mid-drive
+  async warmUp(specs) {
+    const sp = specs[0]; if (!sp) return;
+    this.warm = []; this.warmN = 0; this.warmSeen = 0;
+    for (const type of new Set(specs.map(p => p.type))) {
+      const T = await loadType(type);
+      for (const l of [0, 1]) { const o = skClone(l ? T.s1 : T.s0); if (l) o.traverse(m => { if (m.isMesh) m.castShadow = false; }); o.position.set(sp.x, sp.y - 400, sp.z); this.warm.push(o); }
+    }
+    let first = null; this.warm[0].traverse(m => { if (!first && m.isSkinnedMesh) first = m; });
+    if (first) first.onBeforeRender = () => { this.warmSeen++; };
+    this.group.add(...this.warm);
+  }
   // cam: camera world position; car: car position (Vector3); dt: s. onCheer(spot) once per spot per pass.
   update(dt, cam, car, carV) {
     this.frame++;
-    const near = this.near, R = this.rank; R.length = 0;
+    const near = this.near, R = this.rank; R.length = 0; let made = 0;
+    if (this.warm && ++this.warmN > 90 && this.warmSeen >= 3) { this.group.remove(...this.warm); this.warm = null; }
     for (const p of this.people) {
       const dx = p.x - cam.x, dz = p.z - cam.z; p.d = Math.sqrt(dx * dx + dz * dz);
       if (p.tree === undefined && p.d <= near) { const c = this.clear ? this.clear(p.x, p.z) : true; if (c !== null) p.tree = c; }   // trunk check once the chunk is live (dressing.js)
@@ -179,7 +202,9 @@ export class Crowd {
     R.sort((a, b) => a.d - b.d);
     for (let i = 0; i < R.length; i++) {
       const p = R[i], d = p.d;
-      const l = i >= this.max ? -1 : d < this.lod0 && i < this.max0 ? 0 : 1;
+      let l = i >= this.max ? -1 : d < this.lod0 && i < this.max0 ? 0 : 1;
+      // at most one new clone (SkeletonUtils.clone + a new bone texture) per frame; the rest keep their LOD a frame longer
+      if (l >= 0 && !p.objs[l] && made++ > 0) l = p.lod >= 0 ? p.lod : -1;
       p.setLod(l, this.group);
       if (l < 0) continue;
       // reaction to the car: close and coming, or passing
@@ -191,8 +216,8 @@ export class Crowd {
       p.look += ((cd < 90 ? 1 : 0) - p.look) * Math.min(1, dt * 3);
       // animation rate by distance
       p.acc += dt;
-      const every = d < 70 ? 1 : d < 120 ? 3 : 0;
-      if (every && (this.frame % every === 0)) { L.mixer.update(p.acc); p.acc = 0; if (p.look > 0.01 && d < 70) this.headLook(p, L, car); }
+      const every = d < (this.quest ? 30 : 70) ? 1 : d < 70 ? 2 : d < 120 ? 3 : 0;   // Quest: 36 Hz animation past 30 m
+      if (every && (this.frame % every === 0)) { L.mixer.update(p.acc); p.acc = 0; if (p.look > 0.01 && d < 70) this.headLook(p, L, car); for (const sk of L.sks) sk.dirty = true; }
     }
   }
   // head / neck turn toward the car (additive on the clip, clamped relative to the body)

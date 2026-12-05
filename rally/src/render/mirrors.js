@@ -20,14 +20,27 @@ export class Mirrors {
     Object.assign(this, { renderer, scene, car, veg, frame: 0, glass: [] });
     const spec = car.mirrors; if (!spec?.length) return;
     const quest = /quest/i.test(q.name || ''), w = quest ? 256 : 512;
-    this.every = quest ? 2 : 1;
-    this.rt = new THREE.WebGLRenderTarget(w, w / 2, { type: THREE.HalfFloatType, depthBuffer: true, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.every = quest ? 3 : 1;
+    // Shader variants: three draws into a plain render target linear and without tone mapping, so every material
+    // the mirror met first compiled a second program mid-drive (up to 200 ms on Quest). Without post (Quest) the
+    // main pass draws to the screen / XR target tone-mapped and sRGB-encoded; flagging the mirror target like an XR
+    // target gives its draws exactly those program parameters (shared programs, nothing new to compile). Its texture
+    // is stored as plain RGBA8 (no hardware sRGB), so the glass shows the encoded, tone-mapped image as it is.
+    // With post (PC) the main pass itself draws linear into a half-float target, which the mirror already matches.
+    this.shared = !q.post;
+    this.rt = new THREE.WebGLRenderTarget(w, w / 2, { type: this.shared ? THREE.UnsignedByteType : THREE.HalfFloatType, depthBuffer: true, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    if (this.shared) { this.rt.isXRRenderTarget = true; this.rt.texture.colorSpace = renderer.outputColorSpace; this.rt.texture.internalFormat = 'RGBA8'; }
     const vfov = 2 * Math.atan(Math.tan(HFOV * Math.PI / 360) / 2) * 180 / Math.PI;
-    const cam = this.cam = new THREE.PerspectiveCamera(vfov, 2, 0.3, Math.min(q.view || 600, 600));
+    const cam = this.cam = new THREE.PerspectiveCamera(vfov, 2, 0.3, Math.min(q.view || 600, quest ? 260 : 600));   // Quest: fog hides the rest at mirror size
     cam.position.set(0, spec.camY ?? 1.42, spec.camZ ?? -0.6); cam.rotation.set(-0.035, 0, 0);   // roof, looking back (a camera looks along its -z: the car's rear), slightly down
     car.model.add(cam);
     // the glass: reflectance ~80 %, unlit (the image is already lit), tone-mapped with the frame
     const mat = new THREE.MeshBasicMaterial({ map: this.rt.texture, color: 0xcccccc, fog: false });
+    if (this.shared) {   // the image is already tone-mapped and encoded: pass it through (0xe6 on encoded values ~ 80 % linear)
+      mat.color.setHex(0xe6e6e6, THREE.LinearSRGBColorSpace); mat.toneMapped = false;
+      mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <colorspace_fragment>', ''); };
+      mat.customProgramCacheKey = () => 'mirrorRaw';
+    }
     const eye = car.eye.clone().sub(car.model.position);   // the driver's eye in the model frame
     const tx = Math.tan(HFOV * Math.PI / 360), ty = tx / 2;
     for (const m of spec) {

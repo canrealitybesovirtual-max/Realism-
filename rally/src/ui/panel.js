@@ -4,7 +4,7 @@ const CSS = `
 .ui-modal{position:fixed;inset:0;display:grid;place-items:center;background:#020406b8;z-index:20;animation:ui-fade var(--t-med,.3s) var(--ease,ease) both}
 .ui-modal[hidden]{display:none}
 .ui-panel [hidden],#prestage[hidden]{display:none!important}
-.ui-panel{width:min(600px,94vw);max-height:88vh;overflow:auto;padding:22px 24px;background:var(--panel,#10151bf2);border:1px solid var(--line,#26313c);border-radius:var(--r-l,16px);box-shadow:var(--sh,0 18px 50px #000a);color:var(--ink,#eef1f4);font:var(--f-m,14px)/1.45 var(--font,system-ui,sans-serif);animation:ui-pop var(--t-med,.3s) var(--ease,ease) both;position:relative}
+.ui-panel{width:min(600px,94vw);max-height:88vh;overflow:auto;padding:22px 24px;background:#10151b;border:1px solid var(--line,#26313c);border-radius:var(--r-l,16px);box-shadow:var(--sh,0 18px 50px #000a);color:var(--ink,#eef1f4);font:var(--f-m,14px)/1.45 var(--font,system-ui,sans-serif);animation:ui-pop var(--t-med,.3s) var(--ease,ease) both;position:relative}
 .ui-panel::before{content:"";position:absolute;left:0;top:0;right:0;height:3px;border-radius:var(--r-l,16px) var(--r-l,16px) 0 0;background:linear-gradient(90deg,var(--accent,#ffc21a) 0 40%,var(--accent-2,#ff5a36) 40% 55%,transparent 55%)}
 .ui-panel.wide{width:min(980px,96vw)}
 .ui-panel h2{display:flex;align-items:center;gap:10px;margin:0 0 14px;font:italic 900 var(--f-xl,24px)/1.1 var(--font,system-ui);letter-spacing:.04em;text-transform:uppercase}

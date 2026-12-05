@@ -5,6 +5,7 @@ import * as THREE from 'three';
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _bend = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _wq = new THREE.Quaternion();
+const _hm = new THREE.Matrix4();   // handQuat runs per hand per frame: no allocation
 
 // world quaternion of a bone's parent (identity for a root)
 function parentWorldQuat(bone, out) { return bone.parent ? bone.parent.getWorldQuaternion(out) : out.identity(); }
@@ -58,7 +59,7 @@ export function handQuat(side, fingers, thumb, out = new THREE.Quaternion()) {
   const X = _v1.copy(fingers).normalize(); if (side < 0) X.negate();
   const Z = _v2.copy(thumb).addScaledVector(X, -thumb.dot(X)).normalize();
   const Y = _d.crossVectors(Z, X).normalize();
-  return out.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
+  return out.setFromRotationMatrix(_hm.makeBasis(X, Y, Z));
 }
 
 // curl the fingers (Mixamo names, sanitised by GLTFLoader: 'mixamorigLeftHandIndex1'). amount 0..1 per joint set.

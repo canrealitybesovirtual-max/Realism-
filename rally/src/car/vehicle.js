@@ -225,10 +225,13 @@ export class Vehicle {
     const m = this.tyreMod?.[s]; if (m) mu *= m.grip;   // compound (src/car/setup.js)
     return mu * tw * (1 - wh.wear * 0.15);
   }
-  update(dt) {
+  // maxSteps: after a long frame the solo game catches up at most this many 240 Hz steps and drops the rest
+  // (the car runs a few ms slow once) so a hitch cannot make the next frame longer (spiral); multiplayer
+  // passes more, its times run on the shared clock
+  update(dt, maxSteps = 24) {
     const t0 = performance.now();
     this.acc = Math.min(this.acc + dt, 0.1);
-    while (this.acc >= DT) { this.step(DT); this.acc -= DT; }
+    for (let n = 0; this.acc >= DT; n++) { if (n >= maxSteps) { this.acc %= DT; break; } this.step(DT); this.acc -= DT; }
     this.ms = this.ms * 0.9 + (performance.now() - t0) * 0.1;
   }
   step(dt) {

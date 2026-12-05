@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { CHUNK, KIND, IREC } from '../gen/chunk.js';
 import { VegPool } from './vegpool.js';
 
+const FAR_SLICE = 4096;          // horizon vertices uploaded per frame during a rebuild (~160 KB)
+const farSphere = d => new THREE.Sphere(new THREE.Vector3(d.bs[0], d.bs[1], d.bs[2]), d.bs[3]);
 const RINGS = [75, 260, 620];     // LOD 0 / 1 / 2 boundaries (m); beyond = LOD 3
 export class Chunks {
   constructor(scene, world, mats, lib, q) {
@@ -33,9 +35,6 @@ export class Chunks {
   }
   onFar(d) {
     this.farBusy = false;
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(d.col, 3)); g.setAttribute('aCan', new THREE.BufferAttribute(d.can, 1)); g.setIndex(new THREE.BufferAttribute(d.idx, 1));
-    if (d.nor) g.setAttribute('normal', new THREE.BufferAttribute(d.nor, 3)); else g.computeVertexNormals();   // worker-computed
-    if (d.bs) g.boundingSphere = new THREE.Sphere(new THREE.Vector3(d.bs[0], d.bs[1], d.bs[2]), d.bs[3]); else g.computeBoundingSphere();
     if (!this.farMat) {
       this.farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 });
       // the coarse horizon grid (50-110 m cells) bridges hollows inside the streamed radius and poked
@@ -66,13 +65,41 @@ export class Chunks {
       };
       this.farMat.customProgramCacheKey = () => 'far4';
     }
-    const m = new THREE.Mesh(g, this.farMat); m.position.set(d.x, 0, d.z); m.renderOrder = -0.5;
-    if (this.far) { this.scene.remove(this.far); this.far.geometry.dispose(); }
-    this.far = m; this.scene.add(m); this.onAdd?.(m);
+    // Double buffer: the grid is the same every rebuild (same vertex count, same index), so a rebuild is written
+    // into the hidden geometry a slice per frame (bufferSubData) and swapped in when all of it is on the GPU;
+    // a new 26k-vertex geometry uploaded whole (~1.7 MB with its index) was a frame spike every 700 m.
+    const n = d.pos.length / 3, A = [['position', d.pos, 3], ['normal', d.nor, 3], ['color', d.col, 3], ['aCan', d.can, 1]];
+    if (!this.far || !this.farBack || this.farBack.attributes.position.count !== n) {
+      const idx = new THREE.BufferAttribute(d.idx, 1);
+      const mk = copy => { const g = new THREE.BufferGeometry(); for (const [k, a, sz] of A) g.setAttribute(k, new THREE.BufferAttribute(copy ? a.slice() : a, sz).setUsage(THREE.DynamicDrawUsage)); g.setIndex(idx); return g; };
+      if (this.far) { this.scene.remove(this.far, this.farUp); this.far.geometry.dispose(); this.farBack.dispose(); }
+      const g = mk(true); g.boundingSphere = farSphere(d);
+      this.far = new THREE.Mesh(g, this.farMat); this.far.position.set(d.x, 0, d.z); this.far.renderOrder = -0.5;
+      // the uploader: the back geometry, drawn with an empty range (no draw call) so three uploads its pending
+      // ranges every frame; it is in the scene from the start so its first (whole) upload happens while loading
+      this.farBack = mk(false); this.farUp = new THREE.Mesh(this.farBack, this.farMat); this.farUp.frustumCulled = false; this.farUp.geometry.setDrawRange(0, 0);
+      this.farUp.onBeforeRender = () => { if (this.farQ) this.farQ.up = this.farQ.v; };
+      this.farQ = null; this.scene.add(this.far, this.farUp); this.onAdd?.(this.far); this.onAdd?.(this.farUp);
+      return;
+    }
+    this.farQ = { d, A, n, v: 0, up: 0 };
+  }
+  // one slice of a pending horizon rebuild per frame; swap once the renderer has uploaded all of it
+  farStep() {
+    const F = this.farQ; if (!F) return;
+    if (F.v >= F.n) {
+      if (F.up < F.n) return;
+      const g = this.farBack, front = this.far.geometry;
+      g.setDrawRange(0, Infinity); g.boundingSphere = farSphere(F.d); this.far.geometry = g; this.far.position.set(F.d.x, 0, F.d.z);
+      front.setDrawRange(0, 0); this.farBack = this.farUp.geometry = front; this.farQ = null; return;
+    }
+    const e = Math.min(F.n, F.v + FAR_SLICE), g = this.farBack;
+    for (const [k, a, sz] of F.A) { const at = g.attributes[k]; at.array.set(a.subarray(F.v * sz, e * sz), F.v * sz); at.addUpdateRange(F.v * sz, (e - F.v) * sz); at.needsUpdate = true; }
+    F.v = e;
   }
   lodFor(d) { const s = this.q.lodScale; return d < RINGS[0] * s ? 0 : d < RINGS[1] * s ? 1 : d < RINGS[2] * s ? 2 : 3; }
   update(pos, vel, budgetMs = 4) {
-    this.focus.copy(pos).addScaledVector(vel, 2.0); this.farUpdate(pos);          // predictive: where the car will be in 2 s
+    this.focus.copy(pos).addScaledVector(vel, 2.0); this.farUpdate(pos); this.farStep();          // predictive: where the car will be in 2 s
     const R = this.q.view, f = this.focus, cr = Math.ceil(R / CHUNK), fcx = Math.floor(f.x / CHUNK), fcz = Math.floor(f.z / CHUNK);
     const want = [];
     for (let a = -cr; a <= cr; a++) for (let b = -cr; b <= cr; b++) {
