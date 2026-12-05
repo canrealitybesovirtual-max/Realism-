@@ -29,8 +29,10 @@ const qY180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0)
 const UP = new THREE.Vector3(0, 1, 0);
 // rumble amplitude per surface (road feel through the rim)
 const SURF_RUMBLE = { gravel: 0.32, asphalt: 0.07, mud: 0.2, snow: 0.14, ice: 0.04, sand: 0.24 };
-// dash display, relative to the driver's eye (car space): toward the centre, down, forward
-const HUD_POS = { dx: 0.33, dy: -0.1, dz: 0.6 };
+// dash display, relative to the driver's eye (car space): toward the centre, down, forward. Sized and
+// placed like a real rally data display (Cosworth / MoTeC class, about 18 x 7 cm) on the top of the
+// dash, just right of the steering wheel rim, angled up at the eye
+const HUD_POS = { dx: 0.29, dy: -0.21, dz: 0.6 }, HUD_W = 0.18, HUD_H = 0.07;
 const clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;
 // levers: a squeezing hand this close to the knob grabs it; handbrake full at this pull (m back),
 // the sequential lever shifts at this throw (m) and re-arms once back near the middle
@@ -303,28 +305,35 @@ export class VRSeat {
   // ---- HUD
   drawHud(veh, st, road) {
     const H = this.hud, now = performance.now(); if (now - H.t < 60) return;
-    const kmh = Math.round(Math.abs(veh.speed) * 3.6), gear = veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : String(veh.gear - 1);
+    const mph = this.units === 'mph', spd = Math.round(Math.abs(veh.speed) * (mph ? 2.236936 : 3.6)), gear = veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : String(veh.gear - 1);
     const pace = (typeof document !== 'undefined' && document.getElementById('pace')?.textContent) || '', msg = (typeof document !== 'undefined' && document.getElementById('note')?.textContent) || '';
-    const time = fmt(st.t || 0), prog = `${(veh.s / 1000).toFixed(2)} / ${(road.L / 1000).toFixed(1)} km`;
-    const key = [kmh, gear, time, prog, pace, msg, Math.round(veh.rpm / 250)].join('|'); if (key === H.key) return;
+    const time = fmt(st.t || 0), prog = `${(veh.s / 1000).toFixed(2)}/${(road.L / 1000).toFixed(1)} km`;
+    const lights = Math.round(Math.min(1, Math.max(0, (veh.rpm - 4200) / 3200)) * 15);
+    const key = [spd, gear, time, prog, pace, msg, lights].join('|'); if (key === H.key) return;
     H.key = key; H.t = now;
+    // layout of a motorsport display (1024 x 398 px = 18 x 7 cm): shift lights across the top, speed |
+    // gear | stage time, the call (or a message) in a strip along the bottom
     const x = H.ctx, w = H.cv.width, h = H.cv.height;
-    x.clearRect(0, 0, w, h); x.fillStyle = 'rgba(6,8,11,0.82)'; roundRect(x, 4, 4, w - 8, h - 8, 28); x.fill();
-    x.strokeStyle = 'rgba(212,160,23,0.6)'; x.lineWidth = 3; x.stroke();
-    // rpm bar
-    const f = Math.min(1, veh.rpm / 7600); for (let i = 0; i < 24; i++) { x.fillStyle = i / 24 < f ? (i > 20 ? '#ff3b30' : i > 16 ? '#ffc400' : '#3ccf5a') : '#1c2228'; x.fillRect(34 + i * 40, 26, 32, 22); }
-    x.textBaseline = 'alphabetic'; x.textAlign = 'left'; x.fillStyle = '#f2f4f6';
-    x.font = 'bold 150px ui-monospace,monospace'; x.fillText(String(kmh), 30, 205);
-    x.font = '36px system-ui,sans-serif'; x.fillStyle = '#8d99a6'; x.fillText('km/h', 34, 248);
-    x.textAlign = 'center'; x.font = 'bold 150px ui-monospace,monospace'; x.fillStyle = '#ffcf4a'; x.fillText(gear + (veh.auto ? '' : ''), 470, 205);
-    x.font = '30px system-ui'; x.fillStyle = '#8d99a6'; x.fillText(veh.auto ? 'auto' : 'manual', 470, 248);
-    x.textAlign = 'right'; x.fillStyle = '#f2f4f6'; x.font = 'bold 76px ui-monospace,monospace'; x.fillText(time, w - 30, 150);
-    x.font = '34px ui-monospace,monospace'; x.fillStyle = '#8d99a6'; x.fillText(prog, w - 30, 205);
-    if (st.best) x.fillText('best ' + fmt(st.best), w - 30, 248);
-    // pacenote / message strip
-    x.textAlign = 'center'; const line = msg || pace;
-    if (line) { x.fillStyle = msg ? '#f2f4f6' : '#ffcf4a'; let fs = 70; x.font = `bold ${fs}px system-ui,sans-serif`; while (x.measureText(line).width > w - 60 && fs > 30) { fs -= 4; x.font = `bold ${fs}px system-ui,sans-serif`; } x.fillText(line, w / 2, 360); }
-    if (pace && msg) { x.font = 'bold 46px system-ui'; x.fillStyle = '#ffcf4a'; x.fillText(pace.slice(0, 40), w / 2, 440); }
+    x.fillStyle = '#07090c'; x.fillRect(0, 0, w, h);
+    x.strokeStyle = '#2a3038'; x.lineWidth = 6; x.strokeRect(3, 3, w - 6, h - 6);
+    for (let i = 0; i < 15; i++) { x.fillStyle = i < lights ? (i >= 12 ? '#ff2a20' : i >= 7 ? '#ffb000' : '#2bff4a') : '#161a1e'; x.fillRect(24 + i * 66, 16, 56, 26); }
+    x.textBaseline = 'alphabetic'; x.fillStyle = '#f2f4f6';
+    x.textAlign = 'right'; x.font = 'bold 132px ui-monospace,Menlo,monospace'; x.fillText(String(spd), 330, 196);
+    x.textAlign = 'left'; x.font = 'bold 30px system-ui,sans-serif'; x.fillStyle = '#8d99a6'; x.fillText(mph ? 'MPH' : 'KM/H', 30, 238);
+    x.textAlign = 'center'; x.font = 'bold 190px ui-monospace,Menlo,monospace'; x.fillStyle = lights >= 14 ? '#ff2a20' : '#ffcf4a'; x.fillText(gear, 476, 218);
+    x.font = 'bold 26px system-ui,sans-serif'; x.fillStyle = '#8d99a6'; x.fillText(veh.auto ? 'AUTO' : 'SEQ', 476, 250);
+    x.textAlign = 'right'; x.fillStyle = '#f2f4f6'; x.font = 'bold 66px ui-monospace,Menlo,monospace'; x.fillText(time, w - 26, 130);
+    x.font = 'bold 30px ui-monospace,Menlo,monospace'; x.fillStyle = '#8d99a6'; x.fillText(prog, w - 26, 184);
+    if (st.best) x.fillText('BEST ' + fmt(st.best), w - 26, 226);
+    // the call strip
+    x.fillStyle = '#10141a'; x.fillRect(12, 270, w - 24, 116);
+    const line = msg || pace;
+    if (line) {
+      x.textAlign = 'center'; x.fillStyle = msg ? '#f2f4f6' : '#ffcf4a'; let fs = 64; x.font = `bold ${fs}px system-ui,sans-serif`;
+      while (x.measureText(line).width > w - 60 && fs > 30) { fs -= 4; x.font = `bold ${fs}px system-ui,sans-serif`; }
+      x.fillText(line, w / 2, pace && msg ? 322 : 350);
+      if (pace && msg) { x.font = 'bold 40px system-ui,sans-serif'; x.fillStyle = '#ffcf4a'; x.fillText(pace.slice(0, 44), w / 2, 372); }
+    }
     H.tex.needsUpdate = true;
   }
   // ---- haptics (Quest Browser: hapticActuators[0].pulse; a new pulse replaces the running one)
@@ -381,10 +390,10 @@ export class VRSeat {
 }
 
 function makeHud() {
-  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 480;
-  const ctx = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = Math.round(1024 * HUD_H / HUD_W);   // ~5.7 px per mm: crisp at arm's length on Quest 3
+  const ctx = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.minFilter = THREE.LinearMipmapLinearFilter;
   const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false, fog: false, depthWrite: false, depthTest: false });   // no depth test: stays readable whatever the cockpit model does
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.15), mat); mesh.name = 'vr-hud'; mesh.renderOrder = 50;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(HUD_W, HUD_H), mat); mesh.name = 'vr-hud'; mesh.renderOrder = 50;
   return { cv, ctx, tex, mesh, key: '', t: 0 };
 }
 function makeVignette() {
@@ -396,7 +405,6 @@ function makeVignette() {
   });
   const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.renderOrder = 999; m.name = 'vr-vignette'; return m;
 }
-function roundRect(x, a, b, w, h, r) { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + h, r); x.arcTo(a + w, b + h, a, b + h, r); x.arcTo(a, b + h, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath(); }
 const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 export { WHEEL };
 // menu: VR comfort selects (index.html) <-> saved options

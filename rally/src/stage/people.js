@@ -126,6 +126,7 @@ class Person {
   obj(l) {
     if (!this.objs[l]) {
       const src = l ? this.T.s1 : this.T.s0, o = skClone(src), clips = l ? this.T.clips1 : this.T.clips0;
+      if (l) o.traverse(m => { if (m.isMesh) m.castShadow = false; });   // far LOD: no shadow pass draw (contact is lost in the cascade anyway)
       const mixer = new THREE.AnimationMixer(o), acts = {};
       for (const [n, c] of Object.entries(clips)) acts[n] = mixer.clipAction(c);
       const bones = {}; o.traverse(b => { if (b.isBone) bones[b.name] = b; });
@@ -159,16 +160,26 @@ export class Crowd {
     this.scene = scene; this.q = q; this.group = new THREE.Group(); this.group.name = 'people'; scene.add(this.group);
     let s = (seed ^ 0x51ed) >>> 0; const rnd = () => ((s = Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x6d2b79f5 >>> 0) / 4294967296);   // visuals only
     this.people = []; this.ready = preloadPeople(specs.map(p => p.type)).then(() => Promise.all(specs.map(async sp => this.people.push(new Person(sp, await loadType(sp.type), rnd)))));
-    this.frame = 0; this.near = q.name === 'quest' ? 120 : 170; this.lod0 = q.name === 'quest' ? 22 : 32;
+    const quest = /quest/i.test(q.name);   // profile name is 'Quest 3'
+    this.frame = 0; this.near = quest ? 80 : 170; this.lod0 = quest ? 18 : 32;   // Quest: fewer skinned draws
+    // at most this many people drawn (nearest first; each is a skinned draw + bone upload), and at most
+    // max0 of them at full LOD: the start area alone has ~40 people inside the Quest draw distance
+    this.max = quest ? 18 : 60; this.max0 = quest ? 6 : 16; this.rank = [];
     this.carD = 1e9;
   }
   // cam: camera world position; car: car position (Vector3); dt: s. onCheer(spot) once per spot per pass.
   update(dt, cam, car, carV) {
     this.frame++;
-    const near = this.near;
+    const near = this.near, R = this.rank; R.length = 0;
     for (const p of this.people) {
-      const dx = p.x - cam.x, dz = p.z - cam.z, d = Math.sqrt(dx * dx + dz * dz);
-      const l = d > near ? -1 : d < this.lod0 ? 0 : 1;
+      const dx = p.x - cam.x, dz = p.z - cam.z; p.d = Math.sqrt(dx * dx + dz * dz);
+      if (p.tree === undefined && p.d <= near) { const c = this.clear ? this.clear(p.x, p.z) : true; if (c !== null) p.tree = c; }   // trunk check once the chunk is live (dressing.js)
+      if (p.tree && p.d <= near) R.push(p); else p.setLod(-1, this.group);
+    }
+    R.sort((a, b) => a.d - b.d);
+    for (let i = 0; i < R.length; i++) {
+      const p = R[i], d = p.d;
+      const l = i >= this.max ? -1 : d < this.lod0 && i < this.max0 ? 0 : 1;
       p.setLod(l, this.group);
       if (l < 0) continue;
       // reaction to the car: close and coming, or passing

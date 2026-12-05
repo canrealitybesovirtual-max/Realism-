@@ -147,16 +147,23 @@ vec2 octEnc(vec3 d){ d.y = max(d.y, .02); d /= (abs(d.x) + abs(d.y) + abs(d.z));
 void frameBasis(vec3 d, out vec3 x, out vec3 y){ vec3 up = abs(d.y) > .999 ? vec3(0.,0.,-1.) : vec3(0.,1.,0.); x = normalize(cross(up, d)); y = cross(d, x); }
 vec2 frameUV(vec2 cell, vec3 P){ vec3 d = octDec(cell / (uN - 1.)); vec3 x, y; frameBasis(d, x, y); vec3 q = P - vec3(0., uCy, 0.); return vec2(dot(q, x), dot(q, y)) / uR * .5 + .5; }
 `;
-function impostorMaterial(cTex, nTex, t, q, depth = false) {
+// Far band (world/vegpool.js): the impostor buffer holds every tree of every live chunk and only changes
+// when a chunk arrives or leaves; instances within the near bands of IMPREF (the point the pool last
+// classified from) collapse here, so moving the camera never rewrites / re-uploads the far buffer.
+// A dead slot (freed chunk) has instanceMatrix[3].w = 0.
+export const IMPREF = { value: new THREE.Vector3(1e9, 0, 0) };
+function impostorMaterial(cTex, nTex, t, q, depth = false, near = { value: 0 }) {
   const m = depth ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: 0.5, map: cTex })
     : new THREE.MeshStandardMaterial({ map: cTex, alphaTest: 0.45, roughness: 0.9, metalness: 0, alphaToCoverage: !depth && q.msaa > 0 });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { uN: { value: t.n }, uR: { value: t.R }, uCy: { value: t.cy }, tImpN: { value: nTex } }, VU);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + IMP_VERT + 'varying vec3 vWgt; varying vec4 vCells; varying vec2 vCell2;')
+    Object.assign(s.uniforms, { uN: { value: t.n }, uR: { value: t.R }, uCy: { value: t.cy }, tImpN: { value: nTex }, uImpRef: IMPREF, uImpNear: near }, VU);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + IMP_VERT + 'uniform vec3 uImpRef; uniform float uImpNear; varying vec3 vWgt; varying vec4 vCells; varying vec2 vCell2;')
       .replace('#include <begin_vertex>', `
-        mat4 imM_ = modelMatrix;
+        mat4 imM_ = modelMatrix; bool imOff_ = false;
         #ifdef USE_INSTANCING
         imM_ = modelMatrix * instanceMatrix;
+        imOff_ = imM_[3].w < .5 || distance(imM_[3].xz, uImpRef.xz) <= uImpNear;   // dead slot, or drawn by a near band
+        if (imM_[3].w < .5) imM_ = modelMatrix;
         #endif
         vec3 imCam_ = (inverse(imM_) * vec4(cameraPosition, 1.)).xyz;
         vec3 imV_ = normalize(imCam_ - vec3(0., uCy, 0.)); imV_.y = max(imV_.y, .02); imV_ = normalize(imV_);
@@ -169,6 +176,7 @@ function impostorMaterial(cTex, nTex, t, q, depth = false) {
         vF0 = frameUV(imC0_, transformed); vF1 = frameUV(imC1_, transformed); vF2 = frameUV(imC2_, transformed);
         vWgt = imW_; vCells = vec4(imC0_, imC1_); vCell2 = imC2_;
         mat3 imNm_ = mat3(viewMatrix) * mat3(imM_); vBX = normalize(imNm_[0]); vBY = normalize(imNm_[1]); vBZ = normalize(imNm_[2]);
+        if (imOff_) transformed = vec3(0.);   // all four corners on one point: nothing rasterised
       `)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0., 0., 1.);');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
@@ -192,7 +200,7 @@ function impostorMaterial(cTex, nTex, t, q, depth = false) {
   // the shadow pass draws the depth material with shadowSide[material.side] (FrontSide -> BackSide),
   // which culled every camera-facing impostor quad: far trees cast no shadow at all
   if (!depth) m.shadowSide = THREE.DoubleSide;
-  m.customProgramCacheKey = () => 'imp2' + (depth ? 'd' : '');
+  m.customProgramCacheKey = () => 'imp3' + (depth ? 'd' : '');
   return m;
 }
 let impQuad; const quad = () => impQuad || (impQuad = (() => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5); return g; })());
@@ -253,8 +261,8 @@ export async function buildVegLib(renderer, q, world) {
       const imp = { n: TJ.imp.n, R: Math.hypot(t.height / 2, t.radius) * 1.02, cy: t.height / 2 };
       const cT = vtex(`imp_${id}_c`, { srgb: true, flip: true, q: tq }), nT = vtex(`imp_${id}_n`, { flip: true, q: tq });
       for (const x of [cT, nT]) { x.wrapS = x.wrapT = THREE.ClampToEdgeWrapping; }
-      const mat = snowify(impostorMaterial(cT, nT, imp, q)), dm = impostorMaterial(cT, nT, imp, q, true);
-      parts = [...lodParts, [{ geo: quad(), mat, depthMat: dm, shadow: (q.shadowFar || 0) > BANDS.tree[1] * s * (q.treeScale ?? 1), imp: true }]];
+      const near = { value: 0 }, mat = snowify(impostorMaterial(cT, nT, imp, q, false, near)), dm = impostorMaterial(cT, nT, imp, q, true, near);
+      parts = [...lodParts, [{ geo: quad(), mat, depthMat: dm, shadow: (q.shadowFar || 0) > BANDS.tree[1] * s * (q.treeScale ?? 1), imp: true, impNear: near }]];
     }
     lib[kind] = { bands: band(t.small ? 'sap' : 'tree', parts), obst: t.small ? null : { r: t.trunkR + 0.05, h: 30 }, size: new THREE.Vector3(t.radius * 2, t.height, t.radius * 2), height: t.height };
   }

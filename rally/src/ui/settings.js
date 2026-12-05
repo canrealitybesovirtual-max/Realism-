@@ -63,6 +63,7 @@ export const SCHEMA = [
   ['units', 'kmh', [['kmh', 'km/h'], ['mph', 'mph']], 'Speed units', 'HUD'],
   ['hud', true, 'bool', 'Show HUD (desktop)', 'HUD'],
   ['hudScale', 1, { min: 0.6, max: 1.6, step: 0.05, fmt: pct }, 'HUD size', 'HUD'],
+  ['miniMap', true, 'bool', 'Mini-map (M toggles)', 'HUD'],
   ['hudPos', 'bl', [['bl', 'Bottom left'], ['br', 'Bottom right'], ['tl', 'Top left'], ['tr', 'Top right']], 'HUD position', 'HUD'],
   // co-driver
   ['voice', true, 'bool', 'Spoken pacenotes', 'Co-driver'],
@@ -115,14 +116,18 @@ export function applyHud(e) {
 }
 
 let modal = null;
-const CSS = `.ui-tabs{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 10px}.ui-tabs button{padding:6px 10px;font:600 12px system-ui}
-.ui-tabs button.on{border-color:#d4a017;color:#ffcf4a}.ui-set-help{color:#8d99a6;font-size:11px;margin:-6px 0 6px}
-.ui-set-row output{min-width:72px;text-align:right;color:#ffcf4a;font:12px ui-monospace,monospace}`;
+const CSS = `.ui-tabs{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 12px;padding:4px;background:#0a0e12;border:1px solid var(--line,#26313c);border-radius:var(--r-m,10px)}
+.ui-tabs button{flex:1;padding:7px 10px;font:700 12px var(--font,system-ui);border:0;background:transparent;color:var(--ink-2,#b8c2cc);border-radius:7px}
+.ui-tabs button.on{background:var(--accent,#ffc21a);color:var(--accent-ink,#141006)}.ui-tabs button:hover:not(.on){background:#1e2731;transform:none}
+.ui-set-help{color:var(--mute,#7c8996);font-size:11px;margin:-6px 0 6px}
+.ui-set-row{padding:2px 0;border-bottom:1px solid #ffffff08}
+.ui-set-row output{min-width:72px;text-align:right;color:var(--accent,#ffc21a);font:12px var(--mono,monospace)}
+[role=tabpanel]:not([hidden]){animation:ui-fade .2s ease both}`;
 // The settings panel (menu and pause menu share it), one tab per group. inGame: graphics notes say
 // they apply on the next start.
 export function openSettings({ inGame = false, onClose, tab } = {}) {
   if (!modal) {
-    modal = new Modal('uiSettings', 'Settings');
+    modal = new Modal('uiSettings', 'Settings', null, { iconName: 'gear', wide: true });
     document.head.append(el('style', { textContent: CSS }));
     const tabs = el('div', { className: 'ui-tabs', role: 'tablist' }), pages = {}, sync = [];
     modal.qNote = el('div', { className: 'muted' });

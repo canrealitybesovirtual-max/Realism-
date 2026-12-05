@@ -159,8 +159,10 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   Done: the camera's own body gets a 0.2 m view clip around the eye (fragment discard in the driver's
   material, cockpit view and VR; the shadow keeps the head) plus the hidden head; in VR the spine leans
   with the head (clamped: 5 cm back, 22 cm forward, 16 cm sideways; the head keeps its direction). The
-  clip pose was sitting ~10 cm inside the seat back: the body now sits 16 cm forward with the torso
-  reclined into the seat, eyes still on the car's eye point.
+  clip pose was sitting ~10 cm inside the seat back: the body now sits 12 cm forward with the torso
+  reclined into the seat, eyes still on the car's eye point. The model's arms are short for a real
+  rally wheel: scaled 1.18 at the shoulder, and a hand target beyond reach (top of the rim) brings the
+  shoulders toward it.
 - A4 Feet press gas, brake and clutch (pedal IK + pedal meshes move).
   Done: src/car/controls.js cuts the Fabia's three floor-hinged pedals, handbrake and shift lever out
   of the interior mesh (shared vertex buffers, 5 small draw calls) onto pivots; pedals follow throttle /
@@ -198,10 +200,36 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
 **D. Settings and assists**
 - D1 Adjustable controls: steering sensitivity, linearity, deadzone, speed-sensitive steering, return
   speed (joystick steering is too sharp), pedal curves.
+  Done: src/input.js shapes keys / pad sticks (deadzone, sensitivity, linearity curve, less lock at
+  speed, slew-limited steering rate and return rate: a flicked stick turns like a hand on a wheel) and
+  throttle / brake curves; the VR thumbstick has its own set (defaults softer: curve 1.8, 2 lock/s);
+  the VR wheel stays direct. Clutch pedal: Left Shift / pad LB. Settings tabs Controls and VR.
 - D2 POV adjust: seat height / forward / back, FOV (desktop), camera shake.
+  Done: src/view.js (desktop cockpit / chase / bonnet, allocation-free): FOV, camera shake (sprung head
+  offset from body acceleration + surface vibration, never in VR), chase distance / height; seat height
+  and fore-aft move car.eye, so the VR rig gets them too. Settings tab View.
 - D3 Assists: traction control, ABS, braking assist / timed corner braking (brakes for the next
   corner at the right point), stability assist, auto clutch, all with levels.
+  Done: src/car/assists.js inside vehicle.step at 240 Hz, no allocations; Off / Low / High each. TC =
+  model-based torque limit trimmed by driven-wheel slip vs the tyre's Pacejka peak; ABS = per-wheel
+  dump / hold / reapply; stability = yaw-rate reference + body slip, brakes outer front / inner rear;
+  corner braking = speed profile from road curvature and crests (what the pacenotes are called from) at
+  this car's grip, brakes from the braking point, HUD cue (BRAKE / brake in N m + corner speed) and aid
+  lamps; manual clutch with stall / restart; auto / manual gears. Auto box no longer shifts up on
+  wheelspin (road-speed check: stops gear hunting; launch times equal or better). Tests:
+  tools/tests/assists.mjs (ABS stops 9-14 % shorter and steers, TC launches faster on gravel / snow /
+  ice, high braking assist takes a pinned-throttle driver through the tightest corner of 3 stages where
+  off crashes, ESC holds RWD slip to 15-23 deg vs 80, stall / restart, zero allocations).
+  Left open: Low braking assist is a late net; a never-lift driver still goes off on fast tarmac.
+  In-headset feel of the defaults (TC / ABS Low on, stick curve) needs the owner.
 - D4 Many more settings (graphics, audio mix, HUD, units, pacenote timing, VR comfort).
+  Done: one schema in src/ui/settings.js (localStorage), tabbed panel: graphics overrides (shadows,
+  view distance, vegetation density, render scale, post, particles: src/quality.js applyOverrides),
+  audio mix (master, engine, effects, ambience, co-driver), HUD (show, size, corner, units), co-driver
+  call timing (pacenotes leadK), VR comfort (vignette, horizon lock, rumble; mirrored into vr.js's
+  'rally.vr'). Left open: engine / effects sliders are passed as audio.mix for src/fx/audio.js (package
+  C) to apply; vignette / rumble strength are on/off in vr.js until it reads the levels; sliders are not
+  pad-adjustable in the panel (keyboard arrows work).
 
 **E. Menus, map and loading**
 - E1 Menu redesign: better graphic design and animations (main, settings, pause, results).
@@ -214,10 +242,25 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
 - F1 Pre-stage area: walk around the car (desktop and VR) before the start.
 - F2 Tuning menu: ride height, camber, toe, spring / damper / anti-roll, brake bias, diff lock,
   gear ratios, tyre compound and pressure (compounds behave differently per surface / weather).
+  Done (physics): src/car/setup.js TUNABLES with ranges (ride height, springs, bump / rebound, bars,
+  camber, toe, brake bias / pressure, diff preload / lock front / rear, centre split / coupling, final
+  drive, 5 ratios, pressure) and 6 compounds (gravel soft / hard, tarmac soft / hard, wet, snow studs)
+  with per-surface grip / wear / heat; camber optimum depends on the stage's tarmac share, pressure
+  trades loose grip against tarmac squirm and carcass stiffness; applySetup writes a per-car copy
+  (veh.C / veh.U, vehicle.configure()). Tested: ride height +40 mm, stiffer roll, bias moves the
+  locking axle, studs on ice. Left open: the tuning menu UI (package E / F1).
 - F3 Money and upgrades: earn money per stage (time, clean run, bonuses); functional upgrades (engine,
   turbo, intake / exhaust, ECU / anti-lag, gearbox, clutch, differentials, brakes, suspension, tyres,
   weight reduction, roll cage stiffness, lights, underbody protection, radiator, reliability / damage
   resistance), each changes the physics; repairs cost money.
+  Done (data + physics + wallet): 17 upgrade lines, 2-3 tiers each with price and exact effects
+  (torque, turbo gain / lag, anti-lag, rev limit, shift time, clutch, brakes, travel, grip, mass, damage
+  taken per area, engine loss when damaged, light reach, repair discount; some unlock tuning ranges);
+  prize(): distance pay + time bonus vs par (speed-profile par) + clean run + no resets, DNF appearance
+  money; repair costs from damage; garage in localStorage. API at the top of setup.js (getGarage, buy,
+  setSetup, rangeOf, applySetup, parTime, prize, award, repair, startDamage). main.js applies the
+  garage setup at stage start. Left open: shop / results / service UI calling award() and repair();
+  lights' reach is exposed as veh.lightRange for the night-stage renderer.
 
 **G. Added by the owner (Dec 5)**
 - G1 Daily seed: everyone drives the same seeded stage each day; leaderboards, top-time ghosts, replays.
@@ -238,3 +281,34 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   broken glass, scrapes, dirt) and mechanical (suspension bent -> pull and camber, steering offset,
   radiator / engine overheating, gearbox losing gears, punctures and rim damage, broken driveshaft).
   Repairs cost money in the service area (G4 / F3).
+
+**Stage dressing, crew and recorded audio (Dec 5)** (src/stage/dressing.js, src/stage/people.js,
+src/fx/audio.js, src/pacenotes.js, crew in src/car/carModel.js; small hooks in main.js)
+- Dressing is planned by `planStage(world, road)`, a pure function of the seed (own rng stream 41, no
+  Math.random, nothing in src/gen touched: determinism.mjs 31/31): start gantry (truss + banner), TC /
+  stage-start boards, start clock (lights + countdown), tents, generator / jerrycans / crates, cones,
+  bollards, tape lines with spectators, start marshal at the driver's window; flying finish gantry,
+  flying-finish and stop boards; chevron boards on the outside of grade 1-2 / hairpin corners (some 3s),
+  caution !-!!! boards before them, marker posts both sides every ~50 m (white reflectors left, red right),
+  hay bales on hairpin / grade-1 apexes and jump landings, spectator spots with tape, marshals and parked
+  (covered) cars at the outside of slow corners and at flat straight spots. Seed 1977 forest: 811 items,
+  126 people, 7 spots, planned in ~20 ms.
+- Drawing: one InstancedMesh per kind / part / LOD (rewritten from 256 m buckets near the camera every
+  6 frames, per-kind draw distance, x0.62 on Quest); breakable items (posts, boards, bales, cones, tape
+  posts) go to veh.props near the car and fly / tumble / lie when broken; restart puts them back.
+- People: Grab3D characters with the anim_library clips retargeted at load (Idle, Look Around, Talking On
+  Phone, Cheering, Clapping, Wave, Pointing); cloned only within 170 m (Quest 80, LOD1 casts no shadow), LOD0 < 32 m, animated
+  every frame < 70 m, every 3rd < 120 m; cheer / wave as the car comes, heads follow it.
+- Crew: rigged driver (hands IK on the real rim, VR gloves when they hold it, head looks into the turn)
+  and co-driver (CoDriver clip, glances up); seated so their eyes are at car.eye (the seat is lowered),
+  the head of the camera's seat is hidden in the cockpit / VR.
+- Audio: recorded engine (5 exterior rpm loops crossfaded + 2 interior loops, load filter), surfaces per
+  surface and speed, wheelspin / squeal, underbody stones, impacts by type, prop hits, gear clunks,
+  anti-lag bangs, biome ambience + rain, positional crowd beds and cheers / air horns at the spots; the
+  synthesiser stays as the fallback. Pacenotes: built from the recorded co-driver words (intercom filter),
+  speech synthesis only for words with no recording ("six", "long", distances > 200); countdown called.
+- Fixed: pacenotes had left and right swapped (road curvature > 0 turns to the driver's right).
+- Left open: no tree check for spectators / tents (saplings can stand among a crowd at the edge of a
+  forest); hairpins are rare on most seeds, so hay bales are mostly on grade-1 apexes; GEN_VERSION not
+  bumped (the dressing adds obstacles to the stage: bump it with the next generator change); crowd heads
+  still allocate a few vectors per frame; driver arm reach to the rim not checked in a headset.

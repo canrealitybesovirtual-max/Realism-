@@ -1,9 +1,13 @@
 // Car and stage sound. Recorded (assets/audio, freesound CC0, see docs/ASSETS.md), with the old
 // synthesiser kept as the fallback while files load or if they fail:
-//  - engine: five steady-rpm loops of one rally car (exterior, 1330..6150 rpm) crossfaded by rpm
-//    (equal power between the two neighbours, each resampled to the exact rpm), shaped by load
-//    (throttle opens a filter and lifts the level; off-throttle is darker and quieter); in the cabin
-//    two interior loops join and the exterior is muffled
+//  - engine: five steady-rpm loops of one rally car (exterior, 1330..6150 rpm) on load and the same
+//    five on overrun (off-load: tools/build_audio.py overrun()), crossfaded by rpm (equal power between
+//    the two neighbours, each resampled to the exact rpm) and by load (smoothed throttle); in the cabin
+//    two interior loops join, the engine bus gets a body boom and everything is muffled (high cut)
+//  - drivetrain (synthesised, no usable CC0 recordings): turbo whistle from a lagged boost model,
+//    blow-off on lift without anti-lag, anti-lag bangs and overrun crackle (recorded bangs), straight-cut
+//    gearbox / diff whine by road speed and load, gear rattle at idle (noise gated at the firing
+//    frequency), shift clunk (recorded select + a synthesised dog-ring thump)
 //  - surface loops per surface (gravel / tarmac / mud / snow / sand), speed sets level and rate;
 //    wheelspin / squeal loops from slip; stones hitting the underbody (random slices of recorded
 //    stone and gravel hits, rate from speed on loose surfaces)
@@ -15,21 +19,27 @@ import { BIOMES, WEATHER } from '../gen/world.js';
 
 const BASE = new URL('../../assets/audio/', import.meta.url).href;
 const ENGINE = [['rally_ext_1330', 1330], ['rally_ext_2500', 2500], ['rally_ext_4000', 4000], ['rally_ext_5600', 5600], ['rally_ext_6150', 6150]];
+const OFF = [['rally_off_1330', 1330], ['rally_off_2500', 2500], ['rally_off_4000', 4000], ['rally_off_5600', 5600], ['rally_off_6150', 6150]];
 const CABIN = [['interior_3100', 3100], ['interior_4000', 4000]];
 const SURF = { gravel: 'surface/gravel_tyres_1', gravelIn: 'surface/gravel_interior', asphalt: 'surface/tarmac_interior_2', mud: 'surface/offroad_4x4_dirt_puddles', snow: 'surface/snow_ice_tyres', sand: 'surface/gravel_road' };
 const SURF_OF = { gravel: 'gravel', grass: 'gravel', sand: 'sand', mud: 'mud', snow: 'snow', ice: 'snow', asphalt: 'asphalt' };
 const SHOTS = ['impact/car_crash', 'impact/metal_hit', 'impact/collision', 'impact/fast_collision', 'impact/clank_collision', 'impact/tree_trunk_hits', 'impact/rock_smash', 'impact/hood_impact',
-  'surface/stones_hits', 'surface/gravel_impacts', 'gearbox/gear_select', 'antilag/backfire_1', 'antilag/backfire_2', 'surface/gravel_wheelspin', 'surface/tyre_squeal',
+  'surface/stones_hits', 'surface/gravel_impacts', 'gearbox/gear_select', 'antilag/backfire_1', 'antilag/backfire_2', 'antilag/antilag_bangs', 'antilag/backfire_reverb', 'surface/gravel_wheelspin', 'surface/tyre_squeal',
   'crowd/crowd_cheering', 'crowd/cheer_clap', 'crowd/airhorn_short', 'crowd/large_crowd_distance', 'crowd/applause_large', 'ambience/wind_inside_car'];
 const AMB = { forest: 'ambience/forest_day', tarmac: 'ambience/forest_spring_afternoon', mud: 'ambience/forest_spring_afternoon', snow: 'ambience/wind_in_trees', mountain: 'ambience/mountain_wind_birds', desert: 'ambience/wind_strong_2' };
+const WHEEL_R = 0.31, PINION = 11, MESH = 23;   // tyre radius (m); diff pinion and gearbox mesh teeth (whine pitch)
 let rs = 1; const rnd = () => (rs = (rs * 16807) % 2147483647) / 2147483647;   // sound variation only
 
 export class CarAudio {
-  constructor(world) { this.world = world; this.buf = new Map(); this.rec = false; }
+  constructor(world) { this.world = world; this.buf = new Map(); this.rec = false; this.mix = { engine: 1, effects: 1 }; this.wsum = {}; }
   start() {
     const A = this.ctx = new (window.AudioContext || window.webkitAudioContext)();
     const out = this.out = A.createGain(); out.gain.value = 0.5;
     this.cabin = A.createBiquadFilter(); this.cabin.type = 'lowpass'; this.cabin.frequency.value = 20000; this.cabin.connect(out); out.connect(A.destination);
+    // engine and effects buses (settings mix); the engine bus gets a low shelf in the cabin (body boom)
+    this.boom = A.createBiquadFilter(); this.boom.type = 'lowshelf'; this.boom.frequency.value = 160; this.boom.gain.value = 0; this.boom.connect(this.cabin);
+    this.engBus = A.createGain(); this.engBus.connect(this.boom);
+    this.fxBus = A.createGain(); this.fxBus.connect(this.cabin);
     this.voice = A.createGain(); this.voice.connect(out);           // co-driver intercom (not muffled by the cabin)
     this.world3d = A.createGain(); this.world3d.connect(out);       // positional stage sounds (crowd), outside the car
     this.dry = A.createGain(); this.dry.connect(out);               // ambience bus (its own cabin filter)
@@ -43,20 +53,31 @@ export class CarAudio {
     for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; b = 0.97 * b + 0.03 * w; d[i] = w * 0.6 + b * 2; }
     this.noiseBuf = noiseBuf;
     const noise = () => { const s = A.createBufferSource(); s.buffer = noiseBuf; s.loop = true; s.start(); return s; };
-    this.synthK = A.createGain(); this.synthK.connect(this.cabin);   // fades out once the engine recordings are in
+    this.synthK = A.createGain(); this.synthK.connect(this.engBus);   // fades out once the engine recordings are in
     this.o1 = A.createOscillator(); this.o1.type = 'sawtooth'; this.o2 = A.createOscillator(); this.o2.type = 'square'; this.o3 = A.createOscillator(); this.o3.type = 'sine';
     this.eF = A.createBiquadFilter(); this.eF.type = 'lowpass'; this.eF.Q.value = 3; this.eG = A.createGain(); this.eG.gain.value = 0;
     const g1 = A.createGain(); g1.gain.value = 0.5; const g2 = A.createGain(); g2.gain.value = 0.2; const g3 = A.createGain(); g3.gain.value = 0.6;
     this.o1.connect(g1).connect(this.eF); this.o2.connect(g2).connect(this.eF); this.o3.connect(g3).connect(this.eF); this.eF.connect(this.eG).connect(this.synthK);
     [this.o1, this.o2, this.o3].forEach(o => o.start());
     this.nE = noise(); this.nEF = A.createBiquadFilter(); this.nEF.type = 'bandpass'; this.nEF.Q.value = 1.2; this.nEG = A.createGain(); this.nEG.gain.value = 0; this.nE.connect(this.nEF).connect(this.nEG).connect(this.synthK);
-    this.tb = A.createOscillator(); this.tb.type = 'sine'; this.tbG = A.createGain(); this.tbG.gain.value = 0; this.tb.connect(this.tbG).connect(this.cabin); this.tb.start();
-    this.sK = A.createGain(); this.sK.connect(this.cabin);   // synth surface, fades out with recorded surfaces
+    this.tb = A.createOscillator(); this.tb.type = 'sine'; this.tbG = A.createGain(); this.tbG.gain.value = 0; this.tb.connect(this.tbG).connect(this.engBus); this.tb.start();
+    // turbo: compressor whistle (above) plus intake rush (band-passed noise), both from the boost model
+    this.nT = noise(); this.tF = A.createBiquadFilter(); this.tF.type = 'bandpass'; this.tF.Q.value = 2.5; this.tG = A.createGain(); this.tG.gain.value = 0; this.nT.connect(this.tF).connect(this.tG).connect(this.engBus);
+    // straight-cut gears: diff / final drive mesh (road speed) and gearbox mesh (input shaft) whine
+    this.wh1 = A.createOscillator(); this.wh1.type = 'triangle'; this.wh2 = A.createOscillator(); this.wh2.type = 'triangle';
+    this.whF = A.createBiquadFilter(); this.whF.type = 'bandpass'; this.whF.Q.value = 1.4; this.whF.frequency.value = 1200; this.whG = A.createGain(); this.whG.gain.value = 0;
+    const wh2g = A.createGain(); wh2g.gain.value = 0.6; this.wh1.connect(this.whF); this.wh2.connect(wh2g).connect(this.whF); this.whF.connect(this.whG).connect(this.engBus); this.wh1.start(); this.wh2.start();
+    // gear rattle at idle: metallic noise gated at the firing frequency (torsional pulses knock the gears)
+    this.nR = noise(); this.rF = A.createBiquadFilter(); this.rF.type = 'bandpass'; this.rF.frequency.value = 2600; this.rF.Q.value = 1.8;
+    this.rGate = A.createGain(); this.rGate.gain.value = 0; this.rG = A.createGain(); this.rG.gain.value = 0;
+    this.rLfo = A.createOscillator(); this.rLfo.type = 'square'; this.rLfo.frequency.value = 30; const rDepth = A.createGain(); rDepth.gain.value = 0.5; this.rLfo.connect(rDepth).connect(this.rGate.gain); this.rGate.gain.value = 0.5; this.rLfo.start();
+    this.nR.connect(this.rF).connect(this.rGate).connect(this.rG).connect(this.engBus);
+    this.sK = A.createGain(); this.sK.connect(this.fxBus);   // synth surface, fades out with recorded surfaces
     this.nS = noise(); this.sF = A.createBiquadFilter(); this.sF.type = 'bandpass'; this.sG = A.createGain(); this.sG.gain.value = 0; this.nS.connect(this.sF).connect(this.sG).connect(this.sK);
     this.nC = noise(); this.cF = A.createBiquadFilter(); this.cF.type = 'highpass'; this.cF.frequency.value = 2500; this.cG = A.createGain(); this.cG.gain.value = 0; this.nC.connect(this.cF).connect(this.cG).connect(this.sK);
     this.sq = A.createOscillator(); this.sq.type = 'triangle'; this.sqG = A.createGain(); this.sqG.gain.value = 0; this.sq.connect(this.sqG).connect(this.sK); this.sq.start();
     this.nW = noise(); this.wF = A.createBiquadFilter(); this.wF.type = 'lowpass'; this.wF.frequency.value = 700; this.wG = A.createGain(); this.wG.gain.value = 0; this.nW.connect(this.wF).connect(this.wG).connect(this.cabin);
-    this.prevThr = 0; this.boost = 0; this.gearWas = 2; this.stoneT = 0;
+    this.prevThr = 0; this.boost = 0; this.gearWas = 2; this.stoneT = 0; this.ld = 0; this.crackT = 0; this.wasLift = false;
   }
   // ---------------------------------------------------------------- recordings ------------------
   async get(name) {
@@ -67,20 +88,21 @@ export class CarAudio {
   async load() {
     const A = this.ctx;
     // engine first (it is the sound that matters most)
-    const eng = await Promise.all(ENGINE.map(([n]) => this.get('engine/' + n)));
+    const [eng, off] = await Promise.all([Promise.all(ENGINE.map(([n]) => this.get('engine/' + n))), Promise.all(OFF.map(([n]) => this.get('engine/' + n)))]);
     if (eng.every(Boolean)) {
       this.eLoad = A.createBiquadFilter(); this.eLoad.type = 'lowpass'; this.eLoad.Q.value = 0.7;
       this.eBody = A.createBiquadFilter(); this.eBody.type = 'peaking'; this.eBody.frequency.value = 140; this.eBody.Q.value = 0.9;
       this.eOut = A.createGain(); this.eOut.gain.value = 0;
-      this.eLoad.connect(this.eBody).connect(this.eOut).connect(this.cabin);
-      this.eng = eng.map((b, i) => ({ ...this.loop(b, this.eLoad), rpm: ENGINE[i][1] }));
+      this.eLoad.connect(this.eBody).connect(this.eOut).connect(this.engBus);
+      const hasOff = off.every(Boolean);   // overrun set missing: the on-load loops alone (darker off throttle)
+      this.eng = eng.map((b, i) => ({ on: this.loop(b, this.eLoad), off: hasOff ? this.loop(off[i], this.eLoad) : null, rpm: ENGINE[i][1] }));
       const cab = await Promise.all(CABIN.map(([n]) => this.get('engine/' + n)));
-      if (cab.every(Boolean)) { this.cOut = A.createGain(); this.cOut.gain.value = 0; this.cOut.connect(this.out); this.cab = cab.map((b, i) => ({ ...this.loop(b, this.cOut), rpm: CABIN[i][1] })); }
+      if (cab.every(Boolean)) { this.cOut = A.createGain(); this.cOut.gain.value = 0; this.cOut.connect(this.engBus); this.cab = cab.map((b, i) => ({ ...this.loop(b, this.cOut), rpm: CABIN[i][1] })); }
       this.rec = true;
     }
     // surfaces, one-shots
     const sb = await Promise.all(Object.values(SURF).map(n => this.get(n)));
-    this.sBus = A.createGain(); this.sBus.connect(this.cabin);
+    this.sBus = A.createGain(); this.sBus.connect(this.fxBus);
     this.surf = {}; Object.keys(SURF).forEach((k, i) => { if (sb[i]) this.surf[k] = this.loop(sb[i], this.sBus); });
     this.recSurf = Object.keys(this.surf).length >= 3;
     await Promise.all(SHOTS.map(n => this.get(n)));
@@ -99,7 +121,7 @@ export class CarAudio {
     if (bed) this.beds = [0, 1, 2].map(() => { const p = this.panner(); const l = this.loop(bed, p, 0); return { ...l, p, spot: null }; });
   }
   panner() { const p = this.ctx.createPanner(); p.panningModel = 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = 8; p.maxDistance = 400; p.rolloffFactor = 1.1; p.connect(this.world3d); return p; }
-  shot(name, { gain = 1, rate = 1, dest = this.cabin, off = 0, dur = 0, at = null, lp = 0 } = {}) {
+  shot(name, { gain = 1, rate = 1, dest = this.fxBus, off = 0, dur = 0, at = null, lp = 0 } = {}) {
     const p = this.buf.get(name); if (!p || !this.ctx) return;
     p.then(b => {
       if (!b) return; const A = this.ctx, s = A.createBufferSource(); s.buffer = b; s.playbackRate.value = rate;
@@ -120,32 +142,75 @@ export class CarAudio {
   update(veh, dt, inCabin, stage) {
     if (!this.ctx) return; const A = this.ctx, t = A.currentTime, s = (p, v, k = 0.04) => p.setTargetAtTime(v, t, k);
     const rpm = Math.max(800, veh.rpm), thr = veh.in.throttle * (veh.shiftT > 0 ? 0 : 1), f = rpm / 60 * 2, sp = Math.abs(veh.speed);
-    // ---- engine
+    // ---- engine: rpm crossfade between the recorded points, load crossfade between on-load and overrun
+    const mix = this.mix || {}; s(this.engBus.gain, mix.engine ?? 1, 0.1); s(this.fxBus.gain, mix.effects ?? 1, 0.1);
+    s(this.boom.gain, inCabin ? 5 : 0, 0.2);
+    const lift = thr < 0.1 && rpm > 1700;                        // overrun: throttle shut above idle
+    this.ld += ((lift ? 0 : Math.max(thr, rpm < 1700 ? 0.35 : 0.15)) - this.ld) * Math.min(1, dt / (thr > this.ld ? 0.05 : 0.09));
+    const load = this.ld;
     if (this.rec && this.eng) {
       s(this.synthK.gain, 0, 0.3);
       const E = this.eng; let i = 0; while (i < E.length - 2 && rpm > E[i + 1].rpm) i++;
-      const a = E[i], b = E[i + 1], x = Math.min(1, Math.max(0, (rpm - a.rpm) / (b.rpm - a.rpm)));
-      E.forEach((e, k) => { const w = k === i ? Math.cos(x * Math.PI / 2) : k === i + 1 ? Math.sin(x * Math.PI / 2) : 0; s(e.g.gain, w, 0.03); s(e.s.playbackRate, Math.min(1.9, Math.max(0.55, rpm / e.rpm)), 0.02); });
-      const load = Math.max(thr, 0.08);
+      const x = Math.min(1, Math.max(0, (rpm - E[i].rpm) / (E[i + 1].rpm - E[i].rpm)));
+      const wOn = Math.sqrt(E[0].off ? load : 1), wOff = E[0].off ? Math.sqrt(1 - load) : 0;   // equal power
+      for (let k = 0; k < E.length; k++) {
+        const e = E[k], w = k === i ? Math.cos(x * Math.PI / 2) : k === i + 1 ? Math.sin(x * Math.PI / 2) : 0, r = Math.min(1.9, Math.max(0.55, rpm / e.rpm));
+        s(e.on.g.gain, w * wOn, 0.03); s(e.on.s.playbackRate, r, 0.02);
+        if (e.off) { s(e.off.g.gain, w * wOff, 0.03); s(e.off.s.playbackRate, r, 0.02); }
+      }
       s(this.eLoad.frequency, 900 + load * 7000 + rpm * 0.4, 0.05); s(this.eBody.gain, 2 + load * 4, 0.1);
-      s(this.eOut.gain, (inCabin ? 0.55 : 0.85) * (0.45 + 0.55 * load) * (veh.cutT > 0 ? 0.4 : 1), 0.04);
-      if (this.cab) { const C = this.cab, y = Math.min(1, Math.max(0, (rpm - 3100) / 900)); C.forEach((c, k) => { s(c.g.gain, (k ? Math.sin(y * Math.PI / 2) : Math.cos(y * Math.PI / 2)), 0.05); s(c.s.playbackRate, Math.min(2.1, Math.max(0.4, rpm / c.rpm)), 0.02); }); s(this.cOut.gain, inCabin ? 0.35 * (0.5 + 0.5 * load) : 0, 0.15); }
+      s(this.eOut.gain, (inCabin ? 0.55 : 0.85) * (0.5 + 0.5 * load) * (veh.cutT > 0 ? 0.4 : 1), 0.04);
+      if (this.cab) {
+        const C = this.cab, y = Math.min(1, Math.max(0, (rpm - 3100) / 900));
+        for (let k = 0; k < C.length; k++) { s(C[k].g.gain, k ? Math.sin(y * Math.PI / 2) : Math.cos(y * Math.PI / 2), 0.05); s(C[k].s.playbackRate, Math.min(2.1, Math.max(0.4, rpm / C[k].rpm)), 0.02); }
+        s(this.cOut.gain, inCabin ? 0.35 * (0.5 + 0.5 * load) : 0, 0.15);
+      }
     } else s(this.synthK.gain, 1, 0.1);
     s(this.o1.frequency, f); s(this.o2.frequency, f * 2); s(this.o3.frequency, f * 0.5);
     s(this.eF.frequency, 300 + rpm * 0.35 + thr * 2400); s(this.eG.gain, 0.09 + thr * 0.16);
     s(this.nEF.frequency, f * 3); s(this.nEG.gain, 0.02 + thr * 0.06);
-    this.boost += ((thr > 0.6 && rpm > 3000 ? 1 : 0) - this.boost) * dt * (thr > 0.6 ? 1.5 : 6);
-    s(this.tb.frequency, 2200 + this.boost * 3800); s(this.tbG.gain, this.boost * (this.rec ? 0.008 : 0.018));
-    if (this.prevThr > 0.7 && thr < 0.1 && rpm > 4500) this.pop(3 + (rnd() * 3 | 0));   // anti-lag crackle on lift
-    this.prevThr = thr;
-    if (veh.gear !== this.gearWas) { if (veh.gear > 1 && this.gearWas > 1) this.shot('gearbox/gear_select', { gain: inCabin ? 0.5 : 0.15, rate: 0.9 + rnd() * 0.2, lp: inCabin ? 0 : 2500 }); this.gearWas = veh.gear; }
+    // ---- turbo: boost builds with throttle and revs (slower with a bigger turbo), anti-lag holds it
+    const C = veh.C || {}, als = C.als || 0;
+    const bT = Math.max(thr, lift ? als : 0) * Math.min(1, Math.max(0, (rpm - 2300) / 2500));
+    this.boost += (bT - this.boost) * Math.min(1, dt / (bT > this.boost ? 0.35 + (C.turboLag || 0) : 0.25));
+    s(this.tb.frequency, 1900 + this.boost * 4300 + rpm * 0.15); s(this.tbG.gain, this.boost * this.boost * (this.rec ? 0.011 : 0.018) * (inCabin ? 1.3 : 1));
+    s(this.tF.frequency, 1200 + this.boost * 2600); s(this.tG.gain, this.boost * thr * (inCabin ? 0.05 : 0.035));
+    // ---- lift-off: blow-off (no anti-lag) or anti-lag bangs; overrun crackle at high revs
+    const pedal = veh.in.throttle;                               // the driver's foot (a shift cut is not a lift)
+    if (this.prevThr > 0.6 && pedal < 0.15 && !this.wasLift) {
+      if (als > 0 && rpm > 3200) this.bangs(inCabin, 0.6 + als * 0.4);
+      else { if (this.boost > 0.45) this.blowOff(this.boost, inCabin); if (rpm > 4500) this.pop(2 + (rnd() * 3 | 0), inCabin); }
+      this.wasLift = true;
+    } else if (pedal > 0.3) this.wasLift = false;
+    if (lift && rpm > 3600 && this.rec) {
+      this.crackT -= dt * (als > 0 ? 5 : 1.2) * (rpm - 3000) / 3000;
+      if (this.crackT < 0) { this.crackT = 0.1 + rnd() * 0.5; this.shot('antilag/backfire_2', { gain: (inCabin ? 0.12 : 0.22) * (0.5 + rnd()), rate: 0.9 + rnd() * 0.5, dest: this.engBus, lp: inCabin ? 2500 : 0 }); }
+    }
+    this.prevThr = pedal;
+    // ---- gearbox: whine by road speed (final drive) and input shaft, louder under load or hard overrun
+    const gr = Math.abs(C.gears?.[veh.gear] || 0), fd = C.final || 4.3, wheelHz = sp / (2 * Math.PI * WHEEL_R);
+    s(this.wh1.frequency, 40 + wheelHz * fd * PINION, 0.03); s(this.wh2.frequency, 40 + wheelHz * fd * gr * MESH * 0.5, 0.03);
+    s(this.whF.frequency, 500 + wheelHz * fd * PINION * 1.2, 0.05);
+    const torq = Math.max(load, lift ? 0.6 : 0) * (veh.clutch ?? 1);
+    s(this.whG.gain, Math.min(1, sp / 25) * (0.25 + 0.75 * torq) * (inCabin ? 0.028 : 0.009), 0.06);
+    // ---- gear rattle at idle (light throttle, low revs)
+    s(this.rLfo.frequency, rpm / 30, 0.05);
+    s(this.rG.gain, rpm < 1650 && thr < 0.15 && !veh.stalled ? (inCabin ? 0.05 : 0.018) * (1 - Math.min(1, sp / 8) * 0.5) : 0, 0.08);
+    // ---- shift: dog-ring clunk (recorded select + thump), louder inside
+    if (veh.gear !== this.gearWas) {
+      if (veh.gear !== 1 && this.rec) this.shot('gearbox/gear_select', { gain: inCabin ? 0.5 : 0.15, rate: (veh.gear > this.gearWas ? 1 : 0.85) * (0.9 + rnd() * 0.2), lp: inCabin ? 0 : 2500, dest: this.engBus });
+      this.burst(0.07, 110, inCabin ? 0.35 : 0.12, 'lowpass', this.engBus);
+      if (veh.gear > this.gearWas && veh.gear > 2 && rpm > 5000 && rnd() < 0.35) this.pop(1, inCabin);   // ignition-cut pop
+      this.gearWas = veh.gear;
+    }
     // ---- surface
-    let loose = 0, hard = 0, slip = 0, kind = 'gravel'; const wsum = {};
+    let loose = 0, hard = 0, slip = 0, kind = 'gravel'; const wsum = this.wsum; for (const k in wsum) wsum[k] = 0;
     for (const w of veh.wheels) if (w.contact) { const l = w.surf !== 'asphalt' && w.surf !== 'ice'; if (l) loose++; else hard++; slip = Math.max(slip, w.slipV); kind = w.surf; const k = SURF_OF[w.surf] || 'gravel'; wsum[k] = (wsum[k] || 0) + 0.25; }
     if (this.recSurf) {
       s(this.sK.gain, 0, 0.3);
       const lvl = Math.min(1, sp / 22) ** 0.8;
-      for (const [k, L] of Object.entries(this.surf)) {
+      for (const k in this.surf) {
+        const L = this.surf[k];
         const base = k === 'gravelIn' ? 'gravel' : k, w = (wsum[base] || 0) * (k === 'gravel' ? (inCabin ? 0.35 : 1) : k === 'gravelIn' ? (inCabin ? 1 : 0) : 1);
         s(L.g.gain, w * lvl * (k === 'asphalt' ? 0.5 : 0.75), 0.08); s(L.s.playbackRate, Math.min(1.5, 0.75 + sp * 0.012), 0.1);
       }
@@ -188,16 +253,30 @@ export class CarAudio {
     this.shot(rnd() < 0.5 ? 'crowd/crowd_cheering' : 'crowd/cheer_clap', { at, gain: g, off: rnd() * 2, dur: 4 + rnd() * 3 });
     if (rnd() < 0.6) setTimeout(() => this.shot('crowd/airhorn_short', { at, gain: 0.5 * g, rate: 0.95 + rnd() * 0.1 }), 300 + rnd() * 900);
   }
-  burst(dur, freq, gain, type = 'bandpass') {
+  burst(dur, freq, gain, type = 'bandpass', dest = this.fxBus) {
     const A = this.ctx, t = A.currentTime, n = A.createBufferSource(); n.buffer = this.noiseBuf;
     const f = A.createBiquadFilter(); f.type = type; f.frequency.value = freq; const g = A.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    n.connect(f).connect(g).connect(this.cabin); n.start(t, rnd()); n.stop(t + dur + 0.05);
+    n.connect(f).connect(g).connect(dest); n.start(t, rnd()); n.stop(t + dur + 0.05);
   }
-  pop(n) {
+  // blow-off valve: a short hiss that falls in pitch as the trapped boost vents
+  blowOff(b, inCabin) {
+    const A = this.ctx, t = A.currentTime, n = A.createBufferSource(); n.buffer = this.noiseBuf;
+    const f = A.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.6; f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(900, t + 0.45);
+    const g = A.createGain(), v = (inCabin ? 0.16 : 0.24) * b; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+    n.connect(f).connect(g).connect(this.engBus); n.start(t, rnd()); n.stop(t + 0.55);
+  }
+  // anti-lag on lift: a burst of recorded bangs (a random slice of the take) and a few single backfires
+  bangs(inCabin, k) {
+    if (!this.rec) { this.pop(4, inCabin); return; }
+    this.shot('antilag/antilag_bangs', { gain: (inCabin ? 0.35 : 0.6) * k, off: rnd() * 8, dur: 0.5 + rnd() * 0.6, rate: 0.95 + rnd() * 0.1, dest: this.engBus, lp: inCabin ? 3000 : 0 });
+    this.pop(2 + (rnd() * 2 | 0), inCabin);
+    if (!inCabin && rnd() < 0.5) this.shot('antilag/backfire_reverb', { gain: 0.25 * k, dur: 1.5, dest: this.engBus });
+  }
+  pop(n, inCabin = true) {
     for (let i = 0; i < n; i++) setTimeout(() => {
       if (!this.ctx) return;
-      if (this.rec && this.buf.get('antilag/backfire_1')) this.shot(rnd() < 0.5 ? 'antilag/backfire_1' : 'antilag/backfire_2', { gain: 0.35 + rnd() * 0.3, rate: 0.85 + rnd() * 0.35 });
-      else this.burst(0.06, 180 + rnd() * 120, 0.5, 'lowpass');
+      if (this.rec && this.buf.get('antilag/backfire_1')) this.shot(rnd() < 0.5 ? 'antilag/backfire_1' : 'antilag/backfire_2', { gain: (inCabin ? 0.3 : 0.45) + rnd() * 0.3, rate: 0.85 + rnd() * 0.35, dest: this.engBus, lp: inCabin ? 3000 : 0 });
+      else this.burst(0.06, 180 + rnd() * 120, 0.5, 'lowpass', this.engBus);
     }, i * (60 + rnd() * 90));
   }
   impact(k, what) {

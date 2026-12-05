@@ -76,7 +76,7 @@ export function genChunk(w, road, cx, cz, lod) {
     for (const i of vg.idx) idx.push(v0 + i);
   }
   const terrain = { pos: pos.subarray(0, v * 3), nor: nor.subarray(0, v * 3), mat: mat.subarray(0, v * 8), aux: aux.subarray(0, v * 3), idx: new Uint32Array(idx) };
-  const out = { cx, cz, lod, terrain, road: lod <= 1 ? roadRibbon(w, road, ox, oz) : null, veg: veg(w, road, ox, oz, lod, TF, { H, P, step }) };
+  const out = { cx, cz, lod, terrain, road: lod <= 1 ? roadRibbon(w, road, ox, oz, lod) : null, veg: veg(w, road, ox, oz, lod, TF, { H, P, step }) };
   return out;
 }
 
@@ -183,14 +183,16 @@ function vergeRibbon(w, road, ox, oz, lod) {
 }
 
 // Road deck + shoulders as a ribbon over the samples inside this chunk.
-function roadRibbon(w, road, ox, oz) {
-  const COLS = 13, list = [];
+// LOD 0: 41 columns (~0.22 m) so the road shader's cross-section relief (ruts, windrows, berms, snow
+// bank: render only, src/render/materials.js PRF) has vertices to move; LOD 1 keeps 13 (relief faded out).
+function roadRibbon(w, road, ox, oz, lod = 0) {
+  const COLS = lod === 0 ? 41 : 13, list = [];
   for (let n = 0; n < road.N; n++) { const x = road.x[n], z = road.z[n]; if (x >= ox - DS && x < ox + CHUNK + DS && z >= oz - DS && z < oz + CHUNK + DS) list.push(n); }
   if (!list.length) return null;
   // contiguous runs (the stage may cross a chunk several times)
   const runs = []; let cur = [list[0]];
   for (let k = 1; k < list.length; k++) { if (list[k] === list[k - 1] + 1) cur.push(list[k]); else { runs.push(cur); cur = [list[k]]; } } runs.push(cur);
-  const pos = [], uv = [], sf = [], idx = []; let base = 0; const q = {};
+  const pos = [], uv = [], sf = [], lxz = [], idx = []; let base = 0; const q = {};
   for (const run of runs) {
     // extend by one sample each side so neighbouring chunks overlap seamlessly
     const a = Math.max(0, run[0] - 1), b = Math.min(road.N - 1, run[run.length - 1] + 1);
@@ -201,14 +203,14 @@ function roadRibbon(w, road, ox, oz) {
         const u = (c / (COLS - 1)) * 2 - 1, d = u * (hw + 0.9);
         let y = deckY(road, q, d); if (Math.abs(d) > hw) y -= 0.06 * (Math.abs(d) - hw) / 0.9;
         pos.push(road.x[n] + lx * d - ox, y + 0.015, road.z[n] + lz * d - oz);
-        uv.push(d, n * DS); sf.push(road.surf[n], hw);
+        uv.push(d, n * DS); sf.push(road.surf[n], hw); lxz.push(lx, lz);
       }
     }
     const rows = b - a + 1;
     for (let r = 0; r < rows - 1; r++) for (let c = 0; c < COLS - 1; c++) { const i0 = base + r * COLS + c, i1 = i0 + 1, i2 = i0 + COLS, i3 = i2 + 1; idx.push(i0, i1, i2, i1, i3, i2); }
     base += rows * COLS;
   }
-  return { pos: new Float32Array(pos), uv: new Float32Array(uv), sf: new Float32Array(sf), idx: new Uint32Array(idx) };
+  return { pos: new Float32Array(pos), uv: new Float32Array(uv), sf: new Float32Array(sf), lx: new Float32Array(lxz), idx: new Uint32Array(idx) };
 }
 
 // Vegetation: one decision per cell from hash(seed, stream, cell) (order-free). Forest structure
@@ -364,7 +366,7 @@ function veg(w, road, ox, oz, lod, TF, HG) {
     if ((forest || verge) && q < 0.035 + 0.06 * verge) { put(K.stump, x, z, rot, 0.45 + r.next() * 0.45, r, 0.9 + r.next() * 0.2, 0.06, fm); continue; }
     q -= (forest || verge) ? 0.035 + 0.06 * verge : 0;
     if (verge && st > 0.25 && q < 0.05) { put(K.roots, x, z, rot, 0.8 + r.next() * 0.5, r, 0.9, 0.3, fm); continue; }
-    if ((edge || verge || light > 0.55) && q < 0.07 + 0.05 * light && !snowy) { put(r.next() < 0.5 ? K.shrub : K.shrub2, x, z, rot, 0.6 + r.next() * 0.7, r, 0.85 + r.next() * 0.3, 0.1, fm); continue; }
+    if ((edge || verge) && q < 0.05 + 0.03 * light && !snowy) { put(r.next() < 0.5 ? K.shrub : K.shrub2, x, z, rot, 0.6 + r.next() * 0.7, r, 0.85 + r.next() * 0.3, 0.1, fm); continue; }
     if (forest && q < 0.14 + 0.05 * oldF) put(K.deadTree, x, z, rot, 1.0 + r.next() * 1.4, r, 0.9 + r.next() * 0.2, 0.12, fm);
   }
   if (lod > 0) return pack(lists);

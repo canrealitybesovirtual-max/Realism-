@@ -283,15 +283,29 @@ class CasterSets {
     const n = p.instanceMatrix.count * 2, b = new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16); b.array.set(p.instanceMatrix.array); b.setUsage(THREE.DynamicDrawUsage); p.instanceMatrix = b;
     for (const name of p.geometry.inst) { const at = p.geometry.attributes[name], c = new THREE.InstancedBufferAttribute(new Float32Array(n * at.itemSize), at.itemSize); c.array.set(at.array); c.setUsage(THREE.DynamicDrawUsage); p.geometry.setAttribute(name, c); }
   }
+  // warm-up (while the stage loads): a proxy for every caster part of every cascade, drawn (count 0) for a
+  // few frames, so each shadow-depth program compiles now and not when that kind first casts mid-stage
+  warmUp() {
+    for (const set of this.sets) for (const P of this.pools) for (const K of P.kinds || []) for (const b of K.bands) for (const x of b.parts) if (x.shadow) this.proxyFor(set, x.geo, x.mat, x.depthMat);
+    this.warmN = 4;
+  }
   update(S) {
+    if (this.warmN === undefined && this.pools.some(P => P.warmFrames > 0)) this.warmUp();
+    else if (this.warmN > 0) this.warmN--;
     for (const o of this.src) { let r = o; while (r.parent) r = r.parent; if (r !== this.scene || !o.castShadow) { this.src.delete(o); this.ver++; } }
-    const poolMeshes = new Set(); let pv = 0;
-    for (const P of this.pools) { pv += P.refT || 0; for (const K of P.kinds || []) for (const b of K.bands) for (const m of b.meshes || []) poolMeshes.add(m); }
+    const poolMeshes = this._pm || (this._pm = new Set()); poolMeshes.clear(); let pv = 0;
+    // rebuild on chunk arrival / removal (P.ver), not on every near-band reclassification (every 4 m): a proxy
+    // keeps the LOD it was built with until its cascade moves, which shades the same; all cascades rebuilding
+    // together on each reclassification was the main caster-update spike
+    for (const P of this.pools) { pv += P.ver || 0; for (const K of P.kinds || []) for (const b of K.bands) for (const m of b.meshes || []) poolMeshes.add(m); }
+    let rebuilt = false;
     for (let i = 0; i < this.sets.length; i++) {
       const set = this.sets[i], L = S.lights[i], R = S.r[i], c = L.target.position;
       const cx = c.dot(S.X), cy = c.dot(S.Y), cz = c.dot(S.dir), mv = Math.max(Math.abs(cx - set.c[0]), Math.abs(cy - set.c[1]), Math.abs(cz - set.c[2]));
       if (mv < R * 0.1 && R === set.R && set.ver === this.ver + pv && S.fwd.dot(set.fwd) > 0.985) continue;
-      set.c = [cx, cy, cz]; set.R = R; set.ver = this.ver + pv; set.fwd = S.fwd.clone();
+      if (rebuilt && set.R) continue;   // one cascade per frame (the others' margins cover a frame's travel)
+      rebuilt = true;
+      set.c[0] = cx; set.c[1] = cy; set.c[2] = cz; set.R = R; set.ver = this.ver + pv; set.fwd.copy(S.fwd);
       // footprint of the slice in light space, widened by what the camera may still move / turn
       // before the next rebuild (a tenth of the cascade, ~10 deg)
       const bx = S.box[i], mg = R * 0.22 + 6, x0 = bx[0] - mg, x1 = bx[1] + mg, y0 = bx[2] - mg, y1 = bx[3] + mg, lo = bx[4] - mg, hi = bx[5] + mg + S.up[i], lod = i > 0 ? LOOK.casterLod : null;
@@ -325,18 +339,22 @@ class CasterSets {
               if (!inCol(e.P[k * 3], e.P[k * 3 + 1], e.P[k * 3 + 2], rad)) continue;
               for (const p of prox) this.push(p, e.M, k * 16, { a: e.G, o: k * 2, s: 2 }); } }
           else if (b.mat && b.fill) { const M = b.mat.array, Gi = b.inst?.array;
-            for (let k = 0; k < b.fill; k++) { if (!inCol(M[k * 16 + 12], M[k * 16 + 13], M[k * 16 + 14], rad)) continue;
-              for (const p of prox) this.push(p, M, k * 16, Gi ? { a: Gi, o: k * 2, s: 2 } : null); } }
+            const scan = (k0, k1) => { for (let k = k0; k < k1; k++) { if (!inCol(M[k * 16 + 12], M[k * 16 + 13], M[k * 16 + 14], rad)) continue;
+              for (const p of prox) this.push(p, M, k * 16, Gi ? { a: Gi, o: k * 2, s: 2 } : null); } };
+            // far band in per-chunk blocks (world/vegpool.js): whole chunks outside the footprint are skipped
+            if (b.blocks) { for (const B of b.blocks.values()) if (inCol(B.x, B.y, B.z, B.r + rad)) scan(B.o, B.o + B.n); }
+            else scan(0, b.fill); }
         });
       }
-      for (const p of set.proxy.values()) { p.instanceMatrix.needsUpdate = true; for (const name of p.geometry.inst) p.geometry.attributes[name].needsUpdate = true; }
+      for (const p of set.proxy.values()) for (const [a, sz] of [[p.instanceMatrix, 16], ...p.geometry.inst.map(n => [p.geometry.attributes[n], p.geometry.attributes[n].itemSize])]) {
+        if (!p.count) continue; a.clearUpdateRanges(); a.addUpdateRange(0, p.count * sz); a.needsUpdate = true; }   // upload what is used, not the whole capacity
     }
   }
   // while cascade i renders its map: chunk / pool meshes hidden, its compact copies shown
   swap(i, on) {
     if (on) { for (const o of this.src) { this.vis.set(o, o.visible); o.visible = false; } }
     else { for (const [o, v] of this.vis) o.visible = v; this.vis.clear(); }
-    for (const p of this.sets[i].proxy.values()) p.visible = on && p.count > 0;
+    for (const p of this.sets[i].proxy.values()) p.visible = on && (p.count > 0 || this.warmN > 0);
   }
 }
 const _tmp16 = new Float32Array(16);

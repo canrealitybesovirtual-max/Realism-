@@ -93,8 +93,11 @@ export class Chunks {
     }
     for (const [k, c] of this.live) if (!wanted.has(k) && now - c.seen > 4000) this.drop(k);
     // build what arrived, within budget
-    const t0 = performance.now();
-    while (this.inbox.length && performance.now() - t0 < budgetMs) this.build(this.inbox.shift());
+    // once the start area is in, at most one chunk per frame: each build's buffers upload to the GPU on the
+    // next render, so several in one frame stacked into a hitch (the ms budget only sees the CPU side)
+    const t0 = performance.now(); let nb = 0;
+    while (this.inbox.length && performance.now() - t0 < budgetMs && (nb < 1 || !this.streaming)) { this.build(this.inbox.shift()); nb++; }
+    if (!this.streaming && this.live.size > 12 && this.pending.size === 0) this.streaming = true;
     this.stats.buildMs = performance.now() - t0; this.stats.live = this.live.size; this.stats.queued = this.pending.size;
   }
   onChunk(w, d) { w.busy--; this.stats.gen++; this.stats.genMs = this.stats.genMs * 0.9 + d.ms * 0.1; this.cache.set(d.key, d); if (this.cache.size > 160) this.cache.delete(this.cache.keys().next().value); this.inbox.push(d); }
@@ -107,12 +110,14 @@ export class Chunks {
     const ib = new THREE.InterleavedBuffer(T.mat, 8);   // 8 ground-layer weights (u8) -> aMat, aMat2
     tg.setAttribute('aMat', new THREE.InterleavedBufferAttribute(ib, 4, 0, true)); tg.setAttribute('aMat2', new THREE.InterleavedBufferAttribute(ib, 4, 4, true));
     tg.setAttribute('aAux', new THREE.BufferAttribute(T.aux, 3)); tg.setIndex(new THREE.BufferAttribute(T.idx, 1));
-    tg.computeBoundingSphere();
+    if (T.bs) tg.boundingSphere = new THREE.Sphere(new THREE.Vector3(T.bs[0], T.bs[1], T.bs[2]), T.bs[3]); else tg.computeBoundingSphere();   // worker-computed
     const tm = new THREE.Mesh(tg, this.mats.terrain); tm.receiveShadow = d.lod <= 1; tm.castShadow = d.lod <= (this.q.shadowLod ?? 1) && this.q.shadows > 0; g.add(tm);   // banks / ridges shadow the road
     if (d.road) {
       const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(d.road.pos, 3));
       rg.setAttribute('aRU', new THREE.BufferAttribute(d.road.uv, 2)); rg.setAttribute('aSf', new THREE.BufferAttribute(d.road.sf, 2)); rg.setIndex(new THREE.BufferAttribute(d.road.idx, 1));
-      rg.computeVertexNormals(); rg.computeBoundingSphere();
+      for (const [k, a] of [['aLX', d.road.lx]]) if (a) rg.setAttribute(k, new THREE.BufferAttribute(a, 2));   // across-road direction (road shader: berm shadows)
+      if (d.road.nor) rg.setAttribute('normal', new THREE.BufferAttribute(d.road.nor, 3)); else rg.computeVertexNormals();
+      if (d.road.bs) rg.boundingSphere = new THREE.Sphere(new THREE.Vector3(d.road.bs[0], d.road.bs[1], d.road.bs[2]), d.road.bs[3]); else rg.computeBoundingSphere();
       const rm = new THREE.Mesh(rg, this.mats.road); rm.receiveShadow = true; g.add(rm);
     }
     // vegetation: physics obstacles here, drawing in the shared pool (per-instance LOD)
@@ -131,9 +136,9 @@ export class Chunks {
     if (old) this.dispose(old.group);
     this.live.set(k, { group: g, lod: d.lod, seen: performance.now(), inst });
     this.colliders.set(k, obst);
-    this.stats.instances = [...this.live.values()].reduce((a, c) => a + c.inst, 0);
+    this.stats.instances += inst - (old ? old.inst : 0);
   }
-  drop(k) { const c = this.live.get(k); if (!c) return; this.dispose(c.group); this.live.delete(k); this.colliders.delete(k); this.veg.remove(k); }
+  drop(k) { const c = this.live.get(k); if (!c) return; this.dispose(c.group); this.live.delete(k); this.colliders.delete(k); this.veg.remove(k); this.stats.instances -= c.inst; }
   vegUpdate(camera) { this.veg.update(camera); this.stats.vegDrawn = this.veg.stats.drawn; }
   dispose(g) { this.scene.remove(g); g.traverse(o => { if (o.isMesh && !o.isInstancedMesh) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); }
   // Obstacles within radius r of (x,z): for the vehicle's collision pass.

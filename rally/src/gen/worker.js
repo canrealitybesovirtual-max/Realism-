@@ -28,12 +28,37 @@ self.onmessage = e => {
     self.postMessage({ type: 'far', pos, can, col, idx, x: m.x, z: m.z, ms: performance.now() - t }, [pos.buffer, can.buffer, col.buffer, idx.buffer]); return;
   }
   if (m.type === 'chunk') {
-    const t = performance.now(); const c = genChunk(world, road, m.cx, m.cz, m.lod); c.ms = performance.now() - t; c.type = 'chunk'; c.key = m.key; c.gen = m.gen;
+    const t = performance.now(); const c = genChunk(world, road, m.cx, m.cz, m.lod); c.type = 'chunk'; c.key = m.key; c.gen = m.gen;
+    // main-thread work done here instead (src/world/chunks.js build runs inside the frame): bounding
+    // spheres and the road ribbon's vertex normals
+    c.terrain.bs = sphere(c.terrain.pos);
+    if (c.road) { c.road.bs = sphere(c.road.pos); c.road.nor = normals(c.road.pos, c.road.idx); }
+    c.ms = performance.now() - t;
     const tr = [c.terrain.pos.buffer, c.terrain.nor.buffer, c.terrain.mat.buffer, c.terrain.aux.buffer, c.terrain.idx.buffer];
     if (c.road) tr.push(c.road.pos.buffer, c.road.uv.buffer, c.road.sf.buffer, c.road.idx.buffer);
     for (const v of c.veg) if (v) tr.push(v.buffer);
     // subarray views share one buffer: copy terrain arrays to their own buffers before transfer
     for (const k of ['pos', 'nor', 'mat', 'aux']) c.terrain[k] = c.terrain[k].slice();
-    self.postMessage(c, [...new Set([c.terrain.pos.buffer, c.terrain.nor.buffer, c.terrain.mat.buffer, c.terrain.aux.buffer, c.terrain.idx.buffer, ...(c.road ? [c.road.pos.buffer, c.road.uv.buffer, c.road.sf.buffer, c.road.idx.buffer] : []), ...c.veg.filter(Boolean).map(v => v.buffer)])]);
+    self.postMessage(c, [...new Set([c.terrain.pos.buffer, c.terrain.nor.buffer, c.terrain.mat.buffer, c.terrain.aux.buffer, c.terrain.idx.buffer, ...(c.road ? Object.values(c.road).filter(a => a?.buffer).map(a => a.buffer) : []), ...c.veg.filter(Boolean).map(v => v.buffer)])]);
   }
 };
+// bounding sphere [cx, cy, cz, r]: box centre, farthest vertex
+function sphere(p) {
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (let i = 0; i < p.length; i += 3) { const x = p[i], y = p[i + 1], z = p[i + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2; let r2 = 0;
+  for (let i = 0; i < p.length; i += 3) { const d = (p[i] - cx) ** 2 + (p[i + 1] - cy) ** 2 + (p[i + 2] - cz) ** 2; if (d > r2) r2 = d; }
+  return [cx, cy, cz, Math.sqrt(r2)];
+}
+// area-weighted vertex normals of an indexed triangle list (what three's computeVertexNormals does)
+function normals(p, idx) {
+  const n = new Float32Array(p.length);
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+    const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    for (const k of [a, b, c]) { n[k] += nx; n[k + 1] += ny; n[k + 2] += nz; }
+  }
+  for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
+  return n;
+}

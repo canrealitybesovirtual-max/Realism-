@@ -3,7 +3,7 @@
 #    4-cylinder assumption) and made seamless with an equal-power crossfade
 #  - loops (surfaces, weather, ambience, crowd): the steadiest window of the take, crossfaded
 #  - one-shots: silence trimmed, faded
-# all loudness-normalised (EBU R128, ffmpeg loudnorm), Ogg Vorbis 44.1 kHz. python3 tools/build_audio.py
+# all loudness-normalised (EBU R128, ffmpeg loudnorm), Ogg Vorbis 44.1 kHz. python3 tools/build_audio.py [name filter ...]
 import os, json, subprocess, wave, numpy as np
 H = os.path.dirname(os.path.abspath(__file__)); SRC = os.path.join(H, '..', 'assets-src', 'audio'); OUT = os.path.join(H, '..', 'assets', 'audio')
 TMP = os.path.join(SRC, '_tmp'); os.makedirs(TMP, exist_ok=True)
@@ -41,6 +41,27 @@ def trim(x, thr_db=-45, pad=0.03):
     s, e = max(0, idx[0] - int(pad * SR)), min(len(x), idx[-1] + int(pad * 4 * SR))
     y = x[s:e].copy(); f = min(len(y) // 4, int(0.01 * SR)); y[:f] *= np.linspace(0, 1, f)[:, None]; g = min(len(y) // 4, int(0.08 * SR)); y[-g:] *= np.linspace(1, 0, g)[:, None]
     return y
+def overrun(x, rpm, seed):
+    # off-load (overrun) version of a seamless on-load engine loop, for the load crossfade at runtime.
+    # On overrun the throttle is shut: the cylinders fire weakly and unevenly (burble, an occasional
+    # skipped or late firing), the low-end punch drops and intake / exhaust flow noise is left.
+    # Every step is periodic over the loop (an integer number of firing cycles, FFT filtering), so the
+    # result loops as seamlessly as the source.
+    rng = np.random.default_rng(seed); n = len(x); ff = rpm / 30.0                # 4-cyl: 2 firings / rev
+    K = max(4, int(round(n * ff / SR))); L = n / K                                 # whole firing cycles
+    u = rng.random(K); g = 0.5 + 0.3 * rng.random(K); g[u < 0.12] = 0.12; g[u > 0.94] = 1.35   # skip / burble pop
+    t = (np.arange(n) / L) % K; k0 = np.floor(t).astype(int); fr = t - k0       # position within each cycle
+    w = 0.5 - 0.5 * np.cos(np.pi * np.clip((fr - 0.85) / 0.15, 0, 1))           # 15 % ramp into the next cycle
+    env = g[k0] * (1 - w) + g[(k0 + 1) % K] * w
+    y = x[:, 0] * env
+    f = np.fft.rfftfreq(n, 1 / SR); Y = np.fft.rfft(y)
+    fc = max(900.0, ff * 7)
+    H = 1 / np.sqrt(1 + (f / fc) ** 4)                                            # 2nd-order low-pass
+    H *= np.where(f < ff * 1.6, 10 ** (-5 / 20), 1.0)                             # less low-end punch
+    y = np.fft.irfft(Y * H, n)
+    hiss = np.fft.irfft(np.fft.rfft(rng.standard_normal(n)) * np.exp(-((np.log(np.maximum(f, 1) / 1800)) ** 2) / 0.35), n)
+    y = y + hiss / (np.abs(hiss).max() + 1e-9) * np.abs(y).max() * 0.12 * env
+    return y[:, None]
 def fade(x, a=0.02, b=0.3):
     y = x.copy(); fa, fb = int(a * SR), min(int(b * SR), len(y) // 3); y[:fa] *= np.linspace(0, 1, fa)[:, None]; y[-fb:] *= np.linspace(1, 0, fb)[:, None]; return y
 # [out name, kind/src id, mode, args, channels, LUFS]
@@ -54,6 +75,12 @@ JOBS = [
   ('engine/rally_ext_4000', 'engine/814880', 'cut', (60.9, 61.8), 1, -17),
   ('engine/rally_ext_5600', 'engine/814880', 'cut', (99.3, 100.7), 1, -16),
   ('engine/rally_ext_6150', 'engine/814880', 'cut', (20.8, 21.9), 1, -16),
+  # off-load (overrun) loops at the same rpm points, derived from the on-load windows (overrun())
+  ('engine/rally_off_1330', 'engine/814880', 'off', (87.25, 88.4, 1330), 1, -24),
+  ('engine/rally_off_2500', 'engine/814880', 'off', (41.8, 45.85, 2500), 1, -22),
+  ('engine/rally_off_4000', 'engine/814880', 'off', (60.9, 61.8, 4000), 1, -21),
+  ('engine/rally_off_5600', 'engine/814880', 'off', (99.3, 100.7, 5600), 1, -20),
+  ('engine/rally_off_6150', 'engine/814880', 'off', (20.8, 21.9, 6150), 1, -20),
   ('engine/onboard_3100', 'engine/481726', 'cut', (8.0, 21.3), 1, -18),
   ('engine/interior_3100', 'engine/152661', 'cut', (9.05, 10.1), 1, -18),
   ('engine/interior_4000', 'engine/152661', 'cut', (18.95, 20.1), 1, -17),
@@ -146,12 +173,16 @@ JOBS = [
   ('misc/flag_waving', 'misc/221090', 'loop', 10, 2, -22),
   ('misc/helicopter_bell407', 'misc/348991', 'loop', 30, 2, -20),
 ]
+import sys
+ONLY = sys.argv[1:]   # optional name filters: python3 tools/build_audio.py engine/rally_off
 report = []
 for name, src, mode, arg, ch, lufs in JOBS:
+    if ONLY and not any(o in name for o in ONLY): continue
     p = os.path.join(SRC, src + '.ogg')
     if not os.path.exists(p) or os.path.getsize(p) < 1000: report.append((name, 'MISSING')); continue
     x = decode(p, ch)
     if mode == 'cut': y = loopify(x[int(arg[0] * SR):int(arg[1] * SR)], 0.12 if arg[1] - arg[0] < 1.5 else 0.25)
+    elif mode == 'off': y = overrun(loopify(x[int(arg[0] * SR):int(arg[1] * SR)], 0.12 if arg[1] - arg[0] < 1.5 else 0.25), arg[2], arg[2])
     elif mode == 'loop': y = loopify(steadiest(x, arg + 0.5), 0.5)
     elif mode == 'clip': y = fade(x[int(arg[0] * SR):int(arg[1] * SR)])
     else:

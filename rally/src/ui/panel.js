@@ -1,36 +1,63 @@
 // Shared DOM helpers for the menu overlays (settings, credits, approved stages, pause): one style
 // sheet, a modal panel with a title and a close button, keyboard / gamepad focus navigation.
 const CSS = `
-#menu .box{max-height:94vh;overflow:auto}
-.ui-modal{position:fixed;inset:0;display:grid;place-items:center;background:#000a;z-index:20}
+.ui-modal{position:fixed;inset:0;display:grid;place-items:center;background:#02040699;backdrop-filter:blur(3px);z-index:20;animation:ui-fade var(--t-med,.3s) var(--ease,ease) both}
 .ui-modal[hidden]{display:none}
-.ui-panel{width:min(560px,94vw);max-height:88vh;overflow:auto;padding:22px 24px;background:#12171cf2;border:1px solid #2b3540;border-radius:10px;color:#e8eaed;font:14px/1.45 system-ui,sans-serif}
-.ui-panel h2{margin:0 0 12px;font-size:20px;letter-spacing:.05em}
-.ui-panel h3{margin:16px 0 6px;font-size:14px;color:#c9d2db}
-.ui-panel label{display:flex;justify-content:space-between;align-items:center;margin:9px 0;gap:12px}
-.ui-panel select,.ui-panel input[type=text]{background:#0b0f13;color:#e8eaed;border:1px solid #33404c;border-radius:6px;padding:6px 8px;font:inherit;width:200px}
-.ui-panel input[type=range]{width:180px}
-.ui-panel button{padding:10px 14px;font:600 14px system-ui;border-radius:7px;border:1px solid #3a4754;background:#1b232b;color:#e8eaed;cursor:pointer}
-.ui-panel button:hover{background:#243039}
-.ui-panel button:focus-visible,.ui-stage:focus-visible{outline:2px solid #ffcf4a;outline-offset:2px}
-.ui-panel .row{display:flex;gap:10px;margin-top:16px}
+.ui-panel{width:min(600px,94vw);max-height:88vh;overflow:auto;padding:22px 24px;background:var(--panel,#10151bf2);border:1px solid var(--line,#26313c);border-radius:var(--r-l,16px);box-shadow:var(--sh,0 18px 50px #000a);color:var(--ink,#eef1f4);font:var(--f-m,14px)/1.45 var(--font,system-ui,sans-serif);animation:ui-pop var(--t-med,.3s) var(--ease,ease) both;position:relative}
+.ui-panel::before{content:"";position:absolute;left:0;top:0;right:0;height:3px;border-radius:var(--r-l,16px) var(--r-l,16px) 0 0;background:linear-gradient(90deg,var(--accent,#ffc21a) 0 40%,var(--accent-2,#ff5a36) 40% 55%,transparent 55%)}
+.ui-panel.wide{width:min(980px,96vw)}
+.ui-panel h2{display:flex;align-items:center;gap:10px;margin:0 0 14px;font:italic 900 var(--f-xl,24px)/1.1 var(--font,system-ui);letter-spacing:.04em;text-transform:uppercase}
+.ui-panel h2 svg{width:24px;height:24px;color:var(--accent,#ffc21a)}
+.ui-panel h3{margin:18px 0 6px;font:800 var(--f-s,12.5px)/1 var(--font,system-ui);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-2,#b8c2cc)}
+.ui-panel label{display:flex;justify-content:space-between;align-items:center;margin:9px 0;gap:12px;color:var(--ink-2,#b8c2cc)}
+.ui-panel select,.ui-panel input[type=text]{background:#0a0e12;color:var(--ink,#eef1f4);border:1px solid var(--line-2,#34424f);border-radius:var(--r-s,6px);padding:6px 8px;font:inherit;width:200px}
+.ui-panel input[type=range]{width:180px;accent-color:var(--accent,#ffc21a)}
+.ui-panel input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent,#ffc21a)}
+.ui-panel button{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;font:700 var(--f-m,14px) var(--font,system-ui);border-radius:var(--r-m,10px);border:1px solid var(--line-2,#34424f);background:var(--panel-2,#161d25);color:var(--ink,#eef1f4);cursor:pointer;transition:transform var(--t-fast,.14s) var(--ease,ease),background var(--t-fast,.14s),border-color var(--t-fast,.14s)}
+.ui-panel button svg{width:18px;height:18px;flex:none}
+.ui-panel button:hover:not(:disabled){background:#1e2731;border-color:#4a5b6b;transform:translateY(-1px)}
+.ui-panel button:disabled{opacity:.45;cursor:not-allowed}
+.ui-panel button.go{background:linear-gradient(180deg,#ffd24a,var(--accent,#ffc21a));color:var(--accent-ink,#141006);border-color:var(--accent,#ffc21a)}
+.ui-panel button:focus-visible,.ui-panel select:focus-visible,.ui-panel input:focus-visible,.ui-stage:focus-visible{outline:2px solid var(--accent,#ffc21a);outline-offset:2px}
+.ui-panel .row{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
 .ui-panel .row button{flex:1}
 .ui-panel .col{display:flex;flex-direction:column;gap:8px}
-.ui-panel .muted{color:#8d99a6;font-size:12px}
+.ui-panel .col button{justify-content:flex-start}
+.ui-panel .muted{color:var(--mute,#7c8996);font-size:var(--f-s,12.5px)}
 .ui-credits li{margin:6px 0;color:#d6dde4;font-size:13px}
 .ui-panel a{color:#9cc8ff}
 .ui-nc{display:inline-block;margin-right:6px;padding:0 6px;border-radius:4px;background:#7a2a1d;color:#ffd9cf;font:700 11px system-ui}
 .ui-stages{display:flex;flex-direction:column;gap:6px;margin:6px 0 4px}
-.ui-stage{text-align:left;padding:8px 10px;border-radius:6px;border:1px solid #33404c;background:#0b0f13;color:#e8eaed;cursor:pointer;font:12px ui-monospace,monospace}
-.ui-stage b{font:600 13px system-ui;color:#ffcf4a;margin-right:6px}
-.ui-stage.on{border-color:#d4a017}
+.ui-stage{text-align:left;padding:8px 10px;border-radius:var(--r-s,6px);border:1px solid var(--line-2,#34424f);background:#0a0e12;color:var(--ink,#eef1f4);cursor:pointer;font:12px var(--mono,monospace);transition:border-color var(--t-fast,.14s),transform var(--t-fast,.14s) var(--ease,ease);word-break:break-all}
+.ui-stage:hover:not(:disabled){border-color:#4a5b6b;transform:translateX(2px)}
+.ui-stage b{font:700 13px var(--font,system-ui);color:var(--accent,#ffc21a);margin-right:6px}
+.ui-stage.on{border-color:var(--accent,#ffc21a);box-shadow:inset 3px 0 0 var(--accent,#ffc21a)}
 .ui-stage:disabled{opacity:.5;cursor:not-allowed}
-#menuBtn{position:fixed;left:10px;top:10px;z-index:6;width:38px;height:34px;border-radius:7px;border:1px solid #3a4754;background:#12171ccc;color:#e8eaed;font:700 18px system-ui;cursor:pointer;display:none}
+#menuBtn{position:fixed;left:12px;top:12px;z-index:6;width:44px;height:44px;border-radius:12px;border:1px solid var(--line-2,#34424f);background:#10151bcc;color:var(--ink,#eef1f4);cursor:pointer;display:none;padding:0;place-items:center;backdrop-filter:blur(4px);transition:transform var(--t-fast,.14s) var(--ease,ease),background var(--t-fast,.14s)}
+#menuBtn:hover{background:#1e2731;transform:scale(1.05)}#menuBtn:focus-visible{outline:2px solid var(--accent,#ffc21a);outline-offset:2px}
+#menuBtn svg{width:22px;height:22px;display:block;margin:auto}
+@keyframes ui-fade{from{opacity:0}to{opacity:1}}
+@keyframes ui-pop{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.ui-modal,.ui-panel{animation:none}.ui-panel button,.ui-stage,#menuBtn{transition:none}}
 `;
 let styled = false;
 export function ensureStyle() {
   if (styled) return; styled = true;
   const s = document.createElement('style'); s.textContent = CSS; document.head.appendChild(s);
+}
+const SVGNS = 'http://www.w3.org/2000/svg';
+// Inline icons (24 px grid, stroke = currentColor). icon(name) returns an <svg> element.
+export const ICONS = {
+  play: 'M7 4v16l13-8z', pause: 'M7 4h3v16H7zM14 4h3v16h-3z', restart: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5', reset: 'M12 3v5M5 12H3m18 0h-2M12 21v-2M7 7l9 5-9 5z',
+  gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12l2-1-1-3-2 .3-1.3-1.4.3-2-3-1-1 2h-2l-1-2-3 1 .3 2L6.3 7.6 4.3 7.3 3.3 10l2 1v2l-2 1 1 3 2-.3 1.4 1.4-.3 2 3 1 1-2h2l1 2 3-1-.3-2 1.4-1.4 2 .3 1-3-2-1z',
+  map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14', quit: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10', wrench: 'M14.7 6.3a4 4 0 0 0-5.4 5.1L3 17.7 6.3 21l6.3-6.3a4 4 0 0 0 5.1-5.4l-2.5 2.5-2.6-.7-.7-2.6z',
+  trophy: 'M8 4h8v5a4 4 0 0 1-8 0zM8 6H4a3 3 0 0 0 4 4M16 6h4a3 3 0 0 1-4 4M12 13v4M8 21h8M9 17h6v4H9z', coin: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v12',
+  info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5v.5', car: 'M3 15l2-6h11l4 4h1v4H3zM7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z', door: 'M6 3h10v18H6zM13 12h.5M16 5l3 1v14l-3 1',
+};
+export function icon(name) {
+  const s = document.createElementNS(SVGNS, 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
+  s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round');
+  const p = document.createElementNS(SVGNS, 'path'); p.setAttribute('d', ICONS[name] || ICONS.info); s.appendChild(p); return s;
 }
 export const el = (tag, props = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -40,13 +67,13 @@ export const el = (tag, props = {}, ...kids) => {
 };
 // A modal panel. onClose runs when the panel is closed (button, Esc, pad B, click outside).
 export class Modal {
-  constructor(id, title, onClose) {
+  constructor(id, title, onClose, { iconName, wide } = {}) {
     ensureStyle();
     this.onClose = onClose;
     this.body = el('div');
     this.closeBtn = el('button', { textContent: 'Back', onclick: () => this.close() });
     this.root = el('div', { id, className: 'ui-modal', hidden: true, onclick: e => { if (e.target === this.root) this.close(); } },
-      el('div', { className: 'ui-panel', role: 'dialog', 'aria-label': title }, el('h2', { textContent: title }), this.body, el('div', { className: 'row' }, this.closeBtn)));
+      el('div', { className: 'ui-panel' + (wide ? ' wide' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, el('h2', {}, iconName ? icon(iconName) : null, title), this.body, el('div', { className: 'row' }, this.closeBtn)));
     this.root.addEventListener('keydown', e => { if (e.code === 'Escape') { e.stopPropagation(); this.close(); } else navKeys(e, this.root); });
     document.body.appendChild(this.root);
   }

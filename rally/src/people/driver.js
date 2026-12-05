@@ -95,7 +95,10 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
   root.add(book);
 
   const hands = { Left: null, Right: null }, free = { Left: null, Right: null }, wheel = { center: new THREE.Vector3(), normal: new THREE.Vector3(), has: false };
-  const spineQ = B.spine ? B.spine.quaternion.clone() : null;
+  // arm chain length at rest (shoulder -> elbow -> wrist), before any scale
+  const armLen = {}; model.updateMatrixWorld(true); for (const S of ['Left', 'Right']) { const b = B[S], p = o => o.getWorldPosition(new THREE.Vector3()); armLen[S] = p(b.arm).distanceTo(p(b.fore)) + p(b.fore).distanceTo(p(b.hand)); }
+  const _v2r = new THREE.Vector3();
+  const relBones = [B.spine, B.neck, B.head].filter(Boolean), relQ = relBones.map(b => b.quaternion.clone());
   const feet = { Left: null, Right: null }, lean = { on: false, eye: new THREE.Vector3(), d: new THREE.Vector3() };
   let look = null, lookW = 0;
   const yaw = { v: 0, p: 0 };
@@ -103,7 +106,8 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
     root, model, mixer, clips, book, poseRef: ref, hipsRestY, bones: B,
     eyeRest: null,   // the character's eye in the root frame (set by the seat code); setLean() moves the body from it
     recline: new THREE.Vector3(),
-    legScale: 1,    // the model's legs are short for its torso: scaled at the hip so the feet reach real pedals   // constant neck offset (root frame): leans the clip's upright torso back into a reclined seat
+    legScale: 1,    // the model's legs are short for its torso: scaled at the hip so the feet reach real pedals
+    armScale: 1,    // likewise its arms (shoulder), so the hands reach a real rally wheel with the elbows bent   // constant neck offset (root frame): leans the clip's upright torso back into a reclined seat
     get pose() { return pose; },
     setPose,
     // play any library clip (e.g. from anim_library.glb) on this rig
@@ -136,15 +140,25 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
     setLean(eye) { lean.on = !!eye && !!api.eyeRest; if (lean.on) lean.eye.copy(eye); },
     setClip(center, r = 0.2) { clipU.uClipR.value = center ? r : 0; if (center) clipU.uClipC.value.copy(center); },
     update(dt) {
-      if (B.spine) B.spine.quaternion.copy(spineQ);   // the lean below is relative: start from the clip's spine every frame
+      // the lean / head turn below are relative to the current bones: start from the clip pose every frame
+      // (bones the clip does not animate would otherwise keep last frame's result and drift)
+      for (let i = 0; i < relBones.length; i++) relBones[i].quaternion.copy(relQ[i]);
       mixer.update(dt);
-      if (B.spine) spineQ.copy(B.spine.quaternion);
-      if (api.legScale !== 1) for (const S of ['Left', 'Right']) B[S].up?.scale.setScalar(api.legScale);
+      for (let i = 0; i < relBones.length; i++) relQ[i].copy(relBones[i].quaternion);
+      if (api.legScale !== 1 || api.armScale !== 1) for (const S of ['Left', 'Right']) { B[S].up?.scale.setScalar(api.legScale); B[S].arm?.scale.setScalar(api.armScale); }
       root.updateMatrixWorld(true);
       const rq = root.getWorldQuaternion(_rq);
       // lean: move the neck by the head's offset from the calibrated eye (clamped: the seat back stops a
       // lean back, the harness a big lean forward / sideways), eased so tracking noise does not shake it
       const want = lean.on ? root.worldToLocal(_w.copy(lean.eye)).sub(api.eyeRest) : _w.set(0, 0, 0);
+      // reach: a hand target beyond the stretched arm brings the shoulders toward it (top of the rim, a lever)
+      for (const S of ['Left', 'Right']) {
+        const t = hands[S], b = B[S]; if (!t) continue;
+        // the shoulder before this frame's lean; the lean / recline below carry it about 3/4 of the neck's offset
+        const sh = root.worldToLocal(b.arm.getWorldPosition(_v)).addScaledVector(_v2r.copy(lean.d).add(api.recline), 0.75);
+        const tl = root.worldToLocal(_v2r.copy(t)), chain = armLen[S] * api.armScale, d = sh.distanceTo(tl) - 0.1 - chain * 0.97;
+        if (d > 0) want.add(tl.sub(sh).setLength(Math.min(0.1, d)));
+      }
       want.set(THREE.MathUtils.clamp(want.x, -0.16, 0.16), THREE.MathUtils.clamp(want.y, -0.12, 0.04), THREE.MathUtils.clamp(want.z, -0.05, 0.22));
       lean.d.lerp(want, Math.min(1, dt * 12));
       if ((lean.d.lengthSq() > 1e-6 || api.recline.lengthSq() > 0) && B.spine) {

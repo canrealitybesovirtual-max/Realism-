@@ -197,6 +197,20 @@ const at = (ang, r = R, z = 0) => ({ x: Math.cos(ang) * r, y: Math.sin(ang) * r,
   seat.opt.seqPull = false; ctrl.right.p.copy(toRef(kw('shifter'))); seat.preInput(1 / 72, veh); ctrl.right.p.copy(toRef(kw('shifter').add(back(0.045)))); seat.preInput(1 / 72, veh);
   ok(input.ev.join() === 'KeyE,KeyQ,KeyQ', 'option: push = upshift (pull = downshift)', input.ev.join());
   seat.opt.seqPull = true; ctrl.right.grip = 0; seat.preInput(1 / 72, veh); input.ev.length = 0;
+  // in-world pause panel (src/xr/vrpanel.js): opens with the pause menu, a ray + trigger on 'Resume' closes it
+  const pause = { isOpen: true, sub: false, closed: 0, h: { canRestart: () => true, restart() {}, reset() {}, quit() {} }, m: { close() {} }, close() { this.isOpen = false; this.closed++; } };
+  seat.pause = pause; seat.update(1 / 72, veh, { phase: 'run', t: 1 }, { L: 12000 }, () => {});
+  ok(seat.panel?.open && seat.panel.mesh.visible, 'pause open in VR -> in-world panel shown');
+  { const m = seat.panel.mesh, n = new THREE.Vector3(0, 0, 1).applyQuaternion(m.quaternion), u = new THREE.Vector3(1, 0, 0).applyQuaternion(m.quaternion), w = new THREE.Vector3(0, 1, 0).applyQuaternion(m.quaternion);
+    const eyeC = car.eye.clone(); ok(n.dot(eyeC.sub(m.position)) > 0.4, 'panel faces the eye, about half a metre ahead');
+    const at = m.position.clone().addScaledVector(u, 0).addScaledVector(w, (0.5 - (92 + 32) / 704) * 0.495);   // 'Resume' row centre
+    seat.hands.right.ray = { o: at.clone().addScaledVector(n, 0.4), d: n.clone().negate() }; seat.hands.right.ok = true;
+    sources[1].gamepad.buttons[0].value = 0; seat.update(1 / 72, veh, { phase: 'run', t: 1 }, { L: 12000 }, () => {});
+    ok(seat.panel.hover === undefined || pause.closed === 0, 'pointing alone does not press');
+    sources[1].gamepad.buttons[0].value = 1; seat.update(1 / 72, veh, { phase: 'run', t: 1 }, { L: 12000 }, () => {});
+    ok(pause.closed === 1, 'trigger on Resume closes the pause menu');
+    seat.update(1 / 72, veh, { phase: 'run', t: 1 }, { L: 12000 }, () => {}); sources[1].gamepad.buttons[0].value = 0;
+    ok(!seat.panel.mesh.visible, 'panel hidden after resume'); }
   // system recentre ('reset') -> next frame re-seats
   head.p.set(-0.2, 1.1, 0.3); seat.recentre(); seat.preInput(1 / 72, veh); place();
   ok(head.p.clone().applyMatrix4(seat.seat.matrixWorld).distanceTo(car.eye.clone().applyQuaternion(veh.q).add(veh.p)) < 1e-6, 'recentre again after the user moved');

@@ -20,6 +20,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rngAt, hash } from '../gen/rng.js';
 import { height, deckY } from '../gen/terrain.js';
 import { DS } from '../gen/road.js';
+import { CHUNK } from '../gen/chunk.js';
 import { PROP } from '../car/vehicle.js';
 import { buildNotes } from '../pacenotes.js';
 import { Crowd } from './people.js';
@@ -327,15 +328,16 @@ const KINDS = {   // draw distance (m, PC), LOD0 distance, physics, source
   wooden_crate_01: { d: 110, lod: 25 }, plastic_crate_01: { d: 90, lod: 20 }, metal_trash_can: { d: 100, lod: 25 },
 };
 const SIGN = { d: 380 };
+const TREE_R = { tent_canopy: 3.2, covered_car: 2.2, portable_generator: 0.5 };   // checked against trunks once their chunk is live
 const PHYS = { post: PROP.post, arrow: PROP.arrow, tape: PROP.tape, bale: { t: 4, m: 30, brk: 260, r: 0.42, h: 0.4, soft: 1 }, cone: { t: 2, m: 3, brk: 15, r: 0.18, h: 0.74 }, bollard: { t: 2, m: 6, brk: 30, r: 0.16, h: 1.2 } };
 
 export class Stage {
   constructor(scene, world, road, q, opts = {}) {
-    this.scene = scene; this.world = world; this.road = road; this.q = q; this.quest = q.name === 'quest';
+    this.scene = scene; this.world = world; this.road = road; this.q = q; this.quest = /quest/i.test(q.name);   // profile name is 'Quest 3'
     this.plan = planStage(world, road);
     this.group = new THREE.Group(); this.group.name = 'stage-dressing'; scene.add(this.group);
     this.kinds = new Map(); this.buckets = new Map(); this.frame = 0; this.camAt = new THREE.Vector3(1e9, 0, 0); this.carAt = new THREE.Vector3(1e9, 0, 0); this.flying = [];
-    this.near = []; this.onAdd = opts.onAdd; this.audio = opts.audio;
+    this.near = []; this.onAdd = opts.onAdd; this.audio = opts.audio; this.chunks = opts.chunks;
     this.ready = this.build(opts);
   }
   async build() {
@@ -366,7 +368,10 @@ export class Stage {
       else lods = await Promise.all([loadProp(k, 0), loadProp(k, 1)]);
       const items = P.items.filter(i => i.k === k), cap = items.length;
       const K = { k, def: { ...def }, lods: lods.map(parts => parts.map(({ geo, mat }) => { const im = new THREE.InstancedMesh(geo, mat, cap); im.count = 0; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.castShadow = def.shadow !== false; im.receiveShadow = true; im.frustumCulled = false; this.group.add(im); return im; })), dirty: true };
-      if (this.quest) K.def.d *= 0.62;
+      if (this.quest) {   // Quest: shorter draw distance; far LODs and small props (<= 110 m class) cast no shadow (draws)
+        K.lods.forEach((l, li) => { if (li > 0 || def.d <= 110) for (const im of l) im.castShadow = false; });
+        K.def.d *= 0.62;
+      }
       this.kinds.set(k, K);
     }));
     for (const K of this.kinds.values()) for (const l of K.lods) for (const im of l) this.onAdd?.(im);
@@ -376,9 +381,16 @@ export class Stage {
       if (S.type === 'clock') { this.clock = buildClock(S, mats); this.group.add(this.clock); }
     }
     // people
-    this.crowd = new Crowd(this.scene, P.people, this.world.seed, this.q);
+    this.crowd = new Crowd(this.scene, P.people, this.world.seed, this.q); this.crowd.clear = (x, z) => this.clearOfTrees(x, z, 0.45);
     await this.crowd.ready;
     this.spots = P.spots;
+  }
+  // Trees come from the chunk workers, not from this plan: a person / tent / parked car whose spot has a
+  // trunk (chunk obstacle t 0) within reach once its chunk is live is left out. true / false / null (chunk not live)
+  clearOfTrees(x, z, rad) {
+    const L = this.chunks?.colliders?.get(Math.floor(x / CHUNK) + ',' + Math.floor(z / CHUNK)); if (!L) return null;
+    for (const o of L) if (o.t === 0 && (o.x - x) ** 2 + (o.z - z) ** 2 < (o.r + rad) ** 2) return false;
+    return true;
   }
   // matrix of an item (flying ones carry their own pose)
   matrixOf(it, out) {
@@ -393,6 +405,8 @@ export class Stage {
       const B = this.buckets.get((cx + a) + ',' + (cz + b)); if (!B) continue;
       for (const it of B) {
         if (it.hidden) continue;
+        if (it.tree === undefined && TREE_R[it.k]) { const c = this.clearOfTrees(it.x, it.z, TREE_R[it.k]); if (c === null) continue; it.tree = c; if (!c) it.hidden = true; }
+        if (it.tree === false) continue;
         const K = this.kinds.get(it.k); if (!K) continue;
         const dx = it.x - cam.x, dz = it.z - cam.z, d2 = dx * dx + dz * dz, D = K.def.d;
         if (d2 > D * D) continue;

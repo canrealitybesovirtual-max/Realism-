@@ -15,7 +15,14 @@ import { buildControls } from './controls.js';
 
 const BASE = new URL('../../assets/cars/', import.meta.url).href;
 export const CARS = {
-  fabia: { name: 'Skoda Fabia R5', eye: [0, 0.33, -0.5] },          // eye: offset from the steering hub (driver's head)
+  fabia: { name: 'Skoda Fabia R5', eye: [0, 0.33, -0.5],           // eye: offset from the steering hub (driver's head)
+    // mirror glass (model frame, m; measured from the housings / windscreen): src/render/mirrors.js.
+    // The model has door-mirror housings but no glass and no rear-view mirror: both are added there.
+    mirrors: [
+      { name: 'left', c: [0.81, 0.946, 0.571], w: 0.17, h: 0.078, door: true },
+      { name: 'right', c: [-0.81, 0.946, 0.571], w: 0.17, h: 0.078, door: true, convex: true },
+      { name: 'centre', c: [0, 1.236, 0.5], w: 0.24, h: 0.062, r: 0.02, housing: true },
+    ] },
   rallycar: { name: 'Rally Car (NC, dev only)', eye: [0, 0.29, -0.62] },
 };
 export const DEFAULT_CAR = 'fabia';
@@ -189,7 +196,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
   let lastT = 0, dirt = DIRT0; U.uDirt.value = DIRT0;
   const col = U.uDirtCol.value, tmpC = new THREE.Color();
   return {
-    id, info, root, model, wheels, sw, eye, cockpit, crew, controls, exterior: [paint, body, glass].filter(Boolean), drawGauges,
+    id, info, root, model, wheels, sw, eye, cockpit, crew, controls, exterior: [paint, body, glass].filter(Boolean), drawGauges, mirrors: lod === 0 ? CARS[id].mirrors : null,
     dent(local, k) {
       if (!deformables.length) return;
       const lx = local.x - model.position.x, ly = local.y - model.position.y, lz = local.z - model.position.z;
@@ -239,7 +246,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
 // braking when both pedals are down). The camera's body is clipped near the eye (no inside of the
 // neck / torso in view) and in VR leans with the player's head. Co-driver: CoDriver clip (book in both
 // hands), feet flat in the footwell, glances up at the road now and then.
-const SEAT = { recline: 0.16, legScale: 1.12, codriverHips: [-0.316, 0.315, -0.19], codriverFeet: { x: 0.1, ankle: [0.29, 0.48], toe: [0.215, 0.63] } };
+const SEAT = { recline: 0.12, legScale: 1.12, armScale: 1.18, codriverHips: [-0.316, 0.345, -0.19], codriverFeet: { x: 0.1, ankle: [0.29, 0.48], toe: [0.215, 0.63] } };
 const BLEND = 0.16;   // s: a hand / foot moving between targets
 async function makeCrew(root, sw, eye, hasModelDriver, opts) {
   const { controls, model } = opts;
@@ -256,13 +263,13 @@ async function makeCrew(root, sw, eye, hasModelDriver, opts) {
   if (d) {   // eyes at the car's eye point once reclined: place, recline, then take out the residual
     const e = eyeOf(d); root.add(d.root);
     d.root.position.set(eye.x - e.x, eye.y - e.y, eye.z - e.z + SEAT.recline);
-    d.recline.copy(rec); d.legScale = SEAT.legScale; d.update(0);
+    d.recline.copy(rec); d.legScale = SEAT.legScale; d.armScale = SEAT.armScale; d.update(0);
     const e2 = eyeNow(d); d.root.position.set(eye.x - e2.x, eye.y - e2.y, eye.z - e2.z); d.eyeRest = e2;
   }
   if (c) {   // hips on the cushion
     eyeOf(c); const h = local(c, c.bones.hips), H = new THREE.Vector3().fromArray(SEAT.codriverHips).add(model.position);
     if (eye.x < 0) H.x = -H.x;   // right-hand drive: the co-driver sits on the left
-    root.add(c.root); c.root.position.copy(H).sub(h); c.recline.copy(rec).multiplyScalar(0.8); c.legScale = SEAT.legScale;
+    root.add(c.root); c.root.position.copy(H).sub(h); c.recline.copy(rec).multiplyScalar(0.6); c.legScale = SEAT.legScale;
   }
   for (const x of [d, c]) x?.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   const footLen = x => x ? local(x, x.bones.Left.foot).distanceTo(local(x, x.bones.Left.toe)) : 0.14, dFoot = footLen(d);

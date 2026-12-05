@@ -222,8 +222,9 @@ LOD1 shows smeared UV patches up close (permissive simplification across UV seam
 Style is semi-stylised (Pixar-like faces), realistic clothes; read well at spectator distance, not in a close-up.
 Retargeting the library clips to the people: same Mixamo names without the prefix, except the spine order
 (mixamorig:Spine -> Spine02, Spine1 -> Spine01, Spine2 -> Spine, Neck -> neck); rest poses differ
-(T-pose library, A-pose people), so use SkeletonUtils.retargetClip (three/addons/utils/SkeletonUtils.js,
-not vendored yet) or bake offline. The map is in assets/stage_assets.json.
+(T-pose library, A-pose people). Done at load in src/stage/people.js (own world-space delta retarget with a
+per-bone rest-direction alignment; SkeletonUtils.js from npm three@0.170.0, MIT, is vendored in vendor/three/addons/utils
+for the clone). The map is in assets/stage_assets.json.
 Rejected: vinish.dev "people" (8 rigged, 14k, CC-BY): faceless mannequin look; Quaternius / Kenney /
 KayKit / Vuena characters: cartoon; Grab3D props (finish arch, start gantry, hay bales, cones, tents):
 "Lightweight Stylized" mint/pastel look, not photoreal.
