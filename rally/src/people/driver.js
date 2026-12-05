@@ -114,6 +114,33 @@ function stretchLimbs(mesh, B, { arm = 1, leg = 1 } = {}) {
   for (const L of limbs) L.root.traverse(b => { if (!b.isBone || b === L.root) return; const i = skel.bones.indexOf(b), pi = skel.bones.indexOf(b.parent); if (i < 0 || pi < 0) return;
     b.position.setFromMatrixPosition(_m5.copy(bind1[pi]).invert().multiply(bind1[i])); });
 }
+// shoes: the model's boots are clown-sized for a rally boot (bind pose: 30 cm long, 14 cm wide, a bulbous
+// heel); the owner saw them as huge from the seat. Scale the skin weighted to the foot / toe bones about the
+// ankle in the foot's own frame (length along the ankle -> ball line, width, height), blended by that weight
+// so the shin joins smoothly, and move the toe joints with it (the pedal IK targets the ball joint).
+const FOOT = { len: 0.93, width: 0.78, height: 0.88 };   // -> ~28 cm long, ~11 cm wide
+function shrinkFeet(mesh, B, k = FOOT) {
+  const skel = mesh.skeleton, pos = mesh.geometry.attributes.position, si = mesh.geometry.attributes.skinIndex, sw = mesh.geometry.attributes.skinWeight;
+  const bind0 = skel.bones.map(b => bindMatrix(skel, b)), P = i => new THREE.Vector3().setFromMatrixPosition(bind0[i]);
+  const p = new THREE.Vector3(), r = new THREE.Vector3();
+  for (const S of ['Left', 'Right']) {
+    const fi = skel.bones.indexOf(B[S].foot), ti = skel.bones.indexOf(B[S].toe); if (fi < 0 || ti < 0) continue;
+    const set = new Set(); B[S].foot.traverse(b => { const i = skel.bones.indexOf(b); if (i >= 0) set.add(i); });
+    const O = P(fi), f = P(ti).sub(O); f.y = 0; f.normalize(); const up = new THREE.Vector3(0, 1, 0), sd = new THREE.Vector3().crossVectors(up, f);
+    const scaled = (q, out) => { r.subVectors(q, O); return out.copy(O).addScaledVector(f, r.dot(f) * k.len).addScaledVector(sd, r.dot(sd) * k.width).addScaledVector(up, r.dot(up) * k.height); };
+    const n = new THREE.Vector3();
+    for (let v = 0; v < pos.count; v++) {
+      let w = 0; for (let j = 0; j < 4; j++) if (set.has(si.getComponent(v, j))) w += sw.getComponent(v, j);
+      if (w <= 0) continue;
+      p.fromBufferAttribute(pos, v); scaled(p, n); pos.setXYZ(v, p.x + (n.x - p.x) * w, p.y + (n.y - p.y) * w, p.z + (n.z - p.z) * w);
+    }
+    // the toe joints below the ankle follow (bind matrices and local positions)
+    const bind1 = bind0.map(m => m.clone());
+    for (const i of set) { if (i === fi) continue; const d = scaled(P(i), n).sub(P(i)); bind1[i].premultiply(_m4.makeTranslation(d.x, d.y, d.z)); skel.boneInverses[i].copy(bind1[i]).invert(); }
+    for (const i of set) { if (i === fi) continue; const b = skel.bones[i], pi = skel.bones.indexOf(b.parent); if (pi >= 0) b.position.setFromMatrixPosition(_m5.copy(bind1[pi]).invert().multiply(bind1[i])); }
+  }
+  pos.needsUpdate = true; mesh.geometry.computeBoundingSphere();
+}
 // forearm twist: two helper bones on the forearm (middle, wrist) share the forearm's skin weights by the
 // vertex's place along it, so turning the hand rolls the whole forearm (elbow 15 %, middle 55 %, wrist 100 %)
 // instead of wringing the wrist (candy-wrapper)
@@ -158,7 +185,7 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions } 
     fingers: ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'].flatMap(f => [1, 2, 3].map(j => bone(S + 'Hand' + f + j))).filter(Boolean) };
   const skinned = []; model.traverse(o => { if (o.isSkinnedMesh) skinned.push(o); });
   model.updateMatrixWorld(true);
-  for (const m of skinned) { dequantize(m, B.hips); if (proportions) stretchLimbs(m, B, proportions); addTwistBones(m, B); }
+  for (const m of skinned) { dequantize(m, B.hips); if (proportions) { stretchLimbs(m, B, proportions); shrinkFeet(m, B, proportions.foot || FOOT); } addTwistBones(m, B); }
   for (const S of ['Left', 'Right']) { if (B[S].toe) B[S].toeDir = B[S].toe.position.clone().normalize();   // foot -> ball of the foot (foot frame)
     B[S].foreAxis = B[S].hand.position.clone().normalize(); }   // the forearm's length (roll) axis, elbow -> wrist
   // view clip: the camera sits in this body (cockpit view, VR); fragments within uClipR of the eye are

@@ -29,7 +29,7 @@
 //   repairCost(damage, owned?)  service cost of a damage record { front, rear, left, right, engine }
 //   repair()            pays for the carried damage: { ok, cost, money }
 //   startDamage(veh)    copies the carried (unrepaired) damage into veh.damage at a stage start
-import { CAR, TUNE, carParams } from './vehicle.js';
+import { CAR, TUNE, carParams, GRAV } from './vehicle.js';
 import { speedProfile } from './autopilot.js';
 import { DS } from '../gen/road.js';
 
@@ -43,14 +43,14 @@ const SURFNAME = ['gravel', 'asphalt', 'mud', 'snow', 'ice', 'sand'];
 // of that upgrade, a wider [min, max]. Defaults are the stock car (the tuned baseline in vehicle.js).
 export const TUNABLES = {
   rideH:      { label: 'Ride height', group: 'Suspension', unit: 'mm', min: -30, max: 50, step: 5, def: 0 },
-  springF:    { label: 'Spring rate front', group: 'Suspension', unit: 'N/mm', min: 22, max: 60, step: 1, def: 34 },
-  springR:    { label: 'Spring rate rear', group: 'Suspension', unit: 'N/mm', min: 20, max: 56, step: 1, def: 30 },
-  bumpF:      { label: 'Damper bump front', group: 'Suspension', unit: 'N s/m', min: 1600, max: 5000, step: 100, def: 2800, needs: ['suspension', 1] },
-  bumpR:      { label: 'Damper bump rear', group: 'Suspension', unit: 'N s/m', min: 1600, max: 5000, step: 100, def: 2800, needs: ['suspension', 1] },
-  reboundF:   { label: 'Damper rebound front', group: 'Suspension', unit: 'N s/m', min: 2500, max: 7500, step: 100, def: 4300, needs: ['suspension', 1] },
-  reboundR:   { label: 'Damper rebound rear', group: 'Suspension', unit: 'N s/m', min: 2500, max: 7500, step: 100, def: 4300, needs: ['suspension', 1] },
-  arbF:       { label: 'Anti-roll bar front', group: 'Suspension', unit: 'N/mm', min: 0, max: 22, step: 0.5, def: 9 },
-  arbR:       { label: 'Anti-roll bar rear', group: 'Suspension', unit: 'N/mm', min: 0, max: 18, step: 0.5, def: 6.5 },
+  springF:    { label: 'Spring rate front', group: 'Suspension', unit: 'N/mm', min: 26, max: 70, step: 1, def: 40 },
+  springR:    { label: 'Spring rate rear', group: 'Suspension', unit: 'N/mm', min: 23, max: 66, step: 1, def: 35 },
+  bumpF:      { label: 'Damper bump front', group: 'Suspension', unit: 'N s/m', min: 1700, max: 5400, step: 100, def: 3000, needs: ['suspension', 1] },
+  bumpR:      { label: 'Damper bump rear', group: 'Suspension', unit: 'N s/m', min: 1700, max: 5400, step: 100, def: 3000, needs: ['suspension', 1] },
+  reboundF:   { label: 'Damper rebound front', group: 'Suspension', unit: 'N s/m', min: 2700, max: 8100, step: 100, def: 4700, needs: ['suspension', 1] },
+  reboundR:   { label: 'Damper rebound rear', group: 'Suspension', unit: 'N s/m', min: 2700, max: 8100, step: 100, def: 4700, needs: ['suspension', 1] },
+  arbF:       { label: 'Anti-roll bar front', group: 'Suspension', unit: 'N/mm', min: 0, max: 26, step: 0.5, def: 10.5 },
+  arbR:       { label: 'Anti-roll bar rear', group: 'Suspension', unit: 'N/mm', min: 0, max: 21, step: 0.5, def: 7.5 },
   camberF:    { label: 'Camber front', group: 'Alignment', unit: 'deg', min: -3.5, max: 0, step: 0.1, def: -1.2 },
   camberR:    { label: 'Camber rear', group: 'Alignment', unit: 'deg', min: -3, max: 0, step: 0.1, def: -0.8 },
   toeF:       { label: 'Toe front (+ in)', group: 'Alignment', unit: 'deg', min: -0.5, max: 0.5, step: 0.05, def: 0 },
@@ -159,8 +159,16 @@ export const UPGRADES = {
 
 // ---------------------------------------------------------------- garage
 const KEY = 'rally.garage.v1', START_MONEY = 3000;
+// A setup saved under another gravity: springs and bars scale with the static load (same sag), dampers
+// with its square root (same damping ratio).
+function regrav(s, g0) {
+  const k = GRAV / g0, out = { ...s };
+  for (const id of ['springF', 'springR', 'arbF', 'arbR']) if (Number.isFinite(+s[id])) out[id] = +s[id] * k;
+  for (const id of ['bumpF', 'bumpR', 'reboundF', 'reboundR']) if (Number.isFinite(+s[id])) out[id] = +s[id] * Math.sqrt(k);
+  return out;
+}
 export function defaultSetup() { const s = { tyre: 'auto' }; for (const [k, t] of Object.entries(TUNABLES)) s[k] = t.def; return s; }
-const newGarage = () => ({ v: 1, money: START_MONEY, owned: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), setup: defaultSetup(), damage: { front: 0, rear: 0, left: 0, right: 0, engine: 0 }, stats: { stages: 0, earned: 0, spent: 0 } });
+const newGarage = () => ({ v: 1, g: GRAV, money: START_MONEY, owned: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), setup: defaultSetup(), damage: { front: 0, rear: 0, left: 0, right: 0, engine: 0 }, stats: { stages: 0, earned: 0, spent: 0 } });
 let garage = null, storeRef = null;
 export function getGarage(store) {
   if (garage && (store === undefined || store === storeRef)) return garage;
@@ -172,7 +180,7 @@ export function getGarage(store) {
       for (const k of Object.keys(UPGRADES)) { const t = o.owned?.[k]; if (Number.isInteger(t)) garage.owned[k] = clamp(t, 0, UPGRADES[k].tiers.length); }
       for (const k of Object.keys(garage.damage)) { const d = o.damage?.[k]; if (Number.isFinite(d)) garage.damage[k] = clamp(d, 0, 1); }
       for (const k of Object.keys(garage.stats)) if (Number.isFinite(o.stats?.[k])) garage.stats[k] = o.stats[k];
-      if (o.setup) garage.setup = validSetup(o.setup, garage.owned);
+      if (o.setup) garage.setup = validSetup(o.g === GRAV ? o.setup : regrav(o.setup, (o.g || 9.81)), garage.owned);
     }
   } catch { /* corrupt: a new career */ }
   return garage;

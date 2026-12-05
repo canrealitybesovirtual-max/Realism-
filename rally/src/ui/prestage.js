@@ -41,9 +41,9 @@ export class PreStage {
     const v = this.veh, side = Math.sign(this.car.eye?.x || 1);
     this.local(side * (HALF.x + 1.6), -0.6, this.p); this.p.y = v.gc.height(this.p.x, this.p.z);
     this.yaw = Math.atan2(v.p.x - this.p.x, v.p.z - this.p.z); this.pitch = -0.12;   // looking at the car
-    const b = this.board;   // the stage map board (src/ui/mapboard.js) stands ahead of the driver's corner, facing the player
+    const b = this.board;   // the stage map board (src/ui/mapboard.js) stands at the roadside ahead of the driver's door, facing the player
     if (b) {
-      this.local(side * 1.5, HALF.z + 1.6, b.position); b.position.y = v.gc.height(b.position.x, b.position.z) + 1.75;
+      this.local(side * 3.2, HALF.z + 1.2, b.position); b.position.y = v.gc.height(b.position.x, b.position.z) + 1.75;
       b.rotation.set(0, Math.atan2(this.p.x - b.position.x, this.p.z - b.position.z), 0);
       const yb = Math.atan2(b.position.x - this.p.x, b.position.z - this.p.z); let d = yb - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
       this.yaw += d * 0.5;   // car and board both in view

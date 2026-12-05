@@ -11,7 +11,7 @@ import { cpus } from 'node:os';
 import * as THREE from 'three';
 import { makeWorld } from '../../src/gen/world.js';
 import { buildRoad, DS } from '../../src/gen/road.js';
-import { Vehicle, CAR, TUNE, PROP } from '../../src/car/vehicle.js';
+import { Vehicle, CAR, TUNE, PROP, GRAV } from '../../src/car/vehicle.js';
 import { autopilot } from '../../src/car/autopilot.js';
 
 const FR = 1 / 72, KMH = 3.6, SURFS = ['asphalt', 'gravel', 'mud', 'snow', 'ice', 'sand'], DRIVES = ['awd', 'rwd', 'fwd'];
@@ -48,7 +48,7 @@ const SUITES = {
       const drift = p0.distanceTo(v.p), angle = Math.atan(Math.abs(grade)) * 57.3;
       // can the braked wheels hold it? (load on them from the settled car, peak grip)
       const braked = hold === 'none' ? [] : side ? [0, 1, 2, 3] : hold === 'brake' ? [0, 1, 2, 3] : [2, 3];
-      const fz = braked.reduce((s, i) => s + v.wheels[i].fz, 0), cap = fz * v.tyreMu(surf, v.wheels[0]) * 0.97, need = CAR.mass * 9.81 * Math.sin(Math.atan(Math.abs(grade)));
+      const fz = braked.reduce((s, i) => s + v.wheels[i].fz, 0), cap = fz * v.tyreMu(surf, v.wheels[0]) * 0.97, need = CAR.mass * GRAV * Math.sin(Math.atan(Math.abs(grade)));
       const expect = hold === 'none' ? 'rolls' : cap > need * 1.15 ? 'holds' : cap < need * 0.85 ? 'slides' : 'edge';
       const okk = expect === 'holds' ? drift < 0.05 : expect === 'rolls' || expect === 'slides' ? drift > 0.3 : null;
       rows.push({ test: 'slope', surf, drive, grade: (grade * 100).toFixed(0) + '%' + (side ? ' side' : ''), hold, deg: +angle.toFixed(1), gripCap: +(cap / need).toFixed(2), expect, drift10s_m: +drift.toFixed(3), maxV: +maxV.toFixed(3), ok: st === true && okk });

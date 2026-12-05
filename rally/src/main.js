@@ -84,7 +84,7 @@ async function start(vr, override, xrReq) {
   document.body.appendChild(renderer.domElement);
   // the stage map board (src/ui/mapboard.js): in the headset from the first second of loading, then beside the car in the pre-stage
   const board = new MapBoard(); board.info(LS.title.textContent, LS.meta.textContent);
-  { const mark = LS.mark.bind(LS); LS.mark = (name, frac, next) => { mark(name, frac, next); board.progress(frac, next || ''); }; }
+  { const mark = LS.mark.bind(LS); LS.mark = (name, frac, next) => { mark(name, frac, next); if (name !== 'first frames') board.progress(frac, next || ''); }; }
   const vload = vr ? await startVRLoading(renderer, xrReq, board, q.foveation || 0) : null;   // VR: session now, map panel in front of the head
   window.__rallyLoading = () => ({ board, vload, presenting: renderer.xr.isPresenting });   // tests (tools/tests/vr-iwer.cjs)
   const scene = new THREE.Scene();
@@ -159,7 +159,7 @@ async function start(vr, override, xrReq) {
   const sp = new THREE.Vector3(), camW = new THREE.Vector3();
   const mpCtx = { pace, note, audio, get loaded() { return chunks.live.size > 12 && chunks.stats.queued === 0; } };   // multiplayer stage phases (src/net/net.js)
   renderer.setAnimationLoop(() => {
-    const now = performance.now(), dt = Math.min(net ? 0.1 : 0.05, (now - last) / 1000); last = now;   // multiplayer times run on the shared clock: a slow device (10-20 fps) must not run its physics slower than real time
+    const now = performance.now(), wall = Math.min(0.1, (now - last) / 1000), dt = Math.min(net ? 0.1 : 0.05, wall); last = now;   // wall: the car and the stage clock (the vehicle simulates every frame in full up to 0.1 s, so it never runs in slow motion); dt: effects, camera, UI (clamped after a hitch)   // multiplayer times run on the shared clock: a slow device (10-20 fps) must not run its physics slower than real time
     U.uTime.value += dt;
     const xr = renderer.xr.isPresenting ? renderer.xr : null;
     if (xr) vrs.preInput(dt, veh);   // controller poses -> wheel angle -> input.vrWheel
@@ -181,19 +181,19 @@ async function start(vr, override, xrReq) {
     if (frozen) { /* paused */ }
     else if (net) net.phases(st, veh, inp, dt, mpCtx);   // host-authoritative countdown, finish checks, spectating
     else if (st.phase === 'loading') {   // pre-stage: walk round the car as soon as the ground around it is in; the start waits for the rest
-      const walk = preOn ? nearFrac(chunks, veh.p, WALK_R, false) : 0, all = (frames & 7) === 0 || walk >= 1 ? nearFrac(chunks, veh.p, startR(q)) : -1;
+      const walk = preOn ? nearFrac(chunks, veh.p, WALK_R, false) : 0, all = (frames & 7) === 0 || walk >= 1 ? nearFrac(chunks, veh.p, startR(q), !preOn) : -1;
       if (all >= 0) board.progress(0.9 + 0.1 * (preOn ? walk : all), preOn ? 'Ground around the car' : 'Terrain near the start');
       if (walk >= 1 || all >= 1) { LS.hide(); if (preOn) { st.phase = 'prestage'; st.ready = all >= 1; vload?.stop(); board.standing(); scene.add(board.group); prestage.begin(); } else { st.phase = 'count'; st.cd = params.has('nocount') ? 0.01 : 3.5; } }
       veh.in.throttle = veh.in.brake = 0; veh.in.handbrake = 1; }
     else if (st.phase === 'count') { st.cd -= dt; const c = Math.ceil(st.cd); if (c !== st.lastC && c >= 0) { note(c ? String(c) : 'GO', 900); st.lastC = c; audio.beep(c ? 600 : 1200); pace.count(c); } if (st.cd <= 0) { st.phase = 'run'; pace.reset(veh.s); } Object.assign(veh.in, { throttle: inp.throttle * 0.6, brake: 0, steer: 0, handbrake: 1 }); }
     else if (st.phase === 'prestage') { veh.in.throttle = veh.in.brake = veh.in.steer = 0; veh.in.handbrake = 1;
-      if (!st.ready && (frames & 7) === 0) { const f = nearFrac(chunks, veh.p, startR(q)); st.ready = f >= 1; board.progress(st.ready ? 1 : 0.6 + 0.4 * f, 'Streaming the stage', st.ready ? (xr ? 'Ready: walk to the driver\'s door, A gets in' : 'Ready: walk to the driver\'s door, F gets in') : 'Walk round the car while the stage loads'); }
+      if (!st.ready && (frames & 7) === 0) { const f = nearFrac(chunks, veh.p, startR(q), false); st.ready = f >= 1; board.progress(st.ready ? 1 : 0.6 + 0.4 * f, 'Streaming the stage', st.ready ? (xr ? 'Ready: walk to the driver\'s door, A gets in' : 'Ready: walk to the driver\'s door, F gets in') : 'Walk round the car while the stage loads'); }
       board.tick(); }
-    else if (st.phase === 'run') { Object.assign(veh.in, apK ? autopilot(veh, road, apK) : inp); st.t += dt;
+    else if (st.phase === 'run') { Object.assign(veh.in, apK ? autopilot(veh, road, apK) : inp); st.t += wall;
       if (st.split.length < splits.length && veh.s >= splits[st.split.length]) { st.split.push({ s: splits[st.split.length], t: st.t }); note(`SPLIT ${st.split.length}  ${fmt(st.t)}`, 2500); } if (veh.s >= st.finish) { st.phase = 'done'; const b = st.best ? Math.min(st.best, st.t) : st.t; localStorage.setItem('rally.best.' + worldCode(world), b); const nb = !st.best || st.t < st.best; note(`FINISH  ${fmt(st.t)}${st.best && st.t < st.best ? '  NEW BEST' : ''}`, 8000); st.best = b; if (!net) finishRun(nb); } }
     else { Object.assign(veh.in, { throttle: 0, brake: 0.6, steer: inp.steer, handbrake: 0 }); }
     if (st.phase !== 'loading') LS.hide();   // multiplayer phases leave 'loading' in src/net/net.js
-    if (net?.riding) net.applyDriver(veh); else if (!frozen) veh.update(dt, net ? 24 : 8);   // solo: at most 8 steps (33 ms) of catch-up per frame   // co-driver / spectator ride in another car
+    if (net?.riding) net.applyDriver(veh); else if (!frozen) veh.update(wall);   // sim time = wall time (stalls > 0.1 s dropped)   // co-driver / spectator ride in another car
     if (st.phase === 'run') pace.update(veh.s, veh.speed);
     // damage feedback
     while (veh.impacts.length) { const h = veh.impacts.shift(); car.dent(h.local, h.k); fx.impact(veh, h); audio.impact(h.k, h.what); vrs.impact(h.k); }

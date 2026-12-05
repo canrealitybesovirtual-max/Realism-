@@ -251,7 +251,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
       const cg = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) cg.setAttribute(k, a);
       cg.setIndex(list); cg.boundingSphere = g.boundingSphere; cg.boundingBox = g.boundingBox; cockpitSet.push([o, g, cg]);
     });
-    wheelsHidden = [0, 1, 2, 3].every(i => ['tyre', 'rim', 'disc'].every(n => !M[n + i] || few(n + i)));
+    wheelsHidden = !!M.tyre0 && [0, 1, 2, 3].every(i => ['tyre', 'rim', 'disc'].every(n => !part(n + i) || few(n + i)));   // every wheel part masked and unseen
   }
   if (lite && lo && interior?.isMesh && swNode) {
     const li = lo.scene.getObjectByName('interior'), ls = lo.scene.getObjectByName('sw');

@@ -41,8 +41,10 @@ export const CAR = {
   mass: 1390, I: new THREE.Vector3(2350, 2550, 640),      // with crew; pitch (x, left axis), yaw (y), roll (z, forward axis)
   // geometry measured from the car model (assets/cars/fabia.json, tools/build_cars.mjs): wheelbase 2.477, track 1.575,
   // tyre radius 0.321 (the real Fabia R5: 2.478 m wheelbase); the cog keeps the tuned 45 / 55 split along the wheelbase
+  // springs, anti-roll bars x 1.17 and dampers x 1.08 for g = 11.5 (were 34 / 30 N/mm, 9 / 6.5 N/mm, 2800 / 4300 N s/m at 9.81):
+  // the same static sag and bump travel (static load grows with g), the same damping ratio
   cogH: 0.5, wheelR: 0.321, wheelI: 1.15, track: 1.575, front: 1.12, rear: 1.357,
-  Lmax: 0.40, Lmin: 0.16, k: [34000, 34000, 30000, 30000], cB: [2800, 2800], cR: [4300, 4300], bump: 220000, arb: [9000, 6500],
+  Lmax: 0.40, Lmin: 0.16, k: [40000, 40000, 35000, 35000], cB: [3000, 3000], cR: [4700, 4700], bump: 220000, arb: [10500, 7500],
   maxSteer: 0.56, brakeT: 3400, brakeBias: 0.72, handbrakeT: 3600,
   gears: [-3.0, 0, 2.93, 2.29, 1.79, 1.4, 1.1], final: 4.3, Ie: 0.17, clutchT: 650,
   CdA: 0.78, ClA: 0.35, box: new THREE.Vector3(0.91, 0.72, 2.0), boxY: 0.42,   // body half extents (model: 1.82 x 3.99 m)
@@ -73,11 +75,14 @@ export const TUNE = {
   lsdPreR: 120, lsdBiasR: 0.45,                                          // plated LSD (rear)
 };
 const g = 11.5, DT = 1 / 240; // owner: heavier than real 9.81 for a planted feel
+export const GRAV = g, STEP = DT;   // tests (tools/tests/jump.mjs) measure against the sim's own gravity and step
 const v3 = () => new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const T = { up: v3(), fwd: v3(), left: v3(), hp: v3(), r: v3(), vc: v3(), f: v3(), tmp: v3(), F: v3(), Tq: v3(), w: v3(), Iw: v3(), n: v3(), wp: v3(), vp: v3(), ft: v3() };
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
-const ARB_SIGN = [1, -1, 1, -1];
+// anti-roll bar: load moves onto the more compressed wheel of an axle (arbF > 0 = the left wheel is the more
+// extended one, so it loses load). The sign was inverted: the bars softened roll and stiffer bars rolled more.
+const ARB_SIGN = [-1, 1, -1, 1];
 
 // Ground heights on a 0.5 m grid, filled on demand (2-way set-associative, typed arrays, no
 // allocation), sampled bilinearly. The full terrain query is ~6 us; the car needs ~30 per step.
@@ -225,13 +230,14 @@ export class Vehicle {
     const m = this.tyreMod?.[s]; if (m) mu *= m.grip;   // compound (src/car/setup.js)
     return mu * tw * (1 - wh.wear * 0.15);
   }
-  // maxSteps: after a long frame the solo game catches up at most this many 240 Hz steps and drops the rest
-  // (the car runs a few ms slow once) so a hitch cannot make the next frame longer (spiral); multiplayer
-  // passes more, its times run on the shared clock
-  update(dt, maxSteps = 24) {
+  // Sim time follows wall time: every frame up to maxFrame (s) is simulated in full, so a slow or uneven
+  // frame rate (Quest at 36 Hz, a 42 ms frame after a missed vsync) never runs the car in slow motion.
+  // Only a genuine stall (tab hidden, GC, streaming hitch > maxFrame) drops the excess. A capped step
+  // count (it was 8 = 33 ms in solo) lost time on every frame longer than the cap: the car floated.
+  update(dt, maxFrame = 0.1) {
     const t0 = performance.now();
-    this.acc = Math.min(this.acc + dt, 0.1);
-    for (let n = 0; this.acc >= DT; n++) { if (n >= maxSteps) { this.acc %= DT; break; } this.step(DT); this.acc -= DT; }
+    this.acc += Math.min(Math.max(dt, 0), maxFrame);
+    while (this.acc >= DT) { this.step(DT); this.acc -= DT; }
     this.ms = this.ms * 0.9 + (performance.now() - t0) * 0.1;
   }
   step(dt) {
