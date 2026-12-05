@@ -31,7 +31,7 @@ export function genChunk(w, road, cx, cz, lod) {
     RD[j * P + i] = info.dist > 1e8 ? 1e9 : Math.abs(info.d) - info.hw; DD[j * P + i] = ditchDepth(road, info, H[j * P + i]);
   }
   const ring = []; for (let i = 0; i < n; i++) ring.push(i); for (let j = 1; j < n; j++) ring.push(j * n + n - 1); for (let i = n - 2; i >= 0; i--) ring.push((n - 1) * n + i); for (let j = n - 2; j > 0; j--) ring.push(j * n);
-  const vg = verge ? vergeRibbon(w, road, ox, oz) : null;
+  const vg = verge ? vergeRibbon(w, road, ox, oz, lod) : null;
   const V = n * n + ring.length + (vg ? vg.count : 0);
   const pos = new Float32Array(V * 3), nor = new Float32Array(V * 3), mat = new Uint8Array(V * 8), aux = new Float32Array(V * 3);
   const idx = []; let v = 0;
@@ -78,6 +78,7 @@ export function genChunk(w, road, cx, cz, lod) {
 // aux = [distance from the road edge (m), baked occlusion, ditch depth 0..1 (standing water)]
 export const VERGE_R = 5.6;
 const RDS = [-0.6, 0, 0.3, 0.6, 0.9, 1.15, 1.45, 1.8, 2.2, 2.6, 3.0, 3.5, 4.1, 4.8, VERGE_R];
+const RDS1 = [-0.6, 0.45, 0.9, 1.45, 2.2, 3.0, 4.1, VERGE_R];   // LOD 1: coarser cross-section, every 2nd sample
 function ditchDepth(road, info, h) {
   if (!(info.dist < 1e8)) return 0;
   const rd = Math.abs(info.d) - info.hw; if (rd < 0.9 || rd > VERGE_R) return 0;
@@ -115,29 +116,30 @@ function groundAttr(w, B, x, z, ny, rd, conc, dd, mat, aux, v) {
 // gap, ditch, bank toe), one row per road sample, so ditches are real geometry at every LOD 0/1
 // chunk and ground cover sits on the drawn surface. Outer edge has a skirt that hides the step
 // to the coarse grid (which is sunk 0.3 m inside VERGE_R).
-function vergeRibbon(w, road, ox, oz) {
-  const M = 12, list = [];
+function vergeRibbon(w, road, ox, oz, lod) {
+  const M = 12, list = [], RD = lod ? RDS1 : RDS, ST = lod ? 2 : 1;
   for (let k = 0; k < road.N; k++) { const x = road.x[k], z = road.z[k]; if (x >= ox - M && x < ox + CHUNK + M && z >= oz - M && z < oz + CHUNK + M) list.push(k); }
   if (!list.length) return null;
   const runs = []; let cur = [list[0]];
   for (let k = 1; k < list.length; k++) { if (list[k] === list[k - 1] + 1) cur.push(list[k]); else { runs.push(cur); cur = [list[k]]; } } runs.push(cur);
-  const C = RDS.length, CS = C + 1, info = {};   // + skirt vertex
-  let count = 0; for (const r of runs) count += (Math.min(road.N - 1, r[r.length - 1] + 1) - Math.max(0, r[0] - 1) + 1) * 2 * CS;
+  const C = RD.length, CS = C + 1, info = {};   // + skirt vertex
+  const rowsOf = r => Math.ceil((Math.min(road.N - 1, r[r.length - 1] + 1) - Math.max(0, r[0] - 1)) / ST) + 1;
+  let count = 0; for (const r of runs) count += rowsOf(r) * 2 * CS;
   const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), rdA = new Float32Array(count), conc = new Float32Array(count), dd = new Float32Array(count), idx = [];
   let base = 0;
   for (const run of runs) {
-    const a = Math.max(0, run[0] - 1), b = Math.min(road.N - 1, run[run.length - 1] + 1), rows = b - a + 1;
+    const a = Math.max(0, run[0] - 1), b = Math.min(road.N - 1, run[run.length - 1] + 1), rows = rowsOf(run);
     for (let side = -1; side <= 1; side += 2) {
       const s0 = base;
-      for (let nn = a; nn <= b; nn++) {
-        const hw = road.width[nn] * 0.5, hd = road.heading[nn], lx = -Math.sin(hd), lz = Math.cos(hd);
+      for (let r = 0; r < rows; r++) {
+        const nn = Math.min(b, a + r * ST), hw = road.width[nn] * 0.5, hd = road.heading[nn], lx = -Math.sin(hd), lz = Math.cos(hd);
         for (let c = 0; c < C; c++) {
-          const d = side * (hw + RDS[c]), x = road.x[nn] + lx * d, z = road.z[nn] + lz * d, k = base + (nn - a) * CS + c;
+          const d = side * (hw + RD[c]), x = road.x[nn] + lx * d, z = road.z[nn] + lz * d, k = base + r * CS + c;
           const y = height(w, road, x, z, info);
           pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z;
-          rdA[k] = info.dist > 1e8 ? RDS[c] : Math.abs(info.d) - info.hw; dd[k] = ditchDepth(road, info, y);
+          rdA[k] = info.dist > 1e8 ? RD[c] : Math.abs(info.d) - info.hw; dd[k] = ditchDepth(road, info, y);
         }
-        const k = base + (nn - a) * CS + C, kl = k - 1;   // skirt
+        const k = base + r * CS + C, kl = k - 1;   // skirt
         pos[k * 3] = pos[kl * 3]; pos[k * 3 + 1] = pos[kl * 3 + 1] - 1.0; pos[k * 3 + 2] = pos[kl * 3 + 2]; rdA[k] = rdA[kl]; dd[k] = 0;
       }
       // normals by finite differences on the ribbon grid; concavity across it

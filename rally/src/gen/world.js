@@ -1,11 +1,11 @@
 // World configuration. A stage is fully reproducible from this object; save / sync this,
 // never generated geometry.
 import { seedOf, hash } from './rng.js';
-export const GEN_VERSION = 'rally-gen-2';
+export const GEN_VERSION = 'rally-gen-3';
 // Approved stages (docs/SEEDS.md): stage codes the owner has driven and signed off, listed in the
 // menu (click one to load it into the controls). A string, or { code, name } to give it a name.
 export const APPROVED = [
-  { code: '1977:forest:clear:12:biome:0:1:0.3:0.5:0.5:1:1:rally-gen-2', name: 'Default forest stage' },
+  { code: '1977:forest:clear:12:biome:0:1:0.3:0.5:0.5:1:1:rally-gen-3', name: 'Default forest stage' },
 ];
 
 export const BIOMES = {

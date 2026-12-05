@@ -4,7 +4,7 @@ A stage is fully defined by its **stage code**; every client rebuilds the identi
 (nothing else is sent over the network). Shown in the menu under "Seed modifiers".
 
 `seed:biome:weather:km:road:trend:relief:jumps:sharpness:twist:trees:width:version`
-e.g. `1977:forest:clear:12:biome:0:1:0.3:0.5:0.5:1:1:rally-gen-2`
+e.g. `1977:forest:clear:12:biome:0:1:0.3:0.5:0.5:1:1:rally-gen-3`
 
 | Part | Values | What it does |
 |---|---|---|

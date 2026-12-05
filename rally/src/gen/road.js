@@ -32,7 +32,9 @@ export function buildRoad(w) {
   const goal = h;                                   // stage runs broadly away from the start
   const push = k => { if (i >= N) return; kArr[i] = k; ptsX[i] = x; ptsZ[i] = z; head[i] = h; occAdd(i); h += k * DS; x += Math.cos(h) * DS; z += Math.sin(h) * DS; i++; };
   // simulate a curvature list from the current state without committing; true if it stays clear
-  const fits = ks => { let sx = x, sz = z, sh = h; for (let n = 0; n < ks.length; n++) { sh += ks[n] * DS; sx += Math.cos(sh) * DS; sz += Math.sin(sh) * DS; if (n % 4 === 0 && !clearOf(sx, sz, Math.max(0, i - 40), 55)) return false; } return true; };
+  const fits = ks => { let sx = x, sz = z, sh = h; for (let n = 0; n < ks.length; n++) { sh += ks[n] * DS; sx += Math.cos(sh) * DS; sz += Math.sin(sh) * DS; if (n % 2 === 0 && !clearOf(sx, sz, Math.max(0, i - 40), 60)) return false; } return true; };
+  // nothing fitted: turn away toward open ground (tried in a seed-decided order) so the stage never crosses itself
+  const escape = () => { const s0 = rng.sign(); for (const a of [0.5, 1.0, 1.5, 2.1, 2.7]) for (const sg of [s0, -s0]) { const ks = [...corner(rng.range(40, 70), a, sg), ...straight(30)]; if (fits(ks)) return ks; } return null; };
   const corner = (R, ang, dir) => {                 // clothoid in, arc, clothoid out
     const k = dir / R, Lc = Math.min(70, Math.max(12, R * 0.45)), arc = Math.max(0, ang * R - Lc);
     const ks = []; const nc = Math.round(Lc / DS), na = Math.round(arc / DS);
@@ -43,8 +45,11 @@ export function buildRoad(w) {
   };
   const straight = len => new Array(Math.round(len / DS)).fill(0);
   for (const k of straight(140)) push(k);          // start area
-  let guard = 0;
-  while (i < N - 80 && guard++ < 5000) {
+  let guard = 0, backs = 0; const stack = [];
+  // boxed in (nothing fits, not even an escape turn): undo the last few segments and draw again.
+  // Stale grid entries need no removal: clearOf only looks at indices < i - 40.
+  const backtrack = n => { let st = null; for (let k = 0; k < n && stack.length > 1; k++) st = stack.pop(); if (!st) return false; i = st.i; x = st.x; z = st.z; h = st.h; backs++; return true; };
+  while (i < N - 80 && guard++ < 20000) {
     const dev = Math.atan2(Math.sin(h - goal), Math.cos(h - goal));   // heading off the stage direction
     const roll = rng.next(); let cand;
     const steer = Math.abs(dev) > 1.0 ? -Math.sign(dev) : rng.sign();
@@ -65,11 +70,12 @@ export function buildRoad(w) {
     let ks = cand.flat();
     if (!fits(ks)) {                                   // mirror it, then shrink it, then a short straight
       const m = ks.map(k => -k); if (fits(m)) ks = m;
-      else { const half = ks.slice(0, Math.max(4, ks.length >> 1)).map(k => k * 0.5); ks = fits(half) ? half : straight(20); }
+      else { const half = ks.slice(0, Math.max(4, ks.length >> 1)).map(k => k * 0.5); ks = fits(half) ? half : fits(straight(20)) ? straight(20) : escape(); }
     }
-    for (const k of ks) push(k);
+    if (!ks) { if (backs < 2000 && backtrack(1 + (backs % 6))) continue; ks = straight(20); }
+    stack.push({ i, x, z, h }); for (const k of ks) push(k);
   }
-  while (i < N) push(0);
+  while (i < N) { let ks = fits(straight(20)) ? straight(20) : escape(); if (!ks) { if (backs < 2000 && backtrack(2 + (backs % 4))) { while (i < N - 80) { const e = escape() || straight(20); stack.push({ i, x, z, h }); for (const k of e) push(k); } continue; } ks = straight(20); } for (const k of ks) push(k); }
   // ---- 2. elevation: land profile, grade limits, vertical curves ------------------
   const nat = new Float32Array(N); for (let n = 0; n < N; n++) nat[n] = baseHeight(w, ptsX[n], ptsZ[n]);
   let y = smooth(nat, 30); const g = (w.biome === 'mountain' ? 0.13 : 0.1) * DS * (1 + 0.5 * Math.abs(M.trend));
