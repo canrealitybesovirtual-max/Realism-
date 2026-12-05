@@ -601,3 +601,45 @@ Owner: "distant trees disappear and spawn when I get farther or closer, like not
 - Left open: the canopy is a 50 m grid (Quest 4 km / 160), so its outline is jagged at grid spacing, not at tree
   spacing; in the handover band it reads a little paler than the impostors toward the sun; at > ~20 m/s chunks
   ahead can arrive inside 450 m (their trees then dither in from the band, no hard pop); check in the headset.
+
+## Quest vegetation triangles, tree density, treeline outline (Dec 5)
+Headless Quest profile (seed 1977 forest, cockpit, `measure`: main pass / shadow passes / vegetation in the main pass):
+| | at 400 before | at 400 after | at 2600 before | at 2600 after |
+|---|---|---|---|---|
+| main pass tris | 565k | 502k | 717k | 585k (incl. +22k crown fringe) |
+| shadow passes tris | 396k | 327k | 665k | 448k |
+| vegetation tris | 279k | 189k | 431k | 275k |
+| of it impostor quads | 71k | 71k | 70k | 70k |
+| LOLIPOP models | 42k | 20k | 149k | 64k |
+| grass / ground cover / props | 140k | 72k | 187k | 115k |
+- LOLIPOP Quest LODs (tools/build_veg_lolipop_quest.mjs -> assets/veg/lolipop/quest.json + quest.bin, 479 KB): index
+  buffers only, over the pack's own LOD vertices (no new GLBs or textures). q0 (near tier, was LOD1 / LOD2 for the big
+  birches) ~55 %, q1 (mid tier, was LOD2) ~55 % for firs (card borders locked: unlocked, the branch strips collapsed to
+  slivers and the crown went see-through) and ~30 % for birches. Sheet: tools/lolipopsheet.html?q=lo now also
+  draws tiers 'q0' / 'q1'.
+- Ground cover (same tool -> assets/veg/props_quest.*): the far band of grass / ferns / weeds / shrubs / scrub / the dead
+  tree draws simpler index buffers over LOD1 (grass blades 4 -> 2 triangles, fronds ~45 %); full grass blades only
+  within ~6 m (was 8.8), the dead tree's 5k-triangle twig LOD0 within ~19 m (was 31).
+- Forest occlusion on Quest: models for the first 1.1 rows (was 1.5) past occ.keep (15 m; within it every tree keeps
+  its model as before); the crossfades are unchanged.
+- Left: the 70k impostor triangles are the whole far band (one draw, ~33-35k quads within the streamed circle;
+  hidden / thinned ones are collapsed in the vertex shader, so they cost vertices, not pixels). Cutting them needs
+  per-block frustum culling (multi-draw or blocks ordered by direction); restricting the band to chunks inside the
+  horizon handover radius was tried and saved only ~2k (the streamed set is already round). Vegetation without
+  them: 205k at 2600, 118k at 400. The main pass is still over 350k: car 101k, terrain 186k, horizon 51k + fringe 22k.
+- Tree density (GEN_VERSION rally-gen-6, docs/SEEDS.md): the tree field held one tree per 4 m cell, so trees 2 added
+  only ~40 % (dense stands were already full). Above 1 the cell is 4 m / sqrt(trees) with the same per-cell chance:
+  36 chunks of seed 1977 forest: trees 1 16.9k, 1.5 25.3k, 2 33.6k (was 23.5k). Trees <= 1 are unchanged; the horizon
+  canopy (standCanopy) uses the same cap; treeShade searches 8 m whatever the cell. Quest at trees 2, at 2600: main
+  671k, vegetation 352k (impostors 139k: 69k quads), shadow 465k; models 116k (the occlusion keeps the near model
+  count about flat: 50 -> 66 LOLIPOP instances).
+- Treeline (src/world/chunks.js farMaterial, src/gen/worker.js fidx): the canopy sheet stands at 0.92 x the stand
+  height; a second draw of only the forested cells within 3 km (fringe index from the worker, double-buffered and
+  uploaded in slices like the vertices; ~22k triangles at 2600) raises them to 1.12 x and alpha-tests crown discs on
+  a 4.5 m jittered grid (alpha to coverage). Where a crown would be under ~3 px wide (screen x derivative, so the
+  grazing foreshortening does not count) the cell doubles per level, crossfaded, so far outlines show clumps instead
+  of pixel noise. Per-vertex jitter cut to 0.9-1.1 (the fringe does the raggedness).
+- Check in the headset: grass verges 6-20 m (2-triangle blades), fir crowns at 18-45 m (q1), trees behind the first
+  row turning to impostors (crossfade, should be invisible past 15 m); the treeline on ridges 0.5-3 km (crowns along
+  the top, no 50 m steps; any shimmer / dotted band at the edge while driving; the 3 km fringe edge); frame time at
+  trees 2.
