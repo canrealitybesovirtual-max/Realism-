@@ -41,7 +41,7 @@ const STICK_HOLD = 1.5;   // s: after the stick steers, idle (not squeezing) han
 
 export class VRSeat {
   constructor({ renderer, rig, camera, scene, car, q, input, noWheel = false }) {
-    Object.assign(this, { renderer, rig, camera, car, q, input, noWheel });
+    Object.assign(this, { renderer, rig, camera, car, q, input, noWheel }); this.view = 0;   // 0 cockpit, 1 chase, 2 bonnet (right stick click)
     this._v = new THREE.Vector3(); this._q = new THREE.Quaternion(); this._m = new THREE.Matrix4(); this._m2 = new THREE.Matrix4(); this._hx = new THREE.Vector3(); this._hy = new THREE.Vector3();
     this.opt = vrOptions();
     // seat: rig -> seat -> camera; the seat holds the recentre offset (identity on the desktop)
@@ -156,6 +156,7 @@ export class VRSeat {
     this.seat.updateMatrix(); this.recentrePending = false;
   }
   key(e) {
+    if (e === 'VRCam') { this.view = (this.view + 1) % 3; this.chaseInit = false; this.note?.(['Cockpit', 'Chase', 'Bonnet'][this.view] + ' camera'); return true; }
     if (e === 'VRRecentre' || e === 'Home') { this.recentre(); this.note?.('View recentred'); return true; }
     if (e === 'VRHorizon' || e === 'KeyJ') { this.opt.horizon = !this.opt.horizon; saveVrOptions(this.opt); this.note?.('Horizon lock ' + (this.opt.horizon ? 'on' : 'off')); return true; }
     return false;
@@ -187,7 +188,7 @@ export class VRSeat {
         r.d.set(0, 0, -1).applyQuaternion(rq);
       } else h.ray = null;
     }
-    if (this.noWheel) { this.input.vrWheel = null; return; }
+    if (this.noWheel || this.view !== 0) { this.input.vrWheel = null; return; }
     this.levers(veh);
     this.seatAdjust(dt, veh);
     // a hand on a lever does not also grab the wheel
@@ -254,11 +255,22 @@ export class VRSeat {
     this.note?.(`Seat height ${this.opt.seatY >= 0 ? '+' : ''}${Math.round(this.opt.seatY * 100)} cm`, 900);
   }
   // ---- rig: the headset's seated origin is the driver's eye (plus the player's seat adjustment)
-  place(veh) {
+  place(veh, dt = 0) {
     const car = this.car, rig = this.rig;
-    rig.position.set(car.eye.x, car.eye.y + (this.opt.seatY || 0), car.eye.z + (this.opt.seatZ || 0)).applyQuaternion(veh.q).add(veh.p);
-    rig.quaternion.copy(veh.q).multiply(qY180);
-    if (this.opt.horizon) {   // keep the head level: drop the car's roll, keep its heading and pitch
+    if (this.view === 1) {   // chase (comfort: heading only, no pitch / roll; position follows with a soft lag)
+      const f = this._v.set(0, 0, 1).applyQuaternion(veh.q).setY(0); if (f.lengthSq() < 1e-4) f.set(0, 0, 1); f.normalize();
+      const yaw = Math.atan2(f.x, f.z);
+      this.chaseYaw = this.chaseInit ? this.chaseYaw + Math.atan2(Math.sin(yaw - this.chaseYaw), Math.cos(yaw - this.chaseYaw)) * (1 - Math.exp(-dt * 4)) : yaw;
+      const want = this._hx.set(-Math.sin(this.chaseYaw) * 5.5, 1.1, -Math.cos(this.chaseYaw) * 5.5).add(veh.p);
+      if (!this.chaseInit) { this.chasePos = (this.chasePos || new THREE.Vector3()).copy(want); this.chaseInit = true; }
+      this.chasePos.lerp(want, 1 - Math.exp(-dt * 8)); rig.position.copy(this.chasePos);
+      rig.quaternion.setFromAxisAngle(UP, this.chaseYaw + Math.PI);
+    } else {
+      const ex = this.view === 2 ? this._hx.set(0, 0.95 - (car.cogH ?? 0.5), 0.9) : this._hx.set(car.eye.x, car.eye.y + (this.opt.seatY || 0), car.eye.z + (this.opt.seatZ || 0));
+      rig.position.copy(ex).applyQuaternion(veh.q).add(veh.p);
+      rig.quaternion.copy(veh.q).multiply(qY180);
+    }
+    if (this.view === 0 && this.opt.horizon) {   // keep the head level: drop the car's roll, keep its heading and pitch
       const back = this._v.set(0, 0, -1).applyQuaternion(veh.q);   // rig +z = car backward
       if (Math.abs(back.y) < 0.95) { const x = this._hx.crossVectors(UP, back).normalize(), y = this._hy.crossVectors(back, x); rig.quaternion.setFromRotationMatrix(this._m.makeBasis(x, y, back)); }
     }
@@ -303,7 +315,7 @@ export class VRSeat {
     }
   }
   // for src/car/carModel.js crew.update(): null when not presenting
-  crewHands() { return this.renderer.xr.isPresenting ? this.crew : null; }
+  crewHands() { return this.renderer.xr.isPresenting && this.view === 0 ? this.crew : null; }
   // ---- HUD
   drawHud(veh, st, road) {
     const H = this.hud, now = performance.now(); if (now - H.t < 60) return;

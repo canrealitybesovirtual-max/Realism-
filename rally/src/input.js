@@ -71,7 +71,7 @@ export class Input {
     let stickTgt = null;
     for (const src of s.inputSources) {
       const gp = src.gamepad; if (!gp) continue; const b = i => gp.buttons[i]?.value || 0;
-      if (src.handedness === 'right') { o.throttle = Math.max(o.throttle, pedal(b(0), S.throttleCurve)); edge('xa', b(4) > 0.5, 'KeyE'); edge('xb', b(5) > 0.5, 'KeyQ'); edge('xrs', b(3) > 0.5, 'VRRecentre'); }
+      if (src.handedness === 'right') { o.throttle = Math.max(o.throttle, pedal(b(0), S.throttleCurve)); edge('xa', b(4) > 0.5, 'KeyE'); edge('xb', b(5) > 0.5, 'KeyQ'); const rs = b(3) > 0.5; if (rs) { this.rsT = (this.rsT || 0) + dt; if (this.rsT >= 0.6 && !this.rsHeld) { this.rsHeld = true; this.ev.push('VRRecentre'); } } else { if (this.rsT > 0 && !this.rsHeld) this.ev.push('VRCam'); this.rsT = 0; this.rsHeld = false; } }   // right stick click: tap = next camera, hold 0.6 s = recentre
       if (src.handedness === 'left') {
         o.brake = Math.max(o.brake, pedal(b(0), S.brakeCurve)); o.handbrake = Math.max(o.handbrake, b(4));
         const ax = gp.axes[2] || 0; this.xrStick = ax;

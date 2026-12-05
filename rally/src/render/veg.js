@@ -187,7 +187,7 @@ function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
         mat3 imNm_ = mat3(viewMatrix) * mat3(imM_); vBX = normalize(imNm_[0]); vBY = normalize(imNm_[1]); vBZ = normalize(imNm_[2]);
         ${depth ? '' : `vImF = 1.;   // LOD crossfade (world/vegpool.js): aInst.y = 2 + D: the model fades out over [D - W, D] m, this impostor dithers in
         #ifdef USE_INSTANCING
-        if (aInst.y > 1.5 && uImpRef.x < 1e8) { float lfD_ = aInst.y - 2., lfW_ = max(3., lfD_ * .15); vImF = clamp((distance(imM_[3].xyz, cameraPosition) - (lfD_ - lfW_)) / lfW_, 0., 1.); if (vImF <= 0.) imOff_ = true; }
+        if (aInst.y > 1.5 && uImpRef.x < 1e8) { float lfD_ = aInst.y - 2., lfW_ = max(2.5, lfD_ * .12); vImF = clamp((distance(imM_[3].xyz, cameraPosition) - (lfD_ - lfW_)) / lfW_, 0., 1.); if (vImF <= 0.) imOff_ = true; }
         #endif`}
         if (imOff_) transformed = vec3(0.);   // all four corners on one point: nothing rasterised
       `)

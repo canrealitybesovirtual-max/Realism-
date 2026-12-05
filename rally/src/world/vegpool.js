@@ -2,7 +2,7 @@
 //  - every chunk registers its instance lists (world matrices precomputed once)
 //  - per KIND and distance band one InstancedMesh per part, shared instance buffers, drawn once
 //    for the whole world (draw calls = kinds x bands x parts, independent of chunk count)
-//  - near-band membership is recomputed when the camera has moved 4 m or a chunk came / went; near
+//  - near-band membership is recomputed when the camera has moved 3 m or a chunk came / went; near
 //    bands are frustum-culled every frame (widened frustum, so head turns in VR never show holes)
 //  - impostors: ONE far band for every tree kind (src/render/veg.js texture-array impostor, layer per kind), in
 //    per-chunk blocks: a chunk arriving writes (and uploads) only its block, a chunk leaving frees its block.
@@ -18,11 +18,11 @@
 //    sweep (occ.ms per frame) out to occ.R; near ones on every reclassification.
 //  - band distances scale with the tree's height (screen size): a 25 m spruce keeps its model further out
 //    than a 5 m pole.
-//  - near trees never visibly switch (owner, Quest): within occ.keep (25 m) a tree always draws its model
+//  - near trees never visibly switch (owner, Quest): within occ.keep (15 m) a tree always draws its model
 //    (no occlusion impostor / cull); an occluded tree past it crossfades to its impostor at occ.keep (no more
 //    models than before: the band distances and the culling beyond are unchanged); occlusion has
 //    hysteresis (1.3 x occ.full to leave the model), and every LOD boundary (model band -> next band, last band -> impostor) is a screen-door
-//    crossfade over W = max(3, 0.15 D) m: the tree is in both bands there, aInst.y = +D (fading out) / -D
+//    crossfade over W = max(2.5, 0.12 D) m: the tree is in both bands there, aInst.y = +D (fading out) / -D
 //    (fading in; impostor: 2 + D) and the shaders dither by the live camera distance (lodFade below,
 //    veg.js impostor), so the fade is smooth between reclassifications. Membership margin: FADE_M.
 //  - warm-up: the first frames show every band's meshes (count 0) so all shader programs, shadow
@@ -37,8 +37,8 @@ const OC = 4, ON = CHUNK / OC;                         // occlusion grid: 4 m ce
 const gkey = (cx, cz) => (cx + 4096) * 8192 + (cz + 4096);
 const HREF = 14;                                       // m: tree height the band distances are tuned for
 const VIS = [1, 0.5, 0];
-const FADE_M = 5;                                      // m: crossfade membership margin (the camera moves up to 4 m between reclassifications)
-const fadeW = D => Math.max(3, D * 0.15);              // m: width of a LOD crossfade ending at D (same formula in the shaders)
+const FADE_M = 3;                                        // m: crossfade membership margin (trees are reclassified every 3 m of camera movement)
+const fadeW = D => Math.max(2.5, D * 0.12);              // m: width of a LOD crossfade ending at D (same formula in the shaders)
 // near-band tree materials: per instance aInst.y = 0 (drawn), +D (fading out toward D), -D (fading in from D - W):
 // complementary screen-door dither by the instance's live distance; fully faded copies are not rasterised
 function lodFade(m) {
@@ -51,7 +51,7 @@ function lodFade(m) {
       .replace('#include <project_vertex>', `#include <project_vertex>
         vLodF = vec2(0.);
         #ifdef USE_INSTANCING
-        if (aInst.y != 0.) { float lfD_ = abs(aInst.y), lfW_ = max(3., lfD_ * .15);
+        if (aInst.y != 0.) { float lfD_ = abs(aInst.y), lfW_ = max(2.5, lfD_ * .12);
           float lfF_ = clamp((distance((modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz, cameraPosition) - (lfD_ - lfW_)) / lfW_, 0., 1.);
           vLodF = vec2(sign(aInst.y), lfF_);
           if ((aInst.y > 0. && lfF_ >= 1.) || (aInst.y < 0. && lfF_ <= 0.)) gl_Position = vec4(0., 0., 2., 1.); }   // fully faded: clipped
@@ -69,7 +69,7 @@ export class VegPool {
     Object.assign(this, { scene, lib, q, onAdd });
     this.chunks = new Map(); this.ref = new THREE.Vector3(1e9, 0, 0); this.refT = 0; this.dirty = true;
     const o = q.occ || {};
-    this.occ = { full: o.full ?? 2.6, cull: o.cull ?? 0, R: o.R ?? 0, ms: o.ms ?? 0, size: o.size || [0.6, 1.6], keep: o.keep ?? 25 };
+    this.occ = { full: o.full ?? 2.6, cull: o.cull ?? 0, R: o.R ?? 0, ms: o.ms ?? 0, size: o.size || [0.6, 1.6], keep: o.keep ?? 15 };
     this.grid = new Map(); this.dirtyBlocks = new Set(); this.sw = null;
     this.kinds = []; this.byKi = []; let imp = null;
     KIND.forEach((k, ki) => {
@@ -338,7 +338,7 @@ export class VegPool {
   }
   update(camera) {
     camera.updateMatrixWorld(); const pos = _pos.setFromMatrixPosition(camera.matrixWorld), now = performance.now();
-    if (this.dirty || pos.distanceToSquared(this.ref) > 16) { this.classify(pos); this.ref.copy(pos); this.refT = now; this.dirty = false; this.stats.classMs = performance.now() - now; }
+    if (this.dirty || pos.distanceToSquared(this.ref) > 9) { this.classify(pos); this.ref.copy(pos); this.refT = now; this.dirty = false; this.stats.classMs = performance.now() - now; }
     else this.sweep(pos);
     this.flushVis();
     // widened frustum (fov x1.35 + 8 m behind) for the near bands
@@ -351,6 +351,10 @@ export class VegPool {
       for (let jj = 0; jj < nc + x.length; jj += 2) {
         const own = jj < nc, j = own ? jj : jj - nc, L = own ? c : x;
         const e = L[j], i = L[j + 1], sc = e.G[i * 2 + 1], code = (own ? b.code : b.xcode)[j >> 1];
+        if (code !== 0) {   // a crossfade copy that is fully faded at the live distance costs triangles for nothing (the shader would clip it)
+          const D = Math.abs(code), W = fadeW(D), f = (Math.hypot(e.P[i * 3] - pos.x, e.P[i * 3 + 1] - pos.y, e.P[i * 3 + 2] - pos.z) - (D - W)) / W;
+          if (code > 0 ? f >= 1 : f <= 0) continue;
+        }
         _sph.center.set(e.P[i * 3], e.P[i * 3 + 1] + K.cy * sc, e.P[i * 3 + 2]); _sph.radius = K.r * sc + 2;
         if (_sph.center.distanceToSquared(pos) > 64 && !_f.intersectsSphere(_sph)) continue;
         const M = b.mat.array, C = b.col.array, I = b.inst.array;   // plain copies: subarray() views here were ~1k short-lived objects per frame

@@ -202,12 +202,13 @@ async function start(vr, override, xrReq) {
     // cameras
     const pre = st.phase === 'prestage';
     if (pre) prestage.update(dt, xr);   // the player walks round the car: it owns the camera
-    else if (xr) { vrs.place(veh); }
+    else if (xr) { vrs.place(veh, dt); }
     else {
       rig.position.set(0, 0, 0); rig.quaternion.identity(); view.update(dt, veh, camMode);
     }
-    car.cockpit.visible = camMode === 0 || !!xr || pre; car.setView?.(pre ? 'pre' : camMode === 0 || xr ? 'cockpit' : 'chase');
-    if (q.carLite) contact.visible = pre || !(camMode === 0 || xr);   // Quest: the under-car occlusion cannot be seen from the seat
+    const inCar = xr ? vrs.view === 0 : camMode === 0;   // VR: the right stick click picks cockpit / chase / bonnet
+    car.cockpit.visible = inCar || pre; car.setView?.(pre ? 'pre' : inCar ? 'cockpit' : 'chase');
+    if (q.carLite) contact.visible = pre || !inCar;   // Quest: the under-car occlusion cannot be seen from the seat
     vrs.update(dt, veh, st, road, note);   // XR only: wheel follows the hands, dash HUD, haptics, jolt vignette, foveation
     const loadingFast = st.phase === 'loading' && !xr;   // behind the loading screen: build chunks with most of the frame, draw only now and then
     const vrLoading = st.phase === 'loading' && xr && vload;   // headset: only the map panel is drawn, so most of the frame builds chunks
@@ -216,7 +217,7 @@ async function start(vr, override, xrReq) {
     fx.update(dt, veh, camera);
     stage.update(dt, camera.getWorldPosition(camW), veh, st);
     if (car.crew) car.crew.update(dt, veh, xr && !pre ? vrs.crewHands() : null);   // VR: the driver's arms on the player's hands / levers, body leans with the head
-    audio.listen(camera); audio.update(veh, dt, camMode === 0 || !!xr, stage);
+    audio.listen(camera); audio.update(veh, dt, inCar, stage);
     net?.tick(dt, veh, st, scene, rig, !!xr);
     if ((frames & 3) === 0) car.drawGauges({ rpm: veh.rpm, gear: veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : veh.gear - 1, kmh: Math.abs(veh.speed) * 3.6 });
     // HUD, mini-map (desktop; ~10 Hz redraw inside)
@@ -226,7 +227,7 @@ async function start(vr, override, xrReq) {
     if (!xr && (frames & 3) === 0) setHud(`<div class="big">${Math.round(speedOut(veh.speed).v)}<span style="font-size:16px"> ${speedOut(veh.speed).unit}</span></div>gear ${gear}${veh.auto ? ' A' : ''} · ${Math.round(veh.rpm)} rpm<br>${fmt(st.t)} · ${(veh.s / 1000).toFixed(2)} / ${(road.L / 1000).toFixed(1)} km${st.best ? ' · best ' + fmt(st.best) : ''}<br>${dmgText(veh.damage)}${net ? '<br>' + net.status() : ''}<br>${hudAids(veh, speedOut)}`);   // ~15 Hz, and only when the text changed (innerHTML re-layouts the HUD)
     const t1 = performance.now();
     if (vrLoading) vload.render();
-    else if (!loadingFast || (frames & 15) === 0) { lookUpdate(xr ? renderer.xr.getCamera() : camera); mirrors.update(camMode === 0 || !!xr); render(renderer, scene, camera); }   // the occasional draw compiles shaders as chunks arrive
+    else if (!loadingFast || (frames & 15) === 0) { lookUpdate(xr ? renderer.xr.getCamera() : camera); mirrors.update(inCar); render(renderer, scene, camera); }   // the occasional draw compiles shaders as chunks arrive
     frameMs = frameMs * 0.9 + (performance.now() - t1 + (t1 - now)) * 0.1; frames++; fpsT += dt; if (fpsT > 0.5) { fps = frames / fpsT; frames = 0; fpsT = 0; }
     if (showProf) {
       const i = renderer.info, m = performance.memory;
