@@ -159,6 +159,7 @@ vec2 frameUV(vec2 cell, vec3 P){ vec3 d = octDec(cell / (uN - 1.)); vec3 x, y; f
 // Far band (world/vegpool.js): the impostor buffer holds every tree of every live chunk; IMPREF.x > 1e8 (the mirror; y > 0: only trees nearer than y m) means "draw
 // the near-band trees here too" (mirrors). The pool keeps it at the camera otherwise.
 export const IMPREF = { value: new THREE.Vector3(1e9, 0, 0) };
+export const LODT = { value: 0 };   // s: clock of the LOD crossfades by time (world/vegpool.js keeps it)
 function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
   const L = R.length;
   const m = depth ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: 0.5 })
@@ -171,7 +172,7 @@ function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
         mat4 imM_ = modelMatrix; bool imOff_ = false;
         #ifdef USE_INSTANCING
         imM_ = modelMatrix * instanceMatrix;
-        imOff_ = imM_[3].w < .5 ${depth ? '' : '|| aInst.y < .25 || (aInst.y < .75 && uImpRef.x < 1e8) || (uImpRef.x > 1e8 && uImpRef.y > 0. && distance(imM_[3].xyz, cameraPosition) > uImpRef.y)'};   // dead slot / occluded / drawn by a near band / past the mirror's tree range
+        imOff_ = imM_[3].w < .5 ${depth ? '' : '|| (aInst.y < .25 && aInst.y > -999.) || (aInst.y < .75 && uImpRef.x < 1e8) || (uImpRef.x > 1e8 && uImpRef.y > 0. && distance(imM_[3].xyz, cameraPosition) > uImpRef.y)'};   // dead slot / occluded / drawn by a near band / past the mirror's tree range
         if (imM_[3].w < .5) imM_ = modelMatrix;
         #endif
         vec3 imCam_ = (inverse(imM_) * vec4(cameraPosition, 1.)).xyz;
@@ -187,7 +188,8 @@ function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
         mat3 imNm_ = mat3(viewMatrix) * mat3(imM_); vBX = normalize(imNm_[0]); vBY = normalize(imNm_[1]); vBZ = normalize(imNm_[2]);
         ${depth ? '' : `vImF = 1.;   // LOD crossfade (world/vegpool.js): aInst.y = 2 + D: the model fades out over [D - W, D] m, this impostor dithers in
         #ifdef USE_INSTANCING
-        if (aInst.y > 1.5 && uImpRef.x < 1e8) { float lfD_ = aInst.y - 2., lfW_ = max(2.5, lfD_ * .12); vImF = clamp((distance(imM_[3].xyz, cameraPosition) - (lfD_ - lfW_)) / lfW_, 0., 1.); if (vImF <= 0.) imOff_ = true; }
+        if (uImpRef.x < 1e8 && abs(aInst.y) > 999.) { vImF = clamp((uLodT - (abs(aInst.y) - 1000.)) / .5, 0., 1.); if (aInst.y < 0.) vImF = 1. - vImF; if (vImF <= 0.) imOff_ = true; }   // occlusion switch: by time (world/vegpool.js FADE_T)
+        else if (aInst.y > 1.5 && uImpRef.x < 1e8) { float lfD_ = aInst.y - 2., lfW_ = max(2.5, lfD_ * .12); vImF = clamp((distance(imM_[3].xyz, cameraPosition) - (lfD_ - lfW_)) / lfW_, 0., 1.); if (vImF <= 0.) imOff_ = true; }
         #endif`}
         if (imOff_) transformed = vec3(0.);   // all four corners on one point: nothing rasterised
       `)
@@ -208,7 +210,7 @@ function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
         vec4 impS(highp sampler2DArray t){ return texture(t, cellUV(vCells.xy, vF0)) * vWgt.x + texture(t, cellUV(vCells.zw, vF1)) * vWgt.y + texture(t, cellUV(vCell2, vF2)) * vWgt.z; }`)
       .replace('#include <map_fragment>', `vec4 ic = impS(tImpC); diffuseColor *= ic;`)
       .replace('#include <alphatest_fragment>', 'if (diffuseColor.a < .45) discard;');
-    if (!depth) s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vImF;');
+    if (!depth) { s.uniforms.uLodT = LODT; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vImF; uniform float uLodT;'); }
     if (!depth) s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vImF;')
       .replace('if (diffuseColor.a < .45) discard;', `if (diffuseColor.a < .45) discard;

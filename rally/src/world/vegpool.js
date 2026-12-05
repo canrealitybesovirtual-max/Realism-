@@ -29,7 +29,7 @@
 //    depth variants included (look.js CasterSets), compile during loading, not mid-stage
 import * as THREE from 'three';
 import { KIND, IREC, CHUNK } from '../gen/chunk.js';
-import { IMPREF } from '../render/veg.js';
+import { IMPREF, LODT } from '../render/veg.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
 const _f = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere(), _pos = new THREE.Vector3(), _pc = new THREE.Matrix4();
@@ -37,6 +37,9 @@ const OC = 4, ON = CHUNK / OC;                         // occlusion grid: 4 m ce
 const gkey = (cx, cz) => (cx + 4096) * 8192 + (cz + 4096);
 const HREF = 14;                                       // m: tree height the band distances are tuned for
 const VIS = [1, 0.5, 0];
+// impostor aInst.y per state: 0 drawn, 1 model, 2 hidden, 3 crossfade by distance (2 + D), 4 / 5 fading in / out by time since t0 (+-(1000 + t0))
+const visOf = (s, fd) => s === 3 ? 2 + fd : s === 4 ? 1000 + fd : s === 5 ? -(1000 + fd) : VIS[s];
+const FADE_T = 0.5;                                    // s: occlusion switches (model <-> impostor) crossfade over time
 const FADE_M = 3;                                        // m: crossfade membership margin (trees are reclassified every 3 m of camera movement)
 const fadeW = D => Math.max(2.5, D * 0.12);              // m: width of a LOD crossfade ending at D (same formula in the shaders)
 // near-band tree materials: per instance aInst.y = 0 (drawn), +D (fading out toward D), -D (fading in from D - W):
@@ -47,12 +50,14 @@ function lodFade(m) {
   m.onBeforeCompile = (s, r) => {
     prev?.call(m, s, r);
     const decl = /attribute\s+vec2\s+aInst\b/.test(s.vertexShader) ? '' : 'attribute vec2 aInst;';
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${decl} varying vec2 vLodF;`)
+    s.uniforms.uLodT = LODT;
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${decl} varying vec2 vLodF; uniform float uLodT;`)
       .replace('#include <project_vertex>', `#include <project_vertex>
         vLodF = vec2(0.);
         #ifdef USE_INSTANCING
         if (aInst.y != 0.) { float lfD_ = abs(aInst.y), lfW_ = max(2.5, lfD_ * .12);
-          float lfF_ = clamp((distance((modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz, cameraPosition) - (lfD_ - lfW_)) / lfW_, 0., 1.);
+          float lfF_ = lfD_ > 999. ? clamp((uLodT - (lfD_ - 1000.)) / ${FADE_T.toFixed(2)}, 0., 1.)   // occlusion switch: by time
+            : clamp((distance((modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz, cameraPosition) - (lfD_ - lfW_)) / lfW_, 0., 1.);
           vLodF = vec2(sign(aInst.y), lfF_);
           if ((aInst.y > 0. && lfF_ >= 1.) || (aInst.y < 0. && lfF_ <= 0.)) gl_Position = vec4(0., 0., 2., 1.); }   // fully faded: clipped
         #endif`);
@@ -114,7 +119,7 @@ export class VegPool {
         G[i * 2] = arr[o + 8] ?? 0.5; G[i * 2 + 1] = sc; P[i * 3] = _v.x; P[i * 3 + 1] = _v.y; P[i * 3 + 2] = _v.z;
       }
       const e = { ki, n, M, C, G, P };
-      if (this.byKi[ki]?.layer >= 0) { e.tau = new Float32Array(n); e.st = new Uint8Array(n); e.fd = new Float32Array(n); }   // occlusion depth, state (VIS; 3: crossfading model -> impostor at e.fd m)
+      if (this.byKi[ki]?.layer >= 0) { e.tau = new Float32Array(n); e.st = new Uint8Array(n); e.fd = new Float32Array(n); e.ts = new Float32Array(n); e.tm = new Int8Array(n); }   // occlusion depth, state (VIS; 3: crossfading model -> impostor at e.fd m)
       per.push(e);
     });
     if (this.chunks.has(key)) this.remove(key);
@@ -168,9 +173,9 @@ export class VegPool {
     return Math.min(t, this.ray(pos.x, pos.y, pos.z, tx - ox, ty + H * 0.5, tz - oz, skip, Math.min(t, tMax)));
   }
   setState(e, i, s, fd = 0) {
-    if (e.st[i] === s && (s !== 3 || e.fd[i] === fd)) return; e.st[i] = s; if (s === 3) e.fd[i] = fd;
+    if (e.st[i] === s && (s < 3 || e.fd[i] === fd)) return; e.st[i] = s; if (s >= 3) e.fd[i] = fd;
     const B = e.blk; if (!B) return;
-    const k = B.o + e.fo + i; this.far.inst.array[k * 2 + 1] = s === 3 ? 2 + fd : VIS[s];
+    const k = B.o + e.fo + i; this.far.inst.array[k * 2 + 1] = visOf(s, fd);
     if (k < B.d0) B.d0 = k; if (k > B.d1) B.d1 = k; this.dirtyBlocks.add(B);
   }
   // ---- shared impostor band: one block per chunk holding every tree kind's instances
@@ -195,7 +200,7 @@ export class VegPool {
     for (const e of B.ents) {
       const o = B.o + e.fo, layer = this.byKi[e.ki].layer;
       b.mat.array.set(e.M, o * 16); b.col.array.set(e.C, o * 3);
-      for (let i = 0; i < e.n; i++) { L[(o + i) * 2] = layer; L[(o + i) * 2 + 1] = e.st[i] === 3 ? 2 + e.fd[i] : VIS[e.st[i]]; }
+      for (let i = 0; i < e.n; i++) { L[(o + i) * 2] = layer; L[(o + i) * 2 + 1] = visOf(e.st[i], e.fd[i]); }
     }
   }
   farRemove(key) {
@@ -253,7 +258,7 @@ export class VegPool {
         const K = this.byKi[e.ki]; if (!K) continue; total += e.n;
         const B = K.bands, nb = B.length, tree = K.layer >= 0;
         if (dc > R) {   // whole chunk beyond every near band: trees it had near go back to the sweep's state
-          if (tree) for (let i = 0; i < e.n; i++) if (e.st[i] === 1 || e.st[i] === 3) this.setState(e, i, e.tau[i] >= cull ? 2 : 0);
+          if (tree) for (let i = 0; i < e.n; i++) if (e.st[i] === 1 || e.st[i] >= 3) this.setState(e, i, e.tau[i] >= cull ? 2 : 0);
           continue;
         }
         for (let i = 0; i < e.n; i++) {
@@ -277,29 +282,40 @@ export class VegPool {
   tree(pos, e, i, K, d, nb, cull, tMax) {
     const O = this.occ, B = K.bands, k = Math.min(O.size[1], Math.max(O.size[0], HREF / (K.H * e.G[i * 2 + 1])));   // screen size: tall trees keep their model further out
     let Dimp = K.nearD / k;   // the model -> impostor distance is the band table's (no extra models: Quest budget)
-    const st0 = e.st[i], wasModel = st0 === 1 || st0 === 3;
+    const st0 = e.st[i], wasModel = st0 === 1 || st0 === 3 || st0 === 5;
     if (!nb || d > Dimp + FADE_M) { if (wasModel) this.setState(e, i, e.tau[i] >= cull ? 2 : 0); return false; }
     e.tau[i] = 0;
     const keep = Math.min(O.keep, Dimp);
     if (Dimp > keep && d >= keep - fadeW(keep) - FADE_M) {   // occluded (behind the first rows): the impostor switch comes in to occ.keep, crossfaded
       const thr = wasModel ? O.full * 1.3 : O.full, t = e.tau[i] = this.occTau(pos, e, i, K, thr, Math.max(tMax, thr));
       if (t >= thr) Dimp = keep;
-      if (d > Dimp + FADE_M) { this.setState(e, i, t >= cull ? 2 : 0); return false; }
+      if (d > Dimp + FADE_M) {   // occluded: impostor / hidden; a model that was drawn fades out over FADE_T (time, not distance)
+        if (wasModel) { e.tm[i] = 1; e.ts[i] = this.now; }
+        const fading = e.tm[i] === 1 && this.now - e.ts[i] < FADE_T;
+        if (fading) { let j = 0; while (j < nb - 1 && d > B[j].d / k) j++; B[j].xcand.push(e, i); B[j].xcode.push(1000 + e.ts[i]); }
+        else e.tm[i] = 0;
+        if (t >= cull) this.setState(e, i, 2); else if (fading) this.setState(e, i, 4, e.ts[i]); else this.setState(e, i, 0);
+        return false;
+      }
     }
+    // the model comes back (occlusion cleared) well inside its range: fade it in over FADE_T (and the impostor out)
+    if (!wasModel && st0 !== 5 && e.tm[i] !== -1 && d < Dimp - fadeW(Dimp) - FADE_M) { e.tm[i] = -1; e.ts[i] = this.now; e.fromImp = e.fromImp || new Uint8Array(e.n); e.fromImp[i] = st0 === 0 || st0 === 4 ? 1 : 0; }
+    const fadeIn = e.tm[i] === -1 && this.now - e.ts[i] < FADE_T; if (!fadeIn && e.tm[i] === -1) e.tm[i] = 0;
     // model bands: band j shows [D_{j-1} - W_{j-1}, D_j]; members within FADE_M of that range
     let d0 = -Infinity;
     for (let j = 0; j < nb; j++) {
       const Dj = j === nb - 1 ? Dimp : Math.min(B[j].d / k, Dimp), lo = d0 === -Infinity ? -Infinity : d0 - fadeW(d0);
       if (Dj > d0 && d >= lo - FADE_M && d <= Dj + FADE_M) {   // (a band squeezed out by an occluded tree's nearer switch draws nothing)
         const inFade = d0 > -Infinity && d <= d0 + FADE_M, outFade = d >= Dj - fadeW(Dj) - FADE_M;
-        const code = outFade && (!inFade || d - d0 > Dj - d) ? Dj : inFade ? -d0 : 0;
+        const code = fadeIn ? -(1000 + e.ts[i]) : outFade && (!inFade || d - d0 > Dj - d) ? Dj : inFade ? -d0 : 0;
         if (d > d0 && d <= Dj) { B[j].cand.push(e, i); B[j].code.push(code); }   // its own band (also the shadow caster list, look.js)
         else { B[j].xcand.push(e, i); B[j].xcode.push(code); }                    // crossfade partner only: drawn, casts no second shadow
       }
       d0 = Dj;
     }
     // the impostor fades in over the last band's fade-out
-    if (d >= Dimp - fadeW(Dimp) - FADE_M) this.setState(e, i, 3, Dimp); else this.setState(e, i, 1);
+    if (fadeIn && e.fromImp?.[i]) this.setState(e, i, 5, e.ts[i]);
+    else if (d >= Dimp - fadeW(Dimp) - FADE_M) this.setState(e, i, 3, Dimp); else this.setState(e, i, 1);
     return true;
   }
   // far impostors: forest occlusion re-tested a slice at a time (occ.ms per frame); near trees belong to classify()
@@ -314,7 +330,7 @@ export class VegPool {
     while (sw.k < sw.list.length) {
       const e = sw.list[sw.k], K = this.byKi[e.ki];
       if (e.blk) for (; sw.i < e.n; sw.i++) {
-        const i = sw.i, st = e.st[i]; if (st === 1 || st === 3) continue;
+        const i = sw.i, st = e.st[i]; if (st === 1 || st >= 3) continue;
         const dx = e.P[i * 3] - pos.x, dz = e.P[i * 3 + 2] - pos.z, d2 = dx * dx + dz * dz;
         if (d2 > R2) { if (st === 2) this.setState(e, i, 0); continue; }
         const lim = st === 2 ? cullOut : cullIn, t = e.tau[i] = this.occTau(pos, e, i, K, lim, lim);
@@ -338,6 +354,7 @@ export class VegPool {
   }
   update(camera) {
     camera.updateMatrixWorld(); const pos = _pos.setFromMatrixPosition(camera.matrixWorld), now = performance.now();
+    this.now = LODT.value = now / 1000;
     if (this.dirty || pos.distanceToSquared(this.ref) > 9) { this.classify(pos); this.ref.copy(pos); this.refT = now; this.dirty = false; this.stats.classMs = performance.now() - now; }
     else this.sweep(pos);
     this.flushVis();
@@ -352,7 +369,7 @@ export class VegPool {
         const own = jj < nc, j = own ? jj : jj - nc, L = own ? c : x;
         const e = L[j], i = L[j + 1], sc = e.G[i * 2 + 1], code = (own ? b.code : b.xcode)[j >> 1];
         if (code !== 0) {   // a crossfade copy that is fully faded at the live distance costs triangles for nothing (the shader would clip it)
-          const D = Math.abs(code), W = fadeW(D), f = (Math.hypot(e.P[i * 3] - pos.x, e.P[i * 3 + 1] - pos.y, e.P[i * 3 + 2] - pos.z) - (D - W)) / W;
+          const D = Math.abs(code), W = fadeW(D), f = D > 999 ? (code > 0 ? (this.now - (D - 1000)) / FADE_T : 0.5) : (Math.hypot(e.P[i * 3] - pos.x, e.P[i * 3 + 1] - pos.y, e.P[i * 3 + 2] - pos.z) - (D - W)) / W;
           if (code > 0 ? f >= 1 : f <= 0) continue;
         }
         _sph.center.set(e.P[i * 3], e.P[i * 3 + 1] + K.cy * sc, e.P[i * 3 + 2]); _sph.radius = K.r * sc + 2;
