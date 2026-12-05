@@ -182,7 +182,10 @@ function impostorMaterial(cTex, nTex, t, q, depth = false) {
       .replace('#include <normal_fragment_maps>', '')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         { vec3 V = normalize(vViewPosition); vec3 L = normalize((viewMatrix * vec4(uSun, 0.)).xyz);
-          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(.85, 1., .5) * (pow(max(dot(V, L), 0.), 5.) * .6 + .05); }`)
+          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(.85, 1., .5) * (pow(max(dot(V, L), 0.), 5.) * .6 + .05);
+          // the quad stands in for a porous crown: needles shadow each other's sheen, so the smooth-surface
+          // Fresnel of a flat quad seen at a grazing angle (camera above the canopy) read as frost
+          reflectedLight.directSpecular *= .2; reflectedLight.indirectSpecular *= .35; }`)
       .replace('#include <common>', '#include <common>\nuniform vec3 uSun;');
   };
   // the shadow pass draws the depth material with shadowSide[material.side] (FrontSide -> BackSide),

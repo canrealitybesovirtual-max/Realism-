@@ -9,11 +9,15 @@
 // sequential (auto or manual), AWD with a stiff centre coupling that the handbrake disconnects,
 // plated LSDs, RWD / FWD. Collisions: body hull points vs ground (rollovers, scrapes), body
 // footprint vs trees / rocks (impulses), breakable roadside props, damage.
+// Each car runs on its own copy of CAR / TUNE (veh.C, veh.U): src/car/setup.js writes the player's
+// tuning and upgrades into them and calls configure(). Driver aids (traction control, ABS,
+// stability, timed corner braking, auto clutch) live in src/car/assists.js and act inside step().
 // step() and collideBody() allocate nothing (no Math.hypot either: V8 boxes its result).
 import * as THREE from 'three';
 import { height } from '../gen/terrain.js';
 import { nearest, at, DS } from '../gen/road.js';
 import { BIOMES, WEATHER } from '../gen/world.js';
+import { Assists } from './assists.js';
 
 // Surface tyre parameters: mu = peak lateral grip, mx = longitudinal / lateral grip (loose
 // surfaces pile up in front of a braking or driving tyre), long B/C/E, lat B/C/E, rolling
@@ -38,11 +42,26 @@ export const CAR = {
   // geometry measured from the car model (assets/cars/fabia.json, tools/build_cars.mjs): wheelbase 2.477, track 1.575,
   // tyre radius 0.321 (the real Fabia R5: 2.478 m wheelbase); the cog keeps the tuned 45 / 55 split along the wheelbase
   cogH: 0.5, wheelR: 0.321, wheelI: 1.15, track: 1.575, front: 1.12, rear: 1.357,
-  Lmax: 0.40, Lmin: 0.16, k: [34000, 34000, 30000, 30000], cB: 2800, cR: 4300, bump: 220000, arb: [9000, 6500],
+  Lmax: 0.40, Lmin: 0.16, k: [34000, 34000, 30000, 30000], cB: [2800, 2800], cR: [4300, 4300], bump: 220000, arb: [9000, 6500],
   maxSteer: 0.56, brakeT: 3400, brakeBias: 0.72, handbrakeT: 3600,
   gears: [-3.0, 0, 2.93, 2.29, 1.79, 1.4, 1.1], final: 4.3, Ie: 0.17, clutchT: 650,
   CdA: 0.78, ClA: 0.35, box: new THREE.Vector3(0.91, 0.72, 2.0), boxY: 0.42,   // body half extents (model: 1.82 x 3.99 m)
+  // Setup and upgrade terms (src/car/setup.js). The defaults are the stock car, identical to the tuned
+  // baseline: rideH raises the body on its wheels (m); toe per axle (rad, + = toe-in); gripY / gripX
+  // per axle scale lateral / longitudinal tyre grip (camber, pressure); tyreWear / tyreHeat per axle;
+  // split = AWD front torque share; torqueK scales the engine; turboGain = extra top-end torque of a
+  // bigger turbo, turboLag its spool time (s), als = anti-lag (keeps it spooled off throttle);
+  // shiftT = sequential shift cut (s); engineLoss = torque lost per unit of engine damage; dmgBody /
+  // dmgUnder / dmgEngine scale the damage taken (cage, underbody guard, radiator / reliability).
+  rideH: 0, toe: [0, 0], gripY: [1, 1], gripX: [1, 1], tyreWear: [1, 1], tyreHeat: [1, 1],
+  split: 0.5, torqueK: 1, turboGain: 0, turboLag: 0, als: 0, shiftT: 0.07, engineLoss: 0.5, dmgBody: 1, dmgUnder: 1, dmgEngine: 1,
 };
+// A car's own copy of CAR (arrays and vectors copied, so setups never touch the shared defaults).
+export function carParams(base = CAR) {
+  const c = { ...base };
+  for (const k of Object.keys(c)) { const v = c[k]; if (Array.isArray(v)) c[k] = v.slice(); else if (v?.isVector3) c[k] = v.clone(); }
+  return c;
+}
 // Tuning that does not depend on the body shape (tyre carcass, bump stops, drivetrain logic).
 export const TUNE = {
   sub: 4,                                   // tyre / wheel / drivetrain sub-steps per 240 Hz step
@@ -50,7 +69,8 @@ export const TUNE = {
   bumpLen: 0.05, bumpK1: 40000, bumpK3: 1.6e8,                         // progressive bump stop over the last 5 cm
   vLow: 3, zLow: 0.8, kMax: 1.1, aMax: 1.1, loadCap: 3.5,              // low-speed tyre damping below vLow (m/s), slip caps
   idle: 950, revCut: 7600, upRpm: 6500, downRpm: 4400, eta: 0.9, clutchCv: 25,
-  centreK: 300, centreCap: 1500, lsdPre: 120, lsdBias: 0.45, lsdK: 90,
+  centreK: 300, centreCap: 1500, lsdPre: 120, lsdBias: 0.45, lsdK: 90,   // centre coupling; plated LSD (front)
+  lsdPreR: 120, lsdBiasR: 0.45,                                          // plated LSD (rear)
 };
 const g = 9.81, DT = 1 / 240;
 const v3 = () => new THREE.Vector3();
@@ -110,24 +130,36 @@ export class Vehicle {
     this.gc = new GroundCache(G ? (x, z) => G.height(x, z) : (x, z) => height(world, road, x, z), opts.groundStep || 0.5);
     this.gsurf = G?.surf || null;
     this.p = v3(); this.q = new THREE.Quaternion(); this.v = v3(); this.w = v3();
-    const wb = CAR.front + CAR.rear;
-    this.wheels = [0, 1, 2, 3].map(i => {
-      const front = i < 2, fz0 = CAR.mass * g * (front ? CAR.rear : CAR.front) / wb / 2, Lst = CAR.Lmax - fz0 / CAR.k[i];
-      // hardpoint height chosen so the car rests with its model ground plane (y = -cogH) on the ground
-      return { i, front, left: i % 2 === 0, fz0, Lst, mount: new THREE.Vector3((i % 2 === 0 ? 1 : -1) * CAR.track / 2, CAR.wheelR - CAR.cogH + Lst, front ? CAR.front : -CAR.rear),
-        L: Lst, Lprev: Lst, dist: Lst, distPrev: Lst, defl: 0, contact: false, omega: 0, angle: 0, spin: 0, ux: 0, uy: 0, kappa: 0, tanA: 0,
-        fz: 0, fx: 0, fy: 0, vx: 0, vy: 0, D: 0, cdx: 0, cdy: 0, wLow: 0, S: TYRE.gravel, ax: 0, tb: 0, fxA: 0, fyA: 0,
-        surf: 'gravel', temp: 0.5, wear: 0, cp: v3(), n: v3(0, 1, 0), ef: v3(), el: v3(), r: v3(), slipV: 0, onRoad: true, info: {} };
-    });
+    this.C = carParams(); this.U = { ...TUNE };
+    this.tyreMod = null;   // tyre compound: { [surface]: { grip, wear, heat } } (src/car/setup.js), null = the baseline tyre
+    this.wheels = [0, 1, 2, 3].map(i => ({ i, front: i < 2, left: i % 2 === 0, fz0: 0, Lst: 0, mount: v3(),
+      L: 0, Lprev: 0, dist: 0, distPrev: 0, defl: 0, contact: false, omega: 0, angle: 0, spin: 0, ux: 0, uy: 0, kappa: 0, tanA: 0,
+      fz: 0, fx: 0, fy: 0, vx: 0, vy: 0, D: 0, cdx: 0, cdy: 0, wLow: 0, S: TYRE.gravel, mx: 1, ax: 0, tb: 0, fxA: 0, fyA: 0,
+      surf: 'gravel', temp: 0.5, wear: 0, cp: v3(), n: v3(0, 1, 0), ef: v3(), el: v3(), r: v3(), slipV: 0, onRoad: true, info: {} }));
+    this.assist = new Assists(); this.boost = 1; this.stalled = false; this.yawRate = 0; this.vLat = 0; this.thrIn = 0; this.brkIn = 0; this.hbIn = 0;
+    this.configure();
     this.wheelT = new Float64Array(4);
     this.in = { throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 1 };
     this.steer = 0; this.rpm = TUNE.idle; this.omegaE = TUNE.idle / RPM; this.gear = 2; this.auto = true; this.shiftT = 0; this.clutch = 0; this.locked = false; this.cutT = 0;
     this.damage = { front: 0, rear: 0, left: 0, right: 0, engine: 0 }; this.impacts = []; this.acc = 0; this.ms = 0;
     this.speed = 0; this.s = 0; this.d = 0; this.roadHint = -1; this.offRoad = false; this.obst = []; this.props = []; this.breaks = []; this.onBreak = null;
     this.stuckT = 0; this.upsideT = 0; this.airT = 0; this.revT = 0; this.contacts = 0; this.stepN = 0; this.time = 0; this._lastHit = -1;
-    this._nq = {}; this._wq = {};
+    this._nq = {}; this._wq = {}; this._pts = null;
     this.weather = WEATHER[world.weather] || WEATHER.clear; this.biome = BIOMES[world.biome];
     if (road) this.resetTo(20, 0); else this.place(0, 0, 0);
+  }
+  // Static wheel geometry from this.C (call after changing mass, springs, travel or ride height):
+  // static loads, static strut length, and the hardpoint height that rests the car's model ground
+  // plane (y = -cogH) rideH above the ground.
+  configure() {
+    const C = this.C, wb = C.front + C.rear;
+    for (const wh of this.wheels) {
+      wh.fz0 = C.mass * g * (wh.front ? C.rear : C.front) / wb / 2;
+      wh.Lst = clamp(C.Lmax - wh.fz0 / C.k[wh.i], C.Lmin + 0.03, C.Lmax);
+      wh.mount.set((wh.left ? 1 : -1) * C.track / 2, C.wheelR - C.cogH + wh.Lst - C.rideH, wh.front ? C.front : -C.rear);
+      wh.L = wh.Lprev = wh.dist = wh.distPrev = wh.Lst;
+    }
+    this._pts = null;   // hull points follow the body box
   }
   // Place on the road at stage distance s (m), lateral d (+ = road's left).
   resetTo(s, d = 0) {
@@ -141,16 +173,17 @@ export class Vehicle {
   place(x, z, h) {
     const fx = Math.cos(h), fz = Math.sin(h), lx = Math.sin(h), lz = -Math.cos(h), W = this.wheels, gy = [0, 0, 0, 0];
     for (const wh of W) gy[wh.i] = this.gc.height(x + lx * wh.mount.x + fx * wh.mount.z, z + lz * wh.mount.x + fz * wh.mount.z);
-    const pitch = Math.atan2((gy[0] + gy[1]) - (gy[2] + gy[3]), 2 * (CAR.front + CAR.rear));
-    const roll = Math.atan2((gy[0] + gy[2]) - (gy[1] + gy[3]), 2 * CAR.track);
+    const C = this.C, pitch = Math.atan2((gy[0] + gy[1]) - (gy[2] + gy[3]), 2 * (C.front + C.rear));
+    const roll = Math.atan2((gy[0] + gy[2]) - (gy[1] + gy[3]), 2 * C.track);
     this.q.setFromAxisAngle(T.n.set(0, 1, 0), Math.PI / 2 - h);
     this.q.multiply(_q.setFromAxisAngle(T.n.set(1, 0, 0), -pitch)).multiply(_q.setFromAxisAngle(T.n.set(0, 0, 1), roll));
-    let y = 0; for (const wh of W) y += gy[wh.i] + CAR.wheelR + wh.Lst - T.hp.copy(wh.mount).applyQuaternion(this.q).y;
+    let y = 0; for (const wh of W) y += gy[wh.i] + C.wheelR + wh.Lst - T.hp.copy(wh.mount).applyQuaternion(this.q).y;
     this.p.set(x, y / 4, z);
     this.v.set(0, 0, 0); this.w.set(0, 0, 0);
     for (const wh of W) { wh.omega = 0; wh.ux = wh.uy = 0; wh.L = wh.Lprev = wh.dist = wh.distPrev = wh.Lst; wh.defl = 0; }
-    this.gear = 2; this.omegaE = TUNE.idle / RPM; this.rpm = TUNE.idle; this.clutch = 0; this.locked = false; this.shiftT = 0; this.cutT = 0;
-    this.acc = 0; this.stuckT = 0; this.upsideT = 0; this.airT = 0; this.steer = 0;
+    this.gear = 2; this.omegaE = this.U.idle / RPM; this.rpm = this.U.idle; this.clutch = 0; this.locked = false; this.shiftT = 0; this.cutT = 0;
+    this.acc = 0; this.stuckT = 0; this.upsideT = 0; this.airT = 0; this.steer = 0; this.stalled = false; this.boost = 1;
+    this.assist.reset();
     this.updateStagePos();
   }
   get forward() { return T.fwd.set(0, 0, 1).applyQuaternion(this.q); }
@@ -189,6 +222,7 @@ export class Vehicle {
     if (s === 'asphalt') mu *= 1 - 0.28 * wet; else if (s === 'gravel') mu *= 1 - 0.08 * wet; else if (s === 'grass') mu *= 1 - 0.25 * wet;
     // temperature window (asphalt cares most) and wear
     const tw = 1 - Math.abs(wh.temp - 0.6) * (s === 'asphalt' ? 0.18 : 0.06);
+    const m = this.tyreMod?.[s]; if (m) mu *= m.grip;   // compound (src/car/setup.js)
     return mu * tw * (1 - wh.wear * 0.15);
   }
   update(dt) {
@@ -198,7 +232,7 @@ export class Vehicle {
     this.ms = this.ms * 0.9 + (performance.now() - t0) * 0.1;
   }
   step(dt) {
-    const C = CAR, U = TUNE, I = this.in, W = this.wheels, R = C.wheelR, gc = this.gc;
+    const C = this.C, U = this.U, I = this.in, W = this.wheels, R = C.wheelR, gc = this.gc, A = this.assist;
     this.stepN++; this.time += dt;
     const up = T.up.set(0, 1, 0).applyQuaternion(this.q), fwd = T.fwd.set(0, 0, 1).applyQuaternion(this.q), left = T.left.set(1, 0, 0).applyQuaternion(this.q);
     const F = T.F.set(0, -g * C.mass, 0), Tq = T.Tq.set(0, 0, 0);
@@ -212,6 +246,8 @@ export class Vehicle {
       const inner = Math.atan(wb / (Rt - C.track / 2)), outer = Math.atan(wb / (Rt + C.track / 2));
       W[0].angle = s * (s > 0 ? inner : outer); W[1].angle = s * (s > 0 ? outer : inner);
     } else W[0].angle = W[1].angle = 0;
+    // static toe (+ = toe-in: each wheel turned toward the centreline; + angle = left)
+    W[0].angle -= C.toe[0]; W[1].angle += C.toe[0]; W[2].angle = -C.toe[1]; W[3].angle = C.toe[1];
     // ---- suspension geometry: wheel disc against the local ground plane along the strut axis
     let contacts = 0;
     for (let wi = 0; wi < 4; wi++) { const wh = W[wi];
@@ -232,7 +268,7 @@ export class Vehicle {
       let Fs = 0;
       if (wh.contact) {
         const x = C.Lmax - wh.L, vS = (wh.Lprev - wh.L) / dt;          // compression, compression speed
-        Fs = C.k[wh.i] * x + (vS > 0 ? C.cB : C.cR) * vS + (wh.front ? arbF : arbR) * ARB_SIGN[wh.i];
+        Fs = C.k[wh.i] * x + (vS > 0 ? C.cB : C.cR)[wh.front ? 0 : 1] * vS + (wh.front ? arbF : arbR) * ARB_SIGN[wh.i];
         const xb = C.Lmin + U.bumpLen - wh.L; if (xb > 0) Fs += U.bumpK1 * xb + U.bumpK3 * xb * xb * xb;
         if (wh.defl > 0) {                                               // at the stop: the tyre carcass, then the rim
           const dv = (wh.distPrev - wh.dist) / dt;
@@ -252,9 +288,10 @@ export class Vehicle {
       wh.el.crossVectors(n, ef).normalize();
       const vc = T.vc.crossVectors(this.w, r).add(this.v);
       wh.vx = vc.dot(ef); wh.vy = vc.dot(wh.el); wh.ax = Math.abs(wh.vx);
-      const S = wh.S = TYRE[wh.surf] || TYRE.gravel, mu = this.tyreMu(wh.surf, wh);
+      const S = wh.S = TYRE[wh.surf] || TYRE.gravel, mu = this.tyreMu(wh.surf, wh), axl = wh.front ? 0 : 1;
       const fzT = Math.min(Fs, U.loadCap * wh.fz0), load = fzT / wh.fz0;
-      wh.D = mu * fzT * Math.max(0.6, 1 - 0.07 * (load - 1));
+      wh.D = mu * fzT * Math.max(0.6, 1 - 0.07 * (load - 1)) * C.gripY[axl];
+      wh.mx = S.mx * C.gripX[axl] / C.gripY[axl];   // camber / pressure trade lateral against longitudinal grip
       // low-speed damping (Pacejka): the carcass spring would ring undamped at standstill
       const m = Math.min(Fs, 2 * wh.fz0) / g;
       wh.cdx = 2 * U.zLow * Math.sqrt(S.Bx * S.Cx * wh.D / S.sx * m); wh.cdy = 2 * U.zLow * Math.sqrt(S.By * S.Cy * wh.D / S.sy * m);
@@ -268,15 +305,23 @@ export class Vehicle {
       else if (this.gear === 0 && (I.throttle > 0.1 || sp > 1.5)) { this.gear = 2; this.locked = false; }
     }
     const reverse = this.gear === 0;
-    const thr = clamp(reverse ? I.brake : I.throttle, 0, 1), brk = clamp(reverse ? I.throttle : I.brake, 0, 1);
+    let thr = clamp(reverse ? I.brake : I.throttle, 0, 1), brk = clamp(reverse ? I.throttle : I.brake, 0, 1);
     const hb = clamp(I.handbrake, 0, 1), rearCut = awd && hb > 0.15;     // hydraulic handbrake opens the rear drive
+    // driver aids (src/car/assists.js): pedals after timed corner braking / stability, TC torque factor,
+    // ABS pressure and stability brake torque per wheel
+    this.yawRate = this.w.x * up.x + this.w.y * up.y + this.w.z * up.z;
+    this.vLat = this.v.x * left.x + this.v.y * left.y + this.v.z * left.z;
+    if (A.active) { this.thrIn = thr; this.brkIn = brk; this.hbIn = hb; A.update(this, dt); thr = A.thr; brk = A.brk; }
     const gr = C.gears[this.gear] * C.final;
     const shifting = this.shiftT > 0; this.shiftT = Math.max(0, this.shiftT - dt);
     const rpm = this.omegaE * RPM;
     if (rpm > U.revCut) this.cutT = 0.035; else this.cutT = Math.max(0, this.cutT - dt);
-    const thrEff = shifting || this.cutT > 0 ? 0 : thr;
-    let Te = thrEff * torqueAt(rpm) * (1 - this.damage.engine * 0.5) - (1 - thrEff) * (18 + rpm * 0.0055);
-    if (rpm < U.idle) Te += (U.idle - rpm) * 0.6;                       // idle governor
+    const thrEff = shifting || this.cutT > 0 || this.stalled ? 0 : thr * A.tcK;
+    // turbo spool: only a bigger turbo (turboLag > 0) lags; anti-lag keeps it spooled off throttle
+    if (C.turboLag > 0) { const b = Math.max(thrEff, C.als) * clamp((rpm - 1800) / 2200, 0, 1); this.boost += (b - this.boost) * Math.min(1, dt / C.turboLag); } else this.boost = 1;
+    const tq = torqueAt(rpm) * C.torqueK * (1 + C.turboGain * clamp((rpm - 3500) / 2000, 0, 1)) * (C.turboLag > 0 ? 0.55 + 0.45 * this.boost : 1);
+    let Te = thrEff * tq * (1 - this.damage.engine * C.engineLoss) - (1 - thrEff) * (18 + rpm * 0.0055);
+    if (rpm < U.idle && !this.stalled) Te += (U.idle - rpm) * 0.6;      // idle governor
     // driven wheels: 1 = driven this step
     const dF = awd || fwdD ? 1 : 0, dR = (awd && !rearCut) || this.drive === 'rwd' ? 1 : 0, nD = 2 * (dF + dR);
     let wD = 0; for (let wi = 0; wi < 4; wi++) if (W[wi].front ? dF : dR) wD += W[wi].omega; wD /= nD;
@@ -284,19 +329,26 @@ export class Vehicle {
     // auto clutch: launch bite as the revs rise, engaged when rolling in gear, open when crawling off throttle
     // (on throttle the bite follows the revs, so a launch holds them near peak torque and slips the
     // clutch instead of dumping it into wheelspin; it locks once the wheels catch up)
+    // manual clutch (assist off): the pedal alone; the engine stalls if it is dragged below 350 rpm and
+    // restarts (starter button) once the clutch is in or the box in neutral
+    const autoC = A.autoClutch, eMin = autoC ? U.idle * 0.85 / RPM : 0;
     let ct;
     if (gr === 0 || shifting) ct = 0;
+    else if (!autoC) ct = clamp(I.clutch ?? 1, 0, 1);
     else if (!awd && hb > 0.5) ct = 0;                                   // 2WD: dip the clutch with the handbrake
     else if (this.locked) ct = 1;
     else if (thr > 0.05) ct = clamp((rpm - 1600) / 2200, 0, 1);
     else ct = inRpm > (this.clutch > 0.5 ? 1150 : 1450) ? 1 : 0;      // coasting in gear: engine braking; crawling: open
-    ct *= clamp(I.clutch ?? 1, 0, 1);
+    if (autoC) ct *= clamp(I.clutch ?? 1, 0, 1);
     this.clutch = ct;
+    if (autoC) this.stalled = false;
+    else if (this.stalled) { if (ct < 0.1) { this.stalled = false; this.omegaE = U.idle / RPM; } }
+    else if (rpm < 350) this.stalled = true;
     if (ct < 1 || inRpm < 900) this.locked = false;
     else if (!this.locked && Math.abs(this.omegaE - wD * gr) < 3) this.locked = true;
     const cap = C.clutchT * ct, Ieff = this.locked ? C.Ie * gr * gr / nD : 0;
     // brakes per wheel
-    for (let wi = 0; wi < 4; wi++) { const wh = W[wi]; wh.tb = (wh.front ? C.brakeT * C.brakeBias : C.brakeT * (1 - C.brakeBias)) * brk + (wh.front ? 0 : C.handbrakeT * hb); wh.fxA = 0; wh.fyA = 0; }
+    for (let wi = 0; wi < 4; wi++) { const wh = W[wi]; wh.tb = (wh.front ? C.brakeT * C.brakeBias : C.brakeT * (1 - C.brakeBias)) * brk * A.absK[wi] + (wh.front ? 0 : C.handbrakeT * hb) + A.escT[wi]; wh.fxA = 0; wh.fyA = 0; }
     // ---- sub-steps: drivetrain torques, tyre forces from carcass deflection, wheel spin
     const N = U.sub, h = dt / N, wt = this.wheelT;
     for (let k = 0; k < N; k++) {
@@ -306,15 +358,15 @@ export class Vehicle {
       else { let wDk = 0; for (let wi = 0; wi < 4; wi++) if (W[wi].front ? dF : dR) wDk += W[wi].omega; wDk /= nD;
         const Tc = clamp((this.omegaE - wDk * gr) * U.clutchCv, -cap, cap);
         Tin = Tc * gr * U.eta; this.omegaE += (Te - Tc) / C.Ie * h;
-        this.omegaE = clamp(this.omegaE, U.idle * 0.85 / RPM, (U.revCut + 400) / RPM); }
+        this.omegaE = clamp(this.omegaE, eMin, (U.revCut + 400) / RPM); }
       let TF = 0, TR = 0;
       if (awd) {
         const cpl = rearCut ? 0 : clamp(((W[0].omega + W[1].omega) - (W[2].omega + W[3].omega)) * 0.5 * U.centreK, -U.centreCap, U.centreCap);
-        TF = rearCut ? Tin : Tin * 0.5 - cpl; TR = rearCut ? 0 : Tin * 0.5 + cpl;
+        TF = rearCut ? Tin : Tin * C.split - cpl; TR = rearCut ? 0 : Tin * (1 - C.split) + cpl;
       } else if (fwdD) TF = Tin; else TR = Tin;
       // plated LSD: locks torque toward the slower wheel up to preload + a share of the axle torque
       const limF = U.lsdPre + U.lsdBias * Math.abs(TF), dTF = clamp((W[0].omega - W[1].omega) * U.lsdK, -limF, limF);
-      const limR = U.lsdPre + U.lsdBias * Math.abs(TR), dTR = clamp((W[2].omega - W[3].omega) * U.lsdK, -limR, limR);
+      const limR = U.lsdPreR + U.lsdBiasR * Math.abs(TR), dTR = clamp((W[2].omega - W[3].omega) * U.lsdK, -limR, limR);
       wt[0] = TF / 2 - dTF; wt[1] = TF / 2 + dTF; wt[2] = TR / 2 - dTR; wt[3] = TR / 2 + dTR;
       for (let wi = 0; wi < 4; wi++) { const wh = W[wi];
         const driven = wh.front ? dF : dR, Iw = C.wheelI + (driven ? Ieff : 0);
@@ -328,14 +380,14 @@ export class Vehicle {
         const sxn = wh.ux / S.sx * S.Bx, syn = wh.uy / S.sy * S.By, s2 = sxn * sxn + syn * syn, s = Math.sqrt(s2) + 1e-9;
         const wx = s2 > 1e-12 ? sxn * sxn / s2 : 0.5, Cc = S.Cx * wx + S.Cy * (1 - wx), Ec = S.Ex * wx + S.Ey * (1 - wx);
         const Fm = D * Math.sin(Cc * Math.atan(s - Ec * (s - Math.atan(s))));
-        const fsx = Fm * sxn / s * S.mx, fsy = -Fm * syn / s;
+        const fsx = Fm * sxn / s * wh.mx, fsy = -Fm * syn / s;
         // wheel spin, implicit in the low-speed damping (which saturates at the grip left over), with the
         // brake as Coulomb friction: Iw (om - w) / h = tq - R (fsx + cw (om R - vx)) - brake
         const cw = wh.cdx * wh.wLow, tb = wh.tb;
         const B = Iw / h * wh.omega + tq - R * fsx + R * cw * vx;
         let om = Math.abs(B) <= tb ? 0 : (B - Math.sign(B) * tb) / (Iw / h + cw * R * R);
         let fdx = cw * (om * R - vx);
-        const Dx = D * S.mx, room = Math.max(0, Dx - Math.abs(fsx));
+        const Dx = D * wh.mx, room = Math.max(0, Dx - Math.abs(fsx));
         if (Math.abs(fdx) > room) {
           fdx = Math.sign(fdx) * room;
           const B2 = Iw / h * wh.omega + tq - R * (fsx + fdx);
@@ -343,7 +395,7 @@ export class Vehicle {
         }
         wh.omega = om;
         let fx = fsx + fdx, fy = fsy - wh.cdy * wh.wLow * vy;
-        const fxe = fx / S.mx, fm = Math.sqrt(fxe * fxe + fy * fy); if (fm > D) { fx *= D / fm; fy *= D / fm; }      // friction ellipse
+        const fxe = fx / wh.mx, fm = Math.sqrt(fxe * fxe + fy * fy); if (fm > D) { fx *= D / fm; fy *= D / fm; }      // friction ellipse
         wh.fxA += fx; wh.fyA += fy;
         // carcass deflection: integrates slip velocity, relaxes over the relaxation length as the tyre
         // rolls. A wheel held by its brake does not roll, so nothing renews the contact patch: it keeps
@@ -354,7 +406,7 @@ export class Vehicle {
         wh.ux = clamp(wh.ux * ex + (om * R - vx) * gx, -U.kMax * S.sx, U.kMax * S.sx);
         wh.uy = clamp(wh.uy * ey + vy * gy, -U.aMax * S.sy, U.aMax * S.sy);
       }
-      if (this.locked) { let s = 0; for (let wi = 0; wi < 4; wi++) if (W[wi].front ? dF : dR) s += W[wi].omega; this.omegaE = Math.max(U.idle * 0.85 / RPM, s / nD * gr); }
+      if (this.locked) { let s = 0; for (let wi = 0; wi < 4; wi++) if (W[wi].front ? dF : dR) s += W[wi].omega; this.omegaE = Math.max(eMin, s / nD * gr); }
     }
     this.rpm = this.omegaE * RPM;
     // ---- mean tyre forces into the body
@@ -372,18 +424,19 @@ export class Vehicle {
       F.add(f); Tq.add(T.tmp.crossVectors(wh.r, f));
       // tyre temperature / wear from sliding power
       const pw = Math.abs(fx * (wh.omega * R - vx)) + Math.abs(fy * vy);
-      wh.temp += (pw * 1.5e-6 - (wh.temp - 0.35) * 0.02) * dt; wh.wear = Math.min(1, wh.wear + pw * 2e-10 * dt * 240);
+      const axl = wh.front ? 0 : 1, tm = this.tyreMod?.[wh.surf], heat = C.tyreHeat[axl] * (tm ? tm.heat : 1), wear = C.tyreWear[axl] * (tm ? tm.wear : 1);
+      wh.temp += (pw * 1.5e-6 * heat - (wh.temp - 0.35) * 0.02) * dt; wh.wear = Math.min(1, wh.wear + pw * 2e-10 * dt * 240 * wear);
     }
     // ---- gearbox (auto)
     if (this.auto && !shifting && this.gear >= 2) {
       // up when the next gear pulls at least as hard at this speed (or near the limiter)
       const up = this.gear < C.gears.length - 1 && this.rpm > 5200 && torqueAt(this.rpm * C.gears[this.gear + 1] / C.gears[this.gear]) * C.gears[this.gear + 1] >= torqueAt(this.rpm) * C.gears[this.gear];
-      if (this.gear < C.gears.length - 1 && contacts > 0 && ((up || this.rpm > U.upRpm) && thr > 0.3 || this.rpm > U.revCut - 150)) { this.gear++; this.shiftT = 0.07; this.locked = false; }
+      if (this.gear < C.gears.length - 1 && contacts > 0 && ((up || this.rpm > U.upRpm) && thr > 0.3 || this.rpm > U.revCut - 150)) { this.gear++; this.shiftT = C.shiftT; this.locked = false; }
       // down when the engine is low, unless the road speed would over-rev the lower gear: with the clutch
       // open after a shift the engine sat below downRpm, so hard braking cascaded 5th -> 1st in 0.25 s
       // and the engine braking then locked the wheels at 100 km/h
       else if (this.rpm < U.downRpm && this.gear > 2 && this.rpm * C.gears[this.gear - 1] / C.gears[this.gear] < U.upRpm - 200
-        && Math.abs(sp) / R * C.gears[this.gear - 1] * C.final * RPM < U.upRpm - 200) { this.gear--; this.shiftT = 0.07; this.locked = false; }
+        && Math.abs(sp) / R * C.gears[this.gear - 1] * C.final * RPM < U.upRpm - 200) { this.gear--; this.shiftT = C.shiftT; this.locked = false; }
     }
     // ---- aero
     const v2 = this.v.lengthSq(), vl = Math.sqrt(v2);
@@ -416,7 +469,7 @@ export class Vehicle {
     if (q.i >= 0) { this.roadHint = q.i; this.s = q.s; this.d = q.d; this.offRoad = Math.abs(q.d) > at(this.road.width, q.i, q.t) * 0.5 + 1; }
   }
   collideBody(dt, F, Tq, up, fwd, left) {
-    const C = CAR, B = C.box, gc = this.gc;
+    const C = this.C, B = C.box, gc = this.gc;
     // 12 hull points: 8 box corners at sill / roof level + 4 bumper / door midpoints
     const pts = this._pts || (this._pts = [
       [1, -0.3, 1], [-1, -0.3, 1], [1, -0.3, -1], [-1, -0.3, -1], [0.9, 1.1, 0.45], [-0.9, 1.1, 0.45], [0.9, 1.1, -0.6], [-0.9, 1.1, -0.6],
@@ -444,7 +497,7 @@ export class Vehicle {
     if (this.props.length) this.collideList(this.props, dt, F, Tq, fwd, left);
   }
   collideList(list, dt, F, Tq, fwd, left) {
-    const C = CAR, B = C.box, wp = T.wp, r = T.r, vp = T.vp, n = T.n, ft = T.ft, f = T.f, reach = Math.sqrt(B.x * B.x + B.z * B.z) + 0.1;
+    const C = this.C, B = C.box, wp = T.wp, r = T.r, vp = T.vp, n = T.n, ft = T.ft, f = T.f, reach = Math.sqrt(B.x * B.x + B.z * B.z) + 0.1;
     for (let i = 0; i < list.length; i++) {
       const o = list[i];
       if (o.broken) continue;
@@ -483,11 +536,11 @@ export class Vehicle {
   // (one inelastic impulse), the prop is flagged broken and reported in veh.breaks / onBreak.
   breakProp(o, vn, n, r, F, Tq, dt) {
     if (vn >= -0.3) return false;
-    const mr = o.m * CAR.mass / (o.m + CAR.mass), J = mr * -vn * 1.15;   // closing impulse, a little bounce
+    const M = this.C.mass, mr = o.m * M / (o.m + M), J = mr * -vn * 1.15;   // closing impulse, a little bounce
     // A rigid prop holds only if it can stop the car (whose push is the car's momentum, not the prop's:
     // a 4 kg marker post must not stop a 1.4 t car at 25 km/h); a soft one (hay bale) squashes and holds
     // up to its own share. Pushed slowly: it holds (collides).
-    if ((o.soft ? J : CAR.mass * -vn) < o.brk) return false;
+    if ((o.soft ? J : M * -vn) < o.brk) return false;
     o.broken = true;
     const f = T.f.copy(n).multiplyScalar(J / dt); F.add(f); Tq.add(T.tmp.crossVectors(r, f));
     const vp = Math.min(J / o.m, 40);                                      // prop leaves along the push, up a little
@@ -499,22 +552,23 @@ export class Vehicle {
   }
   hit(x, y, z, v, what) {
     if (this._lastHit >= 0 && this.time - this._lastHit < 0.12) return;
-    const k = Math.min(1, Math.max(0, (v - 2) / 18));
+    const C = this.C, k = Math.min(1, Math.max(0, (v - 2) / 18)) * (what === 'ground' ? C.dmgUnder : C.dmgBody);
     if (k <= 0) return;
     this._lastHit = this.time;
     if (Math.abs(z) > Math.abs(x) * 1.5) this.damage[z > 0 ? 'front' : 'rear'] = Math.min(1, this.damage[z > 0 ? 'front' : 'rear'] + k * 0.25);
     else this.damage[x > 0 ? 'left' : 'right'] = Math.min(1, this.damage[x > 0 ? 'left' : 'right'] + k * 0.25);
-    if (z > 0.5) this.damage.engine = Math.min(0.8, this.damage.engine + k * 0.12);
+    if (z > 0.5) this.damage.engine = Math.min(0.8, this.damage.engine + k * 0.12 * C.dmgEngine);
     this.impacts.push({ local: new THREE.Vector3(x, y, z), v, k, what, t: performance.now() });
     if (this.impacts.length > 16) this.impacts.shift();
   }
   // Manual sequential shift. Like the real box: reverse only near standstill, and the ECU refuses a
   // downshift that would take the engine past the limiter (a 'money shift' would lock the wheels).
   shift(d) {
-    if (this.shiftT > 0) return; this.auto = false; const n = Math.max(0, Math.min(CAR.gears.length - 1, this.gear + d));
+    const C = this.C;
+    if (this.shiftT > 0) return; this.auto = false; const n = Math.max(0, Math.min(C.gears.length - 1, this.gear + d));
     if (n === this.gear || (n === 0 && Math.abs(this.speed) > 2)) return;
-    if (n >= 2 && d < 0 && Math.abs(this.speed) / CAR.wheelR * CAR.gears[n] * CAR.final * RPM > TUNE.revCut) return;
-    this.gear = n; this.shiftT = 0.07; this.locked = false;
+    if (n >= 2 && d < 0 && Math.abs(this.speed) / C.wheelR * C.gears[n] * C.final * RPM > this.U.revCut) return;
+    this.gear = n; this.shiftT = C.shiftT; this.locked = false;
   }
   state() { return { p: this.p.toArray(), q: this.q.toArray(), v: this.v.toArray(), w: this.w.toArray(), rpm: this.rpm, gear: this.gear, steer: this.steer, spins: this.wheels.map(w => w.spin), L: this.wheels.map(w => w.L) }; }
 }

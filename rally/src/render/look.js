@@ -43,7 +43,7 @@ export const LOOK = {
 function atmoGLSL(a) {
   // aerial-perspective extinction: Rayleigh coefficients x 3 (scenery is compressed: a 9 km
   // horizon should read like 30 km of air); less when the air is already grey with cloud
-  const br = [5.8e-6, 13.6e-6, 33.1e-6].map(x => x * 3.0 * (1 - 0.5 * a.ovW));
+  const br = [5.8e-6, 13.6e-6, 33.1e-6].map(x => x * 4.5 * (1 - 0.5 * a.ovW));
   const fiso = a.horizAway.map(x => x * 0.75);
   const fsun = a.sunE.map(x => x * 0.9);
   return /* glsl */`
@@ -60,6 +60,11 @@ function atmoGLSL(a) {
     vec3 hz = mix(AT_HA, AT_HS, smoothstep(-.3, 1., cs));
     col = col * Tr + hz * (1. - Tr);
     float ry = abs(rd.y) < 1e-4 ? 1e-4 : rd.y;
+    // light haze (clear / overcast) is thinned for scenery so it builds up in steps with distance:
+    // near ridges stay dark, each farther tree line a little bluer and paler, the last ridges still a
+    // silhouette against the sky (the sky dome keeps the full density, so the horizon itself is unchanged);
+    // real fog / rain keeps its full density
+    dens *= mix(.5, 1., smoothstep(.0012, .004, dens));
     float tauM = dens * exp(-AT_B * h0) * (1. - exp(-ry * dist * AT_B)) / (ry * AT_B);
     float Tm = exp(-max(tauM, 0.));
     vec3 fc = AT_FISO + AT_FSUN * atHG(cs);

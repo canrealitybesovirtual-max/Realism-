@@ -4,6 +4,10 @@
 //   const d = await loadDriver({ role: 'driver' });     // or 'codriver' (holds an open pacenote book)
 //   seatGroup.add(d.root);                               // origin = seat cushion surface under the hips, faces +Z
 //   d.setHands(leftWorld, rightWorld, { center, normal });   // keep the hands on the wheel rim (null = clip pose)
+//   d.setHands(l, r, { free: { Right: { fingers, thumb } } }); // a hand not on the rim: palm centre + world grip axes
+//   d.setFeet({ ankle, toe }, { ankle, toe });           // legs reach the pedals / floor (null = clip pose)
+//   d.setLean(eyeWorld);                                 // VR: the upper body follows the player's head
+//   d.setClip(eyeWorld, 0.2);                            // camera inside this body: skip pixels near the eye
 //   d.lookAt(worldPoint);                                // head turns toward a point (null = straight ahead)
 //   d.update(dt);                                        // every frame, after the car / wheel moved
 //
@@ -12,7 +16,7 @@
 // assets/characters/anim_library.glb plays on this rig too (same bone names): pass it through adaptClip().
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { twoBoneIK, setWorldQuat, handQuat } from './ik.js';
+import { twoBoneIK, setWorldQuat, handQuat, aimBone } from './ik.js';
 
 const BASE = new URL('../../assets/characters/', import.meta.url).href;
 // Defaults in the pose space (metres, origin on the seat, +Z forward); the GLB's asset.extras.poseRef overrides.
@@ -63,8 +67,19 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
   const model = gltf.scene, root = new THREE.Group(); root.name = 'driver-' + role; root.add(model);
   model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
   const bone = n => model.getObjectByName('mixamorig' + n);
-  const B = { hips: bone('Hips'), neck: bone('Neck'), head: bone('Head') };
-  for (const S of ['Left', 'Right']) B[S] = { arm: bone(S + 'Arm'), fore: bone(S + 'ForeArm'), hand: bone(S + 'Hand') };
+  const B = { hips: bone('Hips'), spine: bone('Spine'), neck: bone('Neck'), head: bone('Head') };
+  for (const S of ['Left', 'Right']) B[S] = { arm: bone(S + 'Arm'), fore: bone(S + 'ForeArm'), hand: bone(S + 'Hand'), up: bone(S + 'UpLeg'), leg: bone(S + 'Leg'), foot: bone(S + 'Foot'), toe: bone(S + 'ToeBase') };
+  // view clip: the camera sits in this body (cockpit view, VR); fragments within uClipR of the eye are
+  // not drawn, so leaning back or looking down never shows the inside of the neck / torso / helmet
+  const clipU = { uClipC: { value: new THREE.Vector3() }, uClipR: { value: 0 } };
+  model.traverse(o => { if (!o.isMesh) return; const m = o.material; if (m.userData.clip) return; m.userData.clip = true;
+    m.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, clipU);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vClipW;').replace('#include <project_vertex>', '#include <project_vertex>\nvClipW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uClipC; uniform float uClipR; varying vec3 vClipW;').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (uClipR > 0.0 && distance(vClipW, uClipC) < uClipR) discard;');
+    };
+    m.customProgramCacheKey = () => 'drvclip';
+  });
   const hipsRestY = B.hips.position.y;
   const mixer = new THREE.AnimationMixer(model), clips = Object.fromEntries(gltf.animations.map(a => [a.name, a]));
   let action = null, pose = null;
@@ -79,11 +94,14 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
   book.position.fromArray(ref.CoDriver.bookCenter); book.rotation.x = -(Math.PI / 2 + ref.CoDriver.bookTilt);   // pages (local +Z) toward the eyes book.visible = false;
   root.add(book);
 
-  const hands = { Left: null, Right: null }, wheel = { center: new THREE.Vector3(), normal: new THREE.Vector3(), has: false };
+  const hands = { Left: null, Right: null }, free = { Left: null, Right: null }, wheel = { center: new THREE.Vector3(), normal: new THREE.Vector3(), has: false };
+  const feet = { Left: null, Right: null }, lean = { on: false, eye: new THREE.Vector3(), d: new THREE.Vector3() };
   let look = null, lookW = 0;
   const yaw = { v: 0, p: 0 };
   const api = {
-    root, model, mixer, clips, book, poseRef: ref, hipsRestY,
+    root, model, mixer, clips, book, poseRef: ref, hipsRestY, bones: B,
+    eyeRest: null,   // the character's eye in the root frame (set by the seat code); setLean() moves the body from it
+    recline: new THREE.Vector3(),   // constant neck offset (root frame): leans the clip's upright torso back into a reclined seat
     get pose() { return pose; },
     setPose,
     // play any library clip (e.g. from anim_library.glb) on this rig
@@ -95,6 +113,7 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
     setHands(left, right, opts = {}) {
       hands.Left = left ? (hands.Left || new THREE.Vector3()).copy(left) : null;
       hands.Right = right ? (hands.Right || new THREE.Vector3()).copy(right) : null;
+      for (const S of ['Left', 'Right']) free[S] = opts.free?.[S] || null;
       wheel.has = !!(opts.center && opts.normal);
       if (wheel.has) { wheel.center.copy(opts.center); wheel.normal.copy(opts.normal).normalize(); }
     },
@@ -109,16 +128,33 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
       return { center: root.localToWorld(new THREE.Vector3().fromArray(d.wheelCenter)), normal: new THREE.Vector3(0, Math.sin(t), Math.cos(t)).applyQuaternion(root.getWorldQuaternion(_q)) };
     },
     lookAt(p) { look = p ? (look || new THREE.Vector3()).copy(p) : null; },
+    // legs: each { ankle, toe } in world space (the ankle by two-bone IK, then the foot turns so the ball sits on toe)
+    setFeet(left, right) { feet.Left = left; feet.Right = right; },
+    // VR: the eye (world) the player's head is at; the spine bends so the neck stays under it (null = clip pose)
+    setLean(eye) { lean.on = !!eye && !!api.eyeRest; if (lean.on) lean.eye.copy(eye); },
+    setClip(center, r = 0.2) { clipU.uClipR.value = center ? r : 0; if (center) clipU.uClipC.value.copy(center); },
     update(dt) {
       mixer.update(dt);
       root.updateMatrixWorld(true);
       const rq = root.getWorldQuaternion(_rq);
+      // lean: move the neck by the head's offset from the calibrated eye (clamped: the seat back stops a
+      // lean back, the harness a big lean forward / sideways), eased so tracking noise does not shake it
+      const want = lean.on ? root.worldToLocal(_w.copy(lean.eye)).sub(api.eyeRest) : _w.set(0, 0, 0);
+      want.set(THREE.MathUtils.clamp(want.x, -0.16, 0.16), THREE.MathUtils.clamp(want.y, -0.12, 0.04), THREE.MathUtils.clamp(want.z, -0.05, 0.22));
+      lean.d.lerp(want, Math.min(1, dt * 12));
+      if ((lean.d.lengthSq() > 1e-6 || api.recline.lengthSq() > 0) && B.spine) {
+        const n0 = B.neck.getWorldPosition(new THREE.Vector3()), n1 = root.worldToLocal(n0.clone()).add(lean.d).add(api.recline); root.localToWorld(n1);
+        aimBone(B.spine, n0, n1);
+      }
+      // the pacenote book stays in the co-driver's hands when the torso leans
+      if (book.visible && mid0) { const m = handMid(_v); book.position.copy(bookPos0).add(m).sub(mid0); }
       for (const S of ['Left', 'Right']) {
         const tgt = hands[S]; if (!tgt) continue;
         const side = S === 'Left' ? 1 : -1, b = B[S];
         // grip frame: fingers forward around the rim and in, thumb along the rim toward 12 o'clock
         let fingers, thumb;
-        if (wheel.has) {
+        if (free[S]) { fingers = free[S].fingers; thumb = free[S].thumb; }
+        else if (wheel.has) {
           const radial = _v.subVectors(tgt, wheel.center); radial.addScaledVector(wheel.normal, -radial.dot(wheel.normal)).normalize();
           fingers = wheel.normal.clone().multiplyScalar(0.92).addScaledVector(radial, -0.4).normalize();
           thumb = new THREE.Vector3().crossVectors(wheel.normal, radial).multiplyScalar(side);
@@ -132,6 +168,14 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
         const pole = b.arm.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(side * 0.35, -0.45, -0.2).applyQuaternion(rq));
         twoBoneIK(b.arm, b.fore, b.hand, wrist, pole);
         setWorldQuat(b.hand, hq);
+      }
+      // legs: ankle by IK (knee up and a little out), then the foot pitches so the ball of the foot is on the target
+      for (const S of ['Left', 'Right']) {
+        const f = feet[S], b = B[S]; if (!f || !b.up || !b.toe) continue;
+        const side = S === 'Left' ? 1 : -1;
+        const pole = b.up.getWorldPosition(new THREE.Vector3()).add(_v.set(side * 0.15, 0.55, 0.6).applyQuaternion(rq));
+        twoBoneIK(b.up, b.leg, b.foot, f.ankle, pole);
+        aimBone(b.foot, b.toe.getWorldPosition(_v), f.toe);
       }
       // head look: yaw / pitch toward the target in the character's frame, clamped, eased
       lookW += ((look ? 1 : 0) - lookW) * Math.min(1, dt * 6);
@@ -151,5 +195,8 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
   };
   setPose(role === 'codriver' ? 'CoDriver' : 'Drive');
   mixer.update(0);
+  // hands' midpoint (root frame) in the clip pose: the book is placed relative to it
+  const handMid = out => { root.updateMatrixWorld(true); out.addVectors(B.Left.hand.getWorldPosition(_w), B.Right.hand.getWorldPosition(out)).multiplyScalar(0.5); return root.worldToLocal(out); };
+  const bookPos0 = book.position.clone(), mid0 = handMid(new THREE.Vector3());
   return api;
 }

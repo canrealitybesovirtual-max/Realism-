@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CAR } from './vehicle.js';
 import { loadDriver } from '../people/driver.js';
+import { buildControls } from './controls.js';
 
 const BASE = new URL('../../assets/cars/', import.meta.url).href;
 export const CARS = {
@@ -138,6 +139,8 @@ export async function buildCar(seedText = '1977', opts = {}) {
   if (body) { body.traverse(tweak(0.9)); model.add(body); }
   if (interior) { interior.traverse(o => { if (!o.isMesh) return; o.material = once(o.material, m => { const c = m.clone(); if (c.transmission) c.transmission = 0; cabinLook(c, U); return c; }); }); model.add(interior); }
   if (driver) model.add(driver);
+  // pedals, handbrake and shift lever cut out of the interior so they can move (player car only)
+  const controls = lod === 0 ? buildControls(id, interior, model) : null;
   for (const o of [paint, body, glass, interior, driver]) o?.traverse(m => { if (m.isMesh) { m.castShadow = o !== glass; m.receiveShadow = true; } });
   // ---- wheels: wrapper (suspension + steer, cog frame) > spinner > offset (model frame -> wheel centre)
   const wheels = [];
@@ -179,14 +182,14 @@ export async function buildCar(seedText = '1977', opts = {}) {
     }
   };
   // ---- crew: driver (hands on the real rim, head toward the road) and co-driver (reading the book)
-  const crew = opts.crew !== false && lod === 0 ? await makeCrew(root, sw, eye, !!driver, opts) : null;
+  const crew = opts.crew !== false && lod === 0 ? await makeCrew(root, sw, eye, !!driver, { ...opts, controls, model }) : null;
   // ---- dents: push paint vertices near the impact toward the car's centre
   const _d = new THREE.Vector3(), centre = new THREE.Vector3(0, 0.65, 0);
   const DIRT0 = 0.3;   // start of a stage: dust from the liaison and the stages before (never showroom clean)
   let lastT = 0, dirt = DIRT0; U.uDirt.value = DIRT0;
   const col = U.uDirtCol.value, tmpC = new THREE.Color();
   return {
-    id, info, root, model, wheels, sw, eye, cockpit, crew, exterior: [paint, body, glass].filter(Boolean), drawGauges,
+    id, info, root, model, wheels, sw, eye, cockpit, crew, controls, exterior: [paint, body, glass].filter(Boolean), drawGauges,
     dent(local, k) {
       if (!deformables.length) return;
       const lx = local.x - model.position.x, ly = local.y - model.position.y, lz = local.z - model.position.z;
@@ -220,57 +223,139 @@ export async function buildCar(seedText = '1977', opts = {}) {
         if (n) { dirt = Math.min(1, dirt + rate / 4 * sp * dt * (0.6 + Math.min(1, sp / 25))); U.uDirt.value = dirt; }
       }
       model.updateWorldMatrix(true, false); U.uCarInv.value.copy(model.matrixWorld).invert();
+      if (controls && dt) controls.update(dt, veh);
     },
   };
 }
 
 // ---- crew ---------------------------------------------------------------------------------------------
-// The rigged driver / co-driver (src/people/driver.js) are seated so their own eyes are at the car's eye
-// point (the camera in the cockpit view and the VR seat): the seat is lowered until the character's eyes
-// are there. Hands follow the rim of the turning wheel (or the VR gloves while they hold it); in the
-// cockpit / VR the head of the seat the camera is in is hidden (it would fill the view). The co-driver
-// plays the CoDriver clip (book in both hands) and glances up at the road now and then.
+// The rigged driver / co-driver (src/people/driver.js). The driver's eyes are at the car's eye point (the
+// camera in the cockpit view and the VR seat); the co-driver's hips sit on his cushion. Both clips sit
+// upright, the bucket seats are reclined: the root moves forward and the spine leans back (recline) so
+// the back rests on the seat back and the helmet stays under the roof and in front of the main hoop.
+// Driver: hands on the rim of the turning wheel at 9 and 3 (desktop, VR joystick steering), on the VR
+// controllers (free hands, src/xr/vr.js crewHands()), the right hand flicks the shift lever and pulls
+// the handbrake; feet on the pedals (right foot gas / brake, left foot clutch or footrest, left-foot
+// braking when both pedals are down). The camera's body is clipped near the eye (no inside of the
+// neck / torso in view) and in VR leans with the player's head. Co-driver: CoDriver clip (book in both
+// hands), feet flat in the footwell, glances up at the road now and then.
+const SEAT = { recline: 0.1, codriverHips: [-0.316, 0.315, -0.24], codriverFeet: { x: 0.1, ankle: [0.29, 0.48], toe: [0.215, 0.63] } };
+const BLEND = 0.16;   // s: a hand / foot moving between targets
 async function makeCrew(root, sw, eye, hasModelDriver, opts) {
+  const { controls, model } = opts;
   const [d, c] = await Promise.all([hasModelDriver ? null : loadDriver({ role: 'driver' }), loadDriver({ role: 'codriver', lod: opts.crewLod || 0 })]).catch(e => { console.warn('crew', e); return [null, null]; });
   if (!d && !c) return null;
   // rim radius (outermost point of the wheel, less the grip tube), wheel frame at rest
   sw.updateMatrixWorld(true); let R = 0; { const inv = new THREE.Matrix4().copy(sw.matrixWorld).invert(), m = new THREE.Matrix4(), p = new THREE.Vector3(); sw.traverse(o => { const pos = o.geometry?.attributes?.position; if (!pos) return; m.multiplyMatrices(inv, o.matrixWorld); for (let i = 0; i < pos.count; i += 3) { p.fromBufferAttribute(pos, i).applyMatrix4(m); if (Math.abs(p.z) < 0.08) R = Math.max(R, Math.hypot(p.x, p.y)); } }); }
   R = R > 0.1 && R < 0.26 ? R * 0.92 : 0.17;
-  // Seat: the character's own eyes go where the camera eye is (cockpit view / VR seat), i.e. the
-  // seat is lowered until a 1.8 m driver's eyes are at the car's eye point; the hands reach up to the
-  // real rim by IK (rally seats are low, the wheel high and close).
   const head = x => x?.model.getObjectByName('mixamorigHead'), top = x => x?.model.getObjectByName('mixamorigHeadTop_End');
-  const eyeOf = x => { x.root.position.set(0, 0, 0); x.mixer.update(0); x.root.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(x.root.matrixWorld).invert(), h = head(x).getWorldPosition(new THREE.Vector3()).applyMatrix4(inv), tp = top(x).getWorldPosition(new THREE.Vector3()).applyMatrix4(inv); return h.lerp(tp, 0.42).add(new THREE.Vector3(0, 0, 0.085)); };
-  for (const [x, sx] of [[d, 1], [c, -1]]) {
-    if (!x) continue;
-    const e = eyeOf(x); root.add(x.root);
-    x.root.position.set(eye.x * sx - e.x, eye.y - e.y - (sx < 0 ? 0.02 : 0), eye.z - e.z - (sx < 0 ? 0.04 : 0));
-    x.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  const local = (x, b) => { x.root.updateMatrixWorld(true); return x.root.worldToLocal(b.getWorldPosition(new THREE.Vector3())); };
+  const eyeOf = x => { x.root.position.set(0, 0, 0); x.mixer.update(0); x.root.updateMatrixWorld(true); return local(x, head(x)).lerp(local(x, top(x)), 0.42).add(new THREE.Vector3(0, 0, 0.085)); };
+  const rec = new THREE.Vector3(0, 0.012, -SEAT.recline);
+  if (d) {   // eyes at the car's eye point once reclined
+    const e = eyeOf(d); root.add(d.root);
+    d.root.position.set(eye.x - e.x, eye.y - e.y, eye.z - e.z + SEAT.recline);
+    d.recline.copy(rec); d.eyeRest = e.clone().add(rec);
   }
-  const L = new THREE.Vector3(), Rt = new THREE.Vector3(), C = new THREE.Vector3(), Nn = new THREE.Vector3(), look = new THREE.Vector3(), q = new THREE.Quaternion(), tiny = new THREE.Vector3(1e-4, 1e-4, 1e-4), one = new THREE.Vector3(1, 1, 1);
+  if (c) {   // hips on the cushion
+    eyeOf(c); const h = local(c, c.bones.hips), H = new THREE.Vector3().fromArray(SEAT.codriverHips).add(model.position);
+    if (eye.x < 0) H.x = -H.x;   // right-hand drive: the co-driver sits on the left
+    root.add(c.root); c.root.position.copy(H).sub(h); c.recline.copy(rec).multiplyScalar(0.8);
+  }
+  for (const x of [d, c]) x?.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  const footLen = x => x ? local(x, x.bones.Left.foot).distanceTo(local(x, x.bones.Left.toe)) : 0.14, dFoot = footLen(d);
+  const V = () => new THREE.Vector3(), C = V(), Nn = V(), look = V(), lft = V(), q = new THREE.Quaternion(), tiny = new THREE.Vector3(1e-4, 1e-4, 1e-4), one = new THREE.Vector3(1, 1, 1);
+  const t0 = V(), t1 = V(), f0 = V(), f1 = V(), eyeW = V();
+  // per limb: a target that moves to a new place blends from where the limb was over BLEND seconds
+  const limb = () => ({ key: '', t: 1, p: V(), f: V(), th: V(), p0: V(), f0: V(), th0: V() });
+  const hand = { Left: limb(), Right: limb() }, foot = { Left: { ankle: V(), toe: V() }, Right: { ankle: V(), toe: V() } };
+  const ease = x => x >= 1 ? 1 : x * x * (3 - 2 * x);
+  function blendLimb(L, key, p, f, th, dt) {
+    if (key !== L.key) { L.key = key; L.t = 0; L.p0.copy(L.p); L.f0.copy(L.f); L.th0.copy(L.th); }
+    L.t = Math.min(1, L.t + dt / BLEND); const k = ease(L.t);
+    if (!L.f.lengthSq() || k >= 1) { L.p.copy(p); L.f.copy(f); L.th.copy(th); if (!L.f0.lengthSq()) { L.p0.copy(p); L.f0.copy(f); L.th0.copy(th); } }
+    if (k < 1) { L.p.lerpVectors(L.p0, p, k); L.f.lerpVectors(L.f0, f, k).normalize(); L.th.lerpVectors(L.th0, th, k).normalize(); }
+  }
+  // rim grip frame: fingers round the rim toward the dash and in, thumb along the rim toward 12 o'clock
+  const rimDirs = (p, side, f, th) => { const r = t1.subVectors(p, C); r.addScaledVector(Nn, -r.dot(Nn)).normalize(); f.copy(Nn).multiplyScalar(0.92).addScaledVector(r, -0.4).normalize(); th.crossVectors(Nn, r).multiplyScalar(side); };
+  // pedal pad frame (world): ball of the foot on the pad, ankle behind and above it along the pad face
+  const ped = { gas: [V(), V()], brake: [V(), V()], clutch: [V(), V()], rest: [V(), V()], brakeL: [V(), V()] };
+  const pedal = (name, out, dx = 0) => {
+    const P = controls.parts[name], M = P.pivot.matrixWorld, up = f0.copy(P.grip).normalize(), n = f1.set(0, up.z, -up.y);   // n = up x (1,0,0): toward the driver
+    out[1].copy(up).multiplyScalar(0.14).addScaledVector(n, 0.025); out[1].x += dx;
+    out[0].copy(out[1]).addScaledVector(up, -dFoot * 0.92).addScaledVector(n, 0.075);
+    out[0].applyMatrix4(M); out[1].applyMatrix4(M); return out;
+  };
+  const st = { rb: 0, cl: 0, lb: 0 };
   let glance = 0, glanceT = 3;
   const api = {
     driver: d, codriver: c, rimR: R, view: 'chase',
-    // gloves: { left, right } world positions of the VR hands on the rim (null = rim at 9 and 3)
-    update(dt, veh, gloves) {
+    // vr (src/xr/vr.js crewHands()): { eye: world | null, left / right: null (animation) or { p: world palm
+    // centre, rim: true (on the wheel rim) | false (fingers / thumb: world grip axes) } }
+    update(dt, veh, vr) {
       sw.updateMatrixWorld(true);
+      const inCar = this.view === 'cockpit' || !!vr, camLeft = eye.x > 0;
       if (d) {
-        L.set(R, 0, 0).applyMatrix4(sw.matrixWorld); Rt.set(-R, 0, 0).applyMatrix4(sw.matrixWorld);
         C.setFromMatrixPosition(sw.matrixWorld); Nn.set(0, 0, 1).applyQuaternion(sw.getWorldQuaternion(q));
-        d.setHands(gloves?.left || L, gloves?.right || Rt, { center: C, normal: Nn });
+        // right hand to a lever while the animation shifts / pulls the handbrake (not when a VR hand drives it)
+        const busy = controls && !vr?.right ? controls.busy : null;
+        const free = {};
+        for (const [S, side, key] of [['Left', 1, 'left'], ['Right', -1, 'right']]) {
+          const h = vr?.[key], L = hand[S];
+          if (h && !h.rim) { blendLimb(L, 'free', h.p, h.fingers, h.thumb, dt); }
+          else if (S === 'Right' && busy) {
+            controls.grip(busy, t0); t0.add(lft.set(0.03, -0.01, 0).applyQuaternion(veh.q));   // beside the knob, on the driver's side
+            f0.set(0, -0.35, 1).applyQuaternion(veh.q).normalize(); f1.set(0, 1, 0).applyQuaternion(veh.q);
+            blendLimb(L, busy, t0, f0, f1, dt);
+          } else {
+            if (h) t0.copy(h.p); else t0.set(side * R, 0, 0).applyMatrix4(sw.matrixWorld);   // rim at 9 and 3
+            rimDirs(t0, side, f0, f1); blendLimb(L, 'rim', t0, f0, f1, dt);
+          }
+          free[S] = { fingers: L.f, thumb: L.th };
+        }
+        d.setHands(hand.Left.p, hand.Right.p, { center: C, normal: Nn, free });
+        // feet: right foot gas or brake, left foot footrest / clutch, left-foot braking with both pedals down
+        if (controls) {
+          const I = veh.in || {}, br = I.brake || 0, th = I.throttle || 0, lfb = br > 0.05 && th > 0.1;
+          const k = 1 - Math.exp(-dt * 9);
+          st.rb += ((br > 0.05 && !lfb ? 1 : 0) - st.rb) * k; st.lb += ((lfb ? 1 : 0) - st.lb) * k; st.cl += ((controls.parts.clutch.a > 0.04 ? 1 : 0) - st.cl) * k;
+          pedal('gas', ped.gas); pedal('brake', ped.brake, -0.015); pedal('brake', ped.brakeL, 0.03); pedal('clutch', ped.clutch);
+          const lift = lft.set(0, 0.05, -0.04).applyQuaternion(veh.q);
+          const R0 = foot.Right, L0 = foot.Left;
+          for (let i = 0; i < 2; i++) {
+            const k2 = i ? 'toe' : 'ankle';
+            R0[k2].lerpVectors(ped.gas[i], ped.brake[i], st.rb).addScaledVector(lift, Math.sin(Math.PI * st.rb));
+            // footrest: left of the clutch, the pedal at rest
+            ped.rest[i].copy(ped.clutch[i]).add(t1.set(0.09, 0.01, -0.03).applyQuaternion(veh.q));
+            L0[k2].lerpVectors(ped.rest[i], ped.clutch[i], st.cl).lerp(ped.brakeL[i], st.lb).addScaledVector(lift, Math.sin(Math.PI * Math.max(st.cl, st.lb)));
+          }
+          d.setFeet(L0, R0);
+        }
         // eyes on the road: 20-35 m ahead, into the turn
         const f = veh.forward || look.set(0, 0, 1).applyQuaternion(veh.q);
         look.copy(veh.p).addScaledVector(f, 22 + Math.min(14, Math.abs(veh.speed) * 0.3));
-        const lft = new THREE.Vector3(1, 0, 0).applyQuaternion(veh.q); look.addScaledVector(lft, veh.steer / 0.6 * 9); look.y += 0.4;
-        d.lookAt(look); d.update(dt);
+        lft.set(1, 0, 0).applyQuaternion(veh.q); look.addScaledVector(lft, veh.steer / 0.6 * 9); look.y += 0.4;
+        d.lookAt(look);
+        // the body the camera is in: lean with the player's head (VR), clip near the eye (cockpit and VR)
+        if (vr?.eye) eyeW.copy(vr.eye); else eyeW.copy(eye).applyMatrix4(root.matrixWorld);
+        d.setLean(vr?.eye || null); d.setClip(inCar && camLeft ? eyeW : null, 0.2);
+        d.update(dt);
       }
       if (c) {
         glanceT -= dt; if (glanceT < 0) { glance = glance ? 0 : 1; glanceT = glance ? 0.8 + Math.random() * 0.8 : 2.5 + Math.random() * 4; }
         if (glance) { const f = look.set(0, 0, 1).applyQuaternion(veh.q).multiplyScalar(30).add(veh.p); c.lookAt(f); } else c.lookAt(null);
+        if (model) {   // feet flat on the footwell floor, a little apart
+          const F = SEAT.codriverFeet, sx = eye.x > 0 ? -1 : 1, x0 = SEAT.codriverHips[0] * -sx * -1;
+          for (const [S, s] of [['Left', 1], ['Right', -1]]) {
+            const fo = foot[S].c || (foot[S].c = { ankle: V(), toe: V() }), x = Math.abs(x0) * sx + s * F.x;
+            model.localToWorld(fo.ankle.set(x, F.ankle[0], F.ankle[1])); model.localToWorld(fo.toe.set(x + s * 0.01, F.toe[0], F.toe[1]));
+          }
+          c.setFeet(foot.Left.c, foot.Right.c);
+        }
+        c.setClip(inCar && !camLeft ? eyeW.copy(eye).applyMatrix4(root.matrixWorld) : null, 0.2);
         c.update(dt);
       }
       // hide the head of the seat the camera is in (cockpit / VR); the Head bone scale is not animated
-      const inCar = this.view === 'cockpit', camLeft = eye.x > 0;
       for (const [x, left] of [[d, true], [c, false]]) { const h = head(x); if (h) h.scale.copy(inCar && left === camLeft ? tiny : one); }
     },
   };
