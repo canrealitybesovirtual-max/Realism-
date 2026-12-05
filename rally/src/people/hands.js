@@ -51,7 +51,7 @@ const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.
 const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();
 
 class HandRig {
-  constructor(scene, side, { back = 0x2d7a3a, palm = 0x24211f, cuff = 0x121314 } = {}) {
+  constructor(scene, side, { back = 0x1d5fae, palm = 0x262321, cuff = 0x121314 } = {}) {
     this.side = side;
     this.group = new THREE.Group(); this.group.name = side > 0 ? 'glove-left' : 'glove-right'; this.group.matrixAutoUpdate = false;
     scene.updateMatrixWorld(true);

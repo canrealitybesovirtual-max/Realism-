@@ -168,13 +168,29 @@ const at = (ang, r = R, z = 0) => ({ x: Math.cos(ang) * r, y: Math.sin(ang) * r,
   ctrl.left.grip = ctrl.right.grip = 0; let k = 0;
   while (input.vrWheel != null && k < 400) { seat.preInput(1 / 72, veh); k++; }
   ok(k > 5 && k < 400 && !seat.held, 'released wheel self-centres then hands back to the stick', `${(k / 72).toFixed(2)} s`);
-  // stick steering: idle hands go back to the wheel animation (null); a squeezing hand follows its controller
-  input.xrStick = 0.5; seat.preInput(1 / 72, veh); input.xrStick = 0; seat.update(1 / 72, veh, { phase: 'run', t: 1 }, { L: 12000 }, () => {});
+  // not gripping: the hands stay on the wheel animation (null) while the controllers are near where the animated
+  // hands are on the rim (here the home grip at 9 / 3 on the turning wheel), whatever the stick does; a controller
+  // taken clearly off the wheel (> 25 cm) gets its free hand, back on the wheel inside 18 cm
+  const upd1 = () => seat.update(1 / 72, veh, { phase: 'run', t: 1 }, { L: 12000 }, () => {});
+  const homeW = side => rimWorld((side === 'left' ? Math.PI : 0) + seat.theta);
+  const ctrlAt = (side, w) => ctrl[side].p.copy(w).applyMatrix4(refFromWorld());
+  ctrlAt('left', homeW('left').add(new THREE.Vector3(0, 0.05, 0.08))); ctrlAt('right', homeW('right')); ctrl.left.grip = ctrl.right.grip = 0;
+  input.xrStick = 0.5; seat.preInput(1 / 72, veh); input.xrStick = 0; upd1();
   ok(seat.crewHands().left === null && seat.crewHands().right === null, 'stick steering: idle hands play the wheel animation');
-  for (let i = 0; i < 200; i++) seat.preInput(1 / 72, veh);
-  seat.update(1 / 72, veh, { phase: 'run', t: 1 }, { L: 12000 }, () => {});
+  for (let i = 0; i < 300; i++) seat.preInput(1 / 72, veh); upd1();
+  ok(seat.crewHands().left === null && seat.crewHands().right === null, 'no stick input for 4 s: hands still on the wheel (controllers near the rim)');
+  ctrlAt('left', homeW('left').add(new THREE.Vector3(0, 0.2, 0))); seat.preInput(1 / 72, veh); upd1();
+  ok(seat.crewHands().left === null, 'controller 20 cm off the rim point: still on the wheel');
+  ctrlAt('left', homeW('left').add(new THREE.Vector3(0, -0.3, -0.1))); seat.preInput(1 / 72, veh); upd1();
   const fr = seat.crewHands().left;
-  ok(fr && !fr.rim && Math.abs(fr.fingers.length() - 1) < 1e-6, 'stick idle: free hand follows the controller (palm, grip axes)');
+  ok(fr && !fr.rim && !fr.lever && Math.abs(fr.fingers.length() - 1) < 1e-6, 'controller > 25 cm away: free hand follows the controller (palm, grip axes)');
+  ctrl.left.grip = 0.6; sources[0].gamepad.buttons[0].value = 0.8; seat.preInput(1 / 72, veh); upd1();
+  ok(Math.abs(seat.crewHands().left.trigger - 0.8) < 1e-6 && Math.abs(seat.crewHands().left.squeeze - 0.6) < 1e-6, 'free hand carries trigger / grip for the finger pose');
+  ctrl.left.grip = 0; sources[0].gamepad.buttons[0].value = 0;
+  ctrlAt('left', homeW('left').add(new THREE.Vector3(0, 0.2, 0))); seat.preInput(1 / 72, veh); upd1();
+  ok(seat.crewHands().left !== null, 'hysteresis: 20 cm away after leaving: still free');
+  ctrlAt('left', homeW('left').add(new THREE.Vector3(0, 0.1, 0))); seat.preInput(1 / 72, veh); upd1();
+  ok(seat.crewHands().left === null, 'back within 18 cm of the rim point: hand returns to the wheel');
   // levers: squeeze at the handbrake knob, pull back 11 cm -> full handbrake; release -> null
   const toRef = w => w.clone().applyMatrix4(refFromWorld());
   const kw = n => knobs[n].clone().applyQuaternion(veh.q).add(veh.p), back = d => new THREE.Vector3(0, 0, -d).applyQuaternion(veh.q);

@@ -129,3 +129,74 @@ export function buildControls(id, interior, model) {
     get busy() { return handT > 0 || Math.abs(parts.shifter.a) > 0.25 ? 'shifter' : parts.handbrake.a > 0.08 ? 'handbrake' : null; },
   };
 }
+
+// ---- the driver's door (getting in, src/ui/entry.js): the GLBs have no door node, so the door is found in the
+// paint / body / glass / interior meshes like the levers above: every connected component (a single triangle in
+// the unwelded paint and glass) with all its vertices inside the door's side outline and outboard of `x` is
+// tagged (aDoor = 1). The shader turns tagged vertices about the hinge by one world matrix (uDoorW: identity when
+// shut), so the door costs no extra draw call and the Quest cockpit masks (triangle lists) still match.
+// Model frame: x left, z forward, ground y = 0. poly: the door's side outline [z, y]; skip: boxes left out (the
+// door mirror housing, which carries no door glass of its own); hinge: [x, z] of the front hinge line;
+// open: rad at full opening (the rear edge swings outward).
+const DOOR = {
+  fabia: { side: 1, x: 0.655, poly: [[0.845, 0.24], [0.845, 0.9], [0.788, 0.923], [0.254, 1.287], [-0.228, 1.306], [-0.21, 0.24]],
+    skip: [[0.75, 0.88, 0.45, 1.0, 1.03, 0.7]], hinge: [0.875, 0.835], open: 1.15 },
+};
+const inPoly = (P, z, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [zi, yi] = P[i], [zj, yj] = P[j]; if ((yi > y) !== (yj > y) && z < (zj - zi) * (y - yi) / (yj - yi) + zi) c = !c; } return c; };
+const doorCache = new WeakMap();
+function tagDoor(geo, M, spec) {
+  if (doorCache.has(geo)) return doorCache.get(geo);
+  const pos = geo.attributes.position, n = pos.count, v = new THREE.Vector3(), inside = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(M);
+    let ok = spec.side * v.x > spec.x && inPoly(spec.poly, v.z, v.y);
+    for (const b of spec.skip) if (ok && spec.side * v.x > b[0] && v.y > b[1] && v.z > b[2] && spec.side * v.x < b[3] && v.y < b[4] && v.z < b[5]) ok = false;
+    inside[i] = ok ? 1 : 0;
+  }
+  const tag = new Uint8Array(n);
+  if (geo.index) {   // whole components only (a cage tube that runs past the door stays put)
+    const root = components(geo), all = new Map();
+    for (let i = 0; i < n; i++) { const r = root[i]; all.set(r, (all.get(r) ?? 1) & inside[i]); }
+    for (let i = 0; i < n; i++) tag[i] = all.get(root[i]);
+  } else for (let t = 0; t < n; t += 3) { const k = inside[t] & inside[t + 1] & inside[t + 2]; tag[t] = tag[t + 1] = tag[t + 2] = k; }
+  let count = 0; for (let i = 0; i < n; i++) count += tag[i];
+  const attr = new THREE.BufferAttribute(tag, 1); doorCache.set(geo, { attr, count }); return { attr, count };
+}
+export function buildDoor(id, groups, model) {
+  const spec = DOOR[id]; if (!spec) return null;
+  const U = { uDoorW: { value: new THREE.Matrix4() } }, mats = new Set(), inv = new THREE.Matrix4(), M = new THREE.Matrix4();
+  model.updateMatrixWorld(true); inv.copy(model.matrixWorld).invert();
+  let tagged = 0;
+  for (const g of groups) g?.traverse(o => {
+    if (!o.isMesh || !o.geometry?.attributes?.position) return;
+    M.multiplyMatrices(inv, o.matrixWorld);
+    const t = tagDoor(o.geometry, M, spec); o.geometry.setAttribute('aDoor', t.attr); tagged += t.count; mats.add(o.material);
+  });
+  if (!tagged) { console.warn('car door: no door vertices found'); return null; }
+  for (const mat of mats) {
+    const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey?.() || '';
+    mat.onBeforeCompile = (sh, r) => {
+      prev?.call(mat, sh, r); sh.uniforms.uDoorW = U.uDoorW;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aDoor; uniform mat4 uDoorW;')
+        .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\nif (aDoor > 0.5) transformedNormal = mat3(viewMatrix) * (mat3(uDoorW) * (transpose(mat3(viewMatrix)) * transformedNormal));')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nif (aDoor > 0.5) { mvPosition = viewMatrix * (uDoorW * (modelMatrix * vec4(transformed, 1.0))); gl_Position = projectionMatrix * mvPosition; }');
+    };
+    mat.customProgramCacheKey = () => prevKey + 'door';
+    mat.needsUpdate = true;
+  }
+  // the hinge line in the model frame; the door angle a (0 shut .. 1 open) -> the world matrix each frame
+  const H = new THREE.Vector3(spec.hinge[0] * spec.side, 0, spec.hinge[1]), D = new THREE.Matrix4(), R = new THREE.Matrix4(), T = new THREE.Matrix4();
+  const door = {
+    a: 0, uniforms: U, hinge: H,
+    // the hinge (world) and a point at the door's rear edge (world, at the current angle): the camera path
+    point(zy, out = new THREE.Vector3()) { out.set(spec.side * 0.9, zy[1], zy[0]); return out.applyMatrix4(D).applyMatrix4(model.matrixWorld); },
+    update() {
+      if (door.a <= 0) { U.uDoorW.value.identity(); D.identity(); return; }
+      R.makeRotationY(-spec.side * spec.open * door.a);
+      D.makeTranslation(H.x, 0, H.z).multiply(R).multiply(T.makeTranslation(-H.x, 0, -H.z));
+      model.updateWorldMatrix(true, false);
+      U.uDoorW.value.copy(model.matrixWorld).multiply(D).multiply(inv.copy(model.matrixWorld).invert());
+    },
+  };
+  return door;
+}

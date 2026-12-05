@@ -1,8 +1,9 @@
 // VR seat: session start (frame rate, foveation), seated recentre and seat height, rig placement
 // (horizon lock), the grabbable steering wheel, handbrake and sequential lever, a world-space dash HUD,
 // controller haptics and a jolt vignette. The player's arms are the driver character's own
-// (src/car/carModel.js crew): crewHands() tells it where each hand is (on the rim, on a lever, free on
-// the controller, or back to the wheel animation while the stick steers).
+// (src/car/carModel.js crew): crewHands() tells it where each hand is (on the rim where it grips, on a lever,
+// free on the controller once it is clearly taken off the wheel, otherwise the wheel animation) and how its
+// fingers sit (trigger / grip / thumb on the controller, or the tracked XRHand joints).
 // main.js owns the loop; it calls preInput() before Input.read(), place() for the rig, update()
 // after car.sync(), impact() per crash, key() per input event.
 import * as THREE from 'three';
@@ -10,6 +11,7 @@ import { WheelGrab, WHEEL, steerFromWheel, wheelFromRoad } from './wheel.js';
 import { CAR } from '../car/vehicle.js';
 import { shiftPrefs } from '../car/controls.js';
 import { VRPanel } from './vrpanel.js';
+import { JOINTS } from '../people/hands.js';
 
 const OPT_KEY = 'rally.vr';
 // seatY / seatZ: the player's own seat adjustment (m, up / forward from the calibrated eye);
@@ -37,7 +39,9 @@ const clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;
 // levers: a squeezing hand this close to the knob grabs it; handbrake full at this pull (m back),
 // the sequential lever shifts at this throw (m) and re-arms once back near the middle
 const LEVER = { grab: 0.09, hbTravel: 0.11, shiftThrow: 0.035, shiftRearm: 0.015, shiftShow: 0.05 };
-const STICK_HOLD = 1.5;   // s: after the stick steers, idle (not squeezing) hands stay on the wheel animation
+// a hand not gripping anything stays on the wheel animation (the character's hand on the turning rim) until its
+// controller is this far (m) from where that hand is on the rim; it comes back inside HAND_BACK (hysteresis)
+const HAND_OFF = 0.25, HAND_BACK = 0.18;
 
 export class VRSeat {
   constructor({ renderer, rig, camera, scene, car, q, input, noWheel = false }) {
@@ -57,9 +61,9 @@ export class VRSeat {
     this.hands = { left: { grip: 0, p: null, pc: new THREE.Vector3(), qc: new THREE.Quaternion(), ok: false, src: null }, right: { grip: 0, p: null, pc: new THREE.Vector3(), qc: new THREE.Quaternion(), ok: false, src: null } };
     // where the character's hands go (crewHands()); levers held per hand
     this.crew = { eye: new THREE.Vector3(), left: null, right: null };
-    this._ch = { left: { p: new THREE.Vector3(), fingers: new THREE.Vector3(), thumb: new THREE.Vector3(), rim: false }, right: { p: new THREE.Vector3(), fingers: new THREE.Vector3(), thumb: new THREE.Vector3(), rim: false } };
+    const ch = () => ({ p: new THREE.Vector3(), fingers: new THREE.Vector3(), thumb: new THREE.Vector3(), rim: false, away: false, lever: false, trigger: 0, squeeze: 0, touch: false, joints: null, anim: new THREE.Vector3() });
+    this._ch = { left: ch(), right: ch() };
     this.lever = { left: null, right: null };   // { name, z0, a0, fired }
-    this.stickT = 0;
     // dash HUD
     this.hud = makeHud(); this.hud.mesh.visible = false; car.root.add(this.hud.mesh); this.placeHud();
     // jolt vignette (drawn in each eye's view space, no lag)
@@ -174,7 +178,11 @@ export class VRSeat {
       const h = H[src.handedness]; if (!h || !src.gripSpace) continue;
       const pose = frame.getPose(src.gripSpace, ref); if (!pose) continue;
       const t = pose.transform; h.src = src; h.ok = true;
-      h.grip = src.gamepad?.buttons?.[1]?.value ?? 0;
+      const bt = src.gamepad?.buttons;
+      h.grip = bt?.[1]?.value ?? 0; h.trigger = bt?.[0]?.value ?? 0;
+      h.touch = !!(bt?.[3]?.touched || bt?.[4]?.touched || bt?.[5]?.touched || bt?.[6]?.touched);   // thumb on the stick, A / B or the thumb rest
+      // Quest hand tracking: the joints' rotations (reference space; only their relative rotations are used)
+      h.joints = src.hand && frame.getJointPose ? this.readJoints(frame, src.hand, ref, h) : null;
       // reference space -> seat -> rig -> car
       h.pc.set(t.position.x, t.position.y, t.position.z).applyMatrix4(this.seat.matrix).applyMatrix4(this.rigInCar);
       h.qc.set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w).premultiply(this.seat.quaternion).premultiply(this._q.setFromRotationMatrix(this.rigInCar));
@@ -196,7 +204,6 @@ export class VRSeat {
     // nobody holds the wheel: it self-centres (caster) and steers the car until it is near the middle;
     // the stick takes over from there (or at once if the stick is moved)
     const stick = Math.abs(this.input.xrStick || 0) > 0.08;
-    this.stickT = stick ? STICK_HOLD : Math.max(0, this.stickT - dt);
     let free = this.self;
     if (!this.grab.held) {
       if (stick || !this.selfOn) { free = wheelFromRoad(veh.steer, CAR.maxSteer); this.selfOn = false; }
@@ -299,24 +306,42 @@ export class VRSeat {
     this.foveation(dt);
     this.panel?.update();
   }
+  // tracked hand joints -> quaternions (25, XRHand order = src/people/hands.js JOINTS); null if not all tracked
+  readJoints(frame, hand, ref, h) {
+    const J = h.jq || (h.jq = JOINTS.map(() => new THREE.Quaternion()));
+    for (let i = 0; i < JOINTS.length; i++) {
+      const js = hand.get(JOINTS[i]), jp = js && frame.getJointPose(js, ref); if (!jp) return null;
+      const o = jp.transform.orientation; J[i].set(o.x, o.y, o.z, o.w);
+    }
+    return J;
+  }
   // where the driver character's hands go: on the rim where the hand holds it, on a lever knob, on the
   // controller (palm centre; grip space -Z runs through the fist, so the fingers point along -Y and the
-  // thumb side along -Z), or null: the wheel animation (hand not tracked, or idle while the stick steers)
+  // thumb side along -Z) once it is clearly off the wheel, or null: the wheel animation (hand not tracked,
+  // or near where the animated hand is on the rim). The animated hand's rim point is the crew's (last frame,
+  // it shuffles on big lock); without a crew the home grip at 9 / 3 o'clock on the turning wheel.
   updateCrewHands(veh) {
-    const C = this.crew, r = this.radius, W = this.wheelM, root = this.car.root;
+    const C = this.crew, r = this.radius, W = this.wheelM, root = this.car.root, anim = this.car.crew?.animP;
     C.eye.copy(this.camera.position).applyMatrix4(this.seat.matrix).applyMatrix4(this.rig.matrix);
     const wq = this._q.copy(veh.q);
     for (const side of ['left', 'right']) {
       const h = this.hands[side], gh = this.grab.hands[side], o = this._ch[side];
-      C[side] = null; if (!h.ok || this.noWheel) continue;
+      C[side] = null; if (!h.ok || this.noWheel) { o.away = false; continue; }
+      o.trigger = h.trigger || 0; o.squeeze = h.grip || 0; o.touch = !!h.touch; o.joints = h.joints || null;
       if (gh.held) {   // on the rim, where the hand holds it on the turning wheel
-        const a = gh.alpha + this.theta; o.p.set(Math.cos(a) * r, Math.sin(a) * r, 0).applyMatrix4(W); root.localToWorld(o.p); o.rim = true; C[side] = o; continue;
+        const a = gh.alpha + this.theta; o.p.set(Math.cos(a) * r, Math.sin(a) * r, 0).applyMatrix4(W); root.localToWorld(o.p); o.rim = true; o.lever = false; o.away = false; C[side] = o; continue;
       }
       const lev = this.lever[side];
-      if (!lev && this.stickT > 0 && h.grip < WHEEL.gripOff) continue;
+      if (!lev) {   // stays on the wheel animation unless the controller is clearly away from that hand's rim point
+        if (anim?.[side]) o.anim.copy(anim[side]);
+        else { const a = (side === 'left' ? Math.PI : 0) + this.theta; o.anim.set(Math.cos(a) * r, Math.sin(a) * r, 0).applyMatrix4(W); root.localToWorld(o.anim); }
+        const d = o.p.copy(h.pc).applyMatrix4(root.matrixWorld).distanceTo(o.anim);
+        o.away = o.away ? d > HAND_BACK : d > HAND_OFF;
+        if (!o.away) continue;
+      }
       if (lev) this.car.controls.grip(lev.name, o.p); else o.p.copy(h.pc).applyMatrix4(root.matrixWorld);
       const hq = this._q2 || (this._q2 = new THREE.Quaternion()); hq.copy(wq).multiply(h.qc);
-      o.fingers.set(0, -1, 0).applyQuaternion(hq); o.thumb.set(0, 0, -1).applyQuaternion(hq); o.rim = false; C[side] = o;
+      o.fingers.set(0, -1, 0).applyQuaternion(hq); o.thumb.set(0, 0, -1).applyQuaternion(hq); o.rim = false; o.lever = !!lev; C[side] = o;
     }
   }
   // for src/car/carModel.js crew.update(): null when not presenting

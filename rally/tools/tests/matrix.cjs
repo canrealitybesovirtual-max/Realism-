@@ -32,7 +32,7 @@ async function one(browser, R, i) {
   const res = { i: i + 1, name: `${R.biome}/${R.weather}${R.mods ? ' ' + Object.entries(R.mods).map(([k, v]) => k + '=' + v).join(',') : ''}`, checks: [], errs: [] };
   const check = (c, m) => res.checks.push({ ok: !!c, m });
   const ctx = await browser.newContext({ viewport: { width: 640, height: 360 } }), page = await ctx.newPage();
-  page.on('pageerror', e => res.errs.push('pageerror: ' + e.message));
+  page.on('pageerror', e => res.errs.push('pageerror: ' + e.message)); page.on('crash', () => res.errs.push('page crashed'));
   page.on('console', m => { if (m.type() === 'error' && !IGNORE.test(m.text())) res.errs.push('console: ' + m.text().slice(0, 200)); });
   const q = new URLSearchParams({ seed: '1977', biome: R.biome, weather: R.weather, km: '4', ...(R.mods || {}) });
   const url = `${BASE}/index.html?auto&quality=quest&nocount&nosw&autopilot&cam=chase&${q}`;
