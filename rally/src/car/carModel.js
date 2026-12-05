@@ -7,11 +7,18 @@
 // (shift lights, gear, LCD) are live canvases, clear-coat paint with a dirt layer that builds up with the
 // distance driven on loose surfaces, dents on impacts. LOD0 for the player, LOD1 (about 25k triangles)
 // for other players' cars.
+// Draw calls (Quest perf): the four wheels are one instanced draw per part kind (tyre, rim, disc: wheel 0's
+// geometry, turned 180 deg about the vertical for the other side); the player's car casts its shadow from a
+// merged LOD1 hull (paint, body, interior, steering wheel: one draw, shadow maps only, src/render/look.js
+// addShadowOnly) plus LOD1 tyres, not from the full model. opts.lite (Quest): in the cockpit only the exterior
+// triangles that can be seen from the seat are drawn (assets/cars/<id>_cockpit.json, tools/build_cockpit_vis.cjs;
+// wheels and the underside go), in the chase view the cabin is the LOD1 interior and steering wheel.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CAR } from './vehicle.js';
 import { loadDriver } from '../people/driver.js';
 import { buildControls } from './controls.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const BASE = new URL('../../assets/cars/', import.meta.url).href;
 export const CARS = {
@@ -38,6 +45,8 @@ function load(id, lod) {
   ]));
   return cache.get(key);
 }
+// cockpit visibility masks (tools/build_cockpit_vis.cjs); null when the car has none
+const cockpitMasks = id => { const k = id + ':cockpit'; if (!cache.has(k)) cache.set(k, fetch(`${BASE}${id}_cockpit.json`).then(r => (r.ok ? r.json() : null)).catch(() => null)); return cache.get(k); };
 export const preloadCar = (id = DEFAULT_CAR, lod = 0) => load(CARS[id] ? id : DEFAULT_CAR, lod);
 
 // ---- dirt: mixes a surface colour into paint / trim / tyres, heavy low on the body and at the back,
@@ -63,7 +72,7 @@ function addDirt(mat, U, k = 1) {
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv; varying vec3 vDirtP;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvDirtP = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n{ vec4 dP = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n dP = instanceMatrix * dP;\n#endif\n vDirtP = (uCarInv * modelMatrix * dP).xyz; }');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DIRT_PARS + '\nfloat dirtM;')
       .replace('#include <map_fragment>', `#include <map_fragment>\n dirtM = dirtMask(vDirtP, ${k.toFixed(2)}); diffuseColor.rgb = mix(diffuseColor.rgb, uDirtCol * (0.8 + 0.4 * dNoise(vDirtP * 31.0)), dirtM);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.97, dirtM);')
@@ -120,6 +129,9 @@ export async function buildCar(seedText = '1977', opts = {}) {
   const id = CARS[opts.id] ? opts.id : DEFAULT_CAR;
   const lod = opts.lod ?? (String(seedText).startsWith('ghost') ? 1 : 0);   // other players' cars (src/net/net.js) get LOD1
   const [gltf, info] = await load(id, lod);
+  // the player's car: LOD1 for the shadow proxy (and the chase-view cabin on Quest), the cockpit masks on Quest
+  const player = lod === 0, lite = player && !!opts.lite;
+  const [lo, masks] = player ? await Promise.all([opts.shadowProxy === false && !lite ? null : load(id, 1).then(r => r[0], () => null), lite ? cockpitMasks(id) : null]) : [null, null];
   const src = gltf.scene.clone(true);   // shares geometry and textures with other instances
   const part = name => src.getObjectByName(name);
   const root = new THREE.Group(); root.name = 'car-' + id;
@@ -135,7 +147,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
     for (const o of ms) {
       o.material = once(o.material, m => { const p = new THREE.MeshPhysicalMaterial({ map: m.map, normalMap: m.normalMap, roughness: 0.3, metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.035, envMapIntensity: 1.0 }); p.name = 'paint'; addDirt(p, U, 1); return p; });
       const mw = o.matrixWorld.clone(); toFloat(o, mw); paint.add(o);   // own float geometry per car (dents)
-      if (lod === 0) deformables.push({ m: o, rest: o.geometry.attributes.position.array.slice() });
+      if (lod === 0) deformables.push({ geo: o.geometry, rest: o.geometry.attributes.position.array.slice() });   // geo: the whole mesh (the cockpit view may draw a subset)
     }
     model.add(paint);
   }
@@ -150,14 +162,33 @@ export async function buildCar(seedText = '1977', opts = {}) {
   if (driver) model.add(driver);
   // pedals, handbrake and shift lever cut out of the interior so they can move (player car only)
   const controls = lod === 0 ? buildControls(id, interior, model) : null;
-  for (const o of [paint, body, glass, interior, driver]) o?.traverse(m => { if (m.isMesh) { m.castShadow = o !== glass; m.receiveShadow = true; } });
+  const proxied = !!lo;   // the LOD1 shadow proxy casts for the hull (built below)
+  for (const o of [paint, body, glass, interior, driver]) o?.traverse(m => { if (m.isMesh) { m.castShadow = o !== glass && (!proxied || o === driver); m.receiveShadow = true; } });
   // ---- wheels: wrapper (suspension + steer, cog frame) > spinner > offset (model frame -> wheel centre)
-  const wheels = [];
+  // Tyres, rims and discs that are single meshes on all four wheels are drawn instanced (one draw per kind):
+  // wheel 0's geometry, turned 180 deg about the vertical for the other side; matrices written in sync().
+  const wheels = [], c0 = info.wheels[0].c, wInst = [];
+  src.updateMatrixWorld(true);
+  const flip = i => Math.sign(info.wheels[i].c[0]) !== Math.sign(c0[0]) ? new THREE.Matrix4().makeRotationY(Math.PI) : new THREE.Matrix4();
+  const wheelIM = (geo, mat, node) => {   // node: the source mesh's matrix in the model frame (identity for baked geometry)
+    const im = new THREE.InstancedMesh(geo, mat, 4); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2.8);   // the car's wheels in the root frame (instances move a few cm)
+    im.userData.ownShadow = true;   // look.js CasterSets: not a static instanced caster (matrices change every frame)
+    const B = [0, 1, 2, 3].map(i => flip(i).multiply(new THREE.Matrix4().makeTranslation(-c0[0], -c0[1], -c0[2])).multiply(node));
+    root.add(im); wInst.push({ im, B }); return im;
+  };
+  const instKinds = {};
+  for (const n of ['tyre', 'rim', 'disc']) {
+    const ps = [0, 1, 2, 3].map(i => part(n + i)); if (!ps.every(p => p?.isMesh)) continue;
+    tweak(n === 'disc' ? 0 : 0.8)(ps[0]);
+    const im = instKinds[n] = wheelIM(ps[0].geometry, ps[0].material, ps[0].matrixWorld.clone());
+    im.castShadow = !proxied; im.receiveShadow = true;
+  }
   for (let i = 0; i < 4; i++) {
     const w = new THREE.Group(), spinner = new THREE.Group(), c = info.wheels[i].c;
     const off = new THREE.Group(); off.position.set(-c[0], -c[1], -c[2]); spinner.add(off);
     const hubOff = new THREE.Group(); hubOff.position.copy(off.position);
-    for (const n of ['tyre', 'rim', 'disc']) { const p = part(n + i); if (p) { p.traverse(tweak(n === 'disc' ? 0 : 0.8)); off.add(p); } }
+    for (const n of ['tyre', 'rim', 'disc']) { if (instKinds[n]) continue; const p = part(n + i); if (p) { p.traverse(tweak(n === 'disc' ? 0 : 0.8)); off.add(p); } }
     const hub = part('hub' + i); if (hub) { hub.traverse(tweak(0.8)); hubOff.add(hub); }
     w.add(spinner, hubOff); w.userData.spinner = spinner;
     w.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
