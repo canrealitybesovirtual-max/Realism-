@@ -33,17 +33,17 @@ Branch `rally-sim`, everything under `rally/`. Open `rally/index.html` through a
 ## Ordered pipeline (each step: implement, screenshot-verify against real photos, then next)
 | # | Step | State |
 |---|---|---|
-| 1 | Asset research: realistic trees, grass, ground cover, rocks; licences; contact sheets | |
-| 2 | Lighting fix: working cascaded shadows, sun / sky balance, fog, tone mapping, post | |
-| 3 | Vegetation rebuild: asset pipeline (LODs, impostors), runtime, placement density | first pass done (Dec 4): real PH trees with needle cards baked from the real geometry, octahedral impostors, blade-photo grass, per-instance LOD pool |
+| 1 | Asset research: realistic trees, grass, ground cover, rocks; licences; contact sheets | done (Dec 5): CC0 sources fetched to assets-src (PH pine/fir/saplings, Blendkit scans, PH grass/weeds/shrubs/rocks, ambientCG cards); best game-ready conifers (LOLIPOP, Sketchfab CC-BY) need the owner's download |
+| 2 | Lighting fix: working cascaded shadows, sun / sky balance, fog, tone mapping, post | done: texel-snapped cascades, physical sky, AgX, height fog; billboard shadows fixed (shadowSide); shadows show on PC and Quest |
+| 3 | Vegetation rebuild: asset pipeline (LODs, impostors), runtime, placement density | partial: owner says trees and grass still read fake (Dec 5); rebuild from the new sources pending. First pass (Dec 4): real PH trees with needle cards baked from the real geometry, octahedral impostors, blade-photo grass, per-instance LOD pool |
 | 4 | Ground realism: terrain texturing (stochastic tiling, scans), shoulders, ditches, debris | done on the bench (tools/groundtest.html) and in game, all biomes; Quest frame time on device open |
 | 5 | Car: GLB exterior + cockpit, wheels / steering / suspension sync, LODs, eye point | done in the car viewer + game (tools/build_cars.mjs, tools/carview.html); headset check open |
-| 6 | Realism review: judges compare screenshots with real rally photos; fix list; repeat | |
-| 7 | Physics validation: autopilot full-stage runs per surface / drivetrain, tuning | done (tools/tests/physics.mjs; road self-crossings left, see NEXT.md) |
+| 6 | Realism review: judges compare screenshots with real rally photos; fix list; repeat | round 1 done (fast review + fixes: road colour/scale, verges graded, snow on trees, car dirt, cockpit AO); round 2 needs the clustered placement + LOLIPOP trees |
+| 7 | Physics validation: autopilot full-stage runs per surface / drivetrain, tuning | done (tools/tests/physics.mjs); road self-crossings fixed (backtracking, rally-gen-3: 0 of 300 stages cross) |
 | 8 | VR: wheel grab, seated recentre, comfort, haptics, world-space HUD, frame rate | done, Node + IWER emulator tested (NEXT.md item 2); real-headset test open |
 | 9 | Multiplayer: host-authoritative countdown and results, ghosts, co-driver | done, headless-tested (NEXT.md item 3); real-device test open |
-| 10 | Weather / biome pass: each biome and weather screenshot-checked | |
-| 11 | Performance: Quest budget (tris, draws, texture memory), profiling overlay numbers | |
+| 10 | Weather / biome pass: each biome and weather screenshot-checked | not started |
+| 11 | Performance: Quest budget (tris, draws, texture memory), profiling overlay numbers | partial: ?prof overlay exists; no Quest measurement |
 | 12 | Credits screen (CC-BY), approved-seed list, determinism test, autorun stage test | done (src/ui/, tools/tests/determinism.mjs, autorun.cjs; pause / settings too; VR pause open) |
 
 ## Decisions

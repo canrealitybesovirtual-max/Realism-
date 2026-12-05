@@ -18,7 +18,27 @@ import { KIND } from '../gen/chunk.js';
 import { BIOMES } from '../gen/world.js';
 
 const BASE = new URL('../../assets/veg/', import.meta.url).href;
-export const VU = { uSun: { value: LOOK.sunDir } };
+export const VU = { uSun: { value: LOOK.sunDir }, uSnowCov: { value: 0 } };   // uSnowCov: snow lying on branches / logs (snow biome)
+// Snow cover: settles on faces turned to the sky (world normal.y), more on the top of the crown and
+// on logs / stumps; read from the final shading normal so needle cards and bark relief both take it.
+function snowify(m, kind = 'card') {
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (s, r) => {
+    prev?.call(m, s, r);
+    s.uniforms.uSnowCov = VU.uSnowCov; s.uniforms.uSnow = s.uniforms.uSnow || U.uSnow;
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnowCov; uniform float uSnow;')
+      .replace('#include <lights_physical_fragment>', `{
+        float cov = max(uSnowCov, uSnow);
+        if (cov > .01) {
+          vec3 upV = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);
+          float sn = smoothstep(${kind === 'card' ? '.05, .6' : '.25, .75'}, dot(normal, upV)) * cov;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.82, .85, .9), sn * ${kind === 'card' ? '.8' : '.92'});
+        }
+      }
+      #include <lights_physical_fragment>`);
+  };
+  return m;
+}
 const tl = new THREE.TextureLoader();
 const TEX = new Map();
 function vtex(name, { srgb = false, flip = false, q }) {
@@ -81,12 +101,12 @@ function foliageExtra({ crown = false, ground = false, groundTex = null, bias = 
           vCrownV = normalize(mat3(viewMatrix) * mat3(modelMatrix) * cn);`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCrownV; varying float vShade; varying float vFace;')
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(mix(normal, vCrownV, .5));');
-      mapCode += ' diffuseColor.rgb *= vShade; diffuseColor.a *= smoothstep(.18, .5, vFace);';
+      mapCode += ' diffuseColor.rgb *= vShade * vShade * 1.05; diffuseColor.a *= smoothstep(.18, .5, vFace);';
     }
     if (ground) {
       // colour from the ground under the plant: terrain textures sampled at the instance position
       Object.assign(s.uniforms, { tG0: { value: groundTex[0] }, tG1: { value: groundTex[1] }, uGS: { value: groundTex[2] } });
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform sampler2D tG0, tG1; uniform vec2 uGS; attribute vec2 aInst; varying vec3 vGround; varying float vH;')
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform sampler2D tG0, tG1; uniform vec2 uGS; attribute vec2 aInst; varying vec3 vGround; varying float vH; varying float vDead;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           vec3 wp0 = vec3(0.);
           #ifdef USE_INSTANCING
@@ -94,9 +114,13 @@ function foliageExtra({ crown = false, ground = false, groundTex = null, bias = 
           #endif
           vec3 g0 = textureLod(tG0, wp0.xz * uGS.x, 7.).rgb, g1 = textureLod(tG1, wp0.xz * uGS.y, 7.).rgb;
           vGround = mix(g1, g0, aInst.x); vH = transformed.y;
+          vDead = smoothstep(.15, .85, .5 + .5 * sin(wp0.x * .19 + 1.3) * sin(wp0.z * .23 + .7) + (fract(sin(dot(wp0.xz, vec2(12.9898, 78.233))) * 43758.5) - .5) * .5);
           ${fadeEnd ? `transformed *= smoothstep(${fadeEnd.toFixed(1)}, ${(fadeEnd * 0.72).toFixed(1)}, length((modelMatrix * vec4(wp0, 1.)).xyz - cameraPosition));` : ''}`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGround; varying float vH;');
-      mapCode += ` float bh = smoothstep(.0, .3, vH); diffuseColor.rgb = mix(vGround * .75, diffuseColor.rgb, .35 + .65 * bh) * mix(.55, 1., bh);`;
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGround; varying float vH; varying float vDead;');
+      mapCode += ` float bh = smoothstep(.0, .3, vH); diffuseColor.rgb = mix(vGround * .75, diffuseColor.rgb, .35 + .65 * bh) * mix(.55, 1., bh);
+      { float L = dot(diffuseColor.rgb, vec3(.3, .59, .11));   // olive, not lawn green; dead straw / bracken brown in clusters
+        vec3 olive = mix(vec3(L), diffuseColor.rgb, .55) * vec3(1.04, .98, .78);
+        diffuseColor.rgb = mix(olive, vec3(L) * vec3(1.35, 1.05, .62) + vec3(.02, .012, 0.), vDead * .7); }`;
     }
     s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', mapCode)
       // alpha to coverage without three's fwidth sharpening: mip-averaged needle / blade coverage stays
@@ -161,6 +185,9 @@ function impostorMaterial(cTex, nTex, t, q, depth = false) {
           reflectedLight.directDiffuse += diffuseColor.rgb * vec3(.85, 1., .5) * (pow(max(dot(V, L), 0.), 5.) * .6 + .05); }`)
       .replace('#include <common>', '#include <common>\nuniform vec3 uSun;');
   };
+  // the shadow pass draws the depth material with shadowSide[material.side] (FrontSide -> BackSide),
+  // which culled every camera-facing impostor quad: far trees cast no shadow at all
+  if (!depth) m.shadowSide = THREE.DoubleSide;
   m.customProgramCacheKey = () => 'imp2' + (depth ? 'd' : '');
   return m;
 }
@@ -184,17 +211,24 @@ export async function buildVegLib(renderer, q, world) {
   const tq = q.texQ || 'hi', s = q.lodScale || 1, ms = q.msaa > 0, lite = tq === 'lo';
   const B = BIOMES[world?.biome || 'forest'], gs = [set(B.ground[0]).diff, set(B.ground[1]).diff, new THREE.Vector2(1 / 3.2, 1 / 2.4)];
   const [TJ, TB] = await bin('trees'), [PJ, PB] = await bin('props');
-  const lib = {}, mats = new Map();
+  const lib = {}, mats = new Map(); VU.uSnowCov.value = B.snow ? 0.9 : 0;
   const band = (key, list) => BANDS[key].map((d, i) => ({ d: d * s * (key === 'grass' || key === 'fern' || key === 'small' ? (q.groundScale ?? 1) : key === 'tree' ? (q.treeScale ?? 1) : 1), parts: list[i] || [] }));
   // ---- trees ----
   const cardMat = {};
   for (const sp of ['fir', 'pine']) {
     const m = new THREE.MeshStandardMaterial({ map: vtex(`cards_${sp}_c`, { srgb: true, flip: true, q: tq }), normalMap: vtex(`cards_${sp}_n`, { flip: true, q: tq }), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.82, metalness: 0, alphaToCoverage: ms });
-    cardMat[sp] = windMat(m, 0.0011, 0.012, 'cards2', foliageExtra({ crown: true }));
+    cardMat[sp] = snowify(windMat(m, 0.0011, 0.012, 'cards3', foliageExtra({ crown: true })));
   }
   const woodMat = (tex) => { const k = 'w' + tex.diff; if (mats.has(k)) return mats.get(k);
     const m = new THREE.MeshStandardMaterial({ map: vtex(tex.diff, { srgb: true, q: tq }), normalMap: tex.nor && vtex(tex.nor, { q: tq }), roughnessMap: tex.arm && vtex(tex.arm, { q: tq }), roughness: 1, metalness: 0 });
-    windMat(m, 0.0011, 0.004, 'wood2'); mats.set(k, m); return m; };
+    windMat(m, 0.0011, 0.004, 'wood3', s => {
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vTrH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrH = position.y;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTrH;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          { float L = dot(diffuseColor.rgb, vec3(.3, .59, .11)); diffuseColor.rgb = mix(vec3(L), diffuseColor.rgb, .72) * vec3(.95, .95, 1.);   // bark: less orange
+            float moss = smoothstep(1.6, .1, vTrH);   // foot of the trunk: moss, damp soil splash, darker
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.075, .085, .045) + L * .25, moss * .55) * mix(1., .7, moss); }`);
+    }); snowify(m, 'wood'); mats.set(k, m); return m; };
   for (const [kind, id] of Object.entries(TREE_K)) {
     const t = TJ.trees[id]; if (!t) continue;
     // wood: separate trunk / branch / dead-branch materials near (PC); one merged part with the trunk
@@ -213,7 +247,7 @@ export async function buildVegLib(renderer, q, world) {
       const imp = { n: TJ.imp.n, R: Math.hypot(t.height / 2, t.radius) * 1.02, cy: t.height / 2 };
       const cT = vtex(`imp_${id}_c`, { srgb: true, flip: true, q: tq }), nT = vtex(`imp_${id}_n`, { flip: true, q: tq });
       for (const x of [cT, nT]) { x.wrapS = x.wrapT = THREE.ClampToEdgeWrapping; }
-      const mat = impostorMaterial(cT, nT, imp, q), dm = impostorMaterial(cT, nT, imp, q, true);
+      const mat = snowify(impostorMaterial(cT, nT, imp, q)), dm = impostorMaterial(cT, nT, imp, q, true);
       parts = [...lodParts, [{ geo: quad(), mat, depthMat: dm, shadow: (q.shadowFar || 0) > BANDS.tree[1] * s * (q.treeScale ?? 1), imp: true }]];
     }
     lib[kind] = { bands: band(t.small ? 'sap' : 'tree', parts), obst: t.small ? null : { r: t.trunkR + 0.05, h: 30 }, size: new THREE.Vector3(t.radius * 2, t.height, t.radius * 2), height: t.height };
@@ -226,6 +260,7 @@ export async function buildVegLib(renderer, q, world) {
     const [wk, fl2] = WINDY[grp] || [0, 0];
     if (p.cut) windMat(m, wk, fl2, 'prop' + grp + ground + (p.vcol ? 'v' : ''), foliageExtra({ ground, groundTex: gs, trans: grp === 'grass' ? 1.3 : 0.8, fadeEnd: ground ? BANDS[grp][1] * s * (q.groundScale ?? 1) : 0 }));
     else if (wk) windMat(m, wk, fl2, 'propw' + grp);
+    snowify(m, p.cut ? 'card' : 'wood');
     mats.set(k, m); return m; };
   for (const [kind, [id, grp]] of Object.entries(PROP_K)) {
     const P = PJ.props[id]; if (!P) continue;

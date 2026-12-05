@@ -43,7 +43,10 @@ float dirtMask(vec3 p, float k) {
   float low = 1.0 - smoothstep(0.08, 0.75 + 0.45 * n, p.y);            // sills, bumpers, arches
   float rear = smoothstep(-0.6, -2.0, p.z) * 0.55;                      // rear end catches the wake
   float arch = (1.0 - smoothstep(0.0, 0.55, min(length(p.xz - vec2(sign(p.x) * 0.78, 1.24)), length(p.xz - vec2(sign(p.x) * 0.78, -1.24))))) * 0.5;
-  return clamp(uDirt * (low * 1.25 + rear + arch + 0.12) * (0.45 + 0.85 * n) * k, 0.0, 0.92);
+  // tyre throw: speckled spray fanning up and back behind each wheel, along the sills to the rear bumper
+  float behind = max(smoothstep(1.24, 0.6, p.z) * smoothstep(-0.2, 0.9, p.z), smoothstep(-1.24, -1.7, p.z) + smoothstep(-0.9, -1.24, p.z) * 0.6);
+  float spray = behind * (1.0 - smoothstep(0.15, 0.9, p.y)) * smoothstep(0.55, 0.85, dNoise(p * vec3(9.0, 22.0, 3.0)) + n * 0.3);
+  return clamp(uDirt * (low * 1.25 + rear + arch + spray * 0.9 + 0.12) * (0.45 + 0.85 * n) * k, 0.0, 0.92);
 }`;
 function addDirt(mat, U, k = 1) {
   mat.onBeforeCompile = sh => {
@@ -56,6 +59,25 @@ function addDirt(mat, U, k = 1) {
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\n material.clearcoat *= 1.0 - dirtM * 1.05; material.clearcoatRoughness = mix(material.clearcoatRoughness, 0.7, dirtM);\n#endif');
   };
   mat.customProgramCacheKey = () => 'cardirt' + k;
+}
+// ---- cabin: matte powder-coat / padded finishes instead of showroom gloss, and a cockpit occlusion
+// term (no GTAO in VR): the footwell, under the dash and the seat bottoms see little of the sky, the
+// upper cage and dash top see the windows. Bounce light from the bright outside lifts the upper half.
+function cabinLook(m, U) {
+  m.roughness = Math.max(m.roughness ?? 0.5, m.metalness > 0.5 ? 0.42 : 0.62);
+  m.envMapIntensity = Math.min(m.envMapIntensity ?? 1, 0.55);
+  if ('clearcoat' in m) m.clearcoat = 0;
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv; varying vec3 vCabP;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvCabP = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCabP;')
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+        { float h = smoothstep(.25, 1.15, vCabP.y), side = smoothstep(.72, .5, abs(vCabP.x));
+          float cav = mix(.28, 1., h) * mix(1., .8, side * (1. - h));
+          reflectedLight.indirectDiffuse *= cav * 1.35; reflectedLight.indirectSpecular *= cav * cav; reflectedLight.directDiffuse *= mix(.6, 1., h); }`);
+  };
+  m.customProgramCacheKey = () => 'cabin1';
 }
 // dirt rates: metres of driving to fully coat, and the colour each surface leaves
 const DIRT = {
@@ -113,7 +135,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
   const body = part('body'), interior = part('interior'), driver = part('driver');
   const tweak = (k) => o => { if (!o.isMesh) return; o.material = once(o.material, m => { const c = m.clone(); if (c.transmission) c.transmission = 0; if (k) addDirt(c, U, k); return c; }); };
   if (body) { body.traverse(tweak(0.9)); model.add(body); }
-  if (interior) { interior.traverse(tweak(0)); model.add(interior); }
+  if (interior) { interior.traverse(o => { if (!o.isMesh) return; o.material = once(o.material, m => { const c = m.clone(); if (c.transmission) c.transmission = 0; cabinLook(c, U); return c; }); }); model.add(interior); }
   if (driver) model.add(driver);
   for (const o of [paint, body, glass, interior, driver]) o?.traverse(m => { if (m.isMesh) { m.castShadow = o !== glass; m.receiveShadow = true; } });
   // ---- wheels: wrapper (suspension + steer, cog frame) > spinner > offset (model frame -> wheel centre)
@@ -157,7 +179,8 @@ export async function buildCar(seedText = '1977', opts = {}) {
   };
   // ---- dents: push paint vertices near the impact toward the car's centre
   const _d = new THREE.Vector3(), centre = new THREE.Vector3(0, 0.65, 0);
-  let lastT = 0, dirt = 0;
+  const DIRT0 = 0.3;   // start of a stage: dust from the liaison and the stages before (never showroom clean)
+  let lastT = 0, dirt = DIRT0; U.uDirt.value = DIRT0;
   const col = U.uDirtCol.value, tmpC = new THREE.Color();
   return {
     id, info, root, model, wheels, sw, eye, cockpit, exterior: [paint, body, glass].filter(Boolean), drawGauges,
@@ -175,7 +198,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
         p.needsUpdate = true; d.m.geometry.computeVertexNormals();
       }
     },
-    repair() { for (const d of deformables) { d.m.geometry.attributes.position.array.set(d.rest); d.m.geometry.attributes.position.needsUpdate = true; d.m.geometry.computeVertexNormals(); } dirt = 0; U.uDirt.value = 0; },
+    repair() { for (const d of deformables) { d.m.geometry.attributes.position.array.set(d.rest); d.m.geometry.attributes.position.needsUpdate = true; d.m.geometry.computeVertexNormals(); } dirt = DIRT0; U.uDirt.value = DIRT0; },
     setDirt(v) { dirt = v; U.uDirt.value = v; },
     setView(mode) { if (driver) driver.visible = mode !== 'cockpit'; },
     sync(veh) {

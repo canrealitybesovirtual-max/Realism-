@@ -264,6 +264,8 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
     dome, sun, fogCol: scene.fog.color, sunDir, info, sunE, skyE,
     // total horizontal irradiance (for exposure)
     eTotal: sunI * lum(sunCol.toArray()) * sunDir.y + skyE,
+    // snow fields: a camera meters off the bright ground and stops down (otherwise the sky and snow clip)
+    exposureK: (AIR[biome] || AIR.forest).alb[1] > 0.5 ? 0.7 : 1,
     follow(p) { dome.position.copy(p); domeMat.uniforms.uFogD.value = scene.fog.density; },
   };
 }

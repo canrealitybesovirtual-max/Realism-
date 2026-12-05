@@ -343,7 +343,7 @@ export function setupLook(renderer, scene, camera, q, sky) {
   const P = new URLSearchParams(location.search);
   // partial adaptation: the eye / camera opens up under cloud but a rainy day still reads darker
   const E = Math.max(0.2, sky.eTotal ?? 3.2), Eref = 3.2;
-  LOOK.exposure = (Math.PI / Eref) * 1.15 * Math.pow(Eref / E, 0.62);
+  LOOK.exposure = (Math.PI / Eref) * 1.15 * Math.pow(Eref / E, 0.62) * (sky.exposureK ?? 1);
   renderer.toneMappingExposure = LOOK.exposure * (P.has('exp') ? +P.get('exp') : 1);
   if (q.shadows > 0) {
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -402,5 +402,24 @@ export function prepObject(obj) { if (LOOK.near && obj) LOOK.near.add(obj); }
 export function lookUpdate(camera) { if (LOOK.shadows) { LOOK.shadows.update(camera); LOOK.near?.update(LOOK.shadows); } }
 export function render(renderer, scene, camera) {
   if (LOOK.composer && !renderer.xr.isPresenting) LOOK.composer.render(); else renderer.render(scene, camera);
+  if (SDBG.on && !renderer.xr.isPresenting) shadowDebug(renderer);
+}
+// ?shadowdebug: the cascade maps (unpacked depth, near = dark) along the bottom of the screen
+const SDBG = { on: typeof location !== 'undefined' && new URLSearchParams(location.search).has('shadowdebug'), scene: null, cam: null, quads: [] };
+function shadowDebug(renderer) {
+  const S = LOOK.shadows; if (!S) return;
+  if (!SDBG.scene) {
+    SDBG.scene = new THREE.Scene(); SDBG.cam = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1);
+    S.lights.forEach((l, i) => {
+      const m = new THREE.ShaderMaterial({ uniforms: { t: { value: null } }, depthTest: false, depthWrite: false,
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+        fragmentShader: '#include <packing>\nuniform sampler2D t; varying vec2 vUv; void main(){ float d = unpackRGBAToDepth(texture2D(t, vUv)); gl_FragColor = vec4(vec3(d * d), 1.); }' });
+      const q = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m); SDBG.scene.add(q); SDBG.quads.push(q);
+    });
+  }
+  const w = renderer.domElement.width, h = renderer.domElement.height, sz = Math.min(0.3, 0.9 / S.n) * h / w;
+  SDBG.quads.forEach((q, i) => { q.material.uniforms.t.value = S.lights[i].shadow.map?.texture || null; q.visible = !!q.material.uniforms.t.value; q.scale.set(sz, sz * w / h, 1); q.position.set(0.01 + sz / 2 + i * (sz + 0.01), 0.01 + sz * w / h / 2, 0); });
+  const ac = renderer.autoClear, tm = renderer.toneMapping; renderer.autoClear = false; renderer.toneMapping = THREE.NoToneMapping;
+  renderer.render(SDBG.scene, SDBG.cam); renderer.autoClear = ac; renderer.toneMapping = tm;
 }
 if (typeof window !== 'undefined') window.__look = LOOK;   // debug / tools

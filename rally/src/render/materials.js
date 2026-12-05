@@ -138,6 +138,13 @@ export function terrainMaterial(biome) {
           vec2 nT = nl[0] * bb.x + nl[1] * bb.y + nl[2] * bb.z; float hgt = hl[0] * bb.x + hl[1] * bb.y + hl[2] * bb.z;
           float rough = uGR[id[0]] * bb.x + uGR[id[1]] * bb.y + uGR[id[2]] * bb.z, spec = uGP[id[0]] * bb.x + uGP[id[1]] * bb.y + uGP[id[2]] * bb.z;
           float rockW = (id[0] == 6 ? bb.x : 0.) + (id[1] == 6 ? bb.y : 0.) + (id[2] == 6 ? bb.z : 0.);
+          // grass slot: olive / straw instead of lawn green, dead bracken-brown patches; the whole floor a
+          // little less saturated (northern forest floor reads brown-olive, references)
+          { float gW = ((id[0] == 2 ? bb.x : 0.) + (id[1] == 2 ? bb.y : 0.) + (id[2] == 2 ? bb.z : 0.)) * (1. - uSnowB);
+            float L = dot(alb, vec3(.3, .59, .11)), dead = smoothstep(.4, .75, fbm2(p / 9. + 1.3));
+            vec3 olive = mix(vec3(L), alb, .5) * vec3(1.05, .98, .76);
+            olive = mix(olive, vec3(L) * vec3(1.32, 1.04, .64), dead * .6);
+            alb = mix(mix(vec3(L), alb, .85), olive, gW); }
           // detail normal close up (fine grain of the dominant set at 3.7x)
           float near = 1. - smoothstep(4., 14., dist);
           if (near > 0.) { vec2 du = p * uGS[id[0]] * 3.7; vec4 dn = textureGrad(tGN, vec3(du, float(id[0])), pdx * uGS[id[0]] * 3.7, pdy * uGS[id[0]] * 3.7); nT += (dn.xy * 2. - 1.) * .45 * near * (1. - rockW); }
@@ -201,12 +208,12 @@ export function terrainMaterial(biome) {
 // into the verge underneath, puddles in the tracks when wet.
 const ROADSET = { mixed: ['scan_gravel', 'worn_asphalt'], gravel: ['scan_gravel', 'scan_mud'], asphalt: ['worn_asphalt', 'scan_gravel'], mud: ['scan_mud', 'scan_gravel'], snow: ['snow_02', 'snow_02'], sand: ['red_sand', 'rocky_gravel'] };
 const ALTID = { mixed: 1, gravel: 2, asphalt: 0, mud: 0, snow: 4, sand: 0 };
-const TILE = { scan_gravel: [0.75, 0.75], scan_mud: [1.29, 2.15] };
+const TILE = { scan_gravel: [0.3, 0.3], scan_mud: [1.29, 2.15] };   // gravel scan shrunk 2.5x: real forest-road chippings are 1-3 cm, not cobbles
 const tileOf = id => TILE[id] || [2.2, 2.2];
-const RELIEF = { scan_gravel: 0.037, scan_mud: 0.126 };   // metres (tools/build_scans.py)
+const RELIEF = { scan_gravel: 0.015, scan_mud: 0.126 };   // metres (tools/build_scans.py)
 const SURFID = { gravel: 0, asphalt: 1, mud: 2, snow: 3, sand: 5 };
 // colour of the main set per surface (northern forest gravel is a warm light grey-beige, crushed granite)
-const RTINT = { gravel: [1.04, 0.95, 0.8], mixed: [1.04, 0.95, 0.8], mud: [1, 1, 1], asphalt: [1, 1, 1], snow: [1, 1, 1], sand: [1, 1, 1] };
+const RTINT = { gravel: [1.0, 0.84, 0.64], mixed: [1.0, 0.86, 0.68], mud: [0.95, 0.85, 0.72], asphalt: [1, 1, 1], snow: [1.06, 1.08, 1.12], sand: [1, 1, 1] };   // compacted brown-ochre gravel (references), not grey
 const HEX2 = /* glsl */`
 mat2 rotK(float i) { float a = fract(sin(i * 12.9898) * 43758.5453) * 6.2831853; float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
 vec2 offK(float i) { return fract(sin(vec2(i * 3.13, i * 7.71 + 1.3)) * 43758.5453) * 7.3; }
@@ -277,20 +284,27 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vec3 cb = textureGrad(tB, tuvB, bdx, bdy).rgb; vec2 nb = textureGrad(tBN, tuvB, bdx, bdy).xy * 2. - 1.;
           // loose stones sit on top (height-weighted): stones poke out of the windrow edge
           float lw = clamp(loose * 1.4 + (rl.y - ra.y) * .6 * loose - .2, 0., 1.);
-          vec3 alb = mix(ca * uTint, cl * uTint * .8, lw); vec2 nT = mix(na * .85, nl * 1.35, lw); float rough = mix(ra.x, min(1., ra.x + .08), lw);
+          vec3 alb = mix(ca * uTint, cl * mix(uTint, vec3(1.), .35) * 1.04, lw); vec2 nT = mix(na * .85, nl * 1.35, lw); float rough = mix(ra.x, min(1., ra.x + .08), lw);
           alb = mix(alb, cb, alt) * (1. - mudD * .35); nT = mix(nT, nb, alt); rough = mix(rough, .85, alt);
           // tracks: compacted (finer, smoother, dusted lighter) on gravel; tyre-polished on asphalt
           float rutD = r1 * (1. - uAsph * .6) * (1. - lw * .7);
-          if (uAsph < .5 && uSnowRoad < .5) { alb = mix(alb, alb * vec3(1.1, 1.07, 1.02) + vec3(.014, .012, .008), rutD * .75); nT *= 1. - rutD * .6; rough -= rutD * .1; }
+          if (uAsph < .5 && uSnowRoad < .5) { alb = mix(alb, alb * vec3(.66, .62, .58), rutD * .85); nT *= 1. - rutD * .75; rough -= rutD * .3; }   // tracks: compacted fines, dark and tyre-polished
           if (uAsph > .5) { alb *= 1. - r1 * .12; rough -= r1 * .12; }
           // snow road: packed white with icy glazed lanes
-          if (uSnowRoad > .5) { alb = mix(alb, mix(alb * vec3(.88, .91, .96), textureGrad(tS, p * 1.3, dFdx(p) * 1.3, dFdy(p) * 1.3).rgb * .7, .1), r1); nT *= 1. - r1 * .5; rough = mix(rough, .12, r1 * .7 + alt * .8); }   // packed, glazed, dirty tracks
+          if (uSnowRoad > .5) {   // packed snow: white-grey, ruts glazed to blue ice, ploughed bank at the edges
+            alb = max(alb, vec3(.62, .64, .68)) * vec3(.97, .98, 1.);
+            alb = mix(alb, vec3(.34, .42, .52) + alb * .12, r1 * .85);
+            alb = mix(alb, vec3(.86, .88, .92), wrE * .85);
+            nT *= 1. - r1 * .8; rough = mix(rough, .06, r1 * .85 + alt * .8); }   // packed, glazed, dirty tracks
           // outer strip (past the deck): loose stone in dirt, then the ribbon breaks up into the verge
           float shz = smoothstep(hw - .1, hw + .45, au + edgeN);
           vec2 suv = p * 1.3; vec3 cs = textureGrad(tS, suv, dFdx(p) * 1.3, dFdy(p) * 1.3).rgb * vec3(.8, .76, .7);
-          alb = mix(alb, cs, shz * .8); nT = mix(nT, textureGrad(tSN, suv, dFdx(p) * 1.3, dFdy(p) * 1.3).xy * 2. - 1., shz * .8); rough = mix(rough, .9, shz);
+          cs = mix(cs, vec3(.84, .86, .9), uSnowRoad); alb = mix(alb, cs, shz * .8); nT = mix(nT, textureGrad(tSN, suv, dFdx(p) * 1.3, dFdy(p) * 1.3).xy * 2. - 1., shz * .8); rough = mix(rough, .9, shz);
           // macro tint along the stage (fresh-graded vs dusty sections)
           alb *= mix(.9, 1.07, fbm2(vec2(vRU.y / 60., u * .05))) * mix(.95, 1.04, vnoise(vec2(vRU.y / 9., u * .4)));
+          { float ochre = smoothstep(.35, .75, fbm2(p * .045 + 3.1)) * (1. - uAsph) * (1. - uSnowRoad);   // ochre / rust patches in the gravel
+            alb = mix(alb, alb * vec3(1.12, .92, .7), ochre * .6); }
+          nT.x += sign(u) * smoothstep(0., hw, au) * .07 * (1. - uAsph * .5);   // crown: the deck falls away to both sides
           // wet: water fills the pores (darker), a film glazes the compacted tracks; puddles in tracks and dips, rain rings
           float pud = smoothstep(.55, .72, fbm2(vec2(vRU.y * .09, u * .35)) + rutD * .25 - lw * .2) * uWet * (1. - shz) * (1. - uSnowRoad);
           alb *= 1. - uWet * .45 * (1. - uSnowRoad * .8); rough = mix(rough, mix(.32, .14, rutD), uWet * .8);   // snow does not darken like wet gravel
@@ -302,7 +316,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           gNW = normalize(Tt * nT.x + Bt * nT.y + Nw * sqrt(max(.06, 1. - dot(nT, nT))));
           gAlb = alb; gRough = clamp(rough, .03, 1.);
           float hgt = mix(ra.y, rl.y, lw); gCav = mix(.6, 1., smoothstep(.0, .6, hgt + rutD * .3));
-          gSpec = mix(mix(.5, .75, rutD) * (1. - uAsph) + uAsph * .9, 1., max(uWet * .8, pud)) * mix(.6, 1., gCav);   // dry crushed rock: little sheen, stone gaps shadow it
+          gSpec = mix(mix(.45, 1., rutD) * (1. - uAsph) + uAsph * .9, 1., max(uWet * .8, pud)) * mix(.6, 1., gCav);   // dry crushed rock: little sheen, stone gaps shadow it
           diffuseColor.rgb = gAlb;
           // ragged outer edge: stones and gaps; the verge (terrain ribbon underneath) shows through
           float rag = hw + .12 + (edgeN + .35) * .55 + (vnoise(ruv * 2.3) - .5) * .35 + (ca.r - .5) * .15;
