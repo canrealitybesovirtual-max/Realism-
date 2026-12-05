@@ -1,4 +1,6 @@
-# Runtime audio from the freesound sources in assets-src/audio/<kind>/<id>.ogg -> assets/audio/<kind>/<name>.ogg
+# Runtime audio from the freesound sources in assets-src/audio/<kind>/<id>.ogg (and the owner's full-quality WAVs in
+# assets-src/audio/owner/) -> assets/audio/<kind>/<name>.ogg
+#  - one-shot banks (BANKS): several takes in one file + json, drawn at random at runtime (exhaust pops, crackle)
 #  - engine grain pools (GRAIN_POOLS below, played by src/fx/engine-grains.js): real takes with every firing
 #    cycle marked and labelled with its rpm; the old steady-rpm loops (mode cut) remain as the fallback
 #  - loops (surfaces, weather, ambience, crowd): the steadiest window of the take, crossfaded
@@ -53,6 +55,9 @@ def fade(x, a=0.02, b=0.3):
 #   'tone': args = (start, end, high-pass Hz) looped after a high-pass (turbo whistle, gear whine: the runtime
 #           sets the pitch with playbackRate);  'hpclip': args = (start, end, high-pass Hz) one-shot excerpt
 #   a src with an extension is a file under assets-src/audio (owner uploads), else <kind>/<freesound id>.ogg
+OWNER_814 = 'owner/freesound_814880__monte32__rally-car-takeoff.wav'       # full-quality WAV of freesound 814880 (CC0)
+OWNER_WRX = 'owner/freesound_273334__ulose2piranha__wrx-exhaust-sounds.wav'  # full-quality WAV of freesound 273334 (CC0)
+OWNER_GRAVEL = 'owner/freesound_336787__luminadii__count-down-and-drive-away-car-rally-gravel.wav'   # CC BY 4.0
 JOBS = [
   # engine (rpm values are estimates from the firing frequency, 4-cyl assumption)
   ('engine/rallycross_idle_1650', 'engine/179668', 'cut', (5.9, 9.35), 1, -20),
@@ -82,6 +87,10 @@ JOBS = [
   # straight-cut reverse gear whine (freesound 275805, CC BY 3.0): steady window, ~365 Hz mesh tone + harmonics
   ('gearbox/whine_275805', 'gearbox/275805', 'tone', (5.6, 7.1, 220), 1, -24),
   ('antilag/antilag_bangs', 'antilag/797835', 'shot', None, 1, -16),
+  # owner recording 336787 (luminadii, CC BY 4.0): the gravel thrown up by a rally car's launch (3.85-6.0 s, a
+  # one-shot), and its steadiest spray (4.15-5.65 s) high-passed above the engine as the wheelspin spray loop
+  ('surface/gravel_launch_336787', OWNER_GRAVEL, 'clip', (3.85, 6.0), 1, -18),
+  ('surface/gravel_spray_336787', OWNER_GRAVEL, 'tone', (4.15, 5.65, 900), 1, -20),
   ('antilag/backfire_1', 'antilag/105351', 'shot', None, 1, -16),
   ('antilag/backfire_2', 'antilag/385935', 'shot', None, 1, -16),
   ('antilag/backfire_reverb', 'antilag/675723', 'shot', None, 1, -16),
@@ -156,6 +165,9 @@ JOBS = [
   ('start/short_beep_countdown', 'start/368779', 'shot', None, 1, -16),
   ('start/countdown_signal', 'start/385928', 'shot', None, 1, -16),
   ('start/race_countdown', 'start/434795', 'shot', None, 1, -16),
+  # start clock: a real recorded beeper (385928, CC0): the short count beep and the long GO tone
+  ('start/beep_count', 'start/385928', 'clip', (0.0, 0.56), 1, -18),
+  ('start/beep_go', 'start/385928', 'clip', (2.985, 3.95), 1, -18),
   ('misc/flag_waving', 'misc/221090', 'loop', 10, 2, -22),
   ('misc/helicopter_bell407', 'misc/348991', 'loop', 30, 2, -20),
 ]
@@ -167,23 +179,33 @@ JOBS = [
 # or, for overrun, falling revs: a sweep is fine, every cycle carries its own rpm).
 #   segment = (source, start s, end s, (lo, hi) Hz band of the tracked engine line, rpm per Hz of that line)
 #   firing line (2nd order of a 4-cylinder) -> 30 rpm / Hz; its 2x harmonic -> 15
+#   a 6th field 'hs' tracks the fundamental by harmonic summation (hs_track) instead of one spectral line:
+#   needed for fast sweeps (a launch, a free rev) where the single-line tracker loses the line
 OWNER_DYNO = 'owner/freesound_496171_editboy23_dyno_turbo.wav'
 GRAIN_POOLS = {
-  # on load: the rally car of 814880 (the same takes as the old loops, now whole sweeps instead of 1 s windows)
+  # on load: the rally cars of 814880 (owner's full-quality WAV): steady holds, pulls and three launches
   'engine/grains_on': ([
-    ('engine/814880', 86.9, 88.55, (72, 108), 30),    # ~2650 rpm (the old "1330" window: firing 88 Hz)
-    ('engine/814880', 42.2, 46.7, (72, 100), 30),     # ~2500 held
-    ('engine/814880', 60.7, 62.25, (235, 300), 15),   # ~4000 (2x firing line tracked)
-    ('engine/814880', 96.95, 100.9, (88, 200), 30),   # 3000 -> 5700 pull
-    ('engine/814880', 91.0, 93.4, (66, 260), 30),     # 2250 -> 7300 pull
-    ('engine/814880', 94.0, 95.5, (150, 260), 30),    # 5100 -> 7200 pull
-    ('engine/814880', 20.0, 22.2, (190, 262), 30),    # 7200 -> 6150
+    (OWNER_814, 86.9, 88.55, (72, 108), 30),    # ~2650 rpm (the old "1330" window: firing 88 Hz)
+    (OWNER_814, 42.2, 46.7, (72, 100), 30),     # ~2500 held (launch control)
+    (OWNER_814, 60.7, 62.25, (235, 300), 15),   # ~4000 (2x firing line tracked)
+    (OWNER_814, 96.95, 100.9, (88, 200), 30),   # 3400 -> 5600 pull
+    (OWNER_814, 91.0, 93.4, (66, 260), 30),     # 2600 -> 7000 pull
+    (OWNER_814, 94.0, 95.5, (150, 260), 30),    # 5450 -> 7000 pull
+    (OWNER_814, 20.0, 22.2, (190, 262), 30),    # 7100 -> 6000
+    (OWNER_814, 35.0, 35.9, (50, 200), 30, 'hs'),     # launch: 1650 -> 5200
+    (OWNER_814, 12.55, 14.15, (55, 230), 30, 'hs'),   # pull 1800 -> 6650
+    (OWNER_814, 70.85, 71.4, (70, 190), 30, 'hs'),    # pull 2450 -> 5100
   ], -18, 3.5),
-  # overrun (throttle shut, revs falling): the lift after the dyno pull (owner recording 496171, 6300 ->
-  # 1500 rpm under engine braking) and a lift of the 814880 car (4500 -> 3800)
+  # overrun (throttle shut, revs falling): the dyno lift (owner 496171, 5800 -> 1700), lifts of the 814880 cars,
+  # and the WRX's free-rev decays (owner 273334: boxer burble, 3000 -> 1000)
   'engine/grains_off': ([
     (OWNER_DYNO, 25.6, 29.2, (80, 440), 15),
-    ('engine/814880', 4.3, 5.4, (90, 168), 30),
+    (OWNER_814, 3.9, 5.6, (90, 170), 30, 'hs'),       # 4650 -> 3300
+    (OWNER_814, 71.4, 72.45, (110, 185), 30, 'hs'),   # 5250 -> 3700
+    (OWNER_814, 61.0, 62.4, (95, 145), 30, 'hs'),     # 4050 -> 3200
+    (OWNER_814, 30.95, 32.05, (95, 165), 30, 'hs'),   # 4650 -> 3000
+    (OWNER_WRX, 10.2, 12.3, (22, 110), 30, 'hs'),     # 2950 -> 950
+    (OWNER_WRX, 26.0, 27.5, (25, 110), 30, 'hs'),     # 3150 -> 1400
   ], -22, 2.5),
   # interior (cabin layer under the exterior engine): an onboard acceleration take (152661, 1950 -> 4200 rpm)
   'engine/grains_cabin': ([
@@ -197,8 +219,26 @@ GRAIN_POOLS = {
   'engine/grains_idle': ([
     ('engine/179668', 40.0, 49.0, (46, 68), 30),
     ('engine/179668', 31.0, 36.3, (46, 68), 30),
-    ('engine/814880', 0.05, 1.08, (46, 68), 30),
+    (OWNER_814, 0.05, 1.08, (46, 68), 30),
   ], -20, 0),
+  # exterior exhaust (outside the car only): the WRX boxer's tailpipe (owner 273334, 3" turbo-back): its idle
+  # burble (~750 rpm) and free revs up to ~3300 rpm; faded out above ~4500 rpm at runtime
+  'engine/grains_exh': ([
+    (OWNER_WRX, 0.3, 6.8, (20, 32), 30, 'hs'),
+    (OWNER_WRX, 7.0, 7.8, (20, 60), 30, 'hs'),
+    (OWNER_WRX, 9.4, 10.2, (20, 115), 30, 'hs'),
+    (OWNER_WRX, 14.9, 17.0, (45, 120), 30, 'hs'),
+    (OWNER_WRX, 23.0, 24.45, (60, 120), 30, 'hs'),
+  ], -20, 3),
+}
+# ---- one-shot banks (several takes in one file + a json of their [start, length] in samples) --------------
+# The runtime draws a random take each time and never the same one twice in a row.
+#   pops: single exhaust bangs of the 814880 cars (overrun / anti-lag), each cut from its onset
+#   crackle: the launch-control / anti-lag crackle bursts of 814880 (45.55-47.1 s), split at the bursts' onsets
+BANKS = {
+  'antilag/pops_814880': (OWNER_814, [(4.952, 0.22), (7.69, 0.3), (19.228, 0.22), (66.288, 0.12), (67.178, 0.3), (95.781, 0.3),
+                                      (104.051, 0.3), (104.634, 0.22), (105.8, 0.3)], -16),
+  'antilag/crackle_814880': (OWNER_814, ('onsets', 45.55, 47.1, 0.14), -16),
 }
 def line_track(x, band, n=4096, hop=128):
     # strongest continuous spectral line inside band (Viterbi over log-frequency, parabolic refinement)
@@ -215,6 +255,22 @@ def line_track(x, band, n=4096, hop=128):
     d = np.clip(0.5 * (a - c) / (a - 2 * b + c - 1e-9), -0.5, 0.5)
     fr = f[kb][q] + d * (f[1] - f[0])
     return np.interp(np.arange(m), np.arange(T) * hop, fr)            # Hz per sample
+def hs_track(x, band, H=4, n=8192, hop=256, jump=3e3):
+    # fundamental inside band by harmonic summation of the log spectrum (H harmonics, weights 1/sqrt(h)) and a
+    # Viterbi path; follows fast sweeps (a launch, a free rev) that the single-line tracker loses
+    lo, hi = band; nfft = 4 * n; hw = np.hanning(n); pad = np.pad(x, (n // 2, n // 2)); m = len(x)
+    T = 1 + (m - 1) // hop; f = np.fft.rfftfreq(nfft, 1 / SR); df = f[1]
+    cand = np.exp(np.linspace(np.log(lo), np.log(hi), 300)); S = np.zeros((len(cand), T), np.float32); k = np.arange(nfft // 2 + 1)
+    for j in range(T):
+        a = np.log(np.abs(np.fft.rfft(pad[j * hop:j * hop + n] * hw, nfft)) + 1e-7); a -= np.median(a[:int(2000 / df)])
+        for h in range(1, H + 1): S[:, j] += np.interp(cand * h / df, k, a) / np.sqrt(h)
+    L = np.log(cand); J = (L[:, None] - L[None, :]) ** 2 * jump
+    D = S.copy(); B = np.zeros(S.shape, np.int32)
+    for j in range(1, T): M = D[:, j - 1][None, :] - J; B[:, j] = M.argmax(1); D[:, j] += M.max(1)
+    p = np.zeros(T, int); p[-1] = D[:, -1].argmax()
+    for j in range(T - 1, 0, -1): p[j - 1] = B[p[j], j]
+    fr = np.convolve(np.pad(cand[p], (4, 4), 'edge'), np.ones(9) / 9, 'valid')
+    return np.interp(np.arange(m), np.arange(T) * hop, fr)
 def cycle_marks(x, line, per_firing):
     # phase of the tracked line by heterodyning (integrated frequency + the measured residual phase), so the
     # marks sit at the same point of every cycle; per_firing = line cycles per firing cycle (1 or 2)
@@ -228,12 +284,43 @@ def cycle_marks(x, line, per_firing):
     P = np.maximum.accumulate(P)                                       # never runs backwards
     c = np.floor(P[w:-w]).astype(int); e = w + np.where(np.diff(c) > 0)[0] + 1
     return e[::per_firing]
+_dec = {}
+def decoded(src):   # mono at SR, cached (several pools cut the same take)
+    if src not in _dec: _dec[src] = decode(os.path.join(SRC, src if os.path.splitext(src)[1] else src + '.ogg'), 1)[:, 0]
+    return _dec[src]
+def onsets(x, a, b, thr=9):
+    # exhaust bang onsets: > thr dB jumps of the 4 ms energy above 1.5 kHz over its 0.3 s running mean
+    y = x[int(a * SR):int(b * SR)].astype(np.float64)
+    Y = np.fft.rfft(y); Y[:int(1500 * len(y) / SR)] = 0; hp = np.fft.irfft(Y, len(y))
+    def ma(v, n): c = np.cumsum(np.r_[np.zeros(n // 2 + 1), v, np.full(n // 2 + 1, v[-1])]); return ((c[n:] - c[:-n]) / n)[:len(v)]
+    le = 10 * np.log10(ma(hp ** 2, int(0.004 * SR)) + 1e-14); d = le - ma(le, int(0.3 * SR)); out, nxt = [], 0
+    for i in np.where(d > thr)[0]:
+        if i < nxt: continue
+        k = i + np.argmax(d[i:i + int(0.03 * SR)]); out.append(a + k / SR); nxt = k + int(0.06 * SR)
+    return out
+def bank(name, src, takes, lufs):
+    # takes: [(onset s, length s)] or ('onsets', a, b, max length): each take from 8 ms before its onset, faded,
+    # peak-levelled; joined with short silences into one file + json [start, length] (samples at SR)
+    x = decoded(src)
+    if takes[0] == 'onsets':
+        _, a, b, mx = takes; t = onsets(x, a, b); takes = [(t[i], min(mx, (t[i + 1] if i + 1 < len(t) else b) - t[i] - 0.004)) for i in range(len(t))]
+        takes = [k for k in takes if k[1] > 0.04]
+    out, meta, pos = [], [], 0; gap = np.zeros(int(0.05 * SR), np.float32)
+    for t, d in takes:
+        y = x[int((t - 0.008) * SR):int((t + d) * SR)].astype(np.float32).copy(); y -= y.mean()
+        f = int(0.003 * SR); y[:f] *= np.linspace(0, 1, f); g = min(len(y) // 2, int(0.06 * SR)); y[-g:] *= np.linspace(1, 0, g) ** 2
+        y *= 0.7 / (np.abs(y).max() + 1e-9); meta.append([pos, len(y)]); out += [y, gap]; pos += len(y) + len(gap)
+    y = np.concatenate(out)[:, None]; path = os.path.join(OUT, name + '.ogg')
+    w = os.path.join(TMP, 'enc.wav'); fw = wave.open(w, 'wb'); fw.setnchannels(1); fw.setsampwidth(2); fw.setframerate(SR); fw.writeframes((np.clip(y, -1, 1) * 32767).astype(np.int16).tobytes()); fw.close()
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', w, '-c:a', 'libvorbis', '-q:a', '5', path], check=True)
+    with open(os.path.join(OUT, name + '.json'), 'w') as fj: json.dump({'sr': SR, 'shots': meta}, fj, separators=(',', ':'))
+    return '%d takes %.1fs' % (len(meta), len(y) / SR)
 def grain_pool(name, segs, level, slope):
     out, meta = [], []; pos = 0; gap = np.zeros(2048, np.float32)
-    for src, a, b, band, rph in segs:
-        x = decode(os.path.join(SRC, src if os.path.splitext(src)[1] else src + '.ogg'), 1)[:, 0]
-        x = x[int(a * SR):int(b * SR)].astype(np.float64); x -= x.mean()
-        line = line_track(x, band); per = 2 if rph == 15 else 1
+    for seg in segs:
+        src, a, b, band, rph = seg[:5]
+        x = decoded(src)[int(a * SR):int(b * SR)].astype(np.float64); x -= x.mean()
+        line = hs_track(x, band) if seg[5:] == ('hs',) else line_track(x, band); per = 2 if rph == 15 else 1
         e = cycle_marks(x, line, per)
         rpm = rph * line[e[:-1]]                                       # label from the tracked line (smooth)
         # level: each cycle's loudness (0.25 s smoothed) set to the pool's curve over rpm (louder at high
@@ -281,4 +368,7 @@ for name, src, mode, arg, ch, lufs in JOBS:
 for name, (segs, level, slope) in GRAIN_POOLS.items():
     if ONLY and not any(o in name for o in ONLY): continue
     report.append((name, grain_pool(name, segs, level, slope), '%d KB' % (os.path.getsize(os.path.join(OUT, name + '.ogg')) // 1024)))
+for name, (src, takes, lufs) in BANKS.items():
+    if ONLY and not any(o in name for o in ONLY): continue
+    report.append((name, bank(name, src, takes, lufs), '%d KB' % (os.path.getsize(os.path.join(OUT, name + '.ogg')) // 1024)))
 for r in report: print(*r)

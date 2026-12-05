@@ -657,3 +657,18 @@ Headless Quest profile (seed 1977 forest, cockpit, `measure`: main pass / shadow
   row turning to impostors (crossfade, should be invisible past 15 m); the treeline on ridges 0.5-3 km (crowns along
   the top, no 50 m steps; any shimmer / dotted band at the edge while driving; the 3 km fringe edge); frame time at
   trees 2.
+
+## Realism details (dust, glass, racing line, dressing)
+- Gap list from screenshots vs real WRC / national stages, by impact: (1) dust / powder clouds (were flat discs or
+  nothing), (2) clean windscreen, (3) roost as flat discs, (4) no racing line / corner cuts, (5) no timber stacks,
+  (6) no pole lines, (7) no stage signs, (8) brakes never glow, (9) no anti-lag flames, (10) open: light shafts in
+  dust, puddle splashes, night lamps, birds, low cloud, culverts, stone walls.
+- Built 1-9: src/fx/dust.js (new), fx.js (plume / powder / mist, clods, racing-line lanes), materials.js (uLine,
+  corner cuts), carModel.js (glassDirt, discGlow, exhaustFlame), dressing.js (log piles, poles + wires, signs),
+  main.js (antilag bangs -> car.backfire). Dressing uses its own rng streams (R 60/61/62, R 11 per corner), so
+  generation output and determinism.mjs are unchanged (38 / 38).
+- Quest cost: +4-5 main-pass draws (dust 1, log piles, poles, wires, signs when in range); triangles ~+20-25k.
+  Snow 1977 at 900 m: chase 111 draws / 535k, cockpit 99 / 501k.
+- Guesses to check in the headset: exhaust position on the Fabia (the GLB has no exhaust node), the single central
+  wiper arc, glare strength into a low sun, dust overdraw / frame time when following a long plume, flame visibility
+  in daylight. Log piles have no collision.

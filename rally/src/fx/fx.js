@@ -127,7 +127,7 @@ export class Fx {
           const life = (powder ? 2.2 : 6 + this.dry * 5) * (this.quest ? 0.6 : 1) * (0.8 + rnd() * 0.4), sz = (powder ? 0.5 : 0.7) + rnd() * 0.4 + sp * 0.012;
           const k = powder ? 1 : 1.3, cr = powder ? 0.93 : Math.min(1, c[0] * k), cg = powder ? 0.95 : Math.min(1, c[1] * k), cb = powder ? 0.99 : Math.min(1, c[2] * k);
           this.dust.puff(cp.x - veh.v.x * dt * rnd(), cp.y + 0.25 + rnd() * 0.3, cp.z - veh.v.z * dt * rnd(), veh.v.x * 0.62 + (rnd() - 0.5) * 2.4, 0.6 + rnd() * 1.2 + slip * 0.08, veh.v.z * 0.62 + (rnd() - 0.5) * 2.4,
-            sz, life, cr, cg, cb, (powder ? 0.55 : 0.38 + this.dry * 0.3) * Math.min(1, sp / 15 + slip * 0.1), powder ? 2 : 3.2);
+            sz, life, cr, cg, cb, (powder ? 0.55 : 0.32 + this.dry * 0.26) * Math.min(1, sp / 15 + slip * 0.1), powder ? 2 : 3.2);
         }
         this.dAcc[wh.i] = acc;
       } else if (this.wet > 0.3 && !loose && sp > 6) {   // wet tarmac: spray mist off the tyres, hangs briefly behind the car
