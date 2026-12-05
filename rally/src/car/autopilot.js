@@ -34,9 +34,9 @@ export function speedProfile(road, grip = 0) {
   cache.set(road, { wet, v2 });
   return v2;
 }
-const OUT = { steer: 0, throttle: 0, brake: 0, handbrake: 0, vt: 0 };
+const OUT = { steer: 0, throttle: 0, brake: 0, handbrake: 0, vt: 0, steerAt: 1, direct: false };
 // controller gains: look-ahead L = L0 + L1 v (m), yaw-rate gain Kr (s), slip catch Kb beyond bN (rad), feed-forward lead (s)
-export const AP = { L0: 10, L1: 0.7, Kr: 1.0, Kb: 1.5, bN: 0.14, lead: 0.3 };   // tuned by a sweep over six stages
+export const AP = { L0: 10, L1: 0.7, Kr: 1.3, Kb: 1.5, bN: 0.14, lead: 0.3 };   // tuned by a sweep over seven stages (Kr raised 1.0 -> 1.3 for the lower yaw inertia)
 export function autopilot(veh, road, k = 0.65) {
   const v = Math.max(0, veh.speed), av = Math.max(3, v), v2 = speedProfile(road, gripOf(veh));
   const n0 = Math.max(0, Math.min(road.N - 1, Math.floor(veh.s / DS)));

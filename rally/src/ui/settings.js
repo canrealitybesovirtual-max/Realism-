@@ -35,6 +35,7 @@ export const SCHEMA = [
   ['abs', 'low', LV, 'ABS', 'Assists'],
   ['esc', 'off', LV, 'Stability control', 'Assists'],
   ['brakeAssist', 'off', LV, 'Corner braking assist', 'Assists', 'Brakes for the next corner at the right point'],
+  ['counterSteer', 'off', LV, 'Counter-steer assist', 'Assists', 'Keys, pads and the VR stick: the front wheels follow a slide like a free wheel does (not with hands on the VR wheel)'],
   ['brakeCue', true, 'bool', 'Braking cue on the HUD', 'Assists'],
   ['autoClutch', true, 'bool', 'Auto clutch', 'Assists', 'Off: Left Shift / pad LB is the clutch; the engine can stall'],
   ['gears', 'auto', [['auto', 'Automatic'], ['manual', 'Manual']], 'Gearbox', 'Assists'],

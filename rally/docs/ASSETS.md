@@ -284,6 +284,39 @@ gear rattle (now random-strength ticks on the idle grains' firing pulses in engi
 library) and the shift thump under the recorded gear select. Anti-lag: recorded (797835 below). Not used:
 SFXMint (AI-generated, not recordings).
 
+Owner recordings, second pass (2026-12-05; assets-src/audio/owner/, full-quality WAVs). Licences: 814880, 273334
+and 496171 CC0 (freesound pages, recorded in assets-src/audio/freesound.jsonl); 336787 CC BY 4.0 (read from its
+freesound page on Dec 5: credit below). What each is used for (tools/build_audio.py; analysed by spectrogram,
+onset detection and rpm tracks of the firing line before cutting):
+- 814880 (monte32, "Rally Car Takeoff", a hill-climb with several cars): every engine pool now cut from the WAV
+  instead of the lossy preview (sample-aligned: cross-correlation 0.997+ at 0 ms). grains_on gains a launch
+  (35.0-35.9 s, 1700 -> 5100 rpm) and two pulls (12.55-14.15, 70.85-71.4 s), so on-load now covers
+  1700-7150 rpm; grains_off gains three lifts (3.9-5.6, 71.4-72.45, 61.0-62.4 s). Fast sweeps are tracked by
+  harmonic summation (build_audio.py hs_track) where the single-line tracker loses the line; every new
+  segment checked: cycle length x rpm label = 30 +-1 (two candidate windows failed that check and were
+  dropped). Its real exhaust bangs (4.95, 7.69, 19.23, 66.29, 67.18, 95.78, 104.05, 104.63, 105.80 s) form
+  the pops bank, and its launch-control crackle (45.55-47.1 s, 17 bursts split at their onsets) the crackle
+  bank: lift-off pops, upshift ignition-cut pops, overrun crackle and the pops under the anti-lag bangs, a
+  random take each time, never the same twice in a row.
+- 273334 (ulose2piranha, WRX boxer with a 3" turbo-back exhaust): grains_exh, the exterior exhaust layer
+  (its idle burble at ~750 rpm and free revs to ~3300 rpm; outside the car only, faded out above ~4500 rpm
+  where it would be pitched too far), and its two free-rev decays (10.2-12.3, 26.0-27.5 s: boxer burble
+  3000 -> 1000 rpm) in grains_off for low-rpm overrun. It has no usable pops (the transients after the
+  engine stops are handling noise at -40 dB), so pops come from 814880.
+- 336787 (luminadii): there are no beeps in it: the "count down" is a person calling it over the idling car
+  (formant-shaped harmonic arcs, 0.3-3.85 s), which would clash with the co-driver's count, so it is not used.
+  Used: the gravel thrown up by the launch (3.85-6.0 s, a one-shot on a loose-surface launch) and its spray
+  high-passed above the engine (4.15-5.65 s, the wheelspin spray loop on gravel / sand). The drive-away
+  (6-18 s) is too distant and thin for a pass-by; the outside pass-by is the engine itself with distance,
+  air absorption, pan and doppler from the camera (src/fx/audio.js place()).
+- 496171: unchanged (turbo whistle, spool-down, dyno lift in grains_off).
+- The start clock beeps are the real beeper of 385928 (CC0): beep_count (0-0.56 s) and beep_go (2.985-3.95 s).
+- Stones: the two stone takes (179365, 179341) are cut at every hit onset into banks, so a stone never lands
+  on silence (the old random slices often did).
+Synth left (quiet, nothing real covers it): blow-off hiss, intake rush, the dog-ring thump under the gear
+select, idle rattle ticks; the synth engine, turbo tone, gear whine and surface noise now play only while the
+recordings load or if they fail.
+
 | runtime file | freesound source | author | licence | mode | size |
 |---|---|---|---|---|---|
 | audio/engine/rallycross_idle_1650.ogg | [179668](https://freesound.org/people/ikbenraar/sounds/179668/) Rally_Cross_Idle and start.aif | ikbenraar | CC0 | cut | 32 KB |
@@ -292,8 +325,9 @@ SFXMint (AI-generated, not recordings).
 | audio/engine/rally_ext_4000.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | cut | 11 KB |
 | audio/engine/rally_ext_5600.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | cut | 16 KB |
 | audio/engine/rally_ext_6150.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | cut | 14 KB |
-| audio/engine/grains_on.ogg (+ .json) | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | grains: 7 windows, see above | 226 KB |
-| audio/engine/grains_off.ogg (+ .json) | [496171](https://freesound.org/people/editboy23/sounds/496171/) Import car revs on Chassis Dyno with Turbo.wav (owner upload, full WAV) 25.6-29.2 s; [814880](https://freesound.org/people/monte32/sounds/814880/) 4.3-5.4 s | editboy23; monte32 | CC0 | grains (overrun) | 56 KB |
+| audio/engine/grains_on.ogg (+ .json) | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff (owner upload, full WAV): 86.9-88.55, 42.2-46.7, 60.7-62.25, 96.95-100.9, 91.0-93.4, 94.0-95.5, 20.0-22.2, 35.0-35.9, 12.55-14.15, 70.85-71.4 s | monte32 | CC0 | grains: 10 windows, 2786 cycles, 1700-7150 rpm | 252 KB |
+| audio/engine/grains_off.ogg (+ .json) | [496171](https://freesound.org/people/editboy23/sounds/496171/) Import car revs on Chassis Dyno with Turbo.wav (owner upload, full WAV) 25.6-29.2 s; [814880](https://freesound.org/people/monte32/sounds/814880/) (owner WAV) 3.9-5.6, 71.4-72.45, 61.0-62.4 s; [273334](https://freesound.org/people/ulose2piranha/sounds/273334/) WRX - Exhaust sounds (owner WAV) 10.2-12.3, 26.0-27.5 s | editboy23; monte32; ulose2piranha | CC0 | grains (overrun), 1000-5830 rpm | 121 KB |
+| audio/engine/grains_exh.ogg (+ .json) | [273334](https://freesound.org/people/ulose2piranha/sounds/273334/) WRX - Exhaust sounds (owner upload, full WAV) 0.3-6.8, 7.0-7.8, 9.4-10.2, 14.9-17.0 s | ulose2piranha | CC0 | grains (exterior exhaust), 700-3260 rpm | 98 KB |
 | audio/engine/grains_idle.ogg (+ .json) | [179668](https://freesound.org/people/ikbenraar/sounds/179668/) Rally_Cross_Idle and start.aif; [814880](https://freesound.org/people/monte32/sounds/814880/) 0.05-1.08 s | ikbenraar; monte32 | CC0 | grains (idle) | 153 KB |
 | audio/engine/grains_cabin.ogg (+ .json) | [152661](https://freesound.org/people/alexftw123/sounds/152661/) Car Acceleration Inside Car.wav | alexftw123 | CC0 | grains (interior) | 174 KB |
 | audio/engine/onboard_3100.ogg | [481726](https://freesound.org/people/craigsmith/sounds/481726/) R20-37-Constant Fast Car Engine.wav | craigsmith | CC0 | cut | 115 KB |
@@ -317,6 +351,8 @@ SFXMint (AI-generated, not recordings).
 | audio/antilag/backfire_1.ogg | [105351](https://freesound.org/people/CeebFrack/sounds/105351/) BACKFIRE.ogg | CeebFrack | CC0 | shot | 20 KB |
 | audio/antilag/backfire_2.ogg | [385935](https://freesound.org/people/P%C3%B3l/sounds/385935/) S012_Engine_Backfire_Mono.wav | Pól | CC0 | shot | 8 KB |
 | audio/antilag/backfire_reverb.ogg | [675723](https://freesound.org/people/craigsmith/sounds/675723/) S41-25 Car backfires; reverberant.wav | craigsmith | CC0 | shot | 69 KB |
+| audio/antilag/pops_814880.ogg (+ .json) | [814880](https://freesound.org/people/monte32/sounds/814880/) (owner WAV) 9 single bangs, see above | monte32 | CC0 | bank | 29 KB |
+| audio/antilag/crackle_814880.ogg (+ .json) | [814880](https://freesound.org/people/monte32/sounds/814880/) (owner WAV) 45.55-47.1 s, 17 crackle bursts | monte32 | CC0 | bank | 27 KB |
 | audio/gearbox/shift_lotus_up.ogg | [697836](https://freesound.org/people/conicity/sounds/697836/) Shifting Lotus Elise 1-6 Interior | conicity | CC0 | shot | 118 KB |
 | audio/gearbox/shift_lotus_down.ogg | [697837](https://freesound.org/people/conicity/sounds/697837/) Shifting Lotus Elise 6-1 Interior | conicity | CC0 | shot | 118 KB |
 | audio/gearbox/gear_select.ogg | [629324](https://freesound.org/people/greatsoundstube/sounds/629324/) gear select.wav | greatsoundstube | CC0 | shot | 20 KB |
@@ -331,6 +367,10 @@ SFXMint (AI-generated, not recordings).
 | audio/surface/gravel_interior.ogg | [784177](https://freesound.org/people/loganzsound/sounds/784177/) Honda CRV 2014 Interior Gravel Road 03 | loganzsound | CC0 | loop | 283 KB |
 | audio/surface/stones_hits.ogg | [179365](https://freesound.org/people/lolamadeus/sounds/179365/) Small Rock and Stone Hits.wav | lolamadeus | CC0 | shot | 160 KB |
 | audio/surface/gravel_impacts.ogg | [179341](https://freesound.org/people/lolamadeus/sounds/179341/) Gravel Impacts and Falls.wav | lolamadeus | CC0 | shot | 160 KB |
+| audio/surface/stones_179365.ogg (+ .json) | [179365](https://freesound.org/people/lolamadeus/sounds/179365/) Small Rock and Stone Hits.wav | lolamadeus | CC0 | bank: 54 hits | 104 KB |
+| audio/surface/gravel_179341.ogg (+ .json) | [179341](https://freesound.org/people/lolamadeus/sounds/179341/) Gravel Impacts and Falls.wav | lolamadeus | CC0 | bank: 69 hits | 135 KB |
+| audio/surface/gravel_launch_336787.ogg | [336787](https://freesound.org/people/luminadii/sounds/336787/) Count down and drive away car rally gravel.wav (owner upload, float WAV) 3.85-6.0 s | luminadii | CC BY 4.0 | clip | 25 KB |
+| audio/surface/gravel_spray_336787.ogg | [336787](https://freesound.org/people/luminadii/sounds/336787/) (owner WAV) 4.15-5.65 s, high-passed 900 Hz | luminadii | CC BY 4.0 | tone (loop) | 16 KB |
 | audio/surface/tarmac_interior_1.ogg | [383476](https://freesound.org/people/Daphne_in_Wonderland/sounds/383476/) Car interior driving 02.wav | Daphne_in_Wonderland | CC0 | loop | 282 KB |
 | audio/surface/tarmac_interior_2.ogg | [50910](https://freesound.org/people/RutgerMuller/sounds/50910/) In Car Driving.aif | RutgerMuller | CC0 | loop | 273 KB |
 | audio/surface/tarmac_interior_3.ogg | [179121](https://freesound.org/people/jc144940/sounds/179121/) Car Interior Driving Down Road.aiff | jc144940 | CC0 | loop | 290 KB |
@@ -383,6 +423,8 @@ SFXMint (AI-generated, not recordings).
 | audio/start/short_beep_countdown.ogg | [368779](https://freesound.org/people/gurie/sounds/368779/) Short beep countdown | gurie | CC0 | shot | 18 KB |
 | audio/start/countdown_signal.ogg | [385928](https://freesound.org/people/P%C3%B3l/sounds/385928/) S001_Countdown_Signal.wav | Pól | CC0 | shot | 28 KB |
 | audio/start/race_countdown.ogg | [434795](https://freesound.org/people/aditwayer/sounds/434795/) Race Countdown.wav | aditwayer | CC0 | shot | 61 KB |
+| audio/start/beep_count.ogg | [385928](https://freesound.org/people/P%C3%B3l/sounds/385928/) S001_Countdown_Signal.wav 0-0.56 s | Pól | CC0 | clip | 8 KB |
+| audio/start/beep_go.ogg | [385928](https://freesound.org/people/P%C3%B3l/sounds/385928/) S001_Countdown_Signal.wav 2.985-3.95 s | Pól | CC0 | clip | 11 KB |
 | audio/misc/flag_waving.ogg | [221090](https://freesound.org/people/AlaskaRobotics/sounds/221090/) waving flag | AlaskaRobotics | CC0 | loop | 131 KB |
 | audio/misc/helicopter_bell407.ogg | [348991](https://freesound.org/people/bzamecnik/sounds/348991/) Powerful helicopter sound Bell 407 OK-ALB | bzamecnik | CC0 | loop | 554 KB |
 
@@ -398,6 +440,7 @@ recording would fill them.
 
 ## Credits (CC-BY: must appear in the credits screen)
 - "Car_ReverseWhine_1" by jessepash (https://freesound.org/people/jessepash/sounds/275805/), CC BY 3.0. The straight-cut gear whine. Changes: 1.5 s window cut, high-passed at 220 Hz, looped, loudness-normalised (assets/audio/gearbox/whine_275805.ogg); pitched by road speed at runtime.
+- "Count down and drive away car rally gravel.wav" by luminadii (https://freesound.org/people/luminadii/sounds/336787/), CC BY 4.0. The gravel thrown up at a launch and the wheelspin spray on gravel. Changes: 3.85-6.0 s cut and faded; 4.15-5.65 s high-passed at 900 Hz and looped; loudness-normalised (assets/audio/surface/gravel_launch_336787.ogg, gravel_spray_336787.ogg).
 - "Rally Co-Driver Pacenote Cues" by SentientMattress (https://freesound.org/people/SentientMattress/sounds/833028/), CC BY 4.0. Changes: cut into single calls, faded.
 - "Mannequin Man" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0. Changes: mesh simplified, textures dropped (used as an animation clip source).
 - "Skoda Fabia R5 Rally Car" by SenturyUK (https://sketchfab.com/3d-models/skoda-fabia-r5-rally-car-fe062f0fd05e43a6a32a88a1aa39ef14), CC BY 4.0 (from the GLB's asset metadata). The default player car, exterior and its own cockpit, and other players' cars. Changes: baked to metres in the car frame, wheels split per corner, simplified (LOD0 / LOD1), livery map re-linked to the body, textures to WebP, quantized (assets/cars/fabia*.glb, tools/build_cars.mjs). The livery carries Škoda / sponsor trademarks: replace it before any commercial release.

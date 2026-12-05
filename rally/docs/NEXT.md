@@ -295,6 +295,19 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   envelope autocorrelation 0.09-0.15 everywhere (noise level), level at joins within 0.25 dB, no step above
   normal at joins. Old loops kept only as the no-AudioWorklet fallback; rally_off_* deleted. Left open:
   owner listening test (levels of on / off / idle / rattle).
+  Done (Dec 5, owner: "the audio is pretty bad in game", four free recordings; docs/ASSETS.md "Owner recordings,
+  second pass"): engine pools rebuilt from the full-quality WAVs (814880, more pulls / a launch / lifts, on-load
+  1700-7150 rpm), a fifth pool grains_exh (the WRX 273334 tailpipe, outside only, idle burble and revs to ~3300
+  rpm) and WRX free-rev decays as low-rpm overrun burble; real pops and launch-control crackle banks from 814880
+  (random take, never the same twice); stone hits cut at their onsets; tyre roll by wheel speed and load per
+  surface (snow softer, mud duller), slip layers (gravel spray 336787, mud squelch, tarmac squeal), a gravel
+  launch one-shot; body booms on bumps / landings and gear clunks on their own bus; outside: distance, air
+  absorption, pan and doppler from the camera, recorded wind with speed; master limiter; Quest: 32 kHz context.
+  Start clock beeps recorded (385928). 336787 has no beeps (a voice counting), so they are not from it.
+  Verified by offline Chromium renders of a scripted drive (scratchpad audio2/render_cockpit.wav,
+  render_chase.wav): no clipping (peak 0.49 / 0.57, limiter idle), spectral self-similarity 0.02-0.06 and
+  envelope autocorrelation 0.09-0.13 on 5-7 s held sections (no loop), on-load ~-19 dBFS, overrun 5-6 dB
+  under it. Left open: owner listening test in the headset (stone density, exhaust layer level, overrun level).
 
 **D. Settings and assists**
 - D1 Adjustable controls: steering sensitivity, linearity, deadzone, speed-sensitive steering, return

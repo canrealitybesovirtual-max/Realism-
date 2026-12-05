@@ -25,14 +25,19 @@ import { conditions, stateAt, racingLine, surfaceGrip, puddleAt, gripFactors, de
 // resistance, loose-surface drag, relaxation lengths (m): longitudinal sx, lateral sy.
 // bite: extra longitudinal grip while braking (owner: shorter stops; a braking tyre digs into loose
 // surfaces and builds a wedge of material in front of it).
+// Lateral curves (By / Cy / Ey): tarmac peaks early (about 8 deg) and falls off; loose surfaces build side force
+// slowly as the tread digs in and keep it to large slip angles, the broad plateau rally drivers slide on
+// (measured: a WRC car on gravel about 12 deg, dirt 16 deg, loose snow 13-18 deg; loose stone 0.56 / 0.81 / 0.96
+// / 1.00 of its peak at 5 / 10 / 20 / 30 deg and level to about 40 deg). Here gravel is 0.60 / 0.90 / 1.00 / 0.98
+// at 5 / 10 / 20 / 30 deg, peak about 20 deg, 0.95 at 40 deg (tools/tests/handling.mjs curves).
 export const TYRE = {
   asphalt: { mu: 1.17, mx: 1.0, bite: 1.06, Bx: 14, Cx: 1.5, Ex: 0.1, By: 12, Cy: 1.45, Ey: -0.2, roll: 0.013, plough: 0, sx: 0.16, sy: 0.38 },
-  gravel:  { mu: 0.73, mx: 1.08, bite: 1.2, Bx: 7.5, Cx: 1.45, Ex: -0.6, By: 7, Cy: 1.3, Ey: -0.8, roll: 0.025, plough: 0.08, sx: 0.24, sy: 0.5 },
-  mud:     { mu: 0.49, mx: 1.06, bite: 1.22, Bx: 6, Cx: 1.4, Ex: -0.8, By: 5.5, Cy: 1.25, Ey: -1.0, roll: 0.045, plough: 0.14, sx: 0.28, sy: 0.55 },
-  snow:    { mu: 0.405, mx: 1.1, bite: 1.18, Bx: 6.5, Cx: 1.4, Ex: -0.6, By: 6.2, Cy: 1.3, Ey: -0.8, roll: 0.03, plough: 0.07, sx: 0.26, sy: 0.52 },
+  gravel:  { mu: 0.73, mx: 1.08, bite: 1.2, Bx: 7.5, Cx: 1.45, Ex: -0.6, By: 5.8, Cy: 1.34, Ey: -0.3, roll: 0.025, plough: 0.08, sx: 0.24, sy: 0.5 },
+  mud:     { mu: 0.49, mx: 1.06, bite: 1.22, Bx: 6, Cx: 1.4, Ex: -0.8, By: 4.6, Cy: 1.3, Ey: -0.65, roll: 0.045, plough: 0.14, sx: 0.28, sy: 0.55 },
+  snow:    { mu: 0.405, mx: 1.1, bite: 1.18, Bx: 6.5, Cx: 1.4, Ex: -0.6, By: 6, Cy: 1.34, Ey: -0.3, roll: 0.03, plough: 0.07, sx: 0.26, sy: 0.52 },
   ice:     { mu: 0.24, mx: 1.0, bite: 1.08, Bx: 10, Cx: 1.6, Ex: 0.2, By: 9, Cy: 1.5, Ey: 0, roll: 0.012, plough: 0, sx: 0.2, sy: 0.42 },
-  sand:    { mu: 0.55, mx: 1.1, bite: 1.22, Bx: 5.5, Cx: 1.4, Ex: -0.9, By: 5, Cy: 1.2, Ey: -1.0, roll: 0.055, plough: 0.16, sx: 0.3, sy: 0.6 },
-  grass:   { mu: 0.52, mx: 1.05, bite: 1.18, Bx: 6.5, Cx: 1.4, Ex: -0.6, By: 6, Cy: 1.3, Ey: -0.7, roll: 0.035, plough: 0.1, sx: 0.26, sy: 0.52 },
+  sand:    { mu: 0.55, mx: 1.1, bite: 1.22, Bx: 5.5, Cx: 1.4, Ex: -0.9, By: 4.4, Cy: 1.28, Ey: -0.8, roll: 0.055, plough: 0.16, sx: 0.3, sy: 0.6 },
+  grass:   { mu: 0.52, mx: 1.05, bite: 1.18, Bx: 6.5, Cx: 1.4, Ex: -0.6, By: 5.2, Cy: 1.32, Ey: -0.4, roll: 0.035, plough: 0.1, sx: 0.26, sy: 0.52 },
 };
 const SURFNAME = ['gravel', 'asphalt', 'mud', 'snow', 'ice', 'sand'];
 // Restricted 1.6 turbo (R5 class): about 420 Nm plateau to 4750 rpm, about 205 kW to 6500 rpm, falling after.
@@ -41,7 +46,7 @@ const torqueAt = rpm => { for (let i = 1; i < TORQUE.length; i++) if (rpm <= TOR
 const RPM = 60 / (2 * Math.PI);
 
 export const CAR = {
-  mass: 1390, I: new THREE.Vector3(2350, 2550, 640),      // with crew; pitch (x, left axis), yaw (y), roll (z, forward axis)
+  mass: 1390, I: new THREE.Vector3(2350, 2100, 640),      // with crew; pitch (x, left axis), yaw (y), roll (z, forward axis)
   // geometry measured from the car model (assets/cars/fabia.json, tools/build_cars.mjs): wheelbase 2.477, track 1.575,
   // tyre radius 0.321 (the real Fabia R5: 2.478 m wheelbase); the cog keeps the tuned 45 / 55 split along the wheelbase
   // springs, anti-roll bars x 1.17 and dampers x 1.08 for g = 11.5 (were 34 / 30 N/mm, 9 / 6.5 N/mm, 2800 / 4300 N s/m at 9.81):
@@ -72,6 +77,11 @@ export const TUNE = {
   sub: 4,                                   // tyre / wheel / drivetrain sub-steps per 240 Hz step
   tyreK: 260000, tyreC: 1800, tyreMax: 0.085, rimK: 3e6, fzMax: 9e4,   // carcass radial spring, rim beyond tyreMax
   bumpLen: 0.05, bumpK1: 40000, bumpK3: 1.6e8,                         // progressive bump stop over the last 5 cm
+  // digressive dampers (rally: high low-speed damping holds the body, the high-speed blow-off lets the wheel
+  // follow ruts and stones): above dKnee (m/s) the slope falls to dHiB (bump) / dHiR (rebound) of the low-speed
+  // rate. A linear rebound pulled harder than the spring over every stone, so the tyre lost all its load.
+  dKnee: 0.3, dHiB: 0.7, dHiR: 0.45,
+  trailP: 0.035, trailM: 0.018,                                         // self-aligning torque: pneumatic trail at zero slip, caster trail (m)
   vLow: 3, zLow: 0.8, kMax: 1.1, aMax: 1.1, loadCap: 3.5,              // low-speed tyre damping below vLow (m/s), slip caps
   idle: 950, revCut: 7600, upRpm: 6500, downRpm: 4400, eta: 0.9, clutchCv: 25,
   centreK: 300, centreCap: 1500, lsdPre: 120, lsdBias: 0.45, lsdK: 90,   // centre coupling; plated LSD (front)
@@ -83,6 +93,14 @@ const v3 = () => new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const T = { up: v3(), fwd: v3(), left: v3(), hp: v3(), r: v3(), vc: v3(), f: v3(), tmp: v3(), F: v3(), Tq: v3(), w: v3(), Iw: v3(), n: v3(), wp: v3(), vp: v3(), ft: v3() };
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const sstep = (a, b, x) => { const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a); return t * t * (3 - 2 * t); };
+// tan of the peak slip angle of a lateral curve sin(C atan(s - E (s - atan s))), s = tan(alpha) By (cached on the table)
+function peakTanA(S) {
+  if (S._aPk) return S._aPk;
+  const u = Math.tan(Math.PI / (2 * S.Cy)); let s = u;
+  for (let i = 0; i < 30; i++) { const f = s - S.Ey * (s - Math.atan(s)) - u, d = 1 - S.Ey * (1 - 1 / (1 + s * s)); s -= f / d; }
+  return (S._aPk = Math.max(0.03, s / S.By));
+}
 // anti-roll bar: load moves onto the more compressed wheel of an axle (arbF > 0 = the left wheel is the more
 // extended one, so it loses load). The sign was inverted: the bars softened roll and stiffer bars rolled more.
 const ARB_SIGN = [-1, 1, -1, 1];
@@ -166,7 +184,7 @@ export class Vehicle {
   // curve (lower stiffness B: the peak comes later and the tyre slides more progressively).
   updateConditions() {
     const st = this.condFix ? Object.assign(this.cst, this.condFix) : stateAt(this.cond, this.time, this.cst), w = st.water;
-    for (const k of ['gravel', 'mud', 'grass']) { const a = this.TY[k], b = TYRE[k], f = 1 - (k === 'gravel' ? 0.14 : 0.1) * w; a.Bx = b.Bx * f; a.By = b.By * f; }
+    for (const k of ['gravel', 'mud', 'grass']) { const a = this.TY[k], b = TYRE[k], f = 1 - (k === 'gravel' ? 0.14 : 0.1) * w; a.Bx = b.Bx * f; a.By = b.By * f; a._aPk = a._kPk = 0; }   // peaks cached by vehicle / assists
     // the grip table the speed profile (autopilot, brake cue, timed braking) reads: replaced when it moves
     const gf = gripFactors(this.cond, st, this._gf || (this._gf = {}));
     let moved = !this.gripNow; if (!moved) for (const k in gf) if (Math.abs(gf[k] - this.gripNow[k]) > 0.025) { moved = true; break; }
@@ -291,10 +309,26 @@ export class Vehicle {
     const F = T.F.set(0, -g * C.mass, 0), Tq = T.Tq.set(0, 0, 0);
     // ---- steering: rate-limited, less lock at speed
     const sp = this.v.dot(fwd); this.speed = sp;
-    const target = clamp(I.steer, -1, 1) * C.maxSteer * (1 - Math.min(0.45, Math.abs(sp) / 90));
+    const wb = C.front + C.rear;
+    this.yawRate = this.w.x * up.x + this.w.y * up.y + this.w.z * up.z;
+    this.vLat = this.v.x * left.x + this.v.y * left.y + this.v.z * left.z;
+    // the lock taken away at speed (stability) comes back for counter-steer (toward the slide) as the car slides:
+    // catching a slide needs it all
+    const asp = sp < 0 ? -sp : sp, beta = asp > 3 ? Math.atan2(this.vLat, asp) : 0, ab = beta < 0 ? -beta : beta;
+    // (not for direct steering: the VR wheel maps its rim 1:1 onto the road wheels through the same speed factor,
+    // src/xr/wheel.js speedFactor)
+    const slideK = I.direct || I.steer * this.vLat <= 0 ? 0 : sstep(0.1, 0.3, ab);
+    // (I.steerAt: the stick / keyboard's own speed-sensitive factor, src/input.js; 1 for a wheel and the autopilot)
+    const at = 1 - (1 - (I.steerAt ?? 1)) * (1 - slideK);
+    let target = clamp(I.steer, -1, 1) * at * C.maxSteer * (1 - Math.min(0.45, asp / 90) * (1 - slideK));
+    // counter-steer assist (pads and sticks; src/car/assists.js level): adds the angle that points the front
+    // wheels along the front axle's path (what self-aligning torque does to a free wheel) once the tail is out
+    if (A.cs && !I.direct && sp > 4) {
+      const tail = this.vLat * this.yawRate < 0 || ab > 0.35 ? sstep(A.csA[0], A.csA[1], ab) : 0;   // tail out (normal cornering: 2-8 deg)
+      if (tail > 0) target = clamp(target + tail * Math.atan2(this.vLat + this.yawRate * C.front, asp), -C.maxSteer, C.maxSteer);
+    }
     this.steer += clamp(target - this.steer, -dt * 2.6, dt * 2.6);
     // Ackermann
-    const wb = C.front + C.rear;
     if (Math.abs(this.steer) > 1e-4) { const Rt = wb / Math.tan(Math.abs(this.steer)), s = Math.sign(this.steer);
       const inner = Math.atan(wb / (Rt - C.track / 2)), outer = Math.atan(wb / (Rt + C.track / 2));
       W[0].angle = s * (s > 0 ? inner : outer); W[1].angle = s * (s > 0 ? outer : inner);
@@ -321,7 +355,9 @@ export class Vehicle {
       let Fs = 0;
       if (wh.contact) {
         const x = C.Lmax - wh.L, vS = (wh.Lprev - wh.L) / dt;          // compression, compression speed
-        Fs = C.k[wh.i] * x + (vS > 0 ? C.cB : C.cR)[wh.front ? 0 : 1] * vS + (wh.front ? arbF : arbR) * ARB_SIGN[wh.i];
+        const cd = (vS > 0 ? C.cB : C.cR)[wh.front ? 0 : 1], av = vS < 0 ? -vS : vS;
+        const Fd = av <= U.dKnee ? cd * vS : (vS > 0 ? 1 : -1) * cd * (U.dKnee + (vS > 0 ? U.dHiB : U.dHiR) * (av - U.dKnee));
+        Fs = C.k[wh.i] * x + Fd + (wh.front ? arbF : arbR) * ARB_SIGN[wh.i];
         const xb = C.Lmin + U.bumpLen - wh.L; if (xb > 0) Fs += U.bumpK1 * xb + U.bumpK3 * xb * xb * xb;
         if (wh.defl > 0) {                                               // at the stop: the tyre carcass, then the rim
           const dv = (wh.distPrev - wh.dist) / dt;
@@ -362,8 +398,6 @@ export class Vehicle {
     const hb = clamp(I.handbrake, 0, 1), rearCut = awd && hb > 0.15;     // hydraulic handbrake opens the rear drive
     // driver aids (src/car/assists.js): pedals after timed corner braking / stability, TC torque factor,
     // ABS pressure and stability brake torque per wheel
-    this.yawRate = this.w.x * up.x + this.w.y * up.y + this.w.z * up.z;
-    this.vLat = this.v.x * left.x + this.v.y * left.y + this.v.z * left.z;
     if (A.active) { this.thrIn = thr; this.brkIn = brk; this.hbIn = hb; A.update(this, dt); thr = A.thr; brk = A.brk; }
     const gr = C.gears[this.gear] * C.final;
     const shifting = this.shiftT > 0; this.shiftT = Math.max(0, this.shiftT - dt);
@@ -465,6 +499,7 @@ export class Vehicle {
     }
     this.rpm = this.omegaE * RPM;
     // ---- mean tyre forces into the body
+    let sat = 0, satRef = 0;
     for (let wi = 0; wi < 4; wi++) { const wh = W[wi];
       wh.spin += wh.omega * dt;
       if (wh.D <= 0) { wh.fx = wh.fy = 0; wh.slipV = 0; continue; }
@@ -474,6 +509,11 @@ export class Vehicle {
       fx -= Math.sign(vx) * Fs * (S.roll + 0.02 * wh.layer) * Math.min(1, wh.ax * 2);   // a snow layer drags and ploughs
       const pl = S.plough + 0.07 * wh.layer; if (pl) fy -= Math.sign(vy) * Fs * pl * Math.min(1, Math.abs(vy) / 4);
       wh.fx = fx; wh.fy = fy; wh.kappa = wh.ux / S.sx; wh.tanA = wh.uy / S.sy;
+      // self-aligning torque about the kingpin (+ turns the wheels left): the side force acts behind the contact
+      // centre by the pneumatic trail, which shrinks to nothing at the peak slip angle (the wheel goes light as
+      // the front lets go), plus the caster trail
+      if (wh.front) { const r = Math.abs(wh.tanA) / peakTanA(S), tp = r < 1 ? U.trailP * (1 - r) * (1 - r) : 0;
+        sat += fy * (tp + U.trailM); satRef += wh.D * (U.trailP * 0.3 + U.trailM); }
       const sv = wh.omega * R - vx; wh.slipV = Math.sqrt(sv * sv + vy * vy);
       const f = T.f.copy(wh.ef).multiplyScalar(fx).addScaledVector(wh.el, fy);
       F.add(f); Tq.add(T.tmp.crossVectors(wh.r, f));
@@ -482,6 +522,9 @@ export class Vehicle {
       const axl = wh.front ? 0 : 1, tm = this.tyreMod?.[wh.surf], heat = C.tyreHeat[axl] * (tm ? tm.heat : 1), wear = C.tyreWear[axl] * (tm ? tm.wear : 1);
       wh.temp += (pw * 1.5e-6 * heat - (wh.temp - this.tAmb) * 0.02) * dt; wh.wear = Math.min(1, wh.wear + pw * 2e-10 * dt * 240 * wear);
     }
+    // steering feel for force feedback / haptics: sat (N m at the kingpins, + = pulls the wheel left) and satN
+    // (about -1..1: 1 = a front axle at its usual cornering load; it fades as the fronts pass their peak)
+    this.sat = sat; this.satN = satRef > 0 ? clamp(sat / satRef, -1.5, 1.5) : 0;
     // ---- gearbox (auto)
     if (this.auto && !shifting && this.gear >= 2) {
       // up when the next gear pulls at least as hard at this speed (or near the limiter)

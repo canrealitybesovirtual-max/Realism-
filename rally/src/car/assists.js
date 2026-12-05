@@ -10,6 +10,11 @@
 //          distances worked back from each corner at this car's grip) against the car's speed;
 //          brakes from the right point (high) or only when the driver is clearly late (low). Also
 //          drives the HUD cue: cue 1 = braking point within ~1.5 s, 2 = brake now; cueDist (m).
+//   cs     counter-steer assist (pads, keys, VR stick; never the VR wheel: veh.in.direct): once the tail is
+//          out, vehicle.js adds the angle that points the front wheels along the front axle's path, as a
+//          castoring wheel does under its self-aligning torque, faded in over a band of tail-out angle csA (rad):
+//          low from about 11 to 23 deg (big slides only), high from 6 to 13 deg. Always the full angle: a part of it
+//          leaves the fronts at their peak slip on tarmac, which pulls the nose in further.
 //   autoClutch  true: the ECU launches and stops the car; false: the clutch pedal (veh.in.clutch,
 //          1 = engaged) does, and the engine can stall.
 // Gearbox auto / manual is veh.auto (applyAssists sets it).
@@ -35,16 +40,17 @@ const lv = v => typeof v === 'number' ? Math.max(0, Math.min(2, v | 0)) : LV[v] 
 
 export class Assists {
   constructor() {
-    this.tc = 0; this.abs = 0; this.esc = 0; this.brake = 0; this.autoClutch = true; this.cueOn = false; this.active = false;
+    this.tc = 0; this.abs = 0; this.esc = 0; this.brake = 0; this.cs = 0; this.csA = [0, 0]; this.autoClutch = true; this.cueOn = false; this.active = false;
     this.tcK = 1; this.trim = 1; this.absK = new Float64Array(4).fill(1); this.escT = new Float64Array(4);
     this.thr = 0; this.brk = 0; this.cue = 0; this.cueDist = 0; this.vSafe = 0; this.vCorner = 0;
     this.on = { tc: 0, abs: 0, esc: 0, brake: 0 };
     this.n = 0;
   }
-  // levels: { tc, abs, esc, brake: 'off' | 'low' | 'high' (or 0-2), autoClutch: bool, cue: bool (braking cue
+  // levels: { tc, abs, esc, brake, cs: 'off' | 'low' | 'high' (or 0-2), autoClutch: bool, cue: bool (braking cue
   // for the HUD even with the braking aid off) }
   set(o = {}) {
-    for (const k of ['tc', 'abs', 'esc', 'brake']) if (k in o) this[k] = lv(o[k]);
+    for (const k of ['tc', 'abs', 'esc', 'brake', 'cs']) if (k in o) this[k] = lv(o[k]);
+    this.csA = this.cs === 2 ? [0.1, 0.22] : [0.2, 0.4];
     if ('autoClutch' in o) this.autoClutch = !!o.autoClutch;
     if ('cue' in o) this.cueOn = !!o.cue;
     this.active = !!(this.tc || this.abs || this.esc || this.brake || this.cueOn);
@@ -139,6 +145,6 @@ const C_R = veh => veh.C.wheelR;
 // changed (the gearbox mode is set only at the start or when it is the one changed: a manual shift
 // on the auto box keeps it manual until then, as before).
 export function applyAssists(veh, s, key) {
-  veh.assist.set({ tc: s.tc, abs: s.abs, esc: s.esc, brake: s.brakeAssist, autoClutch: s.autoClutch !== false, cue: !!s.brakeCue });
+  veh.assist.set({ tc: s.tc, abs: s.abs, esc: s.esc, brake: s.brakeAssist, cs: s.counterSteer || 'off', autoClutch: s.autoClutch !== false, cue: !!s.brakeCue });
   if (key === undefined || key === 'gears') veh.auto = s.gears !== 'manual';
 }

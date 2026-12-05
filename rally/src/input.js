@@ -4,7 +4,8 @@
 //
 // Steering from keys and sticks is shaped by the player's settings (src/ui/settings.js; the VR
 // thumbstick has its own set): deadzone, sensitivity (stick travel to full lock), linearity (response
-// curve exponent: > 1 = finer near the centre), less lock at speed, and a slew limit: the output turns
+// curve exponent: > 1 = finer near the centre), less lock at speed (passed on as steerAt, the lock factor:
+// src/car/vehicle.js gives the lock back as the car slides, so a slide can always be caught), and a slew limit: the output turns
 // toward the target no faster than the steering rate and comes back no faster than the return rate
 // (a stick flicked to full lock is a hand turning a wheel, not a step). The VR wheel goes straight
 // through (the hands are the rate limit). Pedals from triggers follow the throttle / brake curves.
@@ -35,12 +36,12 @@ export class Input {
   }
   // speed: the car's forward speed (m/s), for speed-sensitive steering
   read(dt, xr, speed = 0) {
-    const S = settings, k = this.k, o = { throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 1 };
+    const S = settings, k = this.k, o = { throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 1, direct: false, steerAt: 1 };
     const atSpeed = 1 - S.steerSpeed * Math.min(1, Math.abs(speed) / 40);   // full reduction from 144 km/h
     // keyboard: a hand on a wheel (rate-limited), self-centring at the return rate
     const L = k.has('KeyA') || k.has('ArrowLeft'), R = k.has('KeyD') || k.has('ArrowRight');
     this.steerK = slew(this.steerK, ((L ? 1 : 0) - (R ? 1 : 0)) * Math.min(1, S.steerSens), dt, S.steerRate, S.steerReturn);
-    o.steer = this.steerK * atSpeed;
+    o.steer = this.steerK; o.steerAt = atSpeed;
     o.throttle = k.has('KeyW') || k.has('ArrowUp') ? 1 : 0; o.brake = k.has('KeyS') || k.has('ArrowDown') ? 1 : 0; o.handbrake = k.has('Space') ? 1 : 0;
     this.clutchK = slew(this.clutchK, k.has('ShiftLeft') ? 1 : 0, dt, 6, 2.5);   // the foot comes up slower than it goes down
     let clutchPedal = this.clutchK;
@@ -49,7 +50,7 @@ export class Input {
       const b = i => p.buttons[i]?.value || 0;
       const tgt = shape(p.axes[0] || 0, S.steerDead, S.steerSens, S.steerLin);
       this.steerP = slew(this.steerP, tgt, dt, S.steerRate, S.steerReturn);
-      if (Math.abs(this.steerP) > 0.005 || tgt !== 0) o.steer = this.steerP * atSpeed;
+      if (Math.abs(this.steerP) > 0.005 || tgt !== 0) o.steer = this.steerP;
       o.throttle = Math.max(o.throttle, pedal(b(7), S.throttleCurve)); o.brake = Math.max(o.brake, pedal(b(6), S.brakeCurve)); o.handbrake = Math.max(o.handbrake, b(2));
       clutchPedal = Math.max(clutchPedal, b(4));   // LB
       const pr = this.padPrev; [[0, 'KeyE'], [1, 'KeyQ'], [3, 'KeyC'], [8, 'KeyR'], [9, 'Escape']].forEach(([i, code]) => { const d = b(i) > 0.5; if (d && !pr[i]) this.ev.push(code); pr[i] = d; });
@@ -82,10 +83,11 @@ export class Input {
       }
     }
     if (this.vrHandbrake != null) o.handbrake = Math.max(o.handbrake, this.vrHandbrake);   // a VR hand on the handbrake lever (src/xr/vr.js)
-    if (this.vrWheel != null) { o.steer = this.vrWheel; this.steerX = this.vrWheel; }   // hands on the wheel: direct
+    o.direct = this.vrWheel != null;   // the vehicle's counter-steer assist stays out of a hand-held wheel
+    if (this.vrWheel != null) { o.steer = this.vrWheel; o.steerAt = 1; this.steerX = this.vrWheel; }   // hands on the wheel: direct
     else if (stickTgt != null) {
       this.steerX = slew(this.steerX, stickTgt, dt, S.vrSteerRate, S.vrSteerReturn);
-      if (Math.abs(this.steerX) > 0.005 || stickTgt !== 0) o.steer = this.steerX * (1 - S.vrSteerSpeed * Math.min(1, Math.abs(speed) / 40));
+      if (Math.abs(this.steerX) > 0.005 || stickTgt !== 0) { o.steer = this.steerX; o.steerAt = 1 - S.vrSteerSpeed * Math.min(1, Math.abs(speed) / 40); }
     }
     return o;
   }

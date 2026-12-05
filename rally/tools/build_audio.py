@@ -203,7 +203,6 @@ GRAIN_POOLS = {
     (OWNER_814, 3.9, 5.6, (90, 170), 30, 'hs'),       # 4650 -> 3300
     (OWNER_814, 71.4, 72.45, (110, 185), 30, 'hs'),   # 5250 -> 3700
     (OWNER_814, 61.0, 62.4, (95, 145), 30, 'hs'),     # 4050 -> 3200
-    (OWNER_814, 30.95, 32.05, (95, 165), 30, 'hs'),   # 4650 -> 3000
     (OWNER_WRX, 10.2, 12.3, (22, 110), 30, 'hs'),     # 2950 -> 950
     (OWNER_WRX, 26.0, 27.5, (25, 110), 30, 'hs'),     # 3150 -> 1400
   ], -22, 2.5),
@@ -228,17 +227,20 @@ GRAIN_POOLS = {
     (OWNER_WRX, 7.0, 7.8, (20, 60), 30, 'hs'),
     (OWNER_WRX, 9.4, 10.2, (20, 115), 30, 'hs'),
     (OWNER_WRX, 14.9, 17.0, (45, 120), 30, 'hs'),
-    (OWNER_WRX, 23.0, 24.45, (60, 120), 30, 'hs'),
   ], -20, 3),
 }
 # ---- one-shot banks (several takes in one file + a json of their [start, length] in samples) --------------
 # The runtime draws a random take each time and never the same one twice in a row.
 #   pops: single exhaust bangs of the 814880 cars (overrun / anti-lag), each cut from its onset
 #   crackle: the launch-control / anti-lag crackle bursts of 814880 (45.55-47.1 s), split at the bursts' onsets
+#   stones: single stone / gravel hits (cut at their onsets, so a hit never lands on silence)
 BANKS = {
   'antilag/pops_814880': (OWNER_814, [(4.952, 0.22), (7.69, 0.3), (19.228, 0.22), (66.288, 0.12), (67.178, 0.3), (95.781, 0.3),
                                       (104.051, 0.3), (104.634, 0.22), (105.8, 0.3)], -16),
   'antilag/crackle_814880': (OWNER_814, ('onsets', 45.55, 47.1, 0.14), -16),
+  # stones thrown at the underbody / wheel arches: every hit of two recorded stone takes (CC0), one take each
+  'surface/stones_179365': ('stones/179365', ('onsets', 0, 14.7, 0.2), -18),
+  'surface/gravel_179341': ('stones/179341', ('onsets', 0, 12.45, 0.2), -18),
 }
 def line_track(x, band, n=4096, hop=128):
     # strongest continuous spectral line inside band (Viterbi over log-frequency, parabolic refinement)

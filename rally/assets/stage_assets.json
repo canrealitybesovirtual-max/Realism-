@@ -77,7 +77,9 @@
    "antilag_bangs",
    "backfire_1",
    "backfire_2",
-   "backfire_reverb"
+   "backfire_reverb",
+   "crackle_814880",
+   "pops_814880"
   ],
   "codriver": [
    "100",
@@ -236,16 +238,21 @@
    "helicopter_bell407"
   ],
   "start": [
+   "beep_count",
+   "beep_go",
    "countdown_signal",
    "race_countdown",
    "short_beep_countdown"
   ],
   "surface": [
    "forest_road_gravel",
+   "gravel_179341",
    "gravel_impacts",
    "gravel_interior",
+   "gravel_launch_336787",
    "gravel_long",
    "gravel_road",
+   "gravel_spray_336787",
    "gravel_tyres_1",
    "gravel_tyres_2",
    "gravel_wheelspin",
@@ -259,6 +266,7 @@
    "puddle_splash",
    "snow_crunch_steps",
    "snow_ice_tyres",
+   "stones_179365",
    "stones_hits",
    "tarmac_interior_1",
    "tarmac_interior_2",
