@@ -348,7 +348,7 @@ const SEAT = { recline: 0.12, legScale: 1.2, armScale: 1.22, codriverHips: [-0.3
 const BLEND = 0.16;   // s: a hand / foot moving between targets
 async function makeCrew(root, sw, eye, hasModelDriver, opts) {
   const { controls, model } = opts;
-  const [d, c] = await Promise.all([hasModelDriver ? null : loadDriver({ role: 'driver', proportions: { arm: SEAT.armScale, leg: SEAT.legScale } }), loadDriver({ role: 'codriver', lod: opts.crewLod || 0, proportions: { leg: SEAT.legScale } })]).catch(e => { console.warn('crew', e); return [null, null]; });
+  const [d, c] = await Promise.all([hasModelDriver ? null : loadDriver({ role: 'driver', proportions: { arm: SEAT.armScale, leg: SEAT.legScale }, gloves: true }), loadDriver({ role: 'codriver', lod: opts.crewLod || 0, proportions: { leg: SEAT.legScale } })]).catch(e => { console.warn('crew', e); return [null, null]; });
   if (!d && !c) return null;
   // rim radius (outermost point of the wheel, less the grip tube), wheel frame at rest
   sw.updateMatrixWorld(true); let R = 0; { const inv = new THREE.Matrix4().copy(sw.matrixWorld).invert(), m = new THREE.Matrix4(), p = new THREE.Vector3(); sw.traverse(o => { const pos = o.geometry?.attributes?.position; if (!pos) return; m.multiplyMatrices(inv, o.matrixWorld); for (let i = 0; i < pos.count; i += 3) { p.fromBufferAttribute(pos, i).applyMatrix4(m); if (Math.abs(p.z) < 0.08) R = Math.max(R, Math.hypot(p.x, p.y)); } }); }

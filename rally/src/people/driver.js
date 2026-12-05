@@ -4,7 +4,8 @@
 //   const d = await loadDriver({ role: 'driver', proportions: { arm: 1.22, leg: 1.2 } });   // or 'codriver' (holds an open pacenote book)
 //   seatGroup.add(d.root);                               // origin = seat cushion surface under the hips, faces +Z
 //   d.setHands(leftWorld, rightWorld, { center, normal });   // keep the hands on the wheel rim (null = clip pose)
-//   d.setHands(l, r, { free: { Right: { fingers, thumb, curl } } }); // a hand not on the rim: palm centre + world grip axes, finger curl 0..1
+//   d.setHands(l, r, { free: { Right: { fingers, thumb, curl, pose } } }); // a hand not on the rim: palm centre + world grip axes, finger curl 0..1
+//                                                        // pose: the glove fingers (src/people/hands.js pose spec: rim, lever, ctrl, track)
 //   d.setFeet({ ankle, toe, up }, { ankle, toe, up });   // legs reach the pedals / floor (null = clip pose); up = sole normal (world)
 //   d.setLean(eyeWorld);                                 // VR: the upper body follows the player's head
 //   d.setClip(eyeWorld, 0.2);                            // camera inside this body: skip pixels near the eye
@@ -18,6 +19,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { setWorldQuat, handQuat, aimBone, limbIK, frameQuat, twistAngle } from './ik.js';
+import { loadHands } from './hands.js';
 
 const BASE = new URL('../../assets/characters/', import.meta.url).href;
 // Defaults in the pose space (metres, origin on the seat, +Z forward); the GLB's asset.extras.poseRef overrides.
@@ -174,7 +176,10 @@ function addTwistBones(mesh, B) {
   mesh.bind(new THREE.Skeleton(bones, inv), mesh.bindMatrix);
 }
 
-export async function loadDriver({ role = 'driver', lod = 0, url, proportions } = {}) {
+// gloves: the model's own gloves are mittens (three fingers fused): replace them with rigged five-finger glove hands
+// (src/people/hands.js) on the wrists; the mitten's hand bone is scaled to nothing so its skin folds into the cuff
+const GLOVE = { scale: 1.06, along: -0.008 };   // glove size; wrist joint shift along the fingers (m, + toward them)
+export async function loadDriver({ role = 'driver', lod = 0, url, proportions, gloves = false } = {}) {
   const gltf = await new GLTFLoader().loadAsync(url || BASE + (lod ? 'driver_rigged_1.glb' : 'driver_rigged.glb'));
   const ref = { ...POSE_REF, ...(gltf.asset?.extras?.poseRef || {}) };
   const model = gltf.scene, root = new THREE.Group(); root.name = 'driver-' + role; root.add(model);
@@ -215,6 +220,8 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions } 
   book.position.fromArray(ref.CoDriver.bookCenter); book.rotation.x = -(Math.PI / 2 + ref.CoDriver.bookTilt);   // pages (local +Z) toward the eyes book.visible = false;
   root.add(book);
 
+  const glove = gloves ? await loadHands().catch(e => { console.warn('gloves', e); return null; }) : null;
+  if (glove) for (const S of ['Left', 'Right']) { root.add(glove[S].group); B[S].hand.scale.setScalar(1e-3); }
   const hands = { Left: null, Right: null }, free = { Left: null, Right: null }, wheel = { center: new THREE.Vector3(), normal: new THREE.Vector3(), has: false };
   // arm chain length at rest (shoulder -> elbow -> wrist), before any scale
   const armLen = {}; for (const S of ['Left', 'Right']) { const b = B[S]; armLen[S] = b.fore.position.length() + b.hand.position.length(); }
@@ -338,7 +345,7 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions } 
         setWorldQuat(b.hand, hq);
         // fingers: the clip holds them round the rim; a free hand opens them as the grip button is let go
         const curl = free[S]?.curl;
-        if (curl != null) { const k = 0.3 + 0.7 * THREE.MathUtils.clamp(curl, 0, 1); for (const fb of b.fingers) fb.quaternion.slerp(_q.identity(), 1 - k); b.hand.updateMatrixWorld(true); }
+        if (curl != null && !glove) { const k = 0.3 + 0.7 * THREE.MathUtils.clamp(curl, 0, 1); for (const fb of b.fingers) fb.quaternion.slerp(_q.identity(), 1 - k); b.hand.updateMatrixWorld(true); }
       }
       // legs: ankle by IK (knee up toward the dash and a little out), then the foot turns so the ball of the
       // foot is on the target and the sole lies on the pedal face (or the floor)
@@ -357,6 +364,7 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions } 
         yaw.v += (THREE.MathUtils.clamp(Math.atan2(d.x, d.z), -1.2, 1.2) - yaw.v) * Math.min(1, dt * 8);
         yaw.p += (THREE.MathUtils.clamp(Math.atan2(-d.y, Math.hypot(d.x, d.z)), -0.6, 0.7) - yaw.p) * Math.min(1, dt * 8);
       }
+      if (glove) placeGloves(dt);
       if (lookW > 0.001) {
         for (const [bn, k] of [[B.neck, 0.35], [B.head, 1]]) {
           const target = _q.copy(rq).multiply(_q2.setFromEuler(_e.set(yaw.p * k, yaw.v * k, 0)));
@@ -366,6 +374,21 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions } 
       }
     },
   };
+  // gloves on the wrists: the glove's wrist joint at the hand bone, fingers along its +-X, back of the hand +Y
+  // (src/people/ik.js handQuat), in the root frame; fingers posed by the hand's spec (rim when on the wheel)
+  const gPos = new THREE.Vector3(), gF = new THREE.Vector3(), gB = new THREE.Vector3(), gQ = new THREE.Quaternion(), gRi = new THREE.Quaternion(), RIM = { mode: 'rim' }, OPEN = { mode: 'open' };
+  function placeGloves(dt) {
+    root.updateMatrixWorld(true); const ri = root.getWorldQuaternion(gRi).invert();
+    for (const S of ['Left', 'Right']) {
+      const b = B[S], side = S === 'Left' ? 1 : -1, g = glove[S];
+      b.hand.updateWorldMatrix(true, false); b.hand.matrixWorld.decompose(gPos, gQ, _v); gQ.premultiply(ri);
+      root.worldToLocal(gPos); gF.set(side, 0, 0).applyQuaternion(gQ); gB.set(0, 1, 0).applyQuaternion(gQ);
+      gPos.addScaledVector(gF, GLOVE.along);
+      g.place(gPos, gF, gB, GLOVE.scale);
+      g.pose(free[S]?.pose || (hands[S] ? RIM : OPEN), dt);
+    }
+  }
+  api.gloves = glove;
   setPose(role === 'codriver' ? 'CoDriver' : 'Drive');
   mixer.update(0);
   // hands' midpoint (root frame) in the clip pose: the book is placed relative to it

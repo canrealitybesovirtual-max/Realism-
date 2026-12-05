@@ -278,6 +278,22 @@ export function treeField(w, road, ox, oz) {
   }
   return { i0, j0, ni, cells, list, dens0 };
 }
+// Canopy of the stand around (x, z) for the horizon mesh (src/gen/worker.js 'far', drawn beyond the streamed
+// radius): the expectation of treeField's trees from the same fields (forest mask, clumps, groups, clearings,
+// stand age, slope), so far ridges carry the forest the chunks would grow there. Returns [height m, cover 0..1]:
+// height = mean top of the trees (old stands big, young ones pole-stage), cover = crown cover of the ground.
+export function standCanopy(w, x, z, slope, out = [0, 0]) {
+  const B = BIOMES[w.biome], dry = B.dryness, desert = dry > 0.8;
+  if (desert || slope > 0.95) { out[0] = out[1] = 0; return out; }
+  const fm = forestMask(w, x, z), cl = fbm(w.seed + 151, x / 42, z / 42, 3), stand = fbm(w.seed + 161, x / 70, z / 70, 2), grp = fbm(w.seed + 171, x / 15, z / 15, 2), ageF = fbm(w.seed + 181, x / 160, z / 160, 2);
+  const young = sm(0.1, -0.4, ageF), old = sm(-0.05, 0.45, ageF);
+  const dens = B.treeDensity * w.mods.trees * (0.05 + 0.95 * fm) * (0.5 + 0.9 * sm(-0.45, 0.35, cl)) * (0.25 + 1.15 * sm(-0.35, 0.3, grp))
+    * (0.03 + 0.97 * sm(-0.62, -0.32, stand)) * (1 + 0.55 * young - 0.2 * old) * (slope > 0.8 ? 0.5 : 1);
+  const pBig = 0.12 + 0.5 * old, pPole = 0.2 + 0.45 * young, sc = pBig * 1.27 + pPole * 0.57 + Math.max(0, 1 - pBig - pPole) * 0.88;
+  out[0] = 16 * sc * (0.75 + 0.25 * Math.min(1, dens * 1.5));   // the tallest trees of a stand make its outline; open stands look lower
+  out[1] = 1 - Math.exp(-Math.min(1, dens) * 1.6);               // ~ crowns of 4-5 m on 4 m cells
+  return out;
+}
 // occlusion from the trees around (x, z): contact darkening at trunk bases, drip-line shade
 function treeShade(TF, x, z, lod, out) {
   let c = 0, s = 0; const ci = Math.floor(x / TC) - TF.i0, cj = Math.floor(z / TC) - TF.j0;
@@ -316,7 +332,8 @@ function veg(w, road, ox, oz, lod, TF, HG) {
   // ---- trees (from the field) ----
   for (const t of TF.list) {
     if (!inside(t.x, t.z) || KLOD[t.k] < lod) continue;
-    if (lod >= 2 && t.sc < 0.85 && (hash(w.seed, 33, Math.floor(t.x * 4), Math.floor(t.z * 4)) & 1)) continue;   // far rings keep the tall ones
+    // (far chunk LODs keep every tree: a chunk changing LOD must not drop trees; small ones are thinned per tree and
+    // dithered by distance in the impostor shader, src/world/vegpool.js / src/render/veg.js FARFADE)
     putUp(t.k, t.x, t.z, t.rot, t.is, t.lx, t.lz, t.tint, t.fm);
   }
   if (lod > 1) return pack(lists);

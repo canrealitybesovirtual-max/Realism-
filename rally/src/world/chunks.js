@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { CHUNK, KIND, IREC, LOD_STEP } from '../gen/chunk.js';
 import { VegPool } from './vegpool.js';
+import { FARFADE } from '../render/veg.js';
 
 const FAR_SLICE = 4096;          // horizon vertices uploaded per frame during a rebuild (~160 KB)
 const farSphere = d => new THREE.Sphere(new THREE.Vector3(d.bs[0], d.bs[1], d.bs[2]), d.bs[3]);
@@ -36,6 +37,12 @@ export class Chunks {
     this.colliders = new Map();   // chunk key -> obstacle list for physics
     this.blocks = new Map(); this.blockOf = new Map(); this.blockPool = []; this.stageQ = [];   // far blocks, staged near chunks
     this.veg = new VegPool(scene, lib, q, o => this.onAdd?.(o));   // vegetation: global instancing, per-instance LOD bands
+    // far forest handover (src/render/veg.js FARFADE): impostors dither out over [E0, E1] while the horizon canopy rises
+    // over the same range. E1 stays ~100 m inside the streamed radius: every chunk within it is live whatever the car
+    // does (the ring is centred 2 s ahead of the car, chunks are 128 m), so trees of chunks arriving / leaving at the
+    // edge are never seen. Small trees thin out per tree from the old LOD 2 ring on (was: dropped with the chunk LOD).
+    const E1 = q.view - 100, ring = RINGS[1] * q.lodScale;
+    FARFADE.value.set(E1 - 80, E1, ring * 0.9, ring * 0.9);
   }
   key(cx, cz) { return cx + ',' + cz; }
   // Horizon: one coarse mesh out to q.farField, rebuilt (in a worker) every 700 m of travel.
@@ -43,23 +50,27 @@ export class Chunks {
     if (!this.q.farField || this.farBusy) return;
     if (this.farAt && Math.hypot(pos.x - this.farAt.x, pos.z - this.farAt.z) < 700) return;
     this.farBusy = true; this.farAt = pos.clone();
-    this.workers[0].postMessage({ type: 'far', x: Math.round(pos.x), z: Math.round(pos.z), size: this.q.farField * 2, res: 160 });
+    // centre snapped to the grid step: every rebuild samples the same world points (the canopy outline does not shift)
+    const res = 160, step = this.q.farField * 2 / res;
+    this.workers[0].postMessage({ type: 'far', x: Math.round(pos.x / step) * step, z: Math.round(pos.z / step) * step, size: this.q.farField * 2, res });
   }
   onFar(d) {
     this.farBusy = false;
     if (!this.farMat) {
       this.farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 });
       // the coarse horizon grid (50-110 m cells) bridges hollows inside the streamed radius and poked
-      // up through the real terrain as flat pale sheets: never draw it where streamed chunks exist
-      // (discard inside 0.8 R: chunks may still be loading near R). Outside the streamed radius R the
-      // forest is raised into a canopy silhouette; inside it the mesh sinks 6 m under the real terrain.
-      const inner = { value: this.q.view * 0.8 }, outer = { value: this.q.view };
+      // up through the real terrain as flat pale sheets: never drawn inside FARFADE.x (where the impostors are
+      // still whole); out to the streamed radius R its bare ground sinks 6 m under the real terrain, only the canopy shows.
+      // The canopy (aCan: the stand's tree height, src/gen/chunk.js standCanopy) rises over FARFADE.xy, where the
+      // impostors dither out, so the forest's outline is handed over at the same height, not dropped at the chunk edge.
+      const inner = { value: FARFADE.value.x }, outer = { value: this.q.view };
       this.farMat.onBeforeCompile = s => {
-        s.uniforms.uFarIn = inner; s.uniforms.uFarR = outer;
-        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan; uniform float uFarR; varying vec3 vFarW; varying float vCan;')
+        s.uniforms.uFarIn = inner; s.uniforms.uFarR = outer; s.uniforms.uFarFade = FARFADE;
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan; uniform float uFarR; uniform vec4 uFarFade; varying vec3 vFarW; varying float vCan;')
           .replace('#include <begin_vertex>', `#include <begin_vertex>
-            { vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; float o = smoothstep(uFarR, uFarR + 180., length(wp.xz - cameraPosition.xz));
-              transformed.y += aCan * o - 6. * (1. - o); vCan = aCan / 14.; }`)
+            { vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; float d = length(wp.xz - cameraPosition.xz);
+              float o = smoothstep(uFarFade.x, uFarFade.y, d), sink = 6. * (1. - smoothstep(uFarR, uFarR + 150., d));
+              transformed.y += aCan * o - sink * (1. - o * clamp(aCan / 3., 0., 1.)); vCan = aCan * o / 16.; }`)
           .replace('#include <project_vertex>', '#include <project_vertex>\nvFarW = (modelMatrix * vec4(transformed, 1.)).xyz;');
         // canopy texture: the far forest is a flat vertex colour; real distant forest is a speckle of lit
         // crowns and dark gaps (crowns 3-6 m), fading to its mean where a crown gets under ~1 px (no shimmer)
@@ -75,7 +86,7 @@ export class Chunks {
               float c = crowns(cp), crown = 1. - smoothstep(.25, .75, c);   // 1 on a crown, 0 in the gaps
               diffuseColor.rgb *= mix(1., mix(.45, 1.35, crown), clamp(vCan * 1.4, 0., 1.) * vis); }`);
       };
-      this.farMat.customProgramCacheKey = () => 'far4';
+      this.farMat.customProgramCacheKey = () => 'far5';
     }
     // Double buffer: the grid is the same every rebuild (same vertex count, same index), so a rebuild is written
     // into the hidden geometry a slice per frame (bufferSubData) and swapped in when all of it is on the GPU;

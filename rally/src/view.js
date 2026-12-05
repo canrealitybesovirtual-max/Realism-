@@ -42,6 +42,11 @@ export class DesktopView {
     } else {
       const f = veh.forward, dir = veh.v.lengthSq() > 4 ? this._a.copy(veh.v).setY(0).normalize() : this._a.copy(f).setY(0).normalize();
       dir.lerp(this._b.copy(f).setY(0).normalize(), 0.5).normalize();
+      // gamepad right stick X orbits round the car, springs back behind when let go
+      const gp = navigator.getGamepads?.()[0], rx = gp?.axes?.[2] || 0;
+      if (Math.abs(rx) > 0.15) { this.orbit = (this.orbit || 0) - (rx - Math.sign(rx) * 0.15) / 0.85 * dt * 2.5; this.orbitT = 0; }
+      else { this.orbitT = (this.orbitT || 0) + dt; if (this.orbitT > 1.5) this.orbit = (this.orbit || 0) * Math.exp(-dt * 1.5); }
+      if (this.orbit) dir.applyAxisAngle(this._up || (this._up = new THREE.Vector3(0, 1, 0)), this.orbit);
       const want = this._b.copy(veh.p).addScaledVector(dir, -S.chaseDist); want.y += S.chaseHeight;
       if (!this.init) { this.chase.copy(want); this.look.copy(veh.p); this.init = true; }
       this.chase.lerp(want, 1 - Math.exp(-dt * 6)); cam.position.copy(this.chase);

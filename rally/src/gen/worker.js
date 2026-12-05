@@ -2,7 +2,8 @@
 import { buildRoad } from './road.js';
 import { genChunk } from './chunk.js';
 import { height } from './terrain.js';
-import { forestMask } from './chunk.js';
+import { standCanopy } from './chunk.js';
+import { hash } from './rng.js';
 import { BIOMES } from './world.js';
 let world = null, road = null;
 self.onmessage = e => {
@@ -13,13 +14,16 @@ self.onmessage = e => {
     const pos = new Float32Array(n * n * 3), can = new Float32Array(n * n), col = new Float32Array(n * n * 3), idx = new Uint32Array(m.res * m.res * 6), info = {};
     const h = new Float32Array(n * n);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = m.x + (i - m.res / 2) * step, z = m.z + (j - m.res / 2) * step; h[j * n + i] = height(world, road, x, z, info); }
+    const SC = [0, 0];
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const k = j * n + i, x = (i - m.res / 2) * step, z = (j - m.res / 2) * step, r = Math.hypot(x, z);
-      const sl = Math.abs((h[Math.min(k + 1, n * n - 1)] - h[Math.max(k - 1, 0)]) / (2 * step));
-      const fm = forestMask(world, m.x + x, m.z + z) * B.treeDensity * world.mods.trees * (sl < 0.9 ? 1 : 0);
-      // canopy raise is applied in the vertex shader by distance to the camera (chunks.js): the car moves
-      // up to 700 m between rebuilds, so a raise baked around the rebuild point stood over streamed hills
-      pos[k * 3] = x; pos[k * 3 + 1] = h[k]; pos[k * 3 + 2] = z; can[k] = fm * 14;
+      const k = j * n + i, x = (i - m.res / 2) * step, z = (j - m.res / 2) * step;
+      const sl = Math.max(Math.abs((h[Math.min(k + 1, n * n - 1)] - h[Math.max(k - 1, 0)]) / (2 * step)), Math.abs((h[Math.min(k + n, n * n - 1)] - h[Math.max(k - n, 0)]) / (2 * step)));
+      // canopy: the stand's mean tree top from the tree field's own fields (chunk.js standCanopy), on a world-fixed
+      // grid (chunks.js snaps the centre), with a per-vertex crown jitter so ridges show a ragged treeline;
+      // the raise is applied in the vertex shader by distance to the camera (chunks.js)
+      const gx = Math.round((m.x + x) / step), gz = Math.round((m.z + z) / step);
+      standCanopy(world, m.x + x, m.z + z, sl, SC); const fm = SC[1], jit = 0.8 + 0.4 * ((hash(world.seed, 77, gx, gz) & 1023) / 1023);
+      pos[k * 3] = x; pos[k * 3 + 1] = h[k]; pos[k * 3 + 2] = z; can[k] = SC[0] * jit * Math.min(1, Math.max(0, (fm - 0.08) / 0.45));
       const rock = Math.min(1, Math.max(0, (sl - 0.5) * 2)), snow = B.snow;
       const g = [0.05, 0.075, 0.045], soil = B.dryness > 0.8 ? [0.42, 0.27, 0.17] : [0.2, 0.19, 0.11], rk = [0.33, 0.32, 0.3];
       for (let c = 0; c < 3; c++) col[k * 3 + c] = snow ? 0.75 * (1 - fm * 0.7) + rk[c] * rock * 0.2 : (soil[c] * (1 - fm) + g[c] * fm) * (1 - rock) + rk[c] * rock;

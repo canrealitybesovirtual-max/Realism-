@@ -25,17 +25,18 @@ export const JOINTS = ['wrist',
 const PARENT = JOINTS.map((n, i) => (i === 0 ? -1 : /metacarpal/.test(n) ? 0 : i - 1));
 const FINGER0 = { index: 5, middle: 10, ring: 15, pinky: 20 };   // metacarpal joint index per finger
 // Poses: per finger the flexion (rad) at the knuckle (proximal), middle (intermediate) and end (distal) joints;
-// thumb: [opposition across the palm, flexion at the metacarpal, proximal, distal]
+// thumb: [radial abduction of the metacarpal (+ out to the side, - across toward the fingers), its roll toward the
+// fingers (opposition), flexion at the proximal and distal joints]
 const POSE = {
-  open: { f: [0.12, 0.18, 0.1], thumb: [0.05, 0.0, 0.08, 0.08] },
+  open: { f: [0.12, 0.18, 0.1], thumb: [0.1, 0, 0.05, 0.05] },
   // round the rim (a ~32 mm grip tube): the fingers wrap the rim, the thumb lies along it on top
-  rim: { f: [0.95, 1.3, 0.75], thumb: [0.15, 0.05, 0.12, 0.15] },
+  rim: { f: [0.95, 1.3, 0.75], thumb: [0.6, 0, 0.2, 0.25] },
   // a lever knob / handbrake grip: a fist round the handle, the thumb over the fingers
-  lever: { f: [1.15, 1.35, 0.85], thumb: [0.75, 0.25, 0.45, 0.45] },
+  lever: { f: [1.15, 1.35, 0.85], thumb: [-0.3, 0.6, 0.7, 0.5] },
 };
 const CTRL = {   // on a Touch controller: index on the trigger, three fingers round the grip, thumb on the face
-  rest: [0.38, 0.5, 0.25], index: [0.95, 1.15, 0.6], grip: [1.2, 1.45, 0.85], idle: [0.4, 0.5, 0.28],
-  thumbUp: [0.1, 0.0, 0.1, 0.1], thumbOn: [0.55, 0.15, 0.35, 0.3],
+  rest: [0.5, 0.7, 0.35], index: [0.95, 1.15, 0.6], grip: [1.2, 1.45, 0.85], idle: [0.4, 0.5, 0.28],
+  thumbUp: [0.05, 0.2, 0.05, 0.05], thumbOn: [-0.15, 0.5, 0.35, 0.3],
 };
 const SPLAY = { index: 0.06, middle: 0, ring: -0.05, pinky: -0.11 };   // fingers fan out a little when open
 const TAU_FINGER = 0.07;   // s: finger time constant (trigger / grip feel immediate, a pose change still eases)
@@ -99,11 +100,11 @@ class HandRig {
         const P = POSE[spec.mode] || POSE.open; f = P.f; thumb = P.thumb; splayK = spec.mode === 'open' ? 1 : 0.15;
         for (const n of ['index', 'middle', 'ring', 'pinky']) this.fingerTargets(n, f, splayK);
       }
-      // thumb: opposition swings the metacarpal across the palm (about the joint's own Y), then flexion
+      // thumb: the metacarpal swings out / across the palm (about its own Y) and rolls toward the fingers, then flexion
       if (spec.thumbEuler) { for (let j = 0; j < 3; j++) T[1 + j].copy(this.loc0[1 + j].q).multiply(_q.setFromEuler(_e.fromArray(spec.thumbEuler[j]))); thumb = null; }
       if (thumb) {
-      const [opp, f0, f1, f2] = thumb;
-      T[1].copy(this.loc0[1].q).multiply(_q.setFromEuler(_e.set(-f0, this.side * -opp, this.side * -opp * 0.4)));
+      const [abd, roll, f1, f2] = thumb;
+      T[1].copy(this.loc0[1].q).multiply(_q.setFromEuler(_e.set(0, this.side * -abd, this.side * roll)));
       T[2].copy(this.loc0[2].q).multiply(_q.setFromAxisAngle(_x.set(1, 0, 0), -f1));
       T[3].copy(this.loc0[3].q).multiply(_q.setFromAxisAngle(_x.set(1, 0, 0), -f2));
       }
