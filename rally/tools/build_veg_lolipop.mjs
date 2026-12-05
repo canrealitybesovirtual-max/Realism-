@@ -114,18 +114,21 @@ function rings(pts, eps) {
   for (const g of groups.values()) { if (g.length < 5) continue;
     const cx = g.reduce((s, q) => s + q[0], 0) / g.length, cz = g.reduce((s, q) => s + q[1], 0) / g.length, d = g.map(([x, z]) => Math.hypot(x - cx, z - cz));
     const m = d.reduce((s, v) => s + v, 0) / d.length, sd = Math.sqrt(d.reduce((s, v) => s + (v - m) ** 2, 0) / d.length);
-    if (m > 0.008 && m < 0.8 && sd / m < 0.35) out.push({ cx, cz, r: m }); }
+    if (m > 0.008 && m < 0.8 && sd / m < 0.35) out.push({ cx, cz, r: m, n: g.length }); }
   return out;
 }
-function trunkRadius(prims, h) {
-  let ax = [0, 0], r = 0;
-  for (const y of [0.15, 0.4, 0.65, 0.9, 1.1, h].filter(v => v <= h)) {
-    const pts = cutPts(prims, y), rs = [0.04, 0.08, 0.13].flatMap(eps => rings(pts, eps)); if (!rs.length) continue;
-    // the trunk is the biggest ring near the axis (branch stubs cut into small rings too)
-    const near = rs.filter(q => Math.hypot(q.cx - ax[0], q.cz - ax[1]) < Math.max(0.3, r * 2)).sort((a, b) => b.r - a.r);
-    if (!near.length) continue; ax = [near[0].cx, near[0].cz]; r = near[0].r;
+// returns { base: [x, z] trunk centre, r: radius at h }; seed = biggest ring 0.2-0.8 m up, then followed upward
+// (nearest ring at least half as big as the one below)
+function trunkRing(prims, y0, h) {
+  const at = y => { const pts = cutPts(prims, y0 + y); return [0.04, 0.08, 0.13].flatMap(eps => rings(pts, eps)); };
+  const seed = [0.2, 0.3, 0.5, 0.8].flatMap(at).filter(q => q.r < 0.7 && q.n >= 7).sort((a, b) => b.r - a.r)[0];
+  if (!seed) return null;
+  let cur = seed;
+  for (const y of [0.55, 0.8, 1.05, h].filter(v => v <= h)) {
+    const nx = at(y).filter(q => q.r > cur.r * 0.5 && q.r < cur.r * 1.6).sort((a, b) => Math.hypot(a.cx - cur.cx, a.cz - cur.cz) - Math.hypot(b.cx - cur.cx, b.cz - cur.cz))[0];
+    if (nx && Math.hypot(nx.cx - cur.cx, nx.cz - cur.cz) < Math.max(0.3, cur.r * 2)) cur = nx;
   }
-  return r;
+  return { base: [seed.cx, seed.cz], r: cur.r };
 }
 async function rawRGBA(png) { const { data, info } = await sharp(Buffer.from(png)).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); return { data, w: info.width, h: info.height }; }
 // push colour into uncovered texels so mipmaps / filtering never mix in the background (alpha-tested atlases)
@@ -234,19 +237,19 @@ async function prep() {
       const id = sp + T.n, M0 = T.lods[0][0].getWorldMatrix();
       // world arrays per LOD
       const lods = T.lods.map(nodes => nodes.flatMap(n => n.getMesh().listPrimitives().map(p => ({ role: P.role(p.getMaterial().getName()), mat: p.getMaterial(), ...primWorld(p, M0) }))));
-      // origin: ground at the lowest trunk point, x / z on the trunk axis (bark within 0.5 m of the bottom)
-      const all0 = lods[0]; let ymin = 1e9; for (const p of all0) for (let i = 1; i < p.pos.length; i += 3) ymin = Math.min(ymin, p.pos[i]);
-      const bx = [], bz = []; for (const p of all0) if (p.role === 'bark' || sp === 'birch') for (let i = 0; i < p.pos.length; i += 3) if (p.pos[i + 1] < ymin + 0.5) { bx.push(p.pos[i]); bz.push(p.pos[i + 2]); }
-      const off = [-pct(bx, 0.5), -ymin, -pct(bz, 0.5)];
+      // origin: ground at the lowest point, x / z on the trunk axis 0.3 m up; trunk radius at 1.3 m (breast height)
+      const all0 = lods[0]; let ymin = 1e9, ymax = -1e9; for (const p of all0) for (let i = 1; i < p.pos.length; i += 3) { ymin = Math.min(ymin, p.pos[i]); ymax = Math.max(ymax, p.pos[i]); }
+      const trunkAt = Math.min(1.3, (ymax - ymin) * 0.15), tr = trunkRing(all0.filter(p => p.role === 'bark' || sp === 'birch'), ymin, trunkAt);
+      if (!tr) console.warn(id, 'no trunk ring found: origin at the median of the lowest 0.5 m');
+      let off; if (tr) off = [-tr.base[0], -ymin, -tr.base[1]];
+      else { const bx = [], bz = []; for (const p of all0) for (let i = 0; i < p.pos.length; i += 3) if (p.pos[i + 1] < ymin + 0.5) { bx.push(p.pos[i]); bz.push(p.pos[i + 2]); } off = [-pct(bx, 0.5), -ymin, -pct(bz, 0.5)]; }
+      const trunkR = tr ? tr.r : 0;
       for (const L of lods) for (const p of L) for (let i = 0; i < p.pos.length; i += 3) { p.pos[i] += off[0]; p.pos[i + 1] += off[1]; p.pos[i + 2] += off[2]; }
       // measurements (LOD0)
       let height = 0, radius = 0; const leafPos = [];
       for (const p of all0) for (let i = 0; i < p.pos.length; i += 3) { height = Math.max(height, p.pos[i + 1]); radius = Math.max(radius, Math.hypot(p.pos[i], p.pos[i + 2])); if (p.role === 'leaf') leafPos.push(p.pos[i], p.pos[i + 1], p.pos[i + 2]); }
       const cp = crownProfile(Float32Array.from(leafPos));
       const crownRad = pct(Array.from({ length: leafPos.length / 3 }, (_, i) => Math.hypot(leafPos[i * 3], leafPos[i * 3 + 2])), 0.95);
-      // trunk radius at 1.3 m (breast height): cut the bark triangles with the plane, find the trunk ring round the
-      // axis (per 16 angular sectors the nearest cut point, re-centred 3 times; branches are always further out)
-      const trunkAt = Math.min(1.3, height * 0.15), trunkR = trunkRadius(all0.filter(p => p.role === 'bark' || sp === 'birch'), trunkAt);
       const small = height < 2.5;
       // crown attributes on foliage, birch LOD2 bark simplified
       for (const [L, prims] of lods.entries()) for (const p of prims) {

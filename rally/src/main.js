@@ -104,6 +104,7 @@ async function start(vr, override, xrReq) {
   const audio = new CarAudio(world); audio.start(); stage.audio = audio; pace.useAudio(audio.ctx, audio.voice);   // recorded engine / surfaces / crowd, recorded co-driver words
   const applyAudio = () => { if (audio.out) audio.out.gain.value = 0.5 * settings.volume; pace.on = settings.voice; pace.setVolume(settings.volume); }; applyAudio();
   await stage.ready.catch(e => console.warn('stage dressing', e));
+  Object.assign(G, { audio, stage, pace });
   onSettings(k => { applyAudio(); if (k === 'camera' && !renderer.xr.isPresenting) camMode = Math.max(0, CAMS.indexOf(settings.camera)); });
   const prof = $('prof'); let showProf = params.has('prof');
   const note = (t, ms = 1600) => { $('note').textContent = t; clearTimeout(note.h); note.h = setTimeout(() => $('note').textContent = '', ms); };
