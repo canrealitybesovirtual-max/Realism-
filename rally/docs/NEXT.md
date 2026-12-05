@@ -186,3 +186,12 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   turbo, intake / exhaust, ECU / anti-lag, gearbox, clutch, differentials, brakes, suspension, tyres,
   weight reduction, roll cage stiffness, lights, underbody protection, radiator, reliability / damage
   resistance), each changes the physics; repairs cost money.
+
+**G. Added by the owner (Dec 5)**
+- G1 Daily seed: everyone drives the same seeded stage each day; leaderboards, top-time ghosts, replays.
+- G2 Real wheel + pedals: USB steering wheels / pedals / shifters (Logitech, Thrustmaster via the
+  Gamepad API, per-device mapping and calibration); VR hand-tracking pinch to grab the wheel.
+- G3 Night stages: headlights + roof light pod (real light cones, shadowing near the car, dust in the
+  beams), night sky, reflective marker posts.
+- G4 Service area: a service park where the player personally modifies the car (walk around it,
+  open panels, fit upgrades / tyres, repair damage) between stages; uses package F's setup / upgrades.
