@@ -132,7 +132,7 @@ async function start(vr, override, xrReq) {
     for (const b of [audio.world3d, audio.dry]) if (b) b.gain.value = settings.volAmbient; audio.mix = { engine: settings.volEngine, effects: settings.volEffects }; }; applyAudio();   // engine / effects mix: read by src/fx/audio.js
   await stage.ready.catch(e => console.warn('stage dressing', e)); LS.mark('stage dressing', 0.8, 'Compiling shaders');
   await renderer.compileAsync(scene, camera).catch(e => console.warn('shader precompile', e)); LS.mark('shaders', 0.9, 'Streaming the terrain near the start');
-  Object.assign(G, { audio, stage, pace });
+  Object.assign(G, { audio, stage, pace, mirrors, mats, fx, weather, sky, board, view, getCam: () => camMode });   // tests (tools/tests/matrix.cjs)
   onSettings(k => { applyAudio(); if (k === 'camera' && !renderer.xr.isPresenting) camMode = Math.max(0, CAMS.indexOf(settings.camera));
     applyAssists(veh, settings, k); applyHud($('hud')); if (k === 'seatY' || k === 'seatZ') view.applySeat(); });
   applyHud($('hud'));

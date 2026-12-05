@@ -160,6 +160,12 @@ vec2 frameUV(vec2 cell, vec3 P){ vec3 d = octDec(cell / (uN - 1.)); vec3 x, y; f
 // the near-band trees here too" (mirrors). The pool keeps it at the camera otherwise.
 export const IMPREF = { value: new THREE.Vector3(1e9, 0, 0) };
 export const LODT = { value: 0 };   // s: clock of the LOD crossfades by time (world/vegpool.js keeps it)
+// Distance fades of the far band that end in another representation, never in nothing (world/vegpool.js, world/chunks.js):
+//  x, y: the horizon handover: impostors dither out over [x, y] m while the horizon mesh's canopy rises over the same
+//        range (chunks.js farMat), well inside the streamed radius, so chunks arriving / leaving at the edge are never seen
+//  z, w: thinning of small trees (the old far-chunk-LOD drop, now per tree and continuous): a thinned tree (aInst.x
+//        fraction > 0.05, per-tree random r in it) dithers out at z + r * w m; the big trees stay
+export const FARFADE = { value: new THREE.Vector4(1e9, 1e9 + 1, 1e9, 0) };
 function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
   const L = R.length;
   const m = depth ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: 0.5 })
@@ -168,7 +174,7 @@ function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
     Object.assign(s.uniforms, { uN: { value: n }, uImpR: { value: R }, uImpCy: { value: Cy }, tImpC: { value: cArr }, tImpN: { value: nArr }, uImpRef: IMPREF }, VU);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n#define IMP_LAYERS ${L}\n` + IMP_VERT + 'uniform vec3 uImpRef; varying vec3 vWgt; varying vec4 vCells; varying vec2 vCell2;')
       .replace('#include <begin_vertex>', `
-        int imL_ = int(aInst.x + .5); uR = uImpR[imL_]; uCy = uImpCy[imL_]; vImL = aInst.x;
+        int imL_ = int(aInst.x + .5); uR = uImpR[imL_]; uCy = uImpCy[imL_]; vImL = float(imL_);
         mat4 imM_ = modelMatrix; bool imOff_ = false;
         #ifdef USE_INSTANCING
         imM_ = modelMatrix * instanceMatrix;
@@ -190,6 +196,10 @@ function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
         #ifdef USE_INSTANCING
         if (uImpRef.x < 1e8 && abs(aInst.y) > 999.) { vImF = clamp((uLodT - (abs(aInst.y) - 1000.)) / .5, 0., 1.); if (aInst.y < 0.) vImF = 1. - vImF; if (vImF <= 0.) imOff_ = true; }   // occlusion switch: by time (world/vegpool.js FADE_T)
         else if (aInst.y > 1.5 && uImpRef.x < 1e8) { float lfD_ = aInst.y - 2., lfW_ = max(2.5, lfD_ * .12); vImF = clamp((distance(imM_[3].xyz, cameraPosition) - (lfD_ - lfW_)) / lfW_, 0., 1.); if (vImF <= 0.) imOff_ = true; }
+        { float fdD_ = distance(imM_[3].xz, cameraPosition.xz), fdR_ = aInst.x - float(imL_);   // horizon handover + small-tree thinning (FARFADE)
+          vImF *= clamp((uFarFade.y - fdD_) / (uFarFade.y - uFarFade.x), 0., 1.);
+          if (fdR_ > .05) { float thD_ = uFarFade.z + (fdR_ - .05) * 2.5 * uFarFade.w; vImF *= clamp((thD_ - fdD_) / (.2 * thD_), 0., 1.); }
+          if (vImF <= 0.) imOff_ = true; }
         #endif`}
         if (imOff_) transformed = vec3(0.);   // all four corners on one point: nothing rasterised
       `)
@@ -210,7 +220,7 @@ function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
         vec4 impS(highp sampler2DArray t){ return texture(t, cellUV(vCells.xy, vF0)) * vWgt.x + texture(t, cellUV(vCells.zw, vF1)) * vWgt.y + texture(t, cellUV(vCell2, vF2)) * vWgt.z; }`)
       .replace('#include <map_fragment>', `vec4 ic = impS(tImpC); diffuseColor *= ic;`)
       .replace('#include <alphatest_fragment>', 'if (diffuseColor.a < .45) discard;');
-    if (!depth) { s.uniforms.uLodT = LODT; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vImF; uniform float uLodT;'); }
+    if (!depth) { s.uniforms.uLodT = LODT; s.uniforms.uFarFade = FARFADE; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vImF; uniform float uLodT; uniform vec4 uFarFade;'); }
     if (!depth) s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vImF;')
       .replace('if (diffuseColor.a < .45) discard;', `if (diffuseColor.a < .45) discard;

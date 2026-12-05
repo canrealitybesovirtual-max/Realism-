@@ -1,0 +1,31 @@
+<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#888;overflow:hidden}</style>
+<script type="importmap">{"imports":{"three":"../../vendor/three/build/three.module.js","three/addons/":"../../vendor/three/addons/"}}</script></head><body>
+<script type="module">
+// Glove hands (src/people/hands.js) in every procedural pose, left and right: ?w&h. Row order: open, rim, lever,
+// controller idle, trigger, grip + trigger, thumb on the buttons. window.ready when drawn.
+import * as THREE from 'three';
+import { loadHands } from '../../src/people/hands.js';
+const P = new URLSearchParams(location.search), W = +(P.get('w') || 1200), H = +(P.get('h') || 420);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H); renderer.toneMapping = THREE.AgXToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace; document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x8a96a3);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.6)); const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(1, 2, 1.5); scene.add(sun);
+const cam = new THREE.PerspectiveCamera(30, W / H, 0.01, 10);
+// ?close: the left hand large, one column per pose, rows: back, thumb side, palm, fingertips
+const close = P.has('close'), view = P.get('view') || 'back';
+cam.position.set(close ? 0.36 : 0.45, close ? -0.15 : 0.25, close ? 1.0 : 1.1); cam.lookAt(close ? 0.36 : 0.45, close ? -0.12 : 0, 0);
+const poses = P.has('dbg') ? JSON.parse(P.get('dbg')) : [{ mode: 'open' }, { mode: 'rim' }, { mode: 'lever' }, { mode: 'ctrl' }, { mode: 'ctrl', trigger: 1 }, { mode: 'ctrl', trigger: 1, squeeze: 1 }, { mode: 'ctrl', squeeze: 1, touch: true }];
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const rows = close ? [[V(0, -1, 0), V(0, 0, 1)], [V(0, -1, 0), V(-1, 0, 0)], [V(0, -1, 0), V(0, 0, -1)], [V(0, 0, 1), V(0, 1, 0)]] : null;
+for (let i = 0; i < poses.length; i++) {
+  if (close) { for (let r = 0; r < rows.length; r++) { const h = (await loadHands()).Left; scene.add(h.group); h.place(V(i * 0.12, 0.1 - r * 0.17, 0), rows[r][0], rows[r][1]); h.pose(poses[i], 0); } continue; }
+  for (const [S, y] of [['Left', 0.08], ['Right', -0.12]]) {
+    const h = (await loadHands())[S]; scene.add(h.group);
+    // fingers down, the back of the hand to the camera (view=side: the thumb side of the left hand / pinky side of the right)
+    h.place(V(i * 0.15, y, 0), V(0, -1, 0), view === 'side' ? V(S === 'Left' ? -1 : 1, 0, 0) : V(0, 0, 1));
+    h.pose(poses[i], 0);
+  }
+}
+// a rim tube for the rim pose (left hand)
+renderer.render(scene, cam); window.ready = true;
+</script></body></html>
