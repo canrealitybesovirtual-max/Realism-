@@ -462,11 +462,42 @@ Owner: "gravel doesn't look deep, snow too, mud also; check anything causing bad
     mirror fix: 13 mid-drive compiles -> 1 (the car paint's alpha-tested shadow-depth variant); the warm
     caster now carries a map + alphaTest to match it, not yet re-probed.
   - Quest perf left open (perf pass, rendering agent):
-    - A terrain chunk's first upload is still whole (one chunk build per frame limits it to ~1 MB a
-      frame); a pooled geometry per LOD filled by bufferSubData slices (as the horizon now is) would fix it.
-    - The car is 42 draws / 158k tris in the main pass and casts all of it into the near cascade:
-      merge its static parts per material and give it a low-poly shadow proxy.
-    - Terrain 64-65 draws: merge LOD 2/3 chunks into larger draws.
+    - Done (car / terrain pass): see "Car and terrain draw calls" below.
     - Multiview (OCULUS_multiview) needs a three.js upgrade past r170; dynamic resolution is not
       practical with r170's projection layers (foveation already rises when frames run late).
     - Real headset numbers: check ?prof on the Quest (trees near / occl ms line).
+
+## Car and terrain draw calls (Quest perf, Dec 5)
+- Car (src/car/carModel.js, controls.js, src/render/look.js): its static parts all have different materials,
+  so merging by material saves nothing; the draws went instead:
+  - wheels: tyre / rim / disc each one InstancedMesh for all four wheels (wheel 0's geometry, turned 180 deg
+    for the other side; matrices from the suspension / steer / spin groups in sync()): 12 -> 3 draws. The
+    dirt shader takes the instance matrix into account.
+  - cockpit controls (pedals, handbrake, shifter) stay in the interior's draw: vertices tagged by part
+    (aCtl), the interior material moves each part by its pivot matrix (uCtl): 6 -> 1 draw.
+  - shadow proxy: the LOD1 hull (paint, body, interior; 15.7k tris) merged into one mesh drawn only into the
+    shadow maps (look.js addShadowOnly / LOOK.shadowOnly: visible only inside shadowMap.render) and LOD1
+    tyres instanced (shadow only); the LOD0 parts cast nothing. The crew (skinned) still casts; the
+    pacenote book does not. Car in the shadow pass: ~28 draws / 160k tris -> ~5 / 71k (40k of it the crew).
+  - Quest (q.carLite): cockpit view (desktop cockpit, VR) draws only the exterior triangles visible from the
+    seat: assets/cars/fabia_cockpit.json from tools/build_cockpit_vis.cjs (ID renders from a 3 x 3 x 3 grid
+    of head positions, x +-0.26, y -0.28..+0.3, z -0.35..+0.45 m around the eye: seat adjustment + head
+    movement; grown by two rings of neighbours). Parts with <= 8 sliver triangles seen (body_4 underside,
+    body_5 engine bay, glass_1) and the wheels are hidden; paint 22.9k -> 8.3k, body_2 11.1k -> 4.1k. Chase
+    view: LOD1 interior (3k tris instead of 32k) and steering wheel; the pre-stage walk-round keeps the
+    full car. The contact shadow under the car is hidden in the cockpit. Re-run the tool after
+    tools/build_cars.mjs changes a car (a part whose triangle count differs is drawn whole).
+  - Car in the main pass, Quest: cockpit 31 draws / 144k tris -> 15.5 / 91k; chase 40 / 158k -> 24 / 124k.
+- Terrain (src/world/chunks.js):
+  - LOD 2 / 3 chunks (no road, no shadows) are slots in 4 x 4-chunk block meshes: a chunk writes its slot's
+    vertex ranges and the block's compact index (bufferSubData ranges), empty blocks return to a pool with
+    their GPU buffers. Terrain in the main pass at 2600: 28 draws -> 14 (5 blocks + 9 near chunks).
+  - Near chunks (LOD 0 / 1) built while driving no longer upload whole: an uploader mesh (empty draw
+    range, frustumCulled off) carries ~110 KB of the new chunk's attributes per frame (three uploads a
+    drawn object's attributes even when the range is empty); the chunk swaps in (old chunk or block slot
+    out) when all of it is up. A cancelled chunk's buffers are freed through a throwaway geometry. If the
+    scene is not drawn for 8 updates (loading screens) everything staged is shown at once.
+  - Left open: a far chunk turning near (LOD 2 -> 1 at ~180 m) shows its road a few frames later than
+    before (staging). Chunks next to the car that have no near ground drawn (after a reset / restart) are
+    shown at once (whole upload), as before.
+

@@ -370,6 +370,7 @@ async function makeCrew(root, sw, eye, hasModelDriver, opts) {
     root.add(c.root); c.root.position.copy(H).sub(h); c.recline.copy(rec).multiplyScalar(0.6);
   }
   for (const x of [d, c]) x?.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  for (const x of [d, c]) x?.book?.traverse(o => { o.castShadow = false; });   // the pacenote book's shadow is lost in the cabin's
   const footLen = x => x ? local(x, x.bones.Left.foot).distanceTo(local(x, x.bones.Left.toe)) : 0.14, dFoot = footLen(d);
   const V = () => new THREE.Vector3(), C = V(), Nn = V(), look = V(), lft = V(), q = new THREE.Quaternion(), tiny = new THREE.Vector3(1e-4, 1e-4, 1e-4), one = new THREE.Vector3(1, 1, 1);
   const t0 = V(), t1 = V(), f0 = V(), f1 = V(), eyeW = V();

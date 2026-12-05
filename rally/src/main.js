@@ -182,12 +182,12 @@ async function start(vr, override, xrReq) {
     else if (net) net.phases(st, veh, inp, dt, mpCtx);   // host-authoritative countdown, finish checks, spectating
     else if (st.phase === 'loading') {   // pre-stage: walk round the car as soon as the ground around it is in; the start waits for the rest
       const walk = preOn ? nearFrac(chunks, veh.p, WALK_R, false) : 0, all = (frames & 7) === 0 || walk >= 1 ? nearFrac(chunks, veh.p, startR(q), !preOn) : -1;
-      if (all >= 0) board.progress(0.9 + 0.1 * (preOn ? walk : all), preOn ? 'Ground around the car' : 'Terrain near the start');
-      if (walk >= 1 || all >= 1) { LS.hide(); if (preOn) { st.phase = 'prestage'; st.ready = all >= 1; vload?.stop(); board.standing(); scene.add(board.group); prestage.begin(); } else { st.phase = 'count'; st.cd = params.has('nocount') ? 0.01 : 3.5; } }
+      if (all >= 0) board.progress(0.9 + 0.09 * (preOn ? walk : all), preOn ? 'Ground around the car' : 'Terrain near the start');
+      if (walk >= 1 || all >= 1) { LS.hide(); if (preOn) { st.phase = 'prestage'; st.ready = false; vload?.stop(); board.standing(); scene.add(board.group); prestage.begin(); } else { st.phase = 'count'; st.cd = params.has('nocount') ? 0.01 : 3.5; } }
       veh.in.throttle = veh.in.brake = 0; veh.in.handbrake = 1; }
     else if (st.phase === 'count') { st.cd -= dt; const c = Math.ceil(st.cd); if (c !== st.lastC && c >= 0) { note(c ? String(c) : 'GO', 900); st.lastC = c; audio.beep(c ? 600 : 1200); pace.count(c); } if (st.cd <= 0) { st.phase = 'run'; pace.reset(veh.s); } Object.assign(veh.in, { throttle: inp.throttle * 0.6, brake: 0, steer: 0, handbrake: 1 }); }
     else if (st.phase === 'prestage') { veh.in.throttle = veh.in.brake = veh.in.steer = 0; veh.in.handbrake = 1;
-      if (!st.ready && (frames & 7) === 0) { const f = nearFrac(chunks, veh.p, startR(q), false); st.ready = f >= 1; board.progress(st.ready ? 1 : 0.6 + 0.4 * f, 'Streaming the stage', st.ready ? (xr ? 'Ready: walk to the driver\'s door, A gets in' : 'Ready: walk to the driver\'s door, F gets in') : 'Walk round the car while the stage loads'); }
+      if (!st.ready && (frames & 7) === 0) { const f = nearFrac(chunks, veh.p, startR(q), false); st.ready = f >= 1; board.progress(st.ready ? 1 : 0.9 + 0.09 * f, 'Streaming the stage', st.ready ? (xr ? 'Ready: walk to the driver\'s door, A gets in' : 'Ready: walk to the driver\'s door, F gets in') : 'Walk round the car while the stage loads'); }
       board.tick(); }
     else if (st.phase === 'run') { Object.assign(veh.in, apK ? autopilot(veh, road, apK) : inp); st.t += wall;
       if (st.split.length < splits.length && veh.s >= splits[st.split.length]) { st.split.push({ s: splits[st.split.length], t: st.t }); note(`SPLIT ${st.split.length}  ${fmt(st.t)}`, 2500); } if (veh.s >= st.finish) { st.phase = 'done'; const b = st.best ? Math.min(st.best, st.t) : st.t; localStorage.setItem('rally.best.' + worldCode(world), b); const nb = !st.best || st.t < st.best; note(`FINISH  ${fmt(st.t)}${st.best && st.t < st.best ? '  NEW BEST' : ''}`, 8000); st.best = b; if (!net) finishRun(nb); } }
@@ -207,6 +207,7 @@ async function start(vr, override, xrReq) {
       rig.position.set(0, 0, 0); rig.quaternion.identity(); view.update(dt, veh, camMode);
     }
     car.cockpit.visible = camMode === 0 || !!xr || pre; car.setView?.(pre ? 'pre' : camMode === 0 || xr ? 'cockpit' : 'chase');
+    if (q.carLite) contact.visible = pre || !(camMode === 0 || xr);   // Quest: the under-car occlusion cannot be seen from the seat
     vrs.update(dt, veh, st, road, note);   // XR only: wheel follows the hands, dash HUD, haptics, jolt vignette, foveation
     const loadingFast = st.phase === 'loading' && !xr;   // behind the loading screen: build chunks with most of the frame, draw only now and then
     const vrLoading = st.phase === 'loading' && xr && vload;   // headset: only the map panel is drawn, so most of the frame builds chunks

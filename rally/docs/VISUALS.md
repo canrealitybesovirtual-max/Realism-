@@ -59,6 +59,10 @@ rally photos before it is called done.
 | Static impostor band (per-chunk blocks in one shared buffer, only arrivals / removals / visibility ranges upload; shader hides what the near bands draw), shader warm-up of every band / shadow-depth variant during loading, one chunk build per frame | vegpool.js, veg.js, look.js, chunks.js | yes | yes |
 | Texture sizes | WebP 1024 hi / 512 lo, KTX2 when toktx is available | hi | lo |
 | Mirrors: one rear camera into a shared target; on Quest the target is flagged like the XR target (tone-mapped, sRGB-encoded RGBA8) so its draws reuse the main pass's shader programs (no mid-drive compiles); near bands hidden, impostors for the trees | mirrors.js | 512 x 256 half-float, every frame | 256 x 128, every 3rd frame, view 260 m, trees < 120 m |
+| Car draw calls: wheels instanced (one draw per tyre / rim / disc kind for all four), the five cockpit controls ride in the interior's draw (per-vertex part tag, pivot matrices in the vertex shader), pacenote book 3 meshes | carModel.js, controls.js, driver.js | yes | yes |
+| Car shadow proxy: the LOD1 hull (paint, body, interior) merged into one shadow-map-only draw + LOD1 tyres instanced; the full model casts nothing (crew still casts) | carModel.js, look.js addShadowOnly | yes | yes |
+| Cockpit view: only the exterior triangles visible from the seat (head box covering seat adjustment and head movement, precomputed in tools/build_cockpit_vis.cjs -> assets/cars/<id>_cockpit.json); wheels, underside and engine bay not drawn. Chase view: LOD1 cabin and steering wheel | carModel.js setView | no | yes |
+| Far terrain blocks: LOD 2 / 3 chunks drawn as one mesh per 4 x 4 chunks (fixed slot per chunk, slot + compact index uploaded as ranges, pooled); near chunks built while driving upload ~110 KB per frame through an empty-range uploader mesh and swap in when complete | chunks.js | yes | yes |
 | XR render target: fixed foveation, framebuffer scale (three r170 has no multiview; vr.js raises foveation when frames run late) | quality.js, vr.js | 0, 1.2 | 1, 0.9 |
 
 ## Light model (src/render/sky.js, look.js)

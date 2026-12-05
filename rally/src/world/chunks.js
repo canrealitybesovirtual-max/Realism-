@@ -111,6 +111,7 @@ export class Chunks {
   }
   lodFor(d) { const s = this.q.lodScale; return d < RINGS[0] * s ? 0 : d < RINGS[1] * s ? 1 : d < RINGS[2] * s ? 2 : 3; }
   update(pos, vel, budgetMs = 4) {
+    this.pcell = [Math.floor(pos.x / CHUNK), Math.floor(pos.z / CHUNK)];
     this.focus.copy(pos).addScaledVector(vel, 2.0); this.farUpdate(pos); this.farStep(); this.stageStep();   // predictive: where the car will be in 2 s
     const R = this.q.view, f = this.focus, cr = Math.ceil(R / CHUNK), fcx = Math.floor(f.x / CHUNK), fcz = Math.floor(f.z / CHUNK);
     const want = [];
@@ -184,7 +185,10 @@ export class Chunks {
     if (far) { this.unshow(k, c, true); this.blockPut(k, d); c.slot = true; }
     else {
       g.userData = { lod: d.lod, inst }; g.matrixAutoUpdate = false; g.updateMatrix(); g.traverse(o => { if (o !== g) { o.matrixAutoUpdate = false; o.updateMatrix(); } });
-      if (this.streaming) this.stage(k, c, g); else this.show(k, c, g);
+      // staged while driving; at once while loading, or when the car stands on / next to a chunk that has no near
+      // ground drawn yet (after a reset or a restart moved it)
+      const pc = this.pcell, urgent = !c.group && pc && Math.abs(d.cx - pc[0]) <= 1 && Math.abs(d.cz - pc[1]) <= 1;
+      if (this.streaming && !urgent) this.stage(k, c, g); else this.show(k, c, g);
     }
     this.live.set(k, c);
     this.colliders.set(k, obst);
@@ -260,6 +264,11 @@ export class Chunks {
       this.uplDrop(u); }
     P.g.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
   }
+  finish(c) {
+    const P = c.pend, u = P.ug;
+    if (u) { for (const n of Object.keys(u.attributes)) u.deleteAttribute(n); u.setIndex(null); this.uplDrop(u); }   // drop the carrier only, not the buffers
+    this.stageQ.splice(this.stageQ.indexOf(c), 1); c.pend = null; this.show(P.k, c, P.g);
+  }
   uplDrop(u) { if (this.upl.geometry === u) this.upl.geometry = this.uplIdle; u.dispose(); }
   stageStep() {
     if (!this.upl) {
@@ -269,11 +278,13 @@ export class Chunks {
     }
     const c = this.stageQ[0]; if (!c) { this.upl.visible = false; return; }
     const P = c.pend;
-    if (P.ug && this.upl.geometry === P.ug) { if (!this.uplSeen) return; P.i++; }   // the renderer took the last step
-    if (P.i >= P.steps.length) {   // all of it is on the GPU: swap it in
-      const u = P.ug; for (const n of Object.keys(u.attributes)) u.deleteAttribute(n); u.setIndex(null); this.uplDrop(u);   // drop the carrier only, not the buffers
-      this.stageQ.shift(); c.pend = null; this.show(P.k, c, P.g); this.stageStep(); return;
+    if (P.ug && this.upl.geometry === P.ug) {   // the renderer took the last step?
+      // the scene is not being drawn (loading screens, headset loading panel): put everything up at once
+      if (!this.uplSeen) { if (++this.uplWait > 8) { this.uplWait = 0; while (this.stageQ.length) this.finish(this.stageQ[0]); } return; }
+      P.i++;
     }
+    this.uplWait = 0;
+    if (P.i >= P.steps.length) { this.finish(c); this.stageStep(); return; }   // all of it is on the GPU: swap it in
     const st = P.steps[P.i], u = P.ug || (P.ug = new THREE.BufferGeometry());
     for (const n of Object.keys(u.attributes)) u.deleteAttribute(n);
     st.attrs.forEach((a, j) => u.setAttribute('a' + j, a)); u.setIndex(st.index); u.setDrawRange(0, 0);
