@@ -105,7 +105,7 @@ export class Dust {
       if (this.life[i] <= 0) continue;
       const a = (this.age[i] += dt); if (a >= this.life[i]) { this.life[i] = 0; continue; }
       // air drag pulls the puff to the wind; the heavy part settles at first, then the fines hang / rise a little
-      const k = Math.min(1, dt * (a < 0.6 ? 1.6 : 0.7));
+      const k = Math.min(1, dt * (a < 0.8 ? 1.1 : 0.6));   // the car's wake carries a fresh puff along at first (initial speed ~0.6 x the car's)
       V[i * 3] += (wx - V[i * 3]) * k; V[i * 3 + 2] += (wz - V[i * 3 + 2]) * k; V[i * 3 + 1] += (0.12 - V[i * 3 + 1]) * k;
       P[i * 3] += V[i * 3] * dt; P[i * 3 + 1] += V[i * 3 + 1] * dt; P[i * 3 + 2] += V[i * 3 + 2] * dt;
       const d = (P[i * 3] - cx) * fx + (P[i * 3 + 1] - cy) * fy + (P[i * 3 + 2] - cz) * fz;
@@ -117,7 +117,7 @@ export class Dust {
     const ps = this.iPS.array, ca = this.iCA.array, rv = this.iRV.array;
     for (let j = 0; j < n; j++) {
       const i = ord[j], t = this.age[i] / this.life[i], gr = this.grow[i];
-      const s = this.s0[i] * (1 + gr * (1 - Math.exp(-this.age[i] / 1.4))) + 0.18 * this.age[i];
+      const s = this.s0[i] * (1 + gr * (1 - Math.exp(-this.age[i] / 0.8))) + 0.22 * this.age[i];
       // opacity: quick fade in, thins as it spreads (the same dust over a bigger area), fades out at the end
       const al = this.a0[i] * Math.min(1, this.age[i] / 0.25) * (1 - smooth(0.45, 1, t)) * Math.pow(this.s0[i] / s, 0.6);
       ps[j * 4] = P[i * 3]; ps[j * 4 + 1] = P[i * 3 + 1]; ps[j * 4 + 2] = P[i * 3 + 2]; ps[j * 4 + 3] = s;
