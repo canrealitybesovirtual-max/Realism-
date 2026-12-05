@@ -95,13 +95,15 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
   root.add(book);
 
   const hands = { Left: null, Right: null }, free = { Left: null, Right: null }, wheel = { center: new THREE.Vector3(), normal: new THREE.Vector3(), has: false };
+  const spineQ = B.spine ? B.spine.quaternion.clone() : null;
   const feet = { Left: null, Right: null }, lean = { on: false, eye: new THREE.Vector3(), d: new THREE.Vector3() };
   let look = null, lookW = 0;
   const yaw = { v: 0, p: 0 };
   const api = {
     root, model, mixer, clips, book, poseRef: ref, hipsRestY, bones: B,
     eyeRest: null,   // the character's eye in the root frame (set by the seat code); setLean() moves the body from it
-    recline: new THREE.Vector3(),   // constant neck offset (root frame): leans the clip's upright torso back into a reclined seat
+    recline: new THREE.Vector3(),
+    legScale: 1,    // the model's legs are short for its torso: scaled at the hip so the feet reach real pedals   // constant neck offset (root frame): leans the clip's upright torso back into a reclined seat
     get pose() { return pose; },
     setPose,
     // play any library clip (e.g. from anim_library.glb) on this rig
@@ -134,7 +136,10 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
     setLean(eye) { lean.on = !!eye && !!api.eyeRest; if (lean.on) lean.eye.copy(eye); },
     setClip(center, r = 0.2) { clipU.uClipR.value = center ? r : 0; if (center) clipU.uClipC.value.copy(center); },
     update(dt) {
+      if (B.spine) B.spine.quaternion.copy(spineQ);   // the lean below is relative: start from the clip's spine every frame
       mixer.update(dt);
+      if (B.spine) spineQ.copy(B.spine.quaternion);
+      if (api.legScale !== 1) for (const S of ['Left', 'Right']) B[S].up?.scale.setScalar(api.legScale);
       root.updateMatrixWorld(true);
       const rq = root.getWorldQuaternion(_rq);
       // lean: move the neck by the head's offset from the calibrated eye (clamped: the seat back stops a
@@ -144,7 +149,9 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
       lean.d.lerp(want, Math.min(1, dt * 12));
       if ((lean.d.lengthSq() > 1e-6 || api.recline.lengthSq() > 0) && B.spine) {
         const n0 = B.neck.getWorldPosition(new THREE.Vector3()), n1 = root.worldToLocal(n0.clone()).add(lean.d).add(api.recline); root.localToWorld(n1);
+        const nq = B.neck.getWorldQuaternion(_q2);
         aimBone(B.spine, n0, n1);
+        setWorldQuat(B.neck, nq);   // the head keeps its direction (a reclined driver still looks ahead)
       }
       // the pacenote book stays in the co-driver's hands when the torso leans
       if (book.visible && mid0) { const m = handMid(_v); book.position.copy(bookPos0).add(m).sub(mid0); }

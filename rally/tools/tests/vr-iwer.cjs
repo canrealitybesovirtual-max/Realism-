@@ -50,11 +50,11 @@ async function waitFor(page, fn, arg, ms, what) { const t = Date.now(); while (D
     check(g1.held && g1.mode === 'both', 'both emulated controllers grab the rim', JSON.stringify(g1));
     for (let i = 1; i <= 9; i++) { await put(0.1 * i); await frames(1); }
     await frames(2);
-    const g2 = await page.evaluate(() => { const G = __rally(); return { th: G.vrs.theta, inp: G.input.vrWheel, steer: G.veh.steer, sw: G.car.sw ? -G.car.sw.rotation.z : null, gl: G.vrs.gloves.left.visible && G.vrs.gloves.right.visible, hud: G.vrs.hud.mesh.visible, hudKey: G.vrs.hud.key }; });
+    const g2 = await page.evaluate(() => { const G = __rally(); return { th: G.vrs.theta, inp: G.input.vrWheel, steer: G.veh.steer, sw: G.car.sw ? -G.car.sw.rotation.z : null, gl: (() => { const c = G.vrs.crewHands(), d = G.car.crew?.driver; if (!c?.left?.rim || !c?.right?.rim || !d) return false; const hp = d.bones.Left.hand.getWorldPosition(c.eye.clone()); return +hp.distanceTo(c.left.p).toFixed(3); })(), hud: G.vrs.hud.mesh.visible, hudKey: G.vrs.hud.key }; });
     check(Math.abs(g2.th - 0.9) < 0.03, 'hands turned 0.9 rad CCW -> wheel angle', g2.th.toFixed(3));
     check(g2.inp > 0.3 && g2.steer > 0.1, 'steering input left, road wheels follow', `input ${g2.inp?.toFixed(3)} road ${g2.steer.toFixed(3)} rad`);
     check(g2.sw == null || Math.abs(g2.sw - g2.th) < 1e-6, 'visible wheel follows the hands');
-    check(g2.gl && g2.hud && /\|/.test(g2.hudKey), 'gloves and dash HUD drawn', g2.hudKey);
+    check(g2.gl !== false && g2.gl < 0.15 && g2.hud && /\|/.test(g2.hudKey), 'driver\'s own hands on the rim (wrist within 15 cm of the grip) and dash HUD drawn', g2.gl + ' m ' + g2.hudKey);
     // drive a little: throttle via the right trigger, surface rumble pulses
     await page.evaluate(() => __iwer.controllers.right.updateButtonValue('trigger', 1));
     await waitFor(page, () => Math.abs(__rally().veh.speed) > 6, null, 300000, 'car moving');

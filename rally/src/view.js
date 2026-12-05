@@ -1,0 +1,53 @@
+// Desktop cameras (cockpit, chase, bonnet) with the player's view settings (src/ui/settings.js):
+// field of view, camera shake, chase distance and height. The seat offset (height, fore / aft) moves
+// the car's eye point, which the VR rig uses too (applySeat). Nothing here allocates per frame.
+import * as THREE from 'three';
+import { settings } from './ui/settings.js';
+
+const qY180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+const ROUGH = { gravel: 1, mud: 0.7, snow: 0.5, ice: 0.15, sand: 0.8, asphalt: 0.25, grass: 0.9 };
+
+export class DesktopView {
+  // car.eye: the driver's eye in car space (after any co-driver mirroring)
+  constructor(camera, car, cogH) {
+    this.camera = camera; this.car = car; this.cogH = cogH;
+    this.eye0 = car.eye ? car.eye.clone() : new THREE.Vector3();
+    this.chase = new THREE.Vector3(); this.look = new THREE.Vector3(); this.init = false;
+    this.vPrev = new THREE.Vector3(); this.acc = new THREE.Vector3(); this.off = new THREE.Vector3(); this.offV = new THREE.Vector3();
+    this._a = new THREE.Vector3(); this._b = new THREE.Vector3(); this._q = new THREE.Quaternion(); this.t = 0;
+    this.applySeat();
+  }
+  // seat height / fore-aft from the settings onto the eye point (desktop cockpit and the VR rig)
+  applySeat() { if (this.car.eye) this.car.eye.set(this.eye0.x, this.eye0.y + settings.seatY, this.eye0.z + settings.seatZ); }
+  reset() { this.init = false; }
+  // mode 0 cockpit, 1 chase, 2 bonnet
+  update(dt, veh, mode) {
+    const cam = this.camera, S = settings; this.t += dt;
+    // body-frame acceleration (smoothed) and road vibration drive a sprung head offset
+    if (dt > 0) { this._a.copy(veh.v).sub(this.vPrev).divideScalar(dt); this.vPrev.copy(veh.v); this.acc.lerp(this._a, 1 - Math.exp(-dt * 20)); }
+    if (mode !== 1) {
+      const k = S.shake, eye = mode === 0 ? this.car.eye : this._b.set(0, 0.95 - this.cogH, 0.9);
+      if (k > 0 && dt > 0) {
+        this._q.copy(veh.q).invert(); const a = this._a.copy(this.acc).applyQuaternion(this._q);   // car frame
+        const sp = Math.abs(veh.speed), rough = ROUGH[veh.wheels[0].surf] ?? 0.5;
+        const vib = 0.0016 * k * rough * Math.min(1, sp / 25);
+        const tx = -a.x * 0.0012 * k + vib * Math.sin(this.t * 37.1) * Math.sin(this.t * 11.3), ty = -Math.max(-12, Math.min(12, a.y)) * 0.002 * k + vib * Math.sin(this.t * 43.7 + 1.3), tz = -a.z * 0.0010 * k;
+        // critically damped spring toward the target (about 9 Hz): the head lags the body a little
+        const w = 56, dx = tx - this.off.x, dy = ty - this.off.y, dz = tz - this.off.z;
+        this.offV.x += (w * w * dx - 2 * w * this.offV.x) * dt; this.offV.y += (w * w * dy - 2 * w * this.offV.y) * dt; this.offV.z += (w * w * dz - 2 * w * this.offV.z) * dt;
+        this.off.addScaledVector(this.offV, dt); this.off.clampLength(0, 0.05);
+      } else { this.off.set(0, 0, 0); this.offV.set(0, 0, 0); }
+      cam.position.copy(eye).add(this.off).applyQuaternion(veh.q).add(veh.p); cam.quaternion.copy(veh.q).multiply(qY180);
+      cam.fov = S.fov;
+    } else {
+      const f = veh.forward, dir = veh.v.lengthSq() > 4 ? this._a.copy(veh.v).setY(0).normalize() : this._a.copy(f).setY(0).normalize();
+      dir.lerp(this._b.copy(f).setY(0).normalize(), 0.5).normalize();
+      const want = this._b.copy(veh.p).addScaledVector(dir, -S.chaseDist); want.y += S.chaseHeight;
+      if (!this.init) { this.chase.copy(want); this.look.copy(veh.p); this.init = true; }
+      this.chase.lerp(want, 1 - Math.exp(-dt * 6)); cam.position.copy(this.chase);
+      this.look.lerp(this._b.copy(veh.p).setY(veh.p.y + 0.8), 1 - Math.exp(-dt * 12)); cam.lookAt(this.look);
+      cam.fov = S.fov - 6 + Math.min(10, Math.abs(veh.speed) * 0.15);
+    }
+    cam.updateProjectionMatrix();
+  }
+}

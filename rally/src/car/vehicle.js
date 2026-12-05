@@ -136,7 +136,7 @@ export class Vehicle {
       L: 0, Lprev: 0, dist: 0, distPrev: 0, defl: 0, contact: false, omega: 0, angle: 0, spin: 0, ux: 0, uy: 0, kappa: 0, tanA: 0,
       fz: 0, fx: 0, fy: 0, vx: 0, vy: 0, D: 0, cdx: 0, cdy: 0, wLow: 0, S: TYRE.gravel, mx: 1, ax: 0, tb: 0, fxA: 0, fyA: 0,
       surf: 'gravel', temp: 0.5, wear: 0, cp: v3(), n: v3(0, 1, 0), ef: v3(), el: v3(), r: v3(), slipV: 0, onRoad: true, info: {} }));
-    this.assist = new Assists(); this.boost = 1; this.stalled = false; this.yawRate = 0; this.vLat = 0; this.thrIn = 0; this.brkIn = 0; this.hbIn = 0;
+    this.assist = new Assists(); this.boost = 1; this.stalled = false; this.yawRate = 0; this.vLat = 0; this.tqMax = 0; this.thrIn = 0; this.brkIn = 0; this.hbIn = 0;
     this.configure();
     this.wheelT = new Float64Array(4);
     this.in = { throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 1 };
@@ -316,12 +316,13 @@ export class Vehicle {
     const shifting = this.shiftT > 0; this.shiftT = Math.max(0, this.shiftT - dt);
     const rpm = this.omegaE * RPM;
     if (rpm > U.revCut) this.cutT = 0.035; else this.cutT = Math.max(0, this.cutT - dt);
-    const thrEff = shifting || this.cutT > 0 || this.stalled ? 0 : thr * A.tcK;
+    const thrEff = shifting || this.cutT > 0 || this.stalled ? 0 : thr * A.tcK;   // TC: ignition cut
     // turbo spool: only a bigger turbo (turboLag > 0) lags; anti-lag keeps it spooled off throttle
     if (C.turboLag > 0) { const b = Math.max(thrEff, C.als) * clamp((rpm - 1800) / 2200, 0, 1); this.boost += (b - this.boost) * Math.min(1, dt / C.turboLag); } else this.boost = 1;
     const tq = torqueAt(rpm) * C.torqueK * (1 + C.turboGain * clamp((rpm - 3500) / 2000, 0, 1)) * (C.turboLag > 0 ? 0.55 + 0.45 * this.boost : 1);
+    this.tqMax = tq;   // full-throttle torque now (traction control's torque estimate)
     let Te = thrEff * tq * (1 - this.damage.engine * C.engineLoss) - (1 - thrEff) * (18 + rpm * 0.0055);
-    if (rpm < U.idle && !this.stalled) Te += (U.idle - rpm) * 0.6;      // idle governor
+    if (rpm < U.idle && !this.stalled) Te += Math.min((U.idle - rpm) * 0.6, tq * 0.8);   // idle governor (as much as the engine has)
     // driven wheels: 1 = driven this step
     const dF = awd || fwdD ? 1 : 0, dR = (awd && !rearCut) || this.drive === 'rwd' ? 1 : 0, nD = 2 * (dF + dR);
     let wD = 0; for (let wi = 0; wi < 4; wi++) if (W[wi].front ? dF : dR) wD += W[wi].omega; wD /= nD;
@@ -337,7 +338,7 @@ export class Vehicle {
     else if (!autoC) ct = clamp(I.clutch ?? 1, 0, 1);
     else if (!awd && hb > 0.5) ct = 0;                                   // 2WD: dip the clutch with the handbrake
     else if (this.locked) ct = 1;
-    else if (thr > 0.05) ct = clamp((rpm - 1600) / 2200, 0, 1);
+    else if (thr > 0.05) { ct = clamp((rpm - 1600) / 2200, 0, 1); if (A.tcK < 1) ct = Math.max(ct, this.clutch); }   // TC cutting: keep the bite
     else ct = inRpm > (this.clutch > 0.5 ? 1150 : 1450) ? 1 : 0;      // coasting in gear: engine braking; crawling: open
     if (autoC) ct *= clamp(I.clutch ?? 1, 0, 1);
     this.clutch = ct;
@@ -431,7 +432,10 @@ export class Vehicle {
     if (this.auto && !shifting && this.gear >= 2) {
       // up when the next gear pulls at least as hard at this speed (or near the limiter)
       const up = this.gear < C.gears.length - 1 && this.rpm > 5200 && torqueAt(this.rpm * C.gears[this.gear + 1] / C.gears[this.gear]) * C.gears[this.gear + 1] >= torqueAt(this.rpm) * C.gears[this.gear];
-      if (this.gear < C.gears.length - 1 && contacts > 0 && ((up || this.rpm > U.upRpm) && thr > 0.3 || this.rpm > U.revCut - 150)) { this.gear++; this.shiftT = C.shiftT; this.locked = false; }
+      // and only when the road speed (not a spinning wheel) keeps the next gear above the downshift point,
+      // else wheelspin shifts up and the regained grip shifts straight back down (hunting)
+      const roadNext = this.gear < C.gears.length - 1 ? Math.abs(sp) / R * C.gears[this.gear + 1] * C.final * RPM : 0;
+      if (this.gear < C.gears.length - 1 && contacts > 0 && ((up || this.rpm > U.upRpm) && thr > 0.3 && roadNext > U.downRpm + 200 || this.rpm > U.revCut - 150 && roadNext > U.downRpm - 600)) { this.gear++; this.shiftT = C.shiftT; this.locked = false; }
       // down when the engine is low, unless the road speed would over-rev the lower gear: with the clutch
       // open after a shift the engine sat below downRpm, so hard braking cascaded 5th -> 1st in 0.25 s
       // and the engine braking then locked the wheels at 100 km/h

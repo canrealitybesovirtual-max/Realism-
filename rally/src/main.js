@@ -112,7 +112,7 @@ async function start(vr, override, xrReq) {
   const resetToRoad = () => { veh.resetTo(Math.max(10, veh.s - 10), 0); st.t += 5; st.pen = (st.pen || 0) + 5; note('Reset +5 s'); };
   const restartStage = () => { veh.resetTo(20, 0); veh.impacts.length = 0; for (const k of Object.keys(veh.damage)) veh.damage[k] = 0; car.repair(); stage.reset(); globalThis.speechSynthesis?.cancel(); Object.assign(st, { t: 0, pen: 0, split: [], phase: st.phase === 'loading' ? 'loading' : 'count', cd: params.has('nocount') ? 0.01 : 3.5, lastC: null }); pace.reset(veh.s); $('pace').textContent = ''; chase.init = false; note('Restart'); };
   const pause = new PauseMenu({ pause: () => { if (!net) { audio.ctx?.suspend?.(); globalThis.speechSynthesis?.pause(); } }, resume: () => { audio.ctx?.resume?.(); globalThis.speechSynthesis?.resume(); }, restart: restartStage, reset: resetToRoad, quit: () => quitToMenu(renderer, net), canRestart: () => net ? 'Multiplayer: the host starts each run.' : true });
-  G.pause = pause; G.restart = restartStage;
+  G.pause = pause; G.restart = restartStage; vrs.pause = pause;   // VR: the pause menu as an in-world panel
   if (vr) await vrs.enter(xrReq);
   // ---- loop
   let last = performance.now(), fpsT = 0, frames = 0, fps = 0, frameMs = 0;
@@ -125,7 +125,7 @@ async function start(vr, override, xrReq) {
     if (xr) vrs.preInput(dt, veh);   // controller poses -> wheel angle -> input.vrWheel
     const inp = input.read(dt, xr);
     for (const e of input.events()) {
-      if (e === 'Escape' && !xr) { pause.toggle(); continue; }   // pause menu (not in the headset: no in-world panel yet)
+      if ((e === 'Escape' && !xr) || e === 'VRMenu') { pause.toggle(); continue; }   // pause menu; in the headset (hold Y) it is the in-world panel, src/xr/vrpanel.js
       if (pause.isOpen || pause.justClosed) continue;           // menu input is not driving input (Enter / pad A on a menu button must not start the race or call a note)
       if (net?.key(e)) continue;   // multiplayer: start (host), board, spectate target, co-driver calls
       if (vrs.key(e)) continue;     // VR recentre (right stick click / Home), horizon lock (left stick click / J)
@@ -171,7 +171,7 @@ async function start(vr, override, xrReq) {
     sky.follow(veh.p); weather.update(dt, veh, camera);
     fx.update(dt, veh, camera);
     stage.update(dt, camera.getWorldPosition(camW), veh, st);
-    if (car.crew) car.crew.update(dt, veh, xr ? vrHands(vrs) : null);
+    if (car.crew) car.crew.update(dt, veh, xr ? vrs.crewHands() : null);   // VR: the driver's arms on the player's hands / levers, body leans with the head
     audio.listen(camera); audio.update(veh, dt, camMode === 0 || !!xr, stage);
     net?.tick(dt, veh, st, scene, rig, !!xr);
     if ((frames & 3) === 0) car.drawGauges({ rpm: veh.rpm, gear: veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : veh.gear - 1, kmh: Math.abs(veh.speed) * 3.6 });
@@ -196,9 +196,6 @@ function quitToMenu(renderer, net) {
   const p = new URLSearchParams(location.search); for (const k of ['auto', 'autopilot', 'nocount', 'at', 'emulate']) p.delete(k);
   location.href = location.pathname + (p.toString() ? '?' + p : '');
 }
-// VR: the driver's hands go to the gloves while they hold the rim (src/xr/vr.js)
-const _gl = new THREE.Vector3(), _gr = new THREE.Vector3(), _gh = { left: null, right: null };
-function vrHands(vrs) { const H = vrs.grab?.hands, G = vrs.gloves; if (!H || !G) return null; _gh.left = H.left?.held && G.left.visible ? G.left.getWorldPosition(_gl) : null; _gh.right = H.right?.held && G.right.visible ? G.right.getWorldPosition(_gr) : null; return _gh; }
 const qY180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 const dmgText = d => { const w = Math.max(d.front, d.rear, d.left, d.right); return w > 0.05 ? `damage ${Math.round(w * 100)}%${d.engine > 0.1 ? ' · engine ' + Math.round(d.engine * 100) + '%' : ''}` : ''; };

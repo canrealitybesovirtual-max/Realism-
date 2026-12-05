@@ -15,6 +15,7 @@ import { U } from './materials.js';
 import { model, set } from './assets.js';
 import { LOOK } from './look.js';
 import { KIND } from '../gen/chunk.js';
+import { loadLolipopLibrary } from './lolipop.js';
 import { BIOMES } from '../gen/world.js';
 
 const BASE = new URL('../../assets/veg/', import.meta.url).href;
@@ -202,7 +203,7 @@ const BANDS = {
   rock: [35, 120], log: [35, 110], small: [18, 40], litter: [55],
 };
 // kind -> asset
-const TREE_K = { fir0: 'fir0', fir1: 'fir1', fir2: 'fir2', pine0: 'pine0', pine1: 'pine1', pine2: 'pine2', snag: 'snag', sapFir: 'sapFir', sapPine: 'sapPine' };
+const TREE_K = { pine0: 'pine0', pine1: 'pine1', pine2: 'pine2', snag: 'snag', sapFir: 'sapFir', sapPine: 'sapPine' };
 const PROP_K = { deadTree: ['deadTree', 'deadTree'], mossRock: ['mossRockA', 'rock'], mossRock2: ['mossRockB', 'rock'], mossRock3: ['mossRockC', 'rock'], boulder: ['boulder', 'rock'],
   stump: ['stump', 'log'], log: ['logLarge', 'log'], logPine: ['logPine', 'log'], logTrunk: ['logTrunk', 'log'], roots: ['roots', 'log'],
   fern: ['fernA', 'fern'], fern2: ['fernB', 'fern'], shrub: ['shrubA', 'shrub'], shrub2: ['shrubB', 'shrub'], weed: ['weed', 'fern'],
@@ -304,6 +305,7 @@ export async function buildVegLib(renderer, q, world) {
     snowify(m, 'card');
     lib.litter = { bands: band('litter', [[{ geo: g, mat: m, shadow: false }]]), obst: null, size: new THREE.Vector3(1, 0.05, 1) };
   }
+  Object.assign(lib, await loadLolipopLibrary(q, { band }));   // LOLIPOP spruce / birch (CC-BY, docs/ASSETS.md)
   for (const k of KIND) if (!lib[k]) lib[k] = { bands: [], obst: null, size: new THREE.Vector3(1, 1, 1) };
   return lib;
 }

@@ -101,7 +101,10 @@ const at = (ang, r = R, z = 0) => ({ x: Math.cos(ang) * r, y: Math.sin(ang) * r,
   const cogH = CAR.cogH, root = new THREE.Group(), cock = new THREE.Group(); root.add(cock);
   const sw = new THREE.Group(); sw.position.set(0.37, 0.92 - cogH, 0.12); sw.rotation.x = -0.42; cock.add(sw);
   sw.add(new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.016, 10, 40)));
-  const car = { root, sw, eye: new THREE.Vector3(0.37, 1.13 - cogH, -0.3), cockpit: cock };
+  // cockpit levers as src/car/controls.js exposes them: knobs at fixed car-space points
+  const knobs = { handbrake: new THREE.Vector3(0.02, 0.35, 0.05), shifter: new THREE.Vector3(0.08, 0.38, 0.2) };
+  const controls = { parts: { handbrake: { a: 0 }, shifter: { a: 0 } }, hold: { handbrake: null, shifter: null }, grip: (n, out = new THREE.Vector3()) => root.localToWorld(out.copy(knobs[n])) };
+  const car = { root, sw, eye: new THREE.Vector3(0.37, 1.13 - cogH, -0.3), cockpit: cock, controls };
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), rig = new THREE.Group(); rig.add(camera); scene.add(rig);
   // stub XR: reference-space poses we control
   const head = { p: new THREE.Vector3(0.1, 1.25, 0.05), q: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.4) };   // seated user 1.2 m up, turned 23 deg
@@ -111,7 +114,7 @@ const at = (ang, r = R, z = 0) => ({ x: Math.cos(ang) * r, y: Math.sin(ang) * r,
   const frame = { session: { inputSources: sources }, getViewerPose: () => tf(head.p, head.q), getPose: (sp) => tf(ctrl[sp].p, ctrl[sp].q) };
   const listeners = {};
   const renderer = { xr: { isPresenting: true, getFrame: () => frame, getReferenceSpace: () => ({ addEventListener() {} }), addEventListener: (t, f) => (listeners[t] = f), setFoveation() {}, getSession: () => frame.session } };
-  const input = { vrWheel: null, xrStick: 0 };
+  const input = { vrWheel: null, xrStick: 0, ev: [] };
   const q = { name: 'Quest 3', foveation: 0.6 };
   const seat = new VRSeat({ renderer, rig, camera, scene, car, q, input });
   ok(Math.abs(seat.radius - 0.17) < 0.01, 'rim radius measured from the wheel mesh', seat.radius.toFixed(3));
@@ -146,10 +149,13 @@ const at = (ang, r = R, z = 0) => ({ x: Math.cos(ang) * r, y: Math.sin(ang) * r,
   // per-frame update (wheel visual, gloves, HUD, haptics, vignette) runs without errors
   veh.s = 1234; veh.auto = true; veh.wheels = [0, 1, 2, 3].map(i => ({ L: 0.3, contact: true, surf: 'gravel', onRoad: true, slipV: 1 })); veh.speed = 20; veh.v.set(0, 0, 20);
   let upd = true; try { for (let i = 0; i < 10; i++) seat.update(1 / 72, veh, { phase: 'run', t: 12.3 }, { L: 12000 }, () => {}); } catch (e) { upd = e.message; }
-  ok(upd === true, 'update(): HUD, gloves, haptics, vignette run', upd === true ? '' : upd);
+  ok(upd === true, 'update(): HUD, crew hands, haptics, vignette run', upd === true ? '' : upd);
   ok(near(-sw.rotation.z, 0.6, 1e-9), 'visible wheel follows the hands');
-  const gl = seat.gloves.left.getWorldPosition(new THREE.Vector3()), rimL = rimWorld(Math.PI + 0.6);
-  ok(gl.distanceTo(rimL) < 0.035, 'left glove sits on the rim where the hand holds it', gl.distanceTo(rimL).toFixed(3) + ' m');
+  ok(!seat.gloves && !scene.getObjectByName('vr-glove-left') && !root.getObjectByName('vr-glove-left'), 'no glove meshes (the driver character\'s own arms are used)');
+  camera.position.copy(head.p); seat.update(1 / 72, veh, { phase: 'run', t: 12.3 }, { L: 12000 }, () => {});   // three copies the viewer pose into the camera (seat space)
+  const ch = seat.crewHands(), rimL = rimWorld(Math.PI + 0.6);
+  ok(ch?.left?.rim && ch.left.p.distanceTo(rimL) < 0.005, 'character\'s left hand goes on the rim where the controller holds it', ch?.left ? ch.left.p.distanceTo(rimL).toExponential(1) + ' m' : 'none');
+  ok(ch.eye.distanceTo(head.p.clone().applyMatrix4(seat.seat.matrixWorld)) < 1e-6, 'crewHands().eye is the head in world space');
   // horizon lock: rig drops the roll; the hands still land on the rim
   seat.opt.horizon = true; place();
   const rigUp = new THREE.Vector3(0, 1, 0).applyQuaternion(rig.quaternion), rigR = new THREE.Vector3(1, 0, 0).applyQuaternion(rig.quaternion);
@@ -162,6 +168,35 @@ const at = (ang, r = R, z = 0) => ({ x: Math.cos(ang) * r, y: Math.sin(ang) * r,
   ctrl.left.grip = ctrl.right.grip = 0; let k = 0;
   while (input.vrWheel != null && k < 400) { seat.preInput(1 / 72, veh); k++; }
   ok(k > 5 && k < 400 && !seat.held, 'released wheel self-centres then hands back to the stick', `${(k / 72).toFixed(2)} s`);
+  // stick steering: idle hands go back to the wheel animation (null); a squeezing hand follows its controller
+  input.xrStick = 0.5; seat.preInput(1 / 72, veh); input.xrStick = 0; seat.update(1 / 72, veh, { phase: 'run', t: 1 }, { L: 12000 }, () => {});
+  ok(seat.crewHands().left === null && seat.crewHands().right === null, 'stick steering: idle hands play the wheel animation');
+  for (let i = 0; i < 200; i++) seat.preInput(1 / 72, veh);
+  seat.update(1 / 72, veh, { phase: 'run', t: 1 }, { L: 12000 }, () => {});
+  const fr = seat.crewHands().left;
+  ok(fr && !fr.rim && Math.abs(fr.fingers.length() - 1) < 1e-6, 'stick idle: free hand follows the controller (palm, grip axes)');
+  // levers: squeeze at the handbrake knob, pull back 11 cm -> full handbrake; release -> null
+  const toRef = w => w.clone().applyMatrix4(refFromWorld());
+  const kw = n => knobs[n].clone().applyQuaternion(veh.q).add(veh.p), back = d => new THREE.Vector3(0, 0, -d).applyQuaternion(veh.q);
+  ctrl.right.p.copy(toRef(kw('handbrake'))); ctrl.right.grip = 1; place(); seat.preInput(1 / 72, veh);
+  ok(seat.lever.right?.name === 'handbrake', 'squeeze at the handbrake knob grabs the lever');
+  ctrl.right.p.copy(toRef(kw('handbrake').add(back(0.055)))); seat.preInput(1 / 72, veh);
+  ok(near(input.vrHandbrake, 0.5, 0.02) && near(controls.hold.handbrake, input.vrHandbrake, 1e-9), 'half pull -> handbrake 0.5 (lever follows)', String(input.vrHandbrake?.toFixed(3)));
+  ctrl.right.p.copy(toRef(kw('handbrake').add(back(0.2)))); seat.preInput(1 / 72, veh);
+  ok(input.vrHandbrake === 1, 'full pull -> handbrake 1');
+  ctrl.right.grip = 0; seat.preInput(1 / 72, veh);
+  ok(input.vrHandbrake === null && controls.hold.handbrake === null && !seat.lever.right, 'release: lever back to the buttons');
+  // sequential: pull back = upshift (KeyE), back to the middle re-arms, push forward = downshift (KeyQ)
+  input.ev.length = 0; ctrl.right.p.copy(toRef(kw('shifter'))); ctrl.right.grip = 1; seat.preInput(1 / 72, veh);
+  ok(seat.lever.right?.name === 'shifter', 'squeeze at the gear lever grabs it');
+  ctrl.right.p.copy(toRef(kw('shifter').add(back(0.045)))); seat.preInput(1 / 72, veh); seat.preInput(1 / 72, veh);
+  ok(input.ev.join() === 'KeyE', 'pull back -> one upshift', input.ev.join());
+  ctrl.right.p.copy(toRef(kw('shifter'))); seat.preInput(1 / 72, veh);
+  ctrl.right.p.copy(toRef(kw('shifter').add(back(-0.045)))); seat.preInput(1 / 72, veh);
+  ok(input.ev.join() === 'KeyE,KeyQ', 'push forward -> downshift', input.ev.join());
+  seat.opt.seqPull = false; ctrl.right.p.copy(toRef(kw('shifter'))); seat.preInput(1 / 72, veh); ctrl.right.p.copy(toRef(kw('shifter').add(back(0.045)))); seat.preInput(1 / 72, veh);
+  ok(input.ev.join() === 'KeyE,KeyQ,KeyQ', 'option: push = upshift (pull = downshift)', input.ev.join());
+  seat.opt.seqPull = true; ctrl.right.grip = 0; seat.preInput(1 / 72, veh); input.ev.length = 0;
   // system recentre ('reset') -> next frame re-seats
   head.p.set(-0.2, 1.1, 0.3); seat.recentre(); seat.preInput(1 / 72, veh); place();
   ok(head.p.clone().applyMatrix4(seat.seat.matrixWorld).distanceTo(car.eye.clone().applyQuaternion(veh.q).add(veh.p)) < 1e-6, 'recentre again after the user moved');

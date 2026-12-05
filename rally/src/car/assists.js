@@ -1,6 +1,7 @@
 // Driver aids, run inside Vehicle.step() at 240 Hz (src/car/vehicle.js). Each has a level:
 // 0 off, 1 low (rally setting: lets the car slide, steps in late), 2 high (road-car setting).
-//   tc     traction control: cuts engine torque while a driven wheel spins past the tyre's peak slip
+//   tc     traction control: cuts engine torque (ignition) while a driven wheel spins past the tyre's
+//          peak slip; the auto clutch keeps its bite meanwhile
 //   abs    anti-lock brakes: dumps and reapplies each wheel's brake pressure around peak slip
 //   esc    stability: yaw rate against the steering's reference; brakes the outer front wheel on
 //          oversteer, the inner rear on understeer, and trims the throttle
@@ -35,7 +36,7 @@ const lv = v => typeof v === 'number' ? Math.max(0, Math.min(2, v | 0)) : LV[v] 
 export class Assists {
   constructor() {
     this.tc = 0; this.abs = 0; this.esc = 0; this.brake = 0; this.autoClutch = true; this.cueOn = false; this.active = false;
-    this.tcK = 1; this.absK = new Float64Array(4).fill(1); this.escT = new Float64Array(4);
+    this.tcK = 1; this.trim = 1; this.absK = new Float64Array(4).fill(1); this.escT = new Float64Array(4);
     this.thr = 0; this.brk = 0; this.cue = 0; this.cueDist = 0; this.vSafe = 0; this.vCorner = 0;
     this.on = { tc: 0, abs: 0, esc: 0, brake: 0 };
     this.n = 0;
@@ -49,7 +50,7 @@ export class Assists {
     this.active = !!(this.tc || this.abs || this.esc || this.brake || this.cueOn);
     this.reset();
   }
-  reset() { this.tcK = 1; this.absK.fill(1); this.escT.fill(0); this.cue = 0; this.cueDist = 0; this.vSafe = 0; this.vCorner = 0; this.n = 0; }
+  reset() { this.tcK = 1; this.trim = 1; this.absK.fill(1); this.escT.fill(0); this.cue = 0; this.cueDist = 0; this.vSafe = 0; this.vCorner = 0; this.n = 0; }
   update(veh, dt) {
     const W = veh.wheels, sp = veh.speed, on = this.on;
     let thr = veh.thrIn, brk = veh.brkIn;
@@ -59,15 +60,18 @@ export class Assists {
       if ((this.n++ & 3) === 0) this.scanRoad(veh);
       const ex = sp - this.vSafe;
       if (this.brake && sp > 4 && this.vSafe > 0) {
-        const start = this.brake === 2 ? 0.3 : 2.5, gain = this.brake === 2 ? 0.35 : 0.25;
-        if (ex > start) { const b = Math.min(1, (ex - start) * gain + 0.2); if (b > brk) { brk = b; on.brake = 0.4; } thr = Math.min(thr, Math.max(0, 1 - (ex - start))); }
-        else if (this.brake === 2 && ex > -1 && thr > 0.2) thr = Math.min(thr, 0.2 + (-ex) * 0.6);   // hold the speed, do not run up to the brake point
+        // high: brakes from the braking point to the safe speed and feathers the throttle near it; low: a later,
+        // harder stop when the driver is clearly late (it uses more of the grip: k in scanRoad)
+        const start = this.brake === 2 ? 0 : 0.4, gain = 0.6;
+        if (ex > start) { const b = Math.min(1, (ex - start) * gain + 0.15); if (b > brk) brk = b; thr = 0; on.brake = 0.4; }
+        else if (this.brake === 2 && ex > -1.5) thr = Math.min(thr, 0.1 + 0.6 * (-ex / 1.5));
+        else if (ex > 0) thr = 0;   // low: no faster than the safe speed
       }
     } else this.cue = 0;
     // ---- stability
     this.escT.fill(0);
     if (this.esc && sp > 5 && veh.hbIn < 0.1 && veh.gear !== 0) {
-      const C = veh.C, wb = C.front + C.rear;
+      const wb = veh.C.front + veh.C.rear;
       let mu = 0, nc = 0; for (let i = 0; i < 4; i++) if (W[i].fz > 0) { mu += W[i].D / W[i].fz; nc++; }
       mu = nc ? mu / nc : 0.7;
       const rMax = mu * G / sp, rRaw = sp * Math.tan(veh.steer) / (wb * (1 + sp * sp / 625));
@@ -81,16 +85,22 @@ export class Assists {
       if (over > 0) { this.escT[dir > 0 ? 1 : 0] = Math.min(1600, over * 5000); thr *= Math.max(0.2, 1 - over * 2.5); on.esc = 0.4; }
       else if (under > 0 && sp > 8) { const rd = rRef > 0 ? 1 : -1; this.escT[rd > 0 ? 2 : 3] = Math.min(900, under * 3000); thr *= Math.max(0.4, 1 - under * 1.5); on.esc = 0.4; }
     }
-    // ---- traction control: driven wheels' slip ratio against the tyre's peak (wheel speed sensors)
-    if (this.tc && thr > 0.02) {
-      const awd = veh.drive === 'awd', fwd = veh.drive === 'fwd', sg = veh.gear === 0 ? -1 : 1, mul = this.tc === 2 ? 1.0 : 1.7;
-      let worst = 0;
-      for (let i = 0; i < 4; i++) { const wh = W[i]; if (!wh.contact || wh.D <= 0 || !(awd || (fwd ? wh.front : !wh.front))) continue;
-        const vx = wh.vx * sg, ref = vx > 2 ? vx : 2, sr = (wh.omega * sg * C_R(veh) - vx) / ref;
-        const e = sr / (peakKappa(wh.S) * mul); if (e > worst) worst = e; }
-      if (worst > 1) { this.tcK = Math.max(0.05, this.tcK - (worst - 1) * dt * 30); on.tc = 0.4; }
-      else this.tcK = Math.min(1, this.tcK + dt * (worst < 0.8 ? 4 : 1.5));
-    } else this.tcK = 1;
+    // ---- traction control: model-based torque limit (the engine torque the driven tyres can put down at
+    // their present loads and grip, through this gear) trimmed by the measured slip of the driven wheels
+    // against the tyre's peak (carcass slip: what makes the force), like an ECU with wheel speed sensors
+    const C = veh.C, gr = Math.abs(C.gears[veh.gear] * C.final);
+    if (this.tc && thr > 0.02 && gr > 0 && veh.tqMax > 1) {
+      const awd = veh.drive === 'awd', fwd = veh.drive === 'fwd', sg = veh.gear === 0 ? -1 : 1, mul = this.tc === 2 ? 1.1 : 1.7;
+      let worst = 0, fMax = 0;
+      for (let i = 0; i < 4; i++) { const wh = W[i]; if (!(awd || (fwd ? wh.front : !wh.front))) continue;
+        fMax += wh.D * wh.mx;
+        if (!wh.contact || wh.D <= 0) continue;
+        const e = wh.kappa * sg / (peakKappa(wh.S) * mul); if (e > worst) worst = e; }
+      const ff = fMax * C.wheelR / (gr * veh.U.eta * veh.tqMax) * (this.tc === 2 ? 1.05 : 1.35);
+      this.trim += dt * (worst > 1 ? -6 * Math.min(1, worst - 1) : 3 * (1 - worst)); this.trim = this.trim < 0.4 ? 0.4 : this.trim > 1.5 ? 1.5 : this.trim;
+      const k = ff * this.trim; this.tcK = k > 1 ? 1 : k < 0.05 ? 0.05 : k;
+      if (this.tcK < 0.98) on.tc = 0.4;
+    } else { this.tcK = 1; this.trim = 1; }
     // ---- ABS: per wheel dump / hold / reapply around the peak braking slip
     if (this.abs && brk > 0.02) {
       const mul = this.abs === 2 ? 1.0 : 1.6, R = C_R(veh);
@@ -110,7 +120,7 @@ export class Assists {
     const road = veh.road, v2 = speedProfile(road, veh.weather?.wet || 0), N = road.N;
     const n0 = Math.max(0, Math.min(N - 1, Math.floor(veh.s / DS)));
     const C = veh.C, grip = (C.gripY[0] + C.gripY[1]) * 0.5 * (veh.tyreMod?.[veh.wheels[0].surf]?.grip ?? 1);
-    const k = (this.brake === 2 ? 0.74 : 0.9) * grip, sp = veh.speed;   // the cue alone uses the low level's margin
+    const k = (this.brake === 2 ? 0.74 : 0.84) * grip, sp = veh.speed;   // the cue alone uses the low level's margin
     // heading against the road: driving the stage backwards means no assist
     const h = road.heading[n0], f = veh.forward;
     if (f.x * Math.cos(h) + f.z * Math.sin(h) < 0.3) { this.vSafe = 0; this.cue = 0; return; }

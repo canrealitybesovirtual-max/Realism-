@@ -18,7 +18,7 @@ const SURF_WORD = { gravel: 'onto_dirt', asphalt: 'onto_tarmac', mud: 'onto_mud'
 export class Pacenotes {
   constructor(road) {
     this.notes = buildNotes(road); this.i = 0; this.el = document.getElementById('note');
-    this.tts = 'speechSynthesis' in window; this.on = true; this.vol = 1;
+    this.tts = 'speechSynthesis' in window; this.on = true; this.vol = 1; this.leadK = 1;
     this.clips = new Map(); this.queue = []; this.busyUntil = 0; this.ctx = null;
   }
   // Recorded voice: decode every clip into the car audio context (CarAudio.ctx), trim the silence.
@@ -43,7 +43,7 @@ export class Pacenotes {
   setVolume(v) { this.vol = v; if (this.gain) this.gain.gain.value = v; }
   reset(s) { this.i = this.notes.findIndex(n => n.s > s); if (this.i < 0) this.i = this.notes.length; this.queue.length = 0; this.busyUntil = 0; globalThis.speechSynthesis?.cancel(); }
   update(s, v) {
-    const lead = 45 + Math.max(0, v) * 2.6;
+    const lead = (45 + Math.max(0, v) * 2.6) * this.leadK;   // leadK: the player's call timing (settings)
     while (this.i < this.notes.length && this.notes[this.i].s - lead < s) {
       const n = this.notes[this.i++]; if (n.s < s - 10) continue;
       if (this.on) this.say(n.words);

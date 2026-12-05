@@ -1,15 +1,22 @@
-// VR seat: session start (frame rate, foveation), seated recentre, rig placement (horizon lock),
-// the grabbable steering wheel, a world-space dash HUD, controller haptics and a jolt vignette.
+// VR seat: session start (frame rate, foveation), seated recentre and seat height, rig placement
+// (horizon lock), the grabbable steering wheel, handbrake and sequential lever, a world-space dash HUD,
+// controller haptics and a jolt vignette. The player's arms are the driver character's own
+// (src/car/carModel.js crew): crewHands() tells it where each hand is (on the rim, on a lever, free on
+// the controller, or back to the wheel animation while the stick steers).
 // main.js owns the loop; it calls preInput() before Input.read(), place() for the rig, update()
 // after car.sync(), impact() per crash, key() per input event.
 import * as THREE from 'three';
 import { WheelGrab, WHEEL, steerFromWheel, wheelFromRoad } from './wheel.js';
 import { CAR } from '../car/vehicle.js';
+import { shiftPrefs } from '../car/controls.js';
+import { VRPanel } from './vrpanel.js';
 
 const OPT_KEY = 'rally.vr';
-const DEF = { horizon: false, vignette: true, haptics: true };
+// seatY / seatZ: the player's own seat adjustment (m, up / forward from the calibrated eye);
+// seqPull: sequential lever pattern, pull back = upshift (rally standard) or push = upshift
+const DEF = { horizon: false, vignette: true, haptics: true, seatY: 0, seatZ: 0, seqPull: true };
 export function vrOptions() { try { return { ...DEF, ...JSON.parse(localStorage.getItem(OPT_KEY) || '{}') }; } catch { return { ...DEF }; } }
-export function saveVrOptions(o) { try { localStorage.setItem(OPT_KEY, JSON.stringify(o)); } catch { /* private mode */ } }
+export function saveVrOptions(o) { shiftPrefs.pullUp = o.seqPull !== false; try { localStorage.setItem(OPT_KEY, JSON.stringify(o)); } catch { /* private mode */ } }
 const SESSION_INIT = { optionalFeatures: ['local-floor', 'hand-tracking', 'layers'] };
 // Ask for the session inside the click handler (WebXR needs the user's gesture; the stage takes
 // seconds to generate, so asking later would be refused). Returns a promise of the session or null.
@@ -25,6 +32,10 @@ const SURF_RUMBLE = { gravel: 0.32, asphalt: 0.07, mud: 0.2, snow: 0.14, ice: 0.
 // dash display, relative to the driver's eye (car space): toward the centre, down, forward
 const HUD_POS = { dx: 0.33, dy: -0.1, dz: 0.6 };
 const clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;
+// levers: a squeezing hand this close to the knob grabs it; handbrake full at this pull (m back),
+// the sequential lever shifts at this throw (m) and re-arms once back near the middle
+const LEVER = { grab: 0.09, hbTravel: 0.11, shiftThrow: 0.035, shiftRearm: 0.015, shiftShow: 0.05 };
+const STICK_HOLD = 1.5;   // s: after the stick steers, idle (not squeezing) hands stay on the wheel animation
 
 export class VRSeat {
   constructor({ renderer, rig, camera, scene, car, q, input, noWheel = false }) {
@@ -42,8 +53,11 @@ export class VRSeat {
     this.grab = new WheelGrab(this.radius);
     this.self = 0; this.selfOn = false; this.held = false; this.theta = 0;
     this.hands = { left: { grip: 0, p: null, pc: new THREE.Vector3(), qc: new THREE.Quaternion(), ok: false, src: null }, right: { grip: 0, p: null, pc: new THREE.Vector3(), qc: new THREE.Quaternion(), ok: false, src: null } };
-    // gloves (children of the car, so they ride with it)
-    this.gloves = {}; for (const side of ['left', 'right']) { const g = makeGlove(side); g.visible = false; car.root.add(g); this.gloves[side] = g; }
+    // where the character's hands go (crewHands()); levers held per hand
+    this.crew = { eye: new THREE.Vector3(), left: null, right: null };
+    this._ch = { left: { p: new THREE.Vector3(), fingers: new THREE.Vector3(), thumb: new THREE.Vector3(), rim: false }, right: { p: new THREE.Vector3(), fingers: new THREE.Vector3(), thumb: new THREE.Vector3(), rim: false } };
+    this.lever = { left: null, right: null };   // { name, z0, a0, fired }
+    this.stickT = 0;
     // dash HUD
     this.hud = makeHud(); this.hud.mesh.visible = false; car.root.add(this.hud.mesh); this.placeHud();
     // jolt vignette (drawn in each eye's view space, no lag)
@@ -121,11 +135,15 @@ export class VRSeat {
   }
   onEnd() {
     this.seat.position.set(0, 0, 0); this.seat.quaternion.identity();
-    for (const g of Object.values(this.gloves)) g.visible = false;
+    this.releaseLevers();
     this.hud.mesh.visible = false; this.vig.visible = false; this.input.vrWheel = null; this.held = false; this.selfOn = false;
     this.grab = new WheelGrab(this.radius); this.theta = this.self = 0;   // a later session starts with empty hands
   }
   recentre() { this.recentrePending = true; }
+  save() { saveVrOptions(this.opt); }
+  // the pause menu (src/ui/pause.js): shown in the headset as an in-world panel (src/xr/vrpanel.js)
+  set pause(p) { this._pause = p; if (p && !this.panel && typeof document !== 'undefined') this.panel = new VRPanel(this, p); }
+  get pause() { return this._pause; }
   doRecentre(pose) {
     const t = pose.transform, h = this._v.set(t.position.x, t.position.y, t.position.z), qh = this._q.set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w);
     const f = new THREE.Vector3(0, 0, -1).applyQuaternion(qh), yaw = Math.atan2(-f.x, -f.z);
@@ -156,12 +174,24 @@ export class VRSeat {
       h.pc.set(t.position.x, t.position.y, t.position.z).applyMatrix4(this.seat.matrix).applyMatrix4(this.rigInCar);
       h.qc.set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w).premultiply(this.seat.quaternion).premultiply(this._q.setFromRotationMatrix(this.rigInCar));
       h.p = h.p || new THREE.Vector3(); h.p.copy(h.pc).applyMatrix4(this.wheelInv);
+      // pointing ray (car space) for the in-world pause panel
+      const rp = this.panel?.open && src.targetRaySpace ? frame.getPose(src.targetRaySpace, ref) : null;
+      if (rp) {
+        const r = h.ray || (h.ray = { o: new THREE.Vector3(), d: new THREE.Vector3() }), rt = rp.transform, rq = this._q2 || (this._q2 = new THREE.Quaternion());
+        r.o.set(rt.position.x, rt.position.y, rt.position.z).applyMatrix4(this.seat.matrix).applyMatrix4(this.rigInCar);
+        rq.set(rt.orientation.x, rt.orientation.y, rt.orientation.z, rt.orientation.w).premultiply(this.seat.quaternion).premultiply(this._q.setFromRotationMatrix(this.rigInCar));
+        r.d.set(0, 0, -1).applyQuaternion(rq);
+      } else h.ray = null;
     }
-    const inp = { left: { grip: H.left.ok ? H.left.grip : 0, p: H.left.ok ? H.left.p : null }, right: { grip: H.right.ok ? H.right.grip : 0, p: H.right.ok ? H.right.p : null } };
     if (this.noWheel) { this.input.vrWheel = null; return; }
+    this.levers(veh);
+    this.seatAdjust(dt, veh);
+    // a hand on a lever does not also grab the wheel
+    const inp = { left: { grip: H.left.ok && !this.lever.left ? H.left.grip : 0, p: H.left.ok ? H.left.p : null }, right: { grip: H.right.ok && !this.lever.right ? H.right.grip : 0, p: H.right.ok ? H.right.p : null } };
     // nobody holds the wheel: it self-centres (caster) and steers the car until it is near the middle;
     // the stick takes over from there (or at once if the stick is moved)
     const stick = Math.abs(this.input.xrStick || 0) > 0.08;
+    this.stickT = stick ? STICK_HOLD : Math.max(0, this.stickT - dt);
     let free = this.self;
     if (!this.grab.held) {
       if (stick || !this.selfOn) { free = wheelFromRoad(veh.steer, CAR.maxSteer); this.selfOn = false; }
@@ -177,10 +207,52 @@ export class VRSeat {
     this.input.vrWheel = this.held || this.selfOn ? steerFromWheel(th, veh.speed) : null;
     if (this.held) this.self = th;
   }
-  // ---- rig: the headset's seated origin is the driver's eye
+  // ---- levers: grab the handbrake / sequential lever knob with a squeeze, move it along the car's axis
+  levers(veh) {
+    const ctl = this.car.controls; if (!ctl) return;
+    const root = this.car.root, knob = this._v;
+    let hb = null, sh = null;
+    for (const side of ['left', 'right']) {
+      const h = this.hands[side], L = this.lever[side];
+      if (L) {
+        if (!h.ok || h.grip < WHEEL.gripOff) { this.lever[side] = null; continue; }
+        const dz = h.pc.z - L.z0;   // car space: + = forward
+        if (L.name === 'handbrake') {
+          const a = clamp01(L.a0 - dz / LEVER.hbTravel); if (a > 0.98 && L.a < 0.98) this.pulse(side, 0.4, 20); L.a = a; hb = Math.max(hb ?? 0, a);
+        } else {
+          sh = THREE.MathUtils.clamp(dz / LEVER.shiftShow, -1, 1);
+          if (!L.fired && Math.abs(dz) > LEVER.shiftThrow) {   // pull back = upshift (or push, per the option)
+            const up = (dz < 0) === (this.opt.seqPull !== false); this.input.ev.push(up ? 'KeyE' : 'KeyQ'); L.fired = true; this.pulse(side, 0.55, 30);
+          } else if (L.fired && Math.abs(dz) < LEVER.shiftRearm) L.fired = false;
+        }
+        continue;
+      }
+      if (!h.ok || h.grip < WHEEL.gripOn || this.grab.hands[side].held) continue;
+      for (const name of ['handbrake', 'shifter']) {
+        if (Object.values(this.lever).some(l => l?.name === name)) continue;
+        root.worldToLocal(ctl.grip(name, knob));
+        if (knob.distanceTo(h.pc) < LEVER.grab) { this.lever[side] = { name, z0: h.pc.z, a0: name === 'handbrake' ? ctl.parts.handbrake.a : 0, a: 0, fired: false }; this.pulse(side, 0.25, 15); break; }
+      }
+    }
+    ctl.hold.handbrake = hb; ctl.hold.shifter = sh;
+    this.input.vrHandbrake = hb;
+  }
+  releaseLevers() {
+    this.lever.left = this.lever.right = null; this.input.vrHandbrake = null;
+    if (this.car.controls) this.car.controls.hold.handbrake = this.car.controls.hold.shifter = null;
+  }
+  // ---- seat height: right stick up / down while the car stands (the recentre already puts the head at
+  // the driver's eye; this is the player's preference above / below it), saved with the VR options
+  seatAdjust(dt, veh) {
+    const gp = this.hands.right.src?.gamepad, ay = gp?.axes?.[3] || 0;
+    if (Math.abs(ay) < 0.5 || Math.abs(veh.speed) > 1) { if (this.seatDirty) { this.seatDirty = false; saveVrOptions(this.opt); } return; }
+    this.opt.seatY = THREE.MathUtils.clamp((this.opt.seatY || 0) - Math.sign(ay) * dt * 0.06, -0.15, 0.15); this.seatDirty = true;
+    this.note?.(`Seat height ${this.opt.seatY >= 0 ? '+' : ''}${Math.round(this.opt.seatY * 100)} cm`, 900);
+  }
+  // ---- rig: the headset's seated origin is the driver's eye (plus the player's seat adjustment)
   place(veh) {
     const car = this.car, rig = this.rig;
-    rig.position.copy(car.eye).applyQuaternion(veh.q).add(veh.p);
+    rig.position.set(car.eye.x, car.eye.y + (this.opt.seatY || 0), car.eye.z + (this.opt.seatZ || 0)).applyQuaternion(veh.q).add(veh.p);
     rig.quaternion.copy(veh.q).multiply(qY180);
     if (this.opt.horizon) {   // keep the head level: drop the car's roll, keep its heading and pitch
       const back = this._v.set(0, 0, -1).applyQuaternion(veh.q);   // rig +z = car backward
@@ -191,7 +263,7 @@ export class VRSeat {
     const carM = this._m2.compose(veh.p, veh.q, this._v.set(1, 1, 1));
     this.rigInCar.copy(carM).invert().multiply(rig.matrix);
   }
-  // ---- after car.sync: wheel and gloves, HUD, haptics, vignette, foveation
+  // ---- after car.sync: wheel, the character's hands, HUD, haptics, vignette, foveation
   update(dt, veh, st, road, note) {
     const xr = this.renderer.xr, on = xr.isPresenting;
     this.note = note;
@@ -199,25 +271,35 @@ export class VRSeat {
     if (st.phase !== this.lastPhase) { if (st.phase === 'count' && this.lastPhase !== 'count') this.recentre(); this.lastPhase = st.phase; }
     // the visible wheel follows the hands (the car's rack lags them a little)
     if (this.car.sw && (this.held || this.selfOn)) this.car.sw.rotation.z = -this.theta;
-    this.updateGloves();
+    this.updateCrewHands(veh);
     this.hud.mesh.visible = true; this.drawHud(veh, st, road);
     this.haptics(dt, veh);
     this.vignette(dt, veh);
     this.foveation(dt);
+    this.panel?.update();
   }
-  updateGloves() {
-    const r = this.radius, W = this.wheelM;
+  // where the driver character's hands go: on the rim where the hand holds it, on a lever knob, on the
+  // controller (palm centre; grip space -Z runs through the fist, so the fingers point along -Y and the
+  // thumb side along -Z), or null: the wheel animation (hand not tracked, or idle while the stick steers)
+  updateCrewHands(veh) {
+    const C = this.crew, r = this.radius, W = this.wheelM, root = this.car.root;
+    C.eye.copy(this.camera.position).applyMatrix4(this.seat.matrix).applyMatrix4(this.rig.matrix);
+    const wq = this._q.copy(veh.q);
     for (const side of ['left', 'right']) {
-      const g = this.gloves[side], h = this.hands[side], gh = this.grab.hands[side];
-      g.visible = h.ok; if (!h.ok) continue;
-      if (gh.held && !this.noWheel) {   // on the rim, palm to the hub, fingers round the rim
-        const a = gh.alpha + this.theta;
-        // glove frame: x along the rim tangent, y out from the hub (palm, -y, on the rim), z toward the driver
-        g.position.set(Math.cos(a) * (r + 0.02), Math.sin(a) * (r + 0.02), 0.01).applyMatrix4(W);
-        g.quaternion.copy(this.wheelQ).multiply(this._q.setFromAxisAngle(this._v.set(0, 0, 1), a - Math.PI / 2));
-      } else { g.position.copy(h.pc); g.quaternion.copy(h.qc); }
+      const h = this.hands[side], gh = this.grab.hands[side], o = this._ch[side];
+      C[side] = null; if (!h.ok || this.noWheel) continue;
+      if (gh.held) {   // on the rim, where the hand holds it on the turning wheel
+        const a = gh.alpha + this.theta; o.p.set(Math.cos(a) * r, Math.sin(a) * r, 0).applyMatrix4(W); root.localToWorld(o.p); o.rim = true; C[side] = o; continue;
+      }
+      const lev = this.lever[side];
+      if (!lev && this.stickT > 0 && h.grip < WHEEL.gripOff) continue;
+      if (lev) this.car.controls.grip(lev.name, o.p); else o.p.copy(h.pc).applyMatrix4(root.matrixWorld);
+      const hq = this._q2 || (this._q2 = new THREE.Quaternion()); hq.copy(wq).multiply(h.qc);
+      o.fingers.set(0, -1, 0).applyQuaternion(hq); o.thumb.set(0, 0, -1).applyQuaternion(hq); o.rim = false; C[side] = o;
     }
   }
+  // for src/car/carModel.js crew.update(): null when not presenting
+  crewHands() { return this.renderer.xr.isPresenting ? this.crew : null; }
   // ---- HUD
   drawHud(veh, st, road) {
     const H = this.hud, now = performance.now(); if (now - H.t < 60) return;
@@ -298,17 +380,6 @@ export class VRSeat {
   }
 }
 
-// glove: palm underside -y, fingers toward -z curling down, cuff toward +z
-function makeGlove(side) {
-  const g = new THREE.Group(); g.name = 'vr-glove-' + side;
-  const m = new THREE.MeshStandardMaterial({ color: 0x1b1d21, roughness: 0.8 }), acc = new THREE.MeshStandardMaterial({ color: 0xb51f1f, roughness: 0.6 });
-  const palm = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.028, 0.085), m); palm.position.set(0, 0, 0.01); g.add(palm);
-  const fingers = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.024, 0.06), m); fingers.position.set(0, -0.012, -0.055); fingers.rotation.x = 0.6; g.add(fingers);
-  const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, 0.05), m); thumb.position.set(side === 'left' ? 0.045 : -0.045, 0, -0.01); thumb.rotation.y = side === 'left' ? -0.5 : 0.5; g.add(thumb);
-  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.06, 12), m); cuff.rotation.x = Math.PI / 2; cuff.scale.set(1, 1, 0.75); cuff.position.set(0, 0.004, 0.075); g.add(cuff);
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0385, 0.0385, 0.012, 12), acc); band.rotation.x = Math.PI / 2; band.scale.set(1, 1, 0.75); band.position.set(0, 0.004, 0.05); g.add(band);
-  return g;
-}
 function makeHud() {
   const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 480;
   const ctx = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;

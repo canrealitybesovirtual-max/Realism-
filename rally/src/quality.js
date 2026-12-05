@@ -1,11 +1,28 @@
 // Quality profiles (item 15). Quest 3 standalone vs PC / PC VR. Auto picks Quest for Quest /
-// Android browsers.
+// Android browsers. The settings' graphics overrides apply on top (applyOverrides).
 export const PROFILES = {
   quest: { name: 'Quest 3', view: 520, lodScale: 0.7, groundScale: 0.7, treeScale: 0.65, workers: 2, shadows: 1024, shadowBox: 45, cascades: 2, shadowFar: 70, shadowLazy: [1, 2], shadowLod: 0, post: false, farField: 4000, msaa: 4, pixelRatio: 1, fbScale: 1.0, foveation: 0.6, texQ: 'lo', aniso: 4, particles: 600, rain: 1500, budgetMs: 2.5, fog: 1.6 },
   pc:    { name: 'PC',      view: 1100, lodScale: 1.0, workers: 3, shadows: 2048, shadowBox: 70, cascades: 3, shadowFar: 240, shadowLazy: [1, 1, 2], shadowLod: 1, post: true, farField: 9000, msaa: 4, pixelRatio: Math.min(devicePixelRatio, 1.5), fbScale: 1.2, foveation: 0.0, texQ: 'hi', aniso: 8, particles: 2500, rain: 5000, budgetMs: 5, fog: 1 },
 };
-export function pickProfile(sel) {
-  if (sel === 'quest' || sel === 'pc') return { ...PROFILES[sel] };
-  const ua = navigator.userAgent; const quest = /OculusBrowser|Quest|Android/i.test(ua);
-  return { ...PROFILES[quest ? 'quest' : 'pc'] };
+// ov: the player's graphics overrides (src/ui/settings.js gfx* keys), applied on top of the profile.
+export function pickProfile(sel, ov) {
+  let q;
+  if (sel === 'quest' || sel === 'pc') q = { ...PROFILES[sel] };
+  else { const ua = navigator.userAgent; const quest = /OculusBrowser|Quest|Android/i.test(ua); q = { ...PROFILES[quest ? 'quest' : 'pc'] }; }
+  return ov ? applyOverrides(q, ov) : q;
+}
+// Shadows off / low (the Quest set) / high (the PC set); view distance (view and far field), tree and
+// ground-cover density (LOD band distances), render resolution (desktop pixel ratio, VR eye buffer),
+// post effects, particle and rain counts. Neutral values leave the profile untouched.
+export function applyOverrides(q, ov) {
+  const sh = ov.gfxShadows;
+  if (sh === 'off') q.shadows = 0;
+  else if (sh === 'low' || sh === 'high') { const P = PROFILES[sh === 'low' ? 'quest' : 'pc']; for (const k of ['shadows', 'shadowBox', 'cascades', 'shadowFar', 'shadowLazy', 'shadowLod']) q[k] = P[k]; }
+  const n = (k, d = 1) => Number.isFinite(ov[k]) ? ov[k] : d;
+  q.view = Math.round(q.view * n('gfxView')); q.farField = Math.round(q.farField * n('gfxView'));
+  q.treeScale = (q.treeScale ?? 1) * n('gfxVeg'); q.groundScale = (q.groundScale ?? 1) * n('gfxVeg');
+  q.pixelRatio *= n('gfxRes'); q.fbScale *= n('gfxRes');
+  if (ov.gfxPost === 'off') q.post = false; else if (ov.gfxPost === 'on') q.post = true;
+  q.particles = Math.round(q.particles * n('gfxParticles')); q.rain = Math.round(q.rain * n('gfxParticles'));
+  return q;
 }

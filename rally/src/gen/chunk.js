@@ -12,9 +12,18 @@ export const LOD_STEP = [2, 4, 8, 16];            // terrain grid spacing per LO
 // Assets per kind: src/render/veg.js (real scanned / Poly Haven models, docs/ASSETS.md).
 export const KIND = ['fir0', 'fir1', 'fir2', 'pine0', 'pine1', 'pine2', 'snag', 'sapFir', 'sapPine', 'deadTree',
   'rock', 'mossRock', 'mossRock2', 'mossRock3', 'boulder', 'stump', 'log', 'logPine', 'logTrunk', 'roots',
-  'fern', 'fern2', 'shrub', 'shrub2', 'weed', 'grass', 'grass2', 'grass3', 'grassDry', 'branches', 'twigs', 'roadStone', 'scrub', 'quiver', 'litter'];
+  'fern', 'fern2', 'shrub', 'shrub2', 'weed', 'grass', 'grass2', 'grass3', 'grassDry', 'branches', 'twigs', 'roadStone', 'scrub', 'quiver', 'litter',
+  'lpFir1', 'lpFir2', 'lpFir3', 'lpFir4', 'lpFir5', 'lpFir6', 'lpFir7', 'lpFir8', 'lpFir9', 'lpBirch1', 'lpBirch2', 'lpBirch3', 'lpBirch4', 'lpBirch5'];
 const KI = Object.fromEntries(KIND.map((k, i) => [k, i]));
-const KLOD = KIND.map((k, i) => i <= 6 ? 3 : i <= 19 || k === 'shrub' || k === 'shrub2' || k === 'scrub' || k === 'quiver' ? 1 : 0);
+const LP_SMALL = /^lpFir[789]$/;
+const KLOD = KIND.map((k, i) => LP_SMALL.test(k) ? 1 : /^lp/.test(k) ? 3 : i <= 6 ? 3 : i <= 19 || k === 'shrub' || k === 'shrub2' || k === 'scrub' || k === 'quiver' ? 1 : 0);
+// LOLIPOP spruce / birch models (src/render/lolipop.js, assets/veg/lolipop/manifest.json): modelled
+// height (m). The tree field asks for a height (sc x 16 m); the model whose shape suits it is drawn
+// at instance scale height / model height (big spruces 1.5-2.4x: the pack's trees are 8-9 m).
+const LP_H = { lpFir1: 9.29, lpFir2: 9.23, lpFir3: 8.03, lpFir4: 4.42, lpFir5: 4.16, lpFir6: 6.59, lpFir7: 1.53, lpFir8: 1.34, lpFir9: 1.52, lpBirch1: 11.85, lpBirch2: 11.79, lpBirch3: 12.18, lpBirch4: 13.54, lpBirch5: 11.6 };
+const LP_BIG = ['lpFir1', 'lpFir2', 'lpFir3'], LP_POLE = ['lpFir4', 'lpFir5', 'lpFir6'], LP_SAP = ['lpFir7', 'lpFir8', 'lpFir9'], LP_BIRCH = ['lpBirch1', 'lpBirch2', 'lpBirch3', 'lpBirch4', 'lpBirch5'];
+// pick a model for a wanted height H: returns [kind index, instance scale]
+function lpPick(list, H, u) { const k = list[Math.min(list.length - 1, Math.floor(u * list.length))]; return [KI[k], H / LP_H[k]]; }
 export const IREC = 9;                              // floats per instance: x y z rotY scale tiltX tiltZ tint forestMask
 
 const sm = (a, b, t) => { t = (t - a) / (b - a); return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t); };
@@ -250,16 +259,19 @@ export function treeField(w, road, ox, oz) {
     sc += (r.next() - 0.5) * 0.06;
     // snags: dead standing trees, more in old stands and among the suppressed poles of young ones
     const snag = desert || r.next() < 0.03 + 0.05 * dry + 0.06 * old + (sc < 0.75 ? 0.04 * young : 0);
-    let k;
+    let k, is = 0;   // is: instance scale when it differs from sc (LOLIPOP models)
     if (snag) k = KI.snag;
     else {
       const pine = r.next() < Math.min(1, Math.max(0, 0.45 + fbm(w.seed + 141, x / 300, z / 300, 3) * 0.9 + (w.biome === 'mountain' || w.biome === 'mud' ? 0.35 : 0) - (snowy ? 0.5 : 0))), vv = r.next();
-      k = pine ? (vv < 0.4 ? KI.pine0 : vv < 0.75 ? KI.pine2 : KI.pine1) : (vv < 0.45 ? KI.fir0 : vv < 0.85 ? KI.fir1 : KI.fir2);
+      // birch: deciduous patches (220 m field), more in young stands and at forest edges, few in snow
+      const birch = !pine && r.next() < Math.min(0.7, Math.max(0, 0.12 + 0.45 * young + 0.35 * fbm(w.seed + 191, x / 220, z / 220, 2) + (fm < 0.6 ? 0.15 : 0)) * (snowy ? 0.4 : 1) * (w.biome === 'mountain' ? 0.5 : 1));
+      if (pine) k = vv < 0.4 ? KI.pine0 : vv < 0.75 ? KI.pine2 : KI.pine1;
+      else { const H = sc * 16; [k, is] = birch ? lpPick(LP_BIRCH, Math.min(17, sc * 14), vv) : lpPick(H > 7.5 ? LP_BIG : LP_POLE, H, vv); }
     }
     // lean: downhill on slopes (soil creep), a little random everywhere
     const gl = Math.hypot(gx, gz) || 1, lean = Math.min(0.075, sl * 0.11) + r.next() * 0.012, la = r.next() * 6.283;
     const lx = -gx / gl * lean + Math.cos(la) * 0.012, lz = -gz / gl * lean + Math.sin(la) * 0.012;
-    const t = { k, x, z, sc, rot: r.next() * 6.283, tint: 0.86 + r.next() * 0.26, fm, lx, lz, snag };
+    const t = { k, x, z, sc, is: is || sc, rot: r.next() * 6.283, tint: 0.86 + r.next() * 0.26, fm, lx, lz, snag };
     cells[b * ni + a] = t; list.push(t);
   }
   return { i0, j0, ni, cells, list, dens0 };
@@ -303,7 +315,7 @@ function veg(w, road, ox, oz, lod, TF, HG) {
   for (const t of TF.list) {
     if (!inside(t.x, t.z) || KLOD[t.k] < lod) continue;
     if (lod >= 2 && t.sc < 0.85 && (hash(w.seed, 33, Math.floor(t.x * 4), Math.floor(t.z * 4)) & 1)) continue;   // far rings keep the tall ones
-    putUp(t.k, t.x, t.z, t.rot, t.sc, t.lx, t.lz, t.tint, t.fm);
+    putUp(t.k, t.x, t.z, t.rot, t.is, t.lx, t.lz, t.tint, t.fm);
   }
   if (lod > 1) return pack(lists);
   // ---- understorey + dead wood + rocks: 6 m cells ----
@@ -330,8 +342,15 @@ function veg(w, road, ox, oz, lod, TF, HG) {
         const xs = x + (m ? (r.next() - 0.5) * 3.2 : 0), zs = z + (m ? (r.next() - 0.5) * 3.2 : 0);
         if (!inside(xs, zs) || roadD(xs, zs) < 2.6) continue;
         const ry = r.next() * 6.283, v = r.next();
-        if (v < 0.38) putUp(pine ? K.pine1 : (r.next() < 0.5 ? K.fir1 : K.fir0), xs, zs, ry, 0.2 + r.next() * 0.26, (r.next() - 0.5) * 0.06, (r.next() - 0.5) * 0.06, 0.85 + r.next() * 0.3, fm);   // young trees: the mid layer
-        else if (v < 0.78 || snowy) putUp(pine ? K.sapPine : K.sapFir, xs, zs, ry, 1.0 + r.next() * r.next() * 2.6, (r.next() - 0.5) * 0.08, (r.next() - 0.5) * 0.08, 0.85 + r.next() * 0.3, fm);
+        if (v < 0.38) {   // young trees: the mid layer (3-7 m; spruce poles or young birch)
+          const H = (0.2 + r.next() * 0.26) * 16, u = r.next(); let kk = K.pine1, sc = H / 16;
+          if (!pine) [kk, sc] = u < 0.3 * (snowy ? 0.4 : 1) ? lpPick(LP_BIRCH, H, u / 0.3) : lpPick(LP_POLE, H, u);
+          putUp(kk, xs, zs, ry, sc, (r.next() - 0.5) * 0.06, (r.next() - 0.5) * 0.06, 0.85 + r.next() * 0.3, fm);
+        } else if (v < 0.78 || snowy) {
+          const sc = 1.0 + r.next() * r.next() * 2.6, u = r.next();
+          if (pine || u < 0.4) putUp(pine ? K.sapPine : K.sapFir, xs, zs, ry, sc, (r.next() - 0.5) * 0.08, (r.next() - 0.5) * 0.08, 0.85 + r.next() * 0.3, fm);
+          else { const [kk, s2] = lpPick(LP_SAP, sc * 1.3, (u - 0.4) / 0.6); putUp(kk, xs, zs, ry, s2, (r.next() - 0.5) * 0.08, (r.next() - 0.5) * 0.08, 0.85 + r.next() * 0.3, fm); }
+        }
         else put(r.next() < 0.5 ? K.shrub : K.shrub2, xs, zs, ry, 0.75 + r.next() * 0.8, r, 0.85 + r.next() * 0.3, 0.1, fm);
       }
       continue; }
