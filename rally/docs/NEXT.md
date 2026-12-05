@@ -139,3 +139,50 @@ headless or in Node, report honestly, tick docs/PLAN.md.
    props (start / finish arch, timing boards, stage arrows, marker posts, hay bales, tape, flags,
    spectator cars, service area); road signs; HDRIs per biome and time of day; anything else that
    would make a real rally stage feel complete.
+
+## Owner feedback, Dec 5 (first Quest drive) — work list
+Grouped into packages; each is implemented, tested headless / in Node, then ticked here.
+
+**A. VR body and crew**
+- A1 Remove the AI-made gloves; VR uses the driver character's own arms (IK hands on the rim while
+  gripping, the hands follow the controllers when off the wheel).
+- A2 Joystick steering in VR: the arms animate on the wheel again (IK follows the wheel angle).
+- A3 Leaning fully back never shows the inside of the driver's body (hide / clip head, neck and torso
+  near the eye; push the body back with the head).
+- A4 Feet press gas, brake and clutch (pedal IK + pedal meshes move).
+- A5 Co-driver sits properly in the seat (head is through the roof now, posture awkward).
+- A6 "More sensible play" in VR: seat / height calibration, comfort defaults, menus usable in the headset.
+
+**B. Cockpit controls**
+- B1 Handbrake lever works: animated by input; grabbable in VR (pull = handbrake).
+- B2 Sequential shifter works: push forward / pull back to shift (input animates it; grabbable in VR).
+- B3 Mirrors show the road behind (cheap render target, lower rate on Quest).
+- B4 Dash screen (speed / gear / pacenote) is too big: smaller, placed like a real rally display.
+
+**C. Audio**
+- C1 Missing engine sounds: complete engine layers (on / off load by rpm), turbo, anti-lag bangs,
+  gearbox whine, shift clunk, backfire, transmission, interior vs exterior mix.
+
+**D. Settings and assists**
+- D1 Adjustable controls: steering sensitivity, linearity, deadzone, speed-sensitive steering, return
+  speed (joystick steering is too sharp), pedal curves.
+- D2 POV adjust: seat height / forward / back, FOV (desktop), camera shake.
+- D3 Assists: traction control, ABS, braking assist / timed corner braking (brakes for the next
+  corner at the right point), stability assist, auto clutch, all with levels.
+- D4 Many more settings (graphics, audio mix, HUD, units, pacenote timing, VR comfort).
+
+**E. Menus, map and loading**
+- E1 Menu redesign: better graphic design and animations (main, settings, pause, results).
+- E2 Pause button / menu everywhere, including in VR (in-world panel).
+- E3 Mini-map in game; full stage map to study during the loading screen (route, pacenotes, elevation).
+- E4 Faster loading: parallel / streamed asset loads, cache (service worker), shader pre-compile,
+  start driving while far chunks still stream, compressed textures; nothing that hurts gameplay.
+
+**F. Pre-stage, tuning and progression**
+- F1 Pre-stage area: walk around the car (desktop and VR) before the start.
+- F2 Tuning menu: ride height, camber, toe, spring / damper / anti-roll, brake bias, diff lock,
+  gear ratios, tyre compound and pressure (compounds behave differently per surface / weather).
+- F3 Money and upgrades: earn money per stage (time, clean run, bonuses); functional upgrades (engine,
+  turbo, intake / exhaust, ECU / anti-lag, gearbox, clutch, differentials, brakes, suspension, tyres,
+  weight reduction, roll cage stiffness, lights, underbody protection, radiator, reliability / damage
+  resistance), each changes the physics; repairs cost money.
