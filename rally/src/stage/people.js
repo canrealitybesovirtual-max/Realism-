@@ -180,20 +180,21 @@ export class Crowd {
   // spectator in range does not compile a skinned program mid-drive
   async warmUp(specs) {
     const sp = specs[0]; if (!sp) return;
-    this.warm = []; this.warmN = 0; this.warmSeen = 0;
+    this.warm = []; this.warmSeen = 0;
     for (const type of new Set(specs.map(p => p.type))) {
       const T = await loadType(type);
       for (const l of [0, 1]) { const o = skClone(l ? T.s1 : T.s0); if (l) o.traverse(m => { if (m.isMesh) m.castShadow = false; }); o.position.set(sp.x, sp.y - 400, sp.z); this.warm.push(o); }
     }
     let first = null; this.warm[0].traverse(m => { if (!first && m.isSkinnedMesh) first = m; });
-    if (first) first.onBeforeRender = () => { this.warmSeen++; };
+    // removed after 3 drawn frames by the renderer itself (Crowd.update does not run while the stage is far away)
+    if (first) first.onBeforeRender = () => { if (++this.warmSeen >= 3 && this.warm) { this.group.remove(...this.warm); this.warm = null; } };
+    else { this.warm = null; return; }
     this.group.add(...this.warm);
   }
   // cam: camera world position; car: car position (Vector3); dt: s. onCheer(spot) once per spot per pass.
   update(dt, cam, car, carV) {
     this.frame++;
     const near = this.near, R = this.rank; R.length = 0; let made = 0;
-    if (this.warm && ++this.warmN > 90 && this.warmSeen >= 3) { this.group.remove(...this.warm); this.warm = null; }
     for (const p of this.people) {
       const dx = p.x - cam.x, dz = p.z - cam.z; p.d = Math.sqrt(dx * dx + dz * dz);
       if (p.tree === undefined && p.d <= near) { const c = this.clear ? this.clear(p.x, p.z) : true; if (c !== null) p.tree = c; }   // trunk check once the chunk is live (dressing.js)
