@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CAR } from './vehicle.js';
+import { loadDriver } from '../people/driver.js';
 
 const BASE = new URL('../../assets/cars/', import.meta.url).href;
 export const CARS = {
@@ -177,13 +178,15 @@ export async function buildCar(seedText = '1977', opts = {}) {
       t.needsUpdate = true;
     }
   };
+  // ---- crew: driver (hands on the real rim, head toward the road) and co-driver (reading the book)
+  const crew = opts.crew !== false && lod === 0 ? await makeCrew(root, sw, eye, !!driver, opts) : null;
   // ---- dents: push paint vertices near the impact toward the car's centre
   const _d = new THREE.Vector3(), centre = new THREE.Vector3(0, 0.65, 0);
   const DIRT0 = 0.3;   // start of a stage: dust from the liaison and the stages before (never showroom clean)
   let lastT = 0, dirt = DIRT0; U.uDirt.value = DIRT0;
   const col = U.uDirtCol.value, tmpC = new THREE.Color();
   return {
-    id, info, root, model, wheels, sw, eye, cockpit, exterior: [paint, body, glass].filter(Boolean), drawGauges,
+    id, info, root, model, wheels, sw, eye, cockpit, crew, exterior: [paint, body, glass].filter(Boolean), drawGauges,
     dent(local, k) {
       if (!deformables.length) return;
       const lx = local.x - model.position.x, ly = local.y - model.position.y, lz = local.z - model.position.z;
@@ -200,7 +203,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
     },
     repair() { for (const d of deformables) { d.m.geometry.attributes.position.array.set(d.rest); d.m.geometry.attributes.position.needsUpdate = true; d.m.geometry.computeVertexNormals(); } dirt = DIRT0; U.uDirt.value = DIRT0; },
     setDirt(v) { dirt = v; U.uDirt.value = v; },
-    setView(mode) { if (driver) driver.visible = mode !== 'cockpit'; },
+    setView(mode) { if (driver) driver.visible = mode !== 'cockpit'; if (crew) crew.view = mode; },
     sync(veh) {
       root.position.copy(veh.p); root.quaternion.copy(veh.q);
       veh.wheels.forEach((wh, i) => {
@@ -219,4 +222,61 @@ export async function buildCar(seedText = '1977', opts = {}) {
       model.updateWorldMatrix(true, false); U.uCarInv.value.copy(model.matrixWorld).invert();
     },
   };
+}
+
+// ---- crew ---------------------------------------------------------------------------------------------
+// The rigged driver / co-driver (src/people/driver.js) sit so the Drive pose's wheel centre is on this
+// car's steering hub; the camera eye (cockpit view and the VR seat) moves to the driver's real eyes (the
+// GLB eye guesses sat a few cm high). Hands follow the rim of the turning wheel (or the VR gloves while
+// they hold it); in the cockpit / VR the head of the seat the camera is in is hidden (it would fill the
+// view). The co-driver plays the CoDriver clip (book in both hands) and glances up at the road now and then.
+async function makeCrew(root, sw, eye, hasModelDriver, opts) {
+  const [d, c] = await Promise.all([hasModelDriver ? null : loadDriver({ role: 'driver' }), loadDriver({ role: 'codriver', lod: opts.crewLod || 0 })]).catch(e => { console.warn('crew', e); return [null, null]; });
+  if (!d && !c) return null;
+  const wc = new THREE.Vector3().fromArray((d || c).poseRef.Drive.wheelCenter), hub = sw.position.clone();
+  // rim radius (outermost point of the wheel, less the grip tube), wheel frame at rest
+  sw.updateMatrixWorld(true); let R = 0; { const inv = new THREE.Matrix4().copy(sw.matrixWorld).invert(), m = new THREE.Matrix4(), p = new THREE.Vector3(); sw.traverse(o => { const pos = o.geometry?.attributes?.position; if (!pos) return; m.multiplyMatrices(inv, o.matrixWorld); for (let i = 0; i < pos.count; i += 3) { p.fromBufferAttribute(pos, i).applyMatrix4(m); if (Math.abs(p.z) < 0.08) R = Math.max(R, Math.hypot(p.x, p.y)); } }); }
+  R = R > 0.1 && R < 0.26 ? R * 0.92 : 0.17;
+  const seat = hub.clone().sub(wc).add(new THREE.Vector3(0, -0.01, -0.03));   // seat origin under the hips
+  const head = x => x?.model.getObjectByName('mixamorigHead'), top = x => x?.model.getObjectByName('mixamorigHeadTop_End');
+  for (const [x, sx] of [[d, 1], [c, -1]]) {
+    if (!x) continue;
+    x.root.position.set(seat.x * sx, seat.y, seat.z); root.add(x.root);
+    x.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    x.mixer.update(0); x.root.updateMatrixWorld(true);
+  }
+  // the driver's eyes: between the Head joint and the top of the skull, a little forward
+  if (d) {
+    const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), h = head(d).getWorldPosition(new THREE.Vector3()).applyMatrix4(inv), tp = top(d).getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+    const e = h.clone().lerp(tp, 0.42).add(new THREE.Vector3(0, 0, 0.085));
+    eye.copy(e);
+  }
+  const L = new THREE.Vector3(), Rt = new THREE.Vector3(), C = new THREE.Vector3(), Nn = new THREE.Vector3(), look = new THREE.Vector3(), q = new THREE.Quaternion(), tiny = new THREE.Vector3(1e-4, 1e-4, 1e-4), one = new THREE.Vector3(1, 1, 1);
+  let glance = 0, glanceT = 3;
+  const api = {
+    driver: d, codriver: c, rimR: R, view: 'chase',
+    // gloves: { left, right } world positions of the VR hands on the rim (null = rim at 9 and 3)
+    update(dt, veh, gloves) {
+      sw.updateMatrixWorld(true);
+      if (d) {
+        L.set(R, 0, 0).applyMatrix4(sw.matrixWorld); Rt.set(-R, 0, 0).applyMatrix4(sw.matrixWorld);
+        C.setFromMatrixPosition(sw.matrixWorld); Nn.set(0, 0, 1).applyQuaternion(sw.getWorldQuaternion(q));
+        d.setHands(gloves?.left || L, gloves?.right || Rt, { center: C, normal: Nn });
+        // eyes on the road: 20-35 m ahead, into the turn
+        const f = veh.forward || look.set(0, 0, 1).applyQuaternion(veh.q);
+        look.copy(veh.p).addScaledVector(f, 22 + Math.min(14, Math.abs(veh.speed) * 0.3));
+        const lft = new THREE.Vector3(1, 0, 0).applyQuaternion(veh.q); look.addScaledVector(lft, veh.steer / 0.6 * 9); look.y += 0.4;
+        d.lookAt(look); d.update(dt);
+      }
+      if (c) {
+        glanceT -= dt; if (glanceT < 0) { glance = glance ? 0 : 1; glanceT = glance ? 0.8 + Math.random() * 0.8 : 2.5 + Math.random() * 4; }
+        if (glance) { const f = look.set(0, 0, 1).applyQuaternion(veh.q).multiplyScalar(30).add(veh.p); c.lookAt(f); } else c.lookAt(null);
+        c.update(dt);
+      }
+      // hide the head of the seat the camera is in (cockpit / VR); the Head bone scale is not animated
+      const inCar = this.view === 'cockpit', camLeft = eye.x > 0;
+      for (const [x, left] of [[d, true], [c, false]]) { const h = head(x); if (h) h.scale.copy(inCar && left === camLeft ? tiny : one); }
+    },
+  };
+  return api;
 }

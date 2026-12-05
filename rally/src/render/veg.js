@@ -196,7 +196,7 @@ let impQuad; const quad = () => impQuad || (impQuad = (() => { const g = new THR
 // distance bands per kind group (metres, PC; multiplied by q.lodScale)
 const BANDS = {
   tree: [40, 95, Infinity], sap: [30, 70], deadTree: [45, 120], grass: [18, 44], fern: [22, 50], shrub: [32, 90],
-  rock: [35, 120], log: [35, 110], small: [18, 40],
+  rock: [35, 120], log: [35, 110], small: [18, 40], litter: [55],
 };
 // kind -> asset
 const TREE_K = { fir0: 'fir0', fir1: 'fir1', fir2: 'fir2', pine0: 'pine0', pine1: 'pine1', pine2: 'pine2', snag: 'snag', sapFir: 'sapFir', sapPine: 'sapPine' };
@@ -212,7 +212,7 @@ export async function buildVegLib(renderer, q, world) {
   const B = BIOMES[world?.biome || 'forest'], gs = [set(B.ground[0]).diff, set(B.ground[1]).diff, new THREE.Vector2(1 / 3.2, 1 / 2.4)];
   const [TJ, TB] = await bin('trees'), [PJ, PB] = await bin('props');
   const lib = {}, mats = new Map(); VU.uSnowCov.value = B.snow ? 0.9 : 0;
-  const band = (key, list) => BANDS[key].map((d, i) => ({ d: d * s * (key === 'grass' || key === 'fern' || key === 'small' ? (q.groundScale ?? 1) : key === 'tree' ? (q.treeScale ?? 1) : 1), parts: list[i] || [] }));
+  const band = (key, list) => BANDS[key].map((d, i) => ({ d: d * s * (key === 'grass' || key === 'fern' || key === 'small' || key === 'litter' ? (q.groundScale ?? 1) : key === 'tree' ? (q.treeScale ?? 1) : 1), parts: list[i] || [] }));
   // ---- trees ----
   const cardMat = {};
   for (const sp of ['fir', 'pine']) {
@@ -222,7 +222,9 @@ export async function buildVegLib(renderer, q, world) {
   const woodMat = (tex) => { const k = 'w' + tex.diff; if (mats.has(k)) return mats.get(k);
     const m = new THREE.MeshStandardMaterial({ map: vtex(tex.diff, { srgb: true, q: tq }), normalMap: tex.nor && vtex(tex.nor, { q: tq }), roughnessMap: tex.arm && vtex(tex.arm, { q: tq }), roughness: 1, metalness: 0 });
     windMat(m, 0.0011, 0.004, 'wood3', s => {
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vTrH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrH = position.y;');
+      // trunk foot: the bottom ring of the root flare reaches 0.6 m into the ground, so a tree on a
+      // slope never shows a gap on its downhill side (no other wood sits below 1.7 m)
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vTrH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrH = position.y; transformed.y -= smoothstep(.12, -.09, position.y) * .6;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTrH;')
         .replace('#include <map_fragment>', `#include <map_fragment>
           { float L = dot(diffuseColor.rgb, vec3(.3, .59, .11)); diffuseColor.rgb = mix(vec3(L), diffuseColor.rgb, .72) * vec3(.95, .95, 1.);   // bark: less orange
@@ -274,6 +276,31 @@ export async function buildVegLib(renderer, q, world) {
     const [m0, m1] = await Promise.all([model(id, 0), model(id, 1)]);
     lib[kind] = { bands: band(grp, [[{ geo: m0.geo, mat: m0.mat, shadow: grp === 'rock' }], [{ geo: m1.geo, mat: m1.mat, shadow: false }]]), obst: grp === 'rock' ? { r: Math.max(m0.size.x, m0.size.z) * 0.42, h: m0.size.y, rock: true } : null, size: m0.size.clone() };
   }));
+  // ---- forest-floor decals: needle duff / needles + cones / leaves / moss (tools/build_veg_litter.mjs,
+  // ambientCG CC0), a 1 m quad lying on the ground (chunk.js orients it to the slope), atlas cell
+  // from instance field 8; tinted per instance (darker at trunk bases: contact darkening)
+  {
+    const g = new THREE.PlaneGeometry(1, 1, 1, 1); g.rotateX(-Math.PI / 2); g.computeBoundingSphere();
+    const m = new THREE.MeshStandardMaterial({ map: vtex('litter_c', { srgb: true, q: tq }), normalMap: vtex('litter_n', { q: tq }), alphaTest: 0.45, alphaToCoverage: ms,
+      roughness: 0.93, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
+    m.onBeforeCompile = sh => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aInst;')
+        .replace('#include <uv_vertex>', `#include <uv_vertex>
+          { float c = floor(aInst.x + .5); vec2 o = vec2(mod(c, 2.), floor(c * .5)) * .5;
+            vMapUv = .004 + vMapUv * .492 + o; vNormalMapUv = .004 + vNormalMapUv * .492 + o; }`);
+      // needle sprigs from the scan are orange; real duff reads grey-brown: pull toward it
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+          { float L = dot(diffuseColor.rgb, vec3(.3, .59, .11)); diffuseColor.rgb = mix(vec3(L), diffuseColor.rgb, .72) * vec3(.97, .96, 1.); }`)
+        .replace('#include <alphatest_fragment>', `#ifdef ALPHA_TO_COVERAGE
+            diffuseColor.a = clamp((diffuseColor.a - .3) / .4, 0., 1.); if (diffuseColor.a < .03) discard;
+          #else
+            if (diffuseColor.a < alphaTest) discard;
+          #endif`);
+    };
+    m.customProgramCacheKey = () => 'litter1';
+    snowify(m, 'card');
+    lib.litter = { bands: band('litter', [[{ geo: g, mat: m, shadow: false }]]), obst: null, size: new THREE.Vector3(1, 0.05, 1) };
+  }
   for (const k of KIND) if (!lib[k]) lib[k] = { bands: [], obst: null, size: new THREE.Vector3(1, 1, 1) };
   return lib;
 }
