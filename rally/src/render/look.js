@@ -295,6 +295,12 @@ class CasterSets {
   update(S) {
     if (this.warmN === undefined && this.pools.some(P => P.warmFrames > 0)) this.warmUp();
     else if (this.warmN > 0) this.warmN--;
+    // the plain (non-instanced, front-sided) shadow-depth program, which the car otherwise first needs mid-drive:
+    // a tiny caster far below the ground, in the scene until it has been drawn into a shadow map twice
+    if (this.warmMesh === undefined) {
+      const wm = this.warmMesh = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+      wm.castShadow = true; wm.frustumCulled = false; wm.position.y = -1e4; wm.seen = 0; wm.onBeforeShadow = () => { wm.seen++; }; this.scene.add(wm);
+    } else if (this.warmMesh && this.warmMesh.seen >= 2) { this.scene.remove(this.warmMesh); this.warmMesh.geometry.dispose(); this.warmMesh.material.dispose(); this.warmMesh = null; }
     for (const o of this.src) { let r = o; while (r.parent) r = r.parent; if (r !== this.scene || !o.castShadow) { this.src.delete(o); this.ver++; } }
     const poolMeshes = this._pm || (this._pm = new Set()); poolMeshes.clear(); let pv = 0;
     // rebuild on chunk arrival / removal (P.ver), not on every near-band reclassification (every 4 m): a proxy

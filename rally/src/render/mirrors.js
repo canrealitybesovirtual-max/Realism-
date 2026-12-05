@@ -3,16 +3,17 @@
 // rear-facing camera on the car's roof (the car itself hidden, so the near plane needs no tricks);
 // each mirror glass samples its own window of that image, mirrored left / right, sized by the angle
 // the glass covers from the driver's eye (the passenger-side mirror is convex: a wider view). Cost
-// control: every 2nd frame on Quest (every 8th outside the cockpit, where the glass is barely seen),
+// control: every 3rd frame on Quest (every 8th outside the cockpit, where the glass is barely seen),
 // no shadow-map pass, vegetation from the far impostor tier only (the near tiers are frustum-culled
-// for the main camera, so behind the car they would be holes), no post-processing.
+// for the main camera, so behind the car they would be holes), on Quest trees within 120 m and the
+// view to 260 m, no post-processing, and the main pass's shader variants (see the constructor).
 // The glass positions are measured from the car model (CARS[id].mirrors in src/car/carModel.js).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { IMPREF } from './veg.js';
 
 const HFOV = 56;                     // degrees: covers the passenger mirror's outward view
-const _far = new THREE.Vector3(1e9, 0, 0), _ref = new THREE.Vector3();
+const _ref = new THREE.Vector3();
 const clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;
 
 export class Mirrors {
@@ -71,7 +72,7 @@ export class Mirrors {
       }
       car.model.add(mesh); this.glass.push(mesh);
     }
-    this.near = null;
+    this.near = null; this.far = new THREE.Vector3(1e9, quest ? 120 : 0, 0);   // Quest: mirror trees within 120 m only (~3 px beyond)
   }
   // the near vegetation tiers (hidden while the mirror image is drawn); collected once the pool is built
   nearMeshes() {
@@ -88,7 +89,7 @@ export class Mirrors {
     const r = this.renderer, sm = r.shadowMap, xrOn = r.xr.enabled, auto = sm.autoUpdate, need = sm.needsUpdate, prevRT = r.getRenderTarget();
     const near = this.nearMeshes(), vis = this._vis || (this._vis = []);
     for (let i = 0; i < near.length; i++) { vis[i] = near[i].visible; near[i].visible = false; }
-    _ref.copy(IMPREF.value); IMPREF.value.copy(_far);        // the impostor tier draws every tree
+    _ref.copy(IMPREF.value); IMPREF.value.copy(this.far);        // the impostor tier draws every tree
     this.car.root.visible = false;
     r.xr.enabled = false; sm.autoUpdate = false; sm.needsUpdate = false;
     r.setRenderTarget(this.rt); r.clear();

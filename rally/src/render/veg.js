@@ -156,7 +156,7 @@ vec2 octEnc(vec3 d){ d.y = max(d.y, .02); d /= (abs(d.x) + abs(d.y) + abs(d.z));
 void frameBasis(vec3 d, out vec3 x, out vec3 y){ vec3 up = abs(d.y) > .999 ? vec3(0.,0.,-1.) : vec3(0.,1.,0.); x = normalize(cross(up, d)); y = cross(d, x); }
 vec2 frameUV(vec2 cell, vec3 P){ vec3 d = octDec(cell / (uN - 1.)); vec3 x, y; frameBasis(d, x, y); vec3 q = P - vec3(0., uCy, 0.); return vec2(dot(q, x), dot(q, y)) / uR * .5 + .5; }
 `;
-// Far band (world/vegpool.js): the impostor buffer holds every tree of every live chunk; IMPREF.x > 1e8 means "draw
+// Far band (world/vegpool.js): the impostor buffer holds every tree of every live chunk; IMPREF.x > 1e8 (the mirror; y > 0: only trees nearer than y m) means "draw
 // the near-band trees here too" (mirrors). The pool keeps it at the camera otherwise.
 export const IMPREF = { value: new THREE.Vector3(1e9, 0, 0) };
 function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
@@ -171,7 +171,7 @@ function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
         mat4 imM_ = modelMatrix; bool imOff_ = false;
         #ifdef USE_INSTANCING
         imM_ = modelMatrix * instanceMatrix;
-        imOff_ = imM_[3].w < .5 ${depth ? '' : '|| aInst.y < .25 || (aInst.y < .75 && uImpRef.x < 1e8)'};   // dead slot / occluded / drawn by a near band
+        imOff_ = imM_[3].w < .5 ${depth ? '' : '|| aInst.y < .25 || (aInst.y < .75 && uImpRef.x < 1e8) || (uImpRef.x > 1e8 && uImpRef.y > 0. && distance(imM_[3].xyz, cameraPosition) > uImpRef.y)'};   // dead slot / occluded / drawn by a near band / past the mirror's tree range
         if (imM_[3].w < .5) imM_ = modelMatrix;
         #endif
         vec3 imCam_ = (inverse(imM_) * vec4(cameraPosition, 1.)).xyz;

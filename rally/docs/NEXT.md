@@ -211,8 +211,8 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   in the middle). The pattern is an option (VR panel 'Gear lever', saved in rally.vr seqPull).
   Left open: fold 'gear lever pattern' into the main settings panel (D4).
 - B3 Mirrors show the road behind (cheap render target, lower rate on Quest).
-  Done: src/render/mirrors.js: one shared render target (256 x 128 half-float on Quest, 512 x 256 PC)
-  from one rear camera on the roof (own car hidden), every 2nd frame on Quest in the cockpit / VR,
+  Done: src/render/mirrors.js: one shared render target (256 x 128 on Quest, 512 x 256 half-float PC)
+  from one rear camera on the roof (own car hidden), every 3rd frame on Quest in the cockpit / VR,
   every 8th outside; no shadow pass, near vegetation tiers hidden and the impostor tier drawing every
   tree (the near tiers are culled to the main camera: holes behind the car otherwise). Glass meshes
   (rounded, unlit, 80 % reflectance) on both door-mirror housings (the Fabia model has housings, no
@@ -455,3 +455,7 @@ Owner: "gravel doesn't look deep, snow too, mud also; check anything causing bad
     pass that renders the scene into a linear target (env / reflection probe, mirror or capture)
     compiles each mesh the first time that pass sees it. Fix: include that pass in the warm-up (run it
     once over the scene at load, or compileAsync with that target bound).
+    Fixed (Quest perf pass): it was the mirror pass. On Quest (no post) its target is now flagged like the
+    XR target (tone-mapped, sRGB-encoded, stored as plain RGBA8, the glass passes the image through), so
+    it shares the main pass's programs; the plain shadow-depth program and the spectators' skinned
+    programs are warmed at load (look.js CasterSets.warmUp, people.js Crowd.warmUp).

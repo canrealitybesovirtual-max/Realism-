@@ -58,6 +58,7 @@ rally photos before it is called done.
 | Ground-cover thinning past the first band (every 2nd grass / shrub kept, scaled up to keep cover) | vegpool.js | no | 50 % |
 | Static impostor band (per-chunk blocks in one shared buffer, only arrivals / removals / visibility ranges upload; shader hides what the near bands draw), shader warm-up of every band / shadow-depth variant during loading, one chunk build per frame | vegpool.js, veg.js, look.js, chunks.js | yes | yes |
 | Texture sizes | WebP 1024 hi / 512 lo, KTX2 when toktx is available | hi | lo |
+| Mirrors: one rear camera into a shared target; on Quest the target is flagged like the XR target (tone-mapped, sRGB-encoded RGBA8) so its draws reuse the main pass's shader programs (no mid-drive compiles); near bands hidden, impostors for the trees | mirrors.js | 512 x 256 half-float, every frame | 256 x 128, every 3rd frame, view 260 m, trees < 120 m |
 | XR render target: fixed foveation, framebuffer scale (three r170 has no multiview; vr.js raises foveation when frames run late) | quality.js, vr.js | 0, 1.2 | 1, 0.9 |
 
 ## Light model (src/render/sky.js, look.js)
