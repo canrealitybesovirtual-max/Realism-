@@ -290,7 +290,7 @@ export function standCanopy(w, x, z, slope, out = [0, 0]) {
   const dens = B.treeDensity * w.mods.trees * (0.05 + 0.95 * fm) * (0.5 + 0.9 * sm(-0.45, 0.35, cl)) * (0.25 + 1.15 * sm(-0.35, 0.3, grp))
     * (0.03 + 0.97 * sm(-0.62, -0.32, stand)) * (1 + 0.55 * young - 0.2 * old) * (slope > 0.8 ? 0.5 : 1);
   const pBig = 0.12 + 0.5 * old, pPole = 0.2 + 0.45 * young, sc = pBig * 1.27 + pPole * 0.57 + Math.max(0, 1 - pBig - pPole) * 0.88;
-  out[0] = 16 * sc * 1.25 * (0.75 + 0.25 * Math.min(1, dens * 1.5));   // the taller trees (~80th percentile) make a stand's outline; open stands look lower
+  out[0] = 16 * sc * 1.6 * (0.75 + 0.25 * Math.min(1, dens * 1.5));   // the outline of a stand seen from afar is the upper envelope of its crowns (~90th percentile of the tops); open stands look lower
   out[1] = 1 - Math.exp(-Math.min(1, dens) * 1.6);               // ~ crowns of 4-5 m on 4 m cells
   return out;
 }

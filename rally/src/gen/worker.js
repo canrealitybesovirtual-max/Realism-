@@ -24,7 +24,9 @@ self.onmessage = e => {
       const gx = Math.round((m.x + x) / step), gz = Math.round((m.z + z) / step);
       standCanopy(world, m.x + x, m.z + z, sl, SC); const jit = 0.8 + 0.4 * ((hash(world.seed, 77, gx, gz) & 1023) / 1023);
       const cov = Math.min(1, Math.max(0, (SC[1] - 0.08) / 0.4)), fm = cov * cov * (3 - 2 * cov);   // closed enough to read as forest from afar
-      pos[k * 3] = x; pos[k * 3 + 1] = h[k]; pos[k * 3 + 2] = z; can[k] = SC[0] * jit * fm;
+      // the coarse grid cuts across crests: the canopy stands on the highest ground around its vertex (half a cell)
+      let hx = h[k]; if (fm > 0) for (const [a, b] of [[-0.35, -0.35], [0.35, -0.35], [-0.35, 0.35], [0.35, 0.35]]) hx = Math.max(hx, height(world, road, m.x + x + a * step, m.z + z + b * step, info));
+      pos[k * 3] = x; pos[k * 3 + 1] = h[k]; pos[k * 3 + 2] = z; can[k] = (SC[0] * jit + hx - h[k]) * fm;
       const rock = Math.min(1, Math.max(0, (sl - 0.5) * 2)), snow = B.snow;
       const g = [0.05, 0.075, 0.045], soil = B.dryness > 0.8 ? [0.42, 0.27, 0.17] : [0.2, 0.19, 0.11], rk = [0.33, 0.32, 0.3];
       for (let c = 0; c < 3; c++) col[k * 3 + c] = snow ? 0.75 * (1 - fm * 0.7) + rk[c] * rock * 0.2 : (soil[c] * (1 - fm) + g[c] * fm) * (1 - rock) + rk[c] * rock;

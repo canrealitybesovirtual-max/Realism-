@@ -110,9 +110,9 @@ async function waitFor(page, fn, arg, ms, what) { const t = Date.now(); while (D
     await page.evaluate(() => { __iwer.controllers.left.updateButtonValue('squeeze', 0); __iwer.controllers.right.updateButtonValue('squeeze', 0); });
     await waitFor(page, () => __rally().input.vrWheel == null, null, 600000, 'self-centre');
     check(true, 'released wheel self-centres and hands steering back', T());
-    // recentre button: right stick click
+    // recentre: right stick click held 0.6 s
     await page.evaluate(() => { __iwer.position.set(__iwer.position.x + 0.15, __iwer.position.y - 0.1, __iwer.position.z); __iwer.controllers.right.updateButtonValue('thumbstick', 1); });
-    await frames(2); await page.evaluate(() => __iwer.controllers.right.updateButtonValue('thumbstick', 0)); await frames(4);
+    await waitFor(page, () => __rally().input.rsHeld, null, 600000, 'stick held 0.6 s'); await page.evaluate(() => __iwer.controllers.right.updateButtonValue('thumbstick', 0)); await frames(4);   // tap = camera, hold 0.6 s = recentre
     const rc = await page.evaluate(() => { const G = __rally(); return G.vrs.seat.localToWorld(G.camera.position.clone()).distanceTo(G.car.eye.clone().applyQuaternion(G.veh.q).add(G.veh.p)); });
     check(rc < 0.03, 'right stick click recentres after the head moved 18 cm', rc.toFixed(4) + ' m');
   } catch (e) { check(false, 'run: ' + e.message); }

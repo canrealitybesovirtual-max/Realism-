@@ -38,10 +38,11 @@ export class Chunks {
     this.blocks = new Map(); this.blockOf = new Map(); this.blockPool = []; this.stageQ = [];   // far blocks, staged near chunks
     this.veg = new VegPool(scene, lib, q, o => this.onAdd?.(o));   // vegetation: global instancing, per-instance LOD bands
     // far forest handover (src/render/veg.js FARFADE): impostors dither out over [E0, E1] while the horizon canopy rises
-    // over the same range. E1 stays ~100 m inside the streamed radius: every chunk within it is live whatever the car
-    // does (the ring is centred 2 s ahead of the car, chunks are 128 m), so trees of chunks arriving / leaving at the
-    // edge are never seen. Small trees thin out per tree from the old LOD 2 ring on (was: dropped with the chunk LOD).
-    const E1 = q.view - 100, ring = RINGS[1] * q.lodScale;
+    // over the same range. E1 stays 70 m inside the streamed radius: every chunk within it is live up to ~20 m/s
+    // whatever the car does (the ring is centred 2 s ahead of the car, chunks are 128 m; faster, behind the car only),
+    // so trees of chunks arriving / leaving at the edge are not seen. Small trees thin out per tree from the old LOD 2
+    // ring on (was: dropped with the chunk LOD).
+    const E1 = q.view - 70, ring = RINGS[1] * q.lodScale;
     FARFADE.value.set(E1 - 80, E1, ring * 0.9, ring * 0.9);
   }
   key(cx, cz) { return cx + ',' + cz; }
@@ -88,7 +89,8 @@ export class Chunks {
           // a canopy is porous, not a smooth surface: seen at a grazing angle its Fresnel sky reflection made the
           // far forest as pale as bare ground (the impostors cut theirs the same way, src/render/veg.js)
           .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-            { float cf = clamp(vCan * 2., 0., 1.); reflectedLight.directSpecular *= 1. - .85 * cf; reflectedLight.indirectSpecular *= 1. - .85 * cf; }`);
+            { float cf = clamp(vCan * 2., 0., 1.); reflectedLight.directSpecular *= 1. - .85 * cf; reflectedLight.indirectSpecular *= 1. - .85 * cf;
+              reflectedLight.directDiffuse *= 1. - .45 * cf; reflectedLight.indirectDiffuse *= 1. - .45 * cf; }   // crowns shade each other (the impostors' darkness)`);
       };
       this.farMat.customProgramCacheKey = () => 'far5';
     }
