@@ -379,7 +379,7 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   start arms when the host is in the car and goes as soon as every loaded driver is seated, or 45 s later at the
   latest (?mpseat=ms); Enter / A on the host arms it, a second press starts now. A start while someone is still
   outside seats them at once (main.js mpLobby). ?auto / ?mpauto skip the walk (tests); ?prestage forces it. Test:
-  `node tools/tests/net/walk.cjs` (harness pages ?walk, 11 checks).
+  `node tools/tests/net/walk.cjs` (harness pages ?walk, 11 checks) and `tools/tests/net/walk-game.cjs` (the real game page hosting: walk, get in, start; 6 checks).
 - F2 Tuning menu: ride height, camber, toe, spring / damper / anti-roll, brake bias, diff lock,
   gear ratios, tyre compound and pressure (compounds behave differently per surface / weather).
   Done (physics): src/car/setup.js TUNABLES with ranges (ride height, springs, bump / rebound, bars,

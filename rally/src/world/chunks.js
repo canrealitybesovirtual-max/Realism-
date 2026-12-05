@@ -62,14 +62,15 @@ export class Chunks {
     // still whole); out to the streamed radius R its bare ground sinks 6 m under the real terrain, only the canopy shows.
     // The canopy (aCan: the stand's tree height, src/gen/chunk.js standCanopy) rises over FARFADE.xy, where the
     // impostors dither out, so the forest's outline is handed over at the same height, not dropped at the chunk edge.
-    // Crown fringe (owner: "the distant treeline is jagged every 50 m"): the canopy sheet stands at FR_LO x the stand
-    // height and a second draw of the forested cells (worker 'fidx', within 3 km) at FR_HI x, alpha-tested to crown discs
+    // Crown fringe (owner: "the distant treeline is jagged every 50 m"): the canopy sheet stands at 0.92 x the stand
+    // height and a second draw of the forested cells (worker 'fidx', within 3 km) at 1.12 x, alpha-tested to crown discs
     // on a 4.5 m jittered grid (one hash per pixel, no texture): the outline against the sky and over ridges is the
-    // tops of crowns at tree spacing, not the grid's 50 m polygon. Sub-pixel crowns turn into their mean coverage
-    // (alpha to coverage), so far treelines read soft instead of shimmering.
+    // tops of crowns at tree spacing, not the grid's 50 m polygon. Far away the crown cell doubles per level wherever a
+    // crown would be under ~3 px wide (clumps of crowns), so the outline never becomes sub-pixel noise; the disc edge is
+    // antialiased (alpha to coverage).
     // no polygon offset: at grazing angles it pushed the raised canopy behind the real terrain (bare ground sinks 6 m instead)
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, alphaToCoverage: fringe && this.q.msaa > 0 });
-    const inner = { get value() { return FARFADE.value.x; } }, outer = { value: this.q.view }, raise = fringe ? '1.2' : '.85';
+    const inner = { get value() { return FARFADE.value.x; } }, outer = { value: this.q.view }, raise = fringe ? '1.12' : '.92';
     m.onBeforeCompile = s => {
       s.uniforms.uFarIn = inner; s.uniforms.uFarR = outer; s.uniforms.uFarFade = FARFADE;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan; uniform float uFarR; uniform vec4 uFarFade; varying vec3 vFarW; varying float vCan;')
@@ -85,14 +86,17 @@ export class Chunks {
           float fhash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
           float crowns(vec2 p) { vec2 i = floor(p), f = fract(p); float d = 9.;
             for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(x, y), o = vec2(fhash(i + g), fhash(i + g + 7.3)); d = min(d, length(g + o - f)); }
-            return d; }`)
+            return d; }
+          float farCrown(vec2 cp) { vec2 ci = floor(cp), cc = ci + .2 + .6 * vec2(fhash(ci), fhash(ci + 3.1));
+            float r = length(cp - cc) / (.36 + .2 * fhash(ci + 5.7)), w = length(dFdx(cp)) * 2. + .02;
+            return 1. - smoothstep(1. - w, 1. + w, r); }                         // crown disc, edge antialiased`)
         .replace('void main() {', 'void main() {\n if (length(vFarW.xz - cameraPosition.xz) < uFarIn) discard;')
         .replace('#include <color_fragment>', fringe ? `#include <color_fragment>
           { if (vCan <= .002) discard;
-            vec2 cp = vFarW.xz / 4.5, ci = floor(cp), cc = ci + .2 + .6 * vec2(fhash(ci), fhash(ci + 3.1));
-            float r = length(cp - cc) / (.3 + .22 * fhash(ci + 5.7)), px = length(fwidth(cp)) * 2.;
-            float a = 1. - smoothstep(1. - px, 1. + px, r);                    // crown disc, edge antialiased
-            a = mix(.42, a, 1. - smoothstep(.6, 1.4, px));                      // under a pixel: its mean coverage
+            // crown size by screen width (dFdx: across the view, not foreshortened): each level doubles the cell where a
+            // crown would get under ~3 px (far crowns stand together as clumps), crossfaded between levels
+            float lv = max(0., log2(length(dFdx(vFarW.xz)) / (4.5 * .35))), l0 = floor(lv);
+            float a = mix(farCrown(vFarW.xz / (4.5 * exp2(l0))), farCrown(vFarW.xz / (4.5 * exp2(l0 + 1.))), lv - l0);
             a *= clamp(vCan * 4., 0., 1.);                                      // low / open stands: fewer crowns stand out
             if (a < .03) discard;
             diffuseColor.a = a; diffuseColor.rgb *= 1.12; }` : `#include <color_fragment>

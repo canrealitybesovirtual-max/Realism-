@@ -350,6 +350,7 @@ export async function buildVegLib(renderer, q, world) {
     const obst = grp === 'rock' ? { r: Math.max(size.x, size.z) * 0.4, h: size.y, rock: true } : (kind === 'stump' ? { r: 0.45, h: 0.5, rock: true } : kind === 'deadTree' ? { r: 0.15, h: 2.5 } : null);
     const bands = band(grp, lods);
     if (lite && grp === 'deadTree') bands[0].d *= 0.6;   // Quest: the 5k-triangle twig LOD0 only within ~19 m
+    if (lite && grp === 'grass' && q1) bands[0].d *= 0.7;   // Quest: full blades within ~6 m, the 2-triangle blades beyond
     lib[kind] = { bands, obst, size };
   }
   await Promise.all(Object.entries(OLD_K).map(async ([kind, [id, grp]]) => {
