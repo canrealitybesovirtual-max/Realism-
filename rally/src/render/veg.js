@@ -185,6 +185,10 @@ function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
         vF0 = frameUV(imC0_, transformed); vF1 = frameUV(imC1_, transformed); vF2 = frameUV(imC2_, transformed);
         vWgt = imW_; vCells = vec4(imC0_, imC1_); vCell2 = imC2_;
         mat3 imNm_ = mat3(viewMatrix) * mat3(imM_); vBX = normalize(imNm_[0]); vBY = normalize(imNm_[1]); vBZ = normalize(imNm_[2]);
+        ${depth ? '' : `vImF = 1.;   // LOD crossfade (world/vegpool.js): aInst.y = 2 + D: the model fades out over [D - W, D] m, this impostor dithers in
+        #ifdef USE_INSTANCING
+        if (aInst.y > 1.5 && uImpRef.x < 1e8) { float lfD_ = aInst.y - 2., lfW_ = max(3., lfD_ * .15); vImF = clamp((distance(imM_[3].xyz, cameraPosition) - (lfD_ - lfW_)) / lfW_, 0., 1.); if (vImF <= 0.) imOff_ = true; }
+        #endif`}
         if (imOff_) transformed = vec3(0.);   // all four corners on one point: nothing rasterised
       `)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0., 0., 1.);');
@@ -204,7 +208,11 @@ function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
         vec4 impS(highp sampler2DArray t){ return texture(t, cellUV(vCells.xy, vF0)) * vWgt.x + texture(t, cellUV(vCells.zw, vF1)) * vWgt.y + texture(t, cellUV(vCell2, vF2)) * vWgt.z; }`)
       .replace('#include <map_fragment>', `vec4 ic = impS(tImpC); diffuseColor *= ic;`)
       .replace('#include <alphatest_fragment>', 'if (diffuseColor.a < .45) discard;');
+    if (!depth) s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vImF;');
     if (!depth) s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vImF;')
+      .replace('if (diffuseColor.a < .45) discard;', `if (diffuseColor.a < .45) discard;
+        if (vImF < 1. && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) >= vImF) discard;   // screen-door crossfade with the model (complementary pattern)`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         { vec3 on = impS(tImpN).xyz * 2. - 1.; normal = normalize(vBX * on.x + vBY * on.y + vBZ * on.z); }`)
       .replace('#include <normal_fragment_maps>', '')
@@ -219,7 +227,7 @@ function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
   // the shadow pass draws the depth material with shadowSide[material.side] (FrontSide -> BackSide),
   // which culled every camera-facing impostor quad: far trees cast no shadow at all
   if (!depth) m.shadowSide = THREE.DoubleSide;
-  m.customProgramCacheKey = () => 'impA' + L + (depth ? 'd' : '');
+  m.customProgramCacheKey = () => 'impA2' + L + (depth ? 'd' : '');
   return m;
 }
 // Build the texture arrays from every kind whose last band is an impostor ({ imp, impSrc: { c, n, R, cy, n } } part:
