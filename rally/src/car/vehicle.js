@@ -22,14 +22,16 @@ import { Assists } from './assists.js';
 // Surface tyre parameters: mu = peak lateral grip, mx = longitudinal / lateral grip (loose
 // surfaces pile up in front of a braking or driving tyre), long B/C/E, lat B/C/E, rolling
 // resistance, loose-surface drag, relaxation lengths (m): longitudinal sx, lateral sy.
+// bite: extra longitudinal grip while braking (owner: shorter stops; a braking tyre digs into loose
+// surfaces and builds a wedge of material in front of it).
 export const TYRE = {
-  asphalt: { mu: 1.17, mx: 1.0, Bx: 14, Cx: 1.5, Ex: 0.1, By: 12, Cy: 1.45, Ey: -0.2, roll: 0.013, plough: 0, sx: 0.16, sy: 0.38 },
-  gravel:  { mu: 0.73, mx: 1.08, Bx: 7.5, Cx: 1.45, Ex: -0.6, By: 7, Cy: 1.3, Ey: -0.8, roll: 0.025, plough: 0.08, sx: 0.24, sy: 0.5 },
-  mud:     { mu: 0.49, mx: 1.06, Bx: 6, Cx: 1.4, Ex: -0.8, By: 5.5, Cy: 1.25, Ey: -1.0, roll: 0.045, plough: 0.14, sx: 0.28, sy: 0.55 },
-  snow:    { mu: 0.405, mx: 1.1, Bx: 6.5, Cx: 1.4, Ex: -0.6, By: 6.2, Cy: 1.3, Ey: -0.8, roll: 0.03, plough: 0.07, sx: 0.26, sy: 0.52 },
-  ice:     { mu: 0.24, mx: 1.0, Bx: 10, Cx: 1.6, Ex: 0.2, By: 9, Cy: 1.5, Ey: 0, roll: 0.012, plough: 0, sx: 0.2, sy: 0.42 },
-  sand:    { mu: 0.55, mx: 1.1, Bx: 5.5, Cx: 1.4, Ex: -0.9, By: 5, Cy: 1.2, Ey: -1.0, roll: 0.055, plough: 0.16, sx: 0.3, sy: 0.6 },
-  grass:   { mu: 0.52, mx: 1.05, Bx: 6.5, Cx: 1.4, Ex: -0.6, By: 6, Cy: 1.3, Ey: -0.7, roll: 0.035, plough: 0.1, sx: 0.26, sy: 0.52 },
+  asphalt: { mu: 1.17, mx: 1.0, bite: 1.06, Bx: 14, Cx: 1.5, Ex: 0.1, By: 12, Cy: 1.45, Ey: -0.2, roll: 0.013, plough: 0, sx: 0.16, sy: 0.38 },
+  gravel:  { mu: 0.73, mx: 1.08, bite: 1.2, Bx: 7.5, Cx: 1.45, Ex: -0.6, By: 7, Cy: 1.3, Ey: -0.8, roll: 0.025, plough: 0.08, sx: 0.24, sy: 0.5 },
+  mud:     { mu: 0.49, mx: 1.06, bite: 1.22, Bx: 6, Cx: 1.4, Ex: -0.8, By: 5.5, Cy: 1.25, Ey: -1.0, roll: 0.045, plough: 0.14, sx: 0.28, sy: 0.55 },
+  snow:    { mu: 0.405, mx: 1.1, bite: 1.18, Bx: 6.5, Cx: 1.4, Ex: -0.6, By: 6.2, Cy: 1.3, Ey: -0.8, roll: 0.03, plough: 0.07, sx: 0.26, sy: 0.52 },
+  ice:     { mu: 0.24, mx: 1.0, bite: 1.08, Bx: 10, Cx: 1.6, Ex: 0.2, By: 9, Cy: 1.5, Ey: 0, roll: 0.012, plough: 0, sx: 0.2, sy: 0.42 },
+  sand:    { mu: 0.55, mx: 1.1, bite: 1.22, Bx: 5.5, Cx: 1.4, Ex: -0.9, By: 5, Cy: 1.2, Ey: -1.0, roll: 0.055, plough: 0.16, sx: 0.3, sy: 0.6 },
+  grass:   { mu: 0.52, mx: 1.05, bite: 1.18, Bx: 6.5, Cx: 1.4, Ex: -0.6, By: 6, Cy: 1.3, Ey: -0.7, roll: 0.035, plough: 0.1, sx: 0.26, sy: 0.52 },
 };
 const SURFNAME = ['gravel', 'asphalt', 'mud', 'snow', 'ice', 'sand'];
 // Restricted 1.6 turbo (R5 class): about 420 Nm plateau to 4750 rpm, about 205 kW to 6500 rpm, falling after.
@@ -390,14 +392,15 @@ export class Vehicle {
         const sxn = wh.ux / S.sx * S.Bx, syn = wh.uy / S.sy * S.By, s2 = sxn * sxn + syn * syn, s = Math.sqrt(s2) + 1e-9;
         const wx = s2 > 1e-12 ? sxn * sxn / s2 : 0.5, Cc = S.Cx * wx + S.Cy * (1 - wx), Ec = S.Ex * wx + S.Ey * (1 - wx);
         const Fm = D * Math.sin(Cc * Math.atan(s - Ec * (s - Math.atan(s))));
-        const fsx = Fm * sxn / s * wh.mx, fsy = -Fm * syn / s;
+        const mxe = sxn * vx < 0 ? wh.mx * (S.bite || 1) : wh.mx;   // braking: slip opposes the travel
+        const fsx = Fm * sxn / s * mxe, fsy = -Fm * syn / s;
         // wheel spin, implicit in the low-speed damping (which saturates at the grip left over), with the
         // brake as Coulomb friction: Iw (om - w) / h = tq - R (fsx + cw (om R - vx)) - brake
         const cw = wh.cdx * wh.wLow, tb = wh.tb;
         const B = Iw / h * wh.omega + tq - R * fsx + R * cw * vx;
         let om = Math.abs(B) <= tb ? 0 : (B - Math.sign(B) * tb) / (Iw / h + cw * R * R);
         let fdx = cw * (om * R - vx);
-        const Dx = D * wh.mx, room = Math.max(0, Dx - Math.abs(fsx));
+        const Dx = D * mxe, room = Math.max(0, Dx - Math.abs(fsx));
         if (Math.abs(fdx) > room) {
           fdx = Math.sign(fdx) * room;
           const B2 = Iw / h * wh.omega + tq - R * (fsx + fdx);
