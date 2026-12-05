@@ -308,6 +308,28 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   render_chase.wav): no clipping (peak 0.49 / 0.57, limiter idle), spectral self-similarity 0.02-0.06 and
   envelope autocorrelation 0.09-0.13 on 5-7 s held sections (no loop), on-load ~-19 dBFS, overrun 5-6 dB
   under it. Left open: owner listening test in the headset (stone density, exhaust layer level, overrun level).
+  Fixed (Dec 5, third pass; owner: "a glitchy high-pitched Honda Civic, anti-lag, blow-off and turbo not loud"):
+  causes: pitch was right (render's strongest line = rpm/30 within 1 % frame by frame, pool labels confirmed by
+  the firing line dominating at label/30 in every window), but (1) the on / off pools mixed windows of very
+  different timbre (launch-control crackle, a close pass, the dyno's turbo hiss: 2-5 kHz from -10 to -37 dB per
+  window) and the player joined random 3-9-cycle runs of any window every ~50 ms: a hissy granular buzz (spectral
+  flux p99 10-12 dB); (2) the dyno lift below 4750 rpm has its 2nd harmonic 6 dB over the firing line (an octave
+  jump on every lift); (3) the cabin pool (to 4240 rpm) was pitched up to 1.8x at 7600 rpm; (4) no low end:
+  sub-harmonics (orders 1, 0.5) at -29 / -41 dB, none of the deep 4-cylinder beat; (5) anti-lag bangs only with
+  the upgrade, and bangs / pops / turbo / blow-off at or under the engine level (bang peaks +0 dB over it inside),
+  the whistle at 11 kHz behind the cabin's 3.5 kHz low-pass. Now: build_audio.py tone-matches every pool window
+  to the pool's darker windows (zero-phase 1/3-octave EQ above 250 Hz) and keeps only the dyno's top (5830 ->
+  4750); engine-grains.js keeps one window per stretch, continues through the recording while its rpm is within
+  3 %, jumps 4 cycles (same cylinder) inside it, 8-20-cycle runs, 2-cycle crossfades, smoothed choice rpm, 1.3x
+  resample cap (the cabin layer fades out beyond it), and a phase-locked sub-harmonic output (half / quarter firing
+  frequency); audio.js: low shelf + body peak, -7 dB at 3.2 kHz, parallel raspy soft clip, the WRX tailpipe as a
+  low-passed body layer at every rpm, parallel compression, boomier / more muffled cabin; anti-lag sound on every
+  lift (R5 cars all run it; the upgrade adds more), denser crackle, bangs on a soft-clipped bus; dump-valve
+  flutter; louder whistle / whoosh on their own bus (open inside); limiter -3 dB, 1 ms / 60 ms, then a safety
+  soft clip. Measured (same scripted drive, scratchpad audio3/): spectral flux p99 10.3 / 12.2 -> 5.2 / 5.3 dB
+  (cockpit / chase), power centroid 315 / 498 -> 202 / 274 Hz (engine), 2-5 kHz share -19 / -18 -> -26 / -25 dB,
+  order-1 sub-harmonic -21 / -29 -> -18 / -15 dB under the firing line, bang peaks +0 / +2 -> +6 / +7 dB over the
+  engine's peaks, no clipping. Left open: owner listening test (sub level, rasp, whistle level inside).
 
 **D. Settings and assists**
 - D1 Adjustable controls: steering sensitivity, linearity, deadzone, speed-sensitive steering, return

@@ -1,6 +1,7 @@
 // Car and stage sound, all from recordings (assets/audio, docs/ASSETS.md); the old synthesiser is only the
-// fallback while files load or if they fail, plus a few quiet layers nothing real covers (blow-off hiss, intake
-// rush, the dog-ring thump under the recorded gear select, idle rattle ticks):
+// fallback while files load or if they fail, plus a few layers nothing real covers (the dump-valve flutter, the
+// intake whoosh, the sub-harmonic rumble from the grain player, the dog-ring thump under the recorded gear
+// select, idle rattle ticks):
 //  - engine: AudioWorklet grain players (src/fx/engine-grains.js) over pools of real takes with every firing cycle
 //    marked and labelled with its rpm (tools/build_audio.py GRAIN_POOLS): on load (814880 rally cars, owner's
 //    full-quality WAV), overrun (dyno lift 496171, 814880 lifts, the WRX's free-rev decays 273334), idle, the
@@ -40,6 +41,8 @@ const WHEEL_R = 0.31, PINION = 11, MESH = 23;   // tyre radius (m); diff pinion 
 const C_SOUND = 343, REF_D = 12;                 // speed of sound (doppler); full level up to REF_D m (the chase camera's distance + its lag)
 let rs = 1; const rnd = () => (rs = (rs * 16807) % 2147483647) / 2147483647;   // sound variation only
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+// tanh soft-clip curve (WaveShaper), normalised so a full-scale input stays full scale
+const softClip = (k, n = 2048) => { const c = new Float32Array(n), t = Math.tanh(k); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(k * x) / t; } return c; };
 
 export class CarAudio {
   constructor(world) { this.world = world; this.buf = new Map(); this.bank = new Map(); this.rec = false; this.mix = { engine: 1, effects: 1 }; this.wsum = {}; }
@@ -47,19 +50,36 @@ export class CarAudio {
     // Quest: a 32 kHz context (decoded buffers and every node cost a third less; nothing in the mix needs > 16 kHz)
     const quest = /OculusBrowser|Quest|Pacific/i.test(globalThis.navigator?.userAgent || '');
     const AC = window.AudioContext || window.webkitAudioContext, A = this.ctx = quest ? new AC({ sampleRate: 32000, latencyHint: 'interactive' }) : new AC();
-    // master: out (volume, set by main.js) -> limiter (the sum of bangs, crashes and the engine never clips)
+    // master: out (volume, set by main.js) -> limiter (the sum of bangs, crashes and the engine never clips).
+    // Transient-friendly: the engine sits below its threshold, only bang / crash peaks reach it, and a short
+    // release lets the engine come straight back (no pumping after a bang)
     const out = this.out = A.createGain(); out.gain.value = 0.5;
-    const lim = this.lim = A.createDynamicsCompressor(); lim.threshold.value = -6; lim.knee.value = 4; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
-    out.connect(lim).connect(A.destination);
+    const lim = this.lim = A.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 3; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.06;
+    // after it a safety clipper (linear to 0.85, then soft to full scale): the limiter's lookahead lets the very
+    // first millisecond of a bang through; this rounds it off instead of hard clipping
+    const safe = A.createWaveShaper(); safe.curve = Float32Array.from({ length: 4096 }, (_, i) => { const x = i / 4095 * 2 - 1, a = Math.abs(x); return Math.sign(x) * (a < 0.85 ? a : 0.85 + 0.15 * Math.tanh((a - 0.85) / 0.15)); });
+    out.connect(lim).connect(safe).connect(A.destination);
     // the car: everything it makes goes through carG (distance), carPan (side), cabin (muffling / air absorption)
     this.cabin = A.createBiquadFilter(); this.cabin.type = 'lowpass'; this.cabin.frequency.value = 20000;
     this.carPan = A.createStereoPanner ? A.createStereoPanner() : A.createGain(); this.carG = A.createGain();
     this.carG.connect(this.cabin).connect(this.carPan).connect(out);
+    // turbo (whistle, intake whoosh, dump valve, spool-down): the same distance and pan, but its own, more open
+    // low-pass inside (the compressor sits just ahead of the bulkhead: heard clearly in a real cockpit)
+    this.tbDist = A.createGain(); this.tbLp = A.createBiquadFilter(); this.tbLp.type = 'lowpass'; this.tbLp.frequency.value = 20000;
+    this.turboBus = A.createGain(); this.turboBus.connect(this.tbDist).connect(this.tbLp).connect(this.carPan);
     // engine bus: cabin resonance (a body mode near 100 Hz) and a low shelf (body boom) when inside
     this.boom = A.createBiquadFilter(); this.boom.type = 'lowshelf'; this.boom.frequency.value = 160; this.boom.gain.value = 0;
     this.cabRes = A.createBiquadFilter(); this.cabRes.type = 'peaking'; this.cabRes.frequency.value = 105; this.cabRes.Q.value = 1.8; this.cabRes.gain.value = 0;
     this.boom.connect(this.cabRes).connect(this.carG);
     this.engBus = A.createGain(); this.engBus.connect(this.boom);
+    // parallel compression on the engine: a squashed copy under the dry engine keeps it dense and present
+    // between firings without touching its peaks
+    const pc = A.createDynamicsCompressor(); pc.threshold.value = -30; pc.knee.value = 6; pc.ratio.value = 6; pc.attack.value = 0.004; pc.release.value = 0.08;
+    const pcG = A.createGain(); pcG.gain.value = 0.7; this.engBus.connect(pc).connect(pcG).connect(this.boom);
+    // exhaust bangs (anti-lag, pops, crackle): their own bus with a soft clipper, so a bang can stand well above
+    // the engine for an instant with a hard, raspy edge instead of being squashed by the master limiter
+    this.bangBus = A.createGain(); const bsh = A.createWaveShaper(); bsh.curve = softClip(1.8); bsh.oversample = '2x';
+    this.bangBus.connect(bsh).connect(this.engBus);
     this.fxBus = A.createGain(); this.fxBus.connect(this.carG);
     this.bodyBus = A.createGain(); this.bodyBus.connect(this.carG);   // booms, clunks: felt more than heard, inside
     this.voice = A.createGain(); this.voice.connect(out);           // co-driver intercom (not muffled by the cabin)
@@ -84,8 +104,8 @@ export class CarAudio {
     [this.o1, this.o2, this.o3].forEach(o => o.start());
     this.nE = noise(); this.nEF = A.createBiquadFilter(); this.nEF.type = 'bandpass'; this.nEF.Q.value = 1.2; this.nEG = A.createGain(); this.nEG.gain.value = 0; this.nE.connect(this.nEF).connect(this.nEG).connect(this.synthK);
     // turbo: synth whistle (fallback only) and intake rush (band-passed noise, kept quiet: no recording of it)
-    this.tb = A.createOscillator(); this.tb.type = 'sine'; this.tbG = A.createGain(); this.tbG.gain.value = 0; this.tb.connect(this.tbG).connect(this.engBus); this.tb.start();
-    this.nT = noise(); this.tF = A.createBiquadFilter(); this.tF.type = 'bandpass'; this.tF.Q.value = 2.5; this.tG = A.createGain(); this.tG.gain.value = 0; this.nT.connect(this.tF).connect(this.tG).connect(this.engBus);
+    this.tb = A.createOscillator(); this.tb.type = 'sine'; this.tbG = A.createGain(); this.tbG.gain.value = 0; this.tb.connect(this.tbG).connect(this.turboBus); this.tb.start();
+    this.nT = noise(); this.tF = A.createBiquadFilter(); this.tF.type = 'bandpass'; this.tF.Q.value = 0.9; this.tG = A.createGain(); this.tG.gain.value = 0; this.nT.connect(this.tF).connect(this.tG).connect(this.turboBus);
     // straight-cut gears (fallback only once the recorded whine is in)
     this.wh1 = A.createOscillator(); this.wh1.type = 'triangle'; this.wh2 = A.createOscillator(); this.wh2.type = 'triangle';
     this.whF = A.createBiquadFilter(); this.whF.type = 'bandpass'; this.whF.Q.value = 1.4; this.whF.frequency.value = 1200; this.whG = A.createGain(); this.whG.gain.value = 0;
@@ -117,7 +137,13 @@ export class CarAudio {
     const A = this.ctx; if (!A.audioWorklet) throw new Error('no AudioWorklet');
     this.cOut = A.createGain(); this.cOut.gain.value = 0; this.cOut.connect(this.engBus);
     // exterior exhaust: its own path (a low shelf for the tailpipe's thump), only outside
-    this.xOut = A.createGain(); this.xOut.gain.value = 0; const xs = A.createBiquadFilter(); xs.type = 'lowshelf'; xs.frequency.value = 120; xs.gain.value = 3; this.xOut.connect(xs).connect(this.engBus);
+    // (a low shelf for the tailpipe's thump, a low-pass that keeps only its body when it is pitched up high)
+    this.xOut = A.createGain(); this.xOut.gain.value = 0; const xs = A.createBiquadFilter(); xs.type = 'lowshelf'; xs.frequency.value = 120; xs.gain.value = 4;
+    this.xLp = A.createBiquadFilter(); this.xLp.type = 'lowpass'; this.xLp.Q.value = 0.6; this.xLp.frequency.value = 4000; this.xOut.connect(xs).connect(this.xLp).connect(this.engBus);
+    // sub-harmonic rumble (output 2 of the on / off nodes: half and quarter firing frequency, phase-locked to
+    // the firing cycles), low-passed: the deep beat under a real 4-cylinder rally engine
+    this.subG = A.createGain(); this.subG.gain.value = 0; const subLp = A.createBiquadFilter(); subLp.type = 'lowpass'; subLp.frequency.value = 180; subLp.Q.value = 0.5;
+    this.subG.connect(subLp).connect(this.engBus);
     await A.audioWorklet.addModule(new URL('./engine-grains.js', import.meta.url));
     const names = Object.keys(GRAINS), gr = {};
     const pools = await Promise.all(names.map(async n => {
@@ -125,9 +151,13 @@ export class CarAudio {
       if (!buf) throw new Error('grains_' + n); return { ...meta, data: buf.getChannelData(0) };
     }));
     names.forEach((n, i) => {
-      const node = new AudioWorkletNode(A, 'engine-grains', { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [1, 1], processorOptions: { seed: 1 + i * 7919 + ((Math.random() * 1e6) | 0) } });
+      // resampling cap: 1.3x (above it the pitch holds); the cabin pool (to 4240 rpm) fades out beyond its reach;
+      // the WRX tailpipe (to 3260 rpm) is a low-passed body layer at every rpm, so it may go to 2.5x
+      const opt = { seed: 1 + i * 7919 + ((Math.random() * 1e6) | 0), maxUp: n === 'exh' ? 2.5 : 1.3, fadeUp: n === 'cabin' };
+      const node = new AudioWorkletNode(A, 'engine-grains', { numberOfInputs: 0, numberOfOutputs: 3, outputChannelCount: [1, 1, 1], processorOptions: opt });
       node.port.postMessage(pools[i]); node.connect(n === 'cabin' ? this.cOut : n === 'exh' ? this.xOut : this.eLoad, 0);
       if (n === 'idle') node.connect(this.engBus, 1);
+      if (n === 'on' || n === 'off') node.connect(this.subG, 2);
       const P = node.parameters; P.get('spread').value = GRAINS[n].spread; P.get('misfire').value = GRAINS[n].misfire;
       gr[n] = { node, rpm: P.get('rpm'), gain: P.get('gain'), rattle: P.get('rattle') };
     });
@@ -137,9 +167,17 @@ export class CarAudio {
     const A = this.ctx;
     // engine first (it is the sound that matters most)
     this.eLoad = A.createBiquadFilter(); this.eLoad.type = 'lowpass'; this.eLoad.Q.value = 0.7;
-    this.eBody = A.createBiquadFilter(); this.eBody.type = 'peaking'; this.eBody.frequency.value = 140; this.eBody.Q.value = 0.9;
+    // tone (owner: "a high-pitched Honda Civic"): the firing line and its first harmonics (80-250 Hz at
+    // 2400-7500 rpm) up, the 2-5 kHz buzz down, then a raspy parallel soft clip of the low-mids (the exhaust's
+    // crackly edge; more outside)
+    this.eBody = A.createBiquadFilter(); this.eBody.type = 'peaking'; this.eBody.frequency.value = 150; this.eBody.Q.value = 0.7;
+    this.eLow = A.createBiquadFilter(); this.eLow.type = 'lowshelf'; this.eLow.frequency.value = 110; this.eLow.gain.value = 5;
+    this.eCut = A.createBiquadFilter(); this.eCut.type = 'peaking'; this.eCut.frequency.value = 3200; this.eCut.Q.value = 0.6; this.eCut.gain.value = -7;
     this.eOut = A.createGain(); this.eOut.gain.value = 0;
-    this.eLoad.connect(this.eBody).connect(this.eOut).connect(this.engBus);
+    this.eLoad.connect(this.eBody).connect(this.eLow).connect(this.eCut).connect(this.eOut).connect(this.engBus);
+    const rLp = A.createBiquadFilter(); rLp.type = 'lowpass'; rLp.frequency.value = 1400; const rSh = A.createWaveShaper(); rSh.curve = softClip(5); rSh.oversample = '2x';
+    const rHp = A.createBiquadFilter(); rHp.type = 'lowpass'; rHp.frequency.value = 3000; this.rasp = A.createGain(); this.rasp.gain.value = 0;
+    this.eCut.connect(rLp).connect(rSh).connect(rHp).connect(this.rasp).connect(this.eOut);
     // grain player (no loops: see engine-grains.js); the old on-load loops only where AudioWorklet is missing
     this.gr = await this.grains().catch(e => { console.warn('audio: engine grains unavailable, loops instead', e); return null; });
     if (!this.gr) {
@@ -168,7 +206,7 @@ export class CarAudio {
     // drivetrain recordings (docs/ASSETS.md): turbo whistle at full boost and straight-cut gear whine, both
     // pitched at runtime (playbackRate); the spool-down whistle as a lift one-shot
     const [tw, gw] = await Promise.all([this.get('turbo/whistle_496171'), this.get('gearbox/whine_275805'), this.get('turbo/spooldown_496171')]);
-    if (tw) this.tw = this.loop(tw, this.engBus); if (gw) this.gw = this.loop(gw, this.engBus);
+    if (tw) this.tw = this.loop(tw, this.turboBus); if (gw) this.gw = this.loop(gw, this.engBus);
     // ambience: biome bed + rain
     if (this.world) {
       this.ambF = A.createBiquadFilter(); this.ambF.type = 'lowpass'; this.ambF.frequency.value = 20000; this.ambF.connect(this.dry);
@@ -227,10 +265,11 @@ export class CarAudio {
     const dop = this.dop, rpm = Math.max(800, veh.rpm), thr = veh.in.throttle * (veh.shiftT > 0 ? 0 : 1), f = rpm / 60 * 2, sp = Math.abs(veh.speed);
     // ---- mix: buses, inside (cabin resonance, body boom, muffling) vs outside (distance, air, pan)
     const mix = this.mix || {}; s(this.engBus.gain, mix.engine ?? 1, 0.1); s(this.fxBus.gain, mix.effects ?? 1, 0.1); s(this.bodyBus.gain, mix.effects ?? 1, 0.1);
-    s(this.boom.gain, inCabin ? 4 : 0, 0.2); s(this.cabRes.gain, inCabin ? 4 : 0, 0.2);
+    s(this.boom.gain, inCabin ? 6 : 0, 0.2); s(this.cabRes.gain, inCabin ? 6 : 0, 0.2);   // inside: boomy
     const dk = inCabin ? 1 : REF_D / Math.max(REF_D, this.dist);
-    s(this.carG.gain, dk, 0.05); if (this.carPan.pan) s(this.carPan.pan, this.pan || 0, 0.08);
-    s(this.cabin.frequency, inCabin ? 3500 : clamp(18000 - this.dist * 60, 4000, 18000), 0.2);
+    s(this.carG.gain, dk, 0.05); s(this.tbDist.gain, dk * (mix.engine ?? 1), 0.05);
+    s(this.tbLp.frequency, inCabin ? 7000 : clamp(18000 - this.dist * 60, 4000, 18000), 0.2); if (this.carPan.pan) s(this.carPan.pan, this.pan || 0, 0.08);
+    s(this.cabin.frequency, inCabin ? 3000 : clamp(18000 - this.dist * 60, 4000, 18000), 0.2);   // inside: muffled highs
     // ---- engine: idle / on-load / overrun grain streams, the exterior exhaust (or the fallback loops' rpm crossfade)
     const lift = thr < 0.1 && rpm > 1700;                        // overrun: throttle shut above idle
     this.ld += ((lift ? 0 : Math.max(thr, rpm < 1700 ? 0.35 : 0.15)) - this.ld) * Math.min(1, dt / (thr > this.ld ? 0.05 : 0.09));
@@ -242,13 +281,18 @@ export class CarAudio {
       const sr = (rpm < 2600 ? 1600 + (rpm - 950) * (1000 / 1650) : rpm) * dop;
       const idle = clamp((1700 - rpm) / 600, 0, 1) * (1 - Math.min(1, thr * 2.5));
       const G = this.gr, k = 1 - idle;                                // equal power over the three streams
-      s(G.on.gain, Math.sqrt(k * load) * 1.9, 0.03); s(G.off.gain, Math.sqrt(k * (1 - load)) * 2, 0.03); s(G.idle.gain, Math.sqrt(idle), 0.05);
+      s(G.on.gain, Math.sqrt(k * load) * 1.2, 0.03); s(G.off.gain, Math.sqrt(k * (1 - load)) * 1.8, 0.03); s(G.idle.gain, Math.sqrt(idle), 0.05);
+      // sub-harmonic rumble: strongest on load, felt more than heard inside (the cabin boom lifts it further)
+      s(this.subG.gain, (1 - idle) * (0.35 + 0.65 * load) * (inCabin ? 0.3 : 0.95), 0.05);
+      s(this.rasp.gain, (inCabin ? 0.12 : 0.3) * (0.4 + 0.6 * load), 0.05);
       for (const n of ['on', 'off', 'idle', 'cabin']) s(G[n].rpm, sr, 0.02);
       s(G.cabin.gain, inCabin ? 1 : 0, 0.15);                         // interior layer (level on cOut below)
-      // exterior exhaust: the WRX tailpipe at the sim's own rpm (its idle is ~750), strongest at low and mid
-      // revs, under load and on the overrun burble alike; fades out where its recording ends (~3300 rpm x 1.35)
-      const xk = inCabin ? 0 : clamp((4600 - rpm) / 1400, 0, 1) * (0.55 + 0.45 * Math.max(load, lift ? 0.6 : 0));
-      s(G.exh.gain, xk > 0.01 ? 1 : 0, 0.1); s(G.exh.rpm, rpm * dop, 0.02); s(this.xOut.gain, xk * 0.55, 0.06);
+      // exhaust body: the WRX boxer's tailpipe at the sim's own rpm (its idle is ~750) at every rpm, under load
+      // and on the overrun burble alike; above its recording (~3300 rpm) it is pitched up and low-passed to its
+      // firing line and first harmonics (body, not timbre); quieter inside (through the floor)
+      const xk = (inCabin ? 0.5 : 1) * (0.55 + 0.45 * Math.max(load, lift ? 0.6 : 0));
+      s(G.exh.gain, 1, 0.1); s(G.exh.rpm, rpm * dop, 0.02); s(this.xOut.gain, xk * (rpm > 3300 ? 0.48 : 0.36), 0.06);
+      s(this.xLp.frequency, rpm < 3000 ? 4000 : clamp(rpm / 30 * 2.6, 420, 700), 0.05);
       s(G.idle.rattle, !veh.stalled ? (inCabin ? 0.16 : 0.06) * (1 - Math.min(1, sp / 8) * 0.5) : 0, 0.08);
     } else if (this.rec && this.eng) {
       s(this.synthK.gain, 0, 0.3);
@@ -260,8 +304,8 @@ export class CarAudio {
       }
     } else s(this.synthK.gain, 1, 0.1);
     if (this.rec) {
-      s(this.eLoad.frequency, 900 + load * 7000 + rpm * 0.4, 0.05); s(this.eBody.gain, 2 + load * 4, 0.1);
-      s(this.eOut.gain, (inCabin ? 0.5 : 0.8) * (0.5 + 0.5 * load) * (veh.cutT > 0 ? 0.4 : 1), 0.04);
+      s(this.eLoad.frequency, 900 + load * 5000 + rpm * 0.3, 0.05); s(this.eBody.gain, 4 + load * 3, 0.1);
+      s(this.eOut.gain, (inCabin ? 0.32 : 0.52) * (0.5 + 0.5 * load) * (veh.cutT > 0 ? 0.4 : 1), 0.04);
       if (this.cab) {
         const C = this.cab, y = clamp((rpm - 3100) / 900, 0, 1);
         for (let k = 0; k < C.length; k++) { s(C[k].g.gain, k ? Math.sin(y * Math.PI / 2) : Math.cos(y * Math.PI / 2), 0.05); s(C[k].s.playbackRate, clamp(rpm / C[k].rpm, 0.4, 2.1), 0.02); }
@@ -271,31 +315,35 @@ export class CarAudio {
     s(this.o1.frequency, f); s(this.o2.frequency, f * 2); s(this.o3.frequency, f * 0.5);
     s(this.eF.frequency, 300 + rpm * 0.35 + thr * 2400); s(this.eG.gain, 0.09 + thr * 0.16);
     s(this.nEF.frequency, f * 3); s(this.nEG.gain, 0.02 + thr * 0.06);
-    // ---- turbo: boost builds with throttle and revs (slower with a bigger turbo), anti-lag holds it
-    const C = veh.C || {}, als = C.als || 0;
+    // ---- turbo: boost builds with throttle and revs (slower with a bigger turbo), anti-lag holds it. The sound
+    // of anti-lag is always there (every R5 / Rally2 car runs it: bangs and crackle on each lift); the upgrade
+    // (C.als) makes it bigger and also keeps the boost up
+    const C = veh.C || {}, als = C.als || 0, alsS = Math.max(0.6, als);
     const bT = Math.max(thr, lift ? als : 0) * clamp((rpm - 2300) / 2500, 0, 1);
     this.boost += (bT - this.boost) * Math.min(1, dt / (bT > this.boost ? 0.35 + (C.turboLag || 0) : 0.25));
     s(this.tb.frequency, 1900 + this.boost * 4300 + rpm * 0.15); s(this.tbG.gain, this.tw ? 0 : this.boost * this.boost * (this.rec ? 0.011 : 0.018) * (inCabin ? 1.3 : 1));
-    // recorded compressor whistle (10.5 kHz at full boost in the take): pitch follows the shaft speed (boost, revs)
-    if (this.tw) { s(this.tw.s.playbackRate, Math.min(1.1, 0.42 + 0.56 * this.boost + rpm / 60000) * dop, 0.05); s(this.tw.g.gain, this.boost * this.boost * (inCabin ? 0.5 : 0.3), 0.05); }
-    s(this.tF.frequency, 1200 + this.boost * 2600); s(this.tG.gain, this.boost * thr * (inCabin ? 0.03 : 0.018));
+    // recorded compressor whistle (10.5 kHz at full boost in the take, played at ~3.8-8.9 kHz): pitch follows the
+    // shaft speed (boost, revs)
+    if (this.tw) { s(this.tw.s.playbackRate, Math.min(0.85, 0.36 + 0.42 * this.boost + rpm / 80000) * dop, 0.05); s(this.tw.g.gain, this.boost * this.boost * 0.8, 0.05); }
+    // intake whoosh: the compressor's air rush, broadband, rising with boost (clearly audible under throttle)
+    s(this.tF.frequency, 700 + this.boost * 1600); s(this.tG.gain, this.boost * (0.3 + 0.7 * thr) * (inCabin ? 0.16 : 0.12));
     // ---- lift-off: blow-off (no anti-lag) or anti-lag bangs; overrun crackle and pops
     const pedal = veh.in.throttle;                               // the driver's foot (a shift cut is not a lift)
+    // a lift from load: the dump valve vents the boost (flutter + the recorded spool-down whistle) and the
+    // anti-lag fires a burst of bangs; then crackle and pops for as long as the overrun lasts
     if (this.prevThr > 0.6 && pedal < 0.15 && !this.wasLift) {
-      if (als > 0 && rpm > 3200) this.bangs(inCabin, 0.6 + als * 0.4);
-      else {
-        if (this.boost > 0.45) { this.blowOff(this.boost, inCabin); this.shot('turbo/spooldown_496171', { gain: this.boost * (inCabin ? 0.45 : 0.3), rate: 0.85 + 0.2 * this.boost, dest: this.engBus }); }
-        if (rpm > 4500) this.pop(1 + (rnd() * 3 | 0), inCabin);
-      }
-      this.wasLift = true;
+      if (this.boost > 0.3) { this.blowOff(this.boost, inCabin); this.shot('turbo/spooldown_496171', { gain: this.boost * (inCabin ? 0.9 : 0.7), rate: 0.85 + 0.2 * this.boost, dest: this.turboBus }); }
+      if (rpm > 3000) this.bangs(inCabin, 0.7 + alsS * 0.3);
+      this.wasLift = true; this.liftT = 0;
     } else if (pedal > 0.3) this.wasLift = false;
-    // overrun: unburnt fuel lighting in the hot exhaust: crackle bursts (more with anti-lag), now and then a pop
-    if (lift && rpm > 3000 && this.rec) {
-      this.crackT -= dt * (als > 0 ? 4 : 1.1) * (rpm - 2500) / 3000;
+    // overrun: unburnt fuel lighting in the hot exhaust: dense crackle bursts and pops, thickest just after the lift
+    this.liftT = (this.liftT ?? 9) + dt;
+    if (lift && rpm > 2800 && this.rec) {
+      this.crackT -= dt * (2.5 + 3.5 * alsS) * (rpm - 2300) / 3000 * (this.liftT < 1.2 ? 1.6 : 1);
       if (this.crackT < 0) {
-        this.crackT = 0.12 + rnd() * 0.6;
-        if (rnd() < (als > 0 ? 0.35 : 0.15)) this.pop(1, inCabin);
-        else this.take('antilag/crackle_814880', { gain: (inCabin ? 0.12 : 0.24) * (0.45 + 0.55 * rnd()), rate: 0.92 + rnd() * 0.16, dest: this.engBus, lp: inCabin ? 2500 : 0 });
+        this.crackT = 0.08 + rnd() * 0.4;
+        if (rnd() < 0.3 + 0.2 * alsS) this.pop(1 + (rnd() < 0.3 ? 1 : 0), inCabin);
+        else this.take('antilag/crackle_814880', { gain: (inCabin ? 0.5 : 0.75) * (0.5 + 0.5 * rnd()), rate: 0.9 + rnd() * 0.16, dest: this.bangBus });
       }
     }
     this.prevThr = pedal;
@@ -411,25 +459,36 @@ export class CarAudio {
     const f = A.createBiquadFilter(); f.type = type; f.frequency.value = freq; const g = A.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     n.connect(f).connect(g).connect(dest); n.start(t, rnd()); n.stop(t + dur + 0.05);
   }
-  // blow-off valve: a short hiss that falls in pitch as the trapped boost vents (no usable recording: synth, quiet)
+  // dump valve on a lift (no clean recording of one: the only take, 659544, is 5-10 dB over its noise floor):
+  // the trapped boost vents as a loud, broad "pssh" that falls in pitch, chopped by compressor surge into a
+  // flutter (~22 Hz, slowing as the pressure drops, the chops getting deeper), over a low whump as the valve
+  // snaps open; ~0.6 s, bigger with more boost
   blowOff(b, inCabin) {
-    const A = this.ctx, t = A.currentTime, n = A.createBufferSource(); n.buffer = this.noiseBuf;
-    const f = A.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.6; f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(900, t + 0.45);
-    const g = A.createGain(), v = (inCabin ? 0.1 : 0.14) * b; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
-    n.connect(f).connect(g).connect(this.engBus); n.start(t, rnd()); n.stop(t + 0.55);
+    const A = this.ctx, t = A.currentTime, d = 0.45 + 0.25 * b, v = (inCabin ? 0.55 : 0.7) * (0.5 + 0.5 * b);
+    const n = A.createBufferSource(); n.buffer = this.noiseBuf;
+    const hp = A.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 500;
+    const f = A.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.8; f.frequency.setValueAtTime(3400, t); f.frequency.exponentialRampToValueAtTime(1100, t + d);
+    const g = A.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.012); g.gain.setValueAtTime(v, t + 0.06); g.gain.exponentialRampToValueAtTime(0.001, t + d);
+    // flutter: the level chopped by a square-ish LFO whose rate falls 24 -> 14 Hz and whose depth grows
+    const fl = A.createGain(); fl.gain.value = 0.6; const lfo = A.createOscillator(); lfo.type = 'square';
+    lfo.frequency.setValueAtTime(24 + 4 * rnd(), t); lfo.frequency.linearRampToValueAtTime(14, t + d);
+    const dep = A.createGain(); dep.gain.setValueAtTime(0.15, t); dep.gain.linearRampToValueAtTime(0.45, t + d);
+    lfo.connect(dep).connect(fl.gain);
+    n.connect(hp).connect(f).connect(fl).connect(g).connect(this.turboBus); n.start(t, rnd() * 1.5); n.stop(t + d + 0.05); lfo.start(t); lfo.stop(t + d + 0.05);
+    this.burst(0.09, 140, (inCabin ? 0.35 : 0.3) * b, 'lowpass', this.turboBus);   // the valve snapping open
   }
   // anti-lag on lift: a burst of recorded bangs (a random slice of the take) and a few single pops
   bangs(inCabin, k) {
     if (!this.rec) { this.pop(4, inCabin); return; }
-    this.shot('antilag/antilag_bangs', { gain: (inCabin ? 0.3 : 0.5) * k, off: rnd() * 8, dur: 0.5 + rnd() * 0.6, rate: 0.95 + rnd() * 0.1, dest: this.engBus, lp: inCabin ? 3000 : 0 });
-    this.pop(2 + (rnd() * 2 | 0), inCabin, 0.08);
-    if (!inCabin && rnd() < 0.5) this.shot('antilag/backfire_reverb', { gain: 0.2 * k, dur: 1.5, dest: this.engBus });
+    this.shot('antilag/antilag_bangs', { gain: (inCabin ? 0.9 : 1.2) * k, off: rnd() * 8, dur: 0.5 + rnd() * 0.6, rate: 0.95 + rnd() * 0.1, dest: this.bangBus });
+    this.pop(2 + (rnd() * 3 | 0), inCabin, 0.04);
+    if (!inCabin && rnd() < 0.6) this.shot('antilag/backfire_reverb', { gain: 0.45 * k, dur: 1.5, dest: this.bangBus });
   }
   // n exhaust pops (real single bangs of the 814880 cars, a different take each time), spaced 60-150 ms
   pop(n, inCabin = true, delay = 0) {
     let at = delay;
     for (let i = 0; i < n; i++) {
-      if (this.rec && this.bank.has('antilag/pops_814880')) this.take('antilag/pops_814880', { gain: (inCabin ? 0.22 : 0.4) * (0.6 + 0.4 * rnd()), rate: 0.9 + rnd() * 0.2, dest: this.engBus, lp: inCabin ? 2800 : 0, delay: at });
+      if (this.rec && this.bank.has('antilag/pops_814880')) this.take('antilag/pops_814880', { gain: (inCabin ? 0.8 : 1.1) * (0.6 + 0.4 * rnd()), rate: 0.85 + rnd() * 0.2, dest: this.bangBus, delay: at });
       else if (!i) this.burst(0.06, 180 + rnd() * 120, 0.4, 'lowpass', this.engBus);
       at += 0.06 + rnd() * 0.09;
     }

@@ -313,7 +313,7 @@ onset detection and rpm tracks of the firing line before cutting):
 - The start clock beeps are the real beeper of 385928 (CC0): beep_count (0-0.56 s) and beep_go (2.985-3.95 s).
 - Stones: the two stone takes (179365, 179341) are cut at every hit onset into banks, so a stone never lands
   on silence (the old random slices often did).
-Synth left (quiet, nothing real covers it): blow-off hiss, intake rush, the dog-ring thump under the gear
+Synth left (nothing real covers it): the dump-valve flutter (659544's blow-off is only 5-10 dB over its noise floor), intake rush, the dog-ring thump under the gear
 select, idle rattle ticks; the synth engine, turbo tone, gear whine and surface noise now play only while the
 recordings load or if they fail.
 
@@ -326,7 +326,7 @@ recordings load or if they fail.
 | audio/engine/rally_ext_5600.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | cut | 16 KB |
 | audio/engine/rally_ext_6150.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | cut | 14 KB |
 | audio/engine/grains_on.ogg (+ .json) | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff (owner upload, full WAV): 86.9-88.55, 42.2-46.7, 60.7-62.25, 96.95-100.9, 91.0-93.4, 94.0-95.5, 20.0-22.2, 35.0-35.9, 12.55-14.15, 70.85-71.4 s | monte32 | CC0 | grains: 10 windows, 2786 cycles, 1700-7150 rpm | 252 KB |
-| audio/engine/grains_off.ogg (+ .json) | [496171](https://freesound.org/people/editboy23/sounds/496171/) Import car revs on Chassis Dyno with Turbo.wav (owner upload, full WAV) 25.6-29.2 s; [814880](https://freesound.org/people/monte32/sounds/814880/) (owner WAV) 3.9-5.6, 71.4-72.45, 61.0-62.4 s; [273334](https://freesound.org/people/ulose2piranha/sounds/273334/) WRX - Exhaust sounds (owner WAV) 10.2-12.3, 26.0-27.5 s | editboy23; monte32; ulose2piranha | CC0 | grains (overrun), 1000-5830 rpm | 121 KB |
+| audio/engine/grains_off.ogg (+ .json) | [496171](https://freesound.org/people/editboy23/sounds/496171/) Import car revs on Chassis Dyno with Turbo.wav (owner upload, full WAV) 25.6-26.2 s; [814880](https://freesound.org/people/monte32/sounds/814880/) (owner WAV) 3.9-5.6, 71.4-72.45, 61.0-62.4 s; [273334](https://freesound.org/people/ulose2piranha/sounds/273334/) WRX - Exhaust sounds (owner WAV) 10.2-12.3, 26.0-27.5 s | editboy23; monte32; ulose2piranha | CC0 | grains (overrun), 1000-5830 rpm | 85 KB |
 | audio/engine/grains_exh.ogg (+ .json) | [273334](https://freesound.org/people/ulose2piranha/sounds/273334/) WRX - Exhaust sounds (owner upload, full WAV) 0.3-6.8, 7.0-7.8, 9.4-10.2, 14.9-17.0 s | ulose2piranha | CC0 | grains (exterior exhaust), 700-3260 rpm | 98 KB |
 | audio/engine/grains_idle.ogg (+ .json) | [179668](https://freesound.org/people/ikbenraar/sounds/179668/) Rally_Cross_Idle and start.aif; [814880](https://freesound.org/people/monte32/sounds/814880/) 0.05-1.08 s | ikbenraar; monte32 | CC0 | grains (idle) | 153 KB |
 | audio/engine/grains_cabin.ogg (+ .json) | [152661](https://freesound.org/people/alexftw123/sounds/152661/) Car Acceleration Inside Car.wav | alexftw123 | CC0 | grains (interior) | 174 KB |

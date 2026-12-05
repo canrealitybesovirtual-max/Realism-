@@ -199,7 +199,9 @@ GRAIN_POOLS = {
   # overrun (throttle shut, revs falling): the dyno lift (owner 496171, 5800 -> 1700), lifts of the 814880 cars,
   # and the WRX's free-rev decays (owner 273334: boxer burble, 3000 -> 1000)
   'engine/grains_off': ([
-    (OWNER_DYNO, 25.6, 29.2, (80, 440), 15),
+    # only the top of the dyno lift (5830 -> 4750): below that its 2nd firing harmonic dominates (the fundamental
+    # 6 dB under it, the dyno's intake / turbo), which reads as an octave jump next to the rally cars' overrun
+    (OWNER_DYNO, 25.6, 26.2, (80, 440), 15),
     (OWNER_814, 3.9, 5.6, (90, 170), 30, 'hs'),       # 4650 -> 3300
     (OWNER_814, 71.4, 72.45, (110, 185), 30, 'hs'),   # 5250 -> 3700
     (OWNER_814, 61.0, 62.4, (95, 145), 30, 'hs'),     # 4050 -> 3200
@@ -317,13 +319,36 @@ def bank(name, src, takes, lufs):
     subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', w, '-c:a', 'libvorbis', '-q:a', '5', path], check=True)
     with open(os.path.join(OUT, name + '.json'), 'w') as fj: json.dump({'sr': SR, 'shots': meta}, fj, separators=(',', ':'))
     return '%d takes %.1fs' % (len(meta), len(y) / SR)
+TM_EDGES = 250 * 2 ** (np.arange(0, 19) / 3)                            # 1/3-octave bands 250 Hz - 16 kHz
+def band_shape(x):
+    # long-term spectral shape: 1/3-octave band powers above 250 Hz relative to the power below 250 Hz (dB)
+    n = 8192; f = np.fft.rfftfreq(n, 1 / SR); P = np.zeros(len(f))
+    for i in range(0, max(1, len(x) - n), n // 2): P += np.abs(np.fft.rfft(np.pad(x[i:i + n], (0, max(0, n - len(x[i:i + n])))) * np.hanning(n))) ** 2
+    lo = P[(f > 20) & (f < 250)].sum() + 1e-12
+    return np.array([10 * np.log10(P[(f >= TM_EDGES[k]) & (f < TM_EDGES[k + 1])].sum() / lo + 1e-12) for k in range(len(TM_EDGES) - 1)])
+def tone_match(xs):
+    # one timbre per pool: the windows come from different cars, mic distances and moments (a launch-control
+    # crackle, a close pass, the dyno's turbo hiss), and the grain player joins runs of them every few cycles,
+    # so a bright window between dark ones is a hiss / click at every join. Each window's long-term spectrum
+    # above 250 Hz is pulled to the pool's darker windows (30th percentile shape per band): zero-phase FFT EQ,
+    # smooth over 1/3 octaves, -24..+3 dB; below 250 Hz (the firing line and its first harmonic) untouched
+    sh = np.array([band_shape(x) for x in xs]); tgt = np.percentile(sh, 30, axis=0); fc = np.sqrt(TM_EDGES[:-1] * TM_EDGES[1:])
+    out = []
+    for x, s in zip(xs, sh):
+        g = np.clip(tgt - s, -24, 3); f = np.fft.rfftfreq(len(x), 1 / SR)
+        gd = np.interp(np.log(np.maximum(f, 1)), np.log(np.r_[200, fc]), np.r_[0, g])   # 0 dB below 200 Hz
+        out.append(np.fft.irfft(np.fft.rfft(x) * 10 ** (gd / 20), len(x)))
+    return out
 def grain_pool(name, segs, level, slope):
     out, meta = [], []; pos = 0; gap = np.zeros(2048, np.float32)
+    raw = []
     for seg in segs:
+        src, a, b = seg[:3]; x = decoded(src)[int(a * SR):int(b * SR)].astype(np.float64); raw.append(x - x.mean())
+    eq = tone_match(raw)
+    for seg, x0, x in zip(segs, raw, eq):
         src, a, b, band, rph = seg[:5]
-        x = decoded(src)[int(a * SR):int(b * SR)].astype(np.float64); x -= x.mean()
-        line = hs_track(x, band) if seg[5:] == ('hs',) else line_track(x, band); per = 2 if rph == 15 else 1
-        e = cycle_marks(x, line, per)
+        line = hs_track(x0, band) if seg[5:] == ('hs',) else line_track(x0, band); per = 2 if rph == 15 else 1
+        e = cycle_marks(x0, line, per)                                 # marks from the raw take (same phase)
         rpm = rph * line[e[:-1]]                                       # label from the tracked line (smooth)
         # level: each cycle's loudness (0.25 s smoothed) set to the pool's curve over rpm (louder at high
         # revs), keeping the fast cycle-to-cycle variation of the take

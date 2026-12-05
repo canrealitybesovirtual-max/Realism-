@@ -3,7 +3,7 @@
 // the network (Quest: tens of MB). Code (src/, index.html, docs/) always comes from the network, so a
 // code change is never hidden by the cache. Bump VERSION when a file under assets/ changes in place:
 // the old cache is deleted on activate.
-const VERSION = 'rally-assets-v1';
+const VERSION = 'rally-assets-v2';
 const CACHED = /\/(assets|vendor)\//;
 
 self.addEventListener('install', () => self.skipWaiting());
