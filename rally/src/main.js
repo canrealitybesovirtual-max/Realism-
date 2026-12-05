@@ -111,7 +111,7 @@ async function start(vr, override, xrReq) {
   await stage.ready.catch(e => console.warn('stage dressing', e));
   Object.assign(G, { audio, stage, pace });
   onSettings(k => { applyAudio(); if (k === 'camera' && !renderer.xr.isPresenting) camMode = Math.max(0, CAMS.indexOf(settings.camera));
-    applyAssists(veh, settings); applyHud($('hud')); if (k === 'seatY' || k === 'seatZ') view.applySeat(); });
+    applyAssists(veh, settings, k); applyHud($('hud')); if (k === 'seatY' || k === 'seatZ') view.applySeat(); });
   applyHud($('hud'));
   const prof = $('prof'); let showProf = params.has('prof');
   const note = (t, ms = 1600) => { $('note').textContent = t; clearTimeout(note.h); note.h = setTimeout(() => $('note').textContent = '', ms); };

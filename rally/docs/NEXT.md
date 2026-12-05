@@ -146,16 +146,48 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
 **A. VR body and crew**
 - A1 Remove the AI-made gloves; VR uses the driver character's own arms (IK hands on the rim while
   gripping, the hands follow the controllers when off the wheel).
+  Done: glove meshes deleted (src/xr/vr.js). vr.crewHands() gives the crew per hand: on the rim where
+  the controller holds it, on a lever knob, or free on the controller (palm centre, grip-space axes);
+  src/car/carModel.js blends each hand between targets (0.16 s) and the driver's two-bone IK reaches
+  them (clamped to arm length). Owner check in the headset: free-hand wrist orientation (grip-space axes).
 - A2 Joystick steering in VR: the arms animate on the wheel again (IK follows the wheel angle).
+  Done: once the stick steers, idle (not squeezing) hands go back to 9 and 3 on the turning rim for
+  1.5 s after the last stick input; the animated right hand also flicks the shift lever and holds the
+  handbrake.
 - A3 Leaning fully back never shows the inside of the driver's body (hide / clip head, neck and torso
   near the eye; push the body back with the head).
+  Done: the camera's own body gets a 0.2 m view clip around the eye (fragment discard in the driver's
+  material, cockpit view and VR; the shadow keeps the head) plus the hidden head; in VR the spine leans
+  with the head (clamped: 5 cm back, 22 cm forward, 16 cm sideways; the head keeps its direction). The
+  clip pose was sitting ~10 cm inside the seat back: the body now sits 16 cm forward with the torso
+  reclined into the seat, eyes still on the car's eye point.
 - A4 Feet press gas, brake and clutch (pedal IK + pedal meshes move).
+  Done: src/car/controls.js cuts the Fabia's three floor-hinged pedals, handbrake and shift lever out
+  of the interior mesh (shared vertex buffers, 5 small draw calls) onto pivots; pedals follow throttle /
+  brake / clutch (auto clutch open = left foot down). Leg IK: right foot gas <-> brake (lifts between),
+  left foot footrest / clutch, left-foot braking with both pedals down. The model's legs are short for
+  its torso: scaled 1.12 at the hip so the feet reach the real pedal box. rallycar (NC, dev) keeps its
+  baked driver: no moving pedals.
 - A5 Co-driver sits properly in the seat (head is through the roof now, posture awkward).
+  Done: hips on the (lower) co-driver cushion, 5 cm further forward, torso reclined (the helmet was in
+  the main hoop / roof liner), book follows the hands, feet flat on the footwell floor by leg IK.
 - A6 "More sensible play" in VR: seat / height calibration, comfort defaults, menus usable in the headset.
+  Done: recentre already calibrates the eye; right stick up / down (car standing) adjusts seat height
+  +-15 cm, saved. Hold Y 0.6 s = pause; in the headset the pause menu is an in-world panel
+  (src/xr/vrpanel.js: laser + trigger; resume, restart, reset, recentre, seat height, horizon,
+  vignette, gear-lever pattern, quit); a Y tap still resets to the road (on release).
+  Left open: snap-turn / teleport style comfort options do not apply (seated); seat fore / aft offset
+  exists in the options (seatZ) but has no control yet.
 
 **B. Cockpit controls**
 - B1 Handbrake lever works: animated by input; grabbable in VR (pull = handbrake).
+  Done: the lever follows veh.in.handbrake; in VR squeeze within 9 cm of the knob and pull back
+  (11 cm = full) -> input.vrHandbrake; the haptic tick at full pull.
 - B2 Sequential shifter works: push forward / pull back to shift (input animates it; grabbable in VR).
+  Done: keyboard / pad / button shifts flick the lever (manual box only) and the animated right hand
+  goes to it; in VR grab the knob and throw it 3.5 cm (pull back = upshift, push = downshift, re-arms
+  in the middle). The pattern is an option (VR panel 'Gear lever', saved in rally.vr seqPull).
+  Left open: fold 'gear lever pattern' into the main settings panel (D4).
 - B3 Mirrors show the road behind (cheap render target, lower rate on Quest).
 - B4 Dash screen (speed / gear / pacenote) is too big: smaller, placed like a real rally display.
 

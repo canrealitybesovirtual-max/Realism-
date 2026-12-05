@@ -135,8 +135,10 @@ export class Assists {
 }
 const C_R = veh => veh.C.wheelR;
 
-// Settings (src/ui/settings.js keys) -> one car's aids and gearbox mode.
-export function applyAssists(veh, s) {
+// Settings (src/ui/settings.js keys) -> one car's aids and gearbox mode. key: the setting that just
+// changed (the gearbox mode is set only at the start or when it is the one changed: a manual shift
+// on the auto box keeps it manual until then, as before).
+export function applyAssists(veh, s, key) {
   veh.assist.set({ tc: s.tc, abs: s.abs, esc: s.esc, brake: s.brakeAssist, autoClutch: s.autoClutch !== false, cue: !!s.brakeCue });
-  if (s.gears === 'manual') veh.auto = false; else if (s.gears === 'auto') veh.auto = true;
+  if (key === undefined || key === 'gears') veh.auto = s.gears !== 'manual';
 }
