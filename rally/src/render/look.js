@@ -219,6 +219,7 @@ export class SunCascades {
     // light-space footprint (x, y, depth) of each slice: a caster can only shadow a receiver with
     // the same light-space x, y, so this bounds what each cascade needs to draw
     const mw = cam.matrixWorld; this.fwd.set(-mw.elements[8], -mw.elements[9], -mw.elements[10]).normalize();
+    (this.eye || (this.eye = new THREE.Vector3())).setFromMatrixPosition(mw);
     for (let i = 0; i < this.n; i++) { const bx = this.box[i]; bx.fill(0); bx[0] = bx[2] = bx[4] = 1e9; bx[1] = bx[3] = bx[5] = -1e9;
       for (const d of [this.splits[i], this.splits[i + 1]]) for (const p of u) { _v.set(p.x * d, p.y * d, -d).applyMatrix4(mw);
         const x = _v.dot(this.X), y = _v.dot(this.Y), z = _v.dot(this.dir); bx[0] = Math.min(bx[0], x); bx[1] = Math.max(bx[1], x); bx[2] = Math.min(bx[2], y); bx[3] = Math.max(bx[3], y); bx[4] = Math.min(bx[4], z); bx[5] = Math.max(bx[5], z); } }
@@ -356,13 +357,28 @@ class CasterSets {
     }
   }
   // while cascade i renders its map: chunk / pool meshes hidden, its compact copies shown
-  swap(i, on) {
-    if (on) { for (const o of this.src) { this.vis.set(o, o.visible); o.visible = false; } }
+  swap(i, on, S) {
+    if (on) { for (const o of this.src) { this.vis.set(o, o.visible); o.visible = false; } if (i > 0 && S?.eye) this.skipNear(S.splits[i], S); }
     else { for (const [o, v] of this.vis) o.visible = v; this.vis.clear(); }
     for (const p of this.sets[i].proxy.values()) p.visible = on && (p.count > 0 || this.warmN > 0);
   }
+  // a cascade past the first skips single (non-instanced) casters, the car, the driver, props, whose whole shadow
+  // lies nearer than the cascade's split: a receiver nearer than splits[i] never reads map i (distance >= view
+  // depth, so this is conservative). Saves the car's ~27 draws / 150k tris in Quest's lazy far cascade. The list
+  // is refreshed every 60 frames; a caster added in between is simply drawn.
+  skipNear(lim, S) {
+    if (!this.solo || ++this.soloF > 60) { this.soloF = 0; this.solo = []; this.scene.traverse(o => { if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.castShadow) this.solo.push(o); }); }
+    const tanE = Math.max(0.2, S.dir.y) / Math.max(0.2, Math.hypot(S.dir.x, S.dir.z));
+    for (const o of this.solo) {
+      if (!o.visible || !o.parent) continue;
+      const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
+      _sph.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);
+      // shadow throw: the top can be up to a diameter above the ground it shades
+      if (_sph.center.distanceTo(S.eye) + _sph.radius * (1 + 2 / tanE) < lim) { this.vis.set(o, true); o.visible = false; }
+    }
+  }
 }
-const _tmp16 = new Float32Array(16);
+const _tmp16 = new Float32Array(16); const _sph = new THREE.Sphere();
 
 // ---- setup ---------------------------------------------------------------------------------------
 export function setupLook(renderer, scene, camera, q, sky) {
@@ -381,7 +397,7 @@ export function setupLook(renderer, scene, camera, q, sky) {
     sm.render = (lights, sc, cam) => {
       if (sc !== scene || (!near.src.size && !near.pools.length)) return orig(lights, sc, cam);
       const other = [];
-      for (const l of lights) { const i = S.lights.indexOf(l); if (i < 0) { other.push(l); continue; } if (!l.shadow.needsUpdate) continue; near.swap(i, true); orig([l], sc, cam); near.swap(i, false); }
+      for (const l of lights) { const i = S.lights.indexOf(l); if (i < 0) { other.push(l); continue; } if (!l.shadow.needsUpdate) continue; near.swap(i, true, S); orig([l], sc, cam); near.swap(i, false); }
       if (other.length) orig(other, sc, cam);
     };
   }

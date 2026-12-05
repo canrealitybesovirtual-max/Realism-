@@ -447,3 +447,8 @@ Owner: "gravel doesn't look deep, snow too, mud also; check anything causing bad
     chunk's first GPU upload is still whole; the horizon mesh (3 MB) uploads in one frame every 700 m;
     the main loop's HUD innerHTML string each frame (main.js). Stones are not shadow casters (Quest
     cascade texels are ~9 cm); tracks in a raised windrow sit under the relief (they follow the deck).
+  - Re-measured later on the combined tree (others' forest occlusion added): veg median 1.6, p95 9.9;
+    7 programs still compile mid-drive. Probe: instanced MeshStandardMaterial meshes parented to the
+    scene (frames 17-73; likely VegPool.ensure() swapping in new meshes as a band grows, or RoadBits),
+    one spectator skinned mesh, one car shadow-depth variant. Cause of the new cache key not yet
+    pinned (scratch probe progprobe2.cjs prints the key diff).

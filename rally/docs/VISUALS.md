@@ -25,7 +25,7 @@ rally photos before it is called done.
 ## Technique table
 | Technique | Where | PC | Quest |
 |---|---|---|---|
-| Cascaded shadow maps (sphere-fit, texel-snapped, global shader patch) | sun; terrain + LOD0/1 trees cast | 3 x 2048, 240 m | 2 x 1024, 70 m, far cascade every 2nd frame |
+| Cascaded shadow maps (sphere-fit, texel-snapped, global shader patch); far cascades skip single casters (car, driver, props) whose shadow lies inside a nearer cascade | sun; terrain + LOD0/1 trees cast | 3 x 2048, 240 m | 2 x 1024, 70 m, far cascade every 3rd frame, cheapest tree LOD in both cascades |
 | Physical sky (Rayleigh + Mie + ozone table), sun colour from transmittance, IBL rendered from the same sky | sky.js | yes | yes (64 px cube) |
 | Specular anti-aliasing (normal-variance roughness) | all lit materials | yes | yes |
 | Contact occlusion under the car | car | yes | yes |
@@ -45,15 +45,20 @@ rally photos before it is called done.
 | Verge ribbon: exact shoulder / ditch / bank-toe cross-section, ragged road edge (discard) | chunk.js, road shader | LOD 0 / 1 | LOD 0 / 1 |
 | Specular occlusion per layer (litter, moss, grass keep little sheen; wet / water full) | terrain, road | yes | yes |
 | Foliage translucency, wind | foliage shaders | yes | yes |
-| Octahedral impostors | trees beyond LOD1 | yes | yes |
+| Octahedral impostors: every tree kind's 8 x 8 atlas in one texture array, all far trees in one instanced draw, per-instance (layer, visibility); visibility hides trees a near band draws as a model (the old blurry blob inside every near tree); sun specular cut to 20 % (no frost from above) | veg.js, vegpool.js | 1 draw | 1 draw |
 | Horizon terrain (coarse, canopy raised; crown speckle texture fading below 1 px; never drawn inside 0.8 x the streamed radius) | > streamed radius | 9 km | 4 km |
 | Forest structure (round 2, src/gen/chunk.js treeField): stands with 15 m groups, gaps and 70 m clearings, stand age (young dense pole stands, old stands with big trees, snags, fallen wood), trees lean downhill on slopes, light-loving regrowth of young trees / bushes on the road cut, grass only where light reaches the floor | generation | yes | yes |
 | Tree shade baked into the terrain AO from the same tree field: contact darkening at each trunk base (LOD 0), drip-line shade (LOD 0 / 1) | terrain aAux.y | yes | yes |
 | Forest-floor decals (litter kind): needle-duff ring at every trunk, needle / leaf litter and moss patches under canopy, oriented to the slope (ambientCG scans, tools/build_veg_litter.mjs) | < 55 m | 1 draw | 1 draw (< 27 m) |
 | Aerial perspective in steps: light haze (clear / overcast) thinned to 0.5 for scenery and Rayleigh x4.5, so each farther tree line is bluer / paler and the last ridges stay a silhouette against the sky (sky dome keeps the full haze) | fog chunk | yes | yes |
 | Instancing per chunk, chunk LOD rings, frustum culling | vegetation | yes | yes |
-| Static impostor band (per-chunk blocks, only arrivals / removals upload; shader hides what the near bands draw), shader warm-up of every band / shadow-depth variant during loading, one chunk build per frame | vegpool.js, veg.js, look.js, chunks.js | yes | yes |
+| Forest occlusion (vegpool.js): 4 m density grid per chunk (crown size x opacity: spruce .85, birch .55, snag .2); rays from the eye to each tree (middle, top, both crown edges) give the rows in front (optical depth); near trees behind > full rows become impostors, any tree behind > cull rows is not drawn; the far band is re-tested in a time-sliced sweep | near bands + far impostors | impostor past 2.6 rows, no cull | model only in the first 1.5 rows, cull past 2.4 rows within 200 m, 1 ms sweep |
+| Screen-size tree LOD: the band distance scales with tree height (14 m reference, clamped) so small trees drop LOD sooner | vegpool.js | 0.6-1.6 | 0.85-1.6 |
+| LOLIPOP trees: bark and foliage merged into one geometry and one material per LOD (bark flag per vertex), one draw per kind and band; big birches use LOD2 up close on Quest | lolipop.js | yes | yes |
+| Ground-cover thinning past the first band (every 2nd grass / shrub kept, scaled up to keep cover) | vegpool.js | no | 50 % |
+| Static impostor band (per-chunk blocks in one shared buffer, only arrivals / removals / visibility ranges upload; shader hides what the near bands draw), shader warm-up of every band / shadow-depth variant during loading, one chunk build per frame | vegpool.js, veg.js, look.js, chunks.js | yes | yes |
 | Texture sizes | WebP 1024 hi / 512 lo, KTX2 when toktx is available | hi | lo |
+| XR render target: fixed foveation, framebuffer scale (three r170 has no multiview; vr.js raises foveation when frames run late) | quality.js, vr.js | 0, 1.2 | 1, 0.9 |
 
 ## Light model (src/render/sky.js, look.js)
 - Sun direction from the seed (elevation 24-44 deg on clear days). One atmosphere model gives the sun's colour at the
