@@ -1,0 +1,51 @@
+<!doctype html><html><body style="margin:0;background:#000;overflow:hidden"><script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js","three/addons/":"../vendor/three/addons/"}}</script>
+<script type="module">
+// LOLIPOP tree library check: one tree, one tier per shot, drawn the way the game draws vegetation (InstancedMesh,
+// src/render/lolipop.js materials: wind / crown light / translucency / snow hooks, impostor shader + its depth
+// material for shadows) under the vegetation preview light (tools/preview.html: sun + sky hemisphere, sun shadows,
+// AgX, fog) on the forest-floor ground set. Driven by tools/lolipopsheet.mjs. ?q=hi|lo
+import * as THREE from 'three';
+import { loadLolipopLibrary } from '../src/render/lolipop.js';
+import { set, ASSET } from '../src/render/assets.js';
+import { LOOK } from '../src/render/look.js';
+const P = new URLSearchParams(location.search), W = 360, H = 480;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H); renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x9fb8d4); scene.fog = new THREE.FogExp2(0xa9bccb, 0.004);
+const sunDir = new THREE.Vector3(-0.45, 0.62, 0.35).normalize(); LOOK.sunDir.copy(sunDir);
+const sun = new THREE.DirectionalLight(0xfff0dc, 3.4); scene.add(sun, sun.target); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
+scene.add(new THREE.HemisphereLight(0xb9d0ff, 0x4a4436, 0.85));
+ASSET.q = P.get('q') || 'hi';
+const q = { texQ: ASSET.q, lodScale: 1, msaa: 4, shadows: 2048, shadowFar: 240 };
+const lib = await loadLolipopLibrary(q);
+const g = set('forrest_ground_01'); g.diff.repeat.set(20, 20); g.nor.repeat.set(20, 20);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: g.diff, normalMap: g.nor, roughness: 1 }));
+ground.receiveShadow = true; scene.add(ground);
+const cam = new THREE.PerspectiveCamera(32, W / H, 0.1, 2000);
+let live = [];
+// key: library key, tier: 'lod0' | 'lod1' | 'lod2' | 'far'
+window.shot = async (key, tier) => {
+  live.forEach(m => { scene.remove(m); m.dispose(); }); live = [];
+  const L = lib[key], parts = tier === 'far' ? (L.tiers[2] || []) : L.lods[+tier.slice(3)];
+  let tris = 0;
+  for (const p of parts) {
+    const im = new THREE.InstancedMesh(p.geo, p.mat, 1); im.setMatrixAt(0, new THREE.Matrix4()); im.frustumCulled = false;
+    im.castShadow = im.receiveShadow = true; if (p.depthMat) im.customDepthMaterial = p.depthMat;
+    scene.add(im); live.push(im); tris += p.geo.index ? p.geo.index.count / 3 : p.geo.attributes.position.count / 3;
+  }
+  // frame the whole tree (same camera for every tier of a tree)
+  const h = L.height, r = L.size.x / 2, c = new THREE.Vector3(0, h * 0.5, 0), R = Math.max(h * 0.55, r * 1.1);
+  const dist = R / Math.tan(THREE.MathUtils.degToRad(16)) * 1.08, dir = new THREE.Vector3(0.55, 0.12, 1).normalize();
+  cam.position.copy(c).addScaledVector(dir, dist); cam.lookAt(c);
+  sun.position.copy(sunDir).multiplyScalar(R * 6 + 20); sun.target.position.set(0, 0, 0);
+  const sc = sun.shadow.camera; sc.left = sc.bottom = -R * 1.8; sc.right = sc.top = R * 1.8; sc.near = 1; sc.far = R * 14 + 40; sc.updateProjectionMatrix();
+  renderer.render(scene, cam);
+  return { img: renderer.domElement.toDataURL('image/jpeg', 0.9), tris: Math.round(tris), h: +h.toFixed(1) };
+};
+// let the WebP atlases load
+await new Promise(r => setTimeout(r, 2500));
+window.keys = Object.keys(lib).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+window.ready = true;
+</script></body></html>

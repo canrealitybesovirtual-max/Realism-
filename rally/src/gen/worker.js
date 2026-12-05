@@ -10,21 +10,22 @@ self.onmessage = e => {
   if (m.type === 'init') { world = m.world; const t = performance.now(); road = buildRoad(world); self.postMessage({ type: 'ready', ms: performance.now() - t }); return; }
   if (m.type === 'far') {      // horizon terrain: coarse grid, distant forest raised into a canopy silhouette
     const t = performance.now(), n = m.res + 1, step = m.size / m.res, B = BIOMES[world.biome];
-    const pos = new Float32Array(n * n * 3), col = new Float32Array(n * n * 3), idx = new Uint32Array(m.res * m.res * 6), info = {};
+    const pos = new Float32Array(n * n * 3), can = new Float32Array(n * n), col = new Float32Array(n * n * 3), idx = new Uint32Array(m.res * m.res * 6), info = {};
     const h = new Float32Array(n * n);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = m.x + (i - m.res / 2) * step, z = m.z + (j - m.res / 2) * step; h[j * n + i] = height(world, road, x, z, info); }
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const k = j * n + i, x = (i - m.res / 2) * step, z = (j - m.res / 2) * step, r = Math.hypot(x, z);
       const sl = Math.abs((h[Math.min(k + 1, n * n - 1)] - h[Math.max(k - 1, 0)]) / (2 * step));
       const fm = forestMask(world, m.x + x, m.z + z) * B.treeDensity * world.mods.trees * (sl < 0.9 ? 1 : 0);
-      const out = r > m.inner;                                   // inside the streamed radius: sit under it
-      pos[k * 3] = x; pos[k * 3 + 1] = h[k] + (out ? fm * 14 : -2.5); pos[k * 3 + 2] = z;
+      // canopy raise is applied in the vertex shader by distance to the camera (chunks.js): the car moves
+      // up to 700 m between rebuilds, so a raise baked around the rebuild point stood over streamed hills
+      pos[k * 3] = x; pos[k * 3 + 1] = h[k]; pos[k * 3 + 2] = z; can[k] = fm * 14;
       const rock = Math.min(1, Math.max(0, (sl - 0.5) * 2)), snow = B.snow;
       const g = [0.05, 0.075, 0.045], soil = B.dryness > 0.8 ? [0.42, 0.27, 0.17] : [0.2, 0.19, 0.11], rk = [0.33, 0.32, 0.3];
       for (let c = 0; c < 3; c++) col[k * 3 + c] = snow ? 0.75 * (1 - fm * 0.7) + rk[c] * rock * 0.2 : (soil[c] * (1 - fm) + g[c] * fm) * (1 - rock) + rk[c] * rock;
     }
     let o = 0; for (let j = 0; j < m.res; j++) for (let i = 0; i < m.res; i++) { const a = j * n + i; idx.set([a, a + n, a + 1, a + 1, a + n, a + n + 1], o); o += 6; }
-    self.postMessage({ type: 'far', pos, col, idx, x: m.x, z: m.z, ms: performance.now() - t }, [pos.buffer, col.buffer, idx.buffer]); return;
+    self.postMessage({ type: 'far', pos, can, col, idx, x: m.x, z: m.z, ms: performance.now() - t }, [pos.buffer, can.buffer, col.buffer, idx.buffer]); return;
   }
   if (m.type === 'chunk') {
     const t = performance.now(); const c = genChunk(world, road, m.cx, m.cz, m.lod); c.ms = performance.now() - t; c.type = 'chunk'; c.key = m.key; c.gen = m.gen;

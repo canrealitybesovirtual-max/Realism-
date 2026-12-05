@@ -225,31 +225,27 @@ export async function buildCar(seedText = '1977', opts = {}) {
 }
 
 // ---- crew ---------------------------------------------------------------------------------------------
-// The rigged driver / co-driver (src/people/driver.js) sit so the Drive pose's wheel centre is on this
-// car's steering hub; the camera eye (cockpit view and the VR seat) moves to the driver's real eyes (the
-// GLB eye guesses sat a few cm high). Hands follow the rim of the turning wheel (or the VR gloves while
-// they hold it); in the cockpit / VR the head of the seat the camera is in is hidden (it would fill the
-// view). The co-driver plays the CoDriver clip (book in both hands) and glances up at the road now and then.
+// The rigged driver / co-driver (src/people/driver.js) are seated so their own eyes are at the car's eye
+// point (the camera in the cockpit view and the VR seat): the seat is lowered until the character's eyes
+// are there. Hands follow the rim of the turning wheel (or the VR gloves while they hold it); in the
+// cockpit / VR the head of the seat the camera is in is hidden (it would fill the view). The co-driver
+// plays the CoDriver clip (book in both hands) and glances up at the road now and then.
 async function makeCrew(root, sw, eye, hasModelDriver, opts) {
   const [d, c] = await Promise.all([hasModelDriver ? null : loadDriver({ role: 'driver' }), loadDriver({ role: 'codriver', lod: opts.crewLod || 0 })]).catch(e => { console.warn('crew', e); return [null, null]; });
   if (!d && !c) return null;
-  const wc = new THREE.Vector3().fromArray((d || c).poseRef.Drive.wheelCenter), hub = sw.position.clone();
   // rim radius (outermost point of the wheel, less the grip tube), wheel frame at rest
   sw.updateMatrixWorld(true); let R = 0; { const inv = new THREE.Matrix4().copy(sw.matrixWorld).invert(), m = new THREE.Matrix4(), p = new THREE.Vector3(); sw.traverse(o => { const pos = o.geometry?.attributes?.position; if (!pos) return; m.multiplyMatrices(inv, o.matrixWorld); for (let i = 0; i < pos.count; i += 3) { p.fromBufferAttribute(pos, i).applyMatrix4(m); if (Math.abs(p.z) < 0.08) R = Math.max(R, Math.hypot(p.x, p.y)); } }); }
   R = R > 0.1 && R < 0.26 ? R * 0.92 : 0.17;
-  const seat = hub.clone().sub(wc).add(new THREE.Vector3(0, -0.01, -0.03));   // seat origin under the hips
+  // Seat: the character's own eyes go where the camera eye is (cockpit view / VR seat), i.e. the
+  // seat is lowered until a 1.8 m driver's eyes are at the car's eye point; the hands reach up to the
+  // real rim by IK (rally seats are low, the wheel high and close).
   const head = x => x?.model.getObjectByName('mixamorigHead'), top = x => x?.model.getObjectByName('mixamorigHeadTop_End');
+  const eyeOf = x => { x.root.position.set(0, 0, 0); x.mixer.update(0); x.root.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(x.root.matrixWorld).invert(), h = head(x).getWorldPosition(new THREE.Vector3()).applyMatrix4(inv), tp = top(x).getWorldPosition(new THREE.Vector3()).applyMatrix4(inv); return h.lerp(tp, 0.42).add(new THREE.Vector3(0, 0, 0.085)); };
   for (const [x, sx] of [[d, 1], [c, -1]]) {
     if (!x) continue;
-    x.root.position.set(seat.x * sx, seat.y, seat.z); root.add(x.root);
+    const e = eyeOf(x); root.add(x.root);
+    x.root.position.set(eye.x * sx - e.x, eye.y - e.y - (sx < 0 ? 0.02 : 0), eye.z - e.z - (sx < 0 ? 0.04 : 0));
     x.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-    x.mixer.update(0); x.root.updateMatrixWorld(true);
-  }
-  // the driver's eyes: between the Head joint and the top of the skull, a little forward
-  if (d) {
-    const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), h = head(d).getWorldPosition(new THREE.Vector3()).applyMatrix4(inv), tp = top(d).getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
-    const e = h.clone().lerp(tp, 0.42).add(new THREE.Vector3(0, 0, 0.085));
-    eye.copy(e);
   }
   const L = new THREE.Vector3(), Rt = new THREE.Vector3(), C = new THREE.Vector3(), Nn = new THREE.Vector3(), look = new THREE.Vector3(), q = new THREE.Quaternion(), tiny = new THREE.Vector3(1e-4, 1e-4, 1e-4), one = new THREE.Vector3(1, 1, 1);
   let glance = 0, glanceT = 3;

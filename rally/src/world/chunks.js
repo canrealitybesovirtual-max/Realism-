@@ -29,12 +29,29 @@ export class Chunks {
     if (!this.q.farField || this.farBusy) return;
     if (this.farAt && Math.hypot(pos.x - this.farAt.x, pos.z - this.farAt.z) < 700) return;
     this.farBusy = true; this.farAt = pos.clone();
-    this.workers[0].postMessage({ type: 'far', x: Math.round(pos.x), z: Math.round(pos.z), size: this.q.farField * 2, res: 160, inner: this.q.view * 0.92 });
+    this.workers[0].postMessage({ type: 'far', x: Math.round(pos.x), z: Math.round(pos.z), size: this.q.farField * 2, res: 160 });
   }
   onFar(d) {
     this.farBusy = false;
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(d.col, 3)); g.setIndex(new THREE.BufferAttribute(d.idx, 1)); g.computeVertexNormals(); g.computeBoundingSphere();
-    if (!this.farMat) this.farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 });
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(d.col, 3)); g.setAttribute('aCan', new THREE.BufferAttribute(d.can, 1)); g.setIndex(new THREE.BufferAttribute(d.idx, 1)); g.computeVertexNormals(); g.computeBoundingSphere();
+    if (!this.farMat) {
+      this.farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 });
+      // the coarse horizon grid (50-110 m cells) bridges hollows inside the streamed radius and poked
+      // up through the real terrain as flat pale sheets: never draw it where streamed chunks exist
+      // (discard inside 0.8 R: chunks may still be loading near R). Outside the streamed radius R the
+      // forest is raised into a canopy silhouette; inside it the mesh sinks 6 m under the real terrain.
+      const inner = { value: this.q.view * 0.8 }, outer = { value: this.q.view };
+      this.farMat.onBeforeCompile = s => {
+        s.uniforms.uFarIn = inner; s.uniforms.uFarR = outer;
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan; uniform float uFarR; varying vec3 vFarW;')
+          .replace('#include <begin_vertex>', `#include <begin_vertex>
+            { vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; float o = smoothstep(uFarR, uFarR + 180., length(wp.xz - cameraPosition.xz));
+              transformed.y += aCan * o - 6. * (1. - o); }`)
+          .replace('#include <project_vertex>', '#include <project_vertex>\nvFarW = (modelMatrix * vec4(transformed, 1.)).xyz;');
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFarIn; varying vec3 vFarW;').replace('void main() {', 'void main() {\n if (length(vFarW.xz - cameraPosition.xz) < uFarIn) discard;');
+      };
+      this.farMat.customProgramCacheKey = () => 'far3';
+    }
     const m = new THREE.Mesh(g, this.farMat); m.position.set(d.x, 0, d.z); m.renderOrder = -0.5;
     if (this.far) { this.scene.remove(this.far); this.far.geometry.dispose(); }
     this.far = m; this.scene.add(m); this.onAdd?.(m);

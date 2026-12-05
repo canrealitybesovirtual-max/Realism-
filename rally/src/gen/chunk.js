@@ -67,7 +67,7 @@ export function genChunk(w, road, cx, cz, lod) {
     for (const i of vg.idx) idx.push(v0 + i);
   }
   const terrain = { pos: pos.subarray(0, v * 3), nor: nor.subarray(0, v * 3), mat: mat.subarray(0, v * 8), aux: aux.subarray(0, v * 3), idx: new Uint32Array(idx) };
-  const out = { cx, cz, lod, terrain, road: lod <= 1 ? roadRibbon(w, road, ox, oz) : null, veg: veg(w, road, ox, oz, lod, TF) };
+  const out = { cx, cz, lod, terrain, road: lod <= 1 ? roadRibbon(w, road, ox, oz) : null, veg: veg(w, road, ox, oz, lod, TF, { H, P, step }) };
   return out;
 }
 
@@ -231,9 +231,11 @@ export function treeField(w, road, ox, oz) {
     const i = i0 + a, j = j0 + b, r = rngAt(w.seed, STREAM.TREES, i, j);
     const x = (i + 0.1 + r.next() * 0.8) * TC, z = (j + 0.1 + r.next() * 0.8) * TC;
     const fm = forestMask(w, x, z), cl = fbm(w.seed + 151, x / 42, z / 42, 3), p = r.next();
-    const stand = fbm(w.seed + 161, x / 70, z / 70, 3), grp = fbm(w.seed + 171, x / 15, z / 15, 2), ageF = fbm(w.seed + 181, x / 160, z / 160, 2);
+    let dens = desert ? 0.012 : dens0 * (0.05 + 0.95 * fm) * (0.5 + 0.9 * sm(-0.45, 0.35, cl));
+    if (p > dens * 2.2) continue;   // cannot pass whatever the stand fields say (they multiply by <= 2.2)
+    const stand = fbm(w.seed + 161, x / 70, z / 70, 2), grp = fbm(w.seed + 171, x / 15, z / 15, 2), ageF = fbm(w.seed + 181, x / 160, z / 160, 2);
     const young = sm(0.1, -0.4, ageF), old = sm(-0.05, 0.45, ageF);
-    let dens = dens0 * (0.05 + 0.95 * fm) * (0.5 + 0.9 * sm(-0.45, 0.35, cl)) * (0.25 + 1.15 * sm(-0.35, 0.3, grp))   // groups and gaps
+    dens *= (0.25 + 1.15 * sm(-0.35, 0.3, grp))   // groups and gaps
       * (0.03 + 0.97 * sm(-0.62, -0.32, stand))                                                               // clearings
       * (1 + 0.55 * young - 0.2 * old);
     if (desert) dens = 0.012;
@@ -273,7 +275,12 @@ function treeShade(TF, x, z, lod, out) {
     } }
   out[0] = c; out[1] = s; return out;
 }
-function veg(w, road, ox, oz, lod, TF) {
+function veg(w, road, ox, oz, lod, TF, HG) {
+  // terrain slope from the chunk's padded height grid (cheap; floor decals are oriented with it)
+  const grad = (x, z, out) => { const { H, P, step } = HG, fx = (x - ox) / step + 1, fz = (z - oz) / step + 1;
+    const i = Math.max(0, Math.min(P - 2, Math.floor(fx))), j = Math.max(0, Math.min(P - 2, Math.floor(fz))), tx = Math.min(1, Math.max(0, fx - i)), tz = Math.min(1, Math.max(0, fz - j)), k = j * P + i;
+    out[0] = ((H[k + 1] - H[k]) * (1 - tz) + (H[k + P + 1] - H[k + P]) * tz) / step; out[1] = ((H[k + P] - H[k]) * (1 - tx) + (H[k + P + 1] - H[k + 1]) * tx) / step; return out; };
+  const GR = [0, 0];
   const B = BIOMES[w.biome], lists = KIND.map(() => []), info = {}, K = KI, E = [0, 0, 0], SH = [0, 0];
   const put = (k, x, z, rot, sc, r, tint = 1, tilt = 0.04, fmv = 0.5) => {
     const y = height(w, road, x, z, info);
@@ -315,7 +322,7 @@ function veg(w, road, ox, oz, lod, TF) {
     }
     // light-loving regrowth: gaps and clearings in the forest, forest edges, and a dense wall of young
     // trees / bushes on the road cut (sun reaches it from the road side)
-    const cut = rd > 3 && rd < 15 ? sm(15, 6, rd) : 0;
+    const cut = rd > 3 && rd < 15 ? sm(15, 6, rd) * (0.2 + 0.8 * fm) : 0;   // edge regrowth where the road cuts through forest
     const sapP = Math.min(0.85, dens0 * (0.35 * fm * light * light + 0.25 * edge + 0.75 * cut) * (snowy ? 0.7 : 1));
     if (p < sapP && st < 0.8) {
       const pine = r.next() < pineShare(x, z), n = 1 + (r.next() < 0.45 + 0.4 * cut ? 1 : 0) + (r.next() < 0.3 * cut ? 1 : 0);   // regrowth comes in groups
@@ -350,8 +357,7 @@ function veg(w, road, ox, oz, lod, TF) {
     for (let m = 0; m < n; m++) {
       const a = r.next() * 6.283, o = m ? 0.5 + r.next() * 0.9 : r.next() * 0.25, x = t.x + Math.cos(a) * o, z = t.z + Math.sin(a) * o;
       if (!inside(x, z) || roadD(x, z) < 1.2) continue;
-      const rs = (1.5 + r.next() * 0.9) * (0.55 + 0.6 * t.sc), e = rs * 0.45;
-      const hx = (height(w, road, x + e, z) - height(w, road, x - e, z)) / (2 * e), hz = (height(w, road, x, z + e) - height(w, road, x, z - e)) / (2 * e), l = Math.hypot(hx, 1, hz);
+      const rs = (1.5 + r.next() * 0.9) * (0.55 + 0.6 * t.sc), [hx, hz] = grad(x, z, GR), l = Math.hypot(hx, 1, hz);
       putUp(K.litter, x, z, r.next() * 6.283, rs, -hx / l, -hz / l, (snowy ? 0.85 : 0.62) + r.next() * 0.16, m && !snowy && r.next() < 0.35 ? 1 : 0, 0.025);
     }
   }
@@ -384,15 +390,14 @@ function veg(w, road, ox, oz, lod, TF) {
   }
   // litter and moss patches under the canopy (own stream: placement above is unchanged by them)
   const LC = 2.5;
-  for (let j = Math.floor(oz / LC); j < Math.floor((oz + CHUNK) / LC); j++) for (let i = Math.floor(ox / LC); i < Math.floor((ox + CHUNK) / LC); i++) {
+  if (!desert) for (let j = Math.floor(oz / LC); j < Math.floor((oz + CHUNK) / LC); j++) for (let i = Math.floor(ox / LC); i < Math.floor((ox + CHUNK) / LC); i++) {
     const r = rngAt(w.seed, STREAM.VEG, i, j, 12), x = (i + r.next()) * LC, z = (j + r.next()) * LC;
     if (!inside(x, z)) continue;
     const fm = forestMask(w, x, z), cov = canopy(x, z); if (r.next() > (0.08 + 0.7 * cov) * fm * (snowy ? 0.4 : 1)) continue;
     const rd = roadD(x, z); if (rd < 1.6) continue;
     const moist = fbm(w.seed + 191, x / 11, z / 11, 2), pine = pineShare(x, z) > 0.6;
     const cell = snowy ? 1 : moist > 0.25 && cov > 0.3 && dry < 0.5 ? 3 : (!pine && r.next() < 0.25) || (cov < 0.35 && r.next() < 0.5) ? 2 : r.next() < 0.55 ? 0 : 1;
-    const rs = 1.4 + r.next() * 1.6, e = rs * 0.45;
-    const hx = (height(w, road, x + e, z) - height(w, road, x - e, z)) / (2 * e), hz = (height(w, road, x, z + e) - height(w, road, x, z - e)) / (2 * e), l = Math.hypot(hx, 1, hz);
+    const rs = 1.4 + r.next() * 1.6, [hx, hz] = grad(x, z, GR), l = Math.hypot(hx, 1, hz);
     if (Math.abs(hx) + Math.abs(hz) > 0.9) continue;
     putUp(K.litter, x, z, r.next() * 6.283, rs, -hx / l, -hz / l, 0.78 + r.next() * 0.3, cell, 0.02);
   }

@@ -1,0 +1,65 @@
+<!doctype html><html><body style="margin:0;background:#222"><script type="importmap">{"imports":{"three":"../../vendor/three/build/three.module.js","three/addons/":"../../vendor/three/addons/"}}</script>
+<script type="module">
+// Octahedral (hemisphere) impostor bake for the LOLIPOP trees (driven by tools/build_veg_lolipop.mjs bake).
+// Same frame layout as tools/bake/vegbake.html / src/render/veg.js: N x N frames, frame (i, j) looks along
+// octDec(i/(N-1), j/(N-1)), orthographic, square of half size R round (0, cy, 0).
+//   c: albedo (alpha-tested foliage x crown occlusion shade^2 * 1.05 as the game's foliage shader applies it)
+//   n: object-space normal (foliage blended with the crown normal) in rgb, depth along the view in alpha
+// Returns base64 raw RGBA, rows bottom-up (readPixels); the driver flips them.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true, premultipliedAlpha: false });
+renderer.setPixelRatio(1); renderer.setClearColor(0x000000, 0); renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+const gl = renderer.getContext(), loader = new GLTFLoader();
+const crownR = (cp, y) => { const f = Math.min(cp.B - 1.001, Math.max(0, (y - cp.y0) / (cp.y1 - cp.y0) * cp.B - .5)), i = Math.floor(f), t = f - i; return Math.max(.25, cp.R[i] * (1 - t) + cp.R[Math.min(cp.B - 1, i + 1)] * t); };
+const shadeAt = (cp, x, y, z) => { const R = crownR(cp, y), d = Math.min(1, Math.max(0, 1 - Math.hypot(x, z) / R)), hf = Math.min(1, Math.max(0, (y - cp.y0) / (cp.y1 - cp.y0))); return Math.max(.3, Math.min(1, 1.02 - .62 * Math.pow(d, 1.3) - .22 * (1 - hf))); };
+const nMat = (map, leaf, cpU) => new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { map: { value: map }, uDir: { value: new THREE.Vector3() }, uC: { value: new THREE.Vector3() }, uR: { value: 1 }, uCp: { value: cpU } },
+  vertexShader: `varying vec3 vN; varying vec3 vP; varying vec2 vUv; void main(){ vUv = uv; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: `uniform sampler2D map; uniform vec3 uDir, uC; uniform float uR; uniform vec4 uCp; varying vec3 vN; varying vec3 vP; varying vec2 vUv;
+    void main(){ if (texture2D(map, vUv).a < .4) discard; vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
+      ${leaf ? `if (dot(n, uDir) < 0.) n = -n;
+      float hf = clamp((vP.y - uCp.x) / (uCp.y - uCp.x), 0., 1.); float R = uCp.z * (.35 + .65 * (1. - hf));
+      vec3 cn = normalize(vec3(vP.x / max(R, .3), .25 + .55 * hf, vP.z / max(R, .3))); n = normalize(mix(n, cn, .55));` : ''}
+      float d = clamp(dot(vP - uC, uDir) / uR * .5 + .5, 0., 1.);
+      gl_FragColor = vec4(n * .5 + .5, d); }` });
+function read(x, y, w, h) { const a = new Uint8Array(w * h * 4); gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); let s = ''; const C = 0x8000; for (let i = 0; i < a.length; i += C) s += String.fromCharCode.apply(null, a.subarray(i, i + C)); return btoa(s); }
+const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 100);
+function setCam(ctr, ex, ey, ez, h, depth) {
+  cam.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(ex, ey, ez)); cam.position.copy(ctr).addScaledVector(ez, depth);
+  cam.left = -h; cam.right = h; cam.top = h; cam.bottom = -h; cam.near = 0.01; cam.far = depth * 2; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
+}
+const decode = (u, v) => { const tx = u * 2 - 1, ty = v * 2 - 1, px = (tx + ty) / 2, pz = (tx - ty) / 2, y = 1 - Math.abs(px) - Math.abs(pz); return new THREE.Vector3(px, Math.max(y, 0), pz).normalize(); };
+const ready = t => new Promise(r => { const k = () => (t.image && (t.image.complete !== false) ? r() : setTimeout(k, 30)); k(); });
+// url: LOD0 GLB; t: manifest entry (crown, imp.R, imp.cy)
+window.bakeImp = async (url, t, N, S) => {
+  const g = await loader.loadAsync(url), scene = new THREE.Scene(); scene.add(g.scene); g.scene.updateMatrixWorld(true);
+  const meshes = []; g.scene.traverse(o => { if (o.isMesh) meshes.push(o); });
+  const cp = t.crown, cpU = new THREE.Vector4(cp.y0, cp.y1, Math.max(...cp.R), 0), wp = new THREE.Vector3();
+  for (const m of meshes) {
+    const pa = m.geometry.attributes.position, n = pa.count, col = new Float32Array(n * 4), sh0 = m.geometry.attributes._shade, leafM = m.material.alphaTest > 0;
+    for (let i = 0; i < n; i++) { wp.fromBufferAttribute(pa, i).applyMatrix4(m.matrixWorld); const sh = sh0 ? sh0.getX(i) : shadeAt(cp, wp.x, wp.y, wp.z), s = leafM ? Math.min(1, sh * sh * 1.05) : 1; col[i * 4] = col[i * 4 + 1] = col[i * 4 + 2] = s; col[i * 4 + 3] = 1; }
+    m.geometry.setAttribute('color', new THREE.BufferAttribute(col, 4));
+    const src = m.material, leaf = src.alphaTest > 0; await ready(src.map);
+    m.userData.c = new THREE.MeshBasicMaterial({ map: src.map, vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide });
+    m.userData.n = nMat(src.map, leaf, cpU); m.frustumCulled = false;
+  }
+  renderer.setSize(N * S, N * S, false);
+  const ctr = new THREE.Vector3(0, t.imp.cy, 0), R = t.imp.R, out = {};
+  for (const pass of ['c', 'n']) {
+    renderer.setScissorTest(false); renderer.setClearColor(0, 0); renderer.clear(); renderer.setScissorTest(true);
+    meshes.forEach(m => m.material = m.userData[pass]);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const d = decode(i / (N - 1), j / (N - 1)), up0 = Math.abs(d.y) > .999 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
+      const x = new THREE.Vector3().crossVectors(up0, d).normalize(), y = new THREE.Vector3().crossVectors(d, x);
+      setCam(ctr, x, y, d, R, R * 3);
+      meshes.forEach(m => { const u = m.userData.n.uniforms; u.uDir.value.copy(d); u.uC.value.copy(ctr); u.uR.value = R; });
+      renderer.setViewport(i * S, j * S, S, S); renderer.setScissor(i * S, j * S, S, S); renderer.render(scene, cam);
+    }
+    renderer.setScissorTest(false); out[pass] = read(0, 0, N * S, N * S);
+  }
+  meshes.forEach(m => { m.geometry.dispose(); m.userData.c.dispose(); m.userData.n.dispose(); m.material.map?.dispose(); m.material.normalMap?.dispose(); });
+  return out;
+};
+window.ready = true;
+</script></body></html>

@@ -376,6 +376,8 @@ recording would fill them.
 - "Hay bales" by Zbrojmistrz (https://sketchfab.com/3d-models/hay-bales-d6e087f9a2a9416c94918f0503943c17), CC BY 4.0. Changes: one bale of the pair kept, LOD, textures re-encoded (assets/props/hay_bale_*.glb).
 - "Traffic Cones" by NotAnotherApocalypticCo. (https://sketchfab.com/3d-models/traffic-cones-e03b1d2dfdc0416bb8324d15573ea60c), CC BY 4.0. Changes: set split into single pieces, LOD, textures re-encoded (assets/props/traffic_*.glb).
 - "Tent canopy rectangular" by MozillaHubs (https://sketchfab.com/3d-models/tent-canopy-rectangular-256b7c9e92d54a49af295be120b5ec59), CC BY 4.0. Changes: rescaled, double-sided, textures re-encoded (assets/props/tent_canopy_*.glb).
+- "Realistic fir trees pack (LODS, gameready)" by LOLIPOP (https://sketchfab.com/lolipop_1707), https://sketchfab.com/3d-models/realistic-fir-trees-pack-lods-gameready-f58e8b6d733e4b0586e5b7db847b89e7, CC BY 4.0. Changes: split per tree and LOD, re-origined at the trunk base, branches alpha-tested instead of blended, crown attributes added, quantized, textures re-encoded to WebP, octahedral impostors rendered from the model (assets/veg/lolipop/fir*).
+- "Five Birch trees pack (lowpoly, LODs)" by LOLIPOP (https://sketchfab.com/lolipop_1707), https://sketchfab.com/3d-models/five-birch-trees-pack-lowpoly-lods-08fe5117138e4fdaa7ca440ef1201e07, CC BY 4.0. Changes: as for the fir pack; LOD2 bark simplified (assets/veg/lolipop/birch*).
 
 ## Cars (step 5) -> assets/cars/<id>.glb (LOD0, player) / <id>_lod1.glb (other players) / <id>.json (measured)
 Built by tools/build_cars.mjs from the owner's uploads in assets-src/cars (git-ignored). The JSON holds
@@ -429,6 +431,7 @@ No generated trees: every tree is the real Poly Haven geometry; its needles are 
 | twigs | twigs | blendkit b18868f0-2fd3-45cd-9ee8-b165e47d29c9 | PBRPX | CC0 | 1.1k / 0.3k | |
 | mossRock, mossRock2, mossRock3 | mossRockA/B/C | https://polyhaven.com/a/rock_moss_set_02 | Poly Haven | CC0 | 1.8k / 0.45k | |
 | scrub, boulder, quiver (desert) | scrub, boulder, quiver | https://polyhaven.com/a/wild_rooibos_bush , namaqualand_boulder_02, dead_quiver_branch_01 | Poly Haven | CC0 | 5.0k, 2.6k, 1.5k | |
+| litter (forest-floor decals, round 2) | tex litter_c / litter_n (2 x 2 atlas: needle duff, needles + cones, brown leaves, moss), a 1 m ground quad | https://ambientcg.com/view?id=PineNeedles001 , https://ambientcg.com/view?id=ScatteredLeaves009 , https://ambientcg.com/view?id=Moss002 | ambientCG (Lennart Demes) | CC0 | 2 / 2 | `node tools/build_veg_litter.mjs`: needle sprigs scattered sprite by sprite, leaves / moss cut out along their displacement, frayed blob edge; sources in assets-src/veg/acg/ |
 | rock, roadStone, branches | assets/models (earlier pass) | rock_07, rock_09, dry_branches_medium_01 (Poly Haven) | Poly Haven | CC0 | | unchanged |
 
 Sizes: assets/veg/trees.bin 3.3 MB, props.bin 4.0 MB, textures 33 MB (hi) / 12 MB (lo) WebP. Not used: Poly Haven grass_medium patches for green grass (wiry, read sparse), vinish / freegameui conifers (rejected, see above). The LOLIPOP Sketchfab packs (CC-BY, login) would still be an upgrade for denser spruce crowns.
@@ -484,3 +487,44 @@ clips play on it directly (src/people/driver.js adaptClip scales the Hips transl
   poses rendered on the rig in Node (CPU skinning, tools/rig_driver.mjs maths) and in headless Chromium
   (docs/sheets/driver_*_sheet.jpg); validator 0 errors.
 
+
+## LOLIPOP tree packs (owner download, Dec 5): assets/veg/lolipop/ (CC-BY 4.0, credits above)
+Sources: assets-src/veg/sf_lolipop_fir/fir_pack.glb, assets-src/veg/sf_lolipop_birch/birch_pack.glb (git-ignored), by LOLIPOP
+(https://sketchfab.com/lolipop_1707). Built by `node tools/build_veg_lolipop.mjs [prep|bake|pack|all]` (bake needs the static
+server on :8811 and Playwright; bake page tools/bake/lolipopbake.html). Runtime: src/render/lolipop.js `loadLolipopLibrary(q, { band })`
+(library keys lpFir1-9, lpBirch1-5, veg.js format). Contact sheet: docs/sheets/lolipop_sheet.jpg (`node tools/lolipopsheet.mjs`).
+
+- One GLB per tree and LOD (`<fir1..9|birch1..5>_lod<n>.glb`): y up, metres (the packs are already real scale: the Sketchfab node
+  chain nets to scale 1, checked against the trunk sizes), origin on the ground at the trunk axis 0.2-0.8 m up, LOD nodes share
+  local coordinates in the pack (laid out side by side), so every LOD uses the LOD0 node's transform.
+- Materials: bark OPAQUE; branches / leaves MASK, cutoff 0.4 (were BLEND: sorting and overdraw); KHR_materials_specular and the
+  constant metallic-roughness maps dropped. Textures are not embedded: each GLB points at the shared atlases (EXT_texture_webp,
+  `tex/hi/<name>.webp`); hi = source resolution (1024 max, the packs have no 2048 sources), lo = half. Alpha atlases have colour
+  dilated into transparent texels. Foliage carries `_CROWN` (crown normal) and `_SHADE` (crown occlusion) per vertex
+  (birch atlas bark tiles excluded). Positions / normals / UVs in [0,1] quantized (KHR_mesh_quantization, no decoder).
+  glTF validator: 0 errors (warning: tangents generated at runtime).
+- Far tier: octahedral (hemisphere) impostor, 8 x 8 frames baked from LOD0 (albedo with the in-game crown shade, object normal +
+  depth), 1024 hi / 512 lo, same shader layout as the PH trees; the impostor looks up its received shadow R toward the sun (no
+  self-shadow of its own quad). The pack's fir billboards (4 side views + top, 512 / 256 px) are kept as `fir*_lod3.glb` (fallback only).
+- Small firs (fir7-9, 1.3-1.5 m) have no impostor and no obstacle (sapling bands).
+
+| tree | height m | crown r (95 %) m | trunk r @1.3 m | tris LOD0 / LOD1 / LOD2 / LOD3 | KB LOD0 / 1 / 2 |
+|---|---|---|---|---|---|
+| fir1 (large) | 9.29 | 2.12 | 0.205 | 12969 / 6633 / 3268 / 20 | 427 / 232 / 123 |
+| fir2 (large) | 9.23 | 2.11 | 0.179 | 9872 / 5228 / 2506 / 20 | 325 / 181 / 95 |
+| fir3 (large) | 8.03 | 1.92 | 0.206 | 11786 / 6019 / 3014 / 20 | 385 / 207 / 112 |
+| fir4 (medium) | 4.42 | 1.11 | 0.057 | 7844 / 3856 / 1961 / 20 | 267 / 142 / 77 |
+| fir5 (medium) | 4.16 | 1.05 | 0.065 | 6813 / 3598 / 2278 / 20 | 232 / 138 / 95 |
+| fir6 (medium) | 6.59 | 1.61 | 0.066 | 11581 / 5266 / 2476 / 20 | 373 / 188 / 99 |
+| fir7 (small) | 1.53 | 0.73 | 0.020 | 599 / 437 / 318 / 20 | 29 / 22 / 17 |
+| fir8 (small) | 1.34 | 0.61 | 0.020 | 583 / 418 / 296 / 20 | 28 / 21 / 16 |
+| fir9 (small) | 1.52 | 0.70 | 0.020 | 501 / 390 / 296 / 20 | 25 / 21 / 17 |
+| birch1 | 11.85 | 3.26 | 0.180 | 9463 / 5987 / 2972 | 268 / 165 / 82 |
+| birch2 | 11.79 | 2.85 | 0.179 | 7641 / 5168 / 2595 | 212 / 136 / 69 |
+| birch3 | 12.18 | 3.48 | 0.189 | 14591 / 9890 / 3558 | 396 / 255 / 103 |
+| birch4 | 13.54 | 4.27 | 0.189 | 20465 / 13013 / 4508 | 560 / 343 / 133 |
+| birch5 (leaning, wide) | 11.60 | 6.60 | 0.355 | 14120 / 9350 / 3376 | 390 / 245 / 98 |
+
+Sizes: GLBs 7.6 MB in all, textures 11 MB hi / 4.4 MB lo (WebP; impostors are most of it). Notes: the firs are 8-9 m at most
+(heights as modelled) and stocky (a 0.2 m trunk radius on a 9 m fir); for 15-25 m stands scale the instances, the trunk scales
+with them. Birch5 leans far (crown reaches 8.2 m from the trunk).

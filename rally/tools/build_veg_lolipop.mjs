@@ -255,7 +255,11 @@ async function prep() {
       for (const [L, prims] of lods.entries()) for (const p of prims) {
         if (p.role === 'leaf') {
           const n = p.pos.length / 3; p.crown = new Float32Array(n * 3); p.shade = new Float32Array(n);
-          for (let i = 0; i < n; i++) { const x = p.pos[i * 3], y = p.pos[i * 3 + 1], z = p.pos[i * 3 + 2]; p.crown.set(crownNormal(cp, x, y, z), i * 3); p.shade[i] = crownShade(cp, x, y, z); }
+          for (let i = 0; i < n; i++) { const x = p.pos[i * 3], y = p.pos[i * 3 + 1], z = p.pos[i * 3 + 2]; p.crown.set(crownNormal(cp, x, y, z), i * 3); p.shade[i] = crownShade(cp, x, y, z);
+            // birch atlas: the lower trunk and the boughs use the two bark tiles of the leaf atlas (top-left, bottom-right
+            // quadrants): no crown occlusion / crown normal there (it would blacken the trunk)
+            const u = p.uv[i * 2], v = p.uv[i * 2 + 1];
+            if (sp === 'birch' && ((u < 0.5 && v < 0.5) || (u > 0.44 && v > 0.5))) { p.crown.set(p.nor.subarray(i * 3, i * 3 + 3), i * 3); p.shade[i] = 0.97; } }
         }
         if (sp === 'birch' && L === 2 && p.role === 'bark') Object.assign(p, simplifyPrim(p, 1400));
       }
