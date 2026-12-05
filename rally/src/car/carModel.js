@@ -19,8 +19,10 @@ export const CARS = {
     // mirror glass (model frame, m; measured from the housings / windscreen): src/render/mirrors.js.
     // The model has door-mirror housings but no glass and no rear-view mirror: both are added there.
     mirrors: [
-      { name: 'left', c: [0.81, 0.946, 0.571], w: 0.17, h: 0.078, door: true },
-      { name: 'right', c: [-0.81, 0.946, 0.571], w: 0.17, h: 0.078, door: true, convex: true },
+      // aim: [yaw, pitch] degrees from straight back the glass is set to (door mirrors: outward, a
+      // little down, the car's flank just in view); the glass sits 1.5 cm proud of the housing face
+      { name: 'left', c: [0.845, 0.948, 0.558], w: 0.105, h: 0.062, r: 0.018, aim: [11, -2] },
+      { name: 'right', c: [-0.845, 0.948, 0.558], w: 0.105, h: 0.062, r: 0.018, aim: [-17, -2], convex: true },
       { name: 'centre', c: [0, 1.236, 0.5], w: 0.24, h: 0.062, r: 0.02, housing: true },
     ] },
   rallycar: { name: 'Rally Car (NC, dev only)', eye: [0, 0.29, -0.62] },
@@ -246,11 +248,13 @@ export async function buildCar(seedText = '1977', opts = {}) {
 // braking when both pedals are down). The camera's body is clipped near the eye (no inside of the
 // neck / torso in view) and in VR leans with the player's head. Co-driver: CoDriver clip (book in both
 // hands), feet flat in the footwell, glances up at the road now and then.
-const SEAT = { recline: 0.12, legScale: 1.12, armScale: 1.18, codriverHips: [-0.316, 0.345, -0.19], codriverFeet: { x: 0.1, ankle: [0.29, 0.48], toe: [0.215, 0.63] } };
+// legScale / armScale: the model's legs and arms are short for its body: lengthened in the bind pose at load
+// (src/people/driver.js stretchLimbs: longer, not thicker) so the feet reach the pedals and the hands the rim
+const SEAT = { recline: 0.12, legScale: 1.2, armScale: 1.22, codriverHips: [-0.316, 0.345, -0.19], codriverFeet: { x: 0.1, ankle: [0.29, 0.48], toe: [0.215, 0.63] } };
 const BLEND = 0.16;   // s: a hand / foot moving between targets
 async function makeCrew(root, sw, eye, hasModelDriver, opts) {
   const { controls, model } = opts;
-  const [d, c] = await Promise.all([hasModelDriver ? null : loadDriver({ role: 'driver' }), loadDriver({ role: 'codriver', lod: opts.crewLod || 0 })]).catch(e => { console.warn('crew', e); return [null, null]; });
+  const [d, c] = await Promise.all([hasModelDriver ? null : loadDriver({ role: 'driver', proportions: { arm: SEAT.armScale, leg: SEAT.legScale } }), loadDriver({ role: 'codriver', lod: opts.crewLod || 0, proportions: { leg: SEAT.legScale } })]).catch(e => { console.warn('crew', e); return [null, null]; });
   if (!d && !c) return null;
   // rim radius (outermost point of the wheel, less the grip tube), wheel frame at rest
   sw.updateMatrixWorld(true); let R = 0; { const inv = new THREE.Matrix4().copy(sw.matrixWorld).invert(), m = new THREE.Matrix4(), p = new THREE.Vector3(); sw.traverse(o => { const pos = o.geometry?.attributes?.position; if (!pos) return; m.multiplyMatrices(inv, o.matrixWorld); for (let i = 0; i < pos.count; i += 3) { p.fromBufferAttribute(pos, i).applyMatrix4(m); if (Math.abs(p.z) < 0.08) R = Math.max(R, Math.hypot(p.x, p.y)); } }); }
@@ -263,13 +267,13 @@ async function makeCrew(root, sw, eye, hasModelDriver, opts) {
   if (d) {   // eyes at the car's eye point once reclined: place, recline, then take out the residual
     const e = eyeOf(d); root.add(d.root);
     d.root.position.set(eye.x - e.x, eye.y - e.y, eye.z - e.z + SEAT.recline);
-    d.recline.copy(rec); d.legScale = SEAT.legScale; d.armScale = SEAT.armScale; d.update(0);
+    d.recline.copy(rec); d.update(0);
     const e2 = eyeNow(d); d.root.position.set(eye.x - e2.x, eye.y - e2.y, eye.z - e2.z); d.eyeRest = e2;
   }
   if (c) {   // hips on the cushion
     eyeOf(c); const h = local(c, c.bones.hips), H = new THREE.Vector3().fromArray(SEAT.codriverHips).add(model.position);
     if (eye.x < 0) H.x = -H.x;   // right-hand drive: the co-driver sits on the left
-    root.add(c.root); c.root.position.copy(H).sub(h); c.recline.copy(rec).multiplyScalar(0.6); c.legScale = SEAT.legScale;
+    root.add(c.root); c.root.position.copy(H).sub(h); c.recline.copy(rec).multiplyScalar(0.6);
   }
   for (const x of [d, c]) x?.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   const footLen = x => x ? local(x, x.bones.Left.foot).distanceTo(local(x, x.bones.Left.toe)) : 0.14, dFoot = footLen(d);
@@ -290,16 +294,22 @@ async function makeCrew(root, sw, eye, hasModelDriver, opts) {
   // pedal pad frame (world): ball of the foot on the pad, ankle behind and above it along the pad face
   const ped = { gas: [V(), V()], brake: [V(), V()], clutch: [V(), V()], rest: [V(), V()], brakeL: [V(), V()] };
   const pedal = (name, out, dx = 0) => {
-    const P = controls.parts[name], M = P.pivot.matrixWorld, up = f0.copy(P.grip).normalize(), n = f1.set(0, up.z, -up.y);   // n = up x (1,0,0): toward the driver
+    // the pivot's world matrix must be this frame's: car.sync() moved the car but only refreshed the model
+    // group, so the pivot still held last frame's pose (the feet trailed the car by speed x frame time: at
+    // 100 km/h and 72 Hz ~0.4 m backwards, the legs stretched back out of the footwell)
+    const P = controls.parts[name]; P.pivot.updateWorldMatrix(true, false);
+    const M = P.pivot.matrixWorld, up = f0.copy(P.grip).normalize(), n = f1.set(0, up.z, -up.y);   // n = up x (1,0,0): toward the driver
     out[1].copy(up).multiplyScalar(0.14).addScaledVector(n, 0.025); out[1].x += dx;
     out[0].copy(out[1]).addScaledVector(up, -dFoot * 0.92).addScaledVector(n, 0.075);
     out[0].applyMatrix4(M); out[1].applyMatrix4(M); return out;
   };
   const st = { rb: 0, cl: 0, lb: 0 };
   const handOpts = { center: C, normal: Nn, free: { Left: { fingers: hand.Left.f, thumb: hand.Left.th }, Right: { fingers: hand.Right.f, thumb: hand.Right.th } } };
+  // shuffle steering of the animated hands: g = the hand's grip angle on the rim from its home (rad)
+  const SHUFFLE = { lim: 1.2, back: 0.35 }, shuffle = { Left: { g: 0, n: 0 }, Right: { g: 0, n: 0 } };
   let glance = 0, glanceT = 3;
   const api = {
-    driver: d, codriver: c, rimR: R, view: 'chase',
+    driver: d, codriver: c, rimR: R, view: 'chase', shuffle,
     // vr (src/xr/vr.js crewHands()): { eye: world | null, left / right: null (animation) or { p: world palm
     // centre, rim: true (on the wheel rim) | false (fingers / thumb: world grip axes) } }
     update(dt, veh, vr) {
@@ -311,14 +321,23 @@ async function makeCrew(root, sw, eye, hasModelDriver, opts) {
         const busy = controls && !vr?.right ? controls.busy : null;
         for (const [S, side, key] of [['Left', 1, 'left'], ['Right', -1, 'right']]) {
           const h = vr?.[key], L = hand[S];
+          handOpts.free[S].curl = h && !h.rim ? h.curl ?? 1 : null;   // a free VR hand opens its fingers with the grip button
           if (h && !h.rim) { blendLimb(L, 'free', h.p, h.fingers, h.thumb, dt); }
           else if (S === 'Right' && busy) {
             controls.grip(busy, t0); t0.add(lft.set(0.03, -0.01, 0).applyQuaternion(veh.q));   // beside the knob, on the driver's side
             f0.set(0, -0.35, 1).applyQuaternion(veh.q).normalize(); f1.set(0, 1, 0).applyQuaternion(veh.q);
             blendLimb(L, busy, t0, f0, f1, dt);
           } else {
-            if (h) t0.copy(h.p); else t0.set(side * R, 0, 0).applyMatrix4(sw.matrixWorld);   // rim at 9 and 3
-            rimDirs(t0, side, f0, f1); blendLimb(L, h ? 'vrim' : 'rim', t0, f0, f1, dt);
+            // animated hands: at 9 and 3 on the turning rim; past ~85 deg from there a hand lets go and takes
+            // the rim again on the other side of its home (shuffle steering), so the arms never cross the face
+            const sh = shuffle[S];
+            if (!h) {
+              const off = sh.g + sw.rotation.z, otherSet = hand[S === 'Left' ? 'Right' : 'Left'].t >= 1;   // one hand moves at a time
+              if (Math.abs(off) > SHUFFLE.lim && otherSet && L.t >= 1) { sh.g = -sw.rotation.z - Math.sign(off) * SHUFFLE.back; sh.n++; }
+              else if (sh.g && Math.abs(sw.rotation.z) < 0.15 && Math.abs(off) > 0.2 && otherSet && L.t >= 1) { sh.g = 0; sh.n++; }   // wheel back near the middle: home
+              const a = (side > 0 ? 0 : Math.PI) + sh.g; t0.set(Math.cos(a) * R, Math.sin(a) * R, 0).applyMatrix4(sw.matrixWorld);
+            } else { t0.copy(h.p); sh.g = 0; }
+            rimDirs(t0, side, f0, f1); blendLimb(L, h ? 'vrim' : 'rim' + sh.n, t0, f0, f1, dt);
           }
         }
         d.setHands(hand.Left.p, hand.Right.p, handOpts);

@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { el, icon, ensureStyle } from './panel.js';
 
 const EYE = 1.68, WALK = 1.5, RUN = 3.2, R = 0.3, HALF = { x: 0.95, z: 2.1 }, DOOR_D = 1.05, LOOK = 0.0024;
-const CSS = `#prestage{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:4;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 18px;background:#10151be6;border:1px solid var(--line,#26313c);border-radius:var(--r-l,16px);box-shadow:var(--sh);backdrop-filter:blur(4px);animation:ui-pop .3s var(--ease,ease) both;font:600 13px var(--font,system-ui);color:var(--ink-2,#b8c2cc)}
+const CSS = `#prestage{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:4;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 18px;background:#10151be6;border:1px solid var(--line,#26313c);border-radius:var(--r-l,16px);box-shadow:var(--sh);animation:ui-pop .3s var(--ease,ease) both;font:600 13px var(--font,system-ui);color:var(--ink-2,#b8c2cc)}
 #prestage b{display:block;font:italic 900 15px var(--font,system-ui);letter-spacing:.08em;text-transform:uppercase;color:var(--accent,#ffc21a)}
 #prestage button{display:inline-flex;align-items:center;gap:7px;padding:10px 14px;border-radius:var(--r-m,10px);border:1px solid var(--line-2,#34424f);background:var(--panel-2,#161d25);color:var(--ink,#eef1f4);font:700 14px var(--font,system-ui);cursor:pointer}
 #prestage button svg{width:18px;height:18px}#prestage button.go{background:linear-gradient(180deg,#ffd24a,var(--accent,#ffc21a));color:var(--accent-ink,#141006);border-color:var(--accent,#ffc21a)}
@@ -19,7 +19,7 @@ const CSS = `#prestage{position:fixed;left:50%;bottom:22px;transform:translateX(
 #prestage .hint{max-width:330px}@media (max-width:640px){#prestage .hint{display:none}}`;
 
 export class PreStage {
-  // o: { camera, rig, car, veh, renderer, onGetIn(), onGarage() }
+  // o: { camera, rig, car, veh, renderer, onGetIn(), onGarage(), onHint(text) (VR) }
   constructor(o) {
     Object.assign(this, o); ensureStyle();
     this.active = false; this.p = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.keys = new Set(); this.near = false;
@@ -77,6 +77,7 @@ export class PreStage {
     if (near !== this.near || !this.hint.textContent) {
       this.near = near; this.inBtn.classList.toggle('go', near);
       this.hint.textContent = xr ? (near ? 'A: get in' : 'Left stick walk · right stick turn · A at the door gets in') : near ? 'At the door: F or Enter to get in' : 'W A S D walk, mouse looks (click), G garage. Walk to the driver\'s door.';
+      if (xr) this.onHint?.(this.hint.textContent);   // the headset has no DOM: main.js shows it as a note
     }
     if (xr) {
       if (turn) this.rig.quaternion.premultiply(this._q.setFromAxisAngle(this._v.set(0, 1, 0), turn));

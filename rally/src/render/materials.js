@@ -367,7 +367,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           float mudK = max(1. - clamp(abs(uMain - 2.) * 2., 0., 1.), mudD), wetS = max(uWet, uWetBase * mudK);
           float pud = smoothstep(.55, .72, fbm2(vec2(vRU.y * .09, u * .35)) + rutD * .35 - lw * .2 - vPrf.x * 3.) * wetS * (1. - shz) * (1. - uSnowRoad);
           alb *= 1. - uWet * .45 * (1. - uSnowRoad * .8); rough = mix(rough, mix(.32, .14, rutD), uWet * .8);   // snow does not darken like wet gravel
-          alb *= 1. - mudK * uWetBase * .35; rough = mix(rough, mix(.38, .2, rutD), mudK * uWetBase);
+          alb *= 1. - mudK * uWetBase * .6; alb = mix(alb, vec3(dot(alb, vec3(.3, .59, .11))) * vec3(1.04, .98, .9), mudK * uWetBase * .5); rough = mix(rough, mix(.38, .2, rutD), mudK * uWetBase);
           alb = mix(alb, alb * .45, pud); rough = mix(rough, .03, pud);
           vec2 rp = p * 3.; vec2 ri = floor(rp); vec2 rf = fract(rp) - .5; float rt = fract(uTime * .9 + hsh(ri));
           float ring = uRain * pud * smoothstep(.03, 0., abs(length(rf) - rt * .45)) * (1. - rt) * step(hsh(ri + 7.1), .45);

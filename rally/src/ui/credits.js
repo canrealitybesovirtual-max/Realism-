@@ -50,7 +50,7 @@ function rich(text) {
 }
 let modal = null;
 export async function openCredits({ onClose, url = new URL('../../docs/ASSETS.md', import.meta.url) } = {}) {
-  if (!modal) modal = new Modal('uiCredits', 'Credits');
+  if (!modal) modal = new Modal('uiCredits', 'Credits', null, { iconName: 'info' });
   modal.onClose = onClose;
   modal.body.replaceChildren(el('div', { className: 'muted', textContent: 'Loading credits…' }));
   modal.open();

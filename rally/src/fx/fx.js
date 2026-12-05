@@ -181,7 +181,7 @@ function prof(P, u, v, hw) {   // = materials.js PROFILE prof()
   return { h: (P[0] * wc * (0.6 + 0.8 * nv) + P[1] * wb * (0.55 + 0.9 * nv) + P[2] * off * (0.75 + 0.5 * nv)) * (1 - smooth(hw + 0.1, hw + 0.6, au)) + P[3] * bank * (0.65 + 0.7 * fbm(v * 0.06, Math.sign(u) * 3)), r1, wc, wb, bank };
 }
 // per surface code (gen/road.js SURF): stones per 2 m sample, size range (m), colour, roughness, flatten
-const BITS = { 0: { n: 26, s: [0.018, 0.06], c: [0.36, 0.31, 0.26], r: 0.82, f: 0.6 }, 1: { n: 3, s: [0.012, 0.03], c: [0.3, 0.29, 0.28], r: 0.8, f: 0.6 },
+const BITS = { 0: { n: 30, s: [0.02, 0.075], c: [0.4, 0.35, 0.29], r: 0.82, f: 0.6 }, 1: { n: 3, s: [0.012, 0.03], c: [0.3, 0.29, 0.28], r: 0.8, f: 0.6 },
   2: { n: 12, s: [0.03, 0.09], c: [0.13, 0.1, 0.075], r: 0.35, f: 0.45 }, 3: { n: 16, s: [0.03, 0.12], c: [0.8, 0.82, 0.86], r: 0.6, f: 0.55 },
   4: { n: 4, s: [0.02, 0.06], c: [0.75, 0.8, 0.86], r: 0.4, f: 0.5 }, 5: { n: 10, s: [0.015, 0.05], c: [0.5, 0.33, 0.2], r: 0.9, f: 0.6 } };
 class RoadBits {
@@ -203,7 +203,7 @@ class RoadBits {
     let k = 0; const M = this.mesh, q = this.q;
     for (let n = n0; n <= n1 && k < this.MAX; n++) {
       const B = BITS[r.surf[n]] || BITS[0], hw = r.width[n] * 0.5, h = r.heading[n], lx = -Math.sin(h), lz = Math.cos(h), fx = Math.cos(h), fz = Math.sin(h);
-      q.i = n; q.t = 0;
+      q.i = n;
       for (let j = 0; j < B.n && k < this.MAX; j++) {
         const a = hs(n * 0.013 + j * 0.71, 2.3), b = hs(n * 0.017 + 1.9, j * 0.37 + 0.5), c = hs(j * 0.29 + 4.1, n * 0.011 + 0.7), e = hs(n * 0.019 + j * 0.13, 6.1);
         // where: edge berms / bank, centre windrow, anywhere off the lanes
@@ -211,6 +211,7 @@ class RoadBits {
         if (r.surf[n] === 1) u = Math.sign(b - 0.5) * (hw - 0.15 + c * 0.35);   // tarmac: chippings at the edge only
         const v = n * DS + e * DS, pr = prof(this.P, u, v, hw);
         if (pr.r1 > 0.55 && a >= 0.45) continue;   // the lanes are swept clean by the tyres
+        q.t = e;   // the deck height where the stone lies along the road (grade over 2 m is up to ~20 cm)
         const sz = B.s[0] + (B.s[1] - B.s[0]) * c * c, y = deckY(r, q, u) + 0.015 - 0.06 * Math.max(0, Math.abs(u) - hw) / 0.9 + pr.h - sz * 0.35;   // = the ribbon (gen/chunk.js) + relief
         this.v.set(r.x[n] + lx * u + fx * e * DS, y, r.z[n] + lz * u + fz * e * DS);
         this.e.set((a - 0.5) * 0.6, b * 6.283, (c - 0.5) * 0.6); this.qt.setFromEuler(this.e);

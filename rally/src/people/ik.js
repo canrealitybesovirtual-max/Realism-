@@ -69,3 +69,53 @@ export function curlFingers(bones, side, curl = [0.9, 1.0, 0.6], thumb = [0.2, 0
   // thumb tucks under the palm to oppose the fingers (rotation about the hand's X axis, same sign both hands)
   for (let j = 1; j <= 3; j++) { const b = bones.get('mixamorig' + S + 'HandThumb' + j); if (b) b.quaternion.setFromAxisAngle(x, thumb[j - 1]); }
 }
+
+// ---- runtime limb IK for skinned limbs (bind pose = identity bone rotations, as this rig and Mixamo T-poses)
+// A limb is a hinge: the bend happens about one fixed axis of the joint (elbow, knee). twoBoneIK above aims
+// each bone with the shortest rotation from wherever the clip left it, so the upper bone's roll (and with it
+// the hinge axis) drifts with the target: elbows and knees twist sideways and the skin at the joint wraps.
+// limbIK builds each bone's whole world frame instead: the bone's length axis along the limb, its hinge axis
+// on the bend plane's normal (set by the pole), so the joint only ever bends about its own hinge.
+//   each bone's length axis in its own frame is the direction to its child joint in the bind pose (the rest
+//   positions: a Mixamo leg is not exactly along -Y, the knee sits 4 cm out and 3.5 cm back)
+//   hLocal: the joint's flexion axis in the bone frame (a positive rotation about it bends the limb), e.g. -Y
+//   for a left arm, +Y right, +X legs; made square to the length axis here
+// Returns { reach, hinge } (hinge: world flexion axis, for the twist / wrist code).
+const _S = new THREE.Vector3(), _E = new THREE.Vector3(), _T = new THREE.Vector3(), _dir = new THREE.Vector3(), _hw = new THREE.Vector3();
+const _bw = new THREE.Vector3(), _cw = new THREE.Vector3(), _bl = new THREE.Vector3(), _cl = new THREE.Vector3();
+const _Mw = new THREE.Matrix4(), _Ml = new THREE.Matrix4(), _fq = new THREE.Quaternion();
+// world rotation taking the local pair (a, h) onto the world pair (A, H) (both orthonormalised here)
+export function frameQuat(aL, hL, aW, hW, out = new THREE.Quaternion()) {
+  _bl.copy(hL).addScaledVector(aL, -hL.dot(aL)).normalize(); _cl.crossVectors(aL, _bl);
+  _bw.copy(hW).addScaledVector(aW, -hW.dot(aW)).normalize(); _cw.crossVectors(aW, _bw);
+  _Ml.makeBasis(aL, _bl, _cl); _Mw.makeBasis(aW, _bw, _cw);
+  return out.setFromRotationMatrix(_Mw.multiply(_Ml.transpose()));
+}
+const _aU = new THREE.Vector3(), _aM = new THREE.Vector3();
+export function limbIK(upper, mid, end, target, pole, hLocal, { minBend = 0.12 } = {}) {
+  _aU.copy(mid.position).normalize(); _aM.copy(end.position).normalize();
+  upper.updateWorldMatrix(true, true);
+  upper.getWorldPosition(_S); mid.getWorldPosition(_E); end.getWorldPosition(_T);
+  const la = _S.distanceTo(_E), lb = _E.distanceTo(_T);
+  _dir.subVectors(target, _S); let dist = _dir.length(); if (dist < 1e-6) return { reach: 0, hinge: _hw };
+  _dir.divideScalar(dist);
+  // joint limit: the hinge never locks straight (minBend rad of flexion) nor folds past ~160 deg
+  const maxD = Math.sqrt(la * la + lb * lb + 2 * la * lb * Math.cos(minBend)), minD = Math.sqrt(la * la + lb * lb - 2 * la * lb * Math.cos(0.35));
+  dist = Math.min(Math.max(dist, minD), maxD);
+  _bend.subVectors(pole, _S); _bend.addScaledVector(_dir, -_bend.dot(_dir));
+  if (_bend.lengthSq() < 1e-10) _bend.set(0, -1, 0).addScaledVector(_dir, -_dir.y);
+  _bend.normalize();
+  const cosA = THREE.MathUtils.clamp((la * la + dist * dist - lb * lb) / (2 * la * dist), -1, 1), sinA = Math.sqrt(1 - cosA * cosA);
+  _E.copy(_S).addScaledVector(_dir, la * cosA).addScaledVector(_bend, la * sinA);   // elbow / knee
+  _T.copy(_S).addScaledVector(_dir, dist);                                          // reachable end point
+  _hw.crossVectors(_bend, _dir).normalize();                                          // flexion axis (world)
+  _v1.subVectors(_E, _S).normalize(); setWorldQuat(upper, frameQuat(_aU, hLocal, _v1, _hw, _fq));
+  _v2.subVectors(_T, _E).normalize(); setWorldQuat(mid, frameQuat(_aM, hLocal, _v2, _hw, _fq));
+  return { reach: dist, hinge: _hw };
+}
+// twist of q about the unit axis (both in the same frame): signed angle in (-pi, pi]
+export function twistAngle(q, axis) {
+  const d = q.x * axis.x + q.y * axis.y + q.z * axis.z;
+  let a = 2 * Math.atan2(d, q.w); if (a > Math.PI) a -= 2 * Math.PI; else if (a < -Math.PI) a += 2 * Math.PI;
+  return a;
+}

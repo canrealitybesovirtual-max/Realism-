@@ -1,0 +1,96 @@
+<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#000;overflow:hidden}</style>
+<script type="importmap">{"imports":{"three":"../../vendor/three/build/three.module.js","three/addons/":"../../vendor/three/addons/"}}</script></head><body>
+<script type="module">
+// Crew test bench (tools/tests/crew.cjs drives it headless): the game's car model with its rigged driver and
+// co-driver, moved by a stand-in vehicle along a flat plane in the same frame order as src/main.js
+// (car.sync -> VR rig place -> crew.update -> render). measure() reports the driver's hips / feet / hands in
+// the car's frame; shot(view) renders the first-person eye or an outside view.
+import * as THREE from 'three';
+import { buildCar } from '../../src/car/carModel.js';
+import { CAR } from '../../src/car/vehicle.js';
+const P = new URLSearchParams(location.search), W = +(P.get('w') || 640), H = +(P.get('h') || 480);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H); renderer.toneMapping = THREE.AgXToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x9fb8d4);
+scene.add(new THREE.HemisphereLight(0xdde8ff, 0x5a5348, 1.5));
+const sun = new THREE.DirectionalLight(0xfff0dc, 3.0); scene.add(sun, sun.target); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 0.5, far: 40 }); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.02;
+// ground: a checker so motion is visible
+const cv = document.createElement('canvas'); cv.width = cv.height = 64; { const x = cv.getContext('2d'); x.fillStyle = '#857a6a'; x.fillRect(0, 0, 64, 64); x.fillStyle = '#6f6556'; x.fillRect(0, 0, 32, 32); x.fillRect(32, 32, 32, 32); }
+const gt = new THREE.CanvasTexture(cv); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(1000, 1000); gt.colorSpace = THREE.SRGBColorSpace;
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: gt, roughness: 1 })); ground.receiveShadow = true; scene.add(ground);
+const car = await buildCar('1977', { id: P.get('car') || 'fabia' }); scene.add(car.root);
+// stand-in vehicle (flat ground, kinematic): speed, yaw rate, pitch / roll from the accelerations
+const wb = CAR.front + CAR.rear;
+const wheels = [0, 1, 2, 3].map(i => { const fz0 = CAR.mass * 9.81 * (i < 2 ? CAR.rear : CAR.front) / wb / 2, Lst = CAR.Lmax - fz0 / CAR.k[i];
+  return { mount: new THREE.Vector3((i % 2 === 0 ? 1 : -1) * CAR.track / 2, CAR.wheelR - CAR.cogH + Lst, i < 2 ? CAR.front : -CAR.rear), L: Lst, angle: 0, spin: 0, contact: true, surf: 'asphalt' }; });
+const veh = { p: new THREE.Vector3(0, CAR.cogH, 0), q: new THREE.Quaternion(), v: new THREE.Vector3(), w: new THREE.Vector3(), forward: new THREE.Vector3(0, 0, 1), wheels, steer: 0, speed: 0, rpm: 3500, gear: 3, auto: true, in: { throttle: 0, brake: 0, handbrake: 0, steer: 0, clutch: 1 }, clutch: 1, damage: {} };
+let yaw = 0;
+const camFP = new THREE.PerspectiveCamera(90, W / H, 0.02, 2000), camOut = new THREE.PerspectiveCamera(40, W / H, 0.05, 2000);
+let view = 'cockpit', vrOn = false, frames = 0;
+const eyeOff = new THREE.Vector3();   // VR: the player's head offset from the calibrated eye (car frame)
+const vrHands = { eye: new THREE.Vector3(), left: null, right: null }; let handSpec = {};
+// one frame in the order of src/main.js: vehicle step, car.sync, rig place, crew.update, render
+function step(dt, { a = 0, yawRate = 0, brake = 0, throttle = 0 } = {}) {
+  veh.speed = Math.max(0, veh.speed + a * dt); yaw += yawRate * dt;
+  veh.q.setFromEuler(new THREE.Euler(-a * 0.004, yaw, -yawRate * veh.speed * 0.006, 'YXZ'));
+  veh.forward.set(0, 0, 1).applyQuaternion(veh.q); veh.v.copy(veh.forward).multiplyScalar(veh.speed);
+  veh.p.addScaledVector(veh.v, dt); veh.steer = Math.max(-0.5, Math.min(0.5, yawRate * wb / Math.max(veh.speed, 1)));
+  veh.wheels.forEach((w, i) => { w.angle = i < 2 ? veh.steer : 0; w.spin += veh.speed / CAR.wheelR * dt; });
+  Object.assign(veh.in, { throttle, brake, steer: veh.steer / CAR.maxSteer });
+  veh.rpm = 3000 + (veh.speed % 12) * 350;
+  car.sync(veh);
+  car.setView(view === 'cockpit' ? 'cockpit' : 'chase'); car.cockpit.visible = view === 'cockpit';
+  if (vrOn) {
+    car.root.updateMatrixWorld(); vrHands.eye.copy(car.eye).add(eyeOff).applyMatrix4(car.root.matrixWorld);
+    for (const k of ['left', 'right']) { const h = handSpec[k]; if (!h) { vrHands[k] = null; continue; }
+      vrHands[k] = { p: new THREE.Vector3().fromArray(h.p).applyMatrix4(car.root.matrixWorld), fingers: new THREE.Vector3().fromArray(h.fingers).normalize().applyQuaternion(car.root.quaternion), thumb: new THREE.Vector3().fromArray(h.thumb).normalize().applyQuaternion(car.root.quaternion), rim: false, curl: h.curl ?? 1 }; }
+  }
+  car.crew?.update(dt, veh, vrOn ? vrHands : null);
+  frames++;
+}
+const _v = new THREE.Vector3(), local = o => car.root.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
+const r3 = v => [+v.x.toFixed(4), +v.y.toFixed(4), +v.z.toFixed(4)];
+window.bench = {
+  car, veh, scene, renderer,
+  // VR stand-in for src/xr/vr.js crewHands(): head offset from the calibrated eye and free hands (car frame:
+  // palm centre, fingers / thumb directions, curl), null = the wheel animation
+  setVR(on, off = [0, 0, 0], hands = {}) { vrOn = on; eyeOff.fromArray(off); view = 'cockpit'; handSpec = hands; },
+  setView(v) { view = v; },
+  run(n, dt, o) { for (let i = 0; i < n; i++) step(dt, o); return this.measure(); },
+  // driver bones in the car frame + where they were asked to be
+  measure() {
+    const d = car.crew?.driver, c = car.crew?.codriver; if (!d) return null;
+    car.root.updateMatrixWorld(true);
+    const B = d.bones, out = { speed: veh.speed, hips: r3(local(B.hips)), head: r3(local(B.head)), neck: r3(local(B.neck)) };
+    for (const S of ['Left', 'Right']) out[S] = { hand: r3(local(B[S].hand)), foot: r3(local(B[S].foot)), toe: r3(local(B[S].toe)), knee: r3(local(B[S].leg)), elbow: r3(local(B[S].fore)), shoulder: r3(local(B[S].arm)) };
+    if (car.crew.debug) out.debug = car.crew.debug();
+    if (c) out.co = { hips: r3(local(c.bones.hips)), head: r3(local(c.bones.head)) };
+    return out;
+  },
+  // views: 'fp' (the driver's eye, looking ahead and down; yaw / pitch in rad), 'side' / 'front' / 'top' / 'co'
+  // (outside the car, the body panels and glass hidden with hide), 'free' (cam / target in the car frame)
+  shot({ v = 'fp', yaw: cy = 0, pitch = -0.35, fov = 90, hide = false, cam, target } = {}) {
+    car.root.updateMatrixWorld(true);
+    const ex = [...car.exterior, ...(hide === 'all' ? [car.model.getObjectByName('interior')].filter(Boolean) : [])]; for (const o of ex) o.visible = !hide;
+    let c = camOut;
+    if (v === 'fp') {
+      c = camFP; c.fov = fov; c.updateProjectionMatrix();
+      const eye = vrOn ? vrHands.eye.clone() : car.eye.clone().applyMatrix4(car.root.matrixWorld);
+      c.position.copy(eye); const q = car.root.quaternion.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, Math.PI + cy, 0, 'YXZ')));
+      c.quaternion.copy(q);
+    } else {
+      const presets = { side: [[2.6, 1.2, 0.2], [0.35, 0.55, 0.0]], front: [[0.3, 1.1, 3.4], [0.3, 0.5, -0.1]], top: [[0.25, 3.6, -0.2], [0.25, 0.3, -0.1]], co: [[-2.6, 1.2, 0.2], [-0.35, 0.55, 0.0]], legs: [[1.4, 0.5, 0.9], [0.35, 0.1, 0.4]], hands: [[0.9, 1.0, 1.0], [0.35, 0.55, 0.25]] };
+      const [cp, tp] = cam && target ? [cam, target] : presets[v];
+      c.position.fromArray(cp).applyMatrix4(car.root.matrixWorld); c.up.set(0, 1, 0).applyQuaternion(car.root.quaternion); c.lookAt(_v.fromArray(tp).applyMatrix4(car.root.matrixWorld));
+      c.fov = fov === 90 ? 40 : fov; c.updateProjectionMatrix();
+    }
+    sun.position.copy(veh.p).add(new THREE.Vector3(-6, 9, 4)); sun.target.position.copy(veh.p);
+    renderer.render(scene, c);
+    for (const o of ex) o.visible = true;
+    return renderer.domElement.toDataURL('image/jpeg', 0.9);
+  },
+};
+step(1 / 72); window.ready = true;
+</script></body></html>

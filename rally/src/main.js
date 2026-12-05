@@ -139,7 +139,7 @@ async function start(vr, override, xrReq) {
     map: () => ({ m: smap, s: veh.s }), garage: o => openGarage({ ...o, veh, world }), canGarage: () => !net && st.phase !== 'run' && st.phase !== 'count' });
   G.pause = pause; G.restart = restartStage; vrs.pause = pause;
   // pre-stage (src/ui/prestage.js): walk round the car, garage, get in -> countdown
-  const prestage = new PreStage({ camera, rig, car, veh, renderer, onGetIn: () => { st.phase = 'count'; st.cd = 3.5; st.lastC = null; view.reset(); }, onGarage: () => openGarage({ veh, world }) });
+  const prestage = new PreStage({ camera, rig, car, veh, renderer, onGetIn: () => { st.phase = 'count'; st.cd = 3.5; st.lastC = null; view.reset(); }, onGarage: () => openGarage({ veh, world }), onHint: t => note(t, 4000) });
   prestage.paused = () => pause.isOpen || garageOpen(); G.prestage = prestage; G.minimap = minimap;
   const ghostPts = [], ghosts = () => { ghostPts.length = 0; if (net) for (const g of net.ghosts.values()) if (g.ok && g.proxy?.p) ghostPts.push(g.proxy.p); return ghostPts; };
   const finishRun = newBest => {   // solo results: prize money, carried damage (src/ui/results.js)
@@ -216,7 +216,7 @@ async function start(vr, override, xrReq) {
     if (showProf) {
       const i = renderer.info, m = performance.memory;
       prof.style.display = 'block';
-      prof.textContent = `${q.name}${xr ? ' XR' : ''}  ${fps.toFixed(0)} fps  cpu ${frameMs.toFixed(1)} ms\ndraws ${i.render.calls}  tris ${(i.render.triangles / 1000).toFixed(0)}k\nchunks ${chunks.stats.live}  queued ${chunks.stats.queued}  inst ${chunks.stats.instances}\ngeo ${i.memory.geometries}  tex ${i.memory.textures}${m ? `  heap ${(m.usedJSHeapSize / 1048576).toFixed(0)} MB` : ''}\nphysics ${veh.ms.toFixed(2)} ms/frame\ngen ${chunks.stats.genMs.toFixed(0)} ms/chunk  build ${chunks.stats.buildMs.toFixed(1)} ms\nroad ${roadMs.toFixed(0)} ms (${road.N} samples)\n${net ? net.statsText() : 'solo'}\nseed ${worldCode(world)}`;
+      prof.textContent = `${q.name}${xr ? ' XR' : ''}  ${fps.toFixed(0)} fps  cpu ${frameMs.toFixed(1)} ms\ndraws ${i.render.calls}  tris ${(i.render.triangles / 1000).toFixed(0)}k\nchunks ${chunks.stats.live}  queued ${chunks.stats.queued}  inst ${chunks.stats.instances}\ntrees near ${chunks.veg.stats.full} model / ${chunks.veg.stats.imp} impostor / ${chunks.veg.stats.hidden} hidden  occl ${chunks.veg.stats.sweepMs.toFixed(1)} / ${chunks.veg.stats.classMs.toFixed(1)} ms\ngeo ${i.memory.geometries}  tex ${i.memory.textures}${m ? `  heap ${(m.usedJSHeapSize / 1048576).toFixed(0)} MB` : ''}\nphysics ${veh.ms.toFixed(2)} ms/frame\ngen ${chunks.stats.genMs.toFixed(0)} ms/chunk  build ${chunks.stats.buildMs.toFixed(1)} ms\nroad ${roadMs.toFixed(0)} ms (${road.N} samples)\n${net ? net.statsText() : 'solo'}\nseed ${worldCode(world)}`;
     } else prof.style.display = 'none';
   });
 }

@@ -173,6 +173,26 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
 - A5 Co-driver sits properly in the seat (head is through the roof now, posture awkward).
   Done: hips on the (lower) co-driver cushion, 5 cm further forward, torso reclined (the helmet was in
   the main hoop / roof liner), book follows the hands, feet flat on the footwell floor by leg IK.
+- A7 Quest feedback round 2 (body floats backwards while driving; arms / legs twisted; inside of the body
+  when sitting fully back).
+  Done: the floating was the legs: the pedal targets were read from the pedal pivots' world matrices,
+  which car.sync() had not refreshed (it updates the model group only), so they were last frame's: the
+  feet trailed the car by speed x frame time (0.4 m at 100 km/h / 72 Hz, more at lower frame rates) and
+  the legs stretched back out of the footwell. Fixed (carModel.js pedal()); the hips never moved (driver
+  root rigidly under the car root, crew.update after car.sync and the rig). Limbs: hinge IK
+  (src/people/ik.js limbIK: each bone's full frame from its bind axis + the bend plane, so elbows / knees
+  only bend about their own hinge; elbows down / out, knees up toward the dash; joints never lock straight),
+  forearm twist bones (driver.js addTwistBones) take the hand's roll, wrist bend clamped (72 deg), shoulder
+  rolls forward for a far reach, feet aligned to the pedal face (sole on the pad), free VR hands open their
+  fingers with the grip button. The uniform bone scale (thick arms, big hands) is replaced by lengthening in
+  the bind pose (arms 1.22, legs 1.2: human lengths). Animated (stick / desktop) hands shuffle on the rim past
+  ~70 deg so the arms never cross in front of the eyes. First person: the body's double-sided suit is
+  drawn front faces only, the spine follows a lean back 14 cm (was 5), and the view clip grows by however far
+  the head leaves the body. Test: `node tools/tests/crew.cjs [--shots dir]` (tools/tests/crew.html bench:
+  hips 0.0 mm off the seat at 113 km/h, braking, cornering at 72 Hz and 30 fps; feet on the pads; VR head
+  +-15 / -30 cm; shuffle at full lock). vr-iwer.cjs skips the new pre-stage and checks hips / feet while driving.
+  Left open (headset): free-hand wrist orientation vs the controller, glove look (the model's mitten-like
+  gloves are its own), how far a real lean back goes before the seat wing fills the view.
 - A6 "More sensible play" in VR: seat / height calibration, comfort defaults, menus usable in the headset.
   Done: recentre already calibrates the eye; right stick up / down (car standing) adjusts seat height
   +-15 cm, saved. Hold Y 0.6 s = pause; in the headset the pause menu is an in-world panel
@@ -191,11 +211,39 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   in the middle). The pattern is an option (VR panel 'Gear lever', saved in rally.vr seqPull).
   Left open: fold 'gear lever pattern' into the main settings panel (D4).
 - B3 Mirrors show the road behind (cheap render target, lower rate on Quest).
+  Done: src/render/mirrors.js: one shared render target (256 x 128 half-float on Quest, 512 x 256 PC)
+  from one rear camera on the roof (own car hidden), every 2nd frame on Quest in the cockpit / VR,
+  every 8th outside; no shadow pass, near vegetation tiers hidden and the impostor tier drawing every
+  tree (the near tiers are culled to the main camera: holes behind the car otherwise). Glass meshes
+  (rounded, unlit, 80 % reflectance) on both door-mirror housings (the Fabia model has housings, no
+  glass; positions measured from the GLB) and a new rear-view mirror (housing + stem, one draw call);
+  each glass samples the window its reflected eye ray sees, flipped left / right, passenger mirror
+  convex (wider). Spec per car: CARS[id].mirrors in src/car/carModel.js (rallycar: none). Hook in
+  main.js before the frame's render. Left open: Quest frame time with the extra pass (owner check).
 - B4 Dash screen (speed / gear / pacenote) is too big: smaller, placed like a real rally display.
+  Done: the VR dash display is 18 x 7 cm (was 32 x 15) on top of the dash right of the rim, angled at
+  the eye; laid out like a motorsport display (shift lights, speed | gear | stage time, call strip
+  along the bottom), 1024 px wide canvas with mipmaps (crisp at arm's length); speed in the HUD units
+  setting (km/h / mph). The real car's own displays (shift lights, gear) stay live as before.
 
 **C. Audio**
 - C1 Missing engine sounds: complete engine layers (on / off load by rpm), turbo, anti-lag bangs,
   gearbox whine, shift clunk, backfire, transmission, interior vs exterior mix.
+  Done (src/fx/audio.js, tools/build_audio.py): audit: on-load loops, interior loops, gear select and
+  two backfires played; antilag_bangs, backfire_reverb, the turbo take were unused; no off-load, whine
+  or rattle. Now: five overrun loops (engine/rally_off_*, derived from the same on-load windows by
+  build_audio.py overrun(): uneven / skipped firings, low-end and high cut, intake hiss; seamless)
+  crossfaded by rpm and by a smoothed load (equal power); lagged boost model (bigger turbo = slower,
+  anti-lag holds it) driving the whistle and intake rush; blow-off on lift without anti-lag; with
+  anti-lag (upgrade) bangs on lift and overrun crackle; ignition-cut pops on fast upshifts; straight-
+  cut final-drive / gearbox whine by road speed and gear, louder on load and overrun; idle gear rattle
+  gated at the firing frequency; shift = recorded select + dog-ring thump. Interior: engine bus gets a
+  +5 dB body boom, everything high-cut; exterior louder exhaust events. Settings engine / effects
+  sliders applied (audio.mix: engine and effects buses). No new CC0 recordings could be fetched from
+  here (freesound search needs a login / API key): whine, rattle, turbo and blow-off are synthesised
+  (docs/ASSETS.md). Tested: scripted vehicle in Chromium (load crossfade, boost, whine pitch, rattle at
+  idle, blow-off, anti-lag boost hold, bangs, bus mix); in-game no errors. Left open: owner listening
+  test of levels in the headset (whine / turbo / rattle volumes are first guesses).
 
 **D. Settings and assists**
 - D1 Adjustable controls: steering sensitivity, linearity, deadzone, speed-sensitive steering, return
@@ -233,13 +281,48 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
 
 **E. Menus, map and loading**
 - E1 Menu redesign: better graphic design and animations (main, settings, pause, results).
+  Done: design tokens as CSS variables in index.html (colours, type scale, radii, motion) shared by
+  src/ui/panel.js; main menu rebuilt as two cards (Stage / Car and race) with a header mark, big Drive /
+  Drive in VR buttons, collapsible controls help; panels (settings, pause, credits, garage, results) share
+  one look: accent strip, icons (inline SVG, panel.js icon()), pill tabs, focus rings; animations are
+  transform / opacity only and switch off under prefers-reduced-motion. Keyboard / pad navigation as before
+  (panel.js navKeys / padNav). Results screen: src/ui/results.js.
 - E2 Pause button / menu everywhere, including in VR (in-world panel).
+  Done: 44 px pause button (icon) top left on desktop / touch, Esc and pad Start; the pause menu now shows
+  the stage map with the driven part, and Garage before the start. VR: the in-world panel from A6
+  (src/xr/vrpanel.js, hold Y).
 - E3 Mini-map in game; full stage map to study during the loading screen (route, pacenotes, elevation).
+  Done: src/ui/map.js from the road samples and buildNotes(): loading screen (src/ui/loading.js) and pause
+  menu draw route, start / finish, splits (S1 / S2 at thirds, timed and shown on the HUD and results),
+  numbered grade 1-3 / hairpin corners, 250 m grid, scale bar, elevation profile with km ticks. Mini-map:
+  heading-up canvas bottom right, one cached Path2D redrawn at 10 Hz, nearby slow corners, other drivers
+  (multiplayer); M toggles, HUD setting 'Mini-map'.
+  Left open: no mini-map in the headset (desktop / DOM only); a dash-mounted VR map needs a canvas texture.
 - E4 Faster loading: parallel / streamed asset loads, cache (service worker), shader pre-compile,
   start driving while far chunks still stream, compressed textures; nothing that hurts gameplay.
+  Done: measured first (console 'load timings (ms)' per step, loading.js). Headless SwiftShader, Quest
+  profile, seed 1977: before 120-168 s from Drive to the countdown, nearly all of it waiting for every
+  chunk in view (queued === 0) while the loop drew ~1 frame/s; after 34 s (road 0.2, vegetation 1.2,
+  workers 1.2, car in parallel, dressing in parallel, near terrain 31 s). Changes: a fix: the Quest
+  texture set (ASSET.q = 'lo', 512 px) and anisotropy were never applied (the line had been swallowed into
+  a comment in main.js), so Quest loaded the PC textures; the car GLB and stage dressing load in parallel
+  with vegetation / terrain; <link rel=modulepreload> for the boot modules; sw.js caches assets/ and
+  vendor/ cache-first (versioned, VERSION bump when an asset changes; code is always from the network,
+  ?nosw disables); renderer.compileAsync before the first frame; the start waits only for the chunks
+  within ~1.6 chunk sizes of the car (far rings stream during the pre-stage / drive); behind the loading
+  screen chunks build with 20 ms per frame and the scene is drawn every 16th frame.
+  Left open: compressed textures (KTX2 needs toktx in the asset build); real-Quest timings.
 
 **F. Pre-stage, tuning and progression**
 - F1 Pre-stage area: walk around the car (desktop and VR) before the start.
+  Done: src/ui/prestage.js, phase 'prestage' between loading and the countdown (solo; ?auto, autopilot and
+  multiplayer skip it, ?prestage forces it). Desktop W A S D / arrows + mouse (pointer lock or drag),
+  Shift faster, pad sticks; capsule kept out of the car footprint, feet on the stage ground (veh.gc);
+  driver's seat empty until you get in; F / Enter / pad A at the driver's door or the Get in button starts
+  the countdown; G / pad Y / button opens the garage (changes apply to the car at once). VR: left stick
+  walks where the head looks, right stick snap-turns 30 deg, A at the door gets in, hints as notes.
+  Owner check in the headset: standing eye height in the 'local' space, walking comfort.
+  Left open: the garage is DOM only (not in the headset); no door-open animation.
 - F2 Tuning menu: ride height, camber, toe, spring / damper / anti-roll, brake bias, diff lock,
   gear ratios, tyre compound and pressure (compounds behave differently per surface / weather).
   Done (physics): src/car/setup.js TUNABLES with ranges (ride height, springs, bump / rebound, bars,
@@ -249,6 +332,11 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   trades loose grip against tarmac squirm and carcass stiffness; applySetup writes a per-car copy
   (veh.C / veh.U, vehicle.configure()). Tested: ride height +40 mm, stiffer roll, bias moves the
   locking axle, studs on ice. Left open: the tuning menu UI (package E / F1).
+  Done (UI): src/ui/garage.js (main menu Garage button, pre-stage, pause before the start, results):
+  Setup tab, a slider for every TUNABLES id grouped like setup.js, ranges from rangeOf() (locked ones say
+  which part unlocks them), a live description of what moving it does (lower / higher), header with
+  power / torque / weight / compound from applySetup(); Tyres tab: compound cards with grip bars per
+  surface, 'Auto' shows what the crew would fit, pressure.
 - F3 Money and upgrades: earn money per stage (time, clean run, bonuses); functional upgrades (engine,
   turbo, intake / exhaust, ECU / anti-lag, gearbox, clutch, differentials, brakes, suspension, tyres,
   weight reduction, roll cage stiffness, lights, underbody protection, radiator, reliability / damage
@@ -260,6 +348,11 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   money; repair costs from damage; garage in localStorage. API at the top of setup.js (getGarage, buy,
   setSetup, rangeOf, applySetup, parTime, prize, award, repair, startDamage). main.js applies the
   garage setup at stage start. Left open: shop / results / service UI calling award() and repair();
+  Done (UI): garage Upgrades tab (tier pips, next part, price, Buy with the wallet), Service tab (carried
+  damage bars, Repair everything, career stats); results screen after a solo finish: time, best, par,
+  splits, resets, prize lines (award(): credited, damage carried), wallet, repairs due, Drive again /
+  Garage / Quit. Carried damage is loaded at the start and on restart (startDamage). Autopilot runs earn
+  nothing. Left open: the car's visual dents are not restored from carried damage; VR shows only a note.
   lights' reach is exposed as veh.lightRange for the night-stage renderer.
 
 **G. Added by the owner (Dec 5)**
@@ -312,3 +405,45 @@ src/fx/audio.js, src/pacenotes.js, crew in src/car/carModel.js; small hooks in m
   forest); hairpins are rare on most seeds, so hay bales are mostly on grade-1 apexes; GEN_VERSION not
   bumped (the dressing adds obstacles to the stage: bump it with the next generator change); crowd heads
   still allocate a few vectors per frame; driver arm reach to the rim not checked in a headset.
+
+## Surface depth and hitch pass (Dec 5, after the owner's Quest drive)
+Owner: "gravel doesn't look deep, snow too, mud also; check anything causing bad visuals or hitches".
+- Found: road depth was colour / normal only (POM on the gravel scan within 16 m, no self-shadow; snow,
+  tarmac, sand had no height at all); the ribbon was 13 columns across, so no rut, windrow or bank
+  could exist as geometry; tyre tracks were flat dark strips.
+- Surface depth (src/render/materials.js road, src/gen/chunk.js ribbon, src/fx/fx.js):
+  - LOD 0 ribbon 41 columns (~0.22 m) + across-road vector; render only, physics / terrain / veg
+    unchanged (determinism test 31/31, no GEN_VERSION bump).
+  - Cross-section relief in the road vertex shader (PRF per surface, fades out by 60 m): wheel lanes
+    at deck level, loose centre windrow and edge berms raised (gravel 6 / 11 cm, lanes 2 cm deep; mud
+    lanes 7 cm deep with ridges; snow lanes 6 cm + a ~0.35 m ploughed bank at each edge; sand; tarmac
+    ~flat). The slope bends the normal; 4 steps toward the sun per vertex give berm / bank shadows.
+  - POM contact shadows: stones in the scan shade the gaps beside them (5 taps PC, 3 Quest).
+  - Mud always wet (glossy film, standing water in the lanes that stays level and mirrors the sky);
+    snow and ice sparkle (sun glints on hashed crystal facets, road + snow-biome terrain, < 18 m).
+  - Loose stones / snow clumps / mud clods as instanced geometry on the relief, -10..+34 m around the
+    car, hash per road sample (fx.js RoadBits: one draw, rebuilt every 2 m).
+  - Tyre tracks are grooves: sun-facing wall lit, far wall and floor dark, rims of pushed-out
+    material, depth per surface (snow 5.5 cm, mud 4.5, sand 3.5, gravel 1.4, tarmac rubber only),
+    multiplied onto the road; uploads only the new quad (was the whole 3000-quad buffer per segment).
+- Hitches (measured headless, Quest profile, forest seed 1977, 150 frames x 2 m, CPU ms per part;
+  SwiftShader, so relative): vegetation update median 8.9 -> 0.8, p95 28 -> 5, max 58 -> 15; whole
+  frame CPU p95 97 -> 70, max 244 -> 96; no program compiled mid-drive.
+  - VegPool.classify re-copied and re-uploaded every far impostor matrix (~32k, 2.7 MB) every 4 m or
+    250 ms: the far band is now static per-chunk blocks (arrival = write + upload of that block,
+    removal = dead slots, rare compaction); the impostor shader hides what a near band draws (veg.js
+    IMPREF). No time trigger. Near-band copies without subarray garbage.
+  - Shader warm-up: every band's meshes (count 0) and a shadow proxy of every caster part draw for the
+    first 4 frames (loading), so all programs incl. shadow-depth variants compile before the start.
+    The generic renderer.compile(scene) of other objects belongs to package E4 (not added here).
+  - Shadow casters (look.js CasterSets): rebuilt on chunk change / cascade movement only (was every
+    reclassification, all cascades at once), one cascade per frame, far band culled per chunk block,
+    uploads only the used range.
+  - Chunks: one chunk build per frame once the start area is in (GPU uploads of several chunks
+    stacked); bounding spheres, road normals and the horizon mesh's normals computed in the worker.
+  - Left open: spectators' skinned meshes upload ~41 bone textures every frame and create new ones as
+    they come into range (src/people / stage, other package: share skeletons or update only near ones);
+    vehicle physics catches up to 0.1 s of steps after a long frame (src/car: cap lower); a terrain
+    chunk's first GPU upload is still whole; the horizon mesh (3 MB) uploads in one frame every 700 m;
+    the main loop's HUD innerHTML string each frame (main.js). Stones are not shadow casters (Quest
+    cascade texels are ~9 cm); tracks in a raised windrow sit under the relief (they follow the deck).

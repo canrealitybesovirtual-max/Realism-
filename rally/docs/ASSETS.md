@@ -261,7 +261,13 @@ estimated from the firing frequency (4-cylinder assumption), checked again on th
 Engine set to drive a granular / crossfade engine model: rallycross_idle_1650, rally_ext_1330 / 2500 /
 4000 / 5600 / 6150 (one real rally car, exterior), onboard_3100, interior_3100 / 4000, turbo_dyno_4900 / 5350,
 plus full takes (rev sweeps, pass-bys, onboard contact mic) to cut more. Modes: cut = looped window,
-loop = steadiest window made seamless, shot = one-shot trimmed.
+loop = steadiest window made seamless, shot = one-shot trimmed, off = the on-load window turned into an
+overrun (off-load) loop by tools/build_audio.py overrun() (uneven / skipped firings per cycle, low-end
+cut, high cut, intake hiss; periodic, so it loops as seamlessly as the source).
+Synthesised in src/fx/audio.js (no usable CC0 recording found: freesound search / download needs a
+login or API key from here; the turbo/spool_blowoff take has no clean blow-off transient): turbo
+whistle and intake rush, blow-off hiss, straight-cut gearbox / final-drive whine, idle gear rattle,
+the shift thump under the recorded gear select.
 
 | runtime file | freesound source | author | licence | mode | size |
 |---|---|---|---|---|---|
@@ -271,6 +277,11 @@ loop = steadiest window made seamless, shot = one-shot trimmed.
 | audio/engine/rally_ext_4000.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | cut | 11 KB |
 | audio/engine/rally_ext_5600.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | cut | 16 KB |
 | audio/engine/rally_ext_6150.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff | monte32 | CC0 | cut | 14 KB |
+| audio/engine/rally_off_1330.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff (derived: overrun) | monte32 | CC0 | off | 12 KB |
+| audio/engine/rally_off_2500.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff (derived: overrun) | monte32 | CC0 | off | 35 KB |
+| audio/engine/rally_off_4000.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff (derived: overrun) | monte32 | CC0 | off | 10 KB |
+| audio/engine/rally_off_5600.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff (derived: overrun) | monte32 | CC0 | off | 15 KB |
+| audio/engine/rally_off_6150.ogg | [814880](https://freesound.org/people/monte32/sounds/814880/) Rally Car Takeoff (derived: overrun) | monte32 | CC0 | off | 13 KB |
 | audio/engine/onboard_3100.ogg | [481726](https://freesound.org/people/craigsmith/sounds/481726/) R20-37-Constant Fast Car Engine.wav | craigsmith | CC0 | cut | 115 KB |
 | audio/engine/interior_3100.ogg | [152661](https://freesound.org/people/alexftw123/sounds/152661/) Car Acceleration Inside Car.wav | alexftw123 | CC0 | cut | 11 KB |
 | audio/engine/interior_4000.ogg | [152661](https://freesound.org/people/alexftw123/sounds/152661/) Car Acceleration Inside Car.wav | alexftw123 | CC0 | cut | 11 KB |
@@ -487,6 +498,13 @@ clips play on it directly (src/people/driver.js adaptClip scales the Hips transl
 - Checked: library clips (Sitting Idle, Wave, Walk, Cheering, Clapping, Squat, Talking On Phone, Pointing) and the
   poses rendered on the rig in Node (CPU skinning, tools/rig_driver.mjs maths) and in headless Chromium
   (docs/sheets/driver_*_sheet.jpg); validator 0 errors.
+- Load-time changes (src/people/driver.js, the GLB is unchanged): the quantised skin is turned into float metres;
+  arms and legs are lengthened in the bind pose (loadDriver `proportions`, cockpit arm 1.22, leg 1.2: shoulder-wrist
+  0.48 -> 0.58 m, hip-ankle 0.70 -> 0.85 m, human lengths for 1.80 m; longer, not thicker, hands / feet keep their
+  size); two forearm twist bones (middle, wrist) take the forearm's weights by place along it, so a turned hand
+  rolls the forearm instead of wringing the wrist. A better-handed CC0 / CC-BY rigged driver was looked for
+  (asset search: Poly Haven, Quaternius, Kenney, BlenderKit, 3dassets, GameCrew library): none with racing gloves and
+  real fingers; the gloves stay the model's own (index finger separate, the other three fused).
 
 
 ## LOLIPOP tree packs (owner download, Dec 5): assets/veg/lolipop/ (CC-BY 4.0, credits above)

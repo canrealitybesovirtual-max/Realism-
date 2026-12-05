@@ -32,7 +32,13 @@ rally photos before it is called done.
 | Height fog + aerial perspective + sun in-scatter | all materials (fog chunk) | yes | yes |
 | AgX tone mapping | renderer | yes | yes |
 | GTAO, bloom, SMAA | post chain | yes | no (baked AO instead) |
-| Road parallax from scan height | road shader | < 16 m | < 16 m |
+| Road parallax from scan height, with stone contact shadows (march toward the sun) | road shader | < 16 m, 12 + 5 taps | < 16 m, 12 + 3 taps |
+| Road cross-section relief: wheel lanes, centre windrow, edge berms, snow bank (vertex displacement of the 41-column LOD 0 ribbon, slope-bent normal, 4-step sun occlusion per vertex; render only, physics keeps the deck) | chunk.js ribbon, road shader | < 60 m | < 60 m |
+| Per-surface relief (m): gravel windrow .06 / berm .11 / lanes .02; mud .06 / .11 / .07 + standing water; snow lanes .06 + bank .34; sand .05 / .10 / .035; tarmac ~0 | materials.js PRF | yes | yes |
+| Loose stones / snow clumps / mud clods as real instanced geometry on the relief (hash per road sample) | fx.js RoadBits | -10..+34 m | -10..+34 m |
+| Tyre tracks as grooves (sun-lit / shadowed walls, rims, tread floor; multiplied onto the road) | fx.js | yes | yes |
+| Snow / ice sparkle (sun glints on hashed crystal facets, faded below ~1 px) | road + terrain shaders | < 18 m | < 18 m |
+| Mud always wet: glossy film, water in the lanes (level, env-map reflection + Fresnel) | road shader | yes | yes |
 | Ground: 8 scanned sets per biome in 2 texture arrays, K heaviest per pixel, height blend | terrain shader | K = 3 | K = 2 |
 | Anti-tiling: noise-indexed offset + rotation, variance-preserving blend (terrain, road > 9 m) | terrain, road | 2 taps / layer | 2 taps (road loose layer 1) |
 | Distance macro: dominant set at 1/8 scale as a ratio, fbm tone / moisture 6-400 m | terrain shader | yes | yes |
@@ -46,6 +52,7 @@ rally photos before it is called done.
 | Forest-floor decals (litter kind): needle-duff ring at every trunk, needle / leaf litter and moss patches under canopy, oriented to the slope (ambientCG scans, tools/build_veg_litter.mjs) | < 55 m | 1 draw | 1 draw (< 27 m) |
 | Aerial perspective in steps: light haze (clear / overcast) thinned to 0.5 for scenery and Rayleigh x4.5, so each farther tree line is bluer / paler and the last ridges stay a silhouette against the sky (sky dome keeps the full haze) | fog chunk | yes | yes |
 | Instancing per chunk, chunk LOD rings, frustum culling | vegetation | yes | yes |
+| Static impostor band (per-chunk blocks, only arrivals / removals upload; shader hides what the near bands draw), shader warm-up of every band / shadow-depth variant during loading, one chunk build per frame | vegpool.js, veg.js, look.js, chunks.js | yes | yes |
 | Texture sizes | WebP 1024 hi / 512 lo, KTX2 when toktx is available | hi | lo |
 
 ## Light model (src/render/sky.js, look.js)

@@ -1,11 +1,11 @@
 // Rally driver / co-driver character: the owner's "car racer driver, T pose" (Chenzoss, CC-BY 4.0), auto-rigged
 // to the Mixamo skeleton by tools/rig_driver.mjs -> assets/characters/driver_rigged.glb (+ _1 far LOD).
 //
-//   const d = await loadDriver({ role: 'driver' });     // or 'codriver' (holds an open pacenote book)
+//   const d = await loadDriver({ role: 'driver', proportions: { arm: 1.22, leg: 1.2 } });   // or 'codriver' (holds an open pacenote book)
 //   seatGroup.add(d.root);                               // origin = seat cushion surface under the hips, faces +Z
 //   d.setHands(leftWorld, rightWorld, { center, normal });   // keep the hands on the wheel rim (null = clip pose)
-//   d.setHands(l, r, { free: { Right: { fingers, thumb } } }); // a hand not on the rim: palm centre + world grip axes
-//   d.setFeet({ ankle, toe }, { ankle, toe });           // legs reach the pedals / floor (null = clip pose)
+//   d.setHands(l, r, { free: { Right: { fingers, thumb, curl } } }); // a hand not on the rim: palm centre + world grip axes, finger curl 0..1
+//   d.setFeet({ ankle, toe, up }, { ankle, toe, up });   // legs reach the pedals / floor (null = clip pose); up = sole normal (world)
 //   d.setLean(eyeWorld);                                 // VR: the upper body follows the player's head
 //   d.setClip(eyeWorld, 0.2);                            // camera inside this body: skip pixels near the eye
 //   d.lookAt(worldPoint);                                // head turns toward a point (null = straight ahead)
@@ -16,7 +16,7 @@
 // assets/characters/anim_library.glb plays on this rig too (same bone names): pass it through adaptClip().
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { twoBoneIK, setWorldQuat, handQuat, aimBone } from './ik.js';
+import { setWorldQuat, handQuat, aimBone, limbIK, frameQuat, twistAngle } from './ik.js';
 
 const BASE = new URL('../../assets/characters/', import.meta.url).href;
 // Defaults in the pose space (metres, origin on the seat, +Z forward); the GLB's asset.extras.poseRef overrides.
@@ -26,6 +26,10 @@ export const POSE_REF = {
 };
 const LIB_HIPS_Y = 0.961;   // anim_library.glb rest hips height
 
+// joint flexion (hinge) axes in the bind pose (identity rotations; the length axes come from the rest positions)
+const AX = { armL: { h: new THREE.Vector3(0, -1, 0) }, armR: { h: new THREE.Vector3(0, 1, 0) }, leg: { h: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0) } };
+const TWIST_MAX = 1.9, WRIST_MAX = 1.25, CLAV_MAX = 0.3;   // rad: forearm roll range, wrist bend range, shoulder roll forward
+const _hq = new THREE.Quaternion(), _fq = new THREE.Quaternion(), _wr = new THREE.Vector3(), _pl = new THREE.Vector3(), _S2 = new THREE.Vector3(), _C2 = new THREE.Vector3();
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _rq = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 
 // a pacenote book: two pages open in a shallow V on a dark spiral-bound cover (built in code, 0.3 x 0.2 m)
@@ -61,17 +65,102 @@ export function adaptClip(clip, hipsRestY) {
   return c;
 }
 
-export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
+// ---- limb proportions: the model's arms (shoulder -> wrist 0.48 m) and legs are short for its 1.80 m body.
+// Lengthen them in the bind pose: vertices beyond the shoulder / hip move out along the limb by (k - 1) x
+// their distance from the joint (the hand / foot move as a block), and the elbow / wrist / knee / ankle
+// joints move with them. Unlike scaling the bones (which the earlier code did each frame) the limbs keep
+// their thickness and the hands / feet their size.
+const _m4 = new THREE.Matrix4(), _m5 = new THREE.Matrix4();
+function bindMatrix(skel, bone) { return new THREE.Matrix4().copy(skel.boneInverses[skel.bones.indexOf(bone)]).invert(); }
+// The GLB stores the skin quantised (normalised int16 positions, the scale / offset folded into the inverse
+// bind matrices). Bring it to float metres in the model frame first: the stretch moves vertices outside the
+// quantisation box (int16 would clamp them) and its midline test needs metres.
+function dequantize(mesh, hips) {
+  const skel = mesh.skeleton, pos = mesh.geometry.attributes.position;
+  if (!pos.normalized && pos.array instanceof Float32Array) return;
+  const hi = skel.bones.indexOf(hips); hips.updateWorldMatrix(true, false);
+  const Q = new THREE.Matrix4().multiplyMatrices(hips.matrixWorld, skel.boneInverses[hi]), Qi = Q.clone().invert();   // geometry -> model (bind pose)
+  const out = new Float32Array(pos.count * 3), p = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) { p.fromBufferAttribute(pos, i).applyMatrix4(Q); out[i * 3] = p.x; out[i * 3 + 1] = p.y; out[i * 3 + 2] = p.z; }
+  mesh.geometry.setAttribute('position', new THREE.BufferAttribute(out, 3));
+  for (const m of skel.boneInverses) m.multiply(Qi);
+}
+function stretchLimbs(mesh, B, { arm = 1, leg = 1 } = {}) {
+  const skel = mesh.skeleton, pos = mesh.geometry.attributes.position, bind0 = skel.bones.map(b => bindMatrix(skel, b));
+  const P = b => new THREE.Vector3().setFromMatrixPosition(bind0[skel.bones.indexOf(b)]);
+  const limbs = [];
+  for (const [S, side] of [['Left', 1], ['Right', -1]]) {
+    if (arm !== 1) limbs.push({ side, k: arm, root: B[S].arm, a: P(B[S].arm), b: P(B[S].hand) });
+    if (leg !== 1) limbs.push({ side, k: leg, root: B[S].up, a: P(B[S].up), b: P(B[S].foot) });
+  }
+  if (!limbs.length) return;
+  for (const L of limbs) { L.axis = L.b.clone().sub(L.a); L.len = L.axis.length(); L.axis.divideScalar(L.len); }
+  const disp = (L, p, out) => out.copy(L.axis).multiplyScalar((L.k - 1) * THREE.MathUtils.clamp(_v.subVectors(p, L.a).dot(L.axis), 0, L.len));
+  // skin: vertices on the limb's side of the body's midline (smooth over 4 cm at the crotch)
+  const p = new THREE.Vector3(), d = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i); let dx = 0, dy = 0, dz = 0;
+    for (const L of limbs) { const g = THREE.MathUtils.smoothstep(L.side * p.x, -0.02, 0.02); if (!g) continue; disp(L, p, d); dx += d.x * g; dy += d.y * g; dz += d.z * g; }
+    if (dx || dy || dz) pos.setXYZ(i, p.x + dx, p.y + dy, p.z + dz);
+  }
+  pos.needsUpdate = true; mesh.geometry.computeBoundingSphere();
+  // joints: each bone under the limb root moves by the displacement of its bind position
+  const bind1 = bind0.map(m => m.clone());
+  for (const L of limbs) L.root.traverse(b => { if (!b.isBone) return; const i = skel.bones.indexOf(b); if (i < 0) return; disp(L, P(b), d); bind1[i].premultiply(_m4.makeTranslation(d.x, d.y, d.z)); skel.boneInverses[i].copy(bind1[i]).invert(); });
+  for (const L of limbs) L.root.traverse(b => { if (!b.isBone || b === L.root) return; const i = skel.bones.indexOf(b), pi = skel.bones.indexOf(b.parent); if (i < 0 || pi < 0) return;
+    b.position.setFromMatrixPosition(_m5.copy(bind1[pi]).invert().multiply(bind1[i])); });
+}
+// forearm twist: two helper bones on the forearm (middle, wrist) share the forearm's skin weights by the
+// vertex's place along it, so turning the hand rolls the whole forearm (elbow 15 %, middle 55 %, wrist 100 %)
+// instead of wringing the wrist (candy-wrapper)
+const TWIST = [[0.5, 0.55], [1, 1]], TWIST_FORE = 0.15;
+function addTwistBones(mesh, B) {
+  const skel = mesh.skeleton, bones = skel.bones.slice(), inv = skel.boneInverses.map(m => m.clone());
+  const si = mesh.geometry.attributes.skinIndex, sw = mesh.geometry.attributes.skinWeight, pos = mesh.geometry.attributes.position;
+  for (const S of ['Left', 'Right']) {
+    const fore = B[S].fore, hand = B[S].hand, fi = bones.indexOf(fore); if (fi < 0) continue;
+    const mf = bindMatrix(skel, fore), e = new THREE.Vector3().setFromMatrixPosition(mf), w = new THREE.Vector3().setFromMatrixPosition(bindMatrix(skel, hand));
+    const axis = w.clone().sub(e), len = axis.length(); axis.divideScalar(len);
+    const tw = TWIST.map(([t], k) => { const b = new THREE.Bone(); b.name = 'mixamorig' + S + 'ForeArmTwist' + (k + 1); b.position.copy(hand.position).multiplyScalar(t); fore.add(b);
+      bones.push(b); inv.push(mf.clone().multiply(_m4.makeTranslation(b.position.x, b.position.y, b.position.z)).invert()); return bones.length - 1; });
+    B[S].twist = tw.map(i => bones[i]);
+    const ctrl = [[fi, 0], ...TWIST.map(([t], k) => [tw[k], t])];   // [bone index, place along the forearm]
+    const p = new THREE.Vector3();
+    for (let v = 0; v < si.count; v++) {
+      let slot = -1; for (let j = 0; j < 4; j++) if (si.getComponent(v, j) === fi && sw.getComponent(v, j) > 0) slot = j;
+      if (slot < 0) continue;
+      p.fromBufferAttribute(pos, v); const t = THREE.MathUtils.clamp(p.sub(e).dot(axis) / len, 0, 1);
+      let c = 0; while (c < ctrl.length - 2 && t > ctrl[c + 1][1]) c++;
+      const [i0, t0] = ctrl[c], [i1, t1] = ctrl[c + 1], f = (t - t0) / (t1 - t0), wf = sw.getComponent(v, slot);
+      // the forearm's slot takes the near control bone, a free (or the lightest other) slot the far one
+      let free = -1, low = Infinity; for (let j = 0; j < 4; j++) { if (j === slot) continue; const x = sw.getComponent(v, j); if (x === 0) { free = j; break; } if (x < low) { low = x; free = j; } }
+      let w0 = wf * (1 - f), w1 = wf * f;
+      if (sw.getComponent(v, free) > 0) w0 += sw.getComponent(v, free);   // its weight folds into the forearm chain
+      si.setComponent(v, slot, i0); sw.setComponent(v, slot, w0); si.setComponent(v, free, i1); sw.setComponent(v, free, w1);
+    }
+  }
+  si.needsUpdate = sw.needsUpdate = true;
+  mesh.bind(new THREE.Skeleton(bones, inv), mesh.bindMatrix);
+}
+
+export async function loadDriver({ role = 'driver', lod = 0, url, proportions } = {}) {
   const gltf = await new GLTFLoader().loadAsync(url || BASE + (lod ? 'driver_rigged_1.glb' : 'driver_rigged.glb'));
   const ref = { ...POSE_REF, ...(gltf.asset?.extras?.poseRef || {}) };
   const model = gltf.scene, root = new THREE.Group(); root.name = 'driver-' + role; root.add(model);
   model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
   const bone = n => model.getObjectByName('mixamorig' + n);
   const B = { hips: bone('Hips'), spine: bone('Spine'), neck: bone('Neck'), head: bone('Head') };
-  for (const S of ['Left', 'Right']) B[S] = { arm: bone(S + 'Arm'), fore: bone(S + 'ForeArm'), hand: bone(S + 'Hand'), up: bone(S + 'UpLeg'), leg: bone(S + 'Leg'), foot: bone(S + 'Foot'), toe: bone(S + 'ToeBase') };
+  for (const S of ['Left', 'Right']) B[S] = { arm: bone(S + 'Arm'), fore: bone(S + 'ForeArm'), hand: bone(S + 'Hand'), up: bone(S + 'UpLeg'), leg: bone(S + 'Leg'), foot: bone(S + 'Foot'), toe: bone(S + 'ToeBase'), clav: bone(S + 'Shoulder'),
+    fingers: ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'].flatMap(f => [1, 2, 3].map(j => bone(S + 'Hand' + f + j))).filter(Boolean) };
+  const skinned = []; model.traverse(o => { if (o.isSkinnedMesh) skinned.push(o); });
+  model.updateMatrixWorld(true);
+  for (const m of skinned) { dequantize(m, B.hips); if (proportions) stretchLimbs(m, B, proportions); addTwistBones(m, B); }
+  for (const S of ['Left', 'Right']) { if (B[S].toe) B[S].toeDir = B[S].toe.position.clone().normalize();   // foot -> ball of the foot (foot frame)
+    B[S].foreAxis = B[S].hand.position.clone().normalize(); }   // the forearm's length (roll) axis, elbow -> wrist
   // view clip: the camera sits in this body (cockpit view, VR); fragments within uClipR of the eye are
   // not drawn, so leaning back or looking down never shows the inside of the neck / torso / helmet
   const clipU = { uClipC: { value: new THREE.Vector3() }, uClipR: { value: 0 } };
+  const mats = []; let clipR = 0;
   model.traverse(o => { if (!o.isMesh) return; const m = o.material; if (m.userData.clip) return; m.userData.clip = true;
     m.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, clipU);
@@ -79,6 +168,7 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uClipC; uniform float uClipR; varying vec3 vClipW;').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (uClipR > 0.0 && distance(vClipW, uClipC) < uClipR) discard;');
     };
     m.customProgramCacheKey = () => 'drvclip';
+    m.userData.side0 = m.side; mats.push(m);
   });
   const hipsRestY = B.hips.position.y;
   const mixer = new THREE.AnimationMixer(model), clips = Object.fromEntries(gltf.animations.map(a => [a.name, a]));
@@ -96,9 +186,9 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
 
   const hands = { Left: null, Right: null }, free = { Left: null, Right: null }, wheel = { center: new THREE.Vector3(), normal: new THREE.Vector3(), has: false };
   // arm chain length at rest (shoulder -> elbow -> wrist), before any scale
-  const armLen = {}; model.updateMatrixWorld(true); for (const S of ['Left', 'Right']) { const b = B[S], p = o => o.getWorldPosition(new THREE.Vector3()); armLen[S] = p(b.arm).distanceTo(p(b.fore)) + p(b.fore).distanceTo(p(b.hand)); }
+  const armLen = {}; for (const S of ['Left', 'Right']) { const b = B[S]; armLen[S] = b.fore.position.length() + b.hand.position.length(); }
   const _v2r = new THREE.Vector3();
-  const relBones = [B.spine, B.neck, B.head].filter(Boolean), relQ = relBones.map(b => b.quaternion.clone());
+  const relBones = [B.spine, B.neck, B.head, B.Left.clav, B.Right.clav].filter(Boolean), relQ = relBones.map(b => b.quaternion.clone());
   const feet = { Left: null, Right: null }, lean = { on: false, eye: new THREE.Vector3(), d: new THREE.Vector3() };
   let look = null, lookW = 0;
   const yaw = { v: 0, p: 0 };
@@ -106,8 +196,6 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
     root, model, mixer, clips, book, poseRef: ref, hipsRestY, bones: B,
     eyeRest: null,   // the character's eye in the root frame (set by the seat code); setLean() moves the body from it
     recline: new THREE.Vector3(),
-    legScale: 1,    // the model's legs are short for its torso: scaled at the hip so the feet reach real pedals
-    armScale: 1,    // likewise its arms (shoulder), so the hands reach a real rally wheel with the elbows bent   // constant neck offset (root frame): leans the clip's upright torso back into a reclined seat
     get pose() { return pose; },
     setPose,
     // play any library clip (e.g. from anim_library.glb) on this rig
@@ -138,14 +226,16 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
     setFeet(left, right) { feet.Left = left; feet.Right = right; },
     // VR: the eye (world) the player's head is at; the spine bends so the neck stays under it (null = clip pose)
     setLean(eye) { lean.on = !!eye && !!api.eyeRest; if (lean.on) lean.eye.copy(eye); },
-    setClip(center, r = 0.2) { clipU.uClipR.value = center ? r : 0; if (center) clipU.uClipC.value.copy(center); },
+    // the camera's own body: front faces only (the suit is double-sided: from inside it showed its inner
+    // walls) and no pixels within r of the eye
+    setClip(center, r = 0.2) { clipR = center ? r : 0; clipU.uClipR.value = clipR; if (center) clipU.uClipC.value.copy(center); for (const m of mats) m.side = center ? THREE.FrontSide : m.userData.side0; },
     update(dt) {
       // the lean / head turn below are relative to the current bones: start from the clip pose every frame
       // (bones the clip does not animate would otherwise keep last frame's result and drift)
       for (let i = 0; i < relBones.length; i++) relBones[i].quaternion.copy(relQ[i]);
       mixer.update(dt);
       for (let i = 0; i < relBones.length; i++) relQ[i].copy(relBones[i].quaternion);
-      if (api.legScale !== 1 || api.armScale !== 1) for (const S of ['Left', 'Right']) { B[S].up?.scale.setScalar(api.legScale); B[S].arm?.scale.setScalar(api.armScale); }
+      for (const S of ['Left', 'Right']) if (B[S].twist) for (const t of B[S].twist) t.quaternion.identity();   // not animated: clip pose = no extra roll
       root.updateMatrixWorld(true);
       const rq = root.getWorldQuaternion(_rq);
       // lean: move the neck by the head's offset from the calibrated eye (clamped: the seat back stops a
@@ -156,10 +246,16 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
         const t = hands[S], b = B[S]; if (!t) continue;
         // the shoulder before this frame's lean; the lean / recline below carry it about 3/4 of the neck's offset
         const sh = root.worldToLocal(b.arm.getWorldPosition(_v)).addScaledVector(_v2r.copy(lean.d).add(api.recline), 0.75);
-        const tl = root.worldToLocal(_v2r.copy(t)), chain = armLen[S] * api.armScale, d = sh.distanceTo(tl) - 0.1 - chain * 0.97;
+        const tl = root.worldToLocal(_v2r.copy(t)), chain = armLen[S], d = sh.distanceTo(tl) - 0.1 - chain * 0.97;
         if (d > 0) want.add(tl.sub(sh).setLength(Math.min(0.1, d)));
       }
-      want.set(THREE.MathUtils.clamp(want.x, -0.16, 0.16), THREE.MathUtils.clamp(want.y, -0.12, 0.04), THREE.MathUtils.clamp(want.z, -0.05, 0.22));
+      // a lean back follows the head 14 cm (the torso sinks into the seat-back padding: unseen from the eye,
+      // while a body left behind would put the eye inside the neck and shoulders)
+      const wx = want.x, wy = want.y, wz = want.z;
+      want.set(THREE.MathUtils.clamp(wx, -0.16, 0.16), THREE.MathUtils.clamp(wy, -0.12, 0.04), THREE.MathUtils.clamp(wz, -0.14, 0.22));
+      // the head beyond that (leant far back / sideways): the view clip grows by the distance, so the eye never
+      // looks at the inside of the body it left
+      clipU.uClipR.value = clipR ? clipR + (lean.on ? Math.hypot(wx - want.x, wy - want.y, wz - want.z) : 0) : 0;
       lean.d.lerp(want, Math.min(1, dt * 12));
       if ((lean.d.lengthSq() > 1e-6 || api.recline.lengthSq() > 0) && B.spine) {
         const n0 = B.neck.getWorldPosition(new THREE.Vector3()), n1 = root.worldToLocal(n0.clone()).add(lean.d).add(api.recline); root.localToWorld(n1);
@@ -183,20 +279,45 @@ export async function loadDriver({ role = 'driver', lod = 0, url } = {}) {
           fingers = new THREE.Vector3(-side * 0.4, 0.35, 0.85).normalize().applyQuaternion(rq);
           thumb = new THREE.Vector3(0, 1, 0).applyQuaternion(rq);
         }
-        const hq = handQuat(side, fingers, thumb);
-        const off = new THREE.Vector3(side * 0.095, -0.028, 0).applyQuaternion(hq);   // palm centre relative to the wrist
-        const wrist = tgt.clone().sub(off);
-        const pole = b.arm.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(side * 0.35, -0.45, -0.2).applyQuaternion(rq));
-        twoBoneIK(b.arm, b.fore, b.hand, wrist, pole);
+        const hq = handQuat(side, fingers, thumb, _hq);
+        const off = _w.set(side * 0.095, -0.028, 0).applyQuaternion(hq);   // palm centre relative to the wrist
+        const wrist = _wr.copy(tgt).sub(off);
+        // elbow down and out, a little back (behind the hand, under the shoulder): the pole of the arm's hinge
+        const pole = b.arm.getWorldPosition(_pl).add(_v.set(side * 0.3, -0.6, -0.15).applyQuaternion(rq));
+        // a far target rolls the shoulder (clavicle) forward first, as a driver reaching for the rim does
+        if (b.clav) {
+          const sp = b.arm.getWorldPosition(_S2), f = THREE.MathUtils.clamp((sp.distanceTo(wrist) - 0.78 * armLen[S]) / (0.2 * armLen[S]), 0, 1);
+          if (f > 0) {
+            const c = b.clav.getWorldPosition(_C2), v1 = sp.sub(c).normalize(), v2 = _v.subVectors(wrist, c).normalize(), ang = Math.acos(THREE.MathUtils.clamp(v1.dot(v2), -1, 1));
+            if (ang > 1e-4) { _q.setFromUnitVectors(v1, v2); _q2.identity().slerp(_q, Math.min(1, CLAV_MAX * f / ang)); setWorldQuat(b.clav, _q2.multiply(b.clav.getWorldQuaternion(_fq))); }
+          }
+        }
+        const ax = side > 0 ? AX.armL : AX.armR;
+        limbIK(b.arm, b.fore, b.hand, wrist, pole, ax.h);
+        // the hand's roll about the forearm goes along the forearm (forearm bone + twist bones), not into
+        // the wrist; the rest (bend / sideways) is the wrist, held inside its range
+        b.fore.getWorldQuaternion(_fq);
+        const fa = b.foreAxis; let tau = twistAngle(_q.copy(_fq).invert().multiply(hq), fa);
+        tau = THREE.MathUtils.clamp(tau, -TWIST_MAX, TWIST_MAX);
+        setWorldQuat(b.fore, _q.copy(_fq).multiply(_q2.setFromAxisAngle(fa, tau * TWIST_FORE)));
+        if (b.twist) for (let k = 0; k < b.twist.length; k++) { b.twist[k].quaternion.setFromAxisAngle(fa, tau * (TWIST[k][1] - TWIST_FORE)); b.twist[k].updateMatrixWorld(true); }
+        _fq.multiply(_q2.setFromAxisAngle(fa, tau));   // the forearm frame fully rolled to the hand
+        const swing = _q.copy(_fq).invert().multiply(hq), ang = 2 * Math.acos(Math.min(1, Math.abs(swing.w)));
+        if (ang > WRIST_MAX) { if (swing.w < 0) { swing.x = -swing.x; swing.y = -swing.y; swing.z = -swing.z; swing.w = -swing.w; } hq.copy(_fq).multiply(_q2.identity().slerp(swing, WRIST_MAX / ang)); }
         setWorldQuat(b.hand, hq);
+        // fingers: the clip holds them round the rim; a free hand opens them as the grip button is let go
+        const curl = free[S]?.curl;
+        if (curl != null) { const k = 0.3 + 0.7 * THREE.MathUtils.clamp(curl, 0, 1); for (const fb of b.fingers) fb.quaternion.slerp(_q.identity(), 1 - k); b.hand.updateMatrixWorld(true); }
       }
-      // legs: ankle by IK (knee up and a little out), then the foot pitches so the ball of the foot is on the target
+      // legs: ankle by IK (knee up toward the dash and a little out), then the foot turns so the ball of the
+      // foot is on the target and the sole lies on the pedal face (or the floor)
       for (const S of ['Left', 'Right']) {
         const f = feet[S], b = B[S]; if (!f || !b.up || !b.toe) continue;
         const side = S === 'Left' ? 1 : -1;
-        const pole = b.up.getWorldPosition(new THREE.Vector3()).add(_v.set(side * 0.15, 0.55, 0.6).applyQuaternion(rq));
-        twoBoneIK(b.up, b.leg, b.foot, f.ankle, pole);
-        aimBone(b.foot, b.toe.getWorldPosition(_v), f.toe);
+        const pole = b.up.getWorldPosition(_pl).add(_v.set(side * 0.15, 0.55, 0.6).applyQuaternion(rq));
+        limbIK(b.up, b.leg, b.foot, f.ankle, pole, AX.leg.h, { minBend: 0.25 });
+        const ank = b.foot.getWorldPosition(_wr), up = f.up ? _w.copy(f.up) : _w.set(0, 1, 0).applyQuaternion(rq);
+        setWorldQuat(b.foot, frameQuat(b.toeDir, AX.leg.y, _v.subVectors(f.toe, ank).normalize(), up, _q));
       }
       // head look: yaw / pitch toward the target in the character's frame, clamped, eased
       lookW += ((look ? 1 : 0) - lookW) * Math.min(1, dt * 6);

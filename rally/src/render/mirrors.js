@@ -11,9 +11,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { IMPREF } from './veg.js';
 
-const HFOV = 64;                     // degrees: the widest mirror view plus the outward aim
-const OUT_AIM = 7;                   // degrees: door mirrors aimed this much outward (blind spot)
+const HFOV = 56;                     // degrees: covers the passenger mirror's outward view
 const _far = new THREE.Vector3(1e9, 0, 0), _ref = new THREE.Vector3();
+const clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;
 
 export class Mirrors {
   constructor(renderer, scene, car, q, veg) {
@@ -24,7 +24,7 @@ export class Mirrors {
     this.rt = new THREE.WebGLRenderTarget(w, w / 2, { type: THREE.HalfFloatType, depthBuffer: true, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     const vfov = 2 * Math.atan(Math.tan(HFOV * Math.PI / 360) / 2) * 180 / Math.PI;
     const cam = this.cam = new THREE.PerspectiveCamera(vfov, 2, 0.3, Math.min(q.view || 600, 600));
-    cam.position.set(0, spec.camY ?? 1.42, spec.camZ ?? -0.6); cam.rotation.set(-0.035, Math.PI, 0, 'YXZ');   // roof, looking back, slightly down
+    cam.position.set(0, spec.camY ?? 1.42, spec.camZ ?? -0.6); cam.rotation.set(-0.035, 0, 0);   // roof, looking back (a camera looks along its -z: the car's rear), slightly down
     car.model.add(cam);
     // the glass: reflectance ~80 %, unlit (the image is already lit), tone-mapped with the frame
     const mat = new THREE.MeshBasicMaterial({ map: this.rt.texture, color: 0xcccccc, fog: false });
@@ -32,17 +32,22 @@ export class Mirrors {
     const tx = Math.tan(HFOV * Math.PI / 360), ty = tx / 2;
     for (const m of spec) {
       const c = new THREE.Vector3(...m.c), toEye = eye.clone().sub(c), dist = toEye.length();
-      // glass faces the bisector of the eye and straight back: the centre of the glass shows the road
-      // straight behind; door mirrors are then turned outward a little
-      const n = toEye.normalize().add(new THREE.Vector3(0, 0, -1)).normalize();
-      const side = m.door ? Math.sign(c.x) : 0, aim = side * OUT_AIM * Math.PI / 180;
-      const halfW = Math.atan(m.w / 2 / dist) * (m.convex ? 1.7 : 1), halfH = Math.atan(m.h / 2 / dist) * (m.convex ? 1.7 : 1);
+      // the glass is set (as a driver sets it) so the eye sees along m.aim = [yaw, pitch] degrees from
+      // straight back (yaw > 0 = to the car's left): its normal bisects the eye and that direction
+      const [ay, ap] = (m.aim || [0, 0]).map(a => a * Math.PI / 180);
+      const want = new THREE.Vector3(Math.sin(ay) * Math.cos(ap), Math.sin(ap), -Math.cos(ay) * Math.cos(ap));
+      const toE = toEye.normalize(), n = toE.clone().add(want).normalize();
+      // what the eye sees in the glass: the eye ray reflected about the glass normal (yaw > 0 = to
+      // the car's left, pitch > 0 = up), and the angle the glass covers (convex glass: 1.7 x wider)
+      const d = toE.negate(), rf = d.sub(n.clone().multiplyScalar(2 * d.dot(n)));
+      const yaw = Math.atan2(rf.x, -rf.z), pitch = Math.atan2(rf.y, Math.hypot(rf.x, rf.z));
+      const k = m.convex ? 1.7 : 1, halfW = Math.atan(m.w / 2 / dist) * k, halfH = Math.atan(m.h / 2 / dist) * k;
       // image u grows toward the car's left (the camera looks backward); the mirror's own u grows to
       // the driver's right: u runs from the image's car-left edge to its car-right edge (the flip)
-      const uL = 0.5 + Math.tan(aim + halfW) / (2 * tx), uR = 0.5 + Math.tan(aim - halfW) / (2 * tx);
-      const vB = 0.5 + Math.tan(-halfH - 0.02) / (2 * ty), vT = 0.5 + Math.tan(halfH - 0.02) / (2 * ty);
+      const uL = 0.5 + Math.tan(yaw + halfW) / (2 * tx), uR = 0.5 + Math.tan(yaw - halfW) / (2 * tx);
+      const vB = 0.5 + Math.tan(pitch - halfH + 0.035) / (2 * ty), vT = 0.5 + Math.tan(pitch + halfH + 0.035) / (2 * ty);   // + the camera's down tilt
       const geo = roundedGlass(m.w, m.h, m.r ?? Math.min(m.w, m.h) * 0.3), uv = geo.attributes.uv;
-      for (let i = 0; i < uv.count; i++) { const s = uv.getX(i), t = uv.getY(i); uv.setXY(i, uL + (uR - uL) * s, vB + (vT - vB) * t); }
+      for (let i = 0; i < uv.count; i++) { const s = uv.getX(i), t = uv.getY(i); uv.setXY(i, clamp01(uL + (uR - uL) * s), clamp01(vB + (vT - vB) * t)); }
       const mesh = new THREE.Mesh(geo, mat); mesh.name = 'mirror-' + m.name; mesh.position.copy(c);
       mesh.lookAt(c.clone().add(n)); mesh.matrixAutoUpdate = true; mesh.castShadow = false; mesh.receiveShadow = false;
       if (m.housing) {   // rear-view mirror body and its stem to the roof (one draw call), behind the glass

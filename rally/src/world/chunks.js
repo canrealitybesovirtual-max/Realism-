@@ -33,7 +33,9 @@ export class Chunks {
   }
   onFar(d) {
     this.farBusy = false;
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(d.col, 3)); g.setAttribute('aCan', new THREE.BufferAttribute(d.can, 1)); g.setIndex(new THREE.BufferAttribute(d.idx, 1)); g.computeVertexNormals(); g.computeBoundingSphere();
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(d.col, 3)); g.setAttribute('aCan', new THREE.BufferAttribute(d.can, 1)); g.setIndex(new THREE.BufferAttribute(d.idx, 1));
+    if (d.nor) g.setAttribute('normal', new THREE.BufferAttribute(d.nor, 3)); else g.computeVertexNormals();   // worker-computed
+    if (d.bs) g.boundingSphere = new THREE.Sphere(new THREE.Vector3(d.bs[0], d.bs[1], d.bs[2]), d.bs[3]); else g.computeBoundingSphere();
     if (!this.farMat) {
       this.farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 });
       // the coarse horizon grid (50-110 m cells) bridges hollows inside the streamed radius and poked

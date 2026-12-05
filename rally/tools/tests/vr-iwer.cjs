@@ -23,6 +23,8 @@ async function waitFor(page, fn, arg, ms, what) { const t = Date.now(); while (D
     await page.focus('#vr'); await page.keyboard.press('Enter');   // a real key press: the session is requested inside this user gesture
     const pres = await waitFor(page, () => { const G = window.__rally?.(); return G?.renderer?.xr?.isPresenting && G.st.phase !== 'loading' && G.st.phase; }, null, 900000, 'presenting + stage loaded');
     check(true, `XR session presenting, stage phase ${pres}`, T());
+    // the pre-stage walk round the car (src/ui/prestage.js) comes first now: get in at once, no countdown wait
+    if (pres === 'prestage') { await page.evaluate(() => { const G = __rally(); G.prestage.getIn(); G.st.cd = 0.01; }); await waitFor(page, () => __rally().st.phase === 'run', null, 300000, 'in the car, run'); check(true, 'pre-stage: got in, run', T()); }
     const info = await page.evaluate(() => { const G = __rally(), s = G.renderer.xr.getSession(); return { rate: G.vrs.rate, sup: s.supportedFrameRates ? [...s.supportedFrameRates] : null, fov: G.renderer.xr.getFoveation?.(), hud: G.vrs.hud.mesh.visible, vrdom: G.renderer.xr.isPresenting }; });
     const fc0 = await page.evaluate(() => window.__fc0 = __rally().renderer.info.render.frame); await sleep(20000);
     console.log('info  XR frames in 20 s:', await page.evaluate(() => __rally().renderer.info.render.frame - window.__fc0));
@@ -46,6 +48,14 @@ async function waitFor(page, fn, arg, ms, what) { const t = Date.now(); while (D
       } return true; }, [a, seat.ref, seat.dev]);
     const frames = async n => { const f0 = await page.evaluate(() => window.__fc); await waitFor(page, ([f, k]) => window.__fc >= f + k, [f0, n], 180000, 'frames'); };
     await put(0); await frames(3);
+    // the player's body in the car frame (src/car/carModel.js crew): hips, ankles vs the pedal pads
+    const body = () => page.evaluate(() => { const G = __rally(), d = G.car.crew?.driver; if (!d) return null; const r = G.car.root, loc = b => r.worldToLocal(b.getWorldPosition(G.camera.position.clone()));
+      // the ball-of-foot target src/car/carModel.js puts on the throttle pad (14 cm up the pedal, 2.5 cm off its face)
+      const ctl = G.car.controls, pad = n => { const P = ctl.parts[n]; P.pivot.updateWorldMatrix(true, false); const up = P.grip.clone().normalize(), nn = up.clone().set(0, up.z, -up.y);
+        return r.worldToLocal(up.multiplyScalar(0.14).addScaledVector(nn, 0.025).applyMatrix4(P.pivot.matrixWorld)); };
+      return { hips: loc(d.bones.hips).toArray(), rf: loc(d.bones.Right.toe).toArray(), gas: ctl ? pad('gas').toArray() : null, speed: G.veh.speed }; });
+    const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    const body0 = await body();
     const g1 = await page.evaluate(() => ({ held: __rally().vrs.held, mode: __rally().vrs.grab.mode, th: __rally().vrs.theta }));
     check(g1.held && g1.mode === 'both', 'both emulated controllers grab the rim', JSON.stringify(g1));
     for (let i = 1; i <= 9; i++) { await put(0.1 * i); await frames(1); }
@@ -58,7 +68,11 @@ async function waitFor(page, fn, arg, ms, what) { const t = Date.now(); while (D
     // drive a little: throttle via the right trigger, surface rumble pulses
     await page.evaluate(() => __iwer.controllers.right.updateButtonValue('trigger', 1));
     await waitFor(page, () => Math.abs(__rally().veh.speed) > 6, null, 300000, 'car moving');
-    await page.evaluate(() => __iwer.controllers.right.updateButtonValue('trigger', 0));
+    const body1 = await body();
+    if (body0 && body1) {
+      check(dist(body0.hips, body1.hips) < 0.01, 'driving: the body stays in the seat (hips vs rest, car frame)', dist(body0.hips, body1.hips).toFixed(4) + ' m at ' + (body1.speed * 3.6).toFixed(0) + ' km/h');
+      check(dist(body1.rf, body1.gas) < 0.06 && dist(body0.rf, body0.gas) < 0.06, 'driving: right foot (ball) on the throttle pad', dist(body1.rf, body1.gas).toFixed(3) + ' m');
+    } else check(false, 'driver body present');
     const pul = await page.evaluate(() => window.__pulses.slice(-20));
     check(pul.some(p => p[2] === 60), 'surface rumble pulses while moving', JSON.stringify(pul.slice(-4)));
     check(await page.evaluate(() => window.__pulses.some(p => p[2] === 18)), 'grab tick pulse');

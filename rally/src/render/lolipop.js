@@ -17,6 +17,7 @@
 // alpha-to-coverage remap); they read veg.js's VU (sun direction, snow cover) and materials.js U (time, wind, snow).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { U } from './materials.js';
 import { LOOK } from './look.js';
 import * as VEG from './veg.js';
@@ -143,6 +144,67 @@ function barkExtra(birch) {
   };
 }
 
+// ---------- bark + foliage in ONE draw (game: opts.merge) ----------
+// Each LOD's bark and leaf primitives become one geometry (aBark = 1 on bark vertices; bark gets crown = its normal
+// and shade = 1) drawn by one material that samples the bark or the foliage atlas per fragment (per-triangle branch,
+// coherent): half the draw calls of a separate bark / leaf pair, in the main pass and in every shadow cascade.
+// Same look as the pair: bark keeps its colour grade, moss foot and roughness, foliage its crown normal, crown
+// occlusion, translucency and alpha-to-coverage. Wind: the foliage flutter on both, so needles stay on their twigs.
+function mergeParts(parts) {
+  const geos = parts.map(p => {
+    const g = p.geo.clone(), n = g.attributes.position.count, bark = p.role === 'bark';
+    if (bark) { g.setAttribute('crown', g.attributes.normal.clone()); g.setAttribute('shade', new THREE.BufferAttribute(new Float32Array(n).fill(1), 1)); }
+    g.setAttribute('aBark', new THREE.BufferAttribute(new Float32Array(n).fill(bark ? 1 : 0), 1));
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'crown', 'shade', 'aBark'].includes(k)) g.deleteAttribute(k);
+    return g;
+  });
+  const g = mergeGeometries(geos); for (const x of geos) x.dispose(); g.computeBoundingSphere(); return g;
+}
+function mergedMaterials(m, birch, ms, cutoff) {
+  const tq = m.tq, bC = tex(m.bark.c, tq, { srgb: true }), bN = tex(m.bark.n, tq), lC = tex(m.leaf.c, tq, { srgb: true }), lN = tex(m.leaf.n, tq);
+  const trans = birch ? 0.85 : 0.55, tint = birch ? 'vec3(.75, 1., .35)' : 'vec3(.7, .95, .4)';
+  const mat = new THREE.MeshStandardMaterial({ map: lC, normalMap: lN, alphaTest: cutoff, side: THREE.DoubleSide, roughness: 1, metalness: 0, alphaToCoverage: ms });
+  mat.normalScale.set(1, -1);   // glTF UVs (flipY false) with derivative tangents: green flipped, as GLTFLoader does
+  snowify(windMat(mat, 0.0011, birch ? 0.03 : 0.012, 'lpboth-' + (birch ? 'b' : 'f'), s => {
+    s.uniforms.tBarkC = { value: bC }; s.uniforms.tBarkN = { value: bN };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 crown; attribute float shade; attribute float aBark; varying vec3 vCrownV; varying float vShade; varying float vBark; varying float vTrH;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vShade = shade; vBark = aBark; vTrH = position.y; vec3 cn = crown;
+        #ifdef USE_INSTANCING
+        cn = mat3(instanceMatrix) * cn;
+        #endif
+        vCrownV = normalize(mat3(viewMatrix) * mat3(modelMatrix) * cn);`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uSun; uniform sampler2D tBarkC, tBarkN; varying vec3 vCrownV; varying float vShade; varying float vBark; varying float vTrH;')
+      .replace('#include <map_fragment>', `
+        if (vBark > .5) {
+          diffuseColor *= texture2D(tBarkC, vMapUv); diffuseColor.a = 1.;
+          float L = dot(diffuseColor.rgb, vec3(.3, .59, .11)); diffuseColor.rgb = mix(vec3(L), diffuseColor.rgb, ${birch ? '.85' : '.72'}) * vec3(.95, .95, 1.);
+          float moss = smoothstep(${birch ? '1.1' : '1.6'}, .1, vTrH);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.075, .085, .045) + L * .25, moss * .55) * mix(1., .7, moss);
+        } else { diffuseColor *= texture2D(map, vMapUv, -.6); diffuseColor.rgb *= vShade * vShade * 1.05; }`)
+      .replace('#include <alphatest_fragment>', `#ifdef ALPHA_TO_COVERAGE
+          diffuseColor.a = clamp((diffuseColor.a - .22) / .42, 0., 1.); if (diffuseColor.a < .03) discard;
+        #else
+          if (diffuseColor.a < alphaTest) discard;
+        #endif`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(${m.leaf.rough.toFixed(3)}, ${m.bark.rough.toFixed(3)}, vBark);`)
+      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vNormalMapUv )', '(vBark > .5 ? texture2D( tBarkN, vNormalMapUv ) : texture2D( normalMap, vNormalMapUv ))')
+        + '\n normal = normalize(mix(normal, vCrownV, .5 * (1. - vBark)));')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      { vec3 V = normalize(vViewPosition); vec3 L = normalize((viewMatrix * vec4(uSun, 0.)).xyz);
+        float back = pow(max(dot(V, L), 0.), 6.) * ${trans.toFixed(2)} + .03;
+        reflectedLight.directDiffuse += diffuseColor.rgb * ${tint} * back * vShade * 1.2 * (1. - vBark); }`);
+  }), 'card');
+  // shadow caster: the foliage alpha, bark solid
+  const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: lC, alphaTest: cutoff });
+  depth.onBeforeCompile = s => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aBark; varying float vBark;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBark = aBark;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBark;').replace('#include <alphatest_fragment>', 'if (vBark > .5) diffuseColor.a = 1.;\n#include <alphatest_fragment>');
+  };
+  depth.customProgramCacheKey = () => 'lpbothd';
+  return { mat, depth };
+}
+
 // ---------- octahedral impostor (layout of tools/bake/lolipopbake.html = veg.js) ----------
 const IMP_VERT = /* glsl */`
 uniform float uN, uR, uCy; varying vec2 vF0, vF1, vF2; varying vec3 vBX, vBY, vBZ;
@@ -197,7 +259,8 @@ function impostorMaterial(cTex, nTex, t, q, depth = false) {
       .replace('#include <normal_fragment_maps>', '')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         { vec3 V = normalize(vViewPosition); vec3 L = normalize((viewMatrix * vec4(uSun, 0.)).xyz);
-          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(.85, 1., .5) * (pow(max(dot(V, L), 0.), 5.) * .6 + .05); }`)
+          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(.85, 1., .5) * (pow(max(dot(V, L), 0.), 5.) * .6 + .05);
+          reflectedLight.directSpecular *= .2; reflectedLight.indirectSpecular *= .35; }`)   // porous crown, not a glossy card (frost from above)
       .replace('#include <common>', '#include <common>\nuniform vec3 uSun;');
   };
   if (!depth) m.shadowSide = THREE.DoubleSide;   // see veg.js: the shadow pass would cull camera-facing quads
@@ -228,10 +291,10 @@ export async function loadLolipopLibrary(q = {}, opts = {}) {
     bark.normalScale.set(1, -1); leaf.normalScale.set(1, -1);
     return { bark, leaf };
   })());
-  const files = new Map(), load = f => files.get(f) || (files.set(f, loadParts(f)), files.get(f));
+  const files = new Map(), load = f => files.get(f) || (files.set(f, loadParts(f)), files.get(f)), merged = {};
   const lib = {};
   await Promise.all(Object.entries(man.trees).map(async ([id, t]) => {
-    const M = matsFor(t.kind, t.mats), part = p => ({ geo: p.geo, mat: p.role === 'bark' ? M.bark : M.leaf, shadow: true });
+    const M = matsFor(t.kind, t.mats), part = p => ({ geo: p.geo, mat: p.role === 'bark' ? M.bark : M.leaf, shadow: true, role: p.role });
     const lods = await Promise.all([0, 1, 2].map(L => load(t.files[L]).then(ps => ps.filter(p => p.role !== 'bb').map(part))));
     if (t.billboard) {
       // fir LOD3: the pack's own billboard cross (per-tree atlas). Not in the tiers (the impostor is better); kept as
@@ -241,14 +304,26 @@ export async function loadLolipopLibrary(q = {}, opts = {}) {
       lods.push((await load(t.files[3])).map(p => ({ geo: p.geo, mat: bm, shadow: true })));
     }
     // tier0 / tier1 are separate part lists (separate geometry objects: the pool sets per-band instance attributes)
-    const tier0 = lite ? (await loadParts(t.files[1])).map(part) : lods[0], tier1 = lods[2];
+    // Quest ('lo'): near tier from LOD1, or LOD2 where LOD1 is over 8k triangles (the big birches: 9-13k)
+    let tier0 = lite ? (await loadParts(t.files[(t.tris?.[1] || 0) > 8000 ? 2 : 1])).map(part) : lods[0], tier1 = lods[2];
+    if (opts.merge) {   // one draw per tier (bark + foliage), see mergedMaterials
+      const MM = merged[t.kind] || (merged[t.kind] = mergedMaterials({ ...t.mats, tq }, t.kind === 'birch', ms, man.cutoff ?? 0.4));
+      const one = ps => [{ geo: mergeParts(ps), mat: MM.mat, depthMat: MM.depth, shadow: true }];
+      tier0 = one(tier0); tier1 = one(tier1);
+    }
     const tiers = [tier0, tier1];
     if (t.imp) {
-      const imp = { n: man.imp.n, R: t.imp.R, cy: t.imp.cy };
-      const cT = tex(t.imp.c, tq, { srgb: true, flip: true, clamp: true }), nT = tex(t.imp.n, tq, { flip: true, clamp: true });
-      const mat = snowify(impostorMaterial(cT, nT, imp, q)), depthMat = impostorMaterial(cT, nT, imp, q, true);
+      // impostor atlas source; the game (src/render/veg.js attachImpostors, opts.ownImpostors false) puts every
+      // kind's atlas in one texture array and draws the whole far band at once; tools get a per-tree material
+      const impSrc = { c: `${BASE}tex/${tq}/${t.imp.c}.webp`, n: `${BASE}tex/${tq}/${t.imp.n}.webp`, R: t.imp.R, cy: t.imp.cy, frames: man.imp.n };
       const farFrom = DEF_BANDS.tree[1] * s * (q.treeScale ?? 1);   // impostors cast shadows only if the shadow range reaches them
-      tiers.push([{ geo: quad(), mat, depthMat, shadow: (q.shadowFar || 0) > farFrom, imp: true }]);
+      const part = { geo: null, impSrc, shadow: (q.shadowFar || 0) > farFrom, imp: true };
+      if (opts.ownImpostors !== false) {
+        const imp = { n: man.imp.n, R: t.imp.R, cy: t.imp.cy };
+        const cT = tex(t.imp.c, tq, { srgb: true, flip: true, clamp: true }), nT = tex(t.imp.n, tq, { flip: true, clamp: true });
+        Object.assign(part, { geo: quad(), mat: snowify(impostorMaterial(cT, nT, imp, q)), depthMat: impostorMaterial(cT, nT, imp, q, true) });
+      }
+      tiers.push([part]);
     }
     const key = 'lp' + t.kind[0].toUpperCase() + t.kind.slice(1) + id.replace(/\D/g, '');
     lib[key] = {

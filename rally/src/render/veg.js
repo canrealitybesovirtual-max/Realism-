@@ -139,30 +139,39 @@ function foliageExtra({ crown = false, ground = false, groundTex = null, bias = 
   };
 }
 
-// ---------- octahedral impostor ----------
+// ---------- octahedral impostors: one texture array, one draw for every tree kind ----------
+// Every tree kind's impostor atlas (8 x 8 hemisphere frames, albedo + alpha and normal; Poly Haven trees and
+// LOLIPOP spruce / birch alike) is one layer of a texture array, so the far band of the whole forest is a single
+// instanced draw (world/vegpool.js): per instance aInst = (layer, visibility). Layer size and radius / centre height
+// come from small uniform arrays.
+//  visibility 1: drawn; 0.5: drawn by a near band (the full model), hidden here unless IMPREF is far (the mirror
+//  camera, src/render/mirrors.js, shows every tree as an impostor); 0: hidden behind 2+ rows of forest (vegpool.js
+//  occlusion). A dead slot (freed chunk) has instanceMatrix[3].w = 0. The shadow pass ignores visibility: a tree
+//  hidden from the eye can still shade the road.
 const IMP_VERT = /* glsl */`
-uniform float uN, uR, uCy; varying vec2 vF0, vF1, vF2; varying vec3 vW; varying vec3 vBX, vBY, vBZ;
+uniform float uN; uniform float uImpR[IMP_LAYERS], uImpCy[IMP_LAYERS]; attribute vec2 aInst;
+float uR, uCy; varying vec2 vF0, vF1, vF2; varying vec3 vBX, vBY, vBZ; varying float vImL;
 vec3 octDec(vec2 uv){ vec2 t = uv * 2. - 1.; vec2 p = vec2(t.x + t.y, t.x - t.y) * .5; float y = max(1. - abs(p.x) - abs(p.y), 0.); return normalize(vec3(p.x, y, p.y)); }
 vec2 octEnc(vec3 d){ d.y = max(d.y, .02); d /= (abs(d.x) + abs(d.y) + abs(d.z)); vec2 p = d.xz; return vec2(p.x + p.y, p.x - p.y) * .5 + .5; }
 void frameBasis(vec3 d, out vec3 x, out vec3 y){ vec3 up = abs(d.y) > .999 ? vec3(0.,0.,-1.) : vec3(0.,1.,0.); x = normalize(cross(up, d)); y = cross(d, x); }
 vec2 frameUV(vec2 cell, vec3 P){ vec3 d = octDec(cell / (uN - 1.)); vec3 x, y; frameBasis(d, x, y); vec3 q = P - vec3(0., uCy, 0.); return vec2(dot(q, x), dot(q, y)) / uR * .5 + .5; }
 `;
-// Far band (world/vegpool.js): the impostor buffer holds every tree of every live chunk and only changes
-// when a chunk arrives or leaves; instances within the near bands of IMPREF (the point the pool last
-// classified from) collapse here, so moving the camera never rewrites / re-uploads the far buffer.
-// A dead slot (freed chunk) has instanceMatrix[3].w = 0.
+// Far band (world/vegpool.js): the impostor buffer holds every tree of every live chunk; IMPREF.x > 1e8 means "draw
+// the near-band trees here too" (mirrors). The pool keeps it at the camera otherwise.
 export const IMPREF = { value: new THREE.Vector3(1e9, 0, 0) };
-function impostorMaterial(cTex, nTex, t, q, depth = false, near = { value: 0 }) {
-  const m = depth ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: 0.5, map: cTex })
-    : new THREE.MeshStandardMaterial({ map: cTex, alphaTest: 0.45, roughness: 0.9, metalness: 0, alphaToCoverage: !depth && q.msaa > 0 });
+function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
+  const L = R.length;
+  const m = depth ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: 0.5 })
+    : new THREE.MeshStandardMaterial({ alphaTest: 0.45, roughness: 0.9, metalness: 0, alphaToCoverage: q.msaa > 0 });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { uN: { value: t.n }, uR: { value: t.R }, uCy: { value: t.cy }, tImpN: { value: nTex }, uImpRef: IMPREF, uImpNear: near }, VU);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + IMP_VERT + 'uniform vec3 uImpRef; uniform float uImpNear; varying vec3 vWgt; varying vec4 vCells; varying vec2 vCell2;')
+    Object.assign(s.uniforms, { uN: { value: n }, uImpR: { value: R }, uImpCy: { value: Cy }, tImpC: { value: cArr }, tImpN: { value: nArr }, uImpRef: IMPREF }, VU);
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n#define IMP_LAYERS ${L}\n` + IMP_VERT + 'uniform vec3 uImpRef; varying vec3 vWgt; varying vec4 vCells; varying vec2 vCell2;')
       .replace('#include <begin_vertex>', `
+        int imL_ = int(aInst.x + .5); uR = uImpR[imL_]; uCy = uImpCy[imL_]; vImL = aInst.x;
         mat4 imM_ = modelMatrix; bool imOff_ = false;
         #ifdef USE_INSTANCING
         imM_ = modelMatrix * instanceMatrix;
-        imOff_ = imM_[3].w < .5 || distance(imM_[3].xz, uImpRef.xz) <= uImpNear;   // dead slot, or drawn by a near band
+        imOff_ = imM_[3].w < .5 ${depth ? '' : '|| aInst.y < .25 || (aInst.y < .75 && uImpRef.x < 1e8)'};   // dead slot / occluded / drawn by a near band
         if (imM_[3].w < .5) imM_ = modelMatrix;
         #endif
         vec3 imCam_ = (inverse(imM_) * vec4(cameraPosition, 1.)).xyz;
@@ -179,11 +188,21 @@ function impostorMaterial(cTex, nTex, t, q, depth = false, near = { value: 0 }) 
         if (imOff_) transformed = vec3(0.);   // all four corners on one point: nothing rasterised
       `)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0., 0., 1.);');
+    // receivers: look the shadow up R toward the sun, so the camera-facing quad is not shadowed by its own
+    // sun-facing caster quad (the two planes cross through the tree centre: half of every impostor went dark)
+    if (!depth) s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uSun;')
+      .replace('#include <shadowmap_vertex>', `#ifdef USE_SHADOWMAP
+        vec4 imWp_ = worldPosition; worldPosition.xyz += normalize(uSun) * uR;
+        #endif
+        #include <shadowmap_vertex>
+        #ifdef USE_SHADOWMAP
+        worldPosition = imWp_;
+        #endif`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        uniform float uN; uniform sampler2D tImpN; varying vec2 vF0, vF1, vF2; varying vec3 vWgt; varying vec4 vCells; varying vec2 vCell2; varying vec3 vBX, vBY, vBZ;
-        vec2 cellUV(vec2 c, vec2 f){ return (c + clamp(f, .004, .996)) / uN; }
-        vec4 impS(sampler2D t){ return texture2D(t, cellUV(vCells.xy, vF0)) * vWgt.x + texture2D(t, cellUV(vCells.zw, vF1)) * vWgt.y + texture2D(t, cellUV(vCell2, vF2)) * vWgt.z; }`)
-      .replace('#include <map_fragment>', `vec4 ic = impS(map); diffuseColor *= ic;`)
+        uniform float uN; uniform highp sampler2DArray tImpC, tImpN; varying vec2 vF0, vF1, vF2; varying vec3 vWgt; varying vec4 vCells; varying vec2 vCell2; varying vec3 vBX, vBY, vBZ; varying float vImL;
+        vec3 cellUV(vec2 c, vec2 f){ vec2 u = (c + clamp(f, .004, .996)) / uN; return vec3(u.x, 1. - u.y, vImL); }   // atlases are stored top row first
+        vec4 impS(highp sampler2DArray t){ return texture(t, cellUV(vCells.xy, vF0)) * vWgt.x + texture(t, cellUV(vCells.zw, vF1)) * vWgt.y + texture(t, cellUV(vCell2, vF2)) * vWgt.z; }`)
+      .replace('#include <map_fragment>', `vec4 ic = impS(tImpC); diffuseColor *= ic;`)
       .replace('#include <alphatest_fragment>', 'if (diffuseColor.a < .45) discard;');
     if (!depth) s.fragmentShader = s.fragmentShader
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
@@ -200,8 +219,31 @@ function impostorMaterial(cTex, nTex, t, q, depth = false, near = { value: 0 }) 
   // the shadow pass draws the depth material with shadowSide[material.side] (FrontSide -> BackSide),
   // which culled every camera-facing impostor quad: far trees cast no shadow at all
   if (!depth) m.shadowSide = THREE.DoubleSide;
-  m.customProgramCacheKey = () => 'imp3' + (depth ? 'd' : '');
+  m.customProgramCacheKey = () => 'impA' + L + (depth ? 'd' : '');
   return m;
+}
+// Build the texture arrays from every kind whose last band is an impostor ({ imp, impSrc: { c, n, R, cy, n } } part:
+// atlas URLs and frame layout) and swap in the shared material / quad / layer. The atlases are copied on the GPU
+// (texSubImage3D straight from the decoded images: no canvas, so colour under zero alpha survives for the mips).
+async function attachImpostors(renderer, lib, q) {
+  const list = [];
+  for (const L of Object.values(lib)) { const b = L.bands?.[L.bands.length - 1], p = b && b.d === Infinity && b.parts.find(x => x.imp && x.impSrc); if (p) list.push(p); }
+  if (!list.length) return;
+  const tl2 = new THREE.TextureLoader(), srcs = [...new Map(list.map(p => [p.impSrc.c, p.impSrc])).values()];
+  const imgs = await Promise.all(srcs.map(sr => Promise.all([tl2.loadAsync(sr.c), tl2.loadAsync(sr.n)])));
+  const size = imgs[0][0].image.width, n = srcs.length;
+  const arr = srgb => { const t = new THREE.DataArrayTexture(null, size, size, n); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4;
+    t.flipY = false; t.premultiplyAlpha = false; t.source.dataReady = false; t.needsUpdate = true; return t; };
+  const cA = arr(true), nA = arr(false), pos = new THREE.Vector3();
+  imgs.forEach(([c, nn], j) => {
+    if (c.image.width !== size || nn.image.width !== size) console.warn('impostor atlas size differs', srcs[j].c);
+    pos.set(0, 0, j); renderer.copyTextureToTexture(c, cA, null, pos); renderer.copyTextureToTexture(nn, nA, null, pos);
+  });
+  const R = new Float32Array(n), Cy = new Float32Array(n); srcs.forEach((sr, j) => { R[j] = sr.R; Cy[j] = sr.cy; });
+  const frames = srcs[0].frames, mat = snowify(impostorArrayMaterial(cA, nA, R, Cy, frames, q)), depthMat = impostorArrayMaterial(cA, nA, R, Cy, frames, q, true), geo = quad();
+  const layer = new Map(srcs.map((sr, j) => [sr.c, j]));
+  for (const p of list) Object.assign(p, { geo, mat, depthMat, layer: layer.get(p.impSrc.c) });
 }
 let impQuad; const quad = () => impQuad || (impQuad = (() => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5); return g; })());
 
@@ -224,7 +266,7 @@ export async function buildVegLib(renderer, q, world) {
   const B = BIOMES[world?.biome || 'forest'], gs = [set(B.ground[0]).diff, set(B.ground[1]).diff, new THREE.Vector2(1 / 3.2, 1 / 2.4)];
   const [TJ, TB] = await bin('trees'), [PJ, PB] = await bin('props');
   const lib = {}, mats = new Map(); VU.uSnowCov.value = B.snow ? 0.9 : 0;
-  const band = (key, list) => BANDS[key].map((d, i) => ({ d: d * s * (key === 'grass' || key === 'fern' || key === 'small' || key === 'litter' ? (q.groundScale ?? 1) : key === 'tree' ? (q.treeScale ?? 1) : 1), parts: list[i] || [] }));
+  const band = (key, list) => BANDS[key].map((d, i) => ({ d: d * s * (key === 'grass' || key === 'fern' || key === 'small' || key === 'litter' || (lite && key === 'shrub') ? (q.groundScale ?? 1) : key === 'tree' ? (q.treeScale ?? 1) : 1), parts: list[i] || [] }));
   // ---- trees ----
   const cardMat = {};
   for (const sp of ['fir', 'pine']) {
@@ -258,11 +300,8 @@ export async function buildVegLib(renderer, q, world) {
     ]);
     let parts = lodParts;
     if (!t.small) {
-      const imp = { n: TJ.imp.n, R: Math.hypot(t.height / 2, t.radius) * 1.02, cy: t.height / 2 };
-      const cT = vtex(`imp_${id}_c`, { srgb: true, flip: true, q: tq }), nT = vtex(`imp_${id}_n`, { flip: true, q: tq });
-      for (const x of [cT, nT]) { x.wrapS = x.wrapT = THREE.ClampToEdgeWrapping; }
-      const near = { value: 0 }, mat = snowify(impostorMaterial(cT, nT, imp, q, false, near)), dm = impostorMaterial(cT, nT, imp, q, true, near);
-      parts = [...lodParts, [{ geo: quad(), mat, depthMat: dm, shadow: (q.shadowFar || 0) > BANDS.tree[1] * s * (q.treeScale ?? 1), imp: true, impNear: near }]];
+      const impSrc = { c: `${BASE}tex/${tq}/imp_${id}_c.webp`, n: `${BASE}tex/${tq}/imp_${id}_n.webp`, R: Math.hypot(t.height / 2, t.radius) * 1.02, cy: t.height / 2, frames: TJ.imp.n };
+      parts = [...lodParts, [{ geo: null, impSrc, shadow: (q.shadowFar || 0) > BANDS.tree[1] * s * (q.treeScale ?? 1), imp: true }]];
     }
     lib[kind] = { bands: band(t.small ? 'sap' : 'tree', parts), obst: t.small ? null : { r: t.trunkR + 0.05, h: 30 }, size: new THREE.Vector3(t.radius * 2, t.height, t.radius * 2), height: t.height };
   }
@@ -313,7 +352,8 @@ export async function buildVegLib(renderer, q, world) {
     snowify(m, 'card');
     lib.litter = { bands: band('litter', [[{ geo: g, mat: m, shadow: false }]]), obst: null, size: new THREE.Vector3(1, 0.05, 1) };
   }
-  Object.assign(lib, await loadLolipopLibrary(q, { band }));   // LOLIPOP spruce / birch (CC-BY, docs/ASSETS.md)
+  Object.assign(lib, await loadLolipopLibrary(q, { band, ownImpostors: false, merge: true }));   // LOLIPOP spruce / birch (CC-BY, docs/ASSETS.md)
+  await attachImpostors(renderer, lib, q);   // one texture array + one far-band draw for every tree kind
   for (const k of KIND) if (!lib[k]) lib[k] = { bands: [], obst: null, size: new THREE.Vector3(1, 1, 1) };
   return lib;
 }

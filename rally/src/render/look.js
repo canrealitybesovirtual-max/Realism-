@@ -287,6 +287,8 @@ class CasterSets {
   // few frames, so each shadow-depth program compiles now and not when that kind first casts mid-stage
   warmUp() {
     for (const set of this.sets) for (const P of this.pools) for (const K of P.kinds || []) for (const b of K.bands) for (const x of b.parts) if (x.shadow) this.proxyFor(set, x.geo, x.mat, x.depthMat);
+    const pm = new Set(); for (const P of this.pools) for (const K of P.kinds || []) for (const b of K.bands) for (const m of b.meshes || []) pm.add(m);
+    this.sets.forEach((set, i) => { for (const o of this.src) if (!pm.has(o)) { const lw = i > 0 ? LOOK.casterLod.get(o.geometry) : null; this.proxyFor(set, lw ? lw.geo : o.geometry, lw ? lw.mat : o.material, o.customDepthMaterial); } });   // other instanced casters (stage dressing)
     this.warmN = 4;
   }
   update(S) {
@@ -331,7 +333,10 @@ class CasterSets {
         const nb = K.bands.length, lastGeo = K.bands.reduce((a, b, bi) => (b.parts.some(x => x.imp) ? a : bi), 0);
         const rad = (K.r || 3) * 2;
         K.bands.forEach((b, bi) => {
-          const ub = i === 0 || bi > lastGeo ? bi : S.cheap ? lastGeo : Math.min(bi + i, lastGeo), parts = (K.bands[ub] || b).parts.filter(x => x.shadow);
+          // Quest (S.cheap): every cascade, the near one too, draws the cheapest geometric LOD (a 1024 map cannot show
+          // the difference); kinds whose cheap LOD casts nothing (rocks, shrubs: LOD0 only) keep their own band
+          const ub = (i === 0 && !S.cheap) || bi > lastGeo ? bi : S.cheap ? lastGeo : Math.min(bi + i, lastGeo);
+          let parts = (K.bands[ub] || b).parts.filter(x => x.shadow); if (!parts.length && ub !== bi) parts = b.parts.filter(x => x.shadow);
           if (!parts.length) return;
           const prox = parts.map(x => this.proxyFor(set, x.geo, x.mat, x.depthMat));
           if (b.near) { const cnd = b.cand || [];

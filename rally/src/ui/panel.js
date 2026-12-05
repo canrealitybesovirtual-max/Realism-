@@ -1,8 +1,9 @@
 // Shared DOM helpers for the menu overlays (settings, credits, approved stages, pause): one style
 // sheet, a modal panel with a title and a close button, keyboard / gamepad focus navigation.
 const CSS = `
-.ui-modal{position:fixed;inset:0;display:grid;place-items:center;background:#02040699;backdrop-filter:blur(3px);z-index:20;animation:ui-fade var(--t-med,.3s) var(--ease,ease) both}
+.ui-modal{position:fixed;inset:0;display:grid;place-items:center;background:#020406b8;z-index:20;animation:ui-fade var(--t-med,.3s) var(--ease,ease) both}
 .ui-modal[hidden]{display:none}
+.ui-panel [hidden],#prestage[hidden]{display:none!important}
 .ui-panel{width:min(600px,94vw);max-height:88vh;overflow:auto;padding:22px 24px;background:var(--panel,#10151bf2);border:1px solid var(--line,#26313c);border-radius:var(--r-l,16px);box-shadow:var(--sh,0 18px 50px #000a);color:var(--ink,#eef1f4);font:var(--f-m,14px)/1.45 var(--font,system-ui,sans-serif);animation:ui-pop var(--t-med,.3s) var(--ease,ease) both;position:relative}
 .ui-panel::before{content:"";position:absolute;left:0;top:0;right:0;height:3px;border-radius:var(--r-l,16px) var(--r-l,16px) 0 0;background:linear-gradient(90deg,var(--accent,#ffc21a) 0 40%,var(--accent-2,#ff5a36) 40% 55%,transparent 55%)}
 .ui-panel.wide{width:min(980px,96vw)}
@@ -33,7 +34,7 @@ const CSS = `
 .ui-stage b{font:700 13px var(--font,system-ui);color:var(--accent,#ffc21a);margin-right:6px}
 .ui-stage.on{border-color:var(--accent,#ffc21a);box-shadow:inset 3px 0 0 var(--accent,#ffc21a)}
 .ui-stage:disabled{opacity:.5;cursor:not-allowed}
-#menuBtn{position:fixed;left:12px;top:12px;z-index:6;width:44px;height:44px;border-radius:12px;border:1px solid var(--line-2,#34424f);background:#10151bcc;color:var(--ink,#eef1f4);cursor:pointer;display:none;padding:0;place-items:center;backdrop-filter:blur(4px);transition:transform var(--t-fast,.14s) var(--ease,ease),background var(--t-fast,.14s)}
+#menuBtn{position:fixed;left:12px;top:12px;z-index:6;width:44px;height:44px;border-radius:12px;border:1px solid var(--line-2,#34424f);background:#10151bcc;color:var(--ink,#eef1f4);cursor:pointer;display:none;padding:0;place-items:center;transition:transform var(--t-fast,.14s) var(--ease,ease),background var(--t-fast,.14s)}
 #menuBtn:hover{background:#1e2731;transform:scale(1.05)}#menuBtn:focus-visible{outline:2px solid var(--accent,#ffc21a);outline-offset:2px}
 #menuBtn svg{width:22px;height:22px;display:block;margin:auto}
 @keyframes ui-fade{from{opacity:0}to{opacity:1}}

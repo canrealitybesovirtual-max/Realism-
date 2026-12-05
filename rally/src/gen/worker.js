@@ -25,7 +25,8 @@ self.onmessage = e => {
       for (let c = 0; c < 3; c++) col[k * 3 + c] = snow ? 0.75 * (1 - fm * 0.7) + rk[c] * rock * 0.2 : (soil[c] * (1 - fm) + g[c] * fm) * (1 - rock) + rk[c] * rock;
     }
     let o = 0; for (let j = 0; j < m.res; j++) for (let i = 0; i < m.res; i++) { const a = j * n + i; idx.set([a, a + n, a + 1, a + 1, a + n, a + n + 1], o); o += 6; }
-    self.postMessage({ type: 'far', pos, can, col, idx, x: m.x, z: m.z, ms: performance.now() - t }, [pos.buffer, can.buffer, col.buffer, idx.buffer]); return;
+    const nor = normals(pos, idx);   // here, not on the main thread (26k vertices every 700 m was a frame spike)
+    self.postMessage({ type: 'far', pos, nor, bs: sphere(pos), can, col, idx, x: m.x, z: m.z, ms: performance.now() - t }, [pos.buffer, nor.buffer, can.buffer, col.buffer, idx.buffer]); return;
   }
   if (m.type === 'chunk') {
     const t = performance.now(); const c = genChunk(world, road, m.cx, m.cz, m.lod); c.type = 'chunk'; c.key = m.key; c.gen = m.gen;
@@ -57,7 +58,7 @@ function normals(p, idx) {
     const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
     const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    for (const k of [a, b, c]) { n[k] += nx; n[k + 1] += ny; n[k + 2] += nz; }
+    n[a] += nx; n[a + 1] += ny; n[a + 2] += nz; n[b] += nx; n[b + 1] += ny; n[b + 2] += nz; n[c] += nx; n[c + 1] += ny; n[c + 2] += nz;
   }
   for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
   return n;
