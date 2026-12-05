@@ -22,9 +22,9 @@ async function waitFor(page, fn, arg, ms, what) { const t = Date.now(); while (D
     // ---- 1. menu pieces (no renderer: fast)
     if (MENU) {
       const ctx = await browser.newContext({ viewport: { width: 900, height: 900 } }), page = await ctx.newPage(); watch(page, 'menu');
-      await page.goto(`${BASE}/index.html`); await page.waitForSelector('#approvedBox .ui-stage');
+      await page.goto(`${BASE}/index.html`); await page.click('#flStart'); await page.waitForSelector('#approvedBox .ui-stage');   // title -> stage step (src/ui/flow.js)
       const first = await page.evaluate(() => { const b = document.querySelector('#approvedBox .ui-stage'); return b.textContent; });
-      await page.fill('#seed', 'zzz'); await page.selectOption('#biome', 'desert'); await page.dispatchEvent('#seed', 'input');
+      await page.fill('#seed', 'zzz'); await page.click('.fl-biome[data-v=desert]'); await page.dispatchEvent('#seed', 'input');
       await page.click('#approvedBox .ui-stage');
       const ctl = await page.evaluate(() => ({ seed: seed.value, biome: biome.value, km: km.value, code: document.getElementById('code').textContent, on: document.querySelector('#approvedBox .ui-stage').classList.contains('on') }));
       const want = first.match(/\d[^\s]*rally-gen-\d+/)?.[0];
@@ -37,7 +37,7 @@ async function waitFor(page, fn, arg, ms, what) { const t = Date.now(); while (D
       const tab = t => page.click(`#uiSettings .ui-tabs button:text-is("${t}")`);   // one tab per settings group
       await page.click('#settingsBtn'); await tab('HUD'); await page.selectOption('#set_units', 'mph'); await tab('View'); await page.selectOption('#set_camera', 'cockpit'); await tab('Graphics'); await page.selectOption('#set_quality', 'quest');
       await tab('Audio'); await page.$eval('#set_volume', e => { e.value = 0.35; e.dispatchEvent(new Event('input')); }); await tab('Co-driver'); await page.uncheck('#set_voice');
-      await page.reload(); await page.waitForSelector('#approvedBox');
+      await page.reload(); await page.waitForSelector('#approvedBox', { state: 'attached' });
       const saved = await page.evaluate(() => ({ s: JSON.parse(localStorage.getItem('rally.settings.v1') || '{}'), q: document.getElementById('quality').value }));
       check(saved.s.units === 'mph' && saved.s.camera === 'cockpit' && saved.s.volume === 0.35 && saved.s.voice === false && saved.q === 'quest', `settings saved and restored after reload (${JSON.stringify(saved.s)}, menu quality ${saved.q})`);
       await page.evaluate(() => localStorage.removeItem('rally.settings.v1'));

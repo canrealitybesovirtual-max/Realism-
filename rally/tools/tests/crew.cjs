@@ -35,6 +35,12 @@ const d3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
     await page.evaluate(() => { bench.setView('cockpit'); bench.run(40, 1 / 72); window.p0 = probe(); });
     const p0 = await page.evaluate(() => window.p0);
     check(d3(p0.rtoe, p0.gas) < 0.04, 'rest: right foot on the throttle pad', d3(p0.rtoe, p0.gas).toFixed(3) + ' m');
+    // glove hands (src/people/hands.js) on the wrists, mitten hidden, fingers round the rim
+    const gl = await page.evaluate(() => { const d = bench.car.crew.driver, THREE = bench.car.root.position.constructor; if (!d.gloves) return null; bench.car.root.updateMatrixWorld(true);
+      return ['Left', 'Right'].map(S => { const g = d.gloves[S], w = new THREE().setFromMatrixPosition(g.group.matrixWorld), h = d.bones[S].hand.getWorldPosition(new THREE());
+        return { off: w.distanceTo(h), mitten: d.bones[S].hand.scale.x, curl: g.cur[7].angleTo(g.loc0[7].q) }; }); });
+    check(gl && gl.every(g => g.off < 0.02 && g.mitten < 0.01), 'glove hands on both wrists, mittens hidden', JSON.stringify(gl));
+    check(gl && gl.every(g => g.curl > 0.8), 'gloves: fingers curled round the rim', gl ? gl.map(g => g.curl.toFixed(2)).join(' / ') + ' rad' : '');
     await shot('fp_rest', { v: 'fp' }); await shot('fp_rest_down', { v: 'fp', pitch: -1.0 });
     // accelerate to 110 km/h at 72 Hz, cruise, brake hard, corner; then the same at 30 fps (frame-time lag scales with dt)
     for (const [hz, label] of [[72, '72 Hz'], [30, '30 fps']]) {

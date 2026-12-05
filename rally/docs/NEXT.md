@@ -151,8 +151,8 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   src/car/carModel.js blends each hand between targets (0.16 s) and the driver's two-bone IK reaches
   them (clamped to arm length). Owner check in the headset: free-hand wrist orientation (grip-space axes).
 - A2 Joystick steering in VR: the arms animate on the wheel again (IK follows the wheel angle).
-  Done: once the stick steers, idle (not squeezing) hands go back to 9 and 3 on the turning rim for
-  1.5 s after the last stick input; the animated right hand also flicks the shift lever and holds the
+  Done: once the stick steers, idle (not squeezing) hands go back to 9 and 3 on the turning rim (A8: now
+  until the controller is clearly away from the rim); the animated right hand also flicks the shift lever and holds the
   handbrake.
 - A3 Leaning fully back never shows the inside of the driver's body (hide / clip head, neck and torso
   near the eye; push the body back with the head).
@@ -193,6 +193,29 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   +-15 / -30 cm; shuffle at full lock). vr-iwer.cjs skips the new pre-stage and checks hips / feet while driving.
   Left open (headset): free-hand wrist orientation vs the controller, glove look (the model's mitten-like
   gloves are its own), how far a real lean back goes before the seat wing fills the view.
+- A8 Quest feedback round 3 (hands left the wheel too soon; mitten hands; no getting-in animation).
+  Done: (1) the 1.5 s stick timer is gone: a hand not gripping the rim / a lever stays on the wheel animation
+  (on the turning rim, shuffling) until its controller is more than 25 cm from where that animated hand is on the
+  rim (crew.animP, every frame), back inside 18 cm; the hand blends 0.2 s both ways (carModel HAND_BLEND).
+  (2) Rigged five-finger glove hands (WebXR Input Profiles generic-hand, MIT; src/people/hands.js, docs/ASSETS.md):
+  the mitten hand bone is scaled to nothing and a glove hand sits on each wrist (driver.js gloves). Fingers: round
+  the rim with the thumb along it on the wheel, a fist with the thumb over on the gear lever / handbrake (also the
+  animated shift / handbrake hand), on a free VR hand the trigger curls the index, the grip the other three, the
+  thumb goes down when a face button / stick / thumb rest is touched; Quest hand tracking (XRHand joints, read in
+  vr.js preInput) drives every finger joint (relative rotations over the glove's own bone lengths). Racing-glove
+  colours by vertex colour (blue back, dark suede palm and pads, black cuff). Test sheet tools/tests/hands.html.
+  (3) First-person getting in (src/ui/entry.js, phase 'entry' between the pre-stage and the countdown, desktop and
+  VR): walk to the door 0.7 s while it opens (latch click), duck under the roof and slide over the side bolster into
+  the eye point 2.5 s (smootherstep along a Catmull-Rom path; desktop pitches down for the duck, VR keeps the horizon
+  level and blends the car's pitch / roll in over the last quarter), edges fade to black in VR while the view moves
+  fast (forced vignette, even with the comfort vignette off), door shuts 0.5 s with a thump (recorded panel hit
+  slowed + synthesised thud + latch, audio.door), the driver appears and the hands reach from the lap to the wheel,
+  then the countdown. Any key / click / pad or controller button skips to the seat. The door: the Fabia GLB has no
+  door node, so src/car/controls.js buildDoor tags the door's components inside its side outline (paint, body, glass,
+  door card; the cage's door bars and the mirror housing stay) and turns them about the hinge in the vertex shader
+  (no extra draw calls, the Quest cockpit masks still match). Left open: the door's upper window frame stays with
+  the body (the model has no frame on the door skin); owner checks in the headset: the 25 cm hand rule, glove size /
+  wrist fit, finger poses on the Touch controller, hand tracking, entry comfort.
 - A6 "More sensible play" in VR: seat / height calibration, comfort defaults, menus usable in the headset.
   Done: recentre already calibrates the eye; right stick up / down (car standing) adjusts seat height
   +-15 cm, saved. Hold Y 0.6 s = pause; in the headset the pause menu is an in-world panel
@@ -287,6 +310,20 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   one look: accent strip, icons (inline SVG, panel.js icon()), pill tabs, focus rings; animations are
   transform / opacity only and switch off under prefers-reduced-motion. Keyboard / pad navigation as before
   (panel.js navKeys / padNav). Results screen: src/ui/results.js.
+  Pre-race flow (owner, Dec 5: "seed picker in its own screen with the route map, then car selection with
+  a rotating car and live customisation"): src/ui/flow.js + flow.css + turntable.js replace the two menu cards
+  with Title -> Stage -> Car -> Drive (step indicator, 300 ms slide / fade, reduced-motion aware, arrows / Enter
+  / Esc / PgUp PgDn, pad d-pad / A / B / LB RB, right stick turns the car). Stage: seed, random, daily stage
+  (UTC date -> seed, biome, weather, length), approved stages, biome tiles, weather, time of day (sun elevation,
+  seed azimuth; not synced in multiplayer, not in the stage code), length, every modifier; live route map +
+  par time, slow corners, hairpins, climb, surface mix from buildRoad only (~0.1 s, debounced). Car: the GLB on
+  a podium (own renderer, physical-sky IBL from makeSky, key light shadow, contact shadow, drift, drag / pinch /
+  wheel), car cards, power / torque / weight bars from applySetup, drivetrain, paint colour (tints the works
+  livery or solid), finish, rim colour (Fabia), ride height / camber (drawn 2.5x) / pressure / compound live on
+  the car, upgrades with Buy, full garage button. Drive: summary with the car snapshot, race / device options,
+  Start stage / Start in VR. The turntable is disposed in start() (leaveFlow); paint / finish / rims are applied
+  to the stage car (applyLook). Any stage / car URL parameter opens the Drive step (?step= picks one); ?auto skips
+  it. Choices saved in localStorage rally.flow.v1.
 - E2 Pause button / menu everywhere, including in VR (in-world panel).
   Done: 44 px pause button (icon) top left on desktop / touch, Esc and pad Start; the pause menu now shows
   the stage map with the driven part, and Garage before the start. VR: the in-world panel from A6
@@ -322,7 +359,7 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   the countdown; G / pad Y / button opens the garage (changes apply to the car at once). VR: left stick
   walks where the head looks, right stick snap-turns 30 deg, A at the door gets in, hints as notes.
   Owner check in the headset: standing eye height in the 'local' space, walking comfort.
-  Left open: the garage is DOM only (not in the headset); no door-open animation.
+  Left open: the garage is DOM only (not in the headset). Getting in is animated now (A8: door opens, duck in, door shuts).
 - F2 Tuning menu: ride height, camber, toe, spring / damper / anti-roll, brake bias, diff lock,
   gear ratios, tyre compound and pressure (compounds behave differently per surface / weather).
   Done (physics): src/car/setup.js TUNABLES with ranges (ride height, springs, bump / rebound, bars,

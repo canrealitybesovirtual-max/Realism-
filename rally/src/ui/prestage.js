@@ -54,9 +54,10 @@ export class PreStage {
     this.driverVis(false);   // the player is the driver: the seat is empty until they get in
   }
   driverVis(v) { const d = this.car.crew?.driver?.root; if (d) d.visible = v; }
-  end() { this.driverVis(true); this.active = false; this.ui.hidden = true; if (document.pointerLockElement) document.exitPointerLock?.(); }
+  // seated: false while the first-person entry (src/ui/entry.js) still has the player outside the seat
+  end(seated = true) { if (seated) this.driverVis(true); this.active = false; this.ui.hidden = true; if (document.pointerLockElement) document.exitPointerLock?.(); }
   // the stage may still be streaming in: walking is allowed, getting in waits for it (canGetIn)
-  getIn() { if (!this.active) return; if (this.canGetIn && !this.canGetIn()) { this.onHint?.('The stage is still loading: the map board shows how far'); return; } this.end(); this.onGetIn?.(); }
+  getIn() { if (!this.active) return; if (this.canGetIn && !this.canGetIn()) { this.onHint?.('The stage is still loading: the map board shows how far'); return; } this.end(!this.entry); this.onGetIn?.(); }
   garage() { if (!this.active) return; if (document.pointerLockElement) document.exitPointerLock?.(); this.keys.clear(); this.onGarage?.(); }
   // car-local (x left, z forward) -> world, ground level of the car
   local(x, z, out) { return out.set(x, 0, z).applyQuaternion(this.veh.q).add(this.veh.p); }

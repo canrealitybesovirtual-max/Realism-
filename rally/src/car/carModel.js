@@ -296,8 +296,9 @@ export async function buildCar(seedText = '1977', opts = {}) {
       if (mode === view) return; view = mode;
       const cp = mode === 'cockpit';
       if (driver) driver.visible = !cp; if (crew) crew.view = cp ? 'cockpit' : 'chase';
-      for (const [o, g, cg] of cockpitSet) { o.geometry = cp && cg ? cg : g; o.visible = !cp || !!cg; }
-      if (wheelsHidden) for (const { im } of wInst) if (!shadowOnly.includes(im)) im.visible = !cp;
+      const cull = cp && !this.otherSeat;   // the masks are measured from the driver's seat: the co-driver's seat (main.js sets otherSeat) sees the whole body
+      for (const [o, g, cg] of cockpitSet) { o.geometry = cull && cg ? cg : g; o.visible = !cull || !!cg; }
+      if (wheelsHidden) for (const { im } of wInst) if (!shadowOnly.includes(im)) im.visible = !cull;
       if (lowCab) { const lc = mode === 'chase'; interior.visible = swNode.visible = !lc; lowCab.interior.visible = lowCab.sw.visible = lc; }
     },
     sync(veh) {

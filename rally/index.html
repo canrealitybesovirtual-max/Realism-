@@ -12,42 +12,6 @@
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:var(--f-m)/1.45 var(--font);overflow:hidden}
 canvas{display:block}
 button,select,input{font:inherit;color:inherit}
-#menu{position:fixed;inset:0;overflow:auto;z-index:5;background:
- linear-gradient(115deg,transparent 0 62%,#ffc21a0d 62% 66%,transparent 66% 70%,#ff5a360b 70% 72%,transparent 72%),
- radial-gradient(ellipse 90% 70% at 70% 0%,#1f2b38 0%,#0a0e13 60%,#05070a 100%)}
-#menu .wrap{max-width:1080px;margin:0 auto;padding:clamp(16px,4vh,44px) clamp(14px,3vw,32px) 40px}
-#menu header{display:flex;align-items:center;gap:16px;margin-bottom:22px;animation:rise var(--t-med) var(--ease) both}
-#menu .logo{width:58px;height:58px;flex:none}
-#menu h1{margin:0;font:italic 900 var(--f-xxl)/1 var(--font);letter-spacing:.04em;text-transform:uppercase}
-#menu h1 b{color:var(--accent)}
-#menu .sub{color:var(--ink-2);margin-top:4px}
-#menu .grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px}
-@media (max-width:820px){#menu .grid{grid-template-columns:1fr}}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-l);padding:18px 20px;box-shadow:var(--sh);animation:rise var(--t-med) var(--ease) both}
-.card:nth-child(2){animation-delay:.06s}
-.card h2{display:flex;align-items:center;gap:9px;margin:0 0 12px;font:800 var(--f-s)/1 var(--font);letter-spacing:.16em;text-transform:uppercase;color:var(--ink-2)}
-.card h2 svg{width:18px;height:18px;color:var(--accent)}
-.card h2::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--line-2),transparent)}
-#menu label{display:flex;justify-content:space-between;align-items:center;margin:8px 0;gap:12px;color:var(--ink-2)}
-#menu input[type=range]{width:150px;padding:0;accent-color:var(--accent)}
-#menu output{width:44px;text-align:right;color:var(--accent);font:600 var(--f-s) var(--mono)}
-#menu input:not([type=range]),#menu select{background:#0a0e12;color:var(--ink);border:1px solid var(--line-2);border-radius:var(--r-s);padding:7px 9px;width:220px;max-width:58%;transition:border-color var(--t-fast)}
-#menu input:hover,#menu select:hover{border-color:#4a5b6b}
-#menu input:focus-visible,#menu select:focus-visible,#menu summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#menu details summary{cursor:pointer;margin:10px 0;color:var(--ink-2);font-weight:600}
-#menu .row{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
-#menu button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 14px;font-weight:700;border-radius:var(--r-m);border:1px solid var(--line-2);background:var(--panel-2);color:var(--ink);cursor:pointer;transition:transform var(--t-fast) var(--ease),background var(--t-fast),border-color var(--t-fast)}
-#menu button:hover{background:#1e2731;border-color:#4a5b6b;transform:translateY(-1px)}
-#menu button:active{transform:translateY(1px)}
-#menu button svg{width:18px;height:18px}
-#menu button.go{background:linear-gradient(180deg,#ffd24a,var(--accent));color:var(--accent-ink);border-color:var(--accent);font:italic 900 var(--f-l)/1 var(--font);letter-spacing:.06em;text-transform:uppercase;padding:15px 16px;box-shadow:0 6px 24px #ffc21a33}
-#menu button.go:hover{background:linear-gradient(180deg,#ffe07a,#ffc93a)}
-#menu button.vr{font:italic 900 var(--f-l)/1 var(--font);letter-spacing:.06em;text-transform:uppercase;padding:15px 16px}
-#menu button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-#menu .note{color:var(--mute);font-size:var(--f-s);margin-top:12px}
-#menu #code{font:var(--f-s) var(--mono);color:var(--ink-2);background:#0a0e12;border:1px dashed var(--line-2);border-radius:var(--r-s);padding:6px 9px;word-break:break-all}
-#menu .keys{columns:2 260px;column-gap:24px}#menu .keys p{margin:0 0 8px;break-inside:avoid}
-#menu kbd{font:600 var(--f-xs) var(--mono);padding:1px 5px;border:1px solid var(--line-2);border-bottom-width:2px;border-radius:4px;background:#0a0e12;color:var(--ink)}
 #hud{position:fixed;left:16px;bottom:14px;font:600 15px var(--mono);text-shadow:0 1px 3px #000;pointer-events:none}
 #hud .big{font:italic 800 42px/1 var(--font)}
 #note{position:fixed;left:50%;top:18%;transform:translateX(-50%);font:800 22px var(--font);text-shadow:0 2px 6px #000;pointer-events:none;text-align:center}
@@ -57,40 +21,106 @@ button,select,input{font:inherit;color:inherit}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}
 </style>
+<link rel="stylesheet" href="./src/ui/flow.css">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
 <link rel="modulepreload" href="./vendor/three/build/three.module.js"><link rel="modulepreload" href="./src/main.js"><link rel="modulepreload" href="./src/gen/world.js"><link rel="modulepreload" href="./src/gen/road.js"><link rel="modulepreload" href="./src/render/look.js"><link rel="modulepreload" href="./src/render/materials.js"><link rel="modulepreload" href="./src/render/sky.js"><link rel="modulepreload" href="./src/render/veg.js"><link rel="modulepreload" href="./src/world/chunks.js"><link rel="modulepreload" href="./src/car/vehicle.js"><link rel="modulepreload" href="./src/car/carModel.js"><link rel="modulepreload" href="./src/fx/audio.js"><link rel="modulepreload" href="./src/stage/dressing.js"><link rel="modulepreload" href="./src/ui/settings.js"><link rel="modulepreload" href="./src/ui/panel.js"><link rel="modulepreload" href="./vendor/three/addons/loaders/GLTFLoader.js">
 </head><body>
-<div id="menu"><div class="wrap">
-  <header><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><path d="M8 50 L30 10 L40 10 L18 50Z" fill="#ffc21a"/><path d="M24 50 L46 10 L56 10 L34 50Z" fill="#ff5a36"/><path d="M4 54h56" stroke="#eef1f4" stroke-width="3" stroke-dasharray="6 4"/></svg>
-    <div><h1>Rally <b>VR</b></h1><div class="sub">Procedural stages. Same seed, same stage, for everyone.</div></div></header>
-  <div class="grid">
-  <section class="card" aria-labelledby="hStage"><h2 id="hStage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20c4-1 4-6 8-7s6 3 10-1"/><circle cx="3" cy="20" r="1.5"/><path d="M21 12V4l-4 2 4 2"/></svg>Stage</h2>
-  <div><label>Stage seed <input id="seed" value="1977"></label>
-  <label>Biome <select id="biome"><option value="forest">Dense forest (gravel)</option><option value="snow">Snow forest</option><option value="mountain">Mountain roads</option><option value="desert">Desert</option><option value="mud">Muddy countryside</option><option value="tarmac">Wet asphalt</option></select></label>
-  <label>Weather <select id="weather"><option value="clear">Clear</option><option value="overcast">Overcast</option><option value="rain">Rain</option><option value="fog">Fog</option><option value="snow">Snowfall</option></select></label>
-  <label>Length (km) <input id="km" type="number" min="2" max="30" value="12"></label>
-  <details id="modsBox"><summary>Seed modifiers</summary><div id="mods"></div></details>
-  <div class="note" id="code"></div></div>
-  </section>
-  <section class="card" aria-labelledby="hCar"><h2 id="hCar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15l2-6h11l4 4h1v4H3z"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>Car and race</h2>
-  <label>Car <select id="car"><option value="fabia">Skoda Fabia R5</option><option value="rallycar">Rally Car (CC-BY-NC, dev only)</option></select></label>
-  <label>Drivetrain <select id="drive"><option value="awd">AWD</option><option value="rwd">RWD</option><option value="fwd">FWD</option></select></label>
-  <label>Quality <select id="quality"><option value="auto">Auto</option><option value="pc">PC / PC VR</option><option value="quest">Quest 3 standalone</option></select></label>
-  <label>VR comfort <span style="display:flex;gap:6px;max-width:58%"><select id="vrHorizon" title="Horizon lock keeps your head level when the car rolls" style="width:107px"><option value="0">Horizon: car</option><option value="1">Horizon: level</option></select><select id="vrVignette" title="Darken the edges of the view on big jolts" style="width:107px"><option value="1">Vignette on</option><option value="0">Vignette off</option></select></span></label>
-  <label>Multiplayer <select id="mp"><option value="solo">Solo</option><option value="host">Host race</option><option value="join">Join race</option><option value="codriver">Co-driver (join)</option></select></label>
-  <label id="codeRow" hidden>Room code <input id="room" placeholder="4 digits"></label>
-  <label id="nameRow">Driver name <input id="pname" maxlength="16" placeholder="shown on the results board"></label>
-  <div class="row"><button class="go" id="play"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>Drive</button><button class="vr" id="vr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="7" width="20" height="11" rx="3"/><circle cx="8" cy="12.5" r="2"/><circle cx="16" cy="12.5" r="2"/></svg>Drive in VR</button></div>
-  <div class="note" id="load" role="status"></div>
-  </section>
+<div id="menu" data-step="title">
+<canvas id="flBgMap" aria-hidden="true"></canvas><div class="fl-stripes" aria-hidden="true"></div>
+<header class="fl-top">
+  <button class="fl-brand" data-go="title" title="Title screen"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><path d="M8 50 L30 10 L40 10 L18 50Z" fill="#ffc21a"/><path d="M24 50 L46 10 L56 10 L34 50Z" fill="#ff5a36"/><path d="M4 54h56" stroke="#eef1f4" stroke-width="3" stroke-dasharray="6 4"/></svg><span>Rally <b>VR</b></span></button>
+  <nav class="fl-steps" aria-label="Pre-race steps"><button data-go="stage"><i>1</i>Stage</button><span class="fl-link"></span><button data-go="car"><i>2</i>Car</button><span class="fl-link"></span><button data-go="drive"><i>3</i>Drive</button></nav>
+  <div class="fl-tools"><span class="fl-money" id="flMoney" title="Prize money (garage wallet)"></span><button id="helpBtn" class="fl-icon" title="Controls"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17v.5"/></svg></button><button id="settingsBtn" class="fl-icon" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12l2-1-1-3-2 .3-1.3-1.4.3-2-3-1-1 2h-2l-1-2-3 1 .3 2L6.3 7.6 4.3 7.3 3.3 10l2 1v2l-2 1 1 3 2-.3 1.4 1.4-.3 2 3 1 1-2h2l1 2 3-1-.3-2 1.4-1.4 2 .3 1-3-2-1z"/></svg></button><button id="creditsBtn" class="fl-icon" title="Credits"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5v.5"/></svg></button></div>
+</header>
+<main class="fl-screens">
+<section class="fl-screen fl-title" data-screen="title" aria-label="Title">
+  <div class="fl-hero">
+    <div class="fl-kicker">Procedural rally stages · desktop and VR</div>
+    <h1>Rally<b>VR</b></h1>
+    <p class="fl-tag">Same seed, same stage, for everyone. Pick a stage, build your car, drive it.</p>
+    <div class="fl-cta"><button class="go" id="flStart"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>Start</button><button id="flQuick" class="ghost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 4 14h7l-1 7 9-11h-7z"/></svg>Quick drive</button></div>
+    <div class="fl-last" id="flLast"></div>
   </div>
-  <details class="card" style="margin-top:18px"><summary>Controls</summary><div class="note keys">
+  <div class="fl-hint"><kbd>Enter</kbd> / <kbd>A</kbd> select · <kbd>Esc</kbd> / <kbd>B</kbd> back · <kbd>PgUp</kbd><kbd>PgDn</kbd> / <kbd>LB</kbd><kbd>RB</kbd> steps</div>
+</section>
+
+<section class="fl-screen fl-stage" data-screen="stage" aria-label="Stage">
+  <div class="fl-glass fl-side fl-scroll">
+    <h2>Stage seed</h2>
+    <div class="fl-seed"><input id="seed" value="1977" spellcheck="false" autocomplete="off" aria-label="Stage seed"><button id="flRandom" class="fl-icon" title="Random seed"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4zM8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01"/></svg></button><button id="flDaily" title="Today's daily stage: the same for every player"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg>Daily</button></div>
+    <div class="fl-sub" id="flDailyNote"></div>
+    <div id="flApproved"></div>
+    <h2>Biome</h2>
+    <div class="fl-biomes" id="flBiomes"></div>
+    <h2>Weather</h2>
+    <div class="fl-pills" id="flWeather"></div>
+    <h2>Time of day</h2>
+    <div class="fl-pills" id="flTod"></div>
+    <h2>Length <output id="kmOut">12 km</output></h2>
+    <input id="km" type="range" min="2" max="30" step="1" value="12" aria-label="Stage length (km)">
+    <div class="fl-hidden" aria-hidden="true">
+      <select id="biome" tabindex="-1"><option value="forest">Dense forest (gravel)</option><option value="snow">Snow forest</option><option value="mountain">Mountain roads</option><option value="desert">Desert</option><option value="mud">Muddy countryside</option><option value="tarmac">Wet asphalt</option></select>
+      <select id="weather" tabindex="-1"><option value="clear">Clear</option><option value="overcast">Overcast</option><option value="rain">Rain</option><option value="fog">Fog</option><option value="snow">Snowfall</option></select>
+      <select id="tod" tabindex="-1"><option value="seed">Seed</option><option value="dawn">Dawn</option><option value="morning">Morning</option><option value="midday">Midday</option><option value="afternoon">Afternoon</option><option value="dusk">Dusk</option></select>
+    </div>
+  </div>
+  <div class="fl-main">
+    <div class="fl-glass fl-mapcard">
+      <canvas id="flMap" aria-label="Route map of the stage"></canvas>
+      <div class="fl-maphead"><div><div class="fl-mtitle" id="flMapTitle"></div><div class="fl-sub" id="flMapSub"></div></div><div class="fl-busy" id="flBusy" aria-hidden="true"></div></div>
+      <div class="fl-stats" id="flStats"></div>
+    </div>
+    <div class="fl-glass fl-modcard"><h2>Seed modifiers <button id="flModReset" class="fl-link-btn">Reset</button></h2><details id="modsBox" open><summary hidden>Seed modifiers</summary><div id="mods"></div></details></div>
+  </div>
+</section>
+
+<section class="fl-screen fl-car" data-screen="car" aria-label="Car">
+  <div class="fl-tt" id="flTT">
+    <div class="fl-tthead"><div class="fl-mtitle" id="flCarName"></div><div class="fl-sub" id="flCarSub"></div></div>
+    <div class="fl-ttviews" id="flViews"></div>
+    <div class="fl-tthint">Drag to turn · scroll or pinch to zoom · right stick on a pad</div>
+    <div class="fl-ttload" id="flTTLoad">Loading the car…</div>
+  </div>
+  <div class="fl-glass fl-side fl-carside">
+    <div class="fl-tabs" role="tablist" id="flTabs"></div>
+    <div class="fl-scroll fl-tabbody" id="flTabBody"></div>
+  </div>
+  <div class="fl-hidden" aria-hidden="true"><select id="car" tabindex="-1"></select><select id="drive" tabindex="-1"><option value="awd">AWD</option><option value="rwd">RWD</option><option value="fwd">FWD</option></select></div>
+</section>
+
+<section class="fl-screen fl-drive" data-screen="drive" aria-label="Drive">
+  <div class="fl-glass fl-summary">
+    <h2>Your run</h2>
+    <div class="fl-mmwrap"><canvas id="flMiniMap" aria-label="Route map"></canvas><img id="flCarSnap" alt="Your car" hidden></div>
+    <div class="fl-sumrows" id="flSummary"></div>
+  </div>
+  <div class="fl-glass fl-side fl-scroll fl-opts">
+    <h2>Race</h2>
+    <label>Multiplayer <select id="mp"><option value="solo">Solo</option><option value="host">Host race</option><option value="join">Join race</option><option value="codriver">Co-driver (join)</option></select></label>
+    <label id="codeRow" hidden>Room code <input id="room" placeholder="4 digits" inputmode="numeric"></label>
+    <label id="nameRow">Driver name <input id="pname" maxlength="16" placeholder="shown on the results board"></label>
+    <h2>Device</h2>
+    <label>Quality <select id="quality"><option value="auto">Auto</option><option value="pc">PC / PC VR</option><option value="quest">Quest 3 standalone</option></select></label>
+    <label>VR horizon <select id="vrHorizon" title="Horizon lock keeps your head level when the car rolls"><option value="0">Follows the car</option><option value="1">Level</option></select></label>
+    <label>VR vignette <select id="vrVignette" title="Darken the edges of the view on big jolts"><option value="1">On</option><option value="0">Off</option></select></label>
+    <div class="fl-go"><button class="go" id="play"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>Start stage</button><button class="vr" id="vr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 7h20v11H2zM8 12.5h.01M16 12.5h.01"/></svg>Start in VR</button></div>
+    <div class="note" id="load" role="status"></div>
+  </div>
+</section>
+</main>
+<footer class="fl-foot">
+  <button class="fl-back" id="flBack"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Back</button>
+  <div class="fl-code"><span id="code"></span><button id="flCopy" class="fl-link-btn" title="Copy the stage code">Copy</button></div>
+  <button class="go fl-next" id="flNext">Next<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+</footer>
+<template id="flKeys"><div class="fl-keys">
   <p><b>Keys</b>: <kbd>W</kbd>/<kbd>S</kbd> or arrows throttle / brake, <kbd>A</kbd>/<kbd>D</kbd> steer, <kbd>Space</kbd> handbrake, <kbd>Q</kbd>/<kbd>E</kbd> gear down / up, <kbd>C</kbd> camera, <kbd>R</kbd> reset to road, <kbd>M</kbd> mini-map, <kbd>F3</kbd> profiler, <kbd>Esc</kbd> pause menu (restart, map, settings, quit).</p>
   <p><b>Pre-stage</b>: walk round the car with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> and the mouse (click to look), <kbd>G</kbd> garage / tuning, <kbd>Enter</kbd> or <kbd>F</kbd> at the door gets in. Pad: left stick walks, right stick looks, Y garage, A gets in.</p>
   <p><b>Pad</b>: triggers, left stick, A/B gears, X handbrake, Start / Menu pause menu.</p>
   <p><b>VR</b>: grab the wheel with the grips (one or both hands), right trigger throttle, left trigger brake, X handbrake, A / B gears, Y reset, hold Y pause panel, right stick click recentre, left stick click horizon lock. Pre-stage: left stick walks, right stick turns, A gets in.</p>
-  <p><b>Multiplayer</b>: host presses Enter (pad A) to start each run, B shows the board, V picks the car you watch, co-driver: E / Space / A calls the next note.</p></div></details>
-</div></div>
+  <p><b>Multiplayer</b>: host presses Enter (pad A) to start each run, B shows the board, V picks the car you watch, co-driver: E / Space / A calls the next note.</p>
+  <p><b>Menus</b>: arrows / d-pad move, <kbd>Enter</kbd> / A selects, <kbd>Esc</kbd> / B goes back, <kbd>PgUp</kbd> <kbd>PgDn</kbd> / LB RB change step, the right stick turns the car on the car screen.</p></div></template>
+</div>
 <div id="hud"></div><div id="note"></div><div id="pace" style="position:fixed;left:50%;top:8%;transform:translateX(-50%);font:700 26px system-ui;color:#ffcf4a;text-shadow:0 2px 6px #000;pointer-events:none"></div><div id="prof"></div>
 <script type="module" src="./src/main.js"></script>
 </body></html>

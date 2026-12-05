@@ -1,4 +1,4 @@
-// Combination matrix: one Quest-quality stage per biome x weather class (plus modifier extremes), in the real
+// Combination matrix: one Quest-quality stage per biome x weather class (plus modifier extremes, one pre-stage run, one PC-quality run), in the real
 // game page (headless Chromium + SwiftShader, ?auto&quality=quest&nocount&autopilot). Per run: no page /
 // console errors, the run phase is reached, the mirror image is not black, trees are present when the tree
 // density is above 0 (and none at trees 0), ground cover exists (outside the desert), the road material
@@ -25,7 +25,8 @@ const RUNS = [
   { biome: 'mud', weather: 'rain' },
   { biome: 'mud', weather: 'overcast', mods: { relief: 0, width: 1.4 } },
   { biome: 'tarmac', weather: 'rain' },
-  { biome: 'tarmac', weather: 'snow', mods: { road: 'snow', width: 0.7 } },
+  { biome: 'tarmac', weather: 'snow', mods: { road: 'snow', width: 0.7 }, prestage: true },   // + the pre-stage walk-round, map board, get in
+  { biome: 'mud', weather: 'fog', quality: 'pc' },                                          // PC profile: post chain, 3 cascades, full textures
 ];
 async function waitFor(page, fn, ms) { const t = Date.now(); while (Date.now() - t < ms) { try { const v = await page.evaluate(fn); if (v) return v; } catch { /* busy */ } await sleep(1000); } return null; }
 async function one(browser, R, i) {
@@ -35,10 +36,17 @@ async function one(browser, R, i) {
   page.on('pageerror', e => res.errs.push('pageerror: ' + e.message)); page.on('crash', () => res.errs.push('page crashed'));
   page.on('console', m => { if (m.type() === 'error' && !IGNORE.test(m.text())) res.errs.push('console: ' + m.text().slice(0, 200)); });
   const q = new URLSearchParams({ seed: '1977', biome: R.biome, weather: R.weather, km: '4', ...(R.mods || {}) });
-  const url = `${BASE}/index.html?auto&quality=quest&nocount&nosw&autopilot&cam=chase&${q}`;
+  const url = `${BASE}/index.html?auto&quality=${R.quality || 'quest'}&nocount&nosw&autopilot&cam=chase${R.prestage ? '&prestage' : ''}&${q}`;
   const t0 = Date.now();
   try {
     await page.goto(url);
+    if (R.prestage) {   // walk-round before the start: the map board stands in the scene, get in once the stage is ready
+      const pre = await waitFor(page, () => window.__rally?.()?.st?.phase === 'prestage', WALL);
+      check(pre, 'pre-stage phase reached');
+      if (pre) { const rd = await waitFor(page, () => { const G = window.__rally(); return G.st.ready && { board: !!G.board?.group?.parent, cam: G.prestage.active }; }, WALL);
+        check(rd && rd.board && rd.cam, `pre-stage: stage ready, map board in the scene, walk camera active (${JSON.stringify(rd)})`);
+        await page.evaluate(() => window.__rally().prestage.getIn()); }
+    }
     const ph = await waitFor(page, () => window.__rally?.()?.st?.phase === 'run', WALL);
     res.load = ((Date.now() - t0) / 1000).toFixed(0);
     check(ph, `phase reaches run (${res.load} s)`);
@@ -79,15 +87,16 @@ async function one(browser, R, i) {
     // the three desktop cameras: C cycles chase -> bonnet -> cockpit -> chase; each puts the camera somewhere else
     const pos = [];
     for (let k = 0; k < 3; k++) {
-      await page.keyboard.press('KeyC'); await sleep(2500);
+      const m0 = await page.evaluate(() => window.__rally().getCam());   // one press per frame: wait until the frame loop took it (SwiftShader: ~1 fps)
+      await page.keyboard.press('KeyC'); await waitFor(page, `window.__rally().getCam() !== ${m0}`, 30000); await sleep(3000);
       pos.push(await page.evaluate(() => { const G = window.__rally(), p = G.camera.getWorldPosition(new G.camera.position.constructor()), c = G.car.root.worldToLocal(p.clone()); return { m: G.getCam(), c: [c.x, c.y, c.z], cock: G.car.cockpit.visible }; }));
     }
     const modes = pos.map(p => p.m).join(','), dif = (a, b) => Math.hypot(a.c[0] - b.c[0], a.c[1] - b.c[1], a.c[2] - b.c[2]);
     check(modes === '2,0,1' && dif(pos[0], pos[1]) > 0.3 && dif(pos[1], pos[2]) > 1, `desktop cameras cycle (${modes}; cockpit shown only in cockpit: ${pos.map(p => p.cock).join(',')})`);
     check(pos[1].cock && !pos[2].cock, 'cockpit visibility follows the camera');
     fs.mkdirSync(SHOTS, { recursive: true });
-    await page.keyboard.press('KeyC'); await sleep(2500);   // back to chase for the screenshot
-    await page.screenshot({ path: path.join(SHOTS, `${String(i + 1).padStart(2, '0')}-${R.biome}-${R.weather}.png`) });
+    await page.keyboard.press('KeyC'); await waitFor(page, () => window.__rally().getCam() === 1, 30000); await sleep(4000);   // back to chase for the screenshot
+    await page.screenshot({ timeout: 120000, path: path.join(SHOTS, `${String(i + 1).padStart(2, '0')}-${R.biome}-${R.weather}.png`) });
   } catch (e) { res.errs.push('test: ' + e.message); }
   finally { res.secs = ((Date.now() - t0) / 1000).toFixed(0); await ctx.close().catch(() => {}); }
   return res;

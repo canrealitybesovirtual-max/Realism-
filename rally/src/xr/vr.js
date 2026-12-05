@@ -413,14 +413,15 @@ export class VRSeat {
   }
   // ---- comfort vignette on big jolts (landings, crashes, violent roll / pitch rates)
   vignette(dt, veh) {
-    if (!this.opt.vignette) { this.vig.visible = false; this.vigS = 0; return; }
+    const force = this.forceVig || 0;   // getting in (src/ui/entry.js): the edges fade while the view moves, whatever the option
+    if (!this.opt.vignette) { this.vigS = 0; this.vig.material.uniforms.s.value = force; this.vig.visible = force > 0.02; return; }
     if (this.haveV && dt > 0) { const a = this._v.copy(veh.v).sub(this.vPrev).divideScalar(dt); this.aS.lerp(a, 1 - Math.exp(-dt / 0.06)); }
     this.vPrev.copy(veh.v); this.haveV = true;
     const fwd = this._m.makeRotationFromQuaternion(veh.q), up = this._hy.setFromMatrixColumn(fwd, 1), yawRate = veh.w.dot(up);
     const rollPitch = Math.sqrt(Math.max(0, veh.w.lengthSq() - yawRate * yawRate));
     const want = Math.min(0.85, clamp01((this.aS.length() - 14) / 24) + clamp01((rollPitch - 1.3) / 3));
     this.vigS += (want - this.vigS) * (1 - Math.exp(-dt * (want > this.vigS ? 14 : 1.6)));
-    this.vig.material.uniforms.s.value = this.vigS; this.vig.visible = this.vigS > 0.02;
+    const s = Math.max(this.vigS, force); this.vig.material.uniforms.s.value = s; this.vig.visible = s > 0.02;
   }
   // ---- fixed foveation from the quality profile, raised while frames are late
   foveation(dt) {

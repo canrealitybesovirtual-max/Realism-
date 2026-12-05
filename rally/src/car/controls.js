@@ -139,7 +139,7 @@ export function buildControls(id, interior, model) {
 // door mirror housing, which carries no door glass of its own); hinge: [x, z] of the front hinge line;
 // open: rad at full opening (the rear edge swings outward).
 const DOOR = {
-  fabia: { side: 1, x: 0.655, poly: [[0.845, 0.24], [0.845, 0.9], [0.788, 0.923], [0.254, 1.287], [-0.228, 1.306], [-0.21, 0.24]],
+  fabia: { side: 1, x: 0.655, poly: [[0.845, 0.24], [0.845, 0.9], [0.8, 0.93], [0.262, 1.315], [-0.235, 1.33], [-0.21, 0.24]],
     skip: [[0.75, 0.88, 0.45, 1.0, 1.03, 0.7]], hinge: [0.875, 0.835], open: 1.15 },
 };
 const inPoly = (P, z, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [zi, yi] = P[i], [zj, yj] = P[j]; if ((yi > y) !== (yj > y) && z < (zj - zi) * (y - yi) / (yj - yi) + zi) c = !c; } return c; };

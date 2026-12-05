@@ -57,13 +57,13 @@ export class Chunks {
   onFar(d) {
     this.farBusy = false;
     if (!this.farMat) {
-      this.farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 });
+      this.farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });   // no polygon offset: at grazing angles it pushed the raised canopy behind the real terrain (bare ground sinks 6 m instead)
       // the coarse horizon grid (50-110 m cells) bridges hollows inside the streamed radius and poked
       // up through the real terrain as flat pale sheets: never drawn inside FARFADE.x (where the impostors are
       // still whole); out to the streamed radius R its bare ground sinks 6 m under the real terrain, only the canopy shows.
       // The canopy (aCan: the stand's tree height, src/gen/chunk.js standCanopy) rises over FARFADE.xy, where the
       // impostors dither out, so the forest's outline is handed over at the same height, not dropped at the chunk edge.
-      const inner = { value: FARFADE.value.x }, outer = { value: this.q.view };
+      const inner = { get value() { return FARFADE.value.x; } }, outer = { value: this.q.view };
       this.farMat.onBeforeCompile = s => {
         s.uniforms.uFarIn = inner; s.uniforms.uFarR = outer; s.uniforms.uFarFade = FARFADE;
         s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan; uniform float uFarR; uniform vec4 uFarFade; varying vec3 vFarW; varying float vCan;')
@@ -84,7 +84,11 @@ export class Chunks {
           .replace('#include <color_fragment>', `#include <color_fragment>
             { vec2 cp = vFarW.xz / 4.2; float px = length(fwidth(cp)), vis = 1. - smoothstep(.35, 1.1, px);
               float c = crowns(cp), crown = 1. - smoothstep(.25, .75, c);   // 1 on a crown, 0 in the gaps
-              diffuseColor.rgb *= mix(1., mix(.45, 1.35, crown), clamp(vCan * 1.4, 0., 1.) * vis); }`);
+              diffuseColor.rgb *= mix(1., mix(.45, 1.35, crown), clamp(vCan * 1.4, 0., 1.) * vis); }`)
+          // a canopy is porous, not a smooth surface: seen at a grazing angle its Fresnel sky reflection made the
+          // far forest as pale as bare ground (the impostors cut theirs the same way, src/render/veg.js)
+          .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+            { float cf = clamp(vCan * 2., 0., 1.); reflectedLight.directSpecular *= 1. - .85 * cf; reflectedLight.indirectSpecular *= 1. - .85 * cf; }`);
       };
       this.farMat.customProgramCacheKey = () => 'far5';
     }

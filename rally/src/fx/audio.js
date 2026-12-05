@@ -296,5 +296,14 @@ export class CarAudio {
     else if (/cone|bollard|post|tape/.test(kind)) this.shot('impact/hood_impact', { gain: 0.25 + k * 0.4, rate: 1.3 + rnd() * 0.3, lp: 5000 });
     else this.shot('impact/clank_collision', { gain: 0.3 + k * 0.5, rate: 1.1 });
   }
+  // the driver's door (src/ui/entry.js): open = the latch; shut = a body thump (recorded panel hit, slowed and
+  // muffled) under a synthesised low thud and the latch catching
+  door(open) {
+    if (!this.ctx) return;
+    this.burst(0.035, 2600, 0.18, 'bandpass'); setTimeout(() => this.ctx && this.burst(0.025, 1700, 0.12, 'bandpass'), open ? 70 : 40);
+    if (open) { this.shot('gearbox/gear_select', { gain: 0.22, rate: 1.5, lp: 4000 }); return; }
+    this.burst(0.24, 85, 1.0, 'lowpass'); this.burst(0.09, 320, 0.35, 'lowpass');
+    this.shot('impact/hood_impact', { gain: 0.5, rate: 0.72, lp: 1100 });
+  }
   beep(f) { if (!this.ctx) return; const A = this.ctx, o = A.createOscillator(), g = A.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0.2, A.currentTime); g.gain.exponentialRampToValueAtTime(0.001, A.currentTime + 0.35); o.connect(g).connect(this.out); o.start(); o.stop(A.currentTime + 0.4); }
 }

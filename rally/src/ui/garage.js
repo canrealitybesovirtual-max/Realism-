@@ -4,6 +4,7 @@
 // change is applied to it at once (applySetup without re-seating) and the summary shows the result.
 import { Modal, el, icon } from './panel.js';
 import { TUNABLES, COMPOUNDS, UPGRADES, getGarage, setSetup, rangeOf, nextTier, buy, repair, repairCost, applySetup, autoCompound, defaultSetup } from '../car/setup.js';
+import { surfaceOf } from '../gen/world.js';
 
 // What moving each tunable does, below / above the stock value (rally engineers' rules of thumb).
 const FX = {
@@ -161,4 +162,4 @@ function build() {
   }
 }
 // main surface of a world when the caller only has the world (biome default)
-const mainSurface = w => ({ snow: 'snow', tarmac: 'asphalt' }[w.biome] || 'gravel');
+const mainSurface = w => { const s = surfaceOf(w); return s === 'mixed' ? 'gravel' : s; };   // the road modifier wins over the biome default

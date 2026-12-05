@@ -385,6 +385,7 @@ recording would fill them.
 - "Skoda Fabia R5 Rally Car" by SenturyUK (https://sketchfab.com/3d-models/skoda-fabia-r5-rally-car-fe062f0fd05e43a6a32a88a1aa39ef14), CC BY 4.0 (from the GLB's asset metadata). The default player car, exterior and its own cockpit, and other players' cars. Changes: baked to metres in the car frame, wheels split per corner, simplified (LOD0 / LOD1), livery map re-linked to the body, textures to WebP, quantized (assets/cars/fabia*.glb, tools/build_cars.mjs). The livery carries Škoda / sponsor trademarks: replace it before any commercial release.
 - "Rally Car" by SpatialNeglect (https://sketchfab.com/3d-models/rally-car-e0dfd3b6d19947df85002fd8de0a3a02), CC BY-NC 4.0 (NON-COMMERCIAL, development only): the selectable second car (menu "Car", ?car=rallycar), complete with cockpit and driver. Not used in the default car (the Fabia's own cockpit fitted better). Changes as for the Fabia (assets/cars/rallycar*.glb). Remove before any commercial release.
 - "car racer driver, T pose" by Chenzoss (https://sketchfab.com/3d-models/car-racer-driver-t-pose-938a6ebaa28e46f380240b43a8c2a008), CC BY 4.0. Changes: rescaled, auto-rigged to a Mixamo skeleton, seated poses added, simplified, textures re-encoded (assets/characters/driver_rigged*.glb).
+- "generic-hand" left / right hand models from WebXR Input Profiles (@webxr-input-profiles/assets 1.0.20, https://github.com/immersive-web/webxr-input-profiles), Copyright (c) 2019 Amazon, MIT License (assets/characters/hands/LICENSE-webxr-input-profiles.md). The driver's five-finger glove hands. Changes: none to the files (assets/characters/hands/left.glb, right.glb); the racing-glove colours are vertex colours set at load (src/people/hands.js).
 - "Hay bales" by Zbrojmistrz (https://sketchfab.com/3d-models/hay-bales-d6e087f9a2a9416c94918f0503943c17), CC BY 4.0. Changes: one bale of the pair kept, LOD, textures re-encoded (assets/props/hay_bale_*.glb).
 - "Traffic Cones" by NotAnotherApocalypticCo. (https://sketchfab.com/3d-models/traffic-cones-e03b1d2dfdc0416bb8324d15573ea60c), CC BY 4.0. Changes: set split into single pieces, LOD, textures re-encoded (assets/props/traffic_*.glb).
 - "Tent canopy rectangular" by MozillaHubs (https://sketchfab.com/3d-models/tent-canopy-rectangular-256b7c9e92d54a49af295be120b5ec59), CC BY 4.0. Changes: rescaled, double-sided, textures re-encoded (assets/props/tent_canopy_*.glb).
@@ -478,6 +479,19 @@ Notes:
 - The cone set also holds tipped / stacked cones; the upright exemplars were taken. Pieces share one 1024 atlas
   (each file carries its own copy, ~0.3 MB; LOD1 512).
 
+### Driver glove hands -> assets/characters/hands/left.glb, right.glb (2 314 tris, 25 joints each, 95 KB, MIT)
+The WebXR Input Profiles "generic-hand" (Amazon, MIT; npm @webxr-input-profiles/assets 1.0.20, dist/profiles/generic-hand),
+the hand Quest-style hand tracking renders: one skinned mesh, 25 joints named and oriented like WebXR XRHand joints
+(wrist; thumb metacarpal / proximal / distal / tip; index..pinky metacarpal / proximal / intermediate / distal / tip;
+each joint -Z toward the fingertip, +Y the back of the hand). Searched first: Quaternius / Mixamo-style CC0 characters
+(the fingers would need the whole body swapped), ReadyPlayerMe (CC-BY-NC avatars); this one has real finger bones,
+is tiny and matches the tracked joints one to one. src/people/hands.js: bones flattened under one wrist-frame
+group, forward kinematics over the model's own bone lengths; poses rim (fingers round the rim, thumb along it),
+lever (fist, thumb over), open, ctrl (trigger curls the index, grip the other three, thumb down on a touched face
+button / thumb rest), track (XRHand joint rotations). Racing-glove look by vertex colour (no texture): blue back
+(the suit's blue), dark suede palm and finger pads, black cuff with a strap edge. Test sheet: tools/tests/hands.html
+(?close: one hand from four sides per pose).
+
 ### Driver (rigged here) -> assets/characters/driver_rigged.glb (19 677 tris, 1024 WebP, 692 KB) + driver_rigged_1.glb (4 999 tris, 512, 262 KB)
 "car racer driver, T pose" by Chenzoss (19.7k tris, not rigged), CC BY 4.0. tools/rig_driver.mjs rigs it to the
 65-bone Mixamo skeleton of anim_library.glb (same bone names, identity rest rotations, T-pose), so the library
@@ -493,6 +507,8 @@ clips play on it directly (src/people/driver.js adaptClip scales the Hips transl
   left by the clutch) and CoDriver (seated, an open pacenote book held palms-up in both hands, head down to read),
   both 4 s loops with a slow breath. Pose space: origin on the seat cushion under the hips, +Z forward;
   wheel / book reference points are in asset.extras.poseRef (wheelCenter [0, 0.455, 0.306], bookCenter [0, 0.396, 0.237]).
+- Gloves (Dec 5): the mittens are replaced in the game by rigged five-finger hands (below); loadDriver({ gloves: true })
+  scales the mitten's hand bone to nothing (its skin folds into the cuff) and puts a glove hand on each wrist.
 - Runtime: src/people/driver.js (loadDriver, setPose, playClip, setHands(left, right, {center, normal}) two-bone IK
   onto the rim with a grip frame, rimPoint / wheelFrame helpers, lookAt with clamped eased head / neck), src/people/ik.js.
 - Checked: library clips (Sitting Idle, Wave, Walk, Cheering, Clapping, Squat, Talking On Phone, Pointing) and the

@@ -235,6 +235,8 @@ const RTINT = { gravel: [1.0, 0.84, 0.64], mixed: [1.0, 0.86, 0.68], mud: [0.95,
 // bank ~0.35 m at the edge; tarmac nearly flat.
 export const PRF = { gravel: [0.06, 0.11, 0.02, 0], mixed: [0.06, 0.11, 0.02, 0], asphalt: [0, 0, 0.004, 0], mud: [0.06, 0.11, 0.07, 0], snow: [0.03, 0, 0.06, 0.34], sand: [0.05, 0.1, 0.035, 0] };
 const ALTK = { mixed: 0 };   // profile scale on the alt surface (mixed: the alt is tarmac)
+// profile scale at a road sample (gen/road.js SURF code) for a stage surface: the shader's altW * uAltK (fx.js RoadBits matches it)
+export const profScale = (surface, code) => code === ALTID[surface] ? (ALTK[surface] ?? 1) : 1;
 const WETBASE = { mud: 0.45 };   // standing water in the ruts whatever the weather
 // cross-section profile (vertex: displacement + slope + sun occlusion; same r1 as the fragment's tracks)
 const PROFILE = /* glsl */`

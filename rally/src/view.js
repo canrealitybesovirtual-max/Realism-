@@ -7,11 +7,30 @@ import { settings } from './ui/settings.js';
 const qY180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 const ROUGH = { gravel: 1, mud: 0.7, snow: 0.5, ice: 0.15, sand: 0.8, asphalt: 0.25, grass: 0.9 };
 
+// Bonnet camera point (car space): on the bonnet just ahead of the windscreen's lower edge, measured once
+// from the car model (a fixed point sat inside the GLB car's bonnet: the view was the engine bay). Rays
+// straight down the centre line find the windscreen (glass) and the bonnet in front of it. Also set as
+// car.bonnet for the VR bonnet view. Falls back to the old fixed point without a model.
+export function bonnetPoint(car, cogH) {
+  if (car.bonnet) return car.bonnet;
+  const fall = new THREE.Vector3(0, 0.95 - cogH, 0.9), ext = (car.exterior || []).filter(Boolean);
+  if (!ext.length) return (car.bonnet = fall);
+  car.root.updateMatrixWorld(true);
+  const M = car.root.matrixWorld, inv = M.clone().invert(), rc = new THREE.Raycaster(), o = new THREE.Vector3(), d = new THREE.Vector3(0, -1, 0).transformDirection(M);
+  const isGlass = ob => { for (let x = ob; x && x !== car.root; x = x.parent) if (/glass/i.test(x.name)) return true; return false; };
+  const hitAt = z => { rc.set(o.set(0, 4, z).applyMatrix4(M), d); const h = rc.intersectObjects(ext, true)[0]; return h ? { y: h.point.applyMatrix4(inv).y, glass: isGlass(h.object) } : null; };
+  let zg = null;
+  for (let z = 2.2; z > -0.5; z -= 0.02) { const h = hitAt(z); if (h?.glass) { zg = z; break; } }   // first glass from the front: the windscreen's lower edge
+  const z = zg === null ? null : zg + 0.14, h = z === null ? null : hitAt(z);
+  return (car.bonnet = h && !h.glass ? new THREE.Vector3(0, h.y + 0.14, z) : fall);
+}
+
 export class DesktopView {
   // car.eye: the driver's eye in car space (after any co-driver mirroring)
   constructor(camera, car, cogH) {
     this.camera = camera; this.car = car; this.cogH = cogH;
     this.eye0 = car.eye ? car.eye.clone() : new THREE.Vector3();
+    bonnetPoint(car, cogH);   // car.bonnet: also for the VR bonnet view
     this.chase = new THREE.Vector3(); this.look = new THREE.Vector3(); this.init = false;
     this.vPrev = new THREE.Vector3(); this.acc = new THREE.Vector3(); this.off = new THREE.Vector3(); this.offV = new THREE.Vector3();
     this._a = new THREE.Vector3(); this._b = new THREE.Vector3(); this._q = new THREE.Quaternion(); this.t = 0;
@@ -26,7 +45,7 @@ export class DesktopView {
     // body-frame acceleration (smoothed) and road vibration drive a sprung head offset
     if (dt > 0) { this._a.copy(veh.v).sub(this.vPrev).divideScalar(dt); this.vPrev.copy(veh.v); this.acc.lerp(this._a, 1 - Math.exp(-dt * 20)); }
     if (mode !== 1) {
-      const k = S.shake, eye = mode === 0 ? this.car.eye : this._b.set(0, 0.95 - this.cogH, 0.9);
+      const k = S.shake, eye = mode === 0 ? this.car.eye : this._b.copy(bonnetPoint(this.car, this.cogH));
       if (k > 0 && dt > 0) {
         this._q.copy(veh.q).invert(); const a = this._a.copy(this.acc).applyQuaternion(this._q);   // car frame
         const sp = Math.abs(veh.speed), rough = ROUGH[veh.wheels[0].surf] ?? 0.5;

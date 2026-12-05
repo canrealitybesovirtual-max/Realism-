@@ -38,7 +38,18 @@ async function waitFor(page, fn, arg, ms, what) { const t = Date.now(); while (D
       const wf = await walk(0, -1); check(wf.moved > 0.02 && wf.fwd > 0.95, 'VR pre-stage: left stick forward walks where the head looks', JSON.stringify(wf));
       const wr = await walk(1, 0); check(wr.moved > 0.02 && wr.right > 0.95, 'VR pre-stage: left stick right strafes to the right', JSON.stringify(wr));
       await waitFor(page, () => __rally().st.ready, null, 900000, 'stage ready in the pre-stage');
-      await page.evaluate(() => { const G = __rally(); G.prestage.getIn(); G.st.cd = 0.01; }); await waitFor(page, () => __rally().st.phase === 'run', null, 300000, 'in the car, run'); check(true, 'pre-stage: got in, run', T()); }
+      // getting in (src/ui/entry.js): the rig walks to the door and ducks in, the door opens, edges fade; A skips
+      const r0 = await page.evaluate(() => { const G = __rally(); G.prestage.getIn(); return { phase: G.st.phase, p: G.rig.position.toArray(), drv: G.car.crew.driver.root.visible }; });
+      const f1 = await page.evaluate(() => __rally().renderer.info.render.frame); await waitFor(page, f => __rally().renderer.info.render.frame >= f + 16, f1, 180000, 'entry frames');
+      const r1 = await page.evaluate(() => { const G = __rally(), up = new G.rig.position.constructor(0, 1, 0).applyQuaternion(G.rig.quaternion);
+        return { phase: G.st.phase, t: G.entry.t, door: G.car.door?.a ?? null, upY: up.y, drv: G.car.crew.driver.root.visible }; });
+      check(r0.phase === 'entry' && !r0.drv, 'VR get in: entry phase, the seat empty until the player is in it', JSON.stringify(r0.phase));
+      check(r1.phase === 'entry' && r1.door > 0.3 && r1.upY > 0.999, 'VR get in: the door opens, the horizon stays level while moving', JSON.stringify(r1));
+      await page.evaluate(() => __iwer.controllers.right.updateButtonValue('a-button', 1)); await sleep(1500); await page.evaluate(() => __iwer.controllers.right.updateButtonValue('a-button', 0));
+      await waitFor(page, () => __rally().st.phase === 'count', null, 300000, 'entry skipped -> countdown');
+      const r2 = await page.evaluate(() => { const G = __rally(); G.st.cd = 0.01; return { door: G.car.door?.a ?? null, drv: G.car.crew.driver.root.visible, vig: G.vrs.forceVig }; });
+      check(r2.door === 0 && r2.drv && !r2.vig, 'VR get in: A skips to the seat (door shut, driver in, no fade), countdown', JSON.stringify(r2));
+      await waitFor(page, () => __rally().st.phase === 'run', null, 300000, 'in the car, run'); check(true, 'pre-stage: got in, run', T()); }
     const info = await page.evaluate(() => { const G = __rally(), s = G.renderer.xr.getSession(); return { rate: G.vrs.rate, sup: s.supportedFrameRates ? [...s.supportedFrameRates] : null, fov: G.renderer.xr.getFoveation?.(), hud: G.vrs.hud.mesh.visible, vrdom: G.renderer.xr.isPresenting }; });
     const fc0 = await page.evaluate(() => window.__fc0 = __rally().renderer.info.render.frame); await sleep(20000);
     console.log('info  XR frames in 20 s:', await page.evaluate(() => __rally().renderer.info.render.frame - window.__fc0));

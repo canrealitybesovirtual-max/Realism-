@@ -180,14 +180,14 @@ export class VegPool {
   }
   // optical depth of the forest along the segment eye -> (tx, ty, tz), stopping `skip` m short of the target
   // (its own crown) and as soon as it reaches tMax
-  ray(px, py, pz, tx, ty, tz, skip, tMax) {
+  ray(px, py, pz, tx, ty, tz, skip, tMax, cone = false) {
     const dx = tx - px, dy = ty - py, dz = tz - pz, L = Math.sqrt(dx * dx + dz * dz), end = L - skip;
     let tau = 0, s = 3, lk = -1, g = null;
     while (s < end) {
       const st = s < 40 ? 2 : 4, f = s / L, x = px + dx * f, z = pz + dz * f;
       const gx = Math.floor(x / OC), gz = Math.floor(z / OC), k = gkey(gx >> 5, gz >> 5);
       if (k !== lk) { g = this.grid.get(k); lk = k; }
-      if (g) { const c = (gz & 31) * ON + (gx & 31), dn = g.dens[c], u = g.top[c] - py - dy * f; if (dn > 0 && u > 0) { tau += dn * st * Math.min(1, u / CONE); if (tau >= tMax) return tau; } }
+      if (g) { const c = (gz & 31) * ON + (gx & 31), dn = g.dens[c], u = g.top[c] - py - dy * f; if (dn > 0 && u > 0) { tau += cone ? dn * st * Math.min(1, u / CONE) : dn * st; if (tau >= tMax) return tau; } }
       s += st;
     }
     return tau;
@@ -197,12 +197,12 @@ export class VegPool {
   //  tip: also the ray to the very top (for culling: a tip seen over the trees in front keeps the tree)
   occTau(pos, e, i, K, lo, tMax, tip = false) {
     const tx = e.P[i * 3], ty = e.P[i * 3 + 1], tz = e.P[i * 3 + 2], sc = e.G[i * 2 + 1], H = K.H * sc, rc = K.D * 0.4 * sc, skip = rc + 1.5;
-    let t = tip ? this.ray(pos.x, pos.y, pos.z, tx, ty + H * 0.97, tz, skip, tMax) : tMax; if (t < lo) return t;
-    t = Math.min(t, this.ray(pos.x, pos.y, pos.z, tx, ty + H * 0.5, tz, skip, Math.min(t, tMax))); if (t < lo) return t;
-    t = Math.min(t, this.ray(pos.x, pos.y, pos.z, tx, ty + H * 0.85, tz, skip, Math.min(t, tMax))); if (t < lo) return t;
+    let t = tip ? this.ray(pos.x, pos.y, pos.z, tx, ty + H * 0.97, tz, skip, tMax, true) : tMax; if (t < lo) return t;   // culling: crowns as cones
+    t = Math.min(t, this.ray(pos.x, pos.y, pos.z, tx, ty + H * 0.5, tz, skip, Math.min(t, tMax), tip)); if (t < lo) return t;
+    t = Math.min(t, this.ray(pos.x, pos.y, pos.z, tx, ty + H * 0.85, tz, skip, Math.min(t, tMax), tip)); if (t < lo) return t;
     const dx = tx - pos.x, dz = tz - pos.z, l = Math.hypot(dx, dz) || 1, ox = -dz / l * rc, oz = dx / l * rc;
-    t = Math.min(t, this.ray(pos.x, pos.y, pos.z, tx + ox, ty + H * 0.5, tz + oz, skip, Math.min(t, tMax))); if (t < lo) return t;
-    return Math.min(t, this.ray(pos.x, pos.y, pos.z, tx - ox, ty + H * 0.5, tz - oz, skip, Math.min(t, tMax)));
+    t = Math.min(t, this.ray(pos.x, pos.y, pos.z, tx + ox, ty + H * 0.5, tz + oz, skip, Math.min(t, tMax), tip)); if (t < lo) return t;
+    return Math.min(t, this.ray(pos.x, pos.y, pos.z, tx - ox, ty + H * 0.5, tz - oz, skip, Math.min(t, tMax), tip));
   }
   // culling threshold for a tree: hysteresis (enter at 1.1 x occ.cull, leave at 0.8 x); 1.5 x when its tip is above
   // the eye (it would stand against the sky or a far slope if the forest in front were thinner than estimated)

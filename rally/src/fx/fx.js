@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { BIOMES, WEATHER, surfaceOf } from '../gen/world.js';
 import { height, deckY } from '../gen/terrain.js';
 import { DS } from '../gen/road.js';
-import { PRF } from '../render/materials.js';
+import { PRF, profScale } from '../render/materials.js';
 
 import { LOOK } from '../render/look.js';
 // tyre groove depth (m) and rim height factor per surface (soft ground pushes material out beside the tyre)
@@ -186,7 +186,7 @@ const BITS = { 0: { n: 30, s: [0.02, 0.075], c: [0.4, 0.35, 0.29], r: 0.82, f: 0
   4: { n: 4, s: [0.02, 0.06], c: [0.75, 0.8, 0.86], r: 0.4, f: 0.5 }, 5: { n: 10, s: [0.015, 0.05], c: [0.5, 0.33, 0.2], r: 0.9, f: 0.6 } };
 class RoadBits {
   constructor(scene, world, road) {
-    this.road = road; this.P = PRF[surfaceOf(world)] || PRF.gravel; this.at = -1e9; this.q = {};
+    this.road = road; this.surface = surfaceOf(world); this.P = PRF[this.surface] || PRF.gravel; this.at = -1e9; this.q = {};
     const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position;   // a lumpy stone: icosphere, vertices pushed in / out
     for (let i = 0; i < p.count; i++) { const k = 0.72 + 0.5 * hs(i * 1.7, 3.1); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k); }
     g.computeVertexNormals();
@@ -212,7 +212,7 @@ class RoadBits {
         const v = n * DS + e * DS, pr = prof(this.P, u, v, hw);
         if (pr.r1 > 0.55 && a >= 0.45) continue;   // the lanes are swept clean by the tyres
         q.t = e;   // the deck height where the stone lies along the road (grade over 2 m is up to ~20 cm)
-        const sz = B.s[0] + (B.s[1] - B.s[0]) * c * c, y = deckY(r, q, u) + 0.015 - 0.06 * Math.max(0, Math.abs(u) - hw) / 0.9 + pr.h - sz * 0.35;   // = the ribbon (gen/chunk.js) + relief
+        const sz = B.s[0] + (B.s[1] - B.s[0]) * c * c, y = deckY(r, q, u) + 0.015 - 0.06 * Math.max(0, Math.abs(u) - hw) / 0.9 + pr.h * profScale(this.surface, r.surf[n]) - sz * 0.35;   // mixed: the tarmac stretches are flat (shader uAltK)   // = the ribbon (gen/chunk.js) + relief
         this.v.set(r.x[n] + lx * u + fx * e * DS, y, r.z[n] + lz * u + fz * e * DS);
         this.e.set((a - 0.5) * 0.6, b * 6.283, (c - 0.5) * 0.6); this.qt.setFromEuler(this.e);
         this.s.set(sz * (0.8 + 0.5 * e), sz * B.f, sz * (0.8 + 0.5 * a)); M.setMatrixAt(k, this.m.compose(this.v, this.qt, this.s));
