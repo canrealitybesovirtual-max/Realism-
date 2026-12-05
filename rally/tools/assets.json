@@ -48,6 +48,36 @@
   },
   "rock_boulder_dry": {
    "use": "terrain: grey rock cliffs and cuts"
+  },
+  "forrest_ground_03": {
+   "use": "terrain: needle / cone litter (forest floor)"
+  },
+  "forest_leaves_02": {
+   "use": "terrain: feather-moss carpet with twigs"
+  },
+  "mud_forest": {
+   "use": "terrain: wet ditch mud with leaves"
+  },
+  "brown_mud_rocks_01": {
+   "use": "terrain: road shoulder, loose stones in soil"
+  },
+  "stony_dirt_path": {
+   "use": "terrain: bare cut-bank soil"
+  },
+  "lichen_rock": {
+   "use": "terrain: rock (unused alternative to mossy_rock)"
+  },
+  "snow_03": {
+   "use": "terrain: dirty ploughed snow (snow biome verges)"
+  },
+  "dry_ground_rocks": {
+   "use": "terrain: desert stony ground"
+  },
+  "sandy_gravel_02": {
+   "use": "terrain: desert sandy gravel"
+  },
+  "grass_ground": {
+   "use": "terrain: meadow grass (mountain, countryside)"
   }
  },
  "models": {

@@ -12,18 +12,18 @@
   "metres": 3.001,
   "authors": "Rob Tuytel",
   "mean": [
-   99,
-   89,
-   42
+   86,
+   91,
+   41
   ]
  },
  "sparse_grass": {
   "metres": 2.0,
   "authors": "Amal Kumar",
   "mean": [
-   103,
+   87,
    91,
-   41
+   47
   ]
  },
  "stony_dirt_path": {
@@ -75,9 +75,9 @@
   "metres": 1.8,
   "authors": "Dimitrios Savva, Rico Cilliers",
   "mean": [
-   120,
-   113,
-   103
+   106,
+   99,
+   91
   ]
  },
  "snow_02": {
@@ -102,8 +102,8 @@
   "metres": 2.51,
   "authors": "Charlotte Baglioni",
   "mean": [
-   103,
-   94,
+   95,
+   95,
    59
   ]
  },
@@ -111,9 +111,9 @@
   "metres": 2.0,
   "authors": "Charlotte Baglioni",
   "mean": [
-   94,
-   91,
-   54
+   87,
+   95,
+   50
   ]
  },
  "brown_mud_02": {

@@ -97,11 +97,11 @@ function groundAttr(w, B, x, z, ny, rd, conc, dd, mat, aux, v) {
   W[1] = fm * mossy * (1 - dry);
   W[2] = (1 - fm) * (0.7 + 0.6 * sm(-0.5, 0.4, n2)) + 1.1 * sm(9, 2, rd) * sm(0.8, 1.6, rd + n3 * 0.5) * (0.6 + 0.6 * sm(-0.4, 0.3, n1));   // openings, the grassy verge and ditch walls
   // bare soil: fresh cut banks next to the road, eroded slopes, worn patches
-  W[3] = sm(0.12, 0.35, slope) * sm(18, 3, rd) * (0.7 + 0.6 * n2) + 0.25 * sm(0.25, 0.6, n2) * (1 - fm) * 0.5;
+  W[3] = sm(0.12, 0.35, slope) * sm(18, 3, rd) * (0.35 + 0.9 * sm(-0.4, 0.4, n1 + n3 * 0.4)) + 0.25 * sm(0.25, 0.6, n2) * (1 - fm) * 0.5;   // patchy: grass and stones break it up along the bank
   // ditch: wet mud in the bottom, spreads with depth; hollows elsewhere collect some too
   W[4] = Math.max(sm(0.5, 0.92, dd + n3 * 0.25 + n2 * 0.1) * 2.2, sm(-0.3, -0.6, conc) * 0.5);   // wet mud in the ditch bottom, damp hollows
   // loose stones: the shoulder past the deck, kicked-out gravel on the bank toe, scattered
-  W[5] = 1.6 * sm(1.35, 0.55, rd + n3 * 0.45 + n2 * 0.25) + 0.35 * sm(0.35, 0.8, n2) * sm(4, 1.5, rd) + 0.25 * rock * sm(0.3, 0.7, n3);
+  W[5] = 1.6 * sm(1.35, 0.55, rd + n3 * 0.45 + n2 * 0.25) + 0.35 * sm(0.35, 0.8, n2) * sm(4, 1.5, rd) + 0.25 * rock * sm(0.3, 0.7, n3) + 0.4 * sm(0.15, 0.4, slope) * sm(12, 3, rd) * sm(0.1, 0.6, n3);   // scree on cut banks
   const rest = 1 - rock;
   for (let k = 0; k < 6; k++) W[k] *= rest;
   W[6] = rock * 1.4;

@@ -17,16 +17,16 @@ SIZES = {'hi': 1024, 'lo': 512}
 # python3 tools/build_textures.py --ground [ids...]
 GROUND = {   # id: (target mean sRGB or None = keep, chroma blend 0..1, flatten 0..1)
     'forrest_ground_03': ((80, 66, 50), .5, .35),   # needle / cone litter (keep its contrast: twigs, cones)
-    'forest_leaves_02': ((88, 94, 46), .45, .6),    # feather-moss carpet with twigs
-    'sparse_grass': ((90, 96, 56), .4, .6),         # verge / clearing grass
+    'forest_leaves_02': ((80, 90, 44), .85, .6),    # feather-moss carpet with twigs
+    'sparse_grass': ((82, 90, 52), .85, .6),         # verge / clearing grass
     'stony_dirt_path': ((92, 80, 66), .4, .6),      # bare cut-bank soil
     'forest_ground_04': ((112, 98, 80), .3, .6),    # dry soil (mountain)
     'mud_forest': ((52, 45, 37), .4, .6),           # moist ditch mud with leaves
     'brown_mud_rocks_01': ((104, 98, 88), .35, .6), # shoulder: loose stones in soil
     'lichen_rock': ((98, 99, 94), .3, .55),         # cut-bank rock (granite with lichen)
-    'rock_boulder_dry': ((118, 116, 110), .3, .55),
+    'rock_boulder_dry': ((104, 102, 97), .3, .45),
     'snow_02': (None, 0, .5), 'snow_03': ((186, 186, 190), .2, .5),
-    'grass_ground': ((98, 96, 60), .35, .6), 'leafy_grass': ((80, 94, 46), .35, .6),
+    'grass_ground': ((90, 94, 58), .75, .6), 'leafy_grass': ((78, 92, 46), .75, .6),
     'brown_mud_02': ((78, 66, 52), .35, .6), 'mossy_rock': ((92, 98, 80), .3, .55),
     'red_sand': (None, 0, .6), 'sandy_gravel_02': (None, 0, .6), 'dry_ground_rocks': (None, 0, .6),
     'rock_face': (None, 0, .55), 'rocky_gravel': (None, 0, .6),

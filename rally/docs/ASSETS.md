@@ -53,6 +53,33 @@ Triangle budgets: rocks 1.4k / 350, moss rock set 3k / 700, stump 1.8k / 450, fa
 - needles.webp: the fir_tree_01 twig scan keyed to alpha (high-pass + darkness mask), four sprays in a 2 x 2 atlas, colour bled into transparent texels.
 - bark_*: fir_tree_01 bark set.
 
+## Ground layers (step 4: src/render/materials.js terrainMaterial, tools/build_textures.py --ground)
+All Poly Haven, CC0 1.0. Packed per set into `g_<id>_c` (albedo: shading blotches over 1/12 tile flattened so the
+anti-tiling cannot show them, colour pulled toward a northern-forest palette) and `g_<id>_n` (normal x / y re-centred on
+flat + displacement height), WebP 1024 hi / 512 lo; the runtime stacks the 8 sets of a biome into two texture arrays.
+Metadata (tile metres, authors, mean colour) in assets/tex/ground.json.
+
+| id | slot use | authors | tile |
+|---|---|---|---|
+| forrest_ground_03 | needle / cone litter under spruce and pine | Rob Tuytel | 2 m |
+| forest_leaves_02 | feather-moss carpet, twigs | Rob Tuytel | 3 m |
+| sparse_grass | verge / clearing grass | Amal Kumar | 2 m |
+| stony_dirt_path | bare soil on fresh cut banks | eye-candy.xyz | 2.17 m |
+| mud_forest | wet ditch bottom | eye-candy.xyz | 2.35 m |
+| brown_mud_rocks_01 | shoulder: loose stones in soil, scree | Rob Tuytel | 1.3 m |
+| mossy_rock | rock with lichen on cuts (forest, tarmac, mud) | Rob Tuytel | 3 m |
+| rock_boulder_dry | rock (snow, mountain) | Dimitrios Savva, Rico Cilliers | 1.8 m |
+| snow_02, snow_03 | snow cover, dirty ploughed verge snow | Rob Tuytel | 2 m |
+| grass_ground, forest_ground_04 | mountain meadow, dry soil | Charlotte Baglioni; Rob Tuytel, Rico Cilliers | 2.51 m, 3.15 m |
+| leafy_grass, brown_mud_02 | countryside grass, soil | Charlotte Baglioni; Rob Tuytel | 2 m, 1.3 m |
+| red_sand, sandy_gravel_02, dry_ground_rocks, rock_face, rocky_gravel | desert | Rohit Seervi; Dario Barresi; Rob Tuytel; Greg Zaal, Dario Barresi; Dario Barresi, Dimitrios Savva | 3 / 2.53 / 4 / 2.38 / 1.81 m |
+| lichen_rock | fetched, not used (reads as bark at a distance) | Rico Cilliers | 2 m |
+
+Road sets used with rotated anti-tiling copies have their normal maps re-centred (`build_textures.py --road`).
+Real-photo references for the palette and road look (Wikimedia Commons, comparison only, not shipped):
+"Nastola - road in forest", "Road in forest2", "Hillatie", "Lasikyläntie" (CC BY-SA 3.0), "Tylö" (CC0),
+"Kuninkaantie Summassa (2)" (CC BY-SA 4.0).
+
 ## Not done
 - KTX2 / Basis: no `toktx` / `basisu` in this environment. The loader path (KTX2Loader + vendored transcoder) is ready; run toktx on assets/tex to switch. WebP keeps download small but not GPU memory.
 - boulder_01 rejected (66k tris, does not simplify).

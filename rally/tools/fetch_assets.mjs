@@ -13,7 +13,7 @@ const files = id => JSON.parse(execFileSync('curl', ['-sfL', `https://api.polyha
 const info = id => JSON.parse(execFileSync('curl', ['-sfL', `https://api.polyhaven.com/info/${id}`]).toString());
 const inv = [];
 for (const id of Object.keys(man.textures)) {
-  const f = files(id), maps = { diff: 'Diffuse', nor: 'nor_gl', arm: 'arm' };
+  const f = files(id), maps = { diff: 'Diffuse', nor: 'nor_gl', arm: 'arm', disp: 'Displacement' };   // disp: height for the ground arrays (build_textures.py --ground)
   for (const [k, key] of Object.entries(maps)) {
     const e = f[key]?.[res]?.jpg || f[key]?.['1k']?.jpg; if (!e) continue;
     get(e.url, join(root, 'tex', `${id}_${k}.jpg`));

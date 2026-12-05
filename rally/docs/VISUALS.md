@@ -32,7 +32,12 @@ rally photos before it is called done.
 | Height fog + aerial perspective + sun in-scatter | all materials (fog chunk) | yes | yes |
 | AgX tone mapping | renderer | yes | yes |
 | GTAO, bloom, SMAA | post chain | yes | no (baked AO instead) |
-| Road parallax from scan height | road shader | < 30 m | < 30 m |
+| Road parallax from scan height | road shader | < 16 m | < 16 m |
+| Ground: 8 scanned sets per biome in 2 texture arrays, K heaviest per pixel, height blend | terrain shader | K = 3 | K = 2 |
+| Anti-tiling: noise-indexed offset + rotation, variance-preserving blend (terrain, road > 9 m) | terrain, road | 2 taps / layer | 2 taps (road loose layer 1) |
+| Distance macro: dominant set at 1/8 scale as a ratio, fbm tone / moisture 6-400 m | terrain shader | yes | yes |
+| Verge ribbon: exact shoulder / ditch / bank-toe cross-section, ragged road edge (discard) | chunk.js, road shader | LOD 0 / 1 | LOD 0 / 1 |
+| Specular occlusion per layer (litter, moss, grass keep little sheen; wet / water full) | terrain, road | yes | yes |
 | Foliage translucency, wind | foliage shaders | yes | yes |
 | Octahedral impostors | trees beyond LOD1 | yes | yes |
 | Horizon terrain (coarse, canopy raised) | > streamed radius | 9 km | 4 km |
