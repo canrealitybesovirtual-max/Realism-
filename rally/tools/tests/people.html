@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#888}</style>
+<script type="importmap">{"imports":{"three":"../../vendor/three/build/three.module.js","three/addons/":"../../vendor/three/addons/"}}</script></head><body>
+<script type="module">
+// Test view for src/stage/people.js: every character type with a retargeted clip (?clip=Cheering&t=1.2)
+import * as THREE from 'three';
+import { Crowd, TYPES } from '../../src/stage/people.js';
+const P = new URLSearchParams(location.search), clip = P.get('clip') || 'Cheering', t = +(P.get('t') || 0.8);
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); r.outputColorSpace = THREE.SRGBColorSpace; document.body.appendChild(r.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x9aa7b0);
+scene.add(new THREE.HemisphereLight(0xdde8ff, 0x445533, 1.6)); const sun = new THREE.DirectionalLight(0xffffff, 2.5); sun.position.set(3, 6, 5); scene.add(sun);
+const cam = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 100); cam.position.set(0, 1.4, 9); cam.lookAt(0, 0.95, 0);
+const specs = TYPES.map((type, i) => ({ type, role: /marshal|police/.test(type) ? 'marshal' : 'spectator', x: (i - 2) * 1.4, y: 0, z: 0, yaw: +(P.get('yaw') || 0) }));
+const crowd = new Crowd(scene, specs, 1, { name: 'pc' }); await crowd.ready;
+const car = new THREE.Vector3(0, 0, 3), v = new THREE.Vector3(5, 0, 0);
+for (const p of crowd.people) { p.state = 'idle'; p.idle = clip; p.cheer = clip; }
+crowd.update(0.01, cam.position, new THREE.Vector3(0, 0, 500), v);
+for (const p of crowd.people) { const L = p.objs[0]; p.play(L, clip, 0, 0); L.mixer.update(t); }
+if (P.has('look')) for (const p of crowd.people) { p.look = 1; crowd.headLook(p, p.objs[0], car); }
+r.render(scene, cam); window.done = true;
+</script></body></html>
