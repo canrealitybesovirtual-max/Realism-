@@ -6,6 +6,8 @@
 import { Modal, el } from './panel.js';
 
 const KEY = 'rally.settings.v1', VR_KEY = 'rally.vr';
+// settings shared 1:1 with src/xr/vr.js's own options (rally.vr): [setting, vr option]
+const VR_MIRROR = [['vrSeatY', 'seatY'], ['vrSeatZ', 'seatZ'], ['seqPull', 'seqPull']];
 const LV = [['off', 'Off'], ['low', 'Low'], ['high', 'High']];
 const pct = v => Math.round(v * 100) + '%';
 // [key, default, spec, label, tab, help]; spec: array of [value, label] (choice), 'bool', or
@@ -27,6 +29,7 @@ export const SCHEMA = [
   ['steerReturn', 5, { min: 1, max: 12, step: 0.5, fmt: v => v.toFixed(1) + ' /s' }, 'Steering return speed', 'Controls'],
   ['throttleCurve', 1, { min: 0.5, max: 3, step: 0.1, fmt: v => v.toFixed(1) }, 'Throttle curve', 'Controls', '> 1: finer at small throttle'],
   ['brakeCurve', 1.2, { min: 0.5, max: 3, step: 0.1, fmt: v => v.toFixed(1) }, 'Brake curve', 'Controls'],
+  ['seqPull', true, [[true, 'Pull back = upshift (rally)'], [false, 'Push forward = upshift']], 'Sequential gear lever', 'Controls', 'Which way the shift lever moves for an upshift (the animated lever, and the lever you grab in VR)'],
   // assists
   ['tc', 'low', LV, 'Traction control', 'Assists'],
   ['abs', 'low', LV, 'ABS', 'Assists'],
@@ -38,12 +41,14 @@ export const SCHEMA = [
   // view
   ['camera', 'chase', [['cockpit', 'Cockpit'], ['chase', 'Chase'], ['bonnet', 'Bonnet']], 'Camera', 'View'],
   ['fov', 74, { min: 55, max: 100, step: 1, fmt: v => v + ' deg' }, 'Field of view (desktop)', 'View'],
-  ['seatY', 0, { min: -0.1, max: 0.1, step: 0.005, fmt: v => Math.round(v * 1000) + ' mm' }, 'Seat height', 'View', 'Cockpit eye point, desktop and VR'],
+  ['seatY', 0, { min: -0.1, max: 0.1, step: 0.005, fmt: v => Math.round(v * 1000) + ' mm' }, 'Seat height', 'View', 'Cockpit eye point (desktop); VR adds its own seat offset (VR tab)'],
   ['seatZ', 0, { min: -0.15, max: 0.15, step: 0.005, fmt: v => Math.round(v * 1000) + ' mm' }, 'Seat forward / back', 'View'],
   ['shake', 0.5, { min: 0, max: 1, step: 0.05, fmt: pct }, 'Camera shake', 'View', 'Desktop only; never in VR'],
   ['chaseDist', 5.6, { min: 3.5, max: 9, step: 0.1, fmt: v => v.toFixed(1) + ' m' }, 'Chase camera distance', 'View'],
   ['chaseHeight', 1.9, { min: 1, max: 3.5, step: 0.1, fmt: v => v.toFixed(1) + ' m' }, 'Chase camera height', 'View'],
   // VR (comfort and the thumbstick when no hand is on the wheel)
+  ['vrSeatY', 0, { min: -0.15, max: 0.15, step: 0.01, fmt: v => (v >= 0 ? '+' : '') + Math.round(v * 100) + ' cm' }, 'VR seat height', 'VR', 'From the recentred eye. In the car, standing still: right stick up / down'],
+  ['vrSeatZ', 0, { min: -0.15, max: 0.15, step: 0.01, fmt: v => (v >= 0 ? '+' : '') + Math.round(v * 100) + ' cm' }, 'VR seat forward / back', 'VR', 'In the car (cockpit view), standing still: right stick left / right'],
   ['vrVignette', 0.7, { min: 0, max: 1, step: 0.05, fmt: pct }, 'Comfort vignette on jolts', 'VR'],
   ['vrHorizon', false, 'bool', 'Horizon lock (head stays level)', 'VR'],
   ['vrHaptics', 1, { min: 0, max: 1, step: 0.05, fmt: pct }, 'Controller rumble', 'VR'],
@@ -75,14 +80,16 @@ const SPEC = Object.fromEntries(SCHEMA.map(r => [r[0], r[2]]));
 function valid(k, v) {
   const s = SPEC[k];
   if (s === 'bool') return typeof v === 'boolean';
-  if (Array.isArray(s)) return s.some(o => o[0] === v);
+  if (Array.isArray(s)) return s.some(o => o[0] === v);   // (boolean choices too: seqPull)
   return Number.isFinite(v) && v >= s.min - 1e-9 && v <= s.max + 1e-9;
 }
 export function loadSettings(store = globalThis.localStorage) {
   const s = { ...DEFAULTS };
   try { const o = JSON.parse(store?.getItem(KEY) || '{}'); for (const k of Object.keys(DEFAULTS)) if (k in o && valid(k, o[k])) s[k] = o[k]; } catch { /* corrupt: defaults */ }
   // VR comfort lives in vr.js's own options too: read them once (older saves only have those)
-  try { const o = JSON.parse(store?.getItem(VR_KEY) || '{}'); if (typeof o.horizon === 'boolean') s.vrHorizon = o.horizon; if (o.vignette === false) s.vrVignette = 0; if (o.haptics === false) s.vrHaptics = 0; } catch { /* none */ }
+  try { const o = JSON.parse(store?.getItem(VR_KEY) || '{}'); if (typeof o.horizon === 'boolean') s.vrHorizon = o.horizon; if (o.vignette === false) s.vrVignette = 0; if (o.haptics === false) s.vrHaptics = 0;
+    // the VR seat offset and the lever pattern are kept in vr.js's options (the headset changes them): those win
+    for (const [k, vk] of VR_MIRROR) if (k in s && vk in o && valid(k, o[vk])) s[k] = o[vk]; } catch { /* none */ }
   return s;
 }
 export const settings = loadSettings();
@@ -97,6 +104,8 @@ export function change(k, v) {
       const o = JSON.parse(localStorage.getItem(VR_KEY) || '{}');
       localStorage.setItem(VR_KEY, JSON.stringify({ ...o, horizon: settings.vrHorizon, vignette: settings.vrVignette > 0, haptics: settings.vrHaptics > 0 }));
     }
+    const m = VR_MIRROR.find(x => x[0] === k);
+    if (m) { const o = JSON.parse(localStorage.getItem(VR_KEY) || '{}'); o[m[1]] = v; localStorage.setItem(VR_KEY, JSON.stringify(o)); }
   } catch { /* private mode: keep for this session */ }
   for (const fn of listeners) fn(k, v, settings);
 }
@@ -136,7 +145,7 @@ export function openSettings({ inGame = false, onClose, tab } = {}) {
     for (const [k, , s, label, t, help] of SCHEMA) {
       let ctl, out = null;
       if (s === 'bool') { ctl = el('input', { type: 'checkbox', id: 'set_' + k }); ctl.onchange = () => change(k, ctl.checked); sync.push(() => { ctl.checked = settings[k]; }); }
-      else if (Array.isArray(s)) { ctl = el('select', { id: 'set_' + k }); for (const [v, tx] of s) ctl.add(new Option(tx, v)); ctl.onchange = () => change(k, ctl.value); sync.push(() => { ctl.value = settings[k]; }); }
+      else if (Array.isArray(s)) { ctl = el('select', { id: 'set_' + k }); for (const [v, tx] of s) ctl.add(new Option(tx, String(v))); ctl.onchange = () => change(k, s.find(o => String(o[0]) === ctl.value)[0]); sync.push(() => { ctl.value = String(settings[k]); }); }
       else {
         const r = el('input', { type: 'range', id: 'set_' + k, min: s.min, max: s.max, step: s.step }); out = el('output');
         r.oninput = () => { out.textContent = s.fmt(+r.value); change(k, +r.value); };

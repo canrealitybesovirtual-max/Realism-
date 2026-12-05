@@ -62,11 +62,18 @@ def overrun(x, rpm, seed):
     hiss = np.fft.irfft(np.fft.rfft(rng.standard_normal(n)) * np.exp(-((np.log(np.maximum(f, 1) / 1800)) ** 2) / 0.35), n)
     y = y + hiss / (np.abs(hiss).max() + 1e-9) * np.abs(y).max() * 0.12 * env
     return y[:, None]
+def highpass(x, hz):
+    # zero-phase FFT high-pass (4th order magnitude): strips the engine from a turbo / gear whine take
+    f = np.fft.rfftfreq(len(x), 1 / SR); H = 1 / np.sqrt(1 + (hz / np.maximum(f, 1)) ** 8)
+    return np.stack([np.fft.irfft(np.fft.rfft(x[:, c]) * H, len(x)) for c in range(x.shape[1])], 1).astype(np.float32)
 def fade(x, a=0.02, b=0.3):
     y = x.copy(); fa, fb = int(a * SR), min(int(b * SR), len(y) // 3); y[:fa] *= np.linspace(0, 1, fa)[:, None]; y[-fb:] *= np.linspace(1, 0, fb)[:, None]; return y
 # [out name, kind/src id, mode, args, channels, LUFS]
 #   mode 'cut': args = (start, end) seconds, looped;   'loop': args = window seconds;   'shot': args = max seconds (None = whole)
 #   'clip': args = (start, end) one-shot excerpt
+#   'tone': args = (start, end, high-pass Hz) looped after a high-pass (turbo whistle, gear whine: the runtime
+#           sets the pitch with playbackRate);  'hpclip': args = (start, end, high-pass Hz) one-shot excerpt
+#   a src with an extension is a file under assets-src/audio (owner uploads), else <kind>/<freesound id>.ogg
 JOBS = [
   # engine (rpm values are estimates from the firing frequency, 4-cyl assumption)
   ('engine/rallycross_idle_1650', 'engine/179668', 'cut', (5.9, 9.35), 1, -20),
@@ -95,6 +102,12 @@ JOBS = [
   ('engine/onboard_contact_mini', 'engine/669622', 'shot', None, 1, -18),
   ('engine/underhood_accel', 'engine/141240', 'shot', 40, 1, -18),
   ('turbo/spool_blowoff', 'turbo/659544', 'shot', None, 1, -18),
+  # turbo from the owner's copy of freesound 496171 (dyno pull, CC0): whistle held at full boost (24.0-25.45 s,
+  # compressor tone ~10.5 kHz), the spool-down whistle after the lift (30.4-33.6 s, 12.9 -> 8.5 kHz)
+  ('turbo/whistle_496171', 'owner/freesound_496171_editboy23_dyno_turbo.wav', 'tone', (24.0, 25.45, 3500), 1, -26),
+  ('turbo/spooldown_496171', 'owner/freesound_496171_editboy23_dyno_turbo.wav', 'hpclip', (30.4, 33.6, 4500), 1, -26),
+  # straight-cut reverse gear whine (freesound 275805, CC BY 3.0): steady window, ~365 Hz mesh tone + harmonics
+  ('gearbox/whine_275805', 'gearbox/275805', 'tone', (5.6, 7.1, 220), 1, -24),
   ('antilag/antilag_bangs', 'antilag/797835', 'shot', None, 1, -16),
   ('antilag/backfire_1', 'antilag/105351', 'shot', None, 1, -16),
   ('antilag/backfire_2', 'antilag/385935', 'shot', None, 1, -16),
@@ -178,13 +191,15 @@ ONLY = sys.argv[1:]   # optional name filters: python3 tools/build_audio.py engi
 report = []
 for name, src, mode, arg, ch, lufs in JOBS:
     if ONLY and not any(o in name for o in ONLY): continue
-    p = os.path.join(SRC, src + '.ogg')
+    p = os.path.join(SRC, src if os.path.splitext(src)[1] else src + '.ogg')
     if not os.path.exists(p) or os.path.getsize(p) < 1000: report.append((name, 'MISSING')); continue
     x = decode(p, ch)
     if mode == 'cut': y = loopify(x[int(arg[0] * SR):int(arg[1] * SR)], 0.12 if arg[1] - arg[0] < 1.5 else 0.25)
     elif mode == 'off': y = overrun(loopify(x[int(arg[0] * SR):int(arg[1] * SR)], 0.12 if arg[1] - arg[0] < 1.5 else 0.25), arg[2], arg[2])
     elif mode == 'loop': y = loopify(steadiest(x, arg + 0.5), 0.5)
     elif mode == 'clip': y = fade(x[int(arg[0] * SR):int(arg[1] * SR)])
+    elif mode == 'tone': y = loopify(highpass(x[int(arg[0] * SR):int(arg[1] * SR)], arg[2]), 0.3)
+    elif mode == 'hpclip': y = fade(highpass(x[int(arg[0] * SR):int(arg[1] * SR)], arg[2]), 0.03, 0.6)
     else:
         y = trim(x)
         if arg and len(y) > arg * SR: y = fade(y[:int(arg * SR)])

@@ -116,6 +116,7 @@ async function start(vr, override, xrReq) {
   const weather = new Weather(scene, camera, world, q);
   const fx = new Fx(scene, world, road, q);
   const input = new Input(), pace = new Pacenotes(road, world);
+  pace.onCall = n => { if (n.kind === 'corner' || n.kind === 'jump' || n.kind === 'crest') car.crew?.codriver?.gesture?.(); };
   // ---- camera rig (VR: the rig rides in the car, the headset moves the camera inside it)
   const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
   const vrs = new VRSeat({ renderer, rig, camera, scene, car, q, input, noWheel: net?.role === 'codriver' });   // src/xr/vr.js: seat, wheel, dash HUD, haptics, comfort
@@ -123,7 +124,10 @@ async function start(vr, override, xrReq) {
   const mirrors = new Mirrors(renderer, scene, car, q, chunks.veg);   // src/render/mirrors.js: door + rear-view mirrors (shared rear camera)
   let camMode = vr ? 0 : Math.max(0, ['cockpit', 'chase', 'bonnet'].indexOf(params.get('cam') || settings.camera)); const CAMS = ['cockpit', 'chase', 'bonnet'];
   // preload the start area before the clock starts
-  const preOn = (!net && !apK && !params.has('auto')) || params.has('prestage');   // walk round the car before the start (tests and multiplayer go straight to the countdown)
+  const walkOn = (!apK && !params.has('auto') && !params.has('mpauto')) || params.has('prestage');   // walk round the car before the start (tests go straight to the countdown)
+  const preOn = !net && walkOn;   // solo: phase 'prestage' between loading and the countdown
+  const mpWalk = !!net && walkOn && net.role !== 'codriver';   // multiplayer: walk round in the lobby, get in; the host's start waits for everyone seated (src/net/net.js)
+  if (net) net.walk = mpWalk;
   const splits = splitsOf(road), minimap = new MiniMap(smap); let showMap = true;
   const st = { t: 0, phase: 'loading', count: 3, finish: road.L - 60, best: +localStorage.getItem('rally.best.' + worldCode(world)) || 0, split: [] };
   G = { renderer, scene, camera, world, road, chunks, veh, car, q, st, net, input, rig, vrs };
@@ -147,12 +151,18 @@ async function start(vr, override, xrReq) {
   G.pause = pause; G.restart = restartStage; vrs.pause = pause;
   // pre-stage (src/ui/prestage.js): walk round the car, garage, get in -> countdown
   // getting in (src/ui/entry.js): first-person walk to the door, door opens, duck in, door shuts -> countdown
-  const entry = new CarEntry({ camera, rig, car, veh, vrs, audio, onDone: () => { st.phase = 'count'; st.cd = 3.5; st.lastC = null; view.reset(); } });
-  const prestage = new PreStage({ camera, rig, car, veh, renderer, board: board.group, canGetIn: () => st.ready, onGetIn: () => { st.phase = 'entry'; entry.begin(renderer.xr.isPresenting ? renderer.xr : null); }, onGarage: () => openGarage({ veh, world }), onHint: t => note(t, 4000) });
+  const entry = new CarEntry({ camera, rig, car, veh, vrs, audio, onDone: () => { view.reset(); if (net) net.setSeated(true); else { st.phase = 'count'; st.cd = 3.5; st.lastC = null; } } });
+  const prestage = new PreStage({ camera, rig, car, veh, renderer, board: net ? null : board.group, canGetIn: () => net ? true : st.ready, onGetIn: () => { if (!net) st.phase = 'entry'; entry.begin(renderer.xr.isPresenting ? renderer.xr : null); }, onGarage: net ? null : () => openGarage({ veh, world }), onHint: t => note(t, 4000) });   // multiplayer: no garage (same car for everyone's verified times)
+  // multiplayer lobby: walk round the car until getting in; a start (or spectating) while still outside seats the player at once
+  const mpLobby = () => {
+    const out = prestage.active || entry.active;
+    if (st.phase === 'lobby' && !net.spec && !net.seated && !out && !st.walked) { st.walked = true; vload?.stop(); prestage.begin(); }
+    else if (out && st.phase !== 'lobby') { if (prestage.active) prestage.end(true); entry.stop(); prestage.driverVis(true); view.reset(); net.setSeated(true); }
+  };
   prestage.paused = () => pause.isOpen || garageOpen(); prestage.entry = entry; entry.paused = () => pause.isOpen; G.prestage = prestage; G.entry = entry; G.minimap = minimap;
   const ghostPts = [], ghosts = () => { ghostPts.length = 0; if (net) for (const g of net.ghosts.values()) if (g.ok && g.proxy?.p) ghostPts.push(g.proxy.p); return ghostPts; };
   const finishRun = newBest => {   // solo results: prize money, carried damage (src/ui/results.js)
-    const r = { finished: true, time: st.t, best: st.best, newBest, par: parTime(road, world.weather === 'rain' ? 1 : 0), km: road.L / 1000, resets: Math.round((st.pen || 0) / 5), damage: { ...veh.damage }, splits: st.split, noPrize: apK ? 'Autopilot run: no prize money.' : '' };
+    const r = { finished: true, time: st.t, best: st.best, newBest, par: parTime(road, world), km: road.L / 1000, resets: Math.round((st.pen || 0) / 5), damage: { ...veh.damage }, splits: st.split, noPrize: apK ? 'Autopilot run: no prize money.' : '' };
     setTimeout(() => { if (st.phase === 'done' && !renderer.xr.isPresenting) showResults(r, { restart: restartStage, garage: o => openGarage({ ...o, veh, world }), quit: () => quitToMenu(renderer, net) }); else if (st.phase === 'done' && !apK) note('Prize money in the garage', 4000); }, 1800);
   };
    // VR: the pause menu as an in-world panel
@@ -170,6 +180,7 @@ async function start(vr, override, xrReq) {
     for (const e of input.events()) {
       if ((e === 'Escape' && !xr) || e === 'VRMenu') { pause.toggle(); continue; }   // pause menu; in the headset (hold Y) it is the in-world panel, src/xr/vrpanel.js
       if (pause.isOpen || pause.justClosed) continue;           // menu input is not driving input (Enter / pad A on a menu button must not start the race or call a note)
+      if (net && (entry.active || (prestage.active && prestage.near)) && /^(Enter|NumpadEnter|KeyE|KeyF)$/.test(e)) continue;   // multiplayer lobby: at the door these get in (src/ui/prestage.js), not start the race
       if (net?.key(e)) continue;   // multiplayer: start (host), board, spectate target, co-driver calls
       if (vrs.key(e)) continue;     // VR recentre (right stick click / Home), horizon lock (left stick click / J)
       if (e === 'KeyC') { camMode = (camMode + 1) % 3; note(CAMS[camMode]); setSetting('camera', CAMS[camMode]); }
@@ -182,7 +193,7 @@ async function start(vr, override, xrReq) {
     // stage phases (solo with the pause menu open: nothing moves)
     const frozen = !net && pause.isOpen;
     if (frozen) { /* paused */ }
-    else if (net) net.phases(st, veh, inp, dt, mpCtx);   // host-authoritative countdown, finish checks, spectating
+    else if (net) { net.phases(st, veh, inp, dt, mpCtx); if (mpWalk) mpLobby(); }   // host-authoritative countdown, finish checks, spectating; the lobby walk-round
     else if (st.phase === 'loading') {   // pre-stage: walk round the car as soon as the ground around it is in; the start waits for the rest
       const walk = preOn ? nearFrac(chunks, veh.p, WALK_R, false) : 0, all = (frames & 7) === 0 || walk >= 1 ? nearFrac(chunks, veh.p, startR(q), !preOn) : -1;
       if (all >= 0) board.progress(0.9 + 0.09 * (preOn ? walk : all), preOn ? 'Ground around the car' : 'Terrain near the start');
@@ -204,14 +215,15 @@ async function start(vr, override, xrReq) {
     car.sync(veh);
     contact.material.opacity = contact.userData.base * veh.wheels.reduce((n, w) => n + (w.contact ? 0.25 : 0), 0);
     // cameras
-    const pre = st.phase === 'prestage', entering = st.phase === 'entry', outside = pre || (entering && !entry.seated);
+    const pre = st.phase === 'prestage' || (!!net && prestage.active), entering = st.phase === 'entry' || (!!net && entry.active), outside = pre || (entering && !entry.seated);
+    vrs.outside = outside;   // no seat adjustment on the right stick while walking (it snap-turns)
     if (pre) prestage.update(dt, xr);   // the player walks round the car: it owns the camera
     else if (entering) { if (!frozen && entry.update(dt, xr)) { if (xr) vrs.place(veh, dt); else view.update(dt, veh, camMode); } }   // getting in: it owns the camera / rig (done: this frame's camera from the chosen view)
     else if (xr) { vrs.place(veh, dt); }
     else {
       rig.position.set(0, 0, 0); rig.quaternion.identity(); view.update(dt, veh, camMode);
     }
-    const inCar = st.phase === 'entry' ? entry.seated : xr ? vrs.view === 0 : camMode === 0;   // VR: the right stick click picks cockpit / chase / bonnet
+    const inCar = entering ? entry.seated : xr ? vrs.view === 0 : camMode === 0;   // VR: the right stick click picks cockpit / chase / bonnet
     car.cockpit.visible = inCar || outside; car.setView?.(outside ? 'pre' : inCar ? 'cockpit' : 'chase');
     if (q.carLite) contact.visible = outside || !inCar;   // Quest: the under-car occlusion cannot be seen from the seat
     vrs.update(dt, veh, st, road, note);   // XR only: wheel follows the hands, dash HUD, haptics, jolt vignette, foveation
@@ -229,7 +241,7 @@ async function start(vr, override, xrReq) {
     minimap.visible = !xr && showMap && settings.hud && settings.miniMap !== false && st.phase !== 'loading' && !outside;
     if (!xr && showMap && st.phase !== 'loading') minimap.update(dt, veh.p, veh.forward, veh.s, ghosts());
     const gear = veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : veh.gear - 1;
-    if (!xr && (frames & 3) === 0) setHud(`<div class="big">${Math.round(speedOut(veh.speed).v)}<span style="font-size:16px"> ${speedOut(veh.speed).unit}</span></div>gear ${gear}${veh.auto ? ' A' : ''} · ${Math.round(veh.rpm)} rpm<br>${fmt(st.t)} · ${(veh.s / 1000).toFixed(2)} / ${(road.L / 1000).toFixed(1)} km${st.best ? ' · best ' + fmt(st.best) : ''}<br>${dmgText(veh.damage)}${net ? '<br>' + net.status() : ''}<br>${hudAids(veh, speedOut)}`);   // ~15 Hz, and only when the text changed (innerHTML re-layouts the HUD)
+    if (!xr && (frames & 3) === 0) setHud(`<div class="big">${Math.round(speedOut(veh.speed).v)}<span style="font-size:16px"> ${speedOut(veh.speed).unit}</span></div>gear ${gear}${veh.auto ? ' A' : ''} · ${Math.round(veh.rpm)} rpm<br>${fmt(st.t)} · ${(veh.s / 1000).toFixed(2)} / ${(road.L / 1000).toFixed(1)} km${st.best ? ' · best ' + fmt(st.best) : ''}<br>${dmgText(veh.damage)}${net ? '<br>' + net.status() : ''}<br>${veh.gripText()}<br>${hudAids(veh, speedOut)}`);   // ~15 Hz, and only when the text changed (innerHTML re-layouts the HUD)
     const t1 = performance.now();
     if (vrLoading) vload.render();
     const still = frozen && !xr ? (st.stillN = (st.stillN || 0) + 1) : (st.stillN = 0);   // solo pause on the desktop: nothing moves, the canvas keeps the last image

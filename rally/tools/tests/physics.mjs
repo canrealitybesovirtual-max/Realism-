@@ -4,7 +4,7 @@
 //   node tools/tests/physics.mjs launch brake    only these suites
 //   node tools/tests/physics.mjs stage --quick   short stages (3 km)
 //   --json out.json  also write the raw results;  --jobs N  worker threads (default 3)
-// Suites: rest slope launch brake skidpad jump roll reset prop crash gearbox roads alloc stage
+// Suites: rest slope launch brake weather skidpad jump roll reset prop crash gearbox roads alloc stage
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
@@ -13,6 +13,7 @@ import { makeWorld } from '../../src/gen/world.js';
 import { buildRoad, DS } from '../../src/gen/road.js';
 import { Vehicle, CAR, TUNE, PROP, GRAV } from '../../src/car/vehicle.js';
 import { autopilot } from '../../src/car/autopilot.js';
+import { tyreModel } from '../../src/car/setup.js';
 
 const FR = 1 / 72, KMH = 3.6, SURFS = ['asphalt', 'gravel', 'mud', 'snow', 'ice', 'sand'], DRIVES = ['awd', 'rwd', 'fwd'];
 const flat = (surf) => ({ height: () => 0, surf: () => surf });
@@ -27,6 +28,29 @@ function holdLine(v, z0 = 0, h0 = 0) {
   return Math.max(-1, Math.min(1, 0.12 * z + 1.6 * e + 0.25 * wy));
 }
 function run(v, secs, ctl) { const n = Math.round(secs / FR); for (let i = 0; i < n; i++) { if (ctl && ctl(i * FR) === false) return false; v.update(FR); if (!fin(v)) return 'nan'; } return true; }
+
+// 100-0 km/h stop on a fresh car: constant pedal, or threshold (eases off past 12 % slip)
+function brakeRun(mk, pedal, thresh) {
+  const v = mk(); let phase = 0, x0 = 0, maxDecel = 0, lastV = 0;
+  const st = run(v, 60, () => {
+    const k = v.speed * KMH; v.in.steer = holdLine(v);
+    if (phase === 0) { v.in.throttle = 1; if (k >= 103) { phase = 1; v.in.throttle = 0; } }
+    else if (phase === 1) { if (k <= 100) { phase = 2; x0 = v.p.x; } }
+    if (phase === 2) {
+      let p = pedal;
+      if (thresh) { let km = 0; for (const w of v.wheels) km = Math.min(km, w.kappa); p = km < -0.12 ? pedal * 0.55 : pedal; }
+      v.in.brake = p; maxDecel = Math.max(maxDecel, (lastV - v.speed) / FR / 9.81);
+      if (v.speed < 0.3) return false;
+    }
+    lastV = v.speed;
+  });
+  return { dist: v.p.x - x0, t: v.time, ok: st !== 'nan' && phase === 2, maxDecel, dev: Math.abs(v.p.z) };
+}
+function brakeBest(mk) {
+  let best = { dist: 1e9, ok: false }, bp = 0;
+  for (const p of [0.5, 0.6, 0.7, 0.8, 0.9]) { const r = brakeRun(mk, p, false); if (r.ok && r.dist < best.dist) { best = r; bp = p; } }
+  return { ...best, p: bp };
+}
 
 // ---------------------------------------------------------------- suites (each returns rows)
 const SUITES = {
@@ -66,28 +90,18 @@ const SUITES = {
   },
   // 100-0 braking on flat ground: full pedal (locks, no ABS) and the best constant pedal
   brake({ surf, drive }) {
-    const rows = [];
-    const one = (pedal, thresh) => {
-      const v = synth(flat(surf), drive); let phase = 0, x0 = 0, tb = 0, maxDecel = 0, lastV = 0;
-      const st = run(v, 60, tt => {
-        const k = v.speed * KMH; v.in.steer = holdLine(v);
-        if (phase === 0) { v.in.throttle = 1; if (k >= 103) { phase = 1; v.in.throttle = 0; } }
-        else if (phase === 1) { if (k <= 100) { phase = 2; x0 = v.p.x; tb = tt; } }
-        if (phase === 2) {
-          let p = pedal;
-          if (thresh) { let km = 0; for (const w of v.wheels) km = Math.min(km, w.kappa); p = km < -0.12 ? pedal * 0.55 : pedal; }
-          v.in.brake = p; maxDecel = Math.max(maxDecel, (lastV - v.speed) / FR / 9.81);
-          if (v.speed < 0.3) return false;
-        }
-        lastV = v.speed;
-      });
-      return { dist: v.p.x - x0, t: v.time, ok: st !== 'nan' && phase === 2, maxDecel, dev: Math.abs(v.p.z) };
-    };
-    const full = one(1, false); let best = { dist: 1e9 }, bestP = 0;
-    for (const p of [0.5, 0.6, 0.7, 0.8, 0.9]) { const r = one(p, false); if (r.ok && r.dist < best.dist) { best = r; bestP = p; } }
-    const th = one(1, true);
-    rows.push({ test: 'brake', surf, drive, full_m: +full.dist.toFixed(1), best_m: +best.dist.toFixed(1), bestPedal: bestP, threshold_m: +th.dist.toFixed(1), avgG_best: +(27.78 ** 2 / 2 / best.dist / 9.81).toFixed(2), sideDev_m: +full.dev.toFixed(2), ok: full.ok && th.ok });
-    return rows;
+    const mk = () => synth(flat(surf), drive), full = brakeRun(mk, 1, false), best = brakeBest(mk), th = brakeRun(mk, 1, true);
+    return [{ test: 'brake', surf, drive, full_m: +full.dist.toFixed(1), best_m: +best.dist.toFixed(1), bestPedal: best.p, threshold_m: +th.dist.toFixed(1), avgG_best: +(27.78 ** 2 / 2 / best.dist / 9.81).toFixed(2), sideDev_m: +full.dev.toFixed(2), ok: full.ok && th.ok }];
+  },
+  // Weather (src/car/grip.js) x surface x tyre compound (src/car/setup.js): peak friction at the wheel and
+  // 100-0 stops (best constant pedal), on the swept racing line (line 0) or off it (line 1). The weather
+  // state is pinned (condFix: water film, snow cover) so each row is one condition.
+  weather({ label, surf, weather, water = 0, snow = 0, line = 1, tyre = null, lo, hi }) {
+    const w = makeWorld({ seed: 1977, biome: 'forest', weather });
+    const mk = () => { const v = new Vehicle(w, null, null, 'awd', { ground: flat(surf), condFix: { water, snow }, lineFix: line }); if (tyre) v.tyreMod = tyreModel(tyre, 2.0, water); return v; };
+    const v = mk(); run(v, 1, () => {}); const mu = v.tyreMu(surf, v.wheels[0]);
+    const best = brakeBest(mk);
+    return [{ test: 'weather', label, surf, weather, water, snow, line, tyre: tyre || 'standard', mu: +mu.toFixed(2), best_m: +best.dist.toFixed(1), avgG: +(27.78 ** 2 / 2 / best.dist / GRAV).toFixed(2), ok: best.ok && mu >= lo && mu <= hi }];
   },
   // Constant radius (40 m): speed ramps slowly; max steady lateral acceleration while on the line
   skidpad({ surf, drive, R = 40 }) {
@@ -280,6 +294,17 @@ function jobs(names, quick) {
   if (want('slope')) for (const surf of ['asphalt', 'gravel', 'snow', 'ice']) J.push(['slope', { surf, drive: 'awd' }]);
   if (want('launch')) for (const surf of SURFS) for (const drive of DRIVES) J.push(['launch', { surf, drive }]);
   if (want('brake')) for (const surf of SURFS) J.push(['brake', { surf, drive: 'awd' }]);
+  // [label, surf, weather, water, snow, line, tyre, mu range]: real-world anchors (dry tarmac about 1.1-1.2 here,
+  // wet 0.7-0.85, snow-covered 0.3-0.42 and studs higher, wet gravel a little under dry 0.73)
+  if (want('weather')) for (const [label, surf, weather, water, snow, line, tyre, lo, hi] of [
+    ['dry', 'asphalt', 'clear', 0, 0, 1, null, 1.1, 1.25], ['damp (fog)', 'asphalt', 'fog', 0.18, 0, 1, null, 0.95, 1.12], ['wet', 'asphalt', 'rain', 1, 0, 1, null, 0.7, 0.85],
+    ['wet, wet tyre', 'asphalt', 'rain', 1, 0, 1, 'wet', 0.82, 0.98], ['wet, slick', 'asphalt', 'rain', 1, 0, 1, 'tarmacSoft', 0.55, 0.72],
+    ['snow line', 'asphalt', 'snow', 0, 1, 0, null, 0.75, 0.95], ['snow off line', 'asphalt', 'snow', 0, 1, 1, null, 0.3, 0.42], ['snow off line, studs', 'asphalt', 'snow', 0, 1, 1, 'snowStuds', 0.4, 0.5],
+    ['dry', 'gravel', 'clear', 0, 0, 1, null, 0.68, 0.76], ['damp (fog)', 'gravel', 'fog', 0.18, 0, 1, null, 0.66, 0.74], ['wet', 'gravel', 'rain', 1, 0, 1, null, 0.6, 0.7],
+    ['snow line', 'gravel', 'snow', 0, 1, 0, null, 0.55, 0.7], ['snow off line', 'gravel', 'snow', 0, 1, 1, null, 0.3, 0.42], ['snow off line, studs', 'gravel', 'snow', 0, 1, 1, 'snowStuds', 0.4, 0.5],
+    ['dry, slick', 'gravel', 'clear', 0, 0, 1, 'tarmacSoft', 0.4, 0.52], ['dry, studs', 'asphalt', 'clear', 0, 0, 1, 'snowStuds', 0.65, 0.78],
+    ['snow road, studs', 'snow', 'snow', 0, 1, 1, 'snowStuds', 0.42, 0.52], ['ice, studs', 'ice', 'clear', 0, 0, 1, 'snowStuds', 0.4, 0.52], ['ice', 'ice', 'clear', 0, 0, 1, null, 0.2, 0.26]])
+    J.push(['weather', { label, surf, weather, water, snow, line, tyre, lo, hi }]);
   if (want('skidpad')) for (const surf of SURFS) for (const drive of DRIVES) J.push(['skidpad', { surf, drive }]);
   if (want('jump')) for (const surf of ['gravel', 'asphalt']) J.push(['jump', { surf, drive: 'awd' }]);
   if (want('roll')) J.push(['roll', { surf: 'gravel' }]), J.push(['roll', { surf: 'asphalt' }]);

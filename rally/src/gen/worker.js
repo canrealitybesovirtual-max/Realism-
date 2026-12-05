@@ -22,7 +22,7 @@ self.onmessage = e => {
       // grid (chunks.js snaps the centre), with a per-vertex crown jitter so ridges show a ragged treeline;
       // the raise is applied in the vertex shader by distance to the camera (chunks.js)
       const gx = Math.round((m.x + x) / step), gz = Math.round((m.z + z) / step);
-      standCanopy(world, m.x + x, m.z + z, sl, SC); const jit = 0.8 + 0.4 * ((hash(world.seed, 77, gx, gz) & 1023) / 1023);
+      standCanopy(world, m.x + x, m.z + z, sl, SC); const jit = 0.9 + 0.2 * ((hash(world.seed, 77, gx, gz) & 1023) / 1023);   // small: the crown fringe (chunks.js) gives the ragged outline
       const cov = Math.min(1, Math.max(0, (SC[1] - 0.08) / 0.4)), fm = cov * cov * (3 - 2 * cov);   // closed enough to read as forest from afar
       // the coarse grid cuts across crests: the canopy stands on the highest ground around its vertex (half a cell)
       let hx = h[k]; if (fm > 0) for (const [a, b] of [[-0.35, -0.35], [0.35, -0.35], [-0.35, 0.35], [0.35, 0.35]]) hx = Math.max(hx, height(world, road, m.x + x + a * step, m.z + z + b * step, info));
@@ -32,8 +32,15 @@ self.onmessage = e => {
       for (let c = 0; c < 3; c++) col[k * 3 + c] = snow ? 0.75 * (1 - fm * 0.7) + rk[c] * rock * 0.2 : (soil[c] * (1 - fm) + g[c] * fm) * (1 - rock) + rk[c] * rock;
     }
     let o = 0; for (let j = 0; j < m.res; j++) for (let i = 0; i < m.res; i++) { const a = j * n + i; idx.set([a, a + n, a + 1, a + 1, a + n, a + n + 1], o); o += 6; }
+    // crown fringe (src/world/chunks.js): the forested cells within FRINGE_R of the centre (beyond it a crown is under a pixel)
+    const fidx = new Uint32Array(idx.length), FR = Math.min(m.size / 2, 3000); let nf = 0;
+    for (let j = 0; j < m.res; j++) for (let i = 0; i < m.res; i++) {
+      const a = j * n + i; if (!(can[a] > 0 || can[a + 1] > 0 || can[a + n] > 0 || can[a + n + 1] > 0)) continue;
+      if (Math.hypot((i + 0.5 - m.res / 2) * step, (j + 0.5 - m.res / 2) * step) > FR) continue;
+      fidx.set([a, a + n, a + 1, a + 1, a + n, a + n + 1], nf); nf += 6;
+    }
     const nor = normals(pos, idx);   // here, not on the main thread (26k vertices every 700 m was a frame spike)
-    self.postMessage({ type: 'far', pos, nor, bs: sphere(pos), can, col, idx, x: m.x, z: m.z, ms: performance.now() - t }, [pos.buffer, nor.buffer, can.buffer, col.buffer, idx.buffer]); return;
+    self.postMessage({ type: 'far', pos, nor, bs: sphere(pos), can, col, idx, fidx, nf, x: m.x, z: m.z, ms: performance.now() - t }, [pos.buffer, nor.buffer, can.buffer, col.buffer, idx.buffer, fidx.buffer]); return;
   }
   if (m.type === 'chunk') {
     const t = performance.now(); const c = genChunk(world, road, m.cx, m.cz, m.lod); c.type = 'chunk'; c.key = m.key; c.gen = m.gen;

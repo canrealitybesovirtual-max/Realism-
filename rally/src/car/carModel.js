@@ -345,7 +345,8 @@ function bakeGeo(o, keys) {
 // the handbrake; feet on the pedals (right foot gas / brake, left foot clutch or footrest, left-foot
 // braking when both pedals are down). The camera's body is clipped near the eye (no inside of the
 // neck / torso in view) and in VR leans with the player's head. Co-driver: CoDriver clip (book in both
-// hands), feet flat in the footwell, glances up at the road now and then.
+// hands, five-finger gloves: fingers under the cover, thumb on the page; a call lifts an index off the book:
+// codriver.gesture()), feet flat in the footwell, glances up at the road now and then.
 // legScale / armScale: the model's legs and arms are short for its body: lengthened in the bind pose at load
 // (src/people/driver.js stretchLimbs: longer, not thicker) so the feet reach the pedals and the hands the rim
 const SEAT = { recline: 0.12, legScale: 1.2, armScale: 1.22, codriverHips: [-0.316, 0.345, -0.19], codriverFeet: { x: 0.1, ankle: [0.29, 0.48], toe: [0.215, 0.63] } };
@@ -353,7 +354,7 @@ const BLEND = 0.16;   // s: a foot moving between targets
 const HAND_BLEND = 0.2;   // s: a hand moving between targets (rim <-> free VR hand <-> lever), both ways
 async function makeCrew(root, sw, eye, hasModelDriver, opts) {
   const { controls, model } = opts;
-  const [d, c] = await Promise.all([hasModelDriver ? null : loadDriver({ role: 'driver', proportions: { arm: SEAT.armScale, leg: SEAT.legScale }, gloves: true }), loadDriver({ role: 'codriver', lod: opts.crewLod || 0, proportions: { leg: SEAT.legScale } })]).catch(e => { console.warn('crew', e); return [null, null]; });
+  const [d, c] = await Promise.all([hasModelDriver ? null : loadDriver({ role: 'driver', proportions: { arm: SEAT.armScale, leg: SEAT.legScale }, gloves: true }), loadDriver({ role: 'codriver', lod: opts.crewLod || 0, proportions: { leg: SEAT.legScale }, gloves: true })]).catch(e => { console.warn('crew', e); return [null, null]; });
   if (!d && !c) return null;
   // rim radius (outermost point of the wheel, less the grip tube), wheel frame at rest
   sw.updateMatrixWorld(true); let R = 0; { const inv = new THREE.Matrix4().copy(sw.matrixWorld).invert(), m = new THREE.Matrix4(), p = new THREE.Vector3(); sw.traverse(o => { const pos = o.geometry?.attributes?.position; if (!pos) return; m.multiplyMatrices(inv, o.matrixWorld); for (let i = 0; i < pos.count; i += 3) { p.fromBufferAttribute(pos, i).applyMatrix4(m); if (Math.abs(p.z) < 0.08) R = Math.max(R, Math.hypot(p.x, p.y)); } }); }

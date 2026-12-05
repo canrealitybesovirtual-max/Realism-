@@ -264,10 +264,17 @@ plus full takes (rev sweeps, pass-bys, onboard contact mic) to cut more. Modes: 
 loop = steadiest window made seamless, shot = one-shot trimmed, off = the on-load window turned into an
 overrun (off-load) loop by tools/build_audio.py overrun() (uneven / skipped firings per cycle, low-end
 cut, high cut, intake hiss; periodic, so it loops as seamlessly as the source).
-Synthesised in src/fx/audio.js (no usable CC0 recording found: freesound search / download needs a
-login or API key from here; the turbo/spool_blowoff take has no clean blow-off transient): turbo
-whistle and intake rush, blow-off hiss, straight-cut gearbox / final-drive whine, idle gear rattle,
-the shift thump under the recorded gear select.
+Drivetrain recordings (2026-12): the turbo whistle (held at full boost) and the spool-down whistle are cut
+from the owner's copy of freesound 496171 (assets-src/audio/owner/, CC0 confirmed on the freesound page),
+high-passed to strip the engine (tools/build_audio.py modes tone / hpclip); the straight-cut gear whine
+is a reverse-gear take (freesound 275805, CC BY 3.0: credit below). Both loops are pitched at runtime and
+blended over the quieter synth. Still synthesised in src/fx/audio.js (no legal recording reachable): the
+blow-off hiss (best candidate: Wikimedia Commons "Peugeot 406 Turbo (turbocharged, HKS blow-off valve) -
+engine and exhaust sound (YouTube kx0Tvu4 K04).opus", nick7100, CC BY 3.0, 77 s; the file host answered
+429 to every download from here: fetch it and cut the blow-offs to replace the synth), intake rush, idle
+gear rattle (no CC0 / CC BY gear-rattle take found on freesound, Commons, OpenGameArt or the GameCrew
+library) and the shift thump under the recorded gear select. Anti-lag: recorded (797835 below). Not used:
+SFXMint (AI-generated, not recordings).
 
 | runtime file | freesound source | author | licence | mode | size |
 |---|---|---|---|---|---|
@@ -296,6 +303,9 @@ the shift thump under the recorded gear select.
 | audio/engine/onboard_contact_mini.ogg | [669622](https://freesound.org/people/TheLittleCrow/sounds/669622/) Car Engine Contact Recording-Mini Cooper S 2019_Gu | TheLittleCrow | CC0 | shot | 293 KB |
 | audio/engine/underhood_accel.ogg | [141240](https://freesound.org/people/lovretta/sounds/141240/) Renault 19 underhood acceleration | lovretta | CC0 | shot | 380 KB |
 | audio/turbo/spool_blowoff.ogg | [659544](https://freesound.org/people/EwanPenman11/sounds/659544/) Turbo Spooling and Blow Off.WAV | EwanPenman11 | CC0 | shot | 63 KB |
+| audio/turbo/whistle_496171.ogg | [496171](https://freesound.org/people/editboy23/sounds/496171/) Import car revs on Chassis Dyno with Turbo.wav (owner upload, full WAV) | editboy23 | CC0 | tone 24.0-25.45 s, high-pass 3.5 kHz | 15 KB |
+| audio/turbo/spooldown_496171.ogg | [496171](https://freesound.org/people/editboy23/sounds/496171/) Import car revs on Chassis Dyno with Turbo.wav (owner upload, full WAV) | editboy23 | CC0 | hpclip 30.4-33.6 s, high-pass 4.5 kHz | 36 KB |
+| audio/gearbox/whine_275805.ogg | [275805](https://freesound.org/people/jessepash/sounds/275805/) Car_ReverseWhine_1.wav | jessepash | **CC BY 3.0**: credit "Car_ReverseWhine_1 by jessepash (freesound.org), CC BY 3.0" | tone 5.6-7.1 s, high-pass 220 Hz | 14 KB |
 | audio/antilag/antilag_bangs.ogg | [797835](https://freesound.org/people/modusmogulus/sounds/797835/) Car Antilag (No cleanup, 32float) | modusmogulus | CC0 | shot | 106 KB |
 | audio/antilag/backfire_1.ogg | [105351](https://freesound.org/people/CeebFrack/sounds/105351/) BACKFIRE.ogg | CeebFrack | CC0 | shot | 20 KB |
 | audio/antilag/backfire_2.ogg | [385935](https://freesound.org/people/P%C3%B3l/sounds/385935/) S012_Engine_Backfire_Mono.wav | Pól | CC0 | shot | 8 KB |
@@ -380,6 +390,7 @@ square left/right (+ into / and); to finish. Missing: six, "long", "keep in/out"
 recording would fill them.
 
 ## Credits (CC-BY: must appear in the credits screen)
+- "Car_ReverseWhine_1" by jessepash (https://freesound.org/people/jessepash/sounds/275805/), CC BY 3.0. The straight-cut gear whine. Changes: 1.5 s window cut, high-passed at 220 Hz, looped, loudness-normalised (assets/audio/gearbox/whine_275805.ogg); pitched by road speed at runtime.
 - "Rally Co-Driver Pacenote Cues" by SentientMattress (https://freesound.org/people/SentientMattress/sounds/833028/), CC BY 4.0. Changes: cut into single calls, faded.
 - "Mannequin Man" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0. Changes: mesh simplified, textures dropped (used as an animation clip source).
 - "Skoda Fabia R5 Rally Car" by SenturyUK (https://sketchfab.com/3d-models/skoda-fabia-r5-rally-car-fe062f0fd05e43a6a32a88a1aa39ef14), CC BY 4.0 (from the GLB's asset metadata). The default player car, exterior and its own cockpit, and other players' cars. Changes: baked to metres in the car frame, wheels split per corner, simplified (LOD0 / LOD1), livery map re-linked to the body, textures to WebP, quantized (assets/cars/fabia*.glb, tools/build_cars.mjs). The livery carries Škoda / sponsor trademarks: replace it before any commercial release.

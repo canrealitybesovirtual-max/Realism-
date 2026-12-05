@@ -34,6 +34,7 @@ const POSE_MS = 50, PING_MS = 1000, ROSTER_MS = 2000, TIMEOUT_MS = 8000, LOAD_TI
 const LEAD_MS = 5000;                // start announced this far ahead (covers latency + countdown)
 const LATE_MS = 3000;                // a driver this late for the start spectates instead
 const ARM_MS = 15000;                // the host waits this long for drivers still loading
+const SEAT_MS = 45000;               // pre-start walk-round: once the host is in the car, the start waits this long at most for the others
 const q0 = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 
 function loadPeer() {
@@ -92,7 +93,16 @@ export class Net {
     this.rx = 0; this.tx = 0; this.relayed = 0; this.verdict = null; this.hostLost = false; this.callI = -1;
     this.auto = +(q0.get('mpauto') || 0); this.autoRuns = +(q0.get('mpruns') || 0); this.lead = +(q0.get('mplead') || LEAD_MS);
     this.board = new Board(); this.log = [];
+    // pre-start walk-round (main.js sets walk; src/ui/prestage.js): a driver walking round the car is not seated; the
+    // host starts the first run once every loaded driver is in the car (or SEAT_MS after the host got in)
+    this.walk = false; this.seated = true; this.seatMs = +(q0.get('mpseat') || SEAT_MS);   // ?mpseat=ms (tests)
   }
+  // main.js: the local driver got in (true) or is walking round the car (false)
+  setSeated(v) {
+    v = !!v; if (v === this.seated) return; this.seated = v;
+    if (this.isHost) this.pushRoster(true); else this.sendHost({ t: 'seat', v });
+  }
+  everyoneSeated() { return this.drivers().every(d => d.loaded && d.seated !== false); }
   // ---- clocks
   local() { return performance.timeOrigin + performance.now() + (this.opts.skewMs || 0); }
   now() { return this.local() + (this.isHost ? 0 : this.clock.offset); }
@@ -177,7 +187,7 @@ export class Net {
     f.on('open', () => { rec.fast = f; }); f.on('data', d => this.onData(this.hostId, d)); f.on('close', () => { if (rec.fast === f) rec.fast = null; });
     // clock: a quick burst so the offset is known before the first start
     for (let i = 0; i < 8; i++) setTimeout(() => this.sendHost({ t: 'ping', a: this.local() }, true), 60 + i * 110);
-    if (this.loaded) this.sendHost({ t: 'ready', name: this.name });
+    if (this.loaded) this.sendHost({ t: 'ready', name: this.name, seat: this.seated });
     if (!first) this.say('Back in the room');
   }
   // Pings, liveness and the goodbye run on timers, not in the frame loop: while a page is still
@@ -195,7 +205,7 @@ export class Net {
       return;
     }
     if (this.hostLost) return;
-    if (L - (this.pingAt || 0) >= PING_MS) { this.pingAt = L; this.sendHost({ t: 'ping', a: L, rtt: this.clock.rtt, ph: this.spec ? 'spec' : this.st?.phase || 'loading' }, true); }
+    if (L - (this.pingAt || 0) >= PING_MS) { this.pingAt = L; this.sendHost({ t: 'ping', a: L, rtt: this.clock.rtt, ph: this.spec ? 'spec' : this.st?.phase || 'loading', seat: this.seated }, true); }
     const h = this.conns.get(this.hostId); if (h && L - h.lastRx > TIMEOUT_MS) { this.conns.delete(this.hostId); this.hostGone('the host stopped answering'); }
   }
   hostGone(why) {
@@ -285,9 +295,10 @@ export class Net {
         }
         return;
       }
-      case 'ping': if (this.isHost && rec) { rec.ping = d.rtt || rec.ping; rec.ph = d.ph || rec.ph; this.sendTo(rec, { t: 'pong', a: d.a, h: now }, true); } return;
+      case 'ping': if (this.isHost && rec) { rec.ping = d.rtt || rec.ping; rec.ph = d.ph || rec.ph; if (typeof d.seat === 'boolean') rec.seated = d.seat; this.sendTo(rec, { t: 'pong', a: d.a, h: now }, true); } return;
       case 'pong': if (!this.isHost) this.clock.add(d.a, d.h, this.local()); return;
-      case 'ready': if (this.isHost && rec) { rec.loaded = true; rec.ph = 'lobby'; this.pushRoster(true); } return;
+      case 'ready': if (this.isHost && rec) { rec.loaded = true; rec.ph = 'lobby'; if (typeof d.seat === 'boolean') rec.seated = d.seat; this.pushRoster(true); } return;
+      case 'seat': if (this.isHost && rec) { rec.seated = !!d.v; this.pushRoster(true); } return;
       case 'finish': if (this.isHost && rec) { const tr = rec.track; setTimeout(() => this.judge(from, tr, d, now), 600); } return;
       case 'ride': if (this.isHost && rec) { rec.rides = d.id; this.pushRoster(true); if (d.id === this.id) this.say(`${rec.name} is your co-driver`); else { const t = this.conns.get(d.id); if (t) this.sendTo(t, { t: 'note', text: `${rec.name} is your co-driver` }); } } return;
       case 'call': {
@@ -311,8 +322,8 @@ export class Net {
 
   // ---- host: roster, start, finish checks ---------------------------------------------------
   rosterList() {
-    const me = { id: this.id, name: this.name, role: 'driver', host: true, loaded: this.loaded, ping: 0, ph: this.st?.phase || 'loading' };
-    return [me, ...[...this.conns.values()].map(r => ({ id: r.id, name: r.name, role: r.role, loaded: r.loaded, ping: Math.round(r.ping || 0), ph: r.ph, rides: r.rides }))];
+    const me = { id: this.id, name: this.name, role: 'driver', host: true, loaded: this.loaded, ping: 0, ph: this.st?.phase || 'loading', seated: this.seated };
+    return [me, ...[...this.conns.values()].map(r => ({ id: r.id, name: r.name, role: r.role, loaded: r.loaded, ping: Math.round(r.ping || 0), ph: r.ph, rides: r.rides, seated: r.seated !== false }))];
   }
   pushRoster(force) { if (!this.isHost) return; const list = this.rosterList(), key = JSON.stringify(list); if (!force && key === this.rosterKey) return; this.rosterKey = key; this.roster = list; this.broadcast({ t: 'roster', list }); }
   drivers() { return this.rosterList().filter(r => r.role === 'driver'); }
@@ -321,8 +332,9 @@ export class Net {
     const racing = (R.phase === 'count' || R.phase === 'run') ? this.results.list.filter(e => e.st === 'racing') : [];
     if (racing.length && !(this.confirmT > now)) { this.confirmT = now + 3000; this.say(`${racing.length} still on the stage: press again to restart now (they get a DNF)`, 3000); return; }
     this.confirmT = 0;
-    const loading = this.drivers().filter(d => !d.loaded).length;
+    const loading = this.drivers().filter(d => !d.loaded).length, walking = this.drivers().filter(d => d.loaded && d.seated === false).length;
     if (loading && !this.armUntil) { this.armUntil = now + ARM_MS; this.say(`Starting when everyone has loaded (${loading} still loading). Press again to start now.`, 4000); return; }
+    if (walking && !this.armUntil) { this.armUntil = now + this.seatMs; this.say(`Starting when everyone is in their car (${walking} walking round). Press again to start now.`, 4000); return; }
     this.doStart();
   }
   doStart() {
@@ -369,7 +381,9 @@ export class Net {
     const hold = thr => { I.throttle = thr; I.brake = 0; I.steer = 0; I.handbrake = 1; };
     if (st.phase === 'loading') {
       hold(0);
-      if (ctx.loaded && (this.isHost || this.clock.synced || this.hostLost)) { st.phase = 'lobby'; this.loaded = true; this.board.show = true; if (this.isHost) this.pushRoster(true); else this.sendHost({ t: 'ready', name: this.name }); if (this.gaveUp && this.role !== 'codriver') this.soloRun(); }
+      if (ctx.loaded && (this.isHost || this.clock.synced || this.hostLost)) { st.phase = 'lobby'; this.loaded = true; this.board.show = true;
+        if (this.walk && this.role !== 'codriver') this.seated = false;   // walks round the car first (main.js); reported with 'ready' so the host never counts it seated in between
+        if (this.isHost) this.pushRoster(true); else this.sendHost({ t: 'ready', name: this.name, seat: this.seated }); if (this.gaveUp && this.role !== 'codriver') this.soloRun(); }
       return;
     }
     if (R.run > this.myRun && (R.phase === 'count' || R.phase === 'run')) this.joinRun(st, veh, now);
@@ -486,8 +500,13 @@ export class Net {
     const L = this.local();
     if (this.isHost) {
       this.rosterT += dt * 1000; if (this.rosterT > ROSTER_MS) { this.rosterT = 0; this.pushRoster(true); }
-      if (this.armUntil && (now > this.armUntil || this.drivers().every(d => d.loaded))) this.doStart();
       const R = this.race;
+      // pre-start walk-round: the host getting in arms the first start; it goes when every driver is in the car
+      if (this.walk && R.run === 0 && R.phase === 'lobby' && this.seated && this.loaded && !this.armUntil) {
+        this.armUntil = now + this.seatMs;
+        if (!this.everyoneSeated()) this.say(`The start goes when every driver is in the car (at the latest in ${Math.round(this.seatMs / 1000)} s). Enter / A: start now.`, 5000);
+      }
+      if (this.armUntil && (now > this.armUntil || this.everyoneSeated())) this.doStart();
       if (R.phase === 'count' && now >= R.at) { R.phase = 'run'; this.broadcast({ t: 'race', ...R }); }
       if (R.phase === 'run' && this.results.list.length && this.results.list.every(e => e.st !== 'racing')) {
         R.phase = 'over'; this.broadcast({ t: 'race', ...R }); this.say(`Run ${R.run} complete. Enter / A: next start`, 5000);
@@ -569,7 +588,7 @@ export class Net {
       rows.push(['']);
     }
     for (const r of this.roster) {
-      const what = r.role === 'codriver' ? `co-driver of ${this.nameOf(r.rides)}` : r.ph === 'spec' ? 'spectating' : r.loaded ? 'ready' : 'loading';
+      const what = r.role === 'codriver' ? `co-driver of ${this.nameOf(r.rides)}` : r.ph === 'spec' ? 'spectating' : !r.loaded ? 'loading' : r.seated === false ? 'walking round the car' : 'ready';
       rows.push([`${r.id === me ? '> ' : '  '}${String(r.name).padEnd(12).slice(0, 12)} ${what}${r.host ? ' (host)' : r.ping ? `  ${r.ping} ms` : ''}`, '#9aa6b2']);
     }
     let foot;
@@ -577,10 +596,11 @@ export class Net {
     else if (st.phase === 'spec') foot = `Spectating ${this.nameOf(this.rideId)} until the next start. V: next car. B: hide.`;
     else if (st.phase === 'loading') foot = 'Loading the stage…';
     else if (this.isHost) {
-      const loading = this.drivers().filter(d => !d.loaded).length;
-      foot = R.phase === 'count' ? 'Countdown…' : R.phase === 'run' ? 'Enter twice: restart the run now. B: hide.' : `Enter / A: start ${R.run ? 'the next run' : 'the race'}${loading ? ` (${loading} loading)` : ''}. B: hide.`;
+      const loading = this.drivers().filter(d => !d.loaded).length, walking = this.drivers().filter(d => d.loaded && d.seated === false).length;
+      const wait = this.armUntil ? ` Start in ${Math.max(0, Math.ceil((this.armUntil - this.now()) / 1000))} s at the latest${walking ? ` (${walking} walking round)` : ''}.` : '';
+      foot = R.phase === 'count' ? 'Countdown…' : R.phase === 'run' ? 'Enter twice: restart the run now. B: hide.' : !this.seated ? `Walk round your car, get in at the driver's door: the start goes when everyone is in.${loading ? ` (${loading} loading)` : ''} B: hide.` : `Enter / A: start ${R.run ? 'the next run' : 'the race'}${loading ? ` (${loading} loading)` : ''}.${wait} B: hide.`;
     } else if (this.role === 'codriver') foot = 'E / Space / A: call the next note to your driver. V: ride with another driver.';
-    else foot = R.phase === 'count' || R.phase === 'run' ? 'B: hide this board.' : 'Waiting for the host to start. B: hide.';
+    else foot = R.phase === 'count' || R.phase === 'run' ? 'B: hide this board.' : !this.seated ? 'Walk round your car, then get in at the driver\'s door: the host\'s start goes when everyone is in. B: hide.' : 'Waiting for the host to start. B: hide.';
     if (this.verdict && st.phase === 'done') foot = (this.verdict.ok ? `Your time is accepted: ${fmtTime(this.verdict.time)}. ` : `Your finish was refused: ${this.verdict.reason}. `) + foot;
     this.board.set(title, rows, foot);
   }

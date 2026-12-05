@@ -335,13 +335,22 @@ export async function buildVegLib(renderer, q, world) {
     else if (wk) windMat(m, wk, fl2, 'propw' + grp);
     snowify(m, p.cut ? 'card' : 'wood');
     mats.set(k, m); return m; };
+  // Quest: the far band of grass / ferns / shrubs draws simpler index buffers over the same LOD1 vertices
+  // (tools/build_veg_lolipop_quest.mjs -> props_quest.*: grass blades ~2 triangles instead of 4, fronds ~45 %)
+  const PQ = lite ? await Promise.all([fetch(BASE + 'props_quest.json').then(r => (r.ok ? r.json() : null)), fetch(BASE + 'props_quest.bin').then(r => (r.ok ? r.arrayBuffer() : null))])
+    .then(([j, b]) => (j && b ? { j, idx: new Uint32Array(b) } : null)).catch(() => null) : null;
   for (const [kind, [id, grp]] of Object.entries(PROP_K)) {
     const P = PJ.props[id]; if (!P) continue;
-    const ground = grp === 'grass' || grp === 'fern';
-    const lods = P.lods.map((l, L) => (lite && grp === 'grass' ? P.lods[1] : l).map(p => ({ geo: geom(PB, p, p.vcol ? { color: [p.vcol, 3] } : {}), mat: propMat(p, grp, ground), shadow: L === 0 && (grp === 'rock' || grp === 'log' || grp === 'shrub' || grp === 'deadTree'), ground })));
+    const ground = grp === 'grass' || grp === 'fern', q1 = PQ?.j.props[id];
+    const lods = P.lods.map((l, L) => (lite && grp === 'grass' ? P.lods[1] : l).map((p, pi) => {
+      const geo = geom(PB, p, p.vcol ? { color: [p.vcol, 3] } : {}), r = L === 1 && q1?.[pi];
+      if (r) geo.setIndex(new THREE.BufferAttribute(PQ.idx.slice(r.o, r.o + r.n), 1));
+      return { geo, mat: propMat(p, grp, ground), shadow: L === 0 && (grp === 'rock' || grp === 'log' || grp === 'shrub' || grp === 'deadTree'), ground }; }));
     const size = new THREE.Vector3(...P.size);
     const obst = grp === 'rock' ? { r: Math.max(size.x, size.z) * 0.4, h: size.y, rock: true } : (kind === 'stump' ? { r: 0.45, h: 0.5, rock: true } : kind === 'deadTree' ? { r: 0.15, h: 2.5 } : null);
-    lib[kind] = { bands: band(grp, lods), obst, size };
+    const bands = band(grp, lods);
+    if (lite && grp === 'deadTree') bands[0].d *= 0.6;   // Quest: the 5k-triangle twig LOD0 only within ~19 m
+    lib[kind] = { bands, obst, size };
   }
   await Promise.all(Object.entries(OLD_K).map(async ([kind, [id, grp]]) => {
     const [m0, m1] = await Promise.all([model(id, 0), model(id, 1)]);

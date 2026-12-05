@@ -4,7 +4,7 @@ A stage is fully defined by its **stage code**; every client rebuilds the identi
 (nothing else is sent over the network). Shown in the menu under "Seed modifiers".
 
 `seed:biome:weather:km:road:trend:relief:jumps:sharpness:twist:trees:width:version`
-e.g. `1977:forest:clear:12:biome:0:1:0.3:0.5:0.5:1:1:rally-gen-5`
+e.g. `1977:forest:clear:12:biome:0:1:0.3:0.5:0.5:1:1:rally-gen-6`
 
 | Part | Values | What it does |
 |---|---|---|
@@ -41,6 +41,11 @@ just tighter; relief 0 vs 2 is the same hills flattened or exaggerated.
   vegetation and the baked canopy shade differ.
 - rally-gen-5: LOLIPOP spruce / birch models and birch patches on the gen-4 tree field (plus forest-edge
   regrowth scaled by the forest mask, no floor decals in the desert).
+- rally-gen-6: the trees modifier above 1 now scales the tree count. The tree field holds at most one tree per
+  cell, and dense stands already fill every 4 m cell at trees 1, so trees 2 added almost nothing in dense forest.
+  Above 1 the cell shrinks to 4 m / sqrt(trees) with the same per-cell chance (trees 2: 2.8 m cells, ~2x the
+  trees; seed 1977 forest, 36 chunks: 16.9k -> 33.6k, was 23.5k). The horizon canopy uses the same cap. At
+  trees <= 1 every tree is where gen-5 put it; roads and terrain are unchanged.
 
 ## Determinism rules (for anyone editing generation)
 - Never `Math.random()` in `src/gen/`. Use `rand(seed, STREAM.X, ...)` / `rngAt(...)`.

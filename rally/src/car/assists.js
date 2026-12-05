@@ -17,7 +17,7 @@
 // the aids), tcK (engine torque factor), absK[4] (brake pressure factors), escT[4] (extra brake
 // torque, N m). on.* flags (seconds left to show) light the HUD's assist lamps.
 import { DS } from '../gen/road.js';
-import { speedProfile } from './autopilot.js';
+import { speedProfile, gripOf } from './autopilot.js';
 
 const G = 11.5; // matches vehicle.js g
 // Peak of the Pacejka curve sin(C atan(s - E (s - atan s))) in normalised slip s (= kappa * B):
@@ -117,7 +117,7 @@ export class Assists {
   // road sample with all the grip used (corners, crests) and braking distances already worked back
   // at 0.75 g * mu; k is the share of it the aid allows, scaled by this car's tyre grip.
   scanRoad(veh) {
-    const road = veh.road, v2 = speedProfile(road, veh.weather?.wet || 0), N = road.N;
+    const road = veh.road, v2 = speedProfile(road, gripOf(veh)), N = road.N;
     const n0 = Math.max(0, Math.min(N - 1, Math.floor(veh.s / DS)));
     const C = veh.C, grip = (C.gripY[0] + C.gripY[1]) * 0.5 * (veh.tyreMod?.[veh.wheels[0].surf]?.grip ?? 1);
     const k = (this.brake === 2 ? 0.74 : 0.84) * grip, sp = veh.speed;   // the cue alone uses the low level's margin

@@ -55,76 +55,107 @@ export class Chunks {
     const res = 160, step = this.q.farField * 2 / res;
     this.workers[0].postMessage({ type: 'far', x: Math.round(pos.x / step) * step, z: Math.round(pos.z / step) * step, size: this.q.farField * 2, res });
   }
+  // horizon material; fringe: the crown fringe pass (below)
+  farMaterial(fringe) {
+    // the coarse horizon grid (50-110 m cells) bridges hollows inside the streamed radius and poked
+    // up through the real terrain as flat pale sheets: never drawn inside FARFADE.x (where the impostors are
+    // still whole); out to the streamed radius R its bare ground sinks 6 m under the real terrain, only the canopy shows.
+    // The canopy (aCan: the stand's tree height, src/gen/chunk.js standCanopy) rises over FARFADE.xy, where the
+    // impostors dither out, so the forest's outline is handed over at the same height, not dropped at the chunk edge.
+    // Crown fringe (owner: "the distant treeline is jagged every 50 m"): the canopy sheet stands at FR_LO x the stand
+    // height and a second draw of the forested cells (worker 'fidx', within 3 km) at FR_HI x, alpha-tested to crown discs
+    // on a 4.5 m jittered grid (one hash per pixel, no texture): the outline against the sky and over ridges is the
+    // tops of crowns at tree spacing, not the grid's 50 m polygon. Sub-pixel crowns turn into their mean coverage
+    // (alpha to coverage), so far treelines read soft instead of shimmering.
+    // no polygon offset: at grazing angles it pushed the raised canopy behind the real terrain (bare ground sinks 6 m instead)
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, alphaToCoverage: fringe && this.q.msaa > 0 });
+    const inner = { get value() { return FARFADE.value.x; } }, outer = { value: this.q.view }, raise = fringe ? '1.2' : '.85';
+    m.onBeforeCompile = s => {
+      s.uniforms.uFarIn = inner; s.uniforms.uFarR = outer; s.uniforms.uFarFade = FARFADE;
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan; uniform float uFarR; uniform vec4 uFarFade; varying vec3 vFarW; varying float vCan;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          { vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; float d = length(wp.xz - cameraPosition.xz);
+            float o = smoothstep(uFarFade.x, uFarFade.y, d), sink = 6. * (1. - smoothstep(uFarR, uFarR + 150., d));
+            transformed.y += aCan * o * ${raise} - sink * (1. - o * clamp(aCan / 3., 0., 1.)); vCan = aCan * o / 16.; }`)
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvFarW = (modelMatrix * vec4(transformed, 1.)).xyz;');
+      // canopy texture: the far forest is a flat vertex colour; real distant forest is a speckle of lit
+      // crowns and dark gaps (crowns 3-6 m), fading to its mean where a crown gets under ~1 px (no shimmer)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+          uniform float uFarIn; varying vec3 vFarW; varying float vCan;
+          float fhash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float crowns(vec2 p) { vec2 i = floor(p), f = fract(p); float d = 9.;
+            for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(x, y), o = vec2(fhash(i + g), fhash(i + g + 7.3)); d = min(d, length(g + o - f)); }
+            return d; }`)
+        .replace('void main() {', 'void main() {\n if (length(vFarW.xz - cameraPosition.xz) < uFarIn) discard;')
+        .replace('#include <color_fragment>', fringe ? `#include <color_fragment>
+          { if (vCan <= .002) discard;
+            vec2 cp = vFarW.xz / 4.5, ci = floor(cp), cc = ci + .2 + .6 * vec2(fhash(ci), fhash(ci + 3.1));
+            float r = length(cp - cc) / (.3 + .22 * fhash(ci + 5.7)), px = length(fwidth(cp)) * 2.;
+            float a = 1. - smoothstep(1. - px, 1. + px, r);                    // crown disc, edge antialiased
+            a = mix(.42, a, 1. - smoothstep(.6, 1.4, px));                      // under a pixel: its mean coverage
+            a *= clamp(vCan * 4., 0., 1.);                                      // low / open stands: fewer crowns stand out
+            if (a < .03) discard;
+            diffuseColor.a = a; diffuseColor.rgb *= 1.12; }` : `#include <color_fragment>
+          { vec2 cp = vFarW.xz / 4.2; float px = length(fwidth(cp)), vis = 1. - smoothstep(.35, 1.1, px);
+            float c = crowns(cp), crown = 1. - smoothstep(.25, .75, c);   // 1 on a crown, 0 in the gaps
+            diffuseColor.rgb *= mix(1., mix(.45, 1.35, crown), clamp(vCan * 1.4, 0., 1.) * vis); }`)
+        // a canopy is porous, not a smooth surface: seen at a grazing angle its Fresnel sky reflection made the
+        // far forest as pale as bare ground (the impostors cut theirs the same way, src/render/veg.js)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          { float cf = clamp(vCan * 2., 0., 1.); reflectedLight.directSpecular *= 1. - .85 * cf; reflectedLight.indirectSpecular *= 1. - .85 * cf;
+            reflectedLight.directDiffuse *= 1. - .45 * cf; reflectedLight.indirectDiffuse *= 1. - .45 * cf; }   // crowns shade each other (the impostors' darkness)`);
+    };
+    m.customProgramCacheKey = () => fringe ? 'far6f' : 'far6';
+    return m;
+  }
   onFar(d) {
     this.farBusy = false;
-    if (!this.farMat) {
-      this.farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });   // no polygon offset: at grazing angles it pushed the raised canopy behind the real terrain (bare ground sinks 6 m instead)
-      // the coarse horizon grid (50-110 m cells) bridges hollows inside the streamed radius and poked
-      // up through the real terrain as flat pale sheets: never drawn inside FARFADE.x (where the impostors are
-      // still whole); out to the streamed radius R its bare ground sinks 6 m under the real terrain, only the canopy shows.
-      // The canopy (aCan: the stand's tree height, src/gen/chunk.js standCanopy) rises over FARFADE.xy, where the
-      // impostors dither out, so the forest's outline is handed over at the same height, not dropped at the chunk edge.
-      const inner = { get value() { return FARFADE.value.x; } }, outer = { value: this.q.view };
-      this.farMat.onBeforeCompile = s => {
-        s.uniforms.uFarIn = inner; s.uniforms.uFarR = outer; s.uniforms.uFarFade = FARFADE;
-        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan; uniform float uFarR; uniform vec4 uFarFade; varying vec3 vFarW; varying float vCan;')
-          .replace('#include <begin_vertex>', `#include <begin_vertex>
-            { vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; float d = length(wp.xz - cameraPosition.xz);
-              float o = smoothstep(uFarFade.x, uFarFade.y, d), sink = 6. * (1. - smoothstep(uFarR, uFarR + 150., d));
-              transformed.y += aCan * o - sink * (1. - o * clamp(aCan / 3., 0., 1.)); vCan = aCan * o / 16.; }`)
-          .replace('#include <project_vertex>', '#include <project_vertex>\nvFarW = (modelMatrix * vec4(transformed, 1.)).xyz;');
-        // canopy texture: the far forest is a flat vertex colour; real distant forest is a speckle of lit
-        // crowns and dark gaps (crowns 3-6 m), fading to its mean where a crown gets under ~1 px (no shimmer)
-        s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-            uniform float uFarIn; varying vec3 vFarW; varying float vCan;
-            float fhash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-            float crowns(vec2 p) { vec2 i = floor(p), f = fract(p); float d = 9.;
-              for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(x, y), o = vec2(fhash(i + g), fhash(i + g + 7.3)); d = min(d, length(g + o - f)); }
-              return d; }`)
-          .replace('void main() {', 'void main() {\n if (length(vFarW.xz - cameraPosition.xz) < uFarIn) discard;')
-          .replace('#include <color_fragment>', `#include <color_fragment>
-            { vec2 cp = vFarW.xz / 4.2; float px = length(fwidth(cp)), vis = 1. - smoothstep(.35, 1.1, px);
-              float c = crowns(cp), crown = 1. - smoothstep(.25, .75, c);   // 1 on a crown, 0 in the gaps
-              diffuseColor.rgb *= mix(1., mix(.45, 1.35, crown), clamp(vCan * 1.4, 0., 1.) * vis); }`)
-          // a canopy is porous, not a smooth surface: seen at a grazing angle its Fresnel sky reflection made the
-          // far forest as pale as bare ground (the impostors cut theirs the same way, src/render/veg.js)
-          .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-            { float cf = clamp(vCan * 2., 0., 1.); reflectedLight.directSpecular *= 1. - .85 * cf; reflectedLight.indirectSpecular *= 1. - .85 * cf;
-              reflectedLight.directDiffuse *= 1. - .45 * cf; reflectedLight.indirectDiffuse *= 1. - .45 * cf; }   // crowns shade each other (the impostors' darkness)`);
-      };
-      this.farMat.customProgramCacheKey = () => 'far5';
-    }
+    if (!this.farMat) { this.farMat = this.farMaterial(false); this.farFrMat = this.farMaterial(true); }
     // Double buffer: the grid is the same every rebuild (same vertex count, same index), so a rebuild is written
     // into the hidden geometry a slice per frame (bufferSubData) and swapped in when all of it is on the GPU;
     // a new 26k-vertex geometry uploaded whole (~1.7 MB with its index) was a frame spike every 700 m.
+    // Each geometry has a fringe twin (userData.fr: same attributes, own full-size index holding the forested
+    // cells first, drawn up to nf); its index is written in slices after the vertices.
     const n = d.pos.length / 3, A = [['position', d.pos, 3], ['normal', d.nor, 3], ['color', d.col, 3], ['aCan', d.can, 1]];
     if (!this.far || !this.farBack || this.farBack.attributes.position.count !== n) {
       const idx = new THREE.BufferAttribute(d.idx, 1);
-      const mk = copy => { const g = new THREE.BufferGeometry(); for (const [k, a, sz] of A) g.setAttribute(k, new THREE.BufferAttribute(copy ? a.slice() : a, sz).setUsage(THREE.DynamicDrawUsage)); g.setIndex(idx); return g; };
-      if (this.far) { this.scene.remove(this.far, this.farUp); this.far.geometry.dispose(); this.farBack.dispose(); }
-      const g = mk(true); g.boundingSphere = farSphere(d);
+      const mk = copy => { const g = new THREE.BufferGeometry(); for (const [k, a, sz] of A) g.setAttribute(k, new THREE.BufferAttribute(copy ? a.slice() : a, sz).setUsage(THREE.DynamicDrawUsage)); g.setIndex(idx);
+        const f = g.userData.fr = new THREE.BufferGeometry(); for (const k of Object.keys(g.attributes)) f.setAttribute(k, g.attributes[k]);
+        f.setIndex(new THREE.BufferAttribute(copy ? d.fidx.slice() : d.fidx, 1).setUsage(THREE.DynamicDrawUsage)); return g; };
+      if (this.far) { this.scene.remove(this.far, this.farUp, this.farFr, this.farUpF); for (const g of [this.far.geometry, this.farBack]) { g.userData.fr.dispose(); g.dispose(); } }
+      const g = mk(true); g.boundingSphere = farSphere(d); g.userData.fr.boundingSphere = g.boundingSphere; g.userData.fr.setDrawRange(0, d.nf);
       this.far = new THREE.Mesh(g, this.farMat); this.far.position.set(d.x, 0, d.z); this.far.renderOrder = -0.5;
-      // the uploader: the back geometry, drawn with an empty range (no draw call) so three uploads its pending
-      // ranges every frame; it is in the scene from the start so its first (whole) upload happens while loading
+      this.farFr = new THREE.Mesh(g.userData.fr, this.farFrMat); this.farFr.position.copy(this.far.position); this.farFr.renderOrder = -0.5;
+      // the uploaders: the back geometry (and its fringe twin), drawn with an empty range (no draw call) so three
+      // uploads their pending ranges every frame; in the scene from the start so the first (whole) upload happens while loading
       this.farBack = mk(false); this.farUp = new THREE.Mesh(this.farBack, this.farMat); this.farUp.frustumCulled = false; this.farUp.geometry.setDrawRange(0, 0);
+      this.farUpF = new THREE.Mesh(this.farBack.userData.fr, this.farFrMat); this.farUpF.frustumCulled = false; this.farUpF.geometry.setDrawRange(0, 0);
       this.farUp.onBeforeRender = () => { if (this.farQ) this.farQ.up = this.farQ.v; };
-      this.farQ = null; this.scene.add(this.far, this.farUp); this.onAdd?.(this.far); this.onAdd?.(this.farUp);
+      this.farUpF.onBeforeRender = () => { if (this.farQ) this.farQ.fup = this.farQ.fv; };
+      this.farQ = null; this.scene.add(this.far, this.farFr, this.farUp, this.farUpF); for (const o of [this.far, this.farFr, this.farUp, this.farUpF]) this.onAdd?.(o);
       return;
     }
-    this.farQ = { d, A, n, v: 0, up: 0 };
+    this.farQ = { d, A, n, v: 0, up: 0, fv: 0, fup: 0 };
   }
-  // one slice of a pending horizon rebuild per frame; swap once the renderer has uploaded all of it
+  // one slice of a pending horizon rebuild per frame (vertices, then the fringe index); swap once the renderer has uploaded all of it
   farStep() {
     const F = this.farQ; if (!F) return;
-    if (F.v >= F.n) {
-      if (F.up < F.n) return;
-      const g = this.farBack, front = this.far.geometry;
-      g.setDrawRange(0, Infinity); g.boundingSphere = farSphere(F.d); this.far.geometry = g; this.far.position.set(F.d.x, 0, F.d.z);
-      front.setDrawRange(0, 0); this.farBack = this.farUp.geometry = front; this.farQ = null; return;
+    const g = this.farBack;
+    if (F.v < F.n) {
+      const e = Math.min(F.n, F.v + FAR_SLICE);
+      for (const [k, a, sz] of F.A) { const at = g.attributes[k]; at.array.set(a.subarray(F.v * sz, e * sz), F.v * sz); at.addUpdateRange(F.v * sz, (e - F.v) * sz); at.needsUpdate = true; }
+      F.v = e; return;
     }
-    const e = Math.min(F.n, F.v + FAR_SLICE), g = this.farBack;
-    for (const [k, a, sz] of F.A) { const at = g.attributes[k]; at.array.set(a.subarray(F.v * sz, e * sz), F.v * sz); at.addUpdateRange(F.v * sz, (e - F.v) * sz); at.needsUpdate = true; }
-    F.v = e;
+    if (F.fv < F.d.nf) {
+      const fi = g.userData.fr.index, e = Math.min(F.d.nf, F.fv + FAR_SLICE * 6);
+      fi.array.set(F.d.fidx.subarray(F.fv, e), F.fv); fi.addUpdateRange(F.fv, e - F.fv); fi.needsUpdate = true;
+      F.fv = e; return;
+    }
+    if (F.up < F.n || F.fup < F.d.nf) return;
+    const front = this.far.geometry;
+    g.setDrawRange(0, Infinity); g.boundingSphere = farSphere(F.d); g.userData.fr.boundingSphere = g.boundingSphere; g.userData.fr.setDrawRange(0, F.d.nf);
+    this.far.geometry = g; this.farFr.geometry = g.userData.fr; this.far.position.set(F.d.x, 0, F.d.z); this.farFr.position.copy(this.far.position);
+    front.setDrawRange(0, 0); front.userData.fr.setDrawRange(0, 0); this.farBack = this.farUp.geometry = front; this.farUpF.geometry = front.userData.fr; this.farQ = null;
   }
   lodFor(d) { const s = this.q.lodScale; return d < RINGS[0] * s ? 0 : d < RINGS[1] * s ? 1 : d < RINGS[2] * s ? 2 : 3; }
   update(pos, vel, budgetMs = 4) {

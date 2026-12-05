@@ -227,6 +227,17 @@ const at = (ang, r = R, z = 0) => ({ x: Math.cos(ang) * r, y: Math.sin(ang) * r,
     ok(pause.closed === 1, 'trigger on Resume closes the pause menu');
     seat.update(1 / 72, veh, { phase: 'run', t: 1 }, { L: 12000 }, () => {}); sources[1].gamepad.buttons[0].value = 0;
     ok(!seat.panel.mesh.visible, 'panel hidden after resume'); }
+  // seat: right stick up / down = height, left / right = fore / aft, only standing still in the cockpit, not while walking outside
+  { const ax = sources[1].gamepad.axes, y0 = seat.opt.seatY || 0, z0 = seat.opt.seatZ || 0; veh.speed = 0; seat.view = 0; seat.outside = false;
+    ax[2] = 1; for (let i = 0; i < 36; i++) seat.preInput(1 / 72, veh); ax[2] = 0; seat.preInput(1 / 72, veh);
+    ok(near(seat.opt.seatZ - z0, 0.03, 0.002) && near(seat.opt.seatY, y0, 1e-9), 'right stick right (standing): seat 3 cm forward, height unchanged', (seat.opt.seatZ - z0).toFixed(4));
+    place(); ok(near(rig.position.clone().sub(veh.p).applyQuaternion(veh.q.clone().invert()).z, car.eye.z + seat.opt.seatZ, 1e-6), 'the rig eye moves with the seat fore / aft');
+    ax[3] = -1; for (let i = 0; i < 36; i++) seat.preInput(1 / 72, veh); ax[3] = 0; seat.preInput(1 / 72, veh);
+    ok(near(seat.opt.seatY - y0, 0.03, 0.002), 'right stick up (standing): seat 3 cm higher', (seat.opt.seatY - y0).toFixed(4));
+    const z1 = seat.opt.seatZ; veh.speed = 10; ax[2] = 1; for (let i = 0; i < 20; i++) seat.preInput(1 / 72, veh); veh.speed = 0;
+    seat.outside = true; for (let i = 0; i < 20; i++) seat.preInput(1 / 72, veh); ax[2] = 0; seat.outside = false;
+    ok(seat.opt.seatZ === z1, 'no seat change while moving or walking round the car');
+    seat.opt.seatY = y0; seat.opt.seatZ = z0; place(); }
   // system recentre ('reset') -> next frame re-seats
   head.p.set(-0.2, 1.1, 0.3); seat.recentre(); seat.preInput(1 / 72, veh); place();
   ok(head.p.clone().applyMatrix4(seat.seat.matrixWorld).distanceTo(car.eye.clone().applyQuaternion(veh.q).add(veh.p)) < 1e-6, 'recentre again after the user moved');

@@ -236,12 +236,16 @@ function upEuler(ry, ux, uy, uz, out) {
 }
 export function treeField(w, road, ox, oz) {
   const B = BIOMES[w.biome], info = {}, dens0 = B.treeDensity * w.mods.trees, dry = B.dryness, snowy = B.snow > 0, desert = dry > 0.8;
-  const i0 = Math.floor(ox / TC) - TM, j0 = Math.floor(oz / TC) - TM, ni = CHUNK / TC + 2 * TM, cells = new Array(ni * ni);
+  // one tree per cell at most: dense stands already fill every 4 m cell at trees = 1, so a trees modifier above 1
+  // shrinks the cell (area / trees) and keeps the per-cell chance; the tree count then scales with the modifier
+  // (gen-6; at trees <= 1 the grid and every tree are those of gen-5)
+  const tk = Math.max(1, w.mods.trees), tc = TC / Math.sqrt(tk), tm = Math.ceil(TM * TC / tc);
+  const i0 = Math.floor(ox / tc) - tm, j0 = Math.floor(oz / tc) - tm, ni = Math.ceil(CHUNK / tc) + 1 + 2 * tm, cells = new Array(ni * ni);
   const list = [];
   for (let b = 0; b < ni; b++) for (let a = 0; a < ni; a++) {
     const i = i0 + a, j = j0 + b, r = rngAt(w.seed, STREAM.TREES, i, j);
-    const x = (i + 0.1 + r.next() * 0.8) * TC, z = (j + 0.1 + r.next() * 0.8) * TC;
-    const fm = forestMask(w, x, z), cl = fbm(w.seed + 151, x / 42, z / 42, 3), p = r.next();
+    const x = (i + 0.1 + r.next() * 0.8) * tc, z = (j + 0.1 + r.next() * 0.8) * tc;
+    const fm = forestMask(w, x, z), cl = fbm(w.seed + 151, x / 42, z / 42, 3), p = r.next() * tk;
     let dens = desert ? 0.012 : dens0 * (0.05 + 0.95 * fm) * (0.5 + 0.9 * sm(-0.45, 0.35, cl));
     if (p > dens * 2.2) continue;   // cannot pass whatever the stand fields say (they multiply by <= 2.2)
     const stand = fbm(w.seed + 161, x / 70, z / 70, 2), grp = fbm(w.seed + 171, x / 15, z / 15, 2), ageF = fbm(w.seed + 181, x / 160, z / 160, 2);
@@ -276,7 +280,7 @@ export function treeField(w, road, ox, oz) {
     const t = { k, x, z, sc, is: is || sc, rot: r.next() * 6.283, tint: 0.86 + r.next() * 0.26, fm, lx, lz, snag };
     cells[b * ni + a] = t; list.push(t);
   }
-  return { i0, j0, ni, cells, list, dens0 };
+  return { i0, j0, ni, tc, cells, list, dens0 };
 }
 // Canopy of the stand around (x, z) for the horizon mesh (src/gen/worker.js 'far', drawn beyond the streamed
 // radius): the expectation of treeField's trees from the same fields (forest mask, clumps, groups, clearings,
@@ -289,16 +293,17 @@ export function standCanopy(w, x, z, slope, out = [0, 0]) {
   const young = sm(0.1, -0.4, ageF), old = sm(-0.05, 0.45, ageF);
   const dens = B.treeDensity * w.mods.trees * (0.05 + 0.95 * fm) * (0.5 + 0.9 * sm(-0.45, 0.35, cl)) * (0.25 + 1.15 * sm(-0.35, 0.3, grp))
     * (0.03 + 0.97 * sm(-0.62, -0.32, stand)) * (1 + 0.55 * young - 0.2 * old) * (slope > 0.8 ? 0.5 : 1);
+  const tk = Math.max(1, w.mods.trees), dn = Math.min(1, dens / tk) * tk;   // treeField: at most one tree per (area / tk) cell
   const pBig = 0.12 + 0.5 * old, pPole = 0.2 + 0.45 * young, sc = pBig * 1.27 + pPole * 0.57 + Math.max(0, 1 - pBig - pPole) * 0.88;
-  out[0] = 16 * sc * 1.6 * (0.75 + 0.25 * Math.min(1, dens * 1.5));   // the outline of a stand seen from afar is the upper envelope of its crowns (~90th percentile of the tops); open stands look lower
-  out[1] = 1 - Math.exp(-Math.min(1, dens) * 1.6);               // ~ crowns of 4-5 m on 4 m cells
+  out[0] = 16 * sc * 1.6 * (0.75 + 0.25 * Math.min(1, dn * 1.5));   // the outline of a stand seen from afar is the upper envelope of its crowns (~90th percentile of the tops); open stands look lower
+  out[1] = 1 - Math.exp(-dn * 1.6);               // ~ crowns of 4-5 m on 4 m cells
   return out;
 }
 // occlusion from the trees around (x, z): contact darkening at trunk bases, drip-line shade
 function treeShade(TF, x, z, lod, out) {
-  let c = 0, s = 0; const ci = Math.floor(x / TC) - TF.i0, cj = Math.floor(z / TC) - TF.j0;
-  for (let b = cj - 2; b <= cj + 2; b++) { if (b < 0 || b >= TF.ni) continue;
-    for (let a = ci - 2; a <= ci + 2; a++) { if (a < 0 || a >= TF.ni) continue; const t = TF.cells[b * TF.ni + a]; if (!t) continue;
+  let c = 0, s = 0; const ci = Math.floor(x / TF.tc) - TF.i0, cj = Math.floor(z / TF.tc) - TF.j0, R = Math.ceil(2 * TC / TF.tc);   // 8 m around
+  for (let b = cj - R; b <= cj + R; b++) { if (b < 0 || b >= TF.ni) continue;
+    for (let a = ci - R; a <= ci + R; a++) { if (a < 0 || a >= TF.ni) continue; const t = TF.cells[b * TF.ni + a]; if (!t) continue;
       const d2 = (t.x - x) ** 2 + (t.z - z) ** 2, rc = 0.9 * t.sc + 0.35, rs = 3.1 * t.sc;
       if (lod === 0) c += 0.2 * Math.exp(-d2 / (rc * rc));
       if (!t.snag) s += 0.085 * t.sc * Math.exp(-d2 / (rs * rs));

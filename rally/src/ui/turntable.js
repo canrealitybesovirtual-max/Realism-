@@ -24,7 +24,7 @@ export const FINISHES = {
 // Tyre look per compound: tread rubber colour / sheen (slicks and wets read darker and shinier, studs lighter)
 const TYRE_LOOK = {
   gravelSoft: { c: 0x0b0b0b, r: 0.92 }, gravelHard: { c: 0x151515, r: 0.95 }, tarmacSoft: { c: 0x050505, r: 0.5 },
-  tarmacHard: { c: 0x080808, r: 0.62 }, wet: { c: 0x06080b, r: 0.42 }, snowStuds: { c: 0x222324, r: 0.7, m: 0.35 },
+  tarmacHard: { c: 0x080808, r: 0.62 }, wet: { c: 0x06080b, r: 0.42 }, mud: { c: 0x18130e, r: 0.97 }, snowStuds: { c: 0x222324, r: 0.7, m: 0.35 },
 };
 export const DEFAULT_LOOK = { paint: '#ffffff', finish: 'gloss', rim: '', livery: true };
 

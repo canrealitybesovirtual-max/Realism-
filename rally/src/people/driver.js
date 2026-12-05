@@ -179,6 +179,7 @@ function addTwistBones(mesh, B) {
 // gloves: the model's own gloves are mittens (three fingers fused): replace them with rigged five-finger glove hands
 // (src/people/hands.js) on the wrists; the mitten's hand bone is scaled to nothing so its skin folds into the cuff
 const GLOVE = { scale: 1.06, along: -0.008 };   // glove size; wrist joint shift along the fingers (m, + toward them)
+const BOOK_HOLD = { roll: 1.25 };   // co-driver: glove roll about the fingers on the book (rad)
 export async function loadDriver({ role = 'driver', lod = 0, url, proportions, gloves = false } = {}) {
   const gltf = await new GLTFLoader().loadAsync(url || BASE + (lod ? 'driver_rigged_1.glb' : 'driver_rigged.glb'));
   const ref = { ...POSE_REF, ...(gltf.asset?.extras?.poseRef || {}) };
@@ -376,7 +377,9 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions, g
   };
   // gloves on the wrists: the glove's wrist joint at the hand bone, fingers along its +-X, back of the hand +Y
   // (src/people/ik.js handQuat), in the root frame; fingers posed by the hand's spec (rim when on the wheel)
-  const gPos = new THREE.Vector3(), gF = new THREE.Vector3(), gB = new THREE.Vector3(), gQ = new THREE.Quaternion(), gRi = new THREE.Quaternion(), RIM = { mode: 'rim' }, OPEN = { mode: 'open' };
+  const gPos = new THREE.Vector3(), gF = new THREE.Vector3(), gB = new THREE.Vector3(), gQ = new THREE.Quaternion(), gRi = new THREE.Quaternion(), RIM = { mode: 'rim' }, OPEN = { mode: 'open' }, BOOK = { mode: 'book' }, POINT = { mode: 'point' };
+  // co-driver: a call lifts the index of one hand off the book for a moment (api.gesture)
+  const gest = { Left: 0, Right: 0 };
   function placeGloves(dt) {
     root.updateMatrixWorld(true); const ri = root.getWorldQuaternion(gRi).invert();
     for (const S of ['Left', 'Right']) {
@@ -384,11 +387,18 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions, g
       b.hand.updateWorldMatrix(true, false); b.hand.matrixWorld.decompose(gPos, gQ, _v); gQ.premultiply(ri);
       root.worldToLocal(gPos); gF.set(side, 0, 0).applyQuaternion(gQ); gB.set(0, 1, 0).applyQuaternion(gQ);
       gPos.addScaledVector(gF, GLOVE.along);
+      // the clip holds the book palms down on the pages: roll the glove about its fingers so the thumb side comes
+      // up (thumb over the page) and the fingers curl in under the cover
+      const onBook = !free[S] && !hands[S] && book.visible;
+      if (onBook) gB.applyQuaternion(_q.setFromAxisAngle(gF, side * BOOK_HOLD.roll));
       g.place(gPos, gF, gB, GLOVE.scale);
-      g.pose(free[S]?.pose || (hands[S] ? RIM : OPEN), dt);
+      gest[S] = Math.max(0, gest[S] - dt);
+      g.pose(free[S]?.pose || (hands[S] ? RIM : book.visible ? (gest[S] > 0 ? POINT : BOOK) : OPEN), dt);
     }
   }
   api.gloves = glove;
+  // the co-driver's hand points at the call for `dur` seconds (index lifted off the book); default the hand nearer the driver
+  api.gesture = (S, dur = 0.7) => { gest[S || (Math.random() < 0.7 ? 'Left' : 'Right')] = dur; };
   setPose(role === 'codriver' ? 'CoDriver' : 'Drive');
   mixer.update(0);
   // hands' midpoint (root frame) in the clip pose: the book is placed relative to it

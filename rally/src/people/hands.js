@@ -6,7 +6,7 @@
 //   const hands = await loadHands();                    // { Left: HandRig, Right: HandRig }
 //   driverRoot.add(hands.Left.group);                   // matrixAutoUpdate off: place() writes its matrix
 //   hands.Left.place(wristPosLocal, F, B, scale);       // wrist joint, finger direction and back-of-hand normal (parent frame)
-//   hands.Left.pose({ mode: 'rim' }, dt);               // 'rim' | 'lever' | 'open' | 'ctrl' { trigger, squeeze, touch } | 'track' { joints }
+//   hands.Left.pose({ mode: 'rim' }, dt);               // 'rim' | 'lever' | 'open' | 'book' | 'point' | 'ctrl' { trigger, squeeze, touch } | 'track' { joints }
 //
 // The joints follow the WebXR XRHand convention (each joint: -Z toward the fingertip, +Y the back of the hand),
 // so tracked hand joints (Quest hand tracking) drive the bones directly: 'track' takes each joint's rotation
@@ -33,6 +33,10 @@ const POSE = {
   rim: { f: [0.95, 1.3, 0.75], thumb: [0.6, 0, 0.2, 0.25] },
   // a lever knob / handbrake grip: a fist round the handle, the thumb over the fingers
   lever: { f: [1.15, 1.35, 0.85], thumb: [-0.3, 0.6, 0.7, 0.5] },
+  // the co-driver's pacenote book: fingers flat under the cover, the thumb across the page on top
+  book: { f: [0.35, 0.3, 0.15], thumb: [0.55, 0.35, 0.25, 0.2], splay: 0.35 },
+  // a call: the index lifts off the book and points (the rest keep holding it)
+  point: { f: [0.35, 0.3, 0.15], fi: { index: [-0.15, 0.02, 0.02] }, thumb: [0.55, 0.35, 0.25, 0.2], splay: 0.6 },
 };
 const CTRL = {   // on a Touch controller: index on the trigger, three fingers round the grip, thumb on the face
   rest: [0.5, 0.7, 0.35], index: [0.95, 1.15, 0.6], grip: [1.2, 1.45, 0.85], idle: [0.4, 0.5, 0.28],
@@ -97,8 +101,8 @@ class HandRig {
         thumb = spec.touch ? CTRL.thumbOn : CTRL.thumbUp; splayK = 0.4;
         this.fingerTargets('index', idx, splayK); for (const n of ['middle', 'ring', 'pinky']) this.fingerTargets(n, oth, splayK);
       } else {
-        const P = POSE[spec.mode] || POSE.open; f = P.f; thumb = P.thumb; splayK = spec.mode === 'open' ? 1 : 0.15;
-        for (const n of ['index', 'middle', 'ring', 'pinky']) this.fingerTargets(n, f, splayK);
+        const P = POSE[spec.mode] || POSE.open; f = P.f; thumb = P.thumb; splayK = P.splay ?? (spec.mode === 'open' ? 1 : 0.15);
+        for (const n of ['index', 'middle', 'ring', 'pinky']) this.fingerTargets(n, P.fi?.[n] || f, splayK);
       }
       // thumb: the metacarpal swings out / across the palm (about its own Y) and rolls toward the fingers, then flexion
       if (spec.thumbEuler) { for (let j = 0; j < 3; j++) T[1 + j].copy(this.loc0[1 + j].q).multiply(_q.setFromEuler(_e.fromArray(spec.thumbEuler[j]))); thumb = null; }

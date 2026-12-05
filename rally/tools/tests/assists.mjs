@@ -144,6 +144,18 @@ const SUITES = {
     // studs on ice: more cornering grip than the gravel tyre (skidpad-like: steady circle speed reached)
     const iceGrip = tyre => { const v = synth('ice'); SETUP.applySetup(v, { ...SETUP.defaultSetup(), tyre }, none); return v.tyreMu('ice', v.wheels[0]); };
     check('setup', iceGrip('snowStuds') > iceGrip('gravelSoft') * 1.8, { iceMu_studs: +iceGrip('snowStuds').toFixed(3), iceMu_gravel: +iceGrip('gravelSoft').toFixed(3) });
+    // compounds set the stage car's tyre model, with per-surface trade-offs (garage Setup / Tyres tabs)
+    const mu = (tyre, surf, pressure = 2.0) => { const v = synth(surf); SETUP.applySetup(v, { ...SETUP.defaultSetup(), tyre, pressure }, none); return v.tyreMu(surf, v.wheels[0]); };
+    const slickGravel = mu('tarmacSoft', 'gravel') / mu('gravelSoft', 'gravel'), studsTarmac = mu('snowStuds', 'asphalt') / mu('tarmacSoft', 'asphalt'), mudMud = mu('mud', 'mud') / mu('gravelSoft', 'mud');
+    const softTar = mu('tarmacSoft', 'asphalt') / mu('tarmacHard', 'asphalt'), lowP = mu('gravelSoft', 'gravel', 1.6) / mu('gravelSoft', 'gravel', 2.4);
+    check('setup', slickGravel < 0.72 && studsTarmac < 0.65 && mudMud > 1.1 && softTar > 1.05 && lowP > 1.03, { slickOnGravel: +slickGravel.toFixed(2), studsOnTarmac: +studsTarmac.toFixed(2), mudOnMud: +mudMud.toFixed(2), softVsHardTarmac: +softTar.toFixed(2), lowVsHighPressureGravel: +lowP.toFixed(2) });
+    // a saved garage (tyre and pressure) loads back and the crew's 'auto' follows the forecast
+    { const mem = new Map(), store = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+      SETUP.getGarage(store); SETUP.setSetup({ tyre: 'mud', pressure: 1.7 }); const saved = mem.get('rally.garage.v1');
+      const mem2 = new Map([['rally.garage.v1', saved]]), g2 = SETUP.getGarage({ getItem: k => mem2.get(k) ?? null, setItem: (k, v) => mem2.set(k, v) });
+      const autoSnow = SETUP.autoCompound('gravel', SETUP.forecast(makeWorld({ seed: 1977, biome: 'forest', weather: 'snow' })).water, SETUP.forecast(makeWorld({ seed: 1977, biome: 'forest', weather: 'snow' })).snow);
+      const autoRain = SETUP.autoCompound('asphalt', SETUP.forecast(makeWorld({ seed: 1977, biome: 'tarmac', weather: 'rain' })).water, 0);
+      check('setup', g2.setup.tyre === 'mud' && Math.abs(g2.setup.pressure - 1.7) < 1e-6 && autoSnow === 'snowStuds' && autoRain === 'wet', { loaded: g2.setup.tyre + ' ' + g2.setup.pressure, autoSnowOnGravel: autoSnow, autoRainOnTarmac: autoRain }); }
     // brake bias forward / back: the locking axle changes (front locks first at high bias)
     const lockFirst = bias => { const v = synth('asphalt'); SETUP.applySetup(v, { ...SETUP.defaultSetup(), brakeBias: bias }, none); v.place(0, 0, 0); v.v.set(25, 0, 0); for (const w of v.wheels) w.omega = 25 / v.C.wheelR; let who = ''; run(v, 3, () => { v.in.brake = 0.7; for (const w of v.wheels) if (!who && w.omega < 1 && v.speed > 5) who = w.front ? 'front' : 'rear'; if (who) return false; }); return who; };
     check('setup', lockFirst(80) === 'front' && lockFirst(55) === 'rear', { bias80_locks: lockFirst(80), bias55_locks: lockFirst(55) });

@@ -23,6 +23,9 @@ const H = window.H = { log: [], events: [], truth: [], ghosts: [], keys: [], sta
 const real = () => performance.timeOrigin + performance.now();
 const ev = (k, x = {}) => H.events.push({ k, real: real(), shared: net.peer ? net.now() : 0, ...x });
 H.key = code => H.keys.push(code);
+// ?walk: the pre-start walk-round (src/main.js sets net.walk): the driver is outside the car until H.seat()
+if (q.has('walk')) net.walk = true;
+H.seat = (v = true) => net.setSeated(v);
 let world = makeWorld({ seed: q.get('seed') || 1977, stageKm: +(q.get('km') || 2) });
 try { world = await net.open(role, q.get('room'), world, m => H.log.push(m)); }
 catch (e) { H.state = 'refused'; H.error = e.message; ev('refused', { msg: e.message }); throw e; }
@@ -68,6 +71,6 @@ setInterval(() => {
   if (st.phase === 'run' || st.phase === 'done' || net.riding) H.truth.push([sh, veh.p.x, veh.p.y, veh.p.z, veh.s]);
   for (const [id, g] of net.ghosts) if (g.ok && g.proxy) H.ghosts.push([id, sh, g.tr, g.proxy.p.x, g.proxy.p.y, g.proxy.p.z, g.buf.delay, g.proxy.v.x, g.proxy.v.z]);
   if (H.truth.length > 20000) H.truth.splice(0, 5000); if (H.ghosts.length > 40000) H.ghosts.splice(0, 10000);
-  H.st = { phase: st.phase, t: st.t, s: veh.s, run: net.myRun, spec: net.spec, riding: net.riding, rideId: net.rideId, frames, off: net.clock.offset, rtt: net.clock.rtt, verdict: net.verdict, results: net.results, race: net.race, roster: net.roster, hostLost: net.hostLost, lastCall: net.lastCall, board: net.board.key };
+  H.st = { phase: st.phase, t: st.t, s: veh.s, run: net.myRun, spec: net.spec, riding: net.riding, rideId: net.rideId, frames, off: net.clock.offset, rtt: net.clock.rtt, verdict: net.verdict, results: net.results, race: net.race, roster: net.roster, hostLost: net.hostLost, lastCall: net.lastCall, board: net.board.key, seated: net.seated };
 }, 15);
 </script></body></html>

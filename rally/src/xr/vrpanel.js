@@ -7,7 +7,7 @@ import * as THREE from 'three';
 
 const W = 512, H = 704, SIZE = [0.36, 0.495];   // canvas px, panel m
 const PLACE = { up: -0.06, fwd: 0.52 };          // from the eye, car space (m)
-const ROW = 64, TOP = 92, PAD = 28;
+const ROW = 58, TOP = 92, PAD = 28;   // ten rows
 
 export class VRPanel {
   // vrs: the VRSeat (hands with rays, options, recentre, note); pause: PauseMenu (h: restart, reset, quit, canRestart)
@@ -27,20 +27,21 @@ export class VRPanel {
     this._v = new THREE.Vector3(); this._n = new THREE.Vector3(); this._u = new THREE.Vector3(); this._w = new THREE.Vector3(); this._m = new THREE.Matrix4();
   }
   items() {
-    const o = this.vrs.opt, p = this.pause, r = p.h.canRestart ? p.h.canRestart() : true, cm = Math.round((o.seatY || 0) * 100);
+    const o = this.vrs.opt, p = this.pause, r = p.h.canRestart ? p.h.canRestart() : true, cm = Math.round((o.seatY || 0) * 100), cz = Math.round((o.seatZ || 0) * 100);
     return [
       { t: 'Resume', fn: () => p.close(), main: true },
       { t: 'Restart stage', fn: () => { p.m.close(); p.h.restart(); }, off: r !== true },
       { t: 'Reset car to road (+5 s)', fn: () => { p.m.close(); p.h.reset(); } },
       { t: 'Recentre view', fn: () => { this.vrs.recentre(); p.close(); } },
       { t: `Seat height ${cm >= 0 ? '+' : ''}${cm} cm`, split: [['-', () => this.seat(-0.01)], ['+', () => this.seat(0.01)]] },
+      { t: `Seat fore / aft ${cz >= 0 ? '+' : ''}${cz} cm`, split: [['back', () => this.seat(-0.01, 'seatZ')], ['fwd', () => this.seat(0.01, 'seatZ')]] },
       { t: 'Horizon: ' + (o.horizon ? 'level' : 'follows car'), fn: () => this.toggle('horizon') },
       { t: 'Comfort vignette: ' + (o.vignette ? 'on' : 'off'), fn: () => this.toggle('vignette') },
       { t: 'Gear lever: ' + (o.seqPull !== false ? 'pull = upshift' : 'push = upshift'), fn: () => { o.seqPull = o.seqPull === false; this.vrs.save(); } },
       { t: 'Quit to menu', fn: () => p.h.quit() },
     ];
   }
-  seat(d) { const o = this.vrs.opt; o.seatY = THREE.MathUtils.clamp(Math.round(((o.seatY || 0) + d) * 100) / 100, -0.15, 0.15); this.vrs.save(); }
+  seat(d, k = 'seatY') { const o = this.vrs.opt; o[k] = THREE.MathUtils.clamp(Math.round(((o[k] || 0) + d) * 100) / 100, -0.15, 0.15); this.vrs.save(); }
   toggle(k) { this.vrs.opt[k] = !this.vrs.opt[k]; this.vrs.save(); }
   // every XR frame (src/xr/vr.js update)
   update() {
@@ -71,8 +72,8 @@ export class VRPanel {
   // in front of the eye, facing it
   place() {
     const e = this.vrs.car.eye, o = this.vrs.opt, m = this.mesh;
-    m.position.set(e.x, e.y + (o.seatY || 0) + PLACE.up, e.z + PLACE.fwd);
-    m.quaternion.setFromRotationMatrix(this._m.lookAt(this._v.set(e.x, e.y + (o.seatY || 0), e.z), m.position, new THREE.Vector3(0, 1, 0)));   // +z toward the eye
+    m.position.set(e.x, e.y + (o.seatY || 0) + PLACE.up, e.z + (o.seatZ || 0) + PLACE.fwd);
+    m.quaternion.setFromRotationMatrix(this._m.lookAt(this._v.set(e.x, e.y + (o.seatY || 0), e.z + (o.seatZ || 0)), m.position, new THREE.Vector3(0, 1, 0)));   // +z toward the eye
   }
   draw(items, hover, part) {
     const key = items.map(i => i.t + (i.off ? 0 : 1)).join('|') + hover + ':' + part; if (key === this.key) return; this.key = key;
@@ -85,7 +86,7 @@ export class VRPanel {
       const y = TOP + i * ROW, on = i === hover && !it.off;
       if (it.split) {
         x.fillStyle = '#1b222a'; rr(x, PAD, y + 6, W - 2 * PAD, ROW - 12, 12); x.fill();
-        for (let k = 0; k < 2; k++) { const bx = k ? W - PAD - 70 : PAD; x.fillStyle = on && part === k ? '#d4a017' : '#2a333d'; rr(x, bx, y + 6, 70, ROW - 12, 12); x.fill(); x.fillStyle = on && part === k ? '#111' : '#f2f4f6'; x.font = 'bold 32px system-ui'; x.textAlign = 'center'; x.fillText(it.split[k][0], bx + 35, y + ROW / 2); }
+        for (let k = 0; k < 2; k++) { const bx = k ? W - PAD - 70 : PAD; x.fillStyle = on && part === k ? '#d4a017' : '#2a333d'; rr(x, bx, y + 6, 70, ROW - 12, 12); x.fill(); x.fillStyle = on && part === k ? '#111' : '#f2f4f6'; x.font = it.split[k][0].length > 1 ? 'bold 21px system-ui' : 'bold 32px system-ui'; x.textAlign = 'center'; x.fillText(it.split[k][0], bx + 35, y + ROW / 2); }
         x.fillStyle = '#f2f4f6'; x.font = '24px system-ui,sans-serif'; x.textAlign = 'center'; x.fillText(it.t, W / 2, y + ROW / 2); return;
       }
       x.fillStyle = on ? '#d4a017' : it.main ? '#2b3540' : '#1b222a'; rr(x, PAD, y + 6, W - 2 * PAD, ROW - 12, 12); x.fill();

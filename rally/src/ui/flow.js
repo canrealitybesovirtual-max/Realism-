@@ -24,7 +24,7 @@ import { openSettings } from './settings.js';
 import { openCredits } from './credits.js';
 import { openGarage, garageOpen } from './garage.js';
 import { CARS } from '../car/carModel.js';
-import { TUNABLES, COMPOUNDS, UPGRADES, getGarage, setSetup, rangeOf, nextTier, buy, applySetup, parTime, autoCompound } from '../car/setup.js';
+import { TUNABLES, COMPOUNDS, UPGRADES, getGarage, setSetup, rangeOf, nextTier, buy, applySetup, parTime, autoCompound, forecast, gripTable } from '../car/setup.js';
 import { FINISHES, DEFAULT_LOOK } from './turntable.js';
 
 const $ = id => document.getElementById(id);
@@ -52,7 +52,7 @@ export function todSun(base, tod) {
 }
 const MOD_ENDS = { trend: ['Downhill', 'Uphill'], relief: ['Flat', 'Alpine'], jumps: ['Smooth', 'Big jumps'], sharpness: ['Flowing', 'Hairpins'], twist: ['Straights', 'Corner after corner'], trees: ['Open', 'Dense'], width: ['Narrow', 'Wide'] };
 const SURF_UI = [['gravel', 'Gravel', '#c9a46a'], ['asphalt', 'Tarmac', '#6f7c89'], ['mud', 'Mud', '#7a5a36'], ['snow', 'Snow', '#e9f1f8'], ['ice', 'Ice', '#9fd3ff'], ['sand', 'Sand', '#e9ab5f']];
-const COMP_COL = { auto: '#7c8996', gravelSoft: '#ffd84a', gravelHard: '#e9edf1', tarmacSoft: '#ff5a4f', tarmacHard: '#58a6ff', wet: '#3ecf6e', snowStuds: '#b48cff' };
+const COMP_COL = { auto: '#7c8996', gravelSoft: '#ffd84a', gravelHard: '#e9edf1', tarmacSoft: '#ff5a4f', tarmacHard: '#58a6ff', wet: '#3ecf6e', mud: '#a0703a', snowStuds: '#b48cff' };
 const PAINTS = ['#ffffff', '#16171b', '#c8102e', '#0b4ea2', '#ffc21a', '#1e7a3c', '#f26b1d', '#8a929c', '#5b2a86', '#00a6b8'];
 const RIMS = ['', '#f2f2f2', '#c9a227', '#1a1a1a', '#9aa3ad', '#ff5a36', '#0b4ea2'];
 const CAR_UI = { fabia: { badge: 'R5', sub: 'Rally2 / R5 · 1.6 turbo · 4WD sequential' }, rallycar: { badge: 'NC', nc: true, sub: 'CC-BY-NC model: development only' } };
@@ -208,7 +208,7 @@ function preview() {
     const t0 = performance.now(), road = buildRoad(w), m = stageMap(road, buildNotes(road));
     const mix = new Array(6).fill(0); for (let i = 0; i < road.N; i += 2) mix[road.surf[i]]++;
     let up = 0, down = 0; for (let i = 5; i < road.N; i += 5) { const d = road.y[i] - road.y[i - 5]; if (d > 0) up += d; else down -= d; }
-    S.preview = { w, road, m, mix, up, down, par: parTime(road, w.weather === 'rain' ? 1 : 0), ms: performance.now() - t0 };
+    S.preview = { w, road, m, mix, up, down, par: parTime(road, w), ms: performance.now() - t0 };
     S.previewKey = key;
   } catch (e) { console.warn('stage preview', e); }
   $('flBusy').classList.remove('on');
@@ -268,10 +268,12 @@ async function showCar() {
   if (tt.carId !== id || !tt.car) { $('flTTLoad').classList.remove('off'); await tt.setCar(id).catch(e => console.warn('turntable car', e)); }
   if (S.tt === tt) { $('flTTLoad').classList.add('off'); tt.setSetup(ttSetup()); if (S.tab === 'Paint') renderTab(); }
 }
-const ttSetup = () => { const s = getGarage().setup, ws = S.preview ? stageWet() : 0; return { rideH: s.rideH, camberF: s.camberF, camberR: s.camberR, tyre: s.tyre === 'auto' ? autoCompound(mainSurf(), ws) : s.tyre }; };
+const ttSetup = () => { const s = getGarage().setup; return { rideH: s.rideH, camberF: s.camberF, camberR: s.camberR, tyre: s.tyre === 'auto' ? autoId() : s.tyre }; };
 const mainSurf = () => { const p = S.preview; if (!p) return 'gravel'; let m = 0; for (let i = 1; i < p.mix.length; i++) if (p.mix[i] > p.mix[m]) m = i; return Object.keys(SURF).find(k => SURF[k] === m) || 'gravel'; };
-const stageWet = () => ({ rain: 1, fog: 0.3, snow: 0.2, overcast: 0.1 }[S.preview?.w.weather] || 0);
-const perf = () => applySetup({ wheels: [{ surf: mainSurf() }], road: null, weather: { wet: stageWet() }, configure() {} }, undefined, undefined, { place: false });
+// the stage forecast and the crew's compound: the same functions the stage car uses (src/car/setup.js, src/car/grip.js)
+const fcast = () => forecast(S.preview?.w);
+const autoId = () => { const f = fcast(); return autoCompound(mainSurf(), f.water, f.snow); };
+const perf = () => applySetup({ world: S.preview?.w, wheels: [{ surf: mainSurf() }], road: null, configure() {} }, undefined, undefined, { place: false });
 const TABS = ['Car', 'Paint', 'Setup', 'Upgrades'];
 function renderTabs() {
   const box = $('flTabs'); box.innerHTML = '';
@@ -323,6 +325,19 @@ function tabPaint(body) {
   mark(rs, L.rim || ''); body.append(rs);
   if (!rimOk) body.append(h('p', 'fl-note', 'This model’s rims are part of one wheel texture: no rim colour.'));
 }
+// Peak grip per surface with the chosen compound and pressure in the stage's forecast weather (the stage
+// car runs the same model per wheel): bar = friction against dry tarmac on its standard tyre; the
+// surfaces of this stage first, with their share.
+const gripBox = h('div', 'fl-bars');
+function drawGrip() {
+  const p = S.preview, t = gripTable(getGarage().setup, p?.w, mainSurf()), fc = t.forecast;
+  const share = {}; if (p) { const tot = p.mix.reduce((a, b) => a + b, 0) || 1; for (const [k] of SURF_UI) share[k] = p.mix[SURF[k]] / tot; }
+  const rows = SURF_UI.filter(([k]) => !p || share[k] > 0.005).concat(p ? SURF_UI.filter(([k]) => share[k] <= 0.005 && k !== 'ice') : []);
+  gripBox.innerHTML = `<p class="fl-note">${fc.text ? fc.text + ' · ' : ''}${COMPOUNDS[t.compound].label}. μ = peak friction; % = against the right tyre on a dry day.</p>` + rows.map(([k, l]) => {
+    const r = t.surf[k], pc = Math.round(r.k * 100), sh = share[k] > 0.005 ? ` ${Math.round(share[k] * 100)}%` : '';
+    return `<div class="fl-bar"><span>${l}${sh}</span><u><i style="transform:scaleX(${Math.max(0.03, Math.min(1, r.mu / 1.25)).toFixed(3)})"></i></u><output>μ ${r.mu.toFixed(2)} · ${pc}%</output></div>`;
+  }).join('');
+}
 function tabSetup(body) {
   const g = getGarage();
   body.append(H2('Suspension and tyres'), h('p', 'fl-note', 'The car on the left shows ride height, camber (tilt drawn 2.5x) and the tyres as you change them.'));
@@ -331,21 +346,21 @@ function tabSetup(body) {
     const box = h('div', 'fl-tune'), out = h('output'), inp = Object.assign(document.createElement('input'), { type: 'range', min: r.min, max: r.max, step: r.step, value: v });
     inp.setAttribute('aria-label', t.label);
     const show = x => { out.textContent = (t.step < 0.1 ? (+x).toFixed(2) : t.step < 1 ? (+x).toFixed(1) : Math.round(x)) + ' ' + t.unit; fill(inp); };
-    inp.oninput = e => { e.stopPropagation(); const s = setSetup({ [id]: +inp.value }); show(s[id]); S.tt?.setSetup(ttSetup()); S.tt?.focus(view); };
+    inp.oninput = e => { e.stopPropagation(); const s = setSetup({ [id]: +inp.value }); show(s[id]); S.tt?.setSetup(ttSetup()); S.tt?.focus(view); if (id === 'pressure') drawGrip(); };
     inp.onchange = e => e.stopPropagation();
     box.append(Object.assign(h('div', 'hd'), { innerHTML: `<span>${t.label}</span>` }), inp, h('div', 'fx', fx)); box.firstChild.append(out); show(v);
     body.append(box);
   }
   body.append(H2('Tyre compound'));
-  const comp = h('div', 'fl-comp'), info = h('p', 'fl-note');
-  const autoId = autoCompound(mainSurf(), stageWet());
-  const say = id => { info.textContent = id === 'auto' ? `Auto: the crew fits ${COMPOUNDS[autoId].label.toLowerCase()} for this stage.` : COMPOUNDS[id].info; };
+  const comp = h('div', 'fl-comp'), info = h('p', 'fl-note'), aid = autoId();
+  const say = id => { info.textContent = id === 'auto' ? `Auto: the crew fits ${COMPOUNDS[aid].label.toLowerCase()} for this stage.` : COMPOUNDS[id].info; };
   for (const id of ['auto', ...Object.keys(COMPOUNDS)]) {
     const b = btn(g.setup.tyre === id ? 'on' : '', `<i style="--c:${COMP_COL[id]}"></i>${id === 'auto' ? 'Auto' : COMPOUNDS[id].label}`, () => {
-      setSetup({ tyre: id }); comp.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); say(id); S.tt?.setSetup(ttSetup()); S.tt?.focus('wheel'); });
+      setSetup({ tyre: id }); comp.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); say(id); S.tt?.setSetup(ttSetup()); S.tt?.focus('wheel'); drawGrip(); });
     comp.appendChild(b);
   }
-  say(g.setup.tyre); body.append(comp, info);
+  say(g.setup.tyre); body.append(comp, info, H2('Grip on this stage'), gripBox);
+  drawGrip();
   body.append(btn('ghost fl-wide', SVG('M14.7 6.3a4 4 0 0 0-5.4 5.1L3 17.7 6.3 21l6.3-6.3a4 4 0 0 0 5.1-5.4l-2.5 2.5-2.6-.7-.7-2.6z') + 'Full garage: dampers, diffs, gearing…', () => openGarage({ world: S.preview?.w, tab: 'Setup', onClose: () => { S.tt?.setSetup(ttSetup()); updateMoney(); renderTab(); } })));
 }
 function tabUpgrades(body) {
@@ -368,7 +383,7 @@ function updateMoney() { $('flMoney').textContent = money(getGarage().money); }
 
 // ---------------------------------------------------------------- drive step
 function summary() {
-  const p = S.preview, g = getGarage(), id = $('car').value, tyre = g.setup.tyre === 'auto' ? 'Auto (' + COMPOUNDS[autoCompound(mainSurf(), stageWet())].label + ')' : COMPOUNDS[g.setup.tyre]?.label;
+  const p = S.preview, g = getGarage(), id = $('car').value, tyre = g.setup.tyre === 'auto' ? 'Auto (' + COMPOUNDS[autoId()].label + ')' : COMPOUNDS[g.setup.tyre]?.label;
   const stat = (v, l) => `<div class="fl-stat"><b>${v}</b><span>${l}</span></div>`;
   const img = $('flCarSnap'); if (S.snap) { img.src = S.snap; img.hidden = false; } else img.hidden = true;
   $('flSummary').innerHTML = (p ? stat(`${BIOMES[p.w.biome].name} · ${(p.road.L / 1000).toFixed(1)} km`, 'Stage') + stat(`${WEATHER_UI[p.w.weather]?.[0]} · ${TOD[$('tod').value]?.[0]}`, 'Conditions') + stat(fmtT(p.par), 'Par time') : '') +

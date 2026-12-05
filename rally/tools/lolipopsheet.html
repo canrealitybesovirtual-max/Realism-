@@ -25,10 +25,10 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120).rotateX(-Math.PI
 ground.receiveShadow = true; scene.add(ground);
 const cam = new THREE.PerspectiveCamera(32, W / H, 0.1, 2000);
 let live = [];
-// key: library key, tier: 'lod0' | 'lod1' | 'lod2' | 'far'
+// key: library key, tier: 'lod0' | 'lod1' | 'lod2' | 'q0' | 'q1' | 'far'
 window.shot = async (key, tier) => {
   live.forEach(m => { scene.remove(m); m.dispose(); }); live = [];
-  const L = lib[key], parts = tier === 'far' ? (L.tiers[2] || []) : L.lods[+tier.slice(3)];
+  const L = lib[key], parts = tier === 'far' ? (L.tiers[2] || []) : tier === 'q0' || tier === 'q1' ? L.tiers[+tier[1]] : L.lods[+tier.slice(3)];   // q0 / q1: the near / mid tiers (?q=lo: Quest's)
   let tris = 0;
   for (const p of parts) {
     const im = new THREE.InstancedMesh(p.geo, p.mat, 1); im.setMatrixAt(0, new THREE.Matrix4()); im.frustumCulled = false;

@@ -213,16 +213,25 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   then the countdown. Any key / click / pad or controller button skips to the seat. The door: the Fabia GLB has no
   door node, so src/car/controls.js buildDoor tags the door's components inside its side outline (paint, body, glass,
   door card; the cage's door bars and the mirror housing stay) and turns them about the hinge in the vertex shader
-  (no extra draw calls, the Quest cockpit masks still match). Left open: the door's upper window frame stays with
-  the body (the model has no frame on the door skin); owner checks in the headset: the 25 cm hand rule, glove size /
+  (no extra draw calls, the Quest cockpit masks still match). The upper window frame and the door glass swing with
+  the door now: the outboard limit follows the side glass's tumblehome above the waist, and the exterior trim (whose
+  window frame is one piece with the roof rail) is cut along the door outline triangle by triangle, shared vertices
+  duplicated, so the opening leaves a clean gap (same triangle order: the masks still match). The co-driver has the
+  same glove hands: fingers under the book, thumb across the page (glove rolled about the fingers off the clip's
+  palms-down hold), and a corner / crest / jump call lifts an index off the book for 0.7 s (codriver.gesture(),
+  Pacenotes.onCall). Owner checks in the headset: the 25 cm hand rule, glove size /
   wrist fit, finger poses on the Touch controller, hand tracking, entry comfort.
 - A6 "More sensible play" in VR: seat / height calibration, comfort defaults, menus usable in the headset.
   Done: recentre already calibrates the eye; right stick up / down (car standing) adjusts seat height
   +-15 cm, saved. Hold Y 0.6 s = pause; in the headset the pause menu is an in-world panel
   (src/xr/vrpanel.js: laser + trigger; resume, restart, reset, recentre, seat height, horizon,
   vignette, gear-lever pattern, quit); a Y tap still resets to the road (on release).
-  Left open: snap-turn / teleport style comfort options do not apply (seated); seat fore / aft offset
-  exists in the options (seatZ) but has no control yet.
+  Left open: snap-turn / teleport style comfort options do not apply (seated).
+  Seat fore / aft (seatZ) now has controls: right stick left / right standing still in the cockpit view (right stick
+  X orbits the chase camera, and snap-turns while walking round the car: no seat change there), the VR pause panel
+  (Seat fore / aft back / fwd), the settings' VR tab (VR seat height and fore / aft, the same values as rally.vr seatY /
+  seatZ, mirrored both ways) and the pre-stage bar (Seat button: height and fore / aft sliders; desktop eye, or the VR
+  offset in the headset).
 
 **B. Cockpit controls**
 - B1 Handbrake lever works: animated by input; grabbable in VR (pull = handbrake).
@@ -232,7 +241,8 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   Done: keyboard / pad / button shifts flick the lever (manual box only) and the animated right hand
   goes to it; in VR grab the knob and throw it 3.5 cm (pull back = upshift, push = downshift, re-arms
   in the middle). The pattern is an option (VR panel 'Gear lever', saved in rally.vr seqPull).
-  Left open: fold 'gear lever pattern' into the main settings panel (D4).
+  The pattern is also in the main settings panel (Controls tab, 'Sequential gear lever'; one setting shared with the
+  VR panel through rally.vr seqPull; the animated lever follows it at once).
 - B3 Mirrors show the road behind (cheap render target, lower rate on Quest).
   Done: src/render/mirrors.js: one shared render target (256 x 128 on Quest, 512 x 256 half-float PC)
   from one rear camera on the roof (own car hidden), every 3rd frame on Quest in the cockpit / VR,
@@ -267,6 +277,10 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   (docs/ASSETS.md). Tested: scripted vehicle in Chromium (load crossfade, boost, whine pitch, rattle at
   idle, blow-off, anti-lag boost hold, bangs, bus mix); in-game no errors. Left open: owner listening
   test of levels in the headset (whine / turbo / rattle volumes are first guesses).
+  Done (recordings, Dec 5): turbo whistle loop + spool-down whistle from the owner's freesound 496171
+  (CC0) and a straight-cut whine loop from freesound 275805 (CC BY 3.0), pitched at runtime and blended
+  over the synth (tools/build_audio.py modes tone / hpclip). Still synth: blow-off (the Commons HKS BOV
+  file, CC BY 3.0, was rate-limited from here; see docs/ASSETS.md), gear rattle. Levels to check in the headset.
 
 **D. Settings and assists**
 - D1 Adjustable controls: steering sensitivity, linearity, deadzone, speed-sensitive steering, return
@@ -360,6 +374,12 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   walks where the head looks, right stick snap-turns 30 deg, A at the door gets in, hints as notes.
   Owner check in the headset: standing eye height in the 'local' space, walking comfort.
   Left open: the garage is DOM only (not in the headset). Getting in is animated now (A8: door opens, duck in, door shuts).
+  Multiplayer: every driver walks round their own car in the lobby (no garage there) and gets in (the same entry
+  animation); the roster shows 'walking round the car'. The host's countdown is still host-authoritative: the first
+  start arms when the host is in the car and goes as soon as every loaded driver is seated, or 45 s later at the
+  latest (?mpseat=ms); Enter / A on the host arms it, a second press starts now. A start while someone is still
+  outside seats them at once (main.js mpLobby). ?auto / ?mpauto skip the walk (tests); ?prestage forces it. Test:
+  `node tools/tests/net/walk.cjs` (harness pages ?walk, 11 checks).
 - F2 Tuning menu: ride height, camber, toe, spring / damper / anti-roll, brake bias, diff lock,
   gear ratios, tyre compound and pressure (compounds behave differently per surface / weather).
   Done (physics): src/car/setup.js TUNABLES with ranges (ride height, springs, bump / rebound, bars,
@@ -374,6 +394,19 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   which part unlocks them), a live description of what moving it does (lower / higher), header with
   power / torque / weight / compound from applySetup(); Tyres tab: compound cards with grip bars per
   surface, 'Auto' shows what the crew would fit, pressure.
+  Done (weather x compound, Dec 5): road conditions in src/car/grip.js, deterministic from seed + weather:
+  rain soaks in over the stage (water film from 45-85 % at the start, tau 150-300 s) with seeded puddles
+  off the line that aquaplane from ~50 km/h; falling snow settles on gravel / tarmac as a loose layer
+  (25-60 % at the start, tau 240-480 s), swept to a thin film on the racing line (inside of corners, two
+  wheel tracks); fog = damp (~-6 % tarmac); cold tarmac below 12 C (to -14 %). Per wheel in
+  vehicle.surfaceAt / tyreMu, the snow layer uses the compound's snow grip (studs bite), wet gravel gets a
+  softer slip curve. The speed profile (autopilot, brake cue, timed braking, par) reads veh.gripNow; HUD
+  line shows conditions + grip under the wheels. Compounds: 7 (mud added), realistic anchors (slick on
+  gravel 0.66x, studs on tarmac 0.62x, studs on ice 2x, wet tyre +27 % in water, slicks -25 %);
+  setup.js forecast() / autoCompound(main, water, snow) / tyreModel() / gripTable() are the one source for
+  flow.js (Setup tab: grip-on-this-stage bars), garage.js (Tyres tab: μ per surface in the stage weather),
+  turntable (mud look) and the stage car (applySetup). Tested: physics.mjs weather suite (19 rows: μ and
+  100-0 stops), assists.mjs setup (compound trade-offs, saved tyre / pressure reload, auto picks).
 - F3 Money and upgrades: earn money per stage (time, clean run, bonuses); functional upgrades (engine,
   turbo, intake / exhaust, ECU / anti-lag, gearbox, clutch, differentials, brakes, suspension, tyres,
   weight reduction, roll cage stiffness, lights, underbody protection, radiator, reliability / damage

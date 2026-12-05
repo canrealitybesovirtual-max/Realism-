@@ -292,6 +292,14 @@ export async function loadLolipopLibrary(q = {}, opts = {}) {
     return { bark, leaf };
   })());
   const files = new Map(), load = f => files.get(f) || (files.set(f, loadParts(f)), files.get(f)), merged = {};
+  const questLods = lite ? await Promise.all([fetch(BASE + 'quest.json').then(r => (r.ok ? r.json() : null)), fetch(BASE + 'quest.bin').then(r => (r.ok ? r.arrayBuffer() : null))])
+    .then(([json, bin]) => (json && bin ? { json, idx: new Uint32Array(bin) } : null)).catch(() => null) : null;
+  // a LOD file's parts with the Quest index buffers swapped in (same vertices; roles bark / leaf, one primitive each)
+  const questParts = async (file, rec) => (await loadParts(file)).map(p => {
+    const r = rec.parts.find(x => x && x.role === p.role); if (!r) return p;
+    const a = questLods.idx.subarray(r.o, r.o + r.n), n = p.geo.attributes.position.count;
+    p.geo.setIndex(new THREE.BufferAttribute(n < 65536 ? Uint16Array.from(a) : a.slice(), 1)); return p;
+  });
   const lib = {};
   await Promise.all(Object.entries(man.trees).map(async ([id, t]) => {
     const M = matsFor(t.kind, t.mats), part = p => ({ geo: p.geo, mat: p.role === 'bark' ? M.bark : M.leaf, shadow: true, role: p.role });
@@ -304,8 +312,11 @@ export async function loadLolipopLibrary(q = {}, opts = {}) {
       lods.push((await load(t.files[3])).map(p => ({ geo: p.geo, mat: bm, shadow: true })));
     }
     // tier0 / tier1 are separate part lists (separate geometry objects: the pool sets per-band instance attributes)
-    // Quest ('lo'): near tier from LOD1, or LOD2 where LOD1 is over 8k triangles (the big birches: 9-13k)
-    let tier0 = lite ? (await loadParts(t.files[(t.tris?.[1] || 0) > 8000 ? 2 : 1])).map(part) : lods[0], tier1 = lods[2];
+    // Quest ('lo'): the lighter index buffers of tools/build_veg_lolipop_quest.mjs (quest.json: q0 over LOD1, or LOD2
+    // where LOD1 is over 8k triangles; q1 over LOD2; cards and bark simplified, about 55 % / 27 % of the pack's LODs)
+    const Q = lite && questLods && questLods.json.trees[id];
+    let tier0 = Q ? (await questParts(t.files[Q.q0.lod], Q.q0)).map(part) : lite ? (await loadParts(t.files[(t.tris?.[1] || 0) > 8000 ? 2 : 1])).map(part) : lods[0];
+    let tier1 = Q ? (await questParts(t.files[Q.q1.lod], Q.q1)).map(part) : lods[2];
     if (opts.merge) {   // one draw per tier (bark + foliage), see mergedMaterials
       const MM = merged[t.kind] || (merged[t.kind] = mergedMaterials({ ...t.mats, tq }, t.kind === 'birch', ms, man.cutoff ?? 0.4));
       const one = ps => [{ geo: mergeParts(ps), mat: MM.mat, depthMat: MM.depth, shadow: true }];

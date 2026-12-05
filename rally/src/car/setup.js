@@ -4,7 +4,11 @@
 //
 // API
 //   TUNABLES            { id: { label, group, unit, min, max, step, def, needs?, show(v)? } } setup values
-//   COMPOUNDS           { id: { label, surf: { [surface]: { grip, wear, heat } } } } tyre compounds
+//   COMPOUNDS           { id: { label, info, wetK?, surf: { [surface]: { grip, wear, heat } } } } tyre compounds
+//   forecast(world)     the stage weather about 5 min in (src/car/grip.js): { water, snow, temp, text }
+//   autoCompound(main, water, snow)  the compound the service crew fits
+//   tyreModel(comp, pressure, water)  veh.tyreMod for a compound and pressure
+//   gripTable(setup, world, main)  { compound, forecast, surf: { [surface]: { mu, dry, k } } } for the menus
 //   UPGRADES            { id: { label, group, tiers: [{ name, price, fx: { ... } , info }] } }
 //   defaultSetup()      a fresh setup object (every TUNABLES id + tyre: 'auto')
 //   getGarage(store?)   the live garage { money, owned: { id: tier }, setup, damage, stats }; loads once
@@ -22,7 +26,7 @@
 //                       depends on the stage (surface mix, wetness), so call it after the car is on the
 //                       stage. Re-seats the car (resetTo) unless place is false. Returns a summary
 //                       { mass, kw, nm, compound, grip: { surface: factor } } for the menus.
-//   parTime(road, wet)  par time (s) for a stage: a quick, tidy driver (speed profile at 62 % grip)
+//   parTime(road, world) par time (s) for a stage: a quick, tidy driver (speed profile at 62 % grip)
 //   prize(result)       { lines: [{ label, amount }], earned, repair } for
 //                       result = { finished, time, par, km, resets, damage, offRoadS? }
 //   award(result)       prize() credited to the wallet; the car's damage is carried to the garage
@@ -32,6 +36,7 @@
 import { CAR, TUNE, carParams, GRAV } from './vehicle.js';
 import { speedProfile } from './autopilot.js';
 import { DS } from '../gen/road.js';
+import { conditions, stateAt, describe, surfaceGrip, gripFactors, BASE_MU, SNOW_MU } from './grip.js';
 
 const DEG = Math.PI / 180;
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
@@ -71,28 +76,41 @@ export const TUNABLES = {
   gear5:      { label: '5th gear', group: 'Gearing', unit: ':1', min: 0.85, max: 1.4, step: 0.01, def: 1.1, needs: ['gearbox', 1] },
   pressure:   { label: 'Tyre pressure', group: 'Tyres', unit: 'bar', min: 1.4, max: 2.6, step: 0.05, def: 2.0 },
 };
-// Tyre compounds: multipliers on the baseline tyre of each surface (src/car/vehicle.js TYRE, which is the
-// matching tyre for that surface). Each surface: [grip, wear, heat]. wetGrip: asphalt grip gained per unit
-// of wetness (a wet tyre clears water; the baseline loses 28 % in full rain).
+// Tyre compounds: multipliers on the standard tyre of each surface (src/car/vehicle.js TYRE: the matching
+// tyre for that surface, so 1.0 = the right tyre). Each surface: [grip, wear, heat]. wetK: tarmac grip per
+// unit of water film (src/car/grip.js): a grooved wet tyre clears water (+), a slick floats on it (-). A
+// snow layer on a road is driven with the compound's snow grip (studs bite into it). Real-world anchors:
+// slicks on gravel about 0.45-0.5 (vs 0.73 for a gravel tyre), slicks on snow 0.15-0.2, studs on ice 0.4-0.5
+// (rubber 0.1-0.2), studded tyres on dry tarmac about 0.7 (vs 1.1-1.2); soft compounds grip more and wear faster.
 export const COMPOUNDS = {
-  gravelSoft: { label: 'Gravel soft', info: 'Most grip on loose and wet gravel; wears fast on hard, rocky stages.',
-    surf: { gravel: [1.0, 1.25, 1.1], mud: [1.0, 1.1, 1], snow: [0.94, 1.1, 1], ice: [0.85, 1.2, 1], sand: [1.0, 1.2, 1.1], grass: [1.0, 1, 1], asphalt: [0.8, 2.4, 1.6] } },
-  gravelHard: { label: 'Gravel hard', info: 'Lasts on abrasive, rocky and hot gravel; a little less bite.',
-    surf: { gravel: [0.96, 0.65, 0.9], mud: [0.93, 0.8, 1], snow: [0.9, 0.8, 1], ice: [0.82, 0.9, 1], sand: [0.95, 0.75, 0.9], grass: [0.96, 0.9, 1], asphalt: [0.84, 1.6, 1.3] } },
-  tarmacSoft: { label: 'Tarmac soft', info: 'Best dry tarmac grip once warm; poor off tarmac, wears quickly.',
-    surf: { asphalt: [1.06, 1.5, 1.2], gravel: [0.8, 1.6, 1], mud: [0.6, 1.4, 1], snow: [0.55, 1.3, 1], ice: [0.7, 1, 1], sand: [0.72, 1.6, 1], grass: [0.75, 1.2, 1] } },
-  tarmacHard: { label: 'Tarmac hard', info: 'Durable, needs heat; for hot days and long tarmac stages.',
-    surf: { asphalt: [0.98, 0.7, 0.85], gravel: [0.82, 1.2, 1], mud: [0.62, 1.1, 1], snow: [0.56, 1, 1], ice: [0.7, 0.9, 1], sand: [0.72, 1.3, 1], grass: [0.76, 1, 1] } },
-  wet:        { label: 'Wet tarmac', info: 'Grooved and soft: holds in the rain; overheats and wears in the dry.', wetGrip: 0.38,
-    surf: { asphalt: [0.92, 1.8, 1.7], gravel: [0.86, 1.3, 1], mud: [0.75, 1.2, 1], snow: [0.7, 1.1, 1], ice: [0.75, 1, 1], sand: [0.78, 1.3, 1], grass: [0.85, 1, 1] } },
+  gravelSoft: { label: 'Gravel soft', info: 'Most grip on loose and wet gravel; wears fast on hard, rocky stages and on tarmac.',
+    surf: { gravel: [1.0, 1.25, 1.1], mud: [0.97, 1.1, 1], snow: [0.95, 1.1, 1], ice: [0.8, 1.2, 1], sand: [1.0, 1.2, 1.1], grass: [1.0, 1, 1], asphalt: [0.84, 2.4, 1.6] } },
+  gravelHard: { label: 'Gravel hard', info: 'Lasts on abrasive, rocky and hot gravel; a little less bite, slower to warm.',
+    surf: { gravel: [0.95, 0.6, 0.85], mud: [0.92, 0.8, 1], snow: [0.9, 0.8, 1], ice: [0.78, 0.9, 1], sand: [0.94, 0.7, 0.9], grass: [0.95, 0.9, 1], asphalt: [0.87, 1.5, 1.3] } },
+  tarmacSoft: { label: 'Tarmac soft', info: 'Slick-pattern soft: best dry tarmac grip once warm; terrible on gravel, snow and standing water.', wetK: -0.25,
+    surf: { asphalt: [1.06, 1.5, 1.2], gravel: [0.66, 1.8, 1], mud: [0.5, 1.4, 1], snow: [0.48, 1.3, 1], ice: [0.62, 1, 1], sand: [0.6, 1.6, 1], grass: [0.62, 1.2, 1] } },
+  tarmacHard: { label: 'Tarmac hard', info: 'Durable, needs heat; for hot days and long tarmac stages. Poor off tarmac.', wetK: -0.2,
+    surf: { asphalt: [0.98, 0.7, 0.85], gravel: [0.68, 1.3, 1], mud: [0.52, 1.1, 1], snow: [0.5, 1, 1], ice: [0.62, 0.9, 1], sand: [0.62, 1.3, 1], grass: [0.64, 1, 1] } },
+  wet:        { label: 'Wet tarmac', info: 'Grooved and soft: clears water in the rain; overheats and wears in the dry.', wetK: 0.27,
+    surf: { asphalt: [0.93, 1.8, 1.7], gravel: [0.86, 1.3, 1], mud: [0.8, 1.2, 1], snow: [0.75, 1.1, 1], ice: [0.72, 1, 1], sand: [0.8, 1.3, 1], grass: [0.88, 1, 1] } },
+  mud:        { label: 'Mud', info: 'Open, blocky tread that clears mud and grips grass and slush; squirms and wears on tarmac.',
+    surf: { mud: [1.15, 1.0, 1], grass: [1.1, 1, 1], gravel: [0.95, 1.2, 1.05], snow: [1.02, 1, 1], ice: [0.82, 1.1, 1], sand: [0.97, 1.2, 1], asphalt: [0.74, 2.2, 1.4] } },
   snowStuds:  { label: 'Snow studs', info: 'Narrow studded tyre: bites into snow and ice; slides and shreds on bare tarmac.',
-    surf: { snow: [1.22, 0.9, 1], ice: [2.1, 1.0, 1], gravel: [0.9, 1.6, 1], mud: [0.85, 1.2, 1], sand: [0.8, 1.4, 1], grass: [0.9, 1.1, 1], asphalt: [0.72, 3.0, 1.3] } },
+    surf: { snow: [1.2, 0.9, 1], ice: [2.0, 1.0, 1], gravel: [0.86, 1.6, 1], mud: [0.8, 1.2, 1], sand: [0.78, 1.4, 1], grass: [0.88, 1.1, 1], asphalt: [0.62, 3.0, 1.3] } },
 };
 for (const c of Object.values(COMPOUNDS)) for (const k of Object.keys(c.surf)) { const [grip, wear, heat] = c.surf[k]; c.surf[k] = { grip, wear, heat }; }
-// the compound a service crew would fit for a surface and weather ('auto')
-export function autoCompound(main, wet = 0) {
-  if (main === 'snow' || main === 'ice') return 'snowStuds';
+// What a stage will be like (src/car/grip.js), about five minutes in: { water, snow (cover off line), temp, text }.
+// The one forecast the garage, the menus and the service crew use.
+export function forecast(world) {
+  if (!world) return { water: 0, snow: 0, temp: 15, text: '', cond: null };
+  const c = conditions(world), st = stateAt(c, 300);
+  return { water: st.water, snow: st.snow, temp: c.temp, text: describe(c, st), cond: c, st };
+}
+// the compound a service crew would fit for a surface and the forecast ('auto')
+export function autoCompound(main, wet = 0, snow = 0) {
+  if (main === 'snow' || main === 'ice' || snow > 0.45) return 'snowStuds';
   if (main === 'asphalt') return wet > 0.4 ? 'wet' : 'tarmacSoft';
+  if (main === 'mud') return 'mud';
   return 'gravelSoft';
 }
 
@@ -279,16 +297,9 @@ export function applySetup(veh, setup = getGarage().setup, owned = getGarage().o
   // gearing
   C.final = s.finalDrive; C.gears = [CAR.gears[0], 0, s.gear1, s.gear2, s.gear3, s.gear4, s.gear5];
   // tyres: compound per surface, pressure (low: bigger footprint on loose ground, squirm on tarmac,
-  // softer carcass, more heat; high: the reverse)
-  const wet = veh.weather?.wet || 0, comp = s.tyre === 'auto' ? autoCompound(st.main, wet) : s.tyre, cd = COMPOUNDS[comp], dp = 2.0 - s.pressure;
-  const mod = {};
-  for (const k of SURFS) {
-    const b = cd.surf[k] || { grip: 1, wear: 1, heat: 1 }, loose = k !== 'asphalt' && k !== 'ice';
-    let grip = b.grip * (loose ? 1 + 0.07 * dp : 1 - 0.1 * Math.abs(s.pressure - 2.1));
-    if (k === 'asphalt' && cd.wetGrip) grip *= 1 + cd.wetGrip * wet;   // on top of the baseline's wet loss in vehicle.tyreMu
-    const heat = b.heat * (1 + 0.25 * dp) * (k === 'asphalt' && cd.wetGrip ? 1 + 0.6 * (1 - wet) : 1);
-    mod[k] = { grip, wear: b.wear * (1 + 0.15 * Math.abs(dp)), heat };
-  }
+  // softer carcass, more heat; high: the reverse). The weather itself is in vehicle.tyreMu (src/car/grip.js).
+  const fc = veh.world ? forecast(veh.world) : { water: veh.weather?.wet || 0, snow: 0 };
+  const comp = s.tyre === 'auto' ? autoCompound(st.main, fc.water, fc.snow) : s.tyre, mod = tyreModel(comp, s.pressure, fc.water);
   U.tyreK = TUNE.tyreK * (0.55 + 0.45 * s.pressure / 2.0);
   veh.C = C; veh.U = U; veh.tyreMod = mod; veh.lightRange = f.lightRange; veh.repairK = f.repair;
   veh.configure();
@@ -296,12 +307,44 @@ export function applySetup(veh, setup = getGarage().setup, owned = getGarage().o
   const rpmPk = 6500, nm = 420 * C.torqueK;
   return { mass: C.mass, nm: Math.round(nm), kw: Math.round(301 * C.torqueK * (1 + C.turboGain) * rpmPk / 9549), compound: comp, grip: Object.fromEntries(SURFS.map(k => [k, +mod[k].grip.toFixed(3)])) };
 }
+// The tyre model a compound and pressure give: { [surface]: { grip, wear, heat, wetK? } } (veh.tyreMod).
+// water: the expected water film (a wet tyre overheats on a dry road).
+export function tyreModel(comp, pressure = TUNABLES.pressure.def, water = 0) {
+  const cd = COMPOUNDS[comp] || COMPOUNDS.gravelSoft, dp = 2.0 - pressure, mod = {};
+  for (const k of SURFS) {
+    const b = cd.surf[k] || { grip: 1, wear: 1, heat: 1 }, loose = k !== 'asphalt' && k !== 'ice';
+    const grip = b.grip * (loose ? 1 + 0.07 * dp : 1 - 0.1 * Math.abs(pressure - 2.1));
+    const heat = b.heat * (1 + 0.25 * dp) * (k === 'asphalt' && cd.wetK > 0 ? 1 + 0.6 * (1 - water) : 1);
+    mod[k] = { grip, wear: b.wear * (1 + 0.15 * Math.abs(dp)), heat };
+  }
+  if (cd.wetK) mod.asphalt.wetK = cd.wetK;
+  return mod;
+}
+// Peak friction per surface for a setup on a stage (garage and menu read-out): the compound and pressure
+// in the forecast weather, driving the line. { surface: { mu, dry, k } }: mu now, mu of the standard tyre
+// in the dry, k = mu / dry. For the stage car the physics does the same per wheel (vehicle.tyreMu).
+export function gripTable(setup = getGarage().setup, world = null, main = null) {
+  const fc = forecast(world), m = main || 'gravel';
+  const comp = setup.tyre === 'auto' ? autoCompound(m, fc.water, fc.snow) : setup.tyre, mod = tyreModel(comp, setup.pressure, fc.water), out = {};
+  for (const k of SURFS) {
+    const t = mod[k], base = BASE_MU[k] * (t.wetK ? 1 + t.wetK * fc.water : 1) * t.grip;
+    let mu = base;
+    if (fc.cond) {
+      const g = surfaceGrip(fc.cond, fc.st, k, 0.25, 0, 0, {}); mu = base * g.k; if (g.layer) mu += (SNOW_MU * mod.snow.grip - mu) * g.layer;
+    }
+    out[k] = { mu: +mu.toFixed(2), dry: BASE_MU[k], k: +(mu / BASE_MU[k]).toFixed(2) };
+  }
+  return { compound: comp, forecast: fc, surf: out };
+}
+
 
 // ---------------------------------------------------------------- money
 // Par: the stage at 62 % of the grip-limited speed profile (a tidy, quick club driver), plus 4 s for
 // the start. A clean run near par earns about 2.5x the distance pay.
-export function parTime(road, wet = 0) {
-  const v2 = speedProfile(road, wet); let t = 4;
+// world: the stage's world (the forecast weather sets the grip), or a wetness number (old callers).
+export function parTime(road, world = 0) {
+  const fc = typeof world === 'object' && world ? forecast(world) : null;
+  const v2 = speedProfile(road, fc ? gripFactors(fc.cond, fc.st) : world); let t = 4;
   for (let n = 0; n < road.N - 1; n++) t += DS / Math.max(5, Math.sqrt(0.62 * v2[n]));
   return t;
 }

@@ -12,13 +12,20 @@ import { CAR } from '../car/vehicle.js';
 import { shiftPrefs } from '../car/controls.js';
 import { VRPanel } from './vrpanel.js';
 import { JOINTS } from '../people/hands.js';
+import { settings, change as setSetting, onSettings } from '../ui/settings.js';
 
 const OPT_KEY = 'rally.vr';
 // seatY / seatZ: the player's own seat adjustment (m, up / forward from the calibrated eye);
 // seqPull: sequential lever pattern, pull back = upshift (rally standard) or push = upshift
 const DEF = { horizon: false, vignette: true, haptics: true, seatY: 0, seatZ: 0, seqPull: true };
 export function vrOptions() { try { return { ...DEF, ...JSON.parse(localStorage.getItem(OPT_KEY) || '{}') }; } catch { return { ...DEF }; } }
-export function saveVrOptions(o) { shiftPrefs.pullUp = o.seqPull !== false; try { localStorage.setItem(OPT_KEY, JSON.stringify(o)); } catch { /* private mode */ } }
+// the seat offset and the lever pattern are also player settings (src/ui/settings.js vrSeatY / vrSeatZ / seqPull,
+// mirrored both ways): a change here goes through the settings so the desktop panel and listeners see it
+const MIRROR = [['seatY', 'vrSeatY'], ['seatZ', 'vrSeatZ'], ['seqPull', 'seqPull']];
+export function saveVrOptions(o) {
+  shiftPrefs.pullUp = o.seqPull !== false; try { localStorage.setItem(OPT_KEY, JSON.stringify(o)); } catch { /* private mode */ }
+  for (const [ok, sk] of MIRROR) if (ok in o && settings[sk] !== o[ok]) setSetting(sk, ok === 'seqPull' ? o[ok] !== false : THREE.MathUtils.clamp(+o[ok] || 0, -0.15, 0.15));
+}
 // 'layers' (WebXR Layers / XRProjectionLayer) is off by default: on Quest the system recorder and casting can miss layer content. ?layers turns it back on.
 const SESSION_INIT = { optionalFeatures: ['local-floor', 'hand-tracking', ...(new URLSearchParams(globalThis.location?.search || '').has('layers') ? ['layers'] : [])] };
 // Ask for the session inside the click handler (WebXR needs the user's gesture; the stage takes
@@ -49,6 +56,8 @@ export class VRSeat {
     Object.assign(this, { renderer, rig, camera, car, q, input, noWheel }); this.view = 0;   // 0 cockpit, 1 chase, 2 bonnet (right stick click)
     this._v = new THREE.Vector3(); this._q = new THREE.Quaternion(); this._m = new THREE.Matrix4(); this._m2 = new THREE.Matrix4(); this._hx = new THREE.Vector3(); this._hy = new THREE.Vector3();
     this.opt = vrOptions();
+    for (const [ok, sk] of MIRROR) this.opt[ok] = settings[sk];   // the settings panel may have changed them since
+    onSettings((k, v) => { const m = MIRROR.find(x => x[1] === k); if (m) this.opt[m[0]] = v; });
     // seat: rig -> seat -> camera; the seat holds the recentre offset (identity on the desktop)
     this.seat = new THREE.Group(); this.seat.name = 'vr-seat';
     rig.remove(camera); this.seat.add(camera); rig.add(this.seat);
@@ -254,13 +263,19 @@ export class VRSeat {
     this.lever.left = this.lever.right = null; this.input.vrHandbrake = null;
     if (this.car.controls) this.car.controls.hold.handbrake = this.car.controls.hold.shifter = null;
   }
-  // ---- seat height: right stick up / down while the car stands (the recentre already puts the head at
-  // the driver's eye; this is the player's preference above / below it), saved with the VR options
+  // ---- seat: right stick up / down = height, left / right = fore / aft, while the car stands in the cockpit view
+  // (preInput only calls this in the cockpit view: in the chase view right stick X orbits the camera; not while
+  // walking round the car, where it snap-turns). The recentre puts the head at the driver's eye; this is the
+  // player's preference from there, saved with the VR options (and the settings' VR tab).
   seatAdjust(dt, veh) {
-    const gp = this.hands.right.src?.gamepad, ay = gp?.axes?.[3] || 0;
-    if (Math.abs(ay) < 0.5 || Math.abs(veh.speed) > 1) { if (this.seatDirty) { this.seatDirty = false; saveVrOptions(this.opt); } return; }
-    this.opt.seatY = THREE.MathUtils.clamp((this.opt.seatY || 0) - Math.sign(ay) * dt * 0.06, -0.15, 0.15); this.seatDirty = true;
-    this.note?.(`Seat height ${this.opt.seatY >= 0 ? '+' : ''}${Math.round(this.opt.seatY * 100)} cm`, 900);
+    const gp = this.hands.right.src?.gamepad, ax = gp?.axes?.[2] || 0, ay = gp?.axes?.[3] || 0, still = Math.abs(veh.speed) < 1 && !this.outside;
+    const y = Math.abs(ay) >= 0.5 && Math.abs(ay) >= Math.abs(ax), z = !y && Math.abs(ax) >= 0.5;   // one axis at a time
+    if (!still || (!y && !z)) { if (this.seatDirty) { this.seatDirty = false; saveVrOptions(this.opt); } return; }
+    if (y) this.opt.seatY = THREE.MathUtils.clamp((this.opt.seatY || 0) - Math.sign(ay) * dt * 0.06, -0.15, 0.15);
+    else this.opt.seatZ = THREE.MathUtils.clamp((this.opt.seatZ || 0) + Math.sign(ax) * dt * 0.06, -0.15, 0.15);
+    this.seatDirty = true;
+    const cm = v => `${v >= 0 ? '+' : ''}${Math.round(v * 100)} cm`;
+    this.note?.(y ? `Seat height ${cm(this.opt.seatY)}` : `Seat ${this.opt.seatZ >= 0 ? 'forward' : 'back'} ${cm(this.opt.seatZ)}`, 900);
   }
   // ---- rig: the headset's seated origin is the driver's eye (plus the player's seat adjustment)
   place(veh, dt = 0) {

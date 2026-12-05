@@ -3,7 +3,7 @@
 // (G or the on-screen button) and the pause menu before the start. With a car on the stage (veh), every
 // change is applied to it at once (applySetup without re-seating) and the summary shows the result.
 import { Modal, el, icon } from './panel.js';
-import { TUNABLES, COMPOUNDS, UPGRADES, getGarage, setSetup, rangeOf, nextTier, buy, repair, repairCost, applySetup, autoCompound, defaultSetup } from '../car/setup.js';
+import { TUNABLES, COMPOUNDS, UPGRADES, getGarage, setSetup, rangeOf, nextTier, buy, repair, repairCost, applySetup, autoCompound, defaultSetup, forecast, gripTable } from '../car/setup.js';
 import { surfaceOf } from '../gen/world.js';
 
 // What moving each tunable does, below / above the stock value (rally engineers' rules of thumb).
@@ -122,20 +122,27 @@ function build() {
     return out;
   }
   // ---- tyre compounds with their grip per surface
+  // Bars: peak friction per surface with that compound and the pressure in the stage's forecast weather (the
+  // model the stage car runs per wheel: src/car/setup.js gripTable, src/car/grip.js), as % of the right tyre dry.
   function tyrePage(hdr) {
-    const g = getGarage(), w = modal.ctx.world, wet = w?.weather === 'rain' ? 1 : 0;
-    const autoId = w ? autoCompound(w.surface || mainSurface(w), wet) : null;
-    const card = (id, label, info, surf) => {
+    const g = getGarage(), w = modal.ctx.world, main = w ? mainSurface(w) : 'gravel', fc = forecast(w);
+    const aid = autoCompound(main, fc.water, fc.snow);
+    const card = (id, label, info) => {
+      const t = gripTable({ ...g.setup, tyre: id }, w, main);
       const b = el('button', { className: 'ui-gar-comp' + (g.setup.tyre === id ? ' on' : ''), id: 'gar_tyre_' + id, onclick: () => { setSetup({ tyre: id }); modal.render('Tyres'); } },
         el('div', { className: 'hd' }, el('b', { textContent: label })), el('div', { className: 'info', textContent: info }));
-      if (surf) b.append(el('div', { className: 'ui-gar-bars' }, Object.keys(SURF_LABEL).flatMap(k => { const s = surf[k] || { grip: 1, wear: 1 }; return [el('span', { textContent: SURF_LABEL[k] }), el('i', {}, el('u', { style: { transform: `scaleX(${Math.min(1, s.grip / 1.25)})` } })), el('em', { textContent: Math.round(s.grip * 100) + '%' })]; })));
+      b.append(el('div', { className: 'ui-gar-bars' }, Object.keys(SURF_LABEL).flatMap(k => { const r = t.surf[k]; return [el('span', { textContent: SURF_LABEL[k] }), el('i', {}, el('u', { style: { transform: `scaleX(${Math.min(1, r.mu / 1.25)})` } })), el('em', { textContent: r.mu.toFixed(2), title: Math.round(r.k * 100) + '% of the right tyre on a dry day' })]; })));
       return b;
     };
-    return [el('div', { className: 'muted', textContent: 'Grip against the matching standard tyre on each surface. Softer compounds wear and heat faster; studs are for snow and ice only.' }),
+    return [el('div', { className: 'muted', textContent: `Peak grip (μ) on each surface with each compound${fc.text ? ' in this stage\'s weather: ' + fc.text : ''}. Softer compounds wear and heat faster; slicks are hopeless off tarmac; studs are for snow and ice only.` }),
       el('div', { className: 'ui-gar-grid', style: { marginTop: '10px' } },
-        card('auto', 'Auto (service crew)', `The crew fits the right compound for the stage and weather${autoId ? ': ' + COMPOUNDS[autoId].label : ''}.`, autoId ? COMPOUNDS[autoId].surf : null),
-        Object.entries(COMPOUNDS).map(([id, c]) => card(id, c.label, c.info, c.surf))),
-      el('h3', { textContent: 'Pressure' }), el('div', { className: 'ui-gar-grid' }, Object.entries(TUNABLES).filter(([, t]) => t.group === 'Tyres').map(([id]) => slider(id, () => hdr(apply()))))];
+        card('auto', 'Auto (service crew)', `The crew fits the right compound for the stage and weather: ${COMPOUNDS[aid].label}.`),
+        Object.entries(COMPOUNDS).map(([id, c]) => card(id, c.label, c.info))),
+      el('h3', { textContent: 'Pressure' }), el('div', { className: 'ui-gar-grid' }, Object.entries(TUNABLES).filter(([, t]) => t.group === 'Tyres').map(([id]) => {
+        const box = slider(id, () => hdr(apply()));   // the grip bars follow once the slider is let go
+        box.querySelector('input').addEventListener('change', () => { modal.render('Tyres'); modal.body.querySelector('#gar_' + id)?.focus(); });
+        return box;
+      }))];
   }
   // ---- upgrade shop
   function shopPage(say) {

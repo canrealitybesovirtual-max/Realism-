@@ -18,6 +18,7 @@ import { height } from '../gen/terrain.js';
 import { nearest, at, DS } from '../gen/road.js';
 import { BIOMES, WEATHER } from '../gen/world.js';
 import { Assists } from './assists.js';
+import { conditions, stateAt, racingLine, surfaceGrip, puddleAt, gripFactors, describe, SNOW_MU } from './grip.js';
 
 // Surface tyre parameters: mu = peak lateral grip, mx = longitudinal / lateral grip (loose
 // surfaces pile up in front of a braking or driving tyre), long B/C/E, lat B/C/E, rolling
@@ -142,7 +143,7 @@ export class Vehicle {
     this.wheels = [0, 1, 2, 3].map(i => ({ i, front: i < 2, left: i % 2 === 0, fz0: 0, Lst: 0, mount: v3(),
       L: 0, Lprev: 0, dist: 0, distPrev: 0, defl: 0, contact: false, omega: 0, angle: 0, spin: 0, ux: 0, uy: 0, kappa: 0, tanA: 0,
       fz: 0, fx: 0, fy: 0, vx: 0, vy: 0, D: 0, cdx: 0, cdy: 0, wLow: 0, S: TYRE.gravel, mx: 1, ax: 0, tb: 0, fxA: 0, fyA: 0,
-      surf: 'gravel', temp: 0.5, wear: 0, cp: v3(), n: v3(0, 1, 0), ef: v3(), el: v3(), r: v3(), slipV: 0, onRoad: true, info: {} }));
+      surf: 'gravel', gk: 1, layer: 0, puddle: 0, temp: 0.5, wear: 0, cp: v3(), n: v3(0, 1, 0), ef: v3(), el: v3(), r: v3(), slipV: 0, onRoad: true, info: {} }));
     this.assist = new Assists(); this.boost = 1; this.stalled = false; this.yawRate = 0; this.vLat = 0; this.tqMax = 0; this.thrIn = 0; this.brkIn = 0; this.hbIn = 0;
     this.configure();
     this.wheelT = new Float64Array(4);
@@ -153,7 +154,31 @@ export class Vehicle {
     this.stuckT = 0; this.upsideT = 0; this.airT = 0; this.revT = 0; this.contacts = 0; this.stepN = 0; this.time = 0; this._lastHit = -1;
     this._nq = {}; this._wq = {}; this._pts = null;
     this.weather = WEATHER[world.weather] || WEATHER.clear; this.biome = BIOMES[world.biome];
+    // road conditions (src/car/grip.js): rain soaking in, snow settling (swept on the racing line), damp, cold.
+    // condFix { water, snow } pins the state (tests, menus); lineFix pins the line factor off a road (0 on the line .. 1 off).
+    this.cond = conditions(world); this.cst = stateAt(this.cond, 0); this.condFix = opts.condFix || null; this.lineFix = opts.lineFix ?? 1;
+    this.line = road ? racingLine(road) : null; this.tAmb = clamp(0.35 + (this.cond.temp - 15) * 0.006, 0.2, 0.45); this._g = { k: 1, layer: 0 };   // tyres cool toward the air
+    this.TY = {}; for (const k of Object.keys(TYRE)) this.TY[k] = { ...TYRE[k] };   // this car's tyre curves (wet gravel / mud: looser)
+    this.updateConditions();
     if (road) this.resetTo(20, 0); else this.place(0, 0, 0);
+  }
+  // Conditions at the current stage time: water film, snow cover; wet loose surfaces get a softer slip
+  // curve (lower stiffness B: the peak comes later and the tyre slides more progressively).
+  updateConditions() {
+    const st = this.condFix ? Object.assign(this.cst, this.condFix) : stateAt(this.cond, this.time, this.cst), w = st.water;
+    for (const k of ['gravel', 'mud', 'grass']) { const a = this.TY[k], b = TYRE[k], f = 1 - (k === 'gravel' ? 0.14 : 0.1) * w; a.Bx = b.Bx * f; a.By = b.By * f; }
+    // the grip table the speed profile (autopilot, brake cue, timed braking) reads: replaced when it moves
+    const gf = gripFactors(this.cond, st, this._gf || (this._gf = {}));
+    let moved = !this.gripNow; if (!moved) for (const k in gf) if (Math.abs(gf[k] - this.gripNow[k]) > 0.025) { moved = true; break; }
+    if (moved) this.gripNow = { ...gf };
+  }
+  // HUD line: the conditions and the grip under the wheels now (tyre and weather) against the dry standard
+  // tyre on this surface, with a warning in standing water or off the swept line in snow.
+  gripText() {
+    let k = 0, n = 0, pud = 0, lay = 0;
+    for (const wh of this.wheels) if (wh.contact) { k += this.tyreMu(wh.surf, wh) / TYRE[wh.surf].mu; n++; pud = Math.max(pud, wh.puddle); lay = Math.max(lay, wh.layer); }
+    const g = n ? Math.round(k / n * 100) : 0;
+    return `${describe(this.cond, this.cst)}${n ? ' · grip ' + g + '%' : ''}${pud > 0.3 ? ' · STANDING WATER' : lay > 0.6 ? ' · off line: loose snow' : ''}`;
   }
   // Static wheel geometry from this.C (call after changing mass, springs, travel or ride height):
   // static loads, static strut length, and the hardpoint height that rests the car's model ground
@@ -197,13 +222,27 @@ export class Vehicle {
   get up() { return T.up.set(0, 1, 0).applyQuaternion(this.q); }
   offSurface() { const b = this.world.biome; return b === 'snow' ? 'snow' : b === 'desert' ? 'sand' : b === 'mud' ? 'mud' : 'grass'; }
   // Surface under a wheel: road samples near the car's own leg (hinted search, ~0.2 us).
+  // Also the weather's grip factor there (wh.gk, wh.layer: snow layer share, wh.puddle): racing line, puddles.
   surfaceAt(wh, x, z) {
-    if (this.gsurf) { wh.surf = this.gsurf(x, z); wh.onRoad = true; return; }
-    if (!this.road) { wh.surf = 'gravel'; wh.onRoad = true; return; }
-    const q = this.roadNear(x, z, this._wq, 64);
-    if (q.i < 0) { wh.onRoad = false; wh.surf = this.offSurface(); return; }
-    const hw = at(this.road.width, q.i, q.t) * 0.5;
-    wh.onRoad = Math.abs(q.d) <= hw + 0.9; wh.surf = wh.onRoad ? SURFNAME[this.road.surf[q.i]] || 'gravel' : this.offSurface();
+    let line = this.lineFix, puddle = 0;
+    if (this.gsurf) { wh.surf = this.gsurf(x, z); wh.onRoad = true; }
+    else if (!this.road) { wh.surf = 'gravel'; wh.onRoad = true; }
+    else {
+      const q = this.roadNear(x, z, this._wq, 64);
+      if (q.i < 0) { wh.onRoad = false; wh.surf = this.offSurface(); line = 1; }
+      else {
+        const r = this.road, hw = at(r.width, q.i, q.t) * 0.5;
+        wh.onRoad = Math.abs(q.d) <= hw + 0.9; wh.surf = wh.onRoad ? SURFNAME[r.surf[q.i]] || 'gravel' : this.offSurface();
+        // swept line: the two wheel tracks of the cars before (about +-0.8 m) and between them
+        const dl = q.d - this.line[q.i], x = dl < 0 ? -dl : dl; line = x < 1.1 ? 0 : x > 2.2 ? 1 : (x - 1.1) / 1.1;
+        if (this.cond.puddles && wh.onRoad) {
+          const a = Math.max(1, q.i - 3), b = Math.min(r.N - 2, q.i + 3), dip = (r.y[a] + r.y[b]) * 0.5 - r.y[q.i];
+          puddle = puddleAt(this.cond, this.cst, q.i, dl > 0 ? 1 : 0, Math.min(1, x / Math.max(1, hw)), dip);
+        }
+      }
+    }
+    const o = surfaceGrip(this.cond, this.cst, wh.surf, line, puddle, this.speed < 0 ? -this.speed : this.speed, this._g);
+    wh.gk = o.k; wh.layer = o.layer; wh.puddle = puddle;
   }
   // nearest() with the hinted window searched inline (no closure: called 5x a step); same result.
   roadNear(x, z, out, reach) {
@@ -224,12 +263,14 @@ export class Vehicle {
     }
     return nearest(r, x, z, out, reach, -1);
   }
+  // Peak friction of a wheel: the surface's standard tyre x the weather there (src/car/grip.js) x the compound
+  // (src/car/setup.js; a wet-weather tyre clears water), blended toward a snow layer with the compound's snow
+  // grip (studs bite into it, slicks float on it); then the tyre temperature window and wear.
   tyreMu(s, wh) {
-    let mu = TYRE[s].mu; const wet = this.weather.wet;
-    if (s === 'asphalt') mu *= 1 - 0.28 * wet; else if (s === 'gravel') mu *= 1 - 0.08 * wet; else if (s === 'grass') mu *= 1 - 0.25 * wet;
-    // temperature window (asphalt cares most) and wear
-    const tw = 1 - Math.abs(wh.temp - 0.6) * (s === 'asphalt' ? 0.18 : 0.06);
-    const m = this.tyreMod?.[s]; if (m) mu *= m.grip;   // compound (src/car/setup.js)
+    const M = this.tyreMod, m = M?.[s];
+    let mu = TYRE[s].mu * wh.gk * (m ? m.grip * (m.wetK ? 1 + m.wetK * this.cst.water : 1) : 1);
+    if (wh.layer > 0) mu += (SNOW_MU * (M ? M.snow.grip : 1) - mu) * wh.layer;
+    const tw = 1 - Math.abs(wh.temp - 0.6) * (s === 'asphalt' && wh.layer < 0.5 ? 0.18 : 0.06);
     return mu * tw * (1 - wh.wear * 0.15);
   }
   // Sim time follows wall time: every frame up to maxFrame (s) is simulated in full, so a slow or uneven
@@ -245,6 +286,7 @@ export class Vehicle {
   step(dt) {
     const C = this.C, U = this.U, I = this.in, W = this.wheels, R = C.wheelR, gc = this.gc, A = this.assist;
     this.stepN++; this.time += dt;
+    if ((this.stepN & 63) === 0 && (this.cond.rain || this.cond.snowfall || this.condFix)) this.updateConditions();   // 4 Hz
     const up = T.up.set(0, 1, 0).applyQuaternion(this.q), fwd = T.fwd.set(0, 0, 1).applyQuaternion(this.q), left = T.left.set(1, 0, 0).applyQuaternion(this.q);
     const F = T.F.set(0, -g * C.mass, 0), Tq = T.Tq.set(0, 0, 0);
     // ---- steering: rate-limited, less lock at speed
@@ -299,7 +341,7 @@ export class Vehicle {
       wh.el.crossVectors(n, ef).normalize();
       const vc = T.vc.crossVectors(this.w, r).add(this.v);
       wh.vx = vc.dot(ef); wh.vy = vc.dot(wh.el); wh.ax = Math.abs(wh.vx);
-      const S = wh.S = TYRE[wh.surf] || TYRE.gravel, mu = this.tyreMu(wh.surf, wh), axl = wh.front ? 0 : 1;
+      const S = wh.S = this.TY[wh.surf] || this.TY.gravel, mu = this.tyreMu(wh.surf, wh), axl = wh.front ? 0 : 1;
       const fzT = Math.min(Fs, U.loadCap * wh.fz0), load = fzT / wh.fz0;
       wh.D = mu * fzT * Math.max(0.6, 1 - 0.07 * (load - 1)) * C.gripY[axl];
       wh.mx = S.mx * C.gripX[axl] / C.gripY[axl];   // camber / pressure trade lateral against longitudinal grip
@@ -429,8 +471,8 @@ export class Vehicle {
       const S = wh.S, vx = wh.vx, vy = wh.vy, Fs = wh.fz;
       let fx = wh.fxA / N, fy = wh.fyA / N;
       // rolling resistance + loose-surface ploughing (gravel / snow / sand pile up in front of a sliding tyre)
-      fx -= Math.sign(vx) * Fs * S.roll * Math.min(1, wh.ax * 2);
-      if (S.plough) fy -= Math.sign(vy) * Fs * S.plough * Math.min(1, Math.abs(vy) / 4);
+      fx -= Math.sign(vx) * Fs * (S.roll + 0.02 * wh.layer) * Math.min(1, wh.ax * 2);   // a snow layer drags and ploughs
+      const pl = S.plough + 0.07 * wh.layer; if (pl) fy -= Math.sign(vy) * Fs * pl * Math.min(1, Math.abs(vy) / 4);
       wh.fx = fx; wh.fy = fy; wh.kappa = wh.ux / S.sx; wh.tanA = wh.uy / S.sy;
       const sv = wh.omega * R - vx; wh.slipV = Math.sqrt(sv * sv + vy * vy);
       const f = T.f.copy(wh.ef).multiplyScalar(fx).addScaledVector(wh.el, fy);
@@ -438,7 +480,7 @@ export class Vehicle {
       // tyre temperature / wear from sliding power
       const pw = Math.abs(fx * (wh.omega * R - vx)) + Math.abs(fy * vy);
       const axl = wh.front ? 0 : 1, tm = this.tyreMod?.[wh.surf], heat = C.tyreHeat[axl] * (tm ? tm.heat : 1), wear = C.tyreWear[axl] * (tm ? tm.wear : 1);
-      wh.temp += (pw * 1.5e-6 * heat - (wh.temp - 0.35) * 0.02) * dt; wh.wear = Math.min(1, wh.wear + pw * 2e-10 * dt * 240 * wear);
+      wh.temp += (pw * 1.5e-6 * heat - (wh.temp - this.tAmb) * 0.02) * dt; wh.wear = Math.min(1, wh.wear + pw * 2e-10 * dt * 240 * wear);
     }
     // ---- gearbox (auto)
     if (this.auto && !shifting && this.gear >= 2) {

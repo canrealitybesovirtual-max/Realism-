@@ -47,6 +47,7 @@ export class Pacenotes {
     while (this.i < this.notes.length && this.notes[this.i].s - lead < s) {
       const n = this.notes[this.i++]; if (n.s < s - 10) continue;
       if (this.on) this.say(n.words);
+      this.onCall?.(n);   // main.js: the co-driver's hand gestures at the call
       const box = document.getElementById('pace'); if (box) box.textContent = n.text;
     }
     this.pump();

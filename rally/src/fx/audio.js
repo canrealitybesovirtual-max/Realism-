@@ -4,10 +4,12 @@
 //    five on overrun (off-load: tools/build_audio.py overrun()), crossfaded by rpm (equal power between
 //    the two neighbours, each resampled to the exact rpm) and by load (smoothed throttle); in the cabin
 //    two interior loops join, the engine bus gets a body boom and everything is muffled (high cut)
-//  - drivetrain (synthesised, no usable CC0 recordings): turbo whistle from a lagged boost model,
-//    blow-off on lift without anti-lag, anti-lag bangs and overrun crackle (recorded bangs), straight-cut
-//    gearbox / diff whine by road speed and load, gear rattle at idle (noise gated at the firing
-//    frequency), shift clunk (recorded select + a synthesised dog-ring thump)
+//  - drivetrain: turbo whistle from a lagged boost model (recorded compressor whistle, freesound 496171,
+//    pitched by boost and revs, over a quiet synth tone), spool-down whistle (recorded) and a synthesised
+//    blow-off hiss on lift without anti-lag, anti-lag bangs and overrun crackle (recorded), straight-cut
+//    gear whine by road speed and load (recorded reverse-gear whine, freesound 275805 CC BY, pitched to the
+//    final-drive mesh, over the synth), gear rattle at idle (synthesised: noise gated at the firing
+//    frequency; no usable recording), shift clunk (recorded select + a synthesised dog-ring thump)
 //  - surface loops per surface (gravel / tarmac / mud / snow / sand), speed sets level and rate;
 //    wheelspin / squeal loops from slip; stones hitting the underbody (random slices of recorded
 //    stone and gravel hits, rate from speed on loose surfaces)
@@ -107,6 +109,10 @@ export class CarAudio {
     this.recSurf = Object.keys(this.surf).length >= 3;
     await Promise.all(SHOTS.map(n => this.get(n)));
     const ws = await this.get('surface/gravel_wheelspin'), sq = await this.get('surface/tyre_squeal'), wi = await this.get('ambience/wind_inside_car');
+    // drivetrain recordings (docs/ASSETS.md): turbo whistle at full boost and straight-cut gear whine, both
+    // pitched at runtime (playbackRate) and blended over the synth; the spool-down whistle as a lift one-shot
+    const [tw, gw] = await Promise.all([this.get('turbo/whistle_496171'), this.get('gearbox/whine_275805'), this.get('turbo/spooldown_496171')]);
+    if (tw) this.tw = this.loop(tw, this.engBus); if (gw) this.gw = this.loop(gw, this.engBus);
     if (ws) this.spin = this.loop(ws, this.sBus); if (sq) this.squeal = this.loop(sq, this.sBus); if (wi) this.windIn = this.loop(wi, this.out);
     // ambience: biome bed + rain
     if (this.world) {
@@ -173,13 +179,18 @@ export class CarAudio {
     const C = veh.C || {}, als = C.als || 0;
     const bT = Math.max(thr, lift ? als : 0) * Math.min(1, Math.max(0, (rpm - 2300) / 2500));
     this.boost += (bT - this.boost) * Math.min(1, dt / (bT > this.boost ? 0.35 + (C.turboLag || 0) : 0.25));
-    s(this.tb.frequency, 1900 + this.boost * 4300 + rpm * 0.15); s(this.tbG.gain, this.boost * this.boost * (this.rec ? 0.011 : 0.018) * (inCabin ? 1.3 : 1));
+    s(this.tb.frequency, 1900 + this.boost * 4300 + rpm * 0.15); s(this.tbG.gain, this.boost * this.boost * (this.tw ? 0.004 : this.rec ? 0.011 : 0.018) * (inCabin ? 1.3 : 1));
+    // recorded compressor whistle (10.5 kHz at full boost in the take): pitch follows the shaft speed (boost, revs)
+    if (this.tw) { s(this.tw.s.playbackRate, Math.min(1.1, 0.42 + 0.56 * this.boost + rpm / 60000), 0.05); s(this.tw.g.gain, this.boost * this.boost * (inCabin ? 0.55 : 0.4), 0.05); }
     s(this.tF.frequency, 1200 + this.boost * 2600); s(this.tG.gain, this.boost * thr * (inCabin ? 0.05 : 0.035));
     // ---- lift-off: blow-off (no anti-lag) or anti-lag bangs; overrun crackle at high revs
     const pedal = veh.in.throttle;                               // the driver's foot (a shift cut is not a lift)
     if (this.prevThr > 0.6 && pedal < 0.15 && !this.wasLift) {
       if (als > 0 && rpm > 3200) this.bangs(inCabin, 0.6 + als * 0.4);
-      else { if (this.boost > 0.45) this.blowOff(this.boost, inCabin); if (rpm > 4500) this.pop(2 + (rnd() * 3 | 0), inCabin); }
+      else {
+        if (this.boost > 0.45) { this.blowOff(this.boost, inCabin); this.shot('turbo/spooldown_496171', { gain: this.boost * (inCabin ? 0.5 : 0.35), rate: 0.85 + 0.2 * this.boost, dest: this.engBus }); }
+        if (rpm > 4500) this.pop(2 + (rnd() * 3 | 0), inCabin);
+      }
       this.wasLift = true;
     } else if (pedal > 0.3) this.wasLift = false;
     if (lift && rpm > 3600 && this.rec) {
@@ -192,7 +203,10 @@ export class CarAudio {
     s(this.wh1.frequency, 40 + wheelHz * fd * PINION, 0.03); s(this.wh2.frequency, 40 + wheelHz * fd * gr * MESH * 0.5, 0.03);
     s(this.whF.frequency, 500 + wheelHz * fd * PINION * 1.2, 0.05);
     const torq = Math.max(load, lift ? 0.6 : 0) * (veh.clutch ?? 1);
-    s(this.whG.gain, Math.min(1, sp / 25) * (0.25 + 0.75 * torq) * (inCabin ? 0.028 : 0.009), 0.06);
+    const whK = Math.min(1, sp / 25) * (0.25 + 0.75 * torq);
+    s(this.whG.gain, whK * (inCabin ? 0.028 : 0.009) * (this.gw ? 0.4 : 1), 0.06);
+    // recorded straight-cut whine (a reverse-gear take, mesh tone ~362 Hz): pitched to the final-drive mesh
+    if (this.gw) { s(this.gw.s.playbackRate, Math.max(0.2, Math.min(4, (40 + wheelHz * fd * PINION) / 362)), 0.03); s(this.gw.g.gain, whK * (inCabin ? 0.09 : 0.03), 0.06); }
     // ---- gear rattle at idle (light throttle, low revs)
     s(this.rLfo.frequency, rpm / 30, 0.05);
     s(this.rG.gain, rpm < 1650 && thr < 0.15 && !veh.stalled ? (inCabin ? 0.05 : 0.018) * (1 - Math.min(1, sp / 8) * 0.5) : 0, 0.08);
