@@ -538,3 +538,33 @@ Owner: "gravel doesn't look deep, snow too, mud also; check anything causing bad
     before (staging). Chunks next to the car that have no near ground drawn (after a reset / restart) are
     shown at once (whole upload), as before.
 
+
+## Far trees popping (Quest, Dec 5)
+Owner: "distant trees disappear and spawn when I get farther or closer, like not true silhouettes".
+- Causes found: (1) occlusion culling (Quest: hidden behind 2.4 rows within 200 m) counted the full crown cover
+  right up to the canopy top, so tree lines on ridges / across valleys whose tips stood over the front rows were
+  culled, and hide / unhide was instant (no fade) with little hysteresis; all hidden trees popped back at the 200 m
+  sweep edge. (2) A chunk changing LOD rebuilt its tree states from zero: every culled tree in it reappeared and
+  was culled again by the sweep (a blink of the whole chunk), and the occlusion grid's density changed with the
+  LOD. (3) LOD 2 / 3 chunks dropped half of the small trees (182 m on Quest): pop at the ring. (4) At the streamed
+  radius trees ended at the chunk edge while the horizon canopy only rose from R to R + 180 m (14 m x forest mask,
+  partly hidden by its polygon offset, pale from Fresnel at grazing angles): the treeline dropped / vanished there.
+- Fixes (src/world/vegpool.js, src/render/veg.js, src/world/chunks.js, src/gen/chunk.js, src/gen/worker.js):
+  - culling only for really hidden trees: the tip ray must be hidden too; for culling crowns count as cones (a ray
+    within 6 m of the canopy top counts proportionally less); tip above the eye needs 1.5 x; hysteresis in at
+    1.1 x cull / out at 0.8 x; hide and unhide fade over 0.5 s (states 6 / 7), also past the sweep radius.
+    The model / impostor switch (occ.full) is unchanged (no extra models).
+  - chunk LOD change: the same trees (matched by position) keep state / tau / fades.
+  - far chunks keep all trees; small trees (< 13.6 m, half by position hash) dither out per tree over 0.9-1.8 x
+    the LOD 2 ring (impostor layer fraction carries the per-tree distance; FARFADE.zw).
+  - horizon handover: impostors dither out over [view - 150, view - 70] m (Quest 370-450) while the horizon
+    canopy rises over the same band; canopy = stand height from the tree field's own fields (chunk.js
+    standCanopy: ~90th percentile of the tops, x cover), on the highest ground within half a cell, per-vertex
+    jitter (0.8-1.2), cover-weighted dark green, specular cut and diffuse darkened (crown self-shade), no polygon
+    offset, far grid centre snapped to the grid step (rebuilds no longer shift it).
+- Measured (headless Quest profile, seed 1977 forest, at=2600, car view): draws 129 -> 130, tris 726k -> 738k,
+  vegetation triangles 401k -> 413k (the +12k are thinned / horizon-faded impostor quads, clipped in the vertex
+  shader); occlusion sweep within its 1 ms slice. determinism.mjs 31/31.
+- Left open: the canopy is a 50 m grid (Quest 4 km / 160), so its outline is jagged at grid spacing, not at tree
+  spacing; in the handover band it reads a little paler than the impostors toward the sun; at > ~20 m/s chunks
+  ahead can arrive inside 450 m (their trees then dither in from the band, no hard pop); check in the headset.
