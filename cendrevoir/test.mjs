@@ -49,6 +49,17 @@ for (const b of T.parts.values()) {
   }
 }
 if (inward) fail('building faces facing inward', inward);
+// PS1 props: on the ground they stand on, out of the buildings, clear of the doors' swing (1 m in front)
+for (const e of P.PROPS) {
+  if (e.wall) continue;
+  const h = P.PROP_BOX[e.m], c = Math.cos(e.yaw || 0), s = Math.sin(e.yaw || 0);
+  const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]].map(([a, b]) => [e.p[0] + a * h[0] * c + b * h[2] * s, e.p[1] - a * h[0] * s + b * h[2] * c]);
+  if (pts.some(([x, z]) => T.plots.some(p => P.inObb(p, x, z, -0.02)))) fail('prop inside a building', e.m, e.p);
+  for (const d of T.doors || []) { const dp = d.p || d; if (!dp || dp.length < 2) continue;
+    if ((e.y ?? 0) > -1 !== ((d.level || 'street') === 'street')) continue;
+    if (pts.some(([x, z]) => Math.hypot(x - dp[0], z - dp[1]) < 0.75)) fail('prop in front of a door', e.m, e.p, d.id); }
+}
+console.log(`props: ${P.PROPS.length} placed (${P.PROPS.filter(e => !e.wall).length} with colliders)`);
 // walking: the game's own character controller over scripted routes (stairs, wharves, bridges, the lock, the hill)
 try { process.stdout.write(execFileSync(process.execPath, ['walk.mjs'], { cwd: new URL('.', import.meta.url) })); }
 catch (e) { process.stdout.write(e.stdout || ''); fail('walk.mjs'); }

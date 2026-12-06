@@ -474,6 +474,8 @@ export function buildTown(THREE) {
   for (const b of P.BOLLARDS) cols.push({ t: 'box', c: [b.p[0], b.y + 0.23, b.p[1]], h: [0.17, 0.23, 0.17], yaw: 0, tag: 'bollard' });
   for (const b of P.BINS) cols.push({ t: 'box', c: [b.p[0], 0.45, b.p[1]], h: [0.2, 0.45, 0.2], yaw: 0, tag: 'bin' });
   for (const b of P.BIKE_STANDS) cols.push({ t: 'box', c: [b.p[0], 0.4, b.p[1]], h: b.along === 'z' ? [0.03, 0.4, 0.4] : [0.4, 0.4, 0.03], yaw: 0, tag: 'bike stand' });
+  for (const e of P.PROPS) { const h = P.PROP_BOX[e.m]; if (!h || e.wall) continue;
+    cols.push({ t: 'box', c: [e.p[0], (e.y ?? P.terrainY(e.p[0], e.p[1])) + (e.dy || 0) + h[1], e.p[1]], h, yaw: e.yaw || 0, tag: e.m }); }
   for (const l of P.LAMPS) cols.push({ t: 'box', c: [l.p[0], P.terrainY(l.p[0], l.p[1]) + 1.5, l.p[1]], h: [0.09, 1.5, 0.09], yaw: 0, tag: 'lamp' });
   return { parts: A.parts, tris: A.tris, colliders: cols, plots, doors };
 }

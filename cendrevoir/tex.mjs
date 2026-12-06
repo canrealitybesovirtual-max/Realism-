@@ -5,6 +5,7 @@
 // Palette from the chat: desaturated slate blues and greys, warm ambers, brick reds.
 import { TILE } from './build.mjs';
 import { LEAF, BARK } from './photo.mjs';
+import { PROP_ATLAS, propAtlasRGBA } from './props.mjs';
 
 const PX = 32;
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -252,6 +253,11 @@ export function makeMaterials(THREE, renderer) {
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = aniso; tex[name] = t;
   }
+  // the PS1 props' shared atlas (props.mjs: CC0 scans converted to low-poly, 15-bit colour)
+  {
+    const cv = document.createElement('canvas'); cv.width = PROP_ATLAS.w; cv.height = PROP_ATLAS.h; cv.getContext('2d').putImageData(new ImageData(propAtlasRGBA(), PROP_ATLAS.w, PROP_ATLAS.h), 0, 0);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = aniso; tex.props = t;
+  }
   const lam = (map, extra = {}) => new THREE.MeshLambertMaterial({ map, vertexColors: true, ...extra });
   const M = {};
   for (const k of ['setts', 'wharf', 'flags', 'grass', 'brick', 'quay', 'stone', 'plaster', 'roof', 'door', 'wood', 'metal', 'bed', 'far', 'sandstone', 'glaze', 'glass', 'louvre']) M[k] = lam(tex[k]);
@@ -265,5 +271,6 @@ export function makeMaterials(THREE, renderer) {
   M.pine = new THREE.MeshLambertMaterial({ map: tex.pine });
   M.needles = new THREE.MeshLambertMaterial({ map: tex.needles, alphaTest: 0.5, side: THREE.DoubleSide });
   M.lamp = new THREE.MeshLambertMaterial({ map: tex.metal });
+  M.props = new THREE.MeshLambertMaterial({ map: tex.props });
   return { M, tex };
 }

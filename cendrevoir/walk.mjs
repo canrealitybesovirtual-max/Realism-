@@ -59,6 +59,9 @@ export const ROUTES = (() => {
     ['through the vaulted passage to the fountain', [0, -48], [[-38, -48]], [-0.05, 0.2]],
     ['porte-cochere into Cour Ouest', [0, 52], [[-32, 52]], [-0.05, 0.2]],
     ['avenue through the villa gate to its door', [0, 30], [[0, 84], [0, 87.8]], [-0.05, 0.2]],
+    ['south wharf past the wine cellar barrels', [18, 6.2, -3.0], [[42, 6.2]], [-3.25, -3.1]],
+    ['north wharf past the rowboat hire', [-18, -6.2, -3.0], [[-42, -6.2]], [-3.25, -3.1]],
+    ['along the cafe terrace', [-10.5, -64], [[-10.5, -47]], [-0.05, 0.2]],
     ['kerb up onto the quay pavement', [-40, -14], [[-40, -19.5]], [0.08, 0.2]],
   ];
 })();

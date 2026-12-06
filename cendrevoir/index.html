@@ -46,6 +46,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as P from './plan.mjs';
 import { buildTown } from './build.mjs';
 import { makeMaterials } from './tex.mjs';
+import { propGeometry } from './props.mjs';
 
 const QS = new URLSearchParams(location.search);
 const hud = document.getElementById('hud'), whereEl = document.getElementById('where'), msgEl = document.getElementById('msg');
@@ -174,6 +175,15 @@ instanced(trunk, M.bark, P.TREES, (t, k, p, q, s) => { const h = t.kind === 'pin
   instanced(bin, new THREE.MeshLambertMaterial({ color: 0x2f4a3a }), P.BINS, (b, k, p, q, s) => { p.set(b.p[0], 0, b.p[1]); q.identity(); s.set(1, 1, 1); });
   const hoop = mergeGeometries([new THREE.TorusGeometry(0.33, 0.024, 4, 10, Math.PI).translate(0, 0.45, 0), new THREE.CylinderGeometry(0.024, 0.024, 0.45, 6).translate(-0.33, 0.225, 0), new THREE.CylinderGeometry(0.024, 0.024, 0.45, 6).translate(0.33, 0.225, 0)]);
   instanced(hoop, new THREE.MeshLambertMaterial({ color: 0x8e9396 }), P.BIKE_STANDS, (b, k, p, q, s) => { p.set(b.p[0], 0.12, b.p[1]); q.setFromAxisAngle(yUp, b.along === 'z' ? Math.PI / 2 : 0); s.set(1, 1, 1); });
+}
+{
+  // PS1 props (props.mjs, placed by plan.mjs PROPS): every placement baked into one mesh on the shared atlas = one draw call
+  const src = {}, all = [];
+  for (const e of P.PROPS) {
+    const g = (src[e.m] ||= propGeometry(THREE, e.m)).clone();
+    g.rotateY(e.yaw || 0); g.translate(e.p[0], (e.y ?? P.terrainY(e.p[0], e.p[1])) + (e.dy || 0), e.p[1]); all.push(g);
+  }
+  const props = new THREE.Mesh(mergeGeometries(all), M.props); props.castShadow = props.receiveShadow = true; scene.add(props);
 }
 sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true;
 const buildMs = performance.now() - t0;

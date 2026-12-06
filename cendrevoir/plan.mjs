@@ -344,6 +344,42 @@ export const BOLLARDS = [-1, 1].flatMap(sd => quayRow(sd * (CANAL.water + 0.45),
 // litter bins beside every other bench; Sheffield bike stands (hoops 0.8 x 0.75 m, 1 m apart) by the shops
 export const BINS = BENCHES.filter((b, i) => i % 2 === 0).map(b => ({ p: [b.p[0] + 1.35, b.p[1]] }));
 export const BIKE_STANDS = [[-23, -18.6], [-21.8, -18.6], [-14.2, -40.5], [-14.2, -41.7], [-30, 19.2], [-28.8, 19.2], [-4.6, 43], [-4.6, 44.2]].map(p => ({ p, along: Math.abs(p[1]) === 18.6 || Math.abs(p[1]) === 19.2 ? 'z' : 'x' }));
+// ---------------------------------------------------------------- PS1 props converted from CC0 scans (props.mjs, step 4)
+// { m: model in props.mjs, p: [x, z], y: floor height (default terrain), dy: stacked on something, yaw (rad, 0 = model's +z) }
+// box: collider half size [x, y, z] in the model's frame (none for things on walls)
+export const PROP_BOX = {
+  wine_barrel_01: [0.37, 0.435, 0.37], wooden_crate_01: [0.41, 0.175, 0.2], wooden_crate_02: [0.26, 0.23, 0.58], standing_chalkboard_01: [0.45, 0.6, 0.32],
+  round_wooden_table_02: [0.4, 0.375, 0.4], painted_wooden_chair_01: [0.21, 0.45, 0.25], planter_box_01: [0.45, 0.25, 0.2], wooden_bucket_01: [0.18, 0.27, 0.17],
+};
+const W_ = CANAL.yWharf;
+// a cafe table with a chair either side (chairs face the table, along the facade)
+const terrace = (x, z, along, k) => {
+  const a = along === 'z' ? [[0, -0.64, 0], [0, 0.64, Math.PI]] : [[-0.64, 0, Math.PI / 2], [0.64, 0, -Math.PI / 2]];
+  return [{ m: 'round_wooden_table_02', p: [x, z], yaw: k }, ...a.map(([dx, dz, yaw], i) => ({ m: 'painted_wooden_chair_01', p: [x + dx, z + dz], yaw: yaw + (i ? -0.18 : 0.14) * (k ? 1 : -1) }))];
+};
+// a planter each side of a shop door, against the facade (p = door point, n = outward normal)
+const flank = (p, n, off = 1.7) => [-1, 1].map(s => ({ m: 'planter_box_01', p: [p[0] - n[1] * s * off + n[0] * 0.25, p[1] + n[0] * s * off + n[1] * 0.25], yaw: Math.atan2(n[0], n[1]) }));
+const doorAt = id => DOORS.find(d => d.id === id);
+export const PROPS = [
+  // Cafe Le Petrin: chalkboard menu by the door, two terrace tables, planters at the corners
+  { m: 'standing_chalkboard_01', p: [-14.7, -57.3], yaw: Math.PI / 2 - 0.45 },
+  ...terrace(-12.8, -59.6, 'z', 0.3), ...terrace(-12.8, -51.6, 'z', -0.2),
+  { m: 'planter_box_01', p: [-15.7, -61.9], yaw: Math.PI / 2 }, { m: 'planter_box_01', p: [-15.7, -49.6], yaw: Math.PI / 2 },
+  // planters by the florist, the bakery and the Brasserie du Quai, whose terrace looks over the canal
+  ...flank(doorAt('fleuriste').p, doorAt('fleuriste').n), ...flank(doorAt('boulangerie').p, doorAt('boulangerie').n), ...flank(doorAt('brasserie').p, doorAt('brasserie').n),
+  ...terrace(38.4, 19.2, 'x', 0.5), ...terrace(29.6, 19.2, 'x', -0.4),
+  // the grocer: produce crates stacked by the door
+  { m: 'wooden_crate_01', p: [-74.35, 46.4], yaw: Math.PI / 2 }, { m: 'wooden_crate_01', p: [-74.35, 46.4], dy: 0.35, yaw: Math.PI / 2 + 0.08 },
+  // the wine cellar on the south wharf: barrels either side of its door, a chest and a crate further on
+  { m: 'wine_barrel_01', p: [28.1, 8.12], y: W_, yaw: 0.4 }, { m: 'wine_barrel_01', p: [31.9, 8.12], y: W_, yaw: 1.3 }, { m: 'wine_barrel_01', p: [33.6, 8.12], y: W_, yaw: 2.2 },
+  { m: 'wooden_crate_02', p: [36.0, 8.25], y: W_, yaw: Math.PI / 2 }, { m: 'wooden_crate_01', p: [36.05, 8.32], y: W_, dy: 0.46, yaw: 0.06 },
+  // the rowboat hire on the north wharf: a crate, a bucket, a barrel
+  { m: 'wooden_crate_01', p: [-33.2, -8.28], y: W_, yaw: 0 }, { m: 'wooden_bucket_01', p: [-31.9, -8.3], y: W_, yaw: 1 }, { m: 'wine_barrel_01', p: [-35.0, -8.12], y: W_, yaw: 0.7 },
+  // a bucket by the old well
+  { m: 'wooden_bucket_01', p: [-95.6, -59.1], yaw: 2.3 },
+  // lifebuoys on the quay walls above the wharves (no collider: hung on the wall)
+  ...[[-96, -1], [-50, -1], [-28.3, -1], [40, -1], [66, -1], [-96, 1], [-50, 1], [22, 1], [52, 1], [66, 1]].map(([x, sd]) => ({ m: 'lifebuoy', p: [x, sd * (CANAL.wharf - 0.09)], y: W_ + 1.45, yaw: sd > 0 ? Math.PI : 0, wall: true })),
+];
 export const LAMPS = [
   ...quayRow(-9.4, 8, -104, 96).map(p => ({ p, kind: 'quay' })),
   ...quayRow(9.4, 8, -104, 96).map(p => ({ p, kind: 'quay' })),
