@@ -27,18 +27,25 @@ for (const c of T.colliders) {
   if (c.t === 'mesh' && c.i.some(k => k >= c.v.length / 3)) fail('mesh index out of range', c.tag);
 }
 // budget: the whole town drawn must stay well inside a Quest frame
-if (draws > 120) fail('too many draw buckets', draws);
+if (draws > 135) fail('too many draw buckets', draws);     // the whole town; a view draws fewer (Quest budget ~150 calls)
 if (T.tris > 200000) fail('too many triangles', T.tris);
-// every building triangle faces out of its plot (walls) or up (roofs)
+// every wall triangle on a building's outer face faces out of its plot (reveals, glass and recesses are deeper in)
 let inward = 0;
 for (const b of T.parts.values()) {
-  if (!['brick', 'plaster', 'stone', 'roof'].includes(b.mat)) continue;
+  if (!['brick', 'plaster', 'stone', 'sandstone', 'roof', 'kit', 'wood'].includes(b.mat)) continue;
   for (let i = 0; i < b.p.length; i += 9) {
+    if (b.mat === 'roof') { if (b.n[i + 1] < -0.3) inward++; continue; }       // roof slopes face up (edge boards are vertical)
     const cx = (b.p[i] + b.p[i + 3] + b.p[i + 6]) / 3, cy = (b.p[i + 1] + b.p[i + 4] + b.p[i + 7]) / 3, cz = (b.p[i + 2] + b.p[i + 5] + b.p[i + 8]) / 3;
     if (cy < 0.5 || Math.abs(b.n[i + 1]) > 0.99) continue;
     const hosts = T.plots.filter(p => P.inObb(p, cx, cz, 0.05));       // a shared wall belongs to either neighbour
-    if (!hosts.length || hosts.some(p => p.lm?.oriel || p.lm?.turret || p.lm?.towers || p.lm?.waterArch)) continue;
-    if (hosts.every(p => (cx - p.cx) * b.n[i] + (cz - p.cz) * b.n[i + 2] < -1e-3)) inward++;
+    if (!hosts.length || hosts.some(p => p.church || p.lm?.oriel || p.lm?.turret || p.lm?.towers || p.lm?.waterArch)) continue;
+    const bad = p => {
+      const dx = cx - p.cx, dz = cz - p.cz, du = dx * p.ux + dz * p.uz, dn = -dx * p.uz + dz * p.ux;
+      const faces = [[p.hw - du, p.ux, p.uz], [p.hw + du, -p.ux, -p.uz], [p.hd - dn, -p.uz, p.ux], [p.hd + dn, p.uz, -p.ux]].sort((a, b) => a[0] - b[0]);
+      const [dist, fx, fz] = faces[0], dot = b.n[i] * fx + b.n[i + 2] * fz;
+      return dist < 0.04 && Math.abs(dot) > 0.9 && dot < 0;
+    };
+    if (hosts.every(bad)) inward++;
   }
 }
 if (inward) fail('building faces facing inward', inward);

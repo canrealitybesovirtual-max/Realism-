@@ -152,9 +152,72 @@ const GEN = {
   louvre(p, r) {          // belfry louvres: slanted timber boards in shadow
     for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) { const t = y % 4; p.set(x, y, mul(hex('#3a2e26'), (t === 0 ? 1.25 : t === 3 ? 0.45 : 0.8) * (0.9 + r() * 0.15))); }
   },
+  kit(p, r) {             // house-kit atlas, 256 px at 32 px per metre (cells: kit.mjs CELL); neutral where tinted per house
+    const cell = (x0, y0, w, h, f) => { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [c, a] = f(x, y); p.set(x0 + x, y0 + y, c, a ?? 255); } };
+    // window glass: dark panes holding a dim reflection of the misty sky, glints, a curtain shadow
+    const g = ['#27313a', '#2c3741', '#313c46', '#2a343e'].map(hex);
+    cell(0, 0, 64, 96, (x, y) => { const band = (x + y * 0.55) % 37; let c = pick(r, g); if (band < 5) c = mul(hex('#556572'), 0.9 + r() * 0.2); else if (band < 7) c = mul(c, 1.25); if (y < 10) c = mul(c, 1.12); return [c]; });
+    // door planks: 12.5 cm boards with dark joints and grain (tinted per house)
+    cell(64, 0, 64, 96, (x, y) => { const j = x % 4 === 0; return [mul(hex('#d4cec4'), j ? 0.62 : (0.92 + 0.08 * Math.sin(y * 0.7 + x * 3) + r() * 0.06))]; });
+    // smooth paint (frames, shopfronts, fascias)
+    cell(128, 0, 32, 96, () => [mul(hex('#e6e2d8'), 0.95 + r() * 0.06)]);
+    // shutter louvres: 3 px slats, lit edge, slat, shadow
+    cell(160, 0, 32, 96, (x, y) => { const t = y % 3; return [mul(hex('#dcd8cf'), (t === 0 ? 1.06 : t === 1 ? 0.92 : 0.7) * (0.96 + r() * 0.06))]; });
+    // wrought iron: bars every 12.5 cm, rails, a scroll between bars (alpha cut)
+    cell(192, 0, 64, 48, (x, y) => {
+      const rail = y < 2 || y >= 46 || y === 23 || y === 24, bar = x % 4 === 1, dx = (x % 8) - 4.5, dy = (y % 16) - 11.5, ring = Math.abs(Math.hypot(dx, dy) - 2.2) < 0.7 && y < 22;
+      return rail || bar || ring ? [mul(hex('#2b2e31'), 0.9 + r() * 0.2)] : [[0, 0, 0], 0];
+    });
+    // geraniums: red and pink heads over dark leaves
+    const leaf = ['#3d5a2a', '#4a6a30', '#567a38', '#34502a'].map(hex), red = ['#c8302a', '#d94a3a', '#a82222', '#e05a48'].map(hex);
+    cell(192, 48, 64, 32, (x, y) => { const h = (x * 7 + y * 13 + Math.floor(x / 3) * 5) % 11; return [y > 4 && h < 3 && r() < 0.8 ? (r() < 0.15 ? hex('#d86a8a') : pick(r, red)) : mul(pick(r, leaf), 0.85 + r() * 0.3)]; });
+    // terracotta
+    cell(192, 80, 64, 16, (x, y) => [mul(hex('#a65a3a'), (y % 8 === 0 ? 0.8 : 1) * (0.9 + r() * 0.15))]);
+    // whole windows: a 2 px frame, the leaves' meeting stile, 1 px glazing bars (white paint; tinted per house)
+    const FR = hex('#ecebe4'), glassAt = (x, y) => { const band = (x + y * 0.55) % 37; const c = pick(r, g); return band < 4 ? mul(hex('#556572'), 0.9 + r() * 0.2) : band < 6 ? mul(c, 1.25) : c; };
+    const frame = (x, y, w, h) => mul(FR, (y >= h - 2 || x >= w - 2 ? 0.78 : 1) * (0.95 + r() * 0.05));
+    const win = (x0, y0, w, h, cols, rows, sash = false) => cell(x0, y0, w, h, (x, y) => {
+      const mid = Math.floor(w / 2), inner = h - 4;
+      if (x < 2 || x >= w - 2 || y < 2 || y >= h - 2) return [frame(x, y, w, h)];
+      if (sash) {
+        if (Math.abs(y - h / 2) < 1.01) return [frame(x, y, w, h)];                                  // meeting rail
+        if (x === Math.round(w / 3) || x === Math.round(2 * w / 3)) return [mul(FR, 0.9)];
+        if (y === Math.round(h / 4) || y === Math.round(3 * h / 4)) return [mul(FR, 0.9)];
+        return [glassAt(x0 + x, y0 + y)];
+      }
+      if (cols === 2 && (x === mid || x === mid - 1)) return [frame(x, y, w, h)];                  // meeting stiles
+      for (let k = 1; k < rows; k++) if (y === Math.round(2 + inner * k / rows)) return [mul(FR, 0.9)];
+      return [glassAt(x0 + x, y0 + y)];
+    });
+    win(0, 96, 36, 64, 2, 3); win(36, 96, 38, 74, 2, 4); win(74, 96, 34, 66, 1, 1, true); win(148, 96, 26, 37, 2, 2);
+    // Cotswold leaded lights: diamond quarries in iron casements (either side of the stone mullion)
+    cell(108, 96, 40, 34, (x, y) => {
+      if (x < 2 || x >= 38 || y < 2 || y >= 32) return [mul(hex('#4a4a48'), 0.9 + r() * 0.1)];
+      if ((x + y) % 5 === 0 || (x - y + 40) % 5 === 0) return [hex('#2e2e2c')];
+      return [mul(glassAt(x, y), 1.15)];
+    });
+    // panelled door with a fanlight: stiles and rails, four raised panels (bevel lit top-left), neutral to tint
+    const D = hex('#d4cec4');
+    cell(174, 96, 36, 88, (x, y) => {
+      if (y < 16) { if (x < 2 || x >= 34 || y < 2 || x === 12 || x === 23) return [mul(FR, 0.95)]; return [glassAt(x, y)]; }
+      if (y < 18) return [mul(D, 0.7)];                                                                   // transom
+      const yy = y - 18, H2 = 70, pc = x < 18 ? 0 : 1, px = x - (pc ? 18 : 0), pr = yy < H2 * 0.42 ? 0 : 1, py = pr ? yy - H2 * 0.42 : yy, ph = pr ? H2 * 0.58 : H2 * 0.42;
+      const inPanel = px >= 4 && px < 15 && py >= 4 && py < ph - 4;
+      if (!inPanel) return [mul(D, (x % 18 === 17 || y === 87 ? 0.7 : 1) * (0.95 + r() * 0.05))];
+      const edge = px === 4 || py === 4 ? 1.15 : px === 14 || py >= ph - 5 ? 0.72 : 0.92;
+      return [mul(D, edge * (0.95 + r() * 0.05))];
+    });
+    // ledged and braced plank door (cottages)
+    cell(210, 96, 32, 68, (x, y) => {
+      const ledge = (y >= 12 && y < 16) || (y >= 50 && y < 54), brace = Math.abs((x - 2) - (54 - y) * (28 / 38)) < 2 && y >= 16 && y < 50;
+      return [mul(D, (ledge || brace ? 1.05 : x % 4 === 0 ? 0.62 : 0.9 + 0.08 * Math.sin(y * 0.7 + x * 3)) * (0.95 + r() * 0.05))];
+    });
+    // unused (night: lit panes later)
+    cell(0, 184, 256, 72, () => [hex('#808080')]);
+  },
   pine(p, r) { const t = ['#2f4a36', '#355240', '#28402f'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, t), 0.85 + r() * 0.3)); },
 };
-const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32 };
+const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256 };
 
 export function makeMaterials(THREE, renderer) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -173,6 +236,7 @@ export function makeMaterials(THREE, renderer) {
   const M = {};
   for (const k of ['setts', 'wharf', 'flags', 'grass', 'brick', 'quay', 'stone', 'plaster', 'roof', 'door', 'wood', 'metal', 'bed', 'far', 'sandstone', 'glaze', 'glass', 'louvre']) M[k] = lam(tex[k]);
   M.openwork = lam(tex.openwork, { alphaTest: 0.5, side: THREE.DoubleSide });
+  M.kit = lam(tex.kit, { alphaTest: 0.5 });
   M.hills = new THREE.MeshLambertMaterial({ map: tex.hills, vertexColors: true });
   M.water = new THREE.MeshPhongMaterial({ map: tex.water, vertexColors: true, shininess: 70, specular: 0x3a4a50, transparent: true, opacity: 0.93 });
   M.bark = new THREE.MeshLambertMaterial({ map: tex.bark });

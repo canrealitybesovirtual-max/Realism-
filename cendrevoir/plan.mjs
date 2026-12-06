@@ -45,15 +45,16 @@ export const stairRun = () => (STAIR.risers - 1) * STAIR.tread;
 export const PARK = { x0: -52, x1: 18, z0: -122.2, z1: -86, top: 9, tx: 12, zFoot: -88, zTop: -106, rampX: -50, rampFoot: -96, rampTop: -104, eastFall: 4 };
 const sstep = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 export function terrainY(x, z) {
-  if (x <= PARK.x0 || x >= PARK.x1 || z >= PARK.z1 || z <= PARK.z0 - 1.2) return 0;
-  const ax = Math.abs(x);
+  if (x <= PARK.x0 || x >= PARK.x1 || z >= PARK.z1 || z < PARK.z0 - 1.2) return 0;      // the row in the wall takes the terrace height
+  const ax = Math.abs(x), t = Math.max(0, Math.min(1, (PARK.zFoot - z) / (PARK.zFoot - PARK.zTop)));   // an even embankment (26.6 deg) under the stair
   if (x >= -PARK.tx) {                              // the terrace and its stair face
     const mx = ax <= PARK.tx ? 1 : 1 - sstep((ax - PARK.tx) / PARK.eastFall);
-    const t = Math.max(0, Math.min(1, (PARK.zFoot - z) / (PARK.zFoot - PARK.zTop)));   // an even embankment (26.6 deg) under the stair
     return PARK.top * mx * t;
   }
-  const hx = sstep((x - PARK.rampX) / (-PARK.tx - PARK.rampX));    // the ramp: 0 at its west foot, full at the terrace
-  return PARK.top * hx * sstep((PARK.rampFoot - z) / (PARK.rampFoot - PARK.rampTop));
+  // the ramp: 0 at its west foot, full at the terrace; blended into the embankment over 4 m west of the terrace
+  const ramp = PARK.top * sstep((x - PARK.rampX) / (-PARK.tx - PARK.rampX)) * sstep((PARK.rampFoot - z) / (PARK.rampFoot - PARK.rampTop));
+  const b = sstep((-PARK.tx - x) / PARK.eastFall);
+  return PARK.top * t * (1 - b) + ramp * b;
 }
 export const PARK_STAIR = { x: 0, w: 4.4, riser: 0.15 };
 
@@ -102,9 +103,27 @@ export const STYLE = {
   stone: { gf: 3.6, up: 3.0, roof: 'gable', pitch: 40, walls: ['stone'], cols: ['#cfc6b2', '#bdb4a0', '#d6ccb4', '#a89f8d'], roofs: ['#4a5560', '#565f69'] },
   cottage: { gf: 2.6, up: 2.5, roof: 'gable', pitch: 50, walls: ['stone'], cols: ['#cdb98f', '#c2ad80', '#d4c29a', '#b9a47a'], roofs: ['#5a5f62', '#646058'] },
   block: { gf: 4.2, up: 3.0, roof: 'hip', pitch: 38, walls: ['plaster', 'stone'], cols: ['#d9cfb8', '#cfc6b2', '#c9b48f', '#bfb39b'], roofs: ['#4a5560', '#525c66'] },
-  house: { gf: 3.2, up: 2.9, roof: 'gable', pitch: 42, walls: ['plaster', 'stone', 'brick'], cols: ['#d9cfb8', '#c9b48f', '#a89a86', '#9c5b4a', '#cfc6b2'], roofs: ['#4a5560', '#6b4a3c', '#5a5f62'] },
+  house: { gf: 3.2, up: 2.9, roof: 'gable', pitch: 48, walls: ['plaster', 'plaster', 'stone', 'brick'], cols: ['#d9cfb8', '#c9b48f', '#a89a86', '#9c5b4a', '#cfc6b2', '#c9ad86', '#b9958a', '#a3ad9d', '#a6adb6', '#cdbb8e'], roofs: ['#4a5560', '#6b4a3c', '#5a5f62', '#7a5040'] },
 };
 export const PLINTH = 0.3;
+// ---------------------------------------------------------------- the house kit (step 3): real sizes per style
+// Openings are [width, height] in metres; sill = sill height over the floor; lintel = least wall over a window
+// head; bay = window column spacing. Sizes from docs/REFERENCES.md (step 3): Alsace / Dutch / Cotswold houses,
+// windows about twice as tall as wide, doors 1.0-1.1 x 2.1-2.4, sills 0.8-1.0, eaves overhang 0.25-0.45.
+// dress: window dressings (surround = stone casing, lintel = stone lintel and keystone, hood = Cotswold drip mould)
+// gables: canal front gables (step = crow-stepped, neck, bell, plain); shop = chance of a shopfront on the street.
+export const KIT = {
+  canal: { bay: 2.25, win: [1.05, 2.0], sill: 0.75, lintel: 0.45, door: [1.1, 2.4, 0.5], reveal: 0.12, dress: 'lintel', frame: '#e6e1d6',
+    bars: 'sash', shutters: 0.1, boxes: 0.12, shop: 0.4, eave: 0.25, verge: 0.15, gables: { step: 0.4, neck: 0.3, bell: 0.15, plain: 0.15 }, dormer: 0.5 },
+  stone: { bay: 2.4, win: [1.0, 1.75], sill: 0.85, lintel: 0.45, door: [1.1, 2.35, 0.45], reveal: 0.16, dress: 'surround', frame: '#ddd6c8',
+    bars: 'casement', shutters: 0.6, boxes: 0.25, shop: 0.3, eave: 0.35, verge: 0.2, belt: true, cornice: true, dormer: 0.6 },
+  cottage: { bay: 2.6, win: [1.25, 1.05], sill: 0.85, lintel: 0.4, door: [0.95, 2.05, 0], reveal: 0.22, dress: 'hood', frame: '#d8d2c4',
+    bars: 'mullion', shutters: 0, boxes: 0.15, shop: 0, eave: 0.18, verge: 0.12, dormer: 0.7 },
+  block: { bay: 2.6, win: [1.15, 2.25], sill: 0.05, lintel: 0.55, door: [1.4, 2.9, 0.6], reveal: 0.16, dress: 'surround', frame: '#e2dccf',
+    bars: 'casement', french: true, balconies: [1, 4], shutters: 0, boxes: 0.1, shop: 0.5, eave: 0.4, verge: 0.3, belt: true, cornice: true, rustic: true, dormer: 1 },
+  house: { bay: 2.4, win: [1.0, 1.5], sill: 0.85, lintel: 0.45, door: [1.05, 2.25, 0.45], reveal: 0.14, dress: 'surround', frame: '#ddd6c8',
+    bars: 'casement', shutters: 0.75, boxes: 0.35, shop: 0.3, eave: 0.45, verge: 0.35, timber: 0.6, jetty: 0.3, dormer: 0.4 },
+};
 export const eavesOf = (st, n) => PLINTH + STYLE[st].gf + STYLE[st].up * (n - 1);
 
 // ---------------------------------------------------------------- building runs (street fronts)
@@ -128,20 +147,20 @@ export const RUNS = [
   R('ilot-o-n', [-58, 21], [-7, 21], N, 14, 'block', [5, 5], [12, 17], 3.4),
   R('ilot-o-e1', [-7, 35], [-7, 50], E, 14, 'block', [5, 5], [12, 16], 2),
   R('ilot-o-e2', [-7, 54], [-7, 72], E, 14, 'block', [5, 5], [12, 18], 2),
-  R('ilot-o-s', [-58, 72], [-21, 72], S, 14, 'block', [5, 5], [12, 18], 1.6),
+  R('ilot-o-s', [-58, 72], [-21, 72], S, 14, 'block', [4, 4], [12, 18], 1.6),
   R('ilot-o-w', [-44, 35], [-44, 58], E, 14, 'block', [5, 5], [11, 12], 0),
   R('ilot-e-n', [7, 21], [58, 21], N, 14, 'block', [5, 5], [12, 17], 3.4),
   R('ilot-e-w1', [7, 35], [7, 50], Wd, 14, 'block', [5, 5], [12, 16], 2),
   R('ilot-e-w2', [7, 54], [7, 72], Wd, 14, 'block', [5, 5], [12, 18], 2),
-  R('ilot-e-s', [21, 72], [58, 72], S, 14, 'block', [5, 5], [12, 18], 1.6),
+  R('ilot-e-s', [21, 72], [58, 72], S, 14, 'block', [4, 4], [12, 18], 1.6),
   R('ilot-e-e', [44, 35], [44, 58], Wd, 14, 'block', [5, 5], [11, 12], 0),
   // Rue du Moulin / Rue de l'Ecluse (south of the canal) and Rue des Jardins
   R('moulin-e', [-74, 35], [-74, 72], Wd, 16, 'house', [3, 4], [7, 10], 1.6),
   R('moulin-w', [-82, 35], [-82, 90], E, 12, 'house', [2, 3], [7, 10], 1.6),
   R('ecluse-w', [74, 35], [74, 72], E, 16, 'house', [3, 4], [7, 10], 1.6),
   R('ecluse-e', [82, 35], [82, 90], Wd, 12, 'house', [2, 3], [7, 10], 1.6),
-  R('jardins-sw', [-74, 80], [-14, 80], N, 10, 'house', [2, 3], [7, 10], 1.6),
-  R('jardins-se', [14, 80], [74, 80], N, 10, 'house', [2, 3], [7, 10], 1.6),
+  R('jardins-sw', [-74, 80], [-14, 80], N, 10, 'house', [3, 3], [7, 10], 1.6),
+  R('jardins-se', [14, 80], [74, 80], N, 10, 'house', [3, 3], [7, 10], 1.6),
   // Le Petrin Square, west side (the cafe stands between these runs)
   R('place-o2', [-16, -46], [-16, -35], E, 14, 'stone', [3, 4], [5, 6], 0),
   R('place-o3', [-16, -80], [-16, -62], E, 14, 'stone', [3, 4], [5.5, 7], 0),
@@ -149,7 +168,7 @@ export const RUNS = [
   R('fontaine-w', [-44, -55], [-44, -35], E, 14, 'stone', [3, 3], [6, 7.5], 0),
   R('fontaine-n', [-52, -55], [-30, -55], S, 14, 'stone', [3, 3], [6, 8.5], 0),
   // the market square's east side and the churchyard lane's east end
-  R('marche-e', [104, -122.8], [104, -35], Wd, 12, 'house', [3, 4], [7, 9.5], 1.2),   // the last house is built into the town wall
+  R('marche-e', [104, -122.8], [104, -35], Wd, 12, 'house', [3, 4], [7, 9.5], 1.4),   // the last house is built into the town wall
   // Old Well Court: two-storey houses with steep roofs around the well
   R('puits-e1', [-90, -65], [-90, -60], Wd, 7, 'cottage', [2, 2], [5, 5], 0, { pitch: 55 }),
   R('puits-e2', [-90, -56], [-90, -51], Wd, 7, 'cottage', [2, 2], [5, 5], 0, { pitch: 55 }),
@@ -171,9 +190,9 @@ export const LANDMARKS = [
     oriel: { x: -5.2, z: -20.8, r: 1.7, y0: 4.2, cone: 4.2 } },
   { id: 'eglise', name: 'Eglise Saint-Val', church: true, landmark: true },     // parts from CHURCH (below)
   { id: 'cafe-petrin', name: 'Cafe Le Petrin', box: [-30, -61, -16, -50], style: 'stone', storeys: 3, roof: 'gable', col: '#d6ccb4' },
-  { id: 'passage-fontaine', name: 'Passage de la Fontaine', box: [-30, -50, -16, -46], style: 'stone', storeys: 3, roof: 'gable', col: '#cfc6b2', under: 3.8 },
-  { id: 'porche-ouest', name: 'Porche Ouest', box: [-21, 50, -7, 54], style: 'block', storeys: 5, roof: 'hip', col: '#d9cfb8', under: 4.6 },
-  { id: 'porche-est', name: 'Porche Est', box: [7, 50, 21, 54], style: 'block', storeys: 5, roof: 'hip', col: '#d9cfb8', under: 4.6 },
+  { id: 'passage-fontaine', name: 'Passage de la Fontaine', box: [-30, -50, -16, -46], style: 'stone', storeys: 3, roof: 'gable', col: '#cfc6b2', under: 3.5 },
+  { id: 'porche-ouest', name: 'Porche Ouest', box: [-21, 50, -7, 54], style: 'block', storeys: 5, roof: 'hip', col: '#d9cfb8', under: 4.2 },
+  { id: 'porche-est', name: 'Porche Est', box: [7, 50, 21, 54], style: 'block', storeys: 5, roof: 'hip', col: '#d9cfb8', under: 4.2 },
   { id: 'villa-jaune', name: 'Villa Jaune', box: [-10, 91, 10, 97.6], style: 'block', eaves: 11, roof: 'hip', col: '#d8b34a', landmark: true,
     turret: { x: 0, z: 91, r: 2.8, h: 17, cone: 5, sides: 12 } },   // round tower on the main line, main door in it
   { id: 'maison-eclusier', name: "Maison de l'Eclusier", box: [100, -31, 112, -21], style: 'house', storeys: 2, roof: 'hip', col: '#c9b48f', landmark: true },
@@ -241,30 +260,34 @@ export function churchParts(c = CHURCH) {
 
 // small solid features
 export const FEATURES = [
-  { id: 'puits', name: 'The old well', kind: 'well', x: -97, z: -58, r: 0.95, h: 0.85 },
+  { id: 'puits', name: 'The old well', kind: 'well', x: -97, z: -58, r: 0.95, h: 0.95 },
   { id: 'fontaine', name: 'Wall fountain', kind: 'fountain', x: -43.4, z: -45, w: 2.2, d: 1.2, h: 0.7 },
   { id: 'grille-villa', name: 'Villa railing', kind: 'railing', a: [-14, 86], b: [14, 86], gap: [-1.6, 1.6], h: 1.4 },
+  // the old churchyard: railings on its open sides, a gate opposite the church's north flank
+  { id: 'grille-cimetiere', name: 'Churchyard railing', kind: 'railing', a: [38, -110], b: [100, -110], gap: [67.4, 70.6], h: 1.2 },
+  { id: 'grille-cimetiere-o', name: 'Churchyard railing (west)', kind: 'railing', a: [38, -122.2], b: [38, -110], h: 1.2 },
+  { id: 'grille-cimetiere-e', name: 'Churchyard railing (east)', kind: 'railing', a: [100, -122.2], b: [100, -110], h: 1.2 },
 ];
 
 // ---------------------------------------------------------------- doors (the 16 places of step 1)
 // p = point on the facade, n = outward normal, level = street | wharf
 export const DOORS = [
-  { id: 'home', name: 'Your flat (Quai Nord 12)', p: [-40, -21], n: S },
-  { id: 'boulangerie', name: 'Boulangerie Moreau', p: [-23, -21], n: S },
-  { id: 'cafe', name: 'Cafe Le Petrin', p: [-16, -55.5], n: E },
-  { id: 'poste', name: 'La Poste', p: [-16, -40.5], n: E },
+  { id: 'home', name: 'Your flat (Quai Nord 12)', p: [-40, -21], n: S, kind: 'house' },
+  { id: 'boulangerie', name: 'Boulangerie Moreau', p: [-23, -21], n: S, kind: 'shop' },
+  { id: 'cafe', name: 'Cafe Le Petrin', p: [-16, -55.5], n: E, kind: 'shop' },
+  { id: 'poste', name: 'La Poste', p: [-16, -40.5], n: E, kind: 'shop' },
   { id: 'eglise', name: 'Eglise Saint-Val (west portal)', p: [CHURCH_X0, CHURCH_ZC], n: Wd },
-  { id: 'eclusier', name: "Maison de l'Eclusier (lock)", p: [106, -21], n: S },
+  { id: 'eclusier', name: "Maison de l'Eclusier (lock)", p: [106, -21], n: S, kind: 'house' },
   { id: 'barques', name: 'Location de barques (rowboats)', p: [-30, -8.6], n: S, level: 'wharf' },
   { id: 'musee', name: 'Musee de la Villa Jaune', p: [0, 91 - 2.8 * Math.cos(Math.PI / 12)], n: N, turret: 'villa-jaune' },
   { id: 'cave', name: 'Cave a vins (wine cellar)', p: [30, 8.6], n: N, level: 'wharf' },
-  { id: 'salon-the', name: 'Salon de the (tea room)', plot: 'cotswold-e-1a.0' },
-  { id: 'bibliotheque', name: 'Bibliotheque', p: [-7, 43], n: E },
-  { id: 'epicerie', name: 'Epicerie', p: [-74, 48], n: Wd },
-  { id: 'pharmacie', name: 'Pharmacie', p: [-30, 21], n: N },
-  { id: 'fleuriste', name: 'Fleuriste', p: [-16, -71], n: E },
-  { id: 'atelier', name: 'Atelier municipal (lamp round)', p: [104, -57], n: Wd },
-  { id: 'brasserie', name: 'Brasserie du Quai', p: [34, 21], n: N },
+  { id: 'salon-the', name: 'Salon de the (tea room)', plot: 'cotswold-e-1a.0', kind: 'shop' },
+  { id: 'bibliotheque', name: 'Bibliotheque', p: [-7, 43], n: E, kind: 'shop' },
+  { id: 'epicerie', name: 'Epicerie', p: [-74, 48], n: Wd, kind: 'shop' },
+  { id: 'pharmacie', name: 'Pharmacie', p: [-30, 21], n: N, kind: 'shop' },
+  { id: 'fleuriste', name: 'Fleuriste', p: [-16, -71], n: E, kind: 'shop' },
+  { id: 'atelier', name: 'Atelier municipal (lamp round)', p: [104, -57], n: Wd, kind: 'carriage' },
+  { id: 'brasserie', name: 'Brasserie du Quai', p: [34, 21], n: N, kind: 'shop' },
 ];
 
 // Places the 1-5 keys jump to (and the start), [x, z, yaw] with yaw 0 = looking north (-z).
@@ -423,7 +446,7 @@ function plotsOfRun(run) {
     const cx = fx - run.out[0] * run.depth / 2, cz = fz - run.out[1] * run.depth / 2;
     const storeys = run.storeys[0] + Math.floor(r() * (run.storeys[1] - run.storeys[0] + 1));
     let ci = Math.floor(r() * St.cols.length); if (ci === prevCol) ci = (ci + 1) % St.cols.length; prevCol = ci;
-    const roof = run.style === 'canal' ? (r() < 0.7 ? 'gableFront' : 'gable') : (run.roof || St.roof);
+    const roof = run.style === 'canal' ? (r() < 0.7 ? 'gableFront' : 'gable') : run.style === 'house' && !run.roof ? (r() < 0.5 ? 'gableFront' : 'gable') : (run.roof || St.roof);
     out.push({
       id: `${run.id}.${i}`, run: run.id, style: run.style, cx, cz, ux, uz, hw: w / 2, hd: run.depth / 2,
       out: run.out, storeys, eaves: eavesOf(run.style, storeys), roof, pitch: run.pitch || St.pitch,
@@ -441,7 +464,7 @@ export function landmarkPlots() {
     wall: 'sandstone', col: CHURCH.col, roofCol: '#7a5a46', landmark: true, church: true, lm: { ...l, spire: q.spire }, under: 0, pave: 0 })) : [l]).map(l => {
     if (l.church) return l;
     const st = STYLE[l.style], eaves = l.eaves ?? eavesOf(l.style, l.storeys);
-    return { ...boxObb(l.box), id: l.id, name: l.name, style: l.style, storeys: l.storeys || Math.round(eaves / 3), eaves, roof: l.roof, pitch: l.pitch || st.pitch,
+    return { ...boxObb(l.box), id: l.id, name: l.name, style: l.style, storeys: l.storeys || Math.max(1, Math.round((eaves - PLINTH - st.gf) / st.up) + 1), eaves, roof: l.roof, pitch: l.pitch || st.pitch,
       wall: st.walls[0], col: l.col, roofCol: st.roofs[0], landmark: true, lm: l, under: l.under || 0, pave: 0 };
   });
 }

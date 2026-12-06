@@ -53,7 +53,7 @@ export const ROUTES = (() => {
     ['Belvedere stair to the terrace', [0, -45], [[0, -80], [0, -112]], [P.PARK.top - 0.1, P.PARK.top + 0.2]],
     ['Belvedere grassy ramp from Cotswold Lane', [-44, -83], [[-44, -100], [-40, -113], [-5, -114]], [P.PARK.top - 0.3, P.PARK.top + 0.2]],
     ['Cotswold Lane to the church square', [-78, -24], P.WAYS.find(w => w.id === 'cotswold-lane').pts.slice(1).map(([x, z]) => [x, z]), [-0.05, 0.6]],
-    ['across the parvis to the west portal', [0, -40], [[20, -70], [34.6, -89]], [-0.05, 0.6]],
+    ['across the parvis into the west portal', [0, -40], [[20, -70], [34.6, -88], [36.5, -88]], [-0.05, 0.6]],
     ['round the church by the churchyard lane', [30, -40], [[30, -75], [30, -107], [64, -107], [98, -107], [98, -75], [98, -50]], [-0.05, 0.3]],
     ['into Old Well Court', [-75, -58], [[-95, -56]], [-0.05, 0.2]],
     ['through the vaulted passage to the fountain', [0, -48], [[-38, -48]], [-0.05, 0.2]],

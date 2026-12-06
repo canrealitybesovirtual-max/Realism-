@@ -4,6 +4,7 @@
 // Every face is written with the direction it must face; Acc.tri flips the winding when needed.
 import * as P from './plan.mjs';
 import { buildChurch } from './church.mjs';
+import { buildHouses } from './kit.mjs';
 
 const { CANAL, BRIDGES, BRIDGE, STAIRS, STAIR, TOWN, PARK, PARK_STAIR, FEATURES } = P;
 
@@ -36,6 +37,16 @@ class Acc {
     this.tris++;
   }
   quad(mat, a, b, c, d, col, face, chunk) { this.tri(mat, a, b, c, col, face, chunk); this.tri(mat, a, c, d, col, face, chunk); }
+  // a triangle with given texture coordinates (atlas parts: the house kit)
+  triUV(mat, a, b, c, ta, tb, tc, col = WHITE, face = null) {
+    let ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz); if (l < 1e-9) return;
+    nx /= l; ny /= l; nz /= l;
+    if (face && nx * face[0] + ny * face[1] + nz * face[2] < 0) { let t = b; b = c; c = t; t = tb; tb = tc; tc = t; nx = -nx; ny = -ny; nz = -nz; }
+    const B = this.bucket(mat, chunkOf((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3));
+    for (const [v, t] of [[a, ta], [b, tb], [c, tc]]) { B.p.push(v[0], v[1], v[2]); B.n.push(nx, ny, nz); B.u.push(t[0], t[1]); B.c.push(col[0], col[1], col[2]); }
+    this.tris++;
+  }
 }
 // world-space UV: floors (x, z); walls (along the wall, y); slopes (along the ridge, up the slope)
 function uvOf(v, nx, ny, nz) {
@@ -99,8 +110,10 @@ function buildGround(A, plots) {
 
 // ---------------------------------------------------------------- the Belvedere hill and its stair
 function buildPark(A, cols) {
-  const x0 = PARK.x0, x1 = PARK.x1, z0 = PARK.z0 - 1.2, z1 = PARK.z1, nx = Math.round((x1 - x0) / 1.5), nz = Math.round((z1 - z0) / 1.5);
-  const X = i => x0 + (x1 - x0) * i / nx, Z = j => z0 + (z1 - z0) * j / nz, v = [], idx = [];
+  const x0 = PARK.x0, x1 = PARK.x1, z0 = PARK.z0 - 1.2, z1 = PARK.z1, nx = Math.round((x1 - x0) / 1.5);
+  // z rows in three even runs that end on the embankment's two kinks (its top and foot), about 1.5 m apart
+  const ZS = [z0]; for (const [a, b] of [[z0, PARK.zTop], [PARK.zTop, PARK.zFoot], [PARK.zFoot, z1]]) { const m = Math.max(1, Math.round((b - a) / 1.5)); for (let k = 1; k <= m; k++) ZS.push(a + (b - a) * k / m); }
+  const nz = ZS.length - 1, X = i => x0 + (x1 - x0) * i / nx, Z = j => ZS[j], v = [], idx = [];
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) v.push(X(i), P.terrainY(X(i), Z(j)), Z(j));
   const V = k => [v[3 * k], v[3 * k + 1], v[3 * k + 2]];
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
@@ -112,31 +125,30 @@ function buildPark(A, cols) {
   // the stone stair on the main line: one 15 cm riser wherever the hill has risen 15 cm
   // uniform flights: 15 cm risers, treads as long as the face allows (30 cm for the 9 m terrace over 18 m)
   const n = Math.round(PARK.top / PARK_STAIR.riser), hw = PARK_STAIR.w / 2, tread = (PARK.zFoot - PARK.zTop) / n;
-  const stairY = z => Math.min(PARK.top, Math.max(0, Math.ceil((PARK.zFoot - z) / tread - 1e-6) * PARK_STAIR.riser));
   let zf = PARK.zFoot;
   for (let k = 1; k <= n; k++) {
     const y = k * PARK_STAIR.riser, zb = PARK.zFoot - k * tread;
-    abox(A, 'stone', -hw, zb, hw, zf, -0.3, y, WHITE, 'tnew');        // solid to the ground; risers face the climber (+z)
+    abox(A, 'stone', -hw, zb, hw, zf, -0.3, y, WHITE, k === n ? 'tnsew' : 'tnew');        // solid to the ground; risers face the climber (+z)
     colABox(cols, -hw, zb, hw, zf, -0.3, y, 'park stair');
     zf = zb;
   }
-  // low cheek walls beside the stair, above whichever is higher: the steps or the bank
+  // low cheek walls beside the stair: one sloped wall with a coping 0.55 m above the steps; the colliders follow
+  // the coping line over the wall's whole length (40 boxes, each as high as its upper end)
+  const zF = PARK.zFoot + 0.3, zT = PARK.zTop - 0.3, yF = 0.55, yT = PARK.top + 0.55, NC = 40;
   for (const sx of [-1, 1]) {
-    let zp = PARK.zFoot;
-    for (let k = 1; k <= 13; k++) {
-      const zz = PARK.zFoot + (PARK.zTop - PARK.zFoot) * k / 13, top = Math.max(P.terrainY(0, zp), P.terrainY(0, zz), stairY(zp), stairY(zz)) + 0.5;
-      const xa = sx > 0 ? hw : -hw - 0.35, xb = sx > 0 ? hw + 0.35 : -hw;
+    const xa = sx > 0 ? hw : -hw - 0.35, xb = sx > 0 ? hw + 0.35 : -hw;
+    let zp = zF;
+    for (let k = 1; k <= NC; k++) {
+      const zz = zF + (zT - zF) * k / NC, top = yF + (yT - yF) * (zF - zz) / (zF - zT);
       colABox(cols, xa, zz, xb, zp, -0.5, top, 'cheek wall');
       zp = zz;
     }
-    // drawn as one sloped wall with a coping following the stair (0.55 m above the steps)
-    const xa = sx > 0 ? hw : -hw - 0.35, xb = sx > 0 ? hw + 0.35 : -hw, zF = PARK.zFoot + 0.3, zT = PARK.zTop - 0.3, yF = 0.55, yT = PARK.top + 0.55;
-    const out = [sx, 0, 0], inn = [-sx, 0, 0], up = [0, (zF - zT), PARK.top];        // coping faces up and toward the foot
+    const out = [sx, 0, 0], inn = [-sx, 0, 0], up = [0, (zF - zT), PARK.top], yb = P.terrainY(0, zT) - 0.3;   // coping faces up and toward the foot
     A.quad('stone', [xa, -0.3, zF], [xa, yF, zF], [xa, yT, zT], [xa, -0.3, zT], WHITE, sx > 0 ? inn : out);
     A.quad('stone', [xb, -0.3, zF], [xb, yF, zF], [xb, yT, zT], [xb, -0.3, zT], WHITE, sx > 0 ? out : inn);
     A.quad('stone', [xa, yF, zF], [xb, yF, zF], [xb, yT, zT], [xa, yT, zT], WHITE, up);
     A.quad('stone', [xa, -0.3, zF], [xa, yF, zF], [xb, yF, zF], [xb, -0.3, zF], WHITE, [0, 0, 1]);
-    A.quad('stone', [xa, yT - 0.6, zT], [xa, yT, zT], [xb, yT, zT], [xb, yT - 0.6, zT], WHITE, [0, 0, -1]);
+    A.quad('stone', [xa, yb, zT], [xa, yT, zT], [xb, yT, zT], [xb, yb, zT], WHITE, [0, 0, -1]);
   }
 }
 
@@ -308,46 +320,22 @@ function cone(A, mat, x, z, r, y0, y1, n, col, rTop = 0, cap = false) {
     if (cap && rTop > 0) A.tri(mat, [x, y1, z], t0, t1, col, [0, Math.sign(dy), 0]);
   }
 }
-function buildPlots(A, cols, plots) {
+// water gates (the town wall's arches over the canal); every other building comes from the house kit (kit.mjs)
+function buildWaterGates(A, cols, plots) {
   const { yBed, water } = CANAL;
   for (const p of plots) {
-    if (p.church) continue;                         // the church draws itself (church.mjs)
-    const lm = p.lm, col = hexRGB(p.col), rc = hexRGB(p.roofCol);
-    const yb = Math.min(...P.obbCorners(p).map(([x, z]) => P.terrainY(x, z))) - 0.3;
-    if (lm?.waterArch) {            // water gate: solid down to the bed beside the canal, a span over the water
-      const [x0, , x1] = lm.box;
-      for (const s of [-1, 1]) {
-        const za = s < 0 ? -21 : water, zb = s < 0 ? -water : 21;
-        abox(A, p.wall, x0, za, x1, zb, yBed, p.eaves, col, 'nsew');
-        colABox(cols, x0, za, x1, zb, yBed, p.eaves, 'water gate');
-        abox(A, p.wall, x0, s < 0 ? -21 : 15, x1, s < 0 ? -15 : 21, p.eaves, lm.towers, col, 'nsew');
-        roofOf(A, { cx: (x0 + x1) / 2, cz: s * 18, ux: 1, uz: 0, hw: (x1 - x0) / 2, hd: 3, eaves: lm.towers, roof: 'hip', pitch: 52, wall: p.wall }, rc, col);
-      }
-      abox(A, p.wall, x0, -water, x1, water, -0.4, p.eaves, col, 'bew');
-      colABox(cols, x0, -water, x1, water, -0.4, p.eaves, 'water gate arch');
-      A.quad('roof', [x0, p.eaves, -15], [x0, p.eaves, 15], [x1, p.eaves, 15], [x1, p.eaves, -15], rc, UP);
-      continue;
+    const lm = p.lm; if (!lm?.waterArch) continue;
+    const col = hexRGB(p.col), rc = hexRGB(p.roofCol), [x0, , x1] = lm.box;
+    for (const s of [-1, 1]) {                      // solid down to the bed beside the canal, a span over the water
+      const za = s < 0 ? -21 : water, zb = s < 0 ? -water : 21;
+      abox(A, p.wall, x0, za, x1, zb, yBed, p.eaves, col, 'nsew');
+      colABox(cols, x0, za, x1, zb, yBed, p.eaves, 'water gate');
+      abox(A, p.wall, x0, s < 0 ? -21 : 15, x1, s < 0 ? -15 : 21, p.eaves, lm.towers, col, 'nsew');
+      roofOf(A, { cx: (x0 + x1) / 2, cz: s * 18, ux: 1, uz: 0, hw: (x1 - x0) / 2, hd: 3, eaves: lm.towers, roof: 'hip', pitch: 52, wall: p.wall }, rc, col);
     }
-    const y0 = p.under > 0 ? p.under : yb;
-    obox(A, p.wall, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, y0, p.eaves, col, p.under > 0 ? 'nsewb' : 'nsew');
-    roofOf(A, p, rc, col);
-    colBox(cols, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, y0, p.eaves, 'building ' + p.id);
-    if (lm?.oriel) {                // corbelled oriel turret on the corner, from the first floor up
-      const o = lm.oriel, top = p.eaves + 1.5;
-      cyl(A, p.wall, o.x, o.z, o.r, o.y0, top, 8, col);
-      cone(A, p.wall, o.x, o.z, o.r, o.y0, o.y0 - 1.3, 8, col, 0.25, true);
-      cone(A, 'roof', o.x, o.z, o.r + 0.15, top, top + o.cone, 8, rc);
-    }
-    if (lm?.turret) {               // the villa's round tower on the main line
-      const t = lm.turret;
-      cyl(A, p.wall, t.x, t.z, t.r, yb, t.h, t.sides, col);
-      cone(A, 'roof', t.x, t.z, t.r + 0.2, t.h, t.h + t.cone, t.sides, rc);
-      cols.push({ t: 'cyl', c: [t.x, (yb + t.h) / 2, t.z], r: t.r * Math.cos(Math.PI / t.sides), hh: (t.h - yb) / 2, tag: 'turret' });
-    }
-    if (lm?.gate) {                 // closed town gate: timber doors on the street face
-      const gx = (lm.box[0] + lm.box[2]) / 2;
-      abox(A, 'door', gx - 3, lm.box[1] - 0.1, gx + 3, lm.box[1], 0, 5.2, WHITE, 'tsew');
-    }
+    abox(A, p.wall, x0, -water, x1, water, -0.4, p.eaves, col, 'bew');
+    colABox(cols, x0, -water, x1, water, -0.4, p.eaves, 'water gate arch');
+    A.quad('roof', [x0, p.eaves, -15], [x0, p.eaves, 15], [x1, p.eaves, 15], [x1, p.eaves, -15], rc, UP);
   }
 }
 
@@ -368,7 +356,7 @@ function buildWalls(A, cols, plots) {
   const topAt = x => Math.max(H, Math.max(P.terrainY(x, -zn + 0.2), P.terrainY(Math.min(x + 2, xi + t), -zn + 0.2)) + 1.1);
   for (let x = -xi - t; x < xi + t - 1e-6; x += 2) {
     const x1 = Math.min(x + 2, xi + t), top = topAt(x), first = x <= -xi - t + 1e-6, last = x1 >= xi + t - 1e-6;
-    const built = plots.some(p => P.inObb(p, (x + x1) / 2, -zn + 0.3));         // a house built against the wall hides its inner face
+    const built = [x + 0.05, (x + x1) / 2, x1 - 0.05].every(s => plots.some(p => P.inObb(p, s, -zn + 0.3)));         // a house built against the wall hides its inner face
     const f = 't' + (built ? '' : 'n') + 's' + (first || topAt(x - 2) < top ? 'w' : '') + (last || topAt(x1) < top ? 'e' : '');
     abox(A, 'stone', x, -zn - t, x1, -zn, -0.3, top, WHITE, f);
     colABox(cols, x, -zn - t, x1, -zn, -0.3, top, 'wall');
@@ -399,11 +387,12 @@ function buildFeatures(A, cols, doors, plots) {
       abox(A, 'stone', f.x - f.d / 2, f.z - 0.5, f.x - f.d / 2 + 0.3, f.z + 0.5, f.h, 2.2, WHITE, 'tnse');
       colABox(cols, f.x - f.d / 2, f.z - f.w / 2, f.x + f.d / 2, f.z + f.w / 2, 0, f.h, 'fountain');
     } else if (f.kind === 'railing') {
+      if (!f.gap) { railing(A, cols, f.a[0], f.a[1], f.b[0], f.b[1], 0, 0, f.h); continue; }
       railing(A, cols, f.a[0], f.a[1], f.gap[0], f.a[1], 0, 0, f.h);
       railing(A, cols, f.gap[1], f.a[1], f.b[0], f.b[1], 0, 0, f.h);
     }
   }
-  // doors: dark timber slabs proud of the facade (the building kit replaces them in step 2)
+  // doors the house kit does not build (the wharf doors, the villa tower): timber slabs proud of the wall
   for (const d of doors) {
     const [x, z] = d.p, [nx, nz] = d.n, wharf = d.level === 'wharf';
     const host = plots.find(p => P.inObb(p, x - nx * 0.2, z - nz * 0.2));
@@ -444,11 +433,12 @@ export function buildTown(THREE) {
   buildCanal(A, cols);
   buildBridges(A, cols, THREE);
   buildStairs(A, cols);
-  buildPlots(A, cols, plots);
+  buildWaterGates(A, cols, plots);
+  const placed = buildHouses(A, cols, plots, doors, { hexRGB, colBox, obox, abox, cyl, cone });
   buildChurch(A, cols, THREE, { colBox });
   buildPavements(A, cols, plots);
   buildWalls(A, cols, plots);
-  buildFeatures(A, cols, doors, plots);
+  buildFeatures(A, cols, doors.filter(d => !placed.has(d.id)), plots);
   buildFar(A);
   // the ground the streets stand on (the hill, the canal and the lock have their own)
   const { wharf, water } = CANAL, lx = CANAL.wharfX[1];

@@ -234,7 +234,28 @@ function reachedOrSolid([x, z]) { return !solidPlots.some(p => P.inObb(p, x, z, 
   if (good < Math.ceil(streets * 0.6)) fail('landmarks not visible from most streets');
 }
 
-// ---------------------------------------------------------------- 10. data sanity
+// ---------------------------------------------------------------- 10. the house kit at real sizes (docs/REFERENCES.md, step 3)
+// storeys: ground floor 2.4-4.9 m, upper floors 2.4-3.6 m; roofs 38-60 deg; windows about twice as tall as wide
+// (Cotswold mullioned lights are wider than tall); sills 0.75-1.0 m (French windows from the floor); lintel wall
+// at least 0.35 m; window bays 2.0-2.8 m; doors 0.9-1.5 m wide, 2.0-3.0 m tall; eaves overhang 0.15-0.5 m.
+for (const [st, S] of Object.entries(P.STYLE)) {
+  const K = P.KIT[st]; if (!K) { fail('no kit for style', st); continue; }
+  if (S.gf < 2.4 || S.gf > 4.9 || S.up < 2.4 || S.up > 3.6) fail('storey heights out of range', st, S.gf, S.up);
+  if (S.pitch < 38 || S.pitch > 60) fail('roof pitch out of range', st, S.pitch);
+  const [w, h] = K.win, ratio = h / w;
+  if (st !== 'cottage' && (ratio < 1.4 || ratio > 2.3)) fail('window proportion', st, ratio.toFixed(2));
+  if (!K.french && (K.sill < 0.75 || K.sill > 1.0)) fail('sill height', st, K.sill);
+  if (K.lintel < 0.35) fail('lintel', st, K.lintel);
+  if (K.bay < 2.0 || K.bay > 2.8) fail('window bay', st, K.bay);
+  const [dw, dh] = K.door; if (dw < 0.9 || dw > 1.5 || dh < 2.0 || dh > 3.0) fail('door size', st, dw, dh);
+  if (K.eave < 0.15 || K.eave > 0.5) fail('eaves overhang', st, K.eave);
+  // every floor keeps a window that fits: sill + window + lintel within the storey
+  const sill = K.french ? K.sill : K.sill, room = S.up - sill - K.lintel;
+  if (room < 1.0) fail('no room for upper windows', st, room.toFixed(2));
+}
+info(`house kit: ${Object.entries(P.KIT).map(([k, K]) => `${k} ${K.win[0]}x${K.win[1]} m windows, bay ${K.bay}`).join(' · ')}`);
+
+// ---------------------------------------------------------------- 11. data sanity
 for (const l of LANDMARKS) if (l.box && !l.box.every(Number.isFinite)) fail('NaN landmark', l.id);
 if (STAIRS.length !== 6) fail('expected 6 wharf stairs');
 for (const s of STAIRS) if (s.xs + P.stairRun() > CANAL.wharfX[1] - 1) fail('stair runs past the wharf end', s.id);
