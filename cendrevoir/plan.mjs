@@ -517,3 +517,31 @@ export function roofY(p, x, z) {
   if (p.roof === 'hip') return p.eaves + Math.max(0, Math.min(p.hw - du, p.hd - dn)) * tan;
   return p.eaves + Math.max(0, p.hd - dn) * tan;      // gable, ridge along the front
 }
+
+// ---------------------------------------------------------------- the valley round the town (backdrop, step 1.5)
+// From the region map (docs/refs/regionmap-v3.png): the town on the valley floor, the canal running east-west;
+// north: south-facing vineyards up to ~220 m above the town, the Chateau du Haut-Val on the first hill ~650 m
+// out, then a forested ridge with open summits (chaumes) ~520 m up; south: fields, then forest rising to a
+// ridge ~380 m up; west: the Lac du Val; east: the valley narrows. Heights in metres above the town.
+// Baked low-poly terrain 300-2500 m out; its colour fades into the fog colour with distance like real ridges.
+export const VALLEY = { r0: 300, r1: 2500, fog: '#a9b5be', lake: { x: -1350, z: 0, rx: 420, rz: 260 }, chateau: { x: 60, z: -650 } };
+const vnoise = (x, z) => Math.sin(x * 0.0041 + Math.sin(z * 0.0023) * 2) * Math.cos(z * 0.0037 - x * 0.0011) + 0.5 * Math.sin(x * 0.011 + z * 0.0093) * Math.sin(z * 0.013 - x * 0.004);
+export function valleyY(x, z) {
+  const east = Math.max(0, Math.min(1, (x - 900) / 1400));                    // the valley narrows to the east
+  const floor = 280 - 120 * east;                                             // half width of the flat valley floor
+  const L = VALLEY.lake, dl = Math.hypot((x - L.x) / L.rx, (z - L.z) / L.rz);
+  if (dl < 1) return -1.5;                                                    // the lake
+  let y;
+  if (z < 0) {                                                                // north: vineyards, then the forest ridge
+    const d = Math.max(0, -z - floor), vine = 220 * (1 - Math.exp(-d / 520)), ridge = 330 * Math.max(0, Math.min(1, (d - 700) / 1100)) ** 1.4;
+    y = vine + ridge;
+    const c = VALLEY.chateau, dc = Math.hypot(x - c.x, z - c.z); if (dc < 220) y += 45 * Math.cos(dc / 220 * Math.PI / 2) ** 2;   // the chateau's hill
+  } else {                                                                    // south: fields, forest, a long ridge
+    const d = Math.max(0, z - floor - 250);
+    y = 380 * (1 - Math.exp(-d / 900)) ** 1.3;
+  }
+  y += (8 + y * 0.12) * vnoise(x, z);
+  const rim = Math.max(0, Math.min(1, (dl - 1) / 0.6));                     // the lake shore
+  return Math.max(0.3, y * rim + 0.3 * (1 - rim));
+}
+

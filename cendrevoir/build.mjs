@@ -416,14 +416,37 @@ function buildFar(A) {
     A.quad('bed', [xa, yBed, -water], [xa, yBed, water], [xb, yBed, water], [xb, yBed, -water], WHITE, UP, 'far');
     for (const t of [-1, 1]) A.quad('quay', [qa, yBed, t * water], [qa, 0, t * water], [qb, 0, t * water], [qb, yBed, t * water], WHITE, [0, 0, -t], 'far');
   }
-  // hazy hills: a ring of low ridges 450-1400 m out, higher to the north behind the Belvedere
-  const n = 96, rings = [450, 700, 1000, 1400];
-  const h = (a, r) => { const north = Math.max(0, -Math.sin(a)); return r <= 450 ? 0 : (18 + 46 * north) * (r - 450) / 950 * (0.7 + 0.3 * Math.sin(a * 5 + 1.3) * Math.cos(a * 3 - 0.4)) + 5; };
-  for (let k = 0; k < n; k++) for (let j = 0; j + 1 < rings.length; j++) {
-    const a0 = 2 * Math.PI * k / n, a1 = 2 * Math.PI * (k + 1) / n, V = (a, r) => [r * Math.cos(a), h(a, r), r * Math.sin(a)];
-    A.quad('hills', V(a0, rings[j]), V(a1, rings[j]), V(a1, rings[j + 1]), V(a0, rings[j + 1]), WHITE, UP, 'far');
+  // the valley: a polar grid of baked terrain (plan.mjs VALLEY / valleyY), coloured by what grows there and faded
+  // toward the fog colour with distance (the material ignores scene fog, so far ridges stay faintly visible)
+  const V = P.VALLEY, NA = 180, radii = []; for (let r = V.r0; r < V.r1 * 1.001; r *= 1.075) radii.push(Math.min(r, V.r1));
+  const fogC = hexRGB(V.fog), C = h => hexRGB(h);
+  const colAt = (x, z, y, slope) => {
+    const L = V.lake; if (Math.hypot((x - L.x) / L.rx, (z - L.z) / L.rz) < 1) return C('#6f8086');
+    const n = vnoise2(x, z);
+    if (z < 0 && y > 470) return C(n > 0 ? '#9c9672' : '#8d8a6a');                   // chaumes
+    if (y > (z < 0 ? 240 : 150) || slope > 0.55) return C(n > 0.3 ? '#3d5240' : n > -0.3 ? '#34493a' : '#4a5a3a');   // forest
+    if (z < 0 && y > 25) return C((Math.floor(x / 60) + Math.floor(z / 45)) % 2 ? '#8a8248' : '#7a7a42');       // vineyards in October
+    return C(n > 0.4 ? '#7d7f4c' : n > -0.2 ? '#66784a' : '#8a7e52');                                         // fields and meadows
+  };
+  const pts = radii.map(r => Array.from({ length: NA }, (_, k) => { const a = 2 * Math.PI * k / NA, x = r * Math.cos(a), z = r * Math.sin(a); return [x, P.valleyY(x, z), z]; }));
+  for (let j = 0; j + 1 < radii.length; j++) for (let k = 0; k < NA; k++) {
+    const a = pts[j][k], b = pts[j][(k + 1) % NA], c = pts[j + 1][(k + 1) % NA], d = pts[j + 1][k];
+    const cx = (a[0] + c[0]) / 2, cz = (a[2] + c[2]) / 2;
+    if (Math.hypot(cx, cz) < 1500 && Math.abs(cz) < 16) continue;               // the canal and its quays run on out of town
+    const cy = (a[1] + b[1] + c[1] + d[1]) / 4, slope = Math.abs(c[1] - a[1]) / Math.hypot(c[0] - a[0], c[2] - a[2]);
+    const dist = Math.hypot(cx, cz), haze = Math.min(0.86, 0.3 + 0.56 * (1 - Math.exp(-(dist - V.r0) / 1400)));
+    const base = colAt(cx, cz, cy, slope), col = base.map((v, i) => v * (1 - haze) + fogC[i] * haze);
+    A.quad('hills', a, b, c, d, col, UP, 'far');
   }
+  // the Chateau du Haut-Val on its hill: keep, curtain wall, a round tower
+  const ch = V.chateau, gy = P.valleyY(ch.x, ch.z), hz = 0.55, cc = C('#c9bfa8').map((v, i) => v * (1 - hz) + fogC[i] * hz), rc = C('#4a5560').map((v, i) => v * (1 - hz) + fogC[i] * hz);
+  abox(A, 'hills', ch.x - 18, ch.z - 12, ch.x + 18, ch.z + 12, gy - 2, gy + 9, cc, 'tnsew');
+  abox(A, 'hills', ch.x - 7, ch.z - 7, ch.x + 7, ch.z + 7, gy - 2, gy + 26, cc, 'nsew');
+  roofOf(A, { cx: ch.x, cz: ch.z, ux: 1, uz: 0, hw: 7, hd: 7, eaves: gy + 26, roof: 'hip', pitch: 55, wall: 'hills' }, rc, cc);
+  cyl(A, 'hills', ch.x + 18, ch.z + 12, 4, gy - 2, gy + 20, 10, cc);
+  cone(A, 'hills', ch.x + 18, ch.z + 12, 4.4, gy + 20, gy + 29, 10, rc);
 }
+const vnoise2 = (x, z) => Math.sin(x * 0.013 + z * 0.007) * Math.cos(z * 0.011 - x * 0.005);
 
 // ---------------------------------------------------------------- everything
 export function buildTown(THREE) {

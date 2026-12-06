@@ -237,7 +237,7 @@ export function makeMaterials(THREE, renderer) {
   for (const k of ['setts', 'wharf', 'flags', 'grass', 'brick', 'quay', 'stone', 'plaster', 'roof', 'door', 'wood', 'metal', 'bed', 'far', 'sandstone', 'glaze', 'glass', 'louvre']) M[k] = lam(tex[k]);
   M.openwork = lam(tex.openwork, { alphaTest: 0.5, side: THREE.DoubleSide });
   M.kit = lam(tex.kit, { alphaTest: 0.5 });
-  M.hills = new THREE.MeshLambertMaterial({ map: tex.hills, vertexColors: true });
+  M.hills = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false });      // the valley: haze baked into its colours
   M.water = new THREE.MeshPhongMaterial({ map: tex.water, vertexColors: true, shininess: 70, specular: 0x3a4a50, transparent: true, opacity: 0.93 });
   M.bark = new THREE.MeshLambertMaterial({ map: tex.bark });
   M.leaf = new THREE.MeshLambertMaterial({ map: tex.leaf });
