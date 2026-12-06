@@ -216,9 +216,21 @@ const GEN = {
     // unused (night: lit panes later)
     cell(0, 184, 256, 72, () => [hex('#808080')]);
   },
+  needles(p, r) {          // a fir bough card (64 px = 2 m): a drooping triangle of needle sprays, alpha cut
+    const t = ['#23382a', '#2b4232', '#33493a', '#1d2f24', '#3a5240'].map(hex);
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, [0, 0, 0], 0);
+    for (let k = 0; k < 9; k++) {                       // branches from the centre line, sloping down, needles either side
+      const y0 = 4 + k * 6.5, L = 6 + k * 3.1;
+      for (const sd of [-1, 1]) for (let i = 0; i < L; i++) {
+        const x = 32 + sd * i, y = Math.round(y0 + i * 0.35);
+        for (let n = -2; n <= 2; n++) if (r() < 0.85 - Math.abs(n) * 0.18) p.set(x + (r() < 0.5 ? 0 : sd), y + n, mul(pick(r, t), 0.85 + r() * 0.35));
+      }
+    }
+    for (let y = 0; y < 64; y++) { p.set(31, y, hex('#3b2f25')); p.set(32, y, hex('#4b3c2e')); }
+  },
   pine(p, r) { const t = ['#2f4a36', '#355240', '#28402f'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, t), 0.85 + r() * 0.3)); },
 };
-const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256 };
+const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64 };
 
 export function makeMaterials(THREE, renderer) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -251,6 +263,7 @@ export function makeMaterials(THREE, renderer) {
   M.leafp = new THREE.MeshLambertMaterial({ map: tex.leafp, alphaTest: 0.5, side: THREE.DoubleSide });
   M.leaf = new THREE.MeshLambertMaterial({ map: tex.leaf });
   M.pine = new THREE.MeshLambertMaterial({ map: tex.pine });
+  M.needles = new THREE.MeshLambertMaterial({ map: tex.needles, alphaTest: 0.5, side: THREE.DoubleSide });
   M.lamp = new THREE.MeshLambertMaterial({ map: tex.metal });
   return { M, tex };
 }

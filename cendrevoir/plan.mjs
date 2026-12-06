@@ -339,6 +339,9 @@ export const TREES = [
 ];
 // benches on the quays, by the parapet facing the water, between the trees and the lamps (1.8 m, seat 0.45 m)
 export const BENCHES = [-1, 1].flatMap(sd => quayRow(sd * 9.75, 16, -106, 94).map(p => ({ p, face: [0, -sd] })));
+// litter bins beside every other bench; Sheffield bike stands (hoops 0.8 x 0.75 m, 1 m apart) by the shops
+export const BINS = BENCHES.filter((b, i) => i % 2 === 0).map(b => ({ p: [b.p[0] + 1.35, b.p[1]] }));
+export const BIKE_STANDS = [[-23, -18.6], [-21.8, -18.6], [-14.2, -40.5], [-14.2, -41.7], [-30, 19.2], [-28.8, 19.2], [-4.6, 43], [-4.6, 44.2]].map(p => ({ p, along: Math.abs(p[1]) === 18.6 || Math.abs(p[1]) === 19.2 ? 'z' : 'x' }));
 export const LAMPS = [
   ...quayRow(-9.4, 8, -104, 96).map(p => ({ p, kind: 'quay' })),
   ...quayRow(9.4, 8, -104, 96).map(p => ({ p, kind: 'quay' })),
