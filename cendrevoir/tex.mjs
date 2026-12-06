@@ -12,7 +12,7 @@ const mul = (c, k) => c.map(v => Math.max(0, Math.min(255, Math.round(v * k))));
 
 class Px {
   constructor(w, h) { this.w = w; this.h = h; this.d = new Uint8ClampedArray(w * h * 4); }
-  set(x, y, c) { x = ((x % this.w) + this.w) % this.w; y = ((y % this.h) + this.h) % this.h; const k = (y * this.w + x) * 4; this.d[k] = c[0]; this.d[k + 1] = c[1]; this.d[k + 2] = c[2]; this.d[k + 3] = 255; }
+  set(x, y, c, a = 255) { x = ((x % this.w) + this.w) % this.w; y = ((y % this.h) + this.h) % this.h; const k = (y * this.w + x) * 4; this.d[k] = c[0]; this.d[k + 1] = c[1]; this.d[k + 2] = c[2]; this.d[k + 3] = a; }
   fill(c) { for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) this.set(x, y, c); }
   // a shaded block: light top / left, dark bottom / right, speckles; wraps across the tile edges
   block(x0, y0, w, h, c, r, speck = 0.06) {
@@ -102,6 +102,56 @@ const GEN = {
     const t = ['#6b7a3c', '#7d8040', '#8f7a35', '#a07a2e', '#5e6e36'].map(hex);
     for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, t), 0.85 + r() * 0.3));
   },
+  sandstone(p, r) {      // Alsace church ashlar: yellow Rouffach sandstone with pink Vosges blocks mixed in; courses 0.31-0.5 m
+    p.fill(hex('#8c7860'));
+    const tones = ['#cdb08a', '#c4a57e', '#d6bb94', '#bd9f78', '#c9a985', '#cdb08a', '#c4a57e', '#b98a7c', '#ad7d70', '#c2927f'].map(hex);
+    for (let y = 0, row = 0; y < p.h; row++) {
+      const hgt = [13, 10, 16, 13, 10, 13, 16, 10, 13, 14][row % 10];   // ten courses = 128 px = one 4 m tile
+      let x = Math.floor(r() * 30);
+      const x0 = x;
+      while (x < x0 + p.w) { const w = Math.min(20 + Math.floor(r() * 25), x0 + p.w - x); p.block(x, y, w - 1, hgt - 1, mul(pick(r, tones), 0.9 + r() * 0.18), r, 0.07); x += w; }
+      y += hgt;
+    }
+    for (let k = 0; k < p.w * p.h / 60; k++) { const x = Math.floor(r() * p.w), y = Math.floor(r() * p.h); p.set(x, y, mul(hex('#a08a6c'), 0.8 + r() * 0.3)); }
+  },
+  glaze(p, r) {          // glazed beaver-tail tiles (6 x 5 px each), Thann pattern: a green lozenge lattice on a red-brown field
+    const field = ['#7d4a36', '#8a5038', '#74432f', '#93583d'].map(hex), green = ['#5f8648', '#4f7240', '#6f9554'].map(hex), dark = hex('#34420f'), light = hex('#a6c282');
+    const tw = 6, th = 5, nx = p.w / tw, ny = p.h / th;            // 20 tiles x 24 courses = one 3.75 m tile, two lozenges each way
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const u = (i + (j % 2) * 0.5) / (nx / 2), v = j / (ny / 2);
+      const du = Math.abs((u % 1) - 0.5), dv = Math.abs((v % 1) - 0.5), d = du + dv;
+      let c = pick(r, field);
+      if (Math.abs(d - 0.5) < 0.075) c = pick(r, green); else if (Math.abs(d - 0.5) < 0.13) c = dark; else if (d < 0.07) c = light;
+      const x0 = i * tw + (j % 2) * 3;
+      for (let yy = 0; yy < th; yy++) for (let xx = 0; xx < tw; xx++) {
+        const round = yy === th - 1 && (xx === 0 || xx === tw - 1);            // rounded tail
+        const k = round ? 0.45 : yy === th - 1 ? 0.62 : xx === tw - 1 ? 0.78 : yy === 0 ? 1.14 : 1;
+        p.set(x0 + xx, j * th + yy, mul(c, k * (0.88 + r() * 0.2)));
+      }
+    }
+  },
+  glass(p, r) {          // leaded stained glass seen from outside by day: dark, coloured quarries and borders
+    const tones = ['#1f2c44', '#2b2340', '#3a2430', '#24353a', '#3b3324', '#202838'].map(hex);
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+      const qx = (x + y) % 8, qy = (x - y + 64) % 8, lead = qx === 0 || qy === 0;
+      const cell = Math.floor((x + y) / 8) * 7 + Math.floor((x - y + 64) / 8) * 3;
+      p.set(x, y, lead ? hex('#101215') : mul(tones[cell % tones.length], 0.85 + r() * 0.35));
+    }
+    for (let y = 0; y < p.h; y += 16) for (let x = 0; x < p.w; x++) p.set(x, y, hex('#15171a'));   // saddle bars
+  },
+  openwork(p, r) {       // the pierced stone spire (Thann, Freiburg): stone ribs round quatrefoil holes in 0.5 m cells
+    const st = ['#cdb08a', '#c4a57e', '#bd9f78'].map(hex), n = 16;
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+      const cx = (x % n) - n / 2 + 0.5, cy = (y % n) - n / 2 + 0.5, rr = Math.hypot(cx, cy), a = Math.atan2(cy, cx);
+      const lobe = 4.4 + 1.6 * Math.abs(Math.cos(2 * a));                 // quatrefoil outline
+      const hole = rr < lobe && Math.abs(cx) < 6.5 && Math.abs(cy) < 6.5;
+      if (hole) p.set(x, y, [0, 0, 0], 0);
+      else { const edge = rr < lobe + 1.2 ? 0.78 : 1; p.set(x, y, mul(pick(r, st), edge * (0.9 + r() * 0.15))); }
+    }
+  },
+  louvre(p, r) {          // belfry louvres: slanted timber boards in shadow
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) { const t = y % 4; p.set(x, y, mul(hex('#3a2e26'), (t === 0 ? 1.25 : t === 3 ? 0.45 : 0.8) * (0.9 + r() * 0.15))); }
+  },
   pine(p, r) { const t = ['#2f4a36', '#355240', '#28402f'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, t), 0.85 + r() * 0.3)); },
 };
 const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32 };
@@ -121,7 +171,8 @@ export function makeMaterials(THREE, renderer) {
   }
   const lam = (map, extra = {}) => new THREE.MeshLambertMaterial({ map, vertexColors: true, ...extra });
   const M = {};
-  for (const k of ['setts', 'wharf', 'flags', 'grass', 'brick', 'quay', 'stone', 'plaster', 'roof', 'door', 'wood', 'metal', 'bed', 'far']) M[k] = lam(tex[k]);
+  for (const k of ['setts', 'wharf', 'flags', 'grass', 'brick', 'quay', 'stone', 'plaster', 'roof', 'door', 'wood', 'metal', 'bed', 'far', 'sandstone', 'glaze', 'glass', 'louvre']) M[k] = lam(tex[k]);
+  M.openwork = lam(tex.openwork, { alphaTest: 0.5, side: THREE.DoubleSide });
   M.hills = new THREE.MeshLambertMaterial({ map: tex.hills, vertexColors: true });
   M.water = new THREE.MeshPhongMaterial({ map: tex.water, vertexColors: true, shininess: 70, specular: 0x3a4a50, transparent: true, opacity: 0.93 });
   M.bark = new THREE.MeshLambertMaterial({ map: tex.bark });

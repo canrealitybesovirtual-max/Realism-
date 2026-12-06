@@ -2,11 +2,15 @@
 // Single source of truth: check.mjs validates it, build.mjs turns it into geometry and colliders.
 // Units metres. x = east, z = south (north is -z), y = up. Street level is y = 0.
 // Rebuilt from the planning chat (docs/CHAT_TRANSCRIPT.md): 240 x 200 m town, 4 m grid, a split-level
-// canal (street, wharf, water) with three bridges, Le Petrin Square with its bell tower and cafe,
-// Cotswold Lane, Old Well Court, Misty Avenue to the yellow turret villa, the Belvedere terrace on the
+// canal (street, wharf, water) with three bridges, Le Petrin Square with the church of Saint-Val and the
+// cafe, Cotswold Lane, Old Well Court, Misty Avenue to the yellow turret villa, the Belvedere terrace on the
 // main line (terrace -> square -> main bridge -> avenue -> villa), two enclosed five-storey courtyards.
+// Step 2 (owner, 6 Dec 2026): the church is large, tall and in a big open square, so the town grows 24 m
+// north: an L-shaped square (a deep parvis before the west front, a market square along the south flank,
+// a churchyard lane on the north), sized from Sitte and measured Alsace church squares (docs/REFERENCES.md).
 
-export const TOWN = { name: 'Cendrevoir-sur-Val', x0: -120, x1: 120, z0: -100, z1: 100, grid: 4, wallIn: 118.2, wallT: 1.2, wallInZ: 98.2 };
+export const TOWN = { name: 'Cendrevoir-sur-Val', x0: -120, x1: 120, z0: -124, z1: 100, grid: 4, wallIn: 118.2, wallT: 1.2, wallInN: 122.2, wallInS: 98.2 };
+export const insideWalls = (x, z) => Math.abs(x) <= TOWN.wallIn && z >= -TOWN.wallInN && z <= TOWN.wallInS;
 
 // ---------------------------------------------------------------- the canal (Utrecht-style split level)
 // cross-section from the canal centre line (z = 0): water |z| < 5, wharf 5..8.6 at -3.2, quay wall at 8.6,
@@ -34,15 +38,22 @@ export const STAIRS = BRIDGES.flatMap(b => [-1, 1].map(side => ({ id: `${b.id}-$
 export const stairRun = () => (STAIR.risers - 1) * STAIR.tread;
 
 // ---------------------------------------------------------------- terrain: the Belvedere hill
-// A grassy bank rising north of Le Petrin Square to a 9 m terrace on the main line, falling off to the
-// sides. Everything outside the park is flat street level.
-export const PARK = { x0: -30, x1: 30, z0: -98.2, z1: -61, top: 9, zFoot: -63, zTop: -89, flat: 16 };
+// The Belvedere sits against the north wall on the main line: a 9 m terrace (x -12..12) with a grand stair
+// down its south face to the square, and a long grassy ramp falling west along the wall to street level
+// at x -50 ("a grassy ramp up to a park hill"), reached from Cotswold Lane by the Montee du Belvedere.
+// East of the terrace the hill drops in a short bank.
+export const PARK = { x0: -52, x1: 18, z0: -122.2, z1: -86, top: 9, tx: 12, zFoot: -88, zTop: -106, rampX: -50, rampFoot: -96, rampTop: -104, eastFall: 4 };
 const sstep = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 export function terrainY(x, z) {
   if (x <= PARK.x0 || x >= PARK.x1 || z >= PARK.z1 || z <= PARK.z0 - 1.2) return 0;
-  const tz = sstep((PARK.zFoot - z) / (PARK.zFoot - PARK.zTop));
-  const ax = Math.abs(x), mx = ax <= PARK.flat ? 1 : 1 - sstep((ax - PARK.flat) / (PARK.x1 - PARK.flat));
-  return PARK.top * tz * mx;
+  const ax = Math.abs(x);
+  if (x >= -PARK.tx) {                              // the terrace and its stair face
+    const mx = ax <= PARK.tx ? 1 : 1 - sstep((ax - PARK.tx) / PARK.eastFall);
+    const t = Math.max(0, Math.min(1, (PARK.zFoot - z) / (PARK.zFoot - PARK.zTop)));   // an even embankment (26.6 deg) under the stair
+    return PARK.top * mx * t;
+  }
+  const hx = sstep((x - PARK.rampX) / (-PARK.tx - PARK.rampX));    // the ramp: 0 at its west foot, full at the terrace
+  return PARK.top * hx * sstep((PARK.rampFoot - z) / (PARK.rampFoot - PARK.rampTop));
 }
 export const PARK_STAIR = { x: 0, w: 4.4, riser: 0.15 };
 
@@ -56,11 +67,11 @@ export const WAYS = [
   { id: 'rue-des-jardins', name: 'Rue des Jardins', kind: 'street', w: 8, pts: [[-82, 76], [82, 76]] },
   { id: 'rue-du-moulin', name: 'Rue du Moulin', kind: 'street', w: 8, pts: [[-78, 21], [-78, 90]] },
   { id: 'rue-de-lecluse', name: "Rue de l'Ecluse", kind: 'street', w: 8, pts: [[78, 21], [78, 90]] },
-  { id: 'cotswold-lane', name: 'Cotswold Lane', kind: 'lane', w: 6, pts: [[-78, -21], [-78, -38], [-75, -52], [-70, -63], [-62, -73], [-48, -81], [-30, -83]] },
+  { id: 'cotswold-lane', name: 'Cotswold Lane', kind: 'lane', w: 6, pts: [[-78, -21], [-78, -38], [-75, -52], [-70, -63], [-62, -73], [-48, -81], [-30, -83], [-16, -84]] },
   { id: 'ruelle-du-puits', name: 'Ruelle du Puits', kind: 'alley', w: 4, pts: [[-74, -58], [-90, -58]] },
-  { id: 'rue-du-four', name: 'Rue du Four', kind: 'lane', w: 6, pts: [[33, -21], [33, -71]] },
-  { id: 'rue-du-clocher', name: 'Rue du Clocher', kind: 'street', w: 6, pts: [[30, -74], [81, -74]] },
-  { id: 'rue-des-tanneurs', name: 'Rue des Tanneurs', kind: 'street', w: 6, pts: [[78, -21], [78, -77]] },
+  { id: 'rue-du-four', name: 'Rue du Four', kind: 'lane', w: 6, pts: [[33, -21], [33, -35]] },
+  { id: 'rue-des-tanneurs', name: 'Rue des Tanneurs', kind: 'street', w: 8, pts: [[78, -21], [78, -35]] },
+  { id: 'montee-belvedere', name: 'Montee du Belvedere', kind: 'path', w: 4, pts: [[-44, -82], [-44, -99]] },
   { id: 'passage-fontaine', name: 'Passage de la Fontaine', kind: 'passage', w: 4, pts: [[-16, -48], [-30, -48]] },
   { id: 'porche-ouest', name: 'Porche Ouest', kind: 'passage', w: 4, pts: [[-7, 52], [-21, 52]] },
   { id: 'porche-est', name: 'Porche Est', kind: 'passage', w: 4, pts: [[7, 52], [21, 52]] },
@@ -68,7 +79,13 @@ export const WAYS = [
 
 // Open spaces: square, courts, forecourt, park. surface: setts | flags | grass
 export const SPACES = [
-  { id: 'place-petrin', name: 'Le Petrin Square', kind: 'square', surface: 'setts', rect: [-16, -61, 16, -35] },
+  // the church square (L-shaped): the parvis before the west front, the market square on the south flank,
+  // the churchyard lane on the north; a flag apron round the church's foot
+  { id: 'parvis-dalles', name: 'Parvis Saint-Val', kind: 'apron', surface: 'flags', rect: [33.5, -105.5, 97, -72.5] },
+  { id: 'cimetiere', name: 'The old churchyard', kind: 'garden', surface: 'grass', rect: [38, -121, 100, -110], fenced: true },
+  { id: 'place-petrin', name: 'Le Petrin Square', kind: 'square', surface: 'setts', rect: [-16, -104, 36, -35], faces: 'eglise' },
+  { id: 'place-marche', name: 'Place du Marche', kind: 'square', surface: 'setts', rect: [36, -74, 104, -35] },
+  { id: 'ruelle-eglise', name: 'Ruelle de l\'Eglise', kind: 'lane', surface: 'setts', rect: [36, -122.2, 104, -104] },
   { id: 'cour-fontaine', name: 'Cour de la Fontaine', kind: 'court', surface: 'flags', rect: [-44, -55, -30, -35] },
   { id: 'cour-du-puits', name: 'Old Well Court', kind: 'court', surface: 'flags', rect: [-104, -65, -90, -51] },
   { id: 'cour-ouest', name: 'Cour Ouest', kind: 'court', surface: 'flags', rect: [-44, 35, -21, 58] },
@@ -100,8 +117,8 @@ export const RUNS = [
   R('quai-n1', [-112, -21], [-81, -21], S, 14, 'canal', [3, 4], [6, 8.5], 3.4),
   R('quai-n2', [-75, -21], [-14, -21], S, 14, 'canal', [3, 4], [6, 8.5], 3.4),
   R('quai-n3', [5, -21], [30, -21], S, 14, 'canal', [3, 4], [6, 8.5], 3.4),
-  R('quai-n4', [36, -21], [75, -21], S, 14, 'canal', [3, 4], [6, 8.5], 3.4),
-  R('quai-n5', [81, -21], [100, -21], S, 14, 'canal', [3, 4], [6, 8.5], 3.4),
+  R('quai-n4', [36, -21], [74, -21], S, 14, 'canal', [3, 4], [6, 8.5], 3.4),
+  R('quai-n5', [82, -21], [100, -21], S, 14, 'canal', [3, 4], [6, 8.5], 3.4),
   // south quay (fronts at z = 21)
   R('quai-s1', [-112, 21], [-82, 21], N, 14, 'canal', [3, 4], [6, 8.5], 3.4),
   R('quai-s2', [-74, 21], [-58, 21], N, 14, 'canal', [3, 4], [6, 8], 3.4),
@@ -125,21 +142,14 @@ export const RUNS = [
   R('ecluse-e', [82, 35], [82, 90], Wd, 12, 'house', [2, 3], [7, 10], 1.6),
   R('jardins-sw', [-74, 80], [-14, 80], N, 10, 'house', [2, 3], [7, 10], 1.6),
   R('jardins-se', [14, 80], [74, 80], N, 10, 'house', [2, 3], [7, 10], 1.6),
-  // Le Petrin Square (three storeys: the square is 32 x 26 m)
-  R('place-o1', [-16, -61], [-16, -50], E, 14, 'stone', [3, 3], [5, 6], 0),
-  R('place-o2', [-16, -46], [-16, -35], E, 14, 'stone', [3, 3], [5, 6], 0),
-  R('place-e1', [16, -54], [16, -49], Wd, 14, 'stone', [3, 3], [5, 6], 0),
-  R('place-e2', [16, -41], [16, -35], Wd, 14, 'stone', [3, 3], [6, 7], 0),
-  R('place-e0', [23, -61], [23, -54], Wd, 7, 'stone', [3, 3], [7, 8], 0),
+  // Le Petrin Square, west side (the cafe stands between these runs)
+  R('place-o2', [-16, -46], [-16, -35], E, 14, 'stone', [3, 4], [5, 6], 0),
+  R('place-o3', [-16, -80], [-16, -62], E, 14, 'stone', [3, 4], [5.5, 7], 0),
   // Cour de la Fontaine (behind the square's west row, reached through the vaulted passage)
   R('fontaine-w', [-44, -55], [-44, -35], E, 14, 'stone', [3, 3], [6, 7.5], 0),
   R('fontaine-n', [-52, -55], [-30, -55], S, 14, 'stone', [3, 3], [6, 8.5], 0),
-  // north-east: Rue du Four, Rue du Clocher, Rue des Tanneurs
-  R('four-e', [36, -71], [36, -35], Wd, 12, 'house', [2, 3], [6, 9], 1.2),
-  R('clocher-s', [48, -71], [75, -71], N, 12, 'house', [2, 3], [7, 9.5], 1.2),
-  R('clocher-n', [30, -77], [93, -77], S, 12, 'house', [2, 3], [7, 10], 1.2),
-  R('tanneurs-w', [75, -59], [75, -35], E, 12, 'house', [2, 3], [7, 9], 1.2),
-  R('tanneurs-e', [81, -77], [81, -35], Wd, 12, 'house', [2, 3], [7, 9], 1.2),
+  // the market square's east side and the churchyard lane's east end
+  R('marche-e', [104, -122.8], [104, -35], Wd, 12, 'house', [3, 4], [7, 9.5], 1.2),   // the last house is built into the town wall
   // Old Well Court: two-storey houses with steep roofs around the well
   R('puits-e1', [-90, -65], [-90, -60], Wd, 7, 'cottage', [2, 2], [5, 5], 0, { pitch: 55 }),
   R('puits-e2', [-90, -56], [-90, -51], Wd, 7, 'cottage', [2, 2], [5, 5], 0, { pitch: 55 }),
@@ -150,8 +160,8 @@ export const RUNS = [
 
 // Cotswold Lane: stone cottages both sides of the curving lane (one straight run per segment).
 export const LANE_RUNS = [
-  { id: 'cotswold-w', way: 'cotswold-lane', side: 'left', depth: 8, style: 'cottage', storeys: [2, 2], wide: [6, 8], skip: [[0, 15], [25, 41.5]] },
-  { id: 'cotswold-e', way: 'cotswold-lane', side: 'right', depth: 8, style: 'cottage', storeys: [2, 2], wide: [6, 8], skip: [[0, 15], [56, 72.5]] },
+  { id: 'cotswold-w', way: 'cotswold-lane', side: 'left', depth: 8, style: 'cottage', storeys: [2, 2], wide: [6, 8], skip: [[0, 15], [25, 41.5], [73, 80]] },
+  { id: 'cotswold-e', way: 'cotswold-lane', side: 'right', depth: 8, style: 'cottage', storeys: [2, 2], wide: [6, 8], skip: [[0, 15], [56, 72.5], [84, 105]] },
 ];
 
 // ---------------------------------------------------------------- landmarks and special buildings
@@ -159,8 +169,8 @@ export const LANE_RUNS = [
 export const LANDMARKS = [
   { id: 'maison-tourelle', name: 'Maison a la Tourelle', box: [-14, -35, -5, -21], style: 'stone', storeys: 4, roof: 'hip', col: '#cfc6b2',
     oriel: { x: -5.2, z: -20.8, r: 1.7, y0: 4.2, cone: 4.2 } },
-  { id: 'clocher', name: 'Clocher Saint-Val', box: [16, -61, 23, -54], style: 'stone', eaves: 30, roof: 'spire', spire: 14, col: '#bdb4a0', landmark: true },
-  { id: 'cafe-petrin', name: 'Cafe Le Petrin', box: [16, -49, 30, -41], style: 'stone', storeys: 3, roof: 'gable', col: '#d6ccb4' },
+  { id: 'eglise', name: 'Eglise Saint-Val', church: true, landmark: true },     // parts from CHURCH (below)
+  { id: 'cafe-petrin', name: 'Cafe Le Petrin', box: [-30, -61, -16, -50], style: 'stone', storeys: 3, roof: 'gable', col: '#d6ccb4' },
   { id: 'passage-fontaine', name: 'Passage de la Fontaine', box: [-30, -50, -16, -46], style: 'stone', storeys: 3, roof: 'gable', col: '#cfc6b2', under: 3.8 },
   { id: 'porche-ouest', name: 'Porche Ouest', box: [-21, 50, -7, 54], style: 'block', storeys: 5, roof: 'hip', col: '#d9cfb8', under: 4.6 },
   { id: 'porche-est', name: 'Porche Est', box: [7, 50, 21, 54], style: 'block', storeys: 5, roof: 'hip', col: '#d9cfb8', under: 4.6 },
@@ -172,6 +182,62 @@ export const LANDMARKS = [
   { id: 'porte-moulin', name: 'Porte du Moulin', box: [-86, 90, -70, 98.2], style: 'stone', eaves: 12, roof: 'hip', col: '#a89f8d', landmark: true, gate: 'n' },
   { id: 'porte-ecluse', name: "Porte de l'Ecluse", box: [70, 90, 86, 98.2], style: 'stone', eaves: 12, roof: 'hip', col: '#a89f8d', landmark: true, gate: 'n' },
 ];
+
+// ---------------------------------------------------------------- the church of Saint-Val (step 2)
+// Proportions from Thann (Saint-Thiebaut), Colmar, Selestat and Rouffach (docs/REFERENCES.md): a basilica
+// without transept, 11.2 m clear central vessel 22 m to the vault, 5 m aisles, bays of 5.6 m, a choir as long
+// as the nave with a five-sided apse, 60 deg glazed-tile roofs, buttresses 2.2 m deep with flying buttresses,
+// and a west tower: a square shaft to 40 m, an octagon to 56 m and a stone spire to 78 m.
+// x0 = the tower's west face, zc = the axis; the church runs east (+x).
+export const CHURCH_X0 = 36, CHURCH_ZC = -89;
+export const CHURCH = {
+  id: 'eglise', x0: CHURCH_X0, zc: CHURCH_ZC, wall: 1.1,
+  tower: { w: 10, stages: [15, 27, 40], oct: 16, spire: 22, but: 1.6 },
+  nave: { bays: 4, bay: 5.6, w: 13.4, h: 24, pitch: 60 },
+  aisle: { w: 6.1, h: 11.5, rise: 4.6 },
+  choir: { bays: 3, w: 12.6, h: 23, pitch: 60 },
+  buttress: { w: 1.0, d: 2.2 }, southPortalBay: 1,
+  col: '#d9b48f',
+};
+export function churchDims(c = CHURCH) {
+  const T = c.tower.w, nb = c.nave.bays, bay = c.nave.bay;
+  const XNe = T + nb * bay, nw2 = c.nave.w / 2, Za = nw2 + c.aisle.w, cw2 = c.choir.w / 2;
+  // apse: three facets of an octagon; the straight choir walls end at the first facet corner (XNe + bays * bay)
+  const R0 = cw2 / Math.sin(3 * Math.PI / 8), XCe = XNe + c.choir.bays * bay - R0 * Math.cos(3 * Math.PI / 8), XA = XCe + R0 * Math.cos(Math.PI / 8);
+  const tan = d => Math.tan(d * Math.PI / 180);
+  const naveRidge = c.nave.h + (nw2 + 0.45) * tan(c.nave.pitch), choirRidge = c.choir.h + (cw2 + 0.45) * tan(c.choir.pitch);
+  const towerTop = c.tower.stages[c.tower.stages.length - 1], octTop = towerTop + c.tower.oct, spireTop = octTop + c.tower.spire;
+  const apseA = [3, 1, -1, -3].map(k => k * Math.PI / 8), AV = apseA.map(a => [XCe + R0 * Math.cos(a), R0 * Math.sin(a)]);
+  return { T, nb, bay, XNe, XCe, nw2, Za, cw2, R0, XA, naveRidge, choirRidge, towerTop, octTop, spireTop, apseA, AV, turret: [T - 2.4, -(T / 2 + 2.0), 1.6] };
+}
+// footprint parts (world plots: axis boxes or oriented boxes) for the checker, sight lines and the walk raster
+export function churchParts(c = CHURCH) {
+  const D = churchDims(c), out = [], X = v => c.x0 + v, Z = v => c.zc + v, tan = d => Math.tan(d * Math.PI / 180);
+  const box = (id, X0, Z0, X1, Z1, o) => out.push({ id: 'eglise-' + id, ...boxObb([X(X0), Z(Z0), X(X1), Z(Z1)]), ...o });
+  const obb = (id, cx, cz, ux, uz, hw, hd, o) => out.push({ id: 'eglise-' + id, cx: X(cx), cz: Z(cz), ux, uz, hw, hd, ...o });
+  const th = D.T / 2, tb = c.tower.but, ah = c.aisle.h;
+  box('tower', 0, -th, D.T, th, { eaves: D.towerTop, roof: 'spire', spire: D.spireTop - D.towerTop });
+  [[0, -th], [0, th], [D.T, -th], [D.T, th]].forEach(([cx, cz], k) => {
+    const sx = cx ? 1 : -1, sz = cz > 0 ? 1 : -1;
+    box(`tb${k}a`, sx < 0 ? cx : cx - 1.25, sz < 0 ? cz - tb : cz, sx < 0 ? cx + 1.25 : cx, sz < 0 ? cz : cz + tb, { eaves: c.tower.stages[1], roof: 'flat' });
+    box(`tb${k}b`, sx < 0 ? cx - tb : cx, sz < 0 ? cz : cz - 1.25, sx < 0 ? cx : cx + tb, sz < 0 ? cz + 1.25 : cz, { eaves: c.tower.stages[1], roof: 'flat' });
+  });
+  const [tx, tz, tr] = D.turret; box('turret', tx - tr, tz - tr, tx + tr, tz + tr, { eaves: c.tower.stages[1] + 3.5, roof: 'flat' });
+  // nave with its aisles: lean-to aisle roofs, clerestory, the high roof
+  const zc = c.zc, nh = c.nave.h, nTan = tan(c.nave.pitch), ridge = D.naveRidge;
+  const basilica = (x, z) => { const dn = Math.abs(z - zc); return dn <= D.nw2 ? Math.min(ridge, nh + (D.nw2 + 0.45 - dn) * nTan) : ah + (D.Za - dn) / (D.Za - D.nw2) * c.aisle.rise; };
+  box('nave', D.T, -D.Za, D.XNe, D.Za, { eaves: ah, roof: 'basilica', roofFn: basilica });
+  box('choir', D.XNe, -D.cw2, D.AV[0][0], D.cw2, { eaves: c.choir.h, roof: 'gable', pitch: c.choir.pitch });
+  box('apse', D.AV[0][0], -D.AV[1][1], D.XA, D.AV[1][1], { eaves: c.choir.h, roof: 'gable', pitch: c.choir.pitch });
+  const bd = c.buttress.d, bw = c.buttress.w / 2;
+  for (let i = 0; i <= D.nb; i++) for (const sd of [-1, 1]) box(`ab${i}${sd > 0 ? 's' : 'n'}`, D.T + i * D.bay - bw, sd > 0 ? D.Za : -D.Za - bd, D.T + i * D.bay + bw, sd > 0 ? D.Za + bd : -D.Za, { eaves: ah + 0.9, roof: 'flat' });
+  // choir buttresses: at the bay lines and the apse corners, radial at the apse
+  const cb = [];
+  for (const sd of [-1, 1]) for (let i = 1; i < c.choir.bays; i++) cb.push([D.XNe + i * D.bay, sd * D.cw2, 0, sd]);
+  for (const k of [0, 1, 2, 3]) cb.push([D.AV[k][0], D.AV[k][1], Math.cos(D.apseA[k]), Math.sin(D.apseA[k])]);
+  cb.forEach(([bx, bz, dx, dz], k) => { const L = Math.hypot(dx, dz); dx /= L; dz /= L; obb(`cb${k}`, bx + dx * 1.15, bz + dz * 1.15, -dz, dx, 0.5, 1.25, { eaves: c.choir.h - 1.2, roof: 'flat' }); });
+  return out;
+}
 
 // small solid features
 export const FEATURES = [
@@ -185,9 +251,9 @@ export const FEATURES = [
 export const DOORS = [
   { id: 'home', name: 'Your flat (Quai Nord 12)', p: [-40, -21], n: S },
   { id: 'boulangerie', name: 'Boulangerie Moreau', p: [-23, -21], n: S },
-  { id: 'cafe', name: 'Cafe Le Petrin', p: [16, -45], n: Wd },
+  { id: 'cafe', name: 'Cafe Le Petrin', p: [-16, -55.5], n: E },
   { id: 'poste', name: 'La Poste', p: [-16, -40.5], n: E },
-  { id: 'clocher', name: 'Clocher Saint-Val (bell tower)', p: [16, -57.5], n: Wd },
+  { id: 'eglise', name: 'Eglise Saint-Val (west portal)', p: [CHURCH_X0, CHURCH_ZC], n: Wd },
   { id: 'eclusier', name: "Maison de l'Eclusier (lock)", p: [106, -21], n: S },
   { id: 'barques', name: 'Location de barques (rowboats)', p: [-30, -8.6], n: S, level: 'wharf' },
   { id: 'musee', name: 'Musee de la Villa Jaune', p: [0, 91 - 2.8 * Math.cos(Math.PI / 12)], n: N, turret: 'villa-jaune' },
@@ -196,8 +262,8 @@ export const DOORS = [
   { id: 'bibliotheque', name: 'Bibliotheque', p: [-7, 43], n: E },
   { id: 'epicerie', name: 'Epicerie', p: [-74, 48], n: Wd },
   { id: 'pharmacie', name: 'Pharmacie', p: [-30, 21], n: N },
-  { id: 'fleuriste', name: 'Fleuriste', p: [-16, -56], n: E },
-  { id: 'atelier', name: 'Atelier municipal (lamp round)', p: [81, -52], n: Wd },
+  { id: 'fleuriste', name: 'Fleuriste', p: [-16, -71], n: E },
+  { id: 'atelier', name: 'Atelier municipal (lamp round)', p: [104, -57], n: Wd },
   { id: 'brasserie', name: 'Brasserie du Quai', p: [34, 21], n: N },
 ];
 
@@ -207,24 +273,26 @@ export const PLACES = [
   { key: 2, id: 'place', name: 'Le Petrin Square', at: [0.3, -39.7, 0.0] },
   { key: 3, id: 'cotswold', name: 'Cotswold Lane', at: [-77.7, -25.7, 0.0] },
   { key: 4, id: 'avenue', name: 'Misty Avenue', at: [0.3, 26.3, Math.PI] },
-  { key: 5, id: 'belvedere', name: 'Belvedere Terrace', at: [0.3, -92.3, Math.PI] },
+  { key: 5, id: 'belvedere', name: 'Belvedere Terrace', at: [0.3, -112.3, Math.PI] },
 ];
 export const START = PLACES[0];
 
 // Planned views (stamp spots later): eye point and what it should see.
 export const VIEWS = [
-  { id: 'main-line', name: 'The main line', eye: [0, -92], to: [0, 92], note: 'terrace, square, Pont-Neuf, avenue, villa' },
+  { id: 'main-line', name: 'The main line', eye: [0, -112], to: [0, 92], note: 'terrace, square, Pont-Neuf, avenue, villa' },
   { id: 'pont-neuf-east', name: 'Pont-Neuf looking east', eye: [0, 0], to: [112, 0] },
   { id: 'pont-neuf-west', name: 'Pont-Neuf looking west', eye: [0, 0], to: [-112, 0] },
-  { id: 'rue-du-pont', name: 'Rue du Pont to the bell tower', eye: [0, -22], to: [19.5, -57.5] },
-  { id: 'square-bank', name: 'Square up the bank', eye: [0, -38], to: [0, -94] },
+  { id: 'rue-du-pont', name: 'Rue du Pont to the church', eye: [0, -36], to: [41, -89] },
+  { id: 'square-bank', name: 'Square up the Belvedere stair', eye: [0, -60], to: [0, -112] },
+  { id: 'parvis', name: 'The west front from the parvis', eye: [-8, -89], to: [41, -89] },
+  { id: 'marche', name: 'The south flank from the market', eye: [70, -40], to: [66, -89] },
   { id: 'avenue-villa', name: 'Avenue to the villa', eye: [0, 22], to: [0, 91] },
   { id: 'cotswold-curve', name: 'Cotswold Lane curve', eye: [-78, -30], to: [-69, -63] },
   { id: 'well', name: 'Old Well Court', eye: [-91, -58], to: [-97, -58] },
   { id: 'fontaine', name: 'Cour de la Fontaine', eye: [-31, -48], to: [-43.4, -45] },
   { id: 'lock', name: 'The lock', eye: [92, -12], to: [104, 0] },
   { id: 'wharf-arch', name: 'Wharf under Pont-Neuf', eye: [-12, -6.8], to: [12, -6.8], level: 'wharf' },
-  { id: 'tanneurs', name: 'Rue des Tanneurs north', eye: [78, -22], to: [78, -83] },
+  { id: 'tanneurs', name: 'Rue des Tanneurs into the market', eye: [78, -22], to: [78, -70] },
 ];
 
 // ---------------------------------------------------------------- street trees and lamps (positions)
@@ -243,13 +311,14 @@ export const TREES = [
   ...quayRow(-10.4, 8, -108, 94).map(p => ({ p, kind: 'plane' })),
   ...quayRow(10.4, 8, -108, 94).map(p => ({ p, kind: 'plane' })),
   ...[-4.4, 4.4].flatMap(x => [27, 35, 43, 51, 59, 67].map(z => ({ p: [x, z], kind: 'bare' }))),
-  ...[[-12, -95.5], [-6, -96.5], [6, -96.5], [12, -95.5], [-26, -84], [26, -84]].map(p => ({ p, kind: 'pine' })),
+  ...[[-10, -118.5], [-4, -120], [4, -120], [10, -118.5], [-24, -115], [-38, -117], [-52, -114]].map(p => ({ p, kind: 'pine' })),
+  ...[[50, -115.5], [64, -115.5], [78, -115.5], [92, -115.5]].map(p => ({ p, kind: 'plane' })),   // limes in the churchyard
 ];
 export const LAMPS = [
   ...quayRow(-9.4, 8, -104, 96).map(p => ({ p, kind: 'quay' })),
   ...quayRow(9.4, 8, -104, 96).map(p => ({ p, kind: 'quay' })),
   ...[-4.4, 4.4].flatMap(x => [31, 39, 47, 55, 63].map(z => ({ p: [x, z], kind: 'arched' }))),
-  ...[[-14.5, -36.5], [14.5, -36.5], [-14.5, -59.5], [14.5, -59.5], [-42.5, -36.5], [-91.5, -52.5], [-14, -89.5], [14, -89.5]].map(p => ({ p, kind: 'wall' })),
+  ...[[-14.5, -36.5], [31.5, -36.5], [-14.5, -82], [102.5, -36.5], [102.5, -103], [37.5, -107], [-42.5, -36.5], [-91.5, -52.5], [-11, -107.5], [11, -107.5]].map(p => ({ p, kind: 'wall' })),
 ];
 
 // ---------------------------------------------------------------- 2D geometry helpers
@@ -368,7 +437,9 @@ function plotsOfRun(run) {
 
 // Landmark footprints as plot-like records (axis aligned)
 export function landmarkPlots() {
-  return LANDMARKS.map(l => {
+  return LANDMARKS.flatMap(l => l.church ? churchParts().map(q => ({ ...q, name: l.name, style: 'stone', storeys: Math.round(q.eaves / 3), pitch: q.pitch || 60,
+    wall: 'sandstone', col: CHURCH.col, roofCol: '#7a5a46', landmark: true, church: true, lm: { ...l, spire: q.spire }, under: 0, pave: 0 })) : [l]).map(l => {
+    if (l.church) return l;
     const st = STYLE[l.style], eaves = l.eaves ?? eavesOf(l.style, l.storeys);
     return { ...boxObb(l.box), id: l.id, name: l.name, style: l.style, storeys: l.storeys || Math.round(eaves / 3), eaves, roof: l.roof, pitch: l.pitch || st.pitch,
       wall: st.walls[0], col: l.col, roofCol: st.roofs[0], landmark: true, lm: l, under: l.under || 0, pave: 0 };
@@ -416,6 +487,7 @@ export function doors() {
 export function roofY(p, x, z) {
   const dx = x - p.cx, dz = z - p.cz, du = Math.abs(dx * p.ux + dz * p.uz), dn = Math.abs(-dx * p.uz + dz * p.ux);
   const tan = Math.tan((p.pitch || 40) * Math.PI / 180);
+  if (p.roofFn) return p.roofFn(x, z);
   if (p.roof === 'flat') return p.eaves + 1;
   if (p.roof === 'spire') { const r = Math.max(du, dn), R = Math.min(p.hw, p.hd); return p.eaves + (p.lm?.spire || 10) * Math.max(0, 1 - r / R); }
   if (p.roof === 'gableFront') return p.eaves + Math.max(0, p.hw - du) * tan;

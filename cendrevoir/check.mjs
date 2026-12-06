@@ -24,7 +24,7 @@ const bridgeAt = (x, z) => BRIDGES.find(b => Math.abs(x - b.x) < b.w / 2 - CANAL
 const lockWalk = (x, z) => Math.abs(z) < CANAL.water + 0.3 && [CANAL.lock.x0, CANAL.lock.x1].some(g => Math.abs(x - g) < CANAL.lock.walk / 2);
 const parkStair = (x, z) => Math.abs(x - P.PARK_STAIR.x) < P.PARK_STAIR.w / 2 && z <= P.PARK.zFoot + 0.5 && z >= P.PARK.zTop - 0.5;
 function streetWalkable(x, z) {
-  if (Math.abs(x) > TOWN.wallIn || Math.abs(z) > TOWN.wallInZ) return false;
+  if (!P.insideWalls(x, z)) return false;
   if (x > CANAL.gates[0][0] - 1 && x < CANAL.gates[0][1] && Math.abs(z) < CANAL.front) return false;
   if (x > CANAL.gates[1][0] && x < CANAL.gates[1][1] + 1 && Math.abs(z) < CANAL.front) return false;
   // canal corridor: wharf + water below street level (bridges, lock footbridges excepted)
@@ -154,7 +154,7 @@ for (const w of WAYS) for (let i = 0; i + 1 < w.pts.length; i++) {
       const p = plots.find(q => P.inObb(q, X, Z));
       if (p) hit = p.landmark ? `landmark ${p.id}` : `building ${p.id}`;
       else if (P.terrainY(X, Z) > 2.5) hit = 'the Belvedere bank';
-      else if (Math.abs(X) > TOWN.wallIn || Math.abs(Z) > TOWN.wallInZ) hit = 'WALL';
+      else if (!P.insideWalls(X, Z)) hit = 'WALL';
     }
     const lab = `${w.id} looking ${Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'east' : 'west') : (dz > 0 ? 'south' : 'north')}`;
     if (!hit || hit === 'WALL') fail(`${lab}: no terminating view`); else info(`${lab.padEnd(30)} -> ${hit}`);
@@ -162,6 +162,10 @@ for (const w of WAYS) for (let i = 0; i + 1 < w.pts.length; i++) {
 }
 
 // ---------------------------------------------------------------- 7. squares and courts: enclosed, not cramped
+// Courts may be tight (width at least 0.75 x the eaves). Squares (Sitte, Maertens, livablecities, see
+// docs/REFERENCES.md): depth 1 to 4 x the surrounding eaves, length at most 3 x the width, at most 137 m.
+// A square that faces a monument (`faces`) is also as deep in front of its main facade as 1 to 2 x that
+// facade's height (Sitte, for the gable, not the spire).
 for (const s of SPACES) {
   if (!['square', 'court'].includes(s.kind)) continue;
   const [x0, z0, x1, z1] = s.rect, Wd = Math.min(x1 - x0, z1 - z0), Lg = Math.max(x1 - x0, z1 - z0);
@@ -170,8 +174,15 @@ for (const s of SPACES) {
     return false;
   });
   const H = edge.reduce((a, p) => a + p.eaves, 0) / Math.max(1, edge.length);
-  info(`${s.id.padEnd(14)} ${x1 - x0}x${z1 - z0} m, eaves ${H.toFixed(1)} m: width/H ${(Wd / H).toFixed(2)}, length/H ${(Lg / H).toFixed(2)}`);
-  if (Wd < 0.75 * H) fail(`${s.id} too cramped`); if (Lg > 4 * H) fail(`${s.id} too open`);
+  info(`${s.id.padEnd(14)} ${(x1 - x0).toFixed(0)}x${(z1 - z0).toFixed(0)} m, eaves ${H.toFixed(1)} m: width/H ${(Wd / H).toFixed(2)}, length/width ${(Lg / Wd).toFixed(2)}`);
+  if (s.kind === 'court') { if (Wd < 0.75 * H) fail(`${s.id} too cramped`); if (Lg > 4 * H) fail(`${s.id} too open`); continue; }
+  if (Wd < H) fail(`${s.id} too cramped`); if (Wd > 4 * H) fail(`${s.id} too open`);
+  if (Lg > 3 * Wd) fail(`${s.id} too long for its width`); if (Lg > 137) fail(`${s.id} larger than 137 m`);
+  if (s.faces === 'eglise') {
+    const D = P.churchDims(), gable = D.naveRidge, depth = P.CHURCH.x0 - x0;
+    info(`${s.id.padEnd(14)} parvis ${depth.toFixed(0)} m deep before a ${gable.toFixed(0)} m west front: ${(depth / gable).toFixed(2)} x`);
+    if (depth < gable || depth > 2 * gable) fail(`${s.id} parvis depth outside 1-2 x the west front`);
+  }
 }
 
 // ---------------------------------------------------------------- 8. quay trees and lamps (they frame the wide canal view)
@@ -188,10 +199,10 @@ function reachedOrSolid([x, z]) { return !solidPlots.some(p => P.inObb(p, x, z, 
 // water gates and the two land gates. The planning chat's own rule (bell tower or Belvedere) is reported too.
 {
   const lp = id => plots.find(p => p.id === id);
-  const tower = lp('clocher'), villa = lp('villa-jaune');
+  const tower = lp('eglise-tower'), villa = lp('villa-jaune');
   const T = [
-    { n: 'tower', main: true, x: tower.cx, z: tower.cz, y: tower.eaves + tower.lm.spire / 2, self: tower },
-    { n: 'belvedere', main: true, x: 0, z: -94, y: P.PARK.top + 10, self: null },
+    { n: 'tower', main: true, x: tower.cx, z: tower.cz, y: tower.eaves + tower.spire * 0.6, self: tower },
+    { n: 'belvedere', main: true, x: 0, z: -117, y: P.PARK.top + 10, self: null },
     { n: 'villa', x: villa.lm.turret.x, z: villa.lm.turret.z, y: villa.lm.turret.h + 1, self: villa },
     ...['porte-eau-ouest', 'porte-eau-est'].flatMap(id => { const g = lp(id); return [-1, 1].map(s => ({ n: id, x: g.cx, z: s * 18, y: g.lm.towers - 1, self: g })); }),
     ...['porte-moulin', 'porte-ecluse'].map(id => { const g = lp(id); return { n: id, x: g.cx, z: g.cz, y: g.eaves + 1.5, self: g }; }),
@@ -224,7 +235,7 @@ function reachedOrSolid([x, z]) { return !solidPlots.some(p => P.inObb(p, x, z, 
 }
 
 // ---------------------------------------------------------------- 10. data sanity
-for (const l of LANDMARKS) if (!l.box.every(Number.isFinite)) fail('NaN landmark', l.id);
+for (const l of LANDMARKS) if (l.box && !l.box.every(Number.isFinite)) fail('NaN landmark', l.id);
 if (STAIRS.length !== 6) fail('expected 6 wharf stairs');
 for (const s of STAIRS) if (s.xs + P.stairRun() > CANAL.wharfX[1] - 1) fail('stair runs past the wharf end', s.id);
 
