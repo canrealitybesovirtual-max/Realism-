@@ -166,6 +166,9 @@ instanced(trunk, M.bark, P.TREES, (t, k, p, q, s) => { const h = t.kind === 'pin
   const place = (b, k, p, q, s) => { p.set(b.p[0], 0, b.p[1]); q.setFromAxisAngle(yUp, b.face[1] < 0 ? 0 : Math.PI); s.set(1, 1, 1); };
   instanced(mergeGeometries(parts), W, P.BENCHES, place);
   instanced(mergeGeometries(ends), M.lamp, P.BENCHES, place);
+  // mooring bollards: cast-iron mushroom head on a waisted post, black paint worn
+  const bol = mergeGeometries([new THREE.CylinderGeometry(0.13, 0.16, 0.34, 8).translate(0, 0.17, 0), new THREE.CylinderGeometry(0.17, 0.12, 0.1, 8).translate(0, 0.39, 0), new THREE.SphereGeometry(0.17, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.35, 1).translate(0, 0.44, 0)]);
+  instanced(bol, new THREE.MeshLambertMaterial({ color: 0x1d1f21 }), P.BOLLARDS, (b, k, p, q, s) => { p.set(b.p[0], b.y, b.p[1]); q.identity(); s.set(1, 1, 1); });
   // litter bins: green steel drum on a post with a rim; Sheffield stands: galvanised hoops set in the paving
   const bin = mergeGeometries([new THREE.CylinderGeometry(0.2, 0.18, 0.6, 8).translate(0, 0.62, 0), new THREE.CylinderGeometry(0.22, 0.22, 0.05, 8).translate(0, 0.94, 0), new THREE.CylinderGeometry(0.035, 0.035, 0.35, 6).translate(0, 0.17, 0)]);
   instanced(bin, new THREE.MeshLambertMaterial({ color: 0x2f4a3a }), P.BINS, (b, k, p, q, s) => { p.set(b.p[0], 0, b.p[1]); q.identity(); s.set(1, 1, 1); });
