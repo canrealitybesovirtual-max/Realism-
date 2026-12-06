@@ -495,6 +495,12 @@ window.__cqcBotTick = (t) => {
 // unlimited ammo while it runs (yours come back when it stops). Practice mode cannot kill it, so it cannot learn there.
 let modWas = null, hudOff = true;
 QA.setWhere(() => { const R = room(); return { room: typeOf(R), slot: R ? R.slot : null, st: BOT.st, hp: Math.round(D.playerState.hp), life: B.life }; });
+BOT.stats = () => {   // the headset panel (index.html VRW)
+  const L = BOT.lifeRec, I = Object.values(QA.data.issues), by = {}; for (const i of I) by[i.kind] = (by[i.kind] || 0) + i.n;
+  const d = B.lives[B.lives.length - 1];
+  return { life: B.life, rooms: L ? L.rooms : 0, kills: L ? D.loop.run.kills - L.kills0 : 0, hp: Math.round(D.playerState.hp), st: BOT.st + (BOT.contact ? ' (contact)' : ''),
+    best: B.best ? `life ${B.best.n}: ${B.best.rooms} rooms, ${B.best.kills} kills` : '-', last: d ? d.cause : '', qa: I.length ? Object.entries(by).map(([k, n]) => `${k} ${n}`).join(' · ') : 'nothing yet' };
+};
 BOT.setOn = (v, keepHud = false) => {
   v = !!v; if (v === BOT.on) { if (hud) hud.style.display = v || keepHud ? '' : 'none'; return; }
   BOT.on = v; hudDirty = true;

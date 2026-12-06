@@ -64108,7 +64108,8 @@ const FRAME_ERR = { seen: new Set(), list: [], drawn: false };
 window.cqcErrors = () => FRAME_ERR.list;
 function tickSafe(timeMs, frame) {
   FRAME_ERR.drawn = false;
-  if (window.__cqcBotTick) window.__cqcBotTick(timeMs);       // LEARNBOT (?dev&bot): the learning bot sets its inputs before the frame reads them
+  if (VRW.real || VRW.on) vrWatchPre();                         // AUTO RUN in the headset: this frame's game runs on the computer controls (the bot's)
+  if (window.__cqcBotTick) window.__cqcBotTick(timeMs);       // LEARNBOT: the learning bot sets its inputs before the frame reads them
   try { tick(timeMs, frame); }
   catch (e) {
     const where = (e && e.stack ? String(e.stack).split('\n').find((l) => /:\d+:\d+/.test(l)) || '' : '').trim();
@@ -64129,6 +64130,7 @@ function tickSafe(timeMs, frame) {
       try { nvgPost(); eyeAdaptPost(); bodyCamLivePost(); } catch (e3) { /* flags only */ }
     }
   }
+  if (VRW.placed) vrWatchPost();                                 // AUTO RUN in the headset: the bot's body and view back after the draw
 }
 var TICK_AT = 0;                                                    // last game frame (the PVS bake goes slower while the game runs)
 function tick(timeMs) {
@@ -75047,7 +75049,8 @@ function botBodyTick(dt) {
   return true;
 }
 function botCamApply(dt) {
-  BCAM.want = !!(LB.mod && LB.mod.on && BCAM.view === '3p') && !renderer.xr.isPresenting && !playerState.dead && !SCOPE.desk;
+  BCAM.want = !!(LB.mod && LB.mod.on && (BCAM.view === '3p' || VRW.on)) && (VRW.on || !renderer.xr.isPresenting) && !playerState.dead && !SCOPE.desk;
+  if (VRW.on) { vrWatchView(dt); return true; }                  // the headset watches from beside it (VRW)
   BCAM.k = clamp(BCAM.k + (BCAM.want ? 1 : -1) * Math.min(Math.max(dt || 0, 0), 0.1) / C3.DUR);
   if (BCAM.k <= 0) { if (BCAM.has) { BCAM.has = false; BCAM.sp = 0; document.body.classList.remove('emo3p'); } return false; }
   const e = EMO.self.e; if (!e || !e.root.visible) return false;
@@ -75072,7 +75075,125 @@ function botCamApply(dt) {
   if (k > 0.25) c3HideMine();
   return true;
 }
-if (window.__cqcDev) Object.assign(window.__cqcDev, { BCAM, autoRunToggle, autoRunView, LB, EMO, HITCH, groundGroups: groups(GROUP.PROP, GROUP.STATIC) });   // the bot and its QA recorder (cqc/bot/qa.js) read these
+// AUTO RUN in the headset (VRW): the bot cannot move your head or your hands, so while it runs the game's frame logic
+// takes the computer path (renderer.xr.isPresenting reads false until the draw: the bot's look, WASD and desk hand),
+// and only the draw is the headset's: the rig goes to a viewpoint beside the bot and comes back after the draw (the
+// game, the men and the sounds keep the bot's position). Your gun goes to the bot's hand at the start and to its
+// holster / sling at the end (as entering VR does). Comfort: the view never turns by itself; it snaps (with a blink)
+// when the bot has turned over 60 deg away, and slides after it at a walking pace (a jump over 4 m blinks).
+// Controls in the headset: A / X switches follow (2.6 m back) and near (1.5 m, over the shoulder); right stick left /
+// right orbits 45 deg; hold B / Y 1 s to stop (your hands come back). The floating panel shows the bot and its QA.
+const VRW = { on: false, fake: false, real: false, placed: false, mode: 'follow', orbit: 0, yaw: 0, snap: true, fade: 0, hy0: null, hly: 0, holdT: 0, b4: false, sk: 0, rt: null,
+  FOLLOW: { back: 2.6, side: 0.5 }, NEAR: { back: 1.5, side: 0.45 }, LIFT: 0.25, SNAP: 1.05,
+  h: new THREE.Vector3(), t: new THREE.Vector3(), P: new THREE.Vector3(), hl: new THREE.Vector3(0, 1.6, 0), off: new THREE.Vector3(), q: new THREE.Quaternion(),
+  cp: new THREE.Vector3(), cq: new THREE.Quaternion(), rp: new THREE.Vector3(), rq: new THREE.Quaternion(), e: new THREE.Euler(), panel: null, pT: 0 };
+if (LEARNBOT_ON) {                                                // (the itch build never runs the bot: the property stays plain)
+  VRW.real = renderer.xr.isPresenting;
+  Object.defineProperty(renderer.xr, 'isPresenting', { configurable: true, enumerable: true, get() { return VRW.real && !VRW.fake; }, set(v) { VRW.real = v; } });
+}
+function vrWatchStart() {
+  VRW.on = true;
+  let gp = null;                                                  // the gun in your hand goes to the bot's (desk) hand
+  for (const h of vrHands) { if (!gp && h.prop && gunOf(h)) gp = h.prop; try { release(h); releaseDoor(h); } catch (e) { /* empty */ } }
+  headWorld(_head);
+  look.yaw = yawOf(camera); look.pitch = 0;
+  VRW.fake = true;                                                // from here this frame is the computer's (as leaving VR sets it up)
+  rig.rotation.set(0, 0, 0); rig.position.set(_head.x, level.floor, _head.z); resolveBody(rig.position); _vel.set(0, 0, 0);
+  camera.position.set(0, CONFIG.player.eyeHeight, 0); applyLook(); rig.updateMatrixWorld(true);
+  if (gp) try { itemGrab(deskHand, gp); } catch (e) { /* the bot takes one in the safe room */ }
+  VRW.hy0 = null; VRW.orbit = 0; VRW.snap = true; VRW.holdT = 0;
+}
+function vrWatchStop() {
+  VRW.on = false; VRW.fake = false; VRW.placed = false;
+  if (VRW.panel) VRW.panel.visible = false;
+  vignetteMat.uniforms.uFade.value = 0; vignette.visible = false;
+  if (!VRW.real) return;                                          // the session ended: leaving VR already set up the computer view
+  { const dg = gunOf(deskHand); if (dg) stowGun(dg); }            // as entering VR: the bot's gun to its holster / sling
+  release(deskHand);
+  camera.position.set(0, 0, 0); rig.rotation.y = look.yaw; _vel.set(0, 0, 0); handsLocoReset();
+  rig.updateMatrixWorld(true);
+}
+// Start of the frame: on / off, your buttons, then the computer path for the frame's logic.
+function vrWatchPre() {
+  const want = !!(LB.mod && LB.mod.on) && VRW.real;
+  if (want && !VRW.on) vrWatchStart(); else if (!want && VRW.on) vrWatchStop();
+  if (!VRW.on) return;
+  VRW.rt = renderer.getRenderTarget();                            // the headset's layer, set by three.js for this frame
+  VRW.fake = true;
+  const ses = renderer.xr.getSession(); if (!ses) return;
+  let a = false, b = false, sx = 0;
+  for (const src of ses.inputSources) {
+    const g = src.gamepad; if (!g) continue;
+    if (g.buttons[4] && g.buttons[4].pressed) a = true;
+    if (g.buttons[5] && g.buttons[5].pressed) b = true;
+    if (src.handedness === 'right' && g.axes.length > 2) sx = g.axes[2];
+  }
+  const now = performance.now() / 1000;
+  if (b) { if (!VRW.holdT) VRW.holdT = now; else if (now - VRW.holdT > 1) { VRW.holdT = 0; LB.mod.setOn(false); EMO.W.dirty = true; } } else VRW.holdT = 0;
+  if (a && !VRW.b4) { VRW.mode = VRW.mode === 'follow' ? 'near' : 'follow'; VRW.snap = true; }
+  VRW.b4 = a;
+  const sk = sx > 0.7 ? 1 : sx < -0.7 ? -1 : 0;
+  if (sk && sk !== VRW.sk) { VRW.orbit -= sk * Math.PI / 4; VRW.snap = true; }
+  VRW.sk = sk;
+}
+// Just before the draw: the viewpoint. Your head moves freely inside it (the rig carries your play space there).
+function vrWatchView(dt) {
+  dt = Math.min(Math.max(dt || 0, 0), 0.1);
+  camera.updateWorldMatrix(true, false);
+  VRW.cp.copy(camera.position); VRW.cq.copy(camera.quaternion); VRW.rp.copy(rig.position); VRW.rq.copy(rig.quaternion);
+  headWorld(VRW.h);
+  const yaw = look.yaw + VRW.orbit, fx = -Math.sin(yaw), fz = -Math.cos(yaw), M = VRW.mode === 'near' ? VRW.NEAR : VRW.FOLLOW;
+  VRW.t.set(VRW.h.x - fx * M.back - fz * M.side, VRW.h.y, VRW.h.z - fz * M.back + fx * M.side);
+  c3Clear(VRW.h, VRW.t);                                          // never through a wall
+  let dy = yaw - VRW.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  const jump = VRW.P.distanceToSquared(VRW.t) > 16;
+  if (VRW.snap || jump || Math.abs(dy) > VRW.SNAP) { VRW.yaw = yaw; VRW.P.copy(VRW.t); VRW.fade = 1; VRW.snap = false; }
+  else VRW.P.lerp(VRW.t, 1 - Math.exp(-dt * 2.5));
+  if (VRW.hy0 === null) VRW.hy0 = VRW.hly;                        // your facing when it started is "forward"
+  VRW.q.setFromAxisAngle(C3.up, VRW.yaw - VRW.hy0);
+  VRW.off.set(VRW.hl.x, 0, VRW.hl.z).applyQuaternion(VRW.q);
+  rig.position.set(VRW.P.x - VRW.off.x, VRW.rp.y + VRW.LIFT, VRW.P.z - VRW.off.z);
+  rig.quaternion.copy(VRW.q); rig.updateMatrixWorld(true);
+  VRW.placed = true;
+  VRW.fake = false;                                               // the draw is the headset's
+  if (VRW.rt) renderer.setRenderTarget(VRW.rt);                   // (the computer path may have left the canvas bound)
+  c3HideMine();
+  vignetteMat.uniforms.uFade.value = VRW.fade; vignette.visible = VRW.fade > 0.001;   // the blink: ours alone (the headset's comfort vignette runs on the VR path, off while it watches)
+  VRW.fade = Math.max(0, VRW.fade - dt / 0.25);
+  vrPanelTick(dt);
+}
+// After the draw: your headset's pose noted, the bot's view and body back for the next frame.
+function vrWatchPost() {
+  VRW.placed = false;
+  VRW.hl.copy(camera.position); VRW.hly = VRW.e.setFromQuaternion(camera.quaternion, 'YXZ').y;
+  camera.position.copy(VRW.cp); camera.quaternion.copy(VRW.cq);
+  rig.position.copy(VRW.rp); rig.quaternion.copy(VRW.rq); rig.updateMatrixWorld(true);
+  camera.updateMatrixWorld();
+}
+// The floating panel: 1 m ahead, low left of the view's facing; the bot's life, what it is doing, the QA found so far.
+function vrPanelTick(dt) {
+  if (!VRW.panel) {
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 288;
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.315), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false }));
+    m.renderOrder = 999; m.frustumCulled = false; m.userData.cv = cv; scene.add(m); VRW.panel = m;
+  }
+  const m = VRW.panel, fx = -Math.sin(VRW.yaw), fz = -Math.cos(VRW.yaw);
+  m.visible = true;
+  m.position.set(VRW.P.x + fx * 1.0 + fz * 0.45, rig.position.y + VRW.hl.y - 0.38, VRW.P.z + fz * 1.0 - fx * 0.45);
+  m.rotation.set(-0.3, VRW.yaw, 0, 'YXZ');
+  if ((VRW.pT -= dt) > 0) return;
+  VRW.pT = 0.5;
+  const c = m.userData.cv.getContext('2d'), S = LB.mod && LB.mod.stats ? LB.mod.stats() : null;
+  c.clearRect(0, 0, 512, 288); c.fillStyle = 'rgba(10,12,14,0.78)'; c.beginPath(); c.roundRect(0, 0, 512, 288, 18); c.fill();
+  c.fillStyle = '#dfe4e8'; c.font = '700 26px system-ui, sans-serif'; c.fillText('AUTO RUN · ' + (VRW.mode === 'near' ? 'NEAR' : 'FOLLOW'), 20, 40);
+  c.font = '22px system-ui, sans-serif';
+  const L = S ? [`life ${S.life} · ${S.rooms} rooms · ${S.kills} kills · hp ${S.hp}`, `doing: ${S.st}`, `best: ${S.best}`, S.last ? `last: ${S.last}`.slice(0, 44) : '', `QA: ${S.qa}`] : ['loading the bot'];
+  L.forEach((t, i) => c.fillText(t, 20, 80 + i * 32));
+  c.fillStyle = '#9fb'; c.font = '19px system-ui, sans-serif'; c.fillText('A/X view · stick orbit · hold B/Y 1 s: stop', 20, 272);
+  m.material.map.needsUpdate = true;
+}
+if (window.__cqcDev) Object.assign(window.__cqcDev, { BCAM, VRW, autoRunToggle, autoRunView, LB, EMO, HITCH, groundGroups: groups(GROUP.PROP, GROUP.STATIC) });   // the bot and its QA recorder (cqc/bot/qa.js) read these
 // Free camera (computer, pad, phone): the walking input moves the orbit target along the ground, relative to the camera's
 // facing; at most FREE_MAX from your body and never past a wall (ray from your body, stopped short). C3.t = your body point.
 function c3FreeMove(dt, want) {
