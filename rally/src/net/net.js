@@ -21,6 +21,7 @@
 import * as THREE from 'three';
 import { worldCode, parseWorldCode, GEN_VERSION } from '../gen/world.js';
 import { buildRoad } from '../gen/road.js';
+import { finishS } from '../stage/finish.js';
 import { buildCar } from '../car/carModel.js';
 import { ClockSync } from './clock.js';
 import { PoseBuffer } from './interp.js';
@@ -119,7 +120,7 @@ export class Net {
       // canonical world: exactly what the stage code rebuilds on the clients (a numeric seed and
       // its text hash differently, so the host never races on a world its code cannot reproduce)
       world = parseWorldCode(worldCode(world));
-      this.world = world; this.road = buildRoad(world); this.profile = stageProfile(this.road); this.finishS = this.road.L - 60;
+      this.world = world; this.road = buildRoad(world); this.profile = stageProfile(this.road); this.finishS = finishS(this.road);
       let want = /^\d{4,6}$/.test(String(code || '')) ? String(code) : null;
       for (let tries = 0; ; tries++) {
         this.code = want || String(1000 + (Math.random() * 9000 | 0));
@@ -171,7 +172,7 @@ export class Net {
     const world = parseWorldCode(w.code);
     if (worldCode(world) !== w.code) throw new Error(`The host's stage code ${w.code} does not read the same on this page: both reload the page`);
     if (first) {
-      this.world = world; this.road = buildRoad(world); this.finishS = this.road.L - 60;
+      this.world = world; this.road = buildRoad(world); this.finishS = finishS(this.road);
       const prof = stageProfile(this.road); if (this.opts.profileSalt) prof.pts[1][0] += 50;
       if (!sameStage(prof, w.prof)) throw new Error(`Stage ${w.code} builds differently on this page than on the host's (same generator name, different code): both reload the page`);
     } else if (worldCode(this.world) !== w.code) throw new Error('The host now runs a different stage');
@@ -320,6 +321,13 @@ export class Net {
   }
   applyRace(r) { if (!r) return; this.race = { run: r.run | 0, phase: r.phase, at: +r.at || 0, entrants: r.entrants || [], finish: +r.finish || 0 }; }
 
+  // the run's results for the results panels (src/ui/results.js, src/xr/vrresults.js): finishers by time, then the rest
+  resultRows() {
+    const order = { fin: 0, racing: 1, rej: 2, dnf: 3 }, list = this.results.list.slice().sort((a, b) => (order[a.st] - order[b.st]) || (a.time - b.time));
+    const best = list[0]?.st === 'fin' ? list[0].time : 0; let pos = 0;
+    return list.map(e => ({ me: e.id === this.id, name: String(e.name), pos: e.st === 'fin' ? ++pos : 0,
+      text: e.st === 'fin' ? fmtTime(e.time) + (pos > 1 ? `  +${(e.time - best).toFixed(2)}` : '') : e.st === 'racing' ? 'on the stage' : e.st === 'rej' ? 'refused' : 'DNF' }));
+  }
   // ---- host: roster, start, finish checks ---------------------------------------------------
   rosterList() {
     const me = { id: this.id, name: this.name, role: 'driver', host: true, loaded: this.loaded, ping: 0, ph: this.st?.phase || 'loading', seated: this.seated };

@@ -6,12 +6,13 @@
 //   MiniMap                 the in-game map: a small canvas, heading-up, redrawn at ~10 Hz from one
 //                           cached Path2D (no per-frame allocation), the car and the other drivers
 import { DS } from '../gen/road.js';
+import { finishS } from '../stage/finish.js';
 
 const C = { bg: '#0b0f14', road: '#e9edf1', edge: '#05070a', done: '#ffcf4a', start: '#3ecf6e', finish: '#ff5a4f', split: '#58a6ff', ink: '#c5ced8', mute: '#6f7c89', grid: '#1a222b' };
 const GRADE_COL = { hairpin: '#ff5a4f', 1: '#ff7b3a', 2: '#ffb23a', 3: '#ffd84a' };
 
 // Split points: every third of the stage, rounded to 100 m (the HUD and results time them).
-export const splitsOf = road => [1, 2].map(k => Math.round(road.L * k / 3 / 100) * 100);
+export const splitsOf = road => [1, 2].map(k => Math.round(finishS(road) * k / 3 / 100) * 100);   // split timing points: thirds of the timed stage
 
 export function stageMap(road, notes = []) {
   const step = Math.max(1, Math.round(10 / DS)), pts = [];   // one point every 10 m is plenty for a map
@@ -23,7 +24,7 @@ export function stageMap(road, notes = []) {
   const at = s => { const n = Math.max(0, Math.min(road.N - 1, Math.round(s / DS))); return [road.x[n], road.z[n], road.y[n]]; };
   const corners = notes.filter(n => n.kind === 'corner' && (n.grade === 'hairpin' || +n.grade <= 3)).map(n => ({ s: n.apex ?? n.s, grade: n.grade, side: n.side, p: at(n.apex ?? n.s) }));
   const path = new Path2D(); for (let i = 0; i < pts.length; i += 3) i ? path.lineTo(pts[i], pts[i + 1]) : path.moveTo(pts[i], pts[i + 1]);
-  return { L: road.L, pts, path, minX, maxX, minZ, maxZ, minY, maxY, splits: splitsOf(road).map(s => ({ s, p: at(s) })), corners, start: at(0), finish: at(road.L - 60), finishS: road.L - 60 };
+  return { L: road.L, pts, path, minX, maxX, minZ, maxZ, minY, maxY, splits: splitsOf(road).map(s => ({ s, p: at(s) })), corners, start: at(0), finish: at(finishS(road)), finishS: finishS(road) };
 }
 
 // Full map. opts: { profile: true, carS: metres driven (shows progress), title }

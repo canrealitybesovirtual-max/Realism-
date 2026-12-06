@@ -392,9 +392,10 @@ export function setupLook(renderer, scene, camera, q, sky) {
   renderer.toneMapping = THREE.AgXToneMapping;
   // metering: a mid-grey (0.18) surface under the scene's horizontal irradiance maps to ~mid grey
   const P = new URLSearchParams(location.search);
-  // partial adaptation: the eye / camera opens up under cloud but a rainy day still reads darker
+  // partial adaptation: the eye / camera opens up under cloud but a rainy day still reads darker (0.75: rain about
+  // -0.3 EV against a clear day, not -0.5: the darker ground then reads as wet, not as murk)
   const E = Math.max(0.2, sky.eTotal ?? 3.2), Eref = 3.2;
-  LOOK.exposure = (Math.PI / Eref) * 1.15 * Math.pow(Eref / E, 0.62) * (sky.exposureK ?? 1);
+  LOOK.exposure = (Math.PI / Eref) * 1.15 * Math.pow(Eref / E, 0.75) * (sky.exposureK ?? 1);
   renderer.toneMappingExposure = LOOK.exposure * (P.has('exp') ? +P.get('exp') : 1);
   if (q.shadows > 0) {
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;

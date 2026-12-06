@@ -10,7 +10,7 @@ import { installFog, setupLook, prepObject, addShadowOnly, lookUpdate, render, L
 import { buildVegLib } from './render/veg.js';
 import { Chunks } from './world/chunks.js';
 import { Vehicle, CAR } from './car/vehicle.js';
-import { buildCar } from './car/carModel.js';
+import { buildCar, CARS } from './car/carModel.js';
 import { Input } from './input.js';
 import { Fx } from './fx/fx.js';
 import { Weather } from './fx/weather.js';
@@ -23,7 +23,7 @@ import { VRSeat, requestVR } from './xr/vr.js';
 import { autopilot } from './car/autopilot.js';
 import { settings, change as setSetting, onSettings, openSettings, speedOut, applyHud } from './ui/settings.js';
 import { applyAssists } from './car/assists.js';
-import { applySetup, startDamage, parTime } from './car/setup.js';
+import { applySetup, startDamage, parTime, award, getGarage } from './car/setup.js';
 import { DesktopView, hudAids } from './view.js';
 import { initFlow, leaveFlow, carLook, todSun } from './ui/flow.js';   // pre-race flow: title, stage, car, drive
 import { applyLook } from './ui/turntable.js';
@@ -34,7 +34,11 @@ import { MapBoard, startVRLoading } from './ui/mapboard.js';
 import { PreStage } from './ui/prestage.js';
 import { CarEntry } from './ui/entry.js';
 import { openGarage, garageOpen } from './ui/garage.js';
-import { showResults } from './ui/results.js';
+import { showResults, closeResults, resultsOpen } from './ui/results.js';
+import { VRResults } from './xr/vrresults.js';
+import { finishS, stopS, stopControl } from './stage/finish.js';   // flying finish, stop control, the auto-brake after the line
+import { recordRun, bestRun, topRuns, fmtTime, fmtDelta } from './stage/times.js';   // saved times per stage code + car
+import { nextStageCode, stageParams } from './ui/seeds.js';
 import { buildNotes } from './pacenotes.js';
 import { CHUNK } from './gen/chunk.js';
 
@@ -65,6 +69,7 @@ let G = null;
 $('play').onclick = () => start(false);
 $('vr').onclick = () => { const req = requestVR(); start(true, null, req).catch(e => { console.error(e); $('load').textContent = 'Could not start: ' + (e.message || e); }).finally(() => { if (!G) req.then(s => s?.end().catch(() => {})); }); };   // ask for the session inside the click (WebXR needs the gesture); a start that fails or stops in the menu ends it
 if (params.has('auto')) setTimeout(() => start(false), 50);
+else if (sessionStorage.getItem('rally.autostart')) { sessionStorage.removeItem('rally.autostart'); setTimeout(() => start(false), 50); }   // results screen "Next stage" (desktop): the next stage starts at once
 if (params.has('mods')) document.getElementById('modsBox').open = true;
 
 async function start(vr, override, xrReq) {
@@ -129,11 +134,14 @@ async function start(vr, override, xrReq) {
   const mpWalk = !!net && walkOn && net.role !== 'codriver';   // multiplayer: walk round in the lobby, get in; the host's start waits for everyone seated (src/net/net.js)
   if (net) net.walk = mpWalk;
   const splits = splitsOf(road), minimap = new MiniMap(smap); let showMap = true;
-  const st = { t: 0, phase: 'loading', count: 3, finish: road.L - 60, best: +localStorage.getItem('rally.best.' + worldCode(world)) || 0, split: [] };
+  // saved times (src/stage/times.js): keyed by the full stage code and the car; autopilot runs are not saved (?record: tests)
+  const code = worldCode(world), carId = sel.car || 'fabia', recordOn = !apK || params.has('record'), pb = bestRun(code, carId);
+  const st = { t: 0, phase: 'loading', count: 3, finish: finishS(road), stop: stopS(road), best: pb?.time || 0, bestSplits: pb?.splits || [], split: [] };
   G = { renderer, scene, camera, world, road, chunks, veh, car, q, st, net, input, rig, vrs };
   $('menu').style.display = 'none';
   const audio = new CarAudio(world); audio.start(); stage.audio = audio;
-  { const shot = audio.shot?.bind(audio); if (shot) audio.shot = (n, o) => { if (/^antilag\//.test(n)) car.backfire?.(1); return shot(n, o); }; }   // a flame at the tailpipe with every recorded bang / pop (src/car/carModel.js) pace.useAudio(audio.ctx, audio.voice);   // recorded engine / surfaces / crowd, recorded co-driver words
+  { const shot = audio.shot?.bind(audio); if (shot) audio.shot = (n, o) => { if (/^antilag\//.test(n)) car.backfire?.(1); return shot(n, o); }; }   // a flame at the tailpipe with every recorded bang / pop (src/car/carModel.js)
+  pace.useAudio(audio.ctx, audio.voice);   // recorded engine / surfaces / crowd, recorded co-driver words
   const applyAudio = () => { if (audio.out) audio.out.gain.value = 0.5 * settings.volume; pace.on = settings.voice; pace.setVolume(settings.volume * settings.volVoice); pace.leadK = settings.paceTiming;
     for (const b of [audio.world3d, audio.dry]) if (b) b.gain.value = settings.volAmbient; audio.mix = { engine: settings.volEngine, effects: settings.volEffects }; }; applyAudio();   // engine / effects mix: read by src/fx/audio.js
   await stage.ready.catch(e => console.warn('stage dressing', e)); LS.mark('stage dressing', 0.8, 'Compiling shaders');
@@ -145,8 +153,8 @@ async function start(vr, override, xrReq) {
   const prof = $('prof'); let showProf = params.has('prof');
   const note = (t, ms = 1600) => { $('note').textContent = t; clearTimeout(note.h); note.h = setTimeout(() => $('note').textContent = '', ms); };
   // pause menu (src/ui/pause.js): Esc / pad Menu / on-screen button. Solo: the stage freezes while it is open.
-  const resetToRoad = () => { veh.resetTo(Math.max(10, veh.s - 10), 0); st.t += 5; st.pen = (st.pen || 0) + 5; note('Reset +5 s'); };
-  const restartStage = () => { if (entry.active) entry.stop(); veh.resetTo(20, 0); veh.impacts.length = 0; for (const k of Object.keys(veh.damage)) veh.damage[k] = 0; startDamage(veh); car.repair(); stage.reset(); globalThis.speechSynthesis?.cancel(); Object.assign(st, { t: 0, pen: 0, split: [], phase: st.phase === 'loading' ? 'loading' : 'count', cd: params.has('nocount') ? 0.01 : 3.5, lastC: null }); pace.reset(veh.s); $('pace').textContent = ''; view.reset(); note('Restart'); };
+  const resetToRoad = () => { veh.resetTo(Math.max(10, veh.s - 10), 0); if (st.phase === 'run') { st.t += 5; st.pen = (st.pen || 0) + 5; st.resets = (st.resets || 0) + 1; note('Reset +5 s'); } else note('Reset'); };   // after the finish: no penalty
+  const restartStage = () => { if (entry.active) entry.stop(); veh.resetTo(20, 0); veh.impacts.length = 0; for (const k of Object.keys(veh.damage)) veh.damage[k] = 0; startDamage(veh); car.repair(); stage.reset(); globalThis.speechSynthesis?.cancel(); Object.assign(st, { t: 0, pen: 0, resets: 0, jump: false, countS: null, split: [], splitDelta: null, res: null, shown: false, stopped: false, phase: st.phase === 'loading' ? 'loading' : 'count', cd: params.has('nocount') ? 0.01 : 3.5, lastC: null }); closeResults(); vres?.hide(); pace.reset(veh.s); $('pace').textContent = ''; view.reset(); note('Restart'); };
   const pause = new PauseMenu({ pause: () => { if (!net) { audio.ctx?.suspend?.(); globalThis.speechSynthesis?.pause(); } }, resume: () => { audio.ctx?.resume?.(); globalThis.speechSynthesis?.resume(); }, restart: restartStage, reset: resetToRoad, quit: () => quitToMenu(renderer, net), canRestart: () => net ? 'Multiplayer: the host starts each run.' : true,
     map: () => ({ m: smap, s: veh.s }), garage: o => openGarage({ ...o, veh, world }), canGarage: () => !net && st.phase !== 'run' && st.phase !== 'count' });
   G.pause = pause; G.restart = restartStage; vrs.pause = pause;
@@ -162,9 +170,59 @@ async function start(vr, override, xrReq) {
   };
   prestage.paused = () => pause.isOpen || garageOpen(); prestage.entry = entry; entry.paused = () => pause.isOpen; G.prestage = prestage; G.entry = entry; G.minimap = minimap;
   const ghostPts = [], ghosts = () => { ghostPts.length = 0; if (net) for (const g of net.ghosts.values()) if (g.ok && g.proxy?.p) ghostPts.push(g.proxy.p); return ghostPts; };
-  const finishRun = newBest => {   // solo results: prize money, carried damage (src/ui/results.js)
-    const r = { finished: true, time: st.t, best: st.best, newBest, par: parTime(road, world), km: road.L / 1000, resets: Math.round((st.pen || 0) / 5), damage: { ...veh.damage }, splits: st.split, noPrize: apK ? 'Autopilot run: no prize money.' : '' };
-    setTimeout(() => { if (st.phase === 'done' && !renderer.xr.isPresenting) showResults(r, { restart: restartStage, garage: o => openGarage({ ...o, veh, world }), quit: () => quitToMenu(renderer, net) }); else if (st.phase === 'done' && !apK) note('Prize money in the garage', 4000); }, 1800);
+  // ---- the finish (solo and multiplayer): save the run, prize money, results panels
+  const vres = new VRResults(vrs); G.vres = vres;   // src/xr/vrresults.js: the results in the headset
+  const leaveTo = p => { for (const k of ['auto', 'autopilot', 'nocount', 'at', 'emulate', 'record', 'step', 'prestage']) p.delete(k); quitToMenu(renderer, net, p); };
+  const finishRun = () => {
+    const time = st.t, pen = st.pen || 0, dist = st.finish - (st.s0 ?? 20), dmg = Math.max(veh.damage.front, veh.damage.rear, veh.damage.left, veh.damage.right) || 0, g = getGarage();
+    const run = { time, splits: st.split.map(x => x.t), pen, resets: st.resets || 0, jump: !!st.jump, dmg: +dmg.toFixed(3), avg: +(dist / Math.max(1, time)).toFixed(2), mp: !!net,
+      setup: [`tyres ${g.setup.tyre}`, ...Object.entries(g.owned).filter(([, t]) => t > 0).map(([k, t]) => `${k} ${t}`)].join(', '),
+      assists: [...['tc', 'abs', 'esc', 'brakeAssist', 'counterSteer'].filter(k => settings[k] && settings[k] !== 'off').map(k => `${k} ${settings[k]}`), `gears ${settings.gears}`, apK ? 'autopilot' : ''].filter(Boolean).join(', ') };
+    const rec = recordOn ? recordRun(code, carId, run) : { run: { date: Date.now(), ...run }, rank: 0, count: 0, prevBest: pb, newBest: false, top: topRuns(code, carId) };
+    if (rec.newBest) { st.best = time; st.bestSplits = run.splits; }
+    const par = parTime(road, world), prize = !net && recordOn ? award({ finished: true, time, par, km: dist / 1000, resets: run.resets, damage: { ...veh.damage } }) : null;   // credited now (desktop and headset)
+    const avg = speedOut(run.avg);
+    st.res = { ...rec, time, pen, resets: run.resets, jump: run.jump, dmg, par, km: dist / 1000, avgText: `${avg.v.toFixed(1)} ${avg.unit}`, code, car: carId, carName: CARS[carId]?.name || carId,
+      stage: `${B.name} · ${(st.finish / 1000).toFixed(1)} km · seed ${world.seedText}`, splits: st.split.filter(x => x.t != null).map((x, i) => ({ s: x.s, t: x.t, best: Number.isFinite(pb?.splits?.[i]) ? pb.splits[i] : null })),
+      prize, noPrize: net ? 'Multiplayer: no prize money.' : !recordOn ? 'Autopilot run: no prize money, the time is not saved.' : '' };
+    return st.res;
+  };
+  // at the line: the clock stops at the interpolated crossing, a beep, the co-driver calls it
+  const onFinish = t => {
+    st.phase = 'done'; st.t = t; st.finT = performance.now(); st.stopped = false; st.shown = false;
+    const r = finishRun(); audio.beep(1200); pace.finish(r.newBest && !!r.prevBest);
+    if (!net) note(`FINISH  ${fmtTime(st.t)}${r.prevBest ? '  ' + (r.newBest ? 'NEW BEST ' : '') + fmtDelta(st.t - r.prevBest.time) : ''}`, 8000);
+  };
+  const onSplit = (x, t) => {
+    const i = st.split.length, b = st.bestSplits[i], d = Number.isFinite(b) ? t - b : null;
+    st.split.push({ s: x, t }); st.splitDelta = d; st.splitN = i + 1; st.splitAt = performance.now();
+    note(`SPLIT ${i + 1}  ${fmtTime(t)}${d != null ? '  ' + fmtDelta(d) : ''}`, 4000);
+  };
+  // after veh.update: split points and the finish line crossed in this frame, the time interpolated between the
+  // two frames (the clock already holds the end of this frame). A big jump of the road match (> 40 m in a
+  // frame) is no crossing; past the line without one (a reset, a jump), the clock stops at once.
+  const timing = (s0, s1, wall) => {
+    if (st.phase !== 'run') return;
+    const ds = s1 - s0, at = x => st.t - wall * (1 - Math.min(1, Math.max(0, (x - s0) / Math.max(1e-6, ds))));
+    while (st.split.length < splits.length && s1 >= splits[st.split.length]) { const x = splits[st.split.length]; onSplit(x, s0 < x && ds < 40 ? at(x) : st.t); }
+    if (net) return;   // multiplayer: src/net/net.js times the finish (the host verifies it)
+    if (s0 < st.finish && s1 >= st.finish && ds < 40) onFinish(at(st.finish));
+    else if (s1 >= st.finish && s1 < st.finish + 80 && Math.abs(veh.d) < 30) onFinish(st.t);
+  };
+  // after the line: the auto-brake to the stop control; the results once the car stands (or after 9 s)
+  const results = {
+    restart: () => { if (net) { if (net.isHost) net.requestStart(); } else restartStage(); },
+    next: () => { const p = stageParams(nextStageCode(code), new URLSearchParams(location.search)); p.set('step', 'drive'); if (!renderer.xr.isPresenting) sessionStorage.setItem('rally.autostart', '1'); leaveTo(p); },
+    quit: () => quitToMenu(renderer, net),
+    canRestart: () => !net || net.isHost ? true : 'The host starts the next run',
+    room: net ? () => net.resultRows() : null,
+  };
+  const doneTick = (I, xr) => {
+    if (stopControl(I, veh.s, veh.speed, st.stop)) st.stopped = true;
+    if (st.shown || !st.res || (!st.stopped && performance.now() - st.finT < 9000) || pause.isOpen) return;
+    st.shown = true;
+    if (xr) vres.show(st.res, { ...results, garage: net ? null : () => { const p = stageParams(code, new URLSearchParams(location.search)); p.set('step', 'car'); leaveTo(p); } });   // the garage is a 2D panel: the menu's Car step
+    else showResults(st.res, { ...results, garage: net ? null : o => openGarage({ ...o, veh, world }) });
   };
    // VR: the pause menu as an in-world panel
   if (vr) await vrs.enter(xrReq);
@@ -181,6 +239,8 @@ async function start(vr, override, xrReq) {
     for (const e of input.events()) {
       if ((e === 'Escape' && !xr) || e === 'VRMenu') { pause.toggle(); continue; }   // pause menu; in the headset (hold Y) it is the in-world panel, src/xr/vrpanel.js
       if (pause.isOpen || pause.justClosed) continue;           // menu input is not driving input (Enter / pad A on a menu button must not start the race or call a note)
+      if (vres.open && xr) { if (e === 'KeyE') vres.press(0); else if (e === 'KeyQ') vres.press(1); if (e === 'KeyE' || e === 'KeyQ' || e === 'KeyR') continue; }   // results in the headset: A restart, B next stage
+      if (resultsOpen()) continue;   // the desktop results panel has the keys
       if (net && (entry.active || (prestage.active && prestage.near)) && /^(Enter|NumpadEnter|KeyE|KeyF)$/.test(e)) continue;   // multiplayer lobby: at the door these get in (src/ui/prestage.js), not start the race
       if (net?.key(e)) continue;   // multiplayer: start (host), board, spectate target, co-driver calls
       if (vrs.key(e)) continue;     // VR recentre (right stick click / Home), horizon lock (left stick click / J)
@@ -194,22 +254,29 @@ async function start(vr, override, xrReq) {
     // stage phases (solo with the pause menu open: nothing moves)
     const frozen = !net && pause.isOpen;
     if (frozen) { /* paused */ }
-    else if (net) { net.phases(st, veh, inp, dt, mpCtx); if (mpWalk) mpLobby(); }   // host-authoritative countdown, finish checks, spectating; the lobby walk-round
+    else if (net) { const ph = st.phase; net.phases(st, veh, inp, dt, mpCtx); if (mpWalk) mpLobby();   // host-authoritative countdown, finish checks, spectating; the lobby walk-round
+      if (st.phase === 'run' && ph !== 'run') { st.s0 = veh.s; st.split = splits.filter(x => x <= veh.s + 1).map(x => ({ s: x, t: null })); st.splitDelta = null; st.resets = 0; }   // a new run
+      if (st.phase === 'done' && net.role !== 'codriver' && !net.riding) {
+        if (ph === 'run') { st.finT = performance.now(); st.stopped = false; st.shown = false; finishRun(); audio.beep(1200); pace.finish(st.res.newBest && !!st.res.prevBest); }   // the local copy of the time (the host verifies the official one)
+        Object.assign(veh.in, inp); doneTick(veh.in, xr);
+      } }
     else if (st.phase === 'loading') {   // pre-stage: walk round the car as soon as the ground around it is in; the start waits for the rest
       const walk = preOn ? nearFrac(chunks, veh.p, WALK_R, false) : 0, all = (frames & 7) === 0 || walk >= 1 ? nearFrac(chunks, veh.p, startR(q), !preOn) : -1;
       if (all >= 0) board.progress(0.9 + 0.09 * (preOn ? walk : all), preOn ? 'Ground around the car' : 'Terrain near the start');
       if (walk >= 1 || all >= 1) { LS.hide(); if (preOn) { st.phase = 'prestage'; st.ready = false; vload?.stop(); board.standing(); scene.add(board.group); prestage.begin(); } else { st.phase = 'count'; st.cd = params.has('nocount') ? 0.01 : 3.5; } }
       veh.in.throttle = veh.in.brake = 0; veh.in.handbrake = 1; }
-    else if (st.phase === 'count') { st.cd -= dt; const c = Math.ceil(st.cd); if (c !== st.lastC && c >= 0) { note(c ? String(c) : 'GO', 900); st.lastC = c; audio.beep(c ? 600 : 1200); pace.count(c); } if (st.cd <= 0) { st.phase = 'run'; pace.reset(veh.s); } Object.assign(veh.in, { throttle: inp.throttle * 0.6, brake: 0, steer: 0, handbrake: 1 }); }
+    else if (st.phase === 'count') { st.cd -= dt; const c = Math.ceil(st.cd); if (c !== st.lastC && c >= 0) { note(c ? String(c) : 'GO', 900); st.lastC = c; audio.beep(c ? 600 : 1200); pace.count(c); }
+      st.countS ??= veh.s; if (!st.jump && veh.s - st.countS > 1.5) { st.jump = true; st.pen = (st.pen || 0) + 10; st.t += 10; note('Jump start +10 s', 2500); }   // moved off the line before GO
+      if (st.cd <= 0) { st.phase = 'run'; st.s0 = veh.s; st.split = splits.filter(x => x <= veh.s + 1).map(x => ({ s: x, t: null })); pace.reset(veh.s); } Object.assign(veh.in, { throttle: inp.throttle * 0.6, brake: 0, steer: 0, handbrake: 1 }); }
     else if (st.phase === 'entry') { veh.in.throttle = veh.in.brake = veh.in.steer = 0; veh.in.handbrake = 1; }
     else if (st.phase === 'prestage') { veh.in.throttle = veh.in.brake = veh.in.steer = 0; veh.in.handbrake = 1;
       if (!st.ready && (frames & 7) === 0) { const f = nearFrac(chunks, veh.p, startR(q), false); st.ready = f >= 1; board.progress(st.ready ? 1 : 0.9 + 0.09 * f, 'Streaming the stage', st.ready ? (xr ? 'Ready: walk to the driver\'s door, A gets in' : 'Ready: walk to the driver\'s door, F gets in') : 'Walk round the car while the stage loads'); }
       board.tick(); }
-    else if (st.phase === 'run') { Object.assign(veh.in, apK ? autopilot(veh, road, apK) : inp); st.t += wall;
-      if (st.split.length < splits.length && veh.s >= splits[st.split.length]) { st.split.push({ s: splits[st.split.length], t: st.t }); note(`SPLIT ${st.split.length}  ${fmt(st.t)}`, 2500); } if (veh.s >= st.finish) { st.phase = 'done'; const b = st.best ? Math.min(st.best, st.t) : st.t; localStorage.setItem('rally.best.' + worldCode(world), b); const nb = !st.best || st.t < st.best; note(`FINISH  ${fmt(st.t)}${st.best && st.t < st.best ? '  NEW BEST' : ''}`, 8000); st.best = b; if (!net) finishRun(nb); } }
-    else { Object.assign(veh.in, { throttle: 0, brake: 0.6, steer: inp.steer, handbrake: 0 }); }
+    else if (st.phase === 'run') { Object.assign(veh.in, apK ? autopilot(veh, road, apK) : inp); st.t += wall; }   // splits and the finish: timing() after the car moved
+    else { Object.assign(veh.in, apK ? autopilot(veh, road, apK) : inp); doneTick(veh.in, xr); }   // 'done': drive on to the stop control (auto-brake), then the results
     if (st.phase !== 'loading') LS.hide();   // multiplayer phases leave 'loading' in src/net/net.js
-    if (net?.riding) net.applyDriver(veh); else if (!frozen) veh.update(wall);   // sim time = wall time (stalls > 0.1 s dropped)   // co-driver / spectator ride in another car
+    const sPrev = veh.s;
+    if (net?.riding) net.applyDriver(veh); else if (!frozen) { veh.update(wall); timing(sPrev, veh.s, wall); }   // sim time = wall time (stalls > 0.1 s dropped)   // co-driver / spectator ride in another car
     if (st.phase === 'run') pace.update(veh.s, veh.speed);
     // damage feedback
     while (veh.impacts.length) { const h = veh.impacts.shift(); car.dent(h.local, h.k); fx.impact(veh, h); audio.impact(h.k, h.what); vrs.impact(h.k); }
@@ -228,6 +295,8 @@ async function start(vr, override, xrReq) {
     car.cockpit.visible = inCar || outside; car.setView?.(outside ? 'pre' : inCar ? 'cockpit' : 'chase');
     if (q.carLite) contact.visible = outside || !inCar;   // Quest: the under-car occlusion cannot be seen from the seat
     vrs.update(dt, veh, st, road, note);   // XR only: wheel follows the hands, dash HUD, haptics, jolt vignette, foveation
+    if (st.shown && st.phase !== 'done') { st.shown = false; closeResults(); vres.hide(); }   // a new run (multiplayer: the host's start) closes the results
+    if (xr) vres.update(pause.isOpen); else if (vres.open) { vres.hide(); st.shown = false; }   // left the headset: the desktop panel instead
     const loadingFast = st.phase === 'loading' && !xr;   // behind the loading screen: build chunks with most of the frame, draw only now and then
     const vrLoading = st.phase === 'loading' && xr && vload;   // headset: only the map panel is drawn, so most of the frame builds chunks
     chunks.update(veh.p, veh.v, loadingFast ? 20 : vrLoading ? 12 : st.phase === 'prestage' && !st.ready ? q.budgetMs * 1.5 : q.budgetMs); chunks.vegUpdate(camera);
@@ -242,7 +311,7 @@ async function start(vr, override, xrReq) {
     minimap.visible = !xr && showMap && settings.hud && settings.miniMap !== false && st.phase !== 'loading' && !outside;
     if (!xr && showMap && st.phase !== 'loading') minimap.update(dt, veh.p, veh.forward, veh.s, ghosts());
     const gear = veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : veh.gear - 1;
-    if (!xr && (frames & 3) === 0) setHud(`<div class="big">${Math.round(speedOut(veh.speed).v)}<span style="font-size:16px"> ${speedOut(veh.speed).unit}</span></div>gear ${gear}${veh.auto ? ' A' : ''} · ${Math.round(veh.rpm)} rpm<br>${fmt(st.t)} · ${(veh.s / 1000).toFixed(2)} / ${(road.L / 1000).toFixed(1)} km${st.best ? ' · best ' + fmt(st.best) : ''}<br>${dmgText(veh.damage)}${net ? '<br>' + net.status() : ''}<br>${veh.gripText()}<br>${hudAids(veh, speedOut)}`);   // ~15 Hz, and only when the text changed (innerHTML re-layouts the HUD)
+    if (!xr && (frames & 3) === 0) setHud(`<div class="big">${Math.round(speedOut(veh.speed).v)}<span style="font-size:16px"> ${speedOut(veh.speed).unit}</span></div>gear ${gear}${veh.auto ? ' A' : ''} · ${Math.round(veh.rpm)} rpm<br>${fmt(st.t)} · ${(veh.s / 1000).toFixed(2)} / ${(st.finish / 1000).toFixed(1)} km${st.best ? ' · best ' + fmt(st.best) : ''}${splitHud(st)}<br>${dmgText(veh.damage)}${net ? '<br>' + net.status() : ''}<br>${veh.gripText()}<br>${hudAids(veh, speedOut)}`);   // ~15 Hz, and only when the text changed (innerHTML re-layouts the HUD)
     const t1 = performance.now();
     if (vrLoading) vload.render();
     const still = frozen && !xr ? (st.stillN = (st.stillN || 0) + 1) : (st.stillN = 0);   // solo pause on the desktop: nothing moves, the canvas keeps the last image
@@ -257,15 +326,16 @@ async function start(vr, override, xrReq) {
   });
 }
 // Quit to the menu: close the race and the headset session, reload the page without the autostart flags.
-function quitToMenu(renderer, net) {
+function quitToMenu(renderer, net, p = null) {
   try { net?.close(); } catch { /* already gone */ }
   try { renderer.xr.getSession?.()?.end(); } catch { /* no session */ }
   renderer.setAnimationLoop(null);
-  const p = new URLSearchParams(location.search); for (const k of ['auto', 'autopilot', 'nocount', 'at', 'emulate']) p.delete(k);
+  if (!p) { p = new URLSearchParams(location.search); for (const k of ['auto', 'autopilot', 'nocount', 'at', 'emulate', 'record']) p.delete(k); }
   location.href = location.pathname + (p.toString() ? '?' + p : '');
 }
 const qY180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
-const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+const fmt = fmtTime;
+const splitHud = st => st.splitDelta != null && performance.now() - st.splitAt < 10000 ? ` · <b style="color:${st.splitDelta < 0 ? '#3ecf6e' : '#ff5a4f'}">S${st.splitN} ${fmtDelta(st.splitDelta)}</b>` : '';   // the last split against the best run's
 let hudHtml = ''; const setHud = h => { if (h !== hudHtml) { hudHtml = h; $('hud').innerHTML = h; } };
 const dmgText = d => { const w = Math.max(d.front, d.rear, d.left, d.right); return w > 0.05 ? `damage ${Math.round(w * 100)}%${d.engine > 0.1 ? ' · engine ' + Math.round(d.engine * 100) + '%' : ''}` : ''; };
 // Near the car: every chunk cell within 1.6 chunk sizes of it is built before the start (far rings keep

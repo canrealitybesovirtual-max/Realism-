@@ -27,8 +27,14 @@ function snowify(m, kind = 'card') {
   m.onBeforeCompile = (s, r) => {
     prev?.call(m, s, r);
     s.uniforms.uSnowCov = VU.uSnowCov; s.uniforms.uSnow = s.uniforms.uSnow || U.uSnow;
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnowCov; uniform float uSnow;')
+    // rain: wet bark goes nearly black and glossy, wet needles / leaves a little darker with a sheen (U.uWet follows grip.js)
+    s.uniforms.uWetV = U.uWet; const bark = s.fragmentShader.includes('varying float vBark') ? 'vBark' : kind === 'card' ? '0.' : '1.';
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnowCov; uniform float uSnow; uniform float uWetV;')
       .replace('#include <lights_physical_fragment>', `{
+        float wv = uWetV * (1. - min(1., max(uSnowCov, uSnow))), wb = ${bark};
+        if (wv > .01) { diffuseColor.rgb *= 1. - wv * mix(.16, .5, wb); roughnessFactor = mix(roughnessFactor, mix(.5, .38, wb), wv * .6); }
+      }
+      {
         float cov = max(uSnowCov, uSnow);
         if (cov > .01) {
           vec3 upV = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);

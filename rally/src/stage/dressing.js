@@ -24,6 +24,7 @@ import { CHUNK } from '../gen/chunk.js';
 import { PROP } from '../car/vehicle.js';
 import { buildNotes } from '../pacenotes.js';
 import { Crowd } from './people.js';
+import { finishS, stopS } from './finish.js';
 import { LOOK } from '../render/look.js';
 import { ASSET } from '../render/assets.js';
 const ASSET_Q = () => (ASSET.q === 'lo' ? 'lo' : 'hi');
@@ -56,7 +57,7 @@ export function planStage(world, road) {
   const put = (k, x, z, yaw, o = {}) => { const it = { k, x, z, y: o.y ?? gy(x, z), yaw, ...o }; items.push(it); return it; };
   const at = (s, d) => { const f = frame(road, s); return { ...f, px: f.x + f.lx * d, pz: f.z + f.lz * d }; };
   const deck = (s, d) => { const f = frame(road, s); q.i = f.n; q.t = f.t; return deckY(road, q, d); };
-  const finish = L - 60, start = 24;
+  const finish = finishS(road), stop = stopS(road), start = 24;   // src/stage/finish.js
   const scheme = ['bw', 'yb', 'rw'][hash(seed, DRESS, 7) % 3];
   const notes = buildNotes(road);
   const busy = [];   // [s0, s1] ranges already dressed (spots keep away from each other and from the ends)
@@ -88,11 +89,15 @@ export function planStage(world, road) {
   {
     const f = at(finish, 0);
     sets.push({ type: 'gantry', s: finish, label: 'FLYING FINISH', sub: 'SS 1', x: f.x, z: f.z, h: f.h, hw: f.hw, y: deck(finish, 0), light: true });
-    for (const [s, sign] of [[finish - 100, 'fia_flying_finish_yellow'], [finish, 'fia_flying_finish_red'], [finish + 28, 'fia_stop_yellow'], [L - 8, 'fia_stop_red']]) { const p = at(s, frame(road, s).hw + 0.7); put('fia_' + sign, p.px, p.pz, yawAgainst(p.h)); }
+    // FIA boards: yellow flying-finish 100 m before, red at the line; yellow stop board 100 m before the stop, red at it
+    for (const [s, sign] of [[finish - 100, 'fia_flying_finish_yellow'], [finish, 'fia_flying_finish_red'], [stop - 100, 'fia_stop_yellow'], [stop, 'fia_stop_red']]) { const p = at(s, frame(road, s).hw + 0.7); put('fia_' + sign, p.px, p.pz, yawAgainst(p.h)); }
     const rr = R(2, 0);
-    for (const [s, d] of [[finish + 2, 4], [L - 10, 2.2], [L - 6, 3.5]]) { const p = at(s, -(frame(road, s).hw + d)); people.push({ type: rr.next() < 0.7 ? 'marshal_vest' : 'police_officer', role: 'marshal', x: p.px, z: p.pz, y: gy(p.px, p.pz), yaw: yawTo(p.px, p.pz, f.x, f.z), spot: -1 }); }
-    const tent = at(L - 14, -(frame(road, L - 14).hw + 5.4)); put('tent_canopy', tent.px, tent.pz, yawAlong(tent.h));
+    // a timekeeper at the line; at the stop control a marshal at the driver's window and two by the board
+    for (const [s, d, fs] of [[finish + 2, 4, finish], [stop - 1, -0.2, stop], [stop + 2, 2.2, stop], [stop + 4, 3.6, stop]]) { const p = at(s, -(frame(road, s).hw + d)), c = at(fs, 0); people.push({ type: rr.next() < 0.7 ? 'marshal_vest' : 'police_officer', role: 'marshal', x: p.px, z: p.pz, y: d < 1 ? deck(s, -(frame(road, s).hw + d)) : gy(p.px, p.pz), yaw: yawTo(p.px, p.pz, c.x, c.z), spot: -1 }); }
+    const tent = at(stop + 6, -(frame(road, stop + 6).hw + 5.4)); put('tent_canopy', tent.px, tent.pz, yawAlong(tent.h));
+    // the road closed beyond the stop: a line of cones across it after a short run-off
     for (let s = L - 20; s < L; s += 3) { const p = at(s, 0.9 * (s - (L - 20)) / 20 - 0.0); put('traffic_cone', p.px, p.pz, 0, { phys: 'cone', y: deck(s, 0.9 * (s - (L - 20)) / 20) }); }
+    for (let k = -1; k <= 1; k += 0.5) { const s = L - 4, p = at(s, k * frame(road, s).hw); put('traffic_cone', p.px, p.pz, 0, { phys: 'cone', y: deck(s, k * frame(road, s).hw) }); }
     tapeRun(finish - 70, finish - 8, 1, 3.4, true, 0.55); tapeRun(finish - 70, finish - 8, -1, 3.4, true, 0.4);
     busy.push([finish - 260, L]);
   }

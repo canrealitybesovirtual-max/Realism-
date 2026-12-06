@@ -10,16 +10,21 @@ import * as THREE from 'three';
 import { set, tex, ASSET } from './assets.js';
 import { BIOMES } from '../gen/world.js';
 import { LOOK } from './look.js';
+import { racingLine, puddleAt } from '../car/grip.js';
 
 export const U = { uTime: { value: 0 }, uWet: { value: 0 }, uSnow: { value: 0 }, uRain: { value: 0 }, uWind: { value: new THREE.Vector2(1, 0.3) },
-  uLine: { value: null }, uLineN: { value: new THREE.Vector3(0, 2, 0) } };   // racing line (setRoadLine): texture, (samples, DS, row width)
+  uLine: { value: null }, uLineN: { value: new THREE.Vector3(0, 2, 0) },   // racing line (setRoadLine): texture, (samples, DS, row width)
+  uPudFill: { value: 0 } };   // how full grip.js's puddles are now (src/fx/weather.js, from the soak)
 // Racing line along the stage (render only, from the road's curvature; nothing generated changes): per road
 // sample R = the line's lateral offset (m, toward the inside of the corner: drivers cut, so the wheel lanes,
 // the windrow between them and the polished tracks move in), G = corner-cut strength (signed by side: inside
 // wheels run over the inner edge, dragging dirt onto tarmac and widening the worn edge on gravel).
 // LINE.off / LINE.cut are the same numbers for the CPU (src/fx/fx.js RoadBits).
 export const LINE = { off: null, cut: null, DS: 2 };
-export function setRoadLine(road, DS) {
+// B, A: the standing water of src/car/grip.js puddleAt (B = the base depth factor per side, 0 = no puddle, packed
+// right * 256 + left in 1/255 steps; A = grip.js's own racing line, which puddleAt measures the edge from), so the
+// puddles you see are the puddles the tyres feel; the soak (uPudFill) fills them over the stage.
+export function setRoadLine(road, DS, cond = null) {
   const N = road.N, k = road.curv, ks = new Float32Array(N), off = new Float32Array(N), cut = new Float32Array(N), H = Math.max(1, Math.round(14 / DS));
   let acc = 0; for (let i = -H; i <= H; i++) acc += k[Math.min(N - 1, Math.max(0, i))];
   for (let n = 0; n < N; n++) { ks[n] = acc / (2 * H + 1); acc += k[Math.min(N - 1, n + H + 1)] - k[Math.max(0, n - H)]; }
@@ -28,9 +33,16 @@ export function setRoadLine(road, DS) {
     off[n] = sg * Math.min(1, Math.max(0, a * 70 - 0.12)) * Math.max(0, hw - 1.45);   // R ~60 m and tighter: the line runs at the inside
     cut[n] = sg * Math.min(1, Math.max(0, a * 55 - 0.35));
   }
-  const W = 1024, R = Math.ceil(N / W), d = new Float32Array(W * R * 2);
-  for (let n = 0; n < N; n++) { d[n * 2] = off[n]; d[n * 2 + 1] = cut[n]; }
-  const t = new THREE.DataTexture(d, W, R, THREE.RGFormat, THREE.FloatType); t.needsUpdate = true;
+  const W = 1024, R = Math.ceil(N / W), d = new Float32Array(W * R * 4);
+  const gl = cond?.puddles ? racingLine(road) : null, full = { water: 0.9, snow: 0 };
+  for (let n = 0; n < N; n++) {
+    d[n * 4] = off[n]; d[n * 4 + 1] = cut[n];
+    if (!gl) continue;
+    const a = Math.max(1, n - 3), b = Math.min(N - 2, n + 3), dip = (road.y[a] + road.y[b]) * 0.5 - road.y[n];   // = vehicle.js surfaceAt
+    const f = side => Math.round(Math.min(1, puddleAt(cond, full, n, side, 1, dip)) * 255);   // full soak, at the edge: the base factor
+    d[n * 4 + 2] = f(0) * 256 + f(1); d[n * 4 + 3] = gl[n];
+  }
+  const t = new THREE.DataTexture(d, W, R, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true;
   U.uLine.value = t; U.uLineN.value.set(N, DS, W); Object.assign(LINE, { off, cut, DS });
 }
 
@@ -300,6 +312,22 @@ void antiTile2(sampler2D tc, sampler2D tn, sampler2D th, vec2 uv, vec2 dx, vec2 
   nxy = mix((textureGrad(tn, ua, Ra * dx, Ra * dy).xy * 2. - 1.) * Ra, (textureGrad(tn, ub, Rb * dx, Rb * dy).xy * 2. - 1.) * Rb, t); rh = mix(r0, r1, t);
 }
 `;
+const ROAD_IBL = /* glsl */`
+#ifdef USE_ENVMAP
+vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughness) {
+  #ifdef ENVMAP_TYPE_CUBE_UV
+    vec3 R = reflect(-viewDir, normal); R = normalize(mix(R, normal, roughness * roughness));
+    vec3 Rw = inverseTransformDirection(R, viewMatrix);
+    float rl = length(Rw.xz), along = rl > 1e-4 ? abs(dot(Rw.xz / rl, gRoadDir)) : 0.;
+    float open = smoothstep(.93, .99, along);
+    Rw.y = mix(Rw.y, max(Rw.y, .17 + .5 * Rw.y), open); Rw = normalize(Rw);
+    return textureCubeUV(envMap, envMapRotation * Rw, roughness).rgb * envMapIntensity;
+  #else
+    return vec3(0.);
+  #endif
+}
+#endif
+`;
 export function roadMaterial(biome, surface = BIOMES[biome].surface) {
   const B = BIOMES[biome], k = surface, ids = ROADSET[k], [a, b] = ids.map(set), sh = set(biome === 'desert' ? 'rocky_gravel' : 'scan_gravel');
   const lo = ASSET.q === 'lo';
@@ -312,8 +340,8 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
     inject(s, {
       vert: NOISE + PROFILE + `attribute vec2 aSf; attribute vec2 aRU; attribute vec2 aLX; uniform vec3 uSunW; varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh;`,
       vMain: 'vRU = aRU; vSf = aSf; vW = (modelMatrix * vec4(transformed, 1.)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);',
-      fPars: `${lo ? '#define LO\n' : ''}uniform sampler2D tA,tAN,tAR,tB,tBN,tS,tSN; uniform vec2 uTA, uTB; uniform vec3 uTint, uSunW; uniform float uPOM, uAlt, uMain, uAsph, uSnowRoad, uWet, uWetBase, uRain, uTime;
-        varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh; vec3 gAlb; vec3 gNW; float gRough; float gSpec; float gCav; float gSh; float gGlint;` + PROFILE + GLINT + HEX2,
+      fPars: `${lo ? '#define LO\n' : ''}uniform sampler2D tA,tAN,tAR,tB,tBN,tS,tSN; uniform vec2 uTA, uTB; uniform vec3 uTint, uSunW; uniform float uPOM, uAlt, uMain, uAsph, uSnowRoad, uWet, uWetBase, uRain, uTime, uPudFill;
+        varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh; vec3 gAlb; vec3 gNW; float gRough; float gSpec; float gCav; float gSh; float gGlint; vec2 gRoadDir; float gSplash;` + PROFILE + GLINT + HEX2,
       frag: {
         map_fragment: `{
           float dist = length(vW - cameraPosition), far = smoothstep(20., 140., dist);
@@ -329,7 +357,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           // cross-section relief (vertex profile): ruts, windrows, berms, snow bank bend the surface normal
           vec3 Nw = normalize(Nw0 - Tt * vPrf.y - Bt * vPrf.z);
           Tt = normalize(Tt - Nw * dot(Nw, Tt)); Bt = normalize(Bt - Nw * dot(Nw, Bt));
-          gSh = vSunSh; gGlint = 0.;
+          gSh = vSunSh; gGlint = 0.; gSplash = 0.;
           // traffic: wheel tracks (one pair on narrow roads, two on wide ones), windrows of loose gravel
           float wide = smoothstep(2.6, 3.3, hw), c1 = mix(.8, hw * .5 - .78, wide), c2 = hw * .5 + .78;
           float r1 = lanes(u, vRU.y, hw);
@@ -398,23 +426,49 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           { float ochre = smoothstep(.35, .75, fbm2(p * .045 + 3.1)) * (1. - uAsph) * (1. - uSnowRoad);   // ochre / rust patches in the gravel
             alb = mix(alb, alb * vec3(1.12, .92, .7), ochre * .6); }
           nT.x += sign(u) * smoothstep(0., hw, au) * .07 * (1. - uAsph * .5);   // crown: the deck falls away to both sides
-          // wet: water fills the pores (darker), a film glazes the compacted tracks; puddles in tracks and dips, rain rings
+          // wet (uWet = src/car/grip.js water film, soaking in over the stage): water fills the pores (darker), then a
+          // film fills the low texels and the polished / compacted wheel lanes first (macro texture still pokes through
+          // when it is thin) and glazes them nearly to a mirror; grip.js's puddles (same spots, same fill) stand in it
           // mud: wet the whole time (glossy film on the ridges, water standing in the lanes)
           float mudK = max(1. - clamp(abs(uMain - 2.) * 2., 0., 1.), mudD), wetS = max(uWet, uWetBase * mudK);
-          float pud = smoothstep(.55, .72, fbm2(vec2(vRU.y * .09, u * .35)) + rutD * .35 - lw * .2 - vPrf.x * 3.) * wetS * (1. - shz) * (1. - uSnowRoad);
-          alb *= 1. - uWet * .45 * (1. - uSnowRoad * .8); rough = mix(rough, mix(.32, .14, rutD), uWet * .8);   // snow does not darken like wet gravel
+          float hgtT = mix(ra.y, rl.y, lw), soak = smoothstep(.25, 1., uWet) * (1. - uSnowRoad);
+          float film = clamp((soak * mix(.4, .55, uAsph) - .2 + r1 * mix(.15, .2, uAsph) + rutD * .1 - (hgtT - .5) * 1.2 - lw * .35 - vPrf.x * 3. - shz * .5) * 3., 0., 1.);
+          // water in the ruts of loose roads (deeper the wetter), none on tarmac (the film is its water)
+          float pud = smoothstep(.55, .72, fbm2(vec2(vRU.y * .09, u * .35)) + rutD * .35 - lw * .2 - vPrf.x * 3.) * max(soak, uWetBase * mudK) * (1. - shz) * (1. - uSnowRoad) * (1. - uAsph);
+          // grip.js puddles: base factor per road sample and side of its line (setRoadLine), linear along the road so the
+          // ends taper, shaped by noise so the patch is a puddle, not a box; a darker soaked rim around it
+          float pudG = 0., halo = 0.;
+          if (uPudFill > 0. && uLineN.x > 2.) {
+            float f = clamp(vRU.y / uLineN.y, 0., uLineN.x - 1.001); int i = int(f), W = int(uLineN.z); f = fract(f);
+            vec4 A = texelFetch(uLine, ivec2(i % W, i / W), 0), B = texelFetch(uLine, ivec2((i + 1) % W, (i + 1) / W), 0);
+            float dl = u - mix(A.a, B.a, f); bool lft = dl > 0.;
+            float fa = lft ? mod(A.b, 256.) : floor(A.b / 256.), fb = lft ? mod(B.b, 256.) : floor(B.b / 256.);
+            float pg = mix(fa, fb, f) / 255. * uPudFill * smoothstep(.35, .8, min(1., abs(dl) / max(1., hw)));
+            float pS = pg * (.5 + fbm2(p * .42 + 7.3)) - hgtT * .06;
+            pudG = smoothstep(.15, .23, pS) * (1. - uSnowRoad); halo = smoothstep(.07, .15, pS) * (1. - pudG) * (1. - uSnowRoad);
+          }
+          pud = max(pud, pudG); film = max(film, halo);
+          alb *= 1. - uWet * mix(.45, .5, uAsph) * (1. - uSnowRoad * .8); rough = mix(rough, mix(.34, .2, rutD), uWet * .8);   // snow does not darken like wet gravel
+          alb *= 1. - film * .3; rough = mix(rough, .045, film); nT *= 1. - film * .8;
           alb *= 1. - mudK * uWetBase * .6; alb = mix(alb, vec3(dot(alb, vec3(.3, .59, .11))) * vec3(1.04, .98, .9), mudK * uWetBase * .5); rough = mix(rough, mix(.38, .2, rutD), mudK * uWetBase);
-          alb = mix(alb, alb * .45, pud); rough = mix(rough, .03, pud);
-          vec2 rp = p * 3.; vec2 ri = floor(rp); vec2 rf = fract(rp) - .5; float rt = fract(uTime * .9 + hsh(ri));
-          float ring = uRain * pud * smoothstep(.03, 0., abs(length(rf) - rt * .45)) * (1. - rt) * step(hsh(ri + 7.1), .45);
-          nT = mix(nT, rf * ring * 5., pud);
+          alb = mix(alb, alb * .32 + vec3(.012, .011, .009) * (1. - uAsph), pud); rough = mix(rough, .02, pud);   // standing water: dark, a mirror
+          // rain rings on the water (two layers of drops), fainter ones in the film; faded out before they alias
+          float ring = 0.; vec2 rv = vec2(0.);
+          if (uRain > 0. && dist < 30.) {
+            for (int k = 0; k < 2; k++) { vec2 rp = p * (3. + float(k) * 1.7) + float(k) * 5.3; vec2 ri = floor(rp), rf = fract(rp) - .5; float rt = fract(uTime * (.9 + .3 * float(k)) + hsh(ri));
+              float on = step(hsh(ri + 7.1), .5), rr = smoothstep(.035, 0., abs(length(rf) - rt * .45)) * (1. - rt) * on; rv += rf * rr; ring = max(ring, rr);
+              gSplash += (1. - smoothstep(.0, .06, length(rf))) * (1. - smoothstep(.0, .07, rt)) * on; }   // the crown of the drop, a few ms
+            rv *= uRain * (1. - smoothstep(12., 30., dist)); gSplash *= uRain * soak * (1. - smoothstep(6., 16., dist)) * (1. - uSnowRoad);
+          }
+          nT = mix(nT, rv * 5., pud); nT += rv * film * 1.5 * (1. - pud);
           nT *= 1. - far * .5;
           vec3 Nb = normalize(mix(Nw, Nw0, pud));   // standing water is level, whatever the rut wall does
           gNW = normalize(Tt * nT.x + Bt * nT.y + Nb * sqrt(max(.06, 1. - dot(nT, nT))));
+          gRoadDir = normalize(Bt.xz + 1e-5);
           if (uSnowRoad > .5) gGlint = glint(p, gNW, normalize(cameraPosition - vW), uSunW, mix(.05, .02, r1)) * (1. - smoothstep(10., 18., dist)) * (1. - pud);
-          gAlb = alb; gRough = clamp(rough, .03, 1.);
-          float hgt = mix(ra.y, rl.y, lw); gCav = mix(.6, 1., smoothstep(.0, .6, hgt + rutD * .3));
-          gSpec = mix(mix(.45, 1., rutD) * (1. - uAsph) + uAsph * .9, 1., max(max(uWet * .8, mudK * uWetBase * 1.6), pud)) * mix(.6, 1., gCav);   // dry crushed rock: little sheen, stone gaps shadow it
+          gAlb = alb; gRough = clamp(rough, .02, 1.);
+          float hgt = hgtT; gCav = mix(mix(.6, 1., smoothstep(.0, .6, hgt + rutD * .3)), 1., max(film, pud));   // water fills the gaps: no specular occlusion there
+          gSpec = mix(mix(.45, 1., rutD) * (1. - uAsph) + uAsph * .9, 1., max(max(uWet * .8, mudK * uWetBase * 1.6), max(pud, film))) * mix(.6, 1., gCav);   // dry crushed rock: little sheen, stone gaps shadow it
           diffuseColor.rgb = gAlb;
           // ragged outer edge: stones and gaps; the verge (terrain ribbon underneath) shows through
           float rag = hw + .12 + (edgeN + .35) * .55 + (vnoise(ruv * 2.3) - .5) * .35 + (ca.r - .5) * .15 + step(0., u * ln.y) * abs(ln.y) * .45 * (1. - uAsph);   // cut corners wear the inside edge wider
@@ -423,8 +477,15 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
         }`,
         roughnessmap_fragment: 'float roughnessFactor = gRough;',
         normal_fragment_maps: 'normal = normalize((viewMatrix * vec4(gNW, 0.)).xyz);',
+        // reflections: the road is a corridor through the trees, so a reflected ray running along it sees the open
+        // sky over the road ahead, which the environment map's treeline ring (sky.js) hides at low angles. Rays
+        // within ~15 deg of the road's direction are lifted above the treeline: the wet road / puddles mirror the
+        // bright sky toward the road's end, stretched toward the viewer as on real wet roads (no extra pass)
+        envmap_physical_pars_fragment: THREE.ShaderChunk.envmap_physical_pars_fragment + ROAD_IBL,
+        lights_fragment_maps: THREE.ShaderChunk.lights_fragment_maps.replace('radiance += getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );', 'radiance += roadIBL( geometryViewDir, geometryNormal, material.roughness );'),
         // gSh: berm / bank / stone self-shadow (direct sun only); glints ride on the shadowed sun colour
         aomap_fragment: `reflectedLight.indirectDiffuse *= gCav; reflectedLight.directSpecular *= gSpec * gSh; reflectedLight.directDiffuse *= gSh; reflectedLight.indirectSpecular *= gSpec * gCav;
+          reflectedLight.indirectDiffuse += iblIrradiance * RECIPROCAL_PI * .7 * gSplash;   // rain splashes: white water lit by the sky
           #if NUM_DIR_LIGHTS > 0
           reflectedLight.directSpecular += directLight.color * gGlint * gSh;
           #endif`,

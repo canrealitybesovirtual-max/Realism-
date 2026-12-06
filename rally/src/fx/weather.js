@@ -1,28 +1,75 @@
 // Rain streaks / snowflakes in a box that travels with the camera, fog, and the shared
 // wetness / snow uniforms the road, terrain and tyre model read. Changing weather only changes
 // uniforms and particles, never the world.
+//  Wetness follows src/car/grip.js (the same water film the tyres feel): it soaks in over the stage, and the
+//  seeded puddles fill with it (materials.js uPudFill), so what you see is what you drive on.
+//  Rain: each drop is a camera-facing quad stretched along its motion relative to the camera over a short
+//  exposure (falling ~9 m/s, wind, the car's own speed: streaks slant toward you when driving), soft across its
+//  width, at least ~1.2 px wide with the alpha scaled down to keep its energy (no aliased 1 px lines), lit by the
+//  sky (a drop is a small lens of bright sky: brighter against the dark forest than against the sky).
 import * as THREE from 'three';
 import { U } from '../render/materials.js';
+import { LOOK } from '../render/look.js';
 import { WEATHER } from '../gen/world.js';
+const _p = new THREE.Vector3();
 export class Weather {
   constructor(scene, camera, world, q) {
     this.W = { ...WEATHER[world.weather] }; this.q = q; this.scene = scene;
     U.uWet.value = this.W.wet; U.uRain.value = this.W.rain; U.uSnow.value = this.W.snowfall * 0.6;
     scene.fog.density = this.W.fog * q.fog;
     const n = this.W.rain ? q.rain : this.W.snowfall ? q.rain * 0.6 : 0; this.n = n;
+    this.camV = new THREE.Vector3(); this.lastC = null;
     if (!n) return;
     const snow = !this.W.rain;
-    const g = new THREE.BufferGeometry(), p = new Float32Array(n * 6);
-    let s = 5; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
-    for (let i = 0; i < n; i++) { const x = (r() - 0.5) * 40, y = r() * 24, z = (r() - 0.5) * 40, L = snow ? 0.02 : 0.45; p.set([x, y, z, x + (snow ? 0.02 : 0.03), y - L, z], i * 6); }
-    g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
-    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uT: U.uTime, uC: { value: new THREE.Vector3() }, uSnow: { value: snow ? 1 : 0 } },
-      vertexShader: `uniform float uT, uSnow; uniform vec3 uC; varying float vA;
-        void main(){ vec3 p = position; float sp = uSnow > .5 ? 1.3 : 11.; p.y -= uT * sp; p.y = mod(p.y - uC.y + 12., 24.) + uC.y - 12.;
-          p.x = mod(p.x - uC.x + 20. + (uSnow > .5 ? sin(uT + p.y) * .6 : 0.), 40.) + uC.x - 20.; p.z = mod(p.z - uC.z + 20., 40.) + uC.z - 20.;
-          vec4 mv = modelViewMatrix * vec4(p, 1.); vA = smoothstep(20., 4., length(mv.xyz)); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: 'uniform float uSnow; varying float vA; void main(){ gl_FragColor = vec4(vec3(.85,.88,.92), vA * (uSnow > .5 ? .9 : .35)); }' });
-    this.mesh = new THREE.LineSegments(g, m); this.mesh.frustumCulled = false; scene.add(this.mesh);
+    const g = new THREE.BufferGeometry(), p = new Float32Array(n * 12), c = new Float32Array(n * 8), r = new Float32Array(n * 4), idx = new Uint32Array(n * 6);
+    let s = 5; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < n; i++) {
+      const x = (rnd() - 0.5) * 40, y = rnd() * 24, z = (rnd() - 0.5) * 40, k = rnd();
+      for (let j = 0; j < 4; j++) { p.set([x, y, z], (i * 4 + j) * 3); c.set([j & 1 ? 1 : -1, j >> 1], (i * 4 + j) * 2); r[i * 4 + j] = k; }
+      idx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3], i * 6);
+    }
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('aC', new THREE.BufferAttribute(c, 2)); g.setAttribute('aR', new THREE.BufferAttribute(r, 1));
+    g.setIndex(new THREE.BufferAttribute(idx, 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
+    // lit colour: a drop shows the bright sky around it (rain); a flake is a white diffuser under sky + sun
+    const A = LOOK.atmo || { skyE: 1, sunE: [0, 0, 0], sunDir: { y: 0 } }, sunH = Math.max(...A.sunE) * Math.max(0, A.sunDir.y);
+    const L = snow ? 0.85 * (A.skyE + sunH) / Math.PI : 1.25 * A.skyE / Math.PI;
+    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false,
+      uniforms: { uT: U.uTime, uC: { value: new THREE.Vector3() }, uV: { value: this.camV }, uSnow: { value: snow ? 1 : 0 }, uWind: U.uWind, uPix: { value: 1 / 500 }, uCol: { value: new THREE.Vector3(L * 0.96, L, L * 1.04) } },
+      vertexShader: /* glsl */`uniform float uT, uSnow, uPix; uniform vec3 uC, uV; uniform vec2 uWind; attribute vec2 aC; attribute float aR; varying float vA; varying vec2 vC;
+        void main(){ vec3 p = position; bool sn = uSnow > .5; float sp = sn ? 1.3 : 8. + aR * 2.;
+          p.y -= uT * sp; p.y = mod(p.y - uC.y + 12., 24.) + uC.y - 12.;
+          p.x = mod(p.x - uC.x + 20. + (sn ? sin(uT + p.y) * .6 : 0.), 40.) + uC.x - 20.; p.z = mod(p.z - uC.z + 20., 40.) + uC.z - 20.;
+          // motion relative to the camera over the exposure: the streak runs from where the drop was to where it is
+          vec3 vel = vec3(uWind.x * (sn ? .4 : 1.2), -sp, uWind.y * (sn ? .4 : 1.2)) - uV;
+          vec3 tail = p - vel * (sn ? .012 : .02);
+          vec3 P = mix(tail, p, aC.y), ax = p - tail; float La = length(ax); ax /= max(La, 1e-5);
+          vec3 toC = cameraPosition - P; float d = length(toC);
+          vec3 side = cross(ax, toC / max(d, 1e-4)); float sl = length(side); side = sl > 1e-4 ? side / sl : vec3(1., 0., 0.);
+          float w0 = sn ? .009 + aR * .006 : .0025 + aR * .0015, w = max(w0, d * uPix * 1.2);
+          P += side * aC.x * w;
+          vA = (sn ? .9 : .5) * clamp(w0 / w, .12, 1.) * smoothstep(22., 3., d) * smoothstep(.25, .7, d) * (.6 + .4 * aR);
+          vC = aC; gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.); }`,
+      fragmentShader: /* glsl */`uniform vec3 uCol; uniform float uSnow; varying float vA; varying vec2 vC;
+        void main(){ float a = vA * (1. - vC.x * vC.x) * (uSnow > .5 ? 1. : smoothstep(0., .3, vC.y) * (.55 + .45 * vC.y));
+          gl_FragColor = vec4(uCol, a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }` });
+    this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 3; scene.add(this.mesh);
   }
-  update(dt, veh, cam) { if (this.mesh) cam.getWorldPosition(this.mesh.material.uniforms.uC.value); }
+  update(dt, veh, cam) {
+    // wetness from the road conditions (grip.js stateAt, kept by the vehicle each step); snow keeps its slush look
+    const st = veh?.cst;
+    if (st && !this.W.snowfall) {
+      U.uWet.value = st.water;
+      U.uPudFill.value = veh.cond?.puddles ? Math.min(1, Math.max(0, (st.water - 0.3) / 0.6)) : 0;
+    }
+    if (!this.mesh) return;
+    cam.getWorldPosition(_p);
+    if (this.lastC && dt > 0) { const k = Math.min(1, dt * 8); this.camV.x += ((_p.x - this.lastC.x) / dt - this.camV.x) * k; this.camV.y += ((_p.y - this.lastC.y) / dt - this.camV.y) * k; this.camV.z += ((_p.z - this.lastC.z) / dt - this.camV.z) * k; }
+    if (this.camV.lengthSq() > 2500) this.camV.setLength(50);   // teleports / resets
+    this.lastC = (this.lastC || new THREE.Vector3()).copy(_p);
+    const u = this.mesh.material.uniforms; u.uC.value.copy(_p);
+    if (cam.isPerspectiveCamera) u.uPix.value = 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) / Math.max(400, innerHeight);
+  }
 }

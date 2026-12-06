@@ -113,7 +113,7 @@ const lum = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 
 // GLSL shared by the dome and the env capture
 const SKY_GLSL = /* glsl */`
-uniform sampler2D uLut; uniform vec3 uSunDir, uSunE, uSkyE, uOvL, uAlb, uWall; uniform float uOver, uOvW, uCanopy, uEnv, uTime, uFogD;
+uniform sampler2D uLut; uniform vec3 uSunDir, uSunE, uSkyE, uOvL, uAlb, uWall; uniform float uOver, uOvW, uCanopy, uEnv, uTime, uFogD, uOvGlow, uGlare;
 varying vec3 vD;
 vec2 skyUV(vec3 d){ float e = asin(clamp(d.y, -1., 1.)); return vec2(atan(d.z, d.x) / 6.2831853 + .5, .5 + .5 * sign(e) * sqrt(abs(e) / 1.5707963)); }
 uniform sampler2D uCloud;
@@ -125,8 +125,18 @@ vec3 skyRadiance(vec3 d){
   float y = max(d.y, -.02); vec3 dd = normalize(vec3(d.x, y, d.z));
   vec3 L = texture2D(uLut, skyUV(dd)).rgb;
   float sd = max(dot(dd, uSunDir), 0.);
-  // overcast: CIE overcast luminance distribution, slightly bluish grey
-  vec3 Lov = uOvL * (1. + 2. * max(dd.y, 0.)) / 3.;
+  // overcast: CIE overcast luminance distribution, slightly bluish grey; the deck is brighter toward the hidden
+  // sun (a soft direction to the skylight: lit and shaded sides, readable form) and has structure: darker, thicker
+  // cores and thinner, brighter gaps in two layers drifting at different speeds (mean kept: the IBL / exposure
+  // calibration in makeSky divides the glow's mean out of uOvL)
+  vec3 Lov = uOvL * (1. + 2. * max(dd.y, 0.)) / 3. * (1. + uOvGlow * pow(sd, 3.));
+  if (uOvW > 0.) {
+    vec2 cq = dd.xz / (max(dd.y, 0.) + .07) * .45;
+    float a = sfb(cq + uTime * vec2(.0045, .0016)), b = sfb(cq * 2.6 + vec2(5.2, 1.3) + uTime * vec2(.011, .004));
+    float dens = smoothstep(.3, .78, a * .62 + b * .48);
+    float st = mix(1.3, .72, dens) * (1. + (b - .5) * .25);
+    Lov *= mix(1., st, smoothstep(0., .12, dd.y));
+  }
   L = mix(L, Lov, uOvW);
   // cloud layer (2 km), lit by the sun (forward-scattering silver lining) and the sky; thick
   // cores are darker underneath
@@ -187,6 +197,15 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
   const skyTarget = Math.max(skyClear, totalClear * keep - sunVis * sunH);
   const ovLum = ovW > 0 ? Math.max(0, skyTarget - (1 - ovW) * skyClear) / (ovW * 2.443) : 0;   // E = 7 pi / 9 * Lz
   const ovTint = weather === 'rain' ? [0.86, 0.9, 0.96] : [0.95, 0.97, 1.0];
+  // brighter deck toward the hidden sun: the glow's cosine-weighted mean over the dome is divided out, so the sky's
+  // irradiance (and with it exposure and IBL) stays as calibrated; only its direction changes
+  const ovGlow = ovW > 0 ? (weather === 'rain' ? 1.6 : weather === 'snow' || weather === 'fog' ? 1.2 : 2.2) * Math.max(0.3, 1 - sunDir.y * 0.6) : 0;
+  let gm = 0, gw = 0;
+  for (let j = 0; j < 24; j++) for (let i = 0; i < 48; i++) {
+    const e = (j + 0.5) / 24 * Math.PI / 2, az = (i + 0.5) / 48 * Math.PI * 2, dx = Math.cos(e) * Math.cos(az), dy = Math.sin(e), dz = Math.cos(e) * Math.sin(az);
+    const w = dy * Math.cos(e) * (1 + 2 * dy), c = Math.max(0, dx * sunDir.x + dy * sunDir.y + dz * sunDir.z); gm += w * (1 + ovGlow * c * c * c); gw += w;
+  }
+  const glowMean = gm / gw;
   const skyE = ovW > 0 ? skyTarget : skyClear;
   const sunE = tab.sunE.map(x => x * sunVis);                        // rgb irradiance, perpendicular
   const sunI = Math.max(...sunE), sunCol = new THREE.Color(sunE[0] / sunI, sunE[1] / sunI, sunE[2] / sunI);
@@ -202,7 +221,7 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
   const alb = A.alb;
   const uni = () => ({
     uLut: { value: lut }, uSunDir: { value: sunDir }, uSunE: { value: new THREE.Vector3(...sunE) }, uSkyE: { value: new THREE.Vector3(skyE, skyE, skyE) },
-    uOvL: { value: new THREE.Vector3(...ovTint.map(x => x * ovLum)) }, uOvW: { value: ovW }, uOver: { value: cover }, uAlb: { value: new THREE.Vector3(...alb) },
+    uOvL: { value: new THREE.Vector3(...ovTint.map(x => x * ovLum / glowMean)) }, uOvW: { value: ovW }, uOvGlow: { value: ovGlow }, uGlare: { value: q.post ? 0.5 : 1 }, uOver: { value: cover }, uAlb: { value: new THREE.Vector3(...alb) },
     uWall: { value: new THREE.Vector3() }, uFogD: { value: fogD }, uCloud: { value: cloudTexture() }, uCanopy: { value: A.canopy * Math.min(1, B.treeDensity * 1.2) }, uEnv: { value: 0 }, uTime: U.uTime,
   });
   // ---- the visible dome: sky + sun disk + clouds, then the same haze as the terrain at infinity
@@ -215,6 +234,9 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
         // sun disk (0.53 deg) with limb darkening; HDR but within half-float range
         float disk = smoothstep(.999955, .999968, sd);
         L += uSunE * 3000. * disk * (1. - uOvW) * (.6 + .4 * smoothstep(.999955, .99999, sd)) * step(.0, d.y);
+        // glare around the sun (the eye's / lens's scatter; Quest has no bloom pass): a tight core and a wide soft
+        // halo, only where the sky is seen, so trees and ridges in front cut it like real backlight
+        L += uSunE * (1. - uOvW * .85) * (.5 * pow(max(sd, 0.), 6000.) + .045 * pow(max(sd, 0.), 350.) + .006 * pow(max(sd, 0.), 40.)) * uGlare;
         L = atmoSky(L, d);
         gl_FragColor = vec4(L, 1.);
         #include <tonemapping_fragment>

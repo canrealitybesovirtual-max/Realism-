@@ -367,9 +367,10 @@ export class VRSeat {
     const H = this.hud, now = performance.now(); if (now - H.t < 60) return;
     const mph = this.units === 'mph', spd = Math.round(Math.abs(veh.speed) * (mph ? 2.236936 : 3.6)), gear = veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : String(veh.gear - 1);
     const pace = (typeof document !== 'undefined' && document.getElementById('pace')?.textContent) || '', msg = (typeof document !== 'undefined' && document.getElementById('note')?.textContent) || '';
-    const time = fmt(st.t || 0), prog = `${(veh.s / 1000).toFixed(2)}/${(road.L / 1000).toFixed(1)} km`;
+    const time = fmt(st.t || 0), prog = `${(veh.s / 1000).toFixed(2)}/${((st.finish || road.L) / 1000).toFixed(1)} km`;
+    const sd = st.splitDelta != null && now - st.splitAt < 10000 ? st.splitDelta : null;   // the last split against the best run's (main.js)
     const lights = Math.round(Math.min(1, Math.max(0, (veh.rpm - 4200) / 3200)) * 15);
-    const key = [spd, gear, time, prog, pace, msg, lights].join('|'); if (key === H.key) return;
+    const key = [spd, gear, time, prog, pace, msg, lights, st.best, sd].join('|'); if (key === H.key) return;
     H.key = key; H.t = now;
     // layout of a motorsport display (1024 x 398 px = 18 x 7 cm): shift lights across the top, speed |
     // gear | stage time, the call (or a message) in a strip along the bottom
@@ -384,7 +385,8 @@ export class VRSeat {
     x.font = 'bold 26px system-ui,sans-serif'; x.fillStyle = '#8d99a6'; x.fillText(veh.auto ? 'AUTO' : 'SEQ', 476, 250);
     x.textAlign = 'right'; x.fillStyle = '#f2f4f6'; x.font = 'bold 66px ui-monospace,Menlo,monospace'; x.fillText(time, w - 26, 130);
     x.font = 'bold 30px ui-monospace,Menlo,monospace'; x.fillStyle = '#8d99a6'; x.fillText(prog, w - 26, 184);
-    if (st.best) x.fillText('BEST ' + fmt(st.best), w - 26, 226);
+    if (sd != null) { x.fillStyle = sd < 0 ? '#3ecf6e' : '#ff5a4f'; x.font = 'bold 34px ui-monospace,Menlo,monospace'; x.fillText(`S${st.splitN} ${sd < 0 ? '-' : '+'}${Math.abs(sd).toFixed(2)}`, w - 26, 228); x.fillStyle = '#8d99a6'; x.font = 'bold 30px ui-monospace,Menlo,monospace'; }
+    else if (st.best) x.fillText('BEST ' + fmt(st.best), w - 26, 226);
     // the call strip
     x.fillStyle = '#10141a'; x.fillRect(12, 270, w - 24, 116);
     const line = msg || pace;

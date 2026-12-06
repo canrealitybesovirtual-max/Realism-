@@ -36,6 +36,7 @@
 import { CAR, TUNE, carParams, GRAV } from './vehicle.js';
 import { speedProfile } from './autopilot.js';
 import { DS } from '../gen/road.js';
+import { finishS } from '../stage/finish.js';
 import { conditions, stateAt, describe, surfaceGrip, gripFactors, BASE_MU, SNOW_MU } from './grip.js';
 
 const DEG = Math.PI / 180;
@@ -345,7 +346,8 @@ export function gripTable(setup = getGarage().setup, world = null, main = null) 
 export function parTime(road, world = 0) {
   const fc = typeof world === 'object' && world ? forecast(world) : null;
   const v2 = speedProfile(road, fc ? gripFactors(fc.cond, fc.st) : world); let t = 4;
-  for (let n = 0; n < road.N - 1; n++) t += DS / Math.max(5, Math.sqrt(0.62 * v2[n]));
+  const end = Math.min(road.N - 1, Math.ceil(finishS(road) / DS));   // to the flying finish (src/stage/finish.js)
+  for (let n = 0; n < end; n++) t += DS / Math.max(5, Math.sqrt(0.62 * v2[n]));
   return t;
 }
 const PAY_KM = 120;

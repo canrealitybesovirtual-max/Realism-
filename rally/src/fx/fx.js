@@ -9,6 +9,7 @@ import { PRF, profScale, setRoadLine, LINE } from '../render/materials.js';
 
 import { LOOK } from '../render/look.js';
 import { Dust } from './dust.js';
+import { conditions } from '../car/grip.js';
 // tyre groove depth (m) and rim height factor per surface (soft ground pushes material out beside the tyre)
 const TRACK = { gravel: [0.014, 0.5], sand: [0.035, 1], mud: [0.045, 1], snow: [0.055, 1], ice: [0.004, 0], asphalt: [0, 0], grass: [0.02, 0.6] };
 const COL = { gravel: [0.42, 0.38, 0.33], sand: [0.72, 0.52, 0.36], mud: [0.25, 0.19, 0.13], snow: [0.92, 0.94, 0.98], ice: [0.85, 0.9, 0.95], asphalt: [0.5, 0.5, 0.5], grass: [0.3, 0.34, 0.2] };
@@ -81,7 +82,7 @@ export class Fx {
           float a = max(max(g.r, g.g), g.b) > 1. ? 1. : 0.; gl_FragColor = vec4(clamp(g - a, 0., 1.), a);
         }` });
     this.tm = tm;
-    setRoadLine(road, DS);   // racing line + corner cuts for the road shader (render only)
+    setRoadLine(road, DS, conditions(world));   // racing line + corner cuts + grip.js puddles for the road shader (render only)
     this.bits = new RoadBits(scene, world, road);
     // dust plumes / snow powder / impact clouds: lit, shadowed soft puffs (src/fx/dust.js)
     this.quest = /quest/i.test(q.name); this.dust = new Dust(scene, Math.max(48, Math.round(q.particles * (this.quest ? 0.24 : 0.21))), this.quest); this.dAcc = [0, 0, 0, 0];

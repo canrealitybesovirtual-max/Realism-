@@ -224,3 +224,8 @@
  .fl-steps .fl-link{width:10px}.fl-steps button{padding-right:10px}
 }
 @media (prefers-reduced-motion:reduce){.fl-screen,.fl-screen.on{transform:none!important;transition:opacity .01ms,visibility 0s}.fl-busy.on{animation:none}}
+/* saved best times on the stage step (src/stage/times.js) */
+.fl-best{display:flex;flex-direction:column;gap:3px;margin:8px 0 2px;font-size:var(--f-s);color:var(--ink-2)}
+.fl-best b{font:700 var(--f-s) var(--mono);color:var(--ink)}
+.fl-best .on{padding:7px 10px;border:1px solid #3ecf6e44;border-radius:var(--r-s);background:#3ecf6e12;color:var(--ok)}.fl-best .on b{color:var(--ok);font-size:var(--f-m)}
+.ui-stage .best{display:inline;margin-left:8px;font:700 12px var(--mono,monospace);color:var(--ok,#3ecf6e)}.ui-stage .best:empty{display:none}

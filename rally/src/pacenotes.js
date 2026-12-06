@@ -9,6 +9,7 @@
 //   { s, e, apex, kind: 'corner' | 'crest' | 'jump' | 'surface' | 'finish', grade, dir (+1 = toward road +d = right),
 //     mods: [...], link: 'into' | null, dist, text, words: [clip | '~tts text'] }
 import { DS } from './gen/road.js';
+import { finishS } from './stage/finish.js';
 
 const BASE = new URL('../assets/audio/codriver/', import.meta.url).href;
 const GW = { hairpin: 'hairpin', 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five' };
@@ -52,6 +53,8 @@ export class Pacenotes {
     }
     this.pump();
   }
+  // at the flying finish line (main.js): the co-driver calls it, then the stop control ahead
+  finish(best) { this.queue.length = 0; if (this.on) this.say(['~flying finish' + (best ? ', new best' : ''), '~stop control ahead']); const box = document.getElementById('pace'); if (box) box.textContent = 'Flying finish · stop control ahead'; }
   // countdown word from the start marshal / co-driver ('three' ... 'go')
   count(c) { if (this.on) this.say([c ? ['', 'one', 'two', 'three', 'four', 'five'][c] || String(c) : 'go']); }
   say(words) { this.queue.push(words); if (this.queue.length > 3) this.queue.shift(); this.pump(); }
@@ -127,9 +130,11 @@ export function buildNotes(road) {
       cur = sf; if (n * DS > 150 && !out.some(o => Math.abs(o.s - n * DS) < 25)) out.push({ s: n * DS - 30, e: n * DS - 30, apex: n * DS, kind: 'surface', surf: SURF_NAME[sf], mods: [], link: null });
     }
   }
+  // the stage clock stops at the flying finish (src/stage/finish.js): nothing past it is called; "200 to finish" in its place
+  const fin = finishS(road);
+  for (let m = out.length - 1; m >= 0; m--) if (out[m].s >= fin - 20) out.splice(m, 1);
+  out.push({ s: fin - 200, e: fin - 200, apex: fin, kind: 'finish', mods: [], link: null });
   out.sort((a, b) => a.s - b.s);
-  // the stage ends 60 m before the end of the road (main.js st.finish)
-  const fin = road.L - 60; out.push({ s: fin - 200, e: fin - 200, apex: fin, kind: 'finish', mods: [], link: null });
   // long straights (the straight end of the Corners modifier): the co-driver never goes quiet for more
   // than ~1 km; a "flat out" call every 800 m or so, each followed by the distance to the next call
   for (let m = 0, prevE = 0; m < out.length; m++) {
@@ -144,6 +149,7 @@ export function buildNotes(road) {
   // distances and links
   for (let m = 0; m < out.length - 1; m++) {
     const gap = out[m + 1].s - out[m].e;
+    if (out[m].kind === 'finish') continue;   // "200 to finish" stands alone
     if (gap < 25 && out[m + 1].kind === 'corner') out[m].link = 'into';
     else if (gap > 300) out[m].dist = Math.round(gap / (gap < 1000 ? 50 : 100)) * (gap < 1000 ? 50 : 100);   // "400 straight"
     else if (gap > 60 && out[m + 1].kind !== 'finish') out[m].dist = Math.round(gap / 10) * 10;

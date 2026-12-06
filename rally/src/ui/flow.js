@@ -19,6 +19,7 @@ import { hash } from '../gen/rng.js';
 import { buildNotes } from '../pacenotes.js';
 import { stageMap, drawStageMap } from './map.js';
 import { mountApproved } from './seeds.js';
+import { bestRun, bestsByCar, fmtTime } from '../stage/times.js';
 import { Modal } from './panel.js';
 import { openSettings } from './settings.js';
 import { openCredits } from './credits.js';
@@ -111,6 +112,8 @@ export function initFlow({ params }) {
   $('flRandom').onclick = () => { setCtl('seed', String(1 + Math.floor(Math.random() * 99998))); };
   const daily = dailyStage(); $('flDailyNote').textContent = `Daily stage ${daily.ymd}: ${BIOMES[daily.biome].name}, ${daily.weather}, ${daily.km} km`;
   $('flDaily').onclick = () => { setCtl('seed', daily.seed); setCtl('biome', daily.biome); setCtl('weather', daily.weather); setCtl('km', daily.km); setCtl('tod', 'seed'); resetMods(); };
+  S.daily = daily; S.dailyCode = worldCode(makeWorld({ seed: daily.seed, biome: daily.biome, weather: daily.weather, stageKm: daily.km }));
+  $('flDailyNote').after(Object.assign(document.createElement('div'), { id: 'flBest', className: 'fl-best', role: 'status' }));
   $('flModReset').onclick = resetMods;
   $('flCopy').onclick = () => { const c = $('code').textContent.replace(/^Stage code:\s*/, ''); navigator.clipboard?.writeText(c).then(() => { $('flCopy').textContent = 'Copied'; setTimeout(() => $('flCopy').textContent = 'Copy', 1400); }, () => {}); };
   // ---- top bar, footer, title
@@ -122,12 +125,12 @@ export function initFlow({ params }) {
   // ---- any change: keep the widgets in step, refresh the preview, save
   const onChange = e => {
     if (e?.target?.type === 'range') fill(e.target);
-    syncWidgets(); schedulePreview(); scheduleSave();
+    syncWidgets(); schedulePreview(); scheduleSave(); showBests();
   };
   root.addEventListener('input', onChange); root.addEventListener('change', onChange);
   $('pname').addEventListener('input', scheduleSave);
   root.querySelectorAll('input[type=range]').forEach(fill);
-  syncWidgets(); updateMoney(); preview();
+  syncWidgets(); updateMoney(); preview(); showBests();
   // ---- input: keyboard and gamepad
   document.addEventListener('keydown', onKey, true);
   S.padRaf = requestAnimationFrame(padTick);
@@ -162,6 +165,7 @@ function go(step, instant = false) {
   if (step === 'car') enterCar(); else if (S.tt) S.tt.running = false;
   if (step === 'stage' || step === 'drive' || step === 'title') requestAnimationFrame(drawMaps);
   if (step === 'drive') summary();
+  if (step === 'stage') showBests();
   if (step === 'title') lastLine();
   updateMoney();
   if (from !== step || instant) setTimeout(() => { if (S.step !== step || modalOpen()) return; const f = focusables(); (step === 'title' ? $('flStart') : step === 'drive' ? $('play') : f.find(e => e.closest('.fl-screen')))?.focus({ preventScroll: true }); }, instant ? 0 : 320);
@@ -192,6 +196,20 @@ function decorateMods() {
   }
 }
 function resetMods() { for (const [k, m] of Object.entries(MODS)) setCtl('m_' + k, m.def, m.opts ? 'change' : 'input'); }
+// Saved times (src/stage/times.js, keyed by the full stage code and the car): the best on the selected stage
+// next to the seed (and the other cars' bests), and on the daily card. The approved cards show theirs (src/ui/seeds.js).
+function showBests() {
+  const box = $('flBest'); if (!box) return;
+  const code = worldCode(selWorld()), car = $('car').value, name = id => CARS[id]?.name || id;
+  const mine = bestRun(code, car), others = bestsByCar(code).filter(b => b.car !== car);
+  box.replaceChildren();
+  const line = (label, value, cls = '') => { const d = document.createElement('div'); d.className = cls; d.append(label + ' '); const b = document.createElement('b'); b.textContent = value; d.append(b); return d; };
+  if (mine) box.append(line(`Your best · ${name(car)}`, fmtTime(mine.time), 'on'));
+  else box.append(Object.assign(document.createElement('div'), { className: 'fl-sub', textContent: `No time on this stage yet with the ${name(car)}` }));
+  for (const o of others.slice(0, 3)) box.append(line(name(o.car), fmtTime(o.run.time)));
+  const d = S.dailyCode && bestRun(S.dailyCode, car), dn = $('flDailyNote'), dl = S.daily;
+  if (dn && dl) dn.textContent = `Daily stage ${dl.ymd}: ${BIOMES[dl.biome].name}, ${dl.weather}, ${dl.km} km` + (d ? ` · your best ${fmtTime(d.time)}` : '');
+}
 function syncWidgets() {
   const mark = (box, v) => $(box)?.querySelectorAll('[data-v]').forEach(b => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-pressed', b.dataset.v === v); });
   mark('flBiomes', $('biome').value); mark('flWeather', $('weather').value); mark('flTod', $('tod').value);
