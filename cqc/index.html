@@ -44603,6 +44603,7 @@ function playerHit(part, dir, E = 1, k = 1) {
   if (fresh) { let hp = null; try { hp = headWorld(new THREE.Vector3()); } catch (er) { hp = null; } mpsTx('hurt', part === 'legs' ? 'legs' : '', clamp(dmg / 40, 0.45, 1.3), hp, dir && isFinite(dir.x) ? dir : null); }   // 3.53: where it came from (his copy flinches)       // MPSFX: he hears you take the round
   playerState.lastHit = now; playerState.hurt = 1;
   loopPlayerHurt(dmg);
+  if (window.__cqcBotHit) window.__cqcBotHit(part, dir, dmg);   // LEARNBOT: where the round came from, for its threat memory
   bodyCamLiveHit(dmg);                                           // step 23.3: ...and your live view
   scrbHit(dmg, dir);                                               // SCREEN BLOOD: computer hit pulse from the round's side
   bodyCamVRHit(dmg, dir);                                        // step 23.4: ...and in the headset: flinch, blood on the lens
@@ -64107,6 +64108,7 @@ const FRAME_ERR = { seen: new Set(), list: [], drawn: false };
 window.cqcErrors = () => FRAME_ERR.list;
 function tickSafe(timeMs, frame) {
   FRAME_ERR.drawn = false;
+  if (window.__cqcBotTick) window.__cqcBotTick(timeMs);       // LEARNBOT (?dev&bot): the learning bot sets its inputs before the frame reads them
   try { tick(timeMs, frame); }
   catch (e) {
     const where = (e && e.stack ? String(e.stack).split('\n').find((l) => /:\d+:\d+/.test(l)) || '' : '').trim();
@@ -67081,7 +67083,11 @@ function swPrecache(extra) {
 })();
 
 /* Studio build: a read-only handle for tests and tooling, only with ?dev in the address. */
-if (/[?&]dev\b/.test(QS)) window.__cqcDev = { makeRoom, activateRoom, assignLights, eShotSpec, enemyShoot, SHG, CSH, RFILL, cshTick, aogMode, enemyAimGrip, enemyEyeW, AIMNT, egunBack, EAO, ESC, stairParams, stairFloor, sbAt, mocapStair, EGV, egvWant, enemyDropType, MOCAP, MDIE, mocapDeathStart, mocapFrame, enemySkinSync, eRootUpd, TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmKey, vmhFitMats, VMVR, vmSupIK, vmSupW, vmIkTest: async (g, key) => {   // update 2.22 test: the support IK on the live rig at its idle frame (base identity): miss in m
+// AUTO RUN: the learning bot (cqc/bot/learnbot.js) from the emote wheel or ?bot. Source builds only: the itch build sets this
+// false and leaves cqc/bot out. It drives the game through the dev handle, so a source build always makes the handle.
+const LEARNBOT_ON = true;
+const LB = { mod: null, loading: false };
+if (/[?&]dev\b/.test(QS) || LEARNBOT_ON) window.__cqcDev = { makeRoom, activateRoom, assignLights, eShotSpec, enemyShoot, SHG, CSH, RFILL, cshTick, aogMode, enemyAimGrip, enemyEyeW, AIMNT, egunBack, EAO, ESC, stairParams, stairFloor, sbAt, mocapStair, EGV, egvWant, enemyDropType, MOCAP, MDIE, mocapDeathStart, mocapFrame, enemySkinSync, eRootUpd, TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmKey, vmhFitMats, VMVR, vmSupIK, vmSupW, vmIkTest: async (g, key) => {   // update 2.22 test: the support IK on the live rig at its idle frame (base identity): miss in m
     const V = await vmLoad(key), F = VM.fit[vmFitKey(g)]; if (!V || !F || !F.Dr) return null;
     const B = VMH.bakes[key], u = B ? B.unit : 1;
     if (V.acts.idle) { for (const a of Object.values(V.acts)) a.stop(); V.acts.idle.reset().play(); V.mixer.update(0); }
@@ -67113,6 +67119,7 @@ if (window.__cqcDev) Object.assign(window.__cqcDev, { clock, loop, playerState, 
 if (window.__cqcDev) Object.assign(window.__cqcDev, { pool, shadowSched, flicker, BCX, BCV, MENU, LASER, LAIR, laserAirAdd, laserAirPick });   // step 98
 if (window.__cqcDev) Object.assign(window.__cqcDev, { post: () => ({ composer, filmPass, gtaoPass, bloomPass }), bodyCamLivePre, bodyCamLivePost, tickSafe, applyLevel, perf, POSTFAST, VM_HIP });   // post chain perf tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { SURR, surrFrame, surrBoreDist, surrAim, surrWhy, surrChance, surrCheck, surrStart, surrShot, surrTick, surrBack, surrRearmCheck, surrRearmTick, surrRearm, surrDetain, surrDetainGrab, surrDetainDesk, surrCall, surrZip, surrPose, surrSave, surrRestore, nvgUntoned, heatGlowDrop, railSync });   // step 117 (polish 2: surrSave ... railSync)
+if (LEARNBOT_ON && /[?&]bot\b/.test(QS)) setTimeout(() => autoRunToggle(), 0);   // LEARNBOT: ?bot starts it at load (it starts a solo game itself)
 if (window.__cqcDev) window.__cqcDev.gripTest = (i, g, name, dz = 0, custom = null) => {   // a hand posed on gun g with grip name (or a custom { m, p } in grip form), fingers settled
   const h = HANDS.list[i]; if (custom) { const m = new THREE.Matrix4().fromArray(custom.m); h.grips.__t = { m: h.left ? mirrorM4(custom.m) : m, p: custom.p }; name = '__t'; }
   const G = h.grips[name], P = new THREE.Vector3(), Q = new THREE.Quaternion();
@@ -73012,7 +73019,7 @@ if (window.__cqcDev) Object.assign(window.__cqcDev, { MOD, playerState, playerHi
  *  blending in and out from the normal pose; his long gun goes onto his back, a pistol into a hip holster.
  * ========================================================================== */
 const EMO_N = 12;                              // slots, 30 deg each (0 = up, clockwise)
-const EMO_SLOTS = [1, 5, 0, 3, 6, 0, 2, 9, 7, 4, 0, 8];   // slot -> emote id (0 = empty); the old eight kept near their old bearings
+const EMO_SLOTS = [1, 5, 0, 3, 6, 0, 2, 9, 7, 4, 10, 8];   // slot -> emote id (0 = empty); the old eight kept near their old bearings
 // The id in slot i, or 0 when that slot is empty or its emote is switched off (def.off()).
 function emoSlotId(i) { const id = EMO_SLOTS[i] || 0, d = id && EMO_BY.get(id); return d && !(d.off && d.off()) ? id : 0; }
 const EMOTES = [
@@ -73026,7 +73033,8 @@ const EMOTES = [
   { id: 7, key: 'gunflip', label: 'Gun Flip', bubble: '', icon: 'juggle', body: 'full', hold: true, dur: () => EMO_GF.dur, start: emoGfStart, pose: emoGfPose, outW: emoGfOut, check: emoGfCheck },
   { id: 8, key: 'gunpass', label: 'Pass the gun', bubble: '', icon: 'pass', body: 'full', hold: true, dur: () => EMO_PS.dur, start: emoPsStart, pose: emoPsPose, outW: emoPsOut, end: emoPsEnd, me: emoPsMe, check: emoPsCheck },
   { id: 9, key: 'selfend', label: 'Self-inflicted', bubble: '', icon: 'sd', body: 'full', hold: true, dur: () => EMO_SD.dur, start: emoSdStart, pose: emoSdPose, outW: emoSdOut,
-    me: emoSdMe, check: emoSdCheck, off: () => !EMO.cfg.sd, quietStop: (M) => !!M.sdShot }
+    me: emoSdMe, check: emoSdCheck, off: () => !EMO.cfg.sd, quietStop: (M) => !!M.sdShot },
+  { id: 10, key: 'autorun', get label() { return LB.mod && LB.mod.on ? 'Stop auto run' : 'Auto run'; }, bubble: '', icon: 'bot', toggle: autoRunToggle, off: () => !LEARNBOT_ON }   // not an emote: the learning bot plays
 ];
 const EMO_BY = new Map(EMOTES.map((d) => [d.id, d]));
 const EMO = {
@@ -73057,6 +73065,7 @@ function emoSave() { try { localStorage.setItem('cqc.emotes.v1', JSON.stringify(
 function emoPlay(id) {
   if (!EMO.on) return;
   const def = EMO_BY.get(id); if (!def) return;
+  if (def.toggle) { def.toggle(); EMO.W.dirty = true; return; }   // Auto run: a switch, not an animation
   if (EMO.me.id === id) { emoStopMine('again'); return; }
   if (EMO.me.id) emoStopMine('switch');
   if (def.check && !def.check()) return;
@@ -74503,7 +74512,16 @@ function emoDraw(dt) {
 function emoIcon(c, kind, x, y, s, col) {
   c.save(); c.translate(x, y); c.scale(s / 100, s / 100);
   c.strokeStyle = col; c.fillStyle = col; c.lineWidth = 9; c.lineCap = 'round'; c.lineJoin = 'round';
-  if (kind === 'surr') {
+  if (kind === 'bot') {                                           // a running man with the loop of learning over him
+    c.beginPath(); c.arc(8, -26, 10, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.moveTo(4, -14); c.lineTo(-4, 14);                       // body, leaning into the run
+    c.moveTo(2, -8); c.lineTo(22, 0); c.lineTo(34, -8);                      // arm forward
+    c.moveTo(2, -8); c.lineTo(-16, -2); c.lineTo(-26, 8);                    // arm back
+    c.moveTo(-4, 14); c.lineTo(14, 28); c.lineTo(10, 48);                    // front leg
+    c.moveTo(-4, 14); c.lineTo(-18, 30); c.lineTo(-36, 32); c.stroke();      // back leg
+    c.lineWidth = 5; c.globalAlpha = 0.8; c.beginPath(); c.arc(-22, -38, 14, -0.4, 4.6); c.stroke();
+    c.beginPath(); c.moveTo(-8, -46); c.lineTo(-8, -36); c.lineTo(-17, -40); c.stroke(); c.globalAlpha = 1;
+  } else if (kind === 'surr') {
     c.beginPath(); c.arc(0, -30, 11, 0, Math.PI * 2); c.fill();
     c.beginPath(); c.moveTo(0, -16); c.lineTo(0, 18);                       // body
     c.moveTo(-26, -50); c.lineTo(-20, -24); c.lineTo(-7, -12);              // arms up, open hands
@@ -74834,6 +74852,7 @@ function emoSelfPlace(e) {
 function emoSelfTick(dt) {
   const S = EMO.self, R = S.R, e = S.e;
   if (!S.warmed && EMO.cfg.cam3p && !LOWMEM.on) { if (!S.warmAt) S.warmAt = performance.now() + 5000; emoSelfWarm(false); }   // C4: low memory: built at the first emote (emoSelfStart), not kept from the start
+  if ((BCAM.want || BCAM.k > 0) && botBodyTick(dt)) return;       // AUTO RUN third person: your body runs, aims and fires with the bot
   if (!e) return;
   if (e.dead) {                                                    // the self-inflicted fall: the ragdoll drives it; gone after you respawn
     if (!playerState.dead || !EMO_SDW.t) { EMO_SDW.t = 0; S.hold = false; try { const i = ENEMY.list.indexOf(e); if (i >= 0) ENEMY.list.splice(i, 1); removeEnemy(e); } catch (er) { /* gone */ } S.e = null; S.warmed = true; R.phase = 'off'; }
@@ -74930,6 +74949,7 @@ function c3Free(y, p = C3.pitch) {
 // Just before the draw.
 function emoCamApply(dt) {
   if (!EMO.on) return;
+  if (botCamApply(dt)) return;                                     // AUTO RUN third person (its own camera: the bot owns your look)
   const S = EMO.self, e = S.e;
   const want = emoSelfLive() && EMO.cfg.cam3p && e && e.root.visible && !(BZ.k > 0) && !SCOPE.desk && (!playerState.dead || (EMO_SDW.t && playerState.deadT < EMO_SDW.watch));
   if (renderer.xr.isPresenting) { if (C3.k > 0) emo3Snap(true); emoCamVr(dt, want); return; }
@@ -74979,6 +74999,80 @@ function emoCamApply(dt) {
   if (!e.dead) { e.B.head.getWorldPosition(C3.t); if (C3.ow.distanceTo(C3.t) < 0.5) e.root.visible = false; }   // easing out of / back into your head: no face from the inside
   if (k > 0.25) c3HideMine();                                      // far enough out: your own first-person body would float in the view
 }
+// AUTO RUN (the learning bot, cqc/bot/learnbot.js): the emote wheel's Auto run starts or stops it. You watch in first
+// person (your own view: the bot moves you) or third person: a camera over your right shoulder, looking where the bot
+// looks, and your soldier body walking, running, crouching and aiming with you. Not the emote orbit camera: that one
+// holds your look and ends on a shot, and the bot owns your look and shoots.
+const BCAM = { view: (() => { try { return localStorage.getItem('cqc.autorun.view') === '3p' ? '3p' : '1p'; } catch (e) { return '1p'; } })(),
+  want: false, k: 0, has: false, sp: 0, prev: new THREE.Vector3(), f: new THREE.Vector3(), piv: new THREE.Vector3(), cp: new THREE.Vector3(),
+  BACK: 2.3, SIDE: 0.42, UP: 0.12 };
+function autoRunToggle() {
+  if (!LEARNBOT_ON) return;
+  if (LB.mod) { LB.mod.setOn(!LB.mod.on); EMO.W.dirty = true; return; }
+  if (LB.loading) return;
+  LB.loading = true; emoBanner('Auto run: the bot is taking over');
+  import(new URL('bot/learnbot.js', location.href).href)
+    .then((m) => { LB.mod = m.default; LB.mod.setOn(true); EMO.W.dirty = true; })
+    .catch((e) => { console.error('[learnbot] did not load', e); emoBanner('Auto run could not load (cqc/bot is missing from this build)'); })
+    .finally(() => { LB.loading = false; });
+}
+function autoRunView(v) {
+  BCAM.view = v === '3p' || (v == null && BCAM.view === '1p') ? '3p' : '1p';
+  try { localStorage.setItem('cqc.autorun.view', BCAM.view); } catch (e) { /* this visit */ }
+  return BCAM.view;
+}
+// Your body under the bot: placed at your feet facing your look (emoSelfPlace), its gait from your head's real travel.
+function botBodyTick(dt) {
+  if (!BCAM.want && BCAM.k <= 0) return false;
+  const S = EMO.self, e = emoSelfEnsure(); if (!e || e.dead) return false;
+  if (!S.warmed) emoSelfWarm(true);
+  if (S.R.phase !== 'off') emoAvEnd(S.R.e, S.R);                   // an emote that was playing: the normal pose
+  if (!emoSelfPlace(e)) return false;                              // (C3.t = your eyes, C3.d = your look, world)
+  const r = e.room, f = rF(r);
+  if (BCAM.has && dt > 0) {
+    const dx = C3.t.x - BCAM.prev.x, dz = C3.t.z - BCAM.prev.z;
+    if (dx * dx + dz * dz < 1) {                                   // (a respawn or a world shift is not a step)
+      e.vel.set(dx * f / dt, dz * f / dt);
+      BCAM.sp += (Math.hypot(dx, dz) / dt - BCAM.sp) * (1 - Math.exp(-dt * 8));
+    }
+  }
+  BCAM.prev.copy(C3.t); BCAM.has = true;
+  e.speed = BCAM.sp; e.crouchT = stance.crouch || 0;
+  e.engaged = true; e.los = true; e.aimT = deskInput.ads || deskInput.fire ? 1 : 0.4;
+  const h = Math.max(0.2, Math.hypot(C3.d.x, C3.d.z));
+  e.watch.y = C3.t.y + (C3.d.y / h) * 4;                           // the pitch too (emoSelfPlace aims him level)
+  emoSelfGunCheck(e);
+  e.root.visible = true;
+  enemyPose(e, dt, wnow());
+  return true;
+}
+function botCamApply(dt) {
+  BCAM.want = !!(LB.mod && LB.mod.on && BCAM.view === '3p') && !renderer.xr.isPresenting && !playerState.dead && !SCOPE.desk;
+  BCAM.k = clamp(BCAM.k + (BCAM.want ? 1 : -1) * Math.min(Math.max(dt || 0, 0), 0.1) / C3.DUR);
+  if (BCAM.k <= 0) { if (BCAM.has) { BCAM.has = false; BCAM.sp = 0; document.body.classList.remove('emo3p'); } return false; }
+  const e = EMO.self.e; if (!e || !e.root.visible) return false;
+  camera.updateWorldMatrix(true, false);
+  C3.bpL.copy(camera.position); C3.bqL.copy(camera.quaternion);
+  camera.matrixWorld.decompose(C3.bp, C3.bq, C3.sc);
+  camera.getWorldDirection(BCAM.f);
+  const fx = BCAM.f.x, fz = BCAM.f.z, fh = Math.hypot(fx, fz) || 1;
+  BCAM.piv.set(C3.bp.x - (fz / fh) * BCAM.SIDE, C3.bp.y + BCAM.UP, C3.bp.z + (fx / fh) * BCAM.SIDE);   // over the right shoulder
+  if (c3Ray(C3.bp, C3.d.subVectors(BCAM.piv, C3.bp).normalize(), BCAM.SIDE + C3.wall) >= 0) BCAM.piv.copy(C3.bp).setY(C3.bp.y + BCAM.UP);   // a wall at that shoulder: straight behind
+  BCAM.cp.copy(BCAM.piv).addScaledVector(BCAM.f, -BCAM.BACK);     // back along the look: the pitch orbits it
+  c3Clear(BCAM.piv, BCAM.cp);                                      // never through a wall
+  const u = BCAM.k, k = u * u * u * (u * (u * 6 - 15) + 10);
+  C3.ow.lerpVectors(C3.bp, BCAM.cp, k); C3.oq.copy(C3.bq);         // the same look as yours: the crosshair stays true
+  rig.updateWorldMatrix(true, false);
+  C3.mi.copy(rig.matrixWorld).invert();
+  C3.lp.copy(C3.ow).applyMatrix4(C3.mi);
+  rig.getWorldQuaternion(C3.q); C3.lq.copy(C3.q.invert()).multiply(C3.oq);
+  camera.position.copy(C3.lp); camera.quaternion.copy(C3.lq); camera.updateMatrixWorld();
+  C3.applied = true;
+  document.body.classList.toggle('emo3p', k > 0.25);
+  if (k > 0.25) c3HideMine();
+  return true;
+}
+if (window.__cqcDev) Object.assign(window.__cqcDev, { BCAM, autoRunToggle, autoRunView, LB, EMO, HITCH, groundGroups: groups(GROUP.PROP, GROUP.STATIC) });   // the bot and its QA recorder (cqc/bot/qa.js) read these
 // Free camera (computer, pad, phone): the walking input moves the orbit target along the ground, relative to the camera's
 // facing; at most FREE_MAX from your body and never past a wall (ray from your body, stopped short). C3.t = your body point.
 function c3FreeMove(dt, want) {
