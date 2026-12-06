@@ -124,10 +124,10 @@ const yUp = new THREE.Vector3(0, 1, 0);
 const byKind = k => P.TREES.filter(t => t.kind === k);
 const trunk = new THREE.BoxGeometry(0.36, 1, 0.36).translate(0, 0.5, 0);
 instanced(trunk, M.bark, P.TREES, (t, k, p, q, s) => { const h = t.kind === 'pine' ? 4.8 : t.kind === 'bare' ? 6 : 5; p.set(t.p[0], P.terrainY(t.p[0], t.p[1]), t.p[1]); q.setFromAxisAngle(yUp, hash(t.p[0], t.p[1]) * 6); s.set(1, h, 1); });
-instanced(new THREE.IcosahedronGeometry(2.7, 0), M.leaf, byKind('plane'), (t, k, p, q, s) => { const r = 0.85 + 0.3 * hash(t.p[1], t.p[0]); p.set(t.p[0], 6.6 * r, t.p[1]); q.setFromAxisAngle(yUp, hash(t.p[0], 3) * 6); s.set(r, r * 1.05, r); });
+instanced(new THREE.IcosahedronGeometry(2.7, 0), M.leaf, byKind('plane'), (t, k, p, q, s) => { const r = 0.85 + 0.3 * hash(t.p[1], t.p[0]); p.set(t.p[0], P.terrainY(t.p[0], t.p[1]) + 6.6 * r, t.p[1]); q.setFromAxisAngle(yUp, hash(t.p[0], 3) * 6); s.set(r, r * 1.05, r); });
 {
   const parts = []; for (let k = 0; k < 5; k++) { const b = new THREE.BoxGeometry(0.16, 2.6, 0.16).translate(0, 1.3, 0); b.rotateZ(0.6); b.rotateY(k * 1.26); b.translate(0, 3.4 + (k % 2) * 1.1, 0); parts.push(b); }
-  instanced(mergeGeometries(parts), M.bark, byKind('bare'), (t, k, p, q, s) => { p.set(t.p[0], 0, t.p[1]); q.setFromAxisAngle(yUp, hash(t.p[0], t.p[1]) * 6); s.set(1, 1, 1); });
+  instanced(mergeGeometries(parts), M.bark, byKind('bare'), (t, k, p, q, s) => { p.set(t.p[0], P.terrainY(t.p[0], t.p[1]), t.p[1]); q.setFromAxisAngle(yUp, hash(t.p[0], t.p[1]) * 6); s.set(1, 1, 1); });
 }
 {
   const g = mergeGeometries([0, 1, 2].map(k => new THREE.ConeGeometry(2.3 - k * 0.55, 3.6, 7).translate(0, 4.6 + k * 2.3, 0)));
@@ -135,7 +135,7 @@ instanced(new THREE.IcosahedronGeometry(2.7, 0), M.leaf, byKind('plane'), (t, k,
 }
 {
   const g = mergeGeometries([new THREE.BoxGeometry(0.13, 3.9, 0.13).translate(0, 1.95, 0), new THREE.BoxGeometry(0.34, 0.5, 0.34).translate(0, 4.1, 0), new THREE.BoxGeometry(0.42, 0.06, 0.42).translate(0, 4.38, 0)]);
-  instanced(g, M.lamp, P.LAMPS, (l, k, p, q, s) => { p.set(l.p[0], 0, l.p[1]); q.identity(); s.set(1, 1, 1); });
+  instanced(g, M.lamp, P.LAMPS, (l, k, p, q, s) => { p.set(l.p[0], P.terrainY(l.p[0], l.p[1]), l.p[1]); q.identity(); s.set(1, 1, 1); });
 }
 sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true;
 const buildMs = performance.now() - t0;
@@ -161,8 +161,14 @@ function teleport(x, z, yaw = PL.yaw, y = null) {
   const yy = y ?? Math.max(P.terrainY(x, z), 0) + 0.25;
   PL.pos.set(x, yy, z); PL.vy = 0; PL.yaw = yaw; PL.pitch = 0;
   body.setTranslation({ x, y: yy, z }, true); body.setNextKinematicTranslation({ x, y: yy, z });
-  if (renderer.xr.isPresenting) rig.rotation.set(0, yaw, 0);
+  if (renderer.xr.isPresenting) {                 // turn the rig about the head, then put the head on the target
+    const h = headW(new THREE.Vector3()), a = yaw - rig.rotation.y;
+    rig.position.sub(h).applyAxisAngle(yUp, a).add(h); rig.rotation.y += a;
+    rig.position.x += x - h.x; rig.position.z += z - h.z; rig.position.y = yy;
+  }
 }
+// the head in world space: the XR camera's pose is in the rig's (reference) space, so map it through the rig
+function headW(out) { rig.updateMatrixWorld(); return out.copy(renderer.xr.getCamera().position).applyMatrix4(rig.matrixWorld); }
 teleport(P.START.at[0], P.START.at[1], P.START.at[2]);
 
 // ---------------------------------------------------------------- where am I / nearest door
@@ -215,7 +221,7 @@ vrBtn.onclick = async () => {
   document.getElementById('start').style.display = 'none';
 };
 renderer.xr.addEventListener('sessionstart', () => { camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0); rig.rotation.set(0, PL.yaw, 0); });
-renderer.xr.addEventListener('sessionend', () => { rig.rotation.set(0, 0, 0); });
+renderer.xr.addEventListener('sessionend', () => { rig.rotation.set(0, 0, 0); camera.fov = 70; camera.zoom = 1; setRes(); });
 for (let i = 0; i < 2; i++) {
   const c = renderer.xr.getController(i); rig.add(c); XR.ctrl.push(c);
   c.addEventListener('connected', e => { c.userData.hand = e.data.handedness; c.userData.gp = e.data.gamepad; });
@@ -236,13 +242,13 @@ function step(dt) {
       const ax = gp.axes[2], ay = gp.axes[3];
       if (c.userData.hand === 'left') {
         if (Math.hypot(ax, ay) > 0.15) {
-          eul.setFromQuaternion(xcam.getWorldQuaternion(headQ), 'YXZ'); const s = Math.sin(eul.y), co = Math.cos(eul.y);
+          eul.setFromQuaternion(headQ.copy(rig.quaternion).multiply(xcam.quaternion), 'YXZ'); const s = Math.sin(eul.y), co = Math.cos(eul.y);
           wish.set(ax * co + ay * s, 0, -ax * s + ay * co);
         }
         if (gp.buttons[3]?.pressed) speed = 2.6;
       } else {
         if (Math.abs(ax) > 0.7 && XR.turnArmed) {          // 30 degree snap turn about the head
-          XR.turnArmed = false; xcam.getWorldPosition(head); const a = -Math.sign(ax) * Math.PI / 6;
+          XR.turnArmed = false; headW(head); const a = -Math.sign(ax) * Math.PI / 6;
           rig.position.sub(head).applyAxisAngle(yUp, a).add(head); rig.rotation.y += a;
         }
         if (Math.abs(ax) < 0.3) XR.turnArmed = true;
@@ -258,7 +264,7 @@ function step(dt) {
   if (wish.lengthSq() > 1) wish.normalize();
   // character controller: the capsule slides along walls, steps up kerbs and stairs, never walks off a drop it can't step down
   desired.copy(wish).multiplyScalar(speed * dt);
-  if (xr) { renderer.xr.getCamera().getWorldPosition(head); desired.x += head.x - PL.pos.x; desired.z += head.z - PL.pos.z; }
+  if (xr) { headW(head); desired.x += head.x - PL.pos.x; desired.z += head.z - PL.pos.z; }
   PL.vy = Math.max(PL.vy - 9.81 * dt, -20); desired.y = PL.vy * dt;
   kcc.computeColliderMovement(pcol, desired);
   const mv = kcc.computedMovement();
@@ -267,7 +273,7 @@ function step(dt) {
   if (PL.pos.y < -30) teleport(P.START.at[0], P.START.at[1], P.START.at[2]);
   body.setNextKinematicTranslation(PL.pos);
   world.step();
-  if (xr) { rig.position.x += PL.pos.x - head.x; rig.position.z += PL.pos.z - head.z; rig.position.y = PL.pos.y; }
+  if (xr) { headW(head); rig.position.x += PL.pos.x - head.x; rig.position.z += PL.pos.z - head.z; rig.position.y = PL.pos.y; }
   else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
   nearDoor();
@@ -279,7 +285,7 @@ function step(dt) {
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 renderer.setAnimationLoop(frame);
-window.__cdv = { P, T, PL, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__cdv = { P, T, PL, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

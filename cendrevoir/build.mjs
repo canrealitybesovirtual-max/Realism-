@@ -7,7 +7,7 @@ import * as P from './plan.mjs';
 const { CANAL, BRIDGES, BRIDGE, STAIRS, STAIR, TOWN, PARK, PARK_STAIR, FEATURES } = P;
 
 // metres per texture repeat; the canvases in tex.mjs are 32 px per metre
-export const TILE = { setts: 2, flags: 2, grass: 2, wharf: 2, brick: 2, quay: 2, stone: 4, plaster: 2, roof: 2, door: 2, metal: 2, wood: 2, bed: 4, water: 4, far: 8, hills: 64 };
+export const TILE = { setts: 2, flags: 2, grass: 2, wharf: 2, brick: 2, quay: 2, stone: 4, plaster: 2, roof: 2, door: 2, metal: 2, wood: 2, bed: 4, water: 4, far: 8, hills: 64, sandstone: 4, glaze: 3.75, glass: 2, louvre: 1 };
 
 const CHUNK_W = 80, CHUNK_D = 100;
 export function chunkOf(x, z) {
@@ -433,7 +433,7 @@ export function buildTown(THREE) {
     colABox(cols, TOWN.x0 - 40, s < 0 ? TOWN.z0 - 40 : wharf, TOWN.x1 + 40, s < 0 ? -wharf : TOWN.z1 + 40, -1, 0, 'ground');
     colABox(cols, lx, s < 0 ? -wharf : water, TOWN.x1 + 40, s < 0 ? -water : wharf, -1, 0, 'ground by the lock');
   }
-  for (const t of P.TREES) cols.push({ t: 'box', c: [t.p[0], 1.5, t.p[1]], h: [0.2, 1.5, 0.2], yaw: 0, tag: 'tree' });
-  for (const l of P.LAMPS) cols.push({ t: 'box', c: [l.p[0], 1.5, l.p[1]], h: [0.09, 1.5, 0.09], yaw: 0, tag: 'lamp' });
+  for (const t of P.TREES) cols.push({ t: 'box', c: [t.p[0], P.terrainY(t.p[0], t.p[1]) + 1.5, t.p[1]], h: [0.2, 1.5, 0.2], yaw: 0, tag: 'tree' });
+  for (const l of P.LAMPS) cols.push({ t: 'box', c: [l.p[0], P.terrainY(l.p[0], l.p[1]) + 1.5, l.p[1]], h: [0.09, 1.5, 0.09], yaw: 0, tag: 'lamp' });
   return { parts: A.parts, tris: A.tris, colliders: cols, plots, doors };
 }
