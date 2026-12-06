@@ -233,13 +233,16 @@ GRAIN_POOLS = {
 }
 # ---- one-shot banks (several takes in one file + a json of their [start, length] in samples) --------------
 # The runtime draws a random take each time and never the same one twice in a row.
-#   pops: single exhaust bangs of the 814880 cars (overrun / anti-lag), each cut from its onset
-#   crackle: the launch-control / anti-lag crackle bursts of 814880 (45.55-47.1 s), split at the bursts' onsets
+#   pops: single exhaust bangs of the 814880 cars (overrun / anti-lag; a few are the car's own doubles / triples),
+#     each from its onset with its natural tail: the exhaust ring and the overrun burble after it (0.45 s, the
+#     last 45 % a cos^2 fade), so a bang rings out instead of stopping dead on the transient
+#   crackle: the launch-control / anti-lag crackle runs of 814880 (44-47.6, 49.1-50.45, 51.75-53.4, 96.5-97.6 s),
+#     cut into short runs of 2-3 small pops each (onset to just before the 3rd / 4th onset, 0.15-0.4 s, same fade)
 #   stones: single stone / gravel hits (cut at their onsets, so a hit never lands on silence)
 BANKS = {
-  'antilag/pops_814880': (OWNER_814, [(4.952, 0.22), (7.69, 0.3), (19.228, 0.22), (66.288, 0.12), (67.178, 0.3), (95.781, 0.3),
-                                      (104.051, 0.3), (104.634, 0.22), (105.8, 0.3)], -16),
-  'antilag/crackle_814880': (OWNER_814, ('onsets', 45.55, 47.1, 0.14), -16),
+  'antilag/pops_814880': (OWNER_814, [(t, 0.45) for t in (4.952, 7.69, 19.228, 44.935, 66.288, 67.178, 89.379, 90.334, 91.961, 94.0,
+                                      95.781, 104.051, 104.644, 105.81)], -16),
+  'antilag/crackle_814880': (OWNER_814, ('runs', [(44.0, 47.6), (49.1, 50.45), (51.75, 53.4), (96.5, 97.6)], 0.15, 0.4), -16),
   # stones thrown at the underbody / wheel arches: every hit of two recorded stone takes (CC0), one take each
   'surface/stones_179365': ('stones/179365', ('onsets', 0, 14.7, 0.2), -18),
   'surface/gravel_179341': ('stones/179341', ('onsets', 0, 12.45, 0.2), -18),
@@ -303,16 +306,27 @@ def onsets(x, a, b, thr=9):
         k = i + np.argmax(d[i:i + int(0.03 * SR)]); out.append(a + k / SR); nxt = k + int(0.06 * SR)
     return out
 def bank(name, src, takes, lufs):
-    # takes: [(onset s, length s)] or ('onsets', a, b, max length): each take from 8 ms before its onset, faded,
+    # takes: [(onset s, length s)], ('onsets', a, b, max length): each hit cut at the next onset, or ('runs',
+    # [(a, b)], min, max): runs of 2-3 hits (from an onset to just before the onset 2-3 later, min-max s long).
+    # Each take from 8 ms before its onset, faded in 3 ms and out over its last 45 % (cos^2: the tail rings out),
     # peak-levelled; joined with short silences into one file + json [start, length] (samples at SR)
     x = decoded(src)
     if takes[0] == 'onsets':
         _, a, b, mx = takes; t = onsets(x, a, b); takes = [(t[i], min(mx, (t[i + 1] if i + 1 < len(t) else b) - t[i] - 0.004)) for i in range(len(t))]
         takes = [k for k in takes if k[1] > 0.04]
+    elif takes[0] == 'runs':
+        _, regs, mn, mx = takes; takes = []
+        for a, b in regs:
+            t = onsets(x, a, b) + [b + 0.3]; i = 0
+            while i < len(t) - 2:
+                j = i + 2 + (i // 2) % 2                                # 2 or 3 hits, alternating
+                d = min(mx, t[min(j, len(t) - 1)] - t[i] - 0.004)
+                if d >= mn: takes.append((t[i], d))
+                i = j
     out, meta, pos = [], [], 0; gap = np.zeros(int(0.05 * SR), np.float32)
     for t, d in takes:
         y = x[int((t - 0.008) * SR):int((t + d) * SR)].astype(np.float32).copy(); y -= y.mean()
-        f = int(0.003 * SR); y[:f] *= np.linspace(0, 1, f); g = min(len(y) // 2, int(0.06 * SR)); y[-g:] *= np.linspace(1, 0, g) ** 2
+        f = int(0.003 * SR); y[:f] *= np.linspace(0, 1, f); g = int(len(y) * 0.45); y[-g:] *= np.cos(np.linspace(0, np.pi / 2, g)) ** 2
         y *= 0.7 / (np.abs(y).max() + 1e-9); meta.append([pos, len(y)]); out += [y, gap]; pos += len(y) + len(gap)
     y = np.concatenate(out)[:, None]; path = os.path.join(OUT, name + '.ogg')
     w = os.path.join(TMP, 'enc.wav'); fw = wave.open(w, 'wb'); fw.setnchannels(1); fw.setsampwidth(2); fw.setframerate(SR); fw.writeframes((np.clip(y, -1, 1) * 32767).astype(np.int16).tobytes()); fw.close()
