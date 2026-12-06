@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { CHUNK, KIND, IREC, LOD_STEP } from '../gen/chunk.js';
 import { VegPool } from './vegpool.js';
 import { FARFADE } from '../render/veg.js';
+import { ViewCone, VIEWU, VIEW_GLSL } from './viewcone.js';
 
 const FAR_SLICE = 4096;          // horizon vertices uploaded per frame during a rebuild (~160 KB)
 const farSphere = d => new THREE.Sphere(new THREE.Vector3(d.bs[0], d.bs[1], d.bs[2]), d.bs[3]);
@@ -36,14 +37,14 @@ export class Chunks {
     })));
     this.colliders = new Map();   // chunk key -> obstacle list for physics
     this.blocks = new Map(); this.blockOf = new Map(); this.blockPool = []; this.stageQ = [];   // far blocks, staged near chunks
-    this.veg = new VegPool(scene, lib, q, o => this.onAdd?.(o));   // vegetation: global instancing, per-instance LOD bands
-    // far forest handover (src/render/veg.js FARFADE): impostors dither out over [E0, E1] while the horizon canopy rises
-    // over the same range. E1 stays 70 m inside the streamed radius: every chunk within it is live up to ~20 m/s
-    // whatever the car does (the ring is centred 2 s ahead of the car, chunks are 128 m; faster, behind the car only),
-    // so trees of chunks arriving / leaving at the edge are not seen. Small trees thin out per tree from the old LOD 2
-    // ring on (was: dropped with the chunk LOD).
-    const E1 = q.view - 70, ring = RINGS[1] * q.lodScale;
-    FARFADE.value.set(E1 - 80, E1, ring * 0.9, ring * 0.9);
+    this.cone = new ViewCone(q); this.liveN = new Map(); this.frameN = 0;   // view-direction budget (src/world/viewcone.js)
+    this.veg = new VegPool(scene, lib, q, o => this.onAdd?.(o), this.cone);   // vegetation: global instancing, per-instance LOD bands
+    // far forest handover: impostors dither out over a band 150 .. 70 m inside the radius actually streamed in that
+    // direction (viewcone.js VIEWU.uViewR, viewBand) while the horizon canopy rises over the same band, so trees of
+    // chunks arriving / leaving at the edge are never seen, whatever the view budget does. Small trees thin out per
+    // tree from the old LOD 2 ring on (FARFADE.zw; was: dropped with the chunk LOD), sooner beside the view.
+    const ring = RINGS[1] * q.lodScale;
+    FARFADE.value.set(1e9, 1e9 + 1, ring * 0.9, ring * 0.9);
   }
   key(cx, cz) { return cx + ',' + cz; }
   // Horizon: one coarse mesh out to q.farField, rebuilt (in a worker) every 700 m of travel.
@@ -57,59 +58,80 @@ export class Chunks {
   }
   // horizon material; fringe: the crown fringe pass (below)
   farMaterial(fringe) {
-    // the coarse horizon grid (50-110 m cells) bridges hollows inside the streamed radius and poked
-    // up through the real terrain as flat pale sheets: never drawn inside FARFADE.x (where the impostors are
-    // still whole); out to the streamed radius R its bare ground sinks 6 m under the real terrain, only the canopy shows.
-    // The canopy (aCan: the stand's tree height, src/gen/chunk.js standCanopy) rises over FARFADE.xy, where the
-    // impostors dither out, so the forest's outline is handed over at the same height, not dropped at the chunk edge.
-    // Crown fringe (owner: "the distant treeline is jagged every 50 m"): the canopy sheet stands at 0.92 x the stand
-    // height and a second draw of the forested cells (worker 'fidx', within 3 km) at 1.12 x, alpha-tested to crown discs
-    // on a 4.5 m jittered grid (one hash per pixel, no texture): the outline against the sky and over ridges is the
-    // tops of crowns at tree spacing, not the grid's 50 m polygon. Far away the crown cell doubles per level wherever a
-    // crown would be under ~3 px wide (clumps of crowns), so the outline never becomes sub-pixel noise; the disc edge is
-    // antialiased (alpha to coverage).
+    // The coarse horizon grid (50-110 m cells) is never drawn inside the far-band handover (viewcone.js viewBand of the
+    // radius streamed in that direction: the impostors are still whole there); out to that radius R its bare ground
+    // sinks 6 m under the real terrain, only the canopy shows. The canopy (aCan: the stand's tree height,
+    // src/gen/chunk.js standCanopy) rises over the handover band, where the impostors dither out, so the forest's
+    // outline is handed over at the same height, not dropped at the chunk edge. The radius follows the view budget
+    // (long ahead, short beside / behind) and only ever covers chunks that are drawn.
+    // Ground (owner: "the far ridge is flat grey"): macro tone (value noise 25-400 m), rock on steep ground broken by
+    // noise and strata, darker than the soil; forest colour from the canopy cover.
+    // Crown fringe (owner: "the distant treeline is jagged every 50 m"; "white dots along the ridge"): the canopy sheet
+    // stands at 0.92 x the stand height and a second draw of the forested cells (worker 'fidx') at 1.1 x, cut to crown
+    // discs on a 4.5 m jittered grid (one hash per pixel, no texture): the outline against the sky and over ridges is
+    // the tops of crowns at tree spacing. Far away the crown cell doubles per level wherever a crown would be under
+    // ~3 px wide, so the outline never becomes sub-pixel noise. Crowns are dark conifer green with their own tint and
+    // a rounded shade (lit top, dark rim), never the ground colour under them (on rocky crests that made them pale
+    // grey: the "snow" band), no specular, and a hard cut (no alpha to coverage: an alpha below 1 written to the XR
+    // eye buffer composites as a light speckle in the headset).
     // no polygon offset: at grazing angles it pushed the raised canopy behind the real terrain (bare ground sinks 6 m instead)
-    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, alphaToCoverage: fringe && this.q.msaa > 0 });
-    const inner = { get value() { return FARFADE.value.x; } }, outer = { value: this.q.view }, raise = fringe ? '1.12' : '.92';
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+    const raise = fringe ? '1.1' : '.92';
     m.onBeforeCompile = s => {
-      s.uniforms.uFarIn = inner; s.uniforms.uFarR = outer; s.uniforms.uFarFade = FARFADE;
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan; uniform float uFarR; uniform vec4 uFarFade; varying vec3 vFarW; varying float vCan;')
+      Object.assign(s.uniforms, VIEWU);
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan; varying vec3 vFarW; varying float vCan; varying vec3 vFarN;' + VIEW_GLSL)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-          { vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; float d = length(wp.xz - cameraPosition.xz);
-            float o = smoothstep(uFarFade.x, uFarFade.y, d), sink = 6. * (1. - smoothstep(uFarR, uFarR + 150., d));
+          { vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; vec2 dv = wp.xz - cameraPosition.xz; float d = length(dv), R = viewR(dv); vec2 bd = viewBand(R);
+            float o = smoothstep(bd.x, bd.y, d), sink = 6. * (1. - smoothstep(R, R + 150., d)); vFarN = normal;
             transformed.y += aCan * o * ${raise} - sink * (1. - o * clamp(aCan / 3., 0., 1.)); vCan = aCan * o / 16.; }`)
         .replace('#include <project_vertex>', '#include <project_vertex>\nvFarW = (modelMatrix * vec4(transformed, 1.)).xyz;');
-      // canopy texture: the far forest is a flat vertex colour; real distant forest is a speckle of lit
-      // crowns and dark gaps (crowns 3-6 m), fading to its mean where a crown gets under ~1 px (no shimmer)
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-          uniform float uFarIn; varying vec3 vFarW; varying float vCan;
+          varying vec3 vFarW; varying float vCan; varying vec3 vFarN;
+          ${VIEW_GLSL}
           float fhash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+            return mix(mix(fhash(i), fhash(i + vec2(1., 0.)), f.x), mix(fhash(i + vec2(0., 1.)), fhash(i + 1.), f.x), f.y); }
           float crowns(vec2 p) { vec2 i = floor(p), f = fract(p); float d = 9.;
             for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(x, y), o = vec2(fhash(i + g), fhash(i + g + 7.3)); d = min(d, length(g + o - f)); }
             return d; }
-          float farCrown(vec2 cp) { vec2 ci = floor(cp), cc = ci + .2 + .6 * vec2(fhash(ci), fhash(ci + 3.1));
-            float r = length(cp - cc) / (.36 + .2 * fhash(ci + 5.7)), w = length(dFdx(cp)) * 2. + .02;
-            return 1. - smoothstep(1. - w, 1. + w, r); }                         // crown disc, edge antialiased`)
-        .replace('void main() {', 'void main() {\n if (length(vFarW.xz - cameraPosition.xz) < uFarIn) discard;')
+          // crown disc on a jittered grid: x coverage (edge antialiased, sharpened below), y shade (rounded crown: lit top,
+          // dark rim), z the crown's own tint; open stands: smaller crowns
+          vec3 farCrown(vec2 cp, float open) { vec2 ci = floor(cp), cc = ci + .2 + .6 * vec2(fhash(ci), fhash(ci + 3.1));
+            float r = length(cp - cc) / ((.36 + .2 * fhash(ci + 5.7)) * open), w = length(dFdx(cp)) * 2. + .02;
+            return vec3(1. - smoothstep(1. - w, 1. + w, r), 1.15 - .55 * r * r, .8 + .4 * fhash(ci + 9.1)); }`)
+        .replace('void main() {', 'void main() {\n { vec2 dv = vFarW.xz - cameraPosition.xz; if (length(dv) < viewBand(viewR(dv)).x) discard; }')
         .replace('#include <color_fragment>', fringe ? `#include <color_fragment>
           { if (vCan <= .002) discard;
             // crown size by screen width (dFdx: across the view, not foreshortened): each level doubles the cell where a
             // crown would get under ~3 px (far crowns stand together as clumps), crossfaded between levels
-            float lv = max(0., log2(length(dFdx(vFarW.xz)) / (4.5 * .35))), l0 = floor(lv);
-            float a = mix(farCrown(vFarW.xz / (4.5 * exp2(l0))), farCrown(vFarW.xz / (4.5 * exp2(l0 + 1.))), lv - l0);
-            a *= clamp(vCan * 4., 0., 1.);                                      // low / open stands: fewer crowns stand out
-            if (a < .03) discard;
-            diffuseColor.a = a; diffuseColor.rgb *= 1.12; }` : `#include <color_fragment>
-          { vec2 cp = vFarW.xz / 4.2; float px = length(fwidth(cp)), vis = 1. - smoothstep(.35, 1.1, px);
+            float lv = max(0., log2(length(dFdx(vFarW.xz)) / (4.5 * .35))), l0 = floor(lv), op = mix(.6, 1., clamp(vCan * 3., 0., 1.));
+            vec3 c0 = farCrown(vFarW.xz / (4.5 * exp2(l0)), op), c1 = farCrown(vFarW.xz / (4.5 * exp2(l0 + 1.)), op), c = mix(c0, c1, lv - l0);
+            if (c.x < .5) discard;
+            float m2 = vnoise(vFarW.xz / 90. + 17.);
+            diffuseColor.rgb = vec3(.030, .047, .029) * c.z * c.y * (.85 + .3 * m2); }` : `#include <color_fragment>
+          { float m1 = vnoise(vFarW.xz / 380.), m2 = vnoise(vFarW.xz / 95. + 17.), m3 = vnoise(vFarW.xz / 24. + 5.);
+            float cf = clamp(vCan * 1.4, 0., 1.), sl = 1. - normalize(vFarN).y;
+            diffuseColor.rgb *= .78 + .3 * m1 + .16 * m2;                                    // macro tone: no flat sheet
+            // rock where the ground is steep, broken by noise, banded by strata; never where the canopy stands
+            float rk = smoothstep(.3, .55, sl + (m2 - .5) * .3 + (m3 - .5) * .16) * (1. - cf);
+            vec3 rock = vec3(.15, .143, .13) * (.75 + .4 * m3) * (.85 + .3 * smoothstep(.3, .7, fract(vFarW.y / 7. + m2 * .8)));
+            diffuseColor.rgb = mix(diffuseColor.rgb, rock, rk * .85);
+            // canopy: conifer green, a little lighter in the deciduous / young patches; crown speckle (lit crowns, dark
+            // gaps) fading to its mean where a crown gets under ~1 px (no shimmer)
+            vec3 can = mix(vec3(.030, .046, .029), vec3(.045, .062, .033), smoothstep(.55, .8, m1)) * (.85 + .3 * m2);
+            diffuseColor.rgb = mix(diffuseColor.rgb, can, cf);
+            vec2 cp = vFarW.xz / 4.2; float px = length(fwidth(cp)), vis = 1. - smoothstep(.35, 1.1, px);
             float c = crowns(cp), crown = 1. - smoothstep(.25, .75, c);   // 1 on a crown, 0 in the gaps
-            diffuseColor.rgb *= mix(1., mix(.45, 1.35, crown), clamp(vCan * 1.4, 0., 1.) * vis); }`)
+            diffuseColor.rgb *= mix(1., mix(.45, 1.35, crown), cf * vis); }`)
         // a canopy is porous, not a smooth surface: seen at a grazing angle its Fresnel sky reflection made the
         // far forest as pale as bare ground (the impostors cut theirs the same way, src/render/veg.js)
-        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-          { float cf = clamp(vCan * 2., 0., 1.); reflectedLight.directSpecular *= 1. - .85 * cf; reflectedLight.indirectSpecular *= 1. - .85 * cf;
+        .replace('#include <lights_fragment_end>', fringe ? `#include <lights_fragment_end>
+          reflectedLight.directSpecular *= 0.; reflectedLight.indirectSpecular *= 0.;
+          reflectedLight.directDiffuse *= .6; reflectedLight.indirectDiffuse *= .6;` : `#include <lights_fragment_end>
+          { float cf = clamp(vCan * 2., 0., 1.); reflectedLight.directSpecular *= 1. - .9 * cf; reflectedLight.indirectSpecular *= 1. - .9 * cf;
             reflectedLight.directDiffuse *= 1. - .45 * cf; reflectedLight.indirectDiffuse *= 1. - .45 * cf; }   // crowns shade each other (the impostors' darkness)`);
     };
-    m.customProgramCacheKey = () => fringe ? 'far6f' : 'far6';
+    m.customProgramCacheKey = () => fringe ? 'far7f' : 'far7';
     return m;
   }
   onFar(d) {
@@ -162,22 +184,30 @@ export class Chunks {
     front.setDrawRange(0, 0); front.userData.fr.setDrawRange(0, 0); this.farBack = this.farUp.geometry = front; this.farUpF.geometry = front.userData.fr; this.farQ = null;
   }
   lodFor(d) { const s = this.q.lodScale; return d < RINGS[0] * s ? 0 : d < RINGS[1] * s ? 1 : d < RINGS[2] * s ? 2 : 3; }
+  // LOD with hysteresis: a live chunk keeps its LOD while it is within 10 % of the ring it crossed (no flicker on head turns)
+  lodAt(d, cur) { const l = this.lodFor(d); if (cur === undefined || l === cur) return l; return cur >= this.lodFor(d / 1.1) && cur <= this.lodFor(d * 1.1) ? cur : l; }
+  nkey(cx, cz) { return (cx + 50000) * 100000 + cz + 50000; }
   update(pos, vel, budgetMs = 4) {
     this.pcell = [Math.floor(pos.x / CHUNK), Math.floor(pos.z / CHUNK)];
     this.focus.copy(pos).addScaledVector(vel, 2.0); this.farUpdate(pos); this.farStep(); this.stageStep();   // predictive: where the car will be in 2 s
-    const R = this.q.view, f = this.focus, cr = Math.ceil(R / CHUNK), fcx = Math.floor(f.x / CHUNK), fcz = Math.floor(f.z / CHUNK);
-    const want = [];
+    // view budget (src/world/viewcone.js): the wanted radius and the LOD distance depend on the angle to the view
+    // direction (long and fine ahead, short and coarse beside, the near ring behind); a live chunk is kept to 1.12 x
+    // the radius (hysteresis)
+    const V = this.cone, f = this.focus, cr = Math.ceil((V.R.f * 1.12 + CHUNK) / CHUNK), fcx = Math.floor(f.x / CHUNK), fcz = Math.floor(f.z / CHUNK);
+    const want = [], fr = this.frameN = (this.frameN + 1) | 0;
     for (let a = -cr; a <= cr; a++) for (let b = -cr; b <= cr; b++) {
       const cx = fcx + a, cz = fcz + b, mx = (cx + 0.5) * CHUNK, mz = (cz + 0.5) * CHUNK;
-      const d = Math.max(0, Math.hypot(mx - f.x, mz - f.z) - CHUNK * 0.5); if (d > R) continue;
+      const d = Math.max(0, Math.hypot(mx - f.x, mz - f.z) - CHUNK * 0.5), dx = mx - pos.x, dz = mz - pos.z, live = this.live.get(this.key(cx, cz));
+      if (d > V.radius(dx, dz) * (live ? 1.12 : 1)) continue;
       // lead the ring a little ahead of the car so LOD0 arrives before you do
-      want.push({ cx, cz, d, lod: this.lodFor(Math.max(0, Math.hypot(mx - pos.x, mz - pos.z) - CHUNK * 0.7)) });
+      const de = Math.max(0, Math.hypot(dx, dz) - CHUNK * 0.7) * V.lodK(dx, dz);
+      want.push({ cx, cz, d: d * V.lodK(dx, dz), lod: this.lodAt(de, live?.lod), live });
     }
     want.sort((a, b) => a.d - b.d);
     const now = performance.now(); const wanted = new Set();
     for (const c of want) {
       const k = this.key(c.cx, c.cz); wanted.add(k);
-      const live = this.live.get(k); if (live) live.seen = now;
+      const live = c.live; if (live) { live.seen = now; live.want = fr; }
       if (live && live.lod === c.lod) continue;
       const pk = k + ':' + c.lod; if (this.pending.has(pk)) continue;
       const cached = this.cache.get(pk); if (cached) { this.inbox.push(cached); this.pending.set(pk, 1); continue; }
@@ -186,6 +216,11 @@ export class Chunks {
       w.busy++; this.pending.set(pk, 1); w.postMessage({ type: 'chunk', cx: c.cx, cz: c.cz, lod: c.lod, key: pk, gen: this.gen });
     }
     for (const [k, c] of this.live) if (!wanted.has(k) && now - c.seen > 4000) this.drop(k);
+    // radius streamed per direction, for the far-band handover and the horizon mesh (every 2nd frame)
+    if (this.eye && (fr & 1) === 0) {
+      const dt = Math.min(0.25, (now - (this.measT || now)) / 1000); this.measT = now;
+      V.measure(this.eye, (cx, cz) => { const c = this.liveN.get(this.nkey(cx, cz)); return !c || !(c.group || c.slot) ? 0 : c.want === fr ? 2 : 1; }, CHUNK, dt, V.R.f * 1.12 + CHUNK);
+    }
     // build what arrived, within budget
     // once the start area is in, at most one chunk per frame: each build's buffers upload to the GPU on the
     // next render, so several in one frame stacked into a hitch (the ms budget only sees the CPU side)
@@ -242,15 +277,20 @@ export class Chunks {
       const pc = this.pcell, urgent = !c.group && pc && Math.abs(d.cx - pc[0]) <= 1 && Math.abs(d.cz - pc[1]) <= 1;
       if (this.streaming && !urgent) this.stage(k, c, g); else this.show(k, c, g);
     }
-    this.live.set(k, c);
+    this.live.set(k, c); this.liveN.set(this.nkey(d.cx, d.cz), c);
     this.colliders.set(k, obst);
     this.stats.instances += inst - (old ? old.inst : 0);
   }
   // put a built near chunk on screen in place of whatever this chunk drew before
   show(k, c, g) { this.unshow(k, c, false); this.scene.add(g); this.onAdd?.(g); c.group = g; }
   unshow(k, c, keepSlot) { if (c.group) { this.dispose(c.group); c.group = null; } if (c.slot && !keepSlot) { this.blockRemove(k); c.slot = false; } }
-  drop(k) { const c = this.live.get(k); if (!c) return; this.cancel(c); this.unshow(k, c, false); this.live.delete(k); this.colliders.delete(k); this.veg.remove(k); this.stats.instances -= c.inst; }
-  vegUpdate(camera) { this.veg.update(camera); this.stats.vegDrawn = this.veg.stats.drawn; }
+  drop(k) { const c = this.live.get(k); if (!c) return; this.cancel(c); this.unshow(k, c, false); this.live.delete(k); this.liveN.delete(this.nkey(+k.split(',')[0], +k.split(',')[1])); this.colliders.delete(k); this.veg.remove(k); this.stats.instances -= c.inst; }
+  // camera: the view (head in VR) the budget follows; xr: the wider VR cone
+  vegUpdate(camera, xr = false) {
+    camera.updateMatrixWorld(); if (this.cone.follow(camera, xr)) this.veg.dirty = true;   // the tree bands depend on the view direction
+    (this.eye || (this.eye = new THREE.Vector3())).setFromMatrixPosition(camera.matrixWorld);
+    this.veg.update(camera); this.stats.vegDrawn = this.veg.stats.drawn;
+  }
   dispose(g) { this.scene.remove(g); g.traverse(o => { if (o.isMesh && !o.isInstancedMesh) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); }
   // ---- far blocks ----------------------------------------------------------------------------------
   blockPut(k, d) {

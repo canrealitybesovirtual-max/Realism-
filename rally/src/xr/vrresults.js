@@ -47,6 +47,7 @@ export class VRResults {
   // every frame while presenting (main.js, after the camera rig is placed)
   update(paused) {
     if (!this.open) return;
+    this.mesh.visible = !paused;   // the pause panel (src/xr/vrpanel.js) takes its place while open
     const vrs = this.vrs, m = this.mesh, c = m.position, items = this.buttons();
     const n = this._n.set(0, 0, 1).applyQuaternion(m.quaternion), u = this._u.set(1, 0, 0).applyQuaternion(m.quaternion), w = this._w.set(0, 1, 0).applyQuaternion(m.quaternion);
     let hover = -1;

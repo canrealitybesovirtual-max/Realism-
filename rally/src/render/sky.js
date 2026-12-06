@@ -133,9 +133,9 @@ vec3 skyRadiance(vec3 d){
   if (uOvW > 0.) {
     vec2 cq = dd.xz / (max(dd.y, 0.) + .07) * .45;
     float a = sfb(cq + uTime * vec2(.0045, .0016)), b = sfb(cq * 2.6 + vec2(5.2, 1.3) + uTime * vec2(.011, .004));
-    float dens = smoothstep(.3, .78, a * .62 + b * .48);
-    float st = mix(1.3, .72, dens) * (1. + (b - .5) * .25);
-    Lov *= mix(1., st, smoothstep(0., .12, dd.y));
+    float dens = smoothstep(.4, .66, a * .62 + b * .48);   // the baked fbm sits around .5 +- .1
+    float st = mix(1.55, .58, dens) * (1. + (b - .5) * .35);
+    Lov *= mix(1., st, smoothstep(0., .05, dd.y));
   }
   L = mix(L, Lov, uOvW);
   // cloud layer (2 km), lit by the sun (forward-scattering silver lining) and the sky; thick
@@ -145,7 +145,7 @@ vec3 skyRadiance(vec3 d){
   float cov = smoothstep(.62 - uOver * .5, .9 - uOver * .25, n * .75 + n2 * .35) * smoothstep(0., .1, dd.y);
   float thick = clamp((n * .75 + n2 * .35 - .55) * 2.2, 0., 1.);
   vec3 Lc = (uSunE * (.22 + 1.3 * pow(sd, 6.)) * (1. - thick * .55) + uSkyE * .9) * (.85 / 3.14159);
-  L = mix(L, Lc, cov * (1. - uOvW * .65));
+  L = mix(L, Lc, cov * (1. - uOvW * .92));
   return L;
 }
 vec3 envGround(vec3 d){

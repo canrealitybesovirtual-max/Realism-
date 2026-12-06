@@ -84,8 +84,8 @@ function lodFade(m) {
 }
 const GROUND = /^(grass|grass2|grass3|grassDry|fern|fern2|weed|twigs|roadStone|branches)$/;                               // state -> aInst.y (0 impostor, 1 near model, 2 hidden)
 export class VegPool {
-  constructor(scene, lib, q, onAdd) {
-    Object.assign(this, { scene, lib, q, onAdd });
+  constructor(scene, lib, q, onAdd, cone = null) {
+    Object.assign(this, { scene, lib, q, onAdd, cone });   // cone: the view budget (src/world/viewcone.js): tree bands shorter beside / behind the view
     this.chunks = new Map(); this.ref = new THREE.Vector3(1e9, 0, 0); this.refT = 0; this.dirty = true;
     const o = q.occ || {};
     this.occ = { full: o.full ?? 2.6, cull: o.cull ?? 0, R: o.R ?? 0, ms: o.ms ?? 0, size: o.size || [0.6, 1.6], keep: o.keep ?? 15 };
@@ -300,7 +300,7 @@ export class VegPool {
         }
         for (let i = 0; i < e.n; i++) {
           const dx = e.P[i * 3] - pos.x, dz = e.P[i * 3 + 2] - pos.z; let d = Math.sqrt(dx * dx + dz * dz);
-          if (tree) { if (this.tree(pos, e, i, K, d, nb, cull, tMax)) full++; else if (isHid(e.st[i])) hid++; else imp++; continue; }
+          if (tree) { if (this.tree(pos, e, i, K, d, nb, cull, tMax, this.cone ? this.cone.vegK(dx, dz) : 1)) full++; else if (isHid(e.st[i])) hid++; else imp++; continue; }
           let bi = 0; while (bi < nb && d > B[bi].d) bi++;
           if (bi > 0 && K.thin && ((i * 2654435761) >>> 0) % 1000 < K.thin) continue;
           if (bi < nb && B[bi].near) { B[bi].cand.push(e, i); B[bi].code.push(0); }
@@ -316,8 +316,9 @@ export class VegPool {
   //    at occ.keep; around each D_b the tree is in both neighbours, crossfaded by the shaders; only its own
   //    band lists it in cand (the shadow casters, look.js), the partner copy is in xcand (drawn only)
   //  - occlusion (past occ.keep) with hysteresis: a model stays a model until tau > 1.3 x occ.full
-  tree(pos, e, i, K, d, nb, cull, tMax) {
-    const O = this.occ, B = K.bands, k = Math.min(O.size[1], Math.max(O.size[0], HREF / (K.H * e.G[i * 2 + 1])));   // screen size: tall trees keep their model further out
+  //  - vk: view budget (1 ahead, up to 1.6 beside / 2 behind): every band distance of the tree is divided by it
+  tree(pos, e, i, K, d, nb, cull, tMax, vk = 1) {
+    const O = this.occ, B = K.bands, k = vk * Math.min(O.size[1], Math.max(O.size[0], HREF / (K.H * e.G[i * 2 + 1])));   // screen size: tall trees keep their model further out
     let Dimp = K.nearD / k;   // the model -> impostor distance is the band table's (no extra models: Quest budget)
     const st0 = e.st[i], wasModel = st0 === 1 || st0 === 3 || st0 === 5;
     if (!nb || d > Dimp + FADE_M) { if (wasModel) this.setState(e, i, 0); return false; }   // (the sweep culls it if it is hidden)

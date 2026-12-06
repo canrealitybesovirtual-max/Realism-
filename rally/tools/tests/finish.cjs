@@ -29,7 +29,7 @@ const RUN = `${BASE}/index.html?auto&quality=quest&nocount&autopilot&record&km=2
     // sample the clock and position every frame near the line (in the page): the crossing interpolated between two frames
     await page.evaluate(() => { const G = __rally(); window.__trace = []; const u = G.veh.update.bind(G.veh); G.veh.update = (dt, m) => { const s0 = G.veh.s, t0 = G.st.t; u(dt, m); if (Math.abs(G.veh.s - G.st.finish) < 30) __trace.push({ s0, s1: G.veh.s, t: t0, ph: G.st.phase }); }; });
     const d1 = await waitFor(page, () => { const G = __rally(); return G.st.phase === 'done' && { t: G.st.t, s: G.veh.s }; }, null, 900000, 'finish');
-    const tr = await page.evaluate(() => __trace), fr = tr.find(x => x.s0 < __rally().st.finish && x.s1 >= __rally().st.finish);
+    const tr = await page.evaluate(() => __trace), fr = tr.find(x => x.s0 < g.fin && x.s1 >= g.fin);
     const k = fr ? (g.fin - fr.s0) / (fr.s1 - fr.s0) : -1;
     check(!!fr && d1.t > fr.t - 0.15 && d1.t <= fr.t + 0.11, `clock stopped at the crossing: ${d1.t.toFixed(3)} s (frame ${fr?.s0.toFixed(1)} -> ${fr?.s1.toFixed(1)} m, ${(k * 100).toFixed(0)} % into it) (${T()})`);
     await sleep(4000);

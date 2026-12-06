@@ -299,7 +299,7 @@ async function start(vr, override, xrReq) {
     if (xr) vres.update(pause.isOpen); else if (vres.open) { vres.hide(); st.shown = false; }   // left the headset: the desktop panel instead
     const loadingFast = st.phase === 'loading' && !xr;   // behind the loading screen: build chunks with most of the frame, draw only now and then
     const vrLoading = st.phase === 'loading' && xr && vload;   // headset: only the map panel is drawn, so most of the frame builds chunks
-    chunks.update(veh.p, veh.v, loadingFast ? 20 : vrLoading ? 12 : st.phase === 'prestage' && !st.ready ? q.budgetMs * 1.5 : q.budgetMs); chunks.vegUpdate(camera);
+    chunks.update(veh.p, veh.v, loadingFast ? 20 : vrLoading ? 12 : st.phase === 'prestage' && !st.ready ? q.budgetMs * 1.5 : q.budgetMs); chunks.vegUpdate(camera, !!xr);
     sky.follow(veh.p); weather.update(dt, veh, camera);
     fx.update(dt, veh, camera);
     stage.update(dt, camera.getWorldPosition(camW), veh, st);

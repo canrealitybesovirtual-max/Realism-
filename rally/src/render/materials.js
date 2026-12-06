@@ -319,8 +319,8 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
     vec3 R = reflect(-viewDir, normal); R = normalize(mix(R, normal, roughness * roughness));
     vec3 Rw = inverseTransformDirection(R, viewMatrix);
     float rl = length(Rw.xz), along = rl > 1e-4 ? abs(dot(Rw.xz / rl, gRoadDir)) : 0.;
-    float open = smoothstep(.93, .99, along);
-    Rw.y = mix(Rw.y, max(Rw.y, .17 + .5 * Rw.y), open); Rw = normalize(Rw);
+    float open = smoothstep(.93, .99, along) * (1. - smoothstep(.12, .4, roughness));   // a rough lobe sees the trees beside the road too
+    Rw.y = mix(Rw.y, max(Rw.y, .3 + .4 * Rw.y), open); Rw = normalize(Rw);   // above the env treeline (sky.js: up to ~.27 rad)
     return textureCubeUV(envMap, envMapRotation * Rw, roughness).rgb * envMapIntensity;
   #else
     return vec3(0.);
@@ -432,7 +432,8 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           // mud: wet the whole time (glossy film on the ridges, water standing in the lanes)
           float mudK = max(1. - clamp(abs(uMain - 2.) * 2., 0., 1.), mudD), wetS = max(uWet, uWetBase * mudK);
           float hgtT = mix(ra.y, rl.y, lw), soak = smoothstep(.25, 1., uWet) * (1. - uSnowRoad);
-          float film = clamp((soak * mix(.4, .55, uAsph) - .2 + r1 * mix(.15, .2, uAsph) + rutD * .1 - (hgtT - .5) * 1.2 - lw * .35 - vPrf.x * 3. - shz * .5) * 3., 0., 1.);
+          float film = 0.;
+          if (soak > 0.) film = clamp((soak * mix(.4, .55, uAsph) - .2 + r1 * mix(.15, .2, uAsph) + rutD * .1 - (hgtT - .5) * 1.2 * (1. - smoothstep(6., 25., dist)) - lw * .35 - vPrf.x * 3. - shz * .5 + (fbm2(p * .07 + 2.1) - .5) * .5) * 3., 0., 1.);   // patches: the deck holds more water in places
           // water in the ruts of loose roads (deeper the wetter), none on tarmac (the film is its water)
           float pud = smoothstep(.55, .72, fbm2(vec2(vRU.y * .09, u * .35)) + rutD * .35 - lw * .2 - vPrf.x * 3.) * max(soak, uWetBase * mudK) * (1. - shz) * (1. - uSnowRoad) * (1. - uAsph);
           // grip.js puddles: base factor per road sample and side of its line (setRoadLine), linear along the road so the
@@ -448,7 +449,8 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
             pudG = smoothstep(.15, .23, pS) * (1. - uSnowRoad); halo = smoothstep(.07, .15, pS) * (1. - pudG) * (1. - uSnowRoad);
           }
           pud = max(pud, pudG); film = max(film, halo);
-          alb *= 1. - uWet * mix(.45, .5, uAsph) * (1. - uSnowRoad * .8); rough = mix(rough, mix(.34, .2, rutD), uWet * .8);   // snow does not darken like wet gravel
+          float wd = smoothstep(0., .5, uWet);   // the pores darken with the first rain, the film needs the soak
+          alb *= 1. - wd * mix(.45, .55, uAsph) * (1. - uSnowRoad * .8); rough = mix(rough, mix(.34, .2, rutD), wd * .8);   // snow does not darken like wet gravel
           alb *= 1. - film * .3; rough = mix(rough, .045, film); nT *= 1. - film * .8;
           alb *= 1. - mudK * uWetBase * .6; alb = mix(alb, vec3(dot(alb, vec3(.3, .59, .11))) * vec3(1.04, .98, .9), mudK * uWetBase * .5); rough = mix(rough, mix(.38, .2, rutD), mudK * uWetBase);
           alb = mix(alb, alb * .32 + vec3(.012, .011, .009) * (1. - uAsph), pud); rough = mix(rough, .02, pud);   // standing water: dark, a mirror

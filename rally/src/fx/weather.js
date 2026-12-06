@@ -18,13 +18,15 @@ export class Weather {
     U.uWet.value = this.W.wet; U.uRain.value = this.W.rain; U.uSnow.value = this.W.snowfall * 0.6;
     scene.fog.density = this.W.fog * q.fog;
     const n = this.W.rain ? q.rain : this.W.snowfall ? q.rain * 0.6 : 0; this.n = n;
+    // the box that travels with the camera: streaks past ~12 m are sub-pixel and only cost fill, so the drops are kept close
+    const BX = this.W.rain ? 24 : 40, BY = this.W.rain ? 16 : 24;
     this.camV = new THREE.Vector3(); this.lastC = null;
     if (!n) return;
     const snow = !this.W.rain;
     const g = new THREE.BufferGeometry(), p = new Float32Array(n * 12), c = new Float32Array(n * 8), r = new Float32Array(n * 4), idx = new Uint32Array(n * 6);
     let s = 5; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
     for (let i = 0; i < n; i++) {
-      const x = (rnd() - 0.5) * 40, y = rnd() * 24, z = (rnd() - 0.5) * 40, k = rnd();
+      const x = (rnd() - 0.5) * BX, y = rnd() * BY, z = (rnd() - 0.5) * BX, k = rnd();
       for (let j = 0; j < 4; j++) { p.set([x, y, z], (i * 4 + j) * 3); c.set([j & 1 ? 1 : -1, j >> 1], (i * 4 + j) * 2); r[i * 4 + j] = k; }
       idx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3], i * 6);
     }
@@ -32,13 +34,14 @@ export class Weather {
     g.setIndex(new THREE.BufferAttribute(idx, 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
     // lit colour: a drop shows the bright sky around it (rain); a flake is a white diffuser under sky + sun
     const A = LOOK.atmo || { skyE: 1, sunE: [0, 0, 0], sunDir: { y: 0 } }, sunH = Math.max(...A.sunE) * Math.max(0, A.sunDir.y);
-    const L = snow ? 0.85 * (A.skyE + sunH) / Math.PI : 1.25 * A.skyE / Math.PI;
+    const L = snow ? 0.85 * (A.skyE + sunH) / Math.PI : 2.2 * A.skyE / Math.PI;
     const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false,
       uniforms: { uT: U.uTime, uC: { value: new THREE.Vector3() }, uV: { value: this.camV }, uSnow: { value: snow ? 1 : 0 }, uWind: U.uWind, uPix: { value: 1 / 500 }, uCol: { value: new THREE.Vector3(L * 0.96, L, L * 1.04) } },
-      vertexShader: /* glsl */`uniform float uT, uSnow, uPix; uniform vec3 uC, uV; uniform vec2 uWind; attribute vec2 aC; attribute float aR; varying float vA; varying vec2 vC;
+      vertexShader: /* glsl */`const float BX = ${BX.toFixed(1)}, BY = ${BY.toFixed(1)};
+        uniform float uT, uSnow, uPix; uniform vec3 uC, uV; uniform vec2 uWind; attribute vec2 aC; attribute float aR; varying float vA; varying vec2 vC;
         void main(){ vec3 p = position; bool sn = uSnow > .5; float sp = sn ? 1.3 : 8. + aR * 2.;
-          p.y -= uT * sp; p.y = mod(p.y - uC.y + 12., 24.) + uC.y - 12.;
-          p.x = mod(p.x - uC.x + 20. + (sn ? sin(uT + p.y) * .6 : 0.), 40.) + uC.x - 20.; p.z = mod(p.z - uC.z + 20., 40.) + uC.z - 20.;
+          p.y -= uT * sp; p.y = mod(p.y - uC.y + BY * .5, BY) + uC.y - BY * .5;
+          p.x = mod(p.x - uC.x + BX * .5 + (sn ? sin(uT + p.y) * .6 : 0.), BX) + uC.x - BX * .5; p.z = mod(p.z - uC.z + BX * .5, BX) + uC.z - BX * .5;
           // motion relative to the camera over the exposure: the streak runs from where the drop was to where it is
           vec3 vel = vec3(uWind.x * (sn ? .4 : 1.2), -sp, uWind.y * (sn ? .4 : 1.2)) - uV;
           vec3 tail = p - vel * (sn ? .012 : .02);
@@ -47,7 +50,7 @@ export class Weather {
           vec3 side = cross(ax, toC / max(d, 1e-4)); float sl = length(side); side = sl > 1e-4 ? side / sl : vec3(1., 0., 0.);
           float w0 = sn ? .009 + aR * .006 : .0025 + aR * .0015, w = max(w0, d * uPix * 1.2);
           P += side * aC.x * w;
-          vA = (sn ? .9 : .5) * clamp(w0 / w, .12, 1.) * smoothstep(22., 3., d) * smoothstep(.25, .7, d) * (.6 + .4 * aR);
+          vA = (sn ? .9 : .85) * clamp(w0 / w, .45, 1.) * (1. - smoothstep(sn ? 4. : 2., sn ? 20. : 12., d)) * smoothstep(.25, .7, d) * (.6 + .4 * aR);
           vC = aC; gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.); }`,
       fragmentShader: /* glsl */`uniform vec3 uCol; uniform float uSnow; varying float vA; varying vec2 vC;
         void main(){ float a = vA * (1. - vC.x * vC.x) * (uSnow > .5 ? 1. : smoothstep(0., .3, vC.y) * (.55 + .45 * vC.y));

@@ -122,8 +122,8 @@ function glassDirt(mat, U) {
             float a01 = clamp(ang / PI, 0., 1.), tOut = .5 * a01, tBack = .5 + .5 * (1. - a01);
             float age = mix(20., t >= tBack ? t - tBack : t >= tOut ? t - tOut : t + WT - tBack, swept * screen);
             vec2 dc = vec2(w.x, w.y / (1. + uCarV * .05)) * mix(55., 40., screen); vec2 ci = floor(dc), cf = fract(dc) - .5;
-            float h = dHash(vec3(ci, 1.7)), h2 = dHash(vec3(ci, 5.3)), rad = .16 + .24 * h2;
-            float dd = length(cf + (vec2(h2, h) - .5) * .5) / rad, on = step(h * 3., age * uRainC * (1. + uCarV * .03)) * step(h2, .75);
+            float h = dHash(vec3(ci, 1.7)), h2 = dHash(vec3(ci, 5.3)), h3 = dHash(vec3(ci, 9.1)), rad = .1 + .22 * h3 * h3;
+            float dd = length(cf + (vec2(h2, h3) - .5) * (.8 - 2. * rad)) / rad, on = step(h * 3., age * uRainC * (1. + uCarV * .03)) * step(h2, .55);   // jittered, mostly small drops
             gDrop = on * (1. - smoothstep(.75, 1., dd)) * (1. - smoothstep(.6, 1.6, length(fwidth(dc)))); gDropC = gDrop * (1. - dd);
             float da = ang - th; blade = screen * step(.15, r) * step(r, .79) * step(0., cos(da)) * (1. - smoothstep(.006, .012, abs(sin(da)) * r));
           }

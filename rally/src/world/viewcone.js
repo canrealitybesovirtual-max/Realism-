@@ -1,0 +1,92 @@
+// View-direction budget (owner: "add depth down the road, no need to render what is behind me or where I'm not
+// looking"). One budget direction b (XZ) follows the camera (desktop) or the head (VR); streaming radius, chunk LOD
+// and tree band distances depend on the angle to it:
+//  - forward cone (|angle| < half: 60 deg desktop, 75 deg VR): the long radius (q.view x FWD), finer chunk LOD,
+//    trees keep their models / impostors to the full distance;
+//  - sides: a short radius and coarser LOD, trees drop to impostors sooner and small far trees thin out sooner;
+//  - behind: only the near ring (a low-detail rear cone for the mirrors and the shadows toward the sun).
+// b snaps to the view direction once it is SNAP away (hysteresis: small head movements change nothing).
+// Holes are impossible by construction: the shaders (far impostor handover, horizon mesh) do not use the wanted
+// radius but the radius actually streamed in each direction (VIEWU.uViewR, 32 world-azimuth bins around the eye,
+// measured from the drawn chunks), so after a fast head turn the horizon canopy stands where chunks are still
+// missing and the trees fade in as they arrive.
+import * as THREE from 'three';
+
+export const NB = 32;                                       // azimuth bins of the streamed radius
+const D2R = Math.PI / 180;
+export const VIEWU = {
+  uViewR: { value: new Float32Array(NB).fill(1e5) },       // m: streamed radius per bin (bin k centred on azimuth 2 pi k / NB, atan2(z, x))
+  uViewB: { value: new THREE.Vector4(0, -1, Math.cos(60 * D2R), Math.cos(90 * D2R)) },   // b.x, b.z, cos(cone half), cos(cone half + taper)
+};
+// side factor 0 (inside the cone) .. 1 (beside); rear factor 0 .. 1 (behind): from the cosine of the angle to b
+export function sideOf(c, V) { const a = V.cosA, b = V.cosS; return c >= a ? 0 : c <= b ? 1 : ((a - c) / (a - b)) ** 2 * (3 - 2 * (a - c) / (a - b)); }
+export function rearOf(c) { return c >= -0.17 ? 0 : c <= -0.64 ? 1 : (t => t * t * (3 - 2 * t))((-0.17 - c) / 0.47); }   // 100 .. 130 deg
+// GLSL: streamed radius toward world direction d (xz, from the camera), linear between bin centres (each bin is
+// conservative over its neighbours' centres, so the interpolation never reaches past streamed ground); side factor
+export const VIEW_GLSL = /* glsl */`
+  uniform float uViewR[${NB}]; uniform vec4 uViewB;
+  float viewR(vec2 d) { float a = atan(d.y, d.x) * ${(NB / (2 * Math.PI)).toFixed(6)}; float a0 = floor(a); int i0 = int(mod(a0, ${NB}.)), i1 = int(mod(a0 + 1., ${NB}.));
+    return mix(uViewR[i0], uViewR[i1], a - a0); }
+  float viewSide(vec2 d) { float c = dot(normalize(d), uViewB.xy); return 1. - smoothstep(uViewB.w, uViewB.z, c); }
+  // far-band handover band [x, y] for a streamed radius R: 150 .. 70 m inside it, closer in proportion for a short radius
+  vec2 viewBand(float R) { return vec2(max(R - 150., R * .7), max(R - 70., R * .86)); }
+`;
+export class ViewCone {
+  constructor(q) {
+    this.q = q; this.b = new THREE.Vector2(0, -1); this.vr = false; this.ver = 0; this.ok = false;
+    this.set(false);
+    this.rs = new Float32Array(NB).fill(0); this.t = 0;
+  }
+  set(vr) {
+    this.vr = vr; const half = (vr ? 75 : 60) * D2R, taper = 30 * D2R;
+    this.cosA = Math.cos(half); this.cosS = Math.cos(half + taper);
+    const q = this.q, V = q.view;
+    // radii (m): forward, beside, behind. The rear keeps the near ring (LOD 0 / 1, shadows toward the sun) and the
+    // mirrors' range (trees < 120 m on Quest, view 260 m on PC)
+    this.R = { f: V * (q.viewFwd ?? 1.35), s: V * 0.55, r: Math.max(200, Math.min(V * 0.4, 300)) };
+    VIEWU.uViewB.value.z = this.cosA; VIEWU.uViewB.value.w = this.cosS;
+  }
+  // follow the camera / head; true when b moved (snap past SNAP deg)
+  follow(camera, vr) {
+    if (vr !== this.vr) { this.set(vr); this.ver++; }
+    const e = camera.matrixWorld.elements; let x = -e[8], z = -e[10]; const l = Math.hypot(x, z);
+    if (l < 0.2) return false;   // looking straight up / down: keep b
+    x /= l; z /= l;
+    const snap = Math.cos((vr ? 8 : 10) * D2R);
+    if (this.ok && x * this.b.x + z * this.b.y > snap) return false;
+    this.b.set(x, z); this.ok = true; this.ver++;
+    VIEWU.uViewB.value.x = x; VIEWU.uViewB.value.y = z;
+    return true;
+  }
+  // cosine of the angle between b and the direction (dx, dz)
+  cos(dx, dz) { const l = Math.hypot(dx, dz); return l < 1e-3 ? 1 : (dx * this.b.x + dz * this.b.y) / l; }
+  // wanted streaming radius toward (dx, dz)
+  radius(dx, dz) { const c = this.cos(dx, dz), s = sideOf(c, this), r = rearOf(c), R = this.R; return (R.f + (R.s - R.f) * s) * (1 - r) + R.r * r; }
+  // chunk LOD distance factor: < 1 ahead (finer LOD farther out: the road ribbon and LOD 1 ground reach farther), > 1 beside / behind
+  lodK(dx, dz) { const c = this.cos(dx, dz); return 0.72 + 0.78 * Math.max(sideOf(c, this), rearOf(c)); }
+  // tree band factor: tree LOD distances are divided by it (1 ahead, 1.6 beside, 2 behind)
+  vegK(dx, dz) { const c = this.cos(dx, dz); return 1 + 0.6 * sideOf(c, this) + 0.4 * rearOf(c); }
+  // streamed radius per bin: march from the eye through the chunk grid; drawn(cx, cz) -> 0 missing, 1 drawn but no
+  // longer wanted, 2 drawn and wanted. Shrinks at once to what is drawn (never a hole), eases to what is wanted
+  // (a chunk leaving is faded out before it is dropped, a chunk arriving fades in).
+  measure(eye, drawn, CHUNK, dt, maxR) {
+    const step = CHUNK / 4, w = 2 * Math.PI / NB, U = VIEWU.uViewR.value;
+    for (let k = 0; k < NB; k++) {
+      let rd = maxR, rw = maxR;
+      for (let s = -2; s <= 2; s++) {   // five rays over the bin and half of each neighbour
+        const a = (k + s * 0.5) * w, dx = Math.cos(a), dz = Math.sin(a);
+        let lastC = NaN, lastZ = NaN, st = 2;
+        for (let r = step; r <= Math.min(rd, maxR) + step; r += step) {
+          const cx = Math.floor((eye.x + dx * r) / CHUNK), cz = Math.floor((eye.z + dz * r) / CHUNK);
+          if (cx !== lastC || cz !== lastZ) { lastC = cx; lastZ = cz; st = drawn(cx, cz); }
+          if (st < 2 && r - step < rw) rw = r - step;
+          if (st < 1) { rd = Math.min(rd, r - step); break; }
+        }
+      }
+      rw = Math.min(rw, rd);
+      const cur = this.rs[k] || rd, rate = dt * 320;
+      this.rs[k] = Math.min(rd, cur < rw ? Math.min(rw, cur + rate) : Math.max(rw, cur - rate));
+      U[k] = this.rs[k];
+    }
+  }
+}

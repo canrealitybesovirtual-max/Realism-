@@ -17,6 +17,7 @@ import { LOOK } from './look.js';
 import { KIND } from '../gen/chunk.js';
 import { loadLolipopLibrary } from './lolipop.js';
 import { BIOMES } from '../gen/world.js';
+import { VIEWU, VIEW_GLSL } from '../world/viewcone.js';
 
 const BASE = new URL('../../assets/veg/', import.meta.url).href;
 export const VU = { uSun: { value: LOOK.sunDir }, uSnowCov: { value: 0 } };   // uSnowCov: snow lying on branches / logs (snow biome)
@@ -202,9 +203,11 @@ function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
         #ifdef USE_INSTANCING
         if (uImpRef.x < 1e8 && abs(aInst.y) > 999.) { vImF = clamp((uLodT - (abs(aInst.y) - 1000.)) / .5, 0., 1.); if (aInst.y < 0.) vImF = 1. - vImF; if (vImF <= 0.) imOff_ = true; }   // occlusion switch: by time (world/vegpool.js FADE_T)
         else if (aInst.y > 1.5 && uImpRef.x < 1e8) { float lfD_ = aInst.y - 2., lfW_ = max(2.5, lfD_ * .12); vImF = clamp((distance(imM_[3].xyz, cameraPosition) - (lfD_ - lfW_)) / lfW_, 0., 1.); if (vImF <= 0.) imOff_ = true; }
-        { float fdD_ = distance(imM_[3].xz, cameraPosition.xz), fdR_ = aInst.x - float(imL_);   // horizon handover + small-tree thinning (FARFADE)
-          vImF *= clamp((uFarFade.y - fdD_) / (uFarFade.y - uFarFade.x), 0., 1.);
-          if (fdR_ > .05) { float thD_ = uFarFade.z + (fdR_ - .05) * 2.5 * uFarFade.w; vImF *= clamp((thD_ - fdD_) / (.2 * thD_), 0., 1.); }
+        // horizon handover inside the radius streamed in this direction (src/world/viewcone.js) + small-tree thinning
+        // (FARFADE.zw), sooner beside the view direction (fewer trees where the player is not looking)
+        { vec2 fdV_ = imM_[3].xz - cameraPosition.xz; float fdD_ = length(fdV_), fdR_ = aInst.x - float(imL_); vec2 fdB_ = viewBand(viewR(fdV_));
+          vImF *= clamp((fdB_.y - fdD_) / (fdB_.y - fdB_.x), 0., 1.);
+          if (fdR_ > .05) { float thD_ = (uFarFade.z + (fdR_ - .05) * 2.5 * uFarFade.w) * (1. - .45 * viewSide(fdV_)); vImF *= clamp((thD_ - fdD_) / (.2 * thD_), 0., 1.); }
           if (vImF <= 0.) imOff_ = true; }
         #endif`}
         if (imOff_) transformed = vec3(0.);   // all four corners on one point: nothing rasterised
@@ -226,7 +229,7 @@ function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
         vec4 impS(highp sampler2DArray t){ return texture(t, cellUV(vCells.xy, vF0)) * vWgt.x + texture(t, cellUV(vCells.zw, vF1)) * vWgt.y + texture(t, cellUV(vCell2, vF2)) * vWgt.z; }`)
       .replace('#include <map_fragment>', `vec4 ic = impS(tImpC); diffuseColor *= ic;`)
       .replace('#include <alphatest_fragment>', 'if (diffuseColor.a < .45) discard;');
-    if (!depth) { s.uniforms.uLodT = LODT; s.uniforms.uFarFade = FARFADE; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vImF; uniform float uLodT; uniform vec4 uFarFade;'); }
+    if (!depth) { s.uniforms.uLodT = LODT; s.uniforms.uFarFade = FARFADE; Object.assign(s.uniforms, VIEWU); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vImF; uniform float uLodT; uniform vec4 uFarFade;' + VIEW_GLSL); }
     if (!depth) s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vImF;')
       .replace('if (diffuseColor.a < .45) discard;', `if (diffuseColor.a < .45) discard;
@@ -245,7 +248,7 @@ function impostorArrayMaterial(cArr, nArr, R, Cy, n, q, depth = false) {
   // the shadow pass draws the depth material with shadowSide[material.side] (FrontSide -> BackSide),
   // which culled every camera-facing impostor quad: far trees cast no shadow at all
   if (!depth) m.shadowSide = THREE.DoubleSide;
-  m.customProgramCacheKey = () => 'impA2' + L + (depth ? 'd' : '');
+  m.customProgramCacheKey = () => 'impA3' + L + (depth ? 'd' : '');
   return m;
 }
 // Build the texture arrays from every kind whose last band is an impostor ({ imp, impSrc: { c, n, R, cy, n } } part:
