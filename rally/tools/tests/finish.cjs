@@ -46,7 +46,7 @@ const RUN = `${BASE}/index.html?auto&quality=quest&nocount&autopilot&record&km=2
     const m1 = await money();
     check(m1 > m0, `prize money added to the wallet ($${m0} -> $${m1})`);
     // ---- Restart
-    await page.click('#resRestart');
+    await page.$eval('#resRestart', b => b.click());   // a DOM click: the page draws at ~1 fps, too slow for Playwright's stability check
     const r = await waitFor(page, () => { const G = __rally(); return G.st.phase !== 'done' && { ph: G.st.phase, t: G.st.t, s: G.veh.s, open: !document.getElementById('uiResults').hidden }; }, null, 60000, 'restart');
     check(!r.open && r.t < 1 && r.s < 30, `Restart: panel closed, new run from the start (${r.ph}, ${r.s.toFixed(0)} m, ${r.t.toFixed(2)} s)`);
     // ---- run 2, then Main menu: the Stage step shows the best after the reload
@@ -55,7 +55,7 @@ const RUN = `${BASE}/index.html?auto&quality=quest&nocount&autopilot&record&km=2
     const res2 = await waitFor(page, () => { const el = document.getElementById('uiResults'); return el && !el.hidden && document.querySelectorAll('#uiResults .ui-res-tab tr').length; }, null, 180000, 'results 2');
     check(res2 >= 2, `second run: the top ten lists both runs (${res2} rows)`);
     const best = await page.evaluate(() => { const k = Object.keys(localStorage).find(k => k.startsWith('rally.times.v1|')); const r = JSON.parse(localStorage.getItem(k)).runs; const t = Math.min(...r.map(x => x.time)), c = Math.round(t * 100); return `${Math.floor(c / 6000)}:${((c % 6000) / 100).toFixed(2).padStart(5, '0')}`; });
-    await page.click('#resQuit');
+    await page.$eval('#resQuit', b => b.click());
     await page.waitForURL(u => !/auto/.test(u.search), { timeout: 60000 });
     await page.waitForSelector('.fl-steps [data-go=stage]'); await page.click('.fl-steps [data-go=stage]');
     const shown = await waitFor(page, () => document.getElementById('flBest')?.textContent, null, 30000, 'best on the stage step');
@@ -65,7 +65,7 @@ const RUN = `${BASE}/index.html?auto&quality=quest&nocount&autopilot&record&km=2
     await page.goto(RUN2);
     await waitFor(page, () => window.__rally?.()?.st?.phase === 'done', null, 1500000, 'finish 3');
     await waitFor(page, () => !document.getElementById('uiResults')?.hidden, null, 180000, 'results 3');
-    await page.click('#resNext');
+    await page.$eval('#resNext', b => b.click());
     await page.waitForURL(u => /step=drive/.test(u.search) && !/seed=1977/.test(u.search), { timeout: 60000 });
     const nx = await waitFor(page, () => { const G = window.__rally?.(); return G?.world && { seed: G.world.seedText, km: G.world.stageKm }; }, null, 600000, 'next stage starts');
     check(nx.seed !== '1977' && nx.km === 2, `Next stage: a new seed ${nx.seed} (same length ${nx.km} km) starts loading at once`);

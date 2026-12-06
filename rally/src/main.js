@@ -134,8 +134,8 @@ async function start(vr, override, xrReq) {
   const mpWalk = !!net && walkOn && net.role !== 'codriver';   // multiplayer: walk round in the lobby, get in; the host's start waits for everyone seated (src/net/net.js)
   if (net) net.walk = mpWalk;
   const splits = splitsOf(road), minimap = new MiniMap(smap); let showMap = true;
-  // saved times (src/stage/times.js): keyed by the full stage code and the car; autopilot runs are not saved (?record: tests)
-  const code = worldCode(world), carId = sel.car || 'fabia', recordOn = !apK || params.has('record'), pb = bestRun(code, carId);
+  // saved times (src/stage/times.js): keyed by the full stage code and the car; autopilot runs and runs started down the stage (?at) are not saved or paid (?record: tests)
+  const code = worldCode(world), carId = sel.car || 'fabia', recordOn = (!apK && !params.has('at')) || params.has('record'), pb = bestRun(code, carId);
   const st = { t: 0, phase: 'loading', count: 3, finish: finishS(road), stop: stopS(road), best: pb?.time || 0, bestSplits: pb?.splits || [], split: [] };
   G = { renderer, scene, camera, world, road, chunks, veh, car, q, st, net, input, rig, vrs };
   $('menu').style.display = 'none';
@@ -172,7 +172,7 @@ async function start(vr, override, xrReq) {
   const ghostPts = [], ghosts = () => { ghostPts.length = 0; if (net) for (const g of net.ghosts.values()) if (g.ok && g.proxy?.p) ghostPts.push(g.proxy.p); return ghostPts; };
   // ---- the finish (solo and multiplayer): save the run, prize money, results panels
   const vres = new VRResults(vrs); G.vres = vres;   // src/xr/vrresults.js: the results in the headset
-  const leaveTo = p => { for (const k of ['auto', 'autopilot', 'nocount', 'at', 'emulate', 'record', 'step', 'prestage']) p.delete(k); quitToMenu(renderer, net, p); };
+  const leaveTo = (p, step) => { for (const k of ['auto', 'autopilot', 'nocount', 'at', 'emulate', 'record', 'prestage']) p.delete(k); p.set('step', step); quitToMenu(renderer, net, p); };   // to the menu at that step
   const finishRun = () => {
     const time = st.t, pen = st.pen || 0, dist = st.finish - (st.s0 ?? 20), dmg = Math.max(veh.damage.front, veh.damage.rear, veh.damage.left, veh.damage.right) || 0, g = getGarage();
     const run = { time, splits: st.split.map(x => x.t), pen, resets: st.resets || 0, jump: !!st.jump, dmg: +dmg.toFixed(3), avg: +(dist / Math.max(1, time)).toFixed(2), mp: !!net,
@@ -184,7 +184,7 @@ async function start(vr, override, xrReq) {
     const avg = speedOut(run.avg);
     st.res = { ...rec, time, pen, resets: run.resets, jump: run.jump, dmg, par, km: dist / 1000, avgText: `${avg.v.toFixed(1)} ${avg.unit}`, code, car: carId, carName: CARS[carId]?.name || carId,
       stage: `${B.name} · ${(st.finish / 1000).toFixed(1)} km · seed ${world.seedText}`, splits: st.split.filter(x => x.t != null).map((x, i) => ({ s: x.s, t: x.t, best: Number.isFinite(pb?.splits?.[i]) ? pb.splits[i] : null })),
-      prize, noPrize: net ? 'Multiplayer: no prize money.' : !recordOn ? 'Autopilot run: no prize money, the time is not saved.' : '' };
+      prize, noPrize: net ? 'Multiplayer: no prize money.' : !recordOn ? (apK ? 'Autopilot run' : 'Started down the stage') + ': no prize money, the time is not saved.' : '' };
     return st.res;
   };
   // at the line: the clock stops at the interpolated crossing, a beep, the co-driver calls it
@@ -212,7 +212,7 @@ async function start(vr, override, xrReq) {
   // after the line: the auto-brake to the stop control; the results once the car stands (or after 9 s)
   const results = {
     restart: () => { if (net) { if (net.isHost) net.requestStart(); } else restartStage(); },
-    next: () => { const p = stageParams(nextStageCode(code), new URLSearchParams(location.search)); p.set('step', 'drive'); if (!renderer.xr.isPresenting) sessionStorage.setItem('rally.autostart', '1'); leaveTo(p); },
+    next: () => { const p = stageParams(nextStageCode(code), new URLSearchParams(location.search)); if (!renderer.xr.isPresenting) sessionStorage.setItem('rally.autostart', '1'); leaveTo(p, 'drive'); },   // headset: the menu's Drive step (a new session needs a click)
     quit: () => quitToMenu(renderer, net),
     canRestart: () => !net || net.isHost ? true : 'The host starts the next run',
     room: net ? () => net.resultRows() : null,
@@ -221,7 +221,7 @@ async function start(vr, override, xrReq) {
     if (stopControl(I, veh.s, veh.speed, st.stop)) st.stopped = true;
     if (st.shown || !st.res || (!st.stopped && performance.now() - st.finT < 9000) || pause.isOpen) return;
     st.shown = true;
-    if (xr) vres.show(st.res, { ...results, garage: net ? null : () => { const p = stageParams(code, new URLSearchParams(location.search)); p.set('step', 'car'); leaveTo(p); } });   // the garage is a 2D panel: the menu's Car step
+    if (xr) vres.show(st.res, { ...results, garage: net ? null : () => { leaveTo(stageParams(code, new URLSearchParams(location.search)), 'car'); } });   // the garage is a 2D panel: the menu's Car step
     else showResults(st.res, { ...results, garage: net ? null : o => openGarage({ ...o, veh, world }) });
   };
    // VR: the pause menu as an in-world panel

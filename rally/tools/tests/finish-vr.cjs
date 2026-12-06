@@ -29,10 +29,10 @@ async function waitFor(page, fn, arg, ms, what) { const t = Date.now(); while (D
     const t2 = await page.evaluate(() => __rally().st.t);
     check(t2 === d.t && d.s - d.fin < 10, `clock stopped at the line: ${d.t.toFixed(3)} s, frozen after it (${T()})`);
     const p = await waitFor(page, () => { const G = __rally(), v = G.vres; if (!v.open) return null; const m = v.mesh, eye = G.car.eye; return { vis: m.visible, d: m.position.distanceTo(eye), stopped: G.st.stopped, s: G.veh.s, L: G.road.L, txt: G.st.res && G.st.res.time }; }, null, 1500000, 'VR results panel');
-    check(p.vis && p.d > 0.4 && p.d < 0.8 && p.s < p.L - 25, `in-world results panel ${p.d.toFixed(2)} m in front of the eye, car stopped at ${p.s.toFixed(0)} m (road end ${p.L} m) (${T()})`);
+    check(p.vis && p.d > 0.4 && p.d < 0.8 && p.s < p.L - 25, `in-world results panel ${p.d.toFixed(2)} m in front of the eye; the car at ${p.s.toFixed(0)} m, ${p.stopped ? 'stopped' : 'braking'} (road end ${p.L} m) (${T()})`);
     const saved = await page.evaluate(() => { const k = Object.keys(localStorage).find(k => k.startsWith('rally.times.v1|')); return { k, n: k ? JSON.parse(localStorage.getItem(k)).runs.length : 0, money: JSON.parse(localStorage.getItem('rally.garage.v1') || '{}').money }; });
     check(saved.n === 1 && saved.money > 3000, `run saved (${saved.k}) and paid: wallet $${saved.money}`);
-    if (SHOT) { const url = await page.evaluate(() => __rally().vres.cv.toDataURL('image/png')); fs.writeFileSync(`${SHOT}/results-vr-panel.png`, Buffer.from(url.split(',')[1], 'base64')); await page.screenshot({ path: `${SHOT}/results-vr-view.png` }); }
+    if (SHOT) { const url = await page.evaluate(() => __rally().vres.cv.toDataURL('image/png')); fs.writeFileSync(`${SHOT}/results-vr-panel.png`, Buffer.from(url.split(',')[1], 'base64')); await page.screenshot({ path: `${SHOT}/results-vr-view.png`, timeout: 240000 }).catch(e => console.log('      (screenshot: ' + e.message.split('\n')[0] + ')')); }
     // laser + trigger on Restart: aim the right controller's ray (car space) at the button's centre for a few frames
     await page.evaluate(() => {
       const G = __rally(), v = G.vres, m = v.mesh, up = v.update.bind(v);

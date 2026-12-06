@@ -707,3 +707,73 @@ Headless Quest profile (seed 1977 forest, cockpit, `measure`: main pass / shadow
 - Guesses to check in the headset: exhaust position on the Fabia (the GLB has no exhaust node), the single central
   wiper arc, glare strength into a low sun, dust overdraw / frame time when following a long plume, flame visibility
   in daylight. Log piles have no collision.
+
+## Stage finish, saved times, results (Dec 6, owner: "nothing happens when I finish")
+- Cause: the finish handler did run (desktop got its DOM results), but in the headset nothing showed: the results
+  panel was DOM only, the FINISH note lasted 8 s on the dash, award() was only called by the DOM panel (no money in
+  VR), and the line was 60 m from the end of the road, so a car at 100+ km/h braking at 0.6 ran off the road's end.
+  The best time was saved under rally.best.<code> but never shown anywhere. pace.useAudio() had also slipped into a
+  comment in main.js (the co-driver fell back to speech synthesis).
+- src/stage/finish.js: flying finish 280 m before the road end, stop control 240 m after it (boards, marshals at
+  the stop, tent, cones across the road at the end); stopControl(): a 3.2 m/s^2 braking curve to the stop board
+  (throttle cut and brakes above it, held on the handbrake once stopped). Shared by main.js, net.js, dressing.js,
+  pacenotes.js ("200 to finish" sorted in place, no calls past the line), map.js (splits at thirds of the timed
+  stage), setup.js parTime (to the line).
+- main.js: splits and the finish are timed after veh.update, interpolated inside the frame; past the line without
+  a clean crossing (reset, road-match jump) the clock stops at once. Jump start: +10 s (moved 1.5 m before GO).
+  Resets after the finish cost nothing. On the line: beep, co-driver "flying finish (, new best)", the run saved,
+  the prize credited (award()), then the results once the car stands (or after 9 s).
+- src/stage/times.js: localStorage 'rally.times.v1|<stage code>|<car>' = { runs: [{ date, time, splits, pen,
+  resets, jump, car, setup, assists, dmg, avg, mp }] } (60 kept, the top ten always). Autopilot runs and ?at= runs
+  are not saved or paid (?record: tests). Shown: results (top ten, delta to PB, NEW BEST), the menu Stage step
+  (best per car under the seed, the daily note, each approved card), HUD and VR dash (split delta vs the best run).
+- Results: src/ui/results.js (desktop modal) and src/xr/vrresults.js (in-world panel in front of the eye, laser +
+  trigger, A restart, B next stage, Y-hold pause still works). Next stage: the next approved stage, else a new
+  random seed with the same biome / weather / length / modifiers (desktop starts it at once; the headset returns
+  to the menu's Drive step, a new session needs a click). Garage in VR: the menu's Car step.
+- Multiplayer: the host still verifies every finish (net.js); each player saves its own local copy; the results
+  panels list the room (net.resultRows()); the host's Restart is the next run (requestStart). A different seed in
+  a room still needs a new room.
+- Tests: tools/tests/finish.cjs (desktop), tools/tests/finish-vr.cjs (IWER).
+- Check in the headset: the panel's distance / size (0.6 m, 66 x 46 cm), laser hits on the four buttons, A / B,
+  the auto-brake feel after the line (too early / too soft?), the co-driver's finish call (speech synthesis).
+
+## View-direction budget, depth down the road, far silhouette trees (Dec 6)
+Owner (Quest chase cam, rain, tarmac, forest valley, ridge ahead): "add more depth down the road, focus less on the
+side-of-road trees' farness; few fake silhouette trees in the far distance; no need to render behind me or where I'm
+not looking". In the shot the far ridge was flat grey, its top a white speckled band, the road end flat grey.
+- View budget (new src/world/viewcone.js; chunks.js, vegpool.js, veg.js): one budget direction follows the camera
+  (desktop) or the head (VR; main.js passes xr to chunks.vegUpdate), snapping once 10 / 8 deg away (small head
+  movements change nothing). Forward cone +-60 deg (VR +-75), 30 deg taper: streamed to q.view x viewFwd (Quest 700 m,
+  PC 1375 m; was 520 / 1100 all round), chunk LOD distances x 0.72 (LOD 1 ground + road ribbon to ~250 m ahead on
+  Quest, was 182); beside 0.55 x q.view, LOD x 1.5; behind the near ring only (Quest 208 m, PC 300 m: mirrors, shadows
+  toward the sun). Tree model bands / 1.6 beside, / 2 behind; small far trees thin out at 0.55 x the distance beside.
+  Hysteresis: LOD keeps within 10 % of a ring, a live chunk is kept to 1.12 x the radius (and 4 s as before).
+- No holes by construction: the far-band handover (impostors out / horizon canopy in) and the horizon mesh's inner
+  edge use the radius actually streamed in each direction (32 azimuth bins, rays through the drawn chunks every 2nd
+  frame; drops at once to what is drawn, eases at 320 m/s to what is wanted, so a chunk leaving fades out before its
+  4 s drop). After a 180 deg turn the horizon canopy + crown fringe stand beyond ~150 m and the trees fade in as the
+  chunks arrive (checked headless: camera turned 180 deg after settling, screenshots at once and after streaming: no gaps).
+- Horizon ground (chunks.js farMaterial, worker.js 'far'): macro tone (value noise 25-400 m), dark rock on steep
+  ground (noise-broken, strata) and never under a closed stand, darker soil; canopy dark conifer green with lighter
+  deciduous patches. Crown fringe: crowns are conifer green with their own tint and a rounded shade, no specular, and
+  a hard cut instead of alpha to coverage. The white band was the crowns taking the vertex colour of rocky crests
+  (0.33 grey x 1.12, lit from the sky) plus alpha < 1 written into the XR eye buffer (three's XR layer has alpha).
+- Measured (headless, seed 2024 tarmac 12 km, chase, at=6000 / 10700; main pass = renderer.info after the scene
+  render, shadow = inside shadowMap.render; before -> after):
+  | | Quest rain 6000 | Quest clear 6000 | Quest clear 10700 | PC clear 10700 |
+  |---|---|---|---|---|
+  | main draws / tris | 124 / 493k -> 123 / 502k | 121 / 485k -> 119 / 492k | 117 / 494k -> 122 / 491k | 151 / 1.97M -> 168 / 1.98M |
+  | shadow (cascade-0 frame) | 77 / 299k -> 77 / 265k | 77 / 296k -> 71 / 246k | 64 / 260k -> 63 / 239k | 247 / 2.16M -> 241 / 1.87M (all) |
+  | live chunks | 66 -> 57 | 66 -> 57 | | 180 -> 143 |
+  | impostor tris | 37k -> 30k | 37k -> 30k | | 99k -> 82k |
+  | terrain draws / tris | 16 / 77k -> 16 / 93k | | | 20 / 111k -> 32 / 158k |
+  The savings beside / behind (chunks -14..-21 %, impostors -18 %, shadow tris -8..-17 %) pay for 1.35 x the reach
+  ahead (impostors to ~630 m instead of 450 on Quest) and finer ground / road ahead; Quest main draws stay ~120.
+- Left open: in rain the fog's in-scatter colour (look.js AT_FISO = 0.75 x horizAway) is much darker than the cloud
+  deck, so far ridges converge to a dark grey silhouette instead of stepping lighter toward the sky (clear weather
+  steps fine): lighting package (sky.js / look.js). PC main draws +17 (near terrain chunks ahead).
+- Check in the headset: head turns (look over each shoulder and behind for 1-5 s): no holes, how fast trees come back
+  ahead after looking behind > 4 s (cached chunks rebuild at one per frame); LOD changes at the cone edge while
+  steering through hairpins (desktop chase snaps at 10 deg); the treeline on far ridges (dark crowns, no white dots);
+  the road ribbon ahead to ~250 m; frame time with the longer forward reach.
