@@ -12,15 +12,19 @@ The planning files named in it (build brief, plan.json, siteplan.py ...) were no
 - Realism first: real-world sizes (streets, quays, stairs, doors), real light later; the pixel look is a texture style, not a size cheat.
 
 ## Step 1: the first town (core canal town, 240 x 200 m)
-1. **Town blockout** (done when pushed): plan as data + checker; ground, split-level canal (street, wharf, water), 3 bridges the wharves pass under, wharf stairs, the lock, town walls and gates, the Belvedere hill and stair; buildings as plain blocks with roofs; the 16 doors marked; walk on PC and Quest; pixel textures.
-2. **Building kit**: facades from the plan (windows, doors, shopfronts, cornices, roofs, chimneys), the oriel turret, bell tower, villa, gates. Corner pieces fit every join.
-3. **Light and weather**: sky and sun, the three moods (Bleak Mist, Slate Dusk, Foggy Night), fog slider, drizzle, texel-stable light, lit windows, lamp pools.
-4. **Street furniture**: lamps, bollards, benches, quay trees, railings, signs, post box (instanced).
-5. **Canal life**: water surface, moored boats, the rowboat, the working lock, cellar doors on the wharf.
-6. **Café Le Pétrin**: first interior, doors that open, the pastry case and window table.
-7. **Calendar and time**: Friday 2 October 2026 from 06:30, real sunset, bells and the Angelus.
-8. **Shops**: hours, staff, 2026 prices, wallet, bag.
-9. **Residents**: 19 people and 6 cats on daily routines.
-10. **Jobs and the test day**: bread round, café rush, lock hand, lamp round ... one full Friday 06:30 to 22:30.
+Order changed by the owner on 6 Dec 2026 (church, scale, props and mountains come first). Each item is one push.
+1. **Town blockout** (done): plan as data + checker; ground, split-level canal (street, wharf, water), 3 bridges the wharves pass under, wharf stairs, the lock, town walls and gates, the Belvedere hill and stair; buildings as plain blocks with roofs; the 16 doors marked; walk on PC and Quest; pixel textures.
+2. **The church and its square**: Saint-Val as a large, tall, beautiful Gothic parish church (real Alsace proportions: nave, aisles, buttresses, tall traceried windows, west portal and rose, apse, a tall stone spire) standing in a big open square sized by real square rules. The square, its streets and the main line are re-planned around it; the checker tests it.
+3. **Building kit at true scale**: every building checked against real sizes (floor heights, plot widths, eaves, roof pitch, doors, windows); facades from the plan (windows, doors, shopfronts, cornices, plinths, dormers, chimneys, crow-stepped and Dutch gables), the oriel turret, villa and gates. Reference: the owner's own game file (see REFERENCES.md).
+4. **Real props, PS1 style**: free licence-clear models (CC0 first: trees, bushes, lamps, benches ...) found online, converted offline into detailed low-poly PS1/PSX models with pixel textures (32 texels per metre, nearest filter); instanced; credits kept in `docs/CREDITS.md`.
+5. **Mountains and the valley**: the backdrop from the region map (`refs/regionmap-v3.png`): vineyard slopes north of town up to the Chateau du Haut-Val, forested ridges north and south, chaumes on the summits, the Lac du Val to the west, the valley floor with fields, hedges and the canal running east and west, two far ridge rings fading into the fog. Baked low-poly terrain, no live geometry past the playable area.
+6. **Light and weather**: sky and sun, the three moods (Bleak Mist, Slate Dusk, Foggy Night), fog slider, drizzle, texel-stable light, lit windows, lamp pools and halos, mist banks.
+7. **Street furniture**: lamps, bollards, benches, railings, signs, post box, bikes (instanced).
+8. **Canal life**: water surface, moored boats, the rowboat, the working lock, cellar doors on the wharf.
+9. **Café Le Pétrin**: first interior, doors that open, the pastry case and window table.
+10. **Calendar and time**: Friday 2 October 2026 from 06:30, real sunset, bells and the Angelus.
+11. **Shops**: hours, staff, 2026 prices, wallet, bag.
+12. **Residents**: 19 people and 6 cats on daily routines.
+13. **Jobs and the test day**: bread round, café rush, lock hand, lamp round ... one full Friday 06:30 to 22:30.
 
 After each step the owner tests it in game (PC and Quest).
