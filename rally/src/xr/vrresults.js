@@ -94,7 +94,7 @@ export class VRResults {
     x.fillStyle = r.newBest ? '#04140a' : vs > 0 ? '#ff5a4f' : '#3ecf6e'; x.fillText(chip, P + tw + 44, 131);
     if (r.rank) { x.fillStyle = '#8d99a6'; x.font = '22px system-ui,sans-serif'; x.textAlign = 'right'; x.fillText(`#${r.rank} of ${r.count} runs`, W - P, 131); }
     // left: the numbers
-    const rows = [['Personal best', r.prevBest && !r.newBest ? fmt(r.prevBest.time) : fmt(r.time), null], ['Par', r.par ? fmt(r.par) : '-', r.par ? r.time - r.par : null],
+    const rows = [[r.prevBest && r.newBest ? 'Previous best' : 'Personal best', r.prevBest ? fmt(r.prevBest.time) : fmt(r.time), null], ['Par', r.par ? fmt(r.par) : '-', r.par ? r.time - r.par : null],
       ...r.splits.map((s, i) => [`Split ${i + 1} · ${(s.s / 1000).toFixed(1)} km`, fmt(s.t), s.best != null ? s.t - s.best : null]),
       ['Average speed', r.avgText, null], ['Penalties', [r.resets ? `${r.resets} reset +${r.resets * 5} s` : '', r.jump ? 'jump start +10 s' : ''].filter(Boolean).join(', ') || 'none', null],
       ['Damage', `${Math.round(r.dmg * 100)} %`, null],

@@ -14,7 +14,8 @@ import { racingLine, puddleAt } from '../car/grip.js';
 
 export const U = { uTime: { value: 0 }, uWet: { value: 0 }, uSnow: { value: 0 }, uRain: { value: 0 }, uWind: { value: new THREE.Vector2(1, 0.3) },
   uLine: { value: null }, uLineN: { value: new THREE.Vector3(0, 2, 0) },   // racing line (setRoadLine): texture, (samples, DS, row width)
-  uPudFill: { value: 0 } };   // how full grip.js's puddles are now (src/fx/weather.js, from the soak)
+  uPudFill: { value: 0 },   // how full grip.js's puddles are now (src/fx/weather.js, from the soak)
+  uCorr: { value: new THREE.Vector4(0.01, 0.012, 0.008, 0) } };   // road corridor for reflections: tree-wall radiance, wall height (m) (sky.js)   // how full grip.js's puddles are now (src/fx/weather.js, from the soak)
 // Racing line along the stage (render only, from the road's curvature; nothing generated changes): per road
 // sample R = the line's lateral offset (m, toward the inside of the corner: drivers cut, so the wheel lanes,
 // the windrow between them and the polished tracks move in), G = corner-cut strength (signed by side: inside
@@ -314,14 +315,26 @@ void antiTile2(sampler2D tc, sampler2D tn, sampler2D th, vec2 uv, vec2 dx, vec2 
 `;
 const ROAD_IBL = /* glsl */`
 #ifdef USE_ENVMAP
+// The road is a corridor through the forest. A reflected ray is followed sideways to the forest edge (a wall of
+// crowns up to uCorr.w high, set back hw + 6 m from the centre line (verge, ditch), ragged tops, some gaps): below the crowns it sees the trees, above them
+// the open sky. The env map's own treeline ring is skipped for these rays (lifted above it). So a puddle at the edge
+// mirrors the dark trees beside it with the bright sky above, and the wet road ahead mirrors the gap of sky over
+// the road, stretched toward the viewer. Rough lobes fade back to the plain env sample.
 vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughness) {
   #ifdef ENVMAP_TYPE_CUBE_UV
     vec3 R = reflect(-viewDir, normal); R = normalize(mix(R, normal, roughness * roughness));
     vec3 Rw = inverseTransformDirection(R, viewMatrix);
-    float rl = length(Rw.xz), along = rl > 1e-4 ? abs(dot(Rw.xz / rl, gRoadDir)) : 0.;
-    float open = smoothstep(.93, .99, along) * (1. - smoothstep(.12, .4, roughness));   // a rough lobe sees the trees beside the road too
-    Rw.y = mix(Rw.y, max(Rw.y, .3 + .4 * Rw.y), open); Rw = normalize(Rw);   // above the env treeline (sky.js: up to ~.27 rad)
-    return textureCubeUV(envMap, envMapRotation * Rw, roughness).rgb * envMapIntensity;
+    float cw = (1. - smoothstep(.15, .4, roughness)) * step(1., uCorr.w);
+    vec3 Rs = Rw; Rs.y = mix(Rs.y, max(Rs.y, .3 + .4 * Rs.y), cw); Rs = normalize(Rs);
+    vec3 L = textureCubeUV(envMap, envMapRotation * Rs, roughness).rgb;
+    if (cw > 0.) {
+      vec2 nL = vec2(-gRoadDir.y, gRoadDir.x); float rl = dot(Rw.xz, nL);
+      float uw = (rl > 0. ? 1. : -1.) * (gHW + 6.), s = (uw - gU) / (abs(rl) < 1e-3 ? (rl < 0. ? -1e-3 : 1e-3) : rl);
+      float vh = gV + s * dot(Rw.xz, gRoadDir), top = uCorr.w * (.55 + .9 * vnoise(vec2(vh * .09, uw)));
+      float tw = 1.5 + roughness * 30., tree = (1. - smoothstep(-tw, tw, Rw.y * s - top)) * smoothstep(-.02, .02, Rw.y);
+      L = mix(L, uCorr.rgb, tree * cw * .8);   // gaps between the stems
+    }
+    return L * envMapIntensity;
   #else
     return vec3(0.);
   #endif
@@ -341,7 +354,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
       vert: NOISE + PROFILE + `attribute vec2 aSf; attribute vec2 aRU; attribute vec2 aLX; uniform vec3 uSunW; varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh;`,
       vMain: 'vRU = aRU; vSf = aSf; vW = (modelMatrix * vec4(transformed, 1.)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);',
       fPars: `${lo ? '#define LO\n' : ''}uniform sampler2D tA,tAN,tAR,tB,tBN,tS,tSN; uniform vec2 uTA, uTB; uniform vec3 uTint, uSunW; uniform float uPOM, uAlt, uMain, uAsph, uSnowRoad, uWet, uWetBase, uRain, uTime, uPudFill;
-        varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh; vec3 gAlb; vec3 gNW; float gRough; float gSpec; float gCav; float gSh; float gGlint; vec2 gRoadDir; float gSplash;` + PROFILE + GLINT + HEX2,
+        varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh; vec3 gAlb; vec3 gNW; float gRough; float gSpec; float gCav; float gSh; float gGlint; vec2 gRoadDir; float gSplash; float gU, gV, gHW; uniform vec4 uCorr;` + PROFILE + GLINT + HEX2,
       frag: {
         map_fragment: `{
           float dist = length(vW - cameraPosition), far = smoothstep(20., 140., dist);
@@ -433,7 +446,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           float mudK = max(1. - clamp(abs(uMain - 2.) * 2., 0., 1.), mudD), wetS = max(uWet, uWetBase * mudK);
           float hgtT = mix(ra.y, rl.y, lw), soak = smoothstep(.25, 1., uWet) * (1. - uSnowRoad);
           float film = 0.;
-          if (soak > 0.) film = clamp((soak * mix(.4, .55, uAsph) - .2 + r1 * mix(.15, .2, uAsph) + rutD * .1 - (hgtT - .5) * 1.2 * (1. - smoothstep(6., 25., dist)) - lw * .35 - vPrf.x * 3. - shz * .5 + (fbm2(p * .07 + 2.1) - .5) * .5) * 3., 0., 1.);   // patches: the deck holds more water in places
+          if (soak > 0.) film = clamp((soak * mix(.3, .4, uAsph) - .2 + r1 * mix(.15, .2, uAsph) + rutD * .1 - (hgtT - .5) * 1.2 * (1. - smoothstep(6., 25., dist)) - lw * .35 - vPrf.x * 3. - shz * .5 + (fbm2(p * .07 + 2.1) - .5) * .5) * 3., 0., 1.);   // patches: the deck holds more water in places
           // water in the ruts of loose roads (deeper the wetter), none on tarmac (the film is its water)
           float pud = smoothstep(.55, .72, fbm2(vec2(vRU.y * .09, u * .35)) + rutD * .35 - lw * .2 - vPrf.x * 3.) * max(soak, uWetBase * mudK) * (1. - shz) * (1. - uSnowRoad) * (1. - uAsph);
           // grip.js puddles: base factor per road sample and side of its line (setRoadLine), linear along the road so the
@@ -445,13 +458,16 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
             float dl = u - mix(A.a, B.a, f); bool lft = dl > 0.;
             float fa = lft ? mod(A.b, 256.) : floor(A.b / 256.), fb = lft ? mod(B.b, 256.) : floor(B.b / 256.);
             float pg = mix(fa, fb, f) / 255. * uPudFill * smoothstep(.35, .8, min(1., abs(dl) / max(1., hw)));
-            float pS = pg * (.5 + fbm2(p * .42 + 7.3)) - hgtT * .06;
-            pudG = smoothstep(.15, .23, pS) * (1. - uSnowRoad); halo = smoothstep(.07, .15, pS) * (1. - pudG) * (1. - uSnowRoad);
+            // outline: the deeper the patch (grip.js depth x fill), the more of it the noise lets through; ragged edge
+            float nS = clamp((fbm2(p * .45 + 7.3) * .7 + vnoise(p * 2.3) * .3 - .25) * 2., 0., 1.);
+            float pS = pg * .7 - nS * .6 - hgtT * .04;
+            pudG = smoothstep(.1, .14, pS) * (1. - uSnowRoad); halo = smoothstep(.02, .1, pS) * (1. - pudG) * (1. - uSnowRoad);
           }
-          pud = max(pud, pudG); film = max(film, halo);
+          pud = max(pud, pudG); film = max(film, halo * .5);
           float wd = smoothstep(0., .5, uWet);   // the pores darken with the first rain, the film needs the soak
           alb *= 1. - wd * mix(.45, .55, uAsph) * (1. - uSnowRoad * .8); rough = mix(rough, mix(.34, .2, rutD), wd * .8);   // snow does not darken like wet gravel
-          alb *= 1. - film * .3; rough = mix(rough, .045, film); nT *= 1. - film * .8;
+          alb *= 1. - film * .3; rough = mix(rough, .11, film); nT *= 1. - film * .5;
+          alb *= 1. - halo * .25; rough = mix(rough, .3, halo * .8);   // the soaked rim is dull: it outlines the mirror   // a thin film, pocked by the rain: its reflection stays broken; standing water is the clean mirror
           alb *= 1. - mudK * uWetBase * .6; alb = mix(alb, vec3(dot(alb, vec3(.3, .59, .11))) * vec3(1.04, .98, .9), mudK * uWetBase * .5); rough = mix(rough, mix(.38, .2, rutD), mudK * uWetBase);
           alb = mix(alb, alb * .32 + vec3(.012, .011, .009) * (1. - uAsph), pud); rough = mix(rough, .02, pud);   // standing water: dark, a mirror
           // rain rings on the water (two layers of drops), fainter ones in the film; faded out before they alias
@@ -460,13 +476,13 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
             for (int k = 0; k < 2; k++) { vec2 rp = p * (3. + float(k) * 1.7) + float(k) * 5.3; vec2 ri = floor(rp), rf = fract(rp) - .5; float rt = fract(uTime * (.9 + .3 * float(k)) + hsh(ri));
               float on = step(hsh(ri + 7.1), .5), rr = smoothstep(.035, 0., abs(length(rf) - rt * .45)) * (1. - rt) * on; rv += rf * rr; ring = max(ring, rr);
               gSplash += (1. - smoothstep(.0, .06, length(rf))) * (1. - smoothstep(.0, .07, rt)) * on; }   // the crown of the drop, a few ms
-            rv *= uRain * (1. - smoothstep(12., 30., dist)); gSplash *= uRain * soak * (1. - smoothstep(6., 16., dist)) * (1. - uSnowRoad);
+            rv *= uRain * (1. - smoothstep(6., 18., dist));   // rings are sub-pixel further out: as normals they would only widen the roughness (specular AA) and dull the mirror gSplash *= uRain * soak * (1. - smoothstep(6., 16., dist)) * (1. - uSnowRoad);
           }
-          nT = mix(nT, rv * 5., pud); nT += rv * film * 1.5 * (1. - pud);
+          nT = mix(nT, rv * 1.4, pud); nT += rv * film * .6 * (1. - pud);
           nT *= 1. - far * .5;
           vec3 Nb = normalize(mix(Nw, Nw0, pud));   // standing water is level, whatever the rut wall does
           gNW = normalize(Tt * nT.x + Bt * nT.y + Nb * sqrt(max(.06, 1. - dot(nT, nT))));
-          gRoadDir = normalize(Bt.xz + 1e-5);
+          gRoadDir = normalize(Bt.xz + 1e-5); gU = u; gV = vRU.y; gHW = hw;
           if (uSnowRoad > .5) gGlint = glint(p, gNW, normalize(cameraPosition - vW), uSunW, mix(.05, .02, r1)) * (1. - smoothstep(10., 18., dist)) * (1. - pud);
           gAlb = alb; gRough = clamp(rough, .02, 1.);
           float hgt = hgtT; gCav = mix(mix(.6, 1., smoothstep(.0, .6, hgt + rutD * .3)), 1., max(film, pud));   // water fills the gaps: no specular occlusion there

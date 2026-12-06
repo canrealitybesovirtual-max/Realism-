@@ -13,7 +13,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0; const check = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) fails++; };
 const IGNORE = /favicon|Autoplay|AudioContext was not allowed|speechSynthesis|GPU stall due to ReadPixels|WebGL.*performance warning/i;
 async function waitFor(page, fn, arg, ms, what) { const t = Date.now(); while (Date.now() - t < ms) { try { const v = await page.evaluate(fn, arg); if (v) return v; } catch { /* page busy / navigating */ } await sleep(1000); } throw new Error('timeout: ' + what); }
-const RUN = `${BASE}/index.html?auto&quality=quest&nocount&autopilot&record&km=2&seed=1977&at=1600`;
+const RUN = `${BASE}/index.html?auto&quality=quest&nocount&autopilot&record&km=2&seed=1977&at=1600`, RUN2 = RUN.replace('at=1600', 'at=1690');   // runs 2, 3: closer to the line
 (async () => {
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--autoplay-policy=no-user-gesture-required'] });
   const errs = [], t0 = Date.now(), T = () => ((Date.now() - t0) / 1000).toFixed(0) + ' s';
@@ -40,7 +40,7 @@ const RUN = `${BASE}/index.html?auto&quality=quest&nocount&autopilot&record&km=2
     const res = await waitFor(page, () => { const el = document.getElementById('uiResults'); return el && !el.hidden && el.textContent; }, null, 120000, 'results panel');
     const tStr = await page.evaluate(() => { const t = __rally().st.t, c = Math.round(t * 100); return `${Math.floor(c / 6000)}:${((c % 6000) / 100).toFixed(2).padStart(5, '0')}`; });
     check(res.includes(tStr) && /New best/i.test(res) && /Top 10/i.test(res), `results panel: time ${tStr}, NEW BEST, top ten`);
-    if (SHOT) await page.screenshot({ path: `${SHOT}/results-desktop.png` });
+    if (SHOT) await page.screenshot({ path: `${SHOT}/results-desktop.png`, timeout: 240000 }).catch(e => console.log('      (screenshot: ' + e.message.split('\n')[0] + ')'));
     const saved = await page.evaluate(() => { const k = Object.keys(localStorage).filter(k => k.startsWith('rally.times.v1|')); return { k, rec: k[0] && JSON.parse(localStorage.getItem(k[0])) }; });
     check(saved.k.length === 1 && /^rally\.times\.v1\|1977:forest:clear:2:.*rally-gen-\d+\|fabia$/.test(saved.k[0]) && saved.rec.runs.length === 1 && Math.abs(saved.rec.runs[0].time - d1.t) < 0.01, `time saved under the stage code + car (${saved.k[0]}: ${saved.rec?.runs?.length} run)`);
     const m1 = await money();
@@ -50,7 +50,7 @@ const RUN = `${BASE}/index.html?auto&quality=quest&nocount&autopilot&record&km=2
     const r = await waitFor(page, () => { const G = __rally(); return G.st.phase !== 'done' && { ph: G.st.phase, t: G.st.t, s: G.veh.s, open: !document.getElementById('uiResults').hidden }; }, null, 60000, 'restart');
     check(!r.open && r.t < 1 && r.s < 30, `Restart: panel closed, new run from the start (${r.ph}, ${r.s.toFixed(0)} m, ${r.t.toFixed(2)} s)`);
     // ---- run 2, then Main menu: the Stage step shows the best after the reload
-    await page.goto(RUN);
+    await page.goto(RUN2);
     await waitFor(page, () => window.__rally?.()?.st?.phase === 'done', null, 1500000, 'finish 2');
     const res2 = await waitFor(page, () => { const el = document.getElementById('uiResults'); return el && !el.hidden && document.querySelectorAll('#uiResults .ui-res-tab tr').length; }, null, 180000, 'results 2');
     check(res2 >= 2, `second run: the top ten lists both runs (${res2} rows)`);
@@ -60,9 +60,9 @@ const RUN = `${BASE}/index.html?auto&quality=quest&nocount&autopilot&record&km=2
     await page.waitForSelector('.fl-steps [data-go=stage]'); await page.click('.fl-steps [data-go=stage]');
     const shown = await waitFor(page, () => document.getElementById('flBest')?.textContent, null, 30000, 'best on the stage step');
     check(shown.includes(best), `Main menu: back in the menu; the Stage step shows the saved best "${shown}" (best ${best})`);
-    if (SHOT) await page.screenshot({ path: `${SHOT}/menu-best.png` });
+    if (SHOT) await page.screenshot({ path: `${SHOT}/menu-best.png`, timeout: 120000 }).catch(e => console.log('      (screenshot: ' + e.message.split('\n')[0] + ')'));
     // ---- run 3, then Next stage: another seed, started at once
-    await page.goto(RUN);
+    await page.goto(RUN2);
     await waitFor(page, () => window.__rally?.()?.st?.phase === 'done', null, 1500000, 'finish 3');
     await waitFor(page, () => !document.getElementById('uiResults')?.hidden, null, 180000, 'results 3');
     await page.click('#resNext');

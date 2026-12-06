@@ -60,7 +60,7 @@ export function showResults(r, h) {
     el('div', { className: 'ui-res-head' }, el('div', {}, el('h3', { textContent: r.stage, style: { margin: 0 } }), el('div', { className: 'muted', textContent: `${r.code} · ${r.carName}` })), el('div', { className: 'muted', textContent: r.rank ? `#${r.rank} of ${r.count} runs` : '' })),
     el('div', { className: 'ui-res-time' }, el('b', { textContent: fmt(r.time) }), chip),
     el('div', { className: 'ui-res-grid' },
-      cell('Personal best', r.prevBest && !r.newBest ? fmt(r.prevBest.time) : fmt(r.time)),
+      r.prevBest ? cell(r.newBest ? 'Previous best' : 'Personal best', fmt(r.prevBest.time)) : cell('Personal best', fmt(r.time)),
       cell('Par', r.par ? fmt(r.par) : '-', r.par ? delta(r.time - r.par) : null),
       ...r.splits.map((sp, i) => cell(`Split ${i + 1} · ${(sp.s / 1000).toFixed(1)} km`, fmt(sp.t), delta(sp.best != null ? sp.t - sp.best : null))),
       cell('Average speed', r.avgText),
