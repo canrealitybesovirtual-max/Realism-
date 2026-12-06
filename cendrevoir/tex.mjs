@@ -4,6 +4,7 @@
 // textures are near-neutral so the per-building colour (vertex colour) tints them.
 // Palette from the chat: desaturated slate blues and greys, warm ambers, brick reds.
 import { TILE } from './build.mjs';
+import { LEAF, BARK } from './photo.mjs';
 
 const PX = 32;
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -232,6 +233,13 @@ export function makeMaterials(THREE, renderer) {
     t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = aniso;
     tex[name] = t;
   }
+  // photo textures (CC0 scans cut down to PS1 size in photo.mjs): leaf sprigs with alpha, bark
+  for (const [name, P0] of [['leafp', LEAF], ['barkp', BARK]]) {
+    const bin = atob(P0.rgba), d = new Uint8ClampedArray(bin.length); for (let i = 0; i < bin.length; i++) d[i] = bin.charCodeAt(i);
+    const cv = document.createElement('canvas'); cv.width = P0.w; cv.height = P0.h; cv.getContext('2d').putImageData(new ImageData(d, P0.w, P0.h), 0, 0);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = aniso; tex[name] = t;
+  }
   const lam = (map, extra = {}) => new THREE.MeshLambertMaterial({ map, vertexColors: true, ...extra });
   const M = {};
   for (const k of ['setts', 'wharf', 'flags', 'grass', 'brick', 'quay', 'stone', 'plaster', 'roof', 'door', 'wood', 'metal', 'bed', 'far', 'sandstone', 'glaze', 'glass', 'louvre']) M[k] = lam(tex[k]);
@@ -239,7 +247,8 @@ export function makeMaterials(THREE, renderer) {
   M.kit = lam(tex.kit, { alphaTest: 0.5 });
   M.hills = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false });      // the valley: haze baked into its colours
   M.water = new THREE.MeshPhongMaterial({ map: tex.water, vertexColors: true, shininess: 70, specular: 0x3a4a50, transparent: true, opacity: 0.93 });
-  M.bark = new THREE.MeshLambertMaterial({ map: tex.bark });
+  M.bark = new THREE.MeshLambertMaterial({ map: tex.barkp });
+  M.leafp = new THREE.MeshLambertMaterial({ map: tex.leafp, alphaTest: 0.5, side: THREE.DoubleSide });
   M.leaf = new THREE.MeshLambertMaterial({ map: tex.leaf });
   M.pine = new THREE.MeshLambertMaterial({ map: tex.pine });
   M.lamp = new THREE.MeshLambertMaterial({ map: tex.metal });
