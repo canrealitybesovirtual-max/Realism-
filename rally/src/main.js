@@ -21,6 +21,7 @@ import { Stage } from './stage/dressing.js';
 import { Net } from './net/net.js';
 import { VRSeat, requestVR } from './xr/vr.js';
 import { autopilot } from './car/autopilot.js';
+import { LearnDrive, styleText, GENES } from './car/learndrive.js';   // learning auto drive: L, the pause menu or ?learn
 import { settings, change as setSetting, onSettings, openSettings, speedOut, applyHud } from './ui/settings.js';
 import { applyAssists } from './car/assists.js';
 import { applySetup, startDamage, parTime, award, getGarage } from './car/setup.js';
@@ -68,7 +69,7 @@ initFlow({ params });   // src/ui/flow.js: the menu's steps, approved stages, se
 let G = null;
 $('play').onclick = () => start(false);
 $('vr').onclick = () => { const req = requestVR(); start(true, null, req).catch(e => { console.error(e); $('load').textContent = 'Could not start: ' + (e.message || e); }).finally(() => { if (!G) req.then(s => s?.end().catch(() => {})); }); };   // ask for the session inside the click (WebXR needs the gesture); a start that fails or stops in the menu ends it
-if (params.has('auto')) setTimeout(() => start(false), 50);
+if (params.has('auto') || params.has('learn')) setTimeout(() => start(false), 50);
 else if (sessionStorage.getItem('rally.autostart')) { sessionStorage.removeItem('rally.autostart'); setTimeout(() => start(false), 50); }   // results screen "Next stage" (desktop): the next stage starts at once
 if (params.has('mods')) document.getElementById('modsBox').open = true;
 
@@ -129,7 +130,7 @@ async function start(vr, override, xrReq) {
   const mirrors = new Mirrors(renderer, scene, car, q, chunks.veg);   // src/render/mirrors.js: door + rear-view mirrors (shared rear camera)
   let camMode = vr ? 0 : Math.max(0, ['cockpit', 'chase', 'bonnet'].indexOf(params.get('cam') || settings.camera)); const CAMS = ['cockpit', 'chase', 'bonnet'];
   // preload the start area before the clock starts
-  const walkOn = (!apK && !params.has('auto') && !params.has('mpauto')) || params.has('prestage');   // walk round the car before the start (tests go straight to the countdown)
+  const walkOn = (!apK && !params.has('auto') && !params.has('learn') && !params.has('mpauto')) || params.has('prestage');   // walk round the car before the start (tests go straight to the countdown)
   const preOn = !net && walkOn;   // solo: phase 'prestage' between loading and the countdown
   const mpWalk = !!net && walkOn && net.role !== 'codriver';   // multiplayer: walk round in the lobby, get in; the host's start waits for everyone seated (src/net/net.js)
   if (net) net.walk = mpWalk;
@@ -156,7 +157,7 @@ async function start(vr, override, xrReq) {
   const resetToRoad = () => { veh.resetTo(Math.max(10, veh.s - 10), 0); if (st.phase === 'run') { st.t += 5; st.pen = (st.pen || 0) + 5; st.resets = (st.resets || 0) + 1; note('Reset +5 s'); } else note('Reset'); };   // after the finish: no penalty
   const restartStage = () => { if (entry.active) entry.stop(); veh.resetTo(20, 0); veh.impacts.length = 0; for (const k of Object.keys(veh.damage)) veh.damage[k] = 0; startDamage(veh); car.repair(); stage.reset(); globalThis.speechSynthesis?.cancel(); Object.assign(st, { t: 0, pen: 0, resets: 0, jump: false, countS: null, split: [], splitDelta: null, res: null, shown: false, stopped: false, phase: st.phase === 'loading' ? 'loading' : 'count', cd: params.has('nocount') ? 0.01 : 3.5, lastC: null }); closeResults(); vres?.hide(); pace.reset(veh.s); $('pace').textContent = ''; view.reset(); note('Restart'); };
   const pause = new PauseMenu({ pause: () => { if (!net) { audio.ctx?.suspend?.(); globalThis.speechSynthesis?.pause(); } }, resume: () => { audio.ctx?.resume?.(); globalThis.speechSynthesis?.resume(); }, restart: restartStage, reset: resetToRoad, quit: () => quitToMenu(renderer, net), canRestart: () => net ? 'Multiplayer: the host starts each run.' : true,
-    map: () => ({ m: smap, s: veh.s }), garage: o => openGarage({ ...o, veh, world }), canGarage: () => !net && st.phase !== 'run' && st.phase !== 'count' });
+    map: () => ({ m: smap, s: veh.s }), learn: net ? null : { label: () => 'Auto drive (learning): ' + (LD.on ? 'on' : 'off'), toggle: () => ldToggle() }, garage: o => openGarage({ ...o, veh, world }), canGarage: () => !net && st.phase !== 'run' && st.phase !== 'count' });
   G.pause = pause; G.restart = restartStage; vrs.pause = pause;
   // pre-stage (src/ui/prestage.js): walk round the car, garage, get in -> countdown
   // getting in (src/ui/entry.js): first-person walk to the door, door opens, duck in, door shuts -> countdown
@@ -177,10 +178,10 @@ async function start(vr, override, xrReq) {
     const time = st.t, pen = st.pen || 0, dist = st.finish - (st.s0 ?? 20), dmg = Math.max(veh.damage.front, veh.damage.rear, veh.damage.left, veh.damage.right) || 0, g = getGarage();
     const run = { time, splits: st.split.map(x => x.t), pen, resets: st.resets || 0, jump: !!st.jump, dmg: +dmg.toFixed(3), avg: +(dist / Math.max(1, time)).toFixed(2), mp: !!net,
       setup: [`tyres ${g.setup.tyre}`, ...Object.entries(g.owned).filter(([, t]) => t > 0).map(([k, t]) => `${k} ${t}`)].join(', '),
-      assists: [...['tc', 'abs', 'esc', 'brakeAssist', 'counterSteer'].filter(k => settings[k] && settings[k] !== 'off').map(k => `${k} ${settings[k]}`), `gears ${settings.gears}`, apK ? 'autopilot' : ''].filter(Boolean).join(', ') };
-    const rec = recordOn ? recordRun(code, carId, run) : { run: { date: Date.now(), ...run }, rank: 0, count: 0, prevBest: pb, newBest: false, top: topRuns(code, carId) };
+      assists: [...['tc', 'abs', 'esc', 'brakeAssist', 'counterSteer'].filter(k => settings[k] && settings[k] !== 'off').map(k => `${k} ${settings[k]}`), `gears ${settings.gears}`, apK ? 'autopilot' : '', LD.on ? 'learning auto drive' : ''].filter(Boolean).join(', ') };
+    const rec = recordOn && !LD.on ? recordRun(code, carId, run) : { run: { date: Date.now(), ...run }, rank: 0, count: 0, prevBest: pb, newBest: false, top: topRuns(code, carId) };
     if (rec.newBest) { st.best = time; st.bestSplits = run.splits; }
-    const par = parTime(road, world), prize = !net && recordOn ? award({ finished: true, time, par, km: dist / 1000, resets: run.resets, damage: { ...veh.damage } }) : null;   // credited now (desktop and headset)
+    const par = parTime(road, world), prize = !net && recordOn && !LD.on ? award({ finished: true, time, par, km: dist / 1000, resets: run.resets, damage: { ...veh.damage } }) : null;   // credited now (desktop and headset)
     const avg = speedOut(run.avg);
     st.res = { ...rec, time, pen, resets: run.resets, jump: run.jump, dmg, par, km: dist / 1000, avgText: `${avg.v.toFixed(1)} ${avg.unit}`, code, car: carId, carName: CARS[carId]?.name || carId,
       stage: `${B.name} · ${(st.finish / 1000).toFixed(1)} km · seed ${world.seedText}`, splits: st.split.filter(x => x.t != null).map((x, i) => ({ s: x.s, t: x.t, best: Number.isFinite(pb?.splits?.[i]) ? pb.splits[i] : null })),
@@ -191,6 +192,7 @@ async function start(vr, override, xrReq) {
   const onFinish = t => {
     st.phase = 'done'; st.t = t; st.finT = performance.now(); st.stopped = false; st.shown = false;
     const r = finishRun(); audio.beep(1200); pace.finish(r.newBest && !!r.prevBest);
+    if (LD.on) { ldEnd(true); return; }   // the learning driver's run: its score is the note
     if (!net) note(`FINISH  ${fmtTime(st.t)}${r.prevBest ? '  ' + (r.newBest ? 'NEW BEST ' : '') + fmtDelta(st.t - r.prevBest.time) : ''}`, 8000);
   };
   const onSplit = (x, t) => {
@@ -217,6 +219,59 @@ async function start(vr, override, xrReq) {
     canRestart: () => !net || net.isHost ? true : 'The host starts the next run',
     room: net ? () => net.resultRows() : null,
   };
+  // ---- learning auto drive (src/car/learndrive.js; solo): it drives every run through the same pedals and wheel,
+  // resets itself (+5 s, like you), scores the run on its goals, learns, and starts the stage again. Watch from any
+  // camera or the headset seat. Its runs are never saved as your times or paid. Brain: localStorage rally.learn.v1.
+  const LD = { on: false, L: null, par: parTime(road, world), again: 0, el: null, hudT: 0 };
+  const ldSave = B => { try { localStorage.setItem('rally.learn.v1', JSON.stringify(B)); } catch (e) { /* storage full: learns for this visit only */ } };
+  const ldLoad = () => { try { return JSON.parse(localStorage.getItem('rally.learn.v1')); } catch (e) { return null; } };
+  const ldToggle = on => {
+    if (net) { note('Auto drive is solo only'); return; }
+    LD.on = on ?? !LD.on; LD.again = 0;
+    if (LD.on) { LD.L ||= new LearnDrive(ldLoad(), ldSave); LD.L.pick(world.biome, veh.drive); note('Auto drive: learning', 2500); if (st.phase !== 'loading') restartStage(); }
+    else { if (LD.L) LD.L.run = null; note('Auto drive off: you drive', 2500); }
+    ldHud(true);
+  };
+  const ldEnd = finished => {
+    const L = LD.L; if (!L?.run) return;
+    const r = L.end({ finished, time: st.t, prog: (veh.s - (st.s0 ?? 20)) / Math.max(1, st.finish - (st.s0 ?? 20)) });
+    note(`${r.exam ? 'EXAM' : 'Run'} ${r.ep}: ${r.F} pts · ${r.fin ? fmtTime(r.time) : 'DNF ' + Math.round(r.prog * 100) + ' %'} · resets ${r.resets}`, 6000);
+    LD.again = performance.now() + (finished ? 9000 : 3000);   // a finish: the stop control and the results first
+    ldHud(true);
+  };
+  // after the car moved, while its run is on: its own resets, or the DNF
+  const ldTick = w => {
+    if (!LD.L.run) return;
+    const a = LD.L.tick(veh, w);
+    if (a === 'dnf') { ldEnd(false); st.phase = 'dnf'; }
+    else if (a === 'back') resetToRoad();
+    else if (a === 'skip') { veh.resetTo(veh.s + 40, 0); st.t += 5; st.pen = (st.pen || 0) + 5; st.resets = (st.resets || 0) + 1; note('Reset +5 s'); }   // stuck at the same place again: past it
+  };
+  // desktop overlay (the headset shows the run notes on the dash)
+  const ldHud = force => {
+    const now = performance.now(); if (!force && now - LD.hudT < 250) return; LD.hudT = now;
+    if (!LD.el) {
+      LD.el = document.createElement('div'); LD.el.id = 'learnHud';
+      LD.el.style.cssText = 'position:fixed;right:10px;top:60px;z-index:20;width:300px;padding:8px 10px;background:rgba(10,14,18,.74);color:#dfe6ec;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;border-radius:8px;pointer-events:auto';
+      document.body.append(LD.el);
+      LD.el.addEventListener('click', e => {
+        const b = e.target.closest('button'); if (!b) return; b.blur();
+        if (b.dataset.a === 'off') ldToggle(false);
+        else if (b.dataset.a === 'export') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(LD.L.B)], { type: 'application/json' })); a.download = 'rally-learn-brain.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+        else if (b.dataset.a === 'forget' && confirm('Forget what the auto driver has learned?')) { localStorage.removeItem('rally.learn.v1'); LD.L = new LearnDrive(null, ldSave); LD.L.pick(world.biome, veh.drive); restartStage(); ldHud(true); }
+      });
+    }
+    LD.el.hidden = !LD.on || !!renderer.xr.isPresenting;
+    if (LD.el.hidden) return;
+    const L = LD.L, S = L.S, R = L.run, last = L.last, ex = S.log.filter(x => x.exam).slice(-8);
+    const live = R ? `${R.exam ? 'EXAM (its learned style)' : 'trial'} · ${Math.round(Math.max(0, (veh.s - (st.s0 ?? 20)) / (st.finish - (st.s0 ?? 20))) * 100)} % · ${fmtTime(st.t)} · resets ${R.resets} · off road ${R.off.toFixed(1)} s` : st.phase === 'dnf' ? 'DNF: starting again' : 'between runs';
+    const btn = (a, t) => `<button data-a="${a}" style="font:11px system-ui;padding:3px 7px;margin:6px 4px 0 0;background:#24303a;color:#dfe6ec;border:1px solid #3a4652;border-radius:4px;cursor:pointer">${t}</button>`;
+    LD.el.innerHTML = `<b>AUTO DRIVE · LEARNING</b> (L)<br>${L.key} · run ${S.ep} · generation ${S.gen} · par ${fmtTime(LD.par)}<br><span style="color:#9fd3ff">${live}</span>` +
+      (last ? `<br>last: ${last.exam ? 'exam' : 'trial'} ${last.ep} ${last.F} pts (${Object.entries(last.g).map(([k, v]) => `${k} ${v}`).join(', ')})` : '') +
+      `<br>exams: ${ex.length ? ex.map(x => x.F).join(' → ') : '-'}<br>best: ${S.best ? `${S.best.F} pts, run ${S.best.ep}, ${S.best.fin ? fmtTime(S.best.time) : 'DNF'}` : '-'}` +
+      `<div style="margin-top:4px;color:#aab6c0;font-size:11px">style: ${styleText(S)}</div><div style="color:#7f8c96;font-size:11px">${GENES.length} habits learned; aim of each run: finish, fast, no resets, no damage, on the road</div>` +
+      btn('off', 'Stop (you drive)') + btn('export', 'Export brain') + btn('forget', 'Forget learning');
+  };
   const doneTick = (I, xr) => {
     if (stopControl(I, veh.s, veh.speed, st.stop)) st.stopped = true;
     if (st.shown || !st.res || (!st.stopped && performance.now() - st.finT < 9000) || pause.isOpen) return;
@@ -230,6 +285,8 @@ async function start(vr, override, xrReq) {
   let last = performance.now(), fpsT = 0, frames = 0, fps = 0, frameMs = 0;
   const sp = new THREE.Vector3(), camW = new THREE.Vector3();
   const mpCtx = { pace, note, audio, get loaded() { return chunks.live.size > 12 && chunks.stats.queued === 0; } };   // multiplayer stage phases (src/net/net.js)
+  G.LD = LD; G.ldToggle = ldToggle;   // tests (tools/tests/learndrive-page.cjs)
+  if (params.has('learn') && !net) ldToggle(true);
   renderer.setAnimationLoop(() => {
     const now = performance.now(), wall = Math.min(0.1, (now - last) / 1000), dt = Math.min(net ? 0.1 : 0.05, wall); last = now;   // wall: the car and the stage clock (the vehicle simulates every frame in full up to 0.1 s, so it never runs in slow motion); dt: effects, camera, UI (clamped after a hitch)   // multiplayer times run on the shared clock: a slow device (10-20 fps) must not run its physics slower than real time
     U.uTime.value += dt;
@@ -249,6 +306,7 @@ async function start(vr, override, xrReq) {
       else if (e === 'KeyR') resetToRoad();
       else if (e === 'F3' || e === 'KeyP') showProf = !showProf;
       else if (e === 'KeyM') showMap = !showMap;
+      else if (e === 'KeyL') ldToggle();
       else if (e === 'KeyT') { car.repair(); Object.keys(veh.damage).forEach(k => veh.damage[k] = 0); }
     }
     // stage phases (solo with the pause menu open: nothing moves)
@@ -267,17 +325,19 @@ async function start(vr, override, xrReq) {
       veh.in.throttle = veh.in.brake = 0; veh.in.handbrake = 1; }
     else if (st.phase === 'count') { st.cd -= dt; const c = Math.ceil(st.cd); if (c !== st.lastC && c >= 0) { note(c ? String(c) : 'GO', 900); st.lastC = c; audio.beep(c ? 600 : 1200); pace.count(c); }
       st.countS ??= veh.s; if (!st.jump && veh.s - st.countS > 1.5) { st.jump = true; st.pen = (st.pen || 0) + 10; st.t += 10; note('Jump start +10 s', 2500); }   // moved off the line before GO
-      if (st.cd <= 0) { st.phase = 'run'; st.s0 = veh.s; st.split = splits.filter(x => x <= veh.s + 1).map(x => ({ s: x, t: null })); pace.reset(veh.s); } Object.assign(veh.in, { throttle: inp.throttle * 0.6, brake: 0, steer: 0, handbrake: 1 }); }
+      if (st.cd <= 0) { st.phase = 'run'; st.s0 = veh.s; st.split = splits.filter(x => x <= veh.s + 1).map(x => ({ s: x, t: null })); pace.reset(veh.s); if (LD.on) LD.L.begin(LD.par); } Object.assign(veh.in, { throttle: inp.throttle * 0.6, brake: 0, steer: 0, handbrake: 1 }); }
     else if (st.phase === 'entry') { veh.in.throttle = veh.in.brake = veh.in.steer = 0; veh.in.handbrake = 1; }
     else if (st.phase === 'prestage') { veh.in.throttle = veh.in.brake = veh.in.steer = 0; veh.in.handbrake = 1;
       if (!st.ready && (frames & 7) === 0) { const f = nearFrac(chunks, veh.p, startR(q), false); st.ready = f >= 1; board.progress(st.ready ? 1 : 0.9 + 0.09 * f, 'Streaming the stage', st.ready ? (xr ? 'Ready: walk to the driver\'s door, A gets in' : 'Ready: walk to the driver\'s door, F gets in') : 'Walk round the car while the stage loads'); }
       board.tick(); }
-    else if (st.phase === 'run') { Object.assign(veh.in, apK ? autopilot(veh, road, apK) : inp); st.t += wall; }   // splits and the finish: timing() after the car moved
-    else { Object.assign(veh.in, apK ? autopilot(veh, road, apK) : inp); doneTick(veh.in, xr); }   // 'done': drive on to the stop control (auto-brake), then the results
+    else if (st.phase === 'run') { Object.assign(veh.in, LD.on ? LD.L.drive(veh, road) : apK ? autopilot(veh, road, apK) : inp); st.t += wall; }
+    else if (st.phase === 'dnf') { veh.in.throttle = veh.in.steer = veh.in.handbrake = 0; veh.in.brake = 1; }   // the learning driver gave up: stand until the restart   // splits and the finish: timing() after the car moved
+    else { Object.assign(veh.in, LD.on ? LD.L.drive(veh, road) : apK ? autopilot(veh, road, apK) : inp); doneTick(veh.in, xr); }   // 'done': drive on to the stop control (auto-brake), then the results
     if (st.phase !== 'loading') LS.hide();   // multiplayer phases leave 'loading' in src/net/net.js
     const sPrev = veh.s;
-    if (net?.riding) net.applyDriver(veh); else if (!frozen) { veh.update(wall); timing(sPrev, veh.s, wall); }   // sim time = wall time (stalls > 0.1 s dropped)   // co-driver / spectator ride in another car
+    if (net?.riding) net.applyDriver(veh); else if (!frozen) { veh.update(wall); timing(sPrev, veh.s, wall); if (LD.on && st.phase === 'run') ldTick(wall); }   // sim time = wall time (stalls > 0.1 s dropped)   // co-driver / spectator ride in another car
     if (st.phase === 'run') pace.update(veh.s, veh.speed);
+    if (LD.on) { if (LD.again && now > LD.again && !pause.isOpen) { LD.again = 0; restartStage(); } ldHud(); }   // learning auto drive: the next run
     // damage feedback
     while (veh.impacts.length) { const h = veh.impacts.shift(); car.dent(h.local, h.k); fx.impact(veh, h); audio.impact(h.k, h.what); vrs.impact(h.k); }
     car.sync(veh);

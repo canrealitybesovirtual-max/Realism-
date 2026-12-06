@@ -8,7 +8,8 @@ import { openSettings } from './settings.js';
 export class PauseMenu {
   // h: { pause(), resume(), restart(), reset(), quit(), canRestart() -> true | string (why not),
   //      map() -> { m: stageMap data, s: metres driven } (optional: the stage map beside the buttons),
-  //      garage() (optional: opens the tuning / shop panel, pre-stage only) }
+  //      garage() (optional: opens the tuning / shop panel, pre-stage only),
+  //      learn (optional: { label(), toggle() }, the learning auto drive, src/car/learndrive.js) }
   constructor(h) {
     ensureStyle(); this.h = h;
     this.m = new Modal('uiPause', 'Paused', () => this.resumed(), { iconName: 'pause', wide: true });
@@ -23,6 +24,7 @@ export class PauseMenu {
       this.restartBtn, this.why,
       btn('Reset car to road (+5 s)', () => { this.m.close(); this.h.reset(); }, 'pauseReset', 'reset'),
       this.garageBtn,
+      this.learnBtn = h.learn ? btn('Auto drive (learning)', () => { this.m.close(); this.h.learn.toggle(); }, 'pauseLearn', 'play') : null,
       btn('Settings', () => sub(openSettings, 'pauseSettings'), 'pauseSettings', 'gear'),
       btn('Quit to menu', () => this.h.quit(), 'pauseQuit', 'quit')), this.mapCv));
     document.head.append(el('style', { textContent: '.ui-pause{display:grid;grid-template-columns:minmax(200px,260px) 1fr;gap:18px;align-items:start}.ui-pause-map{width:100%;height:min(56vh,460px);background:#0b0f14;border:1px solid var(--line,#26313c);border-radius:var(--r-m,10px)}@media (max-width:640px){.ui-pause{grid-template-columns:1fr}.ui-pause-map{height:40vh}}' }));
@@ -42,6 +44,7 @@ export class PauseMenu {
     if (this.m.isOpen) return;
     const r = this.h.canRestart ? this.h.canRestart() : true;
     this.restartBtn.disabled = r !== true; this.why.textContent = r === true ? '' : r;
+    if (this.learnBtn) this.learnBtn.lastChild.textContent = this.h.learn.label();
     const mp = this.h.map?.(); this.mapCv.hidden = !mp; this.garageBtn.hidden = !this.h.garage || !this.h.canGarage?.();
     this.m.open(); this.m.closeBtn.focus(); this.h.pause?.();
     if (mp) drawStageMap(this.mapCv, mp.m, { carS: mp.s });   // after open: the canvas has its laid-out size   // Resume has the focus: a stray Enter / pad A must not restart the stage

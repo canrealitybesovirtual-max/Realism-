@@ -777,3 +777,25 @@ not looking". In the shot the far ridge was flat grey, its top a white speckled 
   ahead after looking behind > 4 s (cached chunks rebuild at one per frame); LOD changes at the cone edge while
   steering through hairpins (desktop chase snaps at 10 deg); the treeline on far ridges (dark crowns, no white dots);
   the road ribbon ahead to ~250 m; frame time with the longer forward reach.
+
+## Learning auto drive (src/car/learndrive.js; PC / headset check needed)
+- Turn on with L, the pause menu's "Auto drive (learning)" (desktop and the headset's in-world panel) or `?learn`
+  (starts the stage at once). Solo only. It drives every run through the same pedals and wheel as you (the
+  autopilot in src/car/autopilot.js with its own style), resets itself when stuck, on the roof or lost (+5 s, like
+  you), and starts the stage again after each run. Watch from any camera (C) or sit in the headset seat. Its runs
+  are never saved as your times and never paid.
+- Goals of each run: finish (+1000, else 600 x the share driven), pace (+1200 x par / time, capped 1.6), resets
+  (-60 each), damage (-300 x the worst panel), off road (-4 a second). DNF after 6 resets or 2.5 x par + 60 s.
+- It learns nine habits by the cross-entropy method: corner grip used (k), brake grip used (brk, the speed
+  profile's braking share), how far ahead it reads the speed (look), steering look-ahead (L0, L1), yaw-rate gain
+  (Kr), slide catch (Kb), turn-in lead and a hairpin handbrake pull below a speed (hbV; new in autopilot.js,
+  off in the tests' default AP). Every 4th trial from the 8th refits from the best quarter of the last 16. Every 5th
+  run is an exam: its current mean style, so the exam scores show the progress. One style per biome and
+  drivetrain. Brain: localStorage rally.learn.v1 (overlay: Export brain, Forget learning).
+- Overlay (desktop, top right): run, generation, par, the live run (progress, time, resets, off road), the last
+  run's goal scores, the exam scores, best run, the style. In the headset the run notes show on the dash.
+- Tests: `node tools/tests/learndrive.mjs [--biome forest] [--drive awd] [--km 3] [--runs 40] [--brain f] [--out f]`
+  (Node, seeded draws). Forest 3 km AWD, 40 runs: exam 99.2 s -> 93.9 s (k 0.65 -> 0.76, brk 0.75 -> 0.84), no
+  resets. Mountain 3 km RWD: exam 109.7 s -> 106.4 s, best 104.8 s; one exam reset (it is still trying things).
+  `node tools/tests/learndrive-page.cjs` (real page, SwiftShader): ?learn starts it, it drives, the overlay shows,
+  a forced DNF is scored and saved, the stage restarts into run 2, L hands the car back, the pause menu button.

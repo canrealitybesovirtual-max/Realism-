@@ -5,9 +5,9 @@
 // One canvas texture, redrawn only when the hover or a value changes; three draw calls while open.
 import * as THREE from 'three';
 
-const W = 512, H = 704, SIZE = [0.36, 0.495];   // canvas px, panel m
+const W = 512, H = 820, SIZE = [0.36, 0.5766];   // canvas px, panel m
 const PLACE = { up: -0.06, fwd: 0.52 };          // from the eye, car space (m)
-const ROW = 58, TOP = 92, PAD = 28;   // ten rows
+const ROW = 58, TOP = 92, PAD = 28;   // twelve rows
 
 export class VRPanel {
   // vrs: the VRSeat (hands with rays, options, recentre, note); pause: PauseMenu (h: restart, reset, quit, canRestart)
@@ -32,6 +32,7 @@ export class VRPanel {
       { t: 'Resume', fn: () => p.close(), main: true },
       { t: 'Restart stage', fn: () => { p.m.close(); p.h.restart(); }, off: r !== true },
       { t: 'Reset car to road (+5 s)', fn: () => { p.m.close(); p.h.reset(); } },
+      ...(p.h.learn ? [{ t: p.h.learn.label(), fn: () => { p.m.close(); p.h.learn.toggle(); } }] : []),   // learning auto drive: sit in and watch
       { t: 'Recentre view', fn: () => { this.vrs.recentre(); p.close(); } },
       { t: `Seat height ${cm >= 0 ? '+' : ''}${cm} cm`, split: [['-', () => this.seat(-0.01)], ['+', () => this.seat(0.01)]] },
       { t: `Seat fore / aft ${cz >= 0 ? '+' : ''}${cz} cm`, split: [['back', () => this.seat(-0.01, 'seatZ')], ['fwd', () => this.seat(0.01, 'seatZ')]] },
