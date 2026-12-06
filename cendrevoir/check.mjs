@@ -1,0 +1,232 @@
+// Layout checker for plan.mjs: node check.mjs  -> prints ALL OK or the failures (exit 1).
+// Rules from the planning chat: every door and place can be walked to; a canal crossing at least every
+// 82 m; street width about the building height; alleys under 40 m; long streets end on something to look
+// at; squares and courts enclosed but not cramped; tree rows and lamps on both quays; the bell tower or
+// the Belvedere seen from most streets; no plot overlaps a street, a space, the canal or another plot.
+import * as P from './plan.mjs';
+
+const DOORS = P.doors();
+const { CANAL, BRIDGES, STAIRS, STAIR, WAYS, SPACES, PLACES, VIEWS, TREES, LAMPS, LANDMARKS, FEATURES, TOWN } = P;
+let bad = 0; const fail = (...m) => { console.log('FAIL', ...m); bad++; }, info = (...m) => console.log('  ', ...m);
+const plots = P.plots();
+
+// ---------------------------------------------------------------- 1. plots
+if (plots.dropped.length) for (const d of plots.dropped) fail('plot dropped', d.id, d.why);
+for (const p of plots) if (![p.cx, p.cz, p.hw, p.hd, p.eaves].every(Number.isFinite)) fail('NaN plot', p.id);
+info(`plots ${plots.length} (${plots.filter(p => p.landmark).length} landmarks)`);
+
+// ---------------------------------------------------------------- 2. walk raster (0.5 m, two levels)
+const C = 0.5, NX = Math.round((TOWN.x1 - TOWN.x0) / C), NZ = Math.round((TOWN.z1 - TOWN.z0) / C);
+const cx = i => TOWN.x0 + (i + 0.5) * C, cz = j => TOWN.z0 + (j + 0.5) * C;
+const ci = x => Math.floor((x - TOWN.x0) / C), cj = z => Math.floor((z - TOWN.z0) / C);
+const solidPlots = plots.filter(p => !(p.under > 0));
+const bridgeAt = (x, z) => BRIDGES.find(b => Math.abs(x - b.x) < b.w / 2 - CANAL.parapetT && Math.abs(z) < CANAL.wharf + 0.3);
+const lockWalk = (x, z) => Math.abs(z) < CANAL.water + 0.3 && [CANAL.lock.x0, CANAL.lock.x1].some(g => Math.abs(x - g) < CANAL.lock.walk / 2);
+const parkStair = (x, z) => Math.abs(x - P.PARK_STAIR.x) < P.PARK_STAIR.w / 2 && z <= P.PARK.zFoot + 0.5 && z >= P.PARK.zTop - 0.5;
+function streetWalkable(x, z) {
+  if (Math.abs(x) > TOWN.wallIn || Math.abs(z) > TOWN.wallInZ) return false;
+  if (x > CANAL.gates[0][0] - 1 && x < CANAL.gates[0][1] && Math.abs(z) < CANAL.front) return false;
+  if (x > CANAL.gates[1][0] && x < CANAL.gates[1][1] + 1 && Math.abs(z) < CANAL.front) return false;
+  // canal corridor: wharf + water below street level (bridges, lock footbridges excepted)
+  const corridor = x < CANAL.wharfX[1] ? Math.abs(z) < CANAL.wharf + CANAL.parapetT : Math.abs(z) < CANAL.water + 0.35;
+  if (corridor && !bridgeAt(x, z) && !lockWalk(x, z)) {
+    // parapet gap at each stair landing (landing at street level over the wharf)
+    const st = STAIRS.find(s => Math.sign(z) === s.side && x > s.xs - STAIR.w && x < s.xs && Math.abs(z) > CANAL.wharf - STAIR.w);
+    if (!st) return false;
+  }
+  for (const p of solidPlots) if (P.inObb(p, x, z, 0.05)) return false;
+  for (const f of FEATURES) {
+    if (f.kind === 'well' && Math.hypot(x - f.x, z - f.z) < f.r + 0.1) return false;
+    if (f.kind === 'fountain' && Math.abs(x - f.x) < f.d / 2 + 0.1 && Math.abs(z - f.z) < f.w / 2 + 0.1) return false;
+    if (f.kind === 'railing' && Math.abs(z - f.a[1]) < 0.2 && x > f.a[0] - 0.1 && x < f.b[0] + 0.1 && !(x > f.gap[0] && x < f.gap[1])) return false;
+  }
+  if (!parkStair(x, z)) {                                   // steep grass banks (over 32 deg) cannot be walked
+    const e = 0.25, gx = (P.terrainY(x + e, z) - P.terrainY(x - e, z)) / (2 * e), gz = (P.terrainY(x, z + e) - P.terrainY(x, z - e)) / (2 * e);
+    if (Math.hypot(gx, gz) > Math.tan(32 * Math.PI / 180)) return false;
+  }
+  return true;
+}
+function wharfWalkable(x, z) {
+  const a = Math.abs(z);
+  if (x < CANAL.wharfX[0] || x > CANAL.wharfX[1] || a < CANAL.water || a > CANAL.wharf) return false;
+  if (STAIRS.some(s => Math.sign(z) === s.side && a > CANAL.wharf - STAIR.w && x > s.xs - STAIR.w && x < s.xs + P.stairRun())) return false;
+  return true;
+}
+const L1 = new Uint8Array(NX * NZ), L0 = new Uint8Array(NX * NZ);
+for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { L1[j * NX + i] = streetWalkable(cx(i), cz(j)) ? 1 : 0; L0[j * NX + i] = wharfWalkable(cx(i), cz(j)) ? 1 : 0; }
+// stair links: landing (street) <-> foot of the stair (wharf)
+const links = STAIRS.map(s => [ci(s.xs - STAIR.w / 2) + cj(s.side * (CANAL.wharf - STAIR.w / 2)) * NX, ci(s.xs + P.stairRun() + 0.6) + cj(s.side * 6.2) * NX]);
+const R1 = new Uint8Array(NX * NZ), R0 = new Uint8Array(NX * NZ);
+{
+  const q = [], s0 = ci(P.START.at[0]) + cj(P.START.at[1]) * NX;
+  if (!L1[s0]) fail('start is not walkable');
+  R1[s0] = 1; q.push(s0);
+  while (q.length) {
+    const k = q.pop(), lv = k < 0 ? 0 : 1, c = lv ? k : ~k, i = c % NX, j = (c - i) / NX, L = lv ? L1 : L0, Rr = lv ? R1 : R0;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= NX || b >= NZ) continue;
+      const n = b * NX + a; if (!L[n] || Rr[n]) continue; Rr[n] = 1; q.push(lv ? n : ~n);
+    }
+    for (const [top, foot] of links) {
+      if (lv && c === top && !R0[foot] && L0[foot]) { R0[foot] = 1; q.push(~foot); }
+      if (!lv && c === foot && !R1[top] && L1[top]) { R1[top] = 1; q.push(top); }
+    }
+  }
+}
+for (const [top, foot] of links) { if (!L1[top]) fail('stair top not walkable', top); if (!L0[foot]) fail('stair foot not walkable', foot); }
+const reached = (x, z, level) => { const k = ci(x) + cj(z) * NX; return (level === 'wharf' ? R0 : R1)[k] === 1; };
+let r1 = 0, w1 = 0, r0 = 0, w0 = 0; for (let k = 0; k < NX * NZ; k++) { w1 += L1[k]; r1 += R1[k]; w0 += L0[k]; r0 += R0[k]; }
+info(`walkable street ${(w1 * C * C).toFixed(0)} m2 (reached ${(100 * r1 / w1).toFixed(1)} %), wharf ${(w0 * C * C).toFixed(0)} m2 (reached ${(100 * r0 / w0).toFixed(1)} %)`);
+if (r0 !== w0) fail('parts of the wharf cannot be reached');
+for (const d of DOORS) {
+  const [x, z] = [d.p[0] + d.n[0] * 0.7, d.p[1] + d.n[1] * 0.7];
+  if (!reached(x, z, d.level)) fail('door not reachable', d.id);
+  // door sits on a building face (or the quay wall for wharf doors)
+  const tur = d.turret && LANDMARKS.find(l => l.id === d.turret)?.turret;
+  const onWall = d.level === 'wharf' ? Math.abs(Math.abs(d.p[1]) - CANAL.wharf) < 0.05
+    : tur ? Math.abs(Math.hypot(d.p[0] - tur.x, d.p[1] - tur.z) - tur.r * Math.cos(Math.PI / tur.sides)) < 0.05
+    : plots.some(p => P.inObb(p, d.p[0] - d.n[0] * 0.2, d.p[1] - d.n[1] * 0.2) && !P.inObb(p, d.p[0] + d.n[0] * 0.2, d.p[1] + d.n[1] * 0.2));
+  if (!onWall) fail('door not on a facade', d.id);
+}
+for (const p of PLACES) if (!reached(p.at[0], p.at[1])) fail('place not reachable', p.id);
+for (const v of VIEWS) if (!reached(v.eye[0], v.eye[1], v.level)) fail('view point not reachable', v.id);
+info(`doors ${DOORS.length}, places ${PLACES.length}, views ${VIEWS.length}: all reached = ${bad === 0}`);
+
+// farthest walk from the start (BFS distance on the street level, wharf counted through stairs)
+{
+  const dist = new Float32Array(NX * NZ).fill(-1), q = [];
+  const s0 = ci(P.START.at[0]) + cj(P.START.at[1]) * NX; dist[s0] = 0; q.push(s0);
+  for (let h = 0; h < q.length; h++) { const c = q[h], i = c % NX, j = (c - i) / NX; for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= NX || b >= NZ) continue; const n = b * NX + a; if (!L1[n] || dist[n] >= 0) continue; dist[n] = dist[c] + C; q.push(n); } }
+  let far = 0; for (const v of dist) far = Math.max(far, v);
+  info(`farthest street point ${far.toFixed(0)} m walk (grid metric) = ${(far / 1.4 / 60).toFixed(1)} min at 1.4 m/s`);
+}
+
+// ---------------------------------------------------------------- 3. canal crossings every 82 m or less
+{
+  const xs = [...BRIDGES.map(b => b.x), CANAL.lock.x0, CANAL.lock.x1].sort((a, b) => a - b);
+  const pts = [CANAL.gates[0][1], ...xs, CANAL.gates[1][0]];
+  let worst = 0; for (let i = 1; i < pts.length; i++) worst = Math.max(worst, pts[i] - pts[i - 1]);
+  info(`canal crossings ${xs.length}, longest stretch without one ${worst} m`);
+  if (worst > 82) fail('canal stretch without a crossing', worst);
+}
+
+// ---------------------------------------------------------------- 4. street proportions (height : width)
+function hitPlot(x, z, dx, dz, maxD, skip) {
+  for (let t = 0.25; t <= maxD; t += 0.25) {
+    const X = x + dx * t, Z = z + dz * t;
+    for (const p of plots) if (p !== skip && P.inObb(p, X, Z)) return { p, t };
+  }
+  return null;
+}
+const BOUNDS = { quay: [0.2, 0.6], avenue: [0.6, 1.6], street: [0.4, 1.8], lane: [0.5, 2.2], alley: [0.9, 3.2] };
+for (const w of WAYS) {
+  if (!BOUNDS[w.kind]) continue;
+  const ratios = [];
+  for (let i = 0; i + 1 < w.pts.length; i++) {
+    const [ax, az] = w.pts[i], [bx, bz] = w.pts[i + 1], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
+    for (let s = 3; s <= L - 3; s += 3) {
+      const x = ax + ux * s, z = az + uz * s;
+      const h1 = hitPlot(x, z, -uz, ux, 45), h2 = hitPlot(x, z, uz, -ux, 45);
+      if (!h1 || !h2) continue;
+      ratios.push(((h1.p.eaves + h2.p.eaves) / 2) / (h1.t + h2.t));
+    }
+  }
+  if (!ratios.length) { info(`${w.id}: no two-sided samples`); continue; }
+  ratios.sort((a, b) => a - b); const med = ratios[ratios.length >> 1], [lo, hi] = BOUNDS[w.kind];
+  info(`${w.id.padEnd(16)} height:width ${med.toFixed(2)} (${ratios.length} samples)`);
+  if (med < lo || med > hi) fail(`${w.id} proportions ${med.toFixed(2)} outside ${lo}-${hi}`);
+}
+
+// ---------------------------------------------------------------- 5. alleys short, passages short
+for (const w of WAYS) if (w.kind === 'alley' || w.kind === 'passage') {
+  let L = 0; for (let i = 0; i + 1 < w.pts.length; i++) L += Math.hypot(w.pts[i + 1][0] - w.pts[i][0], w.pts[i + 1][1] - w.pts[i][1]);
+  if (L >= 40) fail('alley too long', w.id, L);
+}
+
+// ---------------------------------------------------------------- 6. vistas: long straight streets end on something
+for (const w of WAYS) for (let i = 0; i + 1 < w.pts.length; i++) {
+  const [ax, az] = w.pts[i], [bx, bz] = w.pts[i + 1], L = Math.hypot(bx - ax, bz - az);
+  if (L < 40) continue;
+  for (const [ox, oz, dx, dz] of [[ax, az, (bx - ax) / L, (bz - az) / L], [bx, bz, (ax - bx) / L, (az - bz) / L]]) {
+    let hit = null;
+    for (let t = 1; t <= L + 130 && !hit; t += 0.5) {
+      const X = ox + dx * t, Z = oz + dz * t;
+      const p = plots.find(q => P.inObb(q, X, Z));
+      if (p) hit = p.landmark ? `landmark ${p.id}` : `building ${p.id}`;
+      else if (P.terrainY(X, Z) > 2.5) hit = 'the Belvedere bank';
+      else if (Math.abs(X) > TOWN.wallIn || Math.abs(Z) > TOWN.wallInZ) hit = 'WALL';
+    }
+    const lab = `${w.id} looking ${Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'east' : 'west') : (dz > 0 ? 'south' : 'north')}`;
+    if (!hit || hit === 'WALL') fail(`${lab}: no terminating view`); else info(`${lab.padEnd(30)} -> ${hit}`);
+  }
+}
+
+// ---------------------------------------------------------------- 7. squares and courts: enclosed, not cramped
+for (const s of SPACES) {
+  if (!['square', 'court'].includes(s.kind)) continue;
+  const [x0, z0, x1, z1] = s.rect, Wd = Math.min(x1 - x0, z1 - z0), Lg = Math.max(x1 - x0, z1 - z0);
+  const edge = plots.filter(p => {
+    for (let k = 0; k <= 20; k++) for (const [x, z] of [[x0 + (x1 - x0) * k / 20, z0 - 0.6], [x0 + (x1 - x0) * k / 20, z1 + 0.6], [x0 - 0.6, z0 + (z1 - z0) * k / 20], [x1 + 0.6, z0 + (z1 - z0) * k / 20]]) if (P.inObb(p, x, z)) return true;
+    return false;
+  });
+  const H = edge.reduce((a, p) => a + p.eaves, 0) / Math.max(1, edge.length);
+  info(`${s.id.padEnd(14)} ${x1 - x0}x${z1 - z0} m, eaves ${H.toFixed(1)} m: width/H ${(Wd / H).toFixed(2)}, length/H ${(Lg / H).toFixed(2)}`);
+  if (Wd < 0.75 * H) fail(`${s.id} too cramped`); if (Lg > 4 * H) fail(`${s.id} too open`);
+}
+
+// ---------------------------------------------------------------- 8. quay trees and lamps (they frame the wide canal view)
+for (const side of [-1, 1]) {
+  const t = TREES.filter(q => q.kind === 'plane' && Math.sign(q.p[1]) === side).length, l = LAMPS.filter(q => q.kind === 'quay' && Math.sign(q.p[1]) === side).length;
+  info(`quay ${side < 0 ? 'north' : 'south'}: ${t} trees, ${l} lamps`);
+  if (t < 12 || l < 12) fail('quay trees or lamps missing');
+}
+for (const q of [...TREES, ...LAMPS]) if (!reachedOrSolid(q.p)) fail('tree or lamp in a building', q.p);
+function reachedOrSolid([x, z]) { return !solidPlots.some(p => P.inObb(p, x, z, 0.3)); }
+
+// ---------------------------------------------------------------- 9. legibility (Lynch): landmarks seen from most streets
+// Landmarks: the bell tower's spire, the pine crowns on the Belvedere terrace, the villa turret, the
+// water gates and the two land gates. The planning chat's own rule (bell tower or Belvedere) is reported too.
+{
+  const lp = id => plots.find(p => p.id === id);
+  const tower = lp('clocher'), villa = lp('villa-jaune');
+  const T = [
+    { n: 'tower', main: true, x: tower.cx, z: tower.cz, y: tower.eaves + tower.lm.spire / 2, self: tower },
+    { n: 'belvedere', main: true, x: 0, z: -94, y: P.PARK.top + 10, self: null },
+    { n: 'villa', x: villa.lm.turret.x, z: villa.lm.turret.z, y: villa.lm.turret.h + 1, self: villa },
+    ...['porte-eau-ouest', 'porte-eau-est'].flatMap(id => { const g = lp(id); return [-1, 1].map(s => ({ n: id, x: g.cx, z: s * 18, y: g.lm.towers - 1, self: g })); }),
+    ...['porte-moulin', 'porte-ecluse'].map(id => { const g = lp(id); return { n: id, x: g.cx, z: g.cz, y: g.eaves + 1.5, self: g }; }),
+  ];
+  const sees = (x, z, t) => {
+    const y0 = P.terrainY(x, z) + 1.6, D = Math.hypot(t.x - x, t.z - z);
+    for (let s = 1; s < D - 3; s += 0.75) {
+      const X = x + (t.x - x) * s / D, Z = z + (t.z - z) * s / D, Y = y0 + (t.y - y0) * s / D;
+      if (P.terrainY(X, Z) > Y) return false;
+      for (const p of plots) if (p !== t.self && P.inObb(p, X, Z) && Y < P.roofY(p, X, Z)) return false;
+    }
+    return true;
+  };
+  let streets = 0, good = 0, goodMain = 0;
+  for (const w of WAYS) {
+    if (w.kind === 'passage') continue;
+    let n = 0, s = 0, sm = 0;
+    for (let i = 0; i + 1 < w.pts.length; i++) {
+      const [ax, az] = w.pts[i], [bx, bz] = w.pts[i + 1], L = Math.hypot(bx - ax, bz - az);
+      for (let d = 0; d <= L; d += 4) {
+        const x = ax + (bx - ax) * d / L, z = az + (bz - az) * d / L; n++;
+        if (T.some(t => t.main && sees(x, z, t))) { s++; sm++; } else if (T.some(t => !t.main && sees(x, z, t))) s++;
+      }
+    }
+    streets++; if (s / n >= 0.2) good++; if (sm / n >= 0.2) goodMain++;
+    info(`${w.id.padEnd(16)} a landmark in view on ${(100 * s / n).toFixed(0)} % of it (bell tower / Belvedere ${(100 * sm / n).toFixed(0)} %)`);
+  }
+  info(`landmarks in view on ${good} of ${streets} streets (bell tower or Belvedere on ${goodMain})`);
+  if (good < Math.ceil(streets * 0.6)) fail('landmarks not visible from most streets');
+}
+
+// ---------------------------------------------------------------- 10. data sanity
+for (const l of LANDMARKS) if (!l.box.every(Number.isFinite)) fail('NaN landmark', l.id);
+if (STAIRS.length !== 6) fail('expected 6 wharf stairs');
+for (const s of STAIRS) if (s.xs + P.stairRun() > CANAL.wharfX[1] - 1) fail('stair runs past the wharf end', s.id);
+
+console.log(bad ? `CHECK FAIL (${bad})` : 'ALL OK');
+process.exitCode = bad ? 1 : 0;

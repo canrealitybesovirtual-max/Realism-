@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cendrevoir-sur-Val · Step 1 town blockout</title>
+<style>
+  html,body{margin:0;height:100%;background:#9fb0bc;color:#ece8df;font:14px/1.4 system-ui,sans-serif;overflow:hidden}
+  canvas{display:block}
+  #hud{position:fixed;left:10px;top:10px;padding:8px 10px;background:rgba(20,24,28,.6);border-radius:6px;white-space:pre;font:12px/1.35 ui-monospace,monospace;pointer-events:none}
+  #where{position:fixed;left:50%;top:14px;transform:translateX(-50%);padding:6px 14px;background:rgba(20,24,28,.55);border-radius:6px;font:600 14px/1.3 system-ui,sans-serif;letter-spacing:.02em;pointer-events:none}
+  #msg{position:fixed;left:50%;bottom:12%;transform:translateX(-50%);padding:8px 14px;background:rgba(20,24,28,.65);border-radius:6px;opacity:0;transition:opacity .3s;pointer-events:none}
+  #start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(18,22,26,.7)}
+  #start .card{max-width:560px;padding:22px 26px;background:#1b1f23;border:1px solid #3a4148;border-radius:10px}
+  #start h1{margin:0 0 4px;font-size:21px}
+  #start h2{margin:0 0 10px;font-size:13px;font-weight:500;color:#9fb0bc}
+  #start p{margin:6px 0;color:#c4c0b6}
+  #start kbd{background:#2b3036;border:1px solid #4a525a;border-radius:4px;padding:0 5px;font-size:12px}
+  #start .row{display:flex;gap:10px;margin-top:14px}
+  #start button{flex:1;padding:10px;border:0;border-radius:6px;background:#d9a441;color:#141414;font-weight:700;cursor:pointer}
+  #start button.alt{background:#39424b;color:#eee}
+  #start button:disabled{opacity:.5;cursor:default}
+  #cross{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:rgba(255,255,255,.75);pointer-events:none}
+</style>
+</head>
+<body>
+<div id="hud">loading…</div>
+<div id="where"></div>
+<div id="cross"></div>
+<div id="msg"></div>
+<div id="start"><div class="card">
+  <h1>Cendrevoir-sur-Val</h1>
+  <h2>Step 1 of 10 · the first town, blocked out</h2>
+  <p>The whole canal town from the plan: quays and wharves, three bridges you can walk under, wharf stairs, the lock, Le Petrin Square and its bell tower, Cotswold Lane, Old Well Court, Misty Avenue to the yellow villa, and the Belvedere terrace. Buildings are plain blocks for now; the 16 doors are marked. Walk it and tell me what feels wrong.</p>
+  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · mouse look · <kbd>1</kbd>–<kbd>5</kbd> quay, square, Cotswold Lane, avenue, Belvedere · <kbd>P</kbd> pixel view on/off · <kbd>H</kbd> stats</p>
+  <p>Quest: left stick walk (click it to run), right stick turn.</p>
+  <div class="row"><button id="go">Walk (computer)</button><button id="vr" class="alt">Enter VR</button></div>
+</div></div>
+<script type="importmap">
+{ "imports": { "three": "../cqc/vendor/three/build/three.module.js", "three/addons/": "../cqc/vendor/three/examples/jsm/", "@dimforge/rapier3d-compat": "../cqc/vendor/rapier/rapier.es.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import RAPIER from '@dimforge/rapier3d-compat';
+import * as P from './plan.mjs';
+import { buildTown } from './build.mjs';
+import { makeMaterials } from './tex.mjs';
+
+const QS = new URLSearchParams(location.search);
+const hud = document.getElementById('hud'), whereEl = document.getElementById('where'), msgEl = document.getElementById('msg');
+let msgT = 0; const say = t => { msgEl.textContent = t; msgEl.style.opacity = 1; msgT = 2.4; };
+
+await RAPIER.init();
+
+// ---------------------------------------------------------------- renderer
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const canvas = renderer.domElement;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
+renderer.xr.enabled = true;
+document.body.prepend(canvas);
+let pixel = !QS.has('nopixel');                 // PC: draw at half resolution, upscale with crisp pixels
+function setRes() {
+  renderer.setPixelRatio(pixel ? 0.5 : Math.min(devicePixelRatio, 1.5));
+  renderer.setSize(innerWidth, innerHeight);
+  canvas.style.imageRendering = pixel ? 'pixelated' : 'auto';
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+}
+const scene = new THREE.Scene();
+const FOG = new THREE.Color(0xa9b5be);
+scene.fog = new THREE.Fog(FOG, 70, 900);
+scene.background = FOG;
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 2600);
+const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
+setRes(); addEventListener('resize', setRes);
+
+// sky dome: slate blue overhead to a pale hazy horizon (fog does the rest)
+{
+  const g = new THREE.SphereGeometry(2200, 24, 12), c = [], top = new THREE.Color(0x6f88a3), hor = new THREE.Color(0xc4ccd0), pos = g.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) { const t = Math.max(0, pos.getY(i) / 2200), col = hor.clone().lerp(top, Math.pow(t, 0.55)); c.push(col.r, col.g, col.b); }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+  const sky = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+  sky.renderOrder = -1; sky.frustumCulled = false; rig.add(sky);       // follows the player
+}
+
+// light: soft sky + a low afternoon sun from the west-south-west (static shadow map, drawn once)
+scene.add(new THREE.HemisphereLight(0xc3cedb, 0x7a7266, 1.7));
+const sun = new THREE.DirectionalLight(0xffe3c4, 2.2), az = 240 * Math.PI / 180, el = 30 * Math.PI / 180;
+const sunDir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+sun.position.copy(sunDir).multiplyScalar(320); sun.target.position.set(0, 0, 0);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -150, right: 150, top: 150, bottom: -150, near: 10, far: 700 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06;
+scene.add(sun, sun.target);
+
+// ---------------------------------------------------------------- the town
+const t0 = performance.now();
+const T = buildTown(THREE);
+const { M, tex } = makeMaterials(THREE, renderer);
+const NO_CAST = new Set(['far', 'hills', 'water', 'bed']);
+for (const b of T.parts.values()) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3));
+  g.computeBoundingSphere();
+  const m = new THREE.Mesh(g, M[b.mat]);
+  m.castShadow = !NO_CAST.has(b.mat); m.receiveShadow = b.mat !== 'hills';
+  m.matrixAutoUpdate = false; m.updateMatrix();
+  scene.add(m);
+}
+// street trees and lamps: instanced (one draw per part)
+function instanced(geo, mat, list, place) {
+  if (!list.length) return;
+  const im = new THREE.InstancedMesh(geo, mat, list.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+  list.forEach((it, k) => { place(it, k, p, q, s); im.setMatrixAt(k, m4.compose(p, q, s)); });
+  im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
+}
+const hash = (x, z) => { const h = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return h - Math.floor(h); };
+const yUp = new THREE.Vector3(0, 1, 0);
+const byKind = k => P.TREES.filter(t => t.kind === k);
+const trunk = new THREE.BoxGeometry(0.36, 1, 0.36).translate(0, 0.5, 0);
+instanced(trunk, M.bark, P.TREES, (t, k, p, q, s) => { const h = t.kind === 'pine' ? 4.8 : t.kind === 'bare' ? 6 : 5; p.set(t.p[0], P.terrainY(t.p[0], t.p[1]), t.p[1]); q.setFromAxisAngle(yUp, hash(t.p[0], t.p[1]) * 6); s.set(1, h, 1); });
+instanced(new THREE.IcosahedronGeometry(2.7, 0), M.leaf, byKind('plane'), (t, k, p, q, s) => { const r = 0.85 + 0.3 * hash(t.p[1], t.p[0]); p.set(t.p[0], 6.6 * r, t.p[1]); q.setFromAxisAngle(yUp, hash(t.p[0], 3) * 6); s.set(r, r * 1.05, r); });
+{
+  const parts = []; for (let k = 0; k < 5; k++) { const b = new THREE.BoxGeometry(0.16, 2.6, 0.16).translate(0, 1.3, 0); b.rotateZ(0.6); b.rotateY(k * 1.26); b.translate(0, 3.4 + (k % 2) * 1.1, 0); parts.push(b); }
+  instanced(mergeGeometries(parts), M.bark, byKind('bare'), (t, k, p, q, s) => { p.set(t.p[0], 0, t.p[1]); q.setFromAxisAngle(yUp, hash(t.p[0], t.p[1]) * 6); s.set(1, 1, 1); });
+}
+{
+  const g = mergeGeometries([0, 1, 2].map(k => new THREE.ConeGeometry(2.3 - k * 0.55, 3.6, 7).translate(0, 4.6 + k * 2.3, 0)));
+  instanced(g, M.pine, byKind('pine'), (t, k, p, q, s) => { const y = P.terrainY(t.p[0], t.p[1]), r = 0.9 + 0.3 * hash(t.p[0], 7); p.set(t.p[0], y, t.p[1]); q.setFromAxisAngle(yUp, hash(5, t.p[1]) * 6); s.set(r, r, r); });
+}
+{
+  const g = mergeGeometries([new THREE.BoxGeometry(0.13, 3.9, 0.13).translate(0, 1.95, 0), new THREE.BoxGeometry(0.34, 0.5, 0.34).translate(0, 4.1, 0), new THREE.BoxGeometry(0.42, 0.06, 0.42).translate(0, 4.38, 0)]);
+  instanced(g, M.lamp, P.LAMPS, (l, k, p, q, s) => { p.set(l.p[0], 0, l.p[1]); q.identity(); s.set(1, 1, 1); });
+}
+sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true;
+const buildMs = performance.now() - t0;
+
+// ---------------------------------------------------------------- physics: static town colliders + the walker
+const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+const _q = new THREE.Quaternion();
+for (const c of T.colliders) {
+  let d;
+  if (c.t === 'box') { _q.setFromAxisAngle(yUp, c.yaw || 0); d = RAPIER.ColliderDesc.cuboid(Math.max(c.h[0], 0.005), Math.max(c.h[1], 0.005), Math.max(c.h[2], 0.005)).setTranslation(...c.c).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }); }
+  else if (c.t === 'cyl') d = RAPIER.ColliderDesc.cylinder(c.hh, c.r).setTranslation(...c.c);
+  else d = RAPIER.ColliderDesc.trimesh(c.v, c.i);
+  world.createCollider(d, ground);
+}
+const PL = { pos: new THREE.Vector3(), vy: 0, yaw: 0, pitch: 0, eye: 1.65 };
+const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
+const pcol = world.createCollider(RAPIER.ColliderDesc.capsule(0.55, 0.28).setTranslation(0, 0.84, 0), body);
+const kcc = world.createCharacterController(0.02);
+kcc.setUp({ x: 0, y: 1, z: 0 }); kcc.enableAutostep(0.3, 0.15, true); kcc.enableSnapToGround(0.35);
+kcc.setMaxSlopeClimbAngle(32 * Math.PI / 180); kcc.setMinSlopeSlideAngle(40 * Math.PI / 180); kcc.setSlideEnabled(true);
+function teleport(x, z, yaw = PL.yaw, y = null) {
+  const yy = y ?? Math.max(P.terrainY(x, z), 0) + 0.25;
+  PL.pos.set(x, yy, z); PL.vy = 0; PL.yaw = yaw; PL.pitch = 0;
+  body.setTranslation({ x, y: yy, z }, true); body.setNextKinematicTranslation({ x, y: yy, z });
+  if (renderer.xr.isPresenting) rig.rotation.set(0, yaw, 0);
+}
+teleport(P.START.at[0], P.START.at[1], P.START.at[2]);
+
+// ---------------------------------------------------------------- where am I / nearest door
+const DOORS = T.doors;
+function whereIs(x, z, y) {
+  if (y < -1.5) return 'Wharf, ' + (z < 0 ? 'north' : 'south') + ' side';
+  for (const s of P.SPACES) if (s.kind !== 'garden' && P.inRect(s.rect, x, z)) return s.name;
+  for (const w of P.WAYS) if (P.inWay(w, x, z)) return w.name;
+  const b = P.BRIDGES.find(b => Math.abs(x - b.x) < b.w / 2 && Math.abs(z) < P.CANAL.wharf); if (b) return b.name;
+  if (Math.abs(z) < P.CANAL.wharf && x > P.CANAL.wharfX[1]) return 'The lock';
+  return 'Cendrevoir-sur-Val';
+}
+let lastDoor = null;
+function nearDoor() {
+  let best = null, bd = 3.2;
+  for (const d of DOORS) {
+    const dy = (d.level === 'wharf' ? P.CANAL.yWharf : 0) - PL.pos.y; if (Math.abs(dy) > 1.5) continue;
+    const dd = Math.hypot(d.p[0] - PL.pos.x, d.p[1] - PL.pos.z); if (dd < bd) { bd = dd; best = d; }
+  }
+  if (best !== lastDoor) { lastDoor = best; if (best) say(best.name + ' (opens in a later step)'); }
+}
+
+// ---------------------------------------------------------------- input: computer
+const keys = new Set(); let locked = false, showHud = true;
+addEventListener('keydown', e => {
+  keys.add(e.code);
+  const pl = P.PLACES.find(p => e.code === 'Digit' + p.key);
+  if (pl) { teleport(pl.at[0], pl.at[1], pl.at[2]); say(pl.name); }
+  if (e.code === 'KeyH') { showHud = !showHud; hud.style.display = showHud ? '' : 'none'; }
+  if (e.code === 'KeyP') { pixel = !pixel; setRes(); say(pixel ? 'Pixel view on' : 'Pixel view off'); }
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+document.getElementById('go').onclick = () => { document.getElementById('start').style.display = 'none'; canvas.requestPointerLock(); };
+canvas.addEventListener('click', () => { if (!renderer.xr.isPresenting) canvas.requestPointerLock(); });
+document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; });
+addEventListener('mousemove', e => {
+  if (!locked) return;
+  PL.yaw -= e.movementX * 0.0022; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - e.movementY * 0.0022));
+});
+
+// ---------------------------------------------------------------- input: Quest (WebXR)
+const vrBtn = document.getElementById('vr'), XR = { ctrl: [], turnArmed: true };
+if (!navigator.xr) { vrBtn.disabled = true; vrBtn.textContent = 'VR not available'; }
+else navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (!ok) { vrBtn.disabled = true; vrBtn.textContent = 'VR not available'; } });
+vrBtn.onclick = async () => {
+  const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
+  renderer.xr.setReferenceSpaceType('local-floor');
+  await renderer.xr.setSession(s);
+  document.getElementById('start').style.display = 'none';
+};
+renderer.xr.addEventListener('sessionstart', () => { camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0); rig.rotation.set(0, PL.yaw, 0); });
+renderer.xr.addEventListener('sessionend', () => { rig.rotation.set(0, 0, 0); });
+for (let i = 0; i < 2; i++) {
+  const c = renderer.xr.getController(i); rig.add(c); XR.ctrl.push(c);
+  c.addEventListener('connected', e => { c.userData.hand = e.data.handedness; c.userData.gp = e.data.gamepad; });
+  c.addEventListener('disconnected', () => { c.userData.gp = null; });
+}
+
+// ---------------------------------------------------------------- frame
+const clock = new THREE.Clock(); let fpsT = 0, fpsN = 0, fps = 0;
+const wish = new THREE.Vector3(), head = new THREE.Vector3(), headQ = new THREE.Quaternion(), eul = new THREE.Euler(), desired = new THREE.Vector3();
+function frame() { step(Math.min(clock.getDelta(), 0.05)); }
+function step(dt) {
+  const xr = renderer.xr.isPresenting;
+  wish.set(0, 0, 0); let speed = 1.4;
+  if (xr) {
+    const xcam = renderer.xr.getCamera();
+    for (const c of XR.ctrl) {
+      const gp = c.userData.gp; if (!gp || gp.axes.length < 4) continue;
+      const ax = gp.axes[2], ay = gp.axes[3];
+      if (c.userData.hand === 'left') {
+        if (Math.hypot(ax, ay) > 0.15) {
+          eul.setFromQuaternion(xcam.getWorldQuaternion(headQ), 'YXZ'); const s = Math.sin(eul.y), co = Math.cos(eul.y);
+          wish.set(ax * co + ay * s, 0, -ax * s + ay * co);
+        }
+        if (gp.buttons[3]?.pressed) speed = 2.6;
+      } else {
+        if (Math.abs(ax) > 0.7 && XR.turnArmed) {          // 30 degree snap turn about the head
+          XR.turnArmed = false; xcam.getWorldPosition(head); const a = -Math.sign(ax) * Math.PI / 6;
+          rig.position.sub(head).applyAxisAngle(yUp, a).add(head); rig.rotation.y += a;
+        }
+        if (Math.abs(ax) < 0.3) XR.turnArmed = true;
+      }
+    }
+  } else if (locked || QS.has('auto')) {
+    const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+    const r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+    const s = Math.sin(PL.yaw), c = Math.cos(PL.yaw);
+    wish.set(-s * f + c * r, 0, -c * f - s * r);
+    if (keys.has('ShiftLeft') || keys.has('ShiftRight')) speed = 2.6;
+  }
+  if (wish.lengthSq() > 1) wish.normalize();
+  // character controller: the capsule slides along walls, steps up kerbs and stairs, never walks off a drop it can't step down
+  desired.copy(wish).multiplyScalar(speed * dt);
+  if (xr) { renderer.xr.getCamera().getWorldPosition(head); desired.x += head.x - PL.pos.x; desired.z += head.z - PL.pos.z; }
+  PL.vy = Math.max(PL.vy - 9.81 * dt, -20); desired.y = PL.vy * dt;
+  kcc.computeColliderMovement(pcol, desired);
+  const mv = kcc.computedMovement();
+  if (kcc.computedGrounded()) PL.vy = 0;
+  PL.pos.x += mv.x; PL.pos.y += mv.y; PL.pos.z += mv.z;
+  if (PL.pos.y < -30) teleport(P.START.at[0], P.START.at[1], P.START.at[2]);
+  body.setNextKinematicTranslation(PL.pos);
+  world.step();
+  if (xr) { rig.position.x += PL.pos.x - head.x; rig.position.z += PL.pos.z - head.z; rig.position.y = PL.pos.y; }
+  else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
+  tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
+  nearDoor();
+  renderer.render(scene, camera);
+  fpsN++; fpsT += dt; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
+  if (msgT > 0 && (msgT -= dt) <= 0) msgEl.style.opacity = 0;
+  const here = whereIs(PL.pos.x, PL.pos.z, PL.pos.y); if (whereEl.textContent !== here) whereEl.textContent = here;
+  if (showHud && !xr) hud.textContent = `draws ${renderer.info.render.calls} · tris ${(renderer.info.render.triangles / 1000).toFixed(1)}k · ${fps.toFixed(0)} fps${pixel ? ' · pixel view' : ''}\n` +
+    `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
+}
+renderer.setAnimationLoop(frame);
+window.__cdv = { P, T, PL, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
+</script>
+</body>
+</html>

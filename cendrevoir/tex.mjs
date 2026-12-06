@@ -1,0 +1,132 @@
+// Cendrevoir pixel textures: drawn once per load on small canvases, pixel by pixel, 32 texels per metre
+// (TILE in build.mjs gives metres per repeat). Hand-pixel shading: every stone, brick, slab and slate has a
+// light top-left edge and a dark bottom-right edge, a few speckles, and its own tone. Wall and roof
+// textures are near-neutral so the per-building colour (vertex colour) tints them.
+// Palette from the chat: desaturated slate blues and greys, warm ambers, brick reds.
+import { TILE } from './build.mjs';
+
+const PX = 32;
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const hex = h => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const mul = (c, k) => c.map(v => Math.max(0, Math.min(255, Math.round(v * k))));
+
+class Px {
+  constructor(w, h) { this.w = w; this.h = h; this.d = new Uint8ClampedArray(w * h * 4); }
+  set(x, y, c) { x = ((x % this.w) + this.w) % this.w; y = ((y % this.h) + this.h) % this.h; const k = (y * this.w + x) * 4; this.d[k] = c[0]; this.d[k + 1] = c[1]; this.d[k + 2] = c[2]; this.d[k + 3] = 255; }
+  fill(c) { for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) this.set(x, y, c); }
+  // a shaded block: light top / left, dark bottom / right, speckles; wraps across the tile edges
+  block(x0, y0, w, h, c, r, speck = 0.06) {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let k = 1;
+      if (y === 0 || x === 0) k = 1.13; if (y === h - 1 || x === w - 1) k = 0.8;
+      if (r() < speck) k *= r() < 0.5 ? 0.88 : 1.1;
+      this.set(x0 + x, y0 + y, mul(c, k));
+    }
+  }
+}
+const pick = (r, list) => list[Math.floor(r() * list.length)];
+
+const GEN = {
+  setts(p, r) {           // granite setts ~10 x 16 cm in rows, offset
+    p.fill(hex('#4a4e53'));
+    const tones = ['#6f747a', '#7a7f85', '#85898d', '#676c72', '#74797c'].map(hex);
+    for (let y = 0; y < p.h; y += 4) { let x = Math.floor(r() * 6); while (x < p.w + 6) { const w = 4 + Math.floor(r() * 3); p.block(x, y, w - 1, 3, mul(pick(r, tones), 0.92 + r() * 0.16), r); x += w; } }
+  },
+  wharf(p, r) {           // wharf setts: darker, damp
+    p.fill(hex('#33373b'));
+    const tones = ['#4a4f54', '#53585d', '#454a4f', '#585c5f'].map(hex);
+    for (let y = 0; y < p.h; y += 4) { let x = Math.floor(r() * 6); while (x < p.w + 6) { const w = 4 + Math.floor(r() * 3); p.block(x, y, w - 1, 3, mul(pick(r, tones), 0.9 + r() * 0.15), r); x += w; } }
+  },
+  flags(p, r) {           // 50 cm stone flags with offset rows
+    p.fill(hex('#5c5a55'));
+    const tones = ['#8d8a83', '#97938b', '#86837c', '#9c988f'].map(hex);
+    for (let y = 0; y < p.h; y += 16) for (let x = (y / 16) % 2 ? 8 : 0; x < p.w + 16; x += 16) p.block(x, y, 15, 15, mul(pick(r, tones), 0.94 + r() * 0.1), r, 0.08);
+  },
+  grass(p, r) {
+    const tones = ['#55663f', '#5f7046', '#4b5a37', '#66784a', '#59693f'].map(hex);
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, pick(r, tones));
+    for (let k = 0; k < p.w * p.h / 18; k++) { const x = Math.floor(r() * p.w), y = Math.floor(r() * p.h); p.set(x, y, hex('#768a52')); p.set(x, y - 1, hex('#6c7f4b')); }
+    for (let k = 0; k < p.w * p.h / 400; k++) p.set(Math.floor(r() * p.w), Math.floor(r() * p.h), pick(r, ['#c9b56a', '#b9a3c4', '#d8d2c0'].map(hex)));
+  },
+  brick(p, r) {           // 25 x 9 cm bricks, running bond, lime mortar
+    p.fill(hex('#b8ab98'));
+    const tones = ['#8c4a3c', '#9a5444', '#7e4236', '#a35d4a', '#8a5040'].map(hex);
+    for (let y = 0, row = 0; y < p.h; y += 3, row++) for (let x = row % 2 ? 4 : 0; x < p.w + 8; x += 8) p.block(x, y, 7, 2, mul(r() < 0.07 ? hex('#5e3229') : pick(r, tones), 0.92 + r() * 0.14), r, 0.1);
+  },
+  quay(p, r) {            // quay brick: darker, damp, a little green
+    p.fill(hex('#7b7266'));
+    const tones = ['#6e3d33', '#7a4639', '#64382f', '#5d4237'].map(hex);
+    for (let y = 0, row = 0; y < p.h; y += 3, row++) for (let x = row % 2 ? 4 : 0; x < p.w + 8; x += 8) p.block(x, y, 7, 2, mul(r() < 0.12 ? hex('#4d5a3a') : pick(r, tones), 0.85 + r() * 0.2), r, 0.12);
+  },
+  stone(p, r) {           // ashlar, neutral (tinted per building)
+    p.fill(hex('#a9a49a'));
+    for (let y = 0; y < p.h; y += 10) { let x = Math.floor(r() * 10); while (x < p.w + 18) { const w = 10 + Math.floor(r() * 9); const g = 205 + Math.floor(r() * 35); p.block(x, y, w - 1, 9, [g, g - 3, g - 8], r, 0.05); x += w; } }
+  },
+  plaster(p, r) {         // lime render: soft blotches and speckle
+    const base = 222;
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+      const b = Math.sin(x * 0.37 + Math.sin(y * 0.21) * 2) * 4 + Math.sin(y * 0.29 + x * 0.11) * 4, g = base + b + (r() - 0.5) * 10;
+      p.set(x, y, [g, g - 2, g - 6]);
+    }
+  },
+  roof(p, r) {            // slates: 20 cm courses, staggered, neutral (tinted per roof)
+    p.fill(hex('#5a5a5a'));
+    for (let y = 0, row = 0; y < p.h; y += 6, row++) for (let x = row % 2 ? 4 : 0; x < p.w + 9; x += 8 + (r() < 0.3 ? 1 : 0)) {
+      const g = 175 + Math.floor(r() * 50);
+      for (let yy = 0; yy < 6; yy++) for (let xx = 0; xx < 8; xx++) { const k = yy === 5 ? 0.55 : yy === 0 ? 1.12 : xx === 7 ? 0.8 : 1; p.set(x + xx, y + yy, mul([g, g, g + 4], k * (0.97 + r() * 0.06))); }
+    }
+  },
+  door(p, r) {            // painted timber planks, deep green-blue
+    const c = hex('#2f4a4f');
+    for (let x = 0; x < p.w; x++) for (let y = 0; y < p.h; y++) p.set(x, y, mul(c, (x % 5 === 0 ? 0.6 : 1) * (0.92 + r() * 0.12)));
+  },
+  wood(p, r) {
+    const c = hex('#4a3527');
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(c, (y % 6 === 0 ? 0.6 : 1) * (0.88 + r() * 0.2)));
+  },
+  metal(p, r) { const c = hex('#2b2e31'); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(c, 0.9 + r() * 0.2)); },
+  bed(p, r) { const t = ['#2c2a22', '#33302a', '#26241d'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, pick(r, t)); },
+  water(p, r) {           // dark canal water with pixel ripples (scrolled by the game)
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+      const w = Math.sin(x * 0.4 + Math.sin(y * 0.15) * 3) * 0.5 + 0.5, c = w > 0.86 ? hex('#5f7c80') : w > 0.6 ? hex('#2f4b51') : hex('#24393f');
+      p.set(x, y, mul(c, 0.94 + r() * 0.1));
+    }
+  },
+  far(p, r) {             // fields beyond the walls (8 m tile, 8 px per metre)
+    const t = ['#58683f', '#61704a', '#6d6f45', '#525f3c'].map(hex);
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, pick(r, t));
+  },
+  hills(p, r) { const t = ['#5f6b62', '#66726a', '#59655d'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, pick(r, t)); },
+  bark(p, r) { const c = hex('#4b4239'); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(c, (x % 3 === 0 ? 0.75 : 1) * (0.85 + r() * 0.3))); },
+  leaf(p, r) {            // plane trees in early October: green turning amber
+    const t = ['#6b7a3c', '#7d8040', '#8f7a35', '#a07a2e', '#5e6e36'].map(hex);
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, t), 0.85 + r() * 0.3));
+  },
+  pine(p, r) { const t = ['#2f4a36', '#355240', '#28402f'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, t), 0.85 + r() * 0.3)); },
+};
+const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32 };
+
+export function makeMaterials(THREE, renderer) {
+  const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const tex = {};
+  for (const [name, gen] of Object.entries(GEN)) {
+    const n = SIZE[name] || Math.round((TILE[name] || 2) * PX), p = new Px(n, n);
+    gen(p, rng(0x51ed ^ name.length * 7919 ^ name.charCodeAt(0) * 104729));
+    const cv = document.createElement('canvas'); cv.width = cv.height = n;
+    cv.getContext('2d').putImageData(new ImageData(p.d, n, n), 0, 0);
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = aniso;
+    tex[name] = t;
+  }
+  const lam = (map, extra = {}) => new THREE.MeshLambertMaterial({ map, vertexColors: true, ...extra });
+  const M = {};
+  for (const k of ['setts', 'wharf', 'flags', 'grass', 'brick', 'quay', 'stone', 'plaster', 'roof', 'door', 'wood', 'metal', 'bed', 'far']) M[k] = lam(tex[k]);
+  M.hills = new THREE.MeshLambertMaterial({ map: tex.hills, vertexColors: true });
+  M.water = new THREE.MeshPhongMaterial({ map: tex.water, vertexColors: true, shininess: 70, specular: 0x3a4a50, transparent: true, opacity: 0.93 });
+  M.bark = new THREE.MeshLambertMaterial({ map: tex.bark });
+  M.leaf = new THREE.MeshLambertMaterial({ map: tex.leaf });
+  M.pine = new THREE.MeshLambertMaterial({ map: tex.pine });
+  M.lamp = new THREE.MeshLambertMaterial({ map: tex.metal });
+  return { M, tex };
+}

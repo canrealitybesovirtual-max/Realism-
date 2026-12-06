@@ -1,0 +1,75 @@
+// Walk tests in Node: the same Rapier character controller and colliders as the game, scripted routes.
+// node walk.mjs  -> one line per route; exit 1 if a route does not arrive.
+import * as THREE from '../cqc/vendor/three/build/three.module.js';
+import RAPIER from '../cqc/vendor/rapier/rapier.es.js';
+import * as P from './plan.mjs';
+import { buildTown } from './build.mjs';
+
+export async function makeWalker() {
+  await RAPIER.init();
+  const T = buildTown(THREE), world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }), ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed()), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  for (const c of T.colliders) {
+    let d;
+    if (c.t === 'box') { q.setFromAxisAngle(up, c.yaw || 0); d = RAPIER.ColliderDesc.cuboid(Math.max(c.h[0], 0.005), Math.max(c.h[1], 0.005), Math.max(c.h[2], 0.005)).setTranslation(...c.c).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }); }
+    else if (c.t === 'cyl') d = RAPIER.ColliderDesc.cylinder(c.hh, c.r).setTranslation(...c.c);
+    else d = RAPIER.ColliderDesc.trimesh(c.v, c.i);
+    const col = world.createCollider(d, ground); col.userData = c.tag;
+  }
+  const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
+  const pcol = world.createCollider(RAPIER.ColliderDesc.capsule(0.55, 0.28).setTranslation(0, 0.84, 0), body);
+  const kcc = world.createCharacterController(0.02);
+  kcc.setUp({ x: 0, y: 1, z: 0 }); kcc.enableAutostep(0.3, 0.15, true); kcc.enableSnapToGround(0.35);
+  kcc.setMaxSlopeClimbAngle(32 * Math.PI / 180); kcc.setMinSlopeSlideAngle(40 * Math.PI / 180); kcc.setSlideEnabled(true);
+  const pos = new THREE.Vector3(); let vy = 0;
+  const W = {
+    T, world, kcc, pcol, pos,
+    at(x, z, y = null) { pos.set(x, y ?? P.terrainY(x, z) + 0.25, z); vy = 0; body.setTranslation(pos, true); body.setNextKinematicTranslation(pos); world.step(); for (let i = 0; i < 20; i++) W.step(0, 0); },
+    step(dx, dz, dt = 1 / 60, speed = 1.4) {
+      const l = Math.hypot(dx, dz) || 1, d = { x: dx / l * speed * dt * (dx || dz ? 1 : 0), y: 0, z: dz / l * speed * dt * (dx || dz ? 1 : 0) };
+      vy = Math.max(vy - 9.81 * dt, -20); d.y = vy * dt;
+      kcc.computeColliderMovement(pcol, d);
+      const mv = kcc.computedMovement(); if (kcc.computedGrounded()) vy = 0;
+      pos.x += mv.x; pos.y += mv.y; pos.z += mv.z; body.setNextKinematicTranslation(pos); world.step();
+    },
+    // walk toward (x, z) for up to `sec` seconds; returns true when within 0.4 m (horizontal)
+    go(x, z, sec = 60) { for (let t = 0; t < sec; t += 1 / 60) { const dx = x - pos.x, dz = z - pos.z; if (Math.hypot(dx, dz) < 0.4) return true; W.step(dx, dz); } return false; },
+    blockers() { const out = []; for (let i = 0; i < kcc.numComputedCollisions(); i++) { const c = kcc.computedCollision(i); out.push(c.collider?.userData); } return out; },
+  };
+  return W;
+}
+
+// routes: [name, start [x, z, y?], waypoints [[x, z], ...], expected final y range]
+export const ROUTES = (() => {
+  const st = id => P.STAIRS.find(s => s.id === id), run = P.stairRun();
+  const down = (s) => [[s.xs - 0.65, s.side * 9.6], [s.xs - 0.65, s.side * 8.0], [s.xs + 0.3, s.side * 7.95], [s.xs + run + 0.8, s.side * 7.95], [s.xs + run + 0.8, s.side * 6.2]];
+  return [
+    ...P.STAIRS.map(s => [`wharf stair ${s.id} down`, [s.xs - 0.65, s.side * 11], down(s), [-3.25, -3.1]]),
+    ['wharf under the Pont-Neuf (north)', [14, -6.2, -3.0], [[-14, -6.2]], [-3.25, -3.1]],
+    ['wharf under the Pont du Moulin (south)', [-64, 6.2, -3.0], [[-92, 6.2]], [-3.25, -3.1]],
+    ['wharf stair back up', [P.STAIRS[0].xs + run + 0.8, -6.2, -3.0], [[P.STAIRS[0].xs + run + 0.8, -7.95], [P.STAIRS[0].xs + 0.3, -7.95], [P.STAIRS[0].xs - 0.65, -8.0], [P.STAIRS[0].xs - 0.65, -11]], [-0.05, 0.2]],
+    ['Pont-Neuf crossing', [0, -12], [[0, 12]], [-0.05, 0.2]],
+    ['Pont des Tanneurs crossing', [78, 12], [[78, -12]], [-0.05, 0.2]],
+    ['lock footbridge (upper gate)', [P.CANAL.lock.x0, -10], [[P.CANAL.lock.x0, 10]], [-0.05, 0.2]],
+    ['Belvedere stair to the terrace', [0, -45], [[0, -93]], [P.PARK.top - 0.1, P.PARK.top + 0.2]],
+    ['Belvedere grass bank', [9, -60], [[9, -92]], [P.PARK.top - 0.4, P.PARK.top + 0.2]],
+    ['Cotswold Lane to the park foot', [-78, -24], P.WAYS.find(w => w.id === 'cotswold-lane').pts.slice(1).map(([x, z]) => [x, z]), [-0.05, 0.6]],
+    ['into Old Well Court', [-75, -58], [[-95, -56]], [-0.05, 0.2]],
+    ['through the vaulted passage to the fountain', [0, -48], [[-38, -48]], [-0.05, 0.2]],
+    ['porte-cochere into Cour Ouest', [0, 52], [[-32, 52]], [-0.05, 0.2]],
+    ['avenue through the villa gate to its door', [0, 30], [[0, 84], [0, 87.8]], [-0.05, 0.2]],
+    ['kerb up onto the quay pavement', [-40, -14], [[-40, -19.5]], [0.08, 0.2]],
+  ];
+})();
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const W = await makeWalker(); let bad = 0;
+  for (const [name, s, pts, [ylo, yhi]] of ROUTES) {
+    W.at(s[0], s[1], s[2]);
+    let ok = true; for (const [x, z] of pts) if (!W.go(x, z, 40)) { ok = false; break; }
+    const y = W.pos.y, good = ok && y >= ylo && y <= yhi;
+    if (!good) bad++;
+    console.log(`${good ? 'ok  ' : 'FAIL'} ${name.padEnd(46)} end ${W.pos.x.toFixed(1)}, ${y.toFixed(2)}, ${W.pos.z.toFixed(1)}${ok ? '' : ' (stuck: ' + W.blockers().join(', ') + ')'}`);
+  }
+  console.log(bad ? `WALK FAIL (${bad})` : 'WALK OK');
+  process.exitCode = bad ? 1 : 0;
+}
