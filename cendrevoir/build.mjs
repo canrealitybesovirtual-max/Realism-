@@ -470,6 +470,7 @@ export function buildTown(THREE) {
     colABox(cols, lx, s < 0 ? -wharf : water, TOWN.x1 + 40, s < 0 ? -water : wharf, -1, 0, 'ground by the lock');
   }
   for (const t of P.TREES) cols.push({ t: 'box', c: [t.p[0], P.terrainY(t.p[0], t.p[1]) + 1.5, t.p[1]], h: [0.2, 1.5, 0.2], yaw: 0, tag: 'tree' });
+  for (const b of P.BENCHES) cols.push({ t: 'box', c: [b.p[0], 0.25, b.p[1]], h: [0.9, 0.25, 0.3], yaw: 0, tag: 'bench' });
   for (const l of P.LAMPS) cols.push({ t: 'box', c: [l.p[0], P.terrainY(l.p[0], l.p[1]) + 1.5, l.p[1]], h: [0.09, 1.5, 0.09], yaw: 0, tag: 'lamp' });
   return { parts: A.parts, tris: A.tris, colliders: cols, plots, doors };
 }

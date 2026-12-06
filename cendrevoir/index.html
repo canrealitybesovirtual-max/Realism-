@@ -145,8 +145,23 @@ instanced(trunk, M.bark, P.TREES, (t, k, p, q, s) => { const h = t.kind === 'pin
   instanced(g, M.pine, byKind('pine'), (t, k, p, q, s) => { const y = P.terrainY(t.p[0], t.p[1]), r = 0.9 + 0.3 * hash(t.p[0], 7); p.set(t.p[0], y, t.p[1]); q.setFromAxisAngle(yUp, hash(5, t.p[1]) * 6); s.set(r, r, r); });
 }
 {
-  const g = mergeGeometries([new THREE.BoxGeometry(0.13, 3.9, 0.13).translate(0, 1.95, 0), new THREE.BoxGeometry(0.34, 0.5, 0.34).translate(0, 4.1, 0), new THREE.BoxGeometry(0.42, 0.06, 0.42).translate(0, 4.38, 0)]);
-  instanced(g, M.lamp, P.LAMPS, (l, k, p, q, s) => { p.set(l.p[0], P.terrainY(l.p[0], l.p[1]), l.p[1]); q.identity(); s.set(1, 1, 1); });
+  // cast-iron lamp standard (real size: 4 m to the lantern): fluted base, tapering post, crosspiece, four-sided lantern, cap and finial
+  const oct = (r0, r1, h, y, n = 8) => new THREE.CylinderGeometry(r1, r0, h, n).translate(0, y + h / 2, 0);
+  const iron = mergeGeometries([oct(0.17, 0.13, 0.7, 0), oct(0.2, 0.2, 0.08, 0), oct(0.085, 0.06, 2.9, 0.7), oct(0.11, 0.08, 0.14, 3.55), new THREE.BoxGeometry(0.5, 0.035, 0.035).translate(0, 3.62, 0),
+    oct(0.09, 0.13, 0.06, 3.69, 4).rotateY(Math.PI / 4), oct(0.25, 0.04, 0.32, 4.3, 4).rotateY(Math.PI / 4), oct(0.03, 0.03, 0.18, 4.62, 6),
+    ...[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => new THREE.BoxGeometry(0.025, 0.56, 0.025).translate(a * 0.17, 4.03, b * 0.17))]);
+  instanced(iron, M.lamp, P.LAMPS, (l, k, p, q, s) => { p.set(l.p[0], P.terrainY(l.p[0], l.p[1]), l.p[1]); q.identity(); s.set(1, 1, 1); });
+  instanced(oct(0.13, 0.2, 0.56, 3.75, 4).rotateY(Math.PI / 4), new THREE.MeshLambertMaterial({ color: 0xd8d2b8, emissive: 0x2a2516, transparent: true, opacity: 0.85 }), P.LAMPS, (l, k, p, q, s) => { p.set(l.p[0], P.terrainY(l.p[0], l.p[1]), l.p[1]); q.identity(); s.set(1, 1, 1); });
+}
+{
+  // quay benches: two cast-iron ends, five wooden slats (seat and back), real size
+  const W = new THREE.MeshLambertMaterial({ map: tex.wood, color: 0x9a7a55 }), parts = [];
+  for (let k = 0; k < 3; k++) parts.push(new THREE.BoxGeometry(1.8, 0.035, 0.11).translate(0, 0.45, -0.15 + k * 0.13));
+  for (let k = 0; k < 2; k++) parts.push(new THREE.BoxGeometry(1.8, 0.1, 0.03).rotateX(-0.25).translate(0, 0.62 + k * 0.17, 0.2 + k * 0.04));
+  const ends = []; for (const x of [-0.8, 0.8]) { ends.push(new THREE.BoxGeometry(0.05, 0.45, 0.06).translate(x, 0.225, -0.18), new THREE.BoxGeometry(0.05, 0.85, 0.06).rotateX(-0.25).translate(x, 0.45, 0.22), new THREE.BoxGeometry(0.05, 0.05, 0.5).translate(x, 0.42, 0.0), new THREE.BoxGeometry(0.05, 0.04, 0.45).translate(x, 0.66, -0.05)); }
+  const place = (b, k, p, q, s) => { p.set(b.p[0], 0, b.p[1]); q.setFromAxisAngle(yUp, b.face[1] < 0 ? 0 : Math.PI); s.set(1, 1, 1); };
+  instanced(mergeGeometries(parts), W, P.BENCHES, place);
+  instanced(mergeGeometries(ends), M.lamp, P.BENCHES, place);
 }
 sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true;
 const buildMs = performance.now() - t0;

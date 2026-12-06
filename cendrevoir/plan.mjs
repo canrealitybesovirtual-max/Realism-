@@ -337,6 +337,8 @@ export const TREES = [
   ...[[-10, -118.5], [-4, -120], [4, -120], [10, -118.5], [-24, -115], [-38, -117], [-52, -114]].map(p => ({ p, kind: 'pine' })),
   ...[[50, -115.5], [64, -115.5], [78, -115.5], [92, -115.5]].map(p => ({ p, kind: 'plane' })),   // limes in the churchyard
 ];
+// benches on the quays, by the parapet facing the water, between the trees and the lamps (1.8 m, seat 0.45 m)
+export const BENCHES = [-1, 1].flatMap(sd => quayRow(sd * 9.75, 16, -106, 94).map(p => ({ p, face: [0, -sd] })));
 export const LAMPS = [
   ...quayRow(-9.4, 8, -104, 96).map(p => ({ p, kind: 'quay' })),
   ...quayRow(9.4, 8, -104, 96).map(p => ({ p, kind: 'quay' })),

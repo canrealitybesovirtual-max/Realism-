@@ -3921,3 +3921,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir step 4 (first part): photo-textured trees (headset check needed)
 - photo.mjs: CC0 Poly Haven "Tree Small 02" leaf and bark photos cut to PS1 size (64 px leaf card with alpha, 32 x 64 bark), decoded in tex.mjs (leafp, barkp). Plane trees: tapered 6-sided trunk, four limbs, a crown of 10 leaf clusters of 3 crossed 2.3 m photo cards (alpha-cut, double-sided), instanced. Bare trees use the bark photo. Credits: cendrevoir/docs/CREDITS.md. Benches, lamps and other props still to come.
+- Lamps: cast-iron standards at real size (fluted base, tapering post, crosspiece, four-sided glazed lantern 3.75-4.3 m, cap, finial), instanced, faintly glowing glass. Benches: plan.mjs BENCHES on both quays every 16 m by the parapet, facing the water (iron ends, wooden slats, seat 0.45 m), instanced, box colliders.
