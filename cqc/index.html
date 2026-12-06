@@ -42350,6 +42350,7 @@ function spawnEnemy(room, spec = null, idx = 0, taken = []) {
     skill: 0.4, aggr: 0.4, reactK: 1, errK: 1
   };
   enemyDress(e, model);                                         // step 66: his body on the driver
+  elearnSample(e, spec);                                        // enemy self-learning: his doctrine draw
   enemyTuning(e, spec);
   aiInit(e, spec);                                              // step 11: role, morale, hearing, memory
   e.err = CONFIG.enemy.errBase * e.errK;
@@ -42411,6 +42412,7 @@ function enemySpawnSpot(room, taken = []) {
   return { x: clamp((occ.length % 4 - 1.5) * 0.9, -room.w / 2 + 0.6, room.w / 2 - 0.6), z: range ? farZ - 2 : -room.d / 4, yaw: 0 };
 }
 function removeEnemy(e) {
+  elearnScore(e, false);                                          // enemy self-learning: he held (or never met you)
   if (e.dropPre) edpPreFree(e);                                   // 3.38 PREFIT: a fitted drop gun he never dropped
   if (e.enade && e.puppet) enadeEnd(e);                           // multiplayer: a copy's grenade in hand goes with it
   if (e.rag) for (const r of e.rag) { ragByCollider.delete(r.col.handle); world.removeRigidBody(r.body); }
@@ -42853,12 +42855,12 @@ function enemyThink(e, dt, now) {
       if (adv && e.reloadT <= 0 && e.aggr > 0.35 && Math.random() < dt * 1.5 && aiPlayerWeak(e, now)) { enemyDecide(e); break; }
       if (e.stateT <= 0 && e.reloadT <= 0) {
         if (adv && aiWantsSuppress(e, now)) aiStartSuppress(e, now);
-        else { e.state = 'peek'; e.stateT = rnd2(C.peekTime[0], C.peekTime[1]) * (adv ? mix(0.7, 1.15, e.morale) : 1); e.peekN++; }
+        else { e.state = 'peek'; e.stateT = rnd2(C.peekTime[0], C.peekTime[1]) * (adv ? mix(0.7, 1.15, e.morale) : 1) * (e.lrn ? e.lrn.peek : 1); e.peekN++; }
       }
       break;
     case 'peek':
       e.aimT = 1;
-      e.crouchT = e.cover && e.cover.low ? C.peekCrouch : 0;
+      e.crouchT = e.cover && e.cover.low ? peekCrouchOf(e) : 0;
       e.peekT = e.cover && e.cover.peek ? e.cover.peek : 0;
       e.stateT -= dt;
       if (now - e.hitT < 0.5 || e.stateT <= 0 || e.ammo <= 0) {
@@ -42881,7 +42883,7 @@ function enemyThink(e, dt, now) {
     case 'suppress':                                            // step 11: bursts at where you were
       e.aimT = 1;
       e.peekT = e.cover && e.cover.peek ? e.cover.peek : 0;
-      e.crouchT = e.cover ? (e.cover.low ? C.peekCrouch : 0) : 0.45;
+      e.crouchT = e.cover ? (e.cover.low ? peekCrouchOf(e) : 0) : 0.45;
       e.stateT -= dt;
       if (e.stateT <= 0 || e.ammo <= Math.ceil(e.w.ammo * 0.25) || now - e.hitT < 0.4 || (!visible && aiFresh(e, now) > CONFIG.ai.suppressMemory + 2)) {
         if (e.cover && coverStillGood(e)) { e.state = 'cover'; e.stateT = rnd2(C.coverTime[0], C.coverTime[1]) * coverK(e); }
@@ -42891,7 +42893,7 @@ function enemyThink(e, dt, now) {
     case 'ambush':                                              // step 11: holding the angle you will come through
       e.aimT = 1;
       e.peekT = e.cover && e.cover.peek ? e.cover.peek * 0.6 : 0;
-      e.crouchT = e.cover ? (e.cover.low ? C.peekCrouch : 0.1) : 0.5;
+      e.crouchT = e.cover ? (e.cover.low ? peekCrouchOf(e) : 0.1) : 0.5;
       if (!visible && e.reloadT <= 0 && e.ammo < Math.ceil(e.w.ammo / 2)) e.reloadT = enemyReloadTime(e);
       e.stateT -= dt;
       if (visible) e.stateT = Math.max(e.stateT, 1.5);
@@ -44170,7 +44172,7 @@ function enemyFire(e, dt, now) {
   if (_ev.a.dot(_ev.d) < 0.96) return;                          // gun not on target yet
   if (loopFriendlyInLine(e)) { e.nextShot = now + 0.15; return; }   // step 9: check fire
   const W = e.w;
-  if (e.burst <= 0) e.burst = W.burst[0] + (Math.random() * (W.burst[1] - W.burst[0] + 1) | 0);
+  if (e.burst <= 0) { e.burst = W.burst[0] + (Math.random() * (W.burst[1] - W.burst[0] + 1) | 0); if (e.lrn) e.burst = Math.max(1, Math.round(e.burst * e.lrn.burst)); }
   enemyShoot(e, now);
   e.burst--;
   e.nextShot = now + (e.burst > 0 && W.rpm ? 60 / W.rpm : rnd2(W.gap[0], W.gap[1]));
@@ -44306,7 +44308,7 @@ function enemyShoot(e, now) {
     // Where would this round meet you? Trace only that far; anything in between (cover) gets its say.
     const pt = playerRayHit(_es.o, _es.d);
     const reached = traceBullet(_es.o, _es.d, d, GT, { enemy: true, range: pt ? pt.t : CONFIG.weapons.rayRange });
-    if (pt && reached && !PEN.miss) playerHit(PEN.part || pt.part, _es.d, _tbE, (NP > 1 ? CONFIG.loop.pellet : 1) * (W.dmgK || 1) * penYouK());   // outdoor start: dmgK (the .338)   // step 119: through a wall it may have turned
+    if (pt && reached && !PEN.miss) { const hp0 = playerState.hp; playerHit(PEN.part || pt.part, _es.d, _tbE, (NP > 1 ? CONFIG.loop.pellet : 1) * (W.dmgK || 1) * penYouK()); elearnHit(e, hp0); }   // outdoor start: dmgK (the .338)   // step 119: through a wall it may have turned
     else if (!missed) { missed = true; nearMiss(_es.o, _es.d); }
   }
   _es.d.copy(_es.b);
@@ -45084,7 +45086,8 @@ function enemyDie(e, hitSeg, dir, P, impulse) {
   const down = e.downed, limp = !!down || (downedOn() && (e.killPart === 'head' || e.killPart === 'neck'));
   netEnDieTx(e, hitSeg, dir, P, impulse);                        // co-op host: the joiner's copy falls the same way
   if (down) { e.downed = null; e.moan = null; }
-  e.dead = true; e.state = 'dead'; e.diedAt = wnow(); e.limp = limp;   // step 41: fresh bodies smear
+  e.dead = true; e.state = 'dead'; e.diedAt = wnow(); e.limp = limp;
+  elearnScore(e, true);                                          // enemy self-learning   // step 41: fresh bodies smear
   if (!down && !e.net) enemyOut(e);                              // C6: the other player's body / your emote body is no man of the room (no plan.dead mark)
   e.root.updateWorldMatrix(true, true);
   try { bodyWallOut(e); } catch (err) { /* the ragdoll as posed */ }   // never built half inside a wall
@@ -47203,15 +47206,77 @@ function loopPlan(room) {
   m.plan = { list, dead: list.map(() => false), cleared: list.length === 0, threat: T, enteredT: 0, dmg: 0 };
   return m.plan;
 }
+// Enemy self-learning (dev and source builds only: off in the release with LEARNBOT_ON, ?elearn=off turns it off).
+// Each role (point, support, flank, solo) keeps a doctrine: how bold, how long behind cover, how long a peek, how low
+// a peek from low cover, how long a burst, how keen on grenades. Every man draws his own from the role's spread
+// (cross-entropy method); when he dies or his room is left, he is scored on what he did to you (hp taken, +100 for
+// the kill, -40 if he died, +10 if he held), and the best third of each role's last 24 men pull the doctrine their
+// way. Aim and reaction are never learned: they stay human (CONFIG.enemy / skill). Saved in localStorage cqc.elearn.v1.
+const ELEARN = { G: [['aggr', -0.25, 0.25, 0.5], ['cover', 0.6, 1.6, 0.4], ['peek', 0.6, 1.5, 0.444], ['crouch', 0, 0.8, 0.1875], ['burst', 0.5, 1.6, 0.4545], ['nade', 0, 2, 0.5]],
+  KEY: 'cqc.elearn.v1', WIN: 24, ELITE: 0.3, A: 0.4, S0: 0.18, SMIN: 0.04, SMAX: 0.3, B: null, men: 0 };
+function elearnOn() { return LEARNBOT_ON && !/[?&]elearn=off\b/.test(QS); }
+function elearnBrain() {
+  if (ELEARN.B) return ELEARN.B;
+  let B = null; try { B = JSON.parse(localStorage.getItem(ELEARN.KEY)); } catch (err) { B = null; }
+  if (!B || B.v !== 1) B = { v: 1, roles: {} };
+  return (ELEARN.B = B);
+}
+function elearnRole(r) {
+  const B = elearnBrain();
+  return B.roles[r] || (B.roles[r] = { mu: ELEARN.G.map((g) => g[3]), sig: ELEARN.G.map(() => ELEARN.S0), hist: [], gen: 0, n: 0, avg: null });
+}
+const elearnGauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+// A man's draw (x in 0..1 per gene) and the values the AI reads.
+function elearnSample(e, spec) {
+  if (!elearnOn() || e.net || e.puppet || cpxPup()) return;   // the host learns; a joiner's men are copies
+  const role = spec.role || 'solo', R = elearnRole(role), x = R.mu.map((m, i) => clamp(m + R.sig[i] * elearnGauss()));
+  const L = { role, x, dmg: 0, kill: 0, t0: wnow(), done: false };
+  ELEARN.G.forEach((g, i) => { L[g[0]] = g[1] + x[i] * (g[2] - g[1]); });
+  e.lrn = L; ELEARN.men++;
+}
+// Score him once: he died (killed) or left with his room (alive). A man who never met you taught nothing.
+function elearnScore(e, died) {
+  const L = e.lrn; if (!L || L.done) return; L.done = true;
+  if (!died && !e.engaged && !L.dmg) return;
+  const F = L.dmg + 100 * L.kill + (died ? -40 : 10), R = elearnRole(L.role);
+  R.hist.push({ x: L.x, F }); if (R.hist.length > ELEARN.WIN) R.hist.shift();
+  R.n++; R.avg = R.avg === null ? F : R.avg + (F - R.avg) * 0.1;
+  if (R.hist.length >= 12 && R.n % 6 === 0) {   // refit: the role's best third, blended in
+    const el = R.hist.slice().sort((a, b) => b.F - a.F).slice(0, Math.max(3, Math.round(R.hist.length * ELEARN.ELITE)));
+    for (let i = 0; i < R.mu.length; i++) {
+      const m = el.reduce((s, h) => s + h.x[i], 0) / el.length, v = el.reduce((s, h) => s + (h.x[i] - m) ** 2, 0) / el.length;
+      R.mu[i] = R.mu[i] + (m - R.mu[i]) * ELEARN.A;
+      R.sig[i] = clamp(R.sig[i] + (Math.sqrt(v) - R.sig[i]) * ELEARN.A, ELEARN.SMIN, ELEARN.SMAX);
+    }
+    R.gen++;
+  }
+  try { localStorage.setItem(ELEARN.KEY, JSON.stringify(ELEARN.B)); } catch (err) { /* storage full: learn this visit only */ }
+}
+// His round hit you: hp taken, and the kill if it was his.
+function elearnHit(e, hp0) {
+  const L = e.lrn; if (!L) return;
+  L.dmg += Math.max(0, hp0 - playerState.hp);
+  if (playerState.dead && hp0 > 0) L.kill++;
+}
+// Each role's doctrine as plain words (the bot overlay, the headset panel, the QA report).
+function elearnText() {
+  if (!elearnOn()) return [];
+  return Object.entries(elearnBrain().roles).map(([r, R]) => {
+    const v = (i) => { const g = ELEARN.G[i]; return g[1] + R.mu[i] * (g[2] - g[1]); };
+    return `${r}: gen ${R.gen}, ${R.n} men, avg ${R.avg === null ? '-' : R.avg.toFixed(0)} | bold ${v(0) >= 0 ? '+' : ''}${v(0).toFixed(2)} cover x${v(1).toFixed(2)} peek x${v(2).toFixed(2)} crouch ${v(3).toFixed(2)} burst x${v(4).toFixed(2)} nades x${v(5).toFixed(2)}`;
+  });
+}
+function elearnReset() { ELEARN.B = { v: 1, roles: {} }; try { localStorage.removeItem(ELEARN.KEY); } catch (err) { /* none */ } }
+const peekCrouchOf = (e) => (e.lrn ? e.lrn.crouch : CONFIG.enemy.peekCrouch);
 function enemyTuning(e, spec) {
   const W = e.w;
   // Step 11: the terminal's marksmanship / temperament shift every man (live, see termLive).
-  e.skill = clamp(spec.skill + CONFIG.ai.skillOffset); e.aggr = clamp(spec.aggr + CONFIG.ai.aggrOffset + (e.aggrBonus || 0));
+  e.skill = clamp(spec.skill + CONFIG.ai.skillOffset); e.aggr = clamp(spec.aggr + CONFIG.ai.aggrOffset + (e.aggrBonus || 0) + (e.lrn ? e.lrn.aggr : 0));
   e.reactK = mix(1.3, 0.65, e.skill) * W.react;
   e.errK = mix(1.35, 0.75, e.skill);
 }
 // Time spent behind cover between peeks. Step 11: a shaken man (low morale) stays down longer.
-const coverK = (e) => mix(1.3, 0.6, e.aggr) * (CONFIG.ai.tactics && e.morale !== undefined ? mix(1.6, 1, Math.min(1, e.morale / 0.8)) : 1);
+const coverK = (e) => mix(1.3, 0.6, e.aggr) * (e.lrn ? e.lrn.cover : 1) * (CONFIG.ai.tactics && e.morale !== undefined ? mix(1.6, 1, Math.min(1, e.morale / 0.8)) : 1);
 function enemyReloadTime(e) {
   const W = e.w;
   return W.reloadBase !== undefined ? W.reloadBase + W.reload * (W.ammo - Math.max(0, e.ammo)) : W.reload;   // shotgun: shell by shell
@@ -72757,7 +72822,7 @@ function enadeTick(e, dt, now) {
   if (e.enadeLeft === undefined) e.enadeLeft = C.per[0] + Math.floor(Math.random() * (C.per[1] - C.per[0] + 1));
   if (e.enadeLeft <= 0 || now < (e.room.enadeAt || 0)) return;
   const pr = enadePress(e, now); e.enadePr = pr;
-  if (pr < C.press || Math.random() > Math.min(0.6, (pr - C.press + 0.2) * C.rate)) return;
+  if (pr < C.press || Math.random() > Math.min(0.6, (pr - C.press + 0.2) * C.rate * (e.lrn ? e.lrn.nade : 1))) return;
   ENADE.stat.tries++;
   const d = Math.hypot(e.lastKnown.x - e.pos.x, e.lastKnown.z - e.pos.y);
   const first = d < 6 || Math.random() < C.flash ? 'flash' : 'frag';
@@ -75188,12 +75253,12 @@ function vrPanelTick(dt) {
   c.clearRect(0, 0, 512, 288); c.fillStyle = 'rgba(10,12,14,0.78)'; c.beginPath(); c.roundRect(0, 0, 512, 288, 18); c.fill();
   c.fillStyle = '#dfe4e8'; c.font = '700 26px system-ui, sans-serif'; c.fillText('AUTO RUN · ' + (VRW.mode === 'near' ? 'NEAR' : 'FOLLOW'), 20, 40);
   c.font = '22px system-ui, sans-serif';
-  const L = S ? [`life ${S.life} · ${S.rooms} rooms · ${S.kills} kills · hp ${S.hp}`, `doing: ${S.st}`, `best: ${S.best}`, S.last ? `last: ${S.last}`.slice(0, 44) : '', `QA: ${S.qa}`] : ['loading the bot'];
+  const L = S ? [`life ${S.life} · ${S.rooms} rooms · ${S.kills} kills · hp ${S.hp}`, `doing: ${S.st}`, `best: ${S.best}`, S.last ? `last: ${S.last}`.slice(0, 44) : '', `QA: ${S.qa}`, S.en ? `enemies: ${S.en}`.slice(0, 46) : ''] : ['loading the bot'];
   L.forEach((t, i) => c.fillText(t, 20, 80 + i * 32));
   c.fillStyle = '#9fb'; c.font = '19px system-ui, sans-serif'; c.fillText('A/X view · stick orbit · hold B/Y 1 s: stop', 20, 272);
   m.material.map.needsUpdate = true;
 }
-if (window.__cqcDev) Object.assign(window.__cqcDev, { BCAM, VRW, autoRunToggle, autoRunView, LB, EMO, HITCH, groundGroups: groups(GROUP.PROP, GROUP.STATIC) });   // the bot and its QA recorder (cqc/bot/qa.js) read these
+if (window.__cqcDev) Object.assign(window.__cqcDev, { BCAM, VRW, autoRunToggle, autoRunView, LB, EMO, HITCH, ELEARN, elearnText, elearnReset, groundGroups: groups(GROUP.PROP, GROUP.STATIC) });   // the bot and its QA recorder (cqc/bot/qa.js) read these
 // Free camera (computer, pad, phone): the walking input moves the orbit target along the ground, relative to the camera's
 // facing; at most FREE_MAX from your body and never past a wall (ray from your body, stopped short). C3.t = your body point.
 function c3FreeMove(dt, want) {

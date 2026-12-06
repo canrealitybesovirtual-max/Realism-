@@ -433,7 +433,7 @@ function hudBuild() {
   hud = document.createElement('div');
   hud.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99999;width:330px;padding:8px 10px;background:rgba(10,12,14,.72);color:#dfe4e8;font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;border-radius:6px;pointer-events:auto;user-select:none';
   hud.innerHTML = '<div id="lbTop"></div><canvas id="lbSpark" width="310" height="44" style="display:block;margin:6px 0"></canvas><div id="lbBody"></div>' +
-    '<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px"><button id="lbPause">Pause bot</button><button id="lbView"></button><button id="lbMin">Less</button><button id="lbReset">Reset brain</button><button id="lbExport">Export brain</button></div>' +
+    '<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px"><button id="lbPause">Pause bot</button><button id="lbView"></button><button id="lbMin">Less</button><button id="lbReset">Reset brain</button><button id="lbEReset">Reset enemies</button><button id="lbExport">Export brain</button></div>' +
     '<div id="lbQa" style="margin-top:6px;color:#f0c48a"></div><div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:6px"><button id="lbCopy">Copy QA report</button><button id="lbDl">Download QA</button><button id="lbClr">Clear QA</button></div>';
   document.body.appendChild(hud);
   hud.querySelector('#lbPause').onclick = () => BOT.setOn(!BOT.on, true);
@@ -441,6 +441,7 @@ function hudBuild() {
   hud.querySelector('#lbMin').onclick = (ev) => { const m = hud.dataset.min !== '1'; hud.dataset.min = m ? '1' : '0'; ev.target.textContent = m ? 'More' : 'Less';
     for (const id of ['#lbSpark', '#lbBody']) hud.querySelector(id).style.display = m ? 'none' : ''; };
   hud.querySelector('#lbReset').onclick = () => { if (!confirm('Forget everything the bot has learned?')) return; B = freshBrain(); saveBrain(); BOT.lifeRec = null; hudDirty = true; };
+  hud.querySelector('#lbEReset').onclick = () => { if (confirm('Forget what the enemies have learned?')) { D.elearnReset(); hudDirty = true; } };
   const dl = (name, text, type) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
   hud.querySelector('#lbExport').onclick = () => dl('cqc-learnbot-brain.json', JSON.stringify(B), 'application/json');
   hud.querySelector('#lbCopy').onclick = (ev) => { QA.save(); const r = QA.report();
@@ -449,6 +450,11 @@ function hudBuild() {
   hud.querySelector('#lbDl').onclick = () => { QA.save(); const day = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-'); dl(`cqc-qa-${day}.md`, QA.report(), 'text/markdown'); dl(`cqc-qa-${day}.json`, QA.json(), 'application/json'); };
   hud.querySelector('#lbClr').onclick = () => { if (confirm('Clear the QA report?')) { QA.clear(); hudDirty = true; } };
   for (const b of hud.querySelectorAll('button')) b.style.cssText = 'font:11px system-ui;padding:3px 6px;background:#2a3036;color:#dfe4e8;border:1px solid #444;border-radius:4px;cursor:pointer';
+}
+// The enemies learn too (index.html ELEARN): each role's doctrine, shown under the bot's own.
+function enemyHtml() {
+  const T = D.elearnText ? D.elearnText() : [];
+  return T.length ? `<div style="margin:4px 0 2px;color:#f99">enemy doctrine (learned)</div><div style="font-size:10.5px;color:#cbb">${T.map((t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;')).join('<br>')}</div>` : '';
 }
 function hudDraw() {
   if (!hud) hudBuild();
@@ -467,7 +473,7 @@ function hudDraw() {
   { const I = Object.values(QA.data.issues), by = {}; for (const i of I) by[i.kind] = (by[i.kind] || 0) + i.n;
     hud.querySelector('#lbQa').textContent = I.length ? 'QA: ' + Object.entries(by).map(([k, n]) => `${k} ${n}`).join(' · ') + ` (${I.length} kinds)` : 'QA: nothing found yet'; }
   hud.querySelector('#lbBody').innerHTML = deaths + `<div style="margin:4px 0 2px;color:#9fb">learned tactics (line = mean, band = spread)</div>` + bars +
-    `<div style="margin-top:4px;color:#aab">${BOT.log.slice(-3).join('<br>')}</div>`;
+    `<div style="margin-top:4px;color:#aab">${BOT.log.slice(-3).join('<br>')}</div>` + enemyHtml();
   const c = hud.querySelector('#lbSpark'), x = c.getContext('2d'), Ls = B.lives.slice(-60);
   x.clearRect(0, 0, c.width, c.height); x.fillStyle = '#1b1f23'; x.fillRect(0, 0, c.width, c.height);
   if (Ls.length) {
@@ -499,7 +505,8 @@ BOT.stats = () => {   // the headset panel (index.html VRW)
   const L = BOT.lifeRec, I = Object.values(QA.data.issues), by = {}; for (const i of I) by[i.kind] = (by[i.kind] || 0) + i.n;
   const d = B.lives[B.lives.length - 1];
   return { life: B.life, rooms: L ? L.rooms : 0, kills: L ? D.loop.run.kills - L.kills0 : 0, hp: Math.round(D.playerState.hp), st: BOT.st + (BOT.contact ? ' (contact)' : ''),
-    best: B.best ? `life ${B.best.n}: ${B.best.rooms} rooms, ${B.best.kills} kills` : '-', last: d ? d.cause : '', qa: I.length ? Object.entries(by).map(([k, n]) => `${k} ${n}`).join(' · ') : 'nothing yet' };
+    best: B.best ? `life ${B.best.n}: ${B.best.rooms} rooms, ${B.best.kills} kills` : '-', last: d ? d.cause : '', qa: I.length ? Object.entries(by).map(([k, n]) => `${k} ${n}`).join(' · ') : 'nothing yet',
+    en: D.elearnText ? D.elearnText().map((t) => t.split(' |')[0]).join(' · ') : '' };
 };
 BOT.setOn = (v, keepHud = false) => {
   v = !!v; if (v === BOT.on) { if (hud) hud.style.display = v || keepHud ? '' : 'none'; return; }

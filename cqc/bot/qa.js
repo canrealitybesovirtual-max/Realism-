@@ -139,6 +139,8 @@ function report() {
   out.push('', '## Balance', `lives ${L.length}, rooms ${rooms}, kills ${kills}, shots ${shots}${kills ? `, ${(shots / kills).toFixed(1)} shots a kill` : ''}`,
     `average life ${L.length ? (L.reduce((s, l) => s + l.secs, 0) / L.length).toFixed(0) : '-'} s, rooms a life ${L.length ? (rooms / L.length).toFixed(2) : '-'}`,
     `hits taken by part: ${list(parts)}`, `deaths by room type: ${list(dRoom)}`, `killing shots came from: ${list(dDir)}`);
+  { const D = window.__cqcDev, T = D && D.elearnText ? D.elearnText() : [];   // what the enemies learned (index.html ELEARN)
+    if (T.length) out.push('', '## Enemy doctrine (self-learned, per role)', ...T.map((t) => '- ' + t)); }
   if (Q.cover) out.push('', '## Code that never ran', Q.cover);
   return out.join('\n');
 }
