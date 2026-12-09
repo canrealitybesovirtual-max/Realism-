@@ -286,7 +286,8 @@ export class Chunks {
   unshow(k, c, keepSlot) { if (c.group) { this.dispose(c.group); c.group = null; } if (c.slot && !keepSlot) { this.blockRemove(k); c.slot = false; } }
   drop(k) { const c = this.live.get(k); if (!c) return; this.cancel(c); this.unshow(k, c, false); this.live.delete(k); this.liveN.delete(this.nkey(+k.split(',')[0], +k.split(',')[1])); this.colliders.delete(k); this.veg.remove(k); this.stats.instances -= c.inst; }
   // camera: the view (head in VR) the budget follows; xr: the wider VR cone
-  vegUpdate(camera, xr = false) {
+  vegUpdate(camera, xr = false, speed = 0) {
+    if (this.cone.speed(speed, xr)) this.veg.dirty = true;   // faster: coarser, shorter sides
     camera.updateMatrixWorld(); if (this.cone.follow(camera, xr)) this.veg.dirty = true;   // the tree bands depend on the view direction
     (this.eye || (this.eye = new THREE.Vector3())).setFromMatrixPosition(camera.matrixWorld);
     this.veg.update(camera); this.stats.vegDrawn = this.veg.stats.drawn;

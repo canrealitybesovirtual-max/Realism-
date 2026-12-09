@@ -69,12 +69,12 @@ export const TUNABLES = {
   diffRLock:  { label: 'Rear diff lock', group: 'Differentials', unit: '%', min: 35, max: 55, step: 5, def: 45, wide: ['diffs', [[10, 85], [5, 95]]] },
   centreSplit:{ label: 'Centre split (front)', group: 'Differentials', unit: '%', min: 50, max: 50, step: 1, def: 50, wide: ['diffs', [[40, 60], [30, 65]]] },
   centreLock: { label: 'Centre coupling', group: 'Differentials', unit: 'N m s', min: 300, max: 300, step: 25, def: 300, wide: ['diffs', [[150, 600], [100, 1000]]] },
-  finalDrive: { label: 'Final drive', group: 'Gearing', unit: ':1', min: 3.7, max: 5.2, step: 0.05, def: 4.3 },
+  finalDrive: { label: 'Final drive', group: 'Gearing', unit: ':1', min: 3.1, max: 5.2, step: 0.05, def: 4.3 },
   gear1:      { label: '1st gear', group: 'Gearing', unit: ':1', min: 2.4, max: 3.4, step: 0.01, def: 2.93, needs: ['gearbox', 1] },
   gear2:      { label: '2nd gear', group: 'Gearing', unit: ':1', min: 1.8, max: 2.7, step: 0.01, def: 2.29, needs: ['gearbox', 1] },
   gear3:      { label: '3rd gear', group: 'Gearing', unit: ':1', min: 1.4, max: 2.15, step: 0.01, def: 1.79, needs: ['gearbox', 1] },
-  gear4:      { label: '4th gear', group: 'Gearing', unit: ':1', min: 1.1, max: 1.75, step: 0.01, def: 1.4, needs: ['gearbox', 1] },
-  gear5:      { label: '5th gear', group: 'Gearing', unit: ':1', min: 0.85, max: 1.4, step: 0.01, def: 1.1, needs: ['gearbox', 1] },
+  gear4:      { label: '4th gear', group: 'Gearing', unit: ':1', min: 0.95, max: 1.75, step: 0.01, def: 1.4, needs: ['gearbox', 1] },
+  gear5:      { label: '5th gear', group: 'Gearing', unit: ':1', min: 0.72, max: 1.4, step: 0.01, def: 1.1, needs: ['gearbox', 1] },
   pressure:   { label: 'Tyre pressure', group: 'Tyres', unit: 'bar', min: 1.4, max: 2.6, step: 0.05, def: 2.0 },
 };
 // Tyre compounds: multipliers on the standard tyre of each surface (src/car/vehicle.js TYRE: the matching

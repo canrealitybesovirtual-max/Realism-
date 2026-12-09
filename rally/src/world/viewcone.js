@@ -33,18 +33,29 @@ export const VIEW_GLSL = /* glsl */`
 `;
 export class ViewCone {
   constructor(q) {
-    this.q = q; this.b = new THREE.Vector2(0, -1); this.vr = false; this.ver = 0; this.ok = false;
+    this.q = q; this.b = new THREE.Vector2(0, -1); this.vr = false; this.ver = 0; this.ok = false; this.k = 0;   // k: speed factor (speed())
     this.set(false);
     this.rs = new Float32Array(NB).fill(0); this.t = 0;
   }
   set(vr) {
-    this.vr = vr; const half = (vr ? 75 : 60) * D2R, taper = 30 * D2R;
+    // at speed the eye locks onto the road ahead and the sides streak past: the cone narrows (to 45 / 60 deg) and the
+    // sides get a shorter radius and coarser LOD (lodK, vegK), scaled by k
+    const k = this.k;
+    this.vr = vr; const half = ((vr ? 75 : 60) - 15 * k) * D2R, taper = 30 * D2R;
     this.cosA = Math.cos(half); this.cosS = Math.cos(half + taper);
     const q = this.q, V = q.view;
     // radii (m): forward, beside, behind. The rear keeps the near ring (LOD 0 / 1, shadows toward the sun) and the
     // mirrors' range (trees < 120 m on Quest, view 260 m on PC)
-    this.R = { f: V * (q.viewFwd ?? 1.35), s: V * 0.55, r: Math.max(200, Math.min(V * 0.4, 300)) };
+    this.R = { f: V * (q.viewFwd ?? 1.35), s: V * (0.55 - 0.15 * k), r: Math.max(200, Math.min(V * 0.4, 300)) };
     VIEWU.uViewB.value.z = this.cosA; VIEWU.uViewB.value.w = this.cosS;
+  }
+  // speed factor: 0 below 100 mph (44.7 m/s) .. 1 at 150 mph (67 m/s), in quarter steps with hysteresis so the
+  // streaming set changes a few times per run, not every frame; true when it changed
+  speed(v, vr = this.vr) {
+    const t = Math.min(1, Math.max(0, (v - 44.7) / 22.3)), k = this.k;
+    const n = Math.abs(t - k) > 0.175 ? Math.round(t * 4) / 4 : k;   // half a step + 0.05 of hysteresis
+    if (n === k) return false;
+    this.k = n; this.set(vr); this.ver++; return true;
   }
   // follow the camera / head; true when b moved (snap past SNAP deg)
   follow(camera, vr) {
@@ -63,9 +74,9 @@ export class ViewCone {
   // wanted streaming radius toward (dx, dz)
   radius(dx, dz) { const c = this.cos(dx, dz), s = sideOf(c, this), r = rearOf(c), R = this.R; return (R.f + (R.s - R.f) * s) * (1 - r) + R.r * r; }
   // chunk LOD distance factor: < 1 ahead (finer LOD farther out: the road ribbon and LOD 1 ground reach farther), > 1 beside / behind
-  lodK(dx, dz) { const c = this.cos(dx, dz); return 0.72 + 0.78 * Math.max(sideOf(c, this), rearOf(c)); }
-  // tree band factor: tree LOD distances are divided by it (1 ahead, 1.6 beside, 2 behind)
-  vegK(dx, dz) { const c = this.cos(dx, dz); return 1 + 0.6 * sideOf(c, this) + 0.4 * rearOf(c); }
+  lodK(dx, dz) { const c = this.cos(dx, dz); return 0.72 + Math.max((0.78 + 0.7 * this.k) * sideOf(c, this), 0.78 * rearOf(c)); }
+  // tree band factor: tree LOD distances are divided by it (1 ahead, 1.6 beside (2.5 at 150 mph), 2 behind)
+  vegK(dx, dz) { const c = this.cos(dx, dz); return 1 + (0.6 + 0.9 * this.k) * sideOf(c, this) + 0.4 * rearOf(c); }
   // streamed radius per bin: march from the eye through the chunk grid; drawn(cx, cz) -> 0 missing, 1 drawn but no
   // longer wanted, 2 drawn and wanted. Shrinks at once to what is drawn (never a hole), eases to what is wanted
   // (a chunk leaving is faded out before it is dropped, a chunk arriving fades in).

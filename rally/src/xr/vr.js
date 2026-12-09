@@ -319,7 +319,7 @@ export class VRSeat {
     this.hud.mesh.visible = true; this.drawHud(veh, st, road);
     this.haptics(dt, veh);
     this.vignette(dt, veh);
-    this.foveation(dt);
+    this.foveation(dt, veh);
     this.panel?.update();
   }
   // tracked hand joints -> quaternions (25, XRHand order = src/people/hands.js JOINTS); null if not all tracked
@@ -442,10 +442,14 @@ export class VRSeat {
     const s = Math.max(this.vigS, force); this.vig.material.uniforms.s.value = s; this.vig.visible = s > 0.02;
   }
   // ---- fixed foveation from the quality profile, raised while frames are late
-  foveation(dt) {
+  // and with speed: above 100 mph the periphery is a blur anyway, so it is shaded at lower resolution (up to full
+  // foveation at 150 mph)
+  foveation(dt, veh) {
     const xr = this.renderer.xr, target = 1 / (this.rate || (/quest/i.test(this.q.name) ? 72 : 90));
     this.dtAvg = this.dtAvg ? this.dtAvg * 0.95 + dt * 0.05 : dt;
-    const base = this.q.foveation || 0;
+    const sp = Math.min(1, Math.max(0, ((veh?.v.length() || 0) - 44.7) / 22.3));
+    const base = Math.max(this.q.foveation || 0, Math.round(sp * 4) / 4);
+    if (this.fov < base) { this.fov = base; xr.setFoveation(this.fov); this.fastT = 0; }
     if (this.dtAvg > target * 1.15) { this.slowT += dt; this.fastT = 0; } else if (this.dtAvg < target * 1.04) { this.fastT += dt; this.slowT = 0; } else { this.slowT = this.fastT = 0; }
     if (this.slowT > 1.5 && this.fov < 1) { this.fov = Math.min(1, this.fov + 0.15); xr.setFoveation(this.fov); this.slowT = 0; }
     else if (this.fastT > 10 && this.fov > base) { this.fov = Math.max(base, this.fov - 0.1); xr.setFoveation(this.fov); this.fastT = 0; }
