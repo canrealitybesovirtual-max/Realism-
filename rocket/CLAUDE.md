@@ -137,3 +137,9 @@ Planned (each later pass must add its part):
 - Hangar: F at the console on the VAB floor (fast travel 3). Craft stands 1:1 on the launcher platform. One canvas panel: PC on the left of the screen (free cursor, right-drag look, WASD fly), VR on the left controller with a right-hand ray. LAUNCH rolls out to your pad; the crew arm swings to the gantry level of the hatch (gates close the other levels).
 - Multiplayer v2 (`NET_PROTO` 2): craft JSON on hello / launch, compiled on the other side; packets carry CoM, attached chunks, burning engines (flames per engine), other pad's crew arm follows their craft.
 - Tested headless: Falcon 206 × 194 km (max-Q 45 kPa), Atlas 200 × 193 km (liftoff 1.6 G, max-Q 42 kPa), sounding hop 27 km, chutes ~1.7 G, touchdown 2.3 m/s; editor by real mouse clicks (panel, nodes, radial ×4, delete subtree, launch); multiplayer remote error 0.1-0.2 m, remote arm + flames.
+
+### Player character (done; in-game check needed)
+- `assets/cooper.glb` (282 KB): "Cooper" by Julien Hondaa, CC BY-SA 4.0 (credit on the start screen; adaptation shared under the same license). Grey, auto-rigged (19 joints, identity bind rotations) by `tools/make_avatar.py` from the user's file.
+- Motion: the user's baked Mixamo locomotion `../cqc/models/anim/mocap.json` (8 directions x walk / run / sprint + idle), blended by real speed and direction, phase advanced by stride so feet do not slide; two-bone leg IK to the clip ankles + knee poles. The rifle low-ready lean is eased to an upright walk (swing-twist: lean x0.35-0.6, facing kept).
+- Head from the head pose; VR hands by arm IK (0 cm error tested); PC arms swing against the legs; a lower head (VR crouch) drops the hips up to 0.5 m. Body yaw follows the head when moving or past ~50 degrees.
+- Tested headless: all gaits + crouch + hands screenshots; multiplayer avatar 0.1 m from the other player. No protocol change (NET_PROTO 2).

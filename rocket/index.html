@@ -25,6 +25,7 @@ h1{font-size:18px;margin:0 0 10px}
 <div id="start"><div><h1>Fly Me to the Moon — grey-box</h1><button id="bSolo">Play</button>  <button id="bHost">Host multiplayer</button>  <input id="iCode" size="5" maxlength="4" placeholder="code"> <button id="bJoin">Join</button>
 PC and VR play together: host on one, join with the 4-digit code on the other, then press ENTER VR in the headset.
 H shows all controls. N opens multiplayer in game.
+Crew figure: "Cooper" by Julien Hondaa, CC BY-SA 4.0 (adapted: rigged, grey). Motion: Mixamo locomotion.
 
 On foot: WASD walk, Shift run, mouse look, E/Q elevator up/down (or call),
 F interact (hangar console: design + launch · crew-arm hatch: board), 1-6 fast travel, B board now.
@@ -61,6 +62,8 @@ H close</div></div>
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
 
 // =============================================================== constants (SI, Float64)
 const MU = 3.986004418e14, RE = 6371000, OMEGA = 7.2921159e-5; // 464.6 m/s at the equator
@@ -1365,34 +1368,152 @@ function remoteVessel(fdt) {   // dead-reckon the other vessel to our clock; ble
   if (Array.isArray(m.fl) && rv.cc) for (const i of m.fl.slice(0, 64)) { const e = rv.cc.parts[i]; if (e?.eng) flameSet(flameAt(rv, nf++), e, +m.th || 0, alt); }
   for (let i = nf; i < rv.flames.length; i++) rv.flames[i].visible = false;
 }
-// ---- the other player's body: head and hands from the packet (VR) or synthesised at the sides (PC)
-function makeAvatar() {
-  const g = new THREE.Group(), body = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.9, 4, 12), MAT.crew);
-  const head = new THREE.Group(), skull = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 0.24), MAT.crew), visor = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.02), MAT.engine);
-  visor.position.set(0, 0.02, -0.12); head.add(skull, visor);
-  const hand = () => new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.17), MAT.inter);
-  g.add(body, head); const L = hand(), Rh = hand(); g.add(L, Rh);
-  Object.assign(g.userData, { body, head, L, R: Rh }); complexRoot.add(g); return g;
+// ---- player character: "Cooper" by Julien Hondaa (CC BY-SA 4.0), grey-boxed and rigged by tools/make_avatar.py.
+// Legs, hips and spine play the baked Mixamo locomotion (cqc/models/anim/mocap.json: 8 directions x walk / run / sprint, idle),
+// blended by real speed and direction; knees by two-bone IK to the clip's ankles and knee poles. Head from the player's head pose;
+// arms reach for VR hands with IK, or swing against the legs (PC). Bind rotations are identity, so a bone's world rotation = the clip delta.
+const AVA = { scene: null, clips: null, data: null, H: 1, BP: {}, Hc: 0.92 };
+async function avatarLoad() {
+  const [g, mc] = await Promise.all([new GLTFLoader().loadAsync('assets/cooper.glb'), fetch('../cqc/models/anim/mocap.json').then(r => r.json())]);
+  const raw = Uint8Array.from(atob(mc.data), c => c.charCodeAt(0));
+  Object.assign(AVA, { scene: g.scene, clips: mc.clips, H: mc.H, data: new Float32Array(raw.buffer), F: mc.F });
+  g.scene.updateMatrixWorld(true);
+  g.scene.traverse(o => { if (o.isBone) AVA.BP[o.name] = o.getWorldPosition(new THREE.Vector3()); if (o.isMesh) o.material = MAT.crew; });
+  AVA.Hc = AVA.BP.hips.y;
 }
-const AV_A = new THREE.Vector3(), AV_B = new THREE.Vector3(), AV_QA = new THREE.Quaternion(), AV_QB = new THREE.Quaternion();
-function remoteAvatar() {
-  const buf = NET.buf; if (!NET.live || !buf.length) { if (NET.av) NET.av.visible = false; return; }
-  const av = NET.av || (NET.av = makeAvatar()), u = av.userData;
-  // play back 100 ms behind the newest packet, interpolating between the two around that time
-  const tp = performance.now() - 100; let a = buf[0], b = buf[buf.length - 1];
-  for (let i = 0; i < buf.length - 1; i++) if (buf[i].at <= tp && buf[i + 1].at >= tp) { a = buf[i]; b = buf[i + 1]; break; }
-  const k = b.at > a.at ? clamp((tp - a.at) / (b.at - a.at), 0, 1) : 1;
-  av.visible = b.m === 'f'; if (!av.visible) return;
-  AV_A.fromArray(a.h).lerp(AV_B.fromArray(b.h), k); AV_QA.fromArray(a.h, 3).slerp(AV_QB.fromArray(b.h, 3), k);
-  u.head.position.copy(AV_A); u.head.quaternion.copy(AV_QA);
-  const feet = a.f[1] + (b.f[1] - a.f[1]) * k, yaw = Math.atan2(-(_a.set(0, 0, -1).applyQuaternion(AV_QA)).x, -_a.z);
-  const bh = Math.max(AV_A.y - 0.3 - feet, 0.6);
-  u.body.scale.set(1, bh / 1.3, 1); u.body.position.set(AV_A.x, feet + bh / 2, AV_A.z); u.body.rotation.set(0, yaw, 0);
-  for (const [mesh, key, side] of [[u.L, 'l', -1], [u.R, 'r', 1]]) {
-    if (b[key] && a[key]) { mesh.position.fromArray(a[key]).lerp(AV_B.fromArray(b[key]), k); mesh.quaternion.fromArray(a[key], 3).slerp(AV_QB.fromArray(b[key], 3), k); }
-    else { mesh.position.set(side * 0.27, 0, -0.05).applyAxisAngle(Y_AXIS, yaw).add(_b.set(AV_A.x, feet + bh * 0.48, AV_A.z)); mesh.rotation.set(0, yaw, 0); }
+function makeAvatar() {
+  const g = skClone(AVA.scene), B = {};
+  g.traverse(o => { if (o.isBone) B[o.name] = o; if (o.isMesh) o.frustumCulled = false; });   // skinned bounds do not follow the bones
+  complexRoot.add(g);
+  return { g, B, phase: 0, idlePh: 0, yaw: 0, pos: new THREE.Vector3(), prev: null, vel: new THREE.Vector3() };
+}
+const MS = [0, 1, 2, 3, 4, 5].map(() => new Float32Array(35)), MW = new Float32Array(35), MI = new Float32Array(35);
+const MQ = [3, 7, 11, 21, 31];
+function mcSample(clip, ph, out) {   // one clip at phase 0..1, frames interpolated (quaternion signs are continuous within a clip)
+  const D = AVA.data, n = clip.n, x = (ph - Math.floor(ph)) * n, i0 = Math.floor(x) % n, i1 = (i0 + 1) % n, t = x - Math.floor(x);
+  const a = clip.off + i0 * 35, b = clip.off + i1 * 35;
+  for (let k = 0; k < 35; k++) out[k] = D[a + k] + (D[b + k] - D[a + k]) * t;
+  return out;
+}
+function mcMix(a, b, t, out) {   // blend two frames; quaternions on the same hemisphere first
+  for (let k = 0; k < 35; k++) out[k] = a[k] + (b[k] - a[k]) * t;
+  for (const q of MQ) if (a[q] * b[q] + a[q + 1] * b[q + 1] + a[q + 2] * b[q + 2] + a[q + 3] * b[q + 3] < 0)
+    for (let k = 0; k < 4; k++) out[q + k] = a[q + k] + (-b[q + k] - a[q + k]) * t;
+  return out;
+}
+function locomotion(av, s, dir, dt) {   // frame for speed s (m/s) and direction dir (0 forward, + to his right)
+  const C = AVA.clips, k = AVA.Hc / AVA.H, dk = ((dir / (Math.PI / 4)) % 8 + 8) % 8, d0 = Math.floor(dk) % 8, d1 = (d0 + 1) % 8, td = dk - Math.floor(dk);
+  const G = ['walk', 'run', 'sprint'], sp = G.map(g => C[g + '0'].spd * k);
+  let gi = 0, tg = 0; if (s > sp[1]) { gi = 1; tg = clamp((s - sp[1]) / (sp[2] - sp[1]), 0, 1); } else if (s > sp[0]) tg = (s - sp[0]) / (sp[1] - sp[0]);
+  const cA0 = C[G[gi] + d0], cA1 = C[G[gi] + d1], cB0 = C[G[gi + 1] + d0], cB1 = C[G[gi + 1] + d1];
+  const stride = ((cA0.spd * cA0.dur) * (1 - tg) + (cB0.spd * cB0.dur) * tg) * k;   // metres per cycle at this blend
+  av.phase = (av.phase + dt * s / stride) % 1;
+  mcMix(mcMix(mcSample(cA0, av.phase, MS[0]), mcSample(cA1, av.phase, MS[1]), td, MS[2]), mcMix(mcSample(cB0, av.phase, MS[3]), mcSample(cB1, av.phase, MS[4]), td, MS[5]), tg, MW);
+  av.idlePh = (av.idlePh + dt / C.idle.dur) % 1;
+  return mcMix(mcSample(C.idle, av.idlePh, MI), MW, clamp(s / 0.4, 0, 1), MS[0]);
+}
+const AQ = { yaw: new THREE.Quaternion(), hips: new THREE.Quaternion(), w: new THREE.Quaternion(), t: new THREE.Quaternion(), s: new THREE.Quaternion(), c: new THREE.Quaternion(), tw: new THREE.Quaternion() };
+const Q_ID = new THREE.Quaternion();
+function unlean(q, k) {   // swing-twist about Y: keep the twist (facing), scale the swing (lean) by k
+  const tw = AQ.tw.set(0, q.y, 0, q.w).normalize();
+  return q.multiply(tw.invert()).slerp(Q_ID, 1 - k).multiply(tw.invert());
+}
+const AV = { a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3(), pole: new THREE.Vector3() };
+const qOf = (f, o, q) => q.set(f[o], f[o + 1], f[o + 2], f[o + 3]).normalize();
+const IK = { ax: new THREE.Vector3(), pp: new THREE.Vector3(), knee: new THREE.Vector3(), tgt: new THREE.Vector3(), bd: new THREE.Vector3(), nd: new THREE.Vector3(),
+  x: new THREE.Vector3(), y: new THREE.Vector3(), m: new THREE.Matrix4(), m2: new THREE.Matrix4(), qU: new THREE.Quaternion(), qL: new THREE.Quaternion() };
+function basisOf(d, u, m) { IK.x.crossVectors(u, d).normalize(); IK.y.crossVectors(d, IK.x); return m.makeBasis(IK.x, IK.y, d); }
+function aimQ(bindDir, bindUp, dir, up, out) {   // rotation taking bindDir -> dir, with bindUp turned toward up (twist)
+  basisOf(bindDir, bindUp, IK.m2); basisOf(dir, up, IK.m);
+  return out.setFromRotationMatrix(IK.m.multiply(IK.m2.transpose()));
+}
+function limbIK(B, upper, lower, end, root, target, pole, bindUp, parentW, endW) {   // two-bone IK in the avatar frame; endW = end bone world rotation
+  const BP = AVA.BP, L1 = BP[upper].distanceTo(BP[lower]), L2 = BP[lower].distanceTo(BP[end]);
+  const ax = IK.ax.copy(target).sub(root), d = clamp(ax.length(), 0.05, L1 + L2 - 1e-4); ax.normalize();
+  const along = (L1 * L1 - L2 * L2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, L1 * L1 - along * along));
+  const pp = IK.pp.copy(pole).addScaledVector(ax, -pole.dot(ax)).normalize();
+  const knee = IK.knee.copy(root).addScaledVector(ax, along).addScaledVector(pp, h), tgt = IK.tgt.copy(root).addScaledVector(ax, d);
+  aimQ(IK.bd.copy(BP[lower]).sub(BP[upper]).normalize(), bindUp, IK.nd.copy(knee).sub(root).normalize(), pp, IK.qU);
+  aimQ(IK.bd.copy(BP[end]).sub(BP[lower]).normalize(), bindUp, IK.nd.copy(tgt).sub(knee).normalize(), pp, IK.qL);
+  B[upper].quaternion.copy(parentW).invert().multiply(IK.qU);
+  B[lower].quaternion.copy(IK.qU).invert().multiply(IK.qL);
+  B[end].quaternion.copy(IK.qL).invert().multiply(endW);
+}
+const BIND_FWD = new THREE.Vector3(0, 0, -1), BIND_BACK = new THREE.Vector3(0, 0, 1), QX90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+const AW = { chest: new THREE.Quaternion(), arm: new THREE.Quaternion(), hand: new THREE.Quaternion(), tg: new THREE.Vector3(), cp: new THREE.Vector3(), root: new THREE.Vector3() };
+function avatarPose(av, x, feet, z, headPos, headQ, hands, dt) {   // site-local feet, head pose; hands: [left, right] grip poses or null
+  const B = av.B, BP = AVA.BP, Hc = AVA.Hc;
+  // velocity (smoothed) and body yaw: follows the head when moving or past 50 degrees of neck twist
+  av.pos.set(x, feet, z);
+  if (av.prev) { AV.a.copy(av.pos).sub(av.prev).divideScalar(Math.max(dt, 1e-3)); AV.a.y = 0; if (AV.a.length() > 20) AV.a.set(0, 0, 0); av.vel.lerp(AV.a, 1 - Math.exp(-dt / 0.15)); }
+  av.prev = (av.prev || new THREE.Vector3()).copy(av.pos);
+  const hf = AV.b.set(0, 0, -1).applyQuaternion(headQ), hy = Math.atan2(-hf.x, -hf.z), s = av.vel.length();
+  let dy = hy - av.yaw; dy -= Math.round(dy / (2 * Math.PI)) * 2 * Math.PI;
+  if (s > 0.3 || Math.abs(dy) > 0.9) av.yaw += dy * (1 - Math.exp(-dt / 0.25));
+  const yq = AQ.yaw.setFromAxisAngle(Y_AXIS, av.yaw), cy = Math.cos(av.yaw), sy = Math.sin(av.yaw);
+  const vf = -(av.vel.x * -sy + av.vel.z * cy), vr = av.vel.x * cy + av.vel.z * -sy;   // his forward (-Z) and right (+X)
+  const f = locomotion(av, s, Math.atan2(vr, vf), dt);
+  // crouch: a lower head drops the hips (VR), the legs bend through IK
+  const drop = clamp(feet + BP.head.y + 0.08 - headPos.y, 0, 0.5);
+  av.g.position.set(x, feet, z);
+  // the clips are a rifle low-ready gait: lean and hip drop eased toward an unarmed upright walk; facing twists kept
+  const hp = qOf(f, 3, AQ.hips), sp = AQ.s.copy(hp).multiply(qOf(f, 7, AQ.w)), ch = AQ.c.copy(sp).multiply(qOf(f, 11, AQ.w));
+  unlean(hp, 0.6); unlean(sp, 0.35); unlean(ch, 0.35);
+  B.spine.quaternion.copy(hp).invert().multiply(sp); B.chest.quaternion.copy(sp).invert().multiply(ch);
+  const hipW = hp.premultiply(yq), hipY = f[1] * Hc;
+  B.hips.position.set(f[0] * Hc, hipY + 0.35 * Math.max(0, 0.97 * Hc - hipY) - drop, f[2] * Hc).applyQuaternion(yq); B.hips.quaternion.copy(hipW);
+  for (const [s1, o] of [['L', 15], ['R', 25]]) {
+    const root = AW.root.copy(BP['thigh' + s1]).sub(BP.hips).applyQuaternion(hipW).add(B.hips.position);
+    const tgt = AW.tg.set(f[o] * Hc, f[o + 1] * Hc + BP['foot' + s1].y, f[o + 2] * Hc).applyQuaternion(yq);
+    const pole = AV.pole.set(f[o + 3], f[o + 4], f[o + 5]).applyQuaternion(yq);
+    limbIK(B, 'thigh' + s1, 'calf' + s1, 'foot' + s1, root, tgt, pole, BIND_FWD, hipW, qOf(f, o + 6, AQ.w).premultiply(yq));
+  }
+  // chest world, then head / neck from the head pose (avatar frame = site frame minus the feet)
+  const chestW = AW.chest.copy(hipW).multiply(B.spine.quaternion).multiply(B.chest.quaternion);
+  B.neck.quaternion.copy(chestW).invert().multiply(AQ.w.copy(chestW).slerp(headQ, 0.45));
+  B.head.quaternion.copy(chestW).multiply(B.neck.quaternion).invert().multiply(headQ);
+  // arms: chest position, shoulders, then IK to the hands or a walking swing
+  const cp = AW.cp.copy(BP.spine).sub(BP.hips).applyQuaternion(hipW).add(B.hips.position).add(AV.a.copy(BP.chest).sub(BP.spine).applyQuaternion(AQ.t.copy(hipW).multiply(B.spine.quaternion)));
+  const amp = 0.35 * Math.min(1, s / 3), sw = Math.cos(2 * Math.PI * av.phase);
+  for (const [s1, side, hi] of [['L', -1, 0], ['R', 1, 1]]) {
+    const sh = AW.root.copy(BP['arm' + s1]).sub(BP.chest).applyQuaternion(chestW).add(cp);
+    const hand = hands?.[hi];
+    if (hand) {
+      AW.tg.fromArray(hand).sub(AV.c.set(x, feet, z));
+      limbIK(B, 'arm' + s1, 'fore' + s1, 'hand' + s1, sh, AW.tg, AV.pole.set(side * 0.6, -0.4, 0.7).applyQuaternion(yq), BIND_BACK, chestW, AW.hand.fromArray(hand, 3).multiply(QX90));
+    } else {
+      const a = side * amp * sw;   // left arm back when the left foot is forward (phase 0)
+      AW.arm.setFromAxisAngle(AV.d.set(1, 0, 0), a).premultiply(yq);
+      B['arm' + s1].quaternion.copy(chestW).invert().multiply(AW.arm);
+      B['fore' + s1].quaternion.setFromAxisAngle(AV.d.set(1, 0, 0), 0.15 + amp * (0.5 + 0.5 * sw * side));
+      B['hand' + s1].quaternion.identity();
+    }
   }
 }
+const AVR = { h: new THREE.Vector3(), q: new THREE.Quaternion(), p1: new THREE.Quaternion(), p2: new THREE.Quaternion(), L: new Array(7), R: new Array(7), hands: [null, null], last: 0 };
+function lerpPose(a, b, k, out) {   // [x y z qx qy qz qw]: position lerp, rotation slerp
+  for (let i = 0; i < 3; i++) out[i] = a[i] + (b[i] - a[i]) * k;
+  AVR.p1.fromArray(a, 3).slerp(AVR.p2.fromArray(b, 3), k).toArray(out, 3); return out;
+}
+function remoteAvatar() {
+  const buf = NET.buf, now = performance.now(), dt = Math.min(0.1, (now - (AVR.last || now)) / 1000); AVR.last = now;
+  if (!NET.live || !buf.length || !AVA.scene) { if (NET.av) NET.av.g.visible = false; return; }
+  const av = NET.av || (NET.av = makeAvatar());
+  // play back 100 ms behind the newest packet, interpolating between the two around that time
+  const tp = now - 100; let a = buf[0], b = buf[buf.length - 1];
+  for (let i = 0; i < buf.length - 1; i++) if (buf[i].at <= tp && buf[i + 1].at >= tp) { a = buf[i]; b = buf[i + 1]; break; }
+  const k = b.at > a.at ? clamp((tp - a.at) / (b.at - a.at), 0, 1) : 1;
+  av.g.visible = b.m === 'f'; if (!av.g.visible) { av.prev = null; return; }
+  AVR.h.fromArray(a.h).lerp(AV.a.fromArray(b.h), k); AVR.q.fromArray(a.h, 3).slerp(AQ.t.fromArray(b.h, 3), k);
+  const hq = AVR.q;
+  const feet = a.f[1] + (b.f[1] - a.f[1]) * k;
+  AVR.hands[0] = a.l && b.l ? lerpPose(a.l, b.l, k, AVR.L) : null; AVR.hands[1] = a.r && b.r ? lerpPose(a.r, b.r, k, AVR.R) : null;
+  // body stands under the neck: 8 cm behind the eyes along the horizontal view
+  const fw = AV.b.set(0, 0, -1).applyQuaternion(hq); fw.y = 0; fw.normalize();
+  avatarPose(av, AVR.h.x - fw.x * 0.08, feet, AVR.h.z - fw.z * 0.08, AVR.h, hq, AVR.hands, dt);
+}
+
+avatarLoad().catch(e => console.warn('avatar not loaded:', e.message));   // the game runs without it; the other player is then unseen
 
 // =============================================================== VR input (Quest-style controllers)
 const XR = { src: [null, null], prev: {}, hud: null, ctx: null, tex: null, rays: [], rightRay: null, leftGrip: null };
@@ -1981,7 +2102,7 @@ if (TEST) window.__sim = { vessel, C, P, ORB, elements, stage, board, keys, debr
   coast(sec) { keplerStep(vessel.r, vessel.v, sec); simT += sec; updateEarth(); },
   walk(code, sec) { keys.add(code); const n = Math.round(sec * 60); for (let i = 0; i < n; i++) updateFoot(1 / 60); keys.delete(code); },
   liftKey, surfaceBelow, mode: () => mode, ED, PRESETS, compileCraft, dvSim, poolsOf, edEnter, edExit, edLaunch, edPress, edRelease, edDelete, edNodes, edPointer, interact,
-  setCraft(c) { LAUNCH_CRAFT = c; resetVessel(); }, NET, origin, patches, netHost, netJoin, myPad: () => myPad, warp: () => NET.effW, get av() { return NET.av; }, get rv() { return NET.rv; }, warpIdx: v => warpIdx = v, setCam(p, y, d) { camPitch = p; camYaw = y; camDist = d; } };
+  setCraft(c) { LAUNCH_CRAFT = c; resetVessel(); }, NET, origin, patches, netHost, netJoin, myPad: () => myPad, warp: () => NET.effW, get av() { return NET.av; }, AVA, makeAvatar, avatarPose, renderer, scene, camera, get rv() { return NET.rv; }, warpIdx: v => warpIdx = v, setCam(p, y, d) { camPitch = p; camYaw = y; camDist = d; } };
 </script>
 </body>
 </html>
