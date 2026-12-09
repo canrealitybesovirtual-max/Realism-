@@ -1,7 +1,7 @@
 // Lighting / atmosphere / post (docs/VISUALS.md). Everything here is about depth and light.
 //
 //  Sun shadows: hand-rolled cascaded shadow maps (3 x 2048 to 240 m on PC, 2 x 1024 to 70 m on
-//    Quest). Each cascade is a bounding sphere of a slice of the view frustum (desktop camera or
+//    Quest), plus a small map around the player's car (6.6 m square; see SunCascades). Each cascade is a bounding sphere of a slice of the view frustum (desktop camera or
 //    the XR union frustum), so its size never changes with camera rotation, and its centre snaps
 //    to whole shadow texels in light space: no shimmer when driving or turning. Cascade lights
 //    1..n are dark (intensity 0); only light 0 (the sun) lights, and the shader picks, per
@@ -33,7 +33,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 const f4 = n => (+n).toFixed(6), v3 = a => `vec3(${a.map(f4).join(',')})`;
 export const LOOK = {
   sunDir: new THREE.Vector3(-0.45, 0.62, 0.35).normalize(),
-  shadows: null, near: null, casterLod: new Map(), shadowOnly: new Set(), composer: null, ao: null, prepped: new WeakSet(), atmo: null, skyInfo: null, falloff: 0.01,
+  shadows: null, focus: null, near: null, casterLod: new Map(), shadowOnly: new Set(), composer: null, ao: null, prepped: new WeakSet(), atmo: null, skyInfo: null, falloff: 0.01,
   // called by sky.js once the sky is known: fog / aerial perspective colours
   setAtmosphere(a) { this.atmo = a; installAtmosphere(); },
   atmoGLSL() { return atmoGLSL(this.atmo); },
@@ -117,10 +117,22 @@ function patchChunks(nCascades) {
 	{
 		directionalLight = directionalLights[ 0 ];
 		getDirectionalLightInfo( directionalLight, directLight );
-		float sunSh = 0.0, sunRem = 1.0;
+		float sunSh = 0.0, sunRem = 1.0, sunCar = 1.0;
 		if ( directLight.visible && receiveShadow ) {
 			#pragma unroll_loop_start
 			for ( int i = 0; i < NUM_DIR_LIGHT_SHADOWS; i ++ ) {
+				#if ( UNROLLED_LOOP_INDEX < SUN_FOCUS )
+				{	// the car's own square (it holds only the car): multiplied onto whichever cascade shades the rest
+					vec4 scw = vDirectionalShadowCoord[ i ];
+					vec3 sc = scw.xyz / scw.w;
+					vec2 e2 = min( sc.xy, 1.0 - sc.xy );
+					float edge = min( e2.x, e2.y );
+					if ( edge > 0.0 && sc.z <= 1.0 ) {
+						directionalLightShadow = directionalLightShadows[ i ];
+						sunCar = mix( 1.0, getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, scw ), smoothstep( 0.0, 0.04, edge ) );
+					}
+				}
+				#else
 				if ( sunRem > 0.001 ) {
 					vec4 scw = vDirectionalShadowCoord[ i ];
 					vec3 sc = scw.xyz / scw.w;
@@ -133,10 +145,11 @@ function patchChunks(nCascades) {
 						sunSh += sunRem * w * s; sunRem *= 1.0 - w;
 					}
 				}
+				#endif
 			}
 			#pragma unroll_loop_end
 		}
-		directLight.color *= sunSh + sunRem;
+		directLight.color *= ( sunSh + sunRem ) * sunCar;
 		RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
 	}
 	#if ( NUM_DIR_LIGHTS > NUM_DIR_LIGHT_SHADOWS )
@@ -153,7 +166,7 @@ ${dirBlock}
 #endif
 `;
   C.lights_fragment_begin = C.lights_fragment_begin.slice(0, a) + casc + C.lights_fragment_begin.slice(b);
-  C.lights_pars_begin = `#ifndef SUN_CASCADES\n#define SUN_CASCADES ${nCascades}\n#endif\n` + C.lights_pars_begin;
+  C.lights_pars_begin = `#ifndef SUN_CASCADES\n#define SUN_CASCADES ${nCascades}\n#define SUN_FOCUS 0\n#endif\n` + C.lights_pars_begin;
   // 2. specular AA: widen roughness by the screen-space variance of the (normal-mapped) normal
   const rOld = 'material.roughness = max( roughnessFactor, 0.0525 );material.roughness += geometryRoughness;';
   if (C.lights_physical_fragment.includes(rOld)) C.lights_physical_fragment = C.lights_physical_fragment.replace(rOld, /* glsl */`
@@ -179,21 +192,31 @@ export function installFog(sunDir, falloff = 0.01, nCascades = 3) {
 
 // ---- cascaded sun shadows ------------------------------------------------------------------------
 const _inv = new THREE.Matrix4(), _v = new THREE.Vector3(), _c = new THREE.Vector3(), _X = new THREE.Vector3(), _Y = new THREE.Vector3();
+// Car square (q.carShadow > 0): light 0 renders only the player's car (LOOK.focus: hull proxy, tyres, crew) into a
+// small fixed square around it (half-size q.carShadowR), every frame. In light space a caster's shadow keeps its
+// (x, y), so the car's whole shadow, on the road at any distance below, lies inside the car's own footprint. The
+// shader multiplies this map onto whichever frustum cascade shades the fragment (those leave the car out,
+// CasterSets.skipFocus): the car's shadow on the road and in the cabin comes at ~6 mm (Quest, 1024) / ~3 mm (PC,
+// 2048) texels instead of the near cascade's 3-4 cm, with no seam (the trees still come from the cascades), and
+// the car's ~25k-triangle hull and the crew go into one small map instead of every cascade.
+// Light index i: the car square first (i < F), then the frustum cascades j = i - F (splits / near-to-far).
 export class SunCascades {
   constructor(scene, sun, q) {
-    this.n = q.cascades; this.size = q.shadows; this.sun = sun; this.frame = 0; this.dir = LOOK.sunDir;
-    const far = q.shadowFar, nearS = 0.5, lam = 0.78; this.splits = [0.05];
-    for (let i = 1; i < this.n; i++) { const lg = nearS * (far / nearS) ** (i / this.n), un = nearS + (far - nearS) * i / this.n; this.splits.push(lam * lg + (1 - lam) * un); }
+    this.F = q.carShadow > 0 ? 1 : 0; this.nf = q.cascades; this.n = this.nf + this.F;
+    this.size = q.shadows; this.sun = sun; this.frame = 0; this.dir = LOOK.sunDir; this.focusR = q.carShadowR || 3.3;
+    const far = q.shadowFar, nearS = 0.5, lam = 0.78, nf = this.nf; this.splits = [0.05];
+    for (let i = 1; i < nf; i++) { const lg = nearS * (far / nearS) ** (i / nf), un = nearS + (far - nearS) * i / nf; this.splits.push(lam * lg + (1 - lam) * un); }
     this.splits.push(far);
-    // reach toward the sun for casters above the cascade: tallest trees (~40 m) for the near ones,
-    // ridges for the last; kept short because every chunk the column touches is drawn into the map
+    // reach toward the sun for casters above the cascade: tallest trees (~40 m) for the near ones, ridges for the
+    // last; kept short because every chunk the column touches is drawn into the map (the car's square: the car only)
     const sinE = Math.max(0.2, this.dir.y);
-    this.up = this.splits.slice(1).map((_, i) => Math.min(420, (i === this.n - 1 && this.n > 2 ? 140 : i === 0 ? 38 : 60) / sinE));
-    this.period = q.shadowLazy || this.splits.map(() => 1);   // re-render every k frames per cascade
+    const upF = this.splits.slice(1).map((_, j) => Math.min(420, (j === nf - 1 && nf > 2 ? 140 : j === 0 ? 38 : 60) / sinE));
+    this.up = [...(this.F ? [2] : []), ...upF];
+    this.period = [...(this.F ? [1] : []), ...(q.shadowLazy || upF.map(() => 1))];   // re-render every k frames per cascade
     this.lights = []; this.r = [];
     for (let i = 0; i < this.n; i++) {
-      const l = i === 0 ? sun : new THREE.DirectionalLight(sun.color, 0);
-      l.castShadow = true; l.shadow.mapSize.set(this.size, this.size); l.shadow.autoUpdate = false; l.shadow.needsUpdate = true;
+      const l = i === 0 ? sun : new THREE.DirectionalLight(sun.color, 0), sz = i < this.F ? q.carShadow : this.size;
+      l.castShadow = true; l.shadow.mapSize.set(sz, sz); l.shadow.autoUpdate = false; l.shadow.needsUpdate = true;
       l.shadow.radius = 1; l.shadow.blurSamples = 8;
       if (i > 0) scene.add(l, l.target);
       this.lights.push(l); this.r.push(0);
@@ -201,8 +224,9 @@ export class SunCascades {
     _X.crossVectors(new THREE.Vector3(0, 1, 0), this.dir); if (_X.lengthSq() < 1e-6) _X.set(1, 0, 0); _X.normalize(); _Y.crossVectors(this.dir, _X).normalize();
     this.X = _X.clone(); this.Y = _Y.clone();
     this.unit = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-    this.box = this.splits.slice(1).map(() => new Float64Array(6)); this.fwd = new THREE.Vector3(0, 0, -1);
+    this.box = this.lights.map(() => new Float64Array(6)); this.fwd = new THREE.Vector3(0, 0, -1);
     this.cheap = q.texQ === 'lo';     // Quest: coarser cascades draw the cheapest geometric LOD
+    this.focus = null;                // the player's car root (addShadowOnly)
   }
   // unit-depth frustum corner rays of the (possibly XR union) projection
   corners(cam) {
@@ -220,13 +244,14 @@ export class SunCascades {
     // the same light-space x, y, so this bounds what each cascade needs to draw
     const mw = cam.matrixWorld; this.fwd.set(-mw.elements[8], -mw.elements[9], -mw.elements[10]).normalize();
     (this.eye || (this.eye = new THREE.Vector3())).setFromMatrixPosition(mw);
-    for (let i = 0; i < this.n; i++) { const bx = this.box[i]; bx.fill(0); bx[0] = bx[2] = bx[4] = 1e9; bx[1] = bx[3] = bx[5] = -1e9;
-      for (const d of [this.splits[i], this.splits[i + 1]]) for (const p of u) { _v.set(p.x * d, p.y * d, -d).applyMatrix4(mw);
+    for (let j = 0; j < this.nf; j++) { const bx = this.box[j + this.F]; bx.fill(0); bx[0] = bx[2] = bx[4] = 1e9; bx[1] = bx[3] = bx[5] = -1e9;
+      for (const d of [this.splits[j], this.splits[j + 1]]) for (const p of u) { _v.set(p.x * d, p.y * d, -d).applyMatrix4(mw);
         const x = _v.dot(this.X), y = _v.dot(this.Y), z = _v.dot(this.dir); bx[0] = Math.min(bx[0], x); bx[1] = Math.max(bx[1], x); bx[2] = Math.min(bx[2], y); bx[3] = Math.max(bx[3], y); bx[4] = Math.min(bx[4], z); bx[5] = Math.max(bx[5], z); } }
+    if (this.F) this.updateFocus();
     let k2 = 0; for (const p of u) k2 = Math.max(k2, (p.x - cx) ** 2 + (p.y - cy) ** 2);
-    for (let i = 0; i < this.n; i++) {
+    for (let i = this.F; i < this.n; i++) {
       if ((this.frame + i) % this.period[i] !== 0 && this.r[i] > 0) continue;
-      const d0 = this.splits[i], d1 = this.splits[i + 1];
+      const d0 = this.splits[i - this.F], d1 = this.splits[i - this.F + 1];
       const dc = Math.min(d1, (d0 + d1) * (1 + k2) / 2);
       let r = 0; _c.set(cx * dc, cy * dc, -dc);
       for (const d of [d0, d1]) for (const p of u) r = Math.max(r, _v.set(p.x * d, p.y * d, -d).distanceTo(_c));
@@ -243,6 +268,20 @@ export class SunCascades {
       sh.bias = -0.6 * texel / (cam2.far - cam2.near); sh.normalBias = 1.6 * texel;
       sh.needsUpdate = true;
     }
+  }
+  // the car's square: centred on the car (the camera until it exists), snapped to whole texels like the others; its
+  // depth range reaches DEEP m below the car so a shadow thrown down a slope / off a crest is still inside it
+  updateFocus() {
+    const L = this.lights[0], sh = L.shadow, cam2 = sh.camera, R = this.focusR, DEEP = 40;
+    if (this.r[0] !== R) { this.r[0] = R; Object.assign(cam2, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 2 * R + this.up[0] + 6 + DEEP }); cam2.updateProjectionMatrix(); }
+    if (this.focus?.parent) { this.focus.updateWorldMatrix(true, false); _c.setFromMatrixPosition(this.focus.matrixWorld); } else _c.copy(this.eye);
+    const texel = 2 * R / sh.mapSize.x;
+    let x = _c.dot(this.X), y = _c.dot(this.Y); const z = _c.dot(this.dir);
+    x = Math.round(x / texel) * texel; y = Math.round(y / texel) * texel;
+    L.target.position.copy(this.X).multiplyScalar(x).addScaledVector(this.Y, y).addScaledVector(this.dir, z);
+    L.position.copy(L.target.position).addScaledVector(this.dir, R + this.up[0]);
+    sh.bias = -0.6 * texel / (cam2.far - cam2.near); sh.normalBias = 1.6 * texel;
+    sh.needsUpdate = true;
   }
 }
 
@@ -287,9 +326,10 @@ class CasterSets {
   // warm-up (while the stage loads): a proxy for every caster part of every cascade, drawn (count 0) for a
   // few frames, so each shadow-depth program compiles now and not when that kind first casts mid-stage
   warmUp() {
-    for (const set of this.sets) for (const P of this.pools) for (const K of P.kinds || []) for (const b of K.bands) for (const x of b.parts) if (x.shadow) this.proxyFor(set, x.geo, x.mat, x.depthMat);
+    const F = LOOK.shadows?.F || 0;
+    for (const set of this.sets.slice(F)) for (const P of this.pools) for (const K of P.kinds || []) for (const b of K.bands) for (const x of b.parts) if (x.shadow) this.proxyFor(set, x.geo, x.mat, x.depthMat);
     const pm = new Set(); for (const P of this.pools) for (const K of P.kinds || []) for (const b of K.bands) for (const m of b.meshes || []) pm.add(m);
-    this.sets.forEach((set, i) => { for (const o of this.src) if (!pm.has(o)) { const lw = i > 0 ? LOOK.casterLod.get(o.geometry) : null; this.proxyFor(set, lw ? lw.geo : o.geometry, lw ? lw.mat : o.material, o.customDepthMaterial); } });   // other instanced casters (stage dressing)
+    this.sets.forEach((set, i) => { if (i < F) return; for (const o of this.src) if (!pm.has(o)) { const lw = i - F > 0 ? LOOK.casterLod.get(o.geometry) : null; this.proxyFor(set, lw ? lw.geo : o.geometry, lw ? lw.mat : o.material, o.customDepthMaterial); } });   // other instanced casters (stage dressing)
     this.warmN = 4;
   }
   update(S) {
@@ -309,16 +349,17 @@ class CasterSets {
     // together on each reclassification was the main caster-update spike
     for (const P of this.pools) { pv += P.ver || 0; for (const K of P.kinds || []) for (const b of K.bands) for (const m of b.meshes || []) poolMeshes.add(m); }
     let rebuilt = false;
-    for (let i = 0; i < this.sets.length; i++) {
+    for (let i = S.F; i < this.sets.length; i++) {   // the car's square draws the car alone (no proxies)
       const set = this.sets[i], L = S.lights[i], R = S.r[i], c = L.target.position;
       const cx = c.dot(S.X), cy = c.dot(S.Y), cz = c.dot(S.dir), mv = Math.max(Math.abs(cx - set.c[0]), Math.abs(cy - set.c[1]), Math.abs(cz - set.c[2]));
+      const lvl = i - S.F;   // frustum cascade index
       if (mv < R * 0.1 && R === set.R && set.ver === this.ver + pv && S.fwd.dot(set.fwd) > 0.985) continue;
       if (rebuilt && set.R) continue;   // one cascade per frame (the others' margins cover a frame's travel)
       rebuilt = true;
       set.c[0] = cx; set.c[1] = cy; set.c[2] = cz; set.R = R; set.ver = this.ver + pv; set.fwd.copy(S.fwd);
       // footprint of the slice in light space, widened by what the camera may still move / turn
       // before the next rebuild (a tenth of the cascade, ~10 deg)
-      const bx = S.box[i], mg = R * 0.22 + 6, x0 = bx[0] - mg, x1 = bx[1] + mg, y0 = bx[2] - mg, y1 = bx[3] + mg, lo = bx[4] - mg, hi = bx[5] + mg + S.up[i], lod = i > 0 ? LOOK.casterLod : null;
+      const bx = S.box[i], mg = R * 0.22 + 6, x0 = bx[0] - mg, x1 = bx[1] + mg, y0 = bx[2] - mg, y1 = bx[3] + mg, lo = bx[4] - mg, hi = bx[5] + mg + S.up[i], lod = lvl > 0 ? LOOK.casterLod : null;
       const inCol = (x, y, z, rad) => { const u = x * S.X.x + y * S.X.y + z * S.X.z, v = x * S.Y.x + y * S.Y.y + z * S.Y.z, w = x * S.dir.x + y * S.dir.y + z * S.dir.z;
         return u > x0 - rad && u < x1 + rad && v > y0 - rad && v < y1 + rad && w > lo - rad && w < hi + rad; };
       for (const p of set.proxy.values()) p.count = 0;
@@ -343,7 +384,7 @@ class CasterSets {
         K.bands.forEach((b, bi) => {
           // Quest (S.cheap): every cascade, the near one too, draws the cheapest geometric LOD (a 1024 map cannot show
           // the difference); kinds whose cheap LOD casts nothing (rocks, shrubs: LOD0 only) keep their own band
-          const ub = (i === 0 && !S.cheap) || bi > lastGeo ? bi : S.cheap ? lastGeo : Math.min(bi + i, lastGeo);
+          const ub = (lvl === 0 && !S.cheap) || bi > lastGeo ? bi : S.cheap ? lastGeo : Math.min(bi + lvl, lastGeo);
           let parts = (K.bands[ub] || b).parts.filter(x => x.shadow); if (!parts.length && ub !== bi) parts = b.parts.filter(x => x.shadow);
           if (!parts.length) return;
           const prox = parts.map(x => this.proxyFor(set, x.geo, x.mat, x.depthMat));
@@ -365,9 +406,19 @@ class CasterSets {
   }
   // while cascade i renders its map: chunk / pool meshes hidden, its compact copies shown
   swap(i, on, S) {
-    if (on) { for (const o of this.src) { this.vis.set(o, o.visible); o.visible = false; } if (i > 0 && S?.eye) this.skipNear(S.splits[i], S); }
+    if (on) { for (const o of this.src) { this.vis.set(o, o.visible); o.visible = false; }
+      const j = i - (S?.F || 0);
+      if (j >= 0 && S?.F) this.skipFocus(S);   // frustum cascades: the car casts into its own square only
+      if (j > 0 && S?.eye) this.skipNear(S.splits[j], S); }
     else { for (const [o, v] of this.vis) o.visible = v; this.vis.clear(); }
     for (const p of this.sets[i].proxy.values()) p.visible = on && (p.count > 0 || this.warmN > 0);
+  }
+  // the focus (the player's car, its shadow-only hull and tyres, the crew) left out of a frustum cascade's map:
+  // its shadow is wholly inside the car's square (see SunCascades), which the shader multiplies on
+  skipFocus(S) {
+    const f = S.focus; if (!f) return;
+    if (this.fRoot !== f || !this.fList || ++this.fF > 60) { this.fRoot = f; this.fF = 0; this.fList = []; f.traverse(o => { if ((o.isMesh || o.isSkinnedMesh) && o.castShadow) this.fList.push(o); }); }
+    for (const o of this.fList) if (o.visible) { this.vis.set(o, true); o.visible = false; }
   }
   // a cascade past the first skips single (non-instanced) casters, the car, the driver, props, whose whole shadow
   // lies nearer than the cascade's split: a receiver nearer than splits[i] never reads map i (distance >= view
@@ -386,6 +437,7 @@ class CasterSets {
   }
 }
 const _tmp16 = new Float32Array(16); const _sph = new THREE.Sphere();
+const FOCUS_NONE = new THREE.Group();   // the car's square before the car exists: an empty map
 
 // ---- setup ---------------------------------------------------------------------------------------
 export function setupLook(renderer, scene, camera, q, sky) {
@@ -399,14 +451,19 @@ export function setupLook(renderer, scene, camera, q, sky) {
   renderer.toneMappingExposure = LOOK.exposure * (P.has('exp') ? +P.get('exp') : 1);
   if (q.shadows > 0) {
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    const S0 = LOOK.shadows = new SunCascades(scene, sky.sun, q);
+    const S0 = LOOK.shadows = new SunCascades(scene, sky.sun, q); S0.focus = LOOK.focus;
+    // the cascade-pick patch is keyed to the number of shadow lights (frustum cascades + the car's square); nothing lit
+    // has compiled yet (installFog ran with the frustum count only)
+    THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace(/#define SUN_CASCADES \d+/, `#define SUN_CASCADES ${S0.n}`).replace(/#define SUN_FOCUS \d+/, `#define SUN_FOCUS ${S0.F}`);
     // each cascade renders its own compact caster set (see CasterSets)
     const near = LOOK.near = new CasterSets(scene, S0.n), S = S0, sm = renderer.shadowMap, orig = sm.render.bind(sm);
     sm.render = (lights, sc, cam) => {
       for (const o of LOOK.shadowOnly) o.visible = true;   // shadow-map-only casters (the car's LOD1 hull)
       if (sc !== scene || (!near.src.size && !near.pools.length)) { orig(lights, sc, cam); for (const o of LOOK.shadowOnly) o.visible = false; return; }
       const other = [];
-      for (const l of lights) { const i = S.lights.indexOf(l); if (i < 0) { other.push(l); continue; } if (!l.shadow.needsUpdate) continue; near.swap(i, true, S); orig([l], sc, cam); near.swap(i, false); }
+      for (const l of lights) { const i = S.lights.indexOf(l); if (i < 0) { other.push(l); continue; } if (!l.shadow.needsUpdate) continue;
+        if (i < S.F) { orig([l], S.focus?.parent ? S.focus : FOCUS_NONE, cam); continue; }   // the car's square: only the car's own casters
+        near.swap(i, true, S); orig([l], sc, cam); near.swap(i, false); }
       if (other.length) orig(other, sc, cam);
       for (const o of LOOK.shadowOnly) o.visible = false;
     };
@@ -436,7 +493,9 @@ export function setupLook(renderer, scene, camera, q, sky) {
 // sun shadow (offset by the sun angle) does not cover. A soft occlusion footprint (dark core,
 // smooth falloff ~0.35 m past the body), multiplied by how many wheels touch the ground so it
 // fades when the car is in the air. Works on Quest (no GTAO there). Parent it to the car root.
-export function makeContactShadow(width = 1.85, length = 4.1) {
+// wheels (the car's wheel groups): a darker patch where each tyre meets the ground (the tyre's own occlusion of the
+// sky around its contact patch), following steering and suspension; read in the plane's frame every draw.
+export function makeContactShadow(width = 1.85, length = 4.1, wheels = null) {
   const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d'), img = x.createImageData(64, 128);
   for (let j = 0; j < 128; j++) for (let i = 0; i < 64; i++) {
     // signed distance to a rounded rectangle (inner core), in units of the texture
@@ -449,13 +508,30 @@ export function makeContactShadow(width = 1.85, length = 4.1) {
   const m = new THREE.MeshBasicMaterial({ map: t, color: 0x000000, transparent: true, opacity: 0.82, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12, fog: false, toneMapped: false });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width * 1.45, length * 1.22).rotateX(-Math.PI / 2), m);
   mesh.renderOrder = 1; mesh.castShadow = mesh.receiveShadow = false; mesh.userData.base = 0.82;
+  if (wheels?.length === 4) {
+    const uWh = { value: [0, 1, 2, 3].map(() => new THREE.Vector3()) }, wp = new THREE.Vector3();
+    m.onBeforeCompile = sh => {
+      sh.uniforms.uWh = uWh;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vLP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLP = position.xz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vLP; uniform vec3 uWh[4];')
+        .replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
+          { float wb = 0.; for (int i = 0; i < 4; i++) { float d = length((vLP - uWh[i].xy) / vec2(.2, .3)); wb = max(wb, uWh[i].z * (1. - smoothstep(.25, 1., d))); }
+            diffuseColor.a = max(diffuseColor.a, opacity * wb * 1.1); }`);
+    };
+    m.customProgramCacheKey = () => 'contact-wheels';
+    mesh.onBeforeRender = () => { for (let i = 0; i < 4; i++) { wheels[i].getWorldPosition(wp); mesh.worldToLocal(wp); uWh.value[i].set(wp.x, wp.z, 1); } };
+  }
   return mesh;
 }
 // Kept for callers (chunks.onAdd, car): the shadow / fog patches are global, so nothing per material.
 export function prepObject(obj) { if (LOOK.near && obj) LOOK.near.add(obj); }
 // Casters drawn into the shadow maps only (never in the main pass): visible just while the maps render.
 // Used for low-poly stand-ins of detailed models (src/car/carModel.js shadowOnly: the car's LOD1 hull).
-export function addShadowOnly(list) { for (const o of list || []) { o.visible = false; LOOK.shadowOnly.add(o); } }
+// focus: the player's car root; its casters go into the car's own shadow square (SunCascades) only.
+export function addShadowOnly(list, focus) {
+  for (const o of list || []) { o.visible = false; LOOK.shadowOnly.add(o); }
+  if (focus) { LOOK.focus = focus; if (LOOK.shadows) LOOK.shadows.focus = focus; }
+}
 export function lookUpdate(camera) { if (LOOK.shadows) { LOOK.shadows.update(camera); LOOK.near?.update(LOOK.shadows); } }
 export function render(renderer, scene, camera) {
   if (LOOK.composer && !renderer.xr.isPresenting) LOOK.composer.render(); else renderer.render(scene, camera);

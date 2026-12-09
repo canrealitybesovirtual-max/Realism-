@@ -134,10 +134,10 @@ headless or in Node, report honestly, tick docs/PLAN.md.
    pause menu, not the host start. Not done: gamepad and pause still untested on a real pad.
 7. **Pull every other asset the game needs from the internet** (CC0 first, CC-BY with credits):
    recorded engine / turbo / anti-lag / gearbox / gravel / tarmac / skid / impact / rain / wind /
-   forest ambience / spectator crowd sounds, co-driver voice samples; rigged characters (driver and
-   co-driver with helmets for the cockpit, spectators and marshals along the stage, animated); stage
+   forest ambience sounds, co-driver voice samples; rigged characters (driver and
+   co-driver with helmets for the cockpit, animated); stage
    props (start / finish arch, timing boards, stage arrows, marker posts, hay bales, tape, flags,
-   spectator cars, service area); road signs; HDRIs per biome and time of day; anything else that
+   parked cars, service area); road signs; HDRIs per biome and time of day; anything else that
    would make a real rally stage feel complete.
 
 ## Owner feedback, Dec 5 (first Quest drive) — work list
@@ -487,43 +487,38 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
 - H1 Realistic crash physics: car-vs-tree / rock / bank impacts with real energy (mass, speed,
   contact point), rollovers that tumble believably, airborne crashes, no bouncing off trees like walls.
 - H2 Environment damage: trees snap / lean / shed branches, saplings and bushes bend and flatten,
-  fences, posts, hay bales, tape, signs and spectator props break or scatter (pooled debris, settles
+  fences, posts, hay bales, tape, signs and roadside props break or scatter (pooled debris, settles
   and sleeps), ruts and marks stay where the car went off.
 - H3 Car damage: visual (panel deformation by impact point, bumpers / mirrors / lights falling off,
   broken glass, scrapes, dirt) and mechanical (suspension bent -> pull and camber, steering offset,
   radiator / engine overheating, gearbox losing gears, punctures and rim damage, broken driveshaft).
   Repairs cost money in the service area (G4 / F3).
 
-**Stage dressing, crew and recorded audio (Dec 5)** (src/stage/dressing.js, src/stage/people.js,
+**Stage dressing, crew and recorded audio (Dec 5)** (src/stage/dressing.js,
 src/fx/audio.js, src/pacenotes.js, crew in src/car/carModel.js; small hooks in main.js)
 - Dressing is planned by `planStage(world, road)`, a pure function of the seed (own rng stream 41, no
   Math.random, nothing in src/gen touched: determinism.mjs 31/31): start gantry (truss + banner), TC /
   stage-start boards, start clock (lights + countdown), tents, generator / jerrycans / crates, cones,
-  bollards, tape lines with spectators, start marshal at the driver's window; flying finish gantry,
+  bollards, tape lines; flying finish gantry,
   flying-finish and stop boards; chevron boards on the outside of grade 1-2 / hairpin corners (some 3s),
   caution !-!!! boards before them, marker posts both sides every ~50 m (white reflectors left, red right),
-  hay bales on hairpin / grade-1 apexes and jump landings, spectator spots with tape, marshals and parked
-  (covered) cars at the outside of slow corners and at flat straight spots. Seed 1977 forest: 811 items,
-  126 people, 7 spots, planned in ~20 ms.
+  hay bales on hairpin / grade-1 apexes and jump landings, tape spots with parked (covered) cars at the
+  outside of slow corners and at flat straight spots. Seed 1977 forest: 811 items, 7 spots, planned in ~20 ms.
 - Drawing: one InstancedMesh per kind / part / LOD (rewritten from 256 m buckets near the camera every
   6 frames, per-kind draw distance, x0.62 on Quest); breakable items (posts, boards, bales, cones, tape
   posts) go to veh.props near the car and fly / tumble / lie when broken; restart puts them back.
-- People: Grab3D characters with the anim_library clips retargeted at load (Idle, Look Around, Talking On
-  Phone, Cheering, Clapping, Wave, Pointing); cloned only within 170 m (Quest 80, LOD1 casts no shadow), LOD0 < 32 m, animated
-  every frame < 70 m, every 3rd < 120 m; cheer / wave as the car comes, heads follow it.
 - Crew: rigged driver (hands IK on the real rim, VR gloves when they hold it, head looks into the turn)
   and co-driver (CoDriver clip, glances up); seated so their eyes are at car.eye (the seat is lowered),
   the head of the camera's seat is hidden in the cockpit / VR.
 - Audio: recorded engine (5 exterior rpm loops crossfaded + 2 interior loops, load filter), surfaces per
   surface and speed, wheelspin / squeal, underbody stones, impacts by type, prop hits, gear clunks,
-  anti-lag bangs, biome ambience + rain, positional crowd beds and cheers / air horns at the spots; the
+  anti-lag bangs, biome ambience + rain; the
   synthesiser stays as the fallback. Pacenotes: built from the recorded co-driver words (intercom filter),
   speech synthesis only for words with no recording ("six", "long", distances > 200); countdown called.
 - Fixed: pacenotes had left and right swapped (road curvature > 0 turns to the driver's right).
-- Left open: no tree check for spectators / tents (saplings can stand among a crowd at the edge of a
-  forest); hairpins are rare on most seeds, so hay bales are mostly on grade-1 apexes; GEN_VERSION not
-  bumped (the dressing adds obstacles to the stage: bump it with the next generator change); crowd heads
-  still allocate a few vectors per frame; driver arm reach to the rim not checked in a headset.
+- Left open: hairpins are rare on most seeds, so hay bales are mostly on grade-1 apexes; GEN_VERSION not
+  bumped (the dressing adds obstacles to the stage: bump it with the next generator change); driver arm
+  reach to the rim not checked in a headset.
 
 ## Surface depth and hitch pass (Dec 5, after the owner's Quest drive)
 Owner: "gravel doesn't look deep, snow too, mud also; check anything causing bad visuals or hitches".
@@ -560,24 +555,22 @@ Owner: "gravel doesn't look deep, snow too, mud also; check anything causing bad
     uploads only the used range.
   - Chunks: one chunk build per frame once the start area is in (GPU uploads of several chunks
     stacked); bounding spheres, road normals and the horizon mesh's normals computed in the worker.
-  - Left open: spectators' skinned meshes upload ~41 bone textures every frame and create new ones as
-    they come into range (src/people / stage, other package: share skeletons or update only near ones);
-    vehicle physics catches up to 0.1 s of steps after a long frame (src/car: cap lower); a terrain
+  - Left open: vehicle physics catches up to 0.1 s of steps after a long frame (src/car: cap lower); a terrain
     chunk's first GPU upload is still whole; the horizon mesh (3 MB) uploads in one frame every 700 m;
     the main loop's HUD innerHTML string each frame (main.js). Stones are not shadow casters (Quest
     cascade texels are ~9 cm); tracks in a raised windrow sit under the relief (they follow the deck).
   - Re-measured later on the combined tree (others' forest occlusion added): veg median 1.6, p95 9.9;
     7 programs still compile mid-drive. Probe: instanced MeshStandardMaterial meshes parented to the
     scene (frames 17-73; likely VegPool.ensure() swapping in new meshes as a band grows, or RoadBits),
-    one spectator skinned mesh, one car shadow-depth variant. Key diff vs the compiled program: output
+    one car shadow-depth variant. Key diff vs the compiled program: output
     colour space srgb -> srgb-linear and tone mapping 6 -> 0, i.e. the render-TARGET variant: a second
     pass that renders the scene into a linear target (env / reflection probe, mirror or capture)
     compiles each mesh the first time that pass sees it. Fix: include that pass in the warm-up (run it
     once over the scene at load, or compileAsync with that target bound).
     Fixed (Quest perf pass): it was the mirror pass. On Quest (no post) its target is now flagged like the
     XR target (tone-mapped, sRGB-encoded, stored as plain RGBA8, the glass passes the image through), so
-    it shares the main pass's programs; the plain shadow-depth program and the spectators' skinned
-    programs are warmed at load (look.js CasterSets.update, people.js Crowd.warmUp). Probe after the
+    it shares the main pass's programs; the plain shadow-depth program is warmed at load
+    (look.js CasterSets.update). Probe after the
     mirror fix: 13 mid-drive compiles -> 1 (the car paint's alpha-tested shadow-depth variant); the warm
     caster now carries a map + alphaTest to match it, not yet re-probed.
   - Quest perf left open (perf pass, rendering agent):
@@ -714,8 +707,8 @@ Headless Quest profile (seed 1977 forest, cockpit, `measure`: main pass / shadow
   VR), and the line was 60 m from the end of the road, so a car at 100+ km/h braking at 0.6 ran off the road's end.
   The best time was saved under rally.best.<code> but never shown anywhere. pace.useAudio() had also slipped into a
   comment in main.js (the co-driver fell back to speech synthesis).
-- src/stage/finish.js: flying finish 280 m before the road end, stop control 240 m after it (boards, marshals at
-  the stop, tent, cones across the road at the end); stopControl(): a 3.2 m/s^2 braking curve to the stop board
+- src/stage/finish.js: flying finish 280 m before the road end, stop control 240 m after it (boards, tent at
+  the stop, cones across the road at the end); stopControl(): a 3.2 m/s^2 braking curve to the stop board
   (throttle cut and brakes above it, held on the handbrake once stopped). Shared by main.js, net.js, dressing.js,
   pacenotes.js ("200 to finish" sorted in place, no calls past the line), map.js (splits at thirds of the timed
   stage), setup.js parTime (to the line).
@@ -777,3 +770,13 @@ not looking". In the shot the far ridge was flat grey, its top a white speckled 
   ahead after looking behind > 4 s (cached chunks rebuild at one per frame); LOD changes at the cone edge while
   steering through hairpins (desktop chase snaps at 10 deg); the treeline on far ridges (dark crowns, no white dots);
   the road ribbon ahead to ~250 m; frame time with the longer forward reach.
+
+## No NPCs (Dec 9, owner: "remove all npcs from this game and clean up that code")
+- Removed: the spectators, marshals, officials and police along the stage (src/stage/people.js, the Grab3D
+  characters in assets/characters, their test view tools/tests/people.html) and the crowd audio (positional crowd
+  beds, cheers and air horns at the spots; assets/audio/crowd). Kept: the player's driver body and glove hands, the
+  co-driver (crew, reads the pacenotes), other players in multiplayer, and assets/characters/anim_library.glb (the
+  driver rig's skeleton and clip source, tools/rig_driver.mjs).
+- The dressing still takes the random draws the people used (dressing.js skip()), so every prop, tape post and
+  parked car stays exactly where it was for a seed (planStage output compared item by item on four stage codes);
+  GEN_VERSION unchanged.

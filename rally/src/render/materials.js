@@ -15,7 +15,12 @@ import { racingLine, puddleAt } from '../car/grip.js';
 export const U = { uTime: { value: 0 }, uWet: { value: 0 }, uSnow: { value: 0 }, uRain: { value: 0 }, uWind: { value: new THREE.Vector2(1, 0.3) },
   uLine: { value: null }, uLineN: { value: new THREE.Vector3(0, 2, 0) },   // racing line (setRoadLine): texture, (samples, DS, row width)
   uPudFill: { value: 0 },   // how full grip.js's puddles are now (src/fx/weather.js, from the soak)
-  uCorr: { value: new THREE.Vector4(0.01, 0.012, 0.008, 0) } };   // road corridor for reflections: tree-wall radiance, wall height (m) (sky.js)   // how full grip.js's puddles are now (src/fx/weather.js, from the soak)
+  uCorr: { value: new THREE.Vector4(0.01, 0.012, 0.008, 0) },
+  // light on the ground (sky + a share of the sun, / pi: multiply by an albedo for radiance) and the verge's radiance
+  // (sky.js): what the car's paint and glass mirror below the horizon (src/car/carModel.js carEnv)
+  uGroundE: { value: 0.3 }, uVergeL: { value: new THREE.Vector3(0.03, 0.035, 0.02) },
+  // the player's car for the road's reflections (src/car/carModel.js sync): world -> car model frame (ground at y 0), on
+  uCarW: { value: new THREE.Matrix4() }, uCarOn: { value: 0 } };   // road corridor for reflections: tree-wall radiance, wall height (m) (sky.js)   // how full grip.js's puddles are now (src/fx/weather.js, from the soak)
 // Racing line along the stage (render only, from the road's curvature; nothing generated changes): per road
 // sample R = the line's lateral offset (m, toward the inside of the corner: drivers cut, so the wheel lanes,
 // the windrow between them and the polished tracks move in), G = corner-cut strength (signed by side: inside
@@ -320,6 +325,12 @@ const ROAD_IBL = /* glsl */`
 // the open sky. The env map's own treeline ring is skipped for these rays (lifted above it). So a puddle at the edge
 // mirrors the dark trees beside it with the bright sky above, and the wet road ahead mirrors the gap of sky over
 // the road, stretched toward the viewer. Rough lobes fade back to the plain env sample.
+// soft coverage of a ray (origin o, direction d) by the box [lo, hi], and the height where it enters
+vec2 carBox(vec3 o, vec3 d, vec3 lo, vec3 hi, float soft) {
+  vec3 id = 1. / (d + vec3(equal(d, vec3(0.))) * 1e-5), t1 = (lo - o) * id, t2 = (hi - o) * id, tn = min(t1, t2), tf = max(t1, t2);
+  float a = max(max(tn.x, tn.y), max(tn.z, 0.)), b = min(min(tf.x, tf.y), tf.z);
+  return vec2(smoothstep(0., soft * (.3 + .15 * a), b - a), o.y + d.y * a);
+}
 vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughness) {
   #ifdef ENVMAP_TYPE_CUBE_UV
     vec3 R = reflect(-viewDir, normal); R = normalize(mix(R, normal, roughness * roughness));
@@ -333,6 +344,19 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
       float vh = gV + s * dot(Rw.xz, gRoadDir), top = uCorr.w * (.55 + .9 * vnoise(vec2(vh * .09, uw)));
       float tw = 1.5 + roughness * 30., tree = (1. - smoothstep(-tw, tw, Rw.y * s - top)) * smoothstep(-.02, .02, Rw.y);
       L = mix(L, uCorr.rgb, tree * cw * .8);   // gaps between the stems
+    }
+    // the car above the road: rays that meet its body (two boxes: lower body, cabin) see the car instead of the sky:
+    // its dark sills and floor in the wet road / puddles under and beside it, and the sky's sheen occluded on the dry
+    // road around it. Soft edges from the chord length through the box (wider for rough lobes); within 20 m only.
+    if (uCarOn > .5) {
+      vec3 o = (uCarW * vec4(vW, 1.)).xyz;
+      if (dot(o.xz, o.xz) < 400.) {
+        vec3 d = mat3(uCarW) * Rw; float s = .06 + roughness * 1.2;
+        vec2 a = carBox(o, d, vec3(-.9, .13, -1.88), vec3(.9, .95, 2.07), s), b = carBox(o, d, vec3(-.74, .95, -1.3), vec3(.74, 1.45, .85), s);
+        vec2 hit = a.x >= b.x ? a : b;
+        vec3 Lc = vec3(.25, .23, .21) * uGroundE * mix(.12, .85, smoothstep(.3, 1., hit.y));   // floor pan dark, flanks lit
+        L = mix(L, Lc, hit.x);
+      }
     }
     return L * envMapIntensity;
   #else
@@ -354,7 +378,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
       vert: NOISE + PROFILE + `attribute vec2 aSf; attribute vec2 aRU; attribute vec2 aLX; uniform vec3 uSunW; varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh;`,
       vMain: 'vRU = aRU; vSf = aSf; vW = (modelMatrix * vec4(transformed, 1.)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);',
       fPars: `${lo ? '#define LO\n' : ''}uniform sampler2D tA,tAN,tAR,tB,tBN,tS,tSN; uniform vec2 uTA, uTB; uniform vec3 uTint, uSunW; uniform float uPOM, uAlt, uMain, uAsph, uSnowRoad, uWet, uWetBase, uRain, uTime, uPudFill;
-        varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh; vec3 gAlb; vec3 gNW; float gRough; float gSpec; float gCav; float gSh; float gGlint; vec2 gRoadDir; float gSplash; float gU, gV, gHW; uniform vec4 uCorr;` + PROFILE + GLINT + HEX2,
+        varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh; vec3 gAlb; vec3 gNW; float gRough; float gSpec; float gCav; float gSh; float gGlint; vec2 gRoadDir; float gSplash; float gU, gV, gHW; uniform vec4 uCorr; uniform mat4 uCarW; uniform float uCarOn, uGroundE;` + PROFILE + GLINT + HEX2,
       frag: {
         map_fragment: `{
           float dist = length(vW - cameraPosition), far = smoothstep(20., 140., dist);
@@ -526,7 +550,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vSunSh = 1. - occ * .85 * kD;
         } }`);
   };
-  m.customProgramCacheKey = () => 'road4' + (lo ? 'q' : 'p');
+  m.customProgramCacheKey = () => 'road5' + (lo ? 'q' : 'p');
   return m;
 }
 

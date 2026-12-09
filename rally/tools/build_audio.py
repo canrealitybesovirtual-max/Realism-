@@ -3,7 +3,7 @@
 #  - one-shot banks (BANKS): several takes in one file + json, drawn at random at runtime (exhaust pops, crackle)
 #  - engine grain pools (GRAIN_POOLS below, played by src/fx/engine-grains.js): real takes with every firing
 #    cycle marked and labelled with its rpm; the old steady-rpm loops (mode cut) remain as the fallback
-#  - loops (surfaces, weather, ambience, crowd): the steadiest window of the take, crossfaded
+#  - loops (surfaces, weather, ambience): the steadiest window of the take, crossfaded
 #  - one-shots: silence trimmed, faded
 # all loudness-normalised (EBU R128, ffmpeg loudnorm), Ogg Vorbis 44.1 kHz. python3 tools/build_audio.py [name filter ...]
 import os, json, subprocess, wave, numpy as np
@@ -152,15 +152,6 @@ JOBS = [
   ('ambience/wind_trees_birds', 'forest/538197', 'loop', 30, 2, -26),
   ('ambience/forest_day', 'forest/517042', 'loop', 60, 2, -26),
   ('ambience/mountain_wind_birds', 'forest/288899', 'loop', 60, 2, -26),
-  # spectators
-  ('crowd/large_crowd_distance', 'crowd/360703', 'loop', 45, 2, -22),
-  ('crowd/roaring_crowd', 'crowd/130568', 'shot', None, 2, -18),
-  ('crowd/crowd_cheering', 'crowd/365132', 'shot', None, 2, -18),
-  ('crowd/cheer_clap', 'crowd/221568', 'shot', None, 2, -18),
-  ('crowd/applause_large', 'crowd/160493', 'loop', 30, 2, -20),
-  ('crowd/rallycross_passby_commentator', 'crowd/179666', 'shot', None, 2, -18),
-  ('crowd/airhorn', 'crowd/64476', 'shot', None, 1, -16),
-  ('crowd/airhorn_short', 'crowd/68999', 'shot', None, 1, -16),
   # start / misc
   ('start/short_beep_countdown', 'start/368779', 'shot', None, 1, -16),
   ('start/countdown_signal', 'start/385928', 'shot', None, 1, -16),

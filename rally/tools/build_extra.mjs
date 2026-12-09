@@ -1,6 +1,5 @@
-// Runtime props and characters for the stage (NEXT.md item 7).
+// Runtime props for the stage (NEXT.md item 7) and the clip library of the driver's rig.
 //   assets-src/props/polyhaven/<id>/<id>.gltf  -> assets/props/<id>_<lod>.glb
-//   assets-src/characters/grab3d/<id>.glb      -> assets/characters/<id>_<lod>.glb (skin + clips kept)
 //   assets-src/characters/vinish/anim/...      -> assets/characters/anim_library.glb (clip source, CC-BY)
 // Weld, simplify to a triangle budget per LOD (meshoptimizer), WebP textures sized per LOD,
 // prune, quantize (KHR_mesh_quantization, no decoder needed). node tools/build_extra.mjs [filter]
@@ -36,12 +35,6 @@ const JOBS = [
   ['cement_bag', 'props/polyhaven/cement_bag/cement_bag.gltf', 'props', [844, 250], 512],
   ['hand_truck', 'props/polyhaven/hand_truck/hand_truck.gltf', 'props', [3000, 800], 512],
   ['modular_electricity_poles', 'props/polyhaven/modular_electricity_poles/modular_electricity_poles.gltf', 'props', [40000, 14000], 1024],
-  // Grab3D rigged people (CC0): marshal + spectators, walk / run clips
-  ['marshal_vest', 'characters/grab3d/construction-worker-rigged.glb', 'characters', [16000, 4500], 1024],
-  ['spectator_elderly_man', 'characters/grab3d/elderly-man-rigged.glb', 'characters', [16000, 4500], 1024],
-  ['spectator_man', 'characters/grab3d/man-rigged.glb', 'characters', [16000, 4500], 1024],
-  ['spectator_woman', 'characters/grab3d/woman-rigged.glb', 'characters', [16000, 4500], 1024],
-  ['police_officer', 'characters/grab3d/police-officer-rigged.glb', 'characters', [16000, 4500], 1024],
   // vinish.dev mannequin (CC-BY 4.0): 36 clips on a Mixamo-named 65-bone rig, used as the clip library
   ['anim_library', 'characters/vinish/anim/animations/mannequin-man.glb', 'characters', [6000], 256],
 ];
@@ -93,7 +86,7 @@ for (const [id, src, dir, lods, px] of JOBS) {
       await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, lods[li] / tris(doc)), error: err, lockBorder: false }));
     }
     // no sloppy pass: it tears lattices / thin parts and scrambles UV seams. Meshes cut into many UV
-    // islands (the AI-made characters) stall at the seams: allow collapses across them (Permissive).
+    // islands stall at the seams: allow collapses across them (Permissive).
     if (tris(doc) > lods[li] * 1.25) permissive(doc, lods[li]);
     if (tris(doc) > lods[li] * 1.25) console.warn(id, 'LOD', li, 'over budget', Math.round(tris(doc)));
     await doc.transform(resample(), textureCompress({ encoder: sharp, targetFormat: 'webp', quality: 85, resize: [px >> li, px >> li] }), prune(), quantize());

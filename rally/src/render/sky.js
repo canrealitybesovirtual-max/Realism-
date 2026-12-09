@@ -222,7 +222,9 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
   // the road's mirror corridor (materials.js roadIBL): the forest edge beside the road as a wall of dark crowns
   // (same colour as the env map's treeline), height from the biome's canopy share and the tree density
   { const sunHz = Math.max(...sunE) * Math.max(0, sunDir.y), k = (skyE * 0.8 + sunHz * 0.15) / Math.PI;
-    U.uCorr.value.set(0.045 * k, 0.06 * k, 0.035 * k, 20 * A.canopy * Math.min(1, B.treeDensity * 1.2)); }
+    U.uCorr.value.set(0.045 * k, 0.06 * k, 0.035 * k, 20 * A.canopy * Math.min(1, B.treeDensity * 1.2));
+    // the ground the car mirrors: sky plus the sun on the open road (trees shade part of it), the verge's albedo
+    const gE = (skyE + sunHz * 0.6) / Math.PI; U.uGroundE.value = gE; U.uVergeL.value.set(alb[0] * gE * 0.8, alb[1] * gE * 0.8, alb[2] * gE * 0.8); }
   const uni = () => ({
     uLut: { value: lut }, uSunDir: { value: sunDir }, uSunE: { value: new THREE.Vector3(...sunE) }, uSkyE: { value: new THREE.Vector3(skyE, skyE, skyE) },
     uOvL: { value: new THREE.Vector3(...ovTint.map(x => x * ovLum / glowMean)) }, uOvW: { value: ovW }, uOvGlow: { value: ovGlow }, uGlare: { value: q.post ? 0.5 : 1 }, uOver: { value: cover }, uAlb: { value: new THREE.Vector3(...alb) },

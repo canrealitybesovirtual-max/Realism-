@@ -5,7 +5,7 @@
 // from the recorded words ("into three left" + "tightens" + "80"); a word with no recording falls
 // back to the browser's speech synthesis. The voice goes through a helmet-intercom filter.
 //
-// Notes are structured (dressing.js uses the grades and apexes to place chevrons, bales, spectators):
+// Notes are structured (dressing.js uses the grades and apexes to place chevrons, bales, tape spots):
 //   { s, e, apex, kind: 'corner' | 'crest' | 'jump' | 'surface' | 'finish', grade, dir (+1 = toward road +d = right),
 //     mods: [...], link: 'into' | null, dist, text, words: [clip | '~tts text'] }
 import { DS } from './gen/road.js';
@@ -55,7 +55,7 @@ export class Pacenotes {
   }
   // at the flying finish line (main.js): the co-driver calls it, then the stop control ahead
   finish(best) { this.queue.length = 0; if (this.on) this.say(['~flying finish' + (best ? ', new best' : ''), '~stop control ahead']); const box = document.getElementById('pace'); if (box) box.textContent = 'Flying finish · stop control ahead'; }
-  // countdown word from the start marshal / co-driver ('three' ... 'go')
+  // countdown word from the co-driver ('three' ... 'go')
   count(c) { if (this.on) this.say([c ? ['', 'one', 'two', 'three', 'four', 'five'][c] || String(c) : 'go']); }
   say(words) { this.queue.push(words); if (this.queue.length > 3) this.queue.shift(); this.pump(); }
   pump() {

@@ -9,7 +9,7 @@ const SOFTWARE = [
   'PeerJS, MIT licence, Michelle Bu, Eric Zhang and contributors (https://peerjs.com)',
   'IWER (Immersive Web Emulation Runtime), MIT licence, Meta Platforms (https://github.com/meta-quest/immersive-web-emulation-runtime)',
 ];
-const CC0 = 'CC0 (no attribution required, thank you): Poly Haven (HDRIs, textures, models), ambientCG (textures), Grab3D (people), BlendKit and freesound contributors listed in docs/ASSETS.md.';
+const CC0 = 'CC0 (no attribution required, thank you): Poly Haven (HDRIs, textures, models), ambientCG (textures), BlendKit and freesound contributors listed in docs/ASSETS.md.';
 export const isNC = s => /\bNC\b|non-?commercial/i.test(s);
 // Pure parser (tested in Node): markdown -> [{ title, groups: [{ head, nc, items: [{ text, nc }] }] }]
 export function parseCredits(md) {

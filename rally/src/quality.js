@@ -1,9 +1,11 @@
 // Quality profiles (item 15). Quest 3 standalone vs PC / PC VR. Auto picks Quest for Quest /
 // Android browsers. The settings' graphics overrides apply on top (applyOverrides).
+// carShadow: size of the car-only shadow map, a 6.6 m square around the car every frame (look.js SunCascades.updateFocus;
+// 0 puts the car back into the frustum cascades). shadowLazy: render period of each frustum cascade, in frames.
 export const PROFILES = {
-  quest: { name: 'Quest 3', view: 520, viewFwd: 1.35, lodScale: 0.7, groundScale: 0.7, treeScale: 0.65, workers: 2, shadows: 1024, shadowBox: 45, cascades: 2, shadowFar: 70, shadowLazy: [1, 3], shadowLod: 0, post: false, farField: 4000, msaa: 4, pixelRatio: 1, fbScale: 0.9, foveation: 1, texQ: 'lo', aniso: 4, particles: 600, rain: 1500, budgetMs: 2.5, fog: 1.6, groundThin: 0.5, carLite: true,
+  quest: { name: 'Quest 3', view: 520, viewFwd: 1.35, lodScale: 0.7, groundScale: 0.7, treeScale: 0.65, workers: 2, shadows: 1024, carShadow: 1024, shadowBox: 45, cascades: 2, shadowFar: 70, shadowLazy: [2, 3], shadowLod: 0, post: false, farField: 4000, msaa: 4, pixelRatio: 1, fbScale: 0.9, foveation: 1, texQ: 'lo', aniso: 4, particles: 600, rain: 1500, budgetMs: 2.5, fog: 1.6, groundThin: 0.5, carLite: true,
     occ: { full: 1.1, cull: 2.4, R: 200, ms: 1.0, size: [0.85, 1.6] } },   // src/world/vegpool.js forest occlusion: models for the first row only (beyond occ.keep 15 m), trees behind 2.4 rows not drawn
-  pc:    { name: 'PC',      view: 1100, viewFwd: 1.25, lodScale: 1.0, workers: 3, shadows: 2048, shadowBox: 70, cascades: 3, shadowFar: 240, shadowLazy: [1, 1, 2], shadowLod: 1, post: true, farField: 9000, msaa: 4, pixelRatio: Math.min(devicePixelRatio, 1.5), fbScale: 1.2, foveation: 0.0, texQ: 'hi', aniso: 8, particles: 2500, rain: 5000, budgetMs: 5, fog: 1,
+  pc:    { name: 'PC',      view: 1100, viewFwd: 1.25, lodScale: 1.0, workers: 3, shadows: 2048, carShadow: 2048, shadowBox: 70, cascades: 3, shadowFar: 240, shadowLazy: [1, 1, 2], shadowLod: 1, post: true, farField: 9000, msaa: 4, pixelRatio: Math.min(devicePixelRatio, 1.5), fbScale: 1.2, foveation: 0.0, texQ: 'hi', aniso: 8, particles: 2500, rain: 5000, budgetMs: 5, fog: 1,
     occ: { full: 2.6, cull: 0, size: [0.6, 1.6] } },
 };
 // ov: the player's graphics overrides (src/ui/settings.js gfx* keys), applied on top of the profile.
@@ -19,7 +21,7 @@ export function pickProfile(sel, ov) {
 export function applyOverrides(q, ov) {
   const sh = ov.gfxShadows;
   if (sh === 'off') q.shadows = 0;
-  else if (sh === 'low' || sh === 'high') { const P = PROFILES[sh === 'low' ? 'quest' : 'pc']; for (const k of ['shadows', 'shadowBox', 'cascades', 'shadowFar', 'shadowLazy', 'shadowLod']) q[k] = P[k]; }
+  else if (sh === 'low' || sh === 'high') { const P = PROFILES[sh === 'low' ? 'quest' : 'pc']; for (const k of ['shadows', 'carShadow', 'shadowBox', 'cascades', 'shadowFar', 'shadowLazy', 'shadowLod']) q[k] = P[k]; }
   const n = (k, d = 1) => Number.isFinite(ov[k]) ? ov[k] : d;
   q.view = Math.round(q.view * n('gfxView')); q.farField = Math.round(q.farField * n('gfxView'));
   q.treeScale = (q.treeScale ?? 1) * n('gfxVeg'); q.groundScale = (q.groundScale ?? 1) * n('gfxVeg');

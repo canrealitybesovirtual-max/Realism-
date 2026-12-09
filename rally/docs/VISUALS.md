@@ -25,10 +25,11 @@ rally photos before it is called done.
 ## Technique table
 | Technique | Where | PC | Quest |
 |---|---|---|---|
-| Cascaded shadow maps (sphere-fit, texel-snapped, global shader patch); far cascades skip single casters (car, driver, props) whose shadow lies inside a nearer cascade | sun; terrain + LOD0/1 trees cast | 3 x 2048, 240 m | 2 x 1024, 70 m, far cascade every 3rd frame, cheapest tree LOD in both cascades |
+| Cascaded shadow maps (sphere-fit, texel-snapped, global shader patch); far cascades skip single casters (driver, props) whose shadow lies inside a nearer cascade; the car is left out of all of them (it has its own map, next row) | sun; terrain + LOD0/1 trees cast | 3 x 2048, 240 m | 2 x 1024, 70 m, cascade 0 every 2nd frame, cascade 1 every 3rd, cheapest tree LOD in both cascades |
+| Car shadow square: one more shadow light renders only the car (LOD1 hull proxy, wheels, crew) into a 6.6 m square around it every frame, texel-snapped; the shader multiplies it onto the cascade result, so the car's shadow on the road, the wheels and in the cabin stays crisp while the cascades get cheaper (8 draws, ~67 k tris) | look.js SunCascades.updateFocus, CasterSets.skipFocus | 2048 (3.2 mm texels) | 1024 (6.4 mm texels) |
 | Physical sky (Rayleigh + Mie + ozone table), sun colour from transmittance, IBL rendered from the same sky | sky.js | yes | yes (64 px cube) |
 | Specular anti-aliasing (normal-variance roughness) | all lit materials | yes | yes |
-| Contact occlusion under the car | car | yes | yes |
+| Contact occlusion under the car, plus a darker patch at each tyre's contact (follows the wheels) | car, look.js makeContactShadow | yes | yes |
 | Height fog + aerial perspective + sun in-scatter | all materials (fog chunk) | yes | yes |
 | AgX tone mapping | renderer | yes | yes |
 | GTAO, bloom, SMAA | post chain | yes | no (baked AO instead) |
@@ -80,6 +81,9 @@ rally photos before it is called done.
 | Rain: camera-facing streak quads stretched by the drop's motion relative to the camera over ~20 ms (slant at speed), >= 1.2 px wide with energy-conserving alpha, soft across, lit by the sky irradiance, tone-mapped | fx/weather.js | 5000 | 1500 |
 | Windscreen rain: drops (hash cells, more the longer since the blade passed, stretched up by airflow at speed, dark rim / bright inverted-sky core), one wiper blade sweeping the arc (1.5 s cycle) | carModel.js glassDirt | yes | yes |
 | Wet car: dirt soaks darker and glossy, clear-coat beads (close up, faded below ~2 px) | carModel.js addDirt | yes | yes |
+| Car reflections (paint, glass, chrome; no extra pass): the reflected ray meets the ground at the wheels (road or verge by where it lands, darker under the floor pan, the wet road mirroring the sky by Fresnel) or the wall of crowns beside the road, else the env map with rays along the road lifted over its treeline ring (the open sky ahead / behind); rough surfaces keep the env map | carModel.js carIBL | yes | yes |
+| Road mirrors the car: the road's reflected ray is tested against two boxes in the car frame (body, cabin), within 20 m; shows in the wet film and puddles | road shader (roadIBL carBox) | yes | yes |
+| Tyre detail (LOD0 tyres): staggered gravel tread blocks with dark rough grooves and a bump from the block edges, outer sidewall moulding ribs, bead ring and a band of raised lettering; fades to the mean below ~3 px | carModel.js tyreDetail | yes | yes |
 | Wet trees: bark ~50 % darker and glossier, needles / leaves ~16 % darker (veg / lolipop snowify hook) | veg.js, lolipop.js | yes | yes |
 | XR render target: fixed foveation, framebuffer scale (three r170 has no multiview; vr.js raises foveation when frames run late) | quality.js, vr.js | 0, 1.2 | 1, 0.9 |
 

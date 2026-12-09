@@ -1,8 +1,7 @@
 // Stage dressing: start area (start gantry, time-control and stage-start boards, start clock, tents,
-// cones, tape, spectators, start marshal), flying finish and stop boards, chevron / caution boards at
-// sharp corners and hairpins (from the pacenote grades), marker posts both sides every ~50 m, hay bales at
-// hairpin apexes and jump landings, tape lines and spectator groups at the outside of corners and at
-// flat clear spots, parked cars.
+// cones, tape), flying finish and stop boards, chevron / caution boards at sharp corners and hairpins (from
+// the pacenote grades), marker posts both sides every ~50 m, hay bales at hairpin apexes and jump landings,
+// tape lines and parked cars at the outside of corners and at flat clear spots.
 //
 // Placement is a pure function of (seed, DRESS stream, index): planStage(world, road) returns the same
 // list for everyone (the pacenotes and the road are deterministic too). Nothing here touches src/gen:
@@ -23,7 +22,6 @@ import { DS } from '../gen/road.js';
 import { CHUNK } from '../gen/chunk.js';
 import { PROP } from '../car/vehicle.js';
 import { buildNotes } from '../pacenotes.js';
-import { Crowd } from './people.js';
 import { finishS, stopS } from './finish.js';
 import { LOOK } from '../render/look.js';
 import { ASSET } from '../render/assets.js';
@@ -48,9 +46,10 @@ const surfaceKind = world => world.mods?.road && world.mods.road !== 'biome' ? w
 const yawAlong = h => Math.atan2(Math.cos(h), Math.sin(h));
 const yawAgainst = h => Math.atan2(-Math.cos(h), -Math.sin(h));
 const yawTo = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
+const skip = (r, n) => { for (let i = 0; i < n; i++) r.next(); };   // drop n draws: what a removed feature drew, so the rest stays put
 
 export function planStage(world, road) {
-  const seed = world.seed, L = road.L, items = [], people = [], spots = [], sets = [];
+  const seed = world.seed, L = road.L, items = [], sets = [];
   const R = (a, b = 0) => rngAt(seed, DRESS, a, b);
   const gy = (x, z) => height(world, road, x, z);
   const q = { i: 0, t: 0 };
@@ -72,17 +71,15 @@ export function planStage(world, road) {
       const p = sideR(s); put('fia_' + sign, p.px, p.pz, yawAgainst(p.h));
     }
     const clk = at(start - 1.5, -(frame(road, start).hw + 1.1)); sets.push({ type: 'clock', x: clk.px, z: clk.pz, y: gy(clk.px, clk.pz), yaw: yawTo(clk.px, clk.pz, f.x, f.z) });
-    // marshal at the driver's window (left-hand drive: driver on the left), officials by the tent
-    const mw = at(start - 2.2, -(frame(road, start).hw - 0.35)); people.push({ type: 'marshal_vest', role: 'marshal', x: mw.px, z: mw.pz, y: deck(start - 2.2, -(frame(road, start).hw - 0.35)), yaw: yawTo(mw.px, mw.pz, f.x, f.z) + 0.4, spot: 0 });
     const tent = at(9, frame(road, 9).hw + 5.6); put('tent_canopy', tent.px, tent.pz, yawAlong(tent.h));
     const rr = R(1, 0);
     const clutter = [['portable_generator', 3.5, 8.6], ['plastic_jerrycan', 4.2, 8.2], ['metal_jerrycan_green', 4.5, 8.0], ['korean_fire_extinguisher_01', 6, 3.6], ['wooden_crate_01', 12, 7.8], ['plastic_crate_01', 13, 7.6], ['metal_trash_can', 15, 3.4], ['covered_car', -4, 12.5]];
-    for (const [s, d] of [[11, 4.3], [6, 4.6], [13.5, 5.4]]) { const p = at(s, frame(road, s).hw + d); people.push({ type: rr.next() < 0.6 ? 'marshal_vest' : 'police_officer', role: 'marshal', x: p.px, z: p.pz, y: gy(p.px, p.pz), yaw: yawTo(p.px, p.pz, f.x, f.z) + rr.range(-0.6, 0.6), spot: 0 }); }
+    skip(rr, 6);   // the draws of the three officials that stood by the tent
     for (const [k, s, d] of clutter) { const p = at(Math.max(0, s), frame(road, Math.max(0, s)).hw + d); put(k, p.px, p.pz, yawAlong(p.h) + rr.range(-0.5, 0.5) + (k === 'covered_car' ? 0 : 0)); }
     // cones along both shoulders of the start box, a bollard pair at the line
     for (let s = 0; s <= 40; s += 4) for (const sd of [1, -1]) { const p = at(s, sd * (frame(road, s).hw + 0.35)); put(s > 30 ? 'traffic_cone_small' : 'traffic_cone', p.px, p.pz, rr.range(0, 6.28), { phys: 'cone' }); }
     for (const sd of [1, -1]) { const p = at(start + 0.6, sd * (frame(road, start).hw + 0.25)); put('traffic_bollard', p.px, p.pz, 0, { phys: 'bollard' }); }
-    tapeRun(32, 135, 1, 3.2, true, 0.4); tapeRun(32, 135, -1, 3.2, true, 0.45);
+    tapeRun(32, 135, 1, 3.2, 0.4); tapeRun(32, 135, -1, 3.2, 0.45);
     busy.push([0, 200]);
   }
   // ---- finish ----------------------------------------------------------------------------------------
@@ -91,14 +88,11 @@ export function planStage(world, road) {
     sets.push({ type: 'gantry', s: finish, label: 'FLYING FINISH', sub: 'SS 1', x: f.x, z: f.z, h: f.h, hw: f.hw, y: deck(finish, 0), light: true });
     // FIA boards: yellow flying-finish 100 m before, red at the line; yellow stop board 100 m before the stop, red at it
     for (const [s, sign] of [[finish - 100, 'fia_flying_finish_yellow'], [finish, 'fia_flying_finish_red'], [stop - 100, 'fia_stop_yellow'], [stop, 'fia_stop_red']]) { const p = at(s, frame(road, s).hw + 0.7); put('fia_' + sign, p.px, p.pz, yawAgainst(p.h)); }
-    const rr = R(2, 0);
-    // a timekeeper at the line; at the stop control a marshal at the driver's window and two by the board
-    for (const [s, d, fs] of [[finish + 2, 4, finish], [stop - 1, -0.2, stop], [stop + 2, 2.2, stop], [stop + 4, 3.6, stop]]) { const p = at(s, -(frame(road, s).hw + d)), c = at(fs, 0); people.push({ type: rr.next() < 0.7 ? 'marshal_vest' : 'police_officer', role: 'marshal', x: p.px, z: p.pz, y: d < 1 ? deck(s, -(frame(road, s).hw + d)) : gy(p.px, p.pz), yaw: yawTo(p.px, p.pz, c.x, c.z), spot: -1 }); }
     const tent = at(stop + 6, -(frame(road, stop + 6).hw + 5.4)); put('tent_canopy', tent.px, tent.pz, yawAlong(tent.h));
     // the road closed beyond the stop: a line of cones across it after a short run-off
     for (let s = L - 20; s < L; s += 3) { const p = at(s, 0.9 * (s - (L - 20)) / 20 - 0.0); put('traffic_cone', p.px, p.pz, 0, { phys: 'cone', y: deck(s, 0.9 * (s - (L - 20)) / 20) }); }
     for (let k = -1; k <= 1; k += 0.5) { const s = L - 4, p = at(s, k * frame(road, s).hw); put('traffic_cone', p.px, p.pz, 0, { phys: 'cone', y: deck(s, k * frame(road, s).hw) }); }
-    tapeRun(finish - 70, finish - 8, 1, 3.4, true, 0.55); tapeRun(finish - 70, finish - 8, -1, 3.4, true, 0.4);
+    tapeRun(finish - 70, finish - 8, 1, 3.4, 0.55); tapeRun(finish - 70, finish - 8, -1, 3.4, 0.4);
     busy.push([finish - 260, L]);
   }
   // ---- along the stage: corners ----------------------------------------------------------------------
@@ -120,7 +114,7 @@ export function planStage(world, road) {
       if (cs > 160) { const p = at(cs, frame(road, cs).hw + 1.0); put(cBoard, p.px, p.pz, yawAgainst(p.h), { phys: 'arrow' }); }
     }
     // 'no spectators' board on the outside where a car would go off (prohibited zone), facing the road
-    const rb = R(11, ci);   // own stream: the draws below (bales, spectators) stay as they were
+    const rb = R(11, ci);   // own stream: the draws below (bales, tape spots) stay as they were
     if (severe && rb.next() < 0.4) { const s = n.apex + rb.range(5, 18), p = at(s, out * (frame(road, s).hw + 3.2 + rb.next())), c = at(s, 0); put('no_spectators', p.px, p.pz, yawTo(p.px, p.pz, c.x, c.z), { phys: 'arrow' }); }
     // hay bales on the inside apex of hairpins (stops the cut)
     if (n.grade === 'hairpin' || (n.grade === '1' && r.next() < 0.5)) {
@@ -131,7 +125,7 @@ export function planStage(world, road) {
         if (j !== 1) put('hay_bale', p.px, p.pz, yawAlong(p.h), { y: y0 + 0.39, phys: 'bale', top: true });
       }
     }
-    // spectators: outside of slower corners, on flat ground, keeping away from other spots
+    // a tape spot with parked cars: outside of slower corners, on flat ground, keeping away from other spots
     const want = n.grade === 'hairpin' ? 0.75 : n.grade === '1' || n.grade === '2' ? 0.4 : n.grade === '3' ? 0.18 : 0;
     if (want && r.next() < want && free(n.apex - 300, n.apex + 300)) { if (spot(n.apex, out, r, n.grade === 'hairpin' ? 1.4 : 1)) busy.push([n.apex - 300, n.apex + 300]); }
   }
@@ -147,7 +141,7 @@ export function planStage(world, road) {
     }
     if (n.kind === 'jump' && r.next() < 0.7 && free(n.s - 200, n.s + 200)) { if (spot(n.s + 20, r.sign(), r, 1.2)) busy.push([n.s - 200, n.s + 200]); }
   }
-  // ---- clear flat spots (junction-like): a few spectator groups with parked cars --------------------
+  // ---- clear flat spots (junction-like): a few tape spots with parked cars ---------------------------
   for (let s = 400, k = 0; s < finish - 300; s += 230, k++) {
     const r = R(30, k);
     if (r.next() > 0.22 || !free(s - 280, s + 280)) continue;
@@ -202,33 +196,27 @@ export function planStage(world, road) {
     const kind = surfaceKind(world) === 'asphalt' || r.next() < 0.5 ? 'warn_loose_chippings' : 'warn_danger', p = at(s, f.hw + 1.3 + r.next() * 0.5);
     put(kind, p.px, p.pz, yawAgainst(f.h) + r.range(-0.1, 0.1), { phys: 'arrow', tilt: r.range(-0.04, 0.04) });
   }
-  return { items, people, spots, sets, notes, start, finish };
+  return { items, sets, notes, start, finish };
 
-  // a tape line from s0 to s1 on `side`, posts every 4 m at hw + d; crowd behind it (density 0..1)
-  function tapeRun(s0, s1, side, d, crowd, dens, spotId = 0) {
+  // a tape line from s0 to s1 on `side`, posts every 4 m at hw + d. dens: how many spectators once stood behind
+  // it; their draws are still taken so every post keeps its yaw (the same stage per seed as before they went)
+  function tapeRun(s0, s1, side, d, dens) {
     let prev = null; const r = R(50 + (s0 | 0), side > 0 ? 1 : 2);
     for (let s = s0; s <= s1 + 0.01; s += 4) {
       const f = frame(road, s), p = at(s, side * (f.hw + d)), y = gy(p.px, p.pz);
       const post = put('tape_post', p.px, p.pz, r.range(0, 6.28), { y, phys: 'tape' });
       if (prev) put('tape', prev.x, prev.z, 0, { y: prev.y + 0.92, to: [post.x, post.y + 0.92, post.z], a: prev, b: post });
       prev = post;
-      if (crowd) {
-        const n = r.next() < dens ? 1 + (r.next() < dens * 0.8 ? 1 : 0) + (r.next() < dens * 0.3 ? 1 : 0) : 0;
-        for (let j = 0; j < n; j++) {
-          const dd = side * (f.hw + d + 0.7 + r.next() * 2.4), ps = at(s + r.range(-1.7, 1.7), dd), look = at(s + r.range(-12, 12), 0);
-          const ty = r.next(); people.push({ type: ty < 0.42 ? 'spectator_man' : ty < 0.8 ? 'spectator_woman' : 'spectator_elderly_man', role: 'spectator', x: ps.px, z: ps.pz, y: gy(ps.px, ps.pz), yaw: yawTo(ps.px, ps.pz, look.x, look.z) + r.range(-0.3, 0.3), spot: spotId });
-        }
-      }
+      skip(r, 5 * (r.next() < dens ? 1 + (r.next() < dens * 0.8 ? 1 : 0) + (r.next() < dens * 0.3 ? 1 : 0) : 0));
     }
   }
-  // spectator spot at s on side: needs fairly flat ground at the road's level 3-14 m out
+  // tape spot at s on side (tape line, parked cars further out): needs fairly flat ground at the road's level 3-14 m out
   function spot(s, side, r, size, cars) {
     const f = frame(road, s), y0 = deck(s, side * f.hw);
     for (const ds of [-14, 0, 14]) for (const dd of [4, 8, 13]) { const p = at(s + ds, side * (frame(road, s + ds).hw + dd)), y = gy(p.px, p.pz); if (Math.abs(y - y0) > 1.6 + dd * 0.08) return false; }
-    const id = spots.length + 1, len = 16 + 18 * size * r.next() + 8;
-    const c = at(s, side * (f.hw + 6)); spots.push({ id, s, side, x: c.px, z: c.pz, y: gy(c.px, c.pz), size });
-    tapeRun(s - len / 2, s + len / 2, side, 3.0 + r.next() * 0.6, true, Math.min(0.95, 0.45 * size + 0.25), id);
-    if (r.next() < 0.6) { const m = at(s - len / 2 - 2, side * (f.hw + 2.6)); people.push({ type: 'marshal_vest', role: 'marshal', x: m.px, z: m.pz, y: gy(m.px, m.pz), yaw: yawTo(m.px, m.pz, f.x, f.z), spot: id }); }
+    const len = 16 + 18 * size * r.next() + 8;
+    tapeRun(s - len / 2, s + len / 2, side, 3.0 + r.next() * 0.6, Math.min(0.95, 0.45 * size + 0.25));
+    skip(r, 1);   // the draw that once stood a marshal at the spot
     if (cars || r.next() < 0.5) for (let j = 0, nc = 1 + (r.next() < 0.5 ? 1 : 0); j < nc; j++) {
       const ss = s + r.range(-len / 2, len / 2), p = at(ss, side * (frame(road, ss).hw + 11 + r.next() * 4)), y = gy(p.px, p.pz);
       if (Math.abs(y - y0) < 2.5) put('covered_car', p.px, p.pz, yawAlong(f.h) + r.range(-0.4, 0.4), { y });
@@ -474,7 +462,7 @@ const PHYS = { post: PROP.post, arrow: PROP.arrow, tape: PROP.tape, bale: { t: 4
 
 export class Stage {
   constructor(scene, world, road, q, opts = {}) {
-    this.scene = scene; this.world = world; this.road = road; this.q = q; this.quest = /quest/i.test(q.name);   // profile name is 'Quest 3'
+    this.scene = scene; this.world = world; this.road = road; this.quest = /quest/i.test(q.name);   // profile name is 'Quest 3'
     this.plan = planStage(world, road);
     this.group = new THREE.Group(); this.group.name = 'stage-dressing'; scene.add(this.group);
     this.kinds = new Map(); this.buckets = new Map(); this.frame = 0; this.camAt = new THREE.Vector3(1e9, 0, 0); this.carAt = new THREE.Vector3(1e9, 0, 0); this.flying = [];
@@ -526,12 +514,8 @@ export class Stage {
       if (S.type === 'gantry') this.group.add(buildGantry(S, mats));
       if (S.type === 'clock') { this.clock = buildClock(S, mats); this.group.add(this.clock); }
     }
-    // people
-    this.crowd = new Crowd(this.scene, P.people, this.world.seed, this.q); this.crowd.clear = (x, z) => this.clearOfTrees(x, z, 0.45);
-    await this.crowd.ready;
-    this.spots = P.spots;
   }
-  // Trees come from the chunk workers, not from this plan: a person / tent / parked car whose spot has a
+  // Trees come from the chunk workers, not from this plan: a tent / parked car / pole whose spot has a
   // trunk (chunk obstacle t 0) within reach once its chunk is live is left out. true / false / null (chunk not live)
   clearOfTrees(x, z, rad) {
     const L = this.chunks?.colliders?.get(Math.floor(x / CHUNK) + ',' + Math.floor(z / CHUNK)); if (!L) return null;
@@ -570,7 +554,7 @@ export class Stage {
     }
     if (changed && LOOK.near) LOOK.near.ver++;   // shadow caster copies rebuild
   }
-  // per frame: visibility, physics hand-over, flying props, crowd
+  // per frame: visibility, physics hand-over, flying props
   update(dt, cam, veh, st) {
     if (!this.kinds.size) return;
     this.frame++;
@@ -584,7 +568,6 @@ export class Stage {
       if (!veh.__stageHook) { veh.__stageHook = true; const prev = veh.onBreak; veh.onBreak = ev => { prev?.(ev); this.onBreak(ev); }; }
     }
     if (this.clock && st) this.clock.userData.draw(st.phase, st.cd || 0, st.t || 0);
-    if (this.crowd && veh) this.crowd.update(dt, cam, veh.p, veh.v);
   }
   onBreak(ev) {
     const it = ev.o.item; if (!it) return;
@@ -612,6 +595,4 @@ export class Stage {
     for (const B of this.buckets.values()) for (const it of B) { if (it.ob) it.ob.broken = false; it.hidden = false; if (it.p0) { it.x = it.p0.x; it.y = it.p0.y; it.z = it.p0.z; it.q.copy(it.p0.q); } }
     this.flying.length = 0; this.flyDirty = true;
   }
-  // the spectator spots within r m of p (crowd audio)
-  spotsNear(p, r) { return (this.spots || []).filter(s => (s.x - p.x) ** 2 + (s.z - p.z) ** 2 < r * r); }
 }

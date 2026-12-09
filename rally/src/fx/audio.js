@@ -19,8 +19,7 @@
 //  - body: booms from bumps and landings, gear clunks (louder inside)
 //  - mix: inside = cabin resonance + body boom on the engine, everything muffled; outside (chase) = distance,
 //    air absorption, pan and doppler from the camera; wind with speed; a limiter on the master
-//  - ambience per biome and weather, crowd beds and cheers at the spectator spots (src/stage/dressing.js),
-//    the start clock (recorded beeps, 385928)
+//  - ambience per biome and weather, the start clock (recorded beeps, 385928)
 import { BIOMES, WEATHER } from '../gen/world.js';
 
 const BASE = new URL('../../assets/audio/', import.meta.url).href;
@@ -34,8 +33,7 @@ const SURF_LP = { gravel: 16000, gravelIn: 9000, asphalt: 9000, mud: 2200, snow:
 const SURF_OF = { gravel: 'gravel', grass: 'gravel', sand: 'sand', mud: 'mud', snow: 'snow', ice: 'snow', asphalt: 'asphalt' };
 const BANKS = ['antilag/pops_814880', 'antilag/crackle_814880', 'surface/stones_179365', 'surface/gravel_179341'];
 const SHOTS = ['impact/car_crash', 'impact/metal_hit', 'impact/collision', 'impact/fast_collision', 'impact/clank_collision', 'impact/tree_trunk_hits', 'impact/rock_smash', 'impact/hood_impact',
-  'gearbox/gear_select', 'antilag/antilag_bangs', 'antilag/backfire_reverb', 'surface/gravel_launch_336787', 'start/beep_count', 'start/beep_go',
-  'crowd/crowd_cheering', 'crowd/cheer_clap', 'crowd/airhorn_short'];
+  'gearbox/gear_select', 'antilag/antilag_bangs', 'antilag/backfire_reverb', 'surface/gravel_launch_336787', 'start/beep_count', 'start/beep_go'];
 const AMB = { forest: 'ambience/forest_day', tarmac: 'ambience/forest_spring_afternoon', mud: 'ambience/forest_spring_afternoon', snow: 'ambience/wind_in_trees', mountain: 'ambience/mountain_wind_birds', desert: 'ambience/wind_strong_2' };
 const WHEEL_R = 0.31, PINION = 11, MESH = 23;   // tyre radius (m); diff pinion and gearbox mesh teeth (whine pitch)
 const C_SOUND = 343, REF_D = 12;                 // speed of sound (doppler); full level up to REF_D m (the chase camera's distance + its lag)
@@ -83,7 +81,6 @@ export class CarAudio {
     this.fxBus = A.createGain(); this.fxBus.connect(this.carG);
     this.bodyBus = A.createGain(); this.bodyBus.connect(this.carG);   // booms, clunks: felt more than heard, inside
     this.voice = A.createGain(); this.voice.connect(out);           // co-driver intercom (not muffled by the cabin)
-    this.world3d = A.createGain(); this.world3d.connect(out);       // positional stage sounds (crowd), outside the car
     this.dry = A.createGain(); this.dry.connect(out);               // ambience bus (its own cabin filter)
     this.synth(A);
     const resume = () => A.state !== 'running' && A.resume(); addEventListener('pointerdown', resume); addEventListener('keydown', resume);
@@ -215,19 +212,15 @@ export class CarAudio {
       if (W.rain) { const r = await this.get('ambience/rain_heavy'), ri = await this.get('ambience/rain_inside_car'); if (r) this.rain = this.loop(r, this.ambF, 0.5 * W.rain); if (ri) this.rainIn = this.loop(ri, this.out, 0); }
       if (BIOMES[this.world.biome]?.snow || W.snowfall) { const w = await this.get('ambience/wind_strong'); if (w) this.wind = this.loop(w, this.ambF, 0.12); }
     }
-    // crowd beds: three positional loops given to the nearest spectator spots
-    const bed = await this.get('crowd/large_crowd_distance');
-    if (bed) this.beds = [0, 1, 2].map(() => { const p = this.panner(); const l = this.loop(bed, p, 0); return { ...l, p, spot: null }; });
   }
-  panner() { const p = this.ctx.createPanner(); p.panningModel = 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = 8; p.maxDistance = 400; p.rolloffFactor = 1.1; p.connect(this.world3d); return p; }
-  // play a buffer (or a slice of it): delay s from now, a low-pass, a fixed duration or a position in the world
-  play(b, { gain = 1, rate = 1, dest = this.fxBus, off = 0, dur = 0, at = null, lp = 0, delay = 0, still = false } = {}) {
-    const A = this.ctx, s = A.createBufferSource(), t0 = A.currentTime + delay, r = rate * (at || still ? 1 : this.dop);   // doppler: the car's own sounds
+  // play a buffer (or a slice of it): delay s from now, a low-pass, a fixed duration
+  play(b, { gain = 1, rate = 1, dest = this.fxBus, off = 0, dur = 0, lp = 0, delay = 0, still = false } = {}) {
+    const A = this.ctx, s = A.createBufferSource(), t0 = A.currentTime + delay, r = rate * (still ? 1 : this.dop);   // doppler: the car's own sounds
     s.buffer = b; s.playbackRate.value = r;
     const g = A.createGain(); g.gain.value = gain; let node = s;
     if (lp) { const f = A.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; node.connect(f); node = f; }
     node.connect(g);
-    if (at) { const pn = this.panner(); pn.positionX.value = at.x; pn.positionY.value = at.y; pn.positionZ.value = at.z; g.connect(pn); } else g.connect(dest);
+    g.connect(dest);
     const o = Math.min(off, Math.max(0, b.duration - 0.05)), d = dur ? Math.min(dur, b.duration - o) : 0;   // d: seconds of the buffer
     s.start(t0, o, d || undefined);
     if (d) { const e = t0 + d / r; g.gain.setValueAtTime(gain, Math.max(t0, e - 0.03)); g.gain.linearRampToValueAtTime(0, e); }
@@ -243,11 +236,10 @@ export class CarAudio {
     const [s, d] = B.shots[i]; this.shot(name, { ...o, off: s, dur: d }); return true;
   }
   // ---------------------------------------------------------------- per frame -------------------
+  // the camera's position and right axis, for place()
   listen(cam) {
-    if (!this.ctx) return; const L = this.ctx.listener, t = this.ctx.currentTime, p = cam.getWorldPosition(this._lp ||= cam.position.clone()), q = cam.getWorldQuaternion(this._lq ||= cam.quaternion.clone());
-    const f = (this._lf ||= p.clone()).set(0, 0, -1).applyQuaternion(q); (this._lr ||= p.clone()).set(1, 0, 0).applyQuaternion(q);
-    if (L.positionX) { L.positionX.setTargetAtTime(p.x, t, 0.02); L.positionY.setTargetAtTime(p.y, t, 0.02); L.positionZ.setTargetAtTime(p.z, t, 0.02); L.forwardX.setTargetAtTime(f.x, t, 0.02); L.forwardY.setTargetAtTime(f.y, t, 0.02); L.forwardZ.setTargetAtTime(f.z, t, 0.02); L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0; }
-    else { L.setPosition(p.x, p.y, p.z); L.setOrientation(f.x, f.y, f.z, 0, 1, 0); }
+    if (!this.ctx) return; const p = cam.getWorldPosition(this._lp ||= cam.position.clone()), q = cam.getWorldQuaternion(this._lq ||= cam.quaternion.clone());
+    (this._lr ||= p.clone()).set(1, 0, 0).applyQuaternion(q);
   }
   // outside the car: distance (level, air absorption), side (pan) and doppler from the camera to the car
   place(veh, dt, inCabin) {
@@ -258,7 +250,7 @@ export class CarAudio {
     this.dist = d; this.dop = clamp(C_SOUND / (C_SOUND + this.vr), 0.8, 1.25);
     const R = this._lr; this.pan = R && d > 0.5 ? clamp((dx * R.x + dy * R.y + dz * R.z) / d, -1, 1) * 0.7 : 0;
   }
-  update(veh, dt, inCabin, stage) {
+  update(veh, dt, inCabin) {
     if (!this.ctx) return; const A = this.ctx, t = A.currentTime, s = (p, v, k = 0.04) => p.setTargetAtTime(v, t, k);
     if (inCabin !== this.inWas) this.distWas = null; this.inWas = inCabin;
     this.place(veh, dt, inCabin);
@@ -425,21 +417,6 @@ export class CarAudio {
     if (this.windIn) s(this.windIn.g.gain, inCabin ? Math.min(0.3, sp * sp * 0.00008) : 0, 0.2);
     if (this.ambF) { s(this.ambF.frequency, inCabin ? 1400 : 18000, 0.3); s(this.dry.gain, inCabin ? 0.6 : 1, 0.3); }
     if (this.rainIn) s(this.rainIn.g.gain, inCabin ? 0.45 : 0, 0.3);
-    // ---- crowd beds at the nearest spectator spots
-    if (stage && this.beds && (this.crowdT = (this.crowdT || 0) - dt) < 0) {
-      this.crowdT = 0.5;
-      const near = stage.spotsNear(veh.p, 200).sort((a, b) => ((a.x - veh.p.x) ** 2 + (a.z - veh.p.z) ** 2) - ((b.x - veh.p.x) ** 2 + (b.z - veh.p.z) ** 2)).slice(0, this.beds.length);
-      this.beds.forEach((B, k) => {
-        const S = near[k]; if (!S) { s(B.g.gain, 0, 0.6); B.spot = null; return; }
-        if (B.spot !== S) { B.p.positionX.value = S.x; B.p.positionY.value = S.y + 1.5; B.p.positionZ.value = S.z; B.spot = S; }
-        s(B.g.gain, 0.35 * S.size * (inCabin ? 0.55 : 1), 0.6);
-      });
-      for (const S of near) {   // cheer once per pass
-        const d2 = (S.x - veh.p.x) ** 2 + (S.z - veh.p.z) ** 2;
-        if (d2 < 45 * 45 && sp > 5 && !S.cheered) { S.cheered = true; this.cheer(S, inCabin); }
-        else if (d2 > 160 * 160) S.cheered = false;
-      }
-    }
   }
   // a jolt through the body: the recorded panel hit slowed and muffled to a boom, plus suspension knock;
   // landings louder; on soft ground (mud, snow) duller
@@ -448,11 +425,6 @@ export class CarAudio {
     const soft = kind === 'mud' || kind === 'snow', g = (inCabin ? 0.75 : 0.3) * (landing ? 1 : 0.6) * (0.3 + 0.7 * k);
     this.shot('impact/hood_impact', { gain: g, rate: 0.5 + rnd() * 0.12, lp: soft ? 220 : 380, dest: this.bodyBus });
     if (landing && k > 0.6) this.shot('impact/clank_collision', { gain: g * 0.25, rate: 0.7, lp: 1800, dest: this.bodyBus, delay: 0.03 });
-  }
-  cheer(S, inCabin) {
-    const at = { x: S.x, y: S.y + 1.6, z: S.z }, g = (0.7 + 0.5 * S.size) * (inCabin ? 0.6 : 1);
-    this.shot(rnd() < 0.5 ? 'crowd/crowd_cheering' : 'crowd/cheer_clap', { at, gain: g, off: rnd() * 2, dur: 4 + rnd() * 3 });
-    if (rnd() < 0.6) this.shot('crowd/airhorn_short', { at, gain: 0.5 * g, rate: 0.95 + rnd() * 0.1, delay: 0.3 + rnd() * 0.9 });
   }
   burst(dur, freq, gain, type = 'bandpass', dest = this.fxBus) {
     const A = this.ctx, t = A.currentTime, n = A.createBufferSource(); n.buffer = this.noiseBuf;

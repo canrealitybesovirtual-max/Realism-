@@ -1,7 +1,7 @@
 // The end of a stage, shared by the timing (src/main.js, src/net/net.js), the dressing
 // (src/stage/dressing.js), the co-driver (src/pacenotes.js) and the maps (src/ui/map.js):
 //   flying finish  FINISH_BACK m before the end of the road: the stage clock stops at this line
-//   stop control   STOP_AFTER m after the flying finish (FIA: a stop board 100-500 m on), marshals
+//   stop control   STOP_AFTER m after the flying finish (FIA: a stop board 100-500 m on)
 //   run-off        the last 40 m of road: cones, the end-of-stage tent
 // stopControl() is the gentle auto-brake after the finish: a car still going brakes to a stop at the
 // stop board, so nobody drives off the end of the road.

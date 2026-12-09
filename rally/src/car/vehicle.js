@@ -146,7 +146,7 @@ export const PROP = {
   post:  { t: 2, m: 4, brk: 40, r: 0.07, h: 1.1 },       // marker post (plastic / thin wood)
   arrow: { t: 3, m: 14, brk: 160, r: 0.35, h: 1.2 },     // stage arrow board on legs
   bale:  { t: 4, m: 300, brk: 2200, r: 0.6, h: 0.9, soft: 1 },   // round hay bale
-  tape:  { t: 5, m: 1, brk: 5, r: 0.05, h: 1.0 },        // spectator tape post
+  tape:  { t: 5, m: 1, brk: 5, r: 0.05, h: 1.0 },        // tape post
 };
 
 export class Vehicle {

@@ -110,12 +110,12 @@ async function start(vr, override, xrReq) {
   // coarser shadow cascades draw the next LOD of each caster (look.js CasterSets)
   for (const t of Object.values(lib)) if (Array.isArray(t) && t[0] && t[1]) t[0].forEach((p, j) => { const lo = t[1][j]; if (p?.geo && lo?.geo && lo.geo !== p.geo) LOOK.casterLod.set(p.geo, { geo: lo.geo, mat: lo.mat }); });
   const chunks = new Chunks(scene, world, mats, lib, q); chunks.onAdd = prepObject; if (chunks.veg) LOOK.near?.addPool(chunks.veg);   // shadows from the unculled vegetation lists
-  const stage = new Stage(scene, world, road, q, { onAdd: prepObject, chunks });   // src/stage/: start / finish, boards, posts, bales, tape, spectators (loads in parallel)
+  const stage = new Stage(scene, world, road, q, { onAdd: prepObject, chunks });   // src/stage/: start / finish, boards, posts, bales, tape (loads in parallel)
   await chunks.ready; LS.mark('terrain workers', 0.5, 'The car');
   const veh = new Vehicle(world, road, chunks, sel.drive); if (params.has('at')) veh.resetTo(+params.get('at'));
   applySetup(veh); startDamage(veh); applyAssists(veh, settings);   // the garage's tuning and upgrades (src/car/setup.js), driver aids
-  const car = await carP; applyLook(car, carLook()); LS.mark('car', 0.62, 'Stage dressing and crowd'); scene.add(car.root); prepObject(car.root); addShadowOnly(car.shadowOnly);   // src/car/carModel.js: GLB car (?car=fabia|rallycar)
-  const contact = makeContactShadow(); contact.position.set(0, -CAR.cogH + 0.03, -0.12); car.root.add(contact);   // sky occlusion under the floor
+  const car = await carP; applyLook(car, carLook()); LS.mark('car', 0.62, 'Stage dressing'); scene.add(car.root); prepObject(car.root); addShadowOnly(car.shadowOnly, car.root);   // src/car/carModel.js: GLB car (?car=fabia|rallycar)
+  const contact = makeContactShadow(1.85, 4.1, car.wheels); contact.position.set(0, -CAR.cogH + 0.03, -0.12); car.root.add(contact);   // sky occlusion under the floor
   if (net?.role === 'codriver' && car.eye) { car.eye.x *= -1; car.otherSeat = true; }   // co-driver: the other seat of the driver's car (no driver-seat cockpit culling)
   const view = new DesktopView(camera, car, CAR.cogH);   // src/view.js: desktop cameras + seat / FOV / shake / chase settings
   const weather = new Weather(scene, camera, world, q);
@@ -141,9 +141,9 @@ async function start(vr, override, xrReq) {
   $('menu').style.display = 'none';
   const audio = new CarAudio(world); audio.start(); stage.audio = audio;
   { const shot = audio.shot?.bind(audio); if (shot) audio.shot = (n, o) => { if (/^antilag\//.test(n)) car.backfire?.(1); return shot(n, o); }; }   // a flame at the tailpipe with every recorded bang / pop (src/car/carModel.js)
-  pace.useAudio(audio.ctx, audio.voice);   // recorded engine / surfaces / crowd, recorded co-driver words
+  pace.useAudio(audio.ctx, audio.voice);   // recorded engine / surfaces, recorded co-driver words
   const applyAudio = () => { if (audio.out) audio.out.gain.value = 0.5 * settings.volume; pace.on = settings.voice; pace.setVolume(settings.volume * settings.volVoice); pace.leadK = settings.paceTiming;
-    for (const b of [audio.world3d, audio.dry]) if (b) b.gain.value = settings.volAmbient; audio.mix = { engine: settings.volEngine, effects: settings.volEffects }; }; applyAudio();   // engine / effects mix: read by src/fx/audio.js
+    if (audio.dry) audio.dry.gain.value = settings.volAmbient; audio.mix = { engine: settings.volEngine, effects: settings.volEffects }; }; applyAudio();   // engine / effects mix: read by src/fx/audio.js
   await stage.ready.catch(e => console.warn('stage dressing', e)); LS.mark('stage dressing', 0.8, 'Compiling shaders');
   await renderer.compileAsync(scene, camera).catch(e => console.warn('shader precompile', e)); LS.mark('shaders', 0.9, 'Streaming the terrain near the start');
   Object.assign(G, { audio, stage, pace, mirrors, mats, fx, weather, sky, board, view, getCam: () => camMode });   // tests (tools/tests/matrix.cjs)
@@ -304,7 +304,7 @@ async function start(vr, override, xrReq) {
     fx.update(dt, veh, camera);
     stage.update(dt, camera.getWorldPosition(camW), veh, st);
     if (car.crew) car.crew.update(dt, veh, xr && !outside ? vrs.crewHands() : null);   // VR: the driver's arms on the player's hands / levers, body leans with the head
-    audio.listen(camera); audio.update(veh, dt, inCar, stage);
+    audio.listen(camera); audio.update(veh, dt, inCar);
     net?.tick(dt, veh, st, scene, rig, !!xr);
     if ((frames & 3) === 0) car.drawGauges({ rpm: veh.rpm, gear: veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : veh.gear - 1, kmh: Math.abs(veh.speed) * 3.6 });
     // HUD, mini-map (desktop; ~10 Hz redraw inside)

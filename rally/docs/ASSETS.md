@@ -119,7 +119,7 @@ Rule applied: no stylised / low-poly / AI-generated meshes; Blendkit "Royalty Fr
 
 # Stage assets (NEXT.md item 7, Dec 4)
 
-Fetched and processed by: tools/build_extra.mjs (props, characters), tools/build_audio.py (audio),
+Fetched and processed by: tools/build_extra.mjs (props, the clip library), tools/build_audio.py (audio),
 tools/split_codriver.py (co-driver calls), tools/make_signs.py (sign faces), tools/build_prop_textures.py
 (ambientCG sets), tools/assetsheet.html + tools/assetsheet.mjs (headless contact sheets),
 tools/inspect_assets.mjs (triangle / skin / clip report). Sources live in assets-src/ (git-ignored).
@@ -128,13 +128,12 @@ Every GLB passes the Khronos glTF validator with 0 errors; every model was loade
 headless Chromium (three r170, SwiftShader) for the sheets.
 
 ## Licence summary
-- CC0 (no attribution needed): all HDRIs and props (Poly Haven), prop textures (ambientCG), people
-  (Grab3D), every freesound recording except the co-driver take, the sign faces (drawn by us).
+- CC0 (no attribution needed): all HDRIs and props (Poly Haven), prop textures (ambientCG), every
+  freesound recording except the co-driver take, the sign faces (drawn by us).
 - CC-BY 4.0 (credit in the credits screen): co-driver take (SentientMattress), animation library
   mannequin (vinish.dev). Lines are under "Credits" below.
 - CC-BY-NC 4.0 (non-commercial, flagged): only the optional second car "Rally Car" (assets/cars/rallycar*.glb).
-- AI disclosure: the Grab3D people start from AI-generated base meshes (Meshy) reworked in Blender
-  (stated by Grab3D). Freesound audio is recorded, not generated.
+- Freesound audio is recorded, not generated.
 
 ## HDRIs (Poly Haven, CC0): 25 added, 1k HDR at runtime (assets/hdri/<id>.hdr), 2k source in assets-src/hdri/sets
 Per biome and time of day (existing four kept: misty_pines, snowy_forest, kloofendal_overcast, drakensberg_solitary_mountain).
@@ -207,26 +206,13 @@ pick nodes by name. https://polyhaven.com/a/<id> is each page.
 | hand_truck | Mutanzom3D | 13.2k | 2.8k / 638 | service park |
 | modular_electricity_poles | James Ray Cock | 106k (kit) | 42k / 18k (kit total) | rural power poles along roads; use single poles |
 
-## Characters -> assets/characters
-| file | source | licence | tris LOD0 / LOD1 | rig / clips | use |
+## Clip library -> assets/characters
+| file | source | licence | tris | rig / clips | use |
 |---|---|---|---|---|---|
-| marshal_vest_0/1.glb | Grab3D "Construction Worker" https://grab3d.com/models/characters/construction-worker/ | CC0 | 16.0k / 4.7k | 24 joints, walk, run | marshal (orange hi-vis vest, hard hat) |
-| spectator_man_0/1.glb | Grab3D "Casual Man" https://grab3d.com/models/characters/man/ | CC0 | 16.0k / 4.5k | 54 joints (fingers), walk, run | spectator |
-| spectator_woman_0/1.glb | Grab3D "Casual Woman" https://grab3d.com/models/characters/woman/ | CC0 | 16.0k / 4.5k | 54 joints, walk, run | spectator |
-| spectator_elderly_man_0/1.glb | Grab3D "Elderly Man" https://grab3d.com/models/characters/elderly-man/ | CC0 | 16.7k / 4.5k | 24 joints, walk, run | spectator (flat cap) |
-| police_officer_0/1.glb | Grab3D "Police Officer" https://grab3d.com/models/characters/police-officer/ | CC0 | 16.0k / 4.5k | 24 joints, walk, run | road-closure police |
-| anim_library.glb | vinish.dev "Mannequin Man" https://vinish.dev/free-3d-models/character-animations | CC-BY 4.0 | 6k (mesh only a carrier) | 65 bones, Mixamo names, 36 clips | clip source: Idle, Wave, Cheering, Clapping, Pointing, Sitting Idle, Sitting On Ground, Look Around, Talking On Phone, Walk, Run ... |
+| anim_library.glb | vinish.dev "Mannequin Man" https://vinish.dev/free-3d-models/character-animations | CC-BY 4.0 | 6k (mesh only a carrier) | 65 bones, Mixamo names, 36 clips | the driver's skeleton and clip source (tools/rig_driver.mjs, tools/driversheet.html; driver.js adaptClip plays its clips on the driver rig) |
 
-Source tris were 240-300k (4K textures); LODs keep the skin and both clips, textures 1024 / 512 WebP.
-LOD1 shows smeared UV patches up close (permissive simplification across UV seams): use it from ~25 m.
-Style is semi-stylised (Pixar-like faces), realistic clothes; read well at spectator distance, not in a close-up.
-Retargeting the library clips to the people: same Mixamo names without the prefix, except the spine order
-(mixamorig:Spine -> Spine02, Spine1 -> Spine01, Spine2 -> Spine, Neck -> neck); rest poses differ
-(T-pose library, A-pose people). Done at load in src/stage/people.js (own world-space delta retarget with a
-per-bone rest-direction alignment; SkeletonUtils.js from npm three@0.170.0, MIT, is vendored in vendor/three/addons/utils
-for the clone). The map is in assets/stage_assets.json.
-Rejected: vinish.dev "people" (8 rigged, 14k, CC-BY): faceless mannequin look; Quaternius / Kenney /
-KayKit / Vuena characters: cartoon; Grab3D props (finish arch, start gantry, hay bales, cones, tents):
+Rejected for the driver rig: vinish.dev "people" (8 rigged, 14k, CC-BY): faceless mannequin look; Quaternius /
+Kenney / KayKit / Vuena characters: cartoon. Grab3D props (finish arch, start gantry, hay bales, cones, tents):
 "Lightweight Stylized" mint/pastel look, not photoreal.
 
 ## Driver / co-driver (cockpit)
@@ -245,7 +231,7 @@ Wikimedia Commons (public-domain German StVO SVGs) was tried first but rate-limi
 ## Prop textures (ambientCG, CC0) -> assets/tex/props/<name>_{diff,nor,rough}.webp
 | name | ambientCG id | use |
 |---|---|---|
-| tape_red_white | Tape002 (opacity in diff alpha) | spectator / barrier tape ribbons |
+| tape_red_white | Tape002 (opacity in diff alpha) | barrier tape ribbons |
 | tape_yellow_black | Tape001 | danger tape |
 | sign_warning_plate | Sign001 | metal sign plate back / blank warning disc |
 | straw | ThatchedRoof001A | hay / straw bales built in code |
@@ -412,14 +398,6 @@ recordings load or if they fail.
 | audio/ambience/wind_trees_birds.ogg | [538197](https://freesound.org/people/HighPeakEmma/sounds/538197/) Wind in the Trees with Birds.m4a | HighPeakEmma | CC0 | loop | 356 KB |
 | audio/ambience/forest_day.ogg | [517042](https://freesound.org/people/sonidosreales245/sounds/517042/) ForestDay_BW.66.wav | sonidosreales245 | CC0 | loop | 1052 KB |
 | audio/ambience/mountain_wind_birds.ogg | [288899](https://freesound.org/people/petebuchwald/sounds/288899/) Rocky Mountain Outdoors:  wind and birds | petebuchwald | CC0 | loop | 1189 KB |
-| audio/crowd/large_crowd_distance.ogg | [360703](https://freesound.org/people/eguobyte/sounds/360703/) Large_crowd_medium_distance_stereo.wav | eguobyte | CC0 | loop | 764 KB |
-| audio/crowd/roaring_crowd.ogg | [130568](https://freesound.org/people/benfree/sounds/130568/) RoaringCrowd.wav | benfree | CC0 | shot | 191 KB |
-| audio/crowd/crowd_cheering.ogg | [365132](https://freesound.org/people/SoundsExciting/sounds/365132/) Crowd Cheering | SoundsExciting | CC0 | shot | 234 KB |
-| audio/crowd/cheer_clap.ogg | [221568](https://freesound.org/people/AlaskaRobotics/sounds/221568/) cheering and clapping crowd 1 | AlaskaRobotics | CC0 | shot | 292 KB |
-| audio/crowd/applause_large.ogg | [160493](https://freesound.org/people/Bansemer/sounds/160493/) Large crowd applause.wav | Bansemer | CC0 | loop | 383 KB |
-| audio/crowd/rallycross_passby_commentator.ogg | [179666](https://freesound.org/people/ikbenraar/sounds/179666/) Rally_Cross_passing by and commentator.aif | ikbenraar | CC0 | shot | 272 KB |
-| audio/crowd/airhorn.ogg | [64476](https://freesound.org/people/guitarguy1985/sounds/64476/) airhorn.wav | guitarguy1985 | CC0 | shot | 129 KB |
-| audio/crowd/airhorn_short.ogg | [68999](https://freesound.org/people/guitarguy1985/sounds/68999/) airhorn-short.wav | guitarguy1985 | CC0 | shot | 41 KB |
 | audio/start/short_beep_countdown.ogg | [368779](https://freesound.org/people/gurie/sounds/368779/) Short beep countdown | gurie | CC0 | shot | 18 KB |
 | audio/start/countdown_signal.ogg | [385928](https://freesound.org/people/P%C3%B3l/sounds/385928/) S001_Countdown_Signal.wav | Pól | CC0 | shot | 28 KB |
 | audio/start/race_countdown.ogg | [434795](https://freesound.org/people/aditwayer/sounds/434795/) Race Countdown.wav | aditwayer | CC0 | shot | 61 KB |

@@ -63,7 +63,7 @@ export const SCHEMA = [
   ['volume', 0.8, { min: 0, max: 1, step: 0.05, fmt: pct }, 'Master volume', 'Audio'],
   ['volEngine', 1, { min: 0, max: 1.5, step: 0.05, fmt: pct }, 'Engine', 'Audio'],
   ['volEffects', 1, { min: 0, max: 1.5, step: 0.05, fmt: pct }, 'Tyres, gravel and impacts', 'Audio'],
-  ['volAmbient', 1, { min: 0, max: 1.5, step: 0.05, fmt: pct }, 'Crowd, wind and weather', 'Audio'],
+  ['volAmbient', 1, { min: 0, max: 1.5, step: 0.05, fmt: pct }, 'Ambience, wind and weather', 'Audio'],
   ['volVoice', 1, { min: 0, max: 1.5, step: 0.05, fmt: pct }, 'Co-driver voice', 'Audio'],
   // HUD
   ['units', 'kmh', [['kmh', 'km/h'], ['mph', 'mph']], 'Speed units', 'HUD'],

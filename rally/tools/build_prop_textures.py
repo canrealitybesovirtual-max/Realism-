@@ -1,5 +1,5 @@
 # ambientCG (CC0) PBR sets for procedural stage props -> assets/tex/props/<name>_{diff,nor,rough}.webp
-# (diff carries the opacity map in alpha where the set has one: spectator tape, sign plate).
+# (diff carries the opacity map in alpha where the set has one: barrier tape, sign plate).
 # python3 tools/build_prop_textures.py
 import os
 from PIL import Image

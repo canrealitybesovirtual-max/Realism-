@@ -31,24 +31,7 @@
   "utility_box_01",
   "wooden_crate_01"
  ],
- "characters": [
-  "marshal_vest",
-  "police_officer",
-  "spectator_elderly_man",
-  "spectator_man",
-  "spectator_woman"
- ],
  "anim_library": "characters/anim_library.glb",
- "retarget": {
-  "note": "anim_library uses mixamorig:* bones; the characters use the same names without prefix except the spine",
-  "map": {
-   "mixamorig:Spine": "Spine02",
-   "mixamorig:Spine1": "Spine01",
-   "mixamorig:Spine2": "Spine",
-   "mixamorig:Neck": "neck",
-   "mixamorig:HeadTop_End": "head_end"
-  }
- },
  "signs": "signs/signs.json",
  "prop_textures": [
   "plastic_textured",
@@ -177,16 +160,6 @@
    "two",
    "two_left",
    "two_right"
-  ],
-  "crowd": [
-   "airhorn",
-   "airhorn_short",
-   "applause_large",
-   "cheer_clap",
-   "crowd_cheering",
-   "large_crowd_distance",
-   "rallycross_passby_commentator",
-   "roaring_crowd"
   ],
   "engine": [
    "ascona_passby_distant",

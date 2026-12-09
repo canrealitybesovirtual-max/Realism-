@@ -55,6 +55,7 @@ export const preloadCar = (id = DEFAULT_CAR, lod = 0) => load(CARS[id] ? id : DE
 // model frame (metres, ground at y = 0) through uCarInv, so quantized meshes work.
 const DIRT_PARS = /* glsl */`
 uniform float uDirt, uRainC, uWetC, uTimeC, uCarV; uniform vec3 uDirtCol; uniform mat4 uCarInv; varying vec3 vDirtP;
+uniform vec4 uRoadF, uCorrC; uniform vec3 uRoadA, uVergeL, uCarPos; uniform float uGroundE; uniform mat4 uCarM;
 float dHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float dNoise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(dHash(i), dHash(i + vec3(1,0,0)), f.x), mix(dHash(i + vec3(0,1,0)), dHash(i + vec3(1,1,0)), f.x), f.y),
@@ -69,6 +70,60 @@ float dirtMask(vec3 p, float k) {
   float spray = behind * (1.0 - smoothstep(0.15, 0.9, p.y)) * smoothstep(0.55, 0.85, dNoise(p * vec3(9.0, 22.0, 3.0)) + n * 0.3);
   return clamp(uDirt * (low * 1.25 + rear + arch + spray * 0.9 + 0.12) * (0.45 + 0.85 * n) * k, 0.0, 0.92);
 }`;
+// ---- what the paint and glass mirror (no extra pass): the env map holds the sky, a ring of treeline and flat
+// ground. Close to the car the real surroundings are a corridor: the road under and around it, the verge, the
+// forest edge hw + 6 m from the centre line (crowns up to uCorr.w, the same wall the road's reflections use,
+// src/render/materials.js roadIBL), open sky along the road. A reflected ray is followed to whichever it meets first:
+// the ground plane at the car's wheels (road / verge by the lateral offset where it lands; wet road: darker, mirroring
+// the sky by Fresnel; under the floor pan: the dark gap), or the wall of crowns; otherwise the env map, with rays
+// near the road's direction lifted over the env's treeline ring (the gap of sky over the road ahead / behind).
+// Sharp lobes only (clear coat, glass, smooth trim); rough ones fade back to the plain env sample. uRoadF.w = 0 (no
+// road: garage, other players' cars) keeps the env map alone.
+const CAR_ENV = /* glsl */`
+#ifdef USE_ENVMAP
+vec3 carIBL(const in vec3 viewDir, const in vec3 normal, const in float roughness) {
+  #ifdef ENVMAP_TYPE_CUBE_UV
+    vec3 R = reflect(-viewDir, normal); R = normalize(mix(R, normal, roughness * roughness));
+    vec3 Rw = inverseTransformDirection(R, viewMatrix);
+    float sharp = (1. - smoothstep(.3, .75, roughness)) * step(.5, uRoadF.w);
+    vec2 rd = uRoadF.xy, nL = vec2(-rd.y, rd.x); float rl = dot(Rw.xz, nL), ra = abs(dot(Rw.xz, rd)) / max(length(Rw.xz), 1e-4);
+    vec3 Rs = Rw; float lift = sharp * step(1., uCorrC.w) * smoothstep(.93, .99, ra);   // along the road: over the treeline ring
+    Rs.y = mix(Rs.y, max(Rs.y, .25 + .5 * Rs.y), lift * step(0., Rs.y)); Rs = normalize(Rs);
+    vec3 Le = textureCubeUV(envMap, envMapRotation * Rs, roughness).rgb;
+    if (sharp <= 0.) return Le * envMapIntensity;
+    vec3 L = Le, pw = (uCarM * vec4(vDirtP, 1.)).xyz;
+    float h = max(vDirtP.y, .03), uf = uRoadF.z + dot(pw.xz - uCarPos.xz, nL), bl = .015 + roughness * .8;
+    // the forest edge (a ray running along the road never reaches it)
+    float tw = 1e6, wall = 0.;
+    if (uCorrC.w >= 1. && abs(rl) > .02) { float uw = sign(rl) * (uRoadF.w + 6.); tw = (uw - uf) / rl;
+      vec2 wp = pw.xz + Rw.xz * tw; float top = uCorrC.w * (.55 + .9 * dNoise(vec3(dot(wp, rd) * .09, uw, 1.3)));
+      wall = tw > 0. ? (1. - smoothstep(-bl * tw, bl * tw, h + Rw.y * tw - top)) : 0.; }
+    // the ground: road / verge where the ray lands, dark under the floor pan, the wet road mirrors the sky
+    if (Rw.y < 0.) { float tg = h / -Rw.y;
+      if (tg < tw) {
+        float uh = uf + rl * tg, onRoad = 1. - smoothstep(uRoadF.w - .3, uRoadF.w + .9, abs(uh)), wet = smoothstep(.1, .8, uWetC);
+        vec3 Lg = mix(uVergeL, uRoadA * uGroundE * (1. - .5 * wet), onRoad);
+        float F = .02 + .98 * pow(1. + Rw.y, 5.);
+        Lg = mix(Lg, textureCubeUV(envMap, envMapRotation * vec3(Rw.x, -Rw.y, Rw.z), .12).rgb, F * wet * onRoad);
+        vec3 hc = vDirtP + mat3(uCarInv) * Rw * tg;   // where it lands in the car frame
+        float under = (1. - smoothstep(.78, .95 + tg * bl, abs(hc.x))) * (1. - smoothstep(1.8, 2.05 + tg * bl, abs(hc.z + .1)));
+        Lg *= 1. - .85 * under;
+        L = mix(L, Lg, smoothstep(0., -.02 - bl, Rw.y));
+        wall = 0.;
+      }
+    }
+    L = mix(L, uCorrC.rgb, wall * .85);   // gaps between the stems
+    return mix(Le, L, sharp) * envMapIntensity;
+  #else
+    return vec3(0.);
+  #endif
+}
+#endif
+`;
+function carEnv(sh) {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <envmap_physical_pars_fragment>', '#include <envmap_physical_pars_fragment>\n' + CAR_ENV)
+    .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replaceAll('getIBLRadiance(', 'carIBL('));
+}
 function addDirt(mat, U, k = 1) {
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
@@ -86,8 +141,44 @@ function addDirt(mat, U, k = 1) {
           clearcoatNormal = normalize(clearcoatNormal + (viewMatrix * vec4(transpose(mat3(uCarInv)) * (o / br), 0.)).xyz * bead * 1.3); }
         #endif`)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\n material.clearcoat *= 1.0 - dirtM * 1.05 * (1. - .6 * carW); material.clearcoatRoughness = mix(mix(material.clearcoatRoughness, 0.02, carW), mix(0.7, 0.15, carW), dirtM);\n#endif');
+    carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'cardirt2' + k;
+  mat.customProgramCacheKey = () => 'cardirt3' + k;
+}
+// ---- tyre detail: the GLB's tyres are plain colour. In the wheel's own frame (uTyreM: tyre0 geometry -> wheel centre,
+// x along the axle) a gravel tread (staggered blocks, ~4.5 cm pitch, 9 mm grooves: dark, rough, a bump from the
+// block edges) on the running face and, on the outer sidewall, fine moulding ribs, the bead ring and a band of raised
+// lettering. Everything fades to its mean once a block gets under ~3 px (no shimmer from the chase camera).
+function tyreDetail(mat, M, R, W, outer) {
+  const prev = mat.onBeforeCompile, uM = { value: M };
+  mat.onBeforeCompile = (sh, r) => {
+    prev(sh, r); sh.uniforms.uTyreM = uM;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uTyreM; varying vec3 vTy;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTy = (uTyreM * vec4(transformed, 1.)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTy; float tyH, tyB, face, blk;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        { const float R = ${R.toFixed(4)}, W = ${(W / 2).toFixed(4)};
+          float r = length(vTy.yz), cs = atan(vTy.z, vTy.y) * R, x = vTy.x; face = smoothstep(R - .022, R - .012, r) * step(abs(x), W);
+          float row = floor((x + W) / (W * .5)), u = cs / .045 + row * .5, v = (x + W) / (W * .5);
+          float au = fwidth(u) + .03, av = fwidth(v) + .03, fu = fract(u), fv = fract(v);
+          blk = smoothstep(.1 - au, .1 + au, fu) * smoothstep(.1 - au, .1 + au, 1. - fu) * smoothstep(.08 - av, .08 + av, fv) * smoothstep(.08 - av, .08 + av, 1. - fv);
+          float fadeT = 1. - smoothstep(.12, .35, max(fwidth(u), fwidth(v)));
+          blk = mix(.8, blk, fadeT);
+          // outer sidewall: moulding ribs, bead ring, a band of raised letters (blocky glyph cells)
+          float side = (1. - face) * step(0., x * ${outer.toFixed(1)});
+          float lb = step(R - .078, r) * step(r, R - .052), gc = floor(cs / .011), gr = floor((r - R + .078) / .0052);
+          float glyph = lb * step(.45, fract(sin(gc * 12.9898 + gr * 78.233) * 43758.5453)) * step(.25, fract(cs / .11 + .3)) * (1. - smoothstep(.3, .8, fwidth(cs / .011)));
+          float bead = smoothstep(.006, .0, abs(r - (R - .118)));
+          tyH = face * blk * .009 + side * (glyph * .0008 + bead * .002);
+          tyB = face * blk + side * glyph;
+          diffuseColor.rgb *= mix(1., mix(.5, 1., blk), face) * (1. + side * (glyph * .45 + bead * .15)); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .97, face * (1. - blk));   // grooves: packed grit, the blocks scrubbed smoother')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition); float dhx = dFdx(tyH), dhy = dFdy(tyH);
+          vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx); float det = dot(dpx, r1);
+          normal = normalize(abs(det) * normal - sign(det) * (dhx * r1 + dhy * r2)); }`);
+  };
+  const key = mat.customProgramCacheKey; mat.customProgramCacheKey = () => key() + 'tyre1';
 }
 // ---- windscreen dirt: the film of dust / mud spray the stage leaves on the glass, wiped clean in the
 // wiper's arc (one central wiper, as on R5 cars) with smeared streaks along the arc; the corners and the
@@ -143,8 +234,9 @@ function glassDirt(mat, U) {
           reflectedLight.directDiffuse += diffuseColor.rgb * directLight.color * hg * gDirt * .18 * RECIPROCAL_PI;   // glare into the sun
           #endif
         }`);
+    carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'glassdirt2';
+  mat.customProgramCacheKey = () => 'glassdirt3';
 }
 // ---- brake discs glow when hot: per-wheel temperature (instance attribute aHeat, C above ambient) drives a
 // blackbody-like emission on the friction ring (not the hat): dull red from ~550 C, orange-yellow toward 900 C.
@@ -220,6 +312,9 @@ const DIRT = {
   snow: { m: 16000, c: [0.52, 0.52, 0.53] }, grass: { m: 7000, c: [0.25, 0.22, 0.15] },
 };
 
+// road albedo per surface (what the paint mirrors below the car: carEnv)
+const ROAD_ALB = { gravel: [0.34, 0.28, 0.21], mud: [0.15, 0.115, 0.085], sand: [0.46, 0.34, 0.24], snow: [0.68, 0.7, 0.74], ice: [0.55, 0.6, 0.66], asphalt: [0.09, 0.09, 0.09], grass: [0.12, 0.13, 0.08] };
+
 // ---- live displays
 function canvasTex(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return { c, x: c.getContext('2d'), t }; }
 // the display quad's UVs pointed into a sprite sheet: stretch them over the whole canvas
@@ -253,7 +348,10 @@ export async function buildCar(seedText = '1977', opts = {}) {
   // model frame (ground, axle midpoint) -> cog frame
   const wf = (info.wheels[0].c[2] + info.wheels[1].c[2]) / 2;
   const model = new THREE.Group(); model.position.set(0, -CAR.cogH, CAR.front - wf); root.add(model);
-  const U = { uDirt: { value: 0 }, uDirtCol: { value: new THREE.Color(0.47, 0.39, 0.30) }, uCarInv: { value: new THREE.Matrix4() }, uRainC: MU.uRain, uWetC: MU.uWet, uTimeC: MU.uTime, uCarV: { value: 0 } };
+  const U = { uDirt: { value: 0 }, uDirtCol: { value: new THREE.Color(0.47, 0.39, 0.30) }, uCarInv: { value: new THREE.Matrix4() }, uRainC: MU.uRain, uWetC: MU.uWet, uTimeC: MU.uTime, uCarV: { value: 0 },
+    // carEnv: road frame at the car (direction x / z, the car's offset across, half width; w = 0: no road), road albedo, car pose
+    uRoadF: { value: new THREE.Vector4(1, 0, 0, 0) }, uRoadA: { value: new THREE.Color(0.36, 0.3, 0.23) }, uCarM: { value: new THREE.Matrix4() }, uCarPos: { value: new THREE.Vector3() },
+    uCorrC: MU.uCorr, uGroundE: MU.uGroundE, uVergeL: MU.uVergeL };
   const mats = new Map(), once = (m, f) => { if (!mats.has(m)) mats.set(m, f(m)); return mats.get(m); };
   // ---- paint: clear coat over the livery, dirt; own float geometry per car (dents)
   const paint = new THREE.Group(), deformables = [], srcPaint = part('paint'); paint.name = 'paint';
@@ -302,6 +400,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
     const im = instKinds[n] = wheelIM(geo, ps[0].material, ps[0].matrixWorld.clone());
     im.castShadow = !proxied; im.receiveShadow = true;
     if (n === 'disc' && lod === 0) discGlow(im, ps[0].matrixWorld, c0);
+    if (n === 'tyre' && lod === 0) tyreDetail(im.material, new THREE.Matrix4().makeTranslation(-c0[0], -c0[1], -c0[2]).multiply(ps[0].matrixWorld), info.wheels[0].r, info.wheels[0].width, Math.sign(c0[0]) || 1);
   }
   for (let i = 0; i < 4; i++) {
     const w = new THREE.Group(), spinner = new THREE.Group(), c = info.wheels[i].c;
@@ -446,7 +545,14 @@ export async function buildCar(seedText = '1977', opts = {}) {
         for (const wh of veh.wheels) { const D = wh.contact !== false && DIRT[wh.surf]; if (!D) continue; rate += 1 / D.m; tmpC.setRGB(D.c[0], D.c[1], D.c[2]); col.lerp(tmpC, Math.min(1, sp * dt / 400)); n++; }
         if (n) { dirt = Math.min(1, dirt + rate / 4 * sp * dt * (0.6 + Math.min(1, sp / 25))); U.uDirt.value = dirt; }
       }
-      model.updateWorldMatrix(true, false); U.uCarInv.value.copy(model.matrixWorld).invert();
+      model.updateWorldMatrix(true, false); U.uCarM.value.copy(model.matrixWorld); U.uCarInv.value.copy(model.matrixWorld).invert();
+      if (player && !String(seedText).startsWith('ghost')) { MU.uCarW.value.copy(U.uCarInv.value); MU.uCarOn.value = 1; }   // the road mirrors the player's car (materials.js roadIBL)
+      // the road at the car for carEnv: its direction, the car's offset across it, half width; the road colour drifts to
+      // the surface under the wheels
+      const r = veh.road, n = veh.roadHint;
+      if (r && n >= 0 && n < r.N) { const h = r.heading[n], cx = Math.cos(h), sz = Math.sin(h);
+        U.uRoadF.value.set(cx, sz, (veh.p.x - r.x[n]) * -sz + (veh.p.z - r.z[n]) * cx, r.width[n] * 0.5); U.uCarPos.value.copy(veh.p);
+        const A = ROAD_ALB[veh.wheels[0]?.surf]; if (A && dt) U.uRoadA.value.lerp(tmpC.setRGB(A[0], A[1], A[2]), Math.min(1, dt * 2)); }
       if (controls && dt) controls.update(dt, veh);
       if (flame && dt) flame.update(dt);
       door?.update();
