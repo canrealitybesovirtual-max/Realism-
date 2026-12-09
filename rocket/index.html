@@ -59,7 +59,8 @@ const MU = 3.986004418e14, RE = 6371000, OMEGA = 7.2921159e-5; // 464.6 m/s at t
 const G0 = 9.80665, DT = 1 / 120, MAX_SUB = 2000;
 const RHO0 = 1.225, HS = 8500, ATM_TOP = 1e5, P0 = 101325;
 const D2R = Math.PI / 180;
-const SITE_ELEV = 3, COAST = 1500;            // m: site above sea level, coast distance east of the pad
+const SITE_LAT = 5.239 * D2R, SITE_LON = -52.768 * D2R;   // real coastal equatorial site: Guiana Space Centre, ELA-3
+let SITE_ELEV = 0;                                        // m above sea level, read from the elevation data
 const WARPS = [1, 2, 3, 4, 10, 50, 100, 1000];
 const PHYS_WARP_MAX = 4;
 const TEST = /[?&]test\b/.test(location.search);
@@ -76,22 +77,46 @@ function vnoise(x, y) {
 }
 function fbm(x, y) { let s = 0, a = 0.5, f = 1; for (let o = 0; o < 5; o++) { s += a * vnoise(x * f, y * f); f *= 2.03; a *= 0.5; } return s / 0.96875; }
 
-// e, n: metres east / north of the site along the sphere (lon*RE, lat*RE). Returns height above sea level, <= 0 = ocean.
-function landH(e, n) {
-  const an = Math.abs(n);
-  const coast = COAST + (an > 15e3 ? smooth(15e3, 150e3, an) * (fbm(n / 120e3 + 3.1, 0.7) - 0.5) * 240e3 : 0);
-  if (e > coast) return -1;
-  let west = -4.2e6, ns = 2.6e6;
-  if (e < -2.6e6) west += (fbm(n / 600e3, 1.9) - 0.5) * 1.4e6;
-  if (an > 1.8e6) ns += (fbm(e / 600e3, 5.3) - 0.5) * 1.2e6;
-  if (e < west || an > ns) return -1;
-  const edge = Math.min(coast - e, e - west, ns - an);
-  const d = Math.hypot(e, n);
-  const hills = d > 3500 ? smooth(3500, 90e3, d) * Math.pow(fbm(e / 45e3 + 11.3, n / 45e3 - 4.2), 2.2) * 1400 : 0;
-  return SITE_ELEV * clamp(edge / 250, 0, 1) + hills * smooth(0, 6000, edge);
+// Real Earth: NOAA ETOPO1 (public domain), packed by tools/make_dem.py into assets/earth_dem.bin.gz:
+// a global 0.1° grid and a 1' grid round the site. Heights in m, ocean stored as -1. Fractal detail fills in below the grid.
+const DEM = { g: null, l: null };
+async function loadDEM() {
+  const res = await fetch('assets/earth_dem.bin.gz'); if (!res.ok) throw new Error('assets/earth_dem.bin.gz: HTTP ' + res.status);
+  let buf = await res.arrayBuffer(), u8 = new Uint8Array(buf);
+  if (u8[0] === 0x1f && u8[1] === 0x8b) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();  // hosts that do not decompress .gz themselves
+  const dv = new DataView(buf); let p = 4;
+  const grid = () => {
+    const G = { nlat: dv.getInt32(p, true), nlon: dv.getInt32(p + 4, true), lat0: dv.getFloat32(p + 8, true), lon0: dv.getFloat32(p + 12, true), dlat: dv.getFloat32(p + 16, true), dlon: dv.getFloat32(p + 20, true) };
+    p += 24; G.h = new Int16Array(G.nlat * G.nlon);
+    for (let i = 0, k = 0; i < G.nlat; i++) { let acc = 0; for (let j = 0; j < G.nlon; j++, k++, p += 2) { acc += dv.getInt16(p, true); G.h[k] = acc; } }   // rows are delta-coded
+    G.lat1 = G.lat0 + (G.nlat - 1) * G.dlat; G.lon1 = G.lon0 + (G.nlon - 1) * G.dlon; return G;
+  };
+  DEM.g = grid(); DEM.l = grid();
 }
-function terrainH(x, y, z) { // unit Earth-fixed direction (Y = north pole, site at +X, east = -Z)
-  return landH(Math.atan2(-z, x) * RE, Math.asin(clamp(y, -1, 1)) * RE);
+function demAt(G, la, lo) {   // bilinear, degrees; NaN outside the grid
+  const fi = (la - G.lat0) / G.dlat, fj = (lo - G.lon0) / G.dlon;
+  if (!(fi >= 0 && fj >= 0 && fi <= G.nlat - 1 && fj <= G.nlon - 1)) return NaN;
+  const i = Math.min(fi | 0, G.nlat - 2), j = Math.min(fj | 0, G.nlon - 2), u = fi - i, v = fj - j, n = G.nlon, h = G.h, k = i * n + j;
+  const ab = h[k] + (h[k + 1] - h[k]) * v, cd = h[k + n] + (h[k + n + 1] - h[k + n]) * v; return ab + (cd - ab) * u;
+}
+function terrainRaw(la, lo) {   // degrees -> height above sea level (<= 0 ocean), before the site is levelled
+  let h = demAt(DEM.g, la, lo);
+  const L = DEM.l, hl = demAt(L, la, lo);
+  if (hl === hl) h += (hl - h) * smooth(0, 0.8, Math.min(la - L.lat0, L.lat1 - la, lo - L.lon0, L.lon1 - lo));   // 1' grid, blended over 0.8° at its edge
+  if (h <= -0.999) return -1;                       // open ocean: no detail (no fake islands)
+  const hp = Math.max(h, 0), mx = lo * D2R * RE * Math.cos(la * D2R), my = la * D2R * RE;
+  return h + (fbm(mx / 9000, my / 9000) - 0.5) * (12 + 0.25 * hp) + (fbm(mx / 1500 + 7.1, my / 1500 - 3.3) - 0.5) * (4 + 0.06 * hp);
+}
+const SU = new THREE.Vector3(), SE = new THREE.Vector3(), SS = new THREE.Vector3();   // site up / east / south (Earth-fixed)
+const FLAT = { x0: -1520, x1: 60, z0: -470, z1: 90, blend: 400 };                     // launch complex footprint, levelled
+function terrainH(x, y, z) { // unit Earth-fixed direction (Y = north pole, east = -Z at longitude 0)
+  let h = terrainRaw(Math.asin(clamp(y, -1, 1)) / D2R, Math.atan2(-z, x) / D2R);
+  if (x * SU.x + y * SU.y + z * SU.z > 0.9999) {   // within ~90 km: level the complex
+    const lx = (x * SE.x + y * SE.y + z * SE.z) * RE, lz = (x * SS.x + y * SS.y + z * SS.z) * RE;
+    const d = Math.hypot(Math.max(FLAT.x0 - lx, 0, lx - FLAT.x1), Math.max(FLAT.z0 - lz, 0, lz - FLAT.z1));
+    if (d < FLAT.blend) h += (SITE_ELEV - h) * (1 - smooth(0, FLAT.blend, d));
+  }
+  return h;
 }
 
 // =============================================================== frames
@@ -101,10 +126,13 @@ let simT = 0;
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const earthQ = new THREE.Quaternion(), earthQi = new THREE.Quaternion();
 function updateEarth() { earthQ.setFromAxisAngle(Y_AXIS, OMEGA * simT); earthQi.copy(earthQ).invert(); }
-const SITE_O = new THREE.Vector3(RE + SITE_ELEV, 0, 0);
-const siteQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
-  new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0)));
+{ const cl = Math.cos(SITE_LAT), sl = Math.sin(SITE_LAT), co = Math.cos(SITE_LON), so = Math.sin(SITE_LON);
+  SU.set(cl * co, sl, -cl * so); SE.set(-so, 0, -co); SS.set(sl * co, -cl, -sl * so); }
+const siteQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(SE, SU, SS));
 const siteQi = siteQ.clone().invert();
+await loadDEM();
+SITE_ELEV = Math.max(2, Math.round(terrainRaw(SITE_LAT / D2R, SITE_LON / D2R)));
+const SITE_O = SU.clone().multiplyScalar(RE + SITE_ELEV);
 const origin = new THREE.Vector3();   // floating origin (ECI, Float64)
 
 // scratch (no per-frame allocation)
@@ -122,6 +150,7 @@ document.body.prepend(renderer.domElement);
 document.body.appendChild(VRButton.createButton(renderer));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
+scene.fog = new THREE.FogExp2(0x000000, 0);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 2e9);
 const rig = new THREE.Group(); rig.add(camera);   // XR: the headset pose is relative to the rig
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
@@ -136,7 +165,7 @@ const COL_GROUND = new THREE.Color(0x6a6a6a), COL_OCEAN = new THREE.Color(0x4a4a
 
 // =============================================================== starfield (one draw call)
 const stars = (() => {
-  const N = 6000, R = 5e7, m = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
+  const N = 6000, R = 5e7, m = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), N);
   const c = new THREE.Color(); let s = 12345;
   const rnd = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
   for (let i = 0; i < N; i++) {
@@ -151,7 +180,7 @@ const stars = (() => {
 
 // =============================================================== Earth: far shell + near LOD patches
 const farEarth = (() => {
-  const g = new THREE.SphereGeometry(RE - 600, 256, 128), p = g.attributes.position, col = new Float32Array(p.count * 3);
+  const g = new THREE.SphereGeometry(RE - 600, 384, 192), p = g.attributes.position, col = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
     _a.fromBufferAttribute(p, i).normalize();
     (terrainH(_a.x, _a.y, _a.z) > 0 ? COL_GROUND : COL_OCEAN).toArray(col, i * 3);
@@ -162,21 +191,20 @@ const farEarth = (() => {
 })();
 
 class Patch {   // grid on the tangent plane, projected onto the sphere, own origin (float32-safe)
-  constructor(size, res, hole, sink, maxAlt) {
-    Object.assign(this, { size, res, step: size / res, sink, maxAlt, lat: NaN, lon: NaN, C: new THREE.Vector3() });
+  constructor(size, res, sink, maxAlt, inner) {
+    Object.assign(this, { size, res, step: size / res, sink, maxAlt, inner, lat: NaN, lon: NaN, hole: '',
+      C: new THREE.Vector3(), E: new THREE.Vector3(), N: new THREE.Vector3() });
     const n = res + 1;
     this.geo = new THREE.BufferGeometry();
     this.pos = new Float32Array(n * n * 3); this.col = new Float32Array(n * n * 3);
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     this.geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
     this.geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * n * 3), 3));
-    const idx = [];
-    for (let j = 0; j < res; j++) for (let i = 0; i < res; i++) {
-      const u = (i + 0.5 - res / 2) * this.step, v = (j + 0.5 - res / 2) * this.step;
-      if (Math.abs(u) < hole && Math.abs(v) < hole) continue;
-      const a = j * n + i, b = a + 1, c = a + n, d = c + 1; idx.push(a, b, c, b, d, c);   // CCW seen from above
+    this.full = new THREE.BufferAttribute(new Uint32Array(res * res * 6), 1);
+    for (let j = 0, k = 0; j < res; j++) for (let i = 0; i < res; i++, k += 6) {
+      const a = j * n + i, b = a + 1, c = a + n, d = c + 1; this.full.array.set([a, b, c, b, d, c], k);   // CCW seen from above
     }
-    this.geo.setIndex(idx);
+    this.idx = new THREE.BufferAttribute(new Uint32Array(res * res * 6), 1);
     this.mesh = new THREE.Mesh(this.geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
     this.mesh.frustumCulled = false; scene.add(this.mesh);
   }
@@ -184,10 +212,14 @@ class Patch {   // grid on the tangent plane, projected onto the sphere, own ori
     this.mesh.visible = alt < this.maxAlt;
     if (!this.mesh.visible) return;
     const sa = this.size / 8 / RE; lat = Math.round(lat / sa) * sa; lon = Math.round(lon / sa) * sa;
-    if (lat === this.lat && lon === this.lon) return;
-    this.lat = lat; this.lon = lon;
+    if (lat !== this.lat || lon !== this.lon) this.build(lat, lon);
+    this.cutHole();
+  }
+  build(lat, lon) {
+    this.lat = lat; this.lon = lon; this.hole = '';
     const cl = Math.cos(lat), sl = Math.sin(lat), co = Math.cos(lon), so = Math.sin(lon);
     const cx = cl * co, cy = sl, cz = -cl * so, ex = -so, ez = -co, nx = -sl * co, ny = cl, nz = sl * so;
+    this.E.set(ex, 0, ez); this.N.set(nx, ny, nz);
     const hc = Math.max(terrainH(cx, cy, cz), 0) - this.sink;
     this.C.set(cx, cy, cz).multiplyScalar(RE + hc);
     const n = this.res + 1, P = this.pos, Cc = this.col;
@@ -200,11 +232,27 @@ class Patch {   // grid on the tangent plane, projected onto the sphere, own ori
       const c = h > 0 ? COL_GROUND : COL_OCEAN; Cc[k] = c.r; Cc[k + 1] = c.g; Cc[k + 2] = c.b;
     }
     this.geo.attributes.position.needsUpdate = true; this.geo.attributes.color.needsUpdate = true;
-    this.geo.computeVertexNormals();
+    this.geo.setIndex(this.full); this.geo.computeVertexNormals(); this.geo.setIndex(this.idx);
+  }
+  cutHole() {   // skip the cells the inner ring covers, wherever that ring is centred now (inner rings snap independently)
+    const I = this.inner, on = I && I.mesh.visible, key = on ? I.lat + ',' + I.lon : 'none';
+    if (key === this.hole) return; this.hole = key;
+    let iu = 0, iv = 0, ih = -1;
+    if (on) { _a.copy(I.C).sub(this.C); iu = _a.dot(this.E); iv = _a.dot(this.N); ih = I.size / 2 - this.step; }
+    const F = this.full.array, D = this.idx.array, res = this.res; let k = 0;
+    for (let j = 0, f = 0; j < res; j++) for (let i = 0; i < res; i++, f += 6) {
+      const u = (i + 0.5 - res / 2) * this.step, v = (j + 0.5 - res / 2) * this.step;
+      if (Math.abs(u - iu) < ih && Math.abs(v - iv) < ih) continue;
+      for (let q = 0; q < 6; q++) D[k + q] = F[f + q]; k += 6;
+    }
+    this.idx.needsUpdate = true; this.geo.setDrawRange(0, k);
   }
   place() { this.mesh.position.copy(this.C).applyQuaternion(earthQ).sub(origin); this.mesh.quaternion.copy(earthQ); }
 }
-const patches = [new Patch(4000, 100, 0, 0, 25e3), new Patch(48000, 96, 2000 - 500, 0.4, 400e3), new Patch(640000, 96, 24000 - 6667, 4, 4e6)];
+// nested rings, each ~6x the last; a ring skips the cells its inner ring covers and sits slightly lower to hide seams
+const patches = [];
+for (const [size, res, sink, maxAlt] of [[4000, 100, 0, 25e3], [24000, 96, 0.3, 150e3], [150000, 96, 2, 900e3], [900000, 96, 15, 5e6], [5000000, 96, 120, 3e7]])
+  patches.push(new Patch(size, res, sink, maxAlt, patches[patches.length - 1]));
 
 // =============================================================== launch complex (local frame, 1 unit = 1 m)
 const solids = [], ramps = [], dyn = [];   // collision for walking + vessel contact
@@ -376,8 +424,39 @@ function buildComplex(rocketHatchRel) {
   for (const [mat, list] of buckets) { root.add(new THREE.Mesh(mergeGeometries(list), mat)); list.forEach(g => g.dispose()); }
   C.lifts = [C.pads[0].lift, C.pads[1].lift, C.vabLift];
   for (const L of C.lifts) root.add(L.group);
-  C.teleports = [null, null, [VX + 40, 0.3, 40, -1.6], [ix0 + 2, 120, 0, -1.6], [BX + 6, 0.2, BZ, 1.6], [1350, 0, 0, -1.6]];
+  C.teleports = [null, null, [VX + 40, 0.3, 40, -1.6], [ix0 + 2, 120, 0, -1.6], [BX + 6, 0.2, BZ, 1.6], null];
+  let cx = 200; while (cx < 30000 && terrainHLocal(cx, 0) + SITE_ELEV > 0) cx += 25;   // beach: first water due east
+  C.teleports[5] = [cx - 40, terrainHLocal(cx - 40, 0) - (cx - 40) ** 2 / (2 * RE), 0, -Math.PI / 2];
   scene.add(root); return root;
+}
+
+// =============================================================== surface scatter: rainforest round the site (one draw call)
+// Coastal French Guiana is lowland rainforest, canopy 25-40 m. Trees fill a 1.8 km radius round the viewer, off the
+// levelled complex and the shore, and are re-planted when the viewer moves 300 m.
+const TREES = (() => {
+  const trunk = new THREE.CylinderGeometry(0.018, 0.025, 0.45, 5, 1, true).translate(0, 0.225, 0);
+  const crown = new THREE.ConeGeometry(0.22, 0.7, 6, 1).translate(0, 0.62, 0);
+  const geo = mergeGeometries([trunk, crown]); trunk.dispose(); crown.dispose();
+  const m = new THREE.InstancedMesh(geo, std(0x5a5a5a), 9000); m.count = 0; m.frustumCulled = false;
+  return { mesh: m, cx: NaN, cz: NaN };
+})();
+function treesUpdate() {
+  if (!TREES.mesh.parent) complexRoot.add(TREES.mesh);
+  _a.copy(camECI).applyQuaternion(earthQi); ecefToLocal(_a, _b);
+  const near = _b.y < 20000 && Math.hypot(_b.x, _b.z) < 8000; TREES.mesh.visible = near;
+  if (!near || Math.hypot(_b.x - TREES.cx, _b.z - TREES.cz) < 300) return;
+  TREES.cx = _b.x; TREES.cz = _b.z;
+  const S = 26, R0 = 1800, g0x = Math.round(_b.x / S), g0z = Math.round(_b.z / S), n = Math.ceil(R0 / S); let k = 0;
+  for (let i = -n; i <= n && k < 9000; i++) for (let j = -n; j <= n && k < 9000; j++) {
+    const gx = g0x + i, gz = g0z + j, h1 = hash2(gx, gz); if (h1 > 0.7) continue;
+    const x = (gx + hash2(gz, gx) - 0.5) * S, z = (gz + hash2(gx + 7, gz - 3) - 0.5) * S;
+    if ((x - _b.x) ** 2 + (z - _b.z) ** 2 > R0 * R0) continue;
+    if (x > FLAT.x0 - 60 && x < FLAT.x1 + 60 && z > FLAT.z0 - 60 && z < FLAT.z1 + 60) continue;
+    const y = terrainHLocal(x, z); if (y + SITE_ELEV < 2) continue;      // no trees on the shore or in water
+    const ht = 24 + 16 * hash2(gx * 3, gz * 5);
+    _m4.makeRotationY(h1 * 40).scale(_c.set(ht, ht, ht)).setPosition(x, y - (x * x + z * z) / (2 * RE) - 0.5, z); TREES.mesh.setMatrixAt(k++, _m4);
+  }
+  TREES.mesh.count = k; TREES.mesh.instanceMatrix.needsUpdate = true;
 }
 
 // =============================================================== walking collision
@@ -1102,7 +1181,7 @@ function xrHud(text) {   // head-locked readout panel (the DOM HUD is not visibl
   if (!XR.hud) {
     const c = document.createElement('canvas'); c.width = 1024; c.height = 512; XR.ctx = c.getContext('2d');
     XR.tex = new THREE.CanvasTexture(c); XR.tex.colorSpace = THREE.SRGBColorSpace;
-    XR.hud = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.32), new THREE.MeshBasicMaterial({ map: XR.tex, transparent: true, depthTest: false }));
+    XR.hud = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.32), new THREE.MeshBasicMaterial({ map: XR.tex, transparent: true, depthTest: false, fog: false }));
     XR.hud.position.set(0, -0.3, -0.85); XR.hud.rotation.x = -0.35; XR.hud.renderOrder = 1e4; camera.add(XR.hud);
   }
   const g = XR.ctx; g.clearRect(0, 0, 1024, 512); g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(0, 0, 1024, 512);
@@ -1207,9 +1286,12 @@ function place() {
   _b.copy(camECI).normalize();
   const sunUp = SUN.dot(_b), atm = Math.exp(-Math.max(cAlt, 0) / 9000), day = clamp(sunUp * 4 + 0.35, 0, 1) * atm;
   scene.background.setScalar(0.66 * day);
+  // aerial haze: ~40 km visibility at sea level, thinning with the air at the camera (gone in space)
+  scene.fog.color.copy(scene.background); scene.fog.density = 4.3e-5 * Math.exp(-Math.max(cAlt, 0) / HS) * (cAlt < ATM_TOP ? 1 : 0);
   stars.visible = day < 0.25; stars.position.copy(camera.position);
   sun.position.copy(SUN).multiplyScalar(1000); sun.target.position.set(0, 0, 0);
   hemi.position.copy(_b); hemi.intensity = 0.15 + 0.95 * day;
+  treesUpdate();
 }
 
 // =============================================================== HUD (10 Hz)
@@ -1278,7 +1360,7 @@ if (TEST) window.__sim = { vessel, C, P, ORB, elements, stage, board, keys, debr
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } },
   coast(sec) { keplerStep(vessel.r, vessel.v, sec); simT += sec; updateEarth(); },
   walk(code, sec) { keys.add(code); const n = Math.round(sec * 60); for (let i = 0; i < n; i++) updateFoot(1 / 60); keys.delete(code); },
-  liftKey, surfaceBelow, mode: () => mode, NET, origin, netHost, netJoin, myPad: () => myPad, warp: () => NET.effW, get av() { return NET.av; }, get rv() { return NET.rv; }, warpIdx: v => warpIdx = v };
+  liftKey, surfaceBelow, mode: () => mode, NET, origin, patches, netHost, netJoin, myPad: () => myPad, warp: () => NET.effW, get av() { return NET.av; }, get rv() { return NET.rv; }, warpIdx: v => warpIdx = v, setCam(p, y, d) { camPitch = p; camYaw = y; camDist = d; } };
 </script>
 </body>
 </html>

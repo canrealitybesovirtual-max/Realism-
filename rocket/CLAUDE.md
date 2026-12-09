@@ -19,7 +19,7 @@ Game bible (shared doc): https://claude.ai/artifact/UwCz7M7ctDbXDHkKhfQNKF
 - Texturing/art pass happens ONLY after the user approves the grey-box in-game.
 
 ## Deliverable
-- One standalone `index.html`. Zero external assets. No placeholder stubs or TODOs.
+- One `index.html` for code. Data assets only in `rocket/assets/`, each built by a script in `rocket/tools/` from a cited public source (user approved, Dec 9). No placeholder stubs or TODOs.
 - Three.js r187 via CDN ES modules (`importmap`), `BufferGeometryUtils.mergeGeometries`, `VRButton`.
 - Controls: PC (WASD + mouse, pointer lock) and WebXR VR (controller ray UI, teleport + smooth locomotion).
 
@@ -115,3 +115,11 @@ Planned (each later pass must add its part):
 - Pose packets 20 Hz on an unreliable channel (head, hands, feet, vessel state), hello / craft / ping on a reliable one. Avatars play back 100 ms late, interpolated.
 - WebXR: VRButton, rig, local-floor; walking left stick (head-relative), snap turn, controllers mapped in the H panel; head-locked HUD panel.
 - Tested headless (two pages, local `peerjs` server): avatar 0 m from the other player, clocks within 0.1 s after 1000x warp, warp = lowest request, remote rocket 0.0 m error in flight. Not tested: a real headset.
+
+### Terrain: real Earth, low cost (done; in-game check needed)
+- Site moved to the real Guiana Space Centre ELA-3 (5.239°N, 52.768°W): coastal, near-equatorial, ocean to the NE. Inclination from a due-east launch: 5.24°.
+- `assets/earth_dem.bin.gz` (2.7 MB) from NOAA ETOPO1 (public domain) via ERDDAP, built by `tools/make_dem.py`: global 0.1° grid + 1' grid within ±4° of the site, row-delta int16, ocean = -1. Fractal detail below grid scale (also roughens coasts; open ocean gets none, so no fake islands). The complex footprint (FLAT) is levelled to the site's real height with a 400 m blend.
+- Five tangent-plane rings (4 / 24 / 150 / 900 / 5000 km, ~96² cells, own origins), each hiding with altitude; an outer ring cuts its hole round the inner ring's current centre. Rebuild ~5 ms, only when a ring crosses its snap (size/8). Far shell 384 × 192 for whole-Earth views.
+- Aerial haze: FogExp2, ~40 km visibility at sea level, scaled by air density at the camera, off above 100 km; colour = sky.
+- Rainforest scatter: one InstancedMesh, up to 9000 trees 24-40 m (lowland canopy), 1.8 km round the viewer, off the complex and shore, re-planted every 300 m; hidden above 20 km.
+- Fast travel 6 = first water due east (~6.3 km).
