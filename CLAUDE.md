@@ -1,5 +1,7 @@
 # Realism — CQC (cqc/)
 
+Also here: `rocket/` (orbital flight sim, grey-box; its own rules in `rocket/CLAUDE.md`).
+
 Only the CQC game is left. Root index.html redirects to cqc/index.html. The office (Nov 8), the apartment / world/ (Nov 9) and Interstate (Nov 19) were deleted; sections below about them are history.
 
 ## Agent rule (user)

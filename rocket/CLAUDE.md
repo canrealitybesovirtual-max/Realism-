@@ -1,0 +1,101 @@
+# CLAUDE.md — Rocket Engineering & Orbital Flight Sim (GREY-BOX PHASE)
+
+## Phase Rule (READ FIRST)
+**This phase is grey-box only.** Build every environment and part as untextured blockout geometry at true 1:1 scale.
+- No textures, no image maps, no decals, no PBR detail, no post-processing beauty passes.
+- Materials: `MeshStandardMaterial`, flat greys only. Use value shifts (not color) to tell categories apart:
+  - Structure `#808080`, Tanks `#9a9a9a`, Engines `#555555`, Crew parts `#b5b5b5`, Interactive/hatches `#d0d0d0`, Ground `#6a6a6a`, Ocean `#4a4a4a`.
+- 1 unit = 1 m. Real dimensions everywhere (doors 2.1 m, stair risers 0.18 m, ladder rungs 0.3 m).
+- Texturing/art pass happens ONLY after the user approves the grey-box in-game.
+
+## Deliverable
+- One standalone `index.html`. Zero external assets. No placeholder stubs or TODOs.
+- Three.js r187 via CDN ES modules (`importmap`), `BufferGeometryUtils.mergeGeometries`, `VRButton`.
+- Controls: PC (WASD + mouse, pointer lock) and WebXR VR (controller ray UI, teleport + smooth locomotion).
+
+## Environments to Block Out
+**Huge open:**
+- Earth: sphere R = 6,371,000 m, grey LOD terrain patches near the camera, flat ocean shell.
+- Coastal equatorial launch complex: pad + flame trench, service gantry with walkable levels and elevator, crawlerway, assembly hangar (VAB-scale, ~160 m tall), control bunker, splashdown ocean.
+- Space: InstancedMesh starfield (single draw call).
+
+**Closed:**
+- Hangar interior (rocket assembly floor, catwalks).
+- Walkable interiors: 1-crew pod, 3-crew capsule, hab cabin with airlock, cupola.
+
+## Modes
+- **Engineering (default):** mass depletion, finite propellant, Isp-based thrust, drag, G-force and thermal failure.
+- **Creative toggles (live):** Infinite Fuel, Indestructible, Zero-G, Hangar Jetpack, Instant Orbit Warp.
+
+## Parts Catalog (sizes 1.25 / 2.5 / 3.75 m, top/bottom/radial snap nodes)
+- Command: 1-crew pod, 3-crew capsule, hab cabin (airlock), cupola, drone guidance ring.
+- Propulsion: LF/OX tanks (S/M/Jumbo), gimballed sea-level engine, vacuum engine, radial SRB, 4-way RCS + monoprop tank.
+- Staging/Aero: stack decoupler, radial separator, nosecone, fairing, delta fins, grid fins, struts, docking port.
+- Re-entry/Landing: ablative heat shield, drogue + main chutes, landing legs, solar panels, batteries.
+- Use realistic stats modeled on real hardware (Merlin / RL-10 class engines, real tank dry-mass ratios).
+- Editor: snap nodes, no overlap, live CoM and CoT vectors, drag-and-drop staging list.
+
+## Physics (all Float64 JS numbers)
+- μ = 3.986004418e14 m³/s². Gravity: g = μ / r².
+- Earth rotation: 465 m/s at the equator, applied to the launch state.
+- Thrust: F = ṁ · Isp · g0, with Isp interpolated between sea-level and vacuum by ambient pressure.
+- Mass flow depletes propellant every tick. Δv readout uses Tsiolkovsky.
+- Atmosphere: ρ(h) = 1.225 · e^(−h/8500), cut off above 100 km.
+- Drag: F = ½ ρ v² Cd A (relative to the rotating atmosphere).
+- Heating: q ∝ ρ v³. Only heat-shield parts facing retrograde survive. Track per-part temperature.
+- Parachutes: drogue deploys at a safe dynamic pressure, then main deploys; deployment above the limit tears them.
+- Orbit: Kepler elements from the state vector, a predicted conic line, and Ap/Pe/velocity readouts.
+- Time warp 1×–1000×. Above 4×, coast on rails (analytic Kepler); only physics-tick while thrusting or in atmosphere.
+- Fixed `dt = 1/120` with an accumulator. Rendering is fully decoupled.
+
+## Architecture Rules
+- `WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true })`.
+- **Floating origin:** true positions are Float64. Rebase the scene when the ship is more than 2,000 m from the origin.
+- **Interiors:** the player moves inside a stationary local proxy box. Only the camera is transformed to world space, so walking stays stable under thrust and rotation.
+- EVA: zero-G jetpack exit through the airlock while in orbit.
+- On launch, merge static hull meshes per stage with `mergeGeometries`. Split them again on staging.
+- Starfield and surface scatter use `InstancedMesh`. Keep draw calls minimal.
+- Code must be logical, efficient and realism-first. No dead code.
+
+## Critical Gotchas (must handle)
+- **Pin the CDN version** in the importmap and check that r187 exists. Addons load from `three/addons/...` (`webxr/VRButton.js`, `utils/BufferGeometryUtils.js`).
+- **Serve over localhost/HTTPS.** WebXR (Quest) needs a secure context, and pointer lock needs a user click.
+- **Float32 vertex limit:** at 6.4e6 m, float32 precision is only ~0.5 m. Build near-camera terrain as local patches with their own origin. Never put the full-detail Earth in one mesh.
+- **Inertial frame (ECI):** run physics in the inertial frame and rotate the Earth mesh. Drag uses air-relative velocity `v − ω×r`. The pad and landed craft move with the ground.
+- **Integrator:** use RK4 or velocity Verlet. Plain Euler drifts orbits. Renormalize the attitude quaternion every tick.
+- **Time-warp cap:** 1000× at 120 Hz is too many steps. Cap substeps per frame (e.g. 2000) to avoid a spiral of death. Above that cap, go on rails, or limit warp while thrusting or in atmosphere.
+- **Vessel = one rigid body:** sum mass, CoM and inertia tensor from the parts, and recompute on every burn tick and staging event. No per-part joint physics (too expensive). Struts raise the structural G limit.
+- **Attitude control:** torque comes from engine gimbal, RCS and fins. Pair this with an SAS hold mode (prograde, retrograde, kill-rotation) so the craft is flyable.
+- **Heating:** only exposed leading parts along the airflow take flux. Parts shielded behind a heat shield are protected.
+- **Debris:** staged parts become separate vessels on rails. Despawn them past ~25 km or on impact.
+- **Zero allocations per frame:** reuse Vector3/Quaternion scratch objects.
+- **Grey-box rendering:** one directional light (sun) plus a hemisphere fill. Shadows only near the camera or off. No atmosphere shader yet.
+- **Save/load craft** as JSON in localStorage so designs survive a reload.
+
+## Build Passes (stop after each one for user in-game testing)
+1. Physics core + Earth + launch complex grey-box + floating origin + PC controls.
+2. Parts catalog + hangar editor (snapping, CoM/CoT, staging).
+3. Flight: staging, map view, orbit prediction, time warp, re-entry, chutes, landing.
+4. Walkable interiors + EVA + creative toggles + full WebXR.
+
+## Testing
+Ask the user to test in-game after each pass. Don't ask any other questions; choose sensible realistic defaults.
+
+## Flaws found in this spec, and how we handle them (ease of use + replayability)
+Fixed in pass 1:
+- Real-scale orbit (~9.4 km/s, 8 min ascent) is brutal for new players → **G ascent assist**: pitch program with a low-AoA limit through max-Q, auto-staging, then closed-loop upper-stage insertion (linear-acceleration profile to 200 km, cutoff at circular speed). Any steering input hands control back. Tested headless: 206 × 192 km, max-Q 42 kPa, 4.2 G limit.
+- A 1:1 complex is a long walk (VAB 1.4 km away, 160 m tall) → fast travel keys 1-6, elevators (gantry 13 levels, VAB catwalks), B boards from anywhere.
+- Hold-down realism without frustration: ignition first, clamps release after 2.5 s only if TWR > 1 ("clamps held" message otherwise).
+- Time warp silently capped → HUD says why (thrusting / atmosphere / on foot) and on-rails warp drops to 4× when you hit the atmosphere.
+
+Planned (each later pass must add its part):
+- Pass 2: stock craft presets (Falcon-class, Saturn-class, small sounding rocket) so nobody must build before flying; CoP vector + aero torque (today drag acts at the CoM, so unstable designs fly too well); part costs.
+- Pass 3: quicksave / quickload of the flight (F5 / F9), not just the craft; manoeuvre nodes; landing assist for boosters; heat on leading parts only.
+- Replayability: mission board in the bunker with seeded contracts (orbit X with inclination Y, rendezvous with a staged booster, splash inside a recovery box, land a booster on the pad, payload to GTO), score by Δv spent and accuracy, personal records in localStorage; random launch weather (winds aloft, gusts at max-Q) and launch windows; optional failures (engine-out, ignition limits, valve sticks) as an Engineering+ toggle.
+- Interiors / VR (pass 4): long ascents seated in VR need comfort (fixed horizon option, vignette), and a cockpit view of the HUD numbers.
+
+## Pass log
+### Pass 1 (done; in-game check needed)
+- `rocket/index.html`: Earth (far shell RE-600 m + 3 tangent-plane LOD patches with own origins and holes), coastal equatorial site (pad mound, flame trench + deflector, hold-down table, 13-level gantry with switchback stairs at 0.18 m risers and an elevator, crew access arm aligned to the capsule hatch, 1 km crawlerway with a 5 % ramp, VAB 158 × 218 × 160 m with 139 m door, catwalks at 40 / 80 / 120 m and an elevator, mobile launcher platform, bunker with consoles, beach and ocean), one-draw starfield, ECI physics (RK4 1/120 s, Earth rotation, air-relative drag, Isp(p) thrust, propagating mass / CoM / inertia, gimbal + RCS torque, SAS hold / prograde / retrograde), staging into on-rails debris, Kepler readouts and on-rails warp, G and q·α structural failure, landing / splashdown / crash, floating origin (2 km).
+- Default vehicle (until the editor in pass 2): Falcon-class 2-stage, 558 t, 9 × Merlin-class (914 kN vac, Isp 282/311), Merlin-Vac class (981 kN, 348 s), 3-crew capsule 9.5 t with RCS.
+- Test hook: `?test` exposes `window.__sim` (run, walk, liftKey, elements...).
