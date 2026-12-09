@@ -10,6 +10,11 @@
 //    are all made from that table, so the sky you see is the sky that lights the scene.
 //  - Weather: a cloud layer on the dome; overcast blends toward a CIE overcast sky, dims the sun
 //    and raises the share of sky light (soft, grey, faint shadows).
+//  - Night (LOOK.night, the 'Night' time of day): LOOK.sunDir is a bright moon (~0.35 lux, 34 deg up). The moonlit
+//    sky is the same single-scattering sky lit by the moon (moonlight is sunlight off grey rock, a little redder),
+//    so the whole chain (sky, IBL, fog colours, the key light and its shadows) scales down together; plus airglow
+//    (the moonless sky's own ~2e-4 cd/m2, brighter toward the horizon), stars and the moon's disk on the dome. The eye's
+//    side (metering, adaptation to the own lamps, rod vision) is in look.js.
 import * as THREE from 'three';
 import { U } from './materials.js';
 import { LOOK } from './look.js';
@@ -115,6 +120,7 @@ const lum = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 const SKY_GLSL = /* glsl */`
 uniform sampler2D uLut; uniform vec3 uSunDir, uSunE, uSkyE, uOvL, uAlb, uWall; uniform float uOver, uOvW, uCanopy, uEnv, uTime, uFogD, uOvGlow, uGlare;
 varying vec3 vD;
+float skyCov = 0.;   // cloud cover in the last skyRadiance direction (stars behind clouds)
 vec2 skyUV(vec3 d){ float e = asin(clamp(d.y, -1., 1.)); return vec2(atan(d.z, d.x) / 6.2831853 + .5, .5 + .5 * sign(e) * sqrt(abs(e) / 1.5707963)); }
 uniform sampler2D uCloud;
 float sh(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
@@ -146,6 +152,7 @@ vec3 skyRadiance(vec3 d){
   float thick = clamp((n * .75 + n2 * .35 - .55) * 2.2, 0., 1.);
   vec3 Lc = (uSunE * (.22 + 1.3 * pow(sd, 6.)) * (1. - thick * .55) + uSkyE * .9) * (.85 / 3.14159);
   L = mix(L, Lc, cov * (1. - uOvW * .92));
+  skyCov = max(cov, uOvW);
   return L;
 }
 vec3 envGround(vec3 d){
@@ -183,11 +190,40 @@ vec3 atmoSky(vec3 L, vec3 d){
   return L * Tm + fc * (1. - Tm);
 }
 `;
+// ---- night ---------------------------------------------------------------------------------------------------
+// A bright moon: ~0.35 lux at 34 deg (full moon high in clean air ~0.25-0.3), i.e. the sun's light x 2.7e-6, its
+// colour a little redder (the moon's albedo rises toward red). Airglow: ~2e-4 cd/m2 at the zenith, x ~3 at the horizon.
+const MOON = 0.35 / 128000 / Math.sin(34 * Math.PI / 180) * 1.25, MOON_COL = [1.05, 1.0, 0.9], AIRGLOW = 2e-4 / (128000 / E0), AIRGLOW_COL = [0.92, 1.0, 0.9];
+function moonlit(tab) {
+  const d = tab.data;
+  for (let j = 0; j < LH; j++) {
+    const v = (j + 0.5) / LH, e = Math.max(0, Math.sign(v - 0.5) * ((v - 0.5) * 2) ** 2 * Math.PI / 2), ag = AIRGLOW / Math.sqrt(1 - 0.9 * Math.cos(e) ** 2);   // van Rhijn: a longer path through the glowing layer toward the horizon
+    for (let i = 0; i < LW; i++) { const o = (j * LW + i) * 4; for (let k = 0; k < 3; k++) d[o + k] = d[o + k] * MOON * MOON_COL[k] + ag * AIRGLOW_COL[k]; }
+  }
+  tab.sunE = tab.sunE.map((x, k) => x * MOON * MOON_COL[k]);
+}
+// stars on the dome: a hashed cell grid on the cube faces (~0.06 deg cells, ~1.5 % hold a star), brightness from a
+// steep distribution (many faint, few bright: the eye adapted to the lamps sees only the brightest), hidden by
+// cloud and dimmed by the air toward the horizon; the moon's disk gets its grey maria
+const STARS_GLSL = /* glsl */`
+float starField(vec3 d) {
+  vec3 a = abs(d); vec2 uv; float f;
+  if (a.x > a.y && a.x > a.z) { uv = d.yz / a.x; f = sign(d.x); } else if (a.y > a.z) { uv = d.xz / a.y; f = 2. + sign(d.y); } else { uv = d.xy / a.z; f = 4. + sign(d.z); }
+  vec2 g = uv * 720., c = floor(g); float h = sh(c + f * 37.1);
+  if (h < .985) return 0.;
+  vec2 o = vec2(sh(c + 1.7 + f), sh(c + 9.3 + f)) * .5 + .25; float r = length(fract(g) - o);
+  return pow(fract(h * 71.3), 7.) * smoothstep(.45, .05, r);
+}
+`;
+const STARS_ADD = /* glsl */`L += vec3(.92, .96, 1.) * 6e-4 * starField(d) * (1. - skyCov) * smoothstep(.0, .25, d.y);`;
+const MOON_DISK = ' * (.72 + .28 * sn((d.xz - uSunDir.xz) * 2600.) * sn((d.xz - uSunDir.xz) * 900. + 3.))';
 export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
   const sunDir = LOOK.sunDir, A = AIR[biome] || AIR.forest, cover = COVER[weather] ?? 0.2;
   const turb = A.turb + (weather === 'fog' ? 1.5 : weather === 'clear' ? 0 : 0.6);
   const t0 = performance.now();
-  const tab = skyTable(sunDir, turb), st = tableStats(tab.data, sunDir);
+  const tab = skyTable(sunDir, turb), night = !!LOOK.night;
+  if (night) moonlit(tab);
+  const st = tableStats(tab.data, sunDir);
   // weather: how much direct sun gets through, and the overcast sky that replaces the clear one
   const cv = Math.max(0, (cover - 0.2) / 0.8);                    // scattered fair-weather cloud does not dim the sun
   const sunVis = Math.max(0.03, 1 - 0.97 * Math.pow(cv, 0.75));
@@ -234,15 +270,16 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
   const domeMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false, uniforms: uni(),
     vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }',
-    fragmentShader: SKY_GLSL + LOOK.atmoGLSL() + ATMO_SKY + /* glsl */`
+    fragmentShader: SKY_GLSL + LOOK.atmoGLSL() + ATMO_SKY + (night ? STARS_GLSL : '') + /* glsl */`
       void main(){ vec3 d = normalize(vD); vec3 L = skyRadiance(d);
         float sd = dot(d, uSunDir);
         // sun disk (0.53 deg) with limb darkening; HDR but within half-float range
         float disk = smoothstep(.999955, .999968, sd);
-        L += uSunE * 3000. * disk * (1. - uOvW) * (.6 + .4 * smoothstep(.999955, .99999, sd)) * step(.0, d.y);
+        L += uSunE * 3000. * disk * (1. - uOvW) * (.6 + .4 * smoothstep(.999955, .99999, sd)) * step(.0, d.y)${night ? MOON_DISK : ''};
         // glare around the sun (the eye's / lens's scatter; Quest has no bloom pass): a tight core and a wide soft
         // halo, only where the sky is seen, so trees and ridges in front cut it like real backlight
         L += uSunE * (1. - uOvW * .85) * (.5 * pow(max(sd, 0.), 6000.) + .045 * pow(max(sd, 0.), 350.) + .006 * pow(max(sd, 0.), 40.)) * uGlare;
+        ${night ? STARS_ADD : ''}
         L = atmoSky(L, d);
         gl_FragColor = vec4(L, 1.);
         #include <tonemapping_fragment>
@@ -285,8 +322,8 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
   if (P.get('ibl') === 'hdri' && HDRI_E[B.ibl] && !HDRI_E[B.ibl].sun) {
     import('./assets.js').then(({ hdr }) => hdr(B.ibl)).then(t => { const p2 = new THREE.PMREMGenerator(renderer); scene.environment = p2.fromEquirectangular(t).texture; scene.environmentIntensity = skyE / HDRI_E[B.ibl].E; t.dispose(); p2.dispose(); }).catch(() => {});
   }
-  const info = { sunElevDeg: +(Math.asin(sunDir.y) * 57.2958).toFixed(1), sunI: +sunI.toFixed(3), sunCol: sunCol.toArray().map(x => +x.toFixed(3)), sunH: +(sunI * sunDir.y * lum(sunCol.toArray())).toFixed(3),
-    skyE: +skyE.toFixed(3), ratio: +((sunI * sunDir.y * lum(sunCol.toArray())) / skyE).toFixed(2), cover, ms: +(performance.now() - t0).toFixed(0) };
+  const info = { sunElevDeg: +(Math.asin(sunDir.y) * 57.2958).toFixed(1), sunI: +sunI.toPrecision(3), sunCol: sunCol.toArray().map(x => +x.toFixed(3)), sunH: +(sunI * sunDir.y * lum(sunCol.toArray())).toFixed(3),
+    skyE: +skyE.toPrecision(3), night, ratio: +((sunI * sunDir.y * lum(sunCol.toArray())) / skyE).toFixed(2), cover, lux: +((sunI * lum(sunCol.toArray()) * sunDir.y + skyE) * 128000 / E0).toPrecision(3), ms: +(performance.now() - t0).toFixed(0) };
   LOOK.skyInfo = info;
   return {
     dome, sun, fogCol: scene.fog.color, sunDir, info, sunE, skyE,
@@ -294,6 +331,7 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
     eTotal: sunI * lum(sunCol.toArray()) * sunDir.y + skyE,
     // snow fields: a camera meters off the bright ground and stops down (otherwise the sky and snow clip)
     exposureK: (AIR[biome] || AIR.forest).alb[1] > 0.5 ? 0.7 : 1,
+    lightK: night ? MOON : 1,   // the light level against the daylight calibration (look.js uLightK)
     follow(p) { dome.position.copy(p); domeMat.uniforms.uFogD.value = scene.fog.density; },
   };
 }

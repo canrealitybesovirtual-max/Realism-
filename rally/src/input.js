@@ -54,6 +54,7 @@ export class Input {
       o.throttle = Math.max(o.throttle, pedal(b(7), S.throttleCurve)); o.brake = Math.max(o.brake, pedal(b(6), S.brakeCurve)); o.handbrake = Math.max(o.handbrake, b(2));
       clutchPedal = Math.max(clutchPedal, b(4));   // LB
       const pr = this.padPrev; [[0, 'KeyE'], [1, 'KeyQ'], [3, 'KeyC'], [8, 'KeyR'], [9, 'Escape']].forEach(([i, code]) => { const d = b(i) > 0.5; if (d && !pr[i]) this.ev.push(code); pr[i] = d; });
+      this.tapHold('dp', b(12) > 0.5, dt, 'KeyL', 'KeyH');   // D-pad up: tap lamps, hold high beam (src/car/lights.js)
     }
     o.clutch = 1 - clutchPedal;
     if (xr) Object.assign(o, this.readXR(xr, o, dt, speed));
@@ -63,7 +64,7 @@ export class Input {
   // The squeezes belong to the steering wheel (src/xr/vr.js sets vrWheel while it steers).
   // Right: trigger throttle, A gear up, B gear down, stick click recentre the view.
   // Left: trigger brake, X handbrake, Y reset to road (hold: pause panel), stick click horizon lock, stick steers when
-  // nobody holds the wheel (its own deadzone / sensitivity / curve / rate settings).
+  // nobody holds the wheel (its own deadzone / sensitivity / curve / rate settings); stick forward: lamps (tap) / high beam (hold).
   readXR(xr, o, dt = 1 / 72, speed = 0) {
     const s = xr.getSession?.(); if (!s) return o;
     const S = settings;
@@ -80,6 +81,8 @@ export class Input {
         // Y: a tap resets to the road (on release), held 0.6 s opens the in-world pause panel (src/xr/vrpanel.js)
         const y = b(5) > 0.5; if (y) { this.yT = (this.yT || 0) + dt; if (this.yT >= 0.6 && !this.yMenu) { this.yMenu = true; this.ev.push('VRMenu'); } } else { if (this.yT > 0 && !this.yMenu) this.ev.push('KeyR'); this.yT = 0; this.yMenu = false; }
         edge('xls', b(3) > 0.5, 'VRHorizon');
+        // stick pushed forward (not sideways: that steers): tap lamps, hold high beam (src/car/lights.js)
+        const ay = gp.axes[3] || 0; this.tapHold('lsf', ay < (this.lsf ? -0.55 : -0.8) && Math.abs(ax) < 0.5, dt, 'VRLamp', 'VRLampHigh');
       }
     }
     if (this.vrHandbrake != null) o.handbrake = Math.max(o.handbrake, this.vrHandbrake);   // a VR hand on the handbrake lever (src/xr/vr.js)
@@ -90,6 +93,12 @@ export class Input {
       if (Math.abs(this.steerX) > 0.005 || stickTgt !== 0) { o.steer = this.steerX; o.steerAt = 1 - S.vrSteerSpeed * Math.min(1, Math.abs(speed) / 40); }
     }
     return o;
+  }
+  // a control with a tap (on release) and a hold (0.5 s) action
+  tapHold(key, down, dt, tap, hold) {
+    if (down) { this[key + 'T'] = (this[key + 'T'] || 0) + dt; if (this[key + 'T'] >= 0.5 && !this[key + 'H']) { this[key + 'H'] = true; this.ev.push(hold); } }
+    else { if (this[key + 'T'] > 0 && !this[key + 'H']) this.ev.push(tap); this[key + 'T'] = 0; this[key + 'H'] = false; }
+    this[key] = down;
   }
   events() { const e = this.ev; this.ev = []; return e; }
 }

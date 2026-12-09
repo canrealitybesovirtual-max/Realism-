@@ -85,6 +85,13 @@ rally photos before it is called done.
 | Road mirrors the car: the road's reflected ray is tested against two boxes in the car frame (body, cabin), within 20 m; shows in the wet film and puddles | road shader (roadIBL carBox) | yes | yes |
 | Tyre detail (LOD0 tyres): staggered gravel tread blocks with dark rough grooves and a bump from the block edges, outer sidewall moulding ribs, bead ring and a band of raised lettering; fades to the mean below ~3 px | carModel.js tyreDetail | yes | yes |
 | Wet trees: bark ~50 % darker and glossier, needles / leaves ~16 % darker (veg / lolipop snowify hook) | veg.js, lolipop.js | yes | yes |
+| Headlamps on the world (no three.js lights: one global `lights_fragment_begin` patch, uniforms per frame): low beam with a sharp cutoff 0.57 deg down on the oncoming side and the 15 deg near-side kick-up, hot spot under the cutoff, foreground tail, ~1 % stray light above; high beam; light bar (flood) / pod (pencil + driving) from the lights upgrade (reach x lightRange); candela / d^2 x N.L x the surface's own BRDF (GGX: the wet road shows the lamps' streak, specular widened to roughness 0.16); tail / brake lamps light the road behind red. Skipped when the lamps are dark or invisible against the ambient (daylight: one uniform branch) | src/render/lamps.js, all lit materials | 2 emitters, player + nearest other car | 1 emitter at the lamps' midpoint, player only |
+| Lamp glass: head lamp reflectors and tail lamp mouldings glow by texel (chrome / red plastic masks inside the measured lamp regions of the body material), brake lamps ~20x the tail level (~60 ms rise); lights-upgrade bar / pod as one extra draw with glowing lenses | src/car/lamps.js | yes | yes |
+| Lamp glare: one additive quad per lamp (one draw per car), Stiles-Holladay veiling glare 0.003 E / theta^2 from the lamp's own pattern toward the eye, sized to where it drops under what the exposure shows (a lamp facing away costs nothing), depth-tested (shows in the mirrors, hidden by trees and crests) | src/car/lamps.js | yes | yes |
+| Beam in the air (fog, rain, snow): a frustum volume in front of the lamps, single scattering along each view ray in angle space (8 samples per lamp, HG phase), cut at the road plane | src/car/lamps.js | yes | no |
+| Rain / snow / dust lit by the lamps (rain and snow per vertex, dust per pixel) | fx/weather.js, fx/dust.js | yes | yes |
+| Night sky: moonlit single-scattering sky, airglow, stars (hashed cube-face cells, hidden by cloud), the moon's disk with maria | sky.js | yes | yes |
+| Night vision: mesopic / scotopic shift in the tone mapper (below ~3 cd/m2 colour fades to a blue-grey rod response); exposure adapts to the own lamps (0.5 s) and back to the moonlight (4 s) | look.js | yes | yes |
 | XR render target: fixed foveation, framebuffer scale (three r170 has no multiview; vr.js raises foveation when frames run late) | quality.js, vr.js | 0, 1.2 | 1, 0.9 |
 
 ## Light model (src/render/sky.js, look.js)
@@ -106,6 +113,23 @@ rally photos before it is called done.
 - Car square (light 0 when q.carShadow > 0): the car alone, in a 6.6 m square snapped to whole texels, rendered every
   frame and multiplied onto the frustum cascades' result; the frustum cascades leave the car out. Quest, seed 1977 km 4
   chase (headless, per frame incl. lazy cascades): shadow passes 82 -> 53 calls, 0.31 -> 0.20 M tris; car square 8 calls / 0.07 M.
+- Headlamps (src/render/lamps.js, src/car/lamps.js, src/car/lights.js): candela in the scene's units (1 lux = 6 /
+  128 000). Low beam 25 000 cd hot spot (250 lux at 10 m, ~2 lux on the road at 20 m: grazing), high beam 70 000 cd,
+  aux (bar / pod) (lightRange^2 - 1) x the high beam, tail 6 cd, brake 80 cd. Lens luminance ~0.85 / 1.3 Mcd/m2
+  head, 1500 cd/m2 tail, 30 000 cd/m2 brake (bright red by day too). The world pass is gated by how much 250 lux
+  shows against the scene's irradiance (off by day, also in daytime rain; fading in around dusk in rain, full at
+  night). Auto on when the sun is under 12 deg, in rain / fog / snow and at night (other players' cars follow the same
+  rule); L / H, pad d-pad up (hold: high beam), VR left stick forward (hold: high beam).
+  Cost: no lamp lit: one uniform branch per lit fragment. Lit: ~20 ALU (world position, frame) + per emitter the
+  pattern (4-9 exp) and one RE_Direct, skipped behind the lamp, past 600 m, on back faces and under 1e-9;
+  Quest evaluates one emitter (the midpoint, doubled) for one car. Draws: +1 per car (glare), +1 with a light bar /
+  pod (+1 its glare), +1 the beam volume (PC in fog / rain / snow).
+- Night ('Night' time of day: LOOK.night; the stage and its seed are unchanged): the key light is a bright moon
+  (~0.4 lux on flat ground, 34 deg up, opposite the seed's sun), the same sky model lit by it (x 2.7e-6, a little
+  redder) plus airglow (~2e-4 cd/m2 at the zenith, van Rhijn toward the horizon); hand-tuned absolute terms (foliage
+  translucency) scale with it (uLightK). Metering: day exponent 0.75, night 0.85 (the eye adapts further), floor 0.05
+  lux, + 1.5 lux while the own lamps are on (the lamp-lit road ~-2 EV, the moonlit forest beside it ~-4.5 EV; lamps off
+  it fades back in to ~-2.5 EV over ~4 s).
 - Bench for quick checks: `tools/lighttest.html?cam=near|far|top|low&sun=<elev>,<az>&weather=..&real&wet=1&terrcast`
   (the game's sky / look / road / terrain on a small scene, seconds instead of a full stage load).
 

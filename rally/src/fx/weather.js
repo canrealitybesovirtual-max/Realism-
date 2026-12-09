@@ -6,11 +6,13 @@
 //  Rain: each drop is a camera-facing quad stretched along its motion relative to the camera over a short
 //  exposure (falling ~9 m/s, wind, the car's own speed: streaks slant toward you when driving), soft across its
 //  width, at least ~1.2 px wide with the alpha scaled down to keep its energy (no aliased 1 px lines), lit by the
-//  sky (a drop is a small lens of bright sky: brighter against the dark forest than against the sky).
+//  sky (a drop is a small lens of bright sky: brighter against the dark forest than against the sky), and by the car
+//  lamps (src/render/lamps.js hlIrr, per vertex): at night the rain and snow show in the beams.
 import * as THREE from 'three';
 import { U } from '../render/materials.js';
 import { LOOK } from '../render/look.js';
 import { WEATHER } from '../gen/world.js';
+import { LAMPS, LAMP_GLSL } from '../render/lamps.js';
 const _p = new THREE.Vector3();
 export class Weather {
   constructor(scene, camera, world, q) {
@@ -34,11 +36,13 @@ export class Weather {
     g.setIndex(new THREE.BufferAttribute(idx, 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
     // lit colour: a drop shows the bright sky around it (rain); a flake is a white diffuser under sky + sun
     const A = LOOK.atmo || { skyE: 1, sunE: [0, 0, 0], sunDir: { y: 0 } }, sunH = Math.max(...A.sunE) * Math.max(0, A.sunDir.y);
-    const L = snow ? 0.85 * (A.skyE + sunH) / Math.PI : 2.2 * A.skyE / Math.PI;
+    const L = snow ? 0.85 * (A.skyE + sunH) / Math.PI : 2.2 * A.skyE / Math.PI, lamps = LAMPS.installed;
     const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false,
-      uniforms: { uT: U.uTime, uC: { value: new THREE.Vector3() }, uV: { value: this.camV }, uSnow: { value: snow ? 1 : 0 }, uWind: U.uWind, uPix: { value: 1 / 500 }, uCol: { value: new THREE.Vector3(L * 0.96, L, L * 1.04) } },
+      uniforms: { uT: U.uTime, uC: { value: new THREE.Vector3() }, uV: { value: this.camV }, uSnow: { value: snow ? 1 : 0 }, uWind: U.uWind, uPix: { value: 1 / 500 }, uCol: { value: new THREE.Vector3(L * 0.96, L, L * 1.04) },
+        ...(lamps ? { hlU: LAMPS.uniform } : {}) },
       vertexShader: /* glsl */`const float BX = ${BX.toFixed(1)}, BY = ${BY.toFixed(1)};
-        uniform float uT, uSnow, uPix; uniform vec3 uC, uV; uniform vec2 uWind; attribute vec2 aC; attribute float aR; varying float vA; varying vec2 vC;
+        ${lamps ? `#define HL_SETS ${LAMPS.sets}\nuniform vec4 hlU[${LAMPS.sets * 6}];\n${LAMP_GLSL}` : ''}
+        uniform float uT, uSnow, uPix; uniform vec3 uC, uV; uniform vec2 uWind; attribute vec2 aC; attribute float aR; varying float vA; varying vec2 vC; varying vec3 vL;
         void main(){ vec3 p = position; bool sn = uSnow > .5; float sp = sn ? 1.3 : 8. + aR * 2.;
           p.y -= uT * sp; p.y = mod(p.y - uC.y + BY * .5, BY) + uC.y - BY * .5;
           p.x = mod(p.x - uC.x + BX * .5 + (sn ? sin(uT + p.y) * .6 : 0.), BX) + uC.x - BX * .5; p.z = mod(p.z - uC.z + BX * .5, BX) + uC.z - BX * .5;
@@ -51,10 +55,13 @@ export class Weather {
           float w0 = sn ? .009 + aR * .006 : .0025 + aR * .0015, w = max(w0, d * uPix * 1.2);
           P += side * aC.x * w;
           vA = (sn ? .9 : .85) * clamp(w0 / w, .45, 1.) * (1. - smoothstep(sn ? 4. : 2., sn ? 20. : 12., d)) * smoothstep(.25, .7, d) * (.6 + .4 * aR);
+          // lamp light: a flake is a white diffuser (0.85 / pi); a drop sends the beam on mostly forward, back toward
+          // the driver less (~0.6 / pi, the glints of its back surface)
+          vL = vec3(0.); ${lamps ? 'vL = hlIrr(P) * (sn ? .27 : .19);' : ''}
           vC = aC; gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.); }`,
-      fragmentShader: /* glsl */`uniform vec3 uCol; uniform float uSnow; varying float vA; varying vec2 vC;
+      fragmentShader: /* glsl */`uniform vec3 uCol; uniform float uSnow; varying float vA; varying vec2 vC; varying vec3 vL;
         void main(){ float a = vA * (1. - vC.x * vC.x) * (uSnow > .5 ? 1. : smoothstep(0., .3, vC.y) * (.55 + .45 * vC.y));
-          gl_FragColor = vec4(uCol, a);
+          gl_FragColor = vec4(uCol + vL, a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }` });

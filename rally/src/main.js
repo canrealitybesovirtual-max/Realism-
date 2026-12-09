@@ -11,6 +11,7 @@ import { buildVegLib } from './render/veg.js';
 import { Chunks } from './world/chunks.js';
 import { Vehicle, CAR } from './car/vehicle.js';
 import { buildCar, CARS } from './car/carModel.js';
+import { Headlights } from './car/lights.js';
 import { Input } from './input.js';
 import { Fx } from './fx/fx.js';
 import { Weather } from './fx/weather.js';
@@ -47,7 +48,7 @@ const params = new URLSearchParams(location.search);
 if ('serviceWorker' in navigator && !params.has('nosw')) navigator.serviceWorker.register('./sw.js').catch(e => console.warn('service worker', e));   // cache-first assets (sw.js)
 const apK = params.has('autopilot') ? (+params.get('autopilot') || 0.65) : 0;   // ?autopilot[=k]: src/car/autopilot.js drives the run (tests, demos); k = grip fraction it uses
 if (params.has('emulate')) await import('./xr/emulate.js').then(m => m.installEmulator(params.get('emulate')));   // IWER WebXR emulator (tests, no headset)
-for (const k of ['seed', 'biome', 'weather', 'km', 'drive', 'car', 'quality', 'mp', 'room']) if (params.has(k)) $(k).value = params.get(k);
+for (const k of ['seed', 'biome', 'weather', 'km', 'drive', 'car', 'quality', 'mp', 'room', 'tod']) if (params.has(k)) $(k).value = params.get(k);
 // seed modifier controls, built from MODS (docs/SEEDS.md)
 const LABEL = { road: 'Road surface', trend: 'Downhill / uphill', relief: 'Terrain height (0 flat)', jumps: 'Jumps and crests', sharpness: 'Turn sharpness', twist: 'Corners (straight to twisty)', trees: 'Tree density', width: 'Road width' };
 for (const [k, m] of Object.entries(MODS)) {
@@ -99,6 +100,7 @@ async function start(vr, override, xrReq) {
   // ---- world
   const B = BIOMES[world.biome];
   LOOK.sunDir.copy(todSun(sunFor(world), sel.tod));   // the seed decides the sun; the menu's time of day can raise / lower it (azimuth kept)
+  LOOK.night = sel.tod === 'night';   // night: LOOK.sunDir is the moon (src/render/sky.js), lamps on (src/car/lights.js)
   installFog(LOOK.sunDir, world.mods.relief > 1.5 ? 0.006 : 0.009, q.cascades);
   const sky = makeSky(scene, renderer, B, world.weather, q, world.biome);
   setupLook(renderer, scene, camera, q, sky);
@@ -152,6 +154,7 @@ async function start(vr, override, xrReq) {
   applyHud($('hud'));
   const prof = $('prof'); let showProf = params.has('prof');
   const note = (t, ms = 1600) => { $('note').textContent = t; clearTimeout(note.h); note.h = setTimeout(() => $('note').textContent = '', ms); };
+  const lights = new Headlights({ car, world, q, note, outside: () => vrs.outside }); G.lights = lights;   // lamps: auto by the conditions, L / H, pad d-pad up, VR left stick forward
   // pause menu (src/ui/pause.js): Esc / pad Menu / on-screen button. Solo: the stage freezes while it is open.
   const resetToRoad = () => { veh.resetTo(Math.max(10, veh.s - 10), 0); if (st.phase === 'run') { st.t += 5; st.pen = (st.pen || 0) + 5; st.resets = (st.resets || 0) + 1; note('Reset +5 s'); } else note('Reset'); };   // after the finish: no penalty
   const restartStage = () => { if (entry.active) entry.stop(); veh.resetTo(20, 0); veh.impacts.length = 0; for (const k of Object.keys(veh.damage)) veh.damage[k] = 0; startDamage(veh); car.repair(); stage.reset(); globalThis.speechSynthesis?.cancel(); Object.assign(st, { t: 0, pen: 0, resets: 0, jump: false, countS: null, split: [], splitDelta: null, res: null, shown: false, stopped: false, phase: st.phase === 'loading' ? 'loading' : 'count', cd: params.has('nocount') ? 0.01 : 3.5, lastC: null }); closeResults(); vres?.hide(); pace.reset(veh.s); $('pace').textContent = ''; view.reset(); note('Restart'); };
@@ -244,6 +247,7 @@ async function start(vr, override, xrReq) {
       if (net && (entry.active || (prestage.active && prestage.near)) && /^(Enter|NumpadEnter|KeyE|KeyF)$/.test(e)) continue;   // multiplayer lobby: at the door these get in (src/ui/prestage.js), not start the race
       if (net?.key(e)) continue;   // multiplayer: start (host), board, spectate target, co-driver calls
       if (vrs.key(e)) continue;     // VR recentre (right stick click / Home), horizon lock (left stick click / J)
+      if (lights.key(e)) continue;  // lamps / high beam
       if (e === 'KeyC') { camMode = (camMode + 1) % 3; note(CAMS[camMode]); setSetting('camera', CAMS[camMode]); }
       else if (e === 'KeyE') veh.shift(1); else if (e === 'KeyQ') veh.shift(-1);
       else if (e === 'KeyR') resetToRoad();

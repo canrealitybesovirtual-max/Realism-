@@ -29,10 +29,12 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { installLamps, flushLamps, LAMPS, LUX } from './lamps.js';
 
 const f4 = n => (+n).toFixed(6), v3 = a => `vec3(${a.map(f4).join(',')})`;
 export const LOOK = {
   sunDir: new THREE.Vector3(-0.45, 0.62, 0.35).normalize(),
+  night: false,   // the 'Night' time of day: LOOK.sunDir is the moon (sky.js, main.js)
   shadows: null, focus: null, near: null, casterLod: new Map(), shadowOnly: new Set(), composer: null, ao: null, prepped: new WeakSet(), atmo: null, skyInfo: null, falloff: 0.01,
   // called by sky.js once the sky is known: fog / aerial perspective colours
   setAtmosphere(a) { this.atmo = a; installAtmosphere(); },
@@ -442,13 +444,23 @@ const FOCUS_NONE = new THREE.Group();   // the car's square before the car exist
 // ---- setup ---------------------------------------------------------------------------------------
 export function setupLook(renderer, scene, camera, q, sky) {
   renderer.toneMapping = THREE.AgXToneMapping;
+  // hand-tuned absolute light terms (foliage translucency: veg.js, lolipop.js, materials.js) follow the scene's light
+  // level: 1 by day (where they were tuned), the moon's share of the sun at night
+  if (!THREE.ShaderChunk.lights_pars_begin.includes('uLightK')) {
+    THREE.ShaderChunk.lights_pars_begin = 'uniform float uLightK;\n' + THREE.ShaderChunk.lights_pars_begin;
+    for (const k of ['standard', 'physical', 'lambert', 'phong', 'toon']) if (THREE.ShaderLib[k]) THREE.ShaderLib[k].uniforms.uLightK = { value: sky.lightK ?? 1 };
+  }
+  installLamps(q);   // the car lamps' light on the world (src/render/lamps.js): a lights patch, before anything lit compiles
+  LAMPS.ambient = sky.eTotal ?? 3.2; LAMPS.night = !!LOOK.night;
+  if (LOOK.night) installNightVision();
   // metering: a mid-grey (0.18) surface under the scene's horizontal irradiance maps to ~mid grey
   const P = new URLSearchParams(location.search);
   // partial adaptation: the eye / camera opens up under cloud but a rainy day still reads darker (0.75: rain about
-  // -0.3 EV against a clear day, not -0.5: the darker ground then reads as wet, not as murk)
-  const E = Math.max(0.2, sky.eTotal ?? 3.2), Eref = 3.2;
-  LOOK.exposure = (Math.PI / Eref) * 1.15 * Math.pow(Eref / E, 0.75) * (sky.exposureK ?? 1);
-  renderer.toneMappingExposure = LOOK.exposure * (P.has('exp') ? +P.get('exp') : 1);
+  // -0.3 EV against a clear day, not -0.5: the darker ground then reads as wet, not as murk). Night: the eye adapts
+  // down to ~0.05 lux at most (an overcast night stays black), and to the road in its own lamps (lookUpdate)
+  LOOK.meterE = LOOK.night ? Math.max(NIGHT_FLOOR * LUX, sky.eTotal) : Math.max(0.2, sky.eTotal ?? 3.2); LOOK.expK = sky.exposureK ?? 1;
+  LOOK.exposure = meter(LOOK.meterE); LOOK.expUrl = P.has('exp') ? +P.get('exp') : 1; LOOK.renderer = renderer;
+  renderer.toneMappingExposure = LOOK.exposure * LOOK.expUrl;
   if (q.shadows > 0) {
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     const S0 = LOOK.shadows = new SunCascades(scene, sky.sun, q); S0.focus = LOOK.focus;
@@ -532,7 +544,40 @@ export function addShadowOnly(list, focus) {
   for (const o of list || []) { o.visible = false; LOOK.shadowOnly.add(o); }
   if (focus) { LOOK.focus = focus; if (LOOK.shadows) LOOK.shadows.focus = focus; }
 }
-export function lookUpdate(camera) { if (LOOK.shadows) { LOOK.shadows.update(camera); LOOK.near?.update(LOOK.shadows); } }
+export function lookUpdate(camera) {
+  if (LOOK.shadows) { LOOK.shadows.update(camera); LOOK.near?.update(LOOK.shadows); }
+  flushLamps(camera);
+  if (LOOK.night && LOOK.renderer) adaptNight();
+}
+// ---- night: metering, adaptation to the own lamps, mesopic / scotopic vision ---------------------------------
+// Exposure from a metered horizontal irradiance E: a mid-grey surface maps to ~mid grey, with partial adaptation.
+// Night: the eye adapts further than a day's partial adaptation (0.85: the lamp-lit road ~-2 EV, the moonlit forest
+// ~-2.5 EV with the lamps off and ~-4.5 EV beside them).
+const NIGHT_FLOOR = 0.05, NIGHT_LAMP = 1.5;   // lux: the darkest the eye adapts to; what the lamp-lit road ahead adds (~2 lux at 20 m)
+function meter(E) { const Eref = 3.2; return (Math.PI / Eref) * 1.15 * Math.pow(Eref / E, LOOK.night ? 0.85 : 0.75) * LOOK.expK; }
+// The eye meters on the road in the lamps when they are on (light adaptation ~0.5 s), and opens up again slowly
+// in the dark (~4 s): switching the lamps off at night shows the moonlit landscape fading in.
+let nightT = 0;
+function adaptNight() {
+  const now = performance.now(), dt = nightT ? Math.min(0.1, (now - nightT) / 1000) : 0; nightT = now;
+  const tgt = meter(LOOK.meterE + (LAMPS.lit ? NIGHT_LAMP * LUX : 0)), tau = tgt < LOOK.exposure ? 0.5 : 4;
+  LOOK.exposure = Math.exp(Math.log(LOOK.exposure) + (Math.log(tgt) - Math.log(LOOK.exposure)) * Math.min(1, dt / tau));
+  LOOK.renderer.toneMappingExposure = LOOK.exposure * LOOK.expUrl;
+}
+// Night vision in the tone mapper (every material's own tonemapping and the PC OutputPass: no extra pass). Below
+// ~3 cd/m2 the cones give way to the rods: colour fades into a blue-grey (the Purkinje shift; rods peak at 507 nm)
+// and is gone below ~0.003 cd/m2. The lamp-lit road keeps its colours, the moonlit forest beside it does not.
+function installNightVision() {
+  const C = THREE.ShaderChunk, k = 'vec3 AgXToneMapping( vec3 color ) {';
+  if (!C.tonemapping_pars_fragment.includes(k) || C.tonemapping_pars_fragment.includes('NIGHT_VISION')) return;
+  C.tonemapping_pars_fragment = C.tonemapping_pars_fragment.replace(k, `${k}
+	{   // NIGHT_VISION: scene radiance -> cd/m2 (E0 = 6 is ~128 klx)
+		float Yp = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ) * ${(128000 / 6).toFixed(0)}.0;
+		float Ys = dot( color, vec3( 0.02, 0.52, 0.46 ) );   // rod (scotopic) response of the linear sRGB primaries
+		float m = smoothstep( - 2.5, 0.5, log2( max( Yp, 1e-6 ) ) * 0.30103 );
+		color = mix( Ys * vec3( 0.78, 0.9, 1.12 ), color, m );
+	}`);
+}
 export function render(renderer, scene, camera) {
   if (LOOK.composer && !renderer.xr.isPresenting) LOOK.composer.render(); else renderer.render(scene, camera);
   if (SDBG.on && !renderer.xr.isPresenting) shadowDebug(renderer);

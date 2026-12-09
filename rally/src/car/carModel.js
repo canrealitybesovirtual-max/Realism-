@@ -20,6 +20,8 @@ import { loadDriver } from '../people/driver.js';
 import { buildControls, buildDoor } from './controls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { U as MU } from '../render/materials.js';   // shared weather uniforms (rain, wetness, time): wet paint, drops and wipers
+import { carLamps } from './lamps.js';   // head / tail / brake lamps, glare, the light on the world
+import { LAMPS } from '../render/lamps.js';
 
 const BASE = new URL('../../assets/cars/', import.meta.url).href;
 export const CARS = {
@@ -490,7 +492,10 @@ export async function buildCar(seedText = '1977', opts = {}) {
   const DIRT0 = 0.3;   // start of a stage: dust from the liaison and the stages before (never showroom clean)
   let lastT = 0, lastHeatT = 0, dirt = DIRT0; U.uDirt.value = DIRT0;
   const col = U.uDirtCol.value, tmpC = new THREE.Color();
+  // ---- lamps: glowing lamp glass, brake lamps, glare, the light they throw on the world (src/car/lamps.js)
+  const lamps = carLamps({ id, model, groups: [paint, body, glass] }), own = player && !String(seedText).startsWith('ghost');
   return {
+    lamps,
     id, info, root, model, wheels, sw, eye, cockpit, crew, controls, door, exterior: [paint, body, glass].filter(Boolean), drawGauges, mirrors: lod === 0 ? CARS[id].mirrors : null,
     shadowOnly,   // shadow-map-only meshes (src/render/look.js addShadowOnly)
     dent(local, k) {
@@ -546,7 +551,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
         if (n) { dirt = Math.min(1, dirt + rate / 4 * sp * dt * (0.6 + Math.min(1, sp / 25))); U.uDirt.value = dirt; }
       }
       model.updateWorldMatrix(true, false); U.uCarM.value.copy(model.matrixWorld); U.uCarInv.value.copy(model.matrixWorld).invert();
-      if (player && !String(seedText).startsWith('ghost')) { MU.uCarW.value.copy(U.uCarInv.value); MU.uCarOn.value = 1; }   // the road mirrors the player's car (materials.js roadIBL)
+      if (own) { MU.uCarW.value.copy(U.uCarInv.value); MU.uCarOn.value = 1; }   // the road mirrors the player's car (materials.js roadIBL)
       // the road at the car for carEnv: its direction, the car's offset across it, half width; the road colour drifts to
       // the surface under the wheels
       const r = veh.road, n = veh.roadHint;
@@ -556,6 +561,8 @@ export async function buildCar(seedText = '1977', opts = {}) {
       if (controls && dt) controls.update(dt, veh);
       if (flame && dt) flame.update(dt);
       door?.update();
+      if (!own) { lamps.state.on = LAMPS.autoOn; lamps.state.high = false; }   // other players' cars: lamps by the conditions (not sent over the net)
+      lamps.update(veh, own);
     },
   };
 }

@@ -135,7 +135,7 @@ function foliageExtra({ trans = 0.55, bias = -0.6, tint = 'vec3(.7, .95, .4)' } 
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       { vec3 V = normalize(vViewPosition); vec3 L = normalize((viewMatrix * vec4(uSun, 0.)).xyz);
         float back = pow(max(dot(V, L), 0.), 6.) * ${trans.toFixed(2)} + .03;
-        reflectedLight.directDiffuse += diffuseColor.rgb * ${tint} * back * vShade * 1.2; }`);
+        reflectedLight.directDiffuse += uLightK * diffuseColor.rgb * ${tint} * back * vShade * 1.2; }`);
   };
 }
 // bark: veg.js woodMat look (less orange, moss / damp soil at the foot)
@@ -199,7 +199,7 @@ function mergedMaterials(m, birch, ms, cutoff) {
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       { vec3 V = normalize(vViewPosition); vec3 L = normalize((viewMatrix * vec4(uSun, 0.)).xyz);
         float back = pow(max(dot(V, L), 0.), 6.) * ${trans.toFixed(2)} + .03;
-        reflectedLight.directDiffuse += diffuseColor.rgb * ${tint} * back * vShade * 1.2 * (1. - vBark); }`);
+        reflectedLight.directDiffuse += uLightK * diffuseColor.rgb * ${tint} * back * vShade * 1.2 * (1. - vBark); }`);
   }), 'card');
   // shadow caster: the foliage alpha, bark solid
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: lC, alphaTest: cutoff });
@@ -265,7 +265,7 @@ function impostorMaterial(cTex, nTex, t, q, depth = false) {
       .replace('#include <normal_fragment_maps>', '')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         { vec3 V = normalize(vViewPosition); vec3 L = normalize((viewMatrix * vec4(uSun, 0.)).xyz);
-          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(.85, 1., .5) * (pow(max(dot(V, L), 0.), 5.) * .6 + .05);
+          reflectedLight.directDiffuse += uLightK * diffuseColor.rgb * vec3(.85, 1., .5) * (pow(max(dot(V, L), 0.), 5.) * .6 + .05);
           reflectedLight.directSpecular *= .2; reflectedLight.indirectSpecular *= .35; }`)   // porous crown, not a glossy card (frost from above)
       .replace('#include <common>', '#include <common>\nuniform vec3 uSun;');
   };

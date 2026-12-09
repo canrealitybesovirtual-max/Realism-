@@ -45,10 +45,12 @@ const BIOME_UI = {
 };
 const WEATHER_UI = { clear: ['Clear', 'sun'], overcast: ['Overcast', 'cloud'], rain: ['Rain', 'rain'], fog: ['Fog', 'fog'], snow: ['Snow', 'flake'] };
 // Time of day: sun elevation (deg); the azimuth stays the seed's. 'seed': the seed decides (default).
-export const TOD = { seed: ['Seed', 'dice', null], dawn: ['Dawn', 'dawn', 6], morning: ['Morning', 'sun', 20], midday: ['Midday', 'sun', 58], afternoon: ['Afternoon', 'sun', 34], dusk: ['Dusk', 'moon', 9] };
+// Night: the sun is far below the horizon and the key light is a bright moon (src/render/sky.js), 34 deg up on the
+// other side of the sky from the seed's sun; main.js sets LOOK.night. Only the light changes, never the stage.
+export const TOD = { seed: ['Seed', 'dice', null], dawn: ['Dawn', 'dawn', 6], morning: ['Morning', 'sun', 20], midday: ['Midday', 'sun', 58], afternoon: ['Afternoon', 'sun', 34], dusk: ['Dusk', 'dawn', 9], night: ['Night', 'moon', 34] };
 export function todSun(base, tod) {
   const e = TOD[tod]?.[2]; if (e == null) return base;
-  const az = Math.atan2(base.z, base.x), el = e * Math.PI / 180;
+  const az = Math.atan2(base.z, base.x) + (tod === 'night' ? 2.4 : 0), el = e * Math.PI / 180;
   return new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
 }
 const MOD_ENDS = { trend: ['Downhill', 'Uphill'], relief: ['Flat', 'Alpine'], jumps: ['Smooth', 'Big jumps'], sharpness: ['Flowing', 'Hairpins'], twist: ['Straight', 'Twisty'], trees: ['Open', 'Dense'], width: ['Narrow', 'Wide'] };

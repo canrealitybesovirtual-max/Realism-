@@ -81,6 +81,9 @@ export class Dust {
             float thin = 1. - diffuseColor.a * .6;   // thin edges let the forward glow through
             reflectedLight.directDiffuse = diffuseColor.rgb * directLight.color * (wrap * .55 + hg * .3 * thin) * RECIPROCAL_PI; }
           #endif
+          #ifdef HL_ON
+          reflectedLight.directDiffuse += diffuseColor.rgb * hlE * .6 * RECIPROCAL_PI;   // the car lamps (src/render/lamps.js): dust in the beams, red behind
+          #endif
           reflectedLight.indirectDiffuse *= 1.25; reflectedLight.directSpecular = vec3(0.); reflectedLight.indirectSpecular = vec3(0.);`);
     };
     m.customProgramCacheKey = () => 'dust1';

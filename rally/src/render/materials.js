@@ -577,7 +577,7 @@ export function foliageMaterial(map, { wind = 0.0012, aShade = true, alphaToCove
     s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       { vec3 V = normalize(vViewPosition); vec3 L = normalize((viewMatrix * vec4(${d.x.toFixed(4)}, ${d.y.toFixed(4)}, ${d.z.toFixed(4)}, 0.)).xyz);
         float back = pow(max(dot(V, L), 0.), 4.) * .9 + .12;
-        reflectedLight.directDiffuse += diffuseColor.rgb * vec3(.9, 1., .55) * back * 1.4 ${aShade ? '* vShade' : ''}; }`);
+        reflectedLight.directDiffuse += uLightK * diffuseColor.rgb * vec3(.9, 1., .55) * back * 1.4 ${aShade ? '* vShade' : ''}; }`);
   };
   m.customProgramCacheKey = () => 'fol' + wind + aShade;
   return m;
