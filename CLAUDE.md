@@ -4152,3 +4152,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Direction (user, Dec 3)
 - The main game is CQC versus enemies (realism and depth). The Zombie Complex stays a bonus map ("Outbreak" mode), not the focus. Put new work into CQC first.
+
+## CQC tools: trailer views (dev only, no gameplay change)
+- autorun cfg.smooth (trailer.js sets it): the bot turns like a player (critically damped aim, max 4.5 rad/s), strafes with W / A / S / D relative to its view, fires only with its sights on the man (aim error < 0.035 rad). Its instant view snaps swung the computer arms view's gun around. autorun.js itself stays instant.
+- trailer.js --view both|fp|tp (default both, --switch 210 drawn frames): tp = botTpApply (cqc/index.html, after emoCamApply, only while window.__cqcTP.on): your soldier (the emote body) posed like the other player's multiplayer copy of you (real gun, shoulder mount aimed / 1.5 s after a shot, low ready, walk / run clips from real speed), camera 2.75 m back over the right shoulder looking where you aim, c3Clear walls, first-person body / viewmodel hidden (c3HideMine), restored by emoCamPre.

@@ -47,11 +47,40 @@ function installBot(cfg) {
   const setSt = (s) => { AR.st = s; AR.stT = AR.gt; say('-> ' + s); };
   const el = () => AR.gt - AR.stT;   // game seconds in this state (the game clamps a frame to 0.1 s, so it runs slower than real time at a low frame rate)
   const head = () => D.headWorld(new T.Vector3());
-  const stop = () => { D.keys.delete('KeyW'); D.keys.delete('ShiftLeft'); };
+  const stop = () => { for (const k of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft']) D.keys.delete(k); };
   const yawTo = (wx, wz) => { const h = head(); return Math.atan2(-(wx - h.x), -(wz - h.z)); };
+  // cfg.smooth (trailer): the bot turns like a player (a critically damped aim, at most 4.5 rad/s) instead of snapping its
+  // view every frame (the arms view swung the gun round on every snap), strafes with W / A / S / D relative to where it
+  // looks, and fires only once its sights are on the man.
+  const SM = !!cfg.smooth;
+  const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  AR.aim = { wy: null, wp: 0, vy: 0, vp: 0, t: 0 };
+  const want = (yaw, pitch) => { if (SM) { AR.aim.wy = yaw; AR.aim.wp = pitch; } else { D.look.yaw = yaw; D.look.pitch = pitch; D.applyLook(); } };
+  AR.aimErr = () => (SM && AR.aim.wy != null ? Math.max(Math.abs(wrapA(AR.aim.wy - D.look.yaw)), Math.abs(AR.aim.wp - D.look.pitch)) : 0);
+  AR.ease = () => {
+    const A = AR.aim; if (!SM || A.wy == null) { A.t = AR.gt; return; }
+    let dt = Math.min(0.1, Math.max(0, AR.gt - A.t)); A.t = AR.gt;
+    const W = 9, VMAX = 4.5;
+    while (dt > 1e-6) {
+      const h = Math.min(dt, 1 / 120); dt -= h;
+      const ey = wrapA(A.wy - D.look.yaw), ep = A.wp - D.look.pitch;
+      A.vy += (W * W * ey - 2 * W * A.vy) * h; A.vp += (W * W * ep - 2 * W * A.vp) * h;
+      A.vy = Math.max(-VMAX, Math.min(VMAX, A.vy)); A.vp = Math.max(-VMAX, Math.min(VMAX, A.vp));
+      D.look.yaw += A.vy * h; D.look.pitch = Math.max(-1.3, Math.min(1.3, D.look.pitch + A.vp * h));
+    }
+    D.applyLook();
+  };
+  // walking keys toward world yaw my: W / S / A / D relative to the view (smooth), else turn and W
+  const moveKeys = (my, run) => {
+    for (const k of ['KeyW', 'KeyA', 'KeyS', 'KeyD']) D.keys.delete(k);
+    const a = wrapA(my - D.look.yaw), c = Math.cos(a), r = -Math.sin(a);
+    if (c > 0.38) D.keys.add('KeyW'); if (c < -0.38) D.keys.add('KeyS');
+    if (r > 0.38) D.keys.add('KeyD'); if (r < -0.38) D.keys.add('KeyA');
+    if (run && c > 0.8) D.keys.add('ShiftLeft'); else D.keys.delete('ShiftLeft');
+  };
   const lookAt = (p) => {
     const h = head(); const dx = p.x - h.x, dy = p.y - h.y, dz = p.z - h.z;
-    D.look.yaw = Math.atan2(-dx, -dz); D.look.pitch = Math.atan2(dy, Math.hypot(dx, dz)); D.applyLook();
+    want(Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
   };
   // walk along AR.path (world points); returns true when at the end
   const walk = (run) => {
@@ -59,8 +88,8 @@ function installBot(cfg) {
     const p = AR.path[AR.pi], h = head();
     const d = Math.hypot(p.x - h.x, p.z - h.z);
     if (d < (AR.pi === AR.path.length - 1 ? 0.25 : 0.4)) { AR.pi++; return walk(run); }
-    D.look.yaw = yawTo(p.x, p.z); D.look.pitch = 0; D.applyLook();
-    D.keys.add('KeyW'); if (run) D.keys.add('ShiftLeft'); else D.keys.delete('ShiftLeft');
+    if (SM) { want(yawTo(p.x, p.z), -0.05); moveKeys(yawTo(p.x, p.z), run); }
+    else { D.look.yaw = yawTo(p.x, p.z); D.look.pitch = 0; D.applyLook(); D.keys.add('KeyW'); if (run) D.keys.add('ShiftLeft'); else D.keys.delete('ShiftLeft'); }
     const now = AR.gt * 1000;
     if (Math.hypot(h.x - AR.lastMove.x, h.z - AR.lastMove.z) > 0.25) { AR.lastMove = { t: now, x: h.x, z: h.z }; }
     else if (now - AR.lastMove.t > 4000) {                    // no progress for 4 s: note it and re-path once
@@ -238,7 +267,7 @@ function installBot(cfg) {
         const hitE = D.enemyRayTest(h, dir, dist + 0.5);
         // fire: pulse the trigger (semi auto)
         const tick = AR.ticks;
-        D.deskInput.fire = (tick % 8) < 2;
+        D.deskInput.fire = (tick % 8) < 2 && AR.aimErr() < 0.035;   // smooth: only with the sights on him
         if ((tick % 8) === 0) cur.shots++;
         // no damage for a while: move toward him along the nav path
         const losHit = D.getWorld().castRayAndGetNormal(D.rapierRay(h, dir), dist, true, undefined, D.RAY_GROUPS);
@@ -246,7 +275,7 @@ function installBot(cfg) {
         if (!los || now - AR.tgtHitT > 3000) {
           if (!AR.path || AR.repath || now - (AR.pathT || 0) > 2000) { AR.repath = false; AR.pathT = now; pathTo(R, e.pos.x, e.pos.y); }
           // walk but keep looking at him between steps: walk() turns you; look back for the shot next frame
-          walk(false); lookAt(v);
+          walk(false); lookAt(v); if (SM) moveKeys(yawTo(AR.path && AR.path[AR.pi] ? AR.path[AR.pi].x : v.x, AR.path && AR.path[AR.pi] ? AR.path[AR.pi].z : v.z), false);   // smooth: strafe toward him, eyes on him
         } else stop();
         if (now - AR.tgtT > 30000 && !los && now - AR.tgtT < 75000) return;   // still walking round to see him
         if (now - AR.tgtT > 30000) {                                  // the fire path never got him: kill him with a direct round (reported)
@@ -269,7 +298,7 @@ function installBot(cfg) {
   rend.render = function (s, c) { if (AR.realTick) return origRender(s, c); };
   rend.setAnimationLoop((t, f) => {
     if (AR.lastT) AR.gt += Math.min((t - AR.lastT) / 1000, 0.1); AR.lastT = t;
-    try { AR.step(); } catch (err) { AR.notes.push('bot error: ' + (err && err.stack || err)); AR.fail = 'bot error ' + err.message; AR.done = true; }
+    try { AR.step(); AR.ease(); } catch (err) { AR.notes.push('bot error: ' + (err && err.stack || err)); AR.fail = 'bot error ' + err.message; AR.done = true; }
     if (AR.realPend > 0 && AR.cur) { AR.realTick = true; AR.realPend--; }
     const a = performance.now();
     D.tickSafe(t, f);

@@ -2,7 +2,11 @@
 /* CQC trailer capture: plays the game headless (the autorun bot is the player) on a fixed 1/30 s clock and saves
  * every frame, so the video is smooth however slowly the test browser draws.
  *
- *   node cqc/tools/trailer.js --out <dir> [--frames 2400] [--rooms 4] [--gun akmn] [--size 1280x720]
+ *   node cqc/tools/trailer.js --out <dir> [--frames 2400] [--rooms 4] [--gun akmn] [--size 1280x720] [--view both|fp|tp] [--switch 210]
+ *
+ * The bot aims and turns like a player (autorun cfg.smooth). --view: fp = your own view (the arms view), tp = over the
+ * shoulder of your soldier holding the gun as the other player sees you in multiplayer, both (default) = switching every
+ * --switch drawn frames.
  *
  * Writes <dir>/f00000.jpg ... and <dir>/log.json (per frame: bot state, room, shots fired, kills, men's shots).
  * The game's clock (THREE.Clock) and performance.now are replaced by a virtual clock after the start, so every
@@ -40,7 +44,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const solo = await page.$('[data-play="solo"]'); if (solo && await solo.isVisible()) await solo.click();
   await page.waitForFunction(() => window.__cqcDev.isStarted(), null, { timeout: 300000 });
   await sleep(15000);                                            // background warm-ups
-  await page.evaluate(installBot, { rooms: ROOMS, gun: arg('gun', 'akmn'), timeout: 1e9, hold: 0 });
+  await page.evaluate(installBot, { rooms: ROOMS, gun: arg('gun', 'akmn'), timeout: 1e9, hold: 0, smooth: true });
   await page.evaluate((fps) => {
     const D = window.__cqcDev, AR = window.__AR, R = D.renderer;
     R.setAnimationLoop(null);
@@ -55,26 +59,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const cv = R.domElement;
     window.__TR = {
       realNow,
-      frame(draw) {
+      frame(draw, tp) {
         vt += 1000 / fps; AR.gt += 1 / fps;
-        try { AR.step(); } catch (e) { AR.notes.push('bot: ' + e.message); }
+        try { AR.step(); AR.ease(); } catch (e) { AR.notes.push('bot: ' + e.message); }
+        window.__cqcTP = { on: !!tp };
         AR.realTick = draw;
         D.tickSafe(base + vt, null);
         AR.realTick = false; AR.ticks++;
         const c = D.stream.current;
         return { img: draw ? cv.toDataURL('image/jpeg', 0.9) : null, st: AR.st, slot: c && c.slot, kind: c && c.kind, shots: D.loop.run.shots,
           kills: D.ENEMY.list.filter((e) => e.dead).length, alive: D.ENEMY.list.filter((e) => c && e.room === c && !e.dead).length,
-          ads: !!D.deskInput.ads, done: AR.done, combat: AR.combat, w: cv.width, h: cv.height };
+          ads: !!D.deskInput.ads, tp: !!tp, done: AR.done, combat: AR.combat, w: cv.width, h: cv.height };
       },
     };
   }, FPS);
   // only frames worth using are drawn: the safe room intro, door breaches, fights (and 1.5 s after a kill)
   const DRAW = new Set(['open', 'through', 'fight']), INTRO = +arg('intro', 150);
+  const VIEW = String(arg('view', 'both')), SWITCH = +arg('switch', 210);
   const log = []; const t0 = Date.now(); let n = 0, prev = { st: '', kills: 0 }, killT = -999;
   for (let i = 0; i < FRAMES; i++) {
     const draw = i < INTRO || DRAW.has(prev.st) || i - killT < 45;
     let r;
-    try { r = await page.evaluate((d) => window.__TR.frame(d), draw); } catch (e) { errs.push('frame ' + i + ': ' + e.message); break; }
+    const tp = VIEW === 'tp' || (VIEW === 'both' && Math.floor(n / SWITCH) % 2 === 1);
+    try { r = await page.evaluate((a) => window.__TR.frame(a[0], a[1]), [draw, tp]); } catch (e) { errs.push('frame ' + i + ': ' + e.message); break; }
     if (r.kills > prev.kills) killT = i;
     r.i = i; r.n = r.img ? n : -1;
     if (r.img) { fs.writeFileSync(path.join(OUT, 'f' + String(n).padStart(5, '0') + '.jpg'), Buffer.from(r.img.slice(r.img.indexOf(',') + 1), 'base64')); n++; }

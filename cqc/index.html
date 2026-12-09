@@ -64227,6 +64227,7 @@ function tick(timeMs) {
   bzApply(dt);           // bench zoom (computer): the view closes in on the gun in the vise
   wzApply(dt);           // workshop zoom (computer): the view narrows on the GUNSMITH screen
   emoCamApply(dt);       // EMOTES 3p: you watch yourself play the emote (orbit camera; headset: from in front of you)
+  if (window.__cqcTP) try { botTpApply(dt); } catch (er) { /* trailer view only */ }   // trailer / test-bot third-person view (dev)
   bodyCamLivePre(dt, performance.now() / 1000);   // step 23.3: live body cam (off / BOOST / headset: uBody = 0, no motion)
   eyeAdaptPre(dt);       // step 96: eye adaptation (computer, outside body cam mode)
   nvgPre();              // step 118: night vision down: the tube's tone map and gain for this frame's draw
@@ -74926,6 +74927,54 @@ function c3Free(y, p = C3.pitch) {
   C3.d.set(Math.sin(y) * cp, Math.sin(p), Math.cos(y) * cp);
   const t = c3Ray(C3.T, C3.d, C3.dist + C3.wall);
   return t < 0 ? C3.dist : Math.max(0, t - C3.wall);
+}
+// Trailer / test-bot third-person view (cqc/tools/trailer.js --view tp|both; dev only: window.__cqcTP = { on: true }).
+// Your soldier at your feet posed like the other player's copy of you in multiplayer (his real gun, shoulder mount when
+// aiming or just after a shot, low ready, walk / run / crouch clips from his real speed), the camera over the right
+// shoulder looking where you aim, kept out of walls (c3Clear), eased. Your first-person body, hands and the viewmodel are
+// not drawn (c3HideMine); emoCamPre puts the camera and the hidden meshes back at the start of the next frame.
+const BOTTP = { ok: false, px: 0, pz: 0, sp: 0, shots: 0, shotT: -9, p: new THREE.Vector3(), T: new THREE.Vector3(), cp: new THREE.Vector3(), d: new THREE.Vector3(),
+  f: new THREE.Vector3(), rt: new THREE.Vector3(), aim: new THREE.Vector3(), m: new THREE.Matrix4(), q: new THREE.Quaternion(), up: new THREE.Vector3(0, 1, 0) };
+function botTpApply(dt) {
+  const O = window.__cqcTP; if (!O || !O.on || renderer.xr.isPresenting || C3.applied || playerState.dead) return;
+  const e = emoSelfEnsure(); if (!e || e.dead) return;
+  if (!emoSelfPlace(e)) return;
+  const B = BOTTP, r = e.room, g = gunOf(deskHand), t = wnow();
+  dt = Math.min(Math.max(dt || 0, 0), 0.1);
+  if (!B.ok || Math.hypot(e.pos.x - B.px, e.pos.y - B.pz) > 1.5) { B.px = e.pos.x; B.pz = e.pos.y; B.sp = 0; }
+  const vx = dt > 0 ? (e.pos.x - B.px) / dt : 0, vz = dt > 0 ? (e.pos.y - B.pz) / dt : 0;
+  B.sp += (Math.min(4, Math.hypot(vx, vz)) - B.sp) * (1 - Math.exp(-dt * 8));
+  B.px = e.pos.x; B.pz = e.pos.y;
+  e.speed = B.sp; e.vel.set(vx, vz);
+  if (loop.run.shots !== B.shots) { B.shots = loop.run.shots; B.shotT = t; }
+  e.aimT = g && (g.ads > 0.5 || t - B.shotT < 1.5) ? 1 : 0;       // as the multiplayer copy: aimed, or firing (the gun points where the rounds go)
+  e.reloadT = g && (g.task || (!g.mag && g.def.action !== 'pump')) ? 0.5 : 0;
+  headWorld(B.T); camera.getWorldDirection(B.d);
+  e.crouchT = clamp((CONFIG.player.eyeHeight - 0.08 - (B.T.y - level.floor)) / 0.75, 0, 1);
+  e.watch.copy(B.T).addScaledVector(B.d, 6);
+  emoSelfGunCheck(e);
+  e.root.visible = true;
+  enemyPose(e, dt, t);
+  // camera: over the right shoulder, 2.3 m back along your look, never through a wall or inside your body
+  B.f.set(B.d.x, 0, B.d.z); if (B.f.lengthSq() < 1e-6) B.f.set(0, 0, -1); B.f.normalize();
+  B.rt.set(-B.f.z, 0, B.f.x);
+  e.B.chest.getWorldPosition(B.T);
+  B.T.addScaledVector(B.rt, 0.5).addScaledVector(B.up, 0.15);
+  B.cp.copy(B.T).addScaledVector(B.d, -2.75).addScaledVector(B.up, 0.3);
+  if (c3Clear(B.T, B.cp) < C3.body) { C3.yaw = Math.atan2(-B.f.x, -B.f.z) + Math.PI; c3Over(B.T, B.cp); }
+  if (!B.ok || B.p.distanceTo(B.cp) > 1.5) B.p.copy(B.cp); else B.p.lerp(B.cp, 1 - Math.exp(-dt * 10));
+  B.ok = true;
+  headWorld(B.aim).addScaledVector(B.d, 12).addScaledVector(B.up, -0.45);   // the view looks where you aim (a little low: the body in frame)
+  B.m.lookAt(B.p, B.aim, B.up); B.q.setFromRotationMatrix(B.m);
+  camera.updateWorldMatrix(true, false);
+  C3.bpL.copy(camera.position); C3.bqL.copy(camera.quaternion);
+  rig.updateWorldMatrix(true, false);
+  C3.mi.copy(rig.matrixWorld).invert();
+  C3.lp.copy(B.p).applyMatrix4(C3.mi);
+  rig.getWorldQuaternion(C3.q); C3.lq.copy(C3.q.invert()).multiply(B.q);
+  camera.position.copy(C3.lp); camera.quaternion.copy(C3.lq); camera.updateMatrixWorld();
+  C3.applied = true;
+  c3HideMine();
 }
 // Just before the draw.
 function emoCamApply(dt) {
