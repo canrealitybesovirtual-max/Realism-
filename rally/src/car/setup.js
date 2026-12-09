@@ -69,12 +69,12 @@ export const TUNABLES = {
   diffRLock:  { label: 'Rear diff lock', group: 'Differentials', unit: '%', min: 35, max: 55, step: 5, def: 45, wide: ['diffs', [[10, 85], [5, 95]]] },
   centreSplit:{ label: 'Centre split (front)', group: 'Differentials', unit: '%', min: 50, max: 50, step: 1, def: 50, wide: ['diffs', [[40, 60], [30, 65]]] },
   centreLock: { label: 'Centre coupling', group: 'Differentials', unit: 'N m s', min: 300, max: 300, step: 25, def: 300, wide: ['diffs', [[150, 600], [100, 1000]]] },
-  finalDrive: { label: 'Final drive', group: 'Gearing', unit: ':1', min: 3.1, max: 5.2, step: 0.05, def: 4.3 },
+  finalDrive: { label: 'Final drive', group: 'Gearing', unit: ':1', min: 2.1, max: 5.2, step: 0.05, def: 4.3 },
   gear1:      { label: '1st gear', group: 'Gearing', unit: ':1', min: 2.4, max: 3.4, step: 0.01, def: 2.93, needs: ['gearbox', 1] },
   gear2:      { label: '2nd gear', group: 'Gearing', unit: ':1', min: 1.8, max: 2.7, step: 0.01, def: 2.29, needs: ['gearbox', 1] },
-  gear3:      { label: '3rd gear', group: 'Gearing', unit: ':1', min: 1.4, max: 2.15, step: 0.01, def: 1.79, needs: ['gearbox', 1] },
-  gear4:      { label: '4th gear', group: 'Gearing', unit: ':1', min: 0.95, max: 1.75, step: 0.01, def: 1.4, needs: ['gearbox', 1] },
-  gear5:      { label: '5th gear', group: 'Gearing', unit: ':1', min: 0.72, max: 1.4, step: 0.01, def: 1.1, needs: ['gearbox', 1] },
+  gear3:      { label: '3rd gear', group: 'Gearing', unit: ':1', min: 1.1, max: 2.15, step: 0.01, def: 1.79, needs: ['gearbox', 1] },
+  gear4:      { label: '4th gear', group: 'Gearing', unit: ':1', min: 0.75, max: 1.75, step: 0.01, def: 1.4, needs: ['gearbox', 1] },
+  gear5:      { label: '5th gear', group: 'Gearing', unit: ':1', min: 0.55, max: 1.4, step: 0.01, def: 1.1, needs: ['gearbox', 1] },
   pressure:   { label: 'Tyre pressure', group: 'Tyres', unit: 'bar', min: 1.4, max: 2.6, step: 0.05, def: 2.0 },
 };
 // Tyre compounds: multipliers on the standard tyre of each surface (src/car/vehicle.js TYRE: the matching
@@ -120,7 +120,8 @@ export function autoCompound(main, wet = 0, snow = 0) {
 //   torque (x), turboGain, turboLag (s), als, revCut (+rpm), mass (+kg), shiftT (s), clutchT (x),
 //   clutchCv (x), brakeT (x), handbrakeT (x), travel (+m strut travel), bumpSoft (x bump stop),
 //   grip (x tyre grip), wear (x tyre wear), dmgBody, dmgUnder, dmgEngine (x damage taken),
-//   engineLoss (torque lost per unit engine damage), lightRange (x headlight reach), repair (x repair bills)
+//   engineLoss (torque lost per unit engine damage), lightRange (x headlight reach), repair (x repair bills),
+//   drag (x aerodynamic drag area)
 export const UPGRADES = {
   engine: { label: 'Engine', group: 'Power', tiers: [
     { name: 'Stage 1: ported head, cams', price: 4500, fx: { torque: 1.04, dmgEngine: 1.05 }, info: '+4 % torque' },
@@ -155,6 +156,9 @@ export const UPGRADES = {
   tyres: { label: 'Tyres', group: 'Chassis', tiers: [
     { name: 'Rally-spec carcass', price: 1200, fx: { grip: 1.03 }, info: '+3 % grip' },
     { name: 'Works tyres', price: 3000, fx: { grip: 1.055, wear: 0.9 }, info: '+5.5 % grip, slower wear' }] },
+  aero: { label: 'Aero', group: 'Chassis', tiers: [
+    { name: 'Low-drag body kit, flat floor', price: 7000, fx: { drag: 0.8 }, info: '-20 % air drag' },
+    { name: 'Streamliner package: sealed wheel arches, long tail', price: 20000, fx: { drag: 0.6, mass: 6 }, info: '-40 % air drag' }] },
   weight: { label: 'Weight reduction', group: 'Chassis', tiers: [
     { name: 'Stripped interior', price: 3000, fx: { mass: -25 }, info: '-25 kg' },
     { name: 'Composite panels, polycarbonate windows', price: 8000, fx: { mass: -50 }, info: '-50 kg' },
@@ -244,7 +248,7 @@ export function buy(id) {
 // Combined upgrade effects: multiplicative terms multiply across parts, the rest add or take the
 // lowest / highest (each part's highest owned tier replaces its lower tiers).
 function upgradeFx(owned) {
-  const f = { torque: 1, turboGain: 0, turboLag: 0, als: 0, revCut: 0, mass: 0, shiftT: CAR.shiftT, clutchT: 1, clutchCv: 1, brakeT: 1, handbrakeT: 1, travel: 0, bumpSoft: 1, grip: 1, wear: 1, dmgBody: 1, dmgUnder: 1, dmgEngine: 1, engineLoss: CAR.engineLoss, lightRange: 1, repair: 1 };
+  const f = { torque: 1, turboGain: 0, turboLag: 0, als: 0, revCut: 0, mass: 0, shiftT: CAR.shiftT, clutchT: 1, clutchCv: 1, brakeT: 1, handbrakeT: 1, travel: 0, bumpSoft: 1, grip: 1, wear: 1, dmgBody: 1, dmgUnder: 1, dmgEngine: 1, engineLoss: CAR.engineLoss, lightRange: 1, repair: 1, drag: 1 };
   for (const [id, u] of Object.entries(UPGRADES)) {
     const n = owned?.[id] || 0; if (!n) continue; const fx = u.tiers[Math.min(n, u.tiers.length) - 1].fx;
     for (const [k, v] of Object.entries(fx)) {
@@ -274,6 +278,7 @@ function camberFx(c, tarmac) {
 export function applySetup(veh, setup = getGarage().setup, owned = getGarage().owned, { place = true } = {}) {
   const s = validSetup(setup, owned), f = upgradeFx(owned), C = carParams(), U = { ...TUNE };
   // mass: inertia follows the mass, 70 % of it (crew and the heavy core stay)
+  C.CdA = CAR.CdA * f.drag;
   C.mass = CAR.mass + f.mass; const iK = 1 + 0.7 * f.mass / CAR.mass; C.I.multiplyScalar(iK);
   // engine
   C.torqueK = f.torque; C.turboGain = f.turboGain; C.turboLag = f.turboLag; C.als = Math.min(1, f.als);
