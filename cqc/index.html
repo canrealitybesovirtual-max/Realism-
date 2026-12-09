@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.04</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.06</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2227,7 +2227,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.04</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.06</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -75025,19 +75025,15 @@ function botTpApply(dt) {
   const O = window.__cqcTP; if (!O || !O.on || renderer.xr.isPresenting || C3.applied || playerState.dead) return;
   const e = emoSelfEnsure(); if (!e || e.dead) return;
   if (!emoSelfPlace(e)) return;
-  const B = BOTTP, r = e.room, g = gunOf(deskHand), t = wnow();
+  const B = BOTTP, t = wnow();
   dt = Math.min(Math.max(dt || 0, 0), 0.1);
   if (!B.ok || Math.hypot(e.pos.x - B.px, e.pos.y - B.pz) > 1.5) { B.px = e.pos.x; B.pz = e.pos.y; B.sp = 0; }
   const vx = dt > 0 ? (e.pos.x - B.px) / dt : 0, vz = dt > 0 ? (e.pos.y - B.pz) / dt : 0;
   B.sp += (Math.min(4, Math.hypot(vx, vz)) - B.sp) * (1 - Math.exp(-dt * 8));
   B.px = e.pos.x; B.pz = e.pos.y;
   e.speed = B.sp; e.vel.set(vx, vz);
-  if (loop.run.shots !== B.shots) { B.shots = loop.run.shots; B.shotT = t; }
-  e.aimT = g && (g.ads > 0.5 || t - B.shotT < 1.5) ? 1 : 0;       // as the multiplayer copy: aimed, or firing (the gun points where the rounds go)
-  e.reloadT = g && (g.task || (!g.mag && g.def.action !== 'pump')) ? 0.5 : 0;
+  botPoseNet(e);                                                   // as the multiplayer copy of you
   headWorld(B.T); camera.getWorldDirection(B.d);
-  e.crouchT = clamp((CONFIG.player.eyeHeight - 0.08 - (B.T.y - level.floor)) / 0.75, 0, 1);
-  e.watch.copy(B.T).addScaledVector(B.d, 6);
   emoSelfGunCheck(e);
   e.root.visible = true;
   enemyPose(e, dt, t);
@@ -75121,7 +75117,7 @@ function emoCamApply(dt) {
 // holds your look and ends on a shot, and the bot owns your look and shoots.
 const BCAM = { view: (() => { try { return localStorage.getItem('cqc.autorun.view') === '3p' ? '3p' : '1p'; } catch (e) { return '1p'; } })(),
   want: false, k: 0, has: false, sp: 0, prev: new THREE.Vector3(), f: new THREE.Vector3(), piv: new THREE.Vector3(), cp: new THREE.Vector3(),
-  BACK: 2.3, SIDE: 0.42, UP: 0.12 };
+  BACK: 2.6, SIDE: 0.5, UP: 0.15, sm: false, sp2: new THREE.Vector3(), sq2: new THREE.Quaternion() };
 function autoRunToggle() {
   if (!LEARNBOT_ON) return;
   if (LB.mod) { LB.mod.setOn(!LB.mod.on); EMO.W.dirty = true; return; }
@@ -75136,6 +75132,20 @@ function autoRunView(v) {
   BCAM.view = v === '3p' || (v == null && BCAM.view === '1p') ? '3p' : '1p';
   try { localStorage.setItem('cqc.autorun.view', BCAM.view); } catch (e) { /* this visit */ }
   return BCAM.view;
+}
+// Auto run / trailer third person: your body posed the way the other player sees you in multiplayer (netAvApply):
+// not an AI man (no engaged fight pose, saccades, sidesteps), aimed (shoulder mount) while aiming or 1.5 s after a shot,
+// else the low ready; reload pose; crouch from your eye height; looking where you look (pitch included).
+const BPN = { shots: 0, shotT: -9, h: new THREE.Vector3(), d: new THREE.Vector3() };
+function botPoseNet(e) {
+  const g = gunOf(deskHand), t = wnow();
+  if (loop.run.shots !== BPN.shots) { BPN.shots = loop.run.shots; BPN.shotT = t; }
+  e.engaged = false; e.los = false; e.state = 'idle'; e.err = 0; e.errVec.set(0, 0);
+  e.aimT = g && (g.ads > 0.5 || deskInput.ads || t - BPN.shotT < 1.5) ? 1 : 0;
+  e.reloadT = g && (g.task || (!g.mag && g.def.action !== 'pump')) ? 0.5 : 0;
+  headWorld(BPN.h); camera.getWorldDirection(BPN.d);
+  e.crouchT = clamp((CONFIG.player.eyeHeight - 0.08 - (BPN.h.y - level.floor)) / 0.75, 0, 1);
+  e.watch.copy(BPN.h).addScaledVector(BPN.d, 6);
 }
 // Your body under the bot: placed at your feet facing your look (emoSelfPlace), its gait from your head's real travel.
 function botBodyTick(dt) {
@@ -75153,10 +75163,8 @@ function botBodyTick(dt) {
     }
   }
   BCAM.prev.copy(C3.t); BCAM.has = true;
-  e.speed = BCAM.sp; e.crouchT = stance.crouch || 0;
-  e.engaged = true; e.los = true; e.aimT = deskInput.ads || deskInput.fire ? 1 : 0.4;
-  const h = Math.max(0.2, Math.hypot(C3.d.x, C3.d.z));
-  e.watch.y = C3.t.y + (C3.d.y / h) * 4;                           // the pitch too (emoSelfPlace aims him level)
+  e.speed = BCAM.sp;
+  botPoseNet(e);                                                   // as the other player's multiplayer copy of you (was an engaged AI man with a half-raised gun: it flailed)
   emoSelfGunCheck(e);
   e.root.visible = true;
   enemyPose(e, dt, wnow());
@@ -75166,7 +75174,7 @@ function botCamApply(dt) {
   BCAM.want = !!(LB.mod && LB.mod.on && (BCAM.view === '3p' || VRW.on)) && (VRW.on || !renderer.xr.isPresenting) && !playerState.dead && !SCOPE.desk;
   if (VRW.on) { vrWatchView(dt); return true; }                  // the headset watches from beside it (VRW)
   BCAM.k = clamp(BCAM.k + (BCAM.want ? 1 : -1) * Math.min(Math.max(dt || 0, 0), 0.1) / C3.DUR);
-  if (BCAM.k <= 0) { if (BCAM.has) { BCAM.has = false; BCAM.sp = 0; document.body.classList.remove('emo3p'); } return false; }
+  if (BCAM.k <= 0) { BCAM.sm = false; if (BCAM.has) { BCAM.has = false; BCAM.sp = 0; document.body.classList.remove('emo3p'); } return false; }
   const e = EMO.self.e; if (!e || !e.root.visible) return false;
   camera.updateWorldMatrix(true, false);
   C3.bpL.copy(camera.position); C3.bqL.copy(camera.quaternion);
@@ -75177,8 +75185,11 @@ function botCamApply(dt) {
   if (c3Ray(C3.bp, C3.d.subVectors(BCAM.piv, C3.bp).normalize(), BCAM.SIDE + C3.wall) >= 0) BCAM.piv.copy(C3.bp).setY(C3.bp.y + BCAM.UP);   // a wall at that shoulder: straight behind
   BCAM.cp.copy(BCAM.piv).addScaledVector(BCAM.f, -BCAM.BACK);     // back along the look: the pitch orbits it
   c3Clear(BCAM.piv, BCAM.cp);                                      // never through a wall
+  { const a = 1 - Math.exp(-Math.min(Math.max(dt || 0, 0), 0.1) * 14);   // eased (the bot's quick turns jerked the camera round the body)
+    if (!BCAM.sm || BCAM.sp2.distanceTo(BCAM.cp) > 1.5) { BCAM.sp2.copy(BCAM.cp); BCAM.sq2.copy(C3.bq); BCAM.sm = true; }
+    else { BCAM.sp2.lerp(BCAM.cp, a); BCAM.sq2.slerp(C3.bq, a); } }
   const u = BCAM.k, k = u * u * u * (u * (u * 6 - 15) + 10);
-  C3.ow.lerpVectors(C3.bp, BCAM.cp, k); C3.oq.copy(C3.bq);         // the same look as yours: the crosshair stays true
+  C3.ow.lerpVectors(C3.bp, BCAM.sp2, k); C3.oq.slerpQuaternions(C3.bq, BCAM.sq2, k);   // looks where you look (a few frames behind)
   rig.updateWorldMatrix(true, false);
   C3.mi.copy(rig.matrixWorld).invert();
   C3.lp.copy(C3.ow).applyMatrix4(C3.mi);

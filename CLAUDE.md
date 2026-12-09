@@ -4173,3 +4173,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC tools: trailer views (dev only, no gameplay change)
 - autorun cfg.smooth (trailer.js sets it): the bot turns like a player (critically damped aim, max 4.5 rad/s), strafes with W / A / S / D relative to its view, fires only with its sights on the man (aim error < 0.035 rad). Its instant view snaps swung the computer arms view's gun around. autorun.js itself stays instant.
 - trailer.js --view both|fp|tp (default both, --switch 210 drawn frames): tp = botTpApply (cqc/index.html, after emoCamApply, only while window.__cqcTP.on): your soldier (the emote body) posed like the other player's multiplayer copy of you (real gun, shoulder mount aimed / 1.5 s after a shot, low ready, walk / run clips from real speed), camera 2.75 m back over the right shoulder looking where you aim, c3Clear walls, first-person body / viewmodel hidden (c3HideMine), restored by emoCamPre.
+
+## CQC 4.06: Auto run looks right (headset / PC check needed)
+- User: the Auto run views were bad and the bot flung its gun round its body. Causes: learnbot's aim tremor was fresh random noise every frame added onto the view (jittered the arms-view gun and the 3rd-person camera), its turn speed started / stopped instantly, and botBodyTick posed your body as an engaged AI man with a half-raised gun (aimT 0.4: fight saccades, sidesteps, aim wander).
+- learnbot aimToward: tremor is a slow wander of the aim point (Ornstein-Uhlenbeck, ~0.3 s), turn speed eases toward HUMAN.turnK x error under the cap (16/s). Same reach and cap.
+- botPoseNet (shared by Auto run 3p and the trailer 3p): your body posed as the other player's multiplayer copy of you: not engaged, aimed (shoulder mount) while aiming or 1.5 s after a shot, else low ready, reload pose, crouch from eye height, watching where you look.
+- BCAM camera: 2.6 m back, 0.5 m right, eased (position lerp / look slerp 14/s; snaps past 1.5 m).

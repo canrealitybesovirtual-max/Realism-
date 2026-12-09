@@ -187,18 +187,24 @@ function pickContact() {   // the nearest man it has reacted to and saw lately
 }
 
 // ------------------------------------------------------------------------------------------------- body: aim and move
-function aimToward(p, dt, moving) {   // human turn: speed-capped, damped, with tremor
+function aimToward(p, dt, moving) {   // human turn: speed-capped, eased in and out, with a slow wandering tremor
   const h = head(), dx = p.x - h.x, dy = p.y - h.y, dz = p.z - h.z;
-  const wy = Math.atan2(-dx, -dz), wp = Math.atan2(dy, Math.hypot(dx, dz));
+  // tremor: a slow wander of the aim point (Ornstein-Uhlenbeck, ~0.3 s), not fresh noise every frame (that shook the
+  // view and the gun in the arms view, and the third-person camera with it)
+  const A = BOT.aimS || (BOT.aimS = { vy: 0, vp: 0, ty: 0, tp: 0 });
+  const trem = moving ? HUMAN.tremorMove : HUMAN.tremor, ds = Math.sqrt(Math.max(dt, 0)) * 2.4;
+  A.ty += -A.ty * Math.min(1, dt * 3.3) + gauss() * trem * ds; A.tp += -A.tp * Math.min(1, dt * 3.3) + gauss() * trem * ds;
+  const wy = Math.atan2(-dx, -dz) + A.ty, wp = Math.atan2(dy, Math.hypot(dx, dz)) + A.tp;
   let ey = wy - D.look.yaw; ey = Math.atan2(Math.sin(ey), Math.cos(ey));
   const ep = wp - D.look.pitch;
-  const k = 1 - Math.exp(-HUMAN.turnK * dt), cap = HUMAN.turnMax * dt;
-  D.look.yaw += clamp(ey * k, -cap, cap); D.look.pitch += clamp(ep * k, -cap, cap);
-  const trem = moving ? HUMAN.tremorMove : HUMAN.tremor;
-  D.look.yaw += gauss() * trem * Math.sqrt(dt * 60) * 0.3 + (BOT.aimKick || 0) * gauss(); D.look.pitch += gauss() * trem * Math.sqrt(dt * 60) * 0.3;
+  // turn speed eases toward what closes the error (HUMAN.turnK) under the cap: no instant starts and stops
+  const ease = 1 - Math.exp(-dt * 16), cap = HUMAN.turnMax;
+  A.vy += (clamp(ey * HUMAN.turnK, -cap, cap) - A.vy) * ease; A.vp += (clamp(ep * HUMAN.turnK, -cap, cap) - A.vp) * ease;
+  D.look.yaw += clamp(A.vy * dt, -Math.abs(ey), Math.abs(ey)); D.look.pitch += clamp(A.vp * dt, -Math.abs(ep), Math.abs(ep));
+  D.look.yaw += (BOT.aimKick || 0) * gauss();
   BOT.aimKick = 0;
   D.applyLook();
-  return Math.hypot(ey, ep);   // aim error before this frame's turn
+  return Math.hypot(ey - A.ty, ep - A.tp);   // aim error before this frame's turn (to the target itself)
 }
 const KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft'];
 function release() { for (const k of KEYS) D.keys.delete(k); }
@@ -431,7 +437,7 @@ function roomClear(R) { const m = R && D.roomMem(R), plan = m && m.plan; return 
 let hud = null, hudDirty = true, hudT = 0;
 function hudBuild() {
   hud = document.createElement('div');
-  hud.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99999;width:330px;padding:8px 10px;background:rgba(10,12,14,.72);color:#dfe4e8;font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;border-radius:6px;pointer-events:auto;user-select:none';
+  hud.style.cssText = 'position:fixed;right:8px;top:8px;z-index:99999;width:300px;max-height:calc(100vh - 16px);overflow:auto;padding:8px 10px;background:rgba(10,12,14,.72);color:#dfe4e8;font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;border-radius:6px;pointer-events:auto;user-select:none';
   hud.innerHTML = '<div id="lbTop"></div><canvas id="lbSpark" width="310" height="44" style="display:block;margin:6px 0"></canvas><div id="lbBody"></div>' +
     '<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px"><button id="lbPause">Pause bot</button><button id="lbView"></button><button id="lbMin">Less</button><button id="lbReset">Reset brain</button><button id="lbEReset">Reset enemies</button><button id="lbExport">Export brain</button></div>' +
     '<div id="lbQa" style="margin-top:6px;color:#f0c48a"></div><div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:6px"><button id="lbCopy">Copy QA report</button><button id="lbDl">Download QA</button><button id="lbClr">Clear QA</button></div>';
@@ -450,6 +456,8 @@ function hudBuild() {
   hud.querySelector('#lbDl').onclick = () => { QA.save(); const day = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-'); dl(`cqc-qa-${day}.md`, QA.report(), 'text/markdown'); dl(`cqc-qa-${day}.json`, QA.json(), 'application/json'); };
   hud.querySelector('#lbClr').onclick = () => { if (confirm('Clear the QA report?')) { QA.clear(); hudDirty = true; } };
   for (const b of hud.querySelectorAll('button')) b.style.cssText = 'font:11px system-ui;padding:3px 6px;background:#2a3036;color:#dfe4e8;border:1px solid #444;border-radius:4px;cursor:pointer';
+  hud.dataset.min = '1'; hud.querySelector('#lbMin').textContent = 'More';   // starts small, top right: the view (and your body in 3rd person, left of centre) stays clear
+  for (const id of ['#lbSpark', '#lbBody']) hud.querySelector(id).style.display = 'none';
 }
 // The enemies learn too (index.html ELEARN): each role's doctrine, shown under the bot's own.
 function enemyHtml() {
@@ -458,6 +466,7 @@ function enemyHtml() {
 }
 function hudDraw() {
   if (!hud) hudBuild();
+  if (BOT.on) for (const id of ['hud', 'hint']) { const el = document.getElementById(id); if (el && !el.classList.contains('hidden')) el.classList.add('hidden'); }
   const L = BOT.lifeRec, P = BOT.P || {};
   const kills = L ? D.loop.run.kills - L.kills0 : 0;
   hud.querySelector('#lbPause').textContent = BOT.on ? 'Pause bot' : 'Resume bot';
@@ -516,6 +525,7 @@ BOT.setOn = (v, keepHud = false) => {
     if (D.isStarted() && D.MENU.mode === 'practice') say('practice mode: it cannot die here, so it cannot learn');
     if (!BOT.lifeRec) setSt('start');
     hudOff = false;
+    for (const id of ['hud', 'hint']) { const el = document.getElementById(id); if (el) el.classList.add('hidden'); }   // the controls help panel stayed over the view (the bot never clicks it away)
   } else {
     release(); D.deskInput.fire = false; D.deskInput.ads = false;
     if (modWas) { D.MOD.god = modWas.god; D.MOD.ammo = modWas.ammo; modWas = null; }
