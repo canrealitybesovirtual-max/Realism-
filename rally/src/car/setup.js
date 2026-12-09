@@ -206,6 +206,9 @@ export function getGarage(store) {
       if (o.setup) garage.setup = validSetup(o.g === GRAV ? o.setup : regrav(o.setup, (o.g || 9.81)), garage.owned);
     }
   } catch { /* corrupt: a new career */ }
+  // developer test money: ?cash=200000 tops the wallet up to that amount (saved; never lowers it)
+  const cash = +new URLSearchParams(globalThis.location?.search || '').get('cash');
+  if (cash > garage.money && cash <= 1e7) { garage.money = Math.round(cash); try { store?.setItem(KEY, JSON.stringify(garage)); } catch { /* private mode */ } }
   return garage;
 }
 export function saveGarage() { try { storeRef?.setItem(KEY, JSON.stringify(getGarage())); } catch { /* private mode: this session only */ } }
