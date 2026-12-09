@@ -47,7 +47,7 @@ const SEAL_FN = `var __cqcSeal="cqh:00000000";if(!${SEAL_CHECK})throw new Error(
 const SEAL_HEAD = `<script>document.addEventListener('DOMContentLoaded',function(){try{if(!${SEAL_CHECK})throw 0}catch(e){document.documentElement.innerHTML='<body style="margin:0;background:#0b0d0f;color:#d8dde2;font:16px/1.5 system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center"><div><h1 style="font-size:22px">CQC Loop</h1><p>The game files were changed. Download it again from its official page on itch.io.</p></div></body>'}})</script>`;
 
 // Left out of the shipped game: tools, raw asset sources, notes.
-const SKIP = [/^tools(\/|$)/, /(^|\/)src(\/|$)/, /\.md$/i, /(^|\/)\.DS_Store$/];
+const SKIP = [/^tools(\/|$)/, /^bot(\/|$)/, /(^|\/)src(\/|$)/, /\.md$/i, /(^|\/)\.DS_Store$/];
 
 // Release: dev / test switches become constant false, so terser drops their code (and the real names they list).
 // Step 8: model scrambling. Every shipped .glb is XORed with an xorshift32 stream (key per build, seed per file) behind a
@@ -66,7 +66,8 @@ function cqxSeal(buf) {
   return out;
 }
 const RELEASE_SUBS = [
-  [/\/\[\?&\]dev\\b\/\.test\(QS\)/g, 'false', 42],
+  [/\/\[\?&\]dev\\b\/\.test\(QS\)/g, 'false', 43],
+  [/const LEARNBOT_ON = true;/g, 'const LEARNBOT_ON = false;', 1],   // Auto run (the learning bot): source builds only (cqc/bot is skipped)
   [/\/\[\?&\]legal=skip\\b\/\.test\(location\.search\)/g, 'false', 1],
 ];
 
