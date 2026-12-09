@@ -1458,7 +1458,7 @@ function remoteVessel(fdt) {   // dead-reckon the other vessel to our clock; ble
 // arms reach for VR hands with IK, or swing against the legs (PC). Bind rotations are identity, so a bone's world rotation = the clip delta.
 const AVA = { scene: null, clips: null, data: null, H: 1, BP: {}, Hc: 0.92 };
 async function avatarLoad() {
-  const [g, mc] = await Promise.all([new GLTFLoader().loadAsync('assets/cooper.glb'), fetch('../cqc/models/anim/mocap.json').then(r => r.json())]);
+  const [g, mc] = await Promise.all([new GLTFLoader().loadAsync('assets/cooper.glb'), fetch('assets/mocap.json').then(r => r.json())]);
   const raw = Uint8Array.from(atob(mc.data), c => c.charCodeAt(0));
   Object.assign(AVA, { scene: g.scene, clips: mc.clips, H: mc.H, data: new Float32Array(raw.buffer), F: mc.F });
   g.scene.updateMatrixWorld(true);

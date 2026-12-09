@@ -139,7 +139,7 @@ Planned (each later pass must add its part):
 
 ### Player character (done; in-game check needed)
 - `assets/cooper.glb` (282 KB): "Cooper" by Julien Hondaa, CC BY-SA 4.0 (credit on the start screen; adaptation shared under the same license). Grey, auto-rigged (19 joints, identity bind rotations) by `tools/make_avatar.py` from the user's file.
-- Motion: the user's baked Mixamo locomotion `../cqc/models/anim/mocap.json` (8 directions x walk / run / sprint + idle), blended by real speed and direction, phase advanced by stride so feet do not slide; two-bone leg IK to the clip ankles + knee poles. The rifle low-ready lean is eased to an upright walk (swing-twist: lean x0.35-0.6, facing kept).
+- Motion: the user's baked Mixamo locomotion `assets/mocap.json` (copy of cqc/models/anim/mocap.json, built by tools/bake_mocap.mjs) (8 directions x walk / run / sprint + idle), blended by real speed and direction, phase advanced by stride so feet do not slide; two-bone leg IK to the clip ankles + knee poles. The rifle low-ready lean is eased to an upright walk (swing-twist: lean x0.35-0.6, facing kept).
 - Head from the head pose; VR hands by arm IK (0 cm error tested); PC arms swing against the legs; a lower head (VR crouch) drops the hips up to 0.5 m. Body yaw follows the head when moving or past ~50 degrees.
 - Tested headless: all gaits + crouch + hands screenshots; multiplayer avatar 0.1 m from the other player. No protocol change (NET_PROTO 2).
 
