@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orbital — Pass 1 (grey-box)</title>
+<title>Fly Me to the Moon — Pass 2 (grey-box)</title>
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#000;font:13px/1.35 ui-monospace,Consolas,monospace;color:#ddd}
 canvas{display:block}
@@ -27,14 +27,20 @@ PC and VR play together: host on one, join with the 4-digit code on the other, t
 H shows all controls. N opens multiplayer in game.
 
 On foot: WASD walk, Shift run, mouse look, E/Q elevator up/down (or call),
-F interact (board at the crew-arm hatch or the bunker console), 1-6 fast travel, B board now.
+F interact (hangar console: design + launch · crew-arm hatch: board), 1-6 fast travel, B board now.
+Hangar: click a part, then a node (or a hull side for radial parts); right-drag look, WASD/Space/C fly.
 Flight: Space stage, Shift/C throttle, Z full, X cut, WASD pitch/yaw, Q/E roll,
 T SAS, 1 hold / 2 prograde / 3 retrograde, R RCS, G ascent assist (pad to 200 km orbit),
 , . time warp, / 1x, Backspace revert to pad, F leave vessel (when landed at the site).</div></div>
 <div id="help"><div><h1>Controls</h1>ON FOOT
   WASD walk · Shift run · mouse look · E elevator up / call · Q elevator down
-  F board (crew-arm hatch, bunker console) · B board from anywhere
-  1 pad deck · 2 crew arm · 3 VAB floor · 4 VAB top catwalk · 5 bunker · 6 beach
+  F interact: hangar console (VAB floor, fast travel 3) · crew-arm hatch · bunker console · B board from anywhere
+  1 pad deck · 2 crew arm · 3 VAB floor (hangar console) · 4 VAB top catwalk · 5 bunker · 6 beach
+HANGAR (1:1 on the launcher platform; the panel works with mouse or VR ray)
+  click a part in the panel, then click an open node (stack) or a hull side (radial); symmetry ×1-6, sizes 1.25/2.5/3.75 m
+  right-drag look · WASD fly · Space/E up · C/Q down · Shift fast · X / Delete remove the part under the cursor (and what hangs on it)
+  1-4 part tabs · Z symmetry · staging: drag chips between stage rows · Auto stage resets · LAUNCH rolls out to your pad · F / Esc exit
+  sphere = centre of mass · box = centre of pressure (keep it behind the CoM or rely on gimbal / fins) · cone = centre of thrust
 FLIGHT
   Space stage (first press ignites, clamps release after 2.5 s if TWR > 1)
   Shift / C throttle up / down · Z full · X cut
@@ -48,6 +54,8 @@ VR (Quest controllers)
   on foot: left stick walk (left grip run), right stick snap turn, right trigger board, A/B elevator, X board now, Y fast travel
   flight: left stick pitch/yaw, right stick roll + throttle, right grip + stick orbit camera, left grip + stick zoom
           A stage, B SAS, X ascent assist, Y leave vessel; stick clicks: left warp up, right warp down
+  hangar: panel on the left hand, right trigger = click / drag, left stick fly, right stick turn + up/down,
+          A remove part, B symmetry, X size, Y exit
 H close</div></div>
 <script type="module">
 import * as THREE from 'three';
@@ -152,7 +160,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
 scene.fog = new THREE.FogExp2(0x000000, 0);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 2e9);
-const rig = new THREE.Group(); rig.add(camera);   // XR: the headset pose is relative to the rig
+const rig = new THREE.Group(); rig.add(camera); scene.add(rig);   // XR: the headset pose is relative to the rig
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
 const SUN = new THREE.Vector3(0.82, 0.25, 0.52).normalize(); // fixed in ECI: launch at mid-morning
@@ -346,7 +354,8 @@ class Elevator {   // car in a shaft hole [x0,x1]x[z0,z1]; door on the z1 side; 
 
 const C = {};   // complex layout values shared with vessel placement
 // one launch pad (mound, flame trench, hold-down table, gantry, crew arm), centred at z = oz
-function padAt(idx, oz, rocketHatchRel) {
+const GATE_GEO = new THREE.BoxGeometry(2, 1.1, 0.06);
+function padAt(idx, oz) {
   const deck = C.deck, tf = 0.2;   // trench floor kept above grade: terrain is drawn at y = 0
   box(MAT.ground, -45, -1, oz - 45, -9, deck, oz + 45); box(MAT.ground, 9, -1, oz - 45, 45, deck, oz + 45);
   box(MAT.ground, -9, -1, oz - 45, 9, deck, oz - 8);                          // north of the flame hole
@@ -355,9 +364,9 @@ function padAt(idx, oz, rocketHatchRel) {
   ramp(MAT.struct, -9, oz - 8, 9, oz + 8, 'z', oz - 8, oz + 8, deck - 2, tf, 0.6, 0.6); // flame deflector
   box(MAT.ground, -10, -1, oz + 45, -9, 1.2, oz + 75); box(MAT.ground, 9, -1, oz + 45, 10, 1.2, oz + 75); // exit channel walls
   ramp(MAT.ground, -285, oz - 24, -45, oz + 24, 'x', -285, -45, 0, deck, Infinity, 1.5); // crawlerway ramp (5 %)
-  // launch mount + hold-down table; rocket base height chosen so the hatch meets a gantry level
+  // launch mount + hold-down table, 3 m over the deck; the crew arm swings to whichever level meets the hatch
   const lv = []; for (let y = deck; y <= deck + 6 * 13; y += 6) lv.push(y);
-  const kh = lv.findIndex(L => L - rocketHatchRel >= deck + 2), hatchY = lv[kh], b = hatchY - rocketHatchRel;
+  const b = deck + 3;
   box(MAT.struct, -10, b - 1, oz - 6, 10, b, oz - 3); box(MAT.struct, -10, b - 1, oz + 3, 10, b, oz + 6);
   box(MAT.struct, -10, b - 1, oz - 3, -3, b, oz + 3); box(MAT.struct, 3, b - 1, oz - 3, 10, b, oz + 3);
   for (const [x, z] of [[-10, -6], [9, -6], [-10, 5], [9, 5]]) box(MAT.struct, x, deck, oz + z, x + 1, b - 1, oz + z + 1);   // legs beside the flame hole
@@ -370,23 +379,24 @@ function padAt(idx, oz, rocketHatchRel) {
     const L = lv[k];
     slab(MAT.struct, GX0, GX1, GZ0, GZ1, L, 0.3, [stairH, elevH]);
     rail(GX0, GZ0, GX1, GZ0, L); rail(GX0, GZ0, GX0, GZ1, L); rail(GX1, GZ0, GX1, GZ1, L);
-    if (k === kh) { rail(GX0, GZ1, -1, GZ1, L); rail(1, GZ1, GX1, GZ1, L); }
-    else rail(GX0, GZ1, GX1, GZ1, L);
+    rail(GX0, GZ1, -1, GZ1, L); rail(1, GZ1, GX1, GZ1, L);   // gap to the crew arm, closed by a gate on the other levels
     rail(stairH[1], stairH[2], stairH[1], stairH[3], L);
   }
   for (let k = 0; k < lv.length - 1; k++) stairs(stairH[0], stairH[1], stairH[2], stairH[3], lv[k], lv[k + 1]);
   const lift = new Elevator(elevH[0], elevH[1], elevH[2], elevH[3], lv, elevH[0]);
-  // crew access arm to the hatch
-  const armZ1 = oz - 1.875 - 0.15;
-  box(MAT.struct, -1, hatchY - 0.3, GZ1, 1, hatchY, armZ1);
-  rail(-1, GZ1, -1, armZ1, hatchY); rail(1, GZ1, 1, armZ1, hatchY); rail(-1, armZ1, 1, armZ1, hatchY);
-  box(MAT.inter, -1, hatchY + 2.2, GZ1, 1, hatchY + 2.4, armZ1);   // arm canopy
-  return { idx, oz, baseY: b, hatchY, hatch: new THREE.Vector3(0, hatchY + 1.0, armZ1), lift, name: 'Pad ' + 'AB'[idx],
-    tp: [[-12, deck, oz + 14, -0.71], [0, hatchY, oz - 5, Math.PI]] };
+  // crew access arm: rebuilt by setArm() for the craft standing on this pad (walkway, rails, canopy, gate)
+  const arm = { group: new THREE.Group(), gateGroup: new THREE.Group(), on: false, boxes: [], gates: [] };
+  for (let i = 0; i < 4; i++) { const s = { x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0, on: false }; dyn.push(s); arm.boxes.push(s); }
+  for (const L of lv.slice(1)) {
+    const s = { x0: -1, z0: GZ1 - 0.03, x1: 1, z1: GZ1 + 0.03, y0: L, y1: L + 1.1, on: true }; dyn.push(s);
+    const m = new THREE.Mesh(GATE_GEO, MAT.inter); m.position.set(0, L + 0.55, GZ1); arm.gateGroup.add(m); arm.gates.push({ s, m });
+  }
+  return { idx, oz, baseY: b, levels: lv, arm, hatchY: lv[1], hatch: new THREE.Vector3(0, -1e4, 0), lift, name: 'Pad ' + 'AB'[idx],
+    tp: [[-12, deck, oz + 14, -0.71], [0, lv[1], GZ0 + 8, Math.PI]] };
 }
-function buildComplex(rocketHatchRel) {
+function buildComplex() {
   C.deck = 12;
-  C.pads = [padAt(0, 0, rocketHatchRel), padAt(1, -400, rocketHatchRel)];   // multiplayer: one pad per player
+  C.pads = [padAt(0, 0), padAt(1, -400)];   // multiplayer: one pad per player
   // ---------- crawlerway (two 12 m lanes, 16 m median) to the VAB
   const VX = -1400; C.VX = VX;
   box(MAT.ground, VX + 79, -1, -20, -285, 0.3, -8); box(MAT.ground, VX + 79, -1, 8, -285, 0.3, 20);
@@ -408,7 +418,8 @@ function buildComplex(rocketHatchRel) {
     rail(ix0 + cw, iz0 + cw, ix0 + cw, iz1 - cw, L); rail(ix0 + cw, iz0 + cw, ix1, iz0 + cw, L); rail(ix0 + cw, iz1 - cw, ix1, iz1 - cw, L);
   }
   C.vabLift = new Elevator(vHole[0], vHole[1], vHole[2], vHole[3], vLv, vHole[1]);
-  box(MAT.struct, VX - 30, 0.3, -25, VX + 30, 7.9, 25);     // mobile launcher platform (49 x 41 x 7.6 m class)
+  box(MAT.struct, VX - 30, 0.3, -25, VX + 30, 7.9, 25);     // mobile launcher platform (49 x 41 x 7.6 m class): the hangar build stand
+  box(MAT.inter, VX + 35.6, 0.3, 35, VX + 36.4, 1.1, 37); C.hangarConsole = new THREE.Vector3(VX + 36, 1, 36);
   // ---------- launch control bunker (blockhouse), door on the east
   const BX = -420, BZ = -260, bx = 10, bz = 6, bh = 4; C.bunker = [BX, BZ];
   box(MAT.struct, BX - bx - 1, -1, BZ - bz - 1, BX + bx + 1, 0.2, BZ + bz + 1);
@@ -424,6 +435,7 @@ function buildComplex(rocketHatchRel) {
   for (const [mat, list] of buckets) { root.add(new THREE.Mesh(mergeGeometries(list), mat)); list.forEach(g => g.dispose()); }
   C.lifts = [C.pads[0].lift, C.pads[1].lift, C.vabLift];
   for (const L of C.lifts) root.add(L.group);
+  for (const pd of C.pads) root.add(pd.arm.group, pd.arm.gateGroup);
   C.teleports = [null, null, [VX + 40, 0.3, 40, -1.6], [ix0 + 2, 120, 0, -1.6], [BX + 6, 0.2, BZ, 1.6], null];
   let cx = 200; while (cx < 30000 && terrainHLocal(cx, 0) + SITE_ELEV > 0) cx += 25;   // beach: first water due east
   C.teleports[5] = [cx - 40, terrainHLocal(cx - 40, 0) - (cx - 40) ** 2 / (2 * RE), 0, -Math.PI / 2];
@@ -486,109 +498,296 @@ function blocked(x, z, feet) {
   return false;
 }
 
-// =============================================================== vessel: parts, stack, staging
-// cat: engine / tank / struct / crew. y = stack position of the part's bottom. g = stage group (0 bottom).
-function makeCraft() {
-  return [
-    { name: 'Sea-level engine cluster (9 × Merlin-class)', cat: 'engine', g: 0, y: 0, h: 2.6, d: 3.75, dry: 4230, vis: 'cluster9',
-      eng: { thrVac: 9 * 914e3, ispSL: 282, ispVac: 311, minThr: 0.4, gimbal: 5 * D2R, rRoll: 1.3 } },
-    { name: 'LF/OX tank, jumbo', cat: 'tank', g: 0, y: 2.6, h: 41, d: 3.75, dry: 19370, prop: 411000 },
-    { name: 'Interstage / stack decoupler', cat: 'struct', g: 0, y: 43.6, h: 6.5, d: 3.75, dry: 2000 },
-    { name: 'Vacuum engine (Merlin-Vac class)', cat: 'engine', g: 1, y: 46.9, h: 3.2, d: 3.2, dry: 490, vis: 'vac',
-      eng: { thrVac: 981e3, ispSL: 180, ispVac: 348, minThr: 0.39, gimbal: 5 * D2R, rRoll: 0 } },
-    { name: 'LF/OX tank, medium (cold-gas RCS)', cat: 'tank', g: 1, y: 50.1, h: 12.4, d: 3.75, dry: 3440, prop: 107500, mono: 70, rcs: { F: 150, n: 8, isp: 70 } },
-    { name: '3-crew capsule (RCS)', cat: 'crew', g: 2, y: 62.5, h: 4.1, d: 3.7, dry: 9100, mono: 400, rcs: { F: 400, n: 16, isp: 300 }, vis: 'capsule' },
-  ];
+// =============================================================== parts catalog (real hardware classes, sizes 1.25 / 2.5 / 3.75 m)
+// Stack parts sit on the craft axis frame: base centre at the instance origin, +Y up, nodes t (top) / b (bottom).
+// Radial parts attach to a surface: origin at the attach point, +X outward. A radial separator adds an outward node o.
+const SIZES = [1.25, 2.5, 3.75];
+const RHO_PROP = { kerolox: 1030, hydrolox: 344 };   // bulk kg/m3: RP-1/LOX at O/F 2.56, LH2/LOX at O/F 5.5
+const TABS = ['Command', 'Propulsion', 'Staging & aero', 'Re-entry & landing'];
+const T = {};
+function def(id, o) { T[id] = Object.assign({ id, nodes: '', dry: 0, h: 0.5, d: 1.25 }, o); }
+for (const d of SIZES) {
+  const r = d / 2, k = SIZES.indexOf(d);
+  for (const [sz, f] of [['S', 2.75], ['M', 5.5], ['J', 11]]) {
+    const h = d * f, V = Math.PI * r * r * h * 0.9;
+    def(`tank.kl.${sz}.${d}`, { name: `LF/OX tank ${sz}`, tab: 1, d, h, mat: 'tank', kind: 'cyl', nodes: 'tb', surf: 1, ptype: 'kerolox', prop: V * 1030, dry: V * 1030 * (0.045 + 0.025 * 1.25 / d) });
+    def(`tank.hl.${sz}.${d}`, { name: `LH2/LOX tank ${sz}`, tab: 1, d, h, mat: 'tank', kind: 'cyl', nodes: 'tb', surf: 1, ptype: 'hydrolox', prop: V * 344, dry: V * 344 * 0.1 });
+  }
+  def(`mono.${d}`, { name: 'Monoprop tank (hydrazine)', tab: 1, d, h: 0.3 + 0.3 * d, mat: 'tank', kind: 'cyl', nodes: 'tb', surf: 1, mono: Math.PI * r * r * (0.3 + 0.3 * d) * 0.8 * 1004, dry: 40 * d * d });
+  def(`dec.${d}`, { name: 'Stack decoupler', tab: 2, d, h: [0.3, 0.45, 0.6][k], mat: 'struct', kind: 'cyl', nodes: 'tb', act: 'decouple', dry: [40, 150, 400][k] });
+  def(`ist.${d}`, { name: 'Interstage decoupler', tab: 2, d, h: d * 1.73, mat: 'struct', kind: 'cyl', nodes: 'tb', surf: 1, act: 'decouple', enclose: 1, dry: [100, 600, 2000][k] });
+  def(`nose.${d}`, { name: 'Nosecone', tab: 2, d, h: 1.6 * d, mat: 'struct', kind: 'nose', nodes: 'b', nose: 1, dry: [40, 200, 700][k] });
+  def(`fair.${d}`, { name: 'Payload fairing (covers parts above)', tab: 2, d, h: 0.4, mat: 'struct', kind: 'cyl', nodes: 'tb', act: 'jettison', fairing: 1, dry: [60, 250, 500][k] });
+  def(`probe.${d}`, { name: 'Drone guidance ring', tab: 0, d, h: [0.3, 0.4, 0.5][k], mat: 'crew', kind: 'cyl', nodes: 'tb', control: 1, ec: [1, 2, 4][k], draw: [100, 150, 250][k], dry: [80, 200, 400][k] });
+  def(`shield.${d}`, { name: 'Ablative heat shield (PICA)', tab: 3, d, h: [0.35, 0.45, 0.6][k], mat: 'engine', kind: 'shield', nodes: 'tb', shield: 1, dry: [150, 500, 1300][k] });
+  def(`chute.drogue.${d}`, { name: 'Drogue chute (opens < 10 kPa, < 15 km)', tab: 3, d: 1, sz: d, h: [0.4, 0.5, 0.6][k], mat: 'inter', kind: 'cyl', nodes: 'tb', act: 'deploy',
+    chute: { cda: [12, 25, 50][k], qOpen: 10e3, alt: 15e3, qTear: 25e3, fill: 2 }, dry: [30, 60, 120][k] });
+  def(`chute.main.${d}`, { name: 'Main chutes, 35 m reefed (open < 3 kPa, < 3 km)', tab: 3, d: 1, sz: d, h: [0.6, 0.8, 1.0][k], mat: 'inter', kind: 'cyl', nodes: 'tb', act: 'deploy',
+    chute: { cda: [770, 1540, 3080][k], qOpen: 3e3, alt: 3e3, qTear: 6e3, fill: 6 }, dry: [100, 200, 400][k] });   // 1 / 2 / 4 canopies, Cd 0.8
+  def(`leg.${d}`, { name: 'Landing legs', tab: 3, d, h: [2, 4, 8][k], mat: 'struct', kind: 'leg', radial: 1, leg: [2, 4, 8][k], dry: [60, 250, 550][k] });
 }
-const STAGES = [{ ignite: 0 }, { drop: 0, ignite: 1 }, { drop: 1 }];
-const HATCH_REL = 62.5 + 0.6;
+def('eng.sl.1.25', { name: 'Sea-level engine (Merlin 1D class)', tab: 1, d: 1.25, h: 2.6, mat: 'engine', kind: 'eng1', nodes: 'tb', bell: 0.46, dry: 470, eng: { thrVac: 914e3, ispVac: 311, ispSL: 282, minThr: 0.4, gimbal: 5 * D2R, fuel: 'kerolox', rRoll: 0 } });
+def('eng.sl.2.5', { name: 'Sea-level engine (RD-180 class, 2 nozzles)', tab: 1, d: 2.5, h: 3.6, mat: 'engine', kind: 'eng2', nodes: 'tb', bell: 0.7, dry: 5480, eng: { thrVac: 4152e3, ispVac: 338, ispSL: 311, minThr: 0.47, gimbal: 8 * D2R, fuel: 'kerolox', rRoll: 0.7 } });
+def('eng.sl.3.75', { name: 'Sea-level engine cluster (9 × Merlin class)', tab: 1, d: 3.75, h: 2.6, mat: 'engine', kind: 'eng9', nodes: 'tb', bell: 0.46, dry: 4230, eng: { thrVac: 9 * 914e3, ispVac: 311, ispSL: 282, minThr: 0.4, gimbal: 5 * D2R, fuel: 'kerolox', rRoll: 1.3 } });
+def('eng.vac.1.25', { name: 'Vacuum engine (RL-10 class, LH2/LOX)', tab: 1, d: 1.25, h: 2.3, mat: 'engine', kind: 'vac', nodes: 'tb', bell: 0.6, dry: 300, eng: { thrVac: 110e3, ispVac: 465, ispSL: 200, minThr: 0.6, gimbal: 4 * D2R, fuel: 'hydrolox', rRoll: 0 } });
+def('eng.vac.2.5', { name: 'Vacuum engine (J-2 class, LH2/LOX)', tab: 1, d: 2.5, h: 3.4, mat: 'engine', kind: 'vac', nodes: 'tb', bell: 1.0, dry: 1790, eng: { thrVac: 1033e3, ispVac: 421, ispSL: 200, minThr: 0.6, gimbal: 7 * D2R, fuel: 'hydrolox', rRoll: 0 } });
+def('eng.vac.3.75', { name: 'Vacuum engine (Merlin-Vac class)', tab: 1, d: 3.75, h: 3.2, mat: 'engine', kind: 'vac', nodes: 'tb', bell: 1.6, dry: 490, eng: { thrVac: 981e3, ispVac: 348, ispSL: 180, minThr: 0.39, gimbal: 5 * D2R, fuel: 'kerolox', rRoll: 0 } });
+def('srb.1.25', { name: 'Solid rocket booster (GEM-40 class)', tab: 1, d: 1.25, h: 11, mat: 'tank', kind: 'srb', nodes: 't', surf: 1, bell: 0.4, ptype: 'solid', prop: 11800, dry: 1300, eng: { thrVac: 556e3, ispVac: 274, ispSL: 245, minThr: 1, gimbal: 0, fuel: 'solid', solid: 1, rRoll: 0 } });
+def('srb.s', { name: 'Solid motor, sounding (Black Brant class)', tab: 1, d: 0.6, sz: 1.25, h: 5.3, mat: 'tank', kind: 'srb', nodes: 't', surf: 1, bell: 0.25, ptype: 'solid', prop: 1000, dry: 280, eng: { thrVac: 80e3, ispVac: 248, ispSL: 225, minThr: 1, gimbal: 0, fuel: 'solid', solid: 1, rRoll: 0 } });
+def('rcs.quad', { name: '4-way RCS (400 N per nozzle)', tab: 1, mat: 'engine', kind: 'rcs', radial: 1, dry: 20, rcs: { F: 400, n: 4, isp: 220 } });
+def('mono.rad', { name: 'Radial monoprop tank', tab: 1, mat: 'tank', kind: 'sphere', radial: 1, mono: 270, dry: 40 });
+def('pod.1', { name: '1-crew pod (Mercury class)', tab: 0, d: 1.25, h: 2.3, mat: 'crew', kind: 'pod1', nodes: 'tb', surf: 1, nose: 1, crew: 1, control: 1, ec: 5, draw: 400, hatch: 0.9, mono: 30, rcs: { F: 110, n: 12, isp: 160 }, dry: 1300 });
+def('cap.3', { name: '3-crew capsule (Dragon class, heat shield)', tab: 0, d: 3.75, h: 4.1, mat: 'crew', kind: 'cap3', nodes: 'tb', surf: 1, nose: 1, crew: 3, control: 1, shield: 1, ec: 30, draw: 1500, hatch: 0.6, mono: 400, rcs: { F: 400, n: 16, isp: 300 }, dry: 9100 });
+def('hab.2.5', { name: 'Hab cabin with airlock', tab: 0, d: 2.5, h: 4.5, mat: 'crew', kind: 'hab', nodes: 'tb', surf: 1, crew: 4, control: 1, ec: 10, draw: 800, hatch: 0.5, dry: 4200 });
+def('cupola.2.5', { name: 'Cupola (ISS class)', tab: 0, d: 2.5, h: 1.5, mat: 'crew', kind: 'cupola', nodes: 'b', crew: 0, dry: 1880 });
+def('dock.1.25', { name: 'Docking port (IDSS class)', tab: 2, d: 1.25, h: 0.4, mat: 'inter', kind: 'dock', nodes: 'tb', dry: 330 });
+def('dock.2.5', { name: 'Docking port, large', tab: 2, d: 2.5, h: 0.5, mat: 'inter', kind: 'dock', nodes: 'tb', dry: 900 });
+def('sep.rad', { name: 'Radial separator', tab: 2, mat: 'struct', kind: 'sep', radial: 1, out: 0.35, act: 'decouple', sep: 1, dry: 40 });
+def('fin.delta.S', { name: 'Delta fin, small', tab: 2, mat: 'struct', kind: 'fin', radial: 1, span: 1.0, root: 1.4, fin: { area: 0.875, k: 3 }, dry: 25 });
+def('fin.delta.L', { name: 'Delta fin, large', tab: 2, mat: 'struct', kind: 'fin', radial: 1, span: 2.2, root: 2.8, fin: { area: 3.85, k: 3 }, dry: 110 });
+def('fin.grid', { name: 'Grid fin (titanium)', tab: 2, mat: 'engine', kind: 'grid', radial: 1, fin: { area: 1.9, k: 2 }, dry: 250 });
+def('strut', { name: 'Strut (+1 G structural limit, max +6)', tab: 2, mat: 'struct', kind: 'strut', radial: 1, strut: 1, dry: 15 });
+def('solar', { name: 'Solar array (1.6 kW)', tab: 3, mat: 'inter', kind: 'solar', radial: 1, solar: 1600, dry: 70 });
+def('batt', { name: 'Battery (10 kWh)', tab: 3, mat: 'struct', kind: 'batt', radial: 1, ec: 10, dry: 70 });
 
-function partGeo(p) {
-  const r = p.d / 2, out = { [p.cat]: [] }, add = (cat, g) => (out[cat] ??= []).push(g);
-  if (p.vis === 'cluster9') {
-    const t = new THREE.CylinderGeometry(r, r, 0.6, 32); t.translate(0, p.h - 0.3, 0); add('struct', t);
-    const pos = [[0, 0]]; for (let i = 0; i < 8; i++) pos.push([Math.cos(i * Math.PI / 4) * 1.3, Math.sin(i * Math.PI / 4) * 1.3]);
-    for (const [x, z] of pos) { const g = new THREE.CylinderGeometry(0.22, 0.46, 2.0, 12, 1, true); g.translate(x, 1.0, z); add('engine', g); }
-  } else if (p.vis === 'vac') {
-    const g = new THREE.CylinderGeometry(0.3, 1.6, 2.7, 24, 1, true); g.translate(0, 1.35, 0); add('engine', g);
-    const c = new THREE.CylinderGeometry(0.35, 0.35, 0.5, 12); c.translate(0, 2.95, 0); add('engine', c);
-  } else if (p.vis === 'capsule') {
-    const pts = [[0, 0], [1.85, 0], [1.85, 0.25], [1.25, 3.0], [0.9, 3.4], [0.55, 4.1], [0, 4.1]].map(([a, b]) => new THREE.Vector2(a, b));
-    add('crew', new THREE.LatheGeometry(pts, 32));
-  } else { const g = new THREE.CylinderGeometry(r, r, p.h, 32); g.translate(0, p.h / 2, 0); add(p.cat, g); }
-  for (const k in out) for (const g of out[k]) g.translate(0, p.y, 0);
+// ---- grey-box geometry per template, in the template's own frame; returns { material: [geometry] }
+const LATHE = (pts, seg = 32) => new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), seg);
+function tplGeo(t) {
+  const out = {}, add = (m, g) => (out[m] ??= []).push(g), r = t.d / 2, h = t.h;
+  const cyl = (m, ra, rb, hh, y, x = 0, z = 0, seg = 32, open = false) => { const g = new THREE.CylinderGeometry(ra, rb, hh, seg, 1, open); g.translate(x, y + hh / 2, z); add(m, g); };
+  const box = (m, sx, sy, sz, x, y, z) => { const g = new THREE.BoxGeometry(sx, sy, sz); g.translate(x, y, z); add(m, g); };
+  switch (t.kind) {
+    case 'cyl': cyl(t.mat, r, r, h, 0); break;
+    case 'eng1': cyl('struct', r * 0.75, r * 0.75, 0.5, h - 0.5); cyl('engine', 0.22, t.bell, h - 0.5, 0, 0, 0, 16, true); break;
+    case 'eng2': cyl('struct', r, r, 0.7, h - 0.7); for (const x of [-0.72, 0.72]) cyl('engine', 0.3, t.bell, h - 0.7, 0, x, 0, 16, true); break;
+    case 'eng9': cyl('struct', r, r, 0.6, h - 0.6);
+      for (let i = -1; i < 8; i++) { const a = i * Math.PI / 4, rr = i < 0 ? 0 : 1.3; cyl('engine', 0.22, t.bell, h - 0.6, 0, Math.cos(a) * rr, Math.sin(a) * rr, 12, true); } break;
+    case 'vac': cyl('engine', 0.35, 0.35, 0.5, h - 0.5, 0, 0, 12); cyl('engine', 0.3 * t.bell / 1.6 + 0.1, t.bell, h - 0.5, 0, 0, 0, 24, true); break;
+    case 'srb': cyl('tank', r, r, h - 2.2, 0.7); add('struct', LATHE([[0, h], [r * 0.3, h - 0.3], [r * 0.8, h - 1.0], [r, h - 1.5], [0, h - 1.5]])); cyl('engine', 0.25, t.bell, 0.7, 0, 0, 0, 16, true); break;
+    case 'nose': add('struct', LATHE([[r, 0], [r * 0.93, h * 0.3], [r * 0.72, h * 0.6], [r * 0.38, h * 0.85], [0.03, h], [0, h], [0, 0]])); break;
+    case 'pod1': add('crew', LATHE([[0, 0], [r, 0], [r * 0.95, 0.1], [r * 0.5, h * 0.75], [r * 0.3, h * 0.78], [r * 0.3, h], [0, h]])); break;
+    case 'cap3': add('crew', LATHE([[0, 0], [1.85, 0], [1.85, 0.25], [1.25, 3.0], [0.9, 3.4], [0.55, h], [0, h]])); break;
+    case 'hab': cyl('crew', r, r, h, 0); box('inter', 1.4, 2.4, 1.4, r + 0.5, 1.6, 0); break;
+    case 'cupola': add('crew', LATHE([[0, 0], [r, 0], [r * 0.6, h * 0.8], [r * 0.4, h], [0, h]], 7)); break;
+    case 'dock': cyl('inter', r * 0.7, r, h * 0.6, 0); cyl('inter', r * 0.7, r * 0.7, h * 0.4, h * 0.6, 0, 0, 24, true); break;
+    case 'shield': add('engine', LATHE([[0, 0.05], [r * 0.6, 0.02], [r, 0], [r, h * 0.5], [r * 0.95, h], [0, h]])); break;
+    case 'sep': box('struct', 0.35, 0.6, 0.35, 0.175, 0, 0); break;
+    case 'fin': { const g = new THREE.BoxGeometry(t.span, t.root, 0.06), p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) if (p.getX(i) > 0) p.setY(i, -t.root / 2 + (p.getY(i) + t.root / 2) * 0.25);   // swept delta planform
+      g.translate(t.span / 2, 0, 0); add('struct', g); break; }
+    case 'grid': box('engine', 0.15, 0.3, 0.3, 0.075, 0, 0); box('engine', 1.2, 1.6, 0.08, 0.75, 0, 0); box('engine', 1.2, 0.06, 0.1, 0.75, 0, 0); box('engine', 0.06, 1.6, 0.1, 0.75, 0, 0); break;
+    case 'rcs': box('struct', 0.2, 0.3, 0.3, 0.1, 0, 0); for (const [y, z] of [[0.2, 0], [-0.2, 0], [0, 0.2], [0, -0.2]]) box('engine', 0.08, 0.08, 0.08, 0.2, y, z); break;
+    case 'sphere': { const g = new THREE.SphereGeometry(0.4, 16, 12); g.translate(0.42, 0, 0); add('tank', g); break; }
+    case 'strut': box('struct', 0.12, 2.0, 0.12, 0.08, 0, 0); break;
+    case 'leg': { const g = new THREE.BoxGeometry(0.18, h, 0.18); g.translate(0, -h / 2, 0); g.rotateZ(0.32); g.translate(0.1, 0.2, 0); add('struct', g);
+      const f = new THREE.CylinderGeometry(0.35, 0.35, 0.1, 12); f.translate(0.1 + Math.sin(0.32) * h, 0.2 - Math.cos(0.32) * h, 0); add('struct', f); break; }
+    case 'solar': box('struct', 0.4, 0.1, 0.1, 0.2, 0, 0); box('inter', 4.0, 1.2, 0.04, 2.4, 0, 0); break;
+    case 'batt': box('struct', 0.25, 0.5, 0.4, 0.125, 0, 0); break;
+  }
   return out;
 }
-function buildGroupMesh(parts) {   // merge one stage's hull per material
-  const by = {}; for (const p of parts) { const o = partGeo(p); for (const k in o) (by[k] ??= []).push(...o[k]); }
+function instMatrix(p, out) { return out.makeRotationY(p.ry || 0).setPosition(p.x, p.y, p.z); }
+function partGeo(p) {   // template geometry placed at the part's craft-frame pose
+  const o = tplGeo(T[p.t]); instMatrix(p, _m4);
+  for (const k in o) for (const g of o[k]) g.applyMatrix4(_m4);
+  return o;
+}
+function mergeByMat(list) {   // { mat: [geo] } items -> one Group, one mesh per material
+  const by = {}; for (const o of list) for (const k in o) (by[k] ??= []).push(...o[k]);
   const g = new THREE.Group();
-  for (const k in by) { g.add(new THREE.Mesh(mergeGeometries(by[k]), MAT[k])); by[k].forEach(x => x.dispose()); }
+  for (const k in by) { const m = mergeGeometries(by[k].map(x => x.index ? x.toNonIndexed() : x)); by[k].forEach(x => x.dispose()); g.add(new THREE.Mesh(m, MAT[k])); }
   return g;
 }
 
+// =============================================================== craft: instance tree -> flight parts, chunks, stages
+// A craft is { name, parts: [{ t, x, y, z, ry, p (parent index, -1 root), n (node on parent), sym, st (stage, manual) }], manual }.
+// Chunks: the root chunk plus one per decoupler / separator / fairing shell; separating a chunk also drops its sub-chunks.
+function partSpan(p) {   // vertical extent in the craft frame, for the stack base and ground contact
+  const t = T[p.t];
+  if (t.radial) return t.leg ? [p.y - t.leg * Math.cos(0.32) + 0.2, p.y + 0.5] : [p.y - (t.root || 1) / 2, p.y + (t.root || 1) / 2];
+  return [p.y, p.y + t.h];
+}
+function compileCraft(craft) {
+  const P = craft.parts, n = P.length, chunk = new Int32Array(n), chunks = [{ parent: -1, sep: false, sd: 0 }];
+  const kids = P.map(() => []); P.forEach((p, i) => { if (p.p >= 0) kids[p.p].push(i); });
+  const order = []; const walk = i => { order.push(i); for (const k of kids[i]) walk(k); };
+  P.forEach((p, i) => { if (p.p < 0) walk(i); });
+  for (const i of order) {   // a decoupler belongs to the chunk it drops
+    const p = P[i], t = T[p.t], pc = p.p >= 0 ? chunk[p.p] : 0;
+    if (t.act === 'decouple' && p.p >= 0) { chunks.push({ parent: pc, sep: !!t.sep, sd: chunks[pc].sd + (t.sep ? 0 : 1), dec: i }); chunk[i] = chunks.length - 1; }
+    else chunk[i] = pc;
+  }
+  let ymin = Infinity; for (const p of P) ymin = Math.min(ymin, partSpan(p)[0]);
+  const parts = P.map((p, i) => {
+    const t = T[p.t], y = p.y - ymin;
+    const cy = t.radial ? y : y + t.h / 2, ox = t.radial ? Math.cos(p.ry || 0) * 0.4 : 0, oz = t.radial ? -Math.sin(p.ry || 0) * 0.4 : 0;
+    return { i, t: p.t, tp: t, x: p.x, y, z: p.z, ry: p.ry || 0, h: t.h, d: t.radial ? 0.6 : t.d, dry: t.dry, g: chunk[i],
+      cx: p.x + ox, cy, cz: p.z + oz, prop: t.prop || 0, mono0: t.mono || 0, eng: t.eng, rcs: t.rcs, lit: false, state: '' };
+  });
+  for (const fp of parts.filter(q => q.tp.fairing)) {   // procedural fairing shell over everything above the base in its chunk
+    const base = fp.y + fp.h, inside = parts.filter(q => q.g === fp.g && q !== fp && partSpan({ ...P[q.i], y: q.y }) [0] >= base - 0.01 && Math.hypot(q.x, q.z) < 0.1);
+    if (!inside.length) continue;
+    const top = Math.max(...inside.map(q => q.y + q.h)), R = fp.tp.d / 2, hh = top - base + 0.8 * fp.tp.d;
+    chunks.push({ parent: fp.g, sep: true, sd: chunks[fp.g].sd, shellOf: fp.i }); const g = chunks.length - 1;
+    inside.forEach(q => q.inFairing = g);
+    parts.push({ i: -1, t: 'shell', tp: { mat: 'struct', nose: 1, shell: 1, d: fp.tp.d }, x: 0, y: base, z: 0, ry: 0, h: hh, d: fp.tp.d, g,
+      dry: 8 * (2 * Math.PI * R * hh), cx: 0, cy: base + hh / 2, cz: 0, prop: 0, mono0: 0, lit: false, state: '', shellOf: fp });
+  }
+  // stages: auto (engines deepest first, stack decouplers with the next ignition, separators / fairings one after) or manual
+  const maxSD = Math.max(0, ...chunks.map(c => c.sd)), raw = parts.map(q => {
+    const t = q.tp, c = chunks[q.g];
+    if (q.i >= 0 && craft.manual && (t.eng || t.act)) return Number.isFinite(P[q.i].st) ? P[q.i].st * 10 : 1e6;
+    if (t.eng) return 2 * (maxSD - c.sd) * 10;
+    if (t.act === 'decouple') return (c.sep ? 2 * (maxSD - c.sd) + 1 : 2 * (maxSD - c.sd + 1)) * 10;
+    if (t.act === 'jettison') return (2 * (maxSD - chunks[q.g].sd) + 1) * 10;
+    if (t.act === 'deploy') return (2 * maxSD + 3) * 10;
+    return NaN;
+  });
+  const slots = [...new Set(raw.filter(Number.isFinite))].sort((a, b) => a - b);
+  parts.forEach((q, k) => { q.st = Number.isFinite(raw[k]) ? slots.indexOf(raw[k]) : -1; });
+  return { parts, chunks, nStages: slots.length, name: craft.name };
+}
+
+// =============================================================== vessel (one rigid body)
 const vessel = { root: new THREE.Group(), inner: new THREE.Group(), r: new Float64Array(3), v: new Float64Array(3),
-  q: new THREE.Quaternion(), qE: new THREE.Quaternion(), w: new THREE.Vector3(), ecef: new THREE.Vector3() };
+  q: new THREE.Quaternion(), qE: new THREE.Quaternion(), w: new THREE.Vector3(), ecef: new THREE.Vector3(), com: new THREE.Vector3(), tqExt: new THREE.Vector3(), cop: new THREE.Vector3(), flames: [], canopies: [] };
 vessel.root.add(vessel.inner); scene.add(vessel.root);
-const flame = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 20, 1, true).translate(0, -0.5, 0),
-  new THREE.MeshBasicMaterial({ color: 0xe6e6e6, transparent: true, opacity: 0.55, depthWrite: false }));
-vessel.inner.add(flame);
+const FLAME_GEO = new THREE.ConeGeometry(1, 1, 16, 1, true).translate(0, -0.5, 0);
+const FLAME_MAT = new THREE.MeshBasicMaterial({ color: 0xe6e6e6, transparent: true, opacity: 0.55, depthWrite: false });
+const CANOPY_GEO = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+function flameAt(owner, i) { while (owner.flames.length <= i) { const f = new THREE.Mesh(FLAME_GEO, FLAME_MAT); owner.inner.add(f); owner.flames.push(f); } return owner.flames[i]; }
+function flameSet(f, e, thr, alt) {   // plume per engine: bell-sized, longer and wider as the air thins
+  const t = e.tp, sp = 1 + 2.5 * (1 - Math.exp(-alt / 15000)), r = (t.kind === 'eng2' || t.kind === 'eng9' ? t.d * 0.42 : t.bell) * sp;
+  f.visible = true; f.position.set(e.x, e.y, e.z); f.scale.set(r, 4 * (t.eng.thrVac / 1e5) ** 0.4 * (0.5 + 0.5 * thr), r);
+}
+let LAUNCH_CRAFT = null;   // the craft rolled out to your pad (from the hangar)
 
 function resetVessel() {
-  vessel.inner.children.filter(c => c !== flame).forEach(c => { vessel.inner.remove(c); c.traverse(o => o.geometry?.dispose()); });
-  Object.assign(vessel, { parts: makeCraft(), stageIdx: 0, status: 'pad', throttle: 1, sas: 'hold', sasOn: true, rcsOn: false,
-    releaseT: -1, msgDestroy: '', gBreak: 0, maxQ: 0, gNow: 0, q_dyn: 0, alpha: 0, thrust: 0, assist: null });
-  vessel.pool = {}; vessel.pool0 = {}; vessel.mono = {};
+  for (const k in vessel.groups || {}) { vessel.inner.remove(vessel.groups[k]); vessel.groups[k].traverse(o => o.geometry?.dispose()); }
+  for (const f of vessel.flames) f.visible = false;
+  for (const c of vessel.canopies) vessel.inner.remove(c); vessel.canopies.length = 0;
+  const cc = compileCraft(LAUNCH_CRAFT);
+  Object.assign(vessel, { craft: cc, parts: cc.parts, chunks: cc.chunks, stageIdx: 0, status: 'pad', throttle: 1, sas: 'hold', sasOn: true, rcsOn: false,
+    releaseT: -1, msgDestroy: '', gBreak: 0, maxQ: 0, gNow: 0, q_dyn: 0, alpha: 0, thrust: 0, assist: null, chuteCdA: 0, gen: 0 });
+  vessel.pool = {}; vessel.pool0 = {}; vessel.mono = {}; vessel.monoT = {};
   for (const p of vessel.parts) {
-    vessel.pool[p.g] = (vessel.pool[p.g] || 0) + (p.prop || 0); vessel.pool0[p.g] = vessel.pool[p.g];
-    vessel.mono[p.g] = (vessel.mono[p.g] || 0) + (p.mono || 0); p.mono0 = p.mono || 0; p.lit = false;
+    if (p.prop) { const k = p.g + ':' + p.tp.ptype; vessel.pool[k] = (vessel.pool[k] || 0) + p.prop; vessel.pool0[k] = vessel.pool[k]; }
+    if (p.mono0) { vessel.mono[p.g] = (vessel.mono[p.g] || 0) + p.mono0; vessel.monoT[p.g] = vessel.mono[p.g]; }
   }
+  vessel.ecMax = 0; for (const p of vessel.parts) vessel.ecMax += (p.tp.ec || 0) * 3.6e6; vessel.ec = vessel.ecMax;
   vessel.groups = {};
-  for (const g of [0, 1, 2]) { vessel.groups[g] = buildGroupMesh(vessel.parts.filter(p => p.g === g)); vessel.inner.add(vessel.groups[g]); }
-  massProps();
+  for (let g = 0; g < vessel.chunks.length; g++) { vessel.groups[g] = chunkMesh(vessel.parts, g); vessel.inner.add(vessel.groups[g]); }
+  craftProps();
   vessel.qE.copy(siteQ);                                    // body axes = site axes (X east, Y up, Z south)
-  const pad = C.pads[myPad]; _a.set(0, pad.baseY + vessel.yCom, pad.oz); localToEcef(_a, vessel.ecef);
+  const pad = C.pads[myPad]; _a.set(vessel.com.x, pad.baseY + vessel.com.y, pad.oz + vessel.com.z); localToEcef(_a, vessel.ecef);
   vessel.w.set(0, 0, 0); vessel.root.visible = true; attachToEarth();
+  setArm(pad, vessel.parts);
+}
+function chunkMesh(parts, g) {
+  return mergeByMat(parts.filter(p => p.g === g).map(p => p.i >= 0 ? partGeo(p) : shellGeo(p)));
+}
+function shellGeo(p) {   // fairing shell: cylinder + ogive over the payload
+  const R = p.d / 2, cylH = Math.max(0.5, p.h - 1.2 * p.d);
+  return { struct: [LATHE([[R, 0], [R, cylH], [R * 0.8, cylH + 0.5 * p.d], [R * 0.4, cylH + 1.0 * p.d], [0.03, p.h], [0, p.h], [0, 0]]).translate(0, p.y, 0)] };
 }
 function attachToEarth() {   // landed / clamped: state follows the rotating Earth
   _a.copy(vessel.ecef).applyQuaternion(earthQ); vessel.r[0] = _a.x; vessel.r[1] = _a.y; vessel.r[2] = _a.z;
   vessel.v[0] = OMEGA * _a.z; vessel.v[1] = 0; vessel.v[2] = -OMEGA * _a.x;
   vessel.q.copy(earthQ).multiply(vessel.qE);
 }
-function massProps() {   // mass, CoM, inertia from parts (recomputed every tick and on staging)
-  let m = 0, my = 0, ymin = 1e9, ymax = -1e9, dmax = 0;
-  for (const p of vessel.parts) {
-    p.m = p.dry + (p.prop ? p.prop * vessel.pool[p.g] / vessel.pool0[p.g] : 0) + (p.mono0 ? p.mono0 * (vessel.mono[p.g] / monoTotal(p.g)) : 0);
-    m += p.m; my += p.m * (p.y + p.h / 2); ymin = Math.min(ymin, p.y); ymax = Math.max(ymax, p.y + p.h); dmax = Math.max(dmax, p.d);
-  }
-  const yc = my / m; let It = 0, Ia = 0;
-  for (const p of vessel.parts) { const r = p.d / 2, dy = p.y + p.h / 2 - yc; Ia += 0.5 * p.m * r * r; It += p.m * (3 * r * r + p.h * p.h) / 12 + p.m * dy * dy; }
-  Object.assign(vessel, { m, yCom: yc, Ia, It, ymin, ymax, dmax });
+function partMass(p) {
+  let m = p.dry;
+  if (p.prop) { const k = p.g + ':' + p.tp.ptype; m += p.prop * vessel.pool[k] / vessel.pool0[k]; }
+  if (p.mono0) m += p.mono0 * vessel.mono[p.g] / vessel.monoT[p.g];
+  return m;
 }
-function monoTotal(g) { let s = 0; for (const p of vessel.parts) if (p.g === g) s += p.mono0; return s || 1; }
+function massProps() {   // mass, CoM and inertia tensor (principal-axis approximation) from parts; every tick and on staging
+  let m = 0, mx = 0, my = 0, mz = 0;
+  for (const p of vessel.parts) { p.m = partMass(p); m += p.m; mx += p.m * p.cx; my += p.m * p.cy; mz += p.m * p.cz; }
+  const cx = mx / m, cy = my / m, cz = mz / m; let Ix = 0, Iy = 0, Iz = 0;
+  for (const p of vessel.parts) {
+    const r = p.d / 2, own = p.m * (3 * r * r + p.h * p.h) / 12, dx = p.cx - cx, dy = p.cy - cy, dz = p.cz - cz;
+    Ix += own + p.m * (dy * dy + dz * dz); Iy += 0.5 * p.m * r * r + p.m * (dx * dx + dz * dz); Iz += own + p.m * (dy * dy + dx * dx);
+  }
+  vessel.m = m; vessel.com.set(cx, cy, cz); vessel.Ix = Ix; vessel.Iy = Iy; vessel.Iz = Iz;
+}
+function craftProps() {   // geometry-dependent values: recomputed when parts change (staging, jettison, chutes)
+  massProps();
+  let ymin = Infinity, ymax = -Infinity, front = 0, R = 0, sw = 0, swx = 0, swy = 0, swz = 0, struts = 0, leg = 0, crew = 0, control = 0, draw = 0, top = null, bot = null;
+  for (const p of vessel.parts) {
+    const t = p.tp, [a, b] = p.i >= 0 ? partSpan({ t: p.t, y: p.y }) : [p.y, p.y + p.h];
+    ymin = Math.min(ymin, a); ymax = Math.max(ymax, b);
+    if (p.inFairing !== undefined && vessel.chunks[p.inFairing] && vessel.parts.some(q => q.g === p.inFairing)) continue;   // shielded by the shell
+    if (!t.radial) { if (Math.hypot(p.x, p.z) < 0.1) R = Math.max(R, p.d / 2); else front += Math.PI * (p.d / 2) ** 2; if (!top || b > top.b) top = { b, p }; if (!bot || a < bot.a) bot = { a, p }; }
+    const w = t.fin ? 0 : t.radial ? 0.15 : 1.1 * p.d * p.h;   // crossflow weight (fins act through their lift slope)
+    sw += w; swx += w * p.cx; swy += w * p.cy; swz += w * p.cz;
+    if (t.strut) struts++; if (t.leg) leg = Math.max(leg, t.leg);
+    crew += t.crew || 0; if (t.control) control++; draw += t.draw || 0;
+  }
+  front += Math.PI * R * R;
+  // axial drag: ogive nose 0.35, blunt top 0.8; tail-first: heat shield 1.3 (Apollo / Dragon class), engine base 1.0
+  Object.assign(vessel, { ymin, ymax, R, cdaF: (top?.p.tp.nose ? 0.35 : 0.8) * front, cdaB: (bot?.p.tp.shield ? 1.3 : 1.0) * front, sideW: sw, crew, control, draw, leg,
+    gLimit: (crew ? 9 : 15) + Math.min(6, struts), noseY: ymax, noseA: Math.PI * R * R });   // G limit: crew tolerance, or structure if uncrewed
+  vessel.cop.set(swx / sw, swy / sw, swz / sw);
+  vessel.fins = vessel.parts.filter(p => p.tp.fin && !(p.inFairing !== undefined));
+  vessel.chutes = vessel.parts.filter(p => p.tp.chute);
+  vessel.solar = vessel.parts.filter(p => p.tp.solar);
+}
 
+// ---- staging: every part whose stage is the current one acts (ignite, decouple, jettison, arm chutes)
+function stageActions(s) { return vessel.parts.filter(p => p.st === s); }
 function stage() {
-  const ev = STAGES[vessel.stageIdx]; if (!ev || vessel.status === 'destroyed') return;
-  if (ev.drop !== undefined) separate(ev.drop);
-  if (ev.ignite !== undefined) for (const p of vessel.parts) if (p.g === ev.ignite && p.eng) p.lit = true;
-  if (vessel.status === 'pad' && ev.ignite === 0) { vessel.releaseT = simT + 2.5; note('Ignition — clamps release in 2.5 s'); }
+  if (vessel.status === 'destroyed' || vessel.stageIdx >= vessel.craft.nStages) return;
+  const acts = stageActions(vessel.stageIdx), drop = new Set();
+  for (const p of acts) {
+    const t = p.tp;
+    if (t.eng) p.lit = true;
+    else if (t.act === 'decouple') drop.add(p.g);
+    else if (t.act === 'jettison') { const sh = vessel.parts.find(q => q.shellOf === p); if (sh) drop.add(sh.g); }
+    else if (t.chute && p.state === '') p.state = 'armed';
+  }
+  if (drop.size) separate(drop);
+  if (vessel.status === 'pad' && acts.some(p => p.tp.eng)) { vessel.releaseT = simT + 2.5; note('Ignition — clamps release in 2.5 s'); }
   vessel.stageIdx++;
+  craftProps();
 }
 
 // =============================================================== debris (staged parts, on rails)
 const debris = [];
-function separate(g) {
-  const parts = vessel.parts.filter(p => p.g === g); if (!parts.length) return;
-  let m = 0, my = 0; for (const p of parts) { m += p.m; my += p.m * (p.y + p.h / 2); }
-  const yd = my / m, mesh = vessel.groups[g];
-  vessel.parts = vessel.parts.filter(p => p.g !== g); vessel.inner.remove(mesh);
-  const axis = _a.set(0, 1, 0).applyQuaternion(vessel.q);
-  const off = _b.copy(axis).multiplyScalar(yd - vessel.yCom);
-  const mRest = vessel.m - m, J = 1.2 * m * mRest / vessel.m;             // separation springs: 1.2 m/s relative
+function separate(set) {   // drop chunks and every chunk below them
+  const all = new Set(set); let grew = true;
+  while (grew) { grew = false; vessel.chunks.forEach((c, i) => { if (!all.has(i) && all.has(c.parent)) { all.add(i); grew = true; } }); }
+  const gone = vessel.parts.filter(p => all.has(p.g)); if (!gone.length) return;
+  let m = 0; const dc = new THREE.Vector3();
+  for (const p of gone) { m += p.m; dc.x += p.m * p.cx; dc.y += p.m * p.cy; dc.z += p.m * p.cz; }
+  dc.divideScalar(m);
+  for (const p of gone) if (p.canopy) p.canopy.visible = false;
+  vessel.parts = vessel.parts.filter(p => !all.has(p.g));
   const d = { root: new THREE.Group(), inner: new THREE.Group(), r: new Float64Array(3), v: new Float64Array(3), q: vessel.q.clone() };
-  d.root.add(d.inner); d.inner.add(mesh); d.inner.position.y = -yd;
-  for (let i = 0; i < 3; i++) { d.r[i] = vessel.r[i] + off.getComponent(i); d.v[i] = vessel.v[i] - axis.getComponent(i) * J / m; vessel.v[i] += axis.getComponent(i) * J / mRest; }
+  for (const g of all) if (vessel.groups[g]) { vessel.inner.remove(vessel.groups[g]); d.inner.add(vessel.groups[g]); delete vessel.groups[g]; }
+  d.root.add(d.inner); d.inner.position.copy(dc).negate();
+  const off = _b.copy(dc).sub(vessel.com).applyQuaternion(vessel.q), dir = _c.copy(off).normalize();   // separation springs push the pieces apart
+  const mRest = vessel.m - m, J = 1.2 * m * mRest / vessel.m;
+  for (let i = 0; i < 3; i++) { d.r[i] = vessel.r[i] + off.getComponent(i); d.v[i] = vessel.v[i] + dir.getComponent(i) * J / m; vessel.v[i] -= dir.getComponent(i) * J / mRest; }
   scene.add(d.root); debris.push(d);
   massProps();
+}
+
+// ---- crew access arm: swings to the gantry level just below the hatch of the craft on that pad
+function setArm(pad, parts) {
+  const A = pad.arm; for (const m of A.group.children) m.geometry.dispose(); A.group.clear(); A.on = false; A.gates.forEach(g => { g.s.on = true; g.m.visible = true; });
+  for (const s of A.boxes) s.on = false;
+  const cp = parts.filter(p => p.tp.hatch && p.i >= 0).sort((a, b) => b.y - a.y)[0]; if (!cp) return;
+  const hy = pad.baseY + cp.y + cp.tp.hatch, k = pad.levels.reduce((b, L, i) => L <= hy && L >= pad.levels[1] ? i : b, -1); if (k < 0) return;
+  const L = pad.levels[k]; let zs = cp.z - cp.d / 2;   // north face of whatever stands in the arm's path at walkway height
+  for (const p of parts) if (!p.tp.radial && pad.baseY + p.y <= L + 1 && pad.baseY + p.y + p.h >= L + 1 && Math.abs(p.x) < p.d / 2 + 1) zs = Math.min(zs, p.z - p.d / 2);
+  const z0 = pad.oz - 14, z1 = pad.oz + zs - 0.15; if (z1 < z0 + 1) return;
+  const add = (x0, y0, za, x1, y1, zb, mat) => { const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, zb - za).translate((x0 + x1) / 2, (y0 + y1) / 2, (za + zb) / 2); A.group.add(new THREE.Mesh(g, mat)); };
+  const sets = [[-1, L - 0.3, z0, 1, L, z1], [-1.03, L, z0, -0.97, L + 1.1, z1], [0.97, L, z0, 1.03, L + 1.1, z1], [-1, L, z1 - 0.03, 1, L + 1.1, z1 + 0.03]];
+  sets.forEach((b, i) => { add(...b, MAT.struct); Object.assign(A.boxes[i], { x0: b[0], y0: b[1], z0: b[2], x1: b[3], y1: b[4], z1: b[5], on: true }); });
+  add(-1, L + 2.2, z0, 1, L + 2.4, z1, MAT.inter);
+  const gate = A.gates[k - 1]; if (gate) { gate.s.on = false; gate.m.visible = false; }
+  pad.hatch.set(0, L + 1, z1); pad.hatchY = L; pad.tp[1] = [0, L, z0 + 2, Math.PI]; A.on = true;
 }
 
 // =============================================================== orbital mechanics
@@ -629,7 +828,7 @@ function elements(r, v) {
 
 // =============================================================== flight physics (fixed 1/120 s, RK4)
 const IN = { pitch: 0, yaw: 0, roll: 0 };
-const PH = { F: 0, axis: new THREE.Vector3(), cdaF: 0, cdaS: 0 };
+const PH = { F: 0, axis: new THREE.Vector3(), cdaF: 0, cdaB: 0, cdaS: 0, chute: 0 };
 function atmosphere(h) { return h < ATM_TOP ? RHO0 * Math.exp(-Math.max(h, 0) / HS) : 0; }
 const acc = new Float64Array(3);
 function accel(rx, ry, rz, vx, vy, vz) {   // writes acc: gravity + thrust + drag (air-relative)
@@ -639,8 +838,8 @@ function accel(rx, ry, rz, vx, vy, vz) {   // writes acc: gravity + thrust + dra
   if (rho > 0) {
     const ux = vx - OMEGA * rz, uy = vy, uz = vz + OMEGA * rx, u = Math.hypot(ux, uy, uz);
     if (u > 1e-3) {
-      const ca = Math.abs((ux * PH.axis.x + uy * PH.axis.y + uz * PH.axis.z) / u), sa = Math.sqrt(Math.max(0, 1 - ca * ca));
-      const k = -0.5 * rho * u * (PH.cdaF * ca + PH.cdaS * sa) / m; ax += k * ux; ay += k * uy; az += k * uz;
+      const ca = (ux * PH.axis.x + uy * PH.axis.y + uz * PH.axis.z) / u, s2 = Math.max(0, 1 - ca * ca);   // crossflow drag ~ sin²α
+      const k = -0.5 * rho * u * ((ca > 0 ? PH.cdaF * ca : -PH.cdaB * ca) + PH.cdaS * s2 + PH.chute) / m; ax += k * ux; ay += k * uy; az += k * uz;
     }
   }
   acc[0] = ax; acc[1] = ay; acc[2] = az;
@@ -670,10 +869,10 @@ function sasTarget(out) {   // ECI direction for the current SAS mode, or null f
   }
   return null;
 }
-function attitude(dt, tqPY, tqR) {   // body frame: X yaw axis, Y roll (nose), Z pitch
-  const It = vessel.It, Ia = vessel.Ia, w = vessel.w, manual = IN.pitch || IN.yaw || IN.roll;
+function attitude(dt, tqPY, tqR, sasOk) {   // body frame: X yaw axis, Y roll (nose), Z pitch; aero / off-axis torque in vessel.tqExt
+  const Ix = vessel.Ix, Iy = vessel.Iy, Iz = vessel.Iz, w = vessel.w, manual = IN.pitch || IN.yaw || IN.roll;
   _tq.set(0, 0, 0);
-  if (vessel.sasOn || vessel.assist) {
+  if ((vessel.sasOn || vessel.assist) && sasOk) {
     _wd.set(0, 0, 0);
     const t = manual ? null : sasTarget(_tgt);
     if (t) {
@@ -683,45 +882,71 @@ function attitude(dt, tqPY, tqR) {   // body frame: X yaw axis, Y roll (nose), Z
       _wd.normalize().multiplyScalar(Math.min(ang * 0.5, 0.1));
     }
     if (IN.yaw) _wd.x = IN.yaw * 0.12; if (IN.pitch) _wd.z = IN.pitch * 0.12; if (IN.roll) _wd.y = IN.roll * 0.3;
-    _tq.set(clamp(It * (_wd.x - w.x) * 3, -tqPY, tqPY), clamp(Ia * (_wd.y - w.y) * 3, -tqR, tqR), clamp(It * (_wd.z - w.z) * 3, -tqPY, tqPY));
+    _tq.set(clamp(Ix * (_wd.x - w.x) * 3, -tqPY, tqPY), clamp(Iy * (_wd.y - w.y) * 3, -tqR, tqR), clamp(Iz * (_wd.z - w.z) * 3, -tqPY, tqPY));
   } else _tq.set(IN.yaw * tqPY, IN.roll * tqR, IN.pitch * tqPY);
-  // Euler's equations, diagonal inertia (It, Ia, It)
-  const wx = w.x, wy = w.y, wz = w.z;
-  w.x += (_tq.x - (It - Ia) * wy * wz) / It * dt;
-  w.y += _tq.y / Ia * dt;
-  w.z += (_tq.z - (Ia - It) * wx * wy) / It * dt;
+  // Euler's equations, principal axes (Ix, Iy, Iz)
+  const E = vessel.tqExt, tx = _tq.x + E.x, ty = _tq.y + E.y, tz = _tq.z + E.z, wx = w.x, wy = w.y, wz = w.z;
+  w.x += (tx - (Iz - Iy) * wy * wz) / Ix * dt;
+  w.y += (ty - (Ix - Iz) * wz * wx) / Iy * dt;
+  w.z += (tz - (Iy - Ix) * wx * wy) / Iz * dt;
   const wl = w.length(); if (wl > 1e-12) { _q.setFromAxisAngle(_a.copy(w).divideScalar(wl), wl * dt); vessel.q.multiply(_q).normalize(); }
   return _tq;
 }
 
-function engines(p) {   // thrust (N) and mass flow at ambient pressure p; returns total thrust
-  let F = 0, tq = 0, troll = 0;
-  vessel.flow = 0;
+function engines(p) {   // thrust (N) and mass flow at ambient pressure p; off-axis thrust adds a torque about the CoM
+  let F = 0, tq = 0, troll = 0; const ext = vessel.tqExt.set(0, 0, 0), c = vessel.com;
   for (const e of vessel.parts) {
-    if (!e.eng || !e.lit || vessel.throttle <= 0 || vessel.pool[e.g] <= 0) continue;
-    const thr = Math.max(vessel.throttle, e.eng.minThr), isp = e.eng.ispVac + (e.eng.ispSL - e.eng.ispVac) * Math.min(p / P0, 1);
+    e.on = false;
+    if (!e.eng || !e.lit) continue;
+    const k = e.g + ':' + e.eng.fuel;
+    if (!(vessel.pool[k] > 0) || (!e.eng.solid && vessel.throttle <= 0)) continue;   // solids burn to burnout once lit
+    const thr = e.eng.solid ? 1 : Math.max(vessel.throttle, e.eng.minThr), isp = e.eng.ispVac + (e.eng.ispSL - e.eng.ispVac) * Math.min(p / P0, 1);
     const mdot = thr * e.eng.thrVac / (e.eng.ispVac * G0), f = mdot * isp * G0;
-    F += f; vessel.flow += mdot; e.mdot = mdot;
-    const lever = Math.abs(vessel.yCom - (e.y + e.h)); tq += f * lever * Math.sin(e.eng.gimbal); troll += f * e.eng.rRoll * Math.sin(e.eng.gimbal) * 0.5;
+    F += f; e.mdot = mdot; e.on = true; e.key = k;
+    const dx = e.x - c.x, dz = e.z - c.z, lever = Math.abs(c.y - (e.y + e.h)), sg = Math.sin(e.eng.gimbal);
+    ext.x -= dz * f; ext.z += dx * f;
+    tq += f * lever * sg; troll += f * (e.eng.rRoll + Math.hypot(dx, dz)) * sg * 0.5;
   }
   vessel.tqGimbal = tq; vessel.tqRollG = troll; return F;
+}
+function aeroTorque(rho, ux, uy, uz, u) {   // body frame: slender-body nose force, crossflow at the CoP, fin lift, chute pull
+  if (rho <= 0 || u < 1) return;
+  const Q = 0.5 * rho * u * u, ub = _c.set(ux, uy, uz).applyQuaternion(_q.copy(vessel.q).invert()), lat = Math.hypot(ub.x, ub.z), c = vessel.com, T = vessel.tqExt;
+  const push = (px, py, pz, fx, fy, fz) => { const rx = px - c.x, ry = py - c.y, rz = pz - c.z; T.x += ry * fz - rz * fy; T.y += rz * fx - rx * fz; T.z += rx * fy - ry * fx; };
+  if (lat > 1e-6) {
+    const sa = lat / u, lx = -ub.x / lat, lz = -ub.z / lat;
+    const fn = Q * 2 * vessel.noseA * sa; push(0, vessel.noseY, 0, lx * fn, 0, lz * fn);
+    const fc = Q * vessel.sideW * sa * sa; push(vessel.cop.x, vessel.cop.y, vessel.cop.z, lx * fc, 0, lz * fc);
+    for (const f of vessel.fins) { const ff = Q * f.tp.fin.area * f.tp.fin.k * sa; push(f.cx, f.cy, f.cz, lx * ff, 0, lz * ff); }
+  }
+  for (const ch of vessel.chutes) if (ch.state === 'open') { const fc = Q * ch.ccda / u; push(ch.cx, ch.y + ch.h, ch.cz, -ub.x * fc, -ub.y * fc, -ub.z * fc); }
+}
+function chutesUpdate(qd, alt, dt) {   // armed chutes open at a safe dynamic pressure and altitude, fill over seconds (reefing); above the limit they tear
+  let cda = 0, changed = false;
+  for (const ch of vessel.chutes) {
+    const cs = ch.tp.chute, nm = ch.tp.name.split(' (')[0].split(',')[0];
+    if (ch.state === 'armed' && qd < cs.qOpen && alt < cs.alt) { ch.state = 'open'; ch.fill = 0; changed = true; note(nm + ' open'); }
+    if (ch.state === 'open' && qd > cs.qTear) { ch.state = 'torn'; changed = true; note(nm + ' torn'); }
+    if (ch.state === 'open') { ch.fill = Math.min(1, ch.fill + dt / cs.fill); ch.ccda = cs.cda * ch.fill * ch.fill; cda += ch.ccda; }
+  }
+  vessel.chuteCdA = cda; return changed;
+}
+function power(dt) {   // electric charge: batteries, solar arrays (sunlit, outside Earth's shadow), avionics draw
+  const r = vessel.r, rs = r[0] * SUN.x + r[1] * SUN.y + r[2] * SUN.z;
+  const lit = rs > 0 || Math.hypot(r[0] - rs * SUN.x, r[1] - rs * SUN.y, r[2] - rs * SUN.z) > RE;
+  let gen = 0;
+  if (lit) for (const s of vessel.solar) gen += s.tp.solar * Math.max(0, _a.set(Math.cos(s.ry), 0, -Math.sin(s.ry)).applyQuaternion(vessel.q).dot(SUN));
+  vessel.gen = gen; vessel.ec = clamp(vessel.ec + (gen - vessel.draw - (vessel.sasOn ? 50 : 0)) * dt, 0, vessel.ecMax);
 }
 
 function step(dt) {
   const r = vessel.r, rm = Math.hypot(r[0], r[1], r[2]), alt = rm - RE, rho = atmosphere(alt), p = P0 * rho / RHO0;
   massProps();
   const F = engines(p);
-  // RCS authority (torque per axis) and gimbal
-  let tPY = vessel.tqGimbal, tR = vessel.tqRollG;
-  if (vessel.rcsOn) for (const e of vessel.parts) if (e.rcs && vessel.mono[e.g] > 0) {
-    tPY += e.rcs.F * e.rcs.n / 4 * Math.abs(e.y + e.h / 2 - vessel.yCom); tR += e.rcs.F * e.rcs.n / 4 * e.d / 2;
-  }
-  PH.F = F; PH.axis.set(0, 1, 0).applyQuaternion(vessel.q);
-  PH.cdaF = 0.4 * Math.PI * (vessel.dmax / 2) ** 2; PH.cdaS = 1.1 * vessel.dmax * (vessel.ymax - vessel.ymin);
+  for (const e of vessel.parts) if (e.on) vessel.pool[e.key] = Math.max(0, vessel.pool[e.key] - e.mdot * dt);   // Isp-based mass flow
+  power(dt);
+  PH.F = F; PH.axis.set(0, 1, 0).applyQuaternion(vessel.q); PH.cdaF = vessel.cdaF; PH.cdaB = vessel.cdaB; PH.cdaS = vessel.sideW; PH.chute = vessel.chuteCdA;
   vessel.thrust = F;
-  // propellant depletion (Isp-based mass flow)
-  for (const e of vessel.parts) if (e.eng && e.lit && vessel.throttle > 0 && vessel.pool[e.g] > 0) vessel.pool[e.g] = Math.max(0, vessel.pool[e.g] - e.mdot * dt);
-
   const st = vessel.status;
   if (st === 'pad' || st === 'landed' || st === 'splashed') {
     attachToEarth();
@@ -733,11 +958,25 @@ function step(dt) {
     vessel.gNow = 1; return;
   }
   if (st !== 'flight') return;
-  const tq = attitude(dt, tPY, tR);
+  // control authority: gimbal, fins (scale with dynamic pressure), RCS. Needs a command part; a drone needs power, SAS always does.
+  const ux = vessel.v[0] - OMEGA * r[2], uy = vessel.v[1], uz = vessel.v[2] + OMEGA * r[0], u = Math.hypot(ux, uy, uz), qd = 0.5 * rho * u * u;
+  const ctrl = vessel.control > 0 && (vessel.crew > 0 || vessel.ec > 0);
+  let tPY = 0, tR = 0;
+  if (ctrl) {
+    tPY = vessel.tqGimbal; tR = vessel.tqRollG;
+    for (const f of vessel.fins) { const a = qd * f.tp.fin.area * f.tp.fin.k * 0.26; tPY += a * Math.abs(f.cy - vessel.com.y); tR += a * Math.hypot(f.cx, f.cz); }
+    if (vessel.rcsOn) for (const e of vessel.parts) if (e.rcs && vessel.mono[e.g] > 0) {
+      tPY += e.rcs.F * e.rcs.n / 4 * Math.abs(e.cy - vessel.com.y); tR += e.rcs.F * e.rcs.n / 4 * Math.max(e.d / 2, Math.hypot(e.cx, e.cz));
+    }
+  }
+  aeroTorque(rho, ux, uy, uz, u);
+  const tq = attitude(dt, tPY, tR, ctrl && vessel.ec > 0);
   if (vessel.rcsOn) for (const e of vessel.parts) if (e.rcs && vessel.mono[e.g] > 0) {   // monoprop draw scales with commanded torque
     const use = (Math.abs(tq.x) + Math.abs(tq.z)) / Math.max(tPY, 1) + Math.abs(tq.y) / Math.max(tR, 1);
-    vessel.mono[e.g] = Math.max(0, vessel.mono[e.g] - use * e.rcs.F * e.rcs.n / 8 / (e.rcs.isp * G0) * dt);
+    vessel.mono[e.g] = Math.max(0, vessel.mono[e.g] - Math.min(use, 2) * e.rcs.F * e.rcs.n / 8 / (e.rcs.isp * G0) * dt);
   }
+  if (chutesUpdate(qd, alt, dt)) craftProps();
+  PH.chute = vessel.chuteCdA;
   PH.axis.set(0, 1, 0).applyQuaternion(vessel.q);
   const vx0 = vessel.v[0], vy0 = vessel.v[1], vz0 = vessel.v[2];
   rk4(dt);
@@ -745,37 +984,38 @@ function step(dt) {
   const rn = Math.hypot(r[0], r[1], r[2]), gk = -MU / (rn * rn * rn);
   const nx = (vessel.v[0] - vx0) / dt - gk * r[0], ny = (vessel.v[1] - vy0) / dt - gk * r[1], nz = (vessel.v[2] - vz0) / dt - gk * r[2];
   vessel.gNow = Math.hypot(nx, ny, nz) / G0;
-  const ux = vessel.v[0] - OMEGA * r[2], uy = vessel.v[1], uz = vessel.v[2] + OMEGA * r[0], u = Math.hypot(ux, uy, uz);
-  vessel.q_dyn = 0.5 * atmosphere(rn - RE) * u * u; vessel.maxQ = Math.max(vessel.maxQ, vessel.q_dyn);
+  vessel.q_dyn = qd; vessel.maxQ = Math.max(vessel.maxQ, qd);
   vessel.alpha = u > 1 ? Math.acos(clamp((ux * PH.axis.x + uy * PH.axis.y + uz * PH.axis.z) / u, -1, 1)) : 0;
-  // engineering-mode structural failures
-  vessel.gBreak = vessel.gNow > 9 ? vessel.gBreak + dt : 0;
-  if (vessel.gBreak > 0.1) return destroy(`Structural failure at ${vessel.gNow.toFixed(1)} G`);
-  if (vessel.q_dyn > 15e3 && vessel.alpha > 15 * D2R) return destroy(`Aerodynamic break-up (q ${(vessel.q_dyn / 1000).toFixed(0)} kPa, AoA ${(vessel.alpha / D2R).toFixed(0)}°)`);
+  // engineering-mode structural failures (struts raise the G limit)
+  vessel.gBreak = vessel.gNow > vessel.gLimit ? vessel.gBreak + dt : 0;
+  if (vessel.gBreak > 0.1) return destroy(`${vessel.crew ? 'Crew G limit' : 'Structural failure'} at ${vessel.gNow.toFixed(1)} G (limit ${vessel.gLimit} G)`);
+  if (qd > 15e3 && vessel.alpha > 15 * D2R) return destroy(`Aerodynamic break-up (q ${(qd / 1000).toFixed(0)} kPa, AoA ${(vessel.alpha / D2R).toFixed(0)}°)`);
   if (rn - RE < 4000) groundContact(u, ux, uy, uz);
 }
 
 function groundContact(u, ux, uy, uz) {
-  const r = vessel.r, rn = Math.hypot(r[0], r[1], r[2]);
+  const r = vessel.r, rn = Math.hypot(r[0], r[1], r[2]), c = vessel.com;
   const vUp = (ux * r[0] + uy * r[1] + uz * r[2]) / rn;
   if (vUp > -0.05) return;
   for (const end of [vessel.ymin, vessel.ymax]) {
-    _a.set(0, end - vessel.yCom, 0).applyQuaternion(vessel.q).add(_b.set(r[0], r[1], r[2])).applyQuaternion(earthQi);   // ECEF
+    _a.set(-c.x, end - c.y, -c.z).applyQuaternion(vessel.q).add(_b.set(r[0], r[1], r[2])).applyQuaternion(earthQi);   // ECEF
     const al = _a.length(), h = terrainH(_a.x / al, _a.y / al, _a.z / al), water = h <= 0;
     ecefToLocal(_a, _c);
     let over;   // height of the touching end above the surface (site structures near the pad, terrain elsewhere)
     if (_c.x * _c.x + _c.z * _c.z < 2500 * 2500) over = _c.y - surfaceBelow(_c.x, _c.z, _c.y + 0.5);
     else over = al - RE - Math.max(h, 0);
     if (over > 0) continue;
-    const tilt = Math.acos(clamp(PH.axis.dot(_d.set(r[0], r[1], r[2]).divideScalar(rn)), -1, 1));
+    const tilt = Math.acos(clamp(PH.axis.dot(_d.set(r[0], r[1], r[2]).divideScalar(rn)), -1, 1)), legs = vessel.leg > 0;
     if (water && u < 12) { land('splashed', -over); note('Splashdown'); }
-    else if (!water && u < 4 && tilt < 0.26 && end === vessel.ymin) { land('landed', -over); note('Touchdown'); }
+    else if (!water && u < (legs ? 6 : 4) && tilt < (legs ? 0.45 : 0.26) && end === vessel.ymin) { land('landed', -over); note('Touchdown'); }
     else destroy(`Impact at ${u.toFixed(0)} m/s`);
     return;
   }
 }
+
 function land(st, lift) {   // rest on the surface (lift = penetration depth), keep the pose, ride the rotating Earth
-  vessel.status = st; vessel.w.set(0, 0, 0); vessel.throttle = 0;
+  vessel.status = st; vessel.w.set(0, 0, 0); vessel.throttle = 0; vessel.chuteCdA = 0;
+  for (const ch of vessel.chutes) if (ch.state === 'open') ch.state = 'cut';   // canopies released at touchdown
   vessel.qE.copy(earthQi).multiply(vessel.q);
   const r = vessel.r; _a.set(r[0], r[1], r[2]).applyQuaternion(earthQi);
   vessel.ecef.copy(_a).addScaledVector(_b.copy(_a).normalize(), lift);
@@ -784,18 +1024,21 @@ function land(st, lift) {   // rest on the surface (lift = penetration depth), k
 function destroy(why) { vessel.status = 'destroyed'; vessel.msgDestroy = why; vessel.root.visible = false; vessel.assist = null; note(why + ' — Backspace to revert'); }
 
 // =============================================================== ascent assist (ease of use: pad -> 200 km circular)
-// Phase 1: pitch program east with a low-AoA limit through max-Q. Phase 2 (upper stage or > 45 km): closed-loop
+// Phase 1: pitch program east with a low-AoA limit through max-Q. Phase 2 (> 45 km, q < 3 kPa): closed-loop
 // insertion like a real upper stage: steer to a target vertical speed, burn until horizontal speed is circular.
 const TARGET_ALT = 200e3;
 function assistUpdate() {   // 10 Hz of sim time
   const A = vessel.assist; if (!A || vessel.status === 'destroyed') return;
   const r = vessel.r, v = vessel.v, rm = Math.hypot(r[0], r[1], r[2]), h = rm - RE;
   const up = _a.set(r[0], r[1], r[2]).divideScalar(rm);
-  if (vessel.status === 'pad') { if (vessel.stageIdx === 0) stage(); A.dir.copy(up); return; }
-  let lit = false; for (const e of vessel.parts) if (e.eng && e.lit && vessel.pool[e.g] > 0) lit = true;
-  if (!lit && vessel.stageIdx < 2) {   // auto-stage 1.5 s after burn-out
+  const burning = e => e.eng && e.lit && vessel.pool[e.g + ':' + e.eng.fuel] > 0;
+  if (vessel.status === 'pad') { if (!vessel.parts.some(burning) && vessel.stageIdx < vessel.craft.nStages) stage(); A.dir.copy(up); return; }
+  // auto-stage 1.5 s after any lit engine burns out (boosters, then cores), never just to arm chutes
+  const lit = vessel.parts.some(burning), out = vessel.parts.some(e => e.eng && e.lit && !burning(e));
+  const useful = stageActions(vessel.stageIdx).some(p => p.tp.eng || p.tp.act === 'decouple' || p.tp.act === 'jettison');
+  if ((out || !lit) && useful) {
     if (A.stageAt < 0) A.stageAt = simT + 1.5; else if (simT >= A.stageAt) { stage(); A.stageAt = -1; note('Auto-stage'); }
-  }
+  } else if (!lit) { vessel.assist = null; vessel.throttle = 0; note('Ascent assist: no engines left — assist off'); return; }
   const vUp = (v[0] * up.x + v[1] * up.y + v[2] * up.z), hor = _b.set(v[0], v[1], v[2]).addScaledVector(up, -vUp), vh = hor.length();
   hor.divideScalar(Math.max(vh, 1e-6));
   const Fcap = vessel.thrust / Math.max(vessel.throttle, 0.4), gLim = 4.2;
@@ -811,7 +1054,7 @@ function assistUpdate() {   // 10 Hz of sim time
       if (ang > lim) A.dir.lerp(_d, 1 - lim / ang).normalize();
     }
     vessel.throttle = thrG;
-    if (vessel.stageIdx >= 2 || h > 45e3 && vessel.stageIdx >= 1 && !vessel.parts.some(e => e.g === 0)) { A.phase = 'insert'; note('Orbit insertion guidance'); }
+    if (h > 45e3 && vessel.q_dyn < 3e3) { A.phase = 'insert'; note('Orbit insertion guidance'); }
   } else if (A.phase === 'insert') {
     const vc = Math.sqrt(MU / rm), gEff = MU / (rm * rm) - vh * vh / rm;
     // linear-acceleration profile that arrives at the target altitude with zero vertical speed when speed is circular
@@ -827,17 +1070,6 @@ function assistUpdate() {   // 10 Hz of sim time
     }
   }
 }
-function dvReadout(p) {   // Tsiolkovsky per remaining stage group, ambient-pressure Isp
-  let m0 = vessel.m, tot = 0; const out = [];
-  for (const g of [0, 1, 2]) {
-    const eng = vessel.parts.find(e => e.g === g && e.eng); if (!eng) continue;
-    const isp = eng.eng.ispVac + (eng.eng.ispSL - eng.eng.ispVac) * Math.min(p / P0, 1);
-    const dv = isp * G0 * Math.log(m0 / (m0 - vessel.pool[g])); out.push(dv); tot += dv; m0 -= vessel.pool[g];
-    for (const q of vessel.parts) if (q.g === g) m0 -= q.dry;
-  }
-  return { tot, out };
-}
-
 // =============================================================== player (on foot)
 const P = { x: -12, feet: 12, z: 14, vy: 0, yaw: -0.71, pitch: 0.45 };
 let myPad = 0;   // host flies from pad A, the joining player from pad B
@@ -849,8 +1081,9 @@ const keys = new Set();
 let mode = 'foot', warpIdx = 0, camYaw = 0.6, camPitch = 0.25, camDist = 120;
 
 function interactables() {
-  for (const pd of C.pads) if (Math.hypot(P.x - pd.hatch.x, P.feet + 1 - pd.hatch.y, P.z - pd.hatch.z) < 3)
-    return pd.idx === myPad ? (vessel.status === 'destroyed' ? '' : 'F: board the capsule') : `${pd.name}: the other player's rocket`;
+  for (const pd of C.pads) if (pd.arm.on && Math.hypot(P.x - pd.hatch.x, P.feet + 1 - pd.hatch.y, P.z - pd.hatch.z) < 3)
+    return pd.idx === myPad ? (vessel.status === 'destroyed' ? '' : 'F: board ' + vessel.craft.name) : `${pd.name}: the other player's rocket`;
+  if (Math.hypot(P.x - C.hangarConsole.x, P.feet + 1 - C.hangarConsole.y, P.z - C.hangarConsole.z) < 2.5) return 'F: hangar — design and launch';
   for (const c of C.consoles) if (Math.hypot(P.x - c.x, P.feet + 1 - c.y, P.z - c.z) < 2.2) return 'F: launch control (fly the vehicle)';
   for (const L of C.lifts) {
     if (L.inside(P.x, P.z, P.feet)) return 'E up · Q down';
@@ -859,6 +1092,7 @@ function interactables() {
   }
   return '';
 }
+function interact() { const h = interactables(); if (h.startsWith('F: hangar')) edEnter(); else if (h.startsWith('F')) board(); }
 function liftKey(up) {
   for (const L of C.lifts) {
     const k = L.levels.findIndex(v => Math.abs(v - L.target) < 0.01);
@@ -866,7 +1100,7 @@ function liftKey(up) {
     for (const Lv of L.levels) if (Math.abs(P.feet - Lv) < 0.4 && Math.hypot(P.x - (L.x0 + L.x1) / 2, P.z - (L.z1 + 1)) < 2.5) { L.target = Lv; return; }
   }
 }
-const WALK = { x: 0, z: 0, yaw: 0, run: false };   // VR stick input (head-relative)
+const WALK = { x: 0, z: 0, up: 0, yaw: 0, run: false };   // VR stick input (head-relative)
 function updateFoot(dt) {
   for (const L of C.lifts) { const wasIn = L.inside(P.x, P.z, P.feet), dy = L.update(dt); if (wasIn && dy) P.feet += dy; }
   let fx = WALK.x, fz = WALK.z, yaw = WALK.yaw;
@@ -890,11 +1124,14 @@ function updateFoot(dt) {
 }
 
 // =============================================================== input
-const msgEl = document.getElementById('msg'), hintEl = document.getElementById('hint'), hud = document.getElementById('hud'), hud2 = document.getElementById('hud2');
+const dotEl = document.getElementById('dot'), msgEl = document.getElementById('msg'), hintEl = document.getElementById('hint'), hud = document.getElementById('hud'), hud2 = document.getElementById('hud2');
 let msgT = 0;
 function note(s) { msgEl.textContent = s; msgEl.style.display = 'block'; msgT = performance.now() + 3500; }
 const startEl = document.getElementById('start'), helpEl = document.getElementById('help');
-renderer.domElement.addEventListener('click', () => renderer.domElement.requestPointerLock());
+renderer.domElement.addEventListener('click', () => { if (mode !== 'build') renderer.domElement.requestPointerLock(); });
+renderer.domElement.addEventListener('mousedown', e => { if (mode !== 'build') return; if (e.button === 0) edPress(); if (e.button === 2) ED.rmb = true; });
+addEventListener('mouseup', e => { if (e.button === 2) ED.rmb = false; if (e.button === 0 && mode === 'build') edRelease(); });
+renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
 function begin(net, auto) { startEl.style.display = 'none'; if (!auto && !renderer.xr.isPresenting) renderer.domElement.requestPointerLock()?.catch?.(() => {}); net?.(); }
 document.getElementById('bSolo').onclick = () => begin();
 document.getElementById('bHost').onclick = () => begin(netHost);
@@ -902,19 +1139,25 @@ document.getElementById('bJoin').onclick = () => { const c = document.getElement
 renderer.xr.addEventListener('sessionstart', () => { startEl.style.display = 'none'; });
 
 addEventListener('mousemove', e => {
+  if (mode === 'build') {   // free cursor: panel and parts; right-drag turns the build camera
+    ED.ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
+    if (ED.rmb) { ED.cam.yaw -= e.movementX * 0.0035; ED.cam.pitch = clamp(ED.cam.pitch - e.movementY * 0.0035, -1.5, 1.5); }
+    return;
+  }
   if (document.pointerLockElement !== renderer.domElement) return;
   if (mode === 'foot') { P.yaw -= e.movementX * 0.0022; P.pitch = clamp(P.pitch - e.movementY * 0.0022, -1.5, 1.5); }
   else { camYaw -= e.movementX * 0.004; camPitch = clamp(camPitch + e.movementY * 0.004, -1.5, 1.5); }
 });
 addEventListener('wheel', e => { if (mode === 'flight') camDist = clamp(camDist * Math.exp(e.deltaY * 0.001), 15, 4e7); });
-function board() { mode = 'flight'; camYaw = 0.6; camPitch = 0.2; camDist = 120; note('Flight — Space to ignite, G for ascent assist'); }
+function board() { mode = 'flight'; camYaw = 0.6; camPitch = 0.2; camDist = clamp(1.6 * (vessel.ymax - vessel.ymin), 30, 400); note('Flight — Space to ignite, G for ascent assist'); }
 function leave() {
   if (vessel.status !== 'pad' && vessel.status !== 'landed') return note('Leaving the vessel needs EVA (pass 4)');
   ecefToLocal(_a.copy(vessel.ecef), _b);
   if (_b.x * _b.x + _b.z * _b.z > 2500 * 2500) return note('Too far from the site to walk (EVA in pass 4)');
   mode = 'foot';
   const pd = C.pads[myPad];
-  if (vessel.status === 'pad') { P.x = pd.hatch.x; P.z = pd.hatch.z - 1.5; P.feet = pd.hatchY; P.yaw = 0; }
+  if (vessel.status === 'pad' && pd.arm.on) { P.x = pd.hatch.x; P.z = pd.hatch.z - 1.5; P.feet = pd.hatchY; P.yaw = 0; }
+  else if (vessel.status === 'pad') travel(1);
   else { P.x = _b.x + 4; P.z = _b.z; P.feet = surfaceBelow(P.x, P.z, 500); }
   P.vy = 0;
 }
@@ -926,11 +1169,18 @@ addEventListener('keydown', e => {
   if (e.code === 'Comma') warpIdx = Math.max(0, warpIdx - 1);
   if (e.code === 'Period') warpIdx = Math.min(WARPS.length - 1, warpIdx + 1);
   if (e.code === 'Slash') warpIdx = 0;
+  if (mode === 'build') {
+    if (e.code === 'KeyF' || e.code === 'Escape') edExit();
+    if (e.code === 'KeyX' || e.code === 'Delete') edDelete(ED.hover);
+    if (e.code === 'KeyZ') { ED.sym = [1, 2, 3, 4, 6][([1, 2, 3, 4, 6].indexOf(ED.sym) + 1) % 5]; ED.ghostKey = '#'; edPanelDraw(); }
+    const t = +e.key; if (t >= 1 && t <= 4) { ED.tab = t - 1; edPanelDraw(); }
+    return;
+  }
   if (mode === 'foot') {
     if (e.code === 'KeyE') liftKey(true);
     if (e.code === 'KeyQ') liftKey(false);
     if (e.code === 'KeyB') board();
-    if (e.code === 'KeyF' && interactables().startsWith('F')) board();
+    if (e.code === 'KeyF') interact();
     if (e.code === 'KeyN') netPrompt();
     const t = +e.key; if (t >= 1 && t <= 6) travel(t);
     return;
@@ -966,7 +1216,7 @@ function readFlightInput(dt) {
 // Peer to peer (PeerJS / WebRTC). The host owns the clock and the time warp; each player flies their own vessel.
 // Everything sent is device-independent: site-local poses for people, ECI / Earth-fixed states for vessels.
 // A VR player adds two hand poses; a PC player's hands are drawn at the sides.
-const NET_PROTO = 1, NET_PREFIX = 'fmttm-', NET_HZ = 20;
+const NET_PROTO = 2, NET_PREFIX = 'fmttm-', NET_HZ = 20;
 const NET = { peer: null, rel: null, fast: null, host: false, live: false, code: '', status: 'single player',
   remWant: 1000, remCap: 1000, remDev: '', hostT: 0, hostW: 1, hostAt: 0, rtt: 0, txT: 0, pingT: 0, lastRx: 0,
   buf: [], vs: null, rv: null, av: null, why: '' };
@@ -1024,12 +1274,13 @@ function netRx(m) {
   NET.lastRx = performance.now();
   if (m.t === 'hi') {
     if (m.p !== NET_PROTO) return netFail('other player runs another version — both reload the page');
-    NET.live = true; NET.remDev = m.dev; remoteCraft(m.craft);
+    NET.live = true; NET.remDev = m.dev;
     if (!NET.host) {   // joiner: adopt the host's clock, fly from pad B
       simT = m.T; updateEarth(); myPad = 1;
       if (vessel.status === 'pad') resetVessel();
       if (mode === 'foot') travel(1);
     }
+    remoteCraft(m.craft);
     NET.status = (NET.host ? 'hosting ' : 'joined ') + NET.code; note('Player connected (' + String(m.dev).toUpperCase() + ')');
   } else if (m.t === 'ps') netPose(m);
   else if (m.t === 'craft') remoteCraft(m.craft);
@@ -1048,7 +1299,7 @@ function netPose(m) {
 }
 // ---- outgoing pose (20 Hz). Head and hands in the site-local frame; vessel in ECI (or Earth-fixed when attached).
 const PK = { t: 'ps', T: 0, W: 0, wa: 0, ca: 0, dev: 'pc', m: 'f', f: [0, 0, 0, 0], h: [0, 0, 0, 0, 0, 0, 1], l: null, r: null,
-  vs: '', vr: [0, 0, 0], vv: [0, 0, 0], vq: [0, 0, 0, 1], att: 0, yc: 0, th: 0, gm: 0, fy: 0, fd: 0 };
+  vs: '', vr: [0, 0, 0], vv: [0, 0, 0], vq: [0, 0, 0, 1], att: 0, c: [0, 0, 0], th: 0, gm: 0, fl: [] };
 const HL = [0, 0, 0, 0, 0, 0, 1], HR = [0, 0, 0, 0, 0, 0, 1];
 function worldToLocalPose(obj, out) {   // scene object -> site-local [x,y,z,qx,qy,qz,qw]
   obj.getWorldPosition(_a).add(origin).applyQuaternion(earthQi); ecefToLocal(_a, _b);
@@ -1072,21 +1323,24 @@ function netTick(dt) {   // after place(): camera, rig and Earth are from the sa
     if (src.handedness === 'left') PK.l = HL; else PK.r = HR;
   }
   const att = vessel.status === 'pad' || vessel.status === 'landed' || vessel.status === 'splashed';
-  PK.vs = vessel.status; PK.att = att ? 1 : 0; PK.th = vessel.throttle; PK.yc = vessel.yCom;
+  PK.vs = vessel.status; PK.att = att ? 1 : 0; PK.th = vessel.throttle; vessel.com.toArray(PK.c);
   if (att) { vessel.ecef.toArray(PK.vr); vessel.qE.toArray(PK.vq); } else { PK.vr[0] = vessel.r[0]; PK.vr[1] = vessel.r[1]; PK.vr[2] = vessel.r[2]; vessel.q.toArray(PK.vq); }
   PK.vv[0] = vessel.v[0]; PK.vv[1] = vessel.v[1]; PK.vv[2] = vessel.v[2];
-  let gm = 0, e = null; for (const q of vessel.parts) { gm |= 1 << q.g; if (!e && q.eng && q.lit && vessel.pool[q.g] > 0 && vessel.throttle > 0) e = q; }
-  PK.gm = gm; PK.fy = e ? e.y : 0; PK.fd = e ? e.d : 0;
+  let gm = 0; PK.fl.length = 0;   // chunks still attached (bit per chunk), engines burning (craft part index)
+  for (const q of vessel.parts) { if (q.g < 31) gm |= 1 << q.g; if (q.on && vessel.thrust > 0 && vessel.status !== 'destroyed') PK.fl.push(q.i); }
+  PK.gm = gm;
   netSend(PK, false);
 }
-function craftSpec() { return vessel.parts ? vessel.parts.map(({ cat, g, y, h, d, vis }) => ({ cat, g, y, h, d, vis })) : []; }
-function remoteCraft(spec) {   // other player's vessel: hull meshes per stage group
-  if (!Array.isArray(spec) || !spec.every(q => q && finite([q.g, q.y, q.h, q.d]) && MAT[q.cat])) return;
+function craftSpec() { return LAUNCH_CRAFT; }
+function remoteCraft(c) {   // the other player's design: compiled here, hull meshes per chunk, crew arm on their pad
+  if (!craftValid(c)) return;
   if (!NET.rv) { NET.rv = { root: new THREE.Group(), inner: new THREE.Group(), groups: {}, r: new Float64Array(3), v: new Float64Array(3),
-    flame: new THREE.Mesh(flame.geometry, flame.material), err: new THREE.Vector3(), last: null }; NET.rv.root.add(NET.rv.inner); NET.rv.inner.add(NET.rv.flame); scene.add(NET.rv.root); }
+    flames: [], err: new THREE.Vector3(), last: null, cc: null }; NET.rv.root.add(NET.rv.inner); scene.add(NET.rv.root); }
   const rv = NET.rv;
   for (const k in rv.groups) { rv.inner.remove(rv.groups[k]); rv.groups[k].traverse(o => o.geometry?.dispose()); }
-  rv.groups = {}; for (const g of new Set(spec.map(q => q.g))) { rv.groups[g] = buildGroupMesh(spec.filter(q => q.g === g)); rv.inner.add(rv.groups[g]); }
+  rv.cc = compileCraft(c); rv.groups = {};
+  for (let g = 0; g < rv.cc.chunks.length; g++) { rv.groups[g] = chunkMesh(rv.cc.parts, g); rv.inner.add(rv.groups[g]); }
+  setArm(C.pads[1 - myPad], rv.cc.parts);
 }
 const RV_POS = new THREE.Vector3(), RV_OLD = new THREE.Vector3();
 function rvPredict(m, out) {   // ECI position of the other vessel at our simT from one packet
@@ -1105,10 +1359,11 @@ function remoteVessel(fdt) {   // dead-reckon the other vessel to our clock; ble
   rv.err.multiplyScalar(Math.exp(-fdt / 0.3));
   if (m.att) rv.root.quaternion.copy(earthQ).multiply(_q.fromArray(m.vq)); else rv.root.quaternion.fromArray(m.vq);
   rv.root.position.copy(RV_POS).add(rv.err).sub(origin);
-  rv.inner.position.y = -m.yc;
-  for (const k in rv.groups) rv.groups[k].visible = !!(m.gm & (1 << k));
-  rv.flame.visible = m.fd > 0;
-  if (rv.flame.visible) { const alt = RV_POS.length() - RE, sp = 1 + 2.5 * (1 - Math.exp(-alt / 15000)); rv.flame.position.y = m.fy; rv.flame.scale.set(m.fd / 2 * 0.8 * sp, 14 * (0.5 + 0.5 * m.th), m.fd / 2 * 0.8 * sp); }
+  if (finite(m.c)) rv.inner.position.fromArray(m.c).negate();
+  for (const k in rv.groups) rv.groups[k].visible = k >= 31 || !!(m.gm & (1 << k));
+  let nf = 0; const alt = RV_POS.length() - RE;
+  if (Array.isArray(m.fl) && rv.cc) for (const i of m.fl.slice(0, 64)) { const e = rv.cc.parts[i]; if (e?.eng) flameSet(flameAt(rv, nf++), e, +m.th || 0, alt); }
+  for (let i = nf; i < rv.flames.length; i++) rv.flames[i].visible = false;
 }
 // ---- the other player's body: head and hands from the packet (VR) or synthesised at the sides (PC)
 function makeAvatar() {
@@ -1140,14 +1395,24 @@ function remoteAvatar() {
 }
 
 // =============================================================== VR input (Quest-style controllers)
-const XR = { src: [null, null], prev: {}, hud: null, ctx: null, tex: null };
+const XR = { src: [null, null], prev: {}, hud: null, ctx: null, tex: null, rays: [], rightRay: null, leftGrip: null };
 renderer.xr.addEventListener('sessionstart', () => { const s = renderer.xr.getSession(); s.addEventListener('inputsourceschange', xrSources); xrSources(); });
 renderer.xr.addEventListener('sessionend', () => { rig.position.set(0, 0, 0); rig.quaternion.identity(); WALK.x = WALK.z = 0; });
-for (let i = 0; i < 2; i++) rig.add(renderer.xr.getControllerGrip(i));
-function xrSources() { const s = renderer.xr.getSession(); XR.src = [null, null]; if (s) [...s.inputSources].slice(0, 2).forEach((src, i) => XR.src[i] = src); }
+const RAY_GEO = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]);
+for (let i = 0; i < 2; i++) {
+  const c = renderer.xr.getController(i), ray = new THREE.Line(RAY_GEO, new THREE.LineBasicMaterial({ color: 0xd0d0d0 }));
+  ray.scale.z = 40; ray.visible = false; c.add(ray); XR.rays.push(ray); rig.add(renderer.xr.getControllerGrip(i), c);
+}
+function xrSources() {
+  const s = renderer.xr.getSession(); XR.src = [null, null]; XR.rightRay = XR.leftGrip = null;
+  if (s) [...s.inputSources].slice(0, 2).forEach((src, i) => {
+    XR.src[i] = src;
+    if (src.handedness === 'left') XR.leftGrip = renderer.xr.getControllerGrip(i); else XR.rightRay = renderer.xr.getController(i);
+  });
+}
 const xedge = (k, v) => { const w = XR.prev[k]; XR.prev[k] = v; return v && !w; };
 function xrInput(dt) {
-  WALK.x = WALK.z = 0; WALK.run = false;
+  WALK.x = WALK.z = WALK.up = 0; WALK.run = false;
   if (!renderer.xr.isPresenting) return;
   let L = null, Rg = null;
   for (const src of XR.src) if (src?.gamepad) { if (src.handedness === 'left') L = src.gamepad; else Rg = src.gamepad; }
@@ -1156,11 +1421,24 @@ function xrInput(dt) {
   const lx = ax(L, 2), ly = ax(L, 3), rx = ax(Rg, 2), ry = ax(Rg, 3);
   if (xedge('lsc', bt(L, 3))) warpIdx = Math.min(WARPS.length - 1, warpIdx + 1);
   if (xedge('rsc', bt(Rg, 3))) warpIdx = Math.max(0, warpIdx - 1);
-  if (mode === 'foot') {
+  if (mode === 'foot' || mode === 'build') {
     camera.getWorldQuaternion(_q); _q2.copy(siteQi).multiply(earthQi).multiply(_q);   // head in the site frame
     _a.set(0, 0, -1).applyQuaternion(_q2); WALK.yaw = Math.atan2(-_a.x, -_a.z); WALK.x = lx; WALK.z = ly; WALK.run = bt(L, 1);
+  }
+  if (mode === 'build') {   // right trigger clicks / drags on the panel or the craft; right stick: snap turn, up / down
+    WALK.up = Math.abs(ry) > 0.3 ? -ry : 0;
+    if (xedge('snap', Math.abs(rx) > 0.7)) ED.cam.yaw -= Math.sign(rx) * Math.PI / 6;
+    const trig = bt(Rg, 0), was = !!XR.prev.rt;
+    if (xedge('rt', trig)) edPress(); else if (was && !trig) edRelease();
+    if (xedge('A', bt(Rg, 4))) edDelete(ED.hover);
+    if (xedge('B', bt(Rg, 5))) { ED.sym = [1, 2, 3, 4, 6][([1, 2, 3, 4, 6].indexOf(ED.sym) + 1) % 5]; ED.ghostKey = '#'; edPanelDraw(); }
+    if (xedge('X', bt(L, 4))) { ED.size = SIZES[(SIZES.indexOf(ED.size) + 1) % 3]; edPanelDraw(); }
+    if (xedge('Y', bt(L, 5))) edExit();
+    return;
+  }
+  if (mode === 'foot') {
     if (xedge('snap', Math.abs(rx) > 0.7)) P.yaw -= Math.sign(rx) * Math.PI / 6;
-    if (xedge('rt', bt(Rg, 0)) && interactables().startsWith('F')) board();
+    if (xedge('rt', bt(Rg, 0))) interact();
     if (xedge('A', bt(Rg, 4))) liftKey(true);
     if (xedge('B', bt(Rg, 5))) liftKey(false);
     if (xedge('X', bt(L, 4))) board();
@@ -1189,12 +1467,330 @@ function xrHud(text) {   // head-locked readout panel (the DOM HUD is not visibl
   text.split('\n').slice(0, 21).forEach((l, i) => g.fillText(l, 16, 30 + i * 23)); XR.tex.needsUpdate = true;
 }
 
+// =============================================================== Δv planner: staged burn-out simulation (editor stats and flight HUD)
+// Fires the next stage whenever a lit engine burns out, like the ascent assist does. Returns one entry per burn phase.
+function dvSim(parts, chunks, pool0, s0, nStages, pres, monoNow) {
+  const n = parts.length, alive = new Uint8Array(n).fill(1), lit = parts.map(p => p.lit), pool = Object.assign({}, pool0), out = [];
+  const chunkOn = chunks.map((c, i) => parts.some(p => p.g === i));
+  const drop = set => { let grew = true; while (grew) { grew = false; chunks.forEach((c, i) => { if (chunkOn[i] && set.has(c.parent) && !set.has(i)) { set.add(i); grew = true; } }); }
+    for (const g of set) chunkOn[g] = false; parts.forEach((p, i) => { if (set.has(p.g)) alive[i] = 0; }); };
+  let s = s0;
+  const fire = () => { const set = new Set();
+    parts.forEach((p, i) => { if (!alive[i] || p.st !== s) return; if (p.tp.eng) lit[i] = true; else if (p.tp.act === 'decouple') set.add(p.g);
+      else if (p.tp.act === 'jettison') { const sh = parts.find(q => q.shellOf === p); if (sh) set.add(sh.g); } });
+    if (set.size) drop(set); s++; };
+  const mono = monoNow ?? parts.reduce((a, p) => a + p.mono0, 0);
+  let cur = { s, dv: 0, t: 0, twr: 0 }, guard = 0;
+  while (guard++ < 300) {
+    let F = 0, md = 0, m = mono; const flow = {};
+    parts.forEach((p, i) => { if (alive[i]) m += p.dry; });
+    for (const k in pool) if (chunkOn[+k.split(':')[0]]) m += pool[k];
+    parts.forEach((p, i) => { if (!alive[i] || !lit[i] || !p.tp.eng) return; const e = p.tp.eng, k = p.g + ':' + e.fuel; if (!(pool[k] > 0)) return;
+      const d = e.thrVac / (e.ispVac * G0); md += d; flow[k] = (flow[k] || 0) + d; F += d * G0 * (e.ispVac + (e.ispSL - e.ispVac) * pres); });
+    if (!F) { if (s >= nStages) break; if (cur.t > 0) out.push(cur); fire(); cur = { s: s - 1, dv: 0, t: 0, twr: 0 }; continue; }
+    if (!cur.twr) cur.twr = F / (m * G0);
+    let dt = Infinity; for (const k in flow) dt = Math.min(dt, pool[k] / flow[k]);
+    cur.dv += F / md * Math.log(m / (m - md * dt)); cur.t += dt;
+    for (const k in flow) pool[k] = Math.max(0, pool[k] - flow[k] * dt);
+    if (s < nStages) { out.push(cur); fire(); cur = { s: s - 1, dv: 0, t: 0, twr: 0 }; }
+  }
+  if (cur.t > 0) out.push(cur);
+  return out;
+}
+function poolsOf(parts) { const pool = {}; for (const p of parts) if (p.prop) { const k = p.g + ':' + p.tp.ptype; pool[k] = (pool[k] || 0) + p.prop; } return pool; }
+
+// =============================================================== presets (stock craft) and storage
+function PB(name) {   // tiny craft builder: root part, then stack up / down, radial rings, side-mounted parts
+  const c = { name, parts: [], manual: false }, P = c.parts; let sym = 1;
+  const add = o => (P.push(o), P.length - 1);
+  const b = {
+    c, root(t) { add({ t, x: 0, y: 0, z: 0, ry: 0, p: -1, n: '' }); return P.length - 1; },
+    down(i, t) { const q = P[i], tp = T[t], qt = T[q.t]; const y = tp.enclose && qt.eng ? q.y + qt.h - tp.h : q.y - tp.h; return add({ t, x: q.x, y, z: q.z, ry: 0, p: i, n: 'b' }); },
+    up(i, t) { const q = P[i]; return add({ t, x: q.x, y: q.y + T[q.t].h, z: q.z, ry: 0, p: i, n: 't' }); },
+    ring(i, t, fy, n, a0 = 0) { const q = P[i], r = T[q.t].d / 2, s = sym++; const out = [];
+      for (let k = 0; k < n; k++) { const a = a0 + 2 * Math.PI * k / n; out.push(add({ t, x: q.x + r * Math.cos(a), y: q.y + fy * T[q.t].h, z: q.z - r * Math.sin(a), ry: a, p: i, n: 's', sym: n > 1 ? s : 0 })); }
+      return out; },
+    side(seps, t) { return seps.map(i => { const q = P[i], tp = T[t], o = T[q.t].out + tp.d / 2;
+      return add({ t, x: q.x + o * Math.cos(q.ry), y: q.y - tp.h / 2, z: q.z - o * Math.sin(q.ry), ry: q.ry, p: i, n: 'o', sym: q.sym }); }); },
+  };
+  return b;
+}
+const PRESETS = [
+  () => { const b = PB('Falcon-class (3 crew)'), cap = b.root('cap.3'); b.up(b.up(cap, 'chute.drogue.3.75'), 'chute.main.3.75');
+    const ist = b.down(b.down(b.down(b.down(cap, 'dec.3.75'), 'tank.kl.S.3.75'), 'eng.vac.3.75'), 'ist.3.75');
+    const s1 = b.down(ist, 'tank.kl.J.3.75'); b.down(s1, 'eng.sl.3.75'); b.ring(s1, 'fin.grid', 0.97, 4, Math.PI / 4); b.ring(s1, 'leg.3.75', 0.1, 4, Math.PI / 4); return b.c; },
+  () => { const b = PB('Atlas-class (1 crew, 2 SRB)'), pod = b.root('pod.1'); b.up(b.up(pod, 'chute.drogue.1.25'), 'chute.main.1.25');
+    const ist = b.down(b.down(b.down(b.down(b.down(pod, 'shield.1.25'), 'dec.1.25'), 'tank.hl.M.2.5'), 'eng.vac.1.25'), 'ist.2.5');
+    const core = b.down(ist, 'tank.kl.J.2.5'), core2 = b.down(core, 'tank.kl.J.2.5'); b.down(core2, 'eng.sl.2.5'); b.side(b.ring(core2, 'sep.rad', 0.4, 2), 'srb.1.25'); return b.c; },
+  () => { const b = PB('Sounding hop (drone, ~27 km, chutes)'), pr = b.root('probe.1.25'); b.up(b.up(b.up(pr, 'chute.drogue.1.25'), 'chute.main.1.25'), 'nose.1.25');
+    const srb = b.down(b.down(pr, 'dec.1.25'), 'srb.s'); b.ring(srb, 'fin.delta.S', 0.08, 4); return b.c; },
+];
+const STORE = { list: 'fmttm.crafts.v1', cur: 'fmttm.craft.current.v1' };
+const storeGet = k => { try { return JSON.parse(localStorage.getItem(k)) || null; } catch { return null; } };
+const storeSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { note('Could not save (storage full or blocked)'); } };
+function craftValid(c) {   // also guards craft data from the other player
+  return !!c && typeof c.name === 'string' && Array.isArray(c.parts) && c.parts.length > 0 && c.parts.length <= 400 &&
+    c.parts.every((p, i) => p && T[p.t] && finite([p.x, p.y, p.z, p.ry ?? 0]) && Number.isInteger(p.p) && p.p >= -1 && p.p < c.parts.length && p.p !== i);
+}
+
+// =============================================================== hangar editor (walk-in, 1:1; PC mouse and VR controller share one panel)
+const MLP_TOP = 7.9;
+const ED = { craft: null, size: 2.5, sym: 1, tab: 1, sel: '', hover: -1, place: [], cam: { x: 0, y: 25, z: 60, yaw: 0, pitch: -0.15 }, preset: 0, slot: 0,
+  group: new THREE.Group(), meshes: [], ghost: new THREE.Group(), marks: new THREE.Group(), ray: new THREE.Raycaster(), ndc: new THREE.Vector2(), stats: null,
+  drag: null, rmb: false, symId: 1000, panel: null, overPanel: false, ghostKey: "", placeOk: false };
+const GHOST_MAT = new THREE.MeshBasicMaterial({ color: 0xd0d0d0, transparent: true, opacity: 0.4, depthWrite: false });
+const GHOST_BAD = new THREE.MeshBasicMaterial({ color: 0x404040, transparent: true, opacity: 0.4, depthWrite: false });
+function edInit() {
+  ED.craft = storeGet(STORE.cur); if (!craftValid(ED.craft)) ED.craft = PRESETS[0]();
+  ED.group.add(ED.ghost, ED.marks); complexRoot.add(ED.group); ED.marks.visible = false;   // the design stands on the launcher platform, walk round it
+  const mk = (geo, v) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(v), depthTest: false })); m.renderOrder = 5; ED.marks.add(m); return m; };
+  ED.mCoM = mk(new THREE.SphereGeometry(0.6, 16, 12), 0.82); ED.mCoP = mk(new THREE.BoxGeometry(0.9, 0.9, 0.9), 0.35);   // markers draw through the hull
+  ED.mCoT = mk(new THREE.ConeGeometry(0.6, 2.5, 12).translate(0, -1.25, 0).rotateX(Math.PI), 0.6);
+  edPanelInit();
+  LAUNCH_CRAFT = JSON.parse(JSON.stringify(ED.craft));
+  edRebuild();
+}
+function edEnter() {   // build camera framed on the craft, east of it, looking west
+  mode = 'build'; ED.marks.visible = true; XR.rays.forEach(r => r.visible = true); document.exitPointerLock(); dotEl.style.display = 'none';
+  let top = 0; for (const p of ED.craft.parts) top = Math.max(top, partSpan(p)[1] - ED.ymin); const H = Math.max(top, 8);
+  Object.assign(ED.cam, { x: C.VX + Math.min(110, 6 + 0.75 * H), y: MLP_TOP + 0.55 * H, z: 0, yaw: Math.PI / 2, pitch: -0.05 }); note('Hangar — pick a part, place it on a node; right-drag to look, WASD / Space / C to fly'); edPanelDraw(); }
+function edExit() {
+  mode = 'foot'; dotEl.style.display = 'block'; ED.marks.visible = false; ED.panel.mesh.visible = false; XR.rays.forEach(r => r.visible = false); ED.sel = ''; ED.drag = null; edGhost(null);
+  if (!renderer.xr.isPresenting) renderer.domElement.requestPointerLock()?.catch?.(() => {});
+  Object.assign(P, { x: C.hangarConsole.x + 2, feet: 0.3, z: C.hangarConsole.z, yaw: Math.PI / 2, vy: 0, pitch: 0 }); }
+function edChanged() { storeSet(STORE.cur, ED.craft); edRebuild(); }
+function disposeGroup(g) { for (const c of [...g.children]) { g.remove(c); c.traverse(o => o.geometry?.dispose()); } }
+function edRebuild() {   // meshes per part (for picking), stats, CoM / CoT / CoP markers, panel
+  for (const m of ED.meshes) { ED.group.remove(m); m.traverse(o => o.geometry?.dispose()); }
+  if (!ED.craft.parts.length) { ED.meshes = []; ED.ymin = 0; ED.group.position.set(C.VX, MLP_TOP, 0); ED.marks.children.forEach(m => m.position.set(0, -50, 0));
+    ED.stats = { m: 0, n: 0, crew: 0, cc: { parts: [], chunks: [], nStages: 0 }, vac: [], sl: [] }; return edPanelDraw(); }
+  ED.meshes = ED.craft.parts.map((p, i) => { const g = mergeByMat([partGeo(p)]); g.userData.i = i; g.traverse(o => o.userData.i = i); ED.group.add(g); return g; });
+  let ymin = 0; for (const p of ED.craft.parts) ymin = Math.min(ymin, partSpan(p)[0]);
+  ED.ymin = ymin; ED.group.position.set(C.VX, MLP_TOP - ymin, 0);
+  const cc = compileCraft(ED.craft), pool = poolsOf(cc.parts);
+  let m = 0, cx = 0, cy = 0, cz = 0, ft = 0, tx = 0, ty = 0, tz = 0, na = 0, ny = 0, fa = 0, fy = 0, R = 0, top = -Infinity;
+  for (const p of cc.parts) {
+    const pm = p.dry + p.prop + p.mono0; m += pm; cx += pm * p.cx; cy += pm * p.cy; cz += pm * p.cz;
+    if (p.tp.eng && p.st === 0) { const f = p.tp.eng.thrVac; ft += f; tx += f * p.x; ty += f * p.y; tz += f * p.z; }
+    if (!p.tp.radial && Math.hypot(p.x, p.z) < 0.1) { R = Math.max(R, p.d / 2); top = Math.max(top, p.y + p.h); }
+    if (p.tp.fin) { const a = p.tp.fin.area * p.tp.fin.k; fa += a; fy += a * p.cy; }
+  }
+  na = 2 * Math.PI * R * R; ny = top;   // small-angle centre of pressure: slender-body nose force plus fin lift
+  ED.mCoM.position.set(cx / m, cy / m + ymin, cz / m); ED.mCoP.position.set(0, (na * ny + fy) / (na + fa) + ymin, 0);
+  ED.mCoT.visible = ft > 0; if (ft) ED.mCoT.position.set(tx / ft, ty / ft + ymin, tz / ft);
+  ED.stats = { m, n: cc.parts.length, crew: cc.parts.reduce((a, p) => a + (p.tp.crew || 0), 0), cc,
+    vac: dvSim(cc.parts, cc.chunks, pool, 0, cc.nStages, 0), sl: dvSim(cc.parts, cc.chunks, pool, 0, cc.nStages, 1) };
+  edPanelDraw();
+}
+
+// ---- nodes and placement
+function edNodes() {   // open attach nodes in the craft frame
+  const P = ED.craft.parts, used = new Set(), out = [];
+  P.forEach((p, i) => { if (p.p < 0) return; used.add(p.p + ':' + p.n); if (p.n === 'b') used.add(i + ':t'); if (p.n === 't') used.add(i + ':b'); });
+  P.forEach((p, i) => {
+    const t = T[p.t];
+    if (t.nodes.includes('t') && !used.has(i + ':t')) out.push({ i, n: 't', v: new THREE.Vector3(p.x, p.y + t.h, p.z) });
+    if (t.nodes.includes('b') && !used.has(i + ':b')) out.push({ i, n: 'b', v: new THREE.Vector3(p.x, p.y, p.z) });
+    if (t.sep && !used.has(i + ':o')) out.push({ i, n: 'o', v: new THREE.Vector3(p.x + t.out * Math.cos(p.ry), p.y, p.z - t.out * Math.sin(p.ry)) });
+  });
+  return out;
+}
+function edPlacementAt(node, tid) {   // where a new part goes on a node (or null if it cannot attach there)
+  const P = ED.craft.parts, q = P[node.i], qt = T[q.t], t = T[tid];
+  if (t.radial) return null;
+  if (node.n === 't') return t.nodes.includes('b') ? { t: tid, x: q.x, y: q.y + qt.h, z: q.z, ry: 0, p: node.i, n: 't' } : null;
+  if (node.n === 'b') { if (!t.nodes.includes('t')) return null; const y = t.enclose && qt.eng && t.h >= qt.h ? q.y + qt.h - t.h : q.y - t.h; return { t: tid, x: q.x, y, z: q.z, ry: 0, p: node.i, n: 'b' }; }
+  if (node.n === 'o') { if (!t.surf) return null; const o = qt.out + t.d / 2; return { t: tid, x: q.x + o * Math.cos(q.ry), y: q.y - t.h / 2, z: q.z - o * Math.sin(q.ry), ry: q.ry, p: node.i, n: 'o' }; }
+  return null;
+}
+function edSurfacePlacement(i, hitLocal, tid) {   // radial part on the side of part i
+  const q = ED.craft.parts[i], qt = T[q.t]; if (!qt.surf || qt.radial) return null;
+  const a = Math.atan2(-(hitLocal.z - q.z), hitLocal.x - q.x), r = qt.d / 2, y = clamp(hitLocal.y, q.y + 0.3, q.y + qt.h - 0.3);
+  return { t: tid, x: q.x + r * Math.cos(a), y, z: q.z - r * Math.sin(a), ry: a, p: i, n: 's' };
+}
+function edSymCopies(pl) {   // N-fold copies about the craft axis; off-axis parents use their own symmetric counterparts
+  const N = ED.sym, out = [pl], P = ED.craft.parts; if (N < 2) return out;
+  const par = P[pl.p], onAxis = Math.hypot(par.x, par.z) < 0.01;
+  if (Math.hypot(pl.x, pl.z) < 0.01) return out;
+  for (let k = 1; k < N; k++) {
+    const a = 2 * Math.PI * k / N, c = Math.cos(a), s = Math.sin(a), x = pl.x * c + pl.z * s, z = -pl.x * s + pl.z * c;
+    let p = pl.p;
+    if (!onAxis) { const px = par.x * c + par.z * s, pz = -par.x * s + par.z * c; p = P.findIndex(o => o.t === par.t && Math.abs(o.x - px) < 0.05 && Math.abs(o.z - pz) < 0.05 && Math.abs(o.y - par.y) < 0.05); if (p < 0) continue; }
+    out.push({ ...pl, x, z, ry: pl.ry + a, p });
+  }
+  return out;
+}
+function edFits(list) {   // no overlap between stack-type bodies; keep clear of the gantry (9 m from the axis)
+  const P = ED.craft.parts, body = p => !T[p.t].radial;
+  for (const a of list) {
+    const ta = T[a.t], ra = ta.radial ? 0.3 : ta.d / 2, [a0, a1] = partSpan(a);
+    if (Math.hypot(a.x, a.z) + ra > 9) return false;
+    if (!body(a)) continue;
+    for (const [j, b] of P.entries()) {
+      if (!body(b) || j === a.p) continue;
+      if (T[a.t].enclose && T[b.t].eng && P[a.p] === b) continue;
+      const tb = T[b.t], [b0, b1] = partSpan(b);
+      if (Math.min(a1, b1) - Math.max(a0, b0) > 0.02 && Math.hypot(a.x - b.x, a.z - b.z) < ra + tb.d / 2 - 0.02) return false;
+    }
+  }
+  return true;
+}
+function edPointer() {   // ray from the mouse (PC) or the right controller (VR) -> panel hover or placement ghost
+  const xr = renderer.xr.isPresenting;
+  if (xr) { const c = XR.rightRay; if (!c) return; c.updateMatrixWorld(); ED.ray.ray.origin.setFromMatrixPosition(c.matrixWorld); ED.ray.ray.direction.set(0, 0, -1).transformDirection(c.matrixWorld); }
+  else ED.ray.setFromCamera(ED.ndc, camera);
+  ED.ray.far = 400;
+  const ph = ED.panel && ED.ray.intersectObject(ED.panel.mesh)[0];
+  ED.overPanel = !!ph; ED.panelUV = ph ? ph.uv : null;
+  ED.hover = -1;
+  if (ph) return edGhost(null);
+  const hits = ED.ray.intersectObjects(ED.meshes, true); ED.hover = hits.length ? hits[0].object.userData.i : -1;
+  if (!ED.sel) return edGhost(null);
+  let pl = null;
+  if (!ED.craft.parts.length) pl = { t: ED.sel, x: 0, y: 0, z: 0, ry: 0, p: -1, n: '' };
+  else if (T[ED.sel].radial) { if (hits.length) pl = edSurfacePlacement(ED.hover, ED.group.worldToLocal(hits[0].point.clone()), ED.sel); }
+  else {   // nearest open node to the ray, within a screen-ish tolerance
+    let best = null, bd = Infinity; const o = ED.ray.ray.origin;
+    for (const nd of edNodes()) { const w = ED.group.localToWorld(nd.v.clone()), d = ED.ray.ray.distanceToPoint(w), tol = 0.8 + 0.035 * w.distanceTo(o); if (d < tol && d < bd) { const q = edPlacementAt(nd, ED.sel); if (q) { bd = d; best = q; } } }
+    pl = best;
+  }
+  edGhost(pl);
+}
+function edGhost(pl) {   // translucent preview of the part and its symmetry copies (rebuilt only when it moves)
+  const key = pl ? [pl.t, pl.p, pl.n, pl.x.toFixed(2), pl.y.toFixed(2), pl.z.toFixed(2), ED.sym].join() : '';
+  if (key === ED.ghostKey) return; ED.ghostKey = key;
+  disposeGroup(ED.ghost); ED.place = []; ED.placeOk = false; if (!pl) return;
+  ED.place = edSymCopies(pl); ED.placeOk = edFits(ED.place);
+  for (const q of ED.place) { const g = mergeByMat([partGeo(q)]); g.traverse(o => { if (o.isMesh) o.material = ED.placeOk ? GHOST_MAT : GHOST_BAD; }); ED.ghost.add(g); }
+}
+function edClick() {   // place the ghost (with its symmetry copies)
+  if (!ED.place.length || !ED.placeOk) return;
+  const sym = ED.place.length > 1 ? ED.symId++ : 0, P = ED.craft.parts;
+  for (const q of ED.place) {
+    if (sym) q.sym = sym;
+    if (ED.craft.manual && (T[q.t].eng || T[q.t].act)) q.st = Math.max(-1, ...P.map(o => Number.isFinite(o.st) ? o.st : -1)) + 1;
+    P.push(q);
+  }
+  ED.ghostKey = '#'; edChanged();
+}
+function edDelete(i) {   // remove a part, its children and its symmetric counterparts
+  const P = ED.craft.parts; if (i < 0 || i >= P.length) return;
+  const kill = new Set(), add = k => { if (kill.has(k)) return; kill.add(k); P.forEach((o, j) => { if (o.p === k) add(j); }); };
+  add(i); if (P[i].sym) P.forEach((o, j) => { if (o.sym === P[i].sym) add(j); });
+  const map = new Map(); const keep = P.filter((o, j) => !kill.has(j));
+  P.forEach((o, j) => { if (!kill.has(j)) map.set(j, map.size); });
+  for (const o of keep) o.p = o.p >= 0 ? (map.has(o.p) ? map.get(o.p) : -1) : -1;
+  if (keep.length && !keep.some(o => o.p < 0)) keep[0].p = -1;
+  ED.craft.parts = keep; ED.hover = -1; ED.ghostKey = '#'; edChanged();
+}
+function edMoveToStage(idxs, s) {   // drag-and-drop in the staging list (manual staging from then on)
+  const P = ED.craft.parts, cc = ED.stats.cc;
+  if (!ED.craft.manual) { for (const q of cc.parts) if (q.i >= 0 && q.st >= 0) P[q.i].st = q.st; ED.craft.manual = true; }
+  for (const i of idxs) P[i].st = s;
+  const used = [...new Set(P.filter(o => Number.isFinite(o.st) && o.st >= 0 && (T[o.t].eng || T[o.t].act)).map(o => o.st))].sort((a, b) => a - b);
+  for (const o of P) if (Number.isFinite(o.st)) o.st = used.indexOf(o.st);
+  edChanged();
+}
+function edLaunch() {
+  LAUNCH_CRAFT = JSON.parse(JSON.stringify(ED.craft)); edExit(); resetVessel(); board();
+  if (NET.live) netSend({ t: 'craft', craft: craftSpec() }, true);
+  note('Rolled out to ' + C.pads[myPad].name + ' — Space to ignite, G for ascent assist');
+}
+
+// ---- panel: one canvas, hit regions shared by mouse and controller ray
+const PW = 800, PH_ = 1300;
+function edPanelInit() {
+  const cv = document.createElement('canvas'); cv.width = PW; cv.height = PH_;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(PW / PH_, 1), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, fog: false }));
+  mesh.renderOrder = 1e4; ED.panel = { cv, ctx: cv.getContext('2d'), tex, mesh, hits: [] };
+}
+function edPanelPlace() {   // PC: left side of the screen (camera child). VR: on the left controller.
+  const m = ED.panel.mesh, xr = renderer.xr.isPresenting, want = xr ? XR.leftGrip : camera;
+  if (m.parent !== want && want) want.add(m);
+  m.visible = mode === 'build';
+  if (xr) { m.scale.setScalar(0.34); m.position.set(0.02, 0.06, -0.12); m.rotation.set(-1.0, 0, 0); }
+  else { const d = 0.6, vh = 2 * d * Math.tan(camera.fov * D2R / 2), s = vh * 0.94; m.scale.setScalar(s); m.position.set(-vh * camera.aspect / 2 + s * PW / PH_ / 2 + 0.01, 0, -d); m.rotation.set(0, 0, 0); }
+}
+function edPanelDraw() {
+  if (!ED.panel) return;
+  const g = ED.panel.ctx, H = ED.panel.hits; H.length = 0;
+  const btn = (x, y, w, h, label, act, on, extra) => { g.fillStyle = on ? '#9a9a9a' : '#3a3a3a'; g.fillRect(x, y, w, h); g.strokeStyle = '#777'; g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    g.fillStyle = on ? '#111' : '#e6e6e6'; g.fillText(label, x + 8, y + h / 2 + 7, w - 14); H.push(Object.assign({ x, y, w, h, act }, extra)); };
+  g.clearRect(0, 0, PW, PH_); g.fillStyle = 'rgba(20,20,20,0.88)'; g.fillRect(0, 0, PW, PH_); g.font = '20px monospace';
+  g.fillStyle = '#e6e6e6'; g.font = 'bold 24px monospace'; g.fillText('HANGAR · ' + ED.craft.name, 14, 36, PW - 28); g.font = '20px monospace';
+  H.push({ x: 0, y: 0, w: PW, h: 50, act: () => { if (renderer.xr.isPresenting) return; const n = prompt('Craft name:', ED.craft.name); if (n?.trim()) { ED.craft.name = n.trim().slice(0, 40); edChanged(); } } });
+  TABS.forEach((tb, i) => btn(10 + i * 196, 58, 190, 44, tb, () => { ED.tab = i; edPanelDraw(); }, ED.tab === i));
+  g.fillStyle = '#bbb'; g.fillText('Size', 14, 140); g.fillText('Sym', 470, 140);
+  SIZES.forEach((d, i) => btn(80 + i * 120, 112, 112, 40, d + ' m', () => { ED.size = d; edPanelDraw(); }, ED.size === d));
+  [1, 2, 3, 4, 6].forEach((n, i) => btn(520 + i * 54, 112, 48, 40, '×' + n, () => { ED.sym = n; ED.ghostKey = '#'; edPanelDraw(); }, ED.sym === n));
+  g.font = '18px monospace';   // one row per part; size-graded parts show the chosen size only
+  const list = Object.values(T).filter(t => t.tab === ED.tab && (t.radial || (t.sz ?? t.d) === ED.size || !Object.values(T).some(o => o !== t && o.name === t.name)));
+  list.slice(0, 18).forEach((t, i) => btn(10, 162 + i * 27, PW - 20, 25, `${t.name}${t.radial ? '' : ' · ' + (t.sz ?? t.d) + ' m'} · ${((t.dry + (t.prop || 0) + (t.mono || 0)) / 1000).toFixed(2)} t`, () => { ED.sel = ED.sel === t.id ? '' : t.id; ED.ghostKey = '#'; edPanelDraw(); }, ED.sel === t.id));
+  g.font = '20px monospace';
+  // stats
+  const S = ED.stats; let y = 672;
+  g.fillStyle = '#e6e6e6';
+  const dvv = S.vac.reduce((a, b) => a + b.dv, 0), dvs = S.sl.reduce((a, b) => a + b.dv, 0);
+  g.fillText(`Mass ${(S.m / 1000).toFixed(1)} t · ${S.n} parts · crew ${S.crew}`, 14, y); y += 26;
+  g.fillText(`Δv ${dvv.toFixed(0)} m/s vac · ${dvs.toFixed(0)} sea level`, 14, y); y += 26;
+  g.fillStyle = '#bbb'; g.fillText('CoM sphere · CoP box (keep it below CoM or rely on gimbal) · CoT cone', 14, y, PW - 28); y += 28;
+  S.vac.slice(0, 5).forEach((b, i) => { g.fillStyle = '#e6e6e6'; g.fillText(`burn ${i + 1} (stage ${b.s}) Δv ${b.dv.toFixed(0)} m/s · TWR ${(S.sl[i]?.twr ?? b.twr).toFixed(2)} · ${b.t.toFixed(0)} s`, 14, y, PW - 28); y += 24; });
+  // staging list: chips (symmetry groups) dragged between stage rows
+  y = 860; g.fillStyle = '#bbb'; g.fillText('Staging (drag chips between stages; stage 0 fires first)', 14, y); y += 10;
+  const cc = S.cc, rows = Math.min(cc.nStages + 1, 7), rh = Math.min(44, 270 / rows);
+  for (let s = 0; s < rows; s++) {
+    const ry = y + s * rh; g.fillStyle = '#2a2a2a'; g.fillRect(10, ry, PW - 20, rh - 4); g.fillStyle = '#bbb'; g.fillText(s < cc.nStages ? 'S' + s : 'new', 16, ry + rh / 2 + 6);
+    H.push({ x: 10, y: ry, w: PW - 20, h: rh - 4, drop: s });
+    const chips = new Map();
+    for (const q of cc.parts) if (q.st === s && q.i >= 0) { const o = ED.craft.parts[q.i], k = o.sym ? 's' + o.sym : 'i' + q.i; if (!chips.has(k)) chips.set(k, { t: q.tp, idx: [] }); chips.get(k).idx.push(q.i); }
+    let x = 70; for (const c of chips.values()) {
+      const label = c.t.name.split(' (')[0].split(',')[0] + (c.idx.length > 1 ? ' ×' + c.idx.length : ''), w = Math.min(260, g.measureText(label).width + 18);
+      if (x + w > PW - 14) break; btn(x, ry + 3, w, rh - 10, label, null, ED.drag?.idx[0] === c.idx[0], { chip: c.idx }); x += w + 6;
+    }
+  }
+  // actions
+  y = 1150;
+  btn(10, y, 190, 42, 'Auto stage', () => { ED.craft.manual = false; for (const o of ED.craft.parts) delete o.st; edChanged(); });
+  btn(206, y, 390, 42, 'Preset ▸ ' + PRESETS[ED.preset]().name, () => { ED.craft = PRESETS[ED.preset](); ED.preset = (ED.preset + 1) % PRESETS.length; edChanged(); });
+  btn(602, y, 188, 42, 'New', () => { ED.craft = { name: 'My rocket', parts: [], manual: false }; edChanged(); });
+  const saved = storeGet(STORE.list) || {}, names = Object.keys(saved); ED.slot = names.length ? ED.slot % names.length : 0;
+  btn(10, y + 48, 190, 42, 'Save', () => { const L = storeGet(STORE.list) || {}; L[ED.craft.name] = ED.craft; storeSet(STORE.list, L); note('Saved: ' + ED.craft.name); edPanelDraw(); });
+  btn(206, y + 48, 390, 42, names.length ? `Load ▸ ${names[ED.slot]}` : 'Load (nothing saved)', () => { if (!names.length) return; const c = saved[names[ED.slot]]; ED.slot++; if (craftValid(c)) { ED.craft = c; edChanged(); } });
+  btn(602, y + 48, 188, 42, 'Delete saved', () => { if (!names.length) return; const L = storeGet(STORE.list) || {}; delete L[names[ED.slot % names.length]]; storeSet(STORE.list, L); edPanelDraw(); });
+  btn(10, y + 96, 586, 44, `LAUNCH ▸ ${C.pads[myPad].name}`, () => { if (!ED.craft.parts.length) return note('Nothing to launch'); edLaunch(); }, true);
+  btn(602, y + 96, 188, 44, 'Exit hangar', edExit);
+  ED.panel.tex.needsUpdate = true;
+}
+function edPanelHit() { if (!ED.panelUV) return null; const x = ED.panelUV.x * PW, y = (1 - ED.panelUV.y) * PH_; for (let i = ED.panel.hits.length - 1; i >= 0; i--) { const h = ED.panel.hits[i]; if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return h; } return null; }
+function edPress() {   // mouse button / trigger down
+  const h = edPanelHit();
+  if (h?.chip) { ED.drag = { idx: h.chip }; edPanelDraw(); return; }
+  if (h?.act) { h.act(); return; }
+  if (!ED.overPanel) edClick();
+}
+function edRelease() {   // mouse button / trigger up: finish a chip drag
+  if (!ED.drag) return;
+  const h = ED.panel.hits.filter(o => o.drop !== undefined).find(o => { const x = (ED.panelUV?.x ?? -1) * PW, y = (1 - (ED.panelUV?.y ?? 0)) * PH_; return x >= o.x && x <= o.x + o.w && y >= o.y && y <= o.y + o.h; });
+  const idx = ED.drag.idx; ED.drag = null;
+  if (h) edMoveToStage(idx, h.drop); else edPanelDraw();
+}
+function edFly(dt) {   // free camera inside the assembly building
+  const c = ED.cam, sp = (keys.has('ShiftLeft') || keys.has('ShiftRight') || WALK.run ? 30 : 9) * dt;
+  let fx = WALK.x, fz = WALK.z, up = WALK.up || 0;
+  if (!fx && !fz) { if (keys.has('KeyW')) fz -= 1; if (keys.has('KeyS')) fz += 1; if (keys.has('KeyA')) fx -= 1; if (keys.has('KeyD')) fx += 1; }
+  if (keys.has('Space') || keys.has('KeyE')) up += 1; if (keys.has('KeyC') || keys.has('KeyQ')) up -= 1;
+  const yaw = renderer.xr.isPresenting ? WALK.yaw : c.yaw, co = Math.cos(yaw), si = Math.sin(yaw);
+  c.x += (fx * co + fz * si) * sp; c.z += (-fx * si + fz * co) * sp; c.y += up * sp;
+  c.x = clamp(c.x, C.VX - 75, C.VX + 120); c.z = clamp(c.z, -105, 105); c.y = clamp(c.y, 1, 155);
+}
+
 // =============================================================== simulation driver: one shared clock and warp
 let accT = 0, assistT = 0, warpNote = '';
 function warpCap() {   // highest warp this player's situation allows, and why
   const st = vessel.status, r = vessel.r, alt = Math.hypot(r[0], r[1], r[2]) - RE;
   const thrusting = vessel.thrust > 0 || vessel.releaseT > 0;
-  if (mode === 'foot') return [PHYS_WARP_MAX, 'on foot'];
+  if (mode !== 'flight') return [PHYS_WARP_MAX, mode === 'foot' ? 'on foot' : 'in the hangar'];
   if (st === 'flight' && thrusting) return [PHYS_WARP_MAX, 'thrusting'];
   if (st === 'flight' && alt < ATM_TOP) return [PHYS_WARP_MAX, 'in atmosphere'];
   if (st === 'pad' && thrusting) return [PHYS_WARP_MAX, 'engines lit'];
@@ -1247,9 +1843,10 @@ function place() {
   complexRoot.position.copy(SITE_O).applyQuaternion(earthQ).sub(origin); complexRoot.quaternion.copy(complexQ);
   // camera in ECI (Float64), then rebase the origin when it wanders > 2 km
   const xr = renderer.xr.isPresenting;
-  if (mode === 'foot') {   // XR: rig on the feet, the headset adds real head height and turn
-    _a.set(P.x, P.feet + (xr ? 0 : 1.68), P.z).applyQuaternion(complexQ); camECI.copy(SITE_O).applyQuaternion(earthQ).add(_a);
-    _q.setFromEuler(_eul.set(xr ? 0 : P.pitch, P.yaw, 0, 'YXZ'));
+  if (mode !== 'flight') {   // XR: rig on the feet (hangar: eye height at the build camera), the headset adds real head height and turn
+    const B = mode === 'build', c = ED.cam;
+    _a.set(B ? c.x : P.x, B ? c.y - (xr ? 1.6 : 0) : P.feet + (xr ? 0 : 1.68), B ? c.z : P.z).applyQuaternion(complexQ); camECI.copy(SITE_O).applyQuaternion(earthQ).add(_a);
+    _q.setFromEuler(_eul.set(xr ? 0 : B ? c.pitch : P.pitch, B ? c.yaw : P.yaw, 0, 'YXZ'));
     (xr ? rig : camera).quaternion.copy(complexQ).multiply(_q);
   } else {
     const r = vessel.r; _b.set(r[0], r[1], r[2]).normalize();               // radial up at the vessel
@@ -1268,13 +1865,17 @@ function place() {
   }
   // vessel
   vessel.root.position.set(vessel.r[0] - origin.x, vessel.r[1] - origin.y, vessel.r[2] - origin.z); vessel.root.quaternion.copy(vessel.q);
-  vessel.inner.position.y = -vessel.yCom;
-  let e = null; if (vessel.throttle > 0) for (const p of vessel.parts) if (p.eng && p.lit && vessel.pool[p.g] > 0) { e = p; break; }
-  flame.visible = !!e && vessel.status !== 'destroyed';
-  if (flame.visible) {
-    const alt = Math.hypot(vessel.r[0], vessel.r[1], vessel.r[2]) - RE, spread = 1 + 2.5 * (1 - Math.exp(-alt / 15000));
-    const L = (e.g === 0 ? 18 : 12) * (0.5 + 0.5 * vessel.throttle);
-    flame.position.set(0, e.y, 0); flame.scale.set(e.d / 2 * 0.8 * spread, L, e.d / 2 * 0.8 * spread);
+  vessel.inner.position.copy(vessel.com).negate();
+  const vAlt = Math.hypot(vessel.r[0], vessel.r[1], vessel.r[2]) - RE, live = vessel.status !== 'destroyed';
+  let nf = 0;
+  if (live && vessel.thrust > 0) for (const e of vessel.parts) if (e.on) flameSet(flameAt(vessel, nf++), e, e.eng.solid ? 1 : vessel.throttle, vAlt);
+  for (let i = nf; i < vessel.flames.length; i++) vessel.flames[i].visible = false;
+  for (const ch of vessel.chutes) {   // canopy over the chute on its riser, sized by the filled area (Cd 0.8)
+    const open = live && ch.state === 'open'; if (!open && !ch.canopy) continue;
+    if (!ch.canopy) { ch.canopy = new THREE.Mesh(CANOPY_GEO, MAT.inter); vessel.inner.add(ch.canopy); vessel.canopies.push(ch.canopy); }
+    ch.canopy.visible = open; if (!open) continue;
+    const rf = Math.sqrt(ch.tp.chute.cda / 0.8 / Math.PI), r = Math.max(0.3, rf * ch.fill);
+    ch.canopy.position.set(ch.cx, ch.y + ch.h + 1.4 * rf + 2, ch.cz); ch.canopy.scale.set(r, 0.6 * r, r);
   }
   for (const d of debris) { d.root.position.set(d.r[0] - origin.x, d.r[1] - origin.y, d.r[2] - origin.z); d.root.quaternion.copy(d.q); }
   // Earth
@@ -1302,16 +1903,32 @@ const fmtT = s => !isFinite(s) ? '—' : s > 3600 ? `${(s / 3600) | 0}h ${((s % 
 function updateHud(warp) {
   const w = `T+${fmtT(simT)}  warp ${warp}×${warp !== WARPS[warpIdx] ? ` (asked ${WARPS[warpIdx]}×: ${warpNote})` : ''}`;
   const mp = NET.peer ? `\nMP ${NET.status}${NET.live ? ` · other ${NET.remDev.toUpperCase()} · ping ${NET.rtt.toFixed(0)} ms` : ''}` : '\nN: multiplayer';
+  hud.style.display = mode === 'build' ? 'none' : 'block';   // the hangar panel takes the left side
+  if (mode === 'build') {
+    const S = ED.stats;
+    hud2.textContent = `HANGAR — ${ED.craft.name}\n${(S.m / 1000).toFixed(1)} t · ${S.n} parts · ${S.cc.nStages} stages\n${ED.sel ? 'placing: ' + T[ED.sel].name : 'pick a part in the panel'}\n` +
+      (renderer.xr.isPresenting ? 'trigger click / drag · A remove · B symmetry · X size · Y exit' : 'click place · right-drag look · WASD/Space/C fly · X remove · Z symmetry · F exit') + mp;
+    if (ED.hover >= 0) hud2.textContent += '\nunder cursor: ' + T[ED.craft.parts[ED.hover].t].name;
+    hintEl.style.display = 'none';
+    if (renderer.xr.isPresenting) xrHud(hud2.textContent + '\n' + (msgT ? msgEl.textContent : '')); return;
+  }
   if (mode === 'foot') {
     hud.textContent = `ON FOOT\n${w}\nlocal ${P.x.toFixed(0)}, ${P.feet.toFixed(1)}, ${P.z.toFixed(0)} m (x east, z south)\nsun ${(sunElev() / D2R).toFixed(0)}° above horizon${mp}\nH: controls`;
-    hud2.textContent = `vehicle: ${vessel.status}`;
+    hud2.textContent = `${vessel.craft.name}: ${vessel.status}`;
     const h = interactables(); hintEl.style.display = h ? 'block' : 'none'; hintEl.textContent = h;
     if (renderer.xr.isPresenting) xrHud(hud.textContent + '\n' + h + '\n' + (msgT ? msgEl.textContent : '')); return;
   }
   hintEl.style.display = 'none';
   const r = vessel.r, v = vessel.v, rm = Math.hypot(r[0], r[1], r[2]), alt = rm - RE, o = elements(r, v);
   const vUp = (r[0] * v[0] + r[1] * v[1] + r[2] * v[2]) / rm, ux = v[0] - OMEGA * r[2], uy = v[1], uz = v[2] + OMEGA * r[0];
-  const p = P0 * atmosphere(alt) / RHO0, dv = dvReadout(p), weight = vessel.m * MU / (rm * rm);
+  const p = P0 * atmosphere(alt) / RHO0, weight = vessel.m * MU / (rm * rm);
+  let mono = 0, propLit = 0; const keysLit = new Set();
+  for (const g of new Set(vessel.parts.map(q => q.g))) mono += vessel.mono[g] || 0;
+  for (const q of vessel.parts) if (q.eng && q.lit) keysLit.add(q.g + ':' + q.eng.fuel);
+  for (const k of keysLit) propLit += vessel.pool[k];
+  const dv = dvSim(vessel.parts, vessel.chunks, vessel.pool, vessel.stageIdx, vessel.craft.nStages, p / P0, mono), dvTot = dv.reduce((a, b) => a + b.dv, 0);
+  const next = [...new Set(stageActions(vessel.stageIdx).map(q => (q.tp.eng ? 'ignite ' : q.tp.act === 'decouple' ? 'drop ' : q.tp.act === 'jettison' ? 'fairing ' : 'arm ') + q.tp.name.split(' (')[0].split(',')[0]))];
+  const chutes = vessel.chutes.map(c => c.state || 'stowed').join(' / ');
   const F = vessel.thrust, twr = F / weight;
   const A = vessel.assist;
   hud.textContent =
@@ -1328,17 +1945,18 @@ AoA ${(vessel.alpha / D2R).toFixed(1)}°   G ${vessel.gNow.toFixed(2)}`;
   hud2.textContent =
 `mass ${(vessel.m / 1000).toFixed(1)} t   thr ${(vessel.throttle * 100).toFixed(0)} %
 thrust ${(F / 1000).toFixed(0)} kN   TWR ${twr.toFixed(2)}
-Δv ${dv.tot.toFixed(0)} m/s  [${dv.out.map(x => x.toFixed(0)).join(' / ')}]
-prop ${[0, 1].map(g => vessel.pool[g] !== undefined && vessel.parts.some(q => q.g === g) ? (vessel.pool[g] / 1000).toFixed(1) + ' t' : '—').join(' / ')}
-mono ${(vessel.mono[2] ?? 0).toFixed(0)} kg  RCS ${vessel.rcsOn ? 'ON' : 'off'}
-SAS ${vessel.sasOn ? vessel.sas.toUpperCase() : 'off'}${A ? `  ASSIST ${A.phase.toUpperCase()}` : ''}
-next stage: ${['ignite S1', 'separate S1, ignite S2', 'separate capsule'][vessel.stageIdx] || '—'}${mp}`;
+Δv ${dvTot.toFixed(0)} m/s  [${dv.map(b => b.dv.toFixed(0)).join(' / ')}]
+prop (lit tanks) ${(propLit / 1000).toFixed(1)} t
+mono ${mono.toFixed(0)} kg  RCS ${vessel.rcsOn ? 'ON' : 'off'}
+power ${(vessel.ec / 3.6e6).toFixed(1)} / ${(vessel.ecMax / 3.6e6).toFixed(1)} kWh${vessel.gen > 0 ? ` +${(vessel.gen / 1000).toFixed(1)} kW` : ''}
+SAS ${vessel.sasOn ? vessel.sas.toUpperCase() : 'off'}${vessel.control ? '' : ' (no command part)'}${A ? `  ASSIST ${A.phase.toUpperCase()}` : ''}${chutes ? '\nchutes ' + chutes : ''}
+next stage ${vessel.stageIdx + 1}/${vessel.craft.nStages}: ${next.join(', ') || '—'}${mp}`;
   if (renderer.xr.isPresenting) xrHud(hud.textContent + '\n' + hud2.textContent + '\n' + (msgT ? msgEl.textContent : ''));
 }
 
 // =============================================================== boot + loop
-complexRoot = buildComplex(HATCH_REL);
-updateEarth(); resetVessel();
+complexRoot = buildComplex();
+updateEarth(); edInit(); resetVessel();
 { const q = new URLSearchParams(location.search); if (q.has('host')) begin(netHost, true); else if (q.get('join')) begin(() => netJoin(q.get('join')), true); }
 let last = performance.now();
 renderer.setAnimationLoop(t => {
@@ -1346,10 +1964,12 @@ renderer.setAnimationLoop(t => {
   if (mode === 'flight') readFlightInput(fdt); else IN.pitch = IN.yaw = IN.roll = 0;
   xrInput(fdt);
   if (mode === 'foot') updateFoot(fdt);
+  else if (mode === 'build') { edFly(fdt); edPanelPlace(); }
   else if (vessel.assist && (IN.pitch || IN.yaw)) { vessel.assist = null; note('Manual input — assist off'); }
   const warp = simulate(fdt);
   if (vessel.status === 'pad' || vessel.status === 'landed' || vessel.status === 'splashed') attachToEarth();
-  place(); netTick(fdt); remoteVessel(fdt); remoteAvatar();
+  place(); if (mode === 'build') { rig.updateMatrixWorld(true); complexRoot.updateMatrixWorld(true); edPointer(); }   // the site moves ~8 m a frame in ECI: pick with this frame's matrices
+  netTick(fdt); remoteVessel(fdt); remoteAvatar();
   if (t > hudT) { hudT = t + 100; updateHud(warp); }
   if (msgT && t > msgT) { msgEl.style.display = 'none'; msgT = 0; }
   renderer.render(scene, camera);
@@ -1360,7 +1980,8 @@ if (TEST) window.__sim = { vessel, C, P, ORB, elements, stage, board, keys, debr
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } },
   coast(sec) { keplerStep(vessel.r, vessel.v, sec); simT += sec; updateEarth(); },
   walk(code, sec) { keys.add(code); const n = Math.round(sec * 60); for (let i = 0; i < n; i++) updateFoot(1 / 60); keys.delete(code); },
-  liftKey, surfaceBelow, mode: () => mode, NET, origin, patches, netHost, netJoin, myPad: () => myPad, warp: () => NET.effW, get av() { return NET.av; }, get rv() { return NET.rv; }, warpIdx: v => warpIdx = v, setCam(p, y, d) { camPitch = p; camYaw = y; camDist = d; } };
+  liftKey, surfaceBelow, mode: () => mode, ED, PRESETS, compileCraft, dvSim, poolsOf, edEnter, edExit, edLaunch, edPress, edRelease, edDelete, edNodes, edPointer, interact,
+  setCraft(c) { LAUNCH_CRAFT = c; resetVessel(); }, NET, origin, patches, netHost, netJoin, myPad: () => myPad, warp: () => NET.effW, get av() { return NET.av; }, get rv() { return NET.rv; }, warpIdx: v => warpIdx = v, setCam(p, y, d) { camPitch = p; camYaw = y; camDist = d; } };
 </script>
 </body>
 </html>

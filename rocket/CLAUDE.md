@@ -98,8 +98,14 @@ Fixed in pass 1:
 - Hold-down realism without frustration: ignition first, clamps release after 2.5 s only if TWR > 1 ("clamps held" message otherwise).
 - Time warp silently capped → HUD says why (thrusting / atmosphere / on foot) and on-rails warp drops to 4× when you hit the atmosphere.
 
+Fixed in pass 2:
+- Nobody must build before flying: 3 stock presets (Falcon-class 3-crew, Atlas-class 1-crew + 2 SRB, sounding hop drone with chutes), the last design is the default launch craft.
+- Unstable designs flew too well → CoP + aero torque (slender-body nose force, crossflow at the area centroid, fin lift, chute pull), off-axis thrust torque; editor shows CoM / CoP / CoT markers.
+- Editor misplacement → snap nodes only (stack t/b, separator o, radial hull sides), overlap and 9 m gantry clearance check, ghost dark when it does not fit, delete takes the subtree and symmetry partners.
+- Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
+
 Planned (each later pass must add its part):
-- Pass 2: stock craft presets (Falcon-class, Saturn-class, small sounding rocket) so nobody must build before flying; CoP vector + aero torque (today drag acts at the CoM, so unstable designs fly too well); part costs.
+- Pass 2 leftovers: part costs (career budget), a staging warning when a stage drops the only command part.
 - Pass 3: quicksave / quickload of the flight (F5 / F9), not just the craft; manoeuvre nodes; landing assist for boosters; heat on leading parts only.
 - Replayability: mission board in the bunker with seeded contracts (orbit X with inclination Y, rendezvous with a staged booster, splash inside a recovery box, land a booster on the pad, payload to GTO), score by Δv spent and accuracy, personal records in localStorage; random launch weather (winds aloft, gusts at max-Q) and launch windows; optional failures (engine-out, ignition limits, valve sticks) as an Engineering+ toggle.
 - Interiors / VR (pass 4): long ascents seated in VR need comfort (fixed horizon option, vignette), and a cockpit view of the HUD numbers.
@@ -123,3 +129,11 @@ Planned (each later pass must add its part):
 - Aerial haze: FogExp2, ~40 km visibility at sea level, scaled by air density at the camera, off above 100 km; colour = sky.
 - Rainforest scatter: one InstancedMesh, up to 9000 trees 24-40 m (lowland canopy), 1.8 km round the viewer, off the complex and shore, re-planted every 300 m; hidden above 20 km.
 - Fast travel 6 = first water due east (~6.3 km).
+
+### Pass 2: parts, hangar editor, aero (done; in-game check needed)
+- Catalog (49 parts, sizes 1.25 / 2.5 / 3.75): LF/OX and LH2/LOX tanks S/M/J (bulk density 1030 / 344 kg/m³, real dry fractions), Merlin / RD-180 / 9-Merlin cluster / RL-10 / J-2 / Merlin-Vac classes, GEM-40 SRB, Black Brant sounding motor, RCS quad, monoprop, pod (Mercury), capsule (Dragon, heat shield), hab + airlock, cupola, drone ring, decouplers, interstages (enclose the engine), nose, fairing (procedural shell), docks, radial separator, delta / grid fins, struts, drogue + reefed main chutes (1 / 2 / 4 × 35 m), legs, solar (shadow-aware), batteries.
+- Craft = parts tree JSON (localStorage `fmttm.craft.current.v1`, saves `fmttm.crafts.v1`). compileCraft → chunks (separable pieces) + stages. Vessel: 3D CoM, principal inertia (parallel axis), Euler with ext torque, power needed for SAS, uncrewed G limit 15 / crewed 9 (+1 per strut, max +6).
+- Drag: nose-first 0.35 / blunt 0.8, tail-first heat shield 1.3 / base 1.0, crossflow sin²α, chutes fill over 2 s / 6 s (reefing), cut at touchdown.
+- Hangar: F at the console on the VAB floor (fast travel 3). Craft stands 1:1 on the launcher platform. One canvas panel: PC on the left of the screen (free cursor, right-drag look, WASD fly), VR on the left controller with a right-hand ray. LAUNCH rolls out to your pad; the crew arm swings to the gantry level of the hatch (gates close the other levels).
+- Multiplayer v2 (`NET_PROTO` 2): craft JSON on hello / launch, compiled on the other side; packets carry CoM, attached chunks, burning engines (flames per engine), other pad's crew arm follows their craft.
+- Tested headless: Falcon 206 × 194 km (max-Q 45 kPa), Atlas 200 × 193 km (liftoff 1.6 G, max-Q 42 kPa), sounding hop 27 km, chutes ~1.7 G, touchdown 2.3 m/s; editor by real mouse clicks (panel, nodes, radial ×4, delete subtree, launch); multiplayer remote error 0.1-0.2 m, remote arm + flames.
