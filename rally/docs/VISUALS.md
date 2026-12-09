@@ -103,6 +103,9 @@ rally photos before it is called done.
   next LOD, Quest the cheapest), taken from the vegetation pool's unculled band lists, so trees behind or beside the
   camera still shade the road. Quest numbers at the start of seed 1977 (forest, chase cam): main pass 193 calls /
   0.76 M tris; cascade 0 128 calls / 0.25 M; cascade 1 (every 2nd frame) 105 calls / 0.38 M.
+- Car square (light 0 when q.carShadow > 0): the car alone, in a 6.6 m square snapped to whole texels, rendered every
+  frame and multiplied onto the frustum cascades' result; the frustum cascades leave the car out. Quest, seed 1977 km 4
+  chase (headless, per frame incl. lazy cascades): shadow passes 82 -> 53 calls, 0.31 -> 0.20 M tris; car square 8 calls / 0.07 M.
 - Bench for quick checks: `tools/lighttest.html?cam=near|far|top|low&sun=<elev>,<az>&weather=..&real&wet=1&terrcast`
   (the game's sky / look / road / terrain on a small scene, seconds instead of a full stage load).
 
