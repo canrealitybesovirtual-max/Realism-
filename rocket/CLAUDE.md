@@ -4,7 +4,7 @@
 Fly Me to the Moon is a first-person rocket engineering and spaceflight sandbox for PC and VR where you build a ship from the hangar floor up, inspect it at 1:1 scale, climb inside the hatch, and launch into a living, procedurally generated solar system governed by realistic orbital physics. Whether you aim for the Moon, slingshot past it toward distant planets and deep space, or navigate fiery Earth re-entries, it balances tactile aerospace realism and walkable zero-G ship interiors with an instant creative mode so you can either engineer serious interplanetary missions or strap together an absurd contraption just to see how far it goes.
 Game bible (shared doc): https://claude.ai/artifact/UwCz7M7ctDbXDHkKhfQNKF
 
-## Multiplayer rules (PC and VR cross-play, must stay compatible)
+## Multiplayer rules (PC, VR and phone cross-play, must stay compatible)
 - One protocol for every device (`NET_PROTO`; bump it on ANY message or physics-constant change; a mismatch refuses the link with "both reload").
 - Device-independent data only: people in the site-local frame (head pose; VR adds hand poses, PC hands are drawn at the sides), vessels in ECI (Earth-fixed when attached), craft as a parts list. Never send screen, input or device-specific values.
 - The host owns the clock (simT) and the effective warp = lowest of every player's request and situation cap. Joiners steer their clock onto the host's (jump when not flying, slew when flying).
@@ -127,7 +127,6 @@ Planned (each later pass must add its part):
 - `assets/earth_dem.bin.gz` (2.7 MB) from NOAA ETOPO1 (public domain) via ERDDAP, built by `tools/make_dem.py`: global 0.1° grid + 1' grid within ±4° of the site, row-delta int16, ocean = -1. Fractal detail below grid scale (also roughens coasts; open ocean gets none, so no fake islands). The complex footprint (FLAT) is levelled to the site's real height with a 400 m blend.
 - Five tangent-plane rings (4 / 24 / 150 / 900 / 5000 km, ~96² cells, own origins), each hiding with altitude; an outer ring cuts its hole round the inner ring's current centre. Rebuild ~5 ms, only when a ring crosses its snap (size/8). Far shell 384 × 192 for whole-Earth views.
 - Aerial haze: FogExp2, ~40 km visibility at sea level, scaled by air density at the camera, off above 100 km; colour = sky.
-- Rainforest scatter: one InstancedMesh, up to 9000 trees 24-40 m (lowland canopy), 1.8 km round the viewer, off the complex and shore, re-planted every 300 m; hidden above 20 km.
 - Fast travel 6 = first water due east (~6.3 km).
 
 ### Pass 2: parts, hangar editor, aero (done; in-game check needed)
@@ -143,3 +142,8 @@ Planned (each later pass must add its part):
 - Motion: the user's baked Mixamo locomotion `../cqc/models/anim/mocap.json` (8 directions x walk / run / sprint + idle), blended by real speed and direction, phase advanced by stride so feet do not slide; two-bone leg IK to the clip ankles + knee poles. The rifle low-ready lean is eased to an upright walk (swing-twist: lean x0.35-0.6, facing kept).
 - Head from the head pose; VR hands by arm IK (0 cm error tested); PC arms swing against the legs; a lower head (VR crouch) drops the hips up to 0.5 m. Body yaw follows the head when moving or past ~50 degrees.
 - Tested headless: all gaits + crouch + hands screenshots; multiplayer avatar 0.1 m from the other player. No protocol change (NET_PROTO 2).
+
+### Terrain relief + phone version (done; in-game check needed)
+- User: no trees (removed; never add scatter unasked). Terrain flat only at the complex, then gentle hills: `hills()` two fbm bands (4 km, 1.2 km) up to ~130 m, land only, shore-tapered, rising from the levelled footprint to full size ~4 km out. Measured slopes: mean 1.8 deg, max ~10 deg.
+- Phones / tablets (`MOBILE` = coarse pointer, or `?mobile`): left thumb stick (rim = run), right thumb drag look, pinch zoom in flight, per-mode buttons that call `keyAction` (one input path for keys and touch). Hangar: panel 2x size, tap buttons, drag to scroll, chips drag, tap the 3D view to place; stick moves right. Pixel ratio 1.5, fullscreen + landscape on Play, VR button hidden without WebXR.
+- `NET_PROTO` 3: device 'phone' in hello / packets (phones join PC / VR games the same way). Tested headless on an emulated Pixel 7 (touch events): walk, look, buttons, travel, board, hangar tap / scroll; multiplayer, editor mouse test, no page errors.

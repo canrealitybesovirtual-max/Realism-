@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Fly Me to the Moon — Pass 2 (grey-box)</title>
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#000;font:13px/1.35 ui-monospace,Consolas,monospace;color:#ddd}
@@ -17,6 +17,7 @@ canvas{display:block}
 #help{display:none}
 button,input{font:inherit;padding:6px 12px;background:#333;color:#eee;border:1px solid #666}
 h1{font-size:18px;margin:0 0 10px}
+@media (pointer:coarse){#start>div{font-size:11px;max-height:90vh;overflow:auto;padding:12px 16px}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 </head>
@@ -25,6 +26,7 @@ h1{font-size:18px;margin:0 0 10px}
 <div id="start"><div><h1>Fly Me to the Moon — grey-box</h1><button id="bSolo">Play</button>  <button id="bHost">Host multiplayer</button>  <input id="iCode" size="5" maxlength="4" placeholder="code"> <button id="bJoin">Join</button>
 PC and VR play together: host on one, join with the 4-digit code on the other, then press ENTER VR in the headset.
 H shows all controls. N opens multiplayer in game.
+Phone / tablet: hold it sideways. Left thumb stick (push to the rim to run), right thumb drag to look (pinch zoom in flight), buttons on the right.
 Crew figure: "Cooper" by Julien Hondaa, CC BY-SA 4.0 (adapted: rigged, grey). Motion: Mixamo locomotion.
 
 On foot: WASD walk, Shift run, mouse look, E/Q elevator up/down (or call),
@@ -120,13 +122,23 @@ function terrainRaw(la, lo) {   // degrees -> height above sea level (<= 0 ocean
 }
 const SU = new THREE.Vector3(), SE = new THREE.Vector3(), SS = new THREE.Vector3();   // site up / east / south (Earth-fixed)
 const FLAT = { x0: -1520, x1: 60, z0: -470, z1: 90, blend: 400 };                     // launch complex footprint, levelled
+// Rolling lowland hills (user: flat only at the base, gentle slopes farther out): two octave bands, 4 km and 1.2 km,
+// up to ~130 m relief (slopes mostly 2-6 degrees), on land only, tapered at the shore so the coastline stays real.
+function hills(mx, my, h) {
+  if (h <= 0) return 0;
+  return smooth(0, 6, h) * (Math.max(0, fbm(mx / 4000 - 11.3, my / 4000 + 5.7) - 0.3) * 240 + (fbm(mx / 1200 + 2.9, my / 1200 - 8.1) - 0.5) * 40);
+}
 function terrainH(x, y, z) { // unit Earth-fixed direction (Y = north pole, east = -Z at longitude 0)
-  let h = terrainRaw(Math.asin(clamp(y, -1, 1)) / D2R, Math.atan2(-z, x) / D2R);
-  if (x * SU.x + y * SU.y + z * SU.z > 0.9999) {   // within ~90 km: level the complex
+  const la = Math.asin(clamp(y, -1, 1)), lo = Math.atan2(-z, x);
+  let h = terrainRaw(la / D2R, lo / D2R), rise = 1;
+  let d = Infinity;
+  if (x * SU.x + y * SU.y + z * SU.z > 0.9999) {   // within ~90 km: distance outside the complex footprint
     const lx = (x * SE.x + y * SE.y + z * SE.z) * RE, lz = (x * SS.x + y * SS.y + z * SS.z) * RE;
-    const d = Math.hypot(Math.max(FLAT.x0 - lx, 0, lx - FLAT.x1), Math.max(FLAT.z0 - lz, 0, lz - FLAT.z1));
-    if (d < FLAT.blend) h += (SITE_ELEV - h) * (1 - smooth(0, FLAT.blend, d));
+    d = Math.hypot(Math.max(FLAT.x0 - lx, 0, lx - FLAT.x1), Math.max(FLAT.z0 - lz, 0, lz - FLAT.z1));
+    rise = smooth(FLAT.blend, FLAT.blend + 3500, d);   // flat at the base, hills reach full size ~4 km out
   }
+  if (rise > 0) h += rise * hills(lo * RE * Math.cos(la), la * RE, h);
+  if (d < FLAT.blend) h += (SITE_ELEV - h) * (1 - smooth(0, FLAT.blend, d));   // level the complex
   return h;
 }
 
@@ -154,11 +166,13 @@ function ecefToLocal(p, out) { return out.copy(p).sub(SITE_O).applyQuaternion(si
 
 // =============================================================== renderer / scene
 const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const MOBILE = matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).has('mobile');   // phones / tablets: touch controls
+renderer.setPixelRatio(Math.min(devicePixelRatio, MOBILE ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
 document.body.prepend(renderer.domElement);
-document.body.appendChild(VRButton.createButton(renderer));
+{ const vb = VRButton.createButton(renderer); document.body.appendChild(vb);   // phones without a headset: no VR button over the touch controls
+  if (MOBILE) navigator.xr?.isSessionSupported('immersive-vr').then(ok => { if (!ok) vb.remove(); }) ?? vb.remove(); }
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
 scene.fog = new THREE.FogExp2(0x000000, 0);
@@ -443,35 +457,6 @@ function buildComplex() {
   let cx = 200; while (cx < 30000 && terrainHLocal(cx, 0) + SITE_ELEV > 0) cx += 25;   // beach: first water due east
   C.teleports[5] = [cx - 40, terrainHLocal(cx - 40, 0) - (cx - 40) ** 2 / (2 * RE), 0, -Math.PI / 2];
   scene.add(root); return root;
-}
-
-// =============================================================== surface scatter: rainforest round the site (one draw call)
-// Coastal French Guiana is lowland rainforest, canopy 25-40 m. Trees fill a 1.8 km radius round the viewer, off the
-// levelled complex and the shore, and are re-planted when the viewer moves 300 m.
-const TREES = (() => {
-  const trunk = new THREE.CylinderGeometry(0.018, 0.025, 0.45, 5, 1, true).translate(0, 0.225, 0);
-  const crown = new THREE.ConeGeometry(0.22, 0.7, 6, 1).translate(0, 0.62, 0);
-  const geo = mergeGeometries([trunk, crown]); trunk.dispose(); crown.dispose();
-  const m = new THREE.InstancedMesh(geo, std(0x5a5a5a), 9000); m.count = 0; m.frustumCulled = false;
-  return { mesh: m, cx: NaN, cz: NaN };
-})();
-function treesUpdate() {
-  if (!TREES.mesh.parent) complexRoot.add(TREES.mesh);
-  _a.copy(camECI).applyQuaternion(earthQi); ecefToLocal(_a, _b);
-  const near = _b.y < 20000 && Math.hypot(_b.x, _b.z) < 8000; TREES.mesh.visible = near;
-  if (!near || Math.hypot(_b.x - TREES.cx, _b.z - TREES.cz) < 300) return;
-  TREES.cx = _b.x; TREES.cz = _b.z;
-  const S = 26, R0 = 1800, g0x = Math.round(_b.x / S), g0z = Math.round(_b.z / S), n = Math.ceil(R0 / S); let k = 0;
-  for (let i = -n; i <= n && k < 9000; i++) for (let j = -n; j <= n && k < 9000; j++) {
-    const gx = g0x + i, gz = g0z + j, h1 = hash2(gx, gz); if (h1 > 0.7) continue;
-    const x = (gx + hash2(gz, gx) - 0.5) * S, z = (gz + hash2(gx + 7, gz - 3) - 0.5) * S;
-    if ((x - _b.x) ** 2 + (z - _b.z) ** 2 > R0 * R0) continue;
-    if (x > FLAT.x0 - 60 && x < FLAT.x1 + 60 && z > FLAT.z0 - 60 && z < FLAT.z1 + 60) continue;
-    const y = terrainHLocal(x, z); if (y + SITE_ELEV < 2) continue;      // no trees on the shore or in water
-    const ht = 24 + 16 * hash2(gx * 3, gz * 5);
-    _m4.makeRotationY(h1 * 40).scale(_c.set(ht, ht, ht)).setPosition(x, y - (x * x + z * z) / (2 * RE) - 0.5, z); TREES.mesh.setMatrixAt(k++, _m4);
-  }
-  TREES.mesh.count = k; TREES.mesh.instanceMatrix.needsUpdate = true;
 }
 
 // =============================================================== walking collision
@@ -1107,11 +1092,12 @@ const WALK = { x: 0, z: 0, up: 0, yaw: 0, run: false };   // VR stick input (hea
 function updateFoot(dt) {
   for (const L of C.lifts) { const wasIn = L.inside(P.x, P.z, P.feet), dy = L.update(dt); if (wasIn && dy) P.feet += dy; }
   let fx = WALK.x, fz = WALK.z, yaw = WALK.yaw;
+  if (!fx && !fz && TOUCH.on) { fx = TOUCH.x; fz = TOUCH.z; yaw = P.yaw; }
   if (!fx && !fz) {
     if (keys.has('KeyW')) fz -= 1; if (keys.has('KeyS')) fz += 1; if (keys.has('KeyA')) fx -= 1; if (keys.has('KeyD')) fx += 1;
     yaw = P.yaw;
   }
-  const sp = keys.has('ShiftLeft') || keys.has('ShiftRight') || WALK.run ? 4.2 : 1.6;
+  const sp = keys.has('ShiftLeft') || keys.has('ShiftRight') || WALK.run || TOUCH.run ? 4.2 : 1.6;
   const l = Math.hypot(fx, fz);
   if (l) {
     const k = Math.min(l, 1) / l, c = Math.cos(yaw), s = Math.sin(yaw), mx = (fx * c + fz * s) * k * sp * dt, mz = (-fx * s + fz * c) * k * sp * dt;
@@ -1131,11 +1117,16 @@ const dotEl = document.getElementById('dot'), msgEl = document.getElementById('m
 let msgT = 0;
 function note(s) { msgEl.textContent = s; msgEl.style.display = 'block'; msgT = performance.now() + 3500; }
 const startEl = document.getElementById('start'), helpEl = document.getElementById('help');
-renderer.domElement.addEventListener('click', () => { if (mode !== 'build') renderer.domElement.requestPointerLock(); });
+renderer.domElement.addEventListener('click', () => { if (mode !== 'build' && !MOBILE) renderer.domElement.requestPointerLock(); });
 renderer.domElement.addEventListener('mousedown', e => { if (mode !== 'build') return; if (e.button === 0) edPress(); if (e.button === 2) ED.rmb = true; });
 addEventListener('mouseup', e => { if (e.button === 2) ED.rmb = false; if (e.button === 0 && mode === 'build') edRelease(); });
 renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
-function begin(net, auto) { startEl.style.display = 'none'; if (!auto && !renderer.xr.isPresenting) renderer.domElement.requestPointerLock()?.catch?.(() => {}); net?.(); }
+function begin(net, auto) {
+  startEl.style.display = 'none';
+  if (MOBILE) { if (!auto) { document.documentElement.requestFullscreen?.()?.then(() => screen.orientation?.lock?.('landscape'))?.catch?.(() => {}); } touchShow(); }
+  else if (!auto && !renderer.xr.isPresenting) renderer.domElement.requestPointerLock()?.catch?.(() => {});
+  net?.();
+}
 document.getElementById('bSolo').onclick = () => begin();
 document.getElementById('bHost').onclick = () => begin(netHost);
 document.getElementById('bJoin').onclick = () => { const c = document.getElementById('iCode').value.trim(); begin(() => netJoin(c)); };
@@ -1167,7 +1158,9 @@ function leave() {
 addEventListener('keydown', e => {
   if (e.code === 'Tab' || e.code === 'Backspace' || e.code === 'Space') e.preventDefault();
   if (e.repeat) return;
-  keys.add(e.code);
+  keys.add(e.code); keyAction(e);
+});
+function keyAction(e) {   // a key press: from the keyboard, or { code, key } from the touch buttons
   if (e.code === 'KeyH') { helpEl.style.display = helpEl.style.display === 'flex' ? 'none' : 'flex'; return; }
   if (e.code === 'Comma') warpIdx = Math.max(0, warpIdx - 1);
   if (e.code === 'Period') warpIdx = Math.min(WARPS.length - 1, warpIdx + 1);
@@ -1200,15 +1193,106 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyN') netPrompt();
   if (e.code === 'Backspace') { resetVessel(); note('Reverted to the pad'); }
   if (e.code === 'KeyF') leave();
-});
+}
 addEventListener('keyup', e => keys.delete(e.code));
+// =============================================================== touch controls (phones / tablets; same game, same packets)
+// Left thumb: stick (walk, push to the rim to run / pitch + yaw / hangar fly). Right thumb: drag to look, pinch to zoom.
+// Buttons stand in for the keys of the current mode and go through keyAction, so every rule stays in one place.
+const TOUCH = { on: false, x: 0, z: 0, run: false, el: null, stick: null, knob: null, pad: null, mode: '', travel: false, look: new Map(), pinch: 0 };
+const TOUCH_BTN = {
+  foot: [['Use', 'KeyF'], ['Board', 'KeyB'], ['Lift ▲', 'KeyE'], ['Lift ▼', 'KeyQ'], ['Travel', 'travel'], ['Multi', 'KeyN']],
+  flight: [['Stage', 'Space'], ['Assist', 'KeyG'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Full', 'KeyZ'], ['Cut', 'KeyX'], ['Roll ◀', 'KeyQ', 1], ['Roll ▶', 'KeyE', 1],
+    ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['RCS', 'KeyR'], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Revert', 'Backspace'], ['Exit', 'KeyF']],
+  build: [['Exit', 'KeyF'], ['Remove', 'KeyX'], ['Symmetry', 'KeyZ'], ['Up', 'Space', 1], ['Down', 'KeyC', 1]],
+  travel: [['Pad', 'Digit1'], ['Crew arm', 'Digit2'], ['Hangar', 'Digit3'], ['VAB top', 'Digit4'], ['Bunker', 'Digit5'], ['Beach', 'Digit6']]
+};
+function touchShow() {
+  if (TOUCH.el) return;
+  const css = document.createElement('style');
+  css.textContent = `#touch{position:fixed;inset:0;pointer-events:none;user-select:none;-webkit-user-select:none}
+#touch .st{position:absolute;left:3vw;bottom:5vh;width:34vmin;height:34vmin;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.25);pointer-events:auto;touch-action:none}
+#touch .kn{position:absolute;left:50%;top:50%;width:13vmin;height:13vmin;margin:-6.5vmin;border-radius:50%;background:rgba(255,255,255,.35)}
+#touch .bp{position:absolute;right:1.5vw;bottom:3vh;display:flex;flex-wrap:wrap-reverse;flex-direction:row-reverse;gap:1.2vmin;max-width:46vw;pointer-events:none}
+#touch button{pointer-events:auto;touch-action:none;min-width:15vmin;min-height:11vmin;font-size:3.4vmin;padding:0 1.6vmin;background:rgba(40,40,40,.72);border:1px solid #888;border-radius:1.5vmin;color:#eee}
+#touch button.dn{background:rgba(160,160,160,.8);color:#111}
+#hud,#hud2{font-size:10px;line-height:1.25;min-width:0}
+#hud2{max-width:38vw;white-space:pre-wrap}
+#touch.b .st{left:auto;right:3vw;bottom:24vh}`;
+  document.head.append(css);
+  renderer.domElement.style.touchAction = 'none';
+  const el = TOUCH.el = document.createElement('div'); el.id = 'touch';
+  el.innerHTML = '<div class="st"><div class="kn"></div></div><div class="bp"></div>'; document.body.append(el);
+  TOUCH.stick = el.querySelector('.st'); TOUCH.knob = el.querySelector('.kn'); TOUCH.pad = el.querySelector('.bp');
+  const st = TOUCH.stick;
+  const move = e => {
+    const r = st.getBoundingClientRect(), R = r.width / 2, dx = (e.clientX - r.left - R) / R, dz = (e.clientY - r.top - R) / R, l = Math.hypot(dx, dz), k = l > 1 ? 1 / l : 1;
+    TOUCH.x = Math.abs(dx * k) > 0.12 ? dx * k : 0; TOUCH.z = Math.abs(dz * k) > 0.12 ? dz * k : 0; TOUCH.run = mode === 'foot' && l > 0.95; TOUCH.on = true;
+    TOUCH.knob.style.transform = `translate(${dx * k * R}px,${dz * k * R}px)`;
+  };
+  const end = () => { TOUCH.on = TOUCH.run = false; TOUCH.x = TOUCH.z = 0; TOUCH.knob.style.transform = ''; };
+  st.addEventListener('pointerdown', e => { st.setPointerCapture(e.pointerId); move(e); });
+  st.addEventListener('pointermove', e => { if (st.hasPointerCapture(e.pointerId)) move(e); });
+  st.addEventListener('pointerup', end); st.addEventListener('pointercancel', end);
+  touchButtons();
+}
+function touchButtons() {   // rebuilt when the mode changes
+  const set = TOUCH.travel && mode === 'foot' ? 'travel' : mode; TOUCH.mode = set; TOUCH.pad.textContent = '';
+  TOUCH.el.classList.toggle('b', mode === 'build');   // hangar: the stick moves right, off the parts panel
+  for (const [label, code, hold] of TOUCH_BTN[set] || []) {
+    const b = document.createElement('button'); b.textContent = label; TOUCH.pad.append(b);
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault(); b.classList.add('dn');
+      if (code === 'travel') { TOUCH.travel = true; return touchButtons(); }
+      if (set === 'travel') TOUCH.travel = false;
+      keys.add(code); if (!hold) keys.delete(code);
+      keyAction({ code, key: code.startsWith('Digit') ? code.slice(5) : '' });
+      if (set === 'travel') touchButtons();
+    });
+    const up = () => { b.classList.remove('dn'); if (hold) keys.delete(code); };
+    b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
+  }
+}
+// the right thumb on the 3D view: look / orbit, pinch zoom; in the hangar a tap clicks and a touch on the panel presses its buttons
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'touch') return;
+  e.preventDefault();   // no emulated mouse events after a touch
+  const t = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, kind: 'look' };
+  if (mode === 'build') {
+    ED.ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); edPointer();
+    if (ED.overPanel) { if (edPanelHit()?.chip) { t.kind = 'press'; edPress(); } else t.kind = 'panel'; }   // chips drag; the rest taps or scrolls
+  }
+  TOUCH.look.set(e.pointerId, t); if (TOUCH.look.size === 2) TOUCH.pinch = 0;
+});
+renderer.domElement.addEventListener('pointermove', e => {
+  const t = TOUCH.look.get(e.pointerId); if (!t) return;
+  const dx = e.clientX - t.x, dy = e.clientY - t.y; t.x = e.clientX; t.y = e.clientY;
+  if (TOUCH.look.size === 2 && mode === 'flight') {   // pinch: camera distance
+    const [a, b] = [...TOUCH.look.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (TOUCH.pinch) camDist = clamp(camDist * TOUCH.pinch / d, 15, 4e7); TOUCH.pinch = d; return;
+  }
+  if (t.kind === 'press') { ED.ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); return; }
+  if (t.kind === 'panel') { if (Math.hypot(e.clientX - t.x0, e.clientY - t.y0) > 12) ED.scroll -= dy * 2 * 0.6 * Math.tan(camera.fov * D2R / 2) / innerHeight; return; }
+  if (mode === 'foot') { P.yaw -= dx * 0.005; P.pitch = clamp(P.pitch - dy * 0.005, -1.5, 1.5); }
+  else if (mode === 'build') { ED.cam.yaw -= dx * 0.005; ED.cam.pitch = clamp(ED.cam.pitch - dy * 0.005, -1.5, 1.5); }
+  else { camYaw -= dx * 0.008; camPitch = clamp(camPitch + dy * 0.008, -1.5, 1.5); }
+});
+function touchEnd(e) {
+  const t = TOUCH.look.get(e.pointerId); if (!t) return; TOUCH.look.delete(e.pointerId);
+  if (t.kind === 'press') edRelease();
+  else if (t.kind === 'panel' && Math.hypot(e.clientX - t.x0, e.clientY - t.y0) < 12) { edPointer(); edPress(); }
+  else if (t.kind === 'look' && mode === 'build' && Math.hypot(e.clientX - t.x0, e.clientY - t.y0) < 12) {   // a tap in the hangar: place / pick
+    ED.ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); edPointer(); edPress(); edRelease();
+  }
+}
+renderer.domElement.addEventListener('pointerup', touchEnd); renderer.domElement.addEventListener('pointercancel', touchEnd);
+function touchUpdate() { if (TOUCH.el && TOUCH.mode !== (TOUCH.travel && mode === 'foot' ? 'travel' : mode)) touchButtons(); }
 function toggleAssist() {
   if (vessel.assist) { vessel.assist = null; note('Ascent assist off'); }
   else if (vessel.status === 'pad' || vessel.status === 'flight') { vessel.assist = { phase: 'ascent', dir: new THREE.Vector3(), stageAt: -1 }; vessel.throttle = 1; note('Ascent assist: 200 km circular'); }
 }
 function readFlightInput(dt) {
-  IN.pitch = (keys.has('KeyW') ? -1 : 0) + (keys.has('KeyS') ? 1 : 0);
-  IN.yaw = (keys.has('KeyD') ? 1 : 0) + (keys.has('KeyA') ? -1 : 0);
+  IN.pitch = (keys.has('KeyW') ? -1 : 0) + (keys.has('KeyS') ? 1 : 0) + TOUCH.z;
+  IN.yaw = (keys.has('KeyD') ? 1 : 0) + (keys.has('KeyA') ? -1 : 0) + TOUCH.x;
   IN.roll = (keys.has('KeyQ') ? 1 : 0) + (keys.has('KeyE') ? -1 : 0);
   if (keys.has('ShiftLeft') || keys.has('ShiftRight')) vessel.throttle = Math.min(1, vessel.throttle + 0.5 * dt);
   if (keys.has('KeyC')) vessel.throttle = Math.max(0, vessel.throttle - 0.5 * dt);
@@ -1219,11 +1303,11 @@ function readFlightInput(dt) {
 // Peer to peer (PeerJS / WebRTC). The host owns the clock and the time warp; each player flies their own vessel.
 // Everything sent is device-independent: site-local poses for people, ECI / Earth-fixed states for vessels.
 // A VR player adds two hand poses; a PC player's hands are drawn at the sides.
-const NET_PROTO = 2, NET_PREFIX = 'fmttm-', NET_HZ = 20;
+const NET_PROTO = 3, NET_PREFIX = 'fmttm-', NET_HZ = 20;
 const NET = { peer: null, rel: null, fast: null, host: false, live: false, code: '', status: 'single player',
   remWant: 1000, remCap: 1000, remDev: '', hostT: 0, hostW: 1, hostAt: 0, rtt: 0, txT: 0, pingT: 0, lastRx: 0,
   buf: [], vs: null, rv: null, av: null, why: '' };
-const devType = () => renderer.xr.isPresenting ? 'vr' : 'pc';
+const devType = () => renderer.xr.isPresenting ? 'vr' : MOBILE ? 'phone' : 'pc';
 function brokerOpts() {   // ?broker=host:port/path for a self-hosted PeerJS server; default = PeerJS cloud
   const m = /[?&]broker=([^&]+)/.exec(location.search); if (!m) return {};
   const [hp, path] = decodeURIComponent(m[1]).split(/(?=\/)/), [host, port] = hp.split(':');
@@ -1294,7 +1378,7 @@ function netRx(m) {
 }
 function netPose(m) {
   if (!Number.isFinite(m.T) || !finite(m.f) || !finite(m.h) || !finite(m.vr) || !finite(m.vq)) return;
-  NET.remDev = m.dev === 'vr' ? 'vr' : 'pc';
+  NET.remDev = m.dev === 'vr' || m.dev === 'phone' ? m.dev : 'pc';
   if (NET.host) { NET.remWant = +m.wa || 1; NET.remCap = +m.ca || 1; }
   else if (m.W > 0) { NET.hostT = m.T; NET.hostW = m.W; NET.hostAt = performance.now(); }
   m.at = performance.now(); NET.buf.push(m); if (NET.buf.length > 12) NET.buf.shift();
@@ -1831,7 +1915,11 @@ function edPanelPlace() {   // PC: left side of the screen (camera child). VR: o
   if (m.parent !== want && want) want.add(m);
   m.visible = mode === 'build';
   if (xr) { m.scale.setScalar(0.34); m.position.set(0.02, 0.06, -0.12); m.rotation.set(-1.0, 0, 0); }
-  else { const d = 0.6, vh = 2 * d * Math.tan(camera.fov * D2R / 2), s = vh * 0.94; m.scale.setScalar(s); m.position.set(-vh * camera.aspect / 2 + s * PW / PH_ / 2 + 0.01, 0, -d); m.rotation.set(0, 0, 0); }
+  else {   // phones: twice the size (finger-sized buttons), dragged up / down on its empty parts
+    const d = 0.6, vh = 2 * d * Math.tan(camera.fov * D2R / 2), s = vh * 0.94 * (MOBILE ? 2 : 1), lim = Math.max(0, (s - vh) / 2 + 0.01);
+    ED.scroll = clamp(ED.scroll || 0, 0, 2 * lim);
+    m.scale.setScalar(s); m.position.set(-vh * camera.aspect / 2 + s * PW / PH_ / 2 + 0.01, (MOBILE ? -lim : 0) + ED.scroll, -d); m.rotation.set(0, 0, 0);
+  }
 }
 function edPanelDraw() {
   if (!ED.panel) return;
@@ -1897,8 +1985,8 @@ function edRelease() {   // mouse button / trigger up: finish a chip drag
   if (h) edMoveToStage(idx, h.drop); else edPanelDraw();
 }
 function edFly(dt) {   // free camera inside the assembly building
-  const c = ED.cam, sp = (keys.has('ShiftLeft') || keys.has('ShiftRight') || WALK.run ? 30 : 9) * dt;
-  let fx = WALK.x, fz = WALK.z, up = WALK.up || 0;
+  const c = ED.cam, sp = (keys.has('ShiftLeft') || keys.has('ShiftRight') || WALK.run || TOUCH.run ? 30 : 9) * dt;
+  let fx = WALK.x || TOUCH.x, fz = WALK.z || TOUCH.z, up = WALK.up || 0;
   if (!fx && !fz) { if (keys.has('KeyW')) fz -= 1; if (keys.has('KeyS')) fz += 1; if (keys.has('KeyA')) fx -= 1; if (keys.has('KeyD')) fx += 1; }
   if (keys.has('Space') || keys.has('KeyE')) up += 1; if (keys.has('KeyC') || keys.has('KeyQ')) up -= 1;
   const yaw = renderer.xr.isPresenting ? WALK.yaw : c.yaw, co = Math.cos(yaw), si = Math.sin(yaw);
@@ -2013,7 +2101,6 @@ function place() {
   stars.visible = day < 0.25; stars.position.copy(camera.position);
   sun.position.copy(SUN).multiplyScalar(1000); sun.target.position.set(0, 0, 0);
   hemi.position.copy(_b); hemi.intensity = 0.15 + 0.95 * day;
-  treesUpdate();
 }
 
 // =============================================================== HUD (10 Hz)
@@ -2090,7 +2177,7 @@ renderer.setAnimationLoop(t => {
   const warp = simulate(fdt);
   if (vessel.status === 'pad' || vessel.status === 'landed' || vessel.status === 'splashed') attachToEarth();
   place(); if (mode === 'build') { rig.updateMatrixWorld(true); complexRoot.updateMatrixWorld(true); edPointer(); }   // the site moves ~8 m a frame in ECI: pick with this frame's matrices
-  netTick(fdt); remoteVessel(fdt); remoteAvatar();
+  netTick(fdt); remoteVessel(fdt); remoteAvatar(); touchUpdate();
   if (t > hudT) { hudT = t + 100; updateHud(warp); }
   if (msgT && t > msgT) { msgEl.style.display = 'none'; msgT = 0; }
   renderer.render(scene, camera);
