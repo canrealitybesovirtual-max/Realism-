@@ -420,6 +420,95 @@ const GATEWAYS = [];       // carriage gates on a street: { x0, x1, z } — kept
 // ============================================================================
 // 1. TERRAIN LOGIC — height field + colliders (used for walking)
 // ============================================================================
+// ---------- street detail: gullies, manholes, fallen leaves ----------
+// Rain runs to the kerb, so cast-iron gully grates sit in the gutter every ~20 m (never in a crossing or a junction);
+// manhole covers lie in the running lane. Late autumn: the plane and lime leaves have come down and the wind has
+// swept them into the gutters, against the house walls and round the foot of each tree.
+function buildStreetDetail() {
+    const gully = canvasTex(64, 128, ctx => {
+        ctx.fillStyle = '#1d2022'; ctx.fillRect(0, 0, 64, 128);
+        ctx.fillStyle = '#0a0b0c'; for (let y = 10; y < 120; y += 12) ctx.fillRect(8, y, 48, 6);
+        ctx.strokeStyle = '#2c3033'; ctx.lineWidth = 4; ctx.strokeRect(2, 2, 60, 124);
+    });
+    const cover = canvasTex(128, 128, ctx => {
+        ctx.fillStyle = '#2a2c2d'; ctx.beginPath(); ctx.arc(64, 64, 63, 0, 6.29); ctx.fill();
+        ctx.strokeStyle = '#3c3f41'; ctx.lineWidth = 5;
+        for (const r of [56, 40, 24]) { ctx.beginPath(); ctx.arc(64, 64, r, 0, 6.29); ctx.stroke(); }
+        ctx.lineWidth = 3; for (let a = 0; a < 16; a++) { ctx.beginPath(); ctx.moveTo(64 + Math.cos(a / 16 * 6.283) * 24, 64 + Math.sin(a / 16 * 6.283) * 24); ctx.lineTo(64 + Math.cos(a / 16 * 6.283) * 56, 64 + Math.sin(a / 16 * 6.283) * 56); ctx.stroke(); }
+        ctx.fillStyle = '#3c3f41'; ctx.font = 'bold 14px Georgia'; ctx.textAlign = 'center'; ctx.fillText('EAUX', 64, 69);
+    });
+    const gm = new THREE.MeshStandardMaterial({ map: gully, roughness: 0.45, metalness: 0.5 });
+    const cm = new THREE.MeshStandardMaterial({ map: cover, roughness: 0.5, metalness: 0.4, alphaTest: 0.5 });
+    const gGeo = new THREE.PlaneGeometry(0.34, 0.62); gGeo.rotateX(-Math.PI / 2);
+    const cGeo = new THREE.PlaneGeometry(0.68, 0.68); cGeo.rotateX(-Math.PI / 2);
+    for (const r of ROADS) {
+        const keep = junctionsOn(r).map(([a, b]) => [a - 2, b + 2]).concat(CROSSINGS.filter(c => c.road === r).map(c => [c.at - c.w / 2 - 1, c.at + c.w / 2 + 1]));
+        const clear = s => !keep.some(([a, b]) => s > a && s < b);
+        const put = (geo, mat, s, t, y) => { const m = mk(world, geo, mat, r.ax === 'x' ? s : r.c + t, y, r.ax === 'x' ? r.c + t : s); if (r.ax === 'x') m.rotation.y = Math.PI / 2; };
+        for (const side of [-1, 1]) for (let s = -BOUND + rr(2, 9); s < BOUND; s += rr(17, 24)) if (clear(s)) put(gGeo, gm, s, side * (r.hw - 0.2), 0.054);
+        for (let s = -BOUND + rr(5, 20); s < BOUND; s += rr(30, 45)) if (clear(s)) put(cGeo, cm, s, (r.oneWay ? -r.park : (s > 0 ? 1 : -1)) * rr(0.6, 1.4), 0.053);
+    }
+    buildLeaves();
+}
+// the walking surface's real height: carriageways and the lane are laid 5 cm proud, the square, alleys and park
+// paths 2 cm; everything else is what heightAt says
+const LANE_PTS = [[3, -52], [34, -52], [60, -62], [82, -70]];
+const FLUSH = [[-34, -5.5, 13.6, 36.3], [-260, 260, -36.3, -29.3], [-260, 260, 29.3, 36.3], [-84, -5.5, -61.2, -58.8], [-19.4, -16.6, -58.8, -36.3], [-69.4, -66.6, -58.8, -56]];
+function surfaceY(x, z) {
+    const h = heightAt(x, z);
+    if (h !== 0) return h;
+    for (const r of ROADS) if (Math.abs((r.ax === 'x' ? z : x) - r.c) <= r.hw) return 0.05;
+    for (let i = 0; i < LANE_PTS.length - 1; i++) {
+        const [ax, az] = LANE_PTS[i], [bx2, bz] = LANE_PTS[i + 1], dx = bx2 - ax, dz = bz - az;
+        const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+        if (Math.hypot(x - ax - dx * t, z - az - dz * t) < 2.3) return 0.05;
+    }
+    for (const [x0, x1, z0, z1] of FLUSH) if (x >= x0 && x <= x1 && z >= z0 && z <= z1) return 0.02;
+    return 0;
+}
+function buildLeaves() {
+    // three leaf shapes (London plane, lime, oak) drawn pale so each leaf takes its own autumn colour
+    const tex = canvasTex(192, 64, ctx => {
+        ctx.fillStyle = '#efe4cc'; ctx.strokeStyle = 'rgba(120,96,60,0.6)'; ctx.lineWidth = 1.2;
+        const plane = (cx, cy) => { ctx.beginPath(); for (let i = 0; i <= 10; i++) { const a = -Math.PI / 2 + (i / 10 - 0.5) * 4.4, r = i % 2 ? 13 : 28; ctx.lineTo(cx + Math.cos(a) * r, cy + 4 + Math.sin(a) * r); } ctx.closePath(); ctx.fill(); };
+        const lime = (cx, cy) => { ctx.beginPath(); ctx.moveTo(cx, cy + 26); ctx.bezierCurveTo(cx - 30, cy + 6, cx - 22, cy - 24, cx, cy - 12); ctx.bezierCurveTo(cx + 22, cy - 24, cx + 30, cy + 6, cx, cy + 26); ctx.fill(); };
+        const oak = (cx, cy) => { ctx.beginPath(); for (let i = 0; i <= 24; i++) { const t = i / 24, y = cy - 26 + t * 54, w = Math.sin(t * Math.PI) * (12 + 5 * Math.sin(t * 5 * Math.PI * 2)); ctx.lineTo(cx + w, y); } for (let i = 24; i >= 0; i--) { const t = i / 24, y = cy - 26 + t * 54, w = Math.sin(t * Math.PI) * (12 + 5 * Math.sin(t * 5 * Math.PI * 2)); ctx.lineTo(cx - w, y); } ctx.closePath(); ctx.fill(); };
+        [plane, lime, oak].forEach((f, i) => { f(32 + i * 64, 32); ctx.beginPath(); ctx.moveTo(32 + i * 64, 58); ctx.lineTo(32 + i * 64, 8); ctx.stroke(); });
+    });
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.75 });
+    const cols = [0x8a4f22, 0x6e3c1c, 0xa86a28, 0x5a3418, 0x9a5a24, 0x7a5a26, 0xb07a30].map(c => new THREE.Color(c).convertSRGBToLinear());   // wet browns
+    // where the leaves lie: [x, z] points from the wind's favourite places
+    const spots = [];
+    const ok = (x, z) => Math.abs(x) < BOUND + 4 && Math.abs(z) < BOUND + 4 && heightAt(x, z) > -3;
+    for (const r of ROADS) for (let k = 0; k < 110; k++) {                              // drifts along the gutters
+        const s = rr(-BOUND, BOUND), side = pick([-1, 1]), n = 6 + Math.floor(rand() * 18), L = rr(0.8, 2.6);
+        for (let i = 0; i < n; i++) { const t = side * (r.hw - Math.pow(rand(), 2) * 0.5), ss = s + rr(0, L); spots.push(r.ax === 'x' ? [ss, r.c + t] : [r.c + t, ss]); }
+    }
+    for (const f of FOOTWAYS) {                                                        // against the house walls
+        if (f.x1 - f.x0 < 3 || Math.abs(f.z0) < 13) continue;
+        const wz = f.kerb.z0 ? f.z1 : f.z0, dir = f.kerb.z0 ? -1 : 1;
+        for (let k = 0; k < 30; k++) { const x = rr(Math.max(f.x0, -BOUND), Math.min(f.x1, BOUND)), n = 3 + Math.floor(rand() * 10); for (let i = 0; i < n; i++) spots.push([x + rr(0, 1.4), wz + dir * Math.pow(rand(), 2) * 0.6]); }
+    }
+    for (const [tx, tz, ts] of TREES) {                                                // round the foot of every tree
+        const n = 40 + Math.floor(rand() * 40), R = 3.2 * ts;
+        for (let i = 0; i < n; i++) { const a = rand() * 6.283, d = R * Math.sqrt(rand()); spots.push([tx + Math.cos(a) * d + 0.6, tz + Math.sin(a) * d]); }   // blown a little east
+    }
+    for (let i = 0; i < 700; i++) spots.push([rr(-34, -5.5), rr(13.6, 36.3)]);         // the square
+    for (let i = 0; i < 900; i++) spots.push([rr(-BOUND, BOUND), pick([rr(-15.3, -13.6), rr(-8.8, -5.6), rr(5.6, 8.8), rr(13.6, 15.3), rr(46.3, 48), rr(52.8, 54.5)])]);   // a few everywhere
+    const geos = [0, 1, 2].map(i => { const g = new THREE.PlaneGeometry(0.11, 0.11); g.rotateX(-Math.PI / 2); const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setX(k, (i + uv.getX(k)) / 3); return g; });
+    const meshes = geos.map(g => { const m = new THREE.InstancedMesh(g, mat, spots.length); m.userData.n = 0; m.receiveShadow = true; m.frustumCulled = false; m.userData.noBake = true; return m; });
+    const d = new THREE.Object3D();
+    for (const [x, z] of spots) {
+        if (!ok(x, z)) continue;
+        const m = meshes[Math.floor(rand() * 3)];
+        d.position.set(x, surfaceY(x, z) + 0.006 + rand() * 0.008, z);
+        d.rotation.set(rr(-0.25, 0.25), rand() * 6.283, rr(-0.25, 0.25)); d.scale.setScalar(rr(0.75, 1.3)); d.updateMatrix();
+        m.setMatrixAt(m.userData.n, d.matrix); m.setColorAt(m.userData.n, pick(cols)); m.userData.n++;   // count stays full until here: setColorAt sizes its buffer by it
+    }
+    meshes.forEach(m => { m.count = m.userData.n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; scene.add(m); });
+}
+
 function heightAt(x, z) {
     if (x >= TERRACE.x0 && x <= TERRACE.x1 && z >= TERRACE.z0 && z <= TERRACE.z1) return TERRACE.h;
     if (x >= RAMP_X0 && x < TERRACE.x0 && z >= TERRACE.z0 && z <= TERRACE.z1) return TERRACE.h * (x - RAMP_X0) / (TERRACE.x0 - RAMP_X0);
@@ -1439,13 +1528,16 @@ function addWindow(parent, x, y, z, w, h, lit, ry, simple, o = {}) {
         }
         if (!closed) for (const s of [-1, 1]) mk(g, wgeo(0.03, 0.06, 0.08), mats.darkIron, s * (w / 2 + 0.16 + lw), -h * 0.2, 0.04);
     }
-    if (!simple && !o.french && v > 0.9 && y > 3) {                                    // window box with flowers
-        const by = -h / 2 - 0.08;
+    if (!simple && !o.french && v > (o.style === 'plaster' ? 0.66 : 0.8) && y > 3) {   // planted window box on the sill
+        const by = -h / 2 - 0.08, fm = K.flowers[Math.floor(v * 10) % 4];
         mk(g, wgeo(w + 0.08, 0.18, 0.2), mats.darkWood, 0, by + 0.09, 0.14);
-        for (let i = 0; i < 5; i++) {
-            const fx = (i / 4 - 0.5) * w * 0.9;
-            mk(g, wgeo(0.16, 0.12, 0.14), K.leaf, fx, by + 0.22, 0.14);
-            mk(g, wgeo(0.08, 0.08, 0.08), K.flowers[(i + Math.floor(v * 10)) % 4], fx + 0.03, by + 0.3, 0.16);
+        if (!K.clump) K.clump = new THREE.DodecahedronGeometry(1, 0);
+        const n = Math.max(4, Math.round(w / 0.2));
+        for (let i = 0; i < n; i++) {
+            const fx = (i / (n - 1) - 0.5) * w * 0.92, hh = 0.08 + hash2(fx * 9, y) * 0.07;
+            const c = mk(g, K.clump, K.leaf, fx, by + 0.2 + hh * 0.5, 0.14); c.scale.set(0.11, hh, 0.1); c.rotation.y = fx * 7;
+            if (hash2(fx * 3, y * 2) > 0.35) { const f = mk(g, K.clump, fm, fx + 0.03, by + 0.24 + hh, 0.15); f.scale.setScalar(0.045); }
+            if (i % 2) { const t = mk(g, wgeo(0.035, 0.2 + hash2(fx, y * 5) * 0.25, 0.02), K.leaf, fx, by - 0.04 - hash2(fx, y * 5) * 0.1, 0.245); t.rotation.z = (hash2(y, fx) - 0.5) * 0.4; }   // trailing ivy
         }
     }
     parent.add(g);
@@ -1508,6 +1600,230 @@ function addDoor(parent, x, zFront, maxTop = 3.3, lampSide = 0, o = {}) {
     mk(g, wgeo(0.14, 0.22, 0.21), mats.warmWindow, lx, ly, 0.22);
     mk(g, new THREE.ConeGeometry(0.15, 0.12, 4), mats.darkIron, lx, ly + 0.21, 0.22).rotation.y = Math.PI / 4;
     parent.add(g);
+}
+
+// ---------- ground-floor shops ----------
+// A painted timber shopfront applied to the facade (devanture en applique): pilasters on plinth blocks, console
+// brackets carrying a fascia with gilt lettering and a cornice, a stall riser under the display window, glazing bars
+// and a transom, a glazed shop door. Behind the glass a shallow lit shop: shelves of goods on the back wall, a display
+// bed in the window, pendant lamps. Quayside shops roll out a striped canvas awning on folding arms over the footway;
+// some put their goods out. The house door to the flats above keeps its own entrance at the other end of the front.
+const SHOP_KINDS = [
+    { id: 'boulangerie', name: 'BOULANGERIE', goods: 'bread' },
+    { id: 'librairie', name: 'LIBRAIRIE', goods: 'books', out: 'cart' },
+    { id: 'fleuriste', name: 'FLEURISTE', goods: 'flowers', out: 'buckets' },
+    { id: 'epicerie', name: 'ÉPICERIE FINE', goods: 'jars', out: 'crates' },
+    { id: 'fromagerie', name: 'FROMAGERIE', goods: 'cheese' },
+    { id: 'pharmacie', name: 'PHARMACIE', goods: 'jars', flag: 'cross' },
+    { id: 'tabac', name: 'TABAC · PRESSE', goods: 'books', flag: 'carotte' },
+    { id: 'horlogerie', name: 'HORLOGERIE', goods: 'clocks' },
+    { id: 'brocante', name: 'BROCANTE', goods: 'books', out: 'cart' }
+];
+const SHOPK = {};
+function shopKit() {
+    const K = SHOPK;
+    if (K.paints) return K;
+    K.paints = [0x22352b, 0x561d21, 0x1f2a3a, 0x1c1d1f, 0x4a3a2a].map(c => std(c, { roughness: 0.42 }));
+    K.panel = std(0x101112, { roughness: 0.5 });
+    K.lit = [];
+    const litMat = (map, rough = 0.85) => { const m = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffe0b4, emissiveIntensity: 0.4, roughness: rough }); K.lit.push(m); return m; };
+    // gilt lettering on a transparent canvas, one per shop
+    K.sign = {};
+    for (const s of SHOP_KINDS) {
+        const c = document.createElement('canvas'); c.width = 1024; c.height = 96;
+        const ctx = c.getContext('2d');
+        let fs = 72; ctx.font = `600 ${fs}px 'Cormorant Garamond', Georgia, serif`;
+        while (ctx.measureText(s.name).width > 960 && fs > 30) { fs -= 4; ctx.font = `600 ${fs}px 'Cormorant Garamond', Georgia, serif`; }
+        const tw = ctx.measureText(s.name).width;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#3a2a10'; ctx.fillText(s.name, 514, 50);            // a thin shadow line under the gilding
+        ctx.fillStyle = '#d8b25c'; ctx.fillText(s.name, 512, 48);
+        const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = maxAniso;
+        K.sign[s.id] = { mat: new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.45, roughness: 0.35, metalness: 0.55 }), u: Math.min(1, (tw + 60) / 1024) };
+    }
+    // shop interiors: the back wall with its shelves, drawn per trade (1 m = 213 px, a 2.4 m square that repeats)
+    const S = 512;
+    const shelves = (ctx, ys) => { for (const y of ys) { ctx.fillStyle = '#5a3c24'; ctx.fillRect(0, y, S, 9); ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, y + 9, S, 6); } };
+    const draw = {
+        bread: ctx => { shelves(ctx, [150, 250, 350]);
+            for (const y of [150, 250, 350]) for (let x = 12; x < S - 30; x += rr(34, 46)) { ctx.fillStyle = pick(['#c48a43', '#a8692c', '#d9a35a']); ctx.beginPath(); ctx.ellipse(x + 15, y - 14, rr(13, 19), rr(9, 12), 0, 0, 6.3); ctx.fill(); }
+            for (let x = 30; x < S; x += 120) { ctx.fillStyle = '#7a5530'; ctx.fillRect(x, 400, 60, 70); for (let i = 0; i < 6; i++) { ctx.strokeStyle = '#c99550'; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(x + 8 + i * 9, 405); ctx.lineTo(x + i * 11, 330); ctx.stroke(); } } },
+        books: ctx => { shelves(ctx, [110, 200, 290, 380, 470]);
+            for (const y of [110, 200, 290, 380, 470]) for (let x = 0; x < S;) { const bw = rr(7, 15), bh = rr(52, 78); ctx.fillStyle = pick(['#5b2424', '#24374e', '#2d4a33', '#6b5530', '#3a2a3e', '#8a7a5a', '#1e1e22']); ctx.fillRect(x, y - bh, bw - 1, bh); ctx.fillStyle = 'rgba(220,190,120,0.5)'; ctx.fillRect(x + 1, y - bh + 8, bw - 3, 3); x += bw; } },
+        flowers: ctx => { shelves(ctx, [230, 400]);
+            for (const y of [230, 400, 505]) for (let x = 20; x < S - 30; x += rr(52, 70)) { ctx.fillStyle = '#7d8286'; ctx.fillRect(x, y - 46, 40, 46); ctx.fillStyle = '#3e5a32'; ctx.beginPath(); ctx.ellipse(x + 20, y - 62, 30, 24, 0, 0, 6.3); ctx.fill();
+                const c = pick(['#c8455a', '#e1b84a', '#f2ede2', '#9a4a8a', '#e07a3a']); for (let i = 0; i < 9; i++) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x + 20 + rr(-22, 22), y - 66 + rr(-16, 14), rr(4, 8), 0, 6.3); ctx.fill(); } } },
+        jars: ctx => { shelves(ctx, [120, 220, 320, 420]);
+            for (const y of [120, 220, 320, 420]) for (let x = 10; x < S - 26; x += rr(28, 36)) { const jh = rr(40, 62); ctx.fillStyle = 'rgba(200,220,215,0.5)'; rrect(ctx, x, y - jh, 24, jh, 5); ctx.fillStyle = pick(['#8a2a2a', '#c48a2a', '#5a6a2a', '#a8452a', '#3a2a1a', '#d9c690']); rrect(ctx, x + 2, y - jh * 0.75, 20, jh * 0.75 - 2, 4); ctx.fillStyle = '#e9e0c8'; ctx.fillRect(x + 4, y - jh * 0.55, 16, 11); ctx.fillStyle = '#c9a85a'; ctx.fillRect(x + 1, y - jh - 5, 22, 6); } },
+        cheese: ctx => { shelves(ctx, [140, 260, 380]);
+            for (const y of [140, 260, 380]) for (let x = 12; x < S - 60; x += rr(62, 80)) for (let k = 0; k < (rand() < 0.5 ? 2 : 1); k++) { ctx.fillStyle = pick(['#e0b850', '#d79a3a', '#efe3b8', '#c98a2a']); ctx.beginPath(); ctx.ellipse(x + 28, y - 13 - k * 22, 28, 11, 0, 0, 6.3); ctx.fill(); ctx.fillStyle = 'rgba(80,50,20,0.35)'; ctx.fillRect(x, y - 13 - k * 22, 56, 10); } },
+        clocks: ctx => { for (let i = 0; i < 9; i++) { const x = 40 + (i % 3) * 160 + rr(-20, 20), y = 70 + Math.floor(i / 3) * 120 + rr(-10, 10), r = rr(22, 40); ctx.fillStyle = pick(['#5a3c24', '#2a2a2a', '#8a6a3a']); ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 6.3); ctx.fill(); ctx.fillStyle = '#ece4cf'; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.3); ctx.fill(); ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + r * 0.6 * Math.cos(rand() * 6), y + r * 0.6 * Math.sin(rand() * 6)); ctx.moveTo(x, y); ctx.lineTo(x, y - r * 0.8); ctx.stroke(); }
+            shelves(ctx, [440]); ctx.fillStyle = '#4a2e1a'; ctx.fillRect(420, 250, 60, 262); ctx.fillStyle = '#ece4cf'; ctx.beginPath(); ctx.arc(450, 290, 22, 0, 6.3); ctx.fill(); }
+    };
+    K.inside = {};
+    for (const k of Object.keys(draw)) {
+        K.inside[k] = litMat(canvasTex(S, S, ctx => {
+            const gr = ctx.createLinearGradient(0, 0, 0, S); gr.addColorStop(0, '#9c8466'); gr.addColorStop(1, '#c7ad86');
+            ctx.fillStyle = gr; ctx.fillRect(0, 0, S, S);
+            ctx.fillStyle = '#6b5236'; ctx.fillRect(0, S - 40, S, 40);         // wainscot
+            draw[k](ctx);
+        }));
+    }
+    K.ceiling = litMat(null, 0.9); K.ceiling.color.setHex(0xd9cdb6);
+    K.floor = std(0x4a3426, { roughness: 0.6 });
+    K.side = std(0xa8916f, { roughness: 0.9 });
+    // awning canvas: two-colour stripes running down the slope, 0.25 m each
+    K.awning = [['#2f5a43', '#e6dfcc'], ['#7a2328', '#e6dfcc'], ['#24344f', '#e6dfcc'], ['#a7772b', '#efe6d2']].map(([a, b]) => {
+        const t = canvasTex(128, 8, ctx => { ctx.fillStyle = a; ctx.fillRect(0, 0, 64, 8); ctx.fillStyle = b; ctx.fillRect(64, 0, 64, 8); });
+        return new THREE.MeshStandardMaterial({ map: t, roughness: 0.92, side: THREE.DoubleSide });
+    });
+    // goods: shared geometry and materials
+    K.loaf = new THREE.SphereGeometry(0.1, 10, 6); K.loafM = [0xc48a43, 0xa8692c, 0xd9a35a].map(c => std(c, { roughness: 0.75 }));
+    K.book = new THREE.BoxGeometry(1, 1, 1); K.bookM = [0x5b2424, 0x24374e, 0x2d4a33, 0x6b5530, 0x8a7a5a].map(c => std(c, { roughness: 0.7 }));
+    K.can = new THREE.CylinderGeometry(1, 0.86, 1, 14, 1, true); K.zinc = std(0x8a9096, { roughness: 0.35, metalness: 0.7, side: THREE.DoubleSide });
+    K.bloom = new THREE.DodecahedronGeometry(1, 0); K.bloomM = [0xc8455a, 0xe1b84a, 0xf2ede2, 0x9a4a8a, 0xe07a3a].map(c => std(c, { roughness: 0.8 })); K.green = std(0x3e5a32, { roughness: 0.9 });
+    K.jar = new THREE.CylinderGeometry(1, 1, 1, 12); K.jarM = [0x8a2a2a, 0xc48a2a, 0x5a6a2a, 0xa8452a, 0xd9c690].map(c => std(c, { roughness: 0.25 }));
+    K.wheel = new THREE.CylinderGeometry(1, 1, 1, 18); K.cheeseM = [0xe0b850, 0xd79a3a, 0xefe3b8].map(c => std(c, { roughness: 0.6 }));
+    K.fruit = new THREE.SphereGeometry(1, 8, 6); K.fruitM = [0xb8322a, 0xd98a2a, 0x8aa83a, 0xd9c23a].map(c => std(c, { roughness: 0.55 }));
+    K.cross = std(0x1f8a3e, { emissive: 0x2bd860, emissiveIntensity: 0.9, roughness: 0.4 });
+    K.carotte = std(0x9a1a16, { emissive: 0xd82a1e, emissiveIntensity: 0.5, roughness: 0.4 });
+    return K;
+}
+// in F (a house front): s = { u0, u1, fl, top, doorSide (-1 door at u0 end / +1 at u1 end), kind, pi, awning, out, v, T }
+// returns local obstacles [u, z, hw, hd] for goods put out on the footway
+function addShopfront(F, s) {
+    const K = shopKit(), P = K.paints[s.pi], fl = s.fl, top = s.top, u0 = s.u0, u1 = s.u1, T = s.T, kind = s.kind;
+    const U0 = u0 - 0.32, U1 = u1 + 0.32, ce = 0.16, cols = [];
+    // ---- the shop behind the glass ----
+    const D = 2.6, zb = -T - D, wi = u1 - u0;
+    slab(F, u0, u1, fl - 0.05, fl, zb, 0, K.floor, 1);
+    const back = new THREE.PlaneGeometry(wi, top - fl + 0.3); const uv = back.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * wi / 2.4);
+    mk(F, back, K.inside[kind.goods], (u0 + u1) / 2, (fl + top + 0.3) / 2, zb + 0.01);
+    for (const x of [u0 + 0.02, u1 - 0.02]) slab(F, x - 0.02, x + 0.02, fl, top + 0.3, zb, 0.0, K.side, 2);   // plastered reveals and side walls
+    slab(F, u0, u1, top + 0.3, top + 0.34, zb, -T, K.ceiling, 2);
+    slab(F, u0, u1, top - 0.02, top + 0.3, -T, 0.0, K.side, 2);                          // soffit of the opening
+    for (let x = u0 + 0.8; x < u1 - 0.4; x += 1.6) {                                   // pendant lamps
+        mk(F, new THREE.CylinderGeometry(0.006, 0.006, 0.6, 4), mats.darkIron, x, top, -T - 1.2);
+        mk(F, new THREE.SphereGeometry(0.11, 10, 6, 0, 6.29, 0, Math.PI / 2), mats.darkIron, x, top - 0.3, -T - 1.2);
+        mk(F, new THREE.SphereGeometry(0.06, 8, 6), mats.warmWindow, x, top - 0.36, -T - 1.2);
+    }
+    // ---- casing ----
+    for (const [a, b] of [[U0, u0], [u1, U1]]) {
+        slab(F, a, b, fl, top, 0, ce, P, 2);
+        slab(F, a - 0.03, b + 0.03, fl, fl + 0.32, 0, ce + 0.03, P, 2);                 // plinth block
+        slab(F, a + 0.06, b - 0.06, fl + 0.5, top - 0.2, ce, ce + 0.015, P, 2);          // sunk-face moulding
+    }
+    for (const a of [U0, U1 - 0.32]) slab(F, a - 0.03, a + 0.35, top, top + 0.52, 0, ce + 0.12, P, 2);   // consoles
+    slab(F, U0 + 0.32, U1 - 0.32, top, top + 0.5, 0, ce + 0.04, P, 2);                 // fascia
+    slab(F, U0 - 0.06, U1 + 0.06, top + 0.5, top + 0.58, 0, ce + 0.2, P, 2);           // cornice
+    slab(F, U0 - 0.1, U1 + 0.1, top + 0.58, top + 0.63, 0, ce + 0.26, mats.lead, 2);    // zinc weathering on top
+    {   // gilt name, kept to the fascia
+        const sg = K.sign[kind.id], fw = U1 - U0 - 0.9, hgt = Math.min(0.34, fw / (sg.u * 1024 / 96));
+        const geo = new THREE.PlaneGeometry(hgt * sg.u * 1024 / 96, hgt), a = geo.attributes.uv;
+        for (let i = 0; i < a.count; i++) a.setX(i, 0.5 + (a.getX(i) - 0.5) * sg.u);
+        mk(F, geo, sg.mat, (U0 + U1) / 2, top + 0.25, ce + 0.045);
+    }
+    // ---- door and display window between the pilasters ----
+    const dw = 0.95, dA = s.doorSide < 0 ? u0 : u1 - dw, dB = dA + dw;
+    const wA = s.doorSide < 0 ? dB + 0.1 : u0, wB = s.doorSide < 0 ? u1 : dA - 0.1;
+    slab(F, s.doorSide < 0 ? dB : wB, s.doorSide < 0 ? dB + 0.1 : dA, fl, top, 0, 0.12, P, 2);   // mullion
+    const lh = Math.min(2.3, top - fl - 0.45);
+    slab(F, dA, dB, fl, fl + 0.05, -0.1, 0.12, mats.dressed);                          // threshold
+    slab(F, dA + 0.02, dB - 0.02, fl + 0.05, fl + 0.75, 0.0, 0.06, P, 2);               // bottom rail and panel
+    slab(F, dA + 0.15, dB - 0.15, fl + 0.18, fl + 0.62, 0.06, 0.075, K.panel, 2);
+    for (const x of [dA + 0.02, dB - 0.12]) slab(F, x, x + 0.1, fl + 0.75, fl + lh, 0.0, 0.06, P, 2);   // stiles
+    slab(F, dA + 0.02, dB - 0.02, fl + lh - 0.1, fl + lh, 0.0, 0.06, P, 2);             // top rail
+    mk(F, new THREE.PlaneGeometry(dw - 0.24, lh - 0.85), mats.shopGlass, (dA + dB) / 2, fl + 0.75 + (lh - 0.85) / 2, 0.03);
+    mk(F, wgeo(0.03, 0.4, 0.04), mats.brass, s.doorSide < 0 ? dB - 0.18 : dA + 0.18, fl + 1.05, 0.09);
+    slab(F, dA, dB, fl + lh, fl + lh + 0.08, 0, 0.1, P, 2);                             // transom bar over the door
+    mk(F, new THREE.PlaneGeometry(dw, top - fl - lh - 0.08), mats.shopGlass, (dA + dB) / 2, (fl + lh + 0.08 + top) / 2, 0.04);
+    // display window: stall riser with a sunk panel, a sill, glazing bars and a transom light
+    slab(F, wA, wB, fl, fl + 0.58, 0, 0.12, P, 2);
+    slab(F, wA + 0.12, wB - 0.12, fl + 0.12, fl + 0.46, 0.12, 0.135, K.panel, 2);
+    slab(F, wA - 0.02, wB + 0.02, fl + 0.58, fl + 0.64, 0, 0.18, P, 2);
+    const gy0 = fl + 0.64, ty = top - 0.55;
+    mk(F, new THREE.PlaneGeometry(wB - wA, top - gy0), mats.shopGlass, (wA + wB) / 2, (gy0 + top) / 2, 0.07);
+    slab(F, wA, wB, ty, ty + 0.07, 0, 0.11, P, 2);
+    const nb = Math.max(1, Math.ceil((wB - wA) / 1.3));
+    for (let i = 1; i < nb; i++) { const x = wA + (wB - wA) * i / nb; slab(F, x - 0.03, x + 0.03, gy0, top, 0, 0.11, P, 2); }
+    // display bed behind the glass, and the goods on it
+    const by = fl + 0.58;
+    slab(F, wA, wB, fl, by, -T - 0.55, 0.06, K.floor, 1);
+    for (let x = wA + 0.22; x < wB - 0.2; x += rr(0.32, 0.46)) shopGoods(F, kind.goods, x, by, -0.2 - rand() * 0.3, K);
+    // ---- awning: roller under the fascia, canvas on folding arms, scalloped valance ----
+    if (s.awning) {
+        const ar = K.awning[Math.floor(s.v * 13) % K.awning.length], y0 = top - 0.12, z0 = ce + 0.08;
+        const zf = 1.25, yf = Math.max(fl + 2.35, y0 - 0.55), aL = u0 - 0.05, aR = u1 + 0.05;
+        mk(F, new THREE.CylinderGeometry(0.07, 0.07, aR - aL + 0.1, 10), P, (aL + aR) / 2, y0, z0).rotation.z = Math.PI / 2;
+        const cv = new THREE.BufferGeometry(), P2 = [aL, y0, z0, aR, y0, z0, aR, yf, zf, aL, y0, z0, aR, yf, zf, aL, yf, zf];
+        cv.setAttribute('position', new THREE.Float32BufferAttribute(P2, 3));
+        cv.setAttribute('uv', new THREE.Float32BufferAttribute([aL / 0.5, 0, aR / 0.5, 0, aR / 0.5, 1, aL / 0.5, 0, aR / 0.5, 1, aL / 0.5, 1], 2));
+        cv.computeVertexNormals(); mk(F, cv, ar);
+        const vs = new THREE.Shape(), n = Math.max(3, Math.round((aR - aL) / 0.25)), sw = (aR - aL) / n;
+        vs.moveTo(aL, yf); vs.lineTo(aR, yf);
+        for (let i = n; i > 0; i--) { const xa = aL + i * sw; vs.lineTo(xa, yf - 0.2); vs.quadraticCurveTo(xa - sw / 2, yf - 0.3, xa - sw, yf - 0.2); }
+        vs.closePath();
+        const vg = new THREE.ShapeGeometry(vs), va = vg.attributes.position, vu = new Float32Array(va.count * 2);
+        for (let i = 0; i < va.count; i++) { vu[i * 2] = va.getX(i) / 0.5; vu[i * 2 + 1] = (yf - va.getY(i)) * 2; }
+        vg.setAttribute('uv', new THREE.BufferAttribute(vu, 2)); vg.translate(0, 0, zf);
+        mk(F, vg, ar);
+        mk(F, wgeo(aR - aL, 0.04, 0.05), mats.darkIron, (aL + aR) / 2, yf + 0.02, zf);    // front bar
+        for (const x of [aL + 0.3, aR - 0.3]) {                                         // folding arms with their elbows
+            const ez = zf * 0.55, ey = yf - 0.05;
+            for (const [ya, za, yb, zb2] of [[y0 - 0.45, 0.05, ey, ez], [ey, ez, yf, zf - 0.05]]) {
+                const L = Math.hypot(yb - ya, zb2 - za), m = mk(F, wgeo(0.035, L, 0.035), mats.darkIron, x, (ya + yb) / 2, (za + zb2) / 2);
+                m.rotation.x = Math.atan2(zb2 - za, yb - ya);
+            }
+        }
+    }
+    // ---- a flag sign on the far console: the green cross of a pharmacy, the red carrot of a tabac ----
+    if (kind.flag) {
+        const x = s.doorSide < 0 ? U1 + 0.02 : U0 - 0.02, y = top + 0.26;
+        mk(F, wgeo(0.04, 0.04, 0.7), mats.darkIron, x, y + 0.34, 0.35);
+        if (kind.flag === 'cross') {
+            mk(F, wgeo(0.1, 0.56, 0.18), K.cross, x, y, 0.62); mk(F, wgeo(0.1, 0.18, 0.56), K.cross, x, y, 0.62);
+        } else {
+            for (const sy of [1, -1]) { const c = mk(F, new THREE.ConeGeometry(0.2, 0.42, 4), K.carotte, x, y + sy * 0.21, 0.62); c.rotation.x = sy > 0 ? 0 : Math.PI; c.scale.set(0.45, 1, 1); }
+        }
+    }
+    // ---- goods put out on the footway ----
+    if (s.out && kind.out) {
+        const z = ce + 0.4;
+        if (kind.out === 'buckets') for (let x = wA + 0.25; x < wB - 0.2; x += 0.42) { shopGoods(F, 'flowers', x, fl, z, K); cols.push([x, z, 0.2, 0.2]); }
+        if (kind.out === 'crates' || kind.out === 'cart') {
+            const L = Math.min(1.6, wB - wA - 0.2), cx = (wA + wB) / 2;
+            for (const lx of [-L / 2 + 0.06, L / 2 - 0.06]) for (const lz of [-0.22, 0.22]) slab(F, cx + lx - 0.025, cx + lx + 0.025, fl, fl + 0.72, z + lz - 0.025, z + lz + 0.025, mats.darkWood, 1);
+            slab(F, cx - L / 2, cx + L / 2, fl + 0.72, fl + 0.76, z - 0.26, z + 0.26, mats.wood, 1);
+            for (let x = cx - L / 2 + 0.2; x < cx + L / 2 - 0.15; x += 0.38) shopGoods(F, kind.out === 'crates' ? 'fruit' : 'books', x, fl + 0.76, z, K);
+            cols.push([cx, z, L / 2, 0.28]);
+        }
+    }
+    return cols;
+}
+// one display of goods standing at (x, y, z) in F
+function shopGoods(F, type, x, y, z, K) {
+    if (type === 'bread') {
+        for (let i = 0; i < 3; i++) { const m = mk(F, K.loaf, pick(K.loafM), x + rr(-0.1, 0.1), y + 0.05, z + rr(-0.08, 0.08)); m.scale.set(rr(1.3, 1.8), 0.55, 0.85); m.rotation.y = rr(-0.5, 0.5); }
+    } else if (type === 'books') {
+        let yy = y; const n = 2 + Math.floor(rand() * 4), m0 = rr(-0.3, 0.3);
+        for (let i = 0; i < n; i++) { const t = rr(0.025, 0.045), b = mk(F, K.book, pick(K.bookM), x, yy + t / 2, z); b.scale.set(rr(0.17, 0.24), t, rr(0.12, 0.16)); b.rotation.y = m0 + rr(-0.2, 0.2); yy += t; }
+    } else if (type === 'flowers') {
+        const c = mk(F, K.can, K.zinc, x, y + 0.16, z); c.scale.set(0.13, 0.32, 0.13);
+        const g = mk(F, K.bloom, K.green, x, y + 0.42, z); g.scale.set(0.16, 0.13, 0.16);
+        const bm = pick(K.bloomM); for (let i = 0; i < 6; i++) { const b = mk(F, K.bloom, bm, x + rr(-0.11, 0.11), y + 0.47 + rr(-0.04, 0.06), z + rr(-0.11, 0.11)); b.scale.setScalar(rr(0.03, 0.05)); }
+    } else if (type === 'jars') {
+        for (let i = 0; i < 3; i++) { const h = rr(0.1, 0.18), r = rr(0.035, 0.05), j = mk(F, K.jar, pick(K.jarM), x + (i - 1) * 0.11, y + h / 2, z + rr(-0.05, 0.05)); j.scale.set(r, h, r);
+            const l = mk(F, K.jar, mats.gold, j.position.x, y + h + 0.01, j.position.z); l.scale.set(r + 0.004, 0.02, r + 0.004); }
+    } else if (type === 'cheese') {
+        let yy = y; for (let i = 0; i < 1 + Math.floor(rand() * 2); i++) { const r = rr(0.1, 0.15), t = rr(0.06, 0.09), w = mk(F, K.wheel, pick(K.cheeseM), x, yy + t / 2, z); w.scale.set(r, t, r); yy += t; }
+    } else if (type === 'clocks') {
+        const b = mk(F, K.book, mats.darkWood, x, y + 0.13, z); b.scale.set(0.2, 0.26, 0.1);
+        const f = mk(F, K.wheel, mats.creamCeramic, x, y + 0.16, z + 0.055); f.scale.set(0.07, 0.01, 0.07); f.rotation.x = Math.PI / 2;
+    } else if (type === 'fruit') {
+        mk(F, K.book, mats.wood, x, y + 0.06, z).scale.set(0.34, 0.12, 0.42);
+        const fm = pick(K.fruitM); for (let i = 0; i < 9; i++) { const f = mk(F, K.fruit, fm, x + rr(-0.12, 0.12), y + 0.13 + rr(0, 0.03), z + rr(-0.16, 0.16)); f.scale.setScalar(rr(0.035, 0.045)); }
+    }
 }
 
 // ---------- walls with real openings ----------
@@ -1630,8 +1946,20 @@ function buildHouse(o) {
     const fh = (h - 1.0) / floors, cols = Math.max(2, Math.round((w - 1.0) / (o.colW || 2.3)));
     const ww = o.winW || 1.0, wh = Math.min(o.winH || 1.75, fh * 0.6);
     const fy = f => 0.8 + f * fh + fh * 0.5;
-    const doorCol = o.noDoor ? -1 : (o.doorCol !== undefined ? o.doorCol : Math.floor(rand() * cols));
-    const balcony = !brick && floors >= 4 && w > 5.5 && v > 0.55 ? 1 : -1;            // a balcon filant on the first floor
+    let shopKind = o.shop || null;
+    const doorCol = o.noDoor ? -1 : (o.doorCol !== undefined ? o.doorCol : shopKind ? (v < 0.5 ? 0 : cols - 1) : Math.floor(rand() * cols));
+    // a shop on the ground floor: the house door to the flats keeps an end bay, the shopfront takes the rest
+    let shop = null;
+    if (shopKind && doorCol >= 0) {
+        const dx = -w / 2 + (w / cols) * (doorCol + 0.5), ds = doorSpec(dx, 0.8 + fh * 1.5 - wh / 2 - 0.25), fl = PAVE;
+        const u0 = doorCol === 0 ? dx + ds.dw / 2 + 0.92 : -w / 2 + (sideL ? 0.88 : 0.45);
+        const u1 = doorCol === 0 ? w / 2 - (sideR ? 0.88 : 0.45) : dx - ds.dw / 2 - 0.92;
+        const top = Math.min(3.35, fy(1) - wh / 2 - 0.95);
+        if (floors > 1 && u1 - u0 >= 1.9 && top - fl > 2.6)
+            shop = { u0, u1, fl, top, doorSide: hash2(w, h * 3.1) < 0.5 ? -1 : 1, kind: shopKind, pi: Math.floor(v * 17) % 5, awning: !!o.awning && v > 0.15, out: !!o.awning, v, T };
+        else shopKind = null;
+    }
+    const balcony = !shop && !brick && floors >= 4 && w > 5.5 && v > 0.55 ? 1 : -1;     // a balcon filant on the first floor
     const shut = style === 'plaster' && v < 0.55 ? mats.shutters[Math.floor(v * 9) % mats.shutters.length] : null;
     const holes = { F: [], B: [], L: [], R: [] }, items = [];
     const win = (face, u, y, ww2, wh2, lit, simple, extra = {}) => {
@@ -1639,6 +1967,7 @@ function buildHouse(o) {
         items.push(() => addWindow({ F, B: Bk, L, R }[face], u, y, 0, ww2, wh2, lit, 0, simple, Object.assign({ rec: 0.13, style, shut: simple ? null : shut }, extra)));
     };
     let door = null;
+    if (shop) holes.F.push([shop.u0, shop.fl, shop.u1, shop.top]);
     for (let f = 0; f < floors; f++) for (let c = 0; c < cols; c++) {
         const x = -w / 2 + (w / cols) * (c + 0.5);
         if (f === 0 && c === doorCol) {
@@ -1646,6 +1975,7 @@ function buildHouse(o) {
             holes.F.push([x - door.dw / 2, door.sh, x + door.dw / 2, door.top]);
             continue;
         }
+        if (f === 0 && shop) { if (!o.noBack) win('B', -x, fy(f), ww, wh, rand() < 0.14, true); continue; }
         if (f === balcony) {                                                         // French windows onto the balcony
             const y0 = 0.8 + f * fh + 0.12, y1 = fy(f) + wh / 2;
             win('F', x, (y0 + y1) / 2, ww, y1 - y0, rand() < (o.lit || 0.22), false, { french: true });
@@ -1748,6 +2078,7 @@ function buildHouse(o) {
     const plinth = (face, W2, gaps) => { for (const [a, b] of xsegs(-W2, W2, gaps)) slab(face, a, b, 0, 0.72, -0.02, 0.06, mats.limestone); };
     const pF = [], pE = (sideL ? 0.06 : 0);
     if (door) pF.push([door.x - door.dw / 2 - 0.02, door.x + door.dw / 2 + 0.02]);
+    if (shop) pF.push([shop.u0 - 0.37, shop.u1 + 0.37]);
     for (const [a, b] of xsegs(-w / 2 - pE, w / 2 + (sideR ? 0.06 : 0), pF)) slab(F, a, b, 0, 0.72, -0.02, 0.06, mats.limestone);
     // dressed quoins up every exposed corner (stone houses are all dressed stone already)
     if (style !== 'stone') {
@@ -1821,7 +2152,8 @@ function buildHouse(o) {
         if (!parL && !parR) chimneyStack(g, w * 0.22, -0.6, h + rise - 1.0, h + rise + sh, 0.9, 0.6, o.chimney || mats.chimneyBrick);
     }
 
-    if (door) addDoor(F, door.x, 0, door.maxTop, 0, { rec: 0.18, spec: door, trim });
+    if (door) addDoor(F, door.x, 0, door.maxTop, shop ? (shop.u0 > door.x ? -1 : 1) : 0, { rec: 0.18, spec: door, trim });
+    if (shop) g.userData.cols = addShopfront(F, shop).map(([u, z, hw, hd]) => [u, d / 2 + z, hw, hd]);
     if (balcony > 0) balconyRun(F, w, 0.8 + balcony * fh);
     items.forEach(f => f());
     return g;
@@ -1849,6 +2181,7 @@ function placeHouse(cx, cz, rot, o) {
     addCol(cx, cz, o.w / 2, o.d / 2, rot);
     const ca = Math.cos(rot), sa = Math.sin(rot);
     for (const c of (g.userData.chimneys || [])) chimneys.push({ x: cx + c.x * ca + c.z * sa, z: cz - c.x * sa + c.z * ca, y: c.y });
+    for (const [lx, lz, hw, hd] of (g.userData.cols || [])) addCol(cx + lx * ca + lz * sa, cz - lx * sa + lz * ca, hw, hd, rot);
     return g;
 }
 
@@ -2110,12 +2443,13 @@ function bareTree(seedScale) {
     return t;
 }
 let treeProtos = [];
+const TREES = [];   // [x, z, scale] of every planted tree
 function placeTree(x, z, s = 1) {
     if (!spotFree(x, z, 0.5)) return false;       // never inside a house, a bench, a lamp or another trunk
     const t = pick(treeProtos).clone();
     const y = heightAt(x, z);
     t.position.set(x, y, z); t.rotation.y = rand() * 6.28; t.scale.setScalar(s);
-    world.add(t);
+    world.add(t); TREES.push([x, z, s]);
     if (y >= PAVE) {                 // a street tree stands in a cast-iron grille set in a stone frame
         slab(world, x - 0.6, x + 0.6, PAVE - 0.01, PAVE + 0.006, z - 0.6, z + 0.6, mats.grate, 1.2);
         for (const [a, b, c, d] of [[-0.7, 0.7, -0.7, -0.6], [-0.7, 0.7, 0.6, 0.7], [-0.7, -0.6, -0.6, 0.6], [0.6, 0.7, -0.6, 0.6]])
@@ -3215,7 +3549,7 @@ function buildRoads() {
     slab(world, -69.4, -66.6, 0, 0.02, -58.8, -56, mats.plaza);
 
     // Cotswold lane (polyline)
-    const LANE = [[3, -52], [34, -52], [60, -62], [82, -70]];
+    const LANE = LANE_PTS;
     for (let i = 0; i < LANE.length - 1; i++) {
         const [x1, z1] = LANE[i], [x2, z2] = LANE[i + 1];
         const len = Math.hypot(x2 - x1, z2 - z1), ang = Math.atan2(x2 - x1, z2 - z1);
@@ -3280,6 +3614,13 @@ function houseRow(o) {
         it.wall = wallPick();
         it.rise = roofRise(it.roof, it.w, o.depth);
     });
+    // shops on the ground floor of some houses, never two of a trade side by side
+    let lastShop = -1;
+    if (o.shops) items.forEach(it => {
+        if (it.w < 5.4 || rand() > o.shops) return;
+        let k; do k = Math.floor(rand() * SHOP_KINDS.length); while (k === lastShop);
+        lastShop = k; it.shop = SHOP_KINDS[k];
+    });
     // A ridgeX roof shows a triangle on each party wall. The house whose profile is the higher of the two carries
     // that wall up as a coped parapet; the lower roof (and any gable-fronted roof) simply ends against it.
     // Ends against an unknown neighbour (closed row ends, bridged gaps over a lower passage house) are raised too.
@@ -3300,7 +3641,7 @@ function houseRow(o) {
             { w: it.w, h, d: o.depth, floors, wall, roof, rise: it.rise, roofMat: roofPick(), dormers: roof === 'ridgeX' && rand() < 0.6,
               sideL: rot === 0 ? openW : openE, sideR: rot === 0 ? openE : openW,
               raiseL: rot === 0 ? it.raiseW : it.raiseE, raiseR: rot === 0 ? it.raiseE : it.raiseW,
-              noBack: (o.noBack || []).some(([a, b]) => it.x < b && it.x + it.w > a) });
+              noBack: (o.noBack || []).some(([a, b]) => it.x < b && it.x + it.w > a), shop: it.shop, awning: o.awning });
     });
     if (o.bridged) for (let i = 1; i < items.length; i++) {
         const a = items[i - 1].x + items[i - 1].w, b = items[i].x;
@@ -3430,17 +3771,17 @@ function buildYards() {
 
 function buildBuildings() {
     // North quay row (faces canal / south), houses at z in [-29.3, -15.3]
-    houseRow({ x0: -BOUND - 2, x1: -5.7, zFront: -15.3, dir: -1, depth: 14, gaps: [[-48, -45]] });
-    houseRow({ x0: 5.7, x1: BOUND + 2, zFront: -15.3, dir: -1, depth: 14, gaps: [[44, 47]] });
+    houseRow({ x0: -BOUND - 2, x1: -5.7, zFront: -15.3, dir: -1, depth: 14, gaps: [[-48, -45]], shops: 0.5, awning: true });
+    houseRow({ x0: 5.7, x1: BOUND + 2, zFront: -15.3, dir: -1, depth: 14, gaps: [[44, 47]], shops: 0.5, awning: true });
     // South quay row and the S2 north row enclose two block yards (z 29.3..36.3): their gaps become arched passages
     // (the outer ends of the south quay are taken by the two well-court blocks below)
-    houseRow({ x0: -62, x1: -34, zFront: 15.3, dir: 1, depth: 14, gaps: [[-56, -53]], bridged: true, closedW: true, noBack: [[-41, -33.7]] });
-    houseRow({ x0: 5.7, x1: 62, zFront: 15.3, dir: 1, depth: 14, gaps: [[44, 47]], bridged: true, closedE: true, noBack: [[5.7, 12]] });
+    houseRow({ x0: -62, x1: -34, zFront: 15.3, dir: 1, depth: 14, gaps: [[-56, -53]], bridged: true, closedW: true, noBack: [[-41, -33.7]], shops: 0.5, awning: true });
+    houseRow({ x0: 5.7, x1: 62, zFront: 15.3, dir: 1, depth: 14, gaps: [[44, 47]], bridged: true, closedE: true, noBack: [[5.7, 12]], shops: 0.5, awning: true });
     houseRow({ x0: -BOUND - 2, x1: -33.7, zFront: 46.3, dir: -1, depth: 10, gaps: [[-48, -45]], bridged: true, closedE: true, noBack: [[-84, -62], [-41, -33.7]] });   // abuts Le Petrin
-    houseRow({ x0: -13.4, x1: -5.7, zFront: 46.3, dir: -1, depth: 10 });
+    houseRow({ x0: -13.4, x1: -5.7, zFront: 46.3, dir: -1, depth: 10, shops: 0.2 });
     houseRow({ x0: 5.7, x1: BOUND + 2, zFront: 46.3, dir: -1, depth: 10, gaps: [[30, 33]], bridged: true, noBack: [[5.7, 12], [62, 84]] });
-    houseRow({ x0: -BOUND - 2, x1: -5.7, zFront: 54.5, dir: 1, depth: 10, gaps: [[-30, -27]] });
-    houseRow({ x0: 5.7, x1: BOUND + 2, zFront: 54.5, dir: 1, depth: 10, gaps: [[30, 33]] });
+    houseRow({ x0: -BOUND - 2, x1: -5.7, zFront: 54.5, dir: 1, depth: 10, gaps: [[-30, -27]], shops: 0.2 });
+    houseRow({ x0: 5.7, x1: BOUND + 2, zFront: 54.5, dir: 1, depth: 10, gaps: [[30, 33]], shops: 0.2 });
     // the yards' street ends are closed by ordinary houses facing the square and the avenue (no gateways)
     placeHouse(-37.0, 32.8, Math.PI / 2, { w: 7.0, h: 13.6, d: 6.6, floors: 4, wall: mats.ochreBrick, roof: 'ridgeX', roofMat: mats.slate, sideL: false, sideR: false, raiseL: true, raiseR: true });
     placeHouse(8.7, 32.8, -Math.PI / 2, { w: 7.0, h: 13.6, d: 6.0, floors: 4, wall: mats.plaster[1], roof: 'ridgeX', roofMat: mats.terra, sideL: false, sideR: false, raiseL: true, raiseR: true });
@@ -4419,6 +4760,7 @@ function applyMood(key) {
     mats.warmWindow.emissiveIntensity = m.win;
     lampHalos.forEach(h => h.material.opacity = m.halo);
     lampPools.forEach(p => p.material.opacity = m.pool);
+    if (SHOPK.lit) SHOPK.lit.forEach(mm => mm.emissiveIntensity = 0.2 + 0.5 * m.win);   // shops lit from inside
     waterMesh.material.color.setHex(m.water);
     playerLight.intensity = m.player;
     if (skyMesh) {
@@ -4728,6 +5070,7 @@ function init() {
     buildProps();
     buildCafe();
     buildPuddles();
+    buildStreetDetail();
     buildBackdrop();
     buildWeather();
 
