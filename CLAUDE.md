@@ -3951,5 +3951,13 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - Light cones in the misty air under the street lamps: a ShaderMaterial that fades at the edges, toward the ground and with fog distance.
   - Rain splashes: rings opening on the paving round you (buildSplashes / stepSplashes). None on water, under shelter or in the café.
   - Layout seed unchanged. About 1200 draw calls, 1.64 M triangles.
+- Optimisation pass (same picture; draw calls per frame ~2,100-2,800 -> ~220-690, measured in 10 fixed views):
+  - bakeStatic / bakeGroup: each 45 m tile is one vertex buffer; each material is a view of it (own draw range and bounds, so it is culled on its own). Materials that differ only in colour, roughness or metalness share one: colour goes into vertex colours, roughness / metalness into a per-vertex attribute `rm` (rmHook replaces the shader's factors). Materials the moods change keep their own (moodDynamic: found by running applyMood for each mood).
+  - Shadow pass: one depth-only stand-in per face side per tile, on the same position buffer, visible only while the shadow maps render (renderer.shadowMap.render is wrapped). Shadow draws ~1,100-1,700 -> ~50-90. The café spot light's shadow map is redrawn only within 45 m of the café.
+  - Moving cars and boats use the same merge (mergeByMaterial -> bakeGroup): car 21 meshes -> 10 draws + 2 shadow. Boats wait in BAKE.later for the mood check.
+  - Sprites: lamp halos, café pendant glows and car head / tail glows are one additive batch; mist and chimney smoke are one sorted, normal-blended batch (SPR, sprItem, sprFlush; items look like sprites to the code that moves them). Batches draw after all surfaces and decals (renderOrder 3). relocateCafe moves the café's items.
+  - Lamp pools and puddles are baked into their tiles (userData.noShadow keeps them out of the shadow stand-ins).
+  - Attributes are packed: normals Int16, rm Uint16, colours Uint8 when exact n/255, else Uint16. Geometry memory 181 -> 192 MB.
+  - Tested: same layout seed (also after bake and life), screenshot diffs against the old build under 0.1 % of pixels, except halo ordering near transparent glass; bigger tiles were tried: 90 m = 25 % fewer draws, 30 % more triangles (kept 45 m).
 - Cars: CAR_TYPES hatch / saloon / estate (brochure sizes), lofted lower body with arches cut by raising the floor line, open cabin tub, glasshouse lofted on the waist (glass vs pillars by quad position), bumpers / lamps / strips wrapped round the plan outline (endBand, lampPatch, sideBand), lathe tyres and steel wheels, chassis box between the arches.
 - Test: headless Chromium + SwiftShader screenshots (no browser test harness in the repo).

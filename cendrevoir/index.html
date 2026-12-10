@@ -401,7 +401,7 @@ function parkCars() {
 // rain collects in the gutter against the kerb: a few thin puddles there, and in dips on the square
 function buildPuddles() {
     const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
-    const put = (x, z, sx, sz, y) => { const p = new THREE.Mesh(geo, mats.puddle); p.position.set(x, y, z); p.scale.set(sx, 1, sz); p.userData.noBake = true; scene.add(p); };
+    const put = (x, z, sx, sz, y) => { const p = new THREE.Mesh(geo, mats.puddle); p.position.set(x, y, z); p.scale.set(sx, 1, sz); p.userData.noShadow = true; world.add(p); };
     for (const r of ROADS) for (let i = 0; i < 9; i++) {
         const s = rr(-76, 76), side = pick([-1, 1]), t = side * (r.hw - 0.3), len = rr(1.5, 4.5), wid = rr(0.4, 0.8);
         if (junctionsOn(r).some(([a, b]) => s > a - 3 && s < b + 3)) continue;
@@ -815,6 +815,76 @@ function glowTex() {
     ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
     return new THREE.CanvasTexture(c);
 }
+// ---------- sprite batches ----------
+// Sprites that share the glow texture and a blending are drawn as one: camera-facing quads shaded as THREE.Sprite,
+// each with its own centre, size, colour and opacity. An item looks like a sprite to the code that moves it
+// (position, scale, material.color / opacity, visible, userData); items sharing a material share colour and opacity.
+// Glows and mist are light and air between the eye and the surfaces, so a batch draws after every surface,
+// glass and decal (renderOrder 3; decals are 1 and 2), the soft one farthest item first.
+const SPR = { add: { items: [], blending: THREE.AdditiveBlending }, soft: { items: [], blending: THREE.NormalBlending, sort: true } };
+function sprMat(color, opacity) { return { color: new THREE.Color(color), opacity }; }
+function sprItem(b, mat, x, y, z, sx, sy, parent = null) {
+    const it = { position: new THREE.Vector3(x, y, z), scale: new THREE.Vector3(sx, sy, 1), material: mat, visible: true, userData: {}, parent };
+    b.items.push(it); return it;
+}
+function sprBuild(b) {
+    const n = b.items.length, geo = new THREE.InstancedBufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
+    geo.setIndex([0, 1, 2, 0, 2, 3]);
+    b.C = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); b.S = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2);
+    b.K = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
+    [b.C, b.S, b.K].forEach(a => a.setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('iC', b.C); geo.setAttribute('iS', b.S); geo.setAttribute('iK', b.K);
+    const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog]);
+    uniforms.map = { value: glowTexture };
+    const mat = new THREE.ShaderMaterial({
+        uniforms, fog: true, transparent: true, depthWrite: false, blending: b.blending,
+        vertexShader: `attribute vec3 iC; attribute vec2 iS; attribute vec4 iK; varying vec2 vUv; varying vec4 vK;
+#include <fog_pars_vertex>
+void main() {
+    vUv = uv; vK = iK;
+    vec4 mvPosition = modelViewMatrix * vec4( iC, 1.0 );
+    mvPosition.xy += position.xy * iS;
+    gl_Position = projectionMatrix * mvPosition;
+    #include <fog_vertex>
+}`,
+        fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying vec4 vK;
+#include <common>
+#include <fog_pars_fragment>
+void main() {
+    gl_FragColor = vK * texture2D( map, vUv );
+    #include <tonemapping_fragment>
+    #include <encodings_fragment>
+    #include <fog_fragment>
+}`
+    });
+    b.mesh = new THREE.Mesh(geo, mat); b.mesh.frustumCulled = false; b.mesh.renderOrder = 3; b.n = n;
+    scene.add(b.mesh);
+}
+const _sprV = new THREE.Vector3(), _sprOrder = [];
+function sprFlush(b, cam) {
+    if (!b.items.length) return;
+    if (!b.mesh || b.items.length > b.n) { if (b.mesh) { scene.remove(b.mesh); b.mesh.geometry.dispose(); } sprBuild(b); }
+    let list = b.items;
+    if (b.sort) {      // normal blending: farthest first
+        _sprOrder.length = 0;
+        for (const it of list) { it.d = it.position.distanceToSquared(cam.position); _sprOrder.push(it); }
+        _sprOrder.sort((x, y) => y.d - x.d); list = _sprOrder;
+    }
+    const C = b.C.array, S = b.S.array, K = b.K.array;
+    let k = 0, lastParent = null;
+    for (const it of list) {
+        const m = it.material;
+        if (!it.visible || m.opacity <= 0 || (it.parent && !it.parent.visible)) continue;
+        const p = it.parent ? _sprV.copy(it.position).applyMatrix4(it.parent !== lastParent ? (it.parent.updateMatrixWorld(), lastParent = it.parent).matrixWorld : it.parent.matrixWorld) : it.position;
+        C[k * 3] = p.x; C[k * 3 + 1] = p.y; C[k * 3 + 2] = p.z; S[k * 2] = it.scale.x; S[k * 2 + 1] = it.scale.y;
+        K[k * 4] = m.color.r; K[k * 4 + 1] = m.color.g; K[k * 4 + 2] = m.color.b; K[k * 4 + 3] = m.opacity;
+        k++;
+    }
+    b.mesh.geometry.instanceCount = k;
+    b.C.needsUpdate = b.S.needsUpdate = b.K.needsUpdate = true;
+}
 function boardTex() {
     return canvasTex(256, 384, ctx => {
         ctx.fillStyle = '#241c18'; ctx.fillRect(0, 0, 256, 384);
@@ -951,7 +1021,6 @@ function initMaterials() {
         color: 0x3a444b, roughness: 0.12, metalness: 0.3, transparent: true, opacity: 0.38,
         alphaMap: blobTex(), depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2
     });
-    mats.smoke = new THREE.SpriteMaterial({ map: glowTexture, color: 0xc6cdd2, transparent: true, opacity: 0.1, depthWrite: false });
     // café interior palette
     mats.cafeWall = scanMat('plaster', 2.5, { color: 0xae926f, roughness: 0.9 }, 0.5);
     mats.cafeCeiling = scanMat('plaster', 2.5, { color: 0xcabca6, roughness: 0.95 }, 0.4);
@@ -2438,8 +2507,8 @@ function buildVilla(cx, cz, rot) {
 // ============================================================================
 const HALO = {};   // every lamp shares one glow material and one pool material (the mood sets them all at once)
 function addHalo(x, y, z, scale = 3.2) {
-    const m = HALO.glow || (HALO.glow = new THREE.SpriteMaterial({ map: glowTexture, color: 0xffcf8c, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false }));
-    const s = new THREE.Sprite(m); s.scale.set(scale, scale, 1); s.position.set(x, y, z); scene.add(s); lampHalos.push(s);
+    const m = HALO.glow || (HALO.glow = sprMat(0xffcf8c, 0.4));
+    lampHalos.push(sprItem(SPR.add, m, x, y, z, scale, scale));
     const pm = HALO.pool || (HALO.pool = new THREE.MeshBasicMaterial({ map: glowTexture, color: 0xffc27a, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false }));
     // the pool of light is draped on the ground it falls on: it follows the kerb, and goes dark over water and
     // over ground on another level (a quay lamp lights the towpath, not the canal 1.5 m below)
@@ -2453,7 +2522,7 @@ function addHalo(x, y, z, scale = 3.2) {
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     const p = new THREE.Mesh(geo, pm);
-    p.position.set(x, base, z); p.userData.noBake = true; scene.add(p); lampPools.push(p);
+    p.position.set(x, base, z); p.userData.noShadow = true; world.add(p); lampPools.push(p);   // baked with its tile
 }
 // Leafless plane / lime: a trunk that forks into scaffold limbs, each limb tapering into branches and a last
 // generation of thin twigs that turn up towards the light. Each segment starts at the end of its parent, so the
@@ -3005,32 +3074,14 @@ function driverParts(P, seed, H, recline, W) {
         P.push([pLimb(hip, knee, 0.075, 0.062), look.trousers], [pLimb(knee, ank, 0.06, 0.055), look.trousers]);
     });
 }
-// Merge every mesh of a moving group into one mesh per material (in the group's own space): a detailed boat or car
-// stays one draw call per material instead of dozens.
+// Merge every mesh of a moving group into one buffer (in the group's own space): a detailed boat or car stays one
+// draw call per material, and one in the shadow pass (see bakeGroup).
 function mergeByMaterial(group) {
     group.updateMatrixWorld(true);
-    const inv = group.matrixWorld.clone().invert(), m = new THREE.Matrix4(), buckets = new Map(), list = [];
+    const list = [];
     group.traverse(o => { if (o.isMesh && !Array.isArray(o.material) && !o.userData.decal) list.push(o); });   // decals stay their own meshes
-    for (const o of list) {
-        const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-        g.applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld));
-        let b = buckets.get(o.material.uuid);
-        if (!b) { b = { mat: o.material, p: [], n: [], u: [], c: [] }; buckets.set(o.material.uuid, b); }
-        b.p.push(g.attributes.position.array); b.n.push(g.attributes.normal.array);
-        if (b.mat.vertexColors) b.c.push(g.attributes.color ? g.attributes.color.array : new Float32Array(g.attributes.position.count * 3).fill(1));
-        b.u.push(g.attributes.uv ? g.attributes.uv.array : new Float32Array(g.attributes.position.count * 2));
-        g.dispose(); o.parent.remove(o);
-    }
-    const cat = arrs => { let n = 0; arrs.forEach(a => n += a.length); const out = new Float32Array(n); let k = 0; arrs.forEach(a => { out.set(a, k); k += a.length; }); return out; };
-    for (const b of buckets.values()) {
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.BufferAttribute(cat(b.p), 3));
-        geo.setAttribute('normal', new THREE.BufferAttribute(cat(b.n), 3));
-        geo.setAttribute('uv', new THREE.BufferAttribute(cat(b.u), 2));
-        if (b.mat.vertexColors) geo.setAttribute('color', new THREE.BufferAttribute(cat(b.c), 3));
-        const mesh = new THREE.Mesh(geo, b.mat); mesh.castShadow = true; mesh.receiveShadow = true; mesh.userData.noBake = true;
-        group.add(mesh);
-    }
+    list.forEach(o => o.parent.remove(o));
+    bakeGroup(list, group.matrixWorld.clone().invert(), group, true);
 }
 // thin straight member between two points (in the parent's space)
 function strut(parent, a, b, r, mat, seg = 5) {
@@ -3390,13 +3441,13 @@ function createCar(x, z, ry, color, simple = false, type) {
             [new THREE.Vector3(xd - 0.26, yb + 0.1, -0.52), new THREE.Vector3(xd - 0.26, yb + 0.1, -0.2)]);
         colouredMesh(g, D);
         if (!headlightMat.value) {
-            headlightMat.value = new THREE.SpriteMaterial({ map: glowTexture, color: 0xffe6b8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-            taillightMat.value = new THREE.SpriteMaterial({ map: glowTexture, color: 0xff4a2a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+            headlightMat.value = sprMat(0xffe6b8, 0);
+            taillightMat.value = sprMat(0xff4a2a, 0);
         }
         const zl = (T.lamps.hz[0] + T.lamps.hz[1]) / 2, zt = (T.lamps.tz[0] + T.lamps.tz[1]) / 2;
         [-1, 1].forEach(s => {
-            const sp = new THREE.Sprite(headlightMat.value); sp.scale.set(2.2, 1.1, 1); sp.position.set(T.L / 2 + 0.25, 0.66, s * zl); g.add(sp);
-            const t2 = new THREE.Sprite(taillightMat.value); t2.scale.set(1.4, 0.9, 1); t2.position.set(-T.L / 2 - 0.2, 0.72, s * zt); g.add(t2);
+            sprItem(SPR.add, headlightMat.value, T.L / 2 + 0.25, 0.66, s * zl, 2.2, 1.1, g);     // glows ride with the car
+            sprItem(SPR.add, taillightMat.value, -T.L / 2 - 0.2, 0.72, s * zt, 1.4, 0.9, g);
         });
         const hp = new THREE.Mesh(decRing(4.6, 1.7, 0.5, 0.35, 0.65, 2, 20), decalKit().glow);   // the dipped beams on the road ahead
         hp.position.set(T.L / 2 + 4.4, 0.02, 0); decMark(hp, 'glow'); hp.userData.attached = true; g.add(hp);
@@ -3487,7 +3538,7 @@ function createBoat(x, z, hullHex, cabinHex, moor = [], side = 1) {
         strut(g, c, mid, 0.014, B.rope, 4); strut(g, mid, t, 0.014, B.rope, 4);
     });
     g.traverse(o => o.userData.noBake = true);
-    mergeByMaterial(g);
+    BAKE.later.push(g);          // merged once the mood check has run (bakeStatic), so lit windows keep their own material
     g.userData.noBake = true;
     g.userData.base = g.position.y; g.userData.phase = rand() * 6;
     scene.add(g); boats.push(g);
@@ -4242,7 +4293,7 @@ function furnishWellCourt(cx, cz) {
     laundryLine(cx - 4.5, 10.8, cz - 2.0, cx + 4.5, 10.9, cz - 2.4, 3);
     laundryLine(cx - 1.0, 13.9, cz - 4.5, cx - 1.4, 13.8, cz + 4.5, 3);
     const p = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mats.puddle);
-    p.position.set(cx - 1.2, 0.035, cz - 2.6); p.scale.set(2.2, 1, 1.4); p.userData.noBake = true; scene.add(p);
+    p.position.set(cx - 1.2, 0.035, cz - 2.6); p.scale.set(2.2, 1, 1.4); p.userData.noShadow = true; world.add(p);
 }
 // a washing line strung between two walls, with a few things drying on it
 const linenMats = [];
@@ -4852,37 +4903,189 @@ function bakeDecals(root) {
         root.add(mesh);
     }
 }
-function bakeStatic(root) {
-    root.updateMatrixWorld(true);
-    const buckets = new Map(), list = [];
-    root.traverse(o => { if (o.isMesh && !o.isInstancedMesh && !o.userData.noBake && !Array.isArray(o.material)) list.push(o); });
-    for (const m of list) {
-        let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-        g.applyMatrix4(m.matrixWorld);
-        const e = m.matrixWorld.elements;
-        const key = m.material.uuid + '|' + Math.floor(e[12] / 45) + '|' + Math.floor(e[14] / 45);
-        let b = buckets.get(key);
-        if (!b) { b = { mat: m.material, p: [], n: [], u: [], c: [], count: 0 }; buckets.set(key, b); }
-        b.p.push(g.attributes.position.array); b.n.push(g.attributes.normal.array);
-        if (b.mat.vertexColors) b.c.push(g.attributes.color ? g.attributes.color.array : new Float32Array(g.attributes.position.count * 3).fill(1));
-        b.u.push(g.attributes.uv ? g.attributes.uv.array : new Float32Array(g.attributes.position.count * 2));
-        b.count += g.attributes.position.count;
+// ---------- baking ----------
+// Static meshes are merged into one vertex buffer per 45 m tile, with a draw group per material. Materials that
+// differ only in colour become one: the colour moves into the vertex colours (exactly: colours set from hex are n/255,
+// so they fit 8 bits). Materials the moods change keep their own. The shadow pass ignores materials, so each buffer
+// also gets a depth-only stand-in per face side on the same vertex buffer: a tile costs one draw in the shadow maps.
+const BAKE = { dyn: null, canon: new Map(), memo: new Map(), fns: new WeakMap(), fnN: 0, later: [] };
+const SHADOW = { items: [], mats: null, on: false };
+function matKey(m, colour) {
+    let s = m.type;
+    for (const k of Object.keys(m)) {
+        if (k[0] === '_' || k === 'uuid' || k === 'id' || k === 'name' || k === 'version') continue;
+        if (!colour && (k === 'color' || k === 'vertexColors' || (m.isMeshStandardMaterial && (k === 'roughness' || k === 'metalness')))) continue;
+        const v = m[k];
+        let t;
+        if (v === null || v === undefined || (typeof v !== 'object' && typeof v !== 'function')) t = String(v);
+        else if (typeof v === 'function') { if (!BAKE.fns.has(v)) BAKE.fns.set(v, ++BAKE.fnN); t = 'f' + BAKE.fns.get(v); }
+        else if (v.isColor) t = v.r + ',' + v.g + ',' + v.b;
+        else if (v.isTexture) t = v.uuid;
+        else if (v.isVector2) t = v.x + ',' + v.y;
+        else t = JSON.stringify(v);
+        s += '|' + k + '=' + t;
+    }
+    return s;
+}
+// standard materials that differ only in roughness and metalness share a draw too: the baked buffer carries both per
+// vertex (attribute rm), and the shader reads them in place of the material's
+function rmHook(sh) {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 rm;\nvarying vec2 vRM;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvRM = rm;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vRM;')
+        .replace('#include <roughnessmap_fragment>', THREE.ShaderChunk.roughnessmap_fragment.replace('= roughness;', '= vRM.x;'))
+        .replace('#include <metalnessmap_fragment>', THREE.ShaderChunk.metalnessmap_fragment.replace('= metalness;', '= vRM.y;'));
+}
+// materials the moods change: found by trying every mood (what applyMood touches is what it touches)
+function moodDynamic(ms) {
+    const keep = currentMood, snaps = ms.map(() => []);
+    for (const k of Object.keys(MOODS)) { applyMood(k); ms.forEach((m, i) => snaps[i].push(matKey(m, true))); }
+    applyMood(keep);
+    return new Set(ms.filter((m, i) => snaps[i].some(x => x !== snaps[i][0])));
+}
+// the material a baked part is drawn with: { mat, fold (colour into the vertices), cast (casts shadow) }
+function bakeMat(m, cast) {
+    const mk0 = m.uuid + (cast ? '' : '|ns');
+    let c = BAKE.memo.get(mk0);
+    if (c) return c;
+    const own = Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile');
+    const fold = !!BAKE.dyn && !BAKE.dyn.has(m) && !own && !!m.color &&
+        (m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshBasicMaterial);
+    if (!BAKE.dyn || BAKE.dyn.has(m) || own) c = { mat: m, fold: false, cast };
+    else {
+        const key = matKey(m, !fold) + (fold ? '|fold' : '') + (cast ? '' : '|ns');
+        c = BAKE.canon.get(key);
+        if (!c) {
+            let mat = m;
+            if (fold) {
+                mat = m.clone(); mat.color.setRGB(1, 1, 1); mat.vertexColors = true;
+                if (mat.isMeshStandardMaterial) mat.onBeforeCompile = rmHook;
+            }
+            c = { mat, fold, cast }; BAKE.canon.set(key, c);
+        }
+    }
+    BAKE.memo.set(mk0, c);
+    return c;
+}
+// merge meshes (world matrices; inv takes them into parent's space, null = world) into one buffer under parent
+function bakeGroup(meshes, inv, parent, castAll) {
+    const groups = new Map(), M = new THREE.Matrix4();
+    for (const o of meshes) {
+        const src = o.material, c = bakeMat(src, castAll || (src !== mats.bark && !o.userData.noShadow));    // bare twigs would only speckle the ground
+        const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+        g.applyMatrix4(inv ? M.multiplyMatrices(inv, o.matrixWorld) : o.matrixWorld);
+        const n = g.attributes.position.count;
+        let col = null;
+        if (c.mat.vertexColors) {
+            const gc = src.vertexColors ? g.attributes.color : null;
+            const r = c.fold ? src.color.r : 1, gg = c.fold ? src.color.g : 1, bb = c.fold ? src.color.b : 1;
+            col = new Float32Array(n * 3);
+            for (let i = 0; i < n; i++) {
+                col[i * 3] = (gc ? gc.getX(i) : 1) * r; col[i * 3 + 1] = (gc ? gc.getY(i) : 1) * gg; col[i * 3 + 2] = (gc ? gc.getZ(i) : 1) * bb;
+            }
+        }
+        let b = groups.get(c);
+        if (!b) { b = { c, parts: [], n: 0 }; groups.set(c, b); }
+        b.parts.push({ p: g.attributes.position.array, nr: g.attributes.normal.array, u: g.attributes.uv ? g.attributes.uv.array : null, col, n,
+            rm: c.fold && src.isMeshStandardMaterial ? [src.roughness, src.metalness] : null });
+        b.n += n;
         g.dispose();
     }
-    for (const m of list) { if (m.parent) m.parent.remove(m); }
-    for (const b of buckets.values()) {
-        const P = new Float32Array(b.count * 3), N = new Float32Array(b.count * 3), U = new Float32Array(b.count * 2);
-        let po = 0, uo = 0;
-        for (let i = 0; i < b.p.length; i++) { P.set(b.p[i], po); N.set(b.n[i], po); U.set(b.u[i], uo); po += b.p[i].length; uo += b.u[i].length; }
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
-        geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
-        geo.setAttribute('uv', new THREE.BufferAttribute(U, 2));
-        if (b.mat.vertexColors) { const C = new Float32Array(b.count * 3); let co = 0; b.c.forEach(a => { C.set(a, co); co += a.length; }); geo.setAttribute('color', new THREE.BufferAttribute(C, 3)); }
-        const mesh = new THREE.Mesh(geo, b.mat);
-        mesh.castShadow = b.mat !== mats.bark; mesh.receiveShadow = true;   // bare twigs would only speckle the ground
-        root.add(mesh);
+    if (!groups.size) return;
+    // shadow class: the depth pass draws a front-faced material's back faces, both sides of a double-sided one
+    const cls = c => !c.cast ? 3 : c.mat.side === THREE.DoubleSide ? 1 : c.mat.side === THREE.BackSide ? 2 : 0;
+    const order = [...groups.values()].sort((x, y) => cls(x.c) - cls(y.c));
+    let N = 0, vc = false;
+    order.forEach(b => { N += b.n; if (b.c.mat.vertexColors) vc = true; });
+    const P = new Float32Array(N * 3), Nr = new Float32Array(N * 3), U = new Float32Array(N * 2);
+    const Cf = vc ? new Float32Array(N * 3) : null;
+    const RMa = order.some(b => b.parts.some(q => q.rm)) ? new Float32Array(N * 2) : null;
+    const geo = new THREE.BufferGeometry(), spans = [0, 0, 0, 0].map(() => [Infinity, 0]);
+    let o = 0, exact = true;
+    order.forEach((b, mi) => {
+        const start = o;
+        for (const q of b.parts) {
+            P.set(q.p, o * 3); Nr.set(q.nr, o * 3); if (q.u) U.set(q.u, o * 2);
+            if (Cf) { if (q.col) Cf.set(q.col, o * 3); else Cf.fill(1, o * 3, (o + q.n) * 3); }
+            if (RMa && q.rm) for (let i = o; i < o + q.n; i++) { RMa[i * 2] = q.rm[0]; RMa[i * 2 + 1] = q.rm[1]; }
+            o += q.n;
+        }
+        geo.addGroup(start, b.n, mi);
+        const sp = spans[cls(b.c)]; sp[0] = Math.min(sp[0], start); sp[1] = o;
+    });
+    // compact attributes: normals and roughness / metalness as 16-bit fractions (1/65535: invisible), colours as 8-bit
+    // when they are exact n/255, else 16-bit
+    let over = false;
+    if (Cf) for (let i = 0; i < Cf.length; i++) { const v = Cf[i] * 255; if (v > 255.001) { over = true; exact = false; break; } if (Math.abs(v - Math.round(v)) > 1e-3) exact = false; }
+    const pack = (src, Arr, k) => { const a = new Arr(src.length); for (let i = 0; i < src.length; i++) a[i] = Math.round(src[i] * k); return a; };
+    const pos = new THREE.BufferAttribute(P, 3);
+    geo.setAttribute('position', pos);
+    geo.setAttribute('normal', new THREE.BufferAttribute(pack(Nr, Int16Array, 32767), 3, true));
+    geo.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+    if (Cf) geo.setAttribute('color', over ? new THREE.BufferAttribute(Cf, 3) :
+        exact ? new THREE.BufferAttribute(pack(Cf, Uint8Array, 255), 3, true) : new THREE.BufferAttribute(pack(Cf, Uint16Array, 65535), 3, true));
+    if (RMa) geo.setAttribute('rm', new THREE.BufferAttribute(pack(RMa, Uint16Array, 65535), 2, true));
+    // one mesh per material, each a view of the shared buffer with its own bounds, so each is culled on its own
+    const views = (start, count) => {
+        const g = new THREE.BufferGeometry();
+        for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
+        g.setDrawRange(start, count);
+        g.boundingSphere = spanSphere(P, start, count);
+        return g;
+    };
+    order.forEach((b, mi) => {
+        const gr = geo.groups[mi], mesh = new THREE.Mesh(views(gr.start, gr.count), b.c.mat);
+        mesh.castShadow = false; mesh.receiveShadow = true; mesh.userData.noBake = true;
+        parent.add(mesh);
+    });
+    // depth-only stand-ins on the same vertex buffer, shown only while the shadow maps render
+    if (!SHADOW.mats) SHADOW.mats = [THREE.FrontSide, THREE.DoubleSide, THREE.BackSide].map(side => new THREE.MeshBasicMaterial({ side }));
+    for (let k = 0; k < 3; k++) {
+        const sp = spans[k];
+        if (sp[1] <= sp[0]) continue;
+        const sg = new THREE.BufferGeometry();
+        sg.setAttribute('position', pos); sg.setDrawRange(sp[0], sp[1] - sp[0]); sg.boundingSphere = spanSphere(P, sp[0], sp[1] - sp[0]);
+        const sm = new THREE.Mesh(sg, SHADOW.mats[k]);
+        sm.castShadow = true; sm.receiveShadow = false; sm.visible = false; sm.userData.noBake = true;
+        parent.add(sm); SHADOW.items.push(sm);
     }
+    shadowStandIns();
+}
+// bounding sphere of vertices [start, start + count) of a position array
+function spanSphere(P, start, count) {
+    const box = new THREE.Box3(), v = new THREE.Vector3();
+    for (let i = start; i < start + count; i++) box.expandByPoint(v.fromArray(P, i * 3));
+    const sph = new THREE.Sphere(); box.getCenter(sph.center);
+    let r2 = 0;
+    for (let i = start; i < start + count; i++) r2 = Math.max(r2, sph.center.distanceToSquared(v.fromArray(P, i * 3)));
+    sph.radius = Math.sqrt(r2);
+    return sph;
+}
+// the stand-ins are visible only inside the shadow pass (it walks the scene itself, after the main pass is listed)
+function shadowStandIns() {
+    if (SHADOW.on || !renderer) return;
+    SHADOW.on = true;
+    const sm = renderer.shadowMap, render = sm.render;
+    const vis = v => { for (const m of SHADOW.items) m.visible = v; };
+    sm.render = function (lights, scn, cam) { vis(true); render.call(this, lights, scn, cam); vis(false); };
+}
+function bakeStatic(root) {
+    root.updateMatrixWorld(true);
+    const list = [];
+    root.traverse(o => { if (o.isMesh && !o.isInstancedMesh && !o.userData.noBake && !Array.isArray(o.material)) list.push(o); });
+    const later = [];
+    BAKE.later.forEach(g => g.traverse(o => { if (o.isMesh && !Array.isArray(o.material)) later.push(o.material); }));
+    BAKE.dyn = moodDynamic([...new Set([...list.map(o => o.material), ...later])]);
+    const tiles = new Map();
+    for (const m of list) {
+        const e = m.matrixWorld.elements, key = Math.floor(e[12] / 45) + '|' + Math.floor(e[14] / 45);
+        let t = tiles.get(key);
+        if (!t) tiles.set(key, t = []);
+        t.push(m);
+    }
+    for (const m of list) { if (m.parent) m.parent.remove(m); }
+    for (const t of tiles.values()) bakeGroup(t, null, root, false);
+    BAKE.later.forEach(g => mergeByMaterial(g)); BAKE.later.length = 0;    // groups waiting for the mood check (boats)
 }
 // ---------- Café Le Petrin: the little pâtisserie on the square ----------
 const CAFE = { x0: -12.6, x1: -5.0, z0: 23.9, z1: 30.1, cx: -8.8, cz: 27 };
@@ -5041,6 +5244,7 @@ function relocateCafe(snap) {
     const mv = o => { const [x, z] = tp(o.position.x, o.position.z); o.position.set(x, o.position.y, z); o.quaternion.premultiply(q); };
     world.children.slice(snap.w).forEach(mv);
     scene.children.slice(snap.s).forEach(mv);
+    SPR.add.items.slice(snap.a).concat(SPR.soft.items.slice(snap.f)).forEach(it => { const [x, z] = tp(it.position.x, it.position.z); it.position.x = x; it.position.z = z; });   // glows (camera-facing: no turn)
     colliders.slice(snap.c).forEach(cl => {
         const [x, z] = tp(cl.x, cl.z), a = Math.atan2(cl.sin, cl.cos) + th;
         cl.x = x; cl.z = z; cl.cos = Math.cos(a); cl.sin = Math.sin(a);
@@ -5056,7 +5260,7 @@ function relocateCafe(snap) {
 }
 function buildCafe() {
     const { x0, x1, z0, z1 } = CAFE;
-    const snap = { w: world.children.length, s: scene.children.length, c: colliders.length };
+    const snap = { w: world.children.length, s: scene.children.length, c: colliders.length, a: SPR.add.items.length, f: SPR.soft.items.length };
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, W = x1 - x0, D = z1 - z0, H = 3.8, t = 0.2;
     const wall = mats.cafeWall, trim = mats.whiteTrim, oak = mats.oak, marble = mats.marble;
     const glassSlab = (xa, xb, ya, yb, za, zb, mat, tile) => {
@@ -5264,8 +5468,7 @@ function buildCafe() {
         mk(world, new THREE.CylinderGeometry(0.012, 0.012, H - drop - 0.12, 5), mats.darkIron, lx, (H + drop + 0.12) / 2, lz);
         mk(world, new THREE.ConeGeometry(0.2, 0.2, 14, 1, true), mats.enamel, lx, drop, lz);
         mk(world, new THREE.SphereGeometry(0.078, 10, 8), mats.warmWindow, lx, drop - 0.11, lz);
-        const gs = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture, color: 0xffb972, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
-        gs.scale.set(1.15, 1.15, 1); gs.position.set(lx, drop - 0.11, lz); scene.add(gs);
+        sprItem(SPR.add, sprMat(0xffb972, 0.5), lx, drop - 0.11, lz, 1.15, 1.15);
     }
     const interiorLight = new THREE.PointLight(0xffa758, 1.1, 11, 2);
     interiorLight.position.set(cx - 0.1, 2.72, cz); scene.add(interiorLight);
@@ -5357,6 +5560,7 @@ function buildCafe() {
     cafeWindowLight.shadow.mapSize.set(1024, 1024);
     cafeWindowLight.shadow.camera.near = 0.8; cafeWindowLight.shadow.camera.far = 22;
     cafeWindowLight.shadow.bias = -0.0012; cafeWindowLight.shadow.normalBias = 0.025;
+    cafeWindowLight.shadow.autoUpdate = false;   // redrawn only while you are near enough to see the café (animate)
     scene.add(cafeWindowLight); scene.add(cafeWindowLight.target);
 
     // the pâtissière behind the counter
@@ -5370,12 +5574,8 @@ const smokePuffs = [];
 function buildSmoke() {
     const spots = chimneys.slice(0, 44);
     for (const c of spots) {
-        const mat = mats.smoke.clone();
-        const s = new THREE.Sprite(mat);
-        s.position.set(c.x, c.y, c.z);
+        const s = sprItem(SPR.soft, sprMat(0xc6cdd2, 0.1), c.x, c.y, c.z, 1.6, 1.6);
         s.userData = { x: c.x, z: c.z, y0: c.y, phase: rand(), speed: rr(0.055, 0.095), drift: rr(0.6, 1.1) };
-        s.scale.set(1.6, 1.6, 1);
-        scene.add(s);
         smokePuffs.push(s);
     }
 }
@@ -5608,20 +5808,18 @@ function buildWeather() {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     rainSystem = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xb8c4cc, transparent: true, opacity: 0.3, depthWrite: false }));
     rainSystem.frustumCulled = false; scene.add(rainSystem);
-    const mm = new THREE.SpriteMaterial({ map: glowTexture, color: 0xcfd6dc, transparent: true, opacity: 0.07, depthWrite: false });
     for (let i = 0; i < 26; i++) {
-        const s = new THREE.Sprite(mm.clone()); const sc = 20 + rand() * 26; s.scale.set(sc, sc * 0.5, 1);
+        const s = sprItem(SPR.soft, sprMat(0xcfd6dc, 0.07), 0, 0, 0, 1, 1); const sc = 20 + rand() * 26; s.scale.set(sc, sc * 0.5, 1);
         s.position.set((rand() - 0.5) * 150, 4 + rand() * 7, (rand() - 0.5) * 150);
-        const k = rr(0.3, 0.7); s.userData = { vx: WIND.x * k, vz: WIND.z * k, baseY: s.position.y, phase: rand() * 6.28, wrap: 75, op: mm.opacity };
-        scene.add(s); mistSprites.push(s);
+        const k = rr(0.3, 0.7); s.userData = { vx: WIND.x * k, vz: WIND.z * k, baseY: s.position.y, phase: rand() * 6.28, wrap: 75, op: 0.07 };
+        mistSprites.push(s);
     }
     // low ground mist that hugs the water and the park
-    const gm = new THREE.SpriteMaterial({ map: glowTexture, color: 0xd3d9dd, transparent: true, opacity: 0.09, depthWrite: false });
     for (let i = 0; i < 16; i++) {
-        const s = new THREE.Sprite(gm.clone()); const sc = 16 + rand() * 18; s.scale.set(sc, sc * 0.28, 1);
+        const s = sprItem(SPR.soft, sprMat(0xd3d9dd, 0.09), 0, 0, 0, 1, 1); const sc = 16 + rand() * 18; s.scale.set(sc, sc * 0.28, 1);
         s.position.set(rr(-80, 80), sc * 0.14 - rr(1.2, 1.8), rr(-9, 9));        // its soft lower edge sinks into the water
-        s.userData = { vx: WIND.x * rr(0.2, 0.4), vz: 0, baseY: s.position.y, phase: rand() * 6.28, wrap: 85, canal: true, op: gm.opacity };
-        scene.add(s); mistSprites.push(s);
+        s.userData = { vx: WIND.x * rr(0.2, 0.4), vz: 0, baseY: s.position.y, phase: rand() * 6.28, wrap: 85, canal: true, op: 0.09 };
+        mistSprites.push(s);
     }
 }
 
@@ -6031,7 +6229,9 @@ function animate() {
 
     // the shadow camera follows the viewer in whole shadow-map texels (in the light's own frame), so edges stay still
     shadowFollow(fx, fz);
+    if (cafeWindowLight) cafeWindowLight.shadow.needsUpdate = Math.hypot(fx - CAFE.cx, fz - CAFE.cz) < 45;
 
+    sprFlush(SPR.add, camera); sprFlush(SPR.soft, camera);
     renderer.render(scene, camera);
 }
 
