@@ -933,7 +933,12 @@ function initMaterials() {
         }
     }) });
     mats.bark.map.repeat.set(1, 2);
-    mats.darkWindow = std(0x0e171d, { roughness: 0.3, metalness: 0.2 });
+    mats.darkWindow = std(0xffffff, { roughness: 0.16, metalness: 0.25, map: canvasTex(32, 256, (c, w, h) => {
+        const gr = c.createLinearGradient(0, 0, 0, h);
+        gr.addColorStop(0, '#46525b'); gr.addColorStop(0.22, '#2c3740'); gr.addColorStop(0.5, '#141c22'); gr.addColorStop(1, '#0b1115');
+        c.fillStyle = gr; c.fillRect(0, 0, w, h);
+        c.fillStyle = 'rgba(160,175,185,0.08)'; c.fillRect(0, h * 0.06, w, h * 0.05);   // a bright band of sky above the houses opposite
+    }) });
     mats.warmWindow = new THREE.MeshStandardMaterial({ color: 0xffdca8, emissive: 0xffae52, emissiveIntensity: 0.35, roughness: 0.2 });
     mats.doors = [0x1f3a2c, 0x5a1f20, 0x1d2c44, 0x6b5424, 0x2b2b2e].map(c => std(c, { roughness: 0.5 }));
     mats.tire = std(0x0e0e0f, { roughness: 0.86 });
@@ -954,7 +959,16 @@ function initMaterials() {
     mats.cafeFloor = scanMat('checker', 2.4, { roughness: 0.32, metalness: 0.06 });
     mats.oak = scanMat('oak', 1.2, { roughness: 0.6 });
     mats.marble = scanMat('marble', 2, { color: 0xc9bfae, roughness: 0.22, metalness: 0.05 });
-    mats.shopGlass = new THREE.MeshStandardMaterial({ color: 0xc8dcdf, roughness: 0.05, metalness: 0.45, transparent: true, opacity: 0.14, depthWrite: false });
+    // plate glass: the grey sky and the street opposite mirrored strongly near the top, clearer lower down where the
+    // shop's light shows through, with a couple of soft diagonal sheens (the glass is never quite flat)
+    mats.clearGlass = new THREE.MeshStandardMaterial({ color: 0xc8dcdf, roughness: 0.05, metalness: 0.45, transparent: true, opacity: 0.14, depthWrite: false });   // café glazing seen from inside and out
+    mats.shopGlass = new THREE.MeshStandardMaterial({ roughness: 0.05, metalness: 0.3, transparent: true, depthWrite: false, map: canvasTex(64, 256, (c, w, h) => {
+        const gr = c.createLinearGradient(0, 0, 0, h);
+        gr.addColorStop(0, 'rgba(206,216,222,0.62)'); gr.addColorStop(0.3, 'rgba(176,190,197,0.3)'); gr.addColorStop(0.65, 'rgba(150,164,170,0.14)'); gr.addColorStop(1, 'rgba(120,132,138,0.2)');
+        c.fillStyle = gr; c.fillRect(0, 0, w, h);
+        c.fillStyle = 'rgba(255,255,255,0.07)';
+        for (const [y0, k] of [[0.1, 0.5], [0.45, 0.3]]) { c.beginPath(); c.moveTo(0, h * (y0 + 0.18)); c.lineTo(w, h * y0); c.lineTo(w, h * (y0 + k * 0.3)); c.lineTo(0, h * (y0 + 0.18 + k * 0.3)); c.fill(); }
+    }) });
     mats.glassDome = new THREE.MeshStandardMaterial({ color: 0xdbe9ea, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide });
     mats.cafeDaylight = new THREE.MeshStandardMaterial({ color: 0xcad8dc, emissive: 0x9db2ba, emissiveIntensity: 0.3, roughness: 0.2, metalness: 0.1 });
     mats.creamCeramic = std(0xd8cfbe, { roughness: 0.32 });
@@ -1360,6 +1374,119 @@ function addWindow(parent, x, y, z, w, h, lit, ry, simple, o = {}) {
     parent.add(g);
 }
 // door dimensions: a leaf at the top of two steps with a fanlight when the storey allows it, kept below maxTop
+// ---------- door joinery ----------
+// A raised-and-fielded panel: the flat field stands 12 mm proud, bevelled down to the panel's edge, framed by a small
+// bolection moulding on the stiles and rails (the V between them reads as the panel's shadow line). Built at its own
+// origin (centre, on the face of the leaf), shared per size.
+const doorKit = { panel: new Map(), num: new Map() };
+function fieldedPanel(pw, ph, frameOnly = false) {
+    const key = Math.round(pw * 100) + 'x' + Math.round(ph * 100) + (frameOnly ? 'f' : '');
+    if (doorKit.panel.has(key)) return doorKit.panel.get(key);
+    const b = Math.min(0.05, pw * 0.2, ph * 0.2), m = 0.022, hz = 0.012, mz = 0.011;
+    const X = pw / 2, Y = ph / 2, x = X - b, y = Y - b, P = [], V = (a, c, z) => new THREE.Vector3(a, c, z);
+    const quad = (a, c, d, e) => P.push(a, c, d, a, d, e);
+    if (!frameOnly) {
+        quad(V(-x, -y, hz), V(x, -y, hz), V(x, y, hz), V(-x, y, hz));                 // field
+        quad(V(-X, -Y, 0), V(X, -Y, 0), V(x, -y, hz), V(-x, -y, hz));                  // bevels
+        quad(V(X, -Y, 0), V(X, Y, 0), V(x, y, hz), V(x, -y, hz));
+        quad(V(X, Y, 0), V(-X, Y, 0), V(-x, y, hz), V(x, y, hz));
+        quad(V(-X, Y, 0), V(-X, -Y, 0), V(-x, -y, hz), V(-x, y, hz));
+    }
+    const A = X + m, B = Y + m;                                                        // moulding: chamfer down into the panel, square outer edge
+    quad(V(-A, -B, mz), V(A, -B, mz), V(X, -Y, 0), V(-X, -Y, 0)); quad(V(A, -B, 0), V(-A, -B, 0), V(-A, -B, mz), V(A, -B, mz));
+    quad(V(A, B, mz), V(-A, B, mz), V(-X, Y, 0), V(X, Y, 0)); quad(V(-A, B, 0), V(A, B, 0), V(A, B, mz), V(-A, B, mz));
+    quad(V(A, -B, mz), V(A, B, mz), V(X, Y, 0), V(X, -Y, 0)); quad(V(A, B, 0), V(A, -B, 0), V(A, -B, mz), V(A, B, mz));
+    quad(V(-A, B, mz), V(-A, -B, mz), V(-X, -Y, 0), V(-X, Y, 0)); quad(V(-A, -B, 0), V(-A, B, 0), V(-A, B, mz), V(-A, -B, mz));
+    const g = new THREE.BufferGeometry().setFromPoints(P); g.computeVertexNormals();
+    doorKit.panel.set(key, g); return g;
+}
+// enamel house numbers (white figures and border on Paris blue), one atlas, a plate geometry per number
+function numberPlate(n) {
+    if (!doorKit.atlas) {
+        doorKit.atlas = canvasTex(1024, 512, (c, w, h) => {
+            const cw = w / 10, ch = h / 10;
+            for (let i = 0; i < 100; i++) {
+                const x0 = (i % 10) * cw, y0 = Math.floor(i / 10) * ch;
+                c.fillStyle = '#123a7a'; c.fillRect(x0, y0, cw, ch);
+                c.strokeStyle = '#f2efe6'; c.lineWidth = 3; c.strokeRect(x0 + 6, y0 + 5, cw - 12, ch - 10);
+                c.strokeStyle = '#2f7a55'; c.lineWidth = 1.5; c.strokeRect(x0 + 10, y0 + 9, cw - 20, ch - 18);
+                c.fillStyle = '#f5f2ea'; c.font = 'bold 30px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+                c.fillText(String(i + 1), x0 + cw / 2, y0 + ch / 2 + 2);
+            }
+        });
+        doorKit.atlas.wrapS = doorKit.atlas.wrapT = THREE.ClampToEdgeWrapping;
+        doorKit.plateMat = new THREE.MeshStandardMaterial({ map: doorKit.atlas, roughness: 0.22, metalness: 0.1 });
+    }
+    n = Math.max(1, Math.min(100, n | 0));
+    if (doorKit.num.has(n)) return doorKit.num.get(n);
+    const g = new THREE.PlaneGeometry(0.17, 0.12), uv = g.attributes.uv, i = n - 1;
+    const u0 = (i % 10) / 10, v1 = 1 - Math.floor(i / 10) / 10;
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) * 0.1, v1 - 0.1 + uv.getY(k) * 0.1);
+    doorKit.num.set(n, g); return g;
+}
+// enamel street-name plates on the corner houses (white capitals on blue, a fine white border and green filet)
+const STREET_NAMES = { '-15.3': 'QUAI DES BRUMES', '15.3': 'QUAI DE LA CENDRE', '46.3': 'RUE DU PÉTRIN', '54.5': 'RUE DU PÉTRIN' };
+function streetPlate(name, x, y, z, ry) {
+    doorKit.plates = doorKit.plates || {};
+    let P = doorKit.plates[name];
+    if (!P) {
+        const map = canvasTex(640, 240, (c, w, h) => {
+            c.fillStyle = '#123a7a'; c.fillRect(0, 0, w, h);
+            c.strokeStyle = '#f2efe6'; c.lineWidth = 7; c.strokeRect(12, 12, w - 24, h - 24);
+            c.strokeStyle = '#2f7a55'; c.lineWidth = 3; c.strokeRect(24, 24, w - 48, h - 48);
+            c.fillStyle = '#f5f2ea'; c.textAlign = 'center'; c.textBaseline = 'middle';
+            c.font = '22px Georgia, serif'; c.fillText('VILLE DE CENDREVOIR', w / 2, 58);
+            c.font = 'bold 58px Georgia, serif'; const tw = c.measureText(name).width; c.save(); c.translate(w / 2, 142); c.scale(Math.min(1, (w - 90) / tw), 1); c.fillText(name, 0, 0); c.restore();
+        });
+        map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
+        P = doorKit.plates[name] = new THREE.MeshStandardMaterial({ map, roughness: 0.22, metalness: 0.1 });
+    }
+    const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; world.add(g);
+    mk(g, wgeo(0.66, 0.26, 0.02), kit().enamel, 0, 0, 0.01);
+    mk(g, new THREE.PlaneGeometry(0.64, 0.24), P, 0, 0, 0.0205);
+    for (const sx of [-0.29, 0.29]) mk(g, new THREE.SphereGeometry(0.008, 6, 4), mats.brass, sx, 0, 0.024);   // screw heads
+}
+// glass of a fanlight or a glazed door: the hall behind it dark by day, lamp-lit after dusk (applyMood)
+function hallGlass() {
+    return doorKit.hall || (doorKit.hall = new THREE.MeshStandardMaterial({ map: mats.darkWindow.map, roughness: 0.14, metalness: 0.25, emissive: 0xffc27a, emissiveIntensity: 0 }));
+}
+// a carriage lantern on a scrolled wall bracket (origin on the wall at the lantern's centre)
+function wallLantern() {
+    if (doorKit.wl) return doorKit.wl;
+    const K = lampParts(), s = 0.6, z0 = 0.27, ya = -0.22, iron = 0x1b2e24;
+    const I = [new THREE.BoxGeometry(0.075, 0.34, 0.018).translate(0, -0.31, 0.009),                          // back plate
+        new THREE.CylinderGeometry(0.012, 0.012, z0, 8).rotateX(Math.PI / 2).translate(0, ya, z0 / 2),          // arm
+        new THREE.CylinderGeometry(0.038, 0.03, 0.03, 12).translate(0, ya - 0.005, z0)];                       // collar under the tray
+    const R = 0.13, arc = [];
+    for (let k = 0; k <= 5; k++) { const a = -Math.PI / 2 + k * Math.PI / 10; arc.push(new THREE.Vector3(0, ya + R * Math.sin(a), 0.02 + R * Math.cos(a))); }
+    for (let k = 0; k < 5; k++) I.push(pLimb(arc[k], arc[k + 1], 0.009, 0.009, 6));
+    I.push(new THREE.SphereGeometry(0.018, 8, 6).translate(0, ya - R, 0.03));                                  // curl at the wall end
+    doorKit.wl = { iron: [K.lantern.clone().scale(s, s, s).translate(0, 0, z0), K.brass.clone().scale(s, s, s).translate(0, 0, z0), mergeColored(I.map(gg => [gg, iron]))],
+        glass: K.glass.clone().scale(s, s, s).translate(0, 0, z0), burner: K.burner.clone().scale(s, s, s).translate(0, 0, z0) };
+    return doorKit.wl;
+}
+// a wall lantern on its bracket at a wall point (the lantern stands out along the group's +z, turned by ry)
+function addWallLantern(parent, x, y, z, ry = 0) {
+    const WL = wallLantern(), K = lampParts(), L = new THREE.Group();
+    L.position.set(x, y, z); L.rotation.y = ry; parent.add(L);
+    for (const pg of WL.iron) mk(L, pg, K.iron);
+    mk(L, WL.burner, mats.warmWindow);
+    mk(L, WL.glass, K.glassMat).renderOrder = 3;
+    return L;
+}
+// a lantern hung on an iron rod from a vault or ceiling at height top (y is the lantern's centre)
+function addHangingLantern(parent, x, y, z, top) {
+    const K = lampParts(), s = 0.6;
+    doorKit.hang = doorKit.hang || { iron: [K.lantern.clone().scale(s, s, s), K.brass.clone().scale(s, s, s)], glass: K.glass.clone().scale(s, s, s), burner: K.burner.clone().scale(s, s, s) };
+    const L = new THREE.Group(); L.position.set(x, y, z); parent.add(L);
+    for (const pg of doorKit.hang.iron) mk(L, pg, K.iron);
+    mk(L, doorKit.hang.burner, mats.warmWindow);
+    mk(L, doorKit.hang.glass, K.glassMat).renderOrder = 3;
+    const r0 = 0.47, len = Math.max(0.05, top - y - r0);
+    mk(L, new THREE.CylinderGeometry(0.011, 0.011, len, 6), mats.darkIron, 0, r0 + len / 2, 0);
+    mk(L, new THREE.TorusGeometry(0.025, 0.006, 4, 10), mats.darkIron, 0, r0 + 0.01, 0);
+    return L;
+}
 function doorSpec(x, maxTop = 3.3) {
     const v = hash2(x * 2.3 + maxTop * 0.7, maxTop * 1.9 - x * 0.4);
     const sh = 0.3, lh = clamp(maxTop - sh - 0.62, 1.95, 2.2), fan = maxTop - sh - lh - 0.25 > 0.32;
@@ -1389,24 +1516,48 @@ function addDoor(parent, x, zFront, maxTop = 3.3, lampSide = 0, o = {}) {
     }
     else mk(g, wgeo(dw + 0.08, top - sh + 0.04, 0.03), mats.darkWindow, 0, sh + (top - sh) / 2, 0);
     const leaves = dw > 1.1 ? [[-dw / 4, dw / 2 - 0.02], [dw / 4, dw / 2 - 0.02]] : [[0, dw - 0.04]];
+    // joinery: stiles and rails framing raised-and-fielded panels; some doors glazed above the lock rail behind a
+    // wrought-iron grille, some with a narrow frieze panel between the lower and upper panels
+    const ds = hash2(v * 17.3 + 1.1, x * 0.7 + maxTop), glazed = ds >= 0.35 && ds < 0.62 && !o.solid, frieze = ds >= 0.62;
+    const fz = lz + 0.0355, bot = 0.22, topR = 0.13, lock = 0.17, frr = 0.11;
+    const rows = frieze ? [0.34, 0.13, 0.53] : [0.36, 0.64], inner = lh - bot - topR - lock - (frieze ? frr : 0);
+    let lockY = 0;
     for (const [lx, lw] of leaves) {
         mk(g, wgeo(lw, lh, 0.07), mat, lx, sh + lh / 2, lz);
-        const cols = lw > 0.7 ? 2 : 1, pw = (lw - 0.16 - (cols - 1) * 0.1) / cols;
-        for (let c = 0; c < cols; c++) {
-            const px = lx - lw / 2 + 0.08 + pw / 2 + c * (pw + 0.1);
-            mk(g, wgeo(pw, lh * 0.3, 0.025), mat, px, sh + 0.12 + lh * 0.15, lz + 0.045);   // lower panels
-            mk(g, wgeo(pw, lh * 0.42, 0.025), mat, px, sh + lh * 0.71 - 0.06, lz + 0.045);  // upper panels
-        }
-        const kx = leaves.length > 1 ? (lx < 0 ? lx + lw / 2 - 0.08 : lx - lw / 2 + 0.08) : lx + lw / 2 - 0.1;
-        mk(g, wgeo(0.035, 0.035, 0.05), mats.brass, kx, sh + 1.0, lz + 0.06);
+        const cols = lw > 0.7 ? 2 : 1, st = lw > 0.7 ? 0.11 : 0.09, mu = 0.09, pw = (lw - 2 * st - (cols - 1) * mu) / cols;
+        let y = sh + bot;
+        rows.forEach((fr, r) => {
+            const ph = inner * fr, cy = y + ph / 2, isGlass = glazed && r === rows.length - 1;
+            for (let c = 0; c < cols; c++) {
+                const px = lx - lw / 2 + st + pw / 2 + c * (pw + mu);
+                if (isGlass) {
+                    mk(g, fieldedPanel(pw, ph, true), mat, px, cy, fz);
+                    mk(g, new THREE.PlaneGeometry(pw, ph), hallGlass(), px, cy, fz + 0.001);
+                    const nb = Math.max(2, Math.round(pw / 0.11));
+                    for (let k = 1; k < nb; k++) mk(g, wgeo(0.012, ph - 0.02, 0.012), mats.darkIron, px - pw / 2 + pw * k / nb, cy, fz + 0.012);
+                    for (const t of [0.3, 0.7]) mk(g, wgeo(pw - 0.01, 0.014, 0.01), mats.darkIron, px, y + ph * t, fz + 0.019);
+                } else mk(g, fieldedPanel(pw, ph), mat, px, cy, fz);
+            }
+            y += ph;
+            if (r === 0) { lockY = y + lock / 2; y += lock; } else if (r < rows.length - 1) y += frr;
+        });
+        const kx = leaves.length > 1 ? (lx < 0 ? lx + lw / 2 - 0.06 : lx - lw / 2 + 0.06) : lx + lw / 2 - 0.06;
+        const kb = mk(g, new THREE.SphereGeometry(0.03, 10, 8), mats.brass, kx, lockY, lz + 0.07); kb.scale.set(1, 1, 0.8);
+        mk(g, new THREE.CylinderGeometry(0.04, 0.04, 0.008, 14).rotateX(Math.PI / 2), mats.brass, kx, lockY, lz + 0.04);   // rose
     }
     if (leaves.length > 1) mk(g, wgeo(0.02, lh, 0.08), mats.darkIron, 0, sh + lh / 2, lz + 0.005);
-    else mk(g, wgeo(0.26, 0.05, 0.02), mats.brass, 0, sh + lh * 0.45, lz + 0.045);
-    if (v < 0.3) { const kn = mk(g, new THREE.TorusGeometry(0.06, 0.012, 5, 12), mats.brass, 0, sh + lh * 0.66, lz + 0.07); kn.rotation.x = 0.2; }
+    else mk(g, wgeo(0.26, 0.05, 0.02), mats.brass, 0, lockY, lz + 0.045);                                     // letter plate on the lock rail
+    if (v < 0.3 && !glazed) { const kn = mk(g, new THREE.TorusGeometry(0.06, 0.012, 5, 12), mats.brass, 0, sh + lh * 0.7, lz + 0.075); kn.rotation.x = 0.2; }
     if (fan) {
+        // fanlight over a transom: radiating glazing bars from a half-round hub
+        const yb = sh + lh + 0.06, fh2 = top - yb, gz2 = lz - 0.005;
         mk(g, wgeo(dw + 0.02, 0.06, 0.09), T, 0, sh + lh + 0.03, lz + 0.01);
-        mk(g, wgeo(dw, 0.3, 0.03), mats.warmWindow, 0, sh + lh + 0.21, lz - 0.02);
-        [-dw / 4, dw / 4].forEach(bxp => mk(g, wgeo(0.03, 0.3, 0.04), T, bxp, sh + lh + 0.21, lz));
+        mk(g, new THREE.PlaneGeometry(dw, fh2), hallGlass(), 0, yb + fh2 / 2, gz2);
+        mk(g, new THREE.CircleGeometry(0.085, 12, 0, Math.PI), T, 0, yb, gz2 + 0.012);
+        for (const deg of [18, 42, 66, 90, 114, 138, 162]) {
+            const th = deg * Math.PI / 180, L = Math.min((dw / 2) / Math.max(1e-3, Math.abs(Math.cos(th))), fh2 / Math.sin(th));
+            mk(g, new THREE.BoxGeometry(0.02, L, 0.02).translate(0, L / 2, 0), T, 0, yb, gz2 + 0.01).rotation.z = th - Math.PI / 2;
+        }
     }
     // surround on the face: pilasters on plinth blocks, entablature and cornice, a pediment on some
     [-1, 1].forEach(s => {
@@ -1419,11 +1570,8 @@ function addDoor(parent, x, zFront, maxTop = 3.3, lampSide = 0, o = {}) {
     const side = lampSide || (v > 0.5 ? 1 : -1);
     mk(g, wgeo(0.06, 0.1, 0.03), mats.brass, -side * (dw / 2 + 0.09), sh + 1.15, 0.115);
     mk(g, wgeo(0.18, 0.13, 0.02), K.enamel, -side * (dw / 2 + 0.36), sh + 1.7, 0.01);
-    const lx = side * (dw / 2 + 0.42), ly = sh + lh * 0.92;
-    mk(g, wgeo(0.04, 0.04, 0.22), mats.darkIron, lx, ly + 0.2, 0.11);
-    mk(g, wgeo(0.2, 0.3, 0.2), mats.darkIron, lx, ly, 0.22);
-    mk(g, wgeo(0.14, 0.22, 0.21), mats.warmWindow, lx, ly, 0.22);
-    mk(g, new THREE.ConeGeometry(0.15, 0.12, 4), mats.darkIron, lx, ly + 0.21, 0.22).rotation.y = Math.PI / 4;
+    numberPlate(1); mk(g, numberPlate(o.num || 1 + Math.floor(hash2(v * 7.7, x * 3.1) * 98)), doorKit.plateMat, -side * (dw / 2 + 0.36), sh + 1.7, 0.0205);
+    addWallLantern(g, side * (dw / 2 + 0.42), sh + lh * 0.92, 0);
     parent.add(g);
 }
 
@@ -1998,7 +2146,8 @@ function buildHouse(o) {
         if (!parL && !parR) chimneyStack(g, w * 0.22, -0.6, h + rise - 1.0, h + rise + sh, 0.9, 0.6, o.chimney || mats.chimneyBrick);
     }
 
-    if (door) addDoor(F, door.x, 0, door.maxTop, shop ? (shop.u0 > door.x ? -1 : 1) : 0, { rec: 0.18, spec: door, trim, base: gb });
+    if (door) addDoor(F, door.x, 0, door.maxTop, shop ? (shop.u0 > door.x ? -1 : 1) : 0, { rec: 0.18, spec: door, trim, base: gb, num: o.num });
+    if (door) g.userData.doorU = door.x;
     if (shop) g.userData.cols = addShopfront(F, shop).map(([u, z, hw, hd]) => [u, d / 2 + z, hw, hd]);
     if (balcony > 0) balconyRun(F, w, 0.8 + balcony * fh);
     items.forEach(f => f());
@@ -2029,8 +2178,13 @@ function placeHouse(cx, cz, rot, o) {
     const ca = Math.cos(rot), sa = Math.sin(rot);
     for (const c of (g.userData.chimneys || [])) chimneys.push({ x: cx + c.x * ca + c.z * sa, z: cz - c.x * sa + c.z * ca, y: c.y });
     for (const [lx, lz, hw, hd] of (g.userData.cols || [])) addCol(cx + lx * ca + lz * sa, cz - lx * sa + lz * ca, hw, hd, rot);
+    if (g.userData.doorU !== undefined) { const u = g.userData.doorU, f = o.d / 2; DOORS.push({ x: cx + u * ca + f * sa, z: cz - u * sa + f * ca }); }
     return g;
 }
+// front doors of the houses (world x, z): street furniture keeps clear of them
+const DOORS = [];
+const doorClear = (x, z, r = 1.6) => !DOORS.some(d => Math.abs(d.z - z) < 3 && Math.abs(d.x - x) < r);
+const nudgeDoor = (x, z, r) => { for (const dx of [0, 1, -1, 2, -2, 3, -3]) if (doorClear(x + dx, z, r)) return x + dx; return x; };
 
 
 function archBlock(holeW, spring, rise, outerW, height, depth, mat) {
@@ -2176,13 +2330,10 @@ function buildMedievalCorner(cx, cz, rot) {
         mk(g, new THREE.SphereGeometry(0.36, 10, 8), mats.hedge, x, 0.88, z);
     }
     // wall lanterns: by the west-wing door and over the gate (both cast real light at dusk)
-    bx(g, 0.32, 0.05, 0.05, mats.darkIron, 2.14, 2.9, -4.15);
-    bx(g, 0.2, 0.34, 0.2, mats.darkIron, 2.0, 2.65, -4.15); bx(g, 0.14, 0.24, 0.21, mats.warmWindow, 2.0, 2.65, -4.15);
-    bx(g, 0.05, 0.05, 0.32, mats.darkIron, -7.7, 4.25, -6.75);
-    bx(g, 0.2, 0.34, 0.2, mats.darkIron, -7.7, 4.0, -6.6); bx(g, 0.21, 0.24, 0.14, mats.warmWindow, -7.7, 4.0, -6.6);
+    addWallLantern(g, 2.3, 2.65, -4.15, -Math.PI / 2);
+    addWallLantern(g, -7.7, 4.0, -6.9);
     // hanging lantern inside the passage, litter bin beside it on the square
-    mk(g, new THREE.CylinderGeometry(0.2, 0.14, 0.45, 6), mats.warmWindow, 0, 3.0, 2.5);
-    mk(g, new THREE.CylinderGeometry(0.02, 0.02, 0.9, 4), mats.darkIron, 0, 3.7, 2.5);
+    addHangingLantern(g, 0, 3.0, 2.5, 4.15);
     binMesh(g, -2.95, 0, FZ + 0.45);
 
     // A-frame sign by the passage
@@ -3696,6 +3847,29 @@ function buildCanal() {
     for (const [s, e] of xsegs(-E, E, BR_EXCL)) slab(world, s, e, -2.41, -2.38, -5.02, -4.78, foam);
     for (const [s, e] of xsegs(-E, E, BR_EXCL.concat([[WHARF.x0, WHARF.x1]]))) slab(world, s, e, -2.41, -2.38, 4.78, 5.02, foam);
     slab(world, WHARF.x0, WHARF.x1, -2.41, -2.38, 2.52, 2.76, foam);
+    // the wet, algae-darkened band the water leaves on the walls: near black-green at the water, thinning upward to a
+    // ragged edge, with streaks run down from the coping (the band rises and falls with boats' wash, never a ruled line)
+    const algae = new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+        map: canvasTex(512, 96, (c, w, h) => {
+            let sd = 9157; const R = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+            const ph = [R() * 6, R() * 6, R() * 6];
+            for (let x = 0; x < w; x++) {
+                const u = x / w * Math.PI * 2;
+                const top = h * (0.42 + 0.12 * Math.sin(u * 3 + ph[0]) + 0.07 * Math.sin(u * 11 + ph[1]) + 0.04 * Math.sin(u * 29 + ph[2]));
+                const gr = c.createLinearGradient(0, h, 0, h - top);
+                gr.addColorStop(0, 'rgba(8,13,8,0.94)'); gr.addColorStop(0.35, 'rgba(14,22,12,0.74)'); gr.addColorStop(0.78, 'rgba(22,28,18,0.32)'); gr.addColorStop(1, 'rgba(26,30,22,0)');
+                c.fillStyle = gr; c.fillRect(x, h - top, 1, top);
+            }
+            for (let i = 0; i < 26; i++) { const x = R() * w, len = h * (0.5 + R() * 0.5); c.fillStyle = `rgba(14,18,12,${0.12 + R() * 0.2})`; c.fillRect(x, h - len, 1 + R() * 2, len); }
+        }) });
+    const band = (s0, e0, z, ry, hb) => {
+        const L = e0 - s0, geo = new THREE.PlaneGeometry(L, hb), uv = geo.attributes.uv;
+        for (let k = 0; k < uv.count; k++) uv.setX(k, uv.getX(k) * L / 7 + s0 / 7);
+        const m = mk(world, geo, algae, (s0 + e0) / 2, -2.45 + hb / 2, z); m.rotation.y = ry; m.renderOrder = 2;
+    };
+    for (const [a0, b0] of xsegs(-E, E, BR_EXCL)) band(a0, b0, -4.995, 0, 0.95);
+    for (const [a0, b0] of xsegs(-E, E, BR_EXCL.concat([[WHARF.x0, WHARF.x1]]))) band(a0, b0, 4.995, Math.PI, 0.95);
+    band(WHARF.x0, WHARF.x1, WHARF.z0 - 0.005, Math.PI, 0.72);
 
     // coping stones on wall tops
     for (const [s, e] of xsegs(-E, E, BR_EXCL)) slab(world, s, e, 0, 0.14, -5.9, -5.0, mats.limestone);
@@ -3801,10 +3975,15 @@ function buildBridge(cx, hw) {
             bx(world, 0.95, ph + 0.5, 0.95, mats.limestone, px, (ph + 0.5) / 2, pz);
             bx(world, 1.1, 0.16, 1.1, mats.frenchStone, px, ph + 0.58, pz);
             if (main) {
-                mk(world, new THREE.CylinderGeometry(0.17, 0.13, 0.45, 6), mats.warmWindow, px, ph + 0.95, pz);
-                mk(world, new THREE.ConeGeometry(0.26, 0.24, 6), mats.greenIron, px, ph + 1.3, pz);
-                addHalo(px, ph + 0.95, pz, 3.4);
-                lampSpots.push({ x: px, y: ph + 0.95, z: pz });
+                // a lantern on a short cast-iron pedestal bolted to the pier cap
+                const K = lampParts(), ly = ph + 1.56;
+                K.pier = K.pier || mergeColored([[new THREE.LatheGeometry([[0, 0], [0.21, 0], [0.21, 0.05], [0.15, 0.1], [0.12, 0.2], [0.075, 0.3], [0.06, 0.48], [0.1, 0.53], [0.13, 0.55], [0, 0.55]].map(([r, y]) => new THREE.Vector2(r, y)), 16), 0x1b2e24]]);
+                mk(world, K.pier, K.iron, px, ph + 0.66, pz);
+                const L = new THREE.Group(); L.position.set(px, ly, pz); world.add(L);
+                mk(L, K.lantern, K.iron); mk(L, K.brass, K.iron); mk(L, K.burner, mats.warmWindow);
+                mk(L, K.glass, K.glassMat).renderOrder = 3;
+                addHalo(px, ly, pz, 3.4);
+                lampSpots.push({ x: px, y: ly, z: pz });
             }
         });
     });
@@ -3919,14 +4098,26 @@ function houseRow(o) {
         const openE = (!next && !o.closedE) || (next && !o.bridged && it.x + it.w < next.x - 0.01);
         const rot = o.dir > 0 ? Math.PI : 0;   // local -x is west at rot 0, east when the house is turned round
         placeHouse(it.x + it.w / 2, o.zFront + o.dir * o.depth / 2, rot,
-            { w: it.w, h, d: o.depth, floors, wall, roof, rise: it.rise, roofMat: roofPick(), dormers: roof === 'ridgeX' && rand() < 0.6,
+            { w: it.w, h, d: o.depth, floors, wall, roof, num: 2 * (Math.round((o.x0 + 92) / 6.5) + i) + (o.dir > 0 ? 1 : 2), rise: it.rise, roofMat: roofPick(), dormers: roof === 'ridgeX' && rand() < 0.6,
               sideL: rot === 0 ? openW : openE, sideR: rot === 0 ? openE : openW,
               raiseL: rot === 0 ? it.raiseW : it.raiseE, raiseR: rot === 0 ? it.raiseE : it.raiseW,
               noBack: (o.noBack || []).some(([a, b]) => it.x < b && it.x + it.w > a), shop: it.shop, awning: o.awning });
     });
-    if (o.bridged) for (let i = 1; i < items.length; i++) {
+    for (let i = 1; i < items.length; i++) {
         const a = items[i - 1].x + items[i - 1].w, b = items[i].x;
-        if (b - a > 0.5) gapPassage(a, b, o, Math.min(items[i - 1].h, items[i].h));
+        if (b - a <= 0.5) continue;
+        if (o.bridged) { gapPassage(a, b, o, Math.min(items[i - 1].h, items[i].h)); continue; }
+        // an open gap: the setts run wall to wall, past the planned paving strip where the houses stand further apart
+        const z0 = Math.min(o.zFront, o.zFront + o.dir * o.depth), z1 = Math.max(o.zFront, o.zFront + o.dir * o.depth);
+        const P = GAP_PAVING.find(r => r[0] < b && r[1] > a && r[2] < z1 && r[3] > z0);
+        for (const [u0, u1] of P ? [[a, P[0]], [P[1], b]] : [[a, b]]) if (u1 - u0 > 0.02) slab(world, u0, u1, 0, 0.02, z0, z1, mats.cobble);
+    }
+    // street names on the house at a corner with the avenue: on its front (this street) and on its end wall (the avenue)
+    const nm = STREET_NAMES[String(o.zFront)];
+    if (nm && items.length) for (const [xc, sg] of [[items[0].x, 1], [items[items.length - 1].x + items[items.length - 1].w, -1]]) {
+        if (Math.abs(Math.abs(xc) - 5.7) > 0.2) continue;
+        streetPlate(nm, xc + sg * 0.78, 3.95, o.zFront - o.dir * 0.002, o.dir > 0 ? Math.PI : 0);
+        streetPlate('AVENUE DU CANAL', xc - sg * 0.002, 3.95, o.zFront + o.dir * 0.95, sg > 0 ? -Math.PI / 2 : Math.PI / 2);
     }
     return items;
 }
@@ -3942,8 +4133,7 @@ function gapPassage(x0, x1, o, hMin) {
     [1, -1].forEach(s => { const t = prismMesh(d, 0.12, rise * d / (d + 0.6), wall, false); t.position.set(s * (gw / 2 - 0.06), hp + 0.16, 0); g.add(t); });
     for (let y = 4.9; y < hp - 1.2; y += 3.1) for (const s of [1, -1]) addWindow(g, 0, y, s * (d / 2 + 0.01), 1.0, 1.6, rand() < 0.25, s > 0 ? 0 : Math.PI, s < 0);
     slab(g, -gw / 2, gw / 2, 0, 0.03, -d / 2, d / 2, mats.cobble);
-    mk(g, new THREE.CylinderGeometry(0.16, 0.11, 0.38, 6), mats.warmWindow, 0, 2.95, 0);
-    mk(g, new THREE.CylinderGeometry(0.015, 0.015, 0.5, 4), mats.darkIron, 0, 3.35, 0);
+    addHangingLantern(g, 0, 2.85, 0, 2.2 + hole / 2);
     world.add(g);
     addHalo(cx, 2.95, cz, 2.6);
     const jw = (gw - hole) / 2;
@@ -4002,8 +4192,8 @@ function wellBlock(cx, cz, wall, roofMat) {
     for (const [x, z] of [[-4.38, -4.38], [4.38, -4.38], [-4.38, 4.38], [4.38, 4.38], [-10.8, -10.62], [10.8, -10.62]])
         mk(g, new THREE.CylinderGeometry(0.07, 0.07, H, 6), mats.darkIron, x, H / 2, z);
     // lanterns: inside the passage and over its court mouth
-    mk(g, new THREE.CylinderGeometry(0.16, 0.11, 0.38, 6), mats.warmWindow, 0, 2.95, -7.5);
-    bx(g, 0.2, 0.32, 0.2, mats.darkIron, 0, 3.5, -4.32); bx(g, 0.14, 0.22, 0.21, mats.warmWindow, 0, 3.5, -4.32);
+    addHangingLantern(g, 0, 2.85, -7.5, 3.5);
+    addWallLantern(g, 0, 4.0, -4.5);
     world.add(g);
     addHalo(cx, 2.95, cz - 7.5, 2.6);
     addHalo(cx, 3.5, cz - 4.2, 2.8); lampSpots.push({ x: cx, y: 3.5, z: cz - 4.2 });
@@ -4186,11 +4376,11 @@ function buildProps() {
 
     // alleys: bins against the walls
     [[-60, 29.65], [-42.5, 35.95], [18, 29.65], [48, 35.95], [-60, -29.75], [10, -29.75], [30, -29.75]].forEach(([x, z]) => placeBin(x, z));   // against the back walls
-    [[-20.2, 47.55], [-66, 53.2]].forEach(([x, z]) => placeBin(x, z));
+    [[-20.2, 47.55], [-66, 53.2]].forEach(([x, z]) => placeBin(nudgeDoor(x, z, 1.3), z));
     lampClassic(-46, 31.5, 0, 3.8); lampClassic(30, 31.5, 0, 3.8); lampClassic(-40, -31.5, 0, 3.8); lampClassic(45, -31.5, 0, 3.8);
 
     // S2 road lamps/trees
-    [-60, -30, 20, 55].forEach((x, i) => lampClassic(x, i % 2 ? 53.15 : 47.65, 0, 4.1));
+    [-60, -30, 20, 55].forEach((x, i) => { const z = i % 2 ? 53.15 : 47.65; lampClassic(nudgeDoor(x, z, 1.7), z, 0, 4.1); });
 
     // lane
     const laneAt = (d, off) => {
@@ -4253,7 +4443,8 @@ function buildPerimeter() {
         }
         addCol(cx, cz, lx / 2, lz / 2);
     };
-    [[B, east], [-B, west]].forEach(([x, gaps]) => { for (const [a, b] of xsegs(-B, B, gaps)) if (b - a > 0.3) hedge(x - 0.7, x + 0.7, a, b); });
+    // a short piece closing a footway in front of a house row stands past the row's end gable, not on the pavement before a door
+    [[B, east], [-B, west]].forEach(([x, gaps]) => { for (const [a, b] of xsegs(-B, B, gaps)) if (b - a > 0.3) { const xs = b - a < 2.2 ? x + Math.sign(x) * 1.8 : x; hedge(xs - 0.7, xs + 0.7, a, b); } });
     [B, -B].forEach(z => { for (const [a, b] of xsegs(-B + 0.7, B - 0.7, [[-5.5, 5.5]])) if (b - a > 0.3) hedge(a, b, z - 0.7, z + 0.7); });
 }
 
@@ -4593,7 +4784,7 @@ function buildCafe() {
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, W = x1 - x0, D = z1 - z0, H = 3.8, t = 0.2;
     const wall = mats.cafeWall, trim = mats.whiteTrim, oak = mats.oak, marble = mats.marble;
     const glassSlab = (xa, xb, ya, yb, za, zb, mat, tile) => {
-        const m = slab(world, xa, xb, ya, yb, za, zb, mat || mats.shopGlass, tile || 1);
+        const m = slab(world, xa, xb, ya, yb, za, zb, mat || mats.clearGlass, tile || 1);
         m.userData.noBake = true; m.castShadow = false; m.receiveShadow = false;
         return m;
     };
@@ -4649,7 +4840,7 @@ function buildCafe() {
         bx(d, 0.07, 2.1, 0.08, oak, 0, 1.1, (LW - 0.04) * sg);
         bx(d, 0.07, 0.1, LW, oak, 0, 2.09, LW / 2 * sg);
         bx(d, 0.07, 0.16, LW, oak, 0, 0.14, LW / 2 * sg);
-        const gl = bx(d, 0.03, 1.82, LW - 0.14, mats.shopGlass, 0, 1.1, LW / 2 * sg); gl.userData.noBake = true;
+        const gl = bx(d, 0.03, 1.82, LW - 0.14, mats.clearGlass, 0, 1.1, LW / 2 * sg); gl.userData.noBake = true;
         mk(d, new THREE.SphereGeometry(0.045, 8, 6), mats.brass, -0.06, 1.02, (LW - 0.1) * sg);
         d.traverse(o => { if (o.isMesh) o.castShadow = false; });
         world.add(d);
@@ -5092,6 +5283,8 @@ function applyMood(key) {
     mats.warmWindow.emissiveIntensity = m.win;
     if (lampKit.glassMat) lampKit.glassMat.emissiveIntensity = 0.12 + 0.5 * m.win;               // lantern glass lit from the burner
     if (trimKit.rooms) trimKit.rooms.forEach(r => r.emissiveIntensity = 0.16 + 0.62 * m.win);     // rooms behind lit windows
+    if (doorKit.hall) doorKit.hall.emissiveIntensity = 0.6 * Math.max(0, m.win - 0.3);  
+    if (mats.shopGlass) mats.shopGlass.opacity = 1 - 0.55 * Math.min(1, Math.max(0, m.win - 0.3));    // a lit shop shows through at night                         // halls behind fanlights and glazed doors
     lampHalos.forEach(h => h.material.opacity = m.halo);
     lampPools.forEach(p => p.material.opacity = m.pool);
     if (SHOPK.lit) SHOPK.lit.forEach(mm => mm.emissiveIntensity = 0.2 + 0.5 * m.win);   // shops lit from inside
@@ -5137,17 +5330,17 @@ function buildWeather() {
     rainSystem.frustumCulled = false; scene.add(rainSystem);
     const mm = new THREE.SpriteMaterial({ map: glowTexture, color: 0xcfd6dc, transparent: true, opacity: 0.07, depthWrite: false });
     for (let i = 0; i < 26; i++) {
-        const s = new THREE.Sprite(mm); const sc = 20 + rand() * 26; s.scale.set(sc, sc * 0.5, 1);
+        const s = new THREE.Sprite(mm.clone()); const sc = 20 + rand() * 26; s.scale.set(sc, sc * 0.5, 1);
         s.position.set((rand() - 0.5) * 150, 4 + rand() * 7, (rand() - 0.5) * 150);
-        const k = rr(0.3, 0.7); s.userData = { vx: WIND.x * k, vz: WIND.z * k, baseY: s.position.y, phase: rand() * 6.28, wrap: 75 };
+        const k = rr(0.3, 0.7); s.userData = { vx: WIND.x * k, vz: WIND.z * k, baseY: s.position.y, phase: rand() * 6.28, wrap: 75, op: mm.opacity };
         scene.add(s); mistSprites.push(s);
     }
     // low ground mist that hugs the water and the park
     const gm = new THREE.SpriteMaterial({ map: glowTexture, color: 0xd3d9dd, transparent: true, opacity: 0.09, depthWrite: false });
     for (let i = 0; i < 16; i++) {
-        const s = new THREE.Sprite(gm); const sc = 16 + rand() * 18; s.scale.set(sc, sc * 0.28, 1);
+        const s = new THREE.Sprite(gm.clone()); const sc = 16 + rand() * 18; s.scale.set(sc, sc * 0.28, 1);
         s.position.set(rr(-80, 80), sc * 0.14 - rr(1.2, 1.8), rr(-9, 9));        // its soft lower edge sinks into the water
-        s.userData = { vx: WIND.x * rr(0.2, 0.4), vz: 0, baseY: s.position.y, phase: rand() * 6.28, wrap: 85, canal: true };
+        s.userData = { vx: WIND.x * rr(0.2, 0.4), vz: 0, baseY: s.position.y, phase: rand() * 6.28, wrap: 85, canal: true, op: gm.opacity };
         scene.add(s); mistSprites.push(s);
     }
 }
@@ -5537,6 +5730,9 @@ function animate() {
             s.position.y = u.baseY + Math.sin(t * 0.4 + u.phase) * (u.canal ? 0.15 : 0.4);
             const ex = s.position.x - cx; if (ex > u.wrap) s.position.x -= 2 * u.wrap; else if (ex < -u.wrap) s.position.x += 2 * u.wrap;
             if (!u.canal) { const ez = s.position.z - cz; if (ez > u.wrap) s.position.z -= 2 * u.wrap; else if (ez < -u.wrap) s.position.z += 2 * u.wrap; }
+            // a bank of mist has no edge you can stand at: a sprite thins out as you come near it instead of showing its rim
+            const dd = camera.position.distanceTo(s.position), near = s.scale.x * 0.45;
+            s.material.opacity = u.op * clamp((dd - near * 0.5) / near, 0, 1);
         }
     }
 

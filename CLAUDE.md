@@ -3925,5 +3925,15 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - Lit windows show a lamp-lit room (trimKit.rooms), not a flat cream board. Window boxes have soil, leaf-scan clumps, flower heads and trailing ivy.
   - Plane-tree bark is mottled (mats.bark map). Pines have five drooping whorls of eight branch tips. The boat roof is cambered, with rail stanchions.
   - Layout seed unchanged (r 1551045393, b 781593590). About 1130 draw calls, 1.48 M triangles.
+- Close-up pass 2 (doors, glass, street furniture):
+  - Doors: real joinery. Stiles and rails frame raised-and-fielded panels (fieldedPanel: a bevelled field with a bolection moulding, shared per size). There are three kinds: two-panel, three-panel with a frieze, and glazed above the lock rail behind a wrought-iron grille. A knob with a rose and a letter plate sit on the lock rail. Fanlights are dark glass with sunburst glazing bars round a half-round hub; the hall glass (hallGlass) glows only after dusk.
+  - Enamel house numbers come from one atlas (numberPlate). Each house row is numbered in order, odd on one side and even on the other (houseRow num).
+  - Wall lanterns: a carriage lantern on a scrolled bracket (wallLantern / addWallLantern). Hanging lanterns (addHangingLantern) replace the box and cylinder lamps in the medieval corner, the well-block passage and the gap passages. Each road-bridge pier carries a lantern on a cast-iron pedestal.
+  - Glass: window glass (darkWindow) mirrors the sky at the top and darkens lower down, from a gradient map. Shop glass has a strong reflection near the top and is clearer lower down, so the shop shows through more at night. The café keeps clear glass (mats.clearGlass).
+  - Street-name plates: blue enamel, on both faces of each corner house at the avenue (STREET_NAMES, streetPlate).
+  - Canal walls: a dark algae band at the waterline with a ragged top and streaks.
+  - Mist sprites fade as the camera comes near, so no sprite rim is ever seen.
+  - Layout: front doors are registered (DOORS). S2 lamps and bins step aside from them (nudgeDoor). Open gaps between houses are paved wall to wall. Short hedge pieces that close a footway stand past the row's end gable, not in front of a door.
+  - Layout seed unchanged. About 1160 draw calls, 1.57 M triangles.
 - Cars: CAR_TYPES hatch / saloon / estate (brochure sizes), lofted lower body with arches cut by raising the floor line, open cabin tub, glasshouse lofted on the waist (glass vs pillars by quad position), bumpers / lamps / strips wrapped round the plan outline (endBand, lampPatch, sideBand), lathe tyres and steel wheels, chassis box between the arches.
 - Test: headless Chromium + SwiftShader screenshots (no browser test harness in the repo).
