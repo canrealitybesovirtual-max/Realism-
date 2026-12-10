@@ -2135,15 +2135,11 @@ function buildHouse(o) {
     }
     // plinth: stone base on the fronts, broken by the door
     // the plinth, with the dark that gathers along its foot, and the ground along the wall darker still
-    const footAO = (face, a, b) => decMark(mk(face, decWall(b - a, 0.72, 0.52, false), decalKit().ao, (a + b) / 2, 0, 0.064), 'ao');
-    const groundAO = (face, len) => decMark(mk(face, decBand(len, 1.15, 0.66, Math.max(1, Math.ceil(len / 1.5))), decalKit().ao, 0, 0, 0.01), 'ao', true);
-    const plinth = (face, W2, gaps) => { for (const [a, b] of xsegs(-W2, W2, gaps)) { slab(face, a, b, 0, 0.72, -0.02, 0.06, mats.limestone); footAO(face, a, b); } };
+    const plinth = (face, W2, gaps) => { for (const [a, b] of xsegs(-W2, W2, gaps)) slab(face, a, b, 0, 0.72, -0.02, 0.06, mats.limestone); };
     const pF = [], pE = (sideL ? 0.06 : 0);
     if (door) pF.push([door.x - door.dw / 2 - 0.02, door.x + door.dw / 2 + 0.02]);
     if (shop) pF.push([shop.u0 - 0.37, shop.u1 + 0.37]);
-    for (const [a, b] of xsegs(-w / 2 - pE, w / 2 + (sideR ? 0.06 : 0), pF)) { slab(F, a, b, 0, 0.72, -0.02, 0.06, mats.limestone); footAO(F, a, b); }
-    groundAO(F, w); if (!o.noBack) groundAO(Bk, w); if (sideL) groundAO(L, d); if (sideR) groundAO(R, d);
-    if (!front) for (const fc of o.noBack ? [F] : [F, Bk]) decMark(mk(fc, decWall(w, 1.4, 0.4, true), decalKit().ao, 0, h - 0.02, 0.006), 'ao');   // under the eaves and cornice
+    for (const [a, b] of xsegs(-w / 2 - pE, w / 2 + (sideR ? 0.06 : 0), pF)) slab(F, a, b, 0, 0.72, -0.02, 0.06, mats.limestone);
     // dressed quoins up every exposed corner (stone houses are all dressed stone already)
     if (style !== 'stone') {
         const top = h - (front ? 0.24 : 0.64);
@@ -2556,8 +2552,6 @@ function placeTree(x, z, s = 1, crown = 0) {
     const y = heightAt(x, z);
     t.position.set(x, y, z); t.rotation.y = rand() * 6.28; t.scale.setScalar(s);
     world.add(t); TREES.push([x, z, s]);
-    contactShadow(x, z, 0, 0.5 * s, 0.5 * s, 0.5, 2, y);                         // where the trunk meets the ground
-    contactShadow(x, z, 0, 3.3 * s, 3.3 * s, 0.1, 2, y, 2.6 * s);              // the bare crown's thin shade
     if (y >= PAVE) {                 // a street tree stands in a cast-iron grille set in a stone frame
         slab(world, x - 0.6, x + 0.6, PAVE - 0.01, PAVE + 0.006, z - 0.6, z + 0.6, mats.grate, 1.2);
         for (const [a, b, c, d] of [[-0.7, 0.7, -0.7, -0.6], [-0.7, 0.7, 0.6, 0.7], [-0.7, -0.6, -0.6, 0.6], [0.6, 0.7, -0.6, 0.6]])
@@ -2618,7 +2612,6 @@ function placeBench(x, z, ry, y = 0) {
     mk(g, K.iron, K.ironMat); mk(g, K.wood, K.woodMat);
     world.add(g);
     addCol(x, z, 0.9, 0.3, ry);
-    contactShadow(x, z, ry, 0.98, 0.36, 0.55, 5, y);
 }
 // Street lanterns. The quay lamp: a turned cast-iron base, a post with collars and a ladder bar, a capital, and a
 // four-sided lantern (corner bars, glass panes wider at the top, a burner inside) under a pyramid roof with a vented
@@ -2677,7 +2670,6 @@ function lampClassic(x, z, y = 0, h = 4.1) {
     world.add(g);
     addHalo(x, y + h - 0.05, z, 3.4);
     addCol(x, z, 0.2, 0.2);
-    contactShadow(x, z, 0, 0.36, 0.36, 0.55, 2, y);
     lampSpots.push({ x, y: y + h - 0.05, z });
 }
 function lampArm(x, z, side) {
@@ -2706,7 +2698,6 @@ function lampArm(x, z, side) {
 let _topiary = null;
 function placePlanter(x, z) {
     const y = heightAt(x, z);
-    contactShadow(x, z, 0, 0.84, 0.84, 0.5, 6, y, 0.35);
     bx(world, 1.36, 0.08, 1.36, mats.dressed, x, y + 0.04, z);                                   // plinth
     bx(world, 1.26, 0.44, 1.26, mats.limestone, x, y + 0.3, z);
     for (const [a, b, c, d] of [[-0.7, 0.7, -0.7, -0.55], [-0.7, 0.7, 0.55, 0.7], [-0.7, -0.55, -0.55, 0.55], [0.55, 0.7, -0.55, 0.55]])
@@ -2773,7 +2764,6 @@ function placeBin(x, z, y = 0) {
     y = y || heightAt(x, z);
     binMesh(world, x, y, z);
     addCol(x, z, 0.3, 0.3);
-    contactShadow(x, z, 0, 0.32, 0.32, 0.55, 2, y);
 }
 // folding bistro chair: tubular steel legs (the back pair rising into the back posts), a slatted seat, a curved
 // two-band back; painted dark green. One shared geometry.
@@ -2799,7 +2789,6 @@ let _bollardGeo = null;
 function placeBollard(x, z, y) {
     if (!_bollardGeo) _bollardGeo = new THREE.LatheGeometry([[0, 0], [0.17, 0], [0.17, 0.035], [0.14, 0.06], [0.115, 0.13], [0.11, 0.3], [0.125, 0.38], [0.16, 0.43], [0.165, 0.46], [0.15, 0.49], [0.09, 0.525], [0, 0.535]].map(([r, h]) => new THREE.Vector2(r, h)), 20);
     mk(world, _bollardGeo, mats.darkIron, x, y, z);
-    contactShadow(x, z, 0, 0.25, 0.25, 0.5, 2, y);
 }
 // City bike, long axis on local x. 'lean' tilts it about that axis (positive → towards local +z) so it rests on a rail,
 // wall or stand; 'steer' turns the bars. The tilt pivots on the tyre contact line: the wheels stay on the ground.
@@ -2821,7 +2810,6 @@ function placeBike(x, z, ry, lean = 0, y = 0, steer = 0) {
     const v = hash2(x * 5.1 + z, z * 4.3 - x), paint = K.paints[Math.floor(v * 4.99)];
     const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry;
     const b = new THREE.Group(); b.rotation.x = lean; g.add(b);
-    contactShadow(x, z, ry, 0.95, 0.2, 0.35, 4, y);
     const P = (a, c, r = 0.017, m = paint) => strut(b, a, c, r, m, 6);
     for (const [wx, a0] of [[-0.52, v], [0.52, v * 2]]) {
         mk(b, K.tyre, mats.tire, wx, 0.365, 0);
@@ -3022,7 +3010,7 @@ function createPerson(x, y, z, coat, ry = 0, umbrella = false, simple = false) {
     const look = personLook(x, z, coat);
     const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry;
     g.scale.setScalar(look.scale);                                     // 1.58 - 1.75 m: not everyone the same
-    { const sh = new THREE.Mesh(decRing(0.34, 0.27, 0.12, 0.08, 0.5, 2, 16), decalKit().ao); sh.position.y = 0.014; decMark(sh, 'ao'); sh.userData.attached = simple; g.add(sh); }
+    if (simple) { const sh = new THREE.Mesh(decRing(0.34, 0.27, 0.12, 0.08, 0.5, 2, 16), decalKit().ao); sh.position.y = 0.014; decMark(sh, 'ao'); sh.userData.attached = true; g.add(sh); }   // a walker carries his own contact shade; standing figures are in the sky bake
     const body = [];
     torsoParts(body, look, look.jacket ? 0.74 : 0.5);
     headParts(body, look, 1.615);
@@ -3387,8 +3375,8 @@ function createCar(x, z, ry, color, simple = false, type) {
     const S = K.shapes[type], T = S.T;
     const g = new THREE.Group(); g.position.set(x, surfaceY(x, z), z); g.rotation.y = ry;   // tyres on the asphalt, not in it
     g.userData.L = T.L; g.userData.W = T.W;
-    { const sh = new THREE.Mesh(decRing(T.L / 2 + 0.25, T.W / 2 + 0.2, T.L / 2 - 0.45, T.W / 2 - 0.42, 0.78, 6), decalKit().ao);   // the dark under the floor pan
-      sh.position.y = 0.012; decMark(sh, 'ao'); sh.userData.attached = simple; g.add(sh); }
+    if (simple) { const sh = new THREE.Mesh(decRing(T.L / 2 + 0.25, T.W / 2 + 0.2, T.L / 2 - 0.45, T.W / 2 - 0.42, 0.78, 6), decalKit().ao);   // the dark under the floor pan
+      sh.position.y = 0.012; decMark(sh, 'ao'); sh.userData.attached = true; g.add(sh); }   // a moving car carries it; parked ones are in the sky bake
     const paint = carMats[color] || (carMats[color] = new THREE.MeshStandardMaterial({ color, roughness: 0.3, metalness: 0.45 }));
     const M = { paint, glass: K.glass, trim: K.trim, under: K.under, black: K.black, head: simple ? K.headOn : K.head, tail: simple ? K.tailOn : K.tail, amber: K.amber, reverse: K.reverse, grilleBar: K.grilleBar };
     for (const k in S.geos) { const m = mk(g, S.geos[k], M[k]); if (k === 'glass') m.renderOrder = 2; }
@@ -3671,7 +3659,6 @@ function buildFountain(cx, cz, o) {
     if (!dropTexture) { dropTexture = dropTex(); streakTexture = streakTex(); }
     const R = o.R, Ro = R + 0.28, rimH = o.rimH, wY = rimH - 0.13, bY = o.bowlY, bR = o.bowlR, wB = bY + 0.045, stone = mats.limestone;
     const st = new THREE.Group(); st.position.set(cx, 0, cz); world.add(st);
-    contactShadow(cx, cz, 0, Ro + 0.75, Ro + 0.75, 0.55, 2, undefined, 0.85);
     // basin: outer wall, rounded coping, inner wall and a floor well below the water line
     latheMesh(st, [[Ro, 0], [Ro, rimH - 0.16], [Ro + 0.1, rimH - 0.1], [Ro + 0.1, rimH], [R, rimH], [R, 0.14], [0.02, 0.14]], stone, 56);
     // baluster pedestal and the upper bowl with its bronze nozzle
@@ -3851,7 +3838,6 @@ function parkGrove() {
         dummy.rotation.set(0, hash2(x * 1.7, z * 2.3) * 6.28, 0); dummy.updateMatrix();
         inst.setMatrixAt(k++, dummy.matrix);
         addCol(x, z, 0.3, 0.3);
-        contactShadow(x, z, 0, 2.0 * s, 2.0 * s, 0.32, 2, undefined, 1.4 * s);   // dense needles keep the sky off the ground
     }
     inst.count = k; inst.castShadow = true; inst.receiveShadow = true; inst.frustumCulled = false;
     world.add(inst);
@@ -4658,25 +4644,6 @@ function buildBackdrop() {
 // and, for every street lamp, its light in the misty air and its reflection on the wet paving
 const LFX = {};
 function buildBakedLight() {
-    const K = decalKit(), seg = 30;
-    for (const f of FOOTWAYS) {
-        const runs = [];
-        const cut = (a, b, ra, rb) => [a + (ra ? 1.6 : 0), b - (rb ? 1.6 : 0)];
-        if (f.kerb.z0) runs.push([...cut(f.x0, f.x1, f.rc.x0z0, f.rc.x1z0), f.z0, 'x', -1]);
-        if (f.kerb.z1) runs.push([...cut(f.x0, f.x1, f.rc.x0z1, f.rc.x1z1), f.z1, 'x', 1]);
-        if (f.kerb.x0) runs.push([...cut(f.z0, f.z1, f.rc.x0z0, f.rc.x0z1), f.x0, 'z', -1]);
-        if (f.kerb.x1) runs.push([...cut(f.z0, f.z1, f.rc.x1z0, f.rc.x1z1), f.x1, 'z', 1]);
-        for (const [a0, b0, c, ax, out] of runs) {
-            const A = Math.max(a0, -BOUND - 8), B = Math.min(b0, BOUND + 8);
-            for (let a = A; a < B - 0.5; a += seg) {
-                const b = Math.min(B, a + seg), m = mk(world, decBand(b - a, 0.45, 0.5, Math.ceil((b - a) / 3)), K.ao, 0, 0, 0);
-                // the band runs along the kerb and out into the road (away from the footway)
-                if (ax === 'x') { m.position.set((a + b) / 2, 0, c - out * 0.012); m.rotation.y = out > 0 ? Math.PI : 0; }
-                else { m.position.set(c - out * 0.012, 0, (a + b) / 2); m.rotation.y = out > 0 ? -Math.PI / 2 : Math.PI / 2; }
-                decMark(m, 'ao', true);
-            }
-        }
-    }
     buildLightFX();
     buildSplashes();
 }
@@ -4756,7 +4723,7 @@ function stepSplashes(dt) {
 function stepLightFX() {
     if (!LFX.refl || LFX.refl.material.opacity <= 0) return;
     const pos = LFX.refl.geometry.attributes.position.array, SEG = LFX.seg, cx = camera.position.x, cz = camera.position.z;
-    const wet = weatherOn ? 1 : 0.45;
+    const wet = weatherOn ? 1 : 0;                       // a dry street shows no mirror image of the lamps
     let o = 0;
     for (const L of LFX.spots) {
         const dx = cx - L.x, dz = cz - L.z, D = Math.hypot(dx, dz), E = camera.position.y - L.gy;
@@ -4767,7 +4734,10 @@ function stepLightFX() {
             const t = D * L.h / (L.h + E);
             mx = L.x + ux * t; mz = L.z + uz * t; my = surfaceY(mx, mz);
             ok = Math.abs(my - L.gy) < 0.2 && heightAt(mx, mz) > -0.5;            // not over the canal or another level
-            a = clamp(0.55 * D, 1.6, 15) * (0.5 + 0.5 * wet); b = 0.3 + 0.016 * D;
+            // a wet surface blurs the lamp's image into a streak: as wide as its gloss lets it spread, as long as that
+            // width seen at the angle the eye looks down at the mirror point; asphalt holds a smoother film than setts
+            const sinV = E / Math.hypot(E, D - t), rough = my > 0.04 && my < 0.06 ? 1 : 0.6;
+            b = (0.3 + 0.016 * D) * (2 - rough); a = Math.min(15 * rough, b / Math.max(sinV * sinV, 0.02) * rough);   // seen from low down it stretches into a streak; from above it is a blob
         }
         for (let k = 0; k < SEG; k++) {
             if (!ok) { for (let j = 0; j < 9; j++) pos[o++] = 0; continue; }
@@ -4835,19 +4805,6 @@ function decRing(a, b, ai, bi, st, e = 2, n = 28, half = false) {
     DEC.geo.set(key, g); return g;
 }
 // a strip on the ground along a wall: x across the wall (len), z out from it (wid), darkest at the wall
-function decBand(len, wid, st, nx = 1) {
-    const key = ['b', len, wid, st, nx].map(v => +(+v).toFixed(3)).join(',');
-    if (DEC.geo.has(key)) return DEC.geo.get(key);
-    const P = [], U = [];
-    for (let i = 0; i < nx; i++) {
-        const x0 = -len / 2 + len * i / nx, x1 = -len / 2 + len * (i + 1) / nx;
-        P.push(x0, 0, 0, x1, 0, wid, x1, 0, 0, x0, 0, 0, x0, 0, wid, x1, 0, wid); U.push(0, st, 1, st, 0, st, 0, st, 1, st, 1, st);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
-    DEC.geo.set(key, g); return g;
-}
-// a band on a wall (XY plane, facing +z), w wide and h tall, darkest at its top edge (top) or its bottom edge
 function decWall(w, h, st, top) {
     const key = ['w', w, h, st, top ? 1 : 0].map(v => +(+v).toFixed(3)).join(',');
     if (DEC.geo.has(key)) return DEC.geo.get(key);
@@ -4870,13 +4827,6 @@ function sillStreak(g, w, y, v) {
     decMark(mk(g, geo, K.streak, 0, y, 0.006), 'streak');
 }
 // a soft contact shadow under something standing on the ground (a x b half sizes, turned ry)
-function contactShadow(x, z, ry, a, b, st, e = 2, y, soft) {
-    const K = decalKit(); soft = soft || Math.min(a, b) * 0.62 + 0.08;
-    const m = new THREE.Mesh(decRing(a + 0.08, b + 0.08, Math.max(0.01, a - soft), Math.max(0.01, b - soft), st, e), K.ao);
-    m.position.set(x, (y === undefined ? surfaceY(x, z) : y) + 0.012, z); m.rotation.y = ry || 0;
-    world.add(decMark(m, 'ao'));
-    return m;
-}
 // merge every decal in the world into one mesh per kind and 60 m tile; ground decals are draped on the paving
 function bakeDecals(root) {
     root.updateMatrixWorld(true);
@@ -5086,6 +5036,274 @@ function bakeStatic(root) {
     for (const m of list) { if (m.parent) m.parent.remove(m); }
     for (const t of tiles.values()) bakeGroup(t, null, root, false);
     BAKE.later.forEach(g => mergeByMaterial(g)); BAKE.later.length = 0;    // groups waiting for the mood check (boats)
+}
+// ---------- soft shadows ----------
+// The sun and the moon are discs, widened by the mist: a shadow is sharp where an object meets the ground and grows
+// soft with the gap between them (percentage-closer soft shadows). The search finds the blockers' mean depth, the
+// penumbra is gap x light size, and the filter averages that disc. Light size comes in as shadow.radius (> 1.5;
+// penumbra texels per unit of shadow depth); a smaller radius keeps three's 17-tap filter (the café's window light).
+function installSoftShadows() {
+    const C = THREE.ShaderChunk, head = 'float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowBias, float shadowRadius, vec4 shadowCoord ) {';
+    const fn = `float softShadow( sampler2D shadowMap, vec2 shadowMapSize, float lightSize, vec3 c ) {
+		vec2 texel = vec2( 1.0 ) / shadowMapSize;
+		float rot = 6.2831853 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+		float cs = cos( rot ), sn = sin( rot );
+		float sum = 0.0, nb = 0.0;
+		for ( int i = 0; i < 12; i ++ ) {                         // blocker search, out to the widest penumbra
+			float r = sqrt( ( float( i ) + 0.5 ) / 12.0 ) * 28.0, a = float( i ) * 2.39996323;
+			vec2 o = r * vec2( cos( a ) * cs - sin( a ) * sn, sin( a ) * cs + cos( a ) * sn );
+			float d = unpackRGBAToDepth( texture2D( shadowMap, c.xy + o * texel ) );
+			if ( d < c.z ) { sum += d; nb += 1.0; }
+		}
+		if ( nb < 0.5 ) return 1.0;
+		float pen = clamp( ( c.z - sum / nb ) * lightSize, 0.75, 28.0 );
+		float lit = 0.0;
+		for ( int i = 0; i < 16; i ++ ) {
+			float r = sqrt( ( float( i ) + 0.5 ) / 16.0 ) * pen, a = float( i ) * 2.39996323 + 1.3;
+			vec2 o = r * vec2( cos( a ) * cs - sin( a ) * sn, sin( a ) * cs + cos( a ) * sn );
+			lit += texture2DCompare( shadowMap, c.xy + o * texel, c.z );
+		}
+		return lit / 16.0;
+	}
+	`;
+    const pf = C.shadowmap_pars_fragment;
+    if (!pf.includes(head) || !pf.includes('#if defined( SHADOWMAP_TYPE_PCF )')) { console.warn('soft shadows: three chunk changed'); return; }
+    C.shadowmap_pars_fragment = pf.replace(head, fn + head)
+        .replace('#if defined( SHADOWMAP_TYPE_PCF )\n', '#if defined( SHADOWMAP_TYPE_PCF )\n\t\tif ( shadowRadius > 1.5 ) shadow = softShadow( shadowMap, shadowMapSize, shadowRadius, shadowCoord.xyz ); else {\n')
+        .replace('\t\t) * ( 1.0 / 17.0 );\n', '\t\t) * ( 1.0 / 17.0 );\n\t\t}\n');
+}
+// light size for a mood: angular radius of the sun or moon as the mist spreads it (radians) -> penumbra texels per
+// unit of shadow depth for the directional light's shadow map
+function sunSoftness(ang) {
+    const sc = dirLight.shadow.camera, texel = (sc.right - sc.left) / dirLight.shadow.mapSize.x;
+    return Math.max(2, (sc.far - sc.near) * Math.tan(ang) / texel);
+}
+// ---------- sky light baked from the real geometry ----------
+// The sky (ambient and hemisphere light) reaches a point only through the gaps left by what stands around it. The
+// bake renders the town's shadow-casting geometry (the depth stand-ins, i.e. exactly what is built) as depth maps from
+// 48 directions spread over the sky, cosine-weighted so each counts the same, and counts per 19 cm cell of a 192 m
+// grid from how many directions a probe point is seen. Six probes per cell: 0.06, 0.6, 2, 5 and 10 m above the ground
+// (the air up a street, and under awnings, balconies, cornices, benches, parked cars, bridges) and just above the top
+// of whatever stands in the cell (roofs, car roofs, seats). Every lit material dims its sky light by the air just in
+// front of the surface along its normal.
+const SKYAO = {
+    S: 192, X0: -96, R: 1024, N: 48, gMin: -9, gMax: 7, rel: 40, tMin: -9, tMax: 55, k: 1, it: null, hooked: new WeakSet(),
+    u: { tSkyAO: { value: null }, tSkyAO2: { value: null }, tSkyHT: { value: null }, uSkyAO: { value: new THREE.Vector4(-96, -96, 1 / 192, 0) }, uSkyN: { value: 255 / 48 } }
+};
+const SKYAO_GLSL = `uniform sampler2D tSkyAO;
+uniform sampler2D tSkyAO2;
+uniform sampler2D tSkyHT;
+uniform vec4 uSkyAO;
+uniform float uSkyN;
+varying vec3 vAoW;
+varying vec3 vAoN;
+float skyAO( vec3 p, vec3 n ) {
+	if ( uSkyAO.w <= 0.0 ) return 1.0;
+	vec3 s = p + n * vec3( 0.2, 0.06, 0.2 );                 // the air just in front of the surface (out from a wall, just above the ground)
+	vec2 uv = ( s.xz - uSkyAO.xy ) * uSkyAO.z;
+	if ( uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0 ) return 1.0;
+	vec4 ht = texture2D( tSkyHT, uv );
+	float g = mix( ${SKYAO.gMin.toFixed(1)}, ${SKYAO.gMax.toFixed(1)}, ht.r ), t = g + ${SKYAO.rel.toFixed(1)} * ht.g * ht.g, h = s.y - g;
+	vec4 A = min( texture2D( tSkyAO, uv ) * uSkyN, 1.0 ), B = min( texture2D( tSkyAO2, uv ) * uSkyN, 1.0 );
+	// the air at this height above the ground, between the probes
+	float vg = h < 0.6 ? mix( A.r, A.g, clamp( ( h - 0.06 ) / 0.54, 0.0, 1.0 ) ) : h < 2.0 ? mix( A.g, A.b, ( h - 0.6 ) / 1.4 ) :
+		h < 5.0 ? mix( A.b, A.a, ( h - 2.0 ) / 3.0 ) : h < 10.0 ? mix( A.a, B.r, ( h - 5.0 ) / 5.0 ) : mix( B.r, 1.0, clamp( ( h - 10.0 ) / 10.0, 0.0, 1.0 ) );
+	// on top of what stands in the cell (a roof, a car, a seat) the probe above it counts instead
+	float vt = mix( B.g, 1.0, clamp( ( s.y - t - 0.08 ) / 10.0, 0.0, 1.0 ) );
+	float a = mix( vg, vt, smoothstep( t - 0.3, t + 0.1, s.y ) * smoothstep( 0.3, 0.8, t - g ) );
+	// a probe in front of a wall loses the sky behind the wall, which that wall never faces: compare with what an
+	// open surface of the same tilt would see (1 facing up, half facing sideways)
+	return mix( 1.0, min( a / max( 0.5 + 0.5 * n.y, 0.25 ), 1.0 ), uSkyAO.w );
+}
+`;
+function skyAOInject(sh) {
+    Object.assign(sh.uniforms, SKYAO.u);              // shared objects: the bake and its fade reach every material
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAoW;\nvarying vec3 vAoN;')
+        .replace('#include <project_vertex>', `#include <project_vertex>
+	vec4 aoP = vec4( transformed, 1.0 );
+	#ifdef USE_INSTANCING
+		aoP = instanceMatrix * aoP;
+	#endif
+	vAoW = ( modelMatrix * aoP ).xyz;
+	vAoN = inverseTransformDirection( transformedNormal, viewMatrix );`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + SKYAO_GLSL)
+        .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+	vec3 aoN = normalize( vAoN );
+	#ifdef DOUBLE_SIDED
+		aoN *= gl_FrontFacing ? 1.0 : - 1.0;
+	#endif
+	float skyOcc = skyAO( vAoW, aoN );
+	reflectedLight.indirectDiffuse *= skyOcc;
+	reflectedLight.indirectSpecular *= skyOcc;`);
+}
+// every lit material in the scene reads the bake (its own shader hook, if any, runs first)
+function skyAOHookAll() {
+    scene.traverse(o => {
+        if (!o.isMesh) return;
+        for (const m of [].concat(o.material)) {
+            if (!m || SKYAO.hooked.has(m) || !(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial)) continue;
+            SKYAO.hooked.add(m);
+            const inner = m.onBeforeCompile, key = m.customProgramCacheKey();
+            m.onBeforeCompile = function (sh, r) { inner.call(this, sh, r); skyAOInject(sh); };
+            m.customProgramCacheKey = () => key + '|skyao';
+            m.needsUpdate = true;
+        }
+    });
+}
+// the bake, one step per call (driven from animate behind the loading screen)
+function* skyAOSteps() {
+    const A = SKYAO, R = A.R, S = A.S, X0 = A.X0, cell = S / R;
+    // what is built: the static depth stand-ins (town tiles and moored boats) and the needle trees
+    const occ = new THREE.Scene(), depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+    occ.overrideMaterial = depthMat; occ.autoUpdate = false;
+    world.updateMatrixWorld(true); boats.forEach(b => b.updateMatrixWorld(true));
+    for (const sm of SHADOW.items) {
+        if (sm.parent !== world && !boats.includes(sm.parent)) continue;     // moving cars are not part of the town
+        const m = new THREE.Mesh(sm.geometry, depthMat); m.matrixAutoUpdate = false; m.matrix.copy(sm.matrixWorld); m.matrixWorld.copy(sm.matrixWorld);
+        occ.add(m);
+    }
+    scene.children.forEach(o => {
+        if (!o.isInstancedMesh || !o.castShadow) return;
+        const m = new THREE.InstancedMesh(o.geometry, depthMat, o.count); m.instanceMatrix = o.instanceMatrix;
+        m.matrixAutoUpdate = false; m.matrix.copy(o.matrixWorld); m.matrixWorld.copy(o.matrixWorld); m.frustumCulled = false;
+        occ.add(m);
+    });
+    // ground: the map's own walkable surface (surfaceY) on a 0.75 m grid, then bilinear onto the bake grid
+    const g0 = 257, gs = S / (g0 - 1), Gc = new Float32Array(g0 * g0);
+    for (let j = 0; j < g0; j++) for (let i = 0; i < g0; i++) Gc[j * g0 + i] = surfaceY(X0 + i * gs, X0 + j * gs);
+    yield;
+    // top surfaces: straight down, one pixel per cell (screen x = world x, screen y = -world z)
+    const topRT = new THREE.WebGLRenderTarget(R, R, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
+    const top = new THREE.OrthographicCamera(X0, X0 + S, -X0, -(X0 + S), 0.5, 130);
+    top.position.set(0, 100, 0); top.up.set(0, 0, -1); top.lookAt(0, 0, 0); top.updateMatrixWorld(true);
+    const prevRT = renderer.getRenderTarget(), prevClear = renderer.getClearColor(new THREE.Color()), prevAlpha = renderer.getClearAlpha(), prevAuto = renderer.autoClear;
+    renderer.setClearColor(0xffffff, 1); renderer.autoClear = true;
+    renderer.setRenderTarget(topRT); renderer.render(occ, top);
+    const px = new Uint8Array(R * R * 4);
+    renderer.readRenderTargetPixels(topRT, 0, 0, R, R, px);
+    renderer.setRenderTarget(prevRT);
+    topRT.dispose();
+    const ht = new Uint8Array(R * R * 4), uf = [255 / 256 / 16777216, 255 / 256 / 65536, 255 / 256 / 256, 255 / 256];
+    for (let j = 0; j < R; j++) {
+        const gz = (j + 0.5) * cell / gs, jz = Math.min(g0 - 2, Math.floor(gz)), fz = gz - jz;
+        for (let i = 0; i < R; i++) {
+            const gx = (i + 0.5) * cell / gs, ix = Math.min(g0 - 2, Math.floor(gx)), fx = gx - ix, b = jz * g0 + ix;
+            const G = (Gc[b] * (1 - fx) + Gc[b + 1] * fx) * (1 - fz) + (Gc[b + g0] * (1 - fx) + Gc[b + g0 + 1] * fx) * fz;
+            const q = ((R - 1 - j) * R + i) * 4;      // row j (z) of the grid is row R-1-j of the picture
+            const d = (px[q] * uf[0] + px[q + 1] * uf[1] + px[q + 2] * uf[2] + px[q + 3] * uf[3]) / 255;
+            const T = Math.max(G, d > 0.999 ? G : 100 - (0.5 + d * 129.5)), o = (j * R + i) * 4;
+            ht[o] = Math.round(clamp((G - A.gMin) / (A.gMax - A.gMin), 0, 1) * 255);
+            ht[o + 1] = Math.round(Math.sqrt(clamp((T - G) / A.rel, 0, 1)) * 255);
+            const t16 = Math.round(clamp((T - A.tMin) / (A.tMax - A.tMin), 0, 1) * 65535);
+            ht[o + 2] = t16 >> 8; ht[o + 3] = t16 & 255;
+        }
+    }
+    const HT = new THREE.DataTexture(ht, R, R, THREE.RGBAFormat);
+    HT.magFilter = HT.minFilter = THREE.LinearFilter; HT.generateMipmaps = false; HT.needsUpdate = true;
+    yield;
+    // visibility from each direction of the sky, counted into an 8-bit target (each visible direction adds 1/255)
+    const dRT = new THREE.WebGLRenderTarget(2048, 2048, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
+    const aoOpt = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: false };
+    const aoRT = [new THREE.WebGLRenderTarget(R, R, aoOpt), new THREE.WebGLRenderTarget(R, R, aoOpt)];
+    const acc = new THREE.ShaderMaterial({
+        uniforms: { tDepth: { value: dRT.texture }, tHT: { value: HT }, uVP: { value: new THREE.Matrix4() }, uBias: { value: 0 }, uSet: { value: 0 } },
+        blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+        depthTest: false, depthWrite: false, toneMapped: false,
+        vertexShader: 'void main() { gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
+        fragmentShader: `#include <packing>
+uniform sampler2D tDepth;
+uniform sampler2D tHT;
+uniform mat4 uVP;
+uniform float uBias;
+uniform float uSet;
+float seen( vec3 p ) {
+	vec3 c = ( uVP * vec4( p, 1.0 ) ).xyz * 0.5 + 0.5;
+	if ( c.x < 0.0 || c.y < 0.0 || c.x > 1.0 || c.y > 1.0 ) return 1.0;
+	return c.z - uBias <= unpackRGBAToDepth( texture2D( tDepth, c.xy ) ) ? 1.0 : 0.0;
+}
+void main() {
+	vec2 uv = gl_FragCoord.xy / ${R.toFixed(1)};
+	vec2 xz = ${X0.toFixed(1)} + uv * ${S.toFixed(1)};
+	vec4 ht = texture2D( tHT, uv );
+	float g = mix( ${A.gMin.toFixed(1)}, ${A.gMax.toFixed(1)}, ht.r );
+	float t = mix( ${A.tMin.toFixed(1)}, ${A.tMax.toFixed(1)}, ( ht.b * 255.0 * 256.0 + ht.a * 255.0 ) / 65535.0 );
+	if ( uSet < 0.5 ) gl_FragColor = vec4( seen( vec3( xz.x, g + 0.06, xz.y ) ), seen( vec3( xz.x, g + 0.6, xz.y ) ),
+		seen( vec3( xz.x, g + 2.0, xz.y ) ), seen( vec3( xz.x, g + 5.0, xz.y ) ) ) / 255.0;
+	else gl_FragColor = vec4( seen( vec3( xz.x, g + 10.0, xz.y ) ), seen( vec3( xz.x, t + 0.08, xz.y ) ), 0.0, 0.0 ) / 255.0;
+}`
+    });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), acc); quad.frustumCulled = false;
+    const qScene = new THREE.Scene(); qScene.add(quad);
+    const qCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    renderer.setClearColor(0x000000, 0);
+    for (const rt of aoRT) { renderer.setRenderTarget(rt); renderer.clear(); }
+    renderer.setRenderTarget(prevRT);
+    const cam = new THREE.OrthographicCamera(), v = new THREE.Vector3();
+    for (let n = 0; n < A.N; n++) {
+        const u = (n + 0.5) / A.N * 0.97, sinE = Math.sqrt(1 - u), cosE = Math.sqrt(u), ph = n * 2.39996323;
+        const dir = new THREE.Vector3(cosE * Math.cos(ph), sinE, cosE * Math.sin(ph));
+        cam.position.copy(dir).multiplyScalar(300); cam.up.set(0, 1, 0); if (sinE > 0.99) cam.up.set(0, 0, -1);
+        cam.lookAt(0, 0, 0); cam.updateMatrixWorld(true);
+        // fit the frustum to the bake box seen from this direction
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+        for (let c = 0; c < 8; c++) {
+            v.set(c & 1 ? X0 + S : X0, c & 2 ? A.tMax - 15 : A.gMin, c & 4 ? X0 + S : X0).applyMatrix4(cam.matrixWorldInverse);
+            x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z);
+        }
+        cam.left = x0; cam.right = x1; cam.bottom = y0; cam.top = y1; cam.near = -z1 - 1; cam.far = -z0 + 1; cam.updateProjectionMatrix();
+        renderer.setClearColor(0xffffff, 1); renderer.autoClear = true;
+        renderer.setRenderTarget(dRT); renderer.render(occ, cam);
+        acc.uniforms.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+        // slope-scaled: a depth texel seen at a low angle spans a long stretch of ground, which must not hide the probe above it
+        acc.uniforms.uBias.value = (0.1 + 0.7 * (cam.right - cam.left) / 2048 * cosE / Math.max(sinE, 0.15)) / (cam.far - cam.near);
+        renderer.autoClear = false;
+        for (let k = 0; k < 2; k++) { acc.uniforms.uSet.value = k; renderer.setRenderTarget(aoRT[k]); renderer.render(qScene, qCam); }
+        renderer.setRenderTarget(prevRT); renderer.autoClear = prevAuto; renderer.setClearColor(prevClear, prevAlpha);
+        if (n % 2) yield;
+    }
+    renderer.setClearColor(prevClear, prevAlpha); renderer.autoClear = prevAuto;
+    dRT.dispose(); acc.dispose(); quad.geometry.dispose(); depthMat.dispose();
+    yield;
+    // the air in front of a wall must not borrow the building's own (solid) cells when the bake is read between
+    // cells: cells of tall columns take the values of the open cells beside them, three cells deep
+    const ao = new Uint8Array(R * R * 4), ao2 = new Uint8Array(R * R * 4);
+    renderer.readRenderTargetPixels(aoRT[0], 0, 0, R, R, ao); renderer.readRenderTargetPixels(aoRT[1], 0, 0, R, R, ao2);
+    aoRT.forEach(rt => rt.dispose());
+    let tall = new Uint8Array(R * R);
+    for (let i = 0; i < R * R; i++) { const r = ht[i * 4 + 1] / 255; tall[i] = r * r * A.rel > 2.5 ? 1 : 0; }
+    for (let pass = 0; pass < 3; pass++) {
+        const next = tall.slice();
+        for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
+            const c = j * R + i;
+            if (!tall[c]) continue;
+            let n = 0;
+            const sum = [0, 0, 0, 0, 0, 0, 0, 0];
+            for (const q of [i > 0 ? c - 1 : -1, i < R - 1 ? c + 1 : -1, j > 0 ? c - R : -1, j < R - 1 ? c + R : -1]) {
+                if (q < 0 || tall[q]) continue;
+                n++;
+                for (let k = 0; k < 4; k++) sum[k] += ao[q * 4 + k];
+                sum[4] += ao2[q * 4]; sum[5] += ao2[q * 4 + 1]; sum[6] += ht[q * 4]; sum[7] += ht[q * 4 + 1];
+            }
+            if (!n) continue;
+            for (let k = 0; k < 4; k++) ao[c * 4 + k] = sum[k] / n;
+            ao2[c * 4] = sum[4] / n; ao2[c * 4 + 1] = sum[5] / n; ht[c * 4] = sum[6] / n; ht[c * 4 + 1] = sum[7] / n; next[c] = 0;
+        }
+        tall = next;
+    }
+    const tex = d => { const t = new THREE.DataTexture(d, R, R, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; };
+    HT.needsUpdate = true;
+    A.ao = ao; A.ao2 = ao2; A.ht = ht; A.u.tSkyAO.value = tex(ao); A.u.tSkyAO2.value = tex(ao2); A.u.tSkyHT.value = HT; A.u.uSkyN.value = 255 / A.N;
+}
+function skyAOStep() {
+    const A = SKYAO;
+    let done = false;
+    try { const t0 = performance.now(); while (!done && performance.now() - t0 < 40) done = A.it.next().done; }
+    catch (e) { console.warn('sky bake failed', e); done = true; A.u.tSkyAO.value = null; }
+    if (!done) return;
+    A.it = null;
+    if (A.u.tSkyAO.value) A.u.uSkyAO.value.w = A.k;
+    const l = document.getElementById('loading');
+    if (l) { l.style.opacity = 0; setTimeout(() => l.remove(), 700); }
 }
 // ---------- Café Le Petrin: the little pâtisserie on the square ----------
 const CAFE = { x0: -12.6, x1: -5.0, z0: 23.9, z1: 30.1, cx: -8.8, cz: 27 };
@@ -5556,7 +5774,7 @@ function buildCafe() {
     cafeWindowLight = new THREE.SpotLight(0xe9f0f6, 3.4, 22, 0.95, 0.75, 1.5);
     cafeWindowLight.position.set(x0 - 1.2, 3.15, cz);
     cafeWindowLight.target.position.set(cx + 0.95, 0.05, cz - 0.3);
-    cafeWindowLight.castShadow = true;
+    cafeWindowLight.castShadow = true; cafeWindowLight.shadow.radius = 1;   // three's filter (not the soft sun one)
     cafeWindowLight.shadow.mapSize.set(1024, 1024);
     cafeWindowLight.shadow.camera.near = 0.8; cafeWindowLight.shadow.camera.far = 22;
     cafeWindowLight.shadow.bias = -0.0012; cafeWindowLight.shadow.normalBias = 0.025;
@@ -5725,21 +5943,21 @@ const MOODS = {
     mist: {
         sky: 0x868c91, fog: 0x8b9196, density: 0.0095, ambient: 0x9aa2a8, ambInt: 0.8,
         dir: 0xdfe5ea, dirInt: 0.55, hemiSky: 0xd6dde3, hemiGround: 0x555a55, hemiInt: 0.68,
-        halo: 0.26, pool: 0.04, win: 0.3, water: 0x24343a, exposure: 1.05, sun: [-45, 75, 35],
+        halo: 0.26, pool: 0.04, win: 0.3, water: 0x24343a, exposure: 1.05, sun: [-45, 75, 35], sunSize: 0.09,
         top: 0x7c8894, horizon: 0xb9bec1, bottom: 0x666d73, glow: 0xdfe7ee, glowOp: 0.3,
         star: 0, moon: 0, head: 0.35, jet: 0.95, grade: 'linear-gradient(180deg,#9fb3c5 0%,#77848f 55%,#3d444b 100%)', gradeOp: 0.5
     },
     dusk: {
         sky: 0x454e59, fog: 0x4a525c, density: 0.011, ambient: 0x5c6878, ambInt: 0.5,
         dir: 0xa8b4c4, dirInt: 0.32, hemiSky: 0x8fa0b5, hemiGround: 0x2b2f33, hemiInt: 0.48,
-        halo: 0.78, pool: 0.28, win: 0.95, water: 0x18232a, exposure: 1.12, sun: [-190, 52, 150],
+        halo: 0.78, pool: 0.28, win: 0.95, water: 0x18232a, exposure: 1.12, sun: [-190, 52, 150], sunSize: 0.05,
         top: 0x28313d, horizon: 0x7c6255, bottom: 0x39383a, glow: 0xe0a06a, glowOp: 0.55,
         star: 0.12, moon: 0.25, head: 0.55, jet: 0.62, grade: 'linear-gradient(180deg,#5c7086 0%,#6a5a55 60%,#2b2b2f 100%)', gradeOp: 0.6
     },
     night: {
         sky: 0x141a22, fog: 0x161d25, density: 0.013, ambient: 0x2a3340, ambInt: 0.28,
         dir: 0x6b7f96, dirInt: 0.2, hemiSky: 0x33405a, hemiGround: 0x11151a, hemiInt: 0.22,
-        halo: 0.95, pool: 0.45, win: 1.35, water: 0x0b1216, exposure: 1.2, sun: [-60, 95, 48],
+        halo: 0.95, pool: 0.45, win: 1.35, water: 0x0b1216, exposure: 1.2, sun: [-60, 95, 48], sunSize: 0.06,
         top: 0x05080d, horizon: 0x1d2836, bottom: 0x0a0e13, glow: 0x2c3b52, glowOp: 0.22,
         star: 0.85, moon: 0.85, head: 1, jet: 0.45, grade: 'linear-gradient(180deg,#22344d 0%,#1b2534 55%,#0b0f14 100%)', gradeOp: 0.75
     }
@@ -5754,6 +5972,7 @@ function applyMood(key) {
     if (fs) { fs.value = m.density; document.getElementById('fogValLabel').textContent = fogLabel(m.density); }
     ambientLight.color.setHex(m.ambient); ambientLight.intensity = m.ambInt;
     dirLight.color.setHex(m.dir); dirLight.intensity = m.dirInt;
+    dirLight.shadow.radius = sunSoftness(m.sunSize);       // soft as the mist spreads the sun / moon
     hemiLight.color.setHex(m.hemiSky); hemiLight.groundColor.setHex(m.hemiGround); hemiLight.intensity = m.hemiInt;
     renderer.toneMappingExposure = m.exposure;
     mats.warmWindow.emissiveIntensity = m.win;
@@ -6045,6 +6264,7 @@ function makeGrain() {
     document.getElementById('grain').style.backgroundImage = 'url(' + gc.toDataURL() + ')';
 }
 function init() {
+    installSoftShadows();
     scene = new THREE.Scene();
     scene.background = new THREE.Color(MOODS.mist.sky);
     scene.fog = new THREE.FogExp2(MOODS.mist.fog, MOODS.mist.density);
@@ -6102,6 +6322,8 @@ function init() {
     buildSmoke();
     buildLife();
     fountainScale();
+    skyAOHookAll();
+    SKYAO.it = skyAOSteps();
 
     cinemaCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(-70, 6.2, -11.2), new THREE.Vector3(-20, 5.4, -11.2), new THREE.Vector3(20, 6.0, -11.2), new THREE.Vector3(70, 5.6, -11.2),
@@ -6112,9 +6334,7 @@ function init() {
     applyMood('mist');
     setCameraMode('walk');
     teleport('lepetrin');
-    const l = document.getElementById('loading');
-    if (l) { l.style.opacity = 0; setTimeout(() => l.remove(), 700); }
-    animate();
+    animate();         // the loading screen stays up until the sky bake is done (skyAOStep)
 }
 
 const _sx = new THREE.Vector3(), _sy = new THREE.Vector3(), _sc = new THREE.Vector3();
@@ -6161,6 +6381,7 @@ function updateLampLights(dt) {
 
 function animate() {
     requestAnimationFrame(animate);
+    if (SKYAO.it) { skyAOStep(); return; }
     const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
 
     if (camMode === 'walk') { if (!cafeOpen) stepWalk(dt, t); } else if (camMode === 'orbit') stepOrbit(dt); else stepCinema(dt);
