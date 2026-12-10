@@ -3993,6 +3993,16 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
     - Without WebGL2 or EXT_frag_depth it falls back to drawing everything each frame.
     - Shadow pass per frame went from 86-110 draws and 1.6-2.8 M triangles to 40 draws and 63 k triangles. Frames with the cache on and off are pixel-identical in 6 views.
   - Fountain water is a static polar grid; RIPPLE_GLSL in the vertex shader gives height and exact slope (sources, overflow ring, drizzle drops as uniforms). It replaces the CPU rippleStep + computeVertexNormals: 0.7-3.9 ms a frame down to 0.03 ms.
-  - GOV governor: drops the pixel ratio a quarter at a time (to 1x at least) after 1.5 s of frames over 21 ms. It tries a step up after 20 s calm (frames under 17.5 ms); a step up that runs long within 8 s doubles that wait.
-  - Touch devices (pointer: coarse) use 8 + 12 soft-shadow taps instead of 12 + 16.
+  - GOV governor (replaced in the Mac pass below).
+- Mac pass (user: slow load, low fps, blurry after the resolution governor):
+  - Measured per effect (SwiftShader, 1280x720, 5 views): soft shadows ~20 % of the frame, MSAA 11-24 %, lamp lights ~8 %, sky light ~7 %, café spot shadow and mist sprites ~0.
+  - GOV ladder (governorInit / govApply): level 0 full; level 1 lighter soft shadows (uShQ 1: 8 + 10 samples instead of 12 + 16, 6-14 % cheaper); then the pixel ratio in quarter steps, never below 3/4 of the screen's (1.5x on Retina). Touch screens start at level 1. Re-inited when devicePixelRatio changes (resize).
+  - No MSAA on screens of exactly 2x density drawn at their own resolution (Retina Mac, iPad); kept where the picture is scaled up (iPhone 3x drawn at 2x).
+  - softShadow: Vogel discs as const vec2 tables (WebGL2; WebGL1 keeps the computed loop), no sin/cos/sqrt per sample. Shader compile time in SwiftShader 4.25 s -> 1.45 s. Writing the taps out unrolled compiled far slower (+12 s): keep loops over tables.
+  - lights_fragment_begin: a surface facing away from the sun / café light skips its shadow lookup (exact: that light gives it 0).
+  - bakeGroup keeps each source geometry's index (one Uint16/Uint32 index per tile, groups and draw ranges in index units, bounds from each group's vertex range): 6.1 M -> 4.1 M vertices, geometry memory 209 -> 160 MB.
+  - All programs compiled behind the loading screen (renderer.compile at the end of the sky bake), not as a stall in the first frames.
+  - Tailwind runtime (CDN script compiling CSS in the page, with a DOM observer) replaced by the few utility rules the HUD uses.
+  - DEC.glow and LFX.refl not drawn at all when their mood opacity is 0 (by day).
+  - Checked: screenshots old vs new in 5 views, mist and night: only rain, fountain and traffic differ; layout seed unchanged; no page errors; load 34-35 s in SwiftShader, as before.
 - Test: headless Chromium + SwiftShader screenshots (no browser test harness in the repo).

@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Cendrevoir — Moody European Foggy Town 3D</title>
-    <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,700;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
     <style>
@@ -28,6 +27,39 @@
         .hud-el { transition: opacity .3s; }
         body.hud-hidden .hud-el { opacity: 0; pointer-events: none !important; }
         .view-btn.active, .mood-btn.active, .cam-mode-btn.active { background: rgba(215, 185, 130, 0.22); border-color: rgba(235, 200, 140, 0.6); color: #f7e6c4; }
+    </style>
+    <style>
+        /* the few utility classes the HUD uses (was the Tailwind runtime from a CDN: a download plus a CSS compiler running in the page) */
+        *, ::before, ::after { box-sizing: border-box; border: 0 solid #e5e7eb; }
+        html { line-height: 1.5; -webkit-text-size-adjust: 100%; }
+        h1, p { margin: 0; font-size: inherit; font-weight: inherit; }
+        button, input { font: inherit; color: inherit; margin: 0; line-height: inherit; }
+        button { background: transparent; padding: 0; cursor: pointer; text-transform: none; }
+        .fixed { position: fixed; } .block { display: block; } .flex { display: flex; } .grid { display: grid; } .hidden { display: none; }
+        .flex-col { flex-direction: column; } .items-center { align-items: center; } .justify-between { justify-content: space-between; }
+        .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .col-span-2 { grid-column: span 2 / span 2; }
+        .gap-1\.5 { gap: .375rem; } .gap-2 { gap: .5rem; } .gap-3 { gap: .75rem; } .gap-4 { gap: 1rem; }
+        .space-y-2\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: .625rem; }
+        .top-4 { top: 1rem; } .left-4 { left: 1rem; } .right-4 { right: 1rem; } .bottom-4 { bottom: 1rem; } .left-1\/2 { left: 50%; } .-translate-x-1\/2 { transform: translateX(-50%); }
+        .z-10 { z-index: 10; } .pointer-events-auto { pointer-events: auto; } .pointer-events-none { pointer-events: none; } .cursor-pointer { cursor: pointer; }
+        .w-2 { width: .5rem; } .w-80 { width: 20rem; } .w-full { width: 100%; } .h-1\.5 { height: .375rem; } .h-2 { height: .5rem; } .max-w-sm { max-width: 24rem; } .max-w-\[calc\(100vw-2rem\)\] { max-width: calc(100vw - 2rem); }
+        .p-4 { padding: 1rem; } .px-2 { padding-left: .5rem; padding-right: .5rem; } .px-2\.5 { padding-left: .625rem; padding-right: .625rem; } .px-3 { padding-left: .75rem; padding-right: .75rem; }
+        .px-4 { padding-left: 1rem; padding-right: 1rem; } .px-5 { padding-left: 1.25rem; padding-right: 1.25rem; } .py-1 { padding-top: .25rem; padding-bottom: .25rem; } .py-1\.5 { padding-top: .375rem; padding-bottom: .375rem; }
+        .py-2 { padding-top: .5rem; padding-bottom: .5rem; } .py-3\.5 { padding-top: .875rem; padding-bottom: .875rem; } .pt-1 { padding-top: .25rem; } .mt-1 { margin-top: .25rem; } .mt-1\.5 { margin-top: .375rem; } .mb-2 { margin-bottom: .5rem; }
+        .rounded-lg { border-radius: .5rem; } .rounded-xl { border-radius: .75rem; } .rounded-full { border-radius: 9999px; }
+        .border { border-width: 1px; } .border-t { border-top-width: 1px; } .border-white\/10 { border-color: rgba(255, 255, 255, .1); } .border-white\/15 { border-color: rgba(255, 255, 255, .15); } .border-amber-300\/40 { border-color: rgba(252, 211, 77, .4); }
+        .bg-white\/5 { background-color: rgba(255, 255, 255, .05); } .bg-white\/10 { background-color: rgba(255, 255, 255, .1); } .hover\:bg-white\/20:hover { background-color: rgba(255, 255, 255, .2); }
+        .bg-amber-300\/20 { background-color: rgba(252, 211, 77, .2); } .bg-amber-400 { background-color: #fbbf24; } .bg-slate-700 { background-color: #334155; }
+        .text-xs { font-size: .75rem; line-height: 1rem; } .text-sm { font-size: .875rem; line-height: 1.25rem; } .text-2xl { font-size: 1.5rem; line-height: 2rem; } .text-\[10px\] { font-size: 10px; } .text-\[11px\] { font-size: 11px; }
+        .font-medium { font-weight: 500; } .font-bold { font-weight: 700; } .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; } .italic { font-style: italic; } .uppercase { text-transform: uppercase; }
+        .leading-tight { line-height: 1.25; } .leading-relaxed { line-height: 1.625; } .tracking-wide { letter-spacing: .025em; } .tracking-wider { letter-spacing: .05em; } .tracking-\[0\.25em\] { letter-spacing: .25em; }
+        .text-left { text-align: left; } .text-center { text-align: center; } .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .text-slate-100 { color: #f1f5f9; } .text-slate-300 { color: #cbd5e1; } .text-slate-300\/90 { color: rgba(203, 213, 225, .9); } .text-slate-400 { color: #94a3b8; }
+        .text-amber-100 { color: #fef3c7; } .text-amber-200\/70 { color: rgba(253, 230, 138, .7); } .text-amber-200\/90 { color: rgba(253, 230, 138, .9); }
+        .transition { transition-property: color, background-color, border-color, opacity, box-shadow, transform; transition-timing-function: cubic-bezier(.4, 0, .2, 1); transition-duration: .15s; }
+        .transition-all { transition-property: all; transition-timing-function: cubic-bezier(.4, 0, .2, 1); transition-duration: .15s; } .duration-300 { transition-duration: .3s; }
+        .animate-pulse { animation: pulse 2s cubic-bezier(.4, 0, .6, 1) infinite; } @keyframes pulse { 50% { opacity: .5; } }
+        @media (min-width: 640px) { .sm\:flex { display: flex; } }
     </style>
 </head>
 <body class="text-slate-100">
@@ -5313,9 +5345,9 @@ function bakeGroup(meshes, inv, parent, castAll) {
     const groups = new Map(), M = new THREE.Matrix4();
     for (const o of meshes) {
         const src = o.material, c = bakeMat(src, castAll || (src !== mats.bark && !o.userData.noShadow));    // bare twigs would only speckle the ground
-        const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+        const g = o.geometry.clone();                     // shared corners stay shared: an index, not three copies of each
         g.applyMatrix4(inv ? M.multiplyMatrices(inv, o.matrixWorld) : o.matrixWorld);
-        const n = g.attributes.position.count;
+        const n = g.attributes.position.count, idx = g.index ? g.index.array : null, ni = idx ? idx.length : n;
         let col = null;
         if (c.mat.vertexColors) {
             const gc = src.vertexColors ? g.attributes.color : null;
@@ -5326,40 +5358,44 @@ function bakeGroup(meshes, inv, parent, castAll) {
             }
         }
         let b = groups.get(c);
-        if (!b) { b = { c, parts: [], n: 0 }; groups.set(c, b); }
-        b.parts.push({ p: g.attributes.position.array, nr: g.attributes.normal.array, u: g.attributes.uv ? g.attributes.uv.array : null, col, n,
+        if (!b) { b = { c, parts: [], n: 0, ni: 0 }; groups.set(c, b); }
+        b.parts.push({ p: g.attributes.position.array, nr: g.attributes.normal.array, u: g.attributes.uv ? g.attributes.uv.array : null, col, n, idx, ni,
             rm: c.fold && src.isMeshStandardMaterial ? [src.roughness, src.metalness] : null });
-        b.n += n;
+        b.n += n; b.ni += ni;
         g.dispose();
     }
     if (!groups.size) return;
     // shadow class: the depth pass draws a front-faced material's back faces, both sides of a double-sided one
     const cls = c => !c.cast ? 3 : c.mat.side === THREE.DoubleSide ? 1 : c.mat.side === THREE.BackSide ? 2 : 0;
     const order = [...groups.values()].sort((x, y) => cls(x.c) - cls(y.c));
-    let N = 0, vc = false;
-    order.forEach(b => { N += b.n; if (b.c.mat.vertexColors) vc = true; });
+    let N = 0, NI = 0, vc = false;
+    order.forEach(b => { N += b.n; NI += b.ni; if (b.c.mat.vertexColors) vc = true; });
+    const I = N > 65535 ? new Uint32Array(NI) : new Uint16Array(NI);
     const P = new Float32Array(N * 3), Nr = new Float32Array(N * 3), U = new Float32Array(N * 2);
     const Cf = vc ? new Float32Array(N * 3) : null;
     const RMa = order.some(b => b.parts.some(q => q.rm)) ? new Float32Array(N * 2) : null;
     const geo = new THREE.BufferGeometry(), spans = [0, 0, 0, 0].map(() => [Infinity, 0]);
-    let o = 0, exact = true;
+    let o = 0, io = 0, exact = true;
+    const vr = [], vspan = [0, 0, 0, 0].map(() => [Infinity, 0]);     // each group's vertex range (for its bounds)
     order.forEach((b, mi) => {
-        const start = o;
+        const start = o, istart = io;
         for (const q of b.parts) {
             P.set(q.p, o * 3); Nr.set(q.nr, o * 3); if (q.u) U.set(q.u, o * 2);
             if (Cf) { if (q.col) Cf.set(q.col, o * 3); else Cf.fill(1, o * 3, (o + q.n) * 3); }
             if (RMa && q.rm) for (let i = o; i < o + q.n; i++) { RMa[i * 2] = q.rm[0]; RMa[i * 2 + 1] = q.rm[1]; }
-            o += q.n;
+            if (q.idx) for (let k = 0; k < q.ni; k++) I[io + k] = q.idx[k] + o; else for (let k = 0; k < q.n; k++) I[io + k] = o + k;
+            o += q.n; io += q.ni;
         }
-        geo.addGroup(start, b.n, mi);
-        const sp = spans[cls(b.c)]; sp[0] = Math.min(sp[0], start); sp[1] = o;
+        geo.addGroup(istart, b.ni, mi); vr.push([start, o - start]);
+        const k = cls(b.c), sp = spans[k], vs = vspan[k]; sp[0] = Math.min(sp[0], istart); sp[1] = io; vs[0] = Math.min(vs[0], start); vs[1] = o;
     });
     // compact attributes: normals and roughness / metalness as 16-bit fractions (1/65535: invisible), colours as 8-bit
     // when they are exact n/255, else 16-bit
     let over = false;
     if (Cf) for (let i = 0; i < Cf.length; i++) { const v = Cf[i] * 255; if (v > 255.001) { over = true; exact = false; break; } if (Math.abs(v - Math.round(v)) > 1e-3) exact = false; }
     const pack = (src, Arr, k) => { const a = new Arr(src.length); for (let i = 0; i < src.length; i++) a[i] = Math.round(src[i] * k); return a; };
-    const pos = new THREE.BufferAttribute(P, 3);
+    const pos = new THREE.BufferAttribute(P, 3), index = new THREE.BufferAttribute(I, 1);
+    geo.setIndex(index);
     geo.setAttribute('position', pos);
     geo.setAttribute('normal', new THREE.BufferAttribute(pack(Nr, Int16Array, 32767), 3, true));
     geo.setAttribute('uv', new THREE.BufferAttribute(U, 2));
@@ -5367,25 +5403,25 @@ function bakeGroup(meshes, inv, parent, castAll) {
         exact ? new THREE.BufferAttribute(pack(Cf, Uint8Array, 255), 3, true) : new THREE.BufferAttribute(pack(Cf, Uint16Array, 65535), 3, true));
     if (RMa) geo.setAttribute('rm', new THREE.BufferAttribute(pack(RMa, Uint16Array, 65535), 2, true));
     // one mesh per material, each a view of the shared buffer with its own bounds, so each is culled on its own
-    const views = (start, count) => {
+    const views = (start, count, v) => {
         const g = new THREE.BufferGeometry();
         for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
-        g.setDrawRange(start, count);
-        g.boundingSphere = spanSphere(P, start, count);
+        g.setIndex(index); g.setDrawRange(start, count);
+        g.boundingSphere = spanSphere(P, v[0], v[1]);
         return g;
     };
     order.forEach((b, mi) => {
-        const gr = geo.groups[mi], mesh = new THREE.Mesh(views(gr.start, gr.count), b.c.mat);
+        const gr = geo.groups[mi], mesh = new THREE.Mesh(views(gr.start, gr.count, vr[mi]), b.c.mat);
         mesh.castShadow = false; mesh.receiveShadow = true; mesh.userData.noBake = true;
         parent.add(mesh);
     });
     // depth-only stand-ins on the same vertex buffer, shown only while the shadow maps render
     if (!SHADOW.mats) SHADOW.mats = [THREE.FrontSide, THREE.DoubleSide, THREE.BackSide].map(side => new THREE.MeshBasicMaterial({ side }));
     for (let k = 0; k < 3; k++) {
-        const sp = spans[k];
+        const sp = spans[k], vs = vspan[k];
         if (sp[1] <= sp[0]) continue;
         const sg = new THREE.BufferGeometry();
-        sg.setAttribute('position', pos); sg.setDrawRange(sp[0], sp[1] - sp[0]); sg.boundingSphere = spanSphere(P, sp[0], sp[1] - sp[0]);
+        sg.setAttribute('position', pos); sg.setIndex(index); sg.setDrawRange(sp[0], sp[1] - sp[0]); sg.boundingSphere = spanSphere(P, vs[0], vs[1] - vs[0]);
         const sm = new THREE.Mesh(sg, SHADOW.mats[k]);
         sm.castShadow = true; sm.receiveShadow = false; sm.visible = false; sm.userData.noBake = true;
         parent.add(sm); SHADOW.items.push(sm);
@@ -5483,11 +5519,24 @@ function bakeStatic(root) {
 // penumbra texels per unit of shadow depth); a smaller radius keeps three's 17-tap filter (the café's window light).
 function installSoftShadows() {
     const C = THREE.ShaderChunk, head = 'float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowBias, float shadowRadius, vec4 shadowCoord ) {';
-    const phone = matchMedia('(pointer: coarse)').matches, NB = phone ? 8 : 12, NF = phone ? 12 : 16;   // taps: blocker search, filter (a phone's GPU pays per tap on every lit pixel)
+    // The sample discs (Vogel spirals) are constant tables: no sine, cosine or square root per sample, and the shader
+    // stays short (it compiles fast). Two sets, picked by the shared uniform uShQ: 0 full (12 + 16 samples), 1 lighter
+    // (8 + 10), which the frame-rate governor uses before it ever lowers the drawing resolution.
+    const disc = (n, turn) => 'vec2[' + n + ']( ' + Array.from({ length: n }, (_, i) => { const r = Math.sqrt((i + 0.5) / n), a = i * 2.39996323 + turn; return 'vec2( ' + (r * Math.cos(a)).toFixed(5) + ', ' + (r * Math.sin(a)).toFixed(5) + ' )'; }).join(', ') + ' )';
+    const loop = (n, tab, body) => `for ( int i = 0; i < ${n}; i ++ ) { o = R * ${tab}[ i ] * s; ${body} }`;
+    const srch = 'zr = c.z + dot( g, o ) - eps; d = unpackRGBAToDepth( texture2D( shadowMap, c.xy + o ) ); if ( d < zr ) { sum += zr - d; nb += 1.0; }';
+    const filt = 'lit += texture2DCompare( shadowMap, c.xy + o, c.z + dot( g, o ) - eps );';
     // receiver plane depth bias (Isidoro 2006): every sample offset o is compared with the depth the receiver's own
     // plane has there, so a wall the sun meets at a shallow angle never shadows itself (without it the wide search and
     // filter read the wall's own slope as a blocker and draw long striped wedges down from every sill)
-    const fn = `float softShadow( sampler2D shadowMap, vec2 shadowMapSize, float lightSize, vec3 c ) {
+    const fn = `uniform float uShQ;
+#if __VERSION__ >= 300
+const vec2 SB12[ 12 ] = ${disc(12, 0)};
+const vec2 SB8[ 8 ] = ${disc(8, 0)};
+const vec2 SF16[ 16 ] = ${disc(16, 1.3)};
+const vec2 SF10[ 10 ] = ${disc(10, 1.3)};
+#endif
+float softShadow( sampler2D shadowMap, vec2 shadowMapSize, float lightSize, vec3 c ) {
 		vec2 texel = vec2( 1.0 ) / shadowMapSize;
 		vec2 g = vec2( 0.0 );
 		#if __VERSION__ >= 300
@@ -5500,27 +5549,34 @@ function installSoftShadows() {
 		float eps = ( abs( g.x ) + abs( g.y ) ) * texel.x * 1.5 + 0.00015;     // one and a half texels of the plane's own slope
 		float rot = 6.2831853 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
 		float cs = cos( rot ), sn = sin( rot );
-		float sum = 0.0, nb = 0.0;
-		for ( int i = 0; i < ${NB}; i ++ ) {                         // blocker search, out to the widest penumbra
-			float r = sqrt( ( float( i ) + 0.5 ) / ${NB}.0 ) * 28.0, a = float( i ) * 2.39996323;
-			vec2 o = r * vec2( cos( a ) * cs - sin( a ) * sn, sin( a ) * cs + cos( a ) * sn ) * texel;
-			float zr = c.z + dot( g, o ) - eps;
-			float d = unpackRGBAToDepth( texture2D( shadowMap, c.xy + o ) );
-			if ( d < zr ) { sum += zr - d; nb += 1.0; }
-		}
+		mat2 R = mat2( cs, sn, - sn, cs );
+		vec2 s = texel * 28.0, o;                                     // blocker search, out to the widest penumbra
+		float sum = 0.0, nb = 0.0, zr, d;
+		#if __VERSION__ >= 300
+		if ( uShQ < 0.5 ) { ${loop(12, 'SB12', srch)} } else { ${loop(8, 'SB8', srch)} }
+		#else
+		for ( int i = 0; i < 12; i ++ ) { float r = sqrt( ( float( i ) + 0.5 ) / 12.0 ), a = float( i ) * 2.39996323; o = R * vec2( r * cos( a ), r * sin( a ) ) * s; ${srch} }
+		#endif
 		if ( nb < 0.5 ) return 1.0;
-		float pen = clamp( sum / nb * lightSize, 0.75, 28.0 );
-		float lit = 0.0;
-		for ( int i = 0; i < ${NF}; i ++ ) {
-			float r = sqrt( ( float( i ) + 0.5 ) / ${NF}.0 ) * pen, a = float( i ) * 2.39996323 + 1.3;
-			vec2 o = r * vec2( cos( a ) * cs - sin( a ) * sn, sin( a ) * cs + cos( a ) * sn ) * texel;
-			lit += texture2DCompare( shadowMap, c.xy + o, c.z + dot( g, o ) - eps );
-		}
-		return lit / ${NF}.0;
+		float pen = clamp( sum / nb * lightSize, 0.75, 28.0 ), lit = 0.0;
+		s = texel * pen;
+		#if __VERSION__ >= 300
+		if ( uShQ < 0.5 ) { ${loop(16, 'SF16', filt)} return lit / 16.0; }
+		${loop(10, 'SF10', filt)} return lit / 10.0;
+		#else
+		for ( int i = 0; i < 16; i ++ ) { float r = sqrt( ( float( i ) + 0.5 ) / 16.0 ), a = float( i ) * 2.39996323 + 1.3; o = R * vec2( r * cos( a ), r * sin( a ) ) * s; ${filt} }
+		return lit / 16.0;
+		#endif
 	}
 	`;
     const pf = C.shadowmap_pars_fragment;
     if (!pf.includes(head) || !pf.includes('#if defined( SHADOWMAP_TYPE_PCF )')) { console.warn('soft shadows: three chunk changed'); return; }
+    // a surface turned away from the light gets none of it, so its shadow is never looked up (the same picture: three
+    // multiplies the light by the facing term after the shadow, which is 0 there)
+    const lf = C.lights_fragment_begin, sd = '\t\tdirectLight.color *= all( bvec2( directLight.visible, receiveShadow ) ) ? getShadow( ';
+    if (lf.split(sd).length === 3) C.lights_fragment_begin = lf.split(sd).join('\t\tif ( directLight.visible && receiveShadow && dot( geometry.normal, directLight.direction ) > 0.0 ) directLight.color *= getShadow( ')
+        .replace(/(getShadow\( (?:spot|directional)ShadowMap\[ i \],[^;]*?) : 1\.0;/g, '$1;');
+    else console.warn('shadow facing test: three chunk changed');
     C.shadowmap_pars_fragment = pf.replace(head, fn + head)
         .replace('#if defined( SHADOWMAP_TYPE_PCF )\n', '#if defined( SHADOWMAP_TYPE_PCF )\n\t\tif ( shadowRadius > 1.5 ) shadow = softShadow( shadowMap, shadowMapSize, shadowRadius, shadowCoord.xyz ); else {\n')
         .replace('\t\t) * ( 1.0 / 17.0 );\n', '\t\t) * ( 1.0 / 17.0 );\n\t\t}\n');
@@ -5541,7 +5597,7 @@ function sunSoftness(ang) {
 // front of the surface along its normal.
 const SKYAO = {
     S: 192, X0: -96, R: 1024, N: 48, gMin: -9, gMax: 7, rel: 40, tMin: -9, tMax: 55, k: 1, it: null, hooked: new WeakSet(),
-    u: { tSkyAO: { value: null }, tSkyAO2: { value: null }, tSkyHT: { value: null }, uSkyAO: { value: new THREE.Vector4(-96, -96, 1 / 192, 0) }, uSkyN: { value: 255 / 48 } }
+    u: { tSkyAO: { value: null }, tSkyAO2: { value: null }, tSkyHT: { value: null }, uSkyAO: { value: new THREE.Vector4(-96, -96, 1 / 192, 0) }, uSkyN: { value: 255 / 48 }, uShQ: { value: 0 } }
 };
 const SKYAO_GLSL = `uniform sampler2D tSkyAO;
 uniform sampler2D tSkyAO2;
@@ -5755,6 +5811,7 @@ function skyAOStep() {
     if (!done) return;
     A.it = null;
     if (A.u.tSkyAO.value) A.u.uSkyAO.value.w = A.k;
+    try { renderer.compile(scene, camera); } catch (e) { }     // every program now, behind the loading screen, not as a stall in the first frames
     const l = document.getElementById('loading');
     if (l) { l.style.opacity = 0; setTimeout(() => l.remove(), 700); }
 }
@@ -6433,9 +6490,9 @@ function applyMood(key) {
     if (trimKit.rooms) trimKit.rooms.forEach(r => r.emissiveIntensity = 0.16 + 0.62 * m.win);     // rooms behind lit windows
     if (doorKit.hall) doorKit.hall.emissiveIntensity = 0.6 * Math.max(0, m.win - 0.3);  
     const nightK = clamp((m.win - 0.3) / 0.65, 0, 1.15);                                          // 0 by day, 1 at dusk, more at night
-    if (DEC.glow) DEC.glow.opacity = 0.75 * nightK;
+    if (DEC.glow) { DEC.glow.opacity = 0.75 * nightK; DEC.glow.visible = nightK > 0; }      // not drawn at all by day
     if (LFX.cone) { LFX.cone.uniforms.uI.value = 0.55 * nightK + 0.05; LFX.cone.uniforms.uFog.value = m.density; }
-    if (LFX.refl) LFX.refl.material.opacity = 0.9 * nightK;
+    if (LFX.refl) { LFX.refl.material.opacity = 0.9 * nightK; LFX.refl.visible = nightK > 0; }
     if (mats.shopGlass) mats.shopGlass.opacity = 1 - 0.55 * Math.min(1, Math.max(0, m.win - 0.3));    // a lit shop shows through at night                         // halls behind fanlights and glazed doors
     lampHalos.forEach(h => h.material.opacity = m.halo);
     lampPools.forEach(p => p.material.opacity = m.pool);
@@ -6699,7 +6756,7 @@ function setupEvents() {
         document.body.classList.toggle('hud-hidden', !hv);
         hb.textContent = hv ? 'Hide UI' : 'Show UI';
     });
-    window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); fountainScale(); });
+    window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); if (Math.min(devicePixelRatio || 1, 2) !== GOV.max) governorInit(); fountainScale(); });   // a move to another screen
 }
 
 // ============================================================================
@@ -6722,9 +6779,12 @@ function init() {
     scene.background = new THREE.Color(MOODS.mist.sky);
     scene.fog = new THREE.FogExp2(MOODS.mist.fog, MOODS.mist.density);
     camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.15, 460);
-    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // a screen of 2x density drawn at its own resolution needs no multisampling (each pixel is a quarter of a point):
+    // it would only multiply the memory and fill by four (a Retina Mac, an iPad). Screens drawn below their density keep it.
+    const dpr = devicePixelRatio || 1;
+    renderer = new THREE.WebGLRenderer({ antialias: !(dpr >= 1.99 && dpr <= 2.01), powerPreference: 'high-performance' });
     renderer.setSize(innerWidth, innerHeight);
-    GOV.max = GOV.pr = Math.min(devicePixelRatio, 2); renderer.setPixelRatio(GOV.pr);
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
@@ -6778,6 +6838,7 @@ function init() {
     fountainScale();
     skyAOHookAll();
     SKYAO.it = skyAOSteps();
+    governorInit();
 
     cinemaCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(-70, 6.2, -11.2), new THREE.Vector3(-20, 5.4, -11.2), new THREE.Vector3(20, 6.0, -11.2), new THREE.Vector3(70, 5.6, -11.2),
@@ -6838,21 +6899,35 @@ function updateLampLights(dt) {
     }
 }
 
-// Frame-rate governor: where the full pixel ratio is more than the GPU can draw at 60 fps (a phone at 2x with soft
-// shadows), the drawing resolution steps down a quarter at a time (to 1x at least) while frames run long, and tries a
-// step back up after a calm spell; a step up that runs long again doubles the wait before the next try.
-const GOV = { max: 1, pr: 1, acc: 0, n: 0, slow: 0, calm: 0, need: 40, hold: 6, upAt: -1e9 };
+// Frame-rate governor. Where the GPU cannot hold 60 fps, it first lightens the soft shadows (fewer samples, same
+// look: uShQ), and only then lowers the drawing resolution, a quarter step at a time and never below 3/4 of the
+// screen's own (1.5x on a Retina screen), so the picture stays sharp. After a calm spell it tries a step back up; a step
+// up that runs long again doubles the wait before the next try. Touch screens start on the lighter shadows.
+const GOV = { max: 1, floor: 1, lv: 0, levels: [], acc: 0, n: 0, slow: 0, calm: 0, need: 40, hold: 6, upAt: -1e9 };
+function governorInit() {
+    GOV.max = Math.min(devicePixelRatio || 1, 2);
+    GOV.floor = Math.max(1, Math.round(GOV.max * 0.75 * 4) / 4);
+    GOV.levels = [{ q: 0, pr: GOV.max }, { q: 1, pr: GOV.max }];
+    for (let pr = GOV.max - 0.25; pr >= GOV.floor - 1e-6; pr -= 0.25) GOV.levels.push({ q: 1, pr });
+    GOV.lv = matchMedia('(pointer: coarse)').matches ? 1 : 0;
+    govApply();
+}
+function govApply() {
+    const L = GOV.levels[GOV.lv];
+    SKYAO.u.uShQ.value = L.q;
+    if (renderer.getPixelRatio() !== L.pr) { renderer.setPixelRatio(L.pr); fountainScale(); }
+}
 function governor(dt, t) {
     GOV.acc += dt; GOV.n++;
     if (GOV.acc < 0.5) return;
     const ms = GOV.acc / GOV.n * 1000; GOV.acc = 0; GOV.n = 0;
     if (GOV.hold > 0) { GOV.hold -= 0.5; return; }        // after loading and after each change: let it settle
-    const set = pr => { GOV.pr = pr; renderer.setPixelRatio(pr); fountainScale(); GOV.hold = 2; GOV.slow = GOV.calm = 0; };
+    const step = d => { GOV.lv += d; govApply(); GOV.hold = 2; GOV.slow = GOV.calm = 0; };
     if (ms > 21) {
-        if (++GOV.slow >= 3 && GOV.pr > 1) { if (t - GOV.upAt < 8) GOV.need = Math.min(GOV.need * 2, 640); set(Math.max(1, GOV.pr - 0.25)); }
+        if (++GOV.slow >= 3 && GOV.lv < GOV.levels.length - 1) { if (t - GOV.upAt < 8) GOV.need = Math.min(GOV.need * 2, 640); step(1); }
     } else {
         GOV.slow = 0;
-        if (ms < 17.5 && ++GOV.calm >= GOV.need && GOV.pr < GOV.max) { GOV.upAt = t; set(Math.min(GOV.max, GOV.pr + 0.25)); }
+        if (ms < 17.5 && ++GOV.calm >= GOV.need && GOV.lv > 0) { GOV.upAt = t; step(-1); }
     }
 }
 function animate() {
