@@ -4671,16 +4671,27 @@ function buildLightFX() {
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide
     });
     const cm = new THREE.Mesh(cg, LFX.cone); cm.renderOrder = 4; cm.frustumCulled = false; scene.add(cm);
-    // the reflection of each lamp in the wet paving: a long soft streak on the ground between the lamp and you,
-    // centred where the mirror image would be (the road is not a mirror, so it smears along the line of sight)
-    const SEG = 12, n = lampSpots.length;
+    // the reflection of each lamp in the wet paving. A wet surface is a rough mirror: its microfacets tilt round the
+    // normal with a spread sigma, so the lamp's image is smeared over every ground point whose half vector (between
+    // the eye and the lamp) lies within a few sigma of vertical. Along the line from you to the lamp that band is long
+    // (the angles to the eye and to the lamp change slowly there), across it narrow: the familiar streak. stepLightFX
+    // lays it out exactly as a strip of rows, each row's width and brightness from that geometry (Fresnel, the
+    // lobe, the lamp's light falling on the point), and only where the lamp is in sight of the wet ground and the
+    // ground in sight of you.
+    const ROWS = 11, n = lampSpots.length;
     LFX.spots = lampSpots.map(L => ({ x: L.x, z: L.z, gy: surfaceY(L.x, L.z), h: L.y - surfaceY(L.x, L.z) }));
-    const pos = new Float32Array(n * SEG * 9), uv = new Float32Array(n * SEG * 6);
-    for (let i = 0; i < n * SEG; i++) uv.set([0, 0.85, 1, 0.85, 1, 0.85], i * 6);
+    const vPer = (ROWS - 1) * 6, pos = new Float32Array(n * vPer * 3), uv = new Float32Array(n * vPer * 2), col = new Float32Array(n * vPer * 3);
+    for (let i = 0; i < n * (ROWS - 1); i++) uv.set([0, 0.5, 1, 0.5, 1, 0.5, 0, 0.5, 1, 0.5, 0, 0.5], i * 12);
     const rg = new THREE.BufferGeometry();
-    rg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); rg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    const rm = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 1.05, 0.62), map: K.ao.map, side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 });
-    LFX.refl = new THREE.Mesh(rg, rm); LFX.refl.frustumCulled = false; LFX.refl.renderOrder = 3; LFX.seg = SEG; scene.add(LFX.refl);
+    rg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); rg.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); rg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const lobe = canvasTex(64, 4, (c, w, h) => {                 // across the streak: the lobe's gaussian, +-2.5 sigma
+        const im = c.createImageData(w, h);
+        for (let x = 0; x < w; x++) { const u = ((x + 0.5) / w * 2 - 1) * 2.5, v = Math.round(255 * Math.exp(-0.5 * u * u) * (1 - Math.pow(Math.abs(u) / 2.5, 8))); for (let y = 0; y < h; y++) { const o = (y * w + x) * 4; im.data[o] = im.data[o + 1] = im.data[o + 2] = v; im.data[o + 3] = 255; } }
+        c.putImageData(im, 0, 0);
+    });
+    lobe.wrapS = lobe.wrapT = THREE.ClampToEdgeWrapping;
+    const rm = new THREE.MeshBasicMaterial({ color: 0xffb46a, map: lobe, vertexColors: true, side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 });
+    LFX.refl = new THREE.Mesh(rg, rm); LFX.refl.frustumCulled = false; LFX.refl.renderOrder = 3; LFX.rows = ROWS; scene.add(LFX.refl);
 }
 // rain landing round you: small rings on the paving that open and fade in a third of a second (never on water,
 // on a roof's shelter or inside the café)
@@ -4720,35 +4731,76 @@ function stepSplashes(dt) {
     }
     S.m.geometry.attributes.position.needsUpdate = true; S.m.geometry.attributes.uv.needsUpdate = true;
 }
+// height of the tallest thing standing at (x, z), from the sky bake's top-down map (null outside it)
+function topAt(x, z) {
+    const A = SKYAO, ht = A.ht; if (!ht) return null;
+    const i = Math.floor((x - A.X0) / A.S * A.R), j = Math.floor((z - A.X0) / A.S * A.R);
+    if (i < 0 || j < 0 || i >= A.R || j >= A.R) return null;
+    const o = (j * A.R + i) * 4;
+    return A.tMin + (ht[o + 2] * 256 + ht[o + 3]) / 65535 * (A.tMax - A.tMin);
+}
+// nothing standing on the straight line a -> b (ends left out by s0 / s1 metres: the lamp's own post, the kerb at the point)
+function lineClear(ax, ay, az, bx, by, bz, s0, s1) {
+    const L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / 0.45);
+    for (let k = 1; k < n; k++) {
+        const t = k / n, d = t * L; if (d < s0 || d > L - s1) continue;
+        const T = topAt(ax + (bx - ax) * t, az + (bz - az) * t);
+        if (T !== null && T > ay + (by - ay) * t + 0.05) return false;
+    }
+    return true;
+}
+const _lfxX = new Float32Array(32);
 function stepLightFX() {
     if (!LFX.refl || LFX.refl.material.opacity <= 0) return;
-    const pos = LFX.refl.geometry.attributes.position.array, SEG = LFX.seg, cx = camera.position.x, cz = camera.position.z;
-    const wet = weatherOn ? 1 : 0;                       // a dry street shows no mirror image of the lamps
-    let o = 0;
+    const G = LFX.refl.geometry, pos = G.attributes.position.array, col = G.attributes.color.array, uv = G.attributes.uv.array;
+    const R = LFX.rows, cx = camera.position.x, cy = camera.position.y, cz = camera.position.z, wet = weatherOn;
+    let o = 0, oc = 0, ou = 0;
+    const delta = (x, D, E, h) => Math.atan2(E, x) - Math.atan2(h, D - x);       // eye's angle down minus lamp's angle up
     for (const L of LFX.spots) {
-        const dx = cx - L.x, dz = cz - L.z, D = Math.hypot(dx, dz), E = camera.position.y - L.gy;
-        let ok = D > 2.5 && D < 70 && E > 0.3 && wet > 0;
-        let mx = 0, mz = 0, my = 0, a = 0, b = 0, ux = 0, uz = 0;
+        const dx = L.x - cx, dz = L.z - cz, D = Math.hypot(dx, dz), E = cy - L.gy, h = L.h;
+        let ok = wet && D > 1.5 && D < 65 && E > 0.3 && h > 0.5;
+        let ux = 0, uz = 0, sig = 0, my = 0;
         if (ok) {
             ux = dx / D; uz = dz / D;
-            const t = D * L.h / (L.h + E);
-            mx = L.x + ux * t; mz = L.z + uz * t; my = surfaceY(mx, mz);
-            ok = Math.abs(my - L.gy) < 0.2 && heightAt(mx, mz) > -0.5;            // not over the canal or another level
-            // a wet surface blurs the lamp's image into a streak: as wide as its gloss lets it spread, as long as that
-            // width seen at the angle the eye looks down at the mirror point; asphalt holds a smoother film than setts
-            const sinV = E / Math.hypot(E, D - t), rough = my > 0.04 && my < 0.06 ? 1 : 0.6;
-            b = (0.3 + 0.016 * D) * (2 - rough); a = Math.min(15 * rough, b / Math.max(sinV * sinV, 0.02) * rough);   // seen from low down it stretches into a streak; from above it is a blob
+            const xm = D * E / (E + h), mx = cx + ux * xm, mz = cz + uz * xm;           // the mirror point
+            my = surfaceY(mx, mz);
+            ok = Math.abs(my - L.gy) < 0.2 && heightAt(mx, mz) > -0.5                  // same level, not the canal
+                && lineClear(mx, my + 0.03, mz, L.x, L.gy + h, L.z, 0.35, 0.7)           // the lamp shines on it
+                && lineClear(cx, cy, cz, mx, my + 0.03, mz, 0.3, 0.35);                  // and you see it
+            // wet asphalt holds a smooth film; setts, flags and the square's paving are rougher (sigma: facet slope spread)
+            sig = my > 0.04 && my < 0.06 ? 0.045 : 0.075;
+            if (ok) {                                                                     // rows evenly spaced in the lobe
+                for (let k = 0; k < R; k++) {
+                    const target = (1 - 2 * k / (R - 1)) * 4.6 * sig;                      // delta from +4.6 to -4.6 sigma (x rising)
+                    let lo = 0.25, hi = D - 0.25;
+                    for (let it = 0; it < 18; it++) { const mid = (lo + hi) / 2; if (delta(mid, D, E, h) > target) lo = mid; else hi = mid; }
+                    _lfxX[k] = (lo + hi) / 2;
+                }
+            }
         }
-        for (let k = 0; k < SEG; k++) {
-            if (!ok) { for (let j = 0; j < 9; j++) pos[o++] = 0; continue; }
-            const t0 = k / SEG * 6.2832, t1 = (k + 1) / SEG * 6.2832, y = my + 0.02;
-            pos[o++] = mx; pos[o++] = y; pos[o++] = mz;
-            pos[o++] = mx + ux * a * Math.cos(t0) - uz * b * Math.sin(t0); pos[o++] = y; pos[o++] = mz + uz * a * Math.cos(t0) + ux * b * Math.sin(t0);
-            pos[o++] = mx + ux * a * Math.cos(t1) - uz * b * Math.sin(t1); pos[o++] = y; pos[o++] = mz + uz * a * Math.cos(t1) + ux * b * Math.sin(t1);
+        for (let k = 0; k < R - 1; k++) {
+            if (!ok) { for (let j = 0; j < 18; j++) pos[o++] = 0; for (let j = 0; j < 18; j++) col[oc++] = 0; ou += 12; continue; }
+            for (let e = 0; e < 2; e++) {                                                 // the row's two ends of this quad
+                const x = _lfxX[k + e], R1 = Math.hypot(x, E), R2 = Math.hypot(D - x, h), s1 = E / R1, s2 = h / R2;
+                const px = cx + ux * x, pz = cz + uz * x, py = surfaceY(px, pz), lvl = Math.abs(py - my) < 0.12 ? 1 : 0;
+                const w = 2.5 * sig * (s1 + s2) / (1 / R1 + 1 / R2);                     // half width: lateral tilt of 2.5 sigma
+                const tilt = delta(x, D, E, h) / 2, F = 0.02 + 0.98 * Math.pow(1 - (s1 + s2) / 2, 5);
+                // radiance of the smeared image: Fresnel x lobe / (4 cos(view)) x the lamp's light on the point
+                const I = lvl * Math.min(1.25, 0.4 * F * Math.exp(-0.5 * tilt * tilt / (sig * sig)) / (s1 * sig * sig * R2 * R2));
+                const vx = -uz * w, vz = ux * w, y = py + 0.02;
+                _lfxRow[e * 6] = px - vx; _lfxRow[e * 6 + 1] = y; _lfxRow[e * 6 + 2] = pz - vz;
+                _lfxRow[e * 6 + 3] = px + vx; _lfxRow[e * 6 + 4] = y; _lfxRow[e * 6 + 5] = pz + vz; _lfxI[e] = I;
+            }
+            for (let q = 0; q < 18; q += 3) {                                           // two triangles: L0 R0 R1, L0 R1 L1
+                const v = LFX_QUAD[q], e = LFX_QUAD[q + 1];
+                pos[o++] = _lfxRow[v]; pos[o++] = _lfxRow[v + 1]; pos[o++] = _lfxRow[v + 2];
+                col[oc++] = col[oc++] = col[oc++] = _lfxI[e]; uv[ou++] = LFX_QUAD[q + 2]; uv[ou++] = 0.5;
+            }
         }
     }
-    LFX.refl.geometry.attributes.position.needsUpdate = true;
+    G.attributes.position.needsUpdate = true; G.attributes.color.needsUpdate = true;
 }
+const _lfxRow = new Float32Array(12), _lfxI = new Float32Array(2), LFX_QUAD = [0, 0, 0, 3, 0, 1, 9, 1, 1, 0, 0, 0, 9, 1, 1, 6, 1, 0];
 // ---------- baked light: ambient occlusion, contact shadows and night glow, laid as soft decals ----------
 // Everything here is computed once and drawn as transparent geometry merged per 60 m tile (two draws a tile):
 // the dark that collects where a wall meets the ground and under eaves, sills and door heads (sky light can't
@@ -4837,7 +4889,9 @@ function bakeDecals(root) {
         const key = m.userData.decal + '|' + Math.floor(e[12] / 60) + '|' + Math.floor(e[14] / 60);
         let b = buckets.get(key);
         if (!b) { b = { mat: m.material, p: [], u: [] }; buckets.set(key, b); }
-        for (let i = 0; i < pa.count; i++) {
+        const ix = m.geometry.index, n = ix ? ix.count : pa.count;       // indexed shapes (planes) are expanded to their triangles
+        for (let j = 0; j < n; j++) {
+            const i = ix ? ix.getX(j) : j;
             v.fromBufferAttribute(pa, i).applyMatrix4(m.matrixWorld);
             if (m.userData.ground) v.y = surfaceY(v.x, v.z) + 0.012;
             b.p.push(v.x, v.y, v.z); b.u.push(ua.getX(i), ua.getY(i));
@@ -5044,24 +5098,37 @@ function bakeStatic(root) {
 // penumbra texels per unit of shadow depth); a smaller radius keeps three's 17-tap filter (the café's window light).
 function installSoftShadows() {
     const C = THREE.ShaderChunk, head = 'float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowBias, float shadowRadius, vec4 shadowCoord ) {';
+    // receiver plane depth bias (Isidoro 2006): every sample offset o is compared with the depth the receiver's own
+    // plane has there, so a wall the sun meets at a shallow angle never shadows itself (without it the wide search and
+    // filter read the wall's own slope as a blocker and draw long striped wedges down from every sill)
     const fn = `float softShadow( sampler2D shadowMap, vec2 shadowMapSize, float lightSize, vec3 c ) {
 		vec2 texel = vec2( 1.0 ) / shadowMapSize;
+		vec2 g = vec2( 0.0 );
+		#if __VERSION__ >= 300
+		vec3 dx = dFdx( c ), dy = dFdy( c );
+		float det = dx.x * dy.y - dy.x * dx.y;
+		if ( abs( det ) > 1e-12 ) g = vec2( dy.y * dx.z - dx.y * dy.z, dx.x * dy.z - dy.x * dx.z ) / det;
+		float gn = length( g );
+		if ( gn > 8.0 ) g *= 8.0 / gn;
+		#endif
+		float eps = ( abs( g.x ) + abs( g.y ) ) * texel.x * 1.5 + 0.00015;     // one and a half texels of the plane's own slope
 		float rot = 6.2831853 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
 		float cs = cos( rot ), sn = sin( rot );
 		float sum = 0.0, nb = 0.0;
 		for ( int i = 0; i < 12; i ++ ) {                         // blocker search, out to the widest penumbra
 			float r = sqrt( ( float( i ) + 0.5 ) / 12.0 ) * 28.0, a = float( i ) * 2.39996323;
-			vec2 o = r * vec2( cos( a ) * cs - sin( a ) * sn, sin( a ) * cs + cos( a ) * sn );
-			float d = unpackRGBAToDepth( texture2D( shadowMap, c.xy + o * texel ) );
-			if ( d < c.z ) { sum += d; nb += 1.0; }
+			vec2 o = r * vec2( cos( a ) * cs - sin( a ) * sn, sin( a ) * cs + cos( a ) * sn ) * texel;
+			float zr = c.z + dot( g, o ) - eps;
+			float d = unpackRGBAToDepth( texture2D( shadowMap, c.xy + o ) );
+			if ( d < zr ) { sum += zr - d; nb += 1.0; }
 		}
 		if ( nb < 0.5 ) return 1.0;
-		float pen = clamp( ( c.z - sum / nb ) * lightSize, 0.75, 28.0 );
+		float pen = clamp( sum / nb * lightSize, 0.75, 28.0 );
 		float lit = 0.0;
 		for ( int i = 0; i < 16; i ++ ) {
 			float r = sqrt( ( float( i ) + 0.5 ) / 16.0 ) * pen, a = float( i ) * 2.39996323 + 1.3;
-			vec2 o = r * vec2( cos( a ) * cs - sin( a ) * sn, sin( a ) * cs + cos( a ) * sn );
-			lit += texture2DCompare( shadowMap, c.xy + o * texel, c.z );
+			vec2 o = r * vec2( cos( a ) * cs - sin( a ) * sn, sin( a ) * cs + cos( a ) * sn ) * texel;
+			lit += texture2DCompare( shadowMap, c.xy + o, c.z + dot( g, o ) - eps );
 		}
 		return lit / 16.0;
 	}
@@ -5943,21 +6010,21 @@ const MOODS = {
     mist: {
         sky: 0x868c91, fog: 0x8b9196, density: 0.0095, ambient: 0x9aa2a8, ambInt: 0.8,
         dir: 0xdfe5ea, dirInt: 0.55, hemiSky: 0xd6dde3, hemiGround: 0x555a55, hemiInt: 0.68,
-        halo: 0.26, pool: 0.04, win: 0.3, water: 0x24343a, exposure: 1.05, sun: [-45, 75, 35], sunSize: 0.09,
+        halo: 0.26, pool: 0.04, win: 0.3, water: 0x24343a, exposure: 1.05, sun: [-45, 75, 35], sunSize: 0.18,
         top: 0x7c8894, horizon: 0xb9bec1, bottom: 0x666d73, glow: 0xdfe7ee, glowOp: 0.3,
         star: 0, moon: 0, head: 0.35, jet: 0.95, grade: 'linear-gradient(180deg,#9fb3c5 0%,#77848f 55%,#3d444b 100%)', gradeOp: 0.5
     },
     dusk: {
         sky: 0x454e59, fog: 0x4a525c, density: 0.011, ambient: 0x5c6878, ambInt: 0.5,
         dir: 0xa8b4c4, dirInt: 0.32, hemiSky: 0x8fa0b5, hemiGround: 0x2b2f33, hemiInt: 0.48,
-        halo: 0.78, pool: 0.28, win: 0.95, water: 0x18232a, exposure: 1.12, sun: [-190, 52, 150], sunSize: 0.05,
+        halo: 0.78, pool: 0.28, win: 0.95, water: 0x18232a, exposure: 1.12, sun: [-190, 52, 150], sunSize: 0.06,
         top: 0x28313d, horizon: 0x7c6255, bottom: 0x39383a, glow: 0xe0a06a, glowOp: 0.55,
         star: 0.12, moon: 0.25, head: 0.55, jet: 0.62, grade: 'linear-gradient(180deg,#5c7086 0%,#6a5a55 60%,#2b2b2f 100%)', gradeOp: 0.6
     },
     night: {
         sky: 0x141a22, fog: 0x161d25, density: 0.013, ambient: 0x2a3340, ambInt: 0.28,
         dir: 0x6b7f96, dirInt: 0.2, hemiSky: 0x33405a, hemiGround: 0x11151a, hemiInt: 0.22,
-        halo: 0.95, pool: 0.45, win: 1.35, water: 0x0b1216, exposure: 1.2, sun: [-60, 95, 48], sunSize: 0.06,
+        halo: 0.95, pool: 0.45, win: 1.35, water: 0x0b1216, exposure: 1.2, sun: [-60, 95, 48], sunSize: 0.1,
         top: 0x05080d, horizon: 0x1d2836, bottom: 0x0a0e13, glow: 0x2c3b52, glowOp: 0.22,
         star: 0.85, moon: 0.85, head: 1, jet: 0.45, grade: 'linear-gradient(180deg,#22344d 0%,#1b2534 55%,#0b0f14 100%)', gradeOp: 0.75
     }
@@ -6286,7 +6353,7 @@ function init() {
     dirLight = new THREE.DirectionalLight(MOODS.mist.dir, MOODS.mist.dirInt);
     dirLight.castShadow = true; dirLight.shadow.mapSize.set(2048, 2048);
     const sc = dirLight.shadow.camera; sc.near = 10; sc.far = 240; sc.left = -62; sc.right = 62; sc.top = 62; sc.bottom = -62;
-    dirLight.shadow.bias = -0.0006; dirLight.shadow.normalBias = 0.03; dirLight.shadow.radius = 4;
+    dirLight.shadow.bias = -0.0001; dirLight.shadow.normalBias = 0.02; dirLight.shadow.radius = 4;   // small biases: the receiver plane bias in softShadow keeps slopes clean, so shadows meet what casts them
     scene.add(dirLight); scene.add(dirLight.target);
     for (let i = 0; i < 4; i++) {
         const l = new THREE.PointLight(0xffc98a, 0, 16, 2);
