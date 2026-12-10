@@ -3968,4 +3968,21 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - Light sizes per mood: mist 0.18 rad (the fog spreads the sun into a wide glow), dusk 0.06, night moon 0.1.
   - Wet reflections rebuilt (user: bad lamp reflections on the ground at night): per lamp a strip of rows along the line from you to the lamp. The rows are spaced evenly in the rough-mirror lobe (half vector within 2.3 sigma of vertical; sigma 0.045 wet asphalt, 0.075 setts / flags). Each row's half width comes from the lateral tilt; its brightness from Fresnel x lobe / cos(view) x the lamp's 1/r^2 on the point; warm lamp colour; gaussian across. It is drawn only where the lamp is in sight of the mirror point and the point in sight of you (topAt / lineClear on the sky bake's top-height map). Result: the narrow vertical streak under each lamp seen in wet-street photos, not a white flashlight band or white blobs of hidden lamps.
 - Cars: CAR_TYPES hatch / saloon / estate (brochure sizes), lofted lower body with arches cut by raising the floor line, open cabin tub, glasshouse lofted on the waist (glass vs pillars by quad position), bumpers / lamps / strips wrapped round the plan outline (endBand, lampPatch, sideBand), lathe tyres and steel wheels, chassis box between the arches.
+- Car windows and cabin (user: fix interiors and the back window design):
+  - glassShell: the glasshouse is one surface chart (a = arc length along the crown line, q = place across the half section: waist / side band / cant-rail arc / centreline).
+    - Each opening is a rounded distance shape in metres: windscreen and rear window as trapezoids over the top (CAR_TYPES wsW, rw, rwW), side windows on the side band, a blacked-out B-pillar (bpBlack).
+    - Openings are cut exactly out of the grid: crossings are found on the surface by bisection, the same from either neighbouring cell. Normals come from the surface.
+    - Paint outside, a 2 cm black rubber seal inside each opening, glass in the rest.
+    - Rear glass (K.rglass) has demister heater lines every 2.8 cm via map, alpha, roughness and metalness maps on uv = chart coordinates.
+    - Rear wiper on hatch and estate (rwiper).
+  - The paint is a thin DoubleSide shell: shellHook draws its back faces as the cloth headliner and pillar trim.
+    - It is the material's onBeforeCompile and userData.foldHook. bakeMat still folds it into vertex colours and chains the hook with rmHook (program key 'rm|shellHook').
+  - The door tops inside the glass line are trim, not paint.
+  - cabinLayout: the cabin is keyed on the B-pillar. The driver's hips are 0.25 ahead of it (head just ahead of the pillar), with the dash face, wheel, front seats and rear bench measured from there. The body tub follows it.
+  - cabinGeos (per type, merged per material): a dash profile run across the car, kept 4.5 cm under the windscreen, with instrument hood, dials, vents, radio and glovebox lid; wheel with hub, spokes and column shroud.
+    - Cloth front seats: extruded cushion and back with bevel, plain velour bolsters and a pinstriped insert (canvas textures, uv in metres), headrests on chrome posts. Rear bench.
+    - Door cards (armrest, pull, winder, release, pocket, rail), tunnel with gear lever and handbrake, interior mirror, sun visors, belts on the B-pillars, parcel-shelf speakers (not under the estate's load cover: cover).
+    - Wipers parked on the glass.
+  - Moving cars' drivers take their hips and hands from it.
+  - Budget: ~16k triangles a car. Typical view +2 % triangles, +12 draws (seat cloth x2 and rear glass per tile with cars). Layout seed unchanged.
 - Test: headless Chromium + SwiftShader screenshots (no browser test harness in the repo).
