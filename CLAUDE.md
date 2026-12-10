@@ -3912,5 +3912,18 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - Shop awning arms are bolted to the pilasters.
   - Checked: _seed after buildRoads and after buildBuildings matches the old build (same houses), no page errors, about 1080 draw calls.
   - Not done (minor): dropped kerbs at zebras, shopKit drawing from the town stream, gutters at lower neighbours, wheel spin.
+- Close-up pass (screenshots of every object type, before and after):
+  - People (createPerson / personLook / headParts / torsoParts) are vertex-coloured meshes in one material (PK.mat): a lathe coat (oval, waisted, collar, buttons, pockets), legs with shoes, two-part arms with hands, a head with jaw, ears, nose, eyes and brows, hair cut back from the forehead (long hair, bald fringe, beret or flat cap), scarves and gloves, all chosen by hash.
+  - Umbrellas have 8 ribs, taut gores whose hem rises between rib tips, ferrules, a shaft and a crook, held in a raised hand.
+  - Moving cars have a seated driver (driverParts: hips on the seat, arms bent to the wheel, crown under the roof). The floor pan is at 0.42 with lower seats.
+  - bakeStatic and mergeByMaterial keep vertex colours.
+  - Cars: black tyres; silver plastic trims with vents or painted steel wheels; door mirrors are rounded housings on a sail.
+  - Street furniture: cast-iron benches with slats (benchParts); glazed four-pane lanterns on turned posts with a ladder bar (lampParts / lampPost); avenue bell shade with a glass bowl; lantern glass and lit rooms follow the mood.
+  - Planters have a plinth, coping, soil and a lumpy clipped ball. The wall fountain has a bronze lion's mask. Wharf bollards are cast iron with a waist for the rope.
+  - Wharf bistro sets: round tables, tubular chairs turned to the table. The café chairs' back legs now rise into the back posts.
+  - The cellar fronts are arched: a boarded door with hinges, or glazing over a lit room. A hanging basket on a bracket replaces the floating balls.
+  - Lit windows show a lamp-lit room (trimKit.rooms), not a flat cream board. Window boxes have soil, leaf-scan clumps, flower heads and trailing ivy.
+  - Plane-tree bark is mottled (mats.bark map). Pines have five drooping whorls of eight branch tips. The boat roof is cambered, with rail stanchions.
+  - Layout seed unchanged (r 1551045393, b 781593590). About 1130 draw calls, 1.48 M triangles.
 - Cars: CAR_TYPES hatch / saloon / estate (brochure sizes), lofted lower body with arches cut by raising the floor line, open cabin tub, glasshouse lofted on the waist (glass vs pillars by quad position), bumpers / lamps / strips wrapped round the plan outline (endBand, lampPatch, sideBand), lathe tyres and steel wheels, chassis box between the arches.
 - Test: headless Chromium + SwiftShader screenshots (no browser test harness in the repo).

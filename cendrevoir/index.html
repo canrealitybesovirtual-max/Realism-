@@ -918,11 +918,25 @@ function initMaterials() {
     mats.darkWood = std(0x241d18, { roughness: 0.66 });
     mats.wood = std(0x5b4630, { roughness: 0.66 });
     mats.hedge = scanMat('leaves', 1.2, { roughness: 0.9 });
-    mats.bark = std(0x161311, { roughness: 0.85 });   // rain-darkened bark
+    // plane-tree bark: grey-brown, shedding in patches that show cream and olive underneath, darker rims; rain-darkened
+    mats.bark = std(0x6e6962, { roughness: 0.86, map: canvasTex(256, 512, (c, w, h) => {
+        let sd = 7; const R = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+        c.fillStyle = '#4c4842'; c.fillRect(0, 0, w, h);
+        for (let i = 0; i < 2600; i++) { c.fillStyle = `rgba(${40 + R() * 40},${38 + R() * 36},${32 + R() * 30},0.18)`; c.fillRect(R() * w, R() * h, 2 + R() * 3, 6 + R() * 18); }
+        for (let i = 0; i < 220; i++) {                       // irregular flakes, a little lighter or greener than the bark
+            const x = R() * w, y = R() * h, rx = 4 + R() * 11, ry = 7 + R() * 18, col = ['#5f5c4c', '#68655a', '#56574a', '#5a574d', '#645f50'][Math.floor(R() * 5)], n = 9, pts = [];
+            for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2, f = 0.65 + R() * 0.5; pts.push([Math.cos(a) * rx * f, Math.sin(a) * ry * f]); }
+            for (const dx of [-w, 0, w]) {
+                c.beginPath(); pts.forEach(([px, py], k) => k ? c.lineTo(x + dx + px, y + py) : c.moveTo(x + dx + px, y + py)); c.closePath();
+                c.strokeStyle = 'rgba(28,26,22,0.5)'; c.lineWidth = 1.5; c.fillStyle = col; c.fill(); c.stroke();
+            }
+        }
+    }) });
+    mats.bark.map.repeat.set(1, 2);
     mats.darkWindow = std(0x0e171d, { roughness: 0.3, metalness: 0.2 });
     mats.warmWindow = new THREE.MeshStandardMaterial({ color: 0xffdca8, emissive: 0xffae52, emissiveIntensity: 0.35, roughness: 0.2 });
     mats.doors = [0x1f3a2c, 0x5a1f20, 0x1d2c44, 0x6b5424, 0x2b2b2e].map(c => std(c, { roughness: 0.5 }));
-    mats.tire = std(0x101112, { roughness: 0.9 });
+    mats.tire = std(0x0e0e0f, { roughness: 0.86 });
     mats.hub = std(0x8a8e92, { roughness: 0.28, metalness: 0.85 });
     mats.headlight = std(0xf1e8c8, { roughness: 0.2, emissive: 0xffe6b0, emissiveIntensity: 0.3 });
     mats.taillight = std(0x8a1414, { roughness: 0.3, emissive: 0xff2a1a, emissiveIntensity: 0.35 });
@@ -1230,6 +1244,20 @@ function kit() {
     trimKit.flowers = [0xa8455a, 0xc79a3a, 0xd9d2c4, 0x8a3a6a].map(c => std(c, { roughness: 0.7 }));
     trimKit.leaf = std(0x26331f, { roughness: 0.9 });
     trimKit.enamel = std(0x0e1f3d, { roughness: 0.3 });
+    // a lit room seen through the glass: lamp-lit back wall, ceiling, floor, furniture against the wall; three kinds
+    trimKit.rooms = [0, 1, 2].map(kind => new THREE.MeshStandardMaterial({ color: 0x0c1216, roughness: 0.22, metalness: 0.2, emissive: 0xffffff, emissiveIntensity: 0.35,
+        emissiveMap: canvasTex(128, 192, (c, w, h) => {
+            const wall = ['#d9a56a', '#e2c28a', '#c98f5c'][kind], lamp = ctx => { const gr = ctx.createRadialGradient(w * 0.5, h * 0.1, 2, w * 0.5, h * 0.25, h * 0.75); gr.addColorStop(0, 'rgba(255,240,200,0.9)'); gr.addColorStop(1, 'rgba(255,220,160,0)'); ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h); };
+            c.fillStyle = wall; c.fillRect(0, 0, w, h);
+            c.fillStyle = 'rgba(40,24,12,0.55)'; c.fillRect(0, 0, w * 0.12, h); c.fillRect(w * 0.88, 0, w * 0.12, h);   // side walls in shade
+            c.fillStyle = 'rgba(255,236,200,0.5)'; c.fillRect(0, 0, w, h * 0.07);                                    // ceiling
+            c.fillStyle = '#4a3020'; c.fillRect(0, h * 0.82, w, h * 0.18);                                            // floor
+            lamp(c);
+            c.fillStyle = 'rgba(30,18,10,0.85)';
+            if (kind === 0) { c.fillRect(w * 0.08, h * 0.62, w * 0.55, h * 0.2); c.fillRect(w * 0.08, h * 0.55, w * 0.1, h * 0.12); c.fillStyle = 'rgba(60,35,18,0.8)'; c.fillRect(w * 0.55, h * 0.3, w * 0.24, h * 0.16); c.fillStyle = 'rgba(200,170,120,0.6)'; c.fillRect(w * 0.58, h * 0.32, w * 0.18, h * 0.12); }
+            if (kind === 1) { c.fillRect(0, h * 0.55, w, h * 0.27); c.fillStyle = 'rgba(30,18,10,0.6)'; c.fillRect(0, h * 0.22, w, h * 0.16); c.fillStyle = 'rgba(255,230,190,0.35)'; for (let i = 0; i < 4; i++) c.fillRect(w * (0.06 + i * 0.24), h * 0.56, w * 0.2, h * 0.2); }
+            if (kind === 2) { for (let i = 0; i < 6; i++) { c.fillStyle = `rgba(${30 + i * 9},${18 + i * 5},10,0.85)`; c.fillRect(w * (0.62 + i * 0.05), h * 0.2, w * 0.045, h * 0.62); } c.fillStyle = 'rgba(30,18,10,0.8)'; c.fillRect(w * 0.06, h * 0.66, w * 0.45, h * 0.16); }
+        }) }));
     const s = new THREE.Shape(); s.moveTo(-1, 0); s.lineTo(1, 0); s.lineTo(0, 1); s.closePath();
     trimKit.pediment = new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false }); trimKit.pediment.translate(0, 0, -0.5);
     return trimKit;
@@ -1253,7 +1281,7 @@ function addWindow(parent, x, y, z, w, h, lit, ry, simple, o = {}) {
         mk(g, wgeo(w, f, 0.1), T, 0, -h / 2 + f / 2, gz + 0.02);
         mk(g, wgeo(f, h, 0.1), T, -w / 2 + f / 2, 0, gz + 0.02);
         mk(g, wgeo(f, h, 0.1), T, w / 2 - f / 2, 0, gz + 0.02);
-        mk(g, wgeo(w - 0.02, h - 0.02, 0.02), lit ? mats.warmWindow : mats.darkWindow, 0, 0, gz - 0.02);
+        mk(g, wgeo(w - 0.02, h - 0.02, 0.02), lit ? K.rooms[Math.floor(v * 31) % 3] : mats.darkWindow, 0, 0, gz - 0.02);
         if (o.french) {
             // a pair of casements down to the floor, with a solid lower panel and two glazing bars each
             mk(g, wgeo(0.06, h, 0.05), T, 0, 0, gz + 0.01);
@@ -1284,7 +1312,7 @@ function addWindow(parent, x, y, z, w, h, lit, ry, simple, o = {}) {
         mk(g, wgeo(w + 2 * f, f, 0.14), T, 0, -h / 2 - f / 2, 0.03);
         mk(g, wgeo(f, h, 0.14), T, -w / 2 - f / 2, 0, 0.03);
         mk(g, wgeo(f, h, 0.14), T, w / 2 + f / 2, 0, 0.03);
-        mk(g, wgeo(w, h, 0.03), lit ? mats.warmWindow : mats.darkWindow, 0, 0, 0);
+        mk(g, wgeo(w, h, 0.03), lit ? K.rooms[Math.floor(v * 31) % 3] : mats.darkWindow, 0, 0, 0);
         const tY = h / 2 - h * 0.3;
         mk(g, wgeo(0.05, h, 0.035), T, 0, 0, 0.035);
         mk(g, wgeo(w, 0.045, 0.035), T, 0, tY, 0.035);
@@ -1316,13 +1344,17 @@ function addWindow(parent, x, y, z, w, h, lit, ry, simple, o = {}) {
     if (!simple && !o.french && v > (o.style === 'plaster' ? 0.66 : 0.8) && y > 3) {   // planted window box on the sill
         const by = rec ? -h / 2 - 0.08 : -h / 2 - 0.11, fm = K.flowers[Math.floor(v * 10) % 4];
         mk(g, wgeo(w + 0.08, 0.18, 0.2), mats.darkWood, 0, by + 0.09, 0.14);
-        if (!K.clump) K.clump = new THREE.DodecahedronGeometry(1, 0);
-        const n = Math.max(4, Math.round(w / 0.2));
+        if (!K.clump) { K.clump = new THREE.IcosahedronGeometry(1, 1); K.bud = new THREE.OctahedronGeometry(1, 0); K.ivy = new THREE.PlaneGeometry(1, 1); }
+        mk(g, wgeo(w - 0.02, 0.02, 0.16), mats.soil || (mats.soil = std(0x0c0907, { roughness: 1 })), 0, by + 0.17, 0.14);
+        const n = Math.max(5, Math.round(w / 0.13));
         for (let i = 0; i < n; i++) {
-            const fx = (i / (n - 1) - 0.5) * w * 0.92, hh = 0.08 + hash2(fx * 9, y) * 0.07;
-            const c = mk(g, K.clump, K.leaf, fx, by + 0.2 + hh * 0.5, 0.14); c.scale.set(0.11, hh, 0.1); c.rotation.y = fx * 7;
-            if (hash2(fx * 3, y * 2) > 0.35) { const f = mk(g, K.clump, fm, fx + 0.03, by + 0.24 + hh, 0.15); f.scale.setScalar(0.045); }
-            if (i % 2) { const t = mk(g, wgeo(0.035, 0.2 + hash2(fx, y * 5) * 0.25, 0.02), K.leaf, fx, by - 0.04 - hash2(fx, y * 5) * 0.1, 0.245); t.rotation.z = (hash2(y, fx) - 0.5) * 0.4; }   // trailing ivy
+            const fx = (i / (n - 1) - 0.5) * w * 0.94, hh = 0.06 + hash2(fx * 9, y) * 0.06, q = hash2(fx * 3, y * 2);
+            for (const [dx, dz, k] of [[0, 0, 1], [0.035, -0.04, 0.75]]) { const c = mk(g, k < 1 ? K.bud : K.clump, mats.hedge, fx + dx, by + 0.19 + hh * 0.5 * k, 0.14 + dz); c.scale.set(0.07 * k, hh * k, 0.065 * k); c.rotation.y = fx * 7 + dx * 40; }
+            if (q > 0.3) for (let f = 0; f < 3; f++) mk(g, K.bud, fm, fx + (f - 1) * 0.03, by + 0.2 + hh * 1.05 + (f & 1) * 0.02, 0.13 + (f - 1) * 0.02).scale.setScalar(0.02);
+            if (i % 2 && q < 0.75) {                                                     // trailing ivy: a string of leaves over the front
+                const L = 3 + Math.floor(hash2(fx, y * 5) * 4);
+                for (let j = 0; j < L; j++) { const lf = mk(g, K.ivy, mats.hedge, fx + Math.sin(j * 1.7 + fx * 9) * 0.02, by + 0.16 - j * 0.055, 0.252); lf.scale.set(0.05, 0.045, 1); lf.rotation.z = j * 0.9 + fx * 5; }
+            }
         }
     }
     parent.add(g);
@@ -2017,15 +2049,31 @@ function archBlock(holeW, spring, rise, outerW, height, depth, mat) {
 }
 
 // ---------- Special building: Le Petrin medieval corner with covered passage ----------
+// A hanging basket on a wrought-iron wall bracket: wall plate, arm and brace, three chains to a moss-lined wire bowl,
+// a mound of foliage with flowers in it and stems trailing over the rim. (The random draws are the same as before,
+// so the town around it is unchanged.)
 function createFlowerCascade(parent, x, y, z, width, height) {
-    const g = new THREE.Group(); g.position.set(x, y, z);
-    const leaf = std(0x243024, { roughness: 0.9 }), b1 = std(0x9b7a9c, { roughness: 0.7 }), b2 = std(0xc39ec4, { roughness: 0.6 });
+    const g = new THREE.Group(); g.position.set(x - 0.0, y, z - 0.25);
+    const iron = mats.darkIron, b1 = std(0x9b5a9c, { roughness: 0.7 }), b2 = std(0xd8a0c4, { roughness: 0.6 }), moss = std(0x2e2b1e, { roughness: 1 });
+    bx(g, 0.07, 0.34, 0.02, iron, 0, 0.62, 0.01, 1);
+    strut(g, [0, 0.74, 0.01], [0, 0.74, 0.52], 0.013, iron, 5);
+    strut(g, [0, 0.48, 0.01], [0, 0.72, 0.34], 0.01, iron, 5);
+    mk(g, new THREE.TorusGeometry(0.05, 0.008, 5, 10), iron, 0, 0.69, 0.47).rotation.y = Math.PI / 2;      // scroll at the arm's end
+    const C = [0, 0.12, 0.5];
+    for (let k = 0; k < 3; k++) { const a = k / 3 * Math.PI * 2; strut(g, [0, 0.73, 0.5], [C[0] + Math.cos(a) * 0.24, C[1], C[2] + Math.sin(a) * 0.24], 0.004, iron, 3); }
+    mk(g, new THREE.SphereGeometry(0.25, 14, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), moss, C[0], C[1], C[2]);
+    mk(g, new THREE.TorusGeometry(0.25, 0.008, 5, 20).rotateX(Math.PI / 2), iron, C[0], C[1], C[2]);
+    const mound = new THREE.IcosahedronGeometry(1, 1);
+    mk(g, mound, mats.hedge, C[0], C[1] + 0.06, C[2]).scale.set(0.24, 0.13, 0.24);
     const count = Math.floor(width * height * 5);
-    const puff = new THREE.DodecahedronGeometry(0.24, 0), tiny = new THREE.DodecahedronGeometry(0.11, 0);
     for (let i = 0; i < count; i++) {
         const px = (rand() - 0.5) * width, py = (rand() - 0.5) * height, pz = rand() * 0.35;
-        const l = mk(g, puff, leaf, px, py, pz); l.rotation.set(rand() * 3, rand() * 3, 0);
-        mk(g, tiny, rand() > 0.4 ? b1 : b2, px + rr(-0.08, 0.08), py + rr(-0.08, 0.08), pz + 0.16);
+        const a = (px / width + 0.5) * Math.PI * 2 + i, r = 0.12 + pz * 0.3, ly = C[1] + 0.06 + (py / height + 0.5) * 0.1;
+        const l = mk(g, mound, mats.hedge, C[0] + Math.cos(a) * r, ly, C[2] + Math.sin(a) * r); l.rotation.set(rand() * 3, rand() * 3, 0); l.scale.set(0.11, 0.08, 0.11);
+        const fx = rr(-0.08, 0.08), fy = rr(-0.08, 0.08);
+        const fm = rand() > 0.4 ? b1 : b2;
+        for (let f = 0; f < 3; f++) mk(g, mound, fm, C[0] + Math.cos(a + f * 0.3) * (r + 0.03) + fx * 0.3, ly + 0.07 + fy * 0.2, C[2] + Math.sin(a + f * 0.3) * (r + 0.03)).scale.setScalar(0.03);
+        if (i % 2 === 0) for (let j = 0; j < 5; j++) mk(g, mound, mats.hedge, C[0] + Math.cos(a) * 0.27, C[1] - 0.04 - j * 0.07, C[2] + Math.sin(a) * 0.27).scale.set(0.035, 0.03, 0.02);   // trailing stems
     }
     parent.add(g);
 }
@@ -2243,34 +2291,6 @@ function addHalo(x, y, z, scale = 3.2) {
     const p = new THREE.Mesh(geo, pm);
     p.position.set(x, base, z); p.userData.noBake = true; scene.add(p); lampPools.push(p);
 }
-function lampClassic(x, z, y = 0, h = 4.1) {
-    y = y || heightAt(x, z);
-    const g = new THREE.Group(); g.position.set(x, y, z);
-    mk(g, new THREE.CylinderGeometry(0.2, 0.26, 0.5, 8), mats.greenIron, 0, 0.25, 0);
-    mk(g, new THREE.CylinderGeometry(0.07, 0.1, h - 0.9, 8), mats.greenIron, 0, 0.5 + (h - 0.9) / 2, 0);
-    mk(g, new THREE.CylinderGeometry(0.14, 0.14, 0.1, 8), mats.gold, 0, h - 0.35, 0);
-    mk(g, new THREE.CylinderGeometry(0.2, 0.14, 0.5, 6), mats.warmWindow, 0, h - 0.05, 0);   // lantern sits on the collar
-    mk(g, new THREE.ConeGeometry(0.3, 0.28, 6), mats.greenIron, 0, h + 0.34, 0);              // cap sits on the lantern
-    mk(g, new THREE.SphereGeometry(0.06, 6, 6), mats.gold, 0, h + 0.52, 0);
-    world.add(g);
-    addHalo(x, y + h - 0.05, z, 3.4);
-    addCol(x, z, 0.2, 0.2);
-    lampSpots.push({ x, y: y + h - 0.05, z });
-}
-function lampArm(x, z, side) {
-    // tall street lamp with curved arm leaning over the road (side: -1 west, +1 east)
-    const y0 = heightAt(x, z);
-    const g = new THREE.Group(); g.position.set(x, y0, z); g.rotation.y = side > 0 ? Math.PI : 0;
-    mk(g, new THREE.CylinderGeometry(0.09, 0.13, 6.2, 8), mats.greenIron, 0, 3.1, 0);
-    mk(g, new THREE.TorusGeometry(0.7, 0.05, 6, 12, Math.PI), mats.greenIron, 0.7, 6.2, 0);
-    mk(g, new THREE.ConeGeometry(0.4, 0.34, 10), mats.greenIron, 1.4, 6.0, 0);
-    mk(g, new THREE.SphereGeometry(0.14, 8, 8), mats.warmWindow, 1.4, 5.82, 0);
-    world.add(g);
-    const dir = side > 0 ? -1 : 1;
-    addHalo(x + dir * 1.4, y0 + 5.82, z, 3.8);
-    addCol(x, z, 0.2, 0.2);
-    lampSpots.push({ x: x + dir * 1.4, y: y0 + 5.82, z });
-}
 // Leafless plane / lime: a trunk that forks into scaffold limbs, each limb tapering into branches and a last
 // generation of thin twigs that turn up towards the light. Each segment starts at the end of its parent, so the
 // crown is one continuous structure; twigs are 3-sided (they are only a few pixels wide).
@@ -2311,14 +2331,171 @@ function placeTree(x, z, s = 1, crown = 0) {
     addCol(x, z, 0.28, 0.28);
     return true;
 }
+// Park bench as cast: two cast-iron ends and a middle standard (front and back legs on pads, a seat rail, a raked
+// back post, a scrolled arm on the ends), five seat slats and four back slats of weathered hardwood screwed to them.
+// Built once, every bench shares the geometry.
+const benchKit = {};
+function benchParts() {
+    if (benchKit.iron) return benchKit;
+    const iron = [], wood = [], wd = 0.04;
+    const stroke = (x, pts, wid) => {
+        for (let i = 0; i < pts.length - 1; i++) {
+            const [z0, y0] = pts[i], [z1, y1] = pts[i + 1], L = Math.hypot(z1 - z0, y1 - y0);
+            iron.push(pPart(new THREE.BoxGeometry(wd, L, wid), x, (y0 + y1) / 2, (z0 + z1) / 2, -Math.atan2(z1 - z0, y1 - y0), 0, 0));
+        }
+        for (const [z, y] of pts) iron.push(pPart(new THREE.CylinderGeometry(wid / 2, wid / 2, wd, 6), x, y, z, 0, 0, Math.PI / 2));
+    };
+    const back = [[-0.2, 0.41], [-0.26, 0.62], [-0.32, 0.88]];
+    for (const x of [-0.8, 0, 0.8]) {
+        stroke(x, [[0.25, 0.02], [0.225, 0.2], [0.245, 0.41]], 0.046);           // front leg
+        stroke(x, [[-0.27, 0.02], [-0.235, 0.2], [-0.2, 0.41]], 0.046);           // back leg
+        stroke(x, [[0.27, 0.425], [-0.2, 0.4]], 0.05);                            // seat rail
+        stroke(x, back, 0.05);                                                    // back post
+        for (const z of [0.25, -0.27]) iron.push(pPart(new THREE.BoxGeometry(wd + 0.03, 0.02, 0.1), x, 0.01, z));   // pads
+        if (x) {
+            stroke(x, [[0.245, 0.41], [0.275, 0.53], [0.25, 0.615], [0.08, 0.64], [-0.26, 0.635]], 0.045);   // arm
+            iron.push(pPart(new THREE.SphereGeometry(0.038, 10, 8), x, 0.6, 0.285));                          // scroll boss
+        }
+    }
+    for (let i = 0; i < 5; i++) {                                                  // seat slats on the rails
+        const z = 0.235 - i * 0.091, y = 0.425 - 0.025 * (0.27 - z) / 0.47 + 0.04;
+        wood.push(pPart(new THREE.BoxGeometry(1.78, 0.03, 0.075), 0, y, z, -0.053, 0, 0));
+    }
+    const dz = back[2][0] - back[0][0], dy = back[2][1] - back[0][1], dl = Math.hypot(dz, dy), uz = dz / dl, uy = dy / dl;
+    for (let i = 0; i < 4; i++) {                                                  // back slats on the raked posts
+        const t = 0.17 + i * 0.1;
+        wood.push(pPart(new THREE.BoxGeometry(1.78, 0.085, 0.026), 0, back[0][1] + uy * t - uz * 0.038, back[0][0] + uz * t + uy * 0.038, Math.atan2(uz, uy), 0, 0));
+    }
+    benchKit.iron = mergeColored(iron.map(g => [g, 0x1b1d1c]));
+    benchKit.wood = mergeColored(wood.map(g => [g, 0xffffff]));
+    benchKit.ironMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.45 });
+    benchKit.woodMat = scanMat('oak', 1.4, { color: 0x8c7a66, roughness: 0.78 });
+    // box-project the slats' uv from position (grain along the length)
+    const p = benchKit.wood.attributes.position, uv = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getX(i) / 1.4; uv[i * 2 + 1] = (p.getY(i) + p.getZ(i)) / 1.4; }
+    benchKit.wood.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    return benchKit;
+}
 function placeBench(x, z, ry, y = 0) {
     y = y || heightAt(x, z);
-    const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry;
-    bx(g, 1.7, 0.06, 0.5, mats.wood, 0, 0.46, 0);
-    bx(g, 1.7, 0.4, 0.05, mats.wood, 0, 0.78, -0.24).rotation.x = -0.12;
-    [-0.75, 0.75].forEach(px => { bx(g, 0.06, 0.46, 0.5, mats.darkIron, px, 0.23, 0); bx(g, 0.06, 0.4, 0.05, mats.darkIron, px, 0.7, -0.24); });
+    const K = benchParts(), g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry;
+    mk(g, K.iron, K.ironMat); mk(g, K.wood, K.woodMat);
     world.add(g);
     addCol(x, z, 0.9, 0.3, ry);
+}
+// Street lanterns. The quay lamp: a turned cast-iron base, a post with collars and a ladder bar, a capital, and a
+// four-sided lantern (corner bars, glass panes wider at the top, a burner inside) under a pyramid roof with a vented
+// crown and finial. The avenue lamp hangs a bell shade with a glass bowl from the end of its swan-neck arm.
+const lampKit = {};
+function lampParts() {
+    if (lampKit.post) return lampKit;
+    const I = [], G = [], B = [];
+    const lathe = (pts, seg = 16) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+    // base and post for a post of height h are built per height below; the lantern (centred at its own origin) here
+    const hw0 = 0.11, hw1 = 0.17, y0 = -0.25, y1 = 0.25;                       // lantern body: 0.22 wide at the bottom, 0.34 at the top
+    I.push(lathe([[0.0, y0 - 0.1], [0.07, y0 - 0.1], [0.12, y0 - 0.05], [hw0 * 1.45, y0], [hw0 * 1.45, y0 + 0.02], [0.0, y0 + 0.02]], 4).rotateY(Math.PI / 4));   // tray
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) I.push(pLimb(new THREE.Vector3(sx * hw0, y0, sz * hw0), new THREE.Vector3(sx * hw1, y1, sz * hw1), 0.011, 0.011, 5));
+    I.push(lathe([[hw1 * 1.42, y1], [hw1 * 1.5, y1 + 0.03], [0.0, y1 + 0.03]], 4).rotateY(Math.PI / 4));                                                // top rim
+    I.push(new THREE.ConeGeometry(0.3, 0.26, 4, 1).rotateY(Math.PI / 4).translate(0, y1 + 0.16, 0));                                                     // roof
+    I.push(lathe([[0.075, 0], [0.075, 0.06], [0.05, 0.07], [0.05, 0.11], [0.09, 0.13], [0.0, 0.16]], 12).translate(0, y1 + 0.26, 0));                    // vented crown
+    B.push(new THREE.SphereGeometry(0.045, 10, 8).translate(0, y1 + 0.47, 0), new THREE.ConeGeometry(0.016, 0.12, 6).translate(0, y1 + 0.56, 0));       // finial
+    B.push(lathe([[0.0, y0 - 0.14], [0.03, y0 - 0.14], [0.03, y0 - 0.1]], 8));                                                                           // drip knob
+    for (let k = 0; k < 4; k++) {                                                                                                                     // panes
+        const a = k * Math.PI / 2, pts = [[-hw0, y0, hw0], [hw0, y0, hw0], [hw1, y1, hw1], [-hw1, y1, hw1]].map(([x, y, z]) => new THREE.Vector3(x * 0.96, y, z * 0.995).applyAxisAngle(new THREE.Vector3(0, 1, 0), a));
+        const g = new THREE.BufferGeometry().setFromPoints([pts[0], pts[1], pts[2], pts[0], pts[2], pts[3]]); g.computeVertexNormals(); G.push(g);
+    }
+    lampKit.lantern = mergeColored(I.map(g => [g, 0x1b2e24]));
+    lampKit.brass = mergeColored(B.map(g => [g, 0xb08a3e]));
+    lampKit.glass = mergeColored(G.map(g => [g, 0xffffff]));
+    lampKit.burner = new THREE.SphereGeometry(0.05, 10, 8).scale(1, 1.4, 1).translate(0, -0.05, 0);
+    lampKit.iron = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.5 });
+    lampKit.glassMat = new THREE.MeshStandardMaterial({ color: 0xf2e7d4, emissive: 0xffb062, emissiveIntensity: 0.25, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide });
+    lampKit.post = new Map();
+    // avenue lantern: bell shade over a frosted glass bowl (origin at the arm end)
+    lampKit.shade = mergeColored([[lathe([[0.03, 0.02], [0.03, -0.04], [0.1, -0.08], [0.24, -0.17], [0.33, -0.24], [0.345, -0.27], [0.33, -0.27], [0.02, -0.12]], 20), 0x1b2e24],
+        [lathe([[0.025, 0.0], [0.045, 0.02], [0.045, 0.08], [0.0, 0.08]], 10), 0x1b2e24]]);
+    lampKit.bowl = mergeColored([[lathe([[0.3, -0.26], [0.29, -0.31], [0.24, -0.38], [0.15, -0.43], [0.05, -0.455], [0.0, -0.46]], 20), 0xffffff]]);
+    return lampKit;
+}
+// base, post, collars, ladder bar and capital of a lamp post h tall (shared per height)
+function lampPost(h) {
+    const K = lampParts();
+    if (K.post.has(h)) return K.post.get(h);
+    const lathe = pts => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 16);
+    const P = [[lathe([[0.0, 0], [0.24, 0], [0.24, 0.06], [0.2, 0.09], [0.205, 0.14], [0.18, 0.17], [0.17, 0.34], [0.135, 0.4], [0.12, 0.47], [0.1, 0.5], [0.085, 0.56], [0, 0.56]]), 0x1b2e24],
+        [new THREE.CylinderGeometry(0.06, 0.075, h - 1.0, 12).translate(0, 0.56 + (h - 1.0) / 2, 0), 0x1b2e24]];
+    for (const yy of [0.62, h * 0.55, h - 0.62]) P.push([lathe([[0.0, -0.03], [0.085, -0.03], [0.095, 0], [0.085, 0.03], [0, 0.03]]).translate(0, yy, 0), 0x1b2e24]);
+    P.push([new THREE.CylinderGeometry(0.022, 0.022, 0.62, 8).rotateZ(Math.PI / 2).translate(0, h - 0.75, 0), 0x1b2e24]);   // ladder bar
+    for (const s of [-1, 1]) P.push([new THREE.SphereGeometry(0.035, 8, 6).translate(s * 0.31, h - 0.75, 0), 0xb08a3e]);
+    P.push([lathe([[0.0, 0], [0.065, 0], [0.09, 0.08], [0.14, 0.15], [0.16, 0.18], [0.0, 0.18]]).translate(0, h - 0.48, 0), 0x1b2e24]);   // capital under the tray
+    const g = mergeColored(P); K.post.set(h, g); return g;
+}
+function lampClassic(x, z, y = 0, h = 4.1) {
+    y = y || heightAt(x, z);
+    const K = lampParts(), g = new THREE.Group(); g.position.set(x, y, z);
+    mk(g, lampPost(h), K.iron);
+    const L = new THREE.Group(); L.position.set(0, h - 0.05, 0); g.add(L);
+    mk(L, K.lantern, K.iron); mk(L, K.brass, K.iron); mk(L, K.burner, mats.warmWindow);
+    const gl = mk(L, K.glass, K.glassMat); gl.renderOrder = 3;
+    world.add(g);
+    addHalo(x, y + h - 0.05, z, 3.4);
+    addCol(x, z, 0.2, 0.2);
+    lampSpots.push({ x, y: y + h - 0.05, z });
+}
+function lampArm(x, z, side) {
+    // tall street lamp with a swan-neck arm leaning over the road (side: -1 west, +1 east)
+    const y0 = heightAt(x, z), K = lampParts();
+    const g = new THREE.Group(); g.position.set(x, y0, z); g.rotation.y = side > 0 ? Math.PI : 0;
+    const lathe = pts => new THREE.LatheGeometry(pts.map(([r, yy]) => new THREE.Vector2(r, yy)), 16);
+    const P = [[lathe([[0.0, 0], [0.26, 0], [0.26, 0.07], [0.21, 0.1], [0.2, 0.55], [0.16, 0.62], [0.12, 0.7], [0, 0.7]]), 0x1b2e24],
+        [new THREE.CylinderGeometry(0.085, 0.12, 5.6, 12).translate(0, 3.4, 0), 0x1b2e24],
+        [lathe([[0.0, -0.04], [0.13, -0.04], [0.14, 0], [0.13, 0.04], [0, 0.04]]).translate(0, 6.2, 0), 0x1b2e24],
+        [new THREE.TorusGeometry(0.7, 0.045, 8, 20, Math.PI).translate(0.7, 6.2, 0), 0x1b2e24],
+        [new THREE.SphereGeometry(0.06, 8, 6).translate(0, 6.27, 0), 0xb08a3e]];
+    mk(g, mergeColored(P), K.iron);
+    const H = new THREE.Group(); H.position.set(1.4, 6.18, 0); g.add(H);
+    mk(H, K.shade, K.iron);
+    const b = mk(H, K.bowl, K.glassMat); b.renderOrder = 3;
+    mk(H, K.burner, mats.warmWindow, 0, -0.2, 0);
+    world.add(g);
+    const dir = side > 0 ? -1 : 1;
+    addHalo(x + dir * 1.4, y0 + 5.82, z, 3.8);
+    addCol(x, z, 0.2, 0.2);
+    lampSpots.push({ x: x + dir * 1.4, y: y0 + 5.82, z });
+}
+// stone planter: a box with a plinth and a coping round the top, soil inside, and a clipped box ball (lumpy, not a
+// polyhedron) set in it
+let _topiary = null;
+function placePlanter(x, z) {
+    const y = heightAt(x, z);
+    bx(world, 1.36, 0.08, 1.36, mats.dressed, x, y + 0.04, z);                                   // plinth
+    bx(world, 1.26, 0.44, 1.26, mats.limestone, x, y + 0.3, z);
+    for (const [a, b, c, d] of [[-0.7, 0.7, -0.7, -0.55], [-0.7, 0.7, 0.55, 0.7], [-0.7, -0.55, -0.55, 0.55], [0.55, 0.7, -0.55, 0.55]])
+        slab(world, x + a, x + b, y + 0.52, y + 0.58, z + c, z + d, mats.dressed);              // coping
+    slab(world, x - 0.55, x + 0.55, y + 0.5, y + 0.535, z - 0.55, z + 0.55, mats.soil || (mats.soil = std(0x0c0907, { roughness: 1 })));
+    if (!_topiary) {
+        _topiary = new THREE.IcosahedronGeometry(0.58, 3);
+        const p = _topiary.attributes.position, v = new THREE.Vector3();
+        for (let i = 0; i < p.count; i++) {
+            v.fromBufferAttribute(p, i); const n = v.clone().normalize();
+            const k = 1 + 0.07 * (vnoise(n.x * 3.1 + n.y * 1.7 + 5, n.z * 3.3 - n.y * 2.1) - 0.5) * 2 + 0.03 * (vnoise(n.x * 9 + 2, n.z * 9 + n.y * 7) - 0.5) * 2;
+            p.setXYZ(i, v.x * k, v.y * k * 0.86, v.z * k);
+        }
+        _topiary.computeVertexNormals();
+    }
+    mk(world, _topiary, mats.hedge, x, y + 1.02, z);
+    addCol(x, z, 0.65, 0.65);
+}
+// a bronze lion's mask for the wall fountain, the spout in its mouth (verdigris)
+function lionMask() {
+    const S = (r, x, y, z, sx, sy, sz) => pPart(new THREE.SphereGeometry(r, 12, 10), x, y, z, 0, 0, 0, sx, sy, sz);
+    const mane = new THREE.TorusGeometry(0.15, 0.075, 10, 24), mp = mane.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < mp.count; i++) { v.fromBufferAttribute(mp, i); const a = Math.atan2(v.y, v.x), k = 1 + 0.18 * Math.abs(Math.sin(a * 7)); mp.setXYZ(i, v.x * (0.95 + 0.08 * Math.abs(Math.sin(a * 7))), v.y * (0.95 + 0.08 * Math.abs(Math.sin(a * 7))), v.z * k); }
+    mane.computeVertexNormals();
+    const P = [pPart(mane, 0, 1.38, 0.16, 0, 0, 0, 1, 1.12, 0.55), S(0.12, 0, 1.37, 0.2, 1, 1.15, 0.7), S(0.065, 0, 1.31, 0.27, 1.15, 0.8, 0.85),
+        S(0.03, 0, 1.36, 0.315, 1.3, 0.8, 0.9), S(0.034, -0.048, 1.425, 0.265, 1.1, 0.75, 0.9), S(0.034, 0.048, 1.425, 0.265, 1.1, 0.75, 0.9),
+        S(0.03, -0.1, 1.5, 0.19, 1, 1.1, 0.7), S(0.03, 0.1, 1.5, 0.19, 1, 1.1, 0.7)];
+    return mergeColored(P.map(g => [g, 0x2f5446]));
 }
 // A cast-iron litter bin that is really a bin: an open drum you can see into, a liner bag folded over the rim,
 // rubbish inside at varying levels, a cast foot, banding and a small enamel plate.
@@ -2358,15 +2535,30 @@ function placeBin(x, z, y = 0) {
     binMesh(world, x, y, z);
     addCol(x, z, 0.3, 0.3);
 }
-function placeBollard(x, z, y, h = 0.5) {
-    mk(world, new THREE.CylinderGeometry(0.13, 0.15, h, 8), mats.darkWood, x, y + h / 2, z);
-    mk(world, new THREE.CylinderGeometry(0.14, 0.14, 0.07, 8), mats.whiteTrim, x, y + h + 0.03, z);
+// folding bistro chair: tubular steel legs (the back pair rising into the back posts), a slatted seat, a curved
+// two-band back; painted dark green. One shared geometry.
+let _bistro = null;
+function bistroChair() {
+    if (_bistro) return _bistro;
+    const V = (x, y, z) => new THREE.Vector3(x, y, z), P = [], r = 0.012;
+    for (const s of [-1, 1]) {
+        P.push(pLimb(V(s * 0.2, 0, 0.2), V(s * 0.185, 0.45, 0.17), r, r, 6));
+        P.push(pLimb(V(s * 0.2, 0, -0.21), V(s * 0.18, 0.45, -0.18), r, r, 6), pLimb(V(s * 0.18, 0.45, -0.18), V(s * 0.175, 0.86, -0.25), r, r, 6));
+        P.push(pLimb(V(s * 0.19, 0.44, 0.18), V(s * 0.185, 0.44, -0.18), r, r, 6));
+    }
+    P.push(pLimb(V(-0.19, 0.44, 0.18), V(0.19, 0.44, 0.18), r, r, 6), pLimb(V(-0.185, 0.44, -0.18), V(0.185, 0.44, -0.18), r, r, 6));
+    for (let i = 0; i < 6; i++) P.push(pPart(new THREE.BoxGeometry(0.035, 0.012, 0.38), -0.16 + i * 0.064, 0.457, 0));
+    for (const [y, zz] of [[0.64, -0.21], [0.8, -0.235]]) {
+        const pts = [-1, -0.5, 0, 0.5, 1].map(t => V(t * 0.178, y, zz - 0.04 * (1 - t * t)));
+        for (let i = 0; i < 4; i++) P.push(pPart(new THREE.BoxGeometry(0.01, 0.07, 1), (pts[i].x + pts[i + 1].x) / 2, y, (pts[i].z + pts[i + 1].z) / 2, 0, Math.atan2(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z), 0, 1, 1, pts[i].distanceTo(pts[i + 1])));
+    }
+    return (_bistro = mergeColored(P.map(g => [g, 0x22392e])));
 }
-function placePlanter(x, z) {
-    const y = heightAt(x, z);
-    bx(world, 1.3, 0.55, 1.3, mats.limestone, x, y + 0.28, z);
-    const s = mk(world, new THREE.DodecahedronGeometry(0.6, 0), mats.hedge, x, y + 0.85, z); s.scale.set(1, 0.8, 1);
-    addCol(x, z, 0.65, 0.65);
+// cast-iron mooring bollard on the wharf: a turned post with a waist the rope sits in and a flared, domed head
+let _bollardGeo = null;
+function placeBollard(x, z, y) {
+    if (!_bollardGeo) _bollardGeo = new THREE.LatheGeometry([[0, 0], [0.17, 0], [0.17, 0.035], [0.14, 0.06], [0.115, 0.13], [0.11, 0.3], [0.125, 0.38], [0.16, 0.43], [0.165, 0.46], [0.15, 0.49], [0.09, 0.525], [0, 0.535]].map(([r, h]) => new THREE.Vector2(r, h)), 20);
+    mk(world, _bollardGeo, mats.darkIron, x, y, z);
 }
 // City bike, long axis on local x. 'lean' tilts it about that axis (positive → towards local +z) so it rests on a rail,
 // wall or stand; 'steer' turns the bars. The tilt pivots on the tyre contact line: the wheels stay on the ground.
@@ -2447,31 +2639,201 @@ function bikeRack(x, z, n, ry = 0) {
     }
     addCol(x, z, 0.4, n * 0.475, ry);
 }
+// ---------- people ----------
+// Built the way a figure is put together: a coat turned on a lathe (oval in plan, waisted, shoulders sloping into
+// a collar), buttons and pocket flaps on it; legs in trousers with shoes on the ground; arms in two parts (upper arm,
+// forearm and hand) hanging from the shoulders; a head with a tapered jaw, ears, nose, eyes and brows under hair cut
+// back from the forehead (or a beret or flat cap). Each person is a few vertex-coloured meshes in one material.
 const personMats = {};
+const PK = {};
+function personKit() {
+    if (PK.head) return PK;
+    PK.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 });
+    PK.prof = [[0.236, 0.5], [0.224, 0.62], [0.205, 0.8], [0.192, 0.92], [0.179, 1.03], [0.186, 1.14], [0.199, 1.26], [0.205, 1.35], [0.2, 1.405], [0.172, 1.44], [0.118, 1.466], [0.064, 1.481], [0.05, 1.49]];
+    const h = new THREE.SphereGeometry(1, 16, 12), p = h.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+        let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        const jaw = y < 0 ? 1 - 0.24 * y * y : 1;                       // the jaw narrows to the chin
+        x *= jaw; z *= jaw * (z > 0 ? 0.96 : (y > 0 ? 1.06 : 1));     // flatter face, fuller crown at the back
+        p.setXYZ(i, x * 0.078, y * 0.104 + (y < -0.6 ? 0.006 : 0), z * 0.094 + (y < -0.4 && z > 0 ? 0.006 : 0));
+    }
+    h.computeVertexNormals(); PK.head = h;
+    return PK;
+}
+// a part placed by position / rotation / scale (returns a transformed copy)
+function pPart(geo, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
+    return geo.clone().applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz)));
+}
+// a tapered cylinder between two points (r0 at a, r1 at b)
+function pLimb(a, b, r0, r1, seg = 8) {
+    const d = new THREE.Vector3().subVectors(b, a), L = d.length();
+    const g = new THREE.CylinderGeometry(r1, r0, L, seg);
+    return g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()), new THREE.Vector3(1, 1, 1)));
+}
+// elbow / knee of a two-bone limb from shoulder S to hand H (lengths a, b), bent towards 'pole'
+function pJoint(S, H, a, b, pole) {
+    const d = Math.min(S.distanceTo(H), a + b - 0.002), u = new THREE.Vector3().subVectors(H, S).normalize();
+    const x = (a * a - b * b + d * d) / (2 * d), hh = Math.sqrt(Math.max(0, a * a - x * x));
+    const pp = pole.clone().addScaledVector(u, -pole.dot(u)).normalize();
+    return S.clone().addScaledVector(u, x).addScaledVector(pp, hh);
+}
+// who this is: skin, hair, clothes, hat (all from the spot, so the town is the same each visit)
+function personLook(x, z, coat) {
+    const hv = k => hash2(x * 12.9898 + k * 7.13 + 0.37, z * 78.233 - k * 3.71 + 0.11);
+    const female = hv(1) < 0.45, old = hv(2) < 0.25;
+    const hair = old ? [0x9a9893, 0xbdb7ac, 0x7d7b77][Math.floor(hv(3) * 2.999)] : [0x1b1511, 0x34261b, 0x4f3826, 0x7a5a3c, 0xa98252][Math.floor(hv(3) * 4.999)];
+    const hatR = hv(4);
+    return {
+        female, old, hair, coat,
+        skin: [0xeac7aa, 0xdcb391, 0xc9986f, 0xa9744e, 0x7b5236, 0xf1d3bd][Math.floor(hv(5) * 5.999)],
+        trousers: [0x1d1f22, 0x272b33, 0x312d29, 0x3b3f46, 0x221e1a][Math.floor(hv(6) * 4.999)],
+        shoes: [0x141110, 0x2a1c13, 0x3a281a][Math.floor(hv(7) * 2.999)],
+        scarf: hv(8) < 0.4 ? [0x7a2228, 0xbcae84, 0x2f4a6a, 0x565c38, 0x96928c, 0xa84a2a][Math.floor(hv(9) * 5.999)] : null,
+        gloves: hv(10) < 0.3 ? 0x1c1612 : null,
+        hat: hatR < 0.14 ? 'beret' : hatR < (female ? 0.16 : 0.3) ? 'cap' : null,
+        hatCol: [0x1a1d24, 0x2b2420, 0x4a1c22, 0x2e3432][Math.floor(hv(11) * 3.999)],
+        longHair: female && hv(12) < 0.7, bald: !female && old && hv(13) < 0.5,
+        jacket: hv(14) < 0.3, umbCol: [0x16181c, 0x1f2a44, 0x5a1e22, 0x2d3a2e, 0x3a3532][Math.floor(hv(15) * 4.999)],
+        scale: female ? 0.92 + 0.05 * hv(16) : 0.96 + 0.06 * hv(16)
+    };
+}
+const shade = (hex, k) => new THREE.Color(hex).multiplyScalar(k).getHex();
+// head, neck, face, hair and hat with the head's centre at (0, hy, 0), facing +z
+function headParts(P, look, hy) {
+    const K = personKit(), S = new THREE.SphereGeometry(1, 8, 6), hc = look.hair;
+    P.push([pPart(K.head, 0, hy, 0), look.skin]);
+    P.push([pPart(new THREE.CylinderGeometry(0.046, 0.052, 0.12, 8), 0, hy - 0.115, -0.008), look.skin]);
+    [-1, 1].forEach(s => {
+        P.push([pPart(S, s * 0.076, hy, -0.004, 0, 0, 0, 0.012, 0.026, 0.017), shade(look.skin, 0.92)]);     // ears
+        P.push([pPart(S, s * 0.029, hy + 0.019, 0.084, 0, 0, 0, 0.011, 0.007, 0.005), 0x241a14]);            // eyes
+        P.push([pPart(new THREE.BoxGeometry(0.028, 0.006, 0.008), s * 0.03, hy + 0.04, 0.083, 0, 0, s * -0.08), shade(hc, 0.85)]);   // brows
+    });
+    P.push([pPart(new THREE.ConeGeometry(0.014, 0.038, 5), 0, hy - 0.004, 0.095, 1.35, 0, 0), shade(look.skin, 0.96)]);   // nose
+    P.push([pPart(new THREE.BoxGeometry(0.03, 0.007, 0.008), 0, hy - 0.042, 0.083), shade(look.skin, 0.72)]);              // lips
+    if (look.bald) P.push([pPart(new THREE.SphereGeometry(1, 16, 4, 0, Math.PI * 2, 1.25, 0.55), 0, hy + 0.003, -0.006, -0.67, 0, 0, 0.083, 0.108, 0.098), hc]);
+    else P.push([pPart(new THREE.SphereGeometry(1, 18, 9, 0, Math.PI * 2, 0, look.longHair ? 1.82 : 1.74), 0, hy + 0.005, -0.006, look.longHair ? -0.62 : -0.67, 0, 0, 0.086, 0.112, 0.101), hc]);
+    if (look.longHair) P.push([pPart(new THREE.CylinderGeometry(0.088, 0.104, 0.26, 12, 1, true, Math.PI / 2 + 0.45, Math.PI - 0.9), 0, hy - 0.1, -0.01), hc]);
+    if (look.hat === 'beret') P.push([pPart(new THREE.SphereGeometry(0.11, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0.012, hy + 0.088, -0.012, -0.12, 0, 0.16, 1, 0.34, 1), look.hatCol]);
+    if (look.hat === 'cap') {
+        P.push([pPart(new THREE.SphereGeometry(0.1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0, hy + 0.078, -0.008, -0.06, 0, 0, 1, 0.46, 1.08), look.hatCol]);
+        P.push([pPart(new THREE.CylinderGeometry(0.1, 0.1, 0.008, 12, 1, false, -0.95, 1.9), 0, hy + 0.076, 0.03, 0.2, 0, 0, 1, 1, 0.8), shade(look.hatCol, 0.8)]);
+    }
+}
+// the coat from the hem up to the collar (oval in plan), its buttons, pocket flaps and collar; scarf if any
+function torsoParts(P, look, hem, y0 = 0) {
+    const K = personKit(), pts = [];
+    for (let i = 0; i < K.prof.length; i++) {
+        const [r, y] = K.prof[i];
+        if (y < hem) { const [r2, y2] = K.prof[i + 1]; if (y2 > hem) pts.push(new THREE.Vector2(r + (r2 - r) * (hem - y) / (y2 - y), hem - y0)); continue; }
+        pts.push(new THREE.Vector2(r, y - y0));
+    }
+    P.push([new THREE.LatheGeometry(pts, 16).scale(1, 1, 0.64), look.coat]);
+    const dk = shade(look.coat, 0.55);
+    const rAt = y => { for (let i = 0; i < K.prof.length - 1; i++) { const [r, a] = K.prof[i], [r2, b] = K.prof[i + 1]; if (y >= a && y <= b) return r + (r2 - r) * (y - a) / (b - a); } return 0.2; };
+    for (let y = Math.max(hem + 0.12, 0.78); y < 1.33; y += 0.15) P.push([pPart(new THREE.SphereGeometry(0.011, 6, 4), 0, y - y0, rAt(y) * 0.64 + 0.003), dk]);
+    if (hem < 0.8) [-1, 1].forEach(s => P.push([pPart(new THREE.BoxGeometry(0.12, 0.035, 0.012), s * 0.115, 0.88 - y0, rAt(0.88) * 0.64 * Math.cos(0.55) + 0.006, -0.05, s * 0.5, 0), shade(look.coat, 0.85)]));
+    P.push([pPart(new THREE.TorusGeometry(0.072, 0.024, 6, 18), 0, 1.474 - y0, -0.006, Math.PI / 2 - 0.22, 0, 0, 1, 0.92, 1), shade(look.coat, 0.9)]);   // collar, higher at the back
+    if (look.scarf) {
+        P.push([pPart(new THREE.TorusGeometry(0.06, 0.03, 6, 16), 0, 1.5 - y0, 0, Math.PI / 2, 0, 0, 1, 0.9, 1), look.scarf]);
+        P.push([pPart(new THREE.BoxGeometry(0.07, 0.26, 0.022), 0.05, 1.36 - y0, rAt(1.36) * 0.64 + 0.012, -0.08, 0, 0.06), look.scarf]);
+    }
+}
+function legParts(P, look) {
+    const S = new THREE.SphereGeometry(1, 10, 6), shoe = pPart(S, 0, -0.815, 0.04, 0, 0, 0, 0.049, 0.05, 0.13), sp = shoe.attributes.position;
+    for (let i = 0; i < sp.count; i++) if (sp.getY(i) < -0.86) sp.setY(i, -0.86);   // flat sole on the ground
+    P.push([new THREE.CylinderGeometry(0.058, 0.075, 0.8, 8).translate(0, -0.4, 0), look.trousers], [shoe, look.shoes]);
+}
+function handPart(P, look, y) {
+    P.push([pPart(new THREE.SphereGeometry(1, 8, 6), 0, y, 0.006, 0, 0, 0, 0.024, 0.062, 0.043), look.gloves || look.skin]);
+}
+// umbrella: eight ribs, taut gores (flat between ribs) whose hem rises between the rib tips, ferrules, shaft and a
+// crook handle; built from the grip (origin) up its shaft (+y), canopy apex at 'len'
+function umbrellaParts(P, look, len) {
+    const N = 8, R = 0.52, D = 0.27, TS = 6, AS = 64, pos = [], col = new THREE.Color(look.umbCol), under = col.clone().multiplyScalar(0.6);
+    const pt = (t, th) => {
+        const g = 2 * Math.PI / N, dlt = ((th % g) + g) % g - g / 2, poly = Math.cos(Math.PI / N) / Math.cos(dlt);
+        const rho = R * t * poly, y = len - D * Math.pow(t, 1.7) + 0.04 * Math.pow(t, 6) * (1 - poly) / (1 - Math.cos(Math.PI / N));
+        return [rho * Math.sin(th), y, rho * Math.cos(th)];
+    };
+    const tris = [];
+    for (let i = 0; i < TS; i++) for (let j = 0; j < AS; j++) {
+        const t0 = i / TS, t1 = (i + 1) / TS, a0 = j / AS * Math.PI * 2, a1 = (j + 1) / AS * Math.PI * 2;
+        const A = pt(t0, a0), B = pt(t1, a0), C = pt(t1, a1), Dd = pt(t0, a1);
+        tris.push([A, C, B], [A, Dd, C]);
+    }
+    const top = [], bot = [];
+    for (const [a, b, c] of tris) { top.push(...a, ...b, ...c); bot.push(...a, ...c, ...b); }
+    const mkG = (arr, off) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); g.computeVertexNormals(); if (off) g.translate(0, off, 0); return g; };
+    P.push([mkG(top), look.umbCol], [mkG(bot, -0.004), under.getHex()]);
+    for (let k = 0; k < N; k++) {
+        const th = k / N * Math.PI * 2, a = pt(0.12, th), b = pt(0.55, th), c = pt(1, th);
+        const v = q => new THREE.Vector3(q[0], q[1] - 0.008, q[2]);
+        P.push([pLimb(v(a), v(b), 0.004, 0.004, 4), 0x2a2c2e], [pLimb(v(b), v(c), 0.004, 0.0035, 4), 0x2a2c2e]);
+        P.push([pPart(new THREE.SphereGeometry(0.008, 5, 4), c[0], c[1] - 0.006, c[2]), 0xb7b9bb]);
+    }
+    P.push([new THREE.CylinderGeometry(0.0065, 0.0065, len + 0.08, 6).translate(0, (len - 0.08) / 2, 0), 0x2e3033]);
+    P.push([new THREE.CylinderGeometry(0.004, 0.006, 0.07, 6).translate(0, len + 0.035, 0), 0xb7b9bb]);
+    P.push([new THREE.CylinderGeometry(0.013, 0.013, 0.13, 8).translate(0, -0.035, 0), 0x4a2e1c]);                      // grip
+    P.push([pPart(new THREE.TorusGeometry(0.036, 0.011, 6, 12, Math.PI), 0.036, -0.1, 0, 0, 0, Math.PI), 0x4a2e1c]);    // crook
+}
+function colouredMesh(parent, parts, x = 0, y = 0, z = 0) {
+    const m = mk(parent, mergeColored(parts), personKit().mat, x, y, z); m.castShadow = true; m.receiveShadow = true; return m;
+}
 function createPerson(x, y, z, coat, ry = 0, umbrella = false, simple = false) {
     y = y || heightAt(x, z);
+    const look = personLook(x, z, coat);
     const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry;
-    g.scale.setScalar(0.92 + 0.1 * hash2(x * 3.1, z * 1.7));          // 1.60 - 1.77 m tall, not everyone the same
-    const cm = personMats[coat] || (personMats[coat] = std(coat, { roughness: 0.9 }));
-    const skin = personMats.skin || (personMats.skin = std(0xc8b4a0));
-    const dark = personMats.dark || (personMats.dark = std(0x16181a));
+    g.scale.setScalar(look.scale);                                     // 1.58 - 1.75 m: not everyone the same
+    const body = [];
+    torsoParts(body, look, look.jacket ? 0.74 : 0.5);
+    headParts(body, look, 1.615);
     // legs and arms hang from hip and shoulder pivots, so a walker can swing them
-    const limb = (px, py, len, r, mat) => { const p = new THREE.Group(); p.position.set(px, py, 0); g.add(p); mk(p, new THREE.CylinderGeometry(r, r * 0.9, len, 6).translate(0, -len / 2, 0), mat); return p; };
-    const legs = [limb(-0.09, 0.84, 0.84, 0.07, dark), limb(0.09, 0.84, 0.84, 0.07, dark)];
-    mk(g, new THREE.CylinderGeometry(0.19, 0.26, 0.9, 8), cm, 0, 1.0, 0);                        // coat, to the knee
-    mk(g, new THREE.CylinderGeometry(0.05, 0.06, 0.12, 6), skin, 0, 1.49, 0);                      // neck
-    const arms = [limb(-0.25, 1.4, 0.66, 0.05, cm), limb(0.25, 1.4, 0.66, 0.05, cm)];
-    mk(g, new THREE.SphereGeometry(0.11, 10, 8), skin, 0, 1.62, 0);
-    mk(g, new THREE.SphereGeometry(0.118, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), dark, 0, 1.65, 0);   // hair / cap
+    const legs = [-1, 1].map(s => { const p = new THREE.Group(); p.position.set(s * 0.095, 0.86, 0); g.add(p); const L = []; legParts(L, look); colouredMesh(p, L); return p; });
+    const arms = [-1, 1].map(s => {
+        const p = new THREE.Group(); p.position.set(s * 0.2, 1.375, 0); p.rotation.z = s * 0.12; g.add(p);
+        colouredMesh(p, [[new THREE.SphereGeometry(0.054, 8, 6).translate(0, -0.012, 0), coat], [new THREE.CylinderGeometry(0.054, 0.05, 0.31, 8).translate(0, -0.155, 0), coat]]);
+        const e = new THREE.Group(); e.position.set(0, -0.3, 0); e.rotation.x = -0.15; p.add(e);
+        const F = [[new THREE.CylinderGeometry(0.05, 0.047, 0.24, 8).translate(0, -0.12, 0), coat], [new THREE.CylinderGeometry(0.051, 0.051, 0.03, 8).translate(0, -0.235, 0), shade(coat, 0.8)]];
+        handPart(F, look, -0.3); colouredMesh(e, F);
+        p.userData.elbow = e; return p;
+    });
     if (umbrella) {
-        arms[1].rotation.x = -1.2; arms[1].scale.y = 0.62;                                              // elbow bent, hand at the shaft
-        mk(g, new THREE.CylinderGeometry(0.015, 0.015, 0.95, 4), dark, 0.25, 1.68, 0.38);
-        mk(g, new THREE.ConeGeometry(0.62, 0.28, 12), personMats.umb || (personMats.umb = std(0x2a2f3a)), 0.25, 2.2, 0.38);
+        // forearm raised in front of the chest, the hand round the shaft just above the crook
+        const A = arms[1], E = A.userData.elbow;
+        A.rotation.set(-0.32, 0, 0.06); E.rotation.set(-1.75, 0, -0.32);
+        g.updateMatrixWorld(true);
+        const hand = g.worldToLocal(E.localToWorld(new THREE.Vector3(0, -0.3, 0.006)));
+        const apex = new THREE.Vector3(0.03, 2.08, 0.06), dir = new THREE.Vector3().subVectors(apex, hand), U = [];
+        umbrellaParts(U, look, dir.length());
+        const m = new THREE.Matrix4().compose(hand, new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()), new THREE.Vector3(1, 1, 1));
+        U.forEach(u => { u[0] = u[0].applyMatrix4(m); body.push(u); });
     }
+    colouredMesh(g, body);
     g.userData.legs = legs; g.userData.arms = arms;
     world.add(g);
     if (!simple) addCol(x, z, 0.25, 0.25);
     return g;
+}
+// a driver in the seat (car frame: x forward, z right), hips at H, hands on the wheel at W[0], W[1]
+function driverParts(P, seed, H, recline, W) {
+    const look = personLook(seed, seed * 1.7, [0x2b2f36, 0x3a2a24, 0x23282a, 0x3e3a33][Math.floor(hash2(seed, 3.3) * 3.999)]);
+    const k = 0.95, Q = [];
+    // torso and head in the person's own frame (hips at the origin), leaning back with the seat
+    torsoParts(Q, look, 0.86, 0.86); headParts(Q, look, 1.615 - 0.86);
+    const tilt = new THREE.Matrix4().compose(new THREE.Vector3(), new THREE.Quaternion().setFromEuler(new THREE.Euler(-recline, 0, 0)), new THREE.Vector3(k, k, k));
+    Q.forEach(q => q[0].applyMatrix4(tilt));
+    const toCar = new THREE.Matrix4().compose(H, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, 0)), new THREE.Vector3(1, 1, 1));
+    Q.forEach(q => { q[0].applyMatrix4(toCar); P.push(q); });
+    // shoulders (car frame), arms to the wheel, thighs forward and shins down to the pedals
+    const sh = new THREE.Vector3(0, 0.515 * k, 0).applyAxisAngle(new THREE.Vector3(0, 0, 1), recline);
+    [-1, 1].forEach((s, i) => {
+        const S = new THREE.Vector3(H.x + sh.x, H.y + sh.y, H.z + s * 0.205 * k), Wp = W[i];
+        const E = pJoint(S, Wp, 0.3 * k, 0.3 * k, new THREE.Vector3(-0.3, -1, s * 0.6));
+        P.push([pLimb(S, E, 0.054, 0.05), look.coat], [pLimb(E, Wp, 0.05, 0.046), look.coat], [new THREE.SphereGeometry(0.054, 8, 6).translate(S.x, S.y - 0.012, S.z), look.coat]);
+        P.push([pPart(new THREE.SphereGeometry(1, 8, 6), Wp.x, Wp.y, Wp.z, 0, 0, 0, 0.05, 0.036, 0.044), look.gloves || look.skin]);
+        const hip = new THREE.Vector3(H.x, H.y, H.z + s * 0.095), knee = new THREE.Vector3(H.x + 0.44, H.y + 0.08, H.z + s * 0.11), ank = new THREE.Vector3(H.x + 0.62, H.y - 0.3, H.z + s * 0.1);
+        P.push([pLimb(hip, knee, 0.075, 0.062), look.trousers], [pLimb(knee, ank, 0.06, 0.055), look.trousers]);
+    });
 }
 // Merge every mesh of a moving group into one mesh per material (in the group's own space): a detailed boat or car
 // stays one draw call per material instead of dozens.
@@ -2483,8 +2845,9 @@ function mergeByMaterial(group) {
         const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
         g.applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld));
         let b = buckets.get(o.material.uuid);
-        if (!b) { b = { mat: o.material, p: [], n: [], u: [] }; buckets.set(o.material.uuid, b); }
+        if (!b) { b = { mat: o.material, p: [], n: [], u: [], c: [] }; buckets.set(o.material.uuid, b); }
         b.p.push(g.attributes.position.array); b.n.push(g.attributes.normal.array);
+        if (b.mat.vertexColors) b.c.push(g.attributes.color ? g.attributes.color.array : new Float32Array(g.attributes.position.count * 3).fill(1));
         b.u.push(g.attributes.uv ? g.attributes.uv.array : new Float32Array(g.attributes.position.count * 2));
         g.dispose(); o.parent.remove(o);
     }
@@ -2494,6 +2857,7 @@ function mergeByMaterial(group) {
         geo.setAttribute('position', new THREE.BufferAttribute(cat(b.p), 3));
         geo.setAttribute('normal', new THREE.BufferAttribute(cat(b.n), 3));
         geo.setAttribute('uv', new THREE.BufferAttribute(cat(b.u), 2));
+        if (b.mat.vertexColors) geo.setAttribute('color', new THREE.BufferAttribute(cat(b.c), 3));
         const mesh = new THREE.Mesh(geo, b.mat); mesh.castShadow = true; mesh.receiveShadow = true; mesh.userData.noBake = true;
         group.add(mesh);
     }
@@ -2782,11 +3146,16 @@ function carParts() {
     K.tyre = {}; K.wheel = {};
     for (const t in CAR_TYPES) { const T = CAR_TYPES[t]; K.tyre[t] = tyreGeo(T.r, T.tw); K.wheel[t] = wheelGeo(T.r, T.tw); }
     K.nut = new THREE.CylinderGeometry(0.012, 0.012, 0.02, 6).rotateX(Math.PI / 2);
-    K.mirror = new THREE.SphereGeometry(0.07, 10, 6).scale(0.75, 0.85, 1.25);
+    // door mirror housing: a rounded box (outward x height) drawn back into a shell, the glass on its rear face
+    const ms = new THREE.Shape(), mw = 0.095, mhh = 0.052, mr = 0.035;
+    ms.moveTo(-mw + mr, -mhh); ms.lineTo(mw - mr, -mhh); ms.quadraticCurveTo(mw, -mhh, mw, -mhh + mr); ms.lineTo(mw, mhh - mr * 0.6); ms.quadraticCurveTo(mw, mhh, mw - mr, mhh);
+    ms.lineTo(-mw + mr, mhh); ms.quadraticCurveTo(-mw, mhh, -mw, mhh - mr); ms.lineTo(-mw, -mhh + mr); ms.quadraticCurveTo(-mw, -mhh, -mw + mr, -mhh);
+    K.mirror = new THREE.ExtrudeGeometry(ms, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.016, bevelSize: 0.012, bevelSegments: 3, curveSegments: 4 }).translate(0, 0, -0.025).rotateY(Math.PI / 2);
+    K.trimSilver = std(0xa9adb0, { roughness: 0.42, metalness: 0.35 }); K.vent = new THREE.BoxGeometry(0.075, 0.03, 0.012); K.steelGrey = std(0x878a8d, { roughness: 0.45, metalness: 0.5 });
     K.wheelRim = new THREE.TorusGeometry(0.17, 0.016, 6, 22);
     // chassis between the arches: floor pan, inner wings and sump, so nothing shows through under the body
     K.chassis = {};
-    for (const t in CAR_TYPES) { const T = CAR_TYPES[t], R = T.r + 0.075; K.chassis[t] = new THREE.BoxGeometry(T.xF - T.xR + 2 * R, 0.48, 2 * (T.track - T.tw / 2 - 0.025)).translate((T.xF + T.xR) / 2, 0.4, 0); }
+    for (const t in CAR_TYPES) { const T = CAR_TYPES[t], R = T.r + 0.075; K.chassis[t] = new THREE.BoxGeometry(T.xF - T.xR + 2 * R, 0.26, 2 * (T.track - T.tw / 2 - 0.025)).translate((T.xF + T.xR) / 2, 0.29, 0); }   // floor pan at 0.42
     return K;
 }
 const CAR_PICK = ['hatch', 'hatch', 'saloon', 'saloon', 'estate'];
@@ -2806,17 +3175,19 @@ function createCar(x, z, ry, color, simple = false, type) {
     for (const [wx, s] of [[T.xF, 1], [T.xF, -1], [T.xR, 1], [T.xR, -1]]) {
         const wg = new THREE.Group(); wg.position.set(wx, T.r, s * T.track); if (wx > 0) wg.rotation.y = steer; g.add(wg);
         const tg = mk(wg, K.tyre[type], mats.tire); if (s < 0) tg.rotation.y = Math.PI;
-        const wm = mk(wg, K.wheel[type], v > 0.45 ? K.steel : K.black); if (s < 0) wm.rotation.y = Math.PI;
+        const wm = mk(wg, K.wheel[type], v > 0.45 ? K.trimSilver : K.steelGrey); if (s < 0) wm.rotation.y = Math.PI;   // plastic trim or painted steel
         for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + 0.4; mk(wg, K.nut, K.chrome, Math.cos(a) * 0.05, Math.sin(a) * 0.05, s * (T.tw / 2 - 0.03)); }
+        for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; mk(wg, K.vent, K.black, Math.cos(a) * 0.135, Math.sin(a) * 0.135, s * (T.tw / 2 - 0.017)).rotation.z = a; }   // cooling vents in the trim
         mk(wg, new THREE.CylinderGeometry(0.11, 0.11, 0.05, 14).rotateX(Math.PI / 2), K.under, 0, 0, -s * 0.03);   // brake drum
     }
     // door mirrors on the door at the front of the side glass, handles, wipers, plates, exhaust, aerial
     const top = S.top, x0 = T.side[0][0] - 0.07;
     for (const s of [-1, 1]) {
         const yb = top(x0), hw = carHalfW(T, x0) * carSide(yb);
-        strut(g, [x0, yb + 0.03, s * (hw - 0.04)], [x0 - 0.02, yb + 0.1, s * (hw + 0.07)], 0.018, K.black, 5);
-        const mh = mk(g, K.mirror, K.black, x0 - 0.04, yb + 0.12, s * (hw + 0.13));
-        mk(g, new THREE.PlaneGeometry(0.16, 0.1).rotateY(-Math.PI / 2), mats.darkWindow, x0 - 0.128, yb + 0.12, s * (hw + 0.13));
+        bx(g, 0.12, 0.075, 0.03, K.black, x0 - 0.02, yb + 0.035, s * (hw + 0.004), 1);                 // sail on the door
+        strut(g, [x0 - 0.03, yb + 0.06, s * (hw + 0.01)], [x0 - 0.04, yb + 0.09, s * (hw + 0.05)], 0.014, K.black, 5);
+        mk(g, K.mirror, K.black, x0 - 0.04, yb + 0.1, s * (hw + 0.135));
+        mk(g, new THREE.PlaneGeometry(0.17, 0.08).rotateY(-Math.PI / 2), mats.darkWindow, x0 - 0.087, yb + 0.1, s * (hw + 0.135));
         const xh = T.doors[1] + 0.16;
         mk(g, new THREE.BoxGeometry(0.16, 0.035, 0.03), K.black, xh, top(xh) - 0.09, s * (carHalfW(T, xh) * carSide(0.82) + 0.01));
     }
@@ -2826,33 +3197,26 @@ function createCar(x, z, ry, color, simple = false, type) {
     const pr = mk(g, new THREE.PlaneGeometry(0.52, 0.11), plateMat(), -T.L / 2 - 0.004, (T.lamps.ty[0] + 0.46) / 2 + 0.02, 0); pr.rotation.y = -Math.PI / 2;
     const ex = mk(g, new THREE.CylinderGeometry(0.028, 0.028, 0.22, 8), K.steel, -T.L / 2 + 0.05, 0.23, 0.42); ex.rotation.z = Math.PI / 2;
     if (v > 0.5) strut(g, [T.ghX[1] + 0.3, top(T.ghX[1] + 0.3) + 0.4, -0.5], [T.ghX[1] + 0.25, top(T.ghX[1] + 0.3) + 0.95, -0.5], 0.004, K.black, 3);
-    if (!simple) {
-        // the cabin: dashboard under the screen, steering wheel on the left, two front seats and a rear bench
-        const xd = T.ghX[0] - 0.6, yb = top(xd);
-        bx(g, 0.55, 0.32, T.W - 0.3, K.trim, xd, yb - 0.08, 0);                                   // dashboard
-        bx(g, 0.3, 0.2, 0.22, K.trim, xd - 0.25, 0.5, 0);                                          // centre console
-        const sw = mk(g, K.wheelRim, K.black, xd - 0.24, yb + 0.1, -0.36); sw.rotation.set(0, Math.PI / 2, 0); sw.rotateX(-0.45);
-        strut(g, [xd - 0.24, yb + 0.1, -0.36], [xd + 0.05, yb - 0.08, -0.36], 0.022, K.black, 6);
-        const xs = xd - 0.72;
-        [-0.36, 0.36].forEach(sz => {
-            bx(g, 0.5, 0.13, 0.48, K.seat, xs + 0.24, 0.58, sz);                                       // cushion
-            const b = bx(g, 0.12, 0.58, 0.48, K.seat, xs, 0.92, sz); b.rotation.z = 0.2;              // back
-            bx(g, 0.1, 0.15, 0.25, K.seat, xs - 0.08, 1.28, sz);                                       // headrest
-        });
-        const xb = Math.max(T.ghX[1] + 0.55, xs - 0.85);
-        bx(g, 0.48, 0.13, T.W - 0.38, K.seat, xb + 0.24, 0.56, 0);
-        const rb = bx(g, 0.12, 0.52, T.W - 0.38, K.seat, xb, 0.86, 0); rb.rotation.z = 0.22;
-    }
+    // the cabin on a floor pan at 0.42: dashboard under the screen, steering wheel on the left, two front seats
+    // (cushion top 0.51, backs reclined) and a rear bench; a driver at the wheel of a car on the move
+    const xd = T.ghX[0] - 0.6, yb = top(xd), xs = xd - 0.72;
+    bx(g, 0.55, 0.32, T.W - 0.3, K.trim, xd, yb - 0.08, 0);                                       // dashboard
+    bx(g, 0.3, 0.12, 0.22, K.trim, xd - 0.25, 0.48, 0);                                            // centre console
+    const sw = mk(g, K.wheelRim, K.black, xd - 0.24, yb + 0.1, -0.36); sw.rotation.set(0, Math.PI / 2, 0); sw.rotateX(-0.45);
+    strut(g, [xd - 0.24, yb + 0.1, -0.36], [xd + 0.05, yb - 0.08, -0.36], 0.022, K.black, 6);
+    [-0.36, 0.36].forEach(sz => {
+        bx(g, 0.5, 0.12, 0.48, K.seat, xs + 0.24, 0.45, sz);                                       // cushion
+        const b = bx(g, 0.12, 0.6, 0.48, K.seat, xs - 0.02, 0.8, sz); b.rotation.z = 0.36;        // back
+        bx(g, 0.1, 0.15, 0.25, K.seat, xs - 0.2, 1.17, sz).rotation.z = 0.36;                      // headrest
+    });
+    const xb = Math.max(T.ghX[1] + 0.55, xs - 0.85);
+    bx(g, 0.48, 0.12, T.W - 0.38, K.seat, xb + 0.24, 0.45, 0);
+    const rb = bx(g, 0.12, 0.52, T.W - 0.38, K.seat, xb, 0.76, 0); rb.rotation.z = 0.22;
     if (simple) {
-        const xd = T.ghX[0] - 0.6, yb = top(xd), xs = xd - 0.72;
-        bx(g, 0.55, 0.32, T.W - 0.3, K.trim, xd, yb - 0.08, 0);
-        [-0.36, 0.36].forEach(sz => { bx(g, 0.5, 0.13, 0.48, K.seat, xs + 0.24, 0.58, sz); const b = bx(g, 0.12, 0.6, 0.48, K.seat, xs, 0.93, sz); b.rotation.z = 0.2; });
-        const sw = mk(g, K.wheelRim, K.black, xd - 0.24, yb + 0.1, -0.36); sw.rotation.set(0, Math.PI / 2, 0); sw.rotateX(-0.45);
-        const coat = std([0x2b2f36, 0x3a2a24, 0x23282a][Math.floor(v * 2.999)], { roughness: 0.9 });
-        const torso = bx(g, 0.26, 0.56, 0.4, coat, xs + 0.12, 0.92, -0.36); torso.rotation.z = 0.16;
-        mk(g, new THREE.SphereGeometry(0.105, 10, 8), personMats.skin || (personMats.skin = std(0xc8b4a0)), xs + 0.2, 1.33, -0.36);
-        strut(g, [xs + 0.22, 1.08, -0.52], [xd - 0.22, yb + 0.08, -0.5], 0.045, coat, 5);
-        strut(g, [xs + 0.22, 1.08, -0.2], [xd - 0.22, yb + 0.1, -0.24], 0.045, coat, 5);
+        const D = [];
+        driverParts(D, Math.floor(v * 97) + 1, new THREE.Vector3(xs + 0.2, 0.56, -0.36), 0.4,
+            [new THREE.Vector3(xd - 0.26, yb + 0.1, -0.52), new THREE.Vector3(xd - 0.26, yb + 0.1, -0.2)]);
+        colouredMesh(g, D);
         if (!headlightMat.value) {
             headlightMat.value = new THREE.SpriteMaterial({ map: glowTexture, color: 0xffe6b8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
             taillightMat.value = new THREE.SpriteMaterial({ map: glowTexture, color: 0xff4a2a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -2909,14 +3273,18 @@ function createBoat(x, z, hullHex, cabinHex, moor = [], side = 1) {
     }
     // cabin with framed windows on both sides and in front, a door aft
     bx(g, 3.2, 0.95, 1.8, cab, -1.0, 1.39, 0);
-    mk(g, new THREE.BoxGeometry(3.36, 0.08, 1.96), B.white, -1.0, 1.9, 0);
-    mk(g, new THREE.BoxGeometry(3.2, 0.06, 1.3), B.white, -1.0, 1.96, 0);
+    if (!B.roof) {                                                   // cambered cabin roof, overhanging a little all round
+        const rs = new THREE.Shape(); rs.moveTo(-0.98, 0); rs.lineTo(0.98, 0); rs.lineTo(0.98, 0.06); rs.quadraticCurveTo(0, 0.2, -0.98, 0.06); rs.closePath();
+        B.roof = new THREE.ExtrudeGeometry(rs, { depth: 3.36, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 2, curveSegments: 10 }).translate(0, 0, -1.68).rotateY(Math.PI / 2);
+    }
+    mk(g, B.roof, B.white, -1.0, 1.86, 0);
     for (const s of [-1, 1]) {
         for (const wx of [-2.1, -1.35, -0.6, 0.15]) {
             mk(g, new THREE.BoxGeometry(0.58, 0.46, 0.02), B.white, wx, 1.5, s * 0.905);
             mk(g, new THREE.BoxGeometry(0.48, 0.36, 0.02), mats.darkWindow, wx, 1.5, s * 0.918);
         }
-        strut(g, [-2.5, 2.04, s * 0.85], [0.4, 2.04, s * 0.85], 0.015, mats.brass, 5);                  // grab rail
+        strut(g, [-2.5, 1.99, s * 0.8], [0.4, 1.99, s * 0.8], 0.015, mats.brass, 5);
+        for (const px of [-2.4, -1.0, 0.3]) strut(g, [px, 1.93, s * 0.8], [px, 1.99, s * 0.8], 0.012, mats.brass, 5);           // rail stanchions                  // grab rail
         mk(g, new THREE.BoxGeometry(0.04, 0.08, 0.04), B.red, 0.62, 1.82, s * 0.8);                      // nav light housing
         mk(g, new THREE.BoxGeometry(0.02, 0.35, 0.5), mats.darkWindow, 0.61, 1.55, s * 0.42);            // front windows
     }
@@ -3034,7 +3402,7 @@ function buildWallFountain(x, z, ry) {
     bx(g, 1.7, 2.3, 0.16, mats.frenchStone, 0, 1.15, 0.08);                                   // back plate…
     const head = new THREE.CylinderGeometry(0.85, 0.85, 0.16, 20, 1, false, -Math.PI / 2, Math.PI); head.rotateX(-Math.PI / 2);
     mk(g, head, mats.frenchStone, 0, 2.3, 0.08);                                              // …with a rounded head
-    mk(g, new THREE.SphereGeometry(0.17, 12, 10), mats.greenIron, 0, 1.36, 0.2).scale.set(1, 1.15, 0.7);   // mask
+    mk(g, lionMask(), lampParts().iron);                                                      // bronze lion's mask
     const sp = new THREE.CylinderGeometry(0.025, 0.025, 0.22, 6); sp.rotateX(Math.PI / 2);
     mk(g, sp, mats.brass, 0, 1.3, 0.33);
     const P = [], V = [], LP = [], SZ = [], gr = 9.8;
@@ -3217,7 +3585,14 @@ function treeKit() {
     const cyl = (rt, rb, h, y) => { const g = new THREE.CylinderGeometry(rt, rb, h, 6, 1, true); g.translate(0, y, 0); return g; };
     const cone = (r, h, y) => { const g = new THREE.ConeGeometry(r, h, 8, 1, true); g.translate(0, y, 0); return g; };
     // pine: bare lower trunk (you can walk under it), three tiers of dark needles
-    const pine = mergeColored([[cyl(0.14, 0.22, 3.4, 1.7), 0x2a211b], [cone(2.0, 3.6, 4.1), 0x18211b], [cone(1.55, 3.3, 5.5), 0x1b241d], [cone(1.05, 2.8, 7.0), 0x1e2820]]);
+    // each whorl is a skirt of branches: ten tips round the rim, every other one longer and drooping
+    const whorl = (r, h, y) => {
+        const g = new THREE.ConeGeometry(r, h, 8, 1, true), p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) if (p.getY(i) < 0) { const j = Math.round(Math.atan2(p.getX(i), p.getZ(i)) / (Math.PI / 4)), tip = (j & 1) === 0; p.setXYZ(i, p.getX(i) * (tip ? 1.08 : 0.7), p.getY(i) - (tip ? 0.22 * h : 0), p.getZ(i) * (tip ? 1.08 : 0.7)); }
+        g.computeVertexNormals(); g.translate(0, y, 0); return g;
+    };
+    const pine = mergeColored([[cyl(0.13, 0.22, 3.6, 1.8), 0x2a211b], [whorl(2.1, 1.8, 3.1), 0x17201a], [whorl(1.75, 1.7, 4.15), 0x19231c], [whorl(1.38, 1.55, 5.2), 0x1b261e],
+        [whorl(1.0, 1.4, 6.2), 0x1d2920], [whorl(0.62, 1.25, 7.15), 0x1f2b22], [cone(0.26, 1.1, 8.05), 0x213024]]);
     // leafless broadleaf: the same branching habit as the town's plane trees, merged into one light-weight mesh
     const parts = [], up = new THREE.Vector3(0, 1, 0);
     const limb = (pos, dir, len, rad, depth) => {
@@ -3327,20 +3702,37 @@ function buildCanal() {
     for (const [s, e] of xsegs(-E, E, BR_EXCL.concat(NOTCH_EXCL))) slab(world, s, e, 0, 0.14, 5.0, 5.9, mats.limestone);
 
     // cellar doors on the wharf wall
+    // (vaulted cellars under the quay: a dressed-stone segmental arch, then a boarded door with strap hinges, or a
+    // glazed front with glazing bars over a timber panel and a lit room behind)
+    const archOut = (a, sp, ri) => { const sh = new THREE.Shape(); sh.moveTo(-a, 0); sh.lineTo(a, 0); sh.lineTo(a, sp); sh.absellipse(0, sp, a, ri, 0, Math.PI, false, 0); sh.lineTo(-a, 0); return sh; };
     [-43.5, -39.8, -36.2, -22.5, -18.8, -15.2, -11.4].forEach((x, i) => {
-        bx(world, 1.55, 1.5, 0.12, mats.whiteTrim, x, -0.82, 4.94);
-        if (i % 2 === 0) bx(world, 1.2, 1.3, 0.14, mats.darkWood, x, -0.85, 4.92);
-        else bx(world, 1.1, 0.95, 0.14, mats.warmWindow, x, -0.78, 4.92);
+        const ab = archBlock(1.24, 1.02, 0.24, 1.78, 1.42, 0.1, mats.dressed); ab.position.set(x, -1.6, 4.96); world.add(ab);
+        const fz = 4.995, door = i % 2 === 0;
+        const leaf = new THREE.ExtrudeGeometry(archOut(0.62, 1.02, 0.24), { depth: 0.05, bevelEnabled: false, curveSegments: 10 }); boxProjectUV(leaf, 1);
+        if (door) {
+            mk(world, leaf, mats.darkWood, x, -1.6, fz - 0.05);
+            for (let k = -3; k <= 3; k++) bx(world, 0.012, 1.0 + 0.24 * Math.sqrt(Math.max(0, 1 - (k * 0.17 / 0.62) ** 2)) - 0.02, 0.01, mats.darkIron, x + k * 0.17 + 0.085, -1.6 + 0.5, fz - 0.052);   // board joints
+            for (const hy of [0.25, 0.95]) bx(world, 0.9, 0.05, 0.012, mats.darkIron, x - 0.12, -1.6 + hy, fz - 0.057);                                // strap hinges
+            mk(world, new THREE.TorusGeometry(0.05, 0.009, 5, 12), mats.darkIron, x + 0.42, -1.6 + 0.62, fz - 0.06);                                 // ring pull
+        } else {
+            const ga = archOut(0.56, 1.02, 0.2); ga.holes.push(new THREE.Path(archOut(0.5, 1.02, 0.15).getPoints(24).filter(p => p.y > 0.01).concat([new THREE.Vector2(-0.5, 0.52), new THREE.Vector2(0.5, 0.52)]).map(p => new THREE.Vector2(p.x, p.y)).reverse()));
+            mk(world, new THREE.ExtrudeGeometry(ga, { depth: 0.06, bevelEnabled: false, curveSegments: 10 }), mats.whiteTrim, x, -1.6, fz - 0.06);
+            bx(world, 1.12, 0.5, 0.04, mats.darkWood, x, -1.6 + 0.26, fz - 0.03);
+            mk(world, new THREE.ShapeGeometry(archOut(0.5, 1.02, 0.15), 10).rotateY(Math.PI), kit().rooms[i % 3], x, -1.6, fz - 0.02);
+            bx(world, 0.035, 0.68, 0.03, mats.whiteTrim, x, -1.6 + 0.86, fz - 0.035);
+            bx(world, 1.0, 0.035, 0.03, mats.whiteTrim, x, -1.6 + 0.85, fz - 0.035);
+        }
     });
     // wharf details
-    for (let x = -44.5 + rr(0, 2); x < -9.5; x += rr(5, 7.5)) { if (Math.abs(x + 28) < 2.5) continue; placeBollard(x, 2.9, -1.6); wharfBollards.push([x, -1.03, 2.9]); }
+    for (let x = -44.5 + rr(0, 2); x < -9.5; x += rr(5, 7.5)) { if (Math.abs(x + 28) < 2.5) continue; placeBollard(x, 2.9, -1.6); wharfBollards.push([x, -1.3, 2.9]); }
     lampClassic(-38.0, 4.6, -1.6, 3.4);   // against the wharf wall, between two cellar doors
     lampClassic(-14, 4.35, -1.6, 3.4);
     // bistro tables
     [[-21, 3.9], [-18, 3.7], [-34, 3.8]].forEach(([x, z]) => {
         mk(world, new THREE.CylinderGeometry(0.46, 0.46, 0.05, 14), mats.whiteTrim, x, -1.6 + 0.76, z);
         mk(world, new THREE.CylinderGeometry(0.04, 0.08, 0.76, 6), mats.darkIron, x, -1.6 + 0.38, z);
-        [[0.75, 0], [-0.75, 0], [0, 0.65]].forEach(([dx, dz]) => { bx(world, 0.4, 0.04, 0.4, mats.darkIron, x + dx, -1.6 + 0.45, z + dz); bx(world, 0.04, 0.45, 0.4, mats.darkIron, x + dx, -1.6 + 0.25, z + dz); });
+        mk(world, new THREE.CylinderGeometry(0.24, 0.26, 0.03, 16), mats.darkIron, x, -1.6 + 0.015, z);
+        [[0.75, 0], [-0.75, 0], [0, 0.65]].forEach(([dx, dz]) => mk(world, bistroChair(), lampParts().iron, x + dx, -1.6, z + dz).rotation.y = Math.atan2(-dx, -dz));
         addCol(x, z, 0.9, 0.9);
     });
     createPerson(-24.5, -1.6, 3.9, 0x141618, 1.2);
@@ -4003,8 +4395,9 @@ function bakeStatic(root) {
         const e = m.matrixWorld.elements;
         const key = m.material.uuid + '|' + Math.floor(e[12] / 45) + '|' + Math.floor(e[14] / 45);
         let b = buckets.get(key);
-        if (!b) { b = { mat: m.material, p: [], n: [], u: [], count: 0 }; buckets.set(key, b); }
+        if (!b) { b = { mat: m.material, p: [], n: [], u: [], c: [], count: 0 }; buckets.set(key, b); }
         b.p.push(g.attributes.position.array); b.n.push(g.attributes.normal.array);
+        if (b.mat.vertexColors) b.c.push(g.attributes.color ? g.attributes.color.array : new Float32Array(g.attributes.position.count * 3).fill(1));
         b.u.push(g.attributes.uv ? g.attributes.uv.array : new Float32Array(g.attributes.position.count * 2));
         b.count += g.attributes.position.count;
         g.dispose();
@@ -4018,6 +4411,7 @@ function bakeStatic(root) {
         geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
         geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
         geo.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+        if (b.mat.vertexColors) { const C = new Float32Array(b.count * 3); let co = 0; b.c.forEach(a => { C.set(a, co); co += a.length; }); geo.setAttribute('color', new THREE.BufferAttribute(C, 3)); }
         const mesh = new THREE.Mesh(geo, b.mat);
         mesh.castShadow = b.mat !== mats.bark; mesh.receiveShadow = true;   // bare twigs would only speckle the ground
         root.add(mesh);
@@ -4165,9 +4559,8 @@ function cafeChair(x, z, ry, solid) {
     mk(g, new THREE.BoxGeometry(0.44, 0.05, 0.42), mats.oak, 0, 0.46, 0);
     mk(g, new THREE.BoxGeometry(0.4, 0.07, 0.06), mats.oak, 0, 0.85, -0.19);
     mk(g, new THREE.BoxGeometry(0.36, 0.06, 0.06), mats.oak, 0, 0.7, -0.19);
-    for (const [dx, dz] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.17], [0.18, 0.17]]) {
-        mk(g, new THREE.CylinderGeometry(0.022, 0.026, 0.45, 6), mats.oak, dx, 0.23, dz);
-    }
+    for (const [dx, dz] of [[-0.18, 0.17], [0.18, 0.17]]) mk(g, new THREE.CylinderGeometry(0.022, 0.026, 0.45, 6), mats.oak, dx, 0.23, dz);
+    for (const dx of [-0.18, 0.18]) mk(g, new THREE.CylinderGeometry(0.022, 0.026, 0.9, 6), mats.oak, dx, 0.45, -0.19);   // back legs up into posts
     mk(g, new THREE.BoxGeometry(0.38, 0.045, 0.36), std(0x77362f, { roughness: 0.85 }), 0, 0.5, 0.01);
     world.add(g);
     if (solid) addCol(x, z, 0.22, 0.22, ry);   // the chair you sit on stays free, so you can stand up from it
@@ -4697,6 +5090,8 @@ function applyMood(key) {
     hemiLight.color.setHex(m.hemiSky); hemiLight.groundColor.setHex(m.hemiGround); hemiLight.intensity = m.hemiInt;
     renderer.toneMappingExposure = m.exposure;
     mats.warmWindow.emissiveIntensity = m.win;
+    if (lampKit.glassMat) lampKit.glassMat.emissiveIntensity = 0.12 + 0.5 * m.win;               // lantern glass lit from the burner
+    if (trimKit.rooms) trimKit.rooms.forEach(r => r.emissiveIntensity = 0.16 + 0.62 * m.win);     // rooms behind lit windows
     lampHalos.forEach(h => h.material.opacity = m.halo);
     lampPools.forEach(p => p.material.opacity = m.pool);
     if (SHOPK.lit) SHOPK.lit.forEach(mm => mm.emissiveIntensity = 0.2 + 0.5 * m.win);   // shops lit from inside
