@@ -3939,5 +3939,17 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - People have no facial features (no eyes, brows, nose or lips). The head shape, ears and hair stay.
   - Benches rebuilt: each cast-iron standard is round bars swept along smooth curves (front leg, back leg running on into the raked back post, seat bracket, stretcher), and the end standards carry an arm rolled into a scroll. Oak slats sit on the brackets and are screwed to the front of the posts.
   - A pine standing in the road at the main bridge is gone. A comment had swallowed parkGrove's updateMatrix, so all its pines were drawn stacked at the origin. They now stand in the park grove (turned by hash, not rand).
+- Baked light and night effects (DEC / LFX). Everything below is soft decal geometry made once, merged per 60 m tile (bakeDecals, before bakeStatic) and drawn by a few shared materials. One lookup texture serves all decals: u runs out from the edge, v is the strength.
+  - Ambient occlusion: a dark band on the ground along every exposed house wall; darkening at the plinth's foot, under the eaves and cornice, and under each door head; a line in the gutter at every kerb foot.
+  - Contact shadows: under benches, bins, planters, bollards, lamp posts, sign posts, bikes, trees (the trunk, plus the crown's thin shade), the grove pines, fountain basins, parked cars and people. Moving cars and walkers carry theirs (userData.attached).
+  - Grime streaks run down the wall from every window sill (sillStreak, its own streak texture).
+  - Night glow (DEC.glow): its opacity follows the mood, 0 by day.
+    - Wall lanterns wash the wall round them and pool on the ground below.
+    - Shops and lit ground-floor windows spill light onto the pavement. Spills are half-rings, so they never poke through a wall.
+    - Moving cars light the road ahead.
+  - Wet-road lamp reflections (stepLightFX): every frame a soft streak per street lamp, on the line between the lamp and you, centred on the mirror point. They skip water and other levels.
+  - Light cones in the misty air under the street lamps: a ShaderMaterial that fades at the edges, toward the ground and with fog distance.
+  - Rain splashes: rings opening on the paving round you (buildSplashes / stepSplashes). None on water, under shelter or in the café.
+  - Layout seed unchanged. About 1200 draw calls, 1.64 M triangles.
 - Cars: CAR_TYPES hatch / saloon / estate (brochure sizes), lofted lower body with arches cut by raising the floor line, open cabin tub, glasshouse lofted on the waist (glass vs pillars by quad position), bumpers / lamps / strips wrapped round the plan outline (endBand, lampPatch, sideBand), lathe tyres and steel wheels, chassis box between the arches.
 - Test: headless Chromium + SwiftShader screenshots (no browser test harness in the repo).

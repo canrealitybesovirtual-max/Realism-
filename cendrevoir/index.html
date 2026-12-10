@@ -1308,6 +1308,7 @@ function addWindow(parent, x, y, z, w, h, lit, ry, simple, o = {}) {
             if (!simple && h > 1.2) for (const yy of [(tY + h / 2) / 2, (tY - h / 2) / 2]) mk(g, wgeo(w - 0.1, 0.03, 0.03), T, 0, yy, gz + 0.0);
             // stone sill through the opening and out over the wall, weathered and throated
             mk(g, wgeo(w + 0.26, 0.08, rec + 0.1), mats.dressed, 0, -h / 2 - 0.04, gz / 2 + 0.05);
+            sillStreak(g, w + 0.1, -h / 2 - 0.08, v);
         }
         if (brick) {
             mk(g, wgeo(w + 0.34, 0.26, 0.05), mats.dressed, 0, h / 2 + 0.13, 0.015);   // stone lintel
@@ -1332,11 +1333,13 @@ function addWindow(parent, x, y, z, w, h, lit, ry, simple, o = {}) {
         mk(g, wgeo(w, 0.045, 0.035), T, 0, tY, 0.035);
         if (!simple && h > 1.3) mk(g, wgeo(w, 0.03, 0.03), T, 0, (tY - h / 2) / 2, 0.035);
         mk(g, wgeo(w + 0.36, 0.08, simple ? 0.16 : 0.24), mats.dressed, 0, -h / 2 - f - 0.04, simple ? 0.07 : 0.11);
+        sillStreak(g, w + 0.2, -h / 2 - f - 0.08, v);
         if (!simple) {
             mk(g, wgeo(w + 0.42, 0.09, 0.2), T, 0, h / 2 + f + 0.045, 0.07);
             if (v < 0.3) mk(g, wgeo(0.2, 0.26, 0.17), mats.dressed, 0, h / 2 + f / 2 + 0.03, 0.06);
         }
     }
+    if (lit && y < 3.6) decMark(mk(g, decRing(w / 2 + 0.7, 2.3, Math.max(0.05, w / 2 - 0.3), 0.25, 0.4, 4, 12, true), decalKit().glow, 0, -y, 0.02), 'glow', true);   // light on the pavement below
     const cz = rec ? gz - 0.05 : gz + 0.018;
     if (lit && v > 0.3) {                                                              // curtains drawn to the sides
         const cm = K.curtains[Math.floor(v * 7) % K.curtains.length];
@@ -1472,6 +1475,9 @@ function addWallLantern(parent, x, y, z, ry = 0) {
     for (const pg of WL.iron) mk(L, pg, K.iron);
     mk(L, WL.burner, mats.warmWindow);
     mk(L, WL.glass, K.glassMat).renderOrder = 3;
+    const D = decalKit();
+    decMark(mk(L, decRing(0.85, 1.1, 0.04, 0.04, 0.6, 2, 20), D.glow, 0, 0.1, 0.012), 'glow').rotation.x = -Math.PI / 2;
+    decMark(mk(L, decRing(1.8, 2.1, 0.05, 0.05, 0.36, 2, 12, true), D.glow, 0, -2, 0.03), 'glow', true);
     return L;
 }
 // a lantern hung on an iron rod from a vault or ceiling at height top (y is the lantern's centre)
@@ -1545,6 +1551,7 @@ function addDoor(parent, x, zFront, maxTop = 3.3, lampSide = 0, o = {}) {
         const kb = mk(g, new THREE.SphereGeometry(0.03, 10, 8), mats.brass, kx, lockY, lz + 0.07); kb.scale.set(1, 1, 0.8);
         mk(g, new THREE.CylinderGeometry(0.04, 0.04, 0.008, 14).rotateX(Math.PI / 2), mats.brass, kx, lockY, lz + 0.04);   // rose
     }
+    if (rec) decMark(mk(g, decWall(dw, 0.6, 0.5, true), decalKit().ao, 0, sh + lh, lz + 0.06), 'ao');   // the head of the opening shades the leaf
     if (leaves.length > 1) mk(g, wgeo(0.02, lh, 0.08), mats.darkIron, 0, sh + lh / 2, lz + 0.005);
     else mk(g, wgeo(0.26, 0.05, 0.02), mats.brass, 0, lockY, lz + 0.045);                                     // letter plate on the lock rail
     if (v < 0.3 && !glazed) { const kn = mk(g, new THREE.TorusGeometry(0.06, 0.012, 5, 12), mats.brass, 0, sh + lh * 0.7, lz + 0.075); kn.rotation.x = 0.2; }
@@ -1665,6 +1672,7 @@ function shopKit() {
 // in F (a house front): s = { u0, u1, fl, top, doorSide (-1 door at u0 end / +1 at u1 end), kind, pi, awning, out, v, T }
 // returns local obstacles [u, z, hw, hd] for goods put out on the footway
 function addShopfront(F, s) {
+    decMark(mk(F, decRing((s.u1 - s.u0) / 2 + 0.9, 3.1, Math.max(0.1, (s.u1 - s.u0) / 2 - 0.4), 0.3, 0.5, 4, 14, true), decalKit().glow, (s.u0 + s.u1) / 2, 0, 0.02), 'glow', true);
     const K = shopKit(), P = K.paints[s.pi], fl = s.fl, top = s.top, u0 = s.u0, u1 = s.u1, T = s.T, kind = s.kind;
     const U0 = u0 - 0.32, U1 = u1 + 0.32, ce = 0.16, cols = [];
     // ---- the shop behind the glass ----
@@ -2057,11 +2065,16 @@ function buildHouse(o) {
         }
     }
     // plinth: stone base on the fronts, broken by the door
-    const plinth = (face, W2, gaps) => { for (const [a, b] of xsegs(-W2, W2, gaps)) slab(face, a, b, 0, 0.72, -0.02, 0.06, mats.limestone); };
+    // the plinth, with the dark that gathers along its foot, and the ground along the wall darker still
+    const footAO = (face, a, b) => decMark(mk(face, decWall(b - a, 0.72, 0.52, false), decalKit().ao, (a + b) / 2, 0, 0.064), 'ao');
+    const groundAO = (face, len) => decMark(mk(face, decBand(len, 1.15, 0.66, Math.max(1, Math.ceil(len / 1.5))), decalKit().ao, 0, 0, 0.01), 'ao', true);
+    const plinth = (face, W2, gaps) => { for (const [a, b] of xsegs(-W2, W2, gaps)) { slab(face, a, b, 0, 0.72, -0.02, 0.06, mats.limestone); footAO(face, a, b); } };
     const pF = [], pE = (sideL ? 0.06 : 0);
     if (door) pF.push([door.x - door.dw / 2 - 0.02, door.x + door.dw / 2 + 0.02]);
     if (shop) pF.push([shop.u0 - 0.37, shop.u1 + 0.37]);
-    for (const [a, b] of xsegs(-w / 2 - pE, w / 2 + (sideR ? 0.06 : 0), pF)) slab(F, a, b, 0, 0.72, -0.02, 0.06, mats.limestone);
+    for (const [a, b] of xsegs(-w / 2 - pE, w / 2 + (sideR ? 0.06 : 0), pF)) { slab(F, a, b, 0, 0.72, -0.02, 0.06, mats.limestone); footAO(F, a, b); }
+    groundAO(F, w); if (!o.noBack) groundAO(Bk, w); if (sideL) groundAO(L, d); if (sideR) groundAO(R, d);
+    if (!front) for (const fc of o.noBack ? [F] : [F, Bk]) decMark(mk(fc, decWall(w, 1.4, 0.4, true), decalKit().ao, 0, h - 0.02, 0.006), 'ao');   // under the eaves and cornice
     // dressed quoins up every exposed corner (stone houses are all dressed stone already)
     if (style !== 'stone') {
         const top = h - (front ? 0.24 : 0.64);
@@ -2474,6 +2487,8 @@ function placeTree(x, z, s = 1, crown = 0) {
     const y = heightAt(x, z);
     t.position.set(x, y, z); t.rotation.y = rand() * 6.28; t.scale.setScalar(s);
     world.add(t); TREES.push([x, z, s]);
+    contactShadow(x, z, 0, 0.5 * s, 0.5 * s, 0.5, 2, y);                         // where the trunk meets the ground
+    contactShadow(x, z, 0, 3.3 * s, 3.3 * s, 0.1, 2, y, 2.6 * s);              // the bare crown's thin shade
     if (y >= PAVE) {                 // a street tree stands in a cast-iron grille set in a stone frame
         slab(world, x - 0.6, x + 0.6, PAVE - 0.01, PAVE + 0.006, z - 0.6, z + 0.6, mats.grate, 1.2);
         for (const [a, b, c, d] of [[-0.7, 0.7, -0.7, -0.6], [-0.7, 0.7, 0.6, 0.7], [-0.7, -0.6, -0.6, 0.6], [0.6, 0.7, -0.6, 0.6]])
@@ -2534,6 +2549,7 @@ function placeBench(x, z, ry, y = 0) {
     mk(g, K.iron, K.ironMat); mk(g, K.wood, K.woodMat);
     world.add(g);
     addCol(x, z, 0.9, 0.3, ry);
+    contactShadow(x, z, ry, 0.98, 0.36, 0.55, 5, y);
 }
 // Street lanterns. The quay lamp: a turned cast-iron base, a post with collars and a ladder bar, a capital, and a
 // four-sided lantern (corner bars, glass panes wider at the top, a burner inside) under a pyramid roof with a vented
@@ -2592,6 +2608,7 @@ function lampClassic(x, z, y = 0, h = 4.1) {
     world.add(g);
     addHalo(x, y + h - 0.05, z, 3.4);
     addCol(x, z, 0.2, 0.2);
+    contactShadow(x, z, 0, 0.36, 0.36, 0.55, 2, y);
     lampSpots.push({ x, y: y + h - 0.05, z });
 }
 function lampArm(x, z, side) {
@@ -2620,6 +2637,7 @@ function lampArm(x, z, side) {
 let _topiary = null;
 function placePlanter(x, z) {
     const y = heightAt(x, z);
+    contactShadow(x, z, 0, 0.84, 0.84, 0.5, 6, y, 0.35);
     bx(world, 1.36, 0.08, 1.36, mats.dressed, x, y + 0.04, z);                                   // plinth
     bx(world, 1.26, 0.44, 1.26, mats.limestone, x, y + 0.3, z);
     for (const [a, b, c, d] of [[-0.7, 0.7, -0.7, -0.55], [-0.7, 0.7, 0.55, 0.7], [-0.7, -0.55, -0.55, 0.55], [0.55, 0.7, -0.55, 0.55]])
@@ -2686,6 +2704,7 @@ function placeBin(x, z, y = 0) {
     y = y || heightAt(x, z);
     binMesh(world, x, y, z);
     addCol(x, z, 0.3, 0.3);
+    contactShadow(x, z, 0, 0.32, 0.32, 0.55, 2, y);
 }
 // folding bistro chair: tubular steel legs (the back pair rising into the back posts), a slatted seat, a curved
 // two-band back; painted dark green. One shared geometry.
@@ -2711,6 +2730,7 @@ let _bollardGeo = null;
 function placeBollard(x, z, y) {
     if (!_bollardGeo) _bollardGeo = new THREE.LatheGeometry([[0, 0], [0.17, 0], [0.17, 0.035], [0.14, 0.06], [0.115, 0.13], [0.11, 0.3], [0.125, 0.38], [0.16, 0.43], [0.165, 0.46], [0.15, 0.49], [0.09, 0.525], [0, 0.535]].map(([r, h]) => new THREE.Vector2(r, h)), 20);
     mk(world, _bollardGeo, mats.darkIron, x, y, z);
+    contactShadow(x, z, 0, 0.25, 0.25, 0.5, 2, y);
 }
 // City bike, long axis on local x. 'lean' tilts it about that axis (positive → towards local +z) so it rests on a rail,
 // wall or stand; 'steer' turns the bars. The tilt pivots on the tyre contact line: the wheels stay on the ground.
@@ -2732,6 +2752,7 @@ function placeBike(x, z, ry, lean = 0, y = 0, steer = 0) {
     const v = hash2(x * 5.1 + z, z * 4.3 - x), paint = K.paints[Math.floor(v * 4.99)];
     const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry;
     const b = new THREE.Group(); b.rotation.x = lean; g.add(b);
+    contactShadow(x, z, ry, 0.95, 0.2, 0.35, 4, y);
     const P = (a, c, r = 0.017, m = paint) => strut(b, a, c, r, m, 6);
     for (const [wx, a0] of [[-0.52, v], [0.52, v * 2]]) {
         mk(b, K.tyre, mats.tire, wx, 0.365, 0);
@@ -2932,6 +2953,7 @@ function createPerson(x, y, z, coat, ry = 0, umbrella = false, simple = false) {
     const look = personLook(x, z, coat);
     const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry;
     g.scale.setScalar(look.scale);                                     // 1.58 - 1.75 m: not everyone the same
+    { const sh = new THREE.Mesh(decRing(0.34, 0.27, 0.12, 0.08, 0.5, 2, 16), decalKit().ao); sh.position.y = 0.014; decMark(sh, 'ao'); sh.userData.attached = simple; g.add(sh); }
     const body = [];
     torsoParts(body, look, look.jacket ? 0.74 : 0.5);
     headParts(body, look, 1.615);
@@ -2988,7 +3010,7 @@ function driverParts(P, seed, H, recline, W) {
 function mergeByMaterial(group) {
     group.updateMatrixWorld(true);
     const inv = group.matrixWorld.clone().invert(), m = new THREE.Matrix4(), buckets = new Map(), list = [];
-    group.traverse(o => { if (o.isMesh && !Array.isArray(o.material)) list.push(o); });
+    group.traverse(o => { if (o.isMesh && !Array.isArray(o.material) && !o.userData.decal) list.push(o); });   // decals stay their own meshes
     for (const o of list) {
         const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
         g.applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld));
@@ -3314,6 +3336,8 @@ function createCar(x, z, ry, color, simple = false, type) {
     const S = K.shapes[type], T = S.T;
     const g = new THREE.Group(); g.position.set(x, surfaceY(x, z), z); g.rotation.y = ry;   // tyres on the asphalt, not in it
     g.userData.L = T.L; g.userData.W = T.W;
+    { const sh = new THREE.Mesh(decRing(T.L / 2 + 0.25, T.W / 2 + 0.2, T.L / 2 - 0.45, T.W / 2 - 0.42, 0.78, 6), decalKit().ao);   // the dark under the floor pan
+      sh.position.y = 0.012; decMark(sh, 'ao'); sh.userData.attached = simple; g.add(sh); }
     const paint = carMats[color] || (carMats[color] = new THREE.MeshStandardMaterial({ color, roughness: 0.3, metalness: 0.45 }));
     const M = { paint, glass: K.glass, trim: K.trim, under: K.under, black: K.black, head: simple ? K.headOn : K.head, tail: simple ? K.tailOn : K.tail, amber: K.amber, reverse: K.reverse, grilleBar: K.grilleBar };
     for (const k in S.geos) { const m = mk(g, S.geos[k], M[k]); if (k === 'glass') m.renderOrder = 2; }
@@ -3374,6 +3398,8 @@ function createCar(x, z, ry, color, simple = false, type) {
             const sp = new THREE.Sprite(headlightMat.value); sp.scale.set(2.2, 1.1, 1); sp.position.set(T.L / 2 + 0.25, 0.66, s * zl); g.add(sp);
             const t2 = new THREE.Sprite(taillightMat.value); t2.scale.set(1.4, 0.9, 1); t2.position.set(-T.L / 2 - 0.2, 0.72, s * zt); g.add(t2);
         });
+        const hp = new THREE.Mesh(decRing(4.6, 1.7, 0.5, 0.35, 0.65, 2, 20), decalKit().glow);   // the dipped beams on the road ahead
+        hp.position.set(T.L / 2 + 4.4, 0.02, 0); decMark(hp, 'glow'); hp.userData.attached = true; g.add(hp);
         mergeByMaterial(g);          // moving cars stay a handful of draw calls
     }
     world.add(g);
@@ -3594,6 +3620,7 @@ function buildFountain(cx, cz, o) {
     if (!dropTexture) { dropTexture = dropTex(); streakTexture = streakTex(); }
     const R = o.R, Ro = R + 0.28, rimH = o.rimH, wY = rimH - 0.13, bY = o.bowlY, bR = o.bowlR, wB = bY + 0.045, stone = mats.limestone;
     const st = new THREE.Group(); st.position.set(cx, 0, cz); world.add(st);
+    contactShadow(cx, cz, 0, Ro + 0.75, Ro + 0.75, 0.55, 2, undefined, 0.85);
     // basin: outer wall, rounded coping, inner wall and a floor well below the water line
     latheMesh(st, [[Ro, 0], [Ro, rimH - 0.16], [Ro + 0.1, rimH - 0.1], [Ro + 0.1, rimH], [R, rimH], [R, 0.14], [0.02, 0.14]], stone, 56);
     // baluster pedestal and the upper bowl with its bronze nozzle
@@ -3773,6 +3800,7 @@ function parkGrove() {
         dummy.rotation.set(0, hash2(x * 1.7, z * 2.3) * 6.28, 0); dummy.updateMatrix();
         inst.setMatrixAt(k++, dummy.matrix);
         addCol(x, z, 0.3, 0.3);
+        contactShadow(x, z, 0, 2.0 * s, 2.0 * s, 0.32, 2, undefined, 1.4 * s);   // dense needles keep the sky off the ground
     }
     inst.count = k; inst.castShadow = true; inst.receiveShadow = true; inst.frustumCulled = false;
     world.add(inst);
@@ -4575,6 +4603,255 @@ function buildBackdrop() {
 // ============================================================================
 // 7. MERGE STATIC MESHES INTO CHUNKS (big FPS gain)
 // ============================================================================
+// the kerb's foot: a dark line in the gutter where the kerb face meets the road
+// and, for every street lamp, its light in the misty air and its reflection on the wet paving
+const LFX = {};
+function buildBakedLight() {
+    const K = decalKit(), seg = 30;
+    for (const f of FOOTWAYS) {
+        const runs = [];
+        const cut = (a, b, ra, rb) => [a + (ra ? 1.6 : 0), b - (rb ? 1.6 : 0)];
+        if (f.kerb.z0) runs.push([...cut(f.x0, f.x1, f.rc.x0z0, f.rc.x1z0), f.z0, 'x', -1]);
+        if (f.kerb.z1) runs.push([...cut(f.x0, f.x1, f.rc.x0z1, f.rc.x1z1), f.z1, 'x', 1]);
+        if (f.kerb.x0) runs.push([...cut(f.z0, f.z1, f.rc.x0z0, f.rc.x0z1), f.x0, 'z', -1]);
+        if (f.kerb.x1) runs.push([...cut(f.z0, f.z1, f.rc.x1z0, f.rc.x1z1), f.x1, 'z', 1]);
+        for (const [a0, b0, c, ax, out] of runs) {
+            const A = Math.max(a0, -BOUND - 8), B = Math.min(b0, BOUND + 8);
+            for (let a = A; a < B - 0.5; a += seg) {
+                const b = Math.min(B, a + seg), m = mk(world, decBand(b - a, 0.45, 0.5, Math.ceil((b - a) / 3)), K.ao, 0, 0, 0);
+                // the band runs along the kerb and out into the road (away from the footway)
+                if (ax === 'x') { m.position.set((a + b) / 2, 0, c - out * 0.012); m.rotation.y = out > 0 ? Math.PI : 0; }
+                else { m.position.set(c - out * 0.012, 0, (a + b) / 2); m.rotation.y = out > 0 ? -Math.PI / 2 : Math.PI / 2; }
+                decMark(m, 'ao', true);
+            }
+        }
+    }
+    buildLightFX();
+    buildSplashes();
+}
+function buildLightFX() {
+    const K = decalKit();
+    // light falling through mist from each street lamp: an open cone, brightest just under the lantern, fading to
+    // nothing at the ground and at its edges (seen side-on a thin cone of lit air shows no outline)
+    const P = [], N = [], U = [];
+    for (const L of lampSpots) {
+        const gy = surfaceY(L.x, L.z), H = L.y - 0.22 - gy;
+        if (H < 1.6) continue;
+        const g = new THREE.CylinderGeometry(0.13, H * 0.52, H, 18, 1, true).toNonIndexed();
+        g.translate(L.x, gy + H / 2, L.z);
+        P.push(...g.attributes.position.array); N.push(...g.attributes.normal.array); U.push(...g.attributes.uv.array);
+    }
+    const cg = new THREE.BufferGeometry();
+    cg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); cg.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); cg.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    LFX.cone = new THREE.ShaderMaterial({
+        uniforms: { uI: { value: 0 }, uFog: { value: 0.01 }, uC: { value: new THREE.Color(0xffc383) } },
+        vertexShader: `varying float vH; varying vec3 vN; varying vec3 vV; varying float vD;
+            void main() { vH = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vD = length(mv.xyz); gl_Position = projectionMatrix * mv; }`,
+        fragmentShader: `uniform float uI; uniform float uFog; uniform vec3 uC; varying float vH; varying vec3 vN; varying vec3 vV; varying float vD;
+            void main() { float f = abs(dot(normalize(vN), normalize(vV))); float a = f * f * pow(vH, 1.7) * (1.0 - smoothstep(0.9, 1.0, vH)) * exp(-vD * uFog * 1.6);
+                gl_FragColor = vec4(uC * a * uI, 1.0); }`,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+    });
+    const cm = new THREE.Mesh(cg, LFX.cone); cm.renderOrder = 4; cm.frustumCulled = false; scene.add(cm);
+    // the reflection of each lamp in the wet paving: a long soft streak on the ground between the lamp and you,
+    // centred where the mirror image would be (the road is not a mirror, so it smears along the line of sight)
+    const SEG = 12, n = lampSpots.length;
+    LFX.spots = lampSpots.map(L => ({ x: L.x, z: L.z, gy: surfaceY(L.x, L.z), h: L.y - surfaceY(L.x, L.z) }));
+    const pos = new Float32Array(n * SEG * 9), uv = new Float32Array(n * SEG * 6);
+    for (let i = 0; i < n * SEG; i++) uv.set([0, 0.85, 1, 0.85, 1, 0.85], i * 6);
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); rg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    const rm = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 1.05, 0.62), map: K.ao.map, side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 });
+    LFX.refl = new THREE.Mesh(rg, rm); LFX.refl.frustumCulled = false; LFX.refl.renderOrder = 3; LFX.seg = SEG; scene.add(LFX.refl);
+}
+// rain landing round you: small rings on the paving that open and fade in a third of a second (never on water,
+// on a roof's shelter or inside the café)
+function buildSplashes() {
+    const N = 90, F = 8, tex = canvasTex(64, 64 * F, (c, w, h) => {
+        for (let k = 0; k < F; k++) {
+            const t = (k + 0.5) / F, r = 6 + t * 24, a = (1 - t) * (1 - t) * 0.9;
+            c.strokeStyle = `rgba(255,255,255,${a})`; c.lineWidth = 2.6 - t * 1.4;
+            c.beginPath(); c.ellipse(32, k * 64 + 32, r, r * 0.92, 0, 0, Math.PI * 2); c.stroke();
+            if (k < 3) { c.fillStyle = `rgba(255,255,255,${0.5 * (1 - k / 3)})`; c.beginPath(); c.arc(32, k * 64 + 32, 3, 0, 7); c.fill(); }
+        }
+    });
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    const pos = new Float32Array(N * 18), uv = new Float32Array(N * 12), g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xc9d3da, map: tex, transparent: true, depthWrite: false, opacity: 0.6, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }));
+    m.frustumCulled = false; m.renderOrder = 3; scene.add(m);
+    LFX.splash = { m, N, F, s: Array.from({ length: N }, () => ({ x: 0, y: -99, z: 0, t: Math.random() * 0.35 })) };
+}
+function stepSplashes(dt) {
+    const S = LFX.splash; if (!S) return;
+    S.m.visible = weatherOn; if (!weatherOn) return;
+    const pos = S.m.geometry.attributes.position.array, uv = S.m.geometry.attributes.uv.array, cx = camera.position.x, cz = camera.position.z, L = 0.35;
+    for (let i = 0; i < S.N; i++) {
+        const p = S.s[i];
+        p.t += dt;
+        if (p.t > L) {
+            p.t -= L; const a = Math.random() * 6.283, r = 1 + Math.sqrt(Math.random()) * 11;
+            p.x = cx + Math.cos(a) * r; p.z = cz + Math.sin(a) * r;
+            const h = heightAt(p.x, p.z);
+            p.y = h < -0.5 || !spotFree(p.x, p.z, 0.05) || (p.x > CAFE.x0 && p.x < CAFE.x1 && p.z > CAFE.z0 && p.z < CAFE.z1) ? -99 : surfaceY(p.x, p.z) + 0.016;
+        }
+        const k = Math.min(S.F - 1, Math.floor(p.t / L * S.F)), v0 = 1 - (k + 1) / S.F, v1 = 1 - k / S.F, q = 0.16, o = i * 18;
+        const X0 = p.x - q, X1 = p.x + q, Z0 = p.z - q, Z1 = p.z + q, y = p.y;
+        pos.set([X0, y, Z0, X1, y, Z1, X1, y, Z0, X0, y, Z0, X0, y, Z1, X1, y, Z1], o);
+        uv.set([0, v1, 1, v0, 1, v1, 0, v1, 0, v0, 1, v0], i * 12);
+    }
+    S.m.geometry.attributes.position.needsUpdate = true; S.m.geometry.attributes.uv.needsUpdate = true;
+}
+function stepLightFX() {
+    if (!LFX.refl || LFX.refl.material.opacity <= 0) return;
+    const pos = LFX.refl.geometry.attributes.position.array, SEG = LFX.seg, cx = camera.position.x, cz = camera.position.z;
+    const wet = weatherOn ? 1 : 0.45;
+    let o = 0;
+    for (const L of LFX.spots) {
+        const dx = cx - L.x, dz = cz - L.z, D = Math.hypot(dx, dz), E = camera.position.y - L.gy;
+        let ok = D > 2.5 && D < 70 && E > 0.3 && wet > 0;
+        let mx = 0, mz = 0, my = 0, a = 0, b = 0, ux = 0, uz = 0;
+        if (ok) {
+            ux = dx / D; uz = dz / D;
+            const t = D * L.h / (L.h + E);
+            mx = L.x + ux * t; mz = L.z + uz * t; my = surfaceY(mx, mz);
+            ok = Math.abs(my - L.gy) < 0.2 && heightAt(mx, mz) > -0.5;            // not over the canal or another level
+            a = clamp(0.55 * D, 1.6, 15) * (0.5 + 0.5 * wet); b = 0.3 + 0.016 * D;
+        }
+        for (let k = 0; k < SEG; k++) {
+            if (!ok) { for (let j = 0; j < 9; j++) pos[o++] = 0; continue; }
+            const t0 = k / SEG * 6.2832, t1 = (k + 1) / SEG * 6.2832, y = my + 0.02;
+            pos[o++] = mx; pos[o++] = y; pos[o++] = mz;
+            pos[o++] = mx + ux * a * Math.cos(t0) - uz * b * Math.sin(t0); pos[o++] = y; pos[o++] = mz + uz * a * Math.cos(t0) + ux * b * Math.sin(t0);
+            pos[o++] = mx + ux * a * Math.cos(t1) - uz * b * Math.sin(t1); pos[o++] = y; pos[o++] = mz + uz * a * Math.cos(t1) + ux * b * Math.sin(t1);
+        }
+    }
+    LFX.refl.geometry.attributes.position.needsUpdate = true;
+}
+// ---------- baked light: ambient occlusion, contact shadows and night glow, laid as soft decals ----------
+// Everything here is computed once and drawn as transparent geometry merged per 60 m tile (two draws a tile):
+// the dark that collects where a wall meets the ground and under eaves, sills and door heads (sky light can't
+// reach it), soft contact shadows under everything that stands on the ground, grime streaks under window sills,
+// and, after dusk, lamp-light washing the wall round each door lantern and spilling from shops and lit windows
+// onto the pavement. One lookup texture serves every decal: u runs out from the dark (or bright) edge, v is the
+// strength, so a decal's shape and weight live in its geometry and two materials draw them all.
+const DEC = {};
+function decalKit() {
+    if (DEC.ao) return DEC;
+    const lut = canvasTex(256, 64, (c, w, h) => {
+        const img = c.createImageData(w, h);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            const u = x / (w - 1), st = 1 - y / (h - 1), f = Math.pow(1 - u, 1.8) * (1 - Math.pow(u, 8)), i = (y * w + x) * 4;
+            img.data[i] = img.data[i + 1] = img.data[i + 2] = 255; img.data[i + 3] = Math.round(255 * f * st);
+        }
+        c.putImageData(img, 0, 0);
+    });
+    lut.wrapS = lut.wrapT = THREE.ClampToEdgeWrapping; lut.anisotropy = 1;
+    const base = { map: lut, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 };
+    DEC.ao = new THREE.MeshBasicMaterial(Object.assign({ color: 0x000000 }, base));
+    DEC.glow = new THREE.MeshBasicMaterial(Object.assign({ color: 0xffb466, blending: THREE.AdditiveBlending, opacity: 0 }, base));
+    // grime washed down from a sill: uneven vertical streaks, densest just under the stone
+    DEC.streakMap = canvasTex(256, 128, (c, w, h) => {
+        let sd = 4127; const R = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+        for (let i = 0; i < 90; i++) {
+            const x = R() * w, len = h * (0.25 + R() * 0.75), wd = 1 + R() * 4, a = 0.08 + R() * 0.22;
+            const gr = c.createLinearGradient(0, 0, 0, len); gr.addColorStop(0, `rgba(0,0,0,${a})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+            c.fillStyle = gr; c.fillRect(x, 0, wd, len);
+        }
+        const gr = c.createLinearGradient(0, 0, 0, h * 0.4); gr.addColorStop(0, 'rgba(0,0,0,0.35)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = gr; c.fillRect(0, 0, w, h * 0.4);
+    });
+    DEC.streakMap.wrapS = THREE.RepeatWrapping;
+    DEC.streak = new THREE.MeshBasicMaterial({ color: 0x1a1612, map: DEC.streakMap, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+    DEC.geo = new Map();
+    return DEC;
+}
+function decMark(m, kind, ground = false) { m.userData.noBake = true; m.userData.decal = kind; m.userData.ground = ground; m.castShadow = m.receiveShadow = false; return m; }
+// soft rounded shape in the XZ plane: an inner core (u 0) ramping out to the rim (u 1); e 2 an ellipse, higher a rounded rectangle
+function decRing(a, b, ai, bi, st, e = 2, n = 28, half = false) {
+    const key = ['r', a, b, ai, bi, st, e, n, half ? 1 : 0].map(v => typeof v === 'number' ? +v.toFixed(3) : v).join(',');
+    if (DEC.geo.has(key)) return DEC.geo.get(key);
+    const P = [], U = [], sp = (c, k) => Math.sign(c) * Math.pow(Math.abs(c), 2 / k);
+    const pt = (t, A, B) => [A * sp(Math.cos(t), e), B * sp(Math.sin(t), e)];
+    for (let i = 0; i < n; i++) {
+        const sweep = half ? Math.PI : Math.PI * 2, t0 = i / n * sweep, t1 = (i + 1) / n * sweep;   // half: only the +z side (light spilling out of a wall)
+        const [x0, z0] = pt(t0, ai, bi), [x1, z1] = pt(t1, ai, bi), [X0, Z0] = pt(t0, a, b), [X1, Z1] = pt(t1, a, b);
+        P.push(0, 0, 0, x1, 0, z1, x0, 0, z0); U.push(0, st, 0, st, 0, st);                                   // core
+        P.push(x0, 0, z0, x1, 0, z1, X1, 0, Z1, x0, 0, z0, X1, 0, Z1, X0, 0, Z0); U.push(0, st, 0, st, 1, st, 0, st, 1, st, 1, st);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    DEC.geo.set(key, g); return g;
+}
+// a strip on the ground along a wall: x across the wall (len), z out from it (wid), darkest at the wall
+function decBand(len, wid, st, nx = 1) {
+    const key = ['b', len, wid, st, nx].map(v => +(+v).toFixed(3)).join(',');
+    if (DEC.geo.has(key)) return DEC.geo.get(key);
+    const P = [], U = [];
+    for (let i = 0; i < nx; i++) {
+        const x0 = -len / 2 + len * i / nx, x1 = -len / 2 + len * (i + 1) / nx;
+        P.push(x0, 0, 0, x1, 0, wid, x1, 0, 0, x0, 0, 0, x0, 0, wid, x1, 0, wid); U.push(0, st, 1, st, 0, st, 0, st, 1, st, 1, st);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    DEC.geo.set(key, g); return g;
+}
+// a band on a wall (XY plane, facing +z), w wide and h tall, darkest at its top edge (top) or its bottom edge
+function decWall(w, h, st, top) {
+    const key = ['w', w, h, st, top ? 1 : 0].map(v => +(+v).toFixed(3)).join(',');
+    if (DEC.geo.has(key)) return DEC.geo.get(key);
+    const y1 = top ? -h : h, P = [-w / 2, 0, 0, w / 2, 0, 0, w / 2, y1, 0, -w / 2, 0, 0, w / 2, y1, 0, -w / 2, y1, 0];
+    const U = [0, st, 0, st, 1, st, 0, st, 1, st, 1, st];
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    DEC.geo.set(key, g); return g;
+}
+// grime washed down the wall from a sill (top at y), streaky, never the same twice
+function sillStreak(g, w, y, v) {
+    const K = decalKit(), len = 0.45 + v * 0.75, k = Math.floor(v * 97) % 4;
+    const key = ['s', w, len, k].map(n => +(+n).toFixed(3)).join(',');
+    let geo = K.geo.get(key);
+    if (!geo) {
+        geo = new THREE.PlaneGeometry(w, len).translate(0, -len / 2, 0);
+        const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, k * 0.27 + uv.getX(i) * w * 0.55);
+        K.geo.set(key, geo);
+    }
+    decMark(mk(g, geo, K.streak, 0, y, 0.006), 'streak');
+}
+// a soft contact shadow under something standing on the ground (a x b half sizes, turned ry)
+function contactShadow(x, z, ry, a, b, st, e = 2, y, soft) {
+    const K = decalKit(); soft = soft || Math.min(a, b) * 0.62 + 0.08;
+    const m = new THREE.Mesh(decRing(a + 0.08, b + 0.08, Math.max(0.01, a - soft), Math.max(0.01, b - soft), st, e), K.ao);
+    m.position.set(x, (y === undefined ? surfaceY(x, z) : y) + 0.012, z); m.rotation.y = ry || 0;
+    world.add(decMark(m, 'ao'));
+    return m;
+}
+// merge every decal in the world into one mesh per kind and 60 m tile; ground decals are draped on the paving
+function bakeDecals(root) {
+    root.updateMatrixWorld(true);
+    const list = [], buckets = new Map(), v = new THREE.Vector3();
+    root.traverse(o => { if (o.isMesh && o.userData.decal && !o.userData.attached) list.push(o); });
+    for (const m of list) {
+        const pa = m.geometry.attributes.position, ua = m.geometry.attributes.uv, e = m.matrixWorld.elements;
+        const key = m.userData.decal + '|' + Math.floor(e[12] / 60) + '|' + Math.floor(e[14] / 60);
+        let b = buckets.get(key);
+        if (!b) { b = { mat: m.material, p: [], u: [] }; buckets.set(key, b); }
+        for (let i = 0; i < pa.count; i++) {
+            v.fromBufferAttribute(pa, i).applyMatrix4(m.matrixWorld);
+            if (m.userData.ground) v.y = surfaceY(v.x, v.z) + 0.012;
+            b.p.push(v.x, v.y, v.z); b.u.push(ua.getX(i), ua.getY(i));
+        }
+        if (m.parent) m.parent.remove(m);
+    }
+    for (const b of buckets.values()) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2));
+        g.computeBoundingSphere();
+        const mesh = new THREE.Mesh(g, b.mat); mesh.userData.noBake = true;
+        mesh.renderOrder = b.mat === DEC.glow ? 2 : 1;
+        root.add(mesh);
+    }
+}
 function bakeStatic(root) {
     root.updateMatrixWorld(true);
     const buckets = new Map(), list = [];
@@ -5283,6 +5560,10 @@ function applyMood(key) {
     if (lampKit.glassMat) lampKit.glassMat.emissiveIntensity = 0.12 + 0.5 * m.win;               // lantern glass lit from the burner
     if (trimKit.rooms) trimKit.rooms.forEach(r => r.emissiveIntensity = 0.16 + 0.62 * m.win);     // rooms behind lit windows
     if (doorKit.hall) doorKit.hall.emissiveIntensity = 0.6 * Math.max(0, m.win - 0.3);  
+    const nightK = clamp((m.win - 0.3) / 0.65, 0, 1.15);                                          // 0 by day, 1 at dusk, more at night
+    if (DEC.glow) DEC.glow.opacity = 0.75 * nightK;
+    if (LFX.cone) { LFX.cone.uniforms.uI.value = 0.55 * nightK + 0.05; LFX.cone.uniforms.uFog.value = m.density; }
+    if (LFX.refl) LFX.refl.material.opacity = 0.9 * nightK;
     if (mats.shopGlass) mats.shopGlass.opacity = 1 - 0.55 * Math.min(1, Math.max(0, m.win - 0.3));    // a lit shop shows through at night                         // halls behind fanlights and glazed doors
     lampHalos.forEach(h => h.material.opacity = m.halo);
     lampPools.forEach(p => p.material.opacity = m.pool);
@@ -5616,6 +5897,8 @@ function init() {
     buildBackdrop();
     buildWeather();
 
+    buildBakedLight();
+    bakeDecals(world);
     applyWorldUVs(world);
     bakeStatic(world);
     buildSmoke();
@@ -5696,6 +5979,8 @@ function animate() {
     boats.forEach(b => { b.position.y = b.userData.base + Math.sin(t * 0.8 + b.userData.phase) * 0.03; b.rotation.x = Math.sin(t * 0.6 + b.userData.phase) * 0.01; });
     stepTraffic(dt);
     stepWalkers(dt, t);
+    stepLightFX();
+    stepSplashes(dt);
     stepFountains(dt, t);
 
     // chimney smoke
