@@ -3935,5 +3935,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - Mist sprites fade as the camera comes near, so no sprite rim is ever seen.
   - Layout: front doors are registered (DOORS). S2 lamps and bins step aside from them (nudgeDoor). Open gaps between houses are paved wall to wall. Short hedge pieces that close a footway stand past the row's end gable, not in front of a door.
   - Layout seed unchanged. About 1160 draw calls, 1.57 M triangles.
+- User feedback fixes:
+  - People have no facial features (no eyes, brows, nose or lips). The head shape, ears and hair stay.
+  - Benches rebuilt: each cast-iron standard is round bars swept along smooth curves (front leg, back leg running on into the raked back post, seat bracket, stretcher), and the end standards carry an arm rolled into a scroll. Oak slats sit on the brackets and are screwed to the front of the posts.
+  - A pine standing in the road at the main bridge is gone. A comment had swallowed parkGrove's updateMatrix, so all its pines were drawn stacked at the origin. They now stand in the park grove (turned by hash, not rand).
 - Cars: CAR_TYPES hatch / saloon / estate (brochure sizes), lofted lower body with arches cut by raising the floor line, open cabin tub, glasshouse lofted on the waist (glass vs pillars by quad position), bumpers / lamps / strips wrapped round the plan outline (endBand, lampPatch, sideBand), lathe tyres and steel wheels, chassis box between the arches.
 - Test: headless Chromium + SwiftShader screenshots (no browser test harness in the repo).

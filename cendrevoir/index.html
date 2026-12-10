@@ -2488,38 +2488,39 @@ function placeTree(x, z, s = 1, crown = 0) {
 const benchKit = {};
 function benchParts() {
     if (benchKit.iron) return benchKit;
-    const iron = [], wood = [], wd = 0.04;
-    const stroke = (x, pts, wid) => {
-        for (let i = 0; i < pts.length - 1; i++) {
-            const [z0, y0] = pts[i], [z1, y1] = pts[i + 1], L = Math.hypot(z1 - z0, y1 - y0);
-            iron.push(pPart(new THREE.BoxGeometry(wd, L, wid), x, (y0 + y1) / 2, (z0 + z1) / 2, -Math.atan2(z1 - z0, y1 - y0), 0, 0));
-        }
-        for (const [z, y] of pts) iron.push(pPart(new THREE.CylinderGeometry(wid / 2, wid / 2, wd, 6), x, y, z, 0, 0, Math.PI / 2));
+    // Cast-iron standards: each one casting of round-section bars swept along smooth curves (side profile z forward,
+    // y up): front leg, back leg running on up as the raked back post, the seat bracket and a low stretcher between
+    // the legs; the two end standards also carry the arm, rolled into a scroll over the front post. Oak slats are
+    // screwed to the seat brackets and to the front of the back posts.
+    const iron = [], wood = [], R = 0.021;
+    const bar = (x, pts, r = R, seg = 12) => {
+        const c = new THREE.CatmullRomCurve3(pts.map(([z, y]) => new THREE.Vector3(x, y, z)));
+        iron.push(new THREE.TubeGeometry(c, seg, r, 6, false));
+        for (const [z, y] of [pts[0], pts[pts.length - 1]]) iron.push(new THREE.SphereGeometry(r, 6, 4).translate(x, y, z));   // closed ends
     };
-    const back = [[-0.2, 0.41], [-0.26, 0.62], [-0.32, 0.88]];
+    const A = [-0.21, 0.47], B = [-0.32, 0.88];                                   // the back post's straight raked run
+    const postZ = y => A[0] + (B[0] - A[0]) * (y - A[1]) / (B[1] - A[1]);
     for (const x of [-0.8, 0, 0.8]) {
-        stroke(x, [[0.25, 0.02], [0.225, 0.2], [0.245, 0.41]], 0.046);           // front leg
-        stroke(x, [[-0.27, 0.02], [-0.235, 0.2], [-0.2, 0.41]], 0.046);           // back leg
-        stroke(x, [[0.27, 0.425], [-0.2, 0.4]], 0.05);                            // seat rail
-        stroke(x, back, 0.05);                                                    // back post
-        for (const z of [0.25, -0.27]) iron.push(pPart(new THREE.BoxGeometry(wd + 0.03, 0.02, 0.1), x, 0.01, z));   // pads
-        if (x) {
-            stroke(x, [[0.245, 0.41], [0.275, 0.53], [0.25, 0.615], [0.08, 0.64], [-0.26, 0.635]], 0.045);   // arm
-            iron.push(pPart(new THREE.SphereGeometry(0.038, 10, 8), x, 0.6, 0.285));                          // scroll boss
-        }
+        const end = x !== 0;
+        bar(x, end ? [[0.29, 0.015], [0.265, 0.13], [0.245, 0.28], [0.25, 0.42], [0.268, 0.52], [0.276, 0.6]] : [[0.29, 0.015], [0.265, 0.13], [0.245, 0.28], [0.25, 0.42]], R, 12);   // front leg (and arm post)
+        bar(x, [[-0.3, 0.015], [-0.265, 0.16], [-0.225, 0.31], [-0.21, 0.42], A, [postZ(0.6), 0.6], [postZ(0.74), 0.74], B, [-0.335, 0.905]], R, 18);   // back leg and post
+        bar(x, [[0.29, 0.415], [0.05, 0.412], [-0.21, 0.4]], R * 1.05, 4);       // seat bracket
+        bar(x, [[0.25, 0.12], [0.0, 0.145], [-0.255, 0.12]], R * 0.8, 6);      // stretcher
+        if (end) bar(x, [[postZ(0.665), 0.665], [-0.05, 0.66], [0.15, 0.655], [0.27, 0.648], [0.305, 0.63], [0.302, 0.6], [0.278, 0.59]], R * 1.1, 16);   // arm with its scroll
+        for (const z of [0.29, -0.3]) iron.push(new THREE.BoxGeometry(0.06, 0.016, 0.09).translate(x, 0.008, z));   // feet
     }
-    for (let i = 0; i < 5; i++) {                                                  // seat slats on the rails
-        const z = 0.235 - i * 0.091, y = 0.425 - 0.025 * (0.27 - z) / 0.47 + 0.04;
-        wood.push(pPart(new THREE.BoxGeometry(1.78, 0.03, 0.075), 0, y, z, -0.053, 0, 0));
+    for (let i = 0; i < 5; i++) {                                                  // seat slats on the brackets
+        const z = 0.24 - i * 0.094, y = 0.415 + R + 0.016 - (0.29 - z) * 0.026;
+        wood.push(new THREE.BoxGeometry(1.82, 0.032, 0.078).translate(0, y, z));
     }
-    const dz = back[2][0] - back[0][0], dy = back[2][1] - back[0][1], dl = Math.hypot(dz, dy), uz = dz / dl, uy = dy / dl;
-    for (let i = 0; i < 4; i++) {                                                  // back slats on the raked posts
-        const t = 0.17 + i * 0.1;
-        wood.push(pPart(new THREE.BoxGeometry(1.78, 0.085, 0.026), 0, back[0][1] + uy * t - uz * 0.038, back[0][0] + uz * t + uy * 0.038, Math.atan2(uz, uy), 0, 0));
+    const ux = B[0] - A[0], uy = B[1] - A[1], ul = Math.hypot(ux, uy), uz0 = ux / ul, uy0 = uy / ul, nz = uy0, ny = -uz0;   // along the post, and its front normal
+    for (let i = 0; i < 4; i++) {                                                  // back slats screwed to the front of the posts
+        const t = 0.06 + i * 0.1, off = R + 0.014;
+        wood.push(new THREE.BoxGeometry(1.82, 0.075, 0.026).rotateX(Math.atan2(uz0, uy0)).translate(0, A[1] + uy0 * t + ny * off, A[0] + uz0 * t + nz * off));
     }
     benchKit.iron = mergeColored(iron.map(g => [g, 0x1b1d1c]));
     benchKit.wood = mergeColored(wood.map(g => [g, 0xffffff]));
-    benchKit.ironMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.45 });
+    benchKit.ironMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.45 });
     benchKit.woodMat = scanMat('oak', 1.4, { color: 0x8c7a66, roughness: 0.78 });
     // box-project the slats' uv from position (grain along the length)
     const p = benchKit.wood.attributes.position, uv = new Float32Array(p.count * 2);
@@ -2855,12 +2856,8 @@ function headParts(P, look, hy) {
     P.push([pPart(K.head, 0, hy, 0), look.skin]);
     P.push([pPart(new THREE.CylinderGeometry(0.046, 0.052, 0.12, 8), 0, hy - 0.115, -0.008), look.skin]);
     [-1, 1].forEach(s => {
-        P.push([pPart(S, s * 0.076, hy, -0.004, 0, 0, 0, 0.012, 0.026, 0.017), shade(look.skin, 0.92)]);     // ears
-        P.push([pPart(S, s * 0.029, hy + 0.019, 0.084, 0, 0, 0, 0.011, 0.007, 0.005), 0x241a14]);            // eyes
-        P.push([pPart(new THREE.BoxGeometry(0.028, 0.006, 0.008), s * 0.03, hy + 0.04, 0.083, 0, 0, s * -0.08), shade(hc, 0.85)]);   // brows
+        P.push([pPart(S, s * 0.076, hy, -0.004, 0, 0, 0, 0.012, 0.026, 0.017), shade(look.skin, 0.92)]);     // ears (faces left plain)
     });
-    P.push([pPart(new THREE.ConeGeometry(0.014, 0.038, 5), 0, hy - 0.004, 0.095, 1.35, 0, 0), shade(look.skin, 0.96)]);   // nose
-    P.push([pPart(new THREE.BoxGeometry(0.03, 0.007, 0.008), 0, hy - 0.042, 0.083), shade(look.skin, 0.72)]);              // lips
     if (look.bald) P.push([pPart(new THREE.SphereGeometry(1, 16, 4, 0, Math.PI * 2, 1.25, 0.55), 0, hy + 0.003, -0.006, -0.67, 0, 0, 0.083, 0.108, 0.098), hc]);
     else P.push([pPart(new THREE.SphereGeometry(1, 18, 9, 0, Math.PI * 2, 0, look.longHair ? 1.82 : 1.74), 0, hy + 0.005, -0.006, look.longHair ? -0.62 : -0.67, 0, 0, 0.086, 0.112, 0.101), hc]);
     if (look.longHair) P.push([pPart(new THREE.CylinderGeometry(0.088, 0.104, 0.26, 12, 1, true, Math.PI / 2 + 0.45, Math.PI - 0.9), 0, hy - 0.1, -0.01), hc]);
@@ -3771,7 +3768,9 @@ function parkGrove() {
         const x = rr(-80, -58), z = rr(-80, -64);
         if (Math.hypot(x + 42, z + 70) < 9.5 || !spotFree(x, z, 1.1) || TREES.some(([tx, tz, ts]) => Math.hypot(tx - x, tz - z) < 3.2 * ts)) continue;   // clear of the bare trees' crowns
         const s = rr(0.75, 1.15);
-        dummy.position.set(x, -0.2, z); dummy.scale.set(s, Math.max(1.15, s * rr(0.9, 1.15)), s);   // lowest needles above head height dummy.rotation.set(0, rand() * 6.28, 0); dummy.updateMatrix();
+        // lowest needles above head height; each tree turned its own way (by place, not the town's random stream)
+        dummy.position.set(x, -0.2, z); dummy.scale.set(s, Math.max(1.15, s * rr(0.9, 1.15)), s);
+        dummy.rotation.set(0, hash2(x * 1.7, z * 2.3) * 6.28, 0); dummy.updateMatrix();
         inst.setMatrixAt(k++, dummy.matrix);
         addCol(x, z, 0.3, 0.3);
     }
