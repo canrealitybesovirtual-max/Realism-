@@ -3985,4 +3985,14 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
     - Wipers parked on the glass.
   - Moving cars' drivers take their hips and hands from it.
   - Budget: ~16k triangles a car. Typical view +2 % triangles, +12 draws (seat cloth x2 and rear glass per tile with cars). Layout seed unchanged.
+- Optimisation pass 2 (measured in headless Chromium, 5 fixed views):
+  - Sun shadow map is a cache (SHC, shadowStandIns, shadowLayers):
+    - Static casters (layer 2: tiles, trees, boats) are drawn only when the shadow window steps or the sun changes. shadowFollow now moves the window in ~8 m texel-aligned steps: it covers at least 56 m round the viewer.
+    - The map is then copied aside. Every other frame the copy is laid back with its depth (gl_FragDepth, renderBufferDirect inside the shadow pass), and only what moves (layer 1: userData.dyn traffic and walkers) is drawn on top. renderer.clear is skipped for the sun map while SHC.keep.
+    - The café window light's shadow is static: it is drawn on arrival (in a static pass).
+    - Without WebGL2 or EXT_frag_depth it falls back to drawing everything each frame.
+    - Shadow pass per frame went from 86-110 draws and 1.6-2.8 M triangles to 40 draws and 63 k triangles. Frames with the cache on and off are pixel-identical in 6 views.
+  - Fountain water is a static polar grid; RIPPLE_GLSL in the vertex shader gives height and exact slope (sources, overflow ring, drizzle drops as uniforms). It replaces the CPU rippleStep + computeVertexNormals: 0.7-3.9 ms a frame down to 0.03 ms.
+  - GOV governor: drops the pixel ratio a quarter at a time (to 1x at least) after 1.5 s of frames over 21 ms. It tries a step up after 20 s calm (frames under 17.5 ms); a step up that runs long within 8 s doubles that wait.
+  - Touch devices (pointer: coarse) use 8 + 12 soft-shadow taps instead of 12 + 16.
 - Test: headless Chromium + SwiftShader screenshots (no browser test harness in the repo).

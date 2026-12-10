@@ -3940,20 +3940,50 @@ function buildWallFountain(x, z, ry) {
     const pts = makeJetPoints(P, V, LP, SZ, x, z, ry, 1, 1.6);
     pts.material.uniforms.uWind.value.set(0, 0, 0);
     const wmat = new THREE.MeshPhongMaterial({ color: 0x0b1316, specular: 0x5f707a, shininess: 90, transparent: true, opacity: 0.95 });
-    const basin = rippleSurface(R + 0.02, 8, 40, wmat); basin.mesh.position.set(wx, wY, wz); scene.add(basin.mesh);
+    const basin = rippleSurface(R + 0.02, 8, 40, wmat, [{ x: 0, z: 0, a: 0.006, k: 20, w: 10, f: 2.5 }], null, 3, 24); basin.mesh.position.set(wx, wY, wz); scene.add(basin.mesh);
     addColLocal(g, 0, bz, Ro + 0.1, Ro + 0.1);
-    fountains.push({ x: wx, z: wz, R, pts, basin, src: [{ x: 0, z: 0, a: 0.006, k: 20, w: 10, f: 2.5 }], ring: null, dk: 24,
-        drops: Array.from({ length: 3 }, () => ({ x: 0, z: 0, t0: -10 })) });
+    fountains.push({ x: wx, z: wz, R, pts, basin });
 }
-// polar grid for a water surface whose heights are rewritten each frame (pinned to 0 at the stone edge)
-function rippleSurface(R, rings, segs, mat) {
-    const pos = [0, 0, 0], idx = [], bxs = [0], bzs = [0], edge = [1];
+// A water surface: a static polar grid moved in the vertex shader. Its height and slope are worked out there from the
+// wave trains (where the jets land, the overflow ring, drizzle rings), pinned to the stone at the edge, so the CPU does
+// nothing each frame and the normals are exact.
+const RIPPLE_GLSL = `uniform float uT;
+uniform float uR;
+uniform float uDk;
+uniform vec4 uSrc[ NS ];
+uniform vec2 uSrcB[ NS ];
+uniform vec4 uRing;
+uniform float uRingF;
+uniform vec3 uDrop[ ND ];
+vec3 ripple( vec2 p ) {                                    // height, dh/dx, dh/dz
+	float h = 0.0; vec2 g = vec2( 0.0 );
+	for ( int k = 0; k < NS; k ++ ) {                        // a source: a * sin(d k - t w) * exp(-d f)
+		vec2 dv = p - uSrc[ k ].xy; float d = max( length( dv ), 1e-4 );
+		float ph = d * uSrc[ k ].w - uT * uSrcB[ k ].x, ex = uSrc[ k ].z * exp( - d * uSrcB[ k ].y ), s = sin( ph );
+		h += s * ex; g += ex * ( uSrc[ k ].w * cos( ph ) - uSrcB[ k ].y * s ) * dv / d;
+	}
+	float rho = max( length( p ), 1e-4 );
+	#if NR > 0
+	{
+		float dr = rho - uRing.x, d = abs( dr ), ph = d * uRing.z - uT * uRing.w, ex = uRing.y * exp( - d * uRingF ), s = sin( ph );
+		h += s * ex; g += ex * ( uRing.z * cos( ph ) - uRingF * s ) * sign( dr ) * p / rho;
+	}
+	#endif
+	for ( int k = 0; k < ND; k ++ ) {                        // a raindrop's ring spreading at 0.6 m/s
+		float age = uT - uDrop[ k ].z;
+		if ( age < 0.0 || age > 1.2 ) continue;
+		vec2 dv = p - uDrop[ k ].xy; float dd = max( length( dv ), 1e-4 ), e = dd - age * 0.6, A = 0.006 * ( 1.0 - age / 1.2 ), G = exp( - e * e * 14.0 );
+		h += A * cos( e * uDk ) * G; g += A * G * ( - uDk * sin( e * uDk ) - 28.0 * e * cos( e * uDk ) ) * dv / dd;
+	}
+	float t = clamp( ( rho / uR - 0.78 ) / 0.22, 0.0, 1.0 ), E = 1.0 - t * t * ( 3.0 - 2.0 * t ), dE = - 6.0 * t * ( 1.0 - t ) / ( 0.22 * uR );
+	return vec3( h * E, g * E + h * dE * p / rho );
+}
+`;
+function rippleSurface(R, rings, segs, base, src, ring, nd, dk) {
+    const pos = [0, 0, 0], idx = [];
     for (let i = 1; i <= rings; i++) {
         const r = R * i / rings;
-        for (let s = 0; s < segs; s++) {
-            const a = s / segs * Math.PI * 2, x = Math.cos(a) * r, z = Math.sin(a) * r;
-            pos.push(x, 0, z); bxs.push(x); bzs.push(z); edge.push(1 - sstep(0.78, 1.0, i / rings));
-        }
+        for (let s = 0; s < segs; s++) { const a = s / segs * Math.PI * 2; pos.push(Math.cos(a) * r, 0, Math.sin(a) * r); }
     }
     for (let s = 0; s < segs; s++) idx.push(0, 1 + (s + 1) % segs, 1 + s);
     for (let i = 1; i < rings; i++) {
@@ -3963,8 +3993,23 @@ function rippleSurface(R, rings, segs, mat) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setIndex(idx); geo.computeVertexNormals();
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), R + 0.05);
+    const u = {
+        uT: { value: 0 }, uR: { value: R }, uDk: { value: dk },
+        uSrc: { value: src.map(q => new THREE.Vector4(q.x, q.z, q.a, q.k)) }, uSrcB: { value: src.map(q => new THREE.Vector2(q.w, q.f)) },
+        uRing: { value: ring ? new THREE.Vector4(ring.r, ring.a, ring.k, ring.w) : new THREE.Vector4() }, uRingF: { value: ring ? ring.f : 0 },
+        uDrop: { value: Array.from({ length: Math.max(1, nd) }, () => new THREE.Vector3(0, 0, -10)) }
+    };
+    const mat = base.clone();
+    mat.defines = { NS: src.length, ND: Math.max(1, nd), NR: ring ? 1 : 0 };
+    mat.onBeforeCompile = sh => {
+        Object.assign(sh.uniforms, u);
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + RIPPLE_GLSL)
+            .replace('#include <beginnormal_vertex>', 'vec3 rp = ripple( position.xz );\n\tvec3 objectNormal = normalize( vec3( - rp.y, 1.0, - rp.z ) );')
+            .replace('#include <begin_vertex>', 'vec3 transformed = vec3( position.x, rp.x, position.z );');
+    };
     const mesh = new THREE.Mesh(geo, mat); mesh.userData.noBake = true; mesh.receiveShadow = true;
-    return { mesh, geo, bx: bxs, bz: bzs, edge };
+    return { mesh, u };
 }
 // o: R inner basin radius, rimH, bowlY/bowlR upper bowl, jetH central jet height, arcs + arcFrom ('rim' | 'pedestal'),
 //    arcY spout height (pedestal), arcT flight time, arcLand landing radius, *N particle counts, grid [rings, segs], rk wave number
@@ -4028,9 +4073,12 @@ function buildFountain(cx, cz, o) {
     // (hex colours are linear in this renderer, so the water needs a much darker value than it shows)
     const wmat = new THREE.MeshPhongMaterial({ color: 0x0b1316, specular: 0x5f707a, shininess: 90, transparent: true, opacity: 0.95 });
     const grid = o.grid || [14, 64];
-    const basin = rippleSurface(R + 0.02, grid[0], grid[1], wmat); basin.mesh.position.set(cx, wY, cz); scene.add(basin.mesh);
+    const k = o.rk || 16;
+    const basin = rippleSurface(R + 0.02, grid[0], grid[1], wmat, landings.map(Lp => ({ x: Lp[0], z: Lp[2], a: 0.01, k, w: 9, f: 1.3 })),
+        { r: ringR, a: 0.008, k: k * 1.1, w: 8, f: 1.8 }, 7, k * 1.25);
+    basin.mesh.position.set(cx, wY, cz); scene.add(basin.mesh);
     const bwR = (bR - 0.08) - ((0.06 - 0.045) / 0.16) * (bR * 0.5 - 0.08) + 0.02;
-    const bowl = rippleSurface(bwR, 6, 32, wmat); bowl.mesh.position.set(cx, wB, cz); scene.add(bowl.mesh);
+    const bowl = rippleSurface(bwR, 6, 32, wmat, [{ x: 0, z: 0, a: 0.005, k: 18, w: 11, f: 2.5 }], null, 0, 0); bowl.mesh.position.set(cx, wB, cz); scene.add(bowl.mesh);
     // the overflow: a thin sheet of strands falling from the bowl lip on a parabola into the basin
     const cPts = [];
     for (let i = 0; i <= 8; i++) { const t = i / 8; cPts.push(new THREE.Vector2(bR + 0.015 + 0.3 * t, bY + 0.06 - (bY + 0.06 - wY) * t * t)); }
@@ -4040,49 +4088,17 @@ function buildFountain(cx, cz, o) {
 
     // round collider: six thin boxes at 30° steps cover the disc to within 4 %
     for (let i = 0; i < 6; i++) addCol(cx, cz, Ro + 0.1, (Ro + 0.1) * 0.27, i * Math.PI / 6);
-    const k = o.rk || 16;
-    fountains.push({
-        x: cx, z: cz, R, pts, curtain, basin, bowl,
-        src: landings.map(Lp => ({ x: Lp[0], z: Lp[2], a: 0.01, k, w: 9, f: 1.3 })),
-        ring: { r: ringR, a: 0.008, k: k * 1.1, w: 8, f: 1.8 },
-        bowlSrc: [{ x: 0, z: 0, a: 0.005, k: 18, w: 11, f: 2.5 }],
-        dk: k * 1.25,
-        drops: Array.from({ length: 7 }, () => ({ x: 0, z: 0, t0: -10 }))
-    });
-}
-function rippleStep(w, t, src, ring, drops, dk) {
-    const p = w.geo.attributes.position.array, n = w.bx.length;
-    for (let i = 0; i < n; i++) {
-        const x = w.bx[i], z = w.bz[i];
-        let y = 0;
-        for (let k = 0; k < src.length; k++) {
-            const s = src[k], d = Math.hypot(x - s.x, z - s.z);
-            y += s.a * Math.sin(d * s.k - t * s.w) * Math.exp(-d * s.f);
-        }
-        if (ring) { const d = Math.abs(Math.hypot(x, z) - ring.r); y += ring.a * Math.sin(d * ring.k - t * ring.w) * Math.exp(-d * ring.f); }
-        if (drops) for (let k = 0; k < drops.length; k++) {
-            const dr = drops[k], age = t - dr.t0;
-            if (age < 0 || age > 1.2) continue;
-            const e = Math.hypot(x - dr.x, z - dr.z) - age * 0.6;
-            y += 0.006 * Math.cos(e * dk) * Math.exp(-e * e * 14) * (1 - age / 1.2);
-        }
-        p[i * 3 + 1] = y * w.edge[i];
-    }
-    w.geo.attributes.position.needsUpdate = true;
-    w.geo.computeVertexNormals();
+    fountains.push({ x: cx, z: cz, R, pts, curtain, basin, bowl });
 }
 function stepFountains(dt, t) {
-    const cx = camera.position.x, cz = camera.position.z;
     for (const f of fountains) {
         f.pts.material.uniforms.uTime.value = t;
         if (f.curtain) f.curtain.material.map.offset.y = -t * 1.4;
-        if ((cx - f.x) * (cx - f.x) + (cz - f.z) * (cz - f.z) > 80 * 80) continue;   // ripples only matter close up
-        if (weatherOn) for (const d of f.drops) if (t - d.t0 > 1.2) {               // drizzle rings on the basin
+        f.basin.u.uT.value = t; if (f.bowl) f.bowl.u.uT.value = t;
+        if (weatherOn) for (const d of f.basin.u.uDrop.value) if (t - d.z > 1.2) {     // drizzle rings on the basin
             const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * f.R * 0.95;
-            d.x = Math.cos(a) * r; d.z = Math.sin(a) * r; d.t0 = t + Math.random() * 0.6;
+            d.set(Math.cos(a) * r, Math.sin(a) * r, t + Math.random() * 0.6);
         }
-        rippleStep(f.basin, t, f.src, f.ring, weatherOn ? f.drops : null, f.dk);
-        if (f.bowl) rippleStep(f.bowl, t, f.bowlSrc, null, null, 0);
     }
 }
 function fountainScale() {
@@ -5386,13 +5402,61 @@ function spanSphere(P, start, count) {
     sph.radius = Math.sqrt(r2);
     return sph;
 }
-// the stand-ins are visible only inside the shadow pass (it walks the scene itself, after the main pass is listed)
+// The stand-ins are visible only inside the shadow pass (it walks the scene itself, after the main pass is listed).
+// The town does not move, so the sun's shadow map is a cache: the casters that stand still (layer 2: the tiles, trees,
+// boats) are drawn only when the shadow window steps (shadowFollow) or the sun changes, and the map is copied aside.
+// Every other frame the copy is laid back (colour and depth) and only what moves (layer 1: traffic, walkers) is drawn
+// on top, depth-tested against it, so a car still hides behind a house's shadow. Needs depth writes from a shader
+// (WebGL2 or EXT_frag_depth); without them every caster is drawn every frame as before.
+const SHC = { on: false, dirty: true, key: '', cafe: false, keep: false, rt: null, quad: null, copy: null, put: null };
 function shadowStandIns() {
     if (SHADOW.on || !renderer) return;
     SHADOW.on = true;
-    const sm = renderer.shadowMap, render = sm.render;
+    const sm = renderer.shadowMap, render = sm.render, sun = dirLight.shadow;
     const vis = v => { for (const m of SHADOW.items) m.visible = v; };
-    sm.render = function (lights, scn, cam) { vis(true); render.call(this, lights, scn, cam); vis(false); };
+    SHC.on = renderer.capabilities.isWebGL2 || !!renderer.extensions.get('EXT_frag_depth');
+    if (SHC.on) {
+        const vs = 'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }';
+        const fs = d => '#include <packing>\nuniform sampler2D tMap;\nvarying vec2 vUv;\nvoid main() { vec4 c = texture2D( tMap, vUv ); gl_FragColor = c;' + (d ? ' gl_FragDepthEXT = unpackRGBAToDepth( c );' : '') + ' }';
+        SHC.rt = new THREE.WebGLRenderTarget(sun.mapSize.x, sun.mapSize.y, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, stencilBuffer: false });
+        SHC.copy = new THREE.ShaderMaterial({ uniforms: { tMap: { value: null } }, vertexShader: vs, fragmentShader: fs(false), depthTest: false, depthWrite: false });
+        SHC.put = new THREE.ShaderMaterial({ uniforms: { tMap: { value: SHC.rt.texture } }, vertexShader: vs, fragmentShader: fs(true), depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth });
+        SHC.put.extensions.fragDepth = true;
+        SHC.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), SHC.copy); SHC.quad.frustumCulled = false;
+        const qs = new THREE.Scene(); qs.add(SHC.quad);
+        renderer.setRenderTarget(SHC.rt); renderer.render(qs, camera); renderer.setRenderTarget(null);   // uploads the quad, allocates the copy
+        sun.autoUpdate = false;
+        const clear = renderer.clear;
+        renderer.clear = function (c, d, st) { if (SHC.keep && this.getRenderTarget() === sun.map) return; clear.call(this, c, d, st); };
+    }
+    const blit = (target, mat, cam) => { const prev = renderer.getRenderTarget(); renderer.setRenderTarget(target); renderer.renderBufferDirect(cam, null, SHC.quad.geometry, mat, SHC.quad, null); renderer.setRenderTarget(prev); };
+    sm.render = function (lights, scn, cam) {
+        if (!lights.length) return;                        // a scene without shadow lights (the sky bake, the copies)
+        vis(true);
+        const cafe = cafeWindowLight ? cafeWindowLight.shadow : null;
+        if (!SHC.on) { if (cafe) cafe.needsUpdate = SHC.cafe; render.call(this, lights, scn, cam); vis(false); return; }
+        const mask = cam.layers.mask;
+        if (SHC.dirty || !sun.map) {                       // the town, and the café's window light while you are near it
+            sun.needsUpdate = true; if (cafe) cafe.needsUpdate = SHC.cafe;
+            cam.layers.mask = 1 << 2; render.call(this, lights, scn, cam);
+            SHC.copy.uniforms.tMap.value = sun.map.texture; blit(SHC.rt, SHC.copy, cam);
+            SHC.dirty = false;
+        } else blit(sun.map, SHC.put, cam);
+        sun.needsUpdate = true; if (cafe) cafe.needsUpdate = false;   // what moves, on top of it
+        cam.layers.mask = 1 << 1; SHC.keep = true;
+        render.call(this, lights, scn, cam);
+        SHC.keep = false; cam.layers.mask = mask;
+        vis(false);
+    };
+}
+// the shadow caches' two layers: what moves (marked dyn: traffic and walkers) and what stands still
+function shadowLayers() {
+    scene.traverse(o => {
+        if (!o.isMesh || !o.castShadow) return;
+        let dyn = false;
+        for (let p = o; p; p = p.parent) if (p.userData.dyn) { dyn = true; break; }
+        o.layers.enable(dyn ? 1 : 2);
+    });
 }
 function bakeStatic(root) {
     root.updateMatrixWorld(true);
@@ -5419,6 +5483,7 @@ function bakeStatic(root) {
 // penumbra texels per unit of shadow depth); a smaller radius keeps three's 17-tap filter (the café's window light).
 function installSoftShadows() {
     const C = THREE.ShaderChunk, head = 'float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowBias, float shadowRadius, vec4 shadowCoord ) {';
+    const phone = matchMedia('(pointer: coarse)').matches, NB = phone ? 8 : 12, NF = phone ? 12 : 16;   // taps: blocker search, filter (a phone's GPU pays per tap on every lit pixel)
     // receiver plane depth bias (Isidoro 2006): every sample offset o is compared with the depth the receiver's own
     // plane has there, so a wall the sun meets at a shallow angle never shadows itself (without it the wide search and
     // filter read the wall's own slope as a blocker and draw long striped wedges down from every sill)
@@ -5436,8 +5501,8 @@ function installSoftShadows() {
 		float rot = 6.2831853 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
 		float cs = cos( rot ), sn = sin( rot );
 		float sum = 0.0, nb = 0.0;
-		for ( int i = 0; i < 12; i ++ ) {                         // blocker search, out to the widest penumbra
-			float r = sqrt( ( float( i ) + 0.5 ) / 12.0 ) * 28.0, a = float( i ) * 2.39996323;
+		for ( int i = 0; i < ${NB}; i ++ ) {                         // blocker search, out to the widest penumbra
+			float r = sqrt( ( float( i ) + 0.5 ) / ${NB}.0 ) * 28.0, a = float( i ) * 2.39996323;
 			vec2 o = r * vec2( cos( a ) * cs - sin( a ) * sn, sin( a ) * cs + cos( a ) * sn ) * texel;
 			float zr = c.z + dot( g, o ) - eps;
 			float d = unpackRGBAToDepth( texture2D( shadowMap, c.xy + o ) );
@@ -5446,12 +5511,12 @@ function installSoftShadows() {
 		if ( nb < 0.5 ) return 1.0;
 		float pen = clamp( sum / nb * lightSize, 0.75, 28.0 );
 		float lit = 0.0;
-		for ( int i = 0; i < 16; i ++ ) {
-			float r = sqrt( ( float( i ) + 0.5 ) / 16.0 ) * pen, a = float( i ) * 2.39996323 + 1.3;
+		for ( int i = 0; i < ${NF}; i ++ ) {
+			float r = sqrt( ( float( i ) + 0.5 ) / ${NF}.0 ) * pen, a = float( i ) * 2.39996323 + 1.3;
 			vec2 o = r * vec2( cos( a ) * cs - sin( a ) * sn, sin( a ) * cs + cos( a ) * sn ) * texel;
 			lit += texture2DCompare( shadowMap, c.xy + o, c.z + dot( g, o ) - eps );
 		}
-		return lit / 16.0;
+		return lit / ${NF}.0;
 	}
 	`;
     const pf = C.shadowmap_pars_fragment;
@@ -6233,7 +6298,7 @@ const LANE_X = 1.6, TURN_Z = 250, HIDE_Z = 230;
 const AV_ZEBRAS = CROSSINGS.filter(c => c.road.id === 'avenue').map(c => c.at);
 function addTrafficCar(color, z, dir, speed) {
     const g = createCar(dir > 0 ? -LANE_X : LANE_X, z, dir > 0 ? -Math.PI / 2 : Math.PI / 2, color, true);
-    g.userData = Object.assign(g.userData, { dir, cruise: speed, v: speed });
+    g.userData = Object.assign(g.userData, { dir, cruise: speed, v: speed, dyn: true });
     g.traverse(o => o.userData.noBake = true);
     traffic.push(g);
 }
@@ -6280,7 +6345,7 @@ function stepTraffic(dt) {
 }
 function addWalker(path, coat, umbrella, speed) {
     const g = createPerson(path[0][0], 0, path[0][1], coat, 0, umbrella, true);
-    g.userData = Object.assign(g.userData, { path, i: 1, speed, phase: rand() * 6.28, umb: umbrella });
+    g.userData = Object.assign(g.userData, { path, i: 1, speed, phase: rand() * 6.28, umb: umbrella, dyn: true });
     g.traverse(o => o.userData.noBake = true);
     walkers.push(g);
 }
@@ -6659,7 +6724,7 @@ function init() {
     camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.15, 460);
     renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(innerWidth, innerHeight);
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    GOV.max = GOV.pr = Math.min(devicePixelRatio, 2); renderer.setPixelRatio(GOV.pr);
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
@@ -6709,6 +6774,7 @@ function init() {
     bakeStatic(world);
     buildSmoke();
     buildLife();
+    shadowLayers();
     fountainScale();
     skyAOHookAll();
     SKYAO.it = skyAOSteps();
@@ -6725,12 +6791,17 @@ function init() {
     animate();         // the loading screen stays up until the sky bake is done (skyAOStep)
 }
 
+// The shadow window follows the viewer in steps of ~8 m, each a whole number of shadow-map texels in the light's own
+// frame, so edges stay still and the town's cached shadows (SHC) are redrawn only when it steps (or the sun moves).
+// The viewer stays within 6 m of its middle: the 124 m window still reaches 56 m all round.
 const _sx = new THREE.Vector3(), _sy = new THREE.Vector3(), _sc = new THREE.Vector3();
 function shadowFollow(fx, fz) {
-    const sc = dirLight.shadow.camera, tex = (sc.right - sc.left) / dirLight.shadow.mapSize.x;
+    const sc = dirLight.shadow.camera, tex = (sc.right - sc.left) / dirLight.shadow.mapSize.x, G = Math.round(8 / tex) * tex;
     _sx.set(0, 1, 0).cross(SUN).normalize(); _sy.copy(SUN).cross(_sx);              // the light's right and up
-    const a = Math.round((fx * _sx.x + fz * _sx.z) / tex) * tex, b = Math.round((fx * _sy.x + fz * _sy.z) / tex) * tex;
-    const c = fx * SUN.x + fz * SUN.z;                                                // along the light: no snapping needed
+    const a = Math.round((fx * _sx.x + fz * _sx.z) / G) * G, b = Math.round((fx * _sy.x + fz * _sy.z) / G) * G;
+    const c = Math.round((fx * SUN.x + fz * SUN.z) / G) * G;
+    const key = a + ',' + b + ',' + c + ',' + SUN.x + ',' + SUN.y + ',' + SUN.z;
+    if (key !== SHC.key) { SHC.key = key; SHC.dirty = true; }
     _sc.copy(_sx).multiplyScalar(a).addScaledVector(_sy, b).addScaledVector(SUN, c);
     dirLight.target.position.copy(_sc); dirLight.position.copy(_sc).addScaledVector(SUN, 100);
 }
@@ -6767,10 +6838,28 @@ function updateLampLights(dt) {
     }
 }
 
+// Frame-rate governor: where the full pixel ratio is more than the GPU can draw at 60 fps (a phone at 2x with soft
+// shadows), the drawing resolution steps down a quarter at a time (to 1x at least) while frames run long, and tries a
+// step back up after a calm spell; a step up that runs long again doubles the wait before the next try.
+const GOV = { max: 1, pr: 1, acc: 0, n: 0, slow: 0, calm: 0, need: 40, hold: 6, upAt: -1e9 };
+function governor(dt, t) {
+    GOV.acc += dt; GOV.n++;
+    if (GOV.acc < 0.5) return;
+    const ms = GOV.acc / GOV.n * 1000; GOV.acc = 0; GOV.n = 0;
+    if (GOV.hold > 0) { GOV.hold -= 0.5; return; }        // after loading and after each change: let it settle
+    const set = pr => { GOV.pr = pr; renderer.setPixelRatio(pr); fountainScale(); GOV.hold = 2; GOV.slow = GOV.calm = 0; };
+    if (ms > 21) {
+        if (++GOV.slow >= 3 && GOV.pr > 1) { if (t - GOV.upAt < 8) GOV.need = Math.min(GOV.need * 2, 640); set(Math.max(1, GOV.pr - 0.25)); }
+    } else {
+        GOV.slow = 0;
+        if (ms < 17.5 && ++GOV.calm >= GOV.need && GOV.pr < GOV.max) { GOV.upAt = t; set(Math.min(GOV.max, GOV.pr + 0.25)); }
+    }
+}
 function animate() {
     requestAnimationFrame(animate);
     if (SKYAO.it) { skyAOStep(); return; }
     const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
+    governor(dt, t);
 
     if (camMode === 'walk') { if (!cafeOpen) stepWalk(dt, t); } else if (camMode === 'orbit') stepOrbit(dt); else stepCinema(dt);
 
@@ -6838,7 +6927,7 @@ function animate() {
 
     // the shadow camera follows the viewer in whole shadow-map texels (in the light's own frame), so edges stay still
     shadowFollow(fx, fz);
-    if (cafeWindowLight) cafeWindowLight.shadow.needsUpdate = Math.hypot(fx - CAFE.cx, fz - CAFE.cz) < 45;
+    if (cafeWindowLight) { const near = Math.hypot(fx - CAFE.cx, fz - CAFE.cz) < 45; if (near && !SHC.cafe) SHC.dirty = true; SHC.cafe = near; }   // its shadows are static: drawn on arrival
 
     sprFlush(SPR.add, camera); sprFlush(SPR.soft, camera);
     renderer.render(scene, camera);
