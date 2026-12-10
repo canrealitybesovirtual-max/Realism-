@@ -380,7 +380,8 @@ function parkCars() {
         if (!r.oneWay) continue;
         const keep = junctionsOn(r).map(([a, b]) => [a - 6, b + 6])
             .concat(CROSSINGS.filter(c => c.road === r).map(c => [c.at - c.w / 2 - 5, c.at + c.w / 2 + 5]))
-            .concat((gaps[r.id] || []).map(([a, b]) => [a - 1, b + 1]));
+            .concat((gaps[r.id] || []).map(([a, b]) => [a - 1, b + 1]))
+            .concat(GATEWAYS.filter(gw => Math.abs(gw.z - r.c) < r.hw + 4).map(gw => [gw.x0 - 1.5, gw.x1 + 1.5]));
         for (const [a, b] of xsegs(-BOUND + 4, BOUND - 4, keep)) {
             for (let s = a + 0.1; s + 5.5 <= b; s += 5.5) {
                 if (rand() > 0.66) continue;
@@ -413,7 +414,8 @@ const mats = {};
 const colliders = [];
 const wharfBollards = [];  // tops of the wharf bollards, for mooring lines
 const fountains = [];      // running fountains, animated every frame
-const mountainMats = [];   // far ridge silhouettes, re-tinted from the live fog
+const mountainMats = [];
+const GATEWAYS = [];       // carriage gates on a street: { x0, x1, z } — kept clear of parked cars and street furniture   // far ridge silhouettes, re-tinted from the live fog
 
 // ============================================================================
 // 1. TERRAIN LOGIC — height field + colliders (used for walking)
@@ -625,40 +627,55 @@ function brickTex(br, bg, bb) {
     });
 }
 // 1024² ashlar, 14 courses per 4 m tile; every course is cut to exactly one tile width so the joints wrap seamlessly
-function stoneTex(base) {
-    const S = 1024, rows = 14, h = S / rows;
+// Dressed limestone ashlar at true scale (1024 px = 4 m): courses 30–42 cm high, blocks 0.55–1.15 m long, fine 8 mm
+// joints a shade darker than the stone, each block cut from its own bed (a small shift in tone), fine even grain and a
+// few rain streaks. joints = false gives the same stone as one dressed piece (sills, lintels, copings, quoins).
+function stoneTex(base, joints = true) {
+    const S = 1024, px = S / 4;
+    const c = new THREE.Color(base), R0 = c.r * 255, G0 = c.g * 255, B0 = c.b * 255;
     return canvasTex(S, S, ctx => {
         ctx.fillStyle = base; ctx.fillRect(0, 0, S, S);
-        for (let r = 0; r < rows; r++) {
-            const ws = []; let sum = 0;
-            while (sum < S - 140) { const bw = rr(110, 200); ws.push(bw); sum += bw; }
-            const k = S / sum, y = r * h;
-            let x = rand() * S;
-            for (const bw0 of ws) {
-                const bw = bw0 * k, d = (rand() - 0.5) * 30, specks = [];
-                for (let i = 0; i < 18; i++) specks.push([rand() * (bw - 8) + 4, rand() * (h - 8) + 4, rr(0.8, 3), rand() < 0.6]);
-                for (const bx0 of (x + bw > S ? [x, x - S] : [x])) {
-                    ctx.fillStyle = `rgba(${d > 0 ? 255 : 26},${d > 0 ? 250 : 24},${d > 0 ? 238 : 22},${Math.abs(d) / 150})`;
-                    ctx.fillRect(bx0 + 2, y + 2, bw - 4, h - 4);
-                    // chiselled shading: lit crown, shadowed bed
-                    ctx.fillStyle = 'rgba(255,252,240,0.07)'; ctx.fillRect(bx0 + 3, y + 3, bw - 6, 4);
-                    ctx.fillStyle = 'rgba(20,20,18,0.12)'; ctx.fillRect(bx0 + 3, y + h - 9, bw - 6, 5);
-                    for (const [sx, sy, sr, dark] of specks) {
-                        ctx.fillStyle = dark ? 'rgba(30,30,26,0.12)' : 'rgba(240,236,224,0.10)';
-                        ctx.beginPath(); ctx.arc(bx0 + sx, y + sy, sr, 0, 6.3); ctx.fill();
-                    }
-                    ctx.strokeStyle = 'rgba(26,24,21,0.45)'; ctx.lineWidth = 3;
-                    ctx.strokeRect(bx0, y, bw, h);
+        if (joints) {
+            const hs = []; let sum = 0;
+            while (sum < S - 0.3 * px) { const h = rr(0.3, 0.42) * px; hs.push(h); sum += h; }
+            const k = S / sum, perps = []; let y = 0;
+            for (const h0 of hs) {
+                const h = h0 * k, ws = []; let sw = 0;
+                while (sw < S - 0.5 * px) { const w = rr(0.55, 1.15) * px; ws.push(w); sw += w; }
+                const kw = S / sw; let x = rand() * S;
+                for (const w0 of ws) {
+                    const w = w0 * kw, d = rr(-9, 9), warm = rr(-3, 3);
+                    ctx.fillStyle = `rgb(${R0 + d + warm | 0},${G0 + d | 0},${B0 + d - warm | 0})`;
+                    for (const bx0 of (x + w > S ? [x, x - S] : [x])) ctx.fillRect(bx0, y, w, h);
+                    perps.push(x, y, h);
+                    x += w; if (x >= S) x -= S;
                 }
-                x += bw; if (x >= S) x -= S;
+                y += h;
             }
+            // joints: drawn after every block so neighbours never paint over them
+            ctx.fillStyle = 'rgba(40,38,34,0.32)';
+            y = 0;
+            for (const h0 of hs) {
+                const h = h0 * k;
+                ctx.fillRect(0, y - 1, S, 2);
+                y += h;
+            }
+            for (let i = 0; i < perps.length; i += 3) for (const ox of [-S, 0, S]) ctx.fillRect(perps[i] - 1 + ox, perps[i + 1] + 1, 2, perps[i + 2] - 2);   // head joints
         }
-        // moss in the joints, damp blooms, general weathering
-        for (let i = 0; i < 120; i++) {
-            ctx.fillStyle = `rgba(${40 + rand() * 18 | 0},${52 + rand() * 20 | 0},${38 + rand() * 16 | 0},${rr(0.05, 0.14)})`;
-            ctx.beginPath(); ctx.ellipse(rand() * S, rand() * S, rr(6, 30), rr(1.5, 5), 0, 0, 6.3); ctx.fill();
+        // fine grain
+        for (let i = 0; i < 16000; i++) {
+            const v = rand() < 0.5 ? 0 : 255;
+            ctx.fillStyle = `rgba(${v},${v},${v},${rr(0.015, 0.045)})`;
+            ctx.fillRect(rand() * S, rand() * S, 1.5, 1.5);
         }
-        for (let i = 0; i < 40; i++) wrapBlob(ctx, S, rand() * S, rand() * S, rr(28, 92), `rgba(26,30,26,${rand() * 0.08})`, 'rgba(26,30,26,0)');
+        // faint weathering: soft blooms and a few vertical rain streaks
+        for (let i = 0; i < 10; i++) wrapBlob(ctx, S, rand() * S, rand() * S, rr(80, 220), 'rgba(40,40,36,0.05)', 'rgba(40,40,36,0)');
+        for (let i = 0; i < 14; i++) {
+            const x = rand() * S, y = rand() * S, L = rr(60, 260), gr = ctx.createLinearGradient(0, y, 0, y + L);
+            gr.addColorStop(0, 'rgba(30,30,28,0.07)'); gr.addColorStop(1, 'rgba(30,30,28,0)');
+            ctx.fillStyle = gr;
+            for (const ox of [0, -S]) for (const oy of [0, -S]) ctx.fillRect(x + ox, y + oy, rr(3, 9), L);
+        }
     });
 }
 function plasterTex(base) {
@@ -985,7 +1002,7 @@ function tiled(mat, tile) { mat.userData.tile = tile; return mat; }
 function initMaterials() {
     const cob = cobbleTex(false), cobL = cobbleTex(true), asp = asphaltTex(), flg = flagsTex();
     const brD = brickTex(78, 48, 40), brR = brickTex(112, 58, 46), brO = brickTex(120, 96, 70), brC = brickTex(70, 62, 58);
-    const stL = stoneTex('#8b857a'), stF = stoneTex('#aba7a0');
+    const stL = stoneTex('#8b857a'), stF = stoneTex('#aba7a0'), stD = stoneTex('#8b857a', false);
     const grass = grassTex(), plas = plasterTex('#efebe3');
 
     mats.earth = tiled(new THREE.MeshStandardMaterial({ map: grass, roughness: 0.95 }), 6);
@@ -1001,8 +1018,9 @@ function initMaterials() {
     mats.redBrick = tiled(new THREE.MeshStandardMaterial({ map: brR, bumpMap: brR, bumpScale: 0.04, roughness: 0.72 }), 2.4);
     mats.ochreBrick = tiled(new THREE.MeshStandardMaterial({ map: brO, bumpMap: brO, bumpScale: 0.04, roughness: 0.72 }), 2.4);
     mats.canalStone = tiled(new THREE.MeshStandardMaterial({ map: brC, bumpMap: brC, bumpScale: 0.04, roughness: 0.55 }), 2.4);
-    mats.limestone = tiled(new THREE.MeshStandardMaterial({ map: stL, bumpMap: stL, bumpScale: 0.06, roughness: 0.8 }), 4);
-    mats.frenchStone = tiled(new THREE.MeshStandardMaterial({ map: stF, bumpMap: stF, bumpScale: 0.05, roughness: 0.7 }), 4);
+    mats.limestone = tiled(new THREE.MeshStandardMaterial({ map: stL, bumpMap: stL, bumpScale: 0.015, roughness: 0.82 }), 4);
+    mats.dressed = tiled(new THREE.MeshStandardMaterial({ map: stD, bumpMap: stD, bumpScale: 0.01, roughness: 0.8 }), 4);
+    mats.frenchStone = tiled(new THREE.MeshStandardMaterial({ map: stF, bumpMap: stF, bumpScale: 0.015, roughness: 0.78 }), 4);
     // render: one weathered lime-plaster map, tinted per house
     mats.plaster = [0xd4cfc4, 0xcfc49e, 0xaab5ad, 0xbba49e, 0xb8bcc2].map(c => tiled(new THREE.MeshStandardMaterial({ map: plas, color: c, roughness: 0.84 }), 3.5));
     mats.yellowPlaster = tiled(new THREE.MeshStandardMaterial({ map: plas, color: 0xcfc08e, roughness: 0.82 }), 3.5);
@@ -1011,7 +1029,7 @@ function initMaterials() {
     mats.terra = tiled(new THREE.MeshStandardMaterial({ map: roofTex('clay', 0x6a4234), roughness: 0.68 }), 3.2);
     mats.cotsRoof = tiled(new THREE.MeshStandardMaterial({ map: roofTex('stone', 0x48443d), roughness: 0.75 }), 3.2);
     mats.chimneyPot = std(0x74483a, { roughness: 0.8 });
-    mats.kerb = tiled(new THREE.MeshStandardMaterial({ map: stL, bumpMap: stL, bumpScale: 0.03, color: 0x9a9a96, roughness: 0.6 }), 1.2);
+    mats.kerb = tiled(new THREE.MeshStandardMaterial({ map: stL, bumpMap: stL, bumpScale: 0.01, color: 0x9a9a96, roughness: 0.7 }), 4);   // kerb stones 0.55–1.15 m long
     mats.pots = [0x7a4a38, 0x8c5a40, 0x5e3c30].map(c => std(c, { roughness: 0.8 }));
     mats.chimneyBrick = tiled(new THREE.MeshStandardMaterial({ map: brD, bumpMap: brD, bumpScale: 0.04, color: 0xd8d0c8, roughness: 0.78 }), 2.4);
     mats.render = std(0x9a958c, { roughness: 0.9 });
@@ -1374,11 +1392,11 @@ function addWindow(parent, x, y, z, w, h, lit, ry, simple, o = {}) {
             mk(g, wgeo(0.035, h - 0.1, 0.035), T, 0, 0, gz + 0.0);
             if (!simple && h > 1.2) for (const yy of [(tY + h / 2) / 2, (tY - h / 2) / 2]) mk(g, wgeo(w - 0.1, 0.03, 0.03), T, 0, yy, gz + 0.0);
             // stone sill through the opening and out over the wall, weathered and throated
-            mk(g, wgeo(w + 0.26, 0.08, rec + 0.1), mats.limestone, 0, -h / 2 - 0.04, gz / 2 + 0.05);
+            mk(g, wgeo(w + 0.26, 0.08, rec + 0.1), mats.dressed, 0, -h / 2 - 0.04, gz / 2 + 0.05);
         }
         if (brick) {
-            mk(g, wgeo(w + 0.34, 0.26, 0.05), mats.limestone, 0, h / 2 + 0.13, 0.015);   // stone lintel
-            if (!simple && v < 0.4) mk(g, wgeo(0.22, 0.32, 0.07), mats.limestone, 0, h / 2 + 0.15, 0.025);
+            mk(g, wgeo(w + 0.34, 0.26, 0.05), mats.dressed, 0, h / 2 + 0.13, 0.015);   // stone lintel
+            if (!simple && v < 0.4) mk(g, wgeo(0.22, 0.32, 0.07), mats.dressed, 0, h / 2 + 0.15, 0.025);
         } else if (o.style !== 'stone' || !simple) {
             // moulded architrave round the opening, a cornice head on the main fronts
             const a = 0.12;
@@ -1398,10 +1416,10 @@ function addWindow(parent, x, y, z, w, h, lit, ry, simple, o = {}) {
         mk(g, wgeo(0.05, h, 0.035), T, 0, 0, 0.035);
         mk(g, wgeo(w, 0.045, 0.035), T, 0, tY, 0.035);
         if (!simple && h > 1.3) mk(g, wgeo(w, 0.03, 0.03), T, 0, (tY - h / 2) / 2, 0.035);
-        mk(g, wgeo(w + 0.36, 0.08, simple ? 0.16 : 0.24), mats.limestone, 0, -h / 2 - f - 0.04, simple ? 0.07 : 0.11);
+        mk(g, wgeo(w + 0.36, 0.08, simple ? 0.16 : 0.24), mats.dressed, 0, -h / 2 - f - 0.04, simple ? 0.07 : 0.11);
         if (!simple) {
             mk(g, wgeo(w + 0.42, 0.09, 0.2), T, 0, h / 2 + f + 0.045, 0.07);
-            if (v < 0.3) mk(g, wgeo(0.2, 0.26, 0.17), mats.limestone, 0, h / 2 + f / 2 + 0.03, 0.06);
+            if (v < 0.3) mk(g, wgeo(0.2, 0.26, 0.17), mats.dressed, 0, h / 2 + f / 2 + 0.03, 0.06);
         }
     }
     const cz = gz + (rec ? 0.0 : 0.018);
@@ -1449,9 +1467,9 @@ function addDoor(parent, x, zFront, maxTop = 3.3, lampSide = 0, o = {}) {
     const sh = S.sh, lh = S.lh, fan = S.fan, top = S.top, dw = S.dw, mat = mats.doors[Math.floor(v * 4.99)], T = mats.whiteTrim;
     const lz = rec ? -rec : 0.03;
     // steps up to the threshold
-    mk(g, wgeo(dw + 0.8, 0.15, 0.62), mats.limestone, 0, 0.075, 0.31);
-    mk(g, wgeo(dw + 0.5, 0.15, 0.32), mats.limestone, 0, 0.225, 0.16);
-    if (rec) mk(g, wgeo(dw, 0.04, rec + 0.02), mats.limestone, 0, sh + 0.02, -rec / 2);
+    mk(g, wgeo(dw + 0.8, 0.15, 0.62), mats.dressed, 0, 0.075, 0.31);
+    mk(g, wgeo(dw + 0.5, 0.15, 0.32), mats.dressed, 0, 0.225, 0.16);
+    if (rec) mk(g, wgeo(dw, 0.04, rec + 0.02), mats.dressed, 0, sh + 0.02, -rec / 2);
     else mk(g, wgeo(dw + 0.08, top - sh + 0.04, 0.03), mats.darkWindow, 0, sh + (top - sh) / 2, 0);
     const leaves = dw > 1.1 ? [[-dw / 4, dw / 2 - 0.02], [dw / 4, dw / 2 - 0.02]] : [[0, dw - 0.04]];
     for (const [lx, lw] of leaves) {
@@ -1476,7 +1494,7 @@ function addDoor(parent, x, zFront, maxTop = 3.3, lampSide = 0, o = {}) {
     // surround on the face: pilasters on plinth blocks, entablature and cornice, a pediment on some
     [-1, 1].forEach(s => {
         mk(g, wgeo(0.18, top - sh + 0.1, 0.12), T, s * (dw / 2 + 0.09), sh + (top - sh) / 2 + 0.05, 0.04);
-        mk(g, wgeo(0.24, 0.3, 0.16), mats.limestone, s * (dw / 2 + 0.09), sh + 0.15, 0.05);
+        mk(g, wgeo(0.24, 0.3, 0.16), mats.dressed, s * (dw / 2 + 0.09), sh + 0.15, 0.05);
     });
     mk(g, wgeo(dw + 0.6, 0.18, 0.18), T, 0, top + 0.19, 0.06);
     mk(g, wgeo(dw + 0.8, 0.07, 0.26), T, 0, top + 0.315, 0.08);
@@ -1562,7 +1580,7 @@ function chimneyStack(g, x, z, y0, y1, sx, sz, mat) {
     bx(g, sx, H, sz, mat, x, y0 + H / 2, z);
     bx(g, sx + 0.1, 0.09, sz + 0.1, mat, x, y1 - 0.32, z);
     bx(g, sx + 0.16, 0.09, sz + 0.16, mat, x, y1 - 0.23, z);
-    bx(g, sx + 0.12, 0.1, sz + 0.12, mats.limestone, x, y1 - 0.13, z);
+    bx(g, sx + 0.12, 0.1, sz + 0.12, mats.dressed, x, y1 - 0.13, z);
     mk(g, new THREE.CylinderGeometry(Math.min(sx, sz) * 0.35, Math.min(sx, sz) * 0.48, 0.1, 10), mats.render, x, y1 - 0.03, z);
     const n = Math.max(1, Math.round(Math.max(sx, sz) / 0.42)), along = sx >= sz;
     for (let i = 0; i < n; i++) {
@@ -1606,7 +1624,7 @@ function buildHouse(o) {
     const v = hash2(w * 3.7 + h, d * 1.3 - w), ou = rr(0, 3), ov = rr(0, 3);
     const g = new THREE.Group();
     const F = faceGroup(g, 'F', w, d), Bk = faceGroup(g, 'B', w, d), R = faceGroup(g, 'R', w, d), L = faceGroup(g, 'L', w, d);
-    const roofMat = o.roofMat, trim = brick ? mats.limestone : mats.whiteTrim;
+    const roofMat = o.roofMat, trim = brick ? mats.dressed : mats.whiteTrim;
 
     // ---------------- openings ----------------
     const fh = (h - 1.0) / floors, cols = Math.max(2, Math.round((w - 1.0) / (o.colW || 2.3)));
@@ -1686,13 +1704,13 @@ function buildHouse(o) {
             if (face === Bk && o.noBack && st !== 'coped') continue;
             if (st === 'coped') {
                 const a = [-w / 2, h + pc], b = [0, h + rise + pc + 0.1], c = [w / 2, h + pc];
-                rake(face, a, b, 0, 0.11, T + 0.12, -T / 2, mats.limestone); rake(face, b, c, 0, 0.11, T + 0.12, -T / 2, mats.limestone);
-                [-1, 1].forEach(s => bx(face, 0.5, 0.42, T + 0.14, mats.limestone, s * (w / 2 - 0.25), h + pc - 0.08, -T / 2));
-                bx(face, 0.34, 0.5, 0.34, mats.limestone, 0, h + rise + pc + 0.4, -T / 2);
-                mk(face, new THREE.SphereGeometry(0.17, 10, 8), mats.limestone, 0, h + rise + pc + 0.82, -T / 2);
+                rake(face, a, b, 0, 0.11, T + 0.12, -T / 2, mats.dressed); rake(face, b, c, 0, 0.11, T + 0.12, -T / 2, mats.dressed);
+                [-1, 1].forEach(s => bx(face, 0.5, 0.42, T + 0.14, mats.dressed, s * (w / 2 - 0.25), h + pc - 0.08, -T / 2));
+                bx(face, 0.34, 0.5, 0.34, mats.dressed, 0, h + rise + pc + 0.4, -T / 2);
+                mk(face, new THREE.SphereGeometry(0.17, 10, 8), mats.dressed, 0, h + rise + pc + 0.82, -T / 2);
             } else if (st === 'stepped') {
-                for (const [xo, xi, y] of g.userData.steps) for (const s of [-1, 1]) bx(face, xo - xi + 0.08, 0.1, T + 0.12, mats.limestone, s * (xo + xi) / 2, y + 0.05, -T / 2);
-                bx(face, 2 * g.userData.steps[g.userData.steps.length - 1][1] + 0.1, 0.12, T + 0.14, mats.limestone, 0, g.userData.stepTop + 0.06, -T / 2);
+                for (const [xo, xi, y] of g.userData.steps) for (const s of [-1, 1]) bx(face, xo - xi + 0.08, 0.1, T + 0.12, mats.dressed, s * (xo + xi) / 2, y + 0.05, -T / 2);
+                bx(face, 2 * g.userData.steps[g.userData.steps.length - 1][1] + 0.1, 0.12, T + 0.14, mats.dressed, 0, g.userData.stepTop + 0.06, -T / 2);
             } else if (face === F) {
                 // the canal-house hoist beam pokes out under the apex of the verge
                 bx(face, 0.18, 0.2, 1.3, mats.darkWood, 0, h + rise - 0.55, 0.45);
@@ -1716,8 +1734,8 @@ function buildHouse(o) {
             face.add(wallLeaf(out, holes[face === L ? 'L' : 'R'], T, o.wall, ou + 0.5, ov));
             if (kind === 'ridgeX' && parapet) {
                 const a = [-D2, h + pc], b = [0, h + rise + pc + 0.1], c = [D2, h + pc];
-                rake(face, a, b, 0, 0.11, T + 0.16, -T / 2, mats.limestone); rake(face, b, c, 0, 0.11, T + 0.16, -T / 2, mats.limestone);
-                [-1, 1].forEach(s => bx(face, 0.62, 0.62, T + 0.18, mats.limestone, s * (D2 + 0.06), h + 0.02, -T / 2));   // kneelers, corbelled out over the eaves
+                rake(face, a, b, 0, 0.11, T + 0.16, -T / 2, mats.dressed); rake(face, b, c, 0, 0.11, T + 0.16, -T / 2, mats.dressed);
+                [-1, 1].forEach(s => bx(face, 0.62, 0.62, T + 0.18, mats.dressed, s * (D2 + 0.06), h + 0.02, -T / 2));   // kneelers, corbelled out over the eaves
             }
         }
         // classical cornice under the eaves of both long fronts
@@ -1734,7 +1752,7 @@ function buildHouse(o) {
     // dressed quoins up every exposed corner (stone houses are all dressed stone already)
     if (style !== 'stone') {
         const top = h - (front ? 0.24 : 0.64);
-        const quoins = (face, u, dir) => { for (let y = 0.72, i = 0; y + 0.3 <= top; y += 0.32, i++) { const L2 = i % 2 ? 0.28 : 0.5; bx(face, L2, 0.3, 0.05, mats.limestone, u + dir * L2 / 2, y + 0.15, 0.0); } };
+        const quoins = (face, u, dir) => { for (let y = 0.72, i = 0; y + 0.3 <= top; y += 0.32, i++) { const L2 = i % 2 ? 0.28 : 0.5; bx(face, L2, 0.3, 0.05, mats.dressed, u + dir * L2 / 2, y + 0.15, 0.0); } };
         if (sideL) { quoins(F, -w / 2, 1); quoins(L, d / 2, -1); if (!o.noBack) { quoins(Bk, w / 2, -1); quoins(L, -d / 2, 1); } }
         if (sideR) { quoins(F, w / 2, -1); quoins(R, -d / 2, 1); if (!o.noBack) { quoins(Bk, -w / 2, 1); quoins(R, d / 2, -1); } }
     }
@@ -1811,9 +1829,9 @@ function buildHouse(o) {
 // continuous stone balcony on consoles with a wrought-iron railing, across a street front
 function balconyRun(F, w, y) {
     const L = w - 0.5;
-    slab(F, -L / 2, L / 2, y - 0.16, y, 0, 0.62, mats.limestone);
+    slab(F, -L / 2, L / 2, y - 0.16, y, 0, 0.62, mats.dressed);
     for (let x = -L / 2 + 0.3; x <= L / 2 - 0.29; x += (L - 0.6) / Math.max(1, Math.round((L - 0.6) / 1.3))) {
-        bx(F, 0.18, 0.34, 0.5, mats.limestone, x, y - 0.33, 0.25);
+        bx(F, 0.18, 0.34, 0.5, mats.dressed, x, y - 0.33, 0.25);
     }
     bx(F, L - 0.06, 0.05, 0.05, mats.darkIron, 0, y + 0.98, 0.57);
     bx(F, L - 0.06, 0.03, 0.03, mats.darkIron, 0, y + 0.12, 0.57);
@@ -1890,15 +1908,15 @@ function buildMedievalCorner(cx, cz, rot) {
     slab(g, -2.3, 2.3, 0, 0.03, -0.1, FZ + 0.1, mats.plaza, 3);
 
     // ---- roofs: front wing ridge along the square, west wing ridge running back into it (an L with a valley) ----
-    bx(g, W + 0.5, 0.3, 5.1, mats.limestone, 0, H, 2.5);
+    bx(g, W + 0.5, 0.3, 5.1, mats.dressed, 0, H, 2.5);
     const rf = roofMesh(6, W + 0.6, 3.2, mats.slate, false, 5); rf.position.set(0, H + 0.1, 2.5); g.add(rf);
     [1, -1].forEach(s => { const t = prismMesh(5, 0.16, 3.2 * 5 / 6, st, false); t.position.set(s * (W / 2 + 0.05), H + 0.1, 2.5); g.add(t); });
-    bx(g, 7.8, 0.3, 7.55, mats.limestone, 6.15, H, -3.775);
+    bx(g, 7.8, 0.3, 7.55, mats.dressed, 6.15, H, -3.775);
     const rb = roofMesh(8.7, 10.1, 2.8, mats.slate, true, 7.7); rb.position.set(6.15, H + 0.1, -2.55); g.add(rb);
     const tb = prismMesh(7.7, 0.16, 2.8 * 7.7 / 8.7, st, true); tb.position.set(6.15, H + 0.1, -7.38); g.add(tb);
     for (const [x, z, ch] of [[-7.5, 1.6, 2.8], [7.5, -4.5, 2.6]]) {
         bx(g, 1.0, ch, 1.0, mats.darkBrick, x, H + 1.0 + ch / 2, z);
-        bx(g, 1.2, 0.14, 1.2, mats.limestone, x, H + 1.07 + ch, z);
+        bx(g, 1.2, 0.14, 1.2, mats.dressed, x, H + 1.07 + ch, z);
         const [wx, wz] = W2(x, z); chimneys.push({ x: wx, z: wz, y: H + 1.5 + ch });
     }
 
@@ -1932,9 +1950,10 @@ function buildMedievalCorner(cx, cz, rot) {
     bx(g, 1.1, gy, 0.4, st, -9.75, gy / 2, -7.1);
     bx(g, 8.5, gy, 0.4, st, -1.95, gy / 2, -7.1);
     bx(g, 3.0, gy - 3.4, 0.4, st, -7.7, 3.4 + (gy - 3.4) / 2, -7.1);                 // over the gate
-    bx(g, 12.8, 0.22, 0.6, mats.limestone, -4.0, gy + 0.11, -7.1);                    // coping
+    bx(g, 12.8, 0.22, 0.6, mats.dressed, -4.0, gy + 0.11, -7.1);                    // coping
     [-9.35, -6.05].forEach(x => bx(g, 0.3, 3.6, 0.6, mats.limestone, x, 1.8, -7.1));  // gate piers
-    bx(g, 3.6, 0.3, 0.6, mats.limestone, -7.7, 3.55, -7.1);                           // lintel
+    bx(g, 3.6, 0.3, 0.6, mats.dressed, -7.7, 3.55, -7.1);                           // lintel
+    { const [a, gz] = W2(-9.35, -7.1), [b] = W2(-6.05, -7.1); GATEWAYS.push({ x0: Math.min(a, b), x1: Math.max(a, b), z: gz }); }
     [-8.45, -6.95].forEach(x => {                                                     // two closed oak leaves, iron straps
         bx(g, 1.48, 3.35, 0.12, mats.darkWood, x, 1.7, -7.1);
         [0.6, 1.7, 2.8].forEach(y => bx(g, 1.4, 0.06, 0.16, mats.darkIron, x, y, -7.1));
@@ -1945,7 +1964,7 @@ function buildMedievalCorner(cx, cz, rot) {
     slab(g, -10.3, 2.3, 0, 0.02, -6.9, 0, mats.cobble);
     bx(g, 0.45, 0.02, 0.45, mats.darkIron, -2.2, 0.025, -3.5);                        // drain grate
     const curb = new THREE.Group(); curb.position.set(-5.9, 0, -3.2); g.add(curb);
-    latheMesh(curb, [[1.2, 0], [1.2, 0.32], [1.22, 0.38], [1.02, 0.38], [1.0, 0.25], [0.02, 0.25]], mats.limestone, 28);
+    latheMesh(curb, [[1.2, 0], [1.2, 0.32], [1.22, 0.38], [1.02, 0.38], [1.0, 0.25], [0.02, 0.25]], mats.dressed, 28);
     for (const [x, z] of [[1.75, -3.9], [1.75, -6.15]]) {                             // potted bay trees by the door
         mk(g, new THREE.CylinderGeometry(0.24, 0.19, 0.5, 12), mats.chimneyPot, x, 0.25, z);
         mk(g, new THREE.SphereGeometry(0.36, 10, 8), mats.hedge, x, 0.88, z);
@@ -3534,7 +3553,7 @@ function buildProps() {
 
     // alleys: bins against the walls
     [[-60, 30.4], [-42.5, 34.6], [18, 30.4], [48, 34.6], [-60, -30.4], [10, -34.6], [30, -30.4]].forEach(([x, z]) => placeBin(x, z));
-    [[-16, 47.6], [-66, 53.2]].forEach(([x, z]) => placeBin(x, z));
+    [[-20.2, 47.55], [-66, 53.2]].forEach(([x, z]) => placeBin(x, z));
     lampClassic(-46, 31.5, 0, 3.8); lampClassic(30, 31.5, 0, 3.8); lampClassic(-40, -31.5, 0, 3.8); lampClassic(45, -31.5, 0, 3.8);
 
     // S2 road lamps/trees
