@@ -5577,6 +5577,11 @@ float softShadow( sampler2D shadowMap, vec2 shadowMapSize, float lightSize, vec3
     if (lf.split(sd).length === 3) C.lights_fragment_begin = lf.split(sd).join('\t\tif ( directLight.visible && receiveShadow && dot( geometry.normal, directLight.direction ) > 0.0 ) directLight.color *= getShadow( ')
         .replace(/(getShadow\( (?:spot|directional)ShadowMap\[ i \],[^;]*?) : 1\.0;/g, '$1;');
     else console.warn('shadow facing test: three chunk changed');
+    // a light that does not reach the point (a lamp past its range, any lamp by day at intensity 0, outside the spot's
+    // cone) adds exactly nothing, so its shading is skipped: most pixels of the town are out of every lamp's reach
+    const re = '\t\tRE_Direct( directLight, geometry, material, reflectedLight );';
+    if (C.lights_fragment_begin.split(re).length === 4) C.lights_fragment_begin = C.lights_fragment_begin.split(re).join('\t\tif ( directLight.visible ) RE_Direct( directLight, geometry, material, reflectedLight );');
+    else console.warn('light skip: three chunk changed');
     C.shadowmap_pars_fragment = pf.replace(head, fn + head)
         .replace('#if defined( SHADOWMAP_TYPE_PCF )\n', '#if defined( SHADOWMAP_TYPE_PCF )\n\t\tif ( shadowRadius > 1.5 ) shadow = softShadow( shadowMap, shadowMapSize, shadowRadius, shadowCoord.xyz ); else {\n')
         .replace('\t\t) * ( 1.0 / 17.0 );\n', '\t\t) * ( 1.0 / 17.0 );\n\t\t}\n');
@@ -5803,15 +5808,50 @@ void main() {
     HT.needsUpdate = true;
     A.ao = ao; A.ao2 = ao2; A.ht = ht; A.u.tSkyAO.value = tex(ao); A.u.tSkyAO2.value = tex(ao2); A.u.tSkyHT.value = HT; A.u.uSkyN.value = 255 / A.N;
 }
+// ---------- shaders compiled side by side behind the loading screen ----------
+// three r128 links a program and at once asks for its uniforms, which waits until the driver has compiled it: some 50
+// programs one after another (slow where shaders are translated, as to Metal on a Mac). With KHR_parallel_shader_compile
+// each program is only started at first (its uniform query is put off until the driver reports it done), so the driver
+// compiles them all at once while the sky bake runs, and the normal compile afterwards finds them ready.
+const PAR = { ext: null, gpp: null, pend: new Set(), on: false, stop: {}, t0: 0 };
+function parStart() {
+    const gl = renderer.getContext(), ext = gl.getExtension('KHR_parallel_shader_compile');
+    if (!ext) return;
+    const gpp = PAR.gpp = gl.getProgramParameter.bind(gl), done = ext.COMPLETION_STATUS_KHR;
+    PAR.ext = ext; PAR.t0 = performance.now();
+    gl.getProgramParameter = function (p, n) {
+        if (PAR.on && n === gl.ACTIVE_UNIFORMS && !gpp(p, done)) { PAR.pend.add(p); throw PAR.stop; }
+        return gpp(p, n);
+    };
+    const tr = scene.traverse, chk = renderer.debug.checkShaderErrors;
+    scene.traverse = function (cb) { return tr.call(this, o => { try { cb(o); } catch (e) { if (e !== PAR.stop) throw e; } }); };
+    renderer.debug.checkShaderErrors = false; PAR.on = true;              // no log reads: they would wait for each program
+    try { renderer.compile(scene, camera); } catch (e) { console.warn('parallel compile', e); }
+    PAR.on = false; scene.traverse = tr; renderer.debug.checkShaderErrors = chk;
+}
+function parPending() {
+    if (!PAR.ext) return false;
+    const gl = renderer.getContext();
+    for (const p of PAR.pend) if (PAR.gpp(p, PAR.ext.COMPLETION_STATUS_KHR)) {
+        PAR.pend.delete(p);
+        if (!PAR.gpp(p, gl.LINK_STATUS)) console.error('shader link failed', gl.getProgramInfoLog(p));
+    }
+    return PAR.pend.size > 0 && performance.now() - PAR.t0 < 30000;
+}
 function skyAOStep() {
     const A = SKYAO;
+    if (A.reveal) { if (--A.reveal === 0) loadingDone(); return; }
+    if (!A.started) { A.started = true; parStart(); }
     let done = false;
-    try { const t0 = performance.now(); while (!done && performance.now() - t0 < 40) done = A.it.next().done; }
+    try { const t0 = performance.now(); while (!done && performance.now() - t0 < 40) done = A.bake.next().done; }
     catch (e) { console.warn('sky bake failed', e); done = true; A.u.tSkyAO.value = null; }
-    if (!done) return;
-    A.it = null;
+    if (!done || parPending()) return;
     if (A.u.tSkyAO.value) A.u.uSkyAO.value.w = A.k;
     try { renderer.compile(scene, camera); } catch (e) { }     // every program now, behind the loading screen, not as a stall in the first frames
+    A.reveal = 3;                                               // and the first frames (shadow maps, texture uploads) drawn under it too
+}
+function loadingDone() {
+    SKYAO.it = null;
     const l = document.getElementById('loading');
     if (l) { l.style.opacity = 0; setTimeout(() => l.remove(), 700); }
 }
@@ -6837,7 +6877,7 @@ function init() {
     shadowLayers();
     fountainScale();
     skyAOHookAll();
-    SKYAO.it = skyAOSteps();
+    SKYAO.it = true; SKYAO.bake = skyAOSteps();
     governorInit();
 
     cinemaCurve = new THREE.CatmullRomCurve3([
@@ -6932,7 +6972,7 @@ function governor(dt, t) {
 }
 function animate() {
     requestAnimationFrame(animate);
-    if (SKYAO.it) { skyAOStep(); return; }
+    if (SKYAO.it) { skyAOStep(); if (SKYAO.it && !SKYAO.reveal) return; }
     const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
     governor(dt, t);
 

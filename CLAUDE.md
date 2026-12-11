@@ -4005,4 +4005,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - Tailwind runtime (CDN script compiling CSS in the page, with a DOM observer) replaced by the few utility rules the HUD uses.
   - DEC.glow and LFX.refl not drawn at all when their mood opacity is 0 (by day).
   - Checked: screenshots old vs new in 5 views, mist and night: only rain, fountain and traffic differ; layout seed unchanged; no page errors; load 34-35 s in SwiftShader, as before.
+- Mac pass 2:
+  - Parallel shader compile (PAR, parStart / parPending): with KHR_parallel_shader_compile, renderer.compile runs once at the start of the sky bake with checkShaderErrors off; the first uniform query of a program not yet compiled throws (patched gl.getProgramParameter) and scene.traverse is wrapped to skip it, so every program is only started and the driver compiles them side by side during the bake. The loading screen stays until all report done (30 s cap; failed links logged), then the normal compile finds them ready. Without the extension: as before. Tested with a faked extension (SwiftShader has none): same 47 programs, same picture.
+  - The first 3 frames are drawn under the loading screen (SKYAO.reveal), so shadow maps and texture uploads are not a stall after it.
+  - lights_fragment_begin: RE_Direct only when directLight.visible (exact: a light out of range, at intensity 0 by day or outside the spot cone adds 0). 3-10 % of the frame in SwiftShader, day and night.
+  - Measured, not changed: CSS overlays (grade, grain, vignette, panel blur) ~5 % of the frame; gameplay JS 0.4 ms a frame; scene.updateMatrixWorld 0.7 ms (4658 objects).
 - Test: headless Chromium + SwiftShader screenshots (no browser test harness in the repo).
