@@ -44,6 +44,41 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
     motes = { pts, base, mp, ph, t: 0 };
   }
 
+  // ------------------------------------------------ candle flames (step 10d): every wick in the church burns
+  // A teardrop on each wick, drawn on the GPU: it leans and stretches with its own draught, gutters now and then, white-
+  // yellow at the root with a faint blue base and an orange tip; round it a soft glow that breathes with the flame. The
+  // sanctuary lamp's red glass glows the same way. 77 points, no CPU work.
+  const UF = { uTime: { value: 0 }, uHalfH: { value: 300 } };
+  if (church?.candles?.length) {
+    const org = [], ph = [];
+    for (const [x, y, z, s] of church.candles) { org.push(x, y, z); ph.push((Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1 + 1, s, 0); }
+    if (church.sanct) { const [x, y, z] = church.sanct; org.push(x, y, z); ph.push(0.37, 0.3, 1); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(org, 3)); g.setAttribute('aPh', new THREE.Float32BufferAttribute(ph, 3));
+    const vs = (glow) => `attribute vec3 aPh; uniform float uTime, uHalfH; varying float vK; varying float vR; varying float vS;
+      void main() { float t = uTime + aPh.x * 50.0;
+        float k = 0.82 + 0.1 * sin(t * 9.3) + 0.06 * sin(t * 23.1 + 1.3) + 0.05 * sin(t * 3.7);
+        float gut = smoothstep(0.93, 1.0, sin(t * 0.37 + aPh.x * 9.0) * sin(t * 1.13)); k *= 1.0 - 0.45 * gut;   // a guttering now and then
+        vK = k; vR = aPh.z; vS = sin(t * 2.1) * 0.6 + sin(t * 5.3 + 2.0) * 0.4 + gut * sin(t * 31.0) * 1.5;      // vS: the draught's lean
+        float h = aPh.y * (aPh.z > 0.5 ? 1.0 : (0.9 + 0.4 * k));
+        vec4 mv = modelViewMatrix * vec4(position + vec3(0.0, ${glow ? 'aPh.y * 0.5' : 'h * 0.5'}, 0.0), 1.0); gl_Position = projectionMatrix * mv;
+        gl_PointSize = ${glow ? '(aPh.z > 0.5 ? 0.9 : 7.0) * aPh.y * (0.85 + 0.25 * k)' : 'h'} * projectionMatrix[1][1] * uHalfH / -mv.z;
+        if (-mv.z > 60.0) gl_PointSize = 0.0; }`;
+    const flame = new THREE.ShaderMaterial({ uniforms: UF, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: vs(false),
+      fragmentShader: `varying float vK; varying float vR; varying float vS;
+        void main() { if (vR > 0.5) discard; vec2 c = gl_PointCoord; float v = 1.0 - c.y, x = (c.x - 0.5) - vS * 0.06 * v * v;
+          float w = 0.2 * pow(sin(3.14159 * pow(v, 0.62)), 0.9) * (1.0 - 0.25 * v); float r = abs(x) / max(w, 1e-3); if (r > 1.0 || v < 0.02) discard;
+          float core = smoothstep(0.75, 0.0, r) * smoothstep(0.95, 0.3, v);
+          vec3 col = mix(vec3(1.0, 0.55, 0.16), vec3(1.0, 0.93, 0.7), core) + vec3(0.1, 0.2, 0.9) * smoothstep(0.16, 0.0, v) * 0.6;
+          gl_FragColor = vec4(col * vK, (1.0 - r * r) * smoothstep(1.0, 0.75, v)); }` });
+    const glow = new THREE.ShaderMaterial({ uniforms: UF, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: vs(true),
+      fragmentShader: `varying float vK; varying float vR;
+        void main() { float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard; float a = pow(1.0 - r, 2.2) * vK;
+          gl_FragColor = vec4(vR > 0.5 ? vec3(0.9, 0.12, 0.08) * 0.8 : vec3(1.0, 0.7, 0.35) * 0.45, a); }` });
+    for (const m of [glow, flame]) { const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.renderOrder = 7; group.add(pts); }
+  }
+
   // ------------------------------------------------ outdoors: chimney smoke, falling leaves and leaf drifts, canal mist
   const WIND = new THREE.Vector3(0.55, 0, -0.18);                                 // from the west-south-west, as the weather
   const U = { uTime: { value: 0 }, uHalfH: { value: 300 }, uWind: { value: WIND } };
@@ -194,7 +229,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
 
   // ------------------------------------------------ every frame: where am I, the beds' levels, steps, birds, bells
   function update(dt, pos, I, grounded, halfH = 300) {
-    U.uTime.value += dt; U.uHalfH.value = halfH;
+    U.uTime.value += dt; U.uHalfH.value = halfH; UF.uTime.value = U.uTime.value; UF.uHalfH.value = halfH;
     for (const m of mists) m.t.offset.x = (m.t.offset.x + dt * 0.004 * m.sp + 1) % 1;
     if (motes && (!I || I.church)) {                          // the motes drift only while you can see them
       motes.t += dt; const { base, mp, ph, t } = motes;

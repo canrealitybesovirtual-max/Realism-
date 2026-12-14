@@ -21,7 +21,8 @@ export function buildNave(A, cols, THREE, D, H) {
   const xs = [XW, T + bay, T + 2 * bay, T + 3 * bay, XE];    // the bay lines (transverse ribs over the piers)
 
   // ------------------------------------------------ baked light: daylight patches in the windows, candle points
-  const PATCH = [], LAMPS = [], WINS = [];                 // WINS: the windows (world quads, inward normal) for the game's light shafts
+  // WINS: the windows (world quads, inward normal) for the game's light shafts; CANDLES: wick tips (world) for its live flames
+  let SANCT = null; const PATCH = [], LAMPS = [], WINS = [], CANDLES = [];
   function shade(v, nx, ny, nz) {
     let day = 0, lamp = 0;
     for (const p of PATCH) {
@@ -343,6 +344,7 @@ export function buildNave(A, cols, THREE, D, H) {
       const [cx, , cz] = P(R, a, Y);
       cyl('i_plain', cx, cz, 0.025, 0.025, Y + 0.12, Y + 0.36, 5, WAX, 't');
       A.shade = null; cyl('i_plain', cx, cz, 0.012, 0.0, Y + 0.37, Y + 0.45, 4, [1.0, 0.82, 0.42], ''); A.shade = shade;
+      CANDLES.push([c.x0 + cx, Y + 0.37, c.zc + cz, 0.075]);
     }
     for (const a of [0, 2 * Math.PI / 3, 4 * Math.PI / 3]) { const x1 = X + R * Math.cos(a), z1 = R * Math.sin(a);
       quadL('i_plain', [x1 - 0.01, Y + 0.12, z1], [X - 0.01, Y + 1.4, 0], [X + 0.01, Y + 1.4, 0], [x1 + 0.01, Y + 0.12, z1], IRON, [Math.cos(a), 0.3, Math.sin(a)], 9); }
@@ -357,7 +359,8 @@ export function buildNave(A, cols, THREE, D, H) {
       box('i_plain', X0, y - 0.03, z0, X0 + 1.3, y, z1, IRON, 'tZ', 2);
       for (let k = 0; k < 8; k++) { const x = X0 + 0.1 + k * 0.155, z = z1 - 0.07;
         box('i_plain', x - 0.03, y, z - 0.03, x + 0.03, y + 0.05, z + 0.03, col('#a8202a'), 'tZx', 2);
-        A.shade = null; box('i_plain', x - 0.006, y + 0.05, z - 0.006, x + 0.006, y + 0.085, z + 0.006, [1.0, 0.8, 0.4], 'tzZxX', 2); A.shade = shade; }
+        A.shade = null; box('i_plain', x - 0.006, y + 0.05, z - 0.006, x + 0.006, y + 0.085, z + 0.006, [1.0, 0.8, 0.4], 'tzZxX', 2); A.shade = shade;
+        CANDLES.push([c.x0 + x, y + 0.055, c.zc + z, 0.045]); }
     }
     colBox(cols, c.x0 + X0 + 0.65, c.zc + Z0 + 0.25, 1, 0, 0.65, 0.25, 0, 1.2, 'votive stand');
   }
@@ -383,6 +386,7 @@ export function buildNave(A, cols, THREE, D, H) {
       cyl('i_plain', X + 0.3, z, 0.07, 0.04, y + 1.03, y + 1.5, 6, BRASS, 't');
       cyl('i_plain', X + 0.3, z, 0.03, 0.03, y + 1.5, y + 1.75, 5, WAX, 't');
       A.shade = null; cyl('i_plain', X + 0.3, z, 0.014, 0.0, y + 1.76, y + 1.86, 4, [1.0, 0.82, 0.42], ''); A.shade = shade;
+      CANDLES.push([c.x0 + X + 0.3, y + 1.76, c.zc + z, 0.09]);
     }
     box('i_plain', X + 0.28, y + 1.03, -0.02, X + 0.32, y + 1.9, 0.02, GOLD, 'xXzZt', 2);                              // crucifix
     box('i_plain', X + 0.28, y + 1.62, -0.22, X + 0.32, y + 1.66, 0.22, GOLD, 'xXzZtb', 2);
@@ -414,6 +418,7 @@ export function buildNave(A, cols, THREE, D, H) {
     box('i_plain', lx - 0.006, 3.4, lz - 0.006, lx + 0.006, CHOIR.y + 4.5, lz + 0.006, BRASS, 'xXzZ', 20);
     cyl('i_plain', lx, lz, 0.14, 0.1, 3.0, 3.4, 6, BRASS, 'b');
     A.shade = null; cyl('i_plain', lx, lz, 0.07, 0.07, 3.05, 3.25, 6, [0.85, 0.12, 0.1], 't'); A.shade = shade;
+    SANCT = [c.x0 + lx, 3.15, c.zc + lz];
   }
   // ------------------------------------------------ holy water stoups by the doors, the lectern
   for (const sd of [-1, 1]) { const Z = sd * (th2 - wt - 0.2); cyl('i_ashlar', wt + 0.6, Z, 0.08, 0.22, 0.75, 0.95, 8, RIB, 't'); cyl('i_ashlar', wt + 0.6, Z, 0.06, 0.06, 0, 0.75, 6, ASH, ''); }
@@ -429,7 +434,7 @@ export function buildNave(A, cols, THREE, D, H) {
   // ------------------------------------------------ what the game needs: the room, the floor, the west portal's four leaves
   const xd = wt - 0.1, h = 5.6, pw = 2.6, tr = 0.3, ow = pw - tr;          // door plane; each opening beside the trumeau
   const hinge = Z => [c.x0 + xd, 0, c.zc + Z];
-  return { id: 'eglise', name: 'Eglise Saint-Val', floor: 0, church: true, windows: WINS, flames: LAMPS.map(([x, y, z, k]) => [c.x0 + x, y, c.zc + z, k]),
+  return { id: 'eglise', name: 'Eglise Saint-Val', floor: 0, church: true, windows: WINS, candles: CANDLES, sanct: SANCT, flames: LAMPS.map(([x, y, z, k]) => [c.x0 + x, y, c.zc + z, k]),
     rect: [c.x0 + wt, c.zc - za, c.x0 + XCe + 5.4, c.zc + za],
     leaf: { door: 'eglise', hinge: hinge(-pw), w: ow, h, along: [0, 1], inward: [1, 0], col: col('#4a3524'), glass: null, bell: false, plank: true,
       pair: [{ hinge: hinge(-pw), along: [0, 1], w: ow / 2 }, { hinge: hinge(-tr), along: [0, -1], w: ow / 2 }, { hinge: hinge(tr), along: [0, 1], w: ow / 2 }, { hinge: hinge(pw), along: [0, -1], w: ow / 2 }] } };
