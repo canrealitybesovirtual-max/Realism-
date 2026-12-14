@@ -446,6 +446,25 @@ export const INTERIORS = [{
   doors: [{ wall: 'back', s: 4.3, w: 0.9, h: 2.1, sign: 'CUISINE', window: true }, { wall: 'right', d: 9.9, w: 0.8, h: 2.05, sign: 'WC' }],
   mirror: { d: [2.3, 8.1], y: [1.7, 2.7] }, menu: { wall: 'right', d: 8.1, y: 1.7, w: 1.0, h: 1.25, cell: 5 }, clock: { wall: 'right', d: 2.0, y: 2.9 },
   coat: [-4.7, 1.45], plants: [[4.75, 2.0], [-4.75, 9.6]],
+}, {
+  // The bibliothèque on the west block by the avenue: a reading room 14.4 m wide. Oak floorboards and dado, bookcases
+  // floor to 2.8 m on three walls with a rolling ladder, two long reading tables with green banker's lamps, the
+  // librarian's desk by the door, the card catalogue, a globe in the window, the opening hours, the archives door.
+  id: 'bibliotheque', type: 'shop', plot: 'ilot-o-e1.0', door: 'bibliotheque', name: 'Bibliotheque', wall: 0.3, hinge: -1, back: 9.0,
+  floor: 'i_boards', wallCol: '#e9e0cc', ceilCol: '#eee6d6', dado: 'panel', wainscot: 0.9, beams: null, lampKind: 'shade', lampDrop: 1.4, lampK: 0.45,
+  lamps: [[-3.2, 3.6], [-3.2, 5.6], [0.6, 3.6], [0.6, 5.6], [4.5, 2.6], [4.5, 6.6]],
+  doors: [{ wall: 'back', s: -5.6, w: 0.9, h: 2.1, sign: 'ARCHIVES' }],
+  fit: [
+    { k: 'bookcase', s: -7.025, d: 5.0, w: 7.2, dp: 0.35, h: 2.8, face: '+s', ladder: 2.0 },
+    { k: 'bookcase', s: 7.025, d: 5.0, w: 7.2, dp: 0.35, h: 2.8, face: '-s' },
+    { k: 'bookcase', s: 0.975, d: 8.825, w: 11.75, dp: 0.35, h: 2.8, face: '-d' },
+    { k: 'rtable', s: -3.2, d: 4.6, w: 3.2, dp: 1.9, h: 0.76, face: '+s' },
+    { k: 'rtable', s: 0.6, d: 4.6, w: 3.2, dp: 1.9, h: 0.76, face: '+s' },
+    { k: 'counter', s: 4.5, d: 2.6, w: 2.4, dp: 0.7, h: 0.95, face: '-d', top: 'oak', col: '#5a3e28', on: [['books', -0.7], ['stamp', 0.2], ['blamp', 0.8]] },
+    { k: 'catalog', s: 4.5, d: 5.6, w: 1.2, dp: 0.5, h: 1.25, face: '-s' },
+    { k: 'globe', s: -5.8, d: 1.3, w: 0.6, dp: 0.6, h: 1.1, face: '-d' },
+    { k: 'board', s: 7.185, d: 0.8, y: 1.5, w: 0.8, h: 0.75, face: '-s', cell: 6 },
+  ],
 }];
 // the chalk boards (2026 prices in euros), one 1 m board each in the sign atlas (tex.mjs); cell = index here
 export const CAFE_MENU = [['CAFE', '2,20'], ['CREME', '3,80'], ['CHOCOLAT', '4,20'], ['THE', '3,50'], ['CROISSANT', '1,40'], ['PAIN CHOCO', '1,60'], ['KOUGLOF', '3,50'], ['TARTE', '4,50']];
@@ -456,6 +475,7 @@ export const SIGNS = [
   { title: 'EPICERIE', list: [['COMTE 18M', '26,00'], ['MUNSTER', '6,40'], ['SAUCISSON', '7,90'], ['POMMES KG', '2,80'], ['CHOUCROUTE', '4,20'], ['MIEL', '8,50'], ['RIESLING', '11,00'], ['CONFITURE', '4,90']] },
   { title: 'LA POSTE', list: [['LETTRE VERTE', '1,52'], ['LETTRE', '2,10'], ['INTERNATIONAL', '2,10'], ['RECOMMANDE', '5,95'], ['COLIS 1 KG', '8,95'], ['COLIS 5 KG', '16,90'], ['CARNET X12', '18,24'], ['ENVELOPPE', '0,60']] },
   { title: 'DU QUAI', list: [['CHOUCROUTE', '19,50'], ['FLAMMEKUECHE', '12,00'], ['BAECKEOFFE', '21,00'], ['COQ RIESLING', '18,00'], ['MYRTILLES', '7,50'], ['BIERE 25CL', '3,80'], ['RIESLING', '5,50'], ['CAFE', '2,20']] },
+  { title: 'HORAIRES', list: [['MARDI', '10-18'], ['MERCREDI', '10-18'], ['JEUDI', '14-19'], ['VENDREDI', '10-18'], ['SAMEDI', '10-17'], ['DIMANCHE', 'FERME'], ['LUNDI', 'FERME'], ['PRET 3 SEM.', '0,00']] },
 ];
 
 // Places the 1-5 keys jump to (and the start), [x, z, yaw] with yaw 0 = looking north (-z).
