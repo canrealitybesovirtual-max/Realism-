@@ -669,6 +669,23 @@ export const SIGNS = [
   { title: 'MUSEE', list: [['ENTREE', '6,00'], ['REDUIT', '3,50'], ['ENFANTS', '0,00'], ['GROUPES', '4,00'], ['MAR-SAM', '10-18H'], ['DIMANCHE', '14-18H'], ['LUNDI', 'FERME'], ['VILLA', '1902']] },
 ];
 
+// shops (step 11): who keeps them, Friday's opening hours (hours, decimal), and what they sell (the price board's list,
+// or their own). Money is euros, written the French way on the boards ("1,30").
+export const SHOPS = {
+  cafe: { keeper: 'Jeanne', title: 'Cafe Le Petrin', hours: [[7, 23]], list: 0, col: '#2d2a28', apron: '#7a1f24', hair: '#3a2416', woman: true },
+  boulangerie: { keeper: 'Madame Moreau', title: 'Boulangerie Moreau', hours: [[6.5, 13], [15.5, 19.5]], list: 1, col: '#e8e2d4', apron: '#f4f0e6', hair: '#6a5a4a', woman: true },
+  fleuriste: { keeper: 'Elodie', title: 'Fleurs', hours: [[9, 12.5], [14.5, 19]], list: 2, col: '#3a4a3a', apron: '#4a6a3a', hair: '#a8742e', woman: true },
+  epicerie: { keeper: 'Monsieur Schmitt', title: 'Epicerie Schmitt', hours: [[8.5, 12.5], [15, 19.5]], list: 3, col: '#5a4a3a', apron: '#2f3f5f', hair: '#8a8a86', woman: false },
+  poste: { keeper: 'Madame Weber', title: 'La Poste', hours: [[9, 12], [14, 17.5]], list: 4, col: '#f2c230', apron: '#1d3a7a', hair: '#2a1e18', woman: true },
+  brasserie: { keeper: 'Hans', title: 'Brasserie du Quai', hours: [[11.5, 14.5], [18.5, 23]], list: 5, col: '#f4f2ec', apron: '#1a1a1a', hair: '#c8b088', woman: false },
+  bibliotheque: { keeper: 'Mademoiselle Roth', title: 'Bibliotheque', hours: [[10, 18]], list: [['EMPRUNT LIVRE', '0,00'], ['CARTE LECTEUR', '0,00']], col: '#5a3a4a', apron: '#5a3a4a', hair: '#1e1a18', woman: true },
+  salon: { keeper: 'Margaret', title: 'Salon de the', hours: [[10, 18.5]], list: 7, col: '#c8b8c8', apron: '#f2eadc', hair: '#d8d0c8', woman: true },
+  pharmacie: { keeper: 'Madame Kieffer', title: 'Pharmacie', hours: [[9, 12.5], [14, 19.5]], list: [['DOLIPRANE', '2,18'], ['PASTILLES', '4,90'], ['CREME MAINS', '6,50'], ['PANSEMENTS', '3,90'], ['TISANE', '5,20'], ['VITAMINE C', '6,80']], col: '#f4f4f2', apron: '#f4f4f2', hair: '#4a3a2e', woman: true },
+  barques: { keeper: 'Lucien', title: 'Location de barques', hours: [[10, 19]], list: 10, col: '#2e4a6a', apron: '#d8742a', hair: '#5a4a3a', woman: false },
+  musee: { keeper: 'Madame Fischer', title: 'Musee de la Villa Jaune', hours: [[10, 18]], list: 12, col: '#3a3a46', apron: '#3a3a46', hair: '#8a7a6a', woman: true },
+};
+export const WALLET0 = 80;                     // euros in your pocket on Friday morning
+
 // Places the 1-5 keys jump to (and the start), [x, z, yaw] with yaw 0 = looking north (-z).
 export const PLACES = [
   { key: 1, id: 'start', name: 'Quai Nord, by your flat', at: [-39.6, -19.1, -Math.PI / 2] },

@@ -262,6 +262,7 @@ export function buildInterior(A, cols, I, S, H) {
 
   const MARBLE = C('#e6e1d6'), IRON = C('#2a2a2a'), BENT = C('#3a2418'), CANE = C('#b89a62');
   const cellUV = (cell, u, v) => [((cell % 4) + u) / 4, 1 - (Math.floor(cell / 4) + 1 - v) / 4];   // the sign atlas: 4 x 4 boards
+  let STAFF = null;                                                         // where the shopkeeper stands (step 11): behind the counter, facing the shop
   if (I.type === 'cafe') cafeFit(); else shopFit();
   A.shade = null;
 
@@ -277,7 +278,7 @@ export function buildInterior(A, cols, I, S, H) {
     corners.push(W(sT - TU.Ri, 0, -TU.Ri), W(sT + TU.Ri, 0, -TU.Ri));
   }
   const pair = S.carriage ? [{ hinge: W(S.ds0, S.yD - y0, S.rd + 0.0225), along: [F.r[0], F.r[1]] }, { hinge: W(S.ds1, S.yD - y0, S.rd + 0.0225), along: [-F.r[0], -F.r[1]] }] : null;
-  return { id: I.id, name: I.name, floor: y0,
+  return { id: I.id, name: I.name, floor: y0, staff: STAFF,
     rect: [Math.min(...corners.map(c => c[0])), Math.min(...corners.map(c => c[2])), Math.max(...corners.map(c => c[0])), Math.max(...corners.map(c => c[2]))],
     leaf: leaf ?? { door: I.door, hinge: hp, w: S.ds1 - S.ds0, h: S.yT - S.yD, along, inward: [-F.n[0], -F.n[1]], col: S.fcol, glass: S.house ? null : [0.9, S.yT - S.yD - 0.1], bell: !S.house, plank: !!S.plank, pair } };
 
@@ -285,6 +286,7 @@ export function buildInterior(A, cols, I, S, H) {
   function cafeFit() {
   // ------------------------------------------------ the bar: zinc counter with a panelled front, brass foot rail
   const ct = I.counter, cd0 = ct.d, cd1 = ct.d + ct.deep, cs0 = ct.s[0], cs1 = ct.s[1];
+  { const a = W((cs0 + cs1) / 2, 0, cd1 + 0.5), b = W((cs0 + cs1) / 2, 0, cd1); STAFF = { p: a, face: [b[0] - a[0], b[2] - a[2]], top: ct.h }; }
   box(ID, 'i_wood', cs0, cs1, 0, ct.h - 0.05, cd0 + 0.04, cd1, mulc(OAK, 0.8), 'X');
   for (let s = cs0; s < cs1 - 1e-6; s += 0.5) { const se = Math.min(cs1, s + 0.5);
     uvq('i_panel', W(s, 0, cd0 + 0.04), W(s, ct.h - 0.05, cd0 + 0.04), W(se, ct.h - 0.05, cd0 + 0.04), W(se, 0, cd0 + 0.04), [s, 0], [s, 1], [se, 1], [se, 0], mulc(OAK, 0.85), dir(0, 0, -1)); }
@@ -489,6 +491,7 @@ export function buildInterior(A, cols, I, S, H) {
     // behind, a glass case of pastries on its front half, small things on top
     function counter(it, T, w2, z0, z1) {
       const col = C(it.col), h = it.h;
+      if (!STAFF) { const a = PT(T, 0, 0, z1 + 0.5), b = PT(T, 0, 0, z1); STAFF = { p: a, face: [b[0] - a[0], b[2] - a[2]], top: h }; }
       box(T, 'i_plain', -w2 + 0.02, w2 - 0.02, 0, 0.1, z0 + 0.05, z1, mulc(col, 0.45), 'zt');
       const n = Math.max(1, Math.round(it.w / 0.7));
       if (it.vitrine) {                                                    // glazed front: frames, glass, two shelves of boxes behind

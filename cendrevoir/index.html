@@ -35,7 +35,7 @@
   <h2>Step 1 of 10 · the first town, blocked out</h2>
   <p>The whole canal town from the plan: quays and wharves, three bridges you can walk under, wharf stairs, the lock, Le Petrin Square and its bell tower, Cotswold Lane, Old Well Court, Misty Avenue to the yellow villa, and the Belvedere terrace. Buildings are plain blocks for now; the 16 doors are marked. Walk it and tell me what feels wrong.</p>
   <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · mouse look · <kbd>1</kbd>–<kbd>5</kbd> quay, square, Cotswold Lane, avenue, Belvedere · <kbd>P</kbd> pixel view on/off · <kbd>H</kbd> stats</p>
-  <p>Friday 2 October 2026 from 06:30: <kbd>T</kbd> time speed · <kbd>[</kbd> <kbd>]</kbd> half an hour back / on. Quest: left stick walk (click it to run), right stick turn, Y time speed.</p>
+  <p>Friday 2 October 2026 from 06:30: <kbd>T</kbd> time speed · <kbd>[</kbd> <kbd>]</kbd> half an hour back / on · <kbd>E</kbd> at a counter: buy · <kbd>B</kbd> your bag. Quest: left stick walk (click it to run), right stick turn, Y time speed.</p>
   <div class="row"><button id="go">Walk (computer)</button><button id="vr" class="alt">Enter VR</button></div>
 </div></div>
 <script type="importmap">
@@ -57,6 +57,7 @@ import { makeLock } from './lock.mjs';
 import { makeDay } from './daytime.mjs';
 import { makeNight } from './nightlights.mjs';
 import { makeFurniture } from './furniture.mjs';
+import { makeShops } from './shops.mjs';
 
 const QS = new URLSearchParams(location.search);
 const clockEl = document.getElementById('clock'), hud = document.getElementById('hud'), whereEl = document.getElementById('where'), msgEl = document.getElementById('msg');
@@ -229,6 +230,10 @@ function bell() {
     }
   } catch { /* no audio: silent */ }
 }
+function coin() {                                                         // the till: a coin on the counter
+  try { actx ??= new (window.AudioContext || window.webkitAudioContext)(); const t = actx.currentTime;
+    for (const [f, d] of [[2637, 0], [3951, 0.07]]) { const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(0.08, t + d + 0.005); g.gain.exponentialRampToValueAtTime(0.001, t + d + 0.5); o.connect(g).connect(actx.destination); o.start(t + d); o.stop(t + d + 0.55); } } catch { }
+}
 for (const I of T.interiors) {
   const L0 = I.leaf, parts = L0.pair ? L0.pair.map(q => ({ ...L0, hinge: q.hinge, along: q.along, w: q.w ?? L0.w / 2 })) : [L0], made = [];
   for (const L of parts) {
@@ -273,7 +278,7 @@ function stepLeaves(dt) {
   for (const D of LEAVES) {
     const dx = PL.pos.x - D.mid[0], dz = PL.pos.z - D.mid[1], dist = Math.hypot(dx, dz);
     // walking into the shut leaf pushes it open (either side)
-    if (D.want === 0 && dist < 0.75 && wish.lengthSq() > 0.04 && (wish.x * -dx + wish.z * -dz) > 0) toggleLeaf(D, true);
+    if (D.want === 0 && dist < 0.75 && wish.lengthSq() > 0.04 && (wish.x * -dx + wish.z * -dz) > 0) { if (SHOP.doorOK(D.L.door, DAY.D.min, PL.pos)) toggleLeaf(D, true); else if (!D.nag || performance.now() - D.nag > 3000) { D.nag = performance.now(); say(SHOP.closedMsg(D.L.door, DAY.D.min)); } }
     // the closer: shut again once nobody is in its swing for a while
     if (D.want > 0 && !(D.mates?.length > 1)) { const hx = PL.pos.x - D.L.hinge[0], hz = PL.pos.z - D.L.hinge[2]; if (Math.hypot(hx, hz) > D.L.w + 0.6) { if ((D.openT += dt) > 4) D.want = 0; } else D.openT = 0; }
     const sp = D.want > D.ang ? 2.2 : 1.6; D.ang += Math.sign(D.want - D.ang) * Math.min(Math.abs(D.want - D.ang), sp * dt);
@@ -337,8 +342,11 @@ function use() {
     PL.eye = 1.65; teleport(e[0], e[1], PL.yaw, P.CANAL.yWharf + 0.05); say('Back on the wharf'); return;
   }
   const lp = LOCK.nearPost(PL.pos); if (lp) { say(LOCK.press(lp)); return; }
+  if (SHOP.S.open) { say(SHOP.buy()); return; }
+  const kp = SHOP.nearKeeper(PL.pos); if (kp && SHOP.S.inside === kp) { SHOP.openPanel(kp); return; }
+  if (ROW?.canBoard(PL.pos) && !SHOP.S.hired) { say('Hire a boat first at the Location de barques (1 hour 15,00 \u20ac)'); return; }
   if (ROW?.canBoard(PL.pos)) { ROW.board(); PL.eye = ROW.boat.F - 0.14 + 0.82; PL.yaw = ROW.boat.yaw + Math.PI / 2; PL.pitch = -0.1; say(renderer.xr.isPresenting ? 'Left stick: row and turn · trigger alongside a wharf: step out' : 'W / S row · A / D turn · E alongside a wharf: step out'); return; }
-  const D = nearLeaf(); if (D) toggleLeaf(D);
+  const D = nearLeaf(); if (D) { if (D.want === 0 && !SHOP.doorOK(D.L.door, DAY.D.min, PL.pos)) { say(SHOP.closedMsg(D.L.door, DAY.D.min)); return; } toggleLeaf(D); }
 }
 // ---------------------------------------------------------------- input: computer
 const keys = new Set(); let locked = false, showHud = true;
@@ -346,7 +354,13 @@ addEventListener('keydown', e => {
   keys.add(e.code);
   const pl = P.PLACES.find(p => e.code === 'Digit' + p.key);
   if (pl) { teleport(pl.at[0], pl.at[1], pl.at[2]); say(pl.name); }
+  if (SHOP.S.open) {                               // the shop panel takes the keys while it is open
+    if (e.code === 'KeyW' || e.code === 'ArrowUp') SHOP.move(-1); else if (e.code === 'KeyS' || e.code === 'ArrowDown') SHOP.move(1);
+    else if (e.code === 'KeyE' || e.code === 'Enter') say(SHOP.buy()); else if (e.code === 'KeyQ' || e.code === 'Escape') SHOP.close();
+    return;
+  }
   if (e.code === 'KeyE') use();
+  if (e.code === 'KeyB') say(SHOP.bagText());
   if (e.code === 'KeyT') say(DAY.cycleSpeed());
   if (e.code === 'BracketLeft') say(DAY.jump(-30));
   if (e.code === 'BracketRight') say(DAY.jump(30));
@@ -386,6 +400,7 @@ for (let i = 0; i < 2; i++) {
 world.step();                                                            // (scene queries need one step before the rays below)
 const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt);     // atmosphere: light shafts, dust, footsteps, wind, water, birds, bells
 const BOATS = makeBoats(THREE, scene, P);                                // boats moored at the wharves
+const SHOP = makeShops(THREE, scene, camera, P, T, { bell, coin });       // keepers, hours, prices, wallet, bag
 const FURN = makeFurniture(THREE, scene, P, T);                          // blade signs, street plaques, letter boxes, the Morris column, bicycles
 const NIGHT = makeNight(THREE, scene, P, T);                            // lit windows, lamp pools and halos
 const DAY = makeDay(THREE, { scene, sun, hemi, sky: SKY, renderer, M, lampGlass, vibes: VIBES, rig });   // Friday 2 October 2026 from 06:30: the sun, the light, the bells
@@ -410,10 +425,11 @@ function step(dt) {
       if (c.userData.hand === 'left') {
         if (Math.hypot(ax, ay) > 0.15) {
           eul.setFromQuaternion(headQ.copy(rig.quaternion).multiply(xcam.quaternion), 'YXZ'); const s = Math.sin(eul.y), co = Math.cos(eul.y);
-          wish.set(ax * co + ay * s, 0, -ax * s + ay * co); rowF = -ay; rowR = ax;
+          if (!SHOP.S.open) wish.set(ax * co + ay * s, 0, -ax * s + ay * co); rowF = -ay; rowR = ax;
         }
         if (gp.buttons[3]?.pressed) speed = 2.6;
         const yb = !!gp.buttons[5]?.pressed; if (yb && !XR.yb) say(DAY.cycleSpeed() + ' (' + DAY.label() + ')'); XR.yb = yb;
+        const xb = !!gp.buttons[4]?.pressed; if (xb && !XR.xb) say(SHOP.bagText()); XR.xb = xb;
       } else {
         if (Math.abs(ax) > 0.7 && XR.turnArmed) {          // 30 degree snap turn about the head
           XR.turnArmed = false; headW(head); const a = -Math.sign(ax) * Math.PI / 6;
@@ -421,9 +437,10 @@ function step(dt) {
         }
         if (Math.abs(ax) < 0.3) XR.turnArmed = true;
         const trig = !!gp.buttons[0]?.pressed; if (trig && !XR.trig) use(); XR.trig = trig;
+        if (SHOP.S.open) { const st = Math.abs(ay) > 0.6 ? Math.sign(ay) : 0; if (st && st !== XR.sel) SHOP.move(st); XR.sel = st; if (gp.buttons[1]?.pressed) SHOP.close(); }
       }
     }
-  } else if (locked || QS.has('auto')) {
+  } else if ((locked || QS.has('auto')) && !SHOP.S.open) {
     const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
     const r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
     const s = Math.sin(PL.yaw), c = Math.cos(PL.yaw);
@@ -459,7 +476,7 @@ function step(dt) {
   }
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
   M.water.userData.u.uTime.value += dt; BOATS.update(dt, M.water.userData.u.uTime.value);
-  FURN.update(dt, M.water.userData.u.uTime.value); LOCK.update(dt, PL.pos); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
+  FURN.update(dt, M.water.userData.u.uTime.value); SHOP.update(dt, PL.pos, DAY.D.min, insideOf(PL.pos.x, PL.pos.z), say); LOCK.update(dt, PL.pos); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
   nearDoor();
   LIFE.update(dt, PL.pos, speed > 2 && wish.lengthSq() > 0.1);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
@@ -468,12 +485,12 @@ function step(dt) {
   fpsN++; fpsT += dt; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.style.opacity = 0;
   const here = whereIs(PL.pos.x, PL.pos.z, PL.pos.y); if (whereEl.textContent !== here) whereEl.textContent = here;
-  const ck = DAY.label(); if (clockEl.textContent !== ck) clockEl.textContent = ck;
+  const ck = DAY.label() + ' \u00b7 ' + SHOP.euro(SHOP.S.wallet); if (clockEl.textContent !== ck) clockEl.textContent = ck;
   if (showHud && !xr) hud.textContent = `draws ${renderer.info.render.calls} · tris ${(renderer.info.render.triangles / 1000).toFixed(1)}k · ${fps.toFixed(0)} fps${pixel ? ' · pixel view' : ''}\n` +
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 renderer.setAnimationLoop(frame);
-window.__cdv = { DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__cdv = { SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>
