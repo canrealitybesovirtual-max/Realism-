@@ -63,6 +63,7 @@ import { makeShops } from './shops.mjs';
 import { makeTouch } from './touch.mjs';
 import { makePost } from './post.mjs';
 import { addDetail } from './detail.mjs';
+import { makeWeeds } from './weeds.mjs';
 
 const QS = new URLSearchParams(location.search);
 const TOUCHDEV = QS.has('touch') || (matchMedia('(pointer: coarse)').matches && 'ontouchstart' in window);   // a phone or tablet
@@ -413,6 +414,7 @@ const TOUCH = makeTouch({ canvas, use, time: () => say(DAY.cycleSpeed()), bag: (
   look: (dx, dy) => { PL.yaw -= dx * 0.006; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - dy * 0.006)); } });   // phone controls
 const FURN = makeFurniture(THREE, scene, P, T);                          // blade signs, street plaques, letter boxes, the Morris column, bicycles
 const NIGHT = makeNight(THREE, scene, P, T);                            // lit windows, lamp pools and halos
+const WEEDS = makeWeeds(THREE, scene, P, T, M.water.userData.u.uTime);   // weeds and grass at the foot of the walls
 const POST = makePost(THREE, renderer); POST.on = !QS.has('nopost');      // grade, vignette, 15-bit dither, grain (not in the headset)
 const DAY = makeDay(THREE, { scene, sun, hemi, sky: SKY, renderer, M, lampGlass, vibes: VIBES, rig });   // Friday 2 October 2026 from 06:30: the sun, the light, the bells
 const LOCK = makeLock(THREE, scene, P, M, { creak: VIBES.creak, clank: VIBES.clank, roar: VIBES.roar });   // the working lock
