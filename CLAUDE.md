@@ -4042,3 +4042,11 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Falling leaves (GPU points) are lit by the day and fogged: they glowed in the dark trees.
 - The Belvedere bank has smooth normals from the ground's slope (Acc.triN): flat shading showed every triangle.
 - Quay bricks: no whole green bricks (the slime and moss come from the weathering pass).
+
+## Cendrevoir: flaw pass 2 (code review fixes)
+- Lock keeper: the boat's way (S.came -1 down / 1 up) is set in each approach and forgotten well clear of the lock; the boat no longer gets stuck coming back up or sent back down on the way out. Checked: down through and back up and out (headless).
+- Lit windows: people get up between 05:45 and 08:00 (aW.w) and go to bed at aW.y; past midnight the clock is read on (min + 1440), so windows no longer all relight at 00:00.
+- The church strikes midnight (the clock wrap counts). Held keys act once (e.repeat). A shop panel shuts at closing time.
+- VR: the sky dome, stars, sun disc and mist veil are in SKYG (follows the head's position only), so snap and boat turns no longer swing the sun and sunset glow; stepping out of the boat keeps your heading; touch controls come back and button edges reset after a session.
+- Film look on GPUs without float targets: bloom / glare thresholds for 8-bit targets.
+- Church shafts write into fixed buffers (no new GPU buffers as the sun moves); daytime look() uses fixed colours (no allocations per frame).

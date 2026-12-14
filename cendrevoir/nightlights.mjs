@@ -23,7 +23,9 @@ export function makeNight(THREE, scene, P, T) {
     const m = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: `attribute vec4 aW; uniform float uNight, uMin, uTime, uFogFar; varying vec2 vUv; varying vec3 vC; varying float vK;
         void main() { vUv = uv; float hue = mod(aW.z, 4.0), lit = step(3.5, aW.z);
-          float on = smoothstep(aW.x * 0.85, aW.x * 0.85 + 0.08, uNight) * (1.0 - smoothstep(aW.y, aW.y + 4.0, uMin)) * lit;
+          float wake = 345.0 + aW.w * 130.0;                     // up between 05:45 and 08:00; to bed at aW.y (22:12 to 00:42)
+          float tOn = uMin >= 720.0 ? 1.0 - smoothstep(aW.y, aW.y + 4.0, uMin) : max(1.0 - smoothstep(aW.y, aW.y + 4.0, uMin + 1440.0), smoothstep(wake, wake + 4.0, uMin));
+          float on = smoothstep(aW.x * 0.85, aW.x * 0.85 + 0.08, uNight) * tOn * lit;
           vec3 c = hue > 1.5 ? vec3(0.45, 0.6, 1.0) * (0.6 + 0.4 * sin(uTime * 7.0 + aW.w * 40.0) * sin(uTime * 2.3 + aW.w * 9.0)) : hue > 0.5 ? vec3(0.85, 0.92, 0.95) : vec3(1.0, 0.68, 0.32);
           vC = c; vK = on * (0.7 + 0.3 * aW.w);
           vec4 mv = modelViewMatrix * vec4(position, 1.0); vK *= exp(-max(-mv.z - 25.0, 0.0) / (uFogFar * 0.45));   // swallowed by the mist far off

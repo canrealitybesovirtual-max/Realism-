@@ -48,11 +48,15 @@ export function makeDay(THREE, o) {
   disc.scale.setScalar(260); disc.renderOrder = -1; disc.frustumCulled = false; rig.add(disc);
   const sPos = sky.geometry.getAttribute('position'), sCol = sky.geometry.getAttribute('color');
 
+  const CK = ['top', 'hor', 'glow', 'sun', 'hs', 'hg'], KC = {}, LK = {}, WHITE_C = C(0xffffff);
+  for (const k of KEYS) { KC[k.e] = {}; for (const c of CK) KC[k.e][c] = C(k[c]); }
+  for (const c of CK) LK[c] = C(0);
   function look(e) {                                      // interpolate the keys
     let i = 0; while (i < KEYS.length - 2 && e > KEYS[i + 1].e) i++;
     const a = KEYS[i], b = KEYS[i + 1], t = Math.max(0, Math.min(1, (e - a.e) / (b.e - a.e)));
-    const mix = (k) => C(a[k]).lerp(C(b[k]), t), num = (k) => a[k] + (b[k] - a[k]) * t;
-    return { top: mix('top'), hor: mix('hor'), glow: mix('glow'), gk: num('gk'), sun: mix('sun'), sunI: num('sunI'), hs: mix('hs'), hg: mix('hg'), hI: num('hI'), exp: num('exp') };
+    const mix = (k) => LK[k].lerpColors(KC[a.e][k], KC[b.e][k], t), num = (k) => a[k] + (b[k] - a[k]) * t;   // fixed colours: nothing new per frame
+    LK.top = mix('top'); mix('hor'); mix('glow'); mix('sun'); mix('hs'); mix('hg');
+    LK.gk = num('gk'); LK.sunI = num('sunI'); LK.hI = num('hI'); LK.exp = num('exp'); return LK;
   }
   const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   function apply(force = false) {
@@ -77,7 +81,7 @@ export function makeDay(THREE, o) {
       sCol.needsUpdate = true;
     }
     stars.material.opacity = 0.85 * (1 - sm(-14, -6, e));
-    disc.position.copy(D.sunDir).multiplyScalar(1900); disc.material.opacity = sm(-1.5, 1, e) * (1 - 0.75 * sm(4, 20, e)); disc.material.color.copy(L.sun).lerp(C(0xffffff), sm(2, 20, e));
+    disc.position.copy(D.sunDir).multiplyScalar(1900); disc.material.opacity = sm(-1.5, 1, e) * (1 - 0.75 * sm(4, 20, e)); disc.material.color.copy(L.sun).lerp(WHITE_C, sm(2, 20, e));
     // the water's sky and sun
     const wu = M.water.userData.u; wu.uSun.value.copy(D.sunDir); wu.uSkyTop.value.copy(L.top); wu.uSkyHor.value.copy(L.hor); wu.uSunCol.value.copy(L.sun).multiplyScalar(sm(-1, 3, e));
     // interiors dim with the day outside; the stained glass from inside glows only by daylight
@@ -94,7 +98,7 @@ export function makeDay(THREE, o) {
     if (D.min >= 1440) { D.min -= 1440; D.day++; }
     // the church clock: hours, half hours, the Angelus (only when time runs on, not after a jump)
     const hb = Math.floor(before / 30), ha = Math.floor(D.min / 30);
-    if (ha !== hb && D.min - before < 2 && D.min >= before && vibes) {
+    if (ha !== hb && (D.min - before + 1440) % 1440 < 2 && vibes) {                 // the wrap at midnight counts (00:00 strikes twelve)
       const hh = Math.floor(D.min / 60), half = ha % 2 === 1;
       if (half) vibes.ring('half'); else { const n = hh % 12 || 12; vibes.ring('hour', n); if (hh === 7 || hh === 12 || hh === 19) setTimeout(() => vibes.ring('angelus'), (n * 2.1 + 4) * 1000); }
     }

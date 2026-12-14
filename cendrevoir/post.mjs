@@ -15,7 +15,7 @@ export function makePost(THREE, renderer) {
   const bright = new THREE.ShaderMaterial({ uniforms: { t: { value: rt.texture }, px: { value: new THREE.Vector2() } }, vertexShader: VS, depthTest: false, depthWrite: false,
     fragmentShader: `uniform sampler2D t; uniform vec2 px; varying vec2 vUv;
       void main(){ vec3 c = (texture2D(t, vUv + px * vec2(-1.,-1.)).rgb + texture2D(t, vUv + px * vec2(1.,-1.)).rgb + texture2D(t, vUv + px * vec2(-1.,1.)).rgb + texture2D(t, vUv + px).rgb) * 0.25;
-        float L = dot(c, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor = vec4(c * smoothstep(0.85, 2.2, L), L); }` });
+        float L = dot(c, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor = vec4(c * smoothstep(${half ? '0.85, 2.2' : '0.7, 1.0'}, L), L); }` });   // 8-bit targets clamp at 1: lower thresholds
   const blur = new THREE.ShaderMaterial({ uniforms: { t: { value: rA.texture }, px: { value: new THREE.Vector2() } }, vertexShader: VS, depthTest: false, depthWrite: false,
     fragmentShader: `uniform sampler2D t; uniform vec2 px; varying vec2 vUv;
       void main(){ vec4 c = vec4(0.0); float w = 0.0;
@@ -41,7 +41,7 @@ export function makePost(THREE, renderer) {
         c += texture2D(tBloom, vUv).rgb * uBloom;
         // sun glare: only where the sun's own pixel is open sky (read back from the bloom target)
         if (uSun.z > 0.0 && uSunK > 0.0) {
-          float vis = smoothstep(0.6, 1.6, texture2D(tBloom, uSun.xy).a);
+          float vis = smoothstep(${half ? '0.6, 1.6' : '0.5, 0.95'}, texture2D(tBloom, uSun.xy).a);
           vec2 d = (vUv - uSun.xy) * vec2(uRes.x / uRes.y, 1.0);
           float r = length(d);
           vec3 g = uSunCol * (0.5 * exp(-r * 6.0) + 0.08 * exp(-r * 1.6));

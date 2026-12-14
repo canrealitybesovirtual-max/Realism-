@@ -112,11 +112,15 @@ export function makeLock(THREE, scene, P, M, sfx = {}) {
   function keeper(boat, onMsg) {
     if (!boat) return;
     const x = boat.x, hl = boat.len / 2;
-    if (x < LK.x0 - vd - hl - 0.05 && x > LK.x0 - vd - hl - 9 && plan('up')) { S.came = -1; onMsg?.('The lock keeper waves you in'); }
-    else if (x > LK.x1 + hl && x < LK.x1 + hl + 8 && plan('low')) { S.came = 1; onMsg?.('The lock keeper waves you in'); }
-    else if (x > LK.x0 + hl + 0.1 && x < LK.x1 - vd - hl - 0.05 && !moving() && !S.seq.length) {
-      if (S.want.up === 1 && x > LK.x0 + hl + 0.6 && S.came <= 0 && plan('low')) { S.came = 2; onMsg?.('Down you go: the keeper empties the lock'); }
-      else if (S.want.low === 1 && x < LK.x1 - vd - hl - 0.6 && S.came >= 0 && S.came !== 2 && plan('up')) { S.came = -2; onMsg?.('Up you go: the keeper fills the lock'); }
+    // the way the boat is going: -1 down (came from the upper pool), 1 up (from the lower); set in each approach,
+    // kept through the chamber, forgotten well clear of the lock (so it is never stuck or sent back)
+    const inUp = x < LK.x0 - vd - hl - 0.05 && x > LK.x0 - vd - hl - 9, inLow = x > LK.x1 + hl && x < LK.x1 + hl + 8;
+    if (x <= LK.x0 - vd - hl - 9 || x >= LK.x1 + hl + 8) { S.came = 0; return; }
+    if (inUp) { S.came = -1; if (plan('up')) onMsg?.('The lock keeper waves you in'); return; }
+    if (inLow) { S.came = 1; if (plan('low')) onMsg?.('The lock keeper waves you in'); return; }
+    if (x > LK.x0 + hl + 0.1 && x < LK.x1 - vd - hl - 0.05 && !moving() && !S.seq.length) {
+      if (S.came === -1 && x > LK.x0 + hl + 0.6 && plan('low')) onMsg?.('Down you go: the keeper empties the lock');
+      else if (S.came === 1 && x < LK.x1 - vd - hl - 0.6 && plan('up')) onMsg?.('Up you go: the keeper fills the lock');
     }
   }
   const t0 = { v: 0 };

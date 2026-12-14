@@ -27,7 +27,8 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
       }
       beams.push({ q: w.q, far });
     }
-    const g = shafts.geometry; g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeBoundingSphere();
+    const g = shafts.geometry, gp = g.attributes.position, gc = g.attributes.color;      // fixed buffers (sized for every window): no new GPU buffers as the sun moves
+    gp.array.set(pos); gc.array.set(col); gp.needsUpdate = gc.needsUpdate = true; g.setDrawRange(0, pos.length / 3);
     // dust motes: scattered through the beams, each drifting slowly round its own spot
     const { base, ph } = motes; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let i = 0; i < ph.length; i++) {
@@ -41,6 +42,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
   if (church?.windows) {
     shafts = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
     shafts.renderOrder = 5; shafts.frustumCulled = false; group.add(shafts);
+    const NV = church.windows.length * 24; shafts.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NV * 3), 3)); shafts.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(NV * 3), 3));
     const N = 700, base = new Float32Array(N * 3), mp = new Float32Array(N * 3), ph = new Float32Array(N);
     const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(mp, 3));
     const pts = new THREE.Points(mg, new THREE.PointsMaterial({ color: 0xffe6b8, size: 0.035, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
@@ -49,12 +51,12 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
     buildShafts(L);
   }
   // the time of day (step 10e): where the sun is and how strong; the birds' busyness
-  const DAY = { sunK: 1, birdK: 1 };
+  const DAY = { sunK: 1, birdK: 1 }, _L2 = new THREE.Vector3();
   function setFogSun(k) { DAY.fogSun = k; }                  // weather.mjs: mist and cloud dim the sun shafts
   function setDay(sunDir, sunK, birdK, light = 1) {
     sunK *= DAY.fogSun ?? 1;
     DAY.sunK = sunK; DAY.birdK = birdK; U.uLight.value = light;
-    if (shafts) { const L2 = sunDir.clone().negate(); if (!lastL || lastL.angleTo(L2) > 0.02) buildShafts(L2); shafts.material.opacity = sunK; motes.pts.material.opacity = 0.55 * sunK; shafts.visible = motes.pts.visible = sunK > 0.01; }
+    if (shafts) { const L2 = _L2.copy(sunDir).negate(); if (!lastL || lastL.angleTo(L2) > 0.02) buildShafts(L2); shafts.material.opacity = sunK; motes.pts.material.opacity = 0.55 * sunK; shafts.visible = motes.pts.visible = sunK > 0.01; }
   }
 
   // ------------------------------------------------ candle flames (step 10d): every wick in the church burns

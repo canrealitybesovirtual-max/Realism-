@@ -94,6 +94,7 @@ scene.fog = new THREE.Fog(FOG, 70, 900);
 scene.background = FOG;
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 2600);
 const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
+const SKYG = new THREE.Group(); scene.add(SKYG);   // sky dome, stars, sun disc, mist veil: follow the head's position but never the rig's turn (VR snap turns)
 setRes(); addEventListener('resize', setRes);
 
 let SKY = null;
@@ -103,7 +104,7 @@ let SKY = null;
   for (let i = 0; i < pos.count; i++) { const t = Math.max(0, pos.getY(i) / 2200), col = hor.clone().lerp(top, Math.pow(t, 0.55)); c.push(col.r, col.g, col.b); }
   g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
   const sky = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
-  sky.renderOrder = -1; sky.frustumCulled = false; rig.add(sky); SKY = sky;   // follows the player
+  sky.renderOrder = -1; sky.frustumCulled = false; SKYG.add(sky); SKY = sky;   // follows the player
 }
 
 // light: soft sky + a low afternoon sun from the west-south-west (static shadow map, drawn once)
@@ -347,7 +348,7 @@ function nearDoor() {
 function use() {
   if (ROW?.R.on) {
     const e = ROW.leave(); if (!e) { say('Row alongside a wharf to step out'); return; }
-    PL.eye = 1.65; teleport(e[0], e[1], PL.yaw, P.CANAL.yWharf + 0.05); say('Back on the wharf'); return;
+    PL.eye = 1.65; teleport(e[0], e[1], renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, P.CANAL.yWharf + 0.05);   // in VR the view keeps its heading say('Back on the wharf'); return;
   }
   const lp = LOCK.nearPost(PL.pos); if (lp) { say(LOCK.press(lp)); return; }
   if (SHOP.S.open) { say(SHOP.buy()); return; }
@@ -359,7 +360,7 @@ function use() {
 // ---------------------------------------------------------------- input: computer
 const keys = new Set(); let locked = false, showHud = true;
 addEventListener('keydown', e => {
-  keys.add(e.code);
+  keys.add(e.code); if (e.repeat) return;                // a held key acts once (no skipping hours or cycling)
   const pl = P.PLACES.find(p => e.code === 'Digit' + p.key);
   if (pl) { teleport(pl.at[0], pl.at[1], pl.at[2]); say(pl.name); }
   if (SHOP.S.open) {                               // the shop panel takes the keys while it is open
@@ -402,7 +403,7 @@ vrBtn.onclick = async () => {
   document.getElementById('start').style.display = 'none';
 };
 renderer.xr.addEventListener('sessionstart', () => { TOUCH?.hide(); camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0); rig.rotation.set(0, PL.yaw, 0); });
-renderer.xr.addEventListener('sessionend', () => { rig.rotation.set(0, 0, 0); camera.fov = 70; camera.zoom = 1; setRes(); });
+renderer.xr.addEventListener('sessionend', () => { if (TOUCH?.T.on) TOUCH.start(); for (const k of ['trig', 'bb', 'lg', 'yb', 'xb', 'sel']) XR[k] = false; rig.rotation.set(0, 0, 0); camera.fov = 70; camera.zoom = 1; setRes(); });
 for (let i = 0; i < 2; i++) {
   const c = renderer.xr.getController(i); rig.add(c); XR.ctrl.push(c);
   c.addEventListener('connected', e => { c.userData.hand = e.data.handedness; c.userData.gp = e.data.gamepad; });
@@ -420,8 +421,8 @@ const FURN = makeFurniture(THREE, scene, P, T);                          // blad
 const NIGHT = makeNight(THREE, scene, P, T);                            // lit windows, lamp pools and halos
 const WEEDS = makeWeeds(THREE, scene, P, T, M.water.userData.u.uTime);   // weeds and grass at the foot of the walls
 const POST = makePost(THREE, renderer); POST.on = !QS.has('nopost');      // grade, vignette, 15-bit dither, grain (not in the headset)
-const DAY = makeDay(THREE, { scene, sun, hemi, sky: SKY, renderer, M, lampGlass, vibes: VIBES, rig });   // Friday 2 October 2026 from 06:30: the sun, the light, the bells
-const WEATHER = makeWeather(THREE, { scene, renderer, M, rig, sun, hemi, camera, P, night: NIGHT, vibes: VIBES, phone: TOUCHDEV });   // mist levels and drizzle (after daytime each frame)
+const DAY = makeDay(THREE, { scene, sun, hemi, sky: SKY, renderer, M, lampGlass, vibes: VIBES, rig: SKYG });   // Friday 2 October 2026 from 06:30: the sun, the light, the bells
+const WEATHER = makeWeather(THREE, { scene, renderer, M, rig: SKYG, sun, hemi, camera, P, night: NIGHT, vibes: VIBES, phone: TOUCHDEV });   // mist levels and drizzle (after daytime each frame)
 const LOCK = makeLock(THREE, scene, P, M, { creak: VIBES.creak, clank: VIBES.clank, roar: VIBES.roar });   // the working lock
 const ROW = makeRowing(THREE, scene, P, BOATS, { splash: VIBES.splash, bump: VIBES.bump, creak: VIBES.creak }, LOCK);   // the hire rowboat you can take out
 const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, coo: VIBES.coo, quack: VIBES.quack, splash: VIBES.splash }, BOATS.list);   // pigeons on the squares, ducks on the canal
@@ -502,6 +503,7 @@ function step(dt) {
   LIFE.update(dt, PL.pos, speed > 2 && wish.lengthSq() > 0.1);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   const min0 = DAY.D.min; DAY.update(dt); WEATHER.update(dt, PL.pos, !!insideOf(PL.pos.x, PL.pos.z), DAY.D.min, DAY.night(), ((DAY.D.min - min0) + 1440) % 1440); NIGHT.update(dt, PL.pos, DAY.night(), DAY.D.min, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
+  SKYG.position.setFromMatrixPosition(camera.matrixWorld);
   if (!window.__noRender) { const nk = DAY.night(); POST.U.uNight.value = nk; POST.U.uWarm.value = Math.max(0, 1 - Math.abs(DAY.D.el - 6) / 10) * (1 - nk); POST.sun(DAY.D.sunDir, Math.max(0, Math.min(1, (DAY.D.el + 1) / 4)), sun.color); POST.render(scene, camera, dt); }           // (tests step the world without drawing)
   fpsN++; fpsT += dt; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.style.opacity = 0;

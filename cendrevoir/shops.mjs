@@ -64,12 +64,12 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
 
   // every frame: counters open with the hours
   function update(dt, pos, min, inside, say) {
-    for (const k of Object.values(keepers)) k.g.visible = isOpen(k.sh, min);   // counter served in opening hours
+    for (const id in keepers) keepers[id].g.visible = isOpen(keepers[id].sh, min);   // counter served in opening hours
+    if (S.open && !keepers[S.open]?.g.visible) { close(); say?.('Closing time: the till is shut'); }   // the panel shuts at closing time
     const here = inside ? shopOf(inside.id) : null;
     if (here !== S.inside) {
-      const was = S.inside; S.inside = here;
+      S.inside = here;
       if (here && keepers[here]?.g.visible) say?.(`${P.SHOPS[here].title} (E at the counter: buy)`);
-      void was;
       if (!here) close();
     }
   }
