@@ -49,6 +49,7 @@ import { makeMaterials } from './tex.mjs';
 import { propGeometry } from './props.mjs';
 import { makeVibes } from './vibes.mjs';
 import { makeLife } from './life.mjs';
+import { makeBoats } from './boats.mjs';
 
 const QS = new URLSearchParams(location.search);
 const hud = document.getElementById('hud'), whereEl = document.getElementById('where'), msgEl = document.getElementById('msg');
@@ -356,7 +357,8 @@ for (let i = 0; i < 2; i++) {
 // ---------------------------------------------------------------- frame
 world.step();                                                            // (scene queries need one step before the rays below)
 const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt);     // atmosphere: light shafts, dust, footsteps, wind, water, birds, bells
-const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, coo: VIBES.coo, quack: VIBES.quack, splash: VIBES.splash });   // pigeons on the squares, ducks on the canal
+const BOATS = makeBoats(THREE, scene, P);                                // boats moored at the wharves
+const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, coo: VIBES.coo, quack: VIBES.quack, splash: VIBES.splash }, BOATS.list);   // pigeons on the squares, ducks on the canal
 const _dbs = new THREE.Vector2();
 // the ground's height under (x, z): a ray down through the colliders (leaf drifts lie on the pavement, not the street)
 function groundAt(x, z) { const h = world.castRay(new RAPIER.Ray({ x, y: 8, z }, { x: 0, y: -1, z: 0 }), 20, true, undefined, undefined, pcol); return h ? 8 - h.timeOfImpact : P.terrainY(x, z); }
@@ -410,7 +412,7 @@ function step(dt) {
   if (xr) { headW(head); rig.position.x += PL.pos.x - head.x; rig.position.z += PL.pos.z - head.z; rig.position.y = PL.pos.y; }
   else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
-  M.water.userData.u.uTime.value += dt;
+  M.water.userData.u.uTime.value += dt; BOATS.update(dt, M.water.userData.u.uTime.value);
   nearDoor();
   LIFE.update(dt, PL.pos, speed > 2 && wish.lengthSq() > 0.1);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
@@ -422,7 +424,7 @@ function step(dt) {
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 renderer.setAnimationLoop(frame);
-window.__cdv = { VIBES, LIFE, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__cdv = { VIBES, LIFE, BOATS, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

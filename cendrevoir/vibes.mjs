@@ -135,7 +135,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
     }
     cx.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(cv); t.wrapS = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
   })();
-  const mists = [[-3.55, 0.5, 1], [-3.2, 0.35, -0.6]].map(([y, op, sp]) => {
+  const mists = [[-3.55, 0.32, 1], [-3.2, 0.2, -0.6]].map(([y, op, sp]) => {
     const t = mist.clone(); t.repeat.set(4, 1); t.needsUpdate = true;
     const w = P.TOWN.x1 - P.TOWN.x0, m = new THREE.Mesh(new THREE.PlaneGeometry(w, 2 * P.CANAL.water - 0.6).rotateX(-Math.PI / 2).translate((P.TOWN.x0 + P.TOWN.x1) / 2, y, 0),
       new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide }));

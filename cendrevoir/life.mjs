@@ -3,7 +3,7 @@
 // the square, perches on the chimneys a while, then drops back down. Each part (body, head, two wings) is one
 // InstancedMesh for every bird, so the whole town's pigeons are four draw calls.
 
-export function makeLife(THREE, scene, P, T, groundY, sfx = {}) {
+export function makeLife(THREE, scene, P, T, groundY, sfx = {}, boats = []) {
   // ------------------------------------------------ a pigeon (metres; its nose to -z): body, neck and head, tail, wings
   const paint = (g, c) => { const n = g.getAttribute('position').count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(c(g.getAttribute('position'), i), i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
   const grey = [0.42, 0.45, 0.52], pale = [0.6, 0.62, 0.66], dark = [0.2, 0.21, 0.25], neck = [0.25, 0.4, 0.32];
@@ -90,7 +90,7 @@ export function makeLife(THREE, scene, P, T, groundY, sfx = {}) {
     for (const m of [mBody, mHead, mWL, mWR]) m.instanceMatrix.needsUpdate = true;
     ducks.update(dt, pos, running);
   }
-  const ducks = makeDucks(THREE, scene, P, paint, mat, wmat, sfx);
+  const ducks = makeDucks(THREE, scene, P, paint, mat, wmat, sfx, boats);
   return { update, birds, ducks: ducks.list };
 }
 
@@ -100,7 +100,7 @@ export function makeLife(THREE, scene, P, T, groundY, sfx = {}) {
 // leaving a V of ripples, stop to preen, up-end to dabble (tail in the air), and quack. Come down onto the wharf near
 // them and they paddle off; come close (or run) and they splash up and fly low along the canal, landing again 30-50 m
 // on. Body, head and wing for each kind are instanced; the wakes are one more draw.
-function makeDucks(THREE, scene, P, paint, mat, wmat, sfx) {
+function makeDucks(THREE, scene, P, paint, mat, wmat, sfx, boats) {
   const Y = P.CANAL.yWater, X0 = P.CANAL.wharfX[0] + 4, X1 = P.CANAL.wharfX[1] - 2, ZM = P.CANAL.water - 0.8;
   const merge = (l) => mergeGeo(THREE, l);
   const kinds = {
@@ -167,6 +167,11 @@ function makeDucks(THREE, scene, P, paint, mat, wmat, sfx) {
         if (want > 0) d.yaw += Math.max(-1, Math.min(1, da)) * dt * 2.2;
         d.sp += (want * Math.max(0, Math.cos(da)) - d.sp) * Math.min(1, dt * 1.8);
         d.x = clampX(d.x - Math.sin(d.yaw) * d.sp * dt); d.z = clampZ(d.z - Math.cos(d.yaw) * d.sp * dt); d.y = Y;
+        for (const b of boats) {                                          // keep clear of the boats' hulls
+          const c = Math.cos(b.yaw), sn = Math.sin(b.yaw), lx = (d.x - b.x) * c - (d.z - b.z) * sn, lz = (d.x - b.x) * sn + (d.z - b.z) * c, hx = b.len / 2 + 0.35, hz = b.beam / 2 + 0.3;
+          if (Math.abs(lx) < hx && Math.abs(lz) < hz) { const nz = (lz >= 0 ? 1 : -1) * hz, wx = b.x + lx * c + nz * sn, wz = b.z - lx * sn + nz * c;
+            if (Math.abs(wz) <= ZM) { d.x = wx; d.z = wz; } else { d.x = clampX(b.x + Math.sign(lx || 1) * (hx + 0.1) * c); } }
+        }
         if (d.st === 'swim' && rnd() < dt * 0.012) sfx.quack?.(d.x, d.z, d.k);
       } else if (d.st === 'fly') {                                         // low over the water, wings beating; glide in, splash down
         const ex = d.tgt[0] - d.x, ez = d.tgt[1] - d.z, l = Math.hypot(ex, ez), cruise = Y + 1.6;
