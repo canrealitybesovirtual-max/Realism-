@@ -150,6 +150,12 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
     const t = mist.clone(); t.repeat.set(4, 1); t.needsUpdate = true;
     const w = P.TOWN.x1 - P.TOWN.x0, m = new THREE.Mesh(new THREE.PlaneGeometry(w, 2 * P.CANAL.water - 0.6).rotateX(-Math.PI / 2).translate((P.TOWN.x0 + P.TOWN.x1) / 2, y, 0),
       new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide }));
+    m.material.onBeforeCompile = s => {                                         // thins out close to you (it is only a haze), lit by the day
+      s.uniforms.uLight = U.uLight;
+      s.vertexShader = 'varying float vMD;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vMD = -mvPosition.z;');
+      s.fragmentShader = 'uniform float uLight; varying float vMD;\n' + s.fragmentShader.replace('#include <opaque_fragment>',
+        '#include <opaque_fragment>\n gl_FragColor.a *= smoothstep(3.0, 16.0, vMD); gl_FragColor.rgb *= 0.25 + 0.75 * uLight;');
+    };
     m.renderOrder = 4; group.add(m); return { t, sp };
   });
 

@@ -8,6 +8,7 @@
 // step: close the far gates first, then fill or empty, then open), or row up to a gate: the keeper works it for your
 // boat, letting you in, closing behind you, filling or emptying, and opening the way on.
 
+import { addDetail } from './detail.mjs';
 export function makeLock(THREE, scene, P, M, sfx = {}) {
   const LK = P.CANAL.lock, W = P.CANAL.water, HI = P.CANAL.yWater, LO = P.CANAL.yWaterLow, BED = P.CANAL.yBed;
   const vd = W * Math.tan(LK.mitre), leafLen = W / Math.cos(LK.mitre);
@@ -39,7 +40,7 @@ export function makeLock(THREE, scene, P, M, sfx = {}) {
     for (const g0 of list) { const g = g0.toNonIndexed(), p = g.getAttribute('position'), c = colr[ci]; ci += 2; for (let i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); col.push(...c.map(v => v * (0.88 + 0.12 * Math.sin(i * 1.7)))); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); return g;
   }
-  const lg = leafGeo(), mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const lg = leafGeo(), mat = addDetail(THREE, new THREE.MeshLambertMaterial({ vertexColors: true }), 0, 1.1, 0.75);   // weathered oak (CC0 scan)
   // a leaf's angle about its hinge (y up): closed = leaf points across and upstream (-x) at the mitre; open = along the wall, upstream
   const leaves = [];
   for (const [g, key] of [[LK.x0, 'up'], [LK.x1, 'low']]) for (const sd of [-1, 1]) {

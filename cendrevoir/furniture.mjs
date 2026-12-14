@@ -9,9 +9,10 @@
 //   Saint-Val, the cinema club, a lost cat);
 // - city bicycles parked at the bike stands, in faded colours, baskets and racks, chained to the hoops.
 
+import { addDetail } from './detail.mjs';
 export function makeFurniture(THREE, scene, P, T) {
   const DOORS = T.doors ?? P.DOORS;                 // the built doors carry their facade normal
-  const iron = new THREE.MeshLambertMaterial({ color: 0x1c1c1e }), group = new THREE.Group(); scene.add(group);
+  const iron = addDetail(THREE, new THREE.MeshLambertMaterial({ color: 0x1c1c1e }), 1, 3, 0.7), group = new THREE.Group(); scene.add(group);
   const pl = P.plots();
   const plotAt = (x, z) => { let best = null, bd = 1e9; for (const o of pl) { const d = Math.hypot(o.cx - x, o.cz - z) - Math.max(o.hw, o.hd); if (d < bd) { bd = d; best = o; } } return best; };
   // ------------------------------------------------ painted emblems for the blade signs (one canvas atlas, 4 x 2 cells)
@@ -94,7 +95,7 @@ export function makeFurniture(THREE, scene, P, T) {
     group.add(new THREE.Mesh(gq, new THREE.MeshLambertMaterial({ map: plTex, polygonOffset: true, polygonOffsetFactor: -2 })));
   }
   // ------------------------------------------------ La Poste letter boxes: yellow, a blue band, the slot
-  const yellow = new THREE.MeshLambertMaterial({ color: 0xf0c020 }), blue = new THREE.MeshLambertMaterial({ color: 0x1d3a7a }), black = new THREE.MeshLambertMaterial({ color: 0x151515 });
+  const yellow = addDetail(THREE, new THREE.MeshLambertMaterial({ color: 0xf0c020 }), 1, 3, 0.45), blue = addDetail(THREE, new THREE.MeshLambertMaterial({ color: 0x1d3a7a }), 1, 3, 0.45), black = new THREE.MeshLambertMaterial({ color: 0x151515 });
   const box = (parent, x, y, z) => { const b = new THREE.Group(); b.position.set(x, y, z); parent.add(b);
     const m = (geo, mt, yy, zz) => { const me = new THREE.Mesh(geo, mt); me.position.set(0, yy, zz); me.castShadow = true; b.add(me); };
     m(new THREE.BoxGeometry(0.4, 0.55, 0.22), yellow, 0, 0.11); m(new THREE.CylinderGeometry(0.2, 0.2, 0.22, 10, 1, false, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2), yellow, 0.27, 0.11);
@@ -109,7 +110,7 @@ export function makeFurniture(THREE, scene, P, T) {
     const posters = [['#8a2a2a', '#f2d9a0', 'FÊTE DES', 'VENDANGES', '3-4 OCT'], ['#1f2f4a', '#e8e2d0', 'RÉCITAL', "D'ORGUE", 'ST-VAL 20H'], ['#e0b040', '#202020', 'CINÉ-CLUB', 'JOUR DE FÊTE', 'VEN 21H'], ['#f2f0ea', '#222', 'CHAT', 'PERDU', 'MINOU'], ['#3a5a3a', '#f0eedc', 'MARCHÉ', 'DU SAMEDI', '7H-13H'], ['#6a2a5a', '#f2e6d0', 'BAL', 'MUSETTE', 'SALLE DES FÊTES']];
     posters.forEach(([bg, fg, a, b, d], i) => { const x0 = i * 85 + 3; c.fillStyle = bg; c.fillRect(x0, 8 + (i % 2) * 6, 78, 104); c.fillStyle = fg; c.textAlign = 'center'; c.font = 'bold 12px sans-serif'; c.fillText(a, x0 + 39, 36 + (i % 2) * 6); c.font = 'bold 11px sans-serif'; c.fillText(b, x0 + 39, 56 + (i % 2) * 6); c.font = '10px sans-serif'; c.fillText(d, x0 + 39, 90 + (i % 2) * 6); });
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping;
-    const green = new THREE.MeshLambertMaterial({ color: 0x2e4a36 }), M = new THREE.Group(); M.position.set(x, y0, z); group.add(M);
+    const green = addDetail(THREE, new THREE.MeshLambertMaterial({ color: 0x2e4a36 }), 1, 3, 0.55), M = new THREE.Group(); M.position.set(x, y0, z); group.add(M);
     const add = (geo, mt, yy) => { const me = new THREE.Mesh(geo, mt); me.position.y = yy; me.castShadow = true; M.add(me); };
     add(new THREE.CylinderGeometry(0.62, 0.68, 0.35, 16), green, 0.175); add(new THREE.CylinderGeometry(0.58, 0.58, 2.4, 16, 1, true), new THREE.MeshLambertMaterial({ map: t }), 1.55);
     add(new THREE.CylinderGeometry(0.7, 0.62, 0.18, 16), green, 2.84); add(new THREE.ConeGeometry(0.7, 0.55, 16), green, 3.2); add(new THREE.SphereGeometry(0.1, 8, 6), green, 3.55);

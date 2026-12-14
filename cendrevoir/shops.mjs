@@ -6,6 +6,7 @@
 // (Q / Esc / grip). You start the day with 80 euros; what you buy goes in your bag (B / left X shows it). The hire
 // rowboat needs a ticket from the Location de barques.
 
+import { addDetail } from './detail.mjs';
 export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   const S = { wallet: P.WALLET0, bag: [], open: null, sel: 0, inside: null, said: 0, hired: false };
   const euro = v => v.toFixed(2).replace('.', ',') + ' €';
@@ -22,7 +23,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   const keepers = {};
   for (const I of T.interiors) {
     const id = shopOf(I.id), sh = id && P.SHOPS[id]; if (!sh || !I.staff) continue;
-    const g = new THREE.Group(), C = c => new THREE.MeshLambertMaterial({ color: c }), skin = C(0xd8a88a);
+    const g = new THREE.Group(), C = c => addDetail(THREE, new THREE.MeshLambertMaterial({ color: c }), 2, 6, 0.55), skin = new THREE.MeshLambertMaterial({ color: 0xd8a88a });   // woven cloth (CC0 scan)
     const part = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
     part(new THREE.CylinderGeometry(0.17, sh.woman ? 0.24 : 0.16, 0.85, 8), C(sh.woman ? sh.col : 0x2a2a30), 0, 0.42, 0);                 // legs or skirt
     const torso = part(new THREE.CylinderGeometry(0.2, 0.17, 0.62, 8), C(sh.col), 0, 1.16, 0);

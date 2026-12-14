@@ -6,9 +6,10 @@
 // boot-top, topsides, a sheer stripe) and lined inside. One mesh per boat; they ride the water (heave, roll, pitch) and
 // pull at their mooring lines, which sag between the cleats and the bollards.
 
+import { addDetail } from './detail.mjs';
 export function makeBoats(THREE, scene, P) {
   const Y = P.CANAL.yWater, list = [];
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const mat = addDetail(THREE, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 3, 0.9, 0.6);   // painted planking (CC0 scan)
   const glass = new THREE.MeshPhongMaterial({ color: 0x1d2a30, specular: 0x8899a0, shininess: 80, transparent: true, opacity: 0.85 });
   const ropeM = new THREE.LineBasicMaterial({ color: 0xcfc6a8 });
   for (const B of P.BOATS) {

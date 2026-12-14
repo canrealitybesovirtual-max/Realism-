@@ -4018,3 +4018,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: film look (post pass; ?nopost, O toggles; computer and phone only)
 - post.mjs makePost: the scene is drawn linear / HDR (half-float when the GPU can render to it) into a target the size of the drawing buffer; one quad grades it (split toning, warmer at golden hour, +7 % saturation, a Purkinje shift toward blue-grey in the dark at night), adds a lens vignette, runs three's ACES + sRGB chunks, then 15-bit colour through a 4x4 Bayer dither with fine grain (PS1 look, no sky banding). One extra pass at the pixel-view resolution; never in the headset (renders straight there). HUD counts come from the scene pass (POST.stat).
+
+## Cendrevoir: photo detail on plain objects, softer canal mist (headset check needed)
+- detail.mjs: one 64 px RGBA tile, a CC0 ambientCG scan per channel (R WoodSiding008, G PaintedMetal017, B Fabric026, A PaintedWood005; luminance + a soft light baked from the height map, mean 0.5). addDetail(THREE, mat, ch, perM, amt): triplanar in the object's own space (instance space for InstancedMesh, so it rides with moving gates and boats), multiplied into the albedo around 1.0; one program per channel / scale / amount.
+- Used on: boats (painted wood), lock gate leaves (weathered oak), shop keepers' clothes (cloth; skin plain), street iron, post boxes, Morris column (painted metal), bollards, bins, bike stands.
+- Canal mist (vibes.mjs): fades out within 3-16 m of the eye and is lit by the day (it was full-bright up close and at night).
