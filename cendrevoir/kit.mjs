@@ -580,6 +580,7 @@ export function buildHouses(A, cols, plots, doors, H) {
           H.obox(A, stackMat, c0[0], c0[2], p.ux, p.uz, 0.3, 0.36, ridgeY - 1.2, top, stackMat === 'brick' ? C('#9c5b4a') : mulc(col, 0.92), 'tnsew');
           H.obox(A, 'stone', c0[0], c0[2], p.ux, p.uz, 0.36, 0.42, top, top + 0.07, C('#8d8a83'), 'tbnsew');
           for (const sg of [-1, 1]) { const q = Fp.W(a + sg * 0.14, b, 0); H.cyl(A, 'stone', q[0], q[2], 0.085, top + 0.07, top + 0.42, 6, C('#a35a3c')); }
+          H.chimneys?.push([c0[0], top + 0.42, c0[2]]);                              // the stack's top, for the game's smoke
         }
       }
     }

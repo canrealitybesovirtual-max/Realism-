@@ -352,7 +352,11 @@ for (let i = 0; i < 2; i++) {
 }
 
 // ---------------------------------------------------------------- frame
-const VIBES = makeVibes(THREE, scene, P, T, sunDir);                     // atmosphere: light shafts, dust, footsteps, wind, water, birds, bells
+world.step();                                                            // (scene queries need one step before the rays below)
+const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt);                     // atmosphere: light shafts, dust, footsteps, wind, water, birds, bells
+const _dbs = new THREE.Vector2();
+// the ground's height under (x, z): a ray down through the colliders (leaf drifts lie on the pavement, not the street)
+function groundAt(x, z) { const h = world.castRay(new RAPIER.Ray({ x, y: 8, z }, { x: 0, y: -1, z: 0 }), 20, true, undefined, undefined, pcol); return h ? 8 - h.timeOfImpact : P.terrainY(x, z); }
 function audioOn() { try { actx ??= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); VIBES.audio(actx); } catch { } }
 const clock = new THREE.Clock(); let fpsT = 0, fpsN = 0, fps = 0;
 const wish = new THREE.Vector3(), head = new THREE.Vector3(), headQ = new THREE.Quaternion(), eul = new THREE.Euler(), desired = new THREE.Vector3();
@@ -404,7 +408,7 @@ function step(dt) {
   else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
   nearDoor();
-  VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded);
+  VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   renderer.render(scene, camera);
   fpsN++; fpsT += dt; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.style.opacity = 0;
