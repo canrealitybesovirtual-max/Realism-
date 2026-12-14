@@ -115,7 +115,7 @@ scene.add(sun, sun.target);
 // ---------------------------------------------------------------- the town
 const t0 = performance.now();
 const T = buildTown(THREE);
-const { M, tex } = makeMaterials(THREE, renderer);
+const { M, tex } = makeMaterials(THREE, renderer, P);
 M.water.userData.u.uSun.value.copy(sunDir);
 const NO_CAST = new Set(['far', 'hills', 'water', 'bed']);
 for (const b of T.parts.values()) {

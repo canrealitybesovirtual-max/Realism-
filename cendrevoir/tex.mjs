@@ -328,7 +328,7 @@ const GEN = {
 };
 const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 256, terra: 32, tile: 32, boards: 32, damier: 32, mosaic: 32, stain: 64 };
 
-export function makeMaterials(THREE, renderer) {
+export function makeMaterials(THREE, renderer, P = null) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const tex = {};
   for (const [name, gen] of Object.entries(GEN)) {
@@ -359,6 +359,7 @@ export function makeMaterials(THREE, renderer) {
   M.openwork = lam(tex.openwork, { alphaTest: 0.5, side: THREE.DoubleSide });
   M.kit = lam(tex.kit, { alphaTest: 0.5 });
   M.hills = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false });      // the valley: haze baked into its colours
+  if (P) weathering(THREE, M, P);
   M.water = new THREE.MeshPhongMaterial({ map: tex.water, vertexColors: true, shininess: 90, specular: 0x2a3438, transparent: true, opacity: 0.94 });
   // moving water (step 8a): the surface is bent by six travelling wave trains (long swell along the canal, short
   // wind ripples, a cross chop off the walls) so the sun's glints run and break; seen at a slant it mirrors the sky
@@ -408,4 +409,62 @@ export function makeMaterials(THREE, renderer) {
   M.glazing = new THREE.MeshLambertMaterial({ color: 0xaebbc2, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
   M.props = new THREE.MeshLambertMaterial({ map: tex.props });
   return { M, tex };
+}
+
+// ------------------------------------------------ weathering (look pass): grime, soot, rain streaks, moss, the water line
+// A pixel-snapped (16 per metre, as the textures) world-space layer on the outside materials, so every wall and roof is
+// weathered without any extra geometry or texture: walls darken and green toward the ground (rain splash), dark rain
+// streaks run down them, the canal walls carry a slimy green-black band at the water line and a tide mark; parapets and
+// wall tops gather moss; roofs gather moss on their north slopes and soot and lichen elsewhere; the paving is dirtier
+// in patches. Heights over the ground come from a terrain map (the Belvedere, the wharves).
+function weathering(THREE, M, P) {
+  const N = 128, T0 = P.TOWN, w = T0.x1 - T0.x0 + 40, h = T0.z1 - T0.z0 + 40, data = new Uint8Array(N * N * 4);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = T0.x0 - 20 + (i + 0.5) / N * w, z = T0.z0 - 20 + (j + 0.5) / N * h; const v = Math.max(0, Math.min(255, Math.round((P.terrainY(x, z) + 8) / 24 * 255))); data.set([v, v, v, 255], (j * N + i) * 4); }
+  const ter = new THREE.DataTexture(data, N, N); ter.magFilter = ter.minFilter = THREE.LinearFilter; ter.needsUpdate = true;
+  const U = { uTer: { value: ter }, uTerB: { value: new THREE.Vector4(T0.x0 - 20, T0.z0 - 20, 1 / w, 1 / h) }, uCanal: { value: new THREE.Vector4(P.CANAL.water, P.CANAL.wharf + 0.5, P.CANAL.yWharf, P.CANAL.yWater) } };
+  const GL = `
+    uniform sampler2D uTer; uniform vec4 uTerB, uCanal; varying vec3 vWW, vWN;
+    float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }
+    vec3 weather(vec3 c) {
+      vec3 p = floor(vWW * 16.0) / 16.0, n = normalize(vWN);
+      float gnd = texture2D(uTer, (p.xz - uTerB.xy) * uTerB.zw).r * 24.0 - 8.0;
+      bool canal = abs(p.z) < uCanal.y && p.x > -118.0 && p.x < 118.0 && p.y < -0.25;
+      if (canal) gnd = (abs(p.z) < uCanal.x + 0.05) ? uCanal.w : uCanal.z;
+      float up = p.y - gnd, t = abs(n.x) > abs(n.z) ? p.z : p.x, wall = 1.0 - abs(n.y);
+      float k = 0.9 + 0.18 * wn(vec2(t, p.y) * 0.35 + 7.0);
+    #if WK == 0
+      float sp = (1.0 - smoothstep(0.12, 0.7 + 0.45 * wn(vec2(t * 2.0, 3.1)), up)) * wall;          // rain splash at the foot
+      c = mix(c, c * vec3(0.78, 0.84, 0.7), sp * 0.6); k *= 1.0 - 0.18 * sp;
+      float st = smoothstep(0.58, 0.95, wn(vec2(t * 4.5, p.y * 0.22))) * wall * smoothstep(0.6, 3.0, up);   // streaks down the wall
+      k *= 1.0 - 0.2 * st;
+      if (canal) { float wl = 1.0 - smoothstep(uCanal.w + 0.05, uCanal.w + 0.55 + 0.25 * wn(vec2(t * 1.5, 1.0)), p.y);   // slime and the tide mark
+        c = mix(c, vec3(0.1, 0.13, 0.08), wl * 0.8 * wall); float tide = smoothstep(0.06, 0.0, abs(p.y - uCanal.w - 0.75 - 0.08 * wn(vec2(t * 3.0, 2.0)))); c = mix(c, c * 0.72, tide * wall); }
+      float moss = smoothstep(0.7, 0.95, n.y) * smoothstep(0.55, 0.85, wn(p.xz * 1.6));                  // moss on parapets and wall tops
+      c = mix(c, vec3(0.2, 0.28, 0.12), moss * 0.7);
+    #elif WK == 1
+      float north = smoothstep(0.1, 0.5, -n.z) * smoothstep(0.2, 0.5, n.y);
+      float moss = north * smoothstep(0.45, 0.8, wn(p.xz * 0.9 + 3.0));
+      c = mix(c, vec3(0.16, 0.22, 0.1), moss * 0.55);
+      float lich = (1.0 - north) * smoothstep(0.82, 0.95, wh(floor(p.xz * 5.0))) * smoothstep(0.3, 0.6, wn(p.xz * 0.5));
+      c = mix(c, vec3(0.62, 0.6, 0.42), lich * 0.5);
+      k *= 0.86 + 0.18 * wn(p.xz * 0.45 + 11.0);                                                           // soot and old patches
+    #else
+      k *= 0.84 + 0.22 * wn(p.xz * 0.38 + 5.0);                                                            // trodden, damp and dirty patches
+      c = mix(c, c * vec3(0.8, 0.86, 0.72), smoothstep(0.62, 0.9, wn(p.xz * 2.3)) * 0.4);
+    #endif
+      return c * k;
+    }`;
+  const kinds = { brick: 0, quay: 0, stone: 0, plaster: 0, sandstone: 0, roof: 1, glaze: 1, setts: 2, flags: 2, wharf: 2 };
+  for (const [k, wk] of Object.entries(kinds)) {
+    const m = M[k]; if (!m) continue;
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, U); sh.defines = { ...(sh.defines || {}), WK: wk };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWW, vWN;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvWW = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = mat3(modelMatrix) * objectNormal;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GL)
+        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);');
+    };
+    m.customProgramCacheKey = () => 'weather' + wk;
+  }
 }

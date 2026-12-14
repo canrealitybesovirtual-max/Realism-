@@ -4012,3 +4012,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: phone controls (phone check needed)
 - touch.mjs makeTouch: on a touch device (pointer coarse + ontouchstart, or ?touch) the start button reads "Play (touch)" and goes full screen: a thumb stick bottom left (push to the rim to run), drag anywhere else to look, buttons USE / TIME / BAG / RUN (RUN toggles); with a shop panel open they become BUY / up / CLOSE / down. The stick also rows the boat. Touch devices draw at 0.6 pixel ratio in pixel view and use a 1024 shadow map; the stats HUD starts hidden. No page zoom or scroll (viewport + touch-action).
+
+## Cendrevoir: weathering (soot, grime, moss; headset check needed)
+- tex.mjs weathering(THREE, M, P): one onBeforeCompile per material kind (world position / normal, 1/16 m pixel snap, value noise). Walls (brick, quay, stone, plaster, sandstone): rain-splash grime and green near the ground, vertical rain streaks, canal slime band and tide mark on quay walls, moss on wall tops. Roofs (roof, glaze): moss on north slopes, lichen spots, soot mottling. Ground (setts, flags, wharf): dirt and damp patches. Terrain heights from a 128 px DataTexture (uTer), so grime follows the ground. No extra draws or textures per object.
