@@ -16,6 +16,9 @@ for (const b of T.parts.values()) {
   if (b.p.length / 3 !== b.u.length / 2 || b.p.length !== b.c.length || b.p.length !== b.n.length) fail('attribute sizes differ', b.mat, b.chunk);
   byMat.set(b.mat, (byMat.get(b.mat) || 0) + b.p.length / 9);
 }
+// every bucket must name a material tex.mjs makes (an unknown name draws as three's unlit white default)
+{ const src = (await import('node:fs')).readFileSync(new URL('tex.mjs', import.meta.url), 'utf8');
+  for (const m of byMat.keys()) if (!new RegExp(`['"]${m}['"]|M\\.${m}\\b`).test(src)) fail('no material for bucket', m); }
 console.log(`build ${ms.toFixed(0)} ms, ${(T.tris / 1000).toFixed(1)}k triangles in ${draws} buckets (material x chunk)`);
 console.log('  ' + [...byMat].map(([m, n]) => `${m} ${(n / 1000).toFixed(1)}k`).join(' · '));
 const kinds = {}; for (const c of T.colliders) kinds[c.t] = (kinds[c.t] || 0) + 1;

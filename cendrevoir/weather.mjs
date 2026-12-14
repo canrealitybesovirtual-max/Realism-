@@ -166,8 +166,9 @@ export function makeWeather(THREE, o) {
     hemi.intensity *= 1 + 0.12 * k; hemi.color.lerp(grey, 0.35 * Math.max(k, rk));
     wu.uSunCol.value.multiplyScalar(sunK); wu.uSkyHor.value.lerp(scene.fog.color, k); wu.uSkyTop.value.lerp(scene.fog.color, Math.min(1, k * 1.2 + rk * 0.4));
     vibes?.setFogSun?.(sunK);
+    if (o.day) { const c = (1 - rk) * (1 - sm(0.05, 0.45, k)); o.day.stars.material.opacity *= c; o.day.disc.material.opacity *= c; }   // no stars or sun disc through cloud or thick mist
     // the sky veil, the hills, the lamps and windows
-    VU.uCol.value.copy(scene.fog.color); VU.uK.value = Math.min(1, k * 1.25 + rk * 0.45); veil.visible = VU.uK.value > 0.003;
+    VU.uCol.value.copy(scene.fog.color); VU.uK.value = Math.min(1, k * 1.25 + rk * 0.7); veil.visible = VU.uK.value > 0.003;
     HU.uVC.value.copy(scene.fog.color); HU.uVR.value.set(scene.fog.near, far * 1.6, sm(0.03, 0.3, k) * 0.97 + 0.03 * rk);
     NIGHT?.setFog?.(k, far);
     // drizzle
@@ -190,6 +191,6 @@ export function makeWeather(THREE, o) {
     W.mood = (W.mood + 1) % MOODS.length; const [name, h, m, lvl, rain] = MOODS[W.mood];
     day.setTime(h, m); W.mode = lvl; W.rain = rain; return name;
   }
-  function label() { const n = W.mode === 0 ? (W.k < 0.18 ? 'Clear' : W.k < 0.5 ? 'Light mist' : W.k < 0.86 ? 'Dense fog' : 'Pea-soup') : MODES[W.mode]; return n + (W.rain ? ', drizzle' : ''); }
+  function label() { const n = W.mode === 0 ? (W.k < 0.18 ? 'Clear' : W.k < 0.5 ? 'Light mist' : W.k < 0.86 ? 'Dense fog' : 'Pea-soup') : MODES[W.mode]; return W.rain ? (n === 'Clear' ? 'Overcast, drizzle' : n + ', drizzle') : n; }
   return { W, update, cycle, toggleRain, mood, label, audio, roofMap, RU, R, drops };
 }

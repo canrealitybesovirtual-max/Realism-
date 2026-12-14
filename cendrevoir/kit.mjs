@@ -620,7 +620,7 @@ export function buildHouses(A, cols, plots, doors, H) {
           } else {
             fbox(dressMat, Ff, h.s0 - 0.07, h.s1 + 0.07, h.y0 - 0.07, h.y0, 0, 0.07, dressCol, 'otb');      // sill
             q4('glazing', Ff, [h.s0, h.y0, -half], [h.s0, h.y1, -half], [h.s1, h.y1, -half], [h.s1, h.y0, -half], WHITE, Ff.out);
-            for (const [a, b, ya, yb2] of P.winBars(h.s0, h.s1, h.y0, h.y1)) fbox('paint', Ff, a, b, ya, yb2, -half - 0.03, -half + 0.03, frameCol, 'oilrtb');
+            for (const [a, b, ya, yb2] of P.winBars(h.s0, h.s1, h.y0, h.y1)) abox('paint', Ff, a, b, ya, yb2, -half - 0.03, -half + 0.03, frameCol, 'oilrtb');
           }
         }
         // the ring wall's colliders, the door gap left open

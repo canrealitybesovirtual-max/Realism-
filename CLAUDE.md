@@ -4061,3 +4061,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Detail textures on turned instances use the instance's normal too. Lock gates and the rowed boat refresh the sun's shadow map 4 times a second while they move.
 - A swinging door leaf lets you through while you stand in its arc (its collider off while it moves), so it never jams you.
 - Interior baked daylight has a soft knee (reveals next to windows below white). Fewer per-frame allocations (birds, ducks, mooring lines, the ground ray).
+
+## Cendrevoir: flaw pass 4
+- Villa Jaune turret window bars drew in three's unlit white default: they named a material 'paint' that does not exist (it is a kit atlas cell). They use the atlas now (abox). test.mjs fails any bucket whose material tex.mjs does not make.
+- Drizzle comes from an overcast sky: no stars or sun disc through it or through thick mist (daytime returns stars / disc, weather scales them; sky veil x0.7 under rain). The clock says "Overcast, drizzle" (was "Clear, drizzle").
+- VR: the right stick no longer snap-turns while a shop's price list is open; no renderer resize while the headset presents. Phone: the full-screen request's refusal is caught.
+- Phones held upright (under 760 px wide): the clock runs across the top and the place name sits under it (they overlapped).

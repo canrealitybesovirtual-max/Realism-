@@ -22,6 +22,7 @@
   #start button.alt{background:#39424b;color:#eee}
   #start button:disabled{opacity:.5;cursor:default}
   #clock{position:fixed;right:10px;top:10px;padding:6px 10px;background:rgba(20,24,28,.55);border-radius:6px;font:600 13px/1.3 system-ui,sans-serif;pointer-events:none}
+  @media (max-width:760px){#clock{left:8px;right:8px;top:8px;text-align:center;font-size:12px}#where{top:46px;font-size:13px}}   /* phones upright: the clock on top, the place under it */
   #cross{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:rgba(255,255,255,.75);pointer-events:none}
 </style>
 </head>
@@ -83,6 +84,7 @@ renderer.xr.enabled = true;
 document.body.prepend(canvas);
 let pixel = !QS.has('nopixel');                 // PC: draw at half resolution, upscale with crisp pixels
 function setRes() {
+  if (renderer.xr.isPresenting) return;            // the headset sizes its own buffers (three warns and ignores a resize while presenting)
   renderer.setPixelRatio(pixel ? (TOUCHDEV ? 0.6 : 0.5) : Math.min(devicePixelRatio, 1.5));
   renderer.setSize(innerWidth, innerHeight);
   canvas.style.imageRendering = pixel ? 'pixelated' : 'auto';
@@ -385,7 +387,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
-document.getElementById('go').onclick = () => { document.getElementById('start').style.display = 'none'; if (TOUCHDEV) { TOUCH.start(); showHud = false; hud.style.display = 'none'; try { document.documentElement.requestFullscreen?.(); } catch { } } else canvas.requestPointerLock(); audioOn(); };
+document.getElementById('go').onclick = () => { document.getElementById('start').style.display = 'none'; if (TOUCHDEV) { TOUCH.start(); showHud = false; hud.style.display = 'none'; try { document.documentElement.requestFullscreen?.()?.catch?.(() => { }); } catch { } } else canvas.requestPointerLock(); audioOn(); };
 if (TOUCHDEV) document.getElementById('go').textContent = 'Play (touch)';
 canvas.addEventListener('click', () => { if (!renderer.xr.isPresenting && !TOUCHDEV) canvas.requestPointerLock(); audioOn(); });
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; });
@@ -425,7 +427,7 @@ const NIGHT = makeNight(THREE, scene, P, T);                            // lit w
 const WEEDS = makeWeeds(THREE, scene, P, T, M.water.userData.u.uTime);   // weeds and grass at the foot of the walls
 const POST = makePost(THREE, renderer); POST.on = !QS.has('nopost');      // grade, vignette, 15-bit dither, grain (not in the headset)
 const DAY = makeDay(THREE, { scene, sun, hemi, sky: SKY, renderer, M, lampGlass, vibes: VIBES, rig: SKYG });   // Friday 2 October 2026 from 06:30: the sun, the light, the bells
-const WEATHER = makeWeather(THREE, { scene, renderer, M, rig: SKYG, sun, hemi, camera, P, night: NIGHT, vibes: VIBES, phone: TOUCHDEV });   // mist levels and drizzle (after daytime each frame)
+const WEATHER = makeWeather(THREE, { scene, renderer, M, rig: SKYG, sun, hemi, camera, P, night: NIGHT, vibes: VIBES, phone: TOUCHDEV, day: DAY });   // mist levels and drizzle (after daytime each frame)
 const LOCK = makeLock(THREE, scene, P, M, { creak: VIBES.creak, clank: VIBES.clank, roar: VIBES.roar });   // the working lock
 const ROW = makeRowing(THREE, scene, P, BOATS, { splash: VIBES.splash, bump: VIBES.bump, creak: VIBES.creak }, LOCK);   // the hire rowboat you can take out
 const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, coo: VIBES.coo, quack: VIBES.quack, splash: VIBES.splash }, BOATS.list);   // pigeons on the squares, ducks on the canal
@@ -462,7 +464,7 @@ function step(dt) {
         const xb = !!gp.buttons[4]?.pressed; if (xb && !XR.xb) say(SHOP.bagText()); XR.xb = xb;
         const lg = !!gp.buttons[1]?.pressed; if (lg && !XR.lg) say(WEATHER.cycle()); XR.lg = lg;
       } else {
-        if (Math.abs(ax) > 0.7 && XR.turnArmed) {          // 30 degree snap turn about the head
+        if (Math.abs(ax) > 0.7 && XR.turnArmed && !SHOP.S.open) {          // 30 degree snap turn about the head
           XR.turnArmed = false; headW(head); const a = -Math.sign(ax) * Math.PI / 6;
           rig.position.sub(head).applyAxisAngle(yUp, a).add(head); rig.rotation.y += a;
         }
