@@ -108,5 +108,6 @@ export function makeDay(THREE, o) {
   function jump(dm) { D.min += dm; while (D.min < 0) { D.min += 1440; D.day--; } while (D.min >= 1440) { D.min -= 1440; D.day++; } if (D.day < 0) { D.day = 0; D.min = 0; } apply(true); return label(); }
   function setTime(h, m = 0) { D.min = h * 60 + m; apply(true); }
   apply(true);
-  return { D, update, label, cycleSpeed, jump, setTime };
+  const night = () => 1 - sm(-4, 3, D.el);               // 0 by day, 1 in the dark: the lit windows and the lamps
+  return { D, update, label, cycleSpeed, jump, setTime, night };
 }
