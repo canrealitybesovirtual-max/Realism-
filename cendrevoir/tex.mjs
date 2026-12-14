@@ -212,8 +212,9 @@ const GEN = {
     // Cotswold leaded lights: diamond quarries in iron casements (either side of the stone mullion)
     cell(108, 96, 40, 34, (x, y) => {
       if (x < 2 || x >= 38 || y < 2 || y >= 32) return [mul(hex('#4a4a48'), 0.9 + r() * 0.1)];
-      if ((x + y) % 5 === 0 || (x - y + 40) % 5 === 0) return [hex('#2e2e2c')];
-      return [mul(glassAt(x, y), 1.15), 250];
+      if ((x + y) % 7 === 0 || (x - y + 42) % 7 === 0) return [mul(hex('#5b5d5e'), 0.92 + r() * 0.12)];   // oxidised lead cames
+      const q = Math.floor((x + y) / 7) * 31 + Math.floor((x - y + 42) / 7) * 17, k = 0.95 + ((q * 2654435761) >>> 0) % 1000 / 1000 * 0.3;   // each quarry its own crown glass
+      return [mul(glassAt(x, y), 1.2 * k), 250];
     });
     // panelled door with a fanlight: stiles and rails, four raised panels (bevel lit top-left), neutral to tint
     const D = hex('#d4cec4');
