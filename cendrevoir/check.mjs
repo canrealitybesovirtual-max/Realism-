@@ -294,6 +294,7 @@ for (const I of P.INTERIORS ?? []) {
     if (R[0] < -sMax - 0.01 || R[1] > sMax + 0.01 || R[2] < 0.13 || R[3] > dMax + 0.01) fail('shop item outside the room', I.id, it.k, R.map(v => +v.toFixed(2)));
     if (hit(R, swing)) fail('shop item in the door swing', I.id, it.k);
     if (it.k === 'counter' && (it.h < 0.85 || it.h > 1.1)) fail('counter height', I.id, it.h);
+    if (it.k === 'letterbox' && (it.h < 1.2 || it.h > 1.7)) fail('letter box slot height', I.id);
     for (const [k, Q] of rects) if (hit(R, [Q[0] + 0.02, Q[1] - 0.02, Q[2] + 0.02, Q[3] - 0.02])) fail('shop items overlap', I.id, it.k, k);
     rects.push([it.k, R]);
   }

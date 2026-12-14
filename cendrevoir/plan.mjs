@@ -396,6 +396,26 @@ export const INTERIORS = [{
     { k: 'hang', s: 1.9, d: 5.45, y: 2.25, w: 2.6, dp: 0.1, h: 0.5, face: '-d' },
     { k: 'board', s: -1.2, d: 7.99, y: 1.45, w: 0.9, h: 0.85, face: '-d', cell: 3 },
   ],
+}, {
+  // La Poste on the church square's west row: a narrow post office (4.9 m). Grey flags, cream faience to 1.4 m under a
+  // Poste-blue frieze. The guichet counter crosses the room behind a glazed screen with two windows; behind it the
+  // sorting pigeonholes and parcels; the PO boxes on the left wall, the standing writing desk and the yellow letter box
+  // on the right, a brass-post queue rope, the tariff board. Counter 1.0 m, screen to 2.4 m.
+  id: 'poste', type: 'shop', plot: 'place-o2.1', door: 'poste', name: 'La Poste', wall: 0.3, hinge: -1, back: 9.0,
+  floor: 'i_flags', wallCol: '#f0ead8', ceilCol: '#f2eee4', dado: 'tile', wainscot: 1.4, tileCol: '#f6f0dc', frieze: '#2a4a8a', beams: null,
+  lampKind: 'shade', lampDrop: 1.0, lampK: 0.5,
+  lamps: [[-0.6, 2.0], [0.6, 4.2], [-0.6, 7.2], [1.2, 7.2]],
+  doors: [{ wall: 'back', s: -1.7, w: 0.9, h: 2.05, sign: 'PRIVE' }],
+  fit: [
+    { k: 'counter', s: 0, d: 5.6, w: 4.92, dp: 0.7, h: 1.0, face: '-d', top: 'oak', col: '#2a4a8a', screen: 2.4, on: [['scale', -1.0], ['till', 1.15], ['bags', 0.2]] },
+    { k: 'pigeon', s: 0.6, d: 8.82, w: 3.2, dp: 0.36, h: 2.2, face: '-d' },
+    { k: 'parcels', s: 2.0, d: 7.4, w: 0.8, dp: 0.6, h: 0.9, face: '-s' },
+    { k: 'poboxes', s: -2.31, d: 3.2, w: 3.2, dp: 0.3, h: 2.1, face: '+s' },
+    { k: 'desk', s: 2.21, d: 3.4, w: 1.6, dp: 0.5, h: 1.08, face: '-s' },
+    { k: 'letterbox', s: 2.36, d: 1.55, w: 0.42, dp: 0.2, h: 1.55, face: '-s' },
+    { k: 'rope', s: 0.3, d: 3.0, w: 2.4, dp: 0.1, h: 0.95, face: '+s' },
+    { k: 'board', s: -2.445, d: 1.05, y: 1.55, w: 0.9, h: 0.85, face: '+s', cell: 4 },
+  ],
 }];
 // the chalk boards (2026 prices in euros), one 1 m board each in the sign atlas (tex.mjs); cell = index here
 export const CAFE_MENU = [['CAFE', '2,20'], ['CREME', '3,80'], ['CHOCOLAT', '4,20'], ['THE', '3,50'], ['CROISSANT', '1,40'], ['PAIN CHOCO', '1,60'], ['KOUGLOF', '3,50'], ['TARTE', '4,50']];
@@ -404,6 +424,7 @@ export const SIGNS = [
   { title: 'MOREAU', list: [['BAGUETTE', '1,30'], ['TRADITION', '1,50'], ['PAIN COMPLET', '3,20'], ['BOULE', '3,80'], ['CROISSANT', '1,40'], ['PAIN CHOCO', '1,60'], ['KOUGLOF', '4,50'], ['TARTE', '4,80']] },
   { title: 'FLEURS', list: [['ROSE', '3,50'], ['TULIPE', '1,80'], ['PIVOINE', '4,50'], ['DAHLIA', '2,90'], ['BOUQUET', '25,00'], ['ORCHIDEE', '29,00'], ['OLIVIER', '45,00'], ['COURONNE', '35,00']] },
   { title: 'EPICERIE', list: [['COMTE 18M', '26,00'], ['MUNSTER', '6,40'], ['SAUCISSON', '7,90'], ['POMMES KG', '2,80'], ['CHOUCROUTE', '4,20'], ['MIEL', '8,50'], ['RIESLING', '11,00'], ['CONFITURE', '4,90']] },
+  { title: 'LA POSTE', list: [['LETTRE VERTE', '1,52'], ['LETTRE', '2,10'], ['INTERNATIONAL', '2,10'], ['RECOMMANDE', '5,95'], ['COLIS 1 KG', '8,95'], ['COLIS 5 KG', '16,90'], ['CARNET X12', '18,24'], ['ENVELOPPE', '0,60']] },
 ];
 
 // Places the 1-5 keys jump to (and the start), [x, z, yaw] with yaw 0 = looking north (-z).

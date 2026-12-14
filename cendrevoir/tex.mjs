@@ -259,13 +259,13 @@ const GEN = {
     }
     for (let i = 0; i < 30; i++) { let x = Math.floor(r() * p.w), y = Math.floor(r() * p.h); const dx = r() < 0.5 ? 1 : -1; for (let k = 0; k < 6; k++) { p.set(x, y, [182, 184, 188]); x += dx; if (r() < 0.4) y++; } }
   },
-  menu(p, r) {            // the shops' chalk boards, a 2 x 2 atlas of 64 px boards (1 m): a 3x5 chalk font, name left, price right
+  menu(p, r) {            // the shops' chalk boards, a 4 x 4 atlas of 64 px boards (1 m): a 3x5 chalk font, name left, price right
     const slate = hex('#25302b'), chalk = hex('#e8e6dc');
     for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(slate, 0.9 + r() * 0.2 + (Math.sin(x * 0.3 + y * 0.11) > 0.8 ? 0.1 : 0)));
     const F = { A: 0x2bed, B: 0x6bae, C: 0x3923, D: 0x6b6e, E: 0x79a7, F: 0x79a4, G: 0x396b, H: 0x5bed, I: 0x7497, J: 0x126a, K: 0x5bad, L: 0x4927, M: 0x5fed, N: 0x6b6d, O: 0x2b6a, P: 0x6ba4, Q: 0x2b73, R: 0x6bad, S: 0x388e, T: 0x7492, U: 0x5b6f, V: 0x5b6a, W: 0x5b7d, X: 0x5aad, Y: 0x5a92, Z: 0x72a7, 0: 0x7b6f, 1: 0x2c97, 2: 0x62a7, 3: 0x628e, 4: 0x5bc9, 5: 0x798e, 6: 0x39ef, 7: 0x7292, 8: 0x7bef, 9: 0x7bce, ',': 0x0014, '.': 0x0002, '-': 0x01c0 };
     const put = (str, x0, y0, k = 1) => { let x = x0; for (const ch of str) { const g = F[ch]; if (g != null) for (let i = 0; i < 15; i++) if (g >> (14 - i) & 1) for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) if (r() < 0.9) p.set(x + (i % 3) * k + a, y0 + Math.floor(i / 3) * k + b, mul(chalk, 0.85 + r() * 0.2)); x += 4 * k; } };
     SIGNS.forEach((B, cell) => {
-      const ox = (cell % 2) * 64, oy = Math.floor(cell / 2) * 64;
+      const ox = (cell % 4) * 64, oy = Math.floor(cell / 4) * 64;
       const k = B.title.length * 8 <= 60 ? 2 : 1;
       put(B.title, ox + Math.round((64 - B.title.length * 4 * k + k) / 2), oy + 3 + (k === 1 ? 2 : 0), k);
       for (let x = 6; x < 58; x++) if (r() < 0.8) p.set(ox + x, oy + 15, mul(chalk, 0.75));
@@ -307,7 +307,7 @@ const GEN = {
   },
   pine(p, r) { const t = ['#2f4a36', '#355240', '#28402f'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, t), 0.85 + r() * 0.3)); },
 };
-const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 128, terra: 32, tile: 32, boards: 32, damier: 32 };
+const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 256, terra: 32, tile: 32, boards: 32, damier: 32 };
 
 export function makeMaterials(THREE, renderer) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());

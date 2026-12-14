@@ -162,7 +162,7 @@ export function buildInterior(A, cols, I, S, H) {
   colL(S.ds0 - 0.05, S.ds1 + 0.05, yT, yc, 0.06, dF + 0.02, 'shop door head');
 
   const MARBLE = C('#e6e1d6'), IRON = C('#2a2a2a'), BENT = C('#3a2418'), CANE = C('#b89a62');
-  const cellUV = (cell, u, v) => [((cell % 2) + u) / 2, 1 - (Math.floor(cell / 2) + 1 - v) / 2];   // the sign atlas: 2 x 2 boards
+  const cellUV = (cell, u, v) => [((cell % 4) + u) / 4, 1 - (Math.floor(cell / 4) + 1 - v) / 4];   // the sign atlas: 4 x 4 boards
   if (I.type === 'cafe') cafeFit(); else shopFit();
   A.shade = null;
 
@@ -376,7 +376,22 @@ export function buildInterior(A, cols, I, S, H) {
       for (const y of [0.35, 0.65]) box(T, 'i_plain', -w2 + 0.05, w2 - 0.05, y - 0.025, y, z1 - 0.01, z1 + 0.001, OAK, 'tZ');   // the staff's shelf edges
       const topc = it.top === 'marble' ? MARBLE : it.top === 'zinc' ? ZINC : mulc(OAK, 0.9), topm = it.top === 'zinc' ? 'i_zinc' : 'i_plain';
       box(T, topm, -w2 - 0.025, w2 + 0.025, h - 0.04, h, z0 - 0.035, z1, topc, 'tbzZxX');
-      colT(T, -w2 - 0.025, w2 + 0.025, 0, h, z0 - 0.035, z1, 'counter');
+      colT(T, -w2 - 0.025, w2 + 0.025, 0, it.screen ?? h, z0 - 0.035, z1, 'counter');
+      if (it.screen) {                                                     // a glazed screen over the counter with two guichet windows
+        const zs = (z0 + z1) / 2 + 0.05, ys = it.screen, F2 = mulc(col, 0.9), wins = [-it.w / 4, it.w / 4];
+        const gq = (xa, xb, ya, yb) => A.quad('glazing', PT(T, xa, ya, zs), PT(T, xa, yb, zs), PT(T, xb, yb, zs), PT(T, xb, ya, zs), WH, null, CH);
+        box(T, 'i_plain', -w2, w2, ys - 0.06, ys, zs - 0.03, zs + 0.03, F2, 'tbzZ');
+        for (const x of [-w2 + 0.03, ...wins.map(c => c - 0.45), ...wins.map(c => c + 0.45), w2 - 0.03]) box(T, 'i_plain', x - 0.03, x + 0.03, h, ys, zs - 0.03, zs + 0.03, F2, 'zZxX');
+        let xa = -w2 + 0.06;
+        for (const c of wins) {
+          gq(xa, c - 0.48, h, ys - 0.06);
+          gq(c - 0.42, c + 0.42, h + 0.12, h + 0.28); gq(c - 0.42, c + 0.42, h + 0.52, ys - 0.06);       // the speaking slot (open) and the window over it
+          box(T, 'i_plain', c - 0.42, c + 0.42, h + 0.28, h + 0.3, zs - 0.03, zs + 0.03, F2, 'tbzZ'); box(T, 'i_plain', c - 0.42, c + 0.42, h + 0.5, h + 0.52, zs - 0.03, zs + 0.03, F2, 'tbzZ');
+          box(T, 'i_plain', c - 0.3, c + 0.3, ys - 0.06 - 0.16, ys - 0.06, zs - 0.035, zs - 0.03, C('#f2c200'), 'z');                // GUICHET plate
+          box(T, 'i_plain', c - 0.26, c + 0.26, ys - 0.06 - 0.12, ys - 0.06 - 0.04, zs - 0.037, zs - 0.035, C('#2a4a8a'), 'z');
+          xa = c + 0.48; }
+        gq(xa, w2 - 0.06, h, ys - 0.06);
+      }
       if (it.glass) {
         const [xa, xb] = it.glass.x, gh = it.glass.h, gz0 = z0 + 0.02, gz1 = z1 - 0.06, gq = (a, b, c, d) => A.quad('glazing', PT(T, ...a), PT(T, ...b), PT(T, ...c), PT(T, ...d), WH, null, CH);
         box(T, 'i_plain', xa, xb, h, h + 0.04, gz0, gz1, mulc(col, 0.9), 'tzxXZ');
@@ -716,7 +731,72 @@ export function buildInterior(A, cols, I, S, H) {
         else cyl(T, 'i_plain', x, 0, 0.022, 0.026, y + 0.44 - len, y + 0.44, 6, C(rnd() < 0.5 ? '#6a2a22' : '#8a4a3a'), 'b');
       }
     }
-    // ---- a chalk board on the wall (the sign atlas, cell 0-3) in an oak frame
+    // ---- the sorting pigeonholes behind the counter: a grid of cubbies, letters in some
+    function pigeon(it, T, w2, z0, z1) {
+      const h = it.h, cols = Math.round(it.w / 0.26), rows = 7, y0b = 0.75, ch = (h - y0b) / rows, cw = it.w / cols, D = mulc(OAK, 0.85);
+      box(T, 'i_plain', -w2, w2, 0, y0b, z0, z1, mulc(D, 0.7), 'ztxX');
+      box(T, 'i_plain', -w2, w2, y0b, h, z1 - 0.015, z1, mulc(D, 0.55), 'z');
+      for (let c = 0; c <= cols; c++) { const x = -w2 + c * cw; box(T, 'i_plain', x - 0.008, x + 0.008, y0b, h, z0, z1, D, 'zxX'); }
+      for (let r2 = 0; r2 <= rows; r2++) { const y = y0b + r2 * ch; box(T, 'i_plain', -w2, w2, y - 0.008, y + 0.008, z0, z1, D, 'tbz');
+        if (r2 < rows) for (let c = 0; c < cols; c++) if (rnd() < 0.55) { const x = -w2 + (c + 0.5) * cw; box(T, 'i_plain', x - cw * 0.35, x + cw * 0.35, y + 0.01, y + 0.01 + ch * (0.3 + rnd() * 0.4), z0 + 0.06, z1 - 0.05, C(rnd() < 0.7 ? '#f4f0e6' : '#d8c8a4'), 'tz'); } }
+      colT(T, -w2, w2, 0, h, z0, z1, 'pigeonholes');
+    }
+    // ---- a stack of parcels in brown paper and tape
+    function parcels(it, T, w2, z0, z1) {
+      let y = 0;
+      for (const [w, d, hh] of [[0.7, 0.5, 0.32], [0.5, 0.4, 0.26], [0.38, 0.3, 0.2]]) { const a = (rnd() - 0.5) * 0.3, T2 = { ...T, a: T.a + a };
+        box(T2, 'i_plain', -w / 2, w / 2, y, y + hh, -d / 2, d / 2, KRAFT, 'tzZxX'); box(T2, 'i_plain', -0.03, 0.03, y + hh, y + hh + 0.002, -d / 2, d / 2, C('#d8c8a0'), 't');
+        box(T2, 'i_plain', -w / 2 + 0.05, -w / 2 + 0.2, y + hh * 0.4, y + hh * 0.8, -d / 2 - 0.002, -d / 2, C('#f4f0e6'), 'z'); y += hh; }
+      colT(T, -w2, w2, 0, y, z0, z1, 'parcels');
+    }
+    // ---- PO boxes: a wall of small brass-framed doors with number plates, a larger row at the bottom
+    function poboxes(it, T, w2, z0, z1) {
+      const h = it.h, cols = Math.round(it.w / 0.2), cw = it.w / cols, D = C('#6a4a2a'), B2 = mulc(BRASS, 0.85);
+      box(T, 'i_plain', -w2 - 0.04, w2 + 0.04, 0, h + 0.06, z0 + 0.02, z1, D, 'zxXt');
+      for (let c = 0; c < cols; c++) for (let r2 = 0; r2 < 12; r2++) {
+        const big = r2 === 0, ya = 0.35 + (big ? 0 : 0.25 + (r2 - 1) * 0.135), yb = ya + (big ? 0.23 : 0.12), xa = -w2 + c * cw + 0.012, xb = xa + cw - 0.024;
+        if (yb > h) continue;
+        box(T, 'i_plain', xa, xb, ya, yb, z0 + 0.005, z0 + 0.02, B2, 'z');
+        box(T, 'i_plain', xa + 0.02, xb - 0.02, ya + 0.02, yb - 0.05, z0, z0 + 0.005, mulc(B2, 0.7), 'z');
+        box(T, 'i_plain', (xa + xb) / 2 - 0.025, (xa + xb) / 2 + 0.025, yb - 0.04, yb - 0.015, z0 - 0.002, z0, C('#f2ecd8'), 'z');
+      }
+      colT(T, -w2 - 0.04, w2 + 0.04, 0, h, z0, z1, 'PO boxes');
+    }
+    // ---- a standing writing desk: sloped top with forms and a pen on its chain, a shelf below
+    function desk(it, T, w2, z0, z1) {
+      const h = it.h;
+      for (const x of [-w2 + 0.05, w2 - 0.05]) box(T, 'i_plain', x - 0.03, x + 0.03, 0, h - 0.1, z0 + 0.05, z1 - 0.05, mulc(OAK, 0.7), 'zZxX');
+      quad('i_plain', PT(T, -w2, h - 0.12, z0), PT(T, -w2, h, z1), PT(T, w2, h, z1), PT(T, w2, h - 0.12, z0), OAK, DT(T, 0, 1, -0.24));
+      box(T, 'i_plain', -w2, w2, h - 0.15, h - 0.12, z0, z1, mulc(OAK, 0.8), 'zxX');
+      box(T, 'i_plain', -w2 + 0.05, w2 - 0.05, 0.25, 0.27, z0 + 0.05, z1 - 0.05, mulc(OAK, 0.85), 'tz');
+      for (let i = 0; i < 4; i++) { const x = -w2 + 0.25 + i * 0.36, k = (i + 0.5) / 4;
+        box(T, 'i_plain', x - 0.1, x + 0.1, h - 0.12 + 0.06 + 0.002, h - 0.12 + 0.062 + 0.002, -0.1, 0.13, C(i % 2 ? '#f2c200' : '#f4f0e6'), 't'); void k; }
+      box(T, 'i_plain', 0.1, 0.25, h - 0.04, h - 0.03, -0.02, 0.0, C('#1a1a1a'), 'tz');
+      colT(T, -w2, w2, 0, h, z0, z1, 'writing desk');
+    }
+    // ---- the yellow letter box on the wall: La Poste yellow, a blue band with the slot
+    function letterbox(it, T, w2, z0, z1) {
+      const y1 = it.h, y0b = y1 - 0.58, Y = C('#f2c200');
+      box(T, 'i_plain', -w2, w2, y0b, y1, z0, z1, Y, 'tbzxX');
+      box(T, 'i_plain', -w2 - 0.01, w2 + 0.01, y1, y1 + 0.03, z0 - 0.02, z1, mulc(Y, 0.9), 'tbzxX');
+      box(T, 'i_plain', -w2, w2, y1 - 0.18, y1 - 0.08, z0 - 0.003, z0, C('#2a4a8a'), 'z');
+      box(T, 'i_plain', -w2 + 0.08, w2 - 0.08, y1 - 0.15, y1 - 0.12, z0 - 0.006, z0 - 0.003, C('#101010'), 'z');
+      box(T, 'i_plain', -w2 + 0.1, w2 - 0.1, y0b + 0.12, y0b + 0.2, z0 - 0.003, z0, C('#f4f0e6'), 'z');            // collection times
+      colT(T, -w2, w2, y0b, y1, z0, z1, 'letter box');
+    }
+    // ---- a queue rope: brass posts on weighted feet, red rope sagging between them
+    function rope(it, T, w2) {
+      const posts = [-w2, 0, w2], h = it.h;
+      for (const x of posts) { cyl(T, 'i_plain', x, 0, 0.16, 0.14, 0, 0.03, 10, BRASS, 't'); cyl(T, 'i_plain', x, 0, 0.022, 0.022, 0.03, h, 6, BRASS, ''); cyl(T, 'i_plain', x, 0, 0.035, 0.0, h, h + 0.06, 6, BRASS, '');
+        colT(T, x - 0.16, x + 0.16, 0, h, -0.16, 0.16, 'rope post'); }
+      for (let i = 0; i + 1 < posts.length; i++) { const xa = posts[i] + 0.03, xb = posts[i + 1] - 0.03, n = 6, y0r = h - 0.06;
+        for (let k = 0; k < n; k++) { const t0 = k / n, t1 = (k + 1) / n, sag = t => 0.22 * 4 * t * (1 - t);
+          const xa0 = xa + (xb - xa) * t0, xa1 = xa + (xb - xa) * t1, ya0 = y0r - sag(t0), ya1 = y0r - sag(t1), r = 0.017, RC = C('#8a1a22');
+          quad('i_plain', PT(T, xa0, ya0 + r, -r), PT(T, xa1, ya1 + r, -r), PT(T, xa1, ya1 + r, r), PT(T, xa0, ya0 + r, r), RC, UP);
+          quad('i_plain', PT(T, xa0, ya0 - r, -r), PT(T, xa1, ya1 - r, -r), PT(T, xa1, ya1 + r, -r), PT(T, xa0, ya0 + r, -r), RC, DT(T, 0, 0, -1));
+          quad('i_plain', PT(T, xa0, ya0 - r, r), PT(T, xa1, ya1 - r, r), PT(T, xa1, ya1 + r, r), PT(T, xa0, ya0 + r, r), RC, DT(T, 0, 0, 1)); } }
+    }
+    // ---- a chalk board on the wall (the sign atlas, cells 0-15) in an oak frame
     function board(it, T, w2) {
       const y = it.y, h = it.h, z = -0.012;
       A.shade = (v, nx, ny, nz) => shade(v, nx, ny, nz).map(x => Math.max(x, 0.45) * 1.05);
@@ -728,7 +808,7 @@ export function buildInterior(A, cols, I, S, H) {
     // build the items (after the helpers above are set)
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
+      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;
