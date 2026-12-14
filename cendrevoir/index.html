@@ -496,7 +496,7 @@ function step(dt) {
     else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
   }
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
-  M.water.userData.u.uTime.value += dt; BOATS.update(dt, M.water.userData.u.uTime.value);
+  M.water.userData.u.uTime.value += dt; BOATS.update(dt, M.water.userData.u.uTime.value); BOATS.light(1 - 0.92 * DAY.night());
   FURN.update(dt, M.water.userData.u.uTime.value); SHOP.update(dt, PL.pos, DAY.D.min, insideOf(PL.pos.x, PL.pos.z), say); LOCK.update(dt, PL.pos); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
   nearDoor(); TOUCH.update();
   LIFE.update(dt, PL.pos, speed > 2 && wish.lengthSq() > 0.1);

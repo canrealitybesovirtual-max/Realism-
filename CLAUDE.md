@@ -4035,3 +4035,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - weather.mjs makeWeather (after daytime.mjs each frame, scales what it set): mist Auto (October valley fog by the clock: dense at dawn, lifting 08:30-11:30, clear afternoon, rising again after 19:00) or Clear / Light mist / Dense / Pea-soup (fog far 900 / 320 / 110 / 50 m). Fog greys with density and is lit warm by the town at night; the sun dims (and its shadow.intensity), the sky dome gets a veil sphere, the far hills (M.hills, fog false) fade by their own uniform, lamp halos swell and far windows / halos fade (nightlights.mjs setFog), the church shafts dim (vibes.setFogSun). Changes tween.
 - Drizzle (toggle): 5200 streak quads (1800 on phones) in a 22 x 13 x 22 m box that wraps round the camera on the GPU (DoubleSide: one winding was culled), stopped under roofs, arcades and bridges by a top-down height map of the town (1024 px, drawn once on first use: layer 5, override material). Overcast (sun x0.15). The canal gets ring ripples (water uRain); walls and ground darken as they soak (10 game minutes) and dry over 90 (weathering uWet), wet ground mirrors the sky at a slant with puddle patches (wetSheen before fog). Sound: hiss (muffled indoors) and drips.
 - Moods (M): Bleak Mist 11:15 dense, Slate Dusk 19:30 light mist, Foggy Night 22:30 dense. Keys F mist, R drizzle, M moods; Quest left grip mist, right B drizzle; phone MIST / RAIN buttons. The clock line shows the weather.
+
+## Cendrevoir: flaw pass 1
+- Mooring lines (unlit 1 px lines) are shaded by the day (boats.mjs light(), from index each frame): they glowed white at night.
+- Lamp pools on the ground fade into the fog (to black: additive): they showed through dense fog 100 m away.
+- Falling leaves (GPU points) are lit by the day and fogged: they glowed in the dark trees.
+- The Belvedere bank has smooth normals from the ground's slope (Acc.triN): flat shading showed every triangle.
+- Quay bricks: no whole green bricks (the slime and moss come from the weathering pass).

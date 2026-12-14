@@ -11,7 +11,7 @@ export function makeBoats(THREE, scene, P) {
   const Y = P.CANAL.yWater, list = [];
   const mat = addDetail(THREE, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 3, 0.9, 0.6);   // painted planking (CC0 scan)
   const glass = new THREE.MeshPhongMaterial({ color: 0x1d2a30, specular: 0x8899a0, shininess: 80, transparent: true, opacity: 0.85 });
-  const ropeM = new THREE.LineBasicMaterial({ color: 0xcfc6a8 });
+  const ropeM = new THREE.LineBasicMaterial({ color: 0xcfc6a8 }), ROPE = new THREE.Color(0xcfc6a8);   // unlit lines: tinted by the light each frame (light())
   for (const B of P.BOATS) {
     const geo = buildBoat(THREE, B), g = new THREE.Group();
     const m = new THREE.Mesh(geo.hull, mat); m.castShadow = true; m.receiveShadow = true; g.add(m);
@@ -45,7 +45,9 @@ export function makeBoats(THREE, scene, P) {
       L.lg.attributes.position.needsUpdate = true;
     }
   }
-  return { list, update, sagLines };
+  // the lines are unlit (1 px), so the day sets their shade: hemp in daylight, dark in the night and the fog
+  function light(k) { ropeM.color.copy(ROPE).multiplyScalar(Math.max(0.06, Math.min(1, k))); }
+  return { list, update, sagLines, light };
 }
 
 // ------------------------------------------------ geometry

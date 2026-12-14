@@ -127,14 +127,20 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
       }
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(org, 3)); g.setAttribute('aPh', new THREE.Float32BufferAttribute(ph, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    const m = new THREE.ShaderMaterial({ uniforms: U, vertexColors: true,
-      vertexShader: `attribute vec2 aPh; uniform float uTime, uHalfH; uniform vec3 uWind; varying vec3 vC; varying float vK;
+    const m = new THREE.ShaderMaterial({ uniforms: { ...U, ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog) }, vertexColors: true, fog: true,   // lit by the day, lost in the fog
+      vertexShader: `#include <fog_pars_vertex>
+        attribute vec2 aPh; uniform float uTime, uHalfH; uniform vec3 uWind; varying vec3 vC; varying float vK;
         void main() { float P = aPh.y / 0.8, a = fract(uTime / P + aPh.x), t = a * P, h = aPh.y * (1.0 - a);
           vec3 p = position + vec3(sin(t * 1.3 + aPh.x * 30.0) * 0.5, h, cos(t * 0.9 + aPh.x * 17.0) * 0.4) + uWind * t * 0.5;
           vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
           gl_PointSize = 0.11 * projectionMatrix[1][1] * uHalfH / -mv.z; vC = color; vK = 0.55 + 0.45 * abs(sin(t * 5.0 + aPh.x * 40.0));
-          if (length(mv.xyz) > 90.0) gl_PointSize = 0.0; }`,
-      fragmentShader: `varying vec3 vC; varying float vK; void main() { gl_FragColor = vec4(vC * vK, 1.0); }` });
+          if (length(mv.xyz) > 90.0) gl_PointSize = 0.0; vec4 mvPosition = mv;
+          #include <fog_vertex>
+        }`,
+      fragmentShader: `#include <fog_pars_fragment>
+        uniform float uLight; varying vec3 vC; varying float vK; void main() { gl_FragColor = vec4(vC * vK * (0.08 + 0.92 * uLight), 1.0);
+        #include <fog_fragment>
+      }` });
     const pts = new THREE.Points(g, m); pts.frustumCulled = false; group.add(pts);
     const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lit, 3)); lg.setAttribute('color', new THREE.Float32BufferAttribute(lcol, 3)); lg.computeVertexNormals();
     group.add(new THREE.Mesh(lg, new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));

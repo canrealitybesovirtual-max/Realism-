@@ -38,6 +38,16 @@ class Acc {
     for (const v of [a, b, c]) { B.p.push(v[0], v[1], v[2]); B.n.push(nx, ny, nz); const [s, t] = uvOf(v, nx, ny, nz); B.u.push(s / T, t / T); this.col(B, col, v, nx, ny, nz); }
     this.tris++;
   }
+  // a triangle with smooth per-vertex normals (rolling ground); texture coordinates from its face as tri() does
+  triN(mat, a, b, c, na, nb, nc, col = WHITE) {
+    let ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz); if (l < 1e-9) return;
+    nx /= l; ny /= l; nz /= l;
+    if (ny < 0) { let t = b; b = c; c = t; t = nb; nb = nc; nc = t; nx = -nx; ny = -ny; nz = -nz; }
+    const B = this.bucket(mat, chunkOf((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3)), T = TILE[mat] || 2;
+    for (const [v, n] of [[a, na], [b, nb], [c, nc]]) { B.p.push(v[0], v[1], v[2]); B.n.push(n[0], n[1], n[2]); const [s, t] = uvOf(v, nx, ny, nz); B.u.push(s / T, t / T); this.col(B, col, v, n[0], n[1], n[2]); }
+    this.tris++;
+  }
   // vertex colour; with a `shade` hook set (interiors: baked light) the colour is lit per vertex
   col(B, col, v, nx, ny, nz) { if (this.shade) { const k = this.shade(v, nx, ny, nz); B.c.push(col[0] * k[0], col[1] * k[1], col[2] * k[2]); } else B.c.push(col[0], col[1], col[2]); }
   quad(mat, a, b, c, d, col, face, chunk) { this.tri(mat, a, b, c, col, face, chunk); this.tri(mat, a, c, d, col, face, chunk); }
@@ -120,9 +130,11 @@ function buildPark(A, cols) {
   const nz = ZS.length - 1, X = i => x0 + (x1 - x0) * i / nx, Z = j => ZS[j], v = [], idx = [];
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) v.push(X(i), P.terrainY(X(i), Z(j)), Z(j));
   const V = k => [v[3 * k], v[3 * k + 1], v[3 * k + 2]];
+  // smooth normals from the ground's slope (a grassy bank rounds over its top and foot; flat shading showed every facet)
+  const NV = k => { const x = v[3 * k], z = v[3 * k + 2], e = 0.75, gx = (P.terrainY(x + e, z) - P.terrainY(x - e, z)) / (2 * e), gz = (P.terrainY(x, z + e) - P.terrainY(x, z - e)) / (2 * e), l = Math.hypot(gx, 1, gz); return [-gx / l, 1 / l, -gz / l]; };
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
-    A.tri('grass', V(a), V(c), V(d), WHITE, UP); A.tri('grass', V(a), V(d), V(b), WHITE, UP);
+    A.triN('grass', V(a), V(c), V(d), NV(a), NV(c), NV(d)); A.triN('grass', V(a), V(d), V(b), NV(a), NV(d), NV(b));
     idx.push(a, c, d, a, d, b);
   }
   cols.push({ t: 'mesh', v: new Float32Array(v), i: new Uint32Array(idx), tag: 'park' });

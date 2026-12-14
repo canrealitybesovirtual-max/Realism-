@@ -56,10 +56,10 @@ const GEN = {
     const tones = ['#8c4a3c', '#9a5444', '#7e4236', '#a35d4a', '#8a5040'].map(hex);
     for (let y = 0, row = 0; y < p.h; y += 3, row++) for (let x = row % 2 ? 4 : 0; x < p.w + 8; x += 8) p.block(x, y, 7, 2, mul(r() < 0.07 ? hex('#5e3229') : pick(r, tones), 0.92 + r() * 0.14), r, 0.1);
   },
-  quay(p, r) {            // quay brick: darker, damp, a little green
+  quay(p, r) {            // quay brick: darker, damp (the green comes as slime and moss in the weathering pass, not whole green bricks)
     p.fill(hex('#7b7266'));
     const tones = ['#6e3d33', '#7a4639', '#64382f', '#5d4237'].map(hex);
-    for (let y = 0, row = 0; y < p.h; y += 3, row++) for (let x = row % 2 ? 4 : 0; x < p.w + 8; x += 8) p.block(x, y, 7, 2, mul(r() < 0.12 ? hex('#4d5a3a') : pick(r, tones), 0.85 + r() * 0.2), r, 0.12);
+    for (let y = 0, row = 0; y < p.h; y += 3, row++) for (let x = row % 2 ? 4 : 0; x < p.w + 8; x += 8) p.block(x, y, 7, 2, mul(r() < 0.1 ? hex('#4f3029') : pick(r, tones), 0.85 + r() * 0.2), r, 0.12);
   },
   stone(p, r) {           // ashlar, neutral (tinted per building)
     p.fill(hex('#a9a49a'));
