@@ -51,6 +51,7 @@ import { makeVibes } from './vibes.mjs';
 import { makeLife } from './life.mjs';
 import { makeBoats } from './boats.mjs';
 import { makeRowing } from './row.mjs';
+import { makeLock } from './lock.mjs';
 
 const QS = new URLSearchParams(location.search);
 const hud = document.getElementById('hud'), whereEl = document.getElementById('where'), msgEl = document.getElementById('msg');
@@ -307,9 +308,11 @@ function whereIs(x, z, y) {
   if (Math.abs(z) < P.CANAL.wharf && x > P.CANAL.wharfX[1]) return 'The lock';
   return 'Cendrevoir-sur-Val';
 }
-let lastDoor = null, lastBoat = false;
+let lastDoor = null, lastBoat = false, lastPost = null;
 function nearDoor() {
   if (ROW?.R.on) { const e = !!ROW.exitPoint(); if (e !== lastBoat) { lastBoat = e; if (e) say(renderer.xr.isPresenting ? 'Alongside the wharf (trigger: step out)' : 'Alongside the wharf (E: step out)'); } return; }
+  const lp = LOCK.nearPost(PL.pos); if (lp !== lastPost) { lastPost = lp; if (lp) { say((lp === 'up' ? 'Lock control post, upper gates' : 'Lock control post, lower gates') + (renderer.xr.isPresenting ? ' (trigger: work the lock)' : ' (E: work the lock)')); lastDoor = null; } }
+  if (lp) return;
   const cb = !!ROW?.canBoard(PL.pos); if (cb !== lastBoat) { lastBoat = cb; if (cb) { say('Hire rowboat No 2' + (renderer.xr.isPresenting ? ' (trigger: step in and row)' : ' (E: step in and row)')); lastDoor = null; } }
   if (cb) return;
   let best = null, bd = 3.2;
@@ -326,6 +329,7 @@ function use() {
     const e = ROW.leave(); if (!e) { say('Row alongside a wharf to step out'); return; }
     PL.eye = 1.65; teleport(e[0], e[1], PL.yaw, P.CANAL.yWharf + 0.05); say('Back on the wharf'); return;
   }
+  const lp = LOCK.nearPost(PL.pos); if (lp) { say(LOCK.press(lp)); return; }
   if (ROW?.canBoard(PL.pos)) { ROW.board(); PL.eye = ROW.boat.F - 0.14 + 0.82; PL.yaw = ROW.boat.yaw + Math.PI / 2; PL.pitch = -0.1; say(renderer.xr.isPresenting ? 'Left stick: row and turn · trigger alongside a wharf: step out' : 'W / S row · A / D turn · E alongside a wharf: step out'); return; }
   const D = nearLeaf(); if (D) toggleLeaf(D);
 }
@@ -372,7 +376,8 @@ for (let i = 0; i < 2; i++) {
 world.step();                                                            // (scene queries need one step before the rays below)
 const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt);     // atmosphere: light shafts, dust, footsteps, wind, water, birds, bells
 const BOATS = makeBoats(THREE, scene, P);                                // boats moored at the wharves
-const ROW = makeRowing(THREE, scene, P, BOATS, { splash: VIBES.splash, bump: VIBES.bump, creak: VIBES.creak });   // the hire rowboat you can take out
+const LOCK = makeLock(THREE, scene, P, M, { creak: VIBES.creak, clank: VIBES.clank, roar: VIBES.roar });   // the working lock
+const ROW = makeRowing(THREE, scene, P, BOATS, { splash: VIBES.splash, bump: VIBES.bump, creak: VIBES.creak }, LOCK);   // the hire rowboat you can take out
 const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, coo: VIBES.coo, quack: VIBES.quack, splash: VIBES.splash }, BOATS.list);   // pigeons on the squares, ducks on the canal
 const _dbs = new THREE.Vector2();
 // the ground's height under (x, z): a ray down through the colliders (leaf drifts lie on the pavement, not the street)
@@ -440,10 +445,11 @@ function step(dt) {
   }
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
   M.water.userData.u.uTime.value += dt; BOATS.update(dt, M.water.userData.u.uTime.value);
+  LOCK.update(dt, PL.pos); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
   nearDoor();
   LIFE.update(dt, PL.pos, speed > 2 && wish.lengthSq() > 0.1);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
-  renderer.render(scene, camera);
+  if (!window.__noRender) renderer.render(scene, camera);           // (tests step the world without drawing)
   fpsN++; fpsT += dt; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.style.opacity = 0;
   const here = whereIs(PL.pos.x, PL.pos.z, PL.pos.y); if (whereEl.textContent !== here) whereEl.textContent = here;
@@ -451,7 +457,7 @@ function step(dt) {
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 renderer.setAnimationLoop(frame);
-window.__cdv = { VIBES, LIFE, BOATS, ROW, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__cdv = { VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

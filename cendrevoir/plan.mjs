@@ -19,7 +19,7 @@ export const CANAL = {
   water: 5, wharf: 8.6, front: 21, parapetT: 0.35, parapetH: 0.9,
   yStreet: 0, yWharf: -3.2, yWater: -3.9, yWaterLow: -5.4, yBed: -6.6,
   wharfX: [-112, 96],            // wharves run under the bridges from the west water gate to the lock
-  lock: { x0: 98, x1: 110, walk: 1.4 },  // chamber + two gate footbridges (crossings)
+  lock: { x0: 98, x1: 110, walk: 1.4, mitre: 18 * Math.PI / 180, posts: [[101.6, -6.8], [108.5, -6.8]] },  // chamber + two gate footbridges (crossings); mitre gates; the keeper's control posts
   gates: [[-118.2, -112], [112, 118.2]], // water gates in the town wall
 };
 

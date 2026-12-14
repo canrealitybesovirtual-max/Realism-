@@ -326,5 +326,18 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
       o.connect(bp).connect(g).connect(S.fx); o.start(at); am.start(at); o.stop(at + 0.34); am.stop(at + 0.34); }
     splash(x, z, 0.3);
   }
-  return { audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo, quack, splash, bump, creak };
+  // the lock: water roaring through the paddles (a loop, its level set every frame); the paddle gear's ratchet
+  function roar(f, x, z) {
+    if (!S.ctx || S.ctx.state !== 'running') return;
+    if (!S.roar) { const ctx = S.ctx, src = ctx.createBufferSource(); src.buffer = S.white; src.loop = true; const bp = ctx.createBiquadFilter(); bp.type = 'lowpass'; bp.frequency.value = 900; const b2 = ctx.createBiquadFilter(); b2.type = 'peaking'; b2.frequency.value = 220; b2.gain.value = 9;
+      S.roar = ctx.createGain(); S.roar.gain.value = 0; src.connect(bp).connect(b2).connect(S.roar).connect(S.fx); src.start(); }
+    tgt(S.roar.gain, f * 0.32 / (1 + Math.hypot(x - ear.x, z - ear.z) / 9), 0.4);
+  }
+  function clank(x, z) {
+    if (!S.ctx || S.ctx.state !== 'running') return;
+    const ctx = S.ctx, t = ctx.currentTime, lvl = 0.25 / (1 + Math.hypot(x - ear.x, z - ear.z) / 8);
+    for (let k = 0; k < 9; k++) { const at = t + k * 0.11, o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'square'; o.frequency.value = 1400 + (k % 2) * 300;
+      g.gain.setValueAtTime(lvl * 0.25, at); g.gain.exponentialRampToValueAtTime(0.001, at + 0.04); o.connect(g).connect(S.fx); o.start(at); o.stop(at + 0.05); }
+  }
+  return { audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo, quack, splash, bump, creak, roar, clank };
 }

@@ -237,15 +237,19 @@ function buildCanal(A, cols) {
     railing(A, cols, wx1 + 0.05, s * (wharf + parapetT), wx1 + 0.05, rz, 0, 0);
   }
   // water: upper pool to the lower lock gate, lower pool beyond; the bed under both
-  A.quad('water', [TOWN.x0, yWater, -water], [TOWN.x0, yWater, water], [CANAL.lock.x1, yWater, water], [CANAL.lock.x1, yWater, -water], WHITE, UP);
+  // (the pools end at the closed mitre gates' V, which points upstream; the chamber's own water rises and falls: lock.mjs)
+  const vd = water * Math.tan(CANAL.lock.mitre);
+  A.quad('water', [TOWN.x0, yWater, -water], [TOWN.x0, yWater, water], [CANAL.lock.x0 - vd, yWater, water], [CANAL.lock.x0 - vd, yWater, -water], WHITE, UP);
+  for (const s of [-1, 1]) A.tri('water', [CANAL.lock.x0 - vd, yWater, s * water], [CANAL.lock.x0, yWater, s * water], [CANAL.lock.x0 - vd, yWater, 0], WHITE, UP);
   A.quad('water', [CANAL.lock.x1, yWaterLow, -water], [CANAL.lock.x1, yWaterLow, water], [TOWN.x1, yWaterLow, water], [TOWN.x1, yWaterLow, -water], WHITE, UP);
+  for (const s of [-1, 1]) A.tri('water', [CANAL.lock.x1, yWaterLow, s * water], [CANAL.lock.x1 - vd, yWaterLow, 0], [CANAL.lock.x1, yWaterLow, 0], WHITE, UP);
   A.quad('bed', [TOWN.x0, yBed, -water], [TOWN.x0, yBed, water], [TOWN.x1, yBed, water], [TOWN.x1, yBed, -water], WHITE, UP);
-  // lock gates (leaves drawn closed straight across) and their footbridges with handrails
+  // the lock's footbridges with handrails (the mitre gates under them swing: lock.mjs)
   for (const g of [CANAL.lock.x0, CANAL.lock.x1]) {
     const w2 = CANAL.lock.walk / 2;
-    abox(A, 'wood', g - 0.22, -water, g + 0.22, water, yBed, -0.2, WHITE, 'tew');
     abox(A, 'metal', g - w2, -water, g + w2, water, -0.12, 0.02, WHITE, 'tbew');
     colABox(cols, g - w2, -water, g + w2, water, -0.4, 0.02, 'footbridge');
+    for (const [px, pz] of CANAL.lock.posts.filter(q => Math.abs(q[0] - g) < 4)) colBox(cols, px, pz, 1, 0, 0.2, 0.2, 0, 1.1, 'lock post');
     for (const sx of [-1, 1]) railing(A, cols, g + sx * (w2 - 0.04), -water, g + sx * (w2 - 0.04), water, 0.02, 0.02);
   }
 }
