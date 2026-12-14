@@ -535,6 +535,31 @@ INTERIORS.push({
     { k: 'plant', s: 1.25, d: 0.75, w: 0.5, dp: 0.5, h: 1.2, face: '-s', kind: 'fern' },
   ],
 });
+// ---------------------------------------------------------------- the wine cellar (step 9l)
+// Cave a vins: a barrel-vaulted cellar dug under the south quay street, entered from the wharf through a plank door in
+// the 1 m quay wall. Limestone walls and vault (springing 1.5 m, crown 2.6 m: 0.6 m of fill under the street), flagged
+// floor, bottle racks down both walls, casks on chocks, a cask for a tasting table, bare bulbs. The footprint stays under
+// the quay street (the houses start at z 21). cellar: inner width, inner depth, quay wall, side and back walls.
+INTERIORS.push({
+  id: 'cave', type: 'cellar', plot: 'cellar-cave', door: 'cave', name: 'Cave a vins', wall: 0.5, front: 1.0, hinge: 1,
+  cellar: { w: 5.2, d: 9.0, front: 1.0, wall: 0.5, door: [1.1, 2.05] }, vault: { spring: 1.5 },
+  floor: 'i_flags', wallMat: 'i_flags', wallCol: '#b8aa8e', ceilCol: '#b0a286', dado: 'none', lampKind: 'bulb', lampDrop: 0.35, lampK: 0.75, oak: '#8a6a44',
+  lamps: [[0, 2.4], [0, 5.6], [0, 8.4]],
+  doors: [{ wall: 'back', s: 1.6, w: 0.8, h: 1.9, plate: false }],
+  fit: [
+    { k: 'winerack', s: -2.43, d: 4.6, w: 6.4, dp: 0.34, h: 1.45, face: '+s' },
+    { k: 'winerack', s: 2.43, d: 4.0, w: 5.2, dp: 0.34, h: 1.45, face: '-s' },
+    { k: 'casks', s: -0.9, d: 9.4, w: 2.6, dp: 0.9, h: 1.3, face: '-d' },
+    { k: 'casktable', s: 0.6, d: 3.6, w: 0.62, dp: 0.62, h: 0.95, face: '-d' },
+    { k: 'board', s: 2.6, d: 7.6, y: 1.55, w: 0.8, h: 0.75, face: '-s', cell: 9 },
+  ],
+});
+// a cellar's room in the town frame: the door on the quay wall, the footprint (with its walls) running in under the street
+export function cellarOf(I) {
+  const d = DOORS.find(x => x.id === I.door), c = I.cellar, inn = [-d.n[0], -d.n[1]], L = c.front + c.d + c.wall, hw = c.w / 2 + c.wall;
+  return { door: d, c, inn, hw, len: L, cx: d.p[0] + inn[0] * L / 2, cz: d.p[1] + inn[1] * L / 2, ux: Math.abs(inn[1]) > 0.5 ? 1 : 0, uz: Math.abs(inn[1]) > 0.5 ? 0 : 1,
+    pw: Math.abs(inn[1]) > 0.5 ? hw : L / 2, pd: Math.abs(inn[1]) > 0.5 ? L / 2 : hw };
+}
 // window frames (casements: frame, meeting stile, two glazing bars a leaf) and a door's fanlight (frame and radial bars),
 // as rectangles [s0, s1, y0, y1] in the facade; kit.mjs draws their outer face, interior.mjs their inner face
 export function winBars(s0, s1, y0, y1) {
@@ -559,6 +584,7 @@ export const SIGNS = [
   { title: 'HORAIRES', list: [['MARDI', '10-18'], ['MERCREDI', '10-18'], ['JEUDI', '14-19'], ['VENDREDI', '10-18'], ['SAMEDI', '10-17'], ['DIMANCHE', 'FERME'], ['LUNDI', 'FERME'], ['PRET 3 SEM.', '0,00']] },
   { title: 'SALON', list: [['DARJEELING', '4,50'], ['EARL GREY', '4,50'], ['SCONES', '5,50'], ['CREAM TEA', '9,00'], ['TARTE CITRON', '5,80'], ['VICTORIA', '5,20'], ['CHOCOLAT', '4,80'], ['LIMONADE', '3,90']] },
   { title: 'ECLUSE 12', list: [['CHUTE', '2,20 M'], ['MONTEE', '7-19'], ['DESCENTE', '7-19'], ['PAUSE', '12-13'], ['DUREE', '15 MIN'], ['VIGNETTE 1 J', '18,00'], ['VIGNETTE 7 J', '55,00'], ['VHF CANAL', '10']] },
+  { title: 'CAVE', list: [['RIESLING', '11,00'], ['SYLVANER', '8,50'], ['PINOT GRIS', '13,00'], ['GEWURZ', '14,50'], ['MUSCAT', '12,00'], ['PINOT NOIR', '15,00'], ['CREMANT', '12,50'], ['DEGUSTATION', '5,00']] },
 ];
 
 // Places the 1-5 keys jump to (and the start), [x, z, yaw] with yaw 0 = looking north (-z).

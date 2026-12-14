@@ -260,9 +260,16 @@ info(`house kit: ${Object.entries(P.KIT).map(([k, K]) => `${k} ${K.win[0]}x${K.w
 // chairs stay inside the room and clear of the door's swing (1.05 m leaf) and of each other.
 const PLOTS = P.plots();
 for (const I of P.INTERIORS ?? []) {
-  const pl = PLOTS.find(l => l.id === I.plot), dr = P.doors().find(d => d.id === I.door);
+  const K = I.type === 'cellar' ? P.cellarOf(I) : null, dr = P.doors().find(d => d.id === I.door);
+  const pl = K ? { cx: K.cx, cz: K.cz, ux: K.ux, uz: K.uz, hw: K.pw, hd: K.pd, style: 'house' } : PLOTS.find(l => l.id === I.plot);
   if (!pl || !dr) { fail('interior without its plot or door', I.id); continue; }
-  if (dr.kind !== 'shop' && dr.kind !== 'house') fail('interior door is not a shop or house door', I.id);
+  if (!K && dr.kind !== 'shop' && dr.kind !== 'house') fail('interior door is not a shop or house door', I.id);
+  if (K) {                                                     // a cellar: dug from the wharf under the quay street, clear of every building, 0.4 m of fill at least
+    if (dr.level !== 'wharf') fail('cellar door not on the wharf', I.id);
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [pl.cx + a * pl.hw * pl.ux - b * pl.hd * pl.uz, pl.cz + a * pl.hw * pl.uz + b * pl.hd * pl.ux]);
+    for (const o of PLOTS) if (corners.some(([x, z]) => P.inObb(o, x, z))) fail('cellar runs under a building', I.id, o.id);
+    if (P.CANAL.yWharf + 2.6 > -0.4) fail('cellar vault too close to the street', I.id);
+  }
   // the shop frame: s along the front (r = n turned), d in from the outer face; the door centre as the kit places it
   const n = dr.n, r = [-n[1], n[0]], across = Math.abs(n[0] * pl.ux + n[1] * pl.uz) > 0.5;
   const hw = across ? pl.hd : pl.hw, depth = 2 * (across ? pl.hw : pl.hd), sMax = hw - I.wall, dMax = I.back ?? depth - I.wall;

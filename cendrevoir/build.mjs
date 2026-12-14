@@ -171,20 +171,51 @@ function railing(A, cols, x0, z0, x1, z1, y0, y1, h = 1.0) {
   }
 }
 
+// a rectangle less some holes, as rectangles (strips across x, then the pieces of each strip)
+function subRects([x0, z0, x1, z1], holes) {
+  if (!holes.length) return [[x0, z0, x1, z1]];
+  const zs = [...new Set([z0, z1, ...holes.flatMap(h => [h[1], h[3]])])].filter(z => z >= z0 && z <= z1).sort((a, b) => a - b), out = [];
+  for (let i = 0; i + 1 < zs.length; i++) {
+    const za = zs[i], zb = zs[i + 1], cut = holes.filter(h => h[1] <= za + 1e-6 && h[3] >= zb - 1e-6).sort((a, b) => a[0] - b[0]);
+    let x = x0; for (const h of cut) { if (h[0] > x) out.push([x, za, h[0], zb]); x = Math.max(x, h[2]); } if (x < x1) out.push([x, za, x1, zb]);
+  }
+  return out;
+}
+const CELLARS = P.INTERIORS.filter(I => I.type === 'cellar').map(I => ({ I, ...P.cellarOf(I) }));
+
 // ---------------------------------------------------------------- the canal
 function buildCanal(A, cols) {
   const { water, wharf, yWharf, yWater, yWaterLow, yBed, parapetT, parapetH } = CANAL, [wx0, wx1] = CANAL.wharfX;
   const lx1 = CANAL.gates[1][0];
   for (const s of [-1, 1]) {
     const Zw = s * wharf, Ze = s * water, toC = [0, 0, -s];
-    A.quad('quay', [wx0, yWharf, Zw], [wx0, 0, Zw], [wx1, 0, Zw], [wx1, yWharf, Zw], WHITE, toC);         // quay wall
+    // quay wall, with the cellar doors cut through it (a stone surround outside; the room is interior.mjs)
+    const cuts = CELLARS.filter(K => Math.sign(K.door.p[1]) === s).map(K => [K.door.p[0] - K.c.door[0] / 2, K.door.p[0] + K.c.door[0] / 2, yWharf + K.c.door[1], K]).sort((a, b) => a[0] - b[0]);
+    let qx = wx0;
+    for (const [c0, c1, ch, K] of cuts) {
+      A.quad('quay', [qx, yWharf, Zw], [qx, 0, Zw], [c0, 0, Zw], [c0, yWharf, Zw], WHITE, toC);
+      A.quad('quay', [c0, ch, Zw], [c0, 0, Zw], [c1, 0, Zw], [c1, ch, Zw], WHITE, toC);
+      colABox(cols, qx, s < 0 ? -wharf - 1 : wharf, c0, s < 0 ? -wharf : wharf + 1, yWharf, 0, 'quay wall');
+      colABox(cols, c0, s < 0 ? -wharf - 1 : wharf, c1, s < 0 ? -wharf : wharf + 1, ch, 0, 'quay wall over a cellar door');
+      const t = K.c.front, rd = t - 0.06, sz = z => s * (wharf + z);                                       // reveal through the wall
+      A.quad('quay', [c0, yWharf, sz(0)], [c0, ch, sz(0)], [c0, ch, sz(rd)], [c0, yWharf, sz(rd)], WHITE, [1, 0, 0]);
+      A.quad('quay', [c1, yWharf, sz(0)], [c1, ch, sz(0)], [c1, ch, sz(rd)], [c1, yWharf, sz(rd)], WHITE, [-1, 0, 0]);
+      A.quad('quay', [c0, ch, sz(0)], [c1, ch, sz(0)], [c1, ch, sz(rd)], [c0, ch, sz(rd)], WHITE, DOWN);
+      const zb = (a, b, x0, x1, ya, yb, f) => abox(A, 'stone', x0, Math.min(sz(a), sz(b)), x1, Math.max(sz(a), sz(b)), ya, yb, WHITE, f);
+      const face = s > 0 ? 'stwe' : 'ntwe';                                                                                                 // the side toward the canal
+      for (const [a, b, ya, yb] of [[c0 - 0.22, c0, yWharf, ch], [c1, c1 + 0.22, yWharf, ch], [c0 - 0.22, c1 + 0.22, ch, ch + 0.32]]) zb(-0.04, 0, a, b, ya, yb, face);
+      zb(-0.06, 0, K.door.p[0] - 0.14, K.door.p[0] + 0.14, ch - 0.02, ch + 0.38, face);                                                    // keystone
+      zb(0, rd, c0, c1, yWharf, yWharf + 0.03, 't');                                                                                       // threshold
+      qx = c1;
+    }
+    A.quad('quay', [qx, yWharf, Zw], [qx, 0, Zw], [wx1, 0, Zw], [wx1, yWharf, Zw], WHITE, toC);
     A.quad('wharf', [wx0, yWharf, Ze], [wx0, yWharf, Zw], [wx1, yWharf, Zw], [wx1, yWharf, Ze], WHITE, UP); // wharf
     A.quad('quay', [wx0, yBed, Ze], [wx0, yWharf, Ze], [wx1, yWharf, Ze], [wx1, yBed, Ze], WHITE, toC);    // wharf edge
     A.quad('quay', [wx1, yWharf, Ze], [wx1, 0, Ze], [wx1, 0, Zw], [wx1, yWharf, Zw], WHITE, [-1, 0, 0]);   // wharf end at the lock
     A.quad('quay', [wx1, yBed, Ze], [wx1, 0, Ze], [lx1, 0, Ze], [lx1, yBed, Ze], WHITE, toC);              // lock chamber wall
     const zlo = Math.min(Ze, Zw), zhi = Math.max(Ze, Zw);
     colABox(cols, wx0, zlo, wx1, zhi, yBed, yWharf, 'wharf');
-    colABox(cols, wx0, s < 0 ? -wharf - 1 : wharf, wx1, s < 0 ? -wharf : wharf + 1, yWharf, 0, 'quay wall');
+    colABox(cols, qx, s < 0 ? -wharf - 1 : wharf, wx1, s < 0 ? -wharf : wharf + 1, yWharf, 0, 'quay wall');
     colABox(cols, wx1, zlo, lx1, zhi, yBed, 0, 'lock wall');
     // no falling into the water from the wharf (boats and ladders come with step 5)
     colABox(cols, wx0, s < 0 ? -water - 0.1 : water - 0.05, wx1, s < 0 ? -water + 0.05 : water + 0.1, yWharf, yWharf + 1.1, 'water edge');
@@ -461,6 +492,14 @@ export function buildTown(THREE) {
   buildStairs(A, cols);
   buildWaterGates(A, cols, plots);
   const shops = new Map(), placed = buildHouses(A, cols, plots, doors, { hexRGB, colBox, obox, abox, cyl, cone, shops });
+  for (const K of CELLARS) {                                    // a cellar: the room's frame as the house kit would give it, a plank door
+    const n = K.door.n, r = [-n[1], n[0]], o = K.door.p, yW = CANAL.yWharf, [dw, dh] = K.c.door;
+    const F = { o, r, n, hw: K.hw, W: (s, y, d) => [o[0] + r[0] * s + n[0] * d, y, o[1] + r[1] * s + n[1] * d], out: [n[0], 0, n[1]], inn: [-n[0], 0, -n[1]], R: [r[0], 0, r[1]], L: [-r[0], 0, -r[1]] };
+    const p = { id: K.I.plot, cx: K.cx, cz: K.cz, ux: K.ux, uz: K.uz, hw: K.pw, hd: K.pd };
+    shops.set(K.I.plot, { p, F, h: { s0: -dw / 2, s1: dw / 2, y0: yW, y1: yW + dh }, house: true, plank: true, rd: K.c.front - 0.06, ds0: -dw / 2, ds1: dw / 2, yD: yW, yT: yW + dh,
+      fcol: hexRGB('#5a4632'), frameCol: hexRGB('#5a4632'), spans: [], wins: [], y0: yW - 0.3, e: 0, floor: yW, ceil: yW + 2.6 });
+    placed.add(K.door.id);
+  }
   buildChurch(A, cols, THREE, { colBox });
   const interiors = P.INTERIORS.map(I => buildInterior(A, cols, I, shops.get(I.plot), { hexRGB, colBox })).filter(Boolean);
   buildPavements(A, cols, plots);
@@ -470,7 +509,8 @@ export function buildTown(THREE) {
   // the ground the streets stand on (the hill, the canal and the lock have their own)
   const { wharf, water } = CANAL, lx = CANAL.wharfX[1];
   for (const s of [-1, 1]) {
-    colABox(cols, TOWN.x0 - 40, s < 0 ? TOWN.z0 - 40 : wharf, TOWN.x1 + 40, s < 0 ? -wharf : TOWN.z1 + 40, -1, 0, 'ground');
+    const holes = CELLARS.filter(K => Math.sign(K.door.p[1]) === s).map(K => [K.cx - K.pw, K.cz - K.pd, K.cx + K.pw, K.cz + K.pd]);
+    for (const [a, b, c, d] of subRects([TOWN.x0 - 40, s < 0 ? TOWN.z0 - 40 : wharf, TOWN.x1 + 40, s < 0 ? -wharf : TOWN.z1 + 40], holes)) colABox(cols, a, b, c, d, -1, 0, 'ground');
     colABox(cols, lx, s < 0 ? -wharf : water, TOWN.x1 + 40, s < 0 ? -water : wharf, -1, 0, 'ground by the lock');
   }
   for (const t of P.TREES) cols.push({ t: 'box', c: [t.p[0], P.terrainY(t.p[0], t.p[1]) + 1.5, t.p[1]], h: [0.2, 1.5, 0.2], yaw: 0, tag: 'tree' });
