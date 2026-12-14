@@ -230,5 +230,26 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
       S.nextBell = now + 120;
     }
   }
-  return { audio, update, group };
+  // the flock taking off: a clatter of wing claps fading as they climb; a pigeon cooing on the ground
+  let ear = { x: 0, z: 0 };
+  function flutter(x, z) {
+    if (!S.ctx || S.ctx.state !== 'running') return;
+    const ctx = S.ctx, t = ctx.currentTime, lvl = 0.35 / (1 + Math.hypot(x - ear.x, z - ear.z) / 8);
+    for (let k = 0; k < 26; k++) {
+      const at = t + k * 0.045 + Math.random() * 0.03, src = ctx.createBufferSource(); src.buffer = S.white;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900 + Math.random() * 900; bp.Q.value = 0.9;
+      const g = ctx.createGain(), a = lvl * (1 - k / 30) * (0.6 + Math.random() * 0.4); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(a, at + 0.004); g.gain.exponentialRampToValueAtTime(0.001, at + 0.05);
+      src.connect(bp).connect(g).connect(S.fx); src.start(at, Math.random(), 0.07);
+    }
+  }
+  function coo(x, z) {
+    if (!S.ctx || S.ctx.state !== 'running') return;
+    const ctx = S.ctx, t = ctx.currentTime, lvl = 0.05 / (1 + Math.hypot(x - ear.x, z - ear.z) / 5);
+    for (const [d, dur, f] of [[0, 0.35, 380], [0.45, 0.25, 420], [0.75, 0.45, 360]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain(), v = ctx.createOscillator(), vg = ctx.createGain(); o.frequency.value = f; v.frequency.value = 22; vg.gain.value = 14; v.connect(vg).connect(o.frequency);
+      g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(lvl, t + d + 0.06); g.gain.linearRampToValueAtTime(0, t + d + dur);
+      o.connect(g).connect(S.fx); o.start(t + d); v.start(t + d); o.stop(t + d + dur + 0.05); v.stop(t + d + dur + 0.05);
+    }
+  }
+  return { audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo };
 }
