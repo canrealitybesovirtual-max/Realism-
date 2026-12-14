@@ -288,6 +288,13 @@ const GEN = {
       p.set(x, y, g ? [224, 221, 214] : mul([248, 246, 241], (lx === 0 || ly === 0 ? 1.02 : 1) * (0.97 + r() * 0.03)));
     }
   },
+  damier(p, r) {          // black and white marble squares, 33 cm (16 px), faint veins
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+      const dark = (Math.floor(x / 16) + Math.floor(y / 16)) % 2 === 1, v = Math.sin(x * 0.45 + y * 0.2 + Math.sin(y * 0.3) * 2) > 0.93;
+      const base = dark ? [44, 46, 48] : [226, 222, 212], k = (x % 16 === 0 || y % 16 === 0) ? 0.88 : 1;
+      p.set(x, y, mul(v ? (dark ? [80, 82, 84] : [196, 194, 188]) : base, k * (0.96 + r() * 0.06)));
+    }
+  },
   boards(p, r) {          // oak floorboards 12.5 cm (4 px) wide, end joints staggered, waxed (neutral: tinted per room)
     for (let x = 0; x < p.w; x++) {
       const b = Math.floor(x / 4), cut = Math.floor((b * 13 % 7) / 7 * p.h), tone = 0.86 + ((b * 37) % 11) / 11 * 0.22;
@@ -300,7 +307,7 @@ const GEN = {
   },
   pine(p, r) { const t = ['#2f4a36', '#355240', '#28402f'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, t), 0.85 + r() * 0.3)); },
 };
-const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 128, terra: 32, tile: 32, boards: 32 };
+const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 128, terra: 32, tile: 32, boards: 32, damier: 32 };
 
 export function makeMaterials(THREE, renderer) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -342,7 +349,7 @@ export function makeMaterials(THREE, renderer) {
   M.lamp = new THREE.MeshLambertMaterial({ map: tex.metal });
   // interiors: unlit, the light is baked into the vertex colours (interior.mjs); shop glass is see-through
   const basic = (map, extra = {}) => new THREE.MeshBasicMaterial({ map, vertexColors: true, ...extra });
-  for (const [k, t] of [['i_floor', 'ctile'], ['i_wall', 'plaster'], ['i_wood', 'wood'], ['i_panel', 'panel'], ['i_zinc', 'zinc'], ['i_menu', 'menu'], ['i_terra', 'terra'], ['i_tile', 'tile'], ['i_boards', 'boards']]) M[k] = basic(tex[t]);
+  for (const [k, t] of [['i_floor', 'ctile'], ['i_wall', 'plaster'], ['i_wood', 'wood'], ['i_panel', 'panel'], ['i_zinc', 'zinc'], ['i_menu', 'menu'], ['i_terra', 'terra'], ['i_tile', 'tile'], ['i_boards', 'boards'], ['i_damier', 'damier']]) M[k] = basic(tex[t]);
   M.i_plain = basic(null);
   M.i_flags = basic(tex.flags);
   M.glazing = new THREE.MeshLambertMaterial({ color: 0xaebbc2, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });

@@ -358,6 +358,25 @@ export const INTERIORS = [{
     { k: 'plant', s: -2.4, d: 5.0, w: 0.5, dp: 0.5, h: 1.2, face: '+s', kind: 'fern' },
     { k: 'board', s: -2.765, d: 5.2, y: 1.45, w: 1.0, h: 0.9, face: '+s', cell: 2 },
   ],
+}, {
+  // The pharmacie on Rue des Jardins' corner block: an old officine. Black and white marble damier, oak dado, a wall of
+  // apothecary drawers under shelves of white porcelain jars on the left and along the back, glazed display cabinets
+  // on the right, a double-sided gondola of boxed remedies in the middle, the counter with glass-fronted vitrines,
+  // a bench and the old weighing scale by the window, the préparatoire door at the back; the green cross outside.
+  id: 'pharmacie', type: 'shop', plot: 'ilot-o-n.2', door: 'pharmacie', name: 'Pharmacie', wall: 0.3, hinge: -1, back: 8.6,
+  floor: 'i_damier', wallCol: '#f1ede4', ceilCol: '#f3efe8', dado: 'panel', wainscot: 0.95, beams: null, lampKind: 'globe', lampDrop: 1.2, lampK: 0.55,
+  lamps: [[-2.5, 2.2], [2.5, 2.2], [-2.5, 5.2], [2.5, 5.2], [1.4, 7.2]],
+  doors: [{ wall: 'back', s: -4.7, w: 0.9, h: 2.1, sign: 'PREPARATOIRE', window: true }],
+  fit: [
+    { k: 'drawers', s: -5.6, d: 4.1, w: 5.2, dp: 0.55, h: 2.75, face: '+s' },
+    { k: 'drawers', s: 1.25, d: 8.325, w: 8.6, dp: 0.55, h: 2.75, face: '-d' },
+    { k: 'counter', s: 1.25, d: 6.6, w: 5.6, dp: 0.7, h: 0.95, face: '-d', top: 'oak', col: '#3e2a1e', vitrine: true, on: [['till', 2.0], ['scale', -2.2], ['bags', 0.6]] },
+    { k: 'vitrine', s: 5.6, d: 3.4, w: 3.6, dp: 0.5, h: 2.2, face: '-s' },
+    { k: 'gondola', s: 0.4, d: 3.4, w: 2.6, dp: 0.8, h: 1.35, face: '-s' },
+    { k: 'bench', s: -1.9, d: 0.75, w: 1.3, dp: 0.42, h: 0.45, face: '+d' },
+    { k: 'weigh', s: 4.9, d: 0.95, w: 0.5, dp: 0.5, h: 1.6, face: '-d' },
+    { k: 'cross', s: 4.8, d: -0.62, y: 3.7, w: 0.72, dp: 0.12, h: 0.72, face: '+s' },
+  ],
 }];
 // the chalk boards (2026 prices in euros), one 1 m board each in the sign atlas (tex.mjs); cell = index here
 export const CAFE_MENU = [['CAFE', '2,20'], ['CREME', '3,80'], ['CHOCOLAT', '4,20'], ['THE', '3,50'], ['CROISSANT', '1,40'], ['PAIN CHOCO', '1,60'], ['KOUGLOF', '3,50'], ['TARTE', '4,50']];

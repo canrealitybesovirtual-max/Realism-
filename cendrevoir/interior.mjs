@@ -360,9 +360,16 @@ export function buildInterior(A, cols, I, S, H) {
     function counter(it, T, w2, z0, z1) {
       const col = C(it.col), h = it.h;
       box(T, 'i_plain', -w2 + 0.02, w2 - 0.02, 0, 0.1, z0 + 0.05, z1, mulc(col, 0.45), 'zt');
-      box(T, 'i_plain', -w2, w2, 0.1, h - 0.04, z0, z1, col, 'zxX');
       const n = Math.max(1, Math.round(it.w / 0.7));
-      for (let k = 0; k < n; k++) { const xa = -w2 + it.w * k / n + 0.09, xb = -w2 + it.w * (k + 1) / n - 0.09;
+      if (it.vitrine) {                                                    // glazed front: frames, glass, two shelves of boxes behind
+        box(T, 'i_plain', -w2, w2, 0.1, h - 0.04, z0 + 0.25, z1, col, 'xX');
+        box(T, 'i_plain', -w2, w2, 0.1, 0.22, z0, z0 + 0.25, col, 'ztxX'); box(T, 'i_plain', -w2, w2, h - 0.12, h - 0.04, z0, z0 + 0.25, col, 'zbxX');
+        box(T, 'i_plain', -w2, w2, 0.1, h - 0.04, z0 + 0.24, z0 + 0.25, mulc(col, 0.6), 'z');
+        for (let k = 0; k <= n; k++) { const x = -w2 + it.w * k / n; box(T, 'i_plain', x - 0.03, x + 0.03, 0.22, h - 0.12, z0, z0 + 0.25, col, 'zxX'); }
+        A.quad('glazing', PT(T, -w2, 0.22, z0 + 0.01), PT(T, -w2, h - 0.12, z0 + 0.01), PT(T, w2, h - 0.12, z0 + 0.01), PT(T, w2, 0.22, z0 + 0.01), WH, null, CH);
+        for (const y of [0.22, 0.52]) { box(T, 'i_plain', -w2 + 0.03, w2 - 0.03, y, y + 0.015, z0 + 0.02, z0 + 0.24, C('#d8d4ca'), 't'); goods(T, -w2 + 0.05, w2 - 0.05, y + 0.015, z0 + 0.04, z0 + 0.2, 0.26, 'pharma', y > 0.3 ? 1 : 0); }
+      } else box(T, 'i_plain', -w2, w2, 0.1, h - 0.04, z0, z1, col, 'zxX');
+      for (let k = 0; k < (it.vitrine ? 0 : n); k++) { const xa = -w2 + it.w * k / n + 0.09, xb = -w2 + it.w * (k + 1) / n - 0.09;
         box(T, 'i_plain', xa, xb, 0.24, h - 0.18, z0 - 0.012, z0, mulc(col, 1.18), 'zxXtb');
         box(T, 'i_plain', xa + 0.05, xb - 0.05, 0.29, h - 0.23, z0 - 0.02, z0 - 0.012, mulc(col, 1.05), 'z'); }
       box(T, 'i_plain', -w2, w2, 0.1, h - 0.04, z1 - 0.01, z1, mulc(col, 0.6), 'Z');
@@ -480,15 +487,27 @@ export function buildInterior(A, cols, I, S, H) {
           x += 0.19 + rnd() * 0.05; }
         return;
       }
-      const pal = { grocery: [['jar', '#a8283a'], ['jar', '#d8782a'], ['jar', '#5a2a52'], ['tin', '#2e5a8a'], ['tin', '#c8a040'], ['pack', '#e8dcc0'], ['pack', '#8a3a2a'], ['bottle', '#6a8a3a']] }[kind];
+      if (kind === 'jars') {                                              // albarelli: white porcelain apothecary jars, a blue band and a label
+        for (let x = xa + 0.08; x < xb - 0.06; x += 0.2) { const hh = Math.min(room - 0.03, 0.2 + (Math.floor(rnd() * 3)) * 0.03), cz = za + 0.1;
+          cyl(T, 'i_plain', x, cz, 0.06, 0.065, y, y + hh * 0.25, 6, C('#f2efe6'), '');
+          cyl(T, 'i_plain', x, cz, 0.065, 0.06, y + hh * 0.25, y + hh * 0.75, 6, C('#2e4f8a'), '');
+          cyl(T, 'i_plain', x, cz, 0.06, 0.05, y + hh * 0.75, y + hh, 6, C('#f2efe6'), 't');
+          box(T, 'i_plain', x - 0.035, x + 0.035, y + hh * 0.38, y + hh * 0.62, cz - 0.068, cz - 0.064, C('#f4ecd4'), 'z'); }
+        return;
+      }
+      const pal = { pharma: [['pack', '#f4f2ec'], ['pack', '#e8eef2'], ['tube', '#f0e8e0'], ['brown', '#5a3018'], ['pack', '#f6f0f4'], ['tin', '#3a8a5a'], ['pack', '#eef4ee']], grocery: [['jar', '#a8283a'], ['jar', '#d8782a'], ['jar', '#5a2a52'], ['tin', '#2e5a8a'], ['tin', '#c8a040'], ['pack', '#e8dcc0'], ['pack', '#8a3a2a'], ['bottle', '#6a8a3a']] }[kind];
       let x = xa;
       while (x < xb - 0.06) {
         const [g, c] = pal[(lvl * 3 + Math.floor(rnd() * pal.length)) % pal.length], col = C(c), n = 2 + Math.floor(rnd() * 3);
-        const wd = g === 'pack' ? 0.13 : g === 'bottle' ? 0.08 : 0.085;
+        const wd = g === 'pack' ? (kind === 'pharma' ? 0.09 : 0.13) : g === 'bottle' || g === 'brown' ? 0.08 : g === 'tube' ? 0.05 : 0.085;
         for (let j = 0; j < n && x + wd < xb; j++, x += wd + 0.01) {
           const cx = x + wd / 2, cz = za + 0.06;
           if (g === 'jar') { const hh = Math.min(room, 0.11); cyl(T, 'i_plain', cx, cz, 0.036, 0.036, y, y + hh, 7, col, ''); cyl(T, 'i_plain', cx, cz, 0.04, 0.038, y + hh, y + hh + 0.02, 7, j % 2 ? C('#e8e2d4') : C('#c84a3a'), 't'); }
           else if (g === 'tin') { cyl(T, 'i_plain', cx, cz, 0.04, 0.04, y, y + Math.min(room, 0.12), 8, col, 't'); box(T, 'i_plain', cx - 0.03, cx + 0.03, y + 0.03, y + 0.07, cz - 0.041, cz - 0.04, C('#f0ead8'), 'z'); }
+          else if (g === 'brown') { const hh = Math.min(room, 0.14); cyl(T, 'i_plain', cx, cz, 0.032, 0.032, y, y + hh * 0.75, 6, col, ''); cyl(T, 'i_plain', cx, cz, 0.022, 0.018, y + hh * 0.75, y + hh, 6, C('#f0ece4'), 't'); }
+          else if (g === 'tube') { box(T, 'i_plain', x, x + wd, y, y + Math.min(room, 0.16), za + 0.02, za + 0.06, col, 'tzxX'); box(T, 'i_plain', x + 0.01, x + wd - 0.01, y + 0.02, y + 0.05, za + 0.015, za + 0.02, C('#3a8a5a'), 'z'); }
+          else if (g === 'pack' && kind === 'pharma') { const hh = Math.min(room, 0.09 + rnd() * 0.08); box(T, 'i_plain', x, x + wd, y, y + hh, za + 0.01, za + 0.09, col, 'tzxX');
+            box(T, 'i_plain', x, x + wd, y + hh * 0.6, y + hh * 0.8, za + 0.005, za + 0.01, C(['#2e7a4a', '#c83a3a', '#2e5a9a', '#e88a2a'][Math.floor(rnd() * 4)]), 'z'); }
           else if (g === 'pack') { const hh = Math.min(room, 0.2 + rnd() * 0.06); box(T, 'i_plain', x, x + wd, y, y + hh, za + 0.01, za + 0.08, col, 'tzxX'); box(T, 'i_plain', x + 0.02, x + wd - 0.02, y + hh * 0.45, y + hh * 0.75, za + 0.005, za + 0.01, C('#f6f0e0'), 'z'); }
           else { const hh = Math.min(room, 0.24); cyl(T, 'i_plain', cx, cz, 0.035, 0.035, y, y + hh * 0.7, 6, col, ''); cyl(T, 'i_plain', cx, cz, 0.035, 0.013, y + hh * 0.7, y + hh, 6, col, 't'); }
         }
@@ -548,6 +567,85 @@ export function buildInterior(A, cols, I, S, H) {
         cyl({ s: 0, d: 0, a: 0, ...loc(T, Math.cos(t) * 0.12, Math.sin(t) * 0.12) }, 'i_plain', 0, 0, 0.07, 0, pot * 1.55, pot * 1.55 + 0.5 + (i % 3) * 0.12, 4, C(i % 2 ? '#3f6a32' : '#4e7a3a'), 'b'); }
       colT(T, -pot, pot, 0, it.h, -pot, pot, 'plant');
     }
+    // ---- apothecary wall: a run of small drawers with brass knobs and label plates under a worktop, open shelves of jars over it
+    function drawers(it, T, w2, z0, z1) {
+      const h = it.h, D = mulc(OAK, 0.55), zu = z1 - 0.32, cols = Math.max(2, Math.round(it.w / 0.34)), dw = it.w / cols;
+      box(T, 'i_plain', -w2, w2, 0, 0.1, z0 + 0.04, z1, mulc(D, 0.6), 'z');
+      for (let c = 0; c < cols; c++) for (let r2 = 0; r2 < 4; r2++) {
+        const xa = -w2 + c * dw + 0.012, xb = xa + dw - 0.024, ya = 0.1 + r2 * 0.2 + 0.012, yb = ya + 0.176;
+        box(T, 'i_plain', xa, xb, ya, yb, z0 + 0.02, z0 + 0.035, mulc(D, 1.12), 'zt');
+        box(T, 'i_plain', (xa + xb) / 2 - 0.045, (xa + xb) / 2 + 0.045, yb - 0.075, yb - 0.04, z0 + 0.015, z0 + 0.02, C('#f0e8d4'), 'z');
+        box(T, 'i_plain', (xa + xb) / 2 - 0.012, (xa + xb) / 2 + 0.012, ya + 0.05, ya + 0.075, z0 + 0.0, z0 + 0.015, BRASS, 'zt');
+      }
+      box(T, 'i_plain', -w2, w2, 0.1, 0.9, z0 + 0.035, z1, D, 'xX');
+      box(T, 'i_plain', -w2 - 0.01, w2 + 0.01, 0.9, 0.94, z0 - 0.02, z1, mulc(D, 1.25), 'tbzxX');
+      box(T, 'i_plain', -w2, w2, 0.94, h, z1 - 0.02, z1, mulc(D, 0.75), 'z');
+      for (const x of [-w2, w2]) box(T, 'i_plain', x - 0.025, x + 0.025, 0.94, h, zu, z1, D, 'zxX');
+      for (let x = -w2 + 1.4; x < w2 - 0.5; x += 1.4) box(T, 'i_plain', x - 0.02, x + 0.02, 0.94, h, zu, z1, D, 'zxX');
+      for (const y of [1.3, 1.68, 2.06]) { box(T, 'i_plain', -w2, w2, y - 0.025, y, zu, z1, mulc(D, 1.15), 'tzb'); goods(T, -w2 + 0.04, w2 - 0.04, y, zu + 0.02, z1 - 0.02, 0.33, 'jars', 0); }
+      goods(T, -w2 + 0.04, w2 - 0.04, 0.94, zu + 0.02, z1 - 0.02, 0.3, 'jars', 0);
+      box(T, 'i_plain', -w2 - 0.03, w2 + 0.03, h - 0.12, h, zu - 0.05, z1, mulc(D, 1.1), 'tbzxX');
+      box(T, 'i_plain', -w2 - 0.06, w2 + 0.06, h, h + 0.05, zu - 0.08, z1, mulc(D, 1.2), 'tbzxX');
+      colT(T, -w2, w2, 0, 0.94, z0, z1, 'apothecary drawers'); colT(T, -w2, w2, 0.94, h, zu, z1, 'apothecary shelves');
+    }
+    // ---- a glazed display cabinet: plinth, glass doors with a centre stile, four glass shelves of boxes
+    function vitrine(it, T, w2, z0, z1) {
+      const h = it.h, D = mulc(OAK, 0.55), ys = [0.14, 0.6, 1.05, 1.5];
+      box(T, 'i_plain', -w2, w2, 0, 0.12, z0 + 0.03, z1, mulc(D, 0.6), 'zt');
+      box(T, 'i_plain', -w2, w2, 0.12, h, z1 - 0.02, z1, C('#e8e4da'), 'z');
+      for (const x of [-w2, w2]) box(T, 'i_plain', x - 0.03, x + 0.03, 0.12, h, z0, z1, D, 'zxX');
+      for (const x of [0]) box(T, 'i_plain', x - 0.02, x + 0.02, 0.12, h - 0.1, z0, z0 + 0.03, D, 'zxX');
+      box(T, 'i_plain', -w2 - 0.04, w2 + 0.04, h - 0.1, h + 0.04, z0 - 0.04, z1, mulc(D, 1.1), 'tbzxX');
+      for (const y of ys) { box(T, 'i_plain', -w2 + 0.03, w2 - 0.03, y - 0.01, y, z0 + 0.04, z1 - 0.02, C('#cfd8d6'), 't'); goods(T, -w2 + 0.05, w2 - 0.05, y, z0 + 0.06, z1 - 0.04, 0.3, 'pharma', ys.indexOf(y)); }
+      A.quad('glazing', PT(T, -w2, 0.12, z0 + 0.01), PT(T, -w2, h - 0.1, z0 + 0.01), PT(T, w2, h - 0.1, z0 + 0.01), PT(T, w2, 0.12, z0 + 0.01), WH, null, CH);
+      for (const x of [-0.06, 0.06]) box(T, 'i_plain', x - 0.008, x + 0.008, 1.05, 1.15, z0 - 0.02, z0, BRASS, 'zxX');
+      colT(T, -w2, w2, 0, h, z0, z1, 'display cabinet');
+    }
+    // ---- a gondola: a low double-sided unit of shelves in the middle of the shop
+    function gondola(it, T, w2, z0, z1) {
+      const h = it.h, D = C('#e6e2d8');
+      box(T, 'i_plain', -w2, w2, 0, 0.1, z0 + 0.03, z1 - 0.03, mulc(OAK, 0.5), 'zZxXt');
+      box(T, 'i_plain', -w2, w2, 0.1, h, -0.02, 0.02, D, 'xXt');
+      for (const x of [-w2, w2]) box(T, 'i_plain', x - 0.02, x + 0.02, 0.1, h, z0, z1, mulc(OAK, 0.7), 'zZxXt');
+      for (const [zz0, zz1, sg] of [[z0, -0.02, -1], [0.02, z1, 1]]) for (const [i, y] of [0.1, 0.5, 0.9].entries()) {
+        box(T, 'i_plain', -w2 + 0.02, w2 - 0.02, y, y + 0.02, zz0, zz1, D, sg < 0 ? 'tz' : 'tZ');
+        if (sg < 0) goods(T, -w2 + 0.04, w2 - 0.04, y + 0.02, zz0 + 0.02, zz1 - 0.02, 0.34, 'pharma', i);
+        else goods({ ...T, s: T.s, d: T.d, a: T.a + Math.PI }, -w2 + 0.04, w2 - 0.04, y + 0.02, -zz1 + 0.02, -zz0 - 0.02, 0.34, 'pharma', i + 1);
+      }
+      box(T, 'i_plain', -w2, w2, h, h + 0.03, z0, z1, mulc(OAK, 0.8), 'tbzZxX');
+      colT(T, -w2, w2, 0, h, z0, z1, 'gondola');
+    }
+    // ---- a waiting bench: oak seat and slatted back on turned legs
+    function bench(it, T, w2, z0, z1) {
+      const D = mulc(OAK, 0.6);
+      for (const x of [-w2 + 0.06, w2 - 0.06]) for (const z of [z0 + 0.05, z1 - 0.05]) cyl(T, 'i_plain', x, z, 0.025, 0.02, 0, it.h, 6, D, '');
+      box(T, 'i_plain', -w2, w2, it.h - 0.04, it.h, z0, z1, mulc(OAK, 0.85), 'tbzZxX');
+      for (const x of [-w2 + 0.06, w2 - 0.06]) box(T, 'i_plain', x - 0.02, x + 0.02, it.h, it.h + 0.42, z1 - 0.06, z1 - 0.02, D, 'zZxX');
+      for (const y of [0.18, 0.32]) box(T, 'i_plain', -w2 + 0.04, w2 - 0.04, it.h + y, it.h + y + 0.08, z1 - 0.06, z1 - 0.03, mulc(OAK, 0.85), 'tbzZ');
+      colT(T, -w2, w2, 0, it.h + 0.5, z0, z1, 'bench');
+    }
+    // ---- the old weighing scale: cream enamel platform and column, a round dial with a red pointer
+    function weigh(it, T) {
+      const E = C('#e8e0cc');
+      box(T, 'i_plain', -0.22, 0.22, 0, 0.08, -0.25, 0.2, E, 'tzZxX'); box(T, 'i_plain', -0.2, 0.2, 0.08, 0.085, -0.23, 0.1, C('#3a3a38'), 't');
+      box(T, 'i_plain', -0.05, 0.05, 0.08, 1.25, 0.12, 0.2, E, 'zZxX');
+      const cT = { ...loc(T, 0, 0.12), a: T.a }, c0 = PT(cT, 0, 1.4, -0.03);
+      for (let i = 0; i < 16; i++) { const t0 = i / 16 * Math.PI * 2, t1 = (i + 1) / 16 * Math.PI * 2;
+        A.tri('i_plain', c0, PT(cT, Math.cos(t0) * 0.17, 1.4 + Math.sin(t0) * 0.17, -0.03), PT(cT, Math.cos(t1) * 0.17, 1.4 + Math.sin(t1) * 0.17, -0.03), C('#f6f2e6'), DT(cT, 0, 0, -1), CH);
+        quad('i_plain', PT(cT, Math.cos(t0) * 0.17, 1.4 + Math.sin(t0) * 0.17, -0.035), PT(cT, Math.cos(t1) * 0.17, 1.4 + Math.sin(t1) * 0.17, -0.035), PT(cT, Math.cos(t1) * 0.2, 1.4 + Math.sin(t1) * 0.2, -0.035), PT(cT, Math.cos(t0) * 0.2, 1.4 + Math.sin(t0) * 0.2, -0.035), E, DT(cT, 0, 0, -1)); }
+      box(cT, 'i_plain', -0.2, 0.2, 1.2, 1.6, -0.03, 0.06, E, 'tbZxX');
+      box(cT, 'i_plain', -0.004, 0.004, 1.4, 1.54, -0.04, -0.035, C('#c02a24'), 'z');
+      colT(T, -0.22, 0.22, 0, 1.6, -0.25, 0.2, 'weighing scale');
+    }
+    // ---- the green cross hung out over the street on a bracket (lit: it glows)
+    function cross(it, T, w2) {
+      const y = it.y, a = 0.12, b = w2, G = [0.08, 0.9, 0.3];
+      box(T, 'i_plain', w2, w2 + 0.62, y - 0.02, y + 0.02, -0.02, 0.02, IRON, 'tbzZ');
+      box(T, 'i_plain', w2 + 0.58, w2 + 0.62, y - 0.15, y + 0.15, -0.04, 0.04, IRON, 'zZxX');
+      A.shade = null;
+      box(T, 'i_plain', -a, a, y - b, y + b, -0.05, 0.05, G, 'tbzZxX'); box(T, 'i_plain', -b, -a, y - a, y + a, -0.05, 0.05, G, 'tbzZx'); box(T, 'i_plain', a, b, y - a, y + a, -0.05, 0.05, G, 'tbzZX');
+      A.shade = shade;
+    }
     // ---- a chalk board on the wall (the sign atlas, cell 0-3) in an oak frame
     function board(it, T, w2) {
       const y = it.y, h = it.h, z = -0.012;
@@ -560,13 +658,21 @@ export function buildInterior(A, cols, I, S, H) {
     // build the items (after the helpers above are set)
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      ({ counter, breadrack, shelves, baskets, board, staging, plant })[it.k](it, T, w2, z0, z1);
+      ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross })[it.k](it, T, w2, z0, z1);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;
     const GLOW = [1.6, 1.38, 1.0];
     for (const [s, y, d] of lamps) {
       const T = { s, d, a: 0 };
+      if (I.lampKind === 'globe') {                                         // opal globes on rods, as in the cafe
+        box(T, 'i_plain', -0.006, 0.006, y + 0.13, yc - 0.05, -0.006, 0.006, [0.05, 0.05, 0.05], 'xXzZ');
+        cyl(T, 'i_plain', 0, 0, 0.05, 0.05, yc - 0.05, yc, 8, [0.15, 0.12, 0.08], 'b');
+        cyl(T, 'i_plain', 0, 0, 0.035, 0.04, y + 0.1, y + 0.15, 8, mulc(BRASS, 0.6), 't');
+        const rings = [[0, -0.15], [0.1, -0.11], [0.15, 0], [0.1, 0.11], [0.0, 0.15]];
+        for (let i = 0; i + 1 < rings.length; i++) cyl(T, 'i_plain', 0, 0, rings[i][0], rings[i + 1][0], y + rings[i][1], y + rings[i + 1][1], 10, GLOW, '');
+        continue;
+      }
       box(T, 'i_plain', -0.005, 0.005, y + 0.17, yc - 0.04, -0.005, 0.005, [0.05, 0.05, 0.05], 'xXzZ');
       cyl(T, 'i_plain', 0, 0, 0.045, 0.045, yc - 0.04, yc, 8, [0.12, 0.12, 0.11], 'b');
       cyl(T, 'i_plain', 0, 0, 0.025, 0.03, y + 0.13, y + 0.18, 8, [0.12, 0.12, 0.12], 't');
