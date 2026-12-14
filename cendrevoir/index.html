@@ -5456,6 +5456,7 @@ function shadowStandIns() {
     const sm = renderer.shadowMap, render = sm.render, sun = dirLight.shadow;
     const vis = v => { for (const m of SHADOW.items) m.visible = v; };
     SHC.on = renderer.capabilities.isWebGL2 || !!renderer.extensions.get('EXT_frag_depth');
+    SHC.gl = renderer.getContext(); SHC.gl2 = renderer.capabilities.isWebGL2; if (SHC.gl2) SHC.att = [SHC.gl.DEPTH_ATTACHMENT];
     if (SHC.on) {
         const vs = 'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }';
         const fs = d => '#include <packing>\nuniform sampler2D tMap;\nvarying vec2 vUv;\nvoid main() { vec4 c = texture2D( tMap, vUv ); gl_FragColor = c;' + (d ? ' gl_FragDepthEXT = unpackRGBAToDepth( c );' : '') + ' }';
@@ -5476,20 +5477,27 @@ function shadowStandIns() {
         vis(true);
         const cafe = cafeWindowLight ? cafeWindowLight.shadow : null;
         if (!SHC.on) { if (cafe) cafe.needsUpdate = SHC.cafe; render.call(this, lights, scn, cam); vis(false); return; }
-        const mask = cam.layers.mask;
+        const mask = cam.layers.mask, prev = renderer.getRenderTarget();
         if (SHC.dirty || !sun.map) {                       // the town, and the café's window light while you are near it
             sun.needsUpdate = true; if (cafe) cafe.needsUpdate = SHC.cafe;
             cam.layers.mask = 1 << 2; render.call(this, lights, scn, cam);
             SHC.copy.uniforms.tMap.value = sun.map.texture; blit(SHC.rt, SHC.copy, cam);
             SHC.dirty = false;
+            renderer.setRenderTarget(sun.map);
         } else {
             if (SHC.next) shcSlice(this, render, lights, scn, cam, blit);
-            blit(sun.map, SHC.put, cam);
+            // the copy laid back: cleared first (so the GPU starts the map in its tile memory instead of loading the
+            // last frame's from memory), and left bound for what moves: the whole map is one render pass
+            renderer.setRenderTarget(sun.map); renderer.state.buffers.depth.setMask(true); renderer.clear();   // (a clear obeys the depth write switch)
+            renderer.renderBufferDirect(cam, null, SHC.quad.geometry, SHC.put, SHC.quad, null);
         }
         sun.needsUpdate = true; if (cafe) cafe.needsUpdate = false;   // what moves, on top of it
         cam.layers.mask = 1 << 1; SHC.keep = true;
         render.call(this, lights, scn, cam);
         SHC.keep = false; cam.layers.mask = mask;
+        if (SHC.gl2) SHC.gl.invalidateFramebuffer(SHC.gl.FRAMEBUFFER, SHC.att);   // its depth served only the drawing: not stored
+        renderer.setRenderTarget(prev);
+        renderer.state.buffers.depth.setMask(true);   // the copies write no depth: the switch back on, or the screen's clear (which obeys it) keeps the last frame's depth
         vis(false);
     };
 }
@@ -5535,6 +5543,24 @@ function shadowLayers() {
         o.layers.enable(dyn ? 1 : 2);
     });
 }
+// What never moves keeps the matrices it has. three.js recomposes every object's matrix each frame, and the bake left
+// the town's groups behind empty (3,600 of them, their meshes now in the tiles): ~1 ms a frame of matrix work for
+// nothing. Frozen: the scene and the town root (they stand still), every group with nothing drawn or lit below it, and
+// the baked tiles and their shadow stand-ins (identity matrices). What moves keeps updating itself (traffic, walkers,
+// boats, lights, the camera): a frozen parent still hands it its world matrix.
+function freezeStatic() {
+    const live = o => { let f = false; o.traverse(q => { if (q.isMesh || q.isLight || q.isPoints || q.isLine || q.isSprite || q.isCamera) f = true; }); return f; };
+    const dyn = o => { for (let q = o; q; q = q.parent) if (q.userData.dyn) return true; return false; };
+    scene.updateMatrixWorld(true);
+    scene.matrixAutoUpdate = false; world.matrixAutoUpdate = false;
+    world.traverse(o => { if (o !== world && !o.isMesh && !dyn(o) && !live(o)) o.matrixAutoUpdate = false; });
+    // and the empty ones leave the scene graph, so no frame walks them (renderer, shadow pass, matrix update): they keep
+    // the world matrix they have, which is all anyone reads from them (lamp glows hung on a post's old group)
+    const prune = o => { for (const c of o.children.slice()) { if (!c.matrixAutoUpdate && !c.isMesh && !live(c)) o.remove(c); else prune(c); } };
+    prune(world);
+    for (const t of CULL.tiles) for (const m of t.ms) m.matrixAutoUpdate = false;
+    for (const m of SHADOW.items) m.matrixAutoUpdate = false;
+}
 function bakeStatic(root) {
     root.updateMatrixWorld(true);
     const list = [];
@@ -5571,7 +5597,11 @@ function bakeStatic(root) {
 // before its first pixel would); a seen cell is asked every few frames and dropped only on an answer that says
 // hidden, a few frames after it was last seen. Without WebGL2 the cells still cut what is out of view.
 const CULL = { UP: 3.4, cells: [], tiles: [], inst: [], F: 0, cam: null, gl: null, q: false, hook: null, geo: null,
-    off: /[?&]cull=off/.test(location.search), fr: new THREE.Frustum(), pm: new THREE.Matrix4(), last: new THREE.Vector3(1e9, 0, 0), mode: '', HOLD: 8, PAD: 1, QN: 24, QF: 24, rn: 0, rf: 0, list: [], near: [], far: [], batches: [] };
+    off: /[?&]cull=off/.test(location.search), fr: new THREE.Frustum(), pm: new THREE.Matrix4(), last: new THREE.Vector3(1e9, 0, 0), mode: '', HOLD: 8, PAD: 1, QN: 24, QF: 24, RE: 4, rn: 0, rf: 0, list: [], near: [], far: [], batches: [] };
+// Safari (and every iOS browser) runs WebGL in another process and reads each query answer with a round trip that
+// waits: fewer questions a frame there, and what is in sight asked half as often (hidden cells still first)
+if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ||
+    (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|OPR|Firefox/.test(navigator.userAgent))) Object.assign(CULL, { QN: 12, QF: 6, RE: 8 });
 function cullBox(b, B, P, v, first) {
     const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
     if (first) { b[B] = b[B + 3] = x; b[B + 1] = b[B + 4] = y; b[B + 2] = b[B + 5] = z; return; }
@@ -5722,7 +5752,7 @@ function cullUpdate(cam) {
         c.inF = true;
         c.inside = c.box.containsPoint(p);
         c.draw = c.inside || !CULL.q || !c.neg || F - c.last <= CULL.HOLD;
-        if (CULL.q && !c.pend && !c.inside && (!c.draw || F - c.qF >= 4)) (c.box.distanceToPoint(p) < 40 ? CULL.near : CULL.far).push(i);
+        if (CULL.q && !c.pend && !c.inside && (!c.draw || F - c.qF >= CULL.RE)) (c.box.distanceToPoint(p) < 40 ? CULL.near : CULL.far).push(i);
     }
     // a budget of questions a frame, near and far apart, each list asked in turn
     CULL.rn = cullAsk(CULL.near, CULL.QN, CULL.rn); CULL.rf = cullAsk(CULL.far, CULL.QF, CULL.rf);
@@ -6090,6 +6120,7 @@ function skyAOStep() {
     if (!done || parPending()) return;
     if (A.u.tSkyAO.value) A.u.uSkyAO.value.w = A.k;
     try { renderer.compile(scene, camera); } catch (e) { }     // every program now, behind the loading screen, not as a stall in the first frames
+    renderer.debug.checkShaderErrors = /[?&]dev\b/.test(location.search);   // later compiles: no log reads (each waits for the GPU)
     A.reveal = 3;                                               // and the first frames (shadow maps, texture uploads) drawn under it too
 }
 function loadingDone() {
@@ -7064,7 +7095,7 @@ function init() {
     // a screen of 2x density drawn at its own resolution needs no multisampling (each pixel is a quarter of a point):
     // it would only multiply the memory and fill by four (a Retina Mac, an iPad). Screens drawn below their density keep it.
     const dpr = devicePixelRatio || 1;
-    renderer = new THREE.WebGLRenderer({ antialias: !(dpr >= 1.99 && dpr <= 2.01), powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ antialias: !(dpr >= 1.99 && dpr <= 2.01), powerPreference: 'high-performance', stencil: false });
     renderer.setSize(innerWidth, innerHeight);
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     renderer.outputEncoding = THREE.sRGBEncoding;
@@ -7118,6 +7149,11 @@ function init() {
     buildLife();
     shadowLayers();
     cullInit();
+    // alpha-tested surfaces (leaves, signs, gully covers) after every other opaque one: a fragment that may discard
+    // stops tile GPUs (Apple's) from rejecting what lies behind it before shading, so they come last (same depth
+    // test, same picture)
+    scene.traverse(o => { if (o.isMesh && !o.renderOrder && [].concat(o.material).some(m => m && m.alphaTest > 0 && !m.transparent)) o.renderOrder = 1; });
+    freezeStatic();
     fountainScale();
     skyAOHookAll();
     SKYAO.it = true; SKYAO.bake = skyAOSteps();
@@ -7220,9 +7256,28 @@ function governor(dt, t) {
         if (ms < 17.5 && ++GOV.calm >= GOV.need && GOV.lv > 0) { GOV.upAt = t; step(-1); }
     }
 }
-function animate() {
+// Frame pacing on 120 Hz screens (ProMotion Macs in Chrome, iPad Pro): the browser calls for a frame every 8.3 ms. Where
+// the town cannot be drawn that fast, frames land unevenly (8 and 17 ms mixed: judder). After three seconds of
+// missing the refresh it draws every other one instead: an even 60.
+const PACE = { last: 0, v: 1e9, half: false, skip: false, t0: 0, n: 0, bad: 0 };
+function pace(ts) {
+    const d = PACE.last ? ts - PACE.last : 0; PACE.last = ts;
+    if (d > 0 && d < 40) PACE.v = Math.min(PACE.v * 1.002, d);               // the refresh: the shortest interval seen
+    if (PACE.half) return (PACE.skip = !PACE.skip);
+    if (PACE.v > 10) return false;                                             // 60-90 Hz: every refresh
+    if (!PACE.t0) PACE.t0 = ts;
+    PACE.n++;
+    if (ts - PACE.t0 >= 1000) {
+        const m = (ts - PACE.t0) / PACE.n;                                     // how often a frame was drawn
+        PACE.bad = m > PACE.v * 1.35 ? PACE.bad + 1 : 0; PACE.t0 = ts; PACE.n = 0;
+        if (PACE.bad >= 3) PACE.half = true;
+    }
+    return false;
+}
+function animate(ts) {
     requestAnimationFrame(animate);
     if (SKYAO.it) { skyAOStep(); if (SKYAO.it && !SKYAO.reveal) return; }
+    if (ts && pace(ts)) return;
     const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
     governor(dt, t);
 

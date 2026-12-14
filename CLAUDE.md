@@ -4032,4 +4032,13 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
     moves. Sun change, first frame, > 18 m from the window: full redraw at once. Checked: after a walk the map equals
     a full redraw (0 pixels differ).
   - Walk test (SwiftShader, 80 frames): triangles 1.74 M -> 1.06 M a frame, average frame -18 %, 95th percentile -31 %.
+- Research pass 2 (Apple GPUs / Safari; sources: Apple WWDC20 10632 and Metal best practices, WebKit's GPU-process message list, MDN WebGL best practices, NVIDIA PCSS):
+  - Profile after culling: town tiles 75-85 % of a frame; of the shading, the sun's soft shadow 21-37 %, lamps ~8 %, sky light 3-7 %; parked cars are a third of all triangles (~20.6k each, 5.7k of it the cabin).
+  - Tried and dropped: min-max early-outs for the soft shadow (exact, but every receiver is its own caster in the map, so "fully lit" never holds; "fully dark" was 5 % of pixels: no gain), nearest-first opaque sort (-7 to +2 %, z-ties change pixels), a depth pre-pass (Apple GPUs remove hidden pixels themselves; it would only add vertex work there).
+  - freezeStatic (end of init): the scene, the town root, the ~3,600 groups the bake leaves empty, the tiles and their stand-ins skip three's per-frame matrix update (matrixAutoUpdate false; what moves still updates itself under a frozen parent), and the empty groups leave the scene graph (they keep their world matrices; SPR glows hung on them read those). Objects walked each frame 4,659 -> 1,047; scene.updateMatrixWorld 0.91 -> 0.03 ms.
+  - Sun shadow map in one render pass: the cached copy is laid back after a clear (tile memory, not a load of last frame's colour and depth), the target stays bound for what moves, and its depth is invalidated afterwards (not stored). The depth write switch is turned back on at the end: a clear obeys it, and the copy passes write no depth (left off, the screen's clear kept last frame's depth).
+  - Alpha-tested materials (leaves, signs, gully covers) renderOrder 1: after every other opaque draw, so a discard does not stop Apple's hidden-surface removal for the rest.
+  - Safari and every iOS browser: each occlusion answer read is a blocking round trip to the GPU process, so the budget there is 12 near + 6 far a frame and cells in sight are re-asked every 8 frames (CULL.RE; 4 elsewhere).
+  - renderer.debug.checkShaderErrors off after the load compile (?dev keeps it on); WebGL context without a stencil buffer.
+  - pace(): on screens over 100 Hz, after 3 s of frames landing slower than 1.35 refresh intervals, every other refresh is drawn (an even 60 instead of 8 / 17 ms judder).
 - Test: headless Chromium + SwiftShader screenshots (no browser test harness in the repo).
