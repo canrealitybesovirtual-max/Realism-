@@ -4083,3 +4083,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Cotswold leaded lights read as a black-and-white chessboard (1 px lead every 5 px = 40 % of the window). Now 7 px quarries (about 22 cm), oxidised grey cames, and each quarry its own crown-glass brightness.
 - Church south door: was the flat teal 'door' texture. Now ledged oak leaves (wood scan) with plank joints and iron strap hinges.
 - Bridge decks: the whole bridge was the pale wall stone, and the weathering pass put wall-top moss on the deck (read as snow). The deck faces are now paved with the street setts; the rest stays dressed stone.
+
+## Cendrevoir: Chateau du Haut-Val redesigned (build.mjs buildChateau)
+- Was three blocks with a hip roof. Now a red-sandstone ruin on the hill 650 m north: a 10 m square, 31 m keep with a corbelled parapet, merlons and slit windows; a roofless hall with two rows of empty pointed windows and gables (the west one broken); a curtain wall round the summit with a ragged top (both faces); a ruined round tower and one that kept its cone roof; a gatehouse facing the town with a pointed arch and merlons. Faces that are never seen from the town are left out; everything is hazed toward the fog colour ('hills' material). About +600 triangles (town total under the 200k budget).

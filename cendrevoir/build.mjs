@@ -559,6 +559,84 @@ function buildFeatures(A, cols, doors, plots) {
   }
 }
 
+// The Chateau du Haut-Val: a red-sandstone ruin on its vine hill, 650 m north, seen only from the town (south).
+// A tall square keep with battlements and slit windows, a roofless hall (palas) with empty windows and a broken gable,
+// a curtain wall round the summit with a ragged top, two round towers (one kept its cone roof), a gatehouse facing
+// the town. Sizes from Alsace hill castles (keeps 9-11 m square, 25-35 m tall). Faces
+// that can never be seen from the town (north) are left out; everything is hazed toward the fog colour.
+function buildChateau(A, ch, hc) {
+  const X = x => ch.x + x, Z = z => ch.z + z, g = (x, z) => P.valleyY(X(x), Z(z)), gy = g(0, 0);
+  const st = hc('#b6826a'), st2 = hc('#a37460'), dark = hc('#2b2421'), roofC = hc('#4a5560');
+  let sd = 11; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+  const Q = (a, b, c, d, col, n) => A.quad('hills', a, b, c, d, col, n);
+  // a box in castle coordinates; faces from 'tsew' (+z = south, toward the town)
+  const box = (x0, z0, x1, z1, y0, y1, col, faces = 'tsew') => abox(A, 'hills', X(x0), Z(z0), X(x1), Z(z1), y0, y1, col, faces.replace('s', 'N').replace('n', 's').replace('N', 'n'));
+  // a wall from a to b (castle x, z) with a ragged top: pieces of ~3 m, both faces, a top on each piece
+  function wall(a, b, h, t, col, ragged = 2.5) {
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(L / 3)), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, nx = uz, nz = -ux;
+    for (let i = 0; i < n; i++) {
+      const s0 = L * i / n, s1 = L * (i + 1) / n, p0 = [a[0] + ux * s0, a[1] + uz * s0], p1 = [a[0] + ux * s1, a[1] + uz * s1];
+      const top = gy + h - rnd() * ragged, yb = Math.min(g(...p0), g(...p1)) - 4;
+      const P0 = (d, y) => [X(p0[0] + nx * d), y, Z(p0[1] + nz * d)], P1 = (d, y) => [X(p1[0] + nx * d), y, Z(p1[1] + nz * d)];
+      Q(P0(0, yb), P0(0, top), P1(0, top), P1(0, yb), col, [nx, 0, nz]);
+      Q(P0(-t, yb), P0(-t, top), P1(-t, top), P1(-t, yb), mulc(col, 0.8), [-nx, 0, -nz]);
+      Q(P0(0, top), P0(-t, top), P1(-t, top), P1(0, top), mulc(col, 1.08), UP);
+      if (i + 1 < n) { const yn = top; Q(P1(0, yb), P1(0, yn), P1(-t, yn), P1(-t, yb), mulc(col, 0.9), [ux, 0, uz]); }   // the step between pieces
+    }
+  }
+  const mulc = (c, k) => c.map(v => v * k);
+  // curtain wall round the summit (clockwise from the west); the gatehouse sits in the south stretch
+  const ring = [[-24, 4], [-22, -14], [-8, -20], [14, -19], [30, -10], [32, 6], [20, 16], [6, 18], [-2, 18], [-14, 14], [-24, 4]];
+  for (let i = 0; i + 1 < ring.length; i++) if (!(ring[i][0] === 6 && ring[i + 1][0] === -2)) wall(ring[i], ring[i + 1], 9, 2, i % 3 ? st : st2);
+  // the keep (bergfried): 10 m square, 31 m, slit windows, a corbelled parapet with merlons
+  const kx0 = -11, kz0 = -9, kx1 = -1, kz1 = 1, kt = gy + 31;
+  box(kx0, kz0, kx1, kz1, gy - 5, kt, st, 'tsew');
+  box(kx0 - 0.7, kz0 - 0.7, kx1 + 0.7, kz1 + 0.7, kt - 1.2, kt, mulc(st, 1.06), 'tsewb');
+  for (let i = 0; i < 4; i++) {                                   // merlons on the three sides seen from the town
+    const u = kx0 - 0.7 + 0.4 + i * 2.95;
+    box(u, kz1 - 0.3, u + 1.8, kz1 + 0.7, kt, kt + 1.9, st, 'tsew');
+    for (const [x0, x1] of [[kx0 - 0.7, kx0 + 0.3], [kx1 - 0.3, kx1 + 0.7]]) { const v = kz0 - 0.7 + 0.4 + i * 2.95; box(x0, v, x1, v + 1.8, kt, kt + 1.9, st, 'tsew'); }
+  }
+  for (const y of [gy + 9, gy + 16, gy + 23]) for (const u of [-8.5, -6, -3.5]) {   // slits (dark, a hand's depth proud)
+    Q([X(u - 0.35), y, Z(kz1 + 0.03)], [X(u - 0.35), y + 1.8, Z(kz1 + 0.03)], [X(u + 0.35), y + 1.8, Z(kz1 + 0.03)], [X(u + 0.35), y, Z(kz1 + 0.03)], dark, [0, 0, 1]);
+    for (const xs of [kx0 - 0.03, kx1 + 0.03]) { const w = u + 9.0 - 6; Q([X(xs), y, Z(w - 0.35)], [X(xs), y + 1.8, Z(w - 0.35)], [X(xs), y + 1.8, Z(w + 0.35)], [X(xs), y, Z(w + 0.35)], dark, [Math.sign(xs - kx0 - 5), 0, 0]); }
+  }
+  // the hall (palas) along the east: roofless, two rows of empty windows, gables, the west gable broken
+  const hx0 = 6, hx1 = 27, hz0 = -14, hz1 = -2, ht = gy + 14;
+  wall([hx0, hz1], [hx1, hz1], 14, 1.6, st2, 1.2);                // south front (ragged eaves)
+  wall([hx1, hz0], [hx0, hz0], 14, 1.6, st2, 1.2);
+  for (const [x, apex] of [[hx1, 9], [hx0, 4]]) {                // gables: east whole, west broken
+    Q([X(x), gy - 4, Z(hz0)], [X(x), ht, Z(hz0)], [X(x), ht, Z(hz1)], [X(x), gy - 4, Z(hz1)], mulc(st2, 0.85), [Math.sign(x - 16), 0, 0]);
+    A.tri('hills', [X(x), ht, Z(hz0)], [X(x), ht + apex, Z((hz0 + hz1) / 2 + (apex < 6 ? 2 : 0))], [X(x), ht, Z(hz1)], mulc(st2, 0.85), [Math.sign(x - 16), 0, 0]);
+  }
+  for (const [y, hgt] of [[gy + 4, 2.4], [gy + 9.5, 2.8]]) for (let x = hx0 + 2.5; x < hx1 - 1.5; x += 3.6) {   // window openings (dark, pointed heads)
+    const zf = Z(hz1 + 0.04);
+    Q([X(x - 0.6), y, zf], [X(x - 0.6), y + hgt, zf], [X(x + 0.6), y + hgt, zf], [X(x + 0.6), y, zf], dark, [0, 0, 1]);
+    A.tri('hills', [X(x - 0.6), y + hgt, zf], [X(x), y + hgt + 0.7, zf], [X(x + 0.6), y + hgt, zf], dark, [0, 0, 1]);
+  }
+  // round towers: east ruined (ragged), south-west kept its cone roof
+  for (const [x, z, r, h, roofed] of [[31, -2, 4.2, 17, false], [-15, 13, 3.6, 15, true]]) {
+    const N = 10;
+    for (let k = 0; k < N; k++) {
+      const a0 = 2 * Math.PI * (k - 0.5) / N, a1 = 2 * Math.PI * (k + 0.5) / N, am = (a0 + a1) / 2; if (Math.sin(am) < -0.55) continue;   // the north back
+      const top = gy + h - (roofed ? 0 : rnd() * 3.5), yb = g(x, z) - 5;
+      const p0 = [X(x + r * Math.cos(a0)), Z(z + r * Math.sin(a0))], p1 = [X(x + r * Math.cos(a1)), Z(z + r * Math.sin(a1))];
+      Q([p0[0], yb, p0[1]], [p0[0], top, p0[1]], [p1[0], top, p1[1]], [p1[0], yb, p1[1]], st, [Math.cos(am), 0, Math.sin(am)]);
+      if (!roofed) Q([p0[0], top, p0[1]], [X(x + (r - 1.4) * Math.cos(a0)), top, Z(z + (r - 1.4) * Math.sin(a0))], [X(x + (r - 1.4) * Math.cos(a1)), top, Z(z + (r - 1.4) * Math.sin(a1))], [p1[0], top, p1[1]], mulc(st, 1.08), UP);
+    }
+    if (roofed) cone(A, 'hills', X(x), Z(z), r + 0.5, gy + h, gy + h + 8, N, roofC);
+    else Q([X(x - r + 1.4), gy + h - 4, Z(z)], [X(x - r + 1.4), gy + h - 4, Z(z + 0.01)], [X(x + r - 1.4), gy + h - 4, Z(z + 0.01)], [X(x + r - 1.4), gy + h - 4, Z(z)], dark, UP);
+  }
+  // gatehouse in the south wall, facing the town: a pointed arch, a slit above, merlons
+  const gx0 = -3, gx1 = 7, gz0 = 14, gz1 = 21, gt = gy + 13;
+  box(gx0, gz0, gx1, gz1, g(2, 21) - 4, gt, st, 'tsew');
+  const zf = Z(gz1 + 0.04), y0 = g(2, gz1 + 1);
+  Q([X(0.6), y0, zf], [X(0.6), y0 + 3.6, zf], [X(3.4), y0 + 3.6, zf], [X(3.4), y0, zf], dark, [0, 0, 1]);
+  A.tri('hills', [X(0.6), y0 + 3.6, zf], [X(2), y0 + 5.2, zf], [X(3.4), y0 + 3.6, zf], dark, [0, 0, 1]);
+  Q([X(1.7), gt - 5, zf], [X(1.7), gt - 3, zf], [X(2.3), gt - 3, zf], [X(2.3), gt - 5, zf], dark, [0, 0, 1]);
+  for (let u = gx0 + 0.3; u < gx1 - 1; u += 2.6) box(u, gz1 - 0.8, u + 1.6, gz1, gt, gt + 1.7, st, 'tsew');
+}
+
 // ---------------------------------------------------------------- outside the walls: fields, the canal going on, hazy hills
 function buildFar(A) {
   const R = 1500, x1 = TOWN.x1, z1 = TOWN.z1, z0 = TOWN.z0, { water, yWater, yWaterLow, yBed } = CANAL;
@@ -597,11 +675,7 @@ function buildFar(A) {
   }
   // the Chateau du Haut-Val on its hill: keep, curtain wall, a round tower
   const ch = V.chateau, gy = P.valleyY(ch.x, ch.z), hz = 0.55, cc = C('#c9bfa8').map((v, i) => v * (1 - hz) + fogC[i] * hz), rc = C('#4a5560').map((v, i) => v * (1 - hz) + fogC[i] * hz);
-  abox(A, 'hills', ch.x - 18, ch.z - 12, ch.x + 18, ch.z + 12, gy - 2, gy + 9, cc, 'tnsew');
-  abox(A, 'hills', ch.x - 7, ch.z - 7, ch.x + 7, ch.z + 7, gy - 2, gy + 26, cc, 'nsew');
-  roofOf(A, { cx: ch.x, cz: ch.z, ux: 1, uz: 0, hw: 7, hd: 7, eaves: gy + 26, roof: 'hip', pitch: 55, wall: 'hills' }, rc, cc);
-  cyl(A, 'hills', ch.x + 18, ch.z + 12, 4, gy - 2, gy + 20, 10, cc);
-  cone(A, 'hills', ch.x + 18, ch.z + 12, 4.4, gy + 20, gy + 29, 10, rc);
+  buildChateau(A, ch, h => C(h).map((v, i) => v * (1 - hz) + fogC[i] * hz));
 }
 const vnoise2 = (x, z) => Math.sin(x * 0.013 + z * 0.007) * Math.cos(z * 0.011 - x * 0.005);
 
