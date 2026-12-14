@@ -47,6 +47,7 @@ import * as P from './plan.mjs';
 import { buildTown } from './build.mjs';
 import { makeMaterials } from './tex.mjs';
 import { propGeometry } from './props.mjs';
+import { makeVibes } from './vibes.mjs';
 
 const QS = new URLSearchParams(location.search);
 const hud = document.getElementById('hud'), whereEl = document.getElementById('where'), msgEl = document.getElementById('msg');
@@ -323,8 +324,8 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
-document.getElementById('go').onclick = () => { document.getElementById('start').style.display = 'none'; canvas.requestPointerLock(); };
-canvas.addEventListener('click', () => { if (!renderer.xr.isPresenting) canvas.requestPointerLock(); });
+document.getElementById('go').onclick = () => { document.getElementById('start').style.display = 'none'; canvas.requestPointerLock(); audioOn(); };
+canvas.addEventListener('click', () => { if (!renderer.xr.isPresenting) canvas.requestPointerLock(); audioOn(); });
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; });
 addEventListener('mousemove', e => {
   if (!locked) return;
@@ -336,7 +337,7 @@ const vrBtn = document.getElementById('vr'), XR = { ctrl: [], turnArmed: true };
 if (!navigator.xr) { vrBtn.disabled = true; vrBtn.textContent = 'VR not available'; }
 else navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (!ok) { vrBtn.disabled = true; vrBtn.textContent = 'VR not available'; } });
 vrBtn.onclick = async () => {
-  try { actx ??= new (window.AudioContext || window.webkitAudioContext)(); } catch { }
+  audioOn();
   const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
   renderer.xr.setReferenceSpaceType('local-floor');
   await renderer.xr.setSession(s);
@@ -351,6 +352,8 @@ for (let i = 0; i < 2; i++) {
 }
 
 // ---------------------------------------------------------------- frame
+const VIBES = makeVibes(THREE, scene, P, T, sunDir);                     // atmosphere: light shafts, dust, footsteps, wind, water, birds, bells
+function audioOn() { try { actx ??= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); VIBES.audio(actx); } catch { } }
 const clock = new THREE.Clock(); let fpsT = 0, fpsN = 0, fps = 0;
 const wish = new THREE.Vector3(), head = new THREE.Vector3(), headQ = new THREE.Quaternion(), eul = new THREE.Euler(), desired = new THREE.Vector3();
 function frame() { step(Math.min(clock.getDelta(), 0.05)); }
@@ -392,7 +395,7 @@ function step(dt) {
   stepLeaves(dt);
   kcc.computeColliderMovement(pcol, desired);
   const mv = kcc.computedMovement();
-  if (kcc.computedGrounded()) PL.vy = 0;
+  const grounded = kcc.computedGrounded(); if (grounded) PL.vy = 0;
   PL.pos.x += mv.x; PL.pos.y += mv.y; PL.pos.z += mv.z;
   if (PL.pos.y < -30) teleport(P.START.at[0], P.START.at[1], P.START.at[2]);
   body.setNextKinematicTranslation(PL.pos);
@@ -401,6 +404,7 @@ function step(dt) {
   else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
   nearDoor();
+  VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded);
   renderer.render(scene, camera);
   fpsN++; fpsT += dt; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.style.opacity = 0;
@@ -409,7 +413,7 @@ function step(dt) {
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 renderer.setAnimationLoop(frame);
-window.__cdv = { P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__cdv = { VIBES, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

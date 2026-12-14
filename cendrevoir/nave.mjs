@@ -21,7 +21,7 @@ export function buildNave(A, cols, THREE, D, H) {
   const xs = [XW, T + bay, T + 2 * bay, T + 3 * bay, XE];    // the bay lines (transverse ribs over the piers)
 
   // ------------------------------------------------ baked light: daylight patches in the windows, candle points
-  const PATCH = [], LAMPS = [];
+  const PATCH = [], LAMPS = [], WINS = [];                 // WINS: the windows (world quads, inward normal) for the game's light shafts
   function shade(v, nx, ny, nz) {
     let day = 0, lamp = 0;
     for (const p of PATCH) {
@@ -132,6 +132,7 @@ export function buildNave(A, cols, THREE, D, H) {
   for (const r of D.lines) for (const op of r.ops) {
     if ((op.o.fill || 'glass') !== 'glass') continue;
     const us = op.poly.map(p => p[0]), vs = op.poly.map(p => p[1]), u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
+    WINS.push({ q: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => W(...at(r.F, u, v, op.depth - 0.02))), n: [-r.F.nx, -r.F.nz] });
     for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) {
       const p = at(r.F, u0 + (i + 0.5) * (u1 - u0) / 2, v0 + (j + 0.5) * (v1 - v0) / 3, op.depth);
       PATCH.push([...p, -r.F.nx, -r.F.nz, (u1 - u0) / 2 * (v1 - v0) / 3 * 0.8]);
@@ -428,7 +429,7 @@ export function buildNave(A, cols, THREE, D, H) {
   // ------------------------------------------------ what the game needs: the room, the floor, the west portal's four leaves
   const xd = wt - 0.1, h = 5.6, pw = 2.6, tr = 0.3, ow = pw - tr;          // door plane; each opening beside the trumeau
   const hinge = Z => [c.x0 + xd, 0, c.zc + Z];
-  return { id: 'eglise', name: 'Eglise Saint-Val', floor: 0, church: true,
+  return { id: 'eglise', name: 'Eglise Saint-Val', floor: 0, church: true, windows: WINS, flames: LAMPS.map(([x, y, z, k]) => [c.x0 + x, y, c.zc + z, k]),
     rect: [c.x0 + wt, c.zc - za, c.x0 + XCe + 5.4, c.zc + za],
     leaf: { door: 'eglise', hinge: hinge(-pw), w: ow, h, along: [0, 1], inward: [1, 0], col: col('#4a3524'), glass: null, bell: false, plank: true,
       pair: [{ hinge: hinge(-pw), along: [0, 1], w: ow / 2 }, { hinge: hinge(-tr), along: [0, -1], w: ow / 2 }, { hinge: hinge(tr), along: [0, 1], w: ow / 2 }, { hinge: hinge(pw), along: [0, -1], w: ow / 2 }] } };
