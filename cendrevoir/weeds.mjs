@@ -45,6 +45,7 @@ export function makeWeeds(THREE, scene, P, T, uTime) {
     sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>',
       `#include <begin_vertex>\n float ph = instanceMatrix[3].x * 0.7 + instanceMatrix[3].z * 0.4;
        transformed.xz += vec2(0.035, 0.02) * position.y * 3.0 * sin(uTime * 2.1 + ph) ;`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal); nonPerturbedNormal = normal;');   // both faces lit like the ground (DoubleSide would flip the back face's normal down)
   };
   const im = new THREE.InstancedMesh(geo, mat, pts.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
   pts.forEach(([x, y, z, r], k) => {

@@ -6,13 +6,21 @@
 // rowboat needs a ticket from the Location de barques.
 
 export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
-  const S = { wallet: P.WALLET0, bag: [], open: null, sel: 0, inside: null, said: 0, hired: false };
+  const S = { wallet: P.WALLET0, bag: [], open: null, sel: 0, inside: null, said: 0, hired: false, min: 0 };
   const euro = v => v.toFixed(2).replace('.', ',') + ' €';
   const price = s => /^\d+,\d\d$/.test(s) ? parseFloat(s.replace(',', '.')) : null;
   const listOf = sh => (Array.isArray(sh.list) ? sh.list : P.SIGNS[sh.list].list).map(([n, p]) => ({ n, p: price(p) })).filter(r => r.p !== null);
   const hour = min => (min % 1440) / 60;
-  const isOpen = (sh, min) => sh.hours.some(([a, b]) => hour(min) >= a && hour(min) < b);
-  const nextOpen = (sh, min) => { const h = hour(min), n = sh.hours.find(([a]) => a > h); return n ? n[0] : sh.hours[0][0]; };
+  // min counts from Friday 00:00 (day 0): Saturday has its own hours (default Friday's), Sunday mostly shut (sun: [] or a morning)
+  const WD = ['Friday', 'Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
+  const hoursOn = (sh, d) => { const w = ((d % 7) + 7) % 7; return w === 1 ? sh.sat ?? sh.hours : w === 2 ? sh.sun ?? [] : sh.hours; };
+  const dayOf = min => Math.floor(min / 1440);
+  const isOpen = (sh, min) => hoursOn(sh, dayOf(min)).some(([a, b]) => hour(min) >= a && hour(min) < b);
+  const nextOpen = (sh, min) => {            // 'at 09:00', 'tomorrow at 07:00' or 'Monday at 08:30'
+    const d0 = dayOf(min), h = hour(min);
+    for (let k = 0; k < 8; k++) { const n = hoursOn(sh, d0 + k).find(([a]) => k > 0 || a > h); if (n) return (k === 0 ? '' : k === 1 ? 'tomorrow ' : WD[(d0 + k) % 7] + ' ') + 'at ' + hhmm(n[0]); }
+    return 'another day';
+  };
   const hhmm = h => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
   // the shop a door or an interior belongs to (the salon's interior is 'salon', its door 'salon-the')
   const shopOf = id => P.SHOPS[id] ? id : id === 'salon-the' ? 'salon' : null;
@@ -34,7 +42,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
     const id = S.open, sh = P.SHOPS[id], L = listOf(sh);
     cx.clearRect(0, 0, 512, 384); cx.fillStyle = 'rgba(28,30,28,0.92)'; cx.fillRect(0, 0, 512, 384); cx.strokeStyle = '#c9a24a'; cx.lineWidth = 4; cx.strokeRect(6, 6, 500, 372);
     cx.fillStyle = '#f2ecd8'; cx.font = 'bold 26px serif'; cx.fillText(sh.title, 22, 44);
-    cx.font = '16px sans-serif'; cx.fillStyle = '#b9b09a'; cx.fillText(sh.keeper + ' · ' + sh.hours.map(([a, b]) => hhmm(a) + '–' + hhmm(b)).join(', '), 22, 68);
+    cx.font = '16px sans-serif'; cx.fillStyle = '#b9b09a'; cx.fillText(sh.keeper + ' · today ' + hoursOn(sh, dayOf(S.min)).map(([a, b]) => hhmm(a) + '–' + hhmm(b)).join(', '), 22, 68);
     L.forEach((r, i) => { const y = 102 + i * 30; if (i === S.sel) { cx.fillStyle = '#4a5a3a'; cx.fillRect(16, y - 21, 480, 28); }
       cx.fillStyle = '#f2ecd8'; cx.font = 'bold 18px sans-serif'; cx.fillText(r.n, 26, y); cx.textAlign = 'right'; cx.fillText(euro(r.p), 486, y); cx.textAlign = 'left'; });
     cx.fillStyle = '#e8c45a'; cx.font = 'bold 18px sans-serif'; cx.fillText('Wallet ' + euro(S.wallet), 22, 362); cx.fillStyle = '#b9b09a'; cx.font = '14px sans-serif'; cx.textAlign = 'right'; cx.fillText(note || 'choose · buy · close', 490, 362); cx.textAlign = 'left';
@@ -47,7 +55,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
     const I = T.interiors.find(x => shopOf(x.id) === id || x.id === doorId); if (I && pos.x > I.rect[0] && pos.x < I.rect[2] && pos.z > I.rect[1] && pos.z < I.rect[3] && Math.abs(pos.y - (I.floor ?? 0)) < 2.6) return true;
     return isOpen(sh, min);
   }
-  const closedMsg = (doorId, min) => { const sh = P.SHOPS[shopOf(doorId)]; return `${sh.title}: Fermé · opens at ${hhmm(nextOpen(sh, min))}`; };
+  const closedMsg = (doorId, min) => { const sh = P.SHOPS[shopOf(doorId)]; return `${sh.title}: Fermé · opens ${nextOpen(sh, min)}`; };
   // E at the counter: open the panel
   function nearKeeper(pos, min) { for (const [id, k] of Object.entries(keepers)) { if (!k.g.visible) continue; if (Math.hypot(pos.x - k.g.position.x, pos.z - k.g.position.z) < 2.8 && Math.abs(pos.y - k.g.position.y) < 1.5) return id; } return null; }
   function openPanel(id) { S.open = id; S.sel = 0; panel.visible = true; draw(); sfx.bell?.(); }
@@ -64,6 +72,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
 
   // every frame: counters open with the hours
   function update(dt, pos, min, inside, say) {
+    S.min = min;
     for (const id in keepers) keepers[id].g.visible = isOpen(keepers[id].sh, min);   // counter served in opening hours
     if (S.open && !keepers[S.open]?.g.visible) { close(); say?.('Closing time: the till is shut'); }   // the panel shuts at closing time
     const here = inside ? shopOf(inside.id) : null;

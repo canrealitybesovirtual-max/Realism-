@@ -102,7 +102,7 @@ export function buildHouses(A, cols, plots, doors, H) {
   function glazing(F, h, rd, frameCol, bars, d = 0) {
     const ht = h.y1 - h.y0, cell = bars === 'sash' ? 'winSash' : bars === 'mullion' ? 'winMul' : h.attic ? 'winAtt' : ht > 1.95 ? 'winFr4' : 'winFr3';
     cquad(cell, F, h.s0, h.s1, h.y0, h.y1, d - rd, frameCol);
-    H.windows?.push({ q: [F.W(h.s0, h.y0, d - rd + 0.012), F.W(h.s0, h.y1, d - rd + 0.012), F.W(h.s1, h.y1, d - rd + 0.012), F.W(h.s1, h.y0, d - rd + 0.012)], n: F.out, attic: !!h.attic });   // for the lit windows at night
+    H.windows?.push({ q: [F.W(h.s0, h.y0, d - rd + 0.012), F.W(h.s0, h.y1, d - rd + 0.012), F.W(h.s1, h.y1, d - rd + 0.012), F.W(h.s1, h.y0, d - rd + 0.012)], n: F.out, attic: !!h.attic, cell: CELL[cell].map(v => v / AT) });   // for the lit windows at night (cell: its glass mask in the atlas)
   }
 
   // ------------------------------------------------ roof: sloped planes over the wall rectangle, with overhangs

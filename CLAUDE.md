@@ -4067,3 +4067,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Drizzle comes from an overcast sky: no stars or sun disc through it or through thick mist (daytime returns stars / disc, weather scales them; sky veil x0.7 under rain). The clock says "Overcast, drizzle" (was "Clear, drizzle").
 - VR: the right stick no longer snap-turns while a shop's price list is open; no renderer resize while the headset presents. Phone: the full-screen request's refusal is caught.
 - Phones held upright (under 760 px wide): the clock runs across the top and the place name sits under it (they overlapped).
+
+## Cendrevoir: flaw pass 5 (visual)
+- Lit windows at night showed as flat cream blocks: the glow quad covered the frame and glazing bars. It now samples the kit atlas cell of its window (H.windows carry cell) and glows only on glass texels (alpha 250), so bars, sashes and leaded lattices stay dark against the light. 64 windows on mirrored facade frames (by the lock, south row) were wound backwards and never lit: re-wound against w.n.
+- Street-name plaques were wound into the wall (culled from the street): flipped, text reads left to right; each plaque takes the first height (3.1, 2.8, 3.45, 2.55, 3.8 m) clear of every window on its wall, else none.
+- Weed tufts: both faces keep the up normal (DoubleSide flipped the back face's normal down, so half the cards read dark).
+- Shops keep weekly hours: sat (Saturday, default Friday's) and sun (Sunday, shut unless listed: café, boulangerie, fleuriste, épicerie mornings, brasserie lunch, salon / musée afternoons, barques). DAY.week() = minutes from Friday 00:00; "Fermé · opens tomorrow at 07:00" / "opens Monday at 09:00".

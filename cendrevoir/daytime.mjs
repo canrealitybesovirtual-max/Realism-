@@ -113,5 +113,6 @@ export function makeDay(THREE, o) {
   function setTime(h, m = 0) { D.min = h * 60 + m; apply(true); }
   apply(true);
   const night = () => 1 - sm(-4, 3, D.el);               // 0 by day, 1 in the dark: the lit windows and the lamps
-  return { D, update, label, cycleSpeed, jump, setTime, night, stars, disc };
+  const week = () => D.day * 1440 + D.min;                 // minutes from Friday 00:00 (the shops' weekly hours)
+  return { D, update, label, cycleSpeed, jump, setTime, night, stars, disc, week };
 }

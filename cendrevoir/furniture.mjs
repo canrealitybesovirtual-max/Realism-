@@ -84,7 +84,12 @@ export function makeFurniture(THREE, scene, P, T) {
     for (const end of [w.pts[0], w.pts[w.pts.length - 1]]) {
       let best = null; for (const o of pl) { if (o.church || o.landmark) continue; const h = obbHit(o, end[0], end[1]); if (h.d < 9 && (!best || h.d < best.d)) best = h; }
       if (!best) continue;
-      const y = 3.1 + P.terrainY(best.px, best.pz), cxp = best.px + best.nx * 0.025, czp = best.pz + best.nz * 0.025, rx = -best.nz, rz = best.nx, W2 = 0.42, H2 = 0.06;
+      const cxp = best.px + best.nx * 0.025, czp = best.pz + best.nz * 0.025, rx = best.nz, rz = -best.nx, W2 = 0.42, H2 = 0.06, ground = P.terrainY(best.px, best.pz);
+      const clear = y => !T.windows.some(w => {          // no plaque across a window (or its frame, 12 cm round it)
+        if (Math.abs(w.n[0] * best.nx + w.n[2] * best.nz) < 0.9 || Math.abs((w.q[0][0] - cxp) * best.nx + (w.q[0][2] - czp) * best.nz) > 0.5) return false;
+        const ss = w.q.map(q => (q[0] - cxp) * rx + (q[2] - czp) * rz), ys = w.q.map(q => q[1]);
+        return Math.min(...ss) - 0.12 < W2 && Math.max(...ss) + 0.12 > -W2 && Math.min(...ys) - 0.12 < y + H2 && Math.max(...ys) + 0.12 > y - H2; });
+      const y = [3.1, 2.8, 3.45, 2.55, 3.8].map(h => h + ground).find(clear); if (y === undefined) continue;
       const u0 = (i % 2) * 0.5, v1 = 1 - Math.floor(i / 2) * 32 / pc.height, v0 = v1 - 32 / pc.height;
       const q = [[cxp - rx * W2, y - H2, czp - rz * W2, u0, v0], [cxp + rx * W2, y - H2, czp + rz * W2, u0 + 0.5, v0], [cxp + rx * W2, y + H2, czp + rz * W2, u0 + 0.5, v1], [cxp - rx * W2, y + H2, czp - rz * W2, u0, v1]];
       for (const j of [0, 1, 2, 0, 2, 3]) { pos.push(q[j][0], q[j][1], q[j][2]); uvs.push(q[j][3], q[j][4]); nor.push(best.nx, 0, best.nz); }

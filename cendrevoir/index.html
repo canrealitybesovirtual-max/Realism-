@@ -290,7 +290,7 @@ function stepLeaves(dt) {
   for (const D of LEAVES) {
     const dx = PL.pos.x - D.mid[0], dz = PL.pos.z - D.mid[1], dist = Math.hypot(dx, dz);
     // walking into the shut leaf pushes it open (either side)
-    if (D.want === 0 && dist < 0.75 && leafLevel(D) && wish.lengthSq() > 0.04 && (wish.x * -dx + wish.z * -dz) > 0) { if (SHOP.doorOK(D.L.door, DAY.D.min, PL.pos)) toggleLeaf(D, true); else if (!D.nag || performance.now() - D.nag > 3000) { D.nag = performance.now(); say(SHOP.closedMsg(D.L.door, DAY.D.min)); } }
+    if (D.want === 0 && dist < 0.75 && leafLevel(D) && wish.lengthSq() > 0.04 && (wish.x * -dx + wish.z * -dz) > 0) { if (SHOP.doorOK(D.L.door, DAY.week(), PL.pos)) toggleLeaf(D, true); else if (!D.nag || performance.now() - D.nag > 3000) { D.nag = performance.now(); say(SHOP.closedMsg(D.L.door, DAY.week())); } }
     // the closer: shut again once nobody is in its swing for a while
     if (D.want > 0 && !(D.mates?.length > 1)) { const hx = PL.pos.x - D.L.hinge[0], hz = PL.pos.z - D.L.hinge[2]; if (Math.hypot(hx, hz) > D.L.w + 0.6 || !leafLevel(D)) { if ((D.openT += dt) > 4) D.want = 0; } else D.openT = 0; }
     const sp = D.want > D.ang ? 2.2 : 1.6; D.ang += Math.sign(D.want - D.ang) * Math.min(Math.abs(D.want - D.ang), sp * dt);
@@ -360,7 +360,7 @@ function use() {
   const kp = SHOP.nearKeeper(PL.pos); if (kp && SHOP.S.inside === kp) { SHOP.openPanel(kp); return; }
   if (ROW?.canBoard(PL.pos) && !SHOP.S.hired) { say('Hire a boat first at the Location de barques (1 hour 15,00 \u20ac)'); return; }
   if (ROW?.canBoard(PL.pos)) { ROW.board(); PL.eye = ROW.boat.F - 0.14 + 0.82; PL.yaw = ROW.boat.yaw + Math.PI / 2; PL.pitch = -0.1; say(renderer.xr.isPresenting ? 'Left stick: row and turn · trigger alongside a wharf: step out' : 'W / S row · A / D turn · E alongside a wharf: step out'); return; }
-  const D = nearLeaf(); if (D) { if (D.want === 0 && !SHOP.doorOK(D.L.door, DAY.D.min, PL.pos)) { say(SHOP.closedMsg(D.L.door, DAY.D.min)); return; } toggleLeaf(D); }
+  const D = nearLeaf(); if (D) { if (D.want === 0 && !SHOP.doorOK(D.L.door, DAY.week(), PL.pos)) { say(SHOP.closedMsg(D.L.door, DAY.week())); return; } toggleLeaf(D); }
 }
 // ---------------------------------------------------------------- input: computer
 const keys = new Set(); let locked = false, showHud = true;
@@ -423,7 +423,7 @@ const SHOP = makeShops(THREE, scene, camera, P, T, { bell, coin });       // cou
 const TOUCH = makeTouch({ canvas, use, time: () => say(DAY.cycleSpeed()), fog: () => say(WEATHER.cycle()), rain: () => say(WEATHER.toggleRain()), bag: () => say(SHOP.bagText()), shopOpen: () => !!SHOP.S.open, buy: () => say(SHOP.buy()), move: d => SHOP.move(d), close: () => SHOP.close(),
   look: (dx, dy) => { PL.yaw -= dx * 0.006; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - dy * 0.006)); } });   // phone controls
 const FURN = makeFurniture(THREE, scene, P, T);                          // blade signs, street plaques, letter boxes, the Morris column, bicycles
-const NIGHT = makeNight(THREE, scene, P, T);                            // lit windows, lamp pools and halos
+const NIGHT = makeNight(THREE, scene, P, T, M);                            // lit windows, lamp pools and halos
 const WEEDS = makeWeeds(THREE, scene, P, T, M.water.userData.u.uTime);   // weeds and grass at the foot of the walls
 const POST = makePost(THREE, renderer); POST.on = !QS.has('nopost');      // grade, vignette, 15-bit dither, grain (not in the headset)
 const DAY = makeDay(THREE, { scene, sun, hemi, sky: SKY, renderer, M, lampGlass, vibes: VIBES, rig: SKYG });   // Friday 2 October 2026 from 06:30: the sun, the light, the bells
@@ -511,7 +511,7 @@ function step(dt) {
   }
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
   M.water.userData.u.uTime.value += dt; BOATS.update(dt, M.water.userData.u.uTime.value); BOATS.light(1 - 0.92 * DAY.night());
-  FURN.update(dt, M.water.userData.u.uTime.value); SHOP.update(dt, PL.pos, DAY.D.min, insideOf(PL.pos.x, PL.pos.z), say); LOCK.update(dt, PL.pos); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
+  FURN.update(dt, M.water.userData.u.uTime.value); SHOP.update(dt, PL.pos, DAY.week(), insideOf(PL.pos.x, PL.pos.z), say); LOCK.update(dt, PL.pos); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
   { const G = LOCK.S, moving = G.gate.up !== G.want.up || G.gate.low !== G.want.low || (ROW?.R.on && Math.abs(ROW.R.v) + Math.abs(ROW.R.w) > 0.05);   // gates swinging, the boat rowed: their shadows follow (4 a second)
     if (moving && (shT += dt) > 0.25 && DAY.D.el > -1) { shT = 0; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } }
   nearDoor(); TOUCH.update();

@@ -7,22 +7,24 @@
 //   and the three lamps nearest you as real point lights, so walls, trees and passers-by beside you are lit by them.
 // uNight (0 by day, 1 in the dark) and the clock come from daytime.mjs.
 
-export function makeNight(THREE, scene, P, T) {
-  const U = { uNight: { value: 0 }, uMin: { value: 390 }, uTime: { value: 0 }, uHalfH: { value: 300 }, uFog: { value: 0 }, uFogFar: { value: 900 } };   // uFog / uFogFar from weather.mjs (step 6b)
+export function makeNight(THREE, scene, P, T, M = null) {
+  const U = { uKit: { value: M?.kit?.map ?? null }, uNight: { value: 0 }, uMin: { value: 390 }, uTime: { value: 0 }, uHalfH: { value: 300 }, uFog: { value: 0 }, uFogFar: { value: 900 } };   // uFog / uFogFar from weather.mjs (step 6b)
   // ------------------------------------------------ the windows
   {
-    const pos = [], uv = [], at = [];
+    const pos = [], uv = [], at = [], ku = [];
     let sd = 41; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
     for (const w of T.windows) {
       const kind = r(), thr = Math.pow(r(), 1.6), off = 22.2 * 60 + r() * 150 + (w.attic ? -60 : 0), hue = kind < 0.07 ? 2 : kind < 0.2 ? 1 : 0;   // 2 TV, 1 fluorescent, 0 tungsten
       const lit = r() < (w.attic ? 0.35 : 0.62) ? 1 : 0;                                                                                    // some rooms stay dark all evening
-      const [a, b, c, d] = w.q;
-      for (const [p, u] of [[a, [0, 0]], [b, [0, 1]], [c, [1, 1]], [a, [0, 0]], [c, [1, 1]], [d, [1, 0]]]) { pos.push(...p); uv.push(...u); at.push(thr, off, hue + lit * 4, r()); }
+      const [a, b, c, d] = w.q, e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const inward = (e1[1] * e2[2] - e1[2] * e2[1]) * w.n[0] + (e1[0] * e2[1] - e1[1] * e2[0]) * w.n[2] < 0;   // mirrored facade frames: wind it to face the street
+      const [cx, cy, cw, ch] = w.cell ?? [0, 0, 0, 0];
+      for (const [p, u] of inward ? [[a, [0, 0]], [d, [1, 0]], [c, [1, 1]], [a, [0, 0]], [c, [1, 1]], [b, [0, 1]]] : [[a, [0, 0]], [b, [0, 1]], [c, [1, 1]], [a, [0, 0]], [c, [1, 1]], [d, [1, 0]]]) { pos.push(...p); uv.push(...u); ku.push(cx + u[0] * cw, 1 - cy - ch + u[1] * ch); at.push(thr, off, hue + lit * 4, r()); }
     }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aW', new THREE.Float32BufferAttribute(at, 4));
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aW', new THREE.Float32BufferAttribute(at, 4)); g.setAttribute('aK', new THREE.Float32BufferAttribute(ku, 2));
     const m = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: `attribute vec4 aW; uniform float uNight, uMin, uTime, uFogFar; varying vec2 vUv; varying vec3 vC; varying float vK;
-        void main() { vUv = uv; float hue = mod(aW.z, 4.0), lit = step(3.5, aW.z);
+      vertexShader: `attribute vec4 aW; attribute vec2 aK; uniform float uNight, uMin, uTime, uFogFar; varying vec2 vUv, vK2; varying vec3 vC; varying float vK;
+        void main() { vUv = uv; vK2 = aK; float hue = mod(aW.z, 4.0), lit = step(3.5, aW.z);
           float wake = 345.0 + aW.w * 130.0;                     // up between 05:45 and 08:00; to bed at aW.y (22:12 to 00:42)
           float tOn = uMin >= 720.0 ? 1.0 - smoothstep(aW.y, aW.y + 4.0, uMin) : max(1.0 - smoothstep(aW.y, aW.y + 4.0, uMin + 1440.0), smoothstep(wake, wake + 4.0, uMin));
           float on = smoothstep(aW.x * 0.85, aW.x * 0.85 + 0.08, uNight) * tOn * lit;
@@ -30,8 +32,9 @@ export function makeNight(THREE, scene, P, T) {
           vC = c; vK = on * (0.7 + 0.3 * aW.w);
           vec4 mv = modelViewMatrix * vec4(position, 1.0); vK *= exp(-max(-mv.z - 25.0, 0.0) / (uFogFar * 0.45));   // swallowed by the mist far off
           gl_Position = projectionMatrix * mv; if (vK < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
-      fragmentShader: `varying vec2 vUv; varying vec3 vC; varying float vK;
-        void main() { float curt = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x), low = 1.0 - 0.45 * vUv.y;
+      fragmentShader: `uniform sampler2D uKit; varying vec2 vUv, vK2; varying vec3 vC; varying float vK;
+        void main() { float ka = texture2D(uKit, vK2).a, glass = step(0.95, ka) * (1.0 - step(0.995, ka));   // only the glass glows: the frame and glazing bars stay dark against it
+          if (glass < 0.5) discard; float curt = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x), low = 1.0 - 0.45 * vUv.y;
           gl_FragColor = vec4(vC * vK * (0.25 + 0.75 * curt) * low * 0.85, 1.0); }` });
     const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh);
   }
