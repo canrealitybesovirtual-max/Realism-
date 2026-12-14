@@ -437,6 +437,47 @@ function buildWalls(A, cols, plots) {
     for (const [z0, z1] of [[-zn, -CANAL.water], [CANAL.water, zs]]) { abox(A, 'stone', x0, z0, x1, z1, CANAL.yBed, H, WHITE, 'tnsew'); colABox(cols, x0, z0, x1, z1, CANAL.yBed, H, 'wall'); }
     abox(A, 'stone', x0, -CANAL.water, x1, CANAL.water, -0.4, H, WHITE, 'tbew');      // over the canal
   }
+  // dressing: a crenellated parapet on the outer edge, and on the free stretches of the inner face a battered plinth,
+  // a string course under the wall-walk and buttresses every 12 m (none where a house is built against the wall)
+  const st = hexRGB('#d8d0c0'), dk = hexRGB('#b9b09f');
+  const free = (x, z) => !plots.some(p => P.inObb(p, x, z));
+  const runs = [   // [u0, u1, the inner face as (u) => [x, z], inward normal, outward normal, top(u)]
+    [-xi - t, xi + t, u => [u, -zn], [0, 1], topAt],
+    [-xi - t, xi + t, u => [u, zs], [0, -1], () => H],
+    [-zn, zs, u => [-xi, u], [1, 0], () => H],
+    [-zn, zs, u => [xi, u], [-1, 0], () => H],
+  ];
+  for (const [u0, u1, Fp, n, top] of runs) {
+    const along = Math.abs(n[0]) > 0.5 ? [0, 1] : [1, 0];
+    const at = (u, d, y) => { const [x, z] = Fp(u); return [x + n[0] * d, y, z + n[1] * d]; };
+    const box = (ua, ub, d0, d1, y0, y1, col, faces, collide) => {   // a box in (u along, d inward) coordinates
+      const a = at(ua, d0, 0), b = at(ub, d1, 0); abox(A, 'stone', Math.min(a[0], b[0]), Math.min(a[2], b[2]), Math.max(a[0], b[0]), Math.max(a[2], b[2]), y0, y1, col, faces);
+      if (collide) colABox(cols, Math.min(a[0], b[0]), Math.min(a[2], b[2]), Math.max(a[0], b[0]), Math.max(a[2], b[2]), y0, y1, 'wall dress');
+    };
+    const gateAt = u => { const [x, z] = Fp(u); return (Math.abs(z) < 21 && Math.abs(x) > 111) || plots.some(p => p.lm?.gate && P.inObb(p, x + n[0] * 0.5, z + n[1] * 0.5)) || (Math.abs(x) > 111 && Math.abs(z) < CANAL.water + 0.5); };
+    for (let u = u0; u < u1 - 0.5; u += 2) {                     // merlons: 1.2 m solid, 0.8 m crenel, on the outer 0.5 m
+      const um = Math.min(u + 1.2, u1); if (gateAt(u + 0.6)) continue;
+      const y = top(u + 0.6); box(u, um, -t, -t + 0.5, y, y + 1.05, dk, 'tnsew', false);
+    }
+    let ra = null;                                              // plinth and string course along each free stretch (one box per stretch and height)
+    const flush = ub => { if (ra === null) return; const ys = [], seg = [];
+      for (let u = ra; u < ub - 1e-6; u += 1) { const y = top(u + 0.5); if (!seg.length || Math.abs(y - ys[ys.length - 1]) > 1e-3) { seg.push(u); ys.push(y); } }
+      seg.push(ub); box(ra, ub, 0, 0.28, -0.3, 0.75, dk, 'tnsew', true);
+      for (let i = 0; i < ys.length; i++) box(seg[i], seg[i + 1], 0, 0.12, ys[i] - 0.55, ys[i] - 0.4, st, 'tbnsew', false);
+      ra = null; };
+    let uE = u0 + 0.6;
+    for (let u = u0 + 0.6; u < u1 - 0.6; u += 1, uE = u) {
+      const [x, z] = Fp(u + 0.5), ok = free(x + n[0] * 0.4, z + n[1] * 0.4) && !gateAt(u + 0.5) && top(u + 0.5) - P.terrainY(x + n[0] * 0.4, z + n[1] * 0.4) > 3;   // not along the Belvedere's low parapet
+      if (ok && ra === null) ra = u; else if (!ok) flush(u);
+    }
+    flush(uE);
+    for (let u = u0 + 8; u < u1 - 6; u += 12) {                // buttresses with a weathered (stepped) cap
+      const [x, z] = Fp(u); if (!free(x + n[0] * 0.8, z + n[1] * 0.8) || gateAt(u) || top(u) - P.terrainY(x + n[0] * 0.8, z + n[1] * 0.8) < 4 || !free(x + n[0] * 0.8 + along[0] * 0.6, z + n[1] * 0.8 + along[1] * 0.6) || !free(x + n[0] * 0.8 - along[0] * 0.6, z + n[1] * 0.8 - along[1] * 0.6)) continue;
+      const y = top(u);
+      box(u - 0.5, u + 0.5, 0, 0.75, -0.3, y - 1.3, st, 'tnsew', true);
+      box(u - 0.5, u + 0.5, 0, 0.45, y - 1.3, y - 0.75, st, 'tnsew', false);
+    }
+  }
 }
 
 // ---------------------------------------------------------------- small features and the doors
