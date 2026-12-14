@@ -195,7 +195,7 @@ const SUITES = {
       const P = kind === 'tree' ? { t: 0, r: 0.3, h: 30, y: 0 } : { ...PROP[kind], y: 0 };
       v.props.push({ ...P, x: 60, z: 0 });
       let vIn = 0, vOut = 0, broke = false; v.onBreak = () => { broke = true; };
-      run(v, 15, () => { v.in.steer = holdLine(v); const k = v.speed * KMH; v.in.throttle = k < kmh ? 0.5 : 0.08; v.in.brake = k > kmh + 2 ? 0.4 : 0; if (v.p.x < 50) vIn = k; if (v.p.x > 55 && v.p.x < 66) vOut = k; if (v.p.x > 75) return false; });
+      run(v, 25, () => { v.in.steer = holdLine(v); const k = v.speed * KMH; v.in.throttle = k < kmh ? 0.5 : 0.08; v.in.brake = k > kmh + 2 ? 0.4 : 0; if (v.p.x < 50) vIn = k; if (v.p.x > 55 && v.p.x < 66) vOut = k; if (v.p.x > 75) return false; });
       rows.push({ test: 'prop', kind, in_kmh: Math.round(vIn), out_kmh: Math.round(vOut), broke, dmg: +Math.max(...Object.values(v.damage)).toFixed(2), ok: kind === 'tree' ? !broke && vOut < 5 : kind === 'bale' && kmh < 20 ? !broke : broke });
     }
     return rows;
@@ -219,7 +219,7 @@ const SUITES = {
   // speed and a downshift that would pass the limiter
   gearbox() {
     const v = synth(flat('asphalt')); let st = run(v, 4, () => { v.in.brake = 1; }); const rev = v.gear === 0 && v.speed < -3;
-    const m = synth(flat('asphalt')); st = st === true && run(m, 30, t => { m.in.steer = holdLine(m); m.in.throttle = t < 9 ? 1 : 0; m.in.brake = t < 9 ? 0 : 0.6; if (t > 9 && m.speed * KMH < 90) return false; }) !== 'nan';
+    const m = synth(flat('asphalt')); st = st === true && run(m, 40, t => { m.in.steer = holdLine(m); m.in.throttle = t < 14 ? 1 : 0; m.in.brake = t < 14 ? 0 : 0.6; if (t > 14 && m.speed * KMH < 150) return false; }) !== 'nan';
     const g0 = m.gear, kmh = m.speed * KMH, top = [];
     for (let i = 0; i < 8; i++) { m.in.brake = 0; m.shift(-1); top.push(m.gear); m.shiftT = 0; m.update(FR); }   // hammer the downshift paddle
     return [{ test: 'gearbox', reverse_ok: rev, revSpeed_kmh: Math.round(v.speed * KMH), at_kmh: Math.round(kmh), fromGear: g0 - 1, downshifts: top.map(g => g - 1).join(' '), maxRpm: Math.round(m.rpm), ok: st === true && rev && Math.min(...top) >= 2 && top.length && top[top.length - 1] < g0 && m.rpm < TUNE.revCut + 450 }];

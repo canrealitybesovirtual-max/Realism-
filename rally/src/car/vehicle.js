@@ -54,8 +54,8 @@ export const CAR = {
   cogH: 0.5, wheelR: 0.321, wheelI: 1.15, track: 1.575, front: 1.12, rear: 1.357,
   Lmax: 0.40, Lmin: 0.16, k: [40000, 40000, 35000, 35000], cB: [3000, 3000], cR: [4700, 4700], bump: 220000, arb: [10500, 7500],
   maxSteer: 0.56, brakeT: 3400, brakeBias: 0.72, handbrakeT: 3600,
-  gears: [-3.0, 0, 2.93, 2.29, 1.79, 1.4, 1.1], final: 4.3, Ie: 0.17, clutchT: 650,
-  CdA: 0.18, ClA: 0.35,   // CdA (m^2): owner choice, far below a real R5 (about 0.78): about 240 mph stock on the longest final drive, 300+ fully upgraded
+  gears: [-3.0, 0, 2.93, 2.29, 1.79, 1.4, 1.1], final: 2.2, Ie: 0.17, clutchT: 650,
+  CdA: 0.18, ClA: 0.35,   // CdA (m^2): owner choice, far below a real R5 (about 0.78): about 235 mph stock at the rev cut in top gear, 300+ fully upgraded
   box: new THREE.Vector3(0.91, 0.72, 2.0), boxY: 0.42,   // body half extents (model: 1.82 x 3.99 m)
   // Setup and upgrade terms (src/car/setup.js). The defaults are the stock car, identical to the tuned
   // baseline: rideH raises the body on its wheels (m); toe per axle (rad, + = toe-in); gripY / gripX

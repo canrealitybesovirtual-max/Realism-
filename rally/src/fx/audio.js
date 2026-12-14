@@ -340,7 +340,7 @@ export class CarAudio {
     }
     this.prevThr = pedal;
     // ---- gearbox: whine by road speed (final drive) and input shaft, louder under load or hard overrun
-    const gr = Math.abs(C.gears?.[veh.gear] || 0), fd = C.final || 4.3, wheelHz = sp / (2 * Math.PI * WHEEL_R);
+    const gr = Math.abs(C.gears?.[veh.gear] || 0), fd = C.final || 2.2, wheelHz = sp / (2 * Math.PI * WHEEL_R);
     s(this.wh1.frequency, 40 + wheelHz * fd * PINION, 0.03); s(this.wh2.frequency, 40 + wheelHz * fd * gr * MESH * 0.5, 0.03);
     s(this.whF.frequency, 500 + wheelHz * fd * PINION * 1.2, 0.05);
     const torq = Math.max(load, lift ? 0.6 : 0) * (veh.clutch ?? 1);
