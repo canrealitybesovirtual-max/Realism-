@@ -416,6 +416,36 @@ export const INTERIORS = [{
     { k: 'rope', s: 0.3, d: 3.0, w: 2.4, dp: 0.1, h: 0.95, face: '+s' },
     { k: 'board', s: -2.445, d: 1.05, y: 1.55, w: 0.9, h: 0.85, face: '+s', cell: 4 },
   ],
+}, {
+  // The Brasserie du Quai on the south quay's corner block: the cafe's kit grown up. White marble mosaic with lozenges,
+  // tall oak panelling, dark beams; a long zinc bar with three beer towers, a red banquette under the gilt mirror,
+  // tables in white cloths laid for lunch (choucroute, flammekueche), the bill of fare on the right wall.
+  id: 'brasserie', type: 'cafe', plot: 'ilot-e-n.2', door: 'brasserie', name: 'Brasserie du Quai', wall: 0.3, hinge: -1,
+  floor: 'i_mosaic', wallCol: '#eadcc0', ceilCol: '#e2d0b0', wainscot: 1.55, lampK: 0.5,
+  counter: { s: [-5.18, 3.2], d: 11.0, deep: 0.65, h: 1.08 },
+  backbar: { d: 12.95, h: 0.92, shelves: [1.6, 2.0, 2.4] },
+  taps: [-3.6, -2.6, 0.3],
+  banquette: { s: -5.2, d: [2.0, 8.4], deep: 0.55, seat: 0.45, back: 1.0 },
+  tables: [
+    { s: -2.5, d: 0.86, kind: 'round', chairs: ['n', 's'], window: true, cloth: true, deco: 'wine' },
+    { s: 0.6, d: 0.86, kind: 'round', chairs: ['n', 's'], window: true, cloth: true, deco: 'beer' },
+    { s: 3.6, d: 0.86, kind: 'round', chairs: ['n', 's'], window: true, cloth: true, deco: 'dinner' },
+    { s: -4.25, d: 3.0, kind: 'square', chairs: ['s'], cloth: true, deco: 'dinner' },
+    { s: -4.25, d: 5.2, kind: 'square', chairs: ['s'], cloth: true, deco: 'wine' },
+    { s: -4.25, d: 7.4, kind: 'square', chairs: ['s'], cloth: true },
+    { s: -1.4, d: 4.2, kind: 'square', chairs: ['in', 'out'], cloth: true, deco: 'dinner' },
+    { s: -1.4, d: 6.8, kind: 'square', chairs: ['in', 'out'], cloth: true, deco: 'beer' },
+    { s: 1.6, d: 4.2, kind: 'square', chairs: ['in', 'out'], cloth: true, deco: 'wine' },
+    { s: 1.6, d: 6.8, kind: 'square', chairs: ['in', 'out'], cloth: true },
+    { s: 4.2, d: 3.4, kind: 'round', chairs: ['n', 'in'], cloth: true, deco: 'dinner' },
+    { s: 4.2, d: 6.0, kind: 'round', chairs: ['n', 'out'], cloth: true, deco: 'wine' },
+    { s: 2.9, d: 9.2, kind: 'round', chairs: ['n', 's'], cloth: true, deco: 'beer' },
+  ],
+  lamps: [[-2.5, 0.86], [0.6, 0.86], [3.6, 0.86], [-4.0, 3.0], [-4.0, 5.2], [-4.0, 7.4], [-1.4, 5.5], [1.6, 5.5], [4.2, 4.7], [2.9, 9.2], [-3.0, 11.3], [-0.2, 11.3], [2.2, 11.3]],
+  beams: { step: 1.2, w: 0.2, h: 0.24 },
+  doors: [{ wall: 'back', s: 4.3, w: 0.9, h: 2.1, sign: 'CUISINE', window: true }, { wall: 'right', d: 9.9, w: 0.8, h: 2.05, sign: 'WC' }],
+  mirror: { d: [2.3, 8.1], y: [1.7, 2.7] }, menu: { wall: 'right', d: 8.1, y: 1.7, w: 1.0, h: 1.25, cell: 5 }, clock: { wall: 'right', d: 2.0, y: 2.9 },
+  coat: [-4.7, 1.45], plants: [[4.75, 2.0], [-4.75, 9.6]],
 }];
 // the chalk boards (2026 prices in euros), one 1 m board each in the sign atlas (tex.mjs); cell = index here
 export const CAFE_MENU = [['CAFE', '2,20'], ['CREME', '3,80'], ['CHOCOLAT', '4,20'], ['THE', '3,50'], ['CROISSANT', '1,40'], ['PAIN CHOCO', '1,60'], ['KOUGLOF', '3,50'], ['TARTE', '4,50']];
@@ -425,6 +455,7 @@ export const SIGNS = [
   { title: 'FLEURS', list: [['ROSE', '3,50'], ['TULIPE', '1,80'], ['PIVOINE', '4,50'], ['DAHLIA', '2,90'], ['BOUQUET', '25,00'], ['ORCHIDEE', '29,00'], ['OLIVIER', '45,00'], ['COURONNE', '35,00']] },
   { title: 'EPICERIE', list: [['COMTE 18M', '26,00'], ['MUNSTER', '6,40'], ['SAUCISSON', '7,90'], ['POMMES KG', '2,80'], ['CHOUCROUTE', '4,20'], ['MIEL', '8,50'], ['RIESLING', '11,00'], ['CONFITURE', '4,90']] },
   { title: 'LA POSTE', list: [['LETTRE VERTE', '1,52'], ['LETTRE', '2,10'], ['INTERNATIONAL', '2,10'], ['RECOMMANDE', '5,95'], ['COLIS 1 KG', '8,95'], ['COLIS 5 KG', '16,90'], ['CARNET X12', '18,24'], ['ENVELOPPE', '0,60']] },
+  { title: 'DU QUAI', list: [['CHOUCROUTE', '19,50'], ['FLAMMEKUECHE', '12,00'], ['BAECKEOFFE', '21,00'], ['COQ RIESLING', '18,00'], ['MYRTILLES', '7,50'], ['BIERE 25CL', '3,80'], ['RIESLING', '5,50'], ['CAFE', '2,20']] },
 ];
 
 // Places the 1-5 keys jump to (and the start), [x, z, yaw] with yaw 0 = looking north (-z).
