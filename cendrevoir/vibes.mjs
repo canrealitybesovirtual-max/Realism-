@@ -50,7 +50,9 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
   }
   // the time of day (step 10e): where the sun is and how strong; the birds' busyness
   const DAY = { sunK: 1, birdK: 1 };
+  function setFogSun(k) { DAY.fogSun = k; }                  // weather.mjs: mist and cloud dim the sun shafts
   function setDay(sunDir, sunK, birdK, light = 1) {
+    sunK *= DAY.fogSun ?? 1;
     DAY.sunK = sunK; DAY.birdK = birdK; U.uLight.value = light;
     if (shafts) { const L2 = sunDir.clone().negate(); if (!lastL || lastL.angleTo(L2) > 0.02) buildShafts(L2); shafts.material.opacity = sunK; motes.pts.material.opacity = 0.55 * sunK; shafts.visible = motes.pts.visible = sunK > 0.01; }
   }
@@ -376,5 +378,5 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
     for (let k = 0; k < 9; k++) { const at = t + k * 0.11, o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'square'; o.frequency.value = 1400 + (k % 2) * 300;
       g.gain.setValueAtTime(lvl * 0.25, at); g.gain.exponentialRampToValueAtTime(0.001, at + 0.04); o.connect(g).connect(S.fx); o.start(at); o.stop(at + 0.05); }
   }
-  return { audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo, quack, splash, bump, creak, roar, clank, setDay, ring };
+  return { audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo, quack, splash, bump, creak, roar, clank, setDay, setFogSun, ring };
 }

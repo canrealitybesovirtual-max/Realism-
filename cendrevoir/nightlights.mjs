@@ -8,7 +8,7 @@
 // uNight (0 by day, 1 in the dark) and the clock come from daytime.mjs.
 
 export function makeNight(THREE, scene, P, T) {
-  const U = { uNight: { value: 0 }, uMin: { value: 390 }, uTime: { value: 0 }, uHalfH: { value: 300 } };
+  const U = { uNight: { value: 0 }, uMin: { value: 390 }, uTime: { value: 0 }, uHalfH: { value: 300 }, uFog: { value: 0 }, uFogFar: { value: 900 } };   // uFog / uFogFar from weather.mjs (step 6b)
   // ------------------------------------------------ the windows
   {
     const pos = [], uv = [], at = [];
@@ -21,12 +21,13 @@ export function makeNight(THREE, scene, P, T) {
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aW', new THREE.Float32BufferAttribute(at, 4));
     const m = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: `attribute vec4 aW; uniform float uNight, uMin, uTime; varying vec2 vUv; varying vec3 vC; varying float vK;
+      vertexShader: `attribute vec4 aW; uniform float uNight, uMin, uTime, uFogFar; varying vec2 vUv; varying vec3 vC; varying float vK;
         void main() { vUv = uv; float hue = mod(aW.z, 4.0), lit = step(3.5, aW.z);
           float on = smoothstep(aW.x * 0.85, aW.x * 0.85 + 0.08, uNight) * (1.0 - smoothstep(aW.y, aW.y + 4.0, uMin)) * lit;
           vec3 c = hue > 1.5 ? vec3(0.45, 0.6, 1.0) * (0.6 + 0.4 * sin(uTime * 7.0 + aW.w * 40.0) * sin(uTime * 2.3 + aW.w * 9.0)) : hue > 0.5 ? vec3(0.85, 0.92, 0.95) : vec3(1.0, 0.68, 0.32);
           vC = c; vK = on * (0.7 + 0.3 * aW.w);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); if (vK < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
+          vec4 mv = modelViewMatrix * vec4(position, 1.0); vK *= exp(-max(-mv.z - 25.0, 0.0) / (uFogFar * 0.45));   // swallowed by the mist far off
+          gl_Position = projectionMatrix * mv; if (vK < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
       fragmentShader: `varying vec2 vUv; varying vec3 vC; varying float vK;
         void main() { float curt = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x), low = 1.0 - 0.45 * vUv.y;
           gl_FragColor = vec4(vC * vK * (0.25 + 0.75 * curt) * low * 0.85, 1.0); }` });
@@ -45,8 +46,9 @@ export function makeNight(THREE, scene, P, T) {
     // halos: points at the lanterns, a soft glow a metre and a half across, more than a little haze in the October night
     const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap(([x, y, z]) => [x, y + 4.03, z]), 3));
     const hm = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: `uniform float uNight, uHalfH; varying float vK; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
-        gl_PointSize = 2.4 * projectionMatrix[1][1] * uHalfH / -mv.z; vK = uNight; }`,
+      vertexShader: `uniform float uNight, uHalfH, uFog, uFogFar; varying float vK; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
+        gl_PointSize = (2.4 + 4.5 * uFog) * projectionMatrix[1][1] * uHalfH / -mv.z;              // the mist swells the halos
+        vK = uNight * (1.0 + 0.5 * uFog) * exp(-max(-mv.z - 10.0, 0.0) / (uFogFar * 0.4)); }`,
       fragmentShader: `varying float vK; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard; float a = pow(1.0 - r, 2.5) * 0.9 + smoothstep(0.25, 0.0, r) * 0.8;
         gl_FragColor = vec4(vec3(1.0, 0.78, 0.48) * a * vK, 1.0); }` });
     const halos = new THREE.Points(hg, hm); halos.frustumCulled = false; halos.renderOrder = 8; scene.add(halos);
@@ -60,5 +62,6 @@ export function makeNight(THREE, scene, P, T) {
     if ((U.t = (U.t || 0) + dt) > 0.5 || !near.length) { U.t = 0; near = lamps.map((l, i) => [Math.hypot(l[0] - pos.x, l[2] - pos.z), i]).sort((a, b) => a[0] - b[0]).slice(0, 3); }
     near.forEach(([d, i], k) => { const [x, y, z] = lamps[i]; real[k].position.set(x, y + 3.9, z); real[k].intensity = night * 14; });
   }
-  return { update };
+  function setFog(k, far) { U.uFog.value = k; U.uFogFar.value = far; }
+  return { update, setFog };
 }

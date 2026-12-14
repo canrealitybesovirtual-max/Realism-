@@ -36,8 +36,8 @@
   <h2>Step 1 of 10 · the first town, blocked out</h2>
   <p>The whole canal town from the plan: quays and wharves, three bridges you can walk under, wharf stairs, the lock, Le Petrin Square and its bell tower, Cotswold Lane, Old Well Court, Misty Avenue to the yellow villa, and the Belvedere terrace. Buildings are plain blocks for now; the 16 doors are marked. Walk it and tell me what feels wrong.</p>
   <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · mouse look · <kbd>1</kbd>–<kbd>5</kbd> quay, square, Cotswold Lane, avenue, Belvedere · <kbd>P</kbd> pixel view on/off · <kbd>O</kbd> film look · <kbd>H</kbd> stats</p>
-  <p>Friday 2 October 2026 from 06:30: <kbd>T</kbd> time speed · <kbd>[</kbd> <kbd>]</kbd> half an hour back / on · <kbd>E</kbd> at a counter: buy · <kbd>B</kbd> your bag. Quest: left stick walk (click it to run), right stick turn, Y time speed.</p>
-  <p>Phone: left thumb stick walk (push it all the way to run), drag to look; USE / TIME / BAG / RUN buttons.</p>
+  <p>Friday 2 October 2026 from 06:30: <kbd>T</kbd> time speed · <kbd>[</kbd> <kbd>]</kbd> half an hour back / on · <kbd>E</kbd> at a counter: buy · <kbd>B</kbd> your bag. Weather: <kbd>F</kbd> mist (auto / clear / light / dense / pea-soup) · <kbd>R</kbd> drizzle · <kbd>M</kbd> moods (Bleak Mist, Slate Dusk, Foggy Night). Quest: left stick walk (click it to run), right stick turn, Y time speed, left grip mist, B drizzle.</p>
+  <p>Phone: left thumb stick walk (push it all the way to run), drag to look; USE / TIME / BAG / RUN / MIST / RAIN buttons.</p>
   <div class="row"><button id="go">Walk (computer)</button><button id="vr" class="alt">Enter VR</button></div>
 </div></div>
 <script type="importmap">
@@ -64,6 +64,7 @@ import { makeTouch } from './touch.mjs';
 import { makePost } from './post.mjs';
 import { addDetail } from './detail.mjs';
 import { makeWeeds } from './weeds.mjs';
+import { makeWeather } from './weather.mjs';
 
 const QS = new URLSearchParams(location.search);
 const TOUCHDEV = QS.has('touch') || (matchMedia('(pointer: coarse)').matches && 'ontouchstart' in window);   // a phone or tablet
@@ -369,6 +370,9 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyE') use();
   if (e.code === 'KeyB') say(SHOP.bagText());
   if (e.code === 'KeyT') say(DAY.cycleSpeed());
+  if (e.code === 'KeyF') say(WEATHER.cycle());
+  if (e.code === 'KeyR') say(WEATHER.toggleRain());
+  if (e.code === 'KeyM') say(WEATHER.mood(DAY));
   if (e.code === 'BracketLeft') say(DAY.jump(-30));
   if (e.code === 'BracketRight') say(DAY.jump(30));
   if (e.code === 'KeyH') { showHud = !showHud; hud.style.display = showHud ? '' : 'none'; }
@@ -410,20 +414,21 @@ world.step();                                                            // (sce
 const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt);     // atmosphere: light shafts, dust, footsteps, wind, water, birds, bells
 const BOATS = makeBoats(THREE, scene, P);                                // boats moored at the wharves
 const SHOP = makeShops(THREE, scene, camera, P, T, { bell, coin });       // counters, hours, prices, wallet, bag (no people)
-const TOUCH = makeTouch({ canvas, use, time: () => say(DAY.cycleSpeed()), bag: () => say(SHOP.bagText()), shopOpen: () => !!SHOP.S.open, buy: () => say(SHOP.buy()), move: d => SHOP.move(d), close: () => SHOP.close(),
+const TOUCH = makeTouch({ canvas, use, time: () => say(DAY.cycleSpeed()), fog: () => say(WEATHER.cycle()), rain: () => say(WEATHER.toggleRain()), bag: () => say(SHOP.bagText()), shopOpen: () => !!SHOP.S.open, buy: () => say(SHOP.buy()), move: d => SHOP.move(d), close: () => SHOP.close(),
   look: (dx, dy) => { PL.yaw -= dx * 0.006; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - dy * 0.006)); } });   // phone controls
 const FURN = makeFurniture(THREE, scene, P, T);                          // blade signs, street plaques, letter boxes, the Morris column, bicycles
 const NIGHT = makeNight(THREE, scene, P, T);                            // lit windows, lamp pools and halos
 const WEEDS = makeWeeds(THREE, scene, P, T, M.water.userData.u.uTime);   // weeds and grass at the foot of the walls
 const POST = makePost(THREE, renderer); POST.on = !QS.has('nopost');      // grade, vignette, 15-bit dither, grain (not in the headset)
 const DAY = makeDay(THREE, { scene, sun, hemi, sky: SKY, renderer, M, lampGlass, vibes: VIBES, rig });   // Friday 2 October 2026 from 06:30: the sun, the light, the bells
+const WEATHER = makeWeather(THREE, { scene, renderer, M, rig, sun, hemi, camera, P, night: NIGHT, vibes: VIBES, phone: TOUCHDEV });   // mist levels and drizzle (after daytime each frame)
 const LOCK = makeLock(THREE, scene, P, M, { creak: VIBES.creak, clank: VIBES.clank, roar: VIBES.roar });   // the working lock
 const ROW = makeRowing(THREE, scene, P, BOATS, { splash: VIBES.splash, bump: VIBES.bump, creak: VIBES.creak }, LOCK);   // the hire rowboat you can take out
 const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, coo: VIBES.coo, quack: VIBES.quack, splash: VIBES.splash }, BOATS.list);   // pigeons on the squares, ducks on the canal
 const _dbs = new THREE.Vector2();
 // the ground's height under (x, z): a ray down through the colliders (leaf drifts lie on the pavement, not the street)
 function groundAt(x, z) { const h = world.castRay(new RAPIER.Ray({ x, y: 8, z }, { x: 0, y: -1, z: 0 }), 20, true, undefined, undefined, pcol); return h ? 8 - h.timeOfImpact : P.terrainY(x, z); }
-function audioOn() { try { actx ??= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); VIBES.audio(actx); } catch { } }
+function audioOn() { try { actx ??= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); VIBES.audio(actx); WEATHER.audio(actx); } catch { } }
 const clock = new THREE.Clock(); let fpsT = 0, fpsN = 0, fps = 0;
 const wish = new THREE.Vector3(), head = new THREE.Vector3(), headQ = new THREE.Quaternion(), eul = new THREE.Euler(), desired = new THREE.Vector3();
 function frame() { step(Math.min(clock.getDelta(), 0.05)); }
@@ -443,6 +448,7 @@ function step(dt) {
         if (gp.buttons[3]?.pressed) speed = 2.6;
         const yb = !!gp.buttons[5]?.pressed; if (yb && !XR.yb) say(DAY.cycleSpeed() + ' (' + DAY.label() + ')'); XR.yb = yb;
         const xb = !!gp.buttons[4]?.pressed; if (xb && !XR.xb) say(SHOP.bagText()); XR.xb = xb;
+        const lg = !!gp.buttons[1]?.pressed; if (lg && !XR.lg) say(WEATHER.cycle()); XR.lg = lg;
       } else {
         if (Math.abs(ax) > 0.7 && XR.turnArmed) {          // 30 degree snap turn about the head
           XR.turnArmed = false; headW(head); const a = -Math.sign(ax) * Math.PI / 6;
@@ -450,6 +456,7 @@ function step(dt) {
         }
         if (Math.abs(ax) < 0.3) XR.turnArmed = true;
         const trig = !!gp.buttons[0]?.pressed; if (trig && !XR.trig) use(); XR.trig = trig;
+        const bb = !!gp.buttons[5]?.pressed; if (bb && !XR.bb && !SHOP.S.open) say(WEATHER.toggleRain()); XR.bb = bb;
         if (SHOP.S.open) { const st = Math.abs(ay) > 0.6 ? Math.sign(ay) : 0; if (st && st !== XR.sel) SHOP.move(st); XR.sel = st; if (gp.buttons[1]?.pressed) SHOP.close(); }
       }
     }
@@ -494,17 +501,17 @@ function step(dt) {
   nearDoor(); TOUCH.update();
   LIFE.update(dt, PL.pos, speed > 2 && wish.lengthSq() > 0.1);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
-  DAY.update(dt); NIGHT.update(dt, PL.pos, DAY.night(), DAY.D.min, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
+  const min0 = DAY.D.min; DAY.update(dt); WEATHER.update(dt, PL.pos, !!insideOf(PL.pos.x, PL.pos.z), DAY.D.min, DAY.night(), ((DAY.D.min - min0) + 1440) % 1440); NIGHT.update(dt, PL.pos, DAY.night(), DAY.D.min, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   if (!window.__noRender) { const nk = DAY.night(); POST.U.uNight.value = nk; POST.U.uWarm.value = Math.max(0, 1 - Math.abs(DAY.D.el - 6) / 10) * (1 - nk); POST.sun(DAY.D.sunDir, Math.max(0, Math.min(1, (DAY.D.el + 1) / 4)), sun.color); POST.render(scene, camera, dt); }           // (tests step the world without drawing)
   fpsN++; fpsT += dt; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.style.opacity = 0;
   const here = whereIs(PL.pos.x, PL.pos.z, PL.pos.y); if (whereEl.textContent !== here) whereEl.textContent = here;
-  const ck = DAY.label() + ' \u00b7 ' + SHOP.euro(SHOP.S.wallet); if (clockEl.textContent !== ck) clockEl.textContent = ck;
+  const ck = DAY.label() + ' \u00b7 ' + WEATHER.label() + ' \u00b7 ' + SHOP.euro(SHOP.S.wallet); if (clockEl.textContent !== ck) clockEl.textContent = ck;
   if (showHud && !xr) hud.textContent = `draws ${POST.stat.calls} · tris ${(POST.stat.triangles / 1000).toFixed(1)}k · ${fps.toFixed(0)} fps${pixel ? ' · pixel view' : ''}\n` +
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 renderer.setAnimationLoop(frame);
-window.__cdv = { SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__cdv = { WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

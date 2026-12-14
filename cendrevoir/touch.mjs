@@ -1,6 +1,6 @@
 // Cendrevoir: phone and tablet controls. A thumb stick bottom left walks (push it far to run); drag anywhere on the
 // right of the screen to look; buttons on the right: USE (doors, counters, the boat, the lock posts), TIME (speed),
-// BAG. While a shop's panel is open the buttons become up / down / BUY / CLOSE. Rowing: the stick rows and turns.
+// BAG, MIST (fog level), RAIN (drizzle on/off). While a shop's panel is open the buttons become up / down / BUY / CLOSE. Rowing: the stick rows and turns.
 
 export function makeTouch(o) {
   const T = { on: false, x: 0, y: 0, run: false };
@@ -19,6 +19,8 @@ export function makeTouch(o) {
     el.use = btn('tcUse', 'USE', '6vmin', '4vmin', () => o.shopOpen() ? o.buy() : o.use());
     el.time = btn('tcTime', 'TIME', '26vmin', '4vmin', () => o.shopOpen() ? o.move(-1) : o.time());
     el.bag = btn('tcBag', 'BAG', '6vmin', '24vmin', () => o.shopOpen() ? o.close() : o.bag());
+    el.fog = btn('tcFog', 'MIST', '46vmin', '4vmin', () => { if (!o.shopOpen()) o.fog?.(); });
+    el.rain = btn('tcRain', 'RAIN', '46vmin', '24vmin', () => { if (!o.shopOpen()) o.rain?.(); });
     el.run = btn('tcRun', 'RUN', '26vmin', '24vmin', b => { if (o.shopOpen()) { o.move(1); return; } T.run = !T.run; b.style.background = T.run ? 'rgba(217,164,65,.55)' : ''; });
     // the stick
     let sid = null, cx = 0, cy = 0;

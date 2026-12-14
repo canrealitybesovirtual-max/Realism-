@@ -364,20 +364,30 @@ export function makeMaterials(THREE, renderer, P = null) {
   // moving water (step 8a): the surface is bent by six travelling wave trains (long swell along the canal, short
   // wind ripples, a cross chop off the walls) so the sun's glints run and break; seen at a slant it mirrors the sky
   // (Fresnel), looking down it shows its dark green depth; sparkles where the waves face the sun. uTime / uSun from the game.
-  const WU = { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0.4, 0.5, -0.3) }, uSkyTop: { value: new THREE.Color(0x6f88a3) }, uSkyHor: { value: new THREE.Color(0xc4ccd0) }, uSunCol: { value: new THREE.Color(0xffe3c4) }, uQuay: { value: new THREE.Vector3(8.6, 21, 15) } };
+  const WU = { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0.4, 0.5, -0.3) }, uSkyTop: { value: new THREE.Color(0x6f88a3) }, uSkyHor: { value: new THREE.Color(0xc4ccd0) }, uSunCol: { value: new THREE.Color(0xffe3c4) }, uQuay: { value: new THREE.Vector3(8.6, 21, 15) }, uRain: { value: 0 } };
   M.water.userData.u = WU;
   M.water.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, WU);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vWPos; uniform float uTime; uniform vec3 uSun, uSkyTop, uSkyHor, uSunCol, uQuay;
+      varying vec3 vWPos; uniform float uTime, uRain; uniform vec3 uSun, uSkyTop, uSkyHor, uSunCol, uQuay;
+      float rh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      vec2 rings(vec2 p, float t) {         // drizzle: each 0.45 m cell gets a drop now and then, its ring spreading and fading
+        vec2 g = vec2(0.0);
+        for (int l = 0; l < 2; l++) { vec2 q = p / 0.45 + float(l) * vec2(0.37, 0.71), c = floor(q), f = fract(q) - 0.5;
+          float h = rh(c + float(l) * 13.1), ph = fract(t * (0.55 + 0.4 * h) + h * 7.0);
+          vec2 o = vec2(rh(c + 3.7), rh(c + 8.1)) * 0.4 - 0.2, dd = f - o; float r = length(dd), R = ph * 0.48;
+          float w = exp(-pow((r - R) * 26.0, 2.0)) * (1.0 - ph) * (1.0 - ph);
+          g += (r > 1e-3 ? dd / r : vec2(0.0)) * sin((r - R) * 55.0) * w * 0.9; }
+        return g; }
       vec3 wN(vec2 p, float t) {            // sum of wave trains: returns the world normal
         vec2 g = vec2(0.0);
         vec4 W[6]; W[0] = vec4(1.0, 0.08, 0.55, 0.020); W[1] = vec4(0.9, 0.4, 1.3, 0.016); W[2] = vec4(0.6, -0.8, 2.3, 0.011);
         W[3] = vec4(-0.3, 1.0, 3.7, 0.008); W[4] = vec4(0.95, -0.3, 6.1, 0.006); W[5] = vec4(-0.7, -0.7, 9.3, 0.004);
         for (int i = 0; i < 6; i++) { vec2 d = normalize(W[i].xy); float k = W[i].z, sp = sqrt(9.81 / k) * 0.35;
           g += d * k * W[i].w * cos(dot(d, p) * k - t * sp * k + float(i) * 1.7); }
+        if (uRain > 0.01) g += rings(p, t) * uRain;
         return normalize(vec3(-g.x, 1.0, -g.y)); }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec3 nW = wN(vWPos.xz, uTime); normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);`)
@@ -392,7 +402,7 @@ export function makeMaterials(THREE, renderer, P = null) {
         gl_FragColor.rgb = mix(gl_FragColor.rgb * 0.85, sky, clamp(fr * 0.8, 0.0, 0.5)) + uSunCol * glint * 2.2;
         gl_FragColor.a = mix(opacity, 1.0, fr); }`);
   };
-  M.water.customProgramCacheKey = () => 'water8a';
+  M.water.customProgramCacheKey = () => 'water6b';
   M.bark = new THREE.MeshLambertMaterial({ map: tex.barkp });
   M.leafp = new THREE.MeshLambertMaterial({ map: tex.leafp, alphaTest: 0.5, side: THREE.DoubleSide });
   M.leaf = new THREE.MeshLambertMaterial({ map: tex.leaf });
@@ -421,9 +431,11 @@ function weathering(THREE, M, P) {
   const N = 128, T0 = P.TOWN, w = T0.x1 - T0.x0 + 40, h = T0.z1 - T0.z0 + 40, data = new Uint8Array(N * N * 4);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = T0.x0 - 20 + (i + 0.5) / N * w, z = T0.z0 - 20 + (j + 0.5) / N * h; const v = Math.max(0, Math.min(255, Math.round((P.terrainY(x, z) + 8) / 24 * 255))); data.set([v, v, v, 255], (j * N + i) * 4); }
   const ter = new THREE.DataTexture(data, N, N); ter.magFilter = ter.minFilter = THREE.LinearFilter; ter.needsUpdate = true;
-  const U = { uTer: { value: ter }, uTerB: { value: new THREE.Vector4(T0.x0 - 20, T0.z0 - 20, 1 / w, 1 / h) }, uCanal: { value: new THREE.Vector4(P.CANAL.water, P.CANAL.wharf + 0.5, P.CANAL.yWharf, P.CANAL.yWater) } };
+  const U = { uTer: { value: ter }, uTerB: { value: new THREE.Vector4(T0.x0 - 20, T0.z0 - 20, 1 / w, 1 / h) }, uCanal: { value: new THREE.Vector4(P.CANAL.water, P.CANAL.wharf + 0.5, P.CANAL.yWharf, P.CANAL.yWater) },
+    uWet: { value: 0 }, uWetSky: { value: new THREE.Color(0xa9b5be) } };          // step 6b: drizzle wets the town (weather.mjs)
+  M.weatherU = U;
   const GL = `
-    uniform sampler2D uTer; uniform vec4 uTerB, uCanal; varying vec3 vWW, vWN;
+    uniform sampler2D uTer; uniform vec4 uTerB, uCanal; uniform float uWet; uniform vec3 uWetSky; varying vec3 vWW, vWN;
     float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }
     vec3 weather(vec3 c) {
@@ -452,8 +464,25 @@ function weathering(THREE, M, P) {
     #else
       k *= 0.84 + 0.22 * wn(p.xz * 0.38 + 5.0);                                                            // trodden, damp and dirty patches
       c = mix(c, c * vec3(0.8, 0.86, 0.72), smoothstep(0.62, 0.9, wn(p.xz * 2.3)) * 0.4);
+      k *= 1.0 - uWet * (0.3 + 0.12 * wn(p.xz * 0.7 + 2.0));                                               // wet stone darkens
+    #endif
+    #if WK == 0
+      k *= 1.0 - uWet * wall * (0.12 + 0.16 * st + 0.1 * sp);                                              // rain-soaked walls, streaks darkest
+    #elif WK == 1
+      k *= 1.0 - 0.16 * uWet;
     #endif
       return c * k;
+    }
+    vec3 wetSheen(vec3 col) {                // wet ground mirrors the sky at a slant; puddles in the hollows mirror it more
+    #if WK == 2
+      if (uWet < 0.01) return col;
+      vec3 p = floor(vWW * 16.0) / 16.0, V = normalize(cameraPosition - vWW);
+      float pud = smoothstep(0.64, 0.86, wn(p.xz * 0.45 + 9.0)) * smoothstep(0.3, 1.0, uWet);
+      float fr = 0.02 + 0.98 * pow(1.0 - max(V.y, 0.0), 5.0);
+      return mix(col, uWetSky * 0.8, clamp(uWet * fr * (0.22 + 0.5 * pud), 0.0, 0.42));
+    #else
+      return col;
+    #endif
     }`;
   const kinds = { brick: 0, quay: 0, stone: 0, plaster: 0, sandstone: 0, roof: 1, glaze: 1, setts: 2, flags: 2, wharf: 2 };
   for (const [k, wk] of Object.entries(kinds)) {
@@ -463,8 +492,9 @@ function weathering(THREE, M, P) {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWW, vWN;')
         .replace('#include <project_vertex>', '#include <project_vertex>\nvWW = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = mat3(modelMatrix) * objectNormal;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GL)
-        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);');
+        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);')
+        .replace('#include <fog_fragment>', 'gl_FragColor.rgb = wetSheen(gl_FragColor.rgb);\n#include <fog_fragment>');
     };
-    m.customProgramCacheKey = () => 'weather' + wk;
+    m.customProgramCacheKey = () => 'weather6b' + wk;
   }
 }
