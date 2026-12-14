@@ -275,7 +275,7 @@ for (const I of P.INTERIORS ?? []) {
   const hw = across ? pl.hd : pl.hw, depth = 2 * (across ? pl.hw : pl.hd), sMax = hw - I.wall, dMax = I.back ?? depth - I.wall;
   const want = (dr.p[0] - pl.cx) * r[0] + (dr.p[1] - pl.cz) * r[1], nb = Math.max(1, Math.round(2 * hw / P.KIT[pl.style].bay)), bw = 2 * hw / nb;
   const ds = dr.kind === 'house' ? -hw + (Math.max(0, Math.min(nb - 1, Math.floor((want + hw) / bw))) + 0.5) * bw : Math.max(-hw + 1.02, Math.min(hw - 1.02, want));   // a house door sits in its window bay
-  const hinge = ds + I.hinge * 0.525, swing = [Math.min(hinge, hinge - I.hinge * 1.1), Math.max(hinge, hinge - I.hinge * 1.1), 0, 1.15];
+  const f0 = I.front ?? 0, hinge = ds + I.hinge * 0.525, swing = [Math.min(hinge, hinge - I.hinge * 1.1), Math.max(hinge, hinge - I.hinge * 1.1), f0 > 0.5 ? f0 - 0.1 : 0, (f0 > 0.5 ? f0 - 0.1 : 0) + 1.15];   // a leaf at the inner face of a thick wall swings from there
   const hit = (a, b) => a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3];
   if (I.type === 'cafe') {
     if (I.counter.h < 1.05 || I.counter.h > 1.1) fail('counter height', I.id, I.counter.h);

@@ -1306,10 +1306,62 @@ export function buildInterior(A, cols, I, S, H) {
         colT(S2, -0.17, 0.17, 0, 0.66, -0.17, 0.17, 'stool'); }
       colT(T, -r, r, 0, h, -r, r, 'cask table');
     }
+    // ================================================ the rowing-boat hire
+    // ---- a clinker rowboat upturned on two trestles: lofted sections from a pointed bow to a transom, white topsides,
+    // a red-brown bottom (on top now), lapped plank lines, an oak gunwale and keel; the inside (seen from below) bare wood
+    function hull(it, T, w2, z0, z1) {
+      const L = it.dp, B = it.w, D = 0.5, y0 = it.h - D, ns = 10, nj = 7, WHT = C('#e8e4da'), RED = C('#8a3a2a'), IN = mulc(OAK, 0.7);
+      for (const z of [-L * 0.28, L * 0.28]) {                                                              // trestles: a beam on splayed legs
+        box(T, 'i_plain', -w2 - 0.1, w2 + 0.1, y0 - 0.1, y0, z - 0.05, z + 0.05, mulc(OAK, 0.8), 'tbzZxX');
+        for (const sg of [-1, 1]) quad('i_plain', PT(T, sg * (w2 - 0.05), y0 - 0.1, z), PT(T, sg * (w2 + 0.12), 0, z), PT(T, sg * (w2 + 0.05), 0, z), PT(T, sg * (w2 - 0.12), y0 - 0.1, z), mulc(OAK, 0.75), DT(T, 0, 0, 1));
+        colT(T, -w2 - 0.12, w2 + 0.12, 0, y0, z - 0.06, z + 0.06, 'trestle'); }
+      const half = t => B / 2 * (t < 0 ? Math.pow(1 - Math.pow(-t, 1.7), 0.75) : 0.72 + 0.28 * Math.pow(1 - t * t, 0.5));   // t -1 bow .. 1 transom
+      const P2 = (t, j, inside = 0) => { const ph = j / (nj - 1) * Math.PI / 2, b = half(t) - inside, dd = D * (t < -0.9 ? 1 - (-t - 0.9) * 2 : 1) - inside;
+        return [Math.cos(ph) ** 0.7 * b, y0 + Math.sin(ph) * dd, t * L / 2]; };
+      for (let i = 0; i < ns; i++) for (let j = 0; j < nj - 1; j++) for (const sg of [-1, 1]) {
+        const ta = -1 + 2 * i / ns, tb = -1 + 2 * (i + 1) / ns, ph = (j + 0.5) / (nj - 1) * Math.PI / 2, col = j >= 3 ? RED : (j % 2 ? WHT : mulc(WHT, 0.9));
+        const q = (t, jj, ins) => { const [x, y, z] = P2(t, jj, ins); return PT(T, sg * x, y, z); };
+        quad('i_plain', q(ta, j, 0), q(tb, j, 0), q(tb, j + 1, 0), q(ta, j + 1, 0), col, DT(T, sg * Math.cos(ph), Math.sin(ph), 0));
+        quad('i_plain', q(ta, j, 0.015), q(tb, j, 0.015), q(tb, j + 1, 0.015), q(ta, j + 1, 0.015), IN, DT(T, -sg * Math.cos(ph), -Math.sin(ph), 0));
+      }
+      for (const sg of [-1, 1]) for (let i = 0; i < ns; i++) { const ta = -1 + 2 * i / ns, tb = -1 + 2 * (i + 1) / ns, [xa, , za] = P2(ta, 0), [xb, , zb] = P2(tb, 0);   // gunwale
+        quad('i_plain', PT(T, sg * xa, y0 - 0.04, za), PT(T, sg * xb, y0 - 0.04, zb), PT(T, sg * xb, y0 + 0.02, zb), PT(T, sg * xa, y0 + 0.02, za), mulc(OAK, 0.9), DT(T, sg, 0, 0)); }
+      const tr = P2(1, 0), ttop = P2(1, nj - 1);                                                                          // the transom, varnished
+      quad('i_plain', PT(T, -tr[0], y0, L / 2), PT(T, tr[0], y0, L / 2), PT(T, 0.02, ttop[1], L / 2), PT(T, -0.02, ttop[1], L / 2), OAK, DT(T, 0, 0, 1));
+      box(T, 'i_plain', -0.03, 0.03, y0 + D - 0.01, y0 + D + 0.05, -L / 2 + 0.25, L / 2, mulc(OAK, 0.6), 'tzZxX');                  // keel
+      cyl(T, 'i_plain', w2 + 0.35, -0.6, 0.08, 0.08, 0, 0.18, 8, C('#4a5a3a'), 't');                                              // a tin of varnish and a brush
+      box(T, 'i_plain', w2 + 0.3, w2 + 0.42, 0.18, 0.2, -0.62, -0.58, C('#c8a060'), 'tzZxX');
+      colT(T, -w2, w2, y0 - 0.1, it.h, -L / 2, L / 2, 'rowboat');
+    }
+    // ---- oars and paddles racked flat on iron brackets out of the wall, blades painted with the hire's colours
+    function oars(it, T, w2, z0, z1) {
+      const IRN = C('#2e2a26'), BLU = C('#2e5a8a');
+      for (const x of [-w2 + 0.3, 0, w2 - 0.3]) for (const y of [0.55, 0.9, 1.25]) box(T, 'i_plain', x - 0.02, x + 0.02, y - 0.02, y, z0, z1, IRN, 'tbzxX');
+      for (const y of [0.55, 0.9, 1.25]) for (let k = 0; k < 3; k++) { const z = z0 + 0.06 + k * 0.1, xo = (k % 2 ? 0.2 : -0.15) + (y - 0.9) * 0.3;
+        box(T, 'i_plain', -w2 + xo, w2 - 0.55 + xo, y, y + 0.035, z - 0.018, z + 0.018, mulc(OAK, 1.05), 'tzxX');                     // loom
+        box(T, 'i_plain', w2 - 0.55 + xo, w2 + xo - 0.02, y + 0.012, y + 0.024, z - 0.07, z + 0.07, k % 2 ? BLU : C('#e8e4da'), 'tzxX'); }   // blade
+      colT(T, -w2, w2, 0.4, it.h, z0, z1, 'oar rack');
+    }
+    // ---- life jackets: orange vests on a hook rail, a shelf of folded ones, white fenders hanging, a coil of rope, a lifebuoy
+    function jackets(it, T, w2, z0, z1) {
+      const OR = C('#e86a1e'), D = mulc(OAK, 0.8), y = it.h;
+      box(T, 'i_plain', -w2, w2, y - 0.06, y, z1 - 0.03, z1, D, 'ztbxX');
+      for (let k = 0; k < 6; k++) { const x = -w2 + 0.22 + k * 0.3;
+        box(T, 'i_plain', x - 0.012, x + 0.012, y - 0.05, y - 0.03, z1 - 0.1, z1 - 0.03, D, 'tbzxX');
+        box(T, 'i_plain', x - 0.17, x + 0.17, y - 0.62, y - 0.12, z1 - 0.13, z1 - 0.04, k % 3 ? OR : C('#d84a1a'), 'zxXb');
+        box(T, 'i_plain', x - 0.1, x + 0.1, y - 0.16, y - 0.08, z1 - 0.14, z1 - 0.05, OR, 'ztxX');
+        box(T, 'i_plain', x - 0.17, x + 0.17, y - 0.4, y - 0.37, z1 - 0.135, z1 - 0.13, C('#2a2a2a'), 'z');
+        box(T, 'i_plain', x - 0.17, x + 0.17, y - 0.5, y - 0.48, z1 - 0.135, z1 - 0.13, C('#d8d8d0'), 'z'); }
+      box(T, 'i_plain', -w2, w2, 0.45, 0.48, z0, z1, D, 'tbzxX');
+      for (let k = 0; k < 4; k++) box(T, 'i_plain', -w2 + 0.1 + k * 0.4, -w2 + 0.45 + k * 0.4, 0.48, 0.48 + 0.07 * (1 + k % 2), z0 + 0.05, z1 - 0.05, OR, 'tzxX');
+      for (const x of [-w2 + 0.3, w2 - 0.3]) { cyl(T, 'i_plain', x, z0 + 0.12, 0.09, 0.09, 0.0, 0.42, 8, C('#eeece6'), 'tb'); }       // fenders on the floor
+      for (let k = 0; k < 4; k++) cyl(T, 'i_plain', 0.1, z0 + 0.2, 0.2 - k * 0.012, 0.2 - k * 0.012, k * 0.03, k * 0.03 + 0.03, 10, C('#c8b07a'), k === 3 ? 't' : '');
+      colT(T, -w2, w2, 0, y, z0, z1, 'life jackets');
+    }
     // build the items (after the helpers above are set)
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
+      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;

@@ -554,6 +554,24 @@ INTERIORS.push({
     { k: 'board', s: 2.6, d: 7.6, y: 1.55, w: 0.8, h: 0.75, face: '-s', cell: 9 },
   ],
 });
+// ---------------------------------------------------------------- the rowing-boat hire (step 9m)
+// Location de barques: a vaulted store in the north quay wall where the boats' gear is kept: a clinker rowboat upturned
+// on trestles for its winter varnish, oars racked on iron brackets, life jackets on hooks, fenders and rope, the hire
+// counter and its price board. Same cellar shell as the wine cellar.
+INTERIORS.push({
+  id: 'barques', type: 'cellar', plot: 'cellar-barques', door: 'barques', name: 'Location de barques', wall: 0.5, front: 1.0, hinge: 1,
+  cellar: { w: 4.6, d: 7.5, front: 1.0, wall: 0.5, door: [1.1, 2.05] }, vault: { spring: 1.5 },
+  floor: 'i_flags', wallMat: 'i_flags', wallCol: '#c2b69c', ceilCol: '#bcb096', dado: 'none', lampKind: 'bulb', lampDrop: 0.35, lampK: 0.8, oak: '#9a7a52',
+  lamps: [[0, 2.6], [0, 5.8]],
+  doors: [],
+  fit: [
+    { k: 'hull', s: 0.2, d: 5.2, w: 1.35, dp: 3.6, h: 1.15, face: '-d' },
+    { k: 'oars', s: -2.12, d: 4.6, w: 2.6, dp: 0.36, h: 1.3, face: '+s' },
+    { k: 'jackets', s: 2.1, d: 4.6, w: 2.2, dp: 0.4, h: 1.45, face: '-s' },
+    { k: 'counter', s: 1.25, d: 2.25, w: 1.3, dp: 0.55, h: 0.95, face: '-d', top: 'oak', col: '#4a6a7a', on: [['till', 0.35], ['books', -0.3]] },
+    { k: 'board', s: 0.9, d: 8.49, y: 1.15, w: 0.8, h: 0.75, face: '-d', cell: 10 },
+  ],
+});
 // a cellar's room in the town frame: the door on the quay wall, the footprint (with its walls) running in under the street
 export function cellarOf(I) {
   const d = DOORS.find(x => x.id === I.door), c = I.cellar, inn = [-d.n[0], -d.n[1]], L = c.front + c.d + c.wall, hw = c.w / 2 + c.wall;
@@ -585,6 +603,7 @@ export const SIGNS = [
   { title: 'SALON', list: [['DARJEELING', '4,50'], ['EARL GREY', '4,50'], ['SCONES', '5,50'], ['CREAM TEA', '9,00'], ['TARTE CITRON', '5,80'], ['VICTORIA', '5,20'], ['CHOCOLAT', '4,80'], ['LIMONADE', '3,90']] },
   { title: 'ECLUSE 12', list: [['CHUTE', '2,20 M'], ['MONTEE', '7-19'], ['DESCENTE', '7-19'], ['PAUSE', '12-13'], ['DUREE', '15 MIN'], ['VIGNETTE 1 J', '18,00'], ['VIGNETTE 7 J', '55,00'], ['VHF CANAL', '10']] },
   { title: 'CAVE', list: [['RIESLING', '11,00'], ['SYLVANER', '8,50'], ['PINOT GRIS', '13,00'], ['GEWURZ', '14,50'], ['MUSCAT', '12,00'], ['PINOT NOIR', '15,00'], ['CREMANT', '12,50'], ['DEGUSTATION', '5,00']] },
+  { title: 'BARQUES', list: [['1 HEURE', '15,00'], ['2 HEURES', '25,00'], ['DEMI-JOURNEE', '40,00'], ['JOURNEE', '65,00'], ['CAUTION', '50,00'], ['GILETS', 'OFFERTS'], ['OUVERT', '10-19'], ['MAX 4 PERS.', '']] },
 ];
 
 // Places the 1-5 keys jump to (and the start), [x, z, yaw] with yaw 0 = looking north (-z).
