@@ -514,6 +514,27 @@ INTERIORS.push({
     { k: 'frame', s: -1.4, d: 0.32, y: 1.45, w: 0.6, h: 0.45, face: '+d', pic: 'vines' },
   ],
 });
+// ---------------------------------------------------------------- the lock keeper's house (step 9k)
+// Maison de l'Eclusier by the lock: the ground-floor room where the keeper works and eats; stone flags, whitewash, oak
+// beams, a cast-iron wood stove with its flue, the passage ledger, the VHF radio and telephone on a bureau, oilskins,
+// windlass and boathook on a peg rail, a lifebuoy, the tariff board, a chart of the canal; the stair door and the store.
+INTERIORS.push({
+  id: 'eclusier', type: 'home', plot: 'maison-eclusier', door: 'eclusier', name: "Maison de l'Eclusier", wall: 0.3, front: 0.4, hinge: 1, back: 6.2,
+  floor: 'i_flags', wallCol: '#ece6d8', ceilCol: '#e8e2d2', dado: 'none', beams: { step: 1.0, w: 0.18, h: 0.2 }, lampKind: 'shade', lampDrop: 0.95, lampK: 0.4, oak: '#9a7a52',
+  lamps: [[-3.0, 3.3], [3.3, 4.4]],
+  doors: [{ wall: 'back', s: -0.9, w: 0.85, h: 2.05, plate: false }, { wall: 'back', s: 5.0, w: 0.8, h: 2.0, plate: false }],
+  fit: [
+    { k: 'stove', s: -3.0, d: 5.75, w: 0.7, dp: 0.9, h: 0.78, face: '-d' },
+    { k: 'dining', s: -3.0, d: 3.1, w: 1.6, dp: 1.85, h: 0.76, face: '-d', bare: true },
+    { k: 'dresser', s: -5.46, d: 3.2, w: 1.4, dp: 0.48, h: 2.0, face: '+s' },
+    { k: 'bureau', s: 3.3, d: 5.75, w: 1.4, dp: 0.9, h: 0.76, face: '-d' },
+    { k: 'board', s: 1.55, d: 6.19, y: 1.35, w: 1.0, h: 0.85, face: '-d', cell: 8 },
+    { k: 'bookcase', s: 5.53, d: 3.4, w: 1.2, dp: 0.34, h: 2.0, face: '-s', binders: true },
+    { k: 'frame', s: 5.7, d: 1.6, y: 1.3, w: 1.1, h: 0.8, face: '-s', pic: 'chart' },
+    { k: 'pegs', s: -5.55, d: 1.35, w: 1.4, dp: 0.3, h: 1.75, face: '+s' },
+    { k: 'plant', s: 1.25, d: 0.75, w: 0.5, dp: 0.5, h: 1.2, face: '-s', kind: 'fern' },
+  ],
+});
 // window frames (casements: frame, meeting stile, two glazing bars a leaf) and a door's fanlight (frame and radial bars),
 // as rectangles [s0, s1, y0, y1] in the facade; kit.mjs draws their outer face, interior.mjs their inner face
 export function winBars(s0, s1, y0, y1) {
@@ -537,6 +558,7 @@ export const SIGNS = [
   { title: 'DU QUAI', list: [['CHOUCROUTE', '19,50'], ['FLAMMEKUECHE', '12,00'], ['BAECKEOFFE', '21,00'], ['COQ RIESLING', '18,00'], ['MYRTILLES', '7,50'], ['BIERE 25CL', '3,80'], ['RIESLING', '5,50'], ['CAFE', '2,20']] },
   { title: 'HORAIRES', list: [['MARDI', '10-18'], ['MERCREDI', '10-18'], ['JEUDI', '14-19'], ['VENDREDI', '10-18'], ['SAMEDI', '10-17'], ['DIMANCHE', 'FERME'], ['LUNDI', 'FERME'], ['PRET 3 SEM.', '0,00']] },
   { title: 'SALON', list: [['DARJEELING', '4,50'], ['EARL GREY', '4,50'], ['SCONES', '5,50'], ['CREAM TEA', '9,00'], ['TARTE CITRON', '5,80'], ['VICTORIA', '5,20'], ['CHOCOLAT', '4,80'], ['LIMONADE', '3,90']] },
+  { title: 'ECLUSE 12', list: [['CHUTE', '2,20 M'], ['MONTEE', '7-19'], ['DESCENTE', '7-19'], ['PAUSE', '12-13'], ['DUREE', '15 MIN'], ['VIGNETTE 1 J', '18,00'], ['VIGNETTE 7 J', '55,00'], ['VHF CANAL', '10']] },
 ];
 
 // Places the 1-5 keys jump to (and the start), [x, z, yaw] with yaw 0 = looking north (-z).
