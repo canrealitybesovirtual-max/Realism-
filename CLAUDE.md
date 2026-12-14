@@ -4086,3 +4086,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: Chateau du Haut-Val redesigned (build.mjs buildChateau)
 - Was three blocks with a hip roof. Now a red-sandstone ruin on the hill 650 m north: a 10 m square, 31 m keep with a corbelled parapet, merlons and slit windows; a roofless hall with two rows of empty pointed windows and gables (the west one broken); a curtain wall round the summit with a ragged top (both faces); a ruined round tower and one that kept its cone roof; a gatehouse facing the town with a pointed arch and merlons. Faces that are never seen from the town are left out; everything is hazed toward the fog colour ('hills' material). About +600 triangles (town total under the 200k budget).
+
+## Cendrevoir: phone fixes (rainbow blobs, church glass)
+- Rainbow blobs on the ground in drizzle on an iPhone (not reproduced in software rendering): pure pink / green / yellow / cyan smears are NaN or Inf pixels spread by the bloom. The canal's rain rings took pow() of a negative base (undefined on Apple GPUs: now a square), the candle flame width too (clamped). The film look's bright pass and grade now clamp every sample to 0..1000 and drop NaN, so one bad pixel can never smear.
+- Church windows read black from outside: the exterior stained-glass texture used near-black tones. Now ruby, cobalt, gold, green, violet and pale grisaille quarries in dark leads.

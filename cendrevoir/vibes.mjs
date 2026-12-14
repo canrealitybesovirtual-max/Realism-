@@ -82,7 +82,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
       vertexShader: vs(false),
       fragmentShader: `varying float vK; varying float vR; varying float vS;
         void main() { if (vR > 0.5) discard; vec2 c = gl_PointCoord; float v = 1.0 - c.y, x = (c.x - 0.5) - vS * 0.06 * v * v;
-          float w = 0.2 * pow(sin(3.14159 * pow(v, 0.62)), 0.9) * (1.0 - 0.25 * v); float r = abs(x) / max(w, 1e-3); if (r > 1.0 || v < 0.02) discard;
+          float w = 0.2 * pow(max(sin(3.14159 * pow(clamp(v, 0.0, 1.0), 0.62)), 0.0), 0.9) * (1.0 - 0.25 * v); float r = abs(x) / max(w, 1e-3); if (r > 1.0 || v < 0.02) discard;
           float core = smoothstep(0.75, 0.0, r) * smoothstep(0.95, 0.3, v);
           vec3 col = mix(vec3(1.0, 0.55, 0.16), vec3(1.0, 0.93, 0.7), core) + vec3(0.1, 0.2, 0.9) * smoothstep(0.16, 0.0, v) * 0.6;
           gl_FragColor = vec4(col * vK, (1.0 - r * r) * smoothstep(1.0, 0.75, v)); }` });

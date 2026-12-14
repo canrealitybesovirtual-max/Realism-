@@ -150,13 +150,13 @@ const GEN = {
     }
   },
   glass(p, r) {          // leaded stained glass seen from outside by day: dark, coloured quarries and borders
-    const tones = ['#1f2c44', '#2b2340', '#3a2430', '#24353a', '#3b3324', '#202838'].map(hex);
+    const tones = ['#7a1f2a', '#1f3f7a', '#8a6a20', '#2f5a35', '#4a2f6a', '#7d827a', '#24508a', '#93302a'].map(hex);   // ruby, cobalt, gold, green, violet, grisaille
     for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
       const qx = (x + y) % 8, qy = (x - y + 64) % 8, lead = qx === 0 || qy === 0;
       const cell = Math.floor((x + y) / 8) * 7 + Math.floor((x - y + 64) / 8) * 3;
-      p.set(x, y, lead ? hex('#101215') : mul(tones[cell % tones.length], 0.85 + r() * 0.35));
+      p.set(x, y, lead ? hex('#1a1c1f') : mul(tones[cell % tones.length], 0.8 + r() * 0.3));
     }
-    for (let y = 0; y < p.h; y += 16) for (let x = 0; x < p.w; x++) p.set(x, y, hex('#15171a'));   // saddle bars
+    for (let y = 0; y < p.h; y += 16) for (let x = 0; x < p.w; x++) p.set(x, y, hex('#1a1c1f'));   // saddle bars
   },
   openwork(p, r) {       // the pierced stone spire (Thann, Freiburg): stone ribs round quatrefoil holes in 0.5 m cells
     const st = ['#cdb08a', '#c4a57e', '#bd9f78'].map(hex), n = 16;
@@ -405,7 +405,7 @@ export function makeMaterials(THREE, renderer, P = null) {
         for (int l = 0; l < 2; l++) { vec2 q = p / 0.45 + float(l) * vec2(0.37, 0.71), c = floor(q), f = fract(q) - 0.5;
           float h = rh(c + float(l) * 13.1), ph = fract(t * (0.55 + 0.4 * h) + h * 7.0);
           vec2 o = vec2(rh(c + 3.7), rh(c + 8.1)) * 0.4 - 0.2, dd = f - o; float r = length(dd), R = ph * 0.48;
-          float w = exp(-pow((r - R) * 26.0, 2.0)) * (1.0 - ph) * (1.0 - ph);
+          float qq = (r - R) * 26.0, w = exp(-qq * qq) * (1.0 - ph) * (1.0 - ph);   // qq * qq: pow() of a negative base is undefined on Apple GPUs
           g += (r > 1e-3 ? dd / r : vec2(0.0)) * sin((r - R) * 55.0) * w * 0.9; }
         return g; }
       vec3 wN(vec2 p, float t) {            // sum of wave trains: returns the world normal

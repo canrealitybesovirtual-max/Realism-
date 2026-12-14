@@ -14,7 +14,8 @@ export function makePost(THREE, renderer) {
   const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
   const bright = new THREE.ShaderMaterial({ uniforms: { t: { value: rt.texture }, px: { value: new THREE.Vector2() } }, vertexShader: VS, depthTest: false, depthWrite: false,
     fragmentShader: `uniform sampler2D t; uniform vec2 px; varying vec2 vUv;
-      void main(){ vec3 c = (texture2D(t, vUv + px * vec2(-1.,-1.)).rgb + texture2D(t, vUv + px * vec2(1.,-1.)).rgb + texture2D(t, vUv + px * vec2(-1.,1.)).rgb + texture2D(t, vUv + px).rgb) * 0.25;
+      vec3 ok(vec3 v) { return vec3(v.r < 1e3 ? max(v.r, 0.0) : (v.r > 0.0 ? 1e3 : 0.0), v.g < 1e3 ? max(v.g, 0.0) : (v.g > 0.0 ? 1e3 : 0.0), v.b < 1e3 ? max(v.b, 0.0) : (v.b > 0.0 ? 1e3 : 0.0)); }   // NaN / Inf never reach the bloom (Apple GPUs)
+      void main(){ vec3 c = (ok(texture2D(t, vUv + px * vec2(-1.,-1.)).rgb) + ok(texture2D(t, vUv + px * vec2(1.,-1.)).rgb) + ok(texture2D(t, vUv + px * vec2(-1.,1.)).rgb) + ok(texture2D(t, vUv + px).rgb)) * 0.25;
         float L = dot(c, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor = vec4(c * smoothstep(${half ? '0.85, 2.2' : '0.7, 1.0'}, L), L); }` });   // 8-bit targets clamp at 1: lower thresholds
   const blur = new THREE.ShaderMaterial({ uniforms: { t: { value: rA.texture }, px: { value: new THREE.Vector2() } }, vertexShader: VS, depthTest: false, depthWrite: false,
     fragmentShader: `uniform sampler2D t; uniform vec2 px; varying vec2 vUv;
@@ -36,9 +37,10 @@ export function makePost(THREE, renderer) {
         int k = i.x + i.y * 4; float b[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
         return b[k] / 16.0 - 0.47; }
       float h12(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      vec3 ok(vec3 v) { return vec3(v.r < 1e3 ? max(v.r, 0.0) : (v.r > 0.0 ? 1e3 : 0.0), v.g < 1e3 ? max(v.g, 0.0) : (v.g > 0.0 ? 1e3 : 0.0), v.b < 1e3 ? max(v.b, 0.0) : (v.b > 0.0 ? 1e3 : 0.0)); }
       void main(){
-        vec3 c = texture2D(tScene, vUv).rgb;
-        c += texture2D(tBloom, vUv).rgb * uBloom;
+        vec3 c = ok(texture2D(tScene, vUv).rgb);
+        c += ok(texture2D(tBloom, vUv).rgb) * uBloom;
         // sun glare: only where the sun's own pixel is open sky (read back from the bloom target)
         if (uSun.z > 0.0 && uSunK > 0.0) {
           float vis = smoothstep(${half ? '0.6, 1.6' : '0.5, 0.95'}, texture2D(tBloom, uSun.xy).a);
