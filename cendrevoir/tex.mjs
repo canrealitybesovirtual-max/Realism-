@@ -91,7 +91,7 @@ const GEN = {
   bed(p, r) { const t = ['#2c2a22', '#33302a', '#26241d'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, pick(r, t)); },
   water(p, r) {           // dark canal water with pixel ripples (scrolled by the game)
     for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
-      const w = Math.sin(x * 0.4 + Math.sin(y * 0.15) * 3) * 0.5 + 0.5, c = w > 0.86 ? hex('#5f7c80') : w > 0.6 ? hex('#2f4b51') : hex('#24393f');
+      const w = (Math.sin(x * 0.4 + Math.sin(y * 0.31) * 2.3 + Math.sin(y * 0.09 + x * 0.05) * 3) * 0.5 + 0.5) * (0.75 + 0.25 * Math.sin(x * 0.13 + y * 0.21)), c = w > 0.9 ? hex('#3e5a5c') : w > 0.55 ? hex('#2a4044') : hex('#22353a');
       p.set(x, y, mul(c, 0.94 + r() * 0.1));
     }
   },
@@ -359,7 +359,39 @@ export function makeMaterials(THREE, renderer) {
   M.openwork = lam(tex.openwork, { alphaTest: 0.5, side: THREE.DoubleSide });
   M.kit = lam(tex.kit, { alphaTest: 0.5 });
   M.hills = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false });      // the valley: haze baked into its colours
-  M.water = new THREE.MeshPhongMaterial({ map: tex.water, vertexColors: true, shininess: 70, specular: 0x3a4a50, transparent: true, opacity: 0.93 });
+  M.water = new THREE.MeshPhongMaterial({ map: tex.water, vertexColors: true, shininess: 90, specular: 0x2a3438, transparent: true, opacity: 0.94 });
+  // moving water (step 8a): the surface is bent by six travelling wave trains (long swell along the canal, short
+  // wind ripples, a cross chop off the walls) so the sun's glints run and break; seen at a slant it mirrors the sky
+  // (Fresnel), looking down it shows its dark green depth; sparkles where the waves face the sun. uTime / uSun from the game.
+  const WU = { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0.4, 0.5, -0.3) }, uSkyTop: { value: new THREE.Color(0x6f88a3) }, uSkyHor: { value: new THREE.Color(0xc4ccd0) }, uSunCol: { value: new THREE.Color(0xffe3c4) }, uQuay: { value: new THREE.Vector3(8.6, 21, 15) } };
+  M.water.userData.u = WU;
+  M.water.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, WU);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vWPos; uniform float uTime; uniform vec3 uSun, uSkyTop, uSkyHor, uSunCol, uQuay;
+      vec3 wN(vec2 p, float t) {            // sum of wave trains: returns the world normal
+        vec2 g = vec2(0.0);
+        vec4 W[6]; W[0] = vec4(1.0, 0.08, 0.55, 0.020); W[1] = vec4(0.9, 0.4, 1.3, 0.016); W[2] = vec4(0.6, -0.8, 2.3, 0.011);
+        W[3] = vec4(-0.3, 1.0, 3.7, 0.008); W[4] = vec4(0.95, -0.3, 6.1, 0.006); W[5] = vec4(-0.7, -0.7, 9.3, 0.004);
+        for (int i = 0; i < 6; i++) { vec2 d = normalize(W[i].xy); float k = W[i].z, sp = sqrt(9.81 / k) * 0.35;
+          g += d * k * W[i].w * cos(dot(d, p) * k - t * sp * k + float(i) * 1.7); }
+        return normalize(vec3(-g.x, 1.0, -g.y)); }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      vec3 nW = wN(vWPos.xz, uTime); normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+      { vec3 V = normalize(cameraPosition - vWPos), R = reflect(-V, nW);
+        float fr = 0.03 + 0.97 * pow(1.0 - max(dot(nW, V), 0.0), 5.0);
+        vec3 sky = mix(uSkyHor * 0.8, uSkyTop, pow(max(R.y, 0.0), 0.45)) * 0.72;
+        // what the slanting ray meets first: the quay wall (to street level), then the house fronts, else the sky
+        if (abs(R.z) > 1e-3 && R.y > 0.0) { float sd = sign(R.z), t1 = (sd * uQuay.x - vWPos.z) / R.z, y1 = vWPos.y + R.y * t1;
+          if (t1 > 0.0 && y1 < 0.0) sky = vec3(0.13, 0.13, 0.12); else { float t2 = (sd * uQuay.y - vWPos.z) / R.z, y2 = vWPos.y + R.y * t2; if (t2 > 0.0 && y2 < uQuay.z) sky = vec3(0.24, 0.21, 0.18); } }
+        float glint = pow(max(dot(R, normalize(uSun)), 0.0), 380.0) * step(0.0, uSun.y);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb * 0.85, sky, clamp(fr * 0.8, 0.0, 0.5)) + uSunCol * glint * 2.2;
+        gl_FragColor.a = mix(opacity, 1.0, fr); }`);
+  };
+  M.water.customProgramCacheKey = () => 'water8a';
   M.bark = new THREE.MeshLambertMaterial({ map: tex.barkp });
   M.leafp = new THREE.MeshLambertMaterial({ map: tex.leafp, alphaTest: 0.5, side: THREE.DoubleSide });
   M.leaf = new THREE.MeshLambertMaterial({ map: tex.leaf });

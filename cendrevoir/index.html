@@ -102,6 +102,7 @@ scene.add(sun, sun.target);
 const t0 = performance.now();
 const T = buildTown(THREE);
 const { M, tex } = makeMaterials(THREE, renderer);
+M.water.userData.u.uSun.value.copy(sunDir);
 const NO_CAST = new Set(['far', 'hills', 'water', 'bed']);
 for (const b of T.parts.values()) {
   const g = new THREE.BufferGeometry();
@@ -409,6 +410,7 @@ function step(dt) {
   if (xr) { headW(head); rig.position.x += PL.pos.x - head.x; rig.position.z += PL.pos.z - head.z; rig.position.y = PL.pos.y; }
   else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
+  M.water.userData.u.uTime.value += dt;
   nearDoor();
   LIFE.update(dt, PL.pos, speed > 2 && wish.lengthSq() > 0.1);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);

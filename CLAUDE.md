@@ -3978,3 +3978,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## Cendrevoir step 10d: candle flames (headset check needed)
 - nave.mjs returns `candles` (76 wick tips: 48 on the four crowns, 4 on the altar, 24 night lights) and `sanct` (the sanctuary lamp). vibes.mjs draws a teardrop flame on each (GPU points: leans with its own draught, flickers, gutters now and then, blue root, white-yellow core, orange tip) and a soft glow that breathes with it; the sanctuary lamp's red glass glows. Additive, no CPU work.
 - Both repos: Realism- branch claude/game-design-chat-8ccq5p and Cendervoir- main (Render deploys cendervoir.onrender.com from it; root index.html opens cendrevoir/index.html, three.js / Rapier in cqc/vendor). Every step is pushed to both.
+
+## Cendrevoir step 8a: moving water (headset check needed)
+- tex.mjs M.water (onBeforeCompile, key water8a): six travelling wave trains (deep-water speeds) bend the normal per pixel, so the sun's glints run and break; Fresnel reflection: a slanting ray that would meet the quay wall (|z| 8.6, up to the street) shows dark stone, the house fronts (|z| 21, to 15 m) shade, else the sky; sparkles where waves face the sun (uSun). uTime from index.html each frame. Calmer, less regular pixel texture.
