@@ -87,6 +87,14 @@ const GEN = {
     const c = hex('#4a3527');
     for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(c, (y % 6 === 0 ? 0.6 : 1) * (0.88 + r() * 0.2)));
   },
+  iwood(p, r) {           // interior oak: a light neutral grain; each piece's own colour (oak, dark oak, painted) sets the shade
+    const lines = []; for (let y = 0; y < p.h; y++) lines.push(0.9 + r() * 0.12);
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+      const g = lines[y] * (1 + 0.05 * Math.sin(x * 0.21 + y * 0.9) * Math.sin(x * 0.047 + y)) * (0.96 + r() * 0.06), v = Math.min(255, 228 * g);
+      p.set(x, y, [v, v * 0.97, v * 0.93]);
+    }
+    for (let k = 0; k < p.w / 10; k++) { const y = Math.floor(r() * p.h), x0 = Math.floor(r() * p.w); for (let x = 0; x < 3 + r() * 8; x++) p.set((x0 + x) % p.w, y, [176, 166, 154]); }   // pores and short dark streaks
+  },
   metal(p, r) { const c = hex('#2b2e31'); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(c, 0.9 + r() * 0.2)); },
   bed(p, r) { const t = ['#2c2a22', '#33302a', '#26241d'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, pick(r, t)); },
   water(p, r) {           // dark canal water with pixel ripples (scrolled by the game)
@@ -411,7 +419,7 @@ export function makeMaterials(THREE, renderer, P = null) {
   M.lamp = new THREE.MeshLambertMaterial({ map: tex.metal });
   // interiors: unlit, the light is baked into the vertex colours (interior.mjs); shop glass is see-through
   const basic = (map, extra = {}) => new THREE.MeshBasicMaterial({ map, vertexColors: true, ...extra });
-  for (const [k, t] of [['i_floor', 'ctile'], ['i_wall', 'plaster'], ['i_wood', 'wood'], ['i_panel', 'panel'], ['i_zinc', 'zinc'], ['i_menu', 'menu'], ['i_terra', 'terra'], ['i_tile', 'tile'], ['i_boards', 'boards'], ['i_damier', 'damier'], ['i_mosaic', 'mosaic']]) M[k] = basic(tex[t]);
+  for (const [k, t] of [['i_floor', 'ctile'], ['i_wall', 'plaster'], ['i_wood', 'wood'], ['i_oak', 'iwood'], ['i_panel', 'panel'], ['i_zinc', 'zinc'], ['i_menu', 'menu'], ['i_terra', 'terra'], ['i_tile', 'tile'], ['i_boards', 'boards'], ['i_damier', 'damier'], ['i_mosaic', 'mosaic']]) M[k] = basic(tex[t]);
   M.i_plain = basic(null);
   M.i_flags = basic(tex.flags);
   M.i_ashlar = basic(tex.sandstone);                                   // the church inside: bare sandstone, its light baked

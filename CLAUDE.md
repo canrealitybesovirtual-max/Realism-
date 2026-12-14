@@ -4050,3 +4050,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - VR: the sky dome, stars, sun disc and mist veil are in SKYG (follows the head's position only), so snap and boat turns no longer swing the sun and sunset glow; stepping out of the boat keeps your heading; touch controls come back and button edges reset after a session.
 - Film look on GPUs without float targets: bloom / glare thresholds for 8-bit targets.
 - Church shafts write into fixed buffers (no new GPU buffers as the sun moves); daytime look() uses fixed colours (no allocations per frame).
+- Church furniture (pews, pulpit, stalls, lectern, doors' backs) uses its own oak material i_oak (tex 'iwood': a light neutral grain, the piece's colour sets the shade): with the shops' dark i_wood texture it read near-black. Shop interiors unchanged.

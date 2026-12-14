@@ -177,7 +177,7 @@ export function buildNave(A, cols, THREE, D, H) {
         if (o.transom) bar(o.u - o.w / 2, o.transom, o.u + o.w / 2, o.transom, 0.14);
       } else if (o.fill === 'door') {                                         // a door's inside: oak boards (unless open), the tympanum's back
         const h = o.w / 2;
-        if (!o.open) quadL('i_wood', at(F, o.u - h, Math.max(o.y0, 0), op.depth - 0.012), at(F, o.u + h, Math.max(o.y0, 0), op.depth - 0.012), at(F, o.u + h, o.door, op.depth - 0.012), at(F, o.u - h, o.door, op.depth - 0.012), OAK, inward, 1.3);
+        if (!o.open) quadL('i_oak', at(F, o.u - h, Math.max(o.y0, 0), op.depth - 0.012), at(F, o.u + h, Math.max(o.y0, 0), op.depth - 0.012), at(F, o.u + h, o.door, op.depth - 0.012), at(F, o.u - h, o.door, op.depth - 0.012), OAK, inward, 1.3);
         const ty = poly.map(([u, v]) => [u, Math.max(v, o.door)]).filter((p, i, a) => i === 0 || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > 1e-6);
         const tg = new THREE.ShapeGeometry(toShape(ty)); tg.translate(0, 0, op.depth - 0.012); tg.applyMatrix4(F.M); emitWorld(tg, 'i_ashlar', ASH, inward, 1.3);
         if (o.trumeau) box('i_ashlar', wt - 0.11, 0, o.u - th2 - 0.3, wt - 0.09, o.door, o.u - th2 + 0.3, ASH, 'X');   // the trumeau's inner face
@@ -291,11 +291,11 @@ export function buildNave(A, cols, THREE, D, H) {
   // ------------------------------------------------ pews: two blocks either side of the centre walk, facing the altar
   const pew = (X0, Z0, Z1) => {
     const sd = Math.sign(Z0 + Z1);
-    box('i_wood', X0 + 0.04, 0.42, Z0, X0 + 0.44, 0.46, Z1, OAK, 'tbX', 2);                     // seat
-    box('i_wood', X0, 0.18, Z0, X0 + 0.05, 0.94, Z1, OAK, 'xXt', 2);                            // back, its book ledge behind
-    box('i_wood', X0 - 0.2, 0.74, Z0, X0, 0.77, Z1, OAK, 'tbx', 2);
-    box('i_wood', X0 + 0.52, 0.06, Z0 + 0.05 * sd, X0 + 0.68, 0.16, Z1 - 0.05 * sd, DARK, 'txX', 2);   // kneeler (the row in front's)
-    for (const Z of [Z0, Z1]) box('i_wood', X0 - 0.22, 0, Z - 0.03, X0 + 0.5, 1.0, Z + 0.03, DARK, 'tbxXzZ', 2);   // bench ends
+    box('i_oak', X0 + 0.04, 0.42, Z0, X0 + 0.44, 0.46, Z1, OAK, 'tbX', 2);                     // seat
+    box('i_oak', X0, 0.18, Z0, X0 + 0.05, 0.94, Z1, OAK, 'xXt', 2);                            // back, its book ledge behind
+    box('i_oak', X0 - 0.2, 0.74, Z0, X0, 0.77, Z1, OAK, 'tbx', 2);
+    box('i_oak', X0 + 0.52, 0.06, Z0 + 0.05 * sd, X0 + 0.68, 0.16, Z1 - 0.05 * sd, DARK, 'txX', 2);   // kneeler (the row in front's)
+    for (const Z of [Z0, Z1]) box('i_oak', X0 - 0.22, 0, Z - 0.03, X0 + 0.5, 1.0, Z + 0.03, DARK, 'tbxXzZ', 2);   // bench ends
     colBox(cols, c.x0 + X0 + 0.24, c.zc + (Z0 + Z1) / 2, 1, 0, 0.36, Math.abs(Z1 - Z0) / 2, 0, 0.94, 'pew');
   };
   const rows = 15, pulpitX = piers[1], stairX0 = pulpitX + 0.7, stairX1 = stairX0 + 1.75;
@@ -307,19 +307,19 @@ export function buildNave(A, cols, THREE, D, H) {
   // ------------------------------------------------ the pulpit on the north pier: a hexagonal tub on a stem, stair, sounding board
   {
     const X = pulpitX, Z = -(zn - 0.45), y = 2.4;
-    cyl('i_wood', X, Z, 0.22, 0.22, 0, y - 0.3, 6, OAK, '');
-    cyl('i_wood', X, Z, 0.22, 0.62, y - 0.3, y, 6, OAK, 'b');
-    cyl('i_wood', X, Z, 0.62, 0.62, y, y + 1.05, 6, OAK, 't');
-    cyl('i_wood', X, Z, 0.68, 0.68, y + 1.05, y + 1.15, 6, DARK, 't');                       // book rest rim
-    box('i_wood', X - 0.5, y + 1.15, -zn + 0.05, X + 0.5, y + 2.9, -zn + 0.12, OAK, 'Z', 2);   // back board on the pier
-    cyl('i_wood', X, Z + 0.05, 0.95, 0.95, y + 2.9, y + 3.15, 6, DARK, 'tb');                 // sounding board
-    cyl('i_wood', X, Z + 0.05, 0.25, 0.0, y + 3.15, y + 3.8, 6, GOLD, '');
+    cyl('i_oak', X, Z, 0.22, 0.22, 0, y - 0.3, 6, OAK, '');
+    cyl('i_oak', X, Z, 0.22, 0.62, y - 0.3, y, 6, OAK, 'b');
+    cyl('i_oak', X, Z, 0.62, 0.62, y, y + 1.05, 6, OAK, 't');
+    cyl('i_oak', X, Z, 0.68, 0.68, y + 1.05, y + 1.15, 6, DARK, 't');                       // book rest rim
+    box('i_oak', X - 0.5, y + 1.15, -zn + 0.05, X + 0.5, y + 2.9, -zn + 0.12, OAK, 'Z', 2);   // back board on the pier
+    cyl('i_oak', X, Z + 0.05, 0.95, 0.95, y + 2.9, y + 3.15, 6, DARK, 'tb');                 // sounding board
+    cyl('i_oak', X, Z + 0.05, 0.25, 0.0, y + 3.15, y + 3.8, 6, GOLD, '');
     for (let k = 0; k < 7; k++) {                                                           // the stair, east of the pier
       const x0 = stairX1 - (k + 1) * 0.25, h = (k + 1) * y / 7;
-      box('i_wood', x0, h - 0.06, Z + 0.15, x0 + 0.25, h, Z + 0.85, OAK, 'tX', 2);
+      box('i_oak', x0, h - 0.06, Z + 0.15, x0 + 0.25, h, Z + 0.85, OAK, 'tX', 2);
     }
-    box('i_wood', stairX0, 0, Z + 0.85, stairX1, 0.05, Z + 0.9, DARK, 'Z', 2);
-    for (let k = 0; k <= 7; k++) { const x = stairX1 - k * 0.25; box('i_wood', x - 0.03, k * y / 7, Z + 0.85, x + 0.03, k * y / 7 + 0.95, Z + 0.91, DARK, 'xXzZ', 2); }
+    box('i_oak', stairX0, 0, Z + 0.85, stairX1, 0.05, Z + 0.9, DARK, 'Z', 2);
+    for (let k = 0; k <= 7; k++) { const x = stairX1 - k * 0.25; box('i_oak', x - 0.03, k * y / 7, Z + 0.85, x + 0.03, k * y / 7 + 0.95, Z + 0.91, DARK, 'xXzZ', 2); }
     cols.push({ t: 'cyl', c: [c.x0 + X, 1.6, c.zc + Z], r: 0.62, hh: 1.9, tag: 'pulpit' });
     colBox(cols, c.x0 + (stairX0 + stairX1) / 2, c.zc + Z + 0.5, 1, 0, (stairX1 - stairX0) / 2, 0.4, 0, y, 'pulpit stair');
   }
@@ -330,7 +330,7 @@ export function buildNave(A, cols, THREE, D, H) {
     cyl('i_ashlar', X, Z, 0.24, 0.24, 0.16, 0.66, 8, ASH, '', Math.PI / 8);
     cyl('i_ashlar', X, Z, 0.3, 0.62, 0.66, 0.84, 8, ASH, 'b', Math.PI / 8);
     cyl('i_ashlar', X, Z, 0.62, 0.62, 0.84, 1.04, 8, RIB, 't', Math.PI / 8);
-    cyl('i_wood', X, Z, 0.58, 0.0, 1.04, 1.6, 8, OAK, 'b', Math.PI / 8);
+    cyl('i_oak', X, Z, 0.58, 0.0, 1.04, 1.6, 8, OAK, 'b', Math.PI / 8);
     cyl('i_plain', X, Z, 0.04, 0.0, 1.6, 1.78, 6, BRASS, '');
     cols.push({ t: 'cyl', c: [c.x0 + X, 0.55, c.zc + Z], r: 0.62, hh: 0.55, tag: 'font' });
   }
@@ -367,12 +367,12 @@ export function buildNave(A, cols, THREE, D, H) {
   // ------------------------------------------------ choir stalls: two ranks of oak seats with high backs and a canopy
   for (const sd of [-1, 1]) {
     const x0 = XNe + 0.9, x1 = XNe + 2 * bay - 0.8, zb = sd * (zi - 0.05), zs = sd * (zi - 0.62), zd = sd * (zi - 1.45), Z = (a, b) => [Math.min(a, b), Math.max(a, b)];
-    let [a, b] = Z(zb - sd * 0.08, zb); box('i_wood', x0, yC, a, x1, 3.2, b, OAK, 'tzZ', 2);                       // back panelling
-    [a, b] = Z(zb, sd * (zi - 0.75)); box('i_wood', x0, 3.0, a, x1, 3.3, b, DARK, 'tbzZxX', 2);                      // canopy cornice
-    [a, b] = Z(zb, zs); box('i_wood', x0, yC, a, x1, yC + 0.45, b, OAK, 'tzZ', 2);                                   // seats
-    for (let x = x0; x <= x1 + 1e-6; x += (x1 - x0) / 12) { [a, b] = Z(zb, zs - sd * 0.05); box('i_wood', x - 0.03, yC, a, x + 0.03, yC + 1.05, b, DARK, 'tzZxX', 2); }
-    [a, b] = Z(zd, zd + sd * 0.06); box('i_wood', x0, yC, a, x1, yC + 0.95, b, OAK, 'tzZ', 2);                       // desk front
-    [a, b] = Z(zd + sd * 0.06, zd + sd * 0.4); box('i_wood', x0, yC + 0.9, a, x1, yC + 0.95, b, DARK, 'tbzZ', 2);    // book desk
+    let [a, b] = Z(zb - sd * 0.08, zb); box('i_oak', x0, yC, a, x1, 3.2, b, OAK, 'tzZ', 2);                       // back panelling
+    [a, b] = Z(zb, sd * (zi - 0.75)); box('i_oak', x0, 3.0, a, x1, 3.3, b, DARK, 'tbzZxX', 2);                      // canopy cornice
+    [a, b] = Z(zb, zs); box('i_oak', x0, yC, a, x1, yC + 0.45, b, OAK, 'tzZ', 2);                                   // seats
+    for (let x = x0; x <= x1 + 1e-6; x += (x1 - x0) / 12) { [a, b] = Z(zb, zs - sd * 0.05); box('i_oak', x - 0.03, yC, a, x + 0.03, yC + 1.05, b, DARK, 'tzZxX', 2); }
+    [a, b] = Z(zd, zd + sd * 0.06); box('i_oak', x0, yC, a, x1, yC + 0.95, b, OAK, 'tzZ', 2);                       // desk front
+    [a, b] = Z(zd + sd * 0.06, zd + sd * 0.4); box('i_oak', x0, yC + 0.9, a, x1, yC + 0.95, b, DARK, 'tbzZ', 2);    // book desk
     colBox(cols, c.x0 + (x0 + x1) / 2, c.zc + sd * (zi - 0.75), 1, 0, (x1 - x0) / 2, 0.75, 0, 1.4, 'choir stalls');
   }
   // ------------------------------------------------ the high altar and its retable (a carved, gilded Alsace altarpiece)
@@ -392,7 +392,7 @@ export function buildNave(A, cols, THREE, D, H) {
     box('i_plain', X + 0.28, y + 1.62, -0.22, X + 0.32, y + 1.66, 0.22, GOLD, 'xXzZtb', 2);
     // the retable: a shrine with three carved figures under canopies, painted wings, a predella, the openwork crest
     const R0 = X + 0.7, R1 = X + 1.0, yb = y + 1.15;
-    box('i_wood', R0, y, -1.5, R1, yb, 1.5, DARK, 'tx', 2);                                                            // predella
+    box('i_oak', R0, y, -1.5, R1, yb, 1.5, DARK, 'tx', 2);                                                            // predella
     box('i_plain', R0 - 0.01, yb, -1.4, R0, yb + 2.6, 1.4, col('#1e2e5a'), 'x', 2);                                     // the shrine's blue ground
     for (const z of [-0.85, 0, 0.85]) {                                                                                 // three gilded figures
       const h = z === 0 ? 2.1 : 1.8;
