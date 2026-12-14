@@ -66,6 +66,7 @@ export const ROUTES = (() => {
     // through the cafe's door (the leaf is a moving body in the game: open here) to the counter, round the tables
     ['into Cafe Le Petrin to the counter', [-12, -55.5], [[-15.6, -55.5], [-17.2, -55.5], [-19.5, -55.0], [-26.2, -55.0], [-26.2, -53.0]], [0.28, 0.36]],
     ['behind the cafe counter', [-17.5, -55.5], [[-24.5, -55], [-26.5, -55], [-26.5, -51.0], [-28.3, -51.0], [-28.3, -56]], [0.28, 0.36]],
+    ['into Boulangerie Moreau to the counter', [-23, -18.6], [[-23, -21.3], [-23, -23.3], [-25.6, -24.0]], [0.05, 0.6]],
   ];
 })();
 

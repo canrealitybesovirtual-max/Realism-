@@ -5,7 +5,7 @@
 // Palette from the chat: desaturated slate blues and greys, warm ambers, brick reds.
 import { TILE } from './build.mjs';
 import { LEAF, BARK } from './photo.mjs';
-import { CAFE_MENU } from './plan.mjs';
+import { SIGNS } from './plan.mjs';
 import { PROP_ATLAS, propAtlasRGBA } from './props.mjs';
 
 const PX = 32;
@@ -259,18 +259,48 @@ const GEN = {
     }
     for (let i = 0; i < 30; i++) { let x = Math.floor(r() * p.w), y = Math.floor(r() * p.h); const dx = r() < 0.5 ? 1 : -1; for (let k = 0; k < 6; k++) { p.set(x, y, [182, 184, 188]); x += dx; if (r() < 0.4) y++; } }
   },
-  menu(p, r) {            // the cafe's chalkboard (64 px = 1 m): a 3x5 chalk font, name left, price right
+  menu(p, r) {            // the shops' chalk boards, a 2 x 2 atlas of 64 px boards (1 m): a 3x5 chalk font, name left, price right
     const slate = hex('#25302b'), chalk = hex('#e8e6dc');
     for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(slate, 0.9 + r() * 0.2 + (Math.sin(x * 0.3 + y * 0.11) > 0.8 ? 0.1 : 0)));
-    const F = { A: 0x2bed, B: 0x6bae, C: 0x3923, D: 0x6b6e, E: 0x79a7, F: 0x79a4, G: 0x396b, H: 0x5bed, I: 0x7497, K: 0x5bad, L: 0x4927, M: 0x5fed, N: 0x6b6d, O: 0x2b6a, P: 0x6ba4, R: 0x6bad, S: 0x388e, T: 0x7492, U: 0x5b6f, V: 0x5b6a, 0: 0x7b6f, 1: 0x2c97, 2: 0x62a7, 3: 0x628e, 4: 0x5bc9, 5: 0x798e, 6: 0x39ef, 7: 0x7292, 8: 0x7bef, 9: 0x7bce, ',': 0x0014, '.': 0x0002, '-': 0x01c0 };
+    const F = { A: 0x2bed, B: 0x6bae, C: 0x3923, D: 0x6b6e, E: 0x79a7, F: 0x79a4, G: 0x396b, H: 0x5bed, I: 0x7497, J: 0x126a, K: 0x5bad, L: 0x4927, M: 0x5fed, N: 0x6b6d, O: 0x2b6a, P: 0x6ba4, Q: 0x2b73, R: 0x6bad, S: 0x388e, T: 0x7492, U: 0x5b6f, V: 0x5b6a, W: 0x5b7d, X: 0x5aad, Y: 0x5a92, Z: 0x72a7, 0: 0x7b6f, 1: 0x2c97, 2: 0x62a7, 3: 0x628e, 4: 0x5bc9, 5: 0x798e, 6: 0x39ef, 7: 0x7292, 8: 0x7bef, 9: 0x7bce, ',': 0x0014, '.': 0x0002, '-': 0x01c0 };
     const put = (str, x0, y0, k = 1) => { let x = x0; for (const ch of str) { const g = F[ch]; if (g != null) for (let i = 0; i < 15; i++) if (g >> (14 - i) & 1) for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) if (r() < 0.9) p.set(x + (i % 3) * k + a, y0 + Math.floor(i / 3) * k + b, mul(chalk, 0.85 + r() * 0.2)); x += 4 * k; } };
-    const title = 'LE PETRIN'; put(title, Math.round((p.w - title.length * 8 + 2) / 2), 3, 2);
-    for (let x = 6; x < p.w - 6; x++) if (r() < 0.8) p.set(x, 15, mul(chalk, 0.75));
-    CAFE_MENU.forEach(([n, pr], i) => { const y = 19 + i * 5.6; put(n, 3, Math.round(y)); put(pr, p.w - 3 - pr.length * 4 + 1, Math.round(y)); });
+    SIGNS.forEach((B, cell) => {
+      const ox = (cell % 2) * 64, oy = Math.floor(cell / 2) * 64;
+      const k = B.title.length * 8 <= 60 ? 2 : 1;
+      put(B.title, ox + Math.round((64 - B.title.length * 4 * k + k) / 2), oy + 3 + (k === 1 ? 2 : 0), k);
+      for (let x = 6; x < 58; x++) if (r() < 0.8) p.set(ox + x, oy + 15, mul(chalk, 0.75));
+      B.list.forEach(([n, pr], i) => { const y = oy + 19 + i * 5.6; put(n, ox + 3, Math.round(y)); put(pr, ox + 64 - 3 - pr.length * 4 + 1, Math.round(y)); });
+    });
+  },
+  terra(p, r) {           // tomettes: hexagonal terracotta floor tiles (about 16 cm), lime grout, a few darker and paler tiles
+    const tones = ['#a35d40', '#a96244', '#9c5a3e', '#ad6747', '#99573c'].map(hex), grout = hex('#86685a');
+    const cw = 5, chh = 4, seen = new Map();
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+      const row = Math.floor(y / chh), off = row % 2 ? cw / 2 : 0, col = Math.floor((x + off) / cw), lx = (x + off) % cw, ly = y % chh;
+      const key = row * 97 + col; if (!seen.has(key)) seen.set(key, pick(r, tones));
+      const edge = lx === 0 || ly === 0 || ((lx === 1 || lx === cw - 1) && (ly === 0 || ly === chh - 1));
+      p.set(x, y, edge ? mul(grout, 0.95 + r() * 0.1) : mul(seen.get(key), (ly === 1 ? 1.06 : 1) * (0.92 + r() * 0.12)));
+    }
+  },
+  tile(p, r) {            // glazed faience wall tiles, 12.5 cm squares (4 px), near-white (tinted per room), fine pale grout
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+      const lx = x % 4, ly = y % 4, g = lx === 3 || ly === 3;
+      p.set(x, y, g ? [224, 221, 214] : mul([248, 246, 241], (lx === 0 || ly === 0 ? 1.02 : 1) * (0.97 + r() * 0.03)));
+    }
+  },
+  boards(p, r) {          // oak floorboards 12.5 cm (4 px) wide, end joints staggered, waxed (neutral: tinted per room)
+    for (let x = 0; x < p.w; x++) {
+      const b = Math.floor(x / 4), cut = Math.floor((b * 13 % 7) / 7 * p.h), tone = 0.86 + ((b * 37) % 11) / 11 * 0.22;
+      for (let y = 0; y < p.h; y++) {
+        const edge = x % 4 === 3, joint = (y - cut + p.h) % p.h === 0 || (y - cut - 17 + 2 * p.h) % p.h === 0;
+        const grain = 0.94 + 0.06 * Math.sin(y * 0.9 + b * 2.1 + Math.sin(x * 1.7) * 0.8);
+        p.set(x, y, edge || joint ? [92, 70, 50] : mul([168, 132, 96], tone * grain * (0.95 + r() * 0.08)));
+      }
+    }
   },
   pine(p, r) { const t = ['#2f4a36', '#355240', '#28402f'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, t), 0.85 + r() * 0.3)); },
 };
-const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 64 };
+const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 128, terra: 32, tile: 32, boards: 32 };
 
 export function makeMaterials(THREE, renderer) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -312,7 +342,7 @@ export function makeMaterials(THREE, renderer) {
   M.lamp = new THREE.MeshLambertMaterial({ map: tex.metal });
   // interiors: unlit, the light is baked into the vertex colours (interior.mjs); shop glass is see-through
   const basic = (map, extra = {}) => new THREE.MeshBasicMaterial({ map, vertexColors: true, ...extra });
-  for (const [k, t] of [['i_floor', 'ctile'], ['i_wall', 'plaster'], ['i_wood', 'wood'], ['i_panel', 'panel'], ['i_zinc', 'zinc'], ['i_menu', 'menu']]) M[k] = basic(tex[t]);
+  for (const [k, t] of [['i_floor', 'ctile'], ['i_wall', 'plaster'], ['i_wood', 'wood'], ['i_panel', 'panel'], ['i_zinc', 'zinc'], ['i_menu', 'menu'], ['i_terra', 'terra'], ['i_tile', 'tile'], ['i_boards', 'boards']]) M[k] = basic(tex[t]);
   M.i_plain = basic(null);
   M.glazing = new THREE.MeshLambertMaterial({ color: 0xaebbc2, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
   M.props = new THREE.MeshLambertMaterial({ map: tex.props });

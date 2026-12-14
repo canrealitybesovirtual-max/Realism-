@@ -297,7 +297,7 @@ export const DOORS = [
 // Real sizes: counter 1.05-1.10 m with a zinc top, bistro tables 0.72-0.76 m, chair seats 0.44-0.48 m,
 // banquette seat 0.45 m, aisles 0.9 m and more. The door leaf (1.05 m) swings in; its hinge is on hinge side.
 export const INTERIORS = [{
-  id: 'cafe', plot: 'cafe-petrin', door: 'cafe', name: 'Cafe Le Petrin', wall: 0.3, hinge: -1,
+  id: 'cafe', type: 'cafe', plot: 'cafe-petrin', door: 'cafe', name: 'Cafe Le Petrin', wall: 0.3, hinge: -1,
   counter: { s: [-5.2, 3.5], d: 11.0, deep: 0.65, h: 1.08 },          // zinc-topped bar, walk round its south end
   backbar: { d: 12.95, h: 0.92, shelves: [1.55, 1.95, 2.35] },          // back counter, espresso machine, bottle shelves
   pastryCase: { s: [-4.35, -1.75], h: 0.44, deep: 0.55 },               // on the counter, two glass tiers of pastries
@@ -316,12 +316,36 @@ export const INTERIORS = [{
   ],
   lamps: [[-3.0, 0.86], [3.1, 0.86], [-4.0, 3.0], [-4.0, 5.2], [-4.0, 7.4], [-1.5, 4.4], [-1.5, 6.9], [2.7, 3.4], [2.7, 6.0], [2.7, 8.5], [-3.0, 11.3], [-0.2, 11.3], [2.4, 11.3]],
   beams: { step: 1.0, w: 0.18, h: 0.22 }, wainscot: 1.15,
-  doors: [{ wall: 'back', s: 4.3, w: 0.9, h: 2.1, sign: 'CUISINE' }, { wall: 'right', d: 9.9, w: 0.8, h: 2.05, sign: 'WC' }],
+  doors: [{ wall: 'back', s: 4.3, w: 0.9, h: 2.1, sign: 'CUISINE', window: true }, { wall: 'right', d: 9.9, w: 0.8, h: 2.05, sign: 'WC' }],
   mirror: { d: [2.3, 8.1], y: [1.35, 2.45] }, menu: { wall: 'right', d: 7.9, y: 1.55, w: 1.0, h: 1.25 }, clock: { wall: 'right', d: 4.5, y: 2.75 },
   coat: [1.45, 0.5], plants: [[4.65, 0.55], [-4.75, 9.6]],
+}, {
+  // Boulangerie Moreau on Quai Nord: a narrow, tall shop (6.4 x 6.7 m to the fournil partition). Tomette floor, cream
+  // faience to 1.35 m under a green frieze. The counter runs across the room with a glass case of pastries on it;
+  // behind it the bread rack fills the back wall (baguettes standing in the top baskets); jams and biscuits on the
+  // customers' wall; a wicker stand of baguettes by the window. Counter 0.95 m (French bakery counters 0.9-1.0 m).
+  // fit: items in shop coordinates, centre (s, d), width w along their front, depth dp, height h; face = the way
+  // their front looks: '-d' toward the shop window, '+d' toward the back, '+s' / '-s' along the room.
+  id: 'boulangerie', type: 'shop', plot: 'quai-n2.6', door: 'boulangerie', name: 'Boulangerie Moreau', wall: 0.3, hinge: -1, back: 6.8,
+  floor: 'i_terra', wallCol: '#efe6d2', ceilCol: '#efe8d8', dado: 'tile', wainscot: 1.35, tileCol: '#f4ead4', frieze: '#5c7a68', paint: '#4b6655',
+  beams: null, lampKind: 'shade', lampDrop: 0.95, lampK: 0.5,
+  lamps: [[-1.7, 1.8], [1.5, 1.8], [-1.0, 5.2], [1.9, 5.2]],
+  doors: [{ wall: 'back', s: -2.45, w: 0.85, h: 2.05, sign: 'FOURNIL', window: true }],
+  fit: [
+    { k: 'counter', s: 1.11, d: 3.95, w: 4.22, dp: 0.7, h: 0.95, face: '-d', top: 'marble', col: '#4b6655',
+      glass: { x: [-1.95, 1.0], h: 0.42 }, on: [['till', 1.5], ['scale', 1.75], ['bags', -1.6]] },
+    { k: 'breadrack', s: 0.6, d: 6.575, w: 4.8, dp: 0.45, h: 2.15, face: '-d' },
+    { k: 'shelves', s: -3.01, d: 2.6, w: 2.2, dp: 0.42, h: 1.9, face: '+s', levels: 4, goods: 'grocery' },
+    { k: 'baskets', s: 2.62, d: 1.55, w: 0.9, dp: 0.55, h: 0.62, face: '-s' },
+    { k: 'board', s: 0.6, d: 6.79, y: 2.35, w: 1.3, h: 0.95, face: '-d', cell: 1 },
+  ],
 }];
-// the cafe's chalkboard (2026 prices in euros; the shops step uses the same list)
+// the chalk boards (2026 prices in euros), one 1 m board each in the sign atlas (tex.mjs); cell = index here
 export const CAFE_MENU = [['CAFE', '2,20'], ['CREME', '3,80'], ['CHOCOLAT', '4,20'], ['THE', '3,50'], ['CROISSANT', '1,40'], ['PAIN CHOCO', '1,60'], ['KOUGLOF', '3,50'], ['TARTE', '4,50']];
+export const SIGNS = [
+  { title: 'LE PETRIN', list: CAFE_MENU },
+  { title: 'MOREAU', list: [['BAGUETTE', '1,30'], ['TRADITION', '1,50'], ['PAIN COMPLET', '3,20'], ['BOULE', '3,80'], ['CROISSANT', '1,40'], ['PAIN CHOCO', '1,60'], ['KOUGLOF', '4,50'], ['TARTE', '4,80']] },
+];
 
 // Places the 1-5 keys jump to (and the start), [x, z, yaw] with yaw 0 = looking north (-z).
 export const PLACES = [

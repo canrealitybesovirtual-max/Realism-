@@ -258,23 +258,45 @@ info(`house kit: ${Object.entries(P.KIT).map(([k, K]) => `${k} ${K.win[0]}x${K.w
 // ---------------------------------------------------------------- 12. interiors at real sizes (step 9)
 // counters 1.05-1.10 m, banquette seats 0.42-0.48 m; every interior hangs off a shop door on its own plot; tables and
 // chairs stay inside the room and clear of the door's swing (1.05 m leaf) and of each other.
+const PLOTS = P.plots();
 for (const I of P.INTERIORS ?? []) {
-  const pl = LANDMARKS.find(l => l.id === I.plot), dr = DOORS.find(d => d.id === I.door);
+  const pl = PLOTS.find(l => l.id === I.plot), dr = P.doors().find(d => d.id === I.door);
   if (!pl || !dr) { fail('interior without its plot or door', I.id); continue; }
   if (dr.kind !== 'shop') fail('interior door is not a shop door', I.id);
-  if (I.counter.h < 1.05 || I.counter.h > 1.1) fail('counter height', I.id, I.counter.h);
-  if (I.banquette && (I.banquette.seat < 0.42 || I.banquette.seat > 0.48)) fail('banquette seat height', I.id);
-  const hw = Math.abs(dr.n[0]) > 0.5 ? (pl.box[3] - pl.box[1]) / 2 : (pl.box[2] - pl.box[0]) / 2, depth = Math.abs(dr.n[0]) > 0.5 ? pl.box[2] - pl.box[0] : pl.box[3] - pl.box[1];
-  const sMax = hw - I.wall, dMax = depth - I.wall;
-  const spots = I.tables.flatMap(t => [[t.s, t.d, 0.33], ...t.chairs.map(c => { const v = { n: [-1, 0], s: [1, 0], in: [0, 1], out: [0, -1] }[c]; return [t.s + v[0] * 0.57, t.d + v[1] * 0.57, 0.22]; })]);
-  for (const [s, d, r] of spots) {
-    if (Math.abs(s) + r > sMax || d - r < 0.14 || d + r > I.counter.d - 0.5) fail('table or chair outside the room or at the counter', I.id, s, d);
-    if (Math.abs(s - I.hinge * 0.525) < 1.05 + r && d < 1.05 + r) fail('furniture in the door swing', I.id, s, d);
+  // the shop frame: s along the front (r = n turned), d in from the outer face; the door centre as the kit places it
+  const n = dr.n, r = [-n[1], n[0]], across = Math.abs(n[0] * pl.ux + n[1] * pl.uz) > 0.5;
+  const hw = across ? pl.hd : pl.hw, depth = 2 * (across ? pl.hw : pl.hd), sMax = hw - I.wall, dMax = I.back ?? depth - I.wall;
+  const ds = Math.max(-hw + 1.02, Math.min(hw - 1.02, (dr.p[0] - pl.cx) * r[0] + (dr.p[1] - pl.cz) * r[1]));
+  const hinge = ds + I.hinge * 0.525, swing = [Math.min(hinge, hinge - I.hinge * 1.1), Math.max(hinge, hinge - I.hinge * 1.1), 0, 1.15];
+  const hit = (a, b) => a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3];
+  if (I.type === 'cafe') {
+    if (I.counter.h < 1.05 || I.counter.h > 1.1) fail('counter height', I.id, I.counter.h);
+    if (I.banquette && (I.banquette.seat < 0.42 || I.banquette.seat > 0.48)) fail('banquette seat height', I.id);
+    const spots = I.tables.flatMap(t => [[t.s, t.d, 0.33], ...t.chairs.map(c => { const v = { n: [-1, 0], s: [1, 0], in: [0, 1], out: [0, -1] }[c]; return [t.s + v[0] * 0.57, t.d + v[1] * 0.57, 0.22]; })]);
+    for (const [s, d, rr] of spots) {
+      if (Math.abs(s) + rr > sMax || d - rr < 0.14 || d + rr > I.counter.d - 0.5) fail('table or chair outside the room or at the counter', I.id, s, d);
+      if (hit([s - rr, s + rr, d - rr, d + rr], swing)) fail('furniture in the door swing', I.id, s, d);
+    }
+    for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) { const [a, b] = [spots[i], spots[j]]; if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.3 && !(a[2] > 0.3 && b[2] > 0.3)) fail('chairs overlap', I.id, a, b); }
+    if (I.counter.d + I.counter.deep + 0.9 > I.backbar.d) fail('no 0.9 m behind the counter', I.id);
+    if (I.backbar.d > dMax) fail('back bar past the back wall', I.id);
+    info(`interior ${I.id}: ${I.tables.length} tables, ${I.tables.reduce((a, t) => a + t.chairs.length, 0)} chairs, room ${(2 * sMax).toFixed(1)} x ${(dMax - 0.14).toFixed(1)} m`);
+    continue;
   }
-  for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) { const [a, b] = [spots[i], spots[j]]; if (Math.hypot(a[0] - b[0], a[1] - b[1]) < a[2] + b[2] - 0.12 && !(a[2] > 0.3 && b[2] > 0.3)) { const near = Math.hypot(a[0] - b[0], a[1] - b[1]); if (near < 0.3) fail('chairs overlap', I.id, a, b); } }
-  if (I.counter.d + I.counter.deep + 0.9 > I.backbar.d) fail('no 0.9 m behind the counter', I.id);
-  if (I.backbar.d > dMax) fail('back bar past the back wall', I.id);
-  info(`interior ${I.id}: ${I.tables.length} tables, ${I.tables.reduce((a, t) => a + t.chairs.length, 0)} chairs, room ${(2 * sMax).toFixed(1)} x ${(dMax - 0.14).toFixed(1)} m`);
+  // shops: every item inside the room, clear of the door swing and of each other; counters 0.85-1.1 m; a way in
+  const SIDE = { '-d': 0, '+d': 0, '+s': 1, '-s': 1 }, rects = [];
+  for (const it of I.fit) {
+    const [es, ed] = SIDE[it.face] ? [it.dp / 2, it.w / 2] : [it.w / 2, it.dp / 2];
+    const R = [it.s - es, it.s + es, it.d - ed, it.d + ed];
+    if (it.k === 'board') { if (it.y + it.h > 4.5) fail('board too high', I.id); continue; }
+    if (R[0] < -sMax - 0.01 || R[1] > sMax + 0.01 || R[2] < 0.13 || R[3] > dMax + 0.01) fail('shop item outside the room', I.id, it.k, R.map(v => +v.toFixed(2)));
+    if (hit(R, swing)) fail('shop item in the door swing', I.id, it.k);
+    if (it.k === 'counter' && (it.h < 0.85 || it.h > 1.1)) fail('counter height', I.id, it.h);
+    for (const [k, Q] of rects) if (hit(R, [Q[0] + 0.02, Q[1] - 0.02, Q[2] + 0.02, Q[3] - 0.02])) fail('shop items overlap', I.id, it.k, k);
+    rects.push([it.k, R]);
+  }
+  for (const o of I.doors ?? []) if (o.wall === 'back') for (const [k, Q] of rects) if (hit([o.s - o.w / 2, o.s + o.w / 2, dMax - 0.9, dMax], Q)) fail('item blocks a back door', I.id, k);
+  info(`interior ${I.id}: ${I.fit.length} fittings, room ${(2 * sMax).toFixed(1)} x ${(dMax - 0.14).toFixed(1)} m, door at s ${ds.toFixed(2)}`);
 }
 
 // ---------------------------------------------------------------- 11. data sanity
