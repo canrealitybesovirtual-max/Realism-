@@ -465,6 +465,24 @@ export const INTERIORS = [{
     { k: 'globe', s: -5.8, d: 1.3, w: 0.6, dp: 0.6, h: 1.1, face: '-d' },
     { k: 'board', s: 7.185, d: 0.8, y: 1.5, w: 0.8, h: 0.75, face: '-s', cell: 6 },
   ],
+}, {
+  // The salon de thé in a Cotswold cottage on the lane: a low room (2.6 m) under dark oak beams, old boards, an
+  // inglenook in Cotswold stone with a log fire, a Welsh dresser of blue-and-white china, round tables in white
+  // cloths laid for tea (a teapot, cups, a tiered cake stand), the cake counter with glass domes, the tea list.
+  id: 'salon', type: 'shop', plot: 'cotswold-e-1a.0', door: 'salon-the', name: 'Salon de the', wall: 0.3, hinge: -1,
+  floor: 'i_boards', wallCol: '#efe4cc', ceilCol: '#ece2cc', dado: 'none', beams: { step: 0.9, w: 0.17, h: 0.18 }, lampKind: 'globe', lampDrop: 0.55, lampK: 0.4,
+  lamps: [[-1.75, 1.3], [1.75, 1.3], [-1.75, 3.6], [1.3, 3.5], [1.4, 6.1]],
+  doors: [{ wall: 'back', s: -1.6, w: 0.8, h: 1.95, sign: 'CUISINE' }],
+  fit: [
+    { k: 'teatable', s: -1.75, d: 1.3, w: 0.8, dp: 1.6, h: 0.74, face: '-d' },
+    { k: 'teatable', s: 1.75, d: 1.3, w: 0.8, dp: 1.6, h: 0.74, face: '-d' },
+    { k: 'teatable', s: -1.75, d: 3.6, w: 0.8, dp: 1.6, h: 0.74, face: '-d' },
+    { k: 'teatable', s: 1.3, d: 3.5, w: 0.8, dp: 1.6, h: 0.74, face: '-d' },
+    { k: 'fireplace', s: -2.55, d: 5.4, w: 1.6, dp: 0.5, h: 1.45, face: '+s' },
+    { k: 'dresser', s: 2.575, d: 4.6, w: 1.4, dp: 0.45, h: 2.0, face: '-s' },
+    { k: 'counter', s: 1.4, d: 6.1, w: 2.6, dp: 0.6, h: 0.92, face: '-d', top: 'oak', col: '#8a9a88', on: [['cakes', -0.6], ['till', 0.85]] },
+    { k: 'board', s: 1.4, d: 7.69, y: 1.25, w: 0.8, h: 0.75, face: '-d', cell: 7 },
+  ],
 }];
 // the chalk boards (2026 prices in euros), one 1 m board each in the sign atlas (tex.mjs); cell = index here
 export const CAFE_MENU = [['CAFE', '2,20'], ['CREME', '3,80'], ['CHOCOLAT', '4,20'], ['THE', '3,50'], ['CROISSANT', '1,40'], ['PAIN CHOCO', '1,60'], ['KOUGLOF', '3,50'], ['TARTE', '4,50']];
@@ -476,6 +494,7 @@ export const SIGNS = [
   { title: 'LA POSTE', list: [['LETTRE VERTE', '1,52'], ['LETTRE', '2,10'], ['INTERNATIONAL', '2,10'], ['RECOMMANDE', '5,95'], ['COLIS 1 KG', '8,95'], ['COLIS 5 KG', '16,90'], ['CARNET X12', '18,24'], ['ENVELOPPE', '0,60']] },
   { title: 'DU QUAI', list: [['CHOUCROUTE', '19,50'], ['FLAMMEKUECHE', '12,00'], ['BAECKEOFFE', '21,00'], ['COQ RIESLING', '18,00'], ['MYRTILLES', '7,50'], ['BIERE 25CL', '3,80'], ['RIESLING', '5,50'], ['CAFE', '2,20']] },
   { title: 'HORAIRES', list: [['MARDI', '10-18'], ['MERCREDI', '10-18'], ['JEUDI', '14-19'], ['VENDREDI', '10-18'], ['SAMEDI', '10-17'], ['DIMANCHE', 'FERME'], ['LUNDI', 'FERME'], ['PRET 3 SEM.', '0,00']] },
+  { title: 'SALON', list: [['DARJEELING', '4,50'], ['EARL GREY', '4,50'], ['SCONES', '5,50'], ['CREAM TEA', '9,00'], ['TARTE CITRON', '5,80'], ['VICTORIA', '5,20'], ['CHOCOLAT', '4,80'], ['LIMONADE', '3,90']] },
 ];
 
 // Places the 1-5 keys jump to (and the start), [x, z, yaw] with yaw 0 = looking north (-z).

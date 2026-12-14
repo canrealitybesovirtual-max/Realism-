@@ -214,7 +214,7 @@ export function buildHouses(A, cols, plots, doors, H) {
         for (const d of myDoors) placed.add(d.id);
         const sOf = d => (d.p[0] - F.o[0]) * F.r[0] + (d.p[1] - F.o[1]) * F.r[1];
         if (dShop || (fc.front && !lm && !myDoors.length && K.shop && (p.pave >= 1.4 || p.style === 'stone') && r() < K.shop)) {
-          const pil = 0.32, ytop = Math.min(levels[0].y + levels[0].h - 0.75, levels[0].y + 3.3);
+          const pil = 0.32, low = levels[0].h < 3, ytop = low ? levels[0].y + levels[0].h - 0.32 : Math.min(levels[0].y + levels[0].h - 0.75, levels[0].y + 3.3);   // low cottage storeys: a shallow fascia, a 2 m door
           shop = { s0: -hw + pil, s1: hw - pil, y0: street, y1: ytop, kind: 'shop', door: dShop ? Math.max(-hw + pil + 0.7, Math.min(hw - pil - 0.7, sOf(dShop))) : (r() < 0.5 ? -1 : 1) * (hw - pil - 0.75) };
           holes.push(shop);
         } else if (fc.front || dHouse) {
@@ -398,7 +398,7 @@ export function buildHouses(A, cols, plots, doors, H) {
           abox('paint', F, h.s1 - 0.04, hw - 0.02, Math.max(y0, h.y0), h.y1 + 0.62, d, d + 0.12, fcol, 'olt' + (eR ? 'r' : ''));
           abox('paint', F, -hw + 0.02, hw - 0.02, h.y1, h.y1 + 0.58, d, d + 0.16, fcol, ends('ob'));
           abox('paint', F, -hw + 0.01, hw - 0.01, h.y1 + 0.58, h.y1 + 0.68, d, d + 0.24, mulc(fcol, 0.8), ends('otb'));
-          const dw = 1.05, ds0 = h.door - dw / 2, ds1 = h.door + dw / 2, yS = h.y0 + 0.55, yT = h.y1 - 0.45;
+          const dw = 1.05, ds0 = h.door - dw / 2, ds1 = h.door + dw / 2, yS = h.y0 + 0.55, yT = h.y1 - (levels[0].h < 3 ? 0.25 : 0.45);
           const spans = [[h.s0, ds0], [ds1, h.s1]].filter(([a, b]) => b - a > 0.2);
           for (const [a, b] of spans) {
             abox('paint', F, a, b, h.y0, yS, gz - 0.04, gz + 0.04, fcol, 'ot');
