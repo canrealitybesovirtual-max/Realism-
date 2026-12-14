@@ -167,7 +167,7 @@ const GEN = {
     const cell = (x0, y0, w, h, f) => { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [c, a] = f(x, y); p.set(x0 + x, y0 + y, c, a ?? 255); } };
     // window glass: dark panes holding a dim reflection of the misty sky, glints, a curtain shadow
     const g = ['#27313a', '#2c3741', '#313c46', '#2a343e'].map(hex);
-    cell(0, 0, 64, 96, (x, y) => { const band = (x + y * 0.55) % 37; let c = pick(r, g); if (band < 5) c = mul(hex('#556572'), 0.9 + r() * 0.2); else if (band < 7) c = mul(c, 1.25); if (y < 10) c = mul(c, 1.12); return [c]; });
+    cell(0, 0, 64, 96, (x, y) => { const band = (x + y * 0.55) % 37; let c = pick(r, g); if (band < 5) c = mul(hex('#556572'), 0.9 + r() * 0.2); else if (band < 7) c = mul(c, 1.25); if (y < 10) c = mul(c, 1.12); return [c, 250]; });   // alpha 250 marks glass (sky reflection in the shader)
     // door planks: 12.5 cm boards with dark joints and grain (tinted per house)
     cell(64, 0, 64, 96, (x, y) => { const j = x % 4 === 0; return [mul(hex('#d4cec4'), j ? 0.62 : (0.92 + 0.08 * Math.sin(y * 0.7 + x * 3) + r() * 0.06))]; });
     // smooth paint (frames, shopfronts, fascias)
@@ -194,23 +194,23 @@ const GEN = {
         if (Math.abs(y - h / 2) < 1.01) return [frame(x, y, w, h)];                                  // meeting rail
         if (x === Math.round(w / 3) || x === Math.round(2 * w / 3)) return [mul(FR, 0.9)];
         if (y === Math.round(h / 4) || y === Math.round(3 * h / 4)) return [mul(FR, 0.9)];
-        return [glassAt(x0 + x, y0 + y)];
+        return [glassAt(x0 + x, y0 + y), 250];
       }
       if (cols === 2 && (x === mid || x === mid - 1)) return [frame(x, y, w, h)];                  // meeting stiles
       for (let k = 1; k < rows; k++) if (y === Math.round(2 + inner * k / rows)) return [mul(FR, 0.9)];
-      return [glassAt(x0 + x, y0 + y)];
+      return [glassAt(x0 + x, y0 + y), 250];
     });
     win(0, 96, 36, 64, 2, 3); win(36, 96, 38, 74, 2, 4); win(74, 96, 34, 66, 1, 1, true); win(148, 96, 26, 37, 2, 2);
     // Cotswold leaded lights: diamond quarries in iron casements (either side of the stone mullion)
     cell(108, 96, 40, 34, (x, y) => {
       if (x < 2 || x >= 38 || y < 2 || y >= 32) return [mul(hex('#4a4a48'), 0.9 + r() * 0.1)];
       if ((x + y) % 5 === 0 || (x - y + 40) % 5 === 0) return [hex('#2e2e2c')];
-      return [mul(glassAt(x, y), 1.15)];
+      return [mul(glassAt(x, y), 1.15), 250];
     });
     // panelled door with a fanlight: stiles and rails, four raised panels (bevel lit top-left), neutral to tint
     const D = hex('#d4cec4');
     cell(174, 96, 36, 88, (x, y) => {
-      if (y < 16) { if (x < 2 || x >= 34 || y < 2 || x === 12 || x === 23) return [mul(FR, 0.95)]; return [glassAt(x, y)]; }
+      if (y < 16) { if (x < 2 || x >= 34 || y < 2 || x === 12 || x === 23) return [mul(FR, 0.95)]; return [glassAt(x, y), 250]; }
       if (y < 18) return [mul(D, 0.7)];                                                                   // transom
       const yy = y - 18, H2 = 70, pc = x < 18 ? 0 : 1, px = x - (pc ? 18 : 0), pr = yy < H2 * 0.42 ? 0 : 1, py = pr ? yy - H2 * 0.42 : yy, ph = pr ? H2 * 0.58 : H2 * 0.42;
       const inPanel = px >= 4 && px < 15 && py >= 4 && py < ph - 4;
@@ -373,6 +373,16 @@ export function makeMaterials(THREE, renderer, P = null) {
   // wind ripples, a cross chop off the walls) so the sun's glints run and break; seen at a slant it mirrors the sky
   // (Fresnel), looking down it shows its dark green depth; sparkles where the waves face the sun. uTime / uSun from the game.
   const WU = { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0.4, 0.5, -0.3) }, uSkyTop: { value: new THREE.Color(0x6f88a3) }, uSkyHor: { value: new THREE.Color(0xc4ccd0) }, uSunCol: { value: new THREE.Color(0xffe3c4) }, uQuay: { value: new THREE.Vector3(8.6, 21, 15) }, uRain: { value: 0 } };
+  // house-kit glass (atlas alpha 250) reflects the sky: lit only as a matte surface it went black in shade
+  M.kit.onBeforeCompile = sh => {
+    sh.uniforms.uSkyTop = WU.uSkyTop; sh.uniforms.uSkyHor = WU.uSkyHor;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uSkyTop, uSkyHor; float gGlass = 0.0;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\ngGlass = step(0.95, sampledDiffuseColor.a) * (1.0 - step(0.995, sampledDiffuseColor.a));')
+      .replace('#include <opaque_fragment>', `{ vec3 V = normalize(vViewPosition); float nv = clamp(abs(dot(normal, V)), 0.0, 1.0);
+        outgoingLight += gGlass * mix(uSkyHor, uSkyTop, 0.45) * (0.1 + 0.45 * pow(1.0 - nv, 4.0)); }
+      #include <opaque_fragment>`);
+  };
+  M.kit.customProgramCacheKey = () => 'kitglass';
   M.water.userData.u = WU;
   M.water.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, WU);

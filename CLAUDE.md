@@ -4051,3 +4051,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Film look on GPUs without float targets: bloom / glare thresholds for 8-bit targets.
 - Church shafts write into fixed buffers (no new GPU buffers as the sun moves); daytime look() uses fixed colours (no allocations per frame).
 - Church furniture (pews, pulpit, stalls, lectern, doors' backs) uses its own oak material i_oak (tex 'iwood': a light neutral grain, the piece's colour sets the shade): with the shops' dark i_wood texture it read near-black. Shop interiors unchanged.
+
+## Cendrevoir: flaw pass 3
+- House-kit window glass reflects the sky: glass texels in the kit atlas carry alpha 250, M.kit's shader adds the sky (the water's uSkyTop / uSkyHor, so it follows the day) with a Fresnel rise. Lit only as a matte surface, windows in shade (Old Well Court's leaded lights) read as black holes.
