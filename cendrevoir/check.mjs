@@ -262,11 +262,12 @@ const PLOTS = P.plots();
 for (const I of P.INTERIORS ?? []) {
   const pl = PLOTS.find(l => l.id === I.plot), dr = P.doors().find(d => d.id === I.door);
   if (!pl || !dr) { fail('interior without its plot or door', I.id); continue; }
-  if (dr.kind !== 'shop') fail('interior door is not a shop door', I.id);
+  if (dr.kind !== 'shop' && dr.kind !== 'house') fail('interior door is not a shop or house door', I.id);
   // the shop frame: s along the front (r = n turned), d in from the outer face; the door centre as the kit places it
   const n = dr.n, r = [-n[1], n[0]], across = Math.abs(n[0] * pl.ux + n[1] * pl.uz) > 0.5;
   const hw = across ? pl.hd : pl.hw, depth = 2 * (across ? pl.hw : pl.hd), sMax = hw - I.wall, dMax = I.back ?? depth - I.wall;
-  const ds = Math.max(-hw + 1.02, Math.min(hw - 1.02, (dr.p[0] - pl.cx) * r[0] + (dr.p[1] - pl.cz) * r[1]));
+  const want = (dr.p[0] - pl.cx) * r[0] + (dr.p[1] - pl.cz) * r[1], nb = Math.max(1, Math.round(2 * hw / P.KIT[pl.style].bay)), bw = 2 * hw / nb;
+  const ds = dr.kind === 'house' ? -hw + (Math.max(0, Math.min(nb - 1, Math.floor((want + hw) / bw))) + 0.5) * bw : Math.max(-hw + 1.02, Math.min(hw - 1.02, want));   // a house door sits in its window bay
   const hinge = ds + I.hinge * 0.525, swing = [Math.min(hinge, hinge - I.hinge * 1.1), Math.max(hinge, hinge - I.hinge * 1.1), 0, 1.15];
   const hit = (a, b) => a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3];
   if (I.type === 'cafe') {
@@ -288,10 +289,11 @@ for (const I of P.INTERIORS ?? []) {
   for (const it of I.fit) {
     const [es, ed] = SIDE[it.face] ? [it.dp / 2, it.w / 2] : [it.w / 2, it.dp / 2];
     const R = [it.s - es, it.s + es, it.d - ed, it.d + ed];
-    if (it.k === 'board') { if (it.y + it.h > 4.5) fail('board too high', I.id); continue; }
+    if (it.k === 'board' || it.k === 'frame') { if (it.y + it.h > 4.5) fail('board too high', I.id); continue; }
+    if (it.k === 'rug') continue;
     if (it.k === 'hang') { if (it.y < 2.0) fail('hanging rail too low', I.id); continue; }
     if (it.k === 'cross') { if (it.d > -0.2 || it.y < 2.6) fail('sign not out over the street, or too low', I.id); continue; }
-    if (R[0] < -sMax - 0.01 || R[1] > sMax + 0.01 || R[2] < 0.13 || R[3] > dMax + 0.01) fail('shop item outside the room', I.id, it.k, R.map(v => +v.toFixed(2)));
+    if (R[0] < -sMax - 0.01 || R[1] > sMax + 0.01 || R[2] < (I.front ?? 0.14) - 0.01 || R[3] > dMax + 0.01) fail('shop item outside the room', I.id, it.k, R.map(v => +v.toFixed(2)));
     if (hit(R, swing)) fail('shop item in the door swing', I.id, it.k);
     if (it.k === 'counter' && (it.h < 0.85 || it.h > 1.1)) fail('counter height', I.id, it.h);
     if (it.k === 'letterbox' && (it.h < 1.2 || it.h > 1.7)) fail('letter box slot height', I.id);

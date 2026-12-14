@@ -222,7 +222,7 @@ export function buildHouses(A, cols, plots, doors, H) {
           doorBay = want != null ? Math.max(0, Math.min(nb - 1, Math.floor((want + hw) / (2 * hw / nb)))) : (p.style === 'block' || nb === 1) ? Math.floor(nb / 2) : (r() < 0.5 ? 0 : nb - 1);
           const carriage = dHouse?.kind === 'carriage', [dw, dh, fan] = carriage ? [2.6, 3.1, 0] : K.door;
           const s = bayC(doorBay);
-          door = { s0: s - dw / 2, s1: s + dw / 2, y0: carriage ? street : levels[0].y, y1: (carriage ? street : levels[0].y) + dh + fan, dh, fan, kind: carriage ? 'carriage' : 'door' };
+          door = { s0: s - dw / 2, s1: s + dw / 2, y0: carriage ? street : levels[0].y, y1: (carriage ? street : levels[0].y) + dh + fan, dh, fan, kind: carriage ? 'carriage' : 'door', inner: !!(IN && dHouse && IN.door === dHouse.id) };
           holes.push(door);
         }
       }
@@ -323,6 +323,10 @@ export function buildHouses(A, cols, plots, doors, H) {
           const dressed = K.dress === 'surround' && !timber;
           reveal(dressed ? dressMat : wall, F, h, rd, dressed ? dressCol : col, d);
           if (h.kind === 'loft') { aquad('door', F, h.s0, h.s1, h.y0, h.y1, d - rd, doorCol); aquad('paint', F, (h.s0 + h.s1) / 2 - 0.02, (h.s0 + h.s1) / 2 + 0.02, h.y0, h.y1, d - rd + 0.01, mulc(doorCol, 0.6)); }
+          else if (IN && door?.inner && h.f === 0) {                 // a room behind it: real glass and the frame's outer face (interior.mjs draws its inner face)
+            q4('glazing', F, [h.s0, h.y0, d - rd], [h.s0, h.y1, d - rd], [h.s1, h.y1, d - rd], [h.s1, h.y0, d - rd], WHITE, F.out);
+            for (const [a, b, ya, yb] of P.winBars(h.s0, h.s1, h.y0, h.y1)) abox('paint', F, a, b, ya, yb, d - rd - 0.03, d - rd + 0.03, frameCol, 'olrtb');
+          }
           else glazing(F, h, rd, frameCol, p.style === 'canal' ? 'sash' : p.style === 'cottage' ? 'mullion' : K.bars, d);
           if (p.style === 'cottage' && !attic) fbox('stone', F, (h.s0 + h.s1) / 2 - 0.05, (h.s0 + h.s1) / 2 + 0.05, h.y0, h.y1, d - rd, d, mulc(col, 1.05), 'olr');
           if (!full) { fbox(dressMat, F, h.s0 - 0.04, h.s1 + 0.04, h.y0 - 0.06, h.y0, d, d + 0.05, dressCol, 'ot'); continue; }
@@ -366,8 +370,16 @@ export function buildHouses(A, cols, plots, doors, H) {
             aquad('door', F, h.s0, (h.s0 + h.s1) / 2 - 0.01, h.y0, h.y1, d - rd, doorCol); aquad('door', F, (h.s0 + h.s1) / 2 + 0.01, h.s1, h.y0, h.y1, d - rd, doorCol);
             aquad('paint', F, (h.s0 + h.s1) / 2 - 0.02, (h.s0 + h.s1) / 2 + 0.02, h.y0, h.y1, d - rd + 0.005, mulc(doorCol, 0.5));
           } else {
+            if (h.inner) {                                          // the leaf opens (index.html); the fanlight is real glass over a transom
+              const yf = h.y0 + h.dh, gz = d - rd;
+              if (h.fan > 0) { q4('glazing', F, [h.s0, yf, gz], [h.s0, h.y1, gz], [h.s1, h.y1, gz], [h.s1, yf, gz], WHITE, F.out);
+                for (const [a, b, ya, yb] of P.fanBars(h.s0, h.s1, yf, h.y1)) abox('paint', F, a, b, ya, yb, gz - 0.03, gz + 0.03, doorCol, 'olrtb'); }
+              H.shops?.set(p.id, { p, F, h, house: true, rd, gz: -(gz - 0.03), ds0: h.s0, ds1: h.s1, yD: h.y0, yT: yf, fcol: doorCol, frameCol, spans: [], y0, e, floor: levels[0].y, ceil: levels[0].y + levels[0].h,
+                wins: holes.filter(o => o.kind === 'win' && o.f === 0).map(o => ({ s0: o.s0, s1: o.s1, y0: o.y0, y1: o.y1, rd: K.reveal })) });
+            } else {
             cquad(h.fan > 0 ? 'doorPan' : 'doorPlank', F, h.s0, h.s1, h.y0, h.y1, d - rd, doorCol);   // panelled with a fanlight, or ledged planks
             fbox('metal', F, h.s1 - 0.16, h.s1 - 0.1, h.y0 + 1.02, h.y0 + 1.08, d - rd, d - rd + 0.06, C('#b8a46a'), 'olrt');   // brass knob
+            }
           }
           if (full && dressed) {
             const cw = 0.18;

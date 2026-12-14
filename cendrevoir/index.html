@@ -220,10 +220,21 @@ for (const I of T.interiors) {
   const L = I.leaf, col = new THREE.Color().setRGB(...L.col), paint = new THREE.MeshLambertMaterial({ color: col }), brass = new THREE.MeshLambertMaterial({ color: 0xb8923e });
   const glass = new THREE.MeshLambertMaterial({ color: 0xaebbc2, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
   const g = new THREE.Group(), w = L.w, h = L.h, t = 0.045, add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); };
-  add(new THREE.BoxGeometry(0.1, h, t), paint, 0.05, h / 2, 0); add(new THREE.BoxGeometry(0.1, h, t), paint, w - 0.05, h / 2, 0);
-  add(new THREE.BoxGeometry(w - 0.2, L.glass[0], t), paint, w / 2, L.glass[0] / 2, 0); add(new THREE.BoxGeometry(w - 0.2, h - L.glass[1], t), paint, w / 2, (h + L.glass[1]) / 2, 0);
-  add(new THREE.PlaneGeometry(w - 0.2, L.glass[1] - L.glass[0]), glass, w / 2, (L.glass[0] + L.glass[1]) / 2, 0);
-  for (const z of [-0.06, 0.06]) add(new THREE.BoxGeometry(0.6, 0.035, 0.035), brass, w / 2, 1.0, z);
+  if (L.glass) {                                                          // a shop door: glazed, a brass push bar
+    add(new THREE.BoxGeometry(0.1, h, t), paint, 0.05, h / 2, 0); add(new THREE.BoxGeometry(0.1, h, t), paint, w - 0.05, h / 2, 0);
+    add(new THREE.BoxGeometry(w - 0.2, L.glass[0], t), paint, w / 2, L.glass[0] / 2, 0); add(new THREE.BoxGeometry(w - 0.2, h - L.glass[1], t), paint, w / 2, (h + L.glass[1]) / 2, 0);
+    add(new THREE.PlaneGeometry(w - 0.2, L.glass[1] - L.glass[0]), glass, w / 2, (L.glass[0] + L.glass[1]) / 2, 0);
+    for (const z of [-0.06, 0.06]) add(new THREE.BoxGeometry(0.6, 0.035, 0.035), brass, w / 2, 1.0, z);
+  } else {                                                                // a house door: stiles, rails, four raised panels, brass knob and letter plate
+    const dark = new THREE.MeshLambertMaterial({ color: col.clone().multiplyScalar(0.82) });
+    add(new THREE.BoxGeometry(w, h, t * 0.6), dark, w / 2, h / 2, 0);
+    for (const [x, ww] of [[0.06, 0.12], [w - 0.06, 0.12]]) add(new THREE.BoxGeometry(ww, h, t), paint, x, h / 2, 0);
+    for (const [y, hh] of [[0.11, 0.22], [1.0, 0.18], [h - 0.07, 0.14]]) add(new THREE.BoxGeometry(w - 0.24, hh, t), paint, w / 2, y, 0);
+    for (const [y0, y1] of [[0.22, 0.91], [1.09, h - 0.14]]) for (const x of [0.12 + (w - 0.24) * 0.25, 0.12 + (w - 0.24) * 0.75])
+      add(new THREE.BoxGeometry((w - 0.24) / 2 - 0.1, y1 - y0 - 0.1, t * 0.8), paint, x, (y0 + y1) / 2, 0);
+    add(new THREE.BoxGeometry(0.24, 0.05, 0.012), brass, w / 2, 1.0, -t / 2 - 0.006);                  // letter plate (outside)
+    for (const z of [-1, 1]) { const k = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), brass); k.position.set(w - 0.09, 1.02, z * (t / 2 + 0.03)); g.add(k); }
+  }
   const base = Math.atan2(-L.along[1], L.along[0]);                       // local +x along the leaf, hinge to latch
   const sgn = Math.sign(Math.cos(base + 1) * L.inward[0] - Math.sin(base + 1) * L.inward[1]) || 1;   // the way that turns the latch inward
   g.position.set(...L.hinge); g.rotation.y = base; scene.add(g);
@@ -233,7 +244,7 @@ for (const I of T.interiors) {
   LEAVES.push({ I, L, g, rb, base, sgn, ang: 0, want: 0, openT: 0, mid: [L.hinge[0] + L.along[0] * w / 2, L.hinge[2] + L.along[1] * w / 2] });
 }
 const _lq = new THREE.Quaternion();
-function toggleLeaf(D, open = D.want === 0) { if (open && D.want === 0) bell(); D.want = open ? 1.75 : 0; D.openT = 0; }
+function toggleLeaf(D, open = D.want === 0) { if (open && D.want === 0 && D.L.bell !== false) bell(); D.want = open ? 1.75 : 0; D.openT = 0; }
 function nearLeaf(r = 2.2) { let best = null, bd = r; for (const D of LEAVES) { const d = Math.hypot(D.mid[0] - PL.pos.x, D.mid[1] - PL.pos.z); if (d < bd) { bd = d; best = D; } } return best; }
 function stepLeaves(dt) {
   for (const D of LEAVES) {

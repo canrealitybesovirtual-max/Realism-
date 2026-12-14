@@ -13,14 +13,16 @@ export function buildInterior(A, cols, I, S, H) {
   const y0 = S.floor, yc = S.ceil - y0;                                   // floor (absolute), ceiling height above it
   const sA = -(F.hw - I.wall), sB = F.hw - I.wall;
   const depth = Math.abs(F.n[0] * p.ux + F.n[1] * p.uz) > 0.5 ? 2 * p.hw : 2 * p.hd;
-  const dF = 0.14, dB = I.back ?? depth - I.wall;               // I.back: a partition closes the shop off from the back rooms                                  // inner face of the shopfront, back wall
+  const dF = I.front ?? 0.14, dB = I.back ?? depth - I.wall;               // I.back: a partition closes the shop off from the back rooms                                  // inner face of the shopfront, back wall
   const W = (s, y, d) => F.W(s, y0 + y, -d);
   const dir = (ns, ny, nd) => [F.r[0] * ns - F.n[0] * nd, ny, F.r[1] * ns - F.n[1] * nd];
   // ------------------------------------------------ baked light
-  const win = { s0: h.s0, s1: h.s1, y0: Math.max(0, h.y0 - y0), y1: h.y1 - y0, d: 0.1 };
-  const patches = []; for (let i = 0; i < 8; i++) for (let j = 0; j < 3; j++) {
-    const ws = win.s0 + (i + 0.5) * (win.s1 - win.s0) / 8, wy = win.y0 + (j + 0.5) * (win.y1 - win.y0) / 3;
-    patches.push([ws, wy, (win.s1 - win.s0) / 8 * (win.y1 - win.y0) / 3]);
+  // daylight comes in through the openings: the whole shopfront, or a house's windows and the door's fanlight
+  const opens = S.house ? [...S.wins.map(o => ({ s0: o.s0, s1: o.s1, y0: o.y0 - y0, y1: o.y1 - y0, d: o.rd })), { s0: h.s0, s1: h.s1, y0: S.yT - y0, y1: h.y1 - y0, d: S.rd }]
+    : [{ s0: h.s0, s1: h.s1, y0: Math.max(0, h.y0 - y0), y1: h.y1 - y0, d: 0.1 }];
+  const patches = []; for (const win of opens) for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) {
+    const ws = win.s0 + (i + 0.5) * (win.s1 - win.s0) / 4, wy = win.y0 + (j + 0.5) * (win.y1 - win.y0) / 3;
+    patches.push([ws, wy, (win.s1 - win.s0) / 4 * (win.y1 - win.y0) / 3, win.d]);
   }
   const LAMPY = yc - (I.lampDrop ?? 1.15), lamps = I.lamps.map(([s, d]) => [s, LAMPY, d]);
   const planes = [[0, 1], [1, -1], [2, 1], [2, -1], [3, 1], [3, -1]];
@@ -29,9 +31,9 @@ export function buildInterior(A, cols, I, S, H) {
     const s = ox * F.r[0] + oz * F.r[1], d = -(ox * F.n[0] + oz * F.n[1]), y = v[1] - y0;
     const ns = nx * F.r[0] + nz * F.r[1], nd = -(nx * F.n[0] + nz * F.n[1]);
     let day = 0;
-    for (const [ws, wy, a] of patches) {
-      const ls = ws - s, ly = wy - y, ld = win.d - d, l2 = ls * ls + ly * ly + ld * ld, l = Math.sqrt(l2);
-      const cp = (ns * ls + ny * ly + nd * ld) / l, cw = (d - win.d) / l;
+    for (const [ws, wy, a, wd] of patches) {
+      const ls = ws - s, ly = wy - y, ld = wd - d, l2 = ls * ls + ly * ly + ld * ld, l = Math.sqrt(l2);
+      const cp = (ns * ls + ny * ly + nd * ld) / l, cw = (d - wd) / l;
       if (cp > 0 && cw > 0) day += a * cp * cw / (Math.PI * Math.max(l2, 0.15));
     }
     let lamp = 0;
@@ -133,24 +135,52 @@ export function buildInterior(A, cols, I, S, H) {
     box(T, 'i_wood', -w2 - 0.08, -w2, 0, o.h + 0.08, -0.025, 0, mulc(leaf, 0.95), 'zxXt'); box(T, 'i_wood', w2, w2 + 0.08, 0, o.h + 0.08, -0.025, 0, mulc(leaf, 0.95), 'zxXt');
     box(T, 'i_wood', -w2 - 0.08, w2 + 0.08, o.h, o.h + 0.08, -0.025, 0, mulc(leaf, 0.95), 'ztb');
     box(T, 'i_plain', w2 - 0.14, w2 - 0.06, 0.98, 1.02, 0.015, 0.05, BRASS, 'zxXtb');      // handle
-    box(T, 'i_plain', -0.12, 0.12, 1.55, 1.65, 0.03, 0.035, C('#2b2b2b'), 'z');            // name plate (CUISINE / WC)
+    if (o.plate !== false) box(T, 'i_plain', -0.12, 0.12, 1.55, 1.65, 0.03, 0.035, C('#2b2b2b'), 'z');            // name plate (CUISINE / WC)
     if (o.window) box(T, 'i_plain', -0.16, 0.16, 1.2, 1.5, 0.028, 0.032, C('#1e2a30'), 'z');   // the kitchen door's window
   }
+  if (S.house) houseFront(); else {
   // the inner face of the shopfront: plaster above the glazing, the stallriser's back with a window board, mullion backs
-  const yS = S.yS - y0, yT = S.yT - y0, yTop = h.y1 - y0;
-  for (let s = sA; s < sB - 1e-6; s += 0.5) { const se = Math.min(sB, s + 0.5);
-    for (let y = yTop; y < yc - 1e-6; y += 0.6) { const ye = Math.min(yc, y + 0.6); quad('i_wall', W(s, y, dF), W(s, ye, dF), W(se, ye, dF), W(se, y, dF), WALL, dir(0, 0, 1)); } }
-  quad('i_wall', W(sA, 0, dF), W(sA, yTop, dF), W(h.s0, yTop, dF), W(h.s0, 0, dF), WALL, dir(0, 0, 1));
-  quad('i_wall', W(h.s1, 0, dF), W(h.s1, yTop, dF), W(sB, yTop, dF), W(sB, 0, dF), WALL, dir(0, 0, 1));
-  box(ID, 'i_wood', h.s0, h.s1, yTop - 0.02, yTop, dF - 0.04, dF + 0.04, mulc(PAINT, 1.2), 'b');
-  for (const [a, b] of S.spans) {
-    quad('i_wood', W(a, 0, dF), W(a, yS, dF), W(b, yS, dF), W(b, 0, dF), mulc(PAINT, 1.3), dir(0, 0, 1));
-    box(ID, 'i_wood', a, b, yS - 0.03, yS, dF - 0.04, dF + 0.18, OAK, 'tZ');                // window board
-    const n = Math.max(1, Math.round((b - a) / 1.3));
-    for (let k = 1; k < n; k++) { const s = a + (b - a) * k / n; box(ID, 'i_wood', s - 0.035, s + 0.035, yS, yT, 0.1, dF + 0.01, mulc(PAINT, 1.3), 'Zxz'); }
+    const yS = S.yS - y0, yT = S.yT - y0, yTop = h.y1 - y0;
+    for (let s = sA; s < sB - 1e-6; s += 0.5) { const se = Math.min(sB, s + 0.5);
+      for (let y = yTop; y < yc - 1e-6; y += 0.6) { const ye = Math.min(yc, y + 0.6); quad('i_wall', W(s, y, dF), W(s, ye, dF), W(se, ye, dF), W(se, y, dF), WALL, dir(0, 0, 1)); } }
+    quad('i_wall', W(sA, 0, dF), W(sA, yTop, dF), W(h.s0, yTop, dF), W(h.s0, 0, dF), WALL, dir(0, 0, 1));
+    quad('i_wall', W(h.s1, 0, dF), W(h.s1, yTop, dF), W(sB, yTop, dF), W(sB, 0, dF), WALL, dir(0, 0, 1));
+    box(ID, 'i_wood', h.s0, h.s1, yTop - 0.02, yTop, dF - 0.04, dF + 0.04, mulc(PAINT, 1.2), 'b');
+    for (const [a, b] of S.spans) {
+      quad('i_wood', W(a, 0, dF), W(a, yS, dF), W(b, yS, dF), W(b, 0, dF), mulc(PAINT, 1.3), dir(0, 0, 1));
+      box(ID, 'i_wood', a, b, yS - 0.03, yS, dF - 0.04, dF + 0.18, OAK, 'tZ');                // window board
+      const n = Math.max(1, Math.round((b - a) / 1.3));
+      for (let k = 1; k < n; k++) { const s = a + (b - a) * k / n; box(ID, 'i_wood', s - 0.035, s + 0.035, yS, yT, 0.1, dF + 0.01, mulc(PAINT, 1.3), 'Zxz'); }
+    }
+    box(ID, 'i_wood', h.s0, h.s1, yT, yT + 0.06, 0.1, dF + 0.01, mulc(PAINT, 1.3), 'Zb');   // transom bar
+    for (const s of [S.ds0 - 0.05, S.ds1]) box(ID, 'i_wood', s, s + 0.05, 0, yT, 0.1, dF + 0.01, mulc(PAINT, 1.3), 'Zxz');
   }
-  box(ID, 'i_wood', h.s0, h.s1, yT, yT + 0.06, 0.1, dF + 0.01, mulc(PAINT, 1.3), 'Zb');   // transom bar
-  for (const s of [S.ds0 - 0.05, S.ds1]) box(ID, 'i_wood', s, s + 0.05, 0, yT, 0.1, dF + 0.01, mulc(PAINT, 1.3), 'Zxz');
+  // a house front: plaster with the door and window holes, deep reveals (the wall is dF thick), window boards,
+  // the inner face of the casements and the fanlight, a painted skirting
+  function houseFront() {
+    const yTop = h.y1 - y0, hs = [{ s0: h.s0, s1: h.s1, y0: 0, y1: yTop, door: true }, ...S.wins.map(o => ({ s0: o.s0, s1: o.s1, y0: o.y0 - y0, y1: o.y1 - y0, rd: o.rd }))];
+    const xs = [...new Set([sA, sB, ...hs.flatMap(o => [o.s0, o.s1])])].sort((a, b) => a - b), face = dir(0, 0, 1);
+    for (let k = 0; k + 1 < xs.length; k++) {
+      const a = xs[k], b = xs[k + 1], o = hs.find(q => q.s0 <= a + 1e-6 && q.s1 >= b - 1e-6);
+      const spans = o ? [[0, o.y0], [o.y1, yc]] : [[0, yc]];
+      for (const [ya, yb] of spans) for (let u = a; u < b - 1e-6; u += 0.5) { const ue = Math.min(b, u + 0.5);
+        for (let y = ya; y < yb - 1e-6; y += 0.6) { const ye = Math.min(yb, y + 0.6); quad('i_wall', W(u, y, dF), W(u, ye, dF), W(ue, ye, dF), W(ue, y, dF), WALL, face); } }
+      if (!o || !o.door) box(ID, 'i_plain', a, b, 0, 0.1, dF, dF + 0.015, mulc(WALL, 0.72), 'tZ');
+    }
+    const FR = S.frameCol ?? [0.9, 0.88, 0.84];
+    for (const o of hs) {
+      const r0 = o.door ? S.rd + 0.045 : o.rd;                                               // reveals: from the glass (or the leaf) to the room
+      quad('i_wall', W(o.s0, o.y0, r0), W(o.s0, o.y1, r0), W(o.s0, o.y1, dF), W(o.s0, o.y0, dF), WALL, dir(1, 0, 0));
+      quad('i_wall', W(o.s1, o.y0, r0), W(o.s1, o.y1, r0), W(o.s1, o.y1, dF), W(o.s1, o.y0, dF), WALL, dir(-1, 0, 0));
+      quad('i_wall', W(o.s0, o.y1, r0), W(o.s1, o.y1, r0), W(o.s1, o.y1, dF), W(o.s0, o.y1, dF), mulc(WALL, 0.95), DOWN);
+      if (o.door) { box(ID, 'i_wood', o.s0, o.s1, 0, 0.02, S.rd, dF, mulc(OAK, 0.8), 't'); continue; }      // oak threshold
+      box(ID, 'i_wood', o.s0 - 0.06, o.s1 + 0.06, o.y0 - 0.035, o.y0, o.rd, dF + 0.05, OAK, 'tZxX');          // window board
+      for (const [a, b, ya, yb] of P.winBars(o.s0, o.s1, o.y0 + y0, o.y1 + y0)) box(ID, 'i_plain', a, b, ya - y0, yb - y0, o.rd - 0.03, o.rd + 0.03, FR, 'ZtbxX');
+    }
+    for (const [a, b, ya, yb] of P.fanBars(h.s0, h.s1, S.yT, h.y1)) box(ID, 'i_plain', a, b, ya - y0, yb - y0, S.rd - 0.03, S.rd + 0.03, mulc(S.fcol, 1.1), 'ZtbxX');
+    for (const sg of [-1, 1]) { const s0 = sg < 0 ? h.s0 - 0.09 : h.s1; box(ID, 'i_wood', s0, s0 + 0.09, 0, yTop + 0.09, dF, dF + 0.02, mulc(WALL, 0.92), 'ZxX'); }   // architrave
+    box(ID, 'i_wood', h.s0 - 0.09, h.s1 + 0.09, yTop, yTop + 0.09, dF, dF + 0.02, mulc(WALL, 0.92), 'Ztb');
+  }
   // the ceiling: oak joists across the room
   const bm = I.beams;
   if (bm) for (let d = dF + 0.6; d < dB - 0.3; d += bm.step) box(ID, 'i_wood', sA, sB, yc - bm.h, yc, d - bm.w / 2, d + bm.w / 2, mulc(OAK, 0.75), 'bzZ');
@@ -158,8 +188,9 @@ export function buildInterior(A, cols, I, S, H) {
   H.colBox(cols, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, y0 + yc, S.e, 'building ' + p.id + ' (upper floors)');
   H.colBox(cols, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, S.y0, y0, 'building ' + p.id + ' (floor)');
   colL(-F.hw, sA, 0, yc, 0, depth, I.id + ' wall'); colL(sB, F.hw, 0, yc, 0, depth, I.id + ' wall'); colL(sA, sB, 0, yc, dB, depth, I.id + ' wall');
-  colL(sA, S.ds0 - 0.05, 0, yc, 0.06, dF + 0.02, 'shop window'); colL(S.ds1 + 0.05, sB, 0, yc, 0.06, dF + 0.02, 'shop window');
-  colL(S.ds0 - 0.05, S.ds1 + 0.05, yT, yc, 0.06, dF + 0.02, 'shop door head');
+  if (S.house) { colL(-F.hw, S.ds0, 0, yc, 0, dF, I.id + ' front wall'); colL(S.ds1, F.hw, 0, yc, 0, dF, I.id + ' front wall'); colL(S.ds0, S.ds1, h.y1 - y0, yc, 0, dF, I.id + ' door head'); }
+  else { colL(sA, S.ds0 - 0.05, 0, yc, 0.06, dF + 0.02, 'shop window'); colL(S.ds1 + 0.05, sB, 0, yc, 0.06, dF + 0.02, 'shop window');
+    colL(S.ds0 - 0.05, S.ds1 + 0.05, S.yT - y0, yc, 0.06, dF + 0.02, 'shop door head'); }
 
   const MARBLE = C('#e6e1d6'), IRON = C('#2a2a2a'), BENT = C('#3a2418'), CANE = C('#b89a62');
   const cellUV = (cell, u, v) => [((cell % 4) + u) / 4, 1 - (Math.floor(cell / 4) + 1 - v) / 4];   // the sign atlas: 4 x 4 boards
@@ -169,10 +200,10 @@ export function buildInterior(A, cols, I, S, H) {
   // what the game needs: the room (world box), the floor, the door leaf (hinge, size, swing)
   const corners = [W(sA, 0, dF), W(sB, 0, dF), W(sA, 0, dB), W(sB, 0, dB)];
   const hs = I.hinge < 0 ? S.ds0 : S.ds1, along = I.hinge < 0 ? [F.r[0], F.r[1]] : [-F.r[0], -F.r[1]];
-  const hp = W(hs, S.yD - y0, 0.1225);
+  const hp = W(hs, S.yD - y0, S.house ? S.rd + 0.0225 : 0.1225);
   return { id: I.id, name: I.name, floor: y0,
     rect: [Math.min(...corners.map(c => c[0])), Math.min(...corners.map(c => c[2])), Math.max(...corners.map(c => c[0])), Math.max(...corners.map(c => c[2]))],
-    leaf: { door: I.door, hinge: hp, w: S.ds1 - S.ds0, h: S.yT - S.yD, along, inward: [-F.n[0], -F.n[1]], col: S.fcol, glass: [0.9, S.yT - S.yD - 0.1] } };
+    leaf: { door: I.door, hinge: hp, w: S.ds1 - S.ds0, h: S.yT - S.yD, along, inward: [-F.n[0], -F.n[1]], col: S.fcol, glass: S.house ? null : [0.9, S.yT - S.yD - 0.1], bell: !S.house } };
 
   // ================================================ the cafe
   function cafeFit() {
@@ -960,10 +991,187 @@ export function buildInterior(A, cols, I, S, H) {
       for (const [xa, xb, ya, yb] of [[-w2 - 0.05, w2 + 0.05, y - 0.05, y], [-w2 - 0.05, w2 + 0.05, y + h, y + h + 0.05], [-w2 - 0.05, -w2, y, y + h], [w2, w2 + 0.05, y, y + h]])
         box(T, 'i_plain', xa, xb, ya, yb, -0.04, 0.015, OAK, 'ztbxX');
     }
+    // ================================================ a home (your flat)
+    // ---- upholstered seating: a sofa (it.w wide) or an armchair: plinth on short legs, seat cushions, back cushions, rolled arms
+    function seat(it, T, w2, z0, z1, n) {
+      const FAB = C(it.col ?? '#5d6e66'), D = mulc(FAB, 0.82), L = C('#3a2a1e'), sh = 0.44, aw = 0.15, bz = z1 - 0.22;
+      for (const x of [-w2 + 0.06, w2 - 0.06]) for (const z of [z0 + 0.08, z1 - 0.08]) box(T, 'i_plain', x - 0.025, x + 0.025, 0, 0.1, z - 0.025, z + 0.025, L, 'xXzZ');
+      box(T, 'i_plain', -w2, w2, 0.1, 0.3, z0 + 0.02, z1, D, 'tzZxX');                                       // the base
+      for (const sg of [-1, 1]) { const xa = sg < 0 ? -w2 : w2 - aw;                                                // arms, rounded on top
+        box(T, 'i_plain', xa, xa + aw, 0.1, 0.56, z0, z1, FAB, 'zZxX');
+        for (let k = 0; k < 6; k++) { const t0 = k / 6 * Math.PI, t1 = (k + 1) / 6 * Math.PI, r = aw / 2 + 0.01, xc = xa + aw / 2;
+          quad('i_plain', PT(T, xc - Math.cos(t0) * r, 0.56 + Math.sin(t0) * 0.05, z0), PT(T, xc - Math.cos(t1) * r, 0.56 + Math.sin(t1) * 0.05, z0), PT(T, xc - Math.cos(t1) * r, 0.56 + Math.sin(t1) * 0.05, z1), PT(T, xc - Math.cos(t0) * r, 0.56 + Math.sin(t0) * 0.05, z1), FAB, DT(T, -Math.cos((t0 + t1) / 2), Math.sin((t0 + t1) / 2), 0)); } }
+      const iw = (2 * (w2 - aw)) / n;
+      for (let i = 0; i < n; i++) { const xa = -w2 + aw + i * iw + 0.005, xb = xa + iw - 0.01;
+        box(T, 'i_plain', xa, xb, 0.3, sh, z0 + 0.03, bz, FAB, 'tzxX');                                         // seat cushion
+        box(T, 'i_plain', xa, xb, 0.3, sh - 0.015, z0 + 0.01, z0 + 0.03, D, 'z');                               // its piped front edge
+        const P = (x, y, z) => PT(T, x, y, z);                                                                  // back cushion, leaning back
+        quad('i_plain', P(xa, sh, bz), P(xa, it.h, z1 - 0.06), P(xb, it.h, z1 - 0.06), P(xb, sh, bz), FAB, DT(T, 0, 0.3, -1));
+        quad('i_plain', P(xa, it.h, z1 - 0.06), P(xa, it.h, z1), P(xb, it.h, z1), P(xb, it.h, z1 - 0.06), FAB, UP);
+        for (const x of [xa, xb]) A.tri('i_plain', P(x, sh, bz), P(x, it.h, z1 - 0.06), P(x, sh, z1), D, DT(T, x === xa ? -1 : 1, 0, 0), CH); }
+      box(T, 'i_plain', -w2 + aw, w2 - aw, 0.3, it.h, z1 - 0.04, z1, D, 'Z');
+      if (n > 1) for (const [x, c] of [[-w2 + aw + 0.22, '#c89a4a'], [w2 - aw - 0.24, '#e8dcc4']]) { const P2 = loc(T, x, bz - 0.06, 0.25 * Math.sign(x));   // two cushions
+        box({ ...P2, a: T.a + 0.25 * Math.sign(x) }, 'i_plain', -0.2, 0.2, sh, sh + 0.36, -0.06, 0.06, C(c), 'tzZxX'); }
+      colT(T, -w2, w2, 0, it.h, z0, z1, n > 1 ? 'sofa' : 'armchair');
+    }
+    const sofa = (it, T, w2, z0, z1) => seat(it, T, w2, z0, z1, 3);
+    const armchair = (it, T, w2, z0, z1) => seat(it, T, w2, z0, z1, 1);
+    // ---- a wool rug: a dark border round a patterned field, flat on the boards (no collider)
+    function rug(it, T, w2, z0, z1) {
+      const R = C(it.col ?? '#8a3a2e'), y = 0.006, b = 0.16;
+      box(T, 'i_plain', -w2, w2, 0, y, z0, z1, mulc(R, 0.45), 't');
+      box(T, 'i_plain', -w2 + b, w2 - b, y, y + 0.002, z0 + b, z1 - b, R, 't');
+      for (let k = 0; k < 5; k++) { const x = -w2 + b + (k + 0.5) * (2 * (w2 - b)) / 5;                           // medallions
+        box({ ...loc(T, x, 0, Math.PI / 4), a: T.a + Math.PI / 4 }, 'i_plain', -0.16, 0.16, y + 0.002, y + 0.004, -0.16, 0.16, C(k % 2 ? '#d8b878' : '#2e3a58'), 't'); }
+      box(T, 'i_plain', -w2 + b + 0.05, w2 - b - 0.05, y + 0.002, y + 0.003, z0 + b + 0.05, z0 + b + 0.09, C('#d8b878'), 't');
+      box(T, 'i_plain', -w2 + b + 0.05, w2 - b - 0.05, y + 0.002, y + 0.003, z1 - b - 0.09, z1 - b - 0.05, C('#d8b878'), 't');
+    }
+    // ---- a coffee table: oak top on four tapered legs, a lower shelf of magazines, books and a cup on top
+    function ctable(it, T, w2, z0, z1) {
+      const h = it.h, D = mulc(OAK, 0.85);
+      box(T, 'i_plain', -w2, w2, h - 0.035, h, z0, z1, OAK, 'tbzZxX');
+      for (const x of [-w2 + 0.05, w2 - 0.05]) for (const z of [z0 + 0.05, z1 - 0.05]) box(T, 'i_plain', x - 0.02, x + 0.02, 0, h - 0.035, z - 0.02, z + 0.02, D, 'xXzZ');
+      box(T, 'i_plain', -w2 + 0.05, w2 - 0.05, 0.12, 0.14, z0 + 0.05, z1 - 0.05, D, 'tzZxX');
+      for (let i = 0; i < 3; i++) box({ ...loc(T, -0.15 + i * 0.03, 0, i * 0.2), a: T.a + i * 0.2 }, 'i_plain', -0.15, 0.15, 0.14 + i * 0.008, 0.148 + i * 0.008, -0.11, 0.11, C(['#c83a2e', '#e8e0d0', '#2e5a8a'][i]), 'tzZxX');
+      for (let i = 0; i < 2; i++) box({ ...loc(T, w2 - 0.3, 0.02, 0.15), a: T.a + 0.15 }, 'i_plain', -0.13, 0.13, h + i * 0.035, h + (i + 1) * 0.035, -0.09, 0.09, C(['#2e4a3a', '#8a6a3a'][i]), 'tzZxX');
+      cup(T, -w2 + 0.25, 0.05, h);
+      cyl(T, 'i_plain', 0, -0.05, 0.05, 0.07, h, h + 0.16, 8, C('#2e5a6a'), 't');                                  // a vase of asters
+      for (let k = 0; k < 7; k++) { const t = k / 7 * Math.PI * 2, P2 = loc(T, Math.cos(t) * 0.04, -0.05 + Math.sin(t) * 0.04);
+        box({ ...P2, a: T.a + t }, 'i_plain', -0.02, 0.02, h + 0.16 + (k % 3) * 0.04, h + 0.2 + (k % 3) * 0.04, -0.02, 0.02, C(k % 2 ? '#8a6ac8' : '#c8a8e8'), 'tzZxX'); }
+      colT(T, -w2, w2, 0, h, z0, z1, 'coffee table');
+    }
+    // ---- the kitchen run: plinth, painted doors and drawers on a carcass, an oak worktop, a sink under a mixer tap,
+    // a gas hob over the oven, a tall fridge at one end, wall cupboards, a tiled splashback, a hood; things on the worktop
+    function kitchen(it, T, w2, z0, z1) {
+      const h = it.h, PNT = C(it.col ?? '#6a7f86'), D = mulc(PNT, 0.85), WT = C('#b08a5a'), WHT = C('#ece8e0'), STEEL = [1.25, 1.25, 1.28];
+      const fx = it.fridge ? (it.fridge > 0 ? w2 - 0.3 : -w2 + 0.3) : null, xa = it.fridge > 0 ? -w2 : -w2 + 0.62, xb = it.fridge > 0 ? w2 - 0.62 : w2;
+      box(T, 'i_plain', xa, xb, 0, 0.1, z0 + 0.06, z1, C('#2a2826'), 'z');                                              // plinth
+      box(T, 'i_plain', xa, xb, 0.1, h - 0.04, z0 + 0.02, z1, D, 'xX');
+      const nb = Math.round((xb - xa) / 0.6), bw = (xb - xa) / nb;
+      for (let i = 0; i < nb; i++) { const a = xa + i * bw + 0.004, b = a + bw - 0.008, xm = (a + b) / 2;
+        if (Math.abs(xm - it.hob) < bw / 2) {                                                                          // the oven: black glass door, handle, knobs
+          box(T, 'i_plain', a, b, 0.12, 0.72, z0, z0 + 0.02, C('#1c1d1f'), 'ztbxX'); box(T, 'i_plain', a + 0.06, b - 0.06, 0.2, 0.58, z0 - 0.002, z0, C('#2a2e30'), 'z');
+          box(T, 'i_plain', a + 0.06, b - 0.06, 0.64, 0.66, z0 - 0.04, z0 - 0.02, STEEL, 'tbzxX'); box(T, 'i_plain', a, b, 0.72, h - 0.04, z0, z0 + 0.02, STEEL, 'zt');
+          for (let k = 0; k < 4; k++) cyl({ s: 0, d: 0, a: 0, ...loc(T, a + 0.1 + k * (b - a - 0.2) / 3, z0 - 0.01) }, 'i_plain', 0, 0, 0.017, 0.017, 0.77, 0.81, 6, C('#222'), 't');
+          continue; }
+        if (i % 2 === 0) { box(T, 'i_plain', a, b, 0.12, 0.66, z0, z0 + 0.02, PNT, 'ztbxX'); box(T, 'i_plain', a, b, 0.68, h - 0.05, z0, z0 + 0.02, PNT, 'ztbxX');
+          box(T, 'i_plain', xm - 0.07, xm + 0.07, 0.75, 0.765, z0 - 0.03, z0, STEEL, 'tbzxX'); box(T, 'i_plain', b - 0.05, b - 0.035, 0.45, 0.6, z0 - 0.03, z0, STEEL, 'tbzxX'); }
+        else for (const [ya, yb] of [[0.12, 0.36], [0.38, 0.62], [0.64, h - 0.05]]) { box(T, 'i_plain', a, b, ya, yb, z0, z0 + 0.02, PNT, 'ztbxX'); box(T, 'i_plain', xm - 0.07, xm + 0.07, yb - 0.06, yb - 0.045, z0 - 0.03, z0, STEEL, 'tbzxX'); } }
+      box(T, 'i_plain', xa, xb, h - 0.04, h, z0 - 0.02, z1, WT, 'tzxX');                                                // oak worktop
+      colT(T, xa, xb, 0, h, z0 - 0.02, z1, 'kitchen run');
+      // sink: a white ceramic bowl let into the worktop, a draining board, a mixer tap
+      const sx = it.sink; box(T, 'i_plain', sx - 0.3, sx + 0.3, h - 0.18, h + 0.001, z0 + 0.06, z1 - 0.1, WHT, 'zZxX'); box(T, 'i_plain', sx - 0.26, sx + 0.26, h - 0.18, h - 0.17, z0 + 0.09, z1 - 0.13, mulc(WHT, 0.8), 't');
+      box(T, 'i_plain', sx - 0.32, sx + 0.32, h + 0.0, h + 0.012, z0 + 0.03, z0 + 0.06, WHT, 'tz'); box(T, 'i_plain', sx - 0.32, sx + 0.32, h, h + 0.012, z1 - 0.1, z1 - 0.07, WHT, 'tz');
+      cyl(T, 'i_plain', sx, z1 - 0.05, 0.022, 0.018, h, h + 0.32, 6, STEEL, ''); box(T, 'i_plain', sx - 0.012, sx + 0.012, h + 0.3, h + 0.325, z1 - 0.26, z1 - 0.05, STEEL, 'tbzxX');
+      box(T, 'i_plain', sx + 0.33, sx + 0.33 + 0.42, h, h + 0.02, z0 + 0.06, z1 - 0.1, mulc(WHT, 0.95), 'tzxX');       // drainer with plates in a rack
+      for (let k = 0; k < 4; k++) { const x = sx + 0.42 + k * 0.07; box(T, 'i_plain', x, x + 0.012, h + 0.02, h + 0.24, z0 + 0.15, z1 - 0.2, C(k % 2 ? '#f2eee6' : '#3a5a8a'), 'zZxX'); }
+      // hob: black glass with four burners
+      const hx = it.hob; box(T, 'i_plain', hx - 0.29, hx + 0.29, h, h + 0.008, z0 + 0.05, z1 - 0.06, C('#141517'), 't');
+      for (const [x, z] of [[-0.14, -0.1], [0.14, -0.1], [-0.14, 0.12], [0.14, 0.12]]) cyl(T, 'i_plain', hx + x, (z0 + z1) / 2 + z, 0.07, 0.07, h + 0.008, h + 0.012, 8, C('#2e3032'), 't');
+      cyl(T, 'i_plain', hx - 0.14, (z0 + z1) / 2 - 0.1, 0.11, 0.1, h + 0.012, h + 0.14, 10, C('#c84a2a'), 't');           // a red casserole on the hob
+      // fridge: a tall white unit
+      if (fx != null) { box(T, 'i_plain', fx - 0.3, fx + 0.3, 0, 1.95, z0 - 0.04, z1, WHT, 'tzxX'); box(T, 'i_plain', fx - 0.3, fx + 0.3, 1.22, 1.235, z0 - 0.045, z0 - 0.04, mulc(WHT, 0.7), 'z');
+        box(T, 'i_plain', fx - 0.27, fx - 0.25, 1.3, 1.6, z0 - 0.08, z0 - 0.045, STEEL, 'tbzxX'); box(T, 'i_plain', fx - 0.27, fx - 0.25, 0.85, 1.15, z0 - 0.08, z0 - 0.045, STEEL, 'tbzxX');
+        for (const [y, c] of [[1.5, '#e8c84a'], [1.38, '#c83a3a'], [1.65, '#3a8ac8']]) box(T, 'i_plain', fx - 0.05, fx + 0.04, y, y + 0.07, z0 - 0.047, z0 - 0.04, C(c), 'z');   // notes and magnets
+        colT(T, fx - 0.3, fx + 0.3, 0, 1.95, z0 - 0.04, z1, 'fridge'); }
+      // splashback tiles to 1.45 m, wall cupboards above (0.33 deep), the cooker hood
+      uvq('i_tile', PT(T, xa, h, z1 - 0.005), PT(T, xa, 1.45, z1 - 0.005), PT(T, xb, 1.45, z1 - 0.005), PT(T, xb, h, z1 - 0.005), [0, 0], [0, 0.55], [xb - xa, 0.55], [xb - xa, 0], C('#f0ece2'), DT(T, 0, 0, -1));
+      for (let i = 0; i < nb; i++) { const a = xa + i * bw + 0.004, b = a + bw - 0.008, xm = (a + b) / 2;
+        if (Math.abs(xm - it.hob) < bw / 2) { box(T, 'i_plain', a + 0.03, b - 0.03, 1.62, 1.72, z1 - 0.48, z1, STEEL, 'tbzxX'); box(T, 'i_plain', xm - 0.12, xm + 0.12, 1.72, 2.4, z1 - 0.3, z1, STEEL, 'zxX'); continue; }
+        box(T, 'i_plain', a, b, 1.5, 2.25, z1 - 0.33, z1, PNT, 'tbzxX'); box(T, 'i_plain', b - 0.05, b - 0.035, 1.55, 1.7, z1 - 0.36, z1 - 0.33, STEEL, 'tbzxX'); }
+      // on the worktop: a kettle, a crock of utensils, a bread board with a baguette, a bowl of apples, a coffee pot
+      const wx = it.sink - 0.95;
+      cyl(T, 'i_plain', wx, z1 - 0.16, 0.08, 0.07, h, h + 0.2, 8, C('#d8d4cc'), 't'); box(T, 'i_plain', wx - 0.01, wx + 0.01, h + 0.12, h + 0.22, z1 - 0.26, z1 - 0.06, C('#2a2a2a'), 'tzZxX');
+      cyl(T, 'i_plain', wx + 0.3, z1 - 0.12, 0.06, 0.06, h, h + 0.16, 8, C('#c8b89a'), ''); for (let k = 0; k < 4; k++) box(T, 'i_plain', wx + 0.27 + k * 0.02, wx + 0.285 + k * 0.02, h + 0.1, h + 0.34, z1 - 0.14, z1 - 0.1, C(k % 2 ? '#7a5a3a' : '#c8c8c8'), 'zZxX');
+      box({ ...loc(T, it.hob + 0.62, -0.02, 0.2), a: T.a + 0.2 }, 'i_plain', -0.2, 0.2, h, h + 0.02, -0.13, 0.13, C('#9a7448'), 'tzZxX');
+      baguette({ ...loc(T, it.hob + 0.62, -0.02, 0.2), a: T.a + 0.2 }, 0, h + 0.02, 0, 0.55, 0);
+      cyl(T, 'i_plain', -w2 + 0.4, -0.05, 0.13, 0.09, h, h + 0.08, 10, C('#f2eee6'), 't');
+      for (let k = 0; k < 4; k++) { const t = k / 4 * Math.PI * 2; cyl(T, 'i_plain', -w2 + 0.4 + Math.cos(t) * 0.05, -0.05 + Math.sin(t) * 0.05, 0.035, 0.03, h + 0.07, h + 0.12, 6, C(k % 2 ? '#a82a22' : '#7a9a3a'), 't'); }
+    }
+    // ---- the dining table: oak on turned legs, four chairs, a runner, a jug of water, a bowl of fruit, a candle
+    function dining(it, T, w2) {
+      const h = it.h, td = 0.425;
+      box(T, 'i_plain', -w2, w2, h - 0.04, h, -td, td, OAK, 'tbzZxX');
+      box(T, 'i_plain', -w2 + 0.06, w2 - 0.06, h - 0.13, h - 0.04, -td + 0.06, td - 0.06, mulc(OAK, 0.8), 'zZxX');
+      for (const x of [-w2 + 0.08, w2 - 0.08]) for (const z of [-td + 0.08, td - 0.08]) cyl(T, 'i_plain', x, z, 0.03, 0.022, 0, h - 0.04, 6, mulc(OAK, 0.75), '');
+      for (const x of [-w2 / 2, w2 / 2]) for (const sg of [-1, 1]) chair(loc(T, x + (rnd() - 0.5) * 0.06, sg * (td + 0.2), sg < 0 ? 0 : Math.PI));
+      box(T, 'i_plain', -w2 + 0.2, w2 - 0.2, h, h + 0.003, -0.15, 0.15, C('#d8ccb0'), 't');                                    // linen runner
+      cyl(T, 'i_plain', -0.35, 0, 0.05, 0.045, h, h + 0.22, 8, C('#c8d8d8'), 't');                                              // glass jug
+      cyl(T, 'i_plain', 0.05, 0.02, 0.15, 0.11, h, h + 0.08, 10, C('#e8e2d4'), 't');                                            // fruit bowl
+      for (let k = 0; k < 5; k++) { const t = k / 5 * Math.PI * 2; cyl(T, 'i_plain', 0.05 + Math.cos(t) * 0.07, 0.02 + Math.sin(t) * 0.07, 0.04, 0.035, h + 0.06, h + 0.12, 6, C(['#d8a82a', '#a82a22', '#e8c84a', '#7a9a3a', '#c8602a'][k]), 't'); }
+      cyl(T, 'i_plain', 0.4, 0, 0.035, 0.035, h, h + 0.04, 6, BRASS, 't'); cyl(T, 'i_plain', 0.4, 0, 0.012, 0.012, h + 0.04, h + 0.24, 6, C('#f2eee0'), 't');
+      colT(T, -w2, w2, 0, h, -td, td, 'dining table');
+    }
+    // ---- a cast-iron column radiator on feet, painted cream, a valve at one end
+    function radiator(it, T, w2) {
+      const h = it.h, n = Math.round(it.w / 0.065), sw = it.w / n, CR = C('#e6dfcf');
+      for (let i = 0; i < n; i++) { const x = -w2 + i * sw; box(T, 'i_plain', x + 0.004, x + sw - 0.004, 0.14, h, -0.05, 0.05, CR, i === 0 ? 'tzxX' : i === n - 1 ? 'tzX' : 'tzX'); }
+      box(T, 'i_plain', -w2, w2, 0.14, 0.2, -0.04, 0.04, mulc(CR, 0.92), 'z'); box(T, 'i_plain', -w2, w2, h - 0.06, h - 0.02, -0.04, 0.04, mulc(CR, 0.92), 'z');
+      for (const x of [-w2 + 0.06, w2 - 0.06]) box(T, 'i_plain', x - 0.03, x + 0.03, 0, 0.14, -0.05, 0.05, mulc(CR, 0.85), 'zxX');
+      cyl(T, 'i_plain', w2 + 0.04, 0, 0.012, 0.012, 0, 0.2, 6, BRASS, ''); cyl(T, 'i_plain', w2 + 0.04, 0, 0.028, 0.028, 0.2, 0.25, 6, C('#2a2a2a'), 't');
+      colT(T, -w2, w2, 0, h, -0.06, 0.06, 'radiator');
+    }
+    // ---- a white marble chimneypiece on a plaster chimney breast: jambs, frieze, shelf, a black cast-iron insert with a log
+    // fire, a hearth slab; a gilt mirror over it; a clock and two candlesticks on the shelf
+    function mantel(it, T, w2, z0, z1) {
+      const MB = C('#ece8e0'), h = it.h, zb = z0 + 0.2;                                                         // the breast's front face
+      box(T, 'i_wall', -w2, w2, 0, yc, zb, z1, WALL, 'zxX');
+      box(T, 'i_plain', -w2 + 0.15, -w2 + 0.4, 0, h - 0.16, z0 + 0.05, zb, MB, 'zxX'); box(T, 'i_plain', w2 - 0.4, w2 - 0.15, 0, h - 0.16, z0 + 0.05, zb, MB, 'zxX');
+      box(T, 'i_plain', -w2 + 0.15, w2 - 0.15, h - 0.16, h - 0.03, z0 + 0.05, zb, MB, 'zxXb');
+      box(T, 'i_plain', -w2 + 0.08, w2 - 0.08, h - 0.03, h, z0, zb, mulc(MB, 1.05), 'tbzxX');                   // shelf
+      box(T, 'i_plain', -w2 + 0.4, w2 - 0.4, 0.02, h - 0.16, zb + 0.08, zb + 0.1, C('#1c1c1e'), 'z');           // the fire opening
+      box(T, 'i_plain', -w2 + 0.4, -w2 + 0.4001, 0.02, h - 0.16, zb, zb + 0.08, C('#222'), 'X'); box(T, 'i_plain', w2 - 0.4001, w2 - 0.4, 0.02, h - 0.16, zb, zb + 0.08, C('#222'), 'x');
+      box(T, 'i_plain', -w2 + 0.05, w2 - 0.05, 0, 0.02, z0 - 0.3, zb + 0.08, C('#5a5a5c'), 'tzxX');            // hearth slab
+      for (const [x, a2] of [[-0.05, 0.2], [0.05, -0.25]]) box({ ...loc(T, x, zb + 0.03, a2), a: T.a + a2 }, 'i_plain', -0.18, 0.18, 0.05, 0.12, -0.04, 0.04, C('#5a3e28'), 'tzZxX');
+      A.shade = null;
+      for (const [x, ht, c] of [[-0.1, 0.22, [1.7, 0.75, 0.2]], [0.04, 0.3, [1.8, 1.05, 0.3]], [0.13, 0.18, [1.6, 0.6, 0.15]]]) quad('i_plain', PT(T, x - 0.07, 0.1, zb + 0.02), PT(T, x, 0.1 + ht, zb + 0.02), PT(T, x + 0.002, 0.1 + ht, zb + 0.02), PT(T, x + 0.07, 0.1, zb + 0.02), c, null);
+      const M0 = [0.03, 0.03, 0.028], M1 = [0.075, 0.065, 0.05], my0 = h + 0.25, my1 = Math.min(yc - 0.4, h + 1.45);         // the mirror's old silvered glass
+      quad('i_plain', PT(T, -w2 + 0.3, my0, zb - 0.025), PT(T, -w2 + 0.3, (my0 + my1) / 2, zb - 0.025), PT(T, w2 - 0.3, (my0 + my1) / 2, zb - 0.025), PT(T, w2 - 0.3, my0, zb - 0.025), M1, DT(T, 0, 0, -1));
+      quad('i_plain', PT(T, -w2 + 0.3, (my0 + my1) / 2, zb - 0.025), PT(T, -w2 + 0.3, my1, zb - 0.025), PT(T, w2 - 0.3, my1, zb - 0.025), PT(T, w2 - 0.3, (my0 + my1) / 2, zb - 0.025), M0, DT(T, 0, 0, -1));
+      A.shade = shade;
+      const GILT = C('#a8843a');
+      for (const [xa, xb, ya, yb] of [[-w2 + 0.24, w2 - 0.24, my0 - 0.06, my0], [-w2 + 0.24, w2 - 0.24, my1, my1 + 0.08], [-w2 + 0.24, -w2 + 0.3, my0, my1], [w2 - 0.3, w2 - 0.24, my0, my1]])
+        box(T, 'i_plain', xa, xb, ya, yb, zb - 0.05, zb, GILT, 'ztbxX');
+      box(T, 'i_plain', -0.12, 0.12, h, h + 0.26, zb - 0.16, zb - 0.06, C('#3a2418'), 'tzxX');                   // the mantel clock
+      box(T, 'i_plain', -0.07, 0.07, h + 0.08, h + 0.22, zb - 0.165, zb - 0.16, C('#f2eee0'), 'z'); box(T, 'i_plain', -0.004, 0.004, h + 0.15, h + 0.2, zb - 0.17, zb - 0.165, C('#1a1a1a'), 'z');
+      for (const x of [-w2 + 0.35, w2 - 0.35]) { cyl(T, 'i_plain', x, zb - 0.12, 0.04, 0.025, h, h + 0.2, 6, BRASS, 't'); cyl(T, 'i_plain', x, zb - 0.12, 0.011, 0.011, h + 0.2, h + 0.36, 6, C('#f2eee0'), 't'); }
+      colT(T, -w2, w2, 0, yc, zb, z1, 'chimney breast'); colT(T, -w2 + 0.1, w2 - 0.1, 0, h, z0, zb, 'chimneypiece');
+    }
+    // ---- a hall console by the front door: a narrow table with a drawer, a lamp, a dish for keys, coat hooks above
+    function hall(it, T, w2, z0, z1) {
+      const h = it.h, D = mulc(OAK, 0.85);
+      box(T, 'i_plain', -w2, w2, h - 0.03, h, z0, z1, OAK, 'tbzxX'); box(T, 'i_plain', -w2 + 0.03, w2 - 0.03, h - 0.14, h - 0.03, z0 + 0.02, z1, D, 'zxX');
+      box(T, 'i_plain', -0.2, 0.2, h - 0.125, h - 0.045, z0 + 0.01, z0 + 0.02, mulc(D, 1.1), 'z'); box(T, 'i_plain', -0.03, 0.03, h - 0.09, h - 0.075, z0 - 0.01, z0 + 0.01, BRASS, 'tz');
+      for (const x of [-w2 + 0.03, w2 - 0.03]) for (const z of [z0 + 0.03, z1 - 0.03]) box(T, 'i_plain', x - 0.018, x + 0.018, 0, h - 0.03, z - 0.018, z + 0.018, D, 'xXzZ');
+      cyl(T, 'i_plain', -w2 + 0.2, 0.02, 0.07, 0.05, h, h + 0.3, 8, C('#2e5a6a'), 't'); cyl(T, 'i_plain', -w2 + 0.2, 0.02, 0.16, 0.1, h + 0.3, h + 0.5, 10, C('#efe6d0'), '');   // lamp
+      cyl(T, 'i_plain', 0.15, 0, 0.09, 0.07, h, h + 0.03, 8, C('#b85a3a'), 't'); box(T, 'i_plain', 0.12, 0.2, h + 0.03, h + 0.04, -0.02, 0.03, BRASS, 'tzZxX');   // keys in a dish
+      for (let k = 0; k < 4; k++) { const x = -w2 + 0.15 + k * (2 * w2 - 0.3) / 3;                                                                   // coat hooks with a coat and a scarf
+        box(T, 'i_plain', x - 0.012, x + 0.012, 1.72, 1.78, z1 - 0.08, z1, BRASS, 'tbzxX'); }
+      box(T, 'i_plain', -w2 + 0.05, -w2 + 0.45, 1.0, 1.72, z1 - 0.12, z1 - 0.01, C('#3a4a5a'), 'zxXb');
+      box(T, 'i_plain', w2 - 0.32, w2 - 0.2, 1.25, 1.74, z1 - 0.06, z1 - 0.02, C('#b83a2a'), 'zxXb');
+      colT(T, -w2, w2, 0, h, z0, z1, 'console');
+    }
+    // ---- a floor lamp: weighted base, brass pole, a pleated linen shade lit from inside
+    function flamp(it, T) {
+      const h = it.h;
+      cyl(T, 'i_plain', 0, 0, 0.16, 0.14, 0, 0.03, 10, C('#2a2a2a'), 't'); cyl(T, 'i_plain', 0, 0, 0.012, 0.012, 0.03, h - 0.3, 6, BRASS, '');
+      A.shade = null; cyl(T, 'i_plain', 0, 0, 0.22, 0.15, h - 0.32, h, 10, [1.45, 1.25, 0.95], ''); cyl(T, 'i_plain', 0, 0, 0.2, 0.14, h - 0.318, h - 0.002, 10, [1.6, 1.4, 1.0], ''); A.shade = shade;
+      colT(T, -0.16, 0.16, 0, h, -0.16, 0.16, 'floor lamp');
+    }
+    // ---- a picture on the wall: a painted canvas (the canal at dusk, a portrait, the vineyards) in a frame
+    function frame(it, T, w2) {
+      const y = it.y, h = it.h, z = -0.018, P = (x, yy) => PT(T, x, yy, z), F2 = DT(T, 0, 0, -1);
+      const bands = { canal: [['#e8b878', 0.55, 1], ['#9a8a7a', 0.35, 0.55], ['#5a6a72', 0.22, 0.35], ['#3a4a52', 0, 0.22]], portrait: [['#6a5a3e', 0, 1], ['#d8b090', 0.5, 0.82], ['#4a3a5a', 0.0, 0.47]], vines: [['#c8d4dc', 0.6, 1], ['#a8843a', 0.35, 0.6], ['#6a7a3a', 0.15, 0.35], ['#7a5a3a', 0, 0.15]] }[it.pic];
+      for (const [k, [c, a, b]] of bands.entries()) { const narrow = it.pic === 'portrait' && a > 0.4 ? 0.3 : it.pic === 'portrait' && b < 0.5 ? 0.62 : 1, zk = z - k * 0.002;
+        quad('i_plain', PT(T, -w2 * narrow, y + a * h, zk), PT(T, -w2 * narrow, y + b * h, zk), PT(T, w2 * narrow, y + b * h, zk), PT(T, w2 * narrow, y + a * h, zk), C(c), F2); }
+      if (it.pic === 'canal') for (let k = 0; k < 4; k++) { const x = -w2 + 0.15 + k * 0.28; quad('i_plain', PT(T, x, y + 0.35 * h, z - 0.001), PT(T, x, y + (0.62 + (k % 2) * 0.12) * h, z - 0.001), PT(T, x + 0.2, y + (0.62 + (k % 2) * 0.12) * h, z - 0.001), PT(T, x + 0.2, y + 0.35 * h, z - 0.001), C(['#8a4e40', '#c9b48f', '#b07a5e', '#a89a86'][k]), F2); }
+      for (const [xa, xb, ya, yb] of [[-w2 - 0.05, w2 + 0.05, y - 0.05, y], [-w2 - 0.05, w2 + 0.05, y + h, y + h + 0.05], [-w2 - 0.05, -w2, y, y + h], [w2, w2 + 0.05, y, y + h]])
+        box(T, 'i_plain', xa, xb, ya, yb, -0.035, 0, it.pic === 'portrait' ? C('#a8843a') : C('#2a2220'), 'ztbxX');
+    }
     // build the items (after the helpers above are set)
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
+      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;

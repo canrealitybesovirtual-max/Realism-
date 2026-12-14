@@ -484,6 +484,48 @@ export const INTERIORS = [{
     { k: 'board', s: 1.4, d: 7.69, y: 1.25, w: 0.8, h: 0.75, face: '-d', cell: 7 },
   ],
 }];
+// ---------------------------------------------------------------- your flat (step 9j): the ground floor of a canal house
+// Quai Nord 12: a front door with a fanlight between two tall casements; a 7.3 x 8.3 m sejour with an open kitchen at the
+// back, a marble chimneypiece with a fire, the bedroom and the shower room behind the back wall. Real sizes: worktop 0.90 m,
+// dining table 0.75 m, sofa seat 0.44 m, coffee table 0.42 m, cast-iron radiators under the windows.
+INTERIORS.push({
+  id: 'home', type: 'home', plot: 'quai-n2.4', door: 'home', name: 'Your flat', wall: 0.3, front: 0.32, hinge: -1, back: 8.6,
+  floor: 'i_boards', wallCol: '#ece4d2', ceilCol: '#f1ebdd', dado: 'none', lampKind: 'shade', lampDrop: 1.25, lampK: 0.45, oak: '#b08a5a',
+  lamps: [[0.3, 6.3], [-1.9, 3.5]],
+  doors: [{ wall: 'back', s: -3.05, w: 0.8, h: 2.1, plate: false }, { wall: 'back', s: 3.05, w: 0.8, h: 2.1, plate: false }],
+  fit: [
+    { k: 'kitchen', s: 0, d: 8.29, w: 4.6, dp: 0.62, h: 0.9, face: '-d', sink: -0.9, hob: 0.8, fridge: 1 },
+    { k: 'dining', s: 0.3, d: 6.3, w: 1.5, dp: 1.85, h: 0.75, face: '-d' },
+    { k: 'sofa', s: -3.17, d: 3.5, w: 2.1, dp: 0.9, h: 0.84, face: '+s', col: '#5d6e66' },
+    { k: 'rug', s: -1.95, d: 3.5, w: 2.4, dp: 2.2, face: '+s', col: '#8a3a2e' },
+    { k: 'ctable', s: -1.95, d: 3.5, w: 1.1, dp: 0.55, h: 0.42, face: '+s' },
+    { k: 'armchair', s: -0.85, d: 3.9, w: 0.82, dp: 0.82, h: 0.86, face: '-s', col: '#a8603a' },
+    { k: 'mantel', s: 3.405, d: 3.6, w: 1.7, dp: 0.45, h: 1.15, face: '-s' },
+    { k: 'armchair', s: 2.2, d: 2.85, w: 0.82, dp: 0.82, h: 0.86, face: '+s', col: '#5d6e66' },
+    { k: 'bookcase', s: 3.46, d: 5.9, w: 1.6, dp: 0.34, h: 2.3, face: '-s' },
+    { k: 'dresser', s: -3.39, d: 6.0, w: 1.3, dp: 0.48, h: 2.0, face: '+s' },
+    { k: 'radiator', s: -2.62, d: 0.39, w: 0.9, dp: 0.12, h: 0.7, face: '+d' },
+    { k: 'radiator', s: 2.62, d: 0.39, w: 0.9, dp: 0.12, h: 0.7, face: '+d' },
+    { k: 'hall', s: -1.4, d: 0.49, w: 0.95, dp: 0.34, h: 0.8, face: '+d' },
+    { k: 'flamp', s: -3.25, d: 4.9, w: 0.4, dp: 0.4, h: 1.6, face: '+s' },
+    { k: 'plant', s: 3.3, d: 0.8, w: 0.5, dp: 0.5, h: 1.2, face: '-s', kind: 'fern' },
+    { k: 'frame', s: -3.63, d: 3.5, y: 1.35, w: 1.2, h: 0.8, face: '+s', pic: 'canal' },
+    { k: 'frame', s: 3.63, d: 2.0, y: 1.45, w: 0.55, h: 0.7, face: '-s', pic: 'portrait' },
+    { k: 'frame', s: -1.4, d: 0.32, y: 1.45, w: 0.6, h: 0.45, face: '+d', pic: 'vines' },
+  ],
+});
+// window frames (casements: frame, meeting stile, two glazing bars a leaf) and a door's fanlight (frame and radial bars),
+// as rectangles [s0, s1, y0, y1] in the facade; kit.mjs draws their outer face, interior.mjs their inner face
+export function winBars(s0, s1, y0, y1) {
+  const f = 0.055, m = (s0 + s1) / 2, bars = [[s0, s0 + f, y0, y1], [s1 - f, s1, y0, y1], [s0 + f, s1 - f, y0, y0 + f + 0.02], [s0 + f, s1 - f, y1 - f, y1], [m - 0.04, m + 0.04, y0 + f, y1 - f]];
+  for (const k of [1, 2]) { const y = y0 + f + (y1 - y0 - 2 * f) * k / 3; bars.push([s0 + f, m - 0.04, y - 0.013, y + 0.013], [m + 0.04, s1 - f, y - 0.013, y + 0.013]); }
+  return bars;
+}
+export function fanBars(s0, s1, y0, y1) {
+  const f = 0.05, bars = [[s0, s1, y0, y0 + 0.07], [s0, s0 + f, y0, y1], [s1 - f, s1, y0, y1], [s0, s1, y1 - f, y1]];
+  for (const k of [1, 2]) { const s = s0 + (s1 - s0) * k / 3; bars.push([s - 0.013, s + 0.013, y0 + 0.07, y1 - f]); }
+  return bars;
+}
 // the chalk boards (2026 prices in euros), one 1 m board each in the sign atlas (tex.mjs); cell = index here
 export const CAFE_MENU = [['CAFE', '2,20'], ['CREME', '3,80'], ['CHOCOLAT', '4,20'], ['THE', '3,50'], ['CROISSANT', '1,40'], ['PAIN CHOCO', '1,60'], ['KOUGLOF', '3,50'], ['TARTE', '4,50']];
 export const SIGNS = [
