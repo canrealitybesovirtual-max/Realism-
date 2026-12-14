@@ -1,6 +1,6 @@
 // Cendrevoir: atmosphere (step 10a). Air and sound, all generated (no files):
-// - light shafts: the low afternoon sun through the church's windows on its south and west sides, swept down to the
-//   floor (additive, fading), with dust motes drifting in them;
+// - light shafts: the sun through the church's windows, swept down to the floor (additive, fading), with dust motes
+//   drifting in them; rebuilt as the sun moves through the day;
 // - footsteps by surface (setts and flags, oak boards, tiles, gravel), each with the room it is in: the church rings
 //   for three and a half seconds, a shop a quarter second, the street a short slap-back;
 // - an ambient bed: wind in the streets (gusting), the canal lapping at the quay walls (louder down on the wharves),
@@ -13,10 +13,11 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
   const church = T.interiors.find(I => I.church), L = sunDir.clone().negate();     // L: the way the sunlight travels
   const group = new THREE.Group(); scene.add(group);
   // ------------------------------------------------ light shafts in the church
-  let motes = null;
-  if (church?.windows) {
+  let motes = null, shafts = null, lastL = null;
+  // the beams: every window the sun reaches, swept along the sunlight down to the floor; rebuilt as the sun moves (step 10e)
+  function buildShafts(L) {
     const pos = [], col = [], beams = [];
-    for (const w of church.windows) {
+    if (L.y < -0.02) for (const w of church.windows) {
       const d = w.n[0] * L.x + w.n[1] * L.z; if (d < 0.12) continue;             // only windows the sun reaches
       const len = w.q.map(p => Math.min(34, (p[1] - 0.02) / -L.y)), far = w.q.map((p, k) => [p[0] + L.x * len[k], p[1] + L.y * len[k], p[2] + L.z * len[k]]);
       const a = 0.04 * Math.min(1, d * 1.6);
@@ -26,22 +27,32 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
       }
       beams.push({ q: w.q, far });
     }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    const shafts = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-    shafts.renderOrder = 5; group.add(shafts);
+    const g = shafts.geometry; g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeBoundingSphere();
     // dust motes: scattered through the beams, each drifting slowly round its own spot
-    const N = 700, base = new Float32Array(N * 3), mp = new Float32Array(N * 3), ph = new Float32Array(N);
-    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (let i = 0; i < N && beams.length; i++) {
+    const { base, ph } = motes; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < ph.length; i++) {
+      if (!beams.length) { base.set([0, -50, 0], i * 3); continue; }
       const b = beams[Math.floor(rnd() * beams.length)], s = rnd(), t = rnd(), f = 0.05 + rnd() * 0.85;
       const lerp = (a, c, x) => a.map((v, k) => v + (c[k] - v) * x), nearP = lerp(lerp(b.q[0], b.q[1], s), lerp(b.q[3], b.q[2], s), t), farP = lerp(lerp(b.far[0], b.far[1], s), lerp(b.far[3], b.far[2], s), t);
-      const p = lerp(nearP, farP, f); base.set(p, i * 3); ph[i] = rnd() * 100;
+      base.set(lerp(nearP, farP, f), i * 3); ph[i] = rnd() * 100;
     }
-    mp.set(base);
+    motes.mp.set(base); motes.pts.geometry.attributes.position.needsUpdate = true; lastL = L.clone();
+  }
+  if (church?.windows) {
+    shafts = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    shafts.renderOrder = 5; shafts.frustumCulled = false; group.add(shafts);
+    const N = 700, base = new Float32Array(N * 3), mp = new Float32Array(N * 3), ph = new Float32Array(N);
     const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(mp, 3));
     const pts = new THREE.Points(mg, new THREE.PointsMaterial({ color: 0xffe6b8, size: 0.035, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
     pts.frustumCulled = false; pts.renderOrder = 6; group.add(pts);
     motes = { pts, base, mp, ph, t: 0 };
+    buildShafts(L);
+  }
+  // the time of day (step 10e): where the sun is and how strong; the birds' busyness
+  const DAY = { sunK: 1, birdK: 1 };
+  function setDay(sunDir, sunK, birdK, light = 1) {
+    DAY.sunK = sunK; DAY.birdK = birdK; U.uLight.value = light;
+    if (shafts) { const L2 = sunDir.clone().negate(); if (!lastL || lastL.angleTo(L2) > 0.02) buildShafts(L2); shafts.material.opacity = sunK; motes.pts.material.opacity = 0.55 * sunK; shafts.visible = motes.pts.visible = sunK > 0.01; }
   }
 
   // ------------------------------------------------ candle flames (step 10d): every wick in the church burns
@@ -81,7 +92,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
 
   // ------------------------------------------------ outdoors: chimney smoke, falling leaves and leaf drifts, canal mist
   const WIND = new THREE.Vector3(0.55, 0, -0.18);                                 // from the west-south-west, as the weather
-  const U = { uTime: { value: 0 }, uHalfH: { value: 300 }, uWind: { value: WIND } };
+  const U = { uTime: { value: 0 }, uHalfH: { value: 300 }, uWind: { value: WIND }, uLight: { value: 1 } };
   let seed2 = 11; const rn = () => (seed2 = (seed2 * 16807) % 2147483647) / 2147483647;
   {
     const org = [], ph = [];
@@ -94,10 +105,10 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
           vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
           gl_PointSize = mix(0.5, 3.4, a) * projectionMatrix[1][1] * uHalfH / -mv.z;
           vA = smoothstep(0.0, 0.1, a) * (1.0 - a) * 0.55 * (1.0 - smoothstep(220.0, 520.0, length(mv.xyz))); vS = aPh.y; }`,
-      fragmentShader: `varying float vA; varying float vS;
+      fragmentShader: `varying float vA; varying float vS; uniform float uLight;
         void main() { vec2 c = gl_PointCoord - 0.5; float r = length(c) * 2.0; if (r > 1.0) discard;
           float n = 0.75 + 0.25 * sin(c.x * 9.0 + vS * 20.0) * sin(c.y * 7.0 - vS * 13.0);
-          gl_FragColor = vec4(vec3(0.6, 0.62, 0.66), vA * (1.0 - r * r) * n); }` });
+          gl_FragColor = vec4(vec3(0.6, 0.62, 0.66) * uLight, vA * (1.0 - r * r) * n); }` });
     const pts = new THREE.Points(g, m); pts.frustumCulled = false; group.add(pts);
   }
   {
@@ -183,7 +194,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
       const rt = ctx.createBufferSource(); rt.buffer = S.brown; rt.loop = true; rt.playbackRate.value = 0.5;
       const rf = ctx.createBiquadFilter(); rf.type = 'lowpass'; rf.frequency.value = 160; S.toneG = ctx.createGain(); S.toneG.gain.value = 0;
       rt.connect(rf).connect(S.toneG).connect(out); rt.start();
-      S.nextBird = ctx.currentTime + 2; S.nextBell = ctx.currentTime + 20; S.step = 0; S.last = null; S.gust = 0;
+      S.nextBird = ctx.currentTime + 2; S.step = 0; S.last = null; S.gust = 0;
     } catch { S.ctx = null; }
   }
   const tgt = (p, v, tc = 0.4) => p.setTargetAtTime(v, S.ctx.currentTime, tc);
@@ -226,6 +237,30 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
     }
   }
   const tower = [P.CHURCH.x0 + P.CHURCH.tower.w / 2, P.CHURCH.tower.stages[1] + 6, P.CHURCH.zc];
+  // the church clock and the Angelus (step 10e): the hours struck on the big bell, one stroke at the half hour; at 7, 12
+  // and 19 h the Angelus: three strokes, a pause, three, a pause, three, then the bells swung in a peal
+  function ring(kind, n = 1) {
+    if (!S.ctx || S.ctx.state !== 'running' || !S.where) return;
+    const { pos, inside, inChurch } = S.where, now = S.ctx.currentTime, d = Math.hypot(pos.x - tower[0], pos.z - tower[2]);
+    const lvl = inChurch ? 0.16 : 0.24 / (1 + d / 70) * (inside ? 0.3 : 1), muf = inside && !inChurch;
+    if (kind === 'hour') for (let k = 0; k < n; k++) bellStroke(now + 0.1 + k * 2.1, lvl, muf);
+    else if (kind === 'half') bellStroke(now + 0.1, lvl * 0.8, muf);
+    else if (kind === 'angelus') {
+      let t = now + 0.1; for (let g = 0; g < 3; g++) { for (let k = 0; k < 3; k++) { bellStroke(t, lvl, muf); t += 2.2; } t += 4.5; }
+      for (let k = 0; k < 36; k++) { const at = t + k * 0.55 + Math.random() * 0.05, b = k % 3; bellStrokeF(at, lvl * (0.55 + 0.15 * b), muf, [196, 247, 294][b]); }
+    }
+  }
+  function bellStrokeF(at, level, muffle, F) {           // a smaller bell of the peal
+    const ctx = S.ctx, g0 = ctx.createGain(); g0.gain.value = level; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = muffle ? 900 : 6000; g0.connect(lp).connect(S.fx);
+    for (const [r, a, dec] of [[0.5, 0.4, 4], [1, 0.8, 3], [1.2, 0.5, 2.5], [2, 0.5, 2], [3, 0.15, 1]]) { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = F * r; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(a, at + 0.006); g.gain.exponentialRampToValueAtTime(0.0008, at + dec); o.connect(g).connect(g0); o.start(at); o.stop(at + dec + 0.1); }
+  }
+  // a tawny owl at night: the hen's ke-wick, or the male's long quavering hoot
+  function owl() {
+    const ctx = S.ctx, t = ctx.currentTime + 0.05, g = ctx.createGain(); g.gain.value = 0.03; const pan = ctx.createStereoPanner(); pan.pan.value = Math.random() * 1.4 - 0.7; g.connect(pan).connect(S.fx);
+    const note = (at, f0, f1, dur, a) => { const o = ctx.createOscillator(), e = ctx.createGain(); o.frequency.setValueAtTime(f0, at); o.frequency.linearRampToValueAtTime(f1, at + dur); e.gain.setValueAtTime(0, at); e.gain.linearRampToValueAtTime(a, at + 0.05); e.gain.linearRampToValueAtTime(0, at + dur); o.connect(e).connect(g); o.start(at); o.stop(at + dur + 0.02); };
+    if (Math.random() < 0.5) { note(t, 1400, 1000, 0.25, 0.6); note(t + 0.35, 900, 1300, 0.3, 0.7); }
+    else { note(t, 640, 680, 0.8, 0.8); note(t + 1.6, 600, 640, 0.25, 0.4); for (let k = 0; k < 5; k++) note(t + 2.0 + k * 0.16, 640, 620, 0.13, 0.6); note(t + 2.9, 650, 600, 0.6, 0.7); }
+  }
 
   // ------------------------------------------------ every frame: where am I, the beds' levels, steps, birds, bells
   function update(dt, pos, I, grounded, halfH = 300) {
@@ -258,12 +293,8 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
     }
     S.last = { x: pos.x, z: pos.z };
     const now = S.ctx.currentTime;
-    if (now > S.nextBird) { if (!inside) bird(); S.nextBird = now + 1.5 + Math.random() * 5; }
-    if (now > S.nextBell) {                                   // the church bells: four strokes, heard all over town
-      const d = Math.hypot(pos.x - tower[0], pos.z - tower[2]), lvl = inChurch ? 0.16 : 0.22 / (1 + d / 70) * (inside ? 0.3 : 1);
-      for (let k = 0; k < 4; k++) bellStroke(now + 0.1 + k * 2.4, lvl, inside && !inChurch);
-      S.nextBell = now + 120;
-    }
+    if (now > S.nextBird) { if (!inside) { if (Math.random() < DAY.birdK) bird(); else if (DAY.birdK < 0.05 && Math.random() < 0.08) owl(); } S.nextBird = now + (1.5 + Math.random() * 5) / Math.max(0.25, DAY.birdK); }
+    S.where = { pos, inside, inChurch };
   }
   // the flock taking off: a clatter of wing claps fading as they climb; a pigeon cooing on the ground
   let ear = { x: 0, z: 0 };
@@ -339,5 +370,5 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
     for (let k = 0; k < 9; k++) { const at = t + k * 0.11, o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'square'; o.frequency.value = 1400 + (k % 2) * 300;
       g.gain.setValueAtTime(lvl * 0.25, at); g.gain.exponentialRampToValueAtTime(0.001, at + 0.04); o.connect(g).connect(S.fx); o.start(at); o.stop(at + 0.05); }
   }
-  return { audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo, quack, splash, bump, creak, roar, clank };
+  return { audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo, quack, splash, bump, creak, roar, clank, setDay, ring };
 }
