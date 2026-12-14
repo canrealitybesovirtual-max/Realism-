@@ -4027,3 +4027,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: weeds at the foot of the walls (headset check needed)
 - weeds.mjs makeWeeds: grass and dandelion tufts (a 32 px canvas card of blades, rosette and seed heads; three crossed alpha cards, normals up so they light like the ground) along every plot's four sides every 0.55 m, 26 % of spots (50 % on shady north faces), outside the walls' own footprint only where the street is open (a 12 m grid of plots), none within 1.2 m of a door or on the quays. One InstancedMesh, per-instance size, turn and tint; tips sway on the GPU (shares the water's uTime). Receives shadows.
+
+## Cendrevoir: no people
+- The shop keeper figures and their spoken bonjour / au revoir are gone (user's request). shops.mjs keeps an invisible counter point per shop (keepers[id].g): open hours still lock the doors, E / trigger at the counter still opens the price list and buys; entering an open shop shows "<shop> (E at the counter: buy)". The lock keeper is not a figure (he only works the gates for your boat).

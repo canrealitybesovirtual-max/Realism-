@@ -409,7 +409,7 @@ for (let i = 0; i < 2; i++) {
 world.step();                                                            // (scene queries need one step before the rays below)
 const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt);     // atmosphere: light shafts, dust, footsteps, wind, water, birds, bells
 const BOATS = makeBoats(THREE, scene, P);                                // boats moored at the wharves
-const SHOP = makeShops(THREE, scene, camera, P, T, { bell, coin });       // keepers, hours, prices, wallet, bag
+const SHOP = makeShops(THREE, scene, camera, P, T, { bell, coin });       // counters, hours, prices, wallet, bag (no people)
 const TOUCH = makeTouch({ canvas, use, time: () => say(DAY.cycleSpeed()), bag: () => say(SHOP.bagText()), shopOpen: () => !!SHOP.S.open, buy: () => say(SHOP.buy()), move: d => SHOP.move(d), close: () => SHOP.close(),
   look: (dx, dy) => { PL.yaw -= dx * 0.006; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - dy * 0.006)); } });   // phone controls
 const FURN = makeFurniture(THREE, scene, P, T);                          // blade signs, street plaques, letter boxes, the Morris column, bicycles
