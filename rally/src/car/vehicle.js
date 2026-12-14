@@ -528,12 +528,13 @@ export class Vehicle {
     this.sat = sat; this.satN = satRef > 0 ? clamp(sat / satRef, -1.5, 1.5) : 0;
     // ---- gearbox (auto)
     if (this.auto && !shifting && this.gear >= 2) {
-      // up when the next gear pulls at least as hard at this speed (or near the limiter)
-      const up = this.gear < C.gears.length - 1 && this.rpm > 5200 && torqueAt(this.rpm * C.gears[this.gear + 1] / C.gears[this.gear]) * C.gears[this.gear + 1] >= torqueAt(this.rpm) * C.gears[this.gear];
+      // up at a point that follows the pedal, as a driver does: flat out each gear revs to just under the
+      // cut, part throttle shifts early (5200 rpm at 30 % pedal)
+      const up = this.rpm > 5200 + (U.revCut - 250 - 5200) * clamp((thr - 0.3) / 0.6, 0, 1);
       // and only when the road speed (not a spinning wheel) keeps the next gear above the downshift point,
       // else wheelspin shifts up and the regained grip shifts straight back down (hunting)
       const roadNext = this.gear < C.gears.length - 1 ? Math.abs(sp) / R * C.gears[this.gear + 1] * C.final * RPM : 0;
-      if (this.gear < C.gears.length - 1 && contacts > 0 && ((up || this.rpm > U.upRpm) && thr > 0.3 && roadNext > U.downRpm + 200 || this.rpm > U.revCut - 150 && roadNext > U.downRpm - 600)) { this.gear++; this.shiftT = C.shiftT; this.locked = false; }
+      if (this.gear < C.gears.length - 1 && contacts > 0 && (up && thr > 0.3 && roadNext > U.downRpm + 200 || this.rpm > U.revCut - 150 && roadNext > U.downRpm - 600)) { this.gear++; this.shiftT = C.shiftT; this.locked = false; }
       // down when the engine is low, unless the road speed would over-rev the lower gear: with the clutch
       // open after a shift the engine sat below downRpm, so hard braking cascaded 5th -> 1st in 0.25 s
       // and the engine braking then locked the wheels at 100 km/h
