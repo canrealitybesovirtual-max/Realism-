@@ -4991,6 +4991,7 @@ function buildBackdrop() {
         inst.setColorAt(n, tint.setScalar(rr(0.8, 1.15)));
     }
     [[pines, np], [bares, nb]].forEach(([m, n]) => { m.count = n; m.frustumCulled = false; m.userData.noBake = true; scene.add(m); });
+    cullInst(pines, np, 40); cullInst(bares, nb, 40);                                   // drawn only where you can see them
 
     // 3. two ranges of ridges closing the horizon: nearer and darker, farther and paler
     // (in thick mist they fade to ghosts, as real ridges would; in light mist they stand out)
@@ -5341,7 +5342,7 @@ function bakeMat(m, cast) {
     return c;
 }
 // merge meshes (world matrices; inv takes them into parent's space, null = world) into one buffer under parent
-function bakeGroup(meshes, inv, parent, castAll) {
+function bakeGroup(meshes, inv, parent, castAll, cell) {
     const groups = new Map(), M = new THREE.Matrix4();
     for (const o of meshes) {
         const src = o.material, c = bakeMat(src, castAll || (src !== mats.bark && !o.userData.noShadow));    // bare twigs would only speckle the ground
@@ -5377,16 +5378,19 @@ function bakeGroup(meshes, inv, parent, castAll) {
     const geo = new THREE.BufferGeometry(), spans = [0, 0, 0, 0].map(() => [Infinity, 0]);
     let o = 0, io = 0, exact = true;
     const vr = [], vspan = [0, 0, 0, 0].map(() => [Infinity, 0]);     // each group's vertex range (for its bounds)
+    const cm = cell ? cullCells(order, cell) : null, NC = cm ? cm.n : 0, rng = [];
+    const cb = cm ? new Float32Array(NC * 6) : null, cn = cm ? new Uint8Array(NC) : null;
     order.forEach((b, mi) => {
-        const start = o, istart = io;
+        const start = o, istart = io, st = cm ? new Int32Array(NC).fill(-1) : null, en = cm ? new Int32Array(NC) : null;
         for (const q of b.parts) {
             P.set(q.p, o * 3); Nr.set(q.nr, o * 3); if (q.u) U.set(q.u, o * 2);
             if (Cf) { if (q.col) Cf.set(q.col, o * 3); else Cf.fill(1, o * 3, (o + q.n) * 3); }
             if (RMa && q.rm) for (let i = o; i < o + q.n; i++) { RMa[i * 2] = q.rm[0]; RMa[i * 2 + 1] = q.rm[1]; }
-            if (q.idx) for (let k = 0; k < q.ni; k++) I[io + k] = q.idx[k] + o; else for (let k = 0; k < q.n; k++) I[io + k] = o + k;
-            o += q.n; io += q.ni;
+            if (!cm) { if (q.idx) for (let k = 0; k < q.ni; k++) I[io + k] = q.idx[k] + o; else for (let k = 0; k < q.n; k++) I[io + k] = o + k; }
+            q.o = o; o += q.n; io += q.ni;
         }
-        geo.addGroup(istart, b.ni, mi); vr.push([start, o - start]);
+        if (cm) cullSort(b, istart, I, P, cm, st, en, cb, cn);   // the group's triangles in cell order
+        geo.addGroup(istart, b.ni, mi); vr.push([start, o - start]); rng.push([st, en]);
         const k = cls(b.c), sp = spans[k], vs = vspan[k]; sp[0] = Math.min(sp[0], istart); sp[1] = io; vs[0] = Math.min(vs[0], start); vs[1] = o;
     });
     // compact attributes: normals and roughness / metalness as 16-bit fractions (1/65535: invisible), colours as 8-bit
@@ -5410,11 +5414,12 @@ function bakeGroup(meshes, inv, parent, castAll) {
         g.boundingSphere = spanSphere(P, v[0], v[1]);
         return g;
     };
-    order.forEach((b, mi) => {
+    const ms = order.map((b, mi) => {
         const gr = geo.groups[mi], mesh = new THREE.Mesh(views(gr.start, gr.count, vr[mi]), b.c.mat);
         mesh.castShadow = false; mesh.receiveShadow = true; mesh.userData.noBake = true;
-        parent.add(mesh);
+        parent.add(mesh); return mesh;
     });
+    if (cm) cullTile(ms, rng, cb, cn, NC);
     // depth-only stand-ins on the same vertex buffer, shown only while the shadow maps render
     if (!SHADOW.mats) SHADOW.mats = [THREE.FrontSide, THREE.DoubleSide, THREE.BackSide].map(side => new THREE.MeshBasicMaterial({ side }));
     for (let k = 0; k < 3; k++) {
@@ -5444,7 +5449,7 @@ function spanSphere(P, start, count) {
 // Every other frame the copy is laid back (colour and depth) and only what moves (layer 1: traffic, walkers) is drawn
 // on top, depth-tested against it, so a car still hides behind a house's shadow. Needs depth writes from a shader
 // (WebGL2 or EXT_frag_depth); without them every caster is drawn every frame as before.
-const SHC = { on: false, dirty: true, key: '', cafe: false, keep: false, rt: null, quad: null, copy: null, put: null };
+const SHC = { on: false, dirty: true, key: '', sun: '', pos: null, next: null, K: 4, back: null, others: null, cafe: false, keep: false, rt: null, quad: null, copy: null, put: null };
 function shadowStandIns() {
     if (SHADOW.on || !renderer) return;
     SHADOW.on = true;
@@ -5477,7 +5482,10 @@ function shadowStandIns() {
             cam.layers.mask = 1 << 2; render.call(this, lights, scn, cam);
             SHC.copy.uniforms.tMap.value = sun.map.texture; blit(SHC.rt, SHC.copy, cam);
             SHC.dirty = false;
-        } else blit(sun.map, SHC.put, cam);
+        } else {
+            if (SHC.next) shcSlice(this, render, lights, scn, cam, blit);
+            blit(sun.map, SHC.put, cam);
+        }
         sun.needsUpdate = true; if (cafe) cafe.needsUpdate = false;   // what moves, on top of it
         cam.layers.mask = 1 << 1; SHC.keep = true;
         render.call(this, lights, scn, cam);
@@ -5485,6 +5493,39 @@ function shadowStandIns() {
         vis(false);
     };
 }
+// When you walk on, the next window is drawn a quarter of the town's casters per frame into a second map, the light
+// placed at the next window for that draw only; on the fourth frame it replaces the copy and the light moves there.
+// (Drawn in one frame it was a stutter every 8 m: the whole town's shadow casters at once.) Meanwhile the old window
+// still reaches over 50 m round you.
+const _shp = new THREE.Vector3(), _sht = new THREE.Vector3();
+function shcSlice(sm, render, lights, scn, cam, blit) {
+    const N = SHC.next, sun = dirLight.shadow, K = SHC.K, mask = cam.layers.mask;
+    if (!SHC.back) SHC.back = new THREE.WebGLRenderTarget(sun.mapSize.x, sun.mapSize.y, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RGBAFormat });
+    if (!SHC.others) { SHC.others = []; const own = new Set(SHADOW.items); scene.traverse(o => { if (o.isMesh && o.castShadow && o.layers.test(_lay2) && !own.has(o)) SHC.others.push(o); }); }
+    _shp.copy(dirLight.position); _sht.copy(dirLight.target.position);
+    dirLight.target.position.copy(N.pos); dirLight.position.copy(N.pos).addScaledVector(SUN, 100);
+    dirLight.updateMatrixWorld(); dirLight.target.updateMatrixWorld();
+    const front = sun.map; sun.map = SHC.back;
+    const items = SHADOW.items;
+    for (let i = 0; i < items.length; i++) items[i].visible = i % K === N.k;
+    const ov = SHC.others.map(o => o.visible); if (N.k) SHC.others.forEach(o => o.visible = false);   // the rest: in the first quarter
+    const cafe = cafeWindowLight ? cafeWindowLight.shadow : null;
+    sun.needsUpdate = true; if (cafe) cafe.needsUpdate = false;
+    cam.layers.mask = 1 << 2; SHC.keep = N.k > 0;
+    render.call(sm, lights, scn, cam);
+    SHC.keep = false; cam.layers.mask = mask;
+    SHC.others.forEach((o, i) => o.visible = ov[i]);
+    for (let i = 0; i < items.length; i++) items[i].visible = true;
+    sun.map = front;
+    if (++N.k < K) { dirLight.position.copy(_shp); dirLight.target.position.copy(_sht); }
+    else {                                                                    // done: it is the town's map now
+        SHC.copy.uniforms.tMap.value = SHC.back.texture; blit(SHC.rt, SHC.copy, cam);
+        SHC.key = N.key; SHC.pos.copy(N.pos); SHC.next = null;
+        dirLight.target.position.copy(SHC.pos); dirLight.position.copy(SHC.pos).addScaledVector(SUN, 100);
+    }
+    dirLight.updateMatrixWorld(); dirLight.target.updateMatrixWorld();
+}
+const _lay2 = new THREE.Layers(); _lay2.set(2);
 // the shadow caches' two layers: what moves (marked dyn: traffic and walkers) and what stands still
 function shadowLayers() {
     scene.traverse(o => {
@@ -5509,8 +5550,209 @@ function bakeStatic(root) {
         t.push(m);
     }
     for (const m of list) { if (m.parent) m.parent.remove(m); }
-    for (const t of tiles.values()) bakeGroup(t, null, root, false);
+    // each tile's triangles sorted into 15 m culling cells of the town grid by where they lie (a long road or hedge is
+    // cut along its length; what reaches past the tile keeps its own cells), and triangles longer than 12 m (ground
+    // and road quads, the water) into one more, which would otherwise stretch a cell over the whole tile
+    for (const t of tiles.values()) bakeGroup(t, null, root, false, 15);
     BAKE.later.forEach(g => mergeByMaterial(g)); BAKE.later.length = 0;    // groups waiting for the mood check (boats)
+}
+// ---------- only what you can see ----------
+// three.js skips only what lies outside the view (frustum culling), and only whole meshes: a 45 m tile half in view was
+// drawn whole, the hill woods (about 2,900 trees) were drawn all round you, and so was everything behind the houses
+// (measured at street level: 65-75 % of the town's draws, 40-55 % of its triangles, had no pixel on screen). Here
+// the town tiles are cut into 15 m cells (each tile's index buffer is ordered by cell, so a cell is one index range in
+// every material: a tile draws the run from its first to its last cell in sight) and the woods into 40 m cells (their
+// instance buffer is refilled with the cells in sight). A cell is drawn when its box is in view and the GPU last saw
+// some of it. That is asked with occlusion queries (WebGL2): after the opaque pass each cell's box, 1 m larger, is
+// drawn with colour and depth writes off against the depth of what was drawn, and the GPU answers whether any sample
+// passed (coherent hierarchical culling, Bittner et al. 2004; game engines' hardware occlusion culling). Answers come
+// a frame or two later, so: a cell entering the view, or the camera jumping, is drawn at once and asked; a hidden
+// cell is asked every frame, so what comes out from behind a corner shows within a frame or two (the 1 m margin:
+// before its first pixel would); a seen cell is asked every few frames and dropped only on an answer that says
+// hidden, a few frames after it was last seen. Without WebGL2 the cells still cut what is out of view.
+const CULL = { UP: 3.4, cells: [], tiles: [], inst: [], F: 0, cam: null, gl: null, q: false, hook: null, geo: null,
+    off: /[?&]cull=off/.test(location.search), fr: new THREE.Frustum(), pm: new THREE.Matrix4(), last: new THREE.Vector3(1e9, 0, 0), mode: '', HOLD: 8, PAD: 1, QN: 24, QF: 24, rn: 0, rf: 0, list: [], near: [], far: [], batches: [] };
+function cullBox(b, B, P, v, first) {
+    const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
+    if (first) { b[B] = b[B + 3] = x; b[B + 1] = b[B + 4] = y; b[B + 2] = b[B + 5] = z; return; }
+    if (x < b[B]) b[B] = x; else if (x > b[B + 3]) b[B + 3] = x;
+    if (y < b[B + 1]) b[B + 1] = y; else if (y > b[B + 4]) b[B + 4] = y;
+    if (z < b[B + 2]) b[B + 2] = z; else if (z > b[B + 5]) b[B + 5] = z;
+}
+// the culling cells of a tile: its triangles' 15 m squares, in serpentine order (neighbours sit side by side in the
+// index buffer, so a run of cells in view is one stretch of it), plus one for long triangles
+const cullBig = (P, a, b, c) => Math.max(P[a], P[b], P[c]) - Math.min(P[a], P[b], P[c]) > 12 || Math.max(P[a + 2], P[b + 2], P[c + 2]) - Math.min(P[a + 2], P[b + 2], P[c + 2]) > 12;
+function cullCells(order, size) {
+    const keys = new Map();
+    for (const b of order) for (const q of b.parts) {
+        const P = q.p, ix = q.idx, n3 = q.ni / 3;
+        for (let k = 0; k < n3; k++) {
+            const a = (ix ? ix[k * 3] : k * 3) * 3, bb = (ix ? ix[k * 3 + 1] : k * 3 + 1) * 3, c = (ix ? ix[k * 3 + 2] : k * 3 + 2) * 3;
+            if (cullBig(P, a, bb, c)) continue;
+            const gi = Math.floor((P[a] + P[bb] + P[c]) / 3 / size), gj = Math.floor((P[a + 2] + P[bb + 2] + P[c + 2]) / 3 / size);
+            const up = (P[a + 1] + P[bb + 1] + P[c + 1]) / 3 > CULL.UP ? 1 : 0;
+            keys.set(((gi + 4096) * 8192 + gj + 4096) * 2 + up, [gi, gj, up]);
+        }
+    }
+    const list = [...keys.values()].sort((u, v) => u[1] - v[1] || (u[1] & 1 ? v[0] - u[0] : u[0] - v[0]) || u[2] - v[2]);
+    const at = new Map(list.map(([gi, gj, up], k) => [((gi + 4096) * 8192 + gj + 4096) * 2 + up, k]));
+    return { n: list.length + 1, size, at };
+}
+// a material group's triangles bucketed by cell (vertex data stays in part order; only the index buffer is reordered)
+function cullSort(b, istart, I, P, cm, st, en, cb, cn) {
+    const NC = cm.n, tc = new Uint16Array(b.ni / 3), cnt = new Int32Array(NC), S = cm.size;
+    let t = 0;
+    for (const q of b.parts) {
+        const n3 = q.ni / 3, ix = q.idx, o = q.o;
+        for (let k = 0; k < n3; k++) {
+            const a = (ix ? ix[k * 3] : k * 3) + o, bb = (ix ? ix[k * 3 + 1] : k * 3 + 1) + o, c = (ix ? ix[k * 3 + 2] : k * 3 + 2) + o;
+            const cl = cullBig(P, a * 3, bb * 3, c * 3) ? NC - 1 :
+                cm.at.get(((Math.floor((P[a * 3] + P[bb * 3] + P[c * 3]) / 3 / S) + 4096) * 8192 + Math.floor((P[a * 3 + 2] + P[bb * 3 + 2] + P[c * 3 + 2]) / 3 / S) + 4096) * 2 +
+                    ((P[a * 3 + 1] + P[bb * 3 + 1] + P[c * 3 + 1]) / 3 > CULL.UP ? 1 : 0));
+            tc[t++] = cl; cnt[cl]++;
+            if (!cn[cl]) { cn[cl] = 1; cullBox(cb, cl * 6, P, a, true); } else cullBox(cb, cl * 6, P, a, false);
+            cullBox(cb, cl * 6, P, bb, false); cullBox(cb, cl * 6, P, c, false);
+        }
+    }
+    const w = new Int32Array(NC);
+    for (let c = 0, at = istart; c < NC; c++) { w[c] = at; if (cnt[c]) { st[c] = at; en[c] = at + cnt[c] * 3; } at += cnt[c] * 3; }
+    t = 0;
+    for (const q of b.parts) {
+        const n3 = q.ni / 3, ix = q.idx, o = q.o;
+        for (let k = 0; k < n3; k++) {
+            const c = tc[t++], d = w[c]; w[c] += 3;
+            if (ix) { I[d] = ix[k * 3] + o; I[d + 1] = ix[k * 3 + 1] + o; I[d + 2] = ix[k * 3 + 2] + o; } else { I[d] = o + k * 3; I[d + 1] = o + k * 3 + 1; I[d + 2] = o + k * 3 + 2; }
+        }
+    }
+}
+function cullCell(x0, y0, z0, x1, y1, z1) {
+    const P = CULL.PAD;
+    CULL.cells.push({ box: new THREE.Box3(new THREE.Vector3(x0 - P, y0 - P, z0 - P), new THREE.Vector3(x1 + P, y1 + P, z1 + P)),
+        q: null, pend: false, qF: -1e9, last: 0, neg: false, inF: false, inside: false, draw: true });
+    return CULL.cells.length - 1;
+}
+function cullTile(ms, rng, b, n, nc) {
+    const ci = new Int16Array(nc).fill(-1);
+    for (let k = 0; k < nc; k++) if (n[k]) ci[k] = cullCell(b[k * 6], b[k * 6 + 1], b[k * 6 + 2], b[k * 6 + 3], b[k * 6 + 4], b[k * 6 + 5]);
+    CULL.tiles.push({ ms, rng, ci, vis: new Uint8Array(nc).fill(2) });
+}
+// an instanced set (the woods) sorted into cells of `size` m; it keeps its own full copy of the instance data
+function cullInst(m, n, size) {
+    const g = m.geometry; if (!g.boundingBox) g.computeBoundingBox();
+    const A = m.instanceMatrix.array, C = m.instanceColor ? m.instanceColor.array : null, M = new THREE.Matrix4(), bb = new THREE.Box3(), by = new Map();
+    for (let i = 0; i < n; i++) {
+        bb.copy(g.boundingBox).applyMatrix4(M.fromArray(A, i * 16));
+        const key = Math.floor((bb.min.x + bb.max.x) / 2 / size) + ',' + Math.floor((bb.min.z + bb.max.z) / 2 / size);
+        let c = by.get(key); if (!c) by.set(key, c = { ids: [], box: new THREE.Box3() });
+        c.ids.push(i); c.box.union(bb);
+    }
+    const mA = new Float32Array(n * 16), mC = C ? new Float32Array(n * 3) : null, cells = [];
+    let w = 0;
+    for (const c of by.values()) {
+        const i0 = w;
+        for (const i of c.ids) { mA.set(A.subarray(i * 16, i * 16 + 16), w * 16); if (C) mC.set(C.subarray(i * 3, i * 3 + 3), w * 3); w++; }
+        cells.push({ c: cullCell(c.box.min.x, c.box.min.y, c.box.min.z, c.box.max.x, c.box.max.y, c.box.max.z), i0, n: c.ids.length });
+    }
+    m.frustumCulled = false;
+    CULL.inst.push({ m, mA, mC, cells, sig: '' });
+}
+function cullInit() {
+    if (CULL.on || !CULL.cells.length) return;
+    CULL.on = true; CULL.cam = camera;
+    const gl = renderer.getContext();
+    CULL.q = renderer.capabilities.isWebGL2; CULL.gl = gl;
+    if (!CULL.q) return;
+    // every cell's box in one buffer (world metres), drawn one box per query by the hook after the opaque pass
+    const N = CULL.cells.length, P = new Float32Array(N * 24), I = new (N * 8 > 65535 ? Uint32Array : Uint16Array)(N * 36);
+    const F = [0, 2, 1, 1, 2, 3, 4, 5, 6, 6, 5, 7, 0, 1, 4, 4, 1, 5, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 5, 3, 7];
+    CULL.cells.forEach((c, i) => {
+        const a = c.box.min, b = c.box.max;
+        for (let k = 0; k < 8; k++) { P[i * 24 + k * 3] = k & 1 ? b.x : a.x; P[i * 24 + k * 3 + 1] = k & 2 ? b.y : a.y; P[i * 24 + k * 3 + 2] = k & 4 ? b.z : a.z; }
+        for (let k = 0; k < 36; k++) I[i * 36 + k] = i * 8 + F[k];
+    });
+    const geo = CULL.geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setIndex(new THREE.BufferAttribute(I, 1)); geo.setDrawRange(0, 0);
+    const mat = new THREE.ShaderMaterial({ vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
+        fragmentShader: 'void main() { gl_FragColor = vec4( 0.0 ); }', side: THREE.DoubleSide, depthWrite: false, colorWrite: false });
+    const hook = CULL.hook = new THREE.Mesh(geo, mat);
+    hook.frustumCulled = false; hook.renderOrder = 1e9; hook.userData.noBake = true;    // the last of the opaque pass
+    hook.onAfterRender = (r, scn, cam) => {
+        if (cam !== CULL.cam || !CULL.list.length) return;
+        const T = 0x8D6A;                                       // ANY_SAMPLES_PASSIVE_CONSERVATIVE (some contexts lack the names)
+        for (const i of CULL.list) {
+            const c = CULL.cells[i]; if (!c.q) c.q = gl.createQuery();
+            geo.drawRange.start = i * 36; geo.drawRange.count = 36;
+            gl.beginQuery(T, c.q); r.renderBufferDirect(cam, scn, geo, mat, hook, null); gl.endQuery(T);
+            c.pend = true; c.qF = CULL.F;
+        }
+        CULL.batches.push(CULL.list.slice());                   // answered in order: one look at a frame's last query tells
+        geo.drawRange.start = 0; geo.drawRange.count = 0; CULL.list.length = 0;
+    };
+    scene.add(hook);
+}
+function cullAsk(a, max, r) {
+    const n = Math.min(a.length, max);
+    for (let k = 0; k < n; k++) CULL.list.push(a[(r + k) % a.length]);
+    r = a.length ? (r + n) % a.length : 0; a.length = 0;
+    return r;
+}
+// before each frame: read the answers, decide what is drawn, list the cells to ask
+function cullUpdate(cam) {
+    if (!CULL.on) return;
+    const F = ++CULL.F, gl = CULL.gl, cs = CULL.cells, fr = CULL.fr, p = cam.position;
+    CULL.list.length = 0;                                              // (a frame that was not drawn asked nothing)
+    fr.setFromProjectionMatrix(CULL.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    const jump = p.distanceToSquared(CULL.last) > 16 || camMode !== CULL.mode;       // a cut: see everything, ask again
+    CULL.last.copy(p); CULL.mode = camMode;
+    // answers: a frame's queries finish in order, so its last one being ready means all are (fewer calls to the GPU,
+    // each of which can be a round trip in a browser that runs WebGL in another process)
+    const B = CULL.batches;
+    while (B.length) {
+        const bt = B[0];
+        if (bt.length && !gl.getQueryParameter(cs[bt[bt.length - 1]].q, 0x8867)) break;     // QUERY_RESULT_AVAILABLE
+        B.shift();
+        for (const i of bt) { const c = cs[i]; c.pend = false; if (gl.getQueryParameter(c.q, 0x8866)) { c.last = F; c.neg = false; } else c.neg = true; }
+    }
+    for (let i = 0; i < cs.length; i++) {
+        const c = cs[i];
+        if (CULL.off) { c.draw = true; c.inF = false; continue; }          // ?cull=off: everything, for comparison
+        const inF = fr.intersectsBox(c.box);
+        if (!inF) { c.inF = false; c.draw = false; continue; }
+        if (!c.inF || jump) { c.last = F; c.neg = false; }                 // just came into view
+        c.inF = true;
+        c.inside = c.box.containsPoint(p);
+        c.draw = c.inside || !CULL.q || !c.neg || F - c.last <= CULL.HOLD;
+        if (CULL.q && !c.pend && !c.inside && (!c.draw || F - c.qF >= 4)) (c.box.distanceToPoint(p) < 40 ? CULL.near : CULL.far).push(i);
+    }
+    // a budget of questions a frame, near and far apart, each list asked in turn
+    CULL.rn = cullAsk(CULL.near, CULL.QN, CULL.rn); CULL.rf = cullAsk(CULL.far, CULL.QF, CULL.rf);
+    for (const t of CULL.tiles) {
+        const v = t.vis, nc = v.length;
+        let ch = false;
+        for (let k = 0; k < nc; k++) { const c = t.ci[k], d = c >= 0 && cs[c].draw ? 1 : 0; if (d !== v[k]) { v[k] = d; ch = true; } }
+        if (!ch) continue;
+        for (let j = 0; j < t.ms.length; j++) {
+            const st = t.rng[j][0], en = t.rng[j][1], mesh = t.ms[j];
+            let lo = Infinity, hi = -1;
+            for (let k = 0; k < nc; k++) if (v[k] && st[k] >= 0) { if (st[k] < lo) lo = st[k]; if (en[k] > hi) hi = en[k]; }
+            if (hi < 0) { mesh.visible = false; continue; }
+            mesh.visible = true; mesh.geometry.drawRange.start = lo; mesh.geometry.drawRange.count = hi - lo;
+        }
+    }
+    for (const s of CULL.inst) {
+        let sig = '';
+        for (const e of s.cells) sig += cs[e.c].draw ? '1' : '0';
+        if (sig === s.sig) continue;
+        s.sig = sig;
+        const m = s.m, A = m.instanceMatrix.array, C = s.mC ? m.instanceColor.array : null;
+        let w = 0;
+        for (const e of s.cells) if (cs[e.c].draw) {
+            A.set(s.mA.subarray(e.i0 * 16, (e.i0 + e.n) * 16), w * 16); if (C) C.set(s.mC.subarray(e.i0 * 3, (e.i0 + e.n) * 3), w * 3); w += e.n;
+        }
+        m.count = w; m.visible = w > 0;
+        m.instanceMatrix.updateRange.offset = 0; m.instanceMatrix.updateRange.count = w * 16; m.instanceMatrix.needsUpdate = true;
+        if (C) { m.instanceColor.updateRange.offset = 0; m.instanceColor.updateRange.count = w * 3; m.instanceColor.needsUpdate = true; }
+    }
 }
 // ---------- soft shadows ----------
 // The sun and the moon are discs, widened by the mist: a shadow is sharp where an object meets the ground and grows
@@ -6875,6 +7117,7 @@ function init() {
     buildSmoke();
     buildLife();
     shadowLayers();
+    cullInit();
     fountainScale();
     skyAOHookAll();
     SKYAO.it = true; SKYAO.bake = skyAOSteps();
@@ -6901,10 +7144,17 @@ function shadowFollow(fx, fz) {
     _sx.set(0, 1, 0).cross(SUN).normalize(); _sy.copy(SUN).cross(_sx);              // the light's right and up
     const a = Math.round((fx * _sx.x + fz * _sx.z) / G) * G, b = Math.round((fx * _sy.x + fz * _sy.z) / G) * G;
     const c = Math.round((fx * SUN.x + fz * SUN.z) / G) * G;
-    const key = a + ',' + b + ',' + c + ',' + SUN.x + ',' + SUN.y + ',' + SUN.z;
-    if (key !== SHC.key) { SHC.key = key; SHC.dirty = true; }
+    const key = a + ',' + b + ',' + c, sk = SUN.x + ',' + SUN.y + ',' + SUN.z;
     _sc.copy(_sx).multiplyScalar(a).addScaledVector(_sy, b).addScaledVector(SUN, c);
-    dirLight.target.position.copy(_sc); dirLight.position.copy(_sc).addScaledVector(SUN, 100);
+    if (!SHC.pos) SHC.pos = new THREE.Vector3();
+    // a new sun, a first frame, a jump, or no cache: drawn at once; a step while walking: drawn over the next frames
+    const far = (fx - SHC.pos.x) ** 2 + (fz - SHC.pos.z) ** 2 > 18 * 18;
+    if (sk !== SHC.sun || SHC.key === '' || far || !SHC.on) {
+        if (sk !== SHC.sun || key !== SHC.key) { SHC.sun = sk; SHC.key = key; SHC.pos.copy(_sc); SHC.dirty = true; }
+        SHC.next = null;
+    } else if (key === SHC.key) SHC.next = null;                       // back in the window it has
+    else if (!SHC.next || SHC.next.key !== key) SHC.next = { key, pos: _sc.clone(), k: 0 };
+    dirLight.target.position.copy(SHC.pos); dirLight.position.copy(SHC.pos).addScaledVector(SUN, 100);
 }
 // The four lamp lights go to the lamps nearest you. A light only moves when another lamp is clearly nearer
 // (hysteresis), and fades out before it moves and back in after, so pools never pop. Indoors they fade away:
@@ -7044,6 +7294,7 @@ function animate() {
     shadowFollow(fx, fz);
     if (cafeWindowLight) { const near = Math.hypot(fx - CAFE.cx, fz - CAFE.cz) < 45; if (near && !SHC.cafe) SHC.dirty = true; SHC.cafe = near; }   // its shadows are static: drawn on arrival
 
+    cullUpdate(camera);
     sprFlush(SPR.add, camera); sprFlush(SPR.soft, camera);
     renderer.render(scene, camera);
 }

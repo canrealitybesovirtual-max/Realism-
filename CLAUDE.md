@@ -4010,4 +4010,26 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - The first 3 frames are drawn under the loading screen (SKYAO.reveal), so shadow maps and texture uploads are not a stall after it.
   - lights_fragment_begin: RE_Direct only when directLight.visible (exact: a light out of range, at intensity 0 by day or outside the spot cone adds 0). 3-10 % of the frame in SwiftShader, day and night.
   - Measured, not changed: CSS overlays (grade, grain, vignette, panel blur) ~5 % of the frame; gameplay JS 0.4 ms a frame; scene.updateMatrixWorld 0.7 ms (4658 objects).
+- Lag pass (measured: a scripted walk, per-frame synced render times; an ID buffer of what has a pixel):
+  - Causes found: the hill woods (2,900 instanced trees, ~20 % of a frame's triangles) were drawn all round you
+    (frustumCulled false); 65-75 % of the town's draws (40-55 % of its triangles) had no pixel on screen (behind
+    houses), and a 45 m tile half in view drew whole; every ~8 m of walking the cached sun shadow map was redrawn in
+    one frame (+35 % that frame: a stutter).
+  - CULL (cullCells / cullSort / cullTile / cullInst / cullInit / cullUpdate): each tile's triangles are sorted into
+    15 m cells of the town grid by centroid, split at 3.4 m height (street level vs above), long triangles (> 12 m:
+    ground, road, water quads) in a cell of their own; only the index buffer is reordered, so a tile mesh draws the
+    run of index buffer from its first to last cell in sight (same draw calls). The woods: 40 m cells, instance buffer
+    refilled with the cells in sight. Cells in view are asked with WebGL2 occlusion queries (ANY_SAMPLES_PASSIVE_
+    CONSERVATIVE; enum values as literals: some contexts lack the names) after the opaque pass (hook mesh,
+    renderOrder 1e9, onAfterRender): box 1 m larger, colour and depth writes off. A cell entering view or a camera
+    jump (> 4 m, mode change) is drawn at once; hidden cells asked every frame, seen ones every 4 frames, dropped
+    only on an answer that says hidden and 8 frames after last seen; budget 24 near (< 40 m) + 24 far a frame,
+    round-robin; answers read per frame batch (one availability check on its last query). ?cull=off / CULL.off: all.
+  - Checked: 9 views on vs off pixel-identical (3 pixels in one view differ and change even when the hidden object
+    is drawn in a test colour: not culling); triangles 40-86 % fewer, draws up to 65 % fewer in still views.
+  - Shadow window (shcSlice): a step while walking draws the next window into SHC.back a quarter of the stand-ins a
+    frame (others: first quarter), light moved for that draw only; on the fourth it is copied to SHC.rt and the light
+    moves. Sun change, first frame, > 18 m from the window: full redraw at once. Checked: after a walk the map equals
+    a full redraw (0 pixels differ).
+  - Walk test (SwiftShader, 80 frames): triangles 1.74 M -> 1.06 M a frame, average frame -18 %, 95th percentile -31 %.
 - Test: headless Chromium + SwiftShader screenshots (no browser test harness in the repo).
