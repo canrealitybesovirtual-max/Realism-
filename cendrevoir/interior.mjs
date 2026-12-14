@@ -211,9 +211,10 @@ export function buildInterior(A, cols, I, S, H) {
   const corners = [W(sA, 0, dF), W(sB, 0, dF), W(sA, 0, dB), W(sB, 0, dB)];
   const hs = I.hinge < 0 ? S.ds0 : S.ds1, along = I.hinge < 0 ? [F.r[0], F.r[1]] : [-F.r[0], -F.r[1]];
   const hp = W(hs, S.yD - y0, S.house ? S.rd + 0.0225 : 0.1225);
+  const pair = S.carriage ? [{ hinge: W(S.ds0, S.yD - y0, S.rd + 0.0225), along: [F.r[0], F.r[1]] }, { hinge: W(S.ds1, S.yD - y0, S.rd + 0.0225), along: [-F.r[0], -F.r[1]] }] : null;
   return { id: I.id, name: I.name, floor: y0,
     rect: [Math.min(...corners.map(c => c[0])), Math.min(...corners.map(c => c[2])), Math.max(...corners.map(c => c[0])), Math.max(...corners.map(c => c[2]))],
-    leaf: { door: I.door, hinge: hp, w: S.ds1 - S.ds0, h: S.yT - S.yD, along, inward: [-F.n[0], -F.n[1]], col: S.fcol, glass: S.house ? null : [0.9, S.yT - S.yD - 0.1], bell: !S.house, plank: !!S.plank } };
+    leaf: { door: I.door, hinge: hp, w: S.ds1 - S.ds0, h: S.yT - S.yD, along, inward: [-F.n[0], -F.n[1]], col: S.fcol, glass: S.house ? null : [0.9, S.yT - S.yD - 0.1], bell: !S.house, plank: !!S.plank, pair } };
 
   // ================================================ the cafe
   function cafeFit() {
@@ -1358,10 +1359,93 @@ export function buildInterior(A, cols, I, S, H) {
       for (let k = 0; k < 4; k++) cyl(T, 'i_plain', 0.1, z0 + 0.2, 0.2 - k * 0.012, 0.2 - k * 0.012, k * 0.03, k * 0.03 + 0.03, 10, C('#c8b07a'), k === 3 ? 't' : '');
       colT(T, -w2, w2, 0, y, z0, z1, 'life jackets');
     }
+    // ================================================ the municipal workshop
+    // ---- a lantern head (the town's four-sided lamps, as on the standards outside): cast-iron frame, glass sides, cap, finial
+    function lantern(T, x, z, y, k = 1, open = false) {
+      const IR = C('#2a2d2e'), w = 0.17 * k, h = 0.42 * k, P2 = (xx, yy, zz) => PT(T, x + xx, y + yy, z + zz);
+      box({ ...loc(T, x, z) }, 'i_plain', -w * 0.55, w * 0.55, y, y + 0.05 * k, -w * 0.55, w * 0.55, IR, 'tzZxX');
+      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) box({ ...loc(T, x + a * w, z + b * w) }, 'i_plain', -0.012, 0.012, y + 0.05 * k, y + h, -0.012, 0.012, IR, 'xXzZ');
+      for (let f = 0; f < 4; f++) { if (open && f === 0) continue; const T2 = { ...loc(T, x, z, f * Math.PI / 2), a: T.a + f * Math.PI / 2 };
+        box(T2, 'i_plain', -w + 0.012, w - 0.012, y + 0.07 * k, y + h - 0.02, -w - 0.002, -w, C('#c8d4d0'), 'zZ'); }
+      for (let f = 0; f < 4; f++) { const t0 = f / 4 * Math.PI * 2 + Math.PI / 4, t1 = (f + 1) / 4 * Math.PI * 2 + Math.PI / 4, R = w * 1.55;
+        A.tri('i_plain', P2(0, h + 0.16 * k, 0), P2(Math.cos(t0) * R, h, Math.sin(t0) * R), P2(Math.cos(t1) * R, h, Math.sin(t1) * R), IR, UP, CH); }
+      cyl(T, 'i_plain', x, z, 0.018, 0.005, y + h + 0.16 * k, y + h + 0.26 * k, 4, IR, 't');
+      cyl(T, 'i_plain', x, z, 0.025, 0.03, y + 0.06 * k, y + 0.16 * k, 6, C('#e8e0c8'), 't');                            // the lamp inside
+    }
+    // ---- the long workbench: a thick beech top on a framed base with a shelf, a vise, a pegboard of outlined tools
+    // above, a lantern head opened on the bench, a toolbox, a drill, a can of oil
+    function workbench(it, T, w2, z0, z1) {
+      const h = it.h, D = mulc(OAK, 0.75), BCH = C('#c8a878'), IR = C('#3a3d40');
+      box(T, 'i_plain', -w2, w2, h - 0.06, h, z0, z1, BCH, 'tbzxX');
+      for (const x of [-w2 + 0.06, 0, w2 - 0.06]) for (const z of [z0 + 0.06, z1 - 0.06]) box(T, 'i_plain', x - 0.04, x + 0.04, 0, h - 0.06, z - 0.04, z + 0.04, D, 'xXzZ');
+      box(T, 'i_plain', -w2 + 0.06, w2 - 0.06, 0.18, 0.21, z0 + 0.06, z1 - 0.06, D, 'tzZxX');
+      for (let k = 0; k < 4; k++) box(T, 'i_plain', -w2 + 0.15 + k * 0.42, -w2 + 0.5 + k * 0.42, 0.21, 0.4, z0 + 0.12, z1 - 0.12, C(['#a83a2a', '#3a5a8a', '#c8a830', '#5a6a4a'][k]), 'tzxX');   // bins and boxes underneath
+      const vx = -w2 + 0.25; box(T, 'i_plain', vx - 0.1, vx + 0.1, h, h + 0.12, z0 - 0.08, z0 + 0.12, IR, 'tzZxX'); box(T, 'i_plain', vx - 0.1, vx + 0.1, h + 0.02, h + 0.12, z0 - 0.16, z0 - 0.1, IR, 'tzZxX');   // vise
+      box(T, 'i_plain', vx - 0.004, vx + 0.004, h + 0.06, h + 0.075, z0 - 0.3, z0 - 0.1, C('#b8b8b0'), 'tzZxX');
+      const py0 = h + 0.25, py1 = py0 + 1.0;                                                                         // pegboard and its tools
+      box(T, 'i_plain', -w2 + 0.1, w2 - 0.1, py0, py1, z1 - 0.03, z1 - 0.01, C('#c8b88e'), 'zxXt');
+      const tools = [[-1.2, 0.08, 0.45, '#5a5a5a'], [-0.95, 0.05, 0.32, '#a83a2a'], [-0.7, 0.06, 0.28, '#3a3a3a'], [-0.45, 0.12, 0.08, '#c8a830'], [-0.2, 0.05, 0.36, '#5a5a5a'], [0.05, 0.05, 0.22, '#3a5a8a'], [0.3, 0.14, 0.14, '#8a8a8a'], [0.6, 0.04, 0.5, '#7a5a3a'], [0.85, 0.06, 0.3, '#a83a2a'], [1.1, 0.07, 0.34, '#5a5a5a']];
+      for (const [x, tw, th, c] of tools) { const yy = py0 + 0.55 - th / 2;
+        box(T, 'i_plain', x - tw / 2 - 0.015, x + tw / 2 + 0.015, yy - 0.015, yy + th + 0.015, z1 - 0.032, z1 - 0.03, C('#2a2a2a'), 'z');   // painted outline
+        box(T, 'i_plain', x - tw / 2, x + tw / 2, yy, yy + th, z1 - 0.06, z1 - 0.032, C(c), 'zxXt'); }
+      lantern(T, 0.25, -0.05, h, 1, true);
+      box(T, 'i_plain', 0.75, 1.2, h, h + 0.18, -0.15, 0.1, C('#a8302a'), 'tzZxX'); box(T, 'i_plain', 0.75, 1.2, h + 0.18, h + 0.2, -0.13, 0.08, C('#8a2822'), 'tzZxX');   // toolbox
+      box(T, 'i_plain', 0.75, 0.81, h + 0.2, h + 0.26, -0.03, -0.01, C('#2a2a2a'), 'tzZxX'); box(T, 'i_plain', 1.14, 1.2, h + 0.2, h + 0.26, -0.03, -0.01, C('#2a2a2a'), 'tzZxX');
+      cyl(T, 'i_plain', -0.35, 0.1, 0.05, 0.05, h, h + 0.14, 8, C('#c8a830'), 't'); cyl(T, 'i_plain', -0.35, 0.1, 0.008, 0.004, h + 0.14, h + 0.24, 4, C('#c8a830'), 't');   // oil can
+      colT(T, -w2, w2, 0, h, z0, z1, 'workbench');
+    }
+    // ---- steel racking: four shelves of boxes of bulbs, spare lantern glass in a crate, mantles, tins of green lamp paint
+    function racking(it, T, w2, z0, z1) {
+      const h = it.h, ST = C('#4a5a6a'), ys = [0.12, 0.62, 1.12, 1.62, h];
+      for (const x of [-w2, -w2 / 3, w2 / 3, w2]) for (const z of [z0, z1]) box(T, 'i_plain', x - 0.02, x + 0.02, 0, h, z - 0.02, z + 0.02, ST, 'xXzZ');
+      for (const y of ys) box(T, 'i_plain', -w2, w2, y - 0.025, y, z0, z1, ST, 'tbz');
+      for (let i = 0; i < 4; i++) { const y = ys[i];
+        for (let x = -w2 + 0.08; x < w2 - 0.2;) { const bw = 0.16 + rnd() * 0.2, bh = 0.12 + rnd() * 0.22, kind = rnd();
+          if (kind < 0.35) box(T, 'i_plain', x, x + bw, y, y + bh, z0 + 0.05, z1 - 0.04, C(rnd() < 0.5 ? '#b8935e' : '#c8a878'), 'tzxX');       // boxes of bulbs
+          else if (kind < 0.6) { for (let k = 0; k < 2; k++) cyl(T, 'i_plain', x + 0.07 + k * 0.1, (z0 + z1) / 2, 0.05, 0.05, y, y + 0.12, 8, C('#3a6a4a'), 't'); }   // paint tins
+          else if (kind < 0.8) box(T, 'i_plain', x, x + bw, y, y + bh * 0.6, z0 + 0.04, z1 - 0.04, C('#c8d4d0'), 'tzxX');                            // stacked glass panes
+          x += bw + 0.04; } }
+      colT(T, -w2, w2, 0, h, z0, z1, 'racking');
+    }
+    // ---- the lamplighter's long ladder hung flat on wall brackets; a coil of cable and a bucket below
+    function ladder(it, T, w2, z0, z1) {
+      const IR = C('#2e2a26'), y = it.h, LW = mulc(OAK, 1.05);
+      for (const x of [-w2 + 0.4, w2 - 0.4]) box(T, 'i_plain', x - 0.025, x + 0.025, y - 0.05, y, z0, z1, IR, 'tbzxX');
+      for (const yy of [y, y + 0.42]) box(T, 'i_plain', -w2, w2, yy, yy + 0.06, z1 - 0.2, z1 - 0.12, LW, 'tbzxX');     // stiles (the ladder lies flat, rungs up)
+      for (let x = -w2 + 0.15; x < w2; x += 0.3) box(T, 'i_plain', x - 0.016, x + 0.016, y + 0.06, y + 0.42, z1 - 0.17, z1 - 0.15, LW, 'zxX');
+      cyl(T, 'i_plain', -w2 + 0.8, z0 + 0.12, 0.13, 0.12, 0, 0.3, 8, C('#8a8a86'), 't');                                 // bucket
+      for (let k = 0; k < 5; k++) cyl(T, 'i_plain', w2 - 1.0, z0 + 0.1, 0.22 - k * 0.012, 0.22 - k * 0.012, 0.02 + k * 0.025, 0.045 + k * 0.025, 10, C('#2a2a2a'), k === 4 ? 't' : '');   // cable drum
+      colT(T, -w2, w2, y - 0.05, y + 0.5, z0, z1, 'ladder');
+    }
+    // ---- the municipal handcart: a wooden box on two spoked wheels, shafts forward, a lantern and a coil of rope in it
+    function cart(it, T, w2, z0, z1) {
+      const GR = C('#3a5a42'), IR = C('#2a2a2a'), yb = 0.42, bx = w2 - 0.08, bz0 = z0 + 0.55, bz1 = z1 - 0.05;
+      box(T, 'i_plain', -bx, bx, yb, yb + 0.04, bz0, bz1, GR, 'tbzZxX');
+      for (const [xa, xb, za, zb] of [[-bx, -bx + 0.03, bz0, bz1], [bx - 0.03, bx, bz0, bz1], [-bx, bx, bz0, bz0 + 0.03], [-bx, bx, bz1 - 0.03, bz1]]) box(T, 'i_plain', xa, xb, yb + 0.04, yb + 0.36, za, zb, GR, 'tzZxX');
+      box(T, 'i_plain', -bx + 0.1, -bx + 0.5, yb + 0.3, yb + 0.34, bz1 - 0.035, bz1 - 0.03, C('#e8e0c8'), 'Z');        // the town's name board
+      for (const sg of [-1, 1]) { const x = sg * (w2 - 0.03), zc = (bz0 + bz1) / 2 + 0.15, R = 0.38;
+        const rim = (t, r) => [R + Math.sin(t) * r, zc + Math.cos(t) * r];
+        for (let k = 0; k < 16; k++) { const t0 = k / 16 * Math.PI * 2, t1 = (k + 1) / 16 * Math.PI * 2, [ya, za] = rim(t0, R), [yb, zb] = rim(t1, R), [yc2, zc2] = rim(t1, R - 0.05), [yd, zd] = rim(t0, R - 0.05);
+          for (const xx of [x - 0.03, x + 0.03]) quad('i_plain', PT(T, xx, ya, za), PT(T, xx, yb, zb), PT(T, xx, yc2, zc2), PT(T, xx, yd, zd), C('#5a4430'), DT(T, xx > x ? 1 : -1, 0, 0));   // felloe, both faces
+          quad('i_plain', PT(T, x - 0.03, ya, za), PT(T, x + 0.03, ya, za), PT(T, x + 0.03, yb, zb), PT(T, x - 0.03, yb, zb), IR, DT(T, 0, Math.sin((t0 + t1) / 2), Math.cos((t0 + t1) / 2)));   // iron tyre
+          if (k % 2 === 0) for (const xx of [x - 0.012, x + 0.012]) quad('i_plain', PT(T, xx, R - 0.02, zc), PT(T, xx, ya - Math.sin(t0) * 0.05 - 0.01, za - Math.cos(t0) * 0.05), PT(T, xx, ya - Math.sin(t0) * 0.05 + 0.01, za - Math.cos(t0) * 0.05), PT(T, xx, R + 0.02, zc), C('#7a5a3a'), DT(T, xx > x ? 1 : -1, 0, 0)); }
+        cyl({ ...loc(T, x, zc) }, 'i_plain', 0, 0, 0.06, 0.06, R - 0.06, R + 0.06, 8, IR, 'tb');
+        quad('i_plain', PT(T, sg * bx * 0.8, yb + 0.05, bz0), PT(T, sg * bx * 0.6, 0.85, z0), PT(T, sg * bx * 0.6 + 0.04, 0.85, z0), PT(T, sg * bx * 0.8 + 0.04, yb + 0.05, bz0), mulc(OAK, 0.9), DT(T, 0, 0.5, -1)); }   // shafts
+      box(T, 'i_plain', -bx * 0.6, bx * 0.6 + 0.04, 0.83, 0.87, z0, z0 + 0.04, mulc(OAK, 0.9), 'tbzZ');
+      lantern(T, -0.15, (bz0 + bz1) / 2, yb + 0.04, 1.0);
+      for (let k = 0; k < 3; k++) cyl(T, 'i_plain', 0.22, (bz0 + bz1) / 2 + 0.2, 0.16 - k * 0.012, 0.16 - k * 0.012, yb + 0.04 + k * 0.03, yb + 0.07 + k * 0.03, 10, C('#c8b07a'), k === 2 ? 't' : '');
+      colT(T, -w2, w2, 0, 0.85, z0 + 0.4, z1, 'handcart');
+    }
+    // ---- lantern heads waiting their turn on a low pallet
+    function lanterns(it, T, w2, z0, z1) {
+      box(T, 'i_plain', -w2, w2, 0, 0.12, z0, z1, mulc(OAK, 0.85), 'tzZxX');
+      for (let k = 0; k < 3; k++) lantern(T, -w2 + 0.3 + k * 0.5, 0, 0.12, 0.9);
+      colT(T, -w2, w2, 0, 0.75, z0, z1, 'lantern heads');
+    }
     // build the items (after the helpers above are set)
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
+      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;

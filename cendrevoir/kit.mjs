@@ -366,7 +366,10 @@ export function buildHouses(A, cols, plots, doors, H) {
         } else if (h.kind === 'door' || h.kind === 'carriage') {
           const rd = h.kind === 'carriage' ? 0.3 : 0.24, dressed = K.dress !== 'lintel' && !timber;
           reveal(dressed ? dressMat : wall, F, h, rd, dressed ? dressCol : col, d, false);
-          if (h.kind === 'carriage') {
+          if (h.kind === 'carriage' && h.inner) {                     // two leaves that open (index.html); the room behind is interior.mjs
+            H.shops?.set(p.id, { p, F, h, house: true, carriage: true, plank: true, rd, ds0: h.s0, ds1: h.s1, yD: h.y0, yT: h.y1, fcol: doorCol, frameCol, spans: [], y0: Math.min(y0, street - 0.3), e, floor: street, ceil: levels[0].y + levels[0].h,
+              wins: holes.filter(o => o.kind === 'win' && o.f === 0).map(o => ({ s0: o.s0, s1: o.s1, y0: o.y0, y1: o.y1, rd: K.reveal })) });
+          } else if (h.kind === 'carriage') {
             aquad('door', F, h.s0, (h.s0 + h.s1) / 2 - 0.01, h.y0, h.y1, d - rd, doorCol); aquad('door', F, (h.s0 + h.s1) / 2 + 0.01, h.s1, h.y0, h.y1, d - rd, doorCol);
             aquad('paint', F, (h.s0 + h.s1) / 2 - 0.02, (h.s0 + h.s1) / 2 + 0.02, h.y0, h.y1, d - rd + 0.005, mulc(doorCol, 0.5));
           } else {

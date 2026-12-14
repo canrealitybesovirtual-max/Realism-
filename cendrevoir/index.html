@@ -217,7 +217,9 @@ function bell() {
   } catch { /* no audio: silent */ }
 }
 for (const I of T.interiors) {
-  const L = I.leaf, col = new THREE.Color().setRGB(...L.col), paint = new THREE.MeshLambertMaterial({ color: col }), brass = new THREE.MeshLambertMaterial({ color: 0xb8923e });
+  const L0 = I.leaf, parts = L0.pair ? L0.pair.map(q => ({ ...L0, hinge: q.hinge, along: q.along, w: L0.w / 2 })) : [L0], made = [];
+  for (const L of parts) {
+  const col = new THREE.Color().setRGB(...L.col), paint = new THREE.MeshLambertMaterial({ color: col }), brass = new THREE.MeshLambertMaterial({ color: 0xb8923e });
   const glass = new THREE.MeshLambertMaterial({ color: 0xaebbc2, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
   const g = new THREE.Group(), w = L.w, h = L.h, t = 0.045, add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); };
   if (L.glass) {                                                          // a shop door: glazed, a brass push bar
@@ -246,10 +248,13 @@ for (const I of T.interiors) {
   const q0 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), base);
   const rb = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(...L.hinge).setRotation({ x: q0.x, y: q0.y, z: q0.z, w: q0.w }));
   world.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, h / 2, 0.03).setTranslation(w / 2, h / 2, 0), rb);
-  LEAVES.push({ I, L, g, rb, base, sgn, ang: 0, want: 0, openT: 0, mid: [L.hinge[0] + L.along[0] * w / 2, L.hinge[2] + L.along[1] * w / 2] });
+  const D = { I, L, g, rb, base, sgn, ang: 0, want: 0, openT: 0, mid: [L.hinge[0] + L.along[0] * w / 2, L.hinge[2] + L.along[1] * w / 2] };
+  LEAVES.push(D); made.push(D);
+  }
+  for (const D of made) D.mates = made;                                    // a pair of carriage leaves opens and shuts together
 }
 const _lq = new THREE.Quaternion();
-function toggleLeaf(D, open = D.want === 0) { if (open && D.want === 0 && D.L.bell !== false) bell(); D.want = open ? 1.75 : 0; D.openT = 0; }
+function toggleLeaf(D, open = D.want === 0) { if (open && D.want === 0 && D.L.bell !== false) bell(); for (const M of D.mates ?? [D]) { M.want = open ? 1.75 : 0; M.openT = 0; } }
 function nearLeaf(r = 2.2) { let best = null, bd = r; for (const D of LEAVES) { const d = Math.hypot(D.mid[0] - PL.pos.x, D.mid[1] - PL.pos.z); if (d < bd) { bd = d; best = D; } } return best; }
 function stepLeaves(dt) {
   for (const D of LEAVES) {
@@ -257,7 +262,7 @@ function stepLeaves(dt) {
     // walking into the shut leaf pushes it open (either side)
     if (D.want === 0 && dist < 0.75 && wish.lengthSq() > 0.04 && (wish.x * -dx + wish.z * -dz) > 0) toggleLeaf(D, true);
     // the closer: shut again once nobody is in its swing for a while
-    if (D.want > 0) { const hx = PL.pos.x - D.L.hinge[0], hz = PL.pos.z - D.L.hinge[2]; if (Math.hypot(hx, hz) > D.L.w + 0.6) { if ((D.openT += dt) > 4) D.want = 0; } else D.openT = 0; }
+    if (D.want > 0 && !(D.mates?.length > 1)) { const hx = PL.pos.x - D.L.hinge[0], hz = PL.pos.z - D.L.hinge[2]; if (Math.hypot(hx, hz) > D.L.w + 0.6) { if ((D.openT += dt) > 4) D.want = 0; } else D.openT = 0; }
     const sp = D.want > D.ang ? 2.2 : 1.6; D.ang += Math.sign(D.want - D.ang) * Math.min(Math.abs(D.want - D.ang), sp * dt);
     const y = D.base + D.sgn * D.ang; D.g.rotation.y = y;
     D.rb.setNextKinematicRotation(_lq.setFromAxisAngle(yUp, y));

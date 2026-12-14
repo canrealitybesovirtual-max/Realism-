@@ -572,6 +572,25 @@ INTERIORS.push({
     { k: 'board', s: 0.9, d: 8.49, y: 1.15, w: 0.8, h: 0.75, face: '-d', cell: 10 },
   ],
 });
+// ---------------------------------------------------------------- the municipal workshop (step 9n)
+// Atelier municipal, behind a pair of carriage doors on the market square: where the lamp round starts. Concrete
+// floor at street level, whitewash, a long workbench with a vise and a pegboard of outlined tools, lantern heads being
+// serviced, steel racking of bulbs, glass and paint, the long lamplighter's ladder hung on the wall, the handcart, the
+// round's board; the yard door at the back.
+INTERIORS.push({
+  id: 'atelier', type: 'home', plot: 'marche-e.8', door: 'atelier', name: 'Atelier municipal', wall: 0.3, front: 0.4, hinge: 1, back: 9.0,
+  floor: 'i_flags', wallCol: '#e6e2d6', ceilCol: '#e2ded2', dado: 'none', beams: { step: 1.8, w: 0.2, h: 0.28 }, lampKind: 'shade', lampDrop: 0.9, lampK: 0.6, oak: '#9a7a52',
+  lamps: [[-1.0, 7.6], [1.2, 4.2], [-2.6, 4.6]],
+  doors: [{ wall: 'back', s: 3.2, w: 0.9, h: 2.1, plate: false }],
+  fit: [
+    { k: 'workbench', s: -1.0, d: 8.6, w: 3.4, dp: 0.75, h: 0.9, face: '-d' },
+    { k: 'racking', s: -3.89, d: 5.0, w: 3.0, dp: 0.5, h: 2.2, face: '+s' },
+    { k: 'ladder', s: 3.99, d: 5.6, w: 5.6, dp: 0.3, h: 1.8, face: '-s' },
+    { k: 'cart', s: 2.0, d: 5.2, w: 1.2, dp: 2.3, h: 0.9, face: '-d' },
+    { k: 'lanterns', s: -1.3, d: 5.4, w: 1.6, dp: 0.6, h: 0.75, face: '-d' },
+    { k: 'board', s: 1.75, d: 8.99, y: 1.3, w: 0.8, h: 0.75, face: '-d', cell: 11 },
+  ],
+});
 // a cellar's room in the town frame: the door on the quay wall, the footprint (with its walls) running in under the street
 export function cellarOf(I) {
   const d = DOORS.find(x => x.id === I.door), c = I.cellar, inn = [-d.n[0], -d.n[1]], L = c.front + c.d + c.wall, hw = c.w / 2 + c.wall;
@@ -604,6 +623,7 @@ export const SIGNS = [
   { title: 'ECLUSE 12', list: [['CHUTE', '2,20 M'], ['MONTEE', '7-19'], ['DESCENTE', '7-19'], ['PAUSE', '12-13'], ['DUREE', '15 MIN'], ['VIGNETTE 1 J', '18,00'], ['VIGNETTE 7 J', '55,00'], ['VHF CANAL', '10']] },
   { title: 'CAVE', list: [['RIESLING', '11,00'], ['SYLVANER', '8,50'], ['PINOT GRIS', '13,00'], ['GEWURZ', '14,50'], ['MUSCAT', '12,00'], ['PINOT NOIR', '15,00'], ['CREMANT', '12,50'], ['DEGUSTATION', '5,00']] },
   { title: 'BARQUES', list: [['1 HEURE', '15,00'], ['2 HEURES', '25,00'], ['DEMI-JOURNEE', '40,00'], ['JOURNEE', '65,00'], ['CAUTION', '50,00'], ['GILETS', 'OFFERTS'], ['OUVERT', '10-19'], ['MAX 4 PERS.', '']] },
+  { title: 'TOURNEE', list: [['QUAI NORD', '24'], ['QUAI SUD', '22'], ['PL. MARCHE', '16'], ['RUE MOULIN', '9'], ['JARDINS', '11'], ['AVENUE', '18'], ['BELVEDERE', '8'], ['ALLUMAGE', '19H10']] },
 ];
 
 // Places the 1-5 keys jump to (and the start), [x, z, yaw] with yaw 0 = looking north (-z).
