@@ -91,7 +91,7 @@ export function buildInterior(A, cols, I, S, H) {
   grid(I.floor ?? 'i_floor', [sA, 0, dF], [sB - sA, 0, 0], [0, 0, dB - dF], WH, UP);
   grid('i_wall', [sA, yc, dF], [sB - sA, 0, 0], [0, 0, dB - dF], CEIL, DOWN);
   // the walls: each a plane with door holes; lower part wainscot panels, dado rail, skirting; plaster above
-  const wn = I.wainscot;
+  const wn = I.wainscot ?? 0;
   function wall(key, holes) {
     // key: n (s = sA, faces +s), s (s = sB, faces -s), k (d = dB, faces -d)
     const along = key === 'k' ? [sA, sB] : [dF, dB];
@@ -107,12 +107,14 @@ export function buildInterior(A, cols, I, S, H) {
       if (hole) { if (hole.y1 < wn) { for (let u = u0; u < u1 - 1e-6; u += 0.5) { const ue = Math.min(u1, u + 0.5); quad('i_wall', at(u, hole.y1), at(u, wn), at(ue, wn), at(ue, hole.y1), WALL, face); } } continue; }
       // wainscot: oak panels (two a metre, the texture spans the whole height) or glazed faience tiles (a 1 m texture)
       for (let u = u0; u < u1 - 1e-6; u += 0.5) { const ue = Math.min(u1, u + 0.5);
+        if (I.dado === 'none') continue;
         if (I.dado === 'tile') uvq('i_tile', at(u, 0), at(u, wn), at(ue, wn), at(ue, 0), [u, 0], [u, wn], [ue, wn], [ue, 0], TILEC, face);
         else uvq('i_panel', at(u, 0), at(u, wn), at(ue, wn), at(ue, 0), [u, 0], [u, 1], [ue, 1], [ue, 0], OAK, face); }
       const T = key === 'k' ? { s: 0, d: dB, a: 0 } : { s: key === 'n' ? sA : sB, d: 0, a: Math.PI / 2 * (key === 'n' ? 1 : -1) };
       // dado rail (a painted frieze over tiles) and skirting as thin boxes (frame x along the wall, -z into the room)
       const xs = key === 's' ? [-u1, -u0] : [u0, u1];
-      if (I.dado === 'tile') { box(T, 'i_plain', xs[0], xs[1], wn, wn + 0.09, -0.012, 0, FRIEZE, 'tbz'); box(T, 'i_plain', xs[0], xs[1], 0, 0.1, -0.014, 0, mulc(FRIEZE, 0.8), 'tz'); }
+      if (I.dado === 'none') box(T, 'i_plain', xs[0], xs[1], 0, 0.1, -0.015, 0, mulc(WALL, 0.72), 'tz');
+      else if (I.dado === 'tile') { box(T, 'i_plain', xs[0], xs[1], wn, wn + 0.09, -0.012, 0, FRIEZE, 'tbz'); box(T, 'i_plain', xs[0], xs[1], 0, 0.1, -0.014, 0, mulc(FRIEZE, 0.8), 'tz'); }
       else { box(T, 'i_wood', xs[0], xs[1], wn - 0.03, wn + 0.03, -0.04, 0, OAK, 'tbz');
         box(T, 'i_wood', xs[0], xs[1], 0, 0.12, -0.025, 0, mulc(OAK, 0.7), 'tz'); }
     }
@@ -365,7 +367,7 @@ export function buildInterior(A, cols, I, S, H) {
         box(T, 'i_plain', xa + 0.05, xb - 0.05, 0.29, h - 0.23, z0 - 0.02, z0 - 0.012, mulc(col, 1.05), 'z'); }
       box(T, 'i_plain', -w2, w2, 0.1, h - 0.04, z1 - 0.01, z1, mulc(col, 0.6), 'Z');
       for (const y of [0.35, 0.65]) box(T, 'i_plain', -w2 + 0.05, w2 - 0.05, y - 0.025, y, z1 - 0.01, z1 + 0.001, OAK, 'tZ');   // the staff's shelf edges
-      const topc = it.top === 'marble' ? MARBLE : mulc(OAK, 0.9), topm = it.top === 'marble' ? 'i_plain' : 'i_plain';
+      const topc = it.top === 'marble' ? MARBLE : it.top === 'zinc' ? ZINC : mulc(OAK, 0.9), topm = it.top === 'zinc' ? 'i_zinc' : 'i_plain';
       box(T, topm, -w2 - 0.025, w2 + 0.025, h - 0.04, h, z0 - 0.035, z1, topc, 'tbzZxX');
       colT(T, -w2 - 0.025, w2 + 0.025, 0, h, z0 - 0.035, z1, 'counter');
       if (it.glass) {
@@ -389,6 +391,15 @@ export function buildInterior(A, cols, I, S, H) {
         else if (what === 'scale') { box(T, 'i_plain', x - 0.12, x + 0.12, h, h + 0.08, z0 + 0.12, z0 + 0.36, C('#e8e4da'), 'tzZxX');
           cyl(T, 'i_zinc', x, z0 + 0.24, 0.12, 0.13, h + 0.08, h + 0.1, 10, [1.5, 1.5, 1.5], 't');
           box(T, 'i_plain', x - 0.08, x + 0.08, h + 0.02, h + 0.06, z0 + 0.119, z0 + 0.12, C('#25352f'), 'z'); }
+        else if (what === 'paper') {                                       // kraft paper on a roll holder, a sheet pulled out
+          for (const xx of [x - 0.42, x + 0.42]) box(T, 'i_plain', xx - 0.015, xx + 0.015, h, h + 0.2, z1 - 0.2, z1 - 0.12, IRON, 'tzZxX');
+          for (let k = 0; k < 10; k++) { const t0 = k / 10 * Math.PI * 2, t1 = (k + 1) / 10 * Math.PI * 2, R = 0.07, yc0 = h + 0.17;
+            quad('i_plain', PT(T, x - 0.4, yc0 + Math.sin(t0) * R, z1 - 0.16 + Math.cos(t0) * R), PT(T, x + 0.4, yc0 + Math.sin(t0) * R, z1 - 0.16 + Math.cos(t0) * R), PT(T, x + 0.4, yc0 + Math.sin(t1) * R, z1 - 0.16 + Math.cos(t1) * R), PT(T, x - 0.4, yc0 + Math.sin(t1) * R, z1 - 0.16 + Math.cos(t1) * R), KRAFT, DT(T, 0, Math.sin((t0 + t1) / 2), Math.cos((t0 + t1) / 2))); }
+          box(T, 'i_plain', x - 0.4, x + 0.4, h + 0.001, h + 0.004, z0 + 0.08, z1 - 0.16, mulc(KRAFT, 1.05), 't');
+          box(T, 'i_plain', x - 0.12, x + 0.12, h + 0.004, h + 0.012, z0 + 0.15, z0 + 0.2, C('#8a8a8a'), 't'); }        // scissors
+        else if (what === 'ribbons') { ['#c8302a', '#f2ece0', '#3a6a4a', '#d8a8b8', '#c8a040'].forEach((c, i) => {
+          cyl(T, 'i_plain', x + i * 0.085, z1 - 0.2, 0.035, 0.035, h, h + 0.03, 8, C(c), 't');
+          cyl(T, 'i_plain', x + i * 0.085, z1 - 0.2, 0.012, 0.012, h + 0.03, h + 0.035, 6, C('#e8e4da'), 't'); }); }
         else if (what === 'bags') { for (let i = 0; i < 6; i++) box(T, 'i_plain', x - 0.14, x + 0.14, h + i * 0.012, h + i * 0.012 + 0.011, z1 - 0.32 - i * 0.004, z1 - 0.08, KRAFT, 'tzxX'); }
       }
     }
@@ -459,6 +470,16 @@ export function buildInterior(A, cols, I, S, H) {
     }
     // goods on a shelf: rows of jars, tins, packets and bottles from the front edge back
     function goods(T, xa, xb, y, za, zb, room, kind, lvl) {
+      if (kind === 'vases') {                                             // ceramic vases, jugs and stacked terracotta pots
+        let x = xa + 0.03;
+        while (x < xb - 0.12) { const t = Math.floor(rnd() * 4), cz = za + 0.12, cx = x + 0.08, col = C(['#e8e2d4', '#5a7a8a', '#c8b89a', '#2e4a5a', '#a86a4a'][Math.floor(rnd() * 5)]);
+          if (t === 0) { const hh = Math.min(room - 0.02, 0.3); cyl(T, 'i_plain', cx, cz, 0.06, 0.08, y, y + hh * 0.6, 8, col, ''); cyl(T, 'i_plain', cx, cz, 0.08, 0.04, y + hh * 0.6, y + hh, 8, col, 't'); }
+          else if (t === 1) { const hh = Math.min(room - 0.02, 0.22); cyl(T, 'i_plain', cx, cz, 0.07, 0.07, y, y + hh, 8, col, 't'); }
+          else if (t === 2) for (let k = 0; k < 4; k++) cyl(T, 'i_plain', cx, cz, 0.065, 0.08, y + k * 0.035, y + k * 0.035 + 0.1, 8, C('#a8603e'), 't');
+          else { const hh = Math.min(room - 0.02, 0.16); cyl(T, 'i_plain', cx, cz, 0.05, 0.075, y, y + hh, 8, col, 't'); }
+          x += 0.19 + rnd() * 0.05; }
+        return;
+      }
       const pal = { grocery: [['jar', '#a8283a'], ['jar', '#d8782a'], ['jar', '#5a2a52'], ['tin', '#2e5a8a'], ['tin', '#c8a040'], ['pack', '#e8dcc0'], ['pack', '#8a3a2a'], ['bottle', '#6a8a3a']] }[kind];
       let x = xa;
       while (x < xb - 0.06) {
@@ -481,6 +502,52 @@ export function buildInterior(A, cols, I, S, H) {
       for (let x = -w2 + 0.07; x < w2 - 0.04; x += 0.07) for (const z of [z0 + 0.1, 0, z1 - 0.1]) baguette(T, x, it.h - 0.3, z, 0.6 + rnd() * 0.1, 2, (rnd() - 0.5) * 0.3);
       colT(T, -w2, w2, 0, it.h + 0.3, z0, z1, 'bread stand');
     }
+    // ---- cut flowers: a bunch fanning out of a bucket (stems as crossed blades, heads as small blocks, some leaves)
+    const FLOWERS = [['#c8302a', 0.05], ['#f2ece0', 0.05], ['#e8a0b0', 0.06], ['#d86a2a', 0.05], ['#e8c840', 0.05], ['#8a4a9a', 0.04], ['#b81a3a', 0.06], ['#f0c8a8', 0.07]].map(([c, r]) => [C(c), r]);
+    const STEM = C('#4a6a32'), LEAF = C('#3d5e2c');
+    function bunch(T, x, z, y, len, n, fl) {
+      const [hc, hr] = fl;
+      for (let i = 0; i < n; i++) {
+        const t = i / n * Math.PI * 2 + rnd(), spread = 0.05 + rnd() * 0.06, L = len * (0.85 + rnd() * 0.25);
+        const tx = x + Math.cos(t) * spread * 2.2, tz = z + Math.sin(t) * spread * 2.2, ty = y + L;
+        const a = PT(T, x + Math.cos(t) * 0.02, y, z + Math.sin(t) * 0.02), b = PT(T, tx, ty, tz), w = 0.006;
+        quad('i_plain', a, b, PT(T, tx + w, ty, tz), PT(T, x + Math.cos(t) * 0.02 + w, y, z + Math.sin(t) * 0.02), STEM, null);
+        box(T, 'i_plain', tx - hr / 2, tx + hr / 2, ty, ty + hr * 0.8, tz - hr / 2, tz + hr / 2, mulc(hc, 0.9 + rnd() * 0.2), 'txXzZ');
+        if (i % 3 === 0) { const ly = y + L * 0.45; box({ ...loc(T, (x + tx) / 2, (z + tz) / 2, t), a: T.a + t }, 'i_plain', -0.05, 0.05, ly, ly + 0.004, -0.015, 0.015, LEAF, 't'); }
+      }
+    }
+    const bucket = (T, x, z, y, fl) => {
+      cyl(T, 'i_zinc', x, z, 0.1, 0.125, y, y + 0.3, 10, [1.25, 1.25, 1.28], '');
+      cyl(T, 'i_zinc', x, z, 0.127, 0.127, y + 0.27, y + 0.3, 10, [1.4, 1.4, 1.42], 't');
+      cyl(T, 'i_plain', x, z, 0.12, 0.12, y + 0.22, y + 0.22, 10, C('#2e3a34'), 't');                   // water, dark
+      bunch(T, x, z, y + 0.12, 0.42 + rnd() * 0.25, 9 + Math.floor(rnd() * 5), fl);
+    };
+    // ---- tiered staging of flower buckets (steps 0.3 m); one tier = a low window bench
+    function staging(it, T, w2, z0, z1) {
+      const n = it.tiers, step = it.dp / n, D = mulc(OAK, 0.9);
+      for (let k = 0; k < n; k++) {
+        const za = z0 + step * k, zb = z1, yt = it.h * (k + 1) / n;
+        box(T, 'i_plain', -w2, w2, yt - 0.03, yt, za, za + step, OAK, 'tzxX');
+        box(T, 'i_plain', -w2, w2, 0, yt - 0.03, za, za + 0.02, D, 'zxX');
+        for (const x of [-w2 + 0.03, w2 - 0.03]) box(T, 'i_plain', x - 0.025, x + 0.025, 0, yt, za + 0.02, Math.min(zb, za + step), mulc(D, 0.8), 'xX');
+        for (let x = -w2 + 0.2; x < w2 - 0.12; x += 0.3) bucket(T, x + (rnd() - 0.5) * 0.04, za + step / 2, yt, FLOWERS[Math.floor(rnd() * FLOWERS.length)]);
+      }
+      colT(T, -w2, w2, 0, it.h + 0.1, z0, z1, 'flower staging');
+    }
+    // ---- a potted plant on the floor: an olive (trunk and a crown of grey-green leaf blocks) or a fern
+    function plant(it, T) {
+      const pot = it.kind === 'olive' ? 0.24 : 0.2;
+      cyl(T, 'i_plain', 0, 0, pot * 0.8, pot, 0, pot * 1.6, 10, C('#a65a3e'), '');
+      cyl(T, 'i_plain', 0, 0, pot, pot, pot * 1.5, pot * 1.6, 10, C('#b8683e'), '');
+      cyl(T, 'i_plain', 0, 0, pot * 0.95, pot * 0.95, pot * 1.55, pot * 1.55, 10, C('#3a2a1e'), 't');
+      if (it.kind === 'olive') {
+        for (const [x0, x1, ya, yb] of [[0, 0.02, pot * 1.55, 1.0], [0.02, -0.08, 1.0, 1.35], [0.02, 0.12, 1.0, 1.3]]) cyl(T, 'i_plain', (x0 + x1) / 2, 0, 0.03, 0.025, ya, yb, 6, C('#6a5a48'), 't');
+        for (let i = 0; i < 26; i++) { const t = rnd() * Math.PI * 2, r = 0.1 + rnd() * 0.3, y = 1.05 + rnd() * 0.6;
+          box({ ...loc(T, Math.cos(t) * r, Math.sin(t) * r, t), a: T.a + t }, 'i_plain', -0.07, 0.07, y, y + 0.05, -0.05, 0.05, C(i % 3 ? '#7a8a62' : '#8a9a72'), 'tbxXzZ'); }
+      } else for (let i = 0; i < 14; i++) { const t = i / 14 * Math.PI * 2;
+        cyl({ s: 0, d: 0, a: 0, ...loc(T, Math.cos(t) * 0.12, Math.sin(t) * 0.12) }, 'i_plain', 0, 0, 0.07, 0, pot * 1.55, pot * 1.55 + 0.5 + (i % 3) * 0.12, 4, C(i % 2 ? '#3f6a32' : '#4e7a3a'), 'b'); }
+      colT(T, -pot, pot, 0, it.h, -pot, pot, 'plant');
+    }
     // ---- a chalk board on the wall (the sign atlas, cell 0-3) in an oak frame
     function board(it, T, w2) {
       const y = it.y, h = it.h, z = -0.012;
@@ -493,7 +560,7 @@ export function buildInterior(A, cols, I, S, H) {
     // build the items (after the helpers above are set)
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      ({ counter, breadrack, shelves, baskets, board })[it.k](it, T, w2, z0, z1);
+      ({ counter, breadrack, shelves, baskets, board, staging, plant })[it.k](it, T, w2, z0, z1);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;

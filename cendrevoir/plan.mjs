@@ -339,12 +339,32 @@ export const INTERIORS = [{
     { k: 'baskets', s: 2.62, d: 1.55, w: 0.9, dp: 0.55, h: 0.62, face: '-s' },
     { k: 'board', s: 0.6, d: 6.79, y: 2.35, w: 1.3, h: 0.95, face: '-d', cell: 1 },
   ],
+}, {
+  // The fleuriste on the church square's west row: grey stone flags, whitewashed walls, zinc buckets of cut flowers on
+  // tiered oak staging along both walls and low in the window, a zinc-topped work table with the paper roll and
+  // ribbons, vases and pots on the back wall, the cold room door. Staging steps 0.3 m, buckets 30 cm.
+  id: 'fleuriste', type: 'shop', plot: 'place-o3.1', door: 'fleuriste', name: 'Fleuriste', wall: 0.3, hinge: -1, back: 7.0,
+  floor: 'i_flags', wallCol: '#eeeae0', ceilCol: '#f0ece4', dado: 'none', beams: null, lampKind: 'shade', lampDrop: 1.0, lampK: 0.5,
+  lamps: [[-1.6, 2.6], [1.6, 2.6], [0.6, 5.2]],
+  doors: [{ wall: 'back', s: -2.0, w: 0.9, h: 2.05, sign: 'FROID' }],
+  fit: [
+    { k: 'staging', s: -2.33, d: 3.05, w: 3.0, dp: 0.9, h: 0.95, face: '+s', tiers: 3 },
+    { k: 'staging', s: 2.33, d: 2.75, w: 2.4, dp: 0.9, h: 0.95, face: '-s', tiers: 3 },
+    { k: 'staging', s: -1.75, d: 0.52, w: 1.8, dp: 0.42, h: 0.4, face: '-d', tiers: 1 },
+    { k: 'staging', s: 1.75, d: 0.52, w: 1.7, dp: 0.42, h: 0.4, face: '-d', tiers: 1 },
+    { k: 'counter', s: 1.2, d: 5.35, w: 3.1, dp: 0.75, h: 0.92, face: '-d', top: 'zinc', col: '#6f8a78', on: [['paper', -0.9], ['ribbons', 0.3], ['till', 1.15]] },
+    { k: 'shelves', s: 1.2, d: 6.8, w: 3.0, dp: 0.4, h: 1.85, face: '-d', levels: 4, goods: 'vases' },
+    { k: 'plant', s: 2.35, d: 4.32, w: 0.6, dp: 0.6, h: 1.7, face: '-s', kind: 'olive' },
+    { k: 'plant', s: -2.4, d: 5.0, w: 0.5, dp: 0.5, h: 1.2, face: '+s', kind: 'fern' },
+    { k: 'board', s: -2.765, d: 5.2, y: 1.45, w: 1.0, h: 0.9, face: '+s', cell: 2 },
+  ],
 }];
 // the chalk boards (2026 prices in euros), one 1 m board each in the sign atlas (tex.mjs); cell = index here
 export const CAFE_MENU = [['CAFE', '2,20'], ['CREME', '3,80'], ['CHOCOLAT', '4,20'], ['THE', '3,50'], ['CROISSANT', '1,40'], ['PAIN CHOCO', '1,60'], ['KOUGLOF', '3,50'], ['TARTE', '4,50']];
 export const SIGNS = [
   { title: 'LE PETRIN', list: CAFE_MENU },
   { title: 'MOREAU', list: [['BAGUETTE', '1,30'], ['TRADITION', '1,50'], ['PAIN COMPLET', '3,20'], ['BOULE', '3,80'], ['CROISSANT', '1,40'], ['PAIN CHOCO', '1,60'], ['KOUGLOF', '4,50'], ['TARTE', '4,80']] },
+  { title: 'FLEURS', list: [['ROSE', '3,50'], ['TULIPE', '1,80'], ['PIVOINE', '4,50'], ['DAHLIA', '2,90'], ['BOUQUET', '25,00'], ['ORCHIDEE', '29,00'], ['OLIVIER', '45,00'], ['COURONNE', '35,00']] },
 ];
 
 // Places the 1-5 keys jump to (and the start), [x, z, yaw] with yaw 0 = looking north (-z).

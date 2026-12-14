@@ -344,6 +344,7 @@ export function makeMaterials(THREE, renderer) {
   const basic = (map, extra = {}) => new THREE.MeshBasicMaterial({ map, vertexColors: true, ...extra });
   for (const [k, t] of [['i_floor', 'ctile'], ['i_wall', 'plaster'], ['i_wood', 'wood'], ['i_panel', 'panel'], ['i_zinc', 'zinc'], ['i_menu', 'menu'], ['i_terra', 'terra'], ['i_tile', 'tile'], ['i_boards', 'boards']]) M[k] = basic(tex[t]);
   M.i_plain = basic(null);
+  M.i_flags = basic(tex.flags);
   M.glazing = new THREE.MeshLambertMaterial({ color: 0xaebbc2, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
   M.props = new THREE.MeshLambertMaterial({ map: tex.props });
   return { M, tex };
