@@ -69,6 +69,7 @@ export const ROUTES = (() => {
     ['into Boulangerie Moreau to the counter', [-23, -18.6], [[-23, -21.3], [-23, -23.3], [-25.6, -24.0]], [0.05, 0.6]],
     ['into the fleuriste to the work table', [-13.5, -71], [[-16.3, -71], [-18.5, -71], [-20.3, -70.4]], [0.05, 0.6]],
     ['into the pharmacie to the counter', [-29.4, 20.3], [[-30, 21.3], [-30, 23.2], [-26.2, 25.4], [-24.7, 26.6]], [0.05, 0.6]],
+    ['into the epicerie to the cheese counter', [-76.4, 48.2], [[-73.7, 48.2], [-72.0, 48.0], [-70.2, 46.8], [-69.8, 45.8]], [0.05, 0.6]],
   ];
 })();
 

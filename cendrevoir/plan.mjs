@@ -377,6 +377,25 @@ export const INTERIORS = [{
     { k: 'weigh', s: 4.9, d: 0.95, w: 0.5, dp: 0.5, h: 1.6, face: '-d' },
     { k: 'cross', s: 4.8, d: -0.62, y: 3.7, w: 0.72, dp: 0.12, h: 0.72, face: '+s' },
   ],
+}, {
+  // The épicerie on Rue du Moulin: old oak floorboards and beams, shelves of tins, jars and packets to the ceiling on the
+  // left wall, Alsace wines on the right, sloped crates of fruit and vegetables in the window and the middle, sacks of
+  // potatoes and onions, the cheese counter with a glass case (Comté, Munster, a tomme) and saucissons hanging over it.
+  id: 'epicerie', type: 'shop', plot: 'moulin-e.1', door: 'epicerie', name: 'Epicerie', wall: 0.3, hinge: -1, back: 8.0,
+  floor: 'i_boards', wallCol: '#ece2cc', ceilCol: '#e8dcc4', dado: 'panel', wainscot: 0.9, beams: { step: 1.1, w: 0.16, h: 0.18 }, lampKind: 'shade', lampDrop: 0.75, lampK: 0.5,
+  lamps: [[-1.0, 1.6], [-1.0, 4.4], [2.2, 2.4], [2.2, 5.6]],
+  doors: [{ wall: 'back', s: -2.6, w: 0.9, h: 2.05, sign: 'RESERVE' }],
+  fit: [
+    { k: 'shelves', s: -3.68, d: 3.7, w: 4.6, dp: 0.44, h: 2.6, face: '+s', levels: 5, goods: 'grocery' },
+    { k: 'shelves', s: 3.68, d: 2.9, w: 3.0, dp: 0.44, h: 2.4, face: '-s', levels: 5, goods: 'wine' },
+    { k: 'crates', s: -2.3, d: 0.78, w: 2.0, dp: 0.75, h: 0.85, face: '-d' },
+    { k: 'crates', s: -1.0, d: 3.35, w: 1.6, dp: 0.75, h: 0.85, face: '+s' },
+    { k: 'sacks', s: 2.85, d: 0.9, w: 1.1, dp: 0.6, h: 0.6, face: '-d' },
+    { k: 'counter', s: 2.25, d: 5.2, w: 3.3, dp: 0.75, h: 0.95, face: '-d', top: 'marble', col: '#7a3a2a', glass: { x: [-1.55, 0.7], h: 0.4, goods: 'cheese' }, on: [['till', 1.2], ['scale', 0.95]] },
+    { k: 'shelves', s: 1.9, d: 7.78, w: 3.8, dp: 0.44, h: 2.4, face: '-d', levels: 4, goods: 'grocery' },
+    { k: 'hang', s: 1.9, d: 5.45, y: 2.25, w: 2.6, dp: 0.1, h: 0.5, face: '-d' },
+    { k: 'board', s: -1.2, d: 7.99, y: 1.45, w: 0.9, h: 0.85, face: '-d', cell: 3 },
+  ],
 }];
 // the chalk boards (2026 prices in euros), one 1 m board each in the sign atlas (tex.mjs); cell = index here
 export const CAFE_MENU = [['CAFE', '2,20'], ['CREME', '3,80'], ['CHOCOLAT', '4,20'], ['THE', '3,50'], ['CROISSANT', '1,40'], ['PAIN CHOCO', '1,60'], ['KOUGLOF', '3,50'], ['TARTE', '4,50']];
@@ -384,6 +403,7 @@ export const SIGNS = [
   { title: 'LE PETRIN', list: CAFE_MENU },
   { title: 'MOREAU', list: [['BAGUETTE', '1,30'], ['TRADITION', '1,50'], ['PAIN COMPLET', '3,20'], ['BOULE', '3,80'], ['CROISSANT', '1,40'], ['PAIN CHOCO', '1,60'], ['KOUGLOF', '4,50'], ['TARTE', '4,80']] },
   { title: 'FLEURS', list: [['ROSE', '3,50'], ['TULIPE', '1,80'], ['PIVOINE', '4,50'], ['DAHLIA', '2,90'], ['BOUQUET', '25,00'], ['ORCHIDEE', '29,00'], ['OLIVIER', '45,00'], ['COURONNE', '35,00']] },
+  { title: 'EPICERIE', list: [['COMTE 18M', '26,00'], ['MUNSTER', '6,40'], ['SAUCISSON', '7,90'], ['POMMES KG', '2,80'], ['CHOUCROUTE', '4,20'], ['MIEL', '8,50'], ['RIESLING', '11,00'], ['CONFITURE', '4,90']] },
 ];
 
 // Places the 1-5 keys jump to (and the start), [x, z, yaw] with yaw 0 = looking north (-z).

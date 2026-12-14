@@ -289,6 +289,7 @@ for (const I of P.INTERIORS ?? []) {
     const [es, ed] = SIDE[it.face] ? [it.dp / 2, it.w / 2] : [it.w / 2, it.dp / 2];
     const R = [it.s - es, it.s + es, it.d - ed, it.d + ed];
     if (it.k === 'board') { if (it.y + it.h > 4.5) fail('board too high', I.id); continue; }
+    if (it.k === 'hang') { if (it.y < 2.0) fail('hanging rail too low', I.id); continue; }
     if (it.k === 'cross') { if (it.d > -0.2 || it.y < 2.6) fail('sign not out over the street, or too low', I.id); continue; }
     if (R[0] < -sMax - 0.01 || R[1] > sMax + 0.01 || R[2] < 0.13 || R[3] > dMax + 0.01) fail('shop item outside the room', I.id, it.k, R.map(v => +v.toFixed(2)));
     if (hit(R, swing)) fail('shop item in the door swing', I.id, it.k);
