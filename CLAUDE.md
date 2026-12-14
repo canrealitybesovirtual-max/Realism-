@@ -4073,3 +4073,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Street-name plaques were wound into the wall (culled from the street): flipped, text reads left to right; each plaque takes the first height (3.1, 2.8, 3.45, 2.55, 3.8 m) clear of every window on its wall, else none.
 - Weed tufts: both faces keep the up normal (DoubleSide flipped the back face's normal down, so half the cards read dark).
 - Shops keep weekly hours: sat (Saturday, default Friday's) and sun (Sunday, shut unless listed: café, boulangerie, fleuriste, épicerie mornings, brasserie lunch, salon / musée afternoons, barques). DAY.week() = minutes from Friday 00:00; "Fermé · opens tomorrow at 07:00" / "opens Monday at 09:00".
+
+## Cendrevoir: flaw pass 6 (visual)
+- Water gates: the canal ended in a square hole. Now a segmental arch (springing 1.3 m over the water), dressed voussoirs and keystone on both faces, and an iron portcullis let down to the bed (collider).
+- Villa Jaune turret: the hollow (museum) turret had no roof and no upper windows. Corbelled cornice, slate cone, and windows with casings and sills on the outward facets of every upper storey and above the eaves (lit at night).

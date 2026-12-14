@@ -598,6 +598,27 @@ export function buildHouses(A, cols, plots, doors, H) {
       const yF = levels[0].y, yC = yF + levels[0].h, out = [TU.c[0] - p.cx, TU.c[1] - p.cz], ol = Math.hypot(...out); out[0] /= ol; out[1] /= ol;
       H.cyl(A, wall, t.x, t.z, t.r, yC, t.h, t.sides, col);
       cols.push({ t: 'cyl', c: [t.x, (yC + t.h) / 2, t.z], r: TU.Ro, hh: (t.h - yC) / 2, tag: 'turret' });
+      // cornice on a corbel ring, then the slate cone (the solid turret's roof)
+      H.cone(A, dressMat, t.x, t.z, t.r, t.h - 0.6, t.h - 0.32, t.sides, dressCol, t.r + 0.16);
+      H.cyl(A, dressMat, t.x, t.z, t.r + 0.16, t.h - 0.32, t.h, t.sides, dressCol);
+      H.cone(A, 'roof', t.x, t.z, t.r + 0.32, t.h, t.h + t.cone, t.sides, rc);
+      // windows on the upper storeys of the facets facing out (the turret is solid up there: a casing 14 cm proud fakes the reveal)
+      const rows = levels.slice(1).map(l => [l.y + 0.95, l.y + 0.95 + Math.min(1.55, l.h - 1.25)]);
+      if (t.h - e > 2.8) rows.push([e + 0.55, e + 0.55 + Math.min(1.4, t.h - e - 1.6)]);
+      const [uw] = TU.win;
+      for (let k = 0; k < TU.n; k++) {
+        const f = TU.facet(k); if (f.n[0] * out[0] + f.n[1] * out[1] < 0.35) continue;
+        const Fw = F_([TU.c[0] + f.n[0] * TU.Ro, TU.c[1] + f.n[1] * TU.Ro], f.t, f.n, TU.ho);
+        for (const [y0, y1] of rows) {
+          if (y1 - y0 < 0.6) continue;
+          cquad(y1 - y0 > 1.4 ? 'winFr3' : 'winAtt', Fw, -uw / 2, uw / 2, y0, y1, 0.004, frameCol);
+          H.windows?.push({ q: [Fw.W(-uw / 2, y0, 0.016), Fw.W(-uw / 2, y1, 0.016), Fw.W(uw / 2, y1, 0.016), Fw.W(uw / 2, y0, 0.016)], n: Fw.out, attic: y0 > e, cell: CELL[y1 - y0 > 1.4 ? 'winFr3' : 'winAtt'].map(v => v / AT) });
+          fbox(dressMat, Fw, -uw / 2 - 0.12, -uw / 2, y0, y1, 0, 0.14, dressCol, 'olrt'); fbox(dressMat, Fw, uw / 2, uw / 2 + 0.12, y0, y1, 0, 0.14, dressCol, 'olrt');
+          fbox(dressMat, Fw, -uw / 2 - 0.12, uw / 2 + 0.12, y1, y1 + 0.16, 0, 0.14, dressCol, 'olrtb');
+          fbox(dressMat, Fw, -uw / 2 - 0.08, uw / 2 + 0.08, y0 - 0.07, y0, 0, 0.17, dressCol, 'olrtb');
+          A.quad(wall, Fw.W(-uw / 2, y1, 0.004), Fw.W(uw / 2, y1, 0.004), Fw.W(uw / 2, y1, 0.14), Fw.W(-uw / 2, y1, 0.14), mulc(col, 0.7), DOWN);
+        }
+      }
       const [dw, dh] = TU.door, [ww, wh, sill] = TU.win, half = TU.wall / 2;
       for (let k = 0; k < TU.n; k++) {
         const f = TU.facet(k), dot = f.n[0] * out[0] + f.n[1] * out[1]; if (dot < -1e-3) continue;

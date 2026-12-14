@@ -384,8 +384,27 @@ function buildWaterGates(A, cols, plots) {
       abox(A, p.wall, x0, s < 0 ? -21 : 15, x1, s < 0 ? -15 : 21, p.eaves, lm.towers, col, 'nsew');
       roofOf(A, { cx: (x0 + x1) / 2, cz: s * 18, ux: 1, uz: 0, hw: (x1 - x0) / 2, hd: 3, eaves: lm.towers, roof: 'hip', pitch: 52, wall: p.wall }, rc, col);
     }
-    abox(A, p.wall, x0, -water, x1, water, -0.4, p.eaves, col, 'bew');
+    abox(A, p.wall, x0, -water, x1, water, -0.4, p.eaves, col, 'ew');
     colABox(cols, x0, -water, x1, water, -0.4, p.eaves, 'water gate arch');
+    // a segmental arch over the water (springing 1.3 m above it), dressed voussoirs both faces, a portcullis let down to the bed
+    const ys = CANAL.yWater + 1.3, yc0 = -0.4, rise = yc0 - ys, R = (water * water + rise * rise) / (2 * rise), cy = yc0 - R, N = 18;
+    const yA = z => cy + Math.sqrt(Math.max(0, R * R - z * z)), stone = hexRGB('#c9c0ad'), iron = hexRGB('#2a2826');
+    for (let i = 0; i < N; i++) {
+      const za = -water + 2 * water * i / N, zb = -water + 2 * water * (i + 1) / N, ya = yA(za), yb = yA(zb);
+      A.quad(p.wall, [x0, ya, za], [x1, ya, za], [x1, yb, zb], [x0, yb, zb], col, [0, cy - (ya + yb) / 2, -(za + zb) / 2]);   // soffit
+      for (const [x, nx] of [[x0, -1], [x1, 1]]) {
+        A.quad(p.wall, [x, ya, za], [x, yc0, za], [x, yc0, zb], [x, yb, zb], col, [nx, 0, 0]);                            // spandrel
+        const ra = (R + 0.75) / R, v = [[za, ya], [zb, yb]].map(([z, y]) => [z * ra, cy + (y - cy) * ra]), xo = x + nx * 0.07;
+        const k = i % 2 ? 0.92 : 1, sc = stone.map(c => c * k);
+        A.quad('stone', [xo, ya, za], [xo, v[0][1], v[0][0]], [xo, v[1][1], v[1][0]], [xo, yb, zb], sc, [nx, 0, 0]);        // voussoir face
+        A.quad('stone', [x, ya, za], [xo, ya, za], [xo, yb, zb], [x, yb, zb], sc, [0, cy - (ya + yb) / 2, -(za + zb) / 2]);  // its soffit lip
+      }
+    }
+    for (const [x, nx] of [[x0, -1], [x1, 1]]) { const xa = Math.min(x, x + nx * 0.12), xb = Math.max(x, x + nx * 0.12); abox(A, 'stone', xa, -0.5, xb, 0.5, yc0 - 0.05, yc0 + 0.95, stone, nx < 0 ? 'tbnsw' : 'tbnse'); }   // keystone
+    const xg = (x0 + x1) / 2;
+    for (let z = -water + 0.15; z < water - 0.1; z += 0.3) abox(A, 'metal', xg - 0.03, z - 0.03, xg + 0.03, z + 0.03, yBed, yA(z), iron, 'nsew');
+    for (let y = CANAL.yWater + 0.5; y < yc0 - 0.3; y += 0.7) { const zz = Math.sqrt(Math.max(0, R * R - (y - cy) ** 2)); abox(A, 'metal', xg - 0.04, -zz, xg + 0.04, zz, y - 0.04, y + 0.04, iron, 'tbew'); }
+    colABox(cols, xg - 0.05, -water, xg + 0.05, water, yBed, yc0, 'portcullis');
     A.quad('roof', [x0, p.eaves, -15], [x0, p.eaves, 15], [x1, p.eaves, 15], [x1, p.eaves, -15], rc, UP);
   }
 }
