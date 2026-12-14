@@ -4077,3 +4077,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## Cendrevoir: flaw pass 6 (visual)
 - Water gates: the canal ended in a square hole. Now a segmental arch (springing 1.3 m over the water), dressed voussoirs and keystone on both faces, and an iron portcullis let down to the bed (collider).
 - Villa Jaune turret: the hollow (museum) turret had no roof and no upper windows. Corbelled cornice, slate cone, and windows with casings and sills on the outward facets of every upper storey and above the eaves (lit at night).
+- Land gates (Porte du Moulin, Porte de l'Ecluse): were a flat dark slab on a blank wall. Now a round-arched carriage way in a dressed surround (plinths, jambs, impost blocks, voussoirs, a keystone; 45 cm apparent reveal, jamb colliders), two ledged plank leaves with strap hinges and a wicket outline, a string course and two arrow slits. Weeds are kept out of the gateways.

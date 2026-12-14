@@ -19,7 +19,7 @@ export function makeWeeds(THREE, scene, P, T, uTime) {
   const geo = mergeCards(THREE, cards);
 
   // places: walk each plot's four sides every 0.55 m; keep a point if it is open street just outside
-  const pl = P.plots(), doors = (T.doors ?? P.DOORS).filter(d => d.p), pts = [];
+  const pl = P.plots(), gates = P.LANDMARKS.filter(l => l.gate).map(l => [(l.box[0] + l.box[2]) / 2, l.box[1]]), doors = (T.doors ?? P.DOORS).filter(d => d.p), pts = [];
   const cell = 12, grid = new Map(), key = (i, j) => i * 4096 + j;
   for (const o of pl) { const r = Math.max(o.hw, o.hd) + 1, i0 = Math.floor((o.cx - r) / cell), i1 = Math.floor((o.cx + r) / cell), j0 = Math.floor((o.cz - r) / cell), j1 = Math.floor((o.cz + r) / cell);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = key(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(o); } }
@@ -35,6 +35,7 @@ export function makeWeeds(THREE, scene, P, T, uTime) {
         const x = o.cx + ax * t + nx * (off + 0.09), z = o.cz + az * t + nz * (off + 0.09);
         if (!P.insideWalls(x, z) || Math.abs(z) < P.CANAL.wharf + 0.2 || covered(x + nx * 0.15, z + nz * 0.15)) continue;
         if (doors.some(d => Math.hypot(d.p[0] - x, d.p[1] - z) < 1.2)) continue;
+        if (gates.some(g => Math.abs(x - g[0]) < 3.4 && Math.abs(z - g[1]) < 1.6)) continue;   // land gates' carriage ways
         pts.push([x, P.terrainY(x, z), z, hr()]);
       }
     }
