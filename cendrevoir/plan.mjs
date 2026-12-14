@@ -776,6 +776,11 @@ export const LAMPS = [
   ...[-4.4, 4.4].flatMap(x => [31, 39, 47, 55, 63].map(z => ({ p: [x, z], kind: 'arched' }))),
   ...[[-14.5, -36.5], [31.5, -36.5], [-14.5, -82], [102.5, -36.5], [102.5, -103], [37.5, -107], [-42.5, -36.5], [-91.5, -52.5], [-11, -107.5], [11, -107.5]].map(p => ({ p, kind: 'wall' })),
 ];
+// lamps in the squares, courts and forecourts (step 7): the same cast-iron standard, set clear of trees, benches and plots
+LAMPS.push(...[[5, -41], [21, -57], [-5, -93], [33, -55], [43, -49], [65, -63], [85, -43], [97, -67], [40.5, -102.5], [74.5, -76.5], [90.5, -82.5],
+  [-35, -44], [-101, -54], [-37, 38], [36, 38], [-9, 75], [9, 75]].map(p => ({ p, kind: 'square' })));
+// street furniture (step 7): a Morris column with the week's posters, a La Poste box on a post, bicycles at the stands
+export const FURNITURE = { morris: [49, -61], postbox: [13, -49], bikes: [0, 2, 4, 5, 7] };
 
 // ---------------------------------------------------------------- 2D geometry helpers
 export const segDist2 = (px, pz, ax, az, bx, bz) => {
