@@ -286,5 +286,28 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
       o.connect(g).connect(S.fx); o.start(t + d); v.start(t + d); o.stop(t + d + dur + 0.05); v.stop(t + d + dur + 0.05);
     }
   }
-  return { audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo };
+  // ducks: the hen's run of loud quacks falling in pitch, the drake's soft rasp; a splash on taking off or landing
+  function quack(x, z, kind) {
+    if (!S.ctx || S.ctx.state !== 'running') return;
+    const ctx = S.ctx, t = ctx.currentTime, lvl = 0.12 / (1 + Math.hypot(x - ear.x, z - ear.z) / 6), hen = kind === 'hen', n = hen ? 2 + Math.floor(Math.random() * 4) : 1 + Math.floor(Math.random() * 2);
+    for (let k = 0; k < n; k++) {
+      const at = t + k * (hen ? 0.22 : 0.3), dur = hen ? 0.13 : 0.18, o = ctx.createOscillator(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime((hen ? 300 : 210) * (1 - k * 0.04), at); o.frequency.linearRampToValueAtTime((hen ? 250 : 180) * (1 - k * 0.04), at + dur);
+      bp.type = 'bandpass'; bp.frequency.value = hen ? 1100 : 850; bp.Q.value = hen ? 3.5 : 2;
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(lvl * (hen ? 1 - k * 0.12 : 0.45), at + 0.015); g.gain.exponentialRampToValueAtTime(0.001, at + dur);
+      o.connect(bp).connect(g).connect(S.fx); o.start(at); o.stop(at + dur + 0.02);
+    }
+  }
+  function splash(x, z, k = 1) {
+    if (!S.ctx || S.ctx.state !== 'running') return;
+    const ctx = S.ctx, t = ctx.currentTime, lvl = 0.3 * k / (1 + Math.hypot(x - ear.x, z - ear.z) / 6);
+    for (let j = 0; j < 3; j++) {
+      const at = t + j * 0.07 + Math.random() * 0.03, src = ctx.createBufferSource(); src.buffer = S.white;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(2600, at); lp.frequency.exponentialRampToValueAtTime(500, at + 0.4);
+      const g = ctx.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(lvl * (1 - j * 0.25), at + 0.01); g.gain.exponentialRampToValueAtTime(0.001, at + 0.45);
+      src.connect(lp).connect(g).connect(S.fx); src.start(at, Math.random(), 0.5);
+    }
+    if (k > 0.8) flutter(x, z);
+  }
+  return { audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo, quack, splash };
 }

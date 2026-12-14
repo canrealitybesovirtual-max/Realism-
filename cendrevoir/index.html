@@ -356,7 +356,7 @@ for (let i = 0; i < 2; i++) {
 // ---------------------------------------------------------------- frame
 world.step();                                                            // (scene queries need one step before the rays below)
 const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt);     // atmosphere: light shafts, dust, footsteps, wind, water, birds, bells
-const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, coo: VIBES.coo });   // pigeons on the squares
+const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, coo: VIBES.coo, quack: VIBES.quack, splash: VIBES.splash });   // pigeons on the squares, ducks on the canal
 const _dbs = new THREE.Vector2();
 // the ground's height under (x, z): a ray down through the colliders (leaf drifts lie on the pavement, not the street)
 function groundAt(x, z) { const h = world.castRay(new RAPIER.Ray({ x, y: 8, z }, { x: 0, y: -1, z: 0 }), 20, true, undefined, undefined, pcol); return h ? 8 - h.timeOfImpact : P.terrainY(x, z); }

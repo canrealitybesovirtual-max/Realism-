@@ -88,8 +88,114 @@ export function makeLife(THREE, scene, P, T, groundY, sfx = {}) {
       }
     });
     for (const m of [mBody, mHead, mWL, mWR]) m.instanceMatrix.needsUpdate = true;
+    ducks.update(dt, pos, running);
   }
-  return { update, birds };
+  const ducks = makeDucks(THREE, scene, P, paint, mat, wmat, sfx);
+  return { update, birds, ducks: ducks.list };
+}
+
+// ------------------------------------------------ ducks on the canal (step 8b)
+// Mallards in pairs and small parties: the drake green-headed with a white collar, chestnut breast, grey flanks and a
+// curled black tail, the hen mottled brown; both with the blue speculum. They paddle about their stretch of the canal
+// leaving a V of ripples, stop to preen, up-end to dabble (tail in the air), and quack. Come down onto the wharf near
+// them and they paddle off; come close (or run) and they splash up and fly low along the canal, landing again 30-50 m
+// on. Body, head and wing for each kind are instanced; the wakes are one more draw.
+function makeDucks(THREE, scene, P, paint, mat, wmat, sfx) {
+  const Y = P.CANAL.yWater, X0 = P.CANAL.wharfX[0] + 4, X1 = P.CANAL.wharfX[1] - 2, ZM = P.CANAL.water - 0.8;
+  const merge = (l) => mergeGeo(THREE, l);
+  const kinds = {
+    drake: { grey: [0.62, 0.62, 0.6], breast: [0.42, 0.22, 0.12], tail: [0.08, 0.08, 0.08], head: [0.08, 0.3, 0.16], bill: [0.82, 0.72, 0.2] },
+    hen: { grey: [0.45, 0.33, 0.22], breast: [0.5, 0.37, 0.24], tail: [0.36, 0.27, 0.18], head: [0.42, 0.31, 0.2], bill: [0.62, 0.42, 0.18] },
+  };
+  const G = {};
+  for (const [k, c] of Object.entries(kinds)) {
+    const mottle = (base, i) => k === 'hen' ? base.map(v => v * (0.82 + 0.3 * ((i * 7919) % 13) / 13)) : base;
+    const body = paint(new THREE.IcosahedronGeometry(0.12, 1).scale(1.0, 0.72, 2.05).translate(0, 0.06, 0.02),
+      (p, i) => p.getZ(i) < -0.12 ? mottle(c.breast, i) : p.getZ(i) > 0.2 ? c.tail : p.getY(i) < 0.0 ? mottle(c.grey.map(v => v * 0.8), i) : mottle(c.grey, i));
+    const curl = paint(new THREE.TorusGeometry(0.02, 0.006, 3, 6, Math.PI).rotateY(Math.PI / 2).translate(0, 0.16, 0.24), () => k === 'drake' ? c.tail : c.grey);
+    const spec = paint(new THREE.BoxGeometry(0.245, 0.03, 0.06).translate(0, 0.1, 0.1), () => [0.15, 0.2, 0.6]);   // the blue speculum on the folded wing
+    G[k] = { body: merge([body, curl, spec]) };
+    const head = paint(new THREE.IcosahedronGeometry(0.055, 1).scale(0.9, 0.95, 1.15).translate(0, 0.11, 0), (p, i) => mottle(c.head, i));
+    const neck = paint(new THREE.CylinderGeometry(0.035, 0.05, 0.12, 6).translate(0, 0.05, 0.01), (p, i) => p.getY(i) < 0.0 ? c.breast : k === 'drake' && p.getY(i) < 0.03 ? [0.92, 0.92, 0.9] : mottle(c.head, i));
+    const bill = paint(new THREE.BoxGeometry(0.04, 0.016, 0.07).translate(0, 0.1, -0.08), () => c.bill);
+    G[k].head = merge([head, neck, bill]);              // pivot at the base of the neck
+    G[k].wing = paint(new THREE.BoxGeometry(0.3, 0.012, 0.15).translate(0.15, 0, 0.0), (p, i) => p.getX(i) > 0.24 ? [0.25, 0.22, 0.2] : Math.abs(p.getZ(i) - 0.03) < 0.03 && p.getX(i) < 0.18 ? [0.15, 0.2, 0.62] : c.grey);
+  }
+  // the party: who swims where
+  let seed = 23; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const parties = [[-86, ['drake', 'hen']], [-48, ['drake', 'hen', 'hen']], [-6, ['drake', 'hen']], [30, ['drake', 'drake', 'hen', 'hen']], [70, ['hen', 'drake']]];
+  const list = [];
+  for (const [hx, ks] of parties) ks.forEach((k, j) => list.push({ k, hx, x: hx + j * 0.7 - 0.5, z: (rnd() - 0.5) * 4, y: Y, yaw: rnd() * 6.28, sp: 0, st: 'swim', t: rnd() * 5, tgt: null, dab: 0, preen: 0, ph: rnd() * 6, vy: 0, size: k === 'drake' ? 1.0 : 0.92, lead: j }));
+  const count = { drake: list.filter(d => d.k === 'drake').length, hen: list.filter(d => d.k === 'hen').length };
+  const mk = (g, m, n) => { const o = new THREE.InstancedMesh(g, m, n); o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); o.frustumCulled = false; scene.add(o); return o; };
+  const IM = {};
+  for (const k of ['drake', 'hen']) IM[k] = { body: mk(G[k].body, mat, count[k]), head: mk(G[k].head, mat, count[k]), wl: mk(G[k].wing, wmat, count[k]), wr: mk(G[k].wing, wmat, count[k]) };
+  let n = { drake: 0, hen: 0 }; for (const d of list) d.i = n[d.k]++;
+  // the wake: a soft V of two ripple lines behind each duck, scaled by its speed
+  const wakeTex = (() => {
+    const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const cx = cv.getContext('2d'), im = cx.createImageData(64, 64);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+      const u = (x - 32) / 32, v = y / 63, arm = Math.abs(Math.abs(u) - v * 0.62), a = Math.max(0, 1 - arm * 14) * (1 - v) * Math.min(1, v * 6) + Math.max(0, 1 - Math.abs(Math.abs(u) - v * 0.62 + 0.12) * 20) * (1 - v) * 0.45 * Math.min(1, v * 4);
+      im.data.set([235, 240, 242, Math.min(255, a * 200)], (y * 64 + x) * 4);
+    }
+    cx.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  const wakes = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5), new THREE.MeshBasicMaterial({ map: wakeTex, transparent: true, depthWrite: false, opacity: 0.55 }), list.length);
+  wakes.instanceMatrix.setUsage(THREE.DynamicDrawUsage); wakes.frustumCulled = false; wakes.renderOrder = 3; scene.add(wakes);
+  const M4 = new THREE.Matrix4(), Mt = new THREE.Matrix4(), Mh = new THREE.Matrix4(), Mw = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S = new THREE.Vector3(), MX = new THREE.Matrix4().makeScale(-1, 1, 1);
+  const FOLD = new THREE.Matrix4().makeBasis(new THREE.Vector3(0.04, -0.1, 0.99), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -0.3, -0.06));
+  const clampX = x => Math.max(X0, Math.min(X1, x)), clampZ = z => Math.max(-ZM, Math.min(ZM, z));
+  function update(dt, pos, running) {
+    for (const d of list) {
+      d.t += dt;
+      const dx = d.x - pos.x, dz = d.z - pos.z, dh = Math.hypot(dx, dz), near = Math.hypot(dh, (pos.y - Y) * 0.8);
+      if (d.st === 'swim' || d.st === 'flee') {
+        if (near < 2.3 || (running && near < 6)) {                      // splash up and away along the canal
+          const dir = Math.sign(dx) || (rnd() < 0.5 ? -1 : 1), go = 30 + rnd() * 20;
+          let tx = clampX(d.x + dir * go); if (Math.abs(tx - d.x) < 12) tx = clampX(d.x - dir * go);
+          d.st = 'fly'; d.tgt = [tx, clampZ((rnd() - 0.5) * 5)]; d.vy = 2.4; d.t = 0; d.dab = d.preen = 0; sfx.splash?.(d.x, d.z, 1); if (rnd() < 0.7) sfx.quack?.(d.x, d.z, d.k);
+        } else if (near < 5.5) { d.st = 'flee'; d.tgt = [clampX(d.x + dx / dh * 6), clampZ(d.z + dz / dh * 3 - Math.sign(pos.z) * 2)]; d.dab = d.preen = 0; }
+        else if (d.st === 'flee' && near > 8) d.st = 'swim';
+        if (!d.tgt || (d.st === 'swim' && Math.hypot(d.tgt[0] - d.x, d.tgt[1] - d.z) < 0.4)) {          // a new spot on its stretch, or a rest
+          if (d.tgt && rnd() < 0.6) { d.wait = 2 + rnd() * 7; if (rnd() < 0.45) d.dab = 1.2 + rnd() * 1.8; else if (rnd() < 0.5) d.preen = 2 + rnd() * 2; }
+          const lead = list.find(o => o.hx === d.hx && o.lead === 0);
+          d.tgt = d.lead && lead !== d ? [clampX(lead.x + (rnd() - 0.5) * 2.5), clampZ(lead.z + (rnd() - 0.5) * 2)] : [clampX(d.hx + (rnd() - 0.5) * 40), clampZ((rnd() - 0.5) * 7)];
+        }
+        const want = d.st === 'flee' ? 1.1 : d.wait > 0 || d.dab > 0 || d.preen > 0 ? 0 : 0.38;
+        if (d.wait > 0) d.wait -= dt; if (d.dab > 0) d.dab -= dt; if (d.preen > 0) d.preen -= dt;
+        const ty = Math.atan2(-(d.tgt[0] - d.x), -(d.tgt[1] - d.z)); let da = ((ty - d.yaw + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+        if (want > 0) d.yaw += Math.max(-1, Math.min(1, da)) * dt * 2.2;
+        d.sp += (want * Math.max(0, Math.cos(da)) - d.sp) * Math.min(1, dt * 1.8);
+        d.x = clampX(d.x - Math.sin(d.yaw) * d.sp * dt); d.z = clampZ(d.z - Math.cos(d.yaw) * d.sp * dt); d.y = Y;
+        if (d.st === 'swim' && rnd() < dt * 0.012) sfx.quack?.(d.x, d.z, d.k);
+      } else if (d.st === 'fly') {                                         // low over the water, wings beating; glide in, splash down
+        const ex = d.tgt[0] - d.x, ez = d.tgt[1] - d.z, l = Math.hypot(ex, ez), cruise = Y + 1.6;
+        const hs = Math.min(9, 2 + d.t * 9, l * 1.2 + 1.5); d.yaw = Math.atan2(-ex, -ez);
+        d.x += ex / (l || 1) * hs * dt; d.z += ez / (l || 1) * hs * dt;
+        const ty = l > 6 ? cruise : Y + (l / 6) * 1.6; d.vy += ((ty - d.y) * 3 - d.vy) * Math.min(1, dt * 4); d.y += d.vy * dt;
+        d.sp = hs;
+        if (l < 0.3) { d.st = 'swim'; d.y = Y; d.sp = 0.6; d.t = 0; d.tgt = null; d.wait = 1.5; sfx.splash?.(d.x, d.z, 0.6); }
+      }
+      // pose
+      const k = d.k, im = IM[k], fly = d.st === 'fly', bob = fly ? 0 : Math.sin(d.t * 1.9 + d.ph) * 0.008;
+      const dab = d.dab > 0 ? Math.min(1, Math.min(d.dab, 3 - d.dab) * 3) : 0;
+      Q.setFromEuler(E.set(fly ? -0.12 : -dab * 1.25 + Math.sin(d.t * 1.3 + d.ph) * 0.03, d.yaw, Math.sin(d.t * 1.1 + d.ph) * 0.03, 'YXZ'));
+      V.set(d.x, d.y + bob + dab * 0.06, d.z); S.setScalar(d.size); M4.compose(V, Q, S); im.body.setMatrixAt(d.i, M4);
+      const pre = d.preen > 0 ? Math.sin(d.t * 3) : 0, look = Math.sin(d.t * 0.7 + d.ph) * 0.4 * (1 - dab);
+      Mh.makeRotationFromEuler(E.set(-0.15 + (fly ? -0.6 : 0) + pre * 0.4 + dab * 0.3, look + pre * 1.8, 0, 'YXZ')); Mh.setPosition(0, 0.1, -0.2 + (fly ? -0.05 : 0)); im.head.setMatrixAt(d.i, Mt.copy(M4).multiply(Mh));
+      const beat = fly ? Math.sin(d.t * 38 + d.ph) * 0.95 + 0.15 : 0;
+      for (const [m, sd] of [[im.wr, 1], [im.wl, -1]]) {
+        if (fly) { Mw.makeRotationZ(beat); Mw.premultiply(sd > 0 ? Mt.identity() : MX); Mw.setPosition(sd * 0.06, 0.11, 0.02); }
+        else { Mw.copy(FOLD); if (sd < 0) Mw.premultiply(MX); Mw.setPosition(sd * 0.1, 0.12, -0.1); }
+        m.setMatrixAt(d.i, Mt.copy(M4).multiply(Mw));
+      }
+      const w = fly ? 0 : Math.min(1, d.sp / 0.9);
+      Q.setFromAxisAngle(V.set(0, 1, 0), d.yaw); S.set(0.35 + w * 1.4, 1, 0.3 + w * 2.6); V.set(d.x, Y + 0.012, d.z); wakes.setMatrixAt(list.indexOf(d), M4.compose(V, Q, S.multiplyScalar(w > 0.05 ? 1 : 0)));
+    }
+    for (const k of ['drake', 'hen']) for (const m of Object.values(IM[k])) m.instanceMatrix.needsUpdate = true;
+    wakes.instanceMatrix.needsUpdate = true;
+  }
+  return { update, list };
 }
 
 function mergeGeo(THREE, list) {                                // non-indexed merge of position + colour (and normals)

@@ -3981,3 +3981,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir step 8a: moving water (headset check needed)
 - tex.mjs M.water (onBeforeCompile, key water8a): six travelling wave trains (deep-water speeds) bend the normal per pixel, so the sun's glints run and break; Fresnel reflection: a slanting ray that would meet the quay wall (|z| 8.6, up to the street) shows dark stone, the house fronts (|z| 21, to 15 m) shade, else the sky; sparkles where waves face the sun (uSun). uTime from index.html each frame. Calmer, less regular pixel texture.
+
+## Cendrevoir step 8b: ducks (headset check needed)
+- life.mjs makeDucks: 13 mallards in five parties along the canal (x -108..94, |z| < 4.2), drakes (green head, white collar, chestnut breast, grey flanks, curled black tail) and mottled hens, blue speculum; instanced body / head / wings per kind + one wake mesh (a ripple V scaled by speed). They paddle about their stretch (followers keep near their party's leader), rest, preen, up-end to dabble, quack (vibes.mjs quack: hen's falling run, drake's rasp). Within 5.5 m (wharf height counts) they paddle off; within 2.3 m or running within 6 m they splash up (vibes.mjs splash) and fly low 30-50 m along the canal, then splash down.
