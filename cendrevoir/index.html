@@ -493,7 +493,7 @@ function step(dt) {
   LIFE.update(dt, PL.pos, speed > 2 && wish.lengthSq() > 0.1);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   DAY.update(dt); NIGHT.update(dt, PL.pos, DAY.night(), DAY.D.min, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
-  if (!window.__noRender) { const nk = DAY.night(); POST.U.uNight.value = nk; POST.U.uWarm.value = Math.max(0, 1 - Math.abs(DAY.D.el - 6) / 10) * (1 - nk); POST.render(scene, camera, dt); }           // (tests step the world without drawing)
+  if (!window.__noRender) { const nk = DAY.night(); POST.U.uNight.value = nk; POST.U.uWarm.value = Math.max(0, 1 - Math.abs(DAY.D.el - 6) / 10) * (1 - nk); POST.sun(DAY.D.sunDir, Math.max(0, Math.min(1, (DAY.D.el + 1) / 4)), sun.color); POST.render(scene, camera, dt); }           // (tests step the world without drawing)
   fpsN++; fpsT += dt; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.style.opacity = 0;
   const here = whereIs(PL.pos.x, PL.pos.z, PL.pos.y); if (whereEl.textContent !== here) whereEl.textContent = here;

@@ -8,15 +8,29 @@ export function makePost(THREE, renderer) {
   const half = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, depthBuffer: true, samples: 0 });
   rt.texture.colorSpace = THREE.LinearSRGBColorSpace;
+  // bloom: bright parts down to 1/8 size (4 taps), blurred once (9 taps), added back soft
+  const bt = { type: rt.texture.type, depthBuffer: false };
+  const rA = new THREE.WebGLRenderTarget(4, 4, bt), rB = new THREE.WebGLRenderTarget(4, 4, bt);
+  const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+  const bright = new THREE.ShaderMaterial({ uniforms: { t: { value: rt.texture }, px: { value: new THREE.Vector2() } }, vertexShader: VS, depthTest: false, depthWrite: false,
+    fragmentShader: `uniform sampler2D t; uniform vec2 px; varying vec2 vUv;
+      void main(){ vec3 c = (texture2D(t, vUv + px * vec2(-1.,-1.)).rgb + texture2D(t, vUv + px * vec2(1.,-1.)).rgb + texture2D(t, vUv + px * vec2(-1.,1.)).rgb + texture2D(t, vUv + px).rgb) * 0.25;
+        float L = dot(c, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor = vec4(c * smoothstep(0.85, 2.2, L), L); }` });
+  const blur = new THREE.ShaderMaterial({ uniforms: { t: { value: rA.texture }, px: { value: new THREE.Vector2() } }, vertexShader: VS, depthTest: false, depthWrite: false,
+    fragmentShader: `uniform sampler2D t; uniform vec2 px; varying vec2 vUv;
+      void main(){ vec4 c = vec4(0.0); float w = 0.0;
+        for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) { float k = (i == 0 ? 2.0 : 1.0) * (j == 0 ? 2.0 : 1.0); c += texture2D(t, vUv + px * vec2(float(i), float(j)) * 1.6) * k; w += k; }
+        gl_FragColor = c / w; }` });
   const U = {
     tScene: { value: rt.texture }, uRes: { value: new THREE.Vector2(4, 4) }, uTime: { value: 0 },
     uNight: { value: 0 }, uWarm: { value: 0 }, uLevels: { value: 31 }, uVig: { value: 0.32 },
+    tBloom: { value: rB.texture }, uBloom: { value: 0.55 }, uSun: { value: new THREE.Vector3(0, 0, -1) }, uSunCol: { value: new THREE.Color(1, 0.9, 0.7) }, uSunK: { value: 0 },
   };
   const mat = new THREE.ShaderMaterial({
     uniforms: U, depthTest: false, depthWrite: false,
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: `
-      uniform sampler2D tScene; uniform vec2 uRes; uniform float uTime, uNight, uWarm, uLevels, uVig;
+      uniform sampler2D tScene, tBloom; uniform vec2 uRes; uniform float uTime, uNight, uWarm, uLevels, uVig, uBloom, uSunK; uniform vec3 uSun, uSunCol;
       varying vec2 vUv;
       float bayer(vec2 p){ ivec2 i = ivec2(mod(p, 4.0));
         int k = i.x + i.y * 4; float b[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
@@ -24,6 +38,18 @@ export function makePost(THREE, renderer) {
       float h12(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       void main(){
         vec3 c = texture2D(tScene, vUv).rgb;
+        c += texture2D(tBloom, vUv).rgb * uBloom;
+        // sun glare: only where the sun's own pixel is open sky (read back from the bloom target)
+        if (uSun.z > 0.0 && uSunK > 0.0) {
+          float vis = smoothstep(0.6, 1.6, texture2D(tBloom, uSun.xy).a);
+          vec2 d = (vUv - uSun.xy) * vec2(uRes.x / uRes.y, 1.0);
+          float r = length(d);
+          vec3 g = uSunCol * (0.5 * exp(-r * 6.0) + 0.08 * exp(-r * 1.6));
+          vec2 gh = vUv - (1.0 - uSun.xy); gh.x *= uRes.x / uRes.y;           // two faint lens ghosts on the far side
+          g += uSunCol * vec3(0.5, 0.8, 1.0) * 0.05 * smoothstep(0.07, 0.0, length(gh));
+          g += uSunCol * vec3(1.0, 0.7, 0.4) * 0.035 * smoothstep(0.12, 0.08, abs(length((vUv - mix(uSun.xy, vec2(0.5), 1.4)) * vec2(uRes.x / uRes.y, 1.0)) - 0.03));
+          c += g * vis * uSunK;
+        }
         float L = dot(c, vec3(0.2126, 0.7152, 0.0722));
         // split tone: warm lights, cool shade (warmer at golden hour)
         float hi = smoothstep(0.05, 0.9, L);
@@ -45,6 +71,7 @@ export function makePost(THREE, renderer) {
       }`,
   });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); quad.frustumCulled = false;
+  const sunW = new THREE.Vector3(), sunD = new THREE.Vector3(0, 1, 0);
   const pscene = new THREE.Scene(); pscene.add(quad);
   const pcam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const sz = new THREE.Vector2();
@@ -52,13 +79,23 @@ export function makePost(THREE, renderer) {
   return {
     get on() { return on; }, set on(v) { on = v; },
     U, stat,
+    sun(dir, k, col) {                                     // world direction to the sun, glare strength, colour
+      U.uSunK.value = k; sunD.copy(dir); if (col) U.uSunCol.value.copy(col);
+    },
     render(scene, camera, dt = 0) {
+      if (U.uSunK.value > 0) { const v = sunW.setFromMatrixPosition(camera.matrixWorld).addScaledVector(sunD, 1000).project(camera); U.uSun.value.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, v.z < 1 && Math.abs(v.x) < 1.3 && Math.abs(v.y) < 1.3 ? 1 : -1); }
       if (!on || renderer.xr.isPresenting) { renderer.render(scene, camera); stat.calls = renderer.info.render.calls; stat.triangles = renderer.info.render.triangles; return; }
       renderer.getDrawingBufferSize(sz);
-      if (rt.width !== sz.x || rt.height !== sz.y) { rt.setSize(sz.x, sz.y); U.uRes.value.copy(sz); }
+      if (rt.width !== sz.x || rt.height !== sz.y) {
+        rt.setSize(sz.x, sz.y); U.uRes.value.copy(sz);
+        const bw = Math.max(2, sz.x >> 3), bh = Math.max(2, sz.y >> 3); rA.setSize(bw, bh); rB.setSize(bw, bh);
+        bright.uniforms.px.value.set(1 / sz.x * 2, 1 / sz.y * 2); blur.uniforms.px.value.set(1 / bw, 1 / bh);
+      }
       U.uTime.value = (t += dt);
       renderer.setRenderTarget(rt); renderer.render(scene, camera); stat.calls = renderer.info.render.calls; stat.triangles = renderer.info.render.triangles;
-      renderer.setRenderTarget(null); renderer.render(pscene, pcam);
+      quad.material = bright; renderer.setRenderTarget(rA); renderer.render(pscene, pcam);
+      quad.material = blur; renderer.setRenderTarget(rB); renderer.render(pscene, pcam);
+      quad.material = mat; renderer.setRenderTarget(null); renderer.render(pscene, pcam);
     },
   };
 }
