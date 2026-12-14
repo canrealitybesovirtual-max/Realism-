@@ -50,6 +50,7 @@ import { propGeometry } from './props.mjs';
 import { makeVibes } from './vibes.mjs';
 import { makeLife } from './life.mjs';
 import { makeBoats } from './boats.mjs';
+import { makeRowing } from './row.mjs';
 
 const QS = new URLSearchParams(location.search);
 const hud = document.getElementById('hud'), whereEl = document.getElementById('where'), msgEl = document.getElementById('msg');
@@ -297,6 +298,7 @@ teleport(P.START.at[0], P.START.at[1], P.START.at[2]);
 // ---------------------------------------------------------------- where am I / nearest door
 const DOORS = T.doors;
 function whereIs(x, z, y) {
+  if (ROW?.R.on) return 'On the canal, rowboat No 2';
   const I = insideOf(x, z); if (I) return I.name;
   if (y < -1.5) return 'Wharf, ' + (z < 0 ? 'north' : 'south') + ' side';
   for (const s of P.SPACES) if (s.kind !== 'garden' && P.inRect(s.rect, x, z)) return s.name;
@@ -305,8 +307,11 @@ function whereIs(x, z, y) {
   if (Math.abs(z) < P.CANAL.wharf && x > P.CANAL.wharfX[1]) return 'The lock';
   return 'Cendrevoir-sur-Val';
 }
-let lastDoor = null;
+let lastDoor = null, lastBoat = false;
 function nearDoor() {
+  if (ROW?.R.on) { const e = !!ROW.exitPoint(); if (e !== lastBoat) { lastBoat = e; if (e) say(renderer.xr.isPresenting ? 'Alongside the wharf (trigger: step out)' : 'Alongside the wharf (E: step out)'); } return; }
+  const cb = !!ROW?.canBoard(PL.pos); if (cb !== lastBoat) { lastBoat = cb; if (cb) { say('Hire rowboat No 2' + (renderer.xr.isPresenting ? ' (trigger: step in and row)' : ' (E: step in and row)')); lastDoor = null; } }
+  if (cb) return;
   let best = null, bd = 3.2;
   for (const d of DOORS) {
     const dy = (d.level === 'wharf' ? P.CANAL.yWharf : 0) - PL.pos.y; if (Math.abs(dy) > 1.5) continue;
@@ -315,13 +320,22 @@ function nearDoor() {
   if (best !== lastDoor) { lastDoor = best; if (best) say(best.name + (LEAVES.some(D => D.L.door === best.id) ? (renderer.xr.isPresenting ? ' (trigger: open the door)' : ' (E: open the door)') : ' (opens in a later step)')); }
 }
 
+// E / the trigger: step into the rowboat or out of it, else open the nearest door
+function use() {
+  if (ROW?.R.on) {
+    const e = ROW.leave(); if (!e) { say('Row alongside a wharf to step out'); return; }
+    PL.eye = 1.65; teleport(e[0], e[1], PL.yaw, P.CANAL.yWharf + 0.05); say('Back on the wharf'); return;
+  }
+  if (ROW?.canBoard(PL.pos)) { ROW.board(); PL.eye = ROW.boat.F - 0.14 + 0.82; PL.yaw = ROW.boat.yaw + Math.PI / 2; PL.pitch = -0.1; say(renderer.xr.isPresenting ? 'Left stick: row and turn · trigger alongside a wharf: step out' : 'W / S row · A / D turn · E alongside a wharf: step out'); return; }
+  const D = nearLeaf(); if (D) toggleLeaf(D);
+}
 // ---------------------------------------------------------------- input: computer
 const keys = new Set(); let locked = false, showHud = true;
 addEventListener('keydown', e => {
   keys.add(e.code);
   const pl = P.PLACES.find(p => e.code === 'Digit' + p.key);
   if (pl) { teleport(pl.at[0], pl.at[1], pl.at[2]); say(pl.name); }
-  if (e.code === 'KeyE') { const D = nearLeaf(); if (D) toggleLeaf(D); }
+  if (e.code === 'KeyE') use();
   if (e.code === 'KeyH') { showHud = !showHud; hud.style.display = showHud ? '' : 'none'; }
   if (e.code === 'KeyP') { pixel = !pixel; setRes(); say(pixel ? 'Pixel view on' : 'Pixel view off'); }
 });
@@ -358,6 +372,7 @@ for (let i = 0; i < 2; i++) {
 world.step();                                                            // (scene queries need one step before the rays below)
 const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt);     // atmosphere: light shafts, dust, footsteps, wind, water, birds, bells
 const BOATS = makeBoats(THREE, scene, P);                                // boats moored at the wharves
+const ROW = makeRowing(THREE, scene, P, BOATS, { splash: VIBES.splash, bump: VIBES.bump, creak: VIBES.creak });   // the hire rowboat you can take out
 const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, coo: VIBES.coo, quack: VIBES.quack, splash: VIBES.splash }, BOATS.list);   // pigeons on the squares, ducks on the canal
 const _dbs = new THREE.Vector2();
 // the ground's height under (x, z): a ray down through the colliders (leaf drifts lie on the pavement, not the street)
@@ -368,7 +383,7 @@ const wish = new THREE.Vector3(), head = new THREE.Vector3(), headQ = new THREE.
 function frame() { step(Math.min(clock.getDelta(), 0.05)); }
 function step(dt) {
   const xr = renderer.xr.isPresenting;
-  wish.set(0, 0, 0); let speed = 1.4;
+  wish.set(0, 0, 0); let speed = 1.4, rowF = 0, rowR = 0;
   if (xr) {
     const xcam = renderer.xr.getCamera();
     for (const c of XR.ctrl) {
@@ -377,7 +392,7 @@ function step(dt) {
       if (c.userData.hand === 'left') {
         if (Math.hypot(ax, ay) > 0.15) {
           eul.setFromQuaternion(headQ.copy(rig.quaternion).multiply(xcam.quaternion), 'YXZ'); const s = Math.sin(eul.y), co = Math.cos(eul.y);
-          wish.set(ax * co + ay * s, 0, -ax * s + ay * co);
+          wish.set(ax * co + ay * s, 0, -ax * s + ay * co); rowF = -ay; rowR = ax;
         }
         if (gp.buttons[3]?.pressed) speed = 2.6;
       } else {
@@ -386,31 +401,43 @@ function step(dt) {
           rig.position.sub(head).applyAxisAngle(yUp, a).add(head); rig.rotation.y += a;
         }
         if (Math.abs(ax) < 0.3) XR.turnArmed = true;
-        const trig = !!gp.buttons[0]?.pressed; if (trig && !XR.trig) { const D = nearLeaf(); if (D) toggleLeaf(D); } XR.trig = trig;
+        const trig = !!gp.buttons[0]?.pressed; if (trig && !XR.trig) use(); XR.trig = trig;
       }
     }
   } else if (locked || QS.has('auto')) {
     const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
     const r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
     const s = Math.sin(PL.yaw), c = Math.cos(PL.yaw);
-    wish.set(-s * f + c * r, 0, -c * f - s * r);
+    wish.set(-s * f + c * r, 0, -c * f - s * r); rowF = f; rowR = r;
     if (keys.has('ShiftLeft') || keys.has('ShiftRight')) speed = 2.6;
   }
   if (wish.lengthSq() > 1) wish.normalize();
-  // character controller: the capsule slides along walls, steps up kerbs and stairs, never walks off a drop it can't step down
-  desired.copy(wish).multiplyScalar(speed * dt);
-  if (xr) { headW(head); desired.x += head.x - PL.pos.x; desired.z += head.z - PL.pos.z; }
-  PL.vy = Math.max(PL.vy - 9.81 * dt, -20); desired.y = PL.vy * dt;
-  stepLeaves(dt);
-  kcc.computeColliderMovement(pcol, desired);
-  const mv = kcc.computedMovement();
-  const grounded = kcc.computedGrounded(); if (grounded) PL.vy = 0;
-  PL.pos.x += mv.x; PL.pos.y += mv.y; PL.pos.z += mv.z;
-  if (PL.pos.y < -30) teleport(P.START.at[0], P.START.at[1], P.START.at[2]);
-  body.setNextKinematicTranslation(PL.pos);
-  world.step();
-  if (xr) { headW(head); rig.position.x += PL.pos.x - head.x; rig.position.z += PL.pos.z - head.z; rig.position.y = PL.pos.y; }
-  else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
+  let grounded = false;
+  if (ROW?.R.on) {                                     // rowing: the boat carries you; you turn with it
+    stepLeaves(dt);
+    const dy = ROW.update(dt, rowF, rowR); PL.yaw += dy;
+    if (xr && dy) { headW(head); rig.position.sub(head).applyAxisAngle(yUp, dy).add(head); rig.rotation.y += dy; }
+    ROW.seatWorld(PL.pos); PL.vy = 0; wish.set(0, 0, 0);
+    body.setNextKinematicTranslation(PL.pos);
+    world.step();
+    if (xr) { headW(head); rig.position.x += PL.pos.x - head.x; rig.position.z += PL.pos.z - head.z; rig.position.y = PL.pos.y + 0.1; }
+    else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
+  } else {
+    // character controller: the capsule slides along walls, steps up kerbs and stairs, never walks off a drop it can't step down
+    desired.copy(wish).multiplyScalar(speed * dt);
+    if (xr) { headW(head); desired.x += head.x - PL.pos.x; desired.z += head.z - PL.pos.z; }
+    PL.vy = Math.max(PL.vy - 9.81 * dt, -20); desired.y = PL.vy * dt;
+    stepLeaves(dt);
+    kcc.computeColliderMovement(pcol, desired);
+    const mv = kcc.computedMovement();
+    grounded = kcc.computedGrounded(); if (grounded) PL.vy = 0;
+    PL.pos.x += mv.x; PL.pos.y += mv.y; PL.pos.z += mv.z;
+    if (PL.pos.y < -30) teleport(P.START.at[0], P.START.at[1], P.START.at[2]);
+    body.setNextKinematicTranslation(PL.pos);
+    world.step();
+    if (xr) { headW(head); rig.position.x += PL.pos.x - head.x; rig.position.z += PL.pos.z - head.z; rig.position.y = PL.pos.y; }
+    else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
+  }
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
   M.water.userData.u.uTime.value += dt; BOATS.update(dt, M.water.userData.u.uTime.value);
   nearDoor();
@@ -424,7 +451,7 @@ function step(dt) {
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 renderer.setAnimationLoop(frame);
-window.__cdv = { VIBES, LIFE, BOATS, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__cdv = { VIBES, LIFE, BOATS, ROW, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

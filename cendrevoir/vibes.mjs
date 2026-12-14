@@ -309,5 +309,22 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
     }
     if (k > 0.8) flutter(x, z);
   }
-  return { audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo, quack, splash };
+  // the rowboat: a hollow wooden knock when it bumps a wall or a hull; the creak of boards and a rope as you step in
+  function bump(x, z) {
+    if (!S.ctx || S.ctx.state !== 'running') return;
+    const ctx = S.ctx, t = ctx.currentTime;
+    for (const [f, a] of [[110, 0.35], [190, 0.2], [340, 0.08]]) { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.8, t + 0.25);
+      g.gain.setValueAtTime(a * 0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3); o.connect(g).connect(S.fx); o.start(t); o.stop(t + 0.32); }
+    splash(x, z, 0.25);
+  }
+  function creak(x, z) {
+    if (!S.ctx || S.ctx.state !== 'running') return;
+    const ctx = S.ctx, t = ctx.currentTime;
+    for (let k = 0; k < 2; k++) { const at = t + k * 0.35, o = ctx.createOscillator(), bp = ctx.createBiquadFilter(), g = ctx.createGain(), am = ctx.createOscillator(), ag = ctx.createGain();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(95 + k * 30, at); o.frequency.linearRampToValueAtTime(140 + k * 20, at + 0.3); am.frequency.value = 38; ag.gain.value = 0.5; am.connect(ag).connect(g.gain);
+      bp.type = 'bandpass'; bp.frequency.value = 700; bp.Q.value = 5; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.05, at + 0.05); g.gain.linearRampToValueAtTime(0, at + 0.32);
+      o.connect(bp).connect(g).connect(S.fx); o.start(at); am.start(at); o.stop(at + 0.34); am.stop(at + 0.34); }
+    splash(x, z, 0.3);
+  }
+  return { audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo, quack, splash, bump, creak };
 }

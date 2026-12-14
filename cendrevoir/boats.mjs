@@ -22,7 +22,7 @@ export function makeBoats(THREE, scene, P) {
       const pts = new Float32Array(11 * 3), lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(pts, 3));
       const l = new THREE.Line(lg, ropeM); l.frustumCulled = false; scene.add(l); return { bol, cleat, pts, lg };
     });
-    list.push({ B, g, lines, x: B.x, z: B.z, yaw: g.rotation.y, len: B.len, beam: B.beam, ph: (B.x * 0.37) % 6.28, heave: 0, free: false });
+    list.push({ B, g, lines, x: B.x, z: B.z, yaw: g.rotation.y, len: B.len, beam: B.beam, F: geo.F, ph: (B.x * 0.37) % 6.28, heave: 0, free: false });
   }
   const V = new THREE.Vector3();
   function update(dt, t) {
@@ -33,7 +33,7 @@ export function makeBoats(THREE, scene, P) {
       b.g.rotation.z = 0.06 * k * Math.sin(t * 1.1 + ph) + 0.03 * k * Math.sin(t * 2.3 + ph * 3);
       b.g.rotation.x = 0.025 * k * Math.sin(t * 0.9 + ph * 1.7);
       b.g.rotation.y = b.yaw + 0.01 * Math.sin(t * 0.21 + ph);
-      sagLines(b);
+      if (b.lines.length) sagLines(b);
     }
   }
   function sagLines(b) {
@@ -105,7 +105,7 @@ function buildBoat(THREE, B) {
     for (let k = 0; k < n; k++) { const s = 0.22 + k * (0.56 / Math.max(1, n - 1)), x = L * (s - 0.5), w = half(s) - 0.04; box(x - 0.11, S.F - 0.17, -w, x + 0.11, S.F - 0.14, w, wood); }   // thwarts
     box(-L * 0.5 + 0.05, -0.12, -0.35, L * 0.3, -0.1, 0.35, wood.map(v => v * 0.8));     // floorboards
     for (const sd of [1, -1]) { box(L * 0.02 - 0.03, S.F - 0.02, sd * (W - 0.02) - 0.03, L * 0.02 + 0.03, S.F + 0.06, sd * (W - 0.02) + 0.03, [0.6, 0.55, 0.45]);   // rowlocks
-      box(-L * 0.3, S.F - 0.16, sd * 0.25, L * 0.32, S.F - 0.13, sd * 0.25 + 0.06, wood.map(v => v * 1.1)); }                    // oars, shipped
+      if (!B.hire) box(-L * 0.3, S.F - 0.16, sd * 0.25, L * 0.32, S.F - 0.13, sd * 0.25 + 0.06, wood.map(v => v * 1.1)); }       // oars, shipped (the hire boat's are in its rowlocks)
     cleats.push([L * 0.5 - 0.15, S.F + S.sheer, 0], [-L * 0.5 + 0.1, S.F, 0]);
   } else if (K === 'launch') {
     const w = W - 0.12, seat = [0.75, 0.72, 0.66];
@@ -146,5 +146,5 @@ function buildBoat(THREE, B) {
   function side(x0, y0, z, w, h, sd) { const a = [x0, y0, z], b = [x0 + w, y0, z], c = [x0 + w, y0 + h, z], d = [x0, y0 + h, z]; return sd > 0 ? [...a, ...b, ...c, ...a, ...c, ...d] : [...b, ...a, ...d, ...b, ...d, ...c]; }
   const hull = new THREE.BufferGeometry(); hull.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); hull.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); hull.computeVertexNormals();
   let glass = null; if (GP.length) { glass = new THREE.BufferGeometry(); glass.setAttribute('position', new THREE.Float32BufferAttribute(GP, 3)); glass.computeVertexNormals(); }
-  return { hull, glass, cleats };
+  return { hull, glass, cleats, F: S.F };
 }
