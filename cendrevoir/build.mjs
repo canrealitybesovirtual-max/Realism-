@@ -4,13 +4,14 @@
 // Every face is written with the direction it must face; Acc.tri flips the winding when needed.
 import * as P from './plan.mjs';
 import { buildChurch } from './church.mjs';
+import { buildNave } from './nave.mjs';
 import { buildHouses } from './kit.mjs';
 import { buildInterior } from './interior.mjs';
 
 const { CANAL, BRIDGES, BRIDGE, STAIRS, STAIR, TOWN, PARK, PARK_STAIR, FEATURES } = P;
 
 // metres per texture repeat; the canvases in tex.mjs are 32 px per metre
-export const TILE = { i_floor: 1, i_terra: 1, i_tile: 1, i_boards: 1, i_flags: 2, i_damier: 0.66, i_mosaic: 1, i_wall: 2, i_wood: 2, i_zinc: 2, i_plain: 1, glazing: 2, setts: 2, flags: 2, grass: 2, wharf: 2, brick: 2, quay: 2, stone: 4, plaster: 2, roof: 2, door: 2, metal: 2, wood: 2, bed: 4, water: 4, far: 8, hills: 64, sandstone: 4, glaze: 3.75, glass: 2, louvre: 1, openwork: 2 };
+export const TILE = { i_floor: 1, i_terra: 1, i_tile: 1, i_boards: 1, i_flags: 2, i_ashlar: 4, i_stain: 2, i_damier: 0.66, i_mosaic: 1, i_wall: 2, i_wood: 2, i_zinc: 2, i_plain: 1, glazing: 2, setts: 2, flags: 2, grass: 2, wharf: 2, brick: 2, quay: 2, stone: 4, plaster: 2, roof: 2, door: 2, metal: 2, wood: 2, bed: 4, water: 4, far: 8, hills: 64, sandstone: 4, glaze: 3.75, glass: 2, louvre: 1, openwork: 2 };
 
 const CHUNK_W = 80, CHUNK_D = 100;
 export function chunkOf(x, z) {
@@ -500,8 +501,9 @@ export function buildTown(THREE) {
       fcol: hexRGB('#5a4632'), frameCol: hexRGB('#5a4632'), spans: [], wins: [], y0: yW - 0.3, e: 0, floor: yW, ceil: yW + 2.6 });
     placed.add(K.door.id);
   }
-  buildChurch(A, cols, THREE, { colBox });
+  const CD = buildChurch(A, cols, THREE, { colBox, hollow: true });
   const interiors = P.INTERIORS.map(I => buildInterior(A, cols, I, shops.get(I.plot), { hexRGB, colBox })).filter(Boolean);
+  interiors.push(buildNave(A, cols, THREE, CD, { hexRGB, colBox }));                // the church's inside (step 9p)
   buildPavements(A, cols, plots);
   buildWalls(A, cols, plots);
   buildFeatures(A, cols, doors.filter(d => !placed.has(d.id)), plots);

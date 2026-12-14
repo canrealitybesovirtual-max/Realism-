@@ -217,7 +217,7 @@ function bell() {
   } catch { /* no audio: silent */ }
 }
 for (const I of T.interiors) {
-  const L0 = I.leaf, parts = L0.pair ? L0.pair.map(q => ({ ...L0, hinge: q.hinge, along: q.along, w: L0.w / 2 })) : [L0], made = [];
+  const L0 = I.leaf, parts = L0.pair ? L0.pair.map(q => ({ ...L0, hinge: q.hinge, along: q.along, w: q.w ?? L0.w / 2 })) : [L0], made = [];
   for (const L of parts) {
   const col = new THREE.Color().setRGB(...L.col), paint = new THREE.MeshLambertMaterial({ color: col }), brass = new THREE.MeshLambertMaterial({ color: 0xb8923e });
   const glass = new THREE.MeshLambertMaterial({ color: 0xaebbc2, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
@@ -251,7 +251,7 @@ for (const I of T.interiors) {
   const D = { I, L, g, rb, base, sgn, ang: 0, want: 0, openT: 0, mid: [L.hinge[0] + L.along[0] * w / 2, L.hinge[2] + L.along[1] * w / 2] };
   LEAVES.push(D); made.push(D);
   }
-  for (const D of made) D.mates = made;                                    // a pair of carriage leaves opens and shuts together
+  for (const D of made) D.mates = made;                                    // a pair of carriage leaves (or the church portal's four) opens and shuts together
 }
 const _lq = new THREE.Quaternion();
 function toggleLeaf(D, open = D.want === 0) { if (open && D.want === 0 && D.L.bell !== false) bell(); for (const M of D.mates ?? [D]) { M.want = open ? 1.75 : 0; M.openT = 0; } }

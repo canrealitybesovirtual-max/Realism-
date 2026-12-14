@@ -9,9 +9,23 @@ import { CHURCH as C, churchDims } from './plan.mjs';
 
 const UP = [0, 1, 0], DOWN = [0, -1, 0], WHITE = [1, 1, 1];
 
+// an opening's outline in its wall's (u, v): `round`, `rect` or pointed (two arcs struck from the springing line)
+export function archPts(o, n = 7) {           // opening outline (u, v), counter-clockwise
+  const { u, w, y0, ys, kind } = o, h = w / 2, pts = [[u - h, y0], [u + h, y0], [u + h, ys]];
+  if (kind === 'round') for (let k = 1; k <= n * 2; k++) { const t = Math.PI * k / (n * 2); pts.push([u + h * Math.cos(t), ys + h * Math.sin(t)]); }
+  else if (kind === 'rect') pts.push([u - h, ys]);
+  else {                                  // pointed (two arcs struck from the springing line)
+    const rise = o.ya - ys, R = (h * h + rise * rise) / w, ta = Math.acos((R - h) / R);
+    for (let k = 1; k <= n; k++) { const t = ta * k / n; pts.push([u + h - R + R * Math.cos(t), ys + R * Math.sin(t)]); }
+    for (let k = n - 1; k >= 0; k--) { const t = ta * k / n; pts.push([u - h + R - R * Math.cos(t), ys + R * Math.sin(t)]); }
+  }
+  if (kind !== 'rect') pts.push([u - h, ys]);
+  return pts;
+}
+
 export function buildChurch(A, cols, THREE, H, c = C) {
   const D = churchDims(c), { T, nb, bay, XNe, XCe, nw2, Za, cw2, naveRidge, choirRidge, towerTop, octTop, apseA, AV } = D;
-  const { colBox } = H, wt = c.wall;
+  const { colBox } = H, wt = c.wall, hollow = !!H.hollow, lines = [];   // hollow: the inside is built by nave.mjs (step 9p); lines = the walls it lines
   const W = (X, Y, Z) => [c.x0 + X, Y, c.zc + Z];
   const S = 'sandstone', ROOF = 'glaze', tint = k => [k, k * 0.985, k * 0.97];
   const colWall = tint(1), colTrim = tint(1.08), colDark = tint(0.86);
@@ -58,18 +72,7 @@ export function buildChurch(A, cols, THREE, H, c = C) {
     const M = new THREE.Matrix4().set(ax, 0, nx, c.x0 + o[0], 0, 1, 0, 0, az, 0, nz, c.zc + o[1], 0, 0, 0, 1);
     return { M, ax, az, nx, nz, X0, Z0 };
   }
-  const arch = (o, n = 7) => {           // opening outline (u, v), counter-clockwise
-    const { u, w, y0, ys, kind } = o, h = w / 2, pts = [[u - h, y0], [u + h, y0], [u + h, ys]];
-    if (kind === 'round') for (let k = 1; k <= n * 2; k++) { const t = Math.PI * k / (n * 2); pts.push([u + h * Math.cos(t), ys + h * Math.sin(t)]); }
-    else if (kind === 'rect') pts.push([u - h, ys]);
-    else {                                  // pointed (two arcs struck from the springing line)
-      const rise = o.ya - ys, R = (h * h + rise * rise) / w, ta = Math.acos((R - h) / R);
-      for (let k = 1; k <= n; k++) { const t = ta * k / n; pts.push([u + h - R + R * Math.cos(t), ys + R * Math.sin(t)]); }
-      for (let k = n - 1; k >= 0; k--) { const t = ta * k / n; pts.push([u - h + R - R * Math.cos(t), ys + R * Math.sin(t)]); }
-    }
-    if (kind !== 'rect') pts.push([u - h, ys]);
-    return pts;
-  };
+  const arch = archPts;
   const circle = (u, v, r, n = 24) => Array.from({ length: n }, (_, k) => [u + r * Math.cos(2 * Math.PI * k / n), v + r * Math.sin(2 * Math.PI * k / n)]);
   function emitGeo(g, m, col) {
     const ng = g.index ? g.toNonIndexed() : g, pa = ng.getAttribute('position');
@@ -100,7 +103,7 @@ export function buildChurch(A, cols, THREE, H, c = C) {
     const pts = arch(o), inset = o.inset ?? 0.35, d = wt - inset;
     if (o.fill === 'door') {
       const door = arch({ ...o, kind: 'rect', ys: o.door });
-      infill(F, door, d, 'door');
+      if (!o.open) infill(F, door, d, 'door');                           // an open portal: the leaves are moving bodies in the game
       if (o.ys > o.door + 0.01 || o.kind !== 'rect') infill(F, pts.map(([u, v]) => [u, Math.max(v, o.door)]), d + 0.02, S, colDark);   // tympanum
       solid(F, [[o.u - o.w / 2, o.door - 0.25], [o.u + o.w / 2, o.door - 0.25], [o.u + o.w / 2, o.door], [o.u - o.w / 2, o.door]], [], d, d + 0.25, S, colTrim);  // lintel
       if (o.trumeau) solid(F, [[o.u - 0.3, o.y0], [o.u + 0.3, o.y0], [o.u + 0.3, o.door], [o.u - 0.3, o.door]], [], d, d + 0.45, S, colTrim);   // central pier between the two leaves
@@ -139,7 +142,7 @@ export function buildChurch(A, cols, THREE, H, c = C) {
     }
   }
   // the wall itself: rectangle (or polygon `outline`) with its openings; openings starting at y0 become notches
-  function wall(X0, Z0, nx, nz, L, y0, y1, openings = [], outline = null) {
+  function wall(X0, Z0, nx, nz, L, y0, y1, openings = [], outline = null, line = false) {
     const F = frameOf(X0, Z0, nx, nz);
     let pts = outline || [[0, y0], [L, y0], [L, y1], [0, y1]];
     const holes = [];
@@ -153,6 +156,7 @@ export function buildChurch(A, cols, THREE, H, c = C) {
     solid(F, pts, holes, 0, wt);
     for (const o of openings) if (o.round) fitRose(F, o); else fitOpening(F, o);
     if (openings.some(o => o.orders)) for (const o of openings) if (o.orders) fitOrders(F, o);
+    if (line && hollow) lines.push({ F, pts, holes, y0, y1, vMax: typeof line === 'number' ? line : undefined, ops: openings.filter(o => !o.round).map(o => ({ o, poly: arch(o), notch: o.y0 <= y0 + 1e-3, depth: wt - (o.inset ?? 0.35) })) });
     return F;
   }
 
@@ -166,17 +170,17 @@ export function buildChurch(A, cols, THREE, H, c = C) {
   // ================================================= the west tower
   {
     // west portal: 5 m wide, three archivolt orders, two leaves under a tympanum, a gable (wimperg) above
-    const portal = { u: th2, w: 5.2, y0: -0.3, ys: 6.2, ya: 10.4, kind: 'pointed', fill: 'door', door: 5.6, inset: 1.0, orders: 3, trumeau: true };
+    const portal = { u: th2, w: 5.2, y0: -0.3, ys: 6.2, ya: 10.4, kind: 'pointed', fill: 'door', door: 5.6, inset: 1.0, orders: 3, trumeau: true, open: hollow };
     const rose = { round: true, u: th2, v: ts[0] + (ts[1] - ts[0]) / 2, r: 2.6 };
     const lancet = (u, y0, y1, w = 1.2) => ({ u, w, y0, ys: y1 - w * 0.95, ya: y1, kind: 'pointed', mullions: 0 });
     const belfry = u => ({ u, w: 1.55, y0: ts[1] + 2.0, ys: ts[2] - 3.6, ya: ts[2] - 1.7, kind: 'pointed', fill: 'louvre', mullions: 0, inset: 0.55 });
     const bel2 = [belfry(th2 - 1.35), belfry(th2 + 1.35)];
     for (let s = 0; s < ts.length; s++) {
       const y0 = s ? ts[s - 1] : -0.3, y1 = ts[s];
-      wall(0, -th2, -1, 0, T, y0, y1, s === 0 ? [portal] : s === 1 ? [rose] : bel2);                          // west (a runs +z)
+      wall(0, -th2, -1, 0, T, y0, y1, s === 0 ? [portal] : s === 1 ? [rose] : bel2, null, s === 0 && 12.2);                          // west (a runs +z)
       const side = s === 0 ? [lancet(th2, 4.5, 11)] : s === 1 ? [lancet(th2, ts[0] + 2.4, ts[1] - 1.6)] : bel2;
-      wall(0, th2, 0, 1, T, y0, y1, side);                                                                       // south (a runs +x)
-      wall(T, -th2, 0, -1, T, y0, y1, side);                                                                     // north (a runs -x)
+      wall(0, th2, 0, 1, T, y0, y1, side, null, s === 0 && 12.2);                                                        // south (a runs +x)
+      wall(T, -th2, 0, -1, T, y0, y1, side, null, s === 0 && 12.2);                                                                     // north (a runs -x)
       if (y1 > nh - 1) wall(T, th2, 1, 0, T, Math.max(y0, nh - 1), y1, s === 2 ? bel2 : []);                    // east, above the nave roof
       box(S, -0.24, y1 - 0.34, -th2 - 0.24, T + 0.24, y1, th2 + 0.24, colTrim, 'tnsewb');                       // string course
     }
@@ -261,7 +265,8 @@ export function buildChurch(A, cols, THREE, H, c = C) {
     box('metal', th2 - 0.08, ys1 + 2.1, -0.8, th2 + 0.08, ys1 + 2.28, 0.8, WHITE, 'tnsewb');
     {
       const yT = towerTop + 1.1, pw = portal.w / 2, xd = portal.inset;                          // xd: the door plane (X, from the west face)
-      colBox(cols, c.x0 + (xd + T + 0.24) / 2, c.zc, 1, 0, (T + 0.24 - xd) / 2, th2 + 0.24, -0.3, yT, 'church tower');
+      if (hollow) for (const s of [-1, 1]) colBox(cols, c.x0 + (xd + T + 0.24) / 2, c.zc + s * (th2 + 0.24 - (wt + 0.24) / 2), 1, 0, (T + 0.24 - xd) / 2, (wt + 0.24) / 2, -0.3, yT, 'church tower');
+      else colBox(cols, c.x0 + (xd + T + 0.24) / 2, c.zc, 1, 0, (T + 0.24 - xd) / 2, th2 + 0.24, -0.3, yT, 'church tower');
       for (const s of [-1, 1]) colBox(cols, c.x0 + (xd - 0.24) / 2, c.zc + s * (pw + th2 + 0.24) / 2, 1, 0, (xd + 0.24) / 2, (th2 + 0.24 - pw) / 2, -0.3, yT, 'church tower');
       colBox(cols, c.x0 + (xd - 0.24) / 2, c.zc, 1, 0, (xd + 0.24) / 2, pw, portal.ya, yT, 'church tower');
       colBox(cols, c.x0 + xd - 0.225, c.zc, 1, 0, 0.225, 0.3, -0.3, portal.door, 'trumeau');
@@ -299,21 +304,21 @@ export function buildChurch(A, cols, THREE, H, c = C) {
     for (let i = 0; i < nb; i++) {                    // aisle wall and clerestory, bay by bay (n = (0, 0, sd))
       const xa = T + i * bay, xb = xa + bay;
       const op = i === portalBay ? [{ u: bay / 2, w: 2.8, y0: -0.3, ys: 4.1, ya: 6.3, kind: 'pointed', fill: 'door', door: 3.8, inset: 0.7, orders: 2 }] : [aisleWin(bay / 2)];
-      wall(sd > 0 ? xa : xb, sd * Za, 0, sd, bay, -0.3, ah, op);
-      wall(sd > 0 ? xa : xb, sd * nw2, 0, sd, bay, ah + arise - 0.4, nh, [clerWin(bay / 2)]);
+      wall(sd > 0 ? xa : xb, sd * Za, 0, sd, bay, -0.3, ah, op, null, true);
+      wall(sd > 0 ? xa : xb, sd * nw2, 0, sd, bay, ah + arise - 0.4, nh, [clerWin(bay / 2)], null, true);
     }
     // aisle end walls (west by the tower, east by the choir), each with a window, and their half gables
     for (const [X, n] of [[T, -1], [XNe, 1]]) {
       const zi = n > 0 ? cw2 : nw2, z0 = sd > 0 ? zi : -Za, z1 = sd > 0 ? Za : -zi, L = z1 - z0;   // the east one runs on to the choir wall
       const turretHere = n < 0 && sd < 0;              // the stair turret stands in front of the north aisle's west wall
       const u = n > 0 ? (sd > 0 ? (Za - nw2) / 2 : (nw2 + Za) / 2 - cw2) : L / 2;      // the window on the aisle's axis
-      wall(X, n < 0 ? z0 : z1, n, 0, L, -0.3, ah, turretHere ? [] : [aisleWin(u)]);
+      wall(X, n < 0 ? z0 : z1, n, 0, L, -0.3, ah, turretHere ? [] : [aisleWin(u)], null, true);
       const yZa = ah - 0.1 + (arise + 0.1) * 0.45 / (Za + 0.45 - nw2);              // the aisle roof's underside at the wall line
       tri(S, [X, ah, sd * Za], [X, yZa, sd * Za], [X, ah + arise, sd * nw2], colWall, [n, 0, 0]);
       tri(S, [X, ah, sd * Za], [X, ah + arise, sd * nw2], [X, ah, sd * nw2], colWall, [n, 0, 0]);
     }
     // the nave's west wall beside the tower (the tower is narrower than the nave)
-    wall(T, sd > 0 ? th2 : -nw2, -1, 0, nw2 - th2, -0.3, nh);
+    wall(T, sd > 0 ? th2 : -nw2, -1, 0, nw2 - th2, -0.3, nh, [], null, true);
     // the lean-to aisle roof with its eaves overhang and soffit
     const zo = sd * (Za + 0.45), zi = sd * nw2, xr0 = T - 0.1, xr1 = XNe + 0.35, yo = ah - 0.1, yi = ah + arise;
     quad(ROOF, [xr0, yo, zo], [xr0, yi, zi], [xr1, yi, zi], [xr1, yo, zo], WHITE, [0, 1, sd]);
@@ -343,7 +348,7 @@ export function buildChurch(A, cols, THREE, H, c = C) {
     for (const [xa, xb] of runs) box(S, xa, -0.3, sd > 0 ? Za : -Za - 0.2, xb, 0.7, sd > 0 ? Za + 0.2 : -Za, colTrim, 'tnsew');
   }
   // the nave's east wall above the choir roof, and the high roof (60 deg) with its ridge
-  wall(XNe, nw2, 1, 0, 2 * nw2, ah, nh);
+  if (!hollow) wall(XNe, nw2, 1, 0, 2 * nw2, ah, nh);            // hollow: the chancel arch wall (nave.mjs) takes its place
   // the nave's gables, west (behind the tower) and east, closed up to the roof's underside
   for (const [X, nx] of [[T, -1], [XNe, 1]]) {
     const ap = [X, naveRidge, 0], A0 = [X, nh - 0.05, nw2 + 0.45], B0 = [X, nh, nw2], C0 = [X, nh, -nw2], D0 = [X, nh - 0.05, -nw2 - 0.45];
@@ -357,17 +362,17 @@ export function buildChurch(A, cols, THREE, H, c = C) {
     tri(ROOF, [x1, nh - 0.22, ze], [x1, naveRidge + 0.05, 0], [x1, nh - 0.05, ze], WHITE, [1, 0, 0]);   // verge edge
   }
   box(ROOF, T, naveRidge - 0.05, -0.17, XNe + 0.35, naveRidge + 0.24, 0.17, tint(0.6), 'tnsew');
-  colBox(cols, c.x0 + (T + XNe) / 2, c.zc, 1, 0, (XNe - T) / 2, Za, -0.3, nh, 'nave');
+  if (!hollow) colBox(cols, c.x0 + (T + XNe) / 2, c.zc, 1, 0, (XNe - T) / 2, Za, -0.3, nh, 'nave');
 
   // ================================================= the choir and its apse
   for (const sd of [-1, 1]) for (let i = 0; i < c.choir.bays; i++) {
     const xa = XNe + i * bay, xb = xa + bay;
-    wall(sd > 0 ? xa : xb, sd * cw2, 0, sd, bay, -0.3, ch, [choirWin(bay / 2)]);
+    wall(sd > 0 ? xa : xb, sd * cw2, 0, sd, bay, -0.3, ch, [choirWin(bay / 2)], null, true);
   }
   for (let k = 0; k < 3; k++) {
     const p0 = AV[k], p1 = AV[k + 1], am = (apseA[k] + apseA[k + 1]) / 2, nx = Math.cos(am), nz = Math.sin(am), L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
     const start = (p1[0] - p0[0]) * nz - (p1[1] - p0[1]) * nx > 0 ? p0 : p1;
-    wall(start[0], start[1], nx, nz, L, -0.3, ch, [choirWin(L / 2, 2.2)]);
+    wall(start[0], start[1], nx, nz, L, -0.3, ch, [choirWin(L / 2, 2.2)], null, true);
   }
   // choir buttresses: deep, two set-offs, a pinnacle; at the bay lines and radially at the apse corners
   const cbut = [];
@@ -409,10 +414,11 @@ export function buildChurch(A, cols, THREE, H, c = C) {
           [p0[0], y1, p0[1]], [p1[0], y1, p1[1]], [p1[0] + nx * e, y1, p1[1] + nz * e], [p0[0] + nx * e, y1, p0[1] + nz * e]], colTrim);
     }
   }
-  colBox(cols, c.x0 + (XNe + AV[0][0]) / 2, c.zc, 1, 0, (AV[0][0] - XNe) / 2, cw2, -0.3, ch, 'choir');
+  if (hollow) for (const sd of [-1, 1]) colBox(cols, c.x0 + (XNe + AV[0][0]) / 2, c.zc + sd * (cw2 - wt / 2), 1, 0, (AV[0][0] - XNe) / 2, wt / 2, -0.3, ch, 'choir wall');
+  else colBox(cols, c.x0 + (XNe + AV[0][0]) / 2, c.zc, 1, 0, (AV[0][0] - XNe) / 2, cw2, -0.3, ch, 'choir');
   for (let k = 0; k < 3; k++) {                       // the apse: one box per facet, as thick as the wall
     const p0 = AV[k], p1 = AV[k + 1], am = (apseA[k] + apseA[k + 1]) / 2, nx = Math.cos(am), nz = Math.sin(am), L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
     colBox(cols, c.x0 + (p0[0] + p1[0]) / 2 - nx * wt / 2, c.zc + (p0[1] + p1[1]) / 2 - nz * wt / 2, nz, -nx, L / 2 + 0.05, wt / 2, -0.3, ch, 'apse');
   }
-  return D;
+  return { ...D, lines, hollow };
 }

@@ -312,9 +312,21 @@ const GEN = {
       }
     }
   },
+  stain(p, r) {           // church glass seen from inside: leaded diamond quarries of pale grisaille, coloured lozenges, a ruby and blue border band
+    const lead = [34, 30, 28], pale = ['#d8dcc4', '#cfd6c0', '#e0dfc8', '#c8d2c4'].map(hex), col = ['#b8242c', '#2f4fa8', '#d8a43a', '#3c8a52', '#7a3c8c', '#9c2a26', '#28468e'].map(hex);
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+      const u = (x + y) / 8, v = (x - y + p.h) / 8, iu = Math.floor(u), iv = Math.floor(v), fu = u - iu, fv = v - iv;
+      const onLead = fu < 0.13 || fv < 0.13, band = y % 32 < 3 || y % 32 > 29;
+      const cell = (iu * 7 + iv * 13) % 11;
+      let c = cell === 0 || cell === 5 ? col[(iu * 3 + iv * 5) % col.length] : pale[(iu * 5 + iv * 3) % pale.length];
+      if (band) c = (x >> 2) % 2 ? col[0] : col[1];
+      const k = (onLead && !band) || y % 32 === 3 || y % 32 === 29 ? 0 : 0.9 + r() * 0.14;
+      p.set(x, y, k ? mul(c, k) : lead);
+    }
+  },
   pine(p, r) { const t = ['#2f4a36', '#355240', '#28402f'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, t), 0.85 + r() * 0.3)); },
 };
-const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 256, terra: 32, tile: 32, boards: 32, damier: 32, mosaic: 32 };
+const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 256, terra: 32, tile: 32, boards: 32, damier: 32, mosaic: 32, stain: 64 };
 
 export function makeMaterials(THREE, renderer) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -359,6 +371,8 @@ export function makeMaterials(THREE, renderer) {
   for (const [k, t] of [['i_floor', 'ctile'], ['i_wall', 'plaster'], ['i_wood', 'wood'], ['i_panel', 'panel'], ['i_zinc', 'zinc'], ['i_menu', 'menu'], ['i_terra', 'terra'], ['i_tile', 'tile'], ['i_boards', 'boards'], ['i_damier', 'damier'], ['i_mosaic', 'mosaic']]) M[k] = basic(tex[t]);
   M.i_plain = basic(null);
   M.i_flags = basic(tex.flags);
+  M.i_ashlar = basic(tex.sandstone);                                   // the church inside: bare sandstone, its light baked
+  M.i_stain = basic(tex.stain);                                        // stained glass seen from inside: it glows
   M.glazing = new THREE.MeshLambertMaterial({ color: 0xaebbc2, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
   M.props = new THREE.MeshLambertMaterial({ map: tex.props });
   return { M, tex };
