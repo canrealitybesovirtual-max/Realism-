@@ -1,0 +1,18 @@
+<!doctype html><meta charset=utf-8><title>Cendrevoir props preview</title><style>body{margin:0;background:#888}</style>
+<script type="importmap">{ "imports": { "three": "../cqc/vendor/three/build/three.module.js" } }</script>
+<script type="module">
+// Preview of the converted PS1 props (props.mjs). ?only=<model> ?a=<camera angle> ?px=1 (render at 1/3 size, pixel look)
+import * as THREE from 'three';
+import { PROP_ATLAS, PROP_MODELS, propAtlasRGBA, propGeometry } from './props.mjs';
+const q = new URLSearchParams(location.search), only = q.get('only'), a = +(q.get('a') || 0.5), px = q.has('px');
+const R = new THREE.WebGLRenderer({ antialias: !px }); R.setPixelRatio(px ? 1 / 3 : 1); R.setSize(innerWidth, innerHeight); R.domElement.style.imageRendering = 'pixelated'; document.body.appendChild(R.domElement);
+const cv = document.createElement('canvas'); cv.width = PROP_ATLAS.w; cv.height = PROP_ATLAS.h; cv.getContext('2d').putImageData(new ImageData(propAtlasRGBA(), PROP_ATLAS.w, PROP_ATLAS.h), 0, 0);
+const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter;
+const mat = new THREE.MeshLambertMaterial({ map: t });
+const S = new THREE.Scene(); S.background = new THREE.Color(0x8a9aa6);
+S.add(new THREE.HemisphereLight(0xdde6ee, 0x554a40, 1.8)); const L = new THREE.DirectionalLight(0xfff0dd, 2.2); L.position.set(2, 4, 5); S.add(L);
+const names = only ? [only] : Object.keys(PROP_MODELS);
+names.forEach((n, i) => { const m = new THREE.Mesh(propGeometry(THREE, n), mat); if (!only) m.position.set((i % 5 - 2) * 1.5, 0, (i < 5 ? -1 : 1) * 1.0); S.add(m); });
+const cam = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 50), D = +(q.get('d') || (only ? 2.4 : 6.5));
+cam.position.set(Math.sin(a) * D, only ? 1.3 : 3.2, Math.cos(a) * D); cam.lookAt(0, only ? 0.45 : 0.3, 0); R.render(S, cam);
+</script>
