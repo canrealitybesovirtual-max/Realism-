@@ -51,6 +51,14 @@ const GEN = {
     for (let k = 0; k < p.w * p.h / 18; k++) { const x = Math.floor(r() * p.w), y = Math.floor(r() * p.h); p.set(x, y, hex('#768a52')); p.set(x, y - 1, hex('#6c7f4b')); }
     for (let k = 0; k < p.w * p.h / 400; k++) p.set(Math.floor(r() * p.w), Math.floor(r() * p.h), pick(r, ['#c9b56a', '#b9a3c4', '#d8d2c0'].map(hex)));
   },
+  garden(p, r) {          // a kitchen garden: tilled soil, a row of greens every 50 cm (cabbages, leeks, chard)
+    const soil = ['#3b3024', '#45382a', '#342a20', '#4a3c2c'].map(hex), green = ['#4f6b33', '#5d7a3a', '#435d2c', '#6a8644', '#7a8a4c'].map(hex);
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, soil), y % 16 === 9 || y % 16 === 2 ? 0.75 : 1));
+    for (let y0 = 4; y0 < p.h; y0 += 16) for (let x = Math.floor(r() * 3); x < p.w; x += 4 + Math.floor(r() * 3)) {
+      const c = pick(r, green), rad = 1 + Math.floor(r() * 2);
+      for (let dy = -rad; dy <= rad; dy++) for (let dx = -rad; dx <= rad; dx++) if (dx * dx + dy * dy <= rad * rad + 1) p.set((x + dx + p.w) % p.w, y0 + 2 + dy, mul(c, 0.85 + r() * 0.3));
+    }
+  },
   brick(p, r) {           // 25 x 9 cm bricks, running bond, lime mortar
     p.fill(hex('#b8ab98'));
     const tones = ['#8c4a3c', '#9a5444', '#7e4236', '#a35d4a', '#8a5040'].map(hex);
@@ -363,7 +371,7 @@ export function makeMaterials(THREE, renderer, P = null) {
   }
   const lam = (map, extra = {}) => new THREE.MeshLambertMaterial({ map, vertexColors: true, ...extra });
   const M = {};
-  for (const k of ['setts', 'wharf', 'flags', 'grass', 'brick', 'quay', 'stone', 'plaster', 'roof', 'door', 'wood', 'metal', 'bed', 'far', 'sandstone', 'glaze', 'glass', 'louvre']) M[k] = lam(tex[k]);
+  for (const k of ['setts', 'wharf', 'flags', 'grass', 'brick', 'quay', 'stone', 'plaster', 'roof', 'door', 'wood', 'metal', 'bed', 'garden', 'far', 'sandstone', 'glaze', 'glass', 'louvre']) M[k] = lam(tex[k]);
   M.openwork = lam(tex.openwork, { alphaTest: 0.5, side: THREE.DoubleSide });
   M.kit = lam(tex.kit, { alphaTest: 0.5 });
   M.hills = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false });      // the valley: haze baked into its colours

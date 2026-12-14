@@ -11,7 +11,7 @@ import { buildInterior } from './interior.mjs';
 const { CANAL, BRIDGES, BRIDGE, STAIRS, STAIR, TOWN, PARK, PARK_STAIR, FEATURES } = P;
 
 // metres per texture repeat; the canvases in tex.mjs are 32 px per metre
-export const TILE = { i_floor: 1, i_terra: 1, i_tile: 1, i_boards: 1, i_flags: 2, i_ashlar: 4, i_stain: 2, i_damier: 0.66, i_mosaic: 1, i_wall: 2, i_wood: 2, i_oak: 2, i_zinc: 2, i_plain: 1, glazing: 2, setts: 2, flags: 2, grass: 2, wharf: 2, brick: 2, quay: 2, stone: 4, plaster: 2, roof: 2, door: 2, metal: 2, wood: 2, bed: 4, water: 4, far: 8, hills: 64, sandstone: 4, glaze: 3.75, glass: 2, louvre: 1, openwork: 2 };
+export const TILE = { i_floor: 1, i_terra: 1, i_tile: 1, i_boards: 1, i_flags: 2, i_ashlar: 4, i_stain: 2, i_damier: 0.66, i_mosaic: 1, i_wall: 2, i_wood: 2, i_oak: 2, i_zinc: 2, i_plain: 1, glazing: 2, setts: 2, flags: 2, grass: 2, garden: 2, wharf: 2, brick: 2, quay: 2, stone: 4, plaster: 2, roof: 2, door: 2, metal: 2, wood: 2, bed: 4, water: 4, far: 8, hills: 64, sandstone: 4, glaze: 3.75, glass: 2, louvre: 1, openwork: 2 };
 
 const CHUNK_W = 80, CHUNK_D = 100;
 export function chunkOf(x, z) {
@@ -89,7 +89,7 @@ function colBox(list, x, z, ux, uz, hw, hd, y0, y1, tag) { list.push({ t: 'box',
 const colABox = (list, x0, z0, x1, z1, y0, y1, tag) => colBox(list, (x0 + x1) / 2, (z0 + z1) / 2, 1, 0, (x1 - x0) / 2, (z1 - z0) / 2, y0, y1, tag);
 
 // ---------------------------------------------------------------- ground (0.5 m raster of surfaces, greedy quads)
-const SURF = { none: 0, setts: 1, flags: 2, grass: 3 }, SURF_NAME = ['', 'setts', 'flags', 'grass'];
+const SURF = { none: 0, setts: 1, flags: 2, grass: 3, garden: 4, yard: 5 }, SURF_NAME = ['', 'setts', 'flags', 'grass', 'garden', 'grass'];   // yard: grass behind the houses (gardens), not a space
 const inCanal = (x, z) => Math.abs(z) < (x < CANAL.wharfX[1] ? CANAL.wharf : CANAL.water);
 const inParkMesh = (x, z) => x > PARK.x0 && x < PARK.x1 && z > PARK.z0 - 1.2 && z < PARK.z1;
 function surfaceAt(x, z, plots) {
@@ -97,11 +97,12 @@ function surfaceAt(x, z, plots) {
   for (const s of P.SPACES) if (s.kind !== 'park' && P.inRect(s.rect, x, z)) return SURF[s.surface];
   for (const w of P.WAYS) if (P.inWay(w, x, z)) return SURF.setts;
   for (const p of plots) if (P.inObb(p, x, z, 0.3)) return SURF.setts;      // under buildings (hidden)
-  return SURF.grass;                                                       // yards and gardens
+  return SURF.yard;                                                        // yards and gardens
 }
 function buildGround(A, plots) {
   const C = 0.5, NX = Math.round((TOWN.x1 - TOWN.x0) / C), NZ = Math.round((TOWN.z1 - TOWN.z0) / C), g = new Uint8Array(NX * NZ);
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) g[j * NX + i] = surfaceAt(TOWN.x0 + (i + 0.5) * C, TOWN.z0 + (j + 0.5) * C, plots);
+  const walls = gardens(g, NX, NZ, C, plots);
   // quads at most 8 m on a side: very large triangles crossing the near plane lose depth precision on some GPUs
   const used = new Uint8Array(NX * NZ), cw = CHUNK_W / C, cd = CHUNK_D / C, MAXQ = 16;
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
@@ -119,6 +120,47 @@ function buildGround(A, plots) {
     const q = x1 <= CANAL.wharfX[1] + 1e-6 ? CANAL.wharf : CANAL.water;            // the street stops at the quay wall's face
     if (z0 < q && z1 > q) z0 = q; if (z0 < -q && z1 > -q) z1 = -q;
     A.quad(SURF_NAME[s], [x0, 0, z0], [x0, 0, z1], [x1, 0, z1], [x1, 0, z0], WHITE, UP);
+  }
+  return walls;
+}
+// back gardens: each house's party walls run on back into the yard as 1.4 m rubble walls (burgage plots) until they
+// meet a street, a building or another wall; a quarter of the gardens are dug as kitchen gardens. Deterministic.
+function gardens(g, NX, NZ, C, plots) {
+  const at = (x, z) => { const i = Math.floor((x - TOWN.x0) / C), j = Math.floor((z - TOWN.z0) / C); return i < 0 || j < 0 || i >= NX || j >= NZ ? 0 : g[j * NX + i]; };
+  const walls = [], seen = [], H = 1.4;
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (const p of plots) {
+    if (p.lm || p.church) continue;
+    const v = [-p.uz, p.ux];
+    for (const [nx, nz, half, ax, az] of [[p.ux, p.uz, p.hd, v[0], v[1]], [-p.ux, -p.uz, p.hd, v[0], v[1]], [v[0], v[1], p.hw, p.ux, p.uz], [-v[0], -v[1], p.hw, p.ux, p.uz]]) {
+      const ext = Math.abs(nx * p.ux + nz * p.uz) > 0.5 ? p.hw : p.hd, fx = p.cx + nx * ext, fz = p.cz + nz * ext;
+      if (at(fx + nx * 1.2, fz + nz * 1.2) !== SURF.yard) continue;                // only the side that opens on the yard
+      let depth = 0;                                                                // how far the yard runs behind this face
+      for (let d = 0.6; d < 40; d += 0.5) { if (at(fx + nx * d, fz + nz * d) !== SURF.yard) break; depth = d; }
+      if (depth < 3) continue;
+      const ex = fx + nx * (depth + 0.6), ez = fz + nz * (depth + 0.6);             // a back garden ends on a building or the town wall,
+      if (P.insideWalls(ex, ez) && !plots.some(q => q !== p && P.inObb(q, ex, ez, 0.4))) continue;   // not on a street or a square
+      for (const s of [-1, 1]) {                                                    // the party walls at both ends of the face
+        const sx = fx + ax * half * s, sz = fz + az * half * s;
+        let len = 0; for (let d = 0.6; d <= depth + 0.25; d += 0.25) { if (at(sx + nx * d - ax * s * 0.2, sz + nz * d - az * s * 0.2) !== SURF.yard) break; len = d; }
+        if (len < 2 || seen.some(q => Math.hypot(q[0] - sx, q[1] - sz) < 0.6 && q[2] * nx + q[3] * nz > 0.9)) continue;
+        seen.push([sx, sz, nx, nz]); len = Math.min(len, 16); walls.push({ a: [sx, sz], b: [sx + nx * len, sz + nz * len], h: H });   // gardens run 16 m at most
+      }
+      if (rnd() < 0.27) for (let d = 1.0; d < depth - 0.8; d += C) for (let t = -half + 0.8; t < half - 0.8; t += C) {   // a kitchen garden
+        const x = fx + nx * d + ax * t, z = fz + nz * d + az * t, i = Math.floor((x - TOWN.x0) / C), j = Math.floor((z - TOWN.z0) / C);
+        if (i >= 0 && j >= 0 && i < NX && j < NZ && g[j * NX + i] === SURF.yard) g[j * NX + i] = SURF.garden;
+      }
+    }
+  }
+  return walls;
+}
+function buildGardenWalls(A, cols, walls) {
+  const col = hexRGB('#a49a88'), cap = hexRGB('#8f877a');
+  for (const w of walls) {
+    const dx = w.b[0] - w.a[0], dz = w.b[1] - w.a[1], L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L, cx = (w.a[0] + w.b[0]) / 2, cz = (w.a[1] + w.b[1]) / 2;
+    obox(A, 'stone', cx, cz, ux, uz, L / 2, 0.15, -0.1, w.h, col, 'nse');
+    obox(A, 'stone', cx, cz, ux, uz, L / 2 + 0.02, 0.2, w.h, w.h + 0.12, cap, 'tnse');   // coping
+    colBox(cols, cx, cz, ux, uz, L / 2, 0.15, -0.1, w.h + 0.12, 'garden wall');
   }
 }
 
@@ -562,7 +604,7 @@ const vnoise2 = (x, z) => Math.sin(x * 0.013 + z * 0.007) * Math.cos(z * 0.011 -
 // ---------------------------------------------------------------- everything
 export function buildTown(THREE) {
   const A = new Acc(), cols = [], plots = P.plots(), doors = P.doors();
-  buildGround(A, plots);
+  buildGardenWalls(A, cols, buildGround(A, plots));
   buildPark(A, cols);
   buildCanal(A, cols);
   buildBridges(A, cols, THREE);
