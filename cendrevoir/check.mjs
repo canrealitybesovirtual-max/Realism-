@@ -263,7 +263,9 @@ for (const I of P.INTERIORS ?? []) {
   const K = I.type === 'cellar' ? P.cellarOf(I) : null, dr = P.doors().find(d => d.id === I.door);
   const pl = K ? { cx: K.cx, cz: K.cz, ux: K.ux, uz: K.uz, hw: K.pw, hd: K.pd, style: 'house' } : PLOTS.find(l => l.id === I.plot);
   if (!pl || !dr) { fail('interior without its plot or door', I.id); continue; }
-  if (!K && !['shop', 'house', 'carriage'].includes(dr.kind)) fail('interior door is not a shop, house or carriage door', I.id);
+  const TU = I.turret ? P.turretOf(I) : null;              // a museum: its door is in the turret, the turret's hall is part of the room
+  if (TU && (!dr.turret || TU.Ri < 2 || TU.door[0] > 2 * TU.hi - 0.15)) fail('museum turret too small for its hall and door', I.id);
+  if (!K && !TU && !['shop', 'house', 'carriage'].includes(dr.kind)) fail('interior door is not a shop, house or carriage door', I.id);
   if (K) {                                                     // a cellar: dug from the wharf under the quay street, clear of every building, 0.4 m of fill at least
     if (dr.level !== 'wharf') fail('cellar door not on the wharf', I.id);
     const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [pl.cx + a * pl.hw * pl.ux - b * pl.hd * pl.uz, pl.cz + a * pl.hw * pl.uz + b * pl.hd * pl.ux]);
@@ -274,8 +276,9 @@ for (const I of P.INTERIORS ?? []) {
   const n = dr.n, r = [-n[1], n[0]], across = Math.abs(n[0] * pl.ux + n[1] * pl.uz) > 0.5;
   const hw = across ? pl.hd : pl.hw, depth = 2 * (across ? pl.hw : pl.hd), sMax = hw - I.wall, dMax = I.back ?? depth - I.wall;
   const want = (dr.p[0] - pl.cx) * r[0] + (dr.p[1] - pl.cz) * r[1], nb = Math.max(1, Math.round(2 * hw / P.KIT[pl.style].bay)), bw = 2 * hw / nb;
-  const ds = (dr.kind === 'house' || dr.kind === 'carriage') ? -hw + (Math.max(0, Math.min(nb - 1, Math.floor((want + hw) / bw))) + 0.5) * bw : Math.max(-hw + 1.02, Math.min(hw - 1.02, want));   // a house door sits in its window bay
+  const ds = TU ? want : (dr.kind === 'house' || dr.kind === 'carriage') ? -hw + (Math.max(0, Math.min(nb - 1, Math.floor((want + hw) / bw))) + 0.5) * bw : Math.max(-hw + 1.02, Math.min(hw - 1.02, want));   // a house door sits in its window bay
   const f0 = I.front ?? 0, hinge = ds + I.hinge * 0.525, swing = [Math.min(hinge, hinge - I.hinge * 1.1), Math.max(hinge, hinge - I.hinge * 1.1), f0 > 0.5 ? f0 - 0.1 : 0, (f0 > 0.5 ? f0 - 0.1 : 0) + 1.15];   // a leaf at the inner face of a thick wall swings from there
+  if (TU) { swing[0] = ds - TU.door[0] / 2; swing[1] = ds + TU.door[0] / 2; swing[2] = -TU.Ro; swing[3] = -TU.Ro + 0.2 + TU.door[0] + 0.1; }   // the leaf swings into the hall
   if (dr.kind === 'carriage') { swing[0] = ds - 1.35; swing[1] = ds + 1.35; swing[3] = swing[2] + 1.45; }   // two 1.3 m leaves
   const hit = (a, b) => a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3];
   if (I.type === 'cafe') {
@@ -301,7 +304,8 @@ for (const I of P.INTERIORS ?? []) {
     if (it.k === 'rug') continue;
     if (it.k === 'hang') { if (it.y < 2.0) fail('hanging rail too low', I.id); continue; }
     if (it.k === 'cross') { if (it.d > -0.2 || it.y < 2.6) fail('sign not out over the street, or too low', I.id); continue; }
-    if (R[0] < -sMax - 0.01 || R[1] > sMax + 0.01 || R[2] < (I.front ?? 0.14) - 0.01 || R[3] > dMax + 0.01) fail('shop item outside the room', I.id, it.k, R.map(v => +v.toFixed(2)));
+    const inHall = TU && R[3] <= 0 && [[R[0], R[2]], [R[1], R[2]], [R[0], R[3]], [R[1], R[3]]].every(([a, b]) => Math.hypot(a - ds, b) <= TU.Ri - 0.02);
+    if (!inHall && (R[0] < -sMax - 0.01 || R[1] > sMax + 0.01 || R[2] < (I.front ?? 0.14) - 0.01 || R[3] > dMax + 0.01)) fail('shop item outside the room', I.id, it.k, R.map(v => +v.toFixed(2)));
     if (hit(R, swing)) fail('shop item in the door swing', I.id, it.k);
     if (it.k === 'counter' && (it.h < 0.85 || it.h > 1.1)) fail('counter height', I.id, it.h);
     if (it.k === 'letterbox' && (it.h < 1.2 || it.h > 1.7)) fail('letter box slot height', I.id);

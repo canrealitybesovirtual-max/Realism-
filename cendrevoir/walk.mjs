@@ -78,6 +78,7 @@ export const ROUTES = (() => {
     ['from the wharf into the wine cellar to the casks', [30, 6.5, -3.0], [[30, 8.0], [30, 9.8], [29.2, 11.0], [29.2, 16.6]], [-3.25, -3.1]],
     ['from the wharf into the boat hire past the rowboat', [-30, -6.5, -3.0], [[-30, -8.0], [-30, -9.8], [-29.0, -10.8], [-28.7, -14.6]], [-3.25, -3.1]],
     ['through the carriage doors into the workshop to the bench', [101.5, -57.66], [[104.6, -57.6], [106, -57.0], [111.2, -57.0]], [0.05, 0.6]],
+    ['up the steps into the museum, through the hall to the model', [0, 85.2], [[0, 87.4], [0, 89.6], [0, 91.6], [-2.4, 93.0], [-3.6, 94.6]], [0.25, 0.6]],
     ['into the salon de the to the cake counter', [-76.44, -42.43], [[-73.8, -41.87], [-71.64, -41.41], [-69.35, -41.12], [-68.5, -41.76]], [0.05, 0.6]],
   ];
 })();

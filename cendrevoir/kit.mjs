@@ -195,6 +195,8 @@ export function buildHouses(A, cols, plots, doors, H) {
     else if (p.under > 0) H.obox(A, wall, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, y0, e, col, 'b');
     const IN = P.INTERIORS.find(i => i.plot === p.id);          // a room behind the shopfront: interior.mjs builds its walls and colliders
     if (!IN) colBox(cols, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, y0, e, 'building ' + p.id);
+    const TU = lm?.turret && IN?.turret ? P.turretOf(IN) : null;   // a museum: the turret's ground floor is hollow (interior.mjs)
+    if (TU) placed.add(TU.d.id);
 
     // ---- facades
     for (const fc of facadeFaces) {
@@ -209,11 +211,16 @@ export function buildHouses(A, cols, plots, doors, H) {
       const yJ = jetty && fc.front ? levels[1].y - 0.15 : null;
       // ground floor: shopfront, door, carriage door or windows
       let shop = null, doorBay = -1, door = null;
+      const tFace = TU && F.n[0] * (TU.c[0] - p.cx) + F.n[1] * (TU.c[1] - p.cz) > 0.5;
+      const sTur = tFace ? (TU.c[0] - F.o[0]) * F.r[0] + (TU.c[1] - F.o[1]) * F.r[1] : 0;
       if (levels[0].y >= (p.under || 0) - 1e-6 && levels[0].y + 1 > y0) {
         const dShop = myDoors.find(d => d.kind === 'shop'), dHouse = myDoors.find(d => d.kind !== 'shop');
         for (const d of myDoors) placed.add(d.id);
         const sOf = d => (d.p[0] - F.o[0]) * F.r[0] + (d.p[1] - F.o[1]) * F.r[1];
-        if (dShop || (fc.front && !lm && !myDoors.length && K.shop && (p.pave >= 1.4 || p.style === 'stone') && r() < K.shop)) {
+        if (tFace) {                                                // the turret's back half opens the whole ground floor into the hall
+          door = { s0: sTur - TU.Ri, s1: sTur + TU.Ri, y0: levels[0].y, y1: levels[0].y + levels[0].h - 0.45, dh: levels[0].h - 0.45, fan: 0, kind: 'door', inner: true, gap: true };
+          holes.push(door);
+        } else if (dShop || (fc.front && !lm && !myDoors.length && K.shop && (p.pave >= 1.4 || p.style === 'stone') && r() < K.shop)) {
           const pil = 0.32, low = levels[0].h < 3, ytop = low ? levels[0].y + levels[0].h - 0.32 : Math.min(levels[0].y + levels[0].h - 0.75, levels[0].y + 3.3);   // low cottage storeys: a shallow fascia, a 2 m door
           shop = { s0: -hw + pil, s1: hw - pil, y0: street, y1: ytop, kind: 'shop', door: dShop ? Math.max(-hw + pil + 0.7, Math.min(hw - pil - 0.7, sOf(dShop))) : (r() < 0.5 ? -1 : 1) * (hw - pil - 0.75) };
           holes.push(shop);
@@ -237,6 +244,7 @@ export function buildHouses(A, cols, plots, doors, H) {
         if (wh < 0.6) continue;
         for (let i = 0; i < nb; i++) {
           if (L.f === 0 && i === doorBay) continue;
+          if (tFace && L.f === 0 && Math.abs(bayC(i) - sTur) < TU.Ro + 0.85) continue;
           const s = bayC(i), w2 = Math.min(ww, 2 * hw / nb - 0.5) / 2; if (w2 < 0.25) continue;
           const y = L.y + (L.f === 0 && !french ? Math.max(K.sill, 0.9) : sill);
           holes.push({ s0: s - w2, s1: s + w2, y0: y, y1: y + wh, kind: 'win', f: L.f, french: french && L.f > 0 });
@@ -363,6 +371,9 @@ export function buildHouses(A, cols, plots, doors, H) {
             for (const side of [1, -1]) aquad('grille', F, h.s0, h.s1, h.y0 + 0.05, h.y0 + 0.95, d + 0.07, C('#2a2d30'), side > 0 ? F.out : F.inn);
             fbox('metal', F, h.s0, h.s1, h.y0 + 0.93, h.y0 + 0.97, d + 0.055, d + 0.09, WHITE, 'ot');
           }
+        } else if (h.gap) {
+          H.shops?.set(p.id, { p, F, h, house: true, gap: true, rd: -0.045, ds0: h.s0, ds1: h.s1, yD: h.y0, yT: h.y1, fcol: doorCol, frameCol, spans: [], y0, e, floor: levels[0].y, ceil: levels[0].y + levels[0].h,
+            wins: holes.filter(o => o.kind === 'win' && o.f === 0).map(o => ({ s0: o.s0, s1: o.s1, y0: o.y0, y1: o.y1, rd: K.reveal })) });
         } else if (h.kind === 'door' || h.kind === 'carriage') {
           const rd = h.kind === 'carriage' ? 0.3 : 0.24, dressed = K.dress !== 'lintel' && !timber;
           reveal(dressed ? dressMat : wall, F, h, rd, dressed ? dressCol : col, d, false);
@@ -579,7 +590,52 @@ export function buildHouses(A, cols, plots, doors, H) {
       H.cone(A, wall, o.x, o.z, o.r, o.y0, o.y0 - 1.3, 8, col, 0.25, true);
       H.cone(A, 'roof', o.x, o.z, o.r + 0.15, top, top + o.cone, 8, rc);
     }
-    if (lm?.turret) {
+    // a hollow turret (the museum): above the ground floor it stays solid; below, only the half standing out of the
+    // facade is built, with a door in its front facet and a window either side (the half inside is the gallery's bay)
+    function turretHollow(t) {
+      const yF = levels[0].y, yC = yF + levels[0].h, out = [TU.c[0] - p.cx, TU.c[1] - p.cz], ol = Math.hypot(...out); out[0] /= ol; out[1] /= ol;
+      H.cyl(A, wall, t.x, t.z, t.r, yC, t.h, t.sides, col);
+      cols.push({ t: 'cyl', c: [t.x, (yC + t.h) / 2, t.z], r: TU.Ro, hh: (t.h - yC) / 2, tag: 'turret' });
+      const [dw, dh] = TU.door, [ww, wh, sill] = TU.win, half = TU.wall / 2;
+      for (let k = 0; k < TU.n; k++) {
+        const f = TU.facet(k), dot = f.n[0] * out[0] + f.n[1] * out[1]; if (dot < -1e-3) continue;
+        const sg = Math.abs(dot) < 1e-3 ? Math.sign(f.t[0] * out[0] + f.t[1] * out[1]) : 0, u0 = sg > 0 ? 0 : -TU.ho, u1 = sg < 0 ? 0 : TU.ho;
+        const o = [TU.c[0] + f.n[0] * TU.Ro, TU.c[1] + f.n[1] * TU.Ro], Ff = F_(o, f.t, f.n, TU.ho);
+        const hs = k === TU.kd ? [{ s0: -dw / 2, s1: dw / 2, y0: yF, y1: yF + dh, door: true }] : TU.wins.includes(k) ? [{ s0: -ww / 2, s1: ww / 2, y0: yF + sill, y1: yF + sill + wh }] : [];
+        const xs = [...new Set([u0, u1, ...hs.flatMap(h => [h.s0, h.s1])])].sort((a, b) => a - b);
+        for (let i = 0; i + 1 < xs.length; i++) {
+          const a = xs[i], b = xs[i + 1], h = hs.find(q => q.s0 <= a + 1e-6 && q.s1 >= b - 1e-6);
+          for (const [ya, yb2] of h ? [[yb, h.y0], [h.y1, yC]] : [[yb, yC]]) if (yb2 - ya > 1e-3) q4(wall, Ff, [a, ya, 0], [a, yb2, 0], [b, yb2, 0], [b, ya, 0], col, Ff.out);
+        }
+        fbox('stone', Ff, u0, u1, yb, P.PLINTH + 0.35, 0, 0.05, mulc(dressCol, 0.82), 'ot');      // the plinth round the turret
+        for (const h of hs) {
+          reveal(wall, Ff, h, half, col, 0, !h.door);
+          fbox(dressMat, Ff, h.s0 - 0.12, h.s0, h.y0, h.y1, 0, 0.03, dressCol, 'olrt'); fbox(dressMat, Ff, h.s1, h.s1 + 0.12, h.y0, h.y1, 0, 0.03, dressCol, 'olrt');
+          fbox(dressMat, Ff, h.s0 - 0.12, h.s1 + 0.12, h.y1, h.y1 + 0.18, 0, 0.04, dressCol, 'olrt');
+          if (h.door) {
+            fbox(dressMat, Ff, -0.09, 0.09, h.y1 - 0.05, h.y1 + 0.24, 0, 0.06, dressCol, 'olrtb');        // keystone
+            fbox('stone', Ff, h.s0, h.s1, yF - 0.02, yF, -TU.wall, 0.03, C('#9a968c'), 't');              // threshold
+          } else {
+            fbox(dressMat, Ff, h.s0 - 0.07, h.s1 + 0.07, h.y0 - 0.07, h.y0, 0, 0.07, dressCol, 'otb');      // sill
+            q4('glazing', Ff, [h.s0, h.y0, -half], [h.s0, h.y1, -half], [h.s1, h.y1, -half], [h.s1, h.y0, -half], WHITE, Ff.out);
+            for (const [a, b, ya, yb2] of P.winBars(h.s0, h.s1, h.y0, h.y1)) fbox('paint', Ff, a, b, ya, yb2, -half - 0.03, -half + 0.03, frameCol, 'oilrtb');
+          }
+        }
+        // the ring wall's colliders, the door gap left open
+        const seg = (ua, ub, ya, yb2) => { const c = Ff.W((ua + ub) / 2, 0, -half); colBox(cols, c[0], c[2], f.t[0], f.t[1], (ub - ua) / 2, half, ya, yb2, 'turret wall'); };
+        if (k === TU.kd) { seg(u0, -dw / 2, yb, yC); seg(dw / 2, u1, yb, yC); seg(-dw / 2, dw / 2, yF + dh, yC); } else seg(u0, u1, yb, yC);
+      }
+      // steps down to the avenue (risers ~17 cm, treads 30 cm)
+      const f = TU.facet(TU.kd), o = [TU.c[0] + f.n[0] * TU.Ro, TU.c[1] + f.n[1] * TU.Ro], Fd = F_(o, f.t, f.n, TU.ho);
+      const street = Math.max(0, P.terrainY(o[0] + f.n[0] * 0.8, o[1] + f.n[1] * 0.8)), riseT = yF - street, ns = Math.max(0, Math.round(riseT / 0.17));
+      for (let k = 0; k < ns; k++) {
+        const yt = yF - riseT * k / ns, d0 = k * 0.3, d1 = (k + 1) * 0.3;
+        fbox('stone', Fd, -0.75, 0.75, street - 0.05, yt, d0, d1, C('#9a968c'), 'olrt');
+        const c0 = Fd.W(0, 0, (d0 + d1) / 2); colBox(cols, c0[0], c0[2], f.t[0], f.t[1], 0.75, 0.15, street - 0.3, yt, 'step');
+      }
+    }
+    if (lm?.turret && TU) turretHollow(lm.turret);
+    else if (lm?.turret) {
       const t = lm.turret;
       H.cyl(A, wall, t.x, t.z, t.r, yb, t.h, t.sides, col);
       H.cone(A, 'roof', t.x, t.z, t.r + 0.2, t.h, t.h + t.cone, t.sides, rc);

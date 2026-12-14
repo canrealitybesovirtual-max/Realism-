@@ -591,6 +591,48 @@ INTERIORS.push({
     { k: 'board', s: 1.75, d: 8.99, y: 1.3, w: 0.8, h: 0.75, face: '-d', cell: 11 },
   ],
 });
+// ---------------------------------------------------------------- the Musee de la Villa Jaune (step 9o)
+// The villa's ground floor is the town museum. The round turret's ground floor is the entrance hall (a glazed door in
+// its front facet, two windows, cream plaster, a marble damier, the ticket desk and a bust); its back half opens straight
+// into the gallery: oxblood walls over oak panelling, oak boards, the town in a glass-cased model, paintings of the canal,
+// the valley and the villa, table cases of keys, coins and deeds, cabinets of the town's old things, leather benches.
+// turret: wall, door [w, h], windows [w, h, sill] in the facets either side of the door.
+INTERIORS.push({
+  id: 'musee', type: 'museum', plot: 'villa-jaune', door: 'musee', name: 'Musee de la Villa Jaune', wall: 0.4, front: 0.4, hinge: -1,
+  turret: { wall: 0.4, door: [1.0, 2.5], win: [0.6, 1.5, 1.15], col: '#2e4a3a' }, rotCol: '#e8dec6',
+  floor: 'i_boards', wallCol: '#8a3a32', ceilCol: '#efe8d8', wainscot: 1.0, frontDado: true, lampKind: 'globe', lampDrop: 1.1, lampK: 0.6, oak: '#8a6438',
+  lamps: [[-6.8, 3.3], [-2.4, 2.6], [2.4, 2.6], [6.8, 3.3], [0, -1.1]],
+  doors: [{ wall: 'back', s: 2.6, w: 0.9, h: 2.2 }],
+  fit: [
+    { k: 'counter', s: -1.4, d: -0.75, w: 1.1, dp: 0.55, h: 0.95, face: '+s', top: 'oak', col: '#2e4a3a', on: [['till', 0.25], ['books', -0.25]] },
+    { k: 'bust', s: 1.45, d: -0.8, w: 0.42, dp: 0.42, h: 1.65, face: '-s' },
+    { k: 'model', s: 0, d: 3.6, w: 2.0, dp: 1.2, h: 0.95, face: '-d' },
+    { k: 'ottoman', s: -4.6, d: 3.4, w: 1.4, dp: 0.5, h: 0.45, face: '+d' },
+    { k: 'ottoman', s: 4.6, d: 3.4, w: 1.4, dp: 0.5, h: 0.45, face: '+d' },
+    { k: 'showcase', s: -6.8, d: 1.9, w: 1.4, dp: 0.7, h: 0.9, face: '-d' },
+    { k: 'showcase', s: 6.8, d: 1.9, w: 1.4, dp: 0.7, h: 0.9, face: '-d' },
+    { k: 'vitrine', s: -9.35, d: 3.3, w: 2.0, dp: 0.5, h: 2.1, face: '+s', goods: 'relics', back: '#4a3442' },
+    { k: 'vitrine', s: 9.35, d: 3.3, w: 2.0, dp: 0.5, h: 2.1, face: '-s', goods: 'relics', back: '#4a3442' },
+    { k: 'plant', s: -9.0, d: 0.95, w: 0.5, dp: 0.5, h: 1.1, face: '+d', kind: 'fern' },
+    { k: 'plant', s: 9.0, d: 0.95, w: 0.5, dp: 0.5, h: 1.1, face: '+d', kind: 'fern' },
+    { k: 'frame', s: -7.4, d: 6.2, y: 1.45, w: 1.5, h: 1.05, face: '-d', pic: 'canal', label: true },
+    { k: 'frame', s: -4.6, d: 6.2, y: 1.4, w: 0.8, h: 1.1, face: '-d', pic: 'portrait', label: true },
+    { k: 'frame', s: 0, d: 6.2, y: 1.35, w: 2.2, h: 1.25, face: '-d', pic: 'chart', label: true },
+    { k: 'frame', s: 4.6, d: 6.2, y: 1.5, w: 1.4, h: 1.0, face: '-d', pic: 'mountain', label: true },
+    { k: 'frame', s: 7.4, d: 6.2, y: 1.5, w: 1.3, h: 0.95, face: '-d', pic: 'villa', label: true },
+    { k: 'frame', s: -9.6, d: 3.3, y: 2.55, w: 0.75, h: 0.95, face: '+s', pic: 'portrait' },
+    { k: 'frame', s: 9.6, d: 3.3, y: 2.55, w: 1.2, h: 0.85, face: '-s', pic: 'vines' },
+    { k: 'board', s: 2.78, d: 0.4, y: 1.25, w: 0.55, h: 0.52, face: '+d', cell: 12 },
+  ],
+});
+// the turret of a museum: its door facet, its windows, the wall's outer and inner apothems (facet k faces angle k * 2pi / n)
+export function turretOf(I) {
+  const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
+  const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
+  const facet = k => { const a = k * step, nn = [Math.cos(a), Math.sin(a)]; return { k, a, n: nn, t: [-nn[1], nn[0]] }; };
+  return { d, t, n, c: [t.x, t.z], Ro, Ri, wall: c.wall, kd, ho: Ro * Math.tan(Math.PI / n), hi: Ri * Math.tan(Math.PI / n), facet,
+    wins: [kd - 1, kd + 1].map(k => (k + n) % n), door: c.door, win: c.win };
+}
 // a cellar's room in the town frame: the door on the quay wall, the footprint (with its walls) running in under the street
 export function cellarOf(I) {
   const d = DOORS.find(x => x.id === I.door), c = I.cellar, inn = [-d.n[0], -d.n[1]], L = c.front + c.d + c.wall, hw = c.w / 2 + c.wall;
@@ -624,6 +666,7 @@ export const SIGNS = [
   { title: 'CAVE', list: [['RIESLING', '11,00'], ['SYLVANER', '8,50'], ['PINOT GRIS', '13,00'], ['GEWURZ', '14,50'], ['MUSCAT', '12,00'], ['PINOT NOIR', '15,00'], ['CREMANT', '12,50'], ['DEGUSTATION', '5,00']] },
   { title: 'BARQUES', list: [['1 HEURE', '15,00'], ['2 HEURES', '25,00'], ['DEMI-JOURNEE', '40,00'], ['JOURNEE', '65,00'], ['CAUTION', '50,00'], ['GILETS', 'OFFERTS'], ['OUVERT', '10-19'], ['MAX 4 PERS.', '']] },
   { title: 'TOURNEE', list: [['QUAI NORD', '24'], ['QUAI SUD', '22'], ['PL. MARCHE', '16'], ['RUE MOULIN', '9'], ['JARDINS', '11'], ['AVENUE', '18'], ['BELVEDERE', '8'], ['ALLUMAGE', '19H10']] },
+  { title: 'MUSEE', list: [['ENTREE', '6,00'], ['REDUIT', '3,50'], ['ENFANTS', '0,00'], ['GROUPES', '4,00'], ['MAR-SAM', '10-18H'], ['DIMANCHE', '14-18H'], ['LUNDI', 'FERME'], ['VILLA', '1902']] },
 ];
 
 // Places the 1-5 keys jump to (and the start), [x, z, yaw] with yaw 0 = looking north (-z).
