@@ -21,7 +21,7 @@ export function makeLife(THREE, scene, P, T, groundY, sfx = {}, boats = []) {
   const N = spots.reduce((a, s) => a + s.n, 0);
   const wmat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });   // a wing mirrored for the left side
   const mk = (g, m0 = mat) => { const m = new THREE.InstancedMesh(g, m0, N); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; scene.add(m); return m; };
-  const mBody = mk(bodyG), mHead = mk(headG), mWL = mk(wingG, wmat), mWR = mk(wingG, wmat);
+  const mBody = mk(bodyG), mHead = mk(headG), mWL = mk(wingG, wmat), mWR = mk(wingG, wmat), WINGS = [[mWR, 1], [mWL, -1]], PARTS = [mBody, mHead, mWL, mWR];   // fixed lists: nothing new per bird per frame
   let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const birds = [];
   for (const s of spots) {
@@ -81,13 +81,13 @@ export function makeLife(THREE, scene, P, T, groundY, sfx = {}, boats = []) {
       const hp = b.peck > 0 ? Math.sin(Math.min(1, (0.45 - b.peck) / 0.45) * Math.PI) * 0.9 : 0;
       Mh.makeRotationX(-hp); Mh.setPosition(0, 0.19, -0.1 - bob * 0.018); mHead.setMatrixAt(i, Mt.copy(M4).multiply(Mh));
       const beat = b.flap ? Math.sin(b.t * 50 + b.ph) * 1.1 * b.flap + 0.2 : 0;
-      for (const [m, sd] of [[mWR, 1], [mWL, -1]]) {
+      for (const [m, sd] of WINGS) {
         if (b.flap) Mw.makeRotationZ(beat); else Mw.copy(RY);
         Mw.premultiply(sd > 0 ? ID : MX); if (b.flap) Mw.setPosition(sd * 0.05, 0.17, 0.0); else Mw.setPosition(sd * 0.07, 0.185, -0.05);
         m.setMatrixAt(i, Mt.copy(M4).multiply(Mw));
       }
     });
-    for (const m of [mBody, mHead, mWL, mWR]) m.instanceMatrix.needsUpdate = true;
+    for (const m of PARTS) m.instanceMatrix.needsUpdate = true;
     ducks.update(dt, pos, running);
   }
   const ducks = makeDucks(THREE, scene, P, paint, mat, wmat, sfx, boats);
@@ -130,7 +130,8 @@ function makeDucks(THREE, scene, P, paint, mat, wmat, sfx, boats) {
   const mk = (g, m, n) => { const o = new THREE.InstancedMesh(g, m, n); o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); o.frustumCulled = false; scene.add(o); return o; };
   const IM = {};
   for (const k of ['drake', 'hen']) IM[k] = { body: mk(G[k].body, mat, count[k]), head: mk(G[k].head, mat, count[k]), wl: mk(G[k].wing, wmat, count[k]), wr: mk(G[k].wing, wmat, count[k]) };
-  let n = { drake: 0, hen: 0 }; for (const d of list) d.i = n[d.k]++;
+  let n = { drake: 0, hen: 0 }; list.forEach((d, j) => { d.i = n[d.k]++; d.j = j; });
+  const DWINGS = {}, DPARTS = []; for (const k of ['drake', 'hen']) { DWINGS[k] = [[IM[k].wr, 1], [IM[k].wl, -1]]; DPARTS.push(...Object.values(IM[k])); }
   // the wake: a soft V of two ripple lines behind each duck, scaled by its speed
   const wakeTex = (() => {
     const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const cx = cv.getContext('2d'), im = cx.createImageData(64, 64);
@@ -189,15 +190,15 @@ function makeDucks(THREE, scene, P, paint, mat, wmat, sfx, boats) {
       const pre = d.preen > 0 ? Math.sin(d.t * 3) : 0, look = Math.sin(d.t * 0.7 + d.ph) * 0.4 * (1 - dab);
       Mh.makeRotationFromEuler(E.set(-0.15 + (fly ? -0.6 : 0) + pre * 0.4 + dab * 0.3, look + pre * 1.8, 0, 'YXZ')); Mh.setPosition(0, 0.1, -0.2 + (fly ? -0.05 : 0)); im.head.setMatrixAt(d.i, Mt.copy(M4).multiply(Mh));
       const beat = fly ? Math.sin(d.t * 38 + d.ph) * 0.95 + 0.15 : 0;
-      for (const [m, sd] of [[im.wr, 1], [im.wl, -1]]) {
+      for (const [m, sd] of DWINGS[k]) {
         if (fly) { Mw.makeRotationZ(beat); Mw.premultiply(sd > 0 ? Mt.identity() : MX); Mw.setPosition(sd * 0.06, 0.11, 0.02); }
         else { Mw.copy(FOLD); if (sd < 0) Mw.premultiply(MX); Mw.setPosition(sd * 0.1, 0.12, -0.1); }
         m.setMatrixAt(d.i, Mt.copy(M4).multiply(Mw));
       }
       const w = fly ? 0 : Math.min(1, d.sp / 0.9);
-      Q.setFromAxisAngle(V.set(0, 1, 0), d.yaw); S.set(0.35 + w * 1.4, 1, 0.3 + w * 2.6); V.set(d.x, Y + 0.012, d.z); wakes.setMatrixAt(list.indexOf(d), M4.compose(V, Q, S.multiplyScalar(w > 0.05 ? 1 : 0)));
+      Q.setFromAxisAngle(V.set(0, 1, 0), d.yaw); S.set(0.35 + w * 1.4, 1, 0.3 + w * 2.6); V.set(d.x, Y + 0.012, d.z); wakes.setMatrixAt(d.j, M4.compose(V, Q, S.multiplyScalar(w > 0.05 ? 1 : 0)));
     }
-    for (const k of ['drake', 'hen']) for (const m of Object.values(IM[k])) m.instanceMatrix.needsUpdate = true;
+    for (const m of DPARTS) m.instanceMatrix.needsUpdate = true;
     wakes.instanceMatrix.needsUpdate = true;
   }
   return { update, list };

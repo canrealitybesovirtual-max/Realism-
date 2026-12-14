@@ -41,7 +41,7 @@ export function makeBoats(THREE, scene, P) {
     b.g.updateMatrixWorld();
     for (const L of b.lines) {
       V.set(...L.cleat).applyMatrix4(b.g.matrixWorld); const [x1, y1, z1] = L.bol, d = Math.hypot(x1 - V.x, z1 - V.z), sag = 0.08 + d * 0.06;
-      for (let i = 0; i <= 10; i++) { const s = i / 10; L.pts.set([V.x + (x1 - V.x) * s, V.y + (y1 - V.y) * s - sag * 4 * s * (1 - s), V.z + (z1 - V.z) * s], i * 3); }
+      for (let i = 0; i <= 10; i++) { const s = i / 10, q = L.pts; q[i * 3] = V.x + (x1 - V.x) * s; q[i * 3 + 1] = V.y + (y1 - V.y) * s - sag * 4 * s * (1 - s); q[i * 3 + 2] = V.z + (z1 - V.z) * s; }
       L.lg.attributes.position.needsUpdate = true;
     }
   }

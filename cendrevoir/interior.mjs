@@ -57,7 +57,7 @@ export function buildInterior(A, cols, I, S, H) {
     for (const q of dist) if (q > 0.03) ao *= 1 - 0.3 * Math.exp(-q / 0.24);
     if (TU && d < dF) { const q = TU.Ri - Math.hypot(s - sT, d - dT); if (q > 0.03) ao *= 1 - 0.3 * Math.exp(-q / 0.24); }
     ao *= 0.82 + 0.18 * Math.min(1, y / 0.6);                            // low surfaces see less of the room
-    const amb = 0.2 * ao, dl = Math.min(day, 1.4) * 1.7;
+    const amb = 0.2 * ao, dl = 1.45 * (1 - Math.exp(-day * 1.25));      // soft knee: reveals and boards next to a window stay below white
     return [amb * 1.0 + dl * 0.9 + lamp * 1.0, amb * 0.92 + dl * 0.95 + lamp * 0.8, amb * 0.8 + dl * 1.0 + lamp * 0.56];
   }
   A.shade = shade;

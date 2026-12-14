@@ -4054,3 +4054,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: flaw pass 3
 - House-kit window glass reflects the sky: glass texels in the kit atlas carry alpha 250, M.kit's shader adds the sky (the water's uSkyTop / uSkyHor, so it follows the day) with a Fresnel rise. Lit only as a matte surface, windows in shade (Old Well Court's leaded lights) read as black holes.
+- Fixed a regression from pass 2: stepping out of the rowboat (a comment had swallowed the rest of the line, so you were put straight back in the boat).
+- Cellars under the quay street: "inside" and door leaves need the height too (insideOf / doorOK within 2.6 m of the floor, leaves within 1.6 m): on the pavement above them you were indoors (no drizzle, shop prompts) and E opened the cellar door 3 m below.
+- Rowing: bridge piers (0.6 m out from the walls) stop a boat end-on and are the wall under the bridge; place keys 1-5 refused while rowing; stepping out picks a free spot along the wharf (freeSpot: capsule test, bollards and barrels).
+- Colliders for the Morris column, the street letter box and the parked bikes.
+- Detail textures on turned instances use the instance's normal too. Lock gates and the rowed boat refresh the sun's shadow map 4 times a second while they move.
+- A swinging door leaf lets you through while you stand in its arc (its collider off while it moves), so it never jams you.
+- Interior baked daylight has a soft knee (reveals next to windows below white). Fewer per-frame allocations (birds, ducks, mooring lines, the ground ray).

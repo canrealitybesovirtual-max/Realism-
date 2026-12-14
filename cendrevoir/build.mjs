@@ -535,7 +535,10 @@ export function buildTown(THREE) {
   for (const b of P.BENCHES) cols.push({ t: 'box', c: [b.p[0], 0.25, b.p[1]], h: [0.9, 0.25, 0.3], yaw: 0, tag: 'bench' });
   for (const b of P.BOLLARDS) cols.push({ t: 'box', c: [b.p[0], b.y + 0.23, b.p[1]], h: [0.17, 0.23, 0.17], yaw: 0, tag: 'bollard' });
   for (const b of P.BINS) cols.push({ t: 'box', c: [b.p[0], 0.45, b.p[1]], h: [0.2, 0.45, 0.2], yaw: 0, tag: 'bin' });
-  for (const b of P.BIKE_STANDS) cols.push({ t: 'box', c: [b.p[0], 0.4, b.p[1]], h: b.along === 'z' ? [0.03, 0.4, 0.4] : [0.4, 0.4, 0.03], yaw: 0, tag: 'bike stand' });
+  P.BIKE_STANDS.forEach((b, i) => { const bike = (P.FURNITURE?.bikes ?? []).includes(i), l = bike ? 0.9 : 0.4, w = bike ? 0.16 : 0.03;    // a parked bike is longer and wider than its hoop
+    cols.push({ t: 'box', c: [b.p[0], 0.5, b.p[1]], h: b.along === 'z' ? [w, 0.5, l] : [l, 0.5, w], yaw: 0, tag: 'bike stand' }); });
+  if (P.FURNITURE?.morris) { const [x, z] = P.FURNITURE.morris; cols.push({ t: 'box', c: [x, P.terrainY(x, z) + 1.8, z], h: [0.6, 1.8, 0.6], yaw: 0, tag: 'morris column' }); }
+  if (P.FURNITURE?.postbox) { const [x, z] = P.FURNITURE.postbox; cols.push({ t: 'box', c: [x, P.terrainY(x, z) + 0.7, z - 0.07], h: [0.2, 0.7, 0.2], yaw: 0, tag: 'letter box' }); }
   for (const e of P.PROPS) { const h = P.PROP_BOX[e.m]; if (!h || e.wall) continue;
     cols.push({ t: 'box', c: [e.p[0], (e.y ?? P.terrainY(e.p[0], e.p[1])) + (e.dy || 0) + h[1], e.p[1]], h, yaw: e.yaw || 0, tag: e.m }); }
   for (const l of P.LAMPS) cols.push({ t: 'box', c: [l.p[0], P.terrainY(l.p[0], l.p[1]) + 1.5, l.p[1]], h: [0.09, 1.5, 0.09], yaw: 0, tag: 'lamp' });

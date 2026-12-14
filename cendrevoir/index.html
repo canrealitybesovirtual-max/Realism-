@@ -274,28 +274,31 @@ for (const I of T.interiors) {
   g.position.set(...L.hinge); g.rotation.y = base; scene.add(g);
   const q0 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), base);
   const rb = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(...L.hinge).setRotation({ x: q0.x, y: q0.y, z: q0.z, w: q0.w }));
-  world.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, h / 2, 0.03).setTranslation(w / 2, h / 2, 0), rb);
-  const D = { I, L, g, rb, base, sgn, ang: 0, want: 0, openT: 0, mid: [L.hinge[0] + L.along[0] * w / 2, L.hinge[2] + L.along[1] * w / 2] };
+  const lcol = world.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, h / 2, 0.03).setTranslation(w / 2, h / 2, 0), rb);
+  const D = { I, L, g, rb, col: lcol, w, base, sgn, ang: 0, want: 0, openT: 0, mid: [L.hinge[0] + L.along[0] * w / 2, L.hinge[2] + L.along[1] * w / 2], y: L.hinge[1] };
   LEAVES.push(D); made.push(D);
   }
   for (const D of made) D.mates = made;                                    // a pair of carriage leaves (or the church portal's four) opens and shuts together
 }
 const _lq = new THREE.Quaternion();
 function toggleLeaf(D, open = D.want === 0) { if (open && D.want === 0 && D.L.bell !== false) bell(); for (const M of D.mates ?? [D]) { M.want = open ? 1.75 : 0; M.openT = 0; } }
-function nearLeaf(r = 2.2) { let best = null, bd = r; for (const D of LEAVES) { const d = Math.hypot(D.mid[0] - PL.pos.x, D.mid[1] - PL.pos.z); if (d < bd) { bd = d; best = D; } } return best; }
+const leafLevel = D => Math.abs(PL.pos.y - D.y) < 1.6;               // a cellar door 3.2 m under the street is not at hand from the street
+function nearLeaf(r = 2.2) { let best = null, bd = r; for (const D of LEAVES) { if (!leafLevel(D)) continue; const d = Math.hypot(D.mid[0] - PL.pos.x, D.mid[1] - PL.pos.z); if (d < bd) { bd = d; best = D; } } return best; }
 function stepLeaves(dt) {
   for (const D of LEAVES) {
     const dx = PL.pos.x - D.mid[0], dz = PL.pos.z - D.mid[1], dist = Math.hypot(dx, dz);
     // walking into the shut leaf pushes it open (either side)
-    if (D.want === 0 && dist < 0.75 && wish.lengthSq() > 0.04 && (wish.x * -dx + wish.z * -dz) > 0) { if (SHOP.doorOK(D.L.door, DAY.D.min, PL.pos)) toggleLeaf(D, true); else if (!D.nag || performance.now() - D.nag > 3000) { D.nag = performance.now(); say(SHOP.closedMsg(D.L.door, DAY.D.min)); } }
+    if (D.want === 0 && dist < 0.75 && leafLevel(D) && wish.lengthSq() > 0.04 && (wish.x * -dx + wish.z * -dz) > 0) { if (SHOP.doorOK(D.L.door, DAY.D.min, PL.pos)) toggleLeaf(D, true); else if (!D.nag || performance.now() - D.nag > 3000) { D.nag = performance.now(); say(SHOP.closedMsg(D.L.door, DAY.D.min)); } }
     // the closer: shut again once nobody is in its swing for a while
-    if (D.want > 0 && !(D.mates?.length > 1)) { const hx = PL.pos.x - D.L.hinge[0], hz = PL.pos.z - D.L.hinge[2]; if (Math.hypot(hx, hz) > D.L.w + 0.6) { if ((D.openT += dt) > 4) D.want = 0; } else D.openT = 0; }
+    if (D.want > 0 && !(D.mates?.length > 1)) { const hx = PL.pos.x - D.L.hinge[0], hz = PL.pos.z - D.L.hinge[2]; if (Math.hypot(hx, hz) > D.L.w + 0.6 || !leafLevel(D)) { if ((D.openT += dt) > 4) D.want = 0; } else D.openT = 0; }
     const sp = D.want > D.ang ? 2.2 : 1.6; D.ang += Math.sign(D.want - D.ang) * Math.min(Math.abs(D.want - D.ang), sp * dt);
+    // a swinging leaf never sweeps through you: while it moves with you inside its arc it lets you through (no jam in its collider)
+    { const hd = Math.hypot(PL.pos.x - D.L.hinge[0], PL.pos.z - D.L.hinge[2]), sweep = Math.abs(D.want - D.ang) > 0.01 && hd < D.w + 0.35 && leafLevel(D); if (sweep !== !!D.ghost) { D.ghost = sweep; D.col.setEnabled(!sweep); } }
     const y = D.base + D.sgn * D.ang; D.g.rotation.y = y;
     D.rb.setNextKinematicRotation(_lq.setFromAxisAngle(yUp, y));
   }
 }
-function insideOf(x, z) { return T.interiors.find(I => x > I.rect[0] && x < I.rect[2] && z > I.rect[1] && z < I.rect[3]); }
+function insideOf(x, z, y = PL.pos.y) { return T.interiors.find(I => x > I.rect[0] && x < I.rect[2] && z > I.rect[1] && z < I.rect[3] && Math.abs(y - (I.floor ?? 0)) < 2.6); }   // the cellars lie under the quay street: height counts
 
 const PL = { pos: new THREE.Vector3(), vy: 0, yaw: 0, pitch: 0, eye: 1.65 };
 const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
@@ -348,7 +351,7 @@ function nearDoor() {
 function use() {
   if (ROW?.R.on) {
     const e = ROW.leave(); if (!e) { say('Row alongside a wharf to step out'); return; }
-    PL.eye = 1.65; teleport(e[0], e[1], renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, P.CANAL.yWharf + 0.05);   // in VR the view keeps its heading say('Back on the wharf'); return;
+    PL.eye = 1.65; e[0] = freeSpot(e[0], e[1], P.CANAL.yWharf + 0.05); teleport(e[0], e[1], renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, P.CANAL.yWharf + 0.05); say('Back on the wharf'); return;   // in VR the view keeps its heading
   }
   const lp = LOCK.nearPost(PL.pos); if (lp) { say(LOCK.press(lp)); return; }
   if (SHOP.S.open) { say(SHOP.buy()); return; }
@@ -362,7 +365,7 @@ const keys = new Set(); let locked = false, showHud = true;
 addEventListener('keydown', e => {
   keys.add(e.code); if (e.repeat) return;                // a held key acts once (no skipping hours or cycling)
   const pl = P.PLACES.find(p => e.code === 'Digit' + p.key);
-  if (pl) { teleport(pl.at[0], pl.at[1], pl.at[2]); say(pl.name); }
+  if (pl) { if (ROW?.R.on) say('Step out of the boat first'); else { teleport(pl.at[0], pl.at[1], pl.at[2]); say(pl.name); } }
   if (SHOP.S.open) {                               // the shop panel takes the keys while it is open
     if (e.code === 'KeyW' || e.code === 'ArrowUp') SHOP.move(-1); else if (e.code === 'KeyS' || e.code === 'ArrowDown') SHOP.move(1);
     else if (e.code === 'KeyE' || e.code === 'Enter') say(SHOP.buy()); else if (e.code === 'KeyQ' || e.code === 'Escape') SHOP.close();
@@ -428,7 +431,15 @@ const ROW = makeRowing(THREE, scene, P, BOATS, { splash: VIBES.splash, bump: VIB
 const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, coo: VIBES.coo, quack: VIBES.quack, splash: VIBES.splash }, BOATS.list);   // pigeons on the squares, ducks on the canal
 const _dbs = new THREE.Vector2();
 // the ground's height under (x, z): a ray down through the colliders (leaf drifts lie on the pavement, not the street)
-function groundAt(x, z) { const h = world.castRay(new RAPIER.Ray({ x, y: 8, z }, { x: 0, y: -1, z: 0 }), 20, true, undefined, undefined, pcol); return h ? 8 - h.timeOfImpact : P.terrainY(x, z); }
+var shT = 0, _gRay = null;                                                       // one ray reused (pigeons ask every other frame); var: groundAt runs while the town is built
+function groundAt(x, z) { _gRay ??= new RAPIER.Ray({ x: 0, y: 8, z: 0 }, { x: 0, y: -1, z: 0 }); _gRay.origin.x = x; _gRay.origin.y = 8; _gRay.origin.z = z; const h = world.castRay(_gRay, 20, true, undefined, undefined, pcol); return h ? 8 - h.timeOfImpact : P.terrainY(x, z); }
+// a spot where the player's capsule touches nothing (stepping out of the boat beside a bollard or a barrel): along x from x
+var _cap = null, _rot = { x: 0, y: 0, z: 0, w: 1 };
+function freeSpot(x, z, y) {
+  _cap ??= new RAPIER.Capsule(0.55, 0.28);
+  for (const k of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2]) { let hit = false; world.intersectionsWithShape({ x: x + k, y: y + 0.84, z }, _rot, _cap, () => { hit = true; return false; }, undefined, undefined, pcol); if (!hit) return x + k; }
+  return x;
+}
 function audioOn() { try { actx ??= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); VIBES.audio(actx); WEATHER.audio(actx); } catch { } }
 const clock = new THREE.Clock(); let fpsT = 0, fpsN = 0, fps = 0;
 const wish = new THREE.Vector3(), head = new THREE.Vector3(), headQ = new THREE.Quaternion(), eul = new THREE.Euler(), desired = new THREE.Vector3();
@@ -499,6 +510,8 @@ function step(dt) {
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
   M.water.userData.u.uTime.value += dt; BOATS.update(dt, M.water.userData.u.uTime.value); BOATS.light(1 - 0.92 * DAY.night());
   FURN.update(dt, M.water.userData.u.uTime.value); SHOP.update(dt, PL.pos, DAY.D.min, insideOf(PL.pos.x, PL.pos.z), say); LOCK.update(dt, PL.pos); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
+  { const G = LOCK.S, moving = G.gate.up !== G.want.up || G.gate.low !== G.want.low || (ROW?.R.on && Math.abs(ROW.R.v) + Math.abs(ROW.R.w) > 0.05);   // gates swinging, the boat rowed: their shadows follow (4 a second)
+    if (moving && (shT += dt) > 0.25 && DAY.D.el > -1) { shT = 0; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } }
   nearDoor(); TOUCH.update();
   LIFE.update(dt, PL.pos, speed > 2 && wish.lengthSq() > 0.1);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);

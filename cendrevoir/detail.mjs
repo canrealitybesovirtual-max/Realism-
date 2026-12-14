@@ -17,7 +17,7 @@ export function addDetail(THREE, mat, ch, perM = 1.5, amt = 0.5) {
     prev?.(s, r);
     s.uniforms.uDet = { value: TEX };
     s.vertexShader = 'varying vec3 vDP; varying vec3 vDN;\n' + s.vertexShader.replace('#include <begin_vertex>',
-      `#include <begin_vertex>\n vDP = position; vDN = normal;\n#ifdef USE_INSTANCING\n vDP = (instanceMatrix * vec4(position, 1.0)).xyz;\n#endif`);
+      `#include <begin_vertex>\n vDP = position; vDN = normal;\n#ifdef USE_INSTANCING\n vDP = (instanceMatrix * vec4(position, 1.0)).xyz; vDN = mat3(instanceMatrix) * normal;\n#endif`);
     s.fragmentShader = 'uniform sampler2D uDet; varying vec3 vDP; varying vec3 vDN;\n' + s.fragmentShader.replace('#include <map_fragment>',
       `#include <map_fragment>
       { vec3 w = pow(abs(normalize(vDN)), vec3(4.0)); w /= (w.x + w.y + w.z + 1e-4);

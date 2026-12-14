@@ -44,7 +44,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   // can this door be opened now? (always from inside)
   function doorOK(doorId, min, pos) {
     const id = shopOf(doorId), sh = id && P.SHOPS[id]; if (!sh) return true;
-    const I = T.interiors.find(x => shopOf(x.id) === id || x.id === doorId); if (I && pos.x > I.rect[0] && pos.x < I.rect[2] && pos.z > I.rect[1] && pos.z < I.rect[3]) return true;
+    const I = T.interiors.find(x => shopOf(x.id) === id || x.id === doorId); if (I && pos.x > I.rect[0] && pos.x < I.rect[2] && pos.z > I.rect[1] && pos.z < I.rect[3] && Math.abs(pos.y - (I.floor ?? 0)) < 2.6) return true;
     return isOpen(sh, min);
   }
   const closedMsg = (doorId, min) => { const sh = P.SHOPS[shopOf(doorId)]; return `${sh.title}: Fermé · opens at ${hhmm(nextOpen(sh, min))}`; };
