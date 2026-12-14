@@ -2,11 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Cendrevoir-sur-Val · Step 1 town blockout</title>
 <style>
   html,body{margin:0;height:100%;background:#9fb0bc;color:#ece8df;font:14px/1.4 system-ui,sans-serif;overflow:hidden}
-  canvas{display:block}
+  canvas{display:block;touch-action:none}
+  body{touch-action:none;-webkit-user-select:none;user-select:none;overscroll-behavior:none}
   #hud{position:fixed;left:10px;top:10px;padding:8px 10px;background:rgba(20,24,28,.6);border-radius:6px;white-space:pre;font:12px/1.35 ui-monospace,monospace;pointer-events:none}
   #where{position:fixed;left:50%;top:14px;transform:translateX(-50%);padding:6px 14px;background:rgba(20,24,28,.55);border-radius:6px;font:600 14px/1.3 system-ui,sans-serif;letter-spacing:.02em;pointer-events:none}
   #msg{position:fixed;left:50%;bottom:12%;transform:translateX(-50%);padding:8px 14px;background:rgba(20,24,28,.65);border-radius:6px;opacity:0;transition:opacity .3s;pointer-events:none}
@@ -36,6 +37,7 @@
   <p>The whole canal town from the plan: quays and wharves, three bridges you can walk under, wharf stairs, the lock, Le Petrin Square and its bell tower, Cotswold Lane, Old Well Court, Misty Avenue to the yellow villa, and the Belvedere terrace. Buildings are plain blocks for now; the 16 doors are marked. Walk it and tell me what feels wrong.</p>
   <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · mouse look · <kbd>1</kbd>–<kbd>5</kbd> quay, square, Cotswold Lane, avenue, Belvedere · <kbd>P</kbd> pixel view on/off · <kbd>H</kbd> stats</p>
   <p>Friday 2 October 2026 from 06:30: <kbd>T</kbd> time speed · <kbd>[</kbd> <kbd>]</kbd> half an hour back / on · <kbd>E</kbd> at a counter: buy · <kbd>B</kbd> your bag. Quest: left stick walk (click it to run), right stick turn, Y time speed.</p>
+  <p>Phone: left thumb stick walk (push it all the way to run), drag to look; USE / TIME / BAG / RUN buttons.</p>
   <div class="row"><button id="go">Walk (computer)</button><button id="vr" class="alt">Enter VR</button></div>
 </div></div>
 <script type="importmap">
@@ -58,8 +60,10 @@ import { makeDay } from './daytime.mjs';
 import { makeNight } from './nightlights.mjs';
 import { makeFurniture } from './furniture.mjs';
 import { makeShops } from './shops.mjs';
+import { makeTouch } from './touch.mjs';
 
 const QS = new URLSearchParams(location.search);
+const TOUCHDEV = QS.has('touch') || (matchMedia('(pointer: coarse)').matches && 'ontouchstart' in window);   // a phone or tablet
 const clockEl = document.getElementById('clock'), hud = document.getElementById('hud'), whereEl = document.getElementById('where'), msgEl = document.getElementById('msg');
 let msgT = 0; const say = t => { msgEl.textContent = t; msgEl.style.opacity = 1; msgT = 2.4; };
 
@@ -75,7 +79,7 @@ renderer.xr.enabled = true;
 document.body.prepend(canvas);
 let pixel = !QS.has('nopixel');                 // PC: draw at half resolution, upscale with crisp pixels
 function setRes() {
-  renderer.setPixelRatio(pixel ? 0.5 : Math.min(devicePixelRatio, 1.5));
+  renderer.setPixelRatio(pixel ? (TOUCHDEV ? 0.6 : 0.5) : Math.min(devicePixelRatio, 1.5));
   renderer.setSize(innerWidth, innerHeight);
   canvas.style.imageRendering = pixel ? 'pixelated' : 'auto';
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
@@ -103,7 +107,7 @@ const hemi = new THREE.HemisphereLight(0xc3cedb, 0x7a7266, 1.7); scene.add(hemi)
 const sun = new THREE.DirectionalLight(0xffe3c4, 2.2), az = 240 * Math.PI / 180, el = 30 * Math.PI / 180;
 const sunDir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
 sun.position.copy(sunDir).multiplyScalar(320); sun.target.position.set(0, 0, 0);
-sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+sun.castShadow = true; sun.shadow.mapSize.set(TOUCHDEV ? 1024 : 2048, TOUCHDEV ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -150, right: 150, top: 150, bottom: -150, near: 10, far: 700 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06;
 scene.add(sun, sun.target);
@@ -369,8 +373,9 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
-document.getElementById('go').onclick = () => { document.getElementById('start').style.display = 'none'; canvas.requestPointerLock(); audioOn(); };
-canvas.addEventListener('click', () => { if (!renderer.xr.isPresenting) canvas.requestPointerLock(); audioOn(); });
+document.getElementById('go').onclick = () => { document.getElementById('start').style.display = 'none'; if (TOUCHDEV) { TOUCH.start(); showHud = false; hud.style.display = 'none'; try { document.documentElement.requestFullscreen?.(); } catch { } } else canvas.requestPointerLock(); audioOn(); };
+if (TOUCHDEV) document.getElementById('go').textContent = 'Play (touch)';
+canvas.addEventListener('click', () => { if (!renderer.xr.isPresenting && !TOUCHDEV) canvas.requestPointerLock(); audioOn(); });
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; });
 addEventListener('mousemove', e => {
   if (!locked) return;
@@ -388,7 +393,7 @@ vrBtn.onclick = async () => {
   await renderer.xr.setSession(s);
   document.getElementById('start').style.display = 'none';
 };
-renderer.xr.addEventListener('sessionstart', () => { camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0); rig.rotation.set(0, PL.yaw, 0); });
+renderer.xr.addEventListener('sessionstart', () => { TOUCH?.hide(); camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0); rig.rotation.set(0, PL.yaw, 0); });
 renderer.xr.addEventListener('sessionend', () => { rig.rotation.set(0, 0, 0); camera.fov = 70; camera.zoom = 1; setRes(); });
 for (let i = 0; i < 2; i++) {
   const c = renderer.xr.getController(i); rig.add(c); XR.ctrl.push(c);
@@ -401,6 +406,8 @@ world.step();                                                            // (sce
 const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt);     // atmosphere: light shafts, dust, footsteps, wind, water, birds, bells
 const BOATS = makeBoats(THREE, scene, P);                                // boats moored at the wharves
 const SHOP = makeShops(THREE, scene, camera, P, T, { bell, coin });       // keepers, hours, prices, wallet, bag
+const TOUCH = makeTouch({ canvas, use, time: () => say(DAY.cycleSpeed()), bag: () => say(SHOP.bagText()), shopOpen: () => !!SHOP.S.open, buy: () => say(SHOP.buy()), move: d => SHOP.move(d), close: () => SHOP.close(),
+  look: (dx, dy) => { PL.yaw -= dx * 0.006; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - dy * 0.006)); } });   // phone controls
 const FURN = makeFurniture(THREE, scene, P, T);                          // blade signs, street plaques, letter boxes, the Morris column, bicycles
 const NIGHT = makeNight(THREE, scene, P, T);                            // lit windows, lamp pools and halos
 const DAY = makeDay(THREE, { scene, sun, hemi, sky: SKY, renderer, M, lampGlass, vibes: VIBES, rig });   // Friday 2 October 2026 from 06:30: the sun, the light, the bells
@@ -440,9 +447,10 @@ function step(dt) {
         if (SHOP.S.open) { const st = Math.abs(ay) > 0.6 ? Math.sign(ay) : 0; if (st && st !== XR.sel) SHOP.move(st); XR.sel = st; if (gp.buttons[1]?.pressed) SHOP.close(); }
       }
     }
-  } else if ((locked || QS.has('auto')) && !SHOP.S.open) {
-    const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
-    const r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+  } else if ((locked || QS.has('auto') || TOUCH.T.on) && !SHOP.S.open) {
+    let f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+    let r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+    if (TOUCH.T.on) { f -= TOUCH.T.y; r += TOUCH.T.x; if (TOUCH.T.run || Math.hypot(TOUCH.T.x, TOUCH.T.y) > 0.97) speed = 2.6; }
     const s = Math.sin(PL.yaw), c = Math.cos(PL.yaw);
     wish.set(-s * f + c * r, 0, -c * f - s * r); rowF = f; rowR = r;
     if (keys.has('ShiftLeft') || keys.has('ShiftRight')) speed = 2.6;
@@ -477,7 +485,7 @@ function step(dt) {
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
   M.water.userData.u.uTime.value += dt; BOATS.update(dt, M.water.userData.u.uTime.value);
   FURN.update(dt, M.water.userData.u.uTime.value); SHOP.update(dt, PL.pos, DAY.D.min, insideOf(PL.pos.x, PL.pos.z), say); LOCK.update(dt, PL.pos); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
-  nearDoor();
+  nearDoor(); TOUCH.update();
   LIFE.update(dt, PL.pos, speed > 2 && wish.lengthSq() > 0.1);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   DAY.update(dt); NIGHT.update(dt, PL.pos, DAY.night(), DAY.D.min, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);

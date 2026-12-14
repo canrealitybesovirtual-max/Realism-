@@ -1,0 +1,43 @@
+// Cendrevoir: phone and tablet controls. A thumb stick bottom left walks (push it far to run); drag anywhere on the
+// right of the screen to look; buttons on the right: USE (doors, counters, the boat, the lock posts), TIME (speed),
+// BAG. While a shop's panel is open the buttons become up / down / BUY / CLOSE. Rowing: the stick rows and turns.
+
+export function makeTouch(o) {
+  const T = { on: false, x: 0, y: 0, run: false };
+  const css = `.tc{position:fixed;z-index:5;touch-action:none;user-select:none;-webkit-user-select:none}
+    #tcStick{left:4vmin;bottom:5vmin;width:30vmin;height:30vmin;max-width:190px;max-height:190px;border-radius:50%;background:rgba(20,24,28,.32);border:2px solid rgba(236,232,223,.35)}
+    #tcKnob{position:absolute;left:50%;top:50%;width:42%;height:42%;margin:-21% 0 0 -21%;border-radius:50%;background:rgba(236,232,223,.55)}
+    .tcb{right:4vmin;width:17vmin;height:17vmin;max-width:96px;max-height:96px;border-radius:50%;background:rgba(20,24,28,.45);border:2px solid rgba(236,232,223,.45);color:#ece8df;font:700 13px/1 system-ui,sans-serif;display:flex;align-items:center;justify-content:center}
+    .tcb:active{background:rgba(217,164,65,.6)}`;
+  let built = false, el = {};
+  function build() {
+    if (built) return; built = true;
+    const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+    const mk = (id, cls, html = '') => { const d = document.createElement('div'); d.id = id; d.className = 'tc ' + cls; d.innerHTML = html; document.body.appendChild(d); return d; };
+    el.stick = mk('tcStick', '', '<div id="tcKnob"></div>'); el.knob = el.stick.firstChild;
+    const btn = (id, label, bottom, right, fn) => { const b = mk(id, 'tcb', label); b.style.bottom = bottom; if (right) b.style.right = right; b.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); fn(b); }, { passive: false }); return b; };
+    el.use = btn('tcUse', 'USE', '6vmin', '4vmin', () => o.shopOpen() ? o.buy() : o.use());
+    el.time = btn('tcTime', 'TIME', '26vmin', '4vmin', () => o.shopOpen() ? o.move(-1) : o.time());
+    el.bag = btn('tcBag', 'BAG', '6vmin', '24vmin', () => o.shopOpen() ? o.close() : o.bag());
+    el.run = btn('tcRun', 'RUN', '26vmin', '24vmin', b => { if (o.shopOpen()) { o.move(1); return; } T.run = !T.run; b.style.background = T.run ? 'rgba(217,164,65,.55)' : ''; });
+    // the stick
+    let sid = null, cx = 0, cy = 0;
+    el.stick.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0], r = el.stick.getBoundingClientRect(); sid = t.identifier; cx = r.left + r.width / 2; cy = r.top + r.height / 2; moveStick(t); }, { passive: false });
+    const moveStick = t => { const r = el.stick.getBoundingClientRect().width / 2, dx = t.clientX - cx, dy = t.clientY - cy, l = Math.hypot(dx, dy), k = Math.min(1, l / r) / (l || 1);
+      T.x = dx * k; T.y = dy * k; el.knob.style.transform = `translate(${T.x * r * 0.6}px,${T.y * r * 0.6}px)`; };
+    addEventListener('touchmove', e => { for (const t of e.changedTouches) { if (t.identifier === sid) moveStick(t); else if (t.identifier === lid) look(t); } }, { passive: false });
+    const end = e => { for (const t of e.changedTouches) { if (t.identifier === sid) { sid = null; T.x = T.y = 0; el.knob.style.transform = ''; } if (t.identifier === lid) lid = null; } };
+    addEventListener('touchend', end); addEventListener('touchcancel', end);
+    // look: drag on the canvas (anywhere not on a control)
+    let lid = null, lx = 0, ly = 0;
+    o.canvas.addEventListener('touchstart', e => { e.preventDefault(); if (lid !== null) return; const t = e.changedTouches[0]; lid = t.identifier; lx = t.clientX; ly = t.clientY; }, { passive: false });
+    const look = t => { o.look(t.clientX - lx, t.clientY - ly); lx = t.clientX; ly = t.clientY; };
+    labels();
+  }
+  function labels() { if (!built) return; const s = o.shopOpen(); el.use.textContent = s ? 'BUY' : 'USE'; el.time.textContent = s ? '▲' : 'TIME'; el.bag.textContent = s ? 'CLOSE' : 'BAG'; el.run.textContent = s ? '▼' : 'RUN'; }
+  function start() { T.on = true; build(); for (const k in el) if (el[k]?.style && k !== 'knob') el[k].style.display = ''; }
+  function hide() { if (!built) return; for (const k in el) if (el[k]?.style && k !== 'knob') el[k].style.display = 'none'; }
+  let last = null;
+  function update() { const s = o.shopOpen(); if (s !== last) { last = s; labels(); } }
+  return { T, start, hide, update };
+}
