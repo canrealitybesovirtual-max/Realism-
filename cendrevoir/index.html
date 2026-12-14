@@ -35,7 +35,7 @@
   <h1>Cendrevoir-sur-Val</h1>
   <h2>Step 1 of 10 · the first town, blocked out</h2>
   <p>The whole canal town from the plan: quays and wharves, three bridges you can walk under, wharf stairs, the lock, Le Petrin Square and its bell tower, Cotswold Lane, Old Well Court, Misty Avenue to the yellow villa, and the Belvedere terrace. Buildings are plain blocks for now; the 16 doors are marked. Walk it and tell me what feels wrong.</p>
-  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · mouse look · <kbd>1</kbd>–<kbd>5</kbd> quay, square, Cotswold Lane, avenue, Belvedere · <kbd>P</kbd> pixel view on/off · <kbd>H</kbd> stats</p>
+  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · mouse look · <kbd>1</kbd>–<kbd>5</kbd> quay, square, Cotswold Lane, avenue, Belvedere · <kbd>P</kbd> pixel view on/off · <kbd>O</kbd> film look · <kbd>H</kbd> stats</p>
   <p>Friday 2 October 2026 from 06:30: <kbd>T</kbd> time speed · <kbd>[</kbd> <kbd>]</kbd> half an hour back / on · <kbd>E</kbd> at a counter: buy · <kbd>B</kbd> your bag. Quest: left stick walk (click it to run), right stick turn, Y time speed.</p>
   <p>Phone: left thumb stick walk (push it all the way to run), drag to look; USE / TIME / BAG / RUN buttons.</p>
   <div class="row"><button id="go">Walk (computer)</button><button id="vr" class="alt">Enter VR</button></div>
@@ -61,6 +61,7 @@ import { makeNight } from './nightlights.mjs';
 import { makeFurniture } from './furniture.mjs';
 import { makeShops } from './shops.mjs';
 import { makeTouch } from './touch.mjs';
+import { makePost } from './post.mjs';
 
 const QS = new URLSearchParams(location.search);
 const TOUCHDEV = QS.has('touch') || (matchMedia('(pointer: coarse)').matches && 'ontouchstart' in window);   // a phone or tablet
@@ -369,6 +370,7 @@ addEventListener('keydown', e => {
   if (e.code === 'BracketLeft') say(DAY.jump(-30));
   if (e.code === 'BracketRight') say(DAY.jump(30));
   if (e.code === 'KeyH') { showHud = !showHud; hud.style.display = showHud ? '' : 'none'; }
+  if (e.code === 'KeyO') { POST.on = !POST.on; say(POST.on ? 'Film look on' : 'Film look off'); }
   if (e.code === 'KeyP') { pixel = !pixel; setRes(); say(pixel ? 'Pixel view on' : 'Pixel view off'); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -410,6 +412,7 @@ const TOUCH = makeTouch({ canvas, use, time: () => say(DAY.cycleSpeed()), bag: (
   look: (dx, dy) => { PL.yaw -= dx * 0.006; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - dy * 0.006)); } });   // phone controls
 const FURN = makeFurniture(THREE, scene, P, T);                          // blade signs, street plaques, letter boxes, the Morris column, bicycles
 const NIGHT = makeNight(THREE, scene, P, T);                            // lit windows, lamp pools and halos
+const POST = makePost(THREE, renderer); POST.on = !QS.has('nopost');      // grade, vignette, 15-bit dither, grain (not in the headset)
 const DAY = makeDay(THREE, { scene, sun, hemi, sky: SKY, renderer, M, lampGlass, vibes: VIBES, rig });   // Friday 2 October 2026 from 06:30: the sun, the light, the bells
 const LOCK = makeLock(THREE, scene, P, M, { creak: VIBES.creak, clank: VIBES.clank, roar: VIBES.roar });   // the working lock
 const ROW = makeRowing(THREE, scene, P, BOATS, { splash: VIBES.splash, bump: VIBES.bump, creak: VIBES.creak }, LOCK);   // the hire rowboat you can take out
@@ -489,12 +492,12 @@ function step(dt) {
   LIFE.update(dt, PL.pos, speed > 2 && wish.lengthSq() > 0.1);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   DAY.update(dt); NIGHT.update(dt, PL.pos, DAY.night(), DAY.D.min, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
-  if (!window.__noRender) renderer.render(scene, camera);           // (tests step the world without drawing)
+  if (!window.__noRender) { const nk = DAY.night(); POST.U.uNight.value = nk; POST.U.uWarm.value = Math.max(0, 1 - Math.abs(DAY.D.el - 6) / 10) * (1 - nk); POST.render(scene, camera, dt); }           // (tests step the world without drawing)
   fpsN++; fpsT += dt; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.style.opacity = 0;
   const here = whereIs(PL.pos.x, PL.pos.z, PL.pos.y); if (whereEl.textContent !== here) whereEl.textContent = here;
   const ck = DAY.label() + ' \u00b7 ' + SHOP.euro(SHOP.S.wallet); if (clockEl.textContent !== ck) clockEl.textContent = ck;
-  if (showHud && !xr) hud.textContent = `draws ${renderer.info.render.calls} · tris ${(renderer.info.render.triangles / 1000).toFixed(1)}k · ${fps.toFixed(0)} fps${pixel ? ' · pixel view' : ''}\n` +
+  if (showHud && !xr) hud.textContent = `draws ${POST.stat.calls} · tris ${(POST.stat.triangles / 1000).toFixed(1)}k · ${fps.toFixed(0)} fps${pixel ? ' · pixel view' : ''}\n` +
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 renderer.setAnimationLoop(frame);

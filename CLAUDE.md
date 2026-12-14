@@ -4015,3 +4015,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: weathering (soot, grime, moss; headset check needed)
 - tex.mjs weathering(THREE, M, P): one onBeforeCompile per material kind (world position / normal, 1/16 m pixel snap, value noise). Walls (brick, quay, stone, plaster, sandstone): rain-splash grime and green near the ground, vertical rain streaks, canal slime band and tide mark on quay walls, moss on wall tops. Roofs (roof, glaze): moss on north slopes, lichen spots, soot mottling. Ground (setts, flags, wharf): dirt and damp patches. Terrain heights from a 128 px DataTexture (uTer), so grime follows the ground. No extra draws or textures per object.
+
+## Cendrevoir: film look (post pass; ?nopost, O toggles; computer and phone only)
+- post.mjs makePost: the scene is drawn linear / HDR (half-float when the GPU can render to it) into a target the size of the drawing buffer; one quad grades it (split toning, warmer at golden hour, +7 % saturation, a Purkinje shift toward blue-grey in the dark at night), adds a lens vignette, runs three's ACES + sRGB chunks, then 15-bit colour through a 4x4 Bayer dither with fine grain (PS1 look, no sky banding). One extra pass at the pixel-view resolution; never in the headset (renders straight there). HUD counts come from the scene pass (POST.stat).
