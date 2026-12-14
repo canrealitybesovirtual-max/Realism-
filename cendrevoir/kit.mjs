@@ -193,7 +193,8 @@ export function buildHouses(A, cols, plots, doors, H) {
     const y0 = p.under > 0 ? p.under : yb;
     if (blind) H.obox(A, wall, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, y0, e, col, blind + (p.under > 0 ? 'b' : ''));
     else if (p.under > 0) H.obox(A, wall, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, y0, e, col, 'b');
-    colBox(cols, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, y0, e, 'building ' + p.id);
+    const IN = P.INTERIORS.find(i => i.plot === p.id);          // a room behind the shopfront: interior.mjs builds its walls and colliders
+    if (!IN) colBox(cols, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, y0, e, 'building ' + p.id);
 
     // ---- facades
     for (const fc of facadeFaces) {
@@ -402,15 +403,19 @@ export function buildHouses(A, cols, plots, doors, H) {
           for (const [a, b] of spans) {
             abox('paint', F, a, b, h.y0, yS, gz - 0.04, gz + 0.04, fcol, 'ot');
             const n = Math.max(1, Math.round((b - a) / 1.3));
-            aquad('pane', F, a, b, yS, yT, gz, WHITE);
+            if (IN) q4('glazing', F, [a, yS, gz], [a, yT, gz], [b, yT, gz], [b, yS, gz], WHITE, F.out); else aquad('pane', F, a, b, yS, yT, gz, WHITE);
             for (let k = 1; k < n; k++) { const s = a + (b - a) * k / n; abox('paint', F, s - 0.035, s + 0.035, yS, yT, gz, gz + 0.06, fcol, 'olr'); }
           }
-          aquad('pane', F, h.s0, h.s1, yT + 0.06, h.y1, gz, WHITE);                              // transom lights
+          if (IN) q4('glazing', F, [h.s0, yT + 0.06, gz], [h.s0, h.y1, gz], [h.s1, h.y1, gz], [h.s1, yT + 0.06, gz], WHITE, F.out);
+          else aquad('pane', F, h.s0, h.s1, yT + 0.06, h.y1, gz, WHITE);                              // transom lights
           abox('paint', F, h.s0, h.s1, yT, yT + 0.06, gz, gz + 0.06, fcol, 'otb');
           abox('paint', F, ds0 - 0.05, ds0, h.y0, yT, gz, gz + 0.06, fcol, 'olr'); abox('paint', F, ds1, ds1 + 0.05, h.y0, yT, gz, gz + 0.06, fcol, 'olr');
           const yD = Math.max(h.y0, levels[0].y);
-          aquad('door', F, ds0, ds1, yD, yD + 0.9, gz - 0.02, fcol); aquad('pane', F, ds0 + 0.1, ds1 - 0.1, yD + 0.9, yT - 0.1, gz - 0.02, WHITE);
-          aquad('paint', F, ds0, ds0 + 0.1, yD + 0.9, yT, gz - 0.015, fcol); aquad('paint', F, ds1 - 0.1, ds1, yD + 0.9, yT, gz - 0.015, fcol); aquad('paint', F, ds0, ds1, yT - 0.1, yT, gz - 0.015, fcol);
+          if (IN) H.shops?.set(p.id, { p, F, h, gz, ds0, ds1, yS, yT, yD, fcol, spans, y0, e, floor: levels[0].y, ceil: levels[0].y + levels[0].h });   // the leaf opens (index.html)
+          else {
+            aquad('door', F, ds0, ds1, yD, yD + 0.9, gz - 0.02, fcol); aquad('pane', F, ds0 + 0.1, ds1 - 0.1, yD + 0.9, yT - 0.1, gz - 0.02, WHITE);
+            aquad('paint', F, ds0, ds0 + 0.1, yD + 0.9, yT, gz - 0.015, fcol); aquad('paint', F, ds1 - 0.1, ds1, yD + 0.9, yT, gz - 0.015, fcol); aquad('paint', F, ds0, ds1, yT - 0.1, yT, gz - 0.015, fcol);
+          }
           if (yD > h.y0 + 0.01) {
             fbox('stone', F, ds0, ds1, h.y0, yD, gz - 0.02, d + 0.3, C('#9a968c'), 'olrt');
             const c0 = F.W(h.door, 0, (gz + d + 0.3) / 2);

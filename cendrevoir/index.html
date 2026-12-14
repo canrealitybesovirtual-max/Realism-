@@ -108,7 +108,8 @@ for (const b of T.parts.values()) {
   g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3));
   g.computeBoundingSphere();
   const m = new THREE.Mesh(g, M[b.mat]);
-  m.castShadow = !NO_CAST.has(b.mat); m.receiveShadow = b.mat !== 'hills';
+  const inside = b.mat.startsWith('i_') || b.mat === 'glazing';
+  m.castShadow = !NO_CAST.has(b.mat) && !inside; m.receiveShadow = b.mat !== 'hills' && !inside;
   m.matrixAutoUpdate = false; m.updateMatrix();
   scene.add(m);
 }
@@ -189,6 +190,55 @@ for (const c of T.colliders) {
   else d = RAPIER.ColliderDesc.trimesh(c.v, c.i);
   world.createCollider(d, ground);
 }
+// ---------------------------------------------------------------- interior doors (step 9): hinged leaves that swing in
+// Painted frame, a kick panel, a glass light and a brass push bar; a kinematic body follows the leaf. E / the trigger
+// opens or closes it; walking into a shut leaf pushes it open; the closer shuts it after you have gone. A shop bell rings.
+const LEAVES = [];
+let actx = null;
+function bell() {
+  try {
+    actx ??= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume();
+    const t = actx.currentTime, out = actx.createGain(); out.gain.value = 0.18; out.connect(actx.destination);
+    for (const [f, d, a] of [[2093, 0, 1], [3136, 0, 0.5], [2349, 0.13, 0.8], [3520, 0.13, 0.4]]) {     // a two-strike shop bell
+      const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = f * (1 + (Math.random() - 0.5) * 0.004); o.type = 'sine';
+      g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(a, t + d + 0.004); g.gain.exponentialRampToValueAtTime(0.001, t + d + 1.3);
+      o.connect(g).connect(out); o.start(t + d); o.stop(t + d + 1.4);
+    }
+  } catch { /* no audio: silent */ }
+}
+for (const I of T.interiors) {
+  const L = I.leaf, col = new THREE.Color().setRGB(...L.col), paint = new THREE.MeshLambertMaterial({ color: col }), brass = new THREE.MeshLambertMaterial({ color: 0xb8923e });
+  const glass = new THREE.MeshLambertMaterial({ color: 0xaebbc2, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
+  const g = new THREE.Group(), w = L.w, h = L.h, t = 0.045, add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); };
+  add(new THREE.BoxGeometry(0.1, h, t), paint, 0.05, h / 2, 0); add(new THREE.BoxGeometry(0.1, h, t), paint, w - 0.05, h / 2, 0);
+  add(new THREE.BoxGeometry(w - 0.2, L.glass[0], t), paint, w / 2, L.glass[0] / 2, 0); add(new THREE.BoxGeometry(w - 0.2, h - L.glass[1], t), paint, w / 2, (h + L.glass[1]) / 2, 0);
+  add(new THREE.PlaneGeometry(w - 0.2, L.glass[1] - L.glass[0]), glass, w / 2, (L.glass[0] + L.glass[1]) / 2, 0);
+  for (const z of [-0.06, 0.06]) add(new THREE.BoxGeometry(0.6, 0.035, 0.035), brass, w / 2, 1.0, z);
+  const base = Math.atan2(-L.along[1], L.along[0]);                       // local +x along the leaf, hinge to latch
+  const sgn = Math.sign(Math.cos(base + 1) * L.inward[0] - Math.sin(base + 1) * L.inward[1]) || 1;   // the way that turns the latch inward
+  g.position.set(...L.hinge); g.rotation.y = base; scene.add(g);
+  const q0 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), base);
+  const rb = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(...L.hinge).setRotation({ x: q0.x, y: q0.y, z: q0.z, w: q0.w }));
+  world.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, h / 2, 0.03).setTranslation(w / 2, h / 2, 0), rb);
+  LEAVES.push({ I, L, g, rb, base, sgn, ang: 0, want: 0, openT: 0, mid: [L.hinge[0] + L.along[0] * w / 2, L.hinge[2] + L.along[1] * w / 2] });
+}
+const _lq = new THREE.Quaternion();
+function toggleLeaf(D, open = D.want === 0) { if (open && D.want === 0) bell(); D.want = open ? 1.75 : 0; D.openT = 0; }
+function nearLeaf(r = 2.2) { let best = null, bd = r; for (const D of LEAVES) { const d = Math.hypot(D.mid[0] - PL.pos.x, D.mid[1] - PL.pos.z); if (d < bd) { bd = d; best = D; } } return best; }
+function stepLeaves(dt) {
+  for (const D of LEAVES) {
+    const dx = PL.pos.x - D.mid[0], dz = PL.pos.z - D.mid[1], dist = Math.hypot(dx, dz);
+    // walking into the shut leaf pushes it open (either side)
+    if (D.want === 0 && dist < 0.75 && wish.lengthSq() > 0.04 && (wish.x * -dx + wish.z * -dz) > 0) toggleLeaf(D, true);
+    // the closer: shut again once nobody is in its swing for a while
+    if (D.want > 0) { const hx = PL.pos.x - D.L.hinge[0], hz = PL.pos.z - D.L.hinge[2]; if (Math.hypot(hx, hz) > D.L.w + 0.6) { if ((D.openT += dt) > 4) D.want = 0; } else D.openT = 0; }
+    const sp = D.want > D.ang ? 2.2 : 1.6; D.ang += Math.sign(D.want - D.ang) * Math.min(Math.abs(D.want - D.ang), sp * dt);
+    const y = D.base + D.sgn * D.ang; D.g.rotation.y = y;
+    D.rb.setNextKinematicRotation(_lq.setFromAxisAngle(yUp, y));
+  }
+}
+function insideOf(x, z) { return T.interiors.find(I => x > I.rect[0] && x < I.rect[2] && z > I.rect[1] && z < I.rect[3]); }
+
 const PL = { pos: new THREE.Vector3(), vy: 0, yaw: 0, pitch: 0, eye: 1.65 };
 const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
 const pcol = world.createCollider(RAPIER.ColliderDesc.capsule(0.55, 0.28).setTranslation(0, 0.84, 0), body);
@@ -212,6 +262,7 @@ teleport(P.START.at[0], P.START.at[1], P.START.at[2]);
 // ---------------------------------------------------------------- where am I / nearest door
 const DOORS = T.doors;
 function whereIs(x, z, y) {
+  const I = insideOf(x, z); if (I) return I.name;
   if (y < -1.5) return 'Wharf, ' + (z < 0 ? 'north' : 'south') + ' side';
   for (const s of P.SPACES) if (s.kind !== 'garden' && P.inRect(s.rect, x, z)) return s.name;
   for (const w of P.WAYS) if (P.inWay(w, x, z)) return w.name;
@@ -226,7 +277,7 @@ function nearDoor() {
     const dy = (d.level === 'wharf' ? P.CANAL.yWharf : 0) - PL.pos.y; if (Math.abs(dy) > 1.5) continue;
     const dd = Math.hypot(d.p[0] - PL.pos.x, d.p[1] - PL.pos.z); if (dd < bd) { bd = dd; best = d; }
   }
-  if (best !== lastDoor) { lastDoor = best; if (best) say(best.name + ' (opens in a later step)'); }
+  if (best !== lastDoor) { lastDoor = best; if (best) say(best.name + (LEAVES.some(D => D.L.door === best.id) ? (renderer.xr.isPresenting ? ' (trigger: open the door)' : ' (E: open the door)') : ' (opens in a later step)')); }
 }
 
 // ---------------------------------------------------------------- input: computer
@@ -235,6 +286,7 @@ addEventListener('keydown', e => {
   keys.add(e.code);
   const pl = P.PLACES.find(p => e.code === 'Digit' + p.key);
   if (pl) { teleport(pl.at[0], pl.at[1], pl.at[2]); say(pl.name); }
+  if (e.code === 'KeyE') { const D = nearLeaf(); if (D) toggleLeaf(D); }
   if (e.code === 'KeyH') { showHud = !showHud; hud.style.display = showHud ? '' : 'none'; }
   if (e.code === 'KeyP') { pixel = !pixel; setRes(); say(pixel ? 'Pixel view on' : 'Pixel view off'); }
 });
@@ -253,6 +305,7 @@ const vrBtn = document.getElementById('vr'), XR = { ctrl: [], turnArmed: true };
 if (!navigator.xr) { vrBtn.disabled = true; vrBtn.textContent = 'VR not available'; }
 else navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (!ok) { vrBtn.disabled = true; vrBtn.textContent = 'VR not available'; } });
 vrBtn.onclick = async () => {
+  try { actx ??= new (window.AudioContext || window.webkitAudioContext)(); } catch { }
   const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
   renderer.xr.setReferenceSpaceType('local-floor');
   await renderer.xr.setSession(s);
@@ -290,6 +343,7 @@ function step(dt) {
           rig.position.sub(head).applyAxisAngle(yUp, a).add(head); rig.rotation.y += a;
         }
         if (Math.abs(ax) < 0.3) XR.turnArmed = true;
+        const trig = !!gp.buttons[0]?.pressed; if (trig && !XR.trig) { const D = nearLeaf(); if (D) toggleLeaf(D); } XR.trig = trig;
       }
     }
   } else if (locked || QS.has('auto')) {
@@ -304,6 +358,7 @@ function step(dt) {
   desired.copy(wish).multiplyScalar(speed * dt);
   if (xr) { headW(head); desired.x += head.x - PL.pos.x; desired.z += head.z - PL.pos.z; }
   PL.vy = Math.max(PL.vy - 9.81 * dt, -20); desired.y = PL.vy * dt;
+  stepLeaves(dt);
   kcc.computeColliderMovement(pcol, desired);
   const mv = kcc.computedMovement();
   if (kcc.computedGrounded()) PL.vy = 0;
@@ -323,7 +378,7 @@ function step(dt) {
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 renderer.setAnimationLoop(frame);
-window.__cdv = { P, T, PL, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__cdv = { P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

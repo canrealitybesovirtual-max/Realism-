@@ -21,7 +21,7 @@ Order changed by the owner on 6 Dec 2026 (church, scale, props and mountains com
 6. **Light and weather**: sky and sun, the three moods (Bleak Mist, Slate Dusk, Foggy Night), fog slider, drizzle, texel-stable light, lit windows, lamp pools and halos, mist banks.
 7. **Street furniture**: lamps, bollards, benches, railings, signs, post box, bikes (instanced).
 8. **Canal life**: water surface, moored boats, the rowboat, the working lock, cellar doors on the wharf.
-9. **Café Le Pétrin**: first interior, doors that open, the pastry case and window table.
+9. **Café Le Pétrin** (first part done when pushed, started early at the owner's request): first interior, doors that open, the pastry case and window table.
 10. **Calendar and time**: Friday 2 October 2026 from 06:30, real sunset, bells and the Angelus.
 11. **Shops**: hours, staff, 2026 prices, wallet, bag.
 12. **Residents**: 19 people and 6 cats on daily routines.

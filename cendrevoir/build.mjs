@@ -5,11 +5,12 @@
 import * as P from './plan.mjs';
 import { buildChurch } from './church.mjs';
 import { buildHouses } from './kit.mjs';
+import { buildInterior } from './interior.mjs';
 
 const { CANAL, BRIDGES, BRIDGE, STAIRS, STAIR, TOWN, PARK, PARK_STAIR, FEATURES } = P;
 
 // metres per texture repeat; the canvases in tex.mjs are 32 px per metre
-export const TILE = { setts: 2, flags: 2, grass: 2, wharf: 2, brick: 2, quay: 2, stone: 4, plaster: 2, roof: 2, door: 2, metal: 2, wood: 2, bed: 4, water: 4, far: 8, hills: 64, sandstone: 4, glaze: 3.75, glass: 2, louvre: 1, openwork: 2 };
+export const TILE = { i_floor: 1, i_wall: 2, i_wood: 2, i_zinc: 2, i_plain: 1, glazing: 2, setts: 2, flags: 2, grass: 2, wharf: 2, brick: 2, quay: 2, stone: 4, plaster: 2, roof: 2, door: 2, metal: 2, wood: 2, bed: 4, water: 4, far: 8, hills: 64, sandstone: 4, glaze: 3.75, glass: 2, louvre: 1, openwork: 2 };
 
 const CHUNK_W = 80, CHUNK_D = 100;
 export function chunkOf(x, z) {
@@ -33,18 +34,20 @@ class Acc {
     nx /= l; ny /= l; nz /= l;
     if (face && nx * face[0] + ny * face[1] + nz * face[2] < 0) { const t = b; b = c; c = t; nx = -nx; ny = -ny; nz = -nz; }
     const B = this.bucket(mat, chunk ?? chunkOf((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3)), T = TILE[mat] || 2;
-    for (const v of [a, b, c]) { B.p.push(v[0], v[1], v[2]); B.n.push(nx, ny, nz); const [s, t] = uvOf(v, nx, ny, nz); B.u.push(s / T, t / T); B.c.push(col[0], col[1], col[2]); }
+    for (const v of [a, b, c]) { B.p.push(v[0], v[1], v[2]); B.n.push(nx, ny, nz); const [s, t] = uvOf(v, nx, ny, nz); B.u.push(s / T, t / T); this.col(B, col, v, nx, ny, nz); }
     this.tris++;
   }
+  // vertex colour; with a `shade` hook set (interiors: baked light) the colour is lit per vertex
+  col(B, col, v, nx, ny, nz) { if (this.shade) { const k = this.shade(v, nx, ny, nz); B.c.push(col[0] * k[0], col[1] * k[1], col[2] * k[2]); } else B.c.push(col[0], col[1], col[2]); }
   quad(mat, a, b, c, d, col, face, chunk) { this.tri(mat, a, b, c, col, face, chunk); this.tri(mat, a, c, d, col, face, chunk); }
   // a triangle with given texture coordinates (atlas parts: the house kit)
-  triUV(mat, a, b, c, ta, tb, tc, col = WHITE, face = null) {
+  triUV(mat, a, b, c, ta, tb, tc, col = WHITE, face = null, chunk = null) {
     let ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz); if (l < 1e-9) return;
     nx /= l; ny /= l; nz /= l;
     if (face && nx * face[0] + ny * face[1] + nz * face[2] < 0) { let t = b; b = c; c = t; t = tb; tb = tc; tc = t; nx = -nx; ny = -ny; nz = -nz; }
-    const B = this.bucket(mat, chunkOf((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3));
-    for (const [v, t] of [[a, ta], [b, tb], [c, tc]]) { B.p.push(v[0], v[1], v[2]); B.n.push(nx, ny, nz); B.u.push(t[0], t[1]); B.c.push(col[0], col[1], col[2]); }
+    const B = this.bucket(mat, chunk ?? chunkOf((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3));
+    for (const [v, t] of [[a, ta], [b, tb], [c, tc]]) { B.p.push(v[0], v[1], v[2]); B.n.push(nx, ny, nz); B.u.push(t[0], t[1]); this.col(B, col, v, nx, ny, nz); }
     this.tris++;
   }
 }
@@ -457,8 +460,9 @@ export function buildTown(THREE) {
   buildBridges(A, cols, THREE);
   buildStairs(A, cols);
   buildWaterGates(A, cols, plots);
-  const placed = buildHouses(A, cols, plots, doors, { hexRGB, colBox, obox, abox, cyl, cone });
+  const shops = new Map(), placed = buildHouses(A, cols, plots, doors, { hexRGB, colBox, obox, abox, cyl, cone, shops });
   buildChurch(A, cols, THREE, { colBox });
+  const interiors = P.INTERIORS.map(I => buildInterior(A, cols, I, shops.get(I.plot), { hexRGB, colBox })).filter(Boolean);
   buildPavements(A, cols, plots);
   buildWalls(A, cols, plots);
   buildFeatures(A, cols, doors.filter(d => !placed.has(d.id)), plots);
@@ -475,5 +479,5 @@ export function buildTown(THREE) {
   for (const b of P.BINS) cols.push({ t: 'box', c: [b.p[0], 0.45, b.p[1]], h: [0.2, 0.45, 0.2], yaw: 0, tag: 'bin' });
   for (const b of P.BIKE_STANDS) cols.push({ t: 'box', c: [b.p[0], 0.4, b.p[1]], h: b.along === 'z' ? [0.03, 0.4, 0.4] : [0.4, 0.4, 0.03], yaw: 0, tag: 'bike stand' });
   for (const l of P.LAMPS) cols.push({ t: 'box', c: [l.p[0], P.terrainY(l.p[0], l.p[1]) + 1.5, l.p[1]], h: [0.09, 1.5, 0.09], yaw: 0, tag: 'lamp' });
-  return { parts: A.parts, tris: A.tris, colliders: cols, plots, doors };
+  return { parts: A.parts, tris: A.tris, colliders: cols, plots, doors, interiors };
 }

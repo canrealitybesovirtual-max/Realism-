@@ -60,6 +60,9 @@ export const ROUTES = (() => {
     ['porte-cochere into Cour Ouest', [0, 52], [[-32, 52]], [-0.05, 0.2]],
     ['avenue through the villa gate to its door', [0, 30], [[0, 84], [0, 87.8]], [-0.05, 0.2]],
     ['kerb up onto the quay pavement', [-40, -14], [[-40, -19.5]], [0.08, 0.2]],
+    // through the cafe's door (the leaf is a moving body in the game: open here) to the counter, round the tables
+    ['into Cafe Le Petrin to the counter', [-12, -55.5], [[-15.6, -55.5], [-17.2, -55.5], [-19.5, -55.0], [-26.2, -55.0], [-26.2, -53.0]], [0.28, 0.36]],
+    ['behind the cafe counter', [-17.5, -55.5], [[-24.5, -55], [-26.5, -55], [-26.5, -51.0], [-28.3, -51.0], [-28.3, -56]], [0.28, 0.36]],
   ];
 })();
 

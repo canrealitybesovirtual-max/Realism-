@@ -290,6 +290,39 @@ export const DOORS = [
   { id: 'brasserie', name: 'Brasserie du Quai', p: [34, 21], n: N, kind: 'shop' },
 ];
 
+// ---------------------------------------------------------------- interiors (step 9)
+// Rooms behind a door, laid out in shop coordinates: s along the shopfront (the kit's face frame: for the cafe
+// s runs north to south), d = metres in from the outer wall face, y above the room's floor. The plot's
+// ground floor becomes a hollow room (wall 0.3 m; the shopfront glazing is the front wall); upper floors stay solid.
+// Real sizes: counter 1.05-1.10 m with a zinc top, bistro tables 0.72-0.76 m, chair seats 0.44-0.48 m,
+// banquette seat 0.45 m, aisles 0.9 m and more. The door leaf (1.05 m) swings in; its hinge is on hinge side.
+export const INTERIORS = [{
+  id: 'cafe', plot: 'cafe-petrin', door: 'cafe', name: 'Cafe Le Petrin', wall: 0.3, hinge: -1,
+  counter: { s: [-5.2, 3.5], d: 11.0, deep: 0.65, h: 1.08 },          // zinc-topped bar, walk round its south end
+  backbar: { d: 12.95, h: 0.92, shelves: [1.55, 1.95, 2.35] },          // back counter, espresso machine, bottle shelves
+  pastryCase: { s: [-4.35, -1.75], h: 0.44, deep: 0.55 },               // on the counter, two glass tiers of pastries
+  banquette: { s: -5.2, d: [2.0, 8.4], deep: 0.55, seat: 0.45, back: 1.0 },
+  tables: [
+    { s: -3.0, d: 0.86, kind: 'round', chairs: ['n', 's'], window: true, deco: 'flowers' },   // the window table
+    { s: 3.1, d: 0.86, kind: 'round', chairs: ['n', 's'], window: true, deco: 'cups' },
+    { s: -4.25, d: 3.0, kind: 'square', chairs: ['s'], deco: 'paper' },
+    { s: -4.25, d: 5.2, kind: 'square', chairs: ['s'], deco: 'cups' },
+    { s: -4.25, d: 7.4, kind: 'square', chairs: ['s'] },
+    { s: -1.5, d: 4.4, kind: 'round', chairs: ['in', 'out'], deco: 'croissant' },
+    { s: -1.5, d: 6.9, kind: 'round', chairs: ['in', 'out'] },
+    { s: 2.7, d: 3.4, kind: 'round', chairs: ['n', 's', 'in'], deco: 'cups' },
+    { s: 2.7, d: 6.0, kind: 'round', chairs: ['n', 's', 'out'] },
+    { s: 2.7, d: 8.5, kind: 'round', chairs: ['n', 's'] },
+  ],
+  lamps: [[-3.0, 0.86], [3.1, 0.86], [-4.0, 3.0], [-4.0, 5.2], [-4.0, 7.4], [-1.5, 4.4], [-1.5, 6.9], [2.7, 3.4], [2.7, 6.0], [2.7, 8.5], [-3.0, 11.3], [-0.2, 11.3], [2.4, 11.3]],
+  beams: { step: 1.0, w: 0.18, h: 0.22 }, wainscot: 1.15,
+  doors: [{ wall: 'back', s: 4.3, w: 0.9, h: 2.1, sign: 'CUISINE' }, { wall: 'right', d: 9.9, w: 0.8, h: 2.05, sign: 'WC' }],
+  mirror: { d: [2.3, 8.1], y: [1.35, 2.45] }, menu: { wall: 'right', d: 7.9, y: 1.55, w: 1.0, h: 1.25 }, clock: { wall: 'right', d: 4.5, y: 2.75 },
+  coat: [1.45, 0.5], plants: [[4.65, 0.55], [-4.75, 9.6]],
+}];
+// the cafe's chalkboard (2026 prices in euros; the shops step uses the same list)
+export const CAFE_MENU = [['CAFE', '2,20'], ['CREME', '3,80'], ['CHOCOLAT', '4,20'], ['THE', '3,50'], ['CROISSANT', '1,40'], ['PAIN CHOCO', '1,60'], ['KOUGLOF', '3,50'], ['TARTE', '4,50']];
+
 // Places the 1-5 keys jump to (and the start), [x, z, yaw] with yaw 0 = looking north (-z).
 export const PLACES = [
   { key: 1, id: 'start', name: 'Quai Nord, by your flat', at: [-39.6, -19.1, -Math.PI / 2] },
