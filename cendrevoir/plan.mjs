@@ -59,6 +59,8 @@ export const MARKET_LISTS = {
 };
 export const MARKET_NAMES = { veg: 'Vegetables', fruit: 'Fruit', cheese: 'Fromages', pumpkin: 'Courges', flowers: 'Fleurs', bread: 'Pain', mushroom: 'Champignons', honey: 'Miel' };
 // the Belvedere's formal parterre on the terrace top: a gravel ground, four beds edged with clipped box, a cross of walks; the four firs stand in the gravel strip along the wall
+// flags on white poles in the Villa Jaune's garden, west of the turret path, flying over the parvis (flags.mjs)
+export const FLAGS = [{ p: [-12.4, 87.6], h: 8, flag: 'fr' }, { p: [-9.8, 87.6], h: 8, flag: 'eu' }, { p: [-7.2, 87.6], h: 8, flag: 'als' }];
 export const PARTERRE = { y: 9, gravel: [-11.5, -120.8, 11.5, -106.2], beds: [[-10, -117.9, -2.3, -115], [2.3, -117.9, 10, -115], [-10, -112.6, -2.3, -107.6], [2.3, -112.6, 10, -107.6]], hedge: { h: 0.42, w: 0.34 }, viewing: [-10.75, -110.2], telescope: [10.75, -110.2] };
 export const PARK = { x0: -52, x1: 18, z0: -122.2, z1: -86, top: 9, tx: 12, zFoot: -88, zTop: -106, rampX: -50, rampFoot: -96, rampTop: -104, eastFall: 4 };
 const sstep = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));

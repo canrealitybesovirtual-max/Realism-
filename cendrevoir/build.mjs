@@ -735,5 +735,6 @@ export function buildTown(THREE) {
   for (const e of P.PROPS) { const h = P.PROP_BOX[e.m]; if (!h || e.wall) continue;
     cols.push({ t: 'box', c: [e.p[0], (e.y ?? P.terrainY(e.p[0], e.p[1])) + (e.dy || 0) + h[1], e.p[1]], h, yaw: e.yaw || 0, tag: e.m }); }
   for (const l of P.LAMPS) cols.push({ t: 'box', c: [l.p[0], P.terrainY(l.p[0], l.p[1]) + 1.5, l.p[1]], h: [0.09, 1.5, 0.09], yaw: 0, tag: 'lamp' });
+  for (const f of P.FLAGS ?? []) { const gy = P.terrainY(f.p[0], f.p[1]); colBox(cols, f.p[0], f.p[1], 1, 0, 0.06, 0.06, gy, gy + f.h, 'flagpole'); }   // flag poles
   return { parts: A.parts, tris: A.tris, colliders: cols, plots, doors, interiors, chimneys, windows, houseDoors, shopFronts, awnings, shutters, surf: SURF_OUT };
 }
