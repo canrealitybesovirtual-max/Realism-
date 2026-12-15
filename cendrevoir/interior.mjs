@@ -534,7 +534,7 @@ export function buildInterior(A, cols, I, S, H) {
         gq([xa, h + gh, gz0 + 0.18], [xa, h + gh, gz1], [xb, h + gh, gz1], [xb, h + gh, gz0 + 0.18]);
         for (const x of [xa, xb]) gq([x, h + 0.04, gz0], [x, h + gh, gz0 + 0.18], [x, h + gh, gz1], [x, h + 0.04, gz1]);
         gq([xa, h + 0.22, gz0 + 0.12], [xa, h + 0.22, gz1], [xb, h + 0.22, gz1], [xb, h + 0.22, gz0 + 0.12]);
-        box(T, 'i_plain', xa, xb, h + gh, h + gh + 0.02, gz0 + 0.18, gz1, BRASS, 'tz');
+        box(T, 'i_plain', xa, xb, h + gh, h + gh + 0.02, gz0 + 0.18, gz0 + 0.21, BRASS, 'tzZ'); box(T, 'i_plain', xa, xb, h + gh, h + gh + 0.02, gz1 - 0.03, gz1, BRASS, 'tzZ');   // the brass edges of the glass top
         const kinds = it.glass.goods === 'choco' ? ['pral:#3a1e14', 'pral:#6a3a22', 'pral:#e8d8b8', 'pral:#4a2618', 'pral:#8a5a32'] : it.glass.goods === 'cheese' ? ['comte', 'munster', 'tomme', 'saucisson', 'chevre', 'comte'] : ['croissant', 'painchoc', 'tarte:#d8a850', 'eclair', 'tarte:#a8283a', 'macarons', 'kouglof', 'tarte:#e2cc4a'];
         let k = 0;
         for (const [yy, zz] of [[h + 0.04, gz0 + 0.2], [h + 0.22, gz0 + 0.33]]) for (let x = xa + 0.18; x < xb - 0.12; x += 0.36) {
@@ -707,6 +707,15 @@ export function buildInterior(A, cols, I, S, H) {
           cyl(T, 'i_plain', x, cz, 0.0135, 0.0135, y + hh * 0.86, y + hh, 4, C(rnd() < 0.5 ? '#b81a2a' : '#c8a040'), '');
           box(T, 'i_plain', x - 0.026, x + 0.026, y + hh * 0.18, y + hh * 0.42, cz - 0.04, cz - 0.036, C('#f0e8d4'), 'z');
           x += 0.095; }
+        return;
+      }
+      if (kind === 'wheels') {                                            // whole cheeses maturing on the boards: big wheels, tommes, small rounds
+        let x = xa + 0.05;
+        while (x < xb - 0.1) { const t = rnd(), r = t < 0.35 ? 0.18 : t < 0.7 ? 0.11 : 0.06, hh = Math.min(room - 0.02, t < 0.35 ? 0.1 : t < 0.7 ? 0.08 : 0.04), col = C(t < 0.35 ? '#c8984a' : t < 0.7 ? (rnd() < 0.5 ? '#9a8a70' : '#d89a3a') : '#efe6d0');
+          if (x + 2 * r > xb) break;
+          const n = t < 0.7 ? 1 + Math.floor(rnd() * 2) : 1;
+          for (let k = 0; k < n && (k + 1) * hh < room; k++) cyl(T, 'i_plain', x + r, za + Math.min(r + 0.02, (zb - za) / 2), r, r * 0.98, y + k * hh, y + (k + 1) * hh - 0.004, 10, k ? mulc(col, 0.92) : col, 't');
+          x += 2 * r + 0.03; }
         return;
       }
       if (kind === 'tabac' || kind === 'choco') {                       // cigarette packs in rows (the tabac's wall), or ribboned chocolate boxes stacked

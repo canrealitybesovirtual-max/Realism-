@@ -322,6 +322,7 @@ export const DOORS = [
   { id: 'coiffeur', name: 'Salon de coiffure (barber)', p: [-16, -65], n: E, kind: 'shop' },
   { id: 'galerie', name: "Galerie d'art (gallery)", p: [-74, 39.3], n: Wd, kind: 'shop' },
   { id: 'creperie', name: "Creperie Ty Breizh", p: [-54.1, -21], n: S, kind: 'shop' },
+  { id: 'fromagerie', name: "Fromagerie (cheese shop)", p: [-46.7, -21], n: S, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -919,6 +920,19 @@ INTERIORS.push({
     { k: 'frame', s: -3.89, d: 6.6, y: 1.5, w: 1.0, h: 0.7, face: '+s', pic: 'harbour' },
   ],
 });
+// The fromagerie on Quai Nord: grey flags, white faience, a cold counter of Munster, Comte and chevres under glass, wheels maturing on oak boards to the ceiling.
+INTERIORS.push({
+  id: 'fromagerie', type: 'shop', plot: 'quai-n2.3', door: 'fromagerie', name: "Fromagerie", wall: 0.3, hinge: -1, back: 8.0, floor: 'i_flags', wallCol: '#eceae2', ceilCol: '#f2f0e8', dado: 'tile', wainscot: 1.3, tileCol: '#f2f2ec', frieze: '#3a5a3a', beams: { step: 1.1, w: 0.16, h: 0.18 }, lampKind: 'shade', lampDrop: 0.8, lampK: 0.55,
+  lamps: [[0, 2.4], [-1.0, 5.2], [1.2, 5.6]],
+  doors: [{ wall: 'back', s: 2.2, w: 0.85, h: 2.05, sign: 'CAVE' }],
+  fit: [
+    { k: 'counter', s: -0.2, d: 5.4, w: 4.2, dp: 0.75, h: 0.95, face: '-d', top: 'marble', col: '#3a5a3a', glass: { x: [-1.9, 1.0], h: 0.4, goods: 'cheese' }, on: [['scale', 1.5], ['till', 1.6]] },
+    { k: 'shelves', s: -0.6, d: 7.8, w: 3.6, dp: 0.4, h: 2.5, face: '-d', levels: 6, goods: 'wheels' },
+    { k: 'shelves', s: -2.73, d: 2.8, w: 2.8, dp: 0.44, h: 2.3, face: '+s', levels: 5, goods: 'wheels' },
+    { k: 'shelves', s: 2.75, d: 2.8, w: 2.2, dp: 0.4, h: 2.0, face: '-s', levels: 4, goods: 'wine' },
+    { k: 'hang', s: -0.2, d: 6.6, y: 2.25, w: 2.6, dp: 0.1, h: 0.5, face: '-d' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -990,6 +1004,7 @@ export const SHOPS = {
   galerie: { keeper: 'Ines', title: 'Galerie', hours: [[11, 19]], sun: [[14, 18]], list: [['CATALOGUE', '18,00'], ['AFFICHE', '12,00'], ['CARTE ART', '2,50'], ['GRAVURE SIGNEE', '120,00']], col: '#1a1a1a', apron: '#1a1a1a', hair: '#2a1e18', woman: true },
   orangerie: { keeper: 'Claire', title: "L'Orangerie", hours: [[9, 22]], sun: [[10, 20]], list: 15, col: '#e8e4d8', apron: '#8aa07a', hair: '#a8742e', woman: true },
   creperie: { keeper: 'Gwen', title: 'Creperie Ty Breizh', hours: [[11.5, 22]], sun: [[11.5, 21]], list: [['CREPE SUCRE', '3,50'], ['CREPE CHOCOLAT', '5,00'], ['GALETTE COMPLETE', '9,50'], ['GALETTE CHEVRE', '10,50'], ['BOLEE DE CIDRE', '3,80'], ['CAFE', '2,20']], col: '#2a4a6a', apron: '#efe8dc', hair: '#a8742e', woman: true },
+  fromagerie: { keeper: 'Monsieur Kuntz', title: 'Fromagerie', hours: [[8.5, 12.5], [15, 19]], sat: [[8, 13], [15, 18]], sun: [[9, 12]], list: [['MUNSTER', '6,90'], ['COMTE 200G', '7,20'], ['TOMME', '5,80'], ['CHEVRE', '4,50'], ['BEURRE', '3,40'], ['CREME', '2,90']], col: '#f2f2ec', apron: '#3a5a3a', hair: '#8a8a86', woman: false },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 
