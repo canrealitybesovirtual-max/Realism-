@@ -4284,3 +4284,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Boucherie (quai-n2.5): meat under the counter glass (glass goods 'meat': steaks, chops, sausage coils, terrine, roast), hams on the rail, butcher's block (new kind 'block').
 - Office de tourisme (quai-n3.1): leaflet racks (press option leaflets), canal chart, globe, counter, bench.
 - Glacier (quai-s1.1): ice cream in steel tubs under the counter glass (glass goods 'glace'), marble tables, rattan chairs, palm.
+- Patisserie Hansi (quai-s2.0): pastry case, cakes under domes, boxes, window tables.
