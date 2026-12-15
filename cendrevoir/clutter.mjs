@@ -89,6 +89,21 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
         grates.push({ x, z, y: P.terrainY(x, z), yaw: Math.atan2(ux, uz) }); } } }
   inst(new THREE.PlaneGeometry(0.32, 0.6).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: gt, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), grates,
     (t, pp, qq, ss) => { pp.set(t.x, t.y + 0.005, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(1, 1, 1); }, null, false);
+
+  // ------------------------------------------------ cast-iron manhole covers down the middle of the streets, every 30-40 m
+  const MHC = document.createElement('canvas'); MHC.width = MHC.height = 32; const mh = MHC.getContext('2d');
+  mh.fillStyle = '#2a2a2a'; mh.beginPath(); mh.arc(16, 16, 15.5, 0, 6.3); mh.fill(); mh.strokeStyle = '#4a4a48'; mh.lineWidth = 2; mh.beginPath(); mh.arc(16, 16, 13, 0, 6.3); mh.stroke();
+  mh.strokeStyle = '#3e3e3c'; mh.lineWidth = 1; for (let k = -10; k <= 10; k += 4) { mh.beginPath(); mh.moveTo(16 + k, 4); mh.lineTo(16 + k, 28); mh.stroke(); mh.beginPath(); mh.moveTo(4, 16 + k); mh.lineTo(28, 16 + k); mh.stroke(); }
+  mh.fillStyle = '#5a5a56'; mh.font = 'bold 6px sans-serif'; mh.textAlign = 'center'; mh.fillText('EAUX', 16, 18);
+  const mhTex = new THREE.CanvasTexture(MHC); mhTex.magFilter = THREE.NearestFilter; mhTex.colorSpace = THREE.SRGBColorSpace;
+  const holes = [];
+  for (const w of P.WAYS) { if (w.kind === 'passage' || w.kind === 'path' || w.kind === 'alley' || !(w.w > 5)) continue;
+    for (let i = 0; i + 1 < w.pts.length; i++) { const [a, b] = [w.pts[i], w.pts[i + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 12) continue;
+      for (let t = 9 + hs(a[0], b[1]) * 10; t < L - 6; t += 30 + hs(t, a[0]) * 10) { const x = a[0] + (b[0] - a[0]) * t / L + (hs(t, 3) - 0.5) * 1.2, z = a[1] + (b[1] - a[1]) * t / L;
+        if (Math.abs(z) < P.CANAL.wharf + 1 || PL.some(pl => P.inObb(pl, x, z, 0.5)) || P.BRIDGES?.some?.(br => Math.abs(x - (br.x ?? 1e9)) < 6)) continue;
+        holes.push({ x, z, y: P.terrainY(x, z) + 0.006, yaw: hs(x, z) * 6.28 }); } } }
+  inst(new THREE.CircleGeometry(0.33, 12).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: mhTex, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), holes,
+    (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(1, 1, 1); }, null, false);
   // ------------------------------------------------ posters on blank wall
   const PO = [['CONCERT', 'Orgue', 'Saint-Val · 10 oct.', '#2c3e6a', '#f2e8d0'], ['FÊTE DU VIN', '2026', 'Haut-Val · 17-18 oct.', '#7a1f2a', '#f4d98a'], ['CINÉMA', 'Le Lumière', 'ce soir 20h30', '#1d1d1d', '#e8c04a'],
     ['CHAT PERDU', 'Minou, tigré', 'tél. 03 89 ..', '#f2f0ea', '#222'], ['ÉLECTIONS', 'municipales', '2026', '#1f4a8a', '#ffffff'], ['BAL', 'des pompiers', 'samedi 21h', '#c25a1f', '#fff4e0']];
@@ -448,5 +463,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
         transformed += normal * sw * 0.22 * aHang * aHang; transformed.y += abs(sw) * 0.08 * aHang * aHang;`); };
     cm.customProgramCacheKey = () => 'cloth1';
     const cmesh = new THREE.Mesh(cg, cm); cmesh.castShadow = true; cmesh.receiveShadow = true; cmesh.frustumCulled = false; scene.add(cmesh); }
-  return { night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  return { night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }
