@@ -236,6 +236,62 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   if (awGeo.length) {
     const am = new THREE.Mesh(mergeGeometries(awGeo), new THREE.MeshLambertMaterial({ map: awTex, alphaTest: 0.5, side: THREE.DoubleSide })); am.castShadow = am.receiveShadow = true; scene.add(am);
     const mm = new THREE.Mesh(mergeGeometries(awMetal), lam(0x3a3c3e)); mm.castShadow = true; mm.receiveShadow = true; scene.add(mm); }
+
+  // ------------------------------------------------ the Friday market (plan MARKET): trestle tables under striped canopies
+  // Each stall: a 2.7 x 1 m table on trestles with a cloth to the ground in front, four poles, a canopy sloping back
+  // with a valance (the awning canvas), its goods: crates of produce tilted to the aisle (a painted top in each), pumpkins
+  // and squashes, cheese wheels, bread in baskets, honey jars, potted chrysanthemums; spare crates stacked behind.
+  const MK = { stalls: 0 };
+  if (P.MARKET?.length) {
+    const GC = document.createElement('canvas'); GC.width = 32 * 8; GC.height = 32; const gq = GC.getContext('2d');
+    const GOODS = [['#b8322a', '#d8a030', 3.4], ['#b8b048', '#8a9a30', 3.2], ['#4a2a5a', '#6a3a7a', 2.2], ['#a8865a', '#8a6a44', 3.6], ['#5a8a3a', '#a8c870', 5], ['#d86a1a', '#e88a2a', 1.6], ['#7a5232', '#b08a5a', 3.8], ['#3a2a4a', '#5a3a6a', 2.6]];   // apples, pears, grapes, potatoes, cabbages, carrots, ceps, plums
+    GOODS.forEach(([a, b, r], i) => { const x0 = i * 32; gq.fillStyle = '#3a2a1c'; gq.fillRect(x0, 0, 32, 32);
+      for (let k = 0; k < 120; k++) { const x = x0 + 2 + R(i, k) * 28, y = 2 + R(k, i + 3) * 28; gq.fillStyle = R(k, i) < 0.5 ? a : b; gq.beginPath();
+        if (i === 5) gq.ellipse(x, y, 1.3, 4, R(i, k + 1) * 3, 0, 6.28); else gq.arc(x, y, r * (0.8 + R(k, 1) * 0.4), 0, 6.28); gq.fill();
+        gq.fillStyle = 'rgba(255,255,255,0.25)'; gq.fillRect(x - 1, y - 1, 1, 1); } });
+    const goodsTex = new THREE.CanvasTexture(GC); goodsTex.magFilter = THREE.NearestFilter; goodsTex.colorSpace = THREE.SRGBColorSpace;
+    const KIND_GOODS = { veg: [3, 4, 5], fruit: [0, 1, 2, 7], mushroom: [6, 6, 3], pumpkin: [4], cheese: [], bread: [], flowers: [], honey: [] };
+    const wood = [], metal = [], cloth = [], canopy = [], goods = [], solid = [], pots2 = [];
+    const col3 = (g, c) => { const n = g.attributes.position.count, a = new Float32Array(n * 3), cc2 = new THREE.Color(c); for (let i = 0; i < n; i++) a.set([cc2.r, cc2.g, cc2.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+    const CLOTH = ['#e8e2d0', '#2f5a3e', '#8a2a2a', '#28406a', '#d8c8a0', '#5a4a6a'];
+    P.MARKET.forEach((m, si) => {
+      const M4 = new THREE.Matrix4().makeRotationY(m.face > 0 ? 0 : Math.PI).setPosition(m.x, P.terrainY(m.x, m.z), m.z);   // local: front looks +z, x along the table
+      const put = (arr, g) => arr.push((g.index ? g.toNonIndexed() : g).applyMatrix4(M4));
+      const B = (w, h, d, x, y, z, rx = 0) => new THREE.BoxGeometry(w, h, d).rotateX(rx).translate(x, y, z);
+      put(wood, B(2.7, 0.04, 1.0, 0, 0.86, 0));                                                         // the board
+      for (const x of [-1.05, 1.05]) for (const sz of [-1, 1]) put(wood, B(0.05, 0.9, 0.05, x, 0.43, sz * 0.38, sz * 0.12));   // trestle legs splayed
+      const cc0 = CLOTH[Math.floor(R(si, 91) * CLOTH.length)];
+      put(cloth, col3(B(2.74, 0.8, 0.01, 0, 0.45, 0.51), cc0)); put(cloth, col3(B(2.74, 0.012, 1.04, 0, 0.885, 0), cc0));   // the cloth, over the board and down the front
+      for (const [x, z, h] of [[-1.4, 0.55, 2.35], [1.4, 0.55, 2.35], [-1.4, -0.75, 2.1], [1.4, -0.75, 2.1]]) put(metal, B(0.035, h, 0.035, x, h / 2, z));   // poles
+      const pal = Math.floor(R(si, 92) * AWP.length), pq = (A, Bq, Cq, D, ci) => { const P4 = [A, Bq, Cq, D], uv = [[0, 1], [1, 1], [1, 0], [0, 0]].map(([u, v]) => [(ci + u) / (AWP.length * 2), v]);
+        const pos = [], uvs = []; for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...P4[i]); uvs.push(...uv[i]); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.computeVertexNormals(); return g; };
+      for (let k = 0; k < 5; k++) { const x0 = -1.5 + k * 0.6, x1 = x0 + 0.6;
+        put(canopy, pq([x0, 2.1, -0.85], [x1, 2.1, -0.85], [x1, 2.37, 0.7], [x0, 2.37, 0.7], pal * 2)); put(canopy, pq([x0, 2.37, 0.7], [x1, 2.37, 0.7], [x1, 2.15, 0.7], [x0, 2.15, 0.7], pal * 2 + 1)); }
+      const kinds = KIND_GOODS[m.kind] ?? [];
+      if (kinds.length) for (let c = 0; c < 4; c++) for (let r2 = 0; r2 < 2; r2++) {   // crates on the table, the front row tilted to the aisle
+        const gi = kinds[(c + r2 * 2 + si) % kinds.length], x = -0.98 + c * 0.65, z = r2 ? -0.2 : 0.22, y = 0.88 + (r2 ? 0.12 : 0), rx = 0.28;
+        put(wood, new THREE.BoxGeometry(0.56, 0.2, 0.38).translate(0, 0.1, 0).rotateX(rx).translate(x, y, z));   // the crate and its heaped produce, tilted together
+        const top = new THREE.PlaneGeometry(0.52, 0.34).rotateX(-Math.PI / 2).translate(0, 0.215, 0).rotateX(rx).translate(x, y, z), uv = top.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setX(i, (gi + uv.getX(i)) / 8); put(goods, top); }
+      if (m.kind === 'pumpkin') for (let k = 0; k < 14; k++) { const x = -1.1 + (k % 7) * 0.36 + R(k, si) * 0.06, z = k < 7 ? 0.25 : -0.2, r3 = 0.13 + R(si, k) * 0.07;
+        put(solid, col3(new THREE.IcosahedronGeometry(r3, 1).scale(1, 0.72, 1).translate(x, 0.88 + r3 * 0.72, z), R(k, 7) < 0.7 ? '#d8701e' : (R(k, 8) < 0.5 ? '#b89a3a' : '#5a7a3a')));
+        if (k < 5) put(solid, col3(new THREE.IcosahedronGeometry(0.22, 1).scale(1, 0.7, 1).translate(-1.0 + k * 0.5, 0.15, 0.85), '#c8661c')); }   // big ones on the ground in front
+      if (m.kind === 'cheese') for (let k = 0; k < 9; k++) { const x = -1.0 + (k % 5) * 0.48, z = k < 5 ? 0.2 : -0.22, r3 = 0.15 + R(k, si) * 0.06, h = k % 3 ? 0.08 : 0.16;
+        put(solid, col3(new THREE.CylinderGeometry(r3, r3, h, 10).translate(x, 0.88 + h / 2, z), k % 4 === 0 ? '#c88a3a' : '#e0c070')); }
+      if (m.kind === 'bread') for (let k = 0; k < 4; k++) { const x = -0.95 + k * 0.63; put(wood, B(0.5, 0.12, 0.36, x, 0.95, 0.05));
+        for (let j = 0; j < 4; j++) put(solid, col3(new THREE.IcosahedronGeometry(0.06, 1).scale(k % 2 ? 1 : 3.6, 0.8, 1).translate(x + (k % 2 ? (j - 1.5) * 0.11 : 0), 1.05, -0.08 + j * 0.07), j % 2 ? '#b8782e' : '#a8682a')); }
+      if (m.kind === 'honey') for (let k = 0; k < 24; k++) put(solid, col3(new THREE.CylinderGeometry(0.04, 0.04, 0.11, 6).translate(-1.1 + (k % 12) * 0.2, 0.94, k < 12 ? 0.25 : 0.0), k % 5 ? '#c88a20' : '#a8681a'));
+      if (m.kind === 'flowers') for (let k = 0; k < 10; k++) { const lx = -1.05 + (k % 5) * 0.52, lz = k < 5 ? 0.22 : -0.22, wv = new THREE.Vector3(lx, 0.88, lz).applyMatrix4(M4);
+        pots2.push({ x: wv.x, y: wv.y, z: wv.z, size: 0.95, yaw: R(k, si) * 6.28, c: ['#c84a6a', '#e8d8c8', '#d8902a', '#8a5ab8', '#b8282a'][(k + si) % 5] }); }
+      for (let k = 0; k < 3; k++) put(wood, B(0.56, 0.3, 0.38, -0.9 + k * 0.6, 0.15 + (k === 1 ? 0.3 : 0), -0.62));   // spare crates behind
+      MK.stalls++; });
+    const add = (gs, mat, cast = true) => { if (!gs.length) return; const me = new THREE.Mesh(mergeGeometries(gs), mat); me.castShadow = cast; me.receiveShadow = true; scene.add(me); };
+    add(wood, lam(0x8a6a48)); add(metal, lam(0x3a3c3e)); add(cloth, new THREE.MeshLambertMaterial({ vertexColors: true })); add(solid, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    add(canopy, new THREE.MeshLambertMaterial({ map: awTex, alphaTest: 0.5, side: THREE.DoubleSide })); add(goods, new THREE.MeshLambertMaterial({ map: goodsTex }), false);
+    inst(potGeo, potMat, pots2, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(0.7); }, (t, c) => c.set('#b4643e'));
+    inst(plantGeo.gera, plantMat, pots2, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(0.7); }, (t, c) => c.setRGB(0.85, 0.9, 0.85));
+    inst(flowerGeo, plantMat, pots2, (t, pp, qq, ss) => { pp.set(t.x, t.y - 0.02, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(0.85); }, (t, c) => c.set(t.c), false);
+  }
   // ------------------------------------------------ washing lines across the courtyards
   // Lines from wall to wall (a pulley on a bracket each end) at first- or second-floor height, sagging 2-3 %; the
   // clothes pegged along them hang on the line's curve and swing in the wind (vertex shader, more toward the hem).
@@ -297,5 +353,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
         transformed += normal * sw * 0.22 * aHang * aHang; transformed.y += abs(sw) * 0.08 * aHang * aHang;`); };
     cm.customProgramCacheKey = () => 'cloth1';
     const cmesh = new THREE.Mesh(cg, cm); cmesh.castShadow = true; cmesh.receiveShadow = true; cmesh.frustumCulled = false; scene.add(cmesh); }
-  return { update: dt => { clothU.uT.value += dt; }, parterre, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  return { update: dt => { clothU.uT.value += dt; }, parterre, market: MK, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }

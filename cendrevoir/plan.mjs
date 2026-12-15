@@ -42,6 +42,10 @@ export const stairRun = () => (STAIR.risers - 1) * STAIR.tread;
 // down its south face to the square, and a long grassy ramp falling west along the wall to street level
 // at x -50 ("a grassy ramp up to a park hill"), reached from Cotswold Lane by the Montee du Belvedere.
 // East of the terrace the hill drops in a short bank.
+// the Friday market in Place du Marche: two rows of stalls either side of an aisle at z -54.5, fronts to the aisle
+// (face +1: the front looks +z), each a trestle table under a striped canopy; kind = what it sells
+export const MARKET = [[54, 'veg'], [57.6, 'fruit'], [61.2, 'cheese'], [64.8, 'pumpkin'], [68.4, 'flowers'], [72, 'bread'], [75.6, 'mushroom'], [79.2, 'veg']].map(([x, k]) => ({ x, z: -58.5, face: 1, kind: k }))
+  .concat([[54, 'flowers'], [57.6, 'pumpkin'], [61.2, 'fruit'], [64.8, 'veg'], [68.4, 'honey'], [72, 'fruit'], [75.6, 'cheese'], [79.2, 'mushroom']].map(([x, k]) => ({ x, z: -50.5, face: -1, kind: k })));
 // the Belvedere's formal parterre on the terrace top: a gravel ground, four beds edged with clipped box, a cross of walks; the four firs stand in the gravel strip along the wall
 export const PARTERRE = { y: 9, gravel: [-11.5, -120.8, 11.5, -106.2], beds: [[-10, -117.9, -2.3, -115], [2.3, -117.9, 10, -115], [-10, -112.6, -2.3, -107.6], [2.3, -112.6, 10, -107.6]], hedge: { h: 0.42, w: 0.34 } };
 export const PARK = { x0: -52, x1: 18, z0: -122.2, z1: -86, top: 9, tx: 12, zFoot: -88, zTop: -106, rampX: -50, rampFoot: -96, rampTop: -104, eastFall: 4 };
