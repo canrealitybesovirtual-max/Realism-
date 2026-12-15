@@ -405,6 +405,30 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
         transformed += vec3(x, -3.88 + 0.008 * sin(uT * 1.3 + aF.x), aF.y + 0.15 * sin(uT * 0.1 + aF.w * 9.0));`); };
   flInst.material.customProgramCacheKey = () => 'floatleaf1';
   flInst.frustumCulled = false; flInst.receiveShadow = true; scene.add(flInst);
+
+  // ------------------------------------------------ courtyards: firewood stacked against a wall under a lean-to, wheelie bins
+  const LOGC = document.createElement('canvas'); LOGC.width = LOGC.height = 32; const lg = LOGC.getContext('2d');   // log ends in a stack
+  lg.fillStyle = '#2a1e14'; lg.fillRect(0, 0, 32, 32);
+  for (let k = 0; k < 40; k++) { const x = 2 + R(k, 121) * 28, y = 2 + R(k, 122) * 28, r = 2.2 + R(k, 123) * 1.6; lg.fillStyle = R(k, 124) < 0.5 ? '#b08a5a' : '#c09a68'; lg.beginPath(); lg.arc(x, y, r, 0, 6.3); lg.fill();
+    lg.strokeStyle = '#7a5a38'; lg.beginPath(); lg.arc(x, y, r * 0.5, 0, 6.3); lg.stroke(); lg.fillStyle = '#5a3e24'; lg.fillRect(x - 0.5, y - 0.5, 1, 1); }
+  const logTex = new THREE.CanvasTexture(LOGC); logTex.magFilter = THREE.NearestFilter; logTex.colorSpace = THREE.SRGBColorSpace; logTex.wrapS = logTex.wrapT = THREE.RepeatWrapping;
+  const stacks = [], bins = [], Ycy = [];
+  for (const sp of P.SPACES.filter(q => q.kind === 'court')) { const [x0, z0, x1, z1] = sp.rect;
+    const walls = [[x0, (z0 + z1) / 2, 1, 0, z1 - z0], [x1, (z0 + z1) / 2, -1, 0, z1 - z0], [(x0 + x1) / 2, z0, 0, 1, x1 - x0], [(x0 + x1) / 2, z1, 0, -1, x1 - x0]];   // inner faces, normal into the court
+    let n = 0;
+    for (let k = 0; k < 4 && n < 2; k++) { const [wx, wz, nx, nz, L] = walls[(k + Math.floor(hs(x0, z1) * 4)) % 4], tx = -nz, tz = nx;
+      for (const u of [-0.32, 0.3]) { const off = u * L, cx = wx + tx * off + nx * 0.25, cz = wz + tz * off + nz * 0.25;
+        if (!PL.some(pl => P.inObb(pl, cx - nx * 0.5, cz - nz * 0.5)) || doorsAll.some(dd => { const dp = dd.p ?? (dd.o ? [dd.o[0] + dd.r[0] * (dd.s0 + dd.s1) / 2, dd.o[1] + dd.r[1] * (dd.s0 + dd.s1) / 2] : null); return dp && Math.hypot(dp[0] - cx, dp[1] - cz) < 2.4; })) continue;
+        if (n === 0) stacks.push({ x: cx, z: cz, y: P.terrainY(cx, cz), yaw: Math.atan2(nx, nz) }); else bins.push({ x: cx, z: cz, y: P.terrainY(cx, cz), yaw: Math.atan2(nx, nz) });
+        n++; if (n >= 2) break; } } }
+  if (stacks.length) { const sp2 = (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(1, 1, 1); };
+    const lgG = new THREE.BoxGeometry(1.7, 1.15, 0.42).translate(0, 0.575, 0.05), uvL = lgG.attributes.uv; for (let i = 0; i < uvL.count; i++) uvL.setXY(i, uvL.getX(i) * 2.2, uvL.getY(i) * 1.5);   // the stack, log ends out
+    inst(lgG, new THREE.MeshLambertMaterial({ map: logTex }), stacks, sp2);
+    inst(mergeGeometries([new THREE.BoxGeometry(1.95, 0.03, 0.7).rotateX(0.32).translate(0, 1.38, 0.08).toNonIndexed(), ...[-0.9, 0.9].map(x => new THREE.BoxGeometry(0.06, 1.45, 0.06).translate(x, 0.72, 0.36).toNonIndexed())]),   // tin lean-to and two posts
+      lam(0x5a5650), stacks, sp2); }
+  if (bins.length) { const binG = mergeGeometries([new THREE.BoxGeometry(0.58, 0.95, 0.72).translate(0, 0.475, 0).toNonIndexed(), new THREE.BoxGeometry(0.62, 0.05, 0.78).translate(0, 0.97, 0.02).toNonIndexed(), new THREE.CylinderGeometry(0.1, 0.1, 0.06, 8).rotateZ(Math.PI / 2).translate(0, 0.1, -0.38).toNonIndexed()]);
+    const pairs = bins.flatMap(t => [0, 1].map(k => ({ ...t, x: t.x + Math.cos(t.yaw) * (k ? 0.36 : -0.36), z: t.z - Math.sin(t.yaw) * (k ? 0.36 : -0.36), k })));   // household waste and recycling
+    inst(binG, lam(0xffffff), pairs, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw + Math.PI + (hs(t.x, t.k) - 0.5) * 0.3); ss.set(1, 1, 1); }, (t, c) => c.set(t.k ? '#c8a828' : '#2e5a3a')); }
   // ------------------------------------------------ washing lines across the courtyards
   // Lines from wall to wall (a pulley on a bracket each end) at first- or second-floor height, sagging 2-3 %; the
   // clothes pegged along them hang on the line's curve and swing in the wind (vertex shader, more toward the hem).
@@ -466,5 +490,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
         transformed += normal * sw * 0.22 * aHang * aHang; transformed.y += abs(sw) * 0.08 * aHang * aHang;`); };
     cm.customProgramCacheKey = () => 'cloth1';
     const cmesh = new THREE.Mesh(cg, cm); cmesh.castShadow = true; cmesh.receiveShadow = true; cmesh.frustumCulled = false; scene.add(cmesh); }
-  return { night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  return { night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }

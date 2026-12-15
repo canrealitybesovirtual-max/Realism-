@@ -4177,3 +4177,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Manhole covers (clutter.mjs): 15 cast-iron covers (EAUX, grid pattern, canvas) down the middle of the wider streets every 30-40 m, flush with the setts, off the canal band; one draw.
 - Posters are one instanced draw (atlas cell per instance in the shader) instead of one per design.
 - Interiors after dark (daytime.mjs): lamp-lit, warmer (red up, blue down) and at 0.62 of daylight instead of a grey 0.42, so open shops and the café glow through their windows at night.
+- Courtyards (clutter.mjs): a firewood stack (log-end canvas) under a tin lean-to and a pair of wheelie bins (green household, yellow recycling) against the walls of each of the four courts, clear of doors; three instanced draws.
