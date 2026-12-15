@@ -49,9 +49,12 @@ export function makeClouds(THREE, rig, camera) {
     U.uCl.value.x += wind.x * dt * 9 * 0.0019; U.uCl.value.y += wind.y * dt * 9 * 0.0019;          // 9 m/s at cloud height
     const cover = U.force ?? Math.min(0.95, 0.36 + 0.14 * Math.sin(o.t * 0.0021) * Math.sin(o.t * 0.0013 + 1) + 0.55 * o.rain);
     U.uCl.value.z = cover; U.uCl.value.w = 0.75 * Math.max(0, Math.min(1, o.sunEl / 4)) * (1 - o.rain) * (1 - 0.8 * o.mist);
-    U.uClSun.value.copy(o.sunDir); camera.getWorldPosition(U.uClCam.value);
-    U.uClLit.value.copy(o.fog).lerp(o.sunCol, 0.55).multiplyScalar(0.55 + 0.6 * o.day);
-    U.uClDark.value.copy(o.fog).multiplyScalar(0.62 + 0.12 * o.rain);
+    const nk = 1 - o.day, ml = o.moon ? o.moon.light : 0;               // at night: lit by the moon if it is up, else dark over the town's glow
+    U.uClSun.value.copy(nk > 0.5 && ml > 0.01 ? o.moon.dir : o.sunDir); camera.getWorldPosition(U.uClCam.value);
+    U.uClLit.value.copy(o.fog).lerp(o.sunCol, 0.55).multiplyScalar((0.55 + 0.6 * o.day) * (o.day + nk * (0.2 + 1.1 * ml)));
+    U.uClDark.value.copy(o.fog).multiplyScalar(0.62 + 0.12 * o.rain).multiplyScalar(o.day + nk * (0.55 + 0.6 * ml));
+    U.uClLit.value.r += 0.010 * nk; U.uClLit.value.g += 0.0065 * nk; U.uClLit.value.b += 0.003 * nk;   // sodium-warm town lamps light the undersides
+    U.uClDark.value.r += 0.008 * nk; U.uClDark.value.g += 0.005 * nk; U.uClDark.value.b += 0.0025 * nk;
     U.uClA.value = (0.25 + 0.75 * o.day) * (1 - 0.6 * o.mist);
   }
   return { shade, update, U, sky };
