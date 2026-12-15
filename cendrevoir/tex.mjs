@@ -617,6 +617,9 @@ function weathering(THREE, M, P) {
       float lich = (1.0 - north) * smoothstep(0.82, 0.95, wh(floor(p.xz * 5.0))) * smoothstep(0.3, 0.6, wn(p.xz * 0.5));
       c = mix(c, vec3(0.62, 0.6, 0.42), lich * 0.5);
       k *= 0.86 + 0.18 * wn(p.xz * 0.45 + 11.0);                                                           // soot and old patches
+      vec2 tl = floor(vec2(t, p.y) * vec2(3.4, 4.2)); float tv = wh(tl + 7.7);                               // each tile a little different
+      k *= 0.9 + 0.2 * tv; if (tv > 0.985) c *= vec3(0.75, 0.78, 0.8);                                       // the odd slipped, dark tile
+      vec2 pc = floor(vec2(t, p.y) / vec2(1.8, 1.3)); if (wh(pc + 21.7) > 0.93) c = mix(c, c * vec3(1.25, 1.08, 0.95), 0.8);   // a patch of newer tiles
     #else
       k *= 0.84 + 0.22 * wn(p.xz * 0.38 + 5.0);                                                            // trodden, damp and dirty patches
       if (vWW.y > -1.0) k *= 1.0 - 0.45 * smoothstep(0.05, 0.85, texture2D(uOcc, (vWW.xz - uTerB.xy) * uTerB.zw).r);   // contact shading along the walls
@@ -658,6 +661,6 @@ function weathering(THREE, M, P) {
         .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);')
         .replace('#include <fog_fragment>', 'gl_FragColor.rgb = wetSheen(gl_FragColor.rgb);\n#include <fog_fragment>');
     };
-    m.customProgramCacheKey = () => 'weather6d' + wk;
+    m.customProgramCacheKey = () => 'weather6e' + wk;
   }
 }

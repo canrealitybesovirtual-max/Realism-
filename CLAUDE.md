@@ -4143,3 +4143,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: wear on the streets
 - tex.mjs weathering: the ways (not passages or paths) baked on the 0.5 m grid into uWay (R = how central in the way, G = a 0.5 m gutter band at the carriageway's edge). Ground: a polished, paler worn track down the middle (broken up by noise), a damp dark-green gutter at the edges, now and then a 1.6 m patch of newer setts paler or darker. Program key weather6d.
+
+## Cendrevoir: roof tiles vary
+- tex.mjs weathering (roofs, WK 1): every tile its own tone (+-10 %, ~30 x 24 cm cells along the slope), now and then a dark slipped tile, and 1.8 x 1.3 m patches of newer, warmer tiles on ~7 % of the roof. Program key weather6e. (Checked: no valley tree floats over the drawn ground; window.__THREE exposed for such tests.)
