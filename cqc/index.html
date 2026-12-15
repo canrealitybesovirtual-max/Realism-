@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.10</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.11</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2227,7 +2227,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.10</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.11</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -17141,7 +17141,7 @@ async function netHost(vis) {
   if (NET.st !== 'off') return netLeave();
   if (vis === 'pub' || vis === 'priv') LOBBY.pub = vis === 'pub';   // LOBBY: listed public game, or private (code only)
   const gen = ++NET.gen; NET.lastAct = { a: 'host', vis: LOBBY.pub ? 'pub' : 'priv' }; NET.reason = ''; NET.link.cand = {};
-  NET.role = 'host'; NET.st = 'host'; NET.sess = Math.random().toString(36).slice(2, 10); NET.everOn = false;
+  NET.role = 'host'; NET.st = 'host'; NET.sess = Math.random().toString(36).slice(2, 10); NET.everOn = false; NET.joinTok = null;
   if (!(gameStarted && (LITE.xbox || IS_HEADSET || LOWMEM.on))) netSpotEnsure();   // C6: his light, if this visit started without it (not mid-play on the Xbox / headset / low memory: adding a light recompiles every lit program)
   NET.code = String(1000 + Math.floor(Math.random() * 9000));
   try { yardUiSync(); } catch (e) { /* no menu */ }
@@ -17186,7 +17186,13 @@ function netIncoming(c) {
     return;
   }
   const live = NET.st === 'on' && performance.now() - NET.lastRx < 6000;
-  const mine = c.metadata && NET.sess && c.metadata.sess === NET.sess;   // the same session redialling (maybe from a new peer id)
+  const mine = c.metadata && NET.sess && c.metadata.sess === NET.sess && (!NET.joinTok || c.metadata.j === NET.joinTok);   // the same joiner redialling (maybe from a new peer id)
+  if (!mine && netAwaitRejoin()) {                                  // waiting for him to come back: nobody else takes his place
+    c.on('open', () => { try { c.send({ t: 'full' }); } catch (e) { /* closed */ } setTimeout(() => { try { c.close(); } catch (e) { /* closed */ } }, 500); });
+    c.on('error', () => {});
+    return;
+  }
+  if (c.metadata && c.metadata.j) NET.joinTok = c.metadata.j;
   if (NET.remPeer && c.peer !== NET.remPeer && live && !mine) {
     c.on('open', () => { try { c.send({ t: 'full' }); } catch (e) { /* closed */ } setTimeout(() => { try { c.close(); } catch (e) { /* closed */ } }, 500); });
     return;
@@ -17204,6 +17210,7 @@ async function netJoin(code, resume = false) {
     if (code.length !== 4) { netSay('Multiplayer: the code is 4 digits'); return; }
     if (NET.verBad.has(code)) { netSay('Multiplayer: ' + netWhy('version'), 6); return; }   // C3a VERSION: never dialled again on this page
     NET.sess = null; NET.everOn = false; NET.retry = 0; NET.link.cand = {};
+    NET.jtok = Math.random().toString(36).slice(2, 10);              // this joiner's own id (the host's session id is shared by every joiner)
   }
   const gen = ++NET.gen; NET.lastAct = { a: 'join', code }; NET.reason = '';
   NET.code = code; NET.role = 'join'; NET.st = resume ? 're' : 'join';
@@ -17233,16 +17240,17 @@ async function netJoin(code, resume = false) {
 // Open both channels to the host; 'ok', or why not: notfound / ice / timeout / full.
 function netDial(p, code, gen) {
   return new Promise((ok) => {
+    if (NET.dial && !NET.dial.done && NET.dial.fin) NET.dial.fin('timeout');   // a retry while dialling: the old dial ends (and its channels go) now
     const D = NET.dial = { done: false, at: performance.now() };
-    const fin = (r) => { if (D.done) return; D.done = true; clearTimeout(t); p.off('error', onE); if (NET.dial === D) NET.dial = null; if (r !== 'ok') netKillChans(); ok(r); };
+    const fin = (r) => { if (D.done) return; D.done = true; clearTimeout(t); p.off('error', onE); const cur = NET.dial === D; if (cur) NET.dial = null; if (r !== 'ok' && cur) netKillChans(); ok(r); };
     D.fin = fin;
     const onE = (e) => { if (e && e.type === 'peer-unavailable') fin('notfound'); else if (e && (e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error' || e.type === 'socket-closed')) { /* broker blip: the channels may still open */ } };
     p.on('error', onE);
     const t = setTimeout(() => fin(netIceStuck() ? 'ice' : 'timeout'), NET.cfg.connectTimeout);
     if (gen !== NET.gen) { fin('timeout'); return; }
     NET.remPeer = NET.cfg.prefix + code; NET.hiOk = false;
-    netAttach(p.connect(NET.cfg.prefix + code, { label: 'rel', reliable: true, serialization: 'json', metadata: { sess: NET.sess, p: NET_PROTO, b: NET_BUILD } }));   // C3a VERSION: the host checks p
-    netAttach(p.connect(NET.cfg.prefix + code, { label: 'fast', reliable: false, serialization: 'json', metadata: { sess: NET.sess, p: NET_PROTO, b: NET_BUILD } }));
+    netAttach(p.connect(NET.cfg.prefix + code, { label: 'rel', reliable: true, serialization: 'json', metadata: { sess: NET.sess, p: NET_PROTO, b: NET_BUILD, j: NET.jtok } }));   // C3a VERSION: the host checks p
+    netAttach(p.connect(NET.cfg.prefix + code, { label: 'fast', reliable: false, serialization: 'json', metadata: { sess: NET.sess, p: NET_PROTO, b: NET_BUILD, j: NET.jtok } }));
   });
 }
 function netIceStuck() {                                           // the channels never linked: ICE checking / failed (no TURN, strict NAT)
@@ -17359,7 +17367,7 @@ function netSoftDrop(why) {
   for (const [id, e] of NET.pup) { if (e.dead && ENEMY.list.includes(e)) continue; try { if (ENEMY.list.includes(e)) removeEnemy(e); } catch (er) { /* gone */ } NET.pup.delete(id); }   // bodies stay (same session; their rooms' netBodies stop a re-ask, so a removed body never came back)
   if (NET_SPOT) NET_SPOT.intensity = 0;
   netVoiceStop();
-  if (NET.role === 'host') { NET.st = 'host'; NET.codeAt = performance.now(); netSay(`Multiplayer: ${why}. Waiting for him to rejoin with ${NET.code}`, 5); return; }
+  if (NET.role === 'host') { NET.st = 'host'; NET.codeAt = NET.dropAt = performance.now(); if (NET.byeAt && performance.now() - NET.byeAt < 8000) NET.joinTok = null;   /* he left on purpose: open to others */ netSay(`Multiplayer: ${why}. Waiting for him to rejoin with ${NET.code}`, 5); return; }
   NET.st = 're'; NET.retry = 0; netReconnect(why);
 }
 function netByeDrop() {                                            // he left on purpose
@@ -17600,7 +17608,7 @@ function mpwLayFor(slot, p) {
 const mpwR2 = (v) => Math.round(v * 100) / 100;
 function mpwHashLay(J) { return J ? netHash(J.replace(/-?\d+\.\d+(e-?\d+)?/g, (n) => mpwR2(+n).toFixed(2))).toString(36) : '-'; }
 function mpwHashWalk(r) {
-  const W = r.walkLocal || [];
+  const W = (r.walkLocal || []).filter((b) => !b.dyn && !b.npf);   // breakable crates / frozen props differ per side at run time
   return netHash(W.map((b) => [b.x, b.z, b.a || 0, b.hx, b.hz, b.top, b.bot == null ? 'n' : b.bot, b.lvTop == null ? 'n' : b.lvTop].map((v) => (typeof v === 'number' ? mpwR2(v).toFixed(2) : v)).join(',')).sort().join(';')).toString(36) + ':' + W.length;
 }
 // One room's signature: [slot, kind, plan type, w, d, entryX, exitX, origin x, z, y (from anchor 0), facing, layout, walk boxes].
@@ -18029,7 +18037,7 @@ function ngHitOk(m, now) {
   if (!ngVec(m.d, 3)) return false;
   m.E = clamp(+m.E || 1, 0.05, 1); m.k = clamp(+m.k || 1, 0, 3);
   if (!(NET.mode === 'vs')) return true;                          // co-op: rate and numbers only (his men's rounds and friendly fire)
-  const me = NG._h || (NG._h = new THREE.Vector3()); me.setFromMatrixPosition(camera.matrixWorld);
+  const me = headWorld(NG._h || (NG._h = new THREE.Vector3()));   // your real head (not the emote / bot camera)
   if (m.mm) {                                                     // a kick / shield bash: he must be within reach
     m.k = Math.min(m.k, 2.2);
     return !NET.remOk || NET.remW.distanceTo(me) < 3.2;
@@ -18345,7 +18353,8 @@ function lbName(seed) {                                            // two words,
   h >>>= 0; return `${LB_ADJ[h % LB_ADJ.length]} ${LB_NOUN[(h >>> 8) % LB_NOUN.length]}`;
 }
 const lbId = (n) => (NET.cfg ? NET.cfg.prefix : NET_CFG_DEF.prefix) + 'lobby-' + n;
-const lbPlayers = () => (NET.st === 'on' || NET.st === 're' ? 2 : 1);
+const lbPlayers = () => (NET.st === 'on' || NET.st === 're' || netAwaitRejoin() ? 2 : 1);
+function netAwaitRejoin() { return NET.role === 'host' && NET.st === 'host' && NET.everOn && !!NET.joinTok && performance.now() - (NET.dropAt || 0) < 240000; }   // 4 min: his redials back off to ~3.5 min
 function lbInfo() { return { t: 'info', v: 1, name: LOBBY.name, mode: NET.mode, players: lbPlayers(), private: false, build: NET_BUILD, p: NET_PROTO, code: NET.code, map: MAP.id }; }   // 3.06: and its map   // C3a VERSION: the real update number and protocol
 // Host: take the first free lobby slot on the broker the game peer is on; answer probes; keep it while the game runs.
 async function lbRegister(gen, b) {
@@ -18681,7 +18690,7 @@ function netEnRx(m) {                                             // joiner
     if (w) { e.watch = e.watch || new THREE.Vector3(); e.watch.set(w[0], w[1] + (MPP.on ? room.origin.y : 0), w[2]); } else e.watch = null;   // MPPOSE: back to this side's world y
     if (!dead) e.pupDead = 0; else if (!e.pupDead || st === 1) e.pupDead = now;   // down alive counts as dead on the host: the timer starts when he really dies
     // Dead on the host: the 'ed' message (reliable) brings how he fell; this is only the fallback if it got lost.
-    if (dead && !e.dead && st !== 1 && now - e.pupDead > 600) { if (e.pupSt === 1 || e.pupDnRx) e.downed = { t: 0, dur: 1 }; (room.netBodies || (room.netBodies = new Set())).add(id); try { enemyDie(e, 'spine', _nm.w.set(Math.sin(yw), 0, Math.cos(yw)), e.root.position.clone().setY(e.root.position.y + 1.1), 1); } catch (er) { /* fall */ } }
+    if (dead && !e.dead && st !== 1 && now - e.pupDead > 600) { if (e.pupSt === 1 || e.pupDnRx) e.downed = { t: 0, dur: 1 }; (room.netBodies || (room.netBodies = new Set())).add(id); try { { const fR = rF(room), P = e.root.getWorldPosition(new THREE.Vector3()); P.y += 1.1; enemyDie(e, 'spine', _nm.w.set(Math.sin(yw) * fR, 0, Math.cos(yw) * fR), P, 1); } } catch (er) { /* fall */ } }
   }
   for (const [id, e] of NET.pup) if (!seen.has(id) && now - (e.pupT || 0) > 1500) { if (ENEMY.list.includes(e) && !e.dead) removeEnemy(e); NET.pup.delete(id); }
   if (NET.bodyQ && NET.bodyQ.length && NET.pupAt !== TICK_AT) netBodyRx(NET.bodyQ.shift());   // C4: a body held back by the one-a-frame rule
@@ -19293,7 +19302,7 @@ function netAvApply(s, dt) {
     if (r.enemies) { const i = r.enemies.indexOf(e); if (i >= 0) r.enemies.splice(i, 1); }
     e.pos.set(s.x, s.z); NET.rem = { x: s.x, z: s.z };
   }
-  if (s.d) { narmClear(e); if (!e.dead && !(EMO.on && emoSdRemDeath(e))) try { enemyDie(e, 'torso', NET._d.set(Math.sin(s.yw), 0, Math.cos(s.yw)), e.root.position.clone().setY(e.root.position.y + 1.1), 1); } catch (er) { /* fall */ } return; }
+  if (s.d) { narmClear(e); if (!e.dead && !(EMO.on && emoSdRemDeath(e))) try { const fR = rF(r), P = e.root.getWorldPosition(new THREE.Vector3()); P.y += 1.1; enemyDie(e, 'torso', NET._d.set(Math.sin(s.yw) * fR, 0, Math.cos(s.yw) * fR), P, 1); } catch (er) { /* fall */ } return; }
   const px = e.pos.x, pz = e.pos.y;
   e.pos.set(s.x + Math.sin(s.yw) * 0.06, s.z + Math.cos(s.yw) * 0.06);   // the body sits a little behind the eyes
   const sp = dt > 0 ? Math.min(4, Math.hypot(e.pos.x - px, e.pos.y - pz) / dt) : 0;
@@ -19449,7 +19458,7 @@ function netGunBuild(g) {
 // Lights / lasers on, over the build's attachment list (bits as above) and the IR modes.
 function netGunBits(g, atts) {
   let ls = 0;
-  for (let i = 0; i < atts.length && i < 28; i++) if (atts[i].on && (atts[i].sub === 'light' || atts[i].sub === 'laser')) ls |= 1 << i;
+  for (let i = 0; i < atts.length && i < 28; i++) if (atts[i].on && (atts[i].sub === 'light' || atts[i].sub === 'laser' || (atts[i].sub === 'ub' && atts[i].lens))) ls |= 1 << i;
   if (g.light && g.light.on && !atts.includes(g.light)) ls |= 1 << 30;
   if (g.laserOn && !(RAIL.on && g.lasers && g.lasers.length)) ls |= 1 << 29;
   return ls;
@@ -19685,9 +19694,9 @@ function netAvGunTick(e, s) {
   else if (D.p.root.parent !== e.root) e.root.add(D.p.root);
   const g = D.g, ls = NET.avLs, map = g.netMap || [];
   for (let i = 0; i < map.length; i++) {
-    const it = map[i]; if (!it || (it.sub !== 'light' && it.sub !== 'laser')) continue;
+    const it = map[i], isL = it && (it.sub === 'light' || (it.sub === 'ub' && it.lens)); if (!it || (!isL && it.sub !== 'laser')) continue;
     const on = !!(ls & (1 << i));
-    if (it.on !== on) { it.on = on; if (it.sub === 'light' && it.lens) setLens(it); }
+    if (it.on !== on) { it.on = on; if (isL && it.lens) setLens(it); }
   }
   if (g.light && !map.includes(g.light)) { const on = !!(ls & (1 << 30)); if (g.light.on !== on) { g.light.on = on; if (g.light.lens) setLens(g.light); } }
   g.laserOn = !!(ls & (1 << 29));
@@ -19715,7 +19724,7 @@ function netAvLight() {
   let lead = null;
   if (D && netLive() && !e.dead && e.root.visible && e.gun.root.visible && e.room && e.room.group.visible) {
     const g = D.g;
-    for (const it of g.netMap || []) if (it && it.sub === 'light' && it.on && (!lead || (it.lum || 1) > (lead.lum || 1))) lead = it;
+    for (const it of g.netMap || []) if (it && (it.sub === 'light' || (it.sub === 'ub' && it.lens)) && it.on && (!lead || (it.lum || 1) > (lead.lum || 1))) lead = it;
     if (!lead && g.light && g.light.on) lead = g.light;
   }
   const irOff = (NET.avIr & 1) && !(NVG && NVG.view);
@@ -20338,7 +20347,7 @@ function sbTick(dt) {
   }
   S.wasLive = mode === 'coop';
   if (mode === 'vs') {
-    if (VS.B !== S.vsB) { S.vsB = VS.B; S.round++; S.vs0[0] = S.vs0[1] = 0; S.log.length = 0; }
+    if (VS.B !== S.vsB || VS.m !== S.vsM) { S.vsB = VS.B; S.vsM = VS.m; S.round++; S.vs0[0] = S.vs0[1] = 0; S.log.length = 0; }
     const a = VS.score[0] | 0, b = VS.score[1] | 0;
     for (; S.vs0[0] < a; S.vs0[0]++) S.log.unshift(`you got him with the ${sbGunName(S.myGt)}`);
     for (; S.vs0[1] < b; S.vs0[1]++) S.log.unshift(`he got you with the ${sbGunName(S.hisGt)}`);
@@ -20609,7 +20618,10 @@ const _head = new THREE.Vector3(), _vel = new THREE.Vector3(), _target = new THR
 const _q = new THREE.Quaternion(), _euler = new THREE.Euler();
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const yawOf = (obj) => { obj.getWorldQuaternion(_q); return _euler.setFromQuaternion(_q, 'YXZ').y; };
-const headWorld = (out) => (NET.tgt ? out.copy(NET.tgt) : out.setFromMatrixPosition(camera.matrixWorld));   // multiplayer: inside a man's update, the player he fights
+// HREAL: your real head, kept from just before the frame's emote / bot / zoom views move the camera; network callbacks run
+// between frames and would read the moved camera (versus hits dropped while you emote).
+const HREAL = { v: new THREE.Vector3(), ok: false };
+const headWorld = (out) => (NET.tgt ? out.copy(NET.tgt) : HREAL.ok ? out.copy(HREAL.v) : out.setFromMatrixPosition(camera.matrixWorld));   // multiplayer: inside a man's update, the player he fights
 
 // Step 86: bumping into things is felt (self sound, not positional; the men do not hear it). ?bump=off
 const BUMP_ON = !/[?&]bump=off/.test(QS);
@@ -37807,6 +37819,7 @@ function coverRegisterFurniture(room, fi, f, collider, walkEntry) {
   if (CRATE_HP[f.type]) {
     const m = roomMemory.get(memKey(room));
     const hp = m && m.crates && m.crates[fi] !== undefined ? m.crates[fi] : CRATE_HP[f.type];
+    if (walkEntry) walkEntry.dyn = true;                           // MPSYNC: a crate's walk box goes when it breaks (per side): not in the signature
     rec = { type: 'crate', room, fi, f, s, hp, collider, walk: walkEntry, broken: false, tag: `c${fi}`, top: null, base: null };
   } else if (SOFT_FURN[f.type]) {                     // lockers, and step 8's cabinets, shelving, desks
     rec = { type: 'soft', room, fi, f, s, kind: s.soft || 'metal', resist: CONFIG.cover.resist[SOFT_FURN[f.type]], collider };
@@ -42472,6 +42485,7 @@ function enemySpawnSpot(room, taken = []) {
 }
 function removeEnemy(e) {
   elearnScore(e, false);                                          // enemy self-learning: he held (or never met you)
+  if (e.skin && e.skin.gunList) { for (const [o, l] of e.skin.gunList) o.geometry = l[0]; e.skin.gunList = null; e.skin.lodGun = null; }   // a cached gun copy (his avatar) keeps full detail for its next owner
   if (e.dropPre) edpPreFree(e);                                   // 3.38 PREFIT: a fitted drop gun he never dropped
   if (e.enade && e.puppet) enadeEnd(e);                           // multiplayer: a copy's grenade in hand goes with it
   if (e.rag) for (const r of e.rag) { ragByCollider.delete(r.col.handle); world.removeRigidBody(r.body); }
@@ -43466,7 +43480,7 @@ function eFlinch(e, dir, kk = 1) {
 const GSW = { on: !/[?&]gunswitch=off\b/.test(QS), out: 0.36, in: 0.42, p: new THREE.Vector3(), d: new THREE.Vector3(), u: new THREE.Vector3(), m: new THREE.Matrix4(), q: new THREE.Quaternion() };
 function gswWant(e, D) {                                           // netAvGunTick: true = keep the old gun this frame (it is going away)
   if (!GSW.on || !e.net || e.netH) return false;
-  const shown = e.gun && e.gun.root && e.gun.root.parent && e.gun.root.visible && e.netGunOn;
+  const shown = e.gun && e.gun.root && e.gun.root.parent && e.gun.root.visible && e.netGunOn && e.gun.disp && D && D.g && e.gun.disp.g.type !== D.g.type;   // not the spawn's AI gun, not the same gun with a new build
   if (!e.gsw) { if (!shown) { e.gsw = { t: GSW.out, D: null }; return false; } e.gsw = { t: 0, D }; return true; }
   if (e.gsw.D) { e.gsw.D = D; return true; }
   return false;
@@ -64276,6 +64290,7 @@ function tick(timeMs) {
   try { shgTick(TICK_AT); } catch (e) { /* guard only */ }
   try { cshFillTick(); } catch (e) { /* none */ }   // 3.97: room fill runs without capsule shadows too (headset)   // 3.94: shaders the GPU would not link get rebuilt
   if (TICK_AT - (tick.cr || 0) > 3000) { tick.cr = TICK_AT; try { const C = stream.current, I = renderer.info; window.CQC_CRUMB && window.CQC_CRUMB.set(gameStarted ? 'playing' : 'title', { slot: C ? C.slot : -1, kind: C ? C.kind : '', programs: I.programs ? I.programs.length : 0, tex: I.memory.textures, geo: I.memory.geometries, men: ENEMY.list.length, sec: Math.round((Date.now() - window.CQC_CRUMB.cur.t0) / 1000) }); } catch (e) { /* none */ } }   // 2.95 crash log
+  HREAL.ok = false;      // inside the frame: the live camera is your head
   emoCamPre();           // EMOTES 3p: your own view (and the headset rig) back before anything reads them
   bzPre();               // bench zoom: your own view back before anything reads or moves it
   wzPre();               // workshop zoom: your own field of view back
@@ -64367,6 +64382,7 @@ function tick(timeMs) {
   scopeTick(dt);         // step 74: the view through the AWP scope
   bzApply(dt);           // bench zoom (computer): the view closes in on the gun in the vise
   wzApply(dt);           // workshop zoom (computer): the view narrows on the GUNSMITH screen
+  camera.updateMatrixWorld(); HREAL.v.setFromMatrixPosition(camera.matrixWorld); HREAL.ok = true;   // your real head, before any view moves the camera
   emoCamApply(dt);       // EMOTES 3p: you watch yourself play the emote (orbit camera; headset: from in front of you)
   if (window.__cqcTP) try { botTpApply(dt); } catch (er) { /* trailer view only */ }   // trailer / test-bot third-person view (dev)
   bodyCamLivePre(dt, performance.now() / 1000);   // step 23.3: live body cam (off / BOOST / headset: uBody = 0, no motion)

@@ -4204,3 +4204,19 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Load: metal reflections capture off on the Xbox / low memory (?metalenv=on); boot shader compile waits are cut at 20 s (a context lost while compiling held the start screen); phones with a stylus / iPads with a trackpad keep the phone treatment (mobile user agent); the start watchdog reloads only for download failures.
 - Service worker (BUILD 2026-12-15d): activation is instant (copying the old cache in activate held the first load after every update at 0 %); older builds' files are carried over on first use, checked against the server first (5 s at most), and older caches dropped after a load. Tested headless: bumped BUILD activates, carries 233 files, old cache dropped, load time unchanged.
 - Checked: emulated Quest 3 auto run 7 min (no page errors), 3-room bot PASS, lint unchanged.
+
+## CQC 4.11: multiplayer bug sweep (two-page test; two-device / headset check needed)
+- Four code audits of the multiplayer code; fixed:
+  - Lobby: a missing slot 1X ended slot 1's probe (substring match on the error message), so 3 in 4 public hosts were hidden from Browse / Quick match. Exact id now.
+  - Co-op joiner: a man downed then killed could score twice and fall twice (pupDead timer started when he went down); the fallback death now goes limp and records the body.
+  - Enemy learning skips network copies, the other player's body and your emote body (elearnScore).
+  - His gun copy kept a lower-detail mesh after his avatar was rebuilt (removeEnemy puts gun LOD geometry back).
+  - His death push / your copy fallback deaths used room-local points as world (ragdolls flung in rooms off the origin, wrong way in turned rooms).
+  - He no longer holsters the spawn's AI gun (or the same gun with a new build) on every respawn (gswWant).
+  - His foregrip light (underbarrel light) shows and lights on your side.
+  - Complex versus: scoreboard starts a new round on a rematch (VS.m).
+  - A retry while dialling no longer leaves the old dial's timer to kill the new link (netDial).
+  - A host waiting for its joiner to come back (4 min) is closed to others: per-joiner token (metadata j / NET.joinTok), shown full in the lobby; a deliberate leave opens it.
+  - MPSYNC walk-box signature leaves out crate and frozen-prop boxes (they differ per side): no endless room rebuilds after a crate breaks on one side.
+  - HREAL: network callbacks read your real head, not the emote / bot / zoom camera (versus hits and melee were dropped while you emoted).
+- Checked: two pages over a local PeerJS broker (versus link, start, soft drop and rejoin with the token), 3-room bot PASS, lint unchanged.
