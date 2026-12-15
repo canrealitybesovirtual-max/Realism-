@@ -2142,6 +2142,21 @@ export function buildInterior(A, cols, I, S, H) {
       chair(loc(T, 0, z0 - 0.35, 0));
       colT(T, -w2, w2, 0, h, z0, z1, 'sewing machine');
     }
+    // ---- a row of washing machines (or dryers stacked on top): white cabinets, round chrome-ringed doors with the drum and washing behind the glass, a coin slot
+    function washers(it, T, w2, z0, z1) {
+      const n = Math.max(1, Math.floor(it.w / 0.66)), mw = it.w / n, rows = it.stack ? 2 : 1, mh = 0.85, Nf = DT(T, 0, 0, -1);
+      for (let r2 = 0; r2 < rows; r2++) for (let i = 0; i < n; i++) {
+        const xa = -w2 + i * mw + 0.01, xb = xa + mw - 0.02, ya = r2 * mh, yb = ya + mh - 0.01, cx = (xa + xb) / 2, cy = ya + (r2 ? 0.45 : 0.42), R = 0.2, cz = z0 - 0.002;
+        box(T, 'i_plain', xa, xb, ya, yb, z0, z1, C('#eeeeea'), 'tzxX');
+        box(T, 'i_plain', xa + 0.03, xb - 0.03, yb - 0.12, yb - 0.04, z0 - 0.004, z0, C('#c8ccd0'), 'z');
+        box(T, 'i_plain', xb - 0.14, xb - 0.06, yb - 0.11, yb - 0.05, z0 - 0.008, z0 - 0.004, C('#2a2a2a'), 'z');
+        const P2 = (a, r) => PT(T, cx + Math.cos(a) * r, cy + Math.sin(a) * r, cz), c0 = PT(T, cx, cy, cz - 0.001), wash = C(CLOTH[(i * 3 + r2) % CLOTH.length].map ? '#4a6a9a' : '#4a6a9a');
+        for (let k = 0; k < 14; k++) { const a0 = k / 14 * Math.PI * 2, a1 = (k + 1) / 14 * Math.PI * 2;
+          A.tri('i_plain', c0, P2(a1, R - 0.03), P2(a0, R - 0.03), mulc(CLOTH[(i * 2 + r2 + (k > 7 ? 1 : 0)) % CLOTH.length], 0.7), Nf, CH);
+          quad('i_plain', P2(a0, R - 0.03), P2(a0, R), P2(a1, R), P2(a1, R - 0.03), [1.3, 1.3, 1.3], Nf); }
+      }
+      colT(T, -w2, w2, 0, rows * mh, z0, z1, 'washing machines');
+    }
     // ---- chocolates under the counter glass: trays of pralines and truffles in rows, a slab, a bowl of mendiants
     function praline(kind, T, yy) {
       box(T, 'i_plain', -0.15, 0.15, yy, yy + 0.012, -0.1, 0.1, C('#2a1810'), 'tzZxX');
@@ -2153,7 +2168,7 @@ export function buildInterior(A, cols, I, S, H) {
     // build the items (after the helpers above are set)
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven, rail, mannequin, rockinghorse, bikes, sewing })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
+      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven, rail, mannequin, rockinghorse, bikes, sewing, washers })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;

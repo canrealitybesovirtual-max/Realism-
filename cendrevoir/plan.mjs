@@ -340,6 +340,7 @@ export const DOORS = [
   { id: 'velos', name: "Cycles Meyer (bike shop)", p: [82, 49.4], n: Wd, kind: 'shop' },
   { id: 'mercerie', name: "Mercerie (haberdasher)", p: [-69.8, 80], n: N, kind: 'shop' },
   { id: 'cordonnier', name: "Cordonnier (cobbler)", p: [-25.6, 80], n: N, kind: 'shop' },
+  { id: 'laverie', name: "Laverie (launderette)", p: [-17.8, 80], n: N, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -1219,6 +1220,19 @@ INTERIORS.push({
     { k: 'bench', s: 2.6, d: 1.2, w: 1.2, dp: 0.42, h: 0.45, face: '-s' },
   ],
 });
+// The launderette on the Rue des Jardins: white tiles, a row of washing machines with washing turning behind the glass, dryers stacked opposite, a folding table, a bench to wait, the change machine.
+INTERIORS.push({
+  id: 'laverie', type: 'shop', plot: 'jardins-sw.6', door: 'laverie', name: "Laverie du Val", wall: 0.3, hinge: -1, back: 6.5, floor: 'i_floor', wallCol: '#dfe8ea', ceilCol: '#f2f2f0', dado: 'tile', wainscot: 1.6, tileCol: '#f2f4f4', frieze: '#2a6a8a', beams: null, lampKind: 'globe', lampDrop: 0.6, lampK: 0.6,
+  lamps: [[-1.4, 2.0], [1.4, 2.0], [0, 4.6]],
+  doors: [{ wall: 'back', s: 2.6, w: 0.85, h: 2.05, sign: 'PRIVE' }],
+  fit: [
+    { k: 'washers', s: -3.12, d: 3.4, w: 4.0, dp: 0.62, h: 0.85, face: '+s' },
+    { k: 'washers', s: 3.12, d: 3.0, w: 2.64, dp: 0.62, h: 1.7, face: '-s', stack: true },
+    { k: 'booktable', s: 0.2, d: 5.6, w: 1.6, dp: 0.7, h: 0.86, face: '-d' },
+    { k: 'bench', s: 0.3, d: 2.9, w: 1.4, dp: 0.42, h: 0.45, face: '+d' },
+    { k: 'desk', s: -2.2, d: 6.2, w: 1.0, dp: 0.5, h: 1.08, face: '-d' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1308,6 +1322,7 @@ export const SHOPS = {
   velos: { keeper: 'Monsieur Meyer', title: 'Cycles Meyer', hours: [[9, 12], [14, 19]], sat: [[9, 17]], list: [['CHAMBRE A AIR', '7,50'], ['REPARATION', '12,00'], ['LOCATION 1 JOUR', '18,00'], ['PHARE', '14,00'], ['SONNETTE', '6,00'], ['ANTIVOL', '22,00']], col: '#2a4a6a', apron: '#3a3a3a', hair: '#5a4a3a', woman: false },
   mercerie: { keeper: 'Madame Schaeffer', title: 'Mercerie Schaeffer', hours: [[9, 12], [14, 18.5]], sat: [[9, 12]], list: [['FIL', '2,40'], ['BOUTONS', '3,50'], ['RUBAN 1M', '1,80'], ['LAINE', '6,90'], ['AIGUILLES', '2,90'], ['TISSU 1M', '14,00']], col: '#6a3a3a', apron: '#e8d8d4', hair: '#c8c0b0', woman: true },
   cordonnier: { keeper: 'Monsieur Hertz', title: 'Cordonnerie Hertz', hours: [[9, 12], [14, 18.5]], sat: [[9, 12]], list: [['TALONS', '14,00'], ['RESSEMELAGE', '45,00'], ['CIRAGE', '5,50'], ['LACETS', '3,00'], ['DOUBLE DE CLE', '6,00']], col: '#5a3a22', apron: '#3a2a1a', hair: '#8a8a86', woman: false },
+  laverie: { keeper: 'Madame Zimmer', title: 'Laverie du Val', hours: [[7, 21]], sun: [[7, 21]], list: [['LAVAGE 7KG', '4,50'], ['SECHAGE 15 MIN', '1,50'], ['LESSIVE', '1,00'], ['ADOUCISSANT', '1,00']], col: '#2a6a8a', apron: '#dfe8ea', hair: '#5a4a3a', woman: true },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 

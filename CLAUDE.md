@@ -4298,3 +4298,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Cycles Meyer (ecluse-e.1): town bikes in a row and one on a red work stand (new kind 'bikes', helper 'bar' for tubes), workbench, racking, counter.
 - Mercerie Schaeffer (jardins-sw.0): bolts of cloth (goods 'bolts'), treadle sewing machine (new 'sewing'), dress form, drawers, counter with ribbons.
 - Cordonnerie Hertz (jardins-sw.5): shelves of shoes waiting with tickets (goods 'shoes'), counter, bench. Workbenches carry a toolbox; only the municipal workshop's has the opened lantern (option lantern).
+- Laverie du Val (jardins-sw.6): washing machines and stacked dryers with washing behind the glass (new 'washers', option stack), folding table, bench, change desk.
