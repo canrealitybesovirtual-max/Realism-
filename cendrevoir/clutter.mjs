@@ -574,6 +574,23 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   }
 
 
+
+  // ------------------------------------------------ October: pumpkins and squashes on some doorsteps (1-3, beside the door)
+  const pkG = (() => { const g = new THREE.SphereGeometry(1, 16, 9), p = g.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const ph = Math.atan2(v.z, v.x), rib = 1 - 0.09 * Math.abs(Math.sin(ph * 4)), dip = v.y > 0.8 ? 0.75 : 1;
+      p.setXYZ(i, v.x * rib, v.y * 0.68 * dip + 0.68, v.z * rib); }
+    g.computeVertexNormals(); return mergeGeometries([g.toNonIndexed(), new THREE.CylinderGeometry(0.07, 0.1, 0.28, 5).translate(0, 1.36, 0).toNonIndexed()]); })();
+  const stalkStart = pkG.attributes.position.count - 5 * 6 * 2;
+  { const c = new Float32Array(pkG.attributes.position.count * 3).fill(1); for (let i = stalkStart; i < pkG.attributes.position.count; i++) c.set([0.32, 0.38, 0.2], i * 3); pkG.setAttribute('color', new THREE.BufferAttribute(c, 3)); }
+  const pumpkins = [];
+  for (const d of T.houseDoors ?? []) { if (hs(d.o[0] * 0.71, d.o[1] * 1.3) > 0.2) continue;
+    const side = hs(d.o[1], d.o[0]) < 0.5 ? -1 : 1, s0 = side < 0 ? d.s0 - 0.35 : d.s1 + 0.35, n = 1 + Math.floor(hs(d.s0, d.o[1]) * 3);
+    for (let k = 0; k < n; k++) { const s = s0 + side * k * 0.36, dd = d.d + 0.22 + (k === 2 ? 0.25 : 0), x = d.o[0] + d.r[0] * s + d.n[0] * dd, z = d.o[1] + d.r[1] * s + d.n[1] * dd;
+      if (pots.some(t => Math.hypot(t.x - x, t.z - z) < 0.45)) continue;
+      const kind = hs(x, z + k), r = kind < 0.6 ? 0.15 + hs(z, x) * 0.08 : 0.11;
+      pumpkins.push({ x, z, y: d.y + (onPave(x, z) ? 0.12 : 0), r, yaw: hs(x + 1, z) * 6.28, c: kind < 0.6 ? (hs(k, x) < 0.5 ? '#d26a18' : '#e0842a') : kind < 0.8 ? '#c8a05a' : '#4e6a3a', sq: kind >= 0.6 && kind < 0.8 }); } }
+  inst(pkG, new THREE.MeshLambertMaterial({ vertexColors: true }), pumpkins, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(t.r * (t.sq ? 0.8 : 1), t.r * (t.sq ? 1.6 : 1), t.r * (t.sq ? 0.8 : 1)); },
+    (t, c) => c.set(t.c).multiplyScalar(0.9 + hs(t.x, 2) * 0.2));
   // ------------------------------------------------ ivy hanging down the quay walls from the parapet toward the wharf
   // Dark evergreen curtains 2-5 m wide, densest under the coping, a ragged hem 0.8-2.6 m down; clear of the stairs,
   // the wharf doors, the lifebuoys and the bridges.
@@ -632,5 +649,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     const sm = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: sTex, side: THREE.DoubleSide })); sm.castShadow = true; scene.add(sm);
     inst(new THREE.BoxGeometry(0.05, 0.12, 0.17), lam(0x1c1c1e), cPos, (t, pp, qq, ss) => { pp.set(t[0], t[1], t[2]); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -t[3]); ss.setScalar(1); }, null);   // the clamp on the post
   }
-  return { ivy, signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  return { pumpkins: pumpkins.length, pkList: pumpkins.slice(0, 8).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), ivy, signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }
