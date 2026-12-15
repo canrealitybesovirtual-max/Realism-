@@ -70,6 +70,7 @@ import { makeValley } from './valley.mjs';
 import { makeGraves } from './graves.mjs';
 import { makeWind } from './wind.mjs';
 import { makeClouds } from './clouds.mjs';
+import { makeMyShadow } from './myshadow.mjs';
 
 const QS = new URLSearchParams(location.search);
 const TOUCHDEV = QS.has('touch') || (matchMedia('(pointer: coarse)').matches && 'ontouchstart' in window);   // a phone or tablet
@@ -434,7 +435,8 @@ const FURN = makeFurniture(THREE, scene, P, T);                          // blad
 const NIGHT = makeNight(THREE, scene, P, T, M);                            // lit windows, lamp pools and halos
 const WEEDS = makeWeeds(THREE, scene, P, T, M.water.userData.u.uTime);   // weeds and grass at the foot of the walls
 const POST = makePost(THREE, renderer); POST.on = !QS.has('nopost');      // grade, vignette, 15-bit dither, grain (not in the headset)
-const CLOUDS = makeClouds(THREE, SKYG, camera);                         // the cloud layer and its shadows on the land
+const CLOUDS = makeClouds(THREE, SKYG, camera);
+const MYSH = makeMyShadow(THREE, scene); let _shRay = null, _shT = 0, _shLit = true, _shLast = new THREE.Vector3();   // your shadow on the ground                         // the cloud layer and its shadows on the land
 for (const k of ['setts', 'flags', 'wharf', 'grass', 'garden', 'brick', 'quay', 'stone', 'plaster', 'sandstone', 'roof', 'glaze', 'kit', 'wood', 'metal', 'door', 'bed', 'hills', 'vines', 'valley', 'leafp', 'needles', 'pine', 'bark', 'far']) CLOUDS.shade(M[k]);
 const DAY = makeDay(THREE, { scene, sun, hemi, sky: SKY, renderer, M, lampGlass, vibes: VIBES, rig: SKYG });   // Friday 2 October 2026 from 06:30: the sun, the light, the bells
 const WEATHER = makeWeather(THREE, { scene, renderer, M, rig: SKYG, sun, hemi, camera, P, night: NIGHT, valley: VALLEY, vibes: VIBES, phone: TOUCHDEV, day: DAY });   // mist levels and drizzle (after daytime each frame)
@@ -529,6 +531,11 @@ function step(dt) {
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   const min0 = DAY.D.min; DAY.update(dt); WEATHER.update(dt, PL.pos, !!insideOf(PL.pos.x, PL.pos.z), DAY.D.min, DAY.night(), ((DAY.D.min - min0) + 1440) % 1440); NIGHT.update(dt, PL.pos, DAY.night(), DAY.D.min, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); VALLEY.update(DAY.night(), DAY.D.min, NIGHT.halfH ?? (xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2), dt);
   SKYG.position.setFromMatrixPosition(camera.matrixWorld);
+  { _shT -= dt; const inside = !!insideOf(PL.pos.x, PL.pos.z), sd = DAY.D.sunDir;          // your shadow: lit by the sun where you stand?
+    if (_shT <= 0 && sd.y > 0.03) { _shT = 0.2; _shRay ??= new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }); _shRay.origin.x = PL.pos.x; _shRay.origin.y = PL.pos.y + 1.2; _shRay.origin.z = PL.pos.z; _shRay.dir.x = sd.x; _shRay.dir.y = sd.y; _shRay.dir.z = sd.z;
+      _shLit = !world.castRay(_shRay, 400, true, undefined, undefined, pcol); }
+    const spd = _shLast.distanceTo(PL.pos) / Math.max(dt, 1e-3); _shLast.copy(PL.pos);
+    MYSH.update(dt, { pos: PL.pos, yaw: renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, speed: spd < 20 ? spd : 0, sunDir: sd, show: _shLit && !inside && !ROW?.R.on && DAY.D.el > 2, strength: Math.min(1, sun.intensity / 2.2) }); }
   CLT += dt; CLOUDS.update(dt, { sunDir: DAY.D.sunDir, sunEl: DAY.D.el, fog: scene.fog.color, sunCol: sun.color, day: 1 - DAY.night(), rain: WEATHER.W.rk, mist: WEATHER.W.k, t: CLT });
   if (!window.__noRender) { const nk = DAY.night(); POST.U.uNight.value = nk; POST.U.uWarm.value = Math.max(0, 1 - Math.abs(DAY.D.el - 6) / 10) * (1 - nk); POST.sun(DAY.D.sunDir, Math.max(0, Math.min(1, (DAY.D.el + 1) / 4)), sun.color); POST.render(scene, camera, dt); }           // (tests step the world without drawing)
   fpsN++; fpsT += dt; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
@@ -539,7 +546,7 @@ function step(dt) {
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 renderer.setAnimationLoop(frame);
-window.__cdv = { CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__cdv = { MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>
