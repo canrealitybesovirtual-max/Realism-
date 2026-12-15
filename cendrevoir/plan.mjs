@@ -344,6 +344,7 @@ export const DOORS = [
   { id: 'poterie', name: "Atelier de poterie (pottery)", p: [26.6, 80], n: N, kind: 'shop' },
   { id: 'photo', name: "Photographe", p: [-41.4, -55], n: S, kind: 'shop' },
   { id: 'primeur', name: "Primeur (greengrocer)", p: [104, -119.5], n: Wd, kind: 'shop' },
+  { id: 'poissonnerie', name: "Poissonnerie", p: [104, -72.5], n: Wd, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -1279,6 +1280,18 @@ INTERIORS.push({
     { k: 'shelves', s: 0.6, d: 7.3, w: 3.2, dp: 0.36, h: 2.0, face: '-d', levels: 4, goods: 'grocery' },
   ],
 });
+// The fishmonger on the market square: blue and white tiles to the ceiling line, trout, pike and carp from the river on crushed ice, salmon steaks, mussels, lemons, the scale and the wrapping paper.
+INTERIORS.push({
+  id: 'poissonnerie', type: 'shop', plot: 'marche-e.6', door: 'poissonnerie', name: "Poissonnerie du Rhin", wall: 0.3, hinge: -1, back: 7.5, floor: 'i_floor', wallCol: '#e8eef2', ceilCol: '#f2f4f4', dado: 'tile', wainscot: 2.0, tileCol: '#eef2f4', frieze: '#2a4a7a', beams: null, lampKind: 'globe', lampDrop: 0.7, lampK: 0.6,
+  lamps: [[0, 2.0], [-1.2, 4.6], [1.2, 4.6]],
+  doors: [{ wall: 'back', s: 2.4, w: 0.9, h: 2.05, sign: 'FROID' }],
+  fit: [
+    { k: 'counter', s: -0.4, d: 4.6, w: 5.0, dp: 0.85, h: 0.95, face: '-d', top: 'marble', col: '#2a4a7a', glass: { x: [-2.4, 1.0], h: 0.42, goods: 'fish' }, on: [['scale', 1.6], ['paper', 1.4]] },
+    { k: 'block', s: -0.6, d: 6.6, w: 1.0, dp: 0.7, h: 0.86, face: '-d' },
+    { k: 'shelves', s: 3.23, d: 2.4, w: 2.2, dp: 0.36, h: 1.8, face: '-s', levels: 4, goods: 'jars' },
+    { k: 'frame', s: -3.44, d: 2.4, y: 1.5, w: 1.2, h: 0.8, face: '+s', pic: 'harbour' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1372,6 +1385,7 @@ export const SHOPS = {
   poterie: { keeper: 'Ines Morel', title: 'Atelier Terre et Feu', hours: [[10, 13], [14.5, 19]], sat: [[10, 18]], list: [['BOL', '18,00'], ['TASSE', '14,00'], ['VASE', '45,00'], ['PICHET', '38,00'], ['COURS 1 H', '25,00']], col: '#8a6a4a', apron: '#b88a6a', hair: '#2a1e18', woman: true },
   photo: { keeper: 'Monsieur Bloch', title: 'Studio Photo Bloch', hours: [[9.5, 12], [14, 19]], sat: [[9.5, 18]], list: [['PHOTO IDENTITE', '10,00'], ['TIRAGE 10X15', '0,40'], ['PORTRAIT', '45,00'], ['CADRE', '12,00'], ['PELLICULE', '14,00']], col: '#2a2a2a', apron: '#2a2a2a', hair: '#5a4a3a', woman: false },
   primeur: { keeper: 'Monsieur Weiss', title: 'Primeur Weiss', hours: [[8, 12.5], [15, 19]], sat: [[7.5, 13]], sun: [[8.5, 12]], list: [['POMMES 1KG', '2,90'], ['POIRES 1KG', '3,40'], ['RAISIN 500G', '3,20'], ['COURGE', '2,50'], ['POMMES DE TERRE 2KG', '3,00'], ['CHAMPIGNONS', '4,80']], col: '#4a6a3a', apron: '#4a6a3a', hair: '#8a8a86', woman: false },
+  poissonnerie: { keeper: 'Madame Roth', title: 'Poissonnerie du Rhin', hours: [[8, 12.5], [15.5, 19]], sat: [[7.5, 13]], list: [['TRUITE', '7,50'], ['FILET DE SANDRE', '9,80'], ['MOULES 1KG', '6,50'], ['SAUMON 200G', '8,90'], ['CARPE FRITE', '7,00']], col: '#f2f4f4', apron: '#2a4a7a', hair: '#a8742e', woman: true },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 

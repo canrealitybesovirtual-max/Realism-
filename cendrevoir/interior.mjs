@@ -535,11 +535,11 @@ export function buildInterior(A, cols, I, S, H) {
         for (const x of [xa, xb]) gq([x, h + 0.04, gz0], [x, h + gh, gz0 + 0.18], [x, h + gh, gz1], [x, h + 0.04, gz1]);
         gq([xa, h + 0.22, gz0 + 0.12], [xa, h + 0.22, gz1], [xb, h + 0.22, gz1], [xb, h + 0.22, gz0 + 0.12]);
         box(T, 'i_plain', xa, xb, h + gh, h + gh + 0.02, gz0 + 0.18, gz0 + 0.21, BRASS, 'tzZ'); box(T, 'i_plain', xa, xb, h + gh, h + gh + 0.02, gz1 - 0.03, gz1, BRASS, 'tzZ');   // the brass edges of the glass top
-        const kinds = it.glass.goods === 'glace' ? ['ice:#f2e8c8', 'ice:#e89ab0', 'ice:#5a3020', 'ice:#a8d070', 'ice:#f2d040', 'ice:#d84a4a', 'ice:#e8e4dc', 'ice:#c8a070'] : it.glass.goods === 'meat' ? ['meat:steak', 'meat:saus', 'meat:pate', 'meat:roast', 'meat:steak', 'meat:chop'] : it.glass.goods === 'choco' ? ['pral:#3a1e14', 'pral:#6a3a22', 'pral:#e8d8b8', 'pral:#4a2618', 'pral:#8a5a32'] : it.glass.goods === 'cheese' ? ['comte', 'munster', 'tomme', 'saucisson', 'chevre', 'comte'] : ['croissant', 'painchoc', 'tarte:#d8a850', 'eclair', 'tarte:#a8283a', 'macarons', 'kouglof', 'tarte:#e2cc4a'];
+        const kinds = it.glass.goods === 'fish' ? ['fish:trout', 'fish:salmon', 'fish:pike', 'fish:shell', 'fish:trout', 'fish:carp'] : it.glass.goods === 'glace' ? ['ice:#f2e8c8', 'ice:#e89ab0', 'ice:#5a3020', 'ice:#a8d070', 'ice:#f2d040', 'ice:#d84a4a', 'ice:#e8e4dc', 'ice:#c8a070'] : it.glass.goods === 'meat' ? ['meat:steak', 'meat:saus', 'meat:pate', 'meat:roast', 'meat:steak', 'meat:chop'] : it.glass.goods === 'choco' ? ['pral:#3a1e14', 'pral:#6a3a22', 'pral:#e8d8b8', 'pral:#4a2618', 'pral:#8a5a32'] : it.glass.goods === 'cheese' ? ['comte', 'munster', 'tomme', 'saucisson', 'chevre', 'comte'] : ['croissant', 'painchoc', 'tarte:#d8a850', 'eclair', 'tarte:#a8283a', 'macarons', 'kouglof', 'tarte:#e2cc4a'];
         let k = 0;
         for (const [yy, zz] of [[h + 0.04, gz0 + 0.2], [h + 0.22, gz0 + 0.33]]) for (let x = xa + 0.18; x < xb - 0.12; x += 0.36) {
           const kind = kinds[k++ % kinds.length], P2 = loc(T, x, zz, Math.PI + 0.15 * Math.sin(k * 2.3));
-          if (it.glass.goods === 'cheese') cheese(kind, P2, yy); else if (it.glass.goods === 'choco') praline(kind, P2, yy); else if (it.glass.goods === 'meat') meat(kind, P2, yy); else if (it.glass.goods === 'glace') glace(kind, P2, yy); else pastry(kind, P2, yy);
+          if (it.glass.goods === 'cheese') cheese(kind, P2, yy); else if (it.glass.goods === 'choco') praline(kind, P2, yy); else if (it.glass.goods === 'meat') meat(kind, P2, yy); else if (it.glass.goods === 'glace') glace(kind, P2, yy); else if (it.glass.goods === 'fish') fish(kind, P2, yy); else pastry(kind, P2, yy);
           box(T, 'i_plain', x - 0.04, x + 0.04, h + 0.045, h + 0.085, gz0 + 0.07, gz0 + 0.08, C('#f4f0e6'), 'z');   // price card
         }
       }
@@ -2196,6 +2196,18 @@ export function buildInterior(A, cols, I, S, H) {
       quad('i_plain', PT(T, -w2 + 0.05, 0.001, z1 - 0.04), PT(T, -w2 + 0.05, 0.001, z0), PT(T, w2 - 0.05, 0.001, z0), PT(T, w2 - 0.05, 0.001, z1 - 0.04), C('#5a6a72'), UP);
       cyl(T, 'i_plain', 0, (z0 + z1) / 2, 0.2, 0.18, 0, 0.5, 8, C('#6a2a2a'), 't');
       colT(T, -0.2, 0.2, 0, 0.5, (z0 + z1) / 2 - 0.2, (z0 + z1) / 2 + 0.2, 'posing stool');
+    }
+    // ---- fish on crushed ice: whole river fish side by side (tapered body, tail), a salmon steak tray, mussels in a heap, lemon and parsley
+    function fish(kind, T, yy) {
+      box(T, 'i_plain', -0.17, 0.17, yy, yy + 0.03, -0.12, 0.12, C('#eef2f2'), 'tzZxX');
+      const y = yy + 0.03;
+      if (kind === 'fish:salmon') for (let i = 0; i < 4; i++) { const x = -0.12 + i * 0.08; box(T, 'i_plain', x - 0.035, x + 0.035, y, y + 0.025, -0.07, 0.07, C('#e8906a'), 'tzZxX'); box(T, 'i_plain', x - 0.035, x + 0.035, y + 0.025, y + 0.027, -0.07, -0.06, C('#d8d8d0'), 't'); }
+      else if (kind === 'fish:shell') for (let k = 0; k < 18; k++) { const a2 = k * 2.4, r = 0.02 + (k % 6) * 0.018; box(T, 'i_plain', Math.cos(a2) * r - 0.018, Math.cos(a2) * r + 0.018, y, y + 0.02 + (k < 6 ? 0.02 : 0), Math.sin(a2) * r - 0.01, Math.sin(a2) * r + 0.01, C('#2a2e3a'), 'tzZxX'); }
+      else { const col = C({ 'fish:trout': '#8a9a8a', 'fish:pike': '#6a7a4a', 'fish:carp': '#a8904a' }[kind]);
+        for (const dz of [-0.06, 0.06]) { box(T, 'i_plain', -0.12, 0.08, y, y + 0.035, dz - 0.025, dz + 0.025, col, 'tzZxX'); box(T, 'i_plain', -0.12, 0.08, y + 0.035, y + 0.037, dz - 0.012, dz + 0.012, mulc(col, 0.7), 't');
+          box(T, 'i_plain', 0.08, 0.13, y, y + 0.025, dz - 0.015, dz + 0.015, mulc(col, 0.9), 'tzZxX'); box(T, 'i_plain', -0.17, -0.12, y, y + 0.01, dz - 0.03, dz + 0.03, mulc(col, 0.8), 'tzZxX');
+          box(T, 'i_plain', 0.1, 0.11, y + 0.012, y + 0.022, dz - 0.016, dz - 0.015, C('#1a1a1a'), 'z'); } }
+      cyl(T, 'i_plain', 0.14, -0.09, 0.02, 0.02, y, y + 0.03, 6, C('#e8d840'), 't'); cyl(T, 'i_plain', -0.15, 0.09, 0.025, 0.02, y, y + 0.02, 6, C('#3a7a2a'), 't');
     }
     // ---- chocolates under the counter glass: trays of pralines and truffles in rows, a slab, a bowl of mendiants
     function praline(kind, T, yy) {
