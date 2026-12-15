@@ -549,5 +549,25 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     inst(flowerGeo, plantMat, baskets, (t, pp, qq, ss) => { atB(t, pp, qq, ss); pp.y -= 0.2; ss.set(1.5, 1.1, 1.5); qq.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 1.3)); }, (t, c) => c.set(t.c), false);
     inst(trail, plantMat, baskets, (t, pp, qq, ss) => { atB(t, pp, qq, ss); pp.y += 0.44; ss.setScalar(1); }, (t, c) => c.setRGB(0.85, 0.92, 0.8), false);
   }
-  return { baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+
+  // geranium boxes hung on the outside of the bridge parapets, over the water, following the hump
+  const bboxes = [];
+  { const { wharf, water, parapetT } = P.CANAL, hump = P.BRIDGE.hump, dY = z => hump * Math.cos(Math.PI * Math.max(-wharf, Math.min(wharf, z)) / (2 * wharf)) ** 2;
+    for (const b of P.BRIDGES ?? []) for (const sx of [-1, 1]) for (let z = -water + 0.7; z + 1.0 <= water - 0.5; z += 1.18) {
+      const zc = z + 0.5, x = b.x + sx * (b.w / 2 + 0.11), y = dY(zc) + 0.95 - 0.16;
+      bboxes.push({ x, y, z: zc, sx, tilt: Math.atan2(dY(z + 1) - dY(z), 1), c: hs(b.x + zc, sx) < 0.7 ? '#e0392f' : '#ec84a2' }); } }
+  if (bboxes.length) {
+    const boxG = mergeGeometries([new THREE.BoxGeometry(0.2, 0.2, 1.0), new THREE.BoxGeometry(0.03, 0.12, 0.03).translate(-0.11, 0.12, -0.4), new THREE.BoxGeometry(0.03, 0.12, 0.03).translate(-0.11, 0.12, 0.4)].map(g => g.toNonIndexed()));
+    const bPl = (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromEuler(new THREE.Euler(t.tilt * -1 * 0, t.sx > 0 ? 0 : Math.PI, 0)); qq.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), t.sx > 0 ? -t.tilt : t.tilt)); ss.setScalar(1); };
+    inst(boxG, lam(0x5b3e28), bboxes, bPl, null);
+    const tufts = []; for (const t of bboxes) for (let k = 0; k < 3; k++) tufts.push({ ...t, k, off: -0.33 + k * 0.33 + (hs(t.z, k) - 0.5) * 0.06 });
+    const tPl = (t, pp, qq, ss) => { bPl(t, pp, qq, ss); pp.add(new THREE.Vector3(0, 0.1 - 0.3 * 0.9, t.off).applyQuaternion(qq)); qq.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), hs(t.z, t.k) * 6.28)); ss.set(0.95, 0.8, 0.95); };
+    inst(plantGeo.gera, plantMat, tufts, tPl, (t, c) => c.setRGB(0.9, 0.95, 0.85));
+    inst(flowerGeo, plantMat, tufts, (t, pp, qq, ss) => { tPl(t, pp, qq, ss); pp.y -= 0.05; }, (t, c) => c.set(t.c), false);
+    const hang = mergeGeometries(Array.from({ length: 7 }, (_, k) => { const len = 0.16 + R(k, 51) * 0.18, g = cell(new THREE.PlaneGeometry(0.13, len, 1, 2), 1), p = g.attributes.position;
+      for (let j = 0; j < p.count; j++) { const t = (len / 2 - p.getY(j)) / len; p.setXYZ(j, 0.11 + t * t * 0.05, 0.1 - t * len, -0.45 + k * 0.15 + p.getX(j)); }
+      g.computeVertexNormals(); const n = g.attributes.normal; for (let j = 0; j < n.count; j++) n.setXYZ(j, 0.8, 0.5, 0); return g.toNonIndexed(); }));
+    inst(hang, plantMat, bboxes, bPl, (t, c) => c.setRGB(0.85, 0.92, 0.8), false);
+  }
+  return { bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }
