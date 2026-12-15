@@ -92,6 +92,7 @@ export const ROUTES = (() => {
     ['into the chocolatier to the praline counter', [92.9, 18.7], [[92.9, 22], [92.9, 23.5], [92.6, 24.6]], [0.05, 0.6]],
     ["into the barber's past the chairs to the till", [-13.7, -65], [[-17, -64.7], [-18.4, -64.7], [-20, -64.6], [-21.6, -63.8]], [0.05, 0.6]],
     ['into the gallery round the bench to the desk', [-76.3, 39.3], [[-73, 39.3], [-71.6, 39.3], [-70, 37.9], [-67.1, 37.9]], [0.05, 0.6]],
+    ["into the optician between the cabinets to the desk", [70.1, 18.7], [[70.1, 22.0], [70.1, 23.4], [70.1, 25.4], [69.7, 26.6]], [0.05, 0.6]],
     ["into the patisserie to the cake counter", [-70.2, 18.7], [[-70.2, 22.0], [-70.2, 23.4], [-70.2, 25.3]], [0.05, 0.6]],
     ["into the glacier between the tables to the ice-cream counter", [-100.3, 18.7], [[-100.3, 22.0], [-100.3, 23.4], [-100.3, 25.4]], [0.05, 0.6]],
     ["into the tourist office past the leaflets to the counter", [17.2, -18.7], [[17.2, -22.0], [17.2, -23.4], [17.2, -25.4], [17.6, -26.1]], [0.05, 0.6]],

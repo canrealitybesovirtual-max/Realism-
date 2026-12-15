@@ -709,6 +709,18 @@ export function buildInterior(A, cols, I, S, H) {
           x += 0.095; }
         return;
       }
+      if (kind === 'specs' || kind === 'watches') {                       // spectacles on little stands, rims and lenses out; or watches on cushions, faces up
+        for (let x = xa + 0.08; x < xb - 0.08; x += kind === 'specs' ? 0.16 : 0.12) {
+          const cz = za + 0.08, col = C(['#1a1a1a', '#6a3a22', '#2a3a6a', '#a8822e', '#7a2a3a', '#c8c0b0'][Math.floor(rnd() * 6)]);
+          if (kind === 'specs') { box(T, 'i_plain', x - 0.006, x + 0.006, y, y + 0.05, cz, cz + 0.012, C('#d8e0e0'), 'zxX');
+            for (const dx of [-0.033, 0.033]) { box(T, 'i_plain', x + dx - 0.028, x + dx + 0.028, y + 0.05, y + 0.088, cz - 0.004, cz, col, 'ztxX'); box(T, 'i_plain', x + dx - 0.022, x + dx + 0.022, y + 0.055, y + 0.083, cz - 0.0045, cz - 0.004, C('#c8d8dc'), 'z'); }
+            box(T, 'i_plain', x - 0.006, x + 0.006, y + 0.075, y + 0.08, cz - 0.004, cz, col, 'z'); }
+          else { box(T, 'i_plain', x - 0.045, x + 0.045, y, y + 0.035, cz - 0.04, cz + 0.04, C('#2a2a3a'), 'tzxX');
+            box(T, 'i_plain', x - 0.012, x + 0.012, y + 0.035, y + 0.04, cz - 0.045, cz + 0.045, rnd() < 0.5 ? C('#5a3a22') : C('#c8c0b0'), 'tzZ');
+            cyl(T, 'i_plain', x, cz, 0.02, 0.02, y + 0.04, y + 0.05, 10, C(rnd() < 0.6 ? '#c8a050' : '#c8c8c4'), 't'); cyl(T, 'i_plain', x, cz, 0.016, 0.016, y + 0.05, y + 0.051, 10, C('#f2ede0'), 't'); }
+        }
+        return;
+      }
       if (kind === 'wheels') {                                            // whole cheeses maturing on the boards: big wheels, tommes, small rounds
         let x = xa + 0.05;
         while (x < xb - 0.1) { const t = rnd(), r = t < 0.35 ? 0.18 : t < 0.7 ? 0.11 : 0.06, hh = Math.min(room - 0.02, t < 0.35 ? 0.1 : t < 0.7 ? 0.08 : 0.04), col = C(t < 0.35 ? '#c8984a' : t < 0.7 ? (rnd() < 0.5 ? '#9a8a70' : '#d89a3a') : '#efe6d0');
@@ -1391,7 +1403,7 @@ export function buildInterior(A, cols, I, S, H) {
     function frame(it, T, w2) {
       const y = it.y, h = it.h, z = -0.018, P = (x, yy) => PT(T, x, yy, z), F2 = DT(T, 0, 0, -1);
       const bands = { canal: [['#e8b878', 0.55, 1], ['#9a8a7a', 0.35, 0.55], ['#5a6a72', 0.22, 0.35], ['#3a4a52', 0, 0.22]], portrait: [['#6a5a3e', 0, 1], ['#d8b090', 0.5, 0.82], ['#4a3a5a', 0.0, 0.47]], vines: [['#c8d4dc', 0.6, 1], ['#a8843a', 0.35, 0.6], ['#6a7a3a', 0.15, 0.35], ['#7a5a3a', 0, 0.15]], chart: [['#e8dcbc', 0, 1]],
-        abstract: [['#ece6da', 0, 1]], still: [['#3a2e24', 0, 1], ['#6a4a30', 0, 0.32]], harbour: [['#d8c8a8', 0.5, 1], ['#4a6a7a', 0.18, 0.5], ['#2a3a42', 0, 0.18]],
+        abstract: [['#ece6da', 0, 1]], eyechart: [['#f4f2ec', 0, 1]], still: [['#3a2e24', 0, 1], ['#6a4a30', 0, 0.32]], harbour: [['#d8c8a8', 0.5, 1], ['#4a6a7a', 0.18, 0.5], ['#2a3a42', 0, 0.18]],
         villa: [['#9ab8d4', 0, 1], ['#4a5560', 0.6, 0.7], ['#d8b34a', 0.22, 0.6], ['#5a7a3a', 0, 0.22]], mountain: [['#c8d4e0', 0, 1], ['#8a96a8', 0.4, 0.62], ['#3e5a3a', 0.2, 0.42], ['#a8b46a', 0, 0.2]] }[it.pic];
       for (const [k, [c, a, b]] of bands.entries()) { const narrow = it.pic === 'portrait' && a > 0.4 ? 0.3 : it.pic === 'portrait' && b < 0.5 ? 0.62 : it.pic === 'villa' && (k === 1 || k === 2) ? (k === 1 ? 0.58 : 0.52) : 1, zk = z - k * 0.002;
         quad('i_plain', PT(T, -w2 * narrow, y + a * h, zk), PT(T, -w2 * narrow, y + b * h, zk), PT(T, w2 * narrow, y + b * h, zk), PT(T, w2 * narrow, y + a * h, zk), C(c), F2); }
@@ -1405,6 +1417,8 @@ export function buildInterior(A, cols, I, S, H) {
       const rects = { abstract: [[-0.85, 0.15, 0.5, 0.92, '#c8302a'], [0.25, 0.85, 0.58, 0.88, '#2a5a9a'], [-0.6, 0.55, 0.1, 0.4, '#e8c040'], [0.35, 0.8, 0.1, 0.5, '#1a1a1a'], [-0.85, -0.55, 0.08, 0.42, '#2e7a4a']],
         still: [[-0.45, 0.45, 0.32, 0.36, '#d8d0c0'], [-0.3, 0.3, 0.36, 0.48, '#e8e2d4'], [-0.25, -0.05, 0.48, 0.62, '#c8302a'], [-0.02, 0.2, 0.48, 0.64, '#d8a83a'], [0.1, 0.28, 0.46, 0.6, '#6a8a3a'], [0.4, 0.55, 0.32, 0.78, '#3a5a3a']],
         harbour: [[-0.7, -0.4, 0.2, 0.3, '#c8302a'], [-0.2, 0.2, 0.18, 0.26, '#e8e4d8'], [-0.15, -0.12, 0.26, 0.62, '#4a3a2a'], [0.4, 0.75, 0.5, 0.72, '#b07a5e']] }[it.pic];
+      if (it.pic === 'eyechart') for (let r2 = 0; r2 < 7; r2++) { const n2 = r2 + 1, sz = 0.11 - r2 * 0.014, yy = y + h * (0.9 - r2 * 0.12);
+        for (let k = 0; k < n2; k++) { const x = (k - (n2 - 1) / 2) * sz * 1.5; quad('i_plain', PT(T, x - sz / 2, yy - sz, z - 0.003), PT(T, x - sz / 2, yy, z - 0.003), PT(T, x + sz / 2, yy, z - 0.003), PT(T, x + sz / 2, yy - sz, z - 0.003), C(r2 === 4 ? '#a82a2a' : '#1a1a1a'), F2); } }
       if (rects) for (const [x0, x1, ya, yb, c] of rects) quad('i_plain', PT(T, x0 * w2, y + ya * h, z - 0.003), PT(T, x0 * w2, y + yb * h, z - 0.003), PT(T, x1 * w2, y + yb * h, z - 0.003), PT(T, x1 * w2, y + ya * h, z - 0.003), C(c), F2);
       if (it.pic === 'mountain') for (const [cx, w, ht, c] of [[-0.35, 0.5, 0.36, '#8a96a8'], [0.15, 0.6, 0.44, '#7a8698'], [0.15, 0.2, 0.12, '#eef2f6']]) {      // peaks, one with snow
         const yb2 = y + (c === '#eef2f6' ? 0.92 - 0.12 : 0.6) * h, yt = y + (c === '#eef2f6' ? 0.92 : Math.min(0.96, 0.6 + ht)) * h, zl = z - 0.006 - (c === '#eef2f6' ? 0.001 : 0);

@@ -327,6 +327,7 @@ export const DOORS = [
   { id: 'tourisme', name: "Office de tourisme", p: [17.2, -21], n: S, kind: 'shop' },
   { id: 'glacier', name: "Glacier (ice cream)", p: [-100.3, 21], n: N, kind: 'shop' },
   { id: 'patisserie', name: "Patisserie Hansi", p: [-70.2, 21], n: N, kind: 'shop' },
+  { id: 'opticien', name: "Opticien", p: [70.1, 21], n: N, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -995,6 +996,20 @@ INTERIORS.push({
     { k: 'frame', s: -3.54, d: 4.2, y: 1.5, w: 1.0, h: 0.7, face: '+s', pic: 'vines' },
   ],
 });
+// The optician on Quai Sud: pale grey walls, glazed cabinets of frames down both sides, a table of frames with a mirror, the eye chart at the back, the fitting desk.
+INTERIORS.push({
+  id: 'opticien', type: 'shop', plot: 'quai-s3.1', door: 'opticien', name: "Opticien", wall: 0.3, hinge: -1, back: 8.0, floor: 'i_boards', floorTint: [1.1, 1.05, 1.0], wallCol: '#e4e6e6', ceilCol: '#f2f2f0', dado: 'none', beams: null, lampKind: 'globe', lampDrop: 0.6, lampK: 0.6,
+  lamps: [[-1.6, 2.4], [1.6, 2.4], [0, 5.6]],
+  doors: [{ wall: 'back', s: 2.6, w: 0.85, h: 2.05, sign: 'EXAMEN' }],
+  fit: [
+    { k: 'vitrine', s: -3.29, d: 2.4, w: 2.6, dp: 0.45, h: 2.0, face: '+s', goods: 'specs', back: '#d8dcdc' },
+    { k: 'vitrine', s: 3.29, d: 2.6, w: 2.4, dp: 0.45, h: 2.0, face: '-s', goods: 'specs', back: '#d8dcdc' },
+    { k: 'vitrine', s: -3.29, d: 5.4, w: 2.4, dp: 0.45, h: 2.0, face: '+s', goods: 'specs', back: '#d8dcdc' },
+    { k: 'station', s: 3.38, d: 5.4, w: 1.0, dp: 0.3, h: 1.95, face: '-s' },
+    { k: 'counter', s: -0.4, d: 6.4, w: 2.4, dp: 0.6, h: 0.9, face: '-d', top: 'oak', col: '#e8e6e2', on: [['till', 0.8], ['books', -0.6]] },
+    { k: 'frame', s: 0.4, d: 7.99, y: 1.2, w: 0.7, h: 1.0, face: '-d', pic: 'eyechart' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1071,6 +1086,7 @@ export const SHOPS = {
   tourisme: { keeper: 'Sophie', title: 'Office de tourisme', hours: [[9.5, 18]], sun: [[10, 13]], list: [['PLAN DE LA VILLE', '0,00'], ['VISITE GUIDEE', '8,00'], ['CARTE RANDO', '6,50'], ['PASS MUSEES', '12,00'], ['CARTE POSTALE', '1,00']], col: '#2a4a6a', apron: '#2a4a6a', hair: '#a8742e', woman: true },
   glacier: { keeper: 'Lucia', title: 'Glacier', hours: [[11, 22]], sun: [[11, 22]], list: [['1 BOULE', '2,80'], ['2 BOULES', '4,80'], ['3 BOULES', '6,50'], ['SORBET', '2,80'], ['MILKSHAKE', '5,50'], ['COUPE GLACEE', '8,50']], col: '#f2dce0', apron: '#7aa8a0', hair: '#2a1e18', woman: true },
   patisserie: { keeper: 'Madame Hansi', title: 'Patisserie Hansi', hours: [[8, 12.5], [14.5, 19]], sat: [[8, 19]], sun: [[8, 13]], list: [['ECLAIR', '3,40'], ['TARTE AUX POMMES', '3,90'], ['KOUGLOF', '9,50'], ['MACARONS X6', '9,00'], ['FORET-NOIRE', '4,60'], ['BREDELE 200G', '7,50']], col: '#c8a8b8', apron: '#f6f0e4', hair: '#6a5a4a', woman: true },
+  opticien: { keeper: 'Monsieur Roos', title: 'Opticien', hours: [[9.5, 12], [14, 19]], sat: [[9.5, 17]], list: [['ETUI', '8,00'], ['CHIFFONNETTE', '3,00'], ['LUNETTES SOLEIL', '45,00'], ['CORDON', '6,00'], ['LUNETTES LECTURE', '19,00']], col: '#e8e6e2', apron: '#2a3a4a', hair: '#8a8a86', woman: false },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 
