@@ -4288,3 +4288,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Opticien (quai-s3.1): glazed cabinets of spectacles (goods 'specs'; 'watches' added too), mirror station, eye chart (frame pic 'eyechart'), desk.
 - Horlogerie Wendling (quai-s4.0): two longcase clocks, cases of watches, counter with a glazed front of watches (counter vitrine takes vgoods), the bench.
 - Bar du Port (quai-s4.2): zinc bar with rail and stools, bottles, small tables, a babyfoot (new kind 'babyfoot').
+- Pizzeria Da Marco (ilot-o-n.0): wood-fired oven with a glowing mouth (new kind 'oven'), checked tables, counter, wine.

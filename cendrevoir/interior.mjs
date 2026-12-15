@@ -1987,6 +1987,24 @@ export function buildInterior(A, cols, I, S, H) {
         for (let k = 0; k < n2; k++) { const z = -Lz + (k + 0.5) * 2 * Lz / n2; box(T, 'i_plain', x - 0.015, x + 0.015, h - 0.11, h - 0.02, z - 0.02, z + 0.02, C(team ? '#2a4a9a' : '#c8302a'), 'tzZxX'); } }
       colT(T, -w2, w2, 0, h, z0, z1, 'babyfoot');
     }
+    // ---- a wood-fired pizza oven: brick base, a domed brick oven, the arched mouth with the fire glowing inside, a peel and logs
+    function oven(it, T, w2, z0, z1) {
+      const BR = C('#a85a3a'), base = 1.0, R = Math.min(w2, (z1 - z0) / 2) - 0.02, zc = (z0 + z1) / 2 + 0.05;
+      box(T, 'i_plain', -w2, w2, 0, base, z0, z1, mulc(BR, 0.9), 'tzxX');
+      for (let x = -w2 + 0.15; x < w2 - 0.1; x += 0.4) for (let y = 0.15; y < 0.6; y += 0.17) box(T, 'i_plain', x, x + 0.3, y, y + 0.1, z0 - 0.005, z0, C('#3a2218'), 'z');   // the log store
+      for (let k = 0; k < 6; k++) { const a0 = k / 6 * Math.PI / 2, a1 = (k + 1) / 6 * Math.PI / 2;
+        cyl(T, 'i_plain', 0, zc, R * Math.cos(a0), R * Math.cos(a1), base + R * Math.sin(a0) * 0.8, base + R * Math.sin(a1) * 0.8, 12, mulc(BR, 1 - k * 0.04), k === 5 ? 't' : ''); }
+      box(T, 'i_plain', -0.32, 0.32, base, base + 0.42, z0 - 0.05, zc - R * 0.6, BR, 'tzxX');
+      A.shade = null;
+      quad('i_plain', PT(T, -0.22, base + 0.02, z0 - 0.052), PT(T, -0.22, base + 0.22, z0 - 0.052), PT(T, 0.22, base + 0.22, z0 - 0.052), PT(T, 0.22, base + 0.02, z0 - 0.052), [0.9, 0.35, 0.08], DT(T, 0, 0, -1));
+      quad('i_plain', PT(T, -0.18, base + 0.22, z0 - 0.052), PT(T, -0.08, base + 0.3, z0 - 0.052), PT(T, 0.08, base + 0.3, z0 - 0.052), PT(T, 0.18, base + 0.22, z0 - 0.052), [0.9, 0.35, 0.08], DT(T, 0, 0, -1));
+      quad('i_plain', PT(T, -0.12, base + 0.03, z0 - 0.053), PT(T, -0.05, base + 0.16, z0 - 0.053), PT(T, 0.08, base + 0.12, z0 - 0.053), PT(T, 0.14, base + 0.03, z0 - 0.053), [1.6, 1.0, 0.35], DT(T, 0, 0, -1));
+      A.shade = shade;
+      box(T, 'i_plain', -0.36, 0.36, base + 0.42, base + 0.47, z0 - 0.08, zc - R * 0.6, mulc(BR, 1.1), 'tzxX');
+      cyl(T, 'i_plain', 0, zc + R * 0.3, 0.12, 0.1, base + R * 0.8, 2.9, 8, C('#2a2a2a'), '');   // the flue
+      box(T, 'i_plain', w2 - 0.08, w2 - 0.05, 0.1, 1.9, z0 - 0.1, z0 - 0.07, C('#8a6a44'), 'zxX'); box(T, 'i_zinc', w2 - 0.2, w2 + 0.07, 0.06, 0.1, z0 - 0.14, z0 - 0.03, [1.2, 1.2, 1.2], 'tzxX');   // the peel
+      colT(T, -w2, w2, 0, base + R * 0.8, z0, z1, 'pizza oven');
+    }
     // ---- chocolates under the counter glass: trays of pralines and truffles in rows, a slab, a bowl of mendiants
     function praline(kind, T, yy) {
       box(T, 'i_plain', -0.15, 0.15, yy, yy + 0.012, -0.1, 0.1, C('#2a1810'), 'tzZxX');
@@ -1998,7 +2016,7 @@ export function buildInterior(A, cols, I, S, H) {
     // build the items (after the helpers above are set)
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
+      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;
