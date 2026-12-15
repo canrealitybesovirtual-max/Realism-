@@ -104,6 +104,24 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
         holes.push({ x, z, y: P.terrainY(x, z) + 0.006, yaw: hs(x, z) * 6.28 }); } } }
   inst(new THREE.CircleGeometry(0.33, 12).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: mhTex, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), holes,
     (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(1, 1, 1); }, null, false);
+
+  // ------------------------------------------------ the church clock: a painted dial over the rose on the west front, hands on the time
+  const CK = { h: null, m: null };
+  { const C0 = P.CHURCH, cx0 = C0.x0 - 0.07, cy = 25.3, cz = C0.zc, Rr = 1.3;
+    const DC = document.createElement('canvas'); DC.width = DC.height = 128; const dc = DC.getContext('2d');
+    dc.fillStyle = '#1c2c4a'; dc.beginPath(); dc.arc(64, 64, 63, 0, 6.3); dc.fill(); dc.strokeStyle = '#c8a040'; dc.lineWidth = 5; dc.beginPath(); dc.arc(64, 64, 60, 0, 6.3); dc.stroke();
+    dc.lineWidth = 1.5; dc.beginPath(); dc.arc(64, 64, 42, 0, 6.3); dc.stroke();
+    const RN = ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI']; dc.fillStyle = '#d8b050'; dc.font = 'bold 11px serif'; dc.textAlign = 'center'; dc.textBaseline = 'middle';
+    RN.forEach((t, k) => { const a = k / 12 * 6.283 - Math.PI / 2; dc.save(); dc.translate(64 + Math.cos(a) * 50, 64 + Math.sin(a) * 50); dc.rotate(a + Math.PI / 2); dc.fillText(t, 0, 0); dc.restore(); });
+    for (let k = 0; k < 60; k++) { const a = k / 60 * 6.283; dc.fillRect(64 + Math.cos(a) * 41 - 0.5, 64 + Math.sin(a) * 41 - 0.5, 1.4, 1.4); }
+    const dTex = new THREE.CanvasTexture(DC); dTex.colorSpace = THREE.SRGBColorSpace; dTex.anisotropy = 4;
+    const face = new THREE.Mesh(new THREE.CircleGeometry(Rr, 24), new THREE.MeshLambertMaterial({ map: dTex })); face.position.set(cx0, cy, cz); face.rotation.y = -Math.PI / 2; scene.add(face);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(Rr + 0.04, 0.06, 6, 24), lam(0xb8923e)); rim.position.copy(face.position); rim.rotation.y = -Math.PI / 2; scene.add(rim);
+    const gold = lam(0xd8b050), hand = (L, w) => { const g = new THREE.Group(); const m = new THREE.Mesh(new THREE.BoxGeometry(w, L, 0.03).translate(0, L / 2 - 0.08, 0), gold); g.add(m);
+      g.position.set(cx0 - 0.04, cy, cz); g.rotation.y = -Math.PI / 2; scene.add(g); return g; };
+    CK.h = hand(0.75, 0.1); CK.m = hand(1.1, 0.06);
+    const boss = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 4), gold); boss.position.set(cx0 - 0.07, cy, cz); scene.add(boss); }
+  const clockTo = min => { const m = ((min % 1440) + 1440) % 1440; CK.m.rotation.z = -(m % 60) / 60 * 6.283; CK.h.rotation.z = -(m / 60 % 12) / 12 * 6.283; };   // seen from the west: clockwise
   // ------------------------------------------------ posters on blank wall
   const PO = [['CONCERT', 'Orgue', 'Saint-Val · 10 oct.', '#2c3e6a', '#f2e8d0'], ['FÊTE DU VIN', '2026', 'Haut-Val · 17-18 oct.', '#7a1f2a', '#f4d98a'], ['CINÉMA', 'Le Lumière', 'ce soir 20h30', '#1d1d1d', '#e8c04a'],
     ['CHAT PERDU', 'Minou, tigré', 'tél. 03 89 ..', '#f2f0ea', '#222'], ['ÉLECTIONS', 'municipales', '2026', '#1f4a8a', '#ffffff'], ['BAL', 'des pompiers', 'samedi 21h', '#c25a1f', '#fff4e0']];
@@ -491,5 +509,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
         transformed += normal * sw * 0.22 * aHang * aHang; transformed.y += abs(sw) * 0.08 * aHang * aHang;`); };
     cm.customProgramCacheKey = () => 'cloth1';
     const cmesh = new THREE.Mesh(cg, cm); cmesh.castShadow = true; cmesh.receiveShadow = true; cmesh.frustumCulled = false; scene.add(cmesh); }
-  return { night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  return { clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }
