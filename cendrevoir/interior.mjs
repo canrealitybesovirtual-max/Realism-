@@ -1835,13 +1835,14 @@ export function buildInterior(A, cols, I, S, H) {
         box(T, 'i_plain', -w2 + 0.02, w2 - 0.02, y - 0.03, y, zf - 0.04, z1 - 0.02, D, 'tz');
         box(T, 'i_plain', -w2 + 0.02, w2 - 0.02, y, y + 0.05, zf - 0.045, zf - 0.035, mulc(D, 1.1), 'zt');       // the lip
         if (it.papers) { for (let x = -w2 + 0.22; x < w2 - 0.18; x += 0.38) paper(x, y, zf - 0.03, Math.min(z1 - 0.04, zf + 0.28)); continue; }
-        for (let x = -w2 + 0.04; x < w2 - 0.24; x += 0.235) {
-          const c = MAG[Math.floor(rnd() * MAG.length)], mh = Math.min(th - 0.06, 0.29), N = DT(T, 0, lean / mh, -1);
+        const lw = it.leaflets ? 0.11 : 0.21;                               // leaflets: tri-fold brochures, narrower and shorter
+        for (let x = -w2 + 0.04; x < w2 - lw - 0.03; x += lw + 0.025) {
+          const c = MAG[Math.floor(rnd() * MAG.length)], mh = Math.min(th - 0.06, it.leaflets ? 0.21 : 0.29), N = DT(T, 0, lean / mh, -1);
           const Q = (xa, xb, ya, yb, col, e) => quad('i_plain', PT(T, xa, y + ya, zf - e + lean * ya / mh), PT(T, xa, y + yb, zf - e + lean * yb / mh), PT(T, xb, y + yb, zf - e + lean * yb / mh), PT(T, xb, y + ya, zf - e + lean * ya / mh), col, N);
-          Q(x, x + 0.21, 0, mh, c, 0);
-          Q(x + 0.01, x + 0.2, mh * 0.82, mh * 0.96, C(rnd() < 0.5 ? '#f2eee4' : '#1a1a1a'), 0.002);                  // the masthead
-          if (rnd() < 0.7) Q(x + 0.03 + rnd() * 0.04, x + 0.17, mh * 0.2, mh * 0.72, MAG[Math.floor(rnd() * MAG.length)], 0.002);   // the cover picture
-          box(T, 'i_plain', x, x + 0.21, y, y + mh * 0.9, zf + 0.005, zf + 0.02 + lean * 0.9, mulc(c, 0.8), 'xX');       // the stack behind
+          Q(x, x + lw, 0, mh, c, 0);
+          Q(x + 0.01, x + lw - 0.01, mh * 0.82, mh * 0.96, C(rnd() < 0.5 ? '#f2eee4' : '#1a1a1a'), 0.002);                  // the masthead
+          if (rnd() < 0.7) Q(x + 0.015 + rnd() * lw * 0.15, x + lw - 0.03, mh * 0.2, mh * 0.72, MAG[Math.floor(rnd() * MAG.length)], 0.002);   // the cover picture
+          box(T, 'i_plain', x, x + lw, y, y + mh * 0.9, zf + 0.005, zf + 0.02 + lean * 0.9, mulc(c, 0.8), 'xX');       // the stack behind
         }
       }
       colT(T, -w2 - 0.02, w2 + 0.02, 0, h, z0, z1, 'magazine rack');

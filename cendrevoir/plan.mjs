@@ -324,6 +324,7 @@ export const DOORS = [
   { id: 'creperie', name: "Creperie Ty Breizh", p: [-54.1, -21], n: S, kind: 'shop' },
   { id: 'fromagerie', name: "Fromagerie (cheese shop)", p: [-46.7, -21], n: S, kind: 'shop' },
   { id: 'boucherie', name: "Boucherie-charcuterie", p: [-32, -21], n: S, kind: 'shop' },
+  { id: 'tourisme', name: "Office de tourisme", p: [17.2, -21], n: S, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -947,6 +948,21 @@ INTERIORS.push({
     { k: 'shelves', s: 2.0, d: 7.8, w: 2.4, dp: 0.36, h: 2.2, face: '-d', levels: 4, goods: 'jars' },
   ],
 });
+// The tourist office by the Pont-Neuf: racks of leaflets, the canal chart and the valley on the walls, a globe, the welcome counter, a bench to read the town plan.
+INTERIORS.push({
+  id: 'tourisme', type: 'shop', plot: 'quai-n3.1', door: 'tourisme', name: "Office de tourisme", wall: 0.3, hinge: -1, back: 8.0, floor: 'i_flags', wallCol: '#e8ecee', ceilCol: '#f2f2ee', wainscot: 1.0, panel: [0.9, 1.0, 1.15], beams: null, lampKind: 'globe', lampDrop: 0.7, lampK: 0.55,
+  lamps: [[-1.6, 2.4], [1.6, 2.4], [0, 5.4]],
+  doors: [{ wall: 'back', s: 2.6, w: 0.85, h: 2.05, sign: 'BUREAU' }],
+  fit: [
+    { k: 'press', s: -3.31, d: 3.2, w: 3.4, dp: 0.42, h: 1.8, face: '+s', tiers: 4, leaflets: true },
+    { k: 'press', s: 3.31, d: 2.6, w: 2.2, dp: 0.42, h: 1.8, face: '-s', tiers: 4, leaflets: true },
+    { k: 'counter', s: -0.4, d: 6.0, w: 3.6, dp: 0.65, h: 1.0, face: '-d', top: 'oak', col: '#2a4a6a', on: [['books', -1.2], ['till', 1.2]] },
+    { k: 'bench', s: 3.27, d: 5.2, w: 1.6, dp: 0.42, h: 0.45, face: '-s' },
+    { k: 'globe', s: 1.6, d: 4.2, w: 0.6, dp: 0.6, h: 1.1, face: '-d' },
+    { k: 'frame', s: -1.2, d: 7.99, y: 1.2, w: 2.2, h: 1.1, face: '-d', pic: 'chart' },
+    { k: 'frame', s: -3.53, d: 6.2, y: 1.4, w: 1.2, h: 0.8, face: '+s', pic: 'vines' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1020,6 +1036,7 @@ export const SHOPS = {
   creperie: { keeper: 'Gwen', title: 'Creperie Ty Breizh', hours: [[11.5, 22]], sun: [[11.5, 21]], list: [['CREPE SUCRE', '3,50'], ['CREPE CHOCOLAT', '5,00'], ['GALETTE COMPLETE', '9,50'], ['GALETTE CHEVRE', '10,50'], ['BOLEE DE CIDRE', '3,80'], ['CAFE', '2,20']], col: '#2a4a6a', apron: '#efe8dc', hair: '#a8742e', woman: true },
   fromagerie: { keeper: 'Monsieur Kuntz', title: 'Fromagerie', hours: [[8.5, 12.5], [15, 19]], sat: [[8, 13], [15, 18]], sun: [[9, 12]], list: [['MUNSTER', '6,90'], ['COMTE 200G', '7,20'], ['TOMME', '5,80'], ['CHEVRE', '4,50'], ['BEURRE', '3,40'], ['CREME', '2,90']], col: '#f2f2ec', apron: '#3a5a3a', hair: '#8a8a86', woman: false },
   boucherie: { keeper: 'Monsieur Muller', title: 'Boucherie-charcuterie', hours: [[7.5, 12.5], [15, 19]], sat: [[7, 13]], sun: [[8, 12]], list: [['JAMBON 4 TR.', '5,60'], ['SAUCISSE STRASBOURG', '4,20'], ['PATE EN CROUTE', '3,80'], ['STEAK', '6,90'], ['CERVELAS', '3,20'], ['LARDONS', '3,50']], col: '#f2f0ea', apron: '#f2f0ea', hair: '#5a4a3a', woman: false },
+  tourisme: { keeper: 'Sophie', title: 'Office de tourisme', hours: [[9.5, 18]], sun: [[10, 13]], list: [['PLAN DE LA VILLE', '0,00'], ['VISITE GUIDEE', '8,00'], ['CARTE RANDO', '6,50'], ['PASS MUSEES', '12,00'], ['CARTE POSTALE', '1,00']], col: '#2a4a6a', apron: '#2a4a6a', hair: '#a8742e', woman: true },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 
