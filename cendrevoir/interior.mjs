@@ -500,7 +500,7 @@ export function buildInterior(A, cols, I, S, H) {
         box(T, 'i_plain', -w2, w2, 0.1, h - 0.04, z0 + 0.24, z0 + 0.25, mulc(col, 0.6), 'z');
         for (let k = 0; k <= n; k++) { const x = -w2 + it.w * k / n; box(T, 'i_plain', x - 0.03, x + 0.03, 0.22, h - 0.12, z0, z0 + 0.25, col, 'zxX'); }
         A.quad('glazing', PT(T, -w2, 0.22, z0 + 0.01), PT(T, -w2, h - 0.12, z0 + 0.01), PT(T, w2, h - 0.12, z0 + 0.01), PT(T, w2, 0.22, z0 + 0.01), WH, null, CH);
-        for (const y of [0.22, 0.52]) { box(T, 'i_plain', -w2 + 0.03, w2 - 0.03, y, y + 0.015, z0 + 0.02, z0 + 0.24, C('#d8d4ca'), 't'); goods(T, -w2 + 0.05, w2 - 0.05, y + 0.015, z0 + 0.04, z0 + 0.2, 0.26, 'pharma', y > 0.3 ? 1 : 0); }
+        for (const y of [0.22, 0.52]) { box(T, 'i_plain', -w2 + 0.03, w2 - 0.03, y, y + 0.015, z0 + 0.02, z0 + 0.24, C('#d8d4ca'), 't'); goods(T, -w2 + 0.05, w2 - 0.05, y + 0.015, z0 + 0.04, z0 + 0.2, 0.26, it.vgoods ?? 'pharma', y > 0.3 ? 1 : 0); }
       } else box(T, 'i_plain', -w2, w2, 0.1, h - 0.04, z0, z1, col, 'zxX');
       for (let k = 0; k < (it.vitrine ? 0 : n); k++) { const xa = -w2 + it.w * k / n + 0.09, xb = -w2 + it.w * (k + 1) / n - 0.09;
         box(T, 'i_plain', xa, xb, 0.24, h - 0.18, z0 - 0.012, z0, mulc(col, 1.18), 'zxXtb');

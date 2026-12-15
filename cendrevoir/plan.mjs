@@ -328,6 +328,7 @@ export const DOORS = [
   { id: 'glacier', name: "Glacier (ice cream)", p: [-100.3, 21], n: N, kind: 'shop' },
   { id: 'patisserie', name: "Patisserie Hansi", p: [-70.2, 21], n: N, kind: 'shop' },
   { id: 'opticien', name: "Opticien", p: [70.1, 21], n: N, kind: 'shop' },
+  { id: 'horloger', name: "Horloger-bijoutier", p: [85.6, 21], n: N, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -1010,6 +1011,20 @@ INTERIORS.push({
     { k: 'frame', s: 0.4, d: 7.99, y: 1.2, w: 0.7, h: 1.0, face: '-d', pic: 'eyechart' },
   ],
 });
+// The watchmaker and jeweller on Quai Sud: dark green walls over oak, longcase clocks ticking, glazed cases of watches, the counter with its own glazed front, the watchmaker bench at the back.
+INTERIORS.push({
+  id: 'horloger', type: 'shop', plot: 'quai-s4.0', door: 'horloger', name: "Horlogerie Wendling", wall: 0.3, hinge: -1, back: 8.0, floor: 'i_boards', floorTint: [0.7, 0.6, 0.5], wallCol: '#3a4a3e', ceilCol: '#e2d8c0', wainscot: 1.1, panel: [1.0, 0.78, 0.58], beams: null, lampKind: 'shade', lampDrop: 0.8, lampK: 0.6,
+  lamps: [[-1.4, 2.4], [1.4, 2.4], [0, 5.4], [1.8, 7.2]],
+  doors: [{ wall: 'back', s: -2.4, w: 0.85, h: 2.05, sign: 'ATELIER' }],
+  fit: [
+    { k: 'clock', s: -3.07, d: 1.4, w: 0.5, dp: 0.36, h: 2.2, face: '+s' },
+    { k: 'clock', s: 3.07, d: 1.4, w: 0.5, dp: 0.36, h: 2.15, face: '-s', col: '#3a2416' },
+    { k: 'vitrine', s: -3.03, d: 3.4, w: 2.2, dp: 0.45, h: 2.0, face: '+s', goods: 'watches', back: '#2a3a2e' },
+    { k: 'vitrine', s: 3.03, d: 3.4, w: 2.2, dp: 0.45, h: 2.0, face: '-s', goods: 'watches', back: '#2a3a2e' },
+    { k: 'counter', s: 0.3, d: 5.6, w: 3.4, dp: 0.7, h: 0.95, face: '-d', top: 'oak', col: '#5a3a22', vitrine: true, vgoods: 'watches', on: [['till', 1.2]] },
+    { k: 'workbench', s: 1.4, d: 7.6, w: 2.0, dp: 0.7, h: 0.9, face: '-d' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1087,6 +1102,7 @@ export const SHOPS = {
   glacier: { keeper: 'Lucia', title: 'Glacier', hours: [[11, 22]], sun: [[11, 22]], list: [['1 BOULE', '2,80'], ['2 BOULES', '4,80'], ['3 BOULES', '6,50'], ['SORBET', '2,80'], ['MILKSHAKE', '5,50'], ['COUPE GLACEE', '8,50']], col: '#f2dce0', apron: '#7aa8a0', hair: '#2a1e18', woman: true },
   patisserie: { keeper: 'Madame Hansi', title: 'Patisserie Hansi', hours: [[8, 12.5], [14.5, 19]], sat: [[8, 19]], sun: [[8, 13]], list: [['ECLAIR', '3,40'], ['TARTE AUX POMMES', '3,90'], ['KOUGLOF', '9,50'], ['MACARONS X6', '9,00'], ['FORET-NOIRE', '4,60'], ['BREDELE 200G', '7,50']], col: '#c8a8b8', apron: '#f6f0e4', hair: '#6a5a4a', woman: true },
   opticien: { keeper: 'Monsieur Roos', title: 'Opticien', hours: [[9.5, 12], [14, 19]], sat: [[9.5, 17]], list: [['ETUI', '8,00'], ['CHIFFONNETTE', '3,00'], ['LUNETTES SOLEIL', '45,00'], ['CORDON', '6,00'], ['LUNETTES LECTURE', '19,00']], col: '#e8e6e2', apron: '#2a3a4a', hair: '#8a8a86', woman: false },
+  horloger: { keeper: 'Monsieur Wendling', title: 'Horlogerie Wendling', hours: [[9.5, 12], [14, 19]], sat: [[9.5, 17]], list: [['PILE MONTRE', '9,00'], ['BRACELET CUIR', '29,00'], ['NETTOYAGE', '15,00'], ['BOUCLES D OREILLE', '49,00'], ['MONTRE', '129,00']], col: '#3a3a3a', apron: '#3a3a3a', hair: '#c8c8c4', woman: false },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 
