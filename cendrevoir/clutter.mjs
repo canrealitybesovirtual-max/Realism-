@@ -177,7 +177,8 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   // ------------------------------------------------ wall lanterns beside a third of the front doors, lit from dusk
   const lanterns = [];
   for (const d of T.houseDoors ?? []) { if (hs(d.o[0] * 2.3, d.o[1] * 0.7) > 0.36) continue;
-    const s = hs(d.s0, d.o[1]) < 0.5 ? d.s0 - 0.6 : d.s1 + 0.6, x = d.o[0] + d.r[0] * s + d.n[0] * (d.d + 0.17), z = d.o[1] + d.r[1] * s + d.n[1] * (d.d + 0.17);
+    const s = hs(d.s0, d.o[1]) < 0.5 ? d.s0 - 0.6 : d.s1 + 0.6, x = d.o[0] + d.r[0] * s + d.n[0] * 0.17, z = d.o[1] + d.r[1] * s + d.n[1] * 0.17;   // d.o is on the wall face (d.d is 0.3 m out)
+    const wx = x - d.n[0] * 0.35, wz = z - d.n[1] * 0.35; if (!PL.some(pl => P.inObb(pl, wx, wz))) continue;   // only where there is wall behind it
     lanterns.push({ x, z, y: d.y + 2.25, yaw: Math.atan2(d.n[0], d.n[1]) }); }
   const lanWall = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), lanGlass = new THREE.MeshBasicMaterial({ color: 0x6a6458 }), LAN_ON = new THREE.Color(0xffd890), LAN_OFF = new THREE.Color(0x6a6458);
   if (lanterns.length) {
@@ -190,6 +191,31 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     gr2.addColorStop(0, 'rgba(255,255,255,1)'); gr2.addColorStop(0.35, 'rgba(255,255,255,0.35)'); gr2.addColorStop(1, 'rgba(255,255,255,0)'); g3.fillStyle = gr2; g3.fillRect(0, 0, 32, 32);
     const im2 = inst(new THREE.PlaneGeometry(2.2, 2.6).translate(0, -0.25, -0.15), lanWall, lanterns, lp, null, false); if (im2) { lanWall.map = new THREE.CanvasTexture(gc2); im2.receiveShadow = false; } }
   const nightLanterns = k => { lanGlass.color.copy(LAN_OFF).lerp(LAN_ON, Math.min(1, k * 1.4)).multiplyScalar(1 + k * 1.6); lanWall.color.setRGB(0.55, 0.36, 0.16).multiplyScalar(k * k); lanWall.visible = k > 0.02; };
+
+  // ------------------------------------------------ house numbers: blue enamel plates beside the front doors (odd one side, even the other)
+  const NUMS = [], byWay = new Map();
+  const doorMid = d => [d.o[0] + d.r[0] * (d.s0 + d.s1) / 2, d.o[1] + d.r[1] * (d.s0 + d.s1) / 2];
+  for (const d of T.houseDoors ?? []) { const [mx, mz] = doorMid(d), q = [mx + d.n[0] * 2.5, mz + d.n[1] * 2.5];   // the way in front of it
+    let best = null, bd = 1e9; for (const w of P.WAYS) { if (!w.name) continue; const dd = P.wayDist(w, q[0], q[1]); if (dd < bd) { bd = dd; best = w; } }
+    if (!best || bd > 8) continue; if (!byWay.has(best)) byWay.set(best, []); byWay.get(best).push({ d, mx, mz }); }
+  for (const [w, list] of byWay) { const a = w.pts[0], b = w.pts[w.pts.length - 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;
+    const side = e => Math.sign((e.mx - a[0]) * uz - (e.mz - a[1]) * ux) || 1;
+    for (const sd of [1, -1]) list.filter(e => side(e) === sd).sort((p1, p2) => ((p1.mx - a[0]) * ux + (p1.mz - a[1]) * uz) - ((p2.mx - a[0]) * ux + (p2.mz - a[1]) * uz))
+      .forEach((e, i) => { const num = sd > 0 ? 2 * i + 1 : 2 * i + 2; if (num > 63) return; const d = e.d, sIn = hs(d.s0, d.o[1]) < 0.5 ? d.s1 + 0.42 : d.s0 - 0.42;   // the side away from the lantern
+        const wx = d.o[0] + d.r[0] * sIn - d.n[0] * 0.15, wz = d.o[1] + d.r[1] * sIn - d.n[1] * 0.15; if (!PL.some(pl => P.inObb(pl, wx, wz))) return;   // only on wall
+        NUMS.push({ x: d.o[0] + d.r[0] * sIn + d.n[0] * 0.014, z: d.o[1] + d.r[1] * sIn + d.n[1] * 0.014, y: d.y + 2.05, yaw: Math.atan2(d.n[0], d.n[1]), num }); }); }
+  if (NUMS.length) {
+    const NC = document.createElement('canvas'); NC.width = 512; NC.height = 192; const nc = NC.getContext('2d');   // 64 plates of 64 x 48, numbers 0-63
+    for (let k = 0; k < 64; k++) { const x0 = (k % 16) * 32, y0 = Math.floor(k / 16) * 48;
+      nc.fillStyle = '#1d3e7a'; nc.fillRect(x0, y0, 32, 48); nc.strokeStyle = '#f2f0ea'; nc.lineWidth = 2; nc.strokeRect(x0 + 3, y0 + 3, 26, 42);
+      nc.fillStyle = '#f4f2ec'; nc.font = 'bold 20px serif'; nc.textAlign = 'center'; nc.textBaseline = 'middle'; nc.fillText(String(k), x0 + 16, y0 + 25);
+      nc.fillStyle = 'rgba(255,255,255,0.18)'; nc.fillRect(x0 + 5, y0 + 6, 4, 10); }   // a glint on the enamel
+    const nTex = new THREE.CanvasTexture(NC); nTex.colorSpace = THREE.SRGBColorSpace; nTex.anisotropy = 4;
+    const ng = new THREE.PlaneGeometry(0.13, 0.17); ng.setAttribute('aN', new THREE.InstancedBufferAttribute(new Float32Array(NUMS.map(t => t.num)), 1));
+    const nm = new THREE.MeshLambertMaterial({ map: nTex, polygonOffset: true, polygonOffsetFactor: -2 });
+    nm.onBeforeCompile = sh => { sh.vertexShader = 'attribute float aN;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv = vec2((mod(aN, 16.0) + uv.x) / 16.0, 1.0 - (floor(aN / 16.0) + 1.0 - uv.y) / 4.0);'); };
+    nm.customProgramCacheKey = () => 'housenum1';
+    inst(ng, nm, NUMS, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(1, 1, 1); }, null, false); }
   // ------------------------------------------------ zinc downpipes on the street faces: from a hopper head under the eaves
   // to a shoe at the pavement, at one end of the face (the other if a window or door is in the way), held by brackets
   const pipes = [];
@@ -422,5 +448,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
         transformed += normal * sw * 0.22 * aHang * aHang; transformed.y += abs(sw) * 0.08 * aHang * aHang;`); };
     cm.customProgramCacheKey = () => 'cloth1';
     const cmesh = new THREE.Mesh(cg, cm); cmesh.castShadow = true; cmesh.receiveShadow = true; cmesh.frustumCulled = false; scene.add(cmesh); }
-  return { night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  return { night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }
