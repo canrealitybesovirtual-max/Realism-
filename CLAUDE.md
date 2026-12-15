@@ -4233,3 +4233,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Quay trees: crowns baked into the reflection strip (rows 4 / 5, now 960 x 6), traced at the tree line (|z| 10.4) in front of the house fronts.
 - Lit windows show in the reflected house fronts at night (half of them, hashed).
 - Fish: now and then a ring spreads slowly where a fish rose (3.2 m cells, 7 % active per 11 s cycle), in the wave normal.
+
+## Cendrevoir: drips from the eaves (headset check needed)
+- New cendrevoir/drips.mjs (DRIPS): points every 0.7-1.6 m along the eave sides of every pitched house (not gable-fronted ones: they drain to side gutters; not landmarks or the church), 0.35 m out under the overhang (1410 in all). Each hangs, then falls under gravity to the ground below at its own pace (0.6-2.6 s, slower as the roofs dry), seen within 28 m; on while it drizzles and while the town is still wet after (W.wet). One draw, GPU only; off when dry. Lamps mirrored in puddles came with the night lighting step.
