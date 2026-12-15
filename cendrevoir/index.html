@@ -6769,7 +6769,7 @@ function stepTraffic(dt) {
         gap -= 2.5;                                                          // a car's length of space kept free
         if (onFoot) {
             const d = (pz - z) * u.dir - nose;
-            if (d > -u.L - 0.5 && d < 50 && Math.abs(px - x) < u.W / 2 + 0.7) {   // you, in its lane (beside it counts: it waits)
+            if (d > -u.L && d < 50 && Math.abs(px - x) < u.W / 2 + 0.7) {   // you, in its lane (beside it counts: it waits; behind it does not)
                 gap = Math.min(gap, d - 1.5);
                 if (d < 0.4) u.v = 0;                                        // touching the bumper: it has stopped
             }
