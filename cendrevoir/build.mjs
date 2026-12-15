@@ -95,6 +95,7 @@ const inParkMesh = (x, z) => x > PARK.x0 && x < PARK.x1 && z > PARK.z0 - 1.2 && 
 function surfaceAt(x, z, plots) {
   if (inParkMesh(x, z) || inCanal(x, z)) return SURF.none;
   if (x >= CANAL.wharfX[1] && Math.abs(z) < CANAL.wharf) return SURF.setts;          // the lockside: the quays come down to the chamber's coping
+  { let n = 0; for (const p of plots) if (p.church) { if (P.inObb(p, x, z, -0.2)) return SURF.none; if (P.inObb(p, x, z, 0.3)) n++; } if (n > 1) return SURF.none; }   // ... and the seams where two of its parts meet   // the church has its own floor inside (nave.mjs): no paving under it to z-fight
   for (const s of P.SPACES) if (s.kind !== 'park' && P.inRect(s.rect, x, z)) return SURF[s.surface];
   for (const w of P.WAYS) if (P.inWay(w, x, z)) return slantOnly(w, x, z) ? SURF.lane : SURF.setts;
   for (const p of plots) if (P.inObb(p, x, z, 0.3)) return SURF.setts;      // under buildings (hidden)

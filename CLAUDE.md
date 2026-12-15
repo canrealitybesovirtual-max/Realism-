@@ -4304,3 +4304,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Primeur Weiss (marche-e.0): crates of fruit and vegetables on three sides, sacks, counter with scale.
 - Poissonnerie du Rhin (marche-e.6): river fish, salmon steaks and mussels on crushed ice under the glass (glass goods 'fish'), block, tiles to 2 m.
 - Graineterie Fritsch (marche-e.7): sacks of grain and bulbs, seed packets, staging of flowers, counter with scale. Every shopfront in the town now has an interior.
+
+## Cendrevoir: church floor z-fight, sandstone vaults
+- The church square's paving (SPACES flags) was drawn under the church at y 0, the same height as the nave floor: it z-fought (diamond patches flickering between the pews). build.mjs surfaceAt: cells inside a church part (0.2 m in), or within 0.3 m of two parts (the seams), get no ground.
+- Vault webs were whitewashed plaster lit to pure white; now sandstone (i_ashlar, laid in courses) a shade darker than the walls, ribs paler.

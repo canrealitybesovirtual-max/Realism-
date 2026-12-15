@@ -14,7 +14,7 @@ export function buildNave(A, cols, THREE, D, H) {
   const c = C, CH = 'in:eglise', wt = c.wall, { T, bay, XNe, XCe, nw2, Za, cw2, AV, apseA } = D;
   const ah = c.aisle.h, arise = c.aisle.rise, nh = c.nave.h, th2 = T / 2, col = h => H.hexRGB(h), { colBox } = H;
   const W = (X, Y, Z) => [c.x0 + X, Y, c.zc + Z];
-  const ASH = col('#c4b8ae'), RIB = col('#d8cabb'), WEB = col('#eee8dc'), FLAG = col('#c6bcaa'), OAK = col('#a4805e'), DARK = col('#74583e');
+  const ASH = col('#c4b8ae'), RIB = col('#d8cabb'), WEB = col('#b8a690'), FLAG = col('#c6bcaa'), OAK = col('#a4805e'), DARK = col('#74583e');
   const GOLD = col('#c8952e'), BRASS = col('#b8923e'), CLOTH = col('#f2efe6'), IRON = col('#2a2724'), WAX = col('#efe6cc');
   const zi = cw2 - wt, zn = nw2 - wt, za = Za - wt;          // inner faces: choir walls, nave (clerestory / arcade), aisle walls
   const XW = T + wt, XE = XNe - wt;                          // the nave's west and east inner faces
@@ -220,15 +220,14 @@ export function buildNave(A, cols, THREE, D, H) {
   // string course over the arcades (the base of the clerestory)
   for (const sd of [-1, 1]) box('i_ashlar', XW, 16.2, sd > 0 ? zn - 0.18 : -zn, XE, 16.45, sd > 0 ? zn : -zn + 0.18, RIB, 'tbzZ', 3);
 
-  // ------------------------------------------------ vaults: webs whitewashed, sandstone ribs, a boss at each crown
+  // ------------------------------------------------ vaults: sandstone webs (laid in courses), paler sandstone ribs, a boss at each crown
   const gOf = R => t => { t = Math.min(1, Math.max(0, t)); return R <= 1.0001 ? Math.sqrt(1 - t * t) : Math.sqrt(R * R - (t + R - 1) ** 2) / Math.sqrt(2 * R - 1); };
   function sector(Ac, Bc, Cc, V, nS = 5, nR = 3) {
     const P = (s, r) => { const x = (Ac[0] + (Bc[0] - Ac[0]) * s) * (1 - r) + Cc[0] * r, z = (Ac[1] + (Bc[1] - Ac[1]) * s) * (1 - r) + Cc[1] * r; return [x, V.y + V.rise * V.g(Math.abs(2 * s - 1) * (1 - r)), z]; };
     for (let i = 0; i < nS; i++) for (let j = 0; j < nR; j++) {
       const s0 = i / nS, s1 = (i + 1) / nS, r0 = j / nR, r1 = (j + 1) / nR;
-      triL('i_wall', P(s0, r0), P(s1, r0), P(s1, r1), WEB, DOWN, 9);
-      if (j < nR - 1) triL('i_wall', P(s0, r0), P(s1, r1), P(s0, r1), WEB, DOWN, 9);
-      else triL('i_wall', P(s0, r0), P(s1, r1), P(s0, r1), WEB, DOWN, 9);
+      triL('i_ashlar', P(s0, r0), P(s1, r0), P(s1, r1), WEB, DOWN, 3);
+      triL('i_ashlar', P(s0, r0), P(s1, r1), P(s0, r1), WEB, DOWN, 3);
     }
   }
   function rib(f, n = 6, w = 0.26, dep = 0.24) {           // f(t) -> [X, Y, Z] along the rib's top (the web)
