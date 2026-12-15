@@ -172,6 +172,35 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   }
 
 
+
+  // ------------------------------------------------ zinc downpipes on the street faces: from a hopper head under the eaves
+  // to a shoe at the pavement, at one end of the face (the other if a window or door is in the way), held by brackets
+  const pipes = [];
+  for (const pl of PL) { if (pl.church || pl.landmark || pl.eaves < 3) continue;
+    for (const [fu, fn, half, along] of [[1, 0, pl.hw, pl.hd], [-1, 0, pl.hw, pl.hd], [0, 1, pl.hd, pl.hw], [0, -1, pl.hd, pl.hw]]) {
+      if (along < 1.6) continue;
+      const nx = fu * pl.ux - fn * pl.uz, nz = fu * pl.uz + fn * pl.ux, tx = -nz, tz = nx, c0 = [pl.cx + nx * half, pl.cz + nz * half];
+      if (!open(c0[0] + nx * 1.2, c0[1] + nz * 1.2)) continue;
+      const blocked = sp => wins.some(wn => { const v = wn.q[0]; if (Math.abs((v[0] - c0[0]) * nx + (v[2] - c0[1]) * nz) > 0.6) return false; let a = 1e9, b = -1e9;
+          for (const q2 of wn.q) { const ss = (q2[0] - c0[0]) * tx + (q2[2] - c0[1]) * tz; a = Math.min(a, ss); b = Math.max(b, ss); } return sp > a - 0.3 && sp < b + 0.3; })
+        || doorsAll.some(dd => { const dp = dd.p ?? (dd.o ? [dd.o[0] + dd.r[0] * (dd.s0 + dd.s1) / 2, dd.o[1] + dd.r[1] * (dd.s0 + dd.s1) / 2] : null); return dp && Math.abs((dp[0] - c0[0]) * nx + (dp[1] - c0[1]) * nz) < 0.8 && Math.abs((dp[0] - c0[0]) * tx + (dp[1] - c0[1]) * tz - sp) < 1.0; })
+        || (T.shopFronts ?? []).some(sf => Math.abs((sf.a[0] - c0[0]) * nx + (sf.a[2] - c0[1]) * nz) < 0.6 && (() => { const a = (sf.a[0] - c0[0]) * tx + (sf.a[2] - c0[1]) * tz, b = (sf.b[0] - c0[0]) * tx + (sf.b[2] - c0[1]) * tz; return sp > Math.min(a, b) - 0.3 && sp < Math.max(a, b) + 0.3; })());
+      const first = hs(pl.cx, pl.cz * 1.3) < 0.5 ? -1 : 1; let sp = null;
+      for (const sd of [first, -first]) { const t = sd * (along - 0.14); if (!blocked(t)) { sp = t; break; } }
+      if (sp === null) continue;
+      const x = c0[0] + tx * sp + nx * 0.07, z = c0[1] + tz * sp + nz * 0.07, y0 = P.terrainY(x, z), y1 = y0 + pl.eaves - 0.12;
+      if (y1 - y0 < 2.5) continue;
+      pipes.push({ x, z, y0, y1, yaw: Math.atan2(nx, nz) }); } }
+  if (pipes.length) {
+    const zinc = new THREE.MeshLambertMaterial({ color: 0x8e9294 });
+    inst(new THREE.CylinderGeometry(0.045, 0.045, 1, 6).translate(0, 0.5, 0), zinc, pipes, (t, pp, qq, ss) => { pp.set(t.x, t.y0 + 0.12, t.z); qq.identity(); ss.set(1, t.y1 - t.y0 - 0.4, 1); });
+    inst(mergeGeometries([new THREE.BoxGeometry(0.2, 0.18, 0.16).translate(0, 0.09, 0.0).toNonIndexed(), new THREE.CylinderGeometry(0.045, 0.07, 0.1, 6).translate(0, -0.05, 0).toNonIndexed()]), zinc, pipes,   // hopper head
+      (t, pp, qq, ss) => { pp.set(t.x, t.y1 - 0.28, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(1, 1, 1); });
+    inst(new THREE.CylinderGeometry(0.045, 0.045, 0.24, 6).rotateX(Math.PI / 2 - 0.6).translate(0, 0.08, 0.08), zinc, pipes,   // the shoe, kicked out at the foot
+      (t, pp, qq, ss) => { pp.set(t.x, t.y0, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(1, 1, 1); });
+    const br = []; for (const t of pipes) for (let y = t.y0 + 1.8; y < t.y1 - 0.5; y += 2.2) br.push({ ...t, yb: y });
+    inst(new THREE.BoxGeometry(0.12, 0.03, 0.11).translate(0, 0, -0.03), lam(0x4a4c4e), br, (t, pp, qq, ss) => { pp.set(t.x, t.yb, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(1, 1, 1); });
+  }
   // ------------------------------------------------ Virginia creeper in its October red on some walls
   // Patches climbing from the foot of a wall, densest low down, a ragged top, round (never over) the windows, doors
   // and shopfronts; small-leaf cards a few cm off the wall, crimson to orange with some still green.
@@ -353,5 +382,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
         transformed += normal * sw * 0.22 * aHang * aHang; transformed.y += abs(sw) * 0.08 * aHang * aHang;`); };
     cm.customProgramCacheKey = () => 'cloth1';
     const cmesh = new THREE.Mesh(cg, cm); cmesh.castShadow = true; cmesh.receiveShadow = true; cmesh.frustumCulled = false; scene.add(cmesh); }
-  return { update: dt => { clothU.uT.value += dt; }, parterre, market: MK, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  return { update: dt => { clothU.uT.value += dt; }, parterre, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }
