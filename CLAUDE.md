@@ -4225,3 +4225,11 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Light on the pavement: under every lit ground-floor window a soft pool (same random draws as its window, so they light together), and under every shopfront (kit.mjs shopFronts now carry the facade normal) a wider pool from 07:30 to 19:00 at dusk, the display lit at half to 22:00. One additive mesh.
 - Shop interiors follow their hours: each interior's i_* materials are per-shop clones (shared programs, same draws); SHOP.litNow(id, week minutes); closed = daylight only (0.62) by day, nearly dark (0.08) at night, eased.
 - Lamps in wet ground: the 8 lamps nearest you (uLmp, refreshed twice a second) mirrored in the setts' wet sheen: a sharp image in puddles, a long smear on wet setts (WK 2 only, only when wet and at night).
+
+## Cendrevoir: the canal mirrors more (water shader, no extra render; headset check needed)
+- Lamps: the 8 street lamps nearest you (shared with the puddles, M.weatherU.uLmp) glitter on the water at night, broken into streaks by the waves (full wave normal, exponent 90).
+- Bridges: each bridge's near face traced analytically (BRIDGES x / w); stone unless the ray passes through an arch opening (the build.mjs shapes: segmental water arch spring -3.45 crown -0.55 over |z| < 4.4, wharf arches R 1.8 at |z| 6.8).
+- Boats: up to 8 hull boxes (index.html feeds BOATS.list positions and turned extents every frame; barge 2.6 m high).
+- Quay trees: crowns baked into the reflection strip (rows 4 / 5, now 960 x 6), traced at the tree line (|z| 10.4) in front of the house fronts.
+- Lit windows show in the reflected house fronts at night (half of them, hashed).
+- Fish: now and then a ring spreads slowly where a fish rose (3.2 m cells, 7 % active per 11 s cycle), in the wave normal.

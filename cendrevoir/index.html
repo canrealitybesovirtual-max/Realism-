@@ -578,7 +578,9 @@ function step(dt) {
     else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
   }
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
-  M.water.userData.u.uTime.value += dt; WIND.update(dt); BOATS.update(dt, M.water.userData.u.uTime.value); BOATS.light(1 - 0.92 * DAY.night());
+  M.water.userData.u.uTime.value += dt; WIND.update(dt); BOATS.update(dt, M.water.userData.u.uTime.value);
+  { const WB = M.water.userData.u; BOATS.list.slice(0, 8).forEach((b, i) => { const c = Math.abs(Math.cos(b.g.rotation.y)), sn = Math.abs(Math.sin(b.g.rotation.y)), hl = b.len / 2, hb = b.beam / 2;   /* boats in the canal's mirror */
+    WB.uBoat.value[i].set(b.g.position.x, b.g.position.z, c * hl + sn * hb, sn * hl + c * hb); WB.uBoatC.value[i].set(b.len > 10 ? 2.6 : 0.75, b.len > 10 ? 0.16 : 0.26, b.len > 10 ? 0.2 : 0.24, b.len > 10 ? 0.24 : 0.22); }); } BOATS.light(1 - 0.92 * DAY.night());
   FURN.update(dt, M.water.userData.u.uTime.value); SHOP.update(dt, PL.pos, DAY.week(), insideOf(PL.pos.x, PL.pos.z), say);
   { const wk = DAY.week(), nk = DAY.night(); for (const L of SHOPLIT) { const t = SHOP.litNow(L.id, wk) ? 1 : 0.62 - 0.54 * nk; L.k += (t - L.k) * Math.min(1, dt * 3); L.m.color.copy(L.base.color).multiplyScalar(L.k); } }   /* closed shops: daylight only, dark at night */
   LOCK.update(dt, PL.pos); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);

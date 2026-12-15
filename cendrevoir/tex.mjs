@@ -473,7 +473,7 @@ export function makeMaterials(THREE, renderer, P = null) {
   // rows 0 / 1 north wall colour + eaves, roof colour + ridge; rows 2 / 3 the south side. The water traces its
   // reflected ray to the front and reads the facade, roof or sky there (no extra render, Quest-cheap).
   if (P?.plots) {
-    const NX = 960, st = new Uint8Array(NX * 4 * 4), front = P.CANAL.front, ps = P.plots(), C3 = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
+    const NX = 960, st = new Uint8Array(NX * 6 * 4), front = P.CANAL.front, ps = P.plots(), C3 = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
     for (let i = 0; i < NX; i++) for (const [row, sd] of [[0, -1], [2, 1]]) {
       const x = -120 + (i + 0.5) * 0.25, pl = ps.find(q => !q.church && P.inObb(q, x, sd * (front + 1.2)));
       if (!pl) continue;
@@ -481,16 +481,39 @@ export function makeMaterials(THREE, renderer, P = null) {
       const ridge = pl.eaves + (pl.roof === 'flat' ? 0.5 : Math.min(pl.hd, 7) * Math.tan((pl.pitch || 45) * Math.PI / 180) * (pl.roof === 'gableFront' ? 1 : 0.85));
       st.set([...wc.map(v => v * 255), pl.eaves / 64 * 255], (row * NX + i) * 4); st.set([...rc.map(v => v * 255), Math.min(64, ridge) / 64 * 255], ((row + 1) * NX + i) * 4);
     }
-    const skyT = new THREE.DataTexture(st, NX, 4); skyT.magFilter = THREE.NearestFilter; skyT.minFilter = THREE.LinearFilter; skyT.needsUpdate = true;
+    // rows 4 / 5: the quay trees' crowns (centre height / 16, half height / 8, present), north and south of the water
+    const qt = (P.TREES || []).filter(t => Math.abs(Math.abs(t.p[1]) - 10.4) < 1.5);
+    for (let i = 0; i < NX; i++) { const x = -120 + (i + 0.5) * 0.25;
+      for (const [row, sd] of [[4, -1], [5, 1]]) { let best = 0;
+        for (const t of qt) { if (Math.sign(t.p[1]) !== sd) continue; const dx = Math.abs(t.p[0] - x), rr = t.kind === 'lime' ? 2.8 : 3.6; if (dx < rr) best = Math.max(best, Math.sqrt(rr * rr - dx * dx)); }
+        if (best > 0) st.set([6.2 / 16 * 255, best / 8 * 255, 255, 255], (row * NX + i) * 4); } }
+    const skyT = new THREE.DataTexture(st, NX, 6); skyT.magFilter = THREE.NearestFilter; skyT.minFilter = THREE.LinearFilter; skyT.needsUpdate = true;
     WU.uLine = { value: skyT };
   }
+  WU.uBr = { value: (P?.BRIDGES || []).map(b => new THREE.Vector2(b.x, b.w)).concat(Array(3).fill(0).map(() => new THREE.Vector2(0, 0))).slice(0, 3) };
+  WU.uBoat = { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) };    // centre x, z, half length, half beam (boats.mjs fills them)
+  WU.uBoatC = { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) };   // height over the water, colour
   M.water.userData.u = WU;
   M.water.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, WU);
+    if (M.weatherU) { sh.uniforms.uLmp = M.weatherU.uLmp; sh.uniforms.uLmpK = M.weatherU.uLmpK; }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vWPos; uniform float uTime, uRain; uniform vec3 uSun, uSkyTop, uSkyHor, uSunCol, uQuay; uniform sampler2D uLine;
+      uniform vec3 uLmp[8]; uniform float uLmpK; uniform vec2 uBr[3]; uniform vec4 uBoat[8], uBoatC[8];
+      float fh(vec2 p) { return fract(sin(dot(p, vec2(269.5, 183.3))) * 43758.5453); }
+      vec2 fish(vec2 p, float t) {          // now and then a fish rises: a ring spreading slowly from where it took a fly
+        vec2 q = p / 3.2, c = floor(q), f = fract(q) - 0.5; float h = fh(c + 21.7), cyc = t / 11.0 + h * 17.0, k = floor(cyc), ph = fract(cyc);
+        if (fh(c + k * 0.37 + 4.1) > 0.07) return vec2(0.0);
+        vec2 o = vec2(fh(c + k + 1.3), fh(c + k + 2.9)) * 0.5 - 0.25, dd = f - o; float r = length(dd) * 3.2, R = ph * 1.5;
+        float w = exp(-(r - R) * (r - R) * 30.0) * (1.0 - ph) * (1.0 - ph);
+        return (r > 1e-3 ? dd / length(dd) : vec2(0.0)) * sin((r - R) * 24.0) * w * 0.5; }
+      float archOpen(float z, float y) {     // the bridges' arches (build.mjs shape): is (z, y) in an opening?
+        float az = abs(z);
+        if (az < 4.4) { if (y < -3.45) return 1.0; return step(y, -5.338 + sqrt(max(0.0, 22.92 - az * az))); }
+        if (az > 5.0 && az < 8.6) return step(-3.2, y) * step(y, -2.2 + sqrt(max(0.0, 3.24 - (az - 6.8) * (az - 6.8))));
+        return 0.0; }
       float rh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       vec2 rings(vec2 p, float t) {         // drizzle: each 0.45 m cell gets a drop now and then, its ring spreading and fading
         vec2 g = vec2(0.0);
@@ -507,6 +530,7 @@ export function makeMaterials(THREE, renderer, P = null) {
         for (int i = 0; i < 6; i++) { vec2 d = normalize(W[i].xy); float k = W[i].z, sp = sqrt(9.81 / k) * 0.35;
           g += d * k * W[i].w * cos(dot(d, p) * k - t * sp * k + float(i) * 1.7); }
         if (uRain > 0.01) g += rings(p, t) * uRain;
+        if (abs(p.y) < 4.6) g += fish(p, t);
         return normalize(vec3(-g.x, 1.0, -g.y)); }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec3 nW = wN(vWPos.xz, uTime); normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);`)
@@ -516,18 +540,37 @@ export function makeMaterials(THREE, renderer, P = null) {
         vec3 sky = mix(uSkyHor * 0.8, uSkyTop, pow(max(R.y, 0.0), 0.45)) * 0.72;
         // what the slanting ray meets first: the quay wall (to street level), then the house fronts, else the sky
         if (abs(R.z) > 1e-3 && R.y > 0.0) { float sd = sign(R.z), t1 = (sd * uQuay.x - vWPos.z) / R.z, y1 = vWPos.y + R.y * t1;
-          if (t1 > 0.0 && y1 < 0.0) sky = vec3(0.13, 0.13, 0.12); else { float t2 = (sd * uQuay.y - vWPos.z) / R.z, y2 = vWPos.y + R.y * t2, x2 = vWPos.x + R.x * t2;
+          if (t1 > 0.0 && y1 < 0.0) sky = vec3(0.13, 0.13, 0.12); else { float t2 = (sd * uQuay.y - vWPos.z) / R.z; float y2 = vWPos.y + R.y * t2, x2 = vWPos.x + R.x * t2;
             if (t2 > 0.0 && abs(x2) < 120.0) { float row = sd < 0.0 ? 0.0 : 2.0, u = (x2 + 120.0) / 240.0;
-              vec4 wl = texture2D(uLine, vec2(u, (row + 0.5) / 4.0)), rf = texture2D(uLine, vec2(u, (row + 1.5) / 4.0));
+              vec4 wl = texture2D(uLine, vec2(u, (row + 0.5) / 6.0)), rf = texture2D(uLine, vec2(u, (row + 1.5) / 6.0));
               float ev = wl.a * 64.0, rg = rf.a * 64.0, lit = dot(uSkyHor, vec3(0.3, 0.55, 0.15));
               if (y2 < ev) { float win = step(0.55, fract(x2 / 1.7)) * step(0.45, fract(y2 / 3.1)) * step(1.2, y2);         // window rows
-                sky = wl.rgb * lit * 0.62 * (1.0 - 0.6 * win); }
-              else if (y2 < rg) sky = rf.rgb * lit * 0.55; } } }
+                sky = wl.rgb * lit * 0.62 * (1.0 - 0.6 * win);
+                sky += win * step(rh(floor(vec2(x2 / 1.7, y2 / 3.1)) + sd), 0.5) * vec3(1.0, 0.68, 0.32) * 0.5 * uLmpK; }       // lit windows at night
+              else if (y2 < rg) sky = rf.rgb * lit * 0.55;
+              // the quay trees stand in front of the houses (rows 4 / 5: crown centre height, half height)
+              float t3 = (sd * 10.4 - vWPos.z) / R.z, x3 = vWPos.x + R.x * t3, y3 = vWPos.y + R.y * t3;
+              if (t3 > 0.0 && t3 < t2) { vec4 tr = texture2D(uLine, vec2((x3 + 120.0) / 240.0, ((sd < 0.0 ? 4.0 : 5.0) + 0.5) / 6.0));
+                if (tr.b > 0.5 && abs(y3 - tr.r * 16.0) < tr.g * 8.0 * (0.8 + 0.4 * rh(floor(vec2(x3, y3) * 1.5)))) sky = mix(vec3(0.16, 0.17, 0.07), vec3(0.42, 0.32, 0.1), rh(floor(vec2(x3, y3) * 2.0))) * lit * 0.6; } } } }
+        // the bridges: the near face of each in the ray's way, stone except where the arches open
+        if (abs(R.x) > 1e-3 && R.y > -0.2) { float best = 1e9;
+          for (int i = 0; i < 3; i++) { if (uBr[i].y < 0.1) continue; float xf = uBr[i].x - sign(R.x) * uBr[i].y * 0.5, tb = (xf - vWPos.x) / R.x;
+            if (tb <= 0.0 || tb > best) continue; float zb = vWPos.z + R.z * tb, yb = vWPos.y + R.y * tb;
+            if (abs(zb) < 8.6 && yb < 1.2 && archOpen(zb, yb) < 0.5) { best = tb; sky = vec3(0.52, 0.5, 0.46) * dot(uSkyHor, vec3(0.3, 0.55, 0.15)) * 0.62 + vec3(1.0, 0.7, 0.4) * 0.05 * uLmpK; } }
+          // the boats moored or rowed on the canal: hull boxes
+          for (int i = 0; i < 8; i++) { if (uBoat[i].z < 0.1) continue; vec3 lo = vec3(uBoat[i].x - uBoat[i].z, (-3.9), uBoat[i].y - uBoat[i].w), hi = vec3(uBoat[i].x + uBoat[i].z, (-3.9) + uBoatC[i].x, uBoat[i].y + uBoat[i].w);
+            vec3 t0 = (lo - vWPos) / R, t1 = (hi - vWPos) / R, tn = min(t0, t1), tx = max(t0, t1); float a0 = max(max(tn.x, tn.y), tn.z), a1 = min(min(tx.x, tx.y), tx.z);
+            if (a1 > max(a0, 0.0) && a0 < best) { best = a0; sky = uBoatC[i].yzw * dot(uSkyHor, vec3(0.3, 0.55, 0.15)) * 0.5; } } }
+        // the street lamps glitter on the water at night, broken into streaks by the waves
+        if (uLmpK > 0.01) { vec3 S = vec3(0.0);
+          for (int i = 0; i < 8; i++) { vec3 l = normalize(uLmp[i] - vWPos); float dd = distance(uLmp[i], vWPos);
+            S += pow(max(dot(Rg, l), 0.0), 90.0) / (1.0 + dd * dd * 0.0025); }
+          gl_FragColor.rgb += vec3(1.0, 0.72, 0.42) * S * 3.6 * uLmpK; }
         float glint = pow(max(dot(Rg, normalize(uSun)), 0.0), 380.0) * step(0.0, uSun.y);
         gl_FragColor.rgb = mix(gl_FragColor.rgb * 0.85, sky, clamp(fr * 0.85, 0.0, 0.62)) + uSunCol * glint * 2.2;
         gl_FragColor.a = mix(opacity, 1.0, fr); }`);
   };
-  M.water.customProgramCacheKey = () => 'water6c' + (WU.uLine ? 'l' : '');
+  M.water.customProgramCacheKey = () => 'water6d' + (WU.uLine ? 'l' : '');
   M.bark = new THREE.MeshLambertMaterial({ map: tex.barkp });
   M.leafp = new THREE.MeshLambertMaterial({ map: tex.leafp, alphaTest: 0.5, side: THREE.DoubleSide });
   M.leaf = new THREE.MeshLambertMaterial({ map: tex.leaf });
