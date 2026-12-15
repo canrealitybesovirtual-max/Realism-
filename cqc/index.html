@@ -33125,7 +33125,7 @@ function foreignFx0(g, own) {
     g.afx.mass -= F.m; for (const k of ['kick', 'climb', 'dkick', 'sway', 'aim', 'ads']) g.afx[k] /= F[k];
   }
   g._ffx = null;
-  const parts = (g.atts || []).filter((q) => q.item.snapped && !muzIsDev(q.item));
+  const parts = (g.atts || []).filter((q) => q.item.snapped && !muzIsDev(q.item) && !q.item.awmDot);   // the AWM's own red dot counts in AWM_FX
   if (!parts.length) return;
   const A = g.afx || (g.afx = Object.assign({}, AFX0)), d = g.def, M0 = (d.mass || 1) + (A.mass || 0), root = g.prop.root;
   root.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
@@ -45256,6 +45256,7 @@ function ebPickBuild(t) {
   if (mk.length && Math.random() < EBUILD.pMuz) { const id = mk[(Math.random() * mk.length) | 0]; ids.push(id); muz = M[id]; }
   return { ids, muz };
 }
+function ebMagCaps() { try { extApplyCaps(false); } catch (e) { /* load */ } try { m19MagApply(false); } catch (e) { /* load */ } try { awmMagApply(false); } catch (e) { /* load */ } }
 function ebWithBuild(t, B, fn) {
   const W = WORKSHOP, want = new Set(), hw = new Set(), own = [], fit = [...W.fitted];
   const add = (id) => { const it = W.byId.get(id); if (!it || want.has(id) || hw.has(id)) return; if (it.hw) { hw.add(id); return; } want.add(id); for (const r of it.requires || []) add(r); };
@@ -45271,6 +45272,7 @@ function ebWithBuild(t, B, fn) {
   EXT.sw = false; M4A.mag20 = false;
   if (drum) for (const k of Object.keys(DRUM.d)) DRUM.d[k] = false;
   globalThis.__ebMute = true;
+  ebMagCaps();                                                      // his factory magazines, not your kits / drums
   try { return fn(); } finally {
     globalThis.__ebMute = false;
     for (const [it, o] of own) it.owned = o;
@@ -45279,6 +45281,7 @@ function ebWithBuild(t, B, fn) {
     if (hadR) RAIL.saved[t] = rail; else delete RAIL.saved[t];
     Object.assign(EXT.mag, extM); EXT.sw = extS; M4A.mag20 = m20;
     if (drum) Object.assign(DRUM.d, drum);
+    ebMagCaps();                                                    // your capacities back
     let gld = false; try { gld = GL_FLOOR.dirty; } catch (e) { /* load */ }
     try { wsSave(); railSave(); } catch (e) { /* */ }
     try { GL_FLOOR.dirty = gld; } catch (e) { /* load */ }          // sweep: the store is back as it was: no locker re-measure per enemy drop gun
@@ -49309,10 +49312,11 @@ function wsMagStats() {
 function wsRestock(id) {
   const I = CONFIG.weapons.inventory, room = WORKSHOP.room;
   if (id === 'ammo') {
-    const r0 = wsAmmoRounds(), p0 = props.length, keep = { frag: inv.frag, flash: inv.flash, med: inv.med }, old = {};
+    const r0 = wsAmmoRounds(), p0 = props.length, keep = { frag: inv.frag, flash: inv.flash, med: inv.med, smoke: inv.smoke, c4: inv.c4 }, old = {}, ub0 = (typeof UB !== 'undefined' && UB && UB.inv) ? Object.assign({}, UB.inv) : null;   // smoke, C4, launcher rounds: sold on their own rows
     for (const t in MAG_DEFS) if (inv[t]) old[t] = inv[t].slice();
     refillInventory();                                          // the safe room refill (magazines, shells, grenades, injectors) ...
     Object.assign(inv, keep);                                   // ... only the ammunition part of it
+    if (ub0) { Object.assign(UB.inv, ub0); try { ubSave(); } catch (e) { /* this visit */ } }
     for (const t in old) if (inv[t] && old[t].length > inv[t].length) inv[t] = inv[t].concat(old[t].slice(inv[t].length));   // never takes looted spares
     if (room) {                                                 // the old RESTOCK also brought lost bench guns (and their magazines) back
       const items = room.layout.items;
@@ -49441,12 +49445,14 @@ function wsBuyItem(id, anyGun = false) {
   if (WALLET.money < it.price) { wsMsg(`Not enough money: ${it.name} costs ${fmtMoney(it.price)}, you have ${fmtMoney(WALLET.money)}`); wsDeny(); return false; }
   walletSpend(it.price); it.owned = true; playBuy();
   const spot = !it.hw && wsBenchSpot(id);                          // a part with a bench spot: onto the table, fitted at the vise
+  const vg = !spot && VKEEP ? wbStoreClose(it) : null;             // a kit / hardware fitted now: the clamped gun out first (its parts written back), clamped again after
   if (it.model && !it.hw && !anyGun && !spot) wsFit(id, true);     // any-gun buy: it goes on the bench table
   wsSave();
   const RB = WS_REAL[it.gun], live = wsReal(it.gun);
   if (it.o2 || spot) wbTableFill();                               // new optics / bench parts: onto the bench table
   if (RB) RB.changed(it, true);                                    // step 100 / 102 / 105 / 108: on every gun of the type (and on the bench table)
   if (RAIL.on && RAIL_WRAP[it.gun] && RAIL_WRAP[it.gun].id === it.id) railSyncType(it.gun);   // step 112: the wrap rail on every gun of the type
+  if (vg && !vg.prop.removing) try { wbToggle(null, vg); } catch (e) { /* stays out */ }
   if (spot) { wsMsg(`${it.name} bought for ${fmtMoney(it.price)}: on the bench table, fit it at the vise`); return true; }
   wsMsg(`${it.name} bought for ${fmtMoney(it.price)}${it.hw ? (live ? `: on your ${live.name} now` : '') : it.model ? (live ? ` and fitted on your ${live.name}` : ' and fitted') : '. Model coming: it fits in a later update'}`);
   return true;
@@ -49681,9 +49687,9 @@ function wsDrawGun(k, now) {
     tText('This gun is not in the attachment brief yet. Its stats are on the right.', x0 + pw / 2, 420, 19, TC.dim, 'center', 600, TC.sans, pw - 40);
   } else {
     // slot tabs, two rows of 5; a dot = something of yours is in that slot
-    const all = tabs.length + 1, tw = (pw - 4 * 8) / 5, th = 42;
+    const all = tabs.length + 1, per = Math.max(5, Math.ceil(all / 2)), tw = (pw - (per - 1) * 8) / per, th = 42;   // two rows; more than 10 tabs share the width (they ran into the stats)
     for (let i = 0; i < all; i++) {
-      const ck = i < tabs.length ? tabs[i] : 'hardware', r = i < 5 ? 0 : 1, c = r ? i - 5 : i, x = x0 + c * (tw + 8), y = 156 + r * (th + 8);
+      const ck = i < tabs.length ? tabs[i] : 'hardware', r = i < per ? 0 : 1, c = r ? i - per : i, x = x0 + c * (tw + 8), y = 156 + r * (th + 8);
       tBtn(`cat:${ck}`, x, y, tw, th, WS_CAT_NAME[ck].toUpperCase(), { sel: cat === ck, size: 16, fn: () => wsCat(k, ck) });
       let mine = false;
       for (const it of WS_ITEMS) if (it.gun === k && (ck === 'hardware' ? it.hw : it.cat === ck) && (it.hw ? it.owned : W.fitted.has(it.id))) { mine = true; break; }
@@ -67548,7 +67554,7 @@ function muzSync(g) {
   if (G17A.on && !G17A.ready && want.some((k) => k === 'md3' || k === 'sb100' || k === 'comp')) return;   // the models arrive with the kit (G17A ready runs this again)
   if (AKMA.on && !AKMA.ready && want.some((k) => AKM_ITEM[k])) return;   // step 102: the AKM's devices arrive with its kit
   if (M1911A.on && !M1911A.ready && want.some((k) => k === 'can45' || k === 'comp45')) return;   // step 108: the same for the .45 parts
-  if (want.some((k) => MUZ_DEV[k].base) && !(M4A.ready && g.type === 'm4a1s')) return;   // step 105: base devices: the M4's, once its parts are cut
+  if (want.some((k) => MUZ_DEV[k] && MUZ_DEV[k].base) && !M4A.ready) return;   // M4 devices fit every gun (1.57): only wait for its parts   // step 105: base devices: the M4's, once its parts are cut
   const have = (g.atts || []).filter((p) => muzIsDev(p.item) && !p.removing);
   const sorted = muzChain(g).filter((p) => have.includes(p));
   if (sorted.length === want.length && sorted.every((p, i) => muzKind(p.item) === want[i] || (want[i] === 'md3' && muzKind(p.item) === 'pcan'))) return;
@@ -70091,7 +70097,7 @@ function awmReseat(g) {
 }
 // After a part came or went: the hardware, the optic (factory 3-25x, the 10x or none), covers, sling, the sight line and
 // eye, the scope's eye box (a cheek riser: x AWM_CHEEK.box), the muzzle chain and the effects.
-function awmRefresh(g) { const r = awmRefresh0(g); optSight(g, true); foreignFx(g, true); xtraSync(g); return r; }   // any-gun fit: a snapped optic's sight line
+function awmRefresh(g) { const r = awmRefresh0(g); optSight(g, true); foreignFx(g, true); xtraSync(g); if (g && g.awm && g.afx) { g.awm.afx0 = Object.assign(g.awm.afx0 || {}, g.afx); g.awm.restApplied = -1; awmRestFx(g, g.awm.bipod ? g.awm.restK || 0 : 0); } return r; }   // the bipod scales from every part's effects (snapped optics, grips)   // any-gun fit: a snapped optic's sight line
 function awmRefresh0(g) {
   if (!AWMA.ready || !g || g.type !== 'awp' || !g.prop) return;
   const A = g.awm || (g.awm = { afx0: null, restK: 0, restApplied: -1 }), H = awmHw(g), M = AWMA.M, d = WEAPON_DEFS.awp, P = g.parts, pm = d.palm, opt = awmOptic(g);
@@ -70113,8 +70119,7 @@ function awmRefresh0(g) {
   g.wr = Object.assign({}, g.wr, { eye: new THREE.Vector3(-pm[0], g.sightY - pm[1], eyeZ - pm[2]) });
   A.bipod = bip ? bip.item : null; A.kf = !!kf; A.shade = !!shade; A.optic = opt && D && lens ? opt : null;
   g.afx = muzApply(g, muzState(g), afxOf(AWM_FX, awmGunIds(g, A.ids || (A.ids = new Set())), g.afx || {}, AWM_FX_VR));
-  A.afx0 = Object.assign(A.afx0 || {}, g.afx); A.restApplied = -1;
-  awmRestFx(g, A.bipod ? A.restK || 0 : 0);
+  A.afx0 = Object.assign(A.afx0 || {}, g.afx); A.restApplied = -1;   // awmRefresh snapshots again after the other parts' effects, then applies the rest
 }
 // What is on this AWM now (owned hardware, the store's optic and magazine, its parts, the chain's first device).
 function awmGunIds(g, out) {
@@ -71298,6 +71303,7 @@ function railSpots(g, d, ignore = null, bump = null) {
 }
 const railBumpPl2 = (p) => !!(p && p.item && p.item.pl2);
 const D_GRIP = (d) => typeof d === 'string' && d.startsWith('grip:');
+const D_RROW = (d) => D_GRIP(d) || d === 'vfgl';                    // not light / laser rail rows: grips and the foregrip light are store / underbarrel parts
 function railPose(g, s, P, Q) {
   g.model.updateWorldMatrix(true, false);
   P.copy(s.P).applyMatrix4(g.model.matrixWorld);
@@ -71610,7 +71616,7 @@ function railSync(g) {
     return;
   }
   const want = railWant(g.type);
-  const have = (g.atts || []).filter((p) => !p.removing && railDevOf(p.item) && !D_GRIP(railDevOf(p.item)) && p.item.rail);   // step 127: grips are the store's parts, not rail rows
+  const have = (g.atts || []).filter((p) => !p.removing && railDevOf(p.item) && !D_RROW(railDevOf(p.item)) && p.item.rail);   // step 127: grips are the store's parts, not rail rows
   const keep = new Set();
   for (const w of want) {
     const p = have.find((q) => !keep.has(q) && railDevOf(q.item) === w.d && q.item.rail.f === w.f && q.item.rail.k === w.k && faces.some((f) => f.id === w.f));
@@ -71671,7 +71677,7 @@ function railSaveGun(g) {
   const L = [];
   for (const p of g.atts || []) {
     const it = p.item, d = railDevOf(it);
-    if (!d || D_GRIP(d) || p.removing || !it.rail || p.root.parent !== g.model || p.root.position.distanceToSquared(_rsV.fromArray(it.rail.P)) > 4e-6) continue;
+    if (!d || D_RROW(d) || p.removing || !it.rail || p.root.parent !== g.model || p.root.position.distanceToSquared(_rsV.fromArray(it.rail.P)) > 4e-6) continue;
     L.push({ d, f: it.rail.f, k: it.rail.k });
   }
   RAIL.saved[g.type] = L; railSave();
@@ -71754,6 +71760,7 @@ function drumSwap(t) {
       g.mag = null;
       try { world.removeRigidBody(old.body); } catch (e) { /* gone */ } netPropOut(old);
       if (old.root.parent) old.root.parent.remove(old.root);
+      memFree(old);                                                 // its round-count window geometry
       seatMag(g, n, 0, true);
       try { attRefresh(g); } catch (e) { /* */ }
     }
