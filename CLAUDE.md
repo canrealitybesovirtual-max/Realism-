@@ -4236,3 +4236,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: drips from the eaves (headset check needed)
 - New cendrevoir/drips.mjs (DRIPS): points every 0.7-1.6 m along the eave sides of every pitched house (not gable-fronted ones: they drain to side gutters; not landmarks or the church), 0.35 m out under the overhang (1410 in all). Each hangs, then falls under gravity to the ground below at its own pace (0.6-2.6 s, slower as the roofs dry), seen within 28 m; on while it drizzles and while the town is still wet after (W.wet). One draw, GPU only; off when dry. Lamps mirrored in puddles came with the night lighting step.
+
+## Cendrevoir: lamp beams, valley fog, dew, shooting stars (headset check needed)
+- Lamp beams (nightlights.mjs): an instanced open cone under every lantern (additive, face-weighted), shown only at night in mist (uFog), fading with distance. One draw.
+- Morning valley fog (new valleyfog.mjs, VFOG): three noise-patched layers at 2 / 6 / 11 m outside the town box (fading in over 70 m beyond the walls), from 02:00, thickest at dawn, gone by 12:45; none on Clear; lit by the sky and sun.
+- Dew (valleyfog.mjs addDew on M.grass, DEW): lawns darker and bluer, sparkling only where sunlit, 03:00 to ~10:10, none in drizzle.
+- Shooting stars (stars.mjs): a sporadic meteor every 40-150 s of real time in a dark clear sky, 0.3-1.1 s, 6-24 deg, mostly falling, fading head and tail. One line draw. DAY.sky.MT for tests.
+- Fix: church light shafts and dust motes stopped at the church's walls (vibes.mjs inChurch / clipIn); they poked out of the tower.

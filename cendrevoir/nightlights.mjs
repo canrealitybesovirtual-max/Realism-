@@ -113,6 +113,23 @@ export function makeNight(THREE, scene, P, T, M = null) {
           gl_FragColor = vec4(vC * vK * a * 0.34, 1.0); }` });
     const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh);
   }
+  // ------------------------------------------------ light beams under the lamps when the air is misty (one instanced draw)
+  {
+    const cg = new THREE.CylinderGeometry(0.12, 3.2, 3.9, 20, 1, true).translate(0, -1.95, 0);   // apex at the lantern, base on the ground
+    const cm = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `uniform float uNight, uFog, uFogFar; varying float vA; varying vec3 vN, vV; varying float vH;
+        void main() { vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vec4 mv = viewMatrix * w;
+          vN = normalize(mat3(viewMatrix) * mat3(modelMatrix) * mat3(instanceMatrix) * normal); vV = normalize(-mv.xyz); vH = -position.y / 3.9;
+          vA = uNight * smoothstep(0.08, 0.5, uFog) * exp(-max(-mv.z - 8.0, 0.0) / (uFogFar * 0.35));
+          gl_Position = projectionMatrix * mv; if (vA < 0.005) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
+      fragmentShader: `varying float vA; varying vec3 vN, vV; varying float vH;
+        void main() { float face = pow(abs(dot(normalize(vN), normalize(vV))), 1.4);          // thicker through the middle of the cone
+          float a = vA * face * (1.0 - vH * 0.75) * smoothstep(0.0, 0.08, vH);
+          gl_FragColor = vec4(vec3(1.0, 0.78, 0.5) * a * 0.13, 1.0); }` });
+    const cones = new THREE.InstancedMesh(cg, cm, lamps.length), M4 = new THREE.Matrix4();
+    lamps.forEach(([x, y, z], i) => cones.setMatrixAt(i, M4.makeTranslation(x, y + 3.95, z)));
+    cones.frustumCulled = false; cones.renderOrder = 7; scene.add(cones);
+  }
   // the three nearest lamps light their surroundings for real (the count never changes, so nothing recompiles)
   const real = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffc68a, 0, 16, 1.6); scene.add(l); return l; });
   let near = [];

@@ -15,11 +15,16 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
   // ------------------------------------------------ light shafts in the church
   let motes = null, shafts = null, lastL = null;
   // the beams: every window the sun reaches, swept along the sunlight down to the floor; rebuilt as the sun moves (step 10e)
+  // the church's inside (tower hall, nave with its aisles, choir): a beam stops where it would leave it
+  const CD = P.churchDims ? P.churchDims() : null, CX0 = P.CHURCH_X0, CZC = P.CHURCH_ZC;
+  const inChurch = (x, z) => { if (!CD) return true; const lx = x - CX0, lz = Math.abs(z - CZC);
+    return (lx > 0.8 && lx < CD.T && lz < CD.T / 2 - 0.8) || (lx >= CD.T && lx < CD.XNe && lz < CD.Za - 1.0) || (lx >= CD.XNe && lx < CD.XA - 1.0 && lz < CD.cw2 - 1.0); };
+  function clipIn(p, L, len) { for (let t = 1.2; t < len; t += 0.4) if (!inChurch(p[0] + L.x * t, p[2] + L.z * t)) return Math.max(0.5, t - 0.4); return len; }
   function buildShafts(L) {
     const pos = [], col = [], beams = [];
     if (L.y < -0.02) for (const w of church.windows) {
       const d = w.n[0] * L.x + w.n[1] * L.z; if (d < 0.12) continue;             // only windows the sun reaches
-      const len = w.q.map(p => Math.min(34, (p[1] - 0.02) / -L.y)), far = w.q.map((p, k) => [p[0] + L.x * len[k], p[1] + L.y * len[k], p[2] + L.z * len[k]]);
+      const len = w.q.map(p => clipIn(p, L, Math.min(34, (p[1] - 0.02) / -L.y))), far = w.q.map((p, k) => [p[0] + L.x * len[k], p[1] + L.y * len[k], p[2] + L.z * len[k]]);
       const a = 0.04 * Math.min(1, d * 1.6);
       for (let k = 0; k < 4; k++) {
         const j = (k + 1) % 4, v = [w.q[k], w.q[j], far[j], w.q[k], far[j], far[k]], cc = [a, a, 0, a, 0, 0];

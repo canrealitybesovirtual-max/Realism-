@@ -78,6 +78,15 @@ export function makeStars(THREE, rig) {
       }` }));
   mw.renderOrder = -1.05; mw.frustumCulled = false;
   const G0 = new THREE.Group(); G0.add(mw, stars); rig.add(G0); G0.matrixAutoUpdate = false;
+  // shooting stars: a sporadic meteor every minute or two of real time in a dark sky (fewer with the moon up): a short
+  // bright streak, 0.3-1.1 s, 6-24 degrees long, high in the sky, fading in and out. One line of two points.
+  const mtPos = new Float32Array(6), mtCol = new Float32Array(6), MG = new THREE.BufferGeometry();
+  MG.setAttribute('position', new THREE.BufferAttribute(mtPos, 3).setUsage(THREE.DynamicDrawUsage)); MG.setAttribute('color', new THREE.BufferAttribute(mtCol, 3).setUsage(THREE.DynamicDrawUsage));
+  const meteor = new THREE.LineSegments(MG, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, fog: false, toneMapped: false, blending: THREE.AdditiveBlending }));
+  meteor.renderOrder = -0.98; meteor.frustumCulled = false; meteor.visible = false; rig.add(meteor);
+  const MT = { wait: 30, t: 0, dur: 0, a: new THREE.Vector3(), b: new THREE.Vector3(), k: 0 };
+  let ms = 9; const mr = () => (ms = (ms * 16807) % 2147483647) / 2147483647;
+  const dirOf = (az, el, v) => v.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
   const phi = SITE_LAT * D2R, sp = Math.sin(phi), cp = Math.cos(phi);
   const S = { stars, mw, group: G0, U, MU, material: mat, mwK: 0 };
   mat.opacity = 0;                                         // set by the day each frame, dimmed by the weather; read just before drawing
@@ -87,6 +96,23 @@ export function makeStars(THREE, rig) {
     const L = lstDeg(day, min) * D2R, cl = Math.cos(L), sl = Math.sin(L);
     G0.matrix.set(-sl, cl, 0, 0, cp * cl, cp * sl, sp, 0, sp * cl, sp * sl, -cp, 0, 0, 0, 0, 1); G0.matrixWorldNeedsUpdate = true;
     U.uT.value += dt; U.uLim.value = lim; S.mwK = mwK;
+    const dark = Math.max(0, Math.min(1, (lim - 3.5) / 1.8)) * mat.opacity;          // a dark, clear sky (the weather dims mat.opacity)
+    if (MT.dur > 0) {
+      MT.t += dt; const f = MT.t / MT.dur, head = Math.min(1, f * 1.15), tail = Math.max(0, f * 1.15 - 0.35), br = Math.sin(Math.PI * Math.min(1, f)) * MT.k * dark;
+      const A = MT.a, B = MT.b, h = new THREE.Vector3().lerpVectors(A, B, head).normalize().multiplyScalar(1950), tl = new THREE.Vector3().lerpVectors(A, B, tail).normalize().multiplyScalar(1950);
+      mtPos.set([tl.x, tl.y, tl.z, h.x, h.y, h.z]); mtCol.set([0, 0, 0, br, br * 0.97, br * 0.9]);
+      MG.attributes.position.needsUpdate = MG.attributes.color.needsUpdate = true; meteor.visible = true;
+      if (f >= 1) { MT.dur = 0; meteor.visible = false; }
+    } else if (dark > 0.3) {
+      MT.wait -= dt * (S.meteorRate || 1);
+      if (MT.wait <= 0) {
+        MT.wait = 40 + mr() * 110; MT.t = 0; MT.dur = 0.3 + mr() * 0.8; MT.k = 0.5 + mr() * 0.8;
+        const az = mr() * Math.PI * 2, el = (25 + mr() * 50) * D2R, len = (6 + mr() * 18) * D2R, hd = mr() * Math.PI * 2;
+        dirOf(az, el, MT.a); const t1 = new THREE.Vector3(Math.cos(az), 0, Math.sin(az)), up = new THREE.Vector3().crossVectors(MT.a, t1).normalize();
+        MT.b.copy(MT.a).addScaledVector(t1, Math.cos(hd) * Math.tan(len)).addScaledVector(up, -Math.abs(Math.sin(hd)) * Math.tan(len)).normalize();   // mostly falling
+      }
+    }
   };
+  S.meteor = meteor; S.MT = MT;
   return S;
 }
