@@ -39,6 +39,27 @@ export function makeWeather(THREE, o) {
       void main() { float a = clamp(uK * mix(1.7, 0.95, pow(max(vH, 0.0), 0.5)), 0.0, 1.0); gl_FragColor = vec4(uCol, a); }` }));
   veil.renderOrder = -0.9; veil.frustumCulled = false; rig.add(veil);
 
+  // the rainbow: after a shower, with the sun out behind you and under 42 degrees, on the rain moving away opposite the
+  // sun. Primary bow at 40.6-42.3 degrees from the antisolar point (red outside), the fainter secondary at 50.4-53.5
+  // (colours reversed), brighter sky inside the primary; smeared by the sun's half-degree disc. Over the clouds, hidden
+  // by buildings (depth test), faded by mist.
+  const BU = { uAnti: { value: new THREE.Vector3(0, 0, 1) }, uK: { value: 0 } };
+  const bow = new THREE.Mesh(new THREE.SphereGeometry(1700, 64, 32), new THREE.ShaderMaterial({ uniforms: BU, side: THREE.BackSide, transparent: true, depthWrite: false, fog: false, toneMapped: true, blending: THREE.AdditiveBlending,
+    vertexShader: `varying vec3 vD; void main() { vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform vec3 uAnti; uniform float uK; varying vec3 vD;
+      vec3 spec(float t) { return clamp(vec3(1.5 - abs(t * 4.0 - 0.6), 1.5 - abs(t * 4.0 - 1.9), 1.5 - abs(t * 4.0 - 3.3)), 0.0, 1.0) * vec3(1.0, 0.85, 1.0); }   // 0 red .. 1 violet
+      void main() {
+        vec3 d = normalize(vD); if (d.y < -0.02) discard;
+        float th = degrees(acos(clamp(dot(d, uAnti), -1.0, 1.0)));
+        vec3 c = vec3(0.0);
+        float t1 = (42.4 - th) / 1.9; c += spec(t1) * smoothstep(-0.15, 0.08, t1) * smoothstep(1.15, 0.85, t1);
+        float t2 = (th - 50.3) / 3.2; c += 0.22 * spec(t2) * smoothstep(-0.15, 0.08, t2) * smoothstep(1.15, 0.85, t2);
+        c += vec3(0.9, 0.92, 1.0) * 0.18 * smoothstep(41.0, 30.0, th) * smoothstep(0.0, 40.0, th);   // the brighter sky inside the bow
+        c *= smoothstep(-0.02, 0.06, d.y);
+        gl_FragColor = vec4(c * uK, 1.0);
+      }` }));
+  bow.renderOrder = -0.85; bow.frustumCulled = false; bow.visible = false; rig.add(bow);
+
   // the far hills ignore scene fog (their haze is baked); let the mist swallow them
   const HU = { uVC: { value: new THREE.Color() }, uVR: { value: new THREE.Vector3(70, 900, 0) } };
   for (const m of [M.hills, M.vines, M.valley]) {
@@ -152,6 +173,9 @@ export function makeWeather(THREE, o) {
   function update(dt, pos, inside, min, nightK, dmin) {
     W.k += (target(min) - W.k) * Math.min(1, dt * 0.35);
     W.rk += ((W.rain ? 1 : 0) - W.rk) * Math.min(1, dt * 0.45);
+    if (W.rk > 0.5 && W.rain) W.wasRain = true;                       // a shower that has stopped leaves a rainbow for about a minute and a half
+    if (!W.rain && W.wasRain) { W.wasRain = false; W.bowT = 90; }
+    W.bowT = Math.max(0, (W.bowT || 0) - dt);
     const k = W.k, rk = W.rk;
     // wetness in game time: soaked in about 10 minutes of drizzle, dry again over an hour and a half
     const gm = dmin > 0 && dmin < 30 ? dmin : 0;                     // (a jump of the clock does not count)
@@ -170,6 +194,10 @@ export function makeWeather(THREE, o) {
     wu.uSunCol.value.multiplyScalar(sunK); wu.uSkyHor.value.lerp(scene.fog.color, k); wu.uSkyTop.value.lerp(scene.fog.color, Math.min(1, k * 1.2 + rk * 0.4));
     vibes?.setFogSun?.(sunK); vibes?.setCanalMist?.(Math.min(1, k * 1.6 + 0.6 * nightK + 0.3 * rk));
     if (o.day) { const c = (1 - rk) * (1 - sm(0.05, 0.45, k)); o.day.stars.material.opacity *= c; o.day.disc.material.opacity *= c; if (o.day.moon) { o.day.moon.U.uK.value *= 0.15 + 0.85 * c; o.day.moon.halo.material.opacity *= 1 + 1.5 * Math.min(1, k * 2) * (1 - rk); o.day.moon.halo.scale.multiplyScalar(1 + k); } }   // no stars or sun disc through cloud or thick mist
+    if (o.day) {
+      const sd = o.day.D.sunDir, el = o.day.D.el, bk = Math.min(1, W.bowT / 12) * Math.min(1, (90 - W.bowT) / 6) * sm(1, 4, el) * (1 - sm(36, 42, el)) * (1 - sm(0.05, 0.4, k)) * (1 - rk);
+      BU.uK.value = 0.45 * (W.bowForce ?? bk); bow.visible = BU.uK.value > 0.002; if (bow.visible) BU.uAnti.value.copy(sd).negate();
+    }
     // the sky veil, the hills, the lamps and windows
     VU.uCol.value.copy(scene.fog.color); VU.uK.value = Math.min(1, k * 1.25 + rk * 0.7); veil.visible = VU.uK.value > 0.003;
     HU.uVC.value.copy(scene.fog.color); HU.uVR.value.set(scene.fog.near, far * 1.6, sm(0.03, 0.3, k) * 0.97 + 0.03 * rk);
@@ -195,5 +223,5 @@ export function makeWeather(THREE, o) {
     day.setTime(h, m); W.mode = lvl; W.rain = rain; return name;
   }
   function label() { const n = W.mode === 0 ? (W.k < 0.18 ? 'Clear' : W.k < 0.5 ? 'Light mist' : W.k < 0.86 ? 'Dense fog' : 'Pea-soup') : MODES[W.mode]; return W.rain ? (n === 'Clear' ? 'Overcast, drizzle' : n + ', drizzle') : n; }
-  return { W, update, cycle, toggleRain, mood, label, audio, roofMap, RU, R, drops };
+  return { W, update, cycle, toggleRain, mood, label, audio, roofMap, RU, R, drops, bow };
 }
