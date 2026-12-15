@@ -573,12 +573,23 @@ function weathering(THREE, M, P) {
   };
   blur(occ, 3); blur(occ, 3);
   const od = new Uint8Array(ON * OM * 4); for (let k = 0; k < ON * OM; k++) { const v = Math.round(occ[k] * 255); od[k * 4] = od[k * 4 + 1] = od[k * 4 + 2] = v; od[k * 4 + 3] = 255; }
+  // the streets' wear: R = how central in its way (1 on the centre line), G = the gutter at the carriageway's edge
+  const wd = new Uint8Array(ON * OM * 4);
+  for (const wy of P.WAYS ?? []) { if (wy.kind === 'passage' || wy.kind === 'path') continue;
+    const r = wy.w / 2, pts = wy.pts;
+    for (let s = 0; s + 1 < pts.length; s++) { const [ax, az] = pts[s], [bx, bz] = pts[s + 1], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
+      const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - r - X0) / C)), i1 = Math.min(ON - 1, Math.ceil((Math.max(ax, bx) + r - X0) / C));
+      const j0 = Math.max(0, Math.floor((Math.min(az, bz) - r - Z0) / C)), j1 = Math.min(OM - 1, Math.ceil((Math.max(az, bz) + r - Z0) / C));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = X0 + (i + 0.5) * C - ax, z = Z0 + (j + 0.5) * C - az, al = x * ux + z * uz, ac = Math.abs(-x * uz + z * ux);
+        if (al < -0.5 || al > L + 0.5 || ac > r) continue; const k4 = (j * ON + i) * 4;
+        wd[k4] = Math.max(wd[k4], Math.round(255 * (1 - ac / r))); if (ac > r - 0.7 && ac < r - 0.2) wd[k4 + 1] = 255; } } }
+  const wayT = new THREE.DataTexture(wd, ON, OM); wayT.magFilter = wayT.minFilter = THREE.LinearFilter; wayT.needsUpdate = true;
   const occT = new THREE.DataTexture(od, ON, OM); occT.magFilter = occT.minFilter = THREE.LinearFilter; occT.needsUpdate = true;
-  const U = { uOcc: { value: occT }, uTer: { value: ter }, uTerB: { value: new THREE.Vector4(T0.x0 - 20, T0.z0 - 20, 1 / w, 1 / h) }, uCanal: { value: new THREE.Vector4(P.CANAL.water, P.CANAL.wharf + 0.5, P.CANAL.yWharf, P.CANAL.yWater) },
+  const U = { uWay: { value: wayT }, uOcc: { value: occT }, uTer: { value: ter }, uTerB: { value: new THREE.Vector4(T0.x0 - 20, T0.z0 - 20, 1 / w, 1 / h) }, uCanal: { value: new THREE.Vector4(P.CANAL.water, P.CANAL.wharf + 0.5, P.CANAL.yWharf, P.CANAL.yWater) },
     uWet: { value: 0 }, uWetSky: { value: new THREE.Color(0xa9b5be) } };          // step 6b: drizzle wets the town (weather.mjs)
   M.weatherU = U;
   const GL = `
-    uniform sampler2D uTer, uOcc; uniform vec4 uTerB, uCanal; uniform float uWet; uniform vec3 uWetSky; varying vec3 vWW, vWN;
+    uniform sampler2D uTer, uOcc, uWay; uniform vec4 uTerB, uCanal; uniform float uWet; uniform vec3 uWetSky; varying vec3 vWW, vWN;
     float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }
     vec3 weather(vec3 c) {
@@ -609,6 +620,12 @@ function weathering(THREE, M, P) {
     #else
       k *= 0.84 + 0.22 * wn(p.xz * 0.38 + 5.0);                                                            // trodden, damp and dirty patches
       if (vWW.y > -1.0) k *= 1.0 - 0.45 * smoothstep(0.05, 0.85, texture2D(uOcc, (vWW.xz - uTerB.xy) * uTerB.zw).r);   // contact shading along the walls
+      if (vWW.y > -1.0) { vec2 wy = texture2D(uWay, (vWW.xz - uTerB.xy) * uTerB.zw).rg;
+        float trk = smoothstep(0.45, 0.95, wy.r) * (0.6 + 0.4 * wn(p.xz * 1.3 + 4.0));                     // the worn track down the middle: polished, paler
+        c = mix(c, c * vec3(1.1, 1.08, 1.04), trk * 0.6);
+        c = mix(c, c * vec3(0.62, 0.68, 0.6), wy.g * (0.55 + 0.25 * wn(p.xz * 3.0)));                     // the gutter: damp, dark, a little green
+        vec2 pc = floor(p.xz / 1.6); float ph = wh(pc + 17.3);                                              // patched repairs: newer setts
+        if (wy.r > 0.05 && ph > 0.95) c *= wh(pc + 3.1) > 0.5 ? vec3(1.12, 1.1, 1.06) : vec3(0.86, 0.85, 0.83); }
       c = mix(c, c * vec3(0.8, 0.86, 0.72), smoothstep(0.62, 0.9, wn(p.xz * 2.3)) * 0.4);
       k *= 1.0 - uWet * (0.3 + 0.12 * wn(p.xz * 0.7 + 2.0));                                               // wet stone darkens
     #endif
@@ -641,6 +658,6 @@ function weathering(THREE, M, P) {
         .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);')
         .replace('#include <fog_fragment>', 'gl_FragColor.rgb = wetSheen(gl_FragColor.rgb);\n#include <fog_fragment>');
     };
-    m.customProgramCacheKey = () => 'weather6c' + wk;
+    m.customProgramCacheKey = () => 'weather6d' + wk;
   }
 }

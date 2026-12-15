@@ -4140,3 +4140,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: your own shadow (headset check needed)
 - New cendrevoir/myshadow.mjs (makeMyShadow -> update(dt, o), mesh): the town's shadow map only redraws when the sun moves, so your shadow is a silhouette (torso, neck, head, legs and arms as 2D capsules, swinging with your stride) projected along the sun onto the ground at your feet, black at 0.42 x the sun's strength, depth-written so overlaps do not darken twice. index.html: a Rapier ray toward the sun from 1.2 m up five times a second hides it in a building's shade (fading 4/s); hidden indoors, rowing, sun under 2 deg. VR uses the rig's heading. window.__cdv.MYSH for tests.
+
+## Cendrevoir: wear on the streets
+- tex.mjs weathering: the ways (not passages or paths) baked on the 0.5 m grid into uWay (R = how central in the way, G = a 0.5 m gutter band at the carriageway's edge). Ground: a polished, paler worn track down the middle (broken up by noise), a damp dark-green gutter at the edges, now and then a 1.6 m patch of newer setts paler or darker. Program key weather6d.
