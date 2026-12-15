@@ -204,6 +204,24 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     inst(flowerGeo, plantMat, clumps, cPlace, (t, c) => c.set(t.c).multiplyScalar(0.9 + R(t.x, t.z) * 0.2), false);
     const coneG = radial(mergeGeometries([...Array(46)].map((_, k) => { const t = R(k, 71), a = k * 2.4, r = 0.17 * (1 - t) + 0.02, g = cell(new THREE.PlaneGeometry(0.17, 0.17), 0);   // a clipped yew cone, cards on its surface
       g.rotateX((R(k, 72) - 0.5) * 1.6); g.rotateY(R(k, 73) * 6.28); return g.translate(Math.cos(a) * r, 0.3 + t * 0.5, Math.sin(a) * r).toNonIndexed(); }).concat([coreUV(new THREE.ConeGeometry(0.16, 0.52, 8)).translate(0, 0.52, 0).toNonIndexed()])), 0.55);
+
+    // a viewing table (table d'orientation): a stone drum with an enamel plate of the view, and a coin telescope on a post
+    { const [vx, vz] = PT.viewing, OC = document.createElement('canvas'); OC.width = OC.height = 128; const oc = OC.getContext('2d');
+      oc.fillStyle = '#e8e0cc'; oc.beginPath(); oc.arc(64, 64, 63, 0, 6.3); oc.fill(); oc.strokeStyle = '#2a3a5a'; oc.lineWidth = 2; for (const r of [62, 48, 20]) { oc.beginPath(); oc.arc(64, 64, r, 0, 6.3); oc.stroke(); }
+      oc.fillStyle = '#2a3a5a'; oc.font = 'bold 9px serif'; oc.textAlign = 'center'; oc.textBaseline = 'middle';
+      [['N', 0], ['E', 90], ['S', 180], ['O', 270]].forEach(([t, a]) => { const r2 = a * Math.PI / 180 - Math.PI / 2; oc.fillText(t, 64 + Math.cos(r2) * 13, 64 + Math.sin(r2) * 13); });
+      [['Château du Haut-Val 650 m', -2], ['Haut-Val', 30], ['Le Val', 140], ['Sainte-Odile', 175], ['Lac du Val', 260], ['Saint-Val', 120]].forEach(([t, a]) => { const r2 = a * Math.PI / 180 - Math.PI / 2;
+        oc.save(); oc.translate(64 + Math.cos(r2) * 36, 64 + Math.sin(r2) * 36); oc.rotate(r2 + Math.PI / 2); oc.font = '6px serif'; oc.fillText(t, 0, 0); oc.restore();
+        oc.beginPath(); oc.moveTo(64 + Math.cos(r2) * 21, 64 + Math.sin(r2) * 21); oc.lineTo(64 + Math.cos(r2) * 30, 64 + Math.sin(r2) * 30); oc.stroke(); });
+      const oTex = new THREE.CanvasTexture(OC); oTex.colorSpace = THREE.SRGBColorSpace; oTex.anisotropy = 4;
+      const drum = new THREE.Mesh(mergeGeometries([new THREE.CylinderGeometry(0.34, 0.4, 1.0, 10).translate(0, 0.5, 0), new THREE.CylinderGeometry(0.46, 0.46, 0.08, 12).translate(0, 1.04, 0)].map(g => g.toNonIndexed())), lam(0xb3a68e));
+      drum.position.set(vx, Y, vz); drum.castShadow = drum.receiveShadow = true; scene.add(drum);
+      const plate = new THREE.Mesh(new THREE.CircleGeometry(0.4, 24).rotateX(-Math.PI / 2 + 0.22), new THREE.MeshLambertMaterial({ map: oTex })); plate.position.set(vx, Y + 1.09, vz); scene.add(plate);
+      const [tx2, tz2] = PT.telescope, tele = new THREE.Group();
+      tele.add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 1.15, 8).translate(0, 0.575, 0), lam(0x2c4a3a)));                                         // post
+      const head = new THREE.Mesh(mergeGeometries([new THREE.BoxGeometry(0.24, 0.26, 0.3).toNonIndexed(), new THREE.CylinderGeometry(0.06, 0.09, 0.55, 8).rotateX(Math.PI / 2).translate(0, 0.02, 0.32).toNonIndexed(),
+        new THREE.CylinderGeometry(0.05, 0.05, 0.12, 8).rotateX(Math.PI / 2).translate(0, 0.04, -0.2).toNonIndexed()]), lam(0x2c4a3a));
+      head.position.set(0, 1.32, 0); head.rotation.x = 0.12; tele.add(head); tele.position.set(tx2, Y, tz2); tele.rotation.y = Math.PI; scene.add(tele); }
     inst(coneG, plantMat, cones, (t, pp, qq, ss) => { pp.set(t.x, t.y - 0.27 * 2.2, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(2.2, 2.6, 2.2); }, (t, c) => c.setRGB(0.55, 0.62, 0.5));
   }
 

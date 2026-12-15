@@ -691,6 +691,7 @@ export function buildTown(THREE) {
   for (const b of P.PARTERRE?.beds ?? []) { const H = P.PARTERRE.hedge, y = P.PARTERRE.y + H.h / 2;   // the parterre's box edging
     for (const [x0, z0, x1, z1] of [[b[0], b[1], b[2], b[1] + H.w], [b[0], b[3] - H.w, b[2], b[3]], [b[0], b[1], b[0] + H.w, b[3]], [b[2] - H.w, b[1], b[2], b[3]]])
       cols.push({ t: 'box', c: [(x0 + x1) / 2, y, (z0 + z1) / 2], h: [(x1 - x0) / 2, H.h / 2, (z1 - z0) / 2], yaw: 0, tag: 'hedge' }); }
+  if (P.PARTERRE?.viewing) for (const q of [P.PARTERRE.viewing, P.PARTERRE.telescope]) cols.push({ t: 'box', c: [q[0], 9.6, q[1]], h: [0.32, 0.6, 0.32], yaw: 0, tag: 'belvedere fixture' });
   for (const m of P.MARKET ?? []) cols.push({ t: 'box', c: [m.x, 0.45, m.z], h: [1.35, 0.45, 0.52], yaw: 0, tag: 'market stall' });   // the market tables
   for (const g of P.GRAVES ?? []) {                                   // the churchyard: kerbs and headstones
     const y = P.terrainY(g.p[0], g.p[1]);
