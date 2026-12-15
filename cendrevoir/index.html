@@ -233,7 +233,7 @@ const byKind = k => P.TREES.filter(t => t.kind === k);
   for (let k = 0; k < 3; k++) parts.push(new THREE.BoxGeometry(1.8, 0.035, 0.11).translate(0, 0.45, -0.15 + k * 0.13));
   for (let k = 0; k < 2; k++) parts.push(new THREE.BoxGeometry(1.8, 0.1, 0.03).rotateX(-0.25).translate(0, 0.62 + k * 0.17, 0.2 + k * 0.04));
   const ends = []; for (const x of [-0.8, 0.8]) { ends.push(new THREE.BoxGeometry(0.05, 0.45, 0.06).translate(x, 0.225, -0.18), new THREE.BoxGeometry(0.05, 0.85, 0.06).rotateX(-0.25).translate(x, 0.45, 0.22), new THREE.BoxGeometry(0.05, 0.05, 0.5).translate(x, 0.42, 0.0), new THREE.BoxGeometry(0.05, 0.04, 0.45).translate(x, 0.66, -0.05)); }
-  const place = (b, k, p, q, s) => { p.set(b.p[0], b.y ?? 0, b.p[1]); q.setFromAxisAngle(yUp, b.face[1] < 0 ? 0 : Math.PI); s.set(1, 1, 1); };
+  const place = (b, k, p, q, s) => { p.set(b.p[0], b.y ?? 0, b.p[1]); q.setFromAxisAngle(yUp, Math.atan2(-b.face[0], -b.face[1])); s.set(1, 1, 1); };
   instanced(mergeGeometries(parts), W, P.BENCHES, place);
   instanced(mergeGeometries(ends), M.lamp, P.BENCHES, place);
   // mooring bollards: cast-iron mushroom head on a waisted post, black paint worn
