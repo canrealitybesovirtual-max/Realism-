@@ -18385,7 +18385,7 @@ function lbProbe(p, id) {
   return new Promise((ok) => {
     let done = false, c = null, info = null, t2 = 0; const t0 = performance.now();
     const fin = (r) => { if (done) return; done = true; clearTimeout(t); clearTimeout(t2); p.off('error', onE); try { c && c.close(); } catch (e) { /* closed */ } ok(r); };
-    const onE = (e) => { if (e && e.type === 'peer-unavailable' && String(e.message || '').indexOf(id) >= 0) fin(null); };
+    const onE = (e) => { if (e && e.type === 'peer-unavailable' && String(e.message || '').trim().split(' ').pop() === id) fin(null); };   // exact id: lobby-1 is a prefix of lobby-10..19
     const t = setTimeout(() => fin(info), 5000);
     p.on('error', onE);
     try { c = p.connect(id, { label: 'lobby', reliable: true, serialization: 'json' }); } catch (e) { fin(null); return; }
@@ -18679,9 +18679,9 @@ function netEnRx(m) {                                             // joiner
     if (tc != null) e.torch = !!tc;                                 // C3b: his weapon light as on the host (the copies all had one at night)
     netPupSeen(e, dead ? 0 : +sn || 0);                             // C3b: the detection meter (the host's man noticing you)
     if (w) { e.watch = e.watch || new THREE.Vector3(); e.watch.set(w[0], w[1] + (MPP.on ? room.origin.y : 0), w[2]); } else e.watch = null;   // MPPOSE: back to this side's world y
-    if (!dead) e.pupDead = 0; else if (!e.pupDead) e.pupDead = now;
+    if (!dead) e.pupDead = 0; else if (!e.pupDead || st === 1) e.pupDead = now;   // down alive counts as dead on the host: the timer starts when he really dies
     // Dead on the host: the 'ed' message (reliable) brings how he fell; this is only the fallback if it got lost.
-    if (dead && !e.dead && st !== 1 && now - e.pupDead > 600) { try { enemyDie(e, 'spine', _nm.w.set(Math.sin(yw), 0, Math.cos(yw)), e.root.position.clone().setY(e.root.position.y + 1.1), 1); } catch (er) { /* fall */ } }
+    if (dead && !e.dead && st !== 1 && now - e.pupDead > 600) { if (e.pupSt === 1 || e.pupDnRx) e.downed = { t: 0, dur: 1 }; (room.netBodies || (room.netBodies = new Set())).add(id); try { enemyDie(e, 'spine', _nm.w.set(Math.sin(yw), 0, Math.cos(yw)), e.root.position.clone().setY(e.root.position.y + 1.1), 1); } catch (er) { /* fall */ } }
   }
   for (const [id, e] of NET.pup) if (!seen.has(id) && now - (e.pupT || 0) > 1500) { if (ENEMY.list.includes(e) && !e.dead) removeEnemy(e); NET.pup.delete(id); }
   if (NET.bodyQ && NET.bodyQ.length && NET.pupAt !== TICK_AT) netBodyRx(NET.bodyQ.shift());   // C4: a body held back by the one-a-frame rule
@@ -47296,6 +47296,7 @@ function elearnSample(e, spec) {
 // Score him once: he died (killed) or left with his room (alive). A man who never met you taught nothing.
 function elearnScore(e, died) {
   const L = e.lrn; if (!L || L.done) return; L.done = true;
+  if (e.net || e.puppet || e.mine3p) { ELEARN.men = Math.max(0, ELEARN.men - 1); return; }   // network copies / your emote body: not his men
   if (!died && !e.engaged && !L.dmg) return;
   const F = L.dmg + 100 * L.kill + (died ? -40 : 10), R = elearnRole(L.role);
   R.hist.push({ x: L.x, F }); if (R.hist.length > ELEARN.WIN) R.hist.shift();
