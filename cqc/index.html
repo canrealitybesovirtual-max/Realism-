@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.08</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.09</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2227,7 +2227,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.08</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.09</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -4075,13 +4075,13 @@ window.__cqcStarted = true;   // step 54.2: the module is running
 const BOOT = (() => {
   const KEY = 'cqc.boot', now = Date.now(), B = { n: 1, stage: 'starting', pct: 0, mb: 0, at: now, done: false, lost: 0, prev: null, light: false, nav: '', key: KEY, phone: false };
   // Step 46: a phone or tablet (not a headset browser) always takes the light start.
-  B.phone = (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) && !/OculusBrowser|Quest|Pico|Wolvic/i.test(navigator.userAgent);
+  B.phone = (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) && !matchMedia('(any-pointer: fine)').matches && !/OculusBrowser|Quest|Pico|Wolvic/i.test(navigator.userAgent);   // 4.09: a touchscreen laptop (mouse / touchpad too) is not a phone (it got half-size materials and the light start)
   if (window.CQCXbox && window.CQCXbox.active) B.phone = true;   // Xbox mode: the light start           // Xbox (Edge): a console's memory limit and CPU, so the phone's light start (half-size materials, rooms in slices)
   let prev = null;
   try { prev = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { prev = null; }
   try { const nv = performance.getEntriesByType('navigation')[0]; B.nav = nv ? nv.type : ''; } catch (e) { /* not reported */ }
   if (prev && !prev.done && now - prev.at < 120000) { B.n = (prev.n || 1) + 1; B.prev = { stage: prev.stage || '?', pct: prev.pct || 0, mb: prev.mb || 0, lost: prev.lost || 0 }; }
-  B.light = /[?&]safe=1/.test(QS) || ((!!B.prev || B.phone) && !/[?&]safe=0/.test(QS));
+  B.light = /[?&]safe=1/.test(QS) || ((!!(B.prev && (B.prev.lost || B.n >= 3)) || B.phone) && !/[?&]safe=0/.test(QS));   // 4.09: a reload mid-load no longer drops the next start into safe mode (shimmer, no dynamic resolution); a lost graphics context or two failed starts in a row still does
   return B;
 })();
 function bootSave(stage, pct) {
@@ -6600,7 +6600,7 @@ if (uSfK.x > 0.5) { ${scanA}
       .replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz', 'vec3 mapN = sfTex( normalMap, vNormalMapUv ).xyz')
       .replace('normal = normalize( tbn * mapN );', `if (uSfK.x > 0.5) {
     vec3 sN = sfTexS(${nor}, sfSUv, SF_SK).xyz * 2.0 - 1.0; sN.xy *= ${f(P[2])}; mapN = sfBlendN(mapN, sN);
-${SAMP_LEAN ? '' : `    if (sfFade > 0.001) { vec3 gN = texture2D(uSfG, vMapUv * SF_GK).xyz * 2.0 - 1.0; gN.xy *= ${f(P[3])} * sfFade; mapN = sfBlendN(mapN, gN); }
+${SAMP_LEAN ? '' : `    if (sfFade > 0.001) { vec3 gN = textureGrad(uSfG, vMapUv * SF_GK, sfDX * SF_GK, sfDY * SF_GK).xyz * 2.0 - 1.0; gN.xy *= ${f(P[3])} * sfFade; mapN = sfBlendN(mapN, gN); }
 `}  }
   normal = normalize( tbn * mapN );`))
     .replace('#include <aomap_fragment>', `#include <aomap_fragment>\nif (uSfK.x > 0.5) reflectedLight.indirectDiffuse *= mix(1.0, sfO.r, ${f(P[4])});`);
@@ -6998,6 +6998,7 @@ function buildFurnitureKit(macro) {
   GEN.mats.push(M.slat, M.led);
   M.ledAmber = new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.3, metalness: 0, emissive: new THREE.Color(0xffa63a), emissiveIntensity: CONFIG.look.ledGlow });   // step 69: the exit surround
   M.glass = new THREE.MeshStandardMaterial({ color: 0x9fb4b8, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+  M.glass.forceSinglePass = true;   // 4.09: thin panes: three draws a transparent DoubleSide material in two passes (back then front); one pass, same picture
   GEN.mats.push(M.ledAmber, M.glass, M.trimGrey);
   G.slat = fbox(0.028, 1, 0.022);                  // 1 m tall, scaled to the band
   G.slatBack = fbox(1, 1, 0.006);                  // black backing, scaled
@@ -11081,6 +11082,7 @@ function bayShellMats() {
     x.fillStyle = bg; x.fillRect(0, 270, 256, 170);
   });
   BAY.mats.glass = Std({ map: bayTex(gc, true, false), transparent: true, depthWrite: false, roughness: 0.12, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 1.2 });
+  BAY.mats.glass.forceSinglePass = true;   // 4.09: one pass for the booth glass
   for (const m of Object.values(BAY.mats)) { m.userData.bay = true; if (typeof AWEAR !== 'undefined' && AWEAR.skip) AWEAR.skip.add(m); }
   return BAY.mats;
 }
@@ -14344,7 +14346,7 @@ function propLodEnd() { const L = PLOD.list, G = PLOD.geo; for (let i = 0; i < P
 const pool = { main: [], rects: [], portal: null, key: '', kc: { s: null, k: null, p: null, x: NaN, y: NaN, z: NaN, n: null } };
 function makePoolSpot() {
   const s = new THREE.SpotLight(CONFIG.look.spot, 0, 0, Math.PI * 0.42, 1.0, 2);
-  s.castShadow = true;
+  s.castShadow = REAL_LIGHT;                    // 4.09: only with shadow maps on. three counts castShadow lights whether maps are drawn or not, so every lit shader carried 3 unused shadow coordinates per vertex and pixel
   s.shadow.mapSize.set(CONFIG.shadow.desktop, CONFIG.shadow.desktop);
   s.shadow.bias = -0.0002; s.shadow.normalBias = 0.025;
   s.shadow.camera.near = 0.1; s.shadow.camera.far = 8;
@@ -15453,7 +15455,7 @@ function chairColliders(p, k) {
  *  gun (see WEAPON LIGHT). With no light switched on it parks, dark, on the camera.
  * ========================================================================== */
 const flashlight = new THREE.SpotLight(0xfff1dc, 0, 0, 0.38, 0.55, 2);   // longer flashlight: distance 0 = no cut-off (was 15 m), decay 2
-flashlight.castShadow = true;
+flashlight.castShadow = REAL_LIGHT;             // 4.09: as the pool spots (no map is ever drawn with Real lighting off)
 flashlight.shadow.camera.far = 70;              // longer flashlight: the shadow camera reaches the long range room (three uses it while distance is 0)
 flashlight.shadow.mapSize.set(1024, 1024);   // step 17 (25.1: one size, cinematic's 2048 is gone)
 flashlight.shadow.camera.near = 0.05;
@@ -15501,6 +15503,30 @@ mountFlashlight(camera, new THREE.Vector3(0.18, -0.16, -0.05));
  *  where screen-space effects do not.
  * ========================================================================== */
 const pmrem = new THREE.PMREMGenerator(renderer);
+// 4.09 METAL ENV (?metalenv=off): with Real lighting off (the default) nothing gave metal an environment: a hemisphere light only
+// lights diffuse colour, which metal has none of, so slides, barrels, cans, rails and steel read flat and near-black (only spot
+// highlights). One capture of the safe room at load (128 px, flat lighting, flashlight off), PMREM'd, set as envMap on metal
+// gun / attachment / magazine materials only (rooms, men and paint keep their look). Shared materials: every copy has it; the
+// warm-ups at the title compile it.
+var MENV = { on: !REAL_LIGHT && !/[?&]metalenv=off\b/.test(QS), tex: null, k: 0.55, done: new WeakSet() };
+function metalEnvMat(m) {
+  if (!m || !MENV.tex || MENV.done.has(m) || !(m.isMeshStandardMaterial || m.isMeshPhysicalMaterial) || m.envMap || m.metalness < 0.45 || m.transparent) return;
+  MENV.done.add(m); m.envMap = MENV.tex; m.envMapIntensity = MENV.k; m.needsUpdate = true;
+}
+function metalEnvRoot(root) { if (MENV && MENV.tex && root) root.traverse((o) => { if (o.isMesh && o.material) { if (Array.isArray(o.material)) o.material.forEach(metalEnvMat); else metalEnvMat(o.material); } }); }
+function metalEnvBake() {
+  if (!MENV.on || MENV.tex) return;
+  try {
+    const safe = [...stream.rooms.values()].find((r) => r.kind === 'safe') || stream.current; if (!safe) return;
+    const rt = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }), cam = new THREE.CubeCamera(0.05, 30, rt);
+    cam.position.set(safe.origin.x, safe.origin.y + 1.5, safe.origin.z); cam.updateMatrixWorld(true);
+    const fl = flashlight.intensity; flashlight.intensity = 0;
+    const xrOn = renderer.xr.enabled; renderer.xr.enabled = false;
+    try { cam.update(renderer, scene); } finally { flashlight.intensity = fl; renderer.xr.enabled = xrOn; }
+    MENV.tex = pmrem.fromCubemap(rt.texture).texture; rt.dispose();
+    for (const p of props) if (p.item) metalEnvRoot(p.root);
+  } catch (e) { console.warn('metal env: not captured', e); MENV.on = false; }
+}
 function bakeEnvironment() {
   const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
   const cubeCam = new THREE.CubeCamera(0.05, 30, cubeRT);
@@ -15962,8 +15988,8 @@ function deskPerf(fps, now) {
       perf.bad = 0; perf.holdUntil = now + (severe ? 1.2 : 2);
     } else if (severe && perf.level === 0 && perf.bad >= 8 && perfModeNow() < 1 && !perf.escalated && !netLive()) {   // update 2.66: never auto to Max FPS, only Cinematic -> Sharp after 8 s of very low fps, not in multiplayer
       perf.escalated = 1; perf.bad = 0;
-      setPerfMode(perfModeNow() + 1);
-      toast(`Frame rate too low: switched to ${perfModeNow() === 2 ? 'Max FPS' : 'Sharp'} (B or the terminal GRAPHICS page changes it)`, 4500);
+      MENU.boost = true; MENU.extreme = false; applyBoost();   // 4.09: this visit only (it was saved: one slow moment kept Sharp on every later load)
+      toast(`Frame rate too low: switched to ${perfModeNow() === 2 ? 'Max FPS' : 'Sharp'} for this visit (B or the terminal GRAPHICS page changes it)`, 4500);
     }
   } else if (fps >= D.targetFps - D.raiseAbove) {
     perf.bad = 0;
@@ -16113,8 +16139,8 @@ function perfSessionEnd() {
  * ========================================================================== */
 function perfLevels() {
   if (EXTREME.on) return CONFIG.extreme.levels.map((pr) => ({ name: 'Max FPS', pr, gtao: false, every: CONFIG.extreme.shadowEvery }));
-  if (BOOST.on) return CONFIG.boost.levels.map((pr) => ({ name: 'Sharp', pr, gtao: false, every: CONFIG.boost.shadowEvery }));
   const top = Math.max(1, Math.min(window.devicePixelRatio || 1, CONFIG.perf.desktop.maxPixelRatio));
+  if (BOOST.on) return CONFIG.boost.levels.map((pr) => ({ name: 'Sharp', pr: +(pr * top).toFixed(3), gtao: false, every: CONFIG.boost.shadowEvery }));   // 4.09: x the screen's own ratio (a Retina / 150 % screen drew Sharp at half resolution or less, stretched)
   return LEVELS.filter((L) => L.pr <= top + 0.01);
 }
 function xrScaleNow() { return EXTREME.on ? Math.min(perf.xr.scale, CONFIG.extreme.xrScale) : BOOST.on ? Math.min(perf.xr.scale, CONFIG.boost.xrScale) : perf.xr.scale; }
@@ -20846,8 +20872,9 @@ const vignetteMat = new THREE.ShaderMaterial({
     varying vec2 vDir;
     void main() {
       float inner = mix(1.9, uInner, uAmount);       // 1.9 is outside the lens: invisible at rest
-      float v = smoothstep(inner, inner + uSoft, length(vDir));
-      gl_FragColor = vec4(0.0, 0.0, 0.0, max(v, uFade));
+      float v = smoothstep(inner, inner + uSoft, length(vDir)), a = max(v, uFade);
+      if (a < 0.003) discard;   // 4.09: the clear middle of the view: no blend (it covered every pixel of both eyes while you moved)
+      gl_FragColor = vec4(0.0, 0.0, 0.0, a);
     }`,
   transparent: true, depthTest: false, depthWrite: false
 });
@@ -24417,6 +24444,7 @@ function itemToWorld(p, pos, quat, room = null) {
   p.body.setTranslation(pos, true); p.body.setRotation(quat, true);
   p.body.setLinvel({ x: 0, y: 0, z: 0 }, true); p.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
   p.collider.setCollisionGroups(COLL.prop);
+  if (MENV && MENV.tex && p.item && !p.menv) { p.menv = true; metalEnvRoot(p.root); }   // 4.09: metal reflects the room (attachments, magazines, drops)
   if (!p.inWorld) { props.push(p); propRoots.push(p.root); propByCollider.set(p.collider.handle, p); if (p.extra) for (const c of p.extra) propByCollider.set(c.handle, p); p.inWorld = true; }   // step 26: a gun's rounded parts
   p.spawn.pos = [pos.x, pos.y, pos.z]; p.spawn.quat.copy(quat);
   p.spawnRoom = room || stream.current;
@@ -35101,6 +35129,7 @@ function vmLoad(key) {
     root.traverse(o => {
       if (!o.isMesh) return;
       o.frustumCulled = false; o.castShadow = o.receiveShadow = false;
+      for (const m of [].concat(o.material)) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) if (m && m[k] && m[k].anisotropy < maxAniso) { m[k].anisotropy = maxAniso; m[k].needsUpdate = true; }   // 4.09: the pack's sleeves / gloves at a grazing angle (they loaded with 1: blurry along the forearm)
       if (R.arms.includes(o.name)) for (const m of [].concat(o.material)) if (!armMats.includes(m)) { m.userData.vmBase = m.color.clone(); armMats.push(m);
         if (R.desat) {   // screenshot pass: the sniper pack's sleeves are brown leather; grey them so the uniform tint reads as on the other rigs
           const pb = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { pb?.call(m, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n#ifdef USE_MAP\n diffuseColor.rgb = diffuse * dot(sampledDiffuseColor.rgb, vec3(.2126, .7152, .0722)) * ' + R.desat.toFixed(2) + ';\n#endif'); };
@@ -40021,7 +40050,7 @@ function trcEnd() {
   TRC.t[i] = 0; TRC.hue[i] = Math.random(); TRC.hit[i] = 0;
   if (TRC.endT[i] === 1 && TRC.total[i] > TRC.ign[i]) trcRicochet(i);
   const sE = Math.min(TRC.total[i], TRC.burn[i]); TRC.tE[i] = trcTOf(i, sE);
-  TRC.live[i] = 1; TRC.any = true;
+  TRC.live[i] = 1; TRC.any = true; if (TRC.mesh) TRC.mesh.visible = true;
   trcLit(i);
 }
 function trcLit(i) {                                                // a tracer that lit: where you (C3b: or the other player) fired from shows
@@ -40158,7 +40187,7 @@ function trcQuad(q, hx, hy, hz, tx, ty, tz, kT, kH, sT, sH, aT, aH, hue, mode) {
 // last CONFIG.tracer.persist s, fading and cooling with the time since (so in a room the whole line flashes and fades
 // back from the far end), on each straight piece of the path; where it stopped, hot sparks and a short glow.
 function trcTick(dt) {
-  if (!TRC_ON || !TRC.mesh || !TRC.any) return;
+  if (!TRC_ON || !TRC.mesh || !TRC.any) { if (TRC.mesh && TRC.mesh.visible && renderer.properties.get(TRC.mat).currentProgram) TRC.mesh.visible = false; return; }   // 4.09: no tracer flying: no draw (hidden only once its program exists, so the first tracer never compiles)
   const C = CONFIG.tracer, U = TRC.mat.uniforms, xr = renderer.xr.isPresenting, tau = C.persist, S1 = TRC_SEG + 1;
   U.uHalfH.value = xr ? 900 * (perf.xr.scale || 1) : (window.innerHeight * renderer.getPixelRatio()) / 2;
   U.uGain.value = xr ? C.gainVR : C.gain;
@@ -51873,6 +51902,7 @@ function eyeAdaptPost() {
 const HS_CFG = CONFIG.polish.handShadows || {};
 const HS = {
   on: HS_CFG.on !== false && !/[?&]handshadow=off\b/.test(QS),
+  maps: REAL_LIGHT,   // 4.09: the shadow-map parts only with shadow maps on (Real lighting); off they re-tagged guns, toggled casters and asked for map redraws that were never drawn
   near: HS_CFG.near || 0.02, lens: HS_CFG.lens || 0.012, ap: HS_CFG.ap || [0.02, 0.06],   // m: shadow near, lens radius, aperture fade (from the lens)
   room: HS_CFG.room ?? 1, every: HS_CFG.every || 2,                                        // room spots taking your hands, redraw every n frames
   f: 0, base: 0, A: 1, T: 1, any: false, fp: null, lg: null, held: [null, null], pool: null, flc: flashlight.shadow.camera,
@@ -52067,17 +52097,19 @@ function handShadowTick() {
   HS.base = flashlightOn ? flashPeak() : 0;
   if (!HS.on && !DZ.on) return;
   const xr = renderer.xr.isPresenting;
-  hsSpheres(xr);
-  hsBeam();
+  if (!flashlightOn && !(NIGHT.torches && NIGHT.torches.length)) { HS.A = HS.T = 1; }   // 4.09: no light to block: no hand spheres / beam rays this frame
+  else { hsSpheres(xr); hsBeam(); }
   if (!HS.on) return;
-  if (HS.f % 60 === 1) hsScan();
-  hsGuns(xr);
-  hsLights(xr);
+  if (HS.maps) {
+    if (HS.f % 60 === 1) hsScan();
+    hsGuns(xr);
+    hsLights(xr);
+  }
   if (flashlightOn) { flashlight.intensity = HS.base * HS.A; P10U.uLOn.value *= HS.T; }
 }
 // After flushShadows: a room spot taking your hands redraws every HS.every frames, and once more when it lets them go.
 function handShadowFlush() {
-  if (!HS.on || !HS.pool) return;
+  if (!HS.on || !HS.maps || !HS.pool) return;
   const ev = Math.max(HS.every, shadowSched.every);
   let any = false;
   for (let i = 0; i < 3; i++) {
@@ -52714,6 +52746,8 @@ if ( uCsK.x > 0.5 ) {
     if ( float( i ) >= uCsK.y ) break;
     if ( float( i ) >= uCsX.x && float( i ) < uCsX.x + uCsX.y ) continue;
     vec4 cA = uCsA[ i ], cB = uCsB[ i ];
+    { vec3 bLo = min( cA.xyz, cB.xyz ), bHi = max( cA.xyz, cB.xyz ); float bR = max( 4.48 * cA.w, cA.w + 1.2 ), bV = 4.48 * cA.w;   // 4.09: outside both reaches (occlusion 4.47 r, shadow from above r + 1.19 m wide, 2.6 m down): skip (same result)
+      if ( csP.x < bLo.x - bR || csP.x > bHi.x + bR || csP.z < bLo.z - bR || csP.z > bHi.z + bR || csP.y < bLo.y - max( 2.6, bV ) || csP.y > bHi.y + bV ) continue; }
     vec3 cab = cB.xyz - cA.xyz, cap = csP - cA.xyz;
     float r = cA.w, t = clamp( dot( cap, cab ) / max( dot( cab, cab ), 1e-6 ), 0.0, 1.0 );
     vec3 cd = cA.xyz + cab * t - csP; float l2 = dot( cd, cd );
@@ -52826,7 +52860,7 @@ function shgTick(now) {
     if (!gl.getProgramParameter(P, gl.LINK_STATUS)) { SHG.bad.add(P); SHG.n++; neu = true; if (!SHG.log) shgCapture(gl, pg); }
   }
   if (!neu && (!SHG.bad.size || now < (SHG.scanAt || 0))) return;   // 3.97: later materials reuse a failed program: rescan every 3 s
-  SHG.scanAt = now + 3000;
+  const fixed0 = SHG.fixed;
   const fix = (m) => {
     if (!m || !m.isMaterial) return;
     let pr = null; try { pr = renderer.properties.get(m).currentProgram; } catch (e) { /* none */ }
@@ -52843,6 +52877,8 @@ function shgTick(now) {
   const walk = (o) => { if (o.material) { if (Array.isArray(o.material)) o.material.forEach(fix); else fix(o.material); } };
   scene.traverse(walk);
   try { if (typeof VM !== 'undefined' && VM.scene) VM.scene.traverse(walk); } catch (e) { /* no arms view */ }
+  SHG.idle = SHG.fixed > fixed0 || neu ? 0 : (SHG.idle || 0) + 1;   // 4.09: scans that find nothing back off (3, 6, 12 ... 60 s): it walked the whole scene every 3 s for the rest of the session
+  SHG.scanAt = now + Math.min(60000, 3000 * Math.pow(2, SHG.idle));
   if (!neu) return;
   try { window.CQC_CRUMB && window.CQC_CRUMB.set('shader link failed x' + SHG.n + ', rebuilt ' + SHG.fixed); } catch (e) { /* none */ }
   if (/[?&]dev\b/.test(QS)) console.warn('SHG: ' + SHG.n + ' programs failed to link, ' + SHG.fixed + ' materials rebuilt');
@@ -55631,6 +55667,7 @@ function makeHaze(n) {
         float soft = max(vHW * 0.9, 0.05);
         float fade = smoothstep(0.0, soft, wp.y - vBoxY.x) * smoothstep(0.0, soft * 0.7, vBoxY.y - wp.y)
           * smoothstep(0.0, soft, min(min(wp.x - vBox.x, vBox.z - wp.x), min(wp.z - vBox.y, vBox.w - wp.z)));
+        if (fade <= 0.0) discard;   // 4.09: cut off by a wall / floor / ceiling: skip the noise and lighting (same result)
         // turning, flowing density
         float ang = vSeed * 6.2832 + uTime * (fract(vSeed * 7.31) - 0.5) * 0.3;
         float cs = cos(ang), sn = sin(ang);
@@ -64812,7 +64849,8 @@ function createGun(type) {
   if (type === 'm4a1s' && M4A.ready) { try { m4NewGun(item); } catch (e) { console.warn('step 105: M4A1-S parts not fitted', e); } }   // step 105: its own def, the workshop's build
   try { muzSync(item); } catch (e) { console.warn('step 103: muzzle chain not fitted', e); }   // step 103: the saved muzzle chain
   try { railSync(item); } catch (e) { console.warn('step 112: rail devices not fitted', e); }
-  try { ubSyncGun(item); } catch (e) { console.warn('underbarrel parts not fitted', e); }   // UNDERBARREL: the workshop's build   // step 112: the saved rail layout, the wrap rail
+  try { ubSyncGun(item); } catch (e) { console.warn('underbarrel parts not fitted', e); }
+  if (MENV && MENV.tex) metalEnvRoot(p.root);   // 4.09: metal reflects the room (new materials only; shared ones already have it)   // UNDERBARREL: the workshop's build   // step 112: the saved rail layout, the wrap rail
   return p;
 }
 const M1911_HAMMER_DOWN = -0.5, M1911_STOP_UP = -0.075;
@@ -67166,6 +67204,7 @@ function swPrecache(extra) {
     if (!LITE.xbox || /[?&]xbidle=off\b/.test(QS)) swPrecache();
     setTimeout(titlePreload, 500);                 // TITLE PRELOAD: the rest of the first-use work while the title waits
     setLoad('Ready', 1);                           // step 39: show 100% for a moment, then the loader goes
+    try { metalEnvBake(); } catch (e) { /* metal keeps its flat look */ }   // 4.09: before the title's warm-ups compile the guns
     BOOT.done = true; bootSave('ready', 100); bootNote();   // step 40: this start finished; say so if the last one did not
     setTimeout(() => { ui.loader.hidden = true; ui.loader.style.display = 'none'; }, 400);
     syncButtons();
