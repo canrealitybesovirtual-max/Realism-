@@ -83,6 +83,7 @@ export const SPACES = [
   // the church square (L-shaped): the parvis before the west front, the market square on the south flank,
   // the churchyard lane on the north; a flag apron round the church's foot
   { id: 'parvis-dalles', name: 'Parvis Saint-Val', kind: 'apron', surface: 'flags', rect: [33.5, -105.5, 97, -72.5] },
+  { id: 'allee-cimetiere', name: 'Churchyard walk', kind: 'walk', surface: 'flags', rect: [67.6, -121, 70.4, -110] },
   { id: 'cimetiere', name: 'The old churchyard', kind: 'garden', surface: 'grass', rect: [38, -121, 100, -110], fenced: true },
   { id: 'place-petrin', name: 'Le Petrin Square', kind: 'square', surface: 'setts', rect: [-16, -104, 36, -35], faces: 'eglise' },
   { id: 'place-marche', name: 'Place du Marche', kind: 'square', surface: 'setts', rect: [36, -74, 104, -35] },
@@ -750,6 +751,19 @@ export const BOATS = [
 ];
 // litter bins beside every other bench; Sheffield bike stands (hoops 0.8 x 0.75 m, 1 m apart) by the shops
 export const BINS = BENCHES.filter((b, i) => i % 2 === 0).map(b => ({ p: [b.p[0] + 1.35, b.p[1]] }));
+// the old churchyard: three rows of graves, heads to the north wall, feet to the walks; the gate's walk up the middle
+// kind: 0 sandstone tablet, 1 stone cross, 2 cast-iron cross, 3 ledger slab (no stone), 4 tall stele (an old family)
+export const GRAVES = (() => {
+  const out = [], hs = (i) => { const h = Math.sin(i * 127.1 + 311.7) * 43758.5453; return h - Math.floor(h); };
+  let n = 0;
+  for (const zh of [-113.4, -117.0, -120.6]) for (let x = 39.6; x <= 98.6; x += 2.25) {
+    n++; if (x > 65.6 && x < 72.4) continue;                       // the walk up the middle
+    const r = hs(n); if (r < 0.1) continue;                           // an empty plot
+    const k = hs(n + 0.5), kind = k < 0.42 ? 0 : k < 0.62 ? 1 : k < 0.77 ? 2 : k < 0.9 ? 3 : 4;
+    out.push({ p: [x + (hs(n + 0.2) - 0.5) * 0.16, zh], kind, lean: (hs(n + 0.7) - 0.5) * (zh < -118 ? 0.12 : 0.05), tilt: (hs(n + 0.9) - 0.5) * 0.06, planted: hs(n + 0.3) < 0.75, flowers: hs(n + 0.4) < 0.35, h: 0.85 + hs(n + 0.6) * 0.3, tone: 0.78 + hs(n + 0.8) * 0.3 });
+  }
+  return out;
+})();
 export const BIKE_STANDS = [[-23, -18.6], [-21.8, -18.6], [-14.2, -40.5], [-14.2, -41.7], [-30, 19.2], [-28.8, 19.2], [-4.6, 43], [-4.6, 44.2]].map(p => ({ p, along: Math.abs(p[1]) === 18.6 || Math.abs(p[1]) === 19.2 ? 'z' : 'x' }));
 // ---------------------------------------------------------------- PS1 props converted from CC0 scans (props.mjs, step 4)
 // { m: model in props.mjs, p: [x, z], y: floor height (default terrain), dy: stacked on something, yaw (rad, 0 = model's +z) }

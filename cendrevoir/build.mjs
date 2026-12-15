@@ -89,16 +89,38 @@ function colBox(list, x, z, ux, uz, hw, hd, y0, y1, tag) { list.push({ t: 'box',
 const colABox = (list, x0, z0, x1, z1, y0, y1, tag) => colBox(list, (x0 + x1) / 2, (z0 + z1) / 2, 1, 0, (x1 - x0) / 2, (z1 - z0) / 2, y0, y1, tag);
 
 // ---------------------------------------------------------------- ground (0.5 m raster of surfaces, greedy quads)
-const SURF = { none: 0, setts: 1, flags: 2, grass: 3, garden: 4, yard: 5 }, SURF_NAME = ['', 'setts', 'flags', 'grass', 'garden', 'grass'];   // yard: grass behind the houses (gardens), not a space
+const SURF = { none: 0, setts: 1, flags: 2, grass: 3, garden: 4, yard: 5, lane: 6 }, SURF_NAME = ['', 'setts', 'flags', 'grass', 'garden', 'grass', 'grass'];   // lane: under a slanting way (its setts are a ribbon over it)   // yard: grass behind the houses (gardens), not a space
 const inCanal = (x, z) => Math.abs(z) < (x < CANAL.wharfX[1] ? CANAL.wharf : CANAL.water);
 const inParkMesh = (x, z) => x > PARK.x0 && x < PARK.x1 && z > PARK.z0 - 1.2 && z < PARK.z1;
 function surfaceAt(x, z, plots) {
   if (inParkMesh(x, z) || inCanal(x, z)) return SURF.none;
   if (x >= CANAL.wharfX[1] && Math.abs(z) < CANAL.wharf) return SURF.setts;          // the lockside: the quays come down to the chamber's coping
   for (const s of P.SPACES) if (s.kind !== 'park' && P.inRect(s.rect, x, z)) return SURF[s.surface];
-  for (const w of P.WAYS) if (P.inWay(w, x, z)) return SURF.setts;
+  for (const w of P.WAYS) if (P.inWay(w, x, z)) return slantOnly(w, x, z) ? SURF.lane : SURF.setts;
   for (const p of plots) if (P.inObb(p, x, z, 0.3)) return SURF.setts;      // under buildings (hidden)
   return SURF.yard;                                                        // yards and gardens
+}
+// a way's slanting segments: their setts are drawn as a ribbon along the line (on a 0.5 m grid the edge would step)
+const slanted = (a, b) => Math.abs(a[0] - b[0]) > 1e-6 && Math.abs(a[1] - b[1]) > 1e-6;
+function slantOnly(w, x, z) {
+  if (!w.pts.some((p, i) => i && slanted(w.pts[i - 1], p))) return false;
+  for (let i = 0; i + 1 < w.pts.length; i++) if (!slanted(w.pts[i], w.pts[i + 1]) && P.inWay({ w: w.w, pts: [w.pts[i], w.pts[i + 1]] }, x, z)) return false;
+  return true;
+}
+function buildLaneRibbons(A) {
+  const up = (a, b, c) => ((b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 0 ? A.tri('setts', a, b, c, WHITE, UP) : A.tri('setts', a, c, b, WHITE, UP));
+  const Y = 0.004;
+  for (const w of P.WAYS) {
+    const r = w.w / 2, pts = w.pts;
+    if (!pts.some((p, i) => i && slanted(pts[i - 1], p))) continue;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[i + 1], L = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / L * r, nz = (bx - ax) / L * r;
+      const q = [[ax + nx, Y, az + nz], [bx + nx, Y, bz + nz], [bx - nx, Y, bz - nz], [ax - nx, Y, az - nz]];
+      up(q[0], q[1], q[2]); up(q[0], q[2], q[3]);
+      if (i > 0) for (let k = 0; k < 16; k++) { const a0 = k / 16 * 2 * Math.PI, a1 = (k + 1) / 16 * 2 * Math.PI;      // the round joint
+        up([ax, Y, az], [ax + r * Math.cos(a0), Y, az + r * Math.sin(a0)], [ax + r * Math.cos(a1), Y, az + r * Math.sin(a1)]); }
+    }
+  }
 }
 function buildGround(A, plots) {
   const C = 0.5, NX = Math.round((TOWN.x1 - TOWN.x0) / C), NZ = Math.round((TOWN.z1 - TOWN.z0) / C), g = new Uint8Array(NX * NZ);
@@ -635,7 +657,7 @@ const vnoise2 = (x, z) => Math.sin(x * 0.013 + z * 0.007) * Math.cos(z * 0.011 -
 // ---------------------------------------------------------------- everything
 export function buildTown(THREE) {
   const A = new Acc(), cols = [], plots = P.plots(), doors = P.doors();
-  buildGardenWalls(A, cols, buildGround(A, plots));
+  buildGardenWalls(A, cols, buildGround(A, plots)); buildLaneRibbons(A);
   buildPark(A, cols);
   buildCanal(A, cols);
   buildBridges(A, cols, THREE);
@@ -666,6 +688,11 @@ export function buildTown(THREE) {
   }
   for (const t of P.TREES) cols.push({ t: 'box', c: [t.p[0], P.terrainY(t.p[0], t.p[1]) + 1.5, t.p[1]], h: [0.2, 1.5, 0.2], yaw: 0, tag: 'tree' });
   for (const b of P.BENCHES) cols.push({ t: 'box', c: [b.p[0], 0.25, b.p[1]], h: [0.9, 0.25, 0.3], yaw: 0, tag: 'bench' });
+  for (const g of P.GRAVES ?? []) {                                   // the churchyard: kerbs and headstones
+    const y = P.terrainY(g.p[0], g.p[1]);
+    cols.push({ t: 'box', c: [g.p[0], y + 0.08, g.p[1] + 0.97], h: [0.46, 0.08, 0.95], yaw: 0, tag: 'grave' });
+    if (g.kind !== 3) cols.push({ t: 'box', c: [g.p[0], y + 0.55, g.p[1] - 0.03], h: [0.3, 0.55, 0.12], yaw: 0, tag: 'headstone' });
+  }
   for (const b of P.BOLLARDS) cols.push({ t: 'box', c: [b.p[0], b.y + 0.23, b.p[1]], h: [0.17, 0.23, 0.17], yaw: 0, tag: 'bollard' });
   for (const b of P.BINS) cols.push({ t: 'box', c: [b.p[0], 0.45, b.p[1]], h: [0.2, 0.45, 0.2], yaw: 0, tag: 'bin' });
   P.BIKE_STANDS.forEach((b, i) => { const bike = (P.FURNITURE?.bikes ?? []).includes(i), l = bike ? 0.9 : 0.4, w = bike ? 0.16 : 0.03;    // a parked bike is longer and wider than its hoop

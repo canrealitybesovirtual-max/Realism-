@@ -67,6 +67,7 @@ import { addDetail } from './detail.mjs';
 import { makeWeeds } from './weeds.mjs';
 import { makeWeather } from './weather.mjs';
 import { makeValley } from './valley.mjs';
+import { makeGraves } from './graves.mjs';
 
 const QS = new URLSearchParams(location.search);
 const TOUCHDEV = QS.has('touch') || (matchMedia('(pointer: coarse)').matches && 'ontouchstart' in window);   // a phone or tablet
@@ -139,6 +140,7 @@ for (const b of T.parts.values()) {
   m.matrixAutoUpdate = false; m.updateMatrix();
   scene.add(m);
 }
+makeGraves(THREE, scene, P, tex, mergeGeometries);                     // the churchyard's graves
 const VALLEY = makeValley(THREE, scene, P, M);                            // what stands in the valley: the chateau, woods, hedges, villages, roads
 const lampGlass = new THREE.MeshLambertMaterial({ color: 0xd8d2b8, emissive: 0x2a2516, transparent: true, opacity: 0.85 });   // lit at dusk (daytime.mjs)
 // street trees and lamps: instanced (one draw per part)

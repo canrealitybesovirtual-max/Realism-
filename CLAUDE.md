@@ -4115,3 +4115,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - The lockside (x past the wharves, 5-8.6 m out) is paved: no street covered it, so it was drawn as garden grass.
 - Cour de la Fontaine: a real wall fountain (plinth, hollow trough with water, coping, stele with cornice and cap, sandstone plaque, iron spout and pipe, the stream); it was two plain blocks.
 - Street plaques keep 0.6 m from a plot's corner (they could hang 2 cm past it).
+
+## Cendrevoir: close-up flaw pass 2 (Cotswold Lane edge, churchyard graves)
+- Slanting ways (Cotswold Lane's bends) were paved on the 0.5 m ground grid, so their edge stepped in a staircase into the grass. build.mjs: cells under a slanting segment are SURF.lane (drawn as grass, never yard for the garden walls) and buildLaneRibbons draws the setts as a ribbon along the line with round joints (world UVs, so it meets the straight paving seamlessly).
+- The old churchyard was bare grass. plan.mjs GRAVES: three rows (heads to the north wall), the gate's walk up the middle (space allee-cimetiere, flags), 10 % empty plots; kinds: grey tablet with a rounded head, stone cross on a plinth, cast-iron cross, ledger slab, tall family stele; some lean, ivy or white gravel on the beds, flowers on a third. graves.mjs draws them instanced (one draw per part, outside the town's triangle budget); build.mjs gives each a kerb and headstone collider.
