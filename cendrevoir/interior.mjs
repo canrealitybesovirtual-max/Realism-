@@ -2178,6 +2178,25 @@ export function buildInterior(A, cols, I, S, H) {
       A.shade = null; cyl(T, 'i_plain', 0.1, z0 - 0.025, 0.015, 0.015, h * 0.55, h * 0.55 + 0.002, 6, [1.6, 0.6, 0.15], 't'); A.shade = shade;
       colT(T, -w2, w2, 0, h, z0, z1, 'kiln');
     }
+    // ---- a studio camera on a wooden tripod (bellows camera), and a painted backdrop on a roller with a posing stool
+    function camera(it, T) {
+      const D = C('#8a6a44');
+      for (const a2 of [0, 2.1, 4.2]) bar(T, [Math.cos(a2) * 0.35, 0, Math.sin(a2) * 0.35], [0, 1.2, 0], 0.018, D);
+      box(T, 'i_plain', -0.12, 0.12, 1.2, 1.24, -0.12, 0.12, D, 'tbzZxX');
+      box(T, 'i_plain', -0.1, 0.1, 1.24, 1.44, 0.04, 0.16, mulc(D, 0.8), 'tbzZxX');
+      for (let k = 0; k < 4; k++) box(T, 'i_plain', -0.085 + k * 0.008, 0.085 - k * 0.008, 1.255 + k * 0.008, 1.425 - k * 0.008, -0.04 - k * 0.04, 0.04 - k * 0.04, C('#1a1a1a'), 'tbxX');
+      box(T, 'i_plain', -0.07, 0.07, 1.27, 1.41, -0.22, -0.19, mulc(D, 0.8), 'zZxXtb'); cyl(T, 'i_plain', 0, -0.24, 0.035, 0.035, 1.3, 1.38, 8, BRASS, 't');
+      colT(T, -0.35, 0.35, 0, 1.44, -0.35, 0.35, 'studio camera');
+    }
+    function backdrop(it, T, w2, z0, z1) {
+      const h = it.h, N = DT(T, 0, 0, -1);
+      box(T, 'i_plain', -w2, w2, h - 0.08, h, z1 - 0.08, z1, C('#2a2a2a'), 'tbzxX');
+      for (let j = 0; j < 6; j++) { const ya = (h - 0.08) * j / 6, yb = (h - 0.08) * (j + 1) / 6, c = C(['#5a6a72', '#6a7a82', '#7a8a8e', '#8a969a', '#9aa4a6', '#a8b0b0'][j]);
+        quad('i_plain', PT(T, -w2 + 0.05, ya, z1 - 0.04), PT(T, -w2 + 0.05, yb, z1 - 0.04), PT(T, w2 - 0.05, yb, z1 - 0.04), PT(T, w2 - 0.05, ya, z1 - 0.04), c, N); }
+      quad('i_plain', PT(T, -w2 + 0.05, 0.001, z1 - 0.04), PT(T, -w2 + 0.05, 0.001, z0), PT(T, w2 - 0.05, 0.001, z0), PT(T, w2 - 0.05, 0.001, z1 - 0.04), C('#5a6a72'), UP);
+      cyl(T, 'i_plain', 0, (z0 + z1) / 2, 0.2, 0.18, 0, 0.5, 8, C('#6a2a2a'), 't');
+      colT(T, -0.2, 0.2, 0, 0.5, (z0 + z1) / 2 - 0.2, (z0 + z1) / 2 + 0.2, 'posing stool');
+    }
     // ---- chocolates under the counter glass: trays of pralines and truffles in rows, a slab, a bowl of mendiants
     function praline(kind, T, yy) {
       box(T, 'i_plain', -0.15, 0.15, yy, yy + 0.012, -0.1, 0.1, C('#2a1810'), 'tzZxX');
@@ -2189,7 +2208,7 @@ export function buildInterior(A, cols, I, S, H) {
     // build the items (after the helpers above are set)
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven, rail, mannequin, rockinghorse, bikes, sewing, washers, potwheel, kiln })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
+      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven, rail, mannequin, rockinghorse, bikes, sewing, washers, potwheel, kiln, camera, backdrop })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;

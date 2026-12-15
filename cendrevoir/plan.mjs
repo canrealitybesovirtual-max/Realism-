@@ -342,6 +342,7 @@ export const DOORS = [
   { id: 'cordonnier', name: "Cordonnier (cobbler)", p: [-25.6, 80], n: N, kind: 'shop' },
   { id: 'laverie', name: "Laverie (launderette)", p: [-17.8, 80], n: N, kind: 'shop' },
   { id: 'poterie', name: "Atelier de poterie (pottery)", p: [26.6, 80], n: N, kind: 'shop' },
+  { id: 'photo', name: "Photographe", p: [-41.4, -55], n: S, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -1248,6 +1249,21 @@ INTERIORS.push({
     { k: 'shelves', s: 0.6, d: 6.3, w: 3.4, dp: 0.36, h: 2.0, face: '-d', levels: 4, goods: 'vases' },
   ],
 });
+// The photographer on the Cour de la Fontaine: wedding and family portraits in frames, the counter for prints, and behind it the studio: a painted backdrop, a posing stool, the bellows camera on its tripod.
+INTERIORS.push({
+  id: 'photo', type: 'shop', plot: 'fontaine-n.1', door: 'photo', name: "Studio Photo Bloch", wall: 0.3, hinge: -1, back: 8.0, floor: 'i_boards', wallCol: '#e6e0d4', ceilCol: '#f0ece4', wainscot: 1.0, panel: [0.9, 0.75, 0.6], beams: null, lampKind: 'globe', lampDrop: 0.7, lampK: 0.6,
+  lamps: [[0, 1.8], [0, 4.0], [0, 6.6]],
+  doors: [{ wall: 'back', s: 2.2, w: 0.8, h: 2.05, sign: 'LABO' }],
+  fit: [
+    { k: 'counter', s: -0.8, d: 3.2, w: 2.0, dp: 0.6, h: 0.95, face: '-d', top: 'oak', col: '#2a2a2a', vitrine: true, vgoods: 'pharma', on: [['till', 0.5]] },
+    { k: 'backdrop', s: -0.6, d: 6.8, w: 3.4, dp: 1.6, h: 2.6, face: '-d' },
+    { k: 'camera', s: -0.6, d: 4.4, w: 0.7, dp: 0.7, h: 1.44, face: '+d' },
+    { k: 'frame', s: -2.79, d: 1.4, y: 1.3, w: 0.6, h: 0.8, face: '+s', pic: 'portrait' },
+    { k: 'frame', s: -2.79, d: 2.6, y: 1.4, w: 0.6, h: 0.8, face: '+s', pic: 'portrait' },
+    { k: 'frame', s: 2.79, d: 1.6, y: 1.3, w: 0.9, h: 0.6, face: '-s', pic: 'villa' },
+    { k: 'frame', s: 2.79, d: 3.2, y: 1.3, w: 0.9, h: 0.6, face: '-s', pic: 'canal' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1339,6 +1355,7 @@ export const SHOPS = {
   cordonnier: { keeper: 'Monsieur Hertz', title: 'Cordonnerie Hertz', hours: [[9, 12], [14, 18.5]], sat: [[9, 12]], list: [['TALONS', '14,00'], ['RESSEMELAGE', '45,00'], ['CIRAGE', '5,50'], ['LACETS', '3,00'], ['DOUBLE DE CLE', '6,00']], col: '#5a3a22', apron: '#3a2a1a', hair: '#8a8a86', woman: false },
   laverie: { keeper: 'Madame Zimmer', title: 'Laverie du Val', hours: [[7, 21]], sun: [[7, 21]], list: [['LAVAGE 7KG', '4,50'], ['SECHAGE 15 MIN', '1,50'], ['LESSIVE', '1,00'], ['ADOUCISSANT', '1,00']], col: '#2a6a8a', apron: '#dfe8ea', hair: '#5a4a3a', woman: true },
   poterie: { keeper: 'Ines Morel', title: 'Atelier Terre et Feu', hours: [[10, 13], [14.5, 19]], sat: [[10, 18]], list: [['BOL', '18,00'], ['TASSE', '14,00'], ['VASE', '45,00'], ['PICHET', '38,00'], ['COURS 1 H', '25,00']], col: '#8a6a4a', apron: '#b88a6a', hair: '#2a1e18', woman: true },
+  photo: { keeper: 'Monsieur Bloch', title: 'Studio Photo Bloch', hours: [[9.5, 12], [14, 19]], sat: [[9.5, 18]], list: [['PHOTO IDENTITE', '10,00'], ['TIRAGE 10X15', '0,40'], ['PORTRAIT', '45,00'], ['CADRE', '12,00'], ['PELLICULE', '14,00']], col: '#2a2a2a', apron: '#2a2a2a', hair: '#5a4a3a', woman: false },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 
