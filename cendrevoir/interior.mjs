@@ -535,11 +535,11 @@ export function buildInterior(A, cols, I, S, H) {
         for (const x of [xa, xb]) gq([x, h + 0.04, gz0], [x, h + gh, gz0 + 0.18], [x, h + gh, gz1], [x, h + 0.04, gz1]);
         gq([xa, h + 0.22, gz0 + 0.12], [xa, h + 0.22, gz1], [xb, h + 0.22, gz1], [xb, h + 0.22, gz0 + 0.12]);
         box(T, 'i_plain', xa, xb, h + gh, h + gh + 0.02, gz0 + 0.18, gz0 + 0.21, BRASS, 'tzZ'); box(T, 'i_plain', xa, xb, h + gh, h + gh + 0.02, gz1 - 0.03, gz1, BRASS, 'tzZ');   // the brass edges of the glass top
-        const kinds = it.glass.goods === 'meat' ? ['meat:steak', 'meat:saus', 'meat:pate', 'meat:roast', 'meat:steak', 'meat:chop'] : it.glass.goods === 'choco' ? ['pral:#3a1e14', 'pral:#6a3a22', 'pral:#e8d8b8', 'pral:#4a2618', 'pral:#8a5a32'] : it.glass.goods === 'cheese' ? ['comte', 'munster', 'tomme', 'saucisson', 'chevre', 'comte'] : ['croissant', 'painchoc', 'tarte:#d8a850', 'eclair', 'tarte:#a8283a', 'macarons', 'kouglof', 'tarte:#e2cc4a'];
+        const kinds = it.glass.goods === 'glace' ? ['ice:#f2e8c8', 'ice:#e89ab0', 'ice:#5a3020', 'ice:#a8d070', 'ice:#f2d040', 'ice:#d84a4a', 'ice:#e8e4dc', 'ice:#c8a070'] : it.glass.goods === 'meat' ? ['meat:steak', 'meat:saus', 'meat:pate', 'meat:roast', 'meat:steak', 'meat:chop'] : it.glass.goods === 'choco' ? ['pral:#3a1e14', 'pral:#6a3a22', 'pral:#e8d8b8', 'pral:#4a2618', 'pral:#8a5a32'] : it.glass.goods === 'cheese' ? ['comte', 'munster', 'tomme', 'saucisson', 'chevre', 'comte'] : ['croissant', 'painchoc', 'tarte:#d8a850', 'eclair', 'tarte:#a8283a', 'macarons', 'kouglof', 'tarte:#e2cc4a'];
         let k = 0;
         for (const [yy, zz] of [[h + 0.04, gz0 + 0.2], [h + 0.22, gz0 + 0.33]]) for (let x = xa + 0.18; x < xb - 0.12; x += 0.36) {
           const kind = kinds[k++ % kinds.length], P2 = loc(T, x, zz, Math.PI + 0.15 * Math.sin(k * 2.3));
-          if (it.glass.goods === 'cheese') cheese(kind, P2, yy); else if (it.glass.goods === 'choco') praline(kind, P2, yy); else if (it.glass.goods === 'meat') meat(kind, P2, yy); else pastry(kind, P2, yy);
+          if (it.glass.goods === 'cheese') cheese(kind, P2, yy); else if (it.glass.goods === 'choco') praline(kind, P2, yy); else if (it.glass.goods === 'meat') meat(kind, P2, yy); else if (it.glass.goods === 'glace') glace(kind, P2, yy); else pastry(kind, P2, yy);
           box(T, 'i_plain', x - 0.04, x + 0.04, h + 0.045, h + 0.085, gz0 + 0.07, gz0 + 0.08, C('#f4f0e6'), 'z');   // price card
         }
       }
@@ -1951,6 +1951,13 @@ export function buildInterior(A, cols, I, S, H) {
       box(T, 'i_plain', -0.12, 0.05, h + 0.001, h + 0.012, -0.08, 0.04, C('#b8b8b4'), 'tzZxX'); box(T, 'i_plain', 0.05, 0.17, h + 0.001, h + 0.025, -0.03, 0.0, C('#2a1a12'), 'tzZxX');
       box(T, 'i_plain', -w2, w2, h - 0.18, h - 0.16, z0 - 0.04, z0 - 0.03, C('#b8b8b4'), 'tzb');
       colT(T, -w2, w2, 0, h, z0, z1, 'butcher block');
+    }
+    // ---- ice cream in steel tubs sunk in the counter: a mounded swirl of colour in each, a spade, a fruit on top
+    function glace(kind, T, yy) {
+      const c = C(kind.slice(4));
+      box(T, 'i_zinc', -0.13, 0.13, yy, yy + 0.05, -0.08, 0.08, [1.2, 1.2, 1.2], 'tzZxX');
+      for (let i = 0; i < 3; i++) box(T, 'i_plain', -0.11 + i * 0.012, 0.11 - i * 0.02, yy + 0.05 + i * 0.018, yy + 0.068 + i * 0.018, -0.065 + i * 0.012, 0.065 - i * 0.016, mulc(c, 1 - i * 0.05), 'tzZxX');
+      box(T, 'i_zinc', 0.04, 0.07, yy + 0.1, yy + 0.11, -0.02, 0.06, [1.3, 1.3, 1.3], 't');
     }
     // ---- chocolates under the counter glass: trays of pralines and truffles in rows, a slab, a bowl of mendiants
     function praline(kind, T, yy) {

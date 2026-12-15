@@ -325,6 +325,7 @@ export const DOORS = [
   { id: 'fromagerie', name: "Fromagerie (cheese shop)", p: [-46.7, -21], n: S, kind: 'shop' },
   { id: 'boucherie', name: "Boucherie-charcuterie", p: [-32, -21], n: S, kind: 'shop' },
   { id: 'tourisme', name: "Office de tourisme", p: [17.2, -21], n: S, kind: 'shop' },
+  { id: 'glacier', name: "Glacier (ice cream)", p: [-100.3, 21], n: N, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -963,6 +964,21 @@ INTERIORS.push({
     { k: 'frame', s: -3.53, d: 6.2, y: 1.4, w: 1.2, h: 0.8, face: '+s', pic: 'vines' },
   ],
 });
+// The ice-cream parlour on Quai Sud: pastel walls, a damier floor, steel tubs of every colour under the counter glass, small marble tables with rattan chairs by the window.
+INTERIORS.push({
+  id: 'glacier', type: 'shop', plot: 'quai-s1.1', door: 'glacier', name: "Glacier", wall: 0.3, hinge: -1, back: 8.0, floor: 'i_damier', wallCol: '#f2dce0', ceilCol: '#f6f0ee', wainscot: 1.0, panel: [1.5, 1.6, 1.55], beams: null, lampKind: 'globe', lampDrop: 0.7, lampK: 0.55,
+  lamps: [[-1.4, 2.2], [1.4, 2.2], [0, 5.2]],
+  doors: [{ wall: 'back', s: 2.4, w: 0.85, h: 2.05, sign: 'LABO' }],
+  fit: [
+    { k: 'counter', s: -0.3, d: 5.6, w: 4.4, dp: 0.75, h: 0.95, face: '-d', top: 'marble', col: '#7aa8a0', glass: { x: [-2.0, 1.3], h: 0.38, goods: 'glace' }, on: [['till', 1.6]] },
+    { k: 'gueridon', s: -2.2, d: 2.2, w: 0.6, dp: 0.6, h: 0.62, face: '-d' },
+    { k: 'cane', s: -2.2, d: 3.05, w: 0.7, dp: 0.7, h: 0.82, face: '-d', cushion: '#e89ab0' },
+    { k: 'gueridon', s: 2.2, d: 2.2, w: 0.6, dp: 0.6, h: 0.62, face: '-d' },
+    { k: 'cane', s: 2.2, d: 3.05, w: 0.7, dp: 0.7, h: 0.82, face: '-d', cushion: '#a8d070' },
+    { k: 'shelves', s: -1.0, d: 7.8, w: 3.6, dp: 0.36, h: 2.0, face: '-d', levels: 4, goods: 'vases' },
+    { k: 'plant', s: 2.8, d: 4.2, w: 0.5, dp: 0.5, h: 1.6, face: '+d', kind: 'palm' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1037,6 +1053,7 @@ export const SHOPS = {
   fromagerie: { keeper: 'Monsieur Kuntz', title: 'Fromagerie', hours: [[8.5, 12.5], [15, 19]], sat: [[8, 13], [15, 18]], sun: [[9, 12]], list: [['MUNSTER', '6,90'], ['COMTE 200G', '7,20'], ['TOMME', '5,80'], ['CHEVRE', '4,50'], ['BEURRE', '3,40'], ['CREME', '2,90']], col: '#f2f2ec', apron: '#3a5a3a', hair: '#8a8a86', woman: false },
   boucherie: { keeper: 'Monsieur Muller', title: 'Boucherie-charcuterie', hours: [[7.5, 12.5], [15, 19]], sat: [[7, 13]], sun: [[8, 12]], list: [['JAMBON 4 TR.', '5,60'], ['SAUCISSE STRASBOURG', '4,20'], ['PATE EN CROUTE', '3,80'], ['STEAK', '6,90'], ['CERVELAS', '3,20'], ['LARDONS', '3,50']], col: '#f2f0ea', apron: '#f2f0ea', hair: '#5a4a3a', woman: false },
   tourisme: { keeper: 'Sophie', title: 'Office de tourisme', hours: [[9.5, 18]], sun: [[10, 13]], list: [['PLAN DE LA VILLE', '0,00'], ['VISITE GUIDEE', '8,00'], ['CARTE RANDO', '6,50'], ['PASS MUSEES', '12,00'], ['CARTE POSTALE', '1,00']], col: '#2a4a6a', apron: '#2a4a6a', hair: '#a8742e', woman: true },
+  glacier: { keeper: 'Lucia', title: 'Glacier', hours: [[11, 22]], sun: [[11, 22]], list: [['1 BOULE', '2,80'], ['2 BOULES', '4,80'], ['3 BOULES', '6,50'], ['SORBET', '2,80'], ['MILKSHAKE', '5,50'], ['COUPE GLACEE', '8,50']], col: '#f2dce0', apron: '#7aa8a0', hair: '#2a1e18', woman: true },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 
