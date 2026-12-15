@@ -730,7 +730,7 @@ function quayRow(z, step, x0, x1, gap) {
 export const TREES = [
   ...quayRow(-10.4, 8, -108, 94).map(p => ({ p, kind: 'plane' })),
   ...quayRow(10.4, 8, -108, 94).map(p => ({ p, kind: 'plane' })),
-  ...[-4.4, 4.4].flatMap(x => [27, 35, 43, 51, 59, 67].map(z => ({ p: [x, z], kind: 'bare' }))),
+  ...[-4.4, 4.4].flatMap(x => [27, 35, 43, 51, 59, 67].map(z => ({ p: [x, z], kind: 'lime' }))),
   ...[[-10, -118.5], [-4, -120], [4, -120], [10, -118.5], [-24, -115], [-38, -117], [-52, -114]].map(p => ({ p, kind: 'pine' })),
   ...[[50, -115.5], [64, -115.5], [78, -115.5], [92, -115.5]].map(p => ({ p, kind: 'plane' })),   // limes in the churchyard
 ];

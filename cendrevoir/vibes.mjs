@@ -117,7 +117,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
     const pts = new THREE.Points(g, m); pts.frustumCulled = false; group.add(pts);
   }
   {
-    const trees = P.TREES.filter(t => t.kind === 'plane'), org = [], ph = [], col = [], tone = [[0.62, 0.36, 0.1], [0.55, 0.42, 0.13], [0.45, 0.3, 0.12], [0.5, 0.5, 0.18], [0.66, 0.46, 0.15]];
+    const trees = P.TREES.filter(t => t.kind !== 'pine'), org = [], ph = [], col = [], tone = [[0.62, 0.36, 0.1], [0.55, 0.42, 0.13], [0.45, 0.3, 0.12], [0.5, 0.5, 0.18], [0.66, 0.46, 0.15]];
     const lit = [], lcol = [];
     for (const t of trees) {
       const gy = groundY(t.p[0], t.p[1]);
