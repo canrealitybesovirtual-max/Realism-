@@ -298,40 +298,6 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     const br = []; for (const t of pipes) for (let y = t.y0 + 1.8; y < t.y1 - 0.5; y += 2.2) br.push({ ...t, yb: y });
     inst(new THREE.BoxGeometry(0.12, 0.03, 0.11).translate(0, 0, -0.03), lam(0x4a4c4e), br, (t, pp, qq, ss) => { pp.set(t.x, t.yb, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(1, 1, 1); });
   }
-  // ------------------------------------------------ Virginia creeper in its October red on some walls
-  // Patches climbing from the foot of a wall, densest low down, a ragged top, round (never over) the windows, doors
-  // and shopfronts; small-leaf cards a few cm off the wall, crimson to orange with some still green.
-  const VC = document.createElement('canvas'); VC.width = VC.height = 64; const vg = VC.getContext('2d');
-  for (let i = 0; i < 70; i++) { const x = 4 + R(i, 81) * 56, y = 4 + R(i, 82) * 56, k = R(i, 83), c = k < 0.5 ? [120 + R(i, 84) * 45, 24 + R(i, 85) * 18, 28] : k < 0.68 ? [165 + R(i, 84) * 35, 62 + R(i, 85) * 35, 32] : k < 0.86 ? [88, 26, 34] : [74, 96, 38];
-    vg.save(); vg.translate(x, y); vg.rotate(R(i, 86) * 6.28); vg.fillStyle = `rgb(${c.map(v => v | 0)})`;   // a three-lobed leaf
-    for (const a of [-0.7, 0, 0.7]) { vg.beginPath(); vg.ellipse(Math.sin(a) * 3.5, -Math.cos(a) * 3.5, 2.6, 4.2, a, 0, 6.283); vg.fill(); }
-    vg.strokeStyle = 'rgba(40,20,10,0.5)'; vg.beginPath(); vg.moveTo(0, 0); vg.lineTo(0, 4); vg.stroke(); vg.restore(); }
-  const vcTex = new THREE.CanvasTexture(VC); vcTex.magFilter = THREE.NearestFilter; vcTex.colorSpace = THREE.SRGBColorSpace;
-  const vcGeo = [], VCN = { patches: 0 };
-  for (const pl of PL) { if (pl.church || pl.landmark || pl.style === 'block') continue;
-    for (const [fu, fn, half, along] of [[1, 0, pl.hw, pl.hd], [-1, 0, pl.hw, pl.hd], [0, 1, pl.hd, pl.hw], [0, -1, pl.hd, pl.hw]]) {
-      if (along < 2.5 || hs(pl.cx * 1.7 + fu, pl.cz * 0.9 + fn) > 0.32) continue;
-      const nx = fu * pl.ux - fn * pl.uz, nz = fu * pl.uz + fn * pl.ux, tx = -nz, tz = nx;
-      const c0 = [pl.cx + nx * half, pl.cz + nz * half]; if (!open(c0[0] + nx * 1.2, c0[1] + nz * 1.2)) continue;
-      if ((VCN.list ?? []).some(q2 => Math.hypot(q2[0] - c0[0], q2[1] - c0[1]) < 22)) continue;   // spread through the town, never two side by side
-      const W = Math.min(2 * along - 0.6, 3 + hs(pl.cx, 7) * 4), sc = (hs(pl.cz, 8) - 0.5) * (2 * along - 0.6 - W), Ht = Math.min(pl.eaves - 0.5, 3.5 + hs(pl.cx, pl.cz) * 6);
-      const faceWins = wins.filter(wn => { const v = wn.q[0], dx = v[0] - c0[0], dz = v[2] - c0[1]; return Math.abs(dx * nx + dz * nz) < 0.6; }).map(wn => { let s0 = 1e9, s1 = -1e9, y0 = 1e9, y1 = -1e9;
-        for (const v of wn.q) { const ss = (v[0] - c0[0]) * tx + (v[2] - c0[1]) * tz; s0 = Math.min(s0, ss); s1 = Math.max(s1, ss); y0 = Math.min(y0, v[1]); y1 = Math.max(y1, v[1]); } return [s0 - 0.24, s1 + 0.24, y0 - 0.24, y1 + 0.22]; });
-      for (const sf of T.shopFronts ?? []) { const sa = (sf.a[0] - c0[0]) * tx + (sf.a[2] - c0[1]) * tz, sb = (sf.b[0] - c0[0]) * tx + (sf.b[2] - c0[1]) * tz, off = Math.abs((sf.a[0] - c0[0]) * nx + (sf.a[2] - c0[1]) * nz); if (off < 0.6) faceWins.push(null); }
-      for (const dd of doorsAll) { const dp = dd.p ?? (dd.o ? [dd.o[0] + dd.r[0] * (dd.s0 + dd.s1) / 2, dd.o[1] + dd.r[1] * (dd.s0 + dd.s1) / 2] : null); if (!dp) continue;
-        const off = Math.abs((dp[0] - c0[0]) * nx + (dp[1] - c0[1]) * nz); if (off < 0.8) { const sd = (dp[0] - c0[0]) * tx + (dp[1] - c0[1]) * tz; faceWins.push([sd - 0.95, sd + 0.95, -1, 3.2]); } }
-      if (faceWins.includes(null)) continue;   // a shopfront face: the creeper would have nothing to root in
-      const yb = P.terrainY(c0[0], c0[1]); let n0 = vcGeo.length;
-      for (let s2 = sc - W / 2; s2 <= sc + W / 2; s2 += 0.2) for (let y = 0.05; y <= Ht; y += 0.2) {
-        const u = (s2 - sc) / (W / 2), top = Ht * (0.55 + 0.45 * Math.cos(u * 1.2) * (0.75 + 0.5 * hs(Math.round(s2 * 3), 12)));   // a ragged, domed top
-        if (y > top || hs(s2 * 13.1, y * 7.3) > 0.85 - 0.35 * (y / top) || Math.abs(u) > 1 - 0.25 * (y / top) * hs(s2, y)) continue;
-        const sj = s2 + (hs(y, s2) - 0.5) * 0.14, yj = y + (hs(s2, y + 1) - 0.5) * 0.14, yw = yb + yj;
-        if (faceWins.some(r => sj > r[0] && sj < r[1] && yw > r[2] && yw < r[3])) continue;
-        const g = new THREE.PlaneGeometry(0.34, 0.34), o = 0.025 + hs(sj, yj) * 0.06; g.rotateZ(hs(yj, sj) * 6.28); g.rotateX(-(hs(sj + 2, yj) * 0.5)); g.rotateY(Math.atan2(nx, nz) + (hs(sj, yj + 3) - 0.5) * 0.5);
-        const nn = g.attributes.normal; for (let i = 0; i < nn.count; i++) nn.setXYZ(i, nx * 0.8, 0.45, nz * 0.8);
-        vcGeo.push(g.translate(c0[0] + tx * sj + nx * o, yw, c0[1] + tz * sj + nz * o).toNonIndexed()); }
-      if (vcGeo.length > n0) { VCN.patches++; (VCN.list ??= []).push([+(c0[0] + tx * sc).toFixed(1), +(c0[1] + tz * sc).toFixed(1), +Math.atan2(nx, nz).toFixed(2)]); } } }
-  if (vcGeo.length) { const vm = new THREE.Mesh(mergeGeometries(vcGeo), new THREE.MeshLambertMaterial({ map: vcTex, alphaTest: 0.5, side: THREE.DoubleSide })); vm.castShadow = false; vm.receiveShadow = true; scene.add(vm); VCN.cards = vcGeo.length; }
   // ------------------------------------------------ canvas awnings over the shopfronts (the named shops always, half the others)
   // A striped canvas sloping out 1.35 m and down 0.5 m from a roller box under the fascia, a scalloped valance, two
   // folding arms and a front bar; built in 0.6 m pieces so the stripes keep their real width. One draw for the canvas.
@@ -677,5 +643,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     const sm = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: sTex, side: THREE.DoubleSide })); sm.castShadow = true; scene.add(sm);
     inst(new THREE.BoxGeometry(0.05, 0.12, 0.17), lam(0x1c1c1e), cPos, (t, pp, qq, ss) => { pp.set(t[0], t[1], t[2]); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -t[3]); ss.setScalar(1); }, null);   // the clamp on the post
   }
-  return { consoles: consoles.length, conList: consoles.slice(0, 10).map(c => [+c.f[0].toFixed(1), +c.f[1].toFixed(1)]), pumpkins: pumpkins.length, pkList: pumpkins.slice(0, 8).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), ivy, signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  return { consoles: consoles.length, conList: consoles.slice(0, 10).map(c => [+c.f[0].toFixed(1), +c.f[1].toFixed(1)]), pumpkins: pumpkins.length, pkList: pumpkins.slice(0, 8).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), ivy, signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }
