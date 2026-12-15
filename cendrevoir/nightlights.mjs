@@ -45,8 +45,12 @@ export function makeNight(THREE, scene, P, T, M = null) {
     gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.55)'); gr.addColorStop(0.7, 'rgba(255,255,255,0.16)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); cx.fillStyle = gr; cx.fillRect(0, 0, 64, 64);
     const t = new THREE.CanvasTexture(cv);
     const pm = new THREE.MeshBasicMaterial({ map: t, color: 0xffc27a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true });
-    pm.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#ifdef USE_FOG\n  gl_FragColor.rgb *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);\n#endif'); };   // added light fades into the fog (to black, not to grey)
-    pm.customProgramCacheKey = () => 'pool6b';
+    const BRs = P.BRIDGES.map(b => `abs(vPW.x - ${b.x.toFixed(1)}) < ${(b.w / 2).toFixed(2)}`).join(' || ');
+    pm.onBeforeCompile = sh => {                 // the pool stops at the quay's edge: no light lying in the air over the canal (bridge decks keep it)
+      sh.vertexShader = 'varying vec3 vPW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vPW = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;');
+      sh.fragmentShader = 'varying vec3 vPW;\n' + sh.fragmentShader.replace('void main() {', `void main() { if (abs(vPW.z) < ${P.CANAL.wharf.toFixed(2)} && vPW.x > ${P.CANAL.gates[0][0].toFixed(1)} && vPW.x < ${P.CANAL.gates[1][1].toFixed(1)} && !(${BRs})) discard;`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#ifdef USE_FOG\n  gl_FragColor.rgb *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);\n#endif'); };   // added light fades into the fog (to black, not to grey)
+    pm.customProgramCacheKey = () => 'pool6c';
     const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), pm, lamps.length), M4 = new THREE.Matrix4(), V = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3(11, 1, 11);
     lamps.forEach(([x, y, z], i) => pools.setMatrixAt(i, M4.compose(V.set(x, y + 0.03, z), Q, S)));
     pools.renderOrder = 2; scene.add(pools); U.pools = pm;

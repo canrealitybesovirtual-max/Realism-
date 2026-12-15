@@ -4253,3 +4253,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: flags by the museum (headset check needed)
 - New cendrevoir/flags.mjs (FLAGS; plan.mjs FLAGS): the tricolour, the European flag and Alsace's red and white (Rot un Wiss) on three 8 m white poles (base plate, gilt ball, cleat; pole colliders in build.mjs) in the Villa Jaune garden west of the turret path, over the parvis. Cloth bent in the vertex shader from wind.mjs's shared wind (uW: direction, gusts): it streams downwind, droops in a lull, waves run down it to a fluttering fly end, the direction swings a little. One canvas (3 cells), one draw for the cloth, one for the poles.
+
+## Cendrevoir: no leaves or light floating over the canal (user's phone screenshot)
+- Cause: leaves lying round the quay trees (and the new wall drifts) were placed with groundAt, which over open water finds no collider and returned street height: flat squares hung in the air over the canal. Falling leaves (GPU points, square) also drifted out over the water and stopped at street level.
+- vibes.mjs: canalY: no lying leaf over the water (clutter.mjs's floating leaves are there), the wharf's height on a wharf, the ray along the wharf stairs; lying leaves are pointed ovals (6 triangles) instead of squares. Falling leaves land on the water or wharf they drift over (landY in the shader; bridge decks keep street height) and are leaf-shaped points that turn as they fall.
+- index.html groundAt casts from 8 m above the ground there (it started at 8 m, under the Belvedere's 9 m terrace).
+- nightlights.mjs: the quay lamps' 11 m ground pools stop at the quay edge (they lay in the air over the water at night; bridge decks keep them).
+- Checked by script: all 8240 lying leaves within 5 cm of the ground under them; instanced props (pots, pumpkins, market goods, cats, birds) on their ground or by design above it.

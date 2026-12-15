@@ -511,7 +511,7 @@ const CATS = makeCats(THREE, scene, P, groundAt);   // the town's six cats
 const _dbs = new THREE.Vector2();
 // the ground's height under (x, z): a ray down through the colliders (leaf drifts lie on the pavement, not the street)
 var shT = 0, _gRay = null;                                                       // one ray reused (pigeons ask every other frame); var: groundAt runs while the town is built
-function groundAt(x, z) { _gRay ??= new RAPIER.Ray({ x: 0, y: 8, z: 0 }, { x: 0, y: -1, z: 0 }); _gRay.origin.x = x; _gRay.origin.y = 8; _gRay.origin.z = z; const h = world.castRay(_gRay, 20, true, undefined, undefined, pcol); return h ? 8 - h.timeOfImpact : P.terrainY(x, z); }
+function groundAt(x, z) { const y0 = P.terrainY(x, z) + 8; _gRay ??= new RAPIER.Ray({ x: 0, y: 8, z: 0 }, { x: 0, y: -1, z: 0 }); _gRay.origin.x = x; _gRay.origin.y = y0; _gRay.origin.z = z; const h = world.castRay(_gRay, 20, true, undefined, undefined, pcol); return h ? y0 - h.timeOfImpact : P.terrainY(x, z); }   // from 8 m over the ground there (the Belvedere terrace is 9 m up)
 // a spot where the player's capsule touches nothing (stepping out of the boat beside a bollard or a barrel): along x from x
 var _cap = null, _rot = { x: 0, y: 0, z: 0, w: 1 };
 function freeSpot(x, z, y) {
@@ -615,7 +615,7 @@ function step(dt) {
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

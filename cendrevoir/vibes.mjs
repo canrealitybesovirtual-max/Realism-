@@ -10,6 +10,8 @@
 // The sound starts on the first click / VR entry (browsers need a gesture); visuals are built at once.
 
 export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
+  // where a lying leaf would be over the canal: null on the water (none there: the floating leaves are clutter.mjs's), the wharf's height on a wharf
+  const canalY = (x, z) => (x < P.CANAL.wharfX[0] || x > P.CANAL.wharfX[1] || Math.abs(z) > P.CANAL.wharf || P.BRIDGES.some(b => Math.abs(x - b.x) < b.w / 2 + 0.2)) ? undefined : Math.abs(z) < P.CANAL.water + 0.1 ? null : Math.abs(z) > 7.25 ? undefined : P.CANAL.yWharf;   // the wharf stairs along the wall: the ray finds the step
   const church = T.interiors.find(I => I.church), L = sunDir.clone().negate();     // L: the way the sunlight travels
   const group = new THREE.Group(); scene.add(group);
   // ------------------------------------------------ light shafts in the church
@@ -102,7 +104,8 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
 
   // ------------------------------------------------ outdoors: chimney smoke, falling leaves and leaf drifts, canal mist
   const WIND = new THREE.Vector3(0.55, 0, -0.18);                                 // from the west-south-west, as the weather
-  const U = { uTime: { value: 0 }, uHalfH: { value: 300 }, uWind: { value: WIND }, uLight: { value: 1 }, uMist: { value: 0.5 } };
+  const CN = P.CANAL, BR = P.BRIDGES;
+  const U = { uCan: { value: new THREE.Vector4(CN.water, CN.wharf, CN.wharfX[0], CN.wharfX[1]) }, uBrX: { value: new THREE.Vector3(...BR.map(b => b.x)) }, uBrW: { value: new THREE.Vector3(...BR.map(b => b.w / 2 + 0.2)) }, uTime: { value: 0 }, uHalfH: { value: 300 }, uWind: { value: WIND }, uLight: { value: 1 }, uMist: { value: 0.5 } };
   let seed2 = 11; const rn = () => (seed2 = (seed2 * 16807) % 2147483647) / 2147483647;
   {
     const org = [], ph = [];
@@ -124,14 +127,21 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
   {
     const trees = P.TREES.filter(t => t.kind !== 'pine'), org = [], ph = [], col = [], tone = [[0.62, 0.36, 0.1], [0.55, 0.42, 0.13], [0.45, 0.3, 0.12], [0.5, 0.5, 0.18], [0.66, 0.46, 0.15]];
     const lit = [], lcol = [];
+    // a lying leaf: a pointed oval (tip, two shoulders, base) with a darker midrib side, curled a little at the edges
+    const LEAF = [[0, 1], [0.42, 0.35], [0.36, -0.35], [0, -0.8], [-0.36, -0.35], [-0.42, 0.35]];
+    const leafAt = (x, y, z, s, q, c, k2) => {
+      const cq = Math.cos(q) * s, sq = Math.sin(q) * s, P2 = LEAF.map(([a, b], i) => [x + a * cq - b * sq, y + (i === 0 || i === 3 ? 0 : 0.006 * s * 10), z + a * sq + b * cq]), C0 = [x, y + 0.002, z];
+      for (let i = 0; i < 6; i++) { const A = P2[i], B = P2[(i + 1) % 6], d = i < 3 ? 1 : 0.82;
+        for (const p of [C0, A, B]) { lit.push(...p); lcol.push(c[0] * k2 * d, c[1] * k2 * d, c[2] * k2 * d); } }
+    };
     for (const t of trees) {
       const gy = groundY(t.p[0], t.p[1]);
       for (let k = 0; k < 7; k++) { const a = rn() * 6.283, r = Math.sqrt(rn()) * 2.4; org.push(t.p[0] + Math.cos(a) * r, gy, t.p[1] + Math.sin(a) * r); ph.push(rn(), 5.2 + rn() * 3.2); col.push(...tone[k % 5]); }
       for (let k = 0; k < 46; k++) {                                              // the drift: more near the trunk and downwind
         const a = rn() * 6.283, r = 0.3 + Math.pow(rn(), 0.7) * 3.4, x = t.p[0] + Math.cos(a) * r + WIND.x * rn() * 1.5, z = t.p[1] + Math.sin(a) * r + WIND.z * rn() * 1.5;
-        const y = groundY(x, z) + 0.012, s = 0.06 + rn() * 0.05, q = rn() * 3.14, cs = Math.cos(q) * s, sn = Math.sin(q) * s, c = tone[Math.floor(rn() * 5)], k2 = 0.7 + rn() * 0.4;
-        const v = [[-cs + sn * 0.7, -sn - cs * 0.7], [cs + sn * 0.7, sn - cs * 0.7], [cs - sn * 0.7, sn + cs * 0.7], [-cs - sn * 0.7, -sn + cs * 0.7]].map(([dx, dz]) => [x + dx, y, z + dz]);
-        for (const i of [0, 2, 1, 0, 3, 2]) { lit.push(...v[i]); lcol.push(c[0] * k2, c[1] * k2, c[2] * k2); }
+        const cy = canalY(x, z); if (cy === null) continue;
+        const y = (cy ?? groundY(x, z)) + 0.012, s = 0.06 + rn() * 0.05, q = rn() * 3.14, cs = Math.cos(q) * s, sn = Math.sin(q) * s, c = tone[Math.floor(rn() * 5)], k2 = 0.7 + rn() * 0.4;
+        leafAt(x, y, z, s, q, c, k2);
       }
     }
     // leaves blown against the walls: along every building's foot within 16 m of a leafy tree, banked in the corner
@@ -151,9 +161,9 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
             const n = 4 + Math.floor(b * 18 * rn());
             for (let k = 0; k < n; k++) {
               const dd = Math.pow(rn(), 1.6) * 0.55, tt = t + (rn() - 0.5) * 0.5, lx = o.cx + ax * tt + nx * (off + 0.05 + dd), lz = o.cz + az * tt + nz * (off + 0.05 + dd);
-              const y = groundY(lx, lz) + 0.012 + (0.55 - dd) * 0.03 * rn(), sz = 0.07 + rn() * 0.05, q = rn() * 3.14, cs = Math.cos(q) * sz, sn = Math.sin(q) * sz, c = tone[Math.floor(rn() * 5)], k2 = 0.62 + rn() * 0.4;
-              const v = [[-cs + sn * 0.7, -sn - cs * 0.7], [cs + sn * 0.7, sn - cs * 0.7], [cs - sn * 0.7, sn + cs * 0.7], [-cs - sn * 0.7, -sn + cs * 0.7]].map(([dx, dz]) => [lx + dx, y, lz + dz]);
-              for (const i of [0, 2, 1, 0, 3, 2]) { lit.push(...v[i]); lcol.push(c[0] * k2, c[1] * k2, c[2] * k2); }
+              const cy = canalY(lx, lz); if (cy === null) continue;
+              const y = (cy ?? groundY(lx, lz)) + 0.012 + (0.55 - dd) * 0.03 * rn(), sz = 0.07 + rn() * 0.05, q = rn() * 3.14, cs = Math.cos(q) * sz, sn = Math.sin(q) * sz, c = tone[Math.floor(rn() * 5)], k2 = 0.62 + rn() * 0.4;
+              leafAt(lx, y, lz, sz, q, c, k2);
             }
           }
         }
@@ -162,16 +172,27 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(org, 3)); g.setAttribute('aPh', new THREE.Float32BufferAttribute(ph, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     const m = new THREE.ShaderMaterial({ uniforms: { ...U, ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog) }, vertexColors: true, fog: true,   // lit by the day, lost in the fog
       vertexShader: `#include <fog_pars_vertex>
-        attribute vec2 aPh; uniform float uTime, uHalfH; uniform vec3 uWind; varying vec3 vC; varying float vK;
+        attribute vec2 aPh; uniform float uTime, uHalfH; uniform vec3 uWind; varying vec3 vC; varying float vK; varying float vR;
+        uniform vec4 uCan; uniform vec3 uBrX, uBrW;
+        float landY(vec2 q, float y0) {                // where a leaf that drifted out over the canal comes down: the water or a wharf
+          if (q.x < uCan.z || q.x > uCan.w || abs(q.y) > uCan.y) return y0;
+          for (int i = 0; i < 3; i++) if (abs(q.x - uBrX[i]) < uBrW[i]) return y0;   // a bridge deck
+          return abs(q.y) < uCan.x ? ${(P.CANAL.yWater + 0.02).toFixed(2)} : ${(P.CANAL.yWharf + 0.01).toFixed(2)}; }
         void main() { float P = aPh.y / 0.8, a = fract(uTime / P + aPh.x), t = a * P, h = aPh.y * (1.0 - a);
-          vec3 p = position + vec3(sin(t * 1.3 + aPh.x * 30.0) * 0.5, h, cos(t * 0.9 + aPh.x * 17.0) * 0.4) + uWind * t * 0.5;
+          vec2 fin = position.xz + vec2(sin(P * 1.3 + aPh.x * 30.0) * 0.5, cos(P * 0.9 + aPh.x * 17.0) * 0.4) + uWind.xz * P * 0.5;
+          float drop = landY(fin, position.y) - position.y;
+          vec3 p = position + vec3(sin(t * 1.3 + aPh.x * 30.0) * 0.5, h + drop * a, cos(t * 0.9 + aPh.x * 17.0) * 0.4) + uWind * t * 0.5;
           vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
-          gl_PointSize = 0.11 * projectionMatrix[1][1] * uHalfH / -mv.z; vC = color; vK = 0.55 + 0.45 * abs(sin(t * 5.0 + aPh.x * 40.0));
+          gl_PointSize = 0.13 * projectionMatrix[1][1] * uHalfH / -mv.z; vR = t * (2.0 + aPh.x * 3.0) * (1.0 - a * a) + aPh.x * 40.0; vC = color; vK = 0.55 + 0.45 * abs(sin(t * 5.0 + aPh.x * 40.0));
           if (length(mv.xyz) > 90.0) gl_PointSize = 0.0; vec4 mvPosition = mv;
           #include <fog_vertex>
         }`,
       fragmentShader: `#include <fog_pars_fragment>
-        uniform float uLight; varying vec3 vC; varying float vK; void main() { gl_FragColor = vec4(vC * vK * (0.08 + 0.92 * uLight), 1.0);
+        uniform float uLight; varying vec3 vC; varying float vK; varying float vR; void main() {
+          vec2 c = gl_PointCoord - 0.5; c = mat2(cos(vR), -sin(vR), sin(vR), cos(vR)) * c;          // a leaf, turning as it falls
+          float w = 0.27 * sin(clamp(c.y + 0.5, 0.0, 1.0) * 3.1416) * (1.0 - 0.25 * (c.y + 0.5));
+          if (abs(c.x) > w || abs(c.y) > 0.47) discard; float vein = 1.0 - 0.35 * step(abs(c.x), 0.035);
+          gl_FragColor = vec4(vC * vK * vein * (0.08 + 0.92 * uLight), 1.0);
         #include <fog_fragment>
       }` });
     const pts = new THREE.Points(g, m); pts.frustumCulled = false; group.add(pts);
