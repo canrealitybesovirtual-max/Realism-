@@ -429,7 +429,7 @@ const NIGHT = makeNight(THREE, scene, P, T, M);                            // li
 const WEEDS = makeWeeds(THREE, scene, P, T, M.water.userData.u.uTime);   // weeds and grass at the foot of the walls
 const POST = makePost(THREE, renderer); POST.on = !QS.has('nopost');      // grade, vignette, 15-bit dither, grain (not in the headset)
 const DAY = makeDay(THREE, { scene, sun, hemi, sky: SKY, renderer, M, lampGlass, vibes: VIBES, rig: SKYG });   // Friday 2 October 2026 from 06:30: the sun, the light, the bells
-const WEATHER = makeWeather(THREE, { scene, renderer, M, rig: SKYG, sun, hemi, camera, P, night: NIGHT, vibes: VIBES, phone: TOUCHDEV, day: DAY });   // mist levels and drizzle (after daytime each frame)
+const WEATHER = makeWeather(THREE, { scene, renderer, M, rig: SKYG, sun, hemi, camera, P, night: NIGHT, valley: VALLEY, vibes: VIBES, phone: TOUCHDEV, day: DAY });   // mist levels and drizzle (after daytime each frame)
 const LOCK = makeLock(THREE, scene, P, M, { creak: VIBES.creak, clank: VIBES.clank, roar: VIBES.roar });   // the working lock
 const ROW = makeRowing(THREE, scene, P, BOATS, { splash: VIBES.splash, bump: VIBES.bump, creak: VIBES.creak }, LOCK);   // the hire rowboat you can take out
 const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, coo: VIBES.coo, quack: VIBES.quack, splash: VIBES.splash }, BOATS.list);   // pigeons on the squares, ducks on the canal
@@ -519,7 +519,7 @@ function step(dt) {
   nearDoor(); TOUCH.update();
   LIFE.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
-  const min0 = DAY.D.min; DAY.update(dt); WEATHER.update(dt, PL.pos, !!insideOf(PL.pos.x, PL.pos.z), DAY.D.min, DAY.night(), ((DAY.D.min - min0) + 1440) % 1440); NIGHT.update(dt, PL.pos, DAY.night(), DAY.D.min, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
+  const min0 = DAY.D.min; DAY.update(dt); WEATHER.update(dt, PL.pos, !!insideOf(PL.pos.x, PL.pos.z), DAY.D.min, DAY.night(), ((DAY.D.min - min0) + 1440) % 1440); NIGHT.update(dt, PL.pos, DAY.night(), DAY.D.min, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); VALLEY.update(DAY.night(), DAY.D.min, NIGHT.halfH ?? (xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2), dt);
   SKYG.position.setFromMatrixPosition(camera.matrixWorld);
   if (!window.__noRender) { const nk = DAY.night(); POST.U.uNight.value = nk; POST.U.uWarm.value = Math.max(0, 1 - Math.abs(DAY.D.el - 6) / 10) * (1 - nk); POST.sun(DAY.D.sunDir, Math.max(0, Math.min(1, (DAY.D.el + 1) / 4)), sun.color); POST.render(scene, camera, dt); }           // (tests step the world without drawing)
   fpsN++; fpsT += dt; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }

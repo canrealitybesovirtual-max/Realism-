@@ -265,7 +265,7 @@ function nearRoad(x, z, m) {
 
 // ---------------------------------------------------------------- villages and farms (Alsace: pastel walls, steep tile roofs)
 const WALLS = ['#e8dcc4', '#e9c9a0', '#d9a78f', '#c9d3b8', '#ece4d4', '#d6b67a', '#e2c2b6'], ROOFS = ['#8a4a35', '#7a4232', '#93573c', '#6e3b2e'];
-function house(A, gy, x, z, yaw, w, d, e, wallC, roofC, pitch = 1.15) {
+function house(A, gy, x, z, yaw, w, d, e, wallC, roofC, pitch = 1.15, wins = null) {
   const ux = Math.cos(yaw), uz = Math.sin(yaw), nx = -uz, nz = ux;
   const P2 = (a, b) => [x + ux * a + nx * b, z + uz * a + nz * b], c4 = [P2(-w, -d), P2(w, -d), P2(w, d), P2(-w, d)];
   const f = Math.min(...c4.map(p => gy(...p))) - 1.2, top = Math.max(...c4.map(p => gy(...p))) + e, ridge = top + d * pitch, oh = 0.5;
@@ -274,8 +274,15 @@ function house(A, gy, x, z, yaw, w, d, e, wallC, roofC, pitch = 1.15) {
   const r0 = P2(-w - oh, 0), r1 = P2(w + oh, 0);
   for (const s of [-1, 1]) { const e0 = P2(-w - oh, s * (d + oh)), e1 = P2(w + oh, s * (d + oh)); A.quad(V(e0, top - oh * pitch), V(r0, ridge), V(r1, ridge), V(e1, top - oh * pitch), s > 0 ? roofC : roofC.map(v => v * 0.8), [nx * s, 1, nz * s]); }
   for (const s of [-1, 1]) A.tri(V(P2(s * w, -d), top), V(P2(s * w, 0), ridge), V(P2(s * w, d), top), wallC.map(v => v * 0.92), [ux * s, 0, uz * s]);
+  if (!wins) return;                                                    // windows on both long walls: a bay every ~3.2 m, a floor every 2.8 m
+  const nb = Math.max(1, Math.floor(2 * w / 3.2)), fl = Math.max(1, Math.min(3, Math.floor((top - f - 1.2) / 2.8)));
+  for (const s of [-1, 1]) for (let b = 0; b < nb; b++) for (let k = 0; k < fl; k++) {
+    const a = -w + 2 * w * (b + 0.5) / nb, [px, pz] = P2(a, s * (d + 0.18)), g = gy(...P2(a, s * d));
+    if (g + 1.5 + k * 2.8 > top - 0.6) continue;
+    wins.push(px, g + 1.5 + k * 2.8, pz, nx * s, nz * s, rnd());
+  }
 }
-function buildVillage(A, gy, cx, cz, n, churchAt, list) {
+function buildVillage(A, gy, cx, cz, n, churchAt, list, wins) {
   const placed = [];
   const c = churchAt;   // church: nave along the street, a tower with a spire
   { const yaw = c[2], ux = Math.cos(yaw), uz = Math.sin(yaw);
@@ -289,7 +296,7 @@ function buildVillage(A, gy, cx, cz, n, churchAt, list) {
     const a = rnd() * Math.PI * 2, r = 14 + rnd() * 70 * Math.sqrt(rnd()), x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r * 0.75;
     if (placed.some(p => Math.hypot(p[0] - x, p[1] - z) < p[2] + 9) || nearRoad(x, z, 3)) continue;
     const yaw = Math.atan2(cz - z, cx - x) + Math.PI / 2 + (rnd() - 0.5) * 0.3, w = 4 + rnd() * 2.2, d = 3.6 + rnd() * 1.2, e = 5.5 + rnd() * 3;
-    house(A, gy, x, z, yaw, w, d, e, hexRGB(WALLS[Math.floor(rnd() * WALLS.length)]), hexRGB(ROOFS[Math.floor(rnd() * ROOFS.length)]));
+    house(A, gy, x, z, yaw, w, d, e, hexRGB(WALLS[Math.floor(rnd() * WALLS.length)]), hexRGB(ROOFS[Math.floor(rnd() * ROOFS.length)]), 1.15, wins);
     placed.push([x, z, Math.max(w, d) + 1]); i++;
   }
   list.push(...placed.map(p => [p[0], p[1], p[2] + 4]));
@@ -298,21 +305,21 @@ function buildVillage(A, gy, cx, cz, n, churchAt, list) {
 // ---------------------------------------------------------------- everything
 export function buildValley(P) {
   seed = 7;
-  const out = { hills: new G(), vines: new G(), mesh: new G(), inst: { fir: [], broad: [], poplar: [], hedge: [] } };
+  const out = { hills: new G(), vines: new G(), mesh: new G(), inst: { fir: [], broad: [], poplar: [], hedge: [] }, wins: [] };
   const gy = groundFn(P), V = P.VALLEY, ch = castleAt(P), T = P.TOWN;
   buildKnoll(P, out);
   buildCastle(P, out.hills);
   buildRoads(gy, out.hills);
   const keep = [];                                                    // places no tree or hedge may stand: villages, farms, the castle
-  buildVillage(out.mesh, gy, -560, -440, 30, [-575, -425, 0.15], keep);          // Haut-Val, among the vines
-  buildVillage(out.mesh, gy, 520, 650, 24, [505, 640, -0.2], keep);              // Sainte-Odile, on the valley floor
+  buildVillage(out.mesh, gy, -560, -440, 30, [-575, -425, 0.15], keep, out.wins);          // Haut-Val, among the vines
+  buildVillage(out.mesh, gy, 520, 650, 24, [505, 640, -0.2], keep, out.wins);              // Sainte-Odile, on the valley floor
   // farms on the valley floor: a house and a long barn round a yard
   for (let i = 0, tries = 0; i < 12 && tries < 600; tries++) {
     const x = (rnd() - 0.5) * 2600, z = (rnd() - 0.5) * 900, r = Math.hypot(x, z);
     if (r < 380 || r > 1300 || Math.abs(z) < 50 || gy(x, z) > 18 || nearRoad(x, z, 12) || keep.some(k => Math.hypot(k[0] - x, k[1] - z) < k[2] + 40)) continue;
     if (farKind(x, z, gy(x, z), 0) === 'lake') continue;
     const yaw = rnd() * Math.PI, ux = Math.cos(yaw), uz = Math.sin(yaw);
-    house(out.mesh, gy, x, z, yaw, 6, 4.5, 6.5, hexRGB(WALLS[Math.floor(rnd() * WALLS.length)]), hexRGB(ROOFS[Math.floor(rnd() * ROOFS.length)]));
+    house(out.mesh, gy, x, z, yaw, 6, 4.5, 6.5, hexRGB(WALLS[Math.floor(rnd() * WALLS.length)]), hexRGB(ROOFS[Math.floor(rnd() * ROOFS.length)]), 1.15, out.wins);
     house(out.mesh, gy, x - uz * 16, z + ux * 16, yaw, 10, 6, 5, hexRGB('#b8a688'), hexRGB('#7a4232'), 0.9);
     keep.push([x, z, 26]); i++;
   }
@@ -416,5 +423,28 @@ export function makeValley(THREE, scene, P, M) {
     im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; im.computeBoundingSphere(); im.matrixAutoUpdate = false;
     scene.add(im);
   }
-  return { tris: V.tris, counts: Object.fromEntries(Object.entries(V.inst).map(([k, v]) => [k, v.length])) };
+  // lit windows at night (warm points; each its own hours, like the town's; dim with distance and the mist)
+  const WU = { uNight: { value: 0 }, uMin: { value: 390 }, uHalfH: { value: 300 }, uMist: { value: 0 }, uFar: { value: 900 }, uTime: { value: 0 } };
+  { const n = V.wins.length / 6, pos = new Float32Array(n * 3), at = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { const o = i * 6; pos.set(V.wins.slice(o, o + 3), i * 3); at.set([V.wins[o + 3], V.wins[o + 4], V.wins[o + 5]], i * 3); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aW', new THREE.BufferAttribute(at, 3));
+    const m = new THREE.ShaderMaterial({ uniforms: WU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `attribute vec3 aW; uniform float uNight, uMin, uHalfH, uMist, uFar, uTime; varying vec3 vC; varying float vK;
+        float h(float x) { return fract(sin(x * 91.7) * 43758.5); }
+        void main() { vec4 wp = modelMatrix * vec4(position, 1.0), mv = viewMatrix * wp; gl_Position = projectionMatrix * mv;
+          float r = aW.z, d = -mv.z, lit = step(0.32, h(r * 3.1));                     // two in three rooms lived in
+          float bed = 1320.0 + h(r * 5.3) * 120.0, wake = 360.0 + h(r * 7.9) * 110.0;  // to bed 22:00-24:00 (farms early), up 06:00-07:50
+          float tOn = uMin >= 720.0 ? 1.0 - smoothstep(bed, bed + 4.0, uMin) : smoothstep(wake, wake + 4.0, uMin);
+          float on = smoothstep(r * 0.8, r * 0.8 + 0.1, uNight) * tOn * lit;
+          vec3 toC = normalize(cameraPosition - wp.xyz); float face = smoothstep(-0.05, 0.35, dot(vec3(aW.x, 0.0, aW.y), toC));
+          float tv = step(0.88, h(r * 11.3));
+          vC = tv > 0.5 ? vec3(0.5, 0.62, 1.0) * (0.65 + 0.35 * sin(uTime * 6.0 + r * 50.0)) : mix(vec3(1.0, 0.62, 0.28), vec3(1.0, 0.78, 0.45), h(r * 2.7));
+          vK = on * face * exp(-d / 2600.0) * (1.0 - smoothstep(uFar * 0.5, uFar * 1.6, d) * uMist);
+          gl_PointSize = vK > 0.003 ? clamp(1.3 * projectionMatrix[1][1] * uHalfH / d, 1.6, 9.0) : 0.0; }`,
+      fragmentShader: `varying vec3 vC; varying float vK; void main() { vec2 q = abs(gl_PointCoord - 0.5) * 2.0; float a = (1.0 - smoothstep(0.55, 1.0, max(q.x, q.y))) * vK;
+        if (a < 0.004) discard; gl_FragColor = vec4(vC * a * 1.6, 1.0); }` });
+    const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.renderOrder = 7; scene.add(pts); }
+  const update = (night, min, halfH, dt) => { WU.uNight.value = night; WU.uMin.value = min; WU.uHalfH.value = halfH; WU.uTime.value += dt; };
+  const setFog = (k, far) => { WU.uMist.value = Math.min(1, k * 1.3); WU.uFar.value = far; };
+  return { update, setFog, wins: V.wins.length / 6, tris: V.tris, counts: Object.fromEntries(Object.entries(V.inst).map(([k, v]) => [k, v.length])) };
 }

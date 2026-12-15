@@ -4105,3 +4105,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Vineyard rows drawn per pixel (M.vines): most parcels run their rows down the slope, some are terraced, the leaves gold to rust per parcel, and the rows fade with distance.
 - Weather's mist fade now applies to M.hills, M.vines and M.valley.
 - About 62k triangles and 7 draws. Not seen in a headset.
+
+## Cendrevoir: lit windows in the valley villages and farms (headset check needed)
+- valley.mjs house() records windows on both long walls (a bay every ~3.2 m, a floor every 2.8 m; out.wins: position, wall normal, seed) for the village and farm houses (not barns): 944 windows. makeValley draws them as one additive Points mesh: two in three lived in, each lit at dusk by its own threshold, to bed 22:00-24:00, up 06:00-07:50, one in eight a flickering TV blue; dark when the wall faces away, dimmer with distance, swallowed by mist (weather.mjs calls VALLEY.setFog). VALLEY.update from index.html each frame. test.mjs checks the count and NaN.

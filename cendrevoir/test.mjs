@@ -41,7 +41,8 @@ if (T.interiors.filter(I => !I.church).length !== P.INTERIORS.length) fail('inte
   console.log(`valley: ${(V.tris / 1000).toFixed(1)}k triangles, ` + Object.entries(V.inst).map(([k, v]) => `${k} ${v.length}`).join(', '));
   if (V.tris > 65000) fail('valley over budget', V.tris);
   for (const o of [V.hills, V.vines, V.mesh]) if (o.p.some(v => !Number.isFinite(v)) || o.c.some(v => !Number.isFinite(v))) fail('NaN in the valley');
-  for (const l of Object.values(V.inst)) for (const e of l) if (e.some(v => !Number.isFinite(v))) fail('NaN in a valley instance'); }
+  for (const l of Object.values(V.inst)) for (const e of l) if (e.some(v => !Number.isFinite(v))) fail('NaN in a valley instance');
+  console.log(`valley: ${V.wins.length / 6} lit windows`); if (V.wins.length < 6 * 150 || V.wins.some(v => !Number.isFinite(v))) fail('valley windows'); }
 // every wall triangle on a building's outer face faces out of its plot (reveals, glass and recesses are deeper in)
 let inward = 0;
 for (const b of T.parts.values()) {

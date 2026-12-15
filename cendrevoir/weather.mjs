@@ -173,7 +173,7 @@ export function makeWeather(THREE, o) {
     // the sky veil, the hills, the lamps and windows
     VU.uCol.value.copy(scene.fog.color); VU.uK.value = Math.min(1, k * 1.25 + rk * 0.7); veil.visible = VU.uK.value > 0.003;
     HU.uVC.value.copy(scene.fog.color); HU.uVR.value.set(scene.fog.near, far * 1.6, sm(0.03, 0.3, k) * 0.97 + 0.03 * rk);
-    NIGHT?.setFog?.(k, far);
+    NIGHT?.setFog?.(k, far); o.valley?.setFog?.(k, far);
     // drizzle
     if (rk > 0.01 && !R.tex) roofMap();
     DU.uTime.value += dt; DU.uK.value = rk; DU.uFar.value = far; camera.getWorldPosition(DU.uCam.value);
