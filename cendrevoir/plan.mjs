@@ -329,6 +329,7 @@ export const DOORS = [
   { id: 'patisserie', name: "Patisserie Hansi", p: [-70.2, 21], n: N, kind: 'shop' },
   { id: 'opticien', name: "Opticien", p: [70.1, 21], n: N, kind: 'shop' },
   { id: 'horloger', name: "Horloger-bijoutier", p: [85.6, 21], n: N, kind: 'shop' },
+  { id: 'barport', name: "Bar du Port", p: [100.6, 21], n: N, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -1025,6 +1026,23 @@ INTERIORS.push({
     { k: 'workbench', s: 1.4, d: 7.6, w: 2.0, dp: 0.7, h: 0.9, face: '-d' },
   ],
 });
+// The Bar du Port by the lock: a zinc bar with a brass rail and stools, bottles to the ceiling, a babyfoot, small tables, the bargees chart on the wall.
+INTERIORS.push({
+  id: 'barport', type: 'shop', plot: 'quai-s4.2', door: 'barport', name: "Bar du Port", wall: 0.3, hinge: -1, back: 8.0, floor: 'i_floor', wallCol: '#c8a878', ceilCol: '#d8c8a8', wainscot: 1.2, panel: [1.0, 0.75, 0.55], beams: { step: 1.2, w: 0.16, h: 0.18 }, lampKind: 'shade', lampDrop: 0.85, lampK: 0.5,
+  lamps: [[-1.8, 2.2], [1.8, 2.2], [-1.8, 4.8], [1.2, 6.2]],
+  doors: [{ wall: 'back', s: -2.8, w: 0.85, h: 2.05, sign: 'WC' }],
+  fit: [
+    { k: 'counter', s: 1.0, d: 6.2, w: 4.0, dp: 0.65, h: 1.05, face: '-d', top: 'zinc', col: '#5a3a22', rail: true, on: [['bottles', -1.6], ['glasses', -0.3], ['till', 1.4]] },
+    { k: 'shelves', s: 1.0, d: 7.8, w: 4.6, dp: 0.36, h: 2.4, face: '-d', levels: 5, goods: 'wine' },
+    { k: 'stools', s: 1.0, d: 5.4, w: 3.6, dp: 0.4, h: 0.76, face: '-d', col: '#2a2a2a' },
+    { k: 'babyfoot', s: -2.4, d: 4.6, w: 1.2, dp: 0.75, h: 0.9, face: '+s' },
+    { k: 'gueridon', s: -2.6, d: 2.0, w: 0.6, dp: 0.6, h: 0.62, face: '-d' },
+    { k: 'cane', s: -2.6, d: 2.85, w: 0.7, dp: 0.7, h: 0.82, face: '-d' },
+    { k: 'gueridon', s: 2.6, d: 2.0, w: 0.6, dp: 0.6, h: 0.62, face: '-d' },
+    { k: 'cane', s: 2.6, d: 2.85, w: 0.7, dp: 0.7, h: 0.82, face: '-d' },
+    { k: 'frame', s: -3.69, d: 6.4, y: 1.4, w: 1.4, h: 0.8, face: '+s', pic: 'chart' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1103,6 +1121,7 @@ export const SHOPS = {
   patisserie: { keeper: 'Madame Hansi', title: 'Patisserie Hansi', hours: [[8, 12.5], [14.5, 19]], sat: [[8, 19]], sun: [[8, 13]], list: [['ECLAIR', '3,40'], ['TARTE AUX POMMES', '3,90'], ['KOUGLOF', '9,50'], ['MACARONS X6', '9,00'], ['FORET-NOIRE', '4,60'], ['BREDELE 200G', '7,50']], col: '#c8a8b8', apron: '#f6f0e4', hair: '#6a5a4a', woman: true },
   opticien: { keeper: 'Monsieur Roos', title: 'Opticien', hours: [[9.5, 12], [14, 19]], sat: [[9.5, 17]], list: [['ETUI', '8,00'], ['CHIFFONNETTE', '3,00'], ['LUNETTES SOLEIL', '45,00'], ['CORDON', '6,00'], ['LUNETTES LECTURE', '19,00']], col: '#e8e6e2', apron: '#2a3a4a', hair: '#8a8a86', woman: false },
   horloger: { keeper: 'Monsieur Wendling', title: 'Horlogerie Wendling', hours: [[9.5, 12], [14, 19]], sat: [[9.5, 17]], list: [['PILE MONTRE', '9,00'], ['BRACELET CUIR', '29,00'], ['NETTOYAGE', '15,00'], ['BOUCLES D OREILLE', '49,00'], ['MONTRE', '129,00']], col: '#3a3a3a', apron: '#3a3a3a', hair: '#c8c8c4', woman: false },
+  barport: { keeper: 'Raymond', title: 'Bar du Port', hours: [[7, 23]], sun: [[8, 21]], list: [['CAFE', '1,80'], ['DEMI', '3,20'], ['PASTIS', '3,50'], ['VIN BLANC', '3,00'], ['DIABOLO', '2,80'], ['BABYFOOT', '1,00']], col: '#2a2a2a', apron: '#2a2a2a', hair: '#5a4a3a', woman: false },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 

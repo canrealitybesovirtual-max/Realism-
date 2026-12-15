@@ -4287,3 +4287,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Patisserie Hansi (quai-s2.0): pastry case, cakes under domes, boxes, window tables.
 - Opticien (quai-s3.1): glazed cabinets of spectacles (goods 'specs'; 'watches' added too), mirror station, eye chart (frame pic 'eyechart'), desk.
 - Horlogerie Wendling (quai-s4.0): two longcase clocks, cases of watches, counter with a glazed front of watches (counter vitrine takes vgoods), the bench.
+- Bar du Port (quai-s4.2): zinc bar with rail and stools, bottles, small tables, a babyfoot (new kind 'babyfoot').

@@ -1973,6 +1973,20 @@ export function buildInterior(A, cols, I, S, H) {
       for (let i = 0; i < 3; i++) box(T, 'i_plain', -0.11 + i * 0.012, 0.11 - i * 0.02, yy + 0.05 + i * 0.018, yy + 0.068 + i * 0.018, -0.065 + i * 0.012, 0.065 - i * 0.016, mulc(c, 1 - i * 0.05), 'tzZxX');
       box(T, 'i_zinc', 0.04, 0.07, yy + 0.1, yy + 0.11, -0.02, 0.06, [1.3, 1.3, 1.3], 't');
     }
+    // ---- a babyfoot (table football): wooden cabinet on four legs, green pitch with white lines, eight steel rods with red and blue men, handles, the goals
+    function babyfoot(it, T, w2, z0, z1) {
+      const h = it.h, W2 = C('#8a5a32'), G = C('#2e7a3a'), Lx = w2 - 0.06, Lz = z1 - 0.06;
+      for (const x of [-w2 + 0.08, w2 - 0.08]) for (const z of [z0 + 0.08, z1 - 0.08]) box(T, 'i_plain', x - 0.04, x + 0.04, 0, h - 0.2, z - 0.04, z + 0.04, mulc(W2, 0.7), 'xXzZ');
+      box(T, 'i_plain', -w2, w2, h - 0.2, h, z0, z1, W2, 'zZxXb');
+      box(T, 'i_plain', -Lx, Lx, h - 0.12, h - 0.11, -Lz, Lz, G, 't');
+      box(T, 'i_plain', -0.005, 0.005, h - 0.11, h - 0.109, -Lz, Lz, C('#f2f2ee'), 't');
+      for (const sg of [-1, 1]) box(T, 'i_plain', sg * Lx - 0.03, sg * Lx + 0.03, h - 0.12, h - 0.05, -0.1, 0.1, C('#1a1a1a'), 'zZxX');
+      for (let r2 = 0; r2 < 8; r2++) { const x = -Lx + 0.08 + r2 * (2 * Lx - 0.16) / 7, team = [0, 0, 1, 0, 1, 0, 1, 1][r2], n2 = [1, 2, 3, 5, 5, 3, 2, 1][r2];
+        box(T, 'i_zinc', x - 0.008, x + 0.008, h - 0.04, h - 0.024, z0 - 0.12, z1 + 0.12, [1.3, 1.3, 1.3], 'tbzZ');
+        const hz = team ? z1 + 0.12 : z0 - 0.12; box(T, 'i_plain', x - 0.018, x + 0.018, h - 0.045, h - 0.019, hz - (team ? 0 : 0.1), hz + (team ? 0.1 : 0), C('#1a1a1a'), 'tzZxX');
+        for (let k = 0; k < n2; k++) { const z = -Lz + (k + 0.5) * 2 * Lz / n2; box(T, 'i_plain', x - 0.015, x + 0.015, h - 0.11, h - 0.02, z - 0.02, z + 0.02, C(team ? '#2a4a9a' : '#c8302a'), 'tzZxX'); } }
+      colT(T, -w2, w2, 0, h, z0, z1, 'babyfoot');
+    }
     // ---- chocolates under the counter glass: trays of pralines and truffles in rows, a slab, a bowl of mendiants
     function praline(kind, T, yy) {
       box(T, 'i_plain', -0.15, 0.15, yy, yy + 0.012, -0.1, 0.1, C('#2a1810'), 'tzZxX');
@@ -1984,7 +1998,7 @@ export function buildInterior(A, cols, I, S, H) {
     // build the items (after the helpers above are set)
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
+      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;
