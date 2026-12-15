@@ -333,6 +333,7 @@ export const DOORS = [
   { id: 'pizzeria', name: "Pizzeria Da Marco", p: [-52.4, 21], n: N, kind: 'shop' },
   { id: 'mode', name: "Boutique Odile (clothes)", p: [-13.4, 21], n: N, kind: 'shop' },
   { id: 'grandval', name: "Restaurant Le Grand Val", p: [-7, 63], n: E, kind: 'shop' },
+  { id: 'quincaillerie', name: "Quincaillerie Baumann", p: [51, 21], n: N, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -1103,6 +1104,21 @@ INTERIORS.push({
     { k: 'frame', s: 8.69, d: 4.3, y: 1.5, w: 1.2, h: 0.8, face: '-s', pic: 'vines' },
   ],
 });
+// The hardware shop on the south quay block: worn boards, a wall of little drawers of screws and nails, steel racking of paint, rope and wire, the long counter with the scale, ladders and brooms.
+INTERIORS.push({
+  id: 'quincaillerie', type: 'shop', plot: 'ilot-e-n.3', door: 'quincaillerie', name: "Quincaillerie Baumann", wall: 0.3, hinge: -1, back: 10.0, floor: 'i_boards', floorTint: [0.8, 0.72, 0.62], wallCol: '#dcd2bc', ceilCol: '#e6dcc6', wainscot: 1.0, panel: [1.2, 0.95, 0.7], beams: { step: 1.2, w: 0.18, h: 0.2 }, lampKind: 'shade', lampDrop: 0.85, lampK: 0.55,
+  lamps: [[-3.4, 2.4], [3.4, 2.4], [-3.4, 5.6], [3.4, 5.6], [0, 8.0]],
+  doors: [{ wall: 'back', s: 5.6, w: 0.9, h: 2.1, sign: 'RESERVE' }],
+  fit: [
+    { k: 'drawers', s: -6.45, d: 4.6, w: 5.6, dp: 0.55, h: 2.6, face: '+s' },
+    { k: 'shelves', s: 6.5, d: 3.6, w: 4.4, dp: 0.44, h: 2.4, face: '-s', levels: 5, goods: 'hardware' },
+    { k: 'gondola', s: -1.6, d: 3.6, w: 2.4, dp: 0.8, h: 1.35, face: '-s', goods: 'hardware' },
+    { k: 'workbench', s: 2.0, d: 3.6, w: 2.0, dp: 0.75, h: 0.9, face: '-s' },
+    { k: 'counter', s: 0, d: 7.6, w: 6.0, dp: 0.7, h: 0.95, face: '-d', top: 'oak', col: '#4a5a6a', on: [['scale', -2.2], ['paper', 0.2], ['till', 2.4]] },
+    { k: 'shelves', s: -2.0, d: 9.8, w: 4.0, dp: 0.36, h: 2.4, face: '-d', levels: 4, goods: 'hardware' },
+    { k: 'ladder', s: 6.55, d: 7.2, w: 2.4, dp: 0.3, h: 2.4, face: '-s' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1185,6 +1201,7 @@ export const SHOPS = {
   pizzeria: { keeper: 'Marco', title: 'Pizzeria Da Marco', hours: [[11.5, 14.5], [18, 23]], sun: [[18, 22.5]], list: [['MARGHERITA', '9,50'], ['REGINA', '12,00'], ['FLAMMEKUECHE', '10,50'], ['TIRAMISU', '6,00'], ['CHIANTI 25CL', '5,50'], ['ESPRESSO', '2,00']], col: '#f2ece0', apron: '#f2ece0', hair: '#2a1e18', woman: false },
   mode: { keeper: 'Odile', title: 'Boutique Odile', hours: [[10, 12.5], [14, 19]], sat: [[10, 19]], list: [['ECHARPE', '29,00'], ['BONNET', '19,00'], ['CHEMISE', '59,00'], ['GANTS', '35,00'], ['PULL', '79,00'], ['MANTEAU', '189,00']], col: '#1a1a1a', apron: '#1a1a1a', hair: '#2a1e18', woman: true },
   grandval: { keeper: 'Monsieur Fournier', title: 'Le Grand Val', hours: [[12, 14.5], [19, 23]], sun: [[12, 15]], list: [['MENU DU MARCHE', '38,00'], ['FOIE GRAS', '24,00'], ['CHOUCROUTE ROYALE', '29,00'], ['SANDRE', '27,00'], ['VERRE DE RIESLING', '8,00'], ['DESSERT', '12,00']], col: '#1a1a1a', apron: '#f4f2ec', hair: '#c8c8c4', woman: false },
+  quincaillerie: { keeper: 'Monsieur Baumann', title: 'Quincaillerie Baumann', hours: [[8.5, 12], [14, 19]], sat: [[8.5, 17]], list: [['CLOUS 500G', '3,90'], ['AMPOULE', '4,50'], ['PINCEAU', '6,90'], ['FICELLE', '2,80'], ['PEINTURE 1L', '18,50'], ['CADENAS', '12,00']], col: '#5a6a7a', apron: '#5a6a7a', hair: '#8a8a86', woman: false },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 

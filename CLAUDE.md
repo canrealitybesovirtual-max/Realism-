@@ -4291,3 +4291,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Pizzeria Da Marco (ilot-o-n.0): wood-fired oven with a glowing mouth (new kind 'oven'), checked tables, counter, wine.
 - Boutique Odile (ilot-o-n.3): clothes rails (new kind 'rail'), dressed mannequins in the window (new 'mannequin'), velvet bench, mirror, fitting-room door, cash desk.
 - Le Grand Val (ilot-o-e2.0): eight tables laid for four in white cloths with candles and roses (dining option laid), fireplace, wine wall, maitre d desk.
+- Quincaillerie Baumann (ilot-e-n.3): drawer wall, shelves and gondolas of hardware (goods 'hardware': paint tins, boxes of nails, rope coils, brushes), long counter, ladder.

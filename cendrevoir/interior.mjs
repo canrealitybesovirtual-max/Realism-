@@ -721,6 +721,16 @@ export function buildInterior(A, cols, I, S, H) {
         }
         return;
       }
+      if (kind === 'hardware') {                                          // paint tins with coloured lids, boxes of nails and screws, coils of rope and wire, brushes
+        let x = xa + 0.04;
+        while (x < xb - 0.12) { const t = Math.floor(rnd() * 4), cz = za + 0.1;
+          if (t === 0) { const c = C(['#c8302a', '#2a5a9a', '#e8c040', '#efe8dc', '#3a7a4a'][Math.floor(rnd() * 5)]); for (let k = 0; k < 2 && x < xb - 0.1; k++, x += 0.13) { cyl(T, 'i_plain', x + 0.06, cz, 0.06, 0.06, y, y + Math.min(room, 0.14), 8, C('#b8b8b4'), ''); cyl(T, 'i_plain', x + 0.06, cz, 0.06, 0.06, y + Math.min(room, 0.14), y + Math.min(room, 0.14) + 0.006, 8, c, 't'); box(T, 'i_plain', x + 0.02, x + 0.1, y + 0.03, y + 0.09, cz - 0.061, cz - 0.06, c, 'z'); } }
+          else if (t === 1) { for (let k = 0; k < 3 && x < xb - 0.1; k++, x += 0.1) { box(T, 'i_plain', x, x + 0.09, y, y + 0.07, za + 0.02, za + 0.16, C('#c8a878'), 'tzxX'); box(T, 'i_plain', x + 0.015, x + 0.075, y + 0.02, y + 0.05, za + 0.015, za + 0.02, C('#f2eee4'), 'z'); } }
+          else if (t === 2) { const c = C(rnd() < 0.5 ? '#c8b080' : '#a8682a'); for (let k = 0; k < 4; k++) cyl(T, 'i_plain', x + 0.1, cz, 0.1 - k * 0.012, 0.1 - k * 0.012, y + k * 0.02, y + k * 0.02 + 0.02, 10, mulc(c, 1 - k * 0.04), 't'); x += 0.22; }
+          else { for (let k = 0; k < 3; k++) { box(T, 'i_plain', x + k * 0.05, x + k * 0.05 + 0.035, y, y + 0.05, cz - 0.03, cz + 0.03, C('#d8c8a0'), 'tzxX'); box(T, 'i_plain', x + k * 0.05 + 0.01, x + k * 0.05 + 0.025, y + 0.05, y + Math.min(room - 0.02, 0.2), cz - 0.01, cz + 0.01, C('#8a5a32'), 'zxX'); } x += 0.17; }
+          x += 0.03; }
+        return;
+      }
       if (kind === 'wheels') {                                            // whole cheeses maturing on the boards: big wheels, tommes, small rounds
         let x = xa + 0.05;
         while (x < xb - 0.1) { const t = rnd(), r = t < 0.35 ? 0.18 : t < 0.7 ? 0.11 : 0.06, hh = Math.min(room - 0.02, t < 0.35 ? 0.1 : t < 0.7 ? 0.08 : 0.04), col = C(t < 0.35 ? '#c8984a' : t < 0.7 ? (rnd() < 0.5 ? '#9a8a70' : '#d89a3a') : '#efe6d0');
