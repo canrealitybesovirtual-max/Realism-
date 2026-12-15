@@ -9,11 +9,11 @@
  *    background and is kept for next time).
  *  - Only whole, ok (200, same-origin, not ranged) responses are stored: the body is read in full and its length
  *    checked against Content-Length before cache.put, so a cut download is never served.
- *  - BUILD: bump it when this file's logic changes. The old cache's entries are carried into the new one marked
- *    "check now" (cheap 304s), not thrown away, so a bump never re-downloads the game on a slow link.
+ *  - BUILD: bump it when this file's logic changes. The old cache's entries are carried into the new one on first use,
+ *    checked against the server first (cheap 304s), so a bump never re-downloads the game on a slow link.
  *  - ?sw=off on the page unregisters it.
  */
-const BUILD = '2026-12-15c';
+const BUILD = '2026-12-15d';
 // The itch.io build (tools/itch/build.mjs) gives every build its own BUILD and sets REKEY: its models are scrambled with a
 // new key each build, so a model kept from an older build would not open; those are not carried into the new cache.
 const REKEY = false;
@@ -26,25 +26,20 @@ const FRESH = /^(index\.html|index-xbox\.html|net-config\.json|)$/;   // 3.03: t
 
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
-  e.waitUntil((async () => {
-    const names = (await caches.keys()).filter((n) => n.startsWith('cqc-') && n !== CACHE);
-    if (names.length) {
-      const dst = await caches.open(CACHE);
-      for (const n of names) {
-        const src = await caches.open(n);
-        for (const req of await src.keys()) {
-          if (REKEY && /\.glb(\?|$)/i.test(req.url)) continue;   // scrambled with the old build's key
-          { const k = keyOf(req); if (!k || FRESH.test(k.rel)) continue; }   // the page is network-first: never carry a stale one
-          if (await dst.match(req)) continue;
-          const r = await src.match(req); if (!r) continue;
-          await dst.put(req, stamp(r, 0, await r.blob()));   // carried over, checked against the server on first use
-        }
-        await caches.delete(n);
-      }
-    }
-    await self.clients.claim();
-  })());
+  // 4.10: activation is instant (the page's requests wait while a worker activates: copying ~100 MB of old entries here
+  // held the first load after every update on 0 %). Old caches are read on a miss (oldHit) and dropped once a load is done.
+  e.waitUntil(self.clients.claim());
 });
+async function oldHit(url) {   // an entry of an older build's cache, carried into this one (checked against the server first)
+  for (const n of await caches.keys()) {
+    if (!n.startsWith('cqc-') || n === CACHE) continue;
+    if (REKEY && /\.glb(\?|$)/i.test(url)) return null;   // scrambled with the old build's key
+    const r = await (await caches.open(n)).match(url); if (!r) continue;
+    try { const c = await caches.open(CACHE); await c.put(url, stamp(r, 0, await r.blob())); return c.match(url); } catch (x) { return r; }
+  }
+  return null;
+}
+async function dropOld() { for (const n of await caches.keys()) if (n.startsWith('cqc-') && n !== CACHE) await caches.delete(n); }
 
 function keyOf(req) {
   const u = new URL(req.url);
@@ -103,9 +98,15 @@ self.addEventListener('fetch', (e) => {
 });
 
 async function cached(url, req, e) {
-  const c = await caches.open(CACHE), hit = await c.match(url);
+  const c = await caches.open(CACHE); let hit = await c.match(url);
+  if (!hit) hit = await oldHit(url).catch(() => null);
   if (hit) {
     const t = +(hit.headers.get('x-sw-t') || 0);
+    if (!t) {   // 4.10: carried over from an older build: checked before it is used (an old file with a new page), 5 s at most
+      const net = refresh(url, hit); e.waitUntil(net.catch(() => { /* offline */ }));
+      try { const r = await Promise.race([net, new Promise((res) => setTimeout(() => res(null), 5000))]); if (r) return r; } catch (x) { /* offline: the kept copy */ }
+      return hit;
+    }
     if (Date.now() - t > REVAL) e.waitUntil(refresh(url, hit).catch(() => { /* offline: keep it */ }));
     return hit;
   }
@@ -150,5 +151,6 @@ self.addEventListener('message', (e) => {
     await Promise.all([run(), run()]);
     const k = keyOf({ url: SCOPE + 'index.html', mode: 'navigate' });
     if (k && !(await c.match(k.url))) { try { await refresh(k.url, null); } catch (x) { /* next time */ } }
+    try { await dropOld(); } catch (x) { /* next load */ }   // 4.10: this load is done: older builds' caches go (what it used is carried over)
   })());
 });

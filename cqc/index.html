@@ -1277,7 +1277,7 @@
   window.addEventListener('unhandledrejection', function (e) {
     if (window.__cqcStarted || waiting()) return;
     var r = e.reason, m = r && r.message ? r.message : String(r);
-    if (/fetch|network|import|load/i.test(m) && !/line \d/.test(m)) { retry(m); return; }
+    if (/failed to fetch|networkerror|dynamically imported|importing a module|error loading|load failed/i.test(m) && !/line \d/.test(m)) { retry(m); return; }   // 4.10: only download failures retry (any message with 'load' reloaded)
     errs.push(m); say('Could not start: ' + m, true);
   });
   if (!window.CQCXbox) retry('could not download xbox-mode.js');   // the plain script above (blocking): gone = the module would stop on it
@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.09</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.10</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2227,7 +2227,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.09</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.10</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -4075,7 +4075,7 @@ window.__cqcStarted = true;   // step 54.2: the module is running
 const BOOT = (() => {
   const KEY = 'cqc.boot', now = Date.now(), B = { n: 1, stage: 'starting', pct: 0, mb: 0, at: now, done: false, lost: 0, prev: null, light: false, nav: '', key: KEY, phone: false };
   // Step 46: a phone or tablet (not a headset browser) always takes the light start.
-  B.phone = (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) && !matchMedia('(any-pointer: fine)').matches && !/OculusBrowser|Quest|Pico|Wolvic/i.test(navigator.userAgent);   // 4.09: a touchscreen laptop (mouse / touchpad too) is not a phone (it got half-size materials and the light start)
+  B.phone = (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) && (!matchMedia('(any-pointer: fine)').matches || /iPhone|iPad|iPod|Android|Mobi/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) && !/OculusBrowser|Quest|Pico|Wolvic/i.test(navigator.userAgent);   // 4.09: a touchscreen laptop (mouse / touchpad too) is not a phone (it got half-size materials and the light start)
   if (window.CQCXbox && window.CQCXbox.active) B.phone = true;   // Xbox mode: the light start           // Xbox (Edge): a console's memory limit and CPU, so the phone's light start (half-size materials, rooms in slices)
   let prev = null;
   try { prev = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { prev = null; }
@@ -13376,6 +13376,7 @@ function railSlabs(room, X, floorAt, q0, q1, z0, z1, guard, cuts = []) {
 function activateRoom(room) {
   try { window.CQC_CRUMB && window.CQC_CRUMB.set('room ' + room.slot + ' (' + room.kind + ') switching on'); } catch (e) { /* none */ }   // 2.95 crash log
   hitchNote('room on', `${room.kind} ${room.slot}`);   // step 34
+  SHG.idle = 0; SHG.scanAt = 0;                         // 4.10: a room switching on gets its failed shaders rebuilt at once
   const { w, d, h, origin: o } = room, T = CONFIG.stream.wallT, D = CONFIG.door, t = 0.25;
   room.body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(o.x, o.y, o.z)
     .setRotation(rF(room) < 0 ? { x: 0, y: 1, z: 0, w: 0 } : { x: 0, y: 0, z: 0, w: 1 }));   // step 12: rooms have a floor height; step 83: turned round
@@ -15508,7 +15509,8 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 // highlights). One capture of the safe room at load (128 px, flat lighting, flashlight off), PMREM'd, set as envMap on metal
 // gun / attachment / magazine materials only (rooms, men and paint keep their look). Shared materials: every copy has it; the
 // warm-ups at the title compile it.
-var MENV = { on: !REAL_LIGHT && !/[?&]metalenv=off\b/.test(QS), tex: null, k: 0.55, done: new WeakSet() };
+var MENV = { on: !REAL_LIGHT && !/[?&]metalenv=off\b/.test(QS) && (!(LITE.xbox || LOWMEM.on) || /[?&]metalenv=on\b/.test(QS)),   // 4.10: not on the Xbox / low memory (a cube capture compiles the whole scene again in one task)
+  tex: null, k: 0.55, done: new WeakSet() };
 function metalEnvMat(m) {
   if (!m || !MENV.tex || MENV.done.has(m) || !(m.isMeshStandardMaterial || m.isMeshPhysicalMaterial) || m.envMap || m.metalness < 0.45 || m.transparent) return;
   MENV.done.add(m); m.envMap = MENV.tex; m.envMapIntensity = MENV.k; m.needsUpdate = true;
@@ -15967,9 +15969,10 @@ function perfTick(dt) {
   const spike = perf.maxDt > 0.2 && perf.frames > 2, fps = spike ? (perf.frames - 1) / Math.max(1e-3, perf.time - perf.maxDt) : perf.frames / perf.time;
   perf.frames = 0; perf.time = 0; perf.maxDt = 0;
   const now = performance.now() / 1000;
-  if (renderer.xr.isPresenting) { perf.xr.time += W; if (perf.xr.fov >= CONFIG.perf.xr.foveationMax - 1e-3 && fps < CONFIG.xr.targetFps - CONFIG.perf.xr.dropBelow) perf.xr.struggle += W; }
+  const xrOn = renderer.xr.isPresenting || VRW.real;                // auto run watched in the headset (VRW) fakes isPresenting off for the frame's logic: still the headset's load control
+  if (xrOn) { perf.xr.time += W; if (perf.xr.fov >= CONFIG.perf.xr.foveationMax - 1e-3 && fps < CONFIG.xr.targetFps - CONFIG.perf.xr.dropBelow) perf.xr.struggle += W; }
   if (now < perf.holdUntil || document.hidden) return;
-  if (renderer.xr.isPresenting) xrPerf(fps, now);
+  if (xrOn) xrPerf(fps, now);
   else if (perf.mode === 'auto' && !LITE.xbox) deskPerf(fps, now);   // Xbox: no resolution / mode changes mid-game (each resizes the render buffers: black screen on the console)
 }
 // 4.07: a level that dropped is tried again after 90 s, 3 min, 6 min ... (at most 12 min). Before, one bad moment (a grenade,
@@ -35254,7 +35257,7 @@ function vmArmColor(out) {
 // Step 89: any gun in your hand on a computer, aimed, scoped, with parts or mid-throw. Your own hands only with ?vm=off,
 // in a headset, on a phone, or if its rig failed to load / its fit failed.
 function vmGun() {
-  if (!VM.on || renderer.xr.isPresenting || IS_TOUCH) return null;
+  if (!VM.on || renderer.xr.isPresenting || VRW.real || IS_TOUCH) return null;   // VRW: auto run watched in the headset never loads the computer arms rigs
   const g = gunOf(deskHand), key = g && vmKey(g);
   if (!key || VM.bad[key] || VM.fit[vmFitKey(g)] === null) return null;
   return g;
@@ -52878,7 +52881,7 @@ function shgTick(now) {
   scene.traverse(walk);
   try { if (typeof VM !== 'undefined' && VM.scene) VM.scene.traverse(walk); } catch (e) { /* no arms view */ }
   SHG.idle = SHG.fixed > fixed0 || neu ? 0 : (SHG.idle || 0) + 1;   // 4.09: scans that find nothing back off (3, 6, 12 ... 60 s): it walked the whole scene every 3 s for the rest of the session
-  SHG.scanAt = now + Math.min(60000, 3000 * Math.pow(2, SHG.idle));
+  SHG.scanAt = now + Math.min(12000, 3000 * Math.pow(2, SHG.idle));   // 4.10: at most 12 s (a new room's materials on a failed program stayed undrawn up to 60 s)
   if (!neu) return;
   try { window.CQC_CRUMB && window.CQC_CRUMB.set('shader link failed x' + SHG.n + ', rebuilt ' + SHG.fixed); } catch (e) { /* none */ }
   if (/[?&]dev\b/.test(QS)) console.warn('SHG: ' + SHG.n + ' programs failed to link, ' + SHG.fixed + ' materials rebuilt');
@@ -62951,6 +62954,8 @@ renderer.xr.addEventListener('sessionstart', () => {
   rateStart(renderer.xr.getSession());
 });
 renderer.xr.addEventListener('sessionend', () => {
+  try { const V = C3.vr; if (V.applied) { rig.position.copy(V.rp); rig.rotation.set(0, V.ry0, 0); rig.updateMatrixWorld(true); V.applied = false; } V.view = false; V.f = 0; } catch (e) { /* no emote view */ }   // 4.10: left VR during an emote's 3rd-person view: the play space back first (else a turned rig on the computer)
+  try { if (EMO.W.open && EMO.W.src === 'vr') emoClose(false); EMO.vr.on = false; if (EMO.W.mesh) EMO.W.mesh.visible = false; } catch (e) { /* no wheel */ }   // 4.10: the VR wheel left open
   hitchSave(); hitchToast(); hitchStart('computer');   // step 34: keep the headset session, show its summary
   XRVIS.state = 'visible'; XRSYS.active = false; XRSYS.head.ok = true;   // step 32
   xrState.crouchOn = false; xrState.crouchCur = 0;                 // step 11: stand up for the desktop view
@@ -64241,6 +64246,7 @@ function tickSafe(timeMs, frame) {
   if (window.__cqcBotTick) window.__cqcBotTick(timeMs);       // LEARNBOT: the learning bot sets its inputs before the frame reads them
   try { tick(timeMs, frame); }
   catch (e) {
+    if (VRW.on && VRW.fake) { VRW.fake = false; if (VRW.rt) try { renderer.setRenderTarget(VRW.rt); } catch (er) { /* none */ } }   // the catch's draw goes to the headset, not mono
     const where = (e && e.stack ? String(e.stack).split('\n').find((l) => /:\d+:\d+/.test(l)) || '' : '').trim();
     const msg = (e && e.message ? e.message : String(e)) + (where ? ' @ ' + where.replace(/^.*?([^/\s(]+:\d+:\d+)\)?$/, '$1') : '');
     if (!FRAME_ERR.seen.has(msg)) {
@@ -64260,6 +64266,7 @@ function tickSafe(timeMs, frame) {
     }
   }
   if (VRW.placed) vrWatchPost();                                 // AUTO RUN in the headset: the bot's body and view back after the draw
+  VRW.fake = false;                                              // never left on past the frame (a frame whose draw skipped vrWatchView)
 }
 var TICK_AT = 0;                                                    // last game frame (the PVS bake goes slower while the game runs)
 function tick(timeMs) {
@@ -64364,6 +64371,7 @@ function tick(timeMs) {
   bodyCamLivePre(dt, performance.now() / 1000);   // step 23.3: live body cam (off / BOOST / headset: uBody = 0, no motion)
   eyeAdaptPre(dt);       // step 96: eye adaptation (computer, outside body cam mode)
   nvgPre();              // step 118: night vision down: the tube's tone map and gain for this frame's draw
+  if (renderer.xr.isPresenting) try { renderer.xr.updateCamera(camera); } catch (er) { /* no session */ }   // 4.10: the eyes' matrices for this frame's rig (culling used last frame's: a pop after a snap turn)
   cpxDraw();             // ZOMBIE COMPLEX: portal culling, door models, props for this view
   portalCullBegin(camera);   // performance pass, Task 2: other rooms' parts not seen through the doorway sit out this draw
   propLodBegin(camera);      // performance pass, Task 5: items lying in the world drawn from their LODs where the error is under a pixel
@@ -64578,9 +64586,10 @@ function stillsSafeRoom() {
 // END STEP 42
 
 // Parallel shader compile where the browser supports it, so loading doesn't freeze.
-async function precompile() {
-  if (renderer.compileAsync) await renderer.compileAsync(scene, camera);
-  else renderer.compile(scene, camera);
+async function precompile() {   // 4.10: never waits more than 20 s (a graphics context lost while compiling left the start screen waiting for good)
+  if (!renderer.compileAsync) { renderer.compile(scene, camera); return; }
+  let tm = 0; const to = new Promise((r) => { tm = setTimeout(() => { console.warn('[start] shader compile wait cut at 20 s'); r(); }, 20000); });
+  try { await Promise.race([renderer.compileAsync(scene, camera).catch((e) => console.warn('[start] compile', e)), to]); } finally { clearTimeout(tm); }
 }
 /* ============================================================================
  *  STEP 59 — THE M1911 (your m1911.glb, retextured)
@@ -74740,7 +74749,10 @@ function emoVrMesh() {
 // crouch or kick). A tap of the click keeps its old job (weapon light): the wheel marks the press as long, so the
 // light / laser code skips it.
 function emoVrStick(right) {
-  if (!EMO.on || !right || !right.userData.gamepad) return false;
+  if (!EMO.on || !right || !right.userData.gamepad) {             // 4.10: controller gone with the wheel open: close it, no pick
+    if (EMO.vr.on) { if (EMO.W.open && EMO.W.src === 'vr') emoClose(false); if (EMO.W.mesh) EMO.W.mesh.visible = false; EMO.vr.on = false; }
+    return false;
+  }
   const V = EMO.vr, now = performance.now() / 1000, down = isPressed(right, 3);
   if (!down) {
     if (V.on && EMO.W.open && EMO.W.src === 'vr') { emoClose(true); if (EMO.W.mesh) EMO.W.mesh.visible = false; }
@@ -75126,7 +75138,7 @@ function botTpApply(dt) {
 }
 // Just before the draw.
 function emoCamApply(dt) {
-  if (!EMO.on) return;
+  if (!EMO.on) { if (VRW.on) vrWatchView(dt); return; }           // auto run in the headset still gets its viewpoint with emotes off
   if (botCamApply(dt)) return;                                     // AUTO RUN third person (its own camera: the bot owns your look)
   const S = EMO.self, e = S.e;
   const want = emoSelfLive() && EMO.cfg.cam3p && e && e.root.visible && !(BZ.k > 0) && !SCOPE.desk && (!playerState.dead || (EMO_SDW.t && playerState.deadT < EMO_SDW.watch));
