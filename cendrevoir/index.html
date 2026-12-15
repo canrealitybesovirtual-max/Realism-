@@ -448,7 +448,7 @@ const wish = new THREE.Vector3(), head = new THREE.Vector3(), headQ = new THREE.
 function frame() { step(Math.min(clock.getDelta(), 0.05)); }
 function step(dt) {
   const xr = renderer.xr.isPresenting;
-  wish.set(0, 0, 0); let speed = 1.4, rowF = 0, rowR = 0;
+  wish.set(0, 0, 0); let speed = 2.8, rowF = 0, rowR = 0;
   if (xr) {
     const xcam = renderer.xr.getCamera();
     for (const c of XR.ctrl) {
@@ -459,7 +459,7 @@ function step(dt) {
           eul.setFromQuaternion(headQ.copy(rig.quaternion).multiply(xcam.quaternion), 'YXZ'); const s = Math.sin(eul.y), co = Math.cos(eul.y);
           if (!SHOP.S.open) wish.set(ax * co + ay * s, 0, -ax * s + ay * co); rowF = -ay; rowR = ax;
         }
-        if (gp.buttons[3]?.pressed) speed = 2.6;
+        if (gp.buttons[3]?.pressed) speed = 5.2;
         const yb = !!gp.buttons[5]?.pressed; if (yb && !XR.yb) say(DAY.cycleSpeed() + ' (' + DAY.label() + ')'); XR.yb = yb;
         const xb = !!gp.buttons[4]?.pressed; if (xb && !XR.xb) say(SHOP.bagText()); XR.xb = xb;
         const lg = !!gp.buttons[1]?.pressed; if (lg && !XR.lg) say(WEATHER.cycle()); XR.lg = lg;
@@ -477,10 +477,10 @@ function step(dt) {
   } else if ((locked || QS.has('auto') || TOUCH.T.on) && !SHOP.S.open) {
     let f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
     let r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
-    if (TOUCH.T.on) { f -= TOUCH.T.y; r += TOUCH.T.x; if (TOUCH.T.run || Math.hypot(TOUCH.T.x, TOUCH.T.y) > 0.97) speed = 2.6; }
+    if (TOUCH.T.on) { f -= TOUCH.T.y; r += TOUCH.T.x; if (TOUCH.T.run || Math.hypot(TOUCH.T.x, TOUCH.T.y) > 0.97) speed = 5.2; }
     const s = Math.sin(PL.yaw), c = Math.cos(PL.yaw);
     wish.set(-s * f + c * r, 0, -c * f - s * r); rowF = f; rowR = r;
-    if (keys.has('ShiftLeft') || keys.has('ShiftRight')) speed = 2.6;
+    if (keys.has('ShiftLeft') || keys.has('ShiftRight')) speed = 5.2;
   }
   if (wish.lengthSq() > 1) wish.normalize();
   let grounded = false;
@@ -515,7 +515,7 @@ function step(dt) {
   { const G = LOCK.S, moving = G.gate.up !== G.want.up || G.gate.low !== G.want.low || (ROW?.R.on && Math.abs(ROW.R.v) + Math.abs(ROW.R.w) > 0.05);   // gates swinging, the boat rowed: their shadows follow (4 a second)
     if (moving && (shT += dt) > 0.25 && DAY.D.el > -1) { shT = 0; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } }
   nearDoor(); TOUCH.update();
-  LIFE.update(dt, PL.pos, speed > 2 && wish.lengthSq() > 0.1);
+  LIFE.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   const min0 = DAY.D.min; DAY.update(dt); WEATHER.update(dt, PL.pos, !!insideOf(PL.pos.x, PL.pos.z), DAY.D.min, DAY.night(), ((DAY.D.min - min0) + 1440) % 1440); NIGHT.update(dt, PL.pos, DAY.night(), DAY.D.min, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   SKYG.position.setFromMatrixPosition(camera.matrixWorld);

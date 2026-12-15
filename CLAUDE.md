@@ -4090,3 +4090,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## Cendrevoir: phone fixes (rainbow blobs, church glass)
 - Rainbow blobs on the ground in drizzle on an iPhone (not reproduced in software rendering): pure pink / green / yellow / cyan smears are NaN or Inf pixels spread by the bloom. The canal's rain rings took pow() of a negative base (undefined on Apple GPUs: now a square), the candle flame width too (clamped). The film look's bright pass and grade now clamp every sample to 0..1000 and drop NaN, so one bad pixel can never smear.
 - Church windows read black from outside: the exterior stained-glass texture used near-black tones. Now ruby, cobalt, gold, green, violet and pale grisaille quarries in dark leads.
+
+## Cendrevoir: faster walking
+- Walk 2.8 m/s (was 1.4), run 5.2 m/s (was 2.6) on PC, Quest and phone; pigeons count you as running above 4 m/s.
