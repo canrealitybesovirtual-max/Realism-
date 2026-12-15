@@ -173,6 +173,23 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
 
 
 
+
+  // ------------------------------------------------ wall lanterns beside a third of the front doors, lit from dusk
+  const lanterns = [];
+  for (const d of T.houseDoors ?? []) { if (hs(d.o[0] * 2.3, d.o[1] * 0.7) > 0.36) continue;
+    const s = hs(d.s0, d.o[1]) < 0.5 ? d.s0 - 0.6 : d.s1 + 0.6, x = d.o[0] + d.r[0] * s + d.n[0] * (d.d + 0.17), z = d.o[1] + d.r[1] * s + d.n[1] * (d.d + 0.17);
+    lanterns.push({ x, z, y: d.y + 2.25, yaw: Math.atan2(d.n[0], d.n[1]) }); }
+  const lanWall = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), lanGlass = new THREE.MeshBasicMaterial({ color: 0x6a6458 }), LAN_ON = new THREE.Color(0xffd890), LAN_OFF = new THREE.Color(0x6a6458);
+  if (lanterns.length) {
+    const lp = (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(1, 1, 1); };
+    inst(mergeGeometries([new THREE.BoxGeometry(0.03, 0.03, 0.2).translate(0, 0.2, -0.08), new THREE.CylinderGeometry(0.08, 0.06, 0.04, 4).rotateY(Math.PI / 4).translate(0, -0.02, 0),   // bracket, base,
+      new THREE.ConeGeometry(0.13, 0.12, 4).rotateY(Math.PI / 4).translate(0, 0.3, 0), new THREE.SphereGeometry(0.025, 5, 3).translate(0, 0.38, 0),                                        // cap, finial,
+      ...[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => new THREE.BoxGeometry(0.014, 0.24, 0.014).translate(a * 0.065, 0.12, b * 0.065))].map(g => g.toNonIndexed())), lam(0x1e2022), lanterns, lp);   // corner bars
+    inst(new THREE.CylinderGeometry(0.075, 0.06, 0.22, 4).rotateY(Math.PI / 4).translate(0, 0.12, 0), lanGlass, lanterns, lp, null, false);
+    const gc2 = document.createElement('canvas'); gc2.width = gc2.height = 32; const g3 = gc2.getContext('2d'), gr2 = g3.createRadialGradient(16, 16, 0, 16, 16, 16);   // the light it throws on the wall
+    gr2.addColorStop(0, 'rgba(255,255,255,1)'); gr2.addColorStop(0.35, 'rgba(255,255,255,0.35)'); gr2.addColorStop(1, 'rgba(255,255,255,0)'); g3.fillStyle = gr2; g3.fillRect(0, 0, 32, 32);
+    const im2 = inst(new THREE.PlaneGeometry(2.2, 2.6).translate(0, -0.25, -0.15), lanWall, lanterns, lp, null, false); if (im2) { lanWall.map = new THREE.CanvasTexture(gc2); im2.receiveShadow = false; } }
+  const nightLanterns = k => { lanGlass.color.copy(LAN_OFF).lerp(LAN_ON, Math.min(1, k * 1.4)).multiplyScalar(1 + k * 1.6); lanWall.color.setRGB(0.55, 0.36, 0.16).multiplyScalar(k * k); lanWall.visible = k > 0.02; };
   // ------------------------------------------------ zinc downpipes on the street faces: from a hopper head under the eaves
   // to a shoe at the pavement, at one end of the face (the other if a window or door is in the way), held by brackets
   const pipes = [];
@@ -382,5 +399,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
         transformed += normal * sw * 0.22 * aHang * aHang; transformed.y += abs(sw) * 0.08 * aHang * aHang;`); };
     cm.customProgramCacheKey = () => 'cloth1';
     const cmesh = new THREE.Mesh(cg, cm); cmesh.castShadow = true; cmesh.receiveShadow = true; cmesh.frustumCulled = false; scene.add(cmesh); }
-  return { update: dt => { clothU.uT.value += dt; }, parterre, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  return { night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }
