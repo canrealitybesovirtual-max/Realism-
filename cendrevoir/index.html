@@ -5065,7 +5065,7 @@ function buildLightFX() {
         for (let x = 0; x < w; x++) { const u = ((x + 0.5) / w * 2 - 1) * 2.5, v = Math.round(255 * Math.exp(-0.5 * u * u) * (1 - Math.pow(Math.abs(u) / 2.5, 8))); for (let y = 0; y < h; y++) { const o = (y * w + x) * 4; im.data[o] = im.data[o + 1] = im.data[o + 2] = v; im.data[o + 3] = 255; } }
         c.putImageData(im, 0, 0);
     });
-    lobe.wrapS = lobe.wrapT = THREE.ClampToEdgeWrapping;
+    lobe.wrapS = lobe.wrapT = THREE.ClampToEdgeWrapping; lobe.encoding = THREE.LinearEncoding;   // a profile, not a colour: read as stored
     const rm = new THREE.MeshBasicMaterial({ color: 0xffb46a, map: lobe, vertexColors: true, side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 });
     LFX.refl = new THREE.Mesh(rg, rm); LFX.refl.frustumCulled = false; LFX.refl.renderOrder = 3; LFX.rows = ROWS; scene.add(LFX.refl);
 }
@@ -5126,24 +5126,26 @@ function lineClear(ax, ay, az, bx, by, bz, s0, s1) {
     }
     return true;
 }
-const _lfxX = new Float32Array(32);
+const _lfxX = new Float32Array(32), _lfxL = new Uint8Array(2);
+const lfxDelta = (x, D, E, h) => Math.atan2(E, x) - Math.atan2(h, D - x);       // eye's angle down minus lamp's angle up
 function stepLightFX() {
     if (!LFX.refl || LFX.refl.material.opacity <= 0) return;
-    const G = LFX.refl.geometry, pos = G.attributes.position.array, col = G.attributes.color.array, uv = G.attributes.uv.array;
-    const R = LFX.rows, cx = camera.position.x, cy = camera.position.y, cz = camera.position.z, wet = weatherOn;
-    let o = 0, oc = 0, ou = 0;
-    const delta = (x, D, E, h) => Math.atan2(E, x) - Math.atan2(h, D - x);       // eye's angle down minus lamp's angle up
+    LFX.refl.visible = weatherOn; if (!weatherOn) return;                         // a dry street mirrors nothing
+    const R = LFX.rows, cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+    if (cx === LFX.cx && cy === LFX.cy && cz === LFX.cz) return;                  // you have not moved: the strips have not either
+    LFX.cx = cx; LFX.cy = cy; LFX.cz = cz;
+    const G = LFX.refl.geometry, pos = G.attributes.position.array, col = G.attributes.color.array, delta = lfxDelta;
+    let o = 0, oc = 0;
     for (const L of LFX.spots) {
         const dx = L.x - cx, dz = L.z - cz, D = Math.hypot(dx, dz), E = cy - L.gy, h = L.h;
-        let ok = wet && D > 1.5 && D < 65 && E > 0.3 && h > 0.5;
+        let ok = D > 1.5 && D < 65 && E > 0.3 && h > 0.5;
         let ux = 0, uz = 0, sig = 0, my = 0;
         if (ok) {
             ux = dx / D; uz = dz / D;
             const xm = D * E / (E + h), mx = cx + ux * xm, mz = cz + uz * xm;           // the mirror point
             my = surfaceY(mx, mz);
             ok = Math.abs(my - L.gy) < 0.2 && heightAt(mx, mz) > -0.5                  // same level, not the canal
-                && lineClear(mx, my + 0.03, mz, L.x, L.gy + h, L.z, 0.35, 0.7)           // the lamp shines on it
-                && lineClear(cx, cy, cz, mx, my + 0.03, mz, 0.3, 0.35);                  // and you see it
+                && lineClear(mx, my + 0.03, mz, L.x, L.gy + h, L.z, 0.35, 0.7);          // the lamp shines on it (whether you see it: the depth test)
             // wet asphalt holds a smooth film; setts, flags and the square's paving are rougher (sigma: facet slope spread)
             sig = my > 0.04 && my < 0.06 ? 0.045 : 0.075;
             if (ok) {                                                                     // rows evenly spaced in the lobe
@@ -5156,10 +5158,11 @@ function stepLightFX() {
             }
         }
         for (let k = 0; k < R - 1; k++) {
-            if (!ok) { for (let j = 0; j < 18; j++) pos[o++] = 0; for (let j = 0; j < 18; j++) col[oc++] = 0; ou += 12; continue; }
+            if (!ok) { for (let j = 0; j < 18; j++) pos[o++] = col[oc++] = 0; continue; }
             for (let e = 0; e < 2; e++) {                                                 // the row's two ends of this quad
                 const x = _lfxX[k + e], R1 = Math.hypot(x, E), R2 = Math.hypot(D - x, h), s1 = E / R1, s2 = h / R2;
-                const px = cx + ux * x, pz = cz + uz * x, py = surfaceY(px, pz), lvl = Math.abs(py - my) < 0.12 ? 1 : 0;
+                const px = cx + ux * x, pz = cz + uz * x, py = surfaceY(px, pz), T = topAt(px, pz);
+                const lvl = _lfxL[e] = Math.abs(py - my) < 0.12 && !(T !== null && T > py + 0.6) ? 1 : 0;   // the mirror's own level, and out in the rain (not under a roof)
                 const w = 2.5 * sig * (s1 + s2) / (1 / R1 + 1 / R2);                     // half width: lateral tilt of 2.5 sigma
                 const tilt = delta(x, D, E, h) / 2, F = 0.02 + 0.98 * Math.pow(1 - (s1 + s2) / 2, 5);
                 // radiance of the smeared image: Fresnel x lobe / (4 cos(view)) x the lamp's light on the point
@@ -5168,10 +5171,11 @@ function stepLightFX() {
                 _lfxRow[e * 6] = px - vx; _lfxRow[e * 6 + 1] = y; _lfxRow[e * 6 + 2] = pz - vz;
                 _lfxRow[e * 6 + 3] = px + vx; _lfxRow[e * 6 + 4] = y; _lfxRow[e * 6 + 5] = pz + vz; _lfxI[e] = I;
             }
-            for (let q = 0; q < 18; q += 3) {                                           // two triangles: L0 R0 R1, L0 R1 L1
+            if (!_lfxL[0] || !_lfxL[1]) { for (let j = 0; j < 18; j++) pos[o++] = col[oc++] = 0; continue; }   // a row end off the level (a step, the wall to the water): no sheet across it
+            for (let q = 0; q < 18; q += 3) {                                           // two triangles: L0 R0 R1, L0 R1 L1 (u fixed at build)
                 const v = LFX_QUAD[q], e = LFX_QUAD[q + 1];
                 pos[o++] = _lfxRow[v]; pos[o++] = _lfxRow[v + 1]; pos[o++] = _lfxRow[v + 2];
-                col[oc++] = col[oc++] = col[oc++] = _lfxI[e]; uv[ou++] = LFX_QUAD[q + 2]; uv[ou++] = 0.5;
+                col[oc++] = col[oc++] = col[oc++] = _lfxI[e];
             }
         }
     }
@@ -5227,7 +5231,13 @@ function decRing(a, b, ai, bi, st, e = 2, n = 28, half = false) {
         const sweep = half ? Math.PI : Math.PI * 2, t0 = i / n * sweep, t1 = (i + 1) / n * sweep;   // half: only the +z side (light spilling out of a wall)
         const [x0, z0] = pt(t0, ai, bi), [x1, z1] = pt(t1, ai, bi), [X0, Z0] = pt(t0, a, b), [X1, Z1] = pt(t1, a, b);
         P.push(0, 0, 0, x1, 0, z1, x0, 0, z0); U.push(0, st, 0, st, 0, st);                                   // core
-        P.push(x0, 0, z0, x1, 0, z1, X1, 0, Z1, x0, 0, z0, X1, 0, Z1, X0, 0, Z0); U.push(0, st, 0, st, 1, st, 0, st, 1, st, 1, st);
+        const K = half ? 8 : 1, L = (p, q, f) => p + (q - p) * f;        // a spill crosses the kerb: in bands, each draped where it lies
+        for (let s = 0; s < K; s++) {
+            const f0 = s / K, f1 = (s + 1) / K;
+            P.push(L(x0, X0, f0), 0, L(z0, Z0, f0), L(x1, X1, f0), 0, L(z1, Z1, f0), L(x1, X1, f1), 0, L(z1, Z1, f1),
+                   L(x0, X0, f0), 0, L(z0, Z0, f0), L(x1, X1, f1), 0, L(z1, Z1, f1), L(x0, X0, f1), 0, L(z0, Z0, f1));
+            U.push(f0, st, f0, st, f1, st, f0, st, f1, st, f1, st);
+        }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
@@ -6853,6 +6863,7 @@ function applyMood(key) {
     if (rainSystem) rainSystem.material.color.setHex(0xb8c4cc).lerp(fc, 0.35).multiplyScalar(dk);
     mistSprites.forEach(s2 => s2.material.color.copy(fc).lerp(new THREE.Color(0xd3d9dd), 0.55).multiplyScalar(dk));
     smokePuffs.forEach(s2 => s2.material.color.setHex(0xc9ced2).lerp(fc, 0.3).multiplyScalar(dk));
+    if (LFX.splash) LFX.splash.m.material.color.setHex(0xc9d3da).lerp(fc, 0.35).multiplyScalar(dk);
     if (skyMesh) {
         skyMesh.material.uniforms.cTop.value.setHex(m.top);
         skyMesh.material.uniforms.cHorizon.value.setHex(m.horizon);
