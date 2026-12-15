@@ -261,6 +261,18 @@ for (const c of T.colliders) {
 // ---------------------------------------------------------------- interior doors (step 9): hinged leaves that swing in
 // Painted frame, a kick panel, a glass light and a brass push bar; a kinematic body follows the leaf. E / the trigger
 // opens or closes it; walking into a shut leaf pushes it open; the closer shuts it after you have gone. A shop bell rings.
+const LEAF_MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
+function mergeLeaf(g) {                                                   // a door leaf's boards, rails, panels and fittings baked into one mesh
+  const opaque = [], other = new Map();
+  for (const o of [...g.children]) { o.updateMatrix(); const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrix);
+    for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') geo.deleteAttribute(k);
+    if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
+    if (o.material.transparent) { if (!other.has(o.material)) other.set(o.material, []); other.get(o.material).push(geo); }
+    else { const c = o.material.color, n = geo.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); opaque.push(geo); }
+    g.remove(o); }
+  if (opaque.length) { const m = new THREE.Mesh(mergeGeometries(opaque), LEAF_MAT); m.castShadow = m.receiveShadow = true; g.add(m); }
+  for (const [mat, gs] of other) g.add(new THREE.Mesh(mergeGeometries(gs.map(q => { q.deleteAttribute('color'); return q; })), mat));
+}
 const LEAVES = [];
 let actx = null;
 function bell() {
@@ -306,6 +318,7 @@ for (const I of T.interiors) {
   }
   const base = Math.atan2(-L.along[1], L.along[0]);                       // local +x along the leaf, hinge to latch
   const sgn = Math.sign(Math.cos(base + 1) * L.inward[0] - Math.sin(base + 1) * L.inward[1]) || 1;   // the way that turns the latch inward
+  mergeLeaf(g);                                                            // one draw for the opaque parts (vertex colours), one for any glass
   g.position.set(...L.hinge); g.rotation.y = base; scene.add(g);
   const q0 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), base);
   const rb = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(...L.hinge).setRotation({ x: q0.x, y: q0.y, z: q0.z, w: q0.w }));

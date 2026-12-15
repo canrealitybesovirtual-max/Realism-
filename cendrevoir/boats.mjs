@@ -11,7 +11,9 @@ export function makeBoats(THREE, scene, P) {
   const Y = P.CANAL.yWater, list = [];
   const mat = addDetail(THREE, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 3, 0.9, 0.6);   // painted planking (CC0 scan)
   const glass = new THREE.MeshPhongMaterial({ color: 0x1d2a30, specular: 0x8899a0, shininess: 80, transparent: true, opacity: 0.85 });
-  const ropeM = new THREE.LineBasicMaterial({ color: 0xcfc6a8 }), ROPE = new THREE.Color(0xcfc6a8);   // unlit lines: tinted by the light each frame (light())
+  const ropeM = new THREE.LineBasicMaterial({ color: 0xcfc6a8 }), ROPE = new THREE.Color(0xcfc6a8);
+  const ROPE_P = new Float32Array(64 * 60), ROPE_A = new THREE.BufferAttribute(ROPE_P, 3), ropeG = new THREE.BufferGeometry(); ropeG.setAttribute('position', ROPE_A);
+  const ropeL = new THREE.LineSegments(ropeG, ropeM); ropeL.frustumCulled = false; scene.add(ropeL); let ropeN = 0;   // unlit lines: tinted by the light each frame (light())
   for (const B of P.BOATS) {
     const geo = buildBoat(THREE, B), g = new THREE.Group();
     const m = new THREE.Mesh(geo.hull, mat); m.castShadow = true; m.receiveShadow = true; g.add(m);
@@ -20,8 +22,8 @@ export function makeBoats(THREE, scene, P) {
     // mooring lines: from the cleats (local, x along the boat) to the bollard heads, each sagging
     const lines = (B.lines || []).map(([bx, sd], k) => {
       const bol = [bx, -3.2 + 0.4, sd * (P.CANAL.water + 0.45)], c0 = geo.cleats[k % geo.cleats.length], cleat = [c0[0], c0[1], Math.abs(c0[2]) * sd * B.dir];
-      const pts = new Float32Array(11 * 3), lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(pts, 3));
-      const l = new THREE.Line(lg, ropeM); l.frustumCulled = false; scene.add(l); return { bol, cleat, pts, lg };
+      const off = ropeN++ * 60, pts = ROPE_P.subarray(off, off + 60);      // 10 segments in the shared rope buffer (one draw for all lines)
+      const lg = { attributes: { position: ROPE_A }, setDrawRange: () => { pts.fill(0); ROPE_A.needsUpdate = true; } }; return { bol, cleat, pts, lg };
     });
     list.push({ B, g, lines, x: B.x, z: B.z, yaw: g.rotation.y, len: B.len, beam: B.beam, F: geo.F, ph: (B.x * 0.37) % 6.28, heave: 0, free: false });
   }
@@ -41,7 +43,7 @@ export function makeBoats(THREE, scene, P) {
     b.g.updateMatrixWorld();
     for (const L of b.lines) {
       V.set(...L.cleat).applyMatrix4(b.g.matrixWorld); const [x1, y1, z1] = L.bol, d = Math.hypot(x1 - V.x, z1 - V.z), sag = 0.08 + d * 0.06;
-      for (let i = 0; i <= 10; i++) { const s = i / 10, q = L.pts; q[i * 3] = V.x + (x1 - V.x) * s; q[i * 3 + 1] = V.y + (y1 - V.y) * s - sag * 4 * s * (1 - s); q[i * 3 + 2] = V.z + (z1 - V.z) * s; }
+      for (let i = 0; i < 20; i++) { const s = ((i + 1) >> 1) / 10, q = L.pts; q[i * 3] = V.x + (x1 - V.x) * s; q[i * 3 + 1] = V.y + (y1 - V.y) * s - sag * 4 * s * (1 - s); q[i * 3 + 2] = V.z + (z1 - V.z) * s; }   // segment pairs
       L.lg.attributes.position.needsUpdate = true;
     }
   }
