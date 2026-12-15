@@ -527,5 +527,27 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
         transformed += normal * sw * 0.22 * aHang * aHang; transformed.y += abs(sw) * 0.08 * aHang * aHang;`); };
     cm.customProgramCacheKey = () => 'cloth1';
     const cmesh = new THREE.Mesh(cg, cm); cmesh.castShadow = true; cmesh.receiveShadow = true; cmesh.frustumCulled = false; scene.add(cmesh); }
-  return { clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+
+  // hanging baskets on the quay lamp standards: a scrolled iron bracket at 2.9 m, a moss-lined wire basket, geraniums with trailing stems
+  const baskets = (P.LAMPS ?? []).filter(l => l.kind === 'quay').map((l, i) => ({ x: l.p[0], z: l.p[1], y: P.terrainY(l.p[0], l.p[1]), s: l.p[1] > 0 ? 1 : -1, c: hs(l.p[0], i) < 0.55 ? '#e0392f' : hs(i, l.p[0]) < 0.5 ? '#ec84a2' : '#f2ece6' }));
+  if (baskets.length) {
+    const bx = 0.5, by = 2.62;                                   // basket centre off the post, rim height
+    const brk = mergeGeometries([new THREE.BoxGeometry(0.48, 0.03, 0.03).translate(0.3, 2.95, 0), new THREE.BoxGeometry(0.03, 0.03, 0.03).translate(0.08, 2.95, 0),
+      new THREE.BoxGeometry(0.36, 0.022, 0.022).rotateZ(0.62).translate(0.22, 2.84, 0), new THREE.TorusGeometry(0.06, 0.009, 4, 10, Math.PI * 1.5).translate(0.44, 3.01, 0),
+      ...[0, 2.09, 4.19].map(a => new THREE.CylinderGeometry(0.004, 0.004, 0.36, 3).translate(0, -0.18, 0).rotateZ(Math.cos(a) * 0.5).rotateX(Math.sin(a) * 0.5).translate(bx, 2.95, 0)),
+      new THREE.SphereGeometry(0.21, 10, 5, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(1, 0.75, 1).translate(bx, by, 0)].map(g => g.index ? g.toNonIndexed() : g));
+    const basketMat = new THREE.MeshLambertMaterial({ color: 0x3a3226, side: THREE.DoubleSide });
+    const trail = mergeGeometries(Array.from({ length: 12 }, (_, k) => { const a = k / 12 * 6.283 + R(k, 41) * 0.4, len = 0.18 + R(k, 42) * 0.2, g = cell(new THREE.PlaneGeometry(0.11, len, 1, 3), 1), p = g.attributes.position;
+      for (let j = 0; j < p.count; j++) { const t = (len / 2 - p.getY(j)) / len; p.setXYZ(j, p.getX(j), -t * len, 0.02 + t * t * 0.06); }
+      g.rotateY(-a + Math.PI / 2); g.translate(Math.cos(a) * 0.2, 0.02, Math.sin(a) * 0.2); return g; }).map(g => g.toNonIndexed()));
+    const tn = trail.attributes.normal, tp = trail.attributes.position; for (let i = 0; i < tn.count; i++) { const v = new THREE.Vector3(tp.getX(i), 0.3, tp.getZ(i)).normalize(); tn.setXYZ(i, v.x, v.y, v.z); }
+    const bPlace = (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.s > 0 ? 0 : Math.PI); ss.setScalar(1); };
+    const atB = (t, pp, qq, ss) => { const ax = t.s > 0 ? bx : -bx; pp.set(t.x + ax, t.y + by - 0.42, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), hs(t.x, 3) * 6.28); ss.setScalar(1.15); };
+    inst(brk, basketMat, baskets, bPlace, null);
+    inst(plantGeo.gera, plantMat, baskets, atB, (t, c) => c.setRGB(0.9, 0.95, 0.85));
+    inst(flowerGeo, plantMat, baskets, atB, (t, c) => c.set(t.c), false);
+    inst(flowerGeo, plantMat, baskets, (t, pp, qq, ss) => { atB(t, pp, qq, ss); pp.y -= 0.2; ss.set(1.5, 1.1, 1.5); qq.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 1.3)); }, (t, c) => c.set(t.c), false);
+    inst(trail, plantMat, baskets, (t, pp, qq, ss) => { atB(t, pp, qq, ss); pp.y += 0.44; ss.setScalar(1); }, (t, c) => c.setRGB(0.85, 0.92, 0.8), false);
+  }
+  return { baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }
