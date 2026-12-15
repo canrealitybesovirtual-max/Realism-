@@ -4293,3 +4293,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Le Grand Val (ilot-o-e2.0): eight tables laid for four in white cloths with candles and roses (dining option laid), fireplace, wine wall, maitre d desk.
 - Quincaillerie Baumann (ilot-e-n.3): drawer wall, shelves and gondolas of hardware (goods 'hardware': paint tins, boxes of nails, rope coils, brushes), long counter, ladder.
 - Jouets du Val (ilot-e-w1.0): shelves and a gondola of toys (goods 'toys': teddies, boxed games, trains, balls, tops), a rocking horse in the window (new 'rockinghorse'), globe, counter.
+- Cinema Le Rex foyer (ilot-e-s.1): red carpet, velvet ropes, ticket counter behind glass, sweets counter, film posters (frame pics poster, poster2), benches, SALLE 1 / SALLE 2 doors.

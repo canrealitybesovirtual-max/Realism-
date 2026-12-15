@@ -92,6 +92,7 @@ export const ROUTES = (() => {
     ['into the chocolatier to the praline counter', [92.9, 18.7], [[92.9, 22], [92.9, 23.5], [92.6, 24.6]], [0.05, 0.6]],
     ["into the barber's past the chairs to the till", [-13.7, -65], [[-17, -64.7], [-18.4, -64.7], [-20, -64.6], [-21.6, -63.8]], [0.05, 0.6]],
     ['into the gallery round the bench to the desk', [-76.3, 39.3], [[-73, 39.3], [-71.6, 39.3], [-70, 37.9], [-67.1, 37.9]], [0.05, 0.6]],
+    ["into the cinema foyer along the red carpet to the ticket counter", [49.6, 74.3], [[49.6, 71.0], [49.6, 69.6], [49.6, 67.0], [49.6, 64.4]], [0.05, 0.6]],
     ["into the toy shop past the shelves to the counter", [4.7, 42.5], [[8.0, 42.5], [9.4, 42.5], [13.0, 42.1], [14.4, 40.5]], [0.05, 0.6]],
     ["into the hardware shop between the gondolas to the counter", [51.0, 18.7], [[51.0, 22.0], [51.0, 23.4], [51.1, 26.2], [51.4, 27.8]], [0.05, 0.6]],
     ["into Le Grand Val between the tables to the maitre d desk", [-4.7, 63.0], [[-8.0, 63.0], [-9.4, 63.0], [-11.3, 63.0], [-14.8, 63.4], [-15.2, 65.0]], [0.05, 0.6]],
