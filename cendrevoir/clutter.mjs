@@ -573,6 +573,34 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     inst(hang, plantMat, bboxes, bPl, (t, c) => c.setRGB(0.85, 0.92, 0.8), false);
   }
 
+
+  // ------------------------------------------------ ivy hanging down the quay walls from the parapet toward the wharf
+  // Dark evergreen curtains 2-5 m wide, densest under the coping, a ragged hem 0.8-2.6 m down; clear of the stairs,
+  // the wharf doors, the lifebuoys and the bridges.
+  const IV = document.createElement('canvas'); IV.width = IV.height = 64; const ig = IV.getContext('2d');
+  for (let i = 0; i < 80; i++) { const x = 4 + R(i, 91) * 56, y = 4 + R(i, 92) * 56, k = R(i, 93), c = k < 0.45 ? [34, 62 + R(i, 94) * 20, 30] : k < 0.8 ? [48, 84 + R(i, 94) * 22, 38] : [70, 96, 46];
+    ig.save(); ig.translate(x, y); ig.rotate(R(i, 95) * 6.28); ig.fillStyle = `rgb(${c.map(v => v | 0)})`;
+    for (const a of [-1.1, -0.55, 0, 0.55, 1.1]) { ig.beginPath(); ig.ellipse(Math.sin(a) * 2.6, -Math.cos(a) * 2.6, 1.9, 3.2 - Math.abs(a), a, 0, 6.283); ig.fill(); }
+    ig.strokeStyle = 'rgba(200,210,170,0.35)'; ig.beginPath(); ig.moveTo(0, 0); ig.lineTo(0, -3); ig.stroke(); ig.restore(); }
+  const ivTex = new THREE.CanvasTexture(IV); ivTex.magFilter = THREE.NearestFilter; ivTex.colorSpace = THREE.SRGBColorSpace;
+  const ivGeo = [], ivy = [], CW = P.CANAL, yWh = CW.yWharf;
+  const ivBlock = (x, sd) => (P.STAIRS ?? []).some(st => st.side === sd && Math.abs(x - st.xs) < 8.5) || (P.BRIDGES ?? []).some(b => Math.abs(x - b.x) < b.w / 2 + 2.5)
+    || (P.DOORS ?? []).some(d => d.level === 'wharf' && Math.sign(d.p[1]) === sd && Math.abs(d.p[0] - x) < 3) || (P.PROPS ?? []).some(pp => pp.m === 'lifebuoy' && Math.sign(pp.p[1]) === sd && Math.abs(pp.p[0] - x) < 1.3);
+  for (let x = CW.wharfX[0] + 4; x < CW.wharfX[1] - 4; x += 1) for (const sd of [-1, 1]) {
+    if (hs(x * 0.37, sd * 5.1) > 0.09 || ivy.some(q => q[1] === sd && Math.abs(q[0] - x) < 16)) continue;
+    const W = 2 + hs(x, sd + 3) * 3; if ([-W / 2, 0, W / 2].some(dx => ivBlock(x + dx, sd))) continue;
+    const zf = sd * (CW.wharf - 0.03), nz = -sd, n0 = ivGeo.length;
+    for (let dx = -W / 2; dx <= W / 2; dx += 0.18) for (let d = 0.05; d < 2.8; d += 0.18) {
+      const u = dx / (W / 2), hem = (0.8 + 1.8 * hs(Math.round(dx * 4), x)) * (0.6 + 0.4 * Math.cos(u * 1.4));   // a ragged hem, longer in the middle
+      if (d > hem || hs(dx * 11.3 + x, d * 7.1) > 0.92 - 0.45 * (d / hem)) continue;
+      const xj = x + dx + (hs(d, dx) - 0.5) * 0.12, yj = -0.05 - d + (hs(dx, d + 1) - 0.5) * 0.12;
+      if (yj < yWh + 0.3) continue;
+      const g = new THREE.PlaneGeometry(0.3, 0.3), o = 0.02 + hs(xj, yj) * 0.07; g.rotateZ(hs(yj, xj) * 6.28); g.rotateX(-(hs(xj + 2, yj) * 0.5)); g.rotateY(nz > 0 ? 0 : Math.PI);
+      const nn = g.attributes.normal; for (let i = 0; i < nn.count; i++) nn.setXYZ(i, 0, 0.45, nz * 0.8);
+      ivGeo.push(g.translate(xj, yj, zf + nz * o).toNonIndexed()); }
+    if (ivGeo.length > n0) ivy.push([x, sd, +W.toFixed(1)]);
+  }
+  if (ivGeo.length) { const im2 = new THREE.Mesh(mergeGeometries(ivGeo), new THREE.MeshLambertMaterial({ map: ivTex, alphaTest: 0.5, side: THREE.DoubleSide })); im2.receiveShadow = true; scene.add(im2); }
   // brown tourist finger-signs (France: white lettering on brown for monuments) clamped to lamp standards, 2.0-2.5 m up,
   // each blade pointing straight at its place; text on both faces from one canvas atlas
   const DEST = [['Église Saint-Val', 36, -89], ['Belvédère', 0, -108], ['Écluse', 100, 0], ['Musée de la Villa Jaune', 0, 88], ['Place du Marché', 70, -55], ['Location de barques', -32, -8], ['Cour de la Fontaine', -37, -45], ['Cour du Puits', -97, -58]];
@@ -604,5 +632,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     const sm = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: sTex, side: THREE.DoubleSide })); sm.castShadow = true; scene.add(sm);
     inst(new THREE.BoxGeometry(0.05, 0.12, 0.17), lam(0x1c1c1e), cPos, (t, pp, qq, ss) => { pp.set(t[0], t[1], t[2]); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -t[3]); ss.setScalar(1); }, null);   // the clamp on the post
   }
-  return { signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  return { ivy, signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }
