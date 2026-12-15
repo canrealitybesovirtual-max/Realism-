@@ -4108,3 +4108,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: lit windows in the valley villages and farms (headset check needed)
 - valley.mjs house() records windows on both long walls (a bay every ~3.2 m, a floor every 2.8 m; out.wins: position, wall normal, seed) for the village and farm houses (not barns): 944 windows. makeValley draws them as one additive Points mesh: two in three lived in, each lit at dusk by its own threshold, to bed 22:00-24:00, up 06:00-07:50, one in eight a flickering TV blue; dark when the wall faces away, dimmer with distance, swallowed by mist (weather.mjs calls VALLEY.setFog). VALLEY.update from index.html each frame. test.mjs checks the count and NaN.
+
+## Cendrevoir: close-up flaw pass 1
+- Canal mist (vibes.mjs) only shows when the air is cool and still (weather.mjs setCanalMist: mist level x1.6 + 0.6 x night + drizzle; 0 on a clear afternoon) and thins when seen edge-on (it built up into a bright white band along the canal seen from the wharf).
+- The Ruelle de l'Eglise starts at x 18: the strip between the Belvedere bank and the church lane was back-garden grass, so the square's paving stopped in a hard edge in the grass.
+- The lockside (x past the wharves, 5-8.6 m out) is paved: no street covered it, so it was drawn as garden grass.
+- Cour de la Fontaine: a real wall fountain (plinth, hollow trough with water, coping, stele with cornice and cap, sandstone plaque, iron spout and pipe, the stream); it was two plain blocks.
+- Street plaques keep 0.6 m from a plot's corner (they could hang 2 cm past it).

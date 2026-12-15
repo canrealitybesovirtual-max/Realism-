@@ -74,7 +74,7 @@ export function makeFurniture(THREE, scene, P, T) {
   const obbHit = (o, x, z) => {                       // nearest point on a plot's outline and its outward normal
     const dx = x - o.cx, dz = z - o.cz; let a = dx * o.ux + dz * o.uz, b = -dx * o.uz + dz * o.ux;
     const ea = o.hw - Math.abs(a), eb = o.hd - Math.abs(b); let na = 0, nb = 0;
-    if (Math.abs(a) > o.hw || Math.abs(b) > o.hd) { const ca = Math.max(-o.hw, Math.min(o.hw, a)), cb = Math.max(-o.hd, Math.min(o.hd, b)); if (Math.abs(ca) === o.hw && Math.abs(a) > o.hw) na = Math.sign(a); else nb = Math.sign(b); a = ca; b = cb; if (na && Math.abs(b) > o.hd - 0.4) b = Math.sign(b) * (o.hd - 0.4); if (nb && Math.abs(a) > o.hw - 0.4) a = Math.sign(a) * (o.hw - 0.4); }
+    if (Math.abs(a) > o.hw || Math.abs(b) > o.hd) { const ca = Math.max(-o.hw, Math.min(o.hw, a)), cb = Math.max(-o.hd, Math.min(o.hd, b)); if (Math.abs(ca) === o.hw && Math.abs(a) > o.hw) na = Math.sign(a); else nb = Math.sign(b); a = ca; b = cb; if (na && Math.abs(b) > o.hd - 0.6) b = Math.sign(b) * (o.hd - 0.6); if (nb && Math.abs(a) > o.hw - 0.6) a = Math.sign(a) * (o.hw - 0.6); }
     else if (ea < eb) { na = Math.sign(a); a = na * o.hw; } else { nb = Math.sign(b); b = nb * o.hd; }
     const px = o.cx + a * o.ux - b * o.uz, pz = o.cz + a * o.uz + b * o.ux, nx = na * o.ux - nb * o.uz, nz = na * o.uz + nb * o.ux;
     return { px, pz, nx, nz, d: Math.hypot(px - x, pz - z) };

@@ -52,7 +52,8 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
   }
   // the time of day (step 10e): where the sun is and how strong; the birds' busyness
   const DAY = { sunK: 1, birdK: 1 }, _L2 = new THREE.Vector3();
-  function setFogSun(k) { DAY.fogSun = k; }                  // weather.mjs: mist and cloud dim the sun shafts
+  function setFogSun(k) { DAY.fogSun = k; }
+  function setCanalMist(k) { U.uMist.value = k; }            // weather.mjs: 0 a clear afternoon .. 1 dawn fog
   function setDay(sunDir, sunK, birdK, light = 1) {
     sunK *= DAY.fogSun ?? 1;
     DAY.sunK = sunK; DAY.birdK = birdK; U.uLight.value = light;
@@ -96,7 +97,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
 
   // ------------------------------------------------ outdoors: chimney smoke, falling leaves and leaf drifts, canal mist
   const WIND = new THREE.Vector3(0.55, 0, -0.18);                                 // from the west-south-west, as the weather
-  const U = { uTime: { value: 0 }, uHalfH: { value: 300 }, uWind: { value: WIND }, uLight: { value: 1 } };
+  const U = { uTime: { value: 0 }, uHalfH: { value: 300 }, uWind: { value: WIND }, uLight: { value: 1 }, uMist: { value: 0.5 } };
   let seed2 = 11; const rn = () => (seed2 = (seed2 * 16807) % 2147483647) / 2147483647;
   {
     const org = [], ph = [];
@@ -161,10 +162,11 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
     const w = P.TOWN.x1 - P.TOWN.x0, m = new THREE.Mesh(new THREE.PlaneGeometry(w, 2 * P.CANAL.water - 0.6).rotateX(-Math.PI / 2).translate((P.TOWN.x0 + P.TOWN.x1) / 2, y, 0),
       new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide }));
     m.material.onBeforeCompile = s => {                                         // thins out close to you (it is only a haze), lit by the day
-      s.uniforms.uLight = U.uLight;
-      s.vertexShader = 'varying float vMD;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vMD = -mvPosition.z;');
-      s.fragmentShader = 'uniform float uLight; varying float vMD;\n' + s.fragmentShader.replace('#include <opaque_fragment>',
-        '#include <opaque_fragment>\n gl_FragColor.a *= smoothstep(3.0, 16.0, vMD); gl_FragColor.rgb *= 0.25 + 0.75 * uLight;');
+      s.uniforms.uLight = U.uLight; s.uniforms.uMist = U.uMist;
+      s.vertexShader = 'varying float vMD; varying vec3 vMW;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vMD = -mvPosition.z; vMW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      // only when the air is cool and still (weather.mjs: mist level, dusk to morning); a sheet seen edge-on would pile up into a bright band, so it thins at grazing angles
+      s.fragmentShader = 'uniform float uLight, uMist; varying float vMD; varying vec3 vMW;\n' + s.fragmentShader.replace('#include <opaque_fragment>',
+        '#include <opaque_fragment>\n vec3 vd = cameraPosition - vMW; gl_FragColor.a *= smoothstep(3.0, 16.0, vMD) * uMist * smoothstep(0.05, 0.35, abs(vd.y) / length(vd)); gl_FragColor.rgb *= 0.25 + 0.75 * uLight;');
     };
     m.renderOrder = 4; group.add(m); return { t, sp };
   });
@@ -386,5 +388,5 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
     for (let k = 0; k < 9; k++) { const at = t + k * 0.11, o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'square'; o.frequency.value = 1400 + (k % 2) * 300;
       g.gain.setValueAtTime(lvl * 0.25, at); g.gain.exponentialRampToValueAtTime(0.001, at + 0.04); o.connect(g).connect(S.fx); o.start(at); o.stop(at + 0.05); }
   }
-  return { audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo, quack, splash, bump, creak, roar, clank, setDay, setFogSun, ring };
+  return { audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo, quack, splash, bump, creak, roar, clank, setDay, setFogSun, setCanalMist, ring };
 }

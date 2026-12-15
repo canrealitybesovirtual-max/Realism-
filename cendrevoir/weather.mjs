@@ -168,7 +168,7 @@ export function makeWeather(THREE, o) {
     sun.intensity *= sunK; sun.shadow.intensity = 0.25 + 0.75 * sunK;
     hemi.intensity *= 1 + 0.12 * k; hemi.color.lerp(grey, 0.35 * Math.max(k, rk));
     wu.uSunCol.value.multiplyScalar(sunK); wu.uSkyHor.value.lerp(scene.fog.color, k); wu.uSkyTop.value.lerp(scene.fog.color, Math.min(1, k * 1.2 + rk * 0.4));
-    vibes?.setFogSun?.(sunK);
+    vibes?.setFogSun?.(sunK); vibes?.setCanalMist?.(Math.min(1, k * 1.6 + 0.6 * nightK + 0.3 * rk));
     if (o.day) { const c = (1 - rk) * (1 - sm(0.05, 0.45, k)); o.day.stars.material.opacity *= c; o.day.disc.material.opacity *= c; }   // no stars or sun disc through cloud or thick mist
     // the sky veil, the hills, the lamps and windows
     VU.uCol.value.copy(scene.fog.color); VU.uK.value = Math.min(1, k * 1.25 + rk * 0.7); veil.visible = VU.uK.value > 0.003;

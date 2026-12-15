@@ -94,6 +94,7 @@ const inCanal = (x, z) => Math.abs(z) < (x < CANAL.wharfX[1] ? CANAL.wharf : CAN
 const inParkMesh = (x, z) => x > PARK.x0 && x < PARK.x1 && z > PARK.z0 - 1.2 && z < PARK.z1;
 function surfaceAt(x, z, plots) {
   if (inParkMesh(x, z) || inCanal(x, z)) return SURF.none;
+  if (x >= CANAL.wharfX[1] && Math.abs(z) < CANAL.wharf) return SURF.setts;          // the lockside: the quays come down to the chamber's coping
   for (const s of P.SPACES) if (s.kind !== 'park' && P.inRect(s.rect, x, z)) return SURF[s.surface];
   for (const w of P.WAYS) if (P.inWay(w, x, z)) return SURF.setts;
   for (const p of plots) if (P.inObb(p, x, z, 0.3)) return SURF.setts;      // under buildings (hidden)
@@ -540,8 +541,22 @@ function buildFeatures(A, cols, doors, plots) {
       }
       cols.push({ t: 'cyl', c: [f.x, f.h / 2, f.z], r: f.r, hh: f.h / 2, tag: 'well' });
     } else if (f.kind === 'fountain') {
-      abox(A, 'stone', f.x - f.d / 2, f.z - f.w / 2, f.x + f.d / 2, f.z + f.w / 2, 0, f.h, WHITE, 'tnsew');
-      abox(A, 'stone', f.x - f.d / 2, f.z - 0.5, f.x - f.d / 2 + 0.3, f.z + 0.5, f.h, 2.2, WHITE, 'tnse');
+      // a wall fountain as in any Alsace court: a stone trough (hollow, holding water), a stele with a cornice against the
+      // wall, a sandstone plaque, an iron spout and the stream falling into the trough
+      const x0 = f.x - f.d / 2, x1 = f.x + f.d / 2, z0 = f.z - f.w / 2, z1 = f.z + f.w / 2, t = 0.16, sx = x0 + 0.3, yw = f.h - 0.12;
+      abox(A, 'stone', x0, z0 - 0.04, x1 + 0.04, z1 + 0.04, 0, 0.12, WHITE, 'tnse');                         // plinth
+      abox(A, 'stone', x1 - t, z0, x1, z1, 0.12, f.h, WHITE, 'tnsew'); abox(A, 'stone', sx, z0, x1 - t, z0 + t, 0.12, f.h, WHITE, 'tnsew');
+      abox(A, 'stone', sx, z1 - t, x1 - t, z1, 0.12, f.h, WHITE, 'tnsew'); abox(A, 'stone', sx, z0 + t, x1 - t, z1 - t, 0.12, 0.3, WHITE, 't');
+      abox(A, 'stone', x1 - t - 0.02, z0 - 0.02, x1 + 0.03, z1 + 0.02, f.h, f.h + 0.06, WHITE, 'tnsew');             // coping on the front rim
+      A.quad('water', [sx, yw, z0 + t], [sx, yw, z1 - t], [x1 - t, yw, z1 - t], [x1 - t, yw, z0 + t], WHITE, UP);
+      abox(A, 'stone', x0, z0, sx, z1, 0.12, f.h, WHITE, 'tnse');                                                   // the trough's back against the wall
+      abox(A, 'stone', x0, f.z - 0.5, sx, f.z + 0.5, f.h, 2.2, WHITE, 'tnse');                                      // stele
+      abox(A, 'stone', x0, f.z - 0.58, sx + 0.08, f.z + 0.58, 2.2, 2.32, WHITE, 'tnse');                            // cornice
+      abox(A, 'stone', x0, f.z - 0.42, sx + 0.03, f.z + 0.42, 2.32, 2.5, WHITE, 'tnse');                            // cap
+      abox(A, 'sandstone', sx, f.z - 0.3, sx + 0.025, f.z + 0.3, 1.35, 1.9, WHITE, 'tnse');                         // the plaque
+      abox(A, 'metal', sx, f.z - 0.11, sx + 0.04, f.z + 0.11, 1.0, 1.22, WHITE, 'tnse');                            // spout rose
+      abox(A, 'metal', sx, f.z - 0.025, sx + 0.26, f.z + 0.025, 1.08, 1.13, WHITE, 'tnse');                         // the pipe
+      abox(A, 'water', sx + 0.24, f.z - 0.012, sx + 0.27, f.z + 0.012, yw, 1.09, WHITE, 'nsew');                    // the stream
       colABox(cols, f.x - f.d / 2, f.z - f.w / 2, f.x + f.d / 2, f.z + f.w / 2, 0, f.h, 'fountain');
     } else if (f.kind === 'railing') {
       if (!f.gap) { railing(A, cols, f.a[0], f.a[1], f.b[0], f.b[1], 0, 0, f.h); continue; }

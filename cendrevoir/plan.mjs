@@ -86,7 +86,7 @@ export const SPACES = [
   { id: 'cimetiere', name: 'The old churchyard', kind: 'garden', surface: 'grass', rect: [38, -121, 100, -110], fenced: true },
   { id: 'place-petrin', name: 'Le Petrin Square', kind: 'square', surface: 'setts', rect: [-16, -104, 36, -35], faces: 'eglise' },
   { id: 'place-marche', name: 'Place du Marche', kind: 'square', surface: 'setts', rect: [36, -74, 104, -35] },
-  { id: 'ruelle-eglise', name: 'Ruelle de l\'Eglise', kind: 'lane', surface: 'setts', rect: [36, -122.2, 104, -104] },
+  { id: 'ruelle-eglise', name: 'Ruelle de l\'Eglise', kind: 'lane', surface: 'setts', rect: [18, -122.2, 104, -104] },
   { id: 'cour-fontaine', name: 'Cour de la Fontaine', kind: 'court', surface: 'flags', rect: [-44, -55, -30, -35] },
   { id: 'cour-du-puits', name: 'Old Well Court', kind: 'court', surface: 'flags', rect: [-104, -65, -90, -51] },
   { id: 'cour-ouest', name: 'Cour Ouest', kind: 'court', surface: 'flags', rect: [-44, 35, -21, 58] },
