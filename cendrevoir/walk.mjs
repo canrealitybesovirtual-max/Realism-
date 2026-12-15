@@ -86,6 +86,12 @@ export const ROUTES = (() => {
     ['into Le Velours past the armchairs to the bar', [-39.5, 18.8], [[-39.5, 21.3], [-39.5, 23.0], [-37.0, 24.0], [-37.0, 28.4]], [0.05, 0.6]],
     ['into Le Cercle past the billiards to the bar', [4.7, 63], [[7.3, 63], [9.0, 63], [9.5, 66.0], [10.5, 69.4]], [0.05, 0.6]],
     ["into L'Orangerie between the rattan chairs to the counter", [52.46, 77.8], [[52.46, 80.3], [52.46, 82.0], [52.4, 85.5], [54.5, 85.9]], [0.05, 0.6]],
+    ['into the Librairie du Pont between the book tables to the counter', [76.3, 57.4], [[73.0, 57.4], [71.6, 57.4], [69.7, 57.4], [69.4, 58.6], [67.8, 58.6]], [0.05, 0.6]],
+    ['into the antiques shop past the table case to the bureau', [13, 18.7], [[13, 22], [13, 23.5], [12.9, 25], [12.8, 27.8], [14.5, 28.0]], [0.05, 0.6]],
+    ['into the tabac-presse past the magazines to the counter', [-71, -18.7], [[-71, -22], [-71, -23.5], [-71.9, -25.5], [-71.9, -26.7]], [0.05, 0.6]],
+    ['into the chocolatier to the praline counter', [92.9, 18.7], [[92.9, 22], [92.9, 23.5], [92.6, 24.6]], [0.05, 0.6]],
+    ["into the barber's past the chairs to the till", [-13.7, -65], [[-17, -64.7], [-18.4, -64.7], [-20, -64.6], [-21.6, -63.8]], [0.05, 0.6]],
+    ['into the gallery round the bench to the desk', [-76.3, 39.3], [[-73, 39.3], [-71.6, 39.3], [-70, 37.9], [-67.1, 37.9]], [0.05, 0.6]],
   ];
 })();
 

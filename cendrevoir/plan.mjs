@@ -315,6 +315,12 @@ export const DOORS = [
   { id: 'velours', name: 'Le Velours (piano bar)', p: [-39.5, 21], n: N, kind: 'shop' },
   { id: 'cercle', name: 'Le Cercle (club lounge)', p: [7, 63], n: Wd, kind: 'shop' },
   { id: 'orangerie', name: "L'Orangerie (garden lounge)", p: [52.5, 80], n: N, kind: 'shop' },
+  { id: 'librairie', name: 'Librairie du Pont (bookshop)', p: [74, 57.4], n: E, kind: 'shop' },
+  { id: 'antiquaire', name: 'Antiquites (antiques)', p: [13, 21], n: N, kind: 'shop' },
+  { id: 'tabac', name: 'Tabac-presse', p: [-71, -21], n: S, kind: 'shop' },
+  { id: 'chocolatier', name: 'Chocolatier', p: [92.9, 21], n: N, kind: 'shop' },
+  { id: 'coiffeur', name: 'Salon de coiffure (barber)', p: [-16, -65], n: E, kind: 'shop' },
+  { id: 'galerie', name: "Galerie d'art (gallery)", p: [-74, 39.3], n: Wd, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -775,6 +781,128 @@ INTERIORS.push({
     { k: 'board', s: 4.79, d: 3.4, y: 1.5, w: 1.0, h: 0.8, face: '-s', cell: 15 },
   ],
 });
+// Six more shops in the empty shopfronts.
+// La Librairie du Pont (rue de l'Ecluse): oak shelves to the ceiling with a rolling ladder, display tables of new books,
+// a reading corner with an armchair and a lamp, the counter at the back.
+INTERIORS.push({
+  id: 'librairie', type: 'shop', plot: 'ecluse-w.2', door: 'librairie', name: 'Librairie du Pont', wall: 0.3, hinge: -1, back: 9.0,
+  floor: 'i_boards', wallCol: '#e6dcc4', ceilCol: '#efe6d2', dado: 'panel', wainscot: 0.9, beams: { step: 1.2, w: 0.16, h: 0.18 }, lampKind: 'shade', lampDrop: 0.8, lampK: 0.5,
+  lamps: [[-1.4, 3.4], [1.5, 3.4], [1.8, 6.9], [-2.9, 7.6]],
+  doors: [{ wall: 'back', s: -1.6, w: 0.85, h: 2.05, sign: 'PRIVE' }],
+  fit: [
+    { k: 'bookcase', s: -4.28, d: 4.6, w: 6.0, dp: 0.34, h: 2.7, face: '+s', ladder: 1.0 },
+    { k: 'bookcase', s: 4.28, d: 4.0, w: 4.8, dp: 0.34, h: 2.7, face: '-s' },
+    { k: 'bookcase', s: 1.5, d: 8.83, w: 4.6, dp: 0.34, h: 2.7, face: '-d' },
+    { k: 'booktable', s: -1.5, d: 3.4, w: 1.4, dp: 0.9, h: 0.78, face: '-d' },
+    { k: 'booktable', s: 1.6, d: 3.4, w: 1.4, dp: 0.9, h: 0.78, face: '-d' },
+    { k: 'booktable', s: 0, d: 5.4, w: 1.2, dp: 0.8, h: 0.78, face: '-d' },
+    { k: 'counter', s: 2.2, d: 7.0, w: 2.2, dp: 0.6, h: 0.95, face: '-d', top: 'oak', col: '#3a4a3a', on: [['books', -0.6], ['till', 0.6], ['bags', 0.2]] },
+    { k: 'rug', s: -2.9, d: 7.5, w: 1.8, dp: 1.6, face: '-d', col: '#6a2a22' },
+    { k: 'armchair', s: -2.8, d: 7.8, w: 0.82, dp: 0.82, h: 0.86, face: '-d', col: '#5a3a2a' },
+    { k: 'flamp', s: -3.75, d: 8.4, w: 0.4, dp: 0.4, h: 1.6, face: '-d' },
+    { k: 'frame', s: 4.44, d: 7.6, y: 1.5, w: 1.0, h: 0.7, face: '-s', pic: 'canal' },
+  ],
+});
+// Antiquites on the avenue: an antique dealer's crowded room. A longcase clock, a dresser of old china, a vitrine of
+// curiosities, a bust, a globe, a velvet settee and a chair to sell, a table case of keys and coins, paintings frame to
+// frame, the dealer's bureau at the back.
+INTERIORS.push({
+  id: 'antiquaire', type: 'shop', plot: 'ilot-e-n.0', door: 'antiquaire', name: 'Antiquites', wall: 0.3, hinge: -1, back: 9.5,
+  floor: 'i_boards', floorTint: [0.62, 0.52, 0.44], wallCol: '#cdbb98', ceilCol: '#e2d6bc', wainscot: 1.0, panel: [1.1, 0.82, 0.6], beams: { step: 1.2, w: 0.18, h: 0.2 },
+  lampKind: 'shade', lampDrop: 0.85, lampK: 0.45, oak: '#6a4628',
+  lamps: [[-3.0, 2.6], [2.6, 2.6], [-1.6, 6.0], [2.6, 7.6]],
+  doors: [{ wall: 'back', s: -4.4, w: 0.85, h: 2.05, sign: 'RESERVE' }],
+  fit: [
+    { k: 'clock', s: -5.5, d: 2.3, w: 0.5, dp: 0.36, h: 2.2, face: '+s' },
+    { k: 'dresser', s: -5.47, d: 4.6, w: 1.5, dp: 0.45, h: 2.0, face: '+s' },
+    { k: 'vitrine', s: 5.45, d: 3.2, w: 2.0, dp: 0.5, h: 2.0, face: '-s', goods: 'relics', back: '#3a2a22' },
+    { k: 'bust', s: 5.3, d: 6.0, w: 0.42, dp: 0.42, h: 1.65, face: '-s' },
+    { k: 'globe', s: 3.4, d: 2.0, w: 0.6, dp: 0.6, h: 1.1, face: '-d' },
+    { k: 'rug', s: -2.0, d: 4.6, w: 2.8, dp: 2.2, face: '-d', col: '#5a2a2a' },
+    { k: 'sofa', s: -2.0, d: 5.4, w: 1.9, dp: 0.85, h: 0.84, face: '-d', col: '#3a4a3a' },
+    { k: 'armchair', s: -3.6, d: 3.6, w: 0.82, dp: 0.82, h: 0.86, face: '+s', col: '#6a3a2a' },
+    { k: 'ctable', s: -2.0, d: 4.2, w: 0.9, dp: 0.5, h: 0.42, face: '-d' },
+    { k: 'showcase', s: 1.4, d: 4.4, w: 1.4, dp: 0.7, h: 0.9, face: '-d' },
+    { k: 'easel', s: -4.0, d: 1.3, w: 0.66, dp: 0.6, h: 1.6, face: '-d', pic: 'landscape', cw: 0.3, ch: 0.42 },
+    { k: 'bureau', s: 2.6, d: 8.2, w: 1.4, dp: 0.9, h: 0.76, face: '-d' },
+    { k: 'flamp', s: 4.6, d: 8.9, w: 0.4, dp: 0.4, h: 1.6, face: '-d' },
+    { k: 'frame', s: -5.69, d: 6.8, y: 1.45, w: 0.7, h: 0.9, face: '+s', pic: 'portrait' },
+    { k: 'frame', s: -5.69, d: 8.3, y: 1.55, w: 0.9, h: 0.6, face: '+s', pic: 'mountain' },
+    { k: 'frame', s: 5.69, d: 7.4, y: 1.4, w: 1.2, h: 0.8, face: '-s', pic: 'still' },
+    { k: 'frame', s: 5.69, d: 8.9, y: 1.6, w: 0.6, h: 0.5, face: '-s', pic: 'vines' },
+    { k: 'frame', s: 0, d: 9.49, y: 1.45, w: 1.2, h: 0.8, face: '-d', pic: 'harbour' },
+  ],
+});
+// The tabac-presse on Quai Nord: a wall of magazines, the morning papers, postcards on a spinner, the tobacco counter with
+// its wall of cigarette packs behind, sweets on a gondola.
+INTERIORS.push({
+  id: 'tabac', type: 'shop', plot: 'quai-n2.0', door: 'tabac', name: 'Tabac-presse', wall: 0.3, hinge: -1, back: 8.0,
+  floor: 'i_floor', wallCol: '#e8e2d2', ceilCol: '#f2eee4', dado: 'tile', wainscot: 1.2, tileCol: '#e8ecea', frieze: '#a8302a', beams: null, lampKind: 'globe', lampDrop: 0.7, lampK: 0.55,
+  lamps: [[-1.6, 2.4], [1.6, 2.4], [-1.0, 5.2], [1.8, 5.8]],
+  doors: [{ wall: 'back', s: -2.6, w: 0.85, h: 2.05, sign: 'PRIVE' }],
+  fit: [
+    { k: 'press', s: -3.45, d: 3.6, w: 4.0, dp: 0.45, h: 1.9, face: '+s', tiers: 4 },
+    { k: 'press', s: 3.45, d: 2.9, w: 2.4, dp: 0.45, h: 1.5, face: '-s', tiers: 2, papers: true },
+    { k: 'spinner', s: 2.5, d: 4.9, w: 0.54, dp: 0.54, h: 1.75, face: '-d' },
+    { k: 'gondola', s: -0.9, d: 4.6, w: 1.6, dp: 0.7, h: 1.25, face: '-d', goods: 'grocery' },
+    { k: 'counter', s: 1.5, d: 6.4, w: 3.2, dp: 0.6, h: 1.0, face: '-d', top: 'oak', col: '#8a2a22', on: [['till', 1.0], ['books', -0.9]] },
+    { k: 'shelves', s: 1.1, d: 7.8, w: 3.8, dp: 0.36, h: 2.3, face: '-d', levels: 7, goods: 'tabac' },
+  ],
+});
+// The chocolatier on the south quay: pralines and truffles under the counter glass, boxes tied with ribbon on the shelves,
+// a small marble table by the window for a hot chocolate.
+INTERIORS.push({
+  id: 'chocolatier', type: 'shop', plot: 'quai-s4.1', door: 'chocolatier', name: 'Chocolatier', wall: 0.3, hinge: -1, back: 8.0,
+  floor: 'i_damier', wallCol: '#efe0c4', ceilCol: '#f2e8d4', wainscot: 1.0, panel: [0.62, 0.42, 0.3], beams: null, lampKind: 'globe', lampDrop: 0.75, lampK: 0.5,
+  lamps: [[0, 2.6], [-1.0, 5.4], [1.2, 5.4]],
+  doors: [{ wall: 'back', s: 2.85, w: 0.85, h: 2.05, sign: 'LABO' }],
+  fit: [
+    { k: 'counter', s: -0.2, d: 5.4, w: 4.0, dp: 0.7, h: 0.95, face: '-d', top: 'marble', col: '#4a2a1e', glass: { x: [-1.8, 1.2], h: 0.4, goods: 'choco' }, on: [['till', 1.5]] },
+    { k: 'shelves', s: -0.4, d: 7.8, w: 4.8, dp: 0.36, h: 2.3, face: '-d', levels: 6, goods: 'choco' },
+    { k: 'shelves', s: -3.2, d: 3.0, w: 2.6, dp: 0.36, h: 2.0, face: '+s', levels: 5, goods: 'choco' },
+    { k: 'gueridon', s: 2.5, d: 2.2, w: 0.6, dp: 0.6, h: 0.62, face: '-d' },
+    { k: 'cane', s: 2.5, d: 3.05, w: 0.7, dp: 0.7, h: 0.82, face: '-d', cushion: '#a8202a' },
+    { k: 'plant', s: 3.0, d: 0.6, w: 0.5, dp: 0.5, h: 1.1, face: '+d', kind: 'olive' },
+    { k: 'frame', s: 3.39, d: 4.6, y: 1.5, w: 1.0, h: 0.7, face: '-s', pic: 'villa' },
+  ],
+});
+// The barber's on the church square: white tiles to shoulder height, two chrome-and-leather chairs at mirrored stations,
+// a waiting bench, the till by the back door.
+INTERIORS.push({
+  id: 'coiffeur', type: 'shop', plot: 'place-o3.2', door: 'coiffeur', name: 'Coiffeur', wall: 0.3, hinge: -1, back: 7.0,
+  floor: 'i_damier', wallCol: '#dfe6e4', ceilCol: '#f2f2ee', dado: 'tile', wainscot: 1.5, tileCol: '#f2f2ee', frieze: '#2a4a6a', beams: null, lampKind: 'globe', lampDrop: 0.7, lampK: 0.55,
+  lamps: [[-1.4, 2.4], [-1.4, 4.4], [1.4, 3.6]],
+  doors: [{ wall: 'back', s: -1.6, w: 0.85, h: 2.05, sign: 'PRIVE' }],
+  fit: [
+    { k: 'station', s: -2.52, d: 2.4, w: 1.1, dp: 0.3, h: 1.95, face: '+s' },
+    { k: 'station', s: -2.52, d: 4.4, w: 1.1, dp: 0.3, h: 1.95, face: '+s' },
+    { k: 'barber', s: -1.62, d: 2.4, w: 0.68, dp: 0.8, h: 1.34, face: '-s' },
+    { k: 'barber', s: -1.62, d: 4.4, w: 0.68, dp: 0.8, h: 1.34, face: '-s', col: '#1a1a1a' },
+    { k: 'bench', s: 2.45, d: 3.2, w: 1.8, dp: 0.42, h: 0.45, face: '-s' },
+    { k: 'counter', s: 1.5, d: 6.4, w: 1.4, dp: 0.55, h: 1.0, face: '-d', top: 'marble', col: '#2a4a6a', on: [['till', 0.2], ['bottles', -0.6]] },
+    { k: 'plant', s: 2.3, d: 0.6, w: 0.5, dp: 0.5, h: 1.2, face: '+d', kind: 'fern' },
+    { k: 'frame', s: 2.69, d: 5.2, y: 1.6, w: 0.6, h: 0.8, face: '-s', pic: 'portrait' },
+  ],
+});
+// The Galerie on the Rue du Moulin: white walls, pale boards, paintings hung with space round them, a bench in the
+// middle, a picture on an easel in the window, a bust on a plinth, the gallerist's table at the back.
+INTERIORS.push({
+  id: 'galerie', type: 'shop', plot: 'moulin-e.0', door: 'galerie', name: 'Galerie', wall: 0.3, hinge: -1, back: 9.0,
+  floor: 'i_boards', floorTint: [1.15, 1.08, 1.0], wallCol: '#f2f0ea', ceilCol: '#f6f4ee', dado: 'none', beams: null, lampKind: 'globe', lampDrop: 0.6, lampK: 0.5,
+  lamps: [[-2.0, 2.8], [2.0, 2.8], [-2.0, 6.4], [2.0, 6.4]],
+  doors: [{ wall: 'back', s: 2.9, w: 0.85, h: 2.05, sign: 'PRIVE' }],
+  fit: [
+    { k: 'easel', s: -2.8, d: 1.2, w: 0.66, dp: 0.6, h: 1.7, face: '-d', pic: 'abstract', cw: 0.34, ch: 0.5 },
+    { k: 'ottoman', s: 0, d: 4.6, w: 1.6, dp: 0.5, h: 0.45, face: '-d' },
+    { k: 'bust', s: -3.4, d: 7.8, w: 0.42, dp: 0.42, h: 1.65, face: '+s' },
+    { k: 'counter', s: 1.6, d: 7.9, w: 1.6, dp: 0.6, h: 0.9, face: '-d', top: 'oak', col: '#e8e4dc', on: [['books', -0.4], ['blamp', 0.4]] },
+    { k: 'frame', s: -3.99, d: 2.6, y: 1.25, w: 1.4, h: 1.0, face: '+s', pic: 'abstract' },
+    { k: 'frame', s: -3.99, d: 5.2, y: 1.35, w: 1.0, h: 0.75, face: '+s', pic: 'harbour' },
+    { k: 'frame', s: 3.99, d: 2.6, y: 1.3, w: 1.0, h: 0.8, face: '-s', pic: 'still' },
+    { k: 'frame', s: 3.99, d: 5.0, y: 1.2, w: 1.4, h: 1.0, face: '-s', pic: 'mountain' },
+    { k: 'frame', s: -0.9, d: 8.99, y: 1.3, w: 1.2, h: 0.9, face: '-d', pic: 'vines' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -838,6 +966,12 @@ export const SHOPS = {
   winstub: { keeper: 'Albert', title: 'Winstub du Canal', hours: [[11, 24]], sun: [[11, 23]], list: 13, col: '#3a2a20', apron: '#2a3a2a', hair: '#8a8a86', woman: false },
   velours: { keeper: 'Solange', title: 'Le Velours', hours: [[12, 24]], sun: [[15, 24]], list: 14, col: '#1a1a1a', apron: '#1a1a1a', hair: '#2a1e18', woman: true },
   cercle: { keeper: 'Bernard', title: 'Le Cercle', hours: [[10, 24]], sun: [[12, 22]], list: [['WHISKY', '9,00'], ['COGNAC', '10,00'], ['PORTO', '6,50'], ['ARMAGNAC', '9,50'], ['CIGARE', '14,00'], ['CAFE', '2,50'], ['BILLARD 1 H', '8,00']], col: '#2a2a2a', apron: '#2a2a2a', hair: '#c8c8c4', woman: false },
+  librairie: { keeper: 'Monsieur Haas', title: 'Librairie du Pont', hours: [[9.5, 19]], sat: [[9.5, 19]], list: [['ROMAN POCHE', '8,90'], ['GUIDE ALSACE', '14,50'], ['CARTE IGN', '12,90'], ['BD', '13,95'], ['LIVRE ENFANT', '9,90'], ['MARQUE-PAGE', '2,50']], col: '#3a4a3a', apron: '#3a4a3a', hair: '#6a5a4a', woman: false },
+  antiquaire: { keeper: 'Madame Bauer', title: 'Antiquites', hours: [[10, 12.5], [14.5, 18.5]], sat: [[10, 18.5]], list: [['CARTE POSTALE 1910', '6,00'], ['CLE ANCIENNE', '12,00'], ['GRAVURE', '45,00'], ['PIECE 1 FRANC', '8,00'], ['TASSE FAIENCE', '18,00']], col: '#4a3a4a', apron: '#4a3a4a', hair: '#c8c0b0', woman: true },
+  tabac: { keeper: 'Patrick', title: 'Tabac-presse', hours: [[6.5, 19.5]], sat: [[7, 19]], sun: [[8, 12.5]], list: [['JOURNAL', '1,50'], ['MAGAZINE', '4,90'], ['CARTE POSTALE', '1,00'], ['TIMBRE', '1,39'], ['BONBONS', '2,20'], ['BRIQUET', '2,00']], col: '#2a3a5a', apron: '#2a3a5a', hair: '#4a3a2e', woman: false },
+  chocolatier: { keeper: 'Madame Lutz', title: 'Chocolatier', hours: [[9.5, 12.5], [14, 19]], sat: [[9.5, 19]], sun: [[10, 13]], list: [['CHOCOLAT CHAUD', '4,50'], ['BALLOTIN 250G', '22,00'], ['TABLETTE NOIR', '6,50'], ['TRUFFES 100G', '9,80'], ['MENDIANTS', '7,20'], ['ORANGETTES', '8,40']], col: '#4a2a1e', apron: '#efe0c4', hair: '#2a1e18', woman: true },
+  coiffeur: { keeper: 'Antoine', title: 'Coiffeur', hours: [[9, 12], [14, 19]], sat: [[8.5, 17]], list: [['COUPE HOMME', '22,00'], ['TAILLE BARBE', '15,00'], ['RASAGE', '18,00'], ['COUPE ENFANT', '14,00']], col: '#f2f2ee', apron: '#2a2a2a', hair: '#1e1a18', woman: false },
+  galerie: { keeper: 'Ines', title: 'Galerie', hours: [[11, 19]], sun: [[14, 18]], list: [['CATALOGUE', '18,00'], ['AFFICHE', '12,00'], ['CARTE ART', '2,50'], ['GRAVURE SIGNEE', '120,00']], col: '#1a1a1a', apron: '#1a1a1a', hair: '#2a1e18', woman: true },
   orangerie: { keeper: 'Claire', title: "L'Orangerie", hours: [[9, 22]], sun: [[10, 20]], list: 15, col: '#e8e4d8', apron: '#8aa07a', hair: '#a8742e', woman: true },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning

@@ -535,11 +535,11 @@ export function buildInterior(A, cols, I, S, H) {
         for (const x of [xa, xb]) gq([x, h + 0.04, gz0], [x, h + gh, gz0 + 0.18], [x, h + gh, gz1], [x, h + 0.04, gz1]);
         gq([xa, h + 0.22, gz0 + 0.12], [xa, h + 0.22, gz1], [xb, h + 0.22, gz1], [xb, h + 0.22, gz0 + 0.12]);
         box(T, 'i_plain', xa, xb, h + gh, h + gh + 0.02, gz0 + 0.18, gz1, BRASS, 'tz');
-        const kinds = it.glass.goods === 'cheese' ? ['comte', 'munster', 'tomme', 'saucisson', 'chevre', 'comte'] : ['croissant', 'painchoc', 'tarte:#d8a850', 'eclair', 'tarte:#a8283a', 'macarons', 'kouglof', 'tarte:#e2cc4a'];
+        const kinds = it.glass.goods === 'choco' ? ['pral:#3a1e14', 'pral:#6a3a22', 'pral:#e8d8b8', 'pral:#4a2618', 'pral:#8a5a32'] : it.glass.goods === 'cheese' ? ['comte', 'munster', 'tomme', 'saucisson', 'chevre', 'comte'] : ['croissant', 'painchoc', 'tarte:#d8a850', 'eclair', 'tarte:#a8283a', 'macarons', 'kouglof', 'tarte:#e2cc4a'];
         let k = 0;
         for (const [yy, zz] of [[h + 0.04, gz0 + 0.2], [h + 0.22, gz0 + 0.33]]) for (let x = xa + 0.18; x < xb - 0.12; x += 0.36) {
           const kind = kinds[k++ % kinds.length], P2 = loc(T, x, zz, Math.PI + 0.15 * Math.sin(k * 2.3));
-          if (it.glass.goods === 'cheese') cheese(kind, P2, yy); else pastry(kind, P2, yy);
+          if (it.glass.goods === 'cheese') cheese(kind, P2, yy); else if (it.glass.goods === 'choco') praline(kind, P2, yy); else pastry(kind, P2, yy);
           box(T, 'i_plain', x - 0.04, x + 0.04, h + 0.045, h + 0.085, gz0 + 0.07, gz0 + 0.08, C('#f4f0e6'), 'z');   // price card
         }
       }
@@ -702,6 +702,21 @@ export function buildInterior(A, cols, I, S, H) {
           cyl(T, 'i_plain', x, cz, 0.0135, 0.0135, y + hh * 0.86, y + hh, 4, C(rnd() < 0.5 ? '#b81a2a' : '#c8a040'), '');
           box(T, 'i_plain', x - 0.026, x + 0.026, y + hh * 0.18, y + hh * 0.42, cz - 0.04, cz - 0.036, C('#f0e8d4'), 'z');
           x += 0.095; }
+        return;
+      }
+      if (kind === 'tabac' || kind === 'choco') {                       // cigarette packs in rows (the tabac's wall), or ribboned chocolate boxes stacked
+        const T2 = kind === 'tabac' ? ['#c8302a', '#f2eee4', '#c8a040', '#2a3a6a', '#1a1a1a', '#e8e4dc', '#3a7a4a'] : ['#4a2618', '#e8d8b8', '#7a1a22', '#2a1810', '#c8a040', '#f2ece0'];
+        let x = xa;
+        while (x < xb - 0.06) {
+          if (kind === 'tabac') { const c = C(T2[Math.floor(rnd() * T2.length)]), n = 4 + Math.floor(rnd() * 4);
+            for (let j = 0; j < n && x + 0.056 < xb; j++, x += 0.058) { const hh = Math.min(room, 0.088);
+              box(T, 'i_plain', x, x + 0.056, y, y + hh, za + 0.01, za + 0.04, c, 'tzxX'); box(T, 'i_plain', x, x + 0.056, y + hh * 0.55, y + hh * 0.85, za + 0.005, za + 0.01, C('#f6f2e8'), 'z'); }
+            x += 0.02; continue; }
+          const c = C(T2[Math.floor(rnd() * T2.length)]), n = 1 + Math.floor(rnd() * 3), bw = 0.14 + rnd() * 0.06, rib = C(rnd() < 0.5 ? '#c8a040' : '#a8202a');
+          for (let j = 0; j < n; j++) { const yy = y + j * 0.055; if (yy + 0.05 > y + room) break;
+            box(T, 'i_plain', x, x + bw, yy, yy + 0.05, za + 0.01, za + 0.16, j ? mulc(c, 0.94) : c, 'tzxX');
+            box(T, 'i_plain', x + bw / 2 - 0.008, x + bw / 2 + 0.008, yy, yy + 0.051, za + 0.005, za + 0.16, rib, 'tz'); }
+          x += bw + 0.03; }
         return;
       }
       const pal = { pharma: [['pack', '#f4f2ec'], ['pack', '#e8eef2'], ['tube', '#f0e8e0'], ['brown', '#5a3018'], ['pack', '#f6f0f4'], ['tin', '#3a8a5a'], ['pack', '#eef4ee']], grocery: [['jar', '#a8283a'], ['jar', '#d8782a'], ['jar', '#5a2a52'], ['tin', '#2e5a8a'], ['tin', '#c8a040'], ['pack', '#e8dcc0'], ['pack', '#8a3a2a'], ['bottle', '#6a8a3a']] }[kind];
@@ -910,8 +925,8 @@ export function buildInterior(A, cols, I, S, H) {
       for (const x of [-w2, w2]) box(T, 'i_plain', x - 0.02, x + 0.02, 0.1, h, z0, z1, mulc(OAK, 0.7), 'zZxXt');
       for (const [zz0, zz1, sg] of [[z0, -0.02, -1], [0.02, z1, 1]]) for (const [i, y] of [0.1, 0.5, 0.9].entries()) {
         box(T, 'i_plain', -w2 + 0.02, w2 - 0.02, y, y + 0.02, zz0, zz1, D, sg < 0 ? 'tz' : 'tZ');
-        if (sg < 0) goods(T, -w2 + 0.04, w2 - 0.04, y + 0.02, zz0 + 0.02, zz1 - 0.02, 0.34, 'pharma', i);
-        else goods({ ...T, s: T.s, d: T.d, a: T.a + Math.PI }, -w2 + 0.04, w2 - 0.04, y + 0.02, -zz1 + 0.02, -zz0 - 0.02, 0.34, 'pharma', i + 1);
+        if (sg < 0) goods(T, -w2 + 0.04, w2 - 0.04, y + 0.02, zz0 + 0.02, zz1 - 0.02, 0.34, it.goods ?? 'pharma', i);
+        else goods({ ...T, s: T.s, d: T.d, a: T.a + Math.PI }, -w2 + 0.04, w2 - 0.04, y + 0.02, -zz1 + 0.02, -zz0 - 0.02, 0.34, it.goods ?? 'pharma', i + 1);
       }
       box(T, 'i_plain', -w2, w2, h, h + 0.03, z0, z1, mulc(OAK, 0.8), 'tbzZxX');
       colT(T, -w2, w2, 0, h, z0, z1, 'gondola');
@@ -1362,6 +1377,7 @@ export function buildInterior(A, cols, I, S, H) {
     function frame(it, T, w2) {
       const y = it.y, h = it.h, z = -0.018, P = (x, yy) => PT(T, x, yy, z), F2 = DT(T, 0, 0, -1);
       const bands = { canal: [['#e8b878', 0.55, 1], ['#9a8a7a', 0.35, 0.55], ['#5a6a72', 0.22, 0.35], ['#3a4a52', 0, 0.22]], portrait: [['#6a5a3e', 0, 1], ['#d8b090', 0.5, 0.82], ['#4a3a5a', 0.0, 0.47]], vines: [['#c8d4dc', 0.6, 1], ['#a8843a', 0.35, 0.6], ['#6a7a3a', 0.15, 0.35], ['#7a5a3a', 0, 0.15]], chart: [['#e8dcbc', 0, 1]],
+        abstract: [['#ece6da', 0, 1]], still: [['#3a2e24', 0, 1], ['#6a4a30', 0, 0.32]], harbour: [['#d8c8a8', 0.5, 1], ['#4a6a7a', 0.18, 0.5], ['#2a3a42', 0, 0.18]],
         villa: [['#9ab8d4', 0, 1], ['#4a5560', 0.6, 0.7], ['#d8b34a', 0.22, 0.6], ['#5a7a3a', 0, 0.22]], mountain: [['#c8d4e0', 0, 1], ['#8a96a8', 0.4, 0.62], ['#3e5a3a', 0.2, 0.42], ['#a8b46a', 0, 0.2]] }[it.pic];
       for (const [k, [c, a, b]] of bands.entries()) { const narrow = it.pic === 'portrait' && a > 0.4 ? 0.3 : it.pic === 'portrait' && b < 0.5 ? 0.62 : it.pic === 'villa' && (k === 1 || k === 2) ? (k === 1 ? 0.58 : 0.52) : 1, zk = z - k * 0.002;
         quad('i_plain', PT(T, -w2 * narrow, y + a * h, zk), PT(T, -w2 * narrow, y + b * h, zk), PT(T, w2 * narrow, y + b * h, zk), PT(T, w2 * narrow, y + a * h, zk), C(c), F2); }
@@ -1372,6 +1388,10 @@ export function buildInterior(A, cols, I, S, H) {
         for (const [a, b, c] of [[0.15, 0.3, '#c8d0a8'], [0.7, 0.85, '#c8d0a8']]) quad('i_plain', PT(T, -w2 + 0.06, y + a * h, z - 0.002), PT(T, -w2 + 0.06, y + b * h, z - 0.002), PT(T, w2 - 0.06, y + b * h, z - 0.002), PT(T, w2 - 0.06, y + a * h, z - 0.002), C(c), F2);
         quad('i_plain', PT(T, -w2 + 0.06, y + 0.04, zl), PT(T, -w2 + 0.06, y + 0.1, zl), PT(T, -w2 + 0.5, y + 0.1, zl), PT(T, -w2 + 0.5, y + 0.04, zl), C('#2a2a2a'), F2);
       }
+      const rects = { abstract: [[-0.85, 0.15, 0.5, 0.92, '#c8302a'], [0.25, 0.85, 0.58, 0.88, '#2a5a9a'], [-0.6, 0.55, 0.1, 0.4, '#e8c040'], [0.35, 0.8, 0.1, 0.5, '#1a1a1a'], [-0.85, -0.55, 0.08, 0.42, '#2e7a4a']],
+        still: [[-0.45, 0.45, 0.32, 0.36, '#d8d0c0'], [-0.3, 0.3, 0.36, 0.48, '#e8e2d4'], [-0.25, -0.05, 0.48, 0.62, '#c8302a'], [-0.02, 0.2, 0.48, 0.64, '#d8a83a'], [0.1, 0.28, 0.46, 0.6, '#6a8a3a'], [0.4, 0.55, 0.32, 0.78, '#3a5a3a']],
+        harbour: [[-0.7, -0.4, 0.2, 0.3, '#c8302a'], [-0.2, 0.2, 0.18, 0.26, '#e8e4d8'], [-0.15, -0.12, 0.26, 0.62, '#4a3a2a'], [0.4, 0.75, 0.5, 0.72, '#b07a5e']] }[it.pic];
+      if (rects) for (const [x0, x1, ya, yb, c] of rects) quad('i_plain', PT(T, x0 * w2, y + ya * h, z - 0.003), PT(T, x0 * w2, y + yb * h, z - 0.003), PT(T, x1 * w2, y + yb * h, z - 0.003), PT(T, x1 * w2, y + ya * h, z - 0.003), C(c), F2);
       if (it.pic === 'mountain') for (const [cx, w, ht, c] of [[-0.35, 0.5, 0.36, '#8a96a8'], [0.15, 0.6, 0.44, '#7a8698'], [0.15, 0.2, 0.12, '#eef2f6']]) {      // peaks, one with snow
         const yb2 = y + (c === '#eef2f6' ? 0.92 - 0.12 : 0.6) * h, yt = y + (c === '#eef2f6' ? 0.92 : Math.min(0.96, 0.6 + ht)) * h, zl = z - 0.006 - (c === '#eef2f6' ? 0.001 : 0);
         A.tri('i_plain', PT(T, cx * w2 * 2 - w * w2, yb2, zl), PT(T, cx * w2 * 2, yt, zl), PT(T, cx * w2 * 2 + w * w2, yb2, zl), C(c), F2, CH); }
@@ -1761,10 +1781,152 @@ export function buildInterior(A, cols, I, S, H) {
       for (let k = 0; k < 7; k++) { const x = -w2 + 0.15 + k * (2 * w2 - 0.3) / 6; cyl(T, 'i_plain', x, -0.04, 0.011, 0.006, 0.02, y + 1.42, 5, C(k % 2 ? '#c8a46a' : '#a8844a'), 't'); cyl(T, 'i_plain', x, -0.04, 0.013, 0.013, 0.02, 0.4, 5, C('#2a1a12'), ''); }
       for (let r2 = 0; r2 < 2; r2++) { const yy = y + 1.55 + r2 * 0.12; box(T, 'i_plain', -w2, w2, yy - 0.004, yy + 0.004, -0.02, 0, C('#8a7a5a'), 'z'); for (let k = 0; k < 9; k++) box(T, 'i_plain', -w2 + 0.1 + k * 0.05 + (k > 4 ? 0.5 : 0), -w2 + 0.13 + k * 0.05 + (k > 4 ? 0.5 : 0), yy - 0.015, yy + 0.015, -0.04, -0.01, C(r2 ? '#b82a22' : '#f2eee4'), 'zxX'); }
     }
+    // ================================================ more shops: bookshop, antiques, tabac-presse, chocolatier, barber, gallery
+    // ---- a bookshop display table: oak top on legs, piles of new books lying flat (each its own size and turn), a few propped up
+    function booktable(it, T, w2, z0, z1) {
+      const h = it.h, D = mulc(OAK, 0.7);
+      box(T, 'i_plain', -w2, w2, h - 0.04, h, z0, z1, mulc(OAK, 0.9), 'tbzZxX');
+      box(T, 'i_plain', -w2 + 0.06, w2 - 0.06, h - 0.13, h - 0.04, z0 + 0.06, z1 - 0.06, D, 'zZxX');
+      for (const x of [-w2 + 0.07, w2 - 0.07]) for (const z of [z0 + 0.07, z1 - 0.07]) box(T, 'i_plain', x - 0.03, x + 0.03, 0, h - 0.13, z - 0.03, z + 0.03, D, 'zZxX');
+      const cols = Math.max(1, Math.floor((it.w - 0.1) / 0.3)), rows = Math.max(1, Math.floor((it.dp - 0.1) / 0.28));
+      for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+        const cx = -w2 + 0.05 + (i + 0.5) * (it.w - 0.1) / cols, cz = z0 + 0.05 + (j + 0.5) * (it.dp - 0.1) / rows;
+        if (j === 0 && i % 2 && rnd() < 0.7) {                              // a book propped up on its stand, cover out
+          const c = BOOK[Math.floor(rnd() * BOOK.length)], a = PT(T, cx - 0.08, h, cz - 0.04), b = PT(T, cx - 0.08, h + 0.22, cz + 0.03), c2 = PT(T, cx + 0.08, h + 0.22, cz + 0.03), d2 = PT(T, cx + 0.08, h, cz - 0.04);
+          quad('i_plain', a, b, c2, d2, c, DT(T, 0, 0.3, -1)); quad('i_plain', d2, c2, b, a, mulc(c, 0.6), DT(T, 0, -0.3, 1));
+          quad('i_plain', PT(T, cx - 0.06, h + 0.13, cz - 0.019), PT(T, cx - 0.06, h + 0.19, cz + 0.0), PT(T, cx + 0.06, h + 0.19, cz + 0.0), PT(T, cx + 0.06, h + 0.13, cz - 0.019), C('#f2ead6'), DT(T, 0, 0.3, -1));
+          continue; }
+        let y = h; const n = 2 + Math.floor(rnd() * 4), bw = 0.12 + rnd() * 0.03, bd = 0.09 + rnd() * 0.03, col = BOOK[Math.floor(rnd() * BOOK.length)];
+        for (let k = 0; k < n; k++) { const hh = 0.022 + rnd() * 0.012, a2 = (rnd() - 0.5) * 0.12, P2 = { ...loc(T, cx, cz, a2), a: T.a + a2 };
+          box(P2, 'i_plain', -bw, bw, y, y + hh, -bd, bd, k === n - 1 ? col : mulc(col, 0.95), 'tzZxX');
+          box(P2, 'i_plain', -bw + 0.004, bw - 0.004, y + 0.003, y + hh - 0.003, bd, bd + 0.002, C('#efe6d0'), 'Z');           // the page edges
+          y += hh; }
+        box({ ...loc(T, cx, cz), a: T.a }, 'i_plain', -bw * 0.6, bw * 0.6, y, y + 0.001, -bd * 0.5, -bd * 0.15, C('#f2ead6'), 't');   // the title panel
+      }
+      colT(T, -w2, w2, 0, h, z0, z1, 'book table');
+    }
+    // ---- a newsagent's wall rack: sloped tiers of magazines leaning back, covers out, newspapers folded on the bottom ledge
+    const MAG = ['#c8302a', '#2a5a9a', '#e8c040', '#2e7a4a', '#d86a2a', '#7a2a6a', '#1a1a1a', '#e8e4dc', '#3aa0c8', '#c83a6a'].map(C);
+    function press(it, T, w2, z0, z1) {
+      const h = it.h, D = mulc(OAK, 0.7), tiers = it.tiers ?? 4, th = (h - 0.45) / tiers;
+      box(T, 'i_plain', -w2, w2, 0, h, z1 - 0.02, z1, mulc(OAK, 0.55), 'z');
+      for (const x of [-w2, w2]) box(T, 'i_plain', x - 0.02, x + 0.02, 0, h, z0, z1, D, 'zxXt');
+      box(T, 'i_plain', -w2, w2, 0, 0.1, z0 + 0.03, z1, mulc(OAK, 0.45), 'z');
+      const paper = (x, y, za, zb) => { let yy = y; for (let k = 0; k < 6; k++) { box(T, 'i_plain', x - 0.17, x + 0.17, yy, yy + 0.012, za, zb, C(k % 2 ? '#e8e4da' : '#dcd8ce'), k === 5 ? 'tzxX' : 'zxX'); yy += 0.012; }
+        box(T, 'i_plain', x - 0.15, x + 0.15, yy, yy + 0.001, za + 0.02, za + 0.07, C('#1a1a1a'), 't'); box(T, 'i_plain', x - 0.15, x + 0.02, yy, yy + 0.001, za + 0.1, zb - 0.04, C('#8a8a86'), 't'); };
+      box(T, 'i_plain', -w2 + 0.02, w2 - 0.02, 0.1, 0.12, z0, z1 - 0.02, D, 'tz');
+      for (let x = -w2 + 0.22; x < w2 - 0.18; x += 0.38) paper(x, 0.12, z0 + 0.04, z0 + 0.04 + Math.min(0.3, it.dp - 0.08));
+      for (let i = 0; i < tiers; i++) {
+        const y = 0.45 + th * i, zf = z0 + 0.06 + (tiers - 1 - i) * 0.03, lean = 0.08;
+        box(T, 'i_plain', -w2 + 0.02, w2 - 0.02, y - 0.03, y, zf - 0.04, z1 - 0.02, D, 'tz');
+        box(T, 'i_plain', -w2 + 0.02, w2 - 0.02, y, y + 0.05, zf - 0.045, zf - 0.035, mulc(D, 1.1), 'zt');       // the lip
+        if (it.papers) { for (let x = -w2 + 0.22; x < w2 - 0.18; x += 0.38) paper(x, y, zf - 0.03, Math.min(z1 - 0.04, zf + 0.28)); continue; }
+        for (let x = -w2 + 0.04; x < w2 - 0.24; x += 0.235) {
+          const c = MAG[Math.floor(rnd() * MAG.length)], mh = Math.min(th - 0.06, 0.29), N = DT(T, 0, lean / mh, -1);
+          const Q = (xa, xb, ya, yb, col, e) => quad('i_plain', PT(T, xa, y + ya, zf - e + lean * ya / mh), PT(T, xa, y + yb, zf - e + lean * yb / mh), PT(T, xb, y + yb, zf - e + lean * yb / mh), PT(T, xb, y + ya, zf - e + lean * ya / mh), col, N);
+          Q(x, x + 0.21, 0, mh, c, 0);
+          Q(x + 0.01, x + 0.2, mh * 0.82, mh * 0.96, C(rnd() < 0.5 ? '#f2eee4' : '#1a1a1a'), 0.002);                  // the masthead
+          if (rnd() < 0.7) Q(x + 0.03 + rnd() * 0.04, x + 0.17, mh * 0.2, mh * 0.72, MAG[Math.floor(rnd() * MAG.length)], 0.002);   // the cover picture
+          box(T, 'i_plain', x, x + 0.21, y, y + mh * 0.9, zf + 0.005, zf + 0.02 + lean * 0.9, mulc(c, 0.8), 'xX');       // the stack behind
+        }
+      }
+      colT(T, -w2 - 0.02, w2 + 0.02, 0, h, z0, z1, 'magazine rack');
+    }
+    // ---- a postcard spinner: weighted base, a pole, four tiers of wire pockets round it, views of the town and the valley
+    function spinner(it, T) {
+      const h = it.h, WIRE = C('#c8c8c0');
+      cyl(T, 'i_plain', 0, 0, 0.26, 0.24, 0, 0.04, 10, C('#2a2a2a'), 't'); cyl(T, 'i_plain', 0, 0, 0.015, 0.015, 0.04, h, 6, WIRE, 't');
+      const sides = 6, R = 0.17, VIEW = [['#8ab0d0', '#d8b34a'], ['#9ab8d4', '#6a7a3a'], ['#e8b878', '#3a4a52'], ['#a8c4dc', '#b4746a'], ['#c8d4e0', '#3e5a3a'], ['#d8c8b0', '#5a6a72']];
+      for (let t = 0; t < 4; t++) { const y = 0.55 + t * 0.29;
+        for (let k = 0; k < sides; k++) { const a = (k + 0.5) / sides * Math.PI * 2 + t * 0.2, n = [Math.cos(a), Math.sin(a)], tg = [-n[1], n[0]];
+          const P2 = (u, v, r) => PT(T, n[0] * r + tg[0] * u, y + v, n[1] * r + tg[1] * u), Nn = DT(T, n[0], 0.15, n[1]);
+          const [sky, land] = VIEW[(k + t * 2) % VIEW.length];
+          for (const u of [-0.06, 0.06]) { const r = R + 0.01 + (u > 0 ? 0.004 : 0);
+            quad('i_plain', P2(u - 0.055, 0, r), P2(u - 0.055, 0.08, r - 0.01), P2(u + 0.055, 0.08, r - 0.01), P2(u + 0.055, 0, r), C(land), Nn);
+            quad('i_plain', P2(u - 0.055, 0.08, r - 0.01), P2(u - 0.055, 0.15, r - 0.02), P2(u + 0.055, 0.15, r - 0.02), P2(u + 0.055, 0.08, r - 0.01), C(sky), Nn); }
+          quad('i_plain', P2(-0.12, -0.01, R + 0.03), P2(-0.12, 0.03, R + 0.03), P2(0.12, 0.03, R + 0.03), P2(0.12, -0.01, R + 0.03), WIRE, Nn);   // the wire pocket front
+        } }
+      cyl(T, 'i_plain', 0, 0, 0.03, 0.03, h, h + 0.03, 6, C('#c8302a'), 't');
+      colT(T, -0.26, 0.26, 0, h, -0.26, 0.26, 'postcard spinner');
+    }
+    // ---- a longcase clock: plinth, trunk with a glazed door on the pendulum, the hood with a painted dial, hands, finials
+    function clock(it, T, w2, z0, z1) {
+      const h = it.h, D = C(it.col ?? '#5a321e'), D2 = mulc(D, 1.25);
+      box(T, 'i_plain', -w2, w2, 0, 0.32, z0, z1, D, 'tzxX'); box(T, 'i_plain', -w2 - 0.02, w2 + 0.02, 0.32, 0.37, z0 - 0.02, z1, D2, 'tbzxX');
+      box(T, 'i_plain', -w2 + 0.05, w2 - 0.05, 0.37, h - 0.6, z0 + 0.03, z1, D, 'zxX');
+      box(T, 'i_plain', -w2 + 0.09, w2 - 0.09, 0.55, h - 0.72, z0 + 0.025, z0 + 0.03, mulc(D, 0.6), 'z');
+      A.quad('glazing', PT(T, -w2 + 0.11, 0.6, z0 + 0.02), PT(T, -w2 + 0.11, h - 0.76, z0 + 0.02), PT(T, w2 - 0.11, h - 0.76, z0 + 0.02), PT(T, w2 - 0.11, 0.6, z0 + 0.02), WH, null, CH);
+      box(T, 'i_plain', -0.005, 0.005, 0.95, h - 0.76, z0 + 0.04, z0 + 0.045, BRASS, 'z'); cyl({ ...T, a: T.a }, 'i_plain', 0, z0 + 0.05, 0.06, 0.06, 0.9, 0.92, 10, BRASS, 'tb');   // rod and bob
+      box(T, 'i_plain', -w2 - 0.03, w2 + 0.03, h - 0.6, h - 0.56, z0 - 0.03, z1, D2, 'tbzxX');
+      box(T, 'i_plain', -w2, w2, h - 0.56, h - 0.08, z0, z1, D, 'zxX');
+      const yc = h - 0.32, R = Math.min(w2 - 0.04, 0.17), cz = z0 - 0.002, c0 = PT(T, 0, yc, cz), Nf = DT(T, 0, 0, -1), P2 = (a, r) => PT(T, Math.cos(a) * r, yc + Math.sin(a) * r, cz);
+      for (let k = 0; k < 16; k++) { const a0 = k / 16 * Math.PI * 2, a1 = (k + 1) / 16 * Math.PI * 2;
+        A.tri('i_plain', c0, P2(a1, R), P2(a0, R), C('#f2ead4'), Nf, CH); quad('i_plain', P2(a0, R), P2(a0, R + 0.02), P2(a1, R + 0.02), P2(a1, R), BRASS, Nf); }
+      for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2, x = Math.cos(a) * R * 0.82, y = yc + Math.sin(a) * R * 0.82;
+        box(T, 'i_plain', x - 0.006, x + 0.006, y - 0.012, y + 0.012, cz - 0.003, cz - 0.001, C('#1a1a1a'), 'z'); }
+      const hand = (a, L, wd) => { const e = [Math.cos(a), Math.sin(a)], p = [-e[1], e[0]];
+        quad('i_plain', PT(T, -p[0] * wd, yc - p[1] * wd, cz - 0.005), PT(T, e[0] * L - p[0] * wd * 0.4, yc + e[1] * L - p[1] * wd * 0.4, cz - 0.005), PT(T, e[0] * L + p[0] * wd * 0.4, yc + e[1] * L + p[1] * wd * 0.4, cz - 0.005), PT(T, p[0] * wd, yc + p[1] * wd, cz - 0.005), C('#1a1a1a'), Nf); };
+      hand(Math.PI / 2 - 2.2, R * 0.55, 0.008); hand(Math.PI / 2 + 0.9, R * 0.78, 0.006);
+      box(T, 'i_plain', -w2 - 0.02, w2 + 0.02, h - 0.08, h - 0.02, z0 - 0.02, z1, D2, 'tbzxX');
+      for (const x of [-w2 + 0.03, 0, w2 - 0.03]) { cyl(T, 'i_plain', x, (z0 + z1) / 2, 0.025, 0.018, h - 0.02, h + 0.04, 6, BRASS, ''); cyl(T, 'i_plain', x, (z0 + z1) / 2, 0.018, 0, h + 0.04, h + 0.1, 6, BRASS, ''); }
+      colT(T, -w2 - 0.03, w2 + 0.03, 0, h, z0 - 0.03, z1, 'longcase clock');
+    }
+    // ---- an artist's easel: two front legs and a back leg, a ledge, a canvas leaning back, painted (a landscape or abstract)
+    function easel(it, T) {
+      const h = it.h, D = C('#8a6a44'), back = 0.18;
+      for (const x of [-0.26, 0.26]) quad('i_plain', PT(T, x - 0.02, 0, 0), PT(T, x * 0.25 - 0.02, h, back * 0.6), PT(T, x * 0.25 + 0.02, h, back * 0.6), PT(T, x + 0.02, 0, 0), D, DT(T, 0, 0.2, -1));
+      for (const x of [-0.26, 0.26]) quad('i_plain', PT(T, x + 0.02, 0, 0.012), PT(T, x * 0.25 + 0.02, h, back * 0.6 + 0.012), PT(T, x * 0.25 - 0.02, h, back * 0.6 + 0.012), PT(T, x - 0.02, 0, 0.012), mulc(D, 0.8), DT(T, 0, -0.2, 1));
+      quad('i_plain', PT(T, -0.02, 0, 0.55), PT(T, -0.02, h - 0.1, back * 0.7), PT(T, 0.02, h - 0.1, back * 0.7), PT(T, 0.02, 0, 0.55), D, DT(T, 1, 0, 0));
+      const yL = 0.72, zL = back * 0.6 * yL / h; box(T, 'i_plain', -0.32, 0.32, yL - 0.03, yL, zL - 0.06, zL + 0.02, D, 'tzZ');
+      const cw = it.cw ?? 0.32, ch = it.ch ?? 0.8, lean = 0.14, N = DT(T, 0, lean / ch, -1);
+      const Q = (xa, xb, ya, yb, col, e) => quad('i_plain', PT(T, xa, yL + ya, zL - 0.02 - e + lean * ya / ch), PT(T, xa, yL + yb, zL - 0.02 - e + lean * yb / ch), PT(T, xb, yL + yb, zL - 0.02 - e + lean * yb / ch), PT(T, xb, yL + ya, zL - 0.02 - e + lean * ya / ch), col, N);
+      const bands = it.pic === 'abstract' ? [['#e8e0d0', 0, 1]] : [['#f0c080', 0.62, 1], ['#a8b4c4', 0.48, 0.62], ['#6a8a5a', 0.24, 0.48], ['#8a6a4a', 0, 0.24]];
+      for (const [c, a, b] of bands) Q(-cw, cw, a * ch, b * ch, C(c), 0);
+      if (it.pic === 'abstract') for (const [x0, x1, y0b, y1b, c] of [[-0.9, 0.1, 0.5, 0.95, '#c8302a'], [0.2, 0.9, 0.6, 0.9, '#2a5a9a'], [-0.6, 0.6, 0.1, 0.4, '#e8c040'], [0.35, 0.8, 0.12, 0.5, '#1a1a1a']]) Q(x0 * cw, x1 * cw, y0b * ch, y1b * ch, C(c), 0.003);
+      else Q(-cw * 0.2, cw * 0.15, 0.24 * ch, 0.55 * ch, C('#d8b34a'), 0.003);   // a house in the vines
+      for (const [xa, xb, ya, yb] of [[-cw - 0.02, cw + 0.02, -0.02, 0], [-cw - 0.02, cw + 0.02, ch, ch + 0.02], [-cw - 0.02, -cw, 0, ch], [cw, cw + 0.02, 0, ch]]) Q(xa, xb, ya, yb, C('#d8ccb0'), -0.001);
+      colT(T, -0.3, 0.3, 0, h, -0.05, 0.55, 'easel');
+    }
+    // ---- a barber's chair: chrome pump base, oxblood leather seat, back and headrest, chrome arms, a footrest
+    function barber(it, T) {
+      const L = C(it.col ?? '#6a1a1a'), CHR = [1.35, 1.35, 1.3];
+      cyl(T, 'i_zinc', 0, 0.05, 0.26, 0.24, 0, 0.05, 12, CHR, 't'); cyl(T, 'i_zinc', 0, 0.05, 0.09, 0.07, 0.05, 0.38, 10, CHR, '');
+      box(T, 'i_plain', -0.27, 0.27, 0.38, 0.5, -0.24, 0.26, L, 'tbzZxX');
+      box(T, 'i_plain', -0.25, 0.25, 0.5, 0.56, -0.22, 0.22, mulc(L, 1.12), 'tzZxX');
+      box(T, 'i_plain', -0.26, 0.26, 0.5, 1.12, 0.22, 0.34, L, 'tbzZxX');
+      box(T, 'i_plain', -0.12, 0.12, 1.16, 1.34, 0.24, 0.32, L, 'tbzZxX'); box(T, 'i_zinc', -0.012, 0.012, 1.1, 1.18, 0.27, 0.29, CHR, 'zZxX');
+      for (const x of [-0.31, 0.31]) { box(T, 'i_zinc', x - 0.035, x + 0.035, 0.72, 0.76, -0.24, 0.3, CHR, 'tbzZxX'); box(T, 'i_plain', x - 0.03, x + 0.03, 0.76, 0.79, -0.22, 0.28, mulc(L, 0.8), 'tzxX');
+        box(T, 'i_zinc', x - 0.012, x + 0.012, 0.5, 0.72, -0.2, -0.17, CHR, 'zZxX'); }
+      box(T, 'i_zinc', -0.012, 0.012, 0.15, 0.4, -0.34, -0.3, CHR, 'zZxX'); box(T, 'i_zinc', -0.18, 0.18, 0.13, 0.16, -0.46, -0.28, CHR, 'tbzxX');
+      colT(T, -0.34, 0.34, 0, 1.34, -0.46, 0.34, 'barber chair');
+    }
+    // ---- a barber's station on the wall: a marble shelf on brackets, a big mirror in a frame, bottles, a jar of combs
+    function station(it, T, w2, z0, z1) {
+      const F2 = C('#2a2a2a'), y = 0.88;
+      box(T, 'i_plain', -w2, w2, y, y + 0.03, z0, z1, MARBLE, 'tbzxX');
+      for (const x of [-w2 + 0.1, w2 - 0.1]) box(T, 'i_plain', x - 0.015, x + 0.015, y - 0.25, y, z0 + 0.04, z1, BRASS, 'zxX');
+      box(T, 'i_plain', -w2 + 0.04, w2 - 0.04, 1.05, 1.95, z1 - 0.02, z1, F2, 'z');
+      A.shade = null; quad('i_plain', PT(T, -w2 + 0.08, 1.09, z1 - 0.021), PT(T, -w2 + 0.08, 1.91, z1 - 0.021), PT(T, w2 - 0.08, 1.91, z1 - 0.021), PT(T, w2 - 0.08, 1.09, z1 - 0.021), [0.15, 0.18, 0.2], DT(T, 0, 0, -1));
+      quad('i_plain', PT(T, -w2 + 0.12, 1.5, z1 - 0.022), PT(T, -w2 + 0.3, 1.88, z1 - 0.022), PT(T, -w2 + 0.38, 1.88, z1 - 0.022), PT(T, -w2 + 0.2, 1.5, z1 - 0.022), [0.3, 0.34, 0.37], DT(T, 0, 0, -1)); A.shade = shade;   // a streak of sky in the glass
+      ['#2a6a4a', '#c8b878', '#5a2a1a', '#e8e4d8', '#3a5a8a'].forEach((c, i) => { const x = -w2 + 0.15 + i * 0.12, z = (z0 + z1) / 2;
+        cyl(T, 'i_plain', x, z, 0.03, 0.03, y + 0.03, y + 0.17, 6, C(c), ''); cyl(T, 'i_plain', x, z, 0.03, 0.01, y + 0.17, y + 0.21, 6, C(c), 't'); });
+      cyl(T, 'i_plain', w2 - 0.18, (z0 + z1) / 2, 0.05, 0.05, y + 0.03, y + 0.2, 8, C('#bfe0d8'), 't');                          // the blue disinfectant jar
+      for (let k = 0; k < 4; k++) box(T, 'i_plain', w2 - 0.21 + k * 0.02, w2 - 0.205 + k * 0.02, y + 0.15, y + 0.27, (z0 + z1) / 2 - 0.01, (z0 + z1) / 2 + 0.01, C('#1a1a1a'), 'zZxX');
+      box(T, 'i_plain', w2 - 0.45, w2 - 0.3, y + 0.03, y + 0.05, z0 + 0.04, z0 + 0.1, C('#d8d4cc'), 'tzxX');                     // a folded towel
+      colT(T, -w2, w2, 0.6, y + 0.03, z0, z1, 'barber station');
+    }
+    // ---- chocolates under the counter glass: trays of pralines and truffles in rows, a slab, a bowl of mendiants
+    function praline(kind, T, yy) {
+      box(T, 'i_plain', -0.15, 0.15, yy, yy + 0.012, -0.1, 0.1, C('#2a1810'), 'tzZxX');
+      const c = C(kind.slice(5));
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) { const x = -0.11 + i * 0.073, z = -0.06 + j * 0.06;
+        if (kind.endsWith('e8d8b8')) cyl(T, 'i_plain', x, z, 0.02, 0.016, yy + 0.012, yy + 0.034, 6, c, 't');
+        else box(T, 'i_plain', x - 0.02, x + 0.02, yy + 0.012, yy + 0.032, z - 0.02, z + 0.02, mulc(c, (i + j) % 2 ? 1 : 1.25), 'tzZxX'); }
+    }
     // build the items (after the helpers above are set)
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
+      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;
