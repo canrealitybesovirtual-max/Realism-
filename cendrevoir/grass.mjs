@@ -1,0 +1,84 @@
+// grass.mjs: grass blades on the lawns, the churchyard, the back gardens and the Belvedere bank, near the eye only.
+// One fixed patch of tufts (two crossed alpha cards each) that wraps round the camera on the GPU; each tuft looks up
+// a baked map of the town (grass or not, ground height) where it lands, so it stands on the ground and is never on
+// setts, flags, gravel, beds or the Belvedere stair. Tufts shrink into the ground toward the patch's edge (no pop).
+// October: mostly green, some patches yellowing, a few dry seed stems; tips sway with the wind.
+export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
+  const S = T.surf; if (!S) return null;
+  const lite = !!opts.lite, R = lite ? 11 : 18, s = lite ? 0.36 : 0.3, N = Math.ceil(2 * R / s), W = N * s;
+
+  // the map: R,G = ground height (16 bit, y + 2 in 1/4096 m), B = grass (0 / 255). 0.5 m, the town's surface grid.
+  const { g, NX, NZ, C, x0, z0 } = S, PK = P.PARK, PR = P.PARTERRE, st = P.PARK_STAIR;
+  const data = new Uint8Array(NX * NZ * 4);
+  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
+    const x = x0 + (i + 0.5) * C, z = z0 + (j + 0.5) * C, k = j * NX + i, sv = g[k];
+    let grass = sv === 3 || sv === 5 || sv === 6;                                  // grass spaces, yards, under-lane strips (masked by the ribbon)
+    const inPark = x > PK.x0 && x < PK.x1 && z > PK.z0 - 1.2 && z < PK.z1;
+    if (inPark) grass = !(x > PR.gravel[0] - 0.3 && x < PR.gravel[2] + 0.3 && z > PR.gravel[1] - 1.6 && z < PR.gravel[3] + 0.3)   // the parterre's gravel
+      && !(Math.abs(x - st.x) < st.w / 2 + 0.5 && z < PK.zFoot + 1.2 && z > PK.zTop - 0.5) && z > PK.z0 + 0.2;          // the grand stair, the wall
+    if (sv === 6) grass = false;                                                   // a slanting lane's setts lie on it
+    const y = Math.max(0, Math.min(65535, Math.round((P.terrainY(x, z) + 2) * 4096)));
+    data[k * 4] = y >> 8; data[k * 4 + 1] = y & 255; data[k * 4 + 2] = grass ? 255 : 0; data[k * 4 + 3] = 255;
+  }
+  const map = new THREE.DataTexture(data, NX, NZ); map.magFilter = map.minFilter = THREE.NearestFilter; map.needsUpdate = true;
+
+  // the blades: a 64 x 32 canvas of fine lawn blades, a few yellowing, rare seed stems
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 32; const c2 = cv.getContext('2d');
+  let rs = 23; const rn = () => ((rs = (rs * 16807) % 2147483647) / 2147483647);
+  for (let k = 0; k < 70; k++) {
+    const x = 3 + rn() * 58, h = 9 + rn() * 21, lean = (rn() - 0.5) * 10, y = rn();
+    c2.strokeStyle = y < 0.12 ? `rgb(${150 + rn() * 30 | 0},${138 + rn() * 25 | 0},${70 + rn() * 20 | 0})` : `rgb(${62 + rn() * 40 | 0},${96 + rn() * 46 | 0},${34 + rn() * 22 | 0})`;
+    c2.lineWidth = 1; c2.beginPath(); c2.moveTo(x, 32); c2.quadraticCurveTo(x + lean * 0.2, 32 - h * 0.6, x + lean, 32 - h); c2.stroke();
+  }
+  for (let k = 0; k < 2; k++) { const x = 15 + rn() * 34, xt = x + (rn() - 0.5) * 6; c2.strokeStyle = '#a69e6c'; c2.beginPath(); c2.moveTo(x, 32); c2.lineTo(xt, 1); c2.stroke(); c2.fillStyle = '#b6aa78'; c2.fillRect(Math.round(xt) - 1, 1, 2, 4); }
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestMipmapNearestFilter;
+
+  // the patch: N x N tufts, each two crossed cards 0.34 m wide, 0.2 m tall (scaled per tuft in the shader)
+  const nT = N * N, pos = new Float32Array(nT * 8 * 3), uv = new Float32Array(nT * 8 * 2), cell = new Float32Array(nT * 8 * 2), idx = new Uint32Array(nT * 12);
+  for (let t = 0; t < nT; t++) {
+    const ci = t % N, cj = (t / N) | 0;
+    for (let q = 0; q < 2; q++) {
+      const a = q * Math.PI / 2 + 0.4, dx = Math.cos(a) * 0.17, dz = Math.sin(a) * 0.17;
+      const v = [[-dx, 0, -dz, 0, 0], [dx, 0, dz, 1, 0], [dx, 0.17, dz, 1, 1], [-dx, 0.17, -dz, 0, 1]];
+      for (let k = 0; k < 4; k++) { const o = t * 8 + q * 4 + k; pos.set(v[k].slice(0, 3), o * 3); uv.set(v[k].slice(3), o * 2); cell.set([ci, cj], o * 2); }
+      const b = t * 8 + q * 4; idx.set([b, b + 1, b + 2, b, b + 2, b + 3], t * 12 + q * 6);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setAttribute('aCell', new THREE.BufferAttribute(cell, 2));
+  geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nT * 8 * 3).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+
+  const U = { uGrassMap: { value: map }, uGB: { value: new THREE.Vector4(x0, z0, 1 / (NX * C), 1 / (NZ * C)) }, uGN: { value: new THREE.Vector2(NX, NZ) }, uGP: { value: new THREE.Vector3(s, W, R) }, uTime };
+  const mat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = `uniform sampler2D uGrassMap; uniform vec4 uGB; uniform vec2 uGN; uniform vec3 uGP; uniform float uTime; attribute vec2 aCell; varying float vTint;
+      vec3 gAt(vec2 p) {                              // ground height and grass, bilinear by hand (the map is nearest-sampled 16-bit)
+        vec2 f = (p - uGB.xy) * uGB.zw * uGN - 0.5, i = floor(f), w = f - i; vec3 r = vec3(0.0);
+        for (int k = 0; k < 4; k++) { vec2 o = vec2(float(k - (k / 2) * 2), float(k / 2)); vec4 t = texture2D(uGrassMap, (i + o + 0.5) / uGN);
+          float wt = (o.x > 0.5 ? w.x : 1.0 - w.x) * (o.y > 0.5 ? w.y : 1.0 - w.y); r += wt * vec3((t.r * 255.0 * 256.0 + t.g * 255.0) / 4096.0 - 2.0, t.b, 0.0); }
+        return r; }
+      float gh(vec2 c) { return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }
+      ` + sh.vertexShader.replace('#include <begin_vertex>', `
+      vec2 base = (aCell + 0.5) * uGP.x; base += uGP.y * floor((cameraPosition.xz - base) / uGP.y + 0.5);   // wraps round the eye
+      vec2 wc = floor(base / uGP.x + 0.5); float h1 = gh(wc), h2 = gh(wc + 17.3), h3 = gh(wc + 41.9);
+      vec2 wp = base + (vec2(h1, h2) - 0.5) * uGP.x * 0.9;
+      vec3 gd = gAt(wp); float d = length(wp - cameraPosition.xz);
+      float k = smoothstep(0.55, 0.75, gd.y) * (1.0 - smoothstep(uGP.z * 0.4, uGP.z, d)) * step(h3, 0.93);
+      float an = h1 * 6.2832, ca = cos(an), sa = sin(an), sc = (0.55 + h2 * 0.75) * k;
+      vec3 lp = position; lp.xz = mat2(ca, -sa, sa, ca) * lp.xz; lp.xz *= 0.8 + h3 * 0.5; lp.y *= sc;
+      lp.xz *= step(0.001, k);
+      float sway = uv.y * uv.y * k; lp.xz += vec2(0.03, 0.018) * sway * sin(uTime * 2.3 + wp.x * 0.8 + wp.y * 0.5) + vec2(0.012) * sway * sin(uTime * 5.1 + wp.x * 3.0);
+      vec3 transformed = vec3(wp.x, gd.x + 0.005, wp.y) + lp;
+      float pt = sin(wp.x * 0.21 + sin(wp.y * 0.13) * 2.0) * sin(wp.y * 0.17 - wp.x * 0.05);     // patches of yellowing grass
+      vTint = smoothstep(0.25, 0.85, pt) * 0.6 + h2 * 0.15;`);
+    sh.fragmentShader = 'varying float vTint;\n' + sh.fragmentShader
+      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(vec3(1.0), vec3(1.25, 1.1, 0.62), vTint) * 0.7;')
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal); nonPerturbedNormal = normal;');
+  };
+  mat.customProgramCacheKey = () => 'grass1' + (lite ? 'l' : '');
+  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.name = 'grass';
+  scene.add(mesh);
+  return { mesh, tufts: nT, U };
+}

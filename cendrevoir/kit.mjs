@@ -9,6 +9,7 @@
 import * as P from './plan.mjs';
 
 const UP = [0, 1, 0], DOWN = [0, -1, 0], WHITE = [1, 1, 1];
+const shutHash = str => { let x = 2166136261; for (let i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 16777619); } return ((x >>> 0) % 100000) / 100000; };   // own hash: the house's random draws stay as they were
 const AT = 256, CELL = { pane: [0, 0, 64, 96], door: [64, 0, 64, 96], paint: [128, 0, 32, 96], shutter: [160, 0, 32, 96],
   grille: [192, 0, 64, 48], flower: [192, 48, 64, 32], pot: [192, 80, 64, 16],
   // whole windows and doors (frame, glazing bars, panels drawn in), stretched over the opening
@@ -361,8 +362,16 @@ export function buildHouses(A, cols, plots, doors, H) {
           // shutters, folded back against the wall
           if (hasShutters && !h.french && h.kind === 'win' && !attic) {
             const gap = (K.dress === 'surround' && !timber) ? 0.15 : timber ? 0.17 : 0.03, sw = (h.s1 - h.s0) / 2 + 0.02;
-            abox('shutter', F, h.s0 - gap - sw, h.s0 - gap, h.y0 - 0.01, h.y1 + 0.01, d + 0.005, d + 0.04, shutterCol, 'olr');
-            abox('shutter', F, h.s1 + gap, h.s1 + gap + sw, h.y0 - 0.01, h.y1 + 0.01, d + 0.005, d + 0.04, shutterCol, 'olr');
+            const hs = shutHash(p.id + ':' + Math.round(h.s0 * 10) + ':' + Math.round(h.y0 * 10)), hp = shutHash(p.id);
+            if (H.shutters && hp < 0.42 && hs < 0.88) {          // this house closes its shutters at dusk (shutters.mjs swings them on hinges)
+              const tc = 1160 + shutHash(p.id + 'c') * 130 + hs * 6, to = 435 + shutHash(p.id + 'o') * 105 + hs * 8;
+              const leaf = (a0, a1, sh, sg, dh) => H.shutters.push({ o: F.o, r: F.r, n: F.n, s0: a0, s1: a1, y0: h.y0 - 0.01, y1: h.y1 + 0.01, d0: d + 0.005, d1: d + 0.04, sh, dh, sg, col: shutterCol, tc, to });
+              leaf(h.s0 - gap - sw, h.s0 - gap, h.s0 - gap / 2, -1, d + 0.045);
+              leaf(h.s1 + gap, h.s1 + gap + sw, h.s1 + gap / 2, 1, d + 0.057);
+            } else {
+              abox('shutter', F, h.s0 - gap - sw, h.s0 - gap, h.y0 - 0.01, h.y1 + 0.01, d + 0.005, d + 0.04, shutterCol, 'olr');
+              abox('shutter', F, h.s1 + gap, h.s1 + gap + sw, h.y0 - 0.01, h.y1 + 0.01, d + 0.005, d + 0.04, shutterCol, 'olr');
+            }
           }
           // geraniums in a window box
           if (!h.french && h.kind === 'win' && !attic && h.f > 0 && r() < boxP) {

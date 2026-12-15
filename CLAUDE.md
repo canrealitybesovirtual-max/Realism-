@@ -4243,3 +4243,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Dew (valleyfog.mjs addDew on M.grass, DEW): lawns darker and bluer, sparkling only where sunlit, 03:00 to ~10:10, none in drizzle.
 - Shooting stars (stars.mjs): a sporadic meteor every 40-150 s of real time in a dark clear sky, 0.3-1.1 s, 6-24 deg, mostly falling, fading head and tail. One line draw. DAY.sky.MT for tests.
 - Fix: church light shafts and dust motes stopped at the church's walls (vibes.mjs inChurch / clipIn); they poked out of the tower.
+
+## Cendrevoir: grass blades, leaves against the walls (headset check needed)
+- New cendrevoir/grass.mjs (GRASS): one fixed patch of tufts (two crossed alpha cards of fine blades, some yellowing, rare seed stems) that wraps round the eye on the GPU (radius 18 m, 0.3 m apart; phone / Quest 11 m, 0.36 m). Each tuft reads a baked 0.5 m map of the town (build.mjs now returns T.surf, its surface grid): ground height (16 bit) and grass or not (grass spaces, back yards, the Belvedere bank; not setts, flags, the parterre's gravel, the grand stair). Tufts shrink into the ground toward the edge (no pop), turn, size and tint per world cell (stable), patches of yellowing grass, tips sway; lit like the ground, receive shadows, fogged. One draw, no CPU work.
+- Leaf drifts (vibes.mjs): fallen leaves banked along the foot of every building within 16 m of a plane or lime tree, more downwind of it, none at doors or on the wharves; in the same leaf mesh as the drifts round the trunks.

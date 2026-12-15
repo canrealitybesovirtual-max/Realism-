@@ -134,6 +134,31 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
         for (const i of [0, 2, 1, 0, 3, 2]) { lit.push(...v[i]); lcol.push(c[0] * k2, c[1] * k2, c[2] * k2); }
       }
     }
+    // leaves blown against the walls: along every building's foot within 16 m of a leafy tree, banked in the corner
+    // the wind drives them into (the downwind side of the tree, against walls facing it), thinning away from the tree
+    {
+      const leafy = trees, wl = (x, z) => { let b = 0; for (const t of leafy) { const dx = x - t.p[0], dz = z - t.p[1], d = Math.hypot(dx, dz); if (d < 16) b = Math.max(b, (1 - d / 16) * (0.55 + 0.45 * Math.max(0, (dx * WIND.x + dz * WIND.z) / (d + 0.01)))); } return b; };
+      const doors = (T.doors ?? P.DOORS).filter(d => d.p);
+      for (const o of P.plots()) {
+        if (o.church) continue;
+        const ux = o.ux, uz = o.uz, vx = -uz, vz = ux;
+        for (const [ax, az, nx0, nz0, len, off] of [[ux, uz, vx, vz, o.hw, o.hd], [vx, vz, ux, uz, o.hd, o.hw]]) for (const sd of [-1, 1]) {
+          const nx = nx0 * sd, nz = nz0 * sd;
+          for (let t = -len + 0.25; t <= len - 0.25; t += 0.5) {
+            const x = o.cx + ax * t + nx * (off + 0.04), z = o.cz + az * t + nz * (off + 0.04), b = wl(x, z);
+            if (b < 0.08 || rn() > b * 2.4 || !P.insideWalls(x, z) || Math.abs(z) < P.CANAL.wharf + 0.3) continue;
+            if (doors.some(d => Math.hypot(d.p[0] - x, d.p[1] - z) < 1.0)) continue;
+            const n = 4 + Math.floor(b * 18 * rn());
+            for (let k = 0; k < n; k++) {
+              const dd = Math.pow(rn(), 1.6) * 0.55, tt = t + (rn() - 0.5) * 0.5, lx = o.cx + ax * tt + nx * (off + 0.05 + dd), lz = o.cz + az * tt + nz * (off + 0.05 + dd);
+              const y = groundY(lx, lz) + 0.012 + (0.55 - dd) * 0.03 * rn(), sz = 0.07 + rn() * 0.05, q = rn() * 3.14, cs = Math.cos(q) * sz, sn = Math.sin(q) * sz, c = tone[Math.floor(rn() * 5)], k2 = 0.62 + rn() * 0.4;
+              const v = [[-cs + sn * 0.7, -sn - cs * 0.7], [cs + sn * 0.7, sn - cs * 0.7], [cs - sn * 0.7, sn + cs * 0.7], [-cs - sn * 0.7, -sn + cs * 0.7]].map(([dx, dz]) => [lx + dx, y, lz + dz]);
+              for (const i of [0, 2, 1, 0, 3, 2]) { lit.push(...v[i]); lcol.push(c[0] * k2, c[1] * k2, c[2] * k2); }
+            }
+          }
+        }
+      }
+    }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(org, 3)); g.setAttribute('aPh', new THREE.Float32BufferAttribute(ph, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     const m = new THREE.ShaderMaterial({ uniforms: { ...U, ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog) }, vertexColors: true, fog: true,   // lit by the day, lost in the fog
       vertexShader: `#include <fog_pars_vertex>
