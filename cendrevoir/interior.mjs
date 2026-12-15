@@ -535,11 +535,11 @@ export function buildInterior(A, cols, I, S, H) {
         for (const x of [xa, xb]) gq([x, h + 0.04, gz0], [x, h + gh, gz0 + 0.18], [x, h + gh, gz1], [x, h + 0.04, gz1]);
         gq([xa, h + 0.22, gz0 + 0.12], [xa, h + 0.22, gz1], [xb, h + 0.22, gz1], [xb, h + 0.22, gz0 + 0.12]);
         box(T, 'i_plain', xa, xb, h + gh, h + gh + 0.02, gz0 + 0.18, gz0 + 0.21, BRASS, 'tzZ'); box(T, 'i_plain', xa, xb, h + gh, h + gh + 0.02, gz1 - 0.03, gz1, BRASS, 'tzZ');   // the brass edges of the glass top
-        const kinds = it.glass.goods === 'choco' ? ['pral:#3a1e14', 'pral:#6a3a22', 'pral:#e8d8b8', 'pral:#4a2618', 'pral:#8a5a32'] : it.glass.goods === 'cheese' ? ['comte', 'munster', 'tomme', 'saucisson', 'chevre', 'comte'] : ['croissant', 'painchoc', 'tarte:#d8a850', 'eclair', 'tarte:#a8283a', 'macarons', 'kouglof', 'tarte:#e2cc4a'];
+        const kinds = it.glass.goods === 'meat' ? ['meat:steak', 'meat:saus', 'meat:pate', 'meat:roast', 'meat:steak', 'meat:chop'] : it.glass.goods === 'choco' ? ['pral:#3a1e14', 'pral:#6a3a22', 'pral:#e8d8b8', 'pral:#4a2618', 'pral:#8a5a32'] : it.glass.goods === 'cheese' ? ['comte', 'munster', 'tomme', 'saucisson', 'chevre', 'comte'] : ['croissant', 'painchoc', 'tarte:#d8a850', 'eclair', 'tarte:#a8283a', 'macarons', 'kouglof', 'tarte:#e2cc4a'];
         let k = 0;
         for (const [yy, zz] of [[h + 0.04, gz0 + 0.2], [h + 0.22, gz0 + 0.33]]) for (let x = xa + 0.18; x < xb - 0.12; x += 0.36) {
           const kind = kinds[k++ % kinds.length], P2 = loc(T, x, zz, Math.PI + 0.15 * Math.sin(k * 2.3));
-          if (it.glass.goods === 'cheese') cheese(kind, P2, yy); else if (it.glass.goods === 'choco') praline(kind, P2, yy); else pastry(kind, P2, yy);
+          if (it.glass.goods === 'cheese') cheese(kind, P2, yy); else if (it.glass.goods === 'choco') praline(kind, P2, yy); else if (it.glass.goods === 'meat') meat(kind, P2, yy); else pastry(kind, P2, yy);
           box(T, 'i_plain', x - 0.04, x + 0.04, h + 0.045, h + 0.085, gz0 + 0.07, gz0 + 0.08, C('#f4f0e6'), 'z');   // price card
         }
       }
@@ -1929,6 +1929,28 @@ export function buildInterior(A, cols, I, S, H) {
       box(T, 'i_plain', w2 - 0.45, w2 - 0.3, y + 0.03, y + 0.05, z0 + 0.04, z0 + 0.1, C('#d8d4cc'), 'tzxX');                     // a folded towel
       colT(T, -w2, w2, 0.6, y + 0.03, z0, z1, 'barber station');
     }
+    // ---- meat under the counter glass on white enamel trays: steaks, coiled sausages, a terrine of pate, a tied roast, chops, parsley
+    function meat(kind, T, yy) {
+      box(T, 'i_plain', -0.16, 0.16, yy, yy + 0.012, -0.11, 0.11, C('#f2f0ea'), 'tzZxX');
+      const y = yy + 0.012, R2 = C('#9a2a2a'), FAT = C('#efe2d0');
+      if (kind === 'meat:steak' || kind === 'meat:chop') for (let i = 0; i < 3; i++) { const x = -0.1 + i * 0.1;
+        box(T, 'i_plain', x - 0.045, x + 0.045, y, y + 0.025, -0.07, 0.06, mulc(R2, 1 - i * 0.06), 'tzZxX'); box(T, 'i_plain', x - 0.045, x + 0.045, y, y + 0.026, 0.06, 0.08, FAT, 'tzZxX');
+        if (kind === 'meat:chop') box(T, 'i_plain', x - 0.006, x + 0.006, y + 0.025, y + 0.03, -0.08, 0.02, C('#f2ecdc'), 'tz'); }
+      else if (kind === 'meat:saus') for (let k = 0; k < 10; k++) { const a = k * 0.62, r = 0.03 + k * 0.007; cyl(T, 'i_plain', Math.cos(a) * r, Math.sin(a) * r, 0.016, 0.016, y, y + 0.028, 6, C('#b85a4a'), 't'); }
+      else if (kind === 'meat:pate') { box(T, 'i_plain', -0.12, 0.12, y, y + 0.06, -0.05, 0.05, C('#a86a4a'), 'tzZxX'); box(T, 'i_plain', -0.12, 0.12, y + 0.06, y + 0.065, -0.05, 0.05, C('#e8d8a8'), 't'); box(T, 'i_plain', 0.07, 0.12, y, y + 0.06, -0.051, 0.051, C('#c88a6a'), 'xX'); }
+      else { cyl(T, 'i_plain', 0, 0, 0.06, 0.06, y, y + 0.08, 8, C('#a83a32'), 't'); for (const dz of [-0.04, 0, 0.04]) cyl(T, 'i_plain', 0, dz, 0.062, 0.062, y + 0.03, y + 0.036, 8, C('#efe8d8'), ''); }
+      cyl(T, 'i_plain', 0.12, -0.08, 0.025, 0.02, y, y + 0.02, 6, C('#3a7a2a'), 't');
+    }
+    // ---- a butcher's block: end-grain beech on thick legs, worn hollow, a cleaver, a knife and a steel on the rail
+    function block(it, T, w2, z0, z1) {
+      const h = it.h, B = C('#c8a070');
+      box(T, 'i_plain', -w2, w2, h - 0.3, h, z0, z1, B, 'tzZxX');
+      for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) box(T, 'i_plain', -w2 + i * it.w / 6 + 0.005, -w2 + (i + 1) * it.w / 6 - 0.005, h, h + 0.001, z0 + j * it.dp / 4 + 0.005, z0 + (j + 1) * it.dp / 4 - 0.005, mulc(B, 0.92 + ((i + j) % 2) * 0.1), 't');
+      for (const x of [-w2 + 0.08, w2 - 0.08]) for (const z of [z0 + 0.08, z1 - 0.08]) box(T, 'i_plain', x - 0.06, x + 0.06, 0, h - 0.3, z - 0.06, z + 0.06, mulc(B, 0.75), 'xXzZ');
+      box(T, 'i_plain', -0.12, 0.05, h + 0.001, h + 0.012, -0.08, 0.04, C('#b8b8b4'), 'tzZxX'); box(T, 'i_plain', 0.05, 0.17, h + 0.001, h + 0.025, -0.03, 0.0, C('#2a1a12'), 'tzZxX');
+      box(T, 'i_plain', -w2, w2, h - 0.18, h - 0.16, z0 - 0.04, z0 - 0.03, C('#b8b8b4'), 'tzb');
+      colT(T, -w2, w2, 0, h, z0, z1, 'butcher block');
+    }
     // ---- chocolates under the counter glass: trays of pralines and truffles in rows, a slab, a bowl of mendiants
     function praline(kind, T, yy) {
       box(T, 'i_plain', -0.15, 0.15, yy, yy + 0.012, -0.1, 0.1, C('#2a1810'), 'tzZxX');
@@ -1940,7 +1962,7 @@ export function buildInterior(A, cols, I, S, H) {
     // build the items (after the helpers above are set)
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
+      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;

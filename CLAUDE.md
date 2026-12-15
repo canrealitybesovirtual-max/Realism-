@@ -4281,3 +4281,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Added with scratchpad addshop.py (DOORS, INTERIORS, SHOPS with own price lists, a walk route) and checked by screenshot each.
 - Crêperie Ty Breizh (quai-n2.2): blue checked cloths (wtable takes cloth: [c1, c2]), griddles on the counter (counter on-item 'griddle'), dresser.
 - Fromagerie (quai-n2.3): cheese counter, wheels maturing on boards (shelves goods 'wheels'), wine, charcuterie rail. Counter glass cases now have a glass top with brass edges (was a solid brass lid).
+- Boucherie (quai-n2.5): meat under the counter glass (glass goods 'meat': steaks, chops, sausage coils, terrine, roast), hams on the rail, butcher's block (new kind 'block').

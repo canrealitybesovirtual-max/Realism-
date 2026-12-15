@@ -323,6 +323,7 @@ export const DOORS = [
   { id: 'galerie', name: "Galerie d'art (gallery)", p: [-74, 39.3], n: Wd, kind: 'shop' },
   { id: 'creperie', name: "Creperie Ty Breizh", p: [-54.1, -21], n: S, kind: 'shop' },
   { id: 'fromagerie', name: "Fromagerie (cheese shop)", p: [-46.7, -21], n: S, kind: 'shop' },
+  { id: 'boucherie', name: "Boucherie-charcuterie", p: [-32, -21], n: S, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -933,6 +934,19 @@ INTERIORS.push({
     { k: 'hang', s: -0.2, d: 6.6, y: 2.25, w: 2.6, dp: 0.1, h: 0.5, face: '-d' },
   ],
 });
+// The butcher on Quai Nord: white faience with a red band, sawdust-pale tiles, the cold counter of steaks, sausages and terrines, hams hung over it, the beech block behind, the cold-room door.
+INTERIORS.push({
+  id: 'boucherie', type: 'shop', plot: 'quai-n2.5', door: 'boucherie', name: "Boucherie", wall: 0.3, hinge: -1, back: 8.0, floor: 'i_floor', wallCol: '#f2f0ea', ceilCol: '#f4f2ee', dado: 'tile', wainscot: 1.8, tileCol: '#f6f4ee', frieze: '#a8222a', beams: null, lampKind: 'globe', lampDrop: 0.7, lampK: 0.6,
+  lamps: [[0, 2.4], [-1.2, 5.2], [1.2, 5.2]],
+  doors: [{ wall: 'back', s: -2.2, w: 0.9, h: 2.05, sign: 'FROID' }],
+  fit: [
+    { k: 'counter', s: 0.2, d: 4.9, w: 4.6, dp: 0.8, h: 0.95, face: '-d', top: 'marble', col: '#f2f0ea', glass: { x: [-2.1, 1.2], h: 0.42, goods: 'meat' }, on: [['scale', 1.6], ['till', 1.7]] },
+    { k: 'block', s: 0.4, d: 6.9, w: 1.0, dp: 0.7, h: 0.86, face: '-d' },
+    { k: 'hang', s: 0.2, d: 6.0, y: 2.25, w: 3.4, dp: 0.1, h: 0.5, face: '-d' },
+    { k: 'shelves', s: 3.1, d: 2.6, w: 2.4, dp: 0.36, h: 2.0, face: '-s', levels: 4, goods: 'grocery' },
+    { k: 'shelves', s: 2.0, d: 7.8, w: 2.4, dp: 0.36, h: 2.2, face: '-d', levels: 4, goods: 'jars' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1005,6 +1019,7 @@ export const SHOPS = {
   orangerie: { keeper: 'Claire', title: "L'Orangerie", hours: [[9, 22]], sun: [[10, 20]], list: 15, col: '#e8e4d8', apron: '#8aa07a', hair: '#a8742e', woman: true },
   creperie: { keeper: 'Gwen', title: 'Creperie Ty Breizh', hours: [[11.5, 22]], sun: [[11.5, 21]], list: [['CREPE SUCRE', '3,50'], ['CREPE CHOCOLAT', '5,00'], ['GALETTE COMPLETE', '9,50'], ['GALETTE CHEVRE', '10,50'], ['BOLEE DE CIDRE', '3,80'], ['CAFE', '2,20']], col: '#2a4a6a', apron: '#efe8dc', hair: '#a8742e', woman: true },
   fromagerie: { keeper: 'Monsieur Kuntz', title: 'Fromagerie', hours: [[8.5, 12.5], [15, 19]], sat: [[8, 13], [15, 18]], sun: [[9, 12]], list: [['MUNSTER', '6,90'], ['COMTE 200G', '7,20'], ['TOMME', '5,80'], ['CHEVRE', '4,50'], ['BEURRE', '3,40'], ['CREME', '2,90']], col: '#f2f2ec', apron: '#3a5a3a', hair: '#8a8a86', woman: false },
+  boucherie: { keeper: 'Monsieur Muller', title: 'Boucherie-charcuterie', hours: [[7.5, 12.5], [15, 19]], sat: [[7, 13]], sun: [[8, 12]], list: [['JAMBON 4 TR.', '5,60'], ['SAUCISSE STRASBOURG', '4,20'], ['PATE EN CROUTE', '3,80'], ['STEAK', '6,90'], ['CERVELAS', '3,20'], ['LARDONS', '3,50']], col: '#f2f0ea', apron: '#f2f0ea', hair: '#5a4a3a', woman: false },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 
