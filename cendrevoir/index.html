@@ -66,6 +66,7 @@ import { makePost } from './post.mjs';
 import { addDetail } from './detail.mjs';
 import { makeWeeds } from './weeds.mjs';
 import { makeWeather } from './weather.mjs';
+import { makeValley } from './valley.mjs';
 
 const QS = new URLSearchParams(location.search);
 const TOUCHDEV = QS.has('touch') || (matchMedia('(pointer: coarse)').matches && 'ontouchstart' in window);   // a phone or tablet
@@ -124,7 +125,7 @@ const t0 = performance.now();
 const T = buildTown(THREE);
 const { M, tex } = makeMaterials(THREE, renderer, P);
 M.water.userData.u.uSun.value.copy(sunDir);
-const NO_CAST = new Set(['far', 'hills', 'water', 'bed']);
+const NO_CAST = new Set(['far', 'hills', 'vines', 'water', 'bed']);
 for (const b of T.parts.values()) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
@@ -134,10 +135,11 @@ for (const b of T.parts.values()) {
   g.computeBoundingSphere();
   const m = new THREE.Mesh(g, M[b.mat]);
   const inside = b.mat.startsWith('i_') || b.mat === 'glazing';
-  m.castShadow = !NO_CAST.has(b.mat) && !inside; m.receiveShadow = b.mat !== 'hills' && !inside;
+  m.castShadow = !NO_CAST.has(b.mat) && !inside; m.receiveShadow = b.mat !== 'hills' && b.mat !== 'vines' && !inside;
   m.matrixAutoUpdate = false; m.updateMatrix();
   scene.add(m);
 }
+const VALLEY = makeValley(THREE, scene, P, M);                            // what stands in the valley: the chateau, woods, hedges, villages, roads
 const lampGlass = new THREE.MeshLambertMaterial({ color: 0xd8d2b8, emissive: 0x2a2516, transparent: true, opacity: 0.85 });   // lit at dusk (daytime.mjs)
 // street trees and lamps: instanced (one draw per part)
 function instanced(geo, mat, list, place) {

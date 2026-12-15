@@ -41,13 +41,16 @@ export function makeWeather(THREE, o) {
 
   // the far hills ignore scene fog (their haze is baked); let the mist swallow them
   const HU = { uVC: { value: new THREE.Color() }, uVR: { value: new THREE.Vector3(70, 900, 0) } };
-  if (M.hills) {
-    M.hills.onBeforeCompile = (sh) => {
+  for (const m of [M.hills, M.vines, M.valley]) {
+    if (!m) continue;
+    const prev = m.onBeforeCompile, key = m.customProgramCacheKey?.() || 'hills';
+    m.onBeforeCompile = (sh, r) => {
+      if (prev && prev !== THREE.Material.prototype.onBeforeCompile) prev(sh, r);
       Object.assign(sh.uniforms, HU);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uVC, uVR;')
         .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, uVC, smoothstep(uVR.x, uVR.y, length(vViewPosition)) * uVR.z);\n#include <dithering_fragment>');
     };
-    M.hills.customProgramCacheKey = () => 'hills6b'; M.hills.needsUpdate = true;
+    m.customProgramCacheKey = () => key + '-6b'; m.needsUpdate = true;
   }
 
   // ------------------------------------------------ the roofs: a top-down height map of the town, drawn once on demand
@@ -60,7 +63,7 @@ export function makeWeather(THREE, o) {
     const cam = new THREE.OrthographicCamera(0, w, 0, -h, 1, 200);    // looking straight down: x right, z down the image
     cam.position.set(x0, 120, z0); cam.up.set(0, 0, -1); cam.lookAt(x0, 0, z0); cam.updateMatrixWorld(); cam.layers.set(5);
     const town = [];
-    scene.traverse(m => { if (m.isMesh && !m.isInstancedMesh && m.parent === scene && !m.matrixAutoUpdate && !(m.material?.name === 'hills') && m.material !== M.hills && m.material !== M.water) { m.layers.enable(5); town.push(m); } });
+    scene.traverse(m => { if (m.isMesh && !m.isInstancedMesh && m.parent === scene && !m.matrixAutoUpdate && !(m.material?.name === 'hills') && m.material !== M.hills && m.material !== M.vines && m.material !== M.valley && m.material !== M.water) { m.layers.enable(5); town.push(m); } });
     const om = new THREE.ShaderMaterial({ side: THREE.DoubleSide,
       vertexShader: `varying float vY; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vY = w.y; gl_Position = projectionMatrix * viewMatrix * w; }`,
       fragmentShader: `varying float vY; void main() { float v = clamp((vY + 8.0) / 72.0, 0.0, 1.0) * 255.0; gl_FragColor = vec4(floor(v) / 255.0, fract(v), 0.0, 1.0); }` });

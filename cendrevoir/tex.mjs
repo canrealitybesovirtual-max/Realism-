@@ -376,6 +376,34 @@ export function makeMaterials(THREE, renderer, P = null) {
   M.openwork = lam(tex.openwork, { alphaTest: 0.5, side: THREE.DoubleSide });
   M.kit = lam(tex.kit, { alphaTest: 0.5 });
   M.hills = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false });      // the valley: haze baked into its colours
+  // vineyards (October): the rows drawn per pixel: most parcels run their rows straight down the slope, some are
+  // terraced along the contour; leaves gold to rust per parcel; the rows fade into the parcel's mean colour with
+  // distance (no shimmer in the pixel view)
+  M.vines = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false }); M.vines.name = 'vines';
+  M.vines.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <project_vertex>', '#include <project_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      { vec2 pc = floor(vWP.xz / vec2(58.0, 42.0)); float h = fract(sin(dot(pc, vec2(12.9898, 78.233))) * 43758.5453);
+        float rc = h < 0.72 ? vWP.x / 1.9 : vWP.y / 1.3;
+        float s = abs(fract(rc) - 0.5) * 2.0, gap = smoothstep(0.42, 0.62, s);
+        float d = length(vViewPosition), aa = clamp(1.0 - fwidth(rc) * 1.6, 0.0, 1.0) * clamp(1.0 - (d - 300.0) / 1600.0, 0.15, 1.0);
+        vec3 leaf = mix(vec3(1.06, 0.98, 0.72), vec3(1.12, 0.78, 0.55), step(0.82, fract(h * 7.31)));
+        diffuseColor.rgb *= mix(vec3(1.0), mix(leaf, vec3(0.62, 0.55, 0.48), gap), aa * 0.8) * mix(0.92, 1.08, fract(h * 3.7)); }`);
+  };
+  M.vines.customProgramCacheKey = () => 'vines1';
+  // the valley's own things (woods, hedges, poplars, villages, farms): their haze is worked out per pixel by distance,
+  // the same curve the baked hills use (valley.mjs)
+  M.valley = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false }); M.valley.name = 'valley';
+  { const hz = new THREE.Color(P?.VALLEY?.fog || '#a9b5be');
+    M.valley.onBeforeCompile = sh => {
+      sh.uniforms.uHz = { value: hz };
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uHz;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        { float d = length(vViewPosition), k = d < 300.0 ? clamp((d - 70.0) / 830.0, 0.0, 1.0) : min(0.86, 0.3 + 0.56 * (1.0 - exp(-(d - 300.0) / 1400.0)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, uHz, k); }`);
+    };
+    M.valley.customProgramCacheKey = () => 'valley1'; }
   if (P) weathering(THREE, M, P);
   M.water = new THREE.MeshPhongMaterial({ map: tex.water, vertexColors: true, shininess: 90, specular: 0x2a3438, transparent: true, opacity: 0.94 });
   // moving water (step 8a): the surface is bent by six travelling wave trains (long swell along the canal, short

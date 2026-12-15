@@ -986,16 +986,19 @@ export function valleyY(x, z) {
   const floor = 280 - 120 * east;                                             // half width of the flat valley floor
   const L = VALLEY.lake, dl = Math.hypot((x - L.x) / L.rx, (z - L.z) / L.rz);
   if (dl < 1) return -1.5;                                                    // the lake
-  let y;
+  let y, calm = 1;
   if (z < 0) {                                                                // north: vineyards, then the forest ridge
     const d = Math.max(0, -z - floor), vine = 220 * (1 - Math.exp(-d / 520)), ridge = 330 * Math.max(0, Math.min(1, (d - 700) / 1100)) ** 1.4;
     y = vine + ridge;
-    const c = VALLEY.chateau, dc = Math.hypot(x - c.x, z - c.z); if (dc < 220) y += 45 * Math.cos(dc / 220 * Math.PI / 2) ** 2;   // the chateau's hill
+    const c = VALLEY.chateau, dc = Math.hypot(x - c.x, z - c.z);              // the chateau's knoll: a level summit (the castle), steep wooded sides
+    if (dc < 240) y += 62 * (dc < 42 ? 1 : Math.cos((dc - 42) / 198 * Math.PI / 2) ** 2);
+    if (dc < 90) { const dcz = Math.max(0, -c.z - floor), yc = 220 * (1 - Math.exp(-dcz / 520)) + 62, t = Math.max(0, (dc - 42) / 48); y = yc + (y - yc) * t * t; }   // the summit level
+    calm = Math.min(1, Math.max(0, (dc - 45) / 60));
   } else {                                                                    // south: fields, forest, a long ridge
     const d = Math.max(0, z - floor - 250);
     y = 380 * (1 - Math.exp(-d / 900)) ** 1.3;
   }
-  y += (8 + y * 0.12) * vnoise(x, z);
+  y += (8 + y * 0.12) * vnoise(x, z) * calm;
   const rim = Math.max(0, Math.min(1, (dl - 1) / 0.6));                     // the lake shore
   return Math.max(0.3, y * rim + 0.3 * (1 - rim));
 }

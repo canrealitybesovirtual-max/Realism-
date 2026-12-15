@@ -1,0 +1,420 @@
+// Cendrevoir: the valley round the town, filled in (backdrop, step 5b).
+// The far terrain (build.mjs buildFar) is a coarse polar grid; this module adds what stands on it, seen from the
+// town and the Belvedere:
+// - the Chateau du Haut-Val: a red-sandstone ruin on a level summit 650 m north (174 m up), its knoll built finer
+//   than the far grid, a crag of bare rock under its walls, an outer ward with a gate tower, a bastion and a chapel,
+//   the keep with machicolations, the roofless hall with a tree growing in it, a lane winding up through the vines;
+// - woods (firs high on the ridges, beech and oak in October colours lower down and on the castle's knoll), hedges
+//   on the valley floor with field trees, Lombardy poplars along the canal beyond the walls, orchards near the town;
+// - roads (the valley road, the castle lane, the roads out of the two south gates), two wine villages with their
+//   churches, farms on the valley floor.
+// buildValley(P) is pure (Node tests count it); makeValley puts it in the scene: baked-haze parts in the far grid's
+// materials (M.hills, M.vines), the rest in M.valley (haze per pixel), trees and hedges instanced (one draw a kind).
+import { hexRGB, farRadii, FAR_NA, inCastleHill, farSkip, farKind, farCol, farHazed } from './build.mjs';
+
+const UP = [0, 1, 0];
+let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+
+class G {                                 // flat-shaded triangle soup with vertex colours
+  constructor() { this.p = []; this.n = []; this.c = []; }
+  tri(a, b, c, col, face) {
+    let ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz); if (l < 1e-9) return;
+    nx /= l; ny /= l; nz /= l;
+    if (face && nx * face[0] + ny * face[1] + nz * face[2] < 0) { const t = b; b = c; c = t; nx = -nx; ny = -ny; nz = -nz; }
+    for (const v of [a, b, c]) { this.p.push(v[0], v[1], v[2]); this.n.push(nx, ny, nz); this.c.push(col[0], col[1], col[2]); }
+  }
+  quad(a, b, c, d, col, face) { this.tri(a, b, c, col, face); this.tri(a, c, d, col, face); }
+  // box from (x0, z0) to (x1, z1); faces t (top), n (-z), s (+z), w (-x), e (+x), b (bottom)
+  box(x0, z0, x1, z1, y0, y1, col, faces = 'tnsew') {
+    const q = (a, b, c, d, f, k = 1) => this.quad(a, b, c, d, k === 1 ? col : col.map(v => v * k), f);
+    if (faces.includes('t')) q([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], UP, 1.06);
+    if (faces.includes('b')) q([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], 0.7);
+    if (faces.includes('n')) q([x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0], [0, 0, -1], 0.86);
+    if (faces.includes('s')) q([x0, y0, z1], [x0, y1, z1], [x1, y1, z1], [x1, y0, z1], [0, 0, 1]);
+    if (faces.includes('w')) q([x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1], [-1, 0, 0], 0.92);
+    if (faces.includes('e')) q([x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1], [1, 0, 0], 0.92);
+  }
+  // a cone / pyramid round (x, z): n sides, radius r at y0, apex at y1
+  cone(x, z, r, y0, y1, n, col, a0 = 0) {
+    for (let k = 0; k < n; k++) {
+      const a = a0 + 2 * Math.PI * k / n, b = a0 + 2 * Math.PI * (k + 1) / n, m = (a + b) / 2;
+      this.tri([x + r * Math.cos(a), y0, z + r * Math.sin(a)], [x, y1, z], [x + r * Math.cos(b), y0, z + r * Math.sin(b)], col, [Math.cos(m), r / (y1 - y0), Math.sin(m)]);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- the ground as drawn
+// The far grid's facets (two triangles a b c / a c d per quad), so whatever stands on it stands on what is drawn;
+// on the castle's knoll the finer patch follows valleyY itself; inside 300 m the flat far ground.
+function groundFn(P) {
+  const radii = farRadii(), NA = FAR_NA, Y = P.valleyY;
+  const pt = (j, k) => { const a = 2 * Math.PI * (k % NA) / NA, r = radii[j], x = r * Math.cos(a), z = r * Math.sin(a); return [x, Y(x, z), z]; };
+  return (x, z) => {
+    const r = Math.hypot(x, z); if (r < radii[0]) return 0;
+    if (inCastleHill(x, z)) return Y(x, z);
+    let j = 0; while (j + 2 < radii.length && radii[j + 1] <= r) j++;
+    let ang = Math.atan2(z, x); if (ang < 0) ang += 2 * Math.PI; const k = Math.floor(ang / (2 * Math.PI / NA));
+    const a = pt(j, k), b = pt(j, k + 1), c = pt(j + 1, k + 1), d = pt(j + 1, k);
+    if (farSkip((a[0] + c[0]) / 2, (a[2] + c[2]) / 2)) return 0;                // the canal's band: the flat far ground
+    const bary = (p, q, s) => {
+      const det = (q[2] - s[2]) * (p[0] - s[0]) + (s[0] - q[0]) * (p[2] - s[2]);
+      const l1 = ((q[2] - s[2]) * (x - s[0]) + (s[0] - q[0]) * (z - s[2])) / det, l2 = ((s[2] - p[2]) * (x - s[0]) + (p[0] - s[0]) * (z - s[2])) / det;
+      return [l1, l2, 1 - l1 - l2];
+    };
+    let w = bary(a, b, c); if (Math.min(...w) < -1e-6) { const v = bary(a, c, d); return v[0] * a[1] + v[1] * c[1] + v[2] * d[1]; }
+    return w[0] * a[1] + w[1] * b[1] + w[2] * c[1];
+  };
+}
+
+// ---------------------------------------------------------------- the castle's knoll: the far grid's quads round it, finer
+function buildKnoll(P, out) {
+  const radii = farRadii(), NA = FAR_NA, Y = P.valleyY, NR = 4, NK = 2;
+  const at = (j, k) => { const a = 2 * Math.PI * k / NA, r = radii[j]; return [r * Math.cos(a), r * Math.sin(a)]; };
+  const cen = (j, k) => { const p = at(j, k), q = at(j + 1, k + 1); return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; };
+  const inP = (j, k) => j >= 0 && j + 1 < radii.length && inCastleHill(...cen(j, ((k % NA) + NA) % NA));
+  for (let j = 0; j + 1 < radii.length; j++) for (let k = 0; k < NA; k++) {
+    if (!inP(j, k)) continue;
+    // a point at (s radial, t angular) in 0..1; on an edge whose neighbour is coarse, the straight line it draws
+    const corner = (s, t) => { const p = at(j + s, k + t); return Y(p[0], p[1]); };
+    const pos = (s, t) => {
+      const a = 2 * Math.PI * (k + t) / NA, r = radii[j] + (radii[j + 1] - radii[j]) * s, x = r * Math.cos(a), z = r * Math.sin(a);
+      let y = Y(x, z);
+      if (s === 0 && !inP(j - 1, k)) y = corner(0, 0) * (1 - t) + corner(0, 1) * t;
+      if (s === 1 && !inP(j + 1, k)) y = corner(1, 0) * (1 - t) + corner(1, 1) * t;
+      if (t === 0 && !inP(j, k - 1)) y = corner(0, 0) * (1 - s) + corner(1, 0) * s;
+      if (t === 1 && !inP(j, k + 1)) y = corner(0, 1) * (1 - s) + corner(1, 1) * s;
+      return [x, y, z];
+    };
+    for (let a = 0; a < NR; a++) for (let b = 0; b < NK; b++) {
+      const v0 = pos(a / NR, b / NK), v1 = pos(a / NR, (b + 1) / NK), v2 = pos((a + 1) / NR, (b + 1) / NK), v3 = pos((a + 1) / NR, b / NK);
+      const cx = (v0[0] + v2[0]) / 2, cz = (v0[2] + v2[2]) / 2, cy = (v0[1] + v1[1] + v2[1] + v3[1]) / 4;
+      const slope = Math.abs(v2[1] - v0[1]) / Math.hypot(v2[0] - v0[0], v2[2] - v0[2]), kind = farKind(cx, cz, cy, slope);
+      (kind === 'vine' ? out.vines : out.hills).quad(v0, v1, v2, v3, farHazed(farCol(kind, cx, cz), Math.hypot(cx, cz)), UP);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- the Chateau du Haut-Val
+// The castle stands at the front of the knoll's level summit (22 m toward the town), so its walls show over the brow.
+const castleAt = P => ({ x: P.VALLEY.chateau.x, z: P.VALLEY.chateau.z + 22 });
+// Sizes from Alsace hill castles (keeps 9-11 m square, 25-35 m tall; wards 60-110 m long). +z faces the town.
+// Faces never seen from the town (the north backs) are left out.
+function buildCastle(P, A) {
+  const ch = castleAt(P), X = x => ch.x + x, Z = z => ch.z + z, g = (x, z) => P.valleyY(X(x), Z(z)), gy = g(0, 0);
+  const hc = h => farHazed(hexRGB(h), 650), st = hc('#b6826a'), st2 = hc('#a37460'), st3 = hc('#9a6a58'), dark = hc('#2b2421');
+  const rock = hc('#8c6b5c'), rock2 = hc('#7b5e52'), roofC = hc('#4a5560'), tile = hc('#8a4a35'), ivy = hc('#3c4a2e');
+  const mul = (c, k) => c.map(v => v * k);
+  const W = (x, y, z) => [X(x), y, Z(z)];
+  const Q = (a, b, c, d, col, n) => A.quad(W(...a), W(...b), W(...c), W(...d), col, n);
+  const T = (a, b, c, col, n) => A.tri(W(...a), W(...b), W(...c), col, n);
+  const box = (x0, z0, x1, z1, y0, y1, col, faces) => A.box(X(x0), Z(z0), X(x1), Z(z1), y0, y1, col, faces);
+  // a wall from a to b with a ragged top (pieces of ~3 m), both faces; ground taken along it
+  function wall(a, b, h, t, col, ragged = 2.5, base = null) {
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(L / 3)), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, nx = uz, nz = -ux;
+    let prev = null;
+    for (let i = 0; i < n; i++) {
+      const s0 = L * i / n, s1 = L * (i + 1) / n, p0 = [a[0] + ux * s0, a[1] + uz * s0], p1 = [a[0] + ux * s1, a[1] + uz * s1];
+      const foot = base ?? Math.max(g(...p0), g(...p1)), top = foot + h - rnd() * ragged, yb = Math.min(g(...p0), g(...p1)) - 4;
+      const P0 = (d, y) => [p0[0] + nx * d, y, p0[1] + nz * d], P1 = (d, y) => [p1[0] + nx * d, y, p1[1] + nz * d];
+      Q(P0(0, yb), P0(0, top), P1(0, top), P1(0, yb), col, [nx, 0, nz]);
+      Q(P0(-t, yb), P0(-t, top), P1(-t, top), P1(-t, yb), mul(col, 0.8), [-nx, 0, -nz]);
+      Q(P0(0, top), P0(-t, top), P1(-t, top), P1(0, top), mul(col, 1.08), UP);
+      if (prev !== null && Math.abs(prev - top) > 0.05) { const lo = Math.min(prev, top), hi = Math.max(prev, top); Q(P0(0, lo), P0(0, hi), P0(-t, hi), P0(-t, lo), mul(col, 0.9), [prev > top ? ux : -ux, 0, prev > top ? uz : -uz]); }
+      prev = top;
+      if (rnd() < 0.18) { const u = 0.3 + rnd() * 0.4, y = foot + 1 + rnd() * (top - foot - 3); Q([p0[0] + ux * L / n * u + nx * 0.05, y, p0[1] + uz * L / n * u + nz * 0.05], [p0[0] + ux * L / n * u + nx * 0.05, y + 2.6, p0[1] + uz * L / n * u + nz * 0.05], [p0[0] + ux * L / n * (u + 0.35) + nx * 0.05, y + 2.2, p0[1] + uz * L / n * (u + 0.35) + nz * 0.05], [p0[0] + ux * L / n * (u + 0.35) + nx * 0.05, y, p0[1] + uz * L / n * (u + 0.35) + nz * 0.05], ivy, [nx, 0, nz]); }   // ivy
+    }
+  }
+  // round tower: n sides, roofed (cone) or ruined (ragged, open top)
+  function tower(x, z, r, h, roofed, col = st, n = 10) {
+    const foot = g(x, z);
+    for (let k = 0; k < n; k++) {
+      const a0 = 2 * Math.PI * (k - 0.5) / n, a1 = 2 * Math.PI * (k + 0.5) / n, am = (a0 + a1) / 2; if (Math.sin(am) < -0.55) continue;   // the north back
+      const top = gy + h - (roofed ? 0 : rnd() * 3.5), yb = foot - 6;
+      const p0 = [x + r * Math.cos(a0), z + r * Math.sin(a0)], p1 = [x + r * Math.cos(a1), z + r * Math.sin(a1)];
+      Q([p0[0], yb, p0[1]], [p0[0], top, p0[1]], [p1[0], top, p1[1]], [p1[0], yb, p1[1]], k % 2 ? col : mul(col, 0.95), [Math.cos(am), 0, Math.sin(am)]);
+      if (!roofed) Q([p0[0], top, p0[1]], [x + (r - 1.4) * Math.cos(a0), top, z + (r - 1.4) * Math.sin(a0)], [x + (r - 1.4) * Math.cos(a1), top, z + (r - 1.4) * Math.sin(a1)], [p1[0], top, p1[1]], mul(col, 1.08), UP);
+      if (Math.sin(am) > 0.2 && k % 3 === 0) { const y = gy + h * 0.55, m0 = am - 0.06, m1 = am + 0.06, R = r + 0.03; Q([x + R * Math.cos(m0), y, z + R * Math.sin(m0)], [x + R * Math.cos(m0), y + 1.8, z + R * Math.sin(m0)], [x + R * Math.cos(m1), y + 1.8, z + R * Math.sin(m1)], [x + R * Math.cos(m1), y, z + R * Math.sin(m1)], dark, [Math.cos(am), 0, Math.sin(am)]); }   // slits
+    }
+    if (roofed) { A.cone(X(x), Z(z), r + 0.6, gy + h, gy + h + r * 2.1, n, roofC); box(x - 0.15, z - 0.15, x + 0.15, z + 0.15, gy + h + r * 2.1, gy + h + r * 2.1 + 1.6, roofC, 'tnsew'); }
+    else Q([x - r + 1.4, gy + h - 4, z], [x - r + 1.4, gy + h - 4, z + 0.01], [x + r - 1.4, gy + h - 4, z + 0.01], [x + r - 1.4, gy + h - 4, z], dark, UP);
+  }
+
+  // the crag: bare red sandstone breaking out of the knoll under the inner ward's south and east walls
+  const ring = [[-24, 4], [-22, -14], [-8, -20], [14, -19], [30, -10], [32, 6], [20, 16], [6, 18], [-2, 18], [-14, 14], [-24, 4]];
+  for (let i = 0; i + 1 < ring.length; i++) {
+    const a = ring[i], b = ring[i + 1], mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2; if (mz < -12 && mx < 20) continue;   // the north back
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(L / 4)), nx = (b[1] - a[1]) / L, nz = -(b[0] - a[0]) / L;
+    for (let m = 0; m < n; m++) {
+      const t0 = m / n, t1 = (m + 1) / n, o0 = 2.5 + rnd() * 2.5, o1 = 2.5 + rnd() * 2.5;
+      const p0 = [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0], p1 = [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1];
+      const q0 = [p0[0] + nx * o0, p0[1] + nz * o0], q1 = [p1[0] + nx * o1, p1[1] + nz * o1], top = gy + 0.4, bot0 = g(...q0) - 9 - rnd() * 6, bot1 = g(...q1) - 9 - rnd() * 6;
+      const sh = rnd() < 0.5 ? rock : rock2;
+      Q([q0[0], bot0, q0[1]], [q0[0] + nx * 0.6, top - 2.5, q0[1] + nz * 0.6], [q1[0] + nx * 0.6, top - 2.5, q1[1] + nz * 0.6], [q1[0], bot1, q1[1]], sh, [nx, 0.2, nz]);
+      Q([q0[0] + nx * 0.6, top - 2.5, q0[1] + nz * 0.6], [p0[0], top, p0[1]], [p1[0], top, p1[1]], [q1[0] + nx * 0.6, top - 2.5, q1[1] + nz * 0.6], mul(sh, 1.1), [nx, 1, nz]);
+    }
+  }
+  // inner ward: curtain wall round the summit; the inner gatehouse sits in its south stretch
+  for (let i = 0; i + 1 < ring.length; i++) if (!(ring[i][0] === 6 && ring[i + 1][0] === -2)) wall(ring[i], ring[i + 1], 9, 2, i % 3 ? st : st2, 2.5, gy);
+  // the keep (bergfried): 10 m square, 31 m, slit windows, a corbelled parapet, machicolations, merlons, one corner broken
+  const kx0 = -11, kz0 = -9, kx1 = -1, kz1 = 1, kt = gy + 31;
+  box(kx0, kz0, kx1, kz1, gy - 5, kt - 2.5, st, 'sew');
+  box(kx0, kz0, kx1 - 3.2, kz1, kt - 2.5, kt, st, 'swe'); box(kx1 - 3.2, kz0, kx1, kz1, kt - 2.5, kt - 5.5, st, 'set');   // the broken corner
+  box(kx0 - 0.8, kz0 - 0.8, kx1 - 3.2, kz1 + 0.8, kt - 1.2, kt, mul(st, 1.06), 'tswb');
+  for (let u = kx0 - 0.5; u < kx1 - 3.6; u += 1.15) box(u, kz1, u + 0.5, kz1 + 0.8, kt - 2.6, kt - 1.2, st3, 'swe');   // machicolation corbels
+  for (let v = kz0 - 0.5; v < kz1 + 0.6; v += 1.15) box(kx0 - 0.8, v, kx0, v + 0.5, kt - 2.6, kt - 1.2, st3, 'snw');
+  for (let u = kx0 - 0.8 + 0.4; u < kx1 - 4.6; u += 2.9) box(u, kz1 - 0.2, u + 1.7, kz1 + 0.8, kt, kt + 1.9, st, 'tsew');
+  for (let v = kz0 - 0.4; v < kz1; v += 2.9) box(kx0 - 0.8, v, kx0 + 0.2, v + 1.7, kt, kt + 1.9, st, 'tsnw');
+  for (const y of [gy + 9, gy + 16, gy + 23]) for (const u of [-8.5, -6, -3.5]) {   // slits (dark, a hand's depth proud)
+    Q([u - 0.35, y, kz1 + 0.03], [u - 0.35, y + 1.8, kz1 + 0.03], [u + 0.35, y + 1.8, kz1 + 0.03], [u + 0.35, y, kz1 + 0.03], dark, [0, 0, 1]);
+    const w = u + 3;
+    for (const xs of [kx0 - 0.03, kx1 + 0.03]) Q([xs, y, w - 0.35], [xs, y + 1.8, w - 0.35], [xs, y + 1.8, w + 0.35], [xs, y, w + 0.35], dark, [Math.sign(xs - kx0 - 5), 0, 0]);
+  }
+  Q([-7.2, gy + 12, kz1 + 0.04], [-7.2, gy + 15, kz1 + 0.04], [-4.8, gy + 15, kz1 + 0.04], [-4.8, gy + 12, kz1 + 0.04], dark, [0, 0, 1]);   // the high entrance
+  T([-7.2, gy + 15, kz1 + 0.04], [-6, gy + 16.2, kz1 + 0.04], [-4.8, gy + 15, kz1 + 0.04], dark, [0, 0, 1]);
+  // the hall (palas) along the east: roofless, two rows of empty pointed windows, gables, a chimney stack, the west gable broken
+  const hx0 = 6, hx1 = 27, hz0 = -14, hz1 = -2, ht = gy + 14;
+  wall([hx0, hz1], [hx1, hz1], 14, 1.6, st2, 1.2, gy);
+  wall([hx1, hz0], [hx0, hz0], 14, 1.6, st2, 1.2, gy);
+  for (const [x, apex] of [[hx1, 9], [hx0, 4]]) {
+    Q([x, gy - 4, hz0], [x, ht, hz0], [x, ht, hz1], [x, gy - 4, hz1], mul(st2, 0.85), [Math.sign(x - 16), 0, 0]);
+    T([x, ht, hz0], [x, ht + apex, (hz0 + hz1) / 2 + (apex < 6 ? 2 : 0)], [x, ht, hz1], mul(st2, 0.85), [Math.sign(x - 16), 0, 0]);
+  }
+  box(hx1 - 0.2, -9, hx1 + 1.2, -6.6, ht, ht + 12, st3, 'tsew');                  // chimney stack on the east gable
+  for (const [y, hgt] of [[gy + 4, 2.4], [gy + 9.5, 2.8]]) for (let x = hx0 + 2.5; x < hx1 - 1.5; x += 3.6) {
+    const z = hz1 + 0.04;
+    Q([x - 0.6, y, z], [x - 0.6, y + hgt, z], [x + 0.6, y + hgt, z], [x + 0.6, y, z], dark, [0, 0, 1]);
+    T([x - 0.6, y + hgt, z], [x, y + hgt + 0.7, z], [x + 0.6, y + hgt, z], dark, [0, 0, 1]);
+    if (y > gy + 8) box(x - 0.08, z - 0.05, x + 0.08, z + 0.05, y, y + hgt + 0.5, st2, 'se');   // mullion
+  }
+  // round towers: east ruined, south-west kept its cone roof
+  tower(31, -2, 4.2, 17, false); tower(-15, 13, 3.6, 15, true);
+  // inner gatehouse in the south wall: pointed arch, slit, merlons
+  const gx0 = -3, gx1 = 7, gz0 = 14, gz1 = 21, gt = gy + 13;
+  box(gx0, gz0, gx1, gz1, g(2, 21) - 4, gt, st, 'tsew');
+  { const y0 = g(2, gz1 + 1), z = gz1 + 0.04;
+    Q([0.6, y0, z], [0.6, y0 + 3.6, z], [3.4, y0 + 3.6, z], [3.4, y0, z], dark, [0, 0, 1]); T([0.6, y0 + 3.6, z], [2, y0 + 5.2, z], [3.4, y0 + 3.6, z], dark, [0, 0, 1]);
+    Q([1.7, gt - 5, z], [1.7, gt - 3, z], [2.3, gt - 3, z], [2.3, gt - 5, z], dark, [0, 0, 1]); }
+  for (let u = gx0 + 0.3; u < gx1 - 1; u += 2.6) box(u, gz1 - 0.8, u + 1.6, gz1, gt, gt + 1.7, st, 'tsew');
+
+  // outer ward: a lower wall round the south and east slope, a gate tower on the lane, an open-backed bastion
+  const outer = [[-30, 10], [-30, 28], [-12, 40], [6, 44], [28, 38], [44, 22], [48, 2], [42, -16]];
+  for (let i = 0; i + 1 < outer.length; i++) if (i !== 2) wall(outer[i], outer[i + 1], 7, 1.6, i % 2 ? st2 : st3, 2.2);
+  { const x0 = -14, x1 = -4, z0 = 37, z1 = 45, f = g(-9, 45), t = f + 12;         // the outer gate tower
+    box(x0, z0, x1, z1, f - 6, t, st2, 'tsew');
+    for (let u = x0 + 0.3; u < x1 - 1; u += 2.5) box(u, z1 - 0.7, u + 1.5, z1, t, t + 1.6, st2, 'tsew');
+    const z = z1 + 0.04; Q([-10.4, f, z], [-10.4, f + 3.4, z], [-7.6, f + 3.4, z], [-7.6, f, z], dark, [0, 0, 1]); T([-10.4, f + 3.4, z], [-9, f + 4.9, z], [-7.6, f + 3.4, z], dark, [0, 0, 1]);
+    Q([-9.3, t - 4, z], [-9.3, t - 2.4, z], [-8.7, t - 2.4, z], [-8.7, t - 4, z], dark, [0, 0, 1]); }
+  { const cx = 40, cz = 27, r = 6.5, n = 9, f = g(cx, cz);                         // the bastion: a half round, open to the ward
+    for (let k = 0; k < n; k++) {
+      const a0 = -0.6 + 3.4 * k / n, a1 = -0.6 + 3.4 * (k + 1) / n, am = (a0 + a1) / 2, top = f + 8 - rnd() * 1.5;
+      const p0 = [cx + r * Math.cos(a0), cz + r * Math.sin(a0)], p1 = [cx + r * Math.cos(a1), cz + r * Math.sin(a1)];
+      Q([p0[0], f - 7, p0[1]], [p0[0], top, p0[1]], [p1[0], top, p1[1]], [p1[0], f - 7, p1[1]], k % 2 ? st2 : st3, [Math.cos(am), 0, Math.sin(am)]);
+      Q([p0[0], top, p0[1]], [cx + (r - 1.6) * Math.cos(a0), top, cz + (r - 1.6) * Math.sin(a0)], [cx + (r - 1.6) * Math.cos(a1), top, cz + (r - 1.6) * Math.sin(a1)], [p1[0], top, p1[1]], mul(st2, 1.08), UP);
+      if (k % 2) { const R = r + 0.03, y = f + 3; Q([cx + R * Math.cos(am - 0.05), y, cz + R * Math.sin(am - 0.05)], [cx + R * Math.cos(am - 0.05), y + 1.2, cz + R * Math.sin(am - 0.05)], [cx + R * Math.cos(am + 0.05), y + 1.2, cz + R * Math.sin(am + 0.05)], [cx + R * Math.cos(am + 0.05), y, cz + R * Math.sin(am + 0.05)], dark, [Math.cos(am), 0, Math.sin(am)]); }   // gun loops
+    }
+  }
+  { const x0 = 12, x1 = 24, z0 = 26, z1 = 32, f = Math.min(g(x0, z1), g(x1, z1)) - 1, e = Math.max(g(x0, z0), g(x1, z0)) + 6;   // the chapel, still roofed
+    box(x0, z0, x1, z1, f, e, hc('#c4957c'), 'sew');
+    const r0 = e, r1 = e + 3.6, zm = (z0 + z1) / 2;
+    Q([x0 - 0.4, r0, z1 + 0.4], [x0 - 0.4, r1, zm], [x1 + 0.4, r1, zm], [x1 + 0.4, r0, z1 + 0.4], tile, [0, 1, 1]);
+    Q([x0 - 0.4, r0, z0 - 0.4], [x0 - 0.4, r1, zm], [x1 + 0.4, r1, zm], [x1 + 0.4, r0, z0 - 0.4], mul(tile, 0.85), [0, 1, -1]);
+    for (const x of [x0, x1]) T([x, r0, z0], [x, r1, zm], [x, r0, z1], hc('#c4957c'), [x === x0 ? -1 : 1, 0, 0]);
+    A.cone(X(x1 + 2.2), Z(zm), 3, e - 0.5, e + 2.4, 6, tile, Math.PI / 6);                                         // the apse's roof
+    box(x1, z0 + 0.8, x1 + 2.6, z1 - 0.8, f, e - 0.5, hc('#c4957c'), 'tsen');
+    box(x0 - 0.2, zm - 0.6, x0 + 0.8, zm + 0.6, r1 - 0.5, r1 + 2.2, st, 'tsew');                                     // bell gable
+    for (const x of [x0 + 3, x0 + 6.5, x0 + 10]) { const z = z1 + 0.04; Q([x - 0.35, f + 2.4, z], [x - 0.35, f + 4.6, z], [x + 0.35, f + 4.6, z], [x + 0.35, f + 2.4, z], dark, [0, 0, 1]); }
+  }
+}
+
+// ---------------------------------------------------------------- roads (pale gravel strips on the ground as drawn)
+const ROADS = [
+  { w: 5, pts: [[-1250, -320], [-900, -300], [-560, -305], [-200, -290], [120, -292], [450, -305], [900, -280], [1500, -235]] },   // the valley road, north of the canal
+  { w: 3.5, pts: [[120, -292], [150, -330], [70, -370], [150, -410], [50, -455], [145, -500], [70, -545], [42, -566], [51, -580]] },   // the castle lane, up through the vines to the outer gate
+  { w: 4, pts: [[-560, -305], [-570, -360], [-555, -410]] },                       // up to Haut-Val (the wine village)
+  { w: 5, pts: [[-78, 102], [-80, 220], [-120, 420], [-210, 700], [-260, 1000], [-330, 1450]] },   // out of the Porte du Moulin
+  { w: 5, pts: [[78, 102], [82, 230], [160, 400], [300, 560], [470, 640], [760, 720], [1200, 800]] },   // out of the Porte de l'Ecluse to Sainte-Odile
+];
+function roadPts(R, step = 8) {
+  const out = [];
+  for (let i = 0; i + 1 < R.pts.length; i++) {
+    const [ax, az] = R.pts[i], [bx, bz] = R.pts[i + 1], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / step));
+    for (let m = 0; m < n; m++) out.push([ax + (bx - ax) * m / n, az + (bz - az) * m / n]);
+  }
+  out.push(R.pts[R.pts.length - 1]); return out;
+}
+function buildRoads(gy, A) {
+  for (const R of ROADS) {
+    const p = roadPts(R), hw = R.w / 2;
+    for (let i = 0; i + 1 < p.length; i++) {
+      const [ax, az] = p[i], [bx, bz] = p[i + 1], L = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / L * hw, nz = (bx - ax) / L * hw;
+      const lift = d => d < 300 ? 0.06 : 0.35 + (d - 300) / 400;
+      const v = (x, z) => [x, gy(x, z) + lift(Math.hypot(x, z)), z];
+      A.quad(v(ax - nx, az - nz), v(ax + nx, az + nz), v(bx + nx, bz + nz), v(bx - nx, bz - nz), farHazed(hexRGB(i % 7 ? '#b5a88c' : '#aa9d82'), Math.max(300, Math.hypot(ax, az))), UP);
+    }
+  }
+}
+function nearRoad(x, z, m) {
+  for (const R of ROADS) for (let i = 0; i + 1 < R.pts.length; i++) {
+    const [ax, az] = R.pts[i], [bx, bz] = R.pts[i + 1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+    if (Math.hypot(x - ax - dx * t, z - az - dz * t) < R.w / 2 + m) return true;
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------- villages and farms (Alsace: pastel walls, steep tile roofs)
+const WALLS = ['#e8dcc4', '#e9c9a0', '#d9a78f', '#c9d3b8', '#ece4d4', '#d6b67a', '#e2c2b6'], ROOFS = ['#8a4a35', '#7a4232', '#93573c', '#6e3b2e'];
+function house(A, gy, x, z, yaw, w, d, e, wallC, roofC, pitch = 1.15) {
+  const ux = Math.cos(yaw), uz = Math.sin(yaw), nx = -uz, nz = ux;
+  const P2 = (a, b) => [x + ux * a + nx * b, z + uz * a + nz * b], c4 = [P2(-w, -d), P2(w, -d), P2(w, d), P2(-w, d)];
+  const f = Math.min(...c4.map(p => gy(...p))) - 1.2, top = Math.max(...c4.map(p => gy(...p))) + e, ridge = top + d * pitch, oh = 0.5;
+  const V = (p, y) => [p[0], y, p[1]];
+  for (let i = 0; i < 4; i++) { const a = c4[i], b = c4[(i + 1) % 4], mx = (a[0] + b[0]) / 2 - x, mz = (a[1] + b[1]) / 2 - z; A.quad(V(a, f), V(a, top), V(b, top), V(b, f), i % 2 ? wallC.map(v => v * 0.86) : wallC, [mx, 0, mz]); }
+  const r0 = P2(-w - oh, 0), r1 = P2(w + oh, 0);
+  for (const s of [-1, 1]) { const e0 = P2(-w - oh, s * (d + oh)), e1 = P2(w + oh, s * (d + oh)); A.quad(V(e0, top - oh * pitch), V(r0, ridge), V(r1, ridge), V(e1, top - oh * pitch), s > 0 ? roofC : roofC.map(v => v * 0.8), [nx * s, 1, nz * s]); }
+  for (const s of [-1, 1]) A.tri(V(P2(s * w, -d), top), V(P2(s * w, 0), ridge), V(P2(s * w, d), top), wallC.map(v => v * 0.92), [ux * s, 0, uz * s]);
+}
+function buildVillage(A, gy, cx, cz, n, churchAt, list) {
+  const placed = [];
+  const c = churchAt;   // church: nave along the street, a tower with a spire
+  { const yaw = c[2], ux = Math.cos(yaw), uz = Math.sin(yaw);
+    house(A, gy, c[0], c[1], yaw, 10, 4.5, 9, hexRGB('#e6dfd0'), hexRGB('#6e3b2e'), 1.3);
+    const tx = c[0] - ux * 13, tz = c[1] - uz * 13, f = gy(tx, tz) - 1, t = f + 24;
+    A.box(tx - 3, tz - 3, tx + 3, tz + 3, f, t, hexRGB('#ddd3c0'), 'tnsew');
+    A.cone(tx, tz, 3.9, t, t + 15, 8, hexRGB('#5a4a3e'), Math.PI / 8);
+    placed.push([c[0], c[1], 13], [tx, tz, 5]);
+  }
+  for (let i = 0, tries = 0; i < n && tries < n * 40; tries++) {
+    const a = rnd() * Math.PI * 2, r = 14 + rnd() * 70 * Math.sqrt(rnd()), x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r * 0.75;
+    if (placed.some(p => Math.hypot(p[0] - x, p[1] - z) < p[2] + 9) || nearRoad(x, z, 3)) continue;
+    const yaw = Math.atan2(cz - z, cx - x) + Math.PI / 2 + (rnd() - 0.5) * 0.3, w = 4 + rnd() * 2.2, d = 3.6 + rnd() * 1.2, e = 5.5 + rnd() * 3;
+    house(A, gy, x, z, yaw, w, d, e, hexRGB(WALLS[Math.floor(rnd() * WALLS.length)]), hexRGB(ROOFS[Math.floor(rnd() * ROOFS.length)]));
+    placed.push([x, z, Math.max(w, d) + 1]); i++;
+  }
+  list.push(...placed.map(p => [p[0], p[1], p[2] + 4]));
+}
+
+// ---------------------------------------------------------------- everything
+export function buildValley(P) {
+  seed = 7;
+  const out = { hills: new G(), vines: new G(), mesh: new G(), inst: { fir: [], broad: [], poplar: [], hedge: [] } };
+  const gy = groundFn(P), V = P.VALLEY, ch = castleAt(P), T = P.TOWN;
+  buildKnoll(P, out);
+  buildCastle(P, out.hills);
+  buildRoads(gy, out.hills);
+  const keep = [];                                                    // places no tree or hedge may stand: villages, farms, the castle
+  buildVillage(out.mesh, gy, -560, -440, 30, [-575, -425, 0.15], keep);          // Haut-Val, among the vines
+  buildVillage(out.mesh, gy, 520, 650, 24, [505, 640, -0.2], keep);              // Sainte-Odile, on the valley floor
+  // farms on the valley floor: a house and a long barn round a yard
+  for (let i = 0, tries = 0; i < 12 && tries < 600; tries++) {
+    const x = (rnd() - 0.5) * 2600, z = (rnd() - 0.5) * 900, r = Math.hypot(x, z);
+    if (r < 380 || r > 1300 || Math.abs(z) < 50 || gy(x, z) > 18 || nearRoad(x, z, 12) || keep.some(k => Math.hypot(k[0] - x, k[1] - z) < k[2] + 40)) continue;
+    if (farKind(x, z, gy(x, z), 0) === 'lake') continue;
+    const yaw = rnd() * Math.PI, ux = Math.cos(yaw), uz = Math.sin(yaw);
+    house(out.mesh, gy, x, z, yaw, 6, 4.5, 6.5, hexRGB(WALLS[Math.floor(rnd() * WALLS.length)]), hexRGB(ROOFS[Math.floor(rnd() * ROOFS.length)]));
+    house(out.mesh, gy, x - uz * 16, z + ux * 16, yaw, 10, 6, 5, hexRGB('#b8a688'), hexRGB('#7a4232'), 0.9);
+    keep.push([x, z, 26]); i++;
+  }
+  keep.push([ch.x + 8, ch.z + 10, 50]);
+  const free = (x, z, m = 0) => !keep.some(k => Math.hypot(k[0] - x, k[1] - z) < k[2] + m) && !nearRoad(x, z, 4 + m);
+  const inTown = (x, z) => x > T.x0 - 14 && x < T.x1 + 14 && z > T.z0 - 14 && z < T.z1 + 14;
+  const hz = farHazed, C = hexRGB;
+  // woods: a jittered grid; trees grow in size (clumps) with distance so the count stays small
+  const FIR = ['#2f4a36', '#35503a', '#2a4232', '#3a5338'], BROAD = ['#6f7a34', '#8f7d2c', '#a8682a', '#86502a', '#5f6e32', '#9a8a3a', '#7c3f24'];
+  for (const [r0, r1, step] of [[300, 750, 17], [750, 1400, 28], [1400, 2350, 46]]) {
+    for (let x = -r1; x <= r1; x += step) for (let z = -r1; z <= r1; z += step) {
+      const px = x + (rnd() - 0.5) * step * 0.9, pz = z + (rnd() - 0.5) * step * 0.9, r = Math.hypot(px, pz);
+      if (r < r0 || r >= r1 || (r < 1500 && Math.abs(pz) < 18)) continue;
+      const y = gy(px, pz), sl = Math.hypot(gy(px + 6, pz) - y, gy(px, pz + 6) - y) / 6, kind = farKind(px, pz, y, sl);
+      if (kind !== 'forest' || !free(px, pz)) continue;
+      const k = step / 17 * (0.8 + rnd() * 0.5), kh = 1 + 0.35 * (k - 1), firShare = Math.min(0.9, Math.max(0.1, (y - 150) / 250)) * (Math.hypot(px - ch.x, pz - ch.z) < 170 ? 0.25 : 1);
+      if (rnd() < firShare) out.inst.fir.push([px, y - 1, pz, 0.32 * step * (0.8 + rnd() * 0.45), 22 * kh * (0.85 + rnd() * 0.3), rnd() * 6.3, ...C(FIR[Math.floor(rnd() * FIR.length)]).map(v => v * (0.85 + rnd() * 0.3))]);
+      else out.inst.broad.push([px, y - 1, pz, 0.45 * step * (0.8 + rnd() * 0.45), 16 * kh * (0.85 + rnd() * 0.3), rnd() * 6.3, ...C(BROAD[Math.floor(rnd() * BROAD.length)]).map(v => v * (0.85 + rnd() * 0.3))]);
+    }
+  }
+  // two oaks and a birch growing in the ruined hall and the ward
+  for (const [x, z, s] of [[16, -8, 1], [-18, -6, 0.8], [26, 30, 0.9]]) out.inst.broad.push([ch.x + x, P.valleyY(ch.x + x, ch.z + z) - 1, ch.z + z, 4.5 * s, 11 * s, rnd() * 6, ...C('#7d7a30')]);
+  // hedges on the valley floor, round fields of 70-110 x 45-70 m, with a field tree now and then
+  const yawF = 0.21, cu = Math.cos(yawF), su = Math.sin(yawF);
+  for (let i = -30; i <= 30; i++) for (let j = -14; j <= 14; j++) {
+    const fw = 90, fd = 58, cx = (i * fw) * cu - (j * fd) * su, cz = (i * fw) * su + (j * fd) * cu;
+    for (const [ex, ez, len, ang] of [[cx, cz - fd / 2 * cu, fw, yawF], [cx - fw / 2 * cu, cz, fd, yawF + Math.PI / 2]]) {
+      if (rnd() > 0.34) continue;
+      const n = Math.max(1, Math.round(len / 18)), ux = Math.cos(ang), uz = Math.sin(ang);
+      for (let m = 0; m < n; m++) {
+        if (rnd() < 0.15) continue;                                     // a gap (a gate)
+        const t = (m + 0.5) / n - 0.5, x = ex + ux * len * t, z = ez + uz * len * t, r = Math.hypot(x, z);
+        if (r < 140 || r > 1700 || (z < 0 && r < 320) || inTown(x, z) || Math.abs(z) < 26 || !free(x, z)) continue;
+        const y = gy(x, z); if (y > 22 || farKind(x, z, y, 0) !== 'field') continue;
+        out.inst.hedge.push([x, y - 0.3, z, len / n * 0.95, 2.2 + rnd() * 1.2, ang, ...C('#3f5230').map(v => v * (0.8 + rnd() * 0.35))]);
+        if (rnd() < 0.12) out.inst.broad.push([x + uz * 1.5, y - 0.5, z - ux * 1.5, 4.5, 11 + rnd() * 5, rnd() * 6, ...C(BROAD[Math.floor(rnd() * BROAD.length)])]);
+      }
+    }
+  }
+  // orchards near the town (apple and pear: low round trees in rows)
+  for (const [ox, oz, a] of [[-210, 170, 0.05], [220, 185, 0.2], [-260, 40, 0], [250, -60, 0.1]]) {   // south and beside the walls: the north side's flat ground is hidden behind the wall
+    const ux = Math.cos(a), uz = Math.sin(a);
+    for (let i = -4; i <= 4; i++) for (let j = -2; j <= 2; j++) {
+      const x = ox + ux * i * 8 - uz * j * 8, z = oz + uz * i * 8 + ux * j * 8; if (inTown(x, z) || Math.abs(z) < 26 || !free(x, z)) continue;
+      out.inst.broad.push([x, gy(x, z) - 0.2, z, 2.6, 5.2 + rnd(), rnd() * 6, ...C(rnd() < 0.3 ? '#8f8a34' : '#5d6e30')]);
+    }
+  }
+  // Lombardy poplars along both banks of the canal beyond the walls, and round the lake
+  for (const s of [-1, 1]) for (let x = T.x1 + 14; x < 1500; x += 13) for (const sz of [-1, 1]) {
+    const X = s * x, z = sz * (19 + rnd() * 1.5); if (!free(X, z)) continue;
+    out.inst.poplar.push([X, gy(X, z), z, 2.1, 20 + rnd() * 6, rnd() * 6, ...C(rnd() < 0.55 ? '#a39a3a' : '#7e8a3c').map(v => v * (0.85 + rnd() * 0.3))]);
+  }
+  { const L = V.lake; for (let a = 0; a < Math.PI * 2; a += 0.05) { if (rnd() < 0.35) continue; const x = L.x + Math.cos(a) * (L.rx + 14), z = L.z + Math.sin(a) * (L.rz + 14);
+    out.inst[rnd() < 0.5 ? 'poplar' : 'broad'].push([x, gy(x, z), z, 3, 16 + rnd() * 8, rnd() * 6, ...C('#8a8a3a')]); } }
+  const n = o => o.p.length / 9;
+  out.tris = n(out.hills) + n(out.vines) + n(out.mesh) + out.inst.fir.length * 5 + out.inst.broad.length * 15 + out.inst.poplar.length * 15 + out.inst.hedge.length * 6;
+  return out;
+}
+
+// ---------------------------------------------------------------- the scene
+export function makeValley(THREE, scene, P, M) {
+  const V = buildValley(P);
+  const mesh = (o, mat) => {
+    if (!o.p.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(o.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3));
+    g.computeBoundingSphere(); const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; scene.add(m);
+  };
+  mesh(V.hills, M.hills); mesh(V.vines, M.vines); mesh(V.mesh, M.valley);
+  // tree shapes (unit size, the light top to the shaded underside baked as vertex colour)
+  const shape = (rings) => {                                             // rings: [y, r, shade] from bottom apex to top apex
+    const o = new G(), N = 5;
+    for (let i = 0; i + 1 < rings.length; i++) {
+      const [y0, r0, c0] = rings[i], [y1, r1, c1] = rings[i + 1];
+      for (let k = 0; k < N; k++) {
+        const a = 2 * Math.PI * k / N, b = 2 * Math.PI * (k + 1) / N, m = (a + b) / 2;
+        const p = (y, r, t) => [r * Math.cos(t), y, r * Math.sin(t)], f = [Math.cos(m), (r0 - r1) / (y1 - y0), Math.sin(m)];
+        if (r0 > 0) o.tri(p(y0, r0, a), p(y1, r1, b), p(y0, r0, b), [c0, c0, c0], f);
+        if (r1 > 0) o.tri(p(y0, r0, a), p(y1, r1, a), p(y1, r1, b), [c1, c1, c1], f);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(o.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3));
+    return g;
+  };
+  const geo = {
+    fir: shape([[0, 1, 0.55], [1, 0, 1.15]]),                                        // 5 triangles
+    broad: shape([[0, 0.45, 0.45], [0.45, 1, 0.85], [1, 0, 1.2]]),                  // 15: a round crown down to the ground
+    poplar: shape([[0, 0.3, 0.5], [0.3, 1, 0.9], [1, 0, 1.15]]),                    // 15
+    hedge: (() => { const o = new G(); o.box(-0.5, -0.5, 0.5, 0.5, 0, 1, [0.9, 0.9, 0.9], 'tns'); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(o.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3)); return g; })(),
+  };
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color(), Yax = new THREE.Vector3(0, 1, 0);
+  for (const [kind, list] of Object.entries(V.inst)) {
+    if (!list.length) continue;
+    const im = new THREE.InstancedMesh(geo[kind], M.valley, list.length);
+    list.forEach((e, i) => {
+      const [x, y, z, w, h, yaw, r, g, b] = e;
+      p.set(x, y, z); q.setFromAxisAngle(Yax, kind === 'hedge' ? -yaw : yaw); s.set(w, h, kind === 'hedge' ? 1.6 : w);
+      im.setMatrixAt(i, m4.compose(p, q, s)); im.setColorAt(i, c.setRGB(r, g, b));
+    });
+    im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; im.computeBoundingSphere(); im.matrixAutoUpdate = false;
+    scene.add(im);
+  }
+  return { tris: V.tris, counts: Object.fromEntries(Object.entries(V.inst).map(([k, v]) => [k, v.length])) };
+}

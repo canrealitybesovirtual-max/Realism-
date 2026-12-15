@@ -4093,3 +4093,15 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: faster walking
 - Walk 2.8 m/s (was 1.4), run 5.2 m/s (was 2.6) on PC, Quest and phone; pigeons count you as running above 4 m/s.
+
+## Cendrevoir step 5b: the valley filled in, the Chateau du Haut-Val on its knoll (headset check needed)
+- New cendrevoir/valley.mjs: buildValley(P) is pure (test.mjs counts it: its own budget 65k triangles, no NaN); makeValley(THREE, scene, P, M) after the town. The chateau moved out of build.mjs into it.
+- build.mjs exports the far grid (farRadii, FAR_NA, farKind, farCol, farHazed, farSkip, inCastleHill); buildFar skips the castle's knoll (valley.mjs draws it 4 x 2 finer, edges next to coarse quads kept straight so there are no cracks) and puts vineyard quads in a 'vines' bucket.
+- plan.mjs valleyY: the knoll is 62 m high with a level summit (174 m, 42 m round, noise calmed). Its town face is vineyard, the rest wooded.
+- The castle stands 22 m forward on the summit so its walls show over the brow from the Belvedere. Added a crag of bare sandstone under the inner ward, an outer ward wall with a gate tower and an open-backed bastion with gun loops, and a roofed chapel with an apse and bell gable. The keep has a broken corner, machicolations and a high entrance. The hall has a chimney stack and mullions; ivy grows on the walls, and trees grow in the hall and ward.
+- Roads (pale strips on the ground as drawn): the valley road north of the canal, the castle lane in switchbacks through the vines to the outer gate, a spur up to the wine village Haut-Val, and roads out of both south gates, one to Sainte-Odile.
+- Two villages (pastel walls, steep tile roofs, a church with a spire each) and 12 farms (house and barn) on the valley floor.
+- Instanced, one draw a kind, M.valley (haze per pixel, the hills' curve): firs high on the ridges, beech / oak in October colours lower and round the castle, hedges with field trees on the valley floor, orchards beside the walls, Lombardy poplars along the canal outside town and round the lake.
+- Vineyard rows drawn per pixel (M.vines): most parcels run their rows down the slope, some are terraced, the leaves gold to rust per parcel, and the rows fade with distance.
+- Weather's mist fade now applies to M.hills, M.vines and M.valley.
+- About 62k triangles and 7 draws. Not seen in a headset.
