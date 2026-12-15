@@ -4176,3 +4176,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - House numbers (clutter.mjs): 68 blue enamel plates (white number and border, 64-cell canvas, the number per instance in the shader) beside the front doors on the side away from the lantern, numbered along the street they face, odd one side and even the other; only where there is wall behind. Fix: lanterns were 0.3 m off the wall (houseDoors d.o is on the wall face; d.d is 0.3 m out).
 - Manhole covers (clutter.mjs): 15 cast-iron covers (EAUX, grid pattern, canvas) down the middle of the wider streets every 30-40 m, flush with the setts, off the canal band; one draw.
 - Posters are one instanced draw (atlas cell per instance in the shader) instead of one per design.
+- Interiors after dark (daytime.mjs): lamp-lit, warmer (red up, blue down) and at 0.62 of daylight instead of a grey 0.42, so open shops and the café glow through their windows at night.

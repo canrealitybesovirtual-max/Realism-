@@ -35,6 +35,7 @@ export function makeDay(THREE, o) {
   const D = { min: 6 * 60 + 30, day: 0, speed: 1, sunDir: new THREE.Vector3(), el: 0, az: 0, lastShadow: new THREE.Vector3(), lastMin: 6 * 60 + 30, skyT: -1 };
   const C = k => new THREE.Color(k), tmp = new THREE.Color(), cTop = new THREE.Color(), cHor = new THREE.Color(), cGlow = new THREE.Color();
   // the base colours of the unlit interior materials (dimmed at dusk and night)
+  const _warm = new THREE.Color();
   const inner = Object.entries(M).filter(([k]) => k.startsWith('i_')).map(([k, m]) => ({ k, m, c: m.color.clone() }));
   // stars: points on the dome, seen when the sky is dark enough
   const starG = new THREE.BufferGeometry(), sp = []; let sd = 3; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
@@ -86,7 +87,8 @@ export function makeDay(THREE, o) {
     const wu = M.water.userData.u; wu.uSun.value.copy(D.sunDir); wu.uSkyTop.value.copy(L.top); wu.uSkyHor.value.copy(L.hor); wu.uSunCol.value.copy(L.sun).multiplyScalar(sm(-1, 3, e));
     // interiors dim with the day outside; the stained glass from inside glows only by daylight
     const dayK = sm(-7, 8, e);
-    for (const it of inner) it.m.color.copy(it.c).multiplyScalar(it.k === 'i_stain' ? 0.12 + 0.88 * dayK : 0.42 + 0.58 * dayK);
+    for (const it of inner) { it.m.color.copy(it.c).multiplyScalar(it.k === 'i_stain' ? 0.12 + 0.88 * dayK : 0.62 + 0.38 * dayK);   // after dark the rooms are lamp-lit: warmer
+      if (it.k !== 'i_stain') it.m.color.multiply(_warm.setRGB(1 + 0.14 * (1 - dayK), 1 - 0.05 * (1 - dayK), 1 - 0.28 * (1 - dayK))); }
     // the street lamps come on in the dusk
     const night = 1 - sm(-3, 4, e); lampGlass?.emissive.setRGB(0.16 + 0.84 * night, 0.15 + 0.66 * night, 0.09 + 0.38 * night);
     if (vibes) vibes.setDay(D.sunDir, sm(1.5, 8, e), sm(-8, -2.5, e) * (D.min < 10 * 60 ? 1.4 : 0.85), 0.25 + 0.75 * dayK);
