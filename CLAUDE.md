@@ -4166,3 +4166,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: shop awnings (clutter.mjs; kit.mjs records H.awnings)
 - 23 canvas awnings over shopfronts (named shops always, half the other shopfronts; none on low cottage storeys): roller box under the fascia, striped canvas 1.35 m out and 0.5 m down, scalloped valance, folding arms and front bar, in 0.64 m pieces so stripes keep their width. Five palettes (red, green, navy, plain burgundy, ochre with cream). One draw for the canvas, one for the metal.
+- Virginia creeper (clutter.mjs): 7 patches in October reds on house walls (never block-style, landmarks or a face with a shopfront, 22 m apart), climbing from the wall foot with a domed ragged top, kept 0.24 m clear of windows and round doors; ~1600 small-leaf cards 2-8 cm off the wall, one draw.
