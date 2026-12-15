@@ -336,6 +336,7 @@ export const DOORS = [
   { id: 'quincaillerie', name: "Quincaillerie Baumann", p: [51, 21], n: N, kind: 'shop' },
   { id: 'jouets', name: "Jouets du Val (toy shop)", p: [7, 42.5], n: Wd, kind: 'shop' },
   { id: 'cinema', name: "Cinema Le Rex", p: [49.6, 72], n: S, kind: 'shop' },
+  { id: 'herboriste', name: "Herboristerie", p: [74, 67.1], n: E, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -1159,6 +1160,22 @@ INTERIORS.push({
     { k: 'frame', s: 2.2, d: 9.99, y: 1.3, w: 0.8, h: 1.15, face: '-d', pic: 'poster' },
   ],
 });
+// The herbalist on Rue de l Ecluse: sage-green panelling, a wall of little drawers of dried herbs, shelves of porcelain jars and brown bottles, bunches drying from the beams, sacks of lime blossom, the counter and its brass scale.
+INTERIORS.push({
+  id: 'herboriste', type: 'shop', plot: 'ecluse-w.3', door: 'herboriste', name: "Herboristerie Ritter", wall: 0.3, hinge: -1, back: 9.0, floor: 'i_terra', wallCol: '#e2e0cc', ceilCol: '#ece8d6', wainscot: 1.1, panel: [1.0, 1.15, 0.95], beams: { step: 1.1, w: 0.16, h: 0.18 }, lampKind: 'shade', lampDrop: 0.8, lampK: 0.55,
+  lamps: [[-1.8, 2.4], [1.8, 2.4], [0, 5.4], [1.2, 7.2]],
+  doors: [{ wall: 'back', s: -3.2, w: 0.85, h: 2.05, sign: 'SECHOIR' }],
+  fit: [
+    { k: 'drawers', s: -4.37, d: 4.2, w: 4.8, dp: 0.55, h: 2.6, face: '+s' },
+    { k: 'shelves', s: 4.43, d: 3.8, w: 4.0, dp: 0.42, h: 2.4, face: '-s', levels: 5, goods: 'jars' },
+    { k: 'counter', s: 0.6, d: 6.8, w: 3.4, dp: 0.65, h: 0.95, face: '-d', top: 'oak', col: '#4a5a3a', on: [['scale', -1.0], ['paper', 0.2], ['till', 1.3]] },
+    { k: 'shelves', s: 1.2, d: 8.8, w: 3.6, dp: 0.36, h: 2.3, face: '-d', levels: 5, goods: 'pharma' },
+    { k: 'sacks', s: 1.8, d: 3.6, w: 1.1, dp: 0.6, h: 0.6, face: '-d' },
+    { k: 'hang', s: -1.0, d: 3.2, y: 2.25, w: 2.4, dp: 0.1, h: 0.5, face: '-d', herbs: true },
+    { k: 'hang', s: 0.6, d: 5.8, y: 2.25, w: 2.6, dp: 0.1, h: 0.5, face: '-d', herbs: true },
+    { k: 'plant', s: 3.9, d: 0.7, w: 0.5, dp: 0.5, h: 1.2, face: '+d', kind: 'fern' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1244,6 +1261,7 @@ export const SHOPS = {
   quincaillerie: { keeper: 'Monsieur Baumann', title: 'Quincaillerie Baumann', hours: [[8.5, 12], [14, 19]], sat: [[8.5, 17]], list: [['CLOUS 500G', '3,90'], ['AMPOULE', '4,50'], ['PINCEAU', '6,90'], ['FICELLE', '2,80'], ['PEINTURE 1L', '18,50'], ['CADENAS', '12,00']], col: '#5a6a7a', apron: '#5a6a7a', hair: '#8a8a86', woman: false },
   jouets: { keeper: 'Monsieur Klein', title: 'Jouets du Val', hours: [[10, 12.5], [14, 19]], sat: [[9.5, 19]], list: [['TOUPIE', '6,50'], ['BALLE', '4,00'], ['OURS EN PELUCHE', '24,00'], ['PETIT TRAIN', '32,00'], ['JEU DE SOCIETE', '29,00'], ['BILLES', '3,50']], col: '#2a6a8a', apron: '#efd890', hair: '#6a5a4a', woman: false },
   cinema: { keeper: 'Madame Vogel', title: 'Cinema Le Rex', hours: [[13.5, 23]], sun: [[13.5, 22]], list: [['BILLET', '8,50'], ['TARIF REDUIT', '6,50'], ['POP-CORN', '4,50'], ['ESQUIMAU', '3,00'], ['LIMONADE', '2,80'], ['PROGRAMME', '1,00']], col: '#6a1a22', apron: '#6a1a22', hair: '#2a1e18', woman: true },
+  herboriste: { keeper: 'Madame Ritter', title: 'Herboristerie Ritter', hours: [[9.5, 12.5], [14.5, 18.5]], sat: [[9.5, 12.5]], list: [['TILLEUL 50G', '4,80'], ['VERVEINE 50G', '5,20'], ['CAMOMILLE', '4,50'], ['MIEL DE SAPIN', '9,50'], ['HUILE DE LAVANDE', '8,90'], ['SAVON', '5,00']], col: '#4a5a3a', apron: '#e2e0cc', hair: '#c8c0b0', woman: true },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 

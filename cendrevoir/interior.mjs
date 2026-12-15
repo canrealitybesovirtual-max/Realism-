@@ -1056,6 +1056,10 @@ export function buildInterior(A, cols, I, S, H) {
       for (let x = -w2 + 0.15; x < w2 - 0.1; x += 0.13) {
         const len = 0.3 + rnd() * 0.15, garlic = rnd() < 0.2;
         box(T, 'i_plain', x - 0.003, x + 0.003, y + 0.5 - 0.06, y + 0.5, -0.003, 0.003, C('#d8d0b8'), 'zZ');
+        if (it.herbs) { const c = C(['#6a7a3a', '#8a8a4a', '#5a6a3a', '#9a7a4a', '#7a6a8a'][Math.floor(rnd() * 5)]);   // a bunch of herbs hung head down: tied stalks, a fan of dry leaves
+          box(T, 'i_plain', x - 0.01, x + 0.01, y + 0.36, y + 0.44, -0.01, 0.01, C('#b8a070'), 'zZxX');
+          for (const a2 of [-0.4, 0, 0.4]) { const T2 = { ...loc(T, x, 0, a2), a: T.a + a2 }; quad('i_plain', PT(T2, -0.015, y + 0.36, 0), PT(T2, -0.05, y + 0.36 - len * 0.7, 0), PT(T2, 0.05, y + 0.36 - len * 0.7, 0), PT(T2, 0.015, y + 0.36, 0), c, DT(T2, 0, 0, -1));
+            quad('i_plain', PT(T2, 0.015, y + 0.36, 0.001), PT(T2, 0.05, y + 0.36 - len * 0.7, 0.001), PT(T2, -0.05, y + 0.36 - len * 0.7, 0.001), PT(T2, -0.015, y + 0.36, 0.001), mulc(c, 0.8), DT(T2, 0, 0, 1)); } continue; }
         if (garlic) for (let k = 0; k < 4; k++) cyl(T, 'i_plain', x, 0, 0.03, 0.02, y + 0.42 - k * 0.07, y + 0.46 - k * 0.07, 6, C('#ece4d4'), 't');
         else cyl(T, 'i_plain', x, 0, 0.022, 0.026, y + 0.44 - len, y + 0.44, 6, C(rnd() < 0.5 ? '#6a2a22' : '#8a4a3a'), 'b');
       }
