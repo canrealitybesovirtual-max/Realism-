@@ -731,6 +731,22 @@ export function buildInterior(A, cols, I, S, H) {
           x += 0.03; }
         return;
       }
+      if (kind === 'toys') {                                              // teddy bears, boxed games, wooden trains, balls, spinning tops
+        let x = xa + 0.05;
+        while (x < xb - 0.14) { const t = Math.floor(rnd() * 5), cz = za + 0.11;
+          if (t === 0 && room > 0.24) { const c = C(['#a8743a', '#c89a5a', '#8a5a32'][Math.floor(rnd() * 3)]);
+            box(T, 'i_plain', x, x + 0.14, y, y + 0.12, cz - 0.06, cz + 0.06, c, 'tzxX'); box(T, 'i_plain', x + 0.025, x + 0.115, y + 0.12, y + 0.21, cz - 0.045, cz + 0.045, c, 'tzxX');
+            for (const ex of [0.03, 0.095]) box(T, 'i_plain', x + ex, x + ex + 0.025, y + 0.2, y + 0.235, cz - 0.015, cz + 0.015, c, 'tzxX');
+            box(T, 'i_plain', x + 0.05, x + 0.09, y + 0.15, y + 0.18, cz - 0.05, cz - 0.045, C('#1a1a1a'), 'z'); box(T, 'i_plain', x + 0.04, x + 0.1, y + 0.1, y + 0.12, cz - 0.061, cz - 0.06, C('#c8302a'), 'z'); x += 0.18; }
+          else if (t === 1) { for (let k = 0; k < 3 && (k + 1) * 0.05 < room; k++) { const c = MAG[Math.floor(rnd() * MAG.length)]; box(T, 'i_plain', x, x + 0.3, y + k * 0.05, y + k * 0.05 + 0.048, za + 0.02, za + 0.22, c, 'tzxX'); box(T, 'i_plain', x + 0.04, x + 0.26, y + k * 0.05 + 0.012, y + k * 0.05 + 0.036, za + 0.015, za + 0.02, C('#f2eee4'), 'z'); } x += 0.34; }
+          else if (t === 2) { for (let k = 0; k < 3; k++) { const c = C(['#c8302a', '#2a5a9a', '#e8c040', '#3a7a4a'][k % 4]); box(T, 'i_plain', x + k * 0.11, x + k * 0.11 + 0.1, y + 0.02, y + 0.08, cz - 0.03, cz + 0.03, c, 'tzxX');
+              for (const wx of [0.02, 0.08]) cyl({ ...T, a: T.a }, 'i_plain', x + k * 0.11 + wx, cz - 0.035, 0.02, 0.02, y, y + 0.005, 6, C('#1a1a1a'), 't'); }
+            box(T, 'i_plain', x + 0.01, x + 0.05, y + 0.08, y + 0.12, cz - 0.02, cz + 0.02, C('#1a1a1a'), 'tzxX'); x += 0.36; }
+          else if (t === 3) { cyl(T, 'i_plain', x + 0.07, cz, 0.06, 0.07, y, y + Math.min(room, 0.13), 8, C(['#c8302a', '#2a5a9a', '#e8c040'][Math.floor(rnd() * 3)]), 't'); x += 0.16; }
+          else { cyl(T, 'i_plain', x + 0.05, cz, 0.0, 0.05, y, y + 0.05, 8, C('#c8302a'), ''); cyl(T, 'i_plain', x + 0.05, cz, 0.05, 0.01, y + 0.05, y + 0.08, 8, C('#e8c040'), 't'); x += 0.12; }
+          x += 0.03; }
+        return;
+      }
       if (kind === 'wheels') {                                            // whole cheeses maturing on the boards: big wheels, tommes, small rounds
         let x = xa + 0.05;
         while (x < xb - 0.1) { const t = rnd(), r = t < 0.35 ? 0.18 : t < 0.7 ? 0.11 : 0.06, hh = Math.min(room - 0.02, t < 0.35 ? 0.1 : t < 0.7 ? 0.08 : 0.04), col = C(t < 0.35 ? '#c8984a' : t < 0.7 ? (rnd() < 0.5 ? '#9a8a70' : '#d89a3a') : '#efe6d0');
@@ -2050,6 +2066,20 @@ export function buildInterior(A, cols, I, S, H) {
       if (it.hat) { cyl(T, 'i_plain', 0, 0, 0.16, 0.16, 1.66, 1.68, 10, C(it.hat), 't'); cyl(T, 'i_plain', 0, 0, 0.085, 0.08, 1.68, 1.76, 8, C(it.hat), 't'); }
       colT(T, -0.3, 0.3, 0, 1.7, -0.3, 0.3, 'mannequin');
     }
+    // ---- a dappled rocking horse on bow rockers: body, neck, head, mane, saddle, painted dapples
+    function rockinghorse(it, T) {
+      const Wh = C('#efe8dc'), D = C('#8a5a32');
+      for (const x of [-0.18, 0.18]) for (let k = 0; k < 8; k++) { const a0 = -0.6 + k * 0.15, a1 = a0 + 0.15, R = 1.2;
+        box(T, 'i_plain', x - 0.02, x + 0.02, R - Math.cos(a0) * R, R - Math.cos(a0) * R + 0.04, Math.sin(a0) * R - 0.06, Math.sin(a1) * R, D, 'tzZxX'); }
+      for (const z of [-0.35, 0.35]) box(T, 'i_plain', -0.2, 0.2, 0.06, 0.09, z - 0.02, z + 0.02, D, 'tzZ');
+      for (const [x, z] of [[-0.1, -0.3], [0.1, -0.3], [-0.1, 0.3], [0.1, 0.3]]) box(T, 'i_plain', x - 0.03, x + 0.03, 0.08, 0.5, z - 0.03, z + 0.03, Wh, 'zZxX');
+      box(T, 'i_plain', -0.12, 0.12, 0.5, 0.72, -0.36, 0.36, Wh, 'tbzZxX');
+      box(T, 'i_plain', -0.07, 0.07, 0.66, 1.0, -0.44, -0.28, Wh, 'tzZxX'); box(T, 'i_plain', -0.06, 0.06, 0.9, 1.04, -0.62, -0.4, Wh, 'tbzZxX');
+      box(T, 'i_plain', -0.02, 0.02, 0.7, 1.06, -0.3, -0.26, C('#3a2a1a'), 'tzZxX'); box(T, 'i_plain', -0.13, 0.13, 0.72, 0.75, -0.08, 0.14, C('#a8222a'), 'tzZxX');
+      for (let k = 0; k < 10; k++) { const x = (rnd() < 0.5 ? -0.121 : 0.121), z = -0.3 + rnd() * 0.6, yy = 0.52 + rnd() * 0.16; box(T, 'i_plain', x - 0.002, x + 0.002, yy, yy + 0.03, z, z + 0.03, C('#6a6a6a'), 'xX'); }
+      box(T, 'i_plain', -0.03, 0.03, 0.4, 0.62, 0.34, 0.4, C('#3a2a1a'), 'zZxX');
+      colT(T, -0.22, 0.22, 0, 1.0, -0.62, 0.4, 'rocking horse');
+    }
     // ---- chocolates under the counter glass: trays of pralines and truffles in rows, a slab, a bowl of mendiants
     function praline(kind, T, yy) {
       box(T, 'i_plain', -0.15, 0.15, yy, yy + 0.012, -0.1, 0.1, C('#2a1810'), 'tzZxX');
@@ -2061,7 +2091,7 @@ export function buildInterior(A, cols, I, S, H) {
     // build the items (after the helpers above are set)
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven, rail, mannequin })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
+      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven, rail, mannequin, rockinghorse })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;

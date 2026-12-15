@@ -334,6 +334,7 @@ export const DOORS = [
   { id: 'mode', name: "Boutique Odile (clothes)", p: [-13.4, 21], n: N, kind: 'shop' },
   { id: 'grandval', name: "Restaurant Le Grand Val", p: [-7, 63], n: E, kind: 'shop' },
   { id: 'quincaillerie', name: "Quincaillerie Baumann", p: [51, 21], n: N, kind: 'shop' },
+  { id: 'jouets', name: "Jouets du Val (toy shop)", p: [7, 42.5], n: Wd, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -1119,6 +1120,21 @@ INTERIORS.push({
     { k: 'ladder', s: 6.55, d: 7.2, w: 2.4, dp: 0.3, h: 2.4, face: '-s' },
   ],
 });
+// The toy shop on Misty Avenue: sunny yellow walls, shelves of teddy bears, boxed games, wooden trains and balls, a rocking horse in the window, a globe, the counter by the stair.
+INTERIORS.push({
+  id: 'jouets', type: 'shop', plot: 'ilot-e-w1.0', door: 'jouets', name: "Jouets du Val", wall: 0.3, hinge: -1, back: 10.0, floor: 'i_boards', wallCol: '#efd890', ceilCol: '#f4ecd6', wainscot: 1.0, panel: [1.0, 1.25, 1.4], beams: null, lampKind: 'globe', lampDrop: 0.7, lampK: 0.55,
+  lamps: [[-3.6, 2.4], [3.6, 2.4], [-3.6, 5.6], [3.6, 5.6], [0, 8.0]],
+  doors: [{ wall: 'back', s: -5.8, w: 0.85, h: 2.05, sign: 'RESERVE' }],
+  fit: [
+    { k: 'rockinghorse', s: -4.4, d: 1.1, w: 0.5, dp: 1.1, h: 1.06, face: '+s' },
+    { k: 'shelves', s: -6.99, d: 4.4, w: 4.8, dp: 0.42, h: 2.3, face: '+s', levels: 5, goods: 'toys' },
+    { k: 'shelves', s: 6.99, d: 4.4, w: 4.8, dp: 0.42, h: 2.3, face: '-s', levels: 5, goods: 'toys' },
+    { k: 'gondola', s: -2.0, d: 4.6, w: 2.4, dp: 0.8, h: 1.35, face: '-s', goods: 'toys' },
+    { k: 'globe', s: 2.4, d: 3.0, w: 0.6, dp: 0.6, h: 1.1, face: '-d' },
+    { k: 'counter', s: 2.6, d: 8.2, w: 3.2, dp: 0.65, h: 0.95, face: '-d', top: 'oak', col: '#2a6a8a', on: [['bags', -0.8], ['till', 0.8]] },
+    { k: 'shelves', s: 2.6, d: 9.8, w: 3.6, dp: 0.36, h: 2.2, face: '-d', levels: 4, goods: 'toys' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1202,6 +1218,7 @@ export const SHOPS = {
   mode: { keeper: 'Odile', title: 'Boutique Odile', hours: [[10, 12.5], [14, 19]], sat: [[10, 19]], list: [['ECHARPE', '29,00'], ['BONNET', '19,00'], ['CHEMISE', '59,00'], ['GANTS', '35,00'], ['PULL', '79,00'], ['MANTEAU', '189,00']], col: '#1a1a1a', apron: '#1a1a1a', hair: '#2a1e18', woman: true },
   grandval: { keeper: 'Monsieur Fournier', title: 'Le Grand Val', hours: [[12, 14.5], [19, 23]], sun: [[12, 15]], list: [['MENU DU MARCHE', '38,00'], ['FOIE GRAS', '24,00'], ['CHOUCROUTE ROYALE', '29,00'], ['SANDRE', '27,00'], ['VERRE DE RIESLING', '8,00'], ['DESSERT', '12,00']], col: '#1a1a1a', apron: '#f4f2ec', hair: '#c8c8c4', woman: false },
   quincaillerie: { keeper: 'Monsieur Baumann', title: 'Quincaillerie Baumann', hours: [[8.5, 12], [14, 19]], sat: [[8.5, 17]], list: [['CLOUS 500G', '3,90'], ['AMPOULE', '4,50'], ['PINCEAU', '6,90'], ['FICELLE', '2,80'], ['PEINTURE 1L', '18,50'], ['CADENAS', '12,00']], col: '#5a6a7a', apron: '#5a6a7a', hair: '#8a8a86', woman: false },
+  jouets: { keeper: 'Monsieur Klein', title: 'Jouets du Val', hours: [[10, 12.5], [14, 19]], sat: [[9.5, 19]], list: [['TOUPIE', '6,50'], ['BALLE', '4,00'], ['OURS EN PELUCHE', '24,00'], ['PETIT TRAIN', '32,00'], ['JEU DE SOCIETE', '29,00'], ['BILLES', '3,50']], col: '#2a6a8a', apron: '#efd890', hair: '#6a5a4a', woman: false },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 
