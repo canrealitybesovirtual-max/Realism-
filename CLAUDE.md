@@ -4134,3 +4134,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: contact shading where walls meet the ground
 - tex.mjs weathering: every plot's footprint and the town wall rasterised on a 0.5 m grid at load (per plot's box only), box-blurred twice (radius 1.5 m) into uOcc (R8 DataTexture over the town). Ground (setts, flags, wharf above -1 m) darkens up to 45 % along walls, most in inside corners; walls darken at the foot (to 1.4 m) and in their corners (sampled 35 cm out from the face). Program key weather6c. No new draws.
+
+## Cendrevoir: the town reflected in the canal
+- tex.mjs: the real skyline of both quay fronts baked once into a 960 x 4 strip (uLine; 0.25 m a texel; per side the wall colour + eaves and the roof colour + an approximate ridge of the plot standing on canal.front). The water traces its reflected ray to the front (z +-21) and shows the facade (window rows darker), the roof, or the sky above, lit by the sky light; the quay wall below street level as before. The town ray uses a calmer normal (55 % toward up) so the mirror reads; the sun's glints keep the full waves. Reflection up to 62 % at a slant. Program key water6cl. No extra render pass (Quest-cheap). Not reflected: trees, lamps, bridges, boats.

@@ -469,13 +469,28 @@ export function makeMaterials(THREE, renderer, P = null) {
       .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + KIT_ROOM);
   };
   M.kit.customProgramCacheKey = () => 'kitglass2';
+  // the canal's mirror: the real skyline of the two quay fronts (canal.front), baked once into a strip, 0.25 m a texel:
+  // rows 0 / 1 north wall colour + eaves, roof colour + ridge; rows 2 / 3 the south side. The water traces its
+  // reflected ray to the front and reads the facade, roof or sky there (no extra render, Quest-cheap).
+  if (P?.plots) {
+    const NX = 960, st = new Uint8Array(NX * 4 * 4), front = P.CANAL.front, ps = P.plots(), C3 = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
+    for (let i = 0; i < NX; i++) for (const [row, sd] of [[0, -1], [2, 1]]) {
+      const x = -120 + (i + 0.5) * 0.25, pl = ps.find(q => !q.church && P.inObb(q, x, sd * (front + 1.2)));
+      if (!pl) continue;
+      const wc = C3(pl.col || (pl.wall === 'brick' ? '#9a5a44' : '#c9bfa8')), rc = C3(pl.roofCol || '#4a5560');
+      const ridge = pl.eaves + (pl.roof === 'flat' ? 0.5 : Math.min(pl.hd, 7) * Math.tan((pl.pitch || 45) * Math.PI / 180) * (pl.roof === 'gableFront' ? 1 : 0.85));
+      st.set([...wc.map(v => v * 255), pl.eaves / 64 * 255], (row * NX + i) * 4); st.set([...rc.map(v => v * 255), Math.min(64, ridge) / 64 * 255], ((row + 1) * NX + i) * 4);
+    }
+    const skyT = new THREE.DataTexture(st, NX, 4); skyT.magFilter = THREE.NearestFilter; skyT.minFilter = THREE.LinearFilter; skyT.needsUpdate = true;
+    WU.uLine = { value: skyT };
+  }
   M.water.userData.u = WU;
   M.water.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, WU);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vWPos; uniform float uTime, uRain; uniform vec3 uSun, uSkyTop, uSkyHor, uSunCol, uQuay;
+      varying vec3 vWPos; uniform float uTime, uRain; uniform vec3 uSun, uSkyTop, uSkyHor, uSunCol, uQuay; uniform sampler2D uLine;
       float rh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       vec2 rings(vec2 p, float t) {         // drizzle: each 0.45 m cell gets a drop now and then, its ring spreading and fading
         vec2 g = vec2(0.0);
@@ -496,17 +511,23 @@ export function makeMaterials(THREE, renderer, P = null) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec3 nW = wN(vWPos.xz, uTime); normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
-      { vec3 V = normalize(cameraPosition - vWPos), R = reflect(-V, nW);
+      { vec3 V = normalize(cameraPosition - vWPos), R = reflect(-V, normalize(mix(nW, vec3(0.0, 1.0, 0.0), 0.55))), Rg = reflect(-V, nW);   // a calmer mirror for the town, the full waves for the sun's glints
         float fr = 0.03 + 0.97 * pow(1.0 - max(dot(nW, V), 0.0), 5.0);
         vec3 sky = mix(uSkyHor * 0.8, uSkyTop, pow(max(R.y, 0.0), 0.45)) * 0.72;
         // what the slanting ray meets first: the quay wall (to street level), then the house fronts, else the sky
         if (abs(R.z) > 1e-3 && R.y > 0.0) { float sd = sign(R.z), t1 = (sd * uQuay.x - vWPos.z) / R.z, y1 = vWPos.y + R.y * t1;
-          if (t1 > 0.0 && y1 < 0.0) sky = vec3(0.13, 0.13, 0.12); else { float t2 = (sd * uQuay.y - vWPos.z) / R.z, y2 = vWPos.y + R.y * t2; if (t2 > 0.0 && y2 < uQuay.z) sky = vec3(0.24, 0.21, 0.18); } }
-        float glint = pow(max(dot(R, normalize(uSun)), 0.0), 380.0) * step(0.0, uSun.y);
-        gl_FragColor.rgb = mix(gl_FragColor.rgb * 0.85, sky, clamp(fr * 0.8, 0.0, 0.5)) + uSunCol * glint * 2.2;
+          if (t1 > 0.0 && y1 < 0.0) sky = vec3(0.13, 0.13, 0.12); else { float t2 = (sd * uQuay.y - vWPos.z) / R.z, y2 = vWPos.y + R.y * t2, x2 = vWPos.x + R.x * t2;
+            if (t2 > 0.0 && abs(x2) < 120.0) { float row = sd < 0.0 ? 0.0 : 2.0, u = (x2 + 120.0) / 240.0;
+              vec4 wl = texture2D(uLine, vec2(u, (row + 0.5) / 4.0)), rf = texture2D(uLine, vec2(u, (row + 1.5) / 4.0));
+              float ev = wl.a * 64.0, rg = rf.a * 64.0, lit = dot(uSkyHor, vec3(0.3, 0.55, 0.15));
+              if (y2 < ev) { float win = step(0.55, fract(x2 / 1.7)) * step(0.45, fract(y2 / 3.1)) * step(1.2, y2);         // window rows
+                sky = wl.rgb * lit * 0.62 * (1.0 - 0.6 * win); }
+              else if (y2 < rg) sky = rf.rgb * lit * 0.55; } } }
+        float glint = pow(max(dot(Rg, normalize(uSun)), 0.0), 380.0) * step(0.0, uSun.y);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb * 0.85, sky, clamp(fr * 0.85, 0.0, 0.62)) + uSunCol * glint * 2.2;
         gl_FragColor.a = mix(opacity, 1.0, fr); }`);
   };
-  M.water.customProgramCacheKey = () => 'water6b';
+  M.water.customProgramCacheKey = () => 'water6c' + (WU.uLine ? 'l' : '');
   M.bark = new THREE.MeshLambertMaterial({ map: tex.barkp });
   M.leafp = new THREE.MeshLambertMaterial({ map: tex.leafp, alphaTest: 0.5, side: THREE.DoubleSide });
   M.leaf = new THREE.MeshLambertMaterial({ map: tex.leaf });
