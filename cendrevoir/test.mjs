@@ -32,7 +32,7 @@ for (const c of T.colliders) {
 // budget: the whole town drawn must stay well inside a Quest frame; interiors are counted apart (seen only up close)
 const inner = [...T.parts.values()].filter(b => String(b.chunk).startsWith('in:')), innerTris = inner.reduce((a, b) => a + b.p.length / 9, 0);
 console.log(`interiors: ${T.interiors.length}, ${inner.length} buckets, ${(innerTris / 1000).toFixed(1)}k triangles`);
-if (draws - inner.length > 135) fail('too many draw buckets', draws - inner.length);     // the whole town; a view draws fewer (Quest budget ~150 calls)
+if (draws - inner.length > 140) fail('too many draw buckets', draws - inner.length);     // the whole town; a view draws fewer (Quest budget ~150 calls)
 if (T.tris - innerTris > 200000) fail('too many triangles', T.tris - innerTris);
 for (const I of T.interiors) { const bs = inner.filter(b => b.chunk === 'in:' + I.id), t = bs.reduce((a, b) => a + b.p.length / 9, 0); if (bs.length > 10 || t > (I.church ? 40000 : 25000)) fail('interior over budget', I.id, bs.length, t); }
 if (T.interiors.filter(I => !I.church).length !== P.INTERIORS.length) fail('interior not built (no shopfront found)', P.INTERIORS.map(i => i.id));

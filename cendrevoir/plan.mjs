@@ -311,6 +311,10 @@ export const DOORS = [
   { id: 'fleuriste', name: 'Fleuriste', p: [-16, -71], n: E, kind: 'shop' },
   { id: 'atelier', name: 'Atelier municipal (lamp round)', p: [104, -57], n: Wd, kind: 'carriage' },
   { id: 'brasserie', name: 'Brasserie du Quai', p: [34, 21], n: N, kind: 'shop' },
+  { id: 'winstub', name: 'Winstub du Canal (wine bar)', p: [64.5, 21], n: N, kind: 'shop' },
+  { id: 'velours', name: 'Le Velours (piano bar)', p: [-39.5, 21], n: N, kind: 'shop' },
+  { id: 'cercle', name: 'Le Cercle (club lounge)', p: [7, 63], n: Wd, kind: 'shop' },
+  { id: 'orangerie', name: "L'Orangerie (garden lounge)", p: [52.5, 80], n: N, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -649,6 +653,128 @@ INTERIORS.push({
   ],
 });
 // the turret of a museum: its door facet, its windows, the wall's outer and inner apothems (facet k faces angle k * 2pi / n)
+// ---------------------------------------------------------------- lounges in the empty shopfronts
+// Four shopfronts that stood empty are bars and lounges, each in its own style, built from the shop kit (interior.mjs).
+// Real sizes: bar counters 1.05 m, bar stools 0.76 m, armchair seats 0.44 m, lounge tables (gueridons) 0.62 m,
+// a baby grand 1.5 x 1.7 m, a French carom billiard table 2.84 x 1.42 m playing field (no pockets), winstub tables 0.76 m.
+// The Winstub du Canal on the south quay: an Alsace wine bar. Dark oak panelling to 1.6 m, ochre plaster, heavy beams,
+// oak boards; long tables in red and white checked cloths with benches, a pichet of riesling and green-stemmed glasses;
+// the oak bar with stools, bottles of Alsace wine on the shelves behind, the wine list on a slate.
+INTERIORS.push({
+  id: 'winstub', type: 'shop', plot: 'quai-s3.0', door: 'winstub', name: 'Winstub du Canal', wall: 0.3, hinge: -1, back: 9.0,
+  floor: 'i_boards', floorTint: [0.62, 0.5, 0.42], wallCol: '#d8bf8a', ceilCol: '#c9b088', wainscot: 1.6, panel: [0.95, 0.68, 0.48],
+  beams: { step: 0.9, w: 0.2, h: 0.22 }, lampKind: 'shade', lampDrop: 1.05, lampK: 0.42, oak: '#6a4a30',
+  lamps: [[-2.55, 2.0], [-2.55, 4.2], [-2.55, 6.4], [0.3, 2.4], [1.6, 6.6]],
+  doors: [{ wall: 'back', s: -2.9, w: 0.85, h: 2.05, sign: 'CUISINE' }],
+  fit: [
+    { k: 'counter', s: 1.6, d: 6.6, w: 4.2, dp: 0.65, h: 1.05, face: '-d', top: 'oak', col: '#4a3424', rail: true, on: [['bottles', -1.4], ['glasses', -0.3], ['till', 1.5]] },
+    { k: 'shelves', s: 1.6, d: 8.79, w: 3.6, dp: 0.4, h: 2.1, face: '-d', levels: 4, goods: 'wine' },
+    { k: 'stools', s: 1.9, d: 5.75, w: 2.6, dp: 0.4, h: 0.76, face: '-d', col: '#5a3a24' },
+    { k: 'wtable', s: -2.55, d: 2.0, w: 1.6, dp: 1.75, h: 0.76, face: '+s' },
+    { k: 'wtable', s: -2.55, d: 4.2, w: 1.6, dp: 1.75, h: 0.76, face: '+s' },
+    { k: 'wtable', s: -2.55, d: 6.4, w: 1.6, dp: 1.75, h: 0.76, face: '+s' },
+    { k: 'wtable', s: 0.3, d: 2.4, w: 1.4, dp: 1.75, h: 0.76, face: '-d' },
+    { k: 'frame', s: -3.84, d: 3.1, y: 1.75, w: 0.9, h: 0.6, face: '+s', pic: 'vines' },
+    { k: 'frame', s: -3.84, d: 5.3, y: 1.75, w: 0.9, h: 0.6, face: '+s', pic: 'chart' },
+    { k: 'board', s: 3.84, d: 3.2, y: 1.7, w: 1.0, h: 0.8, face: '-s', cell: 13 },
+  ],
+});
+// Le Velours on the south quay's west block: a piano bar in the 1930s style. Black and white damier, oxblood velvet walls
+// over dark panelling, opal globes turned low; a baby grand with its lid up in the corner, velvet armchairs round
+// marble gueridons, a velvet sofa, palms by the window, a marble bar with a brass foot rail and leather stools.
+INTERIORS.push({
+  id: 'velours', type: 'shop', plot: 'ilot-o-n.1', door: 'velours', name: 'Le Velours', wall: 0.3, hinge: -1, back: 11.0,
+  floor: 'i_damier', wallCol: '#6a2430', ceilCol: '#3a2a2a', wainscot: 1.0, panel: [0.6, 0.42, 0.32], beams: null,
+  lampKind: 'globe', lampDrop: 0.7, lampK: 0.34, oak: '#3a2620',
+  lamps: [[-4.6, 2.2], [4.6, 2.2], [0, 4.8], [5.5, 5.6], [-4.8, 6.6], [3.5, 9.2], [0, 7.6]],
+  doors: [{ wall: 'back', s: -5.8, w: 0.85, h: 2.05, sign: 'PRIVE' }],
+  fit: [
+    { k: 'piano', s: -5.15, d: 7.2, w: 1.5, dp: 2.5, h: 1.0, face: '+s' },
+    { k: 'counter', s: 3.5, d: 9.2, w: 5.0, dp: 0.65, h: 1.05, face: '-d', top: 'marble', col: '#1f1a18', rail: true, on: [['bottles', -1.9], ['shaker', 0.4], ['glasses', -0.8], ['till', 2.0]] },
+    { k: 'shelves', s: 3.5, d: 10.79, w: 4.6, dp: 0.4, h: 2.2, face: '-d', levels: 4, goods: 'wine' },
+    { k: 'stools', s: 3.6, d: 8.3, w: 4.2, dp: 0.4, h: 0.76, face: '-d', col: '#7a1f2a' },
+    { k: 'gueridon', s: -4.6, d: 2.2, w: 0.6, dp: 0.6, h: 0.62, face: '-d' },
+    { k: 'armchair', s: -5.5, d: 2.2, w: 0.82, dp: 0.82, h: 0.86, face: '+s', col: '#7a1f2a' },
+    { k: 'armchair', s: -3.7, d: 2.2, w: 0.82, dp: 0.82, h: 0.86, face: '-s', col: '#7a1f2a' },
+    { k: 'gueridon', s: 4.6, d: 2.2, w: 0.6, dp: 0.6, h: 0.62, face: '-d' },
+    { k: 'armchair', s: 3.7, d: 2.2, w: 0.82, dp: 0.82, h: 0.86, face: '+s', col: '#2e4a4a' },
+    { k: 'armchair', s: 5.5, d: 2.2, w: 0.82, dp: 0.82, h: 0.86, face: '-s', col: '#2e4a4a' },
+    { k: 'rug', s: 0, d: 4.8, w: 2.8, dp: 2.4, face: '-d', col: '#4a1a22' },
+    { k: 'gueridon', s: 0, d: 4.8, w: 0.6, dp: 0.6, h: 0.62, face: '-d' },
+    { k: 'armchair', s: -0.95, d: 4.8, w: 0.82, dp: 0.82, h: 0.86, face: '+s', col: '#7a1f2a' },
+    { k: 'armchair', s: 0.95, d: 4.8, w: 0.82, dp: 0.82, h: 0.86, face: '-s', col: '#7a1f2a' },
+    { k: 'sofa', s: 6.55, d: 5.6, w: 2.1, dp: 0.9, h: 0.84, face: '-s', col: '#7a1f2a' },
+    { k: 'gueridon', s: 5.4, d: 5.6, w: 0.6, dp: 0.6, h: 0.62, face: '-d' },
+    { k: 'plant', s: -6.6, d: 0.7, w: 0.7, dp: 0.7, h: 2.0, face: '+d', kind: 'palm' },
+    { k: 'plant', s: 6.6, d: 0.7, w: 0.7, dp: 0.7, h: 2.0, face: '+d', kind: 'palm' },
+    { k: 'flamp', s: -6.6, d: 4.8, w: 0.4, dp: 0.4, h: 1.6, face: '+s' },
+    { k: 'frame', s: -7.04, d: 3.4, y: 1.5, w: 0.8, h: 1.0, face: '+s', pic: 'portrait' },
+    { k: 'frame', s: 7.04, d: 8.2, y: 1.5, w: 1.2, h: 0.8, face: '-s', pic: 'mountain' },
+    { k: 'board', s: 7.04, d: 3.3, y: 1.6, w: 1.0, h: 0.8, face: '-s', cell: 14 },
+  ],
+});
+// Le Cercle on the avenue: a gentlemen's club lounge. Bottle-green walls over dark oak panelling, dark boards; a French
+// carom billiard table under its long green lamp, the cue rack; Chesterfield and club chairs in oxblood leather round a
+// marble fireplace on a rug, a card table with banker's lamps, books to the ceiling, a small bar of whisky and cognac.
+INTERIORS.push({
+  id: 'cercle', type: 'shop', plot: 'ilot-e-w2.0', door: 'cercle', name: 'Le Cercle', wall: 0.3, hinge: -1, back: 12.0,
+  floor: 'i_boards', floorTint: [0.55, 0.42, 0.34], wallCol: '#2e4434', ceilCol: '#d8ccb0', wainscot: 1.4, panel: [0.7, 0.5, 0.36], beams: null,
+  lampKind: 'shade', lampDrop: 0.9, lampK: 0.42, oak: '#4a3022',
+  lamps: [[3.5, 1.6], [6.6, 5.0], [2.5, 9.0], [-7.6, 3.5], [-1.0, 3.0]],
+  doors: [{ wall: 'back', s: -1.0, w: 0.85, h: 2.05, sign: 'PRIVE' }],
+  fit: [
+    { k: 'billiard', s: -4.0, d: 7.0, w: 3.1, dp: 1.7, h: 0.8, face: '-d' },
+    { k: 'cues', s: -4.0, d: 11.93, y: 0.9, w: 1.4, h: 1.5, face: '-d' },
+    { k: 'mantel', s: 8.475, d: 5.0, w: 1.7, dp: 0.45, h: 1.15, face: '-s' },
+    { k: 'rug', s: 6.4, d: 5.0, w: 3.6, dp: 3.4, face: '-s', col: '#5a2a24' },
+    { k: 'chester', s: 4.9, d: 5.0, w: 2.2, dp: 0.95, h: 0.75, face: '+s', col: '#5a2418', n: 3 },
+    { k: 'ctable', s: 6.6, d: 5.0, w: 1.0, dp: 0.55, h: 0.42, face: '+s' },
+    { k: 'chester', s: 6.6, d: 3.35, w: 0.95, dp: 0.9, h: 0.75, face: '+d', col: '#5a2418', n: 1 },
+    { k: 'chester', s: 6.6, d: 6.65, w: 0.95, dp: 0.9, h: 0.75, face: '-d', col: '#5a2418', n: 1 },
+    { k: 'gueridon', s: 3.5, d: 1.6, w: 0.6, dp: 0.6, h: 0.62, face: '-d' },
+    { k: 'chester', s: 2.5, d: 1.6, w: 0.95, dp: 0.9, h: 0.75, face: '+s', col: '#3a2418', n: 1 },
+    { k: 'chester', s: 4.5, d: 1.6, w: 0.95, dp: 0.9, h: 0.75, face: '-s', col: '#3a2418', n: 1 },
+    { k: 'rtable', s: 2.5, d: 9.0, w: 2.4, dp: 1.6, h: 0.76, face: '-d' },
+    { k: 'bookcase', s: 5.6, d: 11.83, w: 6.0, dp: 0.34, h: 2.6, face: '-d' },
+    { k: 'bookcase', s: 8.53, d: 9.6, w: 3.2, dp: 0.34, h: 2.6, face: '-s' },
+    { k: 'counter', s: -7.6, d: 3.5, w: 2.6, dp: 0.6, h: 1.05, face: '+s', top: 'oak', col: '#2a1a14', on: [['bottles', -0.6], ['glasses', 0.5]] },
+    { k: 'shelves', s: -8.5, d: 3.5, w: 2.6, dp: 0.36, h: 2.0, face: '+s', levels: 4, goods: 'wine' },
+    { k: 'flamp', s: 8.3, d: 7.3, w: 0.4, dp: 0.4, h: 1.6, face: '-s' },
+    { k: 'plant', s: -8.2, d: 0.8, w: 0.5, dp: 0.5, h: 1.2, face: '+d', kind: 'fern' },
+    { k: 'frame', s: 8.69, d: 2.6, y: 1.5, w: 0.75, h: 0.95, face: '-s', pic: 'portrait' },
+    { k: 'frame', s: -8.69, d: 7.0, y: 1.5, w: 1.4, h: 0.9, face: '+s', pic: 'canal' },
+  ],
+});
+// L'Orangerie on the Rue des Jardins: a garden lounge. Terracotta tomettes, pale sage walls, opal globes; rattan tub
+// chairs with linen cushions round small marble tables, palms in pots, a marble counter of cakes and lemonade.
+INTERIORS.push({
+  id: 'orangerie', type: 'shop', plot: 'jardins-se.4', door: 'orangerie', name: "L'Orangerie", wall: 0.3, hinge: -1, back: 8.4,
+  floor: 'i_terra', wallCol: '#dfe6d2', ceilCol: '#f2f0e6', dado: 'none', beams: null, lampKind: 'globe', lampDrop: 0.8, lampK: 0.45,
+  lamps: [[-3.0, 2.0], [3.0, 2.0], [-2.2, 4.6], [1.6, 4.4], [2.4, 6.9]],
+  doors: [{ wall: 'back', s: -2.0, w: 0.85, h: 2.05, sign: 'CUISINE' }],
+  fit: [
+    { k: 'gueridon', s: -3.0, d: 2.0, w: 0.6, dp: 0.6, h: 0.62, face: '-d' },
+    { k: 'cane', s: -3.85, d: 2.0, w: 0.7, dp: 0.7, h: 0.82, face: '+s' },
+    { k: 'cane', s: -2.15, d: 2.0, w: 0.7, dp: 0.7, h: 0.82, face: '-s' },
+    { k: 'gueridon', s: 3.0, d: 2.0, w: 0.6, dp: 0.6, h: 0.62, face: '-d' },
+    { k: 'cane', s: 2.15, d: 2.0, w: 0.7, dp: 0.7, h: 0.82, face: '+s', cushion: '#c8d8c0' },
+    { k: 'cane', s: 3.85, d: 2.0, w: 0.7, dp: 0.7, h: 0.82, face: '-s', cushion: '#c8d8c0' },
+    { k: 'gueridon', s: -2.2, d: 4.6, w: 0.6, dp: 0.6, h: 0.62, face: '-d' },
+    { k: 'cane', s: -3.05, d: 4.6, w: 0.7, dp: 0.7, h: 0.82, face: '+s' },
+    { k: 'cane', s: -1.35, d: 4.6, w: 0.7, dp: 0.7, h: 0.82, face: '-s' },
+    { k: 'gueridon', s: 1.6, d: 4.4, w: 0.6, dp: 0.6, h: 0.62, face: '-d' },
+    { k: 'cane', s: 0.75, d: 4.4, w: 0.7, dp: 0.7, h: 0.82, face: '+s', cushion: '#d8b8a8' },
+    { k: 'cane', s: 2.45, d: 4.4, w: 0.7, dp: 0.7, h: 0.82, face: '-s', cushion: '#d8b8a8' },
+    { k: 'counter', s: 2.4, d: 6.9, w: 3.0, dp: 0.6, h: 0.95, face: '-d', top: 'marble', col: '#7a8a6a', on: [['cakes', -0.7], ['till', 0.9]] },
+    { k: 'shelves', s: 2.4, d: 8.2, w: 2.6, dp: 0.36, h: 1.9, face: '-d', levels: 4, goods: 'vases' },
+    { k: 'plant', s: -4.35, d: 0.7, w: 0.7, dp: 0.7, h: 2.0, face: '+d', kind: 'palm' },
+    { k: 'plant', s: 4.35, d: 0.7, w: 0.7, dp: 0.7, h: 2.0, face: '+d', kind: 'palm' },
+    { k: 'plant', s: -4.3, d: 7.6, w: 0.7, dp: 0.7, h: 2.0, face: '+d', kind: 'palm' },
+    { k: 'plant', s: -0.6, d: 7.9, w: 0.5, dp: 0.5, h: 1.1, face: '+d', kind: 'olive' },
+    { k: 'frame', s: -4.79, d: 3.3, y: 1.5, w: 1.2, h: 0.8, face: '+s', pic: 'villa' },
+    { k: 'board', s: 4.79, d: 3.4, y: 1.5, w: 1.0, h: 0.8, face: '-s', cell: 15 },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -690,6 +816,9 @@ export const SIGNS = [
   { title: 'BARQUES', list: [['1 HEURE', '15,00'], ['2 HEURES', '25,00'], ['DEMI-JOURNEE', '40,00'], ['JOURNEE', '65,00'], ['CAUTION', '50,00'], ['GILETS', 'OFFERTS'], ['OUVERT', '10-19'], ['MAX 4 PERS.', '']] },
   { title: 'TOURNEE', list: [['QUAI NORD', '24'], ['QUAI SUD', '22'], ['PL. MARCHE', '16'], ['RUE MOULIN', '9'], ['JARDINS', '11'], ['AVENUE', '18'], ['BELVEDERE', '8'], ['ALLUMAGE', '19H10']] },
   { title: 'MUSEE', list: [['ENTREE', '6,00'], ['REDUIT', '3,50'], ['ENFANTS', '0,00'], ['GROUPES', '4,00'], ['MAR-SAM', '10-18H'], ['DIMANCHE', '14-18H'], ['LUNDI', 'FERME'], ['VILLA', '1902']] },
+  { title: 'WINSTUB', list: [['RIESLING', '4,50'], ['SYLVANER', '3,80'], ['GEWURZ', '5,50'], ['PICHET', '14,00'], ['FLAMBEE', '11,00'], ['ASSIETTE', '13,50'], ['MUNSTER', '8,00'], ['BIERE', '4,00']] },
+  { title: 'VELOURS', list: [['CREMANT', '9,00'], ['CHAMPAGNE', '14,00'], ['NEGRONI', '11,00'], ['MARTINI', '11,00'], ['WHISKY', '10,00'], ['COGNAC', '12,00'], ['CAFE', '2,80'], ['PIANO', '21H']] },
+  { title: 'ORANGERIE', list: [['LIMONADE', '4,50'], ['THE GLACE', '4,20'], ['INFUSION', '3,80'], ['CAFE', '2,40'], ['TARTE', '5,20'], ['SORBET', '5,80'], ['MADELEINE', '3,50'], ['KIR', '5,00']] },
 ];
 
 // shops (step 11): who keeps them, opening hours (hours, decimal: Friday and weekdays; sat = Saturday if different; sun = Sunday, shut if absent), and what they sell (the price board's list,
@@ -706,6 +835,10 @@ export const SHOPS = {
   pharmacie: { keeper: 'Madame Kieffer', title: 'Pharmacie', hours: [[9, 12.5], [14, 19.5]], sat: [[9, 12.5], [14, 18]], list: [['DOLIPRANE', '2,18'], ['PASTILLES', '4,90'], ['CREME MAINS', '6,50'], ['PANSEMENTS', '3,90'], ['TISANE', '5,20'], ['VITAMINE C', '6,80']], col: '#f4f4f2', apron: '#f4f4f2', hair: '#4a3a2e', woman: true },
   barques: { keeper: 'Lucien', title: 'Location de barques', hours: [[10, 19]], sun: [[10, 19]], list: 10, col: '#2e4a6a', apron: '#d8742a', hair: '#5a4a3a', woman: false },
   musee: { keeper: 'Madame Fischer', title: 'Musee de la Villa Jaune', hours: [[10, 18]], sun: [[14, 18]], list: 12, col: '#3a3a46', apron: '#3a3a46', hair: '#8a7a6a', woman: true },
+  winstub: { keeper: 'Albert', title: 'Winstub du Canal', hours: [[11, 24]], sun: [[11, 23]], list: 13, col: '#3a2a20', apron: '#2a3a2a', hair: '#8a8a86', woman: false },
+  velours: { keeper: 'Solange', title: 'Le Velours', hours: [[12, 24]], sun: [[15, 24]], list: 14, col: '#1a1a1a', apron: '#1a1a1a', hair: '#2a1e18', woman: true },
+  cercle: { keeper: 'Bernard', title: 'Le Cercle', hours: [[10, 24]], sun: [[12, 22]], list: [['WHISKY', '9,00'], ['COGNAC', '10,00'], ['PORTO', '6,50'], ['ARMAGNAC', '9,50'], ['CIGARE', '14,00'], ['CAFE', '2,50'], ['BILLARD 1 H', '8,00']], col: '#2a2a2a', apron: '#2a2a2a', hair: '#c8c8c4', woman: false },
+  orangerie: { keeper: 'Claire', title: "L'Orangerie", hours: [[9, 22]], sun: [[10, 20]], list: 15, col: '#e8e4d8', apron: '#8aa07a', hair: '#a8742e', woman: true },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 

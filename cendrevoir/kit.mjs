@@ -419,7 +419,7 @@ export function buildHouses(A, cols, plots, doors, H) {
           else {
             // threshold and steps down to the street (risers 15-18 cm, treads 30 cm)
             const riseT = h.y0 - street, n = Math.max(0, Math.round(riseT / 0.17));
-            if (riseT > 0.01) fbox('stone', F, h.s0, h.s1, street, h.y0, d - rd, d, C('#9a968c'), 'o');
+            if (riseT > 0.01) fbox('stone', F, h.s0, h.s1, street, h.y0, d - rd, d, C('#9a968c'), 'ot');   // the threshold's top: without it you look down under the door
             for (let k = 0; k < n; k++) {
               const yt = h.y0 - riseT * k / n, d0 = d + k * 0.3, d1 = d + (k + 1) * 0.3;
               fbox('stone', F, h.s0 - 0.15, h.s1 + 0.15, street - 0.05, yt, d0, d1, C('#9a968c'), 'olrt');

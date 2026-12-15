@@ -4260,3 +4260,14 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - index.html groundAt casts from 8 m above the ground there (it started at 8 m, under the Belvedere's 9 m terrace).
 - nightlights.mjs: the quay lamps' 11 m ground pools stop at the quay edge (they lay in the air over the water at night; bridge decks keep them).
 - Checked by script: all 8240 lying leaves within 5 cm of the ground under them; instanced props (pots, pumpkins, market goods, cats, birds) on their ground or by design above it.
+
+## Cendrevoir: no gap under house doors; four lounges in empty shopfronts (headset check needed)
+- Plain house doors: the stone threshold under each door had no top face, so you looked down past the door into the ground and building below (kit.mjs: faces 'ot').
+- Four empty shopfronts are lounges, built from the shop kit (plan.mjs DOORS / INTERIORS / SHOPS / SIGNS cells 13-15; interior.mjs new kinds, shell options floorTint and panel):
+  - Winstub du Canal (quai-s3.0, south quay): Alsace wine bar, dark oak panelling, beams, tables in red and white checked cloths with benches, pichets and green-stemmed glasses, an oak bar with a brass rail and stools, wine shelves, the slate.
+  - Le Velours (ilot-o-n.1, south quay west block): 1930s piano bar, damier, oxblood walls, opal globes turned low, a baby grand with its lid up, velvet armchairs round marble gueridons with candles, a velvet sofa, palms, a marble bar.
+  - Le Cercle (ilot-e-w2.0, the avenue): club lounge, bottle-green walls over dark panelling, a French carom billiard table under its long green lamp, a cue rack and bead scoreboard, Chesterfield and club chairs round the marble fireplace, a card table, books, a small whisky bar (own price list, no board).
+  - L'Orangerie (jardins-se.4, Rue des Jardins): garden lounge, tomettes, sage walls, rattan tub chairs round marble tables, palms, a cake counter.
+- New kinds: stools, gueridon, chester (n seats), cane, wtable, piano, billiard, cues; counter rail and on-items bottles / glasses / shaker; plant kind 'palm'.
+- Hours: winstub 11-24, velours 12-24, cercle 10-24, orangerie 9-22 (Sundays shorter). Walk routes into each to the bar.
+- Town draw budget in test.mjs 135 -> 140 buckets (one new see-through shop glass bucket in a chunk that had none).
