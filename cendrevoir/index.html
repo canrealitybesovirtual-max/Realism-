@@ -56,6 +56,7 @@ import { makeVibes } from './vibes.mjs';
 import { makeLife } from './life.mjs';
 import { makeCats } from './cats.mjs';
 import { makeStorks } from './storks.mjs';
+import { makeHerons } from './herons.mjs';
 import { makeBoats } from './boats.mjs';
 import { makeRowing } from './row.mjs';
 import { makeLock } from './lock.mjs';
@@ -481,6 +482,7 @@ const WEATHER = makeWeather(THREE, { scene, renderer, M, rig: SKYG, sun, hemi, c
 const LOCK = makeLock(THREE, scene, P, M, { creak: VIBES.creak, clank: VIBES.clank, roar: VIBES.roar });   // the working lock
 const ROW = makeRowing(THREE, scene, P, BOATS, { splash: VIBES.splash, bump: VIBES.bump, creak: VIBES.creak }, LOCK);   // the hire rowboat you can take out
 const STORKS = makeStorks(THREE, scene, T);   // stork nests on three chimneys (taken out of the pigeons' perches)
+const HERONS = makeHerons(THREE, scene, P);   // two grey herons fishing from the wharf edges
 const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, coo: VIBES.coo, quack: VIBES.quack, splash: VIBES.splash }, BOATS.list);   // pigeons on the squares, ducks on the canal
 const CATS = makeCats(THREE, scene, P, groundAt);   // the town's six cats
 const _dbs = new THREE.Vector2();
@@ -567,7 +569,7 @@ function step(dt) {
   { const G = LOCK.S, moving = G.gate.up !== G.want.up || G.gate.low !== G.want.low || (ROW?.R.on && Math.abs(ROW.R.v) + Math.abs(ROW.R.w) > 0.05);   // gates swinging, the boat rowed: their shadows follow (4 a second)
     if (moving && (shT += dt) > 0.25 && DAY.D.el > -1) { shT = 0; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } }
   nearDoor(); TOUCH.update();
-  LIFE.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1); CATS.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1); STORKS.update(dt);
+  LIFE.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1); CATS.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1); STORKS.update(dt); HERONS.update(dt, PL.pos);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   const min0 = DAY.D.min; DAY.update(dt); WEATHER.update(dt, PL.pos, !!insideOf(PL.pos.x, PL.pos.z), DAY.D.min, DAY.night(), ((DAY.D.min - min0) + 1440) % 1440); NIGHT.update(dt, PL.pos, DAY.night(), DAY.D.min, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); VALLEY.update(DAY.night(), DAY.D.min, NIGHT.halfH ?? (xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2), dt);
   SKYG.position.setFromMatrixPosition(camera.matrixWorld);
@@ -586,7 +588,7 @@ function step(dt) {
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>
