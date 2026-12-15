@@ -127,6 +127,49 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     PO.forEach((_, i) => inst(g, mats[i], posters.filter(t => t.k === i), (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromEuler(e.set(0, t.yaw, t.tilt)); ss.set(1, 1, 1); }, null, false));
   }
 
+
+  // ------------------------------------------------ the Belvedere parterre: gravel, box-edged beds, asters, yew cones
+  const PT = P.PARTERRE; const parterre = { cards: 0 };
+  if (PT) {
+    const tile = (n, paint) => { const c = document.createElement('canvas'); c.width = c.height = n; paint(c.getContext('2d'), n); const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; return t; };
+    const gravel = tile(64, (g, n) => { g.fillStyle = '#a59a82'; g.fillRect(0, 0, n, n); for (let i = 0; i < 900; i++) { const v = 120 + R(i, 41) * 90; g.fillStyle = `rgb(${v | 0},${(v * 0.95) | 0},${(v * 0.82) | 0})`; g.fillRect(R(i, 42) * n | 0, R(i, 43) * n | 0, 1 + (R(i, 44) < 0.2), 1); }
+      g.fillStyle = 'rgba(60,50,40,0.25)'; for (let i = 0; i < 120; i++) g.fillRect(R(i, 45) * n | 0, R(i, 46) * n | 0, 1, 1); });
+    const soil = tile(32, (g, n) => { g.fillStyle = '#3a2c20'; g.fillRect(0, 0, n, n); for (let i = 0; i < 260; i++) { const v = 30 + R(i, 51) * 40; g.fillStyle = `rgb(${v + 14 | 0},${v | 0},${v * 0.7 | 0})`; g.fillRect(R(i, 52) * n | 0, R(i, 53) * n | 0, 1, 1); } });
+    const [gx0, gz0, gx1, gz1] = PT.gravel, Y = PT.y;
+    const flat = (x0, z0, x1, z1, tex, rep, dy) => { const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, Y + dy, (z0 + z1) / 2), uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (x1 - x0) / rep, uv.getY(i) * (z1 - z0) / rep); const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -1 - dy * 100, polygonOffsetUnits: -2 }));
+      m.receiveShadow = true; scene.add(m); return m; };
+    flat(gx0, gz0, gx1, gz1, gravel, 1.6, 0.012);
+    for (const b of PT.beds) flat(b[0], b[1], b[2], b[3], soil, 0.8, 0.02);
+    // box edging: a core of dense leaf texture (the gaps between leaves read as shadow) furred with leaf cards on top and both faces
+    const H = PT.hedge, cores = [], fur = [], core = new THREE.MeshLambertMaterial({ map: plantTex, color: 0xd8e8c8 });
+    const coreUV = g => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, (0.25 + uv.getX(i) * 0.5) / 5, 0.25 + uv.getY(i) * 0.5); return g; };
+    let k2 = 0;
+    for (const b of PT.beds) for (const [x0, z0, x1, z1] of [[b[0], b[1], b[2], b[1] + H.w], [b[0], b[3] - H.w, b[2], b[3]], [b[0], b[1] + H.w, b[0] + H.w, b[3] - H.w], [b[2] - H.w, b[1] + H.w, b[2], b[3] - H.w]]) {
+      const lx = x1 - x0, lz = z1 - z0, along = lx > lz, L = Math.max(lx, lz);
+      for (let s0 = 0; s0 < L - 0.01; s0 += 0.5) { const sl = Math.min(0.5, L - s0), cx = along ? x0 + s0 + sl / 2 : (x0 + x1) / 2, cz = along ? (z0 + z1) / 2 : z0 + s0 + sl / 2;   // in 0.5 m pieces: UVs stay leaf-sized
+        cores.push(coreUV(new THREE.BoxGeometry(along ? sl : H.w - 0.04, H.h - 0.04, along ? H.w - 0.04 : sl)).translate(cx, Y + (H.h - 0.04) / 2, cz).toNonIndexed()); }
+      for (let s0 = 0.06; s0 < L; s0 += 0.13) for (const f of [0, 1, 2]) { k2++;   // top, one face, the other
+        const t = cell(new THREE.PlaneGeometry(0.2, 0.2), 0), j = (R(k2, 61) - 0.5) * 0.05, h = f === 0 ? H.h - 0.02 : 0.08 + R(k2, 62) * (H.h - 0.16), o = f === 0 ? j : (f === 1 ? -1 : 1) * (H.w / 2 - 0.02);
+        t.rotateX(f === 0 ? -Math.PI / 2 + (R(k2, 63) - 0.5) * 0.9 : (R(k2, 63) - 0.5) * 0.9); if (f) t.rotateY((along ? 0 : Math.PI / 2) + (R(k2, 64) - 0.5) * 0.8); else t.rotateY(R(k2, 64) * 6.28);
+        const n = t.attributes.normal; for (let i = 0; i < n.count; i++) { const nx = f === 0 ? 0 : (along ? 0 : (f === 1 ? -1 : 1)), nz = f === 0 ? 0 : (along ? (f === 1 ? -1 : 1) : 0); n.setXYZ(i, nx * 0.7, f === 0 ? 1 : 0.55, nz * 0.7); }
+        t.translate(along ? x0 + s0 : (x0 + x1) / 2 + o, Y + h, along ? (z0 + z1) / 2 + o : z0 + s0); fur.push(t.toNonIndexed()); } }
+    const cm = new THREE.Mesh(mergeGeometries(cores), core); cm.castShadow = cm.receiveShadow = true; scene.add(cm);
+    const fm = new THREE.Mesh(mergeGeometries(fur), plantMat); fm.castShadow = fm.receiveShadow = true; scene.add(fm); parterre.cards = fur.length;
+    // in the beds: October asters and chrysanthemums in drifts (each clump a leaf mound and flower cards, colour by drift), a yew cone in the middle
+    const clumps = [], cones = [], DRIFT = ['#8a6ac8', '#c86aa8', '#e8e0d8', '#d8902a', '#a8324a'];
+    PT.beds.forEach((b, bi) => { const cx = (b[0] + b[2]) / 2, cz = (b[1] + b[3]) / 2; cones.push({ x: cx, y: Y, z: cz, size: 3.6, yaw: bi });
+      for (let x = b[0] + H.w + 0.32; x < b[2] - H.w - 0.2; x += 0.5) for (let z = b[1] + H.w + 0.32; z < b[3] - H.w - 0.2; z += 0.5) {
+        if (Math.hypot(x - cx, z - cz) < 0.75) continue; const jx = x + (R(x, z) - 0.5) * 0.2, jz = z + (R(z, x) - 0.5) * 0.2;
+        clumps.push({ x: jx, y: Y + 0.02, z: jz, size: 1.05 + R(jx, jz) * 0.4, yaw: R(jz, 3) * 6.28, c: DRIFT[(Math.floor((jx + 20) / 2.2) + bi + Math.floor((jz + 200) / 1.8)) % DRIFT.length] }); } });
+    const cPlace = (t, pp, qq, ss) => { pp.set(t.x, t.y - 0.27 * t.size, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(t.size); };   // the plant without its pot
+    inst(plantGeo.gera, plantMat, clumps, cPlace, (t, c) => c.setRGB(0.8 + R(t.x, 1) * 0.2, 0.85 + R(t.z, 1) * 0.15, 0.8));
+    inst(flowerGeo, plantMat, clumps, cPlace, (t, c) => c.set(t.c).multiplyScalar(0.9 + R(t.x, t.z) * 0.2), false);
+    const coneG = radial(mergeGeometries([...Array(46)].map((_, k) => { const t = R(k, 71), a = k * 2.4, r = 0.17 * (1 - t) + 0.02, g = cell(new THREE.PlaneGeometry(0.17, 0.17), 0);   // a clipped yew cone, cards on its surface
+      g.rotateX((R(k, 72) - 0.5) * 1.6); g.rotateY(R(k, 73) * 6.28); return g.translate(Math.cos(a) * r, 0.3 + t * 0.5, Math.sin(a) * r).toNonIndexed(); }).concat([coreUV(new THREE.ConeGeometry(0.16, 0.52, 8)).translate(0, 0.52, 0).toNonIndexed()])), 0.55);
+    inst(coneG, plantMat, cones, (t, pp, qq, ss) => { pp.set(t.x, t.y - 0.27 * 2.2, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(2.2, 2.6, 2.2); }, (t, c) => c.setRGB(0.55, 0.62, 0.5));
+  }
   // ------------------------------------------------ washing lines across the courtyards
   // Lines from wall to wall (a pulley on a bracket each end) at first- or second-floor height, sagging 2-3 %; the
   // clothes pegged along them hang on the line's curve and swing in the wind (vertex shader, more toward the hem).
@@ -188,5 +231,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
         transformed += normal * sw * 0.22 * aHang * aHang; transformed.y += abs(sw) * 0.08 * aHang * aHang;`); };
     cm.customProgramCacheKey = () => 'cloth1';
     const cmesh = new THREE.Mesh(cg, cm); cmesh.castShadow = true; cmesh.receiveShadow = true; cmesh.frustumCulled = false; scene.add(cmesh); }
-  return { update: dt => { clothU.uT.value += dt; }, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  return { update: dt => { clothU.uT.value += dt; }, parterre, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }

@@ -688,6 +688,9 @@ export function buildTown(THREE) {
   }
   for (const t of P.TREES) cols.push({ t: 'box', c: [t.p[0], P.terrainY(t.p[0], t.p[1]) + 1.5, t.p[1]], h: [0.2, 1.5, 0.2], yaw: 0, tag: 'tree' });
   for (const b of P.BENCHES) cols.push({ t: 'box', c: [b.p[0], 0.25, b.p[1]], h: [0.9, 0.25, 0.3], yaw: 0, tag: 'bench' });
+  for (const b of P.PARTERRE?.beds ?? []) { const H = P.PARTERRE.hedge, y = P.PARTERRE.y + H.h / 2;   // the parterre's box edging
+    for (const [x0, z0, x1, z1] of [[b[0], b[1], b[2], b[1] + H.w], [b[0], b[3] - H.w, b[2], b[3]], [b[0], b[1], b[0] + H.w, b[3]], [b[2] - H.w, b[1], b[2], b[3]]])
+      cols.push({ t: 'box', c: [(x0 + x1) / 2, y, (z0 + z1) / 2], h: [(x1 - x0) / 2, H.h / 2, (z1 - z0) / 2], yaw: 0, tag: 'hedge' }); }
   for (const g of P.GRAVES ?? []) {                                   // the churchyard: kerbs and headstones
     const y = P.terrainY(g.p[0], g.p[1]);
     cols.push({ t: 'box', c: [g.p[0], y + 0.08, g.p[1] + 0.97], h: [0.46, 0.08, 0.95], yaw: 0, tag: 'grave' });

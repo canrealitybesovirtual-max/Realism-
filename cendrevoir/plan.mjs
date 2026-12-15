@@ -42,6 +42,8 @@ export const stairRun = () => (STAIR.risers - 1) * STAIR.tread;
 // down its south face to the square, and a long grassy ramp falling west along the wall to street level
 // at x -50 ("a grassy ramp up to a park hill"), reached from Cotswold Lane by the Montee du Belvedere.
 // East of the terrace the hill drops in a short bank.
+// the Belvedere's formal parterre on the terrace top: a gravel ground, four beds edged with clipped box, a cross of walks; the four firs stand in the gravel strip along the wall
+export const PARTERRE = { y: 9, gravel: [-11.5, -120.8, 11.5, -106.2], beds: [[-10, -117.9, -2.3, -115], [2.3, -117.9, 10, -115], [-10, -112.6, -2.3, -107.6], [2.3, -112.6, 10, -107.6]], hedge: { h: 0.42, w: 0.34 } };
 export const PARK = { x0: -52, x1: 18, z0: -122.2, z1: -86, top: 9, tx: 12, zFoot: -88, zTop: -106, rampX: -50, rampFoot: -96, rampTop: -104, eastFall: 4 };
 const sstep = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 export function terrainY(x, z) {
