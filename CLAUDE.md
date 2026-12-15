@@ -4220,3 +4220,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - MPSYNC walk-box signature leaves out crate and frozen-prop boxes (they differ per side): no endless room rebuilds after a crate breaks on one side.
   - HREAL: network callbacks read your real head, not the emote / bot / zoom camera (versus hits and melee were dropped while you emoted).
 - Checked: two pages over a local PeerJS broker (versus link, start, soft drop and rejoin with the token), 3-room bot PASS, lint unchanged.
+
+## CQC 4.12: gun workshop and attachment fixes (headset check needed)
+- Three code audits (bench / vise, GUNSMITH store, per-gun parts) + the vise attachment sweep on all five guns; fixed:
+  - Bench: clamping a gun in your hand no longer drops it first (no throw, no network drop the other player could take out of your vise: WB.clamping); the other player's / enemies' guns (g.foreign) never write their parts into your build or unlock them on RELEASE; the other player's gun parts are bench parts (WB.atts) so they follow it in the vise; a cross-gun optic clicked off (computer) loses its riser and snapped flag (wbOffClean); the dispenser never copies the Glock's factory PL-2.
+  - Store: Restock ammo no longer refills smoke grenades, C4 or launcher rounds (sold on their own rows); PARTS slot tabs fit any count (the AKM's 12 ran into the stats); buying a kit / hardware with that gun clamped reaches the clamped gun.
+  - Parts: the foregrip light is not a light / laser rail row (it vanished, or every gun of the type got a 'laser' copy: D_RROW); enemy and network guns get factory magazine capacities (ebMagCaps); the AWM bipod scales from every part's effects (snapshot after foreignFx / xtraSync); the AWM red dot counts once; M4 muzzle devices spread to every gun of a type; drumSwap frees the old drum's window geometry.
+- Checked: attachment sweep (every part fits, stays after RELEASE and re-clamp, comes off; 5 guns), 3-room bot PASS, lint unchanged.

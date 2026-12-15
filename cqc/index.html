@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.11</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.12</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2227,7 +2227,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.11</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.12</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -19544,6 +19544,7 @@ function netPoolTick(now, force) {
 function netBuildGun(type, B) {
   if (!WEAPON_DEFS[type] || !GUN_BUILD[type]) return null;
   const p = netPoolTake(type) || (typeof ebWithBuild === 'function' ? ebWithBuild(type, { ids: [], muz: null }, () => createGun(type)) : createGun(type)), g = p.item;   // 2.81: a bare gun built ahead   // 2.64: a bare gun (your workshop build was fitted, then stripped: slow, and your magazine / drum stayed)
+  g.foreign = true;                                                  // the other player's gun: never written into your build
   g.netFin = netFinOf(type, B && B.f);                               // his finish per group (factory where he has none), never yours
   try { paintGun(g, true); } catch (e) { /* no finish system */ }
   netStripAtts(g);
@@ -19555,7 +19556,7 @@ function netBuildGun(type, B) {
       try { q = wbMakeAtt(a[0], !!a[1], a[2] || null); } catch (e) { q = null; }
       if (!q) { map.push(null); continue; }
       q.root.position.set(a[3], a[4], a[5]); q.root.quaternion.set(a[6], a[7], a[8], a[9]).normalize(); q.root.updateMatrixWorld(true);   // the root is at the origin: root space = world
-      try { wbFreeze(g, q); map.push(q.item); } catch (e) { try { world.removeRigidBody(q.body); } catch (er) { /* gone */ } netPropOut(q); map.push(null); }
+      try { wbFreeze(g, q); if (!WB.atts.includes(q)) WB.atts.push(q); map.push(q.item); } catch (e) { try { world.removeRigidBody(q.body); } catch (er) { /* gone */ } netPropOut(q); map.push(null); }
     }
     try { netApplyHw(g, B); } catch (e) { /* keep the local look */ }
   }
@@ -28122,6 +28123,7 @@ function itemRelease(hand, vel) {
     for (const hh of [...p.holders]) { hh.prop = null; hh.role = null; }
     p.holders.length = 0; g.support = null; g.rack = null;
     g.trigger = 0; g.triggerReset = true;
+    if (WB.clamping) { updateLightMount(); return; }              // wbToggle frees the hand to clamp it: not a drop (no throw, no network drop)
     if (!p.removing && hand.ctrl && wbViseNear(g)) { if (wbTryVise(g)) { updateLightMount(); return; } }   // fix: at the bench the vise wins over a holster in reach (a pistol let go over the vise went to your hip)
     if (!p.removing && hand.ctrl && SLANIM.on) { const sl = slotPick(g, p.root.position); if (sl) { stowStart(g, sl); updateLightMount(); return; } }   // animated sling / holster
     else if (!p.removing && hand.ctrl) {                          // step 79: the nearest free slot in reach
@@ -32590,7 +32592,7 @@ function wbToggle(hand = null, gIn = null) {
   if (WB.open) { wbClose('button'); return true; }
   const g = gIn || wbCandidate();
   if (!g) { if (hand) pulse(hand, 0.6, 60); toast('Lay a gun by the vise first'); if (!btnSfx('vise', wbButtonPos(_wbB))) sfx('selector'); return true; }
-  for (const h of [...g.prop.holders]) release(h);
+  WB.clamping = true; try { for (const h of [...g.prop.holders]) release(h); } finally { WB.clamping = false; }
   g.slot = null; g.cradle = true; WB.gun = g; WB.open = true;
   g.wbJ = null; g.wbBox = null;                                     // bench fix: measured as it is now
   setKinematic(g.prop); startBlend(g);
@@ -32705,6 +32707,7 @@ function wbClose(why) {
     if (!g.primary && !g.prop.removing) setDynamic(g.prop);
     return;
   }
+  if (!g.foreign) {                                                 // an enemy's / the other player's gun keeps its parts, your build is untouched (no free parts)
   muzSaveGun(g);                                                    // step 103: the muzzle chain is this gun type's build
   railSaveGun(g);                                                   // step 112: so is the rail layout
   if (g.type === 'g17') g17FromGun(g);                             // step 100: the Glock's parts are the build now (store + every Glock)
@@ -32715,6 +32718,7 @@ function wbClose(why) {
   ubFromGun(g);                                                     // UNDERBARREL
   railRowsFromGun(g);                                               // 2.52: the lights / lasers on it are the store's rows too
   railSyncType(g);                                                  // step 112: every gun of the type takes the layout
+  }
   if (!g.primary && !g.prop.removing) { setDynamic(g.prop); g.prop.collider.setCollisionGroups(COLL.prop); g.prop.body.setLinvel({ x: 0, y: 0, z: 0 }, true); }
   updateLightMount();
   sfx('pMagOut', 0.8);
@@ -33178,6 +33182,7 @@ function wbAtHome(p) {
 }
 function wbDispense(p) {
   const it = p.item, t = it.tableSpot;
+  if (it.pl2) return;                                               // the Glock's factory light: one only
   if (!WBD.on || !t || !WB.room || !WB.room.active) return;
   it.homeT = t; it.tableSpot = null;
   const q = wbMakeAtt(t[0], t[1], t[5] || null);
@@ -33297,12 +33302,16 @@ function wbDeskAtt(p) {
   wbDeskAtt0(p);
   if (home && p.item.stuck && p.item.tableSpot) wbDispense(p);       // dispenser: fitted from its spot, a fresh one takes it
 }
+function wbOffClean(it) {                                           // what wbGrabbed clears when a part comes off (a click skips the grab)
+  it.rail = null; it.snapped = false;
+  if (it.optMount) { it.optMount.parent?.remove(it.optMount); it.optMount.traverse((o) => o.geometry?.dispose()); it.optMount = null; }
+}
 function wbDeskAtt0(p) {
   const it = p.item;
   if (it.stuck && muzIsDev(it) && it.stuck.g) { const g = it.stuck.g; muzOff(g, p); muzStow(p); muzRefresh(g); sfx('pMagOut', 0.4); return; }   // step 103: it and what is in front of it
   if (it.stuck && (keys.has('ShiftLeft') || keys.has('ShiftRight')) && railDevOf(it) && xtraRailCycle(p)) return;   // step 127: Shift+click = the next free rail spot
   if (RAIL.on && it.stuck && !it.tableSpot && railDevOf(it) && railDeskOff(p)) return;   // step 112: came with the gun (the PL-2 gets a table spot)
-  if (it.stuck) { if (!wbHome(p)) { const h = WB.hooks.find((x) => !x.att && x.sub === it.sub) || WB.hooks.find((x) => !x.att); if (h) wbHook(p, h); } sfx('pMagOut', 0.4); return; }   // step 88: back on the table
+  if (it.stuck) { wbOffClean(it); if (!wbHome(p)) { const h = WB.hooks.find((x) => !x.att && x.sub === it.sub) || WB.hooks.find((x) => !x.att); if (h) wbHook(p, h); } sfx('pMagOut', 0.4); return; }   // step 88: back on the table
   let g = wbStuckGun();
   if (!g) {                                                          // step 88: your gun goes in the vise for you
     const held = gunOf(deskHand);
@@ -45334,7 +45343,7 @@ function enemyDropGun(e, dir) {
     p.body.setLinvel({ x: v.x + (dir.x || 0) * 0.6, y: v.y + 0.3, z: v.z + (dir.z || 0) * 0.6 }, true);
     p.body.wakeUp(); p.dfT = 0;
     p.body.setAngvel({ x: (Math.random() - 0.5) * 4, y: (Math.random() - 0.5) * 3, z: (Math.random() - 0.5) * 4 }, true);
-    p.enemyDrop = true; p.root.visible = !!e.room.visible;
+    p.enemyDrop = true; g.foreign = true; p.root.visible = !!e.room.visible;   // his gun: its parts are not your build
     if (!PAINT.drops) paintGun(g, false);                           // step 106: his gun, his finish
     DROP.list.push(p);
     e.dropType = t;
