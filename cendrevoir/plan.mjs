@@ -339,6 +339,7 @@ export const DOORS = [
   { id: 'herboriste', name: "Herboristerie", p: [74, 67.1], n: E, kind: 'shop' },
   { id: 'velos', name: "Cycles Meyer (bike shop)", p: [82, 49.4], n: Wd, kind: 'shop' },
   { id: 'mercerie', name: "Mercerie (haberdasher)", p: [-69.8, 80], n: N, kind: 'shop' },
+  { id: 'cordonnier', name: "Cordonnier (cobbler)", p: [-25.6, 80], n: N, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -634,7 +635,7 @@ INTERIORS.push({
   lamps: [[-1.0, 7.6], [1.2, 4.2], [-2.6, 4.6]],
   doors: [{ wall: 'back', s: 3.2, w: 0.9, h: 2.1, plate: false }],
   fit: [
-    { k: 'workbench', s: -1.0, d: 8.6, w: 3.4, dp: 0.75, h: 0.9, face: '-d' },
+    { k: 'workbench', s: -1.0, d: 8.6, w: 3.4, dp: 0.75, h: 0.9, face: '-d', lantern: true },
     { k: 'racking', s: -3.89, d: 5.0, w: 3.0, dp: 0.5, h: 2.2, face: '+s' },
     { k: 'ladder', s: 3.99, d: 5.6, w: 5.6, dp: 0.3, h: 1.8, face: '-s' },
     { k: 'cart', s: 2.0, d: 5.2, w: 1.2, dp: 2.3, h: 0.9, face: '-d' },
@@ -1205,6 +1206,19 @@ INTERIORS.push({
     { k: 'drawers', s: 1.0, d: 6.22, w: 3.4, dp: 0.55, h: 2.3, face: '-d' },
   ],
 });
+// The cobbler on the Rue des Jardins: shelves of shoes waiting with their tickets, the bench of lasts and hammers under the lamp, keys cut at the counter.
+INTERIORS.push({
+  id: 'cordonnier', type: 'shop', plot: 'jardins-sw.5', door: 'cordonnier', name: "Cordonnerie Hertz", wall: 0.3, hinge: -1, back: 6.5, floor: 'i_boards', floorTint: [0.75, 0.66, 0.58], wallCol: '#d8ccb4', ceilCol: '#e6dcc8', wainscot: 1.1, panel: [1.0, 0.78, 0.6], beams: { step: 1.1, w: 0.16, h: 0.18 }, lampKind: 'shade', lampDrop: 0.8, lampK: 0.55,
+  lamps: [[-1.8, 2.0], [1.8, 2.0], [0, 4.6]],
+  doors: [{ wall: 'back', s: 2.9, w: 0.85, h: 2.05, sign: 'PRIVE' }],
+  fit: [
+    { k: 'shelves', s: -3.58, d: 3.0, w: 3.6, dp: 0.42, h: 2.2, face: '+s', levels: 6, goods: 'shoes' },
+    { k: 'shelves', s: 3.58, d: 2.8, w: 2.4, dp: 0.42, h: 2.0, face: '-s', levels: 5, goods: 'shoes' },
+    { k: 'counter', s: 0.0, d: 4.4, w: 3.2, dp: 0.65, h: 0.95, face: '-d', top: 'oak', col: '#5a3a22', on: [['till', 1.1], ['paper', -0.4]] },
+    { k: 'workbench', s: -1.0, d: 6.1, w: 2.4, dp: 0.7, h: 0.85, face: '-d' },
+    { k: 'bench', s: 2.6, d: 1.2, w: 1.2, dp: 0.42, h: 0.45, face: '-s' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1293,6 +1307,7 @@ export const SHOPS = {
   herboriste: { keeper: 'Madame Ritter', title: 'Herboristerie Ritter', hours: [[9.5, 12.5], [14.5, 18.5]], sat: [[9.5, 12.5]], list: [['TILLEUL 50G', '4,80'], ['VERVEINE 50G', '5,20'], ['CAMOMILLE', '4,50'], ['MIEL DE SAPIN', '9,50'], ['HUILE DE LAVANDE', '8,90'], ['SAVON', '5,00']], col: '#4a5a3a', apron: '#e2e0cc', hair: '#c8c0b0', woman: true },
   velos: { keeper: 'Monsieur Meyer', title: 'Cycles Meyer', hours: [[9, 12], [14, 19]], sat: [[9, 17]], list: [['CHAMBRE A AIR', '7,50'], ['REPARATION', '12,00'], ['LOCATION 1 JOUR', '18,00'], ['PHARE', '14,00'], ['SONNETTE', '6,00'], ['ANTIVOL', '22,00']], col: '#2a4a6a', apron: '#3a3a3a', hair: '#5a4a3a', woman: false },
   mercerie: { keeper: 'Madame Schaeffer', title: 'Mercerie Schaeffer', hours: [[9, 12], [14, 18.5]], sat: [[9, 12]], list: [['FIL', '2,40'], ['BOUTONS', '3,50'], ['RUBAN 1M', '1,80'], ['LAINE', '6,90'], ['AIGUILLES', '2,90'], ['TISSU 1M', '14,00']], col: '#6a3a3a', apron: '#e8d8d4', hair: '#c8c0b0', woman: true },
+  cordonnier: { keeper: 'Monsieur Hertz', title: 'Cordonnerie Hertz', hours: [[9, 12], [14, 18.5]], sat: [[9, 12]], list: [['TALONS', '14,00'], ['RESSEMELAGE', '45,00'], ['CIRAGE', '5,50'], ['LACETS', '3,00'], ['DOUBLE DE CLE', '6,00']], col: '#5a3a22', apron: '#3a2a1a', hair: '#8a8a86', woman: false },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 

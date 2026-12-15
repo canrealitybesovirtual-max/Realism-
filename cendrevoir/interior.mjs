@@ -755,6 +755,13 @@ export function buildInterior(A, cols, I, S, H) {
           x += 0.125; }
         return;
       }
+      if (kind === 'shoes') {                                             // pairs of shoes and boots, toes out: brogues, boots, red heels, a ticket on each
+        for (let x = xa + 0.06; x < xb - 0.2; x += 0.24) { const c = C(['#3a2418', '#1a1a1a', '#6a3a22', '#8a2a2a', '#a8742e'][Math.floor(rnd() * 5)]), boot = rnd() < 0.3 && room > 0.2;
+          for (const dx of [0, 0.1]) { box(T, 'i_plain', x + dx, x + dx + 0.085, y, y + 0.07, za + 0.02, za + 0.28, c, 'tzxX'); box(T, 'i_plain', x + dx, x + dx + 0.085, y, y + 0.015, za + 0.02, za + 0.28, C('#2a1a12'), 'zxX');
+            if (boot) box(T, 'i_plain', x + dx, x + dx + 0.085, y + 0.07, y + 0.18, za + 0.16, za + 0.28, c, 'tzxX'); }
+          box(T, 'i_plain', x + 0.04, x + 0.1, y + 0.02, y + 0.05, za + 0.015, za + 0.02, C('#f2eee4'), 'z'); }
+        return;
+      }
       if (kind === 'wheels') {                                            // whole cheeses maturing on the boards: big wheels, tommes, small rounds
         let x = xa + 0.05;
         while (x < xb - 0.1) { const t = rnd(), r = t < 0.35 ? 0.18 : t < 0.7 ? 0.11 : 0.06, hh = Math.min(room - 0.02, t < 0.35 ? 0.1 : t < 0.7 ? 0.08 : 0.04), col = C(t < 0.35 ? '#c8984a' : t < 0.7 ? (rnd() < 0.5 ? '#9a8a70' : '#d89a3a') : '#efe6d0');
@@ -1682,7 +1689,8 @@ export function buildInterior(A, cols, I, S, H) {
       for (const [x, tw, th, c] of tools) { const yy = py0 + 0.55 - th / 2;
         box(T, 'i_plain', x - tw / 2 - 0.015, x + tw / 2 + 0.015, yy - 0.015, yy + th + 0.015, z1 - 0.032, z1 - 0.03, C('#2a2a2a'), 'z');   // painted outline
         box(T, 'i_plain', x - tw / 2, x + tw / 2, yy, yy + th, z1 - 0.06, z1 - 0.032, C(c), 'zxXt'); }
-      lantern(T, 0.25, -0.05, h, 1, true);
+      if (it.lantern) lantern(T, 0.25, -0.05, h, 1, true);   // the lamplighter's bench: an opened lantern head
+      else { box(T, 'i_plain', 0.1, 0.4, h, h + 0.1, -0.1, 0.1, C('#2a4a6a'), 'tzZxX'); box(T, 'i_plain', 0.12, 0.38, h + 0.1, h + 0.12, -0.08, 0.08, C('#1a1a1a'), 't'); }   // a toolbox
       box(T, 'i_plain', 0.75, 1.2, h, h + 0.18, -0.15, 0.1, C('#a8302a'), 'tzZxX'); box(T, 'i_plain', 0.75, 1.2, h + 0.18, h + 0.2, -0.13, 0.08, C('#8a2822'), 'tzZxX');   // toolbox
       box(T, 'i_plain', 0.75, 0.81, h + 0.2, h + 0.26, -0.03, -0.01, C('#2a2a2a'), 'tzZxX'); box(T, 'i_plain', 1.14, 1.2, h + 0.2, h + 0.26, -0.03, -0.01, C('#2a2a2a'), 'tzZxX');
       cyl(T, 'i_plain', -0.35, 0.1, 0.05, 0.05, h, h + 0.14, 8, C('#c8a830'), 't'); cyl(T, 'i_plain', -0.35, 0.1, 0.008, 0.004, h + 0.14, h + 0.24, 4, C('#c8a830'), 't');   // oil can
