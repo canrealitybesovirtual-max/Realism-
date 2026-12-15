@@ -577,6 +577,11 @@ export function buildInterior(A, cols, I, S, H) {
           A.quad('glazing', PT(P2, -0.15, h + 0.09, 0), PT(P2, -0.15, h + 0.33, 0), PT(P2, 0.15, h + 0.33, 0), PT(P2, 0.15, h + 0.09, 0), WH, null, CH);
           A.quad('glazing', PT(P2, 0, h + 0.09, -0.15), PT(P2, 0, h + 0.33, -0.15), PT(P2, 0, h + 0.33, 0.15), PT(P2, 0, h + 0.09, 0.15), WH, null, CH);
           cyl(P2, 'i_plain', 0, 0, 0.02, 0.02, h + 0.33, h + 0.37, 6, mulc(BRASS, 1.1), 't'); }
+        else if (what === 'griddle') for (const dx of [-0.25, 0.25]) {                // a crepe griddle: black cast-iron plates on a steel stand, a crepe cooking, the rozell
+          box(T, 'i_plain', x + dx - 0.2, x + dx + 0.2, h, h + 0.08, z0 + 0.12, z0 + 0.48, C('#8a8a86'), 'tzxX');
+          cyl(T, 'i_plain', x + dx, z0 + 0.3, 0.19, 0.19, h + 0.08, h + 0.1, 12, C('#1a1a1a'), 't');
+          if (dx < 0) cyl(T, 'i_plain', x + dx, z0 + 0.3, 0.16, 0.16, h + 0.1, h + 0.103, 12, C('#d8a860'), 't');
+          else box(T, 'i_plain', x + dx - 0.12, x + dx + 0.12, h + 0.1, h + 0.11, z0 + 0.29, z0 + 0.31, mulc(OAK, 0.7), 'tzZ'); }
         else if (what === 'bags') { for (let i = 0; i < 6; i++) box(T, 'i_plain', x - 0.14, x + 0.14, h + i * 0.012, h + i * 0.012 + 0.011, z1 - 0.32 - i * 0.004, z1 - 0.08, KRAFT, 'tzxX'); }
       }
     }
@@ -1711,7 +1716,7 @@ export function buildInterior(A, cols, I, S, H) {
     }
     // ---- a winstub table: oak, a red and white checked cloth that hangs over the edge, benches both sides, a pichet and glasses
     function wtable(it, T, w2) {
-      const h = it.h, td = 0.4, D = mulc(OAK, 0.75), nx = Math.max(4, Math.round(it.w / 0.14)), nz = 6, RED = C('#a8222a'), WH2 = C('#efe8dc');
+      const h = it.h, td = 0.4, D = mulc(OAK, 0.75), nx = Math.max(4, Math.round(it.w / 0.14)), nz = 6, RED = C(it.cloth?.[0] ?? '#a8222a'), WH2 = C(it.cloth?.[1] ?? '#efe8dc');
       for (const x of [-w2 + 0.1, w2 - 0.1]) for (const z of [-td + 0.08, td - 0.08]) box(T, 'i_plain', x - 0.035, x + 0.035, 0, h - 0.04, z - 0.035, z + 0.035, D, 'xXzZ');
       box(T, 'i_plain', -w2, w2, h - 0.04, h, -td, td, OAK, 'bxXzZ');
       for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const xa = -w2 - 0.06 + (2 * w2 + 0.12) * i / nx, xb = -w2 - 0.06 + (2 * w2 + 0.12) * (i + 1) / nx, za = -td - 0.06 + (2 * td + 0.12) * j / nz, zb = -td - 0.06 + (2 * td + 0.12) * (j + 1) / nz;

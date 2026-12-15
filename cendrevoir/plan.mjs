@@ -321,6 +321,7 @@ export const DOORS = [
   { id: 'chocolatier', name: 'Chocolatier', p: [92.9, 21], n: N, kind: 'shop' },
   { id: 'coiffeur', name: 'Salon de coiffure (barber)', p: [-16, -65], n: E, kind: 'shop' },
   { id: 'galerie', name: "Galerie d'art (gallery)", p: [-74, 39.3], n: Wd, kind: 'shop' },
+  { id: 'creperie', name: "Creperie Ty Breizh", p: [-54.1, -21], n: S, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -903,6 +904,21 @@ INTERIORS.push({
     { k: 'frame', s: -0.9, d: 8.99, y: 1.3, w: 1.2, h: 0.9, face: '-d', pic: 'vines' },
   ],
 });
+// The creperie on Quai Nord: blue and white checked cloths on oak tables with benches, the cook's griddles on the back counter, cider bowls on the dresser.
+INTERIORS.push({
+  id: 'creperie', type: 'shop', plot: 'quai-n2.2', door: 'creperie', name: "Creperie Ty Breizh", wall: 0.3, hinge: -1, back: 8.5, floor: 'i_boards', wallCol: '#e6e8e2', ceilCol: '#eeeee8', wainscot: 1.1, panel: [1.2, 1.25, 1.35], beams: { step: 1.2, w: 0.16, h: 0.18 }, lampKind: 'shade', lampDrop: 0.85, lampK: 0.5,
+  lamps: [[-2.4, 2.2], [2.4, 2.2], [-2.4, 4.6], [2.4, 4.6], [0.8, 7.0]],
+  doors: [{ wall: 'back', s: -2.8, w: 0.85, h: 2.05, sign: 'CUISINE' }],
+  fit: [
+    { k: 'wtable', s: -2.7, d: 2.2, w: 1.5, dp: 1.75, h: 0.76, face: '+s', cloth: ['#2a4a8a', '#efe8dc'] },
+    { k: 'wtable', s: 2.7, d: 2.2, w: 1.5, dp: 1.75, h: 0.76, face: '-s', cloth: ['#2a4a8a', '#efe8dc'] },
+    { k: 'wtable', s: -2.7, d: 4.6, w: 1.5, dp: 1.75, h: 0.76, face: '+s', cloth: ['#2a4a8a', '#efe8dc'] },
+    { k: 'wtable', s: 2.7, d: 4.6, w: 1.5, dp: 1.75, h: 0.76, face: '-s', cloth: ['#2a4a8a', '#efe8dc'] },
+    { k: 'counter', s: 0.9, d: 7.1, w: 3.2, dp: 0.7, h: 0.95, face: '-d', top: 'oak', col: '#2a4a6a', on: [['griddle', -0.6], ['bottles', 0.5], ['till', 1.3]] },
+    { k: 'dresser', s: 3.67, d: 6.6, w: 1.4, dp: 0.45, h: 2.0, face: '-s' },
+    { k: 'frame', s: -3.89, d: 6.6, y: 1.5, w: 1.0, h: 0.7, face: '+s', pic: 'harbour' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -973,6 +989,7 @@ export const SHOPS = {
   coiffeur: { keeper: 'Antoine', title: 'Coiffeur', hours: [[9, 12], [14, 19]], sat: [[8.5, 17]], list: [['COUPE HOMME', '22,00'], ['TAILLE BARBE', '15,00'], ['RASAGE', '18,00'], ['COUPE ENFANT', '14,00']], col: '#f2f2ee', apron: '#2a2a2a', hair: '#1e1a18', woman: false },
   galerie: { keeper: 'Ines', title: 'Galerie', hours: [[11, 19]], sun: [[14, 18]], list: [['CATALOGUE', '18,00'], ['AFFICHE', '12,00'], ['CARTE ART', '2,50'], ['GRAVURE SIGNEE', '120,00']], col: '#1a1a1a', apron: '#1a1a1a', hair: '#2a1e18', woman: true },
   orangerie: { keeper: 'Claire', title: "L'Orangerie", hours: [[9, 22]], sun: [[10, 20]], list: 15, col: '#e8e4d8', apron: '#8aa07a', hair: '#a8742e', woman: true },
+  creperie: { keeper: 'Gwen', title: 'Creperie Ty Breizh', hours: [[11.5, 22]], sun: [[11.5, 21]], list: [['CREPE SUCRE', '3,50'], ['CREPE CHOCOLAT', '5,00'], ['GALETTE COMPLETE', '9,50'], ['GALETTE CHEVRE', '10,50'], ['BOLEE DE CIDRE', '3,80'], ['CAFE', '2,20']], col: '#2a4a6a', apron: '#efe8dc', hair: '#a8742e', woman: true },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 

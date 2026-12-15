@@ -4276,3 +4276,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - plan.mjs DOORS / INTERIORS / SHOPS (own price lists, no chalk boards: the sign atlas is full): Librairie du Pont (ecluse-w.2: shelves to the ceiling with a ladder, book tables, reading corner), Antiquites (ilot-e-n.0: longcase clock, dresser, vitrine of curiosities, bust, globe, settee, table case, easel, paintings, bureau), Tabac-presse (quai-n2.0: magazine wall, newspapers, postcard spinner, sweets gondola, counter with the cigarette wall), Chocolatier (quai-s4.1: praline counter under glass, ribboned boxes, a table for hot chocolate), Coiffeur (place-o3.2: two chrome barber chairs at mirrored stations, waiting bench), Galerie (moulin-e.0: white walls, hung paintings, bench, easel in the window, bust).
 - interior.mjs new kinds: booktable, press (tiers of magazines, papers option), spinner, clock, easel (pic, cw / ch), barber, station; goods 'tabac' and 'choco'; counter glass goods 'choco' (praline trays); gondola takes goods; frame pics abstract, still, harbour.
 - No new town draw buckets (the plots sit in chunks that already had shop glass). Walk routes into each.
+
+## Cendrevoir: the rest of the empty shopfronts, one shop per push (headset check needed)
+- Added with scratchpad addshop.py (DOORS, INTERIORS, SHOPS with own price lists, a walk route) and checked by screenshot each.
+- Crêperie Ty Breizh (quai-n2.2): blue checked cloths (wtable takes cloth: [c1, c2]), griddles on the counter (counter on-item 'griddle'), dresser.
