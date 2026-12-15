@@ -4296,3 +4296,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Cinema Le Rex foyer (ilot-e-s.1): red carpet, velvet ropes, ticket counter behind glass, sweets counter, film posters (frame pics poster, poster2), benches, SALLE 1 / SALLE 2 doors.
 - Herboristerie Ritter (ecluse-w.3): drawer wall, porcelain jars, herb bunches drying from the beams (hang option herbs), sacks, counter with scale.
 - Cycles Meyer (ecluse-e.1): town bikes in a row and one on a red work stand (new kind 'bikes', helper 'bar' for tubes), workbench, racking, counter.
+- Mercerie Schaeffer (jardins-sw.0): bolts of cloth (goods 'bolts'), treadle sewing machine (new 'sewing'), dress form, drawers, counter with ribbons.

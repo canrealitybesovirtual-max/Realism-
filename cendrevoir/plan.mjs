@@ -338,6 +338,7 @@ export const DOORS = [
   { id: 'cinema', name: "Cinema Le Rex", p: [49.6, 72], n: S, kind: 'shop' },
   { id: 'herboriste', name: "Herboristerie", p: [74, 67.1], n: E, kind: 'shop' },
   { id: 'velos', name: "Cycles Meyer (bike shop)", p: [82, 49.4], n: Wd, kind: 'shop' },
+  { id: 'mercerie', name: "Mercerie (haberdasher)", p: [-69.8, 80], n: N, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -1190,6 +1191,20 @@ INTERIORS.push({
     { k: 'counter', s: -2.0, d: 6.6, w: 2.2, dp: 0.6, h: 0.95, face: '-d', top: 'oak', col: '#2a4a6a', on: [['till', 0.6]] },
   ],
 });
+// The haberdasher and dressmaker on the Rue des Jardins: bolts of cloth to the ceiling, a dress form, the treadle sewing machine in the window light, ribbons and buttons on the counter.
+INTERIORS.push({
+  id: 'mercerie', type: 'shop', plot: 'jardins-sw.0', door: 'mercerie', name: "Mercerie Schaeffer", wall: 0.3, hinge: -1, back: 6.5, floor: 'i_boards', wallCol: '#e8d8d4', ceilCol: '#f2ece6', wainscot: 1.0, panel: [1.3, 1.1, 1.05], beams: { step: 1.1, w: 0.14, h: 0.16 }, lampKind: 'shade', lampDrop: 0.7, lampK: 0.55,
+  lamps: [[-1.8, 2.0], [1.8, 2.0], [0, 4.4]],
+  doors: [{ wall: 'back', s: -2.8, w: 0.85, h: 2.05, sign: 'ATELIER' }],
+  fit: [
+    { k: 'shelves', s: -3.63, d: 3.2, w: 3.2, dp: 0.44, h: 2.3, face: '+s', levels: 6, goods: 'bolts' },
+    { k: 'shelves', s: 3.63, d: 3.4, w: 3.0, dp: 0.44, h: 2.3, face: '-s', levels: 6, goods: 'bolts' },
+    { k: 'sewing', s: -2.0, d: 1.2, w: 0.9, dp: 0.45, h: 0.75, face: '+d', cloth: '#6a2a3a' },
+    { k: 'mannequin', s: 2.2, d: 1.0, w: 0.6, dp: 0.6, h: 1.68, face: '-d', col: '#e8dccc' },
+    { k: 'counter', s: 0.6, d: 5.0, w: 3.0, dp: 0.65, h: 0.95, face: '-d', top: 'oak', col: '#6a3a3a', on: [['ribbons', -1.0], ['paper', 0.3], ['till', 1.2]] },
+    { k: 'drawers', s: 1.0, d: 6.22, w: 3.4, dp: 0.55, h: 2.3, face: '-d' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1277,6 +1292,7 @@ export const SHOPS = {
   cinema: { keeper: 'Madame Vogel', title: 'Cinema Le Rex', hours: [[13.5, 23]], sun: [[13.5, 22]], list: [['BILLET', '8,50'], ['TARIF REDUIT', '6,50'], ['POP-CORN', '4,50'], ['ESQUIMAU', '3,00'], ['LIMONADE', '2,80'], ['PROGRAMME', '1,00']], col: '#6a1a22', apron: '#6a1a22', hair: '#2a1e18', woman: true },
   herboriste: { keeper: 'Madame Ritter', title: 'Herboristerie Ritter', hours: [[9.5, 12.5], [14.5, 18.5]], sat: [[9.5, 12.5]], list: [['TILLEUL 50G', '4,80'], ['VERVEINE 50G', '5,20'], ['CAMOMILLE', '4,50'], ['MIEL DE SAPIN', '9,50'], ['HUILE DE LAVANDE', '8,90'], ['SAVON', '5,00']], col: '#4a5a3a', apron: '#e2e0cc', hair: '#c8c0b0', woman: true },
   velos: { keeper: 'Monsieur Meyer', title: 'Cycles Meyer', hours: [[9, 12], [14, 19]], sat: [[9, 17]], list: [['CHAMBRE A AIR', '7,50'], ['REPARATION', '12,00'], ['LOCATION 1 JOUR', '18,00'], ['PHARE', '14,00'], ['SONNETTE', '6,00'], ['ANTIVOL', '22,00']], col: '#2a4a6a', apron: '#3a3a3a', hair: '#5a4a3a', woman: false },
+  mercerie: { keeper: 'Madame Schaeffer', title: 'Mercerie Schaeffer', hours: [[9, 12], [14, 18.5]], sat: [[9, 12]], list: [['FIL', '2,40'], ['BOUTONS', '3,50'], ['RUBAN 1M', '1,80'], ['LAINE', '6,90'], ['AIGUILLES', '2,90'], ['TISSU 1M', '14,00']], col: '#6a3a3a', apron: '#e8d8d4', hair: '#c8c0b0', woman: true },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 
