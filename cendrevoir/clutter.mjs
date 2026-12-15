@@ -170,6 +170,37 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
       g.rotateX((R(k, 72) - 0.5) * 1.6); g.rotateY(R(k, 73) * 6.28); return g.translate(Math.cos(a) * r, 0.3 + t * 0.5, Math.sin(a) * r).toNonIndexed(); }).concat([coreUV(new THREE.ConeGeometry(0.16, 0.52, 8)).translate(0, 0.52, 0).toNonIndexed()])), 0.55);
     inst(coneG, plantMat, cones, (t, pp, qq, ss) => { pp.set(t.x, t.y - 0.27 * 2.2, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(2.2, 2.6, 2.2); }, (t, c) => c.setRGB(0.55, 0.62, 0.5));
   }
+
+  // ------------------------------------------------ canvas awnings over the shopfronts (the named shops always, half the others)
+  // A striped canvas sloping out 1.35 m and down 0.5 m from a roller box under the fascia, a scalloped valance, two
+  // folding arms and a front bar; built in 0.6 m pieces so the stripes keep their real width. One draw for the canvas.
+  const AWP = [['#a8322e', '#efe6d4'], ['#2f5a3e', '#ece4d0'], ['#28406a', '#ebe6da'], ['#7a2a3a', '#7a2a3a'], ['#c8862e', '#f0e8d4']];
+  const ac = document.createElement('canvas'); ac.width = 32 * AWP.length * 2; ac.height = 32; const ag = ac.getContext('2d');
+  AWP.forEach(([c1, c2], i) => { for (const v of [0, 1]) { const x0 = (i * 2 + v) * 32;
+    for (let k = 0; k < 4; k++) { ag.fillStyle = k % 2 ? c2 : c1; if (v === 0) ag.fillRect(x0 + k * 8, 0, 8, 32); else { ag.beginPath(); ag.moveTo(x0 + k * 8, 0); ag.lineTo(x0 + k * 8 + 8, 0); ag.lineTo(x0 + k * 8 + 8, 20); ag.arc(x0 + k * 8 + 4, 20, 4, 0, Math.PI); ag.closePath(); ag.fill(); } }
+    ag.fillStyle = 'rgba(0,0,0,0.12)'; for (let y = 0; y < 32; y += 3) ag.fillRect(x0, y, 32, 1);   // the weave
+    if (v === 0) { ag.fillStyle = 'rgba(60,50,40,0.18)'; for (let k = 0; k < 30; k++) ag.fillRect(x0 + R(i, k) * 32 | 0, R(k, i + 9) * 32 | 0, 2, 3); } } });   // weathering
+  const awTex = new THREE.CanvasTexture(ac); awTex.magFilter = THREE.NearestFilter; awTex.colorSpace = THREE.SRGBColorSpace;
+  const awGeo = [], awMetal = [], AW = { n: 0 };
+  for (const a of T.awnings ?? []) {
+    if (!a.named && hs(a.a[0], a.a[2]) < 0.5) continue;
+    const dx = a.b[0] - a.a[0], dz = a.b[2] - a.a[2], L = Math.hypot(dx, dz), tx = dx / L, tz = dz / L, nx = a.n[0], nz = a.n[1];
+    const pal = Math.floor(hs(a.a[2], a.a[0]) * AWP.length), OUT = 1.35, DROP = 0.5, VH = 0.24, y0 = a.a[1] + 0.06;
+    const pt = (s, o, y) => [a.a[0] + tx * s + nx * o, y, a.a[2] + tz * s + nz * o];
+    const quad = (A, B, C, D, cellI, u0, u1) => { const P4 = [A, B, C, D], uv = [[u0, 1], [u1, 1], [u1, 0], [u0, 0]].map(([u, v]) => [(cellI + u) / (AWP.length * 2), v]);
+      const pos = [], uvs = []; for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...P4[i]); uvs.push(...uv[i]); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.computeVertexNormals(); return g; };
+    const n = Math.max(1, Math.round(L / 0.64)), w = L / n;
+    for (let i = 0; i < n; i++) { const s0 = i * w, s1 = (i + 1) * w;
+      awGeo.push(quad(pt(s0, 0.08, y0), pt(s1, 0.08, y0), pt(s1, OUT, y0 - DROP), pt(s0, OUT, y0 - DROP), pal * 2, 0, 1));          // the canopy, wall to front
+      awGeo.push(quad(pt(s0, OUT, y0 - DROP), pt(s1, OUT, y0 - DROP), pt(s1, OUT, y0 - DROP - VH), pt(s0, OUT, y0 - DROP - VH), pal * 2 + 1, 0, 1)); }   // the valance
+    const bar = (P1, P2, r) => { const v1 = new THREE.Vector3(...P1), v2 = new THREE.Vector3(...P2), g = new THREE.BoxGeometry(r, r, v1.distanceTo(v2)); g.lookAt(v2.clone().sub(v1)); g.translate((P1[0] + P2[0]) / 2, (P1[1] + P2[1]) / 2, (P1[2] + P2[2]) / 2); return g.toNonIndexed(); };
+    awMetal.push(bar(pt(0, 0.07, y0 + 0.02), pt(L, 0.07, y0 + 0.02), 0.13), bar(pt(0, OUT, y0 - DROP), pt(L, OUT, y0 - DROP), 0.045));   // roller box, front bar
+    for (const s of [0.15, L - 0.15]) awMetal.push(bar(pt(s, 0.04, y0 - 0.62), pt(s, OUT - 0.04, y0 - DROP - 0.01), 0.03));          // the folding arms
+    AW.n++; }
+  if (awGeo.length) {
+    const am = new THREE.Mesh(mergeGeometries(awGeo), new THREE.MeshLambertMaterial({ map: awTex, alphaTest: 0.5, side: THREE.DoubleSide })); am.castShadow = am.receiveShadow = true; scene.add(am);
+    const mm = new THREE.Mesh(mergeGeometries(awMetal), lam(0x3a3c3e)); mm.castShadow = true; mm.receiveShadow = true; scene.add(mm); }
   // ------------------------------------------------ washing lines across the courtyards
   // Lines from wall to wall (a pulley on a bracket each end) at first- or second-floor height, sagging 2-3 %; the
   // clothes pegged along them hang on the line's curve and swing in the wind (vertex shader, more toward the hem).
@@ -231,5 +262,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
         transformed += normal * sw * 0.22 * aHang * aHang; transformed.y += abs(sw) * 0.08 * aHang * aHang;`); };
     cm.customProgramCacheKey = () => 'cloth1';
     const cmesh = new THREE.Mesh(cg, cm); cmesh.castShadow = true; cmesh.receiveShadow = true; cmesh.frustumCulled = false; scene.add(cmesh); }
-  return { update: dt => { clothU.uT.value += dt; }, parterre, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  return { update: dt => { clothU.uT.value += dt; }, parterre, awnings: AW.n, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }
