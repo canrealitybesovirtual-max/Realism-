@@ -536,9 +536,9 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   if (baskets.length) {
     const bx = 0.5, by = 2.62;                                   // basket centre off the post, rim height
     const brk = mergeGeometries([new THREE.BoxGeometry(0.48, 0.03, 0.03).translate(0.3, 2.95, 0), new THREE.BoxGeometry(0.03, 0.03, 0.03).translate(0.08, 2.95, 0),
-      new THREE.BoxGeometry(0.36, 0.022, 0.022).rotateZ(0.62).translate(0.22, 2.84, 0), new THREE.TorusGeometry(0.06, 0.009, 4, 10, Math.PI * 1.5).translate(0.44, 3.01, 0),
+      new THREE.BoxGeometry(0.36, 0.022, 0.022).rotateZ(0.62).translate(0.22, 2.84, 0), new THREE.TorusGeometry(0.06, 0.009, 3, 7, Math.PI * 1.5).translate(0.44, 3.01, 0),
       ...[0, 2.09, 4.19].map(a => new THREE.CylinderGeometry(0.004, 0.004, 0.36, 3).translate(0, -0.18, 0).rotateZ(Math.cos(a) * 0.5).rotateX(Math.sin(a) * 0.5).translate(bx, 2.95, 0)),
-      new THREE.SphereGeometry(0.21, 10, 5, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(1, 0.75, 1).translate(bx, by, 0)].map(g => g.index ? g.toNonIndexed() : g));
+      new THREE.SphereGeometry(0.21, 8, 3, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(1, 0.75, 1).translate(bx, by, 0)].map(g => g.index ? g.toNonIndexed() : g));
     const basketMat = new THREE.MeshLambertMaterial({ color: 0x3a3226, side: THREE.DoubleSide });
     const trail = mergeGeometries(Array.from({ length: 12 }, (_, k) => { const a = k / 12 * 6.283 + R(k, 41) * 0.4, len = 0.18 + R(k, 42) * 0.2, g = cell(new THREE.PlaneGeometry(0.11, len, 1, 3), 1), p = g.attributes.position;
       for (let j = 0; j < p.count; j++) { const t = (len / 2 - p.getY(j)) / len; p.setXYZ(j, p.getX(j), -t * len, 0.02 + t * t * 0.06); }
