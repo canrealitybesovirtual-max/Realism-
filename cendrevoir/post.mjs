@@ -25,13 +25,13 @@ export function makePost(THREE, renderer) {
   const U = {
     tScene: { value: rt.texture }, uRes: { value: new THREE.Vector2(4, 4) }, uTime: { value: 0 },
     uNight: { value: 0 }, uWarm: { value: 0 }, uLevels: { value: 31 }, uVig: { value: 0.32 },
-    tBloom: { value: rB.texture }, uBloom: { value: 0.55 }, uSun: { value: new THREE.Vector3(0, 0, -1) }, uSunCol: { value: new THREE.Color(1, 0.9, 0.7) }, uSunK: { value: 0 },
+    tBloom: { value: rB.texture }, uBloom: { value: 0.55 }, uSun: { value: new THREE.Vector3(0, 0, -1) }, uSunCol: { value: new THREE.Color(1, 0.9, 0.7) }, uSunK: { value: 0 }, uRayK: { value: 0 },
   };
   const mat = new THREE.ShaderMaterial({
     uniforms: U, depthTest: false, depthWrite: false,
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: `
-      uniform sampler2D tScene, tBloom; uniform vec2 uRes; uniform float uTime, uNight, uWarm, uLevels, uVig, uBloom, uSunK; uniform vec3 uSun, uSunCol;
+      uniform sampler2D tScene, tBloom; uniform vec2 uRes; uniform float uTime, uNight, uWarm, uLevels, uVig, uBloom, uSunK, uRayK; uniform vec3 uSun, uSunCol;
       varying vec2 vUv;
       float bayer(vec2 p){ ivec2 i = ivec2(mod(p, 4.0));
         int k = i.x + i.y * 4; float b[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
@@ -51,6 +51,17 @@ export function makePost(THREE, renderer) {
           g += uSunCol * vec3(0.5, 0.8, 1.0) * 0.05 * smoothstep(0.07, 0.0, length(gh));
           g += uSunCol * vec3(1.0, 0.7, 0.4) * 0.035 * smoothstep(0.12, 0.08, abs(length((vUv - mix(uSun.xy, vec2(0.5), 1.4)) * vec2(uRes.x / uRes.y, 1.0)) - 0.03));
           c += g * vis * uSunK;
+        }
+        // sun rays (crepuscular): march toward the sun over the small image; open bright sky passes light, roofs, trees
+        // and cloud cast shafts of shade between the beams
+        if (uRayK > 0.0) {
+          vec2 st = (uSun.xy - vUv) / 16.0, p = vUv, asp = vec2(uRes.x / uRes.y, 1.0); float ray = 0.0, w = 1.0, ws = 0.0;
+          for (int i = 0; i < 16; i++) { p += st; float a = texture2D(tBloom, clamp(p, 0.001, 0.999)).a;
+            ray += smoothstep(${half ? '0.3, 0.75' : '0.25, 0.6'}, a) * exp(-length((p - uSun.xy) * asp) * 3.2) * w; ws += w; w *= 0.94; }   // open sky near the sun is the source
+          ray /= ws;
+          vec2 dd = (vUv - uSun.xy) * asp;
+          float fall = exp(-length(dd) * 1.2);
+          c += uSunCol * ray * fall * uRayK * 1.05;
         }
         float L = dot(c, vec3(0.2126, 0.7152, 0.0722));
         // split tone: warm lights, cool shade (warmer at golden hour)
@@ -73,7 +84,7 @@ export function makePost(THREE, renderer) {
       }`,
   });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); quad.frustumCulled = false;
-  const sunW = new THREE.Vector3(), sunD = new THREE.Vector3(0, 1, 0);
+  const sunW = new THREE.Vector3(), sunD = new THREE.Vector3(0, 1, 0), sunD2 = new THREE.Vector3();
   const pscene = new THREE.Scene(); pscene.add(quad);
   const pcam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const sz = new THREE.Vector2();
@@ -84,8 +95,14 @@ export function makePost(THREE, renderer) {
     sun(dir, k, col) {                                     // world direction to the sun, glare strength, colour
       U.uSunK.value = k; sunD.copy(dir); if (col) U.uSunCol.value.copy(col);
     },
+    rays(k) { U.uRayK.value = k; },                      // sun ray strength (low sun, clear air)
     render(scene, camera, dt = 0) {
-      if (U.uSunK.value > 0) { const v = sunW.setFromMatrixPosition(camera.matrixWorld).addScaledVector(sunD, 1000).project(camera); U.uSun.value.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, v.z < 1 && Math.abs(v.x) < 1.3 && Math.abs(v.y) < 1.3 ? 1 : -1); }
+      if (U.uSunK.value > 0) {
+        const front = sunD.dot(camera.getWorldDirection(sunD2)) > 0;
+        const v = sunW.setFromMatrixPosition(camera.matrixWorld).addScaledVector(sunD, 1000).project(camera);
+        U.uSun.value.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, front && Math.abs(v.x) < 1.3 && Math.abs(v.y) < 1.3 ? 1 : -1);
+        U.uRayK.value *= front ? Math.max(0, Math.min(1, 1.6 - 0.5 * Math.max(Math.abs(v.x), Math.abs(v.y)))) : 0;   // the rays fade as the sun leaves the view
+      } else U.uRayK.value = 0;
       if (!on || renderer.xr.isPresenting) { renderer.render(scene, camera); stat.calls = renderer.info.render.calls; stat.triangles = renderer.info.render.triangles; return; }
       renderer.getDrawingBufferSize(sz);
       if (rt.width !== sz.x || rt.height !== sz.y) {
