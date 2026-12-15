@@ -410,16 +410,65 @@ export function makeMaterials(THREE, renderer, P = null) {
   // wind ripples, a cross chop off the walls) so the sun's glints run and break; seen at a slant it mirrors the sky
   // (Fresnel), looking down it shows its dark green depth; sparkles where the waves face the sun. uTime / uSun from the game.
   const WU = { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0.4, 0.5, -0.3) }, uSkyTop: { value: new THREE.Color(0x6f88a3) }, uSkyHor: { value: new THREE.Color(0xc4ccd0) }, uSunCol: { value: new THREE.Color(0xffe3c4) }, uQuay: { value: new THREE.Vector3(8.6, 21, 15) }, uRain: { value: 0 } };
+  // a room behind every pane (interior mapping, no geometry): the fragment's place in its window from the atlas cell,
+  // a 2.8 m high room 4 m deep and at least 3.2 m wide behind it, the view ray traced to its walls, floor or ceiling;
+  // each window its own wallpaper or paint (hashed from where the window is), plank floor, white ceiling, daylight
+  // falling off into the room, curtains drawn to the sides (net curtains on some), a blind half down on some, a picture
+  // or a dresser on the back wall. Dark at night (the lit windows' glow comes on top: nightlights.mjs).
+  const KIT_ROOM = `
+    float krh(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+    vec3 kitRoom(vec3 V, vec3 N, vec3 VP) {
+      vec2 ip = fract(vec2(vMapUv.x, 1.0 - vMapUv.y)) * 256.0; vec4 c = vec4(0.0, 0.0, 64.0, 96.0); bool shop = ip.y < 96.0;
+      if (ip.y >= 96.0) { if (ip.x < 36.0) c = vec4(0.0, 96.0, 36.0, 64.0); else if (ip.x < 74.0) c = vec4(36.0, 96.0, 38.0, 74.0); else if (ip.x < 108.0) c = vec4(74.0, 96.0, 34.0, 66.0);
+        else if (ip.x < 148.0) c = vec4(108.0, 96.0, 40.0, 34.0); else if (ip.x < 174.0) c = vec4(148.0, 96.0, 26.0, 37.0); else c = vec4(174.0, 96.0, 36.0, 16.0); }
+      vec2 st = (ip - c.xy) / c.zw, wm = c.zw / 32.0;                             // 32 px a metre
+      vec2 q = vec2((st.x - 0.5) * wm.x, (0.5 - st.y) * wm.y);
+      vec3 up = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), B = normalize(up - N * dot(up, N)), T = cross(B, N);
+      vec3 d = -V, rd = vec3(dot(d, T), dot(d, B), -dot(d, N));
+      mat3 R = mat3(viewMatrix); vec3 vp = -VP, wp = transpose(R) * (vp - viewMatrix[3].xyz);
+      vec3 ctr = wp - transpose(R) * (T * q.x + B * q.y);
+      float h0 = krh(floor(ctr * 1.7) + 0.31), h1 = krh(floor(ctr * 1.7) + 5.17), h2 = krh(floor(ctr * 1.7) + 9.4);
+      float RW = max(wm.x * 2.4, 3.2), fl = -wm.y * 0.5 - 0.85, ce = max(fl + 2.8, wm.y * 0.5 + 0.2), D = 4.0;
+      vec3 o = vec3(q, 0.0); rd.z = max(rd.z, 0.02);
+      float sx = ((rd.x > 0.0 ? RW : -RW) * 0.5 - o.x) / rd.x, sy = ((rd.y > 0.0 ? ce : fl) - o.y) / rd.y, sz = D / rd.z;
+      float sm = min(sz, min(sx, sy)); vec3 h = o + rd * sm;
+      vec3 pal[6]; pal[0] = vec3(0.78, 0.72, 0.6); pal[1] = vec3(0.62, 0.68, 0.7); pal[2] = vec3(0.6, 0.66, 0.54); pal[3] = vec3(0.74, 0.6, 0.56); pal[4] = vec3(0.8, 0.76, 0.66); pal[5] = vec3(0.7, 0.58, 0.42);
+      vec3 wall = pal[int(h0 * 5.99)], col;
+      if (sm == sy) col = rd.y > 0.0 ? vec3(0.86, 0.84, 0.8) : vec3(0.34, 0.24, 0.16) * (0.85 + 0.15 * step(0.5, fract(h.x * 5.0 + floor(h.z * 0.8) * 0.5)));   // ceiling / boards
+      else {
+        float u = sm == sx ? h.z : h.x, v = h.y - fl;
+        col = wall * (sm == sx ? 0.82 : 1.0);
+        if (h1 < 0.4) col *= 0.92 + 0.08 * step(0.5, fract(u * 6.0));                                 // striped paper
+        col *= 1.0 - 0.25 * (1.0 - smoothstep(0.0, 0.12, v));                                          // skirting shade
+        if (sm == sz) {
+          if (shop) { float sh = step(0.5, fract(v * 2.6)), gd = krh(floor(vec3(h.x * 5.0, v * 2.6, h0 * 9.0)));      // shop shelving: goods in rows
+            col = v < 2.1 ? mix(vec3(0.3, 0.22, 0.15), vec3(0.7, 0.4 + 0.3 * gd, 0.25 + 0.4 * fract(gd * 7.0)), sh * step(0.3, gd)) : col; }
+          else if (h2 < 0.45 && abs(h.x - (h1 - 0.5) * 1.2) < 0.38 && abs(v - 1.6) < 0.28) col = mix(vec3(0.3, 0.22, 0.14), vec3(0.5, 0.56, 0.48) * (0.8 + 0.3 * h1), step(0.05, min(0.38 - abs(h.x - (h1 - 0.5) * 1.2), 0.28 - abs(v - 1.6))));   // a picture
+          else if (h2 > 0.6 && abs(h.x + (h0 - 0.5)) < 0.7 && v < 0.85) col = vec3(0.36, 0.26, 0.18) * (v > 0.8 ? 1.25 : 0.95);   // a dresser
+        }
+      }
+      col *= mix(1.0, 0.3, h.z / D) * (0.9 + 0.2 * h2);                                               // daylight falls off into the room
+      // curtains at the sides, net curtains low on some, a blind half down on some (just behind the glass)
+      vec2 g = o.xy + rd.xy * (0.12 / rd.z); float cw = 0.14 + 0.2 * h1, hw = wm.x * 0.5;
+      if (shop) {}
+      else if (abs(g.x) > hw - cw && abs(g.y) < wm.y * 0.5 + 0.1) col = mix(vec3(0.62, 0.3, 0.24), vec3(0.78, 0.74, 0.62), step(0.5, h2)) * (0.6 + 0.4 * abs(sin(g.x * 38.0)));
+      else if (h0 > 0.7 && g.y < wm.y * 0.05) col = mix(col, vec3(0.86, 0.85, 0.8), 0.7);
+      if (!shop && h2 < 0.22 && g.y > wm.y * (0.5 - 0.25 - 0.4 * h1)) col = vec3(0.82, 0.78, 0.66) * 0.75;
+      float day = clamp(dot(uSkyHor, vec3(0.3, 0.55, 0.15)) * 1.5, 0.03, 1.0);
+      return col * day * 0.16;
+    }`;
   // house-kit glass (atlas alpha 250) reflects the sky: lit only as a matte surface it went black in shade
   M.kit.onBeforeCompile = sh => {
     sh.uniforms.uSkyTop = WU.uSkyTop; sh.uniforms.uSkyHor = WU.uSkyHor;
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uSkyTop, uSkyHor; float gGlass = 0.0;')
       .replace('#include <map_fragment>', '#include <map_fragment>\ngGlass = step(0.95, sampledDiffuseColor.a) * (1.0 - step(0.995, sampledDiffuseColor.a));')
-      .replace('#include <opaque_fragment>', `{ vec3 V = normalize(vViewPosition); float nv = clamp(abs(dot(normal, V)), 0.0, 1.0);
-        outgoingLight += gGlass * mix(uSkyHor, uSkyTop, 0.45) * (0.1 + 0.45 * pow(1.0 - nv, 4.0)); }
-      #include <opaque_fragment>`);
+      .replace('#include <opaque_fragment>', `{ vec3 V = normalize(vViewPosition); float nv = clamp(abs(dot(normal, V)), 0.0, 1.0), fr = pow(1.0 - nv, 4.0);
+        if (gGlass > 0.5) outgoingLight = mix(outgoingLight, kitRoom(V, normal, vViewPosition), 0.88 * (1.0 - fr));        // a room behind the pane (step: windows)
+        outgoingLight += gGlass * mix(uSkyHor, uSkyTop, 0.45) * (0.05 + 0.45 * fr); }
+      #include <opaque_fragment>`)
+      .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + KIT_ROOM);
   };
-  M.kit.customProgramCacheKey = () => 'kitglass';
+  M.kit.customProgramCacheKey = () => 'kitglass2';
   M.water.userData.u = WU;
   M.water.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, WU);
