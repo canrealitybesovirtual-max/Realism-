@@ -338,6 +338,29 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     inst(plantGeo.gera, plantMat, pots2, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(0.7); }, (t, c) => c.setRGB(0.85, 0.9, 0.85));
     inst(flowerGeo, plantMat, pots2, (t, pp, qq, ss) => { pp.set(t.x, t.y - 0.02, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(0.85); }, (t, c) => c.set(t.c), false);
   }
+
+  // ------------------------------------------------ fallen leaves floating on the canal, drifting slowly downstream
+  // Plane and lime leaves (yellow, ochre, brown) lying flat on the water, more along the walls where they collect;
+  // the drift and a slow turn are worked out on the GPU from the clock, wrapping along the reach (not in the lock).
+  const FL = document.createElement('canvas'); FL.width = 64; FL.height = 16; const fg = FL.getContext('2d');
+  [['#c89a2a', '#8a6a1a'], ['#d8b040', '#9a7a20'], ['#a8642a', '#6a3a1a'], ['#7a4a22', '#4a2a14']].forEach(([c, v], i) => { const x0 = i * 16;
+    fg.fillStyle = c; fg.beginPath(); for (let k = 0; k <= 10; k++) { const a = k / 10 * 6.283, r = (i < 2 ? 5.5 : 6.5) * (1 + 0.28 * Math.sin(a * 5)); fg.lineTo(x0 + 8 + Math.cos(a) * r, 8 + Math.sin(a) * r * 0.85); } fg.fill();
+    fg.strokeStyle = v; fg.beginPath(); fg.moveTo(x0 + 8, 14); fg.lineTo(x0 + 8, 3); fg.stroke(); });
+  const flTex = new THREE.CanvasTexture(FL); flTex.magFilter = flTex.minFilter = THREE.NearestFilter; flTex.generateMipmaps = false; flTex.colorSpace = THREE.SRGBColorSpace;
+  const NF = 1300, flGeo = new THREE.PlaneGeometry(0.22, 0.22).rotateX(-Math.PI / 2), fA = new Float32Array(NF * 4);
+  for (let i = 0; i < NF; i++) { const edge = R(i, 101) < 0.55; fA.set([-108 + R(i, 102) * 204, (edge ? (R(i, 103) < 0.5 ? -1 : 1) * (4.2 + R(i, 104) * 0.7) : (R(i, 105) - 0.5) * 8.6), Math.floor(R(i, 106) * 4), R(i, 107)], i * 4); }
+  const flInst = new THREE.InstancedMesh(flGeo, new THREE.MeshLambertMaterial({ map: flTex, alphaTest: 0.5, side: THREE.DoubleSide }), NF);
+  flGeo.setAttribute('aF', new THREE.InstancedBufferAttribute(fA, 4));
+  flInst.material.onBeforeCompile = sh => { sh.uniforms.uT = clothU.uT;
+    sh.vertexShader = 'uniform float uT; attribute vec4 aF;\n' + sh.vertexShader
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv = vec2((uv.x + aF.z) / 4.0, uv.y);')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float sp = mix(0.035, 0.12, 1.0 - smoothstep(3.5, 4.6, abs(aF.y)));      // slower where they collect along the walls
+        float x = mod(aF.x + 108.0 + uT * sp, 204.0) - 108.0, a = aF.w * 6.283 + uT * 0.03 * (aF.w - 0.5);
+        transformed = vec3(transformed.x * cos(a) - transformed.z * sin(a), 0.0, transformed.x * sin(a) + transformed.z * cos(a)) * (0.7 + aF.w * 0.6);
+        transformed += vec3(x, -3.88 + 0.008 * sin(uT * 1.3 + aF.x), aF.y + 0.15 * sin(uT * 0.1 + aF.w * 9.0));`); };
+  flInst.material.customProgramCacheKey = () => 'floatleaf1';
+  flInst.frustumCulled = false; flInst.receiveShadow = true; scene.add(flInst);
   // ------------------------------------------------ washing lines across the courtyards
   // Lines from wall to wall (a pulley on a bracket each end) at first- or second-floor height, sagging 2-3 %; the
   // clothes pegged along them hang on the line's curve and swing in the wind (vertex shader, more toward the hem).
