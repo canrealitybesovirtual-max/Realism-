@@ -535,11 +535,29 @@ function weathering(THREE, M, P) {
   const N = 128, T0 = P.TOWN, w = T0.x1 - T0.x0 + 40, h = T0.z1 - T0.z0 + 40, data = new Uint8Array(N * N * 4);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = T0.x0 - 20 + (i + 0.5) / N * w, z = T0.z0 - 20 + (j + 0.5) / N * h; const v = Math.max(0, Math.min(255, Math.round((P.terrainY(x, z) + 8) / 24 * 255))); data.set([v, v, v, 255], (j * N + i) * 4); }
   const ter = new THREE.DataTexture(data, N, N); ter.magFilter = ter.minFilter = THREE.LinearFilter; ter.needsUpdate = true;
-  const U = { uTer: { value: ter }, uTerB: { value: new THREE.Vector4(T0.x0 - 20, T0.z0 - 20, 1 / w, 1 / h) }, uCanal: { value: new THREE.Vector4(P.CANAL.water, P.CANAL.wharf + 0.5, P.CANAL.yWharf, P.CANAL.yWater) },
+  // contact shading: the buildings' footprints (and the town wall) on a 0.5 m grid, blurred ~1.5 m: ground darkens
+  // along the walls and most in the inside corners, walls darken at the foot and in their corners
+  const C = 0.5, ON = Math.round(w / C), OM = Math.round(h / C), occ = new Float32Array(ON * OM), X0 = T0.x0 - 20, Z0 = T0.z0 - 20;
+  for (const pl of P.plots?.() ?? []) {
+    const ex = Math.abs(pl.ux) * pl.hw + Math.abs(pl.uz) * pl.hd, ez = Math.abs(pl.uz) * pl.hw + Math.abs(pl.ux) * pl.hd;
+    for (let j = Math.max(0, Math.floor((pl.cz - ez - Z0) / C)); j <= Math.min(OM - 1, Math.ceil((pl.cz + ez - Z0) / C)); j++)
+      for (let i = Math.max(0, Math.floor((pl.cx - ex - X0) / C)); i <= Math.min(ON - 1, Math.ceil((pl.cx + ex - X0) / C)); i++)
+        if (P.inObb(pl, X0 + (i + 0.5) * C, Z0 + (j + 0.5) * C)) occ[j * ON + i] = 1;
+  }
+  for (let j = 0; j < OM; j++) for (let i = 0; i < ON; i++) { const x = X0 + (i + 0.5) * C, z = Z0 + (j + 0.5) * C;
+    if (x < -T0.wallIn || x > T0.wallIn || z < -T0.wallInN || z > T0.wallInS) occ[j * ON + i] = 1; }
+  const blur = (a, R) => { const b = new Float32Array(a.length);
+    for (let j = 0; j < OM; j++) for (let i = 0; i < ON; i++) { let sum = 0, n = 0; for (let k = -R; k <= R; k++) { const ii = i + k; if (ii >= 0 && ii < ON) { sum += a[j * ON + ii]; n++; } } b[j * ON + i] = sum / n; }
+    for (let j = 0; j < OM; j++) for (let i = 0; i < ON; i++) { let sum = 0, n = 0; for (let k = -R; k <= R; k++) { const jj = j + k; if (jj >= 0 && jj < OM) { sum += b[jj * ON + i]; n++; } } a[j * ON + i] = sum / n; }
+  };
+  blur(occ, 3); blur(occ, 3);
+  const od = new Uint8Array(ON * OM * 4); for (let k = 0; k < ON * OM; k++) { const v = Math.round(occ[k] * 255); od[k * 4] = od[k * 4 + 1] = od[k * 4 + 2] = v; od[k * 4 + 3] = 255; }
+  const occT = new THREE.DataTexture(od, ON, OM); occT.magFilter = occT.minFilter = THREE.LinearFilter; occT.needsUpdate = true;
+  const U = { uOcc: { value: occT }, uTer: { value: ter }, uTerB: { value: new THREE.Vector4(T0.x0 - 20, T0.z0 - 20, 1 / w, 1 / h) }, uCanal: { value: new THREE.Vector4(P.CANAL.water, P.CANAL.wharf + 0.5, P.CANAL.yWharf, P.CANAL.yWater) },
     uWet: { value: 0 }, uWetSky: { value: new THREE.Color(0xa9b5be) } };          // step 6b: drizzle wets the town (weather.mjs)
   M.weatherU = U;
   const GL = `
-    uniform sampler2D uTer; uniform vec4 uTerB, uCanal; uniform float uWet; uniform vec3 uWetSky; varying vec3 vWW, vWN;
+    uniform sampler2D uTer, uOcc; uniform vec4 uTerB, uCanal; uniform float uWet; uniform vec3 uWetSky; varying vec3 vWW, vWN;
     float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }
     vec3 weather(vec3 c) {
@@ -556,6 +574,8 @@ function weathering(THREE, M, P) {
       k *= 1.0 - 0.2 * st;
       if (canal) { float wl = 1.0 - smoothstep(uCanal.w + 0.05, uCanal.w + 0.55 + 0.25 * wn(vec2(t * 1.5, 1.0)), p.y);   // slime and the tide mark
         c = mix(c, vec3(0.1, 0.13, 0.08), wl * 0.8 * wall); float tide = smoothstep(0.06, 0.0, abs(p.y - uCanal.w - 0.75 - 0.08 * wn(vec2(t * 3.0, 2.0)))); c = mix(c, c * 0.72, tide * wall); }
+      float oc = texture2D(uOcc, (vWW.xz + n.xz * 0.35 - uTerB.xy) * uTerB.zw).r, corner = smoothstep(0.55, 0.85, oc) * wall;   // contact shading
+      k *= 1.0 - (0.3 * (1.0 - smoothstep(0.0, 1.4, up)) * (0.6 + corner) + 0.2 * corner * (1.0 - smoothstep(0.0, 7.0, up))) * wall;
       float moss = smoothstep(0.7, 0.95, n.y) * smoothstep(0.55, 0.85, wn(p.xz * 1.6));                  // moss on parapets and wall tops
       c = mix(c, vec3(0.2, 0.28, 0.12), moss * 0.7);
     #elif WK == 1
@@ -567,6 +587,7 @@ function weathering(THREE, M, P) {
       k *= 0.86 + 0.18 * wn(p.xz * 0.45 + 11.0);                                                           // soot and old patches
     #else
       k *= 0.84 + 0.22 * wn(p.xz * 0.38 + 5.0);                                                            // trodden, damp and dirty patches
+      if (vWW.y > -1.0) k *= 1.0 - 0.45 * smoothstep(0.05, 0.85, texture2D(uOcc, (vWW.xz - uTerB.xy) * uTerB.zw).r);   // contact shading along the walls
       c = mix(c, c * vec3(0.8, 0.86, 0.72), smoothstep(0.62, 0.9, wn(p.xz * 2.3)) * 0.4);
       k *= 1.0 - uWet * (0.3 + 0.12 * wn(p.xz * 0.7 + 2.0));                                               // wet stone darkens
     #endif
@@ -599,6 +620,6 @@ function weathering(THREE, M, P) {
         .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);')
         .replace('#include <fog_fragment>', 'gl_FragColor.rgb = wetSheen(gl_FragColor.rgb);\n#include <fog_fragment>');
     };
-    m.customProgramCacheKey = () => 'weather6b' + wk;
+    m.customProgramCacheKey = () => 'weather6c' + wk;
   }
 }
