@@ -6187,9 +6187,9 @@ function showCafeToast(msg) {
     clearTimeout(toastTimer);
     if (msg) toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 7000);
 }
-let cafePromptText = null;
+let cafePromptText = null, cafePromptEl = null;
 function cafeTick() {
-    const p = document.getElementById('cafePrompt');
+    const p = cafePromptEl || (cafePromptEl = document.getElementById('cafePrompt'));
     if (!p) return;
     let txt = '';
     if (cafeOpen) txt = '';
@@ -6206,10 +6206,12 @@ function cafeTick() {
 }
 function sitDown(t) {
     const item = cafeBag.length ? cafeBag.pop() : null;
-    seated = { eyeX: t.sx, eyeZ: t.sz, lookX: t.tx, lookY: 0.9, lookZ: t.tz - 0.12, item };
+    seated = { eyeX: t.sx, eyeZ: t.sz, t, item };
     player.x = t.sx; player.z = t.sz;
-    if (t.cup) t.cup.visible = !!item;
-    if (t.plate) t.plate.visible = !!item;
+    setLookDir(t.tx - t.sx, 0.9 - (FL + 1.14), t.tz - t.sz);           // down at the table, then free to look round
+    const drink = !!item && /^(Café|Chocolat)/.test(item);
+    if (t.cup) t.cup.visible = drink;                                    // a drink comes in a cup, a pastry on a plate
+    if (t.plate) t.plate.visible = !!item && !drink;
     for (const k in keys) keys[k] = false;
     showCafeToast(item
         ? 'You settle by the window with your ' + item.toLowerCase() + '. Bon appétit.'
@@ -6217,10 +6219,10 @@ function sitDown(t) {
 }
 function standUp() {
     if (!seated) return;
-    const t = cafeTables.find(t => t.sx === seated.eyeX && t.sz === seated.eyeZ);
+    const t = seated.t;
     seated = null;
-    if (t) { player.x = t.sx; player.z = t.sz + 0.22; }
-    yaw = 0; pitch = -0.05;
+    if (t && canStand(t.ux, t.uz)) { player.x = t.ux; player.z = t.uz; }   // up and a step aside from the chair, still facing the way you looked
+    pitch = clamp(pitch, -0.3, 0.3);
     showCafeToast('');
 }
 function openCafe() {
@@ -6267,8 +6269,8 @@ function buildCafeUI() {
         b.style.cssText = 'display:flex;justify-content:space-between;padding:9px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.12);font-size:14px';
         b.innerHTML = '<span>' + name + '</span><span>' + price.toFixed(2) + ' €</span>';
         b.addEventListener('click', () => {
-            if (wallet < price) { renderCafe('Not enough in the wallet.'); return; }
-            wallet -= price; spent += price; cafeBag.push(name);
+            if (wallet < price - 1e-6) { renderCafe('Not enough in the wallet.'); return; }
+            wallet = Math.round((wallet - price) * 100) / 100; spent = Math.round((spent + price) * 100) / 100; cafeBag.push(name);   // whole cents
             renderCafe('Merci ! ' + name + ' is wrapped and waiting for you.');
         });
         list.appendChild(b);
@@ -6316,6 +6318,7 @@ function relocateCafe(snap) {
     cafeTables.forEach(t => {
         [t.tx, t.tz] = tp(t.tx, t.tz);
         [t.sx, t.sz] = tp(t.sx, t.sz);
+        [t.ux, t.uz] = tp(t.ux, t.uz);
     });
     // axis-aligned bounds of the café in world space (rotation is exactly 90°)
     CAFE.x0 = P.x - 3.1; CAFE.x1 = P.x + 3.1;
@@ -6388,16 +6391,18 @@ function buildCafe() {
         mk(d, new THREE.SphereGeometry(0.045, 8, 6), mats.brass, -0.06, 1.02, (LW - 0.1) * sg);
         d.traverse(o => { if (o.isMesh) o.castShadow = false; });
         world.add(d);
+        addColLocal(d, 0, LW / 2 * sg, 0.04, LW / 2);                      // glass you cannot walk through
     };
-    leaf(dg0 + 0.04, 1, 1.3);
-    leaf(dg1 - 0.04, -1, -1.3);
+    leaf(dg0 + 0.04, 1, Math.PI / 2);                                    // folded back against the reveals, the doorway clear
+    leaf(dg1 - 0.04, -1, -Math.PI / 2);
     // stone steps up to the door, door mat, flanking topiary pots
     slab(world, x0 - 0.55, x0 + t, 0, 0.09, dg0 - 0.35, dg1 + 0.35, lime, 2);
     slab(world, x0 - 0.85, x0 - 0.55, 0, 0.045, dg0 - 0.5, dg1 + 0.5, lime, 2);
     bx(world, 0.8, 0.02, 1.4, std(0x4a3f36, { roughness: 0.9 }), x0 + 0.65, 0.11, cz);
     for (const pz of [dg0 - 0.75, dg1 + 0.75]) {
         mk(world, new THREE.CylinderGeometry(0.2, 0.16, 0.42, 12), pm.pot, x0 - 0.42, 0.21, pz);
-        mk(world, new THREE.SphereGeometry(0.3, 10, 8), leafMat, x0 - 0.42, 0.76, pz);
+        mk(world, new THREE.SphereGeometry(0.3, 10, 8), leafMat, x0 - 0.42, 0.65, pz);   // the clipped ball sits in the pot's mouth
+        addCol(x0 - 0.42, pz, 0.2, 0.2);
     }
     // painted sign above the lintel and a pair of wall lanterns on the piers
     bx(world, 0.08, 0.72, 4.6, oak, x0 - 0.08, 3.4, cz);
@@ -6422,7 +6427,7 @@ function buildCafe() {
     const cf = x1 - 2.05, cb = x1 - 0.95, kz0 = z0 + 0.95, kz1 = z1 - 0.95;
     slab(world, cf, cb, 0, 0.9, kz0, kz1, oak);
     slab(world, cf - 0.09, cb, 0.9, 0.98, kz0 - 0.09, kz1 + 0.09, marble, 2);
-    for (let i = 0; i < 4; i++) bx(world, 0.05, 0.56, 0.62, mats.cafeWainscot, cf - 0.02, 0.46, kz0 + 0.55 + i * 0.86);
+    { const pw = (kz1 - kz0 - 0.16) / 4; for (let i = 0; i < 4; i++) bx(world, 0.05, 0.56, pw * 0.72, mats.cafeWainscot, cf - 0.02, 0.46, kz0 + 0.08 + (i + 0.5) * pw); }   // four panels, centred between the end posts
     bx(world, 0.05, 0.9, 0.05, mats.cafeWainscot, cf - 0.02, 0.45, kz0 + 0.08);
     bx(world, 0.05, 0.9, 0.05, mats.cafeWainscot, cf - 0.02, 0.45, kz1 - 0.08);
     addCol((cf + cb) / 2, (kz0 + kz1) / 2, (cb - cf) / 2 + 0.08, (kz1 - kz0) / 2 + 0.06);
@@ -6468,8 +6473,8 @@ function buildCafe() {
     };
     const trayX = vx + 0.26;
     const tierKinds = [[0, 1, 3, 0], [2, 4, 2, 5], [5, 2, 4, 3]];
-    [1.04, 1.22, 1.4].forEach((ty, ti) => {
-        bx(world, 0.36, 0.025, vz1 - vz0 - 0.06, mats.cafeWainscot, trayX + ti * 0.05, ty, (vz0 + vz1) / 2);
+    [0.9925, 1.22, 1.4].forEach((ty, ti) => {
+        bx(world, 0.36, 0.025, vz1 - vz0 - 0.024, mats.cafeWainscot, trayX + ti * 0.05, ty, (vz0 + vz1) / 2);   // the lowest on the marble, the upper ones on the end glass
         for (let i = 0; i < 4; i++) {
             const pz = vz0 + 0.26 + i * ((vz1 - vz0 - 0.52) / 3);
             pastryAt(trayX + ti * 0.05 + rr(-0.02, 0.02), ty + 0.014, pz, tierKinds[ti][i]);
@@ -6481,40 +6486,40 @@ function buildCafe() {
     mk(world, new THREE.CylinderGeometry(0.022, 0.022, 0.44, 8), mats.brass, sxp, 1.2, szp);
     [0.1, 0.24, 0.38].forEach((hh, i) => {
         mk(world, new THREE.CylinderGeometry(0.24 - i * 0.055, 0.25 - i * 0.055, 0.018, 20), mats.creamCeramic, sxp, 1.0 + hh, szp);
-        if (i === 0) mk(world, new THREE.CylinderGeometry(0.13, 0.14, 0.09, 18), pm.cream, sxp, 1.06, szp);
-        else if (i === 1) mk(world, new THREE.CylinderGeometry(0.1, 0.11, 0.08, 18), pm.sponge, sxp, 1.31, szp);
+        if (i === 0) mk(world, new THREE.CylinderGeometry(0.13, 0.14, 0.09, 18), pm.cream, sxp, 1.154, szp);   // each cake standing on its plate
+        else if (i === 1) mk(world, new THREE.CylinderGeometry(0.1, 0.11, 0.08, 18), pm.sponge, sxp, 1.289, szp);
         else {
-            mk(world, new THREE.CylinderGeometry(0.075, 0.08, 0.07, 16), pm.pink, sxp, 1.42, szp);
-            mk(world, new THREE.SphereGeometry(0.024, 8, 6), pm.berry, sxp, 1.47, szp);
+            mk(world, new THREE.CylinderGeometry(0.075, 0.08, 0.07, 16), pm.pink, sxp, 1.424, szp);
+            mk(world, new THREE.SphereGeometry(0.024, 8, 6), pm.berry, sxp, 1.474, szp);
         }
     });
     const cloche = new THREE.Mesh(new THREE.SphereGeometry(0.32, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), mats.glassDome);
     cloche.position.set(cf + 0.36, 0.99, kz1 - 0.35); cloche.userData.noBake = true; world.add(cloche);
     mk(world, new THREE.TorusGeometry(0.32, 0.012, 5, 24), mats.brass, cf + 0.36, 0.995, kz1 - 0.35).rotation.x = Math.PI / 2;
     mk(world, new THREE.SphereGeometry(0.05, 8, 6), mats.brass, cf + 0.36, 1.315, kz1 - 0.35);
-    mk(world, new THREE.CylinderGeometry(0.17, 0.18, 0.12, 18), pm.cream, cf + 0.36, 1.06, kz1 - 0.35);
-    mk(world, new THREE.CylinderGeometry(0.18, 0.18, 0.03, 18), pm.pink, cf + 0.36, 1.13, kz1 - 0.35);
-    for (let i = 0; i < 5; i++) mk(world, new THREE.SphereGeometry(0.025, 7, 6), pm.berry, cf + 0.36 + Math.cos(i / 5 * 6.28) * 0.1, 1.15, kz1 - 0.35 + Math.sin(i / 5 * 6.28) * 0.1);
-    for (let i = 0; i < 3; i++) mk(world, new THREE.CylinderGeometry(0.085, 0.08, 0.012, 16), mats.creamCeramic, cf + 0.34, 1.0 + i * 0.016, kz0 + 0.72);
+    mk(world, new THREE.CylinderGeometry(0.17, 0.18, 0.12, 18), pm.cream, cf + 0.36, 1.04, kz1 - 0.35);   // on the marble (top 0.98)
+    mk(world, new THREE.CylinderGeometry(0.18, 0.18, 0.03, 18), pm.pink, cf + 0.36, 1.115, kz1 - 0.35);
+    for (let i = 0; i < 5; i++) mk(world, new THREE.SphereGeometry(0.025, 7, 6), pm.berry, cf + 0.36 + Math.cos(i / 5 * 6.28) * 0.1, 1.135, kz1 - 0.35 + Math.sin(i / 5 * 6.28) * 0.1);
+    for (let i = 0; i < 3; i++) mk(world, new THREE.CylinderGeometry(0.085, 0.08, 0.012, 16), mats.creamCeramic, cf + 0.34, 0.986 + i * 0.012, kz0 + 0.72);   // a stack, each plate on the one below
     for (const sy of [1.66, 2.12]) {
         slab(world, x1 - t - 0.32, x1 - t, sy, sy + 0.05, kz0, kz1, oak, 1.6);
-        for (const bz of [kz0 + 0.35, kz1 - 0.35]) bx(world, 0.28, 0.03, 0.03, mats.brass, x1 - t - 0.16, sy - 0.07, bz);
+        for (const bz of [kz0 + 0.35, kz1 - 0.35]) bx(world, 0.28, 0.03, 0.03, mats.brass, x1 - t - 0.16, sy - 0.015, bz);   // tight under the board
     }
     // basket of baguettes, loaves and jars
-    bx(world, 0.34, 0.1, 0.8, pm.basket, x1 - t - 0.18, 1.735, kz0 + 1.0);
+    bx(world, 0.34, 0.1, 0.8, pm.basket, x1 - t - 0.18, 1.76, kz0 + 1.0);   // on the shelf (top 1.71)
     for (let i = 0; i < 4; i++) {
-        const b = mk(world, new THREE.CylinderGeometry(0.035, 0.03, 0.5, 8), pm.bread, x1 - t - 0.18, 1.82 + i * 0.055, kz0 + 0.78 + i * 0.13);
+        const b = mk(world, new THREE.CylinderGeometry(0.035, 0.03, 0.5, 8), pm.bread, x1 - t - 0.18, 1.845 + i * 0.055, kz0 + 0.78 + i * 0.13);
         b.rotation.set(Math.PI / 2 - 0.08, 0.15 * (i - 1.5), 0);
     }
     for (let i = 0; i < 3; i++) {
         const lx = x1 - t - 0.16, lz = kz0 + 2.0 + i * 0.3;
-        mk(world, new THREE.SphereGeometry(0.1, 12, 8), pm.bread, lx, 1.72, lz).scale.set(1, 0.62, 1);
-        mk(world, new THREE.BoxGeometry(0.03, 0.012, 0.14), pm.cream, lx, 1.79, lz);
+        mk(world, new THREE.SphereGeometry(0.1, 12, 8), pm.bread, lx, 1.772, lz).scale.set(1, 0.62, 1);
+        mk(world, new THREE.BoxGeometry(0.03, 0.012, 0.14), pm.cream, lx, 1.835, lz);
     }
     for (let i = 0; i < 4; i++) {
-        mk(world, new THREE.CylinderGeometry(0.075, 0.075, 0.15, 10), pm.jar, x1 - t - 0.16, 2.23, kz0 + 0.55 + i * 0.45);
-        mk(world, new THREE.CylinderGeometry(0.078, 0.078, 0.02, 10), mats.brass, x1 - t - 0.16, 2.31, kz0 + 0.55 + i * 0.45);
-        mk(world, new THREE.CylinderGeometry(0.05, 0.05, 0.02, 8), i % 2 ? pm.berry : pm.choc, x1 - t - 0.16, 2.32, kz0 + 0.55 + i * 0.45);
+        mk(world, new THREE.CylinderGeometry(0.075, 0.075, 0.15, 10), pm.jar, x1 - t - 0.16, 2.245, kz0 + 0.55 + i * 0.45);   // on the shelf (top 2.17)
+        mk(world, new THREE.CylinderGeometry(0.078, 0.078, 0.02, 10), mats.brass, x1 - t - 0.16, 2.33, kz0 + 0.55 + i * 0.45);
+        mk(world, new THREE.CylinderGeometry(0.05, 0.05, 0.02, 8), i % 2 ? pm.berry : pm.choc, x1 - t - 0.16, 2.34, kz0 + 0.55 + i * 0.45);
     }
     // three plates hung above the shelves
     for (let i = 0; i < 3; i++) {
@@ -6528,9 +6533,11 @@ function buildCafe() {
     menu.position.set(cx - 1.25, 1.95, z0 + t + 0.03); world.add(menu);
 
     // pendant lights and the warm interior glow
-    for (const [lx, lz, drop] of [[cx + 1.3, cz - 1.7, 2.8], [cx + 1.3, cz + 1.7, 2.8], [cx - 1.3, cz - 1.2, 2.85], [cx - 1.3, cz + 1.2, 2.85]]) {
-        mk(world, new THREE.CylinderGeometry(0.012, 0.012, H - drop - 0.12, 5), mats.darkIron, lx, (H + drop + 0.12) / 2, lz);
+    mats.enamel.side = THREE.DoubleSide;                                    // an open shade: its white inside shows from below
+    for (const [lx, lz, drop] of [[cx + 1.3, cz - 1.7, 2.8], [cx + 1.3, cz + 1.7, 2.8], [x0 + 1.95, z0 + 1.3, 2.85], [x0 + 1.95, z1 - 1.3, 2.85]]) {   // the last two over the window tables
+        mk(world, new THREE.CylinderGeometry(0.012, 0.012, H - drop - 0.1, 5), mats.darkIron, lx, (H + drop + 0.1) / 2, lz);   // rod down to the shade's crown
         mk(world, new THREE.ConeGeometry(0.2, 0.2, 14, 1, true), mats.enamel, lx, drop, lz);
+        mk(world, new THREE.CylinderGeometry(0.022, 0.022, 0.13, 8), mats.darkIron, lx, drop + 0.035, lz);   // lamp holder the bulb screws into
         mk(world, new THREE.SphereGeometry(0.078, 10, 8), mats.warmWindow, lx, drop - 0.11, lz);
         sprItem(SPR.add, sprMat(0xffb972, 0.5), lx, drop - 0.11, lz, 1.15, 1.15);
     }
@@ -6576,11 +6583,12 @@ function buildCafe() {
         plate.visible = false; plate.userData.noBake = true;
         plate.traverse(o => { o.userData.noBake = true; });
         scene.add(plate);
-        cafeTables.push({ tx, tz, sx: tx + 0.98, sz: tz, cup, plate });
+        cafeTables.push({ tx, tz, sx: tx + 0.98, sz: tz, ux: tx + 1.05, uz: tz + side * 0.6, cup, plate });   // u: where you stand up, beside the chair
     });
 
     // a potted fern by the door
     mk(world, new THREE.CylinderGeometry(0.2, 0.16, 0.34, 12), pm.pot, x0 + 0.6, 0.27, z1 - 0.6);
+    addCol(x0 + 0.6, z1 - 0.6, 0.2, 0.2);
     for (let i = 0; i < 7; i++) mk(world, new THREE.DodecahedronGeometry(rr(0.13, 0.2), 0), leafMat, x0 + 0.6 + rr(-0.16, 0.16), 0.6 + rr(0, 0.4), z1 - 0.6 + rr(-0.16, 0.16));
 
     // (roof, chimney and quoins dropped: the café now lives inside the stone building)
@@ -6613,16 +6621,16 @@ function buildCafe() {
         blob(t.tx + 1.0, t.tz, 0.8, 0.8, 0.45);
     }
     blob(x0 + 0.6, z1 - 0.6, 0.95, 0.95, 0.55);
-    band(cx, z0 + t + 0.03, W - 0.3, 0);
-    band(x1 - t - 0.03, cz, D - 0.3, -Math.PI / 2);
-    band(cx, z1 - t - 0.03, W - 0.3, Math.PI);
+    band(cx, z0 + t + 0.05, W - 0.3, 0);                                  // just in front of the 4.5 cm wainscot
+    band(x1 - t - 0.05, cz, D - 0.3, -Math.PI / 2);
+    band(cx, z1 - t - 0.05, W - 0.3, Math.PI);
 
     cafeWindowLight = new THREE.SpotLight(0xe9f0f6, 3.4, 22, 0.95, 0.75, 1.5);
-    cafeWindowLight.position.set(x0 - 1.2, 3.15, cz);
+    cafeWindowLight.position.set(x0 + 0.26, 2.6, cz);                     // just inside the glazing: it lights the room, not the façade outside
     cafeWindowLight.target.position.set(cx + 0.95, 0.05, cz - 0.3);
     cafeWindowLight.castShadow = true; cafeWindowLight.shadow.radius = 1;   // three's filter (not the soft sun one)
     cafeWindowLight.shadow.mapSize.set(1024, 1024);
-    cafeWindowLight.shadow.camera.near = 0.8; cafeWindowLight.shadow.camera.far = 22;
+    cafeWindowLight.shadow.camera.near = 0.3; cafeWindowLight.shadow.camera.far = 22;
     cafeWindowLight.shadow.bias = -0.0012; cafeWindowLight.shadow.normalBias = 0.025;
     cafeWindowLight.shadow.autoUpdate = false;   // redrawn only while you are near enough to see the café (animate)
     scene.add(cafeWindowLight); scene.add(cafeWindowLight.target);
@@ -6663,22 +6671,22 @@ function buildSky() {
     // stars (foggy night only)
     const N = 520, pos = new Float32Array(N * 3);
     for (let i = 0; i < N; i++) {
-        const th = rand() * Math.PI * 2, ph = Math.acos(rr(0.02, 0.95));
-        pos[i * 3] = Math.sin(ph) * Math.cos(th) * 330;
-        pos[i * 3 + 1] = Math.cos(ph) * 330;
-        pos[i * 3 + 2] = Math.sin(ph) * Math.sin(th) * 330;
+        const th = rand() * Math.PI * 2, ph = Math.acos(rr(0.02, 1));       // up to the zenith; beyond the far ridge, so it hides them
+        pos[i * 3] = Math.sin(ph) * Math.cos(th) * 450;
+        pos[i * 3 + 1] = Math.cos(ph) * 450;
+        pos[i * 3 + 2] = Math.sin(ph) * Math.sin(th) * 450;
     }
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    starField = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xdfe8f2, size: 1.5, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+    starField = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xdfe8f2, size: 2.05, transparent: true, opacity: 0, depthWrite: false, fog: false }));
     starField.userData.noBake = true;
     scene.add(starField);
 
     // a break in the clouds where the light comes through
     const gm = new THREE.SpriteMaterial({ map: glowTexture, color: 0xe8eef4, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-    skyGlow = new THREE.Sprite(gm); skyGlow.scale.set(190, 120, 1); scene.add(skyGlow);
+    skyGlow = new THREE.Sprite(gm); skyGlow.scale.set(279, 176, 1); scene.add(skyGlow);
     const mm = new THREE.SpriteMaterial({ map: glowTexture, color: 0xd8e4f2, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-    moonSprite = new THREE.Sprite(mm); moonSprite.scale.set(34, 34, 1); scene.add(moonSprite);
+    moonSprite = new THREE.Sprite(mm); moonSprite.scale.set(50, 50, 1); scene.add(moonSprite);
 }
 
 // ---------- life: traffic and strolling pedestrians ----------
@@ -6802,7 +6810,7 @@ const MOODS = {
         dir: 0xa8b4c4, dirInt: 0.32, hemiSky: 0x8fa0b5, hemiGround: 0x2b2f33, hemiInt: 0.48,
         halo: 0.78, pool: 0.28, win: 0.95, water: 0x18232a, exposure: 1.12, sun: [-190, 52, 150], sunSize: 0.06,
         top: 0x28313d, horizon: 0x7c6255, bottom: 0x39383a, glow: 0xe0a06a, glowOp: 0.55,
-        star: 0.12, moon: 0.25, head: 0.55, jet: 0.62, grade: 'linear-gradient(180deg,#5c7086 0%,#6a5a55 60%,#2b2b2f 100%)', gradeOp: 0.6
+        star: 0.12, moon: 0, head: 0.55, jet: 0.62, grade: 'linear-gradient(180deg,#5c7086 0%,#6a5a55 60%,#2b2b2f 100%)', gradeOp: 0.6
     },
     night: {
         sky: 0x141a22, fog: 0x161d25, density: 0.013, ambient: 0x2a3340, ambInt: 0.28,
@@ -6979,7 +6987,8 @@ function stepWalk(dt, t) {
     if (seated) {
         camY += ((player.gy + 1.14) - camY) * Math.min(1, dt * 5);
         camera.position.set(seated.eyeX, camY, seated.eyeZ);
-        camera.lookAt(seated.lookX, seated.lookY, seated.lookZ);
+        const sp = Math.cos(pitch);
+        camera.lookAt(seated.eyeX + Math.sin(yaw) * sp, camY + Math.sin(pitch), seated.eyeZ + Math.cos(yaw) * sp);
         return;
     }
     if (keys.arrowleft) yaw += 1.9 * dt;
@@ -7359,7 +7368,7 @@ function animate(ts) {
         s.position.set(u.x + WIND.x * u.drift * cyc * 4.5, u.y0 + cyc * 6.5, u.z + WIND.z * u.drift * cyc * 4.5);
         const sz = 1.2 + cyc * 4.2;
         s.scale.set(sz, sz, 1);
-        s.material.opacity = 0.13 * (1 - cyc) * (1 - cyc);
+        s.material.opacity = 0.13 * Math.min(1, cyc * 6) * (1 - cyc) * (1 - cyc);   // fades in at the pot, out as it spreads
     }
 
     // weather particles live around the camera; the breeze carries them
@@ -7393,8 +7402,8 @@ function animate(ts) {
     const fx = camera.position.x, fz = camera.position.z;
     if (skyMesh) skyMesh.position.set(fx, 0, fz);
     if (starField) starField.position.set(fx, 0, fz);
-    if (skyGlow) skyGlow.position.set(fx + SUN.x * 300, SUN.y * 300, fz + SUN.z * 300);
-    if (moonSprite) moonSprite.position.set(fx + SUN.x * 320, SUN.y * 320, fz + SUN.z * 320);
+    if (skyGlow) skyGlow.position.set(fx + SUN.x * 440, SUN.y * 440, fz + SUN.z * 440);       // beyond the far ridge (434 m): the mountains stand in front
+    if (moonSprite) moonSprite.position.set(fx + SUN.x * 440, SUN.y * 440, fz + SUN.z * 440);
     // shadows and lamp lights gather where you look: round you, or round the orbit's target
     const ox = camMode === 'orbit' ? cameraTarget.x : fx, oz = camMode === 'orbit' ? cameraTarget.z : fz;
     updateLampLights(dt, ox, oz);
