@@ -222,10 +222,14 @@ const FOOTWAYS = (() => {
 // inside footway f? (rounded corners cut away)
 function inFootway(f, x, z) {
     if (x < f.x0 || x > f.x1 || z < f.z0 || z > f.z1) return false;
-    const R = KERB_R;
-    for (const [key, cx, cz, sx, sz] of [['x0z0', f.x0 + R, f.z0 + R, -1, -1], ['x1z0', f.x1 - R, f.z0 + R, 1, -1], ['x0z1', f.x0 + R, f.z1 - R, -1, 1], ['x1z1', f.x1 - R, f.z1 - R, 1, 1]]) {
-        if (!f.rc[key]) continue;
-        if ((x - cx) * sx > 0 && (z - cz) * sz > 0 && Math.hypot(x - cx, z - cz) > R) return false;
+    const R = KERB_R, rc = f.rc;                                                       // no arrays: called per walker per frame
+    if (x < f.x0 + R) {
+        if (z < f.z0 + R && rc.x0z0 && Math.hypot(x - f.x0 - R, z - f.z0 - R) > R) return false;
+        if (z > f.z1 - R && rc.x0z1 && Math.hypot(x - f.x0 - R, z - f.z1 + R) > R) return false;
+    }
+    if (x > f.x1 - R) {
+        if (z < f.z0 + R && rc.x1z0 && Math.hypot(x - f.x1 + R, z - f.z0 - R) > R) return false;
+        if (z > f.z1 - R && rc.x1z1 && Math.hypot(x - f.x1 + R, z - f.z1 + R) > R) return false;
     }
     return true;
 }
@@ -498,6 +502,7 @@ function surfaceY(x, z) {
     const h = heightAt(x, z);
     if (h !== 0) return h;
     for (const r of ROADS) if (Math.abs((r.ax === 'x' ? z : x) - r.c) <= r.hw) return 0.05;
+    for (const f of FOOTWAYS) if (x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1) return 0.05;   // the asphalt round a rounded kerb (inside the rect, outside the footway)
     for (let i = 0; i < LANE_PTS.length - 1; i++) {
         const [ax, az] = LANE_PTS[i], [bx2, bz] = LANE_PTS[i + 1], dx = bx2 - ax, dz = bz - az;
         const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
@@ -1158,7 +1163,7 @@ function boxProjectUV(geo, tile) {
 // a neighbour's roof), 'r' ridge / hip (meets the next slope, capped by ridge tiles). The covering is a slab th thick:
 // top, underside and an end face on every e / v / p edge. UVs per slope are metres / tile, u along the eave and v up
 // the slope, so slate and tile courses always lie parallel to the eaves and never stretch.
-const _rv = new THREE.Vector3();
+const _rv = new THREE.Vector3(), _rw = new THREE.Vector3();
 function roofBuilder() {
     const P = [], U = [];
     const tri = (a, b, c, ua, ub, uc, hint) => {
@@ -1226,11 +1231,17 @@ function roofSlopes(planes, mat, o = {}) {
         }
     }
     g.add(new THREE.Mesh(bufGeo(B.P, B.U), mat));
+    // ridge / hip rolls: the half-round's crown up, set down until its edges sit on the slopes (r * pitch), at most 0.85 r
+    let tp = 0;
+    for (const pl of planes) { const [a, b, c] = pl.pts; _rv.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).cross(_rw.set(c[0] - a[0], c[1] - a[1], c[2] - a[2])); tp = Math.max(tp, Math.hypot(_rv.x, _rv.z) / Math.abs(_rv.y || 1e-6)); }
+    const sink = 0.11 * Math.min(tp, 0.85);
     for (const [a, b] of (o.ridge || [])) {
         const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L = d.length();
         const m = new THREE.Mesh(ridgeGeo(L), mat === mats.terra ? mats.ridgeClay : mats.ridgeTile);
-        m.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 0.02, (a[2] + b[2]) / 2);
-        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+        m.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - sink, (a[2] + b[2]) / 2);
+        const dir = d.normalize(), side = new THREE.Vector3(-dir.z, 0, dir.x);   // horizontal, across the ridge
+        if (side.lengthSq() < 1e-8) side.set(1, 0, 0); side.normalize();
+        m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, dir, new THREE.Vector3().crossVectors(side, dir)));
         g.add(m);
     }
     return g;
@@ -1441,7 +1452,7 @@ function addWindow(parent, x, y, z, w, h, lit, ry, simple, o = {}) {
         }
     }
     if (lit && y < 3.6) decMark(mk(g, decRing(w / 2 + 0.7, 2.3, Math.max(0.05, w / 2 - 0.3), 0.25, 0.4, 4, 12, true), decalKit().glow, 0, -y, 0.02), 'glow', true);   // light on the pavement below
-    const cz = rec ? gz - 0.05 : gz + 0.018;
+    const cz = rec ? gz - 0.003 : gz + 0.018;                                         // on the room glass (an opaque pane), behind the sash bars
     if (lit && v > 0.3) {                                                              // curtains drawn to the sides
         const cm = K.curtains[Math.floor(v * 7) % K.curtains.length];
         [-1, 1].forEach(s => mk(g, wgeo(w * 0.18, h * 0.94, 0.012), cm, s * (w / 2 - w * 0.13), 0, cz));
@@ -1497,10 +1508,10 @@ function fieldedPanel(pw, ph, frameOnly = false) {
         quad(V(-X, Y, 0), V(-X, -Y, 0), V(-x, -y, hz), V(-x, y, hz));
     }
     const A = X + m, B = Y + m;                                                        // moulding: chamfer down into the panel, square outer edge
-    quad(V(-A, -B, mz), V(A, -B, mz), V(X, -Y, 0), V(-X, -Y, 0)); quad(V(A, -B, 0), V(-A, -B, 0), V(-A, -B, mz), V(A, -B, mz));
-    quad(V(A, B, mz), V(-A, B, mz), V(-X, Y, 0), V(X, Y, 0)); quad(V(-A, B, 0), V(A, B, 0), V(A, B, mz), V(-A, B, mz));
-    quad(V(A, -B, mz), V(A, B, mz), V(X, Y, 0), V(X, -Y, 0)); quad(V(A, B, 0), V(A, -B, 0), V(A, -B, mz), V(A, B, mz));
-    quad(V(-A, B, mz), V(-A, -B, mz), V(-X, -Y, 0), V(-X, Y, 0)); quad(V(-A, -B, 0), V(-A, B, 0), V(-A, B, mz), V(-A, -B, mz));
+    quad(V(-A, -B, mz), V(A, -B, mz), V(X, -Y, 0), V(-X, -Y, 0)); quad(V(-A, -B, 0), V(A, -B, 0), V(A, -B, mz), V(-A, -B, mz));
+    quad(V(A, B, mz), V(-A, B, mz), V(-X, Y, 0), V(X, Y, 0)); quad(V(A, B, 0), V(-A, B, 0), V(-A, B, mz), V(A, B, mz));
+    quad(V(A, -B, mz), V(A, B, mz), V(X, Y, 0), V(X, -Y, 0)); quad(V(A, -B, 0), V(A, B, 0), V(A, B, mz), V(A, -B, mz));
+    quad(V(-A, B, mz), V(-A, -B, mz), V(-X, -Y, 0), V(-X, Y, 0)); quad(V(-A, B, 0), V(-A, -B, 0), V(-A, -B, mz), V(-A, B, mz));
     const g = new THREE.BufferGeometry().setFromPoints(P); g.computeVertexNormals();
     doorKit.panel.set(key, g); return g;
 }
@@ -1523,7 +1534,7 @@ function numberPlate(n) {
     }
     n = Math.max(1, Math.min(100, n | 0));
     if (doorKit.num.has(n)) return doorKit.num.get(n);
-    const g = new THREE.PlaneGeometry(0.17, 0.12), uv = g.attributes.uv, i = n - 1;
+    const g = new THREE.PlaneGeometry(0.17, 0.085), uv = g.attributes.uv, i = n - 1;   // 2:1, as its atlas cell
     const u0 = (i % 10) / 10, v1 = 1 - Math.floor(i / 10) / 10;
     for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) * 0.1, v1 - 0.1 + uv.getY(k) * 0.1);
     doorKit.num.set(n, g); return g;
@@ -1655,7 +1666,7 @@ function addDoor(parent, x, zFront, maxTop = 3.3, lampSide = 0, o = {}) {
     if (rec) decMark(mk(g, decWall(dw, 0.6, 0.5, true), decalKit().ao, 0, sh + lh, lz + 0.06), 'ao');   // the head of the opening shades the leaf
     if (leaves.length > 1) mk(g, wgeo(0.02, lh, 0.08), mats.darkIron, 0, sh + lh / 2, lz + 0.005);
     else mk(g, wgeo(0.26, 0.05, 0.02), mats.brass, 0, lockY, lz + 0.045);                                     // letter plate on the lock rail
-    if (v < 0.3 && !glazed) { const kn = mk(g, new THREE.TorusGeometry(0.06, 0.012, 5, 12), mats.brass, 0, sh + lh * 0.7, lz + 0.075); kn.rotation.x = 0.2; }
+    if (v < 0.3 && !glazed) { const kn = mk(g, new THREE.TorusGeometry(0.06, 0.012, 5, 12), mats.brass, 0, sh + lh * 0.7, lz + 0.05); kn.rotation.x = -0.1; }   // hangs against the leaf
     if (fan) {
         // fanlight over a transom: radiating glazing bars from a half-round hub
         const yb = sh + lh + 0.06, fh2 = top - yb, gz2 = lz - 0.005;
@@ -1674,10 +1685,10 @@ function addDoor(parent, x, zFront, maxTop = 3.3, lampSide = 0, o = {}) {
     });
     mk(g, wgeo(dw + 0.6, 0.18, 0.18), T, 0, top + 0.19, 0.06);
     mk(g, wgeo(dw + 0.8, 0.07, 0.26), T, 0, top + 0.315, 0.08);
-    if (v < 0.25) { const p = mk(g, K.pediment, T, 0, top + 0.35, 0.06); p.scale.set((dw + 0.7) / 2, 0.3, 0.2); }
+    if (v < 0.25 && top + 0.65 <= Math.min(S.maxTop + 0.12, S.cap || 1e9)) { const p = mk(g, K.pediment, T, 0, top + 0.35, 0.06); p.scale.set((dw + 0.7) / 2, 0.3, 0.2); }   // under the sill above / the eaves
     const side = lampSide || (v > 0.5 ? 1 : -1);
     mk(g, wgeo(0.06, 0.1, 0.03), mats.brass, -side * (dw / 2 + 0.09), sh + 1.15, 0.115);
-    mk(g, wgeo(0.18, 0.13, 0.02), K.enamel, -side * (dw / 2 + 0.36), sh + 1.7, 0.01);
+    mk(g, wgeo(0.18, 0.095, 0.02), K.enamel, -side * (dw / 2 + 0.36), sh + 1.7, 0.01);
     numberPlate(1); mk(g, numberPlate(o.num || 1 + Math.floor(hash2(v * 7.7, x * 3.1) * 98)), doorKit.plateMat, -side * (dw / 2 + 0.36), sh + 1.7, 0.0205);
     addWallLantern(g, side * (dw / 2 + 0.42), sh + lh * 0.92, 0);
     parent.add(g);
@@ -1865,9 +1876,9 @@ function addShopfront(F, s) {
         const x = s.doorSide < 0 ? U1 + 0.02 : U0 - 0.02, y = top + 0.26;
         mk(F, wgeo(0.04, 0.04, 0.7), mats.darkIron, x, y + 0.34, 0.35);
         if (kind.flag === 'cross') {
-            mk(F, wgeo(0.1, 0.56, 0.18), K.cross, x, y, 0.62); mk(F, wgeo(0.1, 0.18, 0.56), K.cross, x, y, 0.62);
+            mk(F, wgeo(0.1, 0.56, 0.18), K.cross, x, y + 0.04, 0.62); mk(F, wgeo(0.1, 0.18, 0.56), K.cross, x, y + 0.04, 0.62);   // hung from the bar
         } else {
-            for (const sy of [1, -1]) { const c = mk(F, new THREE.ConeGeometry(0.2, 0.42, 4), K.carotte, x, y + sy * 0.21, 0.62); c.rotation.x = sy > 0 ? 0 : Math.PI; c.scale.set(0.45, 1, 1); }
+            for (const sy of [1, -1]) { const c = mk(F, new THREE.ConeGeometry(0.2, 0.42, 4), K.carotte, x, y - 0.1 + sy * 0.21, 0.62); c.rotation.x = sy > 0 ? 0 : Math.PI; c.scale.set(0.45, 1, 1); }
         }
     }
     // ---- goods put out on the footway ----
@@ -1985,7 +1996,7 @@ function chimneyStack(g, x, z, y0, y1, sx, sz, mat) {
     for (let i = 0; i < n; i++) {
         const t = (i + 0.5) / n - 0.5, px = x + (along ? t * sx * 0.85 : 0), pz = z + (along ? 0 : t * sz * 0.85);
         const ph = 0.34 + hash2(px * 3.1, pz * 1.7 + y1) * 0.3, pm = mats.pots[Math.floor(hash2(pz * 2.3, px * 1.1) * 3)];
-        mk(g, new THREE.CylinderGeometry(0.095, 0.13, ph, 10), pm, px, y1 + ph / 2, pz);
+        mk(g, new THREE.CylinderGeometry(0.095, 0.13, ph + 0.08, 10), pm, px, y1 - 0.08 + (ph + 0.08) / 2, pz);   // bedded on the cap
         mk(g, new THREE.CylinderGeometry(0.115, 0.105, 0.06, 10), pm, px, y1 + ph - 0.01, pz);
         (g.userData.chimneys || (g.userData.chimneys = [])).push({ x: px, y: y1 + ph + 0.15, z: pz });
     }
@@ -1995,7 +2006,7 @@ function downpipe(f, u, yTop, out = 0.09, from = null, base = 0) {
     const M = mats.gutter;
     if (from) strut(f, [u, from[0], from[1]], [u, yTop, out + 0.02], 0.045, M, 8);    // swan neck from the gutter outlet
     bx(f, 0.24, 0.26, 0.18, M, u, yTop - 0.13, out + 0.01);
-    mk(f, new THREE.CylinderGeometry(0.045, 0.045, yTop - 0.4, 8), M, u, (yTop - 0.26 + 0.14) / 2, out);
+    mk(f, new THREE.CylinderGeometry(0.045, 0.045, yTop - 0.46 - base, 8), M, u, (yTop - 0.26 + base + 0.2) / 2, out);   // down to the shoe
     for (let y = 1.4; y < yTop - 0.6; y += 1.8) bx(f, 0.11, 0.04, 0.06, M, u, y, out - 0.04);   // brackets
     strut(f, [u, base + 0.2, out], [u, base + 0.05, out + 0.18], 0.045, M, 8);   // shoe just above the ground it drains onto
 }
@@ -2060,7 +2071,7 @@ function buildHouse(o) {
     for (let f = 0; f < floors; f++) for (let c = 0; c < cols; c++) {
         const x = -w / 2 + (w / cols) * (c + 0.5);
         if (f === 0 && c === doorCol) {
-            door = doorSpec(x, 0.8 + fh * 1.5 - wh / 2 - 0.25);
+            door = doorSpec(x, 0.8 + fh * 1.5 - wh / 2 - 0.25); door.cap = h - 0.1;     // a pediment never reaches into the eaves
             holes.F.push([x - door.dw / 2, door.sh, x + door.dw / 2, door.top]);
             continue;
         }
@@ -2209,8 +2220,9 @@ function buildHouse(o) {
         if (!sideR) vc.push(w / 2 - 0.16); if (!sideL) vc.push(-w / 2 + 0.16);
         if (vc.length) downpipe(F, pipeAt(vc), h + 0.2, 0.09, null, gb);           // hopper above the string course
         // an open side eave has its own gutter: a pipe down the back corner of that end wall
-        if (sideR) downpipe(R, d / 2 - 0.75, h - 0.3 * k - 0.05, 0.09, null, gb);
-        if (sideL) downpipe(L, -(d / 2 - 0.75), h - 0.3 * k - 0.05, 0.09, null, gb);
+        const gsw = [h - 0.3 * k - 0.06, 0.34];                                        // swan neck from that gutter (0.34 out)
+        if (sideR) downpipe(R, d / 2 - 0.75, h - 0.3 * k - 0.45, 0.09, gsw, gb);
+        if (sideL) downpipe(L, -(d / 2 - 0.75), h - 0.3 * k - 0.45, 0.09, gsw, gb);
         // stack on the left wall about a third of the way back, standing on this house's side of it (not over the neighbour)
         const sh = Math.max(rise * 0.55 + 1.0, 1.6);
         chimneyStack(g, -w / 2 + (sideL ? 0.48 : 0.56), -d * 0.2, h - 0.6, h + sh, sideL ? 0.9 : 1.1, 0.62, o.chimney || mats.chimneyBrick);
@@ -2412,7 +2424,7 @@ function buildMedievalCorner(cx, cz, rot) {
     // downpipes from the eaves gutters at the ends of each street front
     for (const [u, z, ry] of [[-9.8, FZ, 0], [9.8, FZ, 0], [-9.8, -7.3, Math.PI]]) {
         const f = new THREE.Group(); f.position.set(ry ? -u : u, 0, z); f.rotation.y = ry; g.add(f);
-        downpipe(f, 0, H - 0.05, 0.09, null, z < 0 ? PAVE : 0);
+        if (z < 0) downpipe(f, 0, H - 0.05, 0.09, null, PAVE); else downpipe(f, 0, H - 0.9, 0.09, [H - 0.49, 0.54], 0);   // swan neck from the eaves gutter
     }
 
     // ---- courtyard enclosure on S2: garden wall with a closed carriage gate ----
@@ -2516,7 +2528,7 @@ function buildVilla(cx, cz, rot) {
     addDoor(g, 0.6, D / 2, 3.3, 1, { spec: ds, base: 0 });
     for (const [u, z, ry] of [[W / 2 - 0.15, D / 2, 0], [-(W / 2 - 0.15), -D / 2, Math.PI], [W / 2 - 0.15, -D / 2, Math.PI]]) {
         const f = new THREE.Group(); f.position.set(ry ? -u : u, 0, z); f.rotation.y = ry; g.add(f);
-        downpipe(f, 0, H - 0.05, 0.09, null, 0);
+        downpipe(f, 0, H - 0.6, 0.09, [H - 0.16, 0.49], 0);                             // swan neck from the eaves gutter
     }
     bx(g, 1.0, 3.2, 1.0, mats.darkBrick, 3.2, H + 2.4, -2);
     bx(g, 1.2, 0.14, 1.2, mats.whiteTrim, 3.2, H + 4.05, -2);
@@ -2674,7 +2686,7 @@ function lampParts() {
     lampKit.glassMat = new THREE.MeshStandardMaterial({ color: 0xf2e7d4, emissive: 0xffb062, emissiveIntensity: 0.25, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide });
     lampKit.post = new Map();
     // avenue lantern: bell shade over a frosted glass bowl (origin at the arm end)
-    lampKit.shade = mergeColored([[lathe([[0.03, 0.02], [0.03, -0.04], [0.1, -0.08], [0.24, -0.17], [0.33, -0.24], [0.345, -0.27], [0.33, -0.27], [0.02, -0.12]], 20), 0x1b2e24],
+    lampKit.shade = mergeColored([[lathe([[0.02, -0.12], [0.33, -0.27], [0.345, -0.27], [0.33, -0.24], [0.24, -0.17], [0.1, -0.08], [0.03, -0.04], [0.03, 0.02]], 20), 0x1b2e24],
         [lathe([[0.025, 0.0], [0.045, 0.02], [0.045, 0.08], [0.0, 0.08]], 10), 0x1b2e24]]);
     lampKit.bowl = mergeColored([[lathe([[0.3, -0.26], [0.29, -0.31], [0.24, -0.38], [0.15, -0.43], [0.05, -0.455], [0.0, -0.46]], 20), 0xffffff]]);
     return lampKit;
@@ -2989,7 +3001,7 @@ function torsoParts(P, look, hem, y0 = 0) {
     const dk = shade(look.coat, 0.55);
     const rAt = y => { for (let i = 0; i < K.prof.length - 1; i++) { const [r, a] = K.prof[i], [r2, b] = K.prof[i + 1]; if (y >= a && y <= b) return r + (r2 - r) * (y - a) / (b - a); } return 0.2; };
     for (let y = Math.max(hem + 0.12, 0.78); y < 1.33; y += 0.15) P.push([pPart(new THREE.SphereGeometry(0.011, 6, 4), 0, y - y0, rAt(y) * 0.64 + 0.003), dk]);
-    if (hem < 0.8) [-1, 1].forEach(s => P.push([pPart(new THREE.BoxGeometry(0.12, 0.035, 0.012), s * 0.115, 0.88 - y0, rAt(0.88) * 0.64 * Math.cos(0.55) + 0.006, -0.05, s * 0.5, 0), shade(look.coat, 0.85)]));
+    if (hem < 0.8) [-1, 1].forEach(s => P.push([pPart(new THREE.BoxGeometry(0.12, 0.035, 0.012), s * 0.115, 0.88 - y0, rAt(0.88) * 0.64 * Math.cos(0.55) - 0.015, -0.05, s * 0.5, 0), shade(look.coat, 0.85)]));
     P.push([pPart(new THREE.TorusGeometry(0.072, 0.024, 6, 18), 0, 1.474 - y0, -0.006, Math.PI / 2 - 0.22, 0, 0, 1, 0.92, 1), shade(look.coat, 0.9)]);   // collar, higher at the back
     if (look.scarf) {
         P.push([pPart(new THREE.TorusGeometry(0.06, 0.03, 6, 16), 0, 1.5 - y0, 0, Math.PI / 2, 0, 0, 1, 0.9, 1), look.scarf]);
@@ -3017,7 +3029,7 @@ function umbrellaParts(P, look, len) {
     for (let i = 0; i < TS; i++) for (let j = 0; j < AS; j++) {
         const t0 = i / TS, t1 = (i + 1) / TS, a0 = j / AS * Math.PI * 2, a1 = (j + 1) / AS * Math.PI * 2;
         const A = pt(t0, a0), B = pt(t1, a0), C = pt(t1, a1), Dd = pt(t0, a1);
-        tris.push([A, C, B], [A, Dd, C]);
+        tris.push([A, B, C], [A, C, Dd]);                                              // wound to face up (the top colour)
     }
     const top = [], bot = [];
     for (const [a, b, c] of tris) { top.push(...a, ...b, ...c); bot.push(...a, ...c, ...b); }
@@ -3761,14 +3773,14 @@ function createCar(x, z, ry, color, simple = false, type) {
         bx(g, 0.12, 0.075, 0.03, K.black, x0 - 0.02, yb + 0.035, s * (hw + 0.004), 1);                 // sail on the door
         strut(g, [x0 - 0.03, yb + 0.06, s * (hw + 0.01)], [x0 - 0.04, yb + 0.09, s * (hw + 0.05)], 0.014, K.black, 5);
         mk(g, K.mirror, K.black, x0 - 0.04, yb + 0.1, s * (hw + 0.135));
-        mk(g, new THREE.PlaneGeometry(0.17, 0.08).rotateY(-Math.PI / 2), mats.darkWindow, x0 - 0.087, yb + 0.1, s * (hw + 0.135));
+        mk(g, new THREE.PlaneGeometry(0.17, 0.08).rotateY(-Math.PI / 2), mats.darkWindow, x0 - 0.0815, yb + 0.1, s * (hw + 0.135));
         const xh = T.doors[1] + 0.16;
         mk(g, new THREE.BoxGeometry(0.16, 0.035, 0.03), K.black, xh, top(xh) - 0.09, s * (carHalfW(T, xh) * carSide(0.82) + 0.01));
     }
     const pf = mk(g, new THREE.PlaneGeometry(0.52, 0.11), plateMat(), T.L / 2 + 0.05, 0.34, 0); pf.rotation.y = Math.PI / 2;
     const pr = mk(g, new THREE.PlaneGeometry(0.52, 0.11), plateMat(), -T.L / 2 - 0.004, (T.lamps.ty[0] + 0.46) / 2 + 0.02, 0); pr.rotation.y = -Math.PI / 2;
     const ex = mk(g, new THREE.CylinderGeometry(0.028, 0.028, 0.22, 8), K.steel, -T.L / 2 + 0.05, 0.23, 0.42); ex.rotation.z = Math.PI / 2;
-    if (v > 0.5) strut(g, [T.ghX[1] + 0.3, top(T.ghX[1] + 0.3) + 0.4, -0.5], [T.ghX[1] + 0.25, top(T.ghX[1] + 0.3) + 0.95, -0.5], 0.004, K.black, 3);
+    if (v > 0.5) { const ap = S.chart.at(S.chart.aOf(T.roofR + 0.15), 0.45, -1).p; strut(g, [ap.x, ap.y - 0.01, ap.z], [ap.x - 0.05, ap.y + 0.54, ap.z], 0.004, K.black, 3); }   // aerial on the roof panel
     if (simple) {
         const D = [];
         driverParts(D, Math.floor(v * 97) + 1, CB.H, 0.4, CB.W);          // a driver at the wheel of a car on the move
@@ -3826,8 +3838,7 @@ function createBoat(x, z, hullHex, cabinHex, moor = [], side = 1) {
     const deck = hullLayer(hullShape(0.96), 0.04, 0.88, false); boxProjectUV(deck, 2); mk(g, deck, mats.oak);
     // portholes in the bow topsides
     for (const px of [0.9, 1.7]) for (const s of [-1, 1]) {
-        const p = mk(g, new THREE.TorusGeometry(0.07, 0.016, 5, 14), mats.brass, px, 0.62, s * 1.135); mk(g, new THREE.CircleGeometry(0.065, 12), mats.darkWindow, px, 0.62, s * 1.13).rotation.y = s > 0 ? 0 : Math.PI;
-        p.rotation.y = 0;
+        mk(g, new THREE.TorusGeometry(0.07, 0.016, 5, 14), mats.brass, px, 0.62, s * 1.135); mk(g, new THREE.CircleGeometry(0.065, 12), mats.darkWindow, px, 0.62, s * 1.134).rotation.y = s > 0 ? 0 : Math.PI;
     }
     // cabin with framed windows on both sides and in front, a door aft
     bx(g, 3.2, 0.95, 1.8, cab, -1.0, 1.39, 0);
@@ -5088,8 +5099,9 @@ function stepSplashes(dt) {
         }
         const k = Math.min(S.F - 1, Math.floor(p.t / L * S.F)), v0 = 1 - (k + 1) / S.F, v1 = 1 - k / S.F, q = 0.16, o = i * 18;
         const X0 = p.x - q, X1 = p.x + q, Z0 = p.z - q, Z1 = p.z + q, y = p.y;
-        pos.set([X0, y, Z0, X1, y, Z1, X1, y, Z0, X0, y, Z0, X0, y, Z1, X1, y, Z1], o);
-        uv.set([0, v1, 1, v0, 1, v1, 0, v1, 0, v0, 1, v0], i * 12);
+        pos[o] = X0; pos[o + 1] = y; pos[o + 2] = Z0; pos[o + 3] = X1; pos[o + 4] = y; pos[o + 5] = Z1; pos[o + 6] = X1; pos[o + 7] = y; pos[o + 8] = Z0;   // by index: no arrays per frame
+        pos[o + 9] = X0; pos[o + 10] = y; pos[o + 11] = Z0; pos[o + 12] = X0; pos[o + 13] = y; pos[o + 14] = Z1; pos[o + 15] = X1; pos[o + 16] = y; pos[o + 17] = Z1;
+        const u = i * 12; uv[u] = 0; uv[u + 1] = v1; uv[u + 2] = 1; uv[u + 3] = v0; uv[u + 4] = 1; uv[u + 5] = v1; uv[u + 6] = 0; uv[u + 7] = v1; uv[u + 8] = 0; uv[u + 9] = v0; uv[u + 10] = 1; uv[u + 11] = v0;
     }
     S.m.geometry.attributes.position.needsUpdate = true; S.m.geometry.attributes.uv.needsUpdate = true;
 }
@@ -5449,7 +5461,7 @@ function spanSphere(P, start, count) {
 // Every other frame the copy is laid back (colour and depth) and only what moves (layer 1: traffic, walkers) is drawn
 // on top, depth-tested against it, so a car still hides behind a house's shadow. Needs depth writes from a shader
 // (WebGL2 or EXT_frag_depth); without them every caster is drawn every frame as before.
-const SHC = { on: false, dirty: true, key: '', sun: '', pos: null, next: null, K: 4, back: null, others: null, cafe: false, keep: false, rt: null, quad: null, copy: null, put: null };
+const SHC = { on: false, dirty: true, cafeOnly: false, ka: NaN, kb: NaN, kc: NaN, sx: NaN, sy: NaN, sz: NaN, pos: null, next: null, K: 4, back: null, others: null, cafe: false, keep: false, rt: null, quad: null, copy: null, put: null };
 function shadowStandIns() {
     if (SHADOW.on || !renderer) return;
     SHADOW.on = true;
@@ -5482,10 +5494,14 @@ function shadowStandIns() {
             sun.needsUpdate = true; if (cafe) cafe.needsUpdate = SHC.cafe;
             cam.layers.mask = 1 << 2; render.call(this, lights, scn, cam);
             SHC.copy.uniforms.tMap.value = sun.map.texture; blit(SHC.rt, SHC.copy, cam);
-            SHC.dirty = false;
+            SHC.dirty = false; SHC.cafeOnly = false;
             renderer.setRenderTarget(sun.map);
         } else {
             if (SHC.next) shcSlice(this, render, lights, scn, cam, blit);
+            if (SHC.cafeOnly) {                                // arriving near the café: its light's map alone, not the town's
+                SHC.cafeOnly = false;
+                if (cafe) { sun.needsUpdate = false; cafe.needsUpdate = true; cam.layers.mask = 1 << 2; render.call(this, lights, scn, cam); cam.layers.mask = mask; }
+            }
             // the copy laid back: cleared first (so the GPU starts the map in its tile memory instead of loading the
             // last frame's from memory), and left bound for what moves: the whole map is one render pass
             renderer.setRenderTarget(sun.map); renderer.state.buffers.depth.setMask(true); renderer.clear();   // (a clear obeys the depth write switch)
@@ -5528,7 +5544,7 @@ function shcSlice(sm, render, lights, scn, cam, blit) {
     if (++N.k < K) { dirLight.position.copy(_shp); dirLight.target.position.copy(_sht); }
     else {                                                                    // done: it is the town's map now
         SHC.copy.uniforms.tMap.value = SHC.back.texture; blit(SHC.rt, SHC.copy, cam);
-        SHC.key = N.key; SHC.pos.copy(N.pos); SHC.next = null;
+        SHC.ka = N.ka; SHC.kb = N.kb; SHC.kc = N.kc; SHC.pos.copy(N.pos); SHC.next = null;
         dirLight.target.position.copy(SHC.pos); dirLight.position.copy(SHC.pos).addScaledVector(SUN, 100);
     }
     dirLight.updateMatrixWorld(); dirLight.target.updateMatrixWorld();
@@ -5719,6 +5735,9 @@ function cullInit() {
         geo.drawRange.start = 0; geo.drawRange.count = 0; CULL.list.length = 0;
     };
     scene.add(hook);
+    // what moves (traffic, walkers) is drawn after the queries, so a car that stops in front of you never hides the
+    // town behind it for the frames after it drives on (same depth test: the picture is unchanged)
+    scene.traverse(o => { if (!o.isMesh || [].concat(o.material).some(m => m && m.transparent)) return; for (let q = o; q; q = q.parent) if (q.userData.dyn) { o.renderOrder = 1e9 + 1; break; } });
 }
 function cullAsk(a, max, r) {
     const n = Math.min(a.length, max);
@@ -5729,6 +5748,7 @@ function cullAsk(a, max, r) {
 // before each frame: read the answers, decide what is drawn, list the cells to ask
 function cullUpdate(cam) {
     if (!CULL.on) return;
+    cam.updateMatrixWorld();                                           // this frame's view (render refreshes it only later)
     const F = ++CULL.F, gl = CULL.gl, cs = CULL.cells, fr = CULL.fr, p = cam.position;
     CULL.list.length = 0;                                              // (a frame that was not drawn asked nothing)
     fr.setFromProjectionMatrix(CULL.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
@@ -6896,10 +6916,10 @@ function teleport(key) {
     const v = VIEWPOINTS[key]; if (!v) return;
     seated = null; currentView = key;
     if (cafeOpen) closeCafe();
+    if (camMode === 'cinema') setCameraMode('walk');
     const p = findValid(v.x, v.z);
     player.x = p.x; player.z = p.z; player.gy = heightAt(p.x, p.z);
     camY = player.gy + 1.7;
-    if (camMode === 'cinema') setCameraMode('walk');
     camera.position.set(player.x, camY, player.z);
     setLookDir(v.look[0] - player.x, v.look[1] - camY, v.look[2] - player.z);
     if (camMode === 'orbit') {
@@ -6916,7 +6936,8 @@ function syncOrbit() {
     orbit.theta = Math.atan2(o.x, o.z);
 }
 function setCameraMode(mode) {
-    if (mode !== 'walk') seated = null;
+    if (mode !== 'walk') { seated = null; if (cafeOpen) closeCafe(); }
+    if (mode === 'cinema' && camMode === 'walk') { const cp = Math.cos(pitch); cameraTarget.set(camera.position.x + Math.sin(yaw) * cp * 12, camera.position.y + Math.sin(pitch) * 12, camera.position.z + Math.cos(yaw) * cp * 12); }
     const prevMode = camMode;
     if (mode === 'orbit' && prevMode !== 'orbit') {
         const f = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
@@ -7056,7 +7077,7 @@ function setupEvents() {
     document.querySelectorAll('.mood-btn').forEach(b => b.addEventListener('click', () => applyMood(b.dataset.mood)));
     const fs = document.getElementById('fogSlider'), fl = document.getElementById('fogValLabel');
     fl.textContent = fogLabel(parseFloat(fs.value));
-    fs.addEventListener('input', e => { const v = parseFloat(e.target.value); scene.fog.density = v; fl.textContent = fogLabel(v); });
+    fs.addEventListener('input', e => { const v = parseFloat(e.target.value); scene.fog.density = v; if (LFX.cone) LFX.cone.uniforms.uFog.value = v; fl.textContent = fogLabel(v); });
     const rb = document.getElementById('rainToggle');
     rb.addEventListener('click', () => {
         weatherOn = !weatherOn; rainSystem.visible = weatherOn; mistSprites.forEach(s => s.visible = weatherOn); skyMood();
@@ -7180,16 +7201,16 @@ function shadowFollow(fx, fz) {
     _sx.set(0, 1, 0).cross(SUN).normalize(); _sy.copy(SUN).cross(_sx);              // the light's right and up
     const a = Math.round((fx * _sx.x + fz * _sx.z) / G) * G, b = Math.round((fx * _sy.x + fz * _sy.z) / G) * G;
     const c = Math.round((fx * SUN.x + fz * SUN.z) / G) * G;
-    const key = a + ',' + b + ',' + c, sk = SUN.x + ',' + SUN.y + ',' + SUN.z;
+    const sunCh = SUN.x !== SHC.sx || SUN.y !== SHC.sy || SUN.z !== SHC.sz, same = a === SHC.ka && b === SHC.kb && c === SHC.kc;   // numbers, not strings: no garbage per frame
     _sc.copy(_sx).multiplyScalar(a).addScaledVector(_sy, b).addScaledVector(SUN, c);
     if (!SHC.pos) SHC.pos = new THREE.Vector3();
     // a new sun, a first frame, a jump, or no cache: drawn at once; a step while walking: drawn over the next frames
     const far = (fx - SHC.pos.x) ** 2 + (fz - SHC.pos.z) ** 2 > 18 * 18;
-    if (sk !== SHC.sun || SHC.key === '' || far || !SHC.on) {
-        if (sk !== SHC.sun || key !== SHC.key) { SHC.sun = sk; SHC.key = key; SHC.pos.copy(_sc); SHC.dirty = true; }
+    if (sunCh || Number.isNaN(SHC.ka) || far || !SHC.on) {
+        if (sunCh || !same) { SHC.sx = SUN.x; SHC.sy = SUN.y; SHC.sz = SUN.z; SHC.ka = a; SHC.kb = b; SHC.kc = c; SHC.pos.copy(_sc); SHC.dirty = true; }
         SHC.next = null;
-    } else if (key === SHC.key) SHC.next = null;                       // back in the window it has
-    else if (!SHC.next || SHC.next.key !== key) SHC.next = { key, pos: _sc.clone(), k: 0 };
+    } else if (same) SHC.next = null;                                  // back in the window it has
+    else if (!SHC.next || SHC.next.ka !== a || SHC.next.kb !== b || SHC.next.kc !== c) SHC.next = { ka: a, kb: b, kc: c, pos: _sc.clone(), k: 0 };
     dirLight.target.position.copy(SHC.pos); dirLight.position.copy(SHC.pos).addScaledVector(SUN, 100);
 }
 // The four lamp lights go to the lamps nearest you. A light only moves when another lamp is clearly nearer
@@ -7218,7 +7239,8 @@ function updateLampLights(dt) {
     }
     for (const l of lampLights) {
         const u = l.userData, cur = u.next || u.spot;
-        if (cur && lampNear.indexOf(cur) < lampLights.length) continue;                 // still one of the nearest
+        const ix = cur ? lampNear.indexOf(cur) : -1;
+        if (ix >= 0 && ix < lampLights.length) continue;                                 // still one of the nearest
         const n = want.shift(); if (!n) continue;
         if (cur && d2(n) > d2(cur) * 0.7) continue;                                      // not clearly nearer: stay
         if (!u.spot) { u.spot = n; l.position.set(n.x, n.y - 0.4, n.z); } else u.next = n;
@@ -7259,18 +7281,24 @@ function governor(dt, t) {
 // Frame pacing on 120 Hz screens (ProMotion Macs in Chrome, iPad Pro): the browser calls for a frame every 8.3 ms. Where
 // the town cannot be drawn that fast, frames land unevenly (8 and 17 ms mixed: judder). After three seconds of
 // missing the refresh it draws every other one instead: an even 60.
-const PACE = { last: 0, v: 1e9, half: false, skip: false, t0: 0, n: 0, bad: 0 };
+const PACE = { last: 0, v: 1e9, h: new Float32Array(32), srt: new Float32Array(32), i: 0, half: false, halfAt: 0, skip: false, t0: 0, n: 0, bad: 0 };
 function pace(ts) {
     const d = PACE.last ? ts - PACE.last : 0; PACE.last = ts;
-    if (d > 0 && d < 40) PACE.v = Math.min(PACE.v * 1.002, d);               // the refresh: the shortest interval seen
-    if (PACE.half) return (PACE.skip = !PACE.skip);
-    if (PACE.v > 10) return false;                                             // 60-90 Hz: every refresh
+    if (d > 0 && d < 40) {                                                     // the refresh: the low quartile of the last 32 intervals
+        PACE.h[PACE.i++ & 31] = d;                                             // (one stray short stamp, as WebKit gives, does not count)
+        if (PACE.i >= 32 && (PACE.i & 7) === 0) { PACE.srt.set(PACE.h); PACE.srt.sort(); PACE.v = PACE.srt[8]; }
+    }
+    if (PACE.v > 10) { PACE.half = false; PACE.bad = 0; PACE.t0 = 0; return false; }   // 60-90 Hz: every refresh
+    if (PACE.half) {
+        if (ts - PACE.halfAt < 20000) return (PACE.skip = !PACE.skip);
+        PACE.half = false; PACE.bad = 2; PACE.t0 = ts; PACE.n = 0;            // every 20 s a second at full rate: does it keep up now?
+    }
     if (!PACE.t0) PACE.t0 = ts;
     PACE.n++;
     if (ts - PACE.t0 >= 1000) {
         const m = (ts - PACE.t0) / PACE.n;                                     // how often a frame was drawn
         PACE.bad = m > PACE.v * 1.35 ? PACE.bad + 1 : 0; PACE.t0 = ts; PACE.n = 0;
-        if (PACE.bad >= 3) PACE.half = true;
+        if (PACE.bad >= 3) { PACE.half = true; PACE.halfAt = ts; }
     }
     return false;
 }
@@ -7347,14 +7375,18 @@ function animate(ts) {
 
     // the shadow camera follows the viewer in whole shadow-map texels (in the light's own frame), so edges stay still
     shadowFollow(fx, fz);
-    if (cafeWindowLight) { const near = Math.hypot(fx - CAFE.cx, fz - CAFE.cz) < 45; if (near && !SHC.cafe) SHC.dirty = true; SHC.cafe = near; }   // its shadows are static: drawn on arrival
+    if (cafeWindowLight) { const near = Math.hypot(fx - CAFE.cx, fz - CAFE.cz) < (SHC.cafe ? 50 : 45); if (near && !SHC.cafe) SHC.cafeOnly = true; SHC.cafe = near; }   // its shadows are static: only its own map drawn on arrival
 
     cullUpdate(camera);
     sprFlush(SPR.add, camera); sprFlush(SPR.soft, camera);
     renderer.render(scene, camera);
 }
 
-window.addEventListener('load', () => requestAnimationFrame(() => setTimeout(init, 60)));
+// the shop signs are painted on canvases in the web font: wait for it (at most 2.5 s, offline it just fails) so they do not bake in Georgia
+window.addEventListener('load', () => {
+    const f = document.fonts && document.fonts.load ? document.fonts.load("600 72px 'Cormorant Garamond'").catch(() => {}) : null;
+    Promise.race([f, new Promise(r => setTimeout(r, 2500))]).then(() => requestAnimationFrame(() => setTimeout(init, 60)));
+});
 </script>
 </body>
 </html>
