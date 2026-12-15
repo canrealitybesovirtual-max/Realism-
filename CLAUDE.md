@@ -4303,3 +4303,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Studio Photo Bloch (fontaine-n.1): portraits in frames, print counter, studio with a painted backdrop and posing stool (new 'backdrop') and a bellows camera on a tripod (new 'camera').
 - Primeur Weiss (marche-e.0): crates of fruit and vegetables on three sides, sacks, counter with scale.
 - Poissonnerie du Rhin (marche-e.6): river fish, salmon steaks and mussels on crushed ice under the glass (glass goods 'fish'), block, tiles to 2 m.
+- Graineterie Fritsch (marche-e.7): sacks of grain and bulbs, seed packets, staging of flowers, counter with scale. Every shopfront in the town now has an interior.

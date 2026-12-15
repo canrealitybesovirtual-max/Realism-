@@ -345,6 +345,7 @@ export const DOORS = [
   { id: 'photo', name: "Photographe", p: [-41.4, -55], n: S, kind: 'shop' },
   { id: 'primeur', name: "Primeur (greengrocer)", p: [104, -119.5], n: Wd, kind: 'shop' },
   { id: 'poissonnerie', name: "Poissonnerie", p: [104, -72.5], n: Wd, kind: 'shop' },
+  { id: 'graineterie', name: "Graineterie (seeds and garden)", p: [104, -64.9], n: Wd, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -1292,6 +1293,20 @@ INTERIORS.push({
     { k: 'frame', s: -3.44, d: 2.4, y: 1.5, w: 1.2, h: 0.8, face: '+s', pic: 'harbour' },
   ],
 });
+// The seed and garden shop on the market square: sacks of grain and bulbs, tins and packets of seeds, staging of autumn chrysanthemums and young plants, the counter with its scale.
+INTERIORS.push({
+  id: 'graineterie', type: 'shop', plot: 'marche-e.7', door: 'graineterie', name: "Graineterie Fritsch", wall: 0.3, hinge: -1, back: 7.5, floor: 'i_boards', floorTint: [0.8, 0.74, 0.64], wallCol: '#dfe2cc', ceilCol: '#ebe8d8', wainscot: 1.0, panel: [1.0, 1.1, 0.85], beams: { step: 1.1, w: 0.16, h: 0.18 }, lampKind: 'shade', lampDrop: 0.8, lampK: 0.55,
+  lamps: [[-1.4, 2.0], [1.4, 2.0], [0, 4.8]],
+  doors: [{ wall: 'back', s: -2.4, w: 0.9, h: 2.05, sign: 'RESERVE' }],
+  fit: [
+    { k: 'staging', s: 3.0, d: 3.0, w: 2.6, dp: 0.9, h: 0.95, face: '-s', tiers: 3 },
+    { k: 'sacks', s: -2.7, d: 1.2, w: 1.1, dp: 0.6, h: 0.6, face: '+s' },
+    { k: 'sacks', s: -2.7, d: 2.6, w: 1.1, dp: 0.6, h: 0.6, face: '+s' },
+    { k: 'shelves', s: -3.38, d: 4.4, w: 2.2, dp: 0.42, h: 2.2, face: '+s', levels: 5, goods: 'tabac' },
+    { k: 'counter', s: 0.8, d: 5.6, w: 2.6, dp: 0.65, h: 0.95, face: '-d', top: 'oak', col: '#5a6a3a', on: [['scale', -0.6], ['paper', 0.3], ['till', 1.0]] },
+    { k: 'shelves', s: 1.0, d: 7.3, w: 3.0, dp: 0.36, h: 2.0, face: '-d', levels: 4, goods: 'hardware' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1386,6 +1401,7 @@ export const SHOPS = {
   photo: { keeper: 'Monsieur Bloch', title: 'Studio Photo Bloch', hours: [[9.5, 12], [14, 19]], sat: [[9.5, 18]], list: [['PHOTO IDENTITE', '10,00'], ['TIRAGE 10X15', '0,40'], ['PORTRAIT', '45,00'], ['CADRE', '12,00'], ['PELLICULE', '14,00']], col: '#2a2a2a', apron: '#2a2a2a', hair: '#5a4a3a', woman: false },
   primeur: { keeper: 'Monsieur Weiss', title: 'Primeur Weiss', hours: [[8, 12.5], [15, 19]], sat: [[7.5, 13]], sun: [[8.5, 12]], list: [['POMMES 1KG', '2,90'], ['POIRES 1KG', '3,40'], ['RAISIN 500G', '3,20'], ['COURGE', '2,50'], ['POMMES DE TERRE 2KG', '3,00'], ['CHAMPIGNONS', '4,80']], col: '#4a6a3a', apron: '#4a6a3a', hair: '#8a8a86', woman: false },
   poissonnerie: { keeper: 'Madame Roth', title: 'Poissonnerie du Rhin', hours: [[8, 12.5], [15.5, 19]], sat: [[7.5, 13]], list: [['TRUITE', '7,50'], ['FILET DE SANDRE', '9,80'], ['MOULES 1KG', '6,50'], ['SAUMON 200G', '8,90'], ['CARPE FRITE', '7,00']], col: '#f2f4f4', apron: '#2a4a7a', hair: '#a8742e', woman: true },
+  graineterie: { keeper: 'Monsieur Fritsch', title: 'Graineterie Fritsch', hours: [[8.5, 12], [14, 18.5]], sat: [[8, 12.5]], list: [['GRAINES', '2,20'], ['BULBES TULIPES', '6,50'], ['TERREAU 20L', '7,90'], ['CHRYSANTHEME', '8,50'], ['GANTS DE JARDIN', '9,00'], ['FICELLE', '2,80']], col: '#5a6a3a', apron: '#5a6a3a', hair: '#c8c8c4', woman: false },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 
