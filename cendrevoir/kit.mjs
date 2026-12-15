@@ -171,7 +171,7 @@ export function buildHouses(A, cols, plots, doors, H) {
     if (!p.out) faces[0].front = faces[0].exposed;
     const roofT = p.roof, gableFront = roofT === 'gableFront', jet = (K.jetty && p.style === 'house' && r() < K.timber && levels.length > 1) ? K.jetty : 0;
     const timber = jet > 0 && wall === 'plaster';
-    const jetty = timber ? jet : 0;
+    const jetty = timber ? jet : 0; p.jetty = jetty;                                            /* read by clutter.mjs (wall lanterns hang clear of a jettied upper floor) */
     // the roof's rise (capped as the old blockout did: 9 m gables, 8 m hips)
     const tan0 = Math.tan(p.pitch * Math.PI / 180);
     const span = roofT === 'gable' ? p.hd + jetty / 2 : roofT === 'gableFront' ? p.hw : roofT === 'hip' ? Math.min(p.hw, p.hd + jetty / 2) : 0;

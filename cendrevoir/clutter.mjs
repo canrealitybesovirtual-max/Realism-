@@ -618,6 +618,24 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     if (ivGeo.length > n0) ivy.push([x, sd, +W.toFixed(1)]);
   }
   if (ivGeo.length) { const im2 = new THREE.Mesh(mergeGeometries(ivGeo), new THREE.MeshLambertMaterial({ map: ivTex, alphaTest: 0.5, side: THREE.DoubleSide })); im2.receiveShadow = true; scene.add(im2); }
+
+  // ------------------------------------------------ wall-bracket street lanterns along the streets and lanes that had none
+  // The town's lantern on a wrought-iron console 4 m up, 0.75 m out from a facade, every 15-19 m alternating sides, between
+  // the first-floor windows; pushed into P.LAMPS (kind 'console') so they light at dusk with pools, halos and real light.
+  const consoles = [];
+  for (const w of (P.WAYS ?? []).filter(w => ['street', 'lane', 'alley'].includes(w.kind) && w.name)) {
+    for (let si = 0; si + 1 < w.pts.length; si++) { const [ax, az] = w.pts[si], [bx, bz] = w.pts[si + 1], L = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L;
+      for (let at = 7, k = 0; at < L - 4; at += 15 + hs(at, ax) * 4, k++) { const sd = (k + si) % 2 ? 1 : -1, nx = -tz * sd, nz = tx * sd;
+        let done = false;
+        for (const shift of [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.2, -1.2, 1.5, -1.5, 1.8, -1.8, 2.1, -2.1, 2.4, -2.4]) { if (done) break; const cx = ax + tx * (at + shift), cz = az + tz * (at + shift);
+          let f = null; for (let t = w.w / 2 - 0.6; t < w.w / 2 + 3; t += 0.1) { const x = cx + nx * t, z = cz + nz * t, pl = PL.find(q => P.inObb(q, x, z)); if (pl) { f = { x: cx + nx * (t - 0.05), z: cz + nz * (t - 0.05), pl }; break; } }
+          if (!f || (f.pl.eaves ?? 9) < 5.4 || f.pl.church || f.pl.landmark) continue;
+          const y0 = P.terrainY(f.x, f.z), clash = wins.some(wn => { const ys = wn.q.map(v => v[1]); if (Math.min(...ys) > y0 + 5.1 || Math.max(...ys) < y0 + 3.4) return false;
+            const off = wn.q.map(v => (v[0] - f.x) * nx + (v[2] - f.z) * nz); if (Math.min(...off.map(Math.abs)) > 0.7) return false;   // a window on this facade at bracket height
+            const ss = wn.q.map(v => (v[0] - f.x) * tx + (v[2] - f.z) * tz); return Math.min(...ss) < 0.4 && Math.max(...ss) > -0.4; });
+          if (clash || doorsAll.some(dd => { const dp = dd.p ?? dd.o; return dp && Math.hypot(dp[0] - f.x, dp[1] - f.z) < 1.4; }) || consoles.some(c => Math.hypot(c.f[0] - f.x, c.f[1] - f.z) < 9)) continue;
+          consoles.push({ f: [f.x, f.z], n: [-nx, -nz], y0, jet: f.pl.jetty ?? 0 }); done = true; } } } }
+  for (const c of consoles) P.LAMPS.push({ p: [c.f[0] + c.n[0] * (0.75 + c.jet), c.f[1] + c.n[1] * (0.75 + c.jet)], kind: 'console', n: c.n });
   // brown tourist finger-signs (France: white lettering on brown for monuments) clamped to lamp standards, 2.0-2.5 m up,
   // each blade pointing straight at its place; text on both faces from one canvas atlas
   const DEST = [['Église Saint-Val', 36, -89], ['Belvédère', 0, -108], ['Écluse', 100, 0], ['Musée de la Villa Jaune', 0, 88], ['Place du Marché', 70, -55], ['Location de barques', -32, -8], ['Cour de la Fontaine', -37, -45], ['Cour du Puits', -97, -58]];
@@ -649,5 +667,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     const sm = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: sTex, side: THREE.DoubleSide })); sm.castShadow = true; scene.add(sm);
     inst(new THREE.BoxGeometry(0.05, 0.12, 0.17), lam(0x1c1c1e), cPos, (t, pp, qq, ss) => { pp.set(t[0], t[1], t[2]); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -t[3]); ss.setScalar(1); }, null);   // the clamp on the post
   }
-  return { pumpkins: pumpkins.length, pkList: pumpkins.slice(0, 8).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), ivy, signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  return { consoles: consoles.length, conList: consoles.slice(0, 10).map(c => [+c.f[0].toFixed(1), +c.f[1].toFixed(1)]), pumpkins: pumpkins.length, pkList: pumpkins.slice(0, 8).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), ivy, signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }
