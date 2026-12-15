@@ -37,28 +37,31 @@ export function makeFurniture(THREE, scene, P, T) {
   }
   const embTex = new THREE.CanvasTexture(emb); embTex.colorSpace = THREE.SRGBColorSpace; embTex.magFilter = THREE.NearestFilter;
   const panelM = new THREE.MeshLambertMaterial({ map: embTex, side: THREE.DoubleSide });
-  const signs = [];
+  const signs = [], brk = [];
+  const mergeG = list => { const ps = [], ns = []; for (const g of list) { ps.push(...g.getAttribute('position').array); ns.push(...g.getAttribute('normal').array); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(ps, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(ns, 3)); return g; };
   for (const d of DOORS) {
     const k = EMB[d.id]; if (!d.n) continue; if (k === undefined) continue;
     const n = d.n, r = [-n[1], n[0]], o = plotAt(d.p[0], d.p[1]), low = o?.style === 'cottage', y = (low ? 2.75 : 3.6) + P.terrainY(d.p[0], d.p[1]);
     const side = 1.15, bx = d.p[0] + r[0] * side, bz = d.p[1] + r[1] * side;
     // the bracket: wall plate, arm out along n, a scroll under it
     const B = new THREE.Group(); B.position.set(bx, y, bz); B.rotation.y = Math.atan2(n[0], n[1]); group.add(B);   // local +z = out from the wall
-    const add = (geo, m, x, yy, z, ry = 0) => { const me = new THREE.Mesh(geo, m); me.position.set(x, yy, z); me.rotation.y = ry; B.add(me); return me; };
-    add(new THREE.BoxGeometry(0.12, 0.5, 0.03), iron, 0, -0.15, 0.015);
-    add(new THREE.BoxGeometry(0.035, 0.035, 1.0), iron, 0, 0.0, 0.5);
-    const sc = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.014, 4, 12, Math.PI * 1.3), iron); sc.rotation.y = Math.PI / 2; sc.position.set(0, -0.2, 0.22); B.add(sc);
-    add(new THREE.BoxGeometry(0.02, 0.02, 0.78), iron, 0, -0.32, 0.36).rotation.x = 0.45;
-    // the hanging panel on two links, swinging about the arm
-    const S = new THREE.Group(); S.position.set(0, -0.02, 0.66); B.add(S);
+    B.updateMatrixWorld(true);                                                                   // static iron is merged for all signs (one draw)
+    const add = (geo, x, yy, z, rx = 0, ry = 0) => brk.push(geo.rotateX(rx).rotateY(ry).translate(x, yy, z).applyMatrix4(B.matrixWorld).toNonIndexed());
+    add(new THREE.BoxGeometry(0.12, 0.5, 0.03), 0, -0.15, 0.015);
+    add(new THREE.BoxGeometry(0.035, 0.035, 1.0), 0, 0.0, 0.5);
+    add(new THREE.TorusGeometry(0.2, 0.014, 4, 12, Math.PI * 1.3), 0, -0.2, 0.22, 0, Math.PI / 2);
+    add(new THREE.BoxGeometry(0.02, 0.02, 0.78), 0, -0.32, 0.36, 0.45);
     const sz = low ? 0.5 : 0.72;
-    for (const dz of [-sz * 0.35, sz * 0.35]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.09, 0.012), iron); l.position.set(0, -0.045, dz); S.add(l); }
+    add(new THREE.BoxGeometry(0.03, 0.03, sz + 0.06), 0, -0.08, 0.62);                    // the panel's top bar
+    // the hanging panel on two links (one mesh), swinging about the arm
+    const S = new THREE.Group(); S.position.set(0, -0.02, 0.66); B.add(S);
+    S.add(new THREE.Mesh(mergeG([-sz * 0.35, sz * 0.35].map(dz => new THREE.BoxGeometry(0.012, 0.09, 0.012).translate(0, -0.045, dz).toNonIndexed())), iron));
     const pg = new THREE.PlaneGeometry(sz, sz).rotateY(Math.PI / 2), u = pg.getAttribute('uv'), cx = (k % 4) / 4, cy = 1 - Math.floor(k / 4) / 2;
     for (let i = 0; i < u.count; i++) u.setXY(i, cx + u.getX(i) * 0.25, cy - 0.5 + u.getY(i) * 0.5);
     const pm = new THREE.Mesh(pg, panelM); pm.position.set(0, -0.09 - sz / 2, 0); pm.castShadow = true; S.add(pm);
-    add(new THREE.BoxGeometry(0.03, 0.03, sz + 0.06), iron, 0, -0.08, 0.62);                    // the panel's top bar
     signs.push({ S, ph: bx * 0.7 + bz * 0.3 });
   }
+  if (brk.length) { const bm = new THREE.Mesh(mergeG(brk), iron); bm.castShadow = true; scene.add(bm); }
   // ------------------------------------------------ street-name plaques
   const uniq = [...new Set(P.WAYS.filter(w => w.name && w.pts?.length >= 2).map(w => w.name))];
   const pc = document.createElement('canvas'); pc.width = 512; pc.height = 32 * Math.ceil(uniq.length / 2); const g = pc.getContext('2d');

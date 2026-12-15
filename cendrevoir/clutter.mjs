@@ -343,8 +343,11 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     if (v === 0) { ag.fillStyle = 'rgba(60,50,40,0.18)'; for (let k = 0; k < 30; k++) ag.fillRect(x0 + R(i, k) * 32 | 0, R(k, i + 9) * 32 | 0, 2, 3); } } });   // weathering
   const awTex = new THREE.CanvasTexture(ac); awTex.magFilter = THREE.NearestFilter; awTex.colorSpace = THREE.SRGBColorSpace;
   const awGeo = [], awMetal = [], AW = { n: 0 };
+  const bladeDoors = (P.DOORS ?? []).filter(d => d.p && ['boulangerie', 'cafe', 'poste', 'salon-the', 'bibliotheque', 'epicerie', 'fleuriste', 'brasserie'].includes(d.id));   // these hang a blade sign at awning height (furniture.mjs)
+  const segAD = (p, a, b) => { const ex = b[0] - a[0], ez = b[2] - a[2], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * ex + (p[1] - a[2]) * ez) / (ex * ex + ez * ez))); return Math.hypot(a[0] + ex * t - p[0], a[2] + ez * t - p[1]); };
   for (const a of T.awnings ?? []) {
     if (!a.named && hs(a.a[0], a.a[2]) < 0.5) continue;
+    if (bladeDoors.some(d => segAD(d.p, a.a, a.b) < 2.2)) continue;
     const dx = a.b[0] - a.a[0], dz = a.b[2] - a.a[2], L = Math.hypot(dx, dz), tx = dx / L, tz = dz / L, nx = a.n[0], nz = a.n[1];
     const pal = Math.floor(hs(a.a[2], a.a[0]) * AWP.length), OUT = 1.35, DROP = 0.5, VH = 0.24, y0 = a.a[1] + 0.06;
     const pt = (s, o, y) => [a.a[0] + tx * s + nx * o, y, a.a[2] + tz * s + nz * o];
