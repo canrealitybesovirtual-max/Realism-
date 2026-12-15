@@ -4122,3 +4122,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: wind in the trees (headset check needed)
 - New cendrevoir/wind.mjs (makeWind -> add(mat, h0, H, flutter, sway, key), update(dt)): a vertex sway chained onto the foliage materials (M.leafp plane-tree leaves, M.needles / M.pine firs, M.valley's instanced trees and hedges; houses are not instanced and do not move). Crowns lean downwind (the smoke's WSW wind) more the higher they are, in slow swells and gusts, each tree in its own phase from its place; leaves and boughs flutter. Offset added in view space after the projection chunk; no CPU work, no new draws. Shadow maps do not sway.
+
+## Cendrevoir: clouds and cloud shadows (headset check needed)
+- New cendrevoir/clouds.mjs (makeClouds(THREE, SKYG, camera) -> shade(mat), update(dt, o), U, sky): a cloud layer 1500 m up drawn on a sphere inside the sky dome (renderOrder -0.95: over the sun disc, under the mist veil), value-noise cumulus (4 octaves, ~450 m cells), a darker underside and a bright edge toward the sun, faded at the horizon, dimmed at night and in mist; drifts on the WSW wind at 9 m/s in real time. Cover 0.22-0.5 swelling over the day, up to 0.9 in drizzle (U.force overrides, for tests).
+- Cloud shadows: shade() chains onto the Lambert materials of the town, the far ground and hills, vines, valley, trees and leaves; the same noise, projected along the sun to the cloud height, scales reflectedLight.directDiffuse (up to 75 % with the sun over 4 deg, none in drizzle, less in mist). Measured: full cover 15 % darker in a street, 25 % on the open fields.
+- wind.mjs / clouds.mjs keep a material's own program key only when it has one (three's default customProgramCacheKey returns its source text).
+- index.html calls CLOUDS.update after placing SKYG; window.__cdv.CLOUDS for tests.

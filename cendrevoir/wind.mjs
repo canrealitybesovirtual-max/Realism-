@@ -5,7 +5,7 @@ export function makeWind(THREE) {
   const U = { uW: { value: new THREE.Vector4(0, 0.93, -0.36, 0.7) } };     // time, wind direction x / z (WSW wind blowing ENE), gust 0..1
   function add(mat, h0, H, flutter, sway, key) {
     if (!mat) return;
-    const prev = mat.onBeforeCompile, k0 = mat.customProgramCacheKey?.() ?? '';
+    const prev = mat.onBeforeCompile, k0 = mat.customProgramCacheKey === THREE.Material.prototype.customProgramCacheKey ? '' : mat.customProgramCacheKey();
     const uWH = { value: new THREE.Vector4(h0, H, flutter, sway) };
     mat.onBeforeCompile = (sh, r) => {
       if (prev && prev !== THREE.Material.prototype.onBeforeCompile) prev(sh, r);
