@@ -591,6 +591,16 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
       pumpkins.push({ x, z, y: d.y + (onPave(x, z) ? 0.12 : 0), r, yaw: hs(x + 1, z) * 6.28, c: kind < 0.6 ? (hs(k, x) < 0.5 ? '#d26a18' : '#e0842a') : kind < 0.8 ? '#c8a05a' : '#4e6a3a', sq: kind >= 0.6 && kind < 0.8 }); } }
   inst(pkG, new THREE.MeshLambertMaterial({ vertexColors: true }), pumpkins, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(t.r * (t.sq ? 0.8 : 1), t.r * (t.sq ? 1.6 : 1), t.r * (t.sq ? 0.8 : 1)); },
     (t, c) => c.set(t.c).multiplyScalar(0.9 + hs(t.x, 2) * 0.2));
+
+  // ------------------------------------------------ furled parasols through the cafe and brasserie terrace tables (October: closed)
+  const tables = (P.PROPS ?? []).filter(pp => /table/.test(pp.m)).map((pp, i) => ({ x: pp.p[0], z: pp.p[1], y: P.terrainY(pp.p[0], pp.p[1]) + (pp.y ?? 0), c: pp.p[1] > 0 ? '#7a2630' : '#e4dcc8', yaw: hs(i, 3) * 6.28 }));
+  if (tables.length) {
+    const furl = new THREE.CylinderGeometry(0.035, 0.13, 1.15, 8, 3); { const p = furl.attributes.position; for (let i = 0; i < p.count; i++) { const a = Math.atan2(p.getZ(i), p.getX(i)), k = 1 + 0.18 * Math.max(0, Math.sin(a * 8)); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); } }   // the folded panels
+    furl.translate(0, 1.95, 0); furl.computeVertexNormals();
+    inst(furl.toNonIndexed(), lam(0xffffff), tables, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(1); }, (t, c) => c.set(t.c));
+    const pole = mergeGeometries([new THREE.CylinderGeometry(0.02, 0.02, 2.62, 6).translate(0, 1.31, 0), new THREE.CylinderGeometry(0.03, 0.01, 0.12, 6).translate(0, 2.68, 0), new THREE.TorusGeometry(0.04, 0.012, 4, 8).rotateX(Math.PI / 2).translate(0, 1.6, 0)].map(g => g.toNonIndexed()));
+    inst(pole, lam(0x6e5a44), tables, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.identity(); ss.setScalar(1); }, null);
+  }
   // ------------------------------------------------ ivy hanging down the quay walls from the parapet toward the wharf
   // Dark evergreen curtains 2-5 m wide, densest under the coping, a ragged hem 0.8-2.6 m down; clear of the stairs,
   // the wharf doors, the lifebuoys and the bridges.
