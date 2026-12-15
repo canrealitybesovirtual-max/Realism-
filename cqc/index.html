@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.06</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.07</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2227,7 +2227,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.06</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.07</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -3076,14 +3076,14 @@ const LITE = (() => {
   const xbox = !!(window.CQCXbox && window.CQCXbox.active);   // Xbox mode: the one check (cqc/xbox/xbox-mode.js: detection, manual on / off)
   let gpu = '';
   if (!headset && !xbox) try {   // never on the Xbox: a probe context made and lost there blocked the game's own ("Error creating WebGL context")
-    const c = document.createElement('canvas'), gl = c.getContext('webgl2') || c.getContext('webgl');
+    const c = document.createElement('canvas'), o = { powerPreference: 'high-performance' }, gl = c.getContext('webgl2', o) || c.getContext('webgl', o);   // 4.07: ask for the same GPU the game's own context asks for (a dual-GPU laptop answered with its weak integrated one: Lite graphics on a strong GPU)
     if (gl) {
       const x = gl.getExtension('WEBGL_debug_renderer_info');
       gpu = String(x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
       const lc = gl.getExtension('WEBGL_lose_context'); if (lc) lc.loseContext();
     }
   } catch (e) { /* unknown GPU: not lite by itself */ }
-  const weak = /Intel|Apple M[1-4](?!\s*(Pro|Max|Ultra))|Apple GPU|SwiftShader|llvmpipe|Mali|Adreno|PowerVR|AMD Radeon(\(TM\))? Graphics|Radeon Vega/i.test(gpu);
+  const weak = /Intel(?!.*\bArc)|Apple M[1-4](?!\s*(Pro|Max|Ultra))|Apple GPU|SwiftShader|llvmpipe|Mali|Adreno|PowerVR|AMD Radeon(\(TM\))? Graphics|Radeon Vega/i.test(gpu);
   const on = headset ? false : m ? m[1] === 'on' : o === 'on' ? true : o === 'off' ? false : weak || xbox || LOWDEV;
   return { on, auto: !m && o !== 'on' && o !== 'off', weak: weak || xbox, xbox, gpu, flags: ['surf', 'wear', 'wallwear', 'propwear', 'torchhaze', 'benchlamp', 'wetx'] };
 })();
@@ -3519,7 +3519,7 @@ const CONFIG = {
     window: 1.0,               // s of frames per fps sample
     desktop: {
       targetFps: 60,
-      maxPixelRatio: 1.25,      // Retina is 2.0. 1.5 + MSAA looks the same for ~56% of the pixels
+      maxPixelRatio: 2,         // 4.07: up to the screen's own (Retina 2.0; Windows 125 / 150 % = 1.25 / 1.5). Auto starts at 1x and only climbs while the frame rate holds; the old 1.25 cap meant a stretched, blurry picture on every high-DPI screen whatever the GPU
       msaa: 2,                 // samples on the post-processing chain. Step 25.2: 2 (was 4); SMAA catches the rest
       gtaoScale: 0.5,          // GTAO renders at half resolution and is upscaled in its blend
       dropBelow: 6, dropAfter: 3,    // fps under target-6 for 3 samples in a row: one level down (update 2.66: was 2; each change resizes every render target)
@@ -6563,7 +6563,7 @@ void sfSetup(vec2 uv) {
   float k = sfV(uv * 0.45) * 0.65 + sfV(uv * 1.3 + 17.0) * 0.35;
   float l = k * 8.0, ia = floor(l), f = fract(l);
   sfOA = sin(vec2(3.0, 7.0) * ia) * 0.5 + 0.5; sfOB = sin(vec2(3.0, 7.0) * (ia + 1.0)) * 0.5 + 0.5;
-  sfW = uSfK.y > 0.5 ? smoothstep(0.43, 0.57, f) : smoothstep(0.32, 0.68, f); sfDX = dFdx(uv); sfDY = dFdy(uv);   // headset: a narrower blend band
+  sfW = smoothstep(0.42, 0.58, f); sfDX = dFdx(uv); sfDY = dFdy(uv);   // 4.07: one narrow blend band everywhere (the headset's): the wide computer band (0.32-0.68) made 36 % of every wall / floor pixel read each map twice, now 16 %
 }
 vec4 sfTexS(sampler2D s, vec2 uv, float k) {   // one fetch inside a patch, two only in its blend band (explicit gradients: fine in a branch)
   vec2 gx = sfDX * k, gy = sfDY * k;
@@ -15901,7 +15901,7 @@ function initPerf() {
 // computer at the highest level of at most 1.25x; strong GPUs climb from there in a few seconds.
 function perfStart(n) {
   if (IS_HEADSET) return Math.floor((n - 1) / 2);
-  if (LITE.on) return Math.max(0, n - 2);
+  if (LITE.on) return Math.max(0, n - 1);   // 4.07: start at its top (1x). One below was 0.9x in Sharp: the browser stretched every frame (blurry) until a raise
   let i = 0; perf.levels.forEach((L, k) => { if (L.pr <= 1.0 + 1e-3 && !L.gtao) i = k; });   // start at 1x without AO; a strong GPU climbs from there
   return Math.min(i, n - 1);
 }
@@ -15946,6 +15946,9 @@ function perfTick(dt) {
   if (renderer.xr.isPresenting) xrPerf(fps, now);
   else if (perf.mode === 'auto' && !LITE.xbox) deskPerf(fps, now);   // Xbox: no resolution / mode changes mid-game (each resizes the render buffers: black screen on the console)
 }
+// 4.07: a level that dropped is tried again after 90 s, 3 min, 6 min ... (at most 12 min). Before, one bad moment (a grenade,
+// a room switching on) kept the lower resolution for the whole session: the game stayed blurry.
+function perfRetryOk(l, now) { const n = perf.failed[l] || 0; if (!n) return true; const t = perf.failedAt && perf.failedAt[l]; return t !== undefined && now - t > Math.min(720, 90 * Math.pow(2, n - 1)); }
 function deskPerf(fps, now) {
   const D = CONFIG.perf.desktop;
   if (fps < D.targetFps - D.dropBelow) {
@@ -15954,7 +15957,7 @@ function deskPerf(fps, now) {
     // still far off at the lowest level for 3 samples = one graphics mode lighter (Cinematic -> Sharp -> Max FPS), once each.
     const severe = fps < D.targetFps * 0.7;
     if ((++perf.bad >= D.dropAfter || severe) && perf.level > 0) {
-      perf.failed[perf.level] = (perf.failed[perf.level] || 0) + 1;
+      perf.failed[perf.level] = (perf.failed[perf.level] || 0) + 1; (perf.failedAt || (perf.failedAt = []))[perf.level] = now;
       applyLevel(perf.level - (severe ? 2 : 1));
       perf.bad = 0; perf.holdUntil = now + (severe ? 1.2 : 2);
     } else if (severe && perf.level === 0 && perf.bad >= 8 && perfModeNow() < 1 && !perf.escalated && !netLive()) {   // update 2.66: never auto to Max FPS, only Cinematic -> Sharp after 8 s of very low fps, not in multiplayer
@@ -15964,7 +15967,7 @@ function deskPerf(fps, now) {
     }
   } else if (fps >= D.targetFps - D.raiseAbove) {
     perf.bad = 0;
-    if (++perf.good >= D.raiseAfter && perf.level < perf.levels.length - 1 && !(perf.failed[perf.level + 1] > 0) && now - (perf.raisedAt || -99) > 25 && edpCalm(wnow())) {   // 2.81: a raise resizes every render target (a long frame): never mid-fight   // a level that failed once is not retried, raises 25 s apart: no up-down resizing
+    if (++perf.good >= D.raiseAfter && perf.level < perf.levels.length - 1 && perfRetryOk(perf.level + 1, now) && now - (perf.raisedAt || -99) > 25 && edpCalm(wnow())) {   // 2.81: a raise resizes every render target (a long frame): never mid-fight   // a level that failed once is not retried, raises 25 s apart: no up-down resizing
       applyLevel(perf.level + 1); perf.raisedAt = now;
       perf.good = 0; perf.holdUntil = now + 2;
     }
