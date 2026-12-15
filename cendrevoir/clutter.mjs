@@ -15,15 +15,44 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   const potGeo = (() => { const pr = [[0, 0], [0.12, 0], [0.14, 0.02], [0.17, 0.24], [0.2, 0.26], [0.2, 0.3], [0.16, 0.3], [0.15, 0.27], [0, 0.27]].map(([x, y]) => new THREE.Vector2(x, y));
     return new THREE.LatheGeometry(pr, 8).toNonIndexed(); })();                                     // 30 cm tall at scale 1
   const lam = c => new THREE.MeshLambertMaterial({ color: c });
-  const potMat = lam(0xffffff), plantMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
+  const potMat = lam(0xffffff);
+  // plants: crossed alpha cards painted leaf by leaf on one 5-cell canvas (64 px: clipped box, geranium leaves,
+  // geranium flower umbels, lavender spikes, a fern frond), normals pointing out from the plant's middle so a clump
+  // lights as one mass; nothing is a solid blob
+  const PC = document.createElement('canvas'); PC.width = 320; PC.height = 64; const pg = PC.getContext('2d');
+  const R = (a, b) => hs(a * 1.31 + 0.7, b * 0.77 + 3.1);
+  const leaf = (x, y, rx, ry, rot, c) => { pg.save(); pg.translate(x, y); pg.rotate(rot); pg.fillStyle = c; pg.beginPath(); pg.ellipse(0, 0, rx, ry, 0, 0, 6.283); pg.fill(); pg.restore(); };
+  for (let i = 0; i < 520; i++) { const a = R(i, 1) * 6.283, r = Math.sqrt(R(i, 2)) * 29; if (r > 26 && R(i, 3) < 0.5) continue;   // box: small dense leaves, lighter new growth at the edge
+    const g = 0.85 + R(i, 4) * 0.55 + (r / 29) * 0.3; leaf(32 + Math.cos(a) * r, 32 + Math.sin(a) * r, 2.4, 1.4, R(i, 5) * 3, `rgb(${Math.floor(44 * g)},${Math.floor(78 * g)},${Math.floor(32 * g)})`); }
+  for (let i = 0; i < 16; i++) { const a = R(i, 11) * 6.283, r = 6 + R(i, 12) * 18, x = 96 + Math.cos(a) * r, y = 34 + Math.sin(a) * r * 0.85, rr = 7 + R(i, 13) * 4;   // geranium: round scalloped leaves with the dark zone ring
+    pg.strokeStyle = '#3b5a2a'; pg.lineWidth = 1; pg.beginPath(); pg.moveTo(96, 60); pg.lineTo(x, y); pg.stroke();
+    leaf(x, y, rr, rr * 0.9, 0, '#4f7d36'); pg.strokeStyle = 'rgba(60,40,25,0.55)'; pg.lineWidth = 2; pg.beginPath(); pg.arc(x, y, rr * 0.55, 0, 6.283); pg.stroke(); leaf(x, y, rr * 0.25, rr * 0.25, 0, '#6a9a48'); }
+  for (let u = 0; u < 4; u++) { const cx = 140 + (u % 2) * 22 + R(u, 21) * 6, cy = 18 + Math.floor(u / 2) * 22 + R(u, 22) * 6;   // geranium umbels (white, tinted per pot)
+    pg.strokeStyle = '#3b5a2a'; pg.beginPath(); pg.moveTo(cx, cy); pg.lineTo(160, 63); pg.stroke();
+    for (let k = 0; k < 14; k++) { const a = R(u * 20 + k, 23) * 6.283, r = R(u * 20 + k, 24) * 8; for (let q2 = 0; q2 < 5; q2++) leaf(cx + Math.cos(a) * r + Math.cos(q2 * 1.26) * 1.6, cy + Math.sin(a) * r + Math.sin(q2 * 1.26) * 1.6, 1.4, 1.1, q2, R(k, u) < 0.3 ? '#d8d0cc' : '#f4eeea'); } }
+  for (let i = 0; i < 26; i++) { const x0 = 224, xt = 196 + R(i, 31) * 56, yt = 4 + R(i, 32) * 14;   // lavender: grey-green stems, purple spikes on the top third
+    pg.strokeStyle = '#7d8f6c'; pg.lineWidth = 1; pg.beginPath(); pg.moveTo(x0 + (R(i, 33) - 0.5) * 10, 63); pg.lineTo(xt, yt); pg.stroke();
+    for (let k = 0; k < 7; k++) { const t = k / 7 * 0.32; leaf(xt + (x0 - xt) * t, yt + (63 - yt) * t, 1.6, 1.2, 0, k % 2 ? '#6f5a9e' : '#8a74b8'); } }
+  pg.strokeStyle = '#4a6a2a'; pg.lineWidth = 2; pg.beginPath(); pg.moveTo(288, 63); pg.lineTo(288, 1); pg.stroke();   // fern frond: pinnae shortening to the tip
+  for (let k = 0; k < 20; k++) { const y = 60 - k * 3, w = 14 * (1 - k / 21) + 2; for (const sd of [-1, 1]) { pg.strokeStyle = k % 2 ? '#4f8a34' : '#5c9a3c'; pg.lineWidth = 2; pg.beginPath(); pg.moveTo(288, y); pg.lineTo(288 + sd * w, y - 2); pg.stroke(); } }
+  const plantTex = new THREE.CanvasTexture(PC); plantTex.magFilter = THREE.NearestFilter; plantTex.colorSpace = THREE.SRGBColorSpace;
+  const plantMat = new THREE.MeshLambertMaterial({ map: plantTex, alphaTest: 0.5, side: THREE.DoubleSide });
+  const cell = (g, c) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, (c + uv.getX(i)) / 5); return g; };
+  const radial = (g, cy) => { g = g.index ? g.toNonIndexed() : g; const p = g.attributes.position, n = g.attributes.normal, v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) { v.set(p.getX(i), (p.getY(i) - cy) * 0.8 + 0.12, p.getZ(i)).normalize(); n.setXYZ(i, v.x, v.y, v.z); } return g; };
+  const shell = (n, r, cy, size, c, seed, yMin = -1) => { const gs = []; for (let k = 0; k < n; k++) {   // cards round a ball
+    const a = R(seed, k) * 6.283, el = Math.max(yMin, (R(k, seed) - 0.4) * 2.2) , g = cell(new THREE.PlaneGeometry(size, size), c);
+    g.rotateX((R(seed + 1, k) - 0.5) * 2.4); g.rotateY(R(k, seed + 2) * 6.283); g.translate(Math.cos(a) * Math.cos(el) * r, cy + Math.sin(el) * r * 0.9, Math.sin(a) * Math.cos(el) * r); gs.push(g); } return gs; };
   const plantGeo = {
-    ball: new THREE.IcosahedronGeometry(0.19, 1).translate(0, 0.45, 0),                              // clipped box
-    gera: mergeGeometries([new THREE.IcosahedronGeometry(0.2, 0).scale(1.2, 0.7, 1.2).translate(0, 0.38, 0).toNonIndexed(),
-      ...[0, 1, 2, 3, 4].map(k => new THREE.BoxGeometry(0.07, 0.07, 0.07).translate(Math.cos(k * 1.3) * 0.13, 0.5 + (k % 2) * 0.04, Math.sin(k * 1.3) * 0.13).toNonIndexed())]),
-    lav: mergeGeometries([0, 1, 2, 3, 4, 5, 6].map(k => new THREE.ConeGeometry(0.035, 0.38, 4).translate(Math.cos(k * 0.9) * 0.08 * (k % 3), 0.45, Math.sin(k * 0.9) * 0.08 * (k % 3)).toNonIndexed())),
-    fern: mergeGeometries([0, 1, 2, 3, 4, 5, 6].map(k => new THREE.ConeGeometry(0.05, 0.42, 3).rotateX(Math.PI / 2 - 0.5).translate(0, 0.34, 0.16).rotateY(k * 0.9).toNonIndexed()).concat([new THREE.IcosahedronGeometry(0.11, 0).translate(0, 0.32, 0).toNonIndexed()])),   // arching fronds round a crown
+    ball: radial(mergeGeometries([...shell(22, 0.11, 0.46, 0.24, 0, 1), ...shell(10, 0.05, 0.46, 0.2, 0, 7)]), 0.46),                      // clipped box: a dense ball of leaf cards
+    gera: radial(mergeGeometries(shell(12, 0.11, 0.38, 0.26, 1, 3, -0.3)), 0.36),
+    lav: radial(mergeGeometries([0, 1, 2, 3].map(k => cell(new THREE.PlaneGeometry(0.42, 0.44), 3).translate(0, 0.49, 0).rotateY(k * 0.785 + 0.2))), 0.4),
+    fern: radial(mergeGeometries([0, 1, 2, 3, 4, 5, 6, 7].map(k => { const g = cell(new THREE.PlaneGeometry(0.1, 0.46, 1, 6), 4), p = g.attributes.position;   // fronds arching out and over
+      for (let i = 0; i < p.count; i++) { const t = (p.getY(i) + 0.23) / 0.46; p.setXYZ(i, p.getX(i), 0.3 + 0.3 * t - 0.32 * t * t * (0.7 + 0.3 * R(k, 5)), t * 0.36); }
+      return g.rotateY(k * 0.785 + R(k, 6) * 0.4); })), 0.32),
   };
-  const PLANTS = { ball: '#3e5c2e', gera: '#3f6a2e', lav: '#7d7aa8', fern: '#4c7a38' }, POTC = ['#b4643e', '#a85a36', '#c27a52', '#8a8478', '#5b7a8a', '#6e4a3a'];
+  const flowerGeo = radial(mergeGeometries(shell(6, 0.1, 0.55, 0.21, 2, 9, 0.2)), 0.45);
+  const PLANTS = { ball: '#ffffff', gera: '#ffffff', lav: '#ffffff', fern: '#ffffff' }, POTC = ['#b4643e', '#a85a36', '#c27a52', '#8a8478', '#5b7a8a', '#6e4a3a'];
   const pots = [], PL = T.plots ?? [];
   const onPave = (x, z) => PL.some(pl => pl.pave > 0 && P.inObb(pl, x, z, pl.pave));          // the 12 cm raised pavement in front of a house
 
@@ -40,11 +69,10 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   const potPlace = (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(t.size); };
   inst(potGeo, potMat, pots, potPlace, (t, c) => c.set(t.c).multiplyScalar(0.85 + hs(t.x, 7) * 0.3));
   for (const kind of Object.keys(plantGeo)) inst(plantGeo[kind], plantMat, pots.filter(t => t.plant === kind), (t, pp, qq, ss) => { potPlace(t, pp, qq, ss); ss.multiplyScalar(0.85 + hs(t.z, 5) * 0.3); },
-    (t, c) => { c.set(PLANTS[kind]).multiplyScalar(0.8 + hs(t.x, t.z) * 0.4); if (kind === 'gera') c.lerp(new THREE.Color(hs(t.z, 2) < 0.6 ? '#c8302a' : '#d86a8a'), 0.0); return c; });
-  // geranium flowers: their own small instanced heads (red or pink)
-  inst(new THREE.IcosahedronGeometry(0.06, 0), plantMat, pots.filter(t => t.plant === 'gera').flatMap(t => [0, 1, 2, 3].map(k => ({ ...t, k }))),
-    (t, pp, qq, ss) => { const a = t.k * 1.57 + t.yaw, r = 0.12 * t.size; pp.set(t.x + Math.cos(a) * r, t.y + 0.52 * t.size + (t.k % 2) * 0.03, t.z + Math.sin(a) * r); qq.identity(); ss.setScalar(t.size); },
-    (t, c) => c.set(hs(t.x, t.z) < 0.6 ? '#c8302a' : '#d86a8a'), false);
+    (t, c) => c.setRGB(0.85 + hs(t.x, t.z) * 0.3, 0.9 + hs(t.z, t.x) * 0.2, 0.85 + hs(t.x, 1) * 0.25));
+  // geranium flowers: umbel cards over the leaves, red or pink per pot
+  inst(flowerGeo, plantMat, pots.filter(t => t.plant === 'gera'), (t, pp, qq, ss) => { potPlace(t, pp, qq, ss); ss.multiplyScalar(0.85 + hs(t.z, 5) * 0.3); },
+    (t, c) => c.set(hs(t.x, t.z) < 0.6 ? '#e0392f' : '#ec84a2'), false);
   // ------------------------------------------------ drain grates in the gutters
   const gc = document.createElement('canvas'); gc.width = 16; gc.height = 32; const gx = gc.getContext('2d');
   gx.fillStyle = '#26282a'; gx.fillRect(0, 0, 16, 32); gx.fillStyle = '#0a0b0c'; for (let y = 3; y < 30; y += 4) gx.fillRect(3, y, 10, 2); gx.fillStyle = '#3a3c3e'; gx.fillRect(0, 0, 16, 1); gx.fillRect(0, 31, 16, 1);
