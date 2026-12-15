@@ -5626,11 +5626,11 @@ function bakeStatic(root) {
 // before its first pixel would); a seen cell is asked every few frames and dropped only on an answer that says
 // hidden, a few frames after it was last seen. Without WebGL2 the cells still cut what is out of view.
 const CULL = { UP: 3.4, cells: [], tiles: [], inst: [], F: 0, cam: null, gl: null, q: false, hook: null, geo: null,
-    off: /[?&]cull=off/.test(location.search), fr: new THREE.Frustum(), pm: new THREE.Matrix4(), last: new THREE.Vector3(1e9, 0, 0), mode: '', HOLD: 8, PAD: 1, QN: 24, QF: 24, RE: 4, rn: 0, rf: 0, list: [], near: [], far: [], batches: [] };
+    off: /[?&]cull=off/.test(location.search), fr: new THREE.Frustum(), pm: new THREE.Matrix4(), last: new THREE.Vector3(1e9, 0, 0), mode: '', HOLD: 8, PAD: 1, QN: 24, QF: 24, QG: 24, RE: 4, rn: 0, rf: 0, rg: 0, list: [], glist: [], near: [], far: [], farG: [], groups: [], batches: [], bpool: [] };
 // Safari (and every iOS browser) runs WebGL in another process and reads each query answer with a round trip that
 // waits: fewer questions a frame there, and what is in sight asked half as often (hidden cells still first)
 if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ||
-    (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|OPR|Firefox/.test(navigator.userAgent))) Object.assign(CULL, { QN: 12, QF: 6, RE: 8 });
+    (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|OPR|Firefox/.test(navigator.userAgent))) Object.assign(CULL, { QN: 12, QF: 6, QG: 6, RE: 8 });
 function cullBox(b, B, P, v, first) {
     const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
     if (first) { b[B] = b[B + 3] = x; b[B + 1] = b[B + 4] = y; b[B + 2] = b[B + 5] = z; return; }
@@ -5690,10 +5690,20 @@ function cullCell(x0, y0, z0, x1, y1, z1) {
         q: null, pend: false, qF: -1e9, last: 0, neg: false, inF: false, inside: false, draw: true });
     return CULL.cells.length - 1;
 }
+// hidden far cells are asked eight neighbours to one query (one answer, one round trip): still hidden, they all stay
+// hidden; anything seen, they are all drawn and asked one by one
+function cullGroups(ids) {
+    for (let k = 0; k < ids.length; k += 8) {
+        const g = { q: null, pend: false, kids: ids.slice(k, k + 8), ask: [], mark: -1 };
+        for (const i of g.kids) CULL.cells[i].g = g;
+        CULL.groups.push(g);
+    }
+}
 function cullTile(ms, rng, b, n, nc) {
-    const ci = new Int16Array(nc).fill(-1);
-    for (let k = 0; k < nc; k++) if (n[k]) ci[k] = cullCell(b[k * 6], b[k * 6 + 1], b[k * 6 + 2], b[k * 6 + 3], b[k * 6 + 4], b[k * 6 + 5]);
+    const ci = new Int16Array(nc).fill(-1), ids = [];
+    for (let k = 0; k < nc; k++) if (n[k]) ids.push(ci[k] = cullCell(b[k * 6], b[k * 6 + 1], b[k * 6 + 2], b[k * 6 + 3], b[k * 6 + 4], b[k * 6 + 5]));
     CULL.tiles.push({ ms, rng, ci, vis: new Uint8Array(nc).fill(2) });
+    cullGroups(ids);                                                   // serpentine order: neighbours side by side
 }
 // an instanced set (the woods) sorted into cells of `size` m; it keeps its own full copy of the instance data
 function cullInst(m, n, size) {
@@ -5713,7 +5723,8 @@ function cullInst(m, n, size) {
         cells.push({ c: cullCell(c.box.min.x, c.box.min.y, c.box.min.z, c.box.max.x, c.box.max.y, c.box.max.z), i0, n: c.ids.length });
     }
     m.frustumCulled = false;
-    CULL.inst.push({ m, mA, mC, cells, sig: '' });
+    CULL.inst.push({ m, mA, mC, cells, vis: new Uint8Array(cells.length).fill(2) });
+    cullGroups(cells.map(e => e.c));
 }
 function cullInit() {
     if (CULL.on || !CULL.cells.length) return;
@@ -5736,25 +5747,31 @@ function cullInit() {
     const hook = CULL.hook = new THREE.Mesh(geo, mat);
     hook.frustumCulled = false; hook.renderOrder = 1e9; hook.userData.noBake = true;    // the last of the opaque pass
     hook.onAfterRender = (r, scn, cam) => {
-        if (cam !== CULL.cam || !CULL.list.length) return;
-        const T = 0x8D6A;                                       // ANY_SAMPLES_PASSIVE_CONSERVATIVE (some contexts lack the names)
+        if (cam !== CULL.cam || !(CULL.list.length + CULL.glist.length)) return;
+        const T = 0x8D6A, bt = CULL.bpool.pop() || [];          // ANY_SAMPLES_PASSIVE_CONSERVATIVE (some contexts lack the names)
         for (const i of CULL.list) {
             const c = CULL.cells[i]; if (!c.q) c.q = gl.createQuery();
             geo.drawRange.start = i * 36; geo.drawRange.count = 36;
             gl.beginQuery(T, c.q); r.renderBufferDirect(cam, scn, geo, mat, hook, null); gl.endQuery(T);
-            c.pend = true; c.qF = CULL.F;
+            c.pend = true; c.qF = CULL.F; bt.push(c);
         }
-        CULL.batches.push(CULL.list.slice());                   // answered in order: one look at a frame's last query tells
-        geo.drawRange.start = 0; geo.drawRange.count = 0; CULL.list.length = 0;
+        for (const g of CULL.glist) {
+            if (!g.q) g.q = gl.createQuery();
+            gl.beginQuery(T, g.q);
+            for (const i of g.ask) { geo.drawRange.start = i * 36; geo.drawRange.count = 36; r.renderBufferDirect(cam, scn, geo, mat, hook, null); const c = CULL.cells[i]; c.pend = true; c.qF = CULL.F; }
+            gl.endQuery(T); g.pend = true; bt.push(g);
+        }
+        CULL.batches.push(bt);                                  // answered in order: one look at a frame's last query tells
+        geo.drawRange.start = 0; geo.drawRange.count = 0; CULL.list.length = 0; CULL.glist.length = 0;
     };
     scene.add(hook);
     // what moves (traffic, walkers) is drawn after the queries, so a car that stops in front of you never hides the
     // town behind it for the frames after it drives on (same depth test: the picture is unchanged)
     scene.traverse(o => { if (!o.isMesh || [].concat(o.material).some(m => m && m.transparent)) return; for (let q = o; q; q = q.parent) if (q.userData.dyn) { o.renderOrder = 1e9 + 1; break; } });
 }
-function cullAsk(a, max, r) {
+function cullAsk(a, max, r, out) {
     const n = Math.min(a.length, max);
-    for (let k = 0; k < n; k++) CULL.list.push(a[(r + k) % a.length]);
+    for (let k = 0; k < n; k++) out.push(a[(r + k) % a.length]);
     r = a.length ? (r + n) % a.length : 0; a.length = 0;
     return r;
 }
@@ -5763,7 +5780,7 @@ function cullUpdate(cam) {
     if (!CULL.on) return;
     cam.updateMatrixWorld();                                           // this frame's view (render refreshes it only later)
     const F = ++CULL.F, gl = CULL.gl, cs = CULL.cells, fr = CULL.fr, p = cam.position;
-    CULL.list.length = 0;                                              // (a frame that was not drawn asked nothing)
+    CULL.list.length = 0; CULL.glist.length = 0;                       // (a frame that was not drawn asked nothing)
     fr.setFromProjectionMatrix(CULL.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const jump = p.distanceToSquared(CULL.last) > 16 || camMode !== CULL.mode;       // a cut: see everything, ask again
     CULL.last.copy(p); CULL.mode = camMode;
@@ -5772,9 +5789,14 @@ function cullUpdate(cam) {
     const B = CULL.batches;
     while (B.length) {
         const bt = B[0];
-        if (bt.length && !gl.getQueryParameter(cs[bt[bt.length - 1]].q, 0x8867)) break;     // QUERY_RESULT_AVAILABLE
+        if (bt.length && !gl.getQueryParameter(bt[bt.length - 1].q, 0x8867)) break;     // QUERY_RESULT_AVAILABLE
         B.shift();
-        for (const i of bt) { const c = cs[i]; c.pend = false; if (gl.getQueryParameter(c.q, 0x8866)) { c.last = F; c.neg = false; } else c.neg = true; }
+        for (const h of bt) {
+            const seen = gl.getQueryParameter(h.q, 0x8866); h.pend = false;
+            if (!h.kids) { if (seen) { h.last = F; h.neg = false; } else h.neg = true; continue; }
+            for (const i of h.ask) { const c = cs[i]; c.pend = false; if (seen) { c.last = F; c.neg = false; c.qF = -1e9; } else c.neg = true; }   // a group: seen -> each drawn and asked alone
+        }
+        bt.length = 0; CULL.bpool.push(bt);
     }
     for (let i = 0; i < cs.length; i++) {
         const c = cs[i];
@@ -5785,10 +5807,14 @@ function cullUpdate(cam) {
         c.inF = true;
         c.inside = c.box.containsPoint(p);
         c.draw = c.inside || !CULL.q || !c.neg || F - c.last <= CULL.HOLD;
-        if (CULL.q && !c.pend && !c.inside && (!c.draw || F - c.qF >= CULL.RE)) (c.box.distanceToPoint(p) < 40 ? CULL.near : CULL.far).push(i);
+        if (CULL.q && !c.pend && !c.inside && (!c.draw || F - c.qF >= CULL.RE)) {
+            if (c.box.distanceToPoint(p) < 40) CULL.near.push(i);
+            else if (!c.draw && c.g && !c.g.pend) { const g = c.g; if (g.mark !== F) { g.mark = F; g.ask.length = 0; CULL.farG.push(g); } g.ask.push(i); }   // hidden and far: asked with its group
+            else CULL.far.push(i);
+        }
     }
-    // a budget of questions a frame, near and far apart, each list asked in turn
-    CULL.rn = cullAsk(CULL.near, CULL.QN, CULL.rn); CULL.rf = cullAsk(CULL.far, CULL.QF, CULL.rf);
+    // a budget of questions a frame, near, far and far groups apart, each list asked in turn
+    CULL.rn = cullAsk(CULL.near, CULL.QN, CULL.rn, CULL.list); CULL.rf = cullAsk(CULL.far, CULL.QF, CULL.rf, CULL.list); CULL.rg = cullAsk(CULL.farG, CULL.QG, CULL.rg, CULL.glist);
     for (const t of CULL.tiles) {
         const v = t.vis, nc = v.length;
         let ch = false;
@@ -5803,10 +5829,9 @@ function cullUpdate(cam) {
         }
     }
     for (const s of CULL.inst) {
-        let sig = '';
-        for (const e of s.cells) sig += cs[e.c].draw ? '1' : '0';
-        if (sig === s.sig) continue;
-        s.sig = sig;
+        let ch = false;
+        for (let k = 0; k < s.cells.length; k++) { const d = cs[s.cells[k].c].draw ? 1 : 0; if (d !== s.vis[k]) { s.vis[k] = d; ch = true; } }
+        if (!ch) continue;
         const m = s.m, A = m.instanceMatrix.array, C = s.mC ? m.instanceColor.array : null;
         let w = 0;
         for (const e of s.cells) if (cs[e.c].draw) {
@@ -5841,8 +5866,11 @@ const vec2 SB8[ 8 ] = ${disc(8, 0)};
 const vec2 SF16[ 16 ] = ${disc(16, 1.3)};
 const vec2 SF10[ 10 ] = ${disc(10, 1.3)};
 #endif
-float softShadow( sampler2D shadowMap, vec2 shadowMapSize, float lightSize, vec3 c ) {
-		vec2 texel = vec2( 1.0 ) / shadowMapSize;
+// the receiver plane's depth slope in the sun's shadow map. Derivatives are only defined where all four pixels of a
+// 2x2 quad run the same code, and the shadow lookup sits behind a per-pixel facing test: so the slope is taken at
+// the top of the lighting (shPlane, every pixel) and read inside (on Apple / Mali GPUs it was garbage at terminators)
+vec2 shRG = vec2( 0.0 ); bool shRGok = false;
+vec2 shSlope( vec3 c ) {
 		vec2 g = vec2( 0.0 );
 		#if __VERSION__ >= 300
 		vec3 dx = dFdx( c ), dy = dFdy( c );
@@ -5851,6 +5879,12 @@ float softShadow( sampler2D shadowMap, vec2 shadowMapSize, float lightSize, vec3
 		float gn = length( g );
 		if ( gn > 8.0 ) g *= 8.0 / gn;
 		#endif
+		return g;
+	}
+void shPlane( vec4 sc ) { shRG = shSlope( sc.xyz / sc.w ); shRGok = true; }
+float softShadow( sampler2D shadowMap, vec2 shadowMapSize, float lightSize, vec3 c ) {
+		vec2 texel = vec2( 1.0 ) / shadowMapSize;
+		vec2 g = shRGok ? shRG : shSlope( c );                        // the latter: a material without the lighting chunk (uniform flow there)
 		float eps = ( abs( g.x ) + abs( g.y ) ) * texel.x * 1.5 + 0.00015;     // one and a half texels of the plane's own slope
 		float rot = 6.2831853 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
 		float cs = cos( rot ), sn = sin( rot );
@@ -5887,6 +5921,7 @@ float softShadow( sampler2D shadowMap, vec2 shadowMapSize, float lightSize, vec3
     const re = '\t\tRE_Direct( directLight, geometry, material, reflectedLight );';
     if (C.lights_fragment_begin.split(re).length === 4) C.lights_fragment_begin = C.lights_fragment_begin.split(re).join('\t\tif ( directLight.visible ) RE_Direct( directLight, geometry, material, reflectedLight );');
     else console.warn('light skip: three chunk changed');
+    C.lights_fragment_begin = '#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0\n\tshPlane( vDirectionalShadowCoord[ 0 ] );\n#endif\n' + C.lights_fragment_begin;   // the sun is the only soft-shadowed light
     C.shadowmap_pars_fragment = pf.replace(head, fn + head)
         .replace('#if defined( SHADOWMAP_TYPE_PCF )\n', '#if defined( SHADOWMAP_TYPE_PCF )\n\t\tif ( shadowRadius > 1.5 ) shadow = softShadow( shadowMap, shadowMapSize, shadowRadius, shadowCoord.xyz ); else {\n')
         .replace('\t\t) * ( 1.0 / 17.0 );\n', '\t\t) * ( 1.0 / 17.0 );\n\t\t}\n');
@@ -5981,7 +6016,7 @@ function* skyAOSteps() {
         const m = new THREE.Mesh(sm.geometry, depthMat); m.matrixAutoUpdate = false; m.matrix.copy(sm.matrixWorld); m.matrixWorld.copy(sm.matrixWorld);
         occ.add(m);
     }
-    scene.children.forEach(o => {
+    scene.traverse(o => {                                                  // the woods and the park grove (that one lives in world)
         if (!o.isInstancedMesh || !o.castShadow) return;
         const m = new THREE.InstancedMesh(o.geometry, depthMat, o.count); m.instanceMatrix = o.instanceMatrix;
         m.matrixAutoUpdate = false; m.matrix.copy(o.matrixWorld); m.matrixWorld.copy(o.matrixWorld); m.frustumCulled = false;
@@ -6149,7 +6184,7 @@ function skyAOStep() {
     if (!A.started) { A.started = true; parStart(); }
     let done = false;
     try { const t0 = performance.now(); while (!done && performance.now() - t0 < 40) done = A.bake.next().done; }
-    catch (e) { console.warn('sky bake failed', e); done = true; A.u.tSkyAO.value = null; }
+    catch (e) { console.warn('sky bake failed', e); done = true; A.u.tSkyAO.value = null; renderer.setRenderTarget(null); renderer.autoClear = true; }   // never left drawing into the bake target
     if (!done || parPending()) return;
     if (A.u.tSkyAO.value) A.u.uSkyAO.value.w = A.k;
     try { renderer.compile(scene, camera); } catch (e) { }     // every program now, behind the loading screen, not as a stall in the first frames
