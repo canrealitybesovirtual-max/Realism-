@@ -6671,11 +6671,11 @@ function buildCafe() {
     band(cx, z1 - t - 0.05, W - 0.3, Math.PI);
 
     cafeWindowLight = new THREE.SpotLight(0xe9f0f6, 3.4, 22, 0.95, 0.75, 1.5);
-    cafeWindowLight.position.set(x0 + 0.26, 2.6, cz);                     // just inside the glazing: it lights the room, not the façade outside
+    cafeWindowLight.position.set(x0 - 1.2, 3.15, cz);                     // outside: daylight comes in through the glazing only (the wall above shades the back of the room)
     cafeWindowLight.target.position.set(cx + 0.95, 0.05, cz - 0.3);
     cafeWindowLight.castShadow = true; cafeWindowLight.shadow.radius = 1;   // three's filter (not the soft sun one)
     cafeWindowLight.shadow.mapSize.set(1024, 1024);
-    cafeWindowLight.shadow.camera.near = 0.3; cafeWindowLight.shadow.camera.far = 22;
+    cafeWindowLight.shadow.camera.near = 0.8; cafeWindowLight.shadow.camera.far = 22;
     cafeWindowLight.shadow.bias = -0.0012; cafeWindowLight.shadow.normalBias = 0.025;
     cafeWindowLight.shadow.autoUpdate = false;   // redrawn only while you are near enough to see the café (animate)
     scene.add(cafeWindowLight); scene.add(cafeWindowLight.target);
