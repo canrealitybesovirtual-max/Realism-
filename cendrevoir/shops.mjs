@@ -6,6 +6,8 @@
 // rowboat needs a ticket from the Location de barques.
 
 export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
+  // the market stalls are shops too (no door, no room): a counter point behind each table, Friday 7-18, Saturday 7-13
+  const SH = { ...P.SHOPS }; for (const [i, m] of (P.MARKET ?? []).entries()) SH['marche-' + i] = { title: 'Marché · ' + (P.MARKET_NAMES?.[m.kind] ?? m.kind), keeper: 'stall ' + (i + 1), hours: [[7, 18]], sat: [[7, 13]], sun: [], list: P.MARKET_LISTS?.[m.kind] ?? [], stall: m };
   const S = { wallet: P.WALLET0, bag: [], open: null, sel: 0, inside: null, said: 0, hired: false, min: 0 };
   const euro = v => v.toFixed(2).replace('.', ',') + ' €';
   const price = s => /^\d+,\d\d$/.test(s) ? parseFloat(s.replace(',', '.')) : null;
@@ -23,15 +25,16 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   };
   const hhmm = h => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
   // the shop a door or an interior belongs to (the salon's interior is 'salon', its door 'salon-the')
-  const shopOf = id => P.SHOPS[id] ? id : id === 'salon-the' ? 'salon' : null;
+  const shopOf = id => SH[id] ? id : id === 'salon-the' ? 'salon' : null;
 
   // ------------------------------------------------ the counters: where you buy (no people in the town)
   const keepers = {};
   for (const I of T.interiors) {
-    const id = shopOf(I.id), sh = id && P.SHOPS[id]; if (!sh || !I.staff) continue;
+    const id = shopOf(I.id), sh = id && SH[id]; if (!sh || !I.staff) continue;
     const g = new THREE.Object3D(); g.position.set(...I.staff.p);
     keepers[id] = { g, I, sh };
   }
+  for (const id in SH) { const m = SH[id].stall; if (!m) continue; const g = new THREE.Object3D(); g.position.set(m.x, P.terrainY(m.x, m.z), m.z - m.face * 0.75); keepers[id] = { g, sh: SH[id], stall: m }; }
 
   // ------------------------------------------------ the shop panel: a canvas held in front of you
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 384; const cx = cv.getContext('2d');
@@ -39,7 +42,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.48), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
   panel.position.set(0, -0.05, -0.85); panel.renderOrder = 999; panel.visible = false; camera.add(panel);
   function draw(note = '') {
-    const id = S.open, sh = P.SHOPS[id], L = listOf(sh);
+    const id = S.open, sh = SH[id], L = listOf(sh);
     cx.clearRect(0, 0, 512, 384); cx.fillStyle = 'rgba(28,30,28,0.92)'; cx.fillRect(0, 0, 512, 384); cx.strokeStyle = '#c9a24a'; cx.lineWidth = 4; cx.strokeRect(6, 6, 500, 372);
     cx.fillStyle = '#f2ecd8'; cx.font = 'bold 26px serif'; cx.fillText(sh.title, 22, 44);
     cx.font = '16px sans-serif'; cx.fillStyle = '#b9b09a'; cx.fillText(sh.keeper + ' · today ' + hoursOn(sh, dayOf(S.min)).map(([a, b]) => hhmm(a) + '–' + hhmm(b)).join(', '), 22, 68);
@@ -51,18 +54,18 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
 
   // can this door be opened now? (always from inside)
   function doorOK(doorId, min, pos) {
-    const id = shopOf(doorId), sh = id && P.SHOPS[id]; if (!sh) return true;
+    const id = shopOf(doorId), sh = id && SH[id]; if (!sh) return true;
     const I = T.interiors.find(x => shopOf(x.id) === id || x.id === doorId); if (I && pos.x > I.rect[0] && pos.x < I.rect[2] && pos.z > I.rect[1] && pos.z < I.rect[3] && Math.abs(pos.y - (I.floor ?? 0)) < 2.6) return true;
     return isOpen(sh, min);
   }
-  const closedMsg = (doorId, min) => { const sh = P.SHOPS[shopOf(doorId)]; return `${sh.title}: Fermé · opens ${nextOpen(sh, min)}`; };
+  const closedMsg = (doorId, min) => { const sh = SH[shopOf(doorId)]; return `${sh.title}: Fermé · opens ${nextOpen(sh, min)}`; };
   // E at the counter: open the panel
-  function nearKeeper(pos, min) { for (const [id, k] of Object.entries(keepers)) { if (!k.g.visible) continue; if (Math.hypot(pos.x - k.g.position.x, pos.z - k.g.position.z) < 2.8 && Math.abs(pos.y - k.g.position.y) < 1.5) return id; } return null; }
+  function nearKeeper(pos, min) { let best = null, bd = 2.8; for (const [id, k] of Object.entries(keepers)) { if (!k.g.visible) continue; const d = Math.hypot(pos.x - k.g.position.x, pos.z - k.g.position.z); if (d < bd && Math.abs(pos.y - k.g.position.y) < 1.5) { bd = d; best = id; } } return best; }   // the nearest counter
   function openPanel(id) { S.open = id; S.sel = 0; panel.visible = true; draw(); sfx.bell?.(); }
   function close() { S.open = null; panel.visible = false; }
-  function move(d) { if (!S.open) return; const n = listOf(P.SHOPS[S.open]).length; S.sel = (S.sel + d + n) % n; draw(); }
+  function move(d) { if (!S.open) return; const n = listOf(SH[S.open]).length; S.sel = (S.sel + d + n) % n; draw(); }
   function buy() {
-    if (!S.open) return ''; const sh = P.SHOPS[S.open], r = listOf(sh)[S.sel];
+    if (!S.open) return ''; const sh = SH[S.open], r = listOf(sh)[S.sel];
     if (r.p > S.wallet + 1e-9) { draw('Pas assez d’argent'); return 'Not enough money'; }
     S.wallet = Math.round((S.wallet - r.p) * 100) / 100; S.bag.push({ n: r.n, from: sh.title, p: r.p });
     if (S.open === 'barques' && /HEURE|JOURN/.test(r.n)) S.hired = true;
@@ -75,10 +78,12 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
     S.min = min;
     for (const id in keepers) keepers[id].g.visible = isOpen(keepers[id].sh, min);   // counter served in opening hours
     if (S.open && !keepers[S.open]?.g.visible) { close(); say?.('Closing time: the till is shut'); }   // the panel shuts at closing time
-    const here = inside ? shopOf(inside.id) : null;
+    let here = inside ? shopOf(inside.id) : null;
+    if (!here) { let bd = 2.3; for (const id in keepers) { const k = keepers[id]; if (!k.stall || !k.g.visible) continue;   // in front of an open market stall
+      const d = Math.hypot(pos.x - k.stall.x, pos.z - (k.stall.z + k.stall.face * 1.1)); if (d < bd && Math.abs(pos.x - k.stall.x) < 1.5) { bd = d; here = id; } } }
     if (here !== S.inside) {
       S.inside = here;
-      if (here && keepers[here]?.g.visible) say?.(`${P.SHOPS[here].title} (E at the counter: buy)`);
+      if (here && keepers[here]?.g.visible) say?.(`${SH[here].title} (E${keepers[here].stall ? '' : ' at the counter'}: buy)`);
       if (!here) close();
     }
   }

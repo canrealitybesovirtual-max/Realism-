@@ -46,6 +46,18 @@ export const stairRun = () => (STAIR.risers - 1) * STAIR.tread;
 // (face +1: the front looks +z), each a trestle table under a striped canopy; kind = what it sells
 export const MARKET = [[54, 'veg'], [57.6, 'fruit'], [61.2, 'cheese'], [64.8, 'pumpkin'], [68.4, 'flowers'], [72, 'bread'], [75.6, 'mushroom'], [79.2, 'veg']].map(([x, k]) => ({ x, z: -58.5, face: 1, kind: k }))
   .concat([[54, 'flowers'], [57.6, 'pumpkin'], [61.2, 'fruit'], [64.8, 'veg'], [68.4, 'honey'], [72, 'fruit'], [75.6, 'cheese'], [79.2, 'mushroom']].map(([x, k]) => ({ x, z: -50.5, face: -1, kind: k })));
+// what each market stall sells (2026 prices), keyed by MARKET kind; the market keeps Friday and Saturday mornings' hours
+export const MARKET_LISTS = {
+  veg: [['Pommes de terre (1 kg)', '1,80'], ['Poireaux (la botte)', '2,40'], ['Carottes (1 kg)', '2,10'], ['Chou blanc (pièce)', '2,50'], ['Oignons (1 kg)', '2,20']],
+  fruit: [['Pommes (1 kg)', '2,90'], ['Poires (1 kg)', '3,40'], ['Raisin (500 g)', '3,20'], ['Quetsches (1 kg)', '3,80']],
+  cheese: [['Munster (250 g)', '5,90'], ['Comté 18 mois (250 g)', '7,50'], ['Tomme de montagne (250 g)', '5,20'], ['Chèvre frais', '3,90']],
+  pumpkin: [['Potiron (le kg)', '2,60'], ['Butternut (pièce)', '2,90'], ['Potimarron (pièce)', '3,50']],
+  flowers: [['Chrysanthème (pot)', '6,50'], ['Bouquet de saison', '12,00'], ['Bruyère (pot)', '3,90']],
+  bread: [['Baguette tradition', '1,30'], ['Pain de campagne', '3,80'], ['Bretzel', '1,60'], ['Kougelhopf', '9,50']],
+  mushroom: [['Cèpes (250 g)', '9,90'], ['Girolles (250 g)', '8,50'], ['Champignons de Paris (500 g)', '3,20']],
+  honey: [['Miel de sapin (500 g)', '9,50'], ['Miel de fleurs (500 g)', '7,80'], ["Pain d'épices", '6,50']],
+};
+export const MARKET_NAMES = { veg: 'Vegetables', fruit: 'Fruit', cheese: 'Fromages', pumpkin: 'Courges', flowers: 'Fleurs', bread: 'Pain', mushroom: 'Champignons', honey: 'Miel' };
 // the Belvedere's formal parterre on the terrace top: a gravel ground, four beds edged with clipped box, a cross of walks; the four firs stand in the gravel strip along the wall
 export const PARTERRE = { y: 9, gravel: [-11.5, -120.8, 11.5, -106.2], beds: [[-10, -117.9, -2.3, -115], [2.3, -117.9, 10, -115], [-10, -112.6, -2.3, -107.6], [2.3, -112.6, 10, -107.6]], hedge: { h: 0.42, w: 0.34 } };
 export const PARK = { x0: -52, x1: 18, z0: -122.2, z1: -86, top: 9, tx: 12, zFoot: -88, zTop: -106, rampX: -50, rampFoot: -96, rampTop: -104, eastFall: 4 };

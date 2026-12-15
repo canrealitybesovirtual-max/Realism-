@@ -338,8 +338,9 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     GOODS.forEach(([a, b, r], i) => { const x0 = i * 32; gq.fillStyle = '#3a2a1c'; gq.fillRect(x0, 0, 32, 32);
       for (let k = 0; k < 120; k++) { const x = x0 + 2 + R(i, k) * 28, y = 2 + R(k, i + 3) * 28; gq.fillStyle = R(k, i) < 0.5 ? a : b; gq.beginPath();
         if (i === 5) gq.ellipse(x, y, 1.3, 4, R(i, k + 1) * 3, 0, 6.28); else gq.arc(x, y, r * (0.8 + R(k, 1) * 0.4), 0, 6.28); gq.fill();
-        gq.fillStyle = 'rgba(255,255,255,0.25)'; gq.fillRect(x - 1, y - 1, 1, 1); } });
-    const goodsTex = new THREE.CanvasTexture(GC); goodsTex.magFilter = THREE.NearestFilter; goodsTex.colorSpace = THREE.SRGBColorSpace;
+        gq.strokeStyle = 'rgba(0,0,0,0.35)'; gq.lineWidth = 0.7; gq.stroke();                     // a dark rim: each piece reads on its own
+        gq.fillStyle = 'rgba(255,255,255,0.35)'; gq.fillRect(x - r * 0.4, y - r * 0.5, 1, 1); } });
+    const goodsTex = new THREE.CanvasTexture(GC); goodsTex.magFilter = THREE.NearestFilter; goodsTex.minFilter = THREE.NearestMipmapNearestFilter; goodsTex.colorSpace = THREE.SRGBColorSpace;
     const KIND_GOODS = { veg: [3, 4, 5], fruit: [0, 1, 2, 7], mushroom: [6, 6, 3], pumpkin: [4], cheese: [], bread: [], flowers: [], honey: [] };
     const wood = [], metal = [], cloth = [], canopy = [], goods = [], solid = [], pots2 = [];
     const col3 = (g, c) => { const n = g.attributes.position.count, a = new Float32Array(n * 3), cc2 = new THREE.Color(c); for (let i = 0; i < n; i++) a.set([cc2.r, cc2.g, cc2.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
