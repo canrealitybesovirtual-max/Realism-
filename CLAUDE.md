@@ -4301,3 +4301,4 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Laverie du Val (jardins-sw.6): washing machines and stacked dryers with washing behind the glass (new 'washers', option stack), folding table, bench, change desk.
 - Atelier Terre et Feu (jardins-se.1): two potter's wheels with pots half thrown (new 'potwheel'), kiln (new 'kiln'), shelves of pots, counter.
 - Studio Photo Bloch (fontaine-n.1): portraits in frames, print counter, studio with a painted backdrop and posing stool (new 'backdrop') and a bellows camera on a tripod (new 'camera').
+- Primeur Weiss (marche-e.0): crates of fruit and vegetables on three sides, sacks, counter with scale.

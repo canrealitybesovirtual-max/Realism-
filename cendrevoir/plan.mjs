@@ -343,6 +343,7 @@ export const DOORS = [
   { id: 'laverie', name: "Laverie (launderette)", p: [-17.8, 80], n: N, kind: 'shop' },
   { id: 'poterie', name: "Atelier de poterie (pottery)", p: [26.6, 80], n: N, kind: 'shop' },
   { id: 'photo', name: "Photographe", p: [-41.4, -55], n: S, kind: 'shop' },
+  { id: 'primeur', name: "Primeur (greengrocer)", p: [104, -119.5], n: Wd, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -1264,6 +1265,20 @@ INTERIORS.push({
     { k: 'frame', s: 2.79, d: 3.2, y: 1.3, w: 0.9, h: 0.6, face: '-s', pic: 'canal' },
   ],
 });
+// The greengrocer on the market square: tiers of crates of apples, pears, grapes and squashes, sacks of potatoes and onions, the counter with its scale, wicker baskets by the door.
+INTERIORS.push({
+  id: 'primeur', type: 'shop', plot: 'marche-e.0', door: 'primeur', name: "Primeur Weiss", wall: 0.3, hinge: -1, back: 7.5, floor: 'i_flags', wallCol: '#e4e8d8', ceilCol: '#eeeee4', wainscot: 1.0, panel: [1.0, 1.15, 0.9], beams: { step: 1.1, w: 0.16, h: 0.18 }, lampKind: 'shade', lampDrop: 0.8, lampK: 0.55,
+  lamps: [[-1.2, 2.0], [1.2, 2.0], [0, 4.8]],
+  doors: [{ wall: 'back', s: -2.0, w: 0.85, h: 2.05, sign: 'RESERVE' }],
+  fit: [
+    { k: 'crates', s: -2.6, d: 3.0, w: 2.6, dp: 0.75, h: 0.85, face: '+s' },
+    { k: 'crates', s: 2.6, d: 3.0, w: 2.6, dp: 0.75, h: 0.85, face: '-s' },
+    { k: 'crates', s: 1.65, d: 0.8, w: 1.2, dp: 0.75, h: 0.85, face: '-d' },
+    { k: 'sacks', s: -1.6, d: 0.9, w: 1.1, dp: 0.6, h: 0.6, face: '-d' },
+    { k: 'counter', s: 0.6, d: 5.6, w: 2.6, dp: 0.65, h: 0.95, face: '-d', top: 'oak', col: '#4a6a3a', on: [['scale', -0.6], ['paper', 0.3], ['till', 1.0]] },
+    { k: 'shelves', s: 0.6, d: 7.3, w: 3.2, dp: 0.36, h: 2.0, face: '-d', levels: 4, goods: 'grocery' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1356,6 +1371,7 @@ export const SHOPS = {
   laverie: { keeper: 'Madame Zimmer', title: 'Laverie du Val', hours: [[7, 21]], sun: [[7, 21]], list: [['LAVAGE 7KG', '4,50'], ['SECHAGE 15 MIN', '1,50'], ['LESSIVE', '1,00'], ['ADOUCISSANT', '1,00']], col: '#2a6a8a', apron: '#dfe8ea', hair: '#5a4a3a', woman: true },
   poterie: { keeper: 'Ines Morel', title: 'Atelier Terre et Feu', hours: [[10, 13], [14.5, 19]], sat: [[10, 18]], list: [['BOL', '18,00'], ['TASSE', '14,00'], ['VASE', '45,00'], ['PICHET', '38,00'], ['COURS 1 H', '25,00']], col: '#8a6a4a', apron: '#b88a6a', hair: '#2a1e18', woman: true },
   photo: { keeper: 'Monsieur Bloch', title: 'Studio Photo Bloch', hours: [[9.5, 12], [14, 19]], sat: [[9.5, 18]], list: [['PHOTO IDENTITE', '10,00'], ['TIRAGE 10X15', '0,40'], ['PORTRAIT', '45,00'], ['CADRE', '12,00'], ['PELLICULE', '14,00']], col: '#2a2a2a', apron: '#2a2a2a', hair: '#5a4a3a', woman: false },
+  primeur: { keeper: 'Monsieur Weiss', title: 'Primeur Weiss', hours: [[8, 12.5], [15, 19]], sat: [[7.5, 13]], sun: [[8.5, 12]], list: [['POMMES 1KG', '2,90'], ['POIRES 1KG', '3,40'], ['RAISIN 500G', '3,20'], ['COURGE', '2,50'], ['POMMES DE TERRE 2KG', '3,00'], ['CHAMPIGNONS', '4,80']], col: '#4a6a3a', apron: '#4a6a3a', hair: '#8a8a86', woman: false },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 
