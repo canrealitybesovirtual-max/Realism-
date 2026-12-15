@@ -138,8 +138,11 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   if (posters.length) {
     const g = new THREE.PlaneGeometry(0.6, 0.9, 2, 3), pos = g.attributes.position;
     for (let i = 0; i < pos.count; i++) { const xx = pos.getX(i), yy = pos.getY(i); if (Math.abs(xx) > 0.29 && yy > 0.44) pos.setZ(i, 0.04); }   // a torn top corner lifting off the wall
-    const uv = g.attributes.uv, mats = PO.map((_, i) => { const t = ptx.clone(); t.repeat.set(1 / PO.length, 1); t.offset.set(i / PO.length, 0); t.needsUpdate = true; return new THREE.MeshLambertMaterial({ map: t, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }); });
-    PO.forEach((_, i) => inst(g, mats[i], posters.filter(t => t.k === i), (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromEuler(e.set(0, t.yaw, t.tilt)); ss.set(1, 1, 1); }, null, false));
+    g.setAttribute('aK', new THREE.InstancedBufferAttribute(new Float32Array(posters.map(t => t.k)), 1));   // which poster: one draw for all of them
+    const pm = new THREE.MeshLambertMaterial({ map: ptx, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
+    pm.onBeforeCompile = sh => { sh.vertexShader = 'attribute float aK;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv = vec2((aK + uv.x) / ' + PO.length + '.0, uv.y);'); };
+    pm.customProgramCacheKey = () => 'poster1';
+    inst(g, pm, posters, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromEuler(e.set(0, t.yaw, t.tilt)); ss.set(1, 1, 1); }, null, false);
   }
 
 
