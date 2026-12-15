@@ -737,7 +737,9 @@ export const TREES = [
   ...[[50, -115.5], [64, -115.5], [78, -115.5], [92, -115.5]].map(p => ({ p, kind: 'plane' })),   // limes in the churchyard
 ];
 // benches on the quays, by the parapet facing the water, between the trees and the lamps (1.8 m, seat 0.45 m)
-export const BENCHES = [-1, 1].flatMap(sd => quayRow(sd * 9.75, 16, -106, 94).map(p => ({ p, face: [0, -sd] })));
+export const BENCHES = [-1, 1].flatMap(sd => quayRow(sd * 9.75, 16, -106, 94).map(p => ({ p, face: [0, -sd] })))
+  // four on the Belvedere terrace's front edge, facing the view over the town (y: the terrace top)
+  .concat([-8.2, -5, 5, 8.2].map(x => ({ p: [x, -106.8], face: [0, 1], y: 9, park: true })));
 // cast-iron mooring bollards along both wharf edges every 12 m (0.32 m head, 0.45 m high)
 export const BOLLARDS = [-1, 1].flatMap(sd => quayRow(sd * (CANAL.water + 0.45), 12, -106, 92).map(p => ({ p, y: -3.2 })));
 // boats moored at the wharves (step 8c): x along the canal, z of the hull's centre line, length, beam, heading (+1: bow to
@@ -752,7 +754,7 @@ export const BOATS = [
   { id: 'hire3', kind: 'row', x: -26.0, z: wz(-1, 1.3), len: 3.9, beam: 1.3, dir: 1, lines: [[-22, -1]], col: [0.36, 0.5, 0.33], n: 3 },
 ];
 // litter bins beside every other bench; Sheffield bike stands (hoops 0.8 x 0.75 m, 1 m apart) by the shops
-export const BINS = BENCHES.filter((b, i) => i % 2 === 0).map(b => ({ p: [b.p[0] + 1.35, b.p[1]] }));
+export const BINS = BENCHES.filter((b, i) => !b.park && i % 2 === 0).map(b => ({ p: [b.p[0] + 1.35, b.p[1]] }));
 // the old churchyard: three rows of graves, heads to the north wall, feet to the walks; the gate's walk up the middle
 // kind: 0 sandstone tablet, 1 stone cross, 2 cast-iron cross, 3 ledger slab (no stone), 4 tall stele (an old family)
 export const GRAVES = (() => {
