@@ -4146,3 +4146,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: roof tiles vary
 - tex.mjs weathering (roofs, WK 1): every tile its own tone (+-10 %, ~30 x 24 cm cells along the slope), now and then a dark slipped tile, and 1.8 x 1.3 m patches of newer, warmer tiles on ~7 % of the roof. Program key weather6e. (Checked: no valley tree floats over the drawn ground; window.__THREE exposed for such tests.)
+
+## Cendrevoir: outside the walls (cart track, allotments)
+- valley.mjs: a 3 m cart track round the walls (two halves, the canal between; ROADS, so woods and hedges keep off it) and allotment gardens under the north wall: two rows of 9 x 12 m plots (z -148..-175, x -58..58) of tilled soil with 3-5 crop rows in greens and straw, a felt-roofed shed with a water butt on half of them, a compost heap on a quarter. ~2.6k triangles (valley now 63.2k of 65k). Seen from high ground (the castle lane, the tower); the Belvedere's battlements hide the nearest of them.

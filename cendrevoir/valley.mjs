@@ -233,6 +233,8 @@ const ROADS = [
   { w: 3.5, pts: [[120, -292], [150, -330], [70, -370], [150, -410], [50, -455], [145, -500], [70, -545], [42, -566], [51, -580]] },   // the castle lane, up through the vines to the outer gate
   { w: 4, pts: [[-560, -305], [-570, -360], [-555, -410]] },                       // up to Haut-Val (the wine village)
   { w: 5, pts: [[-78, 102], [-80, 220], [-120, 420], [-210, 700], [-260, 1000], [-330, 1450]] },   // out of the Porte du Moulin
+  { w: 3, pts: [[-136, -22], [-136, -140], [136, -140], [136, -22]] },        // the cart track round the walls (north half)
+  { w: 3, pts: [[-136, 22], [-136, 116], [136, 116], [136, 22]] },            // and the south half (the canal between)
   { w: 5, pts: [[78, 102], [82, 230], [160, 400], [300, 560], [470, 640], [760, 720], [1200, 800]] },   // out of the Porte de l'Ecluse to Sainte-Odile
 ];
 function roadPts(R, step = 8) {
@@ -322,6 +324,20 @@ export function buildValley(P) {
     house(out.mesh, gy, x, z, yaw, 6, 4.5, 6.5, hexRGB(WALLS[Math.floor(rnd() * WALLS.length)]), hexRGB(ROOFS[Math.floor(rnd() * ROOFS.length)]), 1.15, out.wins);
     house(out.mesh, gy, x - uz * 16, z + ux * 16, yaw, 10, 6, 5, hexRGB('#b8a688'), hexRGB('#7a4232'), 0.9);
     keep.push([x, z, 26]); i++;
+  }
+  // allotment gardens under the north wall (seen from the Belvedere): two rows of plots along a grass walk, crop rows,
+  // a shed and a water butt on half of them, compost heaps
+  { const soil = hexRGB('#5a4632'), crops = ['#4f6e34', '#6b8a3a', '#3f5a2c', '#8a7a3a', '#5e7a44'].map(hexRGB), wood = hexRGB('#6a5540'), felt = hexRGB('#2e2e2e'), butt = hexRGB('#3a5a3a');
+    for (const [z0, z1] of [[-148, -160], [-163, -175]]) for (let x0 = -58; x0 + 9 <= 58; x0 += 9.6) {
+      const r = rnd(), y = gy(x0, z0) + 0.03, V = (x, z, yy = y) => [x, yy, z];
+      out.mesh.quad(V(x0, z0), V(x0, z1), V(x0 + 9, z1), V(x0 + 9, z0), soil.map(v => v * (0.85 + r * 0.3)), UP);
+      const nr = 3 + Math.floor(rnd() * 3), c = crops[Math.floor(rnd() * crops.length)];
+      for (let k = 0; k < nr; k++) { const xa = x0 + 0.8 + k * (7.4 / nr), xb = xa + 0.9; out.mesh.quad(V(xa, z0 - 0.6, y + 0.04), V(xa, z1 + 0.6, y + 0.04), V(xb, z1 + 0.6, y + 0.04), V(xb, z0 - 0.6, y + 0.04), c.map(v => v * (0.8 + rnd() * 0.4)), UP); }
+      if (r < 0.5) { house(out.mesh, gy, x0 + 7.4, z1 + (z1 > z0 ? -1.2 : 1.2), 0.1 * (rnd() - 0.5), 1.1, 0.9, 2.1, wood, felt, 0.45);
+        out.mesh.box(x0 + 5.6, z1 + 0.6, x0 + 6.2, z1 + 1.2, y, y + 0.9, butt, 'tnsew'); }
+      else if (r < 0.75) out.mesh.cone(x0 + 7.8, z0 - 1.5, 0.9, y, y + 0.8, 5, hexRGB('#4a3a28'));      // a compost heap
+    }
+    keep.push([0, -162, 70]);
   }
   keep.push([ch.x + 8, ch.z + 10, 50]);
   const free = (x, z, m = 0) => !keep.some(k => Math.hypot(k[0] - x, k[1] - z) < k[2] + m) && !nearRoad(x, z, 4 + m);
