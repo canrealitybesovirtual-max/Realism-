@@ -71,6 +71,7 @@ import { makeGraves } from './graves.mjs';
 import { makeWind } from './wind.mjs';
 import { makeClouds } from './clouds.mjs';
 import { makeMyShadow } from './myshadow.mjs';
+import { makeClutter } from './clutter.mjs';
 
 const QS = new URLSearchParams(location.search);
 const TOUCHDEV = QS.has('touch') || (matchMedia('(pointer: coarse)').matches && 'ontouchstart' in window);   // a phone or tablet
@@ -145,7 +146,8 @@ for (const b of T.parts.values()) {
 }
 const WIND = makeWind(THREE);                                             // trees sway in the gusts (foliage vertex shader)
 WIND.add(M.leafp, 3.0, 5.0, 0.035, 0.28, 'leaf'); WIND.add(M.needles, 2.5, 8, 0.02, 0.3, 'needle'); WIND.add(M.pine, 2.5, 8, 0, 0.3, 'pine'); WIND.add(M.valley, 1, 18, 0, 0.35, 'val');
-makeGraves(THREE, scene, P, tex, mergeGeometries);                     // the churchyard's graves
+makeGraves(THREE, scene, P, tex, mergeGeometries);
+const CLUT = makeClutter(THREE, scene, P, T, M, mergeGeometries);           // pots by the doors, drain grates, posters                     // the churchyard's graves
 const VALLEY = makeValley(THREE, scene, P, M);                            // what stands in the valley: the chateau, woods, hedges, villages, roads
 const lampGlass = new THREE.MeshLambertMaterial({ color: 0xd8d2b8, emissive: 0x2a2516, transparent: true, opacity: 0.85 });   // lit at dusk (daytime.mjs)
 // street trees and lamps: instanced (one draw per part)
@@ -567,7 +569,7 @@ function step(dt) {
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>
