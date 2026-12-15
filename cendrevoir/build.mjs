@@ -580,6 +580,32 @@ function buildFeatures(A, cols, doors, plots) {
       abox(A, 'metal', sx, f.z - 0.025, sx + 0.26, f.z + 0.025, 1.08, 1.13, WHITE, 'tnse');                         // the pipe
       abox(A, 'water', sx + 0.24, f.z - 0.012, sx + 0.27, f.z + 0.012, yw, 1.09, WHITE, 'nsew');                    // the stream
       colABox(cols, f.x - f.d / 2, f.z - f.w / 2, f.x + f.d / 2, f.z + f.w / 2, 0, f.h, 'fountain');
+    } else if (f.kind === 'basin') {
+      // an Alsace market fountain: octagonal basin on a step, coping, water; a column with four iron spouts and a vintner
+      const n = 8, R = f.r, ri = R - 0.26, yw = f.h - 0.22, at = (r, a, y) => [f.x + r * Math.cos(a), y, f.z + r * Math.sin(a)];
+      cyl(A, 'stone', f.x, f.z, R + 0.4, -0.1, 0.14, n, WHITE);                                                    // the step
+      for (let k = 0; k < n; k++) { const a0 = 2 * Math.PI * (k - 0.5) / n, a1 = 2 * Math.PI * (k + 0.5) / n, am = (a0 + a1) / 2;
+        A.quad('stone', at(R, a0, 0.14), at(R + 0.4, a0, 0.14), at(R + 0.4, a1, 0.14), at(R, a1, 0.14), WHITE, UP);
+        A.quad('sandstone', at(ri, a0, f.h), at(R + 0.05, a0, f.h), at(R + 0.05, a1, f.h), at(ri, a1, f.h), WHITE, UP);   // coping
+        A.quad('sandstone', at(ri, a0, yw), at(ri, a0, f.h), at(ri, a1, f.h), at(ri, a1, yw), WHITE, [-Math.cos(am), 0, -Math.sin(am)]);
+        A.tri('water', [f.x, yw, f.z], at(ri, a1, yw), at(ri, a0, yw), WHITE, UP); }
+      cyl(A, 'sandstone', f.x, f.z, R, 0.14, f.h - 0.08, n, WHITE); cyl(A, 'sandstone', f.x, f.z, R + 0.05, f.h - 0.08, f.h, n, WHITE);
+      obox(A, 'sandstone', f.x, f.z, 1, 0, 0.38, 0.38, yw, 1.45, WHITE, 'tnsew');                                // column base
+      cyl(A, 'sandstone', f.x, f.z, 0.22, 1.45, 3.55, n, WHITE); cone(A, 'sandstone', f.x, f.z, 0.24, 1.45, 1.6, n, WHITE, 0.22);
+      cone(A, 'sandstone', f.x, f.z, 0.22, 3.55, 3.82, n, WHITE, 0.42, false); obox(A, 'sandstone', f.x, f.z, 1, 0, 0.46, 0.46, 3.82, 3.98, WHITE, 'tnsew');
+      cone(A, 'sandstone', f.x, f.z, 0.33, 3.98, 5.05, 10, WHITE, 0.15);                                           // the vintner: robe
+      cyl(A, 'sandstone', f.x, f.z, 0.16, 5.05, 5.42, 8, WHITE); cyl(A, 'sandstone', f.x, f.z, 0.1, 5.42, 5.5, 6, WHITE);   // chest, neck
+      cyl(A, 'sandstone', f.x, f.z, 0.115, 5.5, 5.72, 8, WHITE); cone(A, 'sandstone', f.x, f.z, 0.17, 5.72, 5.8, 8, WHITE, 0.12, true);   // head, hat brim
+      cone(A, 'sandstone', f.x, f.z, 0.12, 5.8, 5.9, 8, WHITE, 0.08, true);
+      obox(A, 'sandstone', f.x + 0.2, f.z - 0.05, 1, 0, 0.06, 0.07, 4.95, 5.35, WHITE, 'tnsew');                 // the arm lifting a bunch of grapes
+      cone(A, 'sandstone', f.x + 0.24, f.z - 0.12, 0.09, 5.4, 5.2, 6, WHITE, 0, false);
+      obox(A, 'sandstone', f.x - 0.17, f.z + 0.08, 1, 0, 0.12, 0.08, 4.4, 4.75, WHITE, 'tnsew');                 // a hotte (grape basket) on his back
+      for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + Math.PI / 4, c = Math.cos(a), sn = Math.sin(a);
+        obox(A, 'metal', f.x + c * 0.4, f.z + sn * 0.4, c, sn, 0.2, 0.03, 1.12, 1.17, WHITE, 'tnsew');             // spout
+        obox(A, 'metal', f.x + c * 0.26, f.z + sn * 0.26, c, sn, 0.04, 0.09, 1.04, 1.25, WHITE, 'tnsew');          // its lion-mask rose
+        obox(A, 'water', f.x + c * 0.63, f.z + sn * 0.63, c, sn, 0.015, 0.012, yw, 1.14, WHITE, 'nsew'); }       // the stream
+      cols.push({ t: 'cyl', c: [f.x, f.h / 2, f.z], r: R + 0.05, hh: f.h / 2, tag: 'market fountain' });
+      cols.push({ t: 'cyl', c: [f.x, 2.9, f.z], r: 0.45, hh: 2.9, tag: 'fountain column' });
     } else if (f.kind === 'railing') {
       if (!f.gap) { railing(A, cols, f.a[0], f.a[1], f.b[0], f.b[1], 0, 0, f.h); continue; }
       railing(A, cols, f.a[0], f.a[1], f.gap[0], f.a[1], 0, 0, f.h);

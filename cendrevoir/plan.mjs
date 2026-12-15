@@ -281,6 +281,8 @@ export function churchParts(c = CHURCH) {
 export const FEATURES = [
   { id: 'puits', name: 'The old well', kind: 'well', x: -97, z: -58, r: 0.95, h: 0.95 },
   { id: 'fontaine', name: 'Wall fountain', kind: 'fountain', x: -43.4, z: -45, w: 2.2, d: 1.2, h: 0.7 },
+  // the market fountain (Place du Marche): an octagonal sandstone basin on a step, a column with four spouts and a vintner on top
+  { id: 'fontaine-marche', name: 'Fontaine du Marche', kind: 'basin', x: 92, z: -55, r: 2.2, h: 0.72 },
   { id: 'grille-villa', name: 'Villa railing', kind: 'railing', a: [-14, 86], b: [14, 86], gap: [-1.6, 1.6], h: 1.4 },
   // the old churchyard: railings on its open sides, a gate opposite the church's north flank
   { id: 'grille-cimetiere', name: 'Churchyard railing', kind: 'railing', a: [38, -110], b: [100, -110], gap: [67.4, 70.6], h: 1.2 },
