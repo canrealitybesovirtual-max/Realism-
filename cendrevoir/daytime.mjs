@@ -31,6 +31,7 @@ const DAYS = ['Thursday', 'Friday', 'Saturday', 'Sunday', 'Monday', 'Tuesday', '
 const SPEEDS = [[1 / 60, 'real time'], [0.5, 'x30'], [2, 'x120'], [8, 'x480']];
 
 import { makeMoon } from './moon.mjs';
+import { makeStars } from './stars.mjs';
 
 export function makeDay(THREE, o) {
   const { scene, sun, hemi, sky, renderer, M, lampGlass, vibes, rig } = o;
@@ -39,12 +40,8 @@ export function makeDay(THREE, o) {
   // the base colours of the unlit interior materials (dimmed at dusk and night)
   const _warm = new THREE.Color();
   const inner = Object.entries(M).filter(([k]) => k.startsWith('i_')).map(([k, m]) => ({ k, m, c: m.color.clone() }));
-  // stars: points on the dome, seen when the sky is dark enough
-  const starG = new THREE.BufferGeometry(), sp = []; let sd = 3; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 1400; i++) { const u = r(), th = r() * Math.PI * 2, y = 0.05 + u * 0.95, rr = Math.sqrt(1 - y * y); sp.push(Math.cos(th) * rr * 2000, y * 2000, Math.sin(th) * rr * 2000); }
-  starG.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
-  const stars = new THREE.Points(starG, new THREE.PointsMaterial({ color: 0xdfe6ff, size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false }));
-  stars.renderOrder = -1; stars.frustumCulled = false; rig.add(stars);
+  // the stars and the Milky Way in their real places (stars.mjs)
+  const SKY = makeStars(THREE, rig), stars = SKY.stars;
   // the sun's disc (seen through the haze when low) and its glow
   const discTex = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const cx = cv.getContext('2d'), g = cx.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.18, 'rgba(255,255,255,1)'); g.addColorStop(0.24, 'rgba(255,240,220,0.5)'); g.addColorStop(1, 'rgba(255,220,180,0)'); cx.fillStyle = g; cx.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(cv); })();
   const disc = new THREE.Sprite(new THREE.SpriteMaterial({ map: discTex, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
@@ -91,7 +88,8 @@ export function makeDay(THREE, o) {
       }
       sCol.needsUpdate = true;
     }
-    stars.material.opacity = 0.85 * (1 - sm(-14, -6, e)) * (1 - 0.55 * moon.light);   // the moon washes out the faint stars
+    stars.material.opacity = 1 - sm(-12, -5, e);              // the brightest come out first (the limit below)
+    SKY.update(D.dt || 0, D.day, D.min, 1.2 + 4.4 * (1 - sm(-18, -6, e)) - 1.3 * moon.light, (1 - sm(-18, -13, e)) * (1 - 0.85 * moon.light));   // faintest star seen: 5.6 in full dark (a small town's lamps), less in twilight and moonlight
     disc.position.copy(D.sunDir).multiplyScalar(1900); disc.material.opacity = sm(-1.5, 1, e) * (1 - 0.75 * sm(4, 20, e)); disc.material.color.copy(L.sun).lerp(WHITE_C, sm(2, 20, e));
     // the water's sky and sun
     const wu = M.water.userData.u; wu.uSun.value.copy(D.sunDir); wu.uSkyTop.value.copy(L.top); wu.uSkyHor.value.copy(L.hor); wu.uSunCol.value.copy(L.sun).multiplyScalar(sm(-1, 3, e));
@@ -107,7 +105,7 @@ export function makeDay(THREE, o) {
     if ((e > -1 || ml > 0.02) && (force || D.lastShadow.angleTo(D.lightDir) > 0.008)) { D.lastShadow.copy(D.lightDir); sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; }
   }
   function update(dt) {
-    const before = D.min; D.min += dt * SPEEDS[D.speed][0];
+    D.dt = dt; const before = D.min; D.min += dt * SPEEDS[D.speed][0];
     if (D.min >= 1440) { D.min -= 1440; D.day++; }
     // the church clock: hours, half hours, the Angelus (only when time runs on, not after a jump)
     const hb = Math.floor(before / 30), ha = Math.floor(D.min / 30);
@@ -127,5 +125,5 @@ export function makeDay(THREE, o) {
   apply(true);
   const night = () => 1 - sm(-4, 3, D.el);               // 0 by day, 1 in the dark: the lit windows and the lamps
   const week = () => D.day * 1440 + D.min;                 // minutes from Friday 00:00 (the shops' weekly hours)
-  return { D, update, label, cycleSpeed, jump, setTime, night, stars, disc, moon, week };
+  return { D, update, label, cycleSpeed, jump, setTime, night, stars, sky: SKY, disc, moon, week };
 }

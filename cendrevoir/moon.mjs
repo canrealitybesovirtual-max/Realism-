@@ -47,6 +47,13 @@ export function moonPos(day, min) {
   return { el: alt, az, r };
 }
 
+// local sidereal time (degrees) for the town: day after 2 Oct 2026, local minutes
+export function lstDeg(day, min) {
+  const d = 9772 + day + (min / 60 - TZ) / 24, Ms = rev(356.047 + 0.9856002585 * d), Ls = rev(Ms + 282.9404 + 4.70935e-5 * d);
+  const UT = ((min / 60 - TZ) % 24 + 24) % 24; return rev(Ls + 180 + UT * 15 + LON);
+}
+export const SITE_LAT = LAT;
+
 // the near side, painted once: highland grey, the dark seas, bright ray craters (selenographic lon, lat in degrees)
 function moonMap(THREE) {
   const W = 256, H = 128, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
