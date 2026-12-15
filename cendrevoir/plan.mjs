@@ -332,6 +332,7 @@ export const DOORS = [
   { id: 'barport', name: "Bar du Port", p: [100.6, 21], n: N, kind: 'shop' },
   { id: 'pizzeria', name: "Pizzeria Da Marco", p: [-52.4, 21], n: N, kind: 'shop' },
   { id: 'mode', name: "Boutique Odile (clothes)", p: [-13.4, 21], n: N, kind: 'shop' },
+  { id: 'grandval', name: "Restaurant Le Grand Val", p: [-7, 63], n: E, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -1080,6 +1081,28 @@ INTERIORS.push({
     { k: 'plant', s: 5.6, d: 6.6, w: 0.6, dp: 0.6, h: 1.8, face: '-s', kind: 'palm' },
   ],
 });
+// Le Grand Val on Misty Avenue: the town best table. Oak parquet, deep red walls over panelling, white cloths laid for four with candles and a rose, a marble fireplace, the maitre d desk and the wine wall.
+INTERIORS.push({
+  id: 'grandval', type: 'shop', plot: 'ilot-o-e2.0', door: 'grandval', name: "Le Grand Val", wall: 0.3, hinge: -1, back: 11.5, floor: 'i_boards', floorTint: [0.75, 0.6, 0.48], wallCol: '#7a2a2a', ceilCol: '#efe6d2', wainscot: 1.2, panel: [0.85, 0.62, 0.45], beams: null, lampKind: 'globe', lampDrop: 0.9, lampK: 0.38,
+  lamps: [[-6.0, 2.6], [-2.0, 2.6], [2.0, 2.6], [6.0, 2.6], [-6.0, 6.0], [-2.0, 6.0], [2.0, 6.0], [6.0, 6.0], [-4.0, 9.4], [4.0, 9.4]],
+  doors: [{ wall: 'back', s: 0, w: 0.9, h: 2.1, sign: 'CUISINE' }],
+  fit: [
+    { k: 'dining', s: -6.2, d: 2.6, w: 1.5, dp: 1.85, h: 0.76, face: '-d', laid: true },
+    { k: 'dining', s: -2.4, d: 2.6, w: 1.5, dp: 1.85, h: 0.76, face: '-d', laid: true },
+    { k: 'dining', s: 2.4, d: 2.6, w: 1.5, dp: 1.85, h: 0.76, face: '-d', laid: true },
+    { k: 'dining', s: 6.2, d: 2.6, w: 1.5, dp: 1.85, h: 0.76, face: '-d', laid: true },
+    { k: 'dining', s: -6.2, d: 6.0, w: 1.5, dp: 1.85, h: 0.76, face: '-d', laid: true },
+    { k: 'dining', s: -2.4, d: 6.0, w: 1.5, dp: 1.85, h: 0.76, face: '-d', laid: true },
+    { k: 'dining', s: 2.4, d: 6.0, w: 1.5, dp: 1.85, h: 0.76, face: '-d', laid: true },
+    { k: 'dining', s: 6.2, d: 6.0, w: 1.5, dp: 1.85, h: 0.76, face: '-d', laid: true },
+    { k: 'mantel', s: -8.475, d: 9.4, w: 1.7, dp: 0.45, h: 1.15, face: '+s' },
+    { k: 'shelves', s: 6.0, d: 11.3, w: 4.0, dp: 0.36, h: 2.4, face: '-d', levels: 5, goods: 'wine' },
+    { k: 'desk', s: 3.2, d: 9.0, w: 1.4, dp: 0.5, h: 1.08, face: '-d' },
+    { k: 'plant', s: 8.2, d: 8.8, w: 0.7, dp: 0.7, h: 2.0, face: '-s', kind: 'palm' },
+    { k: 'frame', s: -4.0, d: 11.49, y: 1.4, w: 1.4, h: 0.9, face: '-d', pic: 'mountain' },
+    { k: 'frame', s: 8.69, d: 4.3, y: 1.5, w: 1.2, h: 0.8, face: '-s', pic: 'vines' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1161,6 +1184,7 @@ export const SHOPS = {
   barport: { keeper: 'Raymond', title: 'Bar du Port', hours: [[7, 23]], sun: [[8, 21]], list: [['CAFE', '1,80'], ['DEMI', '3,20'], ['PASTIS', '3,50'], ['VIN BLANC', '3,00'], ['DIABOLO', '2,80'], ['BABYFOOT', '1,00']], col: '#2a2a2a', apron: '#2a2a2a', hair: '#5a4a3a', woman: false },
   pizzeria: { keeper: 'Marco', title: 'Pizzeria Da Marco', hours: [[11.5, 14.5], [18, 23]], sun: [[18, 22.5]], list: [['MARGHERITA', '9,50'], ['REGINA', '12,00'], ['FLAMMEKUECHE', '10,50'], ['TIRAMISU', '6,00'], ['CHIANTI 25CL', '5,50'], ['ESPRESSO', '2,00']], col: '#f2ece0', apron: '#f2ece0', hair: '#2a1e18', woman: false },
   mode: { keeper: 'Odile', title: 'Boutique Odile', hours: [[10, 12.5], [14, 19]], sat: [[10, 19]], list: [['ECHARPE', '29,00'], ['BONNET', '19,00'], ['CHEMISE', '59,00'], ['GANTS', '35,00'], ['PULL', '79,00'], ['MANTEAU', '189,00']], col: '#1a1a1a', apron: '#1a1a1a', hair: '#2a1e18', woman: true },
+  grandval: { keeper: 'Monsieur Fournier', title: 'Le Grand Val', hours: [[12, 14.5], [19, 23]], sun: [[12, 15]], list: [['MENU DU MARCHE', '38,00'], ['FOIE GRAS', '24,00'], ['CHOUCROUTE ROYALE', '29,00'], ['SANDRE', '27,00'], ['VERRE DE RIESLING', '8,00'], ['DESSERT', '12,00']], col: '#1a1a1a', apron: '#f4f2ec', hair: '#c8c8c4', woman: false },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 

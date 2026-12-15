@@ -1335,6 +1335,20 @@ export function buildInterior(A, cols, I, S, H) {
       box(T, 'i_plain', -w2 + 0.06, w2 - 0.06, h - 0.13, h - 0.04, -td + 0.06, td - 0.06, mulc(OAK, 0.8), 'zZxX');
       for (const x of [-w2 + 0.08, w2 - 0.08]) for (const z of [-td + 0.08, td - 0.08]) cyl(T, 'i_plain', x, z, 0.03, 0.022, 0, h - 0.04, 6, mulc(OAK, 0.75), '');
       for (const x of [-w2 / 2, w2 / 2]) for (const sg of [-1, 1]) chair(loc(T, x + (rnd() - 0.5) * 0.06, sg * (td + 0.2), sg < 0 ? 0 : Math.PI));
+      if (it.laid) {                                                     // a restaurant table: white cloth to the floor's half, four places laid, a candle and a rose
+        const WC = C('#f4f2ec');
+        box(T, 'i_plain', -w2 - 0.05, w2 + 0.05, h, h + 0.004, -td - 0.05, td + 0.05, WC, 't');
+        for (const [a2, b2, c2, d2, nn] of [[[-w2 - 0.05, -td - 0.05], [w2 + 0.05, -td - 0.05], 0, 0, [0, 0, -1]], [[w2 + 0.05, td + 0.05], [-w2 - 0.05, td + 0.05], 0, 0, [0, 0, 1]], [[-w2 - 0.05, td + 0.05], [-w2 - 0.05, -td - 0.05], 0, 0, [-1, 0, 0]], [[w2 + 0.05, -td - 0.05], [w2 + 0.05, td + 0.05], 0, 0, [1, 0, 0]]])
+          quad('i_plain', PT(T, a2[0], h - 0.28, a2[1]), PT(T, a2[0], h + 0.004, a2[1]), PT(T, b2[0], h + 0.004, b2[1]), PT(T, b2[0], h - 0.28, b2[1]), WC, DT(T, ...nn));
+        for (const x of [-w2 / 2, w2 / 2]) for (const sg of [-1, 1]) { const z = sg * (td - 0.13);
+          cyl(T, 'i_plain', x, z, 0.13, 0.12, h + 0.004, h + 0.014, 12, C('#f8f6f0'), 't'); cyl(T, 'i_plain', x, z, 0.08, 0.08, h + 0.014, h + 0.016, 10, C('#e8e4da'), 't');
+          for (const dx of [-0.17, 0.17]) box(T, 'i_zinc', x + dx - 0.008, x + dx + 0.008, h + 0.004, h + 0.008, z - 0.1, z + 0.1, [1.3, 1.3, 1.3], 't');
+          const gx = x + 0.2, gz = z - sg * 0.12; cyl(T, 'i_plain', gx, gz, 0.03, 0.03, h + 0.004, h + 0.008, 6, C('#d8e4e4'), 't'); cyl(T, 'i_plain', gx, gz, 0.005, 0.005, h + 0.008, h + 0.09, 4, C('#d8e4e4'), ''); cyl(T, 'i_plain', gx, gz, 0.025, 0.035, h + 0.09, h + 0.16, 6, C('#d8e4e4'), 't'); }
+        cyl(T, 'i_plain', 0, 0, 0.03, 0.03, h, h + 0.05, 6, BRASS, 't'); cyl(T, 'i_plain', 0, 0, 0.01, 0.01, h + 0.05, h + 0.2, 6, C('#f2eee0'), 't');
+        A.shade = null; cyl(T, 'i_plain', 0, 0, 0.012, 0.0, h + 0.2, h + 0.24, 5, [1.6, 1.15, 0.5], ''); A.shade = shade;
+        cyl(T, 'i_plain', 0.18, 0.04, 0.025, 0.03, h, h + 0.12, 6, C('#d8e4e4'), ''); cyl(T, 'i_plain', 0.18, 0.04, 0.03, 0.025, h + 0.14, h + 0.18, 6, C('#a8202a'), 't');
+        colT(T, -w2, w2, 0, h, -td, td, 'restaurant table'); return;
+      }
       if (!it.bare) box(T, 'i_plain', -w2 + 0.2, w2 - 0.2, h, h + 0.003, -0.15, 0.15, C('#d8ccb0'), 't');                                    // linen runner
       else { cyl(T, 'i_plain', 0.45, 0.1, 0.12, 0.1, h, h + 0.06, 8, C('#c8b89a'), 't'); for (const z of [-0.18, 0.15]) cup(T, -0.1, z, h); }   // a loaf tin and two bowls of coffee
       cyl(T, 'i_plain', -0.35, 0, 0.05, 0.045, h, h + 0.22, 8, C('#c8d8d8'), 't');                                              // glass jug
