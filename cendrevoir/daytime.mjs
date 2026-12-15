@@ -30,9 +30,11 @@ const KEYS = [
 const DAYS = ['Thursday', 'Friday', 'Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday'];
 const SPEEDS = [[1 / 60, 'real time'], [0.5, 'x30'], [2, 'x120'], [8, 'x480']];
 
+import { makeMoon } from './moon.mjs';
+
 export function makeDay(THREE, o) {
   const { scene, sun, hemi, sky, renderer, M, lampGlass, vibes, rig } = o;
-  const D = { min: 6 * 60 + 30, day: 0, speed: 1, sunDir: new THREE.Vector3(), el: 0, az: 0, lastShadow: new THREE.Vector3(), lastMin: 6 * 60 + 30, skyT: -1 };
+  const trueSun = new THREE.Vector3(), D = { min: 6 * 60 + 30, day: 0, speed: 1, sunDir: new THREE.Vector3(), el: 0, az: 0, lastShadow: new THREE.Vector3(), lastMin: 6 * 60 + 30, skyT: -1 };
   const C = k => new THREE.Color(k), tmp = new THREE.Color(), cTop = new THREE.Color(), cHor = new THREE.Color(), cGlow = new THREE.Color();
   // the base colours of the unlit interior materials (dimmed at dusk and night)
   const _warm = new THREE.Color();
@@ -47,6 +49,7 @@ export function makeDay(THREE, o) {
   const discTex = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const cx = cv.getContext('2d'), g = cx.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.18, 'rgba(255,255,255,1)'); g.addColorStop(0.24, 'rgba(255,240,220,0.5)'); g.addColorStop(1, 'rgba(255,220,180,0)'); cx.fillStyle = g; cx.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(cv); })();
   const disc = new THREE.Sprite(new THREE.SpriteMaterial({ map: discTex, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
   disc.scale.setScalar(260); disc.renderOrder = -1; disc.frustumCulled = false; rig.add(disc);
+  const moon = makeMoon(THREE, rig), MOONC = C(0xb4c2dc), MSKY_T = C(0x1d2a46), MSKY_H = C(0x36425e);
   const sPos = sky.geometry.getAttribute('position'), sCol = sky.geometry.getAttribute('color');
 
   const CK = ['top', 'hor', 'glow', 'sun', 'hs', 'hg'], KC = {}, LK = {}, WHITE_C = C(0xffffff);
@@ -65,12 +68,19 @@ export function makeDay(THREE, o) {
     D.el = e; D.az = s.az;
     D.sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize();
     const L = look(e);
+    const dk = sm(-7, 8, e); trueSun.set(Math.sin(az) * Math.cos(e * d), Math.sin(e * d), -Math.cos(az) * Math.cos(e * d)); moon.update(D.day, D.min, trueSun, dk);   // the real sun, far below at night (sunDir is held near the horizon)
+    const mk = 0.45 * moon.light;                         // a bright moon lifts the night sky a little
+    if (mk > 0.002) { L.top.lerp(MSKY_T, mk); L.hor.lerp(MSKY_H, mk); }
     sun.color.copy(L.sun); sun.intensity = L.sunI; sun.position.copy(D.sunDir).multiplyScalar(320);
+    const ml = moon.light * (1 - sm(-6, -1, e));            // the sun's lamp becomes the moon's once the sun is down: moonlight and moon shadows
+    D.lightDir = e > -1 ? D.sunDir : moon.dir;
+    if (e <= -1) { sun.color.copy(MOONC); sun.intensity = 0.42 * ml; sun.position.copy(moon.dir).multiplyScalar(320); }
     hemi.color.copy(L.hs); hemi.groundColor.copy(L.hg); hemi.intensity = L.hI;
     renderer.toneMappingExposure = L.exp;
     scene.fog.color.copy(L.hor); scene.background = scene.fog.color;
     // the dome: horizon to top, and the glow round the sun low in the sky
-    if (force || Math.abs(D.min - D.skyT) > 1) {
+    if (force || Math.abs(D.min - D.skyT) > 1 || D.mk !== Math.round(mk * 100)) {
+      D.mk = Math.round(mk * 100);
       D.skyT = D.min; cTop.copy(L.top); cHor.copy(L.hor); cGlow.copy(L.glow);
       const sx = Math.sin(az), sz = -Math.cos(az);
       for (let i = 0; i < sPos.count; i++) {
@@ -81,19 +91,20 @@ export function makeDay(THREE, o) {
       }
       sCol.needsUpdate = true;
     }
-    stars.material.opacity = 0.85 * (1 - sm(-14, -6, e));
+    stars.material.opacity = 0.85 * (1 - sm(-14, -6, e)) * (1 - 0.55 * moon.light);   // the moon washes out the faint stars
     disc.position.copy(D.sunDir).multiplyScalar(1900); disc.material.opacity = sm(-1.5, 1, e) * (1 - 0.75 * sm(4, 20, e)); disc.material.color.copy(L.sun).lerp(WHITE_C, sm(2, 20, e));
     // the water's sky and sun
     const wu = M.water.userData.u; wu.uSun.value.copy(D.sunDir); wu.uSkyTop.value.copy(L.top); wu.uSkyHor.value.copy(L.hor); wu.uSunCol.value.copy(L.sun).multiplyScalar(sm(-1, 3, e));
+    if (e <= -1 && moon.light > 0.01) { wu.uSun.value.copy(moon.dir); wu.uSunCol.value.copy(MOONC).multiplyScalar(0.55 * moon.light); }   // the moon's glitter path on the canal
     // interiors dim with the day outside; the stained glass from inside glows only by daylight
-    const dayK = sm(-7, 8, e);
+    const dayK = dk;
     for (const it of inner) { it.m.color.copy(it.c).multiplyScalar(it.k === 'i_stain' ? 0.12 + 0.88 * dayK : 0.62 + 0.38 * dayK);   // after dark the rooms are lamp-lit: warmer
       if (it.k !== 'i_stain') it.m.color.multiply(_warm.setRGB(1 + 0.14 * (1 - dayK), 1 - 0.05 * (1 - dayK), 1 - 0.28 * (1 - dayK))); }
     // the street lamps come on in the dusk
     const night = 1 - sm(-3, 4, e); lampGlass?.emissive.setRGB(0.16 + 0.84 * night, 0.15 + 0.66 * night, 0.09 + 0.38 * night);
     if (vibes) vibes.setDay(D.sunDir, sm(1.5, 8, e), sm(-8, -2.5, e) * (D.min < 10 * 60 ? 1.4 : 0.85), 0.25 + 0.75 * dayK);
     // the shadow map, redrawn as the sun moves (about every half degree) while the sun is up
-    if (e > -1 && (force || D.lastShadow.angleTo(D.sunDir) > 0.008)) { D.lastShadow.copy(D.sunDir); sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; }
+    if ((e > -1 || ml > 0.02) && (force || D.lastShadow.angleTo(D.lightDir) > 0.008)) { D.lastShadow.copy(D.lightDir); sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; }
   }
   function update(dt) {
     const before = D.min; D.min += dt * SPEEDS[D.speed][0];
@@ -116,5 +127,5 @@ export function makeDay(THREE, o) {
   apply(true);
   const night = () => 1 - sm(-4, 3, D.el);               // 0 by day, 1 in the dark: the lit windows and the lamps
   const week = () => D.day * 1440 + D.min;                 // minutes from Friday 00:00 (the shops' weekly hours)
-  return { D, update, label, cycleSpeed, jump, setTime, night, stars, disc, week };
+  return { D, update, label, cycleSpeed, jump, setTime, night, stars, disc, moon, week };
 }
