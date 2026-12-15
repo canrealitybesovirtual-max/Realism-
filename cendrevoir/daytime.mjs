@@ -124,6 +124,11 @@ export function makeDay(THREE, o) {
   function setTime(h, m = 0) { D.min = h * 60 + m; apply(true); }
   apply(true);
   const night = () => 1 - sm(-4, 3, D.el);               // 0 by day, 1 in the dark: the lit windows and the lamps
+  const ssCache = {};
+  const sunset = () => {                                    // today's sunset (sun's upper limb down, with refraction), local minutes
+    if (ssCache[D.day] == null) { let m = 16 * 60; while (m < 21 * 60 && solar(275 + D.day, m).el > -0.83) m += 0.5; ssCache[D.day] = m; }
+    return ssCache[D.day];
+  };
   const week = () => D.day * 1440 + D.min;                 // minutes from Friday 00:00 (the shops' weekly hours)
-  return { D, update, label, cycleSpeed, jump, setTime, night, stars, sky: SKY, disc, moon, week };
+  return { D, update, label, cycleSpeed, jump, setTime, night, stars, sky: SKY, disc, moon, week, sunset };
 }
