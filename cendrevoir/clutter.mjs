@@ -572,5 +572,37 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
       g.computeVertexNormals(); const n = g.attributes.normal; for (let j = 0; j < n.count; j++) n.setXYZ(j, 0.8, 0.5, 0); return g.toNonIndexed(); }));
     inst(hang, plantMat, bboxes, bPl, (t, c) => c.setRGB(0.85, 0.92, 0.8), false);
   }
-  return { bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+
+  // brown tourist finger-signs (France: white lettering on brown for monuments) clamped to lamp standards, 2.0-2.5 m up,
+  // each blade pointing straight at its place; text on both faces from one canvas atlas
+  const DEST = [['Église Saint-Val', 36, -89], ['Belvédère', 0, -108], ['Écluse', 100, 0], ['Musée de la Villa Jaune', 0, 88], ['Place du Marché', 70, -55], ['Location de barques', -32, -8], ['Cour de la Fontaine', -37, -45], ['Cour du Puits', -97, -58]];
+  const SC = document.createElement('canvas'); SC.width = 256; SC.height = 32 * DEST.length; const sgc = SC.getContext('2d');
+  DEST.forEach(([nm], i) => { const y0 = i * 32; sgc.fillStyle = '#6a3c26'; sgc.fillRect(0, y0, 256, 32); sgc.strokeStyle = '#efe6d6'; sgc.lineWidth = 2; sgc.strokeRect(3, y0 + 3, 250, 26);
+    sgc.fillStyle = '#f4ede0'; let fs = 17; sgc.font = `bold ${fs}px sans-serif`; while (sgc.measureText(nm).width > 236 && fs > 9) { fs--; sgc.font = `bold ${fs}px sans-serif`; }
+    sgc.textAlign = 'center'; sgc.textBaseline = 'middle'; sgc.fillText(nm, 128, y0 + 17); });
+  const sTex = new THREE.CanvasTexture(SC); sTex.colorSpace = THREE.SRGBColorSpace; sTex.anisotropy = 4;
+  const sPos = [], sNor = [], sUv = [], cPos = [], signPosts = [];
+  const postIds = [[5, -41], [33, -55], [-14.5, -36.5], [31.5, -36.5], [-35, -44], [-37, 38], [36, 38], [-91.5, -52.5], [85, -43], [-5, -93]];
+  for (const [px, pz] of postIds) {
+    const L = (P.LAMPS ?? []).find(l => Math.hypot(l.p[0] - px, l.p[1] - pz) < 0.5); if (!L) continue;
+    const gy = P.terrainY(L.p[0], L.p[1]), cand = DEST.map(([nm, x, z], i) => ({ i, d: Math.hypot(x - px, z - pz), a: Math.atan2(z - pz, x - px) })).filter(o => o.d > 18).sort((a, b) => a.d - b.d), pick = [];
+    for (const o of cand) { if (pick.length >= 3) break; if (pick.every(q => Math.abs(Math.atan2(Math.sin(o.a - q.a), Math.cos(o.a - q.a))) > 0.55)) pick.push(o); }
+    pick.forEach((o, k) => {
+      const y = gy + 2.5 - k * 0.21, c = Math.cos(o.a), sn = Math.sin(o.a), W = (s, t, h) => [px + c * s, y + h, pz + sn * s];   // s along the blade, h up
+      const s0 = 0.08, s1 = 0.86, s2 = 0.96, h = 0.085, u0 = 0, u1 = 1, v0 = 1 - (o.i + 1) / DEST.length, v1 = 1 - o.i / DEST.length;
+      for (const f of [1, -1]) { const nx = -sn * f, nz = c * f, off = 0.011 * f, P4 = (s, hh) => { const p = W(s, 0, hh); return [p[0] + nx * off, p[1], p[2] + nz * off]; };
+        const quad = (a, b, cc, d, ua, ub) => { for (const [q, u, v] of [[a, ua, v0], [b, ub, v0], [cc, ub, v1], [a, ua, v0], [cc, ub, v1], [d, ua, v1]]) { sPos.push(...q); sNor.push(nx, 0, nz); sUv.push(u, v); } };
+        const A2 = P4(s0, -h), B2 = P4(s1, -h), C2 = P4(s1, h), D2 = P4(s0, h);
+        if (f > 0) quad(A2, B2, C2, D2, u0, u1); else quad(B2, A2, D2, C2, u0, u1);                            // text reads left-to-right on both faces
+        const T0 = P4(s1, -h), T1 = P4(s2, 0), T2 = P4(s1, h);                                                     // the pointed tip (plain brown)
+        for (const q of f > 0 ? [T0, T1, T2] : [T0, T2, T1]) { sPos.push(...q); sNor.push(nx, 0, nz); sUv.push(0.5, v0 + 0.02); } }
+      cPos.push([px + c * 0.075, y, pz + sn * 0.075, o.a]); });
+    signPosts.push([px, pz, pick.map(o => DEST[o.i][0])]);
+  }
+  if (sPos.length) {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(sPos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(sNor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(sUv, 2));
+    const sm = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: sTex, side: THREE.DoubleSide })); sm.castShadow = true; scene.add(sm);
+    inst(new THREE.BoxGeometry(0.05, 0.12, 0.17), lam(0x1c1c1e), cPos, (t, pp, qq, ss) => { pp.set(t[0], t[1], t[2]); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -t[3]); ss.setScalar(1); }, null);   // the clamp on the post
+  }
+  return { signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, creeper: VCN, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }
