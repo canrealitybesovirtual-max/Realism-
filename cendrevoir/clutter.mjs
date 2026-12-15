@@ -98,5 +98,67 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     const uv = g.attributes.uv, mats = PO.map((_, i) => { const t = ptx.clone(); t.repeat.set(1 / PO.length, 1); t.offset.set(i / PO.length, 0); t.needsUpdate = true; return new THREE.MeshLambertMaterial({ map: t, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }); });
     PO.forEach((_, i) => inst(g, mats[i], posters.filter(t => t.k === i), (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromEuler(e.set(0, t.yaw, t.tilt)); ss.set(1, 1, 1); }, null, false));
   }
-  return { pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+
+  // ------------------------------------------------ washing lines across the courtyards
+  // Lines from wall to wall (a pulley on a bracket each end) at first- or second-floor height, sagging 2-3 %; the
+  // clothes pegged along them hang on the line's curve and swing in the wind (vertex shader, more toward the hem).
+  const CL = [['shirt', 0.55, 0.72], ['shirtb', 0.55, 0.72], ['sheet', 1.5, 1.05], ['towel', 0.7, 0.6], ['dress', 0.5, 0.98], ['jeans', 0.46, 0.95], ['socks', 0.28, 0.32], ['tea', 0.45, 0.55]];
+  const cw = 48, ch = 64, cc2 = document.createElement('canvas'); cc2.width = cw * CL.length; cc2.height = ch; const cx = cc2.getContext('2d');
+  CL.forEach(([k], i) => { const x0 = i * cw, g2 = cx; g2.save(); g2.translate(x0, 0);
+    const cloth = (c) => { g2.fillStyle = c; };
+    if (k === 'shirt' || k === 'shirtb') { cloth(k === 'shirt' ? '#ecebe4' : '#7f9fc4'); g2.fillRect(10, 2, 28, 60); g2.fillRect(0, 2, 10, 26); g2.fillRect(38, 2, 10, 26);   // body and sleeves hung by the hem
+      g2.fillStyle = 'rgba(0,0,0,0.13)'; g2.fillRect(23, 4, 2, 58); g2.fillRect(10, 54, 28, 8); for (let b = 0; b < 5; b++) g2.fillRect(26, 10 + b * 10, 2, 2); }
+    else if (k === 'sheet') { cloth('#f1efe8'); g2.fillRect(0, 0, 48, 64); g2.fillStyle = 'rgba(0,0,0,0.08)'; for (let f = 0; f < 6; f++) g2.fillRect(4 + f * 8, 0, 2, 64); g2.fillStyle = '#c9d6e4'; g2.fillRect(0, 58, 48, 3); }
+    else if (k === 'towel') { cloth('#d8c39a'); g2.fillRect(0, 0, 48, 64); g2.fillStyle = '#a8443a'; g2.fillRect(0, 8, 48, 6); g2.fillRect(0, 50, 48, 6); g2.fillStyle = 'rgba(255,255,255,0.18)'; for (let y = 0; y < 64; y += 3) g2.fillRect(0, y, 48, 1); }
+    else if (k === 'dress') { cloth('#9b2f34'); g2.beginPath(); g2.moveTo(12, 0); g2.lineTo(36, 0); g2.lineTo(46, 64); g2.lineTo(2, 64); g2.fill(); g2.fillStyle = 'rgba(255,240,220,0.5)'; for (let d = 0; d < 30; d++) g2.fillRect(6 + hs(d, 1) * 36, 6 + hs(d, 2) * 54, 2, 2); }
+    else if (k === 'jeans') { cloth('#3d5577'); g2.fillRect(4, 0, 40, 18); g2.fillRect(4, 0, 18, 64); g2.fillRect(26, 0, 18, 64); g2.fillStyle = 'rgba(255,255,255,0.12)'; g2.fillRect(10, 20, 6, 30); g2.fillRect(32, 20, 6, 30); g2.fillStyle = '#c8a050'; g2.fillRect(4, 2, 40, 1); }
+    else if (k === 'socks') { cloth('#4a4a50'); g2.fillRect(4, 0, 16, 50); g2.fillRect(4, 40, 24, 14); g2.fillStyle = '#8a3030'; g2.fillRect(26, 0, 16, 50); g2.fillRect(26, 40, 22, 14); }
+    else { cloth('#efe9dc'); g2.fillRect(0, 0, 48, 64); g2.fillStyle = 'rgba(40,80,160,0.55)'; for (let a = 0; a < 48; a += 8) g2.fillRect(a, 0, 3, 64); for (let b = 0; b < 64; b += 8) g2.fillRect(0, b, 48, 3); }
+    g2.restore(); });
+  const clTex = new THREE.CanvasTexture(cc2); clTex.magFilter = THREE.NearestFilter; clTex.colorSpace = THREE.SRGBColorSpace;
+  const lines = [], courts = P.SPACES.filter(sp => sp.kind === 'court');
+  const wallAt = (x, z, y) => PL.some(pl => P.inObb(pl, x, z) && P.terrainY(x, z) + pl.eaves > y + 1);
+  for (const sp of courts) { const [x0, z0, x1, z1] = sp.rect, W = x1 - x0, D = z1 - z0, cand = [];
+    if (W <= 16) for (const f of [0.25, 0.5, 0.75]) cand.push([[x0, z0 + D * f], [x1, z0 + D * f], [-0.3, 0], [0.3, 0]]);
+    if (D <= 16) for (const f of [0.3, 0.7]) cand.push([[x0 + W * f, z0], [x0 + W * f, z1], [0, -0.3], [0, 0.3]]);
+    for (const [ax, az, bx, bz] of [[x0, z0, 1, 1], [x1, z0, -1, 1], [x0, z1, 1, -1], [x1, z1, -1, -1]]) {   // across a corner
+      const a = 4 + hs(ax, az) * 3, b = 4 + hs(az, ax) * 3; cand.push([[ax, az + bz * a], [ax + bx * b, az], [-0.3 * bx, 0], [0, -0.3 * bz]]); }
+    let n = 0;
+    for (let ci = 0; ci < cand.length && n < 3; ci++) { const [A, B, oa, ob] = cand[(ci * 5 + Math.floor(hs(x0, z1) * 7)) % cand.length];
+      const y = P.terrainY((A[0] + B[0]) / 2, (A[1] + B[1]) / 2) + 3.4 + hs(A[0] + ci, B[1]) * 2.4;
+      if (!wallAt(A[0] + oa[0], A[1] + oa[1], y) || !wallAt(B[0] + ob[0], B[1] + ob[1], y)) continue;
+      const sd = (px, pz) => { const dx = B[0] - A[0], dz = B[1] - A[1], t = Math.max(0, Math.min(1, ((px - A[0]) * dx + (pz - A[1]) * dz) / (dx * dx + dz * dz))); return Math.hypot(A[0] + dx * t - px, A[1] + dz * t - pz); };
+      if (P.LAMPS.some(lp => sd(lp.p[0], lp.p[1]) < 1.2)) continue;   // never through a lantern
+      if (lines.some(l => Math.abs(l.y - y) < 0.6 && Math.hypot((l.A[0] + l.B[0]) / 2 - (A[0] + B[0]) / 2, (l.A[1] + l.B[1]) / 2 - (A[1] + B[1]) / 2) < 2)) continue;
+      lines.push({ A, B, y, sag: 0.02 + hs(y, A[0]) * 0.012 }); n++; } }
+  const lineGeos = [], clothPos = [], clothUv = [], clothNrm = [], clothHang = [], clothPh = [], clothIdx = [];
+  const lineAt = (l, t) => { const L = Math.hypot(l.B[0] - l.A[0], l.B[1] - l.A[1]); return [l.A[0] + (l.B[0] - l.A[0]) * t, l.y - 4 * l.sag * L * t * (1 - t), l.A[1] + (l.B[1] - l.A[1]) * t]; };
+  for (const l of lines) { const L = Math.hypot(l.B[0] - l.A[0], l.B[1] - l.A[1]), dx = (l.B[0] - l.A[0]) / L, dz = (l.B[1] - l.A[1]) / L, nx = -dz, nz = dx;
+    for (let i = 0; i < 12; i++) { const p0 = lineAt(l, i / 12), p1 = lineAt(l, (i + 1) / 12), sl = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
+      const g = new THREE.BoxGeometry(0.014, 0.014, sl); g.lookAt(new THREE.Vector3(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])); g.translate((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2); lineGeos.push(g.toNonIndexed()); }
+    for (const [t, sx] of [[0, 1], [1, -1]]) { const p = lineAt(l, t);   // bracket into the wall and the pulley wheel
+      lineGeos.push(new THREE.BoxGeometry(0.03, 0.03, 0.22).lookAt(new THREE.Vector3(dx, 0, dz)).translate(p[0] - dx * 0.11 * sx, p[1] + 0.02, p[2] - dz * 0.11 * sx).toNonIndexed());
+      lineGeos.push(new THREE.CylinderGeometry(0.045, 0.045, 0.02, 8).rotateX(Math.PI / 2).lookAt(new THREE.Vector3(nx, 0, nz)).translate(p[0], p[1], p[2]).toNonIndexed()); }
+    // clothes: fill the line with a seeded run of items, gaps between, the middle third fuller
+    let s = 0.5 + hs(L, l.y) * 0.6;
+    while (s < L - 0.6) { const k = Math.floor(hs(s * 3.1 + l.y, L) * CL.length), [, w, h] = CL[k]; if (s + w > L - 0.4) break;
+      const t0 = s / L, t1 = (s + w) / L, ph = hs(s, l.y) * 6.28, u0 = k / CL.length, u1 = (k + 1) / CL.length, base = clothPos.length / 3;
+      for (let r = 0; r <= 3; r++) for (let c2 = 0; c2 <= 2; c2++) { const t = t0 + (t1 - t0) * c2 / 2, top = lineAt(l, t), hang = h * r / 3;
+        clothPos.push(top[0], top[1] - hang - 0.01, top[2]); clothUv.push(u0 + (u1 - u0) * c2 / 2, 1 - r / 3); clothNrm.push(nx, 0, nz); clothHang.push(hang); clothPh.push(ph); }
+      for (let r = 0; r < 3; r++) for (let c2 = 0; c2 < 2; c2++) { const a = base + r * 3 + c2; clothIdx.push(a, a + 3, a + 1, a + 1, a + 3, a + 4); }
+      for (const pt of [t0 + 0.06 / L, t1 - 0.06 / L]) { const p = lineAt(l, pt); lineGeos.push(new THREE.BoxGeometry(0.012, 0.06, 0.02).translate(p[0], p[1] - 0.015, p[2]).toNonIndexed()); }   // pegs
+      s += w + 0.12 + hs(s, L) * 0.5; } }
+  const clothU = { uT: { value: 0 } };
+  if (lines.length) {
+    const lm = new THREE.Mesh(mergeGeometries(lineGeos), lam(0x5a5650)); lm.castShadow = true; lm.receiveShadow = true; scene.add(lm);
+    const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(clothPos, 3)); cg.setAttribute('uv', new THREE.Float32BufferAttribute(clothUv, 2));
+    cg.setAttribute('normal', new THREE.Float32BufferAttribute(clothNrm, 3)); cg.setAttribute('aHang', new THREE.Float32BufferAttribute(clothHang, 1)); cg.setAttribute('aPh', new THREE.Float32BufferAttribute(clothPh, 1)); cg.setIndex(clothIdx); cg.computeBoundingSphere();
+    const cm = new THREE.MeshLambertMaterial({ map: clTex, side: THREE.DoubleSide, alphaTest: 0.5 });
+    cm.onBeforeCompile = sh => { sh.uniforms.uT = clothU.uT;
+      sh.vertexShader = 'uniform float uT; attribute float aHang; attribute float aPh;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float sw = sin(uT * 1.7 + aPh) * 0.6 + sin(uT * 3.1 + aPh * 1.7) * 0.25 + 0.35;   // gusting, mostly one way
+        transformed += normal * sw * 0.22 * aHang * aHang; transformed.y += abs(sw) * 0.08 * aHang * aHang;`); };
+    cm.customProgramCacheKey = () => 'cloth1';
+    const cmesh = new THREE.Mesh(cg, cm); cmesh.castShadow = true; cmesh.receiveShadow = true; cmesh.frustumCulled = false; scene.add(cmesh); }
+  return { update: dt => { clothU.uT.value += dt; }, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }
