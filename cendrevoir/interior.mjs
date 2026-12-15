@@ -2157,6 +2157,27 @@ export function buildInterior(A, cols, I, S, H) {
       }
       colT(T, -w2, w2, 0, rows * mh, z0, z1, 'washing machines');
     }
+    // ---- a potter's wheel: splashed wooden frame and tray, the turning head with a pot half thrown on it, a stool, a bucket of slip
+    function potwheel(it, T) {
+      const D = C('#9a8a72'), CL = C('#b88a6a');
+      for (const [x, z] of [[-0.3, -0.25], [0.3, -0.25], [-0.3, 0.25], [0.3, 0.25]]) box(T, 'i_plain', x - 0.03, x + 0.03, 0, 0.5, z - 0.03, z + 0.03, D, 'xXzZ');
+      box(T, 'i_plain', -0.34, 0.34, 0.5, 0.56, -0.3, 0.3, mulc(CL, 0.8), 'tbzZxX');
+      cyl(T, 'i_plain', 0, 0, 0.17, 0.17, 0.56, 0.6, 12, C('#7a7a76'), 't');
+      cyl(T, 'i_plain', 0, 0, 0.07, 0.09, 0.6, 0.66, 10, CL, ''); cyl(T, 'i_plain', 0, 0, 0.09, 0.06, 0.66, 0.74, 10, CL, ''); cyl(T, 'i_plain', 0, 0, 0.06, 0.065, 0.74, 0.78, 10, CL, 't');
+      cyl(T, 'i_plain', 0, 0.55, 0.16, 0.15, 0, 0.42, 8, mulc(D, 0.8), 't');
+      cyl(T, 'i_plain', 0.45, -0.1, 0.12, 0.1, 0, 0.25, 8, C('#c8c8c0'), ''); cyl(T, 'i_plain', 0.45, -0.1, 0.11, 0.11, 0.24, 0.245, 8, CL, 't');
+      colT(T, -0.36, 0.36, 0, 0.66, -0.32, 0.32, "potter's wheel");
+    }
+    // ---- an electric kiln: a steel box on legs, a door with a spyhole, the dial panel
+    function kiln(it, T, w2, z0, z1) {
+      const h = it.h, St = C('#8a8e92');
+      for (const x of [-w2 + 0.05, w2 - 0.05]) for (const z of [z0 + 0.05, z1 - 0.05]) box(T, 'i_plain', x - 0.025, x + 0.025, 0, 0.2, z - 0.025, z + 0.025, C('#2a2a2a'), 'xXzZ');
+      box(T, 'i_plain', -w2, w2, 0.2, h, z0, z1, St, 'tzZxX');
+      box(T, 'i_plain', -w2 + 0.06, w2 - 0.06, 0.28, h - 0.08, z0 - 0.02, z0, mulc(St, 0.85), 'zxXtb');
+      box(T, 'i_plain', -w2 + 0.1, -w2 + 0.3, h - 0.28, h - 0.12, z0 - 0.03, z0 - 0.02, C('#2a2a2a'), 'z');
+      A.shade = null; cyl(T, 'i_plain', 0.1, z0 - 0.025, 0.015, 0.015, h * 0.55, h * 0.55 + 0.002, 6, [1.6, 0.6, 0.15], 't'); A.shade = shade;
+      colT(T, -w2, w2, 0, h, z0, z1, 'kiln');
+    }
     // ---- chocolates under the counter glass: trays of pralines and truffles in rows, a slab, a bowl of mendiants
     function praline(kind, T, yy) {
       box(T, 'i_plain', -0.15, 0.15, yy, yy + 0.012, -0.1, 0.1, C('#2a1810'), 'tzZxX');
@@ -2168,7 +2189,7 @@ export function buildInterior(A, cols, I, S, H) {
     // build the items (after the helpers above are set)
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven, rail, mannequin, rockinghorse, bikes, sewing, washers })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
+      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven, rail, mannequin, rockinghorse, bikes, sewing, washers, potwheel, kiln })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;

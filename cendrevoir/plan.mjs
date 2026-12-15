@@ -341,6 +341,7 @@ export const DOORS = [
   { id: 'mercerie', name: "Mercerie (haberdasher)", p: [-69.8, 80], n: N, kind: 'shop' },
   { id: 'cordonnier', name: "Cordonnier (cobbler)", p: [-25.6, 80], n: N, kind: 'shop' },
   { id: 'laverie', name: "Laverie (launderette)", p: [-17.8, 80], n: N, kind: 'shop' },
+  { id: 'poterie', name: "Atelier de poterie (pottery)", p: [26.6, 80], n: N, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -1233,6 +1234,20 @@ INTERIORS.push({
     { k: 'desk', s: -2.2, d: 6.2, w: 1.0, dp: 0.5, h: 1.08, face: '-d' },
   ],
 });
+// The potter on the Rue des Jardins: a clay-dusted floor, two wheels in the window light, the kiln, shelves of glazed bowls, jugs and vases for sale, the counter.
+INTERIORS.push({
+  id: 'poterie', type: 'shop', plot: 'jardins-se.1', door: 'poterie', name: "Atelier Terre et Feu", wall: 0.3, hinge: -1, back: 6.5, floor: 'i_terra', floorTint: [1.05, 1.0, 0.95], wallCol: '#ece4d6', ceilCol: '#f2ece2', dado: 'none', beams: { step: 1.1, w: 0.16, h: 0.18 }, lampKind: 'shade', lampDrop: 0.75, lampK: 0.55,
+  lamps: [[-2.0, 2.0], [2.0, 2.0], [0, 4.6]],
+  doors: [{ wall: 'back', s: -3.0, w: 0.85, h: 2.05, sign: 'ATELIER' }],
+  fit: [
+    { k: 'potwheel', s: -2.6, d: 1.6, w: 0.9, dp: 1.4, h: 0.78, face: '+d' },
+    { k: 'potwheel', s: 2.6, d: 1.6, w: 0.9, dp: 1.4, h: 0.78, face: '+d' },
+    { k: 'kiln', s: -3.6, d: 4.4, w: 0.9, dp: 0.9, h: 1.1, face: '+s' },
+    { k: 'shelves', s: 3.98, d: 3.8, w: 3.0, dp: 0.42, h: 2.2, face: '-s', levels: 5, goods: 'vases' },
+    { k: 'counter', s: 0.6, d: 5.0, w: 2.8, dp: 0.6, h: 0.95, face: '-d', top: 'oak', col: '#8a6a4a', on: [['paper', -0.5], ['till', 0.9]] },
+    { k: 'shelves', s: 0.6, d: 6.3, w: 3.4, dp: 0.36, h: 2.0, face: '-d', levels: 4, goods: 'vases' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1323,6 +1338,7 @@ export const SHOPS = {
   mercerie: { keeper: 'Madame Schaeffer', title: 'Mercerie Schaeffer', hours: [[9, 12], [14, 18.5]], sat: [[9, 12]], list: [['FIL', '2,40'], ['BOUTONS', '3,50'], ['RUBAN 1M', '1,80'], ['LAINE', '6,90'], ['AIGUILLES', '2,90'], ['TISSU 1M', '14,00']], col: '#6a3a3a', apron: '#e8d8d4', hair: '#c8c0b0', woman: true },
   cordonnier: { keeper: 'Monsieur Hertz', title: 'Cordonnerie Hertz', hours: [[9, 12], [14, 18.5]], sat: [[9, 12]], list: [['TALONS', '14,00'], ['RESSEMELAGE', '45,00'], ['CIRAGE', '5,50'], ['LACETS', '3,00'], ['DOUBLE DE CLE', '6,00']], col: '#5a3a22', apron: '#3a2a1a', hair: '#8a8a86', woman: false },
   laverie: { keeper: 'Madame Zimmer', title: 'Laverie du Val', hours: [[7, 21]], sun: [[7, 21]], list: [['LAVAGE 7KG', '4,50'], ['SECHAGE 15 MIN', '1,50'], ['LESSIVE', '1,00'], ['ADOUCISSANT', '1,00']], col: '#2a6a8a', apron: '#dfe8ea', hair: '#5a4a3a', woman: true },
+  poterie: { keeper: 'Ines Morel', title: 'Atelier Terre et Feu', hours: [[10, 13], [14.5, 19]], sat: [[10, 18]], list: [['BOL', '18,00'], ['TASSE', '14,00'], ['VASE', '45,00'], ['PICHET', '38,00'], ['COURS 1 H', '25,00']], col: '#8a6a4a', apron: '#b88a6a', hair: '#2a1e18', woman: true },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 
