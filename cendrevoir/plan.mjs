@@ -337,6 +337,7 @@ export const DOORS = [
   { id: 'jouets', name: "Jouets du Val (toy shop)", p: [7, 42.5], n: Wd, kind: 'shop' },
   { id: 'cinema', name: "Cinema Le Rex", p: [49.6, 72], n: S, kind: 'shop' },
   { id: 'herboriste', name: "Herboristerie", p: [74, 67.1], n: E, kind: 'shop' },
+  { id: 'velos', name: "Cycles Meyer (bike shop)", p: [82, 49.4], n: Wd, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -1176,6 +1177,19 @@ INTERIORS.push({
     { k: 'plant', s: 3.9, d: 0.7, w: 0.5, dp: 0.5, h: 1.2, face: '+d', kind: 'fern' },
   ],
 });
+// The bicycle shop by the lock: a concrete-grey floor, town bikes in a row, one up on the red work stand, the bench of tools, inner tubes and tyres on the racking, the counter.
+INTERIORS.push({
+  id: 'velos', type: 'shop', plot: 'ecluse-e.1', door: 'velos', name: "Cycles Meyer", wall: 0.3, hinge: -1, back: 7.5, floor: 'i_flags', wallCol: '#e4e2da', ceilCol: '#eeece6', wainscot: 1.0, panel: [0.9, 0.95, 1.05], beams: { step: 1.2, w: 0.16, h: 0.18 }, lampKind: 'shade', lampDrop: 0.8, lampK: 0.6,
+  lamps: [[-2.4, 2.4], [2.4, 2.4], [0, 5.2]],
+  doors: [{ wall: 'back', s: 3.6, w: 0.9, h: 2.1, sign: 'ATELIER' }],
+  fit: [
+    { k: 'bikes', s: -3.7, d: 3.6, w: 1.8, dp: 3.0, h: 1.1, face: '-d', n: 5 },
+    { k: 'bikes', s: 1.6, d: 3.2, w: 1.8, dp: 0.7, h: 1.6, face: '-d', stand: true, seed: 1 },
+    { k: 'workbench', s: 1.4, d: 7.1, w: 2.4, dp: 0.7, h: 0.9, face: '-d' },
+    { k: 'racking', s: 4.43, d: 4.0, w: 3.0, dp: 0.5, h: 2.2, face: '-s' },
+    { k: 'counter', s: -2.0, d: 6.6, w: 2.2, dp: 0.6, h: 0.95, face: '-d', top: 'oak', col: '#2a4a6a', on: [['till', 0.6]] },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1262,6 +1276,7 @@ export const SHOPS = {
   jouets: { keeper: 'Monsieur Klein', title: 'Jouets du Val', hours: [[10, 12.5], [14, 19]], sat: [[9.5, 19]], list: [['TOUPIE', '6,50'], ['BALLE', '4,00'], ['OURS EN PELUCHE', '24,00'], ['PETIT TRAIN', '32,00'], ['JEU DE SOCIETE', '29,00'], ['BILLES', '3,50']], col: '#2a6a8a', apron: '#efd890', hair: '#6a5a4a', woman: false },
   cinema: { keeper: 'Madame Vogel', title: 'Cinema Le Rex', hours: [[13.5, 23]], sun: [[13.5, 22]], list: [['BILLET', '8,50'], ['TARIF REDUIT', '6,50'], ['POP-CORN', '4,50'], ['ESQUIMAU', '3,00'], ['LIMONADE', '2,80'], ['PROGRAMME', '1,00']], col: '#6a1a22', apron: '#6a1a22', hair: '#2a1e18', woman: true },
   herboriste: { keeper: 'Madame Ritter', title: 'Herboristerie Ritter', hours: [[9.5, 12.5], [14.5, 18.5]], sat: [[9.5, 12.5]], list: [['TILLEUL 50G', '4,80'], ['VERVEINE 50G', '5,20'], ['CAMOMILLE', '4,50'], ['MIEL DE SAPIN', '9,50'], ['HUILE DE LAVANDE', '8,90'], ['SAVON', '5,00']], col: '#4a5a3a', apron: '#e2e0cc', hair: '#c8c0b0', woman: true },
+  velos: { keeper: 'Monsieur Meyer', title: 'Cycles Meyer', hours: [[9, 12], [14, 19]], sat: [[9, 17]], list: [['CHAMBRE A AIR', '7,50'], ['REPARATION', '12,00'], ['LOCATION 1 JOUR', '18,00'], ['PHARE', '14,00'], ['SONNETTE', '6,00'], ['ANTIVOL', '22,00']], col: '#2a4a6a', apron: '#3a3a3a', hair: '#5a4a3a', woman: false },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 
