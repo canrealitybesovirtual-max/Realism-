@@ -136,7 +136,7 @@ const t0 = performance.now();
 const T = buildTown(THREE);
 const { M, tex } = makeMaterials(THREE, renderer, P);
 M.water.userData.u.uSun.value.copy(sunDir);
-const NO_CAST = new Set(['far', 'hills', 'vines', 'water', 'bed']);
+const NO_CAST = new Set(['far', 'hills', 'vines', 'water', 'bed']), SHOPLIT = [];
 for (const b of T.parts.values()) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
@@ -144,7 +144,9 @@ for (const b of T.parts.values()) {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2));
   g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3));
   g.computeBoundingSphere();
-  const m = new THREE.Mesh(g, M[b.mat]);
+  const shopIn = String(b.chunk).startsWith('in:') && b.chunk !== 'in:eglise' && b.mat.startsWith('i_') && b.mat !== 'i_stain';
+  const m = new THREE.Mesh(g, shopIn ? M[b.mat].clone() : M[b.mat]);
+  if (shopIn) SHOPLIT.push({ m: m.material, base: M[b.mat], id: b.chunk.slice(3), k: 1 });   // its own colour, so its lights can go off at closing time
   const inside = b.mat.startsWith('i_') || b.mat === 'glazing';
   m.castShadow = !NO_CAST.has(b.mat) && !inside; m.receiveShadow = b.mat !== 'hills' && b.mat !== 'vines' && !inside;
   m.matrixAutoUpdate = false; m.updateMatrix();
@@ -577,7 +579,9 @@ function step(dt) {
   }
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
   M.water.userData.u.uTime.value += dt; WIND.update(dt); BOATS.update(dt, M.water.userData.u.uTime.value); BOATS.light(1 - 0.92 * DAY.night());
-  FURN.update(dt, M.water.userData.u.uTime.value); SHOP.update(dt, PL.pos, DAY.week(), insideOf(PL.pos.x, PL.pos.z), say); LOCK.update(dt, PL.pos); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
+  FURN.update(dt, M.water.userData.u.uTime.value); SHOP.update(dt, PL.pos, DAY.week(), insideOf(PL.pos.x, PL.pos.z), say);
+  { const wk = DAY.week(), nk = DAY.night(); for (const L of SHOPLIT) { const t = SHOP.litNow(L.id, wk) ? 1 : 0.62 - 0.54 * nk; L.k += (t - L.k) * Math.min(1, dt * 3); L.m.color.copy(L.base.color).multiplyScalar(L.k); } }   /* closed shops: daylight only, dark at night */
+  LOCK.update(dt, PL.pos); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
   { const G = LOCK.S, moving = G.gate.up !== G.want.up || G.gate.low !== G.want.low || (ROW?.R.on && Math.abs(ROW.R.v) + Math.abs(ROW.R.w) > 0.05);   // gates swinging, the boat rowed: their shadows follow (4 a second)
     if (moving && (shT += dt) > 0.25 && DAY.D.el > -1) { shT = 0; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } }
   nearDoor(); TOUCH.update();

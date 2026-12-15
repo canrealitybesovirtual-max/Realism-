@@ -87,5 +87,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
       if (!here) close();
     }
   }
-  return { S, update, doorOK, closedMsg, nearKeeper, openPanel, close, move, buy, bagText, euro, keepers, shopOf };
+  // are this interior's lights on? (shops by their hours; rooms that are not shops always)
+  const litNow = (intId, min) => { const sh = SH[shopOf(intId)]; return sh ? isOpen(sh, min) : true; };
+  return { S, update, litNow, doorOK, closedMsg, nearKeeper, openPanel, close, move, buy, bagText, euro, keepers, shopOf };
 }

@@ -586,10 +586,14 @@ function weathering(THREE, M, P) {
   const wayT = new THREE.DataTexture(wd, ON, OM); wayT.magFilter = wayT.minFilter = THREE.LinearFilter; wayT.needsUpdate = true;
   const occT = new THREE.DataTexture(od, ON, OM); occT.magFilter = occT.minFilter = THREE.LinearFilter; occT.needsUpdate = true;
   const U = { uWay: { value: wayT }, uOcc: { value: occT }, uTer: { value: ter }, uTerB: { value: new THREE.Vector4(T0.x0 - 20, T0.z0 - 20, 1 / w, 1 / h) }, uCanal: { value: new THREE.Vector4(P.CANAL.water, P.CANAL.wharf + 0.5, P.CANAL.yWharf, P.CANAL.yWater) },
-    uWet: { value: 0 }, uWetSky: { value: new THREE.Color(0xa9b5be) } };          // step 6b: drizzle wets the town (weather.mjs)
+    uWet: { value: 0 }, uWetSky: { value: new THREE.Color(0xa9b5be) },            // step 6b: drizzle wets the town (weather.mjs)
+    uFL: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) }, uFD: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
+    uFlood: { value: 0 }, uFBox: { value: new THREE.Vector4(24, -112, 104, -64) },   // the church's floodlights (night.mjs sets them)
+    uLmp: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, -999, 0)) }, uLmpK: { value: 0 } };   // the lamps nearest you, mirrored in wet ground
   M.weatherU = U;
   const GL = `
     uniform sampler2D uTer, uOcc, uWay; uniform vec4 uTerB, uCanal; uniform float uWet; uniform vec3 uWetSky; varying vec3 vWW, vWN;
+    uniform vec4 uFL[12], uFD[12], uFBox; uniform float uFlood, uLmpK; uniform vec3 uLmp[8];
     float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }
     vec3 weather(vec3 c) {
@@ -639,6 +643,33 @@ function weathering(THREE, M, P) {
     #endif
       return c * k;
     }
+    vec3 nightLight(vec3 col, vec3 alb) {     // floodlit church walls; lamps mirrored in wet ground
+    #if WK < 2
+      if (uFlood > 0.001 && vWW.x > uFBox.x && vWW.x < uFBox.z && vWW.z > uFBox.y && vWW.z < uFBox.w) {
+        vec3 n = normalize(vWN), E = vec3(0.0);
+        for (int i = 0; i < 12; i++) {
+          vec3 Lv = uFL[i].xyz - vWW; float d = length(Lv); vec3 l = Lv / d;
+          float spot = smoothstep(uFD[i].w, uFD[i].w + 0.06, dot(-l, uFD[i].xyz));
+          E += uFL[i].w * max(dot(n, l), 0.0) * spot / (1.0 + d * d / 196.0);
+        }
+        col += alb * E * vec3(1.0, 0.78, 0.52) * uFlood;                 // 3000 K projectors
+      }
+    #else
+      if (uLmpK > 0.001 && uWet > 0.02) {
+        vec3 V = normalize(cameraPosition - vWW), q = floor(vWW * 16.0) / 16.0;
+        float pud = smoothstep(0.64, 0.86, wn(q.xz * 0.45 + 9.0));
+        float ex = mix(22.0, 600.0, pud), amp = mix(0.06, 1.2, pud);      // a long smeared streak on wet setts, a sharp image in a puddle
+        vec3 S = vec3(0.0);
+        for (int i = 0; i < 8; i++) {
+          vec3 l = normalize(uLmp[i] - vWW), h = normalize(l + V);
+          float dd = distance(uLmp[i], vWW);
+          S += vec3(1.0, 0.75, 0.45) * pow(max(h.y, 0.0), ex) * amp / (1.0 + dd * dd * 0.004);
+        }
+        col += S * uLmpK * smoothstep(0.02, 0.6, uWet);
+      }
+    #endif
+      return col;
+    }
     vec3 wetSheen(vec3 col) {                // wet ground mirrors the sky at a slant; puddles in the hollows mirror it more
     #if WK == 2
       if (uWet < 0.01) return col;
@@ -659,8 +690,8 @@ function weathering(THREE, M, P) {
         .replace('#include <project_vertex>', '#include <project_vertex>\nvWW = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = mat3(modelMatrix) * objectNormal;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GL)
         .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);')
-        .replace('#include <fog_fragment>', 'gl_FragColor.rgb = wetSheen(gl_FragColor.rgb);\n#include <fog_fragment>');
+        .replace('#include <fog_fragment>', 'gl_FragColor.rgb = wetSheen(gl_FragColor.rgb);\ngl_FragColor.rgb = nightLight(gl_FragColor.rgb, diffuseColor.rgb);\n#include <fog_fragment>');
     };
-    m.customProgramCacheKey = () => 'weather6e' + wk;
+    m.customProgramCacheKey = () => 'weather6f' + wk;
   }
 }

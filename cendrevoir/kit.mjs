@@ -224,7 +224,7 @@ export function buildHouses(A, cols, plots, doors, H) {
         } else if (dShop || (fc.front && !lm && !myDoors.length && K.shop && (p.pave >= 1.4 || p.style === 'stone') && r() < K.shop)) {
           const pil = 0.32, low = levels[0].h < 3, ytop = low ? levels[0].y + levels[0].h - 0.32 : Math.min(levels[0].y + levels[0].h - 0.75, levels[0].y + 3.3);   // low cottage storeys: a shallow fascia, a 2 m door
           shop = { s0: -hw + pil, s1: hw - pil, y0: street, y1: ytop, kind: 'shop', door: dShop ? Math.max(-hw + pil + 0.7, Math.min(hw - pil - 0.7, sOf(dShop))) : (r() < 0.5 ? -1 : 1) * (hw - pil - 0.75) };
-          H.shopFronts?.push({ a: F.W(-hw, 0, 0), b: F.W(hw, 0, 0) });
+          H.shopFronts?.push({ a: F.W(-hw, 0, 0), b: F.W(hw, 0, 0), n: F.out });
           if (!low) H.awnings?.push({ a: F.W(shop.s0, ytop, 0), b: F.W(shop.s1, ytop, 0), n: F.n, y0: street, named: !!dShop, id: p.id });   // canvas awnings over shopfronts (clutter.mjs)                       // no posters over a shopfront (clutter.mjs)
           holes.push(shop);
         } else if (fc.front || dHouse) {
