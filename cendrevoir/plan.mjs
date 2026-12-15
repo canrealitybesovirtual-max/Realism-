@@ -331,6 +331,7 @@ export const DOORS = [
   { id: 'horloger', name: "Horloger-bijoutier", p: [85.6, 21], n: N, kind: 'shop' },
   { id: 'barport', name: "Bar du Port", p: [100.6, 21], n: N, kind: 'shop' },
   { id: 'pizzeria', name: "Pizzeria Da Marco", p: [-52.4, 21], n: N, kind: 'shop' },
+  { id: 'mode', name: "Boutique Odile (clothes)", p: [-13.4, 21], n: N, kind: 'shop' },
 ];
 
 // ---------------------------------------------------------------- interiors (step 9)
@@ -1061,6 +1062,24 @@ INTERIORS.push({
     { k: 'plant', s: 1.2, d: 0.6, w: 0.5, dp: 0.5, h: 1.1, face: '+d', kind: 'olive' },
   ],
 });
+// Boutique Odile on the south quay block: pale boards, dove-grey walls, chrome rails of coats and shirts, dressed mannequins in the window, a velvet bench, mirrors, the fitting-room curtain, the cash desk.
+INTERIORS.push({
+  id: 'mode', type: 'shop', plot: 'ilot-o-n.3', door: 'mode', name: "Boutique Odile", wall: 0.3, hinge: -1, back: 10.0, floor: 'i_boards', floorTint: [1.1, 1.05, 1.0], wallCol: '#dcd8d2', ceilCol: '#f2f0ec', dado: 'none', beams: null, lampKind: 'globe', lampDrop: 0.6, lampK: 0.55,
+  lamps: [[-3.0, 2.4], [3.0, 2.4], [-3.0, 5.6], [3.0, 5.6], [0, 8.0]],
+  doors: [{ wall: 'back', s: -4.6, w: 0.9, h: 2.1, sign: 'CABINE' }, { wall: 'back', s: 4.8, w: 0.85, h: 2.05, sign: 'PRIVE' }],
+  fit: [
+    { k: 'mannequin', s: -2.6, d: 1.0, w: 0.6, dp: 0.6, h: 1.76, face: '-d', col: '#6a2a3a', hat: '#2a2a2a' },
+    { k: 'mannequin', s: 2.6, d: 1.0, w: 0.6, dp: 0.6, h: 1.76, face: '-d', col: '#2a4a6a' },
+    { k: 'rail', s: -5.6, d: 3.6, w: 2.8, dp: 0.55, h: 1.7, face: '+s' },
+    { k: 'rail', s: 5.6, d: 3.6, w: 2.8, dp: 0.55, h: 1.7, face: '-s' },
+    { k: 'rail', s: -2.4, d: 4.2, w: 2.0, dp: 0.55, h: 1.6, face: '-d' },
+    { k: 'rail', s: 2.4, d: 4.2, w: 2.0, dp: 0.55, h: 1.6, face: '-d' },
+    { k: 'ottoman', s: 0, d: 6.2, w: 1.6, dp: 0.5, h: 0.45, face: '-d' },
+    { k: 'station', s: -5.94, d: 7.0, w: 1.0, dp: 0.3, h: 1.95, face: '+s' },
+    { k: 'counter', s: 3.0, d: 8.4, w: 2.4, dp: 0.6, h: 0.95, face: '-d', top: 'marble', col: '#e8e4dc', on: [['bags', -0.6], ['till', 0.6]] },
+    { k: 'plant', s: 5.6, d: 6.6, w: 0.6, dp: 0.6, h: 1.8, face: '-s', kind: 'palm' },
+  ],
+});
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1141,6 +1160,7 @@ export const SHOPS = {
   horloger: { keeper: 'Monsieur Wendling', title: 'Horlogerie Wendling', hours: [[9.5, 12], [14, 19]], sat: [[9.5, 17]], list: [['PILE MONTRE', '9,00'], ['BRACELET CUIR', '29,00'], ['NETTOYAGE', '15,00'], ['BOUCLES D OREILLE', '49,00'], ['MONTRE', '129,00']], col: '#3a3a3a', apron: '#3a3a3a', hair: '#c8c8c4', woman: false },
   barport: { keeper: 'Raymond', title: 'Bar du Port', hours: [[7, 23]], sun: [[8, 21]], list: [['CAFE', '1,80'], ['DEMI', '3,20'], ['PASTIS', '3,50'], ['VIN BLANC', '3,00'], ['DIABOLO', '2,80'], ['BABYFOOT', '1,00']], col: '#2a2a2a', apron: '#2a2a2a', hair: '#5a4a3a', woman: false },
   pizzeria: { keeper: 'Marco', title: 'Pizzeria Da Marco', hours: [[11.5, 14.5], [18, 23]], sun: [[18, 22.5]], list: [['MARGHERITA', '9,50'], ['REGINA', '12,00'], ['FLAMMEKUECHE', '10,50'], ['TIRAMISU', '6,00'], ['CHIANTI 25CL', '5,50'], ['ESPRESSO', '2,00']], col: '#f2ece0', apron: '#f2ece0', hair: '#2a1e18', woman: false },
+  mode: { keeper: 'Odile', title: 'Boutique Odile', hours: [[10, 12.5], [14, 19]], sat: [[10, 19]], list: [['ECHARPE', '29,00'], ['BONNET', '19,00'], ['CHEMISE', '59,00'], ['GANTS', '35,00'], ['PULL', '79,00'], ['MANTEAU', '189,00']], col: '#1a1a1a', apron: '#1a1a1a', hair: '#2a1e18', woman: true },
 };
 export const WALLET0 = 80;                     // euros in your pocket on Friday morning
 
