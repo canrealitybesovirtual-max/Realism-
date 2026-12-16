@@ -328,6 +328,7 @@ export const DOORS = [
   { id: 'mairie', name: 'Mairie (town hall)', p: [104, -44.51], n: Wd, kind: 'house' },
   { id: 'ecole', name: 'Ecole primaire', p: [-49.07, 72], n: S, kind: 'house' },
   { id: 'stube', name: 'Chez les Kieffer (Rue du Moulin)', p: [-82, 41.56], n: E, kind: 'house' },
+  { id: 'cottage', name: 'Rose Cottage (Cotswold Lane)', p: [-68.603, -58.822], n: [-0.9104, -0.4138], kind: 'house' },
   { id: 'barques', name: 'Location de barques (rowboats)', p: [-30, -8.6], n: S, level: 'wharf' },
   { id: 'musee', name: 'Musee de la Villa Jaune', p: [0, 91 - 2.8 * Math.cos(Math.PI / 12)], n: N, turret: 'villa-jaune' },
   { id: 'cave', name: 'Cave a vins (wine cellar)', p: [30, 8.6], n: N, level: 'wharf' },
@@ -698,6 +699,30 @@ INTERIORS.push({
     { k: 'frame', s: 0.9, d: 6.38, y: 1.5, w: 0.5, h: 0.62, face: '-d', pic: 'portrait' },
     { k: 'frame', s: -3.63, d: 2.75, y: 1.4, w: 0.8, h: 0.55, face: '+s', pic: 'vines' },
     { k: 'plant', s: 1.0, d: 0.75, w: 0.45, dp: 0.45, h: 0.9, face: '-d', kind: 'fern' },
+  ],
+});
+// ---------------------------------------------------------------- a Cotswold cottage (step 18d): the living kitchen
+// Rose Cottage on the lane: a low room under dark oak beams, worn limestone flags, limewashed walls; an inglenook with a
+// fire on the gable wall and two armchairs drawn up to it, a scrubbed table in the middle under herbs drying from a beam,
+// the dresser on the back wall, a clock, books, the back door to the garden.
+INTERIORS.push({
+  id: 'cottage', type: 'home', plot: 'cotswold-e-2a.0', door: 'cottage', name: 'Rose Cottage', wall: 0.3, front: 0.32, hinge: -1, back: 7.4,
+  floor: 'i_flags', wallCol: '#efe6d2', ceilCol: '#e8dcc4', dado: 'none', beams: { step: 0.85, w: 0.18, h: 0.2 }, lampKind: 'shade', lampDrop: 0.55, lampK: 0.4, oak: '#5a3c24',
+  lamps: [[0.6, 4.4], [-2.6, 4.2]],
+  doors: [{ wall: 'back', s: -2.9, w: 0.8, h: 1.9, plate: false }],
+  fit: [
+    { k: 'fireplace', s: -3.8, d: 4.2, w: 1.8, dp: 0.5, h: 1.45, face: '+s' },
+    { k: 'rug', s: -2.55, d: 4.2, w: 1.5, dp: 2.4, face: '-d', col: '#6a3a2a' },
+    { k: 'armchair', s: -2.55, d: 2.85, w: 0.82, dp: 0.82, h: 0.9, face: '-s', col: '#6a5a3a' },
+    { k: 'armchair', s: -2.55, d: 5.55, w: 0.82, dp: 0.82, h: 0.9, face: '-s', col: '#4a5a6a' },
+    { k: 'dining', s: 0.7, d: 4.5, w: 1.5, dp: 1.85, h: 0.76, face: '-d', bare: true },
+    { k: 'hang', s: 0.7, d: 4.5, y: 2.0, w: 1.6, dp: 0.1, h: 0.5, face: '-d', herbs: true },
+    { k: 'dresser', s: 1.0, d: 7.16, w: 1.6, dp: 0.48, h: 2.0, face: '-d' },
+    { k: 'clock', s: 3.9, d: 4.6, w: 0.5, dp: 0.3, h: 2.0, face: '-s' },
+    { k: 'bookcase', s: 3.88, d: 6.4, w: 1.2, dp: 0.34, h: 1.8, face: '-s' },
+    { k: 'frame', s: -0.8, d: 7.38, y: 1.6, w: 0.5, h: 0.62, face: '-d', pic: 'portrait' },
+    { k: 'frame', s: 4.03, d: 3.2, y: 1.45, w: 0.7, h: 0.5, face: '-s', pic: 'mountain' },
+    { k: 'plant', s: -1.2, d: 0.75, w: 0.45, dp: 0.45, h: 0.8, face: '-d', kind: 'fern' },
   ],
 });
 // ---------------------------------------------------------------- the wine cellar (step 9l)

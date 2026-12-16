@@ -4488,3 +4488,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - The house door at the south end of Rue du Moulin (plot moulin-w.0, door 'stube') opens into a family stube: oak boards, low oak beams, oak panelling to 1.1 m, cream walls, two enamel shade lamps.
 - interior.mjs new kinds: kachelofen (green faience tile stove in tiers with cornices, a brass towel rail, the wooden ofenbank round it) and eckbank (L corner bench with red cushions in the window corner, a table in a blue Kelsch check cloth, two rush chairs, the crucifix of the Herrgottswinkel over it). Also: dresser with plates, longcase clock, red rug, armchair, a portrait and a vineyard picture, a fern, the back door.
 - walk.mjs route into the stube onto the rug.
+
+## Cendrevoir step 18e: Rose Cottage on Cotswold Lane (plan.mjs INTERIORS 'cottage'; headset check needed)
+- The house door of cotswold-e-2a.0 (door 'cottage') opens into the living kitchen: worn limestone flags, low dark oak beams, limewashed walls. The inglenook (Cotswold stone hood, oak bressumer, fire dogs and a fire) on the gable wall with two armchairs drawn up to it on a red rug, a scrubbed oak table with rush chairs, a loaf and bowls under herbs drying from a rail between the beams, the dresser of plates on the back wall, a longcase clock and books on the far wall, a portrait and a mountain picture, a fern, the back door to the garden.
+- walk.mjs route into the cottage past the table toward the fire.
