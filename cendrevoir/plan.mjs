@@ -285,6 +285,9 @@ export const FEATURES = [
   { id: 'fontaine', name: 'Wall fountain', kind: 'fountain', x: -43.4, z: -45, w: 2.2, d: 1.2, h: 0.7 },
   // the market fountain (Place du Marche): an octagonal sandstone basin on a step, a column with four spouts and a vintner on top
   { id: 'fontaine-marche', name: 'Fontaine du Marche', kind: 'basin', x: 92, z: -55, r: 2.2, h: 0.72 },
+  // the war memorial (monument aux morts) south of the church axis, front to the west: granite steps, a red sandstone pedestal and
+  // obelisk, black granite name tablets (Alsace monuments say "A nos morts", not "pour la France"), corner posts with chains
+  { id: 'monument', name: 'Monument aux morts', kind: 'monument', x: 26, z: -80, w: 4.4 },
   { id: 'grille-villa', name: 'Villa railing', kind: 'railing', a: [-14, 86], b: [14, 86], gap: [-1.6, 1.6], h: 1.4 },
   // the old churchyard: railings on its open sides, a gate opposite the church's north flank
   { id: 'grille-cimetiere', name: 'Churchyard railing', kind: 'railing', a: [38, -110], b: [100, -110], gap: [67.4, 70.6], h: 1.2 },

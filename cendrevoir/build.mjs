@@ -583,6 +583,28 @@ function buildFeatures(A, cols, doors, plots) {
       abox(A, 'metal', sx, f.z - 0.025, sx + 0.26, f.z + 0.025, 1.08, 1.13, WHITE, 'tnse');                         // the pipe
       abox(A, 'water', sx + 0.24, f.z - 0.012, sx + 0.27, f.z + 0.012, yw, 1.09, WHITE, 'nsew');                    // the stream
       colABox(cols, f.x - f.d / 2, f.z - f.w / 2, f.x + f.d / 2, f.z + f.w / 2, 0, f.h, 'fountain');
+    } else if (f.kind === 'monument') {
+      // a French war memorial: a granite platform with a kerb and four corner posts (chains: monument.mjs), two granite steps,
+      // a red Vosges sandstone pedestal (base moulding, die, cornice, cap) and an obelisk tapering to a pyramidion, 6.5 m in all
+      const GR = [0.6, 0.62, 0.66], SD = [0.84, 0.78, 0.76];   // grey granite; the sandstone weathered darker than the church's                                                                 // grey Vosges granite
+      const sq = (mat, h, y0, y1, faces = 'tnsew') => abox(A, mat, f.x - h, f.z - h, f.x + h, f.z + h, y0, y1, mat === 'stone' ? GR : SD, faces);
+      const W2 = f.w / 2;
+      sq('stone', W2, 0, 0.12);                                                                     // platform
+      for (const [dx, dz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {                                // corner posts with a pyramid cap
+        const px = f.x + dx * (W2 - 0.2), pz = f.z + dz * (W2 - 0.2);
+        abox(A, 'stone', px - 0.12, pz - 0.12, px + 0.12, pz + 0.12, 0.12, 0.84, GR, 'nsew'); cone(A, 'stone', px, pz, 0.17, 0.84, 0.95, 4, GR); }
+      sq('stone', 1.4, 0.12, 0.3); sq('stone', 1.1, 0.3, 0.48);                                    // two steps
+      sq('sandstone', 0.8, 0.48, 0.62); cone(A, 'sandstone', f.x, f.z, 0.8 * Math.SQRT2, 0.62, 0.7, 4, SD, 0.65 * Math.SQRT2);   // base moulding and its bevel
+      sq('sandstone', 0.65, 0.7, 1.96, 'nsew');                                                     // the die (the tablets go on it)
+      cone(A, 'sandstone', f.x, f.z, 0.65 * Math.SQRT2, 1.96, 2.04, 4, SD, 0.82 * Math.SQRT2); sq('sandstone', 0.82, 2.04, 2.14);   // cornice
+      sq('sandstone', 0.7, 2.14, 2.26); sq('sandstone', 0.45, 2.26, 2.56, 'nsew');                  // cap, obelisk base
+      const y0 = 2.56, y1 = 6.1, r0 = 0.38, r1 = 0.24, C = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+      cone(A, 'sandstone', f.x, f.z, 0.45 * Math.SQRT2, 2.56, 2.6, 4, SD, r0 * Math.SQRT2);
+      for (let k = 0; k < 4; k++) { const [ax, az] = C[k], [bx, bz] = C[(k + 1) % 4], nx = (ax + bx) / 2, nz = (az + bz) / 2, t = (r0 - r1) / (y1 - y0);
+        A.quad('sandstone', [f.x + bx * r0, y0 + 0.04, f.z + bz * r0], [f.x + bx * r1, y1, f.z + bz * r1], [f.x + ax * r1, y1, f.z + az * r1], [f.x + ax * r0, y0 + 0.04, f.z + az * r0], SD, [nx, t, nz]);
+        A.tri('sandstone', [f.x + bx * r1, y1, f.z + bz * r1], [f.x, 6.5, f.z], [f.x + ax * r1, y1, f.z + az * r1], SD, [nx, 0.6, nz]); }
+      colABox(cols, f.x - W2, f.z - W2, f.x + W2, f.z + W2, 0, 0.95, 'monument');
+      colABox(cols, f.x - 0.82, f.z - 0.82, f.x + 0.82, f.z + 0.82, 0.95, 6.5, 'monument');
     } else if (f.kind === 'basin') {
       // an Alsace market fountain: octagonal basin on a step, coping, water; a column with four iron spouts and a vintner
       const n = 8, R = f.r, ri = R - 0.26, yw = f.h - 0.22, at = (r, a, y) => [f.x + r * Math.cos(a), y, f.z + r * Math.sin(a)];
