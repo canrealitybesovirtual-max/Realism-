@@ -169,7 +169,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   const loadPacked = (f, srgb) => packUrl(f.replace(/\.(jpg|png)$/, '.ktx2')).then(u => kl.loadAsync(u).then(x => { URL.revokeObjectURL(u); return finishTex(x, srgb); }, e => { URL.revokeObjectURL(u); throw e; }));
   const loadTex = (f, srgb) => PHPACK && kl ? loadPacked(f, srgb) : kl ? kl.loadAsync(base + f.replace(/\.(jpg|png)$/, '.ktx2')).then(x => finishTex(x, srgb), () => tl.loadAsync(base + f).then(x => finishTex(x, srgb)))
     : tl.loadAsync(base + f).then(x => finishTex(x, srgb));
-  const texGet = (f, srgb) => { let e = store.get(f); if (!e) { e = { n: 0, t: null }; e.p = loadTex(f, srgb).then(x => { e.t = x; return x; }); store.set(f, e); } e.n++; return e.p; };
+  const texGet = (f, srgb) => { let e = store.get(f); if (!e) { e = { n: 0, t: null }; e.p = loadTex(f, srgb).then(x => { e.t = x; return x; }, err => { if (store.get(f) === e) store.delete(f); throw err; }); store.set(f, e); } e.n++; return e.p; };   // a failed fetch is not kept: the next ask loads it again
   const texDrop = f => { const e = store.get(f); if (!e || --e.n > 0) return; store.delete(f); e.p.then(x => x.dispose(), () => {}); };
   const fileAt = (f, lvl) => lvl === 2 ? f : f.replace(/^ph\//, 'ph/q/');
   const phMat = m => {
@@ -186,7 +186,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   const assign = (M, slot, t) => { if (slot === 'arm') M.roughnessMap = M.metalnessMap = M.aoMap = t; else M[slot] = t; };
   const applyQ = []; let lvl0Changed = false; const lvl0Kinds = [];                                    // { G, lvl, tex: [[M, slot, file, texture]] } ready to go on
   function texLevel(G, lvl) {                           // ask for a level; loads run in the background
-    if (G.wantLvl === lvl) return; G.wantLvl = lvl;
+    if (G.wantLvl === lvl || (G.failT && performance.now() < G.failT)) return; G.wantLvl = lvl;
     if (lvl === 0) { applyQ.push({ G, lvl: 0, tex: [] }); return; }
     if (lvl === 2 && G.lvl === 0 && !G.half) load(G, 1);  // nothing shown yet: the half size comes first (small, quick), so a kind is never missing while its full size loads
     load(G, lvl);
@@ -196,14 +196,20 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
     if (lvl === 1) G.half = true;
     const jobs = [];
     for (const M of G.mats) for (const [slot, f, srgb] of M.userData.slots) { const ff = fileAt(f, lvl); jobs.push(texGet(ff, srgb).then(t => [M, slot, ff, t])); }
-    Promise.all(jobs).then(tex => { if (lvl === 1) G.half = false; if (keep(G, lvl)) applyQ.push({ G, lvl, tex }); else for (const [, , ff] of tex) texDrop(ff); }, e => { if (lvl === 1) G.half = false; console.warn('prop textures', G.kind, e); });
+    Promise.allSettled(jobs).then(rs => {
+      if (lvl === 1) G.half = false;
+      if (rs.every(r => r.status === 'fulfilled')) { const tex = rs.map(r => r.value); if (keep(G, lvl)) applyQ.push({ G, lvl, tex }); else for (const [, , ff] of tex) texDrop(ff); return; }
+      for (const r of rs) if (r.status === 'fulfilled') texDrop(r.value[2]);   // a network blip: let go of what did load, ask again in a few seconds
+      console.warn('prop textures', G.kind, (rs.find(r => r.status === 'rejected') || {}).reason);
+      G.fails = (G.fails || 0) + 1; G.failT = performance.now() + Math.min(30000, 2000 * G.fails); if (G.wantLvl === lvl) G.wantLvl = G.lvl;
+    });
   }
   function applyOne() {                                 // kinds not shown yet first, then upgrades; up to ~3 ms of uploads a frame
     const t0 = performance.now();
     for (let k = 0; k < (hold ? 2 : 6) && applyQ.length && performance.now() - t0 < 3; k++) applyNext();
   }
   function applyNext() {
-    let i = applyQ.findIndex(a => a.G.lvl === 0 && a.lvl > 0); if (i < 0) i = 0;
+    let i = 0; for (let j = 0; j < applyQ.length; j++) if (applyQ[j].G.lvl === 0 && applyQ[j].lvl > 0) { i = j; break; }
     const a = applyQ.splice(i, 1)[0];
     const { G, lvl, tex } = a;
     if (!keep(G, lvl) || (lvl === 1 && G.lvl === 2)) { for (const [, , ff] of tex) texDrop(ff); return; }

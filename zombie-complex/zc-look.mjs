@@ -504,11 +504,11 @@ export function propHook(mat) {
       .replace('#include <map_fragment>', '#include <map_fragment>\nzcPW = vZW;')
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
 float zRK = zcRoomK(vRW, normalize(vRN));
-irradiance = (vPL.x * uFlick * zRK * (1.0 - uBlack) * ${WARM} + vPL.y * uBlack * ${EMG}) * uLMK + vec3(0.003);
+if (vPL.x >= 0.0) irradiance = (vPL.x * uFlick * zRK * (1.0 - uBlack) * ${WARM} + vPL.y * uBlack * ${EMG}) * uLMK + vec3(0.003);   // unbaked (floors 200-400): no light value, the scene's own
 radiance = mix(irradiance * mix(0.12, 0.7, metalnessFactor), radiance, uPrK);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 totalEmissiveRadiance *= (1.0 - uBlack) * uFlick * zcRoomK(vRW, normalize(vRN));`);   // glowing parts (fluorescent tubes): off in a blackout, flicker with the mains
   };
-  mat.customProgramCacheKey = () => 'zc-prop-4';
+  mat.customProgramCacheKey = () => 'zc-prop-5';
 }
 export { LAY };

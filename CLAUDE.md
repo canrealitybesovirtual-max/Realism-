@@ -4244,3 +4244,14 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
   - Ambience: audio automation only when a target changes (was ~300 events a second).
   - Skin culling never walks the complex group.
   - Bug: complex cover points carried no floor height, so men on floors 200-400 judged "hidden from you" at world height ~1 m (wrong floor): y0 added.
+
+## CQC 4.15: Complex Escape bug fixes (from two code audits; headset / two-device check needed)
+- Escaping or "Back to the safe room" no longer counts as a death: respawnPlayer(soft) puts you in the vault with your health and run kept and banks your points (walking back into the vault banks too).
+- Walking into a complex door opens it again (pushDoors was given your head height; feet now, the other player's too). Fire doors do not shut on the other player (doorsTick pos2).
+- Open door leaves keep their walk boxes; the floor ray ignores leaves (no climbing onto a blast-door leaf).
+- Squads: men left on another floor go after 25 s even when engaged (they blocked new squads); never spawn in sight or within 9 m; queue cleared and HUD hidden on escape / reset; solo squads cleared when complex versus starts; bodies past the newest 12 go when 12 m+ away.
+- Leaving the loaded complex for another map (or joining a loop host) reloads the page into that map (and rejoins).
+- zc-world: standing in a doorway no longer blacks out the room ahead (nearPortal); the men's nav no longer counts the 200 Level floor hole as floor or carves stair shafts / voids as doorways.
+- zc-look: props and door models on unbaked floors (200-400) no longer draw black (propHook, key zc-prop-5).
+- zc-props: a failed texture fetch is retried (2-30 s backoff) instead of hiding that prop kind for the session.
+- Not done: reflection probe faces use the main camera's visibility (behind you can capture a stripped room).

@@ -415,9 +415,18 @@ const visMark = new Int32Array(N), rects = new Float32Array(N * 4); let frameNo 
 const HIDE = new Uint8Array(N);   // cells never drawn (CQC: the vault, where its safe room stands); the portals still lead through them
 function hideCell(g) { if (g >= 0 && g < N) HIDE[g] = 1; }
 const vp = new THREE.Matrix4(), _v4 = new THREE.Vector4();
-const stack = [];
+const stack = [], cpP = [0, 0, 0];
+function nearPortal(p) {                                    // the camera within 0.45 m of the portal's plane and inside its opening
+  const q = p.q, a = q[0], b = q[1], d = q[3], ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
+  let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const nl = Math.hypot(nx, ny, nz); if (nl < 1e-6) return false; nx /= nl; ny /= nl; nz /= nl;
+  const px = cpP[0] - a[0], py = cpP[1] - a[1], pz = cpP[2] - a[2];
+  if (Math.abs(px * nx + py * ny + pz * nz) > 0.45) return false;
+  const uu = ux * ux + uy * uy + uz * uz, vv = vx * vx + vy * vy + vz * vz, su = (px * ux + py * uy + pz * uz) / uu, sv = (px * vx + py * vy + pz * vz) / vv;
+  return su > -0.05 && su < 1.05 && sv > -0.05 && sv < 1.05;
+}
 function cull(cam, g0) {
   frameNo++;
+  cpP[0] = cam.matrixWorld.elements[12]; cpP[1] = cam.matrixWorld.elements[13]; cpP[2] = cam.matrixWorld.elements[14];
   vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
   const e = vp.elements;
   let visible = 0;
@@ -445,7 +454,7 @@ function cull(cam, g0) {
         const sx = (e[0] * q[0] + e[4] * q[1] + e[8] * q[2] + e[12]) / w, sy = (e[1] * q[0] + e[5] * q[1] + e[9] * q[2] + e[13]) / w;
         ax = Math.min(ax, sx); ay = Math.min(ay, sy); bx = Math.max(bx, sx); by = Math.max(by, sy);
       }
-      if (behind === 4) continue;
+      if (behind === 4 && !nearPortal(p)) continue;                                          // standing in the doorway: the room ahead stays drawn
       if (behind) { ax = x0; ay = y0; bx = x1; by = y1; }                                   // portal crosses the camera plane: keep the parent rect
       const nx0 = Math.max(ax, x0), ny0 = Math.max(ay, y0), nx1 = Math.min(bx, x1), ny1 = Math.min(by, y1);
       if (nx0 >= nx1 || ny0 >= ny1) continue;
@@ -493,13 +502,13 @@ function useDoor(pos, fwd) {
   if (d.lock) { say(d.lockMsg || (d.kind === 'blast' ? 'Blast door: sealed (tunnel comes in Phase 6)' : 'Locked')); return; }
   if (d.tgt < 0.5) { swingAway(d, pos); d.tgt = 1; } else d.tgt = 0;
 }
-function doorsTick(dt, pos) {
+function doorsTick(dt, pos, pos2) {   // pos2: the other player (multiplayer), so a fire door never shuts on him
   let moved = false;
   if (KIT && KIT.hatch) for (const d of DOORS) if (d.hatch) KIT.hatch(d.cur * d.maxA * d.sign);   // the vault hatch's leaf follows its door
   for (const d of DOORS) {
     if (d.kind === 'fire' && d.tgt === 1) {             // fire doors self-close once nobody is near
       const l0 = d.leaves[0], lc = l0.lc || (l0.lc = leafCentre(d, l0)), cx = lc[0], cz = lc[1];
-      if (Math.hypot(pos.x - cx, pos.z - cz) > 3) { d.idle += dt; if (d.idle > 6) d.tgt = 0; } else d.idle = 0;
+      if (Math.hypot(pos.x - cx, pos.z - cz) > 3 && !(pos2 && Math.hypot(pos2.x - cx, pos2.z - cz) <= 3)) { d.idle += dt; if (d.idle > 6) d.tgt = 0; } else d.idle = 0;
     }
     if (d.cur === d.tgt) continue;
     const sp = d.kind === 'blast' ? 0.35 : 1.4;
@@ -560,7 +569,7 @@ function navGrid(key, cs = 0.3, r = 0.3) {
   }
   // doorways and open gaps (portals of this level): the gap in the wall belongs to no cell and the walls' padding closes it, so it is carved in after the colliders, 12 cm off each jamb (locked doors stay shut)
   for (const p of portals) {
-    if (p.L !== L || !p.q || (p.door && p.door.lock)) continue;
+    if (p.L !== L || !p.q || (p.door && p.door.lock) || p.kind === 'shaft' || p.kind === 'void') continue;   // vertical links are no doorways
     const a = p.q[0], b = p.q[1], wx = b[0] - a[0], wz = b[2] - a[2], W = Math.hypot(wx, wz); if (W < 0.2) continue;
     const ex = wx / W, ez = wz / W, nX = -ez, nZ = ex;
     for (let t = 0.12; t <= W - 0.12; t += cs * 0.5) for (let o = -0.5; o <= 0.5; o += cs * 0.5) {
@@ -568,6 +577,11 @@ function navGrid(key, cs = 0.3, r = 0.3) {
       if (i < 0 || k < 0 || i >= nx || k >= nz || free[k * nx + i]) continue;
       free[k * nx + i] = 1; cell[k * nx + i] = p.a >= 0 ? p.a : p.b;
     }
+  }
+  for (const p of portals) if (p.kind === 'void' && p.L === L) {   // a hole in this floor (the 200 Level over the machine room): nobody stands on it (its rail keeps the padding)
+    const qa = p.q[0], qc = p.q[2], i0 = Math.max(0, Math.floor((Math.min(qa[0], qc[0]) - r - x0) / cs)), i1 = Math.min(nx - 1, Math.floor((Math.max(qa[0], qc[0]) + r - x0) / cs));
+    const k0 = Math.max(0, Math.floor((Math.min(qa[2], qc[2]) - r - z0) / cs)), k1 = Math.min(nz - 1, Math.floor((Math.max(qa[2], qc[2]) + r - z0) / cs));
+    for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) free[k * nx + i] = 0;
   }
   return { x0, z0, cs, nx, nz, y, free, cell };
 }
