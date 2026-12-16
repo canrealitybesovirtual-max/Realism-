@@ -8,7 +8,8 @@ export function makeMushrooms(THREE, scene, P, M) {
   const meshes = []; scene.traverse(o => { if (o.isMesh && !o.isInstancedMesh && o.material === M.grass) meshes.push(o); });
   const ray = new THREE.Raycaster(), dn = new THREE.Vector3(0, -1, 0), o = new THREE.Vector3();
   const onGrave = (x, z) => (P.GRAVES ?? []).some(g => Math.abs(x - g.p[0]) < 0.65 && z > g.p[1] - 0.4 && z < g.p[1] + 2.2);
-  const surf = (x, z) => { if (onGrave(x, z)) return null; o.set(x, P.terrainY(x, z) + 1.5, z); ray.set(o, dn); ray.far = 3; const h = ray.intersectObjects(meshes, false)[0]; return h ? h.point.y : null; };
+  const PG = P.PARTERRE?.gravel, inParterre = (x, z) => PG && x > PG[0] - 0.4 && x < PG[2] + 0.4 && z > PG[1] - 0.4 && z < PG[3] + 0.4;   // the gravel and its beds: the lawn mesh runs under them
+  const surf = (x, z) => { if (onGrave(x, z) || inParterre(x, z)) return null; o.set(x, P.terrainY(x, z) + 1.5, z); ray.set(o, dn); ray.far = 3; const h = ray.intersectObjects(meshes, false)[0]; return h ? h.point.y : null; };
   const out = { champ: [], ink: [], field: [], agaric: [], cep: [] };
   const put = (k, x, z, s, seed) => { const y = surf(x, z); if (y != null) out[k].push({ x, y, z, s, r: H(seed, 1) * 6.28, lean: (H(seed, 2) - 0.5) * 0.25, t: H(seed, 3) }); };
   // the fairy ring on the bank west of the grand stair
