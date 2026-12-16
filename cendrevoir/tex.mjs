@@ -653,6 +653,20 @@ function weathering(THREE, M, P) {
         c = mix(c, vec3(0.1, 0.13, 0.08), wl * 0.8 * wall); float tide = smoothstep(0.06, 0.0, abs(p.y - uCanal.w - 0.75 - 0.08 * wn(vec2(t * 3.0, 2.0)))); c = mix(c, c * 0.72, tide * wall); }
       float oc = texture2D(uOcc, (vWW.xz + n.xz * 0.35 - uTerB.xy) * uTerB.zw).r, corner = smoothstep(0.55, 0.85, oc) * wall;   // contact shading
       k *= 1.0 - (0.3 * (1.0 - smoothstep(0.0, 1.4, up)) * (0.6 + corner) + 0.2 * corner * (1.0 - smoothstep(0.0, 7.0, up))) * wall;
+    #ifdef PLASTER
+      // old render: paint peeling in patches low down and at the corners (an older, paler coat under it, a dark lifted
+      // rim), the render itself fallen off near the ground in places (rubble stone behind), hairline cracks
+      vec3 q = floor(vWW * 32.0) / 32.0; float tq = abs(n.x) > abs(n.z) ? q.z : q.x;
+      float age = wn(vec2(t * 0.11, 9.0)), low = 1.0 - smoothstep(0.4, 3.2, up), pm = wn(vec2(tq, q.y) * 1.7 + 31.0) + 0.22 * low + 0.18 * corner - 0.35 * (1.0 - age);
+      float peel = smoothstep(0.7, 0.72, pm) * wall, rim = (smoothstep(0.66, 0.7, pm) - smoothstep(0.7, 0.72, pm)) * wall;
+      c = mix(c, mix(c, vec3(0.86, 0.83, 0.76), 0.55) * 1.05, peel); c = mix(c, c * 0.62, rim * 0.8);
+      float sm = wn(vec2(tq, q.y) * 2.3 + 57.0) + 0.5 * (1.0 - smoothstep(0.1, 1.1, up)) - 0.32 * (1.0 - age);   // spalled render at the foot
+      if (sm > 0.86 && up < 1.3 && wall > 0.5) { vec2 bl = floor(vec2(tq * 3.2 + floor(q.y * 5.0) * 0.5, q.y * 5.0)); float bv = wh(bl + 3.3);
+        c = mix(vec3(0.5, 0.46, 0.4), vec3(0.64, 0.58, 0.5), bv) * (fract(q.y * 5.0) < 0.12 || fract(tq * 3.2 + floor(q.y * 5.0) * 0.5) < 0.08 ? 0.62 : 1.0); }
+      else if (sm > 0.82 && up < 1.35 && wall > 0.5) c *= 0.7;                                          // the broken edge of the render
+      float ck = abs(wn(vec2(tq, q.y) * vec2(1.6, 1.1) + 13.0) - 0.5), cm = smoothstep(0.62, 0.78, wn(vec2(tq, q.y) * 0.35 + 41.0)) * (0.4 + 0.6 * age);
+      c = mix(c, c * 0.45, (1.0 - smoothstep(0.004, 0.012, ck)) * cm * wall);                          // hairline cracks
+    #endif
       float moss = smoothstep(0.7, 0.95, n.y) * smoothstep(0.55, 0.85, wn(p.xz * 1.6));                  // moss on parapets and wall tops
       c = mix(c, vec3(0.2, 0.28, 0.12), moss * 0.7);
     #elif WK == 1
@@ -726,13 +740,13 @@ function weathering(THREE, M, P) {
   for (const [k, wk] of Object.entries(kinds)) {
     const m = M[k]; if (!m) continue;
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, U); sh.defines = { ...(sh.defines || {}), WK: wk };
+      Object.assign(sh.uniforms, U); sh.defines = { ...(sh.defines || {}), WK: wk, ...(k === 'plaster' ? { PLASTER: 1 } : {}) };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWW, vWN;')
         .replace('#include <project_vertex>', '#include <project_vertex>\nvWW = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = mat3(modelMatrix) * objectNormal;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GL)
         .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);')
         .replace('#include <fog_fragment>', 'gl_FragColor.rgb = wetSheen(gl_FragColor.rgb);\ngl_FragColor.rgb = nightLight(gl_FragColor.rgb, diffuseColor.rgb);\n#include <fog_fragment>');
     };
-    m.customProgramCacheKey = () => 'weather6f' + wk;
+    m.customProgramCacheKey = () => 'weather6g' + wk + (k === 'plaster' ? 'p' : '');
   }
 }

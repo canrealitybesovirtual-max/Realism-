@@ -4386,3 +4386,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: bell pushes, intercoms, meter boxes
 - housefront.mjs (from T.houseDoors, only where there is wall behind): a brass bell push in a rose with a name card above it beside 84 house doors; a steel entry intercom (speaker grille, six name buttons with labels, a code keypad) beside the 9 apartment-block doors; grey recessed meter boxes (reading window, key lock) low on the wall on the far side on 19 houses, never on a pot or pumpkin. The mairie, school and gendarmerie keep the bell side off their notice boards. Merged per material (5 draws).
+
+## Cendrevoir: nest boxes and bird feeders
+- birdhouse.mjs: 17 wooden tit boxes (32 mm hole, sloping lid, back board on the trunk) about 3 m up the churchyard trees, the boules court's planes, the oaks and every fifth quay plane, facing east-south-east (trunk radius from the tree's own scale); a tube seed feeder and a fat ball hung on wires under the crown of each garden apple tree; bird tables (post, edged tray with seed, pitched roof) in two back gardens. Merged per material.
