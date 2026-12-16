@@ -4410,3 +4410,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## Cendrevoir: saving and a new start card
 - index.html saveGame / loadGame (localStorage cdv.save.v1): your place and heading (the spot in front of the bench if sitting; not saved while rowing), day, minute and time speed, mist setting and drizzle, wallet, bag, boat hire. Autosaved every 20 s and when the page is hidden or closed; ?nosave never saves, ?new / ?nostart start fresh.
 - The start card was still "Step 1 of 10, plain blocks": rewritten for the game as it is, with every control; with a save it reads "Continue: <day · time> · <place>" (Continue button) and offers "Start a new day" (clears the save).
+
+## Cendrevoir: settings and the pause menu (settings.mjs)
+- Esc (the mouse let go) on a computer, MENU on a phone: a pause card with the day, time, place and wallet; look sensitivity, field of view, volume (a master gain every sound now goes through), invert look, pixel view, film look, stats, the headset's snap turn (30 / 45 / 60 deg); Resume, Town map, Save now, Start a new day (press twice).
+- Kept in localStorage cdv.settings.v1 and applied at load; the P / O / H keys update them. The headset uses the saved snap turn and volume.

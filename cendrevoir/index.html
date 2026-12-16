@@ -36,8 +36,8 @@
   <h1>Cendrevoir-sur-Val</h1>
   <h2>A canal town in Alsace · Friday 2 October 2026</h2>
   <p>Walk the quays and squares, go into the shops and the church, sit on a bench, take a rowboat through the lock. The day runs from 06:30 with the real sunset and the Angelus; your place, the day, the weather, your wallet and bag are saved as you play.</p>
-  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · mouse look · <kbd>E</kbd> doors, benches, counters, the boat · <kbd>N</kbd> town map · <kbd>B</kbd> bag · <kbd>1</kbd>–<kbd>5</kbd> places · <kbd>T</kbd> time speed · <kbd>[</kbd> <kbd>]</kbd> half an hour · <kbd>F</kbd> mist · <kbd>R</kbd> drizzle · <kbd>M</kbd> moods · <kbd>P</kbd> pixel view · <kbd>O</kbd> film look · <kbd>H</kbd> stats</p>
-  <p>Quest: left stick walk (click it to run), right stick turn, trigger use / sit, left trigger map, Y time, X bag, left grip mist, B drizzle. Phone: thumb stick and drag to look; USE / TIME / BAG / RUN / MIST / RAIN / MAP.</p>
+  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · mouse look · <kbd>E</kbd> doors, benches, counters, the boat · <kbd>N</kbd> town map · <kbd>B</kbd> bag · <kbd>1</kbd>–<kbd>5</kbd> places · <kbd>T</kbd> time speed · <kbd>[</kbd> <kbd>]</kbd> half an hour · <kbd>F</kbd> mist · <kbd>R</kbd> drizzle · <kbd>M</kbd> moods · <kbd>P</kbd> pixel view · <kbd>O</kbd> film look · <kbd>H</kbd> stats · <kbd>Esc</kbd> menu and settings</p>
+  <p>Quest: left stick walk (click it to run), right stick turn, trigger use / sit, left trigger map, Y time, X bag, left grip mist, B drizzle. Phone: thumb stick and drag to look; USE / TIME / BAG / RUN / MIST / RAIN / MAP / MENU.</p>
   <p id="saveLine" style="display:none;color:#e8c45a"></p>
   <div class="row"><button id="go">Walk (computer)</button><button id="vr" class="alt">Enter VR</button></div>
   <div class="row" id="newRow" style="display:none"><button id="newday" class="alt">Start a new day</button></div>
@@ -72,6 +72,7 @@ import { makeWebs } from './webs.mjs';
 import { makeGraffiti } from './graffiti.mjs';
 import { makeBells } from './bells.mjs';
 import { makeMap } from './map.mjs';
+import { makeSettings } from './settings.mjs';
 import { makeTreefall } from './treefall.mjs';
 import { makeMushrooms } from './mushrooms.mjs';
 import { makeReeds } from './reeds.mjs';
@@ -372,7 +373,7 @@ let actx = null;
 function bell() {
   try {
     actx ??= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume();
-    const t = actx.currentTime, out = actx.createGain(); out.gain.value = 0.18; out.connect(actx.destination);
+    const t = actx.currentTime, out = actx.createGain(); out.gain.value = 0.18; out.connect(actx.master || actx.destination);
     for (const [f, d, a] of [[2093, 0, 1], [3136, 0, 0.5], [2349, 0.13, 0.8], [3520, 0.13, 0.4]]) {     // a two-strike shop bell
       const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = f * (1 + (Math.random() - 0.5) * 0.004); o.type = 'sine';
       g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(a, t + d + 0.004); g.gain.exponentialRampToValueAtTime(0.001, t + d + 1.3);
@@ -382,7 +383,7 @@ function bell() {
 }
 function coin() {                                                         // the till: a coin on the counter
   try { actx ??= new (window.AudioContext || window.webkitAudioContext)(); const t = actx.currentTime;
-    for (const [f, d] of [[2637, 0], [3951, 0.07]]) { const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(0.08, t + d + 0.005); g.gain.exponentialRampToValueAtTime(0.001, t + d + 0.5); o.connect(g).connect(actx.destination); o.start(t + d); o.stop(t + d + 0.55); } } catch { }
+    for (const [f, d] of [[2637, 0], [3951, 0.07]]) { const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(0.08, t + d + 0.005); g.gain.exponentialRampToValueAtTime(0.001, t + d + 0.5); o.connect(g).connect(actx.master || actx.destination); o.start(t + d); o.stop(t + d + 0.55); } } catch { }
 }
 for (const I of T.interiors) {
   const L0 = I.leaf, parts = L0.pair ? L0.pair.map(q => ({ ...L0, hinge: q.hinge, along: q.along, w: q.w ?? L0.w / 2 })) : [L0], made = [];
@@ -528,19 +529,19 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM') say(WEATHER.mood(DAY));
   if (e.code === 'BracketLeft') say(DAY.jump(-30));
   if (e.code === 'BracketRight') say(DAY.jump(30));
-  if (e.code === 'KeyH') { showHud = !showHud; hud.style.display = showHud ? '' : 'none'; }
-  if (e.code === 'KeyO') { POST.on = !POST.on; say(POST.on ? 'Film look on' : 'Film look off'); }
-  if (e.code === 'KeyP') { pixel = !pixel; setRes(); say(pixel ? 'Pixel view on' : 'Pixel view off'); }
+  if (e.code === 'KeyH') { showHud = !showHud; hud.style.display = showHud ? '' : 'none'; SET.set('hud', showHud); }
+  if (e.code === 'KeyO') { POST.on = !POST.on; SET.set('film', POST.on); say(POST.on ? 'Film look on' : 'Film look off'); }
+  if (e.code === 'KeyP') { pixel = !pixel; setRes(); SET.set('pixel', pixel); say(pixel ? 'Pixel view on' : 'Pixel view off'); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 document.getElementById('go').onclick = () => { document.getElementById('start').style.display = 'none'; if (TOUCHDEV) { TOUCH.start(); showHud = false; hud.style.display = 'none'; try { document.documentElement.requestFullscreen?.()?.catch?.(() => { }); } catch { } } else canvas.requestPointerLock(); audioOn(); };
 if (TOUCHDEV && !/Continue/.test(document.getElementById('go').textContent)) document.getElementById('go').textContent = 'Play (touch)';
-canvas.addEventListener('click', () => { if (!renderer.xr.isPresenting && !TOUCHDEV) canvas.requestPointerLock(); audioOn(); });
-document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; });
+canvas.addEventListener('click', () => { if (!renderer.xr.isPresenting && !TOUCHDEV && !SET.on) canvas.requestPointerLock(); audioOn(); });
+document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (!locked && !renderer.xr.isPresenting && !MAP.on && document.getElementById('start').style.display === 'none') SET.open(); });   // Esc: the pause menu
 addEventListener('mousemove', e => {
   if (!locked) return;
-  PL.yaw -= e.movementX * 0.0022; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - e.movementY * 0.0022));
+  const k = 0.0022 * SET.S.sens; PL.yaw -= e.movementX * k; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - e.movementY * k * (SET.S.invert ? -1 : 1)));
 });
 
 // ---------------------------------------------------------------- input: Quest (WebXR)
@@ -555,7 +556,7 @@ vrBtn.onclick = async () => {
   document.getElementById('start').style.display = 'none';
 };
 renderer.xr.addEventListener('sessionstart', () => { TOUCH?.hide(); camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0); rig.rotation.set(0, PL.yaw, 0); });
-renderer.xr.addEventListener('sessionend', () => { if (TOUCH?.T.on) TOUCH.start(); for (const k of ['trig', 'bb', 'lg', 'yb', 'xb', 'sel', 'lt']) XR[k] = false; if (MAP.on) MAP.toggle(false); rig.rotation.set(0, 0, 0); camera.fov = 70; camera.zoom = 1; setRes(); });
+renderer.xr.addEventListener('sessionend', () => { if (TOUCH?.T.on) TOUCH.start(); for (const k of ['trig', 'bb', 'lg', 'yb', 'xb', 'sel', 'lt']) XR[k] = false; if (MAP.on) MAP.toggle(false); rig.rotation.set(0, 0, 0); camera.fov = SET.S.fov; camera.zoom = 1; setRes(); });
 for (let i = 0; i < 2; i++) {
   const c = renderer.xr.getController(i); rig.add(c); XR.ctrl.push(c);
   c.addEventListener('connected', e => { c.userData.hand = e.data.handedness; c.userData.gp = e.data.gamepad; });
@@ -564,13 +565,17 @@ for (let i = 0; i < 2; i++) {
 
 // ---------------------------------------------------------------- frame
 world.step();                                                            // (scene queries need one step before the rays below)
-const MAP = makeMap(THREE, P, T, camera);   // the town plan you carry: N / MAP / the left trigger
+const MAP = makeMap(THREE, P, T, camera);
+const SET = makeSettings({   // settings and the pause menu (Esc on a computer, MENU on a phone)
+  apply: (S, k) => { if (k === 'fov' && !renderer.xr.isPresenting) { camera.fov = S.fov; camera.updateProjectionMatrix(); } if (k === 'vol' && actx?.master) actx.master.gain.value = S.vol; if (k === 'pixel') { pixel = S.pixel; setRes(); } if (k === 'film') POST.on = S.film; if (k === 'hud') { showHud = S.hud; hud.style.display = showHud && !TOUCHDEV ? '' : 'none'; } },
+  resume: () => { if (!TOUCHDEV) canvas.requestPointerLock(); }, map: () => MAP.toggle(false), save: () => saveGame(), newDay: () => { try { localStorage.removeItem('cdv.save.v1'); } catch { } location.href = location.pathname + '?new'; },
+  status: () => DAY.label() + ' · ' + whereIs(PL.pos.x, PL.pos.z, PL.pos.y) + ' · ' + SHOP.euro(SHOP.S.wallet) });   // the town plan you carry: N / MAP / the left trigger
 const BELLS = makeBells(THREE, scene, P, mergeGeometries);   // the belfry's slatted louvres; three bells that swing in the Angelus peal, the clock hammer
 const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt);     // atmosphere: light shafts, dust, footsteps, wind, water, birds, bells
 const BOATS = makeBoats(THREE, scene, P);                                // boats moored at the wharves
 const SHOP = makeShops(THREE, scene, camera, P, T, { bell, coin });       // counters, hours, prices, wallet, bag (no people)
 const TOUCH = makeTouch({ canvas, use, time: () => say(DAY.cycleSpeed()), fog: () => say(WEATHER.cycle()), rain: () => say(WEATHER.toggleRain()), bag: () => say(SHOP.bagText()), map: () => MAP.toggle(false), shopOpen: () => !!SHOP.S.open, buy: () => say(SHOP.buy()), move: d => SHOP.move(d), close: () => SHOP.close(),
-  look: (dx, dy) => { PL.yaw -= dx * 0.006; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - dy * 0.006)); } });   // phone controls
+  look: (dx, dy) => { const k = 0.006 * SET.S.sens; PL.yaw -= dx * k; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - dy * k * (SET.S.invert ? -1 : 1))); }, menu: () => SET.open() });   // phone controls
 const FURN = makeFurniture(THREE, scene, P, T);                          // blade signs, street plaques, letter boxes, the Morris column, bicycles
 const NIGHT = makeNight(THREE, scene, P, T, M);                            // lit windows, lamp pools and halos
 const WEEDS = makeWeeds(THREE, scene, P, T, M.water.userData.u.uTime);   // weeds and grass at the foot of the walls
@@ -580,7 +585,8 @@ const VANE = makeWeathervane(THREE, scene, WIND.U.uW);
 const CIVIC = makeCivic(THREE, scene, P, T, WIND.U.uW);   // gate plaques, the recycling point   // the gilded cockerel on the church cross, turning into the wind   // the mairie on Place du Marche: plaque, motto, flags, notice board
 const SHUT = makeShutters(THREE, scene, T, M.kit.map);   // shutters that close at dusk
 const GRASS = makeGrass(THREE, scene, P, T, M.water.userData.u.uTime, { lite: TOUCHDEV || /OculusBrowser|Quest/.test(navigator.userAgent) });   // blades on the lawns near you
-const POST = makePost(THREE, renderer); POST.on = !QS.has('nopost');      // grade, vignette, 15-bit dither, grain (not in the headset)
+const POST = makePost(THREE, renderer); POST.on = !QS.has('nopost');
+{ const S = SET.S; pixel = S.pixel && !QS.has('nopixel'); setRes(); POST.on = S.film && !QS.has('nopost'); showHud = S.hud; hud.style.display = showHud ? '' : 'none'; camera.fov = S.fov; camera.updateProjectionMatrix(); }   // saved settings      // grade, vignette, 15-bit dither, grain (not in the headset)
 const CLOUDS = makeClouds(THREE, SKYG, camera); const CONTR = makeContrails(THREE, SKYG);   // airliners and contrails high overhead
 const MYSH = makeMyShadow(THREE, scene); let _shRay = null, _shT = 0, _shLit = true, _shLast = new THREE.Vector3();   // your shadow on the ground                         // the cloud layer and its shadows on the land
 const DEW = addDew(THREE, M.grass);   // dew on the grass at dawn
@@ -622,7 +628,7 @@ function standUp() {
   const b = PL.sit.b, s = PL.sit.s; PL.sit = null; PL.eye = 1.65; pcol.setEnabled(true);
   teleport(s.x + b.face[0] * 0.75, s.z + b.face[1] * 0.75, renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, s.y + 0.05);
 }
-function audioOn() { try { actx ??= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); VIBES.audio(actx); WEATHER.audio(actx); } catch { } }
+function audioOn() { try { if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); actx.master = actx.createGain(); actx.master.gain.value = SET.S.vol; actx.master.connect(actx.destination); } if (actx.state === 'suspended') actx.resume(); VIBES.audio(actx); WEATHER.audio(actx); } catch { } }
 const clock = new THREE.Clock(); let fpsT = 0, fpsN = 0, fps = 0;
 const wish = new THREE.Vector3(), head = new THREE.Vector3(), headQ = new THREE.Quaternion(), eul = new THREE.Euler(), desired = new THREE.Vector3();
 function frame() { step(Math.min(clock.getDelta(), 0.05)); }
@@ -646,7 +652,7 @@ function step(dt) {
         const lt = !!gp.buttons[0]?.pressed; if (lt && !XR.lt) MAP.toggle(true); XR.lt = lt;   // the left trigger: the town plan
       } else {
         if (Math.abs(ax) > 0.7 && XR.turnArmed && !SHOP.S.open) {          // 30 degree snap turn about the head
-          XR.turnArmed = false; headW(head); const a = -Math.sign(ax) * Math.PI / 6;
+          XR.turnArmed = false; headW(head); const a = -Math.sign(ax) * SET.S.snap * Math.PI / 180;
           rig.position.sub(head).applyAxisAngle(yUp, a).add(head); rig.rotation.y += a;
         }
         if (Math.abs(ax) < 0.3) XR.turnArmed = true;
@@ -751,7 +757,7 @@ setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

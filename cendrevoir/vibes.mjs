@@ -239,7 +239,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
   function audio(ctx) {
     if (S.ctx || !ctx) return; S.ctx = ctx;
     try {
-      const out = ctx.createGain(); out.gain.value = 0.9; out.connect(ctx.destination); S.out = out;
+      const out = ctx.createGain(); out.gain.value = 0.9; out.connect(ctx.master || ctx.destination); S.out = out;
       // three rooms' reverbs; their sends follow where you are
       S.rev = {};
       for (const [k, sec, dec] of [['church', 3.6, 2.2], ['room', 0.5, 3.2], ['street', 1.0, 5.0]]) {

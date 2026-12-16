@@ -153,8 +153,8 @@ export function makeWeather(THREE, o) {
       const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900;
       S.lp = ctx.createBiquadFilter(); S.lp.type = 'lowpass'; S.lp.frequency.value = 8000;
       S.g = ctx.createGain(); S.g.gain.value = 0;
-      src.connect(hp).connect(S.lp).connect(S.g).connect(ctx.destination); src.start();
-      S.out = ctx.createGain(); S.out.gain.value = 0.5; S.out.connect(ctx.destination); S.next = 0;
+      src.connect(hp).connect(S.lp).connect(S.g).connect(ctx.master || ctx.destination); src.start();
+      S.out = ctx.createGain(); S.out.gain.value = 0.5; S.out.connect(ctx.master || ctx.destination); S.next = 0;
     } catch { }
   }
   function drip(inside) {                 // one drop off a gutter, a sill or a branch
