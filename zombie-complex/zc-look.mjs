@@ -239,7 +239,7 @@ vec3 zalb = vec3(0.0), zorm = vec3(0.0), zwn = vec3(0.0);
 // refinement steps; real relief depth per finish (ZPD, metres), faded out past ~9 m and at grazing angles
 const float ZPD[13] = float[13](0.006, 0.009, 0.005, 0.0015, 0.0, 0.0, 0.002, 0.016, 0.0, 0.0, 0.0, 0.0, 0.0);
 vec3 zV = normalize(cameraPosition - vWPos);
-float zpd = ZPD[vLay] * zsc * (1.0 - smoothstep(5.0, 9.0, length(cameraPosition - vWPos)));
+float zpd = ZPD[vLay] * zsc * (1.0 - smoothstep(2.5, 4.5, length(cameraPosition - vWPos)));   // 4.13: relief only close up (most pixels skip its 6 fetches)
 if (zpd > 0.0) {
   if (zbw.x > 0.004) { vec2 o = -vec2(zV.z * zsg3.x, zV.y) / max(abs(zV.x), 0.35);
     float h = textureGrad(uTexO, vec3(zux, zL), zdxX, zdyX).b; h = textureGrad(uTexO, vec3(zux + o * (0.5 - h) * zpd, zL), zdxX, zdyX).b; zux += o * (0.5 - h) * zpd; }

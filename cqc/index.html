@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.12</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.13</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2227,7 +2227,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.12</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.13</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -8837,13 +8837,13 @@ function cpxLoad() {
     const mod = await import('../zombie-complex/zc-world.mjs');
     CPX.mod = mod;
     mod.GFXOPT.defs = { CQC_SAFE: '', ZC_NOREFL: '' };   // 4.02: the complex is not a CQC room (no bounce volume, grime field, capsule shadows, room fill, planar floor mirror): 4 texture units fewer, so it links on 16-unit GPUs with Real lighting
-    mod.GFXOPT.lite = !!(LITE.on || IS_HEADSET); mod.GFXOPT.aniso = mod.GFXOPT.lite ? 4 : 8; mod.GFXOPT.hd = /[?&]cpxhd=on\b/.test(QS) || (!mod.GFXOPT.lite && !LOWMEM && !/[?&]cpxhd=off\b/.test(QS));   // PC: 1024 px finishes with parallax
+    mod.GFXOPT.lite = !!(LITE.on || IS_HEADSET || /[?&]cpxlite=on\b/.test(QS)); mod.GFXOPT.aniso = mod.GFXOPT.lite ? 4 : 8; mod.GFXOPT.hd = /[?&]cpxhd=on\b/.test(QS) || (!mod.GFXOPT.lite && !LOWMEM && !/[?&]cpxhd=off\b/.test(QS));   // PC: 1024 px finishes with parallax
     CPX.group = new THREE.Group(); CPX.group.name = 'zombie complex'; CPX.group.visible = false; scene.add(CPX.group);
     CPX.room = { cpx: true, kind: 'cpx', slot: -1, active: true, group: CPX.group, origin: new THREE.Vector3(), w: 0, d: 0, h: 4, f: 1 };   // the complex as a decal owner (holes, scorch) and what C4 sticks to; never in stream.rooms
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     const kindOf = (m) => (m === 'metal' ? 'metal' : m === 'wood' ? 'wood' : m === 'glass' ? 'glass' : 'concrete');
     cpxProg('Building the floor');
-    const W = await mod.createComplex({ RAPIER, world, scene: CPX.group, renderer, body, headset: IS_HEADSET, labels: false, allColliders: true, only: ['l100', 'l200', 'l300', 'l400'], noNpc: true, propHold: true, roomLights: !/[?&]roomlight=off\b/.test(QS),
+    const W = await mod.createComplex({ RAPIER, world, scene: CPX.group, renderer, body, headset: IS_HEADSET, labels: false, allColliders: true, keepCells: !/[?&]keepcells=off\b/.test(QS), only: ['l100', 'l200', 'l300', 'l400'], noNpc: true, propHold: true, roomLights: !/[?&]roomlight=off\b/.test(QS),
       groups: COLL.static, leafGroups: COLL.static, say: (t) => { toast(t); vrNote(t); }, doorEdit: cpxVaultDoor,
       onCollider: (col, c) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: kindOf(c.mat), arch: c.t === 'box' && kindOf(c.mat) === 'concrete' }); CPX.boxes.push({ col, c }); },
       onLeaf: (col) => { CPX.handles.add(col.handle); colliderInfo.set(col.handle, { cpx: true, room: null, kind: 'metal' }); } });
@@ -9067,11 +9067,11 @@ function cpxProbeTick() {
   if (bk > 0.02 && bk < 0.98) return;                               // the lights are changing: capture once they settle
   let key = CPX.cell + ':' + (bk > 0.5 ? 1 : 0);
   const pp = _cpb[0].set((b[0] + b[2]) / 2, cb.y0 + 1.6, (b[1] + b[3]) / 2);
-  if (Math.max(w, d) > 9) { const h = CPX.h, sx = w > d ? 4 * Math.round(h.x / 4) : pp.x, sz = w > d ? pp.z : 4 * Math.round(h.z / 4);   // corridors: a capture every 4 m
+  if (Math.max(w, d) > 9) { const h = CPX.h, sx = w > d ? 8 * Math.round(h.x / 8) : pp.x, sz = w > d ? pp.z : 8 * Math.round(h.z / 8);   // corridors: a capture every 8 m (4.13: was 4)
     pp.x = Math.min(Math.max(sx, b[0] + 0.6), b[2] - 0.6); pp.z = Math.min(Math.max(sz, b[1] + 0.6), b[3] - 0.6); key += ':' + pp.x + ',' + pp.z; }
   _cpb[1].set(b[0], cb.y0 - 0.02, b[1]); _cpb[2].set(b[2], cb.y0 + CPX.mod.DIM.ftf - CPX.mod.DIM.slab, b[3]);
   P.want(key, pp, _cpb[1], _cpb[2], bk > 0.5 ? 1 : 0);
-  if (P.busy()) P.tick();
+  if (P.busy() && !(CPX.prbOdd = !CPX.prbOdd)) P.tick();             // 4.13: one cube face every other frame
 }
 // 4.01 FLOOR COLLIDERS (?floorcols=off): every collider of all four floors in Rapier made each physics step ~2.5x dearer
 // than one floor (broadphase), measured 1.6 vs 0.95 ms idle, ~4 ms in a fight. A floor two or more away from yours has its

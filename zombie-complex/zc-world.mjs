@@ -385,12 +385,14 @@ function buildCell(g) {
 function dropCell(g) {
   for (const arr of [cellMesh, cellWater]) { const m = arr[g]; if (m) { scene.remove(m); m.geometry.dispose(); for (const ch of m.children) ch.geometry && ch.geometry.dispose(); arr[g] = null; } }
 }
-const STREAM = { cur: -1, pre: new Set(), now: new Set(), lastNeed: new Float64Array(N), queue: [], builds: 0, drops: 0 };
+const STREAM = { cur: -1, pre: new Set(), now: new Set(), lastNeed: new Float64Array(N), queue: [], seen: [], builds: 0, drops: 0 };
 function streamTick(now, budgetMs = 2) {
   const { pre } = STREAM;
   for (const g of pre) STREAM.lastNeed[g] = now;
   const t = performance.now();
-  while (STREAM.queue.length && performance.now() - t < budgetMs) { const g = STREAM.queue.shift(); if (pre.has(g) && !cellMesh[g]) { buildCell(g); STREAM.builds++; } }
+  if (STREAM.seen.length) { for (const g of STREAM.seen) if (!cellMesh[g]) STREAM.queue.unshift(g); STREAM.seen.length = 0; }   // cells a portal shows but not built yet go first
+  while (STREAM.queue.length && performance.now() - t < budgetMs) { const g = STREAM.queue.shift(); if ((pre.has(g) || opt.keepCells) && !cellMesh[g]) { buildCell(g); STREAM.builds++; } }
+  if (opt.keepCells) return;   // CQC: every cell of the running floors stays built (no black rooms seen down a corridor, no rebuild churn)
   for (let g = 0; g < N; g++) if (cellMesh[g] && !pre.has(g) && now - STREAM.lastNeed[g] > 3) { dropCell(g); STREAM.drops++; }   // hysteresis: two doors away for 3 s
 }
 function setStreamCell(g) {
@@ -400,6 +402,7 @@ function setStreamCell(g) {
   STREAM.now = S.now; STREAM.pre = S.pre;
   for (const k of S.now) if (!cellMesh[k]) buildCell(k);                                     // must exist now (normally prefetched already)
   STREAM.queue = [...S.pre].filter(k => !cellMesh[k]);
+  if (opt.keepCells) for (let k = 0; k < N; k++) if (!cellMesh[k] && !S.pre.has(k) && ON(levels[cellLevel[k]])) STREAM.queue.push(k);   // then the rest, nearest set first
   if (!opt.allColliders) {   // CQC keeps every collider on (dropped guns, rounds and props anywhere in the complex)
     for (const r of allCols) { const on = r.cells.some(k => S.pre.has(k)); if (on !== r.on) { r.col.setEnabled(on); r.on = on; } }
     for (const d of DOORS) { const on = d.cells.some(k => S.pre.has(k)); for (const l of d.leaves) if (l.col && l.col.isEnabled() !== on) l.col.setEnabled(on); }
@@ -432,7 +435,8 @@ function cull(cam, g0) {
     const y1 = stack.pop(), x1 = stack.pop(), y0 = stack.pop(), x0 = stack.pop(), g = stack.pop();
     for (const pi of portalsOf[g]) {
       const p = portals[pi], o = p.a === g ? p.b : p.a;
-      if (o < 0 || !cellMesh[o] || !portalOpen(p)) continue;
+      if (o < 0 || !portalOpen(p)) continue;
+      if (!cellMesh[o]) { if (STREAM.seen.length < 16 && (!opt.only || ON(levels[cellLevel[o]]))) STREAM.seen.push(o); continue; }
       let ax = 1e9, ay = 1e9, bx = -1e9, by = -1e9, behind = 0;
       for (const q of p.q) {
         const w = e[3] * q[0] + e[7] * q[1] + e[11] * q[2] + e[15];
