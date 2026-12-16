@@ -63,7 +63,7 @@ class Acc {
   }
 }
 // world-space UV: floors (x, z); walls (along the wall, y); slopes (along the ridge, up the slope)
-function uvOf(v, nx, ny, nz) {
+export function uvOf(v, nx, ny, nz) {
   if (Math.abs(ny) > 0.92) return [v[0], v[2]];
   let hx = -nz, hz = nx; const hl = Math.hypot(hx, hz); hx /= hl; hz /= hl;
   const sx = ny * hz, sy = nz * hx - nx * hz, sz = -ny * hx, sl = Math.hypot(sx, sy, sz);
@@ -846,7 +846,7 @@ export function buildTown(THREE) {
   buildBridges(A, cols, THREE);
   buildStairs(A, cols);
   buildWaterGates(A, cols, plots);
-  const shops = new Map(), chimneys = [], windows = [], houseDoors = [], shopFronts = [], awnings = [], shutters = [], roofs = [], placed = buildHouses(A, cols, plots, doors, { hexRGB, colBox, obox, abox, cyl, cone, shops, chimneys, windows, houseDoors, shopFronts, awnings, shutters, roofs });
+  const shops = new Map(), chimneys = [], windows = [], houseDoors = [], shopFronts = [], awnings = [], shutters = [], roofs = [], vents = [], placed = buildHouses(A, cols, plots, doors, { hexRGB, colBox, obox, abox, cyl, cone, shops, chimneys, windows, houseDoors, shopFronts, awnings, shutters, roofs, vents });
   for (const K of CELLARS) {                                    // a cellar: the room's frame as the house kit would give it, a plank door
     const n = K.door.n, r = [-n[1], n[0]], o = K.door.p, yW = CANAL.yWharf, [dw, dh] = K.c.door;
     const F = { o, r, n, hw: K.hw, W: (s, y, d) => [o[0] + r[0] * s + n[0] * d, y, o[1] + r[1] * s + n[1] * d], out: [n[0], 0, n[1]], inn: [-n[0], 0, -n[1]], R: [r[0], 0, r[1]], L: [-r[0], 0, -r[1]] };
@@ -891,5 +891,5 @@ export function buildTown(THREE) {
     cols.push({ t: 'box', c: [e.p[0], (e.y ?? P.terrainY(e.p[0], e.p[1])) + (e.dy || 0) + h[1], e.p[1]], h, yaw: e.yaw || 0, tag: e.m }); }
   for (const l of P.LAMPS) cols.push({ t: 'box', c: [l.p[0], P.terrainY(l.p[0], l.p[1]) + 1.5, l.p[1]], h: [0.09, 1.5, 0.09], yaw: 0, tag: 'lamp' });
   for (const f of P.FLAGS ?? []) { const gy = P.terrainY(f.p[0], f.p[1]); colBox(cols, f.p[0], f.p[1], 1, 0, 0.06, 0.06, gy, gy + f.h, 'flagpole'); }   // flag poles
-  return { parts: A.parts, tris: A.tris, colliders: cols, plots, doors, interiors, chimneys, windows, houseDoors, shopFronts, awnings, shutters, surf: SURF_OUT, kgardens: KGARD, roofs };
+  return { parts: A.parts, tris: A.tris, colliders: cols, plots, doors, interiors, chimneys, windows, houseDoors, shopFronts, awnings, shutters, surf: SURF_OUT, kgardens: KGARD, roofs, vents };
 }

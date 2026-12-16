@@ -4421,3 +4421,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: graffiti aged and pastel
 - graffiti.mjs: inks bleached halfway toward the stone (pastel; black to soft charcoal), throw-up outlines charcoal, buffed patches dull brick-paint at 0.72. Each panel then ages: a chalky sun-bleach (even + blotches, source-atop), paint thinned overall (destination-out 0.38), 70 worn-away patches, 140 vertical rain runs, 4000 grain specks. Reads as faint, years-old paint on the brick.
+
+## Cendrevoir: cellar vents (vents.mjs; headset check needed)
+- kit.mjs records a soupirail (T.vents) in the plinth under about 55 % of ground-floor windows (own FNV hash of plot id, face and hole: no random draws, house rolls unchanged): 0.62 m max wide, street + 0.13 to the plinth top - 0.07. Kinds: diagonal square iron bars through a flat rail (60 %), a cast-iron louvred grille (24 %), a board of three grey planks nailed over it (16 %).
+- vents.mjs draws them outside the town budget: a dressed surround (lintel, jambs, a sill standing further out) in the town's own M.stone (same uvOf / TILE), a near-black opening lighter at its foot (MeshBasic), iron and wood merged per material (4 draws). Vents where groundAt (rays: ground, steps) comes over the sill or the gap under it is over 14 cm are left out (157 of 161). build.mjs exports uvOf.

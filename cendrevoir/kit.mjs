@@ -467,6 +467,15 @@ export function buildHouses(A, cols, plots, doors, H) {
         const pt = P.PLINTH + 0.35, cuts = holes.filter(h => h.y0 < pt).map(h => [h.s0 - (h.kind === 'shop' ? 0.32 : 0.18), h.s1 + (h.kind === 'shop' ? 0.32 : 0.18)]).sort((a, b) => a[0] - b[0]);
         let s = -hw;
         for (const [a, b] of [...cuts, [hw, hw]]) { if (a - s > 0.05) fbox('stone', F, s, a, y0, pt, 0, 0.05, mulc(dressCol, 0.82), 'ot' + (s > -hw + 1e-3 || eL ? 'l' : '') + (a < hw - 1e-3 || eR ? 'r' : '')); s = Math.max(s, b); }
+        // cellar vents (soupiraux) in the plinth under about half the ground-floor windows: drawn by vents.mjs (no random draws here)
+        const vt = Math.min(pt - 0.07, street + 0.44);
+        if (H.vents && vt - street > 0.22) holes.forEach((h, i) => {
+          if (h.kind !== 'win' || h.f !== 0) return;
+          let k = 2166136261; for (const ch of p.id + fc.key + i) k = Math.imul(k ^ ch.charCodeAt(0), 16777619); const u = (k >>> 0) / 4294967296;
+          if (u > 0.55) return;
+          const w = Math.min(0.62, (h.s1 - h.s0) * 0.78), sc = (h.s0 + h.s1) / 2;
+          H.vents.push({ o: F.W(sc, 0, 0.05), r: F.R, n: F.out, w, y0: street + 0.13, y1: vt, col: mulc(dressCol, 0.82), kind: (k2 => k2 < 0.62 ? 0 : k2 < 0.86 ? 1 : 2)((Math.imul(k, 2654435761) >>> 0) / 4294967296) });
+        });
       }
       if (full && K.belt) for (const L of levels) if (L.f > 0 && L.y > (p.under || 0)) fbox(dressMat, F, -hw, hw, L.y - 0.08, L.y + 0.08, 0, 0.045, dressCol, ends('otb'));
       if (full && K.cornice && !(gableFront && fc.sb)) {
