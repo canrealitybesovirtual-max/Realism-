@@ -71,6 +71,7 @@ import { makeWebs } from './webs.mjs';
 import { makeTreefall } from './treefall.mjs';
 import { makeMushrooms } from './mushrooms.mjs';
 import { makeReeds } from './reeds.mjs';
+import { makeHouseFront } from './housefront.mjs';
 import { makeDay } from './daytime.mjs';
 import { makeNight } from './nightlights.mjs';
 import { makeFurniture } from './furniture.mjs';
@@ -188,6 +189,7 @@ const CLUT = makeClutter(THREE, scene, P, T, M, mergeGeometries);           // p
 const LITTER = makeLitter(THREE, scene, P, T, M, mergeGeometries, CLUT.grateList);   // cigarette ends, gum, paper, crown caps
 const DROPS = makeDroppings(THREE, scene, P);   // bird droppings under lamps, on parapets, benches, bollards, the squares
 const WEBS = makeWebs(THREE, scene, P, T);   // October spider webs in window corners, bike hoops, under benches
+const HFRONT = makeHouseFront(THREE, scene, P, T, [...CLUT.potAll, ...CLUT.pkAll].map(t => [t.x, t.z]));   // bell pushes, intercoms, meter boxes
 const GARD = makeGarden(THREE, scene, P, T, mergeGeometries);                     // tools in the kitchen gardens
 const ROOFS = makeRooftop(THREE, scene, P, T);                                       // gutters, aerials, dishes, cowls, roof windows
 const _cropEye = new THREE.Vector3();
@@ -686,7 +688,7 @@ function step(dt) {
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

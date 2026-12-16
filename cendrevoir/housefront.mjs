@@ -15,7 +15,8 @@ export function makeHouseFront(THREE, scene, P, T, avoid = []) {
   let bells = 0, phones = 0, meters = 0;
   doors.forEach((d, i) => {
     const p = plots[d.id], block = p?.style === 'block', y0 = d.y ?? 0;
-    let side = H(i, 1) < 0.5 ? 1 : -1, s = side > 0 ? d.s1 + 0.3 : d.s0 - 0.3; if (!onWall(d, s)) { side = -side; s = side > 0 ? d.s1 + 0.3 : d.s0 - 0.3; } if (!onWall(d, s)) return;
+    let side = ['marche-e.9', 'ilot-o-s.0', 'ilot-e-n.1'].includes(d.id) ? -1 : H(i, 1) < 0.5 ? 1 : -1,   // the mairie, school and gendarmerie have their notice board on the + side
+      s = side > 0 ? d.s1 + 0.3 : d.s0 - 0.3; if (!onWall(d, s)) { side = -side; s = side > 0 ? d.s1 + 0.3 : d.s0 - 0.3; } if (!onWall(d, s)) return;
     if (block) {                                                                          // the intercom
       geoAt(G.steel, box(0.13, 0.3, 0.018), d, s, y0 + 1.35, 0);
       geoAt(G.dark, box(0.07, 0.05, 0.004), d, s, y0 + 1.44, 0.018);                       // speaker grille
@@ -29,7 +30,7 @@ export function makeHouseFront(THREE, scene, P, T, avoid = []) {
       bells++;
     }
     // the meter box: 0.42 x 0.58 m, door slightly proud of the wall, a reading window, on the far side from the bell
-    if (H(i, 2) < 0.34) {
+    if (H(i, 2) < 0.34 && !['marche-e.9', 'ilot-o-s.0', 'ilot-e-n.1'].includes(d.id)) {
       const ms = side > 0 ? d.s0 - 0.75 : d.s1 + 0.75, mx = d.o[0] + d.r[0] * ms, mz = d.o[1] + d.r[1] * ms;
       if (!free(mx, mz) || !onWall(d, ms) || !onWall(d, ms + 0.25) || !onWall(d, ms - 0.25)) return;
       geoAt(G.grey, box(0.46, 0.62, 0.025), d, ms, y0 + 0.62, 0);

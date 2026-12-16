@@ -4383,3 +4383,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: reeds and water lilies (headset check needed)
 - reeds.mjs: the quiet west end of the canal, where silt collects by the water gate: common reed clumps against both wharf walls (crossed alpha cards, blades, leaves and brown-purple October plumes, 1.6-2.4 m, thickest by the gate and thinning over 15 m, clumps in the gate corners), swaying with wind.mjs; rafts of water-lily pads (some yellowing) on the still water clear of the boats' lane (|z| > 2.6), bobbing a little on the GPU, a few late white flowers. Three draws.
+
+## Cendrevoir: bell pushes, intercoms, meter boxes
+- housefront.mjs (from T.houseDoors, only where there is wall behind): a brass bell push in a rose with a name card above it beside 84 house doors; a steel entry intercom (speaker grille, six name buttons with labels, a code keypad) beside the 9 apartment-block doors; grey recessed meter boxes (reading window, key lock) low on the wall on the far side on 19 houses, never on a pot or pumpkin. The mairie, school and gendarmerie keep the bell side off their notice boards. Merged per material (5 draws).
