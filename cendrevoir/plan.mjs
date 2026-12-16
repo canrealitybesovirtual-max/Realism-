@@ -290,6 +290,8 @@ export const FEATURES = [
   { id: 'monument', name: 'Monument aux morts', kind: 'monument', x: 26, z: -80, w: 4.4 },
   // the old phone box beside the post box, now the town's book exchange (bookbox.mjs), door to the square's middle
   { id: 'boite-livres', name: 'Boite a livres', kind: 'bookbox', x: 11.2, z: -49, n: [0, -1], w: 1.0 },
+  // the boules court along the quiet south edge of Place du Petrin (the back walls of Quai Nord, no doors), boules.mjs
+  { id: 'boules', name: 'Terrain de petanque', kind: 'boules', x: 20.5, z: -38.4, w: 13, d: 4 },
   { id: 'grille-villa', name: 'Villa railing', kind: 'railing', a: [-14, 86], b: [14, 86], gap: [-1.6, 1.6], h: 1.4 },
   // the old churchyard: railings on its open sides, a gate opposite the church's north flank
   { id: 'grille-cimetiere', name: 'Churchyard railing', kind: 'railing', a: [38, -110], b: [100, -110], gap: [67.4, 70.6], h: 1.2 },
@@ -1456,13 +1458,16 @@ export const TREES = [
   ...[-4.4, 4.4].flatMap(x => [27, 35, 43, 51, 59, 67].map(z => ({ p: [x, z], kind: 'lime' }))),
   ...[[-10, -118.5], [-4, -120], [4, -120], [10, -118.5], [-24, -115], [-38, -117], [-52, -114]].map(p => ({ p, kind: 'pine' })),
   ...[[50, -115.5], [64, -115.5], [78, -115.5], [92, -115.5]].map(p => ({ p, kind: 'plane' })),   // limes in the churchyard
+  ...[15, 21, 27].map(x => ({ p: [x, -43.4], kind: 'plane' })),                                  // shade over the boules court
 ];
 // benches on the quays, by the parapet facing the water, between the trees and the lamps (1.8 m, seat 0.45 m)
 export const BENCHES = [-1, 1].flatMap(sd => quayRow(sd * 9.75, 16, -106, 94).map(p => ({ p, face: [0, -sd] })))
   // four on the Belvedere terrace's front edge, facing the view over the town (y: the terrace top)
   .concat([-8.2, -5, 5, 8.2].map(x => ({ p: [x, -106.8], face: [0, 1], y: 9, park: true })))
   // four round the market fountain, facing it (no bins: park)
-  .concat([[0, 4.6], [0, -4.6], [4.6, 0], [-4.6, 0]].map(([dx, dz]) => ({ p: [92 + dx, -55 + dz], face: [-Math.sign(dx), -Math.sign(dz)], park: true })));
+  .concat([[0, 4.6], [0, -4.6], [4.6, 0], [-4.6, 0]].map(([dx, dz]) => ({ p: [92 + dx, -55 + dz], face: [-Math.sign(dx), -Math.sign(dz)], park: true })))
+  // two for watching the boules, between the plane trees on the court's north side
+  .concat([18, 24].map(x => ({ p: [x, -42.9], face: [0, 1], park: true })));
 // cast-iron mooring bollards along both wharf edges every 12 m (0.32 m head, 0.45 m high)
 export const BOLLARDS = [-1, 1].flatMap(sd => quayRow(sd * (CANAL.water + 0.45), 12, -106, 92).map(p => ({ p, y: -3.2 })));
 // boats moored at the wharves (step 8c): x along the canal, z of the hull's centre line, length, beam, heading (+1: bow to
