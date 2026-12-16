@@ -9,7 +9,7 @@ const UP = [0, 1, 0], DOWN = [0, -1, 0], WH = [1, 1, 1];
 
 export function buildInterior(A, cols, I, S, H) {
   if (!S) return null;
-  const { F, h, p } = S, C = x => H.hexRGB(x), mulc = (c, k) => c.map(v => v * k), CH = 'in:' + I.id;
+  const { F, h, p } = S, C = x => H.hexRGB(x), mulc = (c, k) => c.map(v => v * k), CH = 'in:' + (I.chunk ?? I.id);
   const y0 = S.floor, yc = S.ceil - y0;                                   // floor (absolute), ceiling height above it
   const sA = -(F.hw - I.wall), sB = F.hw - I.wall;
   const depth = Math.abs(F.n[0] * p.ux + F.n[1] * p.uz) > 0.5 ? 2 * p.hw : 2 * p.hd;
@@ -200,6 +200,15 @@ export function buildInterior(A, cols, I, S, H) {
       box(ID, 'i_wood', o.s0 - 0.06, o.s1 + 0.06, o.y0 - 0.035, o.y0, o.rd, dF + 0.05, OAK, 'tZxX');          // window board
       for (const [a, b, ya, yb] of P.winBars(o.s0, o.s1, o.y0 + y0, o.y1 + y0)) box(ID, 'i_plain', a, b, ya - y0, yb - y0, o.rd - 0.03, o.rd + 0.03, FR, 'ZtbxX');
     }
+    if (I.curtain) for (const o of hs) { if (o.door) continue;                            // full-length drapes either side of every window on a brass rod (the flats)
+      const CU = C(I.curtain), yr = Math.min(yc - 0.12, o.y1 + 0.2), zc = dF + 0.07;
+      box(ID, 'i_plain', o.s0 - 0.42, o.s1 + 0.42, yr - 0.012, yr + 0.012, zc - 0.012, zc + 0.012, BRASS, 'tbZ');
+      for (const x of [o.s0 - 0.45, o.s1 + 0.42]) box(ID, 'i_plain', x, x + 0.03, yr - 0.025, yr + 0.025, zc - 0.025, zc + 0.025, BRASS, 'tbZxX');
+      for (const sg of [-1, 1]) { const xa = sg < 0 ? o.s0 - 0.4 : o.s1 - 0.06, xb = sg < 0 ? o.s0 + 0.06 : o.s1 + 0.4, nf = 6;
+        for (let k = 0; k < nf; k++) { const u0 = xa + (xb - xa) * k / nf, u1 = xa + (xb - xa) * (k + 1) / nf, z0 = zc + (k % 2 ? 0.035 : -0.005), z1 = zc + (k % 2 ? -0.005 : 0.035), sh = k % 2 ? 0.86 : 1;
+          quad('i_plain', W(u0, 0.02, z0), W(u0, yr - 0.02, z0), W(u1, yr - 0.02, z1), W(u1, 0.02, z1), mulc(CU, sh), face);
+          quad('i_plain', W(u1, 0.02, z1), W(u1, yr - 0.02, z1), W(u0, yr - 0.02, z0), W(u0, 0.02, z0), mulc(CU, sh * 0.75), dir(0, 0, -1)); }
+        box(ID, 'i_plain', xa + 0.02, xb - 0.02, 0.95, 0.99, zc - 0.01, zc + 0.05, mulc(CU, 0.8), 'tbZ'); } }     // the tie-back
     if (h.y1 - S.yT > 0.1) for (const [a, b, ya, yb] of P.fanBars(h.s0, h.s1, S.yT, h.y1)) box(ID, 'i_plain', a, b, ya - y0, yb - y0, S.rd - 0.03, S.rd + 0.03, mulc(S.fcol, 1.1), 'ZtbxX');
     if (S.plank) return;                                                                   // a cellar door: no architrave
     for (const sg of [-1, 1]) { const s0 = sg < 0 ? h.s0 - 0.09 : h.s1; box(ID, 'i_wood', s0, s0 + 0.09, 0, yTop + 0.09, dF, dF + 0.02, mulc(WALL, 0.92), 'ZxX'); }   // architrave
@@ -1547,6 +1556,60 @@ export function buildInterior(A, cols, I, S, H) {
       colT(T, -0.25, 0.25, 0, H, -0.25, 0.25, 'flag stand');
     }
     // ---- a partition across the room from the front wall to the back, a doorway in it (local x along the room's depth)
+    // ---- a bed against the wall (headboard at the wall, z1): an oak or painted frame on turned legs, a mattress, a duvet
+    // turned down at the top with a sheet showing, two pillows, a folded throw across the foot; with it.ns, a bedside table
+    // each side (a drawer, a little lamp with a cream shade, a book). Real sizes: mattress top 0.55 m, headboard 1.05 m.
+    function bed(it, T, w2, z0, z1) {
+      const ns = it.ns ? 0.48 : 0, bw2 = w2 - ns, FR = it.frame ? C(it.frame) : mulc(OAK, 0.9), Q = C(it.col ?? '#8a9aa8'), SH = C('#efe9dc'), TH = C(it.throw ?? '#9a5a3a');
+      const zf = z0, zh = z1 - 0.06;                                         // foot end, headboard face
+      for (const x of [-bw2 + 0.04, bw2 - 0.04]) for (const z of [zf + 0.04, zh - 0.02]) box(T, 'i_plain', x - 0.03, x + 0.03, 0, 0.3, z - 0.03, z + 0.03, mulc(FR, 0.85), 'xXzZ');
+      box(T, 'i_plain', -bw2, bw2, 0.22, 0.32, zf, zh, FR, 'tzxX');                                             // the frame's rails
+      box(T, 'i_plain', -bw2 - 0.03, bw2 + 0.03, 0, 1.05, zh, z1, FR, 'tzxX');                                   // headboard
+      box(T, 'i_plain', -bw2 + 0.08, bw2 - 0.08, 0.45, 0.92, zh - 0.012, zh, mulc(FR, 1.1), 'z');                 // its raised panel
+      box(T, 'i_plain', -bw2 - 0.03, bw2 + 0.03, 0, 0.58, zf - 0.03, zf, FR, 'tzZxX');                          // footboard
+      box(T, 'i_plain', -bw2 + 0.03, bw2 - 0.03, 0.32, 0.5, zf + 0.02, zh - 0.02, SH, 'tzZxX');                 // mattress
+      box(T, 'i_plain', -bw2 + 0.01, bw2 - 0.01, 0.5, 0.56, zf + 0.01, zh - 0.55, Q, 'tzZxX');                  // duvet over most of it
+      box(T, 'i_plain', -bw2 + 0.0, bw2 - 0.0, 0.3, 0.5, zf + 0.0, zf + 0.012, Q, 'z');                         // hanging over the foot
+      for (const sg of [-1, 1]) box(T, 'i_plain', sg < 0 ? -bw2 : bw2 - 0.012, sg < 0 ? -bw2 + 0.012 : bw2, 0.3, 0.56, zf, zh - 0.55, Q, sg < 0 ? 'x' : 'X');
+      box(T, 'i_plain', -bw2 + 0.01, bw2 - 0.01, 0.5, 0.575, zh - 0.6, zh - 0.5, mulc(SH, 0.96), 'tzZ');        // turned-down sheet
+      const np = bw2 > 0.6 ? 2 : 1;
+      for (let i = 0; i < np; i++) { const xc = np === 1 ? 0 : (i ? 1 : -1) * bw2 / 2, pw = np === 1 ? bw2 - 0.12 : bw2 / 2 - 0.08;
+        box(T, 'i_plain', xc - pw, xc + pw, 0.5, 0.66, zh - 0.42, zh - 0.05, C('#f4f0e6'), 'tzZxX');
+        box(T, 'i_plain', xc - pw + 0.02, xc + pw - 0.02, 0.66, 0.68, zh - 0.38, zh - 0.09, mulc(C('#f4f0e6'), 0.95), 't'); }
+      box(T, 'i_plain', -bw2 + 0.02, bw2 - 0.02, 0.56, 0.6, zf + 0.12, zf + 0.5, TH, 'tzZxX');                  // the folded throw
+      for (let x = -bw2 + 0.06; x < bw2 - 0.05; x += 0.12) box(T, 'i_plain', x, x + 0.04, 0.6, 0.602, zf + 0.12, zf + 0.5, mulc(TH, 0.8), 't');
+      if (ns) for (const sg of [-1, 1]) { const xc = sg * (w2 - 0.23), D = mulc(FR, 0.95);
+        box(T, 'i_plain', xc - 0.22, xc + 0.22, 0, 0.55, z1 - 0.4, z1, D, 'tzxX');
+        box(T, 'i_plain', xc - 0.19, xc + 0.19, 0.38, 0.5, z1 - 0.412, z1 - 0.4, mulc(D, 1.1), 'z'); box(T, 'i_plain', xc - 0.03, xc + 0.03, 0.43, 0.45, z1 - 0.425, z1 - 0.41, BRASS, 'zt');
+        cyl(T, 'i_plain', xc, z1 - 0.2, 0.05, 0.06, 0.55, 0.85, 8, C(sg < 0 ? '#c8b89a' : '#8a6a4a'), 't');
+        cyl(T, 'i_plain', xc, z1 - 0.2, 0.09, 0.14, 0.82, 1.0, 10, C('#efe6d0'), 'tb');
+        box({ ...loc(T, xc + sg * 0.08, z1 - 0.32), a: T.a + 0.2 * sg }, 'i_plain', -0.07, 0.07, 0.55, 0.58, -0.1, 0.1, C(sg < 0 ? '#7a2a2a' : '#2a4a6a'), 'tzZxX'); }
+      colT(T, -w2, w2, 0, 0.6, z0, z1, 'bed');
+    }
+    // ---- a tall armoire: plinth on bun feet, two panelled doors with a brass escutcheon and key, a moulded cornice
+    // ---- a small round side table with a table lamp (fabric shade, warm glow) and a book: beside armchairs and sofas
+    function sidetable(it, T, w2) {
+      const D = mulc(OAK, 0.85), h = it.h ?? 0.6, SH = C(it.shade ?? '#e8d8b0');
+      cyl(T, 'i_plain', 0, 0, w2, w2, h - 0.03, h, 12, D, 'tb'); cyl(T, 'i_plain', 0, 0, 0.03, 0.04, 0, h - 0.03, 6, D, '');
+      for (let k = 0; k < 3; k++) { const t = k / 3 * Math.PI * 2; box({ ...loc(T, Math.cos(t) * 0.09, Math.sin(t) * 0.09, -t), a: T.a - t }, 'i_plain', -0.1, 0.1, 0, 0.03, -0.015, 0.015, D, 'tzZxX'); }
+      cyl(T, 'i_plain', 0.04, 0, 0.06, 0.07, h, h + 0.04, 8, C(it.base ?? '#5a6a5a'), 't'); cyl(T, 'i_plain', 0.04, 0, 0.012, 0.012, h + 0.04, h + 0.3, 4, BRASS, '');
+      cyl(T, 'i_plain', 0.04, 0, 0.09, 0.14, h + 0.26, h + 0.44, 10, SH, 'tb');
+      cyl(T, 'i_plain', 0.04, 0, 0.088, 0.138, h + 0.26, h + 0.262, 10, C('#fff4d8'), 'b');
+      box({ ...T, a: T.a + 0.3 }, 'i_plain', -0.12, -0.0, h, h + 0.035, -0.08, 0.06, C(it.book ?? '#6a2a2a'), 'tzZxX');
+      colT(T, -w2, w2, 0, h + 0.44, -w2, w2, 'side table');
+    }
+    function armoire(it, T, w2, z0, z1) {
+      const D = it.col ? C(it.col) : mulc(OAK, 0.82), h = it.h ?? 2.1;
+      for (const x of [-w2 + 0.06, w2 - 0.06]) cyl(T, 'i_plain', x, z0 + 0.08, 0.05, 0.04, 0, 0.1, 6, mulc(D, 0.8), 't');
+      box(T, 'i_plain', -w2, w2, 0.1, h, z0 + 0.02, z1, D, 'tzxX');
+      box(T, 'i_plain', -w2 - 0.04, w2 + 0.04, h, h + 0.1, z0 - 0.04, z1, mulc(D, 1.1), 'tbzxX');
+      box(T, 'i_plain', -w2 - 0.02, w2 + 0.02, 0.1, 0.22, z0 - 0.02, z1, mulc(D, 0.9), 'tzxX');
+      for (const sg of [-1, 1]) { const xa = sg < 0 ? -w2 + 0.05 : 0.01, xb = sg < 0 ? -0.01 : w2 - 0.05;
+        box(T, 'i_plain', xa, xb, 0.27, h - 0.06, z0 + 0.008, z0 + 0.02, mulc(D, 1.06), 'z');
+        for (const [ya, yb] of [[0.36, 0.98], [1.08, h - 0.16]]) box(T, 'i_plain', xa + 0.07, xb - 0.07, ya, yb, z0 - 0.002, z0 + 0.008, mulc(D, 0.94), 'ztbxX'); }
+      box(T, 'i_plain', -0.025, 0.025, 1.0, 1.1, z0 - 0.004, z0 + 0.008, BRASS, 'ztb');
+      colT(T, -w2, w2, 0, h + 0.1, z0, z1, 'armoire');
+    }
     function partition(it, T, w2) {
       const th = (it.dp ?? 0.12) / 2, dx0 = (it.door ?? 0) - 0.46, dx1 = (it.door ?? 0) + 0.46, dh = 2.1, P2 = C(I.wallCol ?? '#ece4d2'), wn = I.wainscot ?? 0;
       const seg = (xa, xb, ya, yb) => { if (xb - xa < 0.01) return; box(T, 'i_plain', xa, xb, ya, yb, -th, th, P2, 'zZ'); colT(T, xa, xb, ya, yb, -th, th, 'partition'); };
@@ -2388,7 +2451,7 @@ export function buildInterior(A, cols, I, S, H) {
     // build the items (after the helpers above are set)
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven, rail, mannequin, rockinghorse, bikes, sewing, washers, potwheel, kiln, camera, backdrop, flagstand, partition, blackboard, schooldesks, estrade, kachelofen, eckbank })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
+      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven, rail, mannequin, rockinghorse, bikes, sewing, washers, potwheel, kiln, camera, backdrop, flagstand, partition, blackboard, schooldesks, estrade, kachelofen, eckbank, bed, armoire, sidetable })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;

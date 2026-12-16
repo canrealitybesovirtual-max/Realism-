@@ -231,6 +231,7 @@ export function buildHouses(A, cols, plots, doors, H) {
           holes.push(shop);
         } else if (fc.front || dHouse) {
           const want = dHouse ? sOf(dHouse) : null;
+          if (dHouse?.gen && !(p.style === 'block' || nb === 1)) r();      // a generated flat's door (apartments.mjs) keeps the house's own random draws
           doorBay = want != null ? Math.max(0, Math.min(nb - 1, Math.floor((want + hw) / (2 * hw / nb)))) : (p.style === 'block' || nb === 1) ? Math.floor(nb / 2) : (r() < 0.5 ? 0 : nb - 1);
           const carriage = dHouse?.kind === 'carriage', [dw, dh, fan] = carriage ? [2.6, 3.1, 0] : K.door;
           const s = bayC(doorBay);

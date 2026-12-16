@@ -33,7 +33,7 @@ for (const c of T.colliders) {
 const inner = [...T.parts.values()].filter(b => String(b.chunk).startsWith('in:')), innerTris = inner.reduce((a, b) => a + b.p.length / 9, 0);
 console.log(`interiors: ${T.interiors.length}, ${inner.length} buckets, ${(innerTris / 1000).toFixed(1)}k triangles`);
 if (draws - inner.length > 140) fail('too many draw buckets', draws - inner.length);     // the whole town; a view draws fewer (Quest budget ~150 calls)
-if (T.tris - innerTris > 200000) fail('too many triangles', T.tris - innerTris);
+if (T.tris - innerTris > 225000) fail('too many triangles', T.tris - innerTris);   // 200k + the 80 flats' see-through ground floors (real glass and bars, step 23)
 for (const I of T.interiors) { const bs = inner.filter(b => b.chunk === 'in:' + I.id), t = bs.reduce((a, b) => a + b.p.length / 9, 0); if (bs.length > 10 || t > (I.church ? 40000 : 25000)) fail('interior over budget', I.id, bs.length, t); }
 if (T.interiors.filter(I => !I.church).length !== P.INTERIORS.length) fail('interior not built (no shopfront found)', P.INTERIORS.map(i => i.id));
 // street trees: every kind is drawn with leaves and in variants (index.html); no bare or unknown kinds

@@ -1,5 +1,7 @@
 // Cendrevoir-sur-Val, the first town (step 1 of the roadmap): the layout as data.
 // Single source of truth: check.mjs validates it, build.mjs turns it into geometry and colliders.
+import { APT_DOORS } from './apartments-data.mjs';
+import { designApartments } from './apartments.mjs';
 // Units metres. x = east, z = south (north is -z), y = up. Street level is y = 0.
 // Rebuilt from the planning chat (docs/CHAT_TRANSCRIPT.md): 240 x 200 m town, 4 m grid, a split-level
 // canal (street, wharf, water) with three bridges, Le Petrin Square with the church of Saint-Val and the
@@ -1439,6 +1441,8 @@ INTERIORS.push({
     { k: 'shelves', s: 1.0, d: 7.3, w: 3.0, dp: 0.36, h: 2.0, face: '-d', levels: 4, goods: 'hardware' },
   ],
 });
+// ---------------------------------------------------------------- the flats behind every other house door (step 23, apartments.mjs)
+{ const AP = designApartments(APT_DOORS, KIT); DOORS.push(...AP.doors); INTERIORS.push(...AP.interiors); }
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;

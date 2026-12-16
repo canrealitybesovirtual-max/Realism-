@@ -174,6 +174,8 @@ function gardens(g, NX, NZ, C, plots) {
         if (len < 2 || seen.some(q => Math.hypot(q[0] - sx, q[1] - sz) < 0.6 && q[2] * nx + q[3] * nz > 0.9)) continue;
         seen.push([sx, sz, nx, nz]); len = Math.min(len, 16); walls.push({ a: [sx, sz], b: [sx + nx * len, sz + nz * len], h: H });   // gardens run 16 m at most
       }
+      if (depth > 16.4) walls.push({ a: [fx + nx * 16 - ax * half, fz + nz * 16 - az * half], b: [fx + nx * 16 + ax * half, fz + nz * 16 + az * half], h: H, back: true });   // a deeper yard is closed by a back wall at 16 m; the ground beyond stays rough grass
+      depth = Math.min(depth, 16);
       const kitchen = rnd() < 0.27; if (kitchen) KGARD.push({ f: [fx, fz], n: [nx, nz], a: [ax, az], half, depth, id: p.id });   // its tools: garden.mjs
       if (kitchen) for (let d = 1.0; d < depth - 0.8; d += C) for (let t = -half + 0.8; t < half - 0.8; t += C) {   // a kitchen garden
         const x = fx + nx * d + ax * t, z = fz + nz * d + az * t, i = Math.floor((x - TOWN.x0) / C), j = Math.floor((z - TOWN.z0) / C);
