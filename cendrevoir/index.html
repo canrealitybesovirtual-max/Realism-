@@ -114,6 +114,7 @@ import { makeClutter } from './clutter.mjs';
 import { makeLitter } from './litter.mjs';
 import { makePuddles } from './puddles.mjs';
 import { makeMoss } from './moss.mjs';
+import { makeRust } from './rust.mjs';
 import { makeGarden } from './garden.mjs';
 import { makeCrops } from './crops.mjs';
 import { makeRooftop } from './rooftop.mjs';
@@ -602,6 +603,21 @@ const DSIGN = makeDoorSigns(THREE, P, LEAVES, SHOP);   // OUVERT / FERME boards 
 const TOUCH = makeTouch({ canvas, use, time: () => say(DAY.cycleSpeed()), fog: () => say(WEATHER.cycle()), rain: () => say(WEATHER.toggleRain()), bag: () => say(SHOP.bagText()), map: () => MAP.toggle(false), shopOpen: () => !!SHOP.S.open, buy: () => say(SHOP.buy()), move: d => SHOP.move(d), close: () => SHOP.close(),
   look: (dx, dy) => { const k = 0.006 * SET.S.sens; PL.yaw -= dx * k; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - dy * k * (SET.S.invert ? -1 : 1))); }, menu: () => SET.open() });   // phone controls
 const FURN = makeFurniture(THREE, scene, P, T);                          // blade signs, street plaques, letter boxes, the Morris column, bicycles
+const RUST = (() => {                                                        // rust streaks under the town's iron fixings
+  const at = [], h = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
+  for (const l of CLUT.lanAll) { const n = [Math.sin(l.yaw), Math.cos(l.yaw)]; at.push({ x: l.x - n[0] * 0.17, y: l.y + 0.02, z: l.z - n[1] * 0.17, n, w: 0.2, l: 0.45 + h(l.x, l.z) * 0.7 }); }
+  const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });   // the console's own wall: a ray in from 1 m out at the plate's height
+  for (const c of CLUT.conAll) { const y = c.y0 + 4.25, ox = c.f[0] + c.n[0] * (c.jet + 1), oz = c.f[1] + c.n[1] * (c.jet + 1);
+    ray.origin.x = ox; ray.origin.y = y; ray.origin.z = oz; ray.dir.x = -c.n[0]; ray.dir.y = 0; ray.dir.z = -c.n[1];
+    const hit = world.castRay(ray, 2.5, true, undefined, undefined, pcol); if (!hit) continue; const d = hit.timeOfImpact;
+    at.push({ x: ox - c.n[0] * d, y, z: oz - c.n[1] * d, n: c.n, w: 0.26, l: 0.7 + h(c.f[0], c.f[1]) * 0.9 }); }
+  const rise = -P.CANAL.yWharf / P.STAIR.risers, run = P.stairRun();
+  for (const t of P.STAIRS) { const zf = t.side * (P.CANAL.wharf - P.STAIR.w), n = [0, -t.side], np = Math.max(1, Math.round(run / 1.2));
+    for (let k = 0; k <= np; k++) { const x = t.xs + run * k / np, y = -rise + (P.CANAL.yWharf + rise) * k / np; if (y - P.CANAL.yWharf < 0.12) continue;
+      at.push({ x, y, z: zf, n, w: 0.16, l: Math.min(0.75, y - P.CANAL.yWharf - 0.03) * (0.6 + h(x, k) * 0.4) }); }
+    for (const x of [t.xs - P.STAIR.w + 0.05, t.xs]) at.push({ x, y: 0, z: zf, n, w: 0.16, l: 0.5 + h(x, 3) * 0.3 }); }
+  return makeRust(THREE, scene, P, at);
+})();
 const NIGHT = makeNight(THREE, scene, P, T, M);                            // lit windows, lamp pools and halos
 const WEEDS = makeWeeds(THREE, scene, P, T, M.water.userData.u.uTime);   // weeds and grass at the foot of the walls
 const FLAGS = makeFlags(THREE, scene, P, WIND.U.uW);   // the museum's flags in the wind
@@ -788,7 +804,7 @@ setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>
