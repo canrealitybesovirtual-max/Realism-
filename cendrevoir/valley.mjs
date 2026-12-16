@@ -307,7 +307,7 @@ function buildVillage(A, gy, cx, cz, n, churchAt, list, wins) {
 // ---------------------------------------------------------------- everything
 export function buildValley(P) {
   seed = 7;
-  const out = { hills: new G(), vines: new G(), mesh: new G(), inst: { fir: [], broad: [], poplar: [], hedge: [] }, wins: [] };
+  const out = { hills: new G(), vines: new G(), mesh: new G(), inst: { fir: [], broad: [], poplar: [], hedge: [], tree: [] }, wins: [] };
   const gy = groundFn(P), V = P.VALLEY, ch = castleAt(P), T = P.TOWN;
   buildKnoll(P, out);
   buildCastle(P, out.hills);
@@ -390,8 +390,10 @@ export function buildValley(P) {
   }
   { const L = V.lake; for (let a = 0; a < Math.PI * 2; a += 0.05) { if (rnd() < 0.35) continue; const x = L.x + Math.cos(a) * (L.rx + 14), z = L.z + Math.sin(a) * (L.rz + 14);
     out.inst[rnd() < 0.5 ? 'poplar' : 'broad'].push([x, gy(x, z), z, 3, 16 + rnd() * 8, rnd() * 6, ...C('#8a8a3a')]); } }
+  // the field and orchard trees near the town (seen from the walls and the gardens) get a trunk under a rounded crown
+  out.inst.tree = out.inst.broad.filter(e => Math.hypot(e[0], e[2]) < 500); out.inst.broad = out.inst.broad.filter(e => Math.hypot(e[0], e[2]) >= 500);
   const n = o => o.p.length / 9;
-  out.tris = n(out.hills) + n(out.vines) + n(out.mesh) + out.inst.fir.length * 5 + out.inst.broad.length * 15 + out.inst.poplar.length * 15 + out.inst.hedge.length * 6;
+  out.tris = n(out.hills) + n(out.vines) + n(out.mesh) + out.inst.fir.length * 5 + out.inst.broad.length * 15 + out.inst.tree.length * 21 + out.inst.poplar.length * 15 + out.inst.hedge.length * 6;
   return out;
 }
 
@@ -406,8 +408,8 @@ export function makeValley(THREE, scene, P, M) {
   };
   mesh(V.hills, M.hills); mesh(V.vines, M.vines); mesh(V.mesh, M.valley);
   // tree shapes (unit size, the light top to the shaded underside baked as vertex colour)
-  const shape = (rings) => {                                             // rings: [y, r, shade] from bottom apex to top apex
-    const o = new G(), N = 5;
+  const shape = (rings, N = 5) => {                                      // rings: [y, r, shade] from bottom apex to top apex
+    const o = new G();
     for (let i = 0; i + 1 < rings.length; i++) {
       const [y0, r0, c0] = rings[i], [y1, r1, c1] = rings[i + 1];
       for (let k = 0; k < N; k++) {
@@ -423,7 +425,9 @@ export function makeValley(THREE, scene, P, M) {
   };
   const geo = {
     fir: shape([[0, 1, 0.55], [1, 0, 1.15]]),                                        // 5 triangles
-    broad: shape([[0, 0.45, 0.45], [0.45, 1, 0.85], [1, 0, 1.2]]),                  // 15: a round crown down to the ground
+    broad: shape([[0, 0.45, 0.45], [0.45, 1, 0.85], [1, 0, 1.2]]),                  // 15: a round crown down to the ground (far away)
+    tree: (() => { const a = shape([[0, 0.05, 0.3], [0.36, 0.04, 0.3]], 3), b = shape([[0.3, 0.55, 0.5], [0.62, 1, 0.9], [1, 0, 1.2]]), g = new THREE.BufferGeometry();   // 21: a trunk under a crown
+      for (const k of ['position', 'normal', 'color']) { const x = a.attributes[k].array, y = b.attributes[k].array, z = new Float32Array(x.length + y.length); z.set(x); z.set(y, x.length); g.setAttribute(k, new THREE.BufferAttribute(z, 3)); } return g; })(),
     poplar: shape([[0, 0.3, 0.5], [0.3, 1, 0.9], [1, 0, 1.15]]),                    // 15
     hedge: (() => { const o = new G(); o.box(-0.5, -0.5, 0.5, 0.5, 0, 1, [0.9, 0.9, 0.9], 'tns'); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(o.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3)); return g; })(),
   };
