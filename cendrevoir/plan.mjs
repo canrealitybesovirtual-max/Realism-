@@ -1462,7 +1462,8 @@ export const TREES = [
   ...quayRow(10.4, 8, -108, 94).map(p => ({ p, kind: 'plane' })),
   ...[-4.4, 4.4].flatMap(x => [27, 35, 43, 51, 59, 67].map(z => ({ p: [x, z], kind: 'lime' }))),
   ...[[-10, -118.5], [-4, -120], [4, -120], [10, -118.5], [-24, -115], [-38, -117], [-52, -114]].map(p => ({ p, kind: 'pine' })),
-  ...[[50, -114.25], [64, -114.25], [78, -114.25], [92, -114.25]].map(p => ({ p, kind: 'plane' })),   // limes in the churchyard, in the path between two rows of graves (beds run 1.9 m south of the headstones)
+  ...[[50, -114.25], [64, -114.25], [78, -114.25], [92, -114.25]].map((p, i) => ({ p, kind: i === 1 || i === 2 ? 'chestnut' : 'plane' })),   // two of them horse chestnuts (conkers on the walk)
+  ...[[-28, -98], [-34, -104]].map(p => ({ p, kind: 'oak' })),                                // two oaks on the Belvedere bank   // limes in the churchyard, in the path between two rows of graves (beds run 1.9 m south of the headstones)
   ...[15, 21, 27].map(x => ({ p: [x, -43.4], kind: 'plane' })),                                  // shade over the boules court
 ];
 // benches on the quays, by the parapet facing the water, between the trees and the lamps (1.8 m, seat 0.45 m)

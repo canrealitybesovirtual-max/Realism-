@@ -37,7 +37,7 @@ if (T.tris - innerTris > 200000) fail('too many triangles', T.tris - innerTris);
 for (const I of T.interiors) { const bs = inner.filter(b => b.chunk === 'in:' + I.id), t = bs.reduce((a, b) => a + b.p.length / 9, 0); if (bs.length > 10 || t > (I.church ? 40000 : 25000)) fail('interior over budget', I.id, bs.length, t); }
 if (T.interiors.filter(I => !I.church).length !== P.INTERIORS.length) fail('interior not built (no shopfront found)', P.INTERIORS.map(i => i.id));
 // street trees: every kind is drawn with leaves and in variants (index.html); no bare or unknown kinds
-{ const kinds = new Set(P.TREES.map(t => t.kind)); for (const k of kinds) if (!['plane', 'lime', 'pine'].includes(k)) fail('tree kind without leaves or variants', k); }
+{ const kinds = new Set(P.TREES.map(t => t.kind)); for (const k of kinds) if (!['plane', 'lime', 'pine', 'chestnut', 'oak', 'apple'].includes(k)) fail('tree kind without leaves or variants', k); }
 // the valley (valley.mjs): drawn whole from every view; its own budget, no NaN
 { const { buildValley } = await import('./valley.mjs'), V = buildValley(P);
   console.log(`valley: ${(V.tris / 1000).toFixed(1)}k triangles, ` + Object.entries(V.inst).map(([k, v]) => `${k} ${v.length}`).join(', '));
