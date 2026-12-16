@@ -151,7 +151,9 @@ function buildGround(A, plots) {
 }
 // back gardens: each house's party walls run on back into the yard as 1.4 m rubble walls (burgage plots) until they
 // meet a street, a building or another wall; a quarter of the gardens are dug as kitchen gardens. Deterministic.
+let KGARD = [];
 function gardens(g, NX, NZ, C, plots) {
+  KGARD = [];
   const at = (x, z) => { const i = Math.floor((x - TOWN.x0) / C), j = Math.floor((z - TOWN.z0) / C); return i < 0 || j < 0 || i >= NX || j >= NZ ? 0 : g[j * NX + i]; };
   const walls = [], seen = [], H = 1.4;
   let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -172,7 +174,8 @@ function gardens(g, NX, NZ, C, plots) {
         if (len < 2 || seen.some(q => Math.hypot(q[0] - sx, q[1] - sz) < 0.6 && q[2] * nx + q[3] * nz > 0.9)) continue;
         seen.push([sx, sz, nx, nz]); len = Math.min(len, 16); walls.push({ a: [sx, sz], b: [sx + nx * len, sz + nz * len], h: H });   // gardens run 16 m at most
       }
-      if (rnd() < 0.27) for (let d = 1.0; d < depth - 0.8; d += C) for (let t = -half + 0.8; t < half - 0.8; t += C) {   // a kitchen garden
+      const kitchen = rnd() < 0.27; if (kitchen) KGARD.push({ f: [fx, fz], n: [nx, nz], a: [ax, az], half, depth, id: p.id });   // its tools: garden.mjs
+      if (kitchen) for (let d = 1.0; d < depth - 0.8; d += C) for (let t = -half + 0.8; t < half - 0.8; t += C) {   // a kitchen garden
         const x = fx + nx * d + ax * t, z = fz + nz * d + az * t, i = Math.floor((x - TOWN.x0) / C), j = Math.floor((z - TOWN.z0) / C);
         if (i >= 0 && j >= 0 && i < NX && j < NZ && g[j * NX + i] === SURF.yard) g[j * NX + i] = SURF.garden;
       }
@@ -819,5 +822,5 @@ export function buildTown(THREE) {
     cols.push({ t: 'box', c: [e.p[0], (e.y ?? P.terrainY(e.p[0], e.p[1])) + (e.dy || 0) + h[1], e.p[1]], h, yaw: e.yaw || 0, tag: e.m }); }
   for (const l of P.LAMPS) cols.push({ t: 'box', c: [l.p[0], P.terrainY(l.p[0], l.p[1]) + 1.5, l.p[1]], h: [0.09, 1.5, 0.09], yaw: 0, tag: 'lamp' });
   for (const f of P.FLAGS ?? []) { const gy = P.terrainY(f.p[0], f.p[1]); colBox(cols, f.p[0], f.p[1], 1, 0, 0.06, 0.06, gy, gy + f.h, 'flagpole'); }   // flag poles
-  return { parts: A.parts, tris: A.tris, colliders: cols, plots, doors, interiors, chimneys, windows, houseDoors, shopFronts, awnings, shutters, surf: SURF_OUT };
+  return { parts: A.parts, tris: A.tris, colliders: cols, plots, doors, interiors, chimneys, windows, houseDoors, shopFronts, awnings, shutters, surf: SURF_OUT, kgardens: KGARD };
 }
