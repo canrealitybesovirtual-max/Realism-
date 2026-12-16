@@ -54,7 +54,7 @@ export function makeBoats(THREE, scene, P) {
 
 // ------------------------------------------------ geometry
 // local frame: x along the boat (bow +x), y up (0 = the water line), z across. Painted with vertex colours.
-function buildBoat(THREE, B) {
+export function buildBoat(THREE, B) {
   const P = [], C = [], GP = [];
   const tri = (a, b, c, col, arr = P, carr = C) => { arr.push(...a, ...b, ...c); if (carr) for (let k = 0; k < 3; k++) carr.push(...(typeof col === 'function' ? col([a, b, c][k]) : col)); };
   const quad = (a, b, c, d, col, arr, carr) => { tri(a, b, c, col, arr, carr); tri(a, c, d, col, arr, carr); };
@@ -81,6 +81,7 @@ function buildBoat(THREE, B) {
     barge: { D: 0.75, F: 0.75, sheer: 0.12, bow: 0.13, stern: 0.1, bowPow: 2.2, sternPow: 2.4, flat: 0.25, tr: 0.0, rocker: 0.08, top: [0.07, 0.07, 0.08], stripe: [0.88, 0.88, 0.84], boot: [0.55, 0.12, 0.1], inside: null },
     launch: { D: 0.32, F: 0.55, sheer: 0.14, bow: 0.4, stern: 0.08, bowPow: 1.6, sternPow: 3, flat: 0.5, tr: 0.82, rocker: 0.12, top: [0.88, 0.89, 0.87], stripe: [0.16, 0.3, 0.58], boot: [0.16, 0.3, 0.58], inside: [0.78, 0.76, 0.7] },
     skiff: { D: 0.22, F: 0.42, sheer: 0.16, bow: 0.42, stern: 0.25, bowPow: 1.5, sternPow: 1.8, flat: 0.7, tr: 0.55, rocker: 0.1, top: B.col, stripe: [0.85, 0.82, 0.72], boot: [0.45, 0.18, 0.12], inside: [0.5, 0.38, 0.24] },
+    cruiser: { D: 0.5, F: 0.72, sheer: 0.1, bow: 0.24, stern: 0.08, bowPow: 2.0, sternPow: 2.4, flat: 0.35, tr: 0.78, rocker: 0.05, top: [0.9, 0.9, 0.88], stripe: [0.13, 0.3, 0.6], boot: [0.13, 0.3, 0.6], inside: null },
     row: { D: 0.18, F: 0.38, sheer: 0.17, bow: 0.42, stern: 0.22, bowPow: 1.4, sternPow: 1.6, flat: 0.8, tr: 0.62, rocker: 0.12, top: B.col, stripe: [0.6, 0.42, 0.24], boot: [0.45, 0.18, 0.12], inside: [0.58, 0.44, 0.27] },
   }[K];
   const anti = [0.32, 0.12, 0.09], N = 22, M = 7;
@@ -123,6 +124,42 @@ function buildBoat(THREE, B) {
     box(-L * 0.5 - 0.3, 0.45, -0.16, -L * 0.5 + 0.1, 0.78, 0.16, [0.5, 0.52, 0.55]);
     cyl(-L * 0.08, S.F + 0.02, 0, 0.13, 0.04, [0.1, 0.1, 0.1], 10, 'x');                                     // the wheel, on the console
     cleats.push([L * 0.47, S.F + S.sheer * 1.2, 0], [-L * 0.47, S.F, 0]);
+  } else if (K === 'cruiser') {
+    // a hire cruiser (a 9 m canal holiday boat): deck, the long cabin with its window band, the open steering position
+    // aft under a blue bimini, guard rails, blue fenders, a bicycle on the roof, the tricolour on the stern
+    const w = W - 0.08, white = [0.9, 0.9, 0.88], deck = [0.72, 0.71, 0.66], blue = [0.13, 0.3, 0.6], grey = [0.55, 0.56, 0.57], steel = [0.78, 0.79, 0.8];
+    for (let i = 0; i < N; i++) { const a = sec(i / N, M), b = sec((i + 1) / N, M); quad([a[0], a[1] - 0.01, -a[2]], [b[0], b[1] - 0.01, -b[2]], [b[0], b[1] - 0.01, b[2]], [a[0], a[1] - 0.01, a[2]], deck); }
+    const c0 = -L * 0.3, c1 = L * 0.26, cw = w - 0.22, ct = S.F + 1.02;
+    box(c0, S.F, -cw, c1, ct, cw, white);                                                                   // cabin
+    box(c0 - 0.06, ct, -cw - 0.07, c1 + 0.08, ct + 0.06, cw + 0.07, [0.8, 0.8, 0.78]);                       // its roof
+    box(c0, S.F + 0.08, -cw - 0.005, c1, S.F + 0.16, cw + 0.005, blue);                                        // a blue band low on the cabin
+    for (let k = 0; k < 5; k++) for (const sd of [1, -1]) GP.push(...side(c0 + 0.35 + k * 0.98, S.F + 0.45, sd * (cw + 0.006), 0.66, 0.38, sd));
+    GP.push(...wind(c1 + 0.006, S.F + 0.5, cw * 0.85, 0.35));                                                // front windows
+    box(c0 + 0.4, ct + 0.06, -0.35, c0 + 1.1, ct + 0.14, 0.35, grey);                                         // a hatch on the roof
+    // the steering position aft: console, wheel, seat bench; a blue bimini on four steel posts
+    box(-L * 0.47, S.F - 0.02, -w + 0.05, c0, S.F + 0.02, w - 0.05, [0.62, 0.5, 0.36]);                        // teak cockpit sole
+    box(c0 - 0.5, S.F, 0.15, c0 - 0.05, S.F + 0.95, 0.75, white); cyl(c0 - 0.5, S.F + 0.95, 0.45, 0.2, 0.03, [0.12, 0.12, 0.12], 10, 'x');   // console, wheel
+    box(-L * 0.48, S.F, -w + 0.1, -L * 0.4, S.F + 0.42, w - 0.1, white);                                       // the stern seat
+    for (const [x, z] of [[-L * 0.48, -w + 0.12], [-L * 0.48, w - 0.12], [c0 - 0.05, -w + 0.12], [c0 - 0.05, w - 0.12]]) box(x - 0.02, S.F, z - 0.02, x + 0.02, S.F + 1.92, z + 0.02, steel);
+    box(-L * 0.49, S.F + 1.92, -w + 0.05, c0, S.F + 1.98, w - 0.05, blue);
+    // guard rails on the foredeck and round the stern, stanchions every 0.8 m
+    for (const sd of [1, -1]) {
+      for (let x = c1 + 0.3; x < L * 0.44; x += 0.8) { const s = x / L + 0.5, z = sd * (half(s) - 0.1); box(x - 0.015, sheerY(s), z - 0.015, x + 0.015, sheerY(s) + 0.55, z + 0.015, steel); }
+      box(c1 + 0.3, S.F + 0.62, sd * (w - 0.12) - 0.015, L * 0.4, S.F + 0.65, sd * (w - 0.12) + 0.015, steel);
+      for (let k = 0; k < 3; k++) cyl(-L * 0.18 + k * L * 0.22, S.F - 0.55, sd * (W + 0.09), 0.09, 0.5, blue, 8);   // fenders
+      box(-L * 0.18, S.F - 0.06, sd * (W + 0.01) - 0.01, L * 0.26, S.F - 0.04, sd * (W + 0.03), [0.4, 0.28, 0.16]);   // a rubbing strake
+    }
+    box(L * 0.42, S.F + 0.05, -0.1, L * 0.45, S.F + 0.35, 0.1, [0.2, 0.2, 0.2]);                                 // bow bitts
+    // a bicycle strapped on the roof
+    const by = ct + 0.06 + 0.34, bk = [0.65, 0.12, 0.1];
+    torus(c0 + 1.6, by, 0.25, 0.3, 0.02, [0.12, 0.12, 0.12], 12, 4); torus(c0 + 2.65, by, 0.25, 0.3, 0.02, [0.12, 0.12, 0.12], 12, 4);
+    box(c0 + 1.6, by - 0.01, 0.235, c0 + 2.65, by + 0.02, 0.265, bk); box(c0 + 2.0, by, 0.235, c0 + 2.04, by + 0.42, 0.265, bk); box(c0 + 2.0, by + 0.4, 0.235, c0 + 2.6, by + 0.43, 0.265, bk);
+    box(c0 + 1.95, by + 0.45, 0.2, c0 + 2.12, by + 0.48, 0.3, [0.1, 0.1, 0.1]); box(c0 + 2.58, by + 0.5, 0.12, c0 + 2.62, by + 0.53, 0.38, [0.1, 0.1, 0.1]);
+    box(-L * 0.5 - 0.02, S.F, -0.02, -L * 0.5 + 0.02, S.F + 1.3, 0.02, steel);                                    // ensign staff and tricolour
+    box(-L * 0.5 - 0.55, S.F + 0.9, -0.004, -L * 0.5 - 0.37, S.F + 1.24, 0.004, [0.12, 0.2, 0.55]);
+    box(-L * 0.5 - 0.37, S.F + 0.9, -0.004, -L * 0.5 - 0.19, S.F + 1.24, 0.004, [0.92, 0.92, 0.9]);
+    box(-L * 0.5 - 0.19, S.F + 0.9, -0.004, -L * 0.5 - 0.01, S.F + 1.24, 0.004, [0.8, 0.15, 0.15]);
+    cleats.push([L * 0.44, S.F + 0.2, 0], [-L * 0.46, S.F + 0.2, 0]);
   } else {
     // the barge: deck, a hold under hatch boards, wheelhouse aft, the living cabin, a dinghy-tyre fender row, the tricolour
     const w = W - 0.08, deck = [0.4, 0.33, 0.25], green = [0.18, 0.32, 0.22], cream = [0.86, 0.82, 0.7], varnish = [0.55, 0.36, 0.18];

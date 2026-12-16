@@ -477,8 +477,7 @@ function buildWaterGates(A, cols, plots) {
     }
     for (const [x, nx] of [[x0, -1], [x1, 1]]) { const xa = Math.min(x, x + nx * 0.12), xb = Math.max(x, x + nx * 0.12); abox(A, 'stone', xa, -0.5, xb, 0.5, yc0 - 0.05, yc0 + 0.95, stone, nx < 0 ? 'tbnsw' : 'tbnse'); }   // keystone
     const xg = (x0 + x1) / 2;
-    for (let z = -water + 0.15; z < water - 0.1; z += 0.3) abox(A, 'metal', xg - 0.03, z - 0.03, xg + 0.03, z + 0.03, yBed, yA(z), iron, 'nsew');
-    for (let y = CANAL.yWater + 0.5; y < yc0 - 0.3; y += 0.7) { const zz = Math.sqrt(Math.max(0, R * R - (y - cy) ** 2)); abox(A, 'metal', xg - 0.04, -zz, xg + 0.04, zz, y - 0.04, y + 0.04, iron, 'tbew'); }
+    // the portcullis itself is drawn by cruiser.mjs (it lifts for the hire cruiser); its collider stays here
     colABox(cols, xg - 0.05, -water, xg + 0.05, water, yBed, yc0, 'portcullis');
     A.quad('roof', [x0, p.eaves, -15], [x0, p.eaves, 15], [x1, p.eaves, 15], [x1, p.eaves, -15], rc, UP);
   }
