@@ -194,7 +194,7 @@ makeGraves(THREE, scene, P, tex, mergeGeometries);
 const CLUT = makeClutter(THREE, scene, P, T, M, mergeGeometries);           // pots, drain grates, posters, washing lines
 const LITTER = makeLitter(THREE, scene, P, T, M, mergeGeometries, CLUT.grateList);   // cigarette ends, gum, paper, crown caps
 const DROPS = makeDroppings(THREE, scene, P);   // bird droppings under lamps, on parapets, benches, bollards, the squares
-const GRAF = makeGraffiti(THREE, scene, P);   // spray tags on the wharf walls beside the bridges
+const GRAF = makeGraffiti(THREE, scene, P, CLUT.ivy);   // spray tags on the wharf walls beside the bridges
 const WEBS = makeWebs(THREE, scene, P, T);   // October spider webs in window corners, bike hoops, under benches
 const HFRONT = makeHouseFront(THREE, scene, P, T, [...CLUT.potAll, ...CLUT.pkAll].map(t => [t.x, t.z]));   // bell pushes, intercoms, meter boxes
 const GARD = makeGarden(THREE, scene, P, T, mergeGeometries);                     // tools in the kitchen gardens

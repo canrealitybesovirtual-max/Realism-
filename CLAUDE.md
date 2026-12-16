@@ -4414,3 +4414,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## Cendrevoir: settings and the pause menu (settings.mjs)
 - Esc (the mouse let go) on a computer, MENU on a phone: a pause card with the day, time, place and wallet; look sensitivity, field of view, volume (a master gain every sound now goes through), invert look, pixel view, film look, stats, the headset's snap turn (30 / 45 / 60 deg); Resume, Town map, Save now, Start a new day (press twice).
 - Kept in localStorage cdv.settings.v1 and applied at load; the P / O / H keys update them. The headset uses the saved snap turn and volume.
+
+## Cendrevoir: graffiti like real wall layers (graffiti.mjs rewritten, from the user's photos)
+- Four 4.4 x 2.2 m panels (1024 x 512 px each, one 2048 x 1024 atlas) painted at load: 34 old tags faded under newer ones, buffed-over grey / off-white patches with roller marks, spray tags (soft halo, uneven core, overspray dots, drips) and marker tags (thin, some joined like script), a bubble throw-up of DRENN (white, black outline, orange outer outline with drips) and of SAIYY (blue outer), each tagged over by the other name, then stars, hearts, smileys, clovers, arrows, crosses, numbers; flaked and dusty at the foot. Letters come from a hand single-stroke alphabet with per-letter slant, size, rotation and wobble (no fonts). DRENN and SAIYY are on every panel.
+- 12 placed on the wharf walls either side of each bridge (stairs, wharf doors, the lavoir, lifebuoys and ivy kept clear; no two alike within 40 m). One draw.
