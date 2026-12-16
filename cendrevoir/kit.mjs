@@ -419,10 +419,11 @@ export function buildHouses(A, cols, plots, doors, H) {
           else {
             // threshold and steps down to the street (risers 15-18 cm, treads 30 cm)
             const riseT = h.y0 - street, n = Math.max(0, Math.round(riseT / 0.17));
-            if (riseT > 0.01) fbox('stone', F, h.s0, h.s1, street, h.y0, d - rd, d, C('#9a968c'), 'ot');   // the threshold's top: without it you look down under the door
+            const sc = (h.s0 + h.s1) / 2, wearTop = (a, b, y, e0, e1, w) => H.steps ? H.steps.push({ o: F.o, r: F.r, n: F.n, s0: a, s1: b, d0: e0, d1: e1, y, sc, w }) : fbox('stone', F, a, b, y - 0.001, y, e0, e1, C('#9a968c'), 't');   // worn tops: steps.mjs
+            if (riseT > 0.01) { fbox('stone', F, h.s0, h.s1, street, h.y0, d - rd, d, C('#9a968c'), 'o'); wearTop(h.s0, h.s1, h.y0, d - rd, d, 0.5); }   // the threshold's top: without it you look down under the door
             for (let k = 0; k < n; k++) {
               const yt = h.y0 - riseT * k / n, d0 = d + k * 0.3, d1 = d + (k + 1) * 0.3;
-              fbox('stone', F, h.s0 - 0.15, h.s1 + 0.15, street - 0.05, yt, d0, d1, C('#9a968c'), 'olrt');
+              fbox('stone', F, h.s0 - 0.15, h.s1 + 0.15, street - 0.05, yt, d0, d1, C('#9a968c'), 'olr'); wearTop(h.s0 - 0.15, h.s1 + 0.15, yt, d0, d1, 1 - k * 0.15);
               const c0 = F.W((h.s0 + h.s1) / 2, 0, (d0 + d1) / 2);
               colBox(cols, c0[0], c0[2], F.r[0], F.r[1], (h.s1 - h.s0) / 2 + 0.15, 0.15, street - 0.3, yt, 'step');
             }
@@ -456,7 +457,8 @@ export function buildHouses(A, cols, plots, doors, H) {
             aquad('paint', F, ds0, ds0 + 0.1, yD + 0.9, yT, gz - 0.015, fcol); aquad('paint', F, ds1 - 0.1, ds1, yD + 0.9, yT, gz - 0.015, fcol); aquad('paint', F, ds0, ds1, yT - 0.1, yT, gz - 0.015, fcol);
           }
           if (yD > h.y0 + 0.01) {
-            fbox('stone', F, ds0, ds1, h.y0, yD, gz - 0.02, d + 0.3, C('#9a968c'), 'olrt');
+            fbox('stone', F, ds0, ds1, h.y0, yD, gz - 0.02, d + 0.3, C('#9a968c'), 'olr');
+            if (H.steps) H.steps.push({ o: F.o, r: F.r, n: F.n, s0: ds0, s1: ds1, d0: gz - 0.02, d1: d + 0.3, y: yD, sc: h.door, w: 0.9 }); else fbox('stone', F, ds0, ds1, yD - 0.001, yD, gz - 0.02, d + 0.3, C('#9a968c'), 't');   // the shop step's worn top: steps.mjs
             const c0 = F.W(h.door, 0, (gz + d + 0.3) / 2);
             colBox(cols, c0[0], c0[2], F.r[0], F.r[1], dw / 2, (d + 0.3 - gz) / 2, h.y0 - 0.3, yD, 'step');
           }

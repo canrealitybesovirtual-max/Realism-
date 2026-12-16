@@ -27,18 +27,20 @@ export function makeDoorSigns(THREE, P, LEAVES, SHOP) {
   // ---------------------------------------------------------------- the hours in white vinyl, one atlas cell a shop
   const CW = 256, CH = 160, cols = 8, rows = Math.max(1, Math.ceil(doors.length / cols));
   const hc = document.createElement('canvas'); hc.width = CW * cols; hc.height = CH * rows; const h = hc.getContext('2d');
+  const fit = (txt, x, y, maxW, size, style) => { let f = size; do { h.font = `${style} ${f}px Helvetica, Arial, sans-serif`; } while (h.measureText(txt).width > maxW && --f > 9); h.fillText(txt, x, y); };
   doors.forEach((D, i) => {
     const sh = SH[SHOP.shopOf(D.I.id)], x0 = (i % cols) * CW, y0 = Math.floor(i / cols) * CH;
     h.fillStyle = '#f6f4ee'; h.textAlign = 'center'; h.textBaseline = 'middle';
-    h.font = 'bold 22px Georgia, serif'; h.fillText((sh.title || '').toUpperCase().slice(0, 22), x0 + CW / 2, y0 + 20);
+    let f = 25; do { h.font = `bold ${f}px Georgia, serif`; } while (h.measureText((sh.title || '').toUpperCase()).width > CW - 16 && --f > 12);
+    h.fillText((sh.title || '').toUpperCase(), x0 + CW / 2, y0 + 20);
     h.fillRect(x0 + 60, y0 + 36, CW - 120, 2);
-    h.font = 'bold 17px Helvetica, Arial, sans-serif'; h.fillText('HORAIRES', x0 + CW / 2, y0 + 54);
-    h.font = '15px Helvetica, Arial, sans-serif'; h.textAlign = 'left';
-    const lines = [['Lun – Ven', span(sh.hours)], ['Samedi', span(sh.sat ?? sh.hours)], ['Dimanche', span(sh.sun)]];
-    lines.forEach(([d, t], k) => { h.fillText(d, x0 + 14, y0 + 82 + k * 24); h.textAlign = 'right'; h.fillText(t.length > 22 ? t.replace(/h00/g, 'h') : t, x0 + CW - 12, y0 + 82 + k * 24); h.textAlign = 'left'; });
+    h.font = 'bold 21px Helvetica, Arial, sans-serif'; h.fillText('HORAIRES', x0 + CW / 2, y0 + 56);
+    const short = t => t.replace(/h00/g, 'h').replace(/ · /g, ' / ');
+    const lines = [['Lun–Ven', span(sh.hours)], ['Samedi', span(sh.sat ?? sh.hours)], ['Dimanche', span(sh.sun)]];
+    lines.forEach(([d, t], k) => { const y = y0 + 86 + k * 24; h.textAlign = 'left'; fit(d, x0 + 10, y, 76, 17, 'bold'); h.textAlign = 'right'; fit(short(t), x0 + CW - 8, y, CW - 100, 17, 'bold'); });
   });
   const htex = new THREE.CanvasTexture(hc); htex.colorSpace = THREE.SRGBColorSpace; htex.anisotropy = 4;
-  const hmat = new THREE.MeshBasicMaterial({ map: htex, transparent: true, depthWrite: false, opacity: 0.92, polygonOffset: true, polygonOffsetFactor: -2 });
+  const hmat = new THREE.MeshBasicMaterial({ map: htex, transparent: true, depthWrite: false, opacity: 0.97, polygonOffset: true, polygonOffsetFactor: -2 });
   // ---------------------------------------------------------------- hang them on every shop door
   const signs = [], zAx = new THREE.Vector3();
   doors.forEach((D, i) => {
@@ -56,7 +58,7 @@ export function makeDoorSigns(THREE, P, LEAVES, SHOP) {
     const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.01, 10).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0xd8dcd8, transparent: true, opacity: 0.7 }));
     cup.position.z = -inS * 0.008; hook.add(cup);                        // the suction hook on the glass
     // the hours on the glass, street side, at eye height on the latch half
-    const u0 = (i % cols) / cols, v0 = 1 - (Math.floor(i / cols) + 1) / rows, sg = new THREE.PlaneGeometry(0.34, 0.34 * CH / CW), uv = sg.attributes.uv;
+    const u0 = (i % cols) / cols, v0 = 1 - (Math.floor(i / cols) + 1) / rows, sg = new THREE.PlaneGeometry(0.42, 0.42 * CH / CW), uv = sg.attributes.uv;
     for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) / cols, v0 + uv.getY(k) / rows);
     const st = new THREE.Mesh(sg, hmat); st.position.set(w / 2, Math.min(gy1 - 0.42, 1.42), -inS * 0.006); if (inS > 0) st.rotation.y = Math.PI;
     D.g.add(st);
