@@ -21,6 +21,7 @@ export function makeTouch(o) {
     el.bag = btn('tcBag', 'BAG', '6vmin', '24vmin', () => o.shopOpen() ? o.close() : o.bag());
     el.fog = btn('tcFog', 'MIST', '46vmin', '4vmin', () => { if (!o.shopOpen()) o.fog?.(); });
     el.rain = btn('tcRain', 'RAIN', '46vmin', '24vmin', () => { if (!o.shopOpen()) o.rain?.(); });
+    el.map = btn('tcMap', 'MAP', '66vmin', '4vmin', () => { if (!o.shopOpen()) o.map?.(); });
     el.run = btn('tcRun', 'RUN', '26vmin', '24vmin', b => { if (o.shopOpen()) { o.move(1); return; } T.run = !T.run; b.style.background = T.run ? 'rgba(217,164,65,.55)' : ''; });
     // the stick
     let sid = null, cx = 0, cy = 0;

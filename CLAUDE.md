@@ -4401,3 +4401,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: sit on benches (headset check needed)
 - index.html nearBench / sitDown / standUp: within 1.1 m of any bench (P.BENCHES, its y) E / the trigger / USE sits you on its seat facing its way (eye 1.18 m, capsule off, the body held on the seat; look about freely). Any move, E again, or a jump to a place stands you up 0.75 m in front of it. In the headset a standing player's view is lowered 0.42 m. Prompt "Bench (E: sit down)" (doors 1.4 m away win).
+
+## Cendrevoir: the town map (map.mjs; headset check needed)
+- An old hand-tinted town plan drawn once at load from the plan itself (1024 px wide): worn paper with foxing, fields hatched outside the walls, blocks in hatched carmine with ink outlines (landmarks darker, the church darkest with its cross), streets and squares in pale stone, gardens and the terrace green, the canal with wharves, ripples and the lock gates, bridges, the wall with corner towers, trees, names along the streets, the shops numbered with a key under the plan, a title cartouche, scale bar and north arrow (north up).
+- "Vous êtes ici": a red arrow at you turned the way you look, redrawn 4 times a second while open.
+- N on a computer, MAP on a phone (a click or tap puts it away): a page overlay. Headset: the left trigger shows it as a sheet held in front of you.
