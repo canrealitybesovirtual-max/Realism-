@@ -4323,3 +4323,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: a swan family on the canal (swans.mjs)
 - Cob, pen and three grey-brown cygnets (October: nearly full size, grey bills, no knob) between x 18 and 72 (Pont-Neuf to Pont des Tanneurs, clear of the lock). Body with the folded wings' arch over the back and a swept-up tail, a thick tapering S-neck tube with the head, orange bill with black nail, knob and face mask; instanced (body, adult head, cygnet head, two wings, wakes). They glide in a loose line (each follows the one ahead, the cob roams), rest, dip the neck to feed with the head under water, preen. They do not flee: within 3.6 m on the wharf the cob turns to you and raises his wings (busking) while the rest drift off. Keep clear of moored hulls and of each other. SWANS.update from step().
+
+## Cendrevoir: two dogs (dogs.mjs; clutter returns potAll / pkAll)
+- An orange-and-white épagneul breton asleep on its side along the doorstep of a Rue des Jardins house (first of a few candidate doors with no pots or pumpkins), breathing slowly; within 4 m it lifts its head toward you and thumps its tail, then lies back down.
+- A black-and-tan yard dog lying sphinx-like in front of its kennel against a courtyard wall (Cour Est; found by marching in from the court's rectangle to the real wall face, away from doors and the woodpile / bins): plank kennel with a felt roof, round-topped door, BARON name board, a steel water bowl, a chain from the ring to its red collar lying slack on the paving (instanced links). Head on its paws; within 7 m it raises it, turns to you and sweeps its tail. No colliders (low).
+- Shot yaw convention (view.cjs): yaw 0 faces -z, yaw pi/2 faces -x, yaw -pi/2 faces +x, yaw pi faces +z.
