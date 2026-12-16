@@ -325,6 +325,8 @@ export const DOORS = [
   { id: 'poste', name: 'La Poste', p: [-16, -40.5], n: E, kind: 'shop' },
   { id: 'eglise', name: 'Eglise Saint-Val (west portal)', p: [CHURCH_X0, CHURCH_ZC], n: Wd },
   { id: 'eclusier', name: "Maison de l'Eclusier (lock)", p: [106, -21], n: S, kind: 'house' },
+  { id: 'mairie', name: 'Mairie (town hall)', p: [104, -44.51], n: Wd, kind: 'house' },
+  { id: 'ecole', name: 'Ecole primaire', p: [-49.07, 72], n: S, kind: 'house' },
   { id: 'barques', name: 'Location de barques (rowboats)', p: [-30, -8.6], n: S, level: 'wharf' },
   { id: 'musee', name: 'Musee de la Villa Jaune', p: [0, 91 - 2.8 * Math.cos(Math.PI / 12)], n: N, turret: 'villa-jaune' },
   { id: 'cave', name: 'Cave a vins (wine cellar)', p: [30, 8.6], n: N, level: 'wharf' },
@@ -615,6 +617,64 @@ INTERIORS.push({
     { k: 'frame', s: 5.7, d: 1.6, y: 1.3, w: 1.1, h: 0.8, face: '-s', pic: 'chart' },
     { k: 'pegs', s: -5.55, d: 1.35, w: 1.4, dp: 0.3, h: 1.75, face: '+s' },
     { k: 'plant', s: 1.25, d: 0.75, w: 0.5, dp: 0.5, h: 1.2, face: '-s', kind: 'fern' },
+  ],
+});
+// ---------------------------------------------------------------- the mairie (Place du Marche)
+// The ground floor of a small Alsace mairie is the salle du conseil, which is also the salle des mariages: a long oak
+// council table with the mayor's chair at its head, the tricolour and the European flag in a stand behind it, Marianne
+// on a pedestal, the President's portrait (every mairie hangs it), the Declaration of the Rights of Man framed, the
+// commune's map, the cork board of notices, the secretary's counter by the door with the register and the stamp,
+// chairs in rows for a wedding. Parquet, cream walls over oak panelling, opal globes. Door on the square (west).
+INTERIORS.push({
+  id: 'mairie', type: 'home', plot: 'marche-e.9', door: 'mairie', name: 'Mairie', wall: 0.3, front: 0.4, hinge: 1, back: 10.2,
+  floor: 'i_boards', wallCol: '#ece2cc', ceilCol: '#f2ebdc', dado: 'panel', wainscot: 1.0, beams: null, lampKind: 'globe', lampDrop: 0.7, lampK: 0.5, oak: '#8a6038',
+  lamps: [[0.6, 3.4], [0.6, 6.6], [-2.6, 2.0]],
+  doors: [{ wall: 'back', s: -1.95, w: 0.9, h: 2.1, plate: false }],
+  fit: [
+    { k: 'rtable', s: 0.7, d: 5.2, w: 3.4, dp: 1.0, h: 0.76, face: '+s' },
+    { k: 'armchair', s: 0.7, d: 7.35, w: 0.82, dp: 0.82, h: 0.95, face: '-d', col: '#6a2a2a' },
+    { k: 'flagstand', s: -0.3, d: 9.75, w: 0.5, dp: 0.5, h: 2.4, face: '-d' },
+    { k: 'bust', s: 2.4, d: 9.6, w: 0.44, dp: 0.44, h: 1.75, face: '-d', cap: true },
+    { k: 'frame', s: 1.45, d: 10.18, y: 1.55, w: 0.5, h: 0.66, face: '-d', pic: 'portrait' },
+    { k: 'frame', s: 4.03, d: 6.4, y: 1.3, w: 0.66, h: 0.92, face: '-s', pic: 'ddhc' },
+    { k: 'frame', s: 4.03, d: 3.6, y: 1.35, w: 1.0, h: 0.7, face: '-s', pic: 'chart' },
+    { k: 'frame', s: -4.03, d: 5.0, y: 1.2, w: 1.1, h: 0.85, face: '+s', pic: 'notices' },
+    { k: 'counter', s: 2.7, d: 1.75, w: 1.6, dp: 0.6, h: 0.95, face: '-s', col: '#3e4e5e', on: [['books', -0.4], ['stamp', 0.15], ['till', 0.55]] },
+    { k: 'bench', s: -2.75, d: 3.0, w: 1.7, dp: 0.45, h: 0.45, face: '+d' },
+    { k: 'bench', s: -2.75, d: 4.3, w: 1.7, dp: 0.45, h: 0.45, face: '+d' },
+    { k: 'bench', s: -2.75, d: 5.6, w: 1.7, dp: 0.45, h: 0.45, face: '+d' },
+    { k: 'plant', s: -3.5, d: 9.6, w: 0.5, dp: 0.5, h: 1.4, face: '-d', kind: 'palm' },
+    { k: 'radiator', s: 3.6, d: 8.6, w: 0.9, dp: 0.12, h: 0.7, face: '-s' },
+    { k: 'clock', s: -3.9, d: 7.9, w: 0.5, dp: 0.3, h: 2.0, face: '+s' },
+  ],
+});
+// ---------------------------------------------------------------- the village school (Rue des Jardins)
+// The ecole primaire's ground floor: one classroom 13 m long (a village school's single class) and, through a doorway
+// in the partition, the headmaster's office. The blackboard on the end wall with the day's lesson in chalk, the
+// teacher's desk on its platform (estrade) with the register and the hand bell, four rows of old double desks on cast
+// iron with the bench behind and an inkwell each, a cast-iron stove with its flue, the map of France, the children's
+// drawings pinned up along the back wall, a class library. The office: a desk, box files, a drawing on the wall.
+INTERIORS.push({
+  id: 'ecole', type: 'home', plot: 'ilot-o-s.0', door: 'ecole', name: 'Ecole primaire', wall: 0.3, front: 0.45, hinge: -1, back: 9.5,
+  floor: 'i_boards', wallCol: '#e8e4cc', ceilCol: '#f0ecdc', dado: 'panel', wainscot: 1.15, beams: null, lampKind: 'globe', lampDrop: 0.8, lampK: 0.55, oak: '#7e5a36',
+  lamps: [[-7.0, 2.8], [-7.0, 6.6], [-3.4, 2.8], [-3.4, 6.6], [0.4, 2.8], [0.4, 6.6], [6.6, 4.6]],
+  doors: [{ wall: 'back', s: 2.25, w: 0.9, h: 2.1, plate: false }, { wall: 'back', s: 8.2, w: 0.8, h: 2.0, plate: false }],
+  fit: [
+    { k: 'partition', s: 3.4, d: 4.975, w: 9.05, dp: 0.12, face: '+s', door: 2.5 },
+    { k: 'blackboard', s: -9.88, d: 4.6, y: 0.95, w: 3.0, h: 1.2, face: '+s' },
+    { k: 'estrade', s: -8.62, d: 4.6, w: 2.4, dp: 1.6, face: '+s' },
+    { k: 'schooldesks', s: -3.8, d: 4.6, w: 4.8, dp: 3.3, face: '-s', rows: 4, cols: 4, dx: 1.5, dz: 1.1 },
+    { k: 'frame', s: -6.4, d: 9.48, y: 1.3, w: 1.3, h: 1.1, face: '-d', pic: 'france' },
+    ...[-3.9, -3.2, -2.5, -1.8, -1.1].map((x, k) => ({ k: 'frame', s: x, d: 9.48, y: 1.55 + (k % 2) * 0.06, w: 0.42, h: 0.3, face: '-d', pic: 'kids' })),
+    { k: 'stove', s: 0.4, d: 8.4, w: 0.7, dp: 0.9, h: 0.78, face: '-d' },
+    { k: 'bookcase', s: 3.17, d: 4.3, w: 1.6, dp: 0.34, h: 1.8, face: '-s' },
+    { k: 'globe', s: -9.25, d: 8.6, w: 0.5, dp: 0.5, h: 1.0, face: '+s' },
+    { k: 'radiator', s: -6.2, d: 0.62, w: 1.0, dp: 0.12, h: 0.7, face: '+d' },
+    { k: 'radiator', s: -1.9, d: 0.62, w: 1.0, dp: 0.12, h: 0.7, face: '+d' },
+    { k: 'bureau', s: 6.6, d: 6.6, w: 1.4, dp: 0.9, h: 0.76, face: '-d', noRadio: true },
+    { k: 'bookcase', s: 9.73, d: 4.4, w: 2.2, dp: 0.34, h: 2.2, face: '-s', binders: true },
+    { k: 'frame', s: 3.48, d: 6.6, y: 1.4, w: 0.5, h: 0.38, face: '-s', pic: 'kids' },
+    { k: 'plant', s: 9.4, d: 8.9, w: 0.5, dp: 0.5, h: 1.2, face: '-s', kind: 'fern' },
   ],
 });
 // ---------------------------------------------------------------- the wine cellar (step 9l)
