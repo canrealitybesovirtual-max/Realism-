@@ -110,7 +110,7 @@ export function makeGraffiti(THREE, scene, P, ivy = []) {
       g.lineCap = 'round'; g.lineJoin = 'round';
       for (const p of st) { g.strokeStyle = rgba(haloC, 0.95); g.lineWidth = bw + 2 * ol + 2 * halo; line(g, p); }
       for (const p of st) for (let j = 0; j < p.length; j += 9) if (rnd() < 0.12) drip(g, [p[j][0] + rr(-bw * 0.4, bw * 0.4), p[j][1] + bw / 2 + ol + halo * 0.6], haloC, halo * 2.2, 0.95);
-      for (const p of st) { g.strokeStyle = 'rgba(18,17,16,0.96)'; g.lineWidth = bw + 2 * ol; line(g, p); }
+      for (const p of st) { g.strokeStyle = 'rgba(92,88,84,0.85)'; g.lineWidth = bw + 2 * ol; line(g, p); }
       t.save(); t.setTransform(1, 0, 0, 1, 0, 0); t.clearRect(0, 0, tmp.width, tmp.height); t.restore();
       t.globalCompositeOperation = 'source-over'; t.lineCap = 'round'; t.lineJoin = 'round';
       for (const p of st) { t.strokeStyle = rgba(fillC, 1); t.lineWidth = bw; line(t, p); }
@@ -131,8 +131,8 @@ export function makeGraffiti(THREE, scene, P, ivy = []) {
   };
   // a patch buffed over: flat grey or off-white with ragged edges and roller marks
   function buff(g, x, y, w, h) {
-    const c = pick([[178, 176, 170], [206, 203, 196], [150, 150, 148], [196, 198, 204]]), n = 22;
-    g.fillStyle = rgba(c, 0.97); g.beginPath();
+    const c = pick([[132, 96, 84], [150, 128, 116], [118, 104, 98], [140, 112, 100]]), n = 22;   // dull paint over brick, gone patchy
+    g.fillStyle = rgba(c, 0.72); g.beginPath();
     for (let k = 0; k < n; k++) g.lineTo(x + w * k / n + rr(-6, 6), y + rr(-8, 4));
     for (let k = 0; k < n; k++) g.lineTo(x + w + rr(-8, 4), y + h * k / n + rr(-6, 6));
     for (let k = 0; k < n; k++) g.lineTo(x + w * (1 - k / n) + rr(-6, 6), y + h + rr(-4, 8));
@@ -142,7 +142,9 @@ export function makeGraffiti(THREE, scene, P, ivy = []) {
   }
   // ---------------------------------------------------------------- the four panels
   const PW = 1024, PH = 512, cv = document.createElement('canvas'); cv.width = PW * 2; cv.height = PH * 2; const G = cv.getContext('2d');
-  const INK = { black: [24, 23, 22], navy: [40, 52, 96], blue: [52, 84, 150], red: [138, 34, 30], maroon: [96, 26, 30], orange: [214, 104, 40], ochre: [150, 128, 60], olive: [110, 110, 58], sky: [120, 160, 210] };
+  const INK0 = { black: [24, 23, 22], navy: [40, 52, 96], blue: [52, 84, 150], red: [138, 34, 30], maroon: [96, 26, 30], orange: [214, 104, 40], ochre: [150, 128, 60], olive: [110, 110, 58], sky: [120, 160, 210] };
+  // years of sun and rain: every colour bleached toward the chalky stone (pastel), black only to a soft charcoal
+  const INK = {}; for (const k in INK0) { const f = k === 'black' ? 0.38 : 0.5; INK[k] = INK0[k].map((v, i) => Math.round(v + ([206, 200, 188][i] - v) * f)); }
   const FADED = ['red', 'maroon', 'navy', 'orange', 'ochre', 'olive', 'black', 'blue'], NEW = ['black', 'black', 'navy', 'red', 'blue', 'maroon', 'orange'];
   const NAMES = ['DACA', 'FILB', 'SASA', 'BIKO', 'TANO', 'KROM', 'ZEPH', 'LUKA', 'MIRO', 'VEX', 'NOE', 'KORS', 'BOBA', 'IVAN', 'PIXO', 'RAKE', 'OSKE', 'TEMO', 'JUNO', 'BRAT', 'KAJA', 'ZORA', 'MILE', 'OLJA'];
   function panel(ox, oy, ps) {
@@ -168,8 +170,15 @@ export function makeGraffiti(THREE, scene, P, ivy = []) {
     const smalls = ['stars', 'heart', 'smile', 'clover', 'arrow', 'cross', 'stars'];
     for (let k = 0; k < 7; k++) { const [x, y] = at(rr(0.03, 0.95), rr(0.12, 0.95)); doodle[pick(smalls)](G, x, y, rr(26, 50), INK[pick(['black', 'navy', 'red', 'blue'])]); }
     for (let k = 0; k < 4; k++) { const [x, y] = at(rr(0.05, 0.9), rr(0.15, 0.95)); tag(G, pick(['24', '2026', '19', '67', '33', 'DRENN', 'SAIYY']), x, y, rr(22, 34), INK[pick(['black', 'navy', 'maroon'])], 'marker', 0.9); }
-    // weathering: flakes where the paint lifted, a dusty fade at the foot, soft panel ends
+    // ageing: chalky bleach over the paint (blotchy, sun-faded), then paint worn away in patches, grain and rain runs
+    G.globalCompositeOperation = 'source-atop';
+    G.fillStyle = 'rgba(208,202,190,0.2)'; G.fillRect(0, 0, PW, PH);
+    for (let k = 0; k < 40; k++) { const x = rnd() * PW, y = rnd() * PH, r = rr(60, 200), gr = G.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(214,208,196,${rr(0.1, 0.3)})`); gr.addColorStop(1, 'rgba(214,208,196,0)'); G.fillStyle = gr; G.fillRect(x - r, y - r, 2 * r, 2 * r); }
     G.globalCompositeOperation = 'destination-out';
+    G.fillStyle = 'rgba(0,0,0,0.38)'; G.fillRect(0, 0, PW, PH);                                    // thin, barely there
+    for (let k = 0; k < 70; k++) { const x = rnd() * PW, y = rnd() * PH, r = rr(25, 130), gr = G.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(0,0,0,${rr(0.25, 0.7)})`); gr.addColorStop(1, 'rgba(0,0,0,0)'); G.fillStyle = gr; G.fillRect(x - r, y - r, 2 * r, 2 * r); }
+    for (let k = 0; k < 140; k++) { const x = rnd() * PW, y = rr(-0.1, 0.9) * PH, w = rr(2, 9); G.fillStyle = `rgba(0,0,0,${rr(0.15, 0.45)})`; G.fillRect(x, y, w, rr(40, 220)); }   // rain runs
+    for (let k = 0; k < 4000; k++) { G.fillStyle = `rgba(0,0,0,${rr(0.3, 0.9)})`; const s = rr(1, 4); G.fillRect(rnd() * PW, rnd() * PH, s, s * rr(0.6, 1.6)); }
     for (let k = 0; k < 900; k++) { G.fillStyle = `rgba(0,0,0,${rr(0.2, 0.8)})`; const s = rr(1, 3); G.fillRect(rnd() * PW, rnd() * PH, s, s); }
     const fade = G.createLinearGradient(0, PH, 0, PH * 0.75); fade.addColorStop(0, 'rgba(0,0,0,0.5)'); fade.addColorStop(1, 'rgba(0,0,0,0)'); G.fillStyle = fade; G.fillRect(0, PH * 0.75, PW, PH * 0.25);
     const edge = G.createLinearGradient(0, 0, PW, 0); edge.addColorStop(0, 'rgba(0,0,0,0.75)'); edge.addColorStop(0.05, 'rgba(0,0,0,0)'); edge.addColorStop(0.95, 'rgba(0,0,0,0)'); edge.addColorStop(1, 'rgba(0,0,0,0.75)'); G.fillStyle = edge; G.fillRect(0, 0, PW, PH);
