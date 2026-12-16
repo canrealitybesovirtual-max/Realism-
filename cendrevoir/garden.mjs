@@ -17,7 +17,7 @@ export function makeGarden(THREE, scene, P, T, mergeGeometries) {
     put(mat, g, base.clone().multiply(M));
   };
   const winsOf = (k) => T.windows.filter(w => Math.abs(w.n[0] - k.n[0]) < 0.1 && Math.abs(w.n[2] - k.n[1]) < 0.1 && Math.abs((w.q[0][0] - k.f[0]) * k.n[0] + (w.q[0][2] - k.f[1]) * k.n[1]) < 0.5);
-  let nB = 0, nL = 0;
+  let nB = 0, nL = 0; const tepees = [];
   KG.forEach((k, i) => {
     let [ax, az] = k.a; const [nx, nz] = k.n;
     if (Math.abs(-az - nx) > 0.1 || Math.abs(ax - nz) > 0.1) { ax = -ax; az = -az; }        // keep the local frame right-handed (x a, y up, z n)
@@ -73,6 +73,7 @@ export function makeGarden(THREE, scene, P, T, mergeGeometries) {
     }
     if (R(i, 40) < 0.5 && k.depth > 4.2) {
       const t = (R(i, 41) - 0.5) * 2 * (lim - 0.3), d = 2.4 + R(i, 42) * (k.depth - 4.0), B = frame(t, d, R(i, 43) * 6.28), H = 2.0 + R(i, 44) * 0.3;
+      tepees.push([k.f[0] + ax * t + nx * d, k.f[1] + az * t + nz * d, 0.6]);
       for (let c = 0; c < 5; c++) { const a = c / 5 * 6.283 + R(i, 50 + c) * 0.3, r = 0.34 + R(i, 60 + c) * 0.06;
         bar('cane', B, [Math.cos(a) * r, -0.15, Math.sin(a) * r], [Math.cos(a) * 0.05, H, Math.sin(a) * 0.05], 0.011, 0.011, true);
         for (let v = 0.3; v < 1.45; v += 0.16) { const f = v / H, x = Math.cos(a) * r * (1 - f) + Math.cos(a) * 0.05 * f, z = Math.sin(a) * r * (1 - f) + Math.sin(a) * 0.05 * f;   // the dried bean vine, a few leaves still on
@@ -86,5 +87,5 @@ export function makeGarden(THREE, scene, P, T, mergeGeometries) {
   };
   for (const [k, list] of Object.entries(out)) if (list.length) { const m = new THREE.Mesh(mergeGeometries(list.map(g => { for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a); return g; })), mats[k]);
     m.castShadow = m.receiveShadow = true; scene.add(m); }
-  return { gardens: KG.length, barrows: nB, ladders: nL };
+  return { gardens: KG.length, barrows: nB, ladders: nL, tepees };
 }

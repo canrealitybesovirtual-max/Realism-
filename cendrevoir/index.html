@@ -85,6 +85,7 @@ import { makeMyShadow } from './myshadow.mjs';
 import { makeClutter } from './clutter.mjs';
 import { makeLitter } from './litter.mjs';
 import { makeGarden } from './garden.mjs';
+import { makeCrops } from './crops.mjs';
 import { makeMonument } from './monument.mjs';
 import { makeBookBox } from './bookbox.mjs';
 import { makeBoules } from './boules.mjs';
@@ -172,6 +173,8 @@ makeGraves(THREE, scene, P, tex, mergeGeometries);
 const CLUT = makeClutter(THREE, scene, P, T, M, mergeGeometries);           // pots, drain grates, posters, washing lines
 const LITTER = makeLitter(THREE, scene, P, T, M, mergeGeometries, CLUT.grateList);   // cigarette ends, gum, paper, crown caps
 const GARD = makeGarden(THREE, scene, P, T, mergeGeometries);                     // tools in the kitchen gardens
+const _cropEye = new THREE.Vector3();
+const CROPS = makeCrops(THREE, scene, P, T, GARD?.tepees ?? []);                   // crops that grow a little each day
 const MONU = makeMonument(THREE, scene, P);                                    // the war memorial's tablets, bronze, chains, wreath
 const BOOKS = makeBookBox(THREE, scene, P, mergeGeometries);                   // the old phone box, now a book exchange
 const BOULES = makeBoules(THREE, scene, P);                                    // the boules court on Place du Petrin
@@ -623,7 +626,7 @@ function step(dt) {
       _shLit = !world.castRay(_shRay, 400, true, undefined, undefined, pcol); }
     const spd = _shLast.distanceTo(PL.pos) / Math.max(dt, 1e-3); _shLast.copy(PL.pos);
     MYSH.update(dt, { pos: PL.pos, yaw: renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, speed: spd < 20 ? spd : 0, sunDir: sd, show: _shLit && !inside && !ROW?.R.on && DAY.D.el > 2, strength: Math.min(1, sun.intensity / 2.2) }); }
-  CLT += dt; CONTR.update(dt, { sunEl: DAY.D.el, sunCol: sun.color, night: DAY.night(), mist: WEATHER.W.k, rain: WEATHER.W.rk }); CLUT.update(dt); CLUT.night(DAY.night()); CLUT.clock(DAY.week()); CLOUDS.update(dt, { sunDir: DAY.D.sunDir, sunEl: DAY.D.el, fog: scene.fog.color, sunCol: sun.color, day: 1 - DAY.night(), moon: DAY.moon, rain: WEATHER.W.rk, mist: WEATHER.W.k, t: CLT });
+  CLT += dt; CONTR.update(dt, { sunEl: DAY.D.el, sunCol: sun.color, night: DAY.night(), mist: WEATHER.W.k, rain: WEATHER.W.rk }); CLUT.update(dt); CROPS?.update(DAY.D.day, DAY.D.min, camera.getWorldPosition(_cropEye)); CLUT.night(DAY.night()); CLUT.clock(DAY.week()); CLOUDS.update(dt, { sunDir: DAY.D.sunDir, sunEl: DAY.D.el, fog: scene.fog.color, sunCol: sun.color, day: 1 - DAY.night(), moon: DAY.moon, rain: WEATHER.W.rk, mist: WEATHER.W.k, t: CLT });
   if (!window.__noRender) { const nk = DAY.night(); POST.U.uNight.value = nk; POST.U.uWarm.value = Math.max(0, 1 - Math.abs(DAY.D.el - 6) / 10) * (1 - nk); POST.sun(DAY.D.sunDir, Math.max(0, Math.min(1, (DAY.D.el + 1) / 4)), sun.color); POST.rays(Math.max(0, Math.min(1, (DAY.D.el + 1) / 4)) * (1 - 0.7 * Math.max(0, Math.min(1, (DAY.D.el - 8) / 22))) * (1 - WEATHER.W.rk) * (insideOf(PL.pos.x, PL.pos.z) ? 0 : 1)); POST.render(scene, camera, dt); }           // (tests step the world without drawing)
   fpsN++; fpsT += dt; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.style.opacity = 0;
@@ -633,7 +636,7 @@ function step(dt) {
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

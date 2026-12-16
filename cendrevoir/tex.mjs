@@ -51,13 +51,11 @@ const GEN = {
     for (let k = 0; k < p.w * p.h / 18; k++) { const x = Math.floor(r() * p.w), y = Math.floor(r() * p.h); p.set(x, y, hex('#768a52')); p.set(x, y - 1, hex('#6c7f4b')); }
     for (let k = 0; k < p.w * p.h / 400; k++) p.set(Math.floor(r() * p.w), Math.floor(r() * p.h), pick(r, ['#c9b56a', '#b9a3c4', '#d8d2c0'].map(hex)));
   },
-  garden(p, r) {          // a kitchen garden: tilled soil, a row of greens every 50 cm (cabbages, leeks, chard)
-    const soil = ['#3b3024', '#45382a', '#342a20', '#4a3c2c'].map(hex), green = ['#4f6b33', '#5d7a3a', '#435d2c', '#6a8644', '#7a8a4c'].map(hex);
-    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, soil), y % 16 === 9 || y % 16 === 2 ? 0.75 : 1));
-    for (let y0 = 4; y0 < p.h; y0 += 16) for (let x = Math.floor(r() * 3); x < p.w; x += 4 + Math.floor(r() * 3)) {
-      const c = pick(r, green), rad = 1 + Math.floor(r() * 2);
-      for (let dy = -rad; dy <= rad; dy++) for (let dx = -rad; dx <= rad; dx++) if (dx * dx + dy * dy <= rad * rad + 1) p.set((x + dx + p.w) % p.w, y0 + 2 + dy, mul(c, 0.85 + r() * 0.3));
-    }
+  garden(p, r) {          // a kitchen garden: dug soil, darker clods and crumbs, a few stones (the crops are plants: crops.mjs)
+    const soil = ['#3b3024', '#45382a', '#342a20', '#4a3c2c'].map(hex);
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, soil), 0.9 + r() * 0.2));
+    for (let i = 0; i < p.w * p.h / 18; i++) { const x = Math.floor(r() * p.w), y = Math.floor(r() * p.h); p.set(x, y, mul(soil[2], 0.7)); p.set((x + 1) % p.w, y, mul(soil[3], 1.15)); }   // clods: a shadowed and a lit side
+    for (let i = 0; i < p.w * p.h / 300; i++) p.set(Math.floor(r() * p.w), Math.floor(r() * p.h), hex('#8a8170'));   // small stones
   },
   brick(p, r) {           // 25 x 9 cm bricks, running bond, lime mortar
     p.fill(hex('#b8ab98'));
