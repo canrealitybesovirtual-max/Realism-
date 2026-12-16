@@ -327,6 +327,7 @@ export const DOORS = [
   { id: 'eclusier', name: "Maison de l'Eclusier (lock)", p: [106, -21], n: S, kind: 'house' },
   { id: 'mairie', name: 'Mairie (town hall)', p: [104, -44.51], n: Wd, kind: 'house' },
   { id: 'ecole', name: 'Ecole primaire', p: [-49.07, 72], n: S, kind: 'house' },
+  { id: 'stube', name: 'Chez les Kieffer (Rue du Moulin)', p: [-82, 41.56], n: E, kind: 'house' },
   { id: 'barques', name: 'Location de barques (rowboats)', p: [-30, -8.6], n: S, level: 'wharf' },
   { id: 'musee', name: 'Musee de la Villa Jaune', p: [0, 91 - 2.8 * Math.cos(Math.PI / 12)], n: N, turret: 'villa-jaune' },
   { id: 'cave', name: 'Cave a vins (wine cellar)', p: [30, 8.6], n: N, level: 'wharf' },
@@ -675,6 +676,28 @@ INTERIORS.push({
     { k: 'bookcase', s: 9.73, d: 4.4, w: 2.2, dp: 0.34, h: 2.2, face: '-s', binders: true },
     { k: 'frame', s: 3.48, d: 6.6, y: 1.4, w: 0.5, h: 0.38, face: '-s', pic: 'kids' },
     { k: 'plant', s: 9.4, d: 8.9, w: 0.5, dp: 0.5, h: 1.2, face: '-s', kind: 'fern' },
+  ],
+});
+// ---------------------------------------------------------------- a home: the Alsace stube (Rue du Moulin)
+// In a half-timbered house the stube is the heart of it: oak panelling, a low beamed ceiling, the Eckbank (corner
+// bench) round the table in the corner between the street windows, a Kelsch-check cloth, the Herrgottswinkel with the
+// crucifix above the bench's corner, and in the opposite corner the Kachelofen (green faience stove) with its Ofenbank,
+// fired from the kitchen behind; a painted dresser, a comtoise clock, a rug, an armchair drawn up to the stove.
+INTERIORS.push({
+  id: 'stube', type: 'home', plot: 'moulin-w.0', door: 'stube', name: 'Chez les Kieffer', wall: 0.3, front: 0.32, hinge: -1, back: 6.4,
+  floor: 'i_boards', wallCol: '#eadcc0', ceilCol: '#d6c09a', dado: 'panel', wainscot: 1.1, beams: { step: 0.8, w: 0.16, h: 0.18 }, lampKind: 'shade', lampDrop: 0.85, lampK: 0.42, oak: '#7a5232',
+  lamps: [[-2.48, 1.24], [0.6, 3.6]],
+  doors: [{ wall: 'back', s: -0.4, w: 0.85, h: 2.0, plate: false }],
+  fit: [
+    { k: 'eckbank', s: -2.48, d: 1.24, w: 1.4, dp: 0.85, face: '-d' },
+    { k: 'kachelofen', s: 2.75, d: 5.9, w: 1.1, dp: 0.9, h: 1.95, face: '-d' },
+    { k: 'dresser', s: -3.4, d: 4.5, w: 1.4, dp: 0.48, h: 2.0, face: '+s' },
+    { k: 'clock', s: 3.47, d: 3.0, w: 0.5, dp: 0.3, h: 2.1, face: '-s' },
+    { k: 'rug', s: 0.3, d: 3.5, w: 2.2, dp: 1.6, face: '-d', col: '#7a2a24' },
+    { k: 'armchair', s: 1.2, d: 4.3, w: 0.82, dp: 0.82, h: 0.9, face: '+s', col: '#5a6a4a' },
+    { k: 'frame', s: 0.9, d: 6.38, y: 1.5, w: 0.5, h: 0.62, face: '-d', pic: 'portrait' },
+    { k: 'frame', s: -3.63, d: 2.75, y: 1.4, w: 0.8, h: 0.55, face: '+s', pic: 'vines' },
+    { k: 'plant', s: 1.0, d: 0.75, w: 0.45, dp: 0.45, h: 0.9, face: '-d', kind: 'fern' },
   ],
 });
 // ---------------------------------------------------------------- the wine cellar (step 9l)

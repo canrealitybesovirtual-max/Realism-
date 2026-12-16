@@ -1608,6 +1608,55 @@ export function buildInterior(A, cols, I, S, H) {
       chair(loc(D, 0, 0.62, Math.PI));
       colT(D, -0.7, 0.7, y, y + h, -0.35, 0.35, 'teacher desk');
     }
+    // ================================================ homes: the Alsace stube
+    // ---- the Kachelofen: a green faience tiled stove on a stone plinth, two tiers of tiles proud of the body, moulded
+    // cornices, a brass rail round the upper tier to dry things on, and the Ofenbank (a wooden bench) round its front and side
+    function kachelofen(it, T, w2, z0, z1) {
+      const h = it.h ?? 1.95, G1 = C(it.col ?? '#2f5c48'), ST = C('#8a8478');
+      box(T, 'i_plain', -w2 - 0.03, w2 + 0.03, 0, 0.2, z0 - 0.03, z1, ST, 'tzxX');                                         // plinth
+      const tier = (xa, xb, za, ya, yb, n2) => {                                                                            // one tier of tiles on the front and both sides
+        box(T, 'i_plain', xa, xb, ya, yb, za, z1, mulc(G1, 0.55), 'zxX');
+        const nx = Math.max(2, Math.round((xb - xa) / 0.22)), ny = Math.max(2, Math.round((yb - ya) / 0.22)), nz = Math.max(2, Math.round((z1 - za) / 0.22));
+        for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const k = 0.86 + 0.24 * hash(i * 7 + j * 13 + n2), x0 = xa + (xb - xa) * i / nx + 0.006, x1 = xa + (xb - xa) * (i + 1) / nx - 0.006, y0 = ya + (yb - ya) * j / ny + 0.006, y1 = ya + (yb - ya) * (j + 1) / ny - 0.006;
+          box(T, 'i_plain', x0, x1, y0, y1, za - 0.014, za, mulc(G1, k), 'zxXtb'); box(T, 'i_plain', x0 + 0.03, x1 - 0.03, y0 + 0.03, y1 - 0.03, za - 0.02, za - 0.014, mulc(G1, k * 1.25), 'z'); }
+        for (const sx of [-1, 1]) for (let i = 0; i < nz; i++) for (let j = 0; j < ny; j++) { const k = 0.86 + 0.24 * hash(i * 5 + j * 11 + n2 + sx * 3), z_0 = za + (z1 - za) * i / nz + 0.006, z_1 = za + (z1 - za) * (i + 1) / nz - 0.006, y0 = ya + (yb - ya) * j / ny + 0.006, y1 = ya + (yb - ya) * (j + 1) / ny - 0.006, xo = sx < 0 ? xa : xb;
+          box(T, 'i_plain', sx < 0 ? xo - 0.014 : xo, sx < 0 ? xo : xo + 0.014, y0, y1, z_0, z_1, mulc(G1, k), sx < 0 ? 'xzZtb' : 'XzZtb'); }
+      };
+      tier(-w2, w2, z0, 0.2, 1.08, 1);
+      box(T, 'i_plain', -w2 - 0.05, w2 + 0.05, 1.08, 1.16, z0 - 0.05, z1, mulc(G1, 0.8), 'tbzxX');                        // cornice
+      tier(-w2 + 0.14, w2 - 0.14, z0 + 0.14, 1.16, h - 0.12, 2);
+      box(T, 'i_plain', -w2 + 0.08, w2 - 0.08, h - 0.12, h - 0.04, z0 + 0.08, z1, mulc(G1, 0.8), 'tbzxX'); box(T, 'i_plain', -w2 + 0.14, w2 - 0.14, h - 0.04, h, z0 + 0.14, z1, mulc(G1, 0.9), 'tzxX');
+      box(T, 'i_plain', -w2 + 0.3, -w2 + 0.52, 0.32, 0.5, z0 - 0.022, z0 - 0.014, C('#2a2826'), 'z');                     // the little iron door of the fire
+      for (const [xa, xb, za, zb] of [[-w2 + 0.04, w2 - 0.04, z0 + 0.04, z0 + 0.06], [-w2 + 0.04, -w2 + 0.06, z0 + 0.04, z1], [w2 - 0.06, w2 - 0.04, z0 + 0.04, z1]]) box(T, 'i_plain', xa, xb, 1.62, 1.64, za, zb, BRASS, 'tbzZxX');   // brass rail
+      const BN = mulc(OAK, 0.8), bh = 0.45;                                                                                // the Ofenbank, front and the open side
+      box(T, 'i_plain', -w2 - 0.42, w2, bh - 0.04, bh, z0 - 0.42, z0 - 0.02, BN, 'tbzZxX'); box(T, 'i_plain', -w2 - 0.42, -w2 - 0.02, bh - 0.04, bh, z0 - 0.02, z1, BN, 'tbzZxX');
+      for (const [x, z] of [[-w2 - 0.38, z0 - 0.38], [w2 - 0.05, z0 - 0.38], [-w2 - 0.38, z1 - 0.06]]) box(T, 'i_plain', x, x + 0.05, 0, bh - 0.04, z, z + 0.05, mulc(BN, 0.8), 'zZxX');
+      colT(T, -w2 - 0.05, w2 + 0.05, 0, h, z0 - 0.05, z1, 'kachelofen'); colT(T, -w2 - 0.42, w2, 0, bh, z0 - 0.42, z0 - 0.02, 'ofenbank'); colT(T, -w2 - 0.42, -w2 - 0.02, 0, bh, z0, z1, 'ofenbank');
+    }
+    // ---- the Eckbank: a corner bench along two walls round the table (behind it, -z, and at its left, -x), a blue
+    // Kelsch-check cloth, two chairs on the open sides; above the bench's corner the Herrgottswinkel: a corner shelf,
+    // the crucifix and a sprig of dried flowers
+    function eckbank(it, T, w2) {
+      const td = (it.dp ?? 0.85) / 2, h = 0.76, BN = mulc(OAK, 0.75), bh = 0.46, bz = -td - 0.27, bx = -w2 - 0.27;
+      box(T, 'i_plain', -w2, w2, h - 0.04, h, -td, td, OAK, 'tbzZxX');
+      for (const x of [-w2 + 0.07, w2 - 0.07]) for (const z of [-td + 0.07, td - 0.07]) box(T, 'i_plain', x - 0.03, x + 0.03, 0, h - 0.04, z - 0.03, z + 0.03, mulc(OAK, 0.7), 'zZxX');
+      const n2 = 8; for (let i = 0; i < n2; i++) for (let j = 0; j < 4; j++) { const x0 = -w2 - 0.04 + (2 * w2 + 0.08) * i / n2, x1 = -w2 - 0.04 + (2 * w2 + 0.08) * (i + 1) / n2, z_0 = -td - 0.04 + (2 * td + 0.08) * j / 4, z_1 = -td - 0.04 + (2 * td + 0.08) * (j + 1) / 4;
+        box(T, 'i_plain', x0, x1, h, h + 0.004, z_0, z_1, C((i + j) % 2 ? '#e8ecf2' : (i % 2 ? '#2a4a8a' : '#6a86b8')), 't'); }
+      for (const [xa, xb, za, zb, nn] of [[-w2 - 0.04, w2 + 0.04, td + 0.04, td + 0.04, [0, 0, 1]], [-w2 - 0.04, w2 + 0.04, -td - 0.04, -td - 0.04, [0, 0, -1]], [w2 + 0.04, w2 + 0.04, -td - 0.04, td + 0.04, [1, 0, 0]], [-w2 - 0.04, -w2 - 0.04, -td - 0.04, td + 0.04, [-1, 0, 0]]])
+        quad('i_plain', PT(T, xa, h - 0.22, za), PT(T, xa, h + 0.004, za), PT(T, xb, h + 0.004, zb), PT(T, xb, h - 0.22, zb), C('#4a6a9a'), DT(T, ...nn));
+      box(T, 'i_plain', -w2 - 0.45, w2 + 0.1, bh - 0.05, bh, bz - 0.18, bz + 0.18, BN, 'tbzZxX'); box(T, 'i_plain', bx - 0.18, bx + 0.18, bh - 0.05, bh, -td - 0.45, td + 0.1, BN, 'tbzZxX');
+      box(T, 'i_plain', -w2 - 0.45, w2 + 0.1, 0, bh - 0.05, bz - 0.18, bz + 0.14, mulc(BN, 0.8), 'zxX'); box(T, 'i_plain', bx - 0.18, bx + 0.14, 0, bh - 0.05, -td - 0.45, td + 0.1, mulc(BN, 0.8), 'xzZ');
+      box(T, 'i_plain', -w2 - 0.45, w2 + 0.1, bh, bh + 0.5, bz - 0.2, bz - 0.15, BN, 'tzZxX'); box(T, 'i_plain', bx - 0.2, bx - 0.15, bh, bh + 0.5, -td - 0.45, td + 0.1, BN, 'txXzZ');
+      for (let x = -w2 - 0.3; x < w2; x += 0.5) box(T, 'i_plain', x, x + 0.44, bh, bh + 0.05, bz - 0.15, bz + 0.15, C('#8a2a28'), 'tzZxX');          // cushions
+      for (let z = -td - 0.3 + 0.5; z < td; z += 0.5) box(T, 'i_plain', bx - 0.15, bx + 0.15, bh, bh + 0.05, z, z + 0.44, C('#8a2a28'), 'tzZxX');
+      for (const [x, z, a2] of [[0, td + 0.42, Math.PI], [w2 + 0.42, 0, -Math.PI / 2]]) chair(loc(T, x, z, a2));
+      const cx = -w2 - 0.45, cz = -td - 0.45, cy = 1.55;                                                                   // the Herrgottswinkel
+      A.tri('i_plain', PT(T, cx, cy, cz), PT(T, cx + 0.4, cy, cz), PT(T, cx, cy, cz + 0.4), mulc(OAK, 0.85), DT(T, 0, 1, 0), CH);
+      box(T, 'i_plain', cx + 0.13, cx + 0.16, cy + 0.04, cy + 0.5, cz + 0.13, cz + 0.16, C('#3a2418'), 'zZxX'); box(T, 'i_plain', cx + 0.06, cx + 0.23, cy + 0.34, cy + 0.37, cz + 0.13, cz + 0.16, C('#3a2418'), 'tbzZxX');
+      box(T, 'i_plain', cx + 0.135, cx + 0.155, cy + 0.2, cy + 0.33, cz + 0.155, cz + 0.17, C('#e8d8b8'), 'zZ');
+      for (let k = 0; k < 5; k++) box(T, 'i_plain', cx + 0.24 + k * 0.012, cx + 0.25 + k * 0.012, cy, cy + 0.2 + k * 0.02, cz + 0.08, cz + 0.09, C(['#c8a050', '#a85a3a', '#d8c078'][k % 3]), 'zxX');
+      colT(T, -w2, w2, 0, h, -td, td, 'table'); colT(T, -w2 - 0.45, w2 + 0.1, 0, bh + 0.5, bz - 0.2, bz + 0.18, 'eckbank'); colT(T, bx - 0.2, bx + 0.18, 0, bh + 0.5, -td - 0.45, td + 0.1, 'eckbank');
+    }
     // ================================================ the lock keeper
     // ---- a cast-iron wood stove on a slate hearth: legs, firebox with a glowing window, the flue to the ceiling, a kettle
     // and a coffee pot on top, a log basket beside it
@@ -2339,7 +2388,7 @@ export function buildInterior(A, cols, I, S, H) {
     // build the items (after the helpers above are set)
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven, rail, mannequin, rockinghorse, bikes, sewing, washers, potwheel, kiln, camera, backdrop, flagstand, partition, blackboard, schooldesks, estrade })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
+      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven, rail, mannequin, rockinghorse, bikes, sewing, washers, potwheel, kiln, camera, backdrop, flagstand, partition, blackboard, schooldesks, estrade, kachelofen, eckbank })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;
