@@ -360,8 +360,8 @@ function buildBridges(A, cols, THREE) {
     const ng = g.index ? g.toNonIndexed() : g, pa = ng.getAttribute('position'), V = k => [pa.getX(k), pa.getY(k), pa.getZ(k)];
     for (let k = 0; k < pa.count; k += 3) {
       const a = V(k), b2 = V(k + 1), c = V(k + 2), ny = (b2[2] - a[2]) * (c[0] - a[0]) - (b2[0] - a[0]) * (c[2] - a[2]), l = Math.hypot((b2[1] - a[1]) * (c[2] - a[2]) - (b2[2] - a[2]) * (c[1] - a[1]), ny, (b2[0] - a[0]) * (c[1] - a[1]) - (b2[1] - a[1]) * (c[0] - a[0]));
-      const deck = l > 1e-9 && ny / l > 0.6 && (a[1] + b2[1] + c[1]) / 3 > -0.3;      // the deck is paved like the street (setts), the rest is dressed stone
-      A.tri(deck ? 'setts' : 'stone', a, b2, c, WHITE, deck ? UP : null);
+      const deck = l > 1e-9 && ny / l > 0.6 && (a[1] + b2[1] + c[1]) / 3 > -0.3;      // the deck is paved like the street (setts), the rest is the quay walls' brick
+      A.tri(deck ? 'setts' : 'quay', a, b2, c, WHITE, deck ? UP : null);   // the body in the quay walls' brick
     }
     cols.push({ t: 'mesh', v: new Float32Array(pa.array), i: Uint32Array.from({ length: pa.count }, (_, k) => k), tag: 'bridge ' + b.id });
     g.dispose(); if (ng !== g) ng.dispose();

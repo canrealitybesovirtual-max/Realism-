@@ -4369,3 +4369,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: bird droppings where birds sit
 - droppings.mjs (after the litter): 254 splats from a 4-cell canvas (chalky white lobes round a dark grey-green core, some with splashes), each laid on the drawn surface by a ray down onto the town meshes (flat faces only): under 42 % of the post lamps' lanterns, along the quay parapet copings, on a quarter of the bench seats, on a third of the wharf bollards, sprinkled over Le Petrin Square, Place du Marche and Cour de la Fontaine where the pigeons feed. One instanced draw (atlas cell per instance in the shader).
+
+## Cendrevoir: brick bridges, spider webs
+- The three bridges' bodies (arches, spandrels, piers) are the quay walls' brick (material 'quay', so the canal slime band and tide mark from the weathering pass apply); the deck stays setts, the parapets stay dressed stone like the quay parapets.
+- webs.mjs: 116 October orb webs from a two-cell atlas (a corner web anchored on two sides, a free orb web): across the top corner of 12 % of ground-floor window reveals (frame kept right-handed for either corner), inside half the bike hoops, under 30 % of the benches between a leg and the ground. Silver with dew in the morning (05:00-11:00), faint by day, more in the wet. One instanced draw; WEBS.update from the dew step.
