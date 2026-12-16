@@ -60,6 +60,7 @@ import { makeStorks } from './storks.mjs';
 import { makeHerons } from './herons.mjs';
 import { makeCorvids } from './corvids.mjs';
 import { makeFountain } from './fountain.mjs';
+import { makeStairs } from './stairs.mjs';
 import { makeNightLife } from './nightlife.mjs';
 import { makeMurmur } from './murmur.mjs';
 import { makeContrails } from './contrails.mjs';
@@ -585,6 +586,7 @@ const SET = makeSettings({   // settings and the pause menu (Esc on a computer, 
 const BELLS = makeBells(THREE, scene, P, mergeGeometries);   // the belfry's slatted louvres; three bells that swing in the Angelus peal, the clock hammer
 const STEPS = makeSteps(THREE, scene, T, M, uvOf, TILE);   // worn, hollowed door-step tops
 const VENTS = makeVents(THREE, scene, T, M, uvOf, TILE, groundAt);   // cellar vents in the plinths (not where the ground or a step comes up over the sill)
+const STAIRS = makeStairs(THREE, scene, M, uvOf, TILE);   // the church's stair turret, inside and out: up to the tower gallery
 const GARG = makeGargoyles(THREE, scene, M, uvOf, TILE, groundAt);   // gargoyles on the church's buttresses and tower; they spout when it rains
 const STAIN = makeStainedLight(THREE, M, T.interiors.find(i => i.church), () => DAY, () => sun, TILE);   // the windows' colours on the church floor and pews
 const SUNP = makeSunPatches(THREE, SHOPLIT, T.interiors, () => DAY, () => sun);   // the sun through shop and house windows onto their floors
@@ -782,7 +784,7 @@ setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

@@ -56,6 +56,9 @@ export const ROUTES = (() => {
     ['across the parvis into the west portal', [0, -40], [[20, -70], [34.6, -88], [36.5, -88]], [-0.05, 0.6]],
     // the portal's leaves are moving bodies in the game (open here): through the tower hall, up the nave, up the choir steps
     ['through the west portal, up the nave to the choir', [34.6, -88], [[36.5, -88], [40, -88.5], [46, -89], [60, -89], [67, -89], [70, -89], [78, -89]], [0.25, 0.6]],
+    // in at the stair turret's foot (west), up all 203 steps round the newel, out through the parapet gap and round the gallery's corner
+    (() => { const S = P.turretStair(); return ['up the stair turret onto the tower gallery', [30, S.z], [[S.x - S.ao - 1.0, S.z], [S.x - 1.0, S.z], ...S.steps.map(st => [S.x + Math.cos(st.a) * 0.82, S.z + Math.sin(st.a) * 0.82]),
+      [S.x, S.z + 0.9], [S.x, S.z + 2.3], [S.x - 3, S.z + 2.4], [36.9, S.z + 2.5], [36.8, -92], [36.75, -89]], [S.towerTop - 0.1, S.towerTop + 0.3]]; })(),
     ['round the church by the churchyard lane', [30, -40], [[30, -75], [30, -107], [64, -107], [98, -107], [98, -75], [98, -50]], [-0.05, 0.3]],
     ['into Old Well Court', [-75, -58], [[-95, -56]], [-0.05, 0.2]],
     ['through the vaulted passage to the fountain', [0, -48], [[-38, -48]], [-0.05, 0.2]],

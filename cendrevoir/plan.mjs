@@ -248,7 +248,19 @@ export function churchDims(c = CHURCH) {
   const naveRidge = c.nave.h + (nw2 + 0.45) * tan(c.nave.pitch), choirRidge = c.choir.h + (cw2 + 0.45) * tan(c.choir.pitch);
   const towerTop = c.tower.stages[c.tower.stages.length - 1], octTop = towerTop + c.tower.oct, spireTop = octTop + c.tower.spire;
   const apseA = [3, 1, -1, -3].map(k => k * Math.PI / 8), AV = apseA.map(a => [XCe + R0 * Math.cos(a), R0 * Math.sin(a)]);
-  return { T, nb, bay, XNe, XCe, nw2, Za, cw2, R0, XA, naveRidge, choirRidge, towerTop, octTop, spireTop, apseA, AV, turret: [T - 2.4, -(T / 2 + 2.0), 1.6] };
+  return { T, nb, bay, XNe, XCe, nw2, Za, cw2, R0, XA, naveRidge, choirRidge, towerTop, octTop, spireTop, apseA, AV, turret: [T - 2.4, -(T / 2 + 1.705), 1.9] };
+}
+// the stair turret on the tower's north face (stairs.mjs draws it; church.mjs gives its colliders): an octagon of
+// circumradius 1.9 m bonded into the tower, walls 0.34 m, a stone newel stair winding up inside (16 steps a turn,
+// 203 steps of 19.7 cm to the gallery 40 m up), a door at the foot facing west and one at the top onto the gallery.
+// Angles: x = cos a, z = sin a (a = pi: west, pi/2: south, toward the tower). Step i (1..N) is centred at a = pi + i * da,
+// its top at i * rise; four more blocks at the gallery level make the landing round to the top door (a fifth would hang over the stair coming up).
+export function turretStair(c = CHURCH) {
+  const D = churchDims(c), [sx, sz, R] = D.turret, towerTop = D.towerTop, n = 8;
+  const ao = R * Math.cos(Math.PI / n), ai = 1.42, newel = 0.17, N = 203, perTurn = 16, da = 2 * Math.PI / perTurn, rise = towerTop / N;
+  const top = towerTop + 2.6, door = { a: Math.PI, w: 0.82, y0: 0, y1: 2.05 }, doorTop = { a: Math.PI / 2, w: 0.82, y0: towerTop, y1: towerTop + 2.1 };
+  const steps = []; for (let i = 1; i <= N + 4; i++) steps.push({ a: Math.PI + i * da, y: Math.min(i, N) * rise, landing: i > N });
+  return { x: c.x0 + sx, z: c.zc + sz, R, n, ao, ai, newel, N, da, rise, top, door, doorTop, steps, towerTop, thick: 0.28, roof: 4.2 };
 }
 // footprint parts (world plots: axis boxes or oriented boxes) for the checker, sight lines and the walk raster
 export function churchParts(c = CHURCH) {
@@ -262,7 +274,7 @@ export function churchParts(c = CHURCH) {
     box(`tb${k}a`, sx < 0 ? cx : cx - 1.25, sz < 0 ? cz - tb : cz, sx < 0 ? cx + 1.25 : cx, sz < 0 ? cz : cz + tb, { eaves: c.tower.stages[1], roof: 'flat' });
     box(`tb${k}b`, sx < 0 ? cx - tb : cx, sz < 0 ? cz : cz - 1.25, sx < 0 ? cx : cx + tb, sz < 0 ? cz + 1.25 : cz, { eaves: c.tower.stages[1], roof: 'flat' });
   });
-  const [tx, tz, tr] = D.turret; box('turret', tx - tr, tz - tr, tx + tr, tz + tr, { eaves: c.tower.stages[1] + 3.5, roof: 'flat' });
+  const [tx, tz, tr] = D.turret; box('turret', tx - tr, tz - tr, tx + tr, tz + tr, { eaves: D.towerTop + 2.6, roof: 'flat' });
   // nave with its aisles: lean-to aisle roofs, clerestory, the high roof
   const zc = c.zc, nh = c.nave.h, nTan = tan(c.nave.pitch), ridge = D.naveRidge;
   const basilica = (x, z) => { const dn = Math.abs(z - zc); return dn <= D.nw2 ? Math.min(ridge, nh + (D.nw2 + 0.45 - dn) * nTan) : ah + (D.Za - dn) / (D.Za - D.nw2) * c.aisle.rise; };

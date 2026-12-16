@@ -4469,3 +4469,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Where each lands: a ring of droplets thrown up and falling back (GPU points), white churn and bubbles drifting off.
 - A ripple layer over the basin water (octagon just inside the coping): damped rings travelling out from the four impacts, wobbling and breaking up, crossing each other, their slope lighting the crests (sky, glints) and fading at the coping.
 - All GPU (uTime), lit by the day (sky colour from the canal water's uSkyHor). 3 draws.
+
+## Cendrevoir: climb the church tower (stairs.mjs, plan.mjs turretStair; headset check needed)
+- The stair turret on the tower's north face is now hollow and climbable: an octagon of circumradius 1.9 m (walls 0.34 m) bonded into the tower face, raised to the gallery (cornice and glazed cone at 42.6 m). A door at the foot facing west (open, dressed stone surround), reached from the churchyard lane; inside, a newel and 203 stone wedge steps (19.7 cm, 16 a turn, worn paler along the walking line) wind up to a landing and a door at 40 m onto the tower gallery through a gap in the north parapet.
+- Gallery colliders added (church.mjs): stone floor over the belfry, the octagon, corner pinnacles, the parapets (none existed; the tower wall colliders stopped at 41.1 m and blocked the walkway, now at 40 m). The walkway goes all round between the octagon and the parapet: the view over the town, canal and valley.
+- Turret drawing moved out of the town mesh (own meshes: outside in the town's sandstone and glaze, inside unlit with light baked from the slit windows and the two doors, dark down the shaft). Colliders: wall facets round the doors, floor, newel, a box per step, landing, threshold.
+- walk.mjs route 'up the stair turret onto the tower gallery': in at the foot, all 203 steps, out and round the gallery's corner (ends at 40.0 m). A fifth landing block hung over the stair coming up (head height): landing is four blocks.

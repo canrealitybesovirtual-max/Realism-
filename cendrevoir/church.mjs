@@ -5,7 +5,7 @@
 // apse; steep roofs of glazed tiles. Every wall with an opening is a real solid (the reveals have depth),
 // the glass, louvres and doors sit in the opening. Local frame: X along the axis from the tower's west
 // face (0) to the east, Z across (+ south), Y up; world = (x0 + X, Y, zc + Z).
-import { CHURCH as C, churchDims } from './plan.mjs';
+import { CHURCH as C, churchDims, turretStair } from './plan.mjs';
 
 const UP = [0, 1, 0], DOWN = [0, -1, 0], WHITE = [1, 1, 1];
 
@@ -213,10 +213,16 @@ export function buildChurch(A, cols, THREE, H, c = C) {
     }
     // gallery parapet on the tower top, corner pinnacles, a stone floor
     quad(S, [0, towerTop, -th2], [0, towerTop, th2], [T, towerTop, th2], [T, towerTop, -th2], colWall, UP);
-    for (const [x0, z0, x1, z1] of [[-0.24, -th2 - 0.24, T + 0.24, -th2 + 0.32], [-0.24, th2 - 0.32, T + 0.24, th2 + 0.24], [-0.24, -th2 + 0.32, 0.32, th2 - 0.32], [T - 0.32, -th2 + 0.32, T + 0.24, th2 - 0.32]])
+    const gapX = D.turret[0], PAR = [[-0.24, -th2 - 0.24, gapX - 0.45, -th2 + 0.32], [gapX + 0.45, -th2 - 0.24, T + 0.24, -th2 + 0.32], [-0.24, th2 - 0.32, T + 0.24, th2 + 0.24], [-0.24, -th2 + 0.32, 0.32, th2 - 0.32], [T - 0.32, -th2 + 0.32, T + 0.24, th2 - 0.32]];
+    for (const [x0, z0, x1, z1] of PAR) {                // the north parapet stops either side of the stair turret's top door
       box(S, x0, towerTop, z0, x1, towerTop + 1.05, z1, colTrim, 'tnsew');
+      colBox(cols, c.x0 + (x0 + x1) / 2, c.zc + (z0 + z1) / 2, 1, 0, (x1 - x0) / 2, (z1 - z0) / 2, towerTop, towerTop + 1.05, 'gallery parapet');
+    }
+    // the gallery: a stone floor over the belfry, the octagon in the middle, the corner pinnacles (all walkable round)
+    colBox(cols, c.x0 + th2, c.zc, 1, 0, th2, th2, towerTop - 0.3, towerTop, 'gallery floor');
+    cols.push({ t: 'cyl', c: [c.x0 + th2, towerTop + 8, c.zc], r: th2 * 0.84 * Math.cos(Math.PI / 8), hh: 8, tag: 'octagon' });
     const corners = [[0.35, -th2 + 0.35], [0.35, th2 - 0.35], [T - 0.35, -th2 + 0.35], [T - 0.35, th2 - 0.35]];
-    for (const [cx, cz] of corners) pinnacle(cx, towerTop, cz, 0.55, 7.5);
+    for (const [cx, cz] of corners) { pinnacle(cx, towerTop, cz, 0.55, 7.5); cols.push({ t: 'cyl', c: [c.x0 + cx, towerTop + 3.75, c.zc + cz], r: 0.55, hh: 3.75, tag: 'pinnacle' }); }
     // the octagon: a tall open lantern, a lancet and a little gable in every face
     const R8 = th2 * 0.84, n8 = 8, yo0 = towerTop, yo1 = octTop, ang = k => 2 * Math.PI * k / n8 + Math.PI / 8;
     for (let k = 0; k < n8; k++) {
@@ -270,7 +276,7 @@ export function buildChurch(A, cols, THREE, H, c = C) {
     box('metal', th2 - 0.08, ys1 + 0.45, -0.08, th2 + 0.08, ys1 + 3.4, 0.08, WHITE, 'tnsew');    // the cross
     box('metal', th2 - 0.08, ys1 + 2.1, -0.8, th2 + 0.08, ys1 + 2.28, 0.8, WHITE, 'tnsewb');
     {
-      const yT = towerTop + 1.1, pw = portal.w / 2, xd = portal.inset;                          // xd: the door plane (X, from the west face)
+      const yT = towerTop, pw = portal.w / 2, xd = portal.inset;                          // xd: the door plane (X, from the west face)
       if (hollow) for (const s of [-1, 1]) colBox(cols, c.x0 + (xd + T + 0.24) / 2, c.zc + s * (th2 + 0.24 - (wt + 0.24) / 2), 1, 0, (T + 0.24 - xd) / 2, (wt + 0.24) / 2, -0.3, yT, 'church tower');
       else colBox(cols, c.x0 + (xd + T + 0.24) / 2, c.zc, 1, 0, (T + 0.24 - xd) / 2, th2 + 0.24, -0.3, yT, 'church tower');
       for (const s of [-1, 1]) colBox(cols, c.x0 + (xd - 0.24) / 2, c.zc + s * (pw + th2 + 0.24) / 2, 1, 0, (xd + 0.24) / 2, (th2 + 0.24 - pw) / 2, -0.3, yT, 'church tower');
@@ -282,25 +288,25 @@ export function buildChurch(A, cols, THREE, H, c = C) {
       colBox(cols, c.x0 + cx - sx * wd / 2, c.zc + cz + sz * dep / 2, 1, 0, wd / 2, dep / 2, -0.3, ts[0], 'tower buttress');
       colBox(cols, c.x0 + cx + sx * dep / 2, c.zc + cz - sz * wd / 2, 1, 0, dep / 2, wd / 2, -0.3, ts[0], 'tower buttress');
     }
-    // stair turret in the angle between the tower's north face and the north aisle's west wall
+    // the stair turret in the angle between the tower's north face and the north aisle's west wall: drawn by stairs.mjs
+    // (out of the town mesh); here its colliders: the walls round the two doors, the floor, the newel and every step
     {
-      const [sx, sz, r] = D.turret, n = 8, top = ts[1] + 3.5;
-      for (let k = 0; k < n; k++) {
-        const a0 = 2 * Math.PI * (k - 0.5) / n, a1 = 2 * Math.PI * (k + 0.5) / n, am = 2 * Math.PI * k / n, cs = Math.cos(am), sn = Math.sin(am);
-        quad(S, [sx + r * Math.cos(a0), -0.3, sz + r * Math.sin(a0)], [sx + r * Math.cos(a0), top, sz + r * Math.sin(a0)], [sx + r * Math.cos(a1), top, sz + r * Math.sin(a1)], [sx + r * Math.cos(a1), -0.3, sz + r * Math.sin(a1)], colWall, [cs, 0, sn]);
-        tri(ROOF, [sx + (r + 0.18) * Math.cos(a0), top, sz + (r + 0.18) * Math.sin(a0)], [sx, top + 4.2, sz], [sx + (r + 0.18) * Math.cos(a1), top, sz + (r + 0.18) * Math.sin(a1)], WHITE, [cs, 0.5, sn]);
-        if (k % 2 === 0) for (let y = 3.2; y < top - 1; y += 3.6) {          // slit windows up the stair
-          const ra = r * Math.cos(Math.PI / n), ex = sx + (ra + 0.02) * cs, ez = sz + (ra + 0.02) * sn;
-          quad('glass', [ex - sn * 0.14, y, ez + cs * 0.14], [ex - sn * 0.14, y + 0.75, ez + cs * 0.14], [ex + sn * 0.14, y + 0.75, ez - cs * 0.14], [ex + sn * 0.14, y, ez - cs * 0.14], WHITE, [cs, 0, sn]);
-        }
+      const S2 = turretStair(c), mid = (S2.ai + S2.ao) / 2, th = (S2.ao - S2.ai) / 2, fl = mid * Math.tan(Math.PI / S2.n) + 0.05;
+      for (let k = 0; k < S2.n; k++) {
+        const am = 2 * Math.PI * k / S2.n, cs = Math.cos(am), sn = Math.sin(am), ux = -sn, uz = cs, cx = S2.x + cs * mid, cz = S2.z + sn * mid;
+        const dr = [S2.door, S2.doorTop].find(d => Math.abs(Math.atan2(Math.sin(d.a - am), Math.cos(d.a - am))) < 0.1);
+        if (!dr) { colBox(cols, cx, cz, ux, uz, fl, th, -0.3, S2.top, 'stair turret'); continue; }
+        const hw = dr.w / 2, jw = (fl - hw) / 2;
+        for (const s of [-1, 1]) colBox(cols, cx + ux * s * (hw + jw), cz + uz * s * (hw + jw), ux, uz, jw, th, dr.y0 - 0.3, dr.y1, 'stair turret');
+        if (dr.y0 > 0) colBox(cols, cx, cz, ux, uz, fl, th, -0.3, dr.y0, 'stair turret');
+        colBox(cols, cx, cz, ux, uz, fl, th, dr.y1, S2.top, 'stair turret');
       }
-      for (let k = 0; k < n; k++) {                                   // octagonal cornice band under the cone
-        const a0 = 2 * Math.PI * (k - 0.5) / n, a1 = 2 * Math.PI * (k + 0.5) / n, am = 2 * Math.PI * k / n, ro = r + 0.12;
-        const P8 = (R, y, a) => [sx + R * Math.cos(a), y, sz + R * Math.sin(a)];
-        quad(S, P8(ro, top - 0.3, a0), P8(ro, top, a0), P8(ro, top, a1), P8(ro, top - 0.3, a1), colTrim, [Math.cos(am), 0, Math.sin(am)]);
-        quad(S, P8(r, top - 0.3, a0), P8(ro, top - 0.3, a0), P8(ro, top - 0.3, a1), P8(r, top - 0.3, a1), colTrim, DOWN);
-      }
-      cols.push({ t: 'cyl', c: [c.x0 + sx, top / 2, c.zc + sz], r: r * Math.cos(Math.PI / n), hh: top / 2 + 0.3, tag: 'stair turret' });
+      colBox(cols, S2.x, S2.z, 1, 0, S2.ai, S2.ai, -0.3, 0, 'turret floor');
+      cols.push({ t: 'cyl', c: [S2.x, (S2.towerTop + 2.3) / 2, S2.z], r: S2.newel, hh: (S2.towerTop + 2.3) / 2, tag: 'newel' });
+      const rm = (S2.newel + S2.ai) / 2, hl = (S2.ai - S2.newel) / 2;
+      for (const st of S2.steps) colBox(cols, S2.x + Math.cos(st.a) * rm, S2.z + Math.sin(st.a) * rm, Math.cos(st.a), Math.sin(st.a), hl, 0.21, st.y - 0.25, st.y, 'turret step');
+      // the threshold from the top door across the gap in the parapet onto the gallery
+      colBox(cols, S2.x, c.zc - th2 - 0.1, 1, 0, S2.doorTop.w / 2 + 0.05, 0.55, towerTop - 0.3, towerTop, 'turret threshold');
     }
   }
 
