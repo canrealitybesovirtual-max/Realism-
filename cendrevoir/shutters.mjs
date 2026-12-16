@@ -32,7 +32,7 @@ export function makeShutters(THREE, scene, T, map) {
   const mat = new THREE.MeshLambertMaterial({ map, vertexColors: true });
   mat.onBeforeCompile = sh => {
     sh.uniforms.uMin = U.uMin;
-    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nif (abs(sampledDiffuseColor.a - 0.941) < 0.012) diffuseColor.rgb = sampledDiffuseColor.rgb;   // bare wood: not tinted');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nif (sampledDiffuseColor.a > 0.6 && sampledDiffuseColor.a < 0.825) diffuseColor.rgb = sampledDiffuseColor.rgb;   // bare wood: not tinted');
     const rot = `float m = uMin, c = max(smoothstep(aT.x, aT.x + 1.0, m), 1.0 - smoothstep(aT.y, aT.y + 1.0, m)); float ph = aR.z * 3.14159265 * c, cs = cos(ph), sn = sin(ph);
       vec2 rr = aH.zw, nn = aR.xy;`;
     sh.vertexShader = 'uniform float uMin; attribute vec4 aH, aR; attribute vec2 aT;\n' + sh.vertexShader
@@ -41,7 +41,7 @@ export function makeShutters(THREE, scene, T, map) {
       .replace('#include <begin_vertex>', `#include <begin_vertex>
       { ${rot} vec2 d = transformed.xz - aH.xy; float a = dot(d, rr), b = dot(d, nn); transformed.xz = aH.xy + rr * (a * cs - b * sn) + nn * (a * sn + b * cs); }`);
   };
-  mat.customProgramCacheKey = () => 'shutters2';
+  mat.customProgramCacheKey = () => 'shutters3';
   const mesh = new THREE.Mesh(g, mat); mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.name = 'shutters'; scene.add(mesh);
   return { mesh, U, count: list.length, update(min) { U.uMin.value = min; } };
 }
