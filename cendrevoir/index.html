@@ -83,6 +83,7 @@ import { makeGargoyles } from './gargoyles.mjs';
 import { makeSundial } from './sundial.mjs';
 import { makeDoorSigns } from './doorsigns.mjs';
 import { makeStainedLight } from './stained.mjs';
+import { makeSunPatches } from './sunpatch.mjs';
 import { uvOf, TILE } from './build.mjs';
 import { makeBirdhouses } from './birdhouse.mjs';
 import { makeDay } from './daytime.mjs';
@@ -582,6 +583,7 @@ const STEPS = makeSteps(THREE, scene, T, M, uvOf, TILE);   // worn, hollowed doo
 const VENTS = makeVents(THREE, scene, T, M, uvOf, TILE, groundAt);   // cellar vents in the plinths (not where the ground or a step comes up over the sill)
 const GARG = makeGargoyles(THREE, scene, M, uvOf, TILE, groundAt);   // gargoyles on the church's buttresses and tower; they spout when it rains
 const STAIN = makeStainedLight(THREE, M, T.interiors.find(i => i.church), () => DAY, () => sun, TILE);   // the windows' colours on the church floor and pews
+const SUNP = makeSunPatches(THREE, SHOPLIT, T.interiors, () => DAY, () => sun);   // the sun through shop and house windows onto their floors
 const DIAL = makeSundial(THREE, scene, M, () => DAY, uvOf, TILE);   // the sundial over the south door (true solar time)
 const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt);     // atmosphere: light shafts, dust, footsteps, wind, water, birds, bells
 const BOATS = makeBoats(THREE, scene, P);                                // boats moored at the wharves
@@ -727,7 +729,7 @@ function step(dt) {
     if (moving && (shT += dt) > 0.25 && DAY.D.el > -1) { shT = 0; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } }
   nearDoor(); TOUCH.update();
   LIFE.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1); SWANS.update(dt, PL.pos); DOGS.update(dt, PL.pos); SQUIR.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1); CATS.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1); STORKS.update(dt); HERONS.update(dt, PL.pos); NLIFE.update(dt, DAY.night(), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); MURM.update(dt, DAY.D.min, DAY.sunset(), scene.fog.color, WEATHER.W.k, WEATHER.W.rk); DRIPS.update(dt, camera, WEATHER.W.wet, WEATHER.W.rk, M.water.userData.u.uSkyHor.value); WEBS.update(DAY.D.min, WEATHER.W.wet, Math.min(1, sun.intensity / 1.5)); DEW.update(DAY.D.min, DAY.D.el, WEATHER.W.rk, Math.min(1, sun.intensity / 1.5)); VFOG.update(dt, camera, DAY.D.min, WEATHER.W.mode, WEATHER.W.rk, scene.fog.color, sun.color, Math.max(0, Math.min(1, DAY.D.el / 8)));
-  DIAL.update(); STAIN.update();
+  DIAL.update(); STAIN.update(); SUNP.update();
   GARG.update(dt, WEATHER.W.rain, WEATHER.W.wet, Math.min(1, 0.22 + sun.intensity / 1.5), xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   const min0 = DAY.D.min; DAY.update(dt); WEATHER.update(dt, PL.pos, !!insideOf(PL.pos.x, PL.pos.z), DAY.D.min, DAY.night(), ((DAY.D.min - min0) + 1440) % 1440); NIGHT.update(dt, PL.pos, DAY.night(), DAY.D.min, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); VALLEY.update(DAY.night(), DAY.D.min, NIGHT.halfH ?? (xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2), dt);
@@ -772,7 +774,7 @@ setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

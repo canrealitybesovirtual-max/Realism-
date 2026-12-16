@@ -278,7 +278,8 @@ export function buildInterior(A, cols, I, S, H) {
     corners.push(W(sT - TU.Ri, 0, -TU.Ri), W(sT + TU.Ri, 0, -TU.Ri));
   }
   const pair = S.carriage ? [{ hinge: W(S.ds0, S.yD - y0, S.rd + 0.0225), along: [F.r[0], F.r[1]] }, { hinge: W(S.ds1, S.yD - y0, S.rd + 0.0225), along: [-F.r[0], -F.r[1]] }] : null;
-  return { id: I.id, name: I.name, floor: y0, staff: STAFF,
+  const sunWins = S.plank ? [] : opens.slice(0, 6).map(w => ({ q: [W(w.s0, w.y0, w.d), W(w.s1, w.y0, w.d), W(w.s1, w.y1, w.d), W(w.s0, w.y1, w.d)], n: [-F.n[0], -F.n[1]], house: !!S.house }));   // for the moving sun patches (sunpatch.mjs)
+  return { id: I.id, name: I.name, floor: y0, staff: STAFF, sunWins,
     rect: [Math.min(...corners.map(c => c[0])), Math.min(...corners.map(c => c[2])), Math.max(...corners.map(c => c[0])), Math.max(...corners.map(c => c[2]))],
     leaf: leaf ?? { door: I.door, hinge: hp, w: S.ds1 - S.ds0, h: S.yT - S.yD, along, inward: [-F.n[0], -F.n[1]], col: S.fcol, glass: S.house ? null : [0.9, S.yT - S.yD - 0.1], bell: !S.house, plank: !!S.plank, pair } };
 

@@ -36,8 +36,9 @@ export function makeStainedLight(THREE, M, church, getDay, getSun, TILE) {
         float top = 0.72; if (b > top) { float k = (b - top) / (1.0 - top); if (abs(a - 0.5) > 0.5 * (1.0 - k * k * 0.92) - k * 0.04) continue; }   // the pointed head
         float wu = sqrt(lu), wv = sqrt(lv), mull = smoothstep(0.012, 0.03, abs(a - 0.5) * wu);   // the mullion's shadow (two lights)
         float edge = smoothstep(0.0, 0.05, min(min(a, 1.0 - a) * wu, b * wv));        // the stone reveal softens the rim
-        vec3 g = texture2D(uSGlass, vec2(a * wu, b * wv) * uSTile, 1.2).rgb;          // slightly soft: the sun is not a point
-        acc += g * g * 2.4 * mull * edge;
+        vec3 g = texture2D(uSGlass, vec2(a * wu, b * wv) * uSTile, 1.6 + min(t * 0.08, 1.0)).rgb;   // blurred with distance: the sun is a disc, the lead lines melt
+        g = max(mix(vec3(dot(g, vec3(0.333))), g, 1.7), 0.0);                        // the glass colour, not the leading's grey
+        acc += g * g * 2.1 * mull * edge;
       }
       return acc * ndl * uSK * uSCol;
     }`;
