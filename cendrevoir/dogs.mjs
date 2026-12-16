@@ -104,7 +104,7 @@ export function makeDogs(THREE, scene, P, T, CLUT) {
   const tmp = new THREE.Vector3();
   function update(dt, pos) {
     for (const d of dogs) { d.t = (d.t ?? 0) + dt;
-      const dist = Math.hypot(pos.x - d.x, pos.z - d.z), close = dist < (d.kind === 'side' ? 4 : 7) && Math.abs(pos.y - d.y - 1.6) < 1.5;
+      const dist = Math.hypot(pos.x - d.x, pos.z - d.z), close = dist < (d.kind === 'side' ? 4 : 7) && Math.abs(pos.y - d.y) < 1.5;   // pos: the player's feet
       d.look += ((close ? 1 : 0) - d.look) * Math.min(1, dt * (close ? 2.2 : 0.5));
       const br = Math.sin(d.t * (d.kind === 'side' ? 1.5 : 1.8) + d.ph);              // a sleeping dog breathes slowly, 14-17 a minute
       d.G.userData.chest.scale.set(1 + br * 0.025 * (d.kind === 'side' ? 1 : 0.6), 1 + br * 0.02, 1);
