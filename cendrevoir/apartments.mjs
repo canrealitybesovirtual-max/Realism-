@@ -229,7 +229,7 @@ export function designApartments(APT, KIT) {
           fit.push(side === 'L' ? { k: 'frame', s: r3(ra + 0.02), d: r3(along), y: 1.45, w, h, face: '+s', pic } : side === 'R' ? { k: 'frame', s: r3(rb - 0.02), d: r3(along), y: 1.45, w, h, face: '-s', pic }
             : { k: 'frame', s: r3(along), d: r3(dB - 0.02), y: 1.5, w, h, face: '-d', pic }); break; } }
     });
-    const cell = 'apt-' + Math.floor((a.p[0] + 120) / 60) + '-' + Math.floor((a.p[1] + 124) / 56);
+    const cell = 'apt-' + Math.floor((a.p[0] + 120) / 60) + '-' + Math.floor((a.p[1] + 124) / 56) + '-' + ((Math.round(Math.atan2(a.n[1], a.n[0]) / (Math.PI / 2)) % 4 + 4) % 4);   // flats facing one way together: the whole chunk is hidden from behind (index.html)
     interiors.push({
       id, type: 'home', apt: true, theme, plot: a.plot, door: id, name, chunk: cell, wall, front, hinge, back,
       floor, wallCol, ceilCol: '#efe8d8', dado, wainscot: dado === 'panel' ? 1.0 + rnd() * 0.2 : dado === 'tile' ? 1.4 : 0, beams,

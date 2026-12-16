@@ -7,6 +7,7 @@ import * as P from './plan.mjs';
 
 const UP = [0, 1, 0], DOWN = [0, -1, 0], WH = [1, 1, 1];
 
+export const PRUNED = { n: 0 };
 export function buildInterior(A, cols, I, S, H) {
   if (!S) return null;
   const { F, h, p } = S, C = x => H.hexRGB(x), mulc = (c, k) => c.map(v => v * k), CH = 'in:' + (I.chunk ?? I.id);
@@ -35,6 +36,7 @@ export function buildInterior(A, cols, I, S, H) {
       patches.push([ps, sill + (j + 0.5) * wh / 3, ww / 4 * wh / 3, pd, ns, nd]);
     }
   }
+  const B0 = new Map(); for (const b of A.parts.values()) if (b.chunk === CH) B0.set(b, b.p.length);   // where this room's triangles start (flats share a chunk)
   const LAMPY = yc - (I.lampDrop ?? 1.15), lamps = I.lamps.map(([s, d]) => [s, LAMPY, d]);
   const planes = [[0, 1], [1, -1], [2, 1], [2, -1], [3, 1], [3, -1]];
   function shade(v, nx, ny, nz) {
@@ -274,6 +276,7 @@ export function buildInterior(A, cols, I, S, H) {
   let STAFF = null;                                                         // where the shopkeeper stands (step 11): behind the counter, facing the shop
   if (I.type === 'cafe') cafeFit(); else shopFit();
   A.shade = null;
+  pruneHidden();
 
   // what the game needs: the room (world box), the floor, the door leaf (hinge, size, swing)
   const corners = [W(sA, 0, dF), W(sB, 0, dF), W(sA, 0, dB), W(sB, 0, dB)];
@@ -288,9 +291,46 @@ export function buildInterior(A, cols, I, S, H) {
   }
   const pair = S.carriage ? [{ hinge: W(S.ds0, S.yD - y0, S.rd + 0.0225), along: [F.r[0], F.r[1]] }, { hinge: W(S.ds1, S.yD - y0, S.rd + 0.0225), along: [-F.r[0], -F.r[1]] }] : null;
   const sunWins = S.plank ? [] : opens.slice(0, 6).map(w => ({ q: [W(w.s0, w.y0, w.d), W(w.s1, w.y0, w.d), W(w.s1, w.y1, w.d), W(w.s0, w.y1, w.d)], n: [-F.n[0], -F.n[1]], house: !!S.house }));   // for the moving sun patches (sunpatch.mjs)
-  return { id: I.id, name: I.name, floor: y0, staff: STAFF, sunWins,
+  return { id: I.id, name: I.name, floor: y0, staff: STAFF, sunWins, chunk: CH, front: [F.o[0], F.o[1], F.n[0], F.n[1]],
     rect: [Math.min(...corners.map(c => c[0])), Math.min(...corners.map(c => c[2])), Math.max(...corners.map(c => c[0])), Math.max(...corners.map(c => c[2]))],
     leaf: leaf ?? { door: I.door, hinge: hp, w: S.ds1 - S.ds0, h: S.yT - S.yD, along, inward: [-F.n[0], -F.n[1]], col: S.fcol, glass: S.house ? null : [0.9, S.yT - S.yD - 0.1], bell: !S.house, plank: !!S.plank, pair } };
+
+  // faces nobody can ever see: backs of things standing against the side walls, the back wall or a partition,
+  // undersides resting on the floor, tops touching the ceiling (all behind the front 5 cm, so the window views and
+  // the turret hall keep everything). Viewed from inside or through the front windows they are always covered.
+  function pruneHidden() {
+    const e = 0.025, parts = (I.fit ?? []).filter(f => f.k === 'partition').map(f => [f.s, (f.dp ?? 0.12) / 2, f.d - f.w / 2, f.d + f.w / 2]);
+    const hid = (q, ns, ny, nd) => {
+      if (q.some(v => v[2] < dF + 0.05)) return false;
+      if (ns < -0.7 && q.every(v => v[0] <= sA + e)) return true;
+      if (ns > 0.7 && q.every(v => v[0] >= sB - e)) return true;
+      if (nd > 0.7 && q.every(v => v[2] >= dB - e)) return true;
+      if (ny < -0.7 && q.every(v => v[1] <= e)) return true;
+      if (ny > 0.7 && q.every(v => v[1] >= yc - e)) return true;
+      for (const [ps, th, d0, d1] of parts) if (q.every(v => v[2] > d0 - e && v[2] < d1 + e)) {
+        if (ns > 0.7 && q.every(v => Math.abs(v[0] - (ps - th)) < e)) return true;
+        if (ns < -0.7 && q.every(v => Math.abs(v[0] - (ps + th)) < e)) return true;
+      }
+      return false;
+    };
+    for (const b of A.parts.values()) {
+      if (b.chunk !== CH) continue;
+      const st = B0.get(b) ?? 0, n = b.p.length; if (n === st) continue;
+      const P = [], N = [], U = [], Co = [], q = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+      for (let i = st; i < n; i += 9) {
+        for (let k = 0; k < 3; k++) { const x = b.p[i + k * 3] - F.o[0], z = b.p[i + k * 3 + 2] - F.o[1]; q[k][0] = x * F.r[0] + z * F.r[1]; q[k][1] = b.p[i + k * 3 + 1] - y0; q[k][2] = -(x * F.n[0] + z * F.n[1]); }
+        const ux = b.p[i + 3] - b.p[i], uy = b.p[i + 4] - b.p[i + 1], uz = b.p[i + 5] - b.p[i + 2], vx = b.p[i + 6] - b.p[i], vy = b.p[i + 7] - b.p[i + 1], vz = b.p[i + 8] - b.p[i + 2];
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+        if (hid(q, nx * F.r[0] + nz * F.r[1], ny, -(nx * F.n[0] + nz * F.n[1]))) { A.tris--; PRUNED.n++; continue; }
+        const j = i / 3 * 2;
+        for (let k = 0; k < 9; k++) { P.push(b.p[i + k]); N.push(b.n[i + k]); Co.push(b.c[i + k]); }
+        for (let k = 0; k < 6; k++) U.push(b.u[j + k]);
+      }
+      b.p.length = b.n.length = b.c.length = st; b.u.length = st / 3 * 2;
+      for (let k = 0; k < P.length; k++) { b.p.push(P[k]); b.n.push(N[k]); b.c.push(Co[k]); }
+      for (const v of U) b.u.push(v);
+    }
+  }
 
   // ================================================ the cafe
   function cafeFit() {

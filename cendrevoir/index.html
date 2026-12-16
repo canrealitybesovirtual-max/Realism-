@@ -188,7 +188,7 @@ const APPLES = (T.kgardens ?? []).filter((k, i) => { const h = Math.sin(k.f[0] *
 P.TREES.push(...APPLES);
 const { M, tex } = makeMaterials(THREE, renderer, P);
 M.water.userData.u.uSun.value.copy(sunDir);
-const NO_CAST = new Set(['far', 'hills', 'vines', 'water', 'bed']), SHOPLIT = [];
+const NO_CAST = new Set(['far', 'hills', 'vines', 'water', 'bed']), SHOPLIT = [], ICULL = new Map();
 for (const b of T.parts.values()) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
@@ -203,7 +203,23 @@ for (const b of T.parts.values()) {
   m.castShadow = !NO_CAST.has(b.mat) && !inside; m.receiveShadow = b.mat !== 'hills' && b.mat !== 'vines' && !inside;
   m.matrixAutoUpdate = false; m.updateMatrix();
   scene.add(m);
+  if (String(b.chunk).startsWith('in:') && b.chunk !== 'in:eglise') { let e = ICULL.get(b.chunk); if (!e) ICULL.set(b.chunk, e = { m: [], f: [], on: true }); e.m.push(m); }
 }
+for (const I of T.interiors) if (I.front && ICULL.has(I.chunk)) ICULL.get(I.chunk).f.push(I);
+// a room is only ever seen through its own front windows and door: from behind or beside the building (back gardens,
+// the far side of the block), or far off, it is not drawn at all; from inside, always
+function icull(x, y, z) {
+  for (const e of ICULL.values()) {
+    let on = false;
+    for (const I of e.f) {
+      const [ox, oz, nx, nz] = I.front, r = I.rect, dx = Math.max(r[0] - x, 0, x - r[2]), dz = Math.max(r[1] - z, 0, z - r[3]);
+      if (dx < 0.6 && dz < 0.6 && Math.abs(y - I.floor) < 3.2) { on = true; break; }                                     // in it, or in its doorway
+      if ((x - ox) * nx + (z - oz) * nz > -0.05 && dx * dx + dz * dz < 3600) { on = true; break; }                      // in front of its windows, within 60 m
+    }
+    if (on !== e.on) { e.on = on; for (const m of e.m) m.visible = on; }
+  }
+}
+const _icp = new THREE.Vector3();
 const WIND = makeWind(THREE);                                             // trees sway in the gusts (foliage vertex shader)
 WIND.add(M.leafp, 3.0, 5.0, 0.035, 0.28, 'leaf'); WIND.add(M.needles, 2.5, 8, 0.02, 0.3, 'needle'); WIND.add(M.pine, 2.5, 8, 0, 0.3, 'pine'); WIND.add(M.valley, 1, 18, 0, 0.35, 'val');
 makeGraves(THREE, scene, P, tex, mergeGeometries);
@@ -752,6 +768,7 @@ function step(dt) {
   M.water.userData.u.uTime.value += dt; WIND.update(dt); VANE.update(dt); REEDS.update(dt); BELLS.update(dt); SHUT?.update(DAY.D.min); BOATS.update(dt, M.water.userData.u.uTime.value);
   { const WB = M.water.userData.u; BOATS.list.slice(0, 8).forEach((b, i) => { const c = Math.abs(Math.cos(b.g.rotation.y)), sn = Math.abs(Math.sin(b.g.rotation.y)), hl = b.len / 2, hb = b.beam / 2;   /* boats in the canal's mirror */
     WB.uBoat.value[i].set(b.g.position.x, b.g.position.z, c * hl + sn * hb, sn * hl + c * hb); WB.uBoatC.value[i].set(b.len > 10 ? 2.6 : b.B.kind === 'cruiser' ? 1.9 : 0.75, b.len > 10 ? 0.16 : 0.26, b.len > 10 ? 0.2 : 0.24, b.len > 10 ? 0.24 : 0.22); }); } BOATS.light(1 - 0.92 * DAY.night());
+  camera.getWorldPosition(_icp); icull(_icp.x, _icp.y, _icp.z);
   FURN.update(dt, M.water.userData.u.uTime.value); SHOP.update(dt, PL.pos, DAY.week(), insideOf(PL.pos.x, PL.pos.z), say); DSIGN.update(dt, DAY.week());
   { const wk = DAY.week(), nk = DAY.night(); for (const L of SHOPLIT) { const t = SHOP.litNow(L.id, wk) ? 1 : 0.62 - 0.54 * nk; L.k += (t - L.k) * Math.min(1, dt * 3); L.m.color.copy(L.base.color).multiplyScalar(L.k); } }   /* closed shops: daylight only, dark at night */
   LOCK.update(dt, PL.pos); CRUISE.update(dt, DAY.D.min); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
@@ -804,7 +821,7 @@ setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>
