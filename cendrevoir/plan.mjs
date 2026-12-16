@@ -288,6 +288,8 @@ export const FEATURES = [
   // the war memorial (monument aux morts) south of the church axis, front to the west: granite steps, a red sandstone pedestal and
   // obelisk, black granite name tablets (Alsace monuments say "A nos morts", not "pour la France"), corner posts with chains
   { id: 'monument', name: 'Monument aux morts', kind: 'monument', x: 26, z: -80, w: 4.4 },
+  // the old phone box beside the post box, now the town's book exchange (bookbox.mjs), door to the square's middle
+  { id: 'boite-livres', name: 'Boite a livres', kind: 'bookbox', x: 11.2, z: -49, n: [0, -1], w: 1.0 },
   { id: 'grille-villa', name: 'Villa railing', kind: 'railing', a: [-14, 86], b: [14, 86], gap: [-1.6, 1.6], h: 1.4 },
   // the old churchyard: railings on its open sides, a gate opposite the church's north flank
   { id: 'grille-cimetiere', name: 'Churchyard railing', kind: 'railing', a: [38, -110], b: [100, -110], gap: [67.4, 70.6], h: 1.2 },

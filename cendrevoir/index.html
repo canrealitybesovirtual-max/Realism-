@@ -85,6 +85,7 @@ import { makeMyShadow } from './myshadow.mjs';
 import { makeClutter } from './clutter.mjs';
 import { makeLitter } from './litter.mjs';
 import { makeMonument } from './monument.mjs';
+import { makeBookBox } from './bookbox.mjs';
 
 const QS = new URLSearchParams(location.search);
 const TOUCHDEV = QS.has('touch') || (matchMedia('(pointer: coarse)').matches && 'ontouchstart' in window);   // a phone or tablet
@@ -165,6 +166,7 @@ makeGraves(THREE, scene, P, tex, mergeGeometries);
 const CLUT = makeClutter(THREE, scene, P, T, M, mergeGeometries);           // pots, drain grates, posters, washing lines
 const LITTER = makeLitter(THREE, scene, P, T, M, mergeGeometries, CLUT.grateList);   // cigarette ends, gum, paper, crown caps
 const MONU = makeMonument(THREE, scene, P);                                    // the war memorial's tablets, bronze, chains, wreath
+const BOOKS = makeBookBox(THREE, scene, P, mergeGeometries);                   // the old phone box, now a book exchange
 const VALLEY = makeValley(THREE, scene, P, M);                            // what stands in the valley: the chateau, woods, hedges, villages, roads
 const lampGlass = new THREE.MeshLambertMaterial({ color: 0xd8d2b8, emissive: 0x2a2516, transparent: true, opacity: 0.85 });   // lit at dusk (daytime.mjs)
 // street trees and lamps: instanced (one draw per part)

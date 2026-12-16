@@ -583,6 +583,8 @@ function buildFeatures(A, cols, doors, plots) {
       abox(A, 'metal', sx, f.z - 0.025, sx + 0.26, f.z + 0.025, 1.08, 1.13, WHITE, 'tnse');                         // the pipe
       abox(A, 'water', sx + 0.24, f.z - 0.012, sx + 0.27, f.z + 0.012, yw, 1.09, WHITE, 'nsew');                    // the stream
       colABox(cols, f.x - f.d / 2, f.z - f.w / 2, f.x + f.d / 2, f.z + f.w / 2, 0, f.h, 'fountain');
+    } else if (f.kind === 'bookbox') {
+      colABox(cols, f.x - f.w / 2, f.z - f.w / 2, f.x + f.w / 2, f.z + f.w / 2, 0, 2.4, 'bookbox');   // drawn by bookbox.mjs
     } else if (f.kind === 'monument') {
       // a French war memorial: a granite platform with a kerb and four corner posts (chains: monument.mjs), two granite steps,
       // a red Vosges sandstone pedestal (base moulding, die, cornice, cap) and an obelisk tapering to a pyramidion, 6.5 m in all
