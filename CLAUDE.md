@@ -4380,3 +4380,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: October mushrooms
 - mushrooms.mjs: only on grass (ray onto the town's M.grass meshes), never on a grave or in the Belvedere parterre (its lawn mesh runs under the gravel and beds): a broken fairy ring of fairy-ring champignons on the bank west of the grand stair, clumps of shaggy ink caps (blackening rims) and field mushrooms in the churchyard grass, field mushrooms on the bank, fly agarics (scarlet, white warts) under the firs, ceps under the oaks and horse chestnuts. Lathed caps on stems, vertex colours, one instanced draw per species.
+
+## Cendrevoir: reeds and water lilies (headset check needed)
+- reeds.mjs: the quiet west end of the canal, where silt collects by the water gate: common reed clumps against both wharf walls (crossed alpha cards, blades, leaves and brown-purple October plumes, 1.6-2.4 m, thickest by the gate and thinning over 15 m, clumps in the gate corners), swaying with wind.mjs; rafts of water-lily pads (some yellowing) on the still water clear of the boats' lane (|z| > 2.6), bobbing a little on the GPU, a few late white flowers. Three draws.

@@ -70,6 +70,7 @@ import { makeDroppings } from './droppings.mjs';
 import { makeWebs } from './webs.mjs';
 import { makeTreefall } from './treefall.mjs';
 import { makeMushrooms } from './mushrooms.mjs';
+import { makeReeds } from './reeds.mjs';
 import { makeDay } from './daytime.mjs';
 import { makeNight } from './nightlights.mjs';
 import { makeFurniture } from './furniture.mjs';
@@ -284,6 +285,7 @@ const TREE_CROWNS = { list: [] };   // crowns of the chestnuts, oaks and apple t
 
 const FALL = makeTreefall(THREE, scene, P, TREE_CROWNS.list);   // conkers, acorns, windfall apples, plane seed balls, lime nutlets
 const SHROOMS = makeMushrooms(THREE, scene, P, M);   // a fairy ring, ink caps, field mushrooms, fly agarics, ceps
+const REEDS = makeReeds(THREE, scene, P, WIND);   // reeds and water lilies in the quiet west end of the canal
 {
   // cast-iron lamp standard (real size: 4 m to the lantern): fluted base, tapering post, crosspiece, four-sided lantern, cap and finial
   const oct = (r0, r1, h, y, n = 8) => new THREE.CylinderGeometry(r1, r0, h, n).translate(0, y + h / 2, 0);
@@ -656,7 +658,7 @@ function step(dt) {
     else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
   }
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
-  M.water.userData.u.uTime.value += dt; WIND.update(dt); VANE.update(dt); SHUT?.update(DAY.D.min); BOATS.update(dt, M.water.userData.u.uTime.value);
+  M.water.userData.u.uTime.value += dt; WIND.update(dt); VANE.update(dt); REEDS.update(dt); SHUT?.update(DAY.D.min); BOATS.update(dt, M.water.userData.u.uTime.value);
   { const WB = M.water.userData.u; BOATS.list.slice(0, 8).forEach((b, i) => { const c = Math.abs(Math.cos(b.g.rotation.y)), sn = Math.abs(Math.sin(b.g.rotation.y)), hl = b.len / 2, hb = b.beam / 2;   /* boats in the canal's mirror */
     WB.uBoat.value[i].set(b.g.position.x, b.g.position.z, c * hl + sn * hb, sn * hl + c * hb); WB.uBoatC.value[i].set(b.len > 10 ? 2.6 : b.B.kind === 'cruiser' ? 1.9 : 0.75, b.len > 10 ? 0.16 : 0.26, b.len > 10 ? 0.2 : 0.24, b.len > 10 ? 0.24 : 0.22); }); } BOATS.light(1 - 0.92 * DAY.night());
   FURN.update(dt, M.water.userData.u.uTime.value); SHOP.update(dt, PL.pos, DAY.week(), insideOf(PL.pos.x, PL.pos.z), say);
@@ -684,7 +686,7 @@ function step(dt) {
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

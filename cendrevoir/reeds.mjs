@@ -15,14 +15,14 @@ export function makeReeds(THREE, scene, P, WIND) {
   }
   const rtex = new THREE.CanvasTexture(rc); rtex.colorSpace = THREE.SRGBColorSpace; rtex.magFilter = THREE.NearestFilter;
   const rmat = new THREE.MeshLambertMaterial({ map: rtex, alphaTest: 0.4, side: THREE.DoubleSide });
-  const card = new THREE.PlaneGeometry(1.2, 2.2).translate(0, 1.1 - 0.25, 0), cards = [];
+  const card = new THREE.PlaneGeometry(0.8, 2.2).translate(0, 1.1 - 0.25, 0), cards = [];
   for (let j = 0; j < 3; j++) cards.push(card.clone().rotateY(j * Math.PI / 3).toNonIndexed());
   const rgeo = new THREE.BufferGeometry(); { const pos = [], nor = [], uv = []; for (const c of cards) { pos.push(...c.attributes.position.array); uv.push(...c.attributes.uv.array); for (let i = 0; i < c.attributes.position.count; i++) nor.push(0, 1, 0); }
     rgeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rgeo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); rgeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); }
   const reeds = [];
   for (const sd of [-1, 1]) for (let x = x0; x < x0 + 15; x += 0.55) {
     const den = 1 - (x - x0) / 15; if (H(x, sd) > 0.35 + 0.6 * den) continue;                   // thickest by the gate, thinning out
-    reeds.push({ x: x + (H(x, sd + 3) - 0.5) * 0.3, z: sd * (W - 0.25 - H(x, sd + 5) * 0.55), s: 0.8 + H(x, sd + 7) * 0.35, r: H(x, sd + 9) * 6.28 });
+    reeds.push({ x: x + (H(x, sd + 3) - 0.5) * 0.3, z: sd * (W - 0.5 - H(x, sd + 5) * 0.45), s: 0.8 + H(x, sd + 7) * 0.35, r: H(x, sd + 9) * 6.28 });
   }
   for (const [xc, zc] of [[C.gates[0][1] + 0.6, -W + 0.4], [C.gates[0][1] + 0.6, W - 0.4]]) for (let k = 0; k < 5; k++) reeds.push({ x: xc + H(k, 31) * 0.8, z: zc + (H(k, 32) - 0.5) * 0.8, s: 1 + H(k, 33) * 0.2, r: H(k, 34) * 6.28 });   // the corners by the gate
   WIND?.add(rmat, 0.5, 1.6, 0.02, 0.22, 'reed');
@@ -32,7 +32,7 @@ export function makeReeds(THREE, scene, P, WIND) {
   rim.receiveShadow = true; rim.computeBoundingSphere(); scene.add(rim);
   // lily pads: a round pad with its notch, veins; some pads yellowing; flowers as separate small cards
   const lc = document.createElement('canvas'); lc.width = 128; lc.height = 64; const l = lc.getContext('2d');
-  for (const [ox, col, vein] of [[32, '#3f6a2c', '#5a8a3e'], [96, '#8a8a3a', '#a8a050']]) {
+  for (const [ox, col, vein] of [[32, '#53853a', '#74a24e'], [96, '#8a8a3a', '#a8a050']]) {
     l.fillStyle = col; l.beginPath(); l.moveTo(ox, 32); l.arc(ox, 32, 28, 0.25, Math.PI * 2 - 0.1); l.closePath(); l.fill();
     l.strokeStyle = vein; l.lineWidth = 1; for (let k = 0; k < 12; k++) { const a = 0.4 + k * 0.48; l.beginPath(); l.moveTo(ox, 32); l.lineTo(ox + Math.cos(a) * 26, 32 + Math.sin(a) * 26); l.stroke(); }
   }
