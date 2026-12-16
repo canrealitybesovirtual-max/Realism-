@@ -30,17 +30,25 @@ export function makeFish(THREE, scene, P, boats = [], reeds = null, sfx = {}) {
         // the fish along +x of its quad: nose at 1, tail fork at 0; the tail beats with its swimming
         vec2 p = vUv; float x = p.x, beat = sin(uT * (6.0 + vD.w * 10.0) + vD.y) * (0.05 + vD.w * 0.08) * (1.0 - x) * (1.0 - x);
         float y = (p.y - 0.5) - beat;
-        float body = 0.5 * pow(max(0.0, sin(3.14159 * clamp((x - 0.12) / 0.88, 0.0, 1.0))), 0.75) * 0.32;   // spindle body seen from above
-        float tail = x < 0.2 ? smoothstep(0.2, 0.0, x) * 0.2 * (1.0 - smoothstep(0.03, 0.18, abs(abs(y) - 0.1 * (0.2 - x) * 5.0))) : 0.0;
-        float fins = smoothstep(0.62, 0.55, abs(x - 0.6)) * 0.05;                    // pectorals
-        float r = max(body + fins * step(abs(y), body + fins), 0.0), soft = 0.012 + vD.x * 0.05;   // deeper: blurrier
-        float a = max(smoothstep(r + soft, r - soft, abs(y)), tail);
+        float tb = clamp((x - 0.22) / 0.78, 0.0, 1.0);
+        float body = tb > 0.45 ? 0.135 * pow(max(0.0, 1.0 - pow((tb - 0.45) / 0.55, 2.0)), 0.35) : mix(0.058, 0.135, smoothstep(0.0, 0.45, tb));   // round head, widest a third back, a slim wrist
+        body *= step(0.2, x);
+        float lobe = x < 0.24 ? mix(0.055, 0.2, smoothstep(0.22, 0.0, x)) : 0.0, notch = x < 0.24 ? 0.16 * smoothstep(0.17, 0.0, x) : 0.0;   // the forked tail
+        float soft = 0.01 + vD.x * 0.04, ay = abs(y);
+        float aBody = smoothstep(body + soft, body - soft, ay) * step(0.2, x);
+        float aTail = x < 0.24 && x > 0.0 ? smoothstep(lobe + soft, lobe - soft, ay) * smoothstep(notch - soft, notch + soft, ay + 0.01 * (1.0 - step(0.06, x))) : 0.0;
+        float fin = (x > 0.6 && x < 0.74) ? smoothstep(0.05, 0.0, abs(ay - body - 0.03 * sin((x - 0.6) / 0.14 * 3.14159))) * 0.55 : 0.0;   // pectoral fins, pale
+        float a = max(max(aBody, aTail * 0.85), fin);
         if (a < 0.02) discard;
-        float depth = vD.x, vis = (0.25 + 0.75 * vV) * exp(-depth * 3.2) * (0.6 + 0.4 * uLight);
-        vec3 c = mix(vC.rgb, vec3(0.08, 0.11, 0.1), clamp(depth * 2.0, 0.0, 0.8));
-        c += vec3(0.75, 0.78, 0.8) * vD.z * smoothstep(0.2, 0.0, abs(y)) * uLight;       // a roach turning: a silver flash
-        float back = smoothstep(0.08, 0.0, abs(y)) * 0.4; c *= 1.0 - back;               // the darker back line
-        gl_FragColor = vec4(c, a * 0.78 * vis);
+        float depth = vD.x, vis = (0.35 + 0.65 * vV) * exp(-depth * 2.6) * (0.65 + 0.35 * uLight);
+        float flank = body > 0.0 ? smoothstep(0.35, 1.0, ay / max(body, 0.001)) : 0.0;
+        vec3 c = mix(vC.rgb * 1.25, vec3(0.42, 0.47, 0.42), flank * 0.7);          // dark back, silvery-olive flanks
+        c = mix(c, vec3(0.55, 0.56, 0.5), max(fin * 1.6, aTail * 0.25));
+        c *= 1.0 - 0.45 * smoothstep(0.03, 0.0, ay) * aBody;                          // the dark line of the back
+        c *= 1.0 - 0.8 * smoothstep(0.022, 0.012, length(vec2(x - 0.9, ay - 0.075)));   // eyes
+        c = mix(c, vec3(0.1, 0.14, 0.13), clamp(depth * 1.6, 0.0, 0.7));
+        c += vec3(0.8, 0.82, 0.84) * vD.z * (1.0 - flank * 0.3) * aBody * uLight;  // a roach turning: a silver flash
+        gl_FragColor = vec4(c, a * 0.9 * vis);
       }`,
   }), F.length);
   geo.setAttribute('aD', new THREE.InstancedBufferAttribute(aD, 4)); geo.setAttribute('aC', new THREE.InstancedBufferAttribute(aC, 4));
