@@ -447,6 +447,7 @@ const kcc = world.createCharacterController(0.02);
 kcc.setUp({ x: 0, y: 1, z: 0 }); kcc.enableAutostep(0.3, 0.15, true); kcc.enableSnapToGround(0.35);
 kcc.setMaxSlopeClimbAngle(32 * Math.PI / 180); kcc.setMinSlopeSlideAngle(40 * Math.PI / 180); kcc.setSlideEnabled(true);
 function teleport(x, z, yaw = PL.yaw, y = null) {
+  if (PL.sit) { PL.sit = null; PL.eye = 1.65; pcol.setEnabled(true); }   // a jump to a place stands you up
   const yy = y ?? Math.max(P.terrainY(x, z), 0) + 0.25;
   PL.pos.set(x, yy, z); PL.vy = 0; PL.yaw = yaw; PL.pitch = 0;
   body.setTranslation({ x, y: yy, z }, true); body.setNextKinematicTranslation({ x, y: yy, z });
@@ -472,13 +473,16 @@ function whereIs(x, z, y) {
   if (Math.abs(z) < P.CANAL.wharf && x > P.CANAL.wharfX[1]) return 'The lock';
   return 'Cendrevoir-sur-Val';
 }
-let lastDoor = null, lastBoat = false, lastPost = null;
+let lastDoor = null, lastBoat = false, lastPost = null, lastBench = false;
 function nearDoor() {
   if (ROW?.R.on) { const e = !!ROW.exitPoint(); if (e !== lastBoat) { lastBoat = e; if (e) say(renderer.xr.isPresenting ? 'Alongside the wharf (trigger: step out)' : 'Alongside the wharf (E: step out)'); } return; }
   const lp = LOCK.nearPost(PL.pos); if (lp !== lastPost) { lastPost = lp; if (lp) { say((lp === 'up' ? 'Lock control post, upper gates' : 'Lock control post, lower gates') + (renderer.xr.isPresenting ? ' (trigger: work the lock)' : ' (E: work the lock)')); lastDoor = null; } }
   if (lp) return;
   const cb = !!ROW?.canBoard(PL.pos); if (cb !== lastBoat) { lastBoat = cb; if (cb) { say('Hire rowboat No 2' + (renderer.xr.isPresenting ? ' (trigger: step in and row)' : ' (E: step in and row)')); lastDoor = null; } }
   if (cb) return;
+  if (PL.sit) return;
+  const bn = !!nearBench() && !nearLeaf(1.4); if (bn !== lastBench) { lastBench = bn; if (bn) { say(renderer.xr.isPresenting ? 'Bench (trigger: sit down)' : 'Bench (E: sit down)'); lastDoor = null; } }
+  if (bn) return;
   let best = null, bd = 3.2;
   for (const d of DOORS) {
     const dy = (d.level === 'wharf' ? P.CANAL.yWharf : 0) - PL.pos.y; if (Math.abs(dy) > 1.5) continue;
@@ -493,11 +497,13 @@ function use() {
     const e = ROW.leave(); if (!e) { say('Row alongside a wharf to step out'); return; }
     PL.eye = 1.65; e[0] = freeSpot(e[0], e[1], P.CANAL.yWharf + 0.05); teleport(e[0], e[1], renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, P.CANAL.yWharf + 0.05); say('Back on the wharf'); return;   // in VR the view keeps its heading
   }
+  if (PL.sit) { standUp(); return; }
   const lp = LOCK.nearPost(PL.pos); if (lp) { say(LOCK.press(lp)); return; }
   if (SHOP.S.open) { say(SHOP.buy()); return; }
   const kp = SHOP.nearKeeper(PL.pos); if (kp && SHOP.S.inside === kp) { SHOP.openPanel(kp); return; }
   if (ROW?.canBoard(PL.pos) && !SHOP.S.hired) { say('Hire a boat first at the Location de barques (1 hour 15,00 \u20ac)'); return; }
   if (ROW?.canBoard(PL.pos)) { ROW.board(); PL.eye = ROW.boat.F - 0.14 + 0.82; PL.yaw = ROW.boat.yaw + Math.PI / 2; PL.pitch = -0.1; say(renderer.xr.isPresenting ? 'Left stick: row and turn · trigger alongside a wharf: step out' : 'W / S row · A / D turn · E alongside a wharf: step out'); return; }
+  const bn = nearBench(); if (bn && !nearLeaf(1.4)) { sitDown(bn); return; }
   const D = nearLeaf(); if (D) { if (D.want === 0 && !SHOP.doorOK(D.L.door, DAY.week(), PL.pos)) { say(SHOP.closedMsg(D.L.door, DAY.week())); return; } toggleLeaf(D); }
 }
 // ---------------------------------------------------------------- input: computer
@@ -599,6 +605,19 @@ function freeSpot(x, z, y) {
   for (const k of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2]) { let hit = false; world.intersectionsWithShape({ x: x + k, y: y + 0.84, z }, _rot, _cap, () => { hit = true; return false; }, undefined, undefined, pcol); if (!hit) return x + k; }
   return x;
 }
+// ---------------------------------------------------------------- sitting on a bench: E near one sits you on its seat facing its way; any move stands you up
+const benchSeat = b => ({ x: b.p[0] + b.face[0] * 0.04, z: b.p[1] + b.face[1] * 0.04, y: b.y ?? 0, yaw: Math.atan2(-b.face[0], -b.face[1]) });
+function nearBench(r = 1.1) { let best = null, bd = r; for (const b of P.BENCHES) { const s = benchSeat(b); if (Math.abs(PL.pos.y - s.y) > 1) continue; const d = Math.hypot(s.x - PL.pos.x, s.z - PL.pos.z); if (d < bd) { bd = d; best = b; } } return best; }
+function sitDown(b) {
+  const s = benchSeat(b); PL.sit = { b, s, drop: 0 }; PL.eye = 1.18; PL.yaw = s.yaw; PL.pitch = -0.05;
+  PL.pos.set(s.x, s.y, s.z); body.setTranslation(PL.pos, true); body.setNextKinematicTranslation(PL.pos); pcol.setEnabled(false);
+  if (renderer.xr.isPresenting) { headW(head); const a = s.yaw - rig.rotation.y; rig.position.sub(head).applyAxisAngle(yUp, a).add(head); rig.rotation.y += a; headW(head); PL.sit.drop = head.y - rig.position.y > 1.35 ? 0.42 : 0; }   // a standing player is lowered to a seated head height
+  say(renderer.xr.isPresenting ? 'Sitting on the bench (stick: stand up)' : 'Sitting on the bench (W / E: stand up · T: let time pass)');
+}
+function standUp() {
+  const b = PL.sit.b, s = PL.sit.s; PL.sit = null; PL.eye = 1.65; pcol.setEnabled(true);
+  teleport(s.x + b.face[0] * 0.75, s.z + b.face[1] * 0.75, renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, s.y + 0.05);
+}
 function audioOn() { try { actx ??= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); VIBES.audio(actx); WEATHER.audio(actx); } catch { } }
 const clock = new THREE.Clock(); let fpsT = 0, fpsN = 0, fps = 0;
 const wish = new THREE.Vector3(), head = new THREE.Vector3(), headQ = new THREE.Quaternion(), eul = new THREE.Euler(), desired = new THREE.Vector3();
@@ -641,7 +660,13 @@ function step(dt) {
   }
   if (wish.lengthSq() > 1) wish.normalize();
   let grounded = false;
-  if (ROW?.R.on) {                                     // rowing: the boat carries you; you turn with it
+  if (PL.sit && wish.lengthSq() > 0.04) standUp();
+  if (PL.sit) {                                        // seated: the body stays on the seat; look about freely
+    stepLeaves(dt); grounded = true;
+    PL.pos.set(PL.sit.s.x, PL.sit.s.y, PL.sit.s.z); body.setNextKinematicTranslation(PL.pos); world.step();
+    if (xr) { headW(head); rig.position.x += PL.pos.x - head.x; rig.position.z += PL.pos.z - head.z; rig.position.y = PL.pos.y - PL.sit.drop; }
+    else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
+  } else if (ROW?.R.on) {                                     // rowing: the boat carries you; you turn with it
     stepLeaves(dt);
     const dy = ROW.update(dt, rowF, rowR); PL.yaw += dy;
     if (xr && dy) { headW(head); rig.position.sub(head).applyAxisAngle(yUp, dy).add(head); rig.rotation.y += dy; }
@@ -695,7 +720,7 @@ function step(dt) {
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>
