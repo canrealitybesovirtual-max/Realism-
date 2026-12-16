@@ -204,7 +204,7 @@ export function buildInterior(A, cols, I, S, H) {
       const CU = C(I.curtain), yr = Math.min(yc - 0.12, o.y1 + 0.2), zc = dF + 0.07;
       box(ID, 'i_plain', o.s0 - 0.42, o.s1 + 0.42, yr - 0.012, yr + 0.012, zc - 0.012, zc + 0.012, BRASS, 'tbZ');
       for (const x of [o.s0 - 0.45, o.s1 + 0.42]) box(ID, 'i_plain', x, x + 0.03, yr - 0.025, yr + 0.025, zc - 0.025, zc + 0.025, BRASS, 'tbZxX');
-      for (const sg of [-1, 1]) { const xa = sg < 0 ? o.s0 - 0.4 : o.s1 - 0.06, xb = sg < 0 ? o.s0 + 0.06 : o.s1 + 0.4, nf = 6;
+      for (const sg of [-1, 1]) { const xa = sg < 0 ? o.s0 - 0.36 : o.s1 - 0.16, xb = sg < 0 ? o.s0 + 0.16 : o.s1 + 0.36, nf = 6;
         for (let k = 0; k < nf; k++) { const u0 = xa + (xb - xa) * k / nf, u1 = xa + (xb - xa) * (k + 1) / nf, z0 = zc + (k % 2 ? 0.035 : -0.005), z1 = zc + (k % 2 ? -0.005 : 0.035), sh = k % 2 ? 0.86 : 1;
           quad('i_plain', W(u0, 0.02, z0), W(u0, yr - 0.02, z0), W(u1, yr - 0.02, z1), W(u1, 0.02, z1), mulc(CU, sh), face);
           quad('i_plain', W(u1, 0.02, z1), W(u1, yr - 0.02, z1), W(u0, yr - 0.02, z0), W(u0, 0.02, z0), mulc(CU, sh * 0.75), dir(0, 0, -1)); }
@@ -1321,6 +1321,21 @@ export function buildInterior(A, cols, I, S, H) {
       const R = C(it.col ?? '#8a3a2e'), y = 0.006, b = 0.16;
       box(T, 'i_plain', -w2, w2, 0, y, z0, z1, mulc(R, 0.45), 't');
       box(T, 'i_plain', -w2 + b, w2 - b, y, y + 0.002, z0 + b, z1 - b, R, 't');
+      const C2 = C(it.c2 ?? '#d8b878'), C3 = C(it.c3 ?? '#2e3a58');
+      if (it.pat === 1) {                                                   // a rag rug: woven bands across, fringed ends
+        const nb = 9; for (let k = 0; k < nb; k++) { const za = z0 + b + (z1 - z0 - 2 * b) * k / nb, zb = z0 + b + (z1 - z0 - 2 * b) * (k + 0.55) / nb; box(T, 'i_plain', -w2 + b, w2 - b, y + 0.002, y + 0.003, za, zb, [C2, C3, mulc(R, 1.3)][k % 3], 't'); }
+        for (const z of [z0, z1]) for (let x = -w2 + 0.03; x < w2 - 0.02; x += 0.06) box(T, 'i_plain', x, x + 0.015, 0, 0.004, z - (z === z0 ? 0.06 : 0), z + (z === z1 ? 0.06 : 0), mulc(C2, 0.9), 't');
+        return; }
+      if (it.pat === 2) {                                                   // a Kelsch-style check of two colours
+        const nx = Math.max(3, Math.round((w2 - b) / 0.14)), nz = Math.max(3, Math.round((z1 - z0 - 2 * b) / 0.28));
+        for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) if ((i + j) % 2) box(T, 'i_plain', -w2 + b + (2 * (w2 - b)) * i / nx, -w2 + b + (2 * (w2 - b)) * (i + 1) / nx, y + 0.002, y + 0.003, z0 + b + (z1 - z0 - 2 * b) * j / nz, z0 + b + (z1 - z0 - 2 * b) * (j + 1) / nz, C3, 't');
+        return; }
+      if (it.pat === 3) {                                                   // one big central medallion in a field, corner spandrels
+        const mr = Math.min(w2 - b, (z1 - z0) / 2 - b) * 0.55, zm = (z0 + z1) / 2;
+        box({ ...loc(T, 0, zm, Math.PI / 4), a: T.a + Math.PI / 4 }, 'i_plain', -mr, mr, y + 0.002, y + 0.004, -mr, mr, C2, 't');
+        box({ ...loc(T, 0, zm, Math.PI / 4), a: T.a + Math.PI / 4 }, 'i_plain', -mr * 0.55, mr * 0.55, y + 0.004, y + 0.005, -mr * 0.55, mr * 0.55, C3, 't');
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(T, 'i_plain', sx < 0 ? -w2 + b : w2 - b - 0.3, sx < 0 ? -w2 + b + 0.3 : w2 - b, y + 0.002, y + 0.003, sz < 0 ? z0 + b : z1 - b - 0.22, sz < 0 ? z0 + b + 0.22 : z1 - b, C3, 't');
+        return; }
       for (let k = 0; k < 5; k++) { const x = -w2 + b + (k + 0.5) * (2 * (w2 - b)) / 5;                           // medallions
         box({ ...loc(T, x, 0, Math.PI / 4), a: T.a + Math.PI / 4 }, 'i_plain', -0.16, 0.16, y + 0.002, y + 0.004, -0.16, 0.16, C(k % 2 ? '#d8b878' : '#2e3a58'), 't'); }
       box(T, 'i_plain', -w2 + b + 0.05, w2 - b - 0.05, y + 0.002, y + 0.003, z0 + b + 0.05, z0 + b + 0.09, C('#d8b878'), 't');
@@ -1597,6 +1612,22 @@ export function buildInterior(A, cols, I, S, H) {
       cyl(T, 'i_plain', 0.04, 0, 0.088, 0.138, h + 0.26, h + 0.262, 10, C('#fff4d8'), 'b');
       box({ ...T, a: T.a + 0.3 }, 'i_plain', -0.12, -0.0, h, h + 0.035, -0.08, 0.06, C(it.book ?? '#6a2a2a'), 'tzZxX');
       colT(T, -w2, w2, 0, h + 0.44, -w2, w2, 'side table');
+    }
+    // ---- a chest of drawers (commode): three drawers with brass knobs, a moulded top, a swing mirror, a jug and bowl or a vase
+    function commode(it, T, w2, z0, z1) {
+      const D = it.col ? C(it.col) : mulc(OAK, 0.85), h = it.h ?? 0.85;
+      for (const x of [-w2 + 0.05, w2 - 0.05]) for (const z of [z0 + 0.05, z1 - 0.05]) box(T, 'i_plain', x - 0.03, x + 0.03, 0, 0.1, z - 0.03, z + 0.03, mulc(D, 0.8), 'xXzZ');
+      box(T, 'i_plain', -w2, w2, 0.1, h - 0.03, z0 + 0.02, z1, D, 'xXz');
+      box(T, 'i_plain', -w2 - 0.02, w2 + 0.02, h - 0.03, h, z0, z1 + 0.0, mulc(D, 1.12), 'tzxX');
+      for (let k = 0; k < 3; k++) { const ya = 0.14 + (h - 0.2) * k / 3, yb = 0.14 + (h - 0.2) * (k + 1) / 3 - 0.025;
+        box(T, 'i_plain', -w2 + 0.04, w2 - 0.04, ya, yb, z0 + 0.008, z0 + 0.02, mulc(D, 1.06), 'z');
+        for (const x of [-w2 * 0.5, w2 * 0.5]) box(T, 'i_plain', x - 0.015, x + 0.015, (ya + yb) / 2 - 0.015, (ya + yb) / 2 + 0.015, z0 - 0.006, z0 + 0.008, BRASS, 'ztbxX'); }
+      if (it.mirror !== false) { box(T, 'i_plain', -0.24, 0.24, h, h + 0.04, z1 - 0.16, z1 - 0.06, mulc(D, 0.9), 'tzZxX');
+        for (const x of [-0.25, 0.25]) box(T, 'i_plain', x - 0.015, x + 0.015, h + 0.04, h + 0.5, z1 - 0.12, z1 - 0.09, mulc(D, 0.9), 'zZxX');
+        box(T, 'i_plain', -0.22, 0.22, h + 0.1, h + 0.52, z1 - 0.115, z1 - 0.095, mulc(D, 0.95), 'zZxXtb');
+        box(T, 'i_plain', -0.19, 0.19, h + 0.13, h + 0.49, z1 - 0.12, z1 - 0.115, C('#b8c4c8'), 'z'); }
+      const J = C(it.jug ?? '#efe9dc'); cyl(T, 'i_plain', -w2 + 0.22, (z0 + z1) / 2, 0.16, 0.1, h, h + 0.07, 10, J, 't'); cyl(T, 'i_plain', -w2 + 0.22, (z0 + z1) / 2, 0.06, 0.08, h + 0.02, h + 0.26, 8, J, 't');
+      colT(T, -w2, w2, 0, h, z0, z1, 'commode');
     }
     function armoire(it, T, w2, z0, z1) {
       const D = it.col ? C(it.col) : mulc(OAK, 0.82), h = it.h ?? 2.1;
@@ -2451,7 +2482,7 @@ export function buildInterior(A, cols, I, S, H) {
     // build the items (after the helpers above are set)
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven, rail, mannequin, rockinghorse, bikes, sewing, washers, potwheel, kiln, camera, backdrop, flagstand, partition, blackboard, schooldesks, estrade, kachelofen, eckbank, bed, armoire, sidetable })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
+      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven, rail, mannequin, rockinghorse, bikes, sewing, washers, potwheel, kiln, camera, backdrop, flagstand, partition, blackboard, schooldesks, estrade, kachelofen, eckbank, bed, armoire, sidetable, commode })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;
