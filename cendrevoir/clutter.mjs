@@ -5,6 +5,21 @@
 // - Posters on blank wall: concerts, the wine fair, the cinema, a lost cat, the municipal elections; weathered and
 //   torn at the corners, never across a window or a door.
 // Every repeated thing is instanced with its own size, turn and colour so no two read as clones.
+// parasols open and close with the terrace: wound up over ~2.5 s, the furled one hidden once the canopy is out
+function terraceTick(TER, dt, isOpen, night) {
+  if (!TER.canopy) return;
+  let dirty = false;
+  for (let i = 0; i < TER.tables.length; i++) { const t = TER.tables[i], want = isOpen(t.shop) && night < 0.4 ? 1 : 0;
+    if (t.k === want) continue; t.k = want > t.k ? Math.min(1, t.k + dt * 0.4) : Math.max(0, t.k - dt * 0.4); dirty = true;
+    const e = t.k * t.k * (3 - 2 * t.k), a = t.yaw + Math.PI / 8, c = Math.cos(a), s = Math.sin(a);
+    const r = Math.max(0.0001, e), y0 = t.y - (1 - e) * 0.25;                      // the canopy runs up the pole as it opens
+    const set = (im, sx, sy) => { im.instanceMatrix.array.set([c * sx, 0, -s * sx, 0, 0, sy, 0, 0, s * sx, 0, c * sx, 0, t.x, y0, t.z, 1], i * 16); };
+    set(TER.canopy, r, 1); set(TER.ribs, r, 1);
+    const f = TER.furl.instanceMatrix.array, fa = t.yaw, fc = Math.cos(fa), fs = Math.sin(fa), k = e < 0.15 ? 1 : 0;
+    f.set([fc * k, 0, -fs * k, 0, 0, k, 0, 0, fs * k, 0, fc * k, 0, t.x, t.y, t.z, 1], i * 16);
+  }
+  if (dirty) { TER.canopy.instanceMatrix.needsUpdate = TER.ribs.instanceMatrix.needsUpdate = TER.furl.instanceMatrix.needsUpdate = true; }
+}
 export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   const hs = (a, b) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), cc = new THREE.Color();
@@ -558,12 +573,20 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   inst(pkG, new THREE.MeshLambertMaterial({ vertexColors: true }), pumpkins, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(t.r * (t.sq ? 0.8 : 1), t.r * (t.sq ? 1.6 : 1), t.r * (t.sq ? 0.8 : 1)); },
     (t, c) => c.set(t.c).multiplyScalar(0.9 + hs(t.x, 2) * 0.2));
 
-  // ------------------------------------------------ furled parasols through the cafe and brasserie terrace tables (October: closed)
+  // ------------------------------------------------ parasols through the cafe and brasserie terrace tables: open while the cafe is open by day, furled otherwise
+  const TER = { tables: [] };
   const tables = (P.PROPS ?? []).filter(pp => /table/.test(pp.m)).map((pp, i) => ({ x: pp.p[0], z: pp.p[1], y: P.terrainY(pp.p[0], pp.p[1]) + (pp.y ?? 0), c: pp.p[1] > 0 ? '#7a2630' : '#e4dcc8', yaw: hs(i, 3) * 6.28 }));
   if (tables.length) {
     const furl = new THREE.CylinderGeometry(0.035, 0.13, 1.15, 8, 3); { const p = furl.attributes.position; for (let i = 0; i < p.count; i++) { const a = Math.atan2(p.getZ(i), p.getX(i)), k = 1 + 0.18 * Math.max(0, Math.sin(a * 8)); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); } }   // the folded panels
     furl.translate(0, 1.95, 0); furl.computeVertexNormals();
-    inst(furl.toNonIndexed(), lam(0xffffff), tables, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(1); }, (t, c) => c.set(t.c));
+    TER.furl = inst(furl.toNonIndexed(), lam(0xffffff), tables, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(1); }, (t, c) => c.set(t.c));
+    // the open canopy: eight panels in a shallow pyramid (2.7 m across, edge at 2.25 m), a scalloped valance, ribs under it
+    const can = mergeGeometries([new THREE.ConeGeometry(1.35, 0.4, 8, 1, true).translate(0, 2.45, 0), new THREE.CylinderGeometry(1.35, 1.35, 0.15, 8, 1, true).translate(0, 2.175, 0)].map(g => g.toNonIndexed()));
+    TER.canopy = inst(can, new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }), tables, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw + Math.PI / 8); ss.set(0, 1, 0); }, (t, c) => c.set(t.c));
+    const ribs = []; for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ribs.push(new THREE.CylinderGeometry(0.008, 0.008, 1.36, 3).rotateZ(Math.PI / 2 - 0.29).translate(0.66, 2.43, 0).rotateY(a).toNonIndexed(), new THREE.CylinderGeometry(0.006, 0.006, 0.7, 3).rotateZ(Math.PI / 2 - 0.62).translate(0.3, 2.07, 0).rotateY(a).toNonIndexed()); }
+    TER.ribs = inst(mergeGeometries(ribs), lam(0x6e5a44), tables, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw + Math.PI / 8); ss.set(0, 1, 0); }, null);
+    TER.canopy.frustumCulled = TER.ribs.frustumCulled = false;
+    TER.tables = tables.map(t => ({ ...t, shop: t.z > 0 ? 'brasserie' : 'cafe', k: 0 }));
     const pole = mergeGeometries([new THREE.CylinderGeometry(0.02, 0.02, 2.62, 6).translate(0, 1.31, 0), new THREE.CylinderGeometry(0.03, 0.01, 0.12, 6).translate(0, 2.68, 0), new THREE.TorusGeometry(0.04, 0.012, 4, 8).rotateX(Math.PI / 2).translate(0, 1.6, 0)].map(g => g.toNonIndexed()));
     inst(pole, lam(0x6e5a44), tables, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.identity(); ss.setScalar(1); }, null);
   }
@@ -643,5 +666,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     const sm = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: sTex, side: THREE.DoubleSide })); sm.castShadow = true; scene.add(sm);
     inst(new THREE.BoxGeometry(0.05, 0.12, 0.17), lam(0x1c1c1e), cPos, (t, pp, qq, ss) => { pp.set(t[0], t[1], t[2]); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -t[3]); ss.setScalar(1); }, null);   // the clamp on the post
   }
-  return { consoles: consoles.length, conList: consoles.slice(0, 10).map(c => [+c.f[0].toFixed(1), +c.f[1].toFixed(1)]), pumpkins: pumpkins.length, pkList: pumpkins.slice(0, 8).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), ivy, signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, grateList: grates, potAll: pots, pkAll: pumpkins, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  return { consoles: consoles.length, conList: consoles.slice(0, 10).map(c => [+c.f[0].toFixed(1), +c.f[1].toFixed(1)]), pumpkins: pumpkins.length, pkList: pumpkins.slice(0, 8).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), ivy, signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, terrace: (dt, isOpen, night) => terraceTick(TER, dt, isOpen, night), parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, grateList: grates, potAll: pots, pkAll: pumpkins, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }

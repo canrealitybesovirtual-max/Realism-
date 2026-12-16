@@ -581,6 +581,7 @@ export function buildHouses(A, cols, plots, doors, H) {
         }
       }
       // ---- chimneys with a cap and two clay pots
+      const chimAB = [];
       if (!plain) {
         const nC = 2 * p.hw >= 10 && roofT === 'gable' ? 2 : 1, side = r() < 0.5 ? -1 : 1;
         const stackMat = p.style === 'canal' || wall === 'brick' ? 'brick' : p.style === 'cottage' || wall === 'stone' ? 'stone' : 'plaster';
@@ -594,8 +595,11 @@ export function buildHouses(A, cols, plots, doors, H) {
           H.obox(A, 'stone', c0[0], c0[2], p.ux, p.uz, 0.36, 0.42, top, top + 0.07, C('#8d8a83'), 'tbnsew');
           for (const sg of [-1, 1]) { const q = Fp.W(a + sg * 0.14, b, 0); H.cyl(A, 'stone', q[0], q[2], 0.085, top + 0.07, top + 0.42, 6, C('#a35a3c')); }
           H.chimneys?.push([c0[0], top + 0.42, c0[2]]);                              // the stack's top, for the game's smoke
+          chimAB.push([a, b, top]);
         }
       }
+      // what rooftop.mjs needs: the roof's frame, eave lines and slopes (no random draws here)
+      H.roofs?.push({ id: p.id, style: p.style, type: roofT, c: [p.cx, p.cz], u: [p.ux, p.uz], v: [nx * fsg, nz * fsg], e, tv, tan: tanE, rise, rect: [-p.hw, p.hw, -B0, B1], ext: R.ext.slice(), chim: chimAB });
     }
     // oriel, turret, gate (landmarks)
     if (lm?.oriel) {
