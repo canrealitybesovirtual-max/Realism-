@@ -5,13 +5,13 @@
 // and records them in T.shutters (frame, leaf span, hinge, times).
 export function makeShutters(THREE, scene, T, map) {
   const list = T.shutters ?? []; if (!list.length) return null;
-  const AT = 256, CELL = [160, 0, 32, 96];                                   // kit.mjs's 'shutter' atlas cell (32 px a metre)
+  const AT = 256, CELL0 = [160, 0, 32, 96];                                   // kit.mjs's 'shutter' atlas cell (32 px a metre)
   const pos = [], nrm = [], uv = [], col = [], aH = [], aR = [], aT = [];
   const push = (p, n, u, L, c) => { pos.push(...p); nrm.push(...n); uv.push(...u); col.push(...c); aH.push(L.hx, L.hz, L.rx, L.rz); aR.push(L.nx, L.nz, L.sg, L.dh); aT.push(L.tc, L.to); };
   for (const S of list) {
     const W = (s, y, d) => [S.o[0] + S.r[0] * s + S.n[0] * d, y, S.o[1] + S.r[1] * s + S.n[1] * d];
     const hp = W(S.sh, 0, S.dh), L = { hx: hp[0], hz: hp[2], rx: S.r[0], rz: S.r[1], nx: S.n[0], nz: S.n[1], sg: S.sg, dh: 0, tc: S.tc + (S.sg > 0 ? 0.35 : 0), to: S.to + (S.sg > 0 ? 0.3 : 0) };
-    const w = S.s1 - S.s0, h = S.y1 - S.y0, u0 = CELL[0] / AT, u1 = (CELL[0] + Math.min(w * 32, CELL[2])) / AT, v0 = 1 - (CELL[1] + CELL[3]) / AT, v1 = v0 + Math.min(h * 32, CELL[3]) / AT;
+    const CELL = S.cell ?? CELL0, w = S.s1 - S.s0, h = S.y1 - S.y0, u0 = CELL[0] / AT, u1 = (CELL[0] + Math.min(w * 32, CELL[2])) / AT, v0 = 1 - (CELL[1] + CELL[3]) / AT, v1 = v0 + Math.min(h * 32, CELL[3]) / AT;
     const N = [S.n[0], 0, S.n[1]], Nb = [-S.n[0], 0, -S.n[1]], R = [S.r[0], 0, S.r[1]], Rb = [-S.r[0], 0, -S.r[1]], c = S.col;
     const quad = (a, b, cc, e, n, uvq) => { for (const [p, u] of [[a, uvq[0]], [b, uvq[1]], [cc, uvq[2]], [a, uvq[0]], [cc, uvq[2]], [e, uvq[3]]]) push(p, n, u, L, c); };
     const U = [[u0, v0], [u0, v1], [u1, v1], [u1, v0]], E = [[u0, v0], [u0, v1], [u0 + 1 / AT, v1], [u0 + 1 / AT, v0]];
@@ -32,6 +32,7 @@ export function makeShutters(THREE, scene, T, map) {
   const mat = new THREE.MeshLambertMaterial({ map, vertexColors: true });
   mat.onBeforeCompile = sh => {
     sh.uniforms.uMin = U.uMin;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nif (abs(sampledDiffuseColor.a - 0.941) < 0.012) diffuseColor.rgb = sampledDiffuseColor.rgb;   // bare wood: not tinted');
     const rot = `float m = uMin, c = max(smoothstep(aT.x, aT.x + 1.0, m), 1.0 - smoothstep(aT.y, aT.y + 1.0, m)); float ph = aR.z * 3.14159265 * c, cs = cos(ph), sn = sin(ph);
       vec2 rr = aH.zw, nn = aR.xy;`;
     sh.vertexShader = 'uniform float uMin; attribute vec4 aH, aR; attribute vec2 aT;\n' + sh.vertexShader
@@ -40,7 +41,7 @@ export function makeShutters(THREE, scene, T, map) {
       .replace('#include <begin_vertex>', `#include <begin_vertex>
       { ${rot} vec2 d = transformed.xz - aH.xy; float a = dot(d, rr), b = dot(d, nn); transformed.xz = aH.xy + rr * (a * cs - b * sn) + nn * (a * sn + b * cs); }`);
   };
-  mat.customProgramCacheKey = () => 'shutters1';
+  mat.customProgramCacheKey = () => 'shutters2';
   const mesh = new THREE.Mesh(g, mat); mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.name = 'shutters'; scene.add(mesh);
   return { mesh, U, count: list.length, update(min) { U.uMin.value = min; } };
 }

@@ -13,8 +13,9 @@ const shutHash = str => { let x = 2166136261; for (let i = 0; i < str.length; i+
 const AT = 256, CELL = { pane: [0, 0, 64, 96], door: [64, 0, 64, 96], paint: [128, 0, 32, 96], shutter: [160, 0, 32, 96],
   grille: [192, 0, 64, 48], flower: [192, 48, 64, 32], pot: [192, 80, 64, 16],
   // whole windows and doors (frame, glazing bars, panels drawn in), stretched over the opening
-  winFr3: [0, 96, 36, 64], winFr4: [36, 96, 38, 74], winSash: [74, 96, 34, 66], winMul: [108, 96, 40, 34], winAtt: [148, 96, 26, 37], doorPan: [174, 96, 36, 88], doorPlank: [210, 96, 32, 68] };
-const SHUTTER = ['#566b4c', '#4b6375', '#7a3f35', '#6e6046', '#5b5f63', '#8b6f45', '#5f7c74'];
+  winFr3: [0, 96, 36, 64], winFr4: [36, 96, 38, 74], winSash: [74, 96, 34, 66], winMul: [108, 96, 40, 34], winAtt: [148, 96, 26, 37], doorPan: [174, 96, 36, 88], doorPlank: [210, 96, 32, 68],
+  sh0: [0, 184, 32, 72], sh1: [32, 184, 32, 72], sh2: [64, 184, 32, 72], sh3: [96, 184, 32, 72], sh4: [128, 184, 32, 72], sh5: [160, 184, 32, 72], sh6: [192, 184, 32, 72], sh7: [224, 184, 32, 72] };   // shutter leaves: louvred / plank / half-panel, fresh to peeled
+const SHUTTER = ['#566b4c', '#4b6375', '#7a3f35', '#6e6046', '#5b5f63', '#8b6f45', '#5f7c74', '#8aa3b5', '#a3b48e', '#c49a4a', '#3e5c6e', '#9b5a3c', '#c8c2b2', '#6f8f6a'];   // Alsace: sage, blue-grey, oxblood, ochre, pale blue, off-white
 const DOORCOL = ['#3f5a4e', '#4a3f35', '#5a2f2a', '#2f4458', '#3b3b3b', '#6b4e2e', '#55463a'];
 const FASCIA = ['#2f4a3e', '#5a2a2a', '#26364a', '#2b2b2b', '#6a5433', '#45523a'];
 const TIMBER = ['#3b2a1e', '#4a2a22', '#3c3f44', '#432f22'];
@@ -361,16 +362,20 @@ export function buildHouses(A, cols, plots, doors, H) {
           }
           // shutters, folded back against the wall
           if (hasShutters && !h.french && h.kind === 'win' && !attic) {
+            // this house's shutters: louvred, plank or half-panel; painted this year, a few years back, or long ago (faded, peeling)
+            const ag = shutHash(p.id + 'age'), ks = shutHash(p.id + 'kind'), set = ks < 0.55 ? [0, 1, 2] : ks < 0.8 ? [3, 4, 7] : [5, 6, 6];
+            const shCell = 'sh' + set[ag < 0.36 ? 0 : ag < 0.76 ? 1 : 2], fade = ag < 0.36 ? 0 : ag < 0.76 ? 0.18 : 0.4;
+            const shCol = shutterCol.map((v, i) => v + ([0.62, 0.61, 0.58][i] - v) * fade);
             const gap = (K.dress === 'surround' && !timber) ? 0.15 : timber ? 0.17 : 0.03, sw = (h.s1 - h.s0) / 2 + 0.02;
             const hs = shutHash(p.id + ':' + Math.round(h.s0 * 10) + ':' + Math.round(h.y0 * 10)), hp = shutHash(p.id);
             if (H.shutters && hp < 0.42 && hs < 0.88) {          // this house closes its shutters at dusk (shutters.mjs swings them on hinges)
               const tc = 1160 + shutHash(p.id + 'c') * 130 + hs * 6, to = 435 + shutHash(p.id + 'o') * 105 + hs * 8;
-              const leaf = (a0, a1, sh, sg, dh) => H.shutters.push({ o: F.o, r: F.r, n: F.n, s0: a0, s1: a1, y0: h.y0 - 0.01, y1: h.y1 + 0.01, d0: d + 0.005, d1: d + 0.04, sh, dh, sg, col: shutterCol, tc, to });
+              const leaf = (a0, a1, sh, sg, dh) => H.shutters.push({ o: F.o, r: F.r, n: F.n, s0: a0, s1: a1, y0: h.y0 - 0.01, y1: h.y1 + 0.01, d0: d + 0.005, d1: d + 0.04, sh, dh, sg, col: shCol, cell: CELL[shCell], tc, to });
               leaf(h.s0 - gap - sw, h.s0 - gap, h.s0 - gap / 2, -1, d + 0.045);
               leaf(h.s1 + gap, h.s1 + gap + sw, h.s1 + gap / 2, 1, d + 0.057);
             } else {
-              abox('shutter', F, h.s0 - gap - sw, h.s0 - gap, h.y0 - 0.01, h.y1 + 0.01, d + 0.005, d + 0.04, shutterCol, 'olr');
-              abox('shutter', F, h.s1 + gap, h.s1 + gap + sw, h.y0 - 0.01, h.y1 + 0.01, d + 0.005, d + 0.04, shutterCol, 'olr');
+              abox(shCell, F, h.s0 - gap - sw, h.s0 - gap, h.y0 - 0.01, h.y1 + 0.01, d + 0.005, d + 0.04, shCol, 'olr');
+              abox(shCell, F, h.s1 + gap, h.s1 + gap + sw, h.y0 - 0.01, h.y1 + 0.01, d + 0.005, d + 0.04, shCol, 'olr');
             }
           }
           // geraniums in a window box

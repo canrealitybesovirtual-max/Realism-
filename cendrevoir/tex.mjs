@@ -230,8 +230,30 @@ const GEN = {
       const ledge = (y >= 12 && y < 16) || (y >= 50 && y < 54), brace = Math.abs((x - 2) - (54 - y) * (28 / 38)) < 2 && y >= 16 && y < 50;
       return [mul(D, (ledge || brace ? 1.05 : x % 4 === 0 ? 0.62 : 0.9 + 0.08 * Math.sin(y * 0.7 + x * 3)) * (0.95 + r() * 0.05))];
     });
-    // unused (night: lit panes later)
-    cell(0, 184, 256, 72, () => [hex('#808080')]);
+    // eight shutter leaves (32 x 72: 1 m x 2.25 m) in light neutral paint (tinted per house) over weathered wood; alpha 240 = bare
+    // wood where the paint has gone (left untinted in the shader). Louvred, plank and half-panel; fresh, worn and badly peeled.
+    {
+      const vn = (x, y, s) => { const xi = Math.floor(x / s), yi = Math.floor(y / s), fx = x / s - xi, fy = y / s - yi, hh = (a, b) => { const t = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return t - Math.floor(t); };
+        const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy); return (hh(xi, yi) * (1 - u) + hh(xi + 1, yi) * u) * (1 - v) + (hh(xi, yi + 1) * (1 - u) + hh(xi + 1, yi + 1) * u) * v; };
+      const PAINT = hex('#dedad0'), WOOD = hex('#8c857a');
+      const wood = (x, y, k) => mul(WOOD, (0.86 + 0.2 * vn(x * 3, y * 0.25, 1) + (x % 4 === 0 ? -0.18 : 0)) * k);   // silvered grain
+      const leaf = (i, kind, peel) => cell(i * 32, 184, 32, 72, (x, y) => {
+        // the paint: louvres (3 px slats) or boards (8 px, joints) or half-panel (louvres above, a fielded panel below)
+        let k = 1, lou = kind === 'lou' || (kind === 'half' && y < 36);
+        if (x < 2 || x > 29 || y < 2 || y > 69 || (kind === 'half' && y >= 35 && y <= 37)) k = 1.04;                 // stiles and rails
+        else if (lou) { const t = y % 3; k = t === 0 ? 1.06 : t === 1 ? 0.92 : 0.68; }
+        else if (kind === 'plank') { k = x % 8 === 0 ? 0.6 : 0.92 + 0.06 * Math.sin(y * 0.6 + x); }
+        else { k = (x < 5 || x > 26 || y < 41 || y > 65) ? 0.96 : 1.02; if (x === 5 || y === 41) k = 0.75; }           // the fielded panel's edges
+        // where it peels: noise against a threshold that rises toward the bottom rail and the edges (rain, sun, hands)
+        const lowEdge = Math.max(0, (y - 50) / 22) * 0.35 + (x < 3 || x > 28 ? 0.15 : 0) + (lou && y % 3 === 2 ? 0.08 : 0);
+        const nz = vn(x, y, 5) * 0.6 + vn(x, y, 2.2) * 0.4, bare = peel > 0 && nz + lowEdge > 1.05 - peel;
+        const rim = peel > 0 && !bare && nz + lowEdge > 1.0 - peel;                                                     // the lifted edge of the paint
+        if (bare) return [wood(x, y, lou ? (y % 3 === 2 ? 0.7 : 1) : (x % 8 === 0 && kind === 'plank' ? 0.65 : 1)), 240];
+        const dirt = 1 - 0.1 * Math.max(0, (y - 56) / 16) - 0.05 * vn(x, y, 7);
+        return [mul(PAINT, k * (rim ? 0.72 : 1) * dirt * (0.97 + r() * 0.04))];
+      });
+      leaf(0, 'lou', 0); leaf(1, 'lou', 0.18); leaf(2, 'lou', 0.42); leaf(3, 'plank', 0); leaf(4, 'plank', 0.22); leaf(5, 'half', 0); leaf(6, 'half', 0.25); leaf(7, 'plank', 0.55);
+    }
   },
   needles(p, r) {          // a fir bough card (64 px = 2 m): a drooping triangle of needle sprays, alpha cut
     const t = ['#23382a', '#2b4232', '#33493a', '#1d2f24', '#3a5240'].map(hex);
@@ -460,13 +482,14 @@ export function makeMaterials(THREE, renderer, P = null) {
     sh.uniforms.uSkyTop = WU.uSkyTop; sh.uniforms.uSkyHor = WU.uSkyHor;
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uSkyTop, uSkyHor; float gGlass = 0.0;')
       .replace('#include <map_fragment>', '#include <map_fragment>\ngGlass = step(0.95, sampledDiffuseColor.a) * (1.0 - step(0.995, sampledDiffuseColor.a));')
+      .replace('#include <color_fragment>', '#include <color_fragment>\nif (abs(sampledDiffuseColor.a - 0.941) < 0.012) diffuseColor.rgb = sampledDiffuseColor.rgb;   // bare wood under peeled paint: not tinted')
       .replace('#include <opaque_fragment>', `{ vec3 V = normalize(vViewPosition); float nv = clamp(abs(dot(normal, V)), 0.0, 1.0), fr = pow(1.0 - nv, 4.0);
         if (gGlass > 0.5) outgoingLight = mix(outgoingLight, kitRoom(V, normal, vViewPosition), 0.88 * (1.0 - fr));        // a room behind the pane (step: windows)
         outgoingLight += gGlass * mix(uSkyHor, uSkyTop, 0.45) * (0.05 + 0.45 * fr); }
       #include <opaque_fragment>`)
       .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + KIT_ROOM);
   };
-  M.kit.customProgramCacheKey = () => 'kitglass2';
+  M.kit.customProgramCacheKey = () => 'kitglass3';
   // the canal's mirror: the real skyline of the two quay fronts (canal.front), baked once into a strip, 0.25 m a texel:
   // rows 0 / 1 north wall colour + eaves, roof colour + ridge; rows 2 / 3 the south side. The water traces its
   // reflected ray to the front and reads the facade, roof or sky there (no extra render, Quest-cheap).

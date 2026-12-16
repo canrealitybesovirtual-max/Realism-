@@ -10,7 +10,7 @@ export function makeSteps(THREE, scene, T, M, uvOf, TILE) {
   const hash = (a, b) => { const h = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return h - Math.floor(h); };
   S.forEach((st, i) => {
     const { o, r, n, s0, s1, d0, d1, y, sc } = st, len = s1 - s0, dep = d1 - d0;
-    const dipMax = 0.028 * st.w * (0.75 + 0.5 * hash(i, 1)), off = (hash(i, 2) - 0.5) * 0.12;   // a little to one side: the hand on the door
+    const dipMax = 0.04 * st.w * (0.75 + 0.5 * hash(i, 1)), off = (hash(i, 2) - 0.5) * 0.12;   // a little to one side: the hand on the door
     const W = (s, d, yy) => [o[0] + r[0] * s + n[0] * d, yy, o[1] + r[1] * s + n[1] * d];
     const grid = [];
     for (let a = 0; a <= NS; a++) {
@@ -40,6 +40,7 @@ export function makeSteps(THREE, scene, T, M, uvOf, TILE) {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
   geo.computeVertexNormals();                                                               // a smooth hollow, not facets
   geo.computeBoundingSphere();
-  const mesh = new THREE.Mesh(geo, M.stone); mesh.receiveShadow = true; scene.add(mesh);
+  const mat = M.stone.clone(); mat.vertexColors = true;                         // the town's stone without its weathering pass: no moss where people tread
+  const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true; scene.add(mesh);
   return { n: S.length, mesh, list: S };
 }
