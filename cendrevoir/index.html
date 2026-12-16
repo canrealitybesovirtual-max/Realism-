@@ -34,12 +34,13 @@
 <div id="clock"></div>
 <div id="start"><div class="card">
   <h1>Cendrevoir-sur-Val</h1>
-  <h2>Step 1 of 10 · the first town, blocked out</h2>
-  <p>The whole canal town from the plan: quays and wharves, three bridges you can walk under, wharf stairs, the lock, Le Petrin Square and its bell tower, Cotswold Lane, Old Well Court, Misty Avenue to the yellow villa, and the Belvedere terrace. Buildings are plain blocks for now; the 16 doors are marked. Walk it and tell me what feels wrong.</p>
-  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · mouse look · <kbd>1</kbd>–<kbd>5</kbd> quay, square, Cotswold Lane, avenue, Belvedere · <kbd>P</kbd> pixel view on/off · <kbd>O</kbd> film look · <kbd>H</kbd> stats</p>
-  <p>Friday 2 October 2026 from 06:30: <kbd>T</kbd> time speed · <kbd>[</kbd> <kbd>]</kbd> half an hour back / on · <kbd>E</kbd> at a counter: buy · <kbd>B</kbd> your bag. Weather: <kbd>F</kbd> mist (auto / clear / light / dense / pea-soup) · <kbd>R</kbd> drizzle · <kbd>M</kbd> moods (Bleak Mist, Slate Dusk, Foggy Night). Quest: left stick walk (click it to run), right stick turn, Y time speed, left grip mist, B drizzle.</p>
-  <p>Phone: left thumb stick walk (push it all the way to run), drag to look; USE / TIME / BAG / RUN / MIST / RAIN buttons.</p>
+  <h2>A canal town in Alsace · Friday 2 October 2026</h2>
+  <p>Walk the quays and squares, go into the shops and the church, sit on a bench, take a rowboat through the lock. The day runs from 06:30 with the real sunset and the Angelus; your place, the day, the weather, your wallet and bag are saved as you play.</p>
+  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · mouse look · <kbd>E</kbd> doors, benches, counters, the boat · <kbd>N</kbd> town map · <kbd>B</kbd> bag · <kbd>1</kbd>–<kbd>5</kbd> places · <kbd>T</kbd> time speed · <kbd>[</kbd> <kbd>]</kbd> half an hour · <kbd>F</kbd> mist · <kbd>R</kbd> drizzle · <kbd>M</kbd> moods · <kbd>P</kbd> pixel view · <kbd>O</kbd> film look · <kbd>H</kbd> stats</p>
+  <p>Quest: left stick walk (click it to run), right stick turn, trigger use / sit, left trigger map, Y time, X bag, left grip mist, B drizzle. Phone: thumb stick and drag to look; USE / TIME / BAG / RUN / MIST / RAIN / MAP.</p>
+  <p id="saveLine" style="display:none;color:#e8c45a"></p>
   <div class="row"><button id="go">Walk (computer)</button><button id="vr" class="alt">Enter VR</button></div>
+  <div class="row" id="newRow" style="display:none"><button id="newday" class="alt">Start a new day</button></div>
 </div></div>
 <script type="importmap">
 { "imports": { "three": "../cqc/vendor/three/build/three.module.js", "three/addons/": "../cqc/vendor/three/examples/jsm/", "@dimforge/rapier3d-compat": "../cqc/vendor/rapier/rapier.es.js" } }
@@ -534,7 +535,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 document.getElementById('go').onclick = () => { document.getElementById('start').style.display = 'none'; if (TOUCHDEV) { TOUCH.start(); showHud = false; hud.style.display = 'none'; try { document.documentElement.requestFullscreen?.()?.catch?.(() => { }); } catch { } } else canvas.requestPointerLock(); audioOn(); };
-if (TOUCHDEV) document.getElementById('go').textContent = 'Play (touch)';
+if (TOUCHDEV && !/Continue/.test(document.getElementById('go').textContent)) document.getElementById('go').textContent = 'Play (touch)';
 canvas.addEventListener('click', () => { if (!renderer.xr.isPresenting && !TOUCHDEV) canvas.requestPointerLock(); audioOn(); });
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; });
 addEventListener('mousemove', e => {
@@ -724,8 +725,33 @@ function step(dt) {
   if (showHud && !xr) hud.textContent = `draws ${POST.stat.calls} · tris ${(POST.stat.triangles / 1000).toFixed(1)}k · ${fps.toFixed(0)} fps${pixel ? ' · pixel view' : ''}\n` +
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
+
+// ---------------------------------------------------------------- saving: your place, the day, the weather, wallet and bag (autosaved; the start card offers a new day)
+const SAVE_K = 'cdv.save.v1';
+function saveGame() {
+  if (QS.has('nosave') || ROW?.R.on || document.getElementById('start').style.display !== 'none') return;   // not while rowing (the boat is not kept): the last save on land stands
+  try {
+    const sit = PL.sit, x = sit ? sit.s.x + sit.b.face[0] * 0.75 : PL.pos.x, z = sit ? sit.s.z + sit.b.face[1] * 0.75 : PL.pos.z, y = sit ? sit.s.y + 0.05 : PL.pos.y;
+    localStorage.setItem(SAVE_K, JSON.stringify({ v: 1, at: Date.now(), pos: [x, y, z], yaw: renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, day: DAY.D.day, min: DAY.D.min, speed: DAY.D.speed,
+      mist: WEATHER.W.mode, rain: WEATHER.W.rain, wallet: SHOP.S.wallet, bag: SHOP.S.bag, hired: SHOP.S.hired, where: whereIs(x, z, y), when: DAY.label() }));
+  } catch { }
+}
+function loadGame() { try { const s = JSON.parse(localStorage.getItem(SAVE_K)); return s && s.v === 1 && Array.isArray(s.pos) && s.pos.every(Number.isFinite) && Number.isFinite(s.min) ? s : null; } catch { return null; } }
+const SAVED = QS.has('new') || QS.has('nostart') ? null : loadGame();
+if (SAVED) {
+  const s = SAVED; DAY.D.day = Math.max(0, Math.min(60, s.day | 0)); DAY.D.speed = Math.max(0, Math.min(3, s.speed | 0)); DAY.setTime(0, Math.max(0, Math.min(1439.9, s.min)));
+  WEATHER.W.mode = Math.max(0, Math.min(4, s.mist | 0)); WEATHER.W.rain = !!s.rain;
+  if (Number.isFinite(s.wallet)) SHOP.S.wallet = s.wallet; if (Array.isArray(s.bag)) SHOP.S.bag = s.bag.filter(b => b && typeof b.n === 'string').slice(0, 500); SHOP.S.hired = !!s.hired;
+  teleport(s.pos[0], s.pos[2], Number.isFinite(s.yaw) ? s.yaw : 0, s.pos[1]);
+  const sl = document.getElementById('saveLine'); sl.textContent = 'Continue: ' + (s.when || '') + ' · ' + (s.where || ''); sl.style.display = '';
+  document.getElementById('go').textContent = TOUCHDEV ? 'Continue (touch)' : 'Continue (computer)'; document.getElementById('newRow').style.display = '';
+}
+document.getElementById('newday').onclick = () => { try { localStorage.removeItem(SAVE_K); } catch { } location.reload(); };
+setInterval(saveGame, 20000);
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
+addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

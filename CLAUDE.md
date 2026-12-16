@@ -4406,3 +4406,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - An old hand-tinted town plan drawn once at load from the plan itself (1024 px wide): worn paper with foxing, fields hatched outside the walls, blocks in hatched carmine with ink outlines (landmarks darker, the church darkest with its cross), streets and squares in pale stone, gardens and the terrace green, the canal with wharves, ripples and the lock gates, bridges, the wall with corner towers, trees, names along the streets, the shops numbered with a key under the plan, a title cartouche, scale bar and north arrow (north up).
 - "Vous êtes ici": a red arrow at you turned the way you look, redrawn 4 times a second while open.
 - N on a computer, MAP on a phone (a click or tap puts it away): a page overlay. Headset: the left trigger shows it as a sheet held in front of you.
+
+## Cendrevoir: saving and a new start card
+- index.html saveGame / loadGame (localStorage cdv.save.v1): your place and heading (the spot in front of the bench if sitting; not saved while rowing), day, minute and time speed, mist setting and drizzle, wallet, bag, boat hire. Autosaved every 20 s and when the page is hidden or closed; ?nosave never saves, ?new / ?nostart start fresh.
+- The start card was still "Step 1 of 10, plain blocks": rewritten for the game as it is, with every control; with a save it reads "Continue: <day · time> · <place>" (Continue button) and offers "Start a new day" (clears the save).
