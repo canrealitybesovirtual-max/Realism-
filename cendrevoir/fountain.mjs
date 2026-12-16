@@ -54,8 +54,8 @@ export function makeFountain(THREE, scene, P) {
     vertexShader: `attribute vec2 aSeed; uniform float uTime, uHalfH; varying float vA;
       void main() {
         float life = 0.28 + fract(aSeed.x * 3.7 + aSeed.y * 5.1) * 0.18, t = fract(uTime / life + aSeed.y * 1.7 + aSeed.x) * life;
-        float a = fract(aSeed.x * 51.0 + aSeed.y * 9.0) * 6.2832, up = 0.7 + fract(aSeed.y * 17.3) * 0.7, out = 0.25 + fract(aSeed.x * 23.1) * 0.35;
-        vec3 p = position + vec3(cos(a) * out * t, up * t - 4.905 * t * t, sin(a) * out * t);
+        float a = fract(aSeed.x * 51.0 + aSeed.y * 9.0) * 6.2832, up = 0.7 + fract(aSeed.y * 17.3) * 0.7, ro = 0.25 + fract(aSeed.x * 23.1) * 0.35;
+        vec3 p = position + vec3(cos(a) * ro * t, up * t - 4.905 * t * t, sin(a) * ro * t);
         vA = 0.75 * (1.0 - t / life);
         vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
         gl_PointSize = clamp(uHalfH * 0.009 / -mv.z, 1.0, 3.0);
@@ -76,9 +76,10 @@ export function makeFountain(THREE, scene, P) {
         vec2 g = vec2(0.0); float foam = 0.0;
         for (int i = 0; i < 4; i++) {
           vec2 d = vP - uSrc[i]; float r = length(d) + 1e-4;
-          float k = 26.0, ph = k * r - uTime * 9.0, damp = exp(-r * 1.5) / sqrt(r + 0.12);
+          float k = 30.0, wob = sin(r * 7.0 - uTime * 1.3 + float(i) * 2.1) * 0.9 + sin(atan(d.y, d.x) * 3.0 + uTime * 0.7 + float(i)) * 0.6;   // the drop impacts are irregular: rings wobble and break up
+          float ph = k * r - uTime * 9.0 + wob, damp = exp(-r * 2.6) / sqrt(r + 0.12) * (0.6 + 0.4 * sin(r * 3.0 - uTime * 2.0 + float(i) * 1.7));
           float s = cos(ph) * k * damp - sin(ph) * 1.5 * damp;           // radial slope of a damped outgoing wave
-          g += d / r * s * 0.010;
+          g += d / r * s * 0.0045;
           foam += smoothstep(0.11, 0.0, r) * (0.55 + 0.45 * hsh(floor(vP * 90.0) + floor(uTime * 12.0)));   // white churn at the hit
           foam += smoothstep(0.2, 0.05, r) * step(0.93, hsh(floor(vP * 60.0) + floor(uTime * 3.0 + float(i)))) * 0.8;   // bubbles drifting off it
         }
@@ -86,7 +87,7 @@ export function makeFountain(THREE, scene, P) {
         float sh = dot(N, normalize(vec3(0.35, 0.9, 0.2))) - dot(vec3(0.0, 1.0, 0.0), normalize(vec3(0.35, 0.9, 0.2)));   // light turned by the slope
         float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
         float glint = pow(max(dot(reflect(-V, N), normalize(vec3(0.3, 0.9, 0.3))), 0.0), 60.0) * length(g) * 30.0;
-        float a = clamp(abs(sh) * 9.0 + glint + foam * 0.85 + fres * length(g) * 8.0, 0.0, 0.85) * smoothstep(${(ri * 1.02).toFixed(3)}, ${(ri * 0.9).toFixed(3)}, length(vP));
+        float a = clamp(abs(sh) * 4.0 + glint * 0.7 + foam * 0.8 + fres * length(g) * 5.0, 0.0, 0.6) * smoothstep(${(ri * 1.02).toFixed(3)}, ${(ri * 0.9).toFixed(3)}, length(vP));
         vec3 c = mix(sh > 0.0 ? uSky * 1.25 + 0.12 : uSky * 0.35, vec3(0.92), clamp(foam + glint, 0.0, 1.0));
         gl_FragColor = vec4(c * uLight, a);
       }`,

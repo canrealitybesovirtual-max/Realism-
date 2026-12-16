@@ -759,8 +759,7 @@ function buildFeatures(A, cols, doors, plots) {
       obox(A, 'sandstone', f.x - 0.17, f.z + 0.08, 1, 0, 0.12, 0.08, 4.4, 4.75, WHITE, 'tnsew');                 // a hotte (grape basket) on his back
       for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + Math.PI / 4, c = Math.cos(a), sn = Math.sin(a);
         obox(A, 'metal', f.x + c * 0.4, f.z + sn * 0.4, c, sn, 0.2, 0.03, 1.12, 1.17, WHITE, 'tnsew');             // spout
-        obox(A, 'metal', f.x + c * 0.26, f.z + sn * 0.26, c, sn, 0.04, 0.09, 1.04, 1.25, WHITE, 'tnsew');          // its lion-mask rose
-        obox(A, 'water', f.x + c * 0.63, f.z + sn * 0.63, c, sn, 0.015, 0.012, yw, 1.14, WHITE, 'nsew'); }       // the stream
+        obox(A, 'metal', f.x + c * 0.26, f.z + sn * 0.26, c, sn, 0.04, 0.09, 1.04, 1.25, WHITE, 'tnsew'); }       // its lion-mask rose (the arcing streams: fountain.mjs)
       cols.push({ t: 'cyl', c: [f.x, f.h / 2, f.z], r: R + 0.05, hh: f.h / 2, tag: 'market fountain' });
       cols.push({ t: 'cyl', c: [f.x, 2.9, f.z], r: 0.45, hh: 2.9, tag: 'fountain column' });
     } else if (f.kind === 'railing') {
