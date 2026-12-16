@@ -290,6 +290,7 @@ export const FEATURES = [
   { id: 'monument', name: 'Monument aux morts', kind: 'monument', x: 26, z: -80, w: 4.4 },
   // the old phone box beside the post box, now the town's book exchange (bookbox.mjs), door to the square's middle
   { id: 'boite-livres', name: 'Boite a livres', kind: 'bookbox', x: 11.2, z: -49, n: [0, -1], w: 1.0 },
+  { id: 'recyclage', name: 'Point recyclage', kind: 'recycle', x: 86.78, z: -36.1, w: 4.2, d: 1.4 },   // three bell banks against the quay row's back wall (civic.mjs)
   // the boules court along the quiet south edge of Place du Petrin (the back walls of Quai Nord, no doors), boules.mjs
   { id: 'boules', name: 'Terrain de petanque', kind: 'boules', x: 20.5, z: -38.4, w: 13, d: 4 },
   // the lavoir: a lean-to wash house against the south quay wall on the wharf, its washing stones on a low step at the water

@@ -37,6 +37,7 @@ function streetWalkable(x, z) {
   for (const p of solidPlots) if (P.inObb(p, x, z, 0.05)) return false;
   for (const f of FEATURES) {
     if ((f.kind === 'well' || f.kind === 'basin') && Math.hypot(x - f.x, z - f.z) < f.r + (f.kind === 'basin' ? 0.45 : 0.1)) return false;
+    if (f.kind === 'recycle' && Math.abs(x - f.x) < f.w / 2 + 0.1 && Math.abs(z - f.z) < f.d / 2 + 0.1) return false;
     if (f.kind === 'bookbox' && Math.abs(x - f.x) < f.w / 2 + 0.1 && Math.abs(z - f.z) < f.w / 2 + 0.1) return false;
     if (f.kind === 'bandstand' && (Math.hypot(x - f.x, z - f.z) < f.a / Math.cos(Math.PI / 8) + 0.15 || (x > f.x + f.a - 0.1 && x < f.x + f.a + 1.95 && Math.abs(z - f.z) < 1.15))) return false;
     if (f.kind === 'monument' && Math.abs(x - f.x) < f.w / 2 + 0.1 && Math.abs(z - f.z) < f.w / 2 + 0.1) return false;

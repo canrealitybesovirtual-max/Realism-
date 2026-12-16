@@ -3,8 +3,13 @@
 // between the first and second floors, two flags (the tricolour and the European flag) on staffs fanned out from an
 // iron bracket over the door and hanging limp or lifting in the gusts (shared wind uniform), and a glazed municipal
 // notice board on the pier beside the door with the week's notices pinned in it.
-export function makeMairie(THREE, scene, T, uW) {
-  const d = (T.houseDoors ?? []).find(q => q.id === 'marche-e.9'); if (!d) return null;
+const MAIRIE = { id: 'marche-e.9', plaque: 'MAIRIE', plaqueW: 1.5, plaqueY: 3.62, bandY: 6.55, bandW: 8.1, flags: ['fr', 'eu'],
+  board: { title: 'AFFICHAGE MUNICIPAL', col: '#1f3b7a', sheets: [[8, 30, 66, 80, 'ARRÊTÉ MUNICIPAL', 11], [84, 28, 68, 58, 'CONSEIL MUNICIPAL', 7], [84, 94, 68, 46, 'Collecte des', 5, '#e7f0e0'], [8, 120, 66, 66, 'ÉTAT CIVIL', 8], [84, 148, 68, 42, 'Marché du vendredi', 4, '#fbf1d4']] } };
+export const makeMairie = (THREE, scene, T, uW) => makeFront(THREE, scene, T, uW, MAIRIE);
+// a public building's front from a house door (T.houseDoors): C = { id, plaque, plaqueW, plaqueY, band (motto) at bandY, bandW,
+// flags ['fr', 'eu'] or ['fr'], board { title, col, sheets }, plaqueCol / plaqueInk for a painted panel, extra(G, at, yaw, d) }
+export function makeFront(THREE, scene, T, uW, C) {
+  const d = (T.houseDoors ?? []).find(q => q.id === C.id); if (!d) return null;
   const s = (d.s0 + d.s1) / 2, at = (ss, y, o) => new THREE.Vector3(d.o[0] + d.r[0] * ss + d.n[0] * o, y, d.o[1] + d.r[1] * ss + d.n[1] * o);
   const G = new THREE.Group(); scene.add(G);
   const yaw = Math.atan2(d.n[0], d.n[1]);                                   // a plane facing out of the facade
@@ -15,19 +20,20 @@ export function makeMairie(THREE, scene, T, uW) {
   const carve = (g, w, h, txt, px, track) => { g.fillStyle = '#cdbd9f'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < w * h / 6; i++) { const v = 180 + Math.random() * 40; g.fillStyle = `rgba(${v},${v * 0.93},${v * 0.8},0.35)`; g.fillRect(Math.random() * w, Math.random() * h, 1, 1); }
     g.font = `${px}px "Times New Roman", Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.letterSpacing = track;
-    g.fillStyle = 'rgba(70,52,30,0.85)'; g.fillText(txt, w / 2 + 1, h / 2 + 1);                       // the cut's shadow
-    g.fillStyle = '#b88a2e'; g.fillText(txt, w / 2, h / 2); };                                     // gilt in the letters
+    g.fillStyle = 'rgba(70,52,30,0.85)'; g.fillText(txt, w / 2 + 1, h / 2 + 1, w - 36);                       // the cut's shadow
+    g.fillStyle = '#b88a2e'; g.fillText(txt, w / 2, h / 2, w - 36); };                                     // gilt in the letters
   // MAIRIE over the door: 1.5 x 0.42 m, a moulded frame
-  slab(s, 3.62, 1.5, 0.42, 0.05, text(384, 108, (g, w, h) => { carve(g, w, h, 'MAIRIE', 74, '14px'); g.strokeStyle = 'rgba(120,100,70,0.8)'; g.lineWidth = 4; g.strokeRect(6, 6, w - 12, h - 12); }), stone);
+  const pw = Math.round(C.plaqueW * 256);
+  if (C.plaque) slab(s, C.plaqueY, C.plaqueW, 0.42, 0.05, text(pw, 108, (g, w, h) => { carve(g, w, h, C.plaque, 74, '14px'); g.strokeStyle = 'rgba(120,100,70,0.8)'; g.lineWidth = 4; g.strokeRect(6, 6, w - 12, h - 12); }), stone);
   // the motto on a band across the facade between the first and second floors
-  slab(0, 6.55, 8.1, 0.3, 0.04, text(1024, 38, (g, w, h) => carve(g, w, h, 'LIBERTÉ  ·  ÉGALITÉ  ·  FRATERNITÉ', 26, '6px')), stone);   // centred on the facade
+  if (C.bandY) slab(0, C.bandY, C.bandW, 0.3, 0.04, text(1024, 38, (g, w, h) => carve(g, w, h, 'LIBERTÉ  ·  ÉGALITÉ  ·  FRATERNITÉ', 26, '6px')), stone);   // centred on the facade
   // the flags: an iron bracket over the plaque, two staffs rising 40 deg out of the wall and fanned 32 deg apart
   const iron = new THREE.MeshLambertMaterial({ color: 0x1e1f21 }), white = new THREE.MeshLambertMaterial({ color: 0xdedcd6 }), gilt = new THREE.MeshPhongMaterial({ color: 0xc09030, shininess: 60 });
-  const base = at(s, 4.1, 0.04), br = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.06), iron); br.position.copy(base); br.rotation.y = yaw; G.add(br);
+  const base = at(s, C.plaqueY + 0.48, 0.04), br = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.06), iron); br.position.copy(base); br.rotation.y = yaw; G.add(br);
   const out = new THREE.Vector3(d.n[0], 0, d.n[1]), side = new THREE.Vector3(d.r[0], 0, d.r[1]), staffs = [];
-  for (const [k, fan] of [[0, -0.28], [1, 0.28]]) {
+  for (const [k, fan] of (C.flags.length > 1 ? [[0, -0.28], [1, 0.28]] : [[0, 0]])) {
     const dir = out.clone().multiplyScalar(Math.cos(0.7) * Math.cos(fan)).add(side.clone().multiplyScalar(Math.cos(0.7) * Math.sin(fan))).add(new THREE.Vector3(0, Math.sin(0.7), 0)).normalize();
-    const L = 1.9, a = base.clone().add(side.clone().multiplyScalar(fan > 0 ? 0.12 : -0.12)), b = a.clone().addScaledVector(dir, L);
+    const L = 1.9, a = base.clone().add(side.clone().multiplyScalar(fan > 0 ? 0.12 : fan < 0 ? -0.12 : 0)), b = a.clone().addScaledVector(dir, L);
     const st = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, L, 8).translate(0, L / 2, 0), white); st.position.copy(a); st.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); st.castShadow = true; G.add(st);
     const tip = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.12, 8), gilt); tip.position.copy(b).addScaledVector(dir, 0.06); tip.quaternion.copy(st.quaternion); G.add(tip);   // the gilt spear point
     const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.14, 8), iron); sock.position.copy(a).addScaledVector(dir, 0.07); sock.quaternion.copy(st.quaternion); G.add(sock);
@@ -61,16 +67,16 @@ export function makeMairie(THREE, scene, T, uW) {
   const cloth = new THREE.Mesh(geo, mat); cloth.frustumCulled = false; cloth.receiveShadow = true; cloth.castShadow = true; G.add(cloth);
   // the notice board on the pier beside the door: oak frame, glass door with a lock, cork, notices
   const nb = text(160, 200, g => { g.fillStyle = '#a57b4c'; g.fillRect(0, 0, 160, 200); for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(70,45,20,${Math.random() * 0.3})`; g.fillRect(Math.random() * 160, Math.random() * 200, 1, 1); }
-    g.fillStyle = '#1f3b7a'; g.fillRect(0, 0, 160, 22); g.fillStyle = '#ffffff'; g.font = 'bold 12px sans-serif'; g.textAlign = 'center'; g.fillText('AFFICHAGE MUNICIPAL', 80, 15);
+    g.fillStyle = C.board.col; g.fillRect(0, 0, 160, 22); g.fillStyle = '#ffffff'; g.font = 'bold 12px sans-serif'; g.textAlign = 'center'; g.fillText(C.board.title, 80, 15, 150);
     const sheet = (x, y, w, h, title, lines, col = '#f7f5ee') => { g.fillStyle = 'rgba(0,0,0,0.2)'; g.fillRect(x + 2, y + 2, w, h); g.fillStyle = col; g.fillRect(x, y, w, h);
       g.fillStyle = '#c02a2a'; g.beginPath(); g.arc(x + w / 2, y + 3, 2, 0, 6.3); g.fill(); g.fillStyle = '#222'; g.font = 'bold 7px sans-serif'; g.textAlign = 'left'; g.fillText(title, x + 4, y + 13);
       g.fillStyle = '#666'; for (let k = 0; k < lines; k++) g.fillRect(x + 4, y + 19 + k * 5, w - 8 - (k * 7) % 12, 1.5); };
-    sheet(8, 30, 66, 80, 'ARRÊTÉ MUNICIPAL', 11); sheet(84, 28, 68, 58, 'CONSEIL MUNICIPAL', 7); sheet(84, 94, 68, 46, 'Collecte des', 5, '#e7f0e0');
-    sheet(8, 120, 66, 66, 'ÉTAT CIVIL', 8); sheet(84, 148, 68, 42, 'Marché du vendredi', 4, '#fbf1d4'); });
+    for (const a of C.board.sheets) sheet(...a); });
   const nbW = 0.78, nbH = 0.98, ss = d.s1 + 0.57;                             // centred on the 1.15 m pier between the door and the first window
   const frame = new THREE.MeshLambertMaterial({ color: 0x4e3a26 });
   const board = new THREE.Mesh(new THREE.BoxGeometry(nbW, nbH, 0.07), [frame, frame, frame, frame, new THREE.MeshLambertMaterial({ map: nb }), frame]); board.position.copy(at(ss, 1.62, 0.035)); board.rotation.y = yaw; board.castShadow = true; G.add(board);
   const gl = new THREE.Mesh(new THREE.PlaneGeometry(nbW - 0.08, nbH - 0.08), new THREE.MeshPhongMaterial({ color: 0xcfe0e6, transparent: true, opacity: 0.18, shininess: 120, specular: 0xffffff, depthWrite: false }));
   gl.position.copy(at(ss, 1.62, 0.073)); gl.rotation.y = yaw; G.add(gl);
+  C.extra?.(G, at, yaw, d, s, text);
   return { at: [d.o[0], d.o[1]] };
 }

@@ -560,6 +560,7 @@ export function buildHouses(A, cols, plots, doors, H) {
 
       // ---- dormers on the front slope of ridge-parallel roofs (and hips)
       if ((roofT === 'gable' || roofT === 'hip') && rise >= 2.4 && !plain && r() < K.dormer) {
+        p._dorm = true;
         const nbD = Math.max(1, Math.round(2 * p.hw / K.bay)), dw = 0.62, set = 0.55;
         for (let i = 0; i < nbD; i++) {
           if (nbD > 2 && i % 2 !== (nbD % 2 ? 0 : 1) && nbD !== 3) continue;
@@ -599,7 +600,7 @@ export function buildHouses(A, cols, plots, doors, H) {
         }
       }
       // what rooftop.mjs needs: the roof's frame, eave lines and slopes (no random draws here)
-      H.roofs?.push({ id: p.id, style: p.style, type: roofT, c: [p.cx, p.cz], u: [p.ux, p.uz], v: [nx * fsg, nz * fsg], e, tv, tan: tanE, rise, rect: [-p.hw, p.hw, -B0, B1], ext: R.ext.slice(), chim: chimAB });
+      H.roofs?.push({ id: p.id, style: p.style, type: roofT, c: [p.cx, p.cz], u: [p.ux, p.uz], v: [nx * fsg, nz * fsg], e, tv, tan: tanE, rise, rect: [-p.hw, p.hw, -B0, B1], ext: R.ext.slice(), chim: chimAB, dorm: !!p._dorm });
     }
     // oriel, turret, gate (landmarks)
     if (lm?.oriel) {

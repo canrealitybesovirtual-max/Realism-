@@ -712,6 +712,8 @@ function buildFeatures(A, cols, doors, plots) {
       ring('roof', 0.62, yE + 2.15, yE + 2.55, ROOF, 0.05);
       abox(A, 'metal', cx - 0.04, cz - 0.04, cx + 0.04, cz + 0.04, y0 + yE + 2.5, y0 + yE + 2.95, IRON);
       abox(A, 'metal', cx - 0.09, cz - 0.09, cx + 0.09, cz + 0.09, y0 + yE + 2.62, y0 + yE + 2.78, ZINC);
+    } else if (f.kind === 'recycle') {
+      colABox(cols, f.x - f.w / 2, f.z - f.d / 2, f.x + f.w / 2, f.z + f.d / 2, 0, 1.8, 'recycling banks');   // drawn by civic.mjs
     } else if (f.kind === 'bookbox') {
       colABox(cols, f.x - f.w / 2, f.z - f.w / 2, f.x + f.w / 2, f.z + f.w / 2, 0, 2.4, 'bookbox');   // drawn by bookbox.mjs
     } else if (f.kind === 'monument') {
