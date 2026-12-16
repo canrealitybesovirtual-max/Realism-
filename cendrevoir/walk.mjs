@@ -61,6 +61,7 @@ export const ROUTES = (() => {
       [S.x, S.z + 0.9], [S.x, S.z + 2.3], [S.x - 3, S.z + 2.4], [36.9, S.z + 2.5], [36.8, -92], [36.75, -89]], [S.towerTop - 0.1, S.towerTop + 0.3]]; })(),
     ['into the mairie past the wedding benches to the council table', [101.5, -44.51], [[104.6, -44.51], [106.2, -44.6], [107.8, -46.2], [109.5, -46.6]], [0.05, 0.6]],
     ['into the school along the windows to the teacher\'s platform', [-49.07, 74.5], [[-49.07, 71.6], [-47.0, 71.0], [-41.0, 70.9], [-40.2, 69.8]], [0.05, 0.6]],
+    ['into the Kieffers\' stube onto the rug', [-80.2, 41.56], [[-82.8, 41.56], [-84.4, 41.56], [-85.2, 41.3]], [0.05, 0.6]],
     ['round the church by the churchyard lane', [30, -40], [[30, -75], [30, -107], [64, -107], [98, -107], [98, -75], [98, -50]], [-0.05, 0.3]],
     ['into Old Well Court', [-75, -58], [[-95, -56]], [-0.05, 0.2]],
     ['through the vaulted passage to the fountain', [0, -48], [[-38, -48]], [-0.05, 0.2]],
