@@ -25,7 +25,7 @@ export function makePuddles(THREE, scene, P, WU, grates) {
       }
     }
     for (let i = 0; i < NS; i++) { const j = (i + 1) % NS, a0 = base + 1 + i * 2, a1 = base + 1 + j * 2;
-      idx.push(base, a1, a0, a0, a1, a1 + 1, a0, a1 + 1, a0 + 1); }
+      idx.push(base, a0, a1, a0, a1 + 1, a1, a0, a0 + 1, a1 + 1); }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('aEdge', new THREE.Float32BufferAttribute(edge, 1)); geo.setIndex(idx);
@@ -48,7 +48,7 @@ export function makePuddles(THREE, scene, P, WU, grates) {
         return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
       void main() {
         float n = vn(vW.xz * 7.0) * 0.6 + vn(vW.xz * 19.0) * 0.4;           // a ragged shoreline, not the polygon's
-        float shore = 0.52 + 0.4 * uWet + (n - 0.5) * 0.22;                   // water reaches out to here (edge 0 centre .. 1.2 rim)
+        float shore = 0.64 + 0.28 * uWet + (n - 0.5) * 0.22;                   // water reaches out to here (edge 0 centre .. 1.2 rim)
         float e = vE;
         if (e > shore + 0.28) discard;
         float water = 1.0 - smoothstep(shore - 0.03, shore + 0.03, e);
@@ -58,10 +58,11 @@ export function makePuddles(THREE, scene, P, WU, grates) {
         vec3 N = normalize(vec3(sl.x, 1.0, sl.y)); float c = max(dot(V, N), 0.0);
         float fr = 0.02 + 0.98 * pow(1.0 - c, 5.0);
         vec3 R = reflect(-V, N);
-        vec3 sky = mix(uSkyHor, uSkyTop, smoothstep(0.0, 0.6, R.y));
+        vec3 sky = mix(uSkyHor, uSkyTop, smoothstep(0.3, 0.9, R.y));
+        vec3 env = mix(vec3(0.075, 0.07, 0.065) * uLight, sky, smoothstep(0.12, 0.38, R.y));   // low rays meet the facades across the way, steep ones the sky
         float glint = pow(max(dot(R, normalize(uSun)), 0.0), 600.0) * step(0.0, uSun.y) * 6.0;
-        vec3 col = sky * fr + uSunCol * glint;                                // what the surface sends back
-        float a = water * (0.22 + 0.78 * fr) + damp * 0.32;                  // through it: the setts darkened (the black under-layer)
+        vec3 col = env * fr * 3.0 + uSunCol * glint;                          // the sky is several times brighter than the stone                         // what the surface sends back
+        float a = water * (0.74 + 0.24 * fr) + damp * 0.38;                    // under it the setts go dark as water fills every pore
         gl_FragColor = vec4(col * water, max(a, glint * water));    // premultiplied: the reflection adds, alpha darkens what is under
         #ifdef USE_FOG
           #ifdef FOG_EXP2

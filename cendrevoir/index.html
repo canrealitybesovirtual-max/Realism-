@@ -112,6 +112,7 @@ import { makeClouds } from './clouds.mjs';
 import { makeMyShadow } from './myshadow.mjs';
 import { makeClutter } from './clutter.mjs';
 import { makeLitter } from './litter.mjs';
+import { makePuddles } from './puddles.mjs';
 import { makeGarden } from './garden.mjs';
 import { makeCrops } from './crops.mjs';
 import { makeRooftop } from './rooftop.mjs';
@@ -206,6 +207,7 @@ WIND.add(M.leafp, 3.0, 5.0, 0.035, 0.28, 'leaf'); WIND.add(M.needles, 2.5, 8, 0.
 makeGraves(THREE, scene, P, tex, mergeGeometries);
 const CLUT = makeClutter(THREE, scene, P, T, M, mergeGeometries);           // pots, drain grates, posters, washing lines
 const LITTER = makeLitter(THREE, scene, P, T, M, mergeGeometries, CLUT.grateList);   // cigarette ends, gum, paper, crown caps
+const PUD = makePuddles(THREE, scene, P, M.water.userData.u, CLUT.grateList);   // standing water at choked drains
 const DROPS = makeDroppings(THREE, scene, P);   // bird droppings under lamps, on parapets, benches, bollards, the squares
 const GRAF = makeGraffiti(THREE, scene, P, CLUT.ivy);   // spray tags on the wharf walls beside the bridges
 const WEBS = makeWebs(THREE, scene, P, T);   // October spider webs in window corners, bike hoops, under benches
@@ -738,7 +740,7 @@ function step(dt) {
   { const G = LOCK.S, moving = G.gate.up !== G.want.up || G.gate.low !== G.want.low || (ROW?.R.on && Math.abs(ROW.R.v) + Math.abs(ROW.R.w) > 0.05);   // gates swinging, the boat rowed: their shadows follow (4 a second)
     if (moving && (shT += dt) > 0.25 && DAY.D.el > -1) { shT = 0; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } }
   nearDoor(); TOUCH.update();
-  LIFE.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1); SWANS.update(dt, PL.pos); FISH.update(dt, PL.pos, Math.min(1, 0.3 + sun.intensity / 1.5)); BUGS.update(dt, PL.pos, DAY.D.min, Math.min(1.4, sun.intensity / 1.6), WEATHER.W.rain); DOGS.update(dt, PL.pos); SQUIR.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1); CATS.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1); STORKS.update(dt); HERONS.update(dt, PL.pos); CORV.update(dt, PL.pos); FOUNT.update(dt, Math.min(1, 0.22 + sun.intensity / 1.5), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2, M.water.userData.u.uSkyHor.value); NLIFE.update(dt, DAY.night(), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); MURM.update(dt, DAY.D.min, DAY.sunset(), scene.fog.color, WEATHER.W.k, WEATHER.W.rk); DRIPS.update(dt, camera, WEATHER.W.wet, WEATHER.W.rk, M.water.userData.u.uSkyHor.value); WEBS.update(DAY.D.min, WEATHER.W.wet, Math.min(1, sun.intensity / 1.5)); DEW.update(DAY.D.min, DAY.D.el, WEATHER.W.rk, Math.min(1, sun.intensity / 1.5)); VFOG.update(dt, camera, DAY.D.min, WEATHER.W.mode, WEATHER.W.rk, scene.fog.color, sun.color, Math.max(0, Math.min(1, DAY.D.el / 8)));
+  LIFE.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1); SWANS.update(dt, PL.pos); FISH.update(dt, PL.pos, Math.min(1, 0.3 + sun.intensity / 1.5)); BUGS.update(dt, PL.pos, DAY.D.min, Math.min(1.4, sun.intensity / 1.6), WEATHER.W.rain); DOGS.update(dt, PL.pos); SQUIR.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1); CATS.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1); STORKS.update(dt); HERONS.update(dt, PL.pos); CORV.update(dt, PL.pos); FOUNT.update(dt, Math.min(1, 0.22 + sun.intensity / 1.5), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2, M.water.userData.u.uSkyHor.value); NLIFE.update(dt, DAY.night(), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); MURM.update(dt, DAY.D.min, DAY.sunset(), scene.fog.color, WEATHER.W.k, WEATHER.W.rk); PUD.update(WEATHER.W.wet, Math.min(1, 0.22 + sun.intensity / 1.5)); DRIPS.update(dt, camera, WEATHER.W.wet, WEATHER.W.rk, M.water.userData.u.uSkyHor.value); WEBS.update(DAY.D.min, WEATHER.W.wet, Math.min(1, sun.intensity / 1.5)); DEW.update(DAY.D.min, DAY.D.el, WEATHER.W.rk, Math.min(1, sun.intensity / 1.5)); VFOG.update(dt, camera, DAY.D.min, WEATHER.W.mode, WEATHER.W.rk, scene.fog.color, sun.color, Math.max(0, Math.min(1, DAY.D.el / 8)));
   DIAL.update(); STAIN.update(); SUNP.update();
   GARG.update(dt, WEATHER.W.rain, WEATHER.W.wet, Math.min(1, 0.22 + sun.intensity / 1.5), xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
@@ -784,7 +786,7 @@ setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

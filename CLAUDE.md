@@ -4495,3 +4495,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir step 19: Toussaint chrysanthemums on the graves (graves.mjs)
 - The churchyard's crude bloom boxes are gone. A third of the graves (GRAVES flowers) carry one or two potted cushion chrysanthemums for All Saints, set on the bed or the ledger slab near the head: a clay, glazed green or black plastic pot (lathe, Ø 24 cm), a lumpy dark foliage dome, and 190 double flower heads (10 petal tips round a raised centre, soft dome normals, per-head tone) covering it from the top down past its widest point. Colour per plant: bronze, yellow, white, burgundy, mauve, pink, orange; size 0.85-1.17. About 28 pots, 3 instanced draws (~55k triangles, outside the town budget).
+
+## Cendrevoir step 20: puddles at choked drains (puddles.mjs)
+- About two drain grates in five (clutter.mjs grateList) are half choked with leaves and hold a puddle in the gutter: an irregular sheet (0.7-1.8 m along the gutter, 0.3-0.6 m across) lying over and beside the grate, the shoreline ragged by value noise in the shader. 21 puddles, one merged mesh, one draw.
+- Look: premultiplied blending, so the water darkens the setts under it (wet stone, ~75 %) and adds its reflection on top: Schlick Fresnel (n 1.33) of the sky (the canal's own uSkyTop / uSkyHor, so it follows the day) for steep rays, the facades' dim tone for low rays, x3 (the sky is several times brighter than the stone), a sun glint, the faintest stir of the surface; a band of damp setts round the edge; fades into the fog.
+- Size follows WEATHER.W.wet: full after rain, shrunk back to the deepest part on a dry day.
+- Lesson: a 50 % darkening in linear light is only ~27 % in sRGB on dark stone; puddles read by their reflection, which must be in HDR terms.
