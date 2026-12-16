@@ -4336,3 +4336,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: the mairie (mairie.mjs)
 - In the grey house beside the municipal workshop on Place du Marché (plot marche-e.9), as small communes often have it: a sandstone MAIRIE plaque over the door, LIBERTÉ · ÉGALITÉ · FRATERNITÉ on a band between the first and second floors, the tricolour and the European flag on white staffs with gilt points fanned from an iron bracket over the plaque (hoist 0.8 m along the staff, fly 1.2 m hanging, moving with the shared wind uniform), and a glazed AFFICHAGE MUNICIPAL board on the pier beside the door.
+
+## Cendrevoir: the lavoir (canal wash house; plan FEATURES 'lavoir', build.mjs; headset check needed)
+- On the south wharf at x -38 (opposite the boat hire, a quiet stretch): an oak lean-to against the quay wall (ledger just under the street, plate on five posts on stone pads at the wharf edge, knee braces, rafters every 0.6 m, sarking seen from below, old red canal tiles), a stone step 0.42 m under the wharf standing 0.6 m out into the water with a step down at each end, sloping washing stones along its front and two kneeling boxes with straw. Colliders for the step, stones, boxes and posts. No bollards or ivy in front of it, herons keep off it, the rowboat treats the step like a bridge pier (row.mjs under()).

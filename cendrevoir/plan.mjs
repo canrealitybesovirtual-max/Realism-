@@ -292,6 +292,8 @@ export const FEATURES = [
   { id: 'boite-livres', name: 'Boite a livres', kind: 'bookbox', x: 11.2, z: -49, n: [0, -1], w: 1.0 },
   // the boules court along the quiet south edge of Place du Petrin (the back walls of Quai Nord, no doors), boules.mjs
   { id: 'boules', name: 'Terrain de petanque', kind: 'boules', x: 20.5, z: -38.4, w: 13, d: 4 },
+  // the lavoir: a lean-to wash house against the south quay wall on the wharf, its washing stones on a low step at the water
+  { id: 'lavoir', name: 'Lavoir', kind: 'lavoir', x: -38, side: 1, w: 8.4, deep: 0.6 },
   { id: 'grille-villa', name: 'Villa railing', kind: 'railing', a: [-14, 86], b: [14, 86], gap: [-1.6, 1.6], h: 1.4 },
   // the old churchyard: railings on its open sides, a gate opposite the church's north flank
   { id: 'grille-cimetiere', name: 'Churchyard railing', kind: 'railing', a: [38, -110], b: [100, -110], gap: [67.4, 70.6], h: 1.2 },
@@ -1469,7 +1471,8 @@ export const BENCHES = [-1, 1].flatMap(sd => quayRow(sd * 9.75, 16, -106, 94).ma
   // two for watching the boules, between the plane trees on the court's north side
   .concat([18, 24].map(x => ({ p: [x, -42.9], face: [0, 1], park: true })));
 // cast-iron mooring bollards along both wharf edges every 12 m (0.32 m head, 0.45 m high)
-export const BOLLARDS = [-1, 1].flatMap(sd => quayRow(sd * (CANAL.water + 0.45), 12, -106, 92).map(p => ({ p, y: -3.2 })));
+const LAV = FEATURES.find(f => f.kind === 'lavoir');   // no bollards in front of the lavoir's washing step
+export const BOLLARDS = [-1, 1].flatMap(sd => quayRow(sd * (CANAL.water + 0.45), 12, -106, 92, x => LAV && sd === LAV.side && Math.abs(x - LAV.x) < LAV.w / 2 + 0.8).map(p => ({ p, y: -3.2 })));
 // boats moored at the wharves (step 8c): x along the canal, z of the hull's centre line, length, beam, heading (+1: bow to
 // +x), the bollards their lines run to (bow, stern). The hire rowboats lie by the boat-hire door (Location de barques).
 const wz = (sd, beam) => sd * (CANAL.water - 0.22 - beam / 2);

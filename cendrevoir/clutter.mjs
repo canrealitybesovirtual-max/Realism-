@@ -578,7 +578,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   const ivTex = new THREE.CanvasTexture(IV); ivTex.magFilter = THREE.NearestFilter; ivTex.colorSpace = THREE.SRGBColorSpace;
   const ivGeo = [], ivy = [], CW = P.CANAL, yWh = CW.yWharf;
   const ivBlock = (x, sd) => (P.STAIRS ?? []).some(st => st.side === sd && Math.abs(x - st.xs) < 8.5) || (P.BRIDGES ?? []).some(b => Math.abs(x - b.x) < b.w / 2 + 2.5)
-    || (P.DOORS ?? []).some(d => d.level === 'wharf' && Math.sign(d.p[1]) === sd && Math.abs(d.p[0] - x) < 3) || (P.PROPS ?? []).some(pp => pp.m === 'lifebuoy' && Math.sign(pp.p[1]) === sd && Math.abs(pp.p[0] - x) < 1.3);
+    || (P.DOORS ?? []).some(d => d.level === 'wharf' && Math.sign(d.p[1]) === sd && Math.abs(d.p[0] - x) < 3) || (P.FEATURES ?? []).some(f => f.kind === 'lavoir' && f.side === sd && Math.abs(x - f.x) < f.w / 2 + 1) || (P.PROPS ?? []).some(pp => pp.m === 'lifebuoy' && Math.sign(pp.p[1]) === sd && Math.abs(pp.p[0] - x) < 1.3);
   for (let x = CW.wharfX[0] + 4; x < CW.wharfX[1] - 4; x += 1) for (const sd of [-1, 1]) {
     if (hs(x * 0.37, sd * 5.1) > 0.09 || ivy.some(q => q[1] === sd && Math.abs(q[0] - x) < 16)) continue;
     const W = 2 + hs(x, sd + 3) * 3; if ([-W / 2, 0, W / 2].some(dx => ivBlock(x + dx, sd))) continue;

@@ -583,6 +583,64 @@ function buildFeatures(A, cols, doors, plots) {
       abox(A, 'metal', sx, f.z - 0.025, sx + 0.26, f.z + 0.025, 1.08, 1.13, WHITE, 'tnse');                         // the pipe
       abox(A, 'water', sx + 0.24, f.z - 0.012, sx + 0.27, f.z + 0.012, yw, 1.09, WHITE, 'nsew');                    // the stream
       colABox(cols, f.x - f.d / 2, f.z - f.w / 2, f.x + f.d / 2, f.z + f.w / 2, 0, f.h, 'fountain');
+    } else if (f.kind === 'lavoir') {
+      // a canal lavoir: an oak lean-to against the quay wall (ledger just under the street, plate on posts at the wharf edge,
+      // rafters every 0.6 m, sarking boards seen from below, red canal tiles at a low pitch), a stone step 0.42 m under the wharf standing 0.6 m out
+      // into the water with a step down at each end, sloping washing stones along its front, two kneeling boxes
+      const sd = f.side, yW = CANAL.yWharf, yS = yW - 0.42, xa = f.x - f.w / 2, xb = f.x + f.w / 2, Z = v => sd * v;
+      const zE = CANAL.water, zF = zE - f.deep, zW = CANAL.wharf - 0.02, zP = zE + 0.16, zEv = zF - 0.08;
+      const yTop = -0.06, yEv = -1.2, roofY = z => yEv + (yTop - yEv) * (Math.abs(z) - zEv) / (zW - zEv);   // underside of the rafters
+      const OAK = [0.62, 0.52, 0.42], SARK = [0.7, 0.6, 0.48], ST = [0.78, 0.76, 0.72];
+      const zb = (a, b) => [Math.min(Z(a), Z(b)), Math.max(Z(a), Z(b))];
+      const bx = (mat, x0, x1, za, zb2, y0, y1, col, faces = 'tnsewb') => { const [z0, z1] = zb(za, zb2); abox(A, mat, x0, z0, x1, z1, y0, y1, col, faces); };
+      // the step: stone slab on the water, end steps down from the wharf
+      bx('quay', xa + 0.5, xb - 0.5, zF, zE, CANAL.yWater - 0.3, yS, ST, 'tnsew');
+      for (const e of [-1, 1]) { const x0 = e < 0 ? xa + 0.5 : xb - 0.95, x1 = x0 + 0.45; bx('quay', x0, x1, zF, zE, yS, yW - 0.21, ST, 'tnsew');
+        const [z0, z1] = zb(zF, zE); colABox(cols, x0, z0, x1, z1, yS, yW - 0.21, 'lavoir'); }
+      { const [z0, z1] = zb(zF, zE); colABox(cols, xa + 0.5, z0, xb - 0.5, z1, CANAL.yWater - 0.3, yS, 'lavoir'); }
+      // washing stones: slabs along the front, sloping toward the water (10 cm fall), a finger of gap between them
+      for (let x = xa + 1.0; x + 0.85 <= xb - 0.98; x += 0.9) {
+        const zt = zF + 0.36, za2 = Z(zF - 0.04), zt2 = Z(zt), y0 = yS + 0.02, yb = yS + 0.14, yf = yS + 0.04;
+        A.quad('stone', [x, yb, zt2], [x + 0.86, yb, zt2], [x + 0.86, yf, za2], [x, yf, za2], ST, UP);
+        A.quad('stone', [x, y0, za2], [x + 0.86, y0, za2], [x + 0.86, yf, za2], [x, yf, za2], ST, [0, 0, -sd]);
+        A.quad('stone', [x, y0, zt2], [x + 0.86, y0, zt2], [x + 0.86, yb, zt2], [x, yb, zt2], ST, [0, 0, sd]);
+        for (const xx of [x, x + 0.86]) A.quad('stone', [xx, y0, za2], [xx, yf, za2], [xx, yb, zt2], [xx, y0, zt2], ST, [xx === x ? -1 : 1, 0, 0]);
+        const [z0, z1] = zb(zF - 0.04, zt); colABox(cols, x, z0, x + 0.86, z1, yS, yS + 0.1, 'lavoir');
+      }
+      // kneeling boxes (caisses a laver): three sides and a floor, straw inside, behind two of the stones
+      for (const x of [f.x - 1.9, f.x + 1.1]) { const k0 = zF + 0.4, k1 = zE - 0.02;
+        bx('wood', x, x + 0.5, k0, k1, yS, yS + 0.04, OAK); bx('wood', x, x + 0.03, k0, k1, yS, yS + 0.32, OAK); bx('wood', x + 0.47, x + 0.5, k0, k1, yS, yS + 0.32, OAK);
+        bx('wood', x, x + 0.5, k1 - 0.03, k1, yS, yS + 0.38, OAK); bx('wood', x + 0.03, x + 0.47, k0, k1 - 0.03, yS + 0.04, yS + 0.08, [1.25, 1.1, 0.55], 't');   // straw
+        const [z0, z1] = zb(k0, k1); colABox(cols, x, z0, x + 0.5, z1, yS, yS + 0.38, 'lavoir'); }
+      // posts on stone pads, the plate, knee braces
+      const nP = 5, px = i => xa + 0.12 + (f.w - 0.24) * i / (nP - 1), yPl = roofY(zP) - 0.2;
+      for (let i = 0; i < nP; i++) { const x = px(i);
+        bx('stone', x - 0.16, x + 0.16, zP - 0.16, zP + 0.16, yW, yW + 0.14, ST, 'tnsew');
+        bx('wood', x - 0.08, x + 0.08, zP - 0.08, zP + 0.08, yW + 0.14, yPl, OAK, 'nsew');
+        const [z0, z1] = zb(zP - 0.09, zP + 0.09); colABox(cols, x - 0.09, z0, x + 0.09, z1, yW, yPl, 'lavoir');
+        for (const e of [-1, 1]) if ((i > 0 || e > 0) && (i < nP - 1 || e < 0)) {   // braces 45 deg from post to plate
+          const x0 = x + e * 0.08, x1 = x + e * 0.62, y0 = yPl - 0.62, z0 = Z(zP - 0.04), z1 = Z(zP + 0.04);
+          A.quad('wood', [x0, y0, z0], [x1, yPl, z0], [x1, yPl, z1], [x0, y0, z1], OAK, [-e, -1, 0]);
+          A.quad('wood', [x0, y0 + 0.11, z0], [x1 - e * 0.11, yPl, z0], [x1 - e * 0.11, yPl, z1], [x0, y0 + 0.11, z1], OAK, [e, 1, 0]);
+          for (const zz of [z0, z1]) A.quad('wood', [x0, y0, zz], [x1, yPl, zz], [x1 - e * 0.11, yPl, zz], [x0, y0 + 0.11, zz], OAK, [0, 0, zz === z0 ? -sd : sd]); }
+      }
+      bx('wood', xa - 0.15, xb + 0.15, zP - 0.1, zP + 0.1, yPl, yPl + 0.2, OAK);                         // the plate
+      bx('wood', xa - 0.15, xb + 0.15, zW - 0.1, zW, roofY(zW) - 0.2, roofY(zW), OAK, 'bnsew');            // the ledger on the wall
+      // rafters (7 x 14 cm) from the ledger over the plate to the eave, their ends cut plumb
+      for (let x = xa - 0.1; x <= xb + 0.1001; x += (f.w + 0.2) / Math.round((f.w + 0.2) / 0.6)) {
+        const r = (zz, d) => [roofY(zz) - d, Z(zz)], p = [[zEv, 0], [zW, 0]], h = 0.14;
+        const [ya, za] = r(zEv, 0), [yb2, zb3] = r(zW, 0);
+        for (const [x0, x1, sgn] of [[x - 0.035, x - 0.035, -1], [x + 0.035, x + 0.035, 1]]) A.quad('wood', [x0, ya - h, za], [x0, yb2 - h, zb3], [x0, yb2, zb3], [x0, ya, za], OAK, [sgn, 0, 0]);
+        A.quad('wood', [x - 0.035, ya - h, za], [x + 0.035, ya - h, za], [x + 0.035, yb2 - h, zb3], [x - 0.035, yb2 - h, zb3], OAK, DOWN);
+        A.quad('wood', [x - 0.035, ya - h, za], [x + 0.035, ya - h, za], [x + 0.035, ya, za], [x - 0.035, ya, za], OAK, [0, 0, -sd]);
+      }
+      // sarking (boards seen from below), the tiles above, fascia at the eave, verge boards at the ends
+      const e0 = [xa - 0.2, roofY(zEv), Z(zEv)], e1 = [xb + 0.2, roofY(zEv), Z(zEv)], w0 = [xa - 0.2, roofY(zW), Z(zW)], w1 = [xb + 0.2, roofY(zW), Z(zW)];
+      A.quad('wood', e0, e1, w1, w0, SARK, DOWN);
+      const up = v => [v[0], v[1] + 0.07, v[2]];
+      A.quad('roof', up(e0), up(e1), up(w1), up(w0), hexRGB('#7a4a38'), UP);   // old red canal tiles, weathered
+      A.quad('wood', [xa - 0.2, roofY(zEv) - 0.04, Z(zEv)], [xb + 0.2, roofY(zEv) - 0.04, Z(zEv)], [xb + 0.2, roofY(zEv) + 0.1, Z(zEv)], [xa - 0.2, roofY(zEv) + 0.1, Z(zEv)], OAK, [0, 0, -sd]);
+      for (const x of [xa - 0.2, xb + 0.2]) A.quad('wood', [x, roofY(zEv) - 0.04, Z(zEv)], [x, roofY(zW) - 0.04, Z(zW)], [x, roofY(zW) + 0.1, Z(zW)], [x, roofY(zEv) + 0.1, Z(zEv)], OAK, [x < f.x ? -1 : 1, 0, 0]);
     } else if (f.kind === 'bookbox') {
       colABox(cols, f.x - f.w / 2, f.z - f.w / 2, f.x + f.w / 2, f.z + f.w / 2, 0, 2.4, 'bookbox');   // drawn by bookbox.mjs
     } else if (f.kind === 'monument') {

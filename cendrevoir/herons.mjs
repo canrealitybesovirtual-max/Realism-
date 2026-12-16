@@ -5,7 +5,7 @@
 export function makeHerons(THREE, scene, P) {
   const C = P.CANAL, yW = C.yWharf, yWater = C.yWater, edge = C.water + 0.18, [wx0, wx1] = C.wharfX;
   const quiet = (x, s) => (P.BOATS ?? []).every(b => Math.abs(b.x - x) > b.len / 2 + 5 || Math.sign(b.z) !== s) && (P.BRIDGES ?? []).every(b => Math.abs(b.x - x) > b.w / 2 + 5)
-    && (P.STAIRS ?? []).every(st => Math.abs(st.xs - x) > 9) && x > wx0 + 6 && x < wx1 - 6;
+    && (P.STAIRS ?? []).every(st => Math.abs(st.xs - x) > 9) && (P.FEATURES ?? []).every(f => f.kind !== 'lavoir' || f.side !== s || Math.abs(f.x - x) > f.w / 2 + 4) && x > wx0 + 6 && x < wx1 - 6;
   const spots = []; for (const s of [-1, 1]) for (let x = wx0 + 6; x < wx1 - 6; x += 3) if (quiet(x, s)) spots.push({ x, s });
   const near = (x, s) => spots.filter(p => p.s === s).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
   const L = m => new THREE.MeshLambertMaterial({ color: m });

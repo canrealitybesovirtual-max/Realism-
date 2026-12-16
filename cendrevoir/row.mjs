@@ -63,9 +63,9 @@ export function makeRowing(THREE, scene, P, boats, sfx = {}, lock = null) {
     // the walls: the boat's ends must stay clear of the quay walls; bumping slows it and turns it off the wall
     const ext = Math.abs(s) * L / 2 + Math.abs(c) * W;
     // under a bridge its piers stand 0.6 m out from the walls: met end-on they stop the boat, inside it they are the wall
-    const pierZ = P.CANAL.water - P.BRIDGE.pier - ext - 0.05, hx = Math.abs(c) * L / 2 + Math.abs(s) * W, under = x => P.BRIDGES.some(br => Math.abs(x - br.x) < br.w / 2 + hx);
+    const pierZ = P.CANAL.water - P.BRIDGE.pier - ext - 0.05, hx = Math.abs(c) * L / 2 + Math.abs(s) * W, under = (x, zz = nz) => P.BRIDGES.some(br => Math.abs(x - br.x) < br.w / 2 + hx) || (P.FEATURES ?? []).some(f => f.kind === 'lavoir' && Math.sign(zz) === f.side && Math.abs(x - f.x) < f.w / 2 + hx);   // the lavoir's step stands out like a pier
     let wallZ = P.CANAL.water - ext - 0.05;
-    if (Math.abs(nz) > pierZ && under(nx)) { if (!under(b.x)) { nx = b.x; if (Math.abs(R.v) > 0.3) sfx.bump?.(nx, nz); R.v = -R.v * 0.2; } else wallZ = pierZ; }
+    if (Math.abs(nz) > pierZ && under(nx)) { if (!under(b.x, b.z)) { nx = b.x; if (Math.abs(R.v) > 0.3) sfx.bump?.(nx, nz); R.v = -R.v * 0.2; } else wallZ = pierZ; }
     if (Math.abs(nz) > wallZ) { nz = Math.sign(nz) * wallZ; if (Math.abs(R.v) > 0.3) sfx.bump?.(nx, nz); R.v *= 0.5; R.u = 0; R.w += Math.sign(nz) * Math.sign(R.v || 1) * c * 0.2; }
     { const cx = lock ? lock.clampBoat(Math.max(X0, nx), L / 2) : Math.max(X0, Math.min(X1, nx));       // the west water gate, the lock's closed gates
       if (Math.abs(cx - nx) > 1e-4) { nx = cx; if (Math.abs(R.v) > 0.3) sfx.bump?.(nx, nz); R.v = -R.v * 0.2; } }
