@@ -4,7 +4,7 @@
 // nearly clear from above (the setts and the grate show through, darkened), with a band of damp setts round its edge.
 // After rain the sheets grow to their full size; on a dry day they shrink back into the deepest part (uWet).
 // One merged mesh, one draw, no shadow; the sky colours are the canal water's own uniforms, so it follows the day.
-export function makePuddles(THREE, scene, P, WU, grates) {
+export function makePuddles(THREE, scene, P, WU, grates, LU) {
   const hs = (a, b) => { const h = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return h - Math.floor(h); };
   const pos = [], edge = [], idx = [];
   const list = [];
@@ -31,6 +31,7 @@ export function makePuddles(THREE, scene, P, WU, grates) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('aEdge', new THREE.Float32BufferAttribute(edge, 1)); geo.setIndex(idx);
   const U = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uWet: { value: 0 }, uLight: { value: 1 } }]);
   U.uSkyTop = WU.uSkyTop; U.uSkyHor = WU.uSkyHor; U.uSunCol = WU.uSunCol; U.uSun = WU.uSun; U.uTime = WU.uTime;
+  U.uLmp = LU?.uLmp ?? { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, -999, 0)) }; U.uLmpK = LU?.uLmpK ?? { value: 0 };   // the 8 lamps nearest you (shared with the wet setts)
   const mat = new THREE.ShaderMaterial({
     uniforms: U, transparent: true, premultipliedAlpha: true, depthWrite: false, fog: true,
     polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
@@ -41,7 +42,7 @@ export function makePuddles(THREE, scene, P, WU, grates) {
         #include <fog_vertex>
       }`,
     fragmentShader: `
-      uniform vec3 uSkyTop, uSkyHor, uSunCol, uSun; uniform float uWet, uLight, uTime; varying float vE; varying vec3 vW;
+      uniform vec3 uSkyTop, uSkyHor, uSunCol, uSun; uniform float uWet, uLight, uTime; uniform vec3 uLmp[8]; uniform float uLmpK; varying float vE; varying vec3 vW;
       #include <fog_pars_fragment>
       float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -61,7 +62,10 @@ export function makePuddles(THREE, scene, P, WU, grates) {
         vec3 sky = mix(uSkyHor, uSkyTop, smoothstep(0.3, 0.9, R.y));
         vec3 env = mix(vec3(0.075, 0.07, 0.065) * uLight, sky, smoothstep(0.12, 0.38, R.y));   // low rays meet the facades across the way, steep ones the sky
         float glint = pow(max(dot(R, normalize(uSun)), 0.0), 600.0) * step(0.0, uSun.y) * 6.0;
-        vec3 col = env * fr * 3.0 + uSunCol * glint;                          // the sky is several times brighter than the stone                         // what the surface sends back
+        vec3 col = env * fr * 3.0 + uSunCol * glint;
+        if (uLmpK > 0.01) { float S = 0.0;                                  // the street lamps mirrored: a still puddle gives a sharp image
+          for (int i = 0; i < 8; i++) { vec3 l = normalize(uLmp[i] - vW); float dd = distance(uLmp[i], vW); S += pow(max(dot(R, l), 0.0), 400.0) / (1.0 + dd * dd * 0.004); }
+          col += vec3(1.0, 0.72, 0.42) * S * 5.0 * uLmpK * (0.3 + 0.7 * fr); }                          // the sky is several times brighter than the stone                         // what the surface sends back
         float a = water * (0.74 + 0.24 * fr) + damp * 0.38;                    // under it the setts go dark as water fills every pore
         gl_FragColor = vec4(col * water, max(a, glint * water));    // premultiplied: the reflection adds, alpha darkens what is under
         #ifdef USE_FOG

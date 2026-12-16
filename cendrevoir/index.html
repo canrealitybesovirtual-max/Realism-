@@ -209,7 +209,7 @@ WIND.add(M.leafp, 3.0, 5.0, 0.035, 0.28, 'leaf'); WIND.add(M.needles, 2.5, 8, 0.
 makeGraves(THREE, scene, P, tex, mergeGeometries);
 const CLUT = makeClutter(THREE, scene, P, T, M, mergeGeometries);           // pots, drain grates, posters, washing lines
 const LITTER = makeLitter(THREE, scene, P, T, M, mergeGeometries, CLUT.grateList);   // cigarette ends, gum, paper, crown caps
-const PUD = makePuddles(THREE, scene, P, M.water.userData.u, CLUT.grateList);   // standing water at choked drains
+const PUD = makePuddles(THREE, scene, P, M.water.userData.u, CLUT.grateList, M.weatherU);   // standing water at choked drains
 const DROPS = makeDroppings(THREE, scene, P);   // bird droppings under lamps, on parapets, benches, bollards, the squares
 const GRAF = makeGraffiti(THREE, scene, P, CLUT.ivy);   // spray tags on the wharf walls beside the bridges
 const WEBS = makeWebs(THREE, scene, P, T);   // October spider webs in window corners, bike hoops, under benches
