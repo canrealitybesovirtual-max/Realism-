@@ -37,8 +37,17 @@ export function makeInsects(THREE, scene, P) {
     g.fillStyle = '#1a140e'; g.beginPath(); g.arc(178, 8, 1.6, 0, 7); g.fill(); });
   const btex = new THREE.CanvasTexture(cv); btex.colorSpace = THREE.SRGBColorSpace; btex.magFilter = THREE.NearestFilter;
   const flowers = [];
-  for (const [x0, z0, x1, z1] of P.PARTERRE?.beds ?? []) for (let k = 0; k < 10; k++) flowers.push([x0 + 0.3 + rnd() * (x1 - x0 - 0.6), (P.PARTERRE.y ?? 9) + 0.55, z0 + 0.3 + rnd() * (z1 - z0 - 0.6), 'park']);
+  for (const [x0, z0, x1, z1] of P.PARTERRE?.beds ?? []) for (let k = 0; k < 30; k++) flowers.push([x0 + 0.3 + rnd() * (x1 - x0 - 0.6), (P.PARTERRE.y ?? 9) + 0.2, z0 + 0.3 + rnd() * (z1 - z0 - 0.6), 'park']);
   for (const m of P.MARKET ?? []) if (m.kind === 'flowers') for (let k = 0; k < 4; k++) flowers.push([m.x - 1 + rnd() * 2, 1.15, m.z - (m.face ?? 1) * 0.3, 'mk' + m.x]);
+  // set each landing point on the top of the plant there (one ray down at load), so they sit on the flower heads
+  // (meshes near the flowers only, nested ones too: the parterre's plants sit in groups; the first hit from above is the head)
+  const ray = new THREE.Raycaster(), dn = new THREE.Vector3(0, -1, 0), targets = [], bs = new THREE.Sphere();
+  scene.updateMatrixWorld(true);
+  scene.traverse(o => { if (!(o.isMesh || o.isInstancedMesh) || !o.visible || o.material?.transparent) return; const g = o.geometry; if (!g) return;
+    if (o.isInstancedMesh) { o.computeBoundingSphere(); bs.copy(o.boundingSphere).applyMatrix4(o.matrixWorld); } else { if (!g.boundingSphere) g.computeBoundingSphere(); bs.copy(g.boundingSphere).applyMatrix4(o.matrixWorld); }
+    if (bs.radius > 400) return; if (flowers.some(f => Math.hypot(f[0] - bs.center.x, f[2] - bs.center.z) < bs.radius + 1)) targets.push(o); });
+  for (const f of flowers) { ray.set(new THREE.Vector3(f[0], f[1] + 1.2, f[2]), dn); ray.far = 1.6; const h = ray.intersectObjects(targets, false).find(x => x.point.y > f[1] - 0.5); if (h) f[1] = h.point.y + 0.005; f.ok = f[3] !== 'park' || (h && h.point.y > (P.PARTERRE.y ?? 9) + 0.15); }
+  for (let i = flowers.length - 1; i >= 0; i--) if (!flowers[i].ok) flowers.splice(i, 1);                 // bare soil between the clumps: no flower to land on
   const B = [], groupsOf = {};
   for (const f of flowers) (groupsOf[f[3]] ??= []).push(f);
   for (const key in groupsOf) { const list = groupsOf[key], n = key === 'park' ? 7 : 1; for (let i = 0; i < n; i++) { const f = list[Math.floor(rnd() * list.length)]; B.push({ list, sp: Math.floor(rnd() * 3), p: new THREE.Vector3(f[0], f[1], f[2]), to: f, st: 'rest', t: rnd() * 6, ph: rnd() * 100, open: rnd() < 0.6, hd: rnd() * 6.28, s: 0.85 + rnd() * 0.3 }); } }
