@@ -4393,3 +4393,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## Cendrevoir: cracked render, peeling paint, graffiti
 - tex.mjs weathering (plaster walls only, `#ifdef PLASTER`, key weather6g...p; weather() injected after color_fragment for plaster): ragged patches of flaking paint showing paler old render with a darker torn edge, render spalled off near the foot showing stone and mortar, hairline cracks; stronger low down and at corners.
 - graffiti.mjs: spray tags from one 4-cell canvas (bubble pieces KROM / ZEPH / NOE with outlines and drips, a white marker tag) on the wharf walls west of each bridge (the wharf stairs are on the east), out of sight from the street; one draw.
+
+## Cendrevoir: the bells swing (bells.mjs; headset check needed)
+- The belfry's eight openings had flat painted louvres. church.mjs leaves them open (fill 'open'); bells.mjs puts real slanted oak boards in them (40 deg, 0.24 m apart, half way through the wall), so you look up between them into the belfry.
+- A plank floor at the sills and an oak frame of raking trestles carry three bronze bells (1.0, 1.6, 1.25 m at the mouth; lathe profile with sound bow, waist, shoulder, crown; worn bright lip, green patina on the crown) on oak headstocks with iron straps and axles along the church's axis.
+- The clock strikes on the big bell with a hammer on a post outside its swing (the bell stays still). The Angelus strokes are hammered too, then the hammer is hooked up and the three bells swing up (8 s), ring the peal with each one striking at the end of every swing in time with the sound (1.65 s), and swing down to rest; the clappers trail the bells. Driven by VIBES.ring (wrapped in index.html), so they move with the sound off too.

@@ -115,7 +115,7 @@ export function buildChurch(A, cols, THREE, H, c = C) {
       if (o.trumeau) solid(F, [[o.u - 0.3, o.y0], [o.u + 0.3, o.y0], [o.u + 0.3, o.door], [o.u - 0.3, o.door]], [], d, d + 0.45, S, colTrim);   // central pier between the two leaves
       return;
     }
-    infill(F, pts, d, o.fill || 'glass');
+    if (o.fill !== 'open') infill(F, pts, d, o.fill || 'glass');
     const n = o.mullions ?? (o.w > 1.9 ? 1 : 0), top = o.kind === 'pointed' ? o.ys + (o.ya - o.ys) * 0.35 : o.ys;
     for (let k = 1; k <= n; k++) {
       const u = o.u - o.w / 2 + o.w * k / (n + 1);
@@ -179,7 +179,7 @@ export function buildChurch(A, cols, THREE, H, c = C) {
     const portal = { u: th2, w: 5.2, y0: -0.3, ys: 6.2, ya: 10.4, kind: 'pointed', fill: 'door', door: 5.6, inset: 1.0, orders: 3, trumeau: true, open: hollow };
     const rose = { round: true, u: th2, v: ts[0] + (ts[1] - ts[0]) / 2, r: 2.6 };
     const lancet = (u, y0, y1, w = 1.2) => ({ u, w, y0, ys: y1 - w * 0.95, ya: y1, kind: 'pointed', mullions: 0 });
-    const belfry = u => ({ u, w: 1.55, y0: ts[1] + 2.0, ys: ts[2] - 3.6, ya: ts[2] - 1.7, kind: 'pointed', fill: 'louvre', mullions: 0, inset: 0.55 });
+    const belfry = u => ({ u, w: 1.55, y0: ts[1] + 2.0, ys: ts[2] - 3.6, ya: ts[2] - 1.7, kind: 'pointed', fill: 'open', mullions: 0, inset: 0.55 });   // slatted louvres and the bells: bells.mjs
     const bel2 = [belfry(th2 - 1.35), belfry(th2 + 1.35)];
     for (let s = 0; s < ts.length; s++) {
       const y0 = s ? ts[s - 1] : -0.3, y1 = ts[s];
