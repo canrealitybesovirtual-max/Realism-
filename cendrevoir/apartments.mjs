@@ -206,6 +206,12 @@ export function designApartments(APT, KIT) {
     for (const it of fit.slice()) { if (it.k !== 'armchair' && it.k !== 'sofa') continue; if (rnd() < (it.k === 'sofa' ? 0.15 : 0.35)) continue;
       const [ax, ay] = AX[it.face]; for (const sg of [1, -1]) { const off = it.w / 2 + 0.3, st = { k: 'sidetable', s: r3(it.s + ax * sg * off), d: r3(it.d + ay * sg * off), w: 0.45, dp: 0.45, h: 0.6, face: it.face, shade: pick(['#e8d8b0', '#d8c098', '#efe4cc', '#c8a878']), base: pick(['#5a6a5a', '#8a3a2a', '#e8e0d0', '#3a4a6a', '#a8843a']), book: pick(RUGS) };
         const R = rectOf(st); if (!free(R, 0.02)) continue; fit.push(st); hard.push(R); break; } }
+    // ---- a rug under every dining and tea table, and one in the middle of a room that still has none
+    const rugFree = (c) => { const R = rectOf(c); return !fit.some(f => f.k === 'rug' && hit(R, rectOf(f), 0.05)) && R[0] >= -sMax && R[1] <= sMax && R[2] >= dF && R[3] <= dB; };   // rugs never overlap (same height: they would flicker)
+    for (const it of fit.slice()) if ((it.k === 'dining' || it.k === 'teatable') && rnd() < 0.7) { const c = { k: 'rug', s: it.s, d: it.d, w: r3(it.w + 1.1), dp: r3(it.dp + 1.0), face: it.face, ...rugX() }; if (rugFree(c)) fit.push(c); }
+    rooms.forEach(([ra, rb]) => { if (fit.some(f => f.k === 'rug' && f.s > ra && f.s < rb)) return;
+      const c = { k: 'rug', s: r3((ra + rb) / 2), d: r3(dF + (dB - dF) * 0.5), w: r3(Math.min(2.4, rb - ra - 1.6)), dp: r3(Math.min(1.7, (dB - dF) - 2.4)), face: '-d', ...rugX() };
+      if (c.w > 1 && c.dp > 0.9 && rugFree(c)) fit.push(c); });
     // ---- the rest of every room: a plant by a window, a clock, frames on the walls clear of tall pieces
     rooms.forEach(([ra, rb], ri) => {
       if (rnd() < 0.7) onFloor(ri, 'plant', 0.45, 0.45, 0.9 + rnd() * 0.4, '-d', { kind: pick(['fern', 'fern', 'palm']) }, [ri === M ? ((rooms[ri][0] + rooms[ri][1]) / 2 > ds ? 1 : 0) : (rnd() < 0.5 ? 0 : 1), 0.0], 0.05);
