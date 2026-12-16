@@ -294,6 +294,8 @@ export const FEATURES = [
   { id: 'boules', name: 'Terrain de petanque', kind: 'boules', x: 20.5, z: -38.4, w: 13, d: 4 },
   // the lavoir: a lean-to wash house against the south quay wall on the wharf, its washing stones on a low step at the water
   { id: 'lavoir', name: 'Lavoir', kind: 'lavoir', x: -38, side: 1, w: 8.4, deep: 0.6 },
+  // the bandstand (kiosque a musique) in the empty west half of Le Petrin Square, off the main line, its steps toward the church
+  { id: 'kiosque', name: 'Kiosque a musique', kind: 'bandstand', x: -8, z: -74, a: 3.5, h: 1.0 },
   { id: 'grille-villa', name: 'Villa railing', kind: 'railing', a: [-14, 86], b: [14, 86], gap: [-1.6, 1.6], h: 1.4 },
   // the old churchyard: railings on its open sides, a gate opposite the church's north flank
   { id: 'grille-cimetiere', name: 'Churchyard railing', kind: 'railing', a: [38, -110], b: [100, -110], gap: [67.4, 70.6], h: 1.2 },
@@ -1468,6 +1470,8 @@ export const BENCHES = [-1, 1].flatMap(sd => quayRow(sd * 9.75, 16, -106, 94).ma
   .concat([-8.2, -5, 5, 8.2].map(x => ({ p: [x, -106.8], face: [0, 1], y: 9, park: true })))
   // four round the market fountain, facing it (no bins: park)
   .concat([[0, 4.6], [0, -4.6], [4.6, 0], [-4.6, 0]].map(([dx, dz]) => ({ p: [92 + dx, -55 + dz], face: [-Math.sign(dx), -Math.sign(dz)], park: true })))
+  // four on the west side of the bandstand, facing it (park: no bins)
+  .concat([112, 158, 202, 248].map(d => { const a = d * Math.PI / 180; return { p: [-8 + Math.cos(a) * 6.8, -74 + Math.sin(a) * 6.8], face: [-Math.cos(a), -Math.sin(a)], park: true }; }))
   // two for watching the boules, between the plane trees on the court's north side
   .concat([18, 24].map(x => ({ p: [x, -42.9], face: [0, 1], park: true })));
 // cast-iron mooring bollards along both wharf edges every 12 m (0.32 m head, 0.45 m high)

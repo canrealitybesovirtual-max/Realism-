@@ -644,6 +644,74 @@ function buildFeatures(A, cols, doors, plots) {
       A.quad('roof', up(e0), up(e1), up(w1), up(w0), hexRGB('#7a4a38'), UP);   // old red canal tiles, weathered
       A.quad('wood', [xa - 0.2, roofY(zEv) - 0.04, Z(zEv)], [xb + 0.2, roofY(zEv) - 0.04, Z(zEv)], [xb + 0.2, roofY(zEv) + 0.1, Z(zEv)], [xa - 0.2, roofY(zEv) + 0.1, Z(zEv)], OAK, [0, 0, -sd]);
       for (const x of [xa - 0.2, xb + 0.2]) A.quad('wood', [x, roofY(zEv) - 0.04, Z(zEv)], [x, roofY(zW) - 0.04, Z(zW)], [x, roofY(zW) + 0.1, Z(zW)], [x, roofY(zEv) + 0.1, Z(zEv)], OAK, [x < f.x ? -1 : 1, 0, 0]);
+    } else if (f.kind === 'bandstand') {
+      // a kiosque a musique: an octagonal sandstone base 1 m high (plinth, cornice, oak floor), six steps up on the east face,
+      // eight cast-iron columns with capitals and lattice brackets, a cast-iron balustrade, a frieze and a scalloped zinc
+      // lambrequin, a bell-curved zinc roof up to a small lantern and finial. Painted iron in the old municipal green.
+      const cx = f.x, cz = f.z, ap = f.a, R0 = ap / Math.cos(Math.PI / 8), H = f.h, y0 = P.terrainY(cx, cz);
+      const SD = [0.86, 0.8, 0.74], IRON = [0.14, 0.27, 0.2], ZINC = [0.95, 1.0, 1.02], ROOF = hexRGB('#6a747c'), FLOOR = [0.85, 0.72, 0.56], CEIL = [0.92, 0.88, 0.78];
+      const ang = k => Math.PI / 8 + k * Math.PI / 4, V = (r, k, y) => [cx + r * Math.cos(ang(k)), y0 + y, cz + r * Math.sin(ang(k))];
+      const ring = (mat, r, ya, yb, col, rb = r) => { for (let k = 0; k < 8; k++) { const out = [Math.cos(ang(k) + Math.PI / 8), 0, Math.sin(ang(k) + Math.PI / 8)];
+        A.quad(mat, V(r, k, ya), V(r, k + 1, ya), V(rb, k + 1, yb), V(rb, k, yb), col, out); } };
+      const disc = (mat, r, y, col, face) => { const c = [cx, y0 + y, cz]; for (let k = 0; k < 8; k++) A.tri(mat, c, V(r, k, y), V(r, k + 1, y), col, face); };
+      ring('stone', R0 + 0.1, -0.1, 0.25, SD); for (let k = 0; k < 8; k++) A.quad('stone', V(R0 + 0.1, k, 0.25), V(R0, k, 0.25), V(R0, k + 1, 0.25), V(R0 + 0.1, k + 1, 0.25), SD, UP);   // plinth (its top: the ledge round the base)
+      ring('sandstone', R0, 0.25, H - 0.1, SD);                                                           // the base
+      ring('stone', R0 + 0.12, H - 0.1, H, SD); disc('stone', R0 + 0.12, H - 0.1, SD, DOWN);              // cornice
+      disc('wood', R0 + 0.12, H, FLOOR, UP);                                                              // oak floor
+      // steps on the east face (k 7..0 flat faces +x): six risers, cheek walls
+      const nS = 6, rs = H / nS, tr = 0.3, sw = 1.0;
+      for (let i = 0; i < nS; i++) { const xa = cx + ap + 0.12 + (nS - 1 - i) * tr, ya = y0 + i * rs;
+        abox(A, 'stone', cx + ap, cz - sw, xa + tr, cz + sw, ya, ya + rs, SD, 'tnsew'); colABox(cols, cx + ap, cz - sw, xa + tr, cz + sw, ya - 0.05, ya + rs, 'bandstand'); }
+      for (const sd of [-1, 1]) { abox(A, 'sandstone', cx + ap, cz + sd * (sw + 0.18) - 0.09, cx + ap + 0.12 + nS * tr, cz + sd * (sw + 0.18) + 0.09, y0, y0 + H + 0.12, SD, 'tnsew');
+        colABox(cols, cx + ap, cz + sd * (sw + 0.18) - 0.09, cx + ap + 0.12 + nS * tr, cz + sd * (sw + 0.18) + 0.09, y0, y0 + H + 0.12, 'bandstand'); }
+      // base collider: four strips between opposite flats (their union is the octagon)
+      const sideHalf = ap * Math.tan(Math.PI / 8);
+      for (let k = 0; k < 4; k++) { const a = k * Math.PI / 4; colBox(cols, cx, cz, Math.cos(a), Math.sin(a), ap + 0.12, sideHalf + 0.05, y0 - 0.1, y0 + H, 'bandstand'); }
+      // columns at the corners, capitals, a frieze beam round the top, lattice brackets in each bay
+      const rc = R0 - 0.18, yT = H + 2.55;
+      for (let k = 0; k < 8; k++) { const [x, , z] = V(rc, k, 0);
+        abox(A, 'metal', x - 0.11, z - 0.11, x + 0.11, z + 0.11, y0 + H, y0 + H + 0.14, IRON);         // base block
+        abox(A, 'metal', x - 0.055, z - 0.055, x + 0.055, z + 0.055, y0 + H + 0.14, y0 + yT - 0.2, IRON, 'nsew');
+        abox(A, 'metal', x - 0.1, z - 0.1, x + 0.1, z + 0.1, y0 + yT - 0.2, y0 + yT - 0.1, IRON);          // capital
+        colABox(cols, x - 0.07, z - 0.07, x + 0.07, z + 0.07, y0 + H, y0 + yT, 'bandstand'); }
+      for (let k = 0; k < 8; k++) {                                                                       // frieze beam and brackets
+        const a = V(rc, k, yT - 0.1), b = V(rc, k + 1, yT - 0.1), mx = (a[0] + b[0]) / 2, mz = (a[2] + b[2]) / 2, L = Math.hypot(b[0] - a[0], b[2] - a[2]), ux = (b[0] - a[0]) / L, uz = (b[2] - a[2]) / L;
+        obox(A, 'metal', mx, mz, ux, uz, L / 2 + 0.06, 0.06, y0 + yT - 0.1, y0 + yT + 0.15, IRON);
+        for (let j = 0; j <= 6; j++) { const s = j / 6, x = a[0] + (b[0] - a[0]) * s, z = a[2] + (b[2] - a[2]) * s, dip = 0.42 * (1 - Math.pow(2 * s - 1, 2));   // the bracket's arch: a curved bar, bars down to it
+          if (j < 6) { const s2 = (j + 1) / 6, x2 = a[0] + (b[0] - a[0]) * s2, z2 = a[2] + (b[2] - a[2]) * s2, dip2 = 0.42 * (1 - Math.pow(2 * s2 - 1, 2)), yA = y0 + yT - 0.1 - 0.5 + dip * 0.9, yB = y0 + yT - 0.1 - 0.5 + dip2 * 0.9;
+            const nx = -uz * 0.012, nz = ux * 0.012; A.quad('metal', [x + nx, yA, z + nz], [x2 + nx, yB, z2 + nz], [x2 + nx, yB + 0.035, z2 + nz], [x + nx, yA + 0.035, z + nz], IRON, null);
+            A.quad('metal', [x - nx, yA, z - nz], [x - nx, yA + 0.035, z - nz], [x2 - nx, yB + 0.035, z2 - nz], [x2 - nx, yB, z2 - nz], IRON, null); }
+          if (j > 0 && j < 6 && j % 2 === 0) abox(A, 'metal', x - 0.01, z - 0.01, x + 0.01, z + 0.01, y0 + yT - 0.6 + dip * 0.9, y0 + yT - 0.1, IRON, 'nsew'); }
+      }
+      // balustrade: posts at the corners, top and bottom rails, bars every 13.5 cm; open at the steps
+      const rr = R0 - 0.06;
+      for (let k = 0; k < 8; k++) {
+        const a = V(rr, k, 0), b = V(rr, k + 1, 0), L = Math.hypot(b[0] - a[0], b[2] - a[2]), ux = (b[0] - a[0]) / L, uz = (b[2] - a[2]) / L;
+        const open = k === 7;                                                                             // the flat facing +x, over the steps
+        for (const [ya, yb] of [[H + 0.12, H + 0.16], [H + 0.86, H + 0.92]]) {
+          if (open) { for (const [s0, s1] of [[0, L / 2 - sw], [L / 2 + sw, L]]) if (s1 > s0) obox(A, 'metal', a[0] + ux * (s0 + s1) / 2, a[2] + uz * (s0 + s1) / 2, ux, uz, (s1 - s0) / 2, 0.025, y0 + ya, y0 + yb, IRON); }
+          else obox(A, 'metal', (a[0] + b[0]) / 2, (a[2] + b[2]) / 2, ux, uz, L / 2, 0.025, y0 + ya, y0 + yb, IRON); }
+        for (let s = 0.12; s < L - 0.05; s += 0.135) { if (open && Math.abs(s - L / 2) < sw + 0.02) continue; const x = a[0] + ux * s, z = a[2] + uz * s;
+          abox(A, 'metal', x - 0.009, z - 0.009, x + 0.009, z + 0.009, y0 + H + 0.16, y0 + H + 0.86, IRON, 'nsew'); }
+        if (!open) colBox(cols, (a[0] + b[0]) / 2, (a[2] + b[2]) / 2, ux, uz, L / 2, 0.04, y0 + H, y0 + H + 0.95, 'bandstand');
+        else for (const [s0, s1] of [[0, L / 2 - sw], [L / 2 + sw, L]]) if (s1 > s0) colBox(cols, a[0] + ux * (s0 + s1) / 2, a[2] + uz * (s0 + s1) / 2, ux, uz, (s1 - s0) / 2, 0.04, y0 + H, y0 + H + 0.95, 'bandstand');
+      }
+      // roof: ceiling boards under it, a scalloped zinc lambrequin hanging from the eave, a bell curve up to the lantern
+      const yE = yT + 0.22, rE = R0 + 0.55;
+      disc('wood', rE, yE, CEIL, DOWN);
+      for (let k = 0; k < 8; k++) {                                                                       // the lambrequin: a strip with points
+        const a = V(rE, k, yE), b = V(rE, k + 1, yE), n = 6, out = [Math.cos(ang(k) + Math.PI / 8), 0, Math.sin(ang(k) + Math.PI / 8)];
+        for (let j = 0; j < n; j++) { const p0 = [a[0] + (b[0] - a[0]) * j / n, a[1], a[2] + (b[2] - a[2]) * j / n], p1 = [a[0] + (b[0] - a[0]) * (j + 1) / n, a[1], a[2] + (b[2] - a[2]) * (j + 1) / n];
+          const m = [(p0[0] + p1[0]) / 2, a[1] - 0.34, (p0[2] + p1[2]) / 2], d0 = [p0[0], a[1] - 0.2, p0[2]], d1 = [p1[0], a[1] - 0.2, p1[2]];
+          A.quad('metal', d0, d1, p1, p0, IRON, out); A.tri('metal', d0, m, d1, IRON, out);
+          A.quad('metal', d0, p0, p1, d1, IRON, [-out[0], 0, -out[2]]); A.tri('metal', d0, d1, m, IRON, [-out[0], 0, -out[2]]); }
+      }
+      const prof = [[rE, yE], [rE * 0.94, yE + 0.22], [rE * 0.74, yE + 0.75], [rE * 0.5, yE + 1.3], [0.62, yE + 1.75]];
+      for (let i = 0; i + 1 < prof.length; i++) ring('roof', prof[i][0], prof[i][1], prof[i + 1][1], ROOF, prof[i + 1][0]);   // zinc sheets over boards
+      ring('metal', 0.5, yE + 1.75, yE + 2.15, IRON); disc('roof', 0.62, yE + 1.75, ROOF, UP);            // the lantern, its little roof, the finial
+      ring('roof', 0.62, yE + 2.15, yE + 2.55, ROOF, 0.05);
+      abox(A, 'metal', cx - 0.04, cz - 0.04, cx + 0.04, cz + 0.04, y0 + yE + 2.5, y0 + yE + 2.95, IRON);
+      abox(A, 'metal', cx - 0.09, cz - 0.09, cx + 0.09, cz + 0.09, y0 + yE + 2.62, y0 + yE + 2.78, ZINC);
     } else if (f.kind === 'bookbox') {
       colABox(cols, f.x - f.w / 2, f.z - f.w / 2, f.x + f.w / 2, f.z + f.w / 2, 0, 2.4, 'bookbox');   // drawn by bookbox.mjs
     } else if (f.kind === 'monument') {
@@ -801,7 +869,7 @@ export function buildTown(THREE) {
     colABox(cols, lx, s < 0 ? -wharf : water, TOWN.x1 + 40, s < 0 ? -water : wharf, -1, 0, 'ground by the lock');
   }
   for (const t of P.TREES) cols.push({ t: 'box', c: [t.p[0], P.terrainY(t.p[0], t.p[1]) + 1.5, t.p[1]], h: [0.2, 1.5, 0.2], yaw: 0, tag: 'tree' });
-  for (const b of P.BENCHES) cols.push({ t: 'box', c: [b.p[0], (b.y ?? 0) + 0.25, b.p[1]], h: [0.9, 0.25, 0.3], yaw: b.face?.[0] ? Math.PI / 2 : 0, tag: 'bench' });
+  for (const b of P.BENCHES) cols.push({ t: 'box', c: [b.p[0], (b.y ?? 0) + 0.25, b.p[1]], h: [0.9, 0.25, 0.3], yaw: Math.atan2(b.face[0], b.face[1]), tag: 'bench' });
   for (const b of P.PARTERRE?.beds ?? []) { const H = P.PARTERRE.hedge, y = P.PARTERRE.y + H.h / 2;   // the parterre's box edging
     for (const [x0, z0, x1, z1] of [[b[0], b[1], b[2], b[1] + H.w], [b[0], b[3] - H.w, b[2], b[3]], [b[0], b[1], b[0] + H.w, b[3]], [b[2] - H.w, b[1], b[2], b[3]]])
       cols.push({ t: 'box', c: [(x0 + x1) / 2, y, (z0 + z1) / 2], h: [(x1 - x0) / 2, H.h / 2, (z1 - z0) / 2], yaw: 0, tag: 'hedge' }); }

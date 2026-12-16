@@ -38,6 +38,7 @@ function streetWalkable(x, z) {
   for (const f of FEATURES) {
     if ((f.kind === 'well' || f.kind === 'basin') && Math.hypot(x - f.x, z - f.z) < f.r + (f.kind === 'basin' ? 0.45 : 0.1)) return false;
     if (f.kind === 'bookbox' && Math.abs(x - f.x) < f.w / 2 + 0.1 && Math.abs(z - f.z) < f.w / 2 + 0.1) return false;
+    if (f.kind === 'bandstand' && (Math.hypot(x - f.x, z - f.z) < f.a / Math.cos(Math.PI / 8) + 0.15 || (x > f.x + f.a - 0.1 && x < f.x + f.a + 1.95 && Math.abs(z - f.z) < 1.15))) return false;
     if (f.kind === 'monument' && Math.abs(x - f.x) < f.w / 2 + 0.1 && Math.abs(z - f.z) < f.w / 2 + 0.1) return false;
     if (f.kind === 'fountain' && Math.abs(x - f.x) < f.d / 2 + 0.1 && Math.abs(z - f.z) < f.w / 2 + 0.1) return false;
     if (f.kind === 'railing' && Math.abs(z - f.a[1]) < 0.2 && x > f.a[0] - 0.1 && x < f.b[0] + 0.1 && !(x > f.gap[0] && x < f.gap[1])) return false;
