@@ -4389,3 +4389,7 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: nest boxes and bird feeders
 - birdhouse.mjs: 17 wooden tit boxes (32 mm hole, sloping lid, back board on the trunk) about 3 m up the churchyard trees, the boules court's planes, the oaks and every fifth quay plane, facing east-south-east (trunk radius from the tree's own scale); a tube seed feeder and a fat ball hung on wires under the crown of each garden apple tree; bird tables (post, edged tray with seed, pitched roof) in two back gardens. Merged per material.
+
+## Cendrevoir: cracked render, peeling paint, graffiti
+- tex.mjs weathering (plaster walls only, `#ifdef PLASTER`, key weather6g...p; weather() injected after color_fragment for plaster): ragged patches of flaking paint showing paler old render with a darker torn edge, render spalled off near the foot showing stone and mortar, hairline cracks; stronger low down and at corners.
+- graffiti.mjs: spray tags from one 4-cell canvas (bubble pieces KROM / ZEPH / NOE with outlines and drips, a white marker tag) on the wharf walls west of each bridge (the wharf stairs are on the east), out of sight from the street; one draw.
