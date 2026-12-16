@@ -63,5 +63,5 @@ export function makeReeds(THREE, scene, P, WIND) {
   const fim = new THREE.InstancedMesh(fg, new THREE.MeshLambertMaterial({ color: 0xf2efe6, emissive: 0x222222 }), Math.max(1, flowers.length));
   flowers.forEach((d, i) => fim.setMatrixAt(i, m4.compose(new THREE.Vector3(d.x, Y + 0.01, d.z), q.identity(), new THREE.Vector3(d.s, d.s, d.s))));
   fim.count = flowers.length; fim.computeBoundingSphere(); scene.add(fim);
-  return { update: dt => { uT.value += dt; }, reeds: reeds.length, pads: pads.length, flowers: flowers.length };
+  return { update: dt => { uT.value += dt; }, reeds: reeds.length, pads: pads.length, flowers: flowers.length, padList: pads, Y };
 }
