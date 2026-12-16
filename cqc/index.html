@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.13</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.14</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2227,7 +2227,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.13</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.14</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -9065,7 +9065,10 @@ function cpxProbeTick() {
   const W = CPX.W, cb = W.CELLBOX[CPX.cell]; if (!cb) return;
   const b = cb.bb, w = b[2] - b[0], d = b[3] - b[1], bk = CPX.mod.LOOK.uBlack.value;
   if (bk > 0.02 && bk < 0.98) return;                               // the lights are changing: capture once they settle
-  let key = CPX.cell + ':' + (bk > 0.5 ? 1 : 0);
+  const kb = bk > 0.5 ? 1 : 0, kx = Math.round(CPX.h.x / 8), kz = Math.round(CPX.h.z / 8);   // 4.14: nothing to do while cell, power and 8 m spot are the same
+  if (CPX.prbC === CPX.cell && CPX.prbB === kb && CPX.prbX === kx && CPX.prbZ === kz) { if (P.busy() && !(CPX.prbOdd = !CPX.prbOdd)) P.tick(); return; }
+  CPX.prbC = CPX.cell; CPX.prbB = kb; CPX.prbX = kx; CPX.prbZ = kz;
+  let key = CPX.cell + ':' + kb;
   const pp = _cpb[0].set((b[0] + b[2]) / 2, cb.y0 + 1.6, (b[1] + b[3]) / 2);
   if (Math.max(w, d) > 9) { const h = CPX.h, sx = w > d ? 8 * Math.round(h.x / 8) : pp.x, sz = w > d ? pp.z : 8 * Math.round(h.z / 8);   // corridors: a capture every 8 m (4.13: was 4)
     pp.x = Math.min(Math.max(sx, b[0] + 0.6), b[2] - 0.6); pp.z = Math.min(Math.max(sz, b[1] + 0.6), b[3] - 0.6); key += ':' + pp.x + ',' + pp.z; }
@@ -9096,17 +9099,31 @@ function cpxFloorCols() {
   }
 }
 // Walk boxes from the complex's colliders around you (enabled cells only): what you cannot step onto and your head meets.
+// 4.14: the boxes sit in a static 4 m XZ grid (built once), so a frame reads only the cells round you, and a box's
+// enabled state comes from the JS sets (no wasm call per box: 2416 of them a frame before)
+const CPXG = { S: 4, m: null, n: -1, mark: 0 };
+function cpxBoxGrid() {
+  const m = new Map(), S = CPXG.S; CPXG.n = CPX.boxes.length;
+  CPX.boxes.forEach((B, i) => { const c = B.c; if (c.t === 'ramp') return; B.mk = 0;
+    const hx = c.t === 'cyl' ? c.r : c.h[0], hz = c.t === 'cyl' ? c.r : c.h[2];
+    for (let ix = Math.floor((c.c[0] - hx) / S); ix <= Math.floor((c.c[0] + hx) / S); ix++)
+      for (let iz = Math.floor((c.c[2] - hz) / S); iz <= Math.floor((c.c[2] + hz) / S); iz++) { const k = ix * 4096 + iz; let a = m.get(k); if (!a) m.set(k, a = []); a.push(B); } });
+  CPXG.m = m;
+}
 function cpxWalk() {
   const h = CPX.h, fy = level.floor, R = 4.5, out = CPX.walk; let n = 0;
-  for (const B of CPX.boxes) {
-    const c = B.c; if (c.t === 'ramp' || !B.col.isEnabled()) continue;
+  if (CPXG.n !== CPX.boxes.length) cpxBoxGrid();
+  const S = CPXG.S, mk = ++CPXG.mark, x0 = Math.floor((h.x - R) / S), x1 = Math.floor((h.x + R) / S), z0 = Math.floor((h.z - R) / S), z1 = Math.floor((h.z + R) / S);
+  for (let ix = x0; ix <= x1; ix++) for (let iz = z0; iz <= z1; iz++) { const A = CPXG.m.get(ix * 4096 + iz); if (A) for (const B of A) {
+    if (B.mk === mk) continue; B.mk = mk;
+    const c = B.c; if (B.off || CPXFC.off.has(B.col.handle)) continue;
     const hx = c.t === 'cyl' ? c.r : c.h[0], hz = c.t === 'cyl' ? c.r : c.h[2], hy = c.t === 'cyl' ? c.hh : c.h[1];
     if (Math.abs(c.c[0] - h.x) > R + hx || Math.abs(c.c[2] - h.z) > R + hz) continue;
     const top = c.c[1] + hy, bot = c.c[1] - hy;
     if (top <= fy + 0.45 || bot >= fy + 1.95) continue;            // a step / the floor, or over your head
     const o = out[n] || (out[n] = { room: null, x: 0, z: 0, c: 1, s: 0, hx: 0, hz: 0, top: 0, bot: 0, cpx: true }); n++;
     o.x = c.c[0]; o.z = c.c[2]; o.c = 1; o.s = 0; o.hx = hx; o.hz = hz; o.top = top; o.bot = bot;   // 3.97: slot may hold a door leaf's turn
-  }
+  } }
   for (const d of CPX.W.DOORS) {                                    // shut-ish leaves (a kinematic body each; drawn by the leaf pose)
     if (Math.abs(d.y0 - fy) > 1 || d.cur > 0.9) continue;
     const a = d.cur * d.maxA * d.sign, ca = Math.cos(a), sa = Math.sin(a);
@@ -9151,15 +9168,18 @@ function cpxDraw() {
 // through the portals (the vault door's opening in view). Hidden just for the draw, put back at the start of the next
 // frame (cpxSafeShow), so game code never sees it hidden. A group holding a light is never hidden (the light count).
 const CPXH = [];
+const CPXLT = [];   // 4.14: the safe room's lights zeroed for the draw out in the complex (LIGHT SKIP then skips them in every lit pixel)
 function cpxSafeHide(W) {
   const r = CPXV.room; if (!CPX.vault || !CPX.inside || !r || !r.active || W.seen(CPXV.cell)) return;
+  const zl = (L) => { if (L && L.intensity > 0 && !(L.userData && L.userData.torch)) { CPXLT.push(L, L.intensity); L.intensity = 0; } };
+  for (const L of pool.main) zl(L); for (const L of pool.rects) zl(L); zl(pool.portal); zl(BLAMP.light); if (typeof LKL !== 'undefined') zl(LKL.light);
   if (r.hasLight === undefined) { r.hasLight = false; for (const g of [r.group, r.doorGroup]) g.traverse((o) => { if (o.isLight) r.hasLight = true; }); }
   if (!r.hasLight) { cpxNetAvOut(r); for (const g of [r.group, r.doorGroup]) if (g.visible) { g.visible = false; CPXH.push(g); } }
   const x0 = r.origin.x - r.w / 2 - 0.3, x1 = r.origin.x + r.w / 2 + 0.3, z0 = r.origin.z - r.d / 2 - 0.3, z1 = r.origin.z + r.d / 2 + 0.3;
   for (const p of props) { const o = p.root; if (!o || !o.visible || o.parent !== scene || p.holders.length) continue; const q = o.position;
     if (q.x > x0 && q.x < x1 && q.z > z0 && q.z < z1) { if (p.cpxLit === undefined) { p.cpxLit = false; o.traverse((c) => { if (c.isLight) p.cpxLit = true; }); } if (!p.cpxLit) { o.visible = false; CPXH.push(o); } } }
 }
-function cpxSafeShow() { for (const o of CPXH) o.visible = true; CPXH.length = 0; cpxNetAvBack(); }
+function cpxSafeShow() { for (const o of CPXH) o.visible = true; CPXH.length = 0; for (let i = 0; i < CPXLT.length; i += 2) CPXLT[i].intensity = CPXLT[i + 1]; CPXLT.length = 0; cpxNetAvBack(); }
 Object.assign(CPX, { zo: new THREE.Vector3(), zd: new THREE.Vector3(), zh: new THREE.Vector3(), zq: new THREE.Vector3(), zRay: null, zPred: null, flK: 0.14, flIn: null, lmk: 0.32, lmkXR: 0.45 });   // scratch vectors; 3.90 light levels (baked light x lmk, your weapon light x flK)
 // bones from the bodies (hips: place and turn; the rest: turn), top down; stops once he has lain still a while
 /* CPXNET: the complex in co-op and versus (same link, messages and rules as the CQC loop). Doors of the complex: a change on
@@ -9272,7 +9292,7 @@ function cpxwExitMark(W) {
 function cpxwCover(W, L, room) {
   const out = [], lv = W.levels[L], y0 = lv.y0, G = room.navCache, gap = 0.42;
   const free = (x, z) => navFree(G, x - room.origin.x, z - room.origin.z);
-  const add = (x, z, nx, nz, top, pv) => { if (!free(x, z)) return; out.push({ x, z, nx, nz, height: top < 1.3 ? 'low' : 'high', peek: pv ? 1 : 0, soft: true, useable: top >= 0.95 && (top < 1.3 || !!pv), source: { cpxc: true, aptPv: pv } }); };
+  const add = (x, z, nx, nz, top, pv) => { if (!free(x, z)) return; out.push({ x, z, y0, nx, nz, height: top < 1.3 ? 'low' : 'high', peek: pv ? 1 : 0, soft: true, useable: top >= 0.95 && (top < 1.3 || !!pv), source: { cpxc: true, aptPv: pv } }); };
   for (const c of lv.colliders || []) {
     if (c.t !== 'box' || c.npc) continue;
     const top = c.c[1] + c.h[1] - y0, bot = c.c[1] - c.h[1] - y0, hx = c.h[0], hz = c.h[2];
@@ -9457,8 +9477,9 @@ function cxaTick(dt) {
   const b = cb && cb.bb, w = b ? b[2] - b[0] : 4, d = b ? b[3] - b[1] : 4, big = Math.max(w, d), area = w * d;
   // bed level and colour
   const bedK = !inside ? 0 : (ty === 'plant' ? 1.25 : big > 9 ? 1.05 : area < 15 ? 0.7 : 0.9) * (black ? 0.55 : 1);
-  CXA.bed.g.gain.setTargetAtTime(bedK * 1.4, t, 0.8);
-  CXA.bed.lp.frequency.setTargetAtTime(area < 15 ? 1800 : ty === 'plant' ? 2600 : big > 9 ? 6000 : 3600, t, 0.5);
+  const bedG = bedK * 1.4, bedF = area < 15 ? 1800 : ty === 'plant' ? 2600 : big > 9 ? 6000 : 3600;   // 4.14: automation only when a target changes (was ~300 events a second)
+  if (bedG !== CXA.bedG) { CXA.bedG = bedG; CXA.bed.g.gain.setTargetAtTime(bedG, t, 0.8); }
+  if (bedF !== CXA.bedF) { CXA.bedF = bedF; CXA.bed.lp.frequency.setTargetAtTime(bedF, t, 0.5); }
   if (cell !== CXA.cell) {                                            // a new room: its emitters fade in, the old ones out
     CXA.cell = cell;
     for (const e of CXA.em) { e.g.gain.setTargetAtTime(0, t, 0.5); e.end = t + 2.5; }
@@ -9473,7 +9494,7 @@ function cxaTick(dt) {
   for (let i = CXA.em.length - 1; i >= 0; i--) {
     const e = CXA.em[i];
     if (e.end) { if (t > e.end) { try { e.src.stop(); } catch (x) { /* stopped */ } e.pan.disconnect(); CXA.em.splice(i, 1); } continue; }
-    e.g.gain.setTargetAtTime(e.k * (black && e.kind === 'hum' ? 0.1 : 1) * (inside ? 1 : 0), t, 0.7);
+    const eg = e.k * (black && e.kind === 'hum' ? 0.1 : 1) * (inside ? 1 : 0); if (eg !== e.lastG) { e.lastG = eg; e.g.gain.setTargetAtTime(eg, t, 0.7); }
   }
   // distant sounds out in the complex, from a direction
   if (!inside || (CXA.nextT -= dt) > 0) return;
@@ -60350,7 +60371,7 @@ function skinCullTick() {
   if (!SKC.q || (!SKC.q.length && now - SKC.scanAt > 2000)) {
     SKC.scanAt = now; SKC.q = scene.children.slice();
     SKC.men = new Set(); for (const e of ENEMY.list) if (e.root) SKC.men.add(e.root);
-    SKC.rooms = new Set(); for (const r of stream.rooms.values()) { if (r.group) SKC.rooms.add(r.group); }
+    SKC.rooms = new Set(); for (const r of stream.rooms.values()) { if (r.group) SKC.rooms.add(r.group); } if (CPX.group) SKC.rooms.add(CPX.group);   // 4.14: the complex has no skinned meshes of yours
     SKC.list = SKC.list.filter((m) => m.parent);
   }
   if (SKC.q.length) {

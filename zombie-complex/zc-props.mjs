@@ -184,7 +184,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
     propHook(M); return M;
   };
   const assign = (M, slot, t) => { if (slot === 'arm') M.roughnessMap = M.metalnessMap = M.aoMap = t; else M[slot] = t; };
-  const applyQ = []; let lvl0Changed = false;                                    // { G, lvl, tex: [[M, slot, file, texture]] } ready to go on
+  const applyQ = []; let lvl0Changed = false; const lvl0Kinds = [];                                    // { G, lvl, tex: [[M, slot, file, texture]] } ready to go on
   function texLevel(G, lvl) {                           // ask for a level; loads run in the background
     if (G.wantLvl === lvl) return; G.wantLvl = lvl;
     if (lvl === 0) { applyQ.push({ G, lvl: 0, tex: [] }); return; }
@@ -210,7 +210,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
     for (const [M, slot, , t] of tex) { if (renderer) renderer.initTexture(t); assign(M, slot, t); }
     if (lvl === 0) for (const M of G.mats) for (const [slot] of M.userData.slots) assign(M, slot, PLH[slot]);
     for (const ff of G.files) texDrop(ff);
-    if ((G.lvl === 0) !== (lvl === 0)) lvl0Changed = true;   // things held by this kind repack too
+    if ((G.lvl === 0) !== (lvl === 0)) { lvl0Changed = true; lvl0Kinds.push(G); }   // things held by this kind repack too
     G.files = tex.map(x => x[2]); G.lvl = lvl; G.dirty = true;
   }
   const phGeos = part => {
@@ -234,7 +234,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _t = new THREE.Matrix4(), Z = new THREE.Matrix4().makeScale(0, 0, 0);
   // Each mesh draws only its visible instances, packed at the front (count = how many): hidden ones cost nothing.
   const mkMesh = (geo, mat, list, far = false) => { const pl = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 2), 2); pl.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aPL', pl); geo.setAttribute('aLeaf', pl);
-    const im = new THREE.InstancedMesh(geo, mat, list.length); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = !far && shadows; im.receiveShadow = !far && shadows; im.userData.pl = pl; scene.add(im); return im; };
+    const im = new THREE.InstancedMesh(geo, mat, list.length); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = !far && shadows; im.receiveShadow = !far && shadows; im.userData.pl = pl; im.matrixAutoUpdate = false; scene.add(im); return im; };   // 4.14: at identity, never moves
   for (const [k, list] of Object.entries(inst)) {
     const G = { kind: k, list, meshes: [] };
     if (k === 'locker') {
@@ -276,7 +276,8 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
         const lvl = M.far ? (q.far ? 1 : 0) : 0; if (lvl !== want) continue;
         im.setMatrixAt(n, M.pose ? M.pose(q, _o) : q.m); pl.setXY(n, q.L[0], q.L[1]); n++;
       }
-      im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true; pl.needsUpdate = true;
+      im.count = n; im.visible = n > 0;
+      if (n) { const A = im.instanceMatrix; A.clearUpdateRanges(); A.addUpdateRange(0, n * 16); A.needsUpdate = true; pl.clearUpdateRanges(); pl.addUpdateRange(0, n * 2); pl.needsUpdate = true; }   // 4.14: only the packed part goes up
     }
   }
   let acc = 0;
@@ -287,6 +288,7 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
     G.cull = r < 0.3 ? 22 : 1e9;                          // small things are not drawn past 22 m
     for (const q of G.list) { q.sph = new THREE.Sphere(new THREE.Vector3(0, cy, cz).applyMatrix4(q.m), r + 0.05); q.r = r; q.vis = false; }
   }
+  for (const G of groups) for (const q of G.list) if (q.pq && q.pq.G && q.pq.G !== G) (q.pq.G.dep ||= new Set()).add(G);   // groups drawn only once a holder kind is in
   const FR = new THREE.Frustum(), _pm = new THREE.Matrix4();
   // open / close animation; every 0.2 s which cells are drawn, the detail level and screen size (under ~0.4 % of the
   // distance across, about 4 px in the headset: not drawn); every frame what is seen: vis(cell, sphere) = the portal
@@ -294,8 +296,8 @@ export async function initProps({ base = 'models/', scene, levels, cellMesh, pro
   let T = 0;
   function tick(dt, cam, camera, vis) {
     acc += dt; T = performance.now() / 1000; const full = acc > 0.2; if (full) acc = 0;   // T: real seconds (frame time stalls when frames are slow)
-    applyOne(); if (lvl0Changed) { lvl0Changed = false; for (const G of groups) G.dirty = true; }
-    if (camera) FR.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    applyOne(); if (lvl0Changed) { lvl0Changed = false; for (const K of lvl0Kinds) { K.dirty = true; if (K.dep) for (const G of K.dep) G.dirty = true; } lvl0Kinds.length = 0; }   // 4.14: only the kind and what it holds (was every group)
+    if (camera && !vis) FR.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const G of groups) {
       let ch = false;
       for (let i = 0; i < G.list.length; i++) {

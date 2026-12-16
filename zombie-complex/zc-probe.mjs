@@ -67,7 +67,8 @@ export function createProbe({ renderer, scene, torch, size = 128, keep = 4, setE
       if (job.face < 6) {
         cc.position.copy(job.pos); cc.updateMatrixWorld(true);
         const e0 = scene.environment; if (!root) scene.environment = cur ? cur.rt.texture : e0;
-        renderer.setRenderTarget(cube, job.face); renderer.render(root || scene, cams[job.face]); scene.environment = e0;
+        renderer.setRenderTarget(cube, job.face); const mwa = root ? root.matrixWorldAutoUpdate : true; if (root) root.matrixWorldAutoUpdate = false;   // the frame already updated it (~1500 nodes a face)
+        try { renderer.render(root || scene, cams[job.face]); } finally { if (root) root.matrixWorldAutoUpdate = mwa; } scene.environment = e0;
         job.face++;
       } else {
         pmrem.fromCubemap(cube.texture, job.slot.rt);

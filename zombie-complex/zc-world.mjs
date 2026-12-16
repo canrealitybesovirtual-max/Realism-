@@ -118,7 +118,7 @@ const leafMat = new THREE.MeshStandardMaterial({ roughness: 0.65, metalness: 0.1
 const leafGeo = new THREE.BoxGeometry(1, 1, 1), leafL = new Float32Array(nLeaves * 2).fill(-1), leafM = new Float32Array(nLeaves * 16);   // sources (per leaf); the mesh gets only the visible ones
 const leafA = new THREE.InstancedBufferAttribute(new Float32Array(nLeaves * 2), 2); leafGeo.setAttribute('aLeaf', leafA);
 const leafMesh = new THREE.InstancedMesh(leafGeo, leafMat, nLeaves);
-leafMesh.frustumCulled = false; leafMesh.castShadow = leafMesh.receiveShadow = true; scene.add(leafMesh);
+leafMesh.frustumCulled = false; leafMesh.matrixAutoUpdate = false; leafMesh.castShadow = leafMesh.receiveShadow = true; scene.add(leafMesh);
 { let k = 0; const c = new THREE.Color(), di = new Map(); for (const d of DOORS) { const lv = levels[d.L], n = di.get(d.L) ?? 0; di.set(d.L, n + 1);
     for (const l of d.leaves) { l.i = k++; leafMesh.setColorAt(l.i, c.setHex(d.lock ? DCOL.lock : d.vault ? DCOL.blast : DCOL[d.kind] ?? DCOL.room)); if (lv.baked && lv.doorLight[n]) { leafL[2 * l.i] = lv.doorLight[n][0]; leafL[2 * l.i + 1] = lv.doorLight[n][1]; } } } }
 const _m = new THREE.Matrix4(), _s = new THREE.Matrix4(), _sc = new THREE.Matrix4(), _ax = new THREE.Vector3(), _ay = new THREE.Vector3(0, 1, 0), _az = new THREE.Vector3(), _p = new THREE.Vector3();
@@ -149,7 +149,7 @@ for (const d of DOORS) for (const l of d.leaves) {
 const hwGeo = new THREE.BoxGeometry(1, 1, 1), hwL = new Float32Array(HW.length * 2).fill(-1), hwM = new Float32Array(HW.length * 16);
 const hwA = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, HW.length) * 2), 2); hwGeo.setAttribute('aLeaf', hwA);
 const hwMat = new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.6 }); leafHook(hwMat, 4);
-const hwMesh = new THREE.InstancedMesh(hwGeo, hwMat, Math.max(1, HW.length)); hwMesh.frustumCulled = false; scene.add(hwMesh);
+const hwMesh = new THREE.InstancedMesh(hwGeo, hwMat, Math.max(1, HW.length)); hwMesh.frustumCulled = false; hwMesh.matrixAutoUpdate = false; scene.add(hwMesh);
 { const c = new THREE.Color(); HW.forEach((p, i) => { hwMesh.setColorAt(i, c.setHex(p.c)); (p.l.hw ||= []).push(i); }); }
 // ---------------------------------------------------------------- baked models: CQC's extinguisher (models/extinguisher.bin +
 // its painted atlas), one instanced mesh, an instance shown only while its cell is drawn, lit by the bake (aPL).
@@ -208,7 +208,7 @@ for (const d of DOORS) for (const l of d.leaves) poseLeaf(d, l);
 HW.forEach((p, i) => { hwL[2 * i] = leafL[2 * p.l.i]; hwL[2 * i + 1] = leafL[2 * p.l.i + 1]; });
 function doorPack() {
   let ch = DP.dirty; DP.dirty = false;
-  for (const d of DOORS) { const v = d.cells.some(g => sphVis(g, d.sph)) ? 1 : 0; if (v !== d.vis) { d.vis = v; ch = true; } }
+  for (const d of DOORS) { let v = 0; for (let k = 0; k < d.cells.length; k++) if (sphVis(d.cells[k], d.sph)) { v = 1; break; } if (v !== d.vis) { d.vis = v; ch = true; } }
   if (!ch) return;
   const LM = leafMesh.instanceMatrix.array, LC = leafMesh.instanceColor.array, HM = hwMesh.instanceMatrix.array, HC = hwMesh.instanceColor.array;
   let n = 0, h = 0;
@@ -217,7 +217,8 @@ function doorPack() {
       LM.set(leafM.subarray(l.i * 16, l.i * 16 + 16), n * 16); LC.set(DP.leafC.subarray(l.i * 3, l.i * 3 + 3), n * 3); leafA.array[2 * n] = leafL[2 * l.i]; leafA.array[2 * n + 1] = leafL[2 * l.i + 1]; n++;
       if (l.hw) for (const i of l.hw) { HM.set(hwM.subarray(i * 16, i * 16 + 16), h * 16); HC.set(DP.hwC.subarray(i * 3, i * 3 + 3), h * 3); hwA.array[2 * h] = hwL[2 * i]; hwA.array[2 * h + 1] = hwL[2 * i + 1]; h++; } } }
   leafMesh.count = n; leafMesh.visible = n > 0; hwMesh.count = h; hwMesh.visible = h > 0;
-  for (const a of [leafMesh.instanceMatrix, leafMesh.instanceColor, leafA, hwMesh.instanceMatrix, hwMesh.instanceColor, hwA]) a.needsUpdate = true;
+  const up = (a, k) => { if (!k) return; a.clearUpdateRanges(); a.addUpdateRange(0, k); a.needsUpdate = true; };   // 4.14: only the packed part goes up
+  up(leafMesh.instanceMatrix, n * 16); up(leafMesh.instanceColor, n * 3); up(leafA, n * 2); up(hwMesh.instanceMatrix, h * 16); up(hwMesh.instanceColor, h * 3); up(hwA, h * 2);
 }
 const portalOpen = p => p.always || !p.door || p.door.cur > 0.04;
 for (const d of DOORS) if (portals[d.portal]) portals[d.portal].door = d;
@@ -265,7 +266,7 @@ if (KIT) try {
     for (const pt of P.parts) for (const g of [pt.geo, pt.far]) {
       if (G.meshes.some(m => m.geometry === g)) continue;
       const pl = new THREE.InstancedBufferAttribute(new Float32Array(G.list.length * 2), 2); g.setAttribute('aPL', pl);
-      const im = new THREE.InstancedMesh(g, pt.mat, Math.max(1, G.list.length)); im.frustumCulled = false; im.count = 0; im.userData.pl = pl; im.userData.far = g === pt.far && pt.far !== pt.geo; im.castShadow = !im.userData.far; im.userData.both = pt.far === pt.geo;
+      const im = new THREE.InstancedMesh(g, pt.mat, Math.max(1, G.list.length)); im.frustumCulled = false; im.count = 0; im.userData.pl = pl; im.userData.far = g === pt.far && pt.far !== pt.geo; im.castShadow = !im.userData.far; im.userData.both = pt.far === pt.geo; im.matrixAutoUpdate = false;
       scene.add(im); G.meshes.push(im); JD.meshes.push(im);
     }
     JD.groups.push(G);
@@ -318,7 +319,7 @@ function makeDoorLabels(qs) {
   qs.forEach((q, i) => { cell[2 * i] = (i % COLS) * CW / W; cell[2 * i + 1] = Math.floor(i / COLS) * CH / H;
     const [x0, y0, x1, y1, zf] = q.l.jg.plate; q.lm = new THREE.Matrix4().makeTranslation(-(x0 + x1) / 2, (y0 + y1) / 2, -(zf + 0.0345) - 0.0006).multiply(new THREE.Matrix4().makeRotationY(Math.PI)).multiply(new THREE.Matrix4().makeScale(x1 - x0, y1 - y0, 1)); });
   geo.setAttribute('aPL', pl); geo.setAttribute('aCell', ca);
-  const mesh = new THREE.InstancedMesh(geo, mat, qs.length); mesh.frustumCulled = false; mesh.count = 0; scene.add(mesh);
+  const mesh = new THREE.InstancedMesh(geo, mat, qs.length); mesh.frustumCulled = false; mesh.count = 0; mesh.matrixAutoUpdate = false; scene.add(mesh);
   return { mesh, qs, cell, pl, ca, m: new THREE.Matrix4() };
 }
 const _jv = new THREE.Vector3(); window.__zcJD = JD; JD.close = d => { d.cur = d.tgt = 0; for (const l of d.leaves) poseLeaf(d, l); };
@@ -497,7 +498,7 @@ function doorsTick(dt, pos) {
   if (KIT && KIT.hatch) for (const d of DOORS) if (d.hatch) KIT.hatch(d.cur * d.maxA * d.sign);   // the vault hatch's leaf follows its door
   for (const d of DOORS) {
     if (d.kind === 'fire' && d.tgt === 1) {             // fire doors self-close once nobody is near
-      const [cx, cz] = leafCentre(d, d.leaves[0]);
+      const l0 = d.leaves[0], lc = l0.lc || (l0.lc = leafCentre(d, l0)), cx = lc[0], cz = lc[1];
       if (Math.hypot(pos.x - cx, pos.z - cz) > 3) { d.idle += dt; if (d.idle > 6) d.tgt = 0; } else d.idle = 0;
     }
     if (d.cur === d.tgt) continue;
@@ -512,7 +513,8 @@ function pushDoors(pos, wish) {                            // walking into a clo
   for (const d of DOORS) {
     if (d.lock || d.tgt > 0.5 || Math.abs(pos.y - d.y0) > 0.6) continue;
     for (const l of d.leaves) {
-      const [cx, cz] = leafCentre(d, l), dx = cx - pos.x, dz = cz - pos.z, dist = Math.hypot(dx, dz);
+      const lc = l.lc || (l.lc = leafCentre(d, l)), cx = lc[0], cz = lc[1], dx = cx - pos.x, dz = cz - pos.z;   // 4.14: closed centre, made once
+      if (Math.abs(dx) > 1 || Math.abs(dz) > 1) continue; const dist = Math.hypot(dx, dz);
       if (dist < 0.85 && (dx * wish.x + dz * wish.z) > 0) { swingAway(d, pos); d.tgt = 1; d.idle = 0; break; }
     }
   }

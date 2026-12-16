@@ -4231,3 +4231,16 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 ## CQC 4.13: Complex Escape: no black rooms down corridors, lighter frame (PC / headset check needed)
 - Cause of black rooms: the complex built only the cells within two doors of you (streaming), and the portal cull skipped unbuilt cells, so rooms and corridor segments seen further away drew as black. CQC now keeps every cell of the four floors built (createComplex opt.keepCells, ?keepcells=off = old streaming): built in the background (2 ms a frame) from load, nearest first; a cell a portal shows before it is built jumps the queue (STREAM.seen). Measured from every Floor 100 room, 8 directions, doors open: 173 of 440 views had black rooms before, 0 after.
 - Lighter: the complex floor / wall relief (parallax, 6 texture reads) only within 2.5-4.5 m (was 5-9 m); the reflection probe captures every 8 m in corridors (was 4) and one cube face every other frame. ?cpxlite=on forces the lighter Quest shader on a computer (measured ~15-20 % less GPU work in SwiftShader).
+
+## CQC 4.14: PC optimisation pass, main loop and Complex Escape (PC check needed)
+- Main loop profiled on full PC graphics (?lite=off, 4 rooms, autorun.js new --full flag): game work 2.4-3.7 ms a frame, physics ~a third of it; nothing to fix found beyond earlier passes.
+- Complex (from a code audit, then tested):
+  - cpxWalk read all 2416 complex colliders a frame through a wasm call each: now a static 4 m grid (CPXG, cpxBoxGrid), enabled state from the JS sets.
+  - Probe: no matrix update of the whole complex group per cube face; probe key work only when the cell, power or 8 m spot changes.
+  - The safe room's pool spots, area lights, bench lamp and locker light are zeroed for the draw while you are out in the complex and the vault is not in view (CPXLT; LIGHT SKIP then skips them in every pixel), restored at the next frame's start.
+  - Props (zc-props): a kind's textures arriving repack only that kind and what it holds (was every group); instance buffers upload only the drawn part; no per-frame frustum when the portal test is given; meshes matrixAutoUpdate off.
+  - Doors (zc-world): closed leaf centres made once (no arrays a frame in pushDoors / doorsTick), doorPack without closures and with ranged uploads; leaf / hardware / door-model / label meshes matrixAutoUpdate off.
+  - Room lights (zc-look): their texture uploads only when a byte changed.
+  - Ambience: audio automation only when a target changes (was ~300 events a second).
+  - Skin culling never walks the complex group.
+  - Bug: complex cover points carried no floor height, so men on floors 200-400 judged "hidden from you" at world height ~1 m (wrong floor): y0 added.

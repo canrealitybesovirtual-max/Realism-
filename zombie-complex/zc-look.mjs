@@ -129,7 +129,7 @@ const rkH = x => { const s = Math.sin(x * 12.9898) * 43758.5453; return s - Math
 // failing room sometimes a long dark gap). ROOMK.ev[g] = the time its last stutter started (sound hooks).
 export function roomLightTick(dt) {
   if (!ROOMK.on) return;
-  const t = (ROOMK.t += dt), d = ROOMK.data, ke = Math.min(1, dt * 9);
+  const t = (ROOMK.t += dt), d = ROOMK.data, ke = Math.min(1, dt * 9); let chg = false;
   for (let k = 1; k <= ROOMK.n; k++) { const g = ROOMK.G[k];
     let v = g.base * (1 - 0.03 * (0.5 + 0.5 * Math.sin(t * g.hz * 6.283 + g.ph)) * (0.6 + 0.4 * Math.sin(t * 0.37 + g.ph * 3))), out = false;
     if (g.t0 < 0 && t >= g.next) {                                     // a stutter starts
@@ -145,9 +145,9 @@ export function roomLightTick(dt) {
       else v *= rkH(g.sd + Math.floor(e * g.rate)) > 0.45 ? 1 : g.low;
     }
     g.v = g.v === undefined ? v : g.v + (v - g.v) * (out ? Math.min(1, dt * 14) : ke);   // eased: soft, slow flicker
-    d[k] = Math.max(0, Math.min(255, Math.round(g.v * 255)));
+    const b = Math.max(0, Math.min(255, Math.round(g.v * 255))); if (b !== d[k]) { d[k] = b; chg = true; }
   }
-  ROOMK.kTex.needsUpdate = true;
+  if (chg) ROOMK.kTex.needsUpdate = true;   // 4.14: no upload when no room changed a step
 }
 export const LOOK = {
   uTexA: { value: null }, uTexN: { value: null }, uTexO: { value: null }, uScale: { value: SCALE }, uMetal: { value: METAL }, uPoro: { value: PORO },
