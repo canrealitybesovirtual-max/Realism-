@@ -29,7 +29,7 @@ export async function makeWalker() {
       vy = Math.max(vy - 9.81 * dt, -20); d.y = vy * dt;
       kcc.computeColliderMovement(pcol, d);
       const mv = kcc.computedMovement(); if (kcc.computedGrounded()) vy = 0;
-      pos.x += mv.x; pos.y += mv.y; pos.z += mv.z; body.setNextKinematicTranslation(pos); world.step();
+      pos.x += mv.x; pos.y += mv.y; pos.z += mv.z; body.setTranslation(pos, true); world.propagateModifiedBodyPositionsToColliders();   // the town is static: only the walker moves, no need to step the whole world
     },
     // walk toward (x, z) for up to `sec` seconds; returns true when within 0.4 m (horizontal)
     go(x, z, sec = 60) { for (let t = 0; t < sec; t += 1 / 60) { const dx = x - pos.x, dz = z - pos.z; if (Math.hypot(dx, dz) < 0.4) return true; W.step(dx, dz); } return false; },
@@ -129,7 +129,9 @@ export const ROUTES = (() => {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const W = await makeWalker(); let bad = 0;
-  for (const [name, s, pts, [ylo, yhi]] of ROUTES) {
+  const [k, n] = (/^(\d+)\/(\d+)$/.exec(process.argv[2] || '') || [0, 0, 1]).slice(1).map(Number);   // node walk.mjs 0/2: every second route (test.mjs runs the halves side by side)
+  const only = process.argv[2] && !/^\d+\/\d+$/.test(process.argv[2]) ? process.argv[2].toLowerCase() : '';   // node walk.mjs cafe: the routes whose name has it
+  for (const [name, s, pts, [ylo, yhi]] of ROUTES.filter((r, i) => only ? r[0].toLowerCase().includes(only) : i % n === k)) {
     W.at(s[0], s[1], s[2]);
     let ok = true; for (const [x, z] of pts) if (!W.go(x, z, 40)) { ok = false; break; }
     const y = W.pos.y, good = ok && y >= ylo && y <= yhi;

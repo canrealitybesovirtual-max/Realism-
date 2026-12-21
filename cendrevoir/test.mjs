@@ -1,12 +1,13 @@
 // Cendrevoir test suite: node test.mjs  (layout checker, then the geometry and collider build)
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import * as THREE from '../cqc/vendor/three/build/three.module.js';
 import { buildTown } from './build.mjs';
 import * as P from './plan.mjs';
 
 let bad = 0; const fail = (...m) => { console.log('FAIL', ...m); bad++; };
-try { process.stdout.write(execFileSync(process.execPath, ['check.mjs'], { cwd: new URL('.', import.meta.url) })); }
-catch (e) { process.stdout.write(e.stdout || ''); fail('check.mjs'); }
+// the layout checker and the walk routes run beside the build checks (three processes, the slowest sets the time)
+const run = (f, ...a) => new Promise(r => execFile(process.execPath, [f, ...a], { cwd: new URL('.', import.meta.url), maxBuffer: 1 << 26 }, (e, out, err) => r({ f: [f, ...a].join(' '), bad: !!e, out: out + (e ? err : '') })));
+const CHECK = run('check.mjs'), WALKS = [0, 1].map(k => run('walk.mjs', `${k}/2`));
 
 const t0 = performance.now(), T = buildTown(THREE), ms = performance.now() - t0;
 const byMat = new Map(); let draws = 0;
@@ -77,7 +78,6 @@ for (const e of P.PROPS) {
 }
 console.log(`props: ${P.PROPS.length} placed (${P.PROPS.filter(e => !e.wall).length} with colliders)`);
 // walking: the game's own character controller over scripted routes (stairs, wharves, bridges, the lock, the hill)
-try { process.stdout.write(execFileSync(process.execPath, ['walk.mjs'], { cwd: new URL('.', import.meta.url) })); }
-catch (e) { process.stdout.write(e.stdout || ''); fail('walk.mjs'); }
+for (const p of [CHECK, ...WALKS]) { const r = await p; process.stdout.write(r.out); if (r.bad) fail(r.f); }
 console.log(bad ? `TESTS FAIL (${bad})` : 'TESTS OK');
 process.exitCode = bad ? 1 : 0;

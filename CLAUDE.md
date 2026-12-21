@@ -4527,3 +4527,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - index.html ICULL / icull(x, y, z) each frame: a shop or flat interior is only seen through its own front windows and door, so its meshes are hidden when the camera is behind or beside its front plane (interior.mjs returns front = [o, n] and chunk), or more than 60 m from the room; always drawn from inside or its doorway. Flats share a chunk per 60 m cell and facing direction (apartments.mjs: 34 chunks), so a chunk shows if any of its flats is in view. Church not culled.
 - interior.mjs pruneHidden(): drops faces behind the front 5 cm that can never be seen: backs against side / back walls and partitions, undersides on the floor, tops at the ceiling (1.7k triangles).
 - Measured headless at five street spots: 3-17 of 88 interior groups drawn, 41k-224k of 1.07M interior triangles.
+
+## Cendrevoir: faster tests
+- walk.mjs moves only the walker (the town is static: no world.step per frame; same end points on all routes), 115 s -> 11 s a half. `node walk.mjs cafe` walks the routes whose name has "cafe"; `node walk.mjs 0/2` every second one. test.mjs runs check.mjs, both walk halves and the build checks side by side: 3.5 min -> 14 s.
