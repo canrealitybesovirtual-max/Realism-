@@ -72,6 +72,17 @@ export const ROUTES = (() => {
     ['north wharf past the rowboat hire', [-18, -6.2, -3.0], [[-42, -6.2]], [-3.25, -3.1]],
     ['along the cafe terrace', [-10.5, -64], [[-10.5, -47]], [-0.05, 0.2]],
     ['kerb up onto the quay pavement', [-40, -14], [[-40, -19.5]], [0.08, 0.2]],
+    // the street furniture (street-plan.mjs): every bollard row lets you through between two posts, the pavements past signs and hydrants stay open
+    ['between the bollards onto the Pont du Moulin', [-78.7, 15], [[-78, 11], [-78, 7.5], [-78, 0]], [0.1, 0.45]],
+    ['between the bollards onto the Pont-Neuf, off the middle', [2.8, 15], [[2.8, 11], [2.8, 7.5], [2.8, 0]], [0.1, 0.45]],
+    ['between the bollards onto the Pont des Tanneurs', [76.6, 15], [[76.6, 11], [76.6, 7.5]], [-0.05, 0.45]],
+    ['between the bollards to the Porte du Moulin', [-78, 78], [[-78, 84.5], [-78, 88.6]], [-0.05, 0.2]],
+    ['pavement past the sign to the Porte de l\'Ecluse', [81.3, 78.5], [[81.35, 84], [81.35, 88]], [0.08, 0.2]],
+    ['up Rue du Four between its bollards to the square', [34.4, -14], [[34.4, -20], [34.4, -24.5], [33, -34], [33, -40]], [-0.05, 0.2]],
+    ['up Cotswold Lane between its bollards', [-76.6, -14], [[-76.6, -20], [-76.6, -25], [-78, -36]], [-0.05, 0.2]],
+    ['through the Porche Est past its bollards and corner guards', [0, 53], [[6.5, 52], [12, 52], [24, 52]], [-0.05, 0.2]],
+    ['Quai Nord pavement behind the fire hydrant', [43, -19.4], [[61, -19.4]], [0.08, 0.2]],
+    ['Quai Sud pavement behind the direction signs', [-86, 19.2], [[-82.4, 19.2], [-78, 19.2]], [-0.05, 0.2]],
     // through the cafe's door (the leaf is a moving body in the game: open here) to the counter, round the tables
     ['into Cafe Le Petrin to the counter', [-12, -55.5], [[-15.6, -55.5], [-17.2, -55.5], [-19.5, -55.0], [-26.2, -55.0], [-26.2, -53.0]], [0.28, 0.36]],
     ['behind the cafe counter', [-17.5, -55.5], [[-24.5, -55], [-26.5, -55], [-26.5, -51.0], [-28.3, -51.0], [-28.3, -56]], [0.28, 0.36]],

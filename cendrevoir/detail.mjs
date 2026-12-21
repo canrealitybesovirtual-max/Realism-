@@ -5,9 +5,20 @@ export const DETAIL = { w: 64, h: 64, rgba: 'cIFOoHGSYbCCeomziXWxtntxtqVskomEcZ6
 // addDetail: triplanar detail in the object's own space (so it rides with moving gates, boats and
 // keepers), multiplied into the albedo around 1.0. ch 0 wood, 1 painted metal, 2 cloth, 3 painted wood.
 let TEX = null;
+// the painted-metal scan is of an English warning plate (DANGER / DO NOT ENTER, rows 12-51): only its bare painted rows are used, laid again over the lettering (turned and shifted, so the chips do not line up)
+export function plainMetal(d) {
+  const W = DETAIL.w, src = Float32Array.from({ length: W * W }, (_, i) => d[i * 4 + 1]), at = (x, k) => src[((52 + ((k % 24) + 24) % 24) % W) * W + ((x % W) + W) % W];   // k = 0..23: the clean band, rows 52-63 and 0-11
+  const lay = [(x, y) => at(41 - x, 23 - (y - 12)), (x, y) => at(x + 23, y - 34)];   // two more layers of that band
+  let old = 0, now = 0; for (const v of src) old += v;
+  for (let y = 12; y <= 51; y++) for (let x = 0; x < W; x++) { const f = Math.min(1, Math.max(0, (y - 30) / 4)); let v = lay[0](x, y) * (1 - f) + lay[1](x, y) * f;
+    if (y < 15) v = Math.min(v, at(x, 23 - (y - 12)) + (y - 11) * 25); else if (y > 48) v = Math.min(v, at(x, 51 - y) + (52 - y) * 25);   // chips that ran into the seams fade out instead of being cut
+    d[(y * W + x) * 4 + 1] = v; }
+  for (let i = 0; i < W * W; i++) now += d[i * 4 + 1]; for (let i = 0; i < W * W; i++) d[i * 4 + 1] = Math.min(255, d[i * 4 + 1] * old / now);   // the same mean: everything keeps its tone
+}
 export function addDetail(THREE, mat, ch, perM = 1.5, amt = 0.5) {
   if (!TEX) {
     const bin = atob(DETAIL.rgba), d = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) d[i] = bin.charCodeAt(i);
+    plainMetal(d);
     TEX = new THREE.DataTexture(d, DETAIL.w, DETAIL.h, THREE.RGBAFormat);
     TEX.wrapS = TEX.wrapT = THREE.RepeatWrapping; TEX.magFilter = THREE.NearestFilter; TEX.minFilter = THREE.LinearMipmapLinearFilter;
     TEX.generateMipmaps = true; TEX.needsUpdate = true;

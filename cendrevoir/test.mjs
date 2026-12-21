@@ -76,6 +76,10 @@ for (const e of P.PROPS) {
     if ((e.y ?? 0) > -1 !== ((d.level || 'street') === 'street')) continue;
     if (pts.some(([x, z]) => Math.hypot(x - dp[0], z - dp[1]) < 0.75)) fail('prop in front of a door', e.m, e.p, d.id); }
 }
+// the street furniture (street-plan.mjs): clear of doors, benches, stairs, stalls, walls and each other; plates on blank wall
+{ const { streetIssues } = await import('./street-plan.mjs'), bad = streetIssues(P, T), S = T.street; for (const b of bad) fail('street furniture', ...b);
+  if (S.colliders.some(c => !c.thin)) fail('street furniture collider without thin: leaves would lie on its top (groundAt)');
+  console.log(`street: ${S.bollards.length} bollards, ${S.posts.length} sign posts, ${S.walls.length} wall signs, ${S.hydrants.length} hydrants, ${S.covers.length} flush covers, ${S.grates.length} tree grates, ${S.pits.length} pits, ${S.guards.length} guards, ${S.corners.length} corner stones`); }
 console.log(`props: ${P.PROPS.length} placed (${P.PROPS.filter(e => !e.wall).length} with colliders)`);
 // walking: the game's own character controller over scripted routes (stairs, wharves, bridges, the lock, the hill)
 for (const p of [CHECK, ...WALKS]) { const r = await p; process.stdout.write(r.out); if (r.bad) fail(r.f); }

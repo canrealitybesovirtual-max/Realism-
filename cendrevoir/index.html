@@ -125,6 +125,7 @@ import { makeSwans } from './swans.mjs';
 import { makeDogs } from './dogs.mjs';
 import { makeSquirrels } from './squirrels.mjs';
 import { makeMairie } from './mairie.mjs';
+import { makeStreet } from './street.mjs';
 
 const QS = new URLSearchParams(location.search);
 const TOUCHDEV = QS.has('touch') || (matchMedia('(pointer: coarse)').matches && 'ontouchstart' in window);   // a phone or tablet
@@ -239,6 +240,7 @@ const BOOKS = makeBookBox(THREE, scene, P, mergeGeometries);                   /
 const BOULES = makeBoules(THREE, scene, P);                                    // the boules court on Place du Petrin
 const DOGS = makeDogs(THREE, scene, P, T, CLUT);                               // a spaniel asleep on a doorstep, a yard dog by its kennel
 const SQUIR = makeSquirrels(THREE, scene, P, groundAt);                         // red squirrels in the churchyard and boules-court plane trees
+const STREET = makeStreet(THREE, scene, P, T);                          // road signs, bollards, hydrants, tree grates and guards, corner stones
 const VALLEY = makeValley(THREE, scene, P, M);                            // what stands in the valley: the chateau, woods, hedges, villages, roads
 const lampGlass = new THREE.MeshLambertMaterial({ color: 0xd8d2b8, emissive: 0x2a2516, transparent: true, opacity: 0.85 });   // lit at dusk (daytime.mjs)
 // street trees and lamps: instanced (one draw per part)
@@ -384,6 +386,7 @@ for (const c of T.colliders) {
   if (c.t === 'box') { _q.setFromAxisAngle(yUp, c.yaw || 0); d = RAPIER.ColliderDesc.cuboid(Math.max(c.h[0], 0.005), Math.max(c.h[1], 0.005), Math.max(c.h[2], 0.005)).setTranslation(...c.c).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }); }
   else if (c.t === 'cyl') d = RAPIER.ColliderDesc.cylinder(c.hh, c.r).setTranslation(...c.c);
   else d = RAPIER.ColliderDesc.trimesh(c.v, c.i);
+  if (c.thin || /^(tree|lamp|bin|bike stand|flagpole)$/.test(c.tag)) d.setCollisionGroups(0x0002ffff);   // posts, trunks, tree guards: you bump into them, groundAt looks past them (no leaves lying on their tops)
   world.createCollider(d, ground);
 }
 // ---------------------------------------------------------------- interior doors (step 9): hinged leaves that swing in
@@ -668,7 +671,7 @@ const CATS = makeCats(THREE, scene, P, groundAt);   // the town's six cats
 const _dbs = new THREE.Vector2();
 // the ground's height under (x, z): a ray down through the colliders (leaf drifts lie on the pavement, not the street)
 var shT = 0, _gRay = null;                                                       // one ray reused (pigeons ask every other frame); var: groundAt runs while the town is built
-function groundAt(x, z) { const y0 = P.terrainY(x, z) + 8; _gRay ??= new RAPIER.Ray({ x: 0, y: 8, z: 0 }, { x: 0, y: -1, z: 0 }); _gRay.origin.x = x; _gRay.origin.y = y0; _gRay.origin.z = z; const h = world.castRay(_gRay, 20, true, undefined, undefined, pcol); return h ? y0 - h.timeOfImpact : P.terrainY(x, z); }   // from 8 m over the ground there (the Belvedere terrace is 9 m up)
+function groundAt(x, z) { const y0 = P.terrainY(x, z) + 8; _gRay ??= new RAPIER.Ray({ x: 0, y: 8, z: 0 }, { x: 0, y: -1, z: 0 }); _gRay.origin.x = x; _gRay.origin.y = y0; _gRay.origin.z = z; const h = world.castRay(_gRay, 20, true, undefined, 0xfffffffd, pcol); return h ? y0 - h.timeOfImpact : P.terrainY(x, z); }   // from 8 m over the ground there (the Belvedere terrace is 9 m up)
 // a spot where the player's capsule touches nothing (stepping out of the boat beside a bollard or a barrel): along x from x
 var _cap = null, _rot = { x: 0, y: 0, z: 0, w: 1 };
 function freeSpot(x, z, y) {
@@ -821,7 +824,7 @@ setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { STREET, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>
