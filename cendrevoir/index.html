@@ -24,6 +24,7 @@
   #clock{position:fixed;right:10px;top:10px;padding:6px 10px;background:rgba(20,24,28,.55);border-radius:6px;font:600 13px/1.3 system-ui,sans-serif;pointer-events:none}
   @media (max-width:1000px){#where{top:46px}}   /* a long clock line (day, weather, purse) needs the top of a small window to itself */
   @media (max-width:760px){#clock{left:8px;right:8px;top:8px;text-align:center;font-size:12px}#where{top:46px;font-size:13px}}   /* phones upright: the clock on top, the place under it */
+  @media (max-aspect-ratio:1/1){body.touch #msg{bottom:calc(66vmin + min(17vmin,96px) + 14px);width:max-content;max-width:84vw;box-sizing:border-box;text-align:center}}   /* over the phone's round buttons, not under them */
   #cross{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:rgba(255,255,255,.75);pointer-events:none}
 </style>
 </head>
@@ -37,8 +38,8 @@
   <h1>Cendrevoir-sur-Val</h1>
   <h2>A canal town in Alsace · Friday 2 October 2026</h2>
   <p>Walk the quays and squares, go into the shops and the church, sit on a bench, take a rowboat through the lock. The day runs from 06:30 with the real sunset and the Angelus; your place, the day, the weather, your wallet and bag are saved as you play.</p>
-  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · mouse look · <kbd>E</kbd> doors, benches, counters, the boat · <kbd>N</kbd> town map · <kbd>B</kbd> bag · <kbd>1</kbd>–<kbd>5</kbd> places · <kbd>T</kbd> time speed · <kbd>[</kbd> <kbd>]</kbd> half an hour · <kbd>F</kbd> mist · <kbd>R</kbd> rain (Auto, drizzle, rain, downpour, thunderstorm, dry) · <kbd>M</kbd> moods · <kbd>P</kbd> pixel view · <kbd>O</kbd> film look · <kbd>H</kbd> stats · <kbd>Esc</kbd> menu and settings</p>
-  <p>Quest: left stick walk (click it to run), right stick turn, trigger use / sit, left trigger map, Y time, X bag, left grip mist, B rain. Phone: thumb stick and drag to look; USE / TIME / BAG / RUN / MIST / RAIN / MAP / MENU.</p>
+  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · mouse look · <kbd>E</kbd> doors, benches, counters, the boat · <kbd>N</kbd> town map · <kbd>B</kbd> bag (in hand: click to eat, drink or read, <kbd>G</kbd> put down, <kbd>C</kbd> look closer, <kbd>Q</kbd> back in the bag) · <kbd>1</kbd>–<kbd>5</kbd> places · <kbd>T</kbd> time speed · <kbd>[</kbd> <kbd>]</kbd> half an hour · <kbd>F</kbd> mist · <kbd>R</kbd> rain (Auto, drizzle, rain, downpour, thunderstorm, dry) · <kbd>M</kbd> moods · <kbd>P</kbd> pixel view · <kbd>O</kbd> film look · <kbd>H</kbd> stats · <kbd>Esc</kbd> menu and settings</p>
+  <p>Quest: left stick walk (click it to run), right stick turn, trigger use / sit, left trigger map, Y time, X bag, left grip mist, B rain; in hand: A or your mouth to eat and drink, right grip to put down. Phone: thumb stick and drag to look; USE / TIME / BAG / RUN / MIST / RAIN / MAP / MENU.</p>
   <p id="saveLine" style="display:none;color:#e8c45a"></p>
   <div class="row"><button id="go">Walk (computer)</button><button id="vr" class="alt">Enter VR</button></div>
   <div class="row" id="newRow" style="display:none"><button id="newday" class="alt">Start a new day</button></div>
@@ -130,11 +131,12 @@ import { makeDogs } from './dogs.mjs';
 import { makeSquirrels } from './squirrels.mjs';
 import { makeMairie } from './mairie.mjs';
 import { makeStreet } from './street.mjs';
+import { makeItems } from './useitems.mjs';
 
 const QS = new URLSearchParams(location.search);
 const TOUCHDEV = QS.has('touch') || (matchMedia('(pointer: coarse)').matches && 'ontouchstart' in window);   // a phone or tablet
 const clockEl = document.getElementById('clock'), hud = document.getElementById('hud'), whereEl = document.getElementById('where'), msgEl = document.getElementById('msg');
-let msgT = 0; const say = t => { msgEl.textContent = t; msgEl.style.opacity = 1; msgT = 2.4; };
+let msgT = 0; const say = t => { msgEl.textContent = t.replace(/\(E(?=[: ])/, renderer.xr.isPresenting ? '(trigger' : TOUCHDEV ? '(USE' : '(E'); msgEl.style.opacity = 1; msgT = 2.4; };
 
 await RAPIER.init();
 
@@ -537,6 +539,7 @@ function nearDoor() {
 
 // E / the trigger: step into the rowboat or out of it, else open the nearest door
 function use() {
+  if (!SHOP.S.open && ITEMS.use()) return;                                 // the bag, what you hold, a thing of yours you look at
   if (ROW?.R.on) {
     const e = ROW.leave(); if (!e) { say('Row alongside a wharf to step out'); return; }
     PL.eye = 1.65; e[0] = freeSpot(e[0], e[1], P.CANAL.yWharf + 0.05); teleport(e[0], e[1], renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, P.CANAL.yWharf + 0.05); say('Back on the wharf'); return;   // in VR the view keeps its heading
@@ -544,7 +547,7 @@ function use() {
   if (PL.sit) { standUp(); return; }
   const lp = LOCK.nearPost(PL.pos); if (lp) { say(LOCK.press(lp)); return; }
   if (SHOP.S.open) { say(SHOP.buy()); return; }
-  const kp = SHOP.nearKeeper(PL.pos); if (kp && SHOP.S.inside === kp) { SHOP.openPanel(kp); return; }
+  const kp = SHOP.nearKeeper(PL.pos); if (kp && SHOP.S.inside === kp) { SHOP.openPanel(kp); msgT = 0; msgEl.style.opacity = 0; return; }
   if (ROW?.canBoard(PL.pos) && !SHOP.S.hired) { say('Hire a boat first at the Location de barques (1 hour 15,00 \u20ac)'); return; }
   if (ROW?.canBoard(PL.pos)) { ROW.board(); PL.eye = ROW.boat.F - 0.14 + 0.82; PL.yaw = ROW.boat.yaw + Math.PI / 2; PL.pitch = -0.1; say(renderer.xr.isPresenting ? 'Left stick: row and turn · trigger alongside a wharf: step out' : 'W / S row · A / D turn · E alongside a wharf: step out'); return; }
   const bn = nearBench(); if (bn && !nearLeaf(1.4)) { sitDown(bn); return; }
@@ -554,16 +557,16 @@ function use() {
 const keys = new Set(); let locked = false, showHud = true;
 addEventListener('keydown', e => {
   keys.add(e.code); if (e.repeat) return;                // a held key acts once (no skipping hours or cycling)
-  const pl = P.PLACES.find(p => e.code === 'Digit' + p.key);
-  if (pl) { if (ROW?.R.on) say('Step out of the boat first'); else { teleport(pl.at[0], pl.at[1], pl.at[2]); say(pl.name); } }
   if (SHOP.S.open) {                               // the shop panel takes the keys while it is open
     if (e.code === 'KeyW' || e.code === 'ArrowUp') SHOP.move(-1); else if (e.code === 'KeyS' || e.code === 'ArrowDown') SHOP.move(1);
     else if (e.code === 'KeyE' || e.code === 'Enter') say(SHOP.buy()); else if (e.code === 'KeyQ' || e.code === 'Escape') SHOP.close();
     return;
   }
+  if (ITEMS.key(e.code)) return;                   // the bag (B) and what you hold: G put down, C look closer, Q back in the bag
+  const pl = P.PLACES.find(p => e.code === 'Digit' + p.key);
+  if (pl) { if (ROW?.R.on) say('Step out of the boat first'); else { teleport(pl.at[0], pl.at[1], pl.at[2]); say(pl.name); } }
   if (e.code === 'KeyE') use();
   if (e.code === 'KeyN') MAP.toggle(false);
-  if (e.code === 'KeyB') say(SHOP.bagText());
   if (e.code === 'KeyT') say(DAY.cycleSpeed());
   if (e.code === 'KeyF') say(WEATHER.cycle());
   if (e.code === 'KeyR') say(WEATHER.toggleRain());
@@ -581,7 +584,7 @@ if (TOUCHDEV && !/Continue/.test(document.getElementById('go').textContent)) doc
 canvas.addEventListener('click', () => { if (!renderer.xr.isPresenting && !TOUCHDEV && !SET.on) canvas.requestPointerLock(); audioOn(); });
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (!locked && !renderer.xr.isPresenting && !MAP.on && document.getElementById('start').style.display === 'none') SET.open(); });   // Esc: the pause menu
 addEventListener('mousemove', e => {
-  if (!locked) return;
+  if (!locked || ITEMS.look(e.movementX, e.movementY)) return;
   const k = 0.0022 * SET.S.sens; PL.yaw -= e.movementX * k; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - e.movementY * k * (SET.S.invert ? -1 : 1)));
 });
 
@@ -624,8 +627,8 @@ const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt);     // atmosphere
 const BOATS = makeBoats(THREE, scene, P);                                // boats moored at the wharves
 const SHOP = makeShops(THREE, scene, camera, P, T, { bell, coin });
 const DSIGN = makeDoorSigns(THREE, P, LEAVES, SHOP);   // OUVERT / FERME boards and the hours on every shop door       // counters, hours, prices, wallet, bag (no people)
-const TOUCH = makeTouch({ canvas, use, time: () => say(DAY.cycleSpeed()), fog: () => say(WEATHER.cycle()), rain: () => say(WEATHER.toggleRain()), bag: () => say(SHOP.bagText()), map: () => MAP.toggle(false), shopOpen: () => !!SHOP.S.open, buy: () => say(SHOP.buy()), move: d => SHOP.move(d), close: () => SHOP.close(),
-  look: (dx, dy) => { const k = 0.006 * SET.S.sens; PL.yaw -= dx * k; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - dy * k * (SET.S.invert ? -1 : 1))); }, menu: () => SET.open() });   // phone controls
+const TOUCH = makeTouch({ canvas, use, time: () => say(DAY.cycleSpeed()), fog: () => say(WEATHER.cycle()), rain: () => say(WEATHER.toggleRain()), bag: () => ITEMS.toggle(), map: () => MAP.toggle(false), shopOpen: () => SHOP.S.open ? 1 : ITEMS.busy() ? 2 : 0, buy: () => SHOP.S.open ? say(SHOP.buy()) : ITEMS.enter(), move: d => (SHOP.S.open ? SHOP : ITEMS).move(d), close: () => (SHOP.S.open ? SHOP : ITEMS).close(), side: d => ITEMS.side(d), extra: () => ITEMS.touch(), pad: () => ITEMS.pad(),
+  look: (dx, dy) => { if (ITEMS.look(dx, dy)) return; const k = 0.006 * SET.S.sens; PL.yaw -= dx * k; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - dy * k * (SET.S.invert ? -1 : 1))); }, menu: () => SET.open() });   // phone controls
 const FURN = makeFurniture(THREE, scene, P, T);                          // blade signs, street plaques, letter boxes, the Morris column, bicycles
 const RUST = (() => {                                                        // rust streaks under the town's iron fixings
   const at = [], h = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
@@ -681,6 +684,8 @@ const BUGS = makeInsects(THREE, scene, P);   // wasps at the bins and fruit stal
 const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, coo: VIBES.coo, quack: VIBES.quack, splash: VIBES.splash }, BOATS.list);   // pigeons on the squares, ducks on the canal
 const SWANS = makeSwans(THREE, scene, P, BOATS.list);                         // a swan family between the Pont-Neuf and the Pont des Tanneurs
 const CATS = makeCats(THREE, scene, P, groundAt);   // the town's six cats
+const ITEMS = makeItems(THREE, { scene, camera, rig, renderer, P, T, M, SHOP, SHOPLIT, LEAVES, PL, XR, say, touch: TOUCHDEV, moving: new Set(LOCK.gates), skip: new Set([SKYG, ...BOATS.list.map(b => b.g), ...LEAVES.map(D => D.g)]),
+  inside: () => insideOf(PL.pos.x, PL.pos.z), roomOn: I => ICULL.get(I.chunk)?.on ?? true, map: () => MAP.toggle(renderer.xr.isPresenting), night: () => DAY.night(), day: () => DAY.D.day, now: () => DAY.D.day * 1440 + DAY.D.min, busy: () => MAP.on || SET.on });   // the bag, holding, eating, reading, putting things down
 const _dbs = new THREE.Vector2();
 // the ground's height under (x, z): a ray down through the colliders (leaf drifts lie on the pavement, not the street)
 var shT = 0, _gRay = null;                                                       // one ray reused (pigeons ask every other frame); var: groundAt runs while the town is built
@@ -720,25 +725,26 @@ function step(dt) {
       if (c.userData.hand === 'left') {
         if (Math.hypot(ax, ay) > 0.15) {
           eul.setFromQuaternion(headQ.copy(rig.quaternion).multiply(xcam.quaternion), 'YXZ'); const s = Math.sin(eul.y), co = Math.cos(eul.y);
-          if (!SHOP.S.open) wish.set(ax * co + ay * s, 0, -ax * s + ay * co); rowF = -ay; rowR = ax;
+          if (!SHOP.S.open && !ITEMS.busy()) wish.set(ax * co + ay * s, 0, -ax * s + ay * co); rowF = -ay; rowR = ax;
         }
         if (gp.buttons[3]?.pressed) speed = 5.2;
         const yb = !!gp.buttons[5]?.pressed; if (yb && !XR.yb) say(DAY.cycleSpeed() + ' (' + DAY.label() + ')'); XR.yb = yb;
-        const xb = !!gp.buttons[4]?.pressed; if (xb && !XR.xb) say(SHOP.bagText()); XR.xb = xb;
+        const xb = !!gp.buttons[4]?.pressed; if (xb && !XR.xb) ITEMS.toggle(); XR.xb = xb;
         const lg = !!gp.buttons[1]?.pressed; if (lg && !XR.lg) say(WEATHER.cycle()); XR.lg = lg;
         const lt = !!gp.buttons[0]?.pressed; if (lt && !XR.lt) MAP.toggle(true); XR.lt = lt;   // the left trigger: the town plan
       } else {
-        if (Math.abs(ax) > 0.7 && XR.turnArmed && !SHOP.S.open) {          // 30 degree snap turn about the head
+        if (Math.abs(ax) > 0.7 && XR.turnArmed && !SHOP.S.open && !ITEMS.busy()) {          // 30 degree snap turn about the head
           XR.turnArmed = false; headW(head); const a = -Math.sign(ax) * SET.S.snap * Math.PI / 180;
           rig.position.sub(head).applyAxisAngle(yUp, a).add(head); rig.rotation.y += a;
         }
         if (Math.abs(ax) < 0.3) XR.turnArmed = true;
         const trig = !!gp.buttons[0]?.pressed; if (trig && !XR.trig) use(); XR.trig = trig;
         const bb = !!gp.buttons[5]?.pressed; if (bb && !XR.bb && !SHOP.S.open) say(WEATHER.toggleRain()); XR.bb = bb;
+        ITEMS.vrButtons(gp, ay, ax);
         if (SHOP.S.open) { const st = Math.abs(ay) > 0.6 ? Math.sign(ay) : 0; if (st && st !== XR.sel) SHOP.move(st); XR.sel = st; if (gp.buttons[1]?.pressed) SHOP.close(); }
       }
     }
-  } else if ((locked || QS.has('auto') || TOUCH.T.on) && !SHOP.S.open) {
+  } else if ((locked || QS.has('auto') || TOUCH.T.on) && !SHOP.S.open && !ITEMS.busy()) {
     let f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
     let r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
     if (TOUCH.T.on) { f -= TOUCH.T.y; r += TOUCH.T.x; if (TOUCH.T.run || Math.hypot(TOUCH.T.x, TOUCH.T.y) > 0.97) speed = 5.2; }
@@ -785,7 +791,7 @@ function step(dt) {
   { const WB = M.water.userData.u; BOATS.list.slice(0, 8).forEach((b, i) => { const c = Math.abs(Math.cos(b.g.rotation.y)), sn = Math.abs(Math.sin(b.g.rotation.y)), hl = b.len / 2, hb = b.beam / 2;   /* boats in the canal's mirror */
     WB.uBoat.value[i].set(b.g.position.x, b.g.position.z, c * hl + sn * hb, sn * hl + c * hb); WB.uBoatC.value[i].set(b.len > 10 ? 2.6 : b.B.kind === 'cruiser' ? 1.9 : 0.75, b.len > 10 ? 0.16 : 0.26, b.len > 10 ? 0.2 : 0.24, b.len > 10 ? 0.24 : 0.22); }); } BOATS.light(1 - 0.92 * DAY.night());
   camera.getWorldPosition(_icp); icull(_icp.x, _icp.y, _icp.z);
-  FURN.update(dt, M.water.userData.u.uTime.value); SHOP.update(dt, PL.pos, DAY.week(), insideOf(PL.pos.x, PL.pos.z), say); DSIGN.update(dt, DAY.week());
+  FURN.update(dt, M.water.userData.u.uTime.value); SHOP.update(dt, PL.pos, DAY.week(), insideOf(PL.pos.x, PL.pos.z), say); ITEMS.update(dt); DSIGN.update(dt, DAY.week());
   { const wk = DAY.week(), nk = DAY.night(); for (const L of SHOPLIT) { const t = SHOP.litNow(L.id, wk) ? 1 : 0.62 - 0.54 * nk; L.k += (t - L.k) * Math.min(1, dt * 3); L.m.color.copy(L.base.color).multiplyScalar(L.k); } }   /* closed shops: daylight only, dark at night */
   LOCK.update(dt, PL.pos); CRUISE.update(dt, DAY.D.min); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
   { const G = LOCK.S, moving = G.gate.up !== G.want.up || G.gate.low !== G.want.low || (ROW?.R.on && Math.abs(ROW.R.v) + Math.abs(ROW.R.w) > 0.05);   // gates swinging, the boat rowed: their shadows follow (4 a second)
@@ -819,7 +825,7 @@ function saveGame() {
   try {
     const sit = PL.sit, x = sit ? sit.s.x + sit.b.face[0] * 0.75 : PL.pos.x, z = sit ? sit.s.z + sit.b.face[1] * 0.75 : PL.pos.z, y = sit ? sit.s.y + 0.05 : PL.pos.y;
     localStorage.setItem(SAVE_K, JSON.stringify({ v: 1, at: Date.now(), pos: [x, y, z], yaw: renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, day: DAY.D.day, min: DAY.D.min, speed: DAY.D.speed,
-      mist: WEATHER.W.mode, rain: WEATHER.W.rain, weather: WEATHER.save(), wallet: SHOP.S.wallet, bag: SHOP.S.bag, hired: SHOP.S.hired, where: whereIs(x, z, y), when: DAY.label() }));
+      mist: WEATHER.W.mode, rain: WEATHER.W.rain, weather: WEATHER.save(), wallet: SHOP.S.wallet, bag: SHOP.S.bag, hired: SHOP.S.hired, use: ITEMS.save(), where: whereIs(x, z, y), when: DAY.label() }));
   } catch { }
 }
 function loadGame() { try { const s = JSON.parse(localStorage.getItem(SAVE_K)); return s && s.v === 1 && Array.isArray(s.pos) && s.pos.every(Number.isFinite) && Number.isFinite(s.min) ? s : null; } catch { return null; } }
@@ -832,12 +838,13 @@ if (SAVED) {
   const sl = document.getElementById('saveLine'); sl.textContent = 'Continue: ' + (s.when || '') + ' · ' + (s.where || ''); sl.style.display = '';
   document.getElementById('go').textContent = TOUCHDEV ? 'Continue (touch)' : 'Continue (computer)'; document.getElementById('newRow').style.display = '';
 }
+ITEMS.load(SAVED?.use);
 document.getElementById('newday').onclick = () => { try { localStorage.removeItem(SAVE_K); } catch { } location.reload(); };
 setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

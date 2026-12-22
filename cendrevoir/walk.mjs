@@ -95,6 +95,7 @@ export const ROUTES = (() => {
     ['into the Brasserie du Quai to the bar', [34, 18.8], [[34, 21.3], [35.6, 22.3], [35.6, 30.2], [37.5, 31.0]], [0.05, 0.6]],
     ['into the bibliotheque to the desk and the tables', [-4.6, 43], [[-7.3, 43], [-8.4, 43.4], [-8.9, 46.6], [-9.0, 44.0], [-9.6, 42.5]], [0.05, 0.6]],
     ['into your flat past the fire to the kitchen', [-39.5, -18.5], [[-39.5, -20.5], [-39.6, -23.5], [-40.6, -25.0], [-40.9, -27.5], [-40.9, -28.6]], [0.05, 0.6]],
+    ['into your flat to the bread board on the worktop', [-39.5, -18.5], [[-39.5, -20.5], [-39.6, -25.4], [-38.2, -25.5], [-38.0, -28.2]], [0.05, 0.6]],
     ['into the lock keeper\'s house to his bureau', [106, -18.5], [[106, -21.5], [106, -23.5], [103.3, -24.5], [103.0, -25.3]], [0.05, 0.6]],
     ['from the wharf into the wine cellar to the casks', [30, 6.5, -3.0], [[30, 8.0], [30, 9.8], [29.2, 11.0], [29.2, 16.6]], [-3.25, -3.1]],
     ['from the wharf into the boat hire past the rowboat', [-30, -6.5, -3.0], [[-30, -8.0], [-30, -9.8], [-29.0, -10.8], [-28.7, -14.6]], [-3.25, -3.1]],

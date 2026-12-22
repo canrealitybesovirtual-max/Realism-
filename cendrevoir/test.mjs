@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import * as THREE from '../cqc/vendor/three/build/three.module.js';
 import { buildTown } from './build.mjs';
 import * as P from './plan.mjs';
+import { testGoods } from './goodstest.mjs';
 
 let bad = 0; const fail = (...m) => { console.log('FAIL', ...m); bad++; };
 // the layout checker and the walk routes run beside the build checks (three processes, the slowest sets the time)
@@ -106,6 +107,7 @@ console.log(`props: ${P.PROPS.length} placed (${P.PROPS.filter(e => !e.wall).len
 // hill is cut out pale against the dark cloud, and the fields outside the walls stop in a line
 { const { readFileSync } = await import('node:fs'), W = readFileSync(new URL('weather.mjs', import.meta.url), 'utf8'), S = readFileSync(new URL('stormsky.mjs', import.meta.url), 'utf8');
   if (!W.includes('uVC * stormAir(') || !W.includes('uVR.y, vViewPosition.z)') || !S.includes('STORM_AIR + `') || !S.includes('uAir * stormTone(d)') || !S.includes('mistAir(d))')) fail('the hills and the storm sky no longer share their air'); }
+testGoods(THREE, P, T, fail);
 // walking: the game's own character controller over scripted routes (stairs, wharves, bridges, the lock, the hill)
 for (const p of [CHECK, ...WALKS]) { const r = await p; process.stdout.write(r.out); if (r.bad) fail(r.f); }
 console.log(bad ? `TESTS FAIL (${bad})` : 'TESTS OK');

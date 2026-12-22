@@ -59,9 +59,11 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
     return isOpen(sh, min);
   }
   const closedMsg = (doorId, min) => { const sh = SH[shopOf(doorId)]; return `${sh.title}: Fermé · opens ${nextOpen(sh, min)}`; };
+  // in front of an open stall (null: not there), the same rule for its prompt and for E
+  const atStall = (k, pos) => { const d = Math.hypot(pos.x - k.stall.x, pos.z - (k.stall.z + k.stall.face * 1.1)); return d < 2.3 && Math.abs(pos.x - k.stall.x) < 1.5 && Math.abs(pos.y - k.g.position.y) < 1.5 ? d : null; };
   // E at the counter: open the panel
-  function nearKeeper(pos, min) { let best = null, bd = 2.8; for (const [id, k] of Object.entries(keepers)) { if (!k.g.visible) continue; const d = Math.hypot(pos.x - k.g.position.x, pos.z - k.g.position.z); if (d < bd && Math.abs(pos.y - k.g.position.y) < 1.5) { bd = d; best = id; } } return best; }   // the nearest counter
-  function openPanel(id) { S.open = id; S.sel = 0; panel.visible = true; draw(); sfx.bell?.(); }
+  function nearKeeper(pos) { const h = keepers[S.inside]; if (h?.stall && h.g.visible && atStall(h, pos) !== null) return S.inside; let best = null, bd = 2.8; for (const [id, k] of Object.entries(keepers)) { if (!k.g.visible || k.stall) continue; const d = Math.hypot(pos.x - k.g.position.x, pos.z - k.g.position.z); if (d < bd && Math.abs(pos.y - k.g.position.y) < 1.5) { bd = d; best = id; } } return best; }   // the nearest counter
+  function openPanel(id) { S.open = id; S.sel = 0; panel.visible = true; panel.scale.setScalar(Math.min(1, Math.tan(camera.fov * Math.PI / 360) * camera.aspect * 0.85 / 0.33)); draw(); sfx.bell?.(); }
   function close() { S.open = null; panel.visible = false; }
   function move(d) { if (!S.open) return; const n = listOf(SH[S.open]).length; S.sel = (S.sel + d + n) % n; draw(); }
   function buy() {
@@ -80,14 +82,15 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
     if (S.open && !keepers[S.open]?.g.visible) { close(); say?.('Closing time: the till is shut'); }   // the panel shuts at closing time
     let here = inside ? shopOf(inside.id) : null;
     if (!here) { let bd = 2.3; for (const id in keepers) { const k = keepers[id]; if (!k.stall || !k.g.visible) continue;   // in front of an open market stall
-      const d = Math.hypot(pos.x - k.stall.x, pos.z - (k.stall.z + k.stall.face * 1.1)); if (d < bd && Math.abs(pos.x - k.stall.x) < 1.5) { bd = d; here = id; } } }
+      const d = atStall(k, pos); if (d !== null && d < bd) { bd = d; here = id; } } }
     if (here !== S.inside) {
       S.inside = here;
       if (here && keepers[here]?.g.visible) say?.(`${SH[here].title} (E${keepers[here].stall ? '' : ' at the counter'}: buy)`);
       if (!here) close();
     }
   }
+  const row = () => { if (!S.open) return null; const sh = SH[S.open], r = listOf(sh)[S.sel]; return r ? { n: r.n, from: sh.title, p: r.p, i: 3 } : null; };   // the thing chosen in the list (useitems.mjs shows it)
   // are this interior's lights on? (shops by their hours; rooms that are not shops always)
   const litNow = (intId, min) => { const sh = SH[shopOf(intId)]; return sh ? isOpen(sh, min) : true; };
-  return { S, update, litNow, doorOK, closedMsg, nearKeeper, openPanel, close, move, buy, bagText, euro, keepers, shopOf };
+  return { S, update, litNow, doorOK, closedMsg, nearKeeper, openPanel, close, move, buy, row, bagText, euro, keepers, shopOf };
 }

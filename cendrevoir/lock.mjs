@@ -144,5 +144,5 @@ export function makeLock(THREE, scene, P, M, sfx = {}) {
     sfx.roar?.(f, flow > 0 ? LK.x0 + 1 : LK.x1 + 1, 0);
   }
   const smooth = t => t * t * (3 - 2 * t);
-  return { S, update, press, nearPost, levelAt, clampBoat, keeper, vd };
+  return { S, update, press, nearPost, levelAt, clampBoat, keeper, vd, gates: leaves.map(l => l.piv) };
 }
