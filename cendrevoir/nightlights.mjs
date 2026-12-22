@@ -38,21 +38,37 @@ export function makeNight(THREE, scene, P, T, M = null) {
           gl_FragColor = vec4(vC * vK * (0.25 + 0.75 * curt) * low * 0.85, 1.0); }` });
     const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh);
   }
+  // Light on the ground is a sheet 3.5 cm over the paving (over leaves, grates and covers), tested against real depth: pulled forward with a
+  // polygon offset instead it drew over thin things standing in it (a bicycle's wheels). drape() lays a flat convex
+  // polygon on the street and on every raised pavement it crosses, each patch once.
+  const PAVE = T.plots.filter(p => p.pave > 0 && p.front).map(p => { const [ox, oz] = p.out, c = [p.front[0] + ox * p.pave / 2, p.front[1] + oz * p.pave / 2], k = (a, b) => [c[0] + p.ux * p.hw * a + ox * p.pave / 2 * b, c[1] + p.uz * p.hw * a + oz * p.pave / 2 * b]; return { c, R: Math.hypot(p.hw, p.pave / 2), q: [k(-1, -1), k(1, -1), k(1, 1), k(-1, 1)] }; });
+  const area2 = q => q.reduce((a, p, i) => { const r = q[(i + 1) % q.length]; return a + p[0] * r[1] - r[0] * p[1]; }, 0);
+  const cut = (q, a, b, sg) => { const f = p => sg * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])), out = []; q.forEach((p, i) => { const r = q[(i + 1) % q.length], u = f(p), v = f(r); if (u >= 0) out.push(p); if (u * v < 0) { const t = u / (u - v); out.push([p[0] + (r[0] - p[0]) * t, p[1] + (r[1] - p[1]) * t]); } }); return out; };   // the part of q on one side of the line a-b
+  const split = (q, w) => { const s = Math.sign(area2(w)), rest = []; for (let i = 0; i < w.length && q.length > 2; i++) { const a = w[i], b = w[(i + 1) % w.length], o = cut(q, a, b, -s); if (o.length > 2 && Math.abs(area2(o)) > 1e-4) rest.push(o); q = cut(q, a, b, s); } return [q.length > 2 && Math.abs(area2(q)) > 1e-4 ? q : null, rest]; };   // inside w, and the pieces outside it
+  const fan = (q, y, put) => { const d = area2(q) > 0 ? -1 : 1, n = q.length; for (let i = 1; i < n - 1; i++) for (const k of d > 0 ? [0, i, i + 1] : [0, i + 1, i]) put(q[k][0], y(...q[k]), q[k][1]); };   // facing up
+  const drape = (q, gy, put) => { let low = [q]; const m = [0, 1].map(k => q.reduce((a, p) => a + p[k], 0) / q.length), r = Math.max(...q.map(p => Math.hypot(p[0] - m[0], p[1] - m[1])));
+    if (Math.abs(gy) < 1e-6) for (const w of PAVE) { if (Math.hypot(w.c[0] - m[0], w.c[1] - m[1]) > w.R + r) continue; const next = []; for (const e of low) { const [i, o] = split(e, w.q); if (i) fan(i, () => 0.155, put); next.push(...o); } low = next; }
+    for (const e of low) fan(e, () => gy + 0.035, put); };
   // ------------------------------------------------ the street lamps: pools on the ground, halos round the lanterns
   const lamps = P.LAMPS.map(l => [l.p[0], P.terrainY(l.p[0], l.p[1]), l.p[1]]);
   {
     const cv = document.createElement('canvas'); cv.width = cv.height = 64; const cx = cv.getContext('2d'), gr = cx.createRadialGradient(32, 32, 0, 32, 32, 32);
     gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.55)'); gr.addColorStop(0.7, 'rgba(255,255,255,0.16)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); cx.fillStyle = gr; cx.fillRect(0, 0, 64, 64);
     const t = new THREE.CanvasTexture(cv);
-    const pm = new THREE.MeshBasicMaterial({ map: t, color: 0xffc27a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true });
+    const pm = new THREE.MeshBasicMaterial({ map: t, color: 0xffc27a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: true });
     const BRs = P.BRIDGES.map(b => `abs(vPW.x - ${b.x.toFixed(1)}) < ${(b.w / 2).toFixed(2)}`).join(' || ');
     pm.onBeforeCompile = sh => {                 // the pool stops at the quay's edge: no light lying in the air over the canal (bridge decks keep it)
-      sh.vertexShader = 'varying vec3 vPW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vPW = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;');
+      sh.vertexShader = 'varying vec3 vPW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vPW = (modelMatrix * vec4(position, 1.0)).xyz;');
       sh.fragmentShader = 'varying vec3 vPW;\n' + sh.fragmentShader.replace('void main() {', `void main() { if (abs(vPW.z) < ${P.CANAL.wharf.toFixed(2)} && vPW.x > ${P.CANAL.gates[0][0].toFixed(1)} && vPW.x < ${P.CANAL.gates[1][1].toFixed(1)} && !(${BRs})) discard;`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#ifdef USE_FOG\n  gl_FragColor.rgb *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);\n#endif'); };   // added light fades into the fog (to black, not to grey)
-    pm.customProgramCacheKey = () => 'pool6c';
-    const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), pm, lamps.length), M4 = new THREE.Matrix4(), V = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3(11, 1, 11);
-    lamps.forEach(([x, y, z], i) => pools.setMatrixAt(i, M4.compose(V.set(x, y + 0.03, z), Q, S)));
+    pm.customProgramCacheKey = () => 'pool6d';
+    const pos = [], uv = []; let base = [0, 0, 0];             // the light lies on whatever is under it: the street, and the raised pavements 12 cm up
+    const lie = (a, b) => P.terrainY(a, b) + 0.035 + Math.min(0.16, Math.abs(P.terrainY(a, b + 0.3) - P.terrainY(a, b - 0.3)));
+    const put = (x, y, z) => { pos.push(x, y, z); uv.push((x - base[0]) / 11 + 0.5, 0.5 - (z - base[2]) / 11); };
+    for (base of lamps) { const [x, , z] = base, q = (x0, z0, w) => [[x0, z0], [x0, z0 + w], [x0 + w, z0 + w], [x0 + w, z0]], flat = [-5.5, 0, 5.5].every(a => [-5.5, 0, 5.5].every(b => Math.abs(P.terrainY(x + a, z + b)) < 1e-6));
+      if (flat) drape(q(x - 5.5, z - 5.5, 11), 0, put); else for (let i = 0; i < 22; i++) for (let j = 0; j < 22; j++) fan(q(x - 5.5 + i / 2, z - 5.5 + j / 2, 0.5), lie, put); }   // on the Belvedere's bank: over the slope and its grass
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); pg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    const pools = new THREE.Mesh(pg, pm); pools.name = 'lamp pools'; pools.frustumCulled = false;
     pools.renderOrder = 2; scene.add(pools); U.pools = pm;
     // halos: points at the lanterns, a soft glow a metre and a half across, more than a little haze in the October night
     const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap(([x, y, z]) => [x, y + 4.03, z]), 3));
@@ -85,23 +101,23 @@ export function makeNight(THREE, scene, P, T, M = null) {
   // ------------------------------------------------ light from windows and shop windows on the ground below them
   {
     const pos = [], at = [], uvs = []; let sd = 41; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    const sheet = (A, B, nx, nz, dep, gy, w) => { const ex = B[0] - A[0], ez = B[1] - A[1], l2 = ex * ex + ez * ez;   // from A to B along the wall, dep out into the street
+      drape([A, B, [B[0] + nx * dep, B[1] + nz * dep], [A[0] + nx * dep, A[1] + nz * dep]], gy, (x, y, z) => { pos.push(x, y, z); uvs.push(((x - A[0]) * ex + (z - A[1]) * ez) / l2, ((x - A[0]) * nx + (z - A[1]) * nz) / dep); at.push(...w); }); };
     for (const w of T.windows) {                                   // same random draws as the windows above, so a pool lights with its own window
       const kind = r(), thr = Math.pow(r(), 1.6), off = 22.2 * 60 + r() * 150 + (w.attic ? -60 : 0), hue = kind < 0.07 ? 2 : kind < 0.2 ? 1 : 0, lit = r() < (w.attic ? 0.35 : 0.62) ? 1 : 0; let wk = 0; for (let q = 0; q < 6; q++) wk += r() / 6;   // (the window above draws one per vertex)
       const [a, , , d] = w.q, cx = (a[0] + d[0]) / 2, cz = (a[2] + d[2]) / 2, y0 = Math.min(a[1], d[1]), gy = P.terrainY(cx, cz);
       if (y0 - gy > 2.6 || w.attic) continue;                        // only rooms on the street
       const shop = 0, wd = Math.hypot(d[0] - a[0], d[2] - a[2]), nx = w.n[0], nz = w.n[2], tx = -nz, tz = nx;
       const hw = wd * 0.5 + 0.5, dep = 2.6 + (shop ? 1.2 : 0), b0 = 0.08;
-      const P0 = [cx + tx * hw + nx * b0, gy + 0.035, cz + tz * hw + nz * b0], P1 = [cx - tx * hw + nx * b0, gy + 0.035, cz - tz * hw + nz * b0];
-      const P2 = [P1[0] + nx * dep, gy + 0.035, P1[2] + nz * dep], P3 = [P0[0] + nx * dep, gy + 0.035, P0[2] + nz * dep];
-      for (const [p, u] of [[P0, [0, 0]], [P1, [1, 0]], [P2, [1, 1]], [P0, [0, 0]], [P2, [1, 1]], [P3, [0, 1]]]) { pos.push(...p); uvs.push(...u); at.push(thr, off, hue + (lit || shop ? 4 : 0) + shop * 8, wk); }
+      const A = [cx + tx * hw + nx * b0, cz + tz * hw + nz * b0], B = [cx - tx * hw + nx * b0, cz - tz * hw + nz * b0];
+      sheet(A, B, nx, nz, dep, gy, [thr, off, hue + (lit || shop ? 4 : 0) + shop * 8, wk]);
     }
     for (const f of T.shopFronts || []) {                           // shop windows: lit while the shop is open, the display until ten
-      if (!f.n) continue; const nx = f.n[0], nz = f.n[2], ax = f.a[0], az = f.a[2], bx = f.b[0], bz = f.b[2], gy = P.terrainY((ax + bx) / 2, (az + bz) / 2) + 0.035, dep = 3.6, o = 0.1;
-      const P0 = [ax + nx * o, gy, az + nz * o], P1 = [bx + nx * o, gy, bz + nz * o], P2 = [bx + nx * (o + dep), gy, bz + nz * (o + dep)], P3 = [ax + nx * (o + dep), gy, az + nz * (o + dep)];
-      for (const [p, u] of [[P0, [0, 0]], [P1, [1, 0]], [P2, [1, 1]], [P0, [0, 0]], [P2, [1, 1]], [P3, [0, 1]]]) { pos.push(...p); uvs.push(...u); at.push(0, 0, 12, 0.5); }
+      if (!f.n) continue; const nx = f.n[0], nz = f.n[2], o = 0.1;
+      sheet([f.a[0] + nx * o, f.a[2] + nz * o], [f.b[0] + nx * o, f.b[2] + nz * o], nx, nz, 3.6, P.terrainY((f.a[0] + f.b[0]) / 2, (f.a[2] + f.b[2]) / 2), [0, 0, 12, 0.5]);
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.setAttribute('aW', new THREE.Float32BufferAttribute(at, 4));
-    const m = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    const m = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
       vertexShader: `attribute vec4 aW; uniform float uNight, uMin, uFogFar; varying vec2 vUv; varying vec3 vC; varying float vK;
         void main() { vUv = uv; float shop = step(7.5, aW.z), hue = mod(aW.z, 4.0), lit = step(3.5, mod(aW.z, 8.0));
           float wake = 345.0 + aW.w * 130.0;

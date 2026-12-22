@@ -74,7 +74,7 @@ export function makeLitter(THREE, scene, P, T, M, mergeGeometries, grates = []) 
     (t, c) => c.setRGB(1, 1, 1).lerp(new THREE.Color(0.55, 0.5, 0.42), t.age * 0.7));          // rain-soaked and grey with age
   // gum: a flattened, slightly irregular disc stuck to the stone, polygon-offset so it never flickers
   const gumG = new THREE.CircleGeometry(1, 7).rotateX(-Math.PI / 2); { const p = gumG.attributes.position; for (let i = 1; i < p.count; i++) { const k = 0.8 + H(i, 3) * 0.35; p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); } }
-  const decal = (o = {}) => new THREE.MeshLambertMaterial({ polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, ...o });
+  const decal = (o = {}) => new THREE.MeshLambertMaterial({ polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4, ...o });
   mesh(gumG, decal(), gum, (t, p, q, s) => { p.set(t.x, t.y + 0.002, t.z); q.setFromAxisAngle(Y, t.yaw); s.set(t.r * (0.85 + H(t.z, 1) * 0.3), 1, t.r); },
     (t, c, k) => { const g = 0.3 + H(k, 2) * 0.32; return c.setRGB(g, g, g * 0.97); });   // old gum weathers pale grey
   // paper: one 4-cell canvas (cinema stub, receipt, scratch card, bakery twist / sweet wrapper), slips lying flat with a lifted corner

@@ -194,7 +194,7 @@ export function makeStreet(THREE, scene, P, T) {
   for (let i = 0; i < 46; i++) { const l = 9 + H(i, 78) * 10; wrap(H(i, 75) * 256, H(i, 76) * 256, () => { e.rotate(H(i, 77) * 6.28); e.fillStyle = ['#7a5426', '#8f6d2c', '#5c3f22', '#6b6230'][i % 4]; e.beginPath(); e.moveTo(-l, 0); e.quadraticCurveTo(0, -l * 0.6, l, 0); e.quadraticCurveTo(0, l * 0.5, -l, 0); e.fill(); }); }
   for (let i = 0; i < 9; i++) wrap(H(i, 91) * 256, H(i, 92) * 256, () => { e.rotate(H(i, 93) * 6.28); e.fillStyle = '#b9b2a0'; e.fillRect(0, 0, 9, 2.6); e.fillStyle = '#a5773f'; e.fillRect(-4, 0, 4, 2.6); });                    // cigarette ends
   const gT = texOf(gc, false), eT = texOf(ec, false); eT.wrapS = eT.wrapT = THREE.RepeatWrapping;
-  const grateM = new THREE.MeshLambertMaterial({ map: gT, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const grateM = new THREE.MeshLambertMaterial({ map: gT, vertexColors: true, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3 });
   // local frame per vertex: aL = the point on the grate (m), aC = its cell; the grates only turn about y, so aT = that turn takes the view into it
   grateM.onBeforeCompile = sh => { sh.uniforms.uBed = { value: eT };
     sh.vertexShader = 'attribute vec4 aL; attribute vec2 aT; varying vec4 vL; varying vec2 vT; varying vec3 vGW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = aL; vT = aT; vGW = position;');
@@ -228,7 +228,7 @@ export function makeStreet(THREE, scene, P, T) {
     const tn = 0.88 + 0.2 * H(i, 112); PB.add(gm, at(t.p[0], 0, t.p[1], turn), [tn, tn, tn], (u, v) => [(k % 2) * 0.5 + 0.002 + u * 0.496, 0.5 - Math.floor(k / 2) * 0.5 + 0.002 + v * 0.496]); });
 
   // ------------------------------------------------ the meshes
-  const aT2 = texOf(ac), det = (m, ch, per, amt) => addDetail(THREE, m, ch, per, amt), lam = o => new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), flat = { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 };
+  const aT2 = texOf(ac), det = (m, ch, per, amt) => addDetail(THREE, m, ch, per, amt), lam = o => new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), flat = { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4 };
   F.mesh(lam({ map: aT2 }), true); D.mesh(lam({ map: aT2, ...flat }), false); stone.mesh(lam({ map: sT })); PB.mesh(lam({ map: texOf(lc), ...flat }), false); const squares = S.mesh(det(lam({ map: texOf(pc) }), 1, 3, 0.42));
   const tris = F.tris + S.tris + D.tris + stone.tris + PB.tris + L.grates.length * 56;
   return { list: L, tris: Math.round(tris), squares, atlas: ac, atlasUsed: ay };

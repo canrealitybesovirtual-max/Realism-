@@ -83,6 +83,11 @@ export const ROUTES = (() => {
     ['up Cotswold Lane between its bollards', [-76.6, -14], [[-76.6, -20], [-76.6, -25], [-78, -36]], [-0.05, 0.2]],
     ['through the Porche Est past its bollards and corner guards', [0, 53], [[6.5, 52], [12, 52], [24, 52]], [-0.05, 0.2]],
     ['Quai Nord pavement behind the fire hydrant', [43, -19.4], [[61, -19.4]], [0.08, 0.2]],
+    ['Quai Nord pavement past the bicycle under the window', [-88, -19.55], [[-81, -19.55]], [0.08, 0.2]],
+    ['along the quay parapet past the racing bicycle', [-60, -10.15], [[-50, -10.15]], [-0.05, 0.1]],
+    ['round the bicycle chained at the head of the lock', [98.3, 11], [[97.7, 7], [98.3, 4]], [-0.05, 0.1]],
+    ['Rue du Moulin pavement past the mountain bike', [-80.6, 36], [[-80.6, 43]], [-0.05, 0.2]],
+    ['Rue de l\'Ecluse past the rusty bicycle', [80.6, 31], [[80.6, 36]], [-0.05, 0.2]],
     ['Quai Sud pavement behind the direction signs', [-86, 19.2], [[-82.4, 19.2], [-78, 19.2]], [-0.05, 0.2]],
     // through the cafe's door (the leaf is a moving body in the game: open here) to the counter, round the tables
     ['into Cafe Le Petrin to the counter', [-12, -55.5], [[-15.6, -55.5], [-17.2, -55.5], [-19.5, -55.0], [-26.2, -55.0], [-26.2, -53.0]], [0.28, 0.36]],

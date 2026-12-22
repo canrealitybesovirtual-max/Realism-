@@ -343,6 +343,8 @@ export function buildHouses(A, cols, plots, doors, H) {
           }
           else glazing(F, h, rd, frameCol, p.style === 'canal' ? 'sash' : p.style === 'cottage' ? 'mullion' : K.bars, d);
           if (p.style === 'cottage' && !attic) fbox('stone', F, (h.s0 + h.s1) / 2 - 0.05, (h.s0 + h.s1) / 2 + 0.05, h.y0, h.y1, d - rd, d, mulc(col, 1.05), 'olr');
+          const SL = { id: p.id, style: p.style, front: fc.front, full, o: F.o, r: F.r, n: F.n, s0: h.s0, s1: h.s1, y0: h.y0, y1: h.y1, d, rd, f: h.f, french: !!h.french, attic, loft: h.kind === 'loft', out: h.french ? 0 : !full ? 0.05 : timber ? 0 : 0.07 };
+          H.sills?.push(SL);                                          // pots and washing at the windows (facade-plan.mjs; no random draws)
           if (!full) { fbox(dressMat, F, h.s0 - 0.04, h.s1 + 0.04, h.y0 - 0.06, h.y0, d, d + 0.05, dressCol, 'ot'); continue; }
           // sill
           if (!h.french && !timber) fbox(dressMat, F, h.s0 - 0.07, h.s1 + 0.07, h.y0 - 0.07, h.y0, d, d + 0.07, dressCol, 'otb');
@@ -369,6 +371,7 @@ export function buildHouses(A, cols, plots, doors, H) {
             const shCol = shutterCol.map((v, i) => v + ([0.62, 0.61, 0.58][i] - v) * fade);
             const gap = (K.dress === 'surround' && !timber) ? 0.15 : timber ? 0.17 : 0.03, sw = (h.s1 - h.s0) / 2 + 0.02;
             const hs = shutHash(p.id + ':' + Math.round(h.s0 * 10) + ':' + Math.round(h.y0 * 10)), hp = shutHash(p.id);
+            SL.shut = H.shutters && hp < 0.42 && hs < 0.88 ? 2 : 1;                       // 2: closes at dusk (nothing may stand in its way)
             if (H.shutters && hp < 0.42 && hs < 0.88) {          // this house closes its shutters at dusk (shutters.mjs swings them on hinges)
               const tc = 1160 + shutHash(p.id + 'c') * 130 + hs * 6, to = 435 + shutHash(p.id + 'o') * 105 + hs * 8;
               const leaf = (a0, a1, sh, sg, dh) => H.shutters.push({ o: F.o, r: F.r, n: F.n, s0: a0, s1: a1, y0: h.y0 - 0.01, y1: h.y1 + 0.01, d0: d + 0.005, d1: d + 0.04, sh, dh, sg, col: shCol, cell: CELL[shCell], tc, to });
@@ -382,10 +385,12 @@ export function buildHouses(A, cols, plots, doors, H) {
           // geraniums in a window box
           if (!h.french && h.kind === 'win' && !attic && h.f > 0 && r() < boxP) {
             abox('paint', F, h.s0 - 0.02, h.s1 + 0.02, h.y0, h.y0 + 0.17, d + 0.07, d + 0.27, C(pick(r, BOXCOL)), 'olrtb');
-            abox('flower', F, h.s0, h.s1, h.y0 + 0.17, h.y0 + 0.36, d + 0.09, d + 0.25, WHITE, 'olrt');
+            const wilt = shutHash(p.id + 'wilt') < 0.14 && shutHash(p.id + h.s0) < 0.75; SL.box = true;   // one house in seven has let its geraniums go (early October)
+            abox('flower', F, h.s0, h.s1, h.y0 + 0.17, h.y0 + (wilt ? 0.29 : 0.36), d + 0.09, d + 0.25, wilt ? [0.62, 0.42, 0.2] : WHITE, 'olrt');
           }
           // French windows: wrought-iron guard (balcony floors get the balcony instead)
           if (h.french && !(K.balconies && K.balconies.includes(h.f) && levels.length >= 5)) {
+            SL.guard = true;
             for (const side of [1, -1]) aquad('grille', F, h.s0, h.s1, h.y0 + 0.05, h.y0 + 0.95, d + 0.07, C('#2a2d30'), side > 0 ? F.out : F.inn);
             fbox('metal', F, h.s0, h.s1, h.y0 + 0.93, h.y0 + 0.97, d + 0.055, d + 0.09, WHITE, 'ot');
           }
@@ -493,6 +498,7 @@ export function buildHouses(A, cols, plots, doors, H) {
       // balconies (blocks: 2nd and 5th floors)
       if (full && K.balconies && levels.length >= 5) for (const f of K.balconies) {
         const L = levels[f]; if (!L) continue;
+        H.balc?.push({ id: p.id, o: F.o, r: F.r, n: F.n, s0: -hw + 0.3, s1: hw - 0.3, y: L.y, f, front: fc.front });
         fbox('stone', F, -hw + 0.3, hw - 0.3, L.y - 0.16, L.y, 0, 0.75, dressCol, 'olrtb');
         for (let s = -hw + 0.3; s < hw - 0.31; s += 2) { const s1 = Math.min(hw - 0.3, s + 2); for (const side of [1, -1]) aquad('grille', F, s, s1, L.y, L.y + 1.0, 0.72, C('#2a2d30'), side > 0 ? F.out : F.inn); }
         fbox('metal', F, -hw + 0.3, hw - 0.3, L.y + 0.97, L.y + 1.02, 0.7, 0.75, WHITE, 'olrtb');

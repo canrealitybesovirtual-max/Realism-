@@ -81,6 +81,19 @@ for (const e of P.PROPS) {
 { const { streetIssues } = await import('./street-plan.mjs'), bad = streetIssues(P, T), S = T.street; for (const b of bad) fail('street furniture', ...b);
   if (S.colliders.some(c => !c.thin)) fail('street furniture collider without thin: leaves would lie on its top (groundAt)');
   console.log(`street: ${S.bollards.length} bollards, ${S.posts.length} sign posts, ${S.walls.length} wall signs, ${S.hydrants.length} hydrants, ${S.covers.length} flush covers, ${S.grates.length} tree grates, ${S.pits.length} pits, ${S.guards.length} guards, ${S.corners.length} corner stones`); }
+// light and thin plates on the ground lie on real height: a sloped polygon offset pulls them over the wheels standing in them
+{ const { readFileSync } = await import('node:fs'); for (const [f, re] of [['nightlights.mjs', /polygonOffsetFactor/], ['street.mjs', /polygonOffsetFactor: -/], ['litter.mjs', /polygonOffsetFactor: -/], ['puddles.mjs', /polygonOffsetFactor: -/]]) if (re.test(readFileSync(new URL(f, import.meta.url), 'utf8'))) fail('a ground sheet with a sloped polygon offset', f); }
+// the facades' life (facade-plan.mjs, bikes.mjs): pots on their sills, washing on its rack, and every bicycle really leaning:
+// front and back touching the wall, both tyres on the ground, inside the box its collider and the plan give it
+{ const { facadeIssues } = await import('./facade-plan.mjs'), { buildRide, lean, rideMatrix } = await import('./bikes.mjs'), bad = facadeIssues(P, T), L = T.facade; for (const b of bad) fail('facade', ...b);
+  if (L.colliders.some(c => !c.thin)) fail('facade collider without thin: leaves would lie on its top (groundAt)');
+  let tris = 0; const v = new THREE.Vector3();
+  L.bikes.forEach((q, i) => { const R = buildRide(THREE, { ...q.bike, turn: q.dir }, i + 1), l = lean(THREE, R, q.dir, { plinth: q.plinth, top: q.top }), M = rideMatrix(THREE, q, l); let d0 = 1e9, d1 = -1e9, m = 0, y0 = 1e9;
+    if (Math.abs(l.front) > 0.005 || Math.abs(l.back) > 0.005 || l.tyres.some(y => Math.abs(y) > 0.004)) fail('bicycle not leaning on its wall', q.id, q.t, l.front.toFixed(3), l.back.toFixed(3), l.tyres.map(y => y.toFixed(3)).join(' '));
+    for (const p of R.parts) { const a = p.g.attributes.position; tris += a.count / 3; for (let k = 0; k < a.count; k++) { v.fromBufferAttribute(a, k).applyMatrix4(M); const x = v.x - q.F.o[0], z = v.z - q.F.o[1], d = x * q.F.n[0] + z * q.F.n[1]; if (v.y - q.y < q.top) d0 = Math.min(d0, d); d1 = Math.max(d1, d); y0 = Math.min(y0, v.y - q.y); m = Math.max(m, Math.abs(x * q.F.r[0] + z * q.F.r[1] - q.s)); } }
+    if (!(d0 > -0.001) || !(d1 < q.dep + 0.16) || !(m < q.hl + 0.06) || !(y0 > -0.004)) fail('bicycle out of its place', q.id, q.t, d0.toFixed(3), d1.toFixed(3), m.toFixed(2), y0.toFixed(3)); });
+  if (L.bikes.length < 16 || L.racks.length < 60 || L.mats.length < 40 || tris > 45000) fail('facade counts', L.bikes.length, L.racks.length, L.mats.length, tris);
+  console.log(`facades: ${L.racks.length} with washing, ${L.sills.reduce((a, q) => a + q.pots.length, 0)} pots on ${L.sills.length} sills, ${L.boxes.length} planters, ${L.balcony.length} balcony things, ${L.bikes.length} bicycles and scooters (${tris} triangles), ${L.prams.length} pushchairs, ${L.mats.length} mats, ${L.scrapers.length} scrapers`); }
 console.log(`props: ${P.PROPS.length} placed (${P.PROPS.filter(e => !e.wall).length} with colliders)`);
 // rain: the calendar is the same every time, Friday starts dry, October is neither a desert nor a flood; no strobing; the
 // ground's water rises, drains and stays in bounds; puddles only on open paving, streams never through a house

@@ -19,7 +19,7 @@ export function makeBoules(THREE, scene, P) {
   g.strokeStyle = 'rgba(80,66,48,0.6)'; g.lineWidth = 1; g.beginPath(); g.ellipse(X(cx), Z(cz), 0.25 * sx, 0.25 * sz, 0, 0, 6.3); g.stroke();   // the throwing circle, scratched with a heel
   g.strokeStyle = 'rgba(80,66,48,0.25)'; for (const k of [-1, 1]) { g.beginPath(); g.moveTo(X(cx - 0.4), Z(cz + k * 0.31)); g.lineTo(X(cx + 0.4), Z(cz + k * 0.33)); g.stroke(); }   // scuffs either side
   const tex = new THREE.CanvasTexture(C); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.magFilter = THREE.NearestFilter;
-  const bed = new THREE.Mesh(new THREE.PlaneGeometry(f.w - 0.1, f.d - 0.1).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  const bed = new THREE.Mesh(new THREE.PlaneGeometry(f.w - 0.1, f.d - 0.1).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 }));
   bed.position.set(f.x, y + 0.006, f.z); bed.receiveShadow = true; scene.add(bed);
   // edging: treated pine boards on edge (15 x 5 cm), stakes at the corners and every 2 m, greyed and checked by the weather
   const wood = new THREE.MeshLambertMaterial({ color: 0x6b5a44 }), parts = [], post = [];

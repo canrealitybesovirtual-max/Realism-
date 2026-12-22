@@ -2,6 +2,7 @@
 // buildTown(THREE) runs in the browser and in Node (tests). Geometry is non-indexed triangle soup with
 // world-space UVs, so every surface gets the same texel density (pixel rule: 32 texels per metre).
 // Every face is written with the direction it must face; Acc.tri flips the winding when needed.
+import { layoutFacades } from './facade-plan.mjs';
 import { layoutStreet } from './street-plan.mjs';
 import * as P from './plan.mjs';
 import { buildChurch } from './church.mjs';
@@ -848,7 +849,7 @@ export function buildTown(THREE) {
   buildBridges(A, cols, THREE);
   buildStairs(A, cols);
   buildWaterGates(A, cols, plots);
-  const shops = new Map(), chimneys = [], windows = [], houseDoors = [], shopFronts = [], awnings = [], shutters = [], roofs = [], vents = [], steps = [], placed = buildHouses(A, cols, plots, doors, { hexRGB, colBox, obox, abox, cyl, cone, shops, chimneys, windows, houseDoors, shopFronts, awnings, shutters, roofs, vents, steps });
+  const shops = new Map(), chimneys = [], windows = [], houseDoors = [], shopFronts = [], awnings = [], shutters = [], roofs = [], vents = [], steps = [], sills = [], balc = [], placed = buildHouses(A, cols, plots, doors, { hexRGB, colBox, obox, abox, cyl, cone, shops, chimneys, windows, houseDoors, shopFronts, awnings, shutters, roofs, vents, steps, sills, balc });
   for (const K of CELLARS) {                                    // a cellar: the room's frame as the house kit would give it, a plank door
     const n = K.door.n, r = [-n[1], n[0]], o = K.door.p, yW = CANAL.yWharf, [dw, dh] = K.c.door;
     const F = { o, r, n, hw: K.hw, W: (s, y, d) => [o[0] + r[0] * s + n[0] * d, y, o[1] + r[1] * s + n[1] * d], out: [n[0], 0, n[1]], inn: [-n[0], 0, -n[1]], R: [r[0], 0, r[1]], L: [-r[0], 0, -r[1]] };
@@ -894,5 +895,6 @@ export function buildTown(THREE) {
   for (const l of P.LAMPS) cols.push({ t: 'box', c: [l.p[0], P.terrainY(l.p[0], l.p[1]) + 1.5, l.p[1]], h: [0.09, 1.5, 0.09], yaw: 0, tag: 'lamp' });
   for (const f of P.FLAGS ?? []) { const gy = P.terrainY(f.p[0], f.p[1]); colBox(cols, f.p[0], f.p[1], 1, 0, 0.06, 0.06, gy, gy + f.h, 'flagpole'); }   // flag poles
   const street = layoutStreet(P, { plots, windows, houseDoors, shopFronts, interiors }); cols.push(...street.colliders);   // signs, bollards, hydrants, corner stones, tree guards (street-plan.mjs)
-  return { street, parts: A.parts, tris: A.tris, colliders: cols, plots, doors, interiors, chimneys, windows, houseDoors, shopFronts, awnings, shutters, surf: SURF_OUT, kgardens: KGARD, roofs, vents, steps };
+  const facade = layoutFacades(P, { plots, windows, houseDoors, shopFronts, interiors, doors, sills, balc, cols }); cols.push(...facade.colliders);   // washing, sill pots, leaning bicycles, mats (facade-plan.mjs)
+  return { street, facade, sills, balc, parts: A.parts, tris: A.tris, colliders: cols, plots, doors, interiors, chimneys, windows, houseDoors, shopFronts, awnings, shutters, surf: SURF_OUT, kgardens: KGARD, roofs, vents, steps };
 }

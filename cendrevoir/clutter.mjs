@@ -5,6 +5,7 @@
 // - Posters on blank wall: concerts, the wine fair, the cinema, a lost cat, the municipal elections; weathered and
 //   torn at the corners, never across a window or a door.
 // Every repeated thing is instanced with its own size, turn and colour so no two read as clones.
+import { standBy } from './facade-plan.mjs';
 // parasols open and close with the terrace: wound up over ~2.5 s, the furled one hidden once the canopy is out
 function terraceTick(TER, dt, isOpen, night) {
   if (!TER.canopy) return;
@@ -70,13 +71,12 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   const flowerGeo = radial(mergeGeometries(shell(6, 0.1, 0.55, 0.21, 2, 9, 0.2)), 0.45);
   const PLANTS = { ball: '#ffffff', gera: '#ffffff', lav: '#ffffff', fern: '#ffffff' }, POTC = ['#b4643e', '#a85a36', '#c27a52', '#8a8478', '#5b7a8a', '#6e4a3a'];
   const pots = [], PL = T.plots ?? [];
-  const onPave = (x, z) => PL.some(pl => pl.pave > 0 && P.inObb(pl, x, z, pl.pave));          // the 12 cm raised pavement in front of a house
 
   for (const d of T.houseDoors ?? []) {
     const h = hs(d.o[0], d.o[1]); if (h < 0.48) continue;
     const pattern = h < 0.66 ? 'pair' : h < 0.82 ? 'one' : 'three', side = hs(d.o[1], d.s0) < 0.5 ? -1 : 1;
-    const out = (s, dd, size, plant, k) => { const x = d.o[0] + d.r[0] * s + d.n[0] * dd, z = d.o[1] + d.r[1] * s + d.n[1] * dd;
-      pots.push({ x, z, y: d.y + (onPave(x, z) ? 0.12 : 0), size, plant, c: POTC[Math.floor(hs(x, z + k) * POTC.length)], yaw: hs(z, x) * 6.28 }); };
+    const out = (s, dd, size0, plant, k) => { const f = standBy(P, T, d, s, dd, size0); if (!f) return; const { x, z, y, size } = f;   // never half off the end of the pavement (facade-plan.mjs)
+      pots.push({ x, z, y, size, plant, c: POTC[Math.floor(hs(x, z + k) * POTC.length)], yaw: hs(z, x) * 6.28 }); };
     const sA = d.s0 - 0.5, sB = d.s1 + 0.5, dd = d.d + 0.3, kinds = ['ball', 'gera', 'lav', 'fern'], pk = kinds[Math.floor(hs(d.s1, d.o[0]) * 4)];
     if (pattern === 'pair') { const sz = 1.0 + hs(d.o[0], 3) * 0.45; out(sA, dd, sz, pk, 1); out(sB, dd, sz, pk, 2); }
     else if (pattern === 'one') out(side < 0 ? sA - 0.05 : sB + 0.05, dd + 0.05, 1.4 + hs(d.o[1], 4) * 0.4, pk, 3);
@@ -103,7 +103,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
           if (!PL.some(p => P.inObb(p, x, z, 0.3 + (p.pave || 0)))) { ok = true; x -= -uz * 0.2 * sd; z -= ux * 0.2 * sd; break; } }
         if (!ok || Math.abs(z) < P.CANAL.wharf + 0.5 || P.TREES.some(t => Math.hypot(t.p[0] - x, t.p[1] - z) < 1.15) || (T.houseDoors ?? []).some(dd => Math.hypot(dd.o[0] + dd.r[0] * (dd.s0 + dd.s1) / 2 - x, dd.o[1] + dd.r[1] * (dd.s0 + dd.s1) / 2 - z) < 2.2)) continue;
         grates.push({ x, z, y: P.terrainY(x, z), yaw: Math.atan2(ux, uz) }); } } }
-  inst(new THREE.PlaneGeometry(0.32, 0.6).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: gt, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), grates,
+  inst(new THREE.PlaneGeometry(0.32, 0.6).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: gt, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3 }), grates,
     (t, pp, qq, ss) => { pp.set(t.x, t.y + 0.005, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(1, 1, 1); }, null, false);
 
   // ------------------------------------------------ cast-iron manhole covers down the middle of the streets, every 30-40 m
@@ -118,7 +118,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
       for (let t = 9 + hs(a[0], b[1]) * 10; t < L - 6; t += 30 + hs(t, a[0]) * 10) { const x = a[0] + (b[0] - a[0]) * t / L + (hs(t, 3) - 0.5) * 1.2, z = a[1] + (b[1] - a[1]) * t / L;
         if (Math.abs(z) < P.CANAL.wharf + 1 || PL.some(pl => P.inObb(pl, x, z, 0.5)) || P.BRIDGES?.some?.(br => Math.abs(x - (br.x ?? 1e9)) < 6)) continue;
         holes.push({ x, z, y: P.terrainY(x, z) + 0.006, yaw: hs(x, z) * 6.28 }); } } }
-  inst(new THREE.CircleGeometry(0.33, 12).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: mhTex, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), holes,
+  inst(new THREE.CircleGeometry(0.33, 12).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: mhTex, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3 }), holes,
     (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(1, 1, 1); }, null, false);
 
   // ------------------------------------------------ the church clock: a painted dial over the rose on the west front, hands on the time
@@ -569,10 +569,10 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   const pumpkins = [];
   for (const d of T.houseDoors ?? []) { if (hs(d.o[0] * 0.71, d.o[1] * 1.3) > 0.2) continue;
     const side = hs(d.o[1], d.o[0]) < 0.5 ? -1 : 1, s0 = side < 0 ? d.s0 - 0.35 : d.s1 + 0.35, n = 1 + Math.floor(hs(d.s0, d.o[1]) * 3);
-    for (let k = 0; k < n; k++) { const s = s0 + side * k * 0.36, dd = d.d + 0.22 + (k === 2 ? 0.25 : 0), x = d.o[0] + d.r[0] * s + d.n[0] * dd, z = d.o[1] + d.r[1] * s + d.n[1] * dd;
+    for (let k = 0; k < n; k++) { const s = s0 + side * k * 0.36, dd = d.d + 0.22 + (k === 2 ? 0.25 : 0), f = standBy(P, T, d, s, dd, 1, 0.23, 0.12); if (!f) continue; const { x, z, y } = f;
       if (pots.some(t => Math.hypot(t.x - x, t.z - z) < 0.45)) continue;
       const kind = hs(x, z + k), r = kind < 0.6 ? 0.15 + hs(z, x) * 0.08 : 0.11;
-      pumpkins.push({ x, z, y: d.y + (onPave(x, z) ? 0.12 : 0), r, yaw: hs(x + 1, z) * 6.28, c: kind < 0.6 ? (hs(k, x) < 0.5 ? '#d26a18' : '#e0842a') : kind < 0.8 ? '#c8a05a' : '#4e6a3a', sq: kind >= 0.6 && kind < 0.8 }); } }
+      pumpkins.push({ x, z, y, r, yaw: hs(x + 1, z) * 6.28, c: kind < 0.6 ? (hs(k, x) < 0.5 ? '#d26a18' : '#e0842a') : kind < 0.8 ? '#c8a05a' : '#4e6a3a', sq: kind >= 0.6 && kind < 0.8 }); } }
   inst(pkG, new THREE.MeshLambertMaterial({ vertexColors: true }), pumpkins, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(t.r * (t.sq ? 0.8 : 1), t.r * (t.sq ? 1.6 : 1), t.r * (t.sq ? 0.8 : 1)); },
     (t, c) => c.set(t.c).multiplyScalar(0.9 + hs(t.x, 2) * 0.2));
 

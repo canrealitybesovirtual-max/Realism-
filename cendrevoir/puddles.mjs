@@ -36,7 +36,7 @@ export function makePuddles(THREE, scene, P, WU, grates, LU) {
   for (const k of ['uRainI', 'uRT', 'uPudL', 'uGustB', 'uPud', 'uStep', 'uRoof', 'uRoofB', 'uRoofOn']) U[k] = LU[k];   // drops and your steps ring it (rainglsl.mjs)
   const mat = new THREE.ShaderMaterial({
     uniforms: U, transparent: true, premultipliedAlpha: true, depthWrite: false, fog: true,
-    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4,
     vertexShader: `
       attribute float aEdge; varying float vE; varying vec3 vW;
       #include <fog_pars_vertex>
