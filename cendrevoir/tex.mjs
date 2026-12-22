@@ -6,6 +6,7 @@
 import { TILE } from './build.mjs';
 import { LEAF, BARK } from './photo.mjs';
 import { SIGNS } from './plan.mjs';
+import { rainUniforms, RAIN_DECL, RINGS } from './rainglsl.mjs';
 import { PROP_ATLAS, propAtlasRGBA } from './props.mjs';
 
 const PX = 32;
@@ -517,7 +518,7 @@ export function makeMaterials(THREE, renderer, P = null) {
   M.water.userData.u = WU;
   M.water.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, WU);
-    if (M.weatherU) { sh.uniforms.uLmp = M.weatherU.uLmp; sh.uniforms.uLmpK = M.weatherU.uLmpK; }
+    if (M.weatherU) { sh.uniforms.uLmp = M.weatherU.uLmp; sh.uniforms.uLmpK = M.weatherU.uLmpK; for (const k of ['uRainI', 'uRT', 'uPudL', 'uGustB', 'uPud', 'uStep', 'uRoof', 'uRoofB', 'uRoofOn']) sh.uniforms[k] = M.weatherU[k]; }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -536,22 +537,18 @@ export function makeMaterials(THREE, renderer, P = null) {
         if (az > 5.0 && az < 8.6) return step(-3.2, y) * step(y, -2.2 + sqrt(max(0.0, 3.24 - (az - 6.8) * (az - 6.8))));
         return 0.0; }
       float rh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      vec2 rings(vec2 p, float t) {         // drizzle: each 0.45 m cell gets a drop now and then, its ring spreading and fading
-        vec2 g = vec2(0.0);
-        for (int l = 0; l < 2; l++) { vec2 q = p / 0.45 + float(l) * vec2(0.37, 0.71), c = floor(q), f = fract(q) - 0.5;
-          float h = rh(c + float(l) * 13.1), ph = fract(t * (0.55 + 0.4 * h) + h * 7.0);
-          vec2 o = vec2(rh(c + 3.7), rh(c + 8.1)) * 0.4 - 0.2, dd = f - o; float r = length(dd), R = ph * 0.48;
-          float qq = (r - R) * 26.0, w = exp(-qq * qq) * (1.0 - ph) * (1.0 - ph);   // qq * qq: pow() of a negative base is undefined on Apple GPUs
-          g += (r > 1e-3 ? dd / r : vec2(0.0)) * sin((r - R) * 55.0) * w * 0.9; }
-        return g; }
+      ${RAIN_DECL}${RINGS}
+      float wetHere(vec3 p) {               // no rain on the water under a bridge
+        for (int i = 0; i < 3; i++) if (uBr[i].y > 0.1 && abs(p.x - uBr[i].x) < uBr[i].y * 0.5 - 0.3) return 0.0; return 1.0; }
       vec3 wN(vec2 p, float t) {            // sum of wave trains: returns the world normal
         vec2 g = vec2(0.0);
         vec4 W[6]; W[0] = vec4(1.0, 0.08, 0.55, 0.020); W[1] = vec4(0.9, 0.4, 1.3, 0.016); W[2] = vec4(0.6, -0.8, 2.3, 0.011);
         W[3] = vec4(-0.3, 1.0, 3.7, 0.008); W[4] = vec4(0.95, -0.3, 6.1, 0.006); W[5] = vec4(-0.7, -0.7, 9.3, 0.004);
         for (int i = 0; i < 6; i++) { vec2 d = normalize(W[i].xy); float k = W[i].z, sp = sqrt(9.81 / k) * 0.35;
           g += d * k * W[i].w * cos(dot(d, p) * k - t * sp * k + float(i) * 1.7); }
-        if (uRain > 0.01) g += rings(p, t) * uRain;
-        if (abs(p.y) < 4.6) g += fish(p, t);
+        if (uRain > 0.01) { float wh0 = wetHere(vec3(p.x, 0.0, p.y)); if (wh0 > 0.0) { float bd = gustBand(p); g += rainRings(p, t, uRain * bd) * (0.9 + 0.5 * uRain * bd) * (1.0 - smoothstep(14.0, 45.0, distance(cameraPosition.xz, p))); } }
+        if (uGustB.w > 0.01) { float gb = gustBand(p) * uGustB.w; g += vec2(sin(p.x * 7.0 + p.y * 3.0 - t * 6.0), cos(p.y * 8.0 - p.x * 4.0 - t * 5.0)) * 0.05 * gb; }   // cat's-paws under the squalls
+        if (abs(p.y) < 4.6 && uRain < 0.3) g += fish(p, t);
         return normalize(vec3(-g.x, 1.0, -g.y)); }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec3 nW = wN(vWPos.xz, uTime); normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);`)
@@ -588,10 +585,14 @@ export function makeMaterials(THREE, renderer, P = null) {
             S += pow(max(dot(Rg, l), 0.0), 90.0) / (1.0 + dd * dd * 0.0025); }
           gl_FragColor.rgb += vec3(1.0, 0.72, 0.42) * S * 3.6 * uLmpK; }
         float glint = pow(max(dot(Rg, normalize(uSun)), 0.0), 380.0) * step(0.0, uSun.y);
+        if (uRain > 0.05) sky = mix(sky, uSkyHor * 0.5, clamp(uRain * gustBand(vWPos.xz) * 0.62, 0.0, 0.75) * wetHere(vWPos));                       // a beaten surface no longer mirrors the town: it goes grey and matt
         gl_FragColor.rgb = mix(gl_FragColor.rgb * 0.85, sky, clamp(fr * 0.85, 0.0, 0.62)) + uSunCol * glint * 2.2;
+        if (uRain > 0.08) { float wd = distance(cameraPosition, vWPos), bd = gustBand(vWPos.xz) * wetHere(vWPos);
+          gl_FragColor.rgb += uSkyHor * bounce(vWPos.xz, uTime, uRain * bd, wd) * 0.42;
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, uSkyHor * 0.72, uRain * uRain * bd * 0.4 * pow(1.0 - max(V.y, 0.0), 5.0)); }       // spray over the water, seen edge-on
         gl_FragColor.a = mix(opacity, 1.0, fr); }`);
   };
-  M.water.customProgramCacheKey = () => 'water6d' + (WU.uLine ? 'l' : '');
+  M.water.customProgramCacheKey = () => 'water7a' + (WU.uLine ? 'l' : '');
   M.bark = new THREE.MeshLambertMaterial({ map: tex.barkp });
   M.leafp = new THREE.MeshLambertMaterial({ map: tex.leafp, alphaTest: 0.5, side: THREE.DoubleSide });
   M.leaf = new THREE.MeshLambertMaterial({ map: tex.leaf });
@@ -650,18 +651,29 @@ function weathering(THREE, M, P) {
   const wayT = new THREE.DataTexture(wd, ON, OM); wayT.magFilter = wayT.minFilter = THREE.LinearFilter; wayT.needsUpdate = true;
   const occT = new THREE.DataTexture(od, ON, OM); occT.magFilter = occT.minFilter = THREE.LinearFilter; occT.needsUpdate = true;
   const U = { uWay: { value: wayT }, uOcc: { value: occT }, uTer: { value: ter }, uTerB: { value: new THREE.Vector4(T0.x0 - 20, T0.z0 - 20, 1 / w, 1 / h) }, uCanal: { value: new THREE.Vector4(P.CANAL.water, P.CANAL.wharf + 0.5, P.CANAL.yWharf, P.CANAL.yWater) },
-    uWet: { value: 0 }, uWetSky: { value: new THREE.Color(0xa9b5be) },            // step 6b: drizzle wets the town (weather.mjs)
+    uWet: { value: 0 }, uWetSky: { value: new THREE.Color(0xa9b5be) }, ...rainUniforms(THREE),            // rain wets the town (weather.mjs, runoff.mjs)
     uFL: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) }, uFD: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
     uFlood: { value: 0 }, uFBox: { value: new THREE.Vector4(24, -112, 104, -64) },   // the church's floodlights (night.mjs sets them)
     uLmp: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, -999, 0)) }, uLmpK: { value: 0 } };   // the lamps nearest you, mirrored in wet ground
   M.weatherU = U;
   const GL = `
-    uniform sampler2D uTer, uOcc, uWay; uniform vec4 uTerB, uCanal; uniform float uWet; uniform vec3 uWetSky; varying vec3 vWW, vWN;
+    uniform sampler2D uTer, uOcc, uWay; uniform vec4 uTerB, uCanal; uniform float uWet; uniform vec3 uWetSky, uMir; varying vec3 vWW, vWN;
     uniform vec4 uFL[12], uFD[12], uFBox; uniform float uFlood, uLmpK; uniform vec3 uLmp[8];
     float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }
+    ${RAIN_DECL}${RINGS}
+    float gOpen = 1.0, gPud = 0.0;             // this spot: open to the sky (rain reaches it), under standing water
     vec3 weather(vec3 c) {
       vec3 p = floor(vWW * 16.0) / 16.0, n = normalize(vWN);
+    #if WK != 1
+      if (uWet > 0.005 || uPudL > 0.005) {
+        vec4 pt = texture2D(uPud, (vWW.xz + n.xz * 0.45 - uTerB.xy) * uTerB.zw);
+        gOpen = vWW.y < -1.0 ? pt.b : (vWW.y < 4.3 ? pt.g : 1.0); gOpen = smoothstep(0.3, 0.62, gOpen + (wn(p.xz * 1.7 + p.y) - 0.5) * 0.3);   // rain blows a ragged half metre in under an arch
+      #if WK == 2
+        if (n.y > 0.9 && pt.r > 0.004) { float th = 1.0 - 0.62 * uPudL; gPud = smoothstep(th - 0.01, th + 0.05, pt.r + (wn(vWW.xz * 5.0) - 0.5) * 0.1 - 0.02) * gOpen; }
+      #endif
+      }
+    #endif
       float gnd = texture2D(uTer, (p.xz - uTerB.xy) * uTerB.zw).r * 24.0 - 8.0;
       bool canal = abs(p.z) < uCanal.y && p.x > -118.0 && p.x < 118.0 && p.y < -0.25;
       if (canal) gnd = (abs(p.z) < uCanal.x + 0.05) ? uCanal.w : uCanal.z;
@@ -713,10 +725,10 @@ function weathering(THREE, M, P) {
         vec2 pc = floor(p.xz / 1.6); float ph = wh(pc + 17.3);                                              // patched repairs: newer setts
         if (wy.r > 0.05 && ph > 0.95) c *= wh(pc + 3.1) > 0.5 ? vec3(1.12, 1.1, 1.06) : vec3(0.86, 0.85, 0.83); }
       c = mix(c, c * vec3(0.8, 0.86, 0.72), smoothstep(0.62, 0.9, wn(p.xz * 2.3)) * 0.4);
-      k *= 1.0 - uWet * (0.3 + 0.12 * wn(p.xz * 0.7 + 2.0));                                               // wet stone darkens
+      k *= 1.0 - uWet * gOpen * (0.3 + 0.12 * wn(p.xz * 0.7 + 2.0));                                               // wet stone darkens
     #endif
     #if WK == 0
-      k *= 1.0 - uWet * wall * (0.12 + 0.16 * st + 0.1 * sp);                                              // rain-soaked walls, streaks darkest
+      k *= 1.0 - uWet * gOpen * wall * (0.12 + 0.16 * st + 0.1 * sp);                                              // rain-soaked walls, streaks darkest
     #elif WK == 1
       k *= 1.0 - 0.16 * uWet;
     #endif
@@ -735,27 +747,42 @@ function weathering(THREE, M, P) {
       }
     #else
       if (uLmpK > 0.001 && uWet > 0.02) {
-        vec3 V = normalize(cameraPosition - vWW), q = floor(vWW * 16.0) / 16.0;
-        float pud = smoothstep(0.64, 0.86, wn(q.xz * 0.45 + 9.0));
+        vec3 V = normalize(cameraPosition - vWW);
+        float pud = max(gPud, 0.35 * smoothstep(0.64, 0.86, wn(floor(vWW.xz * 16.0) / 16.0 * 0.45 + 9.0)));
+        vec2 sl = gPud > 0.05 ? (uRainI > 0.02 ? rainRings(vWW.xz, uRT, uRainI) * 0.05 : vec2(0.0)) + stepRings(vWW.xz, uRT) * 0.06 : vec2(0.0);   // drops break the lamps' images up
         float ex = mix(22.0, 600.0, pud), amp = mix(0.06, 1.2, pud);      // a long smeared streak on wet setts, a sharp image in a puddle
         vec3 S = vec3(0.0);
         for (int i = 0; i < 8; i++) {
-          vec3 l = normalize(uLmp[i] - vWW), h = normalize(l + V);
+          vec3 l = normalize(uLmp[i] - vWW), h = normalize(l + V + vec3(sl.x, 0.0, sl.y));
           float dd = distance(uLmp[i], vWW);
           S += vec3(1.0, 0.75, 0.45) * pow(max(h.y, 0.0), ex) * amp / (1.0 + dd * dd * 0.004);
         }
-        col += S * uLmpK * smoothstep(0.02, 0.6, uWet);
+        col += S * uLmpK * smoothstep(0.02, 0.6, uWet) * gOpen;
       }
     #endif
       return col;
     }
-    vec3 wetSheen(vec3 col) {                // wet ground mirrors the sky at a slant; puddles in the hollows mirror it more
-    #if WK == 2
+    vec3 wetSheen(vec3 col) {                // wet stone mirrors the sky at a slant; standing water in the low spots mirrors it cleanly, ringed by drops and by your steps
       if (uWet < 0.01) return col;
-      vec3 p = floor(vWW * 16.0) / 16.0, V = normalize(cameraPosition - vWW);
-      float pud = smoothstep(0.64, 0.86, wn(p.xz * 0.45 + 9.0)) * smoothstep(0.3, 1.0, uWet);
-      float fr = 0.02 + 0.98 * pow(1.0 - max(V.y, 0.0), 5.0);
-      return mix(col, uWetSky * 0.8, clamp(uWet * fr * (0.22 + 0.5 * pud), 0.0, 0.42));
+    #if WK == 2
+      vec3 V = cameraPosition - vWW; float D = length(V); V /= D; float vy = max(V.y, 0.0), fr = 0.02 + 0.98 * pow(1.0 - vy, 5.0);
+      col = mix(col, uWetSky * 0.8, clamp(uWet * gOpen * fr * 0.24, 0.0, 0.3));
+      if (gPud > 0.01) {
+        vec2 sl = vec2(wn(vWW.xz * 9.0 + uRT * 0.4) - 0.5, wn(vWW.zx * 9.0 - uRT * 0.33) - 0.5) * (0.03 + 0.09 * uGustB.w);          // the wind shivers it
+        if (D < 24.0) { sl += stepRings(vWW.xz, uRT); if (uRainI > 0.02) sl += rainRings(vWW.xz, uRT, uRainI) * 0.6 * (1.0 - smoothstep(12.0, 24.0, D)); }
+        vec3 N = normalize(vec3(-sl.x * 0.45, 1.0, -sl.y * 0.45)), R = reflect(-V, N); float f2 = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+        vec3 env = D < 45.0 ? townMirror(vWW, R, uMir * 0.95, uLmpK) : mix(uMir * 0.3, uMir, smoothstep(0.1, 0.42, R.y));
+        vec3 wat = mix(col * 0.55, env, clamp(f2 * 1.5, 0.0, 0.72)) + uWetSky * clamp((sl.x * 0.8 - sl.y * 0.6) * 0.16, 0.0, 0.3);   // the rings' crests catch the light
+        col = mix(col, wat, gPud); }
+      if (uRainI > 0.08) { float bd = gustBand(vWW.xz);
+        col += uWetSky * bounce(vWW.xz, uRT, uRainI * bd, D) * 0.26 * gOpen;
+        col = mix(col, uWetSky * 0.92, gOpen * bd * uRainI * uRainI * 0.42 * pow(1.0 - vy, 7.0) * smoothstep(3.0, 16.0, D)); }      // the spray a downpour throws up hangs over the ground: seen edge-on it whitens it
+      return col;
+    #elif WK == 1
+      vec3 V = cameraPosition - vWW; float D = length(V); V /= D; float c = clamp(dot(V, normalize(vWN)), 0.0, 1.0);
+      col = mix(col, uWetSky * 0.85, clamp(uWet * (0.03 + 0.34 * pow(1.0 - c, 4.0)), 0.0, 0.24));                                  // wet tiles shine toward the ridge
+      if (uRainI > 0.1) col = mix(col, uWetSky * 0.95, uRainI * uRainI * gustBand(vWW.xz) * (0.05 + 0.24 * pow(1.0 - c, 3.0)));     // and smoke with spray in a downpour
+      return col;
     #else
       return col;
     #endif
@@ -771,6 +798,6 @@ function weathering(THREE, M, P) {
         .replace(k === 'plaster' ? '#include <color_fragment>' : '#include <map_fragment>', k === 'plaster' ? '#include <color_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);' : '#include <map_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);')
         .replace('#include <fog_fragment>', 'gl_FragColor.rgb = wetSheen(gl_FragColor.rgb);\ngl_FragColor.rgb = nightLight(gl_FragColor.rgb, diffuseColor.rgb);\n#include <fog_fragment>');
     };
-    m.customProgramCacheKey = () => 'weather6g' + wk + (k === 'plaster' ? 'p' : '');
+    m.customProgramCacheKey = () => 'weather7a' + wk + (k === 'plaster' ? 'p' : '');
   }
 }

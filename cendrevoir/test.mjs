@@ -81,6 +81,31 @@ for (const e of P.PROPS) {
   if (S.colliders.some(c => !c.thin)) fail('street furniture collider without thin: leaves would lie on its top (groundAt)');
   console.log(`street: ${S.bollards.length} bollards, ${S.posts.length} sign posts, ${S.walls.length} wall signs, ${S.hydrants.length} hydrants, ${S.covers.length} flush covers, ${S.grates.length} tree grates, ${S.pits.length} pits, ${S.guards.length} guards, ${S.corners.length} corner stones`); }
 console.log(`props: ${P.PROPS.length} placed (${P.PROPS.filter(e => !e.wall).length} with colliders)`);
+// rain: the calendar is the same every time, Friday starts dry, October is neither a desert nor a flood; no strobing; the
+// ground's water rises, drains and stays in bounds; puddles only on open paving, streams never through a house
+{ const C = await import('./climate.mjs'), R = await import('./runoff.mjs'), a = {}, b = {}; let days = 0, th = 0, SD = 12;
+  for (let s = 1; s <= SD; s++) { for (let m = 0; m < 16 * 60; m += 10) if (C.auto(s, m, a).I > 0) { fail('rain on the first day before four', s, m); break; }
+    for (let d = 0; d < 30; d++) { let wet = 0, t = 0; for (let m = 0; m < 1440; m += 10) { C.auto(s, d * 1440 + m, a); C.auto(s, d * 1440 + m, b); for (const k of ['I', 'over', 'storm', 'wind', 'cell', 'gone']) { if (!(a[k] >= 0 && a[k] <= 1.001)) fail('weather out of range', k, a[k]); if (a[k] !== b[k]) fail('weather not repeatable', k); }
+        if (a.I > 0.02) { wet = 1; if (a.over < 0.6) fail('rain from a clear sky', s, d, m); } if (a.storm > 0.3) t = 1; } days += wet; th += t; } }
+  if (days / SD < 8 || days / SD > 19 || th / SD > 3) fail('October rain days', days / SD, th / SD);
+  const S = C.makeStrikes(41); let gap = 1e9, last = -1e9, n = 0, up = 0, prev = 0; for (let i = 0; i < 60 * 1800; i++) { S.step(1 / 60, 1); if (S.k > 0.05 && prev <= 0.05) { gap = Math.min(gap, i / 60 - last); last = i / 60; n++; } if (S.k < prev) up = 0; else if (S.k > prev && up < 0) up = 1; prev = S.k; if (!(S.k >= 0 && S.k <= 1.2)) fail('flash strength', S.k); }
+  if (gap < 3) fail('lightning strobes', gap);
+  const g = { wet: 0, pud: 0 }; for (let i = 0; i < 90; i++) C.stepGround(g, 0.9, 1); const full = g.pud; if (full < 0.6 || full > 1 || g.wet < 0.95) fail('a downpour fills the puddles', g); for (let i = 0; i < 60 * 20; i++) C.stepGround(g, 0, 1, 0.6); if (g.pud > 0.05 || g.wet > 0.05) fail('puddles drain and dry', g);
+  const L = R.lowSpots(P, T.surf, T.plots); let hit = 0; for (let j = 0; j < L.H; j++) for (let i = 0; i < L.W; i++) if (L.data[(j * L.W + i) * 4]) { const x = L.X0 + (i + 0.5) * L.C, z = L.Z0 + (j + 0.5) * L.C; if (T.plots.some(p => P.inObb(p, x, z, -0.3))) hit++; }
+  if (hit) fail('puddles inside buildings', hit); if (L.low / L.paved > 0.25) fail('the town floods', L.low / L.paved);
+  if (L.at(-23, -48, 1) > 0.5 || L.at(-14, 52, 1) > 0.5 || L.at(0, 6.8, 2) > 0.5 || L.at(-4, -52, 1) < 0.9) fail('what is under cover');   // the passages and the bridge arches dry, the square open
+  const runs = R.gutterRuns(P, T.surf, T.plots, [{ x: -100.7, z: -17, yaw: Math.PI / 2, y: 0 }, { x: -80, z: -17, yaw: Math.PI / 2, y: 0 }]); for (const r of runs) for (let s = 0; s <= r.L; s += 0.5) if (T.plots.some(p => P.inObb(p, r.x + r.dx * s, r.z + r.dz * s, -0.02))) fail('a gutter stream through a house', r);
+  console.log(`rain: ${(days / SD).toFixed(1)} wet days and ${(th / SD).toFixed(1)} thunderstorms a month, flashes ${gap.toFixed(1)} s apart at least (${n} in half an hour), ${(L.low * L.C * L.C).toFixed(0)} m2 of low spots, ${runs.length} test streams`); }
+// open boats: a depth lid over the water inside the hull (or the canal and its rain rings show through the floor), its rim
+// inside the planking; every small roof outside the town mesh is tagged for the rain's roof map
+{ const { buildBoat } = await import('./boats.mjs'), { readFileSync } = await import('node:fs');
+  for (const B of P.BOATS) { const g = buildBoat(THREE, B), open = ['row', 'skiff', 'launch'].includes(B.kind); if (open !== !!g.well) { fail('boat lid', B.kind); continue; } if (!open) continue;
+    g.well.computeBoundingBox(); g.hull.computeBoundingBox(); const w = g.well.boundingBox, h = g.hull.boundingBox; if (!(w.max.y > 0.04 && w.max.y < g.F - 0.2) || w.max.z > B.beam / 2 || w.max.z < B.beam / 2 - 0.12 || w.min.x < h.min.x || w.max.x > h.max.x || w.max.x - w.min.x < B.len * 0.85) fail('boat lid does not fit', B.kind, w); }
+  for (const f of ['bookbox.mjs', 'clutter.mjs', 'dogs.mjs', 'furniture.mjs', 'index.html']) if (!readFileSync(new URL(f, import.meta.url), 'utf8').includes('userData.cover')) fail('rain falls through a roof of', f); }
+// the far hills and the storm deck fade to one colour (stormsky.mjs STORM_AIR), by depth like the town's fog: otherwise the castle
+// hill is cut out pale against the dark cloud, and the fields outside the walls stop in a line
+{ const { readFileSync } = await import('node:fs'), W = readFileSync(new URL('weather.mjs', import.meta.url), 'utf8'), S = readFileSync(new URL('stormsky.mjs', import.meta.url), 'utf8');
+  if (!W.includes('uVC * stormAir(') || !W.includes('uVR.y, vViewPosition.z)') || !S.includes('STORM_AIR + `') || !S.includes('uAir * stormTone(d)') || !S.includes('mistAir(d))')) fail('the hills and the storm sky no longer share their air'); }
 // walking: the game's own character controller over scripted routes (stairs, wharves, bridges, the lock, the hill)
 for (const p of [CHECK, ...WALKS]) { const r = await p; process.stdout.write(r.out); if (r.bad) fail(r.f); }
 console.log(bad ? `TESTS FAIL (${bad})` : 'TESTS OK');

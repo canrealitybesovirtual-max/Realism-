@@ -4,6 +4,7 @@
 // nearly clear from above (the setts and the grate show through, darkened), with a band of damp setts round its edge.
 // After rain the sheets grow to their full size; on a dry day they shrink back into the deepest part (uWet).
 // One merged mesh, one draw, no shadow; the sky colours are the canal water's own uniforms, so it follows the day.
+import { RAIN_DECL, RINGS } from './rainglsl.mjs';
 export function makePuddles(THREE, scene, P, WU, grates, LU) {
   const hs = (a, b) => { const h = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return h - Math.floor(h); };
   const pos = [], edge = [], idx = [];
@@ -32,6 +33,7 @@ export function makePuddles(THREE, scene, P, WU, grates, LU) {
   const U = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uWet: { value: 0 }, uLight: { value: 1 } }]);
   U.uSkyTop = WU.uSkyTop; U.uSkyHor = WU.uSkyHor; U.uSunCol = WU.uSunCol; U.uSun = WU.uSun; U.uTime = WU.uTime;
   U.uLmp = LU?.uLmp ?? { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, -999, 0)) }; U.uLmpK = LU?.uLmpK ?? { value: 0 };   // the 8 lamps nearest you (shared with the wet setts)
+  for (const k of ['uRainI', 'uRT', 'uPudL', 'uGustB', 'uPud', 'uStep', 'uRoof', 'uRoofB', 'uRoofOn']) U[k] = LU[k];   // drops and your steps ring it (rainglsl.mjs)
   const mat = new THREE.ShaderMaterial({
     uniforms: U, transparent: true, premultipliedAlpha: true, depthWrite: false, fog: true,
     polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
@@ -44,25 +46,27 @@ export function makePuddles(THREE, scene, P, WU, grates, LU) {
     fragmentShader: `
       uniform vec3 uSkyTop, uSkyHor, uSunCol, uSun; uniform float uWet, uLight, uTime; uniform vec3 uLmp[8]; uniform float uLmpK; varying float vE; varying vec3 vW;
       #include <fog_pars_fragment>
+      ${RAIN_DECL}${RINGS}
       float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
       void main() {
         float n = vn(vW.xz * 7.0) * 0.6 + vn(vW.xz * 19.0) * 0.4;           // a ragged shoreline, not the polygon's
-        float shore = 0.64 + 0.28 * uWet + (n - 0.5) * 0.22;                   // water reaches out to here (edge 0 centre .. 1.2 rim)
+        float shore = 0.64 + 0.2 * uWet + 0.1 * uPudL + (n - 0.5) * 0.22;                   // water reaches out to here (edge 0 centre .. 1.2 rim)
         float e = vE;
         if (e > shore + 0.28) discard;
         float water = 1.0 - smoothstep(shore - 0.03, shore + 0.03, e);
         float damp = (1.0 - smoothstep(shore, shore + 0.28, e)) * (1.0 - water);
         vec3 V = normalize(cameraPosition - vW);
         vec2 sl = vec2(vn(vW.xz * 23.0 + uTime * 0.05) - 0.5, vn(vW.zx * 23.0 - uTime * 0.04) - 0.5) * 0.04;   // the faintest stir of the surface
+        float pd = distance(cameraPosition, vW); if (pd < 24.0) sl += (stepRings(vW.xz, uRT) + (uRainI > 0.02 ? rainRings(vW.xz, uRT, uRainI) * 0.6 : vec2(0.0))) * -0.45 * (1.0 - smoothstep(12.0, 24.0, pd));
         vec3 N = normalize(vec3(sl.x, 1.0, sl.y)); float c = max(dot(V, N), 0.0);
         float fr = 0.02 + 0.98 * pow(1.0 - c, 5.0);
         vec3 R = reflect(-V, N);
         vec3 sky = mix(uSkyHor, uSkyTop, smoothstep(0.3, 0.9, R.y));
-        vec3 env = mix(vec3(0.075, 0.07, 0.065) * uLight, sky, smoothstep(0.12, 0.38, R.y));   // low rays meet the facades across the way, steep ones the sky
+        vec3 env = uRoofOn > 0.5 && pd < 40.0 ? townMirror(vW, R, sky, uLmpK) : mix(vec3(0.075, 0.07, 0.065) * uLight, sky, smoothstep(0.12, 0.38, R.y));   // low rays meet the facades across the way, steep ones the sky
         float glint = pow(max(dot(R, normalize(uSun)), 0.0), 600.0) * step(0.0, uSun.y) * 6.0;
-        vec3 col = env * fr * 3.0 + uSunCol * glint;
+        vec3 col = env * fr * 3.0 + uSunCol * glint + sky * (clamp((-sl.x * 0.8 + sl.y * 0.6) * 0.4, 0.0, 0.3) + bounce(vW.xz, uRT, uRainI, pd) * 0.4);
         if (uLmpK > 0.01) { float S = 0.0;                                  // the street lamps mirrored: a still puddle gives a sharp image
           for (int i = 0; i < 8; i++) { vec3 l = normalize(uLmp[i] - vW); float dd = distance(uLmp[i], vW); S += pow(max(dot(R, l), 0.0), 400.0) / (1.0 + dd * dd * 0.004); }
           col += vec3(1.0, 0.72, 0.42) * S * 5.0 * uLmpK * (0.3 + 0.7 * fr); }                          // the sky is several times brighter than the stone                         // what the surface sends back
@@ -79,5 +83,5 @@ export function makePuddles(THREE, scene, P, WU, grates, LU) {
       }`,
   });
   const mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = 2; mesh.frustumCulled = list.length > 0; scene.add(mesh);
-  return { n: list.length, list: list.map(p => [+p.x.toFixed(1), +p.z.toFixed(1)]), update(wet, light) { U.uWet.value = wet; U.uLight.value = light; } };
+  return { n: list.length, pools: list, get shore() { return 0.64 + 0.2 * U.uWet.value + 0.1 * U.uPudL.value; }, list: list.map(p => [+p.x.toFixed(1), +p.z.toFixed(1)]), update(wet, light) { U.uWet.value = wet; U.uLight.value = light; } };
 }

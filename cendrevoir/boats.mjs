@@ -11,6 +11,9 @@ export function makeBoats(THREE, scene, P) {
   const Y = P.CANAL.yWater, list = [];
   const mat = addDetail(THREE, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 3, 0.9, 0.6);   // painted planking (CC0 scan)
   const glass = new THREE.MeshPhongMaterial({ color: 0x1d2a30, specular: 0x8899a0, shininess: 80, transparent: true, opacity: 0.85 });
+  // an open hull floats with its floor below the water line, and the canal is one flat sheet: a lid that writes only depth,
+  // 10 cm over the water inside the hull, keeps the sheet, its rain rings and the drops' crowns out of the boat
+  const wellM = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
   const ropeM = new THREE.LineBasicMaterial({ color: 0xcfc6a8 }), ROPE = new THREE.Color(0xcfc6a8);
   const ROPE_P = new Float32Array(64 * 60), ROPE_A = new THREE.BufferAttribute(ROPE_P, 3), ropeG = new THREE.BufferGeometry(); ropeG.setAttribute('position', ROPE_A);
   const ropeL = new THREE.LineSegments(ropeG, ropeM); ropeL.frustumCulled = false; scene.add(ropeL); let ropeN = 0;   // unlit lines: tinted by the light each frame (light())
@@ -18,6 +21,7 @@ export function makeBoats(THREE, scene, P) {
     const geo = buildBoat(THREE, B), g = new THREE.Group();
     const m = new THREE.Mesh(geo.hull, mat); m.castShadow = true; m.receiveShadow = true; g.add(m);
     if (geo.glass) g.add(new THREE.Mesh(geo.glass, glass));
+    if (geo.well) { const w = new THREE.Mesh(geo.well, wellM); w.renderOrder = 1; g.add(w); }   // after everything solid, before the canal (it is see-through, so three draws it later)
     g.rotation.order = 'YXZ'; g.rotation.y = B.dir > 0 ? 0 : Math.PI; g.position.set(B.x, Y, B.z); scene.add(g);
     // mooring lines: from the cleats (local, x along the boat) to the bollard heads, each sagging
     const lines = (B.lines || []).map(([bx, sd], k) => {
@@ -103,6 +107,7 @@ export function buildBoat(THREE, B) {
   }
   // transom (and gunwale cap)
   if (S.tr > 0) for (let j = 0; j < M; j++) { const a = sec(0, j), b = sec(0, j + 1); quad([a[0], a[1], a[2]], [b[0], b[1], b[2]], [b[0], b[1], -b[2]], [a[0], a[1], -a[2]], paint); }
+  if (S.inside) for (let j = 0; j < M; j++) { const a = sec(1, j), b = sec(1, j + 1), k = S.stripe.map(v => v * 0.85); quad([a[0], a[1], a[2]], [b[0], b[1], b[2]], [b[0], b[1], -b[2]], [a[0], a[1], -a[2]], k); }   // the stem closes the bow
   const rail = S.inside ? S.stripe : [0.3, 0.3, 0.3];
   for (let i = 0; i < N; i++) for (const sd of [1, -1]) { const a = sec(i / N, M), b = sec((i + 1) / N, M); box(Math.min(a[0], b[0]), a[1] - 0.02, sd * a[2] - 0.035, Math.max(a[0], b[0]), a[1] + 0.025, sd * a[2] + 0.035, rail.map(v => v * 0.9)); }
   const cleats = [];
@@ -117,7 +122,8 @@ export function buildBoat(THREE, B) {
     const w = W - 0.12, seat = [0.75, 0.72, 0.66];
     box(-L * 0.4, 0.05, -w, -L * 0.05, 0.12, w, [0.55, 0.45, 0.32]);                                       // cockpit sole
     box(-L * 0.42, 0.12, -w, -L * 0.3, 0.42, w, seat); box(-L * 0.12, 0.12, -w * 0.9, 0.05, 0.4, w * 0.9, seat);   // seats
-    box(0.05, S.F - 0.05, -w, L * 0.42, S.F + 0.02, w, [0.9, 0.9, 0.88]);                                    // foredeck
+    for (let k = 0; k < 10; k++) { const s0 = 0.5 + 0.05 / L + (0.485 - 0.05 / L) * k / 10, s1 = 0.5 + 0.05 / L + (0.485 - 0.05 / L) * (k + 1) / 10, y = S.F + 0.02, h = q => Math.max(0.01, half(q) - 0.02), x0 = L * (s0 - 0.5), x1 = L * (s1 - 0.5);   // foredeck, narrowing with the bow
+      quad([x0, y, -h(s0)], [x0, y, h(s0)], [x1, y, h(s1)], [x1, y, -h(s1)], [0.9, 0.9, 0.88]); if (!k) quad([x0, y - 0.07, -h(s0)], [x0, y - 0.07, h(s0)], [x0, y, h(s0)], [x0, y, -h(s0)], [0.74, 0.74, 0.72]); }
     box(0.08, S.F, -w * 0.85, 0.12, S.F + 0.34, w * 0.85, [0.85, 0.86, 0.85]);                                // windscreen frame
     GP.push(...wind(0.1, S.F + 0.02, w * 0.8, 0.3));
     box(-L * 0.5 - 0.28, -0.4, -0.12, -L * 0.5 + 0.05, 0.62, 0.12, [0.25, 0.27, 0.3]);                       // the outboard
@@ -188,5 +194,9 @@ export function buildBoat(THREE, B) {
   function side(x0, y0, z, w, h, sd) { const a = [x0, y0, z], b = [x0 + w, y0, z], c = [x0 + w, y0 + h, z], d = [x0, y0 + h, z]; return sd > 0 ? [...a, ...b, ...c, ...a, ...c, ...d] : [...b, ...a, ...d, ...b, ...d, ...c]; }
   const hull = new THREE.BufferGeometry(); hull.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); hull.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); hull.computeVertexNormals();
   let glass = null; if (GP.length) { glass = new THREE.BufferGeometry(); glass.setAttribute('position', new THREE.Float32BufferAttribute(GP, 3)); glass.computeVertexNormals(); }
-  return { hull, glass, cleats, F: S.F };
+  let well = null;                                            // the lid over the water inside an open hull, its rim within the thickness of the planking
+  if (S.inside) { const yw = 0.1, v = [], st = []; for (let i = 0; i <= N * 2; i++) { const s = i / (N * 2), yg = sheerY(s), yk = keel(s); if (yk > yw - 0.02) continue; const a = Math.acos((yg - yw) / (yg - yk)), z = Math.max(0.01, half(s) - 0.012) * Math.pow(Math.sin(a), S.flat); st.push([L * (s - 0.5), z]); }
+    for (let i = 0; i + 1 < st.length; i++) { const [x0, z0] = st[i], [x1, z1] = st[i + 1]; v.push(x0, yw, -z0, x0, yw, z0, x1, yw, z1, x0, yw, -z0, x1, yw, z1, x1, yw, -z1); }
+    well = new THREE.BufferGeometry(); well.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); }
+  return { hull, glass, cleats, well, F: S.F };
 }

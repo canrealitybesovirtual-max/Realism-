@@ -29,10 +29,17 @@ export function makeWind(THREE) {
     };
     mat.customProgramCacheKey = () => k0 + '|wind-' + key; mat.needsUpdate = true;
   }
-  let t = 0;
-  function update(dt) {
+  U.uW.phase = { value: 0 }; U.uW.fold = { value: 0 };      // the flags' wave clocks: they run faster in a blow (summed, so a gust never makes them jump)
+  let t = 0, gu = 0.5, sw = 0;
+  const blow = { v: 2, x: 1.9, z: -0.7 };                     // the wind at street level (m/s): what slants the rain
+  function update(dt, storm = 0) {                          // storm 0 (a breeze) .. 1 (a thunderstorm's squalls)
     t += dt; const g = 0.45 + 0.35 * Math.sin(t * 0.11) * Math.sin(t * 0.047 + 1.3) + 0.2 * Math.max(0, Math.sin(t * 0.31 + Math.sin(t * 0.07) * 3));   // slow swells and gusts
-    U.uW.value.x = t; U.uW.value.w = Math.max(0.1, g);
+    const sq = Math.pow(Math.max(0, 0.5 + 0.5 * Math.sin(t * 0.52 + 2.2 * Math.sin(t * 0.19))), 2) * 0.75 + 0.25 * Math.max(0, Math.sin(t * 1.3 + Math.sin(t * 0.4) * 2));   // squalls: a few seconds each, the strongest pressing everything over
+    const want = Math.max(0.1, g) * (1 - 0.35 * storm) + storm * (0.45 + 1.05 * sq); gu += (want - gu) * Math.min(1, dt * 2.5);
+    sw = 0.32 * storm * Math.sin(t * 0.23) * Math.sin(t * 0.11 + 1);                                           // it veers and backs as they pass
+    const a = Math.atan2(-0.36, 0.93) + sw, w = U.uW.value; w.x = t; w.y = Math.cos(a); w.z = Math.sin(a); w.w = gu; const g1 = Math.min(1.4, gu);
+    U.uW.phase.value = (U.uW.phase.value + dt * (6 + 7 * g1)) % 6283.1853; U.uW.fold.value = (U.uW.fold.value + dt * (2.5 + 3 * g1)) % 6283.1853;
+    blow.v = 0.9 + 1.2 * Math.min(1, gu) + storm * (1.6 + 4.4 * Math.min(1.3, gu)); blow.x = w.y * blow.v; blow.z = w.z * blow.v;
   }
-  return { add, update, U };
+  return { add, update, U, blow };
 }

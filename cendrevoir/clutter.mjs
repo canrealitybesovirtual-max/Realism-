@@ -8,9 +8,9 @@
 // parasols open and close with the terrace: wound up over ~2.5 s, the furled one hidden once the canopy is out
 function terraceTick(TER, dt, isOpen, night) {
   if (!TER.canopy) return;
-  let dirty = false;
+  let dirty = false, done = false;
   for (let i = 0; i < TER.tables.length; i++) { const t = TER.tables[i], want = isOpen(t.shop) && night < 0.4 ? 1 : 0;
-    if (t.k === want) continue; t.k = want > t.k ? Math.min(1, t.k + dt * 0.4) : Math.max(0, t.k - dt * 0.4); dirty = true;
+    if (t.k === want) continue; t.k = want > t.k ? Math.min(1, t.k + dt * 0.4) : Math.max(0, t.k - dt * 0.4); dirty = true; if (t.k === want) done = true;
     const e = t.k * t.k * (3 - 2 * t.k), a = t.yaw + Math.PI / 8, c = Math.cos(a), s = Math.sin(a);
     const r = Math.max(0.0001, e), y0 = t.y - (1 - e) * 0.25;                      // the canopy runs up the pole as it opens
     const set = (im, sx, sy) => { im.instanceMatrix.array.set([c * sx, 0, -s * sx, 0, 0, sy, 0, 0, s * sx, 0, c * sx, 0, t.x, y0, t.z, 1], i * 16); };
@@ -19,6 +19,7 @@ function terraceTick(TER, dt, isOpen, night) {
     f.set([fc * k, 0, -fs * k, 0, 0, k, 0, 0, fs * k, 0, fc * k, 0, t.x, t.y, t.z, 1], i * 16);
   }
   if (dirty) { TER.canopy.instanceMatrix.needsUpdate = TER.ribs.instanceMatrix.needsUpdate = TER.furl.instanceMatrix.needsUpdate = true; }
+  return done;                                                                     // a parasol has just gone up or come down: the rain asks again what is under cover
 }
 export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   const hs = (a, b) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
@@ -300,7 +301,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
       const first = hs(pl.cx, pl.cz * 1.3) < 0.5 ? -1 : 1; let sp = null;
       for (const sd of [first, -first]) { const t = sd * (along - 0.14); if (!blocked(t)) { sp = t; break; } }
       if (sp === null) continue;
-      const x = c0[0] + tx * sp + nx * 0.07, z = c0[1] + tz * sp + nz * 0.07, y0 = P.terrainY(x, z), y1 = y0 + pl.eaves - 0.12;
+      const x = c0[0] + tx * sp + nx * 0.07, z = c0[1] + tz * sp + nz * 0.07, kerb = pl.pave > 0 && pl.out && nx * pl.out[0] + nz * pl.out[1] > 0.9 ? 0.12 : 0, y0 = P.terrainY(x, z) + kerb, y1 = y0 - kerb + pl.eaves - 0.12;   // the shoe stands on the raised pavement
       if (y1 - y0 < 2.5) continue;
       pipes.push({ x, z, y0, y1, yaw: Math.atan2(nx, nz) }); } }
   if (pipes.length) {
@@ -323,7 +324,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     ag.fillStyle = 'rgba(0,0,0,0.12)'; for (let y = 0; y < 32; y += 3) ag.fillRect(x0, y, 32, 1);   // the weave
     if (v === 0) { ag.fillStyle = 'rgba(60,50,40,0.18)'; for (let k = 0; k < 30; k++) ag.fillRect(x0 + R(i, k) * 32 | 0, R(k, i + 9) * 32 | 0, 2, 3); } } });   // weathering
   const awTex = new THREE.CanvasTexture(ac); awTex.magFilter = THREE.NearestFilter; awTex.colorSpace = THREE.SRGBColorSpace;
-  const awGeo = [], awMetal = [], AW = { n: 0 };
+  const awGeo = [], awMetal = [], AW = { n: 0, list: [] };
   const bladeDoors = (P.DOORS ?? []).filter(d => d.p && ['boulangerie', 'cafe', 'poste', 'salon-the', 'bibliotheque', 'epicerie', 'fleuriste', 'brasserie'].includes(d.id));   // these hang a blade sign at awning height (furniture.mjs)
   const segAD = (p, a, b) => { const ex = b[0] - a[0], ez = b[2] - a[2], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * ex + (p[1] - a[2]) * ez) / (ex * ex + ez * ez))); return Math.hypot(a[0] + ex * t - p[0], a[2] + ez * t - p[1]); };
   for (const a of T.awnings ?? []) {
@@ -342,10 +343,10 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     const bar = (P1, P2, r) => { const v1 = new THREE.Vector3(...P1), v2 = new THREE.Vector3(...P2), g = new THREE.BoxGeometry(r, r, v1.distanceTo(v2)); g.lookAt(v2.clone().sub(v1)); g.translate((P1[0] + P2[0]) / 2, (P1[1] + P2[1]) / 2, (P1[2] + P2[2]) / 2); return g.toNonIndexed(); };
     awMetal.push(bar(pt(0, 0.07, y0 + 0.02), pt(L, 0.07, y0 + 0.02), 0.13), bar(pt(0, OUT, y0 - DROP), pt(L, OUT, y0 - DROP), 0.045));   // roller box, front bar
     for (const s of [0.15, L - 0.15]) awMetal.push(bar(pt(s, 0.04, y0 - 0.62), pt(s, OUT - 0.04, y0 - DROP - 0.01), 0.03));          // the folding arms
-    AW.n++; }
+    AW.list.push({ a: a.a, t: [tx, tz], n: a.n, L, y0, OUT, DROP, VH, quads: n * 2, id: a.id }); AW.n++; }
   if (awGeo.length) {
-    const am = new THREE.Mesh(mergeGeometries(awGeo), new THREE.MeshLambertMaterial({ map: awTex, alphaTest: 0.5, side: THREE.DoubleSide })); am.castShadow = am.receiveShadow = true; scene.add(am);
-    const mm = new THREE.Mesh(mergeGeometries(awMetal), lam(0x3a3c3e)); mm.castShadow = true; mm.receiveShadow = true; scene.add(mm); }
+    const am = new THREE.Mesh(mergeGeometries(awGeo), new THREE.MeshLambertMaterial({ map: awTex, alphaTest: 0.5, side: THREE.DoubleSide })); am.castShadow = am.receiveShadow = true; scene.add(am); AW.canvas = am;
+    const mm = new THREE.Mesh(mergeGeometries(awMetal), lam(0x3a3c3e)); mm.castShadow = true; mm.receiveShadow = true; scene.add(mm); AW.metal = mm; }
 
   // ------------------------------------------------ the Friday market (plan MARKET): trestle tables under striped canopies
   // Each stall: a 2.7 x 1 m table on trestles with a cloth to the ground in front, four poles, a canopy sloping back
@@ -396,9 +397,9 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
         pots2.push({ x: wv.x, y: wv.y, z: wv.z, size: 0.95, yaw: R(k, si) * 6.28, c: ['#c84a6a', '#e8d8c8', '#d8902a', '#8a5ab8', '#b8282a'][(k + si) % 5] }); }
       for (let k = 0; k < 3; k++) put(wood, B(0.56, 0.3, 0.38, -0.9 + k * 0.6, 0.15 + (k === 1 ? 0.3 : 0), -0.62));   // spare crates behind
       MK.stalls++; });
-    const add = (gs, mat, cast = true) => { if (!gs.length) return; const me = new THREE.Mesh(mergeGeometries(gs), mat); me.castShadow = cast; me.receiveShadow = true; scene.add(me); };
+    const add = (gs, mat, cast = true) => { if (!gs.length) return; const me = new THREE.Mesh(mergeGeometries(gs), mat); me.castShadow = cast; me.receiveShadow = true; scene.add(me); return me; };
     add(wood, lam(0x8a6a48)); add(metal, lam(0x3a3c3e)); add(cloth, new THREE.MeshLambertMaterial({ vertexColors: true })); add(solid, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-    add(canopy, new THREE.MeshLambertMaterial({ map: awTex, alphaTest: 0.5, side: THREE.DoubleSide })); add(goods, new THREE.MeshLambertMaterial({ map: goodsTex }), false);
+    MK.canopy = add(canopy, new THREE.MeshLambertMaterial({ map: awTex, alphaTest: 0.5, side: THREE.DoubleSide })); add(goods, new THREE.MeshLambertMaterial({ map: goodsTex }), false);
     inst(potGeo, potMat, pots2, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(0.7); }, (t, c) => c.set('#b4643e'));
     inst(plantGeo.gera, plantMat, pots2, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(0.7); }, (t, c) => c.setRGB(0.85, 0.9, 0.85));
     inst(flowerGeo, plantMat, pots2, (t, pp, qq, ss) => { pp.set(t.x, t.y - 0.02, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(0.85); }, (t, c) => c.set(t.c), false);
@@ -446,7 +447,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     const lgG = new THREE.BoxGeometry(1.7, 1.15, 0.42).translate(0, 0.575, 0.05), uvL = lgG.attributes.uv; for (let i = 0; i < uvL.count; i++) uvL.setXY(i, uvL.getX(i) * 2.2, uvL.getY(i) * 1.5);   // the stack, log ends out
     inst(lgG, new THREE.MeshLambertMaterial({ map: logTex }), stacks, sp2);
     inst(mergeGeometries([new THREE.BoxGeometry(1.95, 0.03, 0.7).rotateX(0.32).translate(0, 1.38, 0.08).toNonIndexed(), ...[-0.9, 0.9].map(x => new THREE.BoxGeometry(0.06, 1.45, 0.06).translate(x, 0.72, 0.36).toNonIndexed())]),   // tin lean-to and two posts
-      lam(0x5a5650), stacks, sp2); }
+      lam(0x5a5650), stacks, sp2).userData.cover = 1; }
   if (bins.length) { const binG = mergeGeometries([new THREE.BoxGeometry(0.58, 0.95, 0.72).translate(0, 0.475, 0).toNonIndexed(), new THREE.BoxGeometry(0.62, 0.05, 0.78).translate(0, 0.97, 0.02).toNonIndexed(), new THREE.CylinderGeometry(0.1, 0.1, 0.06, 8).rotateZ(Math.PI / 2).translate(0, 0.1, -0.38).toNonIndexed()]);
     const pairs = bins.flatMap(t => [0, 1].map(k => ({ ...t, x: t.x + Math.cos(t.yaw) * (k ? 0.36 : -0.36), z: t.z - Math.sin(t.yaw) * (k ? 0.36 : -0.36), k })));   // household waste and recycling
     inst(binG, lam(0xffffff), pairs, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw + Math.PI + (hs(t.x, t.k) - 0.5) * 0.3); ss.set(1, 1, 1); }, (t, c) => c.set(t.k ? '#c8a828' : '#2e5a3a')); }
@@ -482,7 +483,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
       if (P.LAMPS.some(lp => sd(lp.p[0], lp.p[1]) < 1.2)) continue;   // never through a lantern
       if (lines.some(l => Math.abs(l.y - y) < 0.6 && Math.hypot((l.A[0] + l.B[0]) / 2 - (A[0] + B[0]) / 2, (l.A[1] + l.B[1]) / 2 - (A[1] + B[1]) / 2) < 2)) continue;
       lines.push({ A, B, y, sag: 0.02 + hs(y, A[0]) * 0.012 }); n++; } }
-  const lineGeos = [], clothPos = [], clothUv = [], clothNrm = [], clothHang = [], clothPh = [], clothIdx = [];
+  const lineGeos = [], clothPos = [], clothUv = [], clothNrm = [], clothHang = [], clothPh = [], clothIdx = [], clothRun = [], clothT = [];
   const lineAt = (l, t) => { const L = Math.hypot(l.B[0] - l.A[0], l.B[1] - l.A[1]); return [l.A[0] + (l.B[0] - l.A[0]) * t, l.y - 4 * l.sag * L * t * (1 - t), l.A[1] + (l.B[1] - l.A[1]) * t]; };
   for (const l of lines) { const L = Math.hypot(l.B[0] - l.A[0], l.B[1] - l.A[1]), dx = (l.B[0] - l.A[0]) / L, dz = (l.B[1] - l.A[1]) / L, nx = -dz, nz = dx;
     for (let i = 0; i < 12; i++) { const p0 = lineAt(l, i / 12), p1 = lineAt(l, (i + 1) / 12), sl = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
@@ -495,22 +496,24 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     while (s < L - 0.6) { const k = Math.floor(hs(s * 3.1 + l.y, L) * CL.length), [, w, h] = CL[k]; if (s + w > L - 0.4) break;
       const t0 = s / L, t1 = (s + w) / L, ph = hs(s, l.y) * 6.28, u0 = k / CL.length, u1 = (k + 1) / CL.length, base = clothPos.length / 3;
       for (let r = 0; r <= 3; r++) for (let c2 = 0; c2 <= 2; c2++) { const t = t0 + (t1 - t0) * c2 / 2, top = lineAt(l, t), hang = h * r / 3;
-        clothPos.push(top[0], top[1] - hang - 0.01, top[2]); clothUv.push(u0 + (u1 - u0) * c2 / 2, 1 - r / 3); clothNrm.push(nx, 0, nz); clothHang.push(hang); clothPh.push(ph); }
+        clothPos.push(top[0], top[1] - hang - 0.01, top[2]); clothUv.push(u0 + (u1 - u0) * c2 / 2, 1 - r / 3); clothNrm.push(nx, 0, nz); clothHang.push(hang); clothPh.push(ph); clothRun.push(dx, dz, L, l.sag); clothT.push(t); }
       for (let r = 0; r < 3; r++) for (let c2 = 0; c2 < 2; c2++) { const a = base + r * 3 + c2; clothIdx.push(a, a + 3, a + 1, a + 1, a + 3, a + 4); }
       for (const pt of [t0 + 0.06 / L, t1 - 0.06 / L]) { const p = lineAt(l, pt); lineGeos.push(new THREE.BoxGeometry(0.012, 0.06, 0.02).translate(p[0], p[1] - 0.015, p[2]).toNonIndexed()); }   // pegs
       s += w + 0.12 + hs(s, L) * 0.5; } }
-  const clothU = { uT: { value: 0 } };
+  const clothU = { uT: { value: 0 }, uReel: { value: 0 }, uGustK: { value: 1 } };   // uReel 0 hung out .. 1 wound in along the pulley line and gone through the window
   if (lines.length) {
     const lm = new THREE.Mesh(mergeGeometries(lineGeos), lam(0x5a5650)); lm.castShadow = true; lm.receiveShadow = true; scene.add(lm);
     const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(clothPos, 3)); cg.setAttribute('uv', new THREE.Float32BufferAttribute(clothUv, 2));
-    cg.setAttribute('normal', new THREE.Float32BufferAttribute(clothNrm, 3)); cg.setAttribute('aHang', new THREE.Float32BufferAttribute(clothHang, 1)); cg.setAttribute('aPh', new THREE.Float32BufferAttribute(clothPh, 1)); cg.setIndex(clothIdx); cg.computeBoundingSphere();
+    cg.setAttribute('normal', new THREE.Float32BufferAttribute(clothNrm, 3)); cg.setAttribute('aHang', new THREE.Float32BufferAttribute(clothHang, 1)); cg.setAttribute('aPh', new THREE.Float32BufferAttribute(clothPh, 1)); cg.setAttribute('aRun', new THREE.Float32BufferAttribute(clothRun, 4)); cg.setAttribute('aT', new THREE.Float32BufferAttribute(clothT, 1)); cg.setIndex(clothIdx); cg.computeBoundingSphere();
     const cm = new THREE.MeshLambertMaterial({ map: clTex, side: THREE.DoubleSide, alphaTest: 0.5 });
-    cm.onBeforeCompile = sh => { sh.uniforms.uT = clothU.uT;
-      sh.vertexShader = 'uniform float uT; attribute float aHang; attribute float aPh;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    cm.onBeforeCompile = sh => { Object.assign(sh.uniforms, clothU);
+      sh.vertexShader = 'uniform float uT, uReel, uGustK; attribute float aHang; attribute float aPh; attribute vec4 aRun; attribute float aT;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float nT = aT + uReel * 1.05; transformed.xz += aRun.xy * (uReel * 1.05 * aRun.z); transformed.y += 4.0 * aRun.w * aRun.z * (aT * (1.0 - aT) - nT * (1.0 - nT));   // wound along the sagging line
         float sw = sin(uT * 1.7 + aPh) * 0.6 + sin(uT * 3.1 + aPh * 1.7) * 0.25 + 0.35;   // gusting, mostly one way
-        transformed += normal * sw * 0.22 * aHang * aHang; transformed.y += abs(sw) * 0.08 * aHang * aHang;`); };
-    cm.customProgramCacheKey = () => 'cloth1';
-    const cmesh = new THREE.Mesh(cg, cm); cmesh.castShadow = true; cmesh.receiveShadow = true; cmesh.frustumCulled = false; scene.add(cmesh); }
+        sw *= uGustK; transformed += normal * sw * 0.22 * aHang * aHang; transformed.y += abs(sw) * 0.08 * aHang * aHang;
+        if (nT > 0.985) transformed.y = -500.0;`); };
+    cm.customProgramCacheKey = () => 'cloth2';
+    const cmesh = new THREE.Mesh(cg, cm); cmesh.castShadow = true; cmesh.receiveShadow = true; cmesh.frustumCulled = false; scene.add(cmesh); clothU.mesh = cmesh; }
 
   // hanging baskets on the quay lamp standards: a scrolled iron bracket at 2.9 m, a moss-lined wire basket, geraniums with trailing stems
   const baskets = (P.LAMPS ?? []).filter(l => l.kind === 'quay').map((l, i) => ({ x: l.p[0], z: l.p[1], y: P.terrainY(l.p[0], l.p[1]), s: l.p[1] > 0 ? 1 : -1, c: hs(l.p[0], i) < 0.55 ? '#e0392f' : hs(i, l.p[0]) < 0.5 ? '#ec84a2' : '#f2ece6' }));
@@ -585,7 +588,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     TER.canopy = inst(can, new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }), tables, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw + Math.PI / 8); ss.set(0, 1, 0); }, (t, c) => c.set(t.c));
     const ribs = []; for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ribs.push(new THREE.CylinderGeometry(0.008, 0.008, 1.36, 3).rotateZ(Math.PI / 2 - 0.29).translate(0.66, 2.43, 0).rotateY(a).toNonIndexed(), new THREE.CylinderGeometry(0.006, 0.006, 0.7, 3).rotateZ(Math.PI / 2 - 0.62).translate(0.3, 2.07, 0).rotateY(a).toNonIndexed()); }
     TER.ribs = inst(mergeGeometries(ribs), lam(0x6e5a44), tables, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw + Math.PI / 8); ss.set(0, 1, 0); }, null);
-    TER.canopy.frustumCulled = TER.ribs.frustumCulled = false;
+    TER.canopy.frustumCulled = TER.ribs.frustumCulled = false; TER.canopy.userData.cover = 1;      // (a furled one has no size, so it covers nothing)
     TER.tables = tables.map(t => ({ ...t, shop: t.z > 0 ? 'brasserie' : 'cafe', k: 0 }));
     const pole = mergeGeometries([new THREE.CylinderGeometry(0.02, 0.02, 2.62, 6).translate(0, 1.31, 0), new THREE.CylinderGeometry(0.03, 0.01, 0.12, 6).translate(0, 2.68, 0), new THREE.TorusGeometry(0.04, 0.012, 4, 8).rotateX(Math.PI / 2).translate(0, 1.6, 0)].map(g => g.toNonIndexed()));
     inst(pole, lam(0x6e5a44), tables, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.identity(); ss.setScalar(1); }, null);
@@ -666,5 +669,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     const sm = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: sTex, side: THREE.DoubleSide })); sm.castShadow = true; scene.add(sm);
     inst(new THREE.BoxGeometry(0.05, 0.12, 0.17), lam(0x1c1c1e), cPos, (t, pp, qq, ss) => { pp.set(t[0], t[1], t[2]); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -t[3]); ss.setScalar(1); }, null);   // the clamp on the post
   }
-  return { pipeAt: pipes.map(t => [t.x, t.z]), manholeAt: holes.map(t => [t.x, t.z]), consoles: consoles.length, conList: consoles.slice(0, 10).map(c => [+c.f[0].toFixed(1), +c.f[1].toFixed(1)]), pumpkins: pumpkins.length, pkList: pumpkins.slice(0, 8).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), ivy, signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, terrace: (dt, isOpen, night) => terraceTick(TER, dt, isOpen, night), parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, awnings: AW.n, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, grateList: grates, lanAll: lanterns, conAll: consoles, potAll: pots, pkAll: pumpkins, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  return { pipeAt: pipes.map(t => [t.x, t.z]), manholeAt: holes.map(t => [t.x, t.z]), consoles: consoles.length, conList: consoles.slice(0, 10).map(c => [+c.f[0].toFixed(1), +c.f[1].toFixed(1)]), pumpkins: pumpkins.length, pkList: pumpkins.slice(0, 8).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), ivy, signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, terrace: (dt, isOpen, night) => terraceTick(TER, dt, isOpen, night), parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, pipeAll: pipes, awnings: AW.n, aw: AW, cloth: clothU, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, grateList: grates, lanAll: lanterns, conAll: consoles, potAll: pots, pkAll: pumpkins, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }

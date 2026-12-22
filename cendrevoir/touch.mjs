@@ -1,6 +1,6 @@
 // Cendrevoir: phone and tablet controls. A thumb stick bottom left walks (push it far to run); drag anywhere on the
 // right of the screen to look; buttons on the right: USE (doors, counters, the boat, the lock posts), TIME (speed),
-// BAG, MIST (fog level), RAIN (drizzle on/off). While a shop's panel is open the buttons become up / down / BUY / CLOSE. Rowing: the stick rows and turns.
+// BAG, MIST (fog level), RAIN (Auto, drizzle, rain, downpour, thunderstorm, dry). While a shop's panel is open the buttons become up / down / BUY / CLOSE. Rowing: the stick rows and turns.
 
 export function makeTouch(o) {
   const T = { on: false, x: 0, y: 0, run: false };

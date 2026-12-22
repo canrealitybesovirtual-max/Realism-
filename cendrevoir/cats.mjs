@@ -87,10 +87,11 @@ export function makeCats(THREE, scene, P, groundY) {
   const M4 = new THREE.Matrix4(), M5 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1), Z = new THREE.Matrix4().makeScale(0, 0, 0);
   let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const go = (c, to, speed) => { c.path = { a: [c.x, c.z, c.y], b: [c.sp[to][0], c.sp[to][1], groundY(c.sp[to][0], c.sp[to][1])], to, s: 0, L: Math.hypot(c.sp[to][0] - c.x, c.sp[to][1] - c.z), v: speed }; c.st = 'walk'; c.yaw = Math.atan2(c.x - c.sp[to][0], c.z - c.sp[to][1]); };
-  function update(dt, pos, running) {
+  function update(dt, pos, running, rain = 0) {                // no cat sits out in the rain: they are gone indoors (never while you watch one close by), back when it has stopped
     for (const c of cats) {
       const dx = pos.x - c.x, dz = pos.z - c.z, d = Math.hypot(dx, dz), near = Math.abs(pos.y - c.y) < 2.4;
       c.t += dt;
+      const shy = rain > 0.05; if (shy !== !!c.hid && d > 12) c.hid = shy; if (shy && !c.hid && c.st === 'rest' && c.t > 3 && c.links[c.at].length) { const to = c.links[c.at].reduce((b, k) => Math.hypot(c.sp[k][0] - pos.x, c.sp[k][1] - pos.z) > Math.hypot(c.sp[b][0] - pos.x, c.sp[b][1] - pos.z) ? k : b); go(c, to, 2.3); }
       if (c.st === 'rest') {
         if (near && d < 2.4 && c.pose === 'curl') { c.pose = 'loaf'; c.t = 0; }            // wakes up
         if (near && (d < 1.3 || (running && d < 3.5)) && c.links[c.at].length) {          // runs off: to the spot farthest from you
@@ -111,8 +112,8 @@ export function makeCats(THREE, scene, P, groundY) {
     cats.forEach((c, i) => {
       const pose = c.st === 'walk' ? ((c.path.s / (c.path.v > 1 ? 0.22 : 0.16)) % 2 < 1 ? 'w0' : 'w1') : c.pose;
       Q.setFromEuler(E.set(0, c.yaw, 0)); M4.compose(V.set(c.x, c.y, c.z), Q, S);
-      for (const k in POSES) POSES[k].setMatrixAt(i, k === pose ? M4 : Z);
-      if (pose === 'curl') HEAD.setMatrixAt(i, Z);
+      for (const k in POSES) POSES[k].setMatrixAt(i, k === pose && !c.hid ? M4 : Z);
+      if (pose === 'curl' || c.hid) HEAD.setMatrixAt(i, Z);
       else { const n = NECK[pose]; M5.compose(V.set(...n), Q.setFromEuler(E.set(-c.hp, c.hy, 0, 'YXZ')), S); HEAD.setMatrixAt(i, M5.premultiply(M4)); }
     });
     for (const k in POSES) POSES[k].instanceMatrix.needsUpdate = true; HEAD.instanceMatrix.needsUpdate = true;

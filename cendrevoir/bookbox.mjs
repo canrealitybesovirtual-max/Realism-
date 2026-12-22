@@ -26,7 +26,7 @@ export function makeBookBox(THREE, scene, P, mergeGeometries) {
   const band = new THREE.MeshLambertMaterial({ map: sT }), white = new THREE.MeshLambertMaterial({ color: 0xeeede8 });
   const bandG = bx(W + 0.02, 0.2, D + 0.02); add(bandG, [band, band, white, white, band, band], 0, H - 0.12, 0);
   const cap = new THREE.CylinderGeometry(0.02, (W + 0.08) * Math.SQRT1_2, 0.1, 4, 1).rotateY(Math.PI / 4); add(cap, white, 0, H + 0.03, 0);
-  add(bx(W + 0.08, 0.025, D + 0.08), alu, 0, H - 0.015, 0);
+  add(bx(W + 0.08, 0.025, D + 0.08), alu, 0, H - 0.015, 0).userData.cover = 1;             // the rain stops here (rainfall.mjs)
   // glass: three walls and the door, in two panes each (above / below the mid rail), slightly smoky and scratched
   const glass = new THREE.MeshPhongMaterial({ color: 0xbfd0d6, transparent: true, opacity: 0.22, shininess: 100, specular: 0xffffff, depthWrite: false, side: THREE.DoubleSide });
   const pane = (w, h) => new THREE.PlaneGeometry(w, h);

@@ -60,6 +60,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
   // the time of day (step 10e): where the sun is and how strong; the birds' busyness
   const DAY = { sunK: 1, birdK: 1 }, _L2 = new THREE.Vector3();
   function setFogSun(k) { DAY.fogSun = k; }
+  function setRain(I, wind, light = 1) { U.uLight.value *= light; DAY.birdK = Math.max(Math.min(DAY.birdK, 0.06), DAY.birdK * (1 - Math.min(1, I * 1.6))); WIND.set(0.55, 0, -0.18).multiplyScalar(1 + 1.5 * wind); }   // weather.mjs: the birds go quiet in the rain; smoke and leaves tear off faster in a blow, greyer under the cloud
   function setCanalMist(k) { U.uMist.value = k; }            // weather.mjs: 0 a clear afternoon .. 1 dawn fog
   function setDay(sunDir, sunK, birdK, light = 1) {
     sunK *= DAY.fogSun ?? 1;
@@ -439,5 +440,5 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
     for (let k = 0; k < 9; k++) { const at = t + k * 0.11, o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'square'; o.frequency.value = 1400 + (k % 2) * 300;
       g.gain.setValueAtTime(lvl * 0.25, at); g.gain.exponentialRampToValueAtTime(0.001, at + 0.04); o.connect(g).connect(S.fx); o.start(at); o.stop(at + 0.05); }
   }
-  return { audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo, quack, splash, bump, creak, roar, clank, setDay, setFogSun, setCanalMist, ring };
+  return { audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo, quack, splash, bump, creak, roar, clank, setDay, setFogSun, setCanalMist, setRain, ring };
 }

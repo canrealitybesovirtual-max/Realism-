@@ -22,6 +22,7 @@
   #start button.alt{background:#39424b;color:#eee}
   #start button:disabled{opacity:.5;cursor:default}
   #clock{position:fixed;right:10px;top:10px;padding:6px 10px;background:rgba(20,24,28,.55);border-radius:6px;font:600 13px/1.3 system-ui,sans-serif;pointer-events:none}
+  @media (max-width:1000px){#where{top:46px}}   /* a long clock line (day, weather, purse) needs the top of a small window to itself */
   @media (max-width:760px){#clock{left:8px;right:8px;top:8px;text-align:center;font-size:12px}#where{top:46px;font-size:13px}}   /* phones upright: the clock on top, the place under it */
   #cross{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:rgba(255,255,255,.75);pointer-events:none}
 </style>
@@ -36,8 +37,8 @@
   <h1>Cendrevoir-sur-Val</h1>
   <h2>A canal town in Alsace · Friday 2 October 2026</h2>
   <p>Walk the quays and squares, go into the shops and the church, sit on a bench, take a rowboat through the lock. The day runs from 06:30 with the real sunset and the Angelus; your place, the day, the weather, your wallet and bag are saved as you play.</p>
-  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · mouse look · <kbd>E</kbd> doors, benches, counters, the boat · <kbd>N</kbd> town map · <kbd>B</kbd> bag · <kbd>1</kbd>–<kbd>5</kbd> places · <kbd>T</kbd> time speed · <kbd>[</kbd> <kbd>]</kbd> half an hour · <kbd>F</kbd> mist · <kbd>R</kbd> drizzle · <kbd>M</kbd> moods · <kbd>P</kbd> pixel view · <kbd>O</kbd> film look · <kbd>H</kbd> stats · <kbd>Esc</kbd> menu and settings</p>
-  <p>Quest: left stick walk (click it to run), right stick turn, trigger use / sit, left trigger map, Y time, X bag, left grip mist, B drizzle. Phone: thumb stick and drag to look; USE / TIME / BAG / RUN / MIST / RAIN / MAP / MENU.</p>
+  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · mouse look · <kbd>E</kbd> doors, benches, counters, the boat · <kbd>N</kbd> town map · <kbd>B</kbd> bag · <kbd>1</kbd>–<kbd>5</kbd> places · <kbd>T</kbd> time speed · <kbd>[</kbd> <kbd>]</kbd> half an hour · <kbd>F</kbd> mist · <kbd>R</kbd> rain (Auto, drizzle, rain, downpour, thunderstorm, dry) · <kbd>M</kbd> moods · <kbd>P</kbd> pixel view · <kbd>O</kbd> film look · <kbd>H</kbd> stats · <kbd>Esc</kbd> menu and settings</p>
+  <p>Quest: left stick walk (click it to run), right stick turn, trigger use / sit, left trigger map, Y time, X bag, left grip mist, B rain. Phone: thumb stick and drag to look; USE / TIME / BAG / RUN / MIST / RAIN / MAP / MENU.</p>
   <p id="saveLine" style="display:none;color:#e8c45a"></p>
   <div class="row"><button id="go">Walk (computer)</button><button id="vr" class="alt">Enter VR</button></div>
   <div class="row" id="newRow" style="display:none"><button id="newday" class="alt">Start a new day</button></div>
@@ -103,6 +104,9 @@ import { makeGrass } from './grass.mjs';
 import { makeShutters } from './shutters.mjs';
 import { makeFlags } from './flags.mjs';
 import { makeWeather } from './weather.mjs';
+import { makeRunoff } from './runoff.mjs';
+import { makeRainCover } from './raincover.mjs';
+import { makeStormSky } from './stormsky.mjs';
 import { makeValley } from './valley.mjs';
 import { makeGraves } from './graves.mjs';
 import { makeWind } from './wind.mjs';
@@ -189,6 +193,7 @@ const APPLES = (T.kgardens ?? []).filter((k, i) => { const h = Math.sin(k.f[0] *
 P.TREES.push(...APPLES);
 const { M, tex } = makeMaterials(THREE, renderer, P);
 M.water.userData.u.uSun.value.copy(sunDir);
+M.glazingOut = M.glazing.clone();   // the street windows: rain beads on them (raincover.mjs)
 const NO_CAST = new Set(['far', 'hills', 'vines', 'water', 'bed']), SHOPLIT = [], ICULL = new Map();
 for (const b of T.parts.values()) {
   const g = new THREE.BufferGeometry();
@@ -198,7 +203,7 @@ for (const b of T.parts.values()) {
   g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3));
   g.computeBoundingSphere();
   const shopIn = String(b.chunk).startsWith('in:') && b.chunk !== 'in:eglise' && b.mat.startsWith('i_') && b.mat !== 'i_stain';
-  const m = new THREE.Mesh(g, shopIn ? M[b.mat].clone() : M[b.mat]);
+  const m = new THREE.Mesh(g, shopIn ? M[b.mat].clone() : b.mat === 'glazing' && !String(b.chunk).startsWith('in:') ? M.glazingOut : M[b.mat]); m.userData.town = 1;   // (the rain asks these what is overhead: rainfall.mjs)
   if (shopIn) SHOPLIT.push({ m: m.material, base: M[b.mat], id: b.chunk.slice(3), k: 1 });   // its own colour, so its lights can go off at closing time
   const inside = b.mat.startsWith('i_') || b.mat === 'glazing';
   m.castShadow = !NO_CAST.has(b.mat) && !inside; m.receiveShadow = b.mat !== 'hills' && b.mat !== 'vines' && !inside;
@@ -404,7 +409,7 @@ function mergeLeaf(g) {                                                   // a d
   if (opaque.length) { const m = new THREE.Mesh(mergeGeometries(opaque), LEAF_MAT); m.castShadow = m.receiveShadow = true; g.add(m); }
   for (const [mat, gs] of other) g.add(new THREE.Mesh(mergeGeometries(gs.map(q => { q.deleteAttribute('color'); return q; })), mat));
 }
-const LEAVES = [];
+const LEAVES = [], LEAFGLASS = new THREE.MeshLambertMaterial({ color: 0xaebbc2, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });   // every door's glass (rain beads on it)
 let actx = null;
 function bell() {
   try {
@@ -425,7 +430,7 @@ for (const I of T.interiors) {
   const L0 = I.leaf, parts = L0.pair ? L0.pair.map(q => ({ ...L0, hinge: q.hinge, along: q.along, w: q.w ?? L0.w / 2 })) : [L0], made = [];
   for (const L of parts) {
   const col = new THREE.Color().setRGB(...L.col), paint = new THREE.MeshLambertMaterial({ color: col }), brass = new THREE.MeshLambertMaterial({ color: 0xb8923e });
-  const glass = new THREE.MeshLambertMaterial({ color: 0xaebbc2, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
+  const glass = LEAFGLASS;
   const g = new THREE.Group(), w = L.w, h = L.h, t = 0.045, add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); };
   if (L.glass) {                                                          // a shop door: glazed, a brass push bar
     add(new THREE.BoxGeometry(0.1, h, t), paint, 0.05, h / 2, 0); add(new THREE.BoxGeometry(0.1, h, t), paint, w - 0.05, h / 2, 0);
@@ -644,7 +649,8 @@ const MAIRIE = makeMairie(THREE, scene, T, WIND.U.uW);
 const VANE = makeWeathervane(THREE, scene, WIND.U.uW);
 const CIVIC = makeCivic(THREE, scene, P, T, WIND.U.uW);   // gate plaques, the recycling point   // the gilded cockerel on the church cross, turning into the wind   // the mairie on Place du Marche: plaque, motto, flags, notice board
 const SHUT = makeShutters(THREE, scene, T, M.kit.map);   // shutters that close at dusk
-const GRASS = makeGrass(THREE, scene, P, T, M.water.userData.u.uTime, { lite: TOUCHDEV || /OculusBrowser|Quest/.test(navigator.userAgent) });   // blades on the lawns near you
+const LITE = TOUCHDEV || /OculusBrowser|Quest/.test(navigator.userAgent);
+const GRASS = makeGrass(THREE, scene, P, T, M.water.userData.u.uTime, { lite: LITE });   // blades on the lawns near you
 const POST = makePost(THREE, renderer); POST.on = !QS.has('nopost');
 { const S = SET.S; pixel = S.pixel && !QS.has('nopixel'); setRes(); POST.on = S.film && !QS.has('nopost'); showHud = S.hud; hud.style.display = showHud ? '' : 'none'; camera.fov = S.fov; camera.updateProjectionMatrix(); }   // saved settings      // grade, vignette, 15-bit dither, grain (not in the headset)
 const CLOUDS = makeClouds(THREE, SKYG, camera); const CONTR = makeContrails(THREE, SKYG);   // airliners and contrails high overhead
@@ -653,7 +659,14 @@ const DEW = addDew(THREE, M.grass);   // dew on the grass at dawn
 for (const k of ['setts', 'flags', 'wharf', 'grass', 'garden', 'brick', 'quay', 'stone', 'plaster', 'sandstone', 'roof', 'glaze', 'kit', 'wood', 'metal', 'door', 'bed', 'hills', 'vines', 'valley', 'leafp', 'needles', 'pine', 'bark', 'far']) CLOUDS.shade(M[k]);
 { const r0 = VIBES.ring; VIBES.ring = (k, n) => { BELLS.ring(k, n); r0(k, n); }; }   // the bells move whether or not the sound is on
 const DAY = makeDay(THREE, { scene, sun, hemi, sky: SKY, renderer, M, lampGlass, vibes: VIBES, rig: SKYG });   // Friday 2 October 2026 from 06:30: the sun, the light, the bells
-const WEATHER = makeWeather(THREE, { scene, renderer, M, rig: SKYG, sun, hemi, camera, P, night: NIGHT, valley: VALLEY, vibes: VIBES, phone: TOUCHDEV, day: DAY });   // mist levels and drizzle (after daytime each frame)
+const WEATHER = makeWeather(THREE, { scene, renderer, M, rig: SKYG, sun, hemi, camera, P, night: NIGHT, valley: VALLEY, vibes: VIBES, phone: TOUCHDEV, day: DAY, lite: LITE, wind: WIND.blow, seed: QS.has('nostart') ? 2026 : 1 + Math.floor(Math.random() * 1e6),
+  walker: () => ROW?.R.on || PL.sit || insideOf(PL.pos.x, PL.pos.z) ? null : PL.pos, grounded: () => PL.vy === 0, flashes: () => SET.S.flashes, halfH: () => renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2 });   // mist, rain and storms (after daytime each frame)
+const RUN = makeRunoff(THREE, { scene, P, T, CLUT, WU: M.weatherU, groundAt, lite: LITE, roofs: T.roofs, PUD });   // puddles, gutter streams, gushing downpipes, your splashes
+const COVER = makeRainCover(THREE, { scene, P, T, CLUT, M, WU: M.weatherU, roofs: T.roofs, groundAt, lite: LITE, onFold: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } });   // awnings, washing, window glass, spray and steam
+COVER.rainGlass(M.glazingOut, 'rainglass1', false); COVER.rainGlass(LEAFGLASS, 'rainglass1l', true);
+CLUT.market.canopy.userData.cover = 1; CLUT.aw.canvas.userData.cover = () => COVER.S.open; for (const m of [STAIRS.outer, STAIRS.cone]) m.userData.cover = 1;   // what else keeps the rain off (rainfall.mjs)
+const STORM = makeStormSky(THREE, { rig: SKYG, WU: M.weatherU, wu: M.water.userData.u, hemi, scene, sunpatch: SUNP.shared, stained: STAIN.U, shoplit: SHOPLIT, clouds: CLOUDS.sky });
+WEATHER.attach({ run: RUN, cover: COVER, sky: STORM });
 const LOCK = makeLock(THREE, scene, P, M, { creak: VIBES.creak, clank: VIBES.clank, roar: VIBES.roar });   // the working lock
 const ROW = makeRowing(THREE, scene, P, BOATS, { splash: VIBES.splash, bump: VIBES.bump, creak: VIBES.creak }, LOCK);   // the hire rowboat you can take out
 const CRUISE = makeCruiser(THREE, scene, P, BOATS, LOCK, ROW);   // a hire cruiser passing through by day, through the water gates and the lock
@@ -661,7 +674,7 @@ const STORKS = makeStorks(THREE, scene, T);   // stork nests on three chimneys (
 const HERONS = makeHerons(THREE, scene, P);
 const CORV = makeCorvids(THREE, scene, P, T);
 const FOUNT = makeFountain(THREE, scene, P);   // the market fountain's arcing streams, splashes and ripples   // crows on the ridges and in the allotments, a woodpecker on the oaks
-const NLIFE = makeNightLife(THREE, scene, P); const MURM = makeMurmur(THREE, scene, P); const DRIPS = makeDrips(THREE, scene, P); const VFOG = makeValleyFog(THREE, scene);   // morning fog in the valley   // drips from the eaves in and after rain   // starlings over the lake at dusk
+const NLIFE = makeNightLife(THREE, scene, P); const MURM = makeMurmur(THREE, scene, P); const DRIPS = makeDrips(THREE, scene, P, COVER.drips); const VFOG = makeValleyFog(THREE, scene);   // morning fog in the valley   // drips from the eaves in and after rain   // starlings over the lake at dusk
    // bats at dusk, moths round the lamps   // two grey herons fishing from the wharf edges
 const FISH = makeFish(THREE, scene, P, BOATS.list, REEDS, { plop: (x, z) => VIBES.splash?.(x, z, 0.3) });   // roach, perch and carp under the surface; frogs on the lily pads
 const BUGS = makeInsects(THREE, scene, P);   // wasps at the bins and fruit stalls, butterflies on the asters (sunny, mild hours)
@@ -768,7 +781,7 @@ function step(dt) {
   }
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
   if (MAP.on) { let my = PL.yaw; if (xr) { eul.setFromQuaternion(headQ.copy(rig.quaternion).multiply(renderer.xr.getCamera().quaternion), 'YXZ'); my = eul.y; } MAP.update(dt, PL.pos, my, xr); }
-  M.water.userData.u.uTime.value += dt; WIND.update(dt); VANE.update(dt); REEDS.update(dt); BELLS.update(dt); SHUT?.update(DAY.D.min); BOATS.update(dt, M.water.userData.u.uTime.value);
+  M.water.userData.u.uTime.value += dt; WIND.update(dt, WEATHER.W.wind); VANE.update(dt); REEDS.update(dt); BELLS.update(dt); SHUT?.update(DAY.D.min); BOATS.update(dt, M.water.userData.u.uTime.value);
   { const WB = M.water.userData.u; BOATS.list.slice(0, 8).forEach((b, i) => { const c = Math.abs(Math.cos(b.g.rotation.y)), sn = Math.abs(Math.sin(b.g.rotation.y)), hl = b.len / 2, hb = b.beam / 2;   /* boats in the canal's mirror */
     WB.uBoat.value[i].set(b.g.position.x, b.g.position.z, c * hl + sn * hb, sn * hl + c * hb); WB.uBoatC.value[i].set(b.len > 10 ? 2.6 : b.B.kind === 'cruiser' ? 1.9 : 0.75, b.len > 10 ? 0.16 : 0.26, b.len > 10 ? 0.2 : 0.24, b.len > 10 ? 0.24 : 0.22); }); } BOATS.light(1 - 0.92 * DAY.night());
   camera.getWorldPosition(_icp); icull(_icp.x, _icp.y, _icp.z);
@@ -778,9 +791,9 @@ function step(dt) {
   { const G = LOCK.S, moving = G.gate.up !== G.want.up || G.gate.low !== G.want.low || (ROW?.R.on && Math.abs(ROW.R.v) + Math.abs(ROW.R.w) > 0.05);   // gates swinging, the boat rowed: their shadows follow (4 a second)
     if (moving && (shT += dt) > 0.25 && DAY.D.el > -1) { shT = 0; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } }
   nearDoor(); TOUCH.update();
-  LIFE.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1); SWANS.update(dt, PL.pos); FISH.update(dt, PL.pos, Math.min(1, 0.3 + sun.intensity / 1.5)); BUGS.update(dt, PL.pos, DAY.D.min, Math.min(1.4, sun.intensity / 1.6), WEATHER.W.rain); DOGS.update(dt, PL.pos); SQUIR.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1); CATS.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1); STORKS.update(dt); HERONS.update(dt, PL.pos); CORV.update(dt, PL.pos); FOUNT.update(dt, Math.min(1, 0.22 + sun.intensity / 1.5), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2, M.water.userData.u.uSkyHor.value); NLIFE.update(dt, DAY.night(), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); MURM.update(dt, DAY.D.min, DAY.sunset(), scene.fog.color, WEATHER.W.k, WEATHER.W.rk); PUD.update(WEATHER.W.wet, Math.min(1, 0.22 + sun.intensity / 1.5)); DRIPS.update(dt, camera, WEATHER.W.wet, WEATHER.W.rk, M.water.userData.u.uSkyHor.value); WEBS.update(DAY.D.min, WEATHER.W.wet, Math.min(1, sun.intensity / 1.5)); DEW.update(DAY.D.min, DAY.D.el, WEATHER.W.rk, Math.min(1, sun.intensity / 1.5)); VFOG.update(dt, camera, DAY.D.min, WEATHER.W.mode, WEATHER.W.rk, scene.fog.color, sun.color, Math.max(0, Math.min(1, DAY.D.el / 8)));
+  LIFE.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, WEATHER.W.I); SWANS.update(dt, PL.pos); FISH.update(dt, PL.pos, Math.min(1, 0.3 + sun.intensity / 1.5)); BUGS.update(dt, PL.pos, DAY.D.min, Math.min(1.4, sun.intensity / 1.6), WEATHER.W.rain); DOGS.update(dt, PL.pos, WEATHER.W.I); SQUIR.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, WEATHER.W.I); CATS.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, WEATHER.W.I); STORKS.update(dt); HERONS.update(dt, PL.pos); CORV.update(dt, PL.pos); FOUNT.update(dt, Math.min(1, 0.22 + sun.intensity / 1.5), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2, M.water.userData.u.uSkyHor.value); NLIFE.update(dt, DAY.night() * (1 - Math.min(1, WEATHER.W.I * 2.5)), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); MURM.update(dt, DAY.D.min, DAY.sunset(), scene.fog.color, WEATHER.W.k, WEATHER.W.rk); PUD.update(WEATHER.W.wet, Math.min(1, 0.22 + sun.intensity / 1.5)); DRIPS.update(dt, camera, WEATHER.W.wet, WEATHER.W.I, M.water.userData.u.uSkyHor.value, COVER.open); WEBS.update(DAY.D.min, WEATHER.W.wet, Math.min(1, sun.intensity / 1.5)); DEW.update(DAY.D.min, DAY.D.el, WEATHER.W.rk, Math.min(1, sun.intensity / 1.5)); VFOG.update(dt, camera, DAY.D.min, WEATHER.W.mode, WEATHER.W.rk, scene.fog.color, sun.color, Math.max(0, Math.min(1, DAY.D.el / 8)));
   DIAL.update(); STAIN.update(); SUNP.update();
-  GARG.update(dt, WEATHER.W.rain, WEATHER.W.wet, Math.min(1, 0.22 + sun.intensity / 1.5), xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
+  GARG.update(dt, WEATHER.W.I, WEATHER.W.wet, Math.min(1, 0.22 + sun.intensity / 1.5), xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   const min0 = DAY.D.min; DAY.update(dt); WEATHER.update(dt, PL.pos, !!insideOf(PL.pos.x, PL.pos.z), DAY.D.min, DAY.night(), ((DAY.D.min - min0) + 1440) % 1440); NIGHT.update(dt, PL.pos, DAY.night(), DAY.D.min, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); VALLEY.update(DAY.night(), DAY.D.min, NIGHT.halfH ?? (xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2), dt);
   SKYG.position.setFromMatrixPosition(camera.matrixWorld);
@@ -789,7 +802,7 @@ function step(dt) {
       _shLit = !world.castRay(_shRay, 400, true, undefined, undefined, pcol); }
     const spd = _shLast.distanceTo(PL.pos) / Math.max(dt, 1e-3); _shLast.copy(PL.pos);
     MYSH.update(dt, { pos: PL.pos, yaw: renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, speed: spd < 20 ? spd : 0, sunDir: sd, show: _shLit && !inside && !ROW?.R.on && DAY.D.el > 2, strength: Math.min(1, sun.intensity / 2.2) }); }
-  CLT += dt; CONTR.update(dt, { sunEl: DAY.D.el, sunCol: sun.color, night: DAY.night(), mist: WEATHER.W.k, rain: WEATHER.W.rk }); CLUT.update(dt); CLUT.terrace(dt, id => SHOP.litNow(id, DAY.week()), DAY.night()); CROPS?.update(DAY.D.day, DAY.D.min, camera.getWorldPosition(_cropEye)); CLUT.night(DAY.night()); CLUT.clock(DAY.week()); CLOUDS.update(dt, { sunDir: DAY.D.sunDir, sunEl: DAY.D.el, fog: scene.fog.color, sunCol: sun.color, day: 1 - DAY.night(), moon: DAY.moon, rain: WEATHER.W.rk, mist: WEATHER.W.k, t: CLT });
+  CLT += dt; CONTR.update(dt, { sunEl: DAY.D.el, sunCol: sun.color, night: DAY.night(), mist: WEATHER.W.k, rain: WEATHER.W.rk }); CLUT.update(dt); if (CLUT.terrace(dt, id => SHOP.litNow(id, DAY.week()) && COVER.S.want === 0, DAY.night())) WEATHER.fall.R.dirty = true; CROPS?.update(DAY.D.day, DAY.D.min, camera.getWorldPosition(_cropEye)); CLUT.night(DAY.night()); CLUT.clock(DAY.week()); CLOUDS.update(dt, { sunDir: DAY.D.sunDir, sunEl: DAY.D.el, fog: scene.fog.color, sunCol: sun.color, day: 1 - DAY.night(), moon: DAY.moon, rain: WEATHER.W.rk, mist: WEATHER.W.k, t: CLT });
   if (!window.__noRender) { const nk = DAY.night(); POST.U.uNight.value = nk; POST.U.uWarm.value = Math.max(0, 1 - Math.abs(DAY.D.el - 6) / 10) * (1 - nk); POST.sun(DAY.D.sunDir, Math.max(0, Math.min(1, (DAY.D.el + 1) / 4)), sun.color); POST.rays(Math.max(0, Math.min(1, (DAY.D.el + 1) / 4)) * (1 - 0.7 * Math.max(0, Math.min(1, (DAY.D.el - 8) / 22))) * (1 - WEATHER.W.rk) * (insideOf(PL.pos.x, PL.pos.z) ? 0 : 1)); POST.render(scene, camera, dt); }           // (tests step the world without drawing)
   fpsN++; fpsT += dt; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.style.opacity = 0;
@@ -806,14 +819,14 @@ function saveGame() {
   try {
     const sit = PL.sit, x = sit ? sit.s.x + sit.b.face[0] * 0.75 : PL.pos.x, z = sit ? sit.s.z + sit.b.face[1] * 0.75 : PL.pos.z, y = sit ? sit.s.y + 0.05 : PL.pos.y;
     localStorage.setItem(SAVE_K, JSON.stringify({ v: 1, at: Date.now(), pos: [x, y, z], yaw: renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, day: DAY.D.day, min: DAY.D.min, speed: DAY.D.speed,
-      mist: WEATHER.W.mode, rain: WEATHER.W.rain, wallet: SHOP.S.wallet, bag: SHOP.S.bag, hired: SHOP.S.hired, where: whereIs(x, z, y), when: DAY.label() }));
+      mist: WEATHER.W.mode, rain: WEATHER.W.rain, weather: WEATHER.save(), wallet: SHOP.S.wallet, bag: SHOP.S.bag, hired: SHOP.S.hired, where: whereIs(x, z, y), when: DAY.label() }));
   } catch { }
 }
 function loadGame() { try { const s = JSON.parse(localStorage.getItem(SAVE_K)); return s && s.v === 1 && Array.isArray(s.pos) && s.pos.every(Number.isFinite) && Number.isFinite(s.min) ? s : null; } catch { return null; } }
 const SAVED = QS.has('new') || QS.has('nostart') ? null : loadGame();
 if (SAVED) {
   const s = SAVED; DAY.D.day = Math.max(0, Math.min(60, s.day | 0)); DAY.D.speed = Math.max(0, Math.min(3, s.speed | 0)); DAY.setTime(0, Math.max(0, Math.min(1439.9, s.min)));
-  WEATHER.W.mode = Math.max(0, Math.min(4, s.mist | 0)); WEATHER.W.rain = !!s.rain;
+  WEATHER.W.mode = Math.max(0, Math.min(4, s.mist | 0)); WEATHER.load(s);
   if (Number.isFinite(s.wallet)) SHOP.S.wallet = s.wallet; if (Array.isArray(s.bag)) SHOP.S.bag = s.bag.filter(b => b && typeof b.n === 'string').slice(0, 500); SHOP.S.hired = !!s.hired;
   teleport(s.pos[0], s.pos[2], Number.isFinite(s.yaw) ? s.yaw : 0, s.pos[1]);
   const sl = document.getElementById('saveLine'); sl.textContent = 'Continue: ' + (s.when || '') + ' · ' + (s.where || ''); sl.style.display = '';
@@ -824,7 +837,7 @@ setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { STREET, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

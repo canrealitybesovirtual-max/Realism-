@@ -45,8 +45,9 @@ export function makeLife(THREE, scene, P, T, groundY, sfx = {}, boats = []) {
       b.st = 'fly'; b.tgt = [p[0] + (rnd() - 0.5) * 0.5, p[1] + 0.02, p[2] + (rnd() - 0.5) * 0.5]; b.vx = dx / l * 3; b.vz = dz / l * 3; b.vy = 3.2 + rnd() * 1.5; b.t = rnd() * 0.15;
     }
   }
-  function update(dt, pos, running) {
+  function update(dt, pos, running, rain = 0) {               // rain 0..1: they sit out anything more than a drizzle up on the chimneys
     for (const s of spots) {
+      if (rain > 0.25 && s.flock.some(b => b.st === 'ground')) scare(s, s.c[0], s.c[1]);
       const d = Math.hypot(pos.x - s.c[0], pos.z - s.c[1]);
       if (d < s.r + 6) for (const b of s.flock) if (b.st === 'ground' && Math.hypot(pos.x - b.x, pos.z - b.z) < (running ? 6 : 3.2) && Math.abs(pos.y - b.y) < 2.5) { scare(s, pos.x, pos.z); break; }
       if (sfx.coo && d < 14 && rnd() < dt * 0.15 && s.flock.some(b => b.st === 'ground')) sfx.coo(s.c[0], s.c[1]);
@@ -69,7 +70,7 @@ export function makeLife(THREE, scene, P, T, groundY, sfx = {}, boats = []) {
         b.flap = l > 3 || b.t < 1 ? 1 : 0.35;
         if (l < 0.2) { b.x = tx; b.y = ty; b.z = tz; b.vx = b.vy = b.vz = 0; b.st = b.st === 'fly' ? 'perch' : 'ground'; b.t = 0; b.flap = 0; if (b.st === 'perch') b.wait = 18 + rnd() * 25; }
       } else if (b.st === 'perch') {
-        if (b.t > b.wait) {                                    // back down, somewhere in the square
+        if (b.t > b.wait && rain < 0.12) {                                    // back down, somewhere in the square
           const a = rnd() * 6.28, r = Math.sqrt(rnd()) * b.s.r * 0.8, x = b.s.c[0] + Math.cos(a) * r, z = b.s.c[1] + Math.sin(a) * r;
           b.st = 'home'; b.tgt = [x, groundY(x, z), z]; b.t = 0.6; b.vy = 0.5;
         }

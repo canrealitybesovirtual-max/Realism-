@@ -119,9 +119,9 @@ export function makeFurniture(THREE, scene, P, T) {
     posters.forEach(([bg, fg, a, b, d], i) => { const x0 = i * 85 + 3; c.fillStyle = bg; c.fillRect(x0, 8 + (i % 2) * 6, 78, 104); c.fillStyle = fg; c.textAlign = 'center'; c.font = 'bold 12px sans-serif'; c.fillText(a, x0 + 39, 36 + (i % 2) * 6); c.font = 'bold 11px sans-serif'; c.fillText(b, x0 + 39, 56 + (i % 2) * 6); c.font = '10px sans-serif'; c.fillText(d, x0 + 39, 90 + (i % 2) * 6); });
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping;
     const green = addDetail(THREE, new THREE.MeshLambertMaterial({ color: 0x2e4a36 }), 1, 3, 0.55), M = new THREE.Group(); M.position.set(x, y0, z); group.add(M);
-    const add = (geo, mt, yy) => { const me = new THREE.Mesh(geo, mt); me.position.y = yy; me.castShadow = true; M.add(me); };
+    const add = (geo, mt, yy) => { const me = new THREE.Mesh(geo, mt); me.position.y = yy; me.castShadow = true; M.add(me); return me; };
     add(new THREE.CylinderGeometry(0.62, 0.68, 0.35, 16), green, 0.175); add(new THREE.CylinderGeometry(0.58, 0.58, 2.4, 16, 1, true), new THREE.MeshLambertMaterial({ map: t }), 1.55);
-    add(new THREE.CylinderGeometry(0.7, 0.62, 0.18, 16), green, 2.84); add(new THREE.ConeGeometry(0.7, 0.55, 16), green, 3.2); add(new THREE.SphereGeometry(0.1, 8, 6), green, 3.55);
+    add(new THREE.CylinderGeometry(0.7, 0.62, 0.18, 16), green, 2.84); add(new THREE.ConeGeometry(0.7, 0.55, 16), green, 3.2).userData.cover = 1; add(new THREE.SphereGeometry(0.1, 8, 6), green, 3.55);
   }
   // ------------------------------------------------ bicycles at the stands
   {

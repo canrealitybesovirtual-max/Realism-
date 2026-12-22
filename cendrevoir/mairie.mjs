@@ -53,17 +53,17 @@ export function makeFront(THREE, scene, T, uW, C) {
   const mat = new THREE.MeshLambertMaterial({ map: cv, side: THREE.DoubleSide });
   // hoist: 0.8 m along the staff (v); fly: 1.2 m hanging straight down from the staff (u = 0 at the staff), with folds that
   // deepen toward the free edge, swinging out with the wind and the gusts (a flag on a slanted staff mostly hangs)
-  mat.onBeforeCompile = sh => { sh.uniforms.uW = uW;
-    sh.vertexShader = `uniform vec4 uW; attribute vec4 aF; attribute vec3 aD;\n` + sh.vertexShader
-      .replace('#include <beginnormal_vertex>', `float t = uW.x, gst = clamp(uW.w, 0.0, 1.0), u = aF.x, v = aF.y;
+  mat.onBeforeCompile = sh => { sh.uniforms.uW = uW; sh.uniforms.uWF = uW.fold;
+    sh.vertexShader = `uniform vec4 uW; uniform float uWF; attribute vec4 aF; attribute vec3 aD;\n` + sh.vertexShader
+      .replace('#include <beginnormal_vertex>', `float t = uW.x, gst = clamp(uW.w, 0.0, 1.35), u = aF.x, v = aF.y;
         vec3 down = vec3(0.0, -1.0, 0.0), hor = normalize(cross(aD, down)), wind = vec3(uW.y, 0.0, uW.z);
         float swing = (0.15 + 0.5 * gst) * (0.6 + 0.4 * sin(t * 0.9 + aF.z)) * sign(dot(hor, wind));
-        float fold = 0.06 * u * sin(v * 11.0 + u * 3.0 - t * (2.5 + 3.0 * gst) + aF.z) * (0.4 + gst);
+        float fold = 0.06 * u * sin(v * 11.0 + u * 3.0 - uWF + aF.z) * (0.4 + gst);
         vec3 hang = normalize(down + hor * swing);
         vec3 fO = aD * (0.8 * (1.0 - v)) + hang * (1.2 * u) + hor * fold;   // 2:3, the hoist (0.8 m) on the staff
         vec3 objectNormal = normalize(hor + down * 0.0 + aD * 0.0 - hang * fold * 3.0);`)
       .replace('#include <begin_vertex>', 'vec3 transformed = position + fO;'); };
-  mat.customProgramCacheKey = () => 'mairieflags1';
+  mat.customProgramCacheKey = () => 'mairieflags2';
   const cloth = new THREE.Mesh(geo, mat); cloth.frustumCulled = false; cloth.receiveShadow = true; cloth.castShadow = true; G.add(cloth);
   // the notice board on the pier beside the door: oak frame, glass door with a lock, cork, notices
   const nb = text(160, 200, g => { g.fillStyle = '#a57b4c'; g.fillRect(0, 0, 160, 200); for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(70,45,20,${Math.random() * 0.3})`; g.fillRect(Math.random() * 160, Math.random() * 200, 1, 1); }

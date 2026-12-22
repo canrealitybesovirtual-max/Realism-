@@ -110,33 +110,44 @@ export function makeGargoyles(THREE, scene, M, uvOf, TILE, groundAt) {
     const mo = v.set(...MOUTH).applyMatrix4(m).toArray(), out = [g.d[0], g.d[1]];
     mouths.push({ p: mo, d: out, g: groundAt ? groundAt(mo[0] + out[0] * 2.2, mo[2] + out[1] * 2.2) : 0 });
   }
+  // where each arc really ends: the stone or tiles it meets first (the tower's east corners throw over the aisle roofs), for
+  // four strengths of the flow (LV, m/s out of the mouth), as heights: aLand
+  const LV = [1.4, 1.9, 2.4, 2.9];
+  { const near = mouths.map(() => []), A = new THREE.Vector3(), B = new THREE.Vector3(), Cc = new THREE.Vector3(), ray = new THREE.Ray(), hit = new THREE.Vector3(), box = new THREE.Box3();
+    scene.updateMatrixWorld(); scene.traverse(q => { if (!q.isMesh || !q.userData.town || (q.material !== M.sandstone && q.material !== M.glaze && q.material !== M.roof && q.material !== M.stone)) return;
+      const ga = q.geometry; ga.boundingBox ?? ga.computeBoundingBox(); box.copy(ga.boundingBox).applyMatrix4(q.matrixWorld); const pa = ga.attributes.position, ix = ga.index, n = ix ? ix.count : pa.count;
+      const mine = mouths.map((mo, i) => i).filter(i => { const mo = mouths[i]; return box.min.x < mo.p[0] + 8 && box.max.x > mo.p[0] - 8 && box.min.z < mo.p[2] + 8 && box.max.z > mo.p[2] - 8; }); if (!mine.length) return;
+      for (let t = 0; t < n; t += 3) { const v3 = [A, B, Cc].map((w, k) => w.fromBufferAttribute(pa, ix ? ix.getX(t + k) : t + k).applyMatrix4(q.matrixWorld)), x0 = Math.min(A.x, B.x, Cc.x), x1 = Math.max(A.x, B.x, Cc.x), z0 = Math.min(A.z, B.z, Cc.z), z1 = Math.max(A.z, B.z, Cc.z);
+        for (const i of mine) { const mo = mouths[i], ex = mo.p[0] + mo.d[0] * 8, ez = mo.p[2] + mo.d[1] * 8; if (x1 < Math.min(mo.p[0], ex) - 0.1 || x0 > Math.max(mo.p[0], ex) + 0.1 || z1 < Math.min(mo.p[2], ez) - 0.1 || z0 > Math.max(mo.p[2], ez) + 0.1 || Math.min(A.y, B.y, Cc.y) > mo.p[1]) continue; near[i].push(v3.map(w => w.clone())); } } });
+    mouths.forEach((mo, i) => { mo.land = LV.map(v0 => { for (let t = 0.06; ; t += 0.06) { const at = s => [mo.p[0] + mo.d[0] * v0 * s, mo.p[1] - 4.905 * s * s, mo.p[2] + mo.d[1] * v0 * s], a = at(t), b = at(t + 0.06); if (a[1] < mo.g) return mo.g;
+      ray.origin.set(...a); ray.direction.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]); const l = ray.direction.length(); ray.direction.multiplyScalar(1 / l); let y = -1e9;
+      for (const [p, q, r] of near[i]) if (ray.intersectTriangle(p, q, r, false, hit) && hit.distanceTo(ray.origin) <= l) y = Math.max(y, hit.y); if (y > mo.g + 0.05) return y; } }); }); }
+  const LAND = `attribute vec4 aLand; float landY(float v0) { return v0 < 1.65 ? aLand.x : v0 < 2.15 ? aLand.y : v0 < 2.65 ? aLand.z : aLand.w; }`;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.computeBoundingSphere();
   const mesh = new THREE.Mesh(geo, M.sandstone); mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh);
   // ---------------------------------------------------------------- the water: drops in an arc from each mouth (GPU), splashes where they land
-  const N = 40, dp = [], dd = [], dh = [], di = [];
-  mouths.forEach((mo, j) => { for (let i = 0; i < N; i++) { dp.push(...mo.p); dd.push(mo.d[0], mo.d[1], mo.p[1] - mo.g); di.push(j * 7.31 + i * 0.6180339 % 1, i / N); } });
+  const N = 40, dp = [], dd = [], dl = [], di = [];
+  mouths.forEach((mo, j) => { for (let i = 0; i < N; i++) { dp.push(...mo.p); dd.push(mo.d[0], mo.d[1], mo.p[1] - mo.g); dl.push(...mo.land); di.push(j * 7.31 + i * 0.6180339 % 1, i / N); } });
   const wg = new THREE.BufferGeometry();
-  wg.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3)); wg.setAttribute('aDir', new THREE.Float32BufferAttribute(dd, 3)); wg.setAttribute('aSeed', new THREE.Float32BufferAttribute(di, 2));
+  wg.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3)); wg.setAttribute('aDir', new THREE.Float32BufferAttribute(dd, 3)); wg.setAttribute('aLand', new THREE.Float32BufferAttribute(dl, 4)); wg.setAttribute('aSeed', new THREE.Float32BufferAttribute(di, 2));
   const U = { uTime: { value: 0 }, uFlow: { value: 0 }, uHalfH: { value: 450 }, uLight: { value: 1 } };
   const wmat = new THREE.ShaderMaterial({
     uniforms: U, transparent: true, depthWrite: false,
-    vertexShader: `attribute vec3 aDir; attribute vec2 aSeed; uniform float uTime, uFlow, uHalfH; varying float vA, vS;
+    vertexShader: `attribute vec3 aDir; attribute vec2 aSeed; ${LAND} uniform float uTime, uFlow, uHalfH; varying float vA, vS;
       void main() {
-        float h = aDir.z, T = sqrt(2.0 * h / 9.81) * 1.04, rate = 1.7 + fract(aSeed.x * 3.7) * 0.6;
+        float spread = (fract(aSeed.x * 29.3 + aSeed.y * 3.1) - 0.5), v0 = 1.5 + 0.9 * uFlow + spread * 0.5;                // out of the mouth
+        float h = position.y - landY(v0), T = sqrt(2.0 * h / 9.81), rate = 1.7 + fract(aSeed.x * 3.7) * 0.6;
         float t = fract(uTime * rate / T * 0.5 + aSeed.y) * (T + 0.25);               // the last 0.25 s: the splash
         float on = step(fract(aSeed.x * 13.1 + aSeed.y * 7.7), uFlow);                    // fewer drops as the flow drops to a drip
-        float spread = (fract(aSeed.x * 29.3 + aSeed.y * 3.1) - 0.5);
         vec3 p = position; vS = 0.0;
         if (t < T) {
-          float v0 = 1.5 + 0.9 * uFlow + spread * 0.5;                                    // out of the mouth, falling
           p.x += aDir.x * v0 * t + aDir.y * spread * 0.06 * t; p.z += aDir.y * v0 * t - aDir.x * spread * 0.06 * t; p.y -= 4.905 * t * t;
           vA = 0.75;
         } else {                                                                          // a splash ring rising and falling where it lands
           float s = (t - T) / 0.25, a = fract(aSeed.x * 51.0 + aSeed.y * 9.0) * 6.2832, r = 0.15 + 0.35 * s;
-          float v0 = 1.5 + 0.9 * uFlow + spread * 0.5;
           p.x += aDir.x * v0 * T + cos(a) * r; p.z += aDir.y * v0 * T + sin(a) * r; p.y = position.y - h + 0.02 + 0.6 * s * (1.0 - s);
           vA = 0.6 * (1.0 - s); vS = 1.0;
         }
@@ -150,19 +161,19 @@ export function makeGargoyles(THREE, scene, M, uvOf, TILE, groundAt) {
   });
   const water = new THREE.Points(wg, wmat); water.frustumCulled = false; water.visible = false; scene.add(water);
   // the stream itself: a camera-facing ribbon along the same arc, thick at the mouth, breaking up as it falls
-  const SEG = 28, sp = [], sa = [], sb = [], idx = [];
+  const SEG = 28, sp = [], sa = [], sb = [], sl = [], idx = [];
   mouths.forEach((mo, j) => {
     const base = sp.length / 3;
-    for (let k = 0; k <= SEG; k++) for (const side of [-1, 1]) { sp.push(...mo.p); sa.push(mo.d[0], mo.d[1], mo.p[1] - mo.g); sb.push(k / SEG, side, j * 0.37); }
+    for (let k = 0; k <= SEG; k++) for (const side of [-1, 1]) { sp.push(...mo.p); sa.push(mo.d[0], mo.d[1], mo.p[1] - mo.g); sb.push(k / SEG, side, j * 0.37); sl.push(...mo.land); }
     for (let k = 0; k < SEG; k++) { const a = base + k * 2; idx.push(a, a + 1, a + 3, a, a + 3, a + 2); }
   });
   const sg = new THREE.BufferGeometry();
-  sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); sg.setAttribute('aDir', new THREE.Float32BufferAttribute(sa, 3)); sg.setAttribute('aS', new THREE.Float32BufferAttribute(sb, 3)); sg.setIndex(idx);
+  sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); sg.setAttribute('aDir', new THREE.Float32BufferAttribute(sa, 3)); sg.setAttribute('aS', new THREE.Float32BufferAttribute(sb, 3)); sg.setAttribute('aLand', new THREE.Float32BufferAttribute(sl, 4)); sg.setIndex(idx);
   const smat = new THREE.ShaderMaterial({
     uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: `attribute vec3 aDir; attribute vec3 aS; uniform float uFlow; varying float vT, vU, vSeed;
+    vertexShader: `attribute vec3 aDir; attribute vec3 aS; ${LAND} uniform float uFlow; varying float vT, vU, vSeed;
       void main() {
-        float h = aDir.z, T = sqrt(2.0 * h / 9.81), t = aS.x * T, v0 = 1.5 + 0.9 * uFlow;
+        float v0 = 1.5 + 0.9 * uFlow, h = position.y - landY(v0), T = sqrt(2.0 * h / 9.81), t = aS.x * T;
         vec3 p = position + vec3(aDir.x * v0 * t, -4.905 * t * t, aDir.y * v0 * t);
         vec3 tg = vec3(aDir.x * v0, -9.81 * t, aDir.y * v0);
         vec4 pv = modelViewMatrix * vec4(p, 1.0); vec3 tv = normalize((modelViewMatrix * vec4(tg, 0.0)).xyz);
@@ -188,7 +199,8 @@ export function makeGargoyles(THREE, scene, M, uvOf, TILE, groundAt) {
   const stream = new THREE.Mesh(sg, smat); stream.frustumCulled = false; stream.visible = false; stream.renderOrder = 2; scene.add(stream);
   let flow = 0;
   function update(dt, rain, wet, light = 1, halfH = 450) {
-    const want = rain ? 1 : Math.min(0.35, wet * 0.6);                // after a shower the gutters run on, slowing to a drip
+    const want = rain > 0 ? Math.min(1.35, 0.3 + 1.6 * rain) : Math.min(0.35, wet * 0.6);   // rain: how hard (a drizzle only dribbles off the lips; steady rain throws an arc)
+                   // after a shower the gutters run on, slowing to a drip
     flow += (want - flow) * Math.min(1, dt / (rain ? 6 : 40));
     U.uFlow.value = flow; U.uTime.value += dt; U.uLight.value = light; U.uHalfH.value = halfH; water.visible = flow > 0.01; stream.visible = flow > 0.25;
   }

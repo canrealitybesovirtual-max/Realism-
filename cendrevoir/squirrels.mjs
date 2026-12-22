@@ -32,11 +32,12 @@ export function makeSquirrels(THREE, scene, P, groundAt) {
     const t0 = g[0].p, a = R(i, 1) * 6.28; return { i, g, B, T, x: t0[0] + Math.cos(a) * 2, z: t0[1] + Math.sin(a) * 2, y: 0, st: 'sit', wait: 2 + R(i, 2) * 4, tree: null, h: 0, ang: 0, fwd: [0, -1], ph: 0, tgt: null, t: R(i, 3) * 9 }; });
   const M = new THREE.Matrix4(), MT = new THREE.Matrix4(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), V = new THREE.Vector3(), E = new THREE.Euler(), Q = new THREE.Quaternion(), S = new THREE.Vector3(1, 1, 1);
   const pick = s => { for (let k = 0; k < 12; k++) { const tr = s.g[Math.floor(R(s.t, k) * s.g.length)].p, a = R(k, s.t) * 6.28, r = 0.8 + R(s.t + 1, k) * 3.2, x = tr[0] + Math.cos(a) * r, z = tr[1] + Math.sin(a) * r; if (!blocked(x, z)) return [x, z]; } return [s.x, s.z]; };
-  function update(dt, pos, running) {
+  function update(dt, pos, running, rain = 0) {
     for (const s of sq) {
       s.t += dt; s.wait -= dt;
       const dx = pos.x - s.x, dz = pos.z - s.z, near = Math.hypot(dx, dz) < (running ? 8 : 5) && Math.abs(pos.y - s.y) < 2;   // pos: the player's feet
       if (near && (s.st === 'sit' || s.st === 'hop')) { const tr = byNear(s.x, s.z)[0]; s.tree = tr; s.st = 'flee'; s.away = Math.atan2(-(pos.z - tr.p[1]), -(pos.x - tr.p[0])); }   // the side of the trunk away from you
+      if (rain > 0.2 && s.st === 'sit') { s.tree = byNear(s.x, s.z)[0]; s.st = 'flee'; s.away = R(s.t, 9) * 6.28; s.up = true; }   // up into the crown out of the rain
       if (s.st === 'sit' && s.wait <= 0) { if (R(s.t, 7) < 0.22) { s.tree = s.g[Math.floor(R(s.t, 8) * s.g.length)]; s.st = 'flee'; s.away = R(s.t, 9) * 6.28; s.up = true; } else { s.tgt = pick(s); s.st = 'hop'; } }
       if (s.st === 'hop' || s.st === 'flee') {                       // bounding over the ground to a spot or to the foot of a trunk
         const [tx, tz] = s.st === 'flee' ? [s.tree.p[0] + Math.cos(s.away) * trunkR(0), s.tree.p[1] + Math.sin(s.away) * trunkR(0)] : s.tgt;
@@ -50,7 +51,7 @@ export function makeSquirrels(THREE, scene, P, groundAt) {
       } else if (s.st === 'cling') {                                  // peering round the trunk; keeps on the far side while you move
         const away = Math.atan2(-(pos.z - s.tree.p[1]), -(pos.x - s.tree.p[0])); let da = ((away - s.ang + Math.PI) % 6.283 + 6.283) % 6.283 - Math.PI; s.ang += Math.max(-1.5 * dt, Math.min(1.5 * dt, da));
         if (s.wait <= 0 && !near) { s.st = 'down'; } else if (s.wait <= 0) s.wait = 3;
-      } else if (s.st === 'crown') { if (s.wait <= 0) { s.st = 'down'; s.h = 4.6; } }
+      } else if (s.st === 'crown') { if (s.wait <= 0 && rain < 0.1) { s.st = 'down'; s.h = 4.6; } }
       else if (s.st === 'down') { s.h -= dt * 1.4; if (s.h <= 0.05) { s.st = 'hop'; s.x = s.tree.p[0] + Math.cos(s.ang) * (trunkR(0) + 0.12); s.z = s.tree.p[1] + Math.sin(s.ang) * (trunkR(0) + 0.12); s.tgt = pick(s); } }
       // pose
       const hidden = s.st === 'crown' || (s.h > 3.9 && (s.st === 'climb' || s.st === 'down'));

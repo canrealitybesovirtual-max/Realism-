@@ -82,7 +82,7 @@ export function makeDogs(THREE, scene, P, T, CLUT) {
     add(new THREE.ExtrudeGeometry(back, { depth: 0.025, bevelEnabled: false }), wood, 0, 0.08, -KD / 2);
     add(new THREE.PlaneGeometry(0.32, 0.5), dark, 0, 0.36, KD / 2 - 0.03);                       // the dark inside through the door
     const sl = Math.hypot(KW / 2 + 0.06, 0.28) + 0.02, pitch = Math.atan2(0.28, KW / 2);
-    for (const sx of [-1, 1]) { const r = add(new THREE.BoxGeometry(sl, 0.03, KD + 0.14), felt, sx * (KW / 4 + 0.02), 0.08 + KH + 0.14 + 0.01, 0); r.rotation.z = -sx * pitch; }
+    for (const sx of [-1, 1]) { const r = add(new THREE.BoxGeometry(sl, 0.03, KD + 0.14), felt, sx * (KW / 4 + 0.02), 0.08 + KH + 0.14 + 0.01, 0); r.rotation.z = -sx * pitch; r.userData.cover = 1; }
     for (let k = 0; k < 6; k++) add(new THREE.BoxGeometry(KW + 0.002, 0.004, 0.006), new THREE.MeshLambertMaterial({ color: 0x5e4530 }), 0, 0.15 + k * 0.1, KD / 2 + 0.001);   // plank joints
     const NC = document.createElement('canvas'); NC.width = 64; NC.height = 16; const n = NC.getContext('2d'); n.fillStyle = '#c8a878'; n.fillRect(0, 0, 64, 16); n.fillStyle = '#3a2414'; n.font = 'bold 12px Georgia, serif'; n.textAlign = 'center'; n.fillText('BARON', 32, 13);
     const nt = new THREE.CanvasTexture(NC); nt.colorSpace = THREE.SRGBColorSpace; add(new THREE.PlaneGeometry(0.26, 0.065), new THREE.MeshLambertMaterial({ map: nt }), 0, 0.08 + KH + 0.08, KD / 2 + 0.003);
@@ -92,19 +92,26 @@ export function makeDogs(THREE, scene, P, T, CLUT) {
     add(new THREE.TorusGeometry(0.035, 0.007, 4, 10), new THREE.MeshLambertMaterial({ color: 0x2a2a2a }), KW / 2 + 0.005, 0.3, KD / 2 - 0.15).rotation.y = Math.PI / 2;   // the ring for the chain
     const dg = yardDog(); dg.G.position.set(0.15, 0, KD / 2 + 0.75); dg.G.rotation.y = Math.PI; K.add(dg.G);   // lying in front of the door, facing the court
     // the chain from the ring to the collar, slack on the ground (links instanced along a sagging path)
-    const a = new THREE.Vector3(KW / 2 + 0.01, 0.3, KD / 2 - 0.15), b = new THREE.Vector3(0.15, 0.24, KD / 2 + 0.75 + 0.33), pts = [];
-    for (let i = 0; i <= 40; i++) { const t = i / 40, p = a.clone().lerp(b, t); p.y = Math.max(0.012, p.y - Math.sin(Math.PI * t) * 0.32); p.x += Math.sin(t * 9) * 0.06 * Math.sin(Math.PI * t); pts.push(p); }
+    const a = new THREE.Vector3(KW / 2 + 0.01, 0.3, KD / 2 - 0.15), pts = [];
     const L = new THREE.InstancedMesh(new THREE.TorusGeometry(0.014, 0.004, 3, 6).scale(1.5, 1, 1), new THREE.MeshLambertMaterial({ color: 0x333336 }), 40), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0), one = new THREE.Vector3(1, 1, 1);
-    for (let i = 0; i < 40; i++) { const d = pts[i + 1].clone().sub(pts[i]).normalize(); q.setFromUnitVectors(X, d); if (i % 2) q.multiply(new THREE.Quaternion().setFromAxisAngle(X, Math.PI / 2)); L.setMatrixAt(i, m4.compose(pts[i].clone().lerp(pts[i + 1], 0.5), q, one)); }
+    // from the ring (a) round to b; the slack lies out on the setts when he is in his kennel
+    const lay = (b, bow) => { pts.length = 0; for (let i = 0; i <= 40; i++) { const t = i / 40, p = a.clone().lerp(b, t), s = Math.sin(Math.PI * t); p.y = Math.max(0.012, p.y - Math.sqrt(s) * 0.36); p.x += Math.sin(t * 9) * 0.06 * s; p.z += bow * s; pts.push(p); }
+      for (let i = 0; i < 40; i++) { const d = pts[i + 1].clone().sub(pts[i]).normalize(); q.setFromUnitVectors(X, d); if (i % 2) q.multiply(new THREE.Quaternion().setFromAxisAngle(X, Math.PI / 2)); L.setMatrixAt(i, m4.compose(pts[i].clone().lerp(pts[i + 1], 0.5), q, one)); }
+      L.instanceMatrix.needsUpdate = true; L.computeBoundingSphere(); };
     K.add(L);
     K.updateMatrixWorld(true); const w = new THREE.Vector3(); dg.G.getWorldPosition(w);
-    dogs.push({ ...dg, x: w.x, z: w.z, y: y0, look: 0, wag: 0, ph: 0.4, rest: -0.55, K });
+    const D = { ...dg, x: w.x, z: w.z, y: y0, look: 0, wag: 0, ph: 0.4, rest: -0.55, K };
+    // in the rain he lies in his kennel with only his head out of the door
+    D.shelter = inn => { dg.G.position.set(inn ? 0 : 0.15, inn ? 0.08 : 0, inn ? KD / 2 - 0.4 : KD / 2 + 0.75); lay(inn ? new THREE.Vector3(0.1, 0.2, KD / 2 - 0.02) : new THREE.Vector3(0.15, 0.24, KD / 2 + 1.08), inn ? 0.45 : 0); K.updateMatrixWorld(true); dg.G.getWorldPosition(w); D.x = w.x; D.z = w.z; };
+    dogs.push(D); D.shelter(false);
     dg.H.rotation.x = -0.55; }
   // ------------------------------------------------ alive: breathing; head up and turned to you when near; the tail
   const tmp = new THREE.Vector3();
-  function update(dt, pos) {
+  function update(dt, pos, rain = 0) {
     for (const d of dogs) { d.t = (d.t ?? 0) + dt;
-      const dist = Math.hypot(pos.x - d.x, pos.z - d.z), close = dist < (d.kind === 'side' ? 4 : 7) && Math.abs(pos.y - d.y) < 1.5;   // pos: the player's feet
+      const dist = Math.hypot(pos.x - d.x, pos.z - d.z), inn = rain > 0.05; if (inn !== !!d.inn && dist > 14) { d.inn = inn; if (d.shelter) d.shelter(inn); else d.G.visible = !inn; }   // out of the rain while you are not by: the spaniel is let in, the yard dog goes into his kennel
+      if (!d.G.visible) continue;
+      const close = dist < (d.kind === 'side' ? 4 : 7) && Math.abs(pos.y - d.y) < 1.5;   // pos: the player's feet
       d.look += ((close ? 1 : 0) - d.look) * Math.min(1, dt * (close ? 2.2 : 0.5));
       const br = Math.sin(d.t * (d.kind === 'side' ? 1.5 : 1.8) + d.ph);              // a sleeping dog breathes slowly, 14-17 a minute
       d.G.userData.chest.scale.set(1 + br * 0.025 * (d.kind === 'side' ? 1 : 0.6), 1 + br * 0.02, 1);
