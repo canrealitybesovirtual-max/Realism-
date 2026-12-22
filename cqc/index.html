@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.15</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.16</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2227,7 +2227,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.15</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.16</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -6533,6 +6533,11 @@ renderer.domElement.addEventListener('webglcontextrestored', () => {
   clearTimeout(GLR.t); if (GLR.el) GLR.el.style.display = 'none';
   try { scene.traverse((o) => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; for (const m of ms) { m.needsUpdate = true; for (const k in m) { const v = m[k]; if (v && v.isTexture) v.needsUpdate = true; } } }); } catch (er) { /* best effort */ }
   try { dirtyShadows(); } catch (er) { /* not yet */ }
+  setTimeout(() => {                                              // 4.16: captured reflections were lost with the context: made again
+    try { if (MENV.tex) metalEnvBake(true); } catch (er) { /* */ }
+    try { if (BAY.env && BAY.env !== 'off') BAY.env = null; } catch (er) { /* */ }
+    try { if (BV.scene && BV.scene.environment) BV.scene.environment = bvStudioEnv(); if (CL.scene) CL.scene.environment = bvStudioEnv(); } catch (er) { /* */ }
+  }, 0);
 });
 renderer.domElement.addEventListener('webglcontextlost', () => { BOOT.lost++; bootSave(BOOT.stage, BOOT.pct); console.warn('[start] the graphics context was lost during: ' + BOOT.stage); });   // step 40
 maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), LITE.on && !IS_HEADSET ? 4 : 8);   // VR sharpness pass: headset 8 (was 4): floors / walls at a grazing angle   // PERF: lite = 4   // higher costs Quest bandwidth for no visible gain
@@ -12137,10 +12142,10 @@ function stlTick(room, dt) {
   const R = T.rackBar;
   if (T.rackUp <= 0 && T.rack.every((D) => D.down && D.a > 1.25 && Math.abs(D.w) < 0.5)) { T.rackT += dt; if (T.rackT > 1.5) { T.rackT = 0; T.rackUp = 1; } }
   if (T.rackUp > 0) {
-    T.rackUp = Math.min(2, T.rackUp + dt / 0.55);
+    const up0 = T.rackUp; T.rackUp = Math.min(2, T.rackUp + dt / 0.55);
     const u = T.rackUp <= 1.5 ? (T.rackUp - 1) / 0.5 : 1 - (T.rackUp - 1.5) / 0.5, e = u * u * (3 - 2 * u);   // bar up over 0.25 s, plates lifted, bar back down
     R.a = 1.25 * e;
-    for (const D of T.rack) if (D.down) { D.a = Math.min(D.a, 1.32 - 1.26 * e); D.w = 0; if (e > 0.98) { D.down = false; D.a = 0.06; } }
+    for (const D of T.rack) if (D.down) { D.a = Math.min(D.a, 1.32 - 1.26 * e); D.w = 0; if (e > 0.98 || (up0 < 1.5 && T.rackUp >= 1.5)) { D.down = false; D.a = 0.06; } }
     if (T.rackUp >= 2) { T.rackUp = 0; R.a = 0; stlClank(T.rack[2].pl.node, 0.08); }
   }
   stlPose(T);
@@ -13973,7 +13978,7 @@ function updateStreaming() {
       // degrees open, the swap waited forever and the safe room never came back.
       // Now it only waits while the old room is really in front of the camera.
       const blocked = old === stream.current || (old.door && old.door.holder) ||
-        ((old.visible || old.doorGroup.visible) && roomInView(old));
+        ((old.visible || old.doorGroup.visible) && roomInView(old)) || rfOutOf(old, true);
       if (blocked) {
         const now = performance.now() / 1000;
         if (swapWait.slot !== r.slot) { swapWait.slot = r.slot; swapWait.since = now; swapWait.logged = false; }
@@ -14055,6 +14060,8 @@ function rwSeeInto(cur, r) {
   const A = anchor(Math.min(cur.slot, r.slot));
   return Math.hypot(A.x - _sh.x, A.y - _sh.z) < RWSEE.d;
 }
+// 4.16: a reinforcement (or his body) still on the far side of the doorway belongs to the room behind it: that room stays drawn.
+function rfOutOf(r, seen) { const L = r.enemies; if (L) for (let i = 0; i < L.length; i++) { const m = L[i]; if (m.rf && m.rf.out && (!seen || !enemyOffscreen(m))) return true; } return false; }
 function updateVisibility() {
   const c = stream.current.slot;
   headWorld(_sh);
@@ -14062,14 +14069,16 @@ function updateVisibility() {
   const RA = roomsArr();
   for (let i = 0; i < RA.length; i++) {
     const r = RA[i];
+    let rfo = false;
     let vis = r.active && r.slot - c <= CONFIG.stream.ahead && c - r.slot <= Math.max(CONFIG.stream.behind, CONFIG.stream.safeBehind);
     if (vis && r.slot !== c) {
       for (let s = Math.min(c, r.slot); s < Math.max(c, r.slot); s++) if (!doorOpen(s)) { vis = false; break; }
       if (!vis && RWSEE.on && Math.abs(r.slot - c) === 1 && rwSeeInto(stream.current, r)) vis = true;
       if (!vis && rwinPair(stream.current, r)) vis = true;                // 3.11: through the range window   // a hole shot through the wall between you: the room behind it is drawn (and lit)
+      if (!vis && Math.abs(r.slot - c) === 1 && rfOutOf(r)) { vis = true; rfo = true; }
     }
     if (vis !== r.visible) { r.visible = vis; r.group.visible = vis; dirtyShadows(); if (vis) { dynresHint(24); PACE.revealUntil = performance.now() / 1000 + CONFIG.pace.revealWindow; } }   // step 52   // step 37: a room coming into view
-    if (vis && Math.abs(r.slot - c) === 1) {
+    if (vis && !rfo && Math.abs(r.slot - c) === 1) {
       const A = anchor(Math.min(c, r.slot)), dd = Math.hypot(A.x - _sh.x, A.y - _sh.z);
       if (dd < best) { best = dd; portal = r; }
     }
@@ -14230,7 +14239,7 @@ function portalCullBegin(cam) {
       if (!pcSeen(PCULL.sph) && !pcSphInWall(PCULL.sph)) pcHide(p.root);
     }
     if (!shadowsNow) for (const e of ENEMY.list) {                          // the men there (they cast shadows: only between map redraws)
-      if (e.room !== r || !e.root || !e.root.visible || e.net || e.puppet) continue;
+      if (e.room !== r || !e.root || !e.root.visible || e.net || e.puppet || (e.rf && e.rf.out)) continue;
       if (e._pcL === undefined || (e._pcLT || 0) < performance.now() - 5000) { e._pcL = pcHasLight(e.root); e._pcLT = performance.now(); }
       if (e._pcL) continue;
       PCULL.stat.tested++;
@@ -15550,16 +15559,18 @@ function metalEnvMat(m) {
   MENV.done.add(m); m.envMap = MENV.tex; m.envMapIntensity = MENV.k; m.needsUpdate = true;
 }
 function metalEnvRoot(root) { if (MENV && MENV.tex && root) root.traverse((o) => { if (o.isMesh && o.material) { if (Array.isArray(o.material)) o.material.forEach(metalEnvMat); else metalEnvMat(o.material); } }); }
-function metalEnvBake() {
-  if (!MENV.on || MENV.tex) return;
+function metalEnvBake(again) {                                     // again (4.16): after a lost graphics context came back
+  if (!MENV.on || (MENV.tex && !again)) return;
   try {
-    const safe = [...stream.rooms.values()].find((r) => r.kind === 'safe') || stream.current; if (!safe) return;
+    const safe = (again && stream.current) || [...stream.rooms.values()].find((r) => r.kind === 'safe') || stream.current; if (!safe) return;
     const rt = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }), cam = new THREE.CubeCamera(0.05, 30, rt);
     cam.position.set(safe.origin.x, safe.origin.y + 1.5, safe.origin.z); cam.updateMatrixWorld(true);
     const fl = flashlight.intensity; flashlight.intensity = 0;
     const xrOn = renderer.xr.enabled; renderer.xr.enabled = false;
     try { cam.update(renderer, scene); } finally { flashlight.intensity = fl; renderer.xr.enabled = xrOn; }
-    MENV.tex = pmrem.fromCubemap(rt.texture).texture; rt.dispose();
+    const t = pmrem.fromCubemap(rt.texture).texture; rt.dispose();
+    if (MENV.tex) { const P = renderer.properties; Object.assign(P.get(MENV.tex), { __webglTexture: P.get(t).__webglTexture, __webglInit: true }); MENV.keep = t; }   // every material holding the old one shows the new picture
+    else MENV.tex = t;
     for (const p of props) if (p.item) metalEnvRoot(p.root);
   } catch (e) { console.warn('metal env: not captured', e); MENV.on = false; }
 }
@@ -16724,8 +16735,8 @@ function mobDrawForShot() {
 // Swap: the other slot's gun, or the rifle if your hands are empty.
 function mobSwap() {
   const g = gunOf(deskHand), cur = g ? slotFor(g) : null;
-  const has = (slot) => props.some((p) => p.item && p.item.kind === 'gun' && p.item.slot === slot);
-  deskSlot(cur === 'chest' ? 'hip' : cur === 'hip' ? 'chest' : has('chest') ? 'chest' : 'hip');
+  const has = (slot) => props.some((p) => p.item && p.item.kind === 'gun' && (p.item.slot === slot || (slot === 'hip' && p.item.slot === 'leg')));
+  deskSlot(cur === 'chest' ? 'hip' : cur ? (has('chest') || !has('hip') ? 'chest' : 'hip') : has('chest') ? 'chest' : 'hip');
   syncButtons();
 }
 // Grenade: press to draw and pull the pin, drag to aim (the camera follows), let go to throw. Released
@@ -16831,6 +16842,10 @@ window.addEventListener('keyup', (e) => {
   if (e.code === 'CapsLock' && IS_MAC_KB && !renderer.xr.isPresenting) stance.crouchOn = !stance.crouchOn;   // step 89: macOS sends Caps Lock off as a keyup only
 });
 window.addEventListener('blur', () => { DESK_ADS.key = DESK_ADS.mouse = false; deskAdsSync(); voxKey(false); });   // step 89: a missed keyup never leaves you stuck aiming
+window.addEventListener('blur', () => {   // 4.16: Alt-Tab or a system dialog takes the keyup / mouseup: nothing stays held (walking, firing, a door, the C4 key)
+  try { keys.clear(); if (MOB.sprint || stick.auto) keys.add('ShiftLeft'); deskInput.fire = false; DOORUSE.mouse = false; } catch (e) { /* still loading */ }
+  try { C4.kDown = false; C4.kHold = false; } catch (e) { /* still loading */ }
+});
 /* ============================================================================
  *  XBOX / GAMEPAD (computer play; Edge on Xbox, or any pad on a PC; ?pad=off)
  *  Edge on Xbox drives a mouse cursor with the pad unless the page asks for raw input:
@@ -16855,8 +16870,8 @@ function padKey(code, down, shift = false) {
   window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, shiftKey: shift, bubbles: true }));
 }
 function padSwap() {
-  const held = gunOf(deskHand), has = (n) => props.some((p) => p.item && p.item.kind === 'gun' && p.item.slot === n);
-  if (held) { const o = slotFor(held) === 'hip' ? 'chest' : 'hip'; deskSlot(has(o) ? o : slotFor(held)); }
+  const held = gunOf(deskHand), has = (n) => props.some((p) => p.item && p.item.kind === 'gun' && (p.item.slot === n || (n === 'hip' && p.item.slot === 'leg')));
+  if (held) { const own = slotFor(held) === 'chest' ? 'chest' : 'hip', o = own === 'hip' ? 'chest' : 'hip'; deskSlot(has(o) ? o : own); }
   else deskSlot(has('chest') ? 'chest' : 'hip');
 }
 const _padSL = [0, 0], _padSR = [0, 0];              // padStick's results (read at once by padPoll; no arrays per frame)
@@ -16878,15 +16893,24 @@ function padRelease() {                             // pad gone / paused: nothin
   if (PAD.ads) { PAD.ads = false; DESK_ADS.pad = false; deskAdsSync(); }
   PAD.lx = PAD.ly = 0; PAD.run = false; PAD.prev.length = 0; PAD.downAt.length = 0;
 }
+// 4.16: a menu or the class picker has the pad: no shot or aim stays held, and a button let go meanwhile sends its key up.
+function padMenuHold(B) {
+  if (PAD.fire) { PAD.fire = false; deskInput.fire = false; DOORUSE.mouse = false; }
+  if (PAD.ads) { PAD.ads = false; DESK_ADS.pad = false; deskAdsSync(); }
+  PAD.run = false; PAD.lx = PAD.ly = 0;
+  for (const b in PAD.held) if (PAD.held[b] && !(B[b] && B[b].pressed)) { PAD.held[b] = false; const m = PAD.map[b]; if (typeof m === 'string') padKey(m, false); }
+  try { if (UB && UB.padRB === -2 && !(B[5] && B[5].pressed)) { UB.padRB = -1; padKey('Digit3', false); } } catch (e) { /* not ready */ }
+  try { if (MIC.pad && !(B[14] && B[14].pressed)) { MIC.pad = false; voxApply(false); } } catch (e) { /* not ready */ }
+}
 function padPoll(dt) {
   if (!PAD.on || renderer.xr.isPresenting || !navigator.getGamepads) { if (PAD.active) { padRelease(); PAD.active = false; } return; }
   let gp = null; const all = navigator.getGamepads();
   for (let i = 0; i < all.length; i++) { const g = all[i]; if (g && g.connected && g.mapping === 'standard') { gp = g; break; } }
   if (!gp) for (let i = 0; i < all.length; i++) if (all[i] && all[i].connected) { gp = all[i]; break; }
-  if (gp && gameStarted) { try { if (clPadPoll(gp)) return; } catch (e) { /* not ready */ } }   // classes: the picker has the pad
+  if (gp && gameStarted) { try { if (clPadPoll(gp)) { if (PAD.active) padMenuHold(gp.buttons); return; } } catch (e) { /* not ready */ } }   // classes: the picker has the pad
   const menu = document.body.classList.contains('modOpen') || !gameStarted;
   if (!gp || menu) {
-    if (gp && menu && gameStarted) padMenu(gp);
+    if (gp && menu && gameStarted) { if (PAD.active) padMenuHold(gp.buttons); padMenu(gp); }
     if (PAD.active && !gp) { padRelease(); PAD.active = false; } else if (menu) { PAD.lx = PAD.ly = 0; }
     return;
   }
@@ -18197,7 +18221,7 @@ function netRemoteShot(m) {
   NET.avShotAt = performance.now();
   if (e && !e.dead && e.gun && !m.sup) {
     flashBurst(e.gun, e.gun.def);
-    if (e.gun.def.flashLight > 0) { pool.muzzle.position.copy(o).addScaledVector(d, 0.5); pool.muzzleI = e.gun.def.flashLight; pool.muzzle.intensity = pool.muzzleI; pool.muzzleT = pool.muzzleT0 = 0.045; }
+    if (e.gun.def.flashLight > 0) { pool.muzzle.position.copy(o).addScaledVector(d, 0.5); pool.muzzle.color.setRGB(1, 0.4 + Math.random() * 0.1, 0.11 + Math.random() * 0.06); pool.muzzleI = e.gun.def.flashLight; pool.muzzle.intensity = pool.muzzleI; pool.muzzleT = pool.muzzleT0 = 0.045; }
     e.recoilV += 0.6;
   }
   if (e && !e.dead && e.gun) {
@@ -19035,7 +19059,7 @@ function netEnShot(e, o, d, tr = false) {
 function netEsRx(m) {
   const e = NET.pup.get(m.i); if (!e || e.dead || !e.room || !e.room.active) return;
   const r = e.room, f = rF(r), o = NET._p.set(rWX(r, m.o[0]), r.origin.y + m.o[1], rWZ(r, m.o[2])), d = NET._d.set(m.d[0] * f, m.d[1], m.d[2] * f).normalize();
-  if (e.gun) { flashBurst(e.gun, e.gun.def); if (e.gun.def.flashLight > 0) { pool.muzzle.position.copy(o).addScaledVector(d, 0.5); pool.muzzleI = e.gun.def.flashLight; pool.muzzle.intensity = pool.muzzleI; pool.muzzleT = pool.muzzleT0 = 0.045; } e.recoilV += (e.w && e.w.recoil) || 0.6; }
+  if (e.gun) { flashBurst(e.gun, e.gun.def); if (e.gun.def.flashLight > 0) { pool.muzzle.position.copy(o).addScaledVector(d, 0.5); pool.muzzle.color.setRGB(1, 0.4 + Math.random() * 0.1, 0.11 + Math.random() * 0.06); pool.muzzleI = e.gun.def.flashLight; pool.muzzle.intensity = pool.muzzleI; pool.muzzleT = pool.muzzleT0 = 0.045; } e.recoilV += (e.w && e.w.recoil) || 0.6; }
   const W = e.w, SP = eShotSpec(e), hg = m.n === 1 && typeof m.gt === 'string' && WEAPON_DEFS[m.gt] ? m.gt : null, gun = hg || SP.gun || 'smg', def = hg ? WEAPON_DEFS[hg] : e.gun ? SP.def || e.gun.def : WEAPON_DEFS.smg, n = Math.max(1, Math.min(12, (m.n || SP.n) | 0)), SPR = hg ? ENEMY_LOADOUTS.smg.spread : SP.spread;   // EGV: his loadout's round, as on the host (3.95: or the rifle he holds)
   if (m.tr && TRC_SIM && CONFIG.tracer.guns[gun]) { TRC.arm = 1; TRC.key = CONFIG.tracer.guns[gun]; TRC.his = true; }
   try {
@@ -20743,6 +20767,7 @@ function updateDesktopMove(dt) {
   let speed = keys.has('ShiftLeft') || keys.has('ShiftRight') || PAD.run ? CONFIG.player.fast : CONFIG.player.walk;
   speed *= 1 - (1 - CONFIG.player.crouchK) * stance.crouch;   // step 6: crouched walking is slow (the headset's factor too)
   if (emoFreeCam()) { const fi = C3.fi; fi.f = f; fi.s = s; fi.run = speed > CONFIG.player.walk * 1.05; f = s = 0; }   // EMOTES free camera: the input moves the third-person camera, not you
+  if (playerState.dead) f = s = 0;                                 // 4.16: down: no walking on to the safe room
   locomote(dt, f, s, look.yaw, speed);
 }
 
@@ -25984,7 +26009,7 @@ function c4Surface(o, d, maxT) {
   if (n.dot(d) > 0) n.negate();
   const room = door ? door.room : (info && info.cpx ? CPX.room : (info && info.room)) || roomContaining(P.x, P.z, 0.1, P.y);   // ZOMBIE COMPLEX: sticks to its walls
   if (!room || !room.group) return null;
-  return { p: P, n, t, door, room };
+  return { p: P, n, t, door, room, h: door ? null : hit.collider.handle };
 }
 function c4DeskPlace(quiet) {
   if (renderer.xr.isPresenting || playerState.dead) return false;
@@ -25994,7 +26019,7 @@ function c4DeskPlace(quiet) {
   if ((inv.c4 || 0) <= 0) { if (!quiet) toast('No breaching charges left. Restock in the safe room'); return false; }
   inv.c4--; panel.dirty = true;
   const p = c4Create('c4'); p.item.c4mine = true;
-  c4Stick(p, S.p, S.n, S.door, S.room, camera.getWorldDirection(new THREE.Vector3()));
+  c4Stick(p, S.p, S.n, S.door, S.room, camera.getWorldDirection(new THREE.Vector3())); p.item.c4col = S.h;
   c4NetPlace(p);
   sfx('pouch');
   toast(`Charge placed (${inv.c4} left). Step back and ${PAD.active ? 'hold D-pad down' : 'hold 8'} to fire`, 2600);   // 8 fires (6 is the launcher)
@@ -26278,7 +26303,14 @@ function c4Tick(dt, now) {
     const p = C4.list[i], it = p.item;
     if (!p.inWorld || p.removing) { C4.list.splice(i, 1); if (it.c4stuck && !it.c4gone) c4NetTake(p); continue; }
     if (p.holders.length) { if (it.c4stuck) { it.c4stuck = false; it.c4anchor = null; c4NetTake(p); } C4.list.splice(i, 1); continue; }
-    if (it.c4stuck) c4Pose(p);
+    if (it.c4stuck) {
+      if (it.c4col != null && !world.getCollider(it.c4col)) {      // 4.16: what it was on is gone (a broken crate): onto the surface below, not in mid-air
+        it.c4col = null;
+        const S = c4Surface(p.root.position.clone(), new THREE.Vector3(0, -1, 0), 4);
+        if (S && !(S.door && S.door.blown)) { c4NetTake(p); c4Stick(p, S.p, S.n, S.door, S.room); it.c4col = S.h; c4NetPlace(p); }
+      }
+      c4Pose(p);
+    }
   }
   if (C4.mats) C4.mats.led.emissiveIntensity = C4.list.length && (now * 1.5) % 1 < 0.12 ? 3 : 0;   // the receivers blink while armed on a surface
   for (const h of vrHands) {                                       // VR: a charge pressed against something sticks; the firing device's trigger
@@ -26292,7 +26324,7 @@ function c4Tick(dt, now) {
       if (S && S.t < 0.046 && S.n.dot(C4.n) < -0.55 && !(S.door && S.door.blown)) {
         freeForget(h, it); h.prop = null; h.role = null; p.holders.length = 0;
         it.c4mine = true;
-        c4Stick(p, S.p, S.n, S.door, S.room, C4.x.set(1, 0, 0).transformDirection(p.root.matrixWorld).clone());
+        c4Stick(p, S.p, S.n, S.door, S.room, C4.x.set(1, 0, 0).transformDirection(p.root.matrixWorld).clone()); it.c4col = S.h;
         c4NetPlace(p); pulse(h, 0.7, 40);
       }
       continue;
@@ -28129,6 +28161,7 @@ function dropItem(p, vel) {
   p.collider.setCollisionGroups(COLL.held);
   p.restoreAt = performance.now() / 1000 + 0.35;
   p.spawnRoom = stream.current || p.spawnRoom;
+  { const P = p.root.position; if (p.spawn && roomContaining(P.x, P.z, 0, P.y)) { p.spawn.pos = [P.x, P.y, P.z]; p.spawn.quat.copy(p.root.quaternion); } }   // 4.16: R / the safety net bring it back to where it was let go, not to a room that is gone
   setCast(p.root, true);
 }
 function itemRelease(hand, vel) {
@@ -28342,8 +28375,14 @@ function flipCatch(hand, p) {
 function deskSlot(slotName) {
   if (emoBusy()) return;                                           // emote gun fix: 1 / 2 never stow your gun mid-emote
   const held = gunOf(deskHand);
-  const want = props.find((p) => p.item && p.item.kind === 'gun' && p.item.slot === slotName);
-  if (held && slotFor(held) === slotName) { stowGun(held); return; }
+  const at = (n) => props.find((p) => p.item && p.item.kind === 'gun' && p.item.slot === n);
+  const leg = slotName === 'hip' ? at('leg') : null, want = at(slotName) || leg;   // 4.16: 1 also reaches the second pistol (drop-leg holster)
+  if (held && slotFor(held) === slotName) {
+    if (slotTaken(slotName)) { toast('Both slots are full. Drop it with E'); return; }
+    stowGun(held);
+    if (leg) { grab(deskHand, leg.item.prop, true); syncButtons(); }
+    return;
+  }
   if (held) { if (!slotTaken(slotFor(held))) stowGun(held); else { toast('Both slots are full. Drop it with E'); return; } }
   if (want) { grab(deskHand, want.item.prop, true); syncButtons(); }
   else toast(slotName === 'hip' ? 'No pistol in the holster' : 'Nothing on the sling');
@@ -28415,6 +28454,7 @@ function finishRack(g) {
 function rackEnd(g) { if (g.racked) finishRack(g); }
 function slideRelease(g) {
   if (!g.slideLocked) return;
+  if (g.rack && g.racked) { g.slideLocked = false; return; }        // 4.16: a hand holds the slide back: it goes home and chambers when let go (finishRack), not twice
   g.slideLocked = false;
   if (!chamberFromMag(g) && g.mag && g.mag.item.rounds === 0) g.slideLocked = true;
   if (!g.slideLocked) mechPulse(g.primary, 0.7, 26);   // step 87: only when it really slams home
@@ -28447,6 +28487,7 @@ function gunTouched(hand) { const p = hand && hand.prop; return p && p.item && p
 function gunButtonA(g) { if (MPB.on && g.mag) { const ph = vrHands.find((h) => h.magPinch && h.magPinch.g === g); if (ph) { g.thumbCatchUntil = performance.now() / 1000 + 0.3; mechPulse(g.primary, 0.28, 12); mpbTake(g, ph); return; } } if (g.def.magType && g.mag) { g.thumbCatchUntil = performance.now() / 1000 + 0.3; mechPulse(g.primary, 0.28, 12); ejectMag(g, 1.1); } }   // magazine release (step 59.2: thumb shown on the catch)
 function gunButtonB(g) { if (g.def.cls === 'pistol' || (g.slideLocked && !g.def.manual)) slideRelease(g); else if (g.def.cls === 'smg') cycleSelector(g); }   // polish 3: a locked-open M4 / MPX: the bolt catch
 function canFire(g) {
+  if (playerState.dead) return false;                              // 4.16
   if (g.free && g.free.primary && !g.free.onGrip) return false;   // step 65: your finger is not at the trigger
   if (g.mode === 'safe') return false;
   if (g.def.action === 'pump') return g.chamber === 'live' && g.pump < 0.003;
@@ -29574,7 +29615,7 @@ function brassSpawned(P, e, g, type) {
   if (!BRASS.on) return;
   const c = type === 'hull' ? 5 : brassCalOf(g), C = BRASS_CAL[c];
   e.cal = c; e.t0 = performance.now() / 1000;
-  if (g && g.type) { BRASS.bin[c]++; BRASS.binDirty = true; BRASS.autoSave = true; }   // your case goes straight to the safe-room bin
+  if (g && g.type && !g.egv && !(NET.av && g === NET.av.gun)) { BRASS.bin[c]++; BRASS.binDirty = true; BRASS.autoSave = true; }   // your case goes straight to the safe-room bin
   if (C.hull) return;
   e.bx = C.rb / P.r; e.by = C.L / (2 * P.hh);
   if (e.bcal === c) return;
@@ -30331,7 +30372,7 @@ function updateGun(g, dt, now) {
 
   // --- Trigger ---
   let pull = 0;
-  if (g.primary) {
+  if (g.primary && !playerState.dead) {
     if (g.primary.ctrl) { const gp = g.primary.ctrl.userData.gamepad; const b = gp && gp.buttons[0]; pull = b ? (b.value || (b.pressed ? 1 : 0)) : 0; }
     else pull = deskInput.fire ? 1 : 0;
   }
@@ -30345,7 +30386,8 @@ function updateGun(g, dt, now) {
     if (g.triggerReset || (autoOn && now >= g.nextShot)) {
       if (canFire(g)) {
         fireGun(g, now);
-        g.nextShot = now + (autoOn ? 60 / (g.sw ? 1200 : d.rpm) : giIv(g)); giPulled(g, autoOn);   // GI: a lighter trigger resets sooner
+        g.nextShot = (autoOn && !g.triggerReset ? Math.max(g.nextShot, now - dt) : now) + (autoOn ? 60 / (g.sw ? 1200 : d.rpm) : giIv(g)); giPulled(g, autoOn);   // 4.16: the frame's remainder carries over: the gun's own rate at any frame rate
+          // GI: a lighter trigger resets sooner
         g.rstArm = d.cls === 'pistol' && !autoOn;                   // step 101
       } else if (g.triggerReset && !g.dry) { if (!dryFireSfx(g)) sfx('dry'); g.dry = true; if (g.primary) pulse(g.primary, 0.2, 12); }   // step 101: recorded
       g.triggerReset = false;
@@ -34764,6 +34806,8 @@ function medUse(hand, p) {
   if (p) removeProp(p);
 }
 function deskMed() {
+  if (playerState.dead) return;                                    // 4.16
+  if (playerState.hp >= CONFIG.enemy.playerHealth - 0.5) { toast('Already at full health'); return; }
   if ((inv.med || 0) <= 0) { toast('No auto-injectors left. Restock in the safe room'); return; }
   inv.med--; panel.dirty = true; medUse(null, null);
 }
@@ -34807,10 +34851,10 @@ function syrTick(dt) {
       if (st.arm && d < SYR.reach && v > SYR.stab) { st.inK = 0; pulse(h, 0.9, 40); sfx('pouch', 0.6); mpsTx('inj'); }
       continue;
     }
-    // in: pushed home over SYR.push s; pulled out (> 6 cm from the body) = stop and give what went in
+    // in: pushed home over SYR.push s; pulled out (3 cm past the reach) = stop and give what went in
     st.inK = Math.min(1, st.inK + dt / SYR.push); syrSet(g, st.inK);
     if (Math.random() < 0.25) pulseSoft(h, 0.2, 16);
-    if (st.inK >= 1 || d > 0.06) {
+    if (st.inK >= 1 || d > SYR.reach + 0.03) {                     // 4.16: was 6 cm, inside the 7.5 cm it starts at: a normal stab ended at once
       const k = st.inK; h.syr = null;
       const C = CONFIG.enemy, was = playerState.hp;
       playerState.hp = Math.min(C.playerHealth, playerState.hp + 50 * k); playerState.hurt = Math.max(0, (playerState.hurt || 0) - 0.5 * k);
@@ -35383,9 +35427,9 @@ function vmTick(dt) {
   VM.drawT = Math.max(0, VM.drawT - dt * 3);
   VM.nadeT = clamp(VM.nadeT + (DNADE.active ? 4 : -3) * dt, 0, 1); // step 89: lowered out of the way of the throw
   // the bolt of the AWP works with the shot clip
-  if (VM.boltAt && performance.now() / 1000 >= VM.boltAt) {
-    VM.boltAt = 0;
-    if (deskHeld(g) && !g.chambered && g.mag) { rackBackEvent(g); finishRack(g); }
+  if (VM.boltAt && VM.boltG === g && performance.now() / 1000 >= VM.boltAt) {   // 4.16: only the gun that fired
+    VM.boltAt = 0; VM.boltG = null;
+    if (deskHeld(g) && g.spent && !g.chambered && g.mag) { rackBackEvent(g); finishRack(g); }
   }
   V.mixer.update(dt);
   vmPlace(V, dt);
@@ -35404,7 +35448,7 @@ function vmTick(dt) {
 function vmShot(g) {
   if (!VM.vis || VM.gun !== g || !VM.cur) return;
   const V = VM.cur, d = vmPlay(V, 'fire', 0.03);
-  if (g.def.manual) VM.boltAt = performance.now() / 1000 + (V.R.bolt ? d * V.R.bolt : 0.6);   // a bolt gun on a rifle rig still works its bolt after the shot
+  if (g.def.manual) { VM.boltG = g; VM.boltAt = performance.now() / 1000 + (V.R.bolt ? d * V.R.bolt : 0.6); }   // a bolt gun on a rifle rig still works its bolt after the shot
   VM.flashT = MFL.on && g.parts.flashProng ? (g.mflL > 0 ? 0.05 : 0) : g.sup && !g.muzCompLast ? 0 : 0.05;
   VM.flashK = MFL.on && g.parts.flashProng ? clamp(g.mflL / 24, 0.1, 2) : 1;   // MFL: the arms view's light follows the flash
   if (VM.flash) { VM.flash.scale.setScalar((g.def.cls === 'pistol' ? 0.09 : 0.14) * (0.8 + Math.random() * 0.4)); VM.flash.rotation.z = Math.random() * Math.PI * 2; }
@@ -36807,7 +36851,7 @@ function deskRack() {
   const g = gunOf(deskHand);
   if (!g || g.task || DNADE.active) return;
   if (g.def.action === 'pump') { if (g.pumpAuto < 0) g.pumpAuto = 0; }
-  else if (g.rackAuto < 0 && !(g.slideHold >= 0)) { g.task = rackTask(g); g.taskWait = 0; }   // step 16: the support hand racks it
+  else if (g.rackAuto < 0 && !(g.slideHold >= 0)) { if (g.def.manual) { g.dBoltT = 0; if (VM.boltG === g) VM.boltAt = 0; } g.task = rackTask(g); g.taskWait = 0; }   // 4.16: your own rack replaces the automatic bolt   // step 16: the support hand racks it
 }
 function updateDeskGunInput() {
   const g = gunOf(deskHand);
@@ -37395,7 +37439,7 @@ function rwMirror(room, rw, si, x, y, R, crush, seed) {
 function rwPair(a, b) { const A = roomMem(a), B = roomMem(b); (A.rwWith || (A.rwWith = {}))[memKey(b)] = 1; (B.rwWith || (B.rwWith = {}))[memKey(a)] = 1; }
 // Both rooms of a shared end wall built: each one's own holes into the other's face 1 (at activation; idempotent).
 function rwSyncPairs(room) {
-  if (!RW.thru || !room.rw) return;
+  if (!RW.thru) return;
   const pull = (r) => {
     const m = roomMemory.get(memKey(r));
     if (!r.rw || !m || !m.rwh) return;
@@ -37576,7 +37620,7 @@ function rwBuild(room, walls, bands) {
 }
 // Activation: the cells' strength (from memory).
 function rwActivate(room) {
-  if (!room.rw) return;
+  if (!room.rw) { rwSyncPairs(room); return; }                     // 4.16: holes into the room it replaced stay open
   const m = roomMemory.get(memKey(room)), C = CONFIG.cover;
   for (const rw of room.rw) {
     if (!rw) continue;
@@ -38055,8 +38099,8 @@ function selfShot(H, o, dir, d, E) {
     SELF.bleed.push({ i: H.i, until: now + (part === 'torso' ? rnd2(10, 18) : part === 'hand' ? rnd2(4, 8) : rnd2(7, 14)) });
     if (SELF.bleed.length > 6) SELF.bleed.shift();
   } else {
-    const F = new THREE.Vector3(P.x, level.floor + 0.01, P.z);
-    setTimeout(() => { try { poolAt(F, head ? 1.3 : 1.1, true); } catch (er) { /* no pool */ } }, 1300);
+    const F = new THREE.Vector3(), r = stream.current, lx = rLX(r, P.x), lz = rLZ(r, P.z), ly = level.floor + 0.01 - r.origin.y;
+    setTimeout(() => { try { if (r.active) poolAt(F.set(rWX(r, lx), r.origin.y + ly, rWZ(r, lz)), head ? 1.3 : 1.1, true); } catch (er) { /* no pool */ } }, 1300);
   }
   return left;
 }
@@ -38911,6 +38955,7 @@ function shdTick(dt) {
   const S = SHD.me;
   if (S) {
     if (SHD.carry === 'desk' && renderer.xr.isPresenting) { shdDrop(); }
+    if (SHD.stow && renderer.xr.isPresenting) { shdTake('desk'); shdDesk(0); shdDrop(); }   // 4.16: on your back in VR nothing could reach it
     if (SHD.carry && SHD.carry !== 'desk' && !renderer.xr.isPresenting) { SHD.carry.shield = false; shdDrop(); }
     if (SHD.prop && !SHD.prop.inWorld) { SHD.prop = null; S.root.removeFromParent(); }   // gone with its room: the safe room makes it again
     // jolt spring (critically damped)
@@ -41778,6 +41823,9 @@ function rfRoomTick(room, now) {
   if (!room || room.kind !== 'normal' || !room.active) return;
   const plan = roomMem(room).plan;
   if (!plan || !plan.rf || plan.cleared) return;
+  const Q = plan.rf;                                                // 4.16: away (another room, tab hidden): the 25 s give-up counts only time with you here
+  if (Q.seen == null || now - Q.seen > 2) for (const s of plan.list) if (s.rf && !s.rf.in) { s.rf.due0 = null; s.rf.due = Math.max(s.rf.due, now + 1); }
+  Q.seen = now;
   rfDue(room, plan, now);
 }
 // Update 2.68 (?droppool=off): a man's dropped gun (createGun with his random build: 20-350 ms in the headless test) was built
@@ -42568,7 +42616,11 @@ function stairMenActivated(room) {
   const plan = m.plan, taken = [];
   room.enemies = [];
   plan.list.forEach((spec, i) => {
-    if (plan.dead[i]) return;
+    if (plan.dead[i]) {                                            // 4.16: one who gave up on the landing is still there
+      const R = m.surr && m.surr[i], e = R && surrRestore(room, spec, i, R);
+      if (e) { e.home.copy(e.pos); e.stairHold = true; e.stairY = stairFloor(room.stair, R.x, R.z, room.stair.rise); e.homeYaw = e.yaw; surrPose(e, 1, wnow()); }
+      return;
+    }
     const sp = stairMenSpot(room, taken);
     if (!sp) { plan.dead[i] = true; return; }
     taken.push(sp);
@@ -42607,6 +42659,9 @@ function enemiesShift(dx, dz, dy = 0) {
     }
     if (dy) { e.lastKnown.y += dy; e.aimPoint.y += dy; e.lookW.y += dy; if (e.watchV) e.watchV.y += dy; }   // step 12: heights he remembers are world heights
     if (e.downed) downedShift(e.downed, dx, dy, dz);              // step 91: his hands on the floor are world points
+    if (e.rag) for (const r of e.rag) if (r.kp) { r.kp.x += dx; r.kp.y += dy; r.kp.z += dz; }   // 4.16: a death clip's and a throw's stored world points too
+    { const I = e.dying && e.dying.mc && e.dying.mc.imp; if (I && I.P) { I.P.x += dx; I.P.y += dy; I.P.z += dz; } }
+    if (e.enade && e.enade.plan) for (const V of [e.enade.plan.R, e.enade.plan.T]) if (V) { V.x += dx; V.y += dy; V.z += dz; }
   }
   if (dy) for (const r of stream.rooms.values()) if (r.ai && r.ai.pos) r.ai.pos.y += dy;
   playerState.hasPrev = false;
@@ -44424,7 +44479,7 @@ function enemyShoot(e, now) {
     // Where would this round meet you? Trace only that far; anything in between (cover) gets its say.
     const pt = playerRayHit(_es.o, _es.d);
     const reached = traceBullet(_es.o, _es.d, d, GT, { enemy: true, range: pt ? pt.t : CONFIG.weapons.rayRange });
-    if (pt && reached && !PEN.miss) { const hp0 = playerState.hp; playerHit(PEN.part || pt.part, _es.d, _tbE, (NP > 1 ? CONFIG.loop.pellet : 1) * (W.dmgK || 1) * penYouK()); elearnHit(e, hp0); }   // outdoor start: dmgK (the .338)   // step 119: through a wall it may have turned
+    if (pt && reached && !PEN.miss) { const hp0 = playerState.hp; loop.hurtRoom = e.room; try { playerHit(PEN.part || pt.part, _es.d, _tbE, (NP > 1 ? CONFIG.loop.pellet : 1) * (W.dmgK || 1) * penYouK()); } finally { loop.hurtRoom = null; } elearnHit(e, hp0); }   // outdoor start: dmgK (the .338)   // step 119: through a wall it may have turned
     else if (!missed) { missed = true; nearMiss(_es.o, _es.d); }
   }
   _es.d.copy(_es.b);
@@ -45358,7 +45413,7 @@ function enemyDropGun(e, dir) {
   if (!t || !wp) return;
   try {
     DROP.list = DROP.list.filter((q) => q.inWorld && !q.removing);
-    while (DROP.list.length >= DROP.max) { const i = DROP.list.findIndex((q) => !q.holders.length && !q.item.primary); if (i < 0) break; netTakeTx(DROP.list[i]); removeProp(DROP.list[i]); DROP.list.splice(i, 1); }
+    while (DROP.list.length >= DROP.max) { const i = DROP.list.findIndex((q) => !q.holders.length && !q.item.primary && !q.item.slot && !q.item.cradle); if (i < 0) break; netTakeTx(DROP.list[i]); removeProp(DROP.list[i]); DROP.list.splice(i, 1); }
     const dp = e.dropPre && e.dropPre.t === t ? e.dropPre : null;   // 3.38: his own gun, fitted in a quiet moment while he lived (low memory)
     if (e.dropPre && !dp) edpPreFree(e);
     e.dropPre = null;
@@ -45943,6 +45998,7 @@ function enemyDown(e, h, dir, P) {
   netEnDieTx(e, h.seg, dir, P, 1, true);                         // co-op host: down alive: the joiner's copy goes down and crawls with him
   if (!NET.ehFrom) sbS().me.dn++;                                 // SCOREBOARD: yours (the joiner's rounds count on his side; C3b: his grenades, C4 and launcher too)
   e.dead = true; e.state = 'dead'; e.downAt = now;
+  elearnScore(e, true);                                           // 4.16: shot down = he lost (his room may unload before he bleeds out)
   e.vel.set(0, 0); e.speed = 0; e.aim = 0; e.reloadT = 0;
   enemyOut(e);
   e.root.updateWorldMatrix(true, true);
@@ -46498,8 +46554,9 @@ function downedRestore(room, spec, i, R) {
   if (!downedOn()) return;
   const e = spawnEnemy(room, spec, i, []);
   if (!e) return;
+  e.lrn = null;
   try { e.root.remove(e.gun.root); } catch (err) { /* no gun */ }  // it fell when he went down
-  e.dead = true; e.state = 'dead'; e.vel.set(0, 0); e.speed = 0; e.aim = 0; e.reloadT = 0; e.smears = R.smears;
+  e.dead = true; e.hp = 0; e.state = 'dead'; e.vel.set(0, 0); e.speed = 0; e.aim = 0; e.reloadT = 0; e.smears = R.smears;
   e.pos.set(R.x, R.z); e.yaw = R.h;
   const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
   e.wounds = [];
@@ -46757,7 +46814,7 @@ function surrStart(e, now, why) {
   S.drop = p && p.enemyDrop ? p : null;
   // Out of the fight.
   e.state = 'surr'; e.engaged = false; e.heard = false; e.path = null; e.cover = null; e.search = null; e.watch = null;
-  e.burst = 0; e.aimT = 0; e.reloadT = 0; e.crouchT = 0; e.peekT = 0; e.anchor.copy(e.pos);
+  e.burst = 0; e.aimT = 0; e.reloadT = 0; e.crouchT = 0; e.peekT = 0; e.anchor.copy(e.pos); elearnScore(e, true);
   enemyOut(e);                                                   // plan.dead: he no longer holds the room
   const plan = roomMem(e.room).plan;
   if (plan && !plan.cleared && plan.dead.every(Boolean)) loopRoomCleared(e.room, plan);
@@ -46777,6 +46834,7 @@ function surrRestore(room, spec, i, R) {
   if (!SURR.on) return;
   const e = spawnEnemy(room, spec, i, []);
   if (!e) return;
+  e.lrn = null;
   try { e.root.remove(e.gun.root); } catch (err) { /* no gun */ }
   const Q = SURR.C, now = wnow();
   e.unarmed = true; e.pos.set(R.x, R.z); e.anchor.copy(e.pos); e.yaw = R.yaw;
@@ -46784,7 +46842,9 @@ function surrRestore(room, spec, i, R) {
   e.surr = { t: Q.upTime + 1, why: 'back', up: 1, kn: R.kneel ? 1 : 0, kneel: R.kneel, aimed: 0, det: R.det, detK: R.det ? 1 : 0, pick: 0, calls: 1, callAt: now + rnd2(Q.calls[0], Q.calls[1]),
     back: 0, away: 0, rck: 0, rearm: null, drop: null, poseAcc: 0, nav: surrNav(e, room), gw: new THREE.Vector3(),
     w0: { L: new THREE.Vector3(), R: new THREE.Vector3() }, q0: { L: new THREE.Quaternion(), R: new THREE.Quaternion() } };
+  if (R.det) e.detPaid = true;
   surrPose(e, 1, now);
+  return e;
 }
 // A round into a man who gave up: he dies (enemyShot's death path, a kill like any other).
 function surrShot(e) {
@@ -46939,6 +46999,7 @@ function surrDetainDesk() {
 function surrDetain(e, hand) {
   const S = e.surr, Q = SURR.C.detain, r = loop.run;
   if (e.puppet) { e.pupSt = 3; netSendRel({ t: 'edet', i: e.puppet }); } else { S.det = true; S.kneel = true; S.detK = 0; }   // co-op joiner: the host ties him (his pose comes back); the points are yours
+  e.detPaid = true;                                               // 4.16: paid for once (shooting a tied man pays nothing more)
   SURR.stat.det++;
   sbS().me.dt++;                                                  // SCOREBOARD
   const pts = Math.round(Q.pts * r.mult * MENU_FX.scoreK);
@@ -47176,8 +47237,12 @@ function weaponsShift(dx, dz, dy = 0) {
   polishShift(dx, dz, dy);             // step 10: haze
   nadeShift(dx, dz, dy);               // step 23
   const F = WEAPON.fx;
-  for (let j = 0; j < F.n; j++) { F.pos[j * 3] += dx; F.pos[j * 3 + 1] += dy; F.pos[j * 3 + 2] += dz; }
+  for (let j = 0; j < F.n; j++) { F.pos[j * 3] += dx; F.pos[j * 3 + 1] += dy; F.pos[j * 3 + 2] += dz; F.fy[j] += dy; }
   g90Shift(dx, dz, dy);                // step 90
+  try {   // 4.16: 40 mm rounds in flight, duds and spent cases
+    for (const s of UB.shots) { s.p.x += dx; s.p.y += dy; s.p.z += dz; s.m.position.x += dx; s.m.position.y += dy; s.m.position.z += dz; }
+    for (const c of UB.cases) { c.m.position.x += dx; c.m.position.y += dy; c.m.position.z += dz; }
+  } catch (e) { /* the launcher section is not set up yet */ }
   for (const L of LIVEEJ.list) { const t = L.body.translation(); L.body.setTranslation({ x: t.x + dx, y: t.y + dy, z: t.z + dz }, true); }   // racked-out live rounds move with the world
   for (const P of Object.values(WEAPON.debris)) for (const e of P.list) {
     if (!e.active) continue;
@@ -47411,6 +47476,7 @@ function enemyReloaded(e) {
  *  SQUADS — men in the same room
  * ------------------------------------------------------------------------- */
 function loopCallout(e, now) {                    // "contact": the others react a beat later
+  { const m = roomMemory.get(memKey(e.room)); if (m && m.plan && !m.plan.fightT) m.plan.fightT = performance.now() / 1000; }   // 4.16: a fight from the doorway is timed too
   for (const m of e.room.enemies || []) {
     if (m === e || m.dead || m.surr || m.engaged || m.alertAt) continue;   // polish 2: not a man who gave up
     if (e.room.yard && Math.hypot(m.pos.x - e.pos.x, m.pos.y - e.pos.y) > 18) {   // outdoors: only men in earshot of the shout; the rest turn to look
@@ -47448,7 +47514,7 @@ function loopFriendlyInLine(e) {                  // check fire: a teammate betw
     if (m === e || m.dead || (m.surr && m.surr.kn > 0.5)) continue;   // polish 2: a man who gave up and knelt is below the line (standing, he still blocks it)
     for (let k = 0; k < 2; k++) {
       const h = k === 0 ? mix(1.3, 0.8, m.crouch) : mix(0.7, 0.45, m.crouch);   // chest, then hips
-      _fl9.p.set(rWX(e.room, m.pos.x), h, rWZ(e.room, m.pos.y)).sub(e.gunP);
+      _fl9.p.set(rWX(e.room, m.pos.x), enemyBaseY(m) + h, rWZ(e.room, m.pos.y)).sub(e.gunP);
       const t = _fl9.p.dot(_fl9.d);
       if (t > 0.2 && t < L - 0.3 && _fl9.p.addScaledVector(_fl9.d, -t).length() < 0.38) return true;
     }
@@ -47465,7 +47531,7 @@ function loopNearMiss() { loop.stress = Math.min(1.5, loop.stress + 0.02); stres
 function loopPlayerHurt(dmg) {
   loop.run.dmg += dmg;
   loop.stress = Math.min(1.5, loop.stress + dmg / 120);
-  const c = stream.current;
+  const c = loop.hurtRoom || stream.current;
   if (c && c.kind === 'normal') { const m = roomMemory.get(memKey(c)); if (m && m.plan) m.plan.dmg += dmg; const J = JRC.get(c.slot); if (J && !netHostAI()) J.dmg += dmg; }   // C3b: the co-op joiner's own (no plan here)
 }
 function loopEnemyDied(e) {
@@ -47473,11 +47539,10 @@ function loopEnemyDied(e) {
   // Co-op: the kill (points, $, XP) goes to the player whose round it was: the host skips the joiner's, the joiner
   // scores only his own (his copies have no squad or plan of their own, so nothing else happens there).
   if (!(e.puppet && !e.pupMine) && !e.netKill) {
-    r.pending += Math.round((S.kill + (head ? S.head : 0)) * r.mult * MENU_FX.scoreK);   // step 11: mode / difficulty
+    if (!e.detPaid) r.pending += Math.round((S.kill + (head ? S.head : 0)) * r.mult * MENU_FX.scoreK);   // step 11: mode / difficulty
     r.kills++; if (head) r.heads++;
     { const B = sbS().me; B.k++; if (head) B.h++; }               // SCOREBOARD
-    walletEarn(CONFIG.workshop.killPay);
-    xpKill(e, head);   // levels                // $ per kill, straight to the gunsmith wallet
+    if (!e.detPaid) { walletEarn(CONFIG.workshop.killPay); xpKill(e, head); }   // levels                // $ per kill, straight to the gunsmith wallet
   }
   if (e.puppet) { loopUi(); return; }
   // The others heard him go down. They push harder now.
@@ -47500,7 +47565,7 @@ function loopRoomCleared(room, plan) {
   if (!coopClearMine(room, plan)) { roomUi(); loopUi(); return; }   // C3b, co-op: the clear goes to each player who fought there (the joiner's comes as 'rc')
   xpAdd(LEVEL.gain.clear, 'Room cleared');   // levels
   { let n = 0; for (const e of ENEMY.list) if (e.room === room && e.dead) n++; stillsAsk(`${stillsWhere(room)} · cleared · ${n} down`, 'clear', 0.35); }   // step 42
-  const t = plan.enteredT ? now - plan.enteredT : 0;
+  const t0 = Math.min(plan.enteredT || Infinity, plan.fightT || Infinity), t = Number.isFinite(t0) ? now - t0 : 0;
   const speed = Math.round(S.speed * clamp(1 - (t - S.speedT[0]) / (S.speedT[1] - S.speedT[0])));
   const clean = plan.dmg < 1 ? S.clean : 0;
   const pts = Math.round((S.clear + speed + clean) * r.mult * MENU_FX.scoreK);   // step 11
@@ -47521,6 +47586,7 @@ function loopRoomCleared(room, plan) {
 function loopEnterRoom(room) {
   const r = loop.run, now = performance.now() / 1000;
   if (room.kind === 'safe') {
+    if (playerState.dead) return;                                  // 4.16: a dead man banks nothing
     if (!r.pending && r.mult === 1) return;
     const got = r.pending, m = r.mult;
     r.banked += r.pending; r.pending = 0; r.mult = 1;
@@ -47550,7 +47616,7 @@ function coopClearMine(room, plan) {
 function netRcRx(m) {                                              // joiner: a room you fought in was cleared on the host
   if (!Number.isFinite(m.s)) return;
   const r0 = stream.rooms.get(m.s), room = r0 && mpwKindOk(r0, m.rk) ? r0 : { slot: m.s, kind: 'normal', plan: roomPlan(m.s) };
-  const J = JRC.get(m.s) || { t: performance.now() / 1000, dmg: 0, done: false };   // 3.05: a room he never entered gets no speed bonus
+  const J = JRC.get(m.s) || { t: performance.now() / 1000 - 1e4, dmg: 0, done: false };   // 3.05: a room he never entered gets no speed bonus
   if (J.done) return;
   if (!JRC.has(m.s) && JRC.size > 64) JRC.delete(JRC.keys().next().value);
   J.done = true; JRC.set(m.s, J);
@@ -47961,7 +48027,7 @@ function aiDecide(e) {
     if (loopCoverClaimed(e, lx, lz)) continue;
     const travel = Math.hypot(lx - e.pos.x, lz - e.pos.y);
     if (travel > 9) continue;
-    _ai.p.set(c.x, (c.y0 || 0) + (c.height === 'low' ? 0.95 : 1.55), c.z);   // apartment: y0 = its floor
+    _ai.p.set(c.x, (c.y0 ?? room.origin.y) + (c.height === 'low' ? 0.95 : 1.55), c.z);   // apartment: y0 = its floor
     const hidden = !clearLine(_ai.a, _ai.p, 0.05);
     const pref = Math.abs(l - e.w.pref) * (e.w.rush ? 0.35 : 0.15);
     const spot = { lx, lz, nx: c.nx, nz: c.nz, low: c.height === 'low', peek: c.peek, source: c.source };
@@ -51266,11 +51332,20 @@ function modVsTick() {
     applyMenu(); TERM.dirty = true; WATCH.dirty = true; modDomSync(); panel.dirty = true;
   }
 }
+// 4.16: Auto run plays without god mode / unlimited ammo: yours are kept aside (never saved as off, right in versus and with a host's mods).
+const MODBOT = { was: null };
+function modBot(on) {
+  const M = MODVS.saved || MOD;
+  if (on) { if (!MODBOT.was) MODBOT.was = { god: !!M.god, ammo: !!M.ammo }; M.god = M.ammo = false; MOD.god = MOD.ammo = false; }
+  else if (MODBOT.was) { Object.assign(M, MODBOT.was); MODBOT.was = null; if (MODVS.saved) MODVS.hk = 'bot'; }
+  applyMenu(); modDomSync(); TERM.dirty = WATCH.dirty = panel.dirty = true;
+}
 function modSet(k, v) {
   if (modVsLive()) { toast('Mods are off in versus', 1600); modDomSync(); return; }
   if (hsyMods()) { toast('Together: the host sets the mods', 1600); modDomSync(); return; }   // C3a
   MOD[k] = v;
-  try { localStorage.setItem(MOD_KEY, JSON.stringify(MOD)); } catch (e) { /* this visit */ }
+  if (MODBOT.was && k in MODBOT.was) MODBOT.was[k] = v;
+  try { localStorage.setItem(MOD_KEY, JSON.stringify(MODBOT.was ? { ...MOD, ...MODBOT.was } : MOD)); } catch (e) { /* this visit */ }
   applyMenu(); TERM.dirty = true; WATCH.dirty = true; modDomSync(); panel.dirty = true;
   const name = (MOD_LIST.find(([kk]) => kk === k) || [k, k])[1];
   if (!renderer.xr.isPresenting) toast(`${name}: ${v ? 'on' : 'off'}${modAny() ? '  ·  score off while mods are on' : ''}`, 1600);
@@ -52919,6 +52994,7 @@ function shgTick(now) {
   if (!SHG.on || now < SHG.at) return;
   SHG.at = now + 1000;
   const gl = renderer.getContext();
+  if (gl.isContextLost()) return;                                  // 4.16: a lost context reads every program as failed
   if (SHG.ext === null) SHG.ext = gl.getExtension('KHR_parallel_shader_compile') || false;
   let neu = false;
   for (const pg of renderer.info.programs) {
@@ -53956,7 +54032,15 @@ function audioUnlock() {
     if (audio.ctx.state !== 'running') { const r = audio.ctx.resume(); if (r && r.catch) r.catch(() => {}); }   // step 31: also 'interrupted' (headset off)
   } catch (e) { /* no audio: the game still works */ }
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && audio.ctx) audioUnlock(); });   // step 31: sound back with the tab / headset
+// 4.16: solo, the world stops with a hidden tab or the Quest menu: its loops (whine, hum, hiss) stop too, and come back with it.
+function audioPause(on) {
+  const c = audio.ctx; if (!c) return;
+  try {
+    if (on) { if (gameStarted && c.state === 'running' && !netLive()) c.suspend().catch(() => {}); }
+    else { audioUnlock(); if (gameStarted) { c.resume().catch(() => {}); setTimeout(() => { if (!document.hidden && XRVIS.state === 'visible') audioUnlock(); }, 1500); } }   // tried once more: never left silent
+  } catch (e) { /* no audio */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) audioPause(false); else if (!renderer.xr.isPresenting) audioPause(true); });   // step 31: sound back with the tab / headset
 // Step 10: audio.dest / verbDest / echoDest / delay are set by soundAt() for positional sounds.
 function nBurst(t, dur, type, freq, q, gain, decay, verb = 0.5, echo = 0) {
   t += audio.delay || 0;
@@ -56250,10 +56334,10 @@ function bloodFx(p, dir, part, k = 1) {
 }
 // Decal roll so that the texture's +x follows the shot across the surface.
 function rollAlong(n, dir) {
+  _p10.c.copy(dir).addScaledVector(n, -dir.dot(n));               // 4.16: first: dir may be _p10.h / _p10.d, overwritten below (wall runs pointed up)
   _p10.q.setFromUnitVectors(_dz, n);
   _p10.h.set(1, 0, 0).applyQuaternion(_p10.q);
   _p10.d.set(0, 1, 0).applyQuaternion(_p10.q);
-  _p10.c.copy(dir).addScaledVector(n, -dir.dot(n));
   if (_p10.c.lengthSq() < 1e-4) return Math.random() * Math.PI * 2;
   return Math.atan2(_p10.c.dot(_p10.d), _p10.c.dot(_p10.h));
 }
@@ -56325,7 +56409,8 @@ function startBloodPool(e) {
   for (const w of W) {
     const pt = new THREE.Vector3().copy(w.lp).applyMatrix4(w.bone.matrixWorld);
     const sz = w.part === 'head' ? rnd2(0.75, 1.0) : w.part === 'limb' ? rnd2(0.3, 0.45) : rnd2(0.45, 0.7);
-    P10.pending.push({ at: P10.time + rnd2(0.2, 2.5), fn: () => poolAt(pt, sz, w.part === 'head' ? 0.8 : 1.1) });
+    const r = e.room, lx = rLX(r, pt.x), ly = pt.y - r.origin.y, lz = rLZ(r, pt.z);   // 4.16: room-local (the world may shift before it starts)
+    P10.pending.push({ at: P10.time + rnd2(0.2, 2.5), fn: () => { if (r.active) poolAt(pt.set(rWX(r, lx), r.origin.y + ly, rWZ(r, lz)), sz, w.part === 'head' ? 0.8 : 1.1); } });
   }
 }
 function poolAt(at, s1, slow) {
@@ -56347,10 +56432,11 @@ function poolAt(at, s1, slow) {
   for (const g of P10.pools) {
     if (g.room !== info.room) continue;
     const dx = g.lx - rLX(info.room, _p10.c.x), dz = g.lz - rLZ(info.room, _p10.c.z), R0 = DECAL_SIZE.pool * g.s1 * 0.45;
-    if (dx * dx + dz * dz < R0 * R0) { g.s1 = Math.min(g.s1 * 1.18 + s1 * 0.15, 1.9); return; }
+    if (dx * dx + dz * dz < R0 * R0) { g.s1 = Math.min(g.s1 * 1.18 + s1 * 0.15, 1.9); if (g.mem) g.mem[8] = Math.min(g.s1, Math.min(g.cx || 9, g.cz || 9) / DECAL_SIZE.pool); return; }
   }
   const d = addBloodDecal(info.room, 'pool', _p10.c, _p10.up, Math.random() * Math.PI * 2, s1);
   if (!d) return;
+  { const H = roomMem(info.room).holes; d.mem = H[H.length - 1]; }   // 4.16: a merged pool keeps its grown size in the room's memory
   if (sb) {                                                       // STAIR BLOOD: square along the flight, capped to the tread; saved at the size that fits
     d.roll = 0; d.cx = sb.cx || 0; d.cz = sb.cz || 0; d.sb = { o: sb.o, depth: SBL.depth, ran: false };
     const m = roomMem(info.room), h = m.holes[m.holes.length - 1], cap = Math.min(d.cx || 9, d.cz || 9) / DECAL_SIZE.pool;
@@ -56542,10 +56628,10 @@ function sbSpill(room, o, lz, vol, depth) {
     SBL.raw = true;
     try { addBloodDecal(room, 'run', SBL.p, SBL.n, rollAlong(SBL.n, SBL.dn), s); } finally { SBL.raw = false; }
   }
-  const x = rWX(room, S.xp - S.side * o.nq), y = room.origin.y + o.nTop + 0.12, wz = rWZ(room, z);
+  const lx = S.xp - S.side * o.nq, ly = o.nTop + 0.12;
   SBL.log.push({ slot: room.slot, depth, vol: +vol.toFixed(3), q: +o.nq.toFixed(3), top: +o.nTop.toFixed(3) });
   if (SBL.log.length > 40) SBL.log.shift();
-  P10.pending.push({ at: P10.time + rnd2(1.2, 2.6), fn: () => { SBL.depth = depth; try { poolAt(SBL.a.set(x, y, wz), vol, 0.55); } finally { SBL.depth = 0; } } });
+  P10.pending.push({ at: P10.time + rnd2(1.2, 2.6), fn: () => { if (!room.active) return; SBL.depth = depth; try { poolAt(SBL.a.set(rWX(room, lx), room.origin.y + ly, rWZ(room, z)), vol, 0.55); } finally { SBL.depth = 0; } } });
 }
 
 /* ---------------------------------------------------------------------------
@@ -57659,7 +57745,7 @@ function exShot(X, P, dir, E) {
     if (!EXH.fx) return E * 0.35;                                    // C2: no jet / hiss (the round is slowed all the same)
     const T = 14 + Math.random() * 2;                                // a 6 kg can empties in ~15 s
     EXH.vent.push({ p: P.clone(), lp: X.room.group ? X.room.group.worldToLocal(P.clone()) : null, room: X.room, n: n.clone(), t: 0, T, acc: 1 });   // sweep 6: room-local (a world shift moves the room, not P)
-    exHiss(P, T);
+    EXH.vent[EXH.vent.length - 1].snd = exHiss(P, T);
   }
   return E * 0.35;
 }
@@ -57676,10 +57762,11 @@ function exPowder(P, n, k) {
 function exHiss(P, T) {
   if (!audio.ctx || audio.ctx.state !== 'running' || !audio.noise) return;
   const c = audio.ctx;
+  const H = { pn: null, src: [] };                                  // 4.16: exTick moves and stops it with the jet
   let out = audio.out;                                              // its own panner: a 15 s sound must not ride a shared voice other sounds re-aim
   if (SPAT.ok && CONFIG.polish.audio.spatial) {
     const pn = c.createPanner(); pn.panningModel = 'HRTF'; pn.distanceModel = 'inverse'; pn.refDistance = 1.2; pn.rolloffFactor = 0.9;
-    setPannerPos(pn, P.x, P.y, P.z); pn.connect(audio.out); out = pn;
+    setPannerPos(pn, P.x, P.y, P.z); pn.connect(audio.out); out = pn; H.pn = pn;
     setTimeout(() => { try { pn.disconnect(); } catch (e) { /* gone */ } }, (T + 1) * 1000);
   }
   const play = () => {
@@ -57693,17 +57780,19 @@ function exHiss(P, T) {
       g.gain.linearRampToValueAtTime(gn * 0.45, t + T * 0.9); g.gain.linearRampToValueAtTime(0.0001, t + T);
       src.connect(f); f.connect(g); g.connect(out);
       const v = c.createGain(); v.gain.value = 0.35; g.connect(v); v.connect(audio.verb);
-      src.start(t, Math.random() * 0.5); src.stop(t + T + 0.05);
+      src.start(t, Math.random() * 0.5); src.stop(t + T + 0.05); H.src.push(src);
     }
   };
   play();
+  return H;
 }
 function exTick(dt) {
   if (!EXH.vent.length) return;
   for (let i = EXH.vent.length - 1; i >= 0; i--) {
     const v = EXH.vent[i]; v.t += dt; v.acc += dt;
-    if (v.room && !v.room.active) { EXH.vent.splice(i, 1); continue; }   // sweep 6: its room unloaded: no jet left in the air
+    if (v.room && !v.room.active) { if (v.snd) for (const s of v.snd.src) { try { s.stop(); } catch (e) { /* ended */ } } EXH.vent.splice(i, 1); continue; }   // sweep 6: its room unloaded: no jet left in the air
     if (v.lp && v.room.group) v.room.group.localToWorld(v.p.copy(v.lp));
+    if (v.snd && v.snd.pn) setPannerPos(v.snd.pn, v.p.x, v.p.y, v.p.z);
     if (v.acc > 0.06) { v.acc = 0; const u = v.t / v.T; exPowder(v.p, v.n, Math.max(0.1, u < 0.6 ? 1 - 0.25 * u / 0.6 : 0.75 * (1 - (u - 0.6) / 0.4))); }   // full for most of it, sputters out at the end
     if (v.t > v.T) EXH.vent.splice(i, 1);
   }
@@ -58641,7 +58730,13 @@ function polishUpdate(dt, t) {
 }
 function polishShift(dx, dz, dy = 0) {
   const H = P10.haze;
-  if (H) for (let j = 0; j < H.n; j++) { H.pos[j * 3] += dx; H.pos[j * 3 + 1] += dy; H.pos[j * 3 + 2] += dz; }
+  if (H) {
+    for (let j = 0; j < H.n; j++) {
+      H.pos[j * 3] += dx; H.pos[j * 3 + 1] += dy; H.pos[j * 3 + 2] += dz;
+      H.box[j * 4] += dx; H.box[j * 4 + 1] += dz; H.box[j * 4 + 2] += dx; H.box[j * 4 + 3] += dz; H.boxY[j * 2] += dy; H.boxY[j * 2 + 1] += dy;   // 4.16: its room's walls, floor and ceiling too
+    }
+    H.geo.attributes.aBox.needsUpdate = true; H.geo.attributes.aBoxY.needsUpdate = true;
+  }
   if (LAIR.on) for (let j = 0; j < LAIR.n; j++) { const P = LAIR.m.p; P[j * 3] += dx; P[j * 3 + 1] += dy; P[j * 3 + 2] += dz; }   // step 98: the laser's clouds
   trcShift(dx, dy, dz);                                           // step 121: tracer paths
 }
@@ -63000,7 +63095,7 @@ renderer.xr.addEventListener('sessionstart', () => {
     xrSysStart(ses);                                             // step 32: what this headset and session can do
     hitchStart('headset');                                       // step 34
     if (ses) ses.addEventListener('inputsourceschange', () => xrSysProfile(ses));
-    if (ses) ses.addEventListener('visibilitychange', () => { XRVIS.state = ses.visibilityState; if (XRVIS.state === 'visible') audioUnlock(); }); }
+    if (ses) ses.addEventListener('visibilitychange', () => { XRVIS.state = ses.visibilityState; audioPause(XRVIS.state !== 'visible'); }); }
   { const dg = gunOf(deskHand); if (dg) stowGun(dg); }   // your desktop gun goes to its holster / sling
   release(deskHand);
   setTimeout(remountLight, 0);
@@ -63023,6 +63118,7 @@ renderer.xr.addEventListener('sessionend', () => {
   try { if (EMO.W.open && EMO.W.src === 'vr') emoClose(false); EMO.vr.on = false; if (EMO.W.mesh) EMO.W.mesh.visible = false; } catch (e) { /* no wheel */ }   // 4.10: the VR wheel left open
   hitchSave(); hitchToast(); hitchStart('computer');   // step 34: keep the headset session, show its summary
   XRVIS.state = 'visible'; XRSYS.active = false; XRSYS.head.ok = true;   // step 32
+  audioPause(false);                                               // 4.16: left VR from the Quest menu
   xrState.crouchOn = false; xrState.crouchCur = 0;                 // step 11: stand up for the desktop view
   vrHands.forEach((h) => { release(h); releaseDoor(h); });
   // Hand the VR position and facing back to the desktop camera.
@@ -63235,6 +63331,7 @@ function updateXRInput(dt) {
     if (g) { fwd = g.fwd; side = 0; yaw = g.yaw; gestSpeed = g.speed; }
   } else handsLocoReset();
   if (emoFreeCam()) { const fi = C3.vr.fi; fi.f = fwd; fi.s = side; fi.run = run; fwd = side = 0; gestSpeed = 0; }   // EMOTES free camera: the stick moves the viewpoint
+  if (playerState.dead) { fwd = side = 0; gestSpeed = 0; }         // 4.16
   // C2 (device parity): a real crouch slows the stick as the computer's crouch does (the toggle as before). The game's own crouch
   // (clothFoley): eye drop below your standing height past 0.22-0.38 m x your size; seated: the toggle only.
   const cS = (BODY.standEye || CONFIG.player.eyeHeight) / 1.7, cDrop = comfort.stance === 'seated' ? xrState.crouchCur || 0 : (BODY.standEye || CONFIG.player.eyeHeight) - (camera.matrixWorld.elements[13] - level.floor);
@@ -67297,7 +67394,7 @@ function swPrecache(extra) {
 // false and leaves cqc/bot out. It drives the game through the dev handle, so a source build always makes the handle.
 const LEARNBOT_ON = true;
 const LB = { mod: null, loading: false };
-if (/[?&]dev\b/.test(QS) || LEARNBOT_ON) window.__cqcDev = { makeRoom, activateRoom, assignLights, eShotSpec, enemyShoot, SHG, CSH, RFILL, cshTick, aogMode, enemyAimGrip, enemyEyeW, AIMNT, egunBack, EAO, ESC, stairParams, stairFloor, sbAt, mocapStair, EGV, egvWant, enemyDropType, MOCAP, MDIE, mocapDeathStart, mocapFrame, enemySkinSync, eRootUpd, TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmKey, vmhFitMats, VMVR, vmSupIK, vmSupW, vmIkTest: async (g, key) => {   // update 2.22 test: the support IK on the live rig at its idle frame (base identity): miss in m
+if (/[?&]dev\b/.test(QS) || LEARNBOT_ON) window.__cqcDev = { modBot, makeRoom, activateRoom, assignLights, eShotSpec, enemyShoot, SHG, CSH, RFILL, cshTick, aogMode, enemyAimGrip, enemyEyeW, AIMNT, egunBack, EAO, ESC, stairParams, stairFloor, sbAt, mocapStair, EGV, egvWant, enemyDropType, MOCAP, MDIE, mocapDeathStart, mocapFrame, enemySkinSync, eRootUpd, TPRE, titlePreload, PCW, AOF, AOG, aofTick, AWEAR, awRoom, FEED, feedTick, touchPick, touchDist, nearestProp2: nearestProp, chkRoundTick, wbVisePose, wbJawPoint, BFIT, bloodFit, addBloodDecal, bloodFx, BLAMP, BB, applyLook, ELB, armPoleBlend, frameErr: () => FRAME_ERR, VSs: () => VS, safeAdopt, safeKeep, wbBind, THREE, medModel, syrSet, SYR, syrTick, LOWMEM, normalParams, anchorY, scene, renderer, camera, rig, HANDS, props, controllers, VM, vmTick, deskReload, deskRack, level, anchor, roomFacing, floorAt, footFloor, colliders, resolveBody, insideRoom, roomContaining, ENEMY, enemyPose, enemyDress, spawnEnemy, removeEnemy, enemyDie, traceBullet, WEAPON_DEFS, stream, vrHands, freeFrame, fgRig, gripFor, primaryRot, canFire, HAND_FIT, nearestProp, CONFIG, MS_box, magLocalBox, magStripDist, rackDistance, handLocalZ, rackReachOf, MAG_STRIP, CONTACT, spawnProp, KIT, propBreak, DROP, lootBodyAt, inv, MAG_DEFS, WB, wbToggle, wbAttRelease, wbClose, itemGrab, release, toggleGunLight, toggleGunLaser, gunOf, deskHand, X64, SCOPE, deskInput, scopeTick, RANGE, rangeWant, roomPlan, _plans, look, WATCH, watchHands, watchBuild, BODY, WEAR, wearTake, wearApply, EXT, extToggle, MAG_DEFS2: MAG_DEFS, createGun, wbKit, RIG, slingAttach, stowGun, BODY2: BODY, VOX, ROOMAC, ACOUSTICS, roomAcoustic, updateAcoustics, ownStep, BUMP, bodyBump, pulseSoft, audio, flashlight, setFlashlight, FLASH_BEAM, SHOT_REC, sfx, sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(); } }, CLOTH, clothFoley, doorSfx, DOORSND, knockSfx, KNOCK_SND, KNOCK_MAT, AMB, ambTick, ambPipe, ambDuct, ambDoor, ambSwell, enemyBodyFoley, MECH_HAP, mechPulse, pulse, brassTink, dropKnock, BRASS_SND, DROP_SND, foleyK, FOLEY_GRP, FIX_ON, FIXJ, fixtureShot, fixtureKill, fixJolt, fixJoltTick, fixShare, fixturesBlast, fixturesRestore, DESK_ADS, deskAdsSync, stance, doors, operateDoor, colliderInfo, getWorld: () => world, TORCH_HAZE, P10U, P10_LIGHT_GLSL, NIGHT, updateParticleLight, TRICKLE, TRICKLE_GRAIN, TRICKLE_HAZE, trickleAdd, trickleTick, trickleBlast, MBLAST, MBLAST_GRIT, MBLAST_HAZE, MBLAST_HZ, muzzleBlast, mbSlapPlay, GT_ON, GT, GT_SND, gunTouch, handTouch, gtKind, CREAK, doorCreak, creakPlay, GORE_X, G90, G90U, g90K, g90Hit, g90RagHit, g90StreamOn, g90Update, g90Chunks, g90Spray, g90Merge, enemyShot, enemyRayTest, addWound, poolAt, P10, g90Sim: (n) => { for (let i = 0; i < n; i++) { enemiesDyingUpdate(1 / 72); stepPhysics(1 / 72); enemiesPostPhysics(1 / 72); updateImpactFx(1 / 72); g90Update(1 / 72); polishUpdate(1 / 72, performance.now() / 1000); } }, VMH, VM_FIT, DNADE, vmGun, vmLoad, vmhBake, vmhRegister, vmhSolve, vmGunFit, vmGunPlace, vmKey, vmhFitMats, VMVR, vmSupIK, vmSupW, vmIkTest: async (g, key) => {   // update 2.22 test: the support IK on the live rig at its idle frame (base identity): miss in m
     const V = await vmLoad(key), F = VM.fit[vmFitKey(g)]; if (!V || !F || !F.Dr) return null;
     const B = VMH.bakes[key], u = B ? B.unit : 1;
     if (V.acts.idle) { for (const a of Object.values(V.acts)) a.stop(); V.acts.idle.reset().play(); V.mixer.update(0); }
@@ -73161,7 +73258,7 @@ function efbSpot(e, now) {
     const mx = lx - e.pos.x, mz = lz - e.pos.y, travel = Math.hypot(mx, mz);
     if (travel < 0.8 || travel > C.reach || (mx * ux + mz * uz) / travel > 0.3) continue;   // never toward you
     if (loopCoverClaimed(e, lx, lz)) continue;
-    EFB.p.set(c.x, (c.y0 || 0) + (c.height === 'low' ? 0.95 : 1.55), c.z);
+    EFB.p.set(c.x, (c.y0 ?? room.origin.y) + (c.height === 'low' ? 0.95 : 1.55), c.z);
     const hidden = !clearLine(EFB.h, EFB.p, 0.05);
     const s = (hidden ? 2 : 0) + (l - distT) * 0.35 + facing - travel * 0.12 - penCoverMalus(e, c);
     if (s > bs) { bs = s; best = { lx, lz, nx: c.nx, nz: c.nz, low: c.height === 'low', peek: c.peek, source: c.source }; }
@@ -74590,8 +74687,8 @@ function emoSdMe(M, dt, stop) {
     const K = g90K() || 1;
     bloodFx(P, dir, 'head', 1.4);
     if (GORE_X) { g90Spray(P, dir, true, 1, K, 1); g90Chunks(stream.current, P, dir, 8, true); }
-    const F = new THREE.Vector3(P.x, level.floor + 0.01, P.z);
-    setTimeout(() => { try { poolAt(F, 1.3, true); } catch (er) { /* no pool */ } }, 1400);
+    const F = new THREE.Vector3(), r = stream.current, lx = rLX(r, P.x), lz = rLZ(r, P.z), ly = level.floor + 0.01 - r.origin.y;
+    setTimeout(() => { try { if (r.active) poolAt(F.set(rWX(r, lx), r.origin.y + ly, rWZ(r, lz)), 1.3, true); } catch (er) { /* no pool */ } }, 1400);
   } catch (er) { /* no gore */ }
   playerState.selfDeath = true;                                     // black at once, no versus point
   if (!watch) emo3Snap(true);                                       // the third-person view ends (quiet stop: his side plays to the shot)
@@ -74858,7 +74955,7 @@ function emoPadPoll(B, A, sw, now) {
 window.addEventListener('keydown', (e) => {
   if (!EMO.on) return;
   if (e.code === 'Tab') {
-    if (!gameStarted || renderer.xr.isPresenting || document.body.classList.contains('modOpen')) return;   // the menu: Tab moves the focus
+    if (!gameStarted || renderer.xr.isPresenting || document.body.classList.contains('modOpen') || document.querySelector('#clsPick.on')) return;   // the menu / class picker: Tab moves the focus
     e.preventDefault(); e.stopImmediatePropagation();
     if (!e.repeat && !EMO.W.open) emoOpen('pc');
     return;
@@ -76134,7 +76231,7 @@ function ubElev(R) {
   return (lo + hi) / 2;
 }
 function ubFire(g) {
-  const L = ubLauncher(g); if (!L) return false;
+  const L = ubLauncher(g); if (!L || playerState.dead) return false;
   const st = L.item.ubSt, K = UB_PARTS[L.item.ub];
   if (UB.task) return false;
   if (!st.loaded) { if (!ubLoad(g, L, g.support)) ubSnd('click'); return false; }
@@ -76246,14 +76343,14 @@ function ubStabHit(g, B, reach, E, desk) {
 }
 function ubStabDesk() {
   const g = gunOf(deskHand), B = ubOn() && ubBayonet(g);
-  if (!B) return false;
+  if (!B || playerState.dead) return false;
   const now = wnow(); if (now - UB.stabT < 0.6) return true;
   UB.stabT = now; g.rec.vz -= 3.2;   // the thrust (the recoil spring carries it out and back)
   UB.stabPend = { g, B, at: now + 0.09 };
   return true;
 }
 function ubStabVR(dt) {
-  if (!renderer.xr.isPresenting || dt <= 0) return;
+  if (!renderer.xr.isPresenting || dt <= 0 || playerState.dead) return;
   for (const h of vrHands) {
     const g = gunOf(h), B = g && ubBayonet(g);
     if (!B) { UB.tips.delete(h); continue; }
@@ -76495,6 +76592,7 @@ function clPrepare() {
   CL.busy = true;
   const W = WORKSHOP, guns = new Set(CL_CLASSES.map((c) => c.pri));
   const own = new Map(WS_ITEMS.map((it) => [it.id, it.owned])), fit = new Set(W.fitted), muz = JSON.parse(JSON.stringify(MUZ.saved || {}));
+  const ammo = {}; for (const t of Object.keys(MAG_DEFS)) if (Array.isArray(inv[t])) ammo[t] = inv[t].slice();   // 4.16: the previews' drums cut your spares to one
   try {
     for (const c of CL_CLASSES) {
       try { clApplyGun(c.pri, c.p); } catch (e) { console.warn('classes: build', c.id, e); }
@@ -76504,6 +76602,8 @@ function clPrepare() {
     }
   } finally {
     for (const k of guns) { const f = [...fit].filter((id) => { const it = W.byId.get(id); return it && it.gun === k; }); try { clSetGun(k, (it) => own.get(it.id), new Set(f), f); } catch (e) { console.warn('classes: restore', e); } }
+    for (const t in ammo) inv[t] = ammo[t];
+    panel.dirty = true;
     MUZ.saved = muz; try { muzSave(); } catch (e) { /* */ }
     for (const q of props) if (q.item && q.item.kind === 'gun' && guns.has(q.item.type) && !q.removing) try { muzSync(q.item); } catch (e) { /* */ }
     CL.busy = false; CL.prepAt = performance.now(); TERM.dirty = true;
@@ -76613,11 +76713,12 @@ function clRender() {
     <div><h5>${clEsc(CL_GUN[c.pri])} stats</h5><div class="cl-stats">${bars}</div></div>`;
   el.querySelector('.cl-go').textContent = `Select ${c.name}`;
   const pad = typeof PAD !== 'undefined' && PAD.active;
-  el.querySelector('.cl-keys').innerHTML = pad ? '<kbd>D-pad</kbd> choose <kbd>A</kbd> select <kbd>B</kbd> close · free, pick again any time'
-    : IS_TOUCH ? 'Tap a class, then Select · free, pick again any time' : '<kbd>↑</kbd><kbd>↓</kbd> choose <kbd>Enter</kbd> select <kbd>Esc</kbd> close · free: pick again any time (M menu, terminal GEAR)';
+  el.querySelector('.cl-keys').innerHTML = pad ? '<kbd>D-pad</kbd> choose <kbd>A</kbd> select <kbd>B</kbd> close · free, pick again in any safe room'
+    : IS_TOUCH ? 'Tap a class, then Select · free, pick again in any safe room' : '<kbd>↑</kbd><kbd>↓</kbd> choose <kbd>Enter</kbd> select <kbd>Esc</kbd> close · free: pick again in any safe room (M menu, terminal GEAR)';
 }
 function clOpen(auto = false) {
   if (!CL.on || !WORKSHOP.on) return;
+  if (!auto && MAP.id !== 'range' && ((stream.current && stream.current.kind !== 'safe') || CPX.inside)) { toast('Choose a class in the safe room', 1800); return; }   // 4.16: it was a free full reload in a fight
   if (renderer.xr.isPresenting) {
     try { TERM.awake = true; termPage('classes'); vrNote('Choose your class on the terminal', 3); } catch (e) { /* */ }
     if (!auto && !CL.busy && performance.now() - CL.prepAt > 4000) setTimeout(clPrepare, 50);   // C4: opened by itself (first run): never the store rebuilds + shots in play (the title made them)

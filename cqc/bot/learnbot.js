@@ -508,7 +508,7 @@ window.__cqcBotTick = (t) => {
 };
 // Starting and stopping (the emote wheel's Auto run, ?bot, the overlay's Pause). The bot is a player: never god mode or
 // unlimited ammo while it runs (yours come back when it stops). Practice mode cannot kill it, so it cannot learn there.
-let modWas = null, hudOff = true;
+let hudOff = true;
 QA.setWhere(() => { const R = room(); return { room: typeOf(R), slot: R ? R.slot : null, st: BOT.st, hp: Math.round(D.playerState.hp), life: B.life }; });
 BOT.stats = () => {   // the headset panel (index.html VRW)
   const L = BOT.lifeRec, I = Object.values(QA.data.issues), by = {}; for (const i of I) by[i.kind] = (by[i.kind] || 0) + i.n;
@@ -521,14 +521,14 @@ BOT.setOn = (v, keepHud = false) => {
   v = !!v; if (v === BOT.on) { if (hud) hud.style.display = v || keepHud ? '' : 'none'; return; }
   BOT.on = v; hudDirty = true;
   if (v) {
-    modWas = { god: D.MOD.god, ammo: D.MOD.ammo }; D.MOD.god = false; D.MOD.ammo = false;
+    D.modBot(true);
     if (D.isStarted() && D.MENU.mode === 'practice') say('practice mode: it cannot die here, so it cannot learn');
     if (!BOT.lifeRec) setSt('start');
     hudOff = false;
     for (const id of ['hud', 'hint']) { const el = document.getElementById(id); if (el) el.classList.add('hidden'); }   // the controls help panel stayed over the view (the bot never clicks it away)
   } else {
     release(); D.deskInput.fire = false; D.deskInput.ads = false;
-    if (modWas) { D.MOD.god = modWas.god; D.MOD.ammo = modWas.ammo; modWas = null; }
+    D.modBot(false);
     hudOff = !keepHud;
   }
   if (hud) hud.style.display = hudOff ? 'none' : '';
