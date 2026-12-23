@@ -174,15 +174,16 @@ const GRIME = {
         vec3 k = smoothstep(.5 - w, .5 + w, clamp((c - lo) / max(r, vec3(1e-3)), 0., 1.));
         diffuseColor.rgb = mix(c, lo + r * k, (1. - smoothstep(.45, .8, tp)) * smoothstep(.06, .2, big)); } }
     #endif
-    diffuseColor.rgb *= .58 * (1. - .9 * vGap.x); dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt); dirtC *= mix(1., uDirtW, grimeClod);`,
-  decal: 'diffuseColor.rgb *= .62; dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt) * .9; dirtC *= mix(1., uDirtW, grimeClod);',
-  trim: 'dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt); dirtC *= mix(1., uDirtW, grimeClod);',
-  // wheels, in the wheel's own frame (the dirt turns with it): rims film over from the lip inward, thicker in the corners;
-  // snow packs inside the lip and round the spokes' roots
-  rim: `{ vec4 g = grimeAt(vTy, normalize(vTyN)); float r = length(vTy.yz), sn = smoothstep(1.2, 1.5, uDirtW) * smoothstep(.05, .4, uDirt), a = uDirt * (.5 + .7 * smoothstep(.12, .22, r)) * (.45 + 1.1 * g.z);
-    a += sn * (.75 * smoothstep(.17, .22, r) + .35 * (1. - smoothstep(.06, .1, r))) * (.4 + g.z);
-    float cl = cover(g.x, a * .8 - .04, mix(.06, .5, smoothstep(.8, 3., grimePx))); cl = max(cl, sn * cover(g.y, a - .12, mix(.06, .5, smoothstep(1., 5., grimePx))));
-    dirtM = min(1. - (1. - min(a, .85)) * (1. - .8 * cl), .94); dirtC *= mix(1., uDirtW, cl * sn); diffuseColor.rgb *= .85; }`,
+    diffuseColor.rgb *= .58 * (1. - .9 * vGap.x); dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt); dirtC *= grimeTone;`,
+  decal: 'diffuseColor.rgb *= .62; dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt); dirtC *= grimeTone;',
+  trim: 'dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt); dirtC *= grimeTone;',
+  // wheels, in the wheel's own frame (the dirt turns with it; x: outward). Rims take the road's colour first: a film over the
+  // faces, thicker toward the lip and round the hub; the spokes' flanks, their roots and the barrel (faces that do not look
+  // outward) hold it caked, snow packs them white
+  rim: `{ vec4 g = grimeAt(vTy, normalize(vTyN)); float r = length(vTy.yz), sn = smoothstep(1.2, 1.5, uDirtW), far = smoothstep(.8, 3., grimePx), corner = 1. - smoothstep(.45, .97, normalize(vTyN).x);
+    float a = (.3 + .7 * uDirt) * (.3 + .55 * smoothstep(.1, .22, r) + .3 * (1. - smoothstep(.05, .1, r)) + .75 * corner) * (.55 + .9 * g.z), film = 1. - exp(-3.4 * a * (1. - .55 * sn));
+    film += .7 * film * (1. - film) * (g.x - .5) * (1. - far); float cake = smoothstep(.5, .85, corner * (.55 + .5 * g.z) + .5 * (g.y - .5) * (1. - .7 * far) + .25 * smoothstep(.15, .22, r)) * smoothstep(.02, .3, uDirt);
+    dirtM = min(1. - (1. - film) * (1. - cake), .96); dirtC *= mix(.94 + .16 * g.z, uDirtW * (.65 + .45 * g.y), cake); diffuseColor.rgb *= .8; }`,
   // tyres: black rubber, dusted all over by the road; the grooves hold more of it in one place than in the next and lie in
   // their own shade; snow packs them white
   tyre: `{ vec4 g = grimeAt(vTy, normalize(vTyN)); float d = .25 + .75 * uDirt, sn = smoothstep(1.2, 1.5, uDirtW), fill = smoothstep(.25, .75, g.z);
@@ -227,7 +228,7 @@ function addDirt(mat, U, kind, M) {
     if (!wheel) sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n { float w = 1. - .22 * carW * (1. - dirtM); reflectedLight.indirectDiffuse *= w * (1. + .55 * carBead); reflectedLight.directDiffuse *= w * (1. + .3 * carBead); }');
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'cardirt7' + kind;
+  mat.customProgramCacheKey = () => 'cardirt8' + kind;
 }
 // ---- glass: what a real pane does. Light through it is tinted by the plastic (rally cars: polycarbonate, the rear ones
 // filmed darker), and both its faces mirror the surroundings by Fresnel: ~8 % looking straight in, everything at
@@ -315,21 +316,30 @@ function glassDirt(mat, U) {
 }
 // ---- brake discs glow when hot: per-wheel temperature (instance attribute aHeat, C above ambient) drives a
 // blackbody-like emission on the friction ring (not the hat): dull red from ~550 C, orange-yellow toward 900 C.
-function discGlow(im, node, c0) {
+// The road's dust lies on the hat, in the slots and on the outer edge; the pads sweep the ring between them clean, in rings.
+function discGlow(im, node, c0, U) {
   const g = im.geometry, heat = new THREE.InstancedBufferAttribute(new Float32Array(4), 1).setUsage(THREE.DynamicDrawUsage);
   g.setAttribute('aHeat', heat); im.userData.heat = heat;
   g.computeBoundingBox(); const bb = g.boundingBox, rMax = Math.max(bb.max.y - bb.min.y, bb.max.z - bb.min.z) * 0.5, ctr = bb.getCenter(new THREE.Vector3());
   const m = im.material = im.material.clone();
   m.onBeforeCompile = sh => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aHeat; varying float vHeat; varying float vRing;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvHeat = aHeat; vRing = smoothstep(${(rMax * 0.55).toFixed(3)}, ${(rMax * 0.68).toFixed(3)}, length(position.yz - vec2(${ctr.y.toFixed(4)}, ${ctr.z.toFixed(4)})));`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHeat; varying float vRing;')
+    Object.assign(sh.uniforms, { uDirt: U.uDirt, uDirtCol: U.uDirtCol });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aHeat; varying float vHeat; varying vec2 vDisc;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvHeat = aHeat; vDisc = (position.yz - vec2(${ctr.y.toFixed(4)}, ${ctr.z.toFixed(4)})) / ${rMax.toFixed(4)};`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHeat; varying vec2 vDisc; uniform float uDirt; uniform vec3 uDirtCol; float dRing, dDust;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        { float r = length(vDisc), px = fwidth(r); dRing = smoothstep(.55, .68, r);
+          float swept = smoothstep(.62, .66, r) * (1. - smoothstep(.95, .975, r)), slot = 1. - smoothstep(.12, .3, dot(diffuseColor.rgb, vec3(.333)));
+          dDust = (.45 + .5 * uDirt) * mix(1., .16 + .5 * slot, swept);
+          diffuseColor.rgb = mix(diffuseColor.rgb * mix(1., .72 + .1 * sin(r * 190.) + .07 * sin(r * 463.), swept * (1. - smoothstep(.004, .012, px))), uDirtCol * .8, dDust); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .95, dDust);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor *= 1. - dDust;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         { float t = clamp((vHeat - 520.) / 420., 0., 1.);   // 0 at ~550 C, 1 at ~940 C
           vec3 bb = mix(vec3(.6, .03, 0.), vec3(2.2, .75, .12), t * t) * t;
-          totalEmissiveRadiance += bb * vRing * 6.; }`);
+          totalEmissiveRadiance += bb * dRing * 6.; }`);
   };
-  m.customProgramCacheKey = () => 'discglow';
+  m.customProgramCacheKey = () => 'discglow2';
 }
 // exhaust flame: a short additive burst at the tailpipe (crossed quads along the pipe + a disc facing back),
 // procedural flickering core (blue-white at the pipe, orange tongue), ~70-140 ms per bang. No light (a point
@@ -380,8 +390,8 @@ function cabinLook(m, U) {
       .replace(colour, `${colour}
         { cabN = normalize(vCabN) * (gl_FrontFacing ? 1. : -1.);
           float l = dot(diffuseColor.rgb, vec3(.3, .6, .1)); cabMatt = 1. - smoothstep(.02, .07, l);
-          vec4 g = grimeAt(vCabP * 9., cabN); float grain = (g.a - .5) * (1. - smoothstep(1., 9., grimePx));   // ~0.35 mm grain, gone before it could shimmer
-          vec4 c = grimeAt(vCabP * 7. + 3.1, cabN); float chip = cover(c.g, .02, mix(.03, .5, smoothstep(1., 5., grimePx))) * smoothstep(.2, .4, l);
+          vec4 g = grimeAt(vCabP * 3., cabN); float grain = (g.a - .5) * .6 * (1. - smoothstep(3., 13., grimePx)) + (g.r - .5) * .35 * (1. - smoothstep(1.2, 4., grimePx));   // 1 mm grain and finer pores, gone before they could shimmer
+          vec4 c = grimeAt(vCabP * 7. + 3.1, cabN); float chip = cover(c.g, .03 * smoothstep(.45, .8, g.b), mix(.03, .5, smoothstep(1.6, 8., grimePx))) * smoothstep(.2, .4, l);   // chips in groups, where something rubs
           diffuseColor.rgb = max(diffuseColor.rgb, vec3(.03, .031, .033)) * (1. + grain * mix(.12, .9, cabMatt)) * (1. - .5 * chip) * (.94 + .12 * c.b);
           // the roof: grey felt glued to the skin, sagging a little between the roof bows it is stitched along
           cabRoof = smoothstep(.55, .8, -cabN.y) * smoothstep(1.325, 1.345, vCabP.y) * cabMatt;
@@ -400,7 +410,7 @@ function cabinLook(m, U) {
           reflectedLight.indirectDiffuse += iblIrradiance * RECIPROCAL_PI * cav * cabMatt * .07 * nv * nv * nv;
           reflectedLight.directDiffuse += diffuseColor.rgb * dashGlow(vCabP, cabN); }`);   // the fuzz of the flocking
   };
-  m.customProgramCacheKey = () => 'cabin4' + colour.length;
+  m.customProgramCacheKey = () => 'cabin5' + colour.length;
 }
 // the steering wheel: only the light of the screens on top of its own material
 function glowLit(m, U) {
@@ -525,7 +535,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
     const geo = built ? tyreGeometry(W0.r, W0.width) : n === 'disc' && lod === 0 ? ps[0].geometry.clone() : ps[0].geometry;
     const im = instKinds[n] = wheelIM(geo, ps[0].material, built ? new THREE.Matrix4().makeTranslation(...c0) : ps[0].matrixWorld.clone());
     im.castShadow = !proxied; im.receiveShadow = true;
-    if (n === 'disc' && lod === 0) discGlow(im, ps[0].matrixWorld, c0);
+    if (n === 'disc' && lod === 0) discGlow(im, ps[0].matrixWorld, c0, U);
     if (built) tyreLook(im.material);
   }
   for (let i = 0; i < 4; i++) {

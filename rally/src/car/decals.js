@@ -1,11 +1,12 @@
-// What scrutineering sticks on a rally car: door plates with the start number, a rally plate on the bonnet, the crew's
-// names and the number on the rear side windows and the tail screen, the registration plate. An invented event,
-// invented people. All drawn on one canvas at about 1 mm per pixel (the livery texture has 4 mm), laid on the car as
-// one mesh: each decal is projected along its direction onto the panels (paint or glass) and clipped to its rectangle,
-// so it follows their curve. One draw, about 700 triangles, seen from outside only.
+// Everything written on the car: door plates with the start number, rally plates on the bonnet and the roof, the crew's
+// names and the number on the rear side windows and the tail screen, the registration plate, and the sponsors' vinyl. An
+// invented event, invented people, invented firms. The livery map itself carries no lettering (tools/build_livery.py: 4 mm
+// to the pixel is too coarse for it); this is one canvas at about 1 mm per pixel, laid on the car as one mesh: each decal is
+// projected along its direction onto the panels (paint or glass) and clipped to its rectangle, so it follows their curve.
+// One draw, about 1500 triangles, seen from outside only.
 import * as THREE from 'three';
 
-const W = 1024, H = 512, NUM = '14', CREW = ['E. NYGAARD', 'T. HOLMBERG'], EVENT = 'NORDSKOG RALLY';
+const W = 1024, H = 800, NUM = '14', CREW = ['E. NYGAARD', 'T. HOLMBERG'], EVENT = 'NORDSKOG RALLY';
 const FONT = '"Arial Black", "Helvetica Neue", Arial, "Liberation Sans", sans-serif', COND = '"Arial Narrow", "Helvetica Neue", Arial, "Liberation Sans Narrow", "Liberation Sans", sans-serif';
 // uv: its rectangle on the canvas (px); c: centre, n: outward, s: size (m), rot: turned by (rad), on: which panels (null: a flat plate of its own)
 const D = [
@@ -15,10 +16,22 @@ const D = [
   ...[1, -1].map(k => ({ uv: [0, 200, 500, 238], c: [.665 * k, 1.13, -.6], n: [k * .93, .37, 0], s: [.42, .2], on: 'glass' })),
   { uv: [504, 280, 512, 58], c: [0, 1.225, -1.475], n: [0, .784, -.621], s: [.62, .07], on: 'glass' },
   { uv: [504, 342, 160, 120], c: [.36, 1.095, -1.64], n: [0, .784, -.621], s: [.17, .1275], on: 'glass' },
-  // sponsor strips, over the small print of the livery, which its 4 mm pixels turn to mush
+  { uv: [644, 84, 380, 190], c: [0, 1.412, -.42], n: [0, 1, 0], s: [.56, .28], on: 'paint' },
+  // sponsors: strips on the doors and roof rails, the name on doors, bumpers, bonnet and tail, the lamp maker's beside the intake
+  // and before the rear wheels
   ...[1, -1].map(k => ({ uv: [4, 442, 496, 36], c: [.5665 * k, 1.349, -.6275], n: [.72 * k, .69, 0], s: [.59, .048], rot: -.025 * k, on: 'paint' })),
   ...[1, -1].map(k => ({ uv: [4, 442, 496, 36], c: [.826 * k, .735, -.432], n: [k, .11, 0], s: [.69, .05], rot: .166 * k, on: 'paint' })),
   { uv: [504, 468, 516, 38], c: [0, .62, -1.82], n: [0, -.24, -.97], s: [.88, .07], on: 'paint' },
+  ...[1, -1].flatMap(k => [
+    { uv: [0, 516, 1024, 160], c: [.8145 * k, .345, .345], n: [k, -.09, 0], s: [.84, .131], rot: .028 * k, on: 'paint' },
+    { uv: [0, 684, 640, 100], c: [.652 * k, .452, 1.883], n: [.61 * k, .01, .79], s: [.45, .0703], rot: .05 * k, on: 'paint' },
+    { uv: [648, 684, 376, 54], c: [.607 * k, .312, 1.904], n: [.63 * k, -.15, .76], s: [.32, .046], rot: .075 * k, on: 'paint' },
+    { uv: [648, 684, 376, 54], c: [.826 * k, .57, -.632], n: [.98 * k, .06, .18], s: [.37, .053], rot: .068 * k, on: 'paint' },
+  ]),
+  { uv: [0, 516, 1024, 160], c: [0, .85, 1.584], n: [0, .958, .287], s: [.62, .097], rot: Math.PI / 2, on: 'paint' },
+  { uv: [0, 516, 1024, 160], c: [.33, .877, -1.815], n: [.17, -.06, -.98], s: [.35, .0547], on: 'paint' },
+  { uv: [648, 742, 376, 54], c: [-.35, .877, -1.815], n: [-.2, -.06, -.98], s: [.30, .043], on: 'paint' },
+  { uv: [0, 516, 1024, 160], c: [0, .487, -1.9], n: [0, .02, -1], s: [.66, .103], on: 'paint' },
 ];
 
 function sheet() {
@@ -44,6 +57,13 @@ function sheet() {
   // tail screen
   text(`${CREW[0].slice(3)}  /  ${CREW[1].slice(3)}`, 760, 310, 46, '#ffffff', COND, 700, 'center', 500); text(NUM, 584, 404, 118, '#e3f22a', FONT, 900, 'center', 150);
   for (const [px, py, w, h, s] of [[4, 442, 496, 36, 'FJELLGRIP  RALLY TYRES'], [504, 468, 516, 38, 'NORDSKOG MOTOR CLUB']]) { plate(px, py, w, h, 6, '#111213'); mark(px + 14, py + 8, h - 16, '#f2c40f', '#ffffff'); text(s, px + w / 2 + 18, py + h / 2 + 1, h * .66, '#f4f4f1', FONT, 900, 'center', w - 90); }
+  // the sponsors' vinyl: cut letters, no plate. A troll's mountain with a slash of road through it stands before the name
+  const peak = (px, py, s, col) => { x.fillStyle = col; for (const q of [[0, 1, .42, 0, .6, .42, .3, 1], [.42, 1, .66, .52, .78, .3, 1.16, 1]]) { x.beginPath(); for (let i = 0; i < 8; i += 2) x.lineTo(px + q[i] * s, py + q[i + 1] * s); x.fill(); } };
+  const film = (px, py, w, h, col) => { x.clearRect(px, py, w, h); x.fillStyle = col; x.fillRect(px, py, w, h); };
+  film(0, 516, 1024, 160, 'rgba(255,255,255,.012)'); peak(10, 534, 118, '#f4f4f1'); text('TROLLDRIV', 586, 600, 146, '#f4f4f1', FONT, 'italic 900', 'center', 850);
+  film(0, 684, 640, 100, 'rgba(18,18,19,.012)'); peak(6, 696, 74, '#141516'); text('TROLLDRIV', 366, 737, 92, '#141516', FONT, 'italic 900', 'center', 536);
+  film(648, 684, 376, 54, 'rgba(255,255,255,.012)'); x.fillStyle = '#f2c40f'; x.beginPath(); x.arc(674, 711, 20, 0, 7); x.fill(); x.fillStyle = '#141516'; for (const dy of [-9, 0, 9]) x.fillRect(674, 709.5 + dy, 22, 3); text('NORDGLØD', 816, 713, 41, '#f4f4f1', FONT, 900, 'center', 230); text('LAMPS', 976, 714, 26, '#f2c40f', COND, 700, 'center', 80);
+  film(648, 742, 376, 54, 'rgba(255,255,255,.012)'); text('RALLY TEAM', 836, 770, 44, '#f4f4f1', FONT, 'italic 900', 'center', 350);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
