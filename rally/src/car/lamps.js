@@ -10,7 +10,7 @@
 //    Holladay; E: the lamp's illuminance at the eye from its beam pattern toward the camera, theta in radians),
 //    sized each vertex to where it drops below what the exposure can show, so a lamp facing away costs nothing.
 //    Depth-tested (trees, crests and the car's own body hide it), so it also shows in the mirrors.
-//  - Lights upgrade (src/car/setup.js lightRange): 1.5 = LED bar on the roof (wide flood), 2 = four-lamp pod on the
+//  - Lights upgrade (src/car/setup.js lightRange): 1.5 = LED bar on the roof (wide beam), 2 = four-lamp pod on the
 //    bonnet nose (two pencil + two driving beams). Their beam is added to the high beam (wired to it, as on rally
 //    cars), aux intensity = (range^2 - 1) x the high beam, so the reach (inverse square) grows by `range`.
 //  - The beam in the air (PC, rain / fog / snow): a soft volume in front of the lamps, single scattering integrated
@@ -22,7 +22,7 @@ import { LOOK } from '../render/look.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // candela per lamp (peak of each pattern), lens luminance (scene radiance units)
-export const LAMP = { low: 25000, high: 70000, tail: 6, brake: 80, colour: [1.04, 0.99, 0.92], kick: 1,
+export const LAMP = { low: 25000, high: 150000, tail: 6, brake: 80, colour: [1.04, 0.99, 0.92], kick: 1,
   lens: { low: 40, high: 60, tail: 0.07, brake: 1.4, aux: 50 } };
 // lamp centres, model frame (x left, y up, z forward; ground at y 0): the left lamp, mirrored for the right
 const SPEC = {

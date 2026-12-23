@@ -210,6 +210,7 @@ function addDirt(mat, U, kind, M) {
       .replace('#include <map_fragment>', `#include <map_fragment>
         { carW = max(uRainC, uWetC * .5); vec3 dirtC = uDirtCol * (1. - .45 * carW);
           ${GRIME[kind]}
+          ${kind === 'trim' ? 'dirtM *= 1. - step(1.2, vDirtP.y) * step(abs(vDirtP.z - .42), .2) * step(abs(vDirtP.x), .66);   // the black band along the windscreen\'s top lies under the glass: no dirt on it (from the seat it hung there as a grey, speckled strip)' : ''}
           diffuseColor.rgb = mix(diffuseColor.rgb, dirtC, dirtM); }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, mix(0.97, 0.45, carW), dirtM);' + (plastic ? '\n roughnessFactor = max(roughnessFactor, .55 * smoothstep(2.4, 9.7, grimePx));' : ''))   // thin parts under a pixel: no mirror glints that crawl
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor *= 1. - dirtM;')
@@ -230,7 +231,7 @@ function addDirt(mat, U, kind, M) {
     if (!wheel) sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n { float w = 1. - .22 * carW * (1. - dirtM); reflectedLight.indirectDiffuse *= w * (1. + .55 * carBead); reflectedLight.directDiffuse *= w * (1. + .3 * carBead); }');
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'cardirt11' + kind;
+  mat.customProgramCacheKey = () => 'cardirt12' + kind;
 }
 // ---- glass: what a real pane does. Light through it is tinted by the plastic (rally cars: polycarbonate, the rear ones
 // filmed darker), and both its faces mirror the surroundings by Fresnel: ~8 % looking straight in, everything at
@@ -281,6 +282,7 @@ function glassDirt(mat, U) {
               vec4 q = dropsAt(abs(gn.x) > abs(gn.z) ? p.zy : p.xy, uRainC * .8, 1.); gDrop = q.w; gDropC = q.w * clamp(q.z, 0., 1.); }
             float da = ang - th; blade = screen * step(.15, r) * step(r, .79) * step(0., cos(da)) * (1. - smoothstep(.006, .012, abs(sin(da)) * r));
           }
+          { float seen = 1. - gInner * screen * smoothstep(0., .01, p.y - 1.253 + .2 * max(0., ax - .34)); gDrop *= seen; gDropC *= seen; gDirt *= seen; }   // from the seat the painted sunstrip along the top (lower toward the pillars) hides the drops and the dirt on it
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), gDrop * (1. - smoothstep(0., .35, gDropC)) * .8);
           // (seen from outside the cabin behind the pane is darker than any daylight scene: more of it is lost in the tint)
           float tint = mix(mix(mix(.34, .66, back), .58, rear), .1, max(screen, lamp)) * (1. - gInner * .78);
@@ -296,7 +298,7 @@ function glassDirt(mat, U) {
           diffuseColor.a = max(diffuseColor.a, gDrop * .6); diffuseColor = mix(diffuseColor, vec4(.015, .015, .016, 1.), blade); gFrame = max(gFrame, blade); }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .85, max(gDirt, gFrame * .7));')
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-        reflectedLight.indirectDiffuse += iblIrradiance * RECIPROCAL_PI * gDropC * 1.1;   // a drop is a lens: the bright sky inverted in its core
+        reflectedLight.indirectDiffuse += mix(iblIrradiance * RECIPROCAL_PI, vec3(uGroundE), gInner) * gDropC * 1.1;   // a drop is a lens: the bright sky inverted in its core (seen from the seat too, where the pane's own normal looks into the cabin)
         { float k = mix(1. - gInner * .75, .15, gDirt) * (1. - gVent * gInner); reflectedLight.indirectSpecular *= k; reflectedLight.directSpecular *= k * (1. - .9 * gInner);   // seen from inside the pane mirrors the dark cabin
           #if NUM_DIR_LIGHTS > 0
           float c = dot(-geometryViewDir, directLight.direction), g = .6, hg = (1. - g * g) / pow(1. + g * g - 2. * g * c, 1.5);
@@ -314,7 +316,7 @@ function glassDirt(mat, U) {
         #include <opaque_fragment>`);
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'glassdirt11';
+  mat.customProgramCacheKey = () => 'glassdirt13';
 }
 // ---- brake discs glow when hot: per-wheel temperature (instance attribute aHeat, C above ambient) drives a
 // blackbody-like emission on the friction ring (not the hat): dull red from ~550 C, orange-yellow toward 900 C.
@@ -412,7 +414,7 @@ function cabinLook(m, U) {
           reflectedLight.indirectDiffuse += iblIrradiance * RECIPROCAL_PI * cav * cabMatt * .07 * nv * nv * nv;
           reflectedLight.directDiffuse += diffuseColor.rgb * dashGlow(vCabP, cabN); }`);   // the fuzz of the flocking
   };
-  m.customProgramCacheKey = () => 'cabin6' + colour.length;
+  m.customProgramCacheKey = () => 'cabin7' + colour.length;
 }
 // the steering wheel: only the light of the screens on top of its own material
 function glowLit(m, U) {
@@ -423,7 +425,7 @@ function glowLit(m, U) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vCabP, vCabN;\n${GLOW_GLSL}`)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.directDiffuse += max(diffuseColor.rgb, vec3(.03)) * dashGlow(vCabP, normalize(vCabN));');
   };
-  m.customProgramCacheKey = () => 'glowlit1';
+  m.customProgramCacheKey = () => 'glowlit2';
 }
 // dirt rates: metres of driving to fully coat, the colour of the film each surface leaves, and the clods' brightness
 // against it (gravel: damp lumps, darker than the dry dust; snow: white powder over the grey film of melt and salt).

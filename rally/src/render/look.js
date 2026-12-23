@@ -495,13 +495,13 @@ export function setupLook(renderer, scene, camera, q, sky) {
   }
   installLamps(q);   // the car lamps' light on the world (src/render/lamps.js): a lights patch, before anything lit compiles
   LAMPS.ambient = sky.eTotal ?? 3.2; LAMPS.night = !!LOOK.night;
-  installToneCurve(sky);
   // metering: a mid-grey (0.18) surface under the scene's horizontal irradiance maps to ~mid grey
   const P = new URLSearchParams(location.search);
   // partial adaptation: the eye / camera opens up under cloud but a rainy day still reads darker (0.75: rain about
   // -0.3 EV against a clear day, not -0.5: the darker ground then reads as wet, not as murk). Night: the eye adapts
   // down to ~0.05 lux at most (an overcast night stays black), and to the road in its own lamps (lookUpdate)
   LOOK.meterE = LOOK.night ? Math.max(NIGHT_FLOOR * LUX, sky.eTotal) : Math.max(0.2, sky.eMeter ?? 3.2); LOOK.expK = sky.exposureK ?? 1;
+  installToneCurve(sky);
   LOOK.exposure = meter(LOOK.meterE); LOOK.expUrl = P.has('exp') ? +P.get('exp') : 1; LOOK.renderer = renderer;
   renderer.toneMappingExposure = LOOK.exposure * LOOK.expUrl;
   if (q.shadows > 0) {
@@ -672,9 +672,8 @@ export function lookUpdate(camera) {
 // ---- night: metering, adaptation to the own lamps, mesopic / scotopic vision ---------------------------------
 // Exposure from a metered horizontal irradiance E: a mid-grey surface maps to ~mid grey, with partial adaptation.
 // Night: the eye adapts further than a day's partial adaptation (0.85). In the own lamps it meters on the road they
-// light 10-40 m ahead (3-12 lux on low beam, 12-37 on main, of which the bright near part counts little): gravel lands at
-// ~180 of 255 at 10 m, mid grey at 40 m on low beam and at 70 m on main, still visible at 150 m; the moonlit clouds
-// beside it at ~20, the clear sky at ~4.
+// light 10-40 m ahead, of which the bright near part counts little: gravel on main beam lands at ~205 of 255 at 10 m,
+// 160 at 25 m, 110 at 100 m, 65 at 150 m and is just readable at 200 m; trees and sky beside the beam stay at 10-25.
 const NIGHT_FLOOR = 0.05, NIGHT_LAMP = [1.3, 2.4];   // lux: the darkest the eye adapts to; what the lamp-lit road adds [low, main beam]
 function meter(E) { const Eref = 3.2; return (Math.PI / Eref) * 1.26 * Math.pow(Eref / E, LOOK.night ? 0.85 : 0.75) * LOOK.expK; }
 // The eye meters on the road in the lamps when they are on (light adaptation ~0.5 s), and opens up again slowly
@@ -703,7 +702,7 @@ function installToneCurve(sky) {
   const mixM = k => [0, 1, 2].map(i => [0, 1, 2].map(j => (i === j ? 1 - k : 0) + k / 3)), wb = whiteBalance(sky);
   const min = mixM(c.mixIn).map(r => r.map((x, j) => x * wb[j])), k = c.mixOut / (1 - c.mixOut), mout = [0, 1, 2].map(i => [0, 1, 2].map(j => (i === j ? 1 + k : 0) - k / 3));
   const m3 = m => `mat3(${[0, 1, 2].flatMap(j => [0, 1, 2].map(i => f4(m[i][j]))).join(', ')})`;   // GLSL is column-major
-  C.tonemapping_pars_fragment = src.slice(0, a) + `vec3 AgXToneMapping( vec3 color ) {${LOOK.night ? NIGHT_VISION : ''}
+  C.tonemapping_pars_fragment = src.slice(0, a) + `vec3 AgXToneMapping( vec3 color ) {${LOOK.night ? NIGHT_VISION(1 / meter(LOOK.meterE)) : ''}
 	color = max( ${m3(min)} * ( color * toneMappingExposure ), vec3( 1e-6 ) );
 	color = pow( color, vec3( ${f4(c.C)} ) ) + ${f4(c.T)} * color;
 	color = ${f4(c.W)} * color / ( color + ${f4(b)} );
@@ -722,13 +721,14 @@ function whiteBalance(sky) {
 }
 // Night vision, ahead of the curve. Below ~3 cd/m2 the cones give way to the rods: colour fades into a blue-grey (the
 // Purkinje shift; rods peak at 507 nm) and is gone below ~0.003 cd/m2. The lamp-lit road keeps its colours, the
-// moonlit forest beside it does not.
-const NIGHT_VISION = `
+// moonlit forest beside it does not. The rods also adapt on their own: while the lamps hold the exposure down (adaptNight)
+// they keep part of what they gain in the dark (up to ~2.7 x), so sky, trees and the far road beside the beam stay readable.
+const NIGHT_VISION = k => `
 	{   // scene radiance -> cd/m2 (E0 = 6 is ~128 klx)
 		float Yp = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ) * ${(128000 / 6).toFixed(0)}.0;
 		float Ys = dot( color, vec3( 0.02, 0.52, 0.46 ) );   // rod (scotopic) response of the linear sRGB primaries
 		float m = smoothstep( - 2.5, 0.5, log2( max( Yp, 1e-6 ) ) * 0.30103 );
-		color = mix( Ys * vec3( 0.78, 0.9, 1.12 ), color, m );
+		color = mix( Ys * vec3( 0.78, 0.9, 1.12 ) * max( 1.0, pow( toneMappingExposure * ${k.toExponential(4)}, - 0.35 ) ), color, m );   // k: 1 / the exposure without lamps
 	}`;
 export function render(renderer, scene, camera) {
   if (LOOK.composer && !renderer.xr.isPresenting) LOOK.composer.render(); else renderer.render(scene, camera);

@@ -611,11 +611,13 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
     vec3 Rs = Rw; Rs.y = mix(Rs.y, max(Rs.y, .3 + .4 * Rs.y), cw); Rs = normalize(Rs);
     vec3 L = textureCubeUV(envMap, envMapRotation * Rs, roughness).rgb;
     bool own = uCarOn > .5 && dot(vW.xz - cameraPosition.xz, vW.xz - cameraPosition.xz) < 1600.;
-    vec3 Rm = Rw; if (cw > 0. || own) { Rm = inverseTransformDirection(reflect(-viewDir, normalize(mix(normal, (viewMatrix * vec4(gNS, 0.)).xyz, .85))), viewMatrix); }
+    vec3 Rg = Rw, Rm = Rw; if (cw > 0. || own) { Rg = reflect(normalize(vW - cameraPosition), gNS); Rm = normalize(mix(Rg, Rw, .15)); }   // off the level water / the bare deck; with a little of the ripples and grain
     if (cw > 0.) {
-      vec2 nL = vec2(-gRoadDir.y, gRoadDir.x); float rl = dot(Rm.xz, nL), al = max(abs(rl), 1e-3);
+      // where it meets the forest comes from the level ray, how high from the rippled one: rain rings then stretch the trees up and down,
+      // as they do; along the road they threw every pixel to another tree, and the crowns came out as a mosaic of 2 x 2 blocks
+      vec2 nL = vec2(-gRoadDir.y, gRoadDir.x); float rl = dot(Rg.xz, nL), al = max(abs(rl), 1e-3);
       float sd = rl > 0. ? 1. : -1., uw = sd * (gHW + 6.), s = abs(uw - gU) / al;
-      float vh = gV + s * dot(Rm.xz, gRoadDir), y = Rm.y * s;
+      float vh = gV + s * dot(Rg.xz, gRoadDir), y = Rm.y * s;
       // the crowns close up to their mean height where the ray runs along the road: seen lengthwise they overlap to a hedge
       // (each gap would be drawn out into a wavy dark thread across the lane), and there they alias
       // Only still water draws single crowns: on a wet film those are blotches nobody can place. There the wall is one mass of uneven height, lighter
@@ -625,7 +627,10 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
       float dens = .22 + .45 * smoothstep(.2, .8, str) + .4 * mix(grp, .5, smoothstep(.2, 1., wd * .12));
       if (solo > 0.) crown = mix(crown, max(crownRow(vh * .27, sd), crownRow(vh * .41 + 7.7, sd * 2.) * .8), solo);
       float top = uCorr.w * 1.25 * max(.3 + .35 * grp, crown);
-      float tw = .35 + roughness * 22. + s * .01, tree = (1. - smoothstep(-tw, tw, y - top)) * smoothstep(-.02, .02, Rm.y);
+      float tw = .35 + roughness * 22. + s * .01 + fwidth(Rg.y * s) + fw * .4 * uCorr.w * solo, tree = 1. - smoothstep(-tw, tw, y - top);
+      #if KIND != 3   // mud: a ray that leaves downward, off a rut wall falling away, ends in the dark far bank; seeing the sky there, it drew a ruler-straight white line behind every crest
+      tree *= smoothstep(-.02, .02, Rm.y);
+      #endif
       L = mix(L, uCorr.rgb * mix(.7, 1.3, clamp(y / top, 0., 1.)), tree * cw * mix(min(dens, .92), .92, solo));
     }
     // the car above the road: rays that meet its body (two boxes: lower body, cabin) see the car instead of the sky: a dark
@@ -638,16 +643,16 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
         vec2 a = vec2(carCover(o, d, vec3(0., .52, .08), vec3(.95, .5, 2.05), roughness), 0.), b = vec2(carCover(o, d, vec3(0., .95, -.28), vec3(.74, .5, 1.05), roughness), 0.);
         if (max(a.x, b.x) > .004) {
         a.y = carBox(o, d, vec3(-.88, .16, -1.86), vec3(.88, .93, 2.02)); b.y = carBox(o, d, vec3(-.7, .93, -1.25), vec3(.7, 1.42, .7));
-        bool cab = b.x > a.x; vec3 h = o + d * (cab ? b.y : a.y); float e = .03 + roughness * .35;
+        // which of the two: over the waistline of the lower body the ray goes on to the cabin (a soft step: a choice by the larger cover flipped from
+        // pixel to pixel where the ray meets both)
+        vec3 h = o + d * a.y, hc = o + d * b.y; float e = .03 + roughness * .35, cab = smoothstep(.93 - e, .93 + e, h.y);
         vec3 c = mix(vec3(.04, .038, .035), uCarC, smoothstep(.3 - e, .3 + e, h.y));
-        if (cab) c = mix(vec3(.02), uCarC, smoothstep(1.34 - e, 1.34 + e, h.y));
-        else {
-          float side = smoothstep(.7, .86, abs(h.x)), wh = length(vec2(abs(h.z) - 1.24, h.y - .32));
-          c = mix(c, vec3(mix(.3, .015, smoothstep(.18 - e, .2 + e, wh))), side * smoothstep(.36 + e, .32 - e * .5, wh));
-          float lamp = smoothstep(.54 - e, .58 + e, abs(h.x)) * smoothstep(.08 + e, .07 - e, abs(h.y - .76));
-          c = mix(c, h.z < 0. ? vec3(.26, .02, .015) : vec3(.4), lamp * smoothstep(1.7, 1.84, abs(h.z)));
-        }
-        L = mix(L, c * uGroundE * mix(.5, 1.1, smoothstep(.2, 1.4, h.y)), max(a.x, b.x)); }
+        float side = smoothstep(.7, .86, abs(h.x)), wh = length(vec2(abs(h.z) - 1.24, h.y - .32));
+        c = mix(c, vec3(mix(.3, .015, smoothstep(.18 - e, .2 + e, wh))), side * smoothstep(.36 + e, .32 - e * .5, wh));
+        float lamp = smoothstep(.54 - e, .58 + e, abs(h.x)) * smoothstep(.08 + e, .07 - e, abs(h.y - .76));
+        c = mix(c, h.z < 0. ? vec3(.26, .02, .015) : vec3(.4), lamp * smoothstep(1.7, 1.84, abs(h.z)));
+        c = mix(c, mix(vec3(.045), uCarC, smoothstep(1.34 - e, 1.34 + e, hc.y)), cab);
+        L = mix(L, c * uGroundE * mix(.5, 1.1, smoothstep(.2, 1.4, mix(h.y, hc.y, cab))), max(a.x, b.x)); }
       }
     }
     return L * envMapIntensity;
@@ -895,9 +900,10 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           // rain rings on the water (two layers of drops), fainter ones in the film; faded out before they alias
           vec2 rv = vec2(0.);
           if (uRain > 0. && dist < 18.) {
-            for (int k = 0; k < 2; k++) { vec2 rp = p * (4.2 + float(k) * 2.4) + float(k) * 5.3; vec2 ri = floor(rp), rf = fract(rp) - .5; vec3 rh3 = hash3(ri); float rt = fract(uTime * (.9 + .3 * float(k)) + rh3.x);
-              rf += (rh3.yz - .5) * .5; float on = step(rh3.y, .55), rr = smoothstep(.035, 0., abs(length(rf) - rt * .24)) * (1. - rt) * on; rv += rf * rr * 2.;
-              float cr = .02 + rt * .4; gSplash += on * smoothstep(.02, .004, abs(length(rf) - cr)) * smoothstep(.35, .7, fract(dot(rf, rh3.zx + .3) * 38. + rh3.y * 9.)) * (1. - smoothstep(.04, .13, rt)); }   // the crown the drop throws up: droplets on a small ring that opens for a tenth of a second
+            float fp = max(length(du1), length(du2));   // metres a pixel covers: thinner lines are drawn that wide and that much fainter, or they break into white dots
+            for (int k = 0; k < 2; k++) { float sc = 4.2 + float(k) * 2.4, px = fp * sc; vec2 rp = p * sc + float(k) * 5.3; vec2 ri = floor(rp), rf = fract(rp) - .5; vec3 rh3 = hash3(ri); float rt = fract(uTime * (.9 + .3 * float(k)) + rh3.x);
+              rf += (rh3.yz - .5) * .5; float on = step(rh3.y, .55), rr = smoothstep(.035 + px, 0., abs(length(rf) - rt * .24)) * (1. - rt) * on * .035 / (.035 + px); rv += rf * rr * 2.;
+              float cr = .02 + rt * .4; gSplash += on * smoothstep(.02 + px, .004, abs(length(rf) - cr)) * .012 / (.012 + px) * smoothstep(.35, .7, fract(dot(rf, rh3.zx + .3) * 38. + rh3.y * 9.)) * (1. - smoothstep(.04, .13, rt)); }   // the crown the drop throws up: droplets on a small ring that opens for a tenth of a second
             float rf2 = 1. - smoothstep(6., 18., dist); rv *= uRain * rf2; gSplash *= 1.6 * uRain * soak * rf2 * (1. - snowK);   // sub-pixel rings further out would only widen the roughness (specular AA) and dull the mirror
           }
           nT = mix(nT, rv, pud * mix(.7, 1., deep)); nT += rv * film * .6 * (1. - pud);
@@ -917,7 +923,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           float lowA = wd * asph * (1. - shz) * (1. - snowK) * smoothstep(.34, .07, dot(Ve, Nw0)) * (.45 + .25 * r1 + .3 * smoothstep(.35, .65, nF.a * .6 + nS.b * .4));
           gRough = mix(gRough, min(gRough, .3), lowA); gSpec = mix(gSpec, max(gSpec, .8), lowA);
           // the far side of a crest, seen edge-on, would mirror the sky in full (Fresnel) as a white line along the rut: its own clods hide it
-          gSpec *= mix(1., .35 + .65 * smoothstep(-.1, .55, dot(Ve, Nw) / max(dot(Ve, Nw0), .03)), 1. - asph); }
+          gSpec *= mix(1., .25 + .75 * smoothstep(0., .55, dot(Ve, Nw) / max(dot(Ve, Nw0), .03)), 1. - asph); }
           // the car keeps the sky off the road under its floor pan, darkest where the tyres stand. Here, not as a plane
           // under the car, so it lies on the ruts and windrows instead of being cut by them
           gCar = 0.;

@@ -7,8 +7,10 @@
 //    ECE-style low beam: cutoff 0.5 deg down on the oncoming side and the 15 deg kick-up on the near side, soft over
 //    ~1.4 deg (a razor line across every trunk is what a projector on a wall shows, not a dusty lens in a forest), the
 //    hot spot right under it and the foreground held back with 1 / angle^2, so the road is lit evenly from 4 to 20 m and
-//    falls off smoothly beyond; ~2 % stray light above; high beam with a skirt that climbs the trunks into the lower
-//    boughs; the light bar (wide flood) or the four-lamp pod (two pencil + two driving beams) from the lights upgrade
+//    falls off smoothly beyond; ~2 % stray light above; high beam: a flat hot spot (road readable to ~200 m) and a wide
+//    skirt (~4 kcd) that lights the trunks and lower boughs along the road as one corridor (a skirt as narrow as the hot
+//    spot left single trees glowing among black ones); the light bar (wide) or the four-lamp pod (two pencil + two
+//    driving beams) from the lights upgrade
 //  - candela / d^2 (inverse square, lux) times the surface's own N.L and BRDF (RE_Direct: diffuse and GGX, so a
 //    wet road shows the lamps' specular streak; the lamp's specular lobe is widened to roughness 0.16, the
 //    water's ripples / the macro texture under the film, which stretches it into the long streak at grazing angles)
@@ -54,13 +56,14 @@ float hlLow(float tx, float ty, float kick) {
   float b = -.008 + clamp(tx * kick * .27, 0., .03) - ty, edge = smoothstep(-.016, .008, b), hx = tx - .04 * kick; b = max(b, 0.);
   return mix(.02 / (1. + 30. * max(ty, 0.)), 1. / (1. + 2000. * b * b), edge) * (.62 * exp(-hx * hx * 30.) + .38 * exp(-tx * tx * 2.2));
 }
-float hlHigh(float tx, float ty) {
-  float v = 1. + (ty - .004) * (ty - .004) * 600.;
-  return (.98 / (v * v) + .02 / (1. + 8. * ty * ty)) * (.7 * exp(-tx * tx * 90.) + .3 * exp(-tx * tx * 8.));
+float hlHigh(float tx, float ty) {   // a flat hot spot on the far road + a wide skirt, held back on the ground in front of the car
+  float x2 = tx * tx, v = (1. + (ty - .004) * (ty - .004) * 1500.) * (1. + 20. * x2);
+  return .975 / (v * v) + .025 / (1. + (ty < 0. ? 30. : 8.) * ty * ty + x2 * (2. + 12. * x2));
 }
-float hlAux(float tx, float ty, float kind) {
-  if (kind < 1.5) { float v = 1. + (ty + .012) * (ty + .012) * 150.; return (.5 * exp(-tx * tx * 12.) + .5 * exp(-tx * tx * 2.5)) / (v * v); }   // LED bar: wide flood
-  float v = 1. + ty * ty * 700.; return (.5 * exp(-tx * tx * 300.) + .5 * exp(-tx * tx * 25.)) / (v * v);                                     // pod: pencil + driving
+float hlAux(float tx, float ty, float kind) {   // as flat as the main beam: more reach, no glare off the near road
+  float v = 1. + (ty - .004) * (ty - .004) * 1500.;
+  return (kind < 1.5 ? .5 * exp(-tx * tx * 12.) + .5 * exp(-tx * tx * 2.5)   // LED bar: the whole width of the road and its verges
+                     : .5 * exp(-tx * tx * 300.) + .5 * exp(-tx * tx * 25.)) / (v * v);   // pod: pencil + driving
 }
 // candela x LUX of set b toward d (lamp -> point, world), z = distance ahead of the lamp; front lamps only
 float hlFront(int b, vec3 d, float z) {
@@ -93,17 +96,20 @@ vec3 hlIrr(vec3 p) {
 `;
 
 // indirect irradiance of the lamps at world point p, world normal N. Lumens: candela x solid angle of each pattern x 2 lamps
-// x a road albedo of 0.22 (of the main beam 40 % lands near enough to count)
+// x a road albedo of 0.22 (of the main beam and the extra lamps only what lands within ~40 m counts)
 const BOUNCE_GLSL = /* glsl */`
 vec3 hlBounce(vec3 p, vec3 N) {
   vec3 E = vec3(0.);
   for (int s = 0; s < HL_SETS; s++) {
-    int b = s * 6; float lm = hlU[b].w * .0101 + hlU[b + 1].w * .0035 + hlU[b + 2].w * .022, rear = hlU[b + 4].w; if (lm + rear <= 0.) continue;
+    int b = s * 6; float lm = hlU[b].w * .0101 + hlU[b + 1].w * .0042 + hlU[b + 2].w * .0015, rear = hlU[b + 4].w; if (lm + rear <= 0.) continue;
     vec3 F = hlU[b + 2].xyz, Up = hlU[b + 3].xyz, m = (hlU[b].xyz + hlU[b + 1].xyz) * .5 - p, q = m + F * 8. - Up * .6; float r2 = dot(q, q);
     E += hlU[b + 5].rgb * (lm * (.3 + .7 * max(dot(N, q) * inversesqrt(r2), 0.)) / (3.1416 * (r2 + 30.)));
     q = m + hlU[b + 4].xyz - F * 1.2 - Up * .75; r2 = dot(q, q);
     E += HL_RED * (rear * .2 * (.1 + .9 * max(dot(N, q) * inversesqrt(r2), 0.)) / (r2 + 1.5));
   }
+  #ifdef HL_INDOORS
+  E *= .25;   // the cabin gets what comes in through the windows (src/people/hands.js GLOW_GLSL defines it: cabin, wheel, gloves)
+  #endif
   return E;
 }
 `;
@@ -131,8 +137,12 @@ function lightBlock(perSet) {
 			} else {
 				if ( hlU[ b + 4 ].w <= 0.0 ) continue;
 				vec3 dr = d - hlU[ b + 4 ].xyz; float zr = - dot( dr, F ); if ( zr <= 0.0 ) continue;
-				float d2 = dot( dr, dr ); if ( d2 > 900.0 ) continue;
-				Ld = - dr; col = HL_RED; I = hlRear( b, dr, zr ) / max( d2, 0.25 );
+${perSet === 1 ? `				// the pair as one line of light from lamp to lamp (its nearest point): from the midpoint alone every ridge along the
+				// road was lit on its inner side only, and the red ended there in a straight line. + 0.8: the line's own width
+				vec3 S = hlU[ b ].xyz - hlU[ b + 1 ].xyz; dr -= S * clamp( dot( dr, S ) / dot( S, S ), - 0.55, 0.55 );
+				float d2 = dot( dr, dr ) + 0.8; if ( d2 > 900.0 ) continue;
+` : `				float d2 = dot( dr, dr ); if ( d2 > 900.0 ) continue;
+`}				Ld = - dr; col = HL_RED; I = hlRear( b, dr, zr ) / max( d2, 0.25 );
 			}
 			I *= ${perSet === 1 ? '2.0' : '1.0'};
 			if ( I < 1e-9 ) continue;
