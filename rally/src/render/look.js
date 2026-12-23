@@ -714,13 +714,13 @@ function whiteBalance(sky) {
 // Night vision, ahead of the curve. Below ~3 cd/m2 the cones give way to the rods: colour fades into a blue-grey (the
 // Purkinje shift; rods peak at 507 nm) and is gone below ~0.003 cd/m2. The lamp-lit road keeps its colours, the
 // moonlit forest beside it does not. The rods also adapt on their own: while the lamps hold the exposure down (adaptNight)
-// they keep part of what they gain in the dark (up to ~4 x), so sky, trees and the far road beside the beam stay readable.
+// they keep part of what they gain in the dark (up to ~2.7 x), so sky, trees and the far road beside the beam stay readable.
 const NIGHT_VISION = k => `
 	{   // scene radiance -> cd/m2 (E0 = 6 is ~128 klx)
 		float Yp = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ) * ${(128000 / 6).toFixed(0)}.0;
 		float Ys = dot( color, vec3( 0.02, 0.52, 0.46 ) );   // rod (scotopic) response of the linear sRGB primaries
 		float m = smoothstep( - 2.5, 0.5, log2( max( Yp, 1e-6 ) ) * 0.30103 );
-		color = mix( Ys * vec3( 0.78, 0.9, 1.12 ) * max( 1.0, inversesqrt( toneMappingExposure * ${k.toExponential(4)} ) ), color, m );   // k: 1 / the exposure without lamps
+		color = mix( Ys * vec3( 0.78, 0.9, 1.12 ) * max( 1.0, pow( toneMappingExposure * ${k.toExponential(4)}, - 0.35 ) ), color, m );   // k: 1 / the exposure without lamps
 	}`;
 export function render(renderer, scene, camera) {
   if (LOOK.composer && !renderer.xr.isPresenting) LOOK.composer.render(); else renderer.render(scene, camera);

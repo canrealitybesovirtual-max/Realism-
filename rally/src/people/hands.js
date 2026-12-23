@@ -212,14 +212,15 @@ function gloveMaterial(mesh, W0i, side, rel0) {
           reflectedLight.indirectDiffuse *= glAO; reflectedLight.indirectSpecular *= glAO * glAO; reflectedLight.directDiffuse *= .5 + .5 * glAO;
           if (uGlowI > 0.) reflectedLight.directDiffuse += diffuseColor.rgb * glAO * dashGlow((uGlowInv * vec4(cameraPosition - inverseTransformDirection(vViewPosition, viewMatrix) * length(vViewPosition), 1.)).xyz, mat3(uGlowInv) * inverseTransformDirection(normal, viewMatrix)); }`);
   };
-  m.customProgramCacheKey = () => 'racing-glove4';
+  m.customProgramCacheKey = () => 'racing-glove5';
   return m;
 }
 
 // The light of the car's screens at night (and what the lamps' road sends back in through the windscreen), on whatever
 // is near them: gloves, steering wheel, dash. p, n in the car's model frame. uGlowI: 0 by day; set by src/car/carModel.js
 export const GLOW = { uGlowI: { value: 0 }, uGlowInv: { value: new THREE.Matrix4() } };   // uGlowInv: world -> car frame (the gloves)
-export const GLOW_GLSL = /* glsl */`uniform float uGlowI;
+export const GLOW_GLSL = /* glsl */`#define HL_INDOORS   // src/render/lamps.js: inside the cabin
+uniform float uGlowI;
 vec3 dashGlow(vec3 p, vec3 n) {
   if (uGlowI <= 0.) return vec3(0.);
   vec3 d = vec3(.3235, .8765, .515) - p; float q = dot(d, d);

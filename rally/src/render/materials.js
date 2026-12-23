@@ -561,7 +561,7 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
       float dens = .22 + .45 * smoothstep(.2, .8, str) + .4 * mix(grp, .5, smoothstep(.2, 1., wd * .12));
       if (solo > 0.) crown = mix(crown, max(crownRow(vh * .27, sd), crownRow(vh * .41 + 7.7, sd * 2.) * .8), solo);
       float top = uCorr.w * 1.25 * max(.3 + .35 * grp, crown);
-      float tw = .35 + roughness * 22. + s * .01, tree = (1. - smoothstep(-tw, tw, y - top)) * smoothstep(-.02, .02, Rm.y);
+      float tw = .35 + roughness * 22. + s * .01 + fwidth(Rg.y * s) + fw * .4 * uCorr.w * solo, tree = (1. - smoothstep(-tw, tw, y - top)) * smoothstep(-.02, .02, Rm.y);
       L = mix(L, uCorr.rgb * mix(.7, 1.3, clamp(y / top, 0., 1.)), tree * cw * mix(min(dens, .92), .92, solo));
     }
     // the car above the road: rays that meet its body (two boxes: lower body, cabin) see the car instead of the sky: a dark
@@ -574,16 +574,16 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
         vec2 a = vec2(carCover(o, d, vec3(0., .52, .08), vec3(.95, .5, 2.05), roughness), 0.), b = vec2(carCover(o, d, vec3(0., .95, -.28), vec3(.74, .5, 1.05), roughness), 0.);
         if (max(a.x, b.x) > .004) {
         a.y = carBox(o, d, vec3(-.88, .16, -1.86), vec3(.88, .93, 2.02)); b.y = carBox(o, d, vec3(-.7, .93, -1.25), vec3(.7, 1.42, .7));
-        bool cab = b.x > a.x; vec3 h = o + d * (cab ? b.y : a.y); float e = .03 + roughness * .35;
+        // which of the two: over the waistline of the lower body the ray goes on to the cabin (a soft step: a choice by the larger cover flipped from
+        // pixel to pixel where the ray meets both)
+        vec3 h = o + d * a.y, hc = o + d * b.y; float e = .03 + roughness * .35, cab = smoothstep(.93 - e, .93 + e, h.y);
         vec3 c = mix(vec3(.04, .038, .035), uCarC, smoothstep(.3 - e, .3 + e, h.y));
-        if (cab) c = mix(vec3(.02), uCarC, smoothstep(1.34 - e, 1.34 + e, h.y));
-        else {
-          float side = smoothstep(.7, .86, abs(h.x)), wh = length(vec2(abs(h.z) - 1.24, h.y - .32));
-          c = mix(c, vec3(mix(.3, .015, smoothstep(.18 - e, .2 + e, wh))), side * smoothstep(.36 + e, .32 - e * .5, wh));
-          float lamp = smoothstep(.54 - e, .58 + e, abs(h.x)) * smoothstep(.08 + e, .07 - e, abs(h.y - .76));
-          c = mix(c, h.z < 0. ? vec3(.26, .02, .015) : vec3(.4), lamp * smoothstep(1.7, 1.84, abs(h.z)));
-        }
-        L = mix(L, c * uGroundE * mix(.5, 1.1, smoothstep(.2, 1.4, h.y)), max(a.x, b.x)); }
+        float side = smoothstep(.7, .86, abs(h.x)), wh = length(vec2(abs(h.z) - 1.24, h.y - .32));
+        c = mix(c, vec3(mix(.3, .015, smoothstep(.18 - e, .2 + e, wh))), side * smoothstep(.36 + e, .32 - e * .5, wh));
+        float lamp = smoothstep(.54 - e, .58 + e, abs(h.x)) * smoothstep(.08 + e, .07 - e, abs(h.y - .76));
+        c = mix(c, h.z < 0. ? vec3(.26, .02, .015) : vec3(.4), lamp * smoothstep(1.7, 1.84, abs(h.z)));
+        c = mix(c, mix(vec3(.045), uCarC, smoothstep(1.34 - e, 1.34 + e, hc.y)), cab);
+        L = mix(L, c * uGroundE * mix(.5, 1.1, smoothstep(.2, 1.4, mix(h.y, hc.y, cab))), max(a.x, b.x)); }
       }
     }
     return L * envMapIntensity;

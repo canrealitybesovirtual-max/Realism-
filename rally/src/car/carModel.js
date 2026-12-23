@@ -413,7 +413,7 @@ function cabinLook(m, U) {
           reflectedLight.indirectDiffuse += iblIrradiance * RECIPROCAL_PI * cav * cabMatt * .07 * nv * nv * nv;
           reflectedLight.directDiffuse += diffuseColor.rgb * dashGlow(vCabP, cabN); }`);   // the fuzz of the flocking
   };
-  m.customProgramCacheKey = () => 'cabin6' + colour.length;
+  m.customProgramCacheKey = () => 'cabin7' + colour.length;
 }
 // the steering wheel: only the light of the screens on top of its own material
 function glowLit(m, U) {
@@ -424,7 +424,7 @@ function glowLit(m, U) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vCabP, vCabN;\n${GLOW_GLSL}`)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.directDiffuse += max(diffuseColor.rgb, vec3(.03)) * dashGlow(vCabP, normalize(vCabN));');
   };
-  m.customProgramCacheKey = () => 'glowlit1';
+  m.customProgramCacheKey = () => 'glowlit2';
 }
 // dirt rates: metres of driving to fully coat, the colour of the film each surface leaves, and the clods' brightness
 // against it (gravel: damp lumps, darker than the dry dust; snow: white powder over the grey film of melt and salt).

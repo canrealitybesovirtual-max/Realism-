@@ -57,8 +57,8 @@ float hlLow(float tx, float ty, float kick) {
   return mix(.02 / (1. + 30. * max(ty, 0.)), 1. / (1. + 2000. * b * b), edge) * (.62 * exp(-hx * hx * 30.) + .38 * exp(-tx * tx * 2.2));
 }
 float hlHigh(float tx, float ty) {   // a flat hot spot on the far road + a wide skirt, held back on the ground in front of the car
-  float v = (1. + (ty - .004) * (ty - .004) * 1500.) * (1. + 20. * tx * tx);
-  return .975 / (v * v) + .025 / (1. + (ty < 0. ? 30. : 8.) * ty * ty + 4. * tx * tx);
+  float x2 = tx * tx, v = (1. + (ty - .004) * (ty - .004) * 1500.) * (1. + 20. * x2);
+  return .975 / (v * v) + .025 / (1. + (ty < 0. ? 30. : 8.) * ty * ty + x2 * (2. + 12. * x2));
 }
 float hlAux(float tx, float ty, float kind) {   // as flat as the main beam: more reach, no glare off the near road
   float v = 1. + (ty - .004) * (ty - .004) * 1500.;
@@ -107,6 +107,9 @@ vec3 hlBounce(vec3 p, vec3 N) {
     q = m + hlU[b + 4].xyz - F * 1.2 - Up * .75; r2 = dot(q, q);
     E += HL_RED * (rear * .2 * (.1 + .9 * max(dot(N, q) * inversesqrt(r2), 0.)) / (r2 + 1.5));
   }
+  #ifdef HL_INDOORS
+  E *= .25;   // the cabin gets what comes in through the windows (src/people/hands.js GLOW_GLSL defines it: cabin, wheel, gloves)
+  #endif
   return E;
 }
 `;
