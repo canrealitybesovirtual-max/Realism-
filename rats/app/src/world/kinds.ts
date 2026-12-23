@@ -7,14 +7,20 @@ import type { Housing, ItemKind, Where } from '../core/types';
 
 // ───────────────────────────────────────────── cage (measured from rat_cage.glb, turned 90 degrees)
 export const CAGE = {
-  x: -2.54, y: 0.8, z: 0.45,
+  x: -2.54,
+  y: 0.8,
+  z: 0.45,
   /** Inner faces of the wire walls. */
-  x0: -2.84, x1: -2.238, z0: -0.052, z1: 0.95,
+  x0: -2.84,
+  x1: -2.238,
+  z0: -0.052,
+  z1: 0.95,
   storey: 0.405,
   /** Door opening in the +X wall; the hinge is on its high-z side. */
   door: { z0: 0.334, z1: 0.564, y0: 0.889, y1: 1.089, hingeZ: 0.5662, hingeX: -2.233, swing: 1.92 },
   /** Bedding surface and bare tray above the table top. */
-  bed: 0.024, tray: 0.0065,
+  bed: 0.024,
+  tray: 0.0065,
   /** Edges of the table top around it. */
   table: { x0: -2.893, x1: -2.187, z0: -0.117, z1: 1.017 },
 } as const;
@@ -30,9 +36,11 @@ export const deckTop = CAGE.y + CAGE.storey + DECK.thick;
 
 // ───────────────────────────────────────────── maze board, on the floor between the foot of the bed and the TV wall
 export const MAZE = { x: -0.36, z: 0.825, size: 1.2, n: 8, cell: 0.15, y: 0.046, wallH: 0.12, wallT: 0.008 } as const;
-export const MAZE_X0 = MAZE.x - MAZE.size / 2, MAZE_Z0 = MAZE.z - MAZE.size / 2;
+export const MAZE_X0 = MAZE.x - MAZE.size / 2,
+  MAZE_Z0 = MAZE.z - MAZE.size / 2;
 /** Corners used when no start or goal piece has been placed. */
-export const MAZE_START = { i: 0, j: 0 }, MAZE_GOAL = { i: MAZE.n - 1, j: MAZE.n - 1 };
+export const MAZE_START = { i: 0, j: 0 },
+  MAZE_GOAL = { i: MAZE.n - 1, j: MAZE.n - 1 };
 
 // ───────────────────────────────────────────── things
 /** Sizes in the item's own frame: origin at the middle of its foot, +Z its front, +Y up. */
@@ -59,15 +67,30 @@ export const CAPACITY: Partial<Record<ItemKind, number>> = { foodBowl: 150, wate
 
 /** Where each thing may stand. */
 export const ZONES: Record<ItemKind, readonly Where[]> = {
-  foodBowl: ['cage', 'floor', 'bed', 'desk'], waterBottle: ['cage'], wheel: ['cage', 'floor'], tunnel: ['cage', 'floor', 'bed'], hammock: ['cage'],
-  nestBox: ['cage', 'floor', 'bed'], chewBlock: ['cage', 'floor', 'bed'], digBox: ['cage', 'floor'], shelf: ['cage'], ramp: ['cage', 'floor'], rope: ['cage'],
-  lever: ['cage', 'floor', 'desk'], gap: ['cage', 'floor', 'bed', 'desk'],
-  mazeWall: ['maze'], mazeGoal: ['maze'], mazeStart: ['maze'],
-  ball: ['cage', 'floor', 'bed', 'desk', 'maze'], treat: ['cage', 'floor', 'bed', 'desk', 'maze'], nesting: ['cage', 'floor', 'bed'],
+  foodBowl: ['cage', 'floor', 'bed', 'desk'],
+  waterBottle: ['cage'],
+  wheel: ['cage', 'floor'],
+  tunnel: ['cage', 'floor', 'bed'],
+  hammock: ['cage'],
+  nestBox: ['cage', 'floor', 'bed'],
+  chewBlock: ['cage', 'floor', 'bed'],
+  digBox: ['cage', 'floor'],
+  shelf: ['cage'],
+  ramp: ['cage', 'floor'],
+  rope: ['cage'],
+  lever: ['cage', 'floor', 'desk'],
+  gap: ['cage', 'floor', 'bed', 'desk'],
+  mazeWall: ['maze'],
+  mazeGoal: ['maze'],
+  mazeStart: ['maze'],
+  ball: ['cage', 'floor', 'bed', 'desk', 'maze'],
+  treat: ['cage', 'floor', 'bed', 'desk', 'maze'],
+  nesting: ['cage', 'floor', 'bed'],
 };
 /** Small loose things: never an obstacle, never snapped to a slot. */
 export const isLoose = (k: ItemKind): boolean => k === 'ball' || k === 'treat' || k === 'nesting';
 export const isMaze = (k: ItemKind): boolean => k === 'mazeWall' || k === 'mazeGoal' || k === 'mazeStart';
 
 /** Head room a walking rat needs, and the depth its body takes off a wall it climbs. */
-export const HEADROOM = 0.065, CLIMB_DEPTH = 0.06;
+export const HEADROOM = 0.065,
+  CLIMB_DEPTH = 0.06;

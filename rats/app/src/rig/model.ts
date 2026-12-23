@@ -43,11 +43,12 @@ export async function loadRatAssets(renderer: THREE.WebGLRenderer, base = `${imp
   let done = 0; const total = 6 + TEXTURES.length;
   const step = <T>(p: Promise<T>): Promise<T> => p.then(v => { onProgress?.(++done / total); return v; });
   const get = (f: string) => fetch(base + f).then(r => { if (!r.ok) throw new Error(`${f}: ${r.status}`); return r; });
-  const ktx = new KTX2Loader().setTranscoderPath(`${base}../room/basis/`).detectSupport(renderer);
+  // Written without `..`: under the very name the room asked for it, it is not fetched a second time.
+  const ktx = new KTX2Loader().setTranscoderPath(base.replace(/[^/]+\/$/, 'room/basis/')).detectSupport(renderer);
   const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  // Compressed textures keep video memory at a quarter; the WebP copies serve browsers where the transcoder cannot run.
+  // Compressed textures keep video memory at a quarter.
   const texture = async (name: string): Promise<THREE.Texture> => {
-    const t: THREE.Texture = await ktx.loadAsync(`${base}${name}.ktx2`).catch(() => new THREE.TextureLoader().loadAsync(`${base}${name}.webp`));
+    const t: THREE.Texture = await ktx.loadAsync(`${base}${name}.ktx2`);
     t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     return t;
   };
@@ -166,6 +167,7 @@ export class RatBody {
   setMorphs(m: Morph, blinkL: number, blinkR: number, breath: number, lick: number): void {
     const w = this.weights, k = this.assets.morphs, f = m.fat + breath * 0.075;
     w[k.blink_l!] = blinkL; w[k.blink_r!] = blinkR; w[k.pup!] = m.pup; w[k.fat!] = Math.max(0, f); w[k.thin!] = Math.max(0, -f); w[k.belly!] = Math.min(1, m.belly + breath * 0.03); w[k.lick!] = lick;
+    this.mats.uniforms.uPup.value.y = 0.5 * (blinkL + blinkR);
     this.eyes.visible = Math.min(blinkL, blinkR) < 0.97;
     const jaw = this.bones.jaw!.quaternion; this.mouth.visible = this.level < 2 && (lick > 0.01 || Math.abs(jaw.x) > 0.008);
   }

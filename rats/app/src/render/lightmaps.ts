@@ -16,11 +16,13 @@ export interface LightMeta {
   scale1k: Record<string, [number, number]>;
   /** Mean irradiance on room surfaces per layer: drives the eye adaptation. */
   mean: Record<string, number>;
+  /** Radiance of the two kinds of lamp that share the pendant layer, per unit of that layer. */
+  emit: { pendant: number; floor: number };
   probes: { min: [number, number, number]; max: [number, number, number]; n: [number, number, number] };
 }
 
-const VERT = /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }`;
-const FRAG = /* glsl */`
+const VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }`;
+const FRAG = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D tMain[ 4 ]; uniform sampler2D tSun[ 2 ];
 uniform vec3 wMain[ 4 ]; uniform vec3 wSun[ 2 ];
@@ -36,6 +38,23 @@ void main() {
   gl_FragColor = vec4( e, 1.0 );
 }`;
 
+/** Irons out the 8-bit steps and compression blocks of the stored layers: neighbours within a few percent are averaged, edges stay. */
+const SMOOTH = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D tSum; uniform float uTexel;
+void main() {
+  const vec3 Y = vec3( 0.2126, 0.7152, 0.0722 );
+  vec3 c = texture2D( tSum, vUv ).rgb, s = c;
+  float l = dot( c, Y ), w = 1.0, g = 1.0 / ( 0.035 * l + 1e-7 );
+  for ( int k = 0; k < 2; k ++ ) for ( int y = -1; y <= 1; y ++ ) for ( int x = -1; x <= 1; x ++ ) {
+    if ( x == 0 && y == 0 ) continue;
+    vec3 t = texture2D( tSum, vUv + vec2( float( x ), float( y ) ) * uTexel * ( k == 0 ? 1.0 : 3.0 ) ).rgb;
+    float d = ( dot( t, Y ) - l ) * g, q = exp( - d * d );
+    s += t * q; w += q;
+  }
+  gl_FragColor = vec4( s / w, 1.0 );
+}`;
+
 /** An Object3D the renderer recognises as a light probe volume (three's own shader reads it). */
 export class ProbeGrid extends THREE.Object3D {
   readonly isLightProbeGrid = true;
@@ -44,10 +63,16 @@ export class ProbeGrid extends THREE.Object3D {
   texture: THREE.Data3DTexture;
   constructor(meta: LightMeta['probes']) {
     super();
-    this.boundingBox.min.fromArray(meta.min); this.boundingBox.max.fromArray(meta.max); this.resolution.fromArray(meta.n);
-    const [nx, ny, nz] = meta.n, depth = 7 * (nz + 2);
-    const t = this.texture = new THREE.Data3DTexture(new Uint16Array(nx * ny * depth * 4), nx, ny, depth);
-    t.type = THREE.HalfFloatType; t.format = THREE.RGBAFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1;
+    this.boundingBox.min.fromArray(meta.min);
+    this.boundingBox.max.fromArray(meta.max);
+    this.resolution.fromArray(meta.n);
+    const [nx, ny, nz] = meta.n,
+      depth = 7 * (nz + 2);
+    const t = (this.texture = new THREE.Data3DTexture(new Uint16Array(nx * ny * depth * 4), nx, ny, depth));
+    t.type = THREE.HalfFloatType;
+    t.format = THREE.RGBAFormat;
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.unpackAlignment = 1;
   }
 }
 
@@ -59,78 +84,161 @@ export class LightMaps {
   version = 0;
   private targets: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
   private tex: Record<string, [THREE.Texture, THREE.Texture]> = {};
+  private suns: Record<string, Promise<void>> = {};
+  private readonly loader = new THREE.ImageBitmapLoader();
   private quad: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  private readonly sum: THREE.ShaderMaterial;
+  private readonly smooth: THREE.ShaderMaterial;
+  private readonly draft: THREE.WebGLRenderTarget;
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private want = new Float32Array(LAYERS.length * 3);
   private have = new Float32Array(LAYERS.length * 3).fill(-1);
   private pending = 0;
-  private turn = 0; private fresh = true;
+  private turn = 0;
+  private fresh = true;
   private scale: Record<string, [number, number]> = {};
   private sh = new Float32Array(0);
   private black = new THREE.DataTexture(new Uint8Array(4), 1, 1);
 
-  constructor(private renderer: THREE.WebGLRenderer, readonly meta: LightMeta, private probes: Float32Array, private base: string) {
+  constructor(
+    private renderer: THREE.WebGLRenderer,
+    readonly meta: LightMeta,
+    private probes: Float32Array,
+    private base: string,
+  ) {
     this.black.needsUpdate = true;
+    this.loader.setOptions({ premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: 'none' });
     this.grid = new ProbeGrid(meta.probes);
     this.sh = new Float32Array(meta.probes.n[0] * meta.probes.n[1] * meta.probes.n[2] * 27);
     const mk = () => {
-      const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+      const rt = new THREE.WebGLRenderTarget(4, 4, {
+        type: THREE.HalfFloatType,
+        depthBuffer: false,
+        generateMipmaps: false,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+      });
       rt.texture.channel = 1;
       return rt;
     };
     this.targets = [mk(), mk()];
+    this.draft = mk();
     this.maps = [this.targets[0].texture, this.targets[1].texture];
-    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false, toneMapped: false,
+    this.sum = new THREE.ShaderMaterial({
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
       uniforms: {
-        tMain: { value: [this.black, this.black, this.black, this.black] }, tSun: { value: [this.black, this.black] },
-        wMain: { value: [0, 1, 2, 3].map(() => new THREE.Vector3()) }, wSun: { value: [new THREE.Vector3(), new THREE.Vector3()] },
+        tMain: { value: [this.black, this.black, this.black, this.black] },
+        tSun: { value: [this.black, this.black] },
+        wMain: { value: [0, 1, 2, 3].map(() => new THREE.Vector3()) },
+        wSun: { value: [new THREE.Vector3(), new THREE.Vector3()] },
       },
-    }));
+    });
+    this.smooth = new THREE.ShaderMaterial({
+      vertexShader: VERT,
+      fragmentShader: SMOOTH,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+      uniforms: { tSum: { value: this.draft.texture }, uTexel: { value: 1 / 1024 } },
+    });
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.sum);
     this.quad.frustumCulled = false;
   }
 
-  /** Loads the layer images for a resolution (2048 or 1024); the running set stays in use until the new one is complete. */
-  async load(size: 1024 | 2048): Promise<void> {
-    const turn = ++this.turn;
-    const loader = new THREE.ImageBitmapLoader();
-    loader.setOptions({ premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: 'none' });
-    const next: Record<string, [THREE.Texture, THREE.Texture]> = {};
-    await Promise.all(LAYERS.flatMap(l => [0, 1].map(async a => {
-      const dir = size === 2048 && !l.startsWith('sun_') ? 'lm2k' : 'lm1k';
-      const img = await loader.loadAsync(`${this.base}${dir}/${l}_${a}.webp`);
-      const t = new THREE.Texture(img as unknown as HTMLImageElement);
-      t.flipY = false; t.generateMipmaps = false; t.premultiplyAlpha = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.colorSpace = THREE.NoColorSpace;
-      t.onUpdate = () => { (img as ImageBitmap).close(); t.onUpdate = null; };
-      t.needsUpdate = true;
-      (next[l] ??= [this.black, this.black])[a as 0 | 1] = t;
-    })));
+  /**
+   * Loads the sky and lamp layers for a resolution (2048 or 1024); the running set stays in use until the new one is complete.
+   * Of the sun's hours only those in `sun` are waited for (places in LAYERS): at any time at most two are in use.
+   */
+  async load(size: 1024 | 2048, sun: readonly number[] = []): Promise<void> {
+    const turn = ++this.turn,
+      dir = size === 2048 ? 'lm2k' : 'lm1k';
+    const [next] = await Promise.all([Promise.all(LAYERS.slice(0, MAIN).map(l => this.pair(dir, l))), ...sun.map(i => this.sun(i))]);
     // Quality changed again while these were on their way: the later call decides.
-    if (turn !== this.turn) { for (const pair of Object.values(next)) for (const t of pair) t.dispose(); return; }
-    for (const pair of Object.values(this.tex)) for (const t of pair) t.dispose();
-    this.tex = next; this.scale = size === 2048 ? this.meta.scale : this.meta.scale1k;
-    for (const t of this.targets) t.setSize(size, size);
+    if (turn !== this.turn) {
+      for (const pair of next) for (const t of pair) t.dispose();
+      return;
+    }
+    next.forEach((pair, i) => {
+      for (const t of this.tex[LAYERS[i]] ?? []) t.dispose();
+      this.tex[LAYERS[i]] = pair;
+    });
+    for (const l of LAYERS) this.scale[l] = (size === 2048 ? this.meta.scale : this.meta.scale1k)[l];
+    for (const t of [...this.targets, this.draft]) t.setSize(size, size);
+    this.smooth.uniforms.uTexel.value = 1 / size;
     this.fresh = true;
+  }
+  /** One hour of sun bounce, asked for once. It joins the light as soon as it is there. */
+  private sun(i: number): Promise<void> {
+    const l = LAYERS[i];
+    return (this.suns[l] ??= this.pair('lm1k', l).then(
+      pair => {
+        this.tex[l] = pair;
+        if (this.want[i * 3]) this.have[i * 3] = -1;
+      },
+      (e: unknown) => {
+        delete this.suns[l];
+        throw e;
+      },
+    ));
+  }
+  /** Fetches the hours that are not there yet, one after the other, while the game runs. */
+  async rest(): Promise<void> {
+    for (let i = MAIN; i < LAYERS.length; i++) await this.sun(i).catch(() => undefined);
+  }
+  /** The graphics context was lost, and with it every picture whose source was let go. */
+  forget(): void {
+    this.tex = {};
+    this.suns = {};
+  }
+  private pair(dir: string, layer: string): Promise<[THREE.Texture, THREE.Texture]> {
+    return Promise.all([this.picture(`${dir}/${layer}_0`), this.picture(`${dir}/${layer}_1`)]);
+  }
+  private async picture(name: string): Promise<THREE.Texture> {
+    const img = (await this.loader.loadAsync(`${this.base}${name}.webp`)) as ImageBitmap;
+    const t = new THREE.Texture(img as unknown as HTMLImageElement);
+    t.flipY = false;
+    t.generateMipmaps = false;
+    t.premultiplyAlpha = false;
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.colorSpace = THREE.NoColorSpace;
+    // Decoded pictures are large and only needed once.
+    t.onUpdate = () => {
+      img.close();
+      t.onUpdate = null;
+    };
+    t.needsUpdate = true;
+    return t;
   }
 
   /** Radiance-unit weight of a layer. */
   set(i: number, c: THREE.Color, k = 1): void {
-    this.want[i * 3] = c.r * k; this.want[i * 3 + 1] = c.g * k; this.want[i * 3 + 2] = c.b * k;
+    this.want[i * 3] = c.r * k;
+    this.want[i * 3 + 1] = c.g * k;
+    this.want[i * 3 + 2] = c.b * k;
   }
   /** Mean irradiance on the room's surfaces for the wanted weights. */
   level(): number {
     let s = 0;
-    for (let i = 0; i < LAYERS.length; i++) s += this.meta.mean[LAYERS[i]] * (this.want[i * 3] * 0.2126 + this.want[i * 3 + 1] * 0.7152 + this.want[i * 3 + 2] * 0.0722);
+    for (let i = 0; i < LAYERS.length; i++)
+      s += this.meta.mean[LAYERS[i]] * (this.want[i * 3] * 0.2126 + this.want[i * 3 + 1] * 0.7152 + this.want[i * 3 + 2] * 0.0722);
     return s;
   }
 
   /** Sums the layers again if a weight moved by more than a hair. One atlas per call, so a frame never pays for both. */
   update(): void {
-    if (this.fresh) { this.flush(); return; }          // new, empty targets: fill both before anything is drawn
+    if (this.fresh) {
+      this.flush();
+      return;
+    } // new, empty targets: fill both before anything is drawn
     if (!this.pending) {
       const lum = this.level() + 1e-6;
       let worst = 0;
-      for (let i = 0; i < this.want.length; i++) worst = Math.max(worst, Math.abs(this.want[i] - this.have[i]) * this.meta.mean[LAYERS[(i / 3) | 0]] / lum);
+      for (let i = 0; i < this.want.length; i++)
+        worst = Math.max(worst, (Math.abs(this.want[i] - this.have[i]) * this.meta.mean[LAYERS[(i / 3) | 0]]) / lum);
       if (worst < 0.003) return;
       this.have.set(this.want);
       this.pending = 2;
@@ -140,46 +248,94 @@ export class LightMaps {
     if (--this.pending === 0) this.version++;
   }
   /** Everything at once (loading, tests). */
-  flush(): void { this.fresh = false; this.have.fill(-1); this.pending = 0; this.update(); this.update(); }
+  flush(): void {
+    this.fresh = false;
+    this.have.fill(-1);
+    this.pending = 0;
+    this.update();
+    this.update();
+  }
 
   private compose(a: 0 | 1): void {
-    const u = this.quad.material.uniforms, w = this.have;
+    const u = this.sum.uniforms,
+      w = this.have;
     for (let i = 0; i < MAIN; i++) {
       u.tMain.value[i] = this.tex[LAYERS[i]][a];
       (u.wMain.value[i] as THREE.Vector3).fromArray(w, i * 3).multiplyScalar(this.scale[LAYERS[i]][a]);
     }
     let s = 0;
-    for (let i = MAIN; i < LAYERS.length && s < 2; i++) if (w[i * 3] + w[i * 3 + 1] + w[i * 3 + 2] > 0) {
-      u.tSun.value[s] = this.tex[LAYERS[i]][a];
-      (u.wSun.value[s++] as THREE.Vector3).fromArray(w, i * 3).multiplyScalar(this.scale[LAYERS[i]][a]);
+    for (let i = MAIN; i < LAYERS.length && s < 2; i++)
+      if (w[i * 3] + w[i * 3 + 1] + w[i * 3 + 2] > 0) {
+        const hour = this.tex[LAYERS[i]];
+        if (!hour) {
+          void this.sun(i).catch(() => undefined);
+          continue;
+        }
+        u.tSun.value[s] = hour[a];
+        (u.wSun.value[s++] as THREE.Vector3).fromArray(w, i * 3).multiplyScalar(this.scale[LAYERS[i]][a]);
+      }
+    for (; s < 2; s++) {
+      u.tSun.value[s] = this.black;
+      (u.wSun.value[s] as THREE.Vector3).setScalar(0);
     }
-    for (; s < 2; s++) { u.tSun.value[s] = this.black; (u.wSun.value[s] as THREE.Vector3).setScalar(0); }
-    const r = this.renderer, rt = r.getRenderTarget(), auto = r.shadowMap.autoUpdate, need = r.shadowMap.needsUpdate;
-    r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = false;
-    r.setRenderTarget(this.targets[a]); r.render(this.quad, this.cam); r.setRenderTarget(rt);
-    r.shadowMap.autoUpdate = auto; r.shadowMap.needsUpdate = need;
+    const r = this.renderer,
+      rt = r.getRenderTarget(),
+      auto = r.shadowMap.autoUpdate,
+      need = r.shadowMap.needsUpdate;
+    r.shadowMap.autoUpdate = false;
+    r.shadowMap.needsUpdate = false;
+    this.quad.material = this.sum;
+    r.setRenderTarget(this.draft);
+    r.render(this.quad, this.cam);
+    this.quad.material = this.smooth;
+    r.setRenderTarget(this.targets[a]);
+    r.render(this.quad, this.cam);
+    r.setRenderTarget(rt);
+    r.shadowMap.autoUpdate = auto;
+    r.shadowMap.needsUpdate = need;
   }
 
   private sumProbes(): void {
-    const { sh, probes, have } = this, n = sh.length;
+    const { sh, probes, have } = this,
+      n = sh.length;
     sh.fill(0);
     for (let l = 0; l < LAYERS.length; l++) {
-      const r = have[l * 3], g = have[l * 3 + 1], b = have[l * 3 + 2];
+      const r = have[l * 3],
+        g = have[l * 3 + 1],
+        b = have[l * 3 + 2];
       if (r + g + b <= 0) continue;
-      for (let i = 0, o = l * n; i < n; i += 3) { sh[i] += probes[o + i] * r; sh[i + 1] += probes[o + i + 1] * g; sh[i + 2] += probes[o + i + 2] * b; }
+      for (let i = 0, o = l * n; i < n; i += 3) {
+        sh[i] += probes[o + i] * r;
+        sh[i + 1] += probes[o + i + 1] * g;
+        sh[i + 2] += probes[o + i + 2] * b;
+      }
     }
     // Pack nine coefficients into the seven stacked sub-volumes three's shader reads, with one padding slice at each end.
-    const g = this.grid, d = g.texture.image.data as Uint16Array, nx = g.resolution.x, ny = g.resolution.y, nz = g.resolution.z, H = THREE.DataUtils.toHalfFloat;
-    for (let t = 0; t < 7; t++) for (let s = 0; s < nz + 2; s++) {
-      const z = Math.min(nz - 1, Math.max(0, s - 1)), out = (t * (nz + 2) + s) * nx * ny * 4, src = z * nx * ny * 27;
-      for (let k = 0; k < nx * ny; k++) for (let c = 0; c < 4; c++) { const q = t * 4 + c; d[out + k * 4 + c] = q < 27 ? H(sh[src + k * 27 + q]) : 0; }
-    }
+    const g = this.grid,
+      d = g.texture.image.data as Uint16Array,
+      nx = g.resolution.x,
+      ny = g.resolution.y,
+      nz = g.resolution.z,
+      H = THREE.DataUtils.toHalfFloat;
+    for (let t = 0; t < 7; t++)
+      for (let s = 0; s < nz + 2; s++) {
+        const z = Math.min(nz - 1, Math.max(0, s - 1)),
+          out = (t * (nz + 2) + s) * nx * ny * 4,
+          src = z * nx * ny * 27;
+        for (let k = 0; k < nx * ny; k++)
+          for (let c = 0; c < 4; c++) {
+            const q = t * 4 + c;
+            d[out + k * 4 + c] = q < 27 ? H(sh[src + k * 27 + q]) : 0;
+          }
+      }
     g.texture.needsUpdate = true;
   }
 
   /** Irradiance at a point on a surface facing n, from the summed grid (nearest probe). */
   irradiance(p: THREE.Vector3, n: THREE.Vector3, out: THREE.Color): THREE.Color {
-    const g = this.grid, b = g.boundingBox, r = g.resolution;
+    const g = this.grid,
+      b = g.boundingBox,
+      r = g.resolution;
     const ix = Math.round(THREE.MathUtils.clamp((p.x - b.min.x) / (b.max.x - b.min.x), 0, 1) * (r.x - 1));
     const iy = Math.round(THREE.MathUtils.clamp((p.y - b.min.y) / (b.max.y - b.min.y), 0, 1) * (r.y - 1));
     const iz = Math.round(THREE.MathUtils.clamp((p.z - b.min.z) / (b.max.z - b.min.z), 0, 1) * (r.z - 1));
@@ -188,7 +344,13 @@ export class LightMaps {
   }
   private channel(o: number, { x, y, z }: THREE.Vector3): number {
     const s = this.sh;
-    return Math.max(0, s[o] * 0.886227 + 1.023328 * (s[o + 3] * y + s[o + 6] * z + s[o + 9] * x)
-      + 0.858086 * (s[o + 12] * x * y + s[o + 15] * y * z + s[o + 21] * x * z) + s[o + 18] * (0.743125 * z * z - 0.247708) + s[o + 24] * 0.429043 * (x * x - y * y));
+    return Math.max(
+      0,
+      s[o] * 0.886227 +
+        1.023328 * (s[o + 3] * y + s[o + 6] * z + s[o + 9] * x) +
+        0.858086 * (s[o + 12] * x * y + s[o + 15] * y * z + s[o + 21] * x * z) +
+        s[o + 18] * (0.743125 * z * z - 0.247708) +
+        s[o + 24] * 0.429043 * (x * x - y * y),
+    );
   }
 }

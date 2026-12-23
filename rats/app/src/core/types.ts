@@ -8,9 +8,12 @@ import type * as THREE from 'three';
 
 // ───────────────────────────────────────────── time
 export const MIN = 60, HOUR = 3600, DAY = 86400;
-/** Biological seconds per wall second. 0 pause, 1 real time, 60 an hour a minute, 1440 a day a minute, 10080 a week a minute. */
-export type Speed = 0 | 1 | 60 | 1440 | 10080;
-export const SPEEDS: readonly Speed[] = [0, 1, 60, 1440, 10080];
+/**
+ * Biological seconds per wall second. 0 pause, 1 real time, 10 ten minutes a minute (an evening lasts about forty minutes: the
+ * comfortable pace for sitting with them, and how a new game starts), 60 an hour a minute, 1440 a day a minute, 10080 a week a minute.
+ */
+export type Speed = 0 | 1 | 10 | 60 | 1440 | 10080;
+export const SPEEDS: readonly Speed[] = [0, 1, 10, 60, 1440, 10080];
 /** Up to this speed needs are lived out by behaviour; above it `sim/care` feeds, waters and ages the rats statistically. */
 export const LIVE_SPEED = 60;
 
@@ -257,6 +260,25 @@ export interface RatRuntime {
   mood: { fear: number; joy: number; arousal: number; sleepiness: number };
   /** World points it is attending to. */
   gaze: THREE.Vector3 | null;
+  /** The place it is in, as its paws, flanks and tail feel it. Without it the ground is the plane under the body. */
+  around?: Surroundings;
+}
+/** Asked by the animator every frame, for one rat at a time. Points are in the world; vectors handed in are written to. */
+export interface Surroundings {
+  /** Turn to a rat: what is near it is looked up now. */
+  enter(rt: RatRuntime): void;
+  /** Turns heading `fwd` and moves ground point `pos` (world) as a narrow tube makes a rat of this scale lie; `was` is the way it lies now. */
+  snug(pos: THREE.Vector3, fwd: THREE.Vector3, was: THREE.Vector3, scale: number): void;
+  /** Height of the ground at a point within 6 cm of it (NaN: none there), and its slope. */
+  ground(p: THREE.Vector3, normal: THREE.Vector3): number;
+  /** Nothing lies lower than this. */
+  floor(): number;
+  /** Is it standing on a round perch, thinner than its stance? */
+  readonly onPole: boolean;
+  /** Put a paw that lands near `at` onto the perch, `out` radians down the side that `normal` points to; writes both. False when it stands on no perch. */
+  grip(at: THREE.Vector3, out: number, normal: THREE.Vector3): boolean;
+  /** Move a ball of radius r out of walls and things, back to the side `from` is on. True when it had to move. */
+  push(p: THREE.Vector3, from: THREE.Vector3, r: number): boolean;
 }
 
 // ───────────────────────────────────────────── world navigation
@@ -264,7 +286,13 @@ export interface RatRuntime {
 export interface NavPos { patch: number; u: number; v: number; }
 export interface NavHit { pos: THREE.Vector3; normal: THREE.Vector3; surface: SurfaceKind; }
 export interface PathStep { pos: THREE.Vector3; normal: THREE.Vector3; surface: SurfaceKind; how: 'walk' | 'climb' | 'jump' | 'squeeze' | 'drop'; }
-export interface NavOptions { climb: boolean; jump: number /* max gap m */; radius: number /* body half-width m */; avoid?: { pos: THREE.Vector3; r: number }[] }
+export interface NavOptions { climb: boolean; jump: number /* max gap m */; radius: number /* body half-width m */; avoid?: { pos: THREE.Vector3; r: number }[];
+  /** How many times dearer than walking a metre of climbing is (1.7 unless given). */
+  climbCost?: number;
+  /** Spread a long search over several steps: at most `work.left` more cells are looked at now (shared by all who search in a step).
+   *  While `job.waiting` is set the null that comes back means "not yet": ask again next step with the same ends, or clear it to give up. */
+  job?: PathJob; work?: { left: number } }
+export interface PathJob { waiting: boolean }
 
 export interface World {
   /** Everything visible that belongs to the cage, items and maze; added to the scene by main. */
@@ -298,7 +326,8 @@ export interface World {
 // ───────────────────────────────────────────── stimuli (player and world -> minds)
 export type Stimulus =
   | { kind: 'sound'; pos: THREE.Vector3; loud: number /* 0..1 at 1 m */; what: 'step' | 'voice' | 'clicker' | 'door' | 'bang' | 'squeak' | 'rustle'; byPlayer: boolean }
-  | { kind: 'cue'; trick: TrickId; pos: THREE.Vector3 }                      // a trained signal (voice / hand sign)
+  /** A trained signal (voice / hand sign). `to`: the rat it is meant for, when you have one in mind; without it the one nearest your treat, or all of them. */
+  | { kind: 'cue'; trick: TrickId; pos: THREE.Vector3; to?: RatId }
   | { kind: 'click'; pos: THREE.Vector3 }                                     // clicker: marks the moment
   | { kind: 'offer'; pos: THREE.Vector3; what: 'treat' | 'hand' | null }      // hand held out (null = withdrawn); repeat each step while held
   | { kind: 'treat'; ratId: RatId; pos: THREE.Vector3 }                       // the rat got a treat from the player
@@ -331,7 +360,7 @@ export interface Minds {
  */
 export interface SoundEvent {
   id: 'step' | 'chew' | 'brux' | 'squeak' | 'squeal' | 'chirp' | 'sniff' | 'scratch' | 'lap' | 'bottle' | 'dig' | 'wheel' | 'land' | 'rustle' | 'sneeze' | 'lever'
-    | 'door' | 'clicker' | 'treat' | 'pour' | 'footfall' | 'switch' | 'curtain' | 'key' | 'chime' | 'coin' | 'birth';
+    | 'door' | 'clicker' | 'treat' | 'pour' | 'footfall' | 'switch' | 'curtain' | 'key' | 'chime' | 'coin' | 'birth' | 'groom';
   pos: [number, number, number] | null;   // null = not positional (interface)
   gain: number; pitch: number; surface?: SurfaceKind;
 }
@@ -376,11 +405,14 @@ export interface Stage {
   /** Shallow depth of field: metres to the focus plane, null = off. */
   setFocus(metres: number | null): void;
   update(dt: number, state: GameState): void;
-  render(): void;
+  /** False while there is no new picture: shaders for another quality are being made. */
+  render(): boolean;
   resize(w: number, h: number, dpr: number): void;
   /** Shift quality from measured frame times when settings.quality is 'auto'. */
   frame(ms: number, state: GameState): void;
   on(what: 'quality', f: (q: QualityLevel) => void): void;
+  /** After the browser gave a lost graphics context back: fetches and draws anew what only lived there. */
+  revive(): Promise<void>;
 }
 
 // ───────────────────────────────────────────── rat view

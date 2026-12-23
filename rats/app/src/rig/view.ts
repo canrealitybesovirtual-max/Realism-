@@ -20,7 +20,9 @@ const size = new THREE.Vector2(), v = new THREE.Vector3(), w = new THREE.Vector3
 export class Views {
   private readonly list: View[] = [];
   spec: FurSpec;
-  private stamp = 0;
+  private stamp = 0; private last = 0;
+  /** Wall seconds since the last frame: the coat adapts to the camera even while the game is paused. */
+  since = 0;
   constructor(private readonly assets: RatAssets, private readonly renderer: THREE.WebGLRenderer, quality: QualityLevel, readonly envMap: () => THREE.Texture | null) { this.spec = SPEC[quality]; }
 
   create(rat: Rat, morph: Morph): RatView { const o = new View(this, this.assets, rat, morph); this.list.push(o); return o; }
@@ -31,6 +33,7 @@ export class Views {
   begin(o: View, camera: THREE.PerspectiveCamera): void {
     if (o.stamp !== this.stamp) { o.stamp = this.stamp; return; }
     o.stamp = ++this.stamp;
+    const now = performance.now(); this.since = Math.min(0.1, (now - this.last) / 1000); this.last = now;
     this.renderer.getDrawingBufferSize(size);
     this.assets.shared.uPix.value = 2 * Math.tan(camera.fov * Math.PI / 360) / (camera.zoom * Math.max(1, size.y));
     camera.updateWorldMatrix(true, false);
@@ -103,7 +106,7 @@ class View implements RatView {
       this.body.setMorphs(rt.morph, this.out.morphs.blinkL, this.out.morphs.blinkR, this.out.morphs.breath, this.out.morphs.lick ?? 0);
       this.root.updateWorldMatrix(true, true);
     }
-    if (this.inView || this.fresh) { this.detail(ppm, dt); this.feel(rt, dt); }
+    if (this.inView || this.fresh) { this.detail(ppm, Math.max(dt, this.all.since)); this.feel(rt, dt); }
     this.fresh = false;
   }
 

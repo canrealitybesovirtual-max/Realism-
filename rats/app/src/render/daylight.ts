@@ -7,13 +7,16 @@ import * as THREE from 'three';
  * Radiance unit: a bright noon sky is 1. Sun irradiance is in the same unit.
  */
 const RAD = Math.PI / 180;
-const LAT = 47 * RAD, DECL = 18.5 * RAD, NOON = 12.33, FACING = 262 * RAD;
+const LAT = 47 * RAD,
+  DECL = 18.5 * RAD,
+  NOON = 12.33,
+  FACING = 262 * RAD;
 
 export interface Daylight {
   hour: number;
   /** Unit vector toward the sun, or the moon at night. */
   dir: THREE.Vector3;
-  altitude: number;            // sun, degrees
+  altitude: number; // sun, degrees
   /** Live light through the window: direct sun or moon irradiance, colour included. */
   beam: THREE.Color;
   /** Clock hour at which the sun stands where the beam comes from: picks the baked bounce layers. */
@@ -21,7 +24,8 @@ export interface Daylight {
   /** Mean radiance of the sky seen through the window: weight of the baked day layer. */
   sky: THREE.Color;
   /** Sky gradient for the backdrop. */
-  zenith: THREE.Color; horizon: THREE.Color;
+  zenith: THREE.Color;
+  horizon: THREE.Color;
   /** Light on the garden. */
   garden: THREE.Color;
   /** 0 night .. 1 full day */
@@ -32,12 +36,42 @@ export interface Daylight {
 
 export function makeDaylight(): Daylight {
   return {
-    hour: 12, dir: new THREE.Vector3(0, 1, 0), altitude: 60, beam: new THREE.Color(), beamHour: 12, sky: new THREE.Color(), zenith: new THREE.Color(),
-    horizon: new THREE.Color(), garden: new THREE.Color(), day: 1, night: 0,
+    hour: 12,
+    dir: new THREE.Vector3(0, 1, 0),
+    altitude: 60,
+    beam: new THREE.Color(),
+    beamHour: 12,
+    sky: new THREE.Color(),
+    zenith: new THREE.Color(),
+    horizon: new THREE.Color(),
+    garden: new THREE.Color(),
+    day: 1,
+    night: 0,
   };
 }
 
-const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** Fades one light into another, for when the clock runs too fast to follow. A beam cannot stand in two places: it goes out with its share. */
+export function mixDaylight(from: Daylight, to: Daylight, w: number, out: Daylight): Daylight {
+  const near = w < 0.5 ? from : to,
+    k = Math.abs(1 - 2 * w);
+  out.hour = near.hour;
+  out.altitude = near.altitude;
+  out.beamHour = near.beamHour;
+  out.dir.copy(near.dir);
+  out.beam.copy(near.beam).multiplyScalar(k);
+  out.sky.lerpColors(from.sky, to.sky, w);
+  out.zenith.lerpColors(from.zenith, to.zenith, w);
+  out.horizon.lerpColors(from.horizon, to.horizon, w);
+  out.garden.lerpColors(from.garden, to.garden, w);
+  out.day = from.day + (to.day - from.day) * w;
+  out.night = from.night + (to.night - from.night) * w;
+  return out;
+}
+
+const smooth = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 
 function direction(hour: number, decl: number, noon: number, out: THREE.Vector3): number {
   const h = (hour - noon) * 15 * RAD;
@@ -54,20 +88,29 @@ function sunColour(alt: number, out: THREE.Color): THREE.Color {
   const a = Math.max(alt, 0.1);
   const m = 1 / (Math.sin(a * RAD) + 0.50572 * Math.pow(a + 6.07995, -1.6364));
   const edge = smooth(-0.5, 2.5, alt);
-  return out.setRGB(1.06 * Math.exp(-0.055 * m), 1.1 * Math.exp(-0.105 * m), 1.16 * Math.exp(-0.20 * m)).multiplyScalar(edge);
+  return out.setRGB(1.06 * Math.exp(-0.055 * m), 1.1 * Math.exp(-0.105 * m), 1.16 * Math.exp(-0.2 * m)).multiplyScalar(edge);
 }
 
-const NOON_ZENITH = new THREE.Color(0.24, 0.45, 0.92), NOON_HORIZON = new THREE.Color(0.86, 0.96, 1.08);
-const WARM_HORIZON = new THREE.Color(1.5, 0.74, 0.34), PINK = new THREE.Color(0.95, 0.72, 0.78);
-const DUSK_ZENITH = new THREE.Color(0.16, 0.26, 0.6), BLUE_HOUR = new THREE.Color(0.34, 0.52, 1.1), NIGHT = new THREE.Color(0.42, 0.62, 1.12);
-const SUN_E = 6.5, MOON_E = 0.011, MOON_SKY = 0.0042;
-const tmp = new THREE.Color(), tmp2 = new THREE.Color();
+const NOON_ZENITH = new THREE.Color(0.24, 0.45, 0.92),
+  NOON_HORIZON = new THREE.Color(0.86, 0.96, 1.08);
+const WARM_HORIZON = new THREE.Color(1.5, 0.74, 0.34),
+  PINK = new THREE.Color(0.95, 0.72, 0.78);
+const DUSK_ZENITH = new THREE.Color(0.16, 0.26, 0.6),
+  BLUE_HOUR = new THREE.Color(0.34, 0.52, 1.1),
+  NIGHT = new THREE.Color(0.42, 0.62, 1.12);
+const DUSK_INDOORS = new THREE.Color(0.66, 0.79, 1.08),
+  NIGHT_INDOORS = new THREE.Color(0.6, 0.77, 1.1);
+const SUN_E = 6.5,
+  MOON_E = 0.011,
+  MOON_SKY = 0.0042;
+const tmp = new THREE.Color(),
+  tmp2 = new THREE.Color();
 
 export function daylightAt(hour: number, d: Daylight): Daylight {
   hour = ((hour % 24) + 24) % 24;
   d.hour = hour;
-  const alt = d.altitude = direction(hour, DECL, NOON, d.dir);
-  const evening = hour > NOON ? 1 : 0;          // the window faces the sunset, not the sunrise
+  const alt = (d.altitude = direction(hour, DECL, NOON, d.dir));
+  const evening = hour > NOON ? 1 : 0; // the window faces the sunset, not the sunrise
   const up = smooth(-1, 22, alt);
   d.day = smooth(-7, 14, alt);
   d.night = 1 - smooth(-9, 0, alt);
@@ -89,16 +132,39 @@ export function daylightAt(hour: number, d: Daylight): Daylight {
   const warm = (evening ? 1 : 0.4) * smooth(20, 5, alt) * smooth(-7, -0.5, alt);
   const blue = smooth(1, -3.5, alt);
   const night = smooth(-6, -11, alt);
-  d.zenith.copy(NOON_ZENITH).lerp(DUSK_ZENITH, 1 - up).lerp(BLUE_HOUR, blue * 0.5).lerp(NIGHT, night).multiplyScalar(total * (0.75 + 0.25 * up));
-  d.horizon.copy(NOON_HORIZON).lerp(evening ? WARM_HORIZON : PINK, warm).lerp(BLUE_HOUR, blue * 0.75).lerp(NIGHT, night).multiplyScalar(total);
+  d.zenith
+    .copy(NOON_ZENITH)
+    .lerp(DUSK_ZENITH, 1 - up)
+    .lerp(BLUE_HOUR, blue * 0.5)
+    .lerp(NIGHT, night)
+    .multiplyScalar(total * (0.75 + 0.25 * up));
+  d.horizon
+    .copy(NOON_HORIZON)
+    .lerp(evening ? WARM_HORIZON : PINK, warm)
+    .lerp(BLUE_HOUR, blue * 0.75)
+    .lerp(NIGHT, night)
+    .multiplyScalar(total);
   // What comes through the window: mostly the lower sky. Kept near neutral at noon, as an eye would balance it.
-  tmp.setRGB(1.025, 1, 0.955); tmp2.copy(evening ? WARM_HORIZON : PINK).multiplyScalar(0.98);
-  d.sky.copy(tmp).lerp(tmp2, warm * 0.5).lerp(BLUE_HOUR, blue * 0.8).lerp(NIGHT, night).multiplyScalar(total);
+  tmp.setRGB(1.004, 1, 0.985);
+  tmp2.copy(evening ? WARM_HORIZON : PINK).multiplyScalar(0.98);
+  d.garden
+    .copy(tmp)
+    .lerp(tmp2, warm * 0.5)
+    .lerp(BLUE_HOUR, blue * 0.8)
+    .lerp(NIGHT, night)
+    .multiplyScalar(total * 0.75);
+  // Indoors the eye forgives dusk most of its blue: full strength beside a warm lamp turns white paint mauve.
+  d.sky
+    .copy(tmp)
+    .lerp(tmp2, warm * 0.42)
+    .lerp(DUSK_INDOORS, blue * 0.8)
+    .lerp(NIGHT_INDOORS, night)
+    .multiplyScalar(total);
 
   // Garden: sky light plus the sun on the leaves.
   const sunny = smooth(0, 12, alt);
   sunColour(alt, tmp).multiplyScalar(0.95 * sunny * (0.35 + 0.65 * up));
-  d.garden.copy(d.sky).multiplyScalar(0.75).add(tmp);
+  d.garden.add(tmp);
   return d;
 }
 
@@ -106,13 +172,23 @@ export function daylightAt(hour: number, d: Daylight): Daylight {
 export const BOUNCE_HOURS = [13, 14, 15.5, 17, 18.2, 19.2] as const;
 export function bounceWeights(hour: number, out: Float32Array): Float32Array {
   out.fill(0);
-  const H = BOUNCE_HOURS, n = H.length;
+  const H = BOUNCE_HOURS,
+    n = H.length;
   if (hour <= 12.2 || hour >= 19.75) return out;
-  if (hour < H[0]) { out[0] = (hour - 12.2) / (H[0] - 12.2); return out; }
-  if (hour >= H[n - 1]) { out[n - 1] = 1; return out; }
-  for (let i = 0; i < n - 1; i++) if (hour < H[i + 1]) {
-    const t = (hour - H[i]) / (H[i + 1] - H[i]);
-    out[i] = 1 - t; out[i + 1] = t; break;
+  if (hour < H[0]) {
+    out[0] = (hour - 12.2) / (H[0] - 12.2);
+    return out;
   }
+  if (hour >= H[n - 1]) {
+    out[n - 1] = 1;
+    return out;
+  }
+  for (let i = 0; i < n - 1; i++)
+    if (hour < H[i + 1]) {
+      const t = (hour - H[i]) / (H[i + 1] - H[i]);
+      out[i] = 1 - t;
+      out[i + 1] = t;
+      break;
+    }
   return out;
 }

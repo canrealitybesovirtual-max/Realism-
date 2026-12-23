@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { makeRng } from '../src/core/rng';
 import { DAY, HOUR, type Morph, type Rat, type Sex } from '../src/core/types';
-import { advance, idealWeight } from '../src/sim/care';
+import { advance } from '../src/sim/care';
 import { conceive, giveBirth, inSeason } from '../src/sim/family';
 import { founderGenome } from '../src/sim/genetics';
-import { ageDays, doeFertility, drawLitter, frameWeight, gestation, lifespanOf, litterWeight, meanLitter, menopauseDay, MONTH, morphOf, receptive, stageOf } from '../src/sim/lifecycle';
+import { ageDays, doeFertility, drawLitter, frameWeight, gestation, lifespanOf, litterWeight, meanLitter, menopauseDay, MONTH, morphOf, receptive, stageOf, idealWeight } from '../src/sim/lifecycle';
 import { createRat } from '../src/sim/rats';
 import { kit } from './simkit';
 

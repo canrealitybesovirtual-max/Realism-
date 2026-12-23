@@ -68,6 +68,13 @@ export const lifeFraction = (r: Pick<Rat, 'born' | 'lifespan'>, bio: number): nu
 /** Old rats lose muscle over the last quarter of life. */
 export const seniorThinning = (life: number): number => 1 - 0.2 * ramp(life, 0.76, 1.02);
 
+/** Weight (kg, without a litter) a rat holds with enough to eat: its frame, thinner when old, rounder for the greedy and the idle. */
+export function idealWeight(r: Rat, bio: number, wheel: boolean): number {
+  const d = ageDays(r, bio);
+  const round = 1 + (0.14 * (r.personality.food - 0.5) + (wheel ? 0 : 0.05)) * ramp(d, 60, 200);
+  return frameWeight(r.sex, r.adultWeight, d) * seniorThinning(lifeFraction(r, bio)) * round;
+}
+
 /** Grown weight (kg): sex, inherited size, upbringing, and a small loss to inbreeding. */
 export function adultWeightOf(g: Rat['genome'], sex: Sex, coi: number, rng: Rng): number {
   const z = traitScore(g, 'size', rng), w = MEAN_G[sex] * Math.exp(0.115 * z) * (1 - 0.2 * coi);

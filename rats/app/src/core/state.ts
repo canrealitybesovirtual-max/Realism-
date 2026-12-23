@@ -24,21 +24,25 @@ const FURNITURE: readonly (readonly [ItemKind, number, number, number, number])[
 ];
 
 /** A new save: half past five on the first evening, two bonded young sisters from a rescue already settling in. */
+/** Where a new game begins. */
+export const START: readonly [number, number, number] = [-1.35, 0.01, 1.03];
+
 export function newGame(seed: number): GameState {
   const rng = makeRng(seed), bio = 17.5 * HOUR;
   const s: GameState = {
     version: SAVE_VERSION, seed, next: 1,
-    time: { bio, speed: 1, savedAt: Date.now() },
+    time: { bio, speed: 10, savedAt: Date.now() },
     rats: {}, gone: {}, memorials: [], items: [],
     housing: { cage: 'standard', bedding: 'paper', beddingClean: 1, doorOpen: false, divider: false },
     economy: {
-      money: 80, ledger: [], nextAllowance: 7 * DAY + 9 * HOUR, listings: [], listingsUntil: 0,
+      money: 80, ledger: [], nextAllowance: 2 * DAY + 9 * HOUR, listings: [], listingsUntil: 0,
       stock: { food: 1500, treat: 30, beddingPaper: 2, nesting: 3 }, reputation: 0.5, requests: [],
       shows: { nextBio: 26 * DAY + 10 * HOUR, entered: [] },
     },
     alerts: [], marks: {}, maze: { layout: 0, runs: [] },
     room: { lamps: { pendant: true, ceiling: false, vanity: false }, curtains: 1 },
-    player: { pos: [-1.5, 0.01, 0.6], yaw: Math.PI / 2, pitch: -0.12 },
+    // The first look: the cage in the evening light, the laptop beyond it.
+    player: { pos: [...START], yaw: 0.862, pitch: -0.36 },
     seen: {}, settings: defaultSettings(),
   };
   for (const [kind, x, z, yaw, amount] of FURNITURE) {

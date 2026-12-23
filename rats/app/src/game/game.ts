@@ -2,14 +2,30 @@
  * The running game: owns the state and the order in which everything happens in a frame.
  * Player and camera first, then fixed simulation steps, then what is drawn, heard and written on screen.
  */
+import { Cache, Matrix4 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createAudio } from '../audio/audio';
 import { hash32, makeRng } from '../core/rng';
-import { LIVE_SPEED, type Audio, type Bus, type Commands, type GameState, type Minds, type QualityLevel, type Rat, type RatFactory, type RatId, type RatView, type Stage, type World } from '../core/types';
+import {
+  LIVE_SPEED,
+  type Audio,
+  type Bus,
+  type Commands,
+  type GameState,
+  type Minds,
+  type QualityLevel,
+  type Rat,
+  type RatFactory,
+  type RatId,
+  type RatView,
+  type Stage,
+  type World,
+} from '../core/types';
 import { createMinds } from '../mind/minds';
 import { createPlayer, type FullPlayer } from '../player/player';
 import { createStage } from '../render/stage';
+import { Around } from '../rig/anim/around';
 import { loadRatFactory } from '../rig/model';
 import { advance, timeAway } from '../sim/care';
 import { createCommands } from '../sim/commands';
@@ -17,49 +33,116 @@ import { morphOf } from '../sim/lifecycle';
 import { createUi, type GameUi } from '../ui/ui';
 import { createWorld, type WorldExtras } from '../world/world';
 import { Footsteps } from './footsteps';
+import { showAll } from './warm';
 
-const STEP = 1 / 60, LONGEST = 0.1;
+const STEP = 1 / 60,
+  LONGEST = 0.1;
+/** Behind the open laptop the room holds still for this long before it is drawn less often, and then this often. */
+const SETTLED = 0.8,
+  GLIMPSE = 0.2;
+/** A graphics context that has not come back by then will not. */
+const GIVE_UP = 10_000;
 
 export interface GameOptions {
-  canvas: HTMLCanvasElement; uiRoot: HTMLElement; bus: Bus; state: GameState; /** From a save: catch up on the time away first. */ returning: boolean;
+  canvas: HTMLCanvasElement;
+  uiRoot: HTMLElement;
+  bus: Bus;
+  state: GameState;
+  /** From a save: catch up on the time away first. */
+  returning: boolean;
   onProgress(share: number, text?: string): void;
-  onExport(): string; onImport(text: string): Promise<string | null>; onNewGame(): void;
+  onExport(): string;
+  onImport(text: string): Promise<string | null>;
+  onNewGame(): void;
+  /** The browser took the graphics away and does not give them back. */
+  onDark(): void;
 }
 
 export class Game {
   readonly views = new Map<RatId, RatView>();
   private readonly steps: Footsteps;
+  private readonly around: Around;
   private readonly rng;
-  private left = 0; private last = 0; private running = false; private idle = 0;
+  private audio: Audio | null = null;
+  private left = 0;
+  private last = 0;
+  private running = false;
+  private idle = 0;
+  /** No graphics context, or its pictures are still on their way back. */
+  private dark = false;
+  private trouble = 0;
+  private resized = false;
+  private ratio = 0;
+  /** Seconds the picture behind the laptop has not changed, and seconds since it was last drawn. */
+  private quiet = 0;
+  private undrawn = 0;
+  private readonly stood = new Matrix4();
 
   private constructor(
-    readonly bus: Bus, readonly state: GameState, readonly stage: Stage, readonly world: World & WorldExtras, readonly factory: RatFactory,
-    readonly minds: Minds, readonly commands: Commands, readonly ui: GameUi, readonly player: FullPlayer, readonly audio: Audio,
+    private readonly o: GameOptions,
+    readonly stage: Stage,
+    readonly world: World & WorldExtras,
+    readonly factory: RatFactory,
+    readonly minds: Minds,
+    readonly commands: Commands,
+    readonly ui: GameUi,
+    readonly player: FullPlayer,
     /** What happened while the player was away, in a few sentences. */ readonly news: readonly string[],
   ) {
+    const { bus, state } = o;
     this.steps = new Footsteps(bus);
+    this.around = new Around(state, world);
     this.rng = makeRng(hash32(`day ${state.seed} ${Math.floor(state.time.bio)}`));
+  }
+  get bus(): Bus {
+    return this.o.bus;
+  }
+  get state(): GameState {
+    return this.o.state;
   }
 
   static async load(o: GameOptions): Promise<Game> {
-    const { bus, state } = o, audio = createAudio(bus);
+    const { bus, state } = o;
+    // Two loaders ask for the same texture transcoder; nothing else is wanted twice, so this is emptied again at the end.
+    Cache.enabled = true;
     // Commands first: they write down the alerts that catching up on time away may raise.
-    const commands = createCommands(() => state, bus, makeRng(hash32(`shop ${state.seed} ${state.next}`)), () => Date.now());
+    const commands = createCommands(
+      () => state,
+      bus,
+      makeRng(hash32(`shop ${state.seed} ${state.next}`)),
+      () => Date.now(),
+    );
     const news = o.returning ? timeAway(state, Date.now(), makeRng(hash32(`away ${state.seed} ${state.time.bio}`)), bus).lines : [];
-    const stage = await createStage(o.canvas, { quality: state.settings.quality, onProgress: p => o.onProgress(0.6 * p, 'Opening the curtains') });
+    let things: WorldExtras | null = null;
+    const stage = await createStage(o.canvas, {
+      quality: state.settings.quality,
+      hour: (state.time.bio / 3600) % 24,
+      samples: () => things!.samples(),
+      onProgress: p => o.onProgress(0.6 * p, 'Opening the curtains'),
+    });
+    stage.resize(innerWidth, innerHeight, devicePixelRatio);
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    const fit = (): void => stage.resize(innerWidth, innerHeight, devicePixelRatio);
-    fit(); addEventListener('resize', fit);
 
     o.onProgress(0.62, 'Filling the water bottle');
     const world = await createWorld({
-      map: stage.map, bus, rng: makeRng(hash32(`world ${state.seed}`)), bedding: state.housing.bedding,
+      map: stage.map,
+      bus,
+      rng: makeRng(hash32(`world ${state.seed}`)),
+      bedding: state.housing.bedding,
       loadModel: async url => (await loader.loadAsync(url)).scene,
     });
-    world.setQuality(stage.quality); world.sync(state); stage.scene.add(world.root);
+    things = world;
+    world.setQuality(stage.quality);
+    world.sync(state);
+    stage.scene.add(world.root);
 
     o.onProgress(0.72, 'Waking the rats');
-    const factory = await loadRatFactory({ renderer: stage.renderer, envMap: () => stage.scene.environment, quality: stage.quality, onProgress: p => o.onProgress(0.72 + 0.18 * p) });
+    const factory = await loadRatFactory({
+      renderer: stage.renderer,
+      envMap: () => stage.scene.environment,
+      quality: stage.quality,
+      onProgress: p => o.onProgress(0.72 + 0.18 * p),
+    });
     const rng = makeRng(hash32(`mind ${state.seed} ${Math.floor(state.time.bio)}`));
     const minds = createMinds({ world, bus, rng, morphOf, playerPos: v => v.copy(stage.camera.position) });
     const portrait = (r: RatId | Rat, size: number): Promise<string> => {
@@ -68,16 +151,41 @@ export class Game {
     };
     // The interface and the player need each other; both only look the other up once running.
     let player: FullPlayer | null = null;
-    const ui = createUi({ root: o.uiRoot, bus, commands, getState: () => state, portrait, player: () => player!, minds: () => minds, onExport: o.onExport, onImport: o.onImport, onNewGame: o.onNewGame });
+    const ui = createUi({
+      root: o.uiRoot,
+      bus,
+      commands,
+      getState: () => state,
+      portrait,
+      player: () => player!,
+      minds: () => minds,
+      onExport: o.onExport,
+      onImport: o.onImport,
+      onNewGame: o.onNewGame,
+    });
     const game: { views: ReadonlyMap<RatId, RatView> } = { views: new Map() };
-    player = createPlayer({ stage, world, bus, commands, minds: () => minds, views: () => game.views, ui: () => ui, dom: stage.renderer.domElement, touch: ui.stick });
+    player = createPlayer({
+      stage,
+      world,
+      bus,
+      commands,
+      minds: () => minds,
+      views: () => game.views,
+      ui: () => ui,
+      dom: stage.renderer.domElement,
+      touch: ui.stick,
+    });
 
-    const g = new Game(bus, state, stage, world, factory, minds, commands, ui, player, audio, news);
-    game.views = g.views;
-    g.listen();
     o.onProgress(0.92, 'Washing hands');
     await player.ready;
-    g.warm();
+    const g = new Game(o, stage, world, factory, minds, commands, ui, player, news);
+    game.views = g.views;
+    g.listen();
+    await g.warm();
+    // Sound comes last: it is not needed before the first tap, and here it no longer competes with what is.
+    g.audio = createAudio(bus);
+    Cache.enabled = false;
+    Cache.clear();
     o.onProgress(1);
     return g;
   }
@@ -90,38 +198,121 @@ export class Game {
       if (e.what === 'items' || e.what === 'housing') world.sync(state);
     });
     bus.on('born', () => bus.emit('sound', { id: 'birth', pos: null, gain: 0.6, pitch: 1 }));
-    stage.on('quality', (q: QualityLevel) => { factory.setQuality(q); world.setQuality(q); });
+    stage.on('quality', (q: QualityLevel) => {
+      factory.setQuality(q);
+      world.setQuality(q);
+    });
     stage.setLaptopImage(ui.idleScreen);
+    // While a window edge is dragged this comes many times a frame, and every new size means new pictures to draw into.
+    addEventListener('resize', () => {
+      this.resized = true;
+    });
+    this.keepContext();
+  }
+
+  /** Phones take the graphics away from pages in the background, and drivers restart: the room is then built up again where it was. */
+  private keepContext(): void {
+    const canvas = this.stage.renderer.domElement;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    canvas.addEventListener('webglcontextlost', () => {
+      this.dark = true;
+      clearTimeout(timer);
+      timer = setTimeout(() => this.o.onDark(), GIVE_UP);
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.stage.revive().then(
+        () => {
+          clearTimeout(timer);
+          this.dark = false;
+          this.quiet = 0;
+          this.stage.setLaptopImage(this.ui.idleScreen);
+        },
+        () => this.o.onDark(),
+      );
+    });
   }
 
   private syncRats(): void {
     const { state, minds, views, stage, factory } = this;
     minds.sync(state);
-    for (const [id, v] of views) if (!state.rats[id]) { stage.scene.remove(v.root); v.dispose(); views.delete(id); }
-    for (const [id, rt] of minds.runtimes) if (!views.has(id)) { const v = factory.create(rt.rat, rt.morph); stage.scene.add(v.root); views.set(id, v); }
+    for (const [id, v] of views)
+      if (!state.rats[id]) {
+        stage.scene.remove(v.root);
+        v.dispose();
+        views.delete(id);
+      }
+    for (const rt of minds.runtimes.values()) rt.around ??= this.around;
+    for (const [id, rt] of minds.runtimes)
+      if (!views.has(id)) {
+        const v = factory.create(rt.rat, rt.morph);
+        stage.scene.add(v.root);
+        views.set(id, v);
+      }
   }
 
-  /** Draws a few frames behind the loading screen, so shaders and shadow maps are ready before anyone looks. */
-  private warm(): void { for (let i = 0; i < 4; i++) { this.simulate(STEP); this.draw(0.2); } }
+  /** Draws the first frames behind the loading screen, so that shaders, shadow maps and portraits are ready before anyone looks. */
+  private async warm(): Promise<void> {
+    this.simulate(STEP);
+    this.draw(0.2);
+    showAll(this.stage, this.world.samples(), () => this.draw(0.2));
+    const first = this.minds.runtimes.values().next().value;
+    if (first) await this.factory.portrait(first.rat, first.morph, 320).catch(() => undefined);
+    for (let i = 0; i < 2; i++) {
+      this.simulate(STEP);
+      this.draw(0.2);
+    }
+  }
 
   /** The way in is open: hand over control. */
-  begin(): void { this.audio.unlock(); this.ui.begin(); this.player.enter('walk'); }
+  begin(): void {
+    // Browsers that have no sound, or refuse it here, still have rats.
+    try {
+      this.audio!.unlock();
+    } catch (e) {
+      this.audio = null;
+      console.warn('No sound:', e);
+    }
+    this.ui.begin();
+    this.player.enter('walk');
+  }
 
   start(): void {
     if (this.running) return;
-    this.running = true; this.last = performance.now();
-    this.stage.renderer.setAnimationLoop(now => this.frame(now));
+    this.running = true;
+    this.last = performance.now();
+    this.stage.renderer.setAnimationLoop(now => {
+      // One bad moment must not end the evening: three stops asking for frames when one throws.
+      try {
+        this.frame(now);
+      } catch (e) {
+        if (this.trouble++ < 3) console.error(e);
+      }
+    });
   }
-  stop(): void { this.running = false; this.stage.renderer.setAnimationLoop(null); }
+  stop(): void {
+    this.running = false;
+    this.stage.renderer.setAnimationLoop(null);
+  }
 
   private frame(now: number): void {
-    const ms = now - this.last; this.last = now;
+    const ms = now - this.last;
+    this.last = now;
+    if (this.resized || devicePixelRatio !== this.ratio) {
+      this.resized = false;
+      this.ratio = devicePixelRatio;
+      this.quiet = 0;
+      this.stage.resize(innerWidth, innerHeight, this.ratio);
+    }
     const dt = Math.min(LONGEST, Math.max(0, ms / 1000));
-    this.simulate(dt); this.draw(dt); this.stage.frame(ms, this.state);
+    this.simulate(dt);
+    const drawn = this.draw(dt);
+    // Frames without a picture say nothing about how fast this device draws.
+    if (!this.dark) this.stage.frame(drawn && this.quiet < SETTLED ? ms : Infinity, this.state);
   }
 
   simulate(dt: number): void {
-    const { state, minds, world, views, player, ui, stage } = this, { time } = state;
+    const { state, minds, world, views, player, ui, stage } = this,
+      { time } = state;
     player.update(dt, state);
     if (time.speed > 0) {
       this.left += dt;
@@ -134,18 +325,36 @@ export class Game {
       }
     }
     // Paused means paused: the rats hold still, and you can look at them from every side.
-    const live = time.speed > 0 ? dt : 0, alpha = this.left / STEP;
+    const live = time.speed > 0 ? dt : 0,
+      alpha = this.left / STEP;
     for (const [id, rt] of minds.runtimes) views.get(id)?.update(rt, alpha, live, stage.camera, this.other);
     if (live) this.steps.update(dt, stage.camera, minds.runtimes, views);
     ui.update(dt, state);
-    this.audio.update(dt, stage.camera, state);
+    this.audio?.update(dt, stage.camera, state);
   }
   private readonly other = (id: RatId): RatView | null => this.views.get(id) ?? null;
 
-  draw(dt: number): void {
+  /** Returns whether there is a new picture. */
+  draw(dt: number): boolean {
     const { stage, ui, state } = this;
-    if ((this.idle -= dt) <= 0) { this.idle = 2; stage.setLaptopImage(ui.idleScreen); }
-    stage.update(dt, state);
-    stage.render();
+    this.undrawn += dt;
+    if (this.dark || this.unseen(dt)) return false;
+    if ((this.idle -= this.undrawn) <= 0) {
+      this.idle = 2;
+      stage.setLaptopImage(ui.idleScreen);
+    }
+    stage.update(this.undrawn, state);
+    if (!stage.render()) return false;
+    this.undrawn = 0;
+    return true;
+  }
+
+  /** Reading the laptop: only a rim of still room is left round it, or, on small screens, nothing. */
+  private unseen(dt: number): boolean {
+    const { ui, stage } = this;
+    const still = ui.laptopOpen && stage.camera.matrixWorld.equals(this.stood);
+    this.stood.copy(stage.camera.matrixWorld);
+    this.quiet = still ? this.quiet + dt : 0;
+    return this.quiet > SETTLED && (ui.covers || this.undrawn < GLIMPSE);
   }
 }

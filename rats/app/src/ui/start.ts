@@ -17,8 +17,12 @@ export interface StartScreen {
 const el = <T extends Element>(root: ParentNode, q: string) => root.querySelector<T>(q)!;
 
 export function createStart(root: HTMLElement): StartScreen {
-  const box = el<HTMLElement>(root, '#start'), path = el<SVGPathElement>(box, '.sc-done'), rail = el<SVGPathElement>(box, '.sc-rail'), moon = el<SVGGElement>(box, '.sc-moon');
-  const line = el<HTMLElement>(box, '.sc-line'), len = rail.getTotalLength();
+  const box = el<HTMLElement>(root, '#start'),
+    path = el<SVGPathElement>(box, '.sc-done'),
+    rail = el<SVGPathElement>(box, '.sc-rail'),
+    moon = el<SVGGElement>(box, '.sc-moon');
+  const line = el<HTMLElement>(box, '.sc-line'),
+    len = rail.getTotalLength();
   let at = 0;
   path.style.strokeDasharray = String(len);
   const place = (v: number) => {
@@ -30,36 +34,51 @@ export function createStart(root: HTMLElement): StartScreen {
   place(0);
   return {
     progress(v, text) {
-      at = Math.max(at, Math.min(1, v)); place(at);
+      at = Math.max(at, Math.min(1, v));
+      place(at);
       if (text) line.textContent = text;
     },
     ready(back) {
-      at = 1; place(1);
+      at = 1;
+      place(1);
       const touch = matchMedia('(pointer: coarse)').matches;
       line.textContent = '';
       box.classList.add('ready');
       box.removeAttribute('role');
       const go = document.createElement('button');
-      go.className = 'sc-go'; go.type = 'button';
+      go.className = 'sc-go';
+      go.type = 'button';
       go.textContent = back ? (touch ? 'Tap to come back in' : 'Click to come back in') : touch ? 'Tap to begin' : 'Click to begin';
-      line.replaceWith(go); go.focus({ preventScroll: true });
-      return new Promise((done) => {
+      line.replaceWith(go);
+      go.focus({ preventScroll: true });
+      return new Promise(done => {
         const leave = () => {
-          box.removeEventListener('click', leave); removeEventListener('keydown', key);
+          box.removeEventListener('click', leave);
+          removeEventListener('keydown', key);
           box.classList.add('gone');
           setTimeout(() => box.remove(), 1100);
           done();
         };
-        const key = (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); leave(); } };
-        box.addEventListener('click', leave); addEventListener('keydown', key);
+        const key = (e: KeyboardEvent) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            leave();
+          }
+        };
+        box.addEventListener('click', leave);
+        addEventListener('keydown', key);
       });
     },
     fail(why) {
-      box.classList.add('failed'); line.textContent = why;
+      box.classList.add('failed');
+      line.textContent = why;
       const again = document.createElement('button');
-      again.className = 'sc-go'; again.type = 'button'; again.textContent = 'Try again';
+      again.className = 'sc-go';
+      again.type = 'button';
+      again.textContent = 'Try again';
       again.onclick = () => location.reload();
-      line.after(again); again.focus();
+      line.after(again);
+      again.focus();
     },
   };
 }

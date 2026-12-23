@@ -4,7 +4,10 @@ import { dbGain, LOOP_LEVEL, loopOf, shotFor, type LoopName, type Shot } from '.
 
 type OneShotId = Parameters<typeof shotFor>[0];
 interface Voice { gain: GainNode; pan: PannerNode | null; src: AudioBufferSourceNode | null; until: number; score: number; }
-interface Loop extends Voice { name: LoopName; x: number; y: number; z: number; from: number; dur: number; gainNow: number; rateNow: number; target: number; rate: number; last: number; hold: number; born: number; }
+interface Loop extends Voice {
+  name: LoopName; x: number; y: number; z: number; from: number; dur: number;
+  gainNow: number; rateNow: number; target: number; rate: number; last: number; hold: number; born: number;
+}
 
 const DROP_DB = -72;      // quieter than this at the listener is not worth a voice
 const STEAL = 0.007;      // seconds to duck a voice that is taken over
@@ -16,7 +19,7 @@ export class Voices {
   private readonly loops: Loop[] = [];
   private readonly lastAt = new Map<string, number>();
   private readonly lastTake = new Map<unknown, number>();
-  private readonly shot: Shot = { takes: [], db: 0, rate: 1, priority: 0, gap: 0 };
+  private readonly shot: Shot = { takes: [], db: 0, rate: 1, vary: 0, priority: 0, gap: 0 };
   private seed = 0x2f6e2b1;
   /** Listener position, kept by the owner. */
   lx = 0; ly = 1.6; lz = 0;
@@ -24,7 +27,10 @@ export class Voices {
   constructor(private readonly g: Graph, private readonly buffer: AudioBuffer, private readonly shift: number, shots: number, loops: number) {
     for (let i = 0; i < shots; i++) this.shots.push(this.voice(true));
     for (let i = 0; i < 4; i++) this.flats.push(this.voice(false));
-    for (let i = 0; i < loops; i++) this.loops.push({ ...this.voice(true), name: 'sniff', x: 0, y: 0, z: 0, from: 0, dur: 1, gainNow: 0, rateNow: 1, target: 0, rate: 1, last: 0, hold: 0.5, born: 0 });
+    for (let i = 0; i < loops; i++) {
+      const rest = { x: 0, y: 0, z: 0, from: 0, dur: 1, gainNow: 0, rateNow: 1, target: 0, rate: 1, last: 0, hold: 0.5, born: 0 };
+      this.loops.push({ ...this.voice(true), name: 'sniff', ...rest });
+    }
   }
 
   /** Voices sounding now, for the lab page. */
@@ -47,7 +53,6 @@ export class Voices {
   play(e: SoundEvent): void {
     if (e.gain <= 0) return;
     if (e.id in LOOP_LEVEL) { if (e.pos) this.sustain(e.id as LoopName, e.pos, e.gain, e.pitch); return; }
-    if (e.id === 'bottle' && e.pos) this.sustain('lap', e.pos, e.gain, e.pitch);
     const s = shotFor(e.id as OneShotId, e.pitch, e.surface, this.shot), now = this.g.ctx.currentTime;
     const since = now - (this.lastAt.get(e.id) ?? -9);
     if (since < s.gap) return;
@@ -61,8 +66,8 @@ export class Voices {
     let i = Math.floor(this.rnd() * s.takes.length);
     if (i === this.lastTake.get(s.takes)) i = (i + 1) % s.takes.length;
     this.lastTake.set(s.takes, i);
-    const [at, dur] = s.takes[i] as [number, number], live = e.id === 'chime' || e.id === 'coin' || e.id === 'birth' ? 0 : 1;
-    const rate = Math.min(2.5, Math.max(0.4, s.rate * (1 + live * 0.08 * (this.rnd() - 0.5)))), level = dbGain(db + live * 2.5 * (this.rnd() - 0.5)) / (p ? REF : 1);
+    const [at, dur] = s.takes[i] as [number, number];
+    const rate = Math.min(2.5, Math.max(0.4, s.rate * (1 + s.vary * (this.rnd() - 0.5)))), level = dbGain(db + (s.vary ? 3 : 0) * (this.rnd() - 0.5)) / (p ? REF : 1);
     const src = new AudioBufferSourceNode(this.g.ctx, { buffer: this.buffer, playbackRate: rate }), busy = v.until > now, t = busy ? now + STEAL : now;
     const a = v.gain.gain;
     a.cancelScheduledValues(now);
@@ -116,7 +121,14 @@ export class Voices {
       src.connect(l.gain); src.start(t, l.from + this.rnd() * l.dur);
       l.src = src;
     }
-    if (l.x !== p[0] || l.y !== p[1] || l.z !== p[2] || l.target === 0) { place(l.pan!, p[0], p[1], p[2]); l.x = p[0]; l.y = p[1]; l.z = p[2]; }
+    // Glide to where it is now; two heads close together share one sound between them.
+    const k = l.target === 0 ? 1 : 0.35;
+    if (Math.abs(l.x - p[0]) + Math.abs(l.y - p[1]) + Math.abs(l.z - p[2]) > 0.002 || k === 1) {
+      l.x += k * (p[0] - l.x);
+      l.y += k * (p[1] - l.y);
+      l.z += k * (p[2] - l.z);
+      place(l.pan!, l.x, l.y, l.z);
+    }
     l.last = now; l.target = full; l.rate = rate; l.score = full * near;
   }
 

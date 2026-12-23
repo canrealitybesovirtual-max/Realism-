@@ -118,7 +118,7 @@ export const FUR_VERT = /* glsl */`
 `;
 
 export const FUR_FRAG_PARS = /* glsl */`
-uniform vec4 uFur, uHair, uAge;
+uniform vec4 uFur, uHair, uAge, uSeed;
 uniform float uGround, uSoft;
 uniform highp sampler2D uHash;
 uniform highp sampler3D uNoise3;
@@ -126,6 +126,10 @@ varying vec3 vRest, vRestN, vRestLie, vHairT;
 varying vec4 vRegion, vShell;
 varying vec2 vSkinUv;
 
+/** Where a moulting or double rex coat is thin: patches a centimetre or two wide with frayed edges, 0..1. */
+float thinness() {
+  return texture( uNoise3, vRest * 9.0 + uSeed.xyz ).w * 0.75 + texture( uNoise3, vRest * 41.0 + uSeed.yzx ).w * 0.25;
+}
 /** Hair roots on one grid: returns the coverage of this fragment at height h, and the four numbers of the hair that covers it. */
 float strand( vec2 q, vec2 dir, float cell, float h, float keep, float footprint, float seed, inout vec4 who, inout float best ) {
   vec2 g = q / cell + seed * 17.0;
@@ -199,7 +203,7 @@ void RE_Direct_Rat( const in IncidentLight directLight, const in vec3 geometryPo
     float fr = 0.046 + 0.954 * pow( 1.0 - clamp( sl * half_, 0.0, 1.0 ), 5.0 );
     float gate = smoothstep( - 0.25, 0.35, nl );
     vec3 tint = pow( albedo + 1e-4, vec3( 0.62 ) );
-    vec3 s = mix( vec3( 1.0 ), tint / ( max( tint.r, max( tint.g, tint.b ) ) + 1e-4 ), 0.45 ) * lobe( th + 0.07, 0.13 ) * half_ * fr * 0.30;
+    vec3 s = mix( vec3( 1.0 ), tint / ( max( tint.r, max( tint.g, tint.b ) ) + 1e-4 ), 0.45 ) * lobe( th + 0.07, 0.13 ) * half_ * fr * 0.19;
     s += tint * lobe( th - 0.14, 0.24 ) * ( 0.35 + 0.65 * half_ ) * 0.015;
     float rim = 1.0 - clamp( dot( geometryNormal, V ), 0.0, 1.0 );
     vec3 through = tint * pow( clamp( 0.5 - 0.5 * dot( L, V ), 0.0, 1.0 ), 5.0 ) * rim * rim * 0.42;
@@ -209,7 +213,7 @@ void RE_Direct_Rat( const in IncidentLight directLight, const in vec3 geometryPo
     float k = 1.0 - gFur;
     vec3 w = vec3( 0.30, 0.10, 0.07 );
     vec3 soft = max( vec3( 0.0 ), ( nl + w ) / ( ( 1.0 + w ) * ( 1.0 + w ) ) );
-    soft += gThin * vec3( 1.25, 0.24, 0.12 ) * clamp( 0.15 - nl, 0.0, 1.0 ) * 0.9;
+    soft += gThin * vec3( 0.54, 0.18, 0.11 ) * clamp( 0.15 - nl, 0.0, 1.0 );
     reflectedLight.directDiffuse += k * C * albedo * RECIPROCAL_PI * soft;
     reflectedLight.directSpecular += k * C * max( nl, 0.0 ) * BRDF_GGX( L, V, geometryNormal, material );
   }

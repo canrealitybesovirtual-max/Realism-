@@ -33,7 +33,7 @@ Source is `rats/app` (Vite + TypeScript + three 0.186). The build goes to `rats/
 | `render/` | `createStage()` | renderer, room, baked light, day/night, lamps, curtains, dust, post, quality |
 | `player/` | `createPlayer()` | walking, touch, lean-in, hand, interactions |
 | `ui/` | `createUi()` | HUD, laptop system, rat panel, training, settings, guidance |
-| `audio/` | `createAudio(bus)` | positional synthesised sound |
+| `audio/` | `createAudio(bus)` | positional sound from one sprite, ambience, interface cues; `game/footsteps.ts` tells it what bodies do. Check with `tools/soundcheck.mjs` |
 | `save/` | save/load/migrate/export/import | IndexedDB |
 | `main.ts` | | boot, loop, wiring |
 

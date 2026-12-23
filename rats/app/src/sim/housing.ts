@@ -8,6 +8,12 @@ export function residents(s: GameState): number {
   for (const id in s.rats) if (ageDays(s.rats[id]!, s.time.bio) >= 28) n++;
   return n;
 }
+/** Does stop coming into season once this many live here or are on the way, so a house left to itself never fills beyond one more litter. */
+export const breedingStops = (s: GameState): boolean => {
+  let n = 0;
+  for (const id in s.rats) n += 1 + (s.rats[id]!.pregnancy?.litter ?? 0);
+  return n >= 1.5 * CAGE_LIMIT[s.housing.cage];
+};
 /** 1 = just full. */
 export const crowding = (s: GameState): number => residents(s) / CAGE_LIMIT[s.housing.cage];
 
@@ -20,13 +26,16 @@ export function sideOf(s: GameState, r: Rat): 0 | 1 {
 }
 export const liveTogether = (s: GameState, a: Rat, b: Rat): boolean => sideOf(s, a) === sideOf(s, b);
 
-/** Days a cage-load of bedding stays decent for one rat in the standard cage. */
-const BEDDING_DAYS: Record<Housing['bedding'], number> = { none: 7, paper: 15, hemp: 19, aspen: 13 };
-/** Loss of freshness over an hour. */
+/** Days a cage-load of bedding would stay decent for a single rat in the standard cage. */
+const BEDDING_DAYS: Record<Housing['bedding'], number> = { none: 9, paper: 24, hemp: 30, aspen: 20 };
+/**
+ * Loss of freshness over an hour. Comes to a change every ten days or so for a pair and about weekly for four, as the RSPCA
+ * and most keepers advise (weekly to fortnightly). Rats keep a toilet corner that is picked over daily, so many soil less each.
+ */
 export function soiling(s: GameState): number {
   let load = 0;
   for (const id in s.rats) { const d = ageDays(s.rats[id]!, s.time.bio); load += d < 14 ? 0.05 : d < 35 ? 0.4 : 1; }
-  return (load / BEDDING_DAYS[s.housing.bedding]) * (s.housing.cage === 'tall' ? 0.62 : 1) * (HOUR / DAY);
+  return (load ** 0.7 / BEDDING_DAYS[s.housing.bedding]) * (s.housing.cage === 'tall' ? 0.62 : 1) * (HOUR / DAY);
 }
 
 export interface Fittings { bowls: PlacedItem[]; bottles: PlacedItem[]; wheel: boolean; chew: boolean; nest: boolean }

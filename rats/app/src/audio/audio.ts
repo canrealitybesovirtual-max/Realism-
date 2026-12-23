@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { Audio, Bus, GameState, SoundEvent } from '../core/types';
 import { Ambience } from './ambience';
+import { Cues } from './cues';
 import { buildGraph, type Graph } from './graph';
 import { volumeGain, type BedName } from './mix';
 import { leadIn, Voices } from './voices';
@@ -19,6 +20,7 @@ export function createAudio(bus: Bus): Audio {
   // Fetch early, decode after the first touch: the file is ready by the time a context may exist.
   let sprite: Promise<ArrayBuffer | null> = bytes('sfx').catch(() => null);
   let volume = -1;
+  const cues = new Cues(bus);
 
   const load = async (c: AudioContext, g: Graph) => {
     const data = (await sprite) ?? (await bytes('sfx').catch(() => null));
@@ -43,7 +45,8 @@ export function createAudio(bus: Bus): Audio {
       void load(ctx, graph);
       wake();
     },
-    update(_dt: number, camera: THREE.Camera, state: GameState) {
+    update(dt: number, camera: THREE.Camera, state: GameState) {
+      cues.update(dt, state);
       if (!ctx || !graph || ctx.state !== 'running') return;
       const v = volumeGain(state.settings.volume, state.settings.muted);
       if (v !== volume) { graph.volume.gain.setTargetAtTime(v, ctx.currentTime, volume < 0 ? 0.4 : 0.03); volume = v; }

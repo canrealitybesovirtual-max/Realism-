@@ -49,6 +49,13 @@ def band(x, lo=0, hi=0, order=4):
     if hi: y *= 1 / np.sqrt(1 + (f / hi) ** (2 * order))
     return np.fft.irfft(y, n + 2 * pad)[pad:pad + n]
 
+def plain(x, floor=0.03):
+    """Take steady whistles out of a recording: whatever stands above its neighbours in the long-run spectrum is brought level with them."""
+    n = 16384; p = np.mean([np.abs(np.fft.rfft(np.hanning(n) * x[j:j + n])) ** 2 for j in range(0, len(x) - n, n // 2)], 0)
+    w = 420; q = np.pad(p, w, 'edge'); mid = np.array([np.median(q[j:j + 2 * w + 1]) for j in range(len(p))])
+    g = np.clip(np.sqrt(mid / p), floor, 1); g = np.minimum(np.minimum(g, np.roll(g, 1)), np.roll(g, -1))
+    return np.fft.irfft(np.fft.rfft(x) * np.interp(np.fft.rfftfreq(len(x), 1 / SR), np.fft.rfftfreq(n, 1 / SR), g), len(x))
+
 def fade(x, a=0.002, b=0.012):
     x = x.copy(); h = len(x) // 2; na, nb = min(h, max(2, int(a * SR))), min(h, max(2, int(b * SR)))
     x[:na] *= 0.5 - 0.5 * np.cos(np.pi * np.arange(na) / na)
@@ -167,7 +174,8 @@ def step(kind, j):
     else:                   # fabric, rug, skin
         add(pad(140, 900, 0.045), 0.7); add(pad(900, 3500, 0.03), 0.14)
     return fade(out, 0.001, 0.03)
-for s in ('wire', 'metal', 'plastic', 'wood', 'floor', 'card', 'bedding', 'fabric'): takes['step.' + s] = [step(s, 3 * j) for j in range(7)]
+for s, many in (('wire', 9), ('metal', 7), ('plastic', 9), ('wood', 9), ('floor', 7), ('card', 7), ('bedding', 14), ('fabric', 7)):
+    takes['step.' + s] = [step(s, 3 * j) for j in range(many)]
 
 def land(hard, j):
     """A 300 g body arriving: four paws within 25 ms and a low soft thump."""
@@ -182,6 +190,9 @@ takes['land.hard'] = [land(True, j) for j in range(4)]; takes['land.soft'] = [la
 
 # ── things the rats and the player handle ────────────────────────────────
 takes['rustle.paper'] = [cut(344244, a, a + d, 350, 10000, 1, 0.04, 0.12) for a, d in [(0.5, 0.42), (1.5, 0.55), (2.6, 0.5), (4.4, 0.45), (5.6, 0.6), (6.7, 0.5)]]
+NEST = load(541229); nest = denoise(NEST, NEST[int(26.6 * SR):int(28.4 * SR)], 1.3)               # a hamster making its nest
+takes['rustle.bedding'] = [fade(band(nest[int(a * SR):int((a + d) * SR)], 350, 8500), 0.06, 0.2) for a, d in
+    [(21.5, 0.8), (22.5, 0.6), (23.4, 0.9), (24.5, 0.7), (28.8, 0.9), (30.1, 0.7), (31.6, 1.0), (32.9, 0.6), (35.0, 0.8)]]
 takes['rustle.cloth'] = [cut(435290, a, b, 200, 7000, 1, 0.05, 0.15) for a, b in [(0.05, 0.6), (1.4, 2.0), (3.1, 3.7), (4.9, 5.5)]]
 
 def ball(g=1.0):
@@ -267,12 +278,21 @@ def scratch():
     return out
 loops['scratch'] = scratch()
 
+TONGUE = ticks(791359, 0.6, 14.5, 1500, 0.07, 8, 60)
+def tongue(k): t = TONGUE[rng.integers(len(TONGUE))]; return unit(cut(791359, t - 0.022, t + 0.05, 700, 8000, k, 0.008, 0.025))
 def lap():
-    """Quick wet licks (a cat's laps, sped up to a rat's six or seven a second), now and then a bubble rising in the bottle."""
-    x = wrap(rate(band(load(791359)[int(0.6 * SR):int(12.6 * SR)], 700, 9000), 1.45), 0.08); x = x / np.sqrt((x * x).mean()) * 0.05
+    """Quick wet licks, six or seven a second, each knocking the steel ball in the spout; a breath now and then, and a bubble rising in the bottle."""
+    out = np.zeros(int(11.0 * SR)); t = 0.05
+    while t < 10.6:
+        end = min(t + rnd(1.6, 3.4), 10.7); hz = rnd(6.1, 6.9)
+        while t < end:
+            place(out, tongue(rnd(1.3, 1.6)), t, rnd(0.25, 0.6))
+            if rng.random() < 0.86: place(out, unit(ball()), t + rnd(0.008, 0.02), rnd(0.12, 0.5) ** 1.2)
+            t += rnd(0.93, 1.09) / hz
+        t += rnd(0.18, 0.4)
     bub = unit(fade(rate(band(load(395556)[int(3.1 * SR):int(3.45 * SR)], 200, 5000), 1.5), 0.01, 0.04))
-    for t in (2.1, 5.9): place(x, bub, t, 0.16); place(x, rate(bub, 1.25), t + 0.19, 0.10)
-    return x
+    for t in (2.6, 7.3): place(out, bub, t, 0.3); place(out, rate(bub, 1.25), t + 0.19, 0.2)
+    return out
 loops['lap'] = lap()
 
 def sniff():
@@ -281,6 +301,22 @@ def sniff():
     for t, k, g in ((0.0, 1.45, 1.0), (1.25, 1.6, 0.8), (2.3, 1.38, 1.0), (3.45, 1.7, 0.7)): place(out, fade(rate(s, k), 0.05, 0.08), t, g)
     return out
 loops['sniff'] = sniff()
+
+def groom():
+    """Washing: short runs of small damp licks, then the forepaws drawn over the fur, with little rests between."""
+    out = np.zeros(int(12.0 * SR)); t = 0.05
+    soft = [unit(cut(695629, t - 0.08, t + 0.09, 500, hi, k, 0.05, 0.07)) for t in FUR for hi, k in ((4200, 1.05), (5500, 1.3), (6500, 1.6))]
+    while t < 11.2:
+        end = min(t + rnd(0.7, 2.1), 11.5)
+        if rng.random() < 0.55:
+            hz = rnd(5.6, 7.0)
+            while t < end: place(out, tongue(rnd(1.15, 1.45)), t, rnd(0.3, 0.8)); t += rnd(0.88, 1.14) / hz
+        else:
+            hz = rnd(3.8, 5.2)
+            while t < end: place(out, soft[rng.integers(len(soft))], t, 0.8 * rnd(0.3, 1) ** 1.4); t += rnd(0.8, 1.25) / hz
+        t += rnd(0.2, 0.75)
+    return out
+loops['groom'] = groom()
 
 SHRED = [t for t in ticks(658429, 11.8, 23, 700, 0.16, 5, 30)]
 def dig():
@@ -298,7 +334,7 @@ def wheel():
     turn = np.pi * 0.28; n = int(4 * turn * SR); ov = int(0.3 * SR); th = 2 * np.pi * np.arange(n) / (turn * SR)
     f = lambda lo, hi: wrap(band(rng.standard_normal(n + ov), lo, hi, 2), 0.3)
     rms = lambda x: x / np.sqrt((x * x).mean())
-    x = 1.0 * rms(f(70, 330)) * (1 + 0.35 * np.sin(th) + 0.15 * np.sin(2 * th + 1)) + 0.30 * rms(f(350, 1500)) * (1 + 0.45 * np.sin(th + 0.7)) + 0.07 * rms(f(1500, 6000)) * (1 + 0.5 * np.sin(th + 1.2))
+    x = 1.0 * rms(f(70, 330)) * (1 + 0.35 * np.sin(th) + 0.15 * np.sin(2 * th + 1)) + 0.22 * rms(f(350, 1500)) * (1 + 0.45 * np.sin(th + 0.7)) + 0.035 * rms(f(1500, 6000)) * (1 + 0.5 * np.sin(th + 1.2))
     axle = unit(band(noise(0.06), 900, 2600) * np.hanning(int(0.06 * SR)))
     for k in range(4): place(x, axle, (k + 0.31) * turn, 0.5); place(x, axle, (k + 0.36) * turn, 0.28)
     return x
@@ -330,18 +366,20 @@ def outdoor(i, a, dur, lo, hi):
     """A stereo stretch folded into a loop, padded with its own ends so a decoder's leading silence does not matter."""
     x = load(i, 2)[int(a * SR):int((a + dur + 3) * SR)]; return wrap(np.stack([band(x[:, c], lo, hi, 2) for c in (0, 1)], 1), 3.0)
 def crickets(dur):
-    """Three field crickets at different distances (chirps of 3-4 pulses near 4.5 kHz, two or three a second) over a faint recorded chorus."""
-    n = int(dur * SR); x = np.stack([level(outdoor(648470, 6, dur, 1200, 7000)[:n, c], -58) for c in (0, 1)], 1)
-    for f, every, g, pan, dull in ((4550, 0.36, 0.030, 0.25, 6000), (4780, 0.45, 0.016, 0.8, 5200), (4320, 0.52, 0.010, 0.5, 4800)):
-        y = np.zeros(n); t = rnd(0, 0.3)
-        while t < dur - 0.4:
-            rest = t + rnd(5, 14)
-            while t < min(rest, dur - 0.4):
+    """Field crickets well down the garden: each calls for a few seconds and rests longer, none in step with another, blurred by leaves and distance."""
+    n = int(dur * SR); far = outdoor(648470, 6, dur, 700, 5500)[:n]
+    x = np.stack([level(plain(far[:, c]), -52) for c in (0, 1)], 1)
+    for f, every, g, pan, dull in ((4420, 0.41, 0.0075, 0.25, 4200), (4610, 0.52, 0.0060, 0.80, 3800), (4260, 0.60, 0.0060, 0.55, 3600), (4730, 0.46, 0.0040, 0.10, 3400), (4520, 0.71, 0.0040, 0.95, 3400)):
+        y = np.zeros(n); t = rnd(0, 6)
+        while t < dur - 1:
+            rest = t + rnd(3, 8); swell = rnd(0.5, 1)
+            while t < min(rest, dur - 1):
                 for p in range(rng.integers(3, 5)):
-                    m = int(0.017 * SR); u = np.arange(m) / m; place(y, np.sin(2 * np.pi * f * (1 + 0.01 * (u - 0.5)) * u * 0.017) * np.sin(np.pi * u) ** 1.2, t + p * 0.031, 0.6 + 0.13 * p)
-                t += every * rnd(0.94, 1.1)
-            t += rnd(0.8, 4)
-        y = band(y, 0, dull, 1); tail = np.exp(-np.arange(int(0.18 * SR)) / SR / 0.05) * rng.standard_normal(int(0.18 * SR)); y = y + 0.05 * conv(y, tail, n)   # the garden answers a little
+                    m = int(0.017 * SR); u = np.arange(m) / m
+                    place(y, swell * np.sin(2 * np.pi * f * (1 + 0.01 * (u - 0.5)) * u * 0.017) * np.sin(np.pi * u) ** 1.2, t + p * 0.031, 0.6 + 0.13 * p)
+                t += every * rnd(0.86, 1.22)
+            t += rnd(3, 11)
+        y = band(y, 0, dull, 1); k = int(0.45 * SR); tail = np.exp(-np.arange(k) / SR / 0.11) * rng.standard_normal(k); y = 0.6 * y + 0.055 * conv(y, tail, n)
         x[:, 0] += g * np.cos(pan * np.pi / 2) * y; x[:, 1] += g * np.sin(pan * np.pi / 2) * y
     return x
 def level(x, db): return x * 10 ** ((db - 10 * np.log10((x * x).mean())) / 20)
@@ -353,7 +391,7 @@ if __name__ == '__main__':
     x, sprite = pack(); mp3(x, f'{out}/sfx.mp3', 112)
     day = level(outdoor(691629, 30, 45, 120, 9000), -27)                                       # garden and street of a German suburb
     street = level(outdoor(403489, 20, 40, 60, 1800), -30)                                    # a quiet street at night
-    evening = level(crickets(42.0), -36)
+    evening = level(crickets(46.0), -36)
     rain = level(outdoor(416209, 12, 40, 120, 9000), -27)                                      # rain on a window, heard from inside
     sprite['beds'] = {'day': loopfile('day', day), 'street': loopfile('street', street), 'evening': loopfile('evening', evening), 'rain': loopfile('rain', rain)}
     json.dump(sprite, open(f'{APP}/src/audio/sprite.json', 'w'), separators=(',', ':'))

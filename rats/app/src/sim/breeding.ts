@@ -1,5 +1,5 @@
 import type { GameState, Rat } from '../core/types';
-import { crowding } from './housing';
+import { breedingStops, crowding } from './housing';
 import { coatName } from './coat';
 import { breedingValue, LOCI, phenotype, punnett } from './genetics';
 import { ageDays, BREED_FROM_DAY, clamp, doeFertility, FIRST_LITTER_BY_DAY, meanLitter, MEAN_G, menopauseDay, PUBERTY_F, PUBERTY_M } from './lifecycle';
@@ -63,6 +63,7 @@ function advise(m: Rat, f: Rat, coi: number, doubleRex: number, mean: number, s:
   if (dm < PUBERTY_F) no(`${m.name} is still a child.`);
   if (df < PUBERTY_M) no(`${f.name} is still a child.`);
   if (possible && doeFertility(m.id, dm) < 0.02 || dm > menopauseDay(m.id)) no(`${m.name} is past having pups.`);
+  if (possible && breedingStops(s)) no('The house is far too full. Does do not come into season in a crowd, so find homes first.');
   if (!possible) return { possible, advice: a };
   if (coi >= 0.12) a.push(`They are ${relatedness(coi)}. Expect fewer pups, and more of them ill later. Better not.`);
   else if (coi >= 0.05) a.push(`They share recent ancestors. Look for an outside partner if you can.`);

@@ -1,9 +1,9 @@
-import { DAY, SPEEDS, type Bus, type Commands, type GameState, type ItemKind, type PlacedItem, type Rat, type Rng } from '../core/types';
+import { DAY, SPEEDS, type Bus, type Commands, type GameState, type ItemKind, type LampId, type PlacedItem, type Rat, type Rng } from '../core/types';
 import { CAPACITY, ZONES } from '../world/kinds';
 import { Layout, type Grounds } from '../world/layout';
-import { recordAlerts, say } from './alerts';
+import { again, recordAlerts, say } from './alerts';
 import { BEDDING_STOCK, BOWL_G, catalogEntry, VET_CHECKUP, VET_NEUTER, VET_TREAT, type StockKey } from './catalog';
-import { fillBottle, fillBowl, supplies } from './care';
+import { fillBottle, fillBowl, supplies } from './feeding';
 import { addReputation, pay, showBar } from './economy';
 import { depart, nursing } from './family';
 import { signOf, fallIll, words } from './health';
@@ -16,7 +16,18 @@ import { newId } from './rats';
 const cageRules = new Layout({} as Grounds);
 /** Things that hold something, and come back to the cupboard as pieces. */
 const START_AMOUNT = (kind: ItemKind): number => (kind === 'foodBowl' || kind === 'waterBottle' ? 0 : CAPACITY[kind] ?? 1);
+/** Where each lamp is switched, for the ear. */
+const SWITCH_AT: Record<LampId, [number, number, number]> = { pendant: [0.9, 1.0, -1.48], ceiling: [0.235, 1.1, 1.539], vanity: [-2.62, 0.93, -1.66] };
 const NO_RAT = 'That rat does not live here.';
+/** First word from a good new home. */
+const NEWS: readonly ((them: string) => string)[] = [
+  (them) => `They sent a photo of ${them} asleep already.`,
+  () => 'They write that the first evening was all noses and whiskers, and nobody hid for long.',
+  (them) => `The others there have groomed ${them} twice over by now.`,
+  () => 'They rang to say that the hammock is taken and the peas are gone.',
+  (them) => `They promised to send news, and a picture of ${them} on a shoulder came the same night.`,
+  () => 'They kept a little of your bedding in the nest so that it would smell of home.',
+];
 
 /**
  * Everything the player can ask for. Installs the listener that writes alerts into the save, so make one per session.
@@ -45,9 +56,13 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
       const poor = short(s, l.price);
       if (poor) return poor;
       const limit = CAGE_LIMIT[s.housing.cage];
-      if (residents(s) + 1 > limit) return `Your cage suits ${limit} grown rats and it is full. ${s.housing.cage === 'standard' ? 'Add the second storey first.' : 'Find some of them good homes first.'}`;
+      if (residents(s) + 1 > limit) {
+        const next = s.housing.cage === 'standard' ? 'Add the second storey first.' : 'Find some of them good homes first.';
+        return `Your cage suits ${limit} grown rats and it is full. ${next}`;
+      }
       const r = l.rat, nest = s.items.find((i) => i.zone === 'cage' && i.kind === 'nestBox') ?? s.items.find((i) => i.zone === 'cage');
       e.listings = e.listings.filter((x) => x !== l);
+      for (const x of e.listings) if (x.bondedWith === l.id) x.bondedWith = null;
       // Time passed while the listing was up: the rat grew too, and arrives with today's date.
       r.weight *= frameWeight(r.sex, r.adultWeight, ageDays(r, s.time.bio)) / frameWeight(r.sex, r.adultWeight, ageDays(r, r.acquired));
       r.acquired = s.time.bio; r.where = 'cage';
@@ -152,7 +167,7 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
       // Stale pellets and chewed-up paper leave with the bedding.
       for (const i of s.items) if (i.kind === 'foodBowl' && i.wear > 0.6) fillBowl(s, i);
       s.items = s.items.filter((i) => !(i.zone === 'cage' && i.kind === 'nesting' && i.amount < 0.25 * START_AMOUNT('nesting')));
-      bus.emit('sound', { id: 'rustle', pos: null, gain: 0.5, pitch: 0.9 });
+      bus.emit('sound', { id: 'rustle', pos: [-2.54, 0.85, 0.45], gain: 0.6, pitch: 0.9, surface: 'bedding' });
       changed('housing');
       return null;
     },
@@ -187,7 +202,11 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
       if (on) {
         const sides: Rat[][] = [[], []];
         for (const id in s.rats) sides[sideOf(s, s.rats[id]!)]!.push(s.rats[id]!);
-        for (const side of sides) if (side.length === 1 && Object.keys(s.rats).length > 1) say(bus, 'social', `${side[0]!.name} is alone on one side of the divider. That is fine for a few weeks, not for good.`, side[0]!.id);
+        for (const side of sides) {
+          const one = side[0];
+          if (!one || side.length > 1 || Object.keys(s.rats).length < 2 || !again(s, `apart:${one.id}`, 4 * WEEK)) continue;
+          say(bus, 'social', `${one.name} is alone on one side of the divider. That is fine for a few weeks, not for good.`, one.id);
+        }
       }
       changed('housing');
       return null;
@@ -214,7 +233,13 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
         if (price < full) { s.marks['hardship'] = bio; say(bus, 'money', `The clinic's hardship fund paid $${full - price} of the bill.`); }
         ill.treated = true;
         pay(s, bus, 'vet', `Treatment for ${r.name}`, -price);
-        say(bus, 'health', { respiratory: `${r.name} has antibiotics for the next two weeks, hidden in banana.`, mites: `${r.name} had drops on the back of the neck. The cage-mates were checked too.`, 'overgrown-teeth': `${r.name}'s teeth are trimmed. A chew block will keep them right.`, lump: `The lump came away cleanly. ${r.name} has a few stitches and needs quiet.`, injury: `${r.name}'s sore spot is cleaned and covered.` }[ill.kind], id);
+        say(bus, 'health', {
+          respiratory: `${r.name} has antibiotics for the next two weeks, hidden in banana.`,
+          mites: `${r.name} had drops on the back of the neck. The cage-mates were checked too.`,
+          'overgrown-teeth': `${r.name}'s teeth are trimmed. A chew block will keep them right.`,
+          lump: `The lump came away cleanly. ${r.name} has a few stitches and needs quiet.`,
+          injury: `${r.name}'s sore spot is cleaned and covered.`,
+        }[ill.kind], id);
         if (ill.kind === 'mites') for (const o in s.rats) if (s.rats[o]!.illness?.kind === 'mites') s.rats[o]!.illness!.treated = true;
         changed('rats');
         return null;
@@ -267,7 +292,9 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
       for (const g of going) { depart(s, g, 'rehomed'); bus.emit('rehomed', { id: g.id }); }
       pay(s, bus, 'rehome', `${names} to ${q.home}`, q.pays);
       addReputation(s, q.good ? 0.04 + 0.05 * clamp(r.trust) : -0.18);
-      say(bus, q.good ? 'info' : 'social', q.good ? `${names} moved in with ${q.home}. They sent a photo of ${going.length > 1 ? 'them' : w.they === 'she' ? 'her' : 'him'} asleep already.` : `${names} left with ${q.home}. Word gets round about where your rats end up, and it does you no credit.`);
+      const them = going.length > 1 ? 'them' : w.them;
+      say(bus, q.good ? 'info' : 'social', q.good ? `${names} moved in with ${q.home}. ${rng.pick(NEWS)(them)}`
+        : `${names} left with ${q.home}. Word gets round about where your rats end up, and it does you no credit.`);
       const left = Object.values(s.rats);
       if (left.length === 1) say(bus, 'social', `${left[0]!.name} is alone now, and needs company.`, left[0]!.id);
       changed('rats');
@@ -296,7 +323,7 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
       const s = getState();
       if (s.room.lamps[id] === on) return;
       s.room.lamps[id] = on;
-      bus.emit('sound', { id: 'switch', pos: null, gain: 0.5, pitch: on ? 1.05 : 0.95 });
+      bus.emit('sound', { id: 'switch', pos: SWITCH_AT[id], gain: 0.6, pitch: on ? 1.05 : 0.95 });
       changed('settings');
     },
     setCurtains(open) { if (Number.isFinite(open)) getState().room.curtains = clamp(open); },

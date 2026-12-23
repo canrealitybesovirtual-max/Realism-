@@ -3,18 +3,37 @@ import * as THREE from 'three';
 /** Motes that show only where the beam from the window passes: every point looks itself up in the sun's shadow map. */
 export class Dust {
   readonly points: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
-  constructor(count: number, private sun: THREE.DirectionalLight, pixelScale: { value: number }) {
-    const g = new THREE.BufferGeometry(), p = new Float32Array(count * 3), r = new Float32Array(count * 4);
-    let s = 12345; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  constructor(
+    count: number,
+    private sun: THREE.DirectionalLight,
+    pixelScale: { value: number },
+  ) {
+    const g = new THREE.BufferGeometry(),
+      p = new Float32Array(count * 3),
+      r = new Float32Array(count * 4);
+    let s = 12345;
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
     for (let i = 0; i < count; i++) {
-      p[i * 3] = -2.85 + 4.4 * Math.pow(rnd(), 0.8); p[i * 3 + 1] = 0.05 + 2.8 * rnd(); p[i * 3 + 2] = -1.9 + 3.4 * rnd();
+      p[i * 3] = -2.85 + 4.4 * Math.pow(rnd(), 0.8);
+      p[i * 3 + 1] = 0.05 + 2.8 * rnd();
+      p[i * 3 + 2] = -1.9 + 3.4 * rnd();
       for (let k = 0; k < 4; k++) r[i * 4 + k] = rnd();
     }
-    g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('aRand', new THREE.BufferAttribute(r, 4));
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    g.setAttribute('aRand', new THREE.BufferAttribute(r, 4));
     const m = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { uTime: { value: 0 }, uCol: { value: new THREE.Color() }, uDir: { value: new THREE.Vector3() }, uMap: { value: null }, uMat: { value: new THREE.Matrix4() }, uPx: pixelScale },
-      vertexShader: /* glsl */`
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uTime: { value: 0 },
+        uCol: { value: new THREE.Color() },
+        uDir: { value: new THREE.Vector3() },
+        uMap: { value: null },
+        uMat: { value: new THREE.Matrix4() },
+        uPx: pixelScale,
+      },
+      vertexShader: /* glsl */ `
 uniform float uTime, uPx; uniform vec3 uCol, uDir; uniform mat4 uMat; uniform highp sampler2DShadow uMap;
 attribute vec4 aRand; varying vec3 vCol; varying float vSoft;
 void main() {
@@ -36,7 +55,7 @@ void main() {
   vSoft = size; gl_PointSize = clamp( size, 1.5, 9.0 );
   if ( lit <= 0.0 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
 }`,
-      fragmentShader: /* glsl */`
+      fragmentShader: /* glsl */ `
 varying vec3 vCol; varying float vSoft;
 void main() {
   float r = length( gl_PointCoord - 0.5 ) * 2.0;
@@ -45,13 +64,23 @@ void main() {
   #include <colorspace_fragment>
 }`,
     });
-    this.points = new THREE.Points(g, m); this.points.frustumCulled = false; this.points.renderOrder = 5; this.points.name = 'dust';
+    this.points = new THREE.Points(g, m);
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 5;
+    this.points.name = 'dust';
   }
-  count(n: number): void { this.points.geometry.setDrawRange(0, n); this.points.visible = n > 0; }
+  count(n: number): void {
+    this.points.geometry.setDrawRange(0, n);
+    this.points.visible = n > 0;
+  }
   update(time: number, beam: THREE.Color): void {
-    const u = this.points.material.uniforms, sh = this.sun.shadow;
-    u.uTime.value = time; u.uCol.value.copy(beam); u.uDir.value.copy(this.sun.position).sub(this.sun.target.position).normalize();
-    u.uMap.value = sh.map?.depthTexture ?? null; u.uMat.value.copy(sh.matrix);
+    const u = this.points.material.uniforms,
+      sh = this.sun.shadow;
+    u.uTime.value = time;
+    u.uCol.value.copy(beam);
+    u.uDir.value.copy(this.sun.position).sub(this.sun.target.position).normalize();
+    u.uMap.value = sh.map?.depthTexture ?? null;
+    u.uMat.value.copy(sh.matrix);
     this.points.material.visible = !!u.uMap.value && beam.g > 0.002;
   }
 }

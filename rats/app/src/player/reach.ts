@@ -10,34 +10,87 @@ import { dist3, type Box } from '../world/shapes';
 import { FOREARM } from './hand/model';
 import { clamp, smooth } from './rig';
 
-export const WALL = CAGE.x1, DOOR = CAGE.door;
+export const WALL = CAGE.x1,
+  DOOR = CAGE.door;
 /** Sleeve and hand radii, and how far fingertips reach beyond the wrist. */
-const SLEEVE = 0.041, HAND = 0.022, TIPS = 0.175;
-export const doorZ = (DOOR.z0 + DOOR.z1) / 2, doorY = (DOOR.y0 + DOOR.y1) / 2;
+const SLEEVE = 0.041,
+  HAND = 0.022,
+  TIPS = 0.175;
+export const doorZ = (DOOR.z0 + DOOR.z1) / 2,
+  doorY = (DOOR.y0 + DOOR.y1) / 2;
 
-export interface Grip { /** wrist */ at: Vector3; turn: Quaternion; /** where the arm passes the door */ via: Vector3; /** 1 = the point asked for, less = as near as the arm gets */ share: number; /** where the way in was last searched for, and how many frames ago */ asked: Vector3; age: number }
-export const grip = (): Grip => ({ at: new Vector3(), turn: new Quaternion(), via: new Vector3(WALL, doorY, doorZ), share: 1, asked: new Vector3(), age: 99 });
+export interface Grip {
+  /** wrist */ at: Vector3;
+  turn: Quaternion;
+  /** where the arm passes the door */ via: Vector3;
+  /** 1 = the point asked for, less = as near as the arm gets */ share: number;
+  /** where the way in was last searched for, and how many frames ago */ asked: Vector3;
+  age: number;
+}
+export const grip = (): Grip => ({
+  at: new Vector3(),
+  turn: new Quaternion(),
+  via: new Vector3(WALL, doorY, doorZ),
+  share: 1,
+  asked: new Vector3(),
+  age: 99,
+});
 
-const X = new Vector3(), Y = new Vector3(), Z = new Vector3(), v = new Vector3(), w = new Vector3(), f = new Vector3(), t = new Vector3(), M = new Matrix4();
+const X = new Vector3(),
+  Y = new Vector3(),
+  Z = new Vector3(),
+  v = new Vector3(),
+  w = new Vector3(),
+  f = new Vector3(),
+  t = new Vector3(),
+  M = new Matrix4();
 /** Hand frame from the way the fingers point and which way the back of the hand looks. */
 export function handTurn(fingers: Vector3, back: Vector3, out: Quaternion): Quaternion {
-  Z.copy(fingers).negate().normalize(); Y.copy(back).addScaledVector(Z, -back.dot(Z)); if (Y.lengthSq() < 1e-6) Y.set(0, 1, 0.01).addScaledVector(Z, -Z.y); Y.normalize(); X.crossVectors(Y, Z);
+  Z.copy(fingers).negate().normalize();
+  Y.copy(back).addScaledVector(Z, -back.dot(Z));
+  if (Y.lengthSq() < 1e-6) Y.set(0, 1, 0.01).addScaledVector(Z, -Z.y);
+  Y.normalize();
+  X.crossVectors(Y, Z);
   return out.setFromRotationMatrix(M.makeBasis(X, Y, Z));
 }
 
 export class CageSpace {
   /** Solid things in the cage as they stand now. */
-  boxes: Box[] = []; placed: Placed[] = []; private seen = -1; private readonly rules = new Layout({} as Grounds); floor = CAGE.y + CAGE.bed; top = CAGE.y + CAGE.storey;
+  boxes: Box[] = [];
+  placed: Placed[] = [];
+  private seen = -1;
+  private readonly rules = new Layout({} as Grounds);
+  floor = CAGE.y + CAGE.bed;
+  top = CAGE.y + CAGE.storey;
   sync(version: number, state: GameState): void {
-    if (version === this.seen) return; this.seen = version; const h = state.housing; this.placed = this.rules.all(state.items.filter(i => i.zone === 'cage').map(i => ({ ...i })), h);
-    this.boxes = [...cageParts(h), ...this.placed.flatMap(p => p.boxes)]; this.floor = cageFloor(h); this.top = cageTop(h);
+    if (version === this.seen) return;
+    this.seen = version;
+    const h = state.housing;
+    this.placed = this.rules.all(
+      state.items.filter(i => i.zone === 'cage').map(i => ({ ...i })),
+      h,
+    );
+    this.boxes = [...cageParts(h), ...this.placed.flatMap(p => p.boxes)];
+    this.floor = cageFloor(h);
+    this.top = cageTop(h);
   }
-  inside(p: Vector3, m = 0): boolean { return p.x > CAGE.x0 + m && p.x < CAGE.x1 - m && p.z > CAGE.z0 + m && p.z < CAGE.z1 - m && p.y > CAGE.y - 0.01 && p.y < this.top; }
+  inside(p: Vector3, m = 0): boolean {
+    return p.x > CAGE.x0 + m && p.x < CAGE.x1 - m && p.z > CAGE.z0 + m && p.z < CAGE.z1 - m && p.y > CAGE.y - 0.01 && p.y < this.top;
+  }
 
   /** Free space round a straight piece of arm; the part outside the cage does not count. */
   private clear(a: Vector3, b: Vector3, r: number, skip: string | null): number {
-    let least = 1; const n = Math.max(2, Math.ceil(a.distanceTo(b) / 0.028));
-    for (let i = 0; i <= n; i++) { t.lerpVectors(a, b, i / n); if (t.x > WALL - 0.005) continue; for (const o of this.boxes) { if (skip && o.id === skip) continue; const d = dist3(o, t.x, t.y, t.z) - r; if (d < least) least = d; } }
+    let least = 1;
+    const n = Math.max(2, Math.ceil(a.distanceTo(b) / 0.028));
+    for (let i = 0; i <= n; i++) {
+      t.lerpVectors(a, b, i / n);
+      if (t.x > WALL - 0.005) continue;
+      for (const o of this.boxes) {
+        if (skip && o.id === skip) continue;
+        const d = dist3(o, t.x, t.y, t.z) - r;
+        if (d < least) least = d;
+      }
+    }
     return least;
   }
 
@@ -47,48 +100,138 @@ export class CageSpace {
    */
   reach(target: Vector3, local: Vector3, back: Vector3, slope: number, side: number, out: Grip, skip: string | null = null, must = false): boolean {
     // The search is only made anew now and then; in between the same way in serves for a target that glides along.
-    if (out.age++ < 7 && out.asked.distanceToSquared(target) < 4e-4) { v.set(WALL - 0.13, clamp(out.via.y, this.floor + 0.05, 1.05), out.via.z).lerp(target, out.share); this.pose(v, out.via.y, out.via.z, local, back, slope, side, out.at, out.turn); return out.share === 1; }
-    out.age = 0; out.asked.copy(target); let best = -9, bestShare = 0; const old = out.via.y, oldZ = out.via.z;
+    if (out.age++ < 7 && out.asked.distanceToSquared(target) < 4e-4) {
+      v.set(WALL - 0.13, clamp(out.via.y, this.floor + 0.05, 1.05), out.via.z).lerp(target, out.share);
+      this.pose(v, out.via.y, out.via.z, local, back, slope, side, out.at, out.turn);
+      return out.share === 1;
+    }
+    out.age = 0;
+    out.asked.copy(target);
+    let best = -9,
+      bestShare = 0;
+    const old = out.via.y,
+      oldZ = out.via.z;
     for (let s = 0; s < (must ? 1 : 6) && best < 0; s++) {
       const share = 1 - s * 0.13;
-      for (let i = 0; i < 5; i++) for (let j = -2; j <= 2; j++) {
-        const y = 0.936 + i * 0.027, z = doorZ + j * 0.034; v.set(WALL - 0.13, clamp(y, this.floor + 0.05, 1.05), z).lerp(target, share); this.pose(v, y, z, local, back, slope, side, w, q); f.set(0, 0, -TIPS * 0.8).applyQuaternion(q).add(w);
-        const c = Math.min(this.clear(w, e.set(WALL + 0.02, y, z), SLEEVE, skip), this.clear(w, f, HAND, skip) + 0.004, this.funnel(w, y, z)), score = Math.min(c, 0.012) - Math.abs(y - old) * 0.05 - Math.abs(z - oldZ) * 0.05 + (doorZ - z) * side * 0.3 - y * 0.12;
-        if (c > 0 ? score + 1 > best : score > best) { best = c > 0 ? score + 1 : score; bestShare = share; out.at.copy(w); out.turn.copy(q); out.via.set(WALL, y, z); }
-      }
+      for (let i = 0; i < 5; i++)
+        for (let j = -2; j <= 2; j++) {
+          const y = 0.936 + i * 0.027,
+            z = doorZ + j * 0.034;
+          v.set(WALL - 0.13, clamp(y, this.floor + 0.05, 1.05), z).lerp(target, share);
+          this.pose(v, y, z, local, back, slope, side, w, q);
+          f.set(0, 0, -TIPS * 0.8)
+            .applyQuaternion(q)
+            .add(w);
+          const c = Math.min(this.clear(w, e.set(WALL + 0.02, y, z), SLEEVE, skip), this.clear(w, f, HAND, skip) + 0.004, this.funnel(w, y, z)),
+            score = Math.min(c, 0.012) - Math.abs(y - old) * 0.05 - Math.abs(z - oldZ) * 0.05 + (doorZ - z) * side * 0.3 - y * 0.12;
+          if (c > 0 ? score + 1 > best : score > best) {
+            best = c > 0 ? score + 1 : score;
+            bestShare = share;
+            out.at.copy(w);
+            out.turn.copy(q);
+            out.via.set(WALL, y, z);
+          }
+        }
       if (best > 0) break;
     }
-    out.share = bestShare; return best > 0 && bestShare === 1;
+    out.share = bestShare;
+    return best > 0 && bestShare === 1;
   }
-  private pose(target: Vector3, y: number, z: number, local: Vector3, back: Vector3, slope: number, side: number, at: Vector3, turn: Quaternion): void {
-    f.set(Math.min(target.x - WALL - 0.05, -0.16), 0, target.z - z); const d = f.length() || 1; f.multiplyScalar(1 / d); f.y = clamp((target.y - y) / d, -1.1, 0.5) * 0.45 - slope; handTurn(f, back, turn); at.copy(local); at.x *= side; at.applyQuaternion(turn).negate().add(target);
+  private pose(
+    target: Vector3,
+    y: number,
+    z: number,
+    local: Vector3,
+    back: Vector3,
+    slope: number,
+    side: number,
+    at: Vector3,
+    turn: Quaternion,
+  ): void {
+    f.set(Math.min(target.x - WALL - 0.05, -0.16), 0, target.z - z);
+    const d = f.length() || 1;
+    f.multiplyScalar(1 / d);
+    f.y = clamp((target.y - y) / d, -1.1, 0.5) * 0.45 - slope;
+    handTurn(f, back, turn);
+    at.copy(local);
+    at.x *= side;
+    at.applyQuaternion(turn).negate().add(target);
   }
   /** How far a wrist is from leaving the space from which the arm still fits through the door. */
-  private funnel(at: Vector3, y: number, z: number): number { const d = WALL - at.x; return Math.min(this.half(d) - Math.abs(at.z - z), 0.05 + Math.max(0, d) * 1.5 - Math.abs(at.y - y)); }
-  private half(d: number): number { return d < 0 ? 0.045 : 0.045 + d * 0.3 + Math.max(0, d - 0.12) * 1.9; }
+  private funnel(at: Vector3, y: number, z: number): number {
+    const d = WALL - at.x;
+    return Math.min(this.half(d) - Math.abs(at.z - z), 0.05 + Math.max(0, d) * 1.5 - Math.abs(at.y - y));
+  }
+  private half(d: number): number {
+    return d < 0 ? 0.045 : 0.045 + d * 0.3 + Math.max(0, d - 0.12) * 1.9;
+  }
 
   /** Hard limit, applied to where a hand really is: whatever the springs do, neither hand nor sleeve crosses the wire. */
   confine(at: Vector3, via: Vector3): void {
-    const d = WALL - at.x; if (d < -TIPS - 0.03) return; const hz = this.half(d), hy = 0.045 + Math.max(0, d) * 1.5; at.z = clamp(at.z, via.z - hz, via.z + hz); at.y = clamp(at.y, via.y - hy, via.y + hy);
-    at.x = Math.max(at.x, CAGE.x0 + 0.04); if (d > 0.02) { at.z = clamp(at.z, CAGE.z0 + 0.04, CAGE.z1 - 0.04); at.y = clamp(at.y, this.floor + 0.012, this.top - 0.05); }
+    const d = WALL - at.x;
+    if (d < -TIPS - 0.03) return;
+    const hz = this.half(d),
+      hy = 0.045 + Math.max(0, d) * 1.5;
+    at.z = clamp(at.z, via.z - hz, via.z + hz);
+    at.y = clamp(at.y, via.y - hy, via.y + hy);
+    at.x = Math.max(at.x, CAGE.x0 + 0.04);
+    if (d > 0.02) {
+      at.z = clamp(at.z, CAGE.z0 + 0.04, CAGE.z1 - 0.04);
+      at.y = clamp(at.y, this.floor + 0.012, this.top - 0.05);
+    }
   }
   /** Moves `b` so that the straight piece from `a` to `b` passes the door `inset` clear of its frame; `both` moves the piece as a whole. */
   thread(a: Vector3, b: Vector3, inset: number, both: boolean): void {
-    const da = a.x - WALL, db = b.x - WALL; if (da * db >= 0) return; const k = da / (da - db), y = a.y + (b.y - a.y) * k, z = a.z + (b.z - a.z) * k;
-    const dy = clamp(y, DOOR.y0 + inset, DOOR.y1 - inset) - y, dz = clamp(z, DOOR.z0 + inset, DOOR.z1 - inset) - z; if (!dy && !dz) return;
-    if (both) { a.y += dy; a.z += dz; b.y += dy; b.z += dz; } else { const f = 1 / Math.max(0.15, k); b.y += dy * f; b.z += dz * f; }
+    const da = a.x - WALL,
+      db = b.x - WALL;
+    if (da * db >= 0) return;
+    const k = da / (da - db),
+      y = a.y + (b.y - a.y) * k,
+      z = a.z + (b.z - a.z) * k;
+    const dy = clamp(y, DOOR.y0 + inset, DOOR.y1 - inset) - y,
+      dz = clamp(z, DOOR.z0 + inset, DOOR.z1 - inset) - z;
+    if (!dy && !dz) return;
+    if (both) {
+      a.y += dy;
+      a.z += dz;
+      b.y += dy;
+      b.z += dz;
+    } else {
+      const f = 1 / Math.max(0.15, k);
+      b.y += dy * f;
+      b.z += dz * f;
+    }
   }
 }
-const q = new Quaternion(), e = new Vector3();
+const q = new Quaternion(),
+  e = new Vector3();
 
 /** The elbow, given the wrist: inside the cage the forearm points back at the door, outside it hangs toward the shoulder. */
 export function elbowAt(wrist: Vector3, via: Vector3 | null, shoulder: Vector3, out: Vector3): Vector3 {
-  f.subVectors(shoulder, wrist); f.y -= 0.1; f.normalize();
-  if (via) { const k = smooth(WALL + 0.16, WALL - 0.03, wrist.x); if (k > 0) { w.set(via.x + 0.06, via.y, via.z).sub(wrist).normalize(); f.lerp(w, k).normalize(); } }
+  f.subVectors(shoulder, wrist);
+  f.y -= 0.1;
+  f.normalize();
+  if (via) {
+    const k = smooth(WALL + 0.16, WALL - 0.03, wrist.x);
+    if (k > 0) {
+      w.set(via.x + 0.06, via.y, via.z)
+        .sub(wrist)
+        .normalize();
+      f.lerp(w, k).normalize();
+    }
+  }
   return out.copy(wrist).addScaledVector(f, FOREARM);
 }
 /** Where the upper arm heads from there: out through the door first, then to the shoulder. */
 export function shoulderAt(elbow: Vector3, via: Vector3 | null, shoulder: Vector3, out: Vector3): Vector3 {
-  if (!via) return out.copy(shoulder); const k = smooth(WALL + 0.05, WALL - 0.02, elbow.x); if (!k) return out.copy(shoulder);
-  const d = elbow.distanceTo(shoulder); w.set(via.x + 0.05, via.y, via.z).sub(elbow).normalize().multiplyScalar(d).add(elbow); return out.copy(shoulder).lerp(w, k);
+  if (!via) return out.copy(shoulder);
+  const k = smooth(WALL + 0.05, WALL - 0.02, elbow.x);
+  if (!k) return out.copy(shoulder);
+  const d = elbow.distanceTo(shoulder);
+  w.set(via.x + 0.05, via.y, via.z)
+    .sub(elbow)
+    .normalize()
+    .multiplyScalar(d)
+    .add(elbow);
+  return out.copy(shoulder).lerp(w, k);
 }

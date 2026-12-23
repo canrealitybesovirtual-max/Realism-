@@ -1,6 +1,6 @@
 """Step 2: Cycles bakes one light layer into both atlases (irradiance, neutral light, linear EXR-like .npy).
    tools/gate.sh blender python3 -I tools/room/bake.py <work dir> <layer> [--size 2048] [--samples 128]
-   layers: day | pendant | ceiling | vanity | sun_<hour*10> | aux
+   layers: day | pendant | floor | ceiling | vanity | sun_<hour*10> | aux      (floor = the brass lamp beside the cage; encode.py adds it to the pendant's group)
 Units: sky radiance 1, sun 1 (perpendicular irradiance), lamps radiance 1 on their emitters. day/lamps hold direct + bounced
 light, sun_* only the bounce (direct sun is live in the game). aux writes the normal and albedo guides for the denoiser."""
 import math, os, sys
@@ -116,6 +116,13 @@ q = get('loose', 'sheer'); mesh('sheer', q['v'], q['t'], {'uv': q['uv']}, q['n']
 for g in LAMPS:
     q = get('loose', g)
     mesh(g, q['v'], q['t'], {'uv': q['uv']}, q['n'], [material(g, emit=1.0) if layer == g[5:] else material(g, colour=(.8, .8, .8))])
+
+if layer == 'floor':
+    # The lamp the game builds itself (src/render/floorLamp.ts): a glowing linen shade, open at both ends, round a small bright bulb.
+    import floorlamp
+    for name, (v, n, t) in floorlamp.parts().items():
+        glow = dict(shade=1.0, bulb=70.0).get(name, 0.0)
+        mesh(f'floor lamp {name}', v, t, {'uv': np.zeros((len(v), 2))}, n, [material(f'fl {name}', emit=glow, colour=(.62, .50, .32))])
 
 world = bpy.data.worlds.new('w'); sc.world = world; world.use_nodes = True
 nt = world.node_tree; bg = nt.nodes['Background']

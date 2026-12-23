@@ -1,7 +1,7 @@
 import { DAY, HOUR, type Bus, type GameState, type Rat, type RatId, type Rng, type Sex } from '../core/types';
 import { say } from './alerts';
 import { cross } from './genetics';
-import { CAGE_LIMIT, liveTogether } from './housing';
+import { breedingStops, liveTogether } from './housing';
 import {
   ageDays, buckFertility, clamp, doeFertility, drawLitter, gestation, meanLitter, menopauseDay, MONTH, PUBERTY_F, PUBERTY_M, receptive, WEANED_DAY,
 } from './lifecycle';
@@ -33,22 +33,22 @@ export function inSeason(s: GameState, r: Rat): boolean {
  * that night. Does stop cycling when the cage is badly overfull, which also keeps a neglected colony from growing for ever.
  */
 export function matingHour(s: GameState, rng: Rng, bus: Bus): void {
-  let bucks = false, count = 0;
-  for (const id in s.rats) { const r = s.rats[id]!; if (r.where === 'cage' && canSire(r, s.time.bio)) bucks = true; count += 1 + (r.pregnancy?.litter ?? 0); }
+  const bio = s.time.bio;
+  let bucks = false;
+  for (const id in s.rats) { const r = s.rats[id]!; if (r.where === 'cage' && canSire(r, bio)) bucks = true; }
   if (!bucks) return;
   for (const id in s.rats) {
     const doe = s.rats[id]!;
-    if (count >= 2 * CAGE_LIMIT[s.housing.cage] || doe.where !== 'cage' || !inSeason(s, doe) || rng() > 0.12 * doeFertility(id, ageDays(doe, s.time.bio))) continue;
+    if (breedingStops(s) || doe.where !== 'cage' || !inSeason(s, doe) || rng() > 0.12 * doeFertility(id, ageDays(doe, bio))) continue;
     let mate: Rat | null = null, best = 0;
     for (const other in s.rats) {
       const b = s.rats[other]!;
-      if (b.where !== 'cage' || !canSire(b, s.time.bio) || !liveTogether(s, doe, b)) continue;
-      const w = buckFertility(ageDays(b, s.time.bio)) * (0.5 + 0.5 * b.health) * (0.4 + b.personality.bold) * rng();
+      if (b.where !== 'cage' || !canSire(b, bio) || !liveTogether(s, doe, b)) continue;
+      const w = buckFertility(ageDays(b, bio)) * (0.5 + 0.5 * b.health) * (0.4 + b.personality.bold) * rng();
       if (w > best) { best = w; mate = b; }
     }
-    if (!mate || rng() > buckFertility(ageDays(mate, s.time.bio))) continue;
+    if (!mate || rng() > buckFertility(ageDays(mate, bio))) continue;
     conceive(s, doe, mate, rng);
-    count += doe.pregnancy!.litter;
     say(bus, 'info', `${doe.name} and ${mate.name} have been very close tonight. There may be pups in about three weeks.`, id);
   }
 }

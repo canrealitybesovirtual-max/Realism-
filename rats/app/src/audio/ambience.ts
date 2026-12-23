@@ -4,9 +4,15 @@ import { bedOf, bedWeights, dbGain, type BedName, type BedWeights } from './mix'
 
 const NAMES: readonly BedName[] = ['day', 'evening', 'street', 'rain'];
 /** Level of each recording in the room with the curtains open, dB full scale. */
-const LEVEL: Record<BedName, number> = { day: -39, evening: -46, street: -40, rain: -38 };
+const LEVEL: Record<BedName, number> = { day: -40, evening: -47, street: -40, rain: -39 };
 const PAD = 0.3;   // each file carries this much of its own loop on both ends, so any decoder delay still loops cleanly
-interface Bed { gain: GainNode; src: AudioBufferSourceNode | null; loading: boolean; now: number; retryAt: number; quietSince: number; }
+/** Stretches of a recording follow each other in no order, each melting into the next, so that no bird ever sings on the minute. */
+const MELT = 4, SHORTEST = 13, LONGEST = 27, AHEAD = 6;
+const RISE = Float32Array.from({ length: 33 }, (_, i) => Math.sin(i / 32 * Math.PI / 2)), FALL = RISE.slice().reverse();
+interface Bed {
+  gain: GainNode; buffer: AudioBuffer | null; loading: boolean; now: number; retryAt: number; quietSince: number;
+  /** when the next stretch begins */ next: number;
+}
 
 /** The quiet room, and the world behind the glass: heard mostly from the window, duller with the curtains drawn. */
 export class Ambience {
@@ -21,14 +27,17 @@ export class Ambience {
     this.outside = new GainNode(ctx, { gain: 1 });
     this.tone = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 4200, Q: 0.4 });
     // About half arrives from the window, the rest already spread round the room.
-    const win = new PannerNode(ctx, { panningModel: g.hrtf ? 'HRTF' : 'equalpower', distanceModel: 'inverse', refDistance: 2, rolloffFactor: 0.5, positionX: 1.75, positionY: 1.5, positionZ: 0.15 });
+    const win = new PannerNode(ctx, {
+      panningModel: g.hrtf ? 'HRTF' : 'equalpower', distanceModel: 'inverse', refDistance: 2, rolloffFactor: 0.5,
+      positionX: 1.75, positionY: 1.5, positionZ: 0.15,
+    });
     this.outside.connect(this.tone);
     this.tone.connect(new GainNode(ctx, { gain: 0.9 })).connect(win).connect(g.bed);
     this.tone.connect(new GainNode(ctx, { gain: 0.5 })).connect(g.bed);
     for (const n of NAMES) {
       const gain = new GainNode(ctx, { gain: 0 });
       gain.connect(this.outside);
-      this.beds[n] = { gain, src: null, loading: false, now: 0, retryAt: 0, quietSince: 0 };
+      this.beds[n] = { gain, buffer: null, loading: false, now: 0, retryAt: 0, quietSince: 0, next: 0 };
     }
     this.room();
   }
@@ -66,19 +75,32 @@ export class Ambience {
     bedWeights(state.seed, state.time.bio, state.time.speed, this.weights);
     for (const n of NAMES) {
       const b = this.beds[n], w = this.weights[n];
-      if (w > 0.01 && !b.src && !b.loading && now >= b.retryAt) this.start(n, b);
       if (w > 0.01) b.quietSince = now;
-      else if (b.src && now - b.quietSince > 90) { b.src.stop(); b.src.disconnect(); b.src = null; }   // hours until it is needed again: give the memory back
-      if (b.src && Math.abs(w - b.now) > 0.01) { b.now = w; b.gain.gain.setTargetAtTime(w * dbGain(LEVEL[n] - bedOf(n).db), now, 2.5); }
+      else if (b.buffer && now - b.quietSince > 90) b.buffer = null;   // hours until it is needed again: give the memory back
+      if (!b.buffer) { if (w > 0.01 && !b.loading && now >= b.retryAt) this.start(n, b); continue; }
+      while (w > 0.01 && b.next < now + AHEAD) this.stretch(n, b, now);
+      if (Math.abs(w - b.now) > 0.01) { b.now = w; b.gain.gain.setTargetAtTime(w * dbGain(LEVEL[n] - bedOf(n).db), now, 2.5); }
     }
   }
 
   private start(name: BedName, b: Bed): void {
     b.loading = true;
-    this.fetchBed(name).then((buffer) => {
-      const s = bedOf(name).s;
-      b.src = new AudioBufferSourceNode(this.g.ctx, { buffer, loop: true, loopStart: PAD, loopEnd: PAD + s });
-      b.src.connect(b.gain); b.src.start(0, PAD + Math.random() * s); b.now = -1;
-    }).catch(() => { b.retryAt = this.g.ctx.currentTime + 60; }).finally(() => { b.loading = false; });
+    this.fetchBed(name)
+      .then((buffer) => { b.buffer = buffer; b.next = 0; b.now = -1; })
+      .catch(() => { b.retryAt = this.g.ctx.currentTime + 60; })
+      .finally(() => { b.loading = false; });
+  }
+
+  private stretch(name: BedName, b: Bed, now: number): void {
+    const { ctx } = this.g, s = bedOf(name).s, at = Math.max(now + 0.02, b.next), len = SHORTEST + (LONGEST - SHORTEST) * Math.random();
+    const src = new AudioBufferSourceNode(ctx, { buffer: b.buffer, loop: true, loopStart: PAD, loopEnd: PAD + s, playbackRate: 0.97 + 0.06 * Math.random() });
+    const env = new GainNode(ctx, { gain: 0 });
+    env.gain.setValueCurveAtTime(RISE, at, MELT);
+    env.gain.setValueCurveAtTime(FALL, at + len, MELT);
+    src.connect(env).connect(b.gain);
+    src.start(at, PAD + Math.random() * s);
+    src.stop(at + len + MELT);
+    src.onended = () => env.disconnect();
+    b.next = at + len;
   }
 }

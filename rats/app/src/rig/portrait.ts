@@ -58,7 +58,8 @@ export class Studio {
     const pm = new THREE.PMREMGenerator(this.renderer); s.environment = pm.fromScene(env, 0.02).texture; pm.dispose();
     env.traverse(o => { const q = o as THREE.Mesh; if (q.isMesh) { q.geometry.dispose(); (q.material as THREE.Material).dispose(); } });
     const lamp = (c: number, k: number, x: number, y: number, z: number): THREE.DirectionalLight => { const l = new THREE.DirectionalLight(c, k); l.position.set(x, y, z); l.target.position.set(0, 0.045, 0.05); s.add(l, l.target); return l; };
-    const key = lamp(0xfff1de, 2.3, 0.7, 0.85, 0.75); lamp(0xdfe8ff, 0.9, -0.8, 0.5, -0.6);
+    // The key light comes last: the eyes take their highlight from the last lamp (material.ts).
+    lamp(0xdfe8ff, 0.9, -0.8, 0.5, -0.6); const key = lamp(0xfff1de, 2.3, 0.7, 0.85, 0.75);
     key.castShadow = true; key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -0.2, right: 0.2, top: 0.2, bottom: -0.2, near: 0.4, far: 2.2 }); key.shadow.bias = -0.0008; key.shadow.normalBias = 0.0012; key.shadow.radius = 6;
     // A paper sweep: floor running up into the wall.
     const g = new THREE.PlaneGeometry(3, 3, 1, 40), p = g.getAttribute('position');
@@ -88,8 +89,10 @@ export class Studio {
     // Pictures all show the animal the same size: a pup is held closer to the lens.
     b.dress(rat.coat, m); b.setMorphs(m, 1 - m.eyesOpen, 1 - m.eyesOpen, 0.4, 0); this.pose(b, m, rat.coat.dumbo);
     b.root.updateMatrixWorld(true);
-    const wide = THREE.MathUtils.lerp(0.150, 0.118, THREE.MathUtils.smoothstep(m.ears, 0.4, 1)), at = new THREE.Vector3(0.010, 0.046, 0.060);
-    this.camera.position.set(Math.sin(0.72) * Math.cos(0.2), Math.sin(0.2), Math.cos(0.72) * Math.cos(0.2)).multiplyScalar(wide / 2 / Math.tan(this.camera.fov * Math.PI / 360)).add(at); this.camera.lookAt(at); this.camera.updateMatrixWorld();
+    const grown = THREE.MathUtils.smoothstep(m.ears, 0.4, 1), wide = THREE.MathUtils.lerp(0.138, 0.104, grown);
+    const at = new THREE.Vector3(0.012, THREE.MathUtils.lerp(0.050, 0.053, grown), THREE.MathUtils.lerp(0.066, 0.058, grown));
+    this.camera.position.set(Math.sin(0.72) * Math.cos(0.2), Math.sin(0.2), Math.cos(0.72) * Math.cos(0.2)).multiplyScalar(wide / 2 / Math.tan(this.camera.fov * Math.PI / 360)).add(at);
+    this.camera.lookAt(at); this.camera.updateMatrixWorld();
     const mm = 2 * Math.tan(this.camera.fov * Math.PI / 360) * this.camera.position.distanceTo(at) / px, step = Math.max(0, Math.log2(2.3 * mm / 0.00026)), k = Math.floor(step);
     b.shellCount = 32; u.uSoft.value = 0; b.eye = this.camera; b.shells.visible = m.fur > 0.03; u.uFur.value.x = b.shells.visible ? 1 : 0; u.uHair.value.x = 0.00026 * 2 ** k; u.uHair.value.y = step - k; u.uSway.value.set(0, -0.16, 0);
     const half = { type: THREE.HalfFloatType, samples: 4 };

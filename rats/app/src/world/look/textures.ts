@@ -1,0 +1,107 @@
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace, Texture } from 'three';
+import type { Housing } from '../../core/types';
+
+export type Litter = Exclude<Housing['bedding'], 'none'>;
+const NAMES = ['wood_c', 'wood_n', 'fleece_c', 'fleece_n', 'card_c', 'card_n', 'soil_c', 'soil_n'] as const;
+/** Height pictures of what a surface looks like from a hand's breadth away. */
+const RELIEFS = ['wood_d', 'fleece_d', 'card_d'] as const;
+
+export type Textures = Record<(typeof NAMES)[number] | (typeof RELIEFS)[number], Texture> & {
+  /** Colour and normal tile of a bedding kind, fetched when first needed. */
+  litter(kind: Litter): Promise<readonly [Texture, Texture]>;
+};
+/** Metres one texture tile covers. */
+export const TILE = { wood: 0.6, fleece: 0.2, card: 0.24, soil: 0.2, bedding: 0.24 };
+/** Metres one relief tile covers. */
+export const FINE_TILE = { wood: 0.07, fleece: 0.034, card: 0.045 };
+/** Width of the paper strips a cardboard tube is wound from, metres. */
+export const CARD_STRIP = 0.0572;
+
+const tiled = (t: Texture): void => {
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.anisotropy = 8;
+};
+
+/** By `fetch`, like everything else, so that a broken connection is tried again (game/net.ts); an `<img>` would simply fail. */
+async function picture(url: string, imageOrientation: ImageOrientation): Promise<ImageBitmap> {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  return createImageBitmap(await r.blob(), { imageOrientation, premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+}
+
+export async function loadTextures(base: string): Promise<Textures> {
+  const out = {} as Textures;
+  const litter = new Map<Litter, Promise<readonly [Texture, Texture]>>();
+  const get = async (name: string, size: number): Promise<Texture> => {
+    const t = new Texture(await picture(`${base}${name}.webp`, 'flipY'));
+    t.flipY = false;
+    t.needsUpdate = true;
+    tiled(t);
+    if (name.endsWith('_c')) t.colorSpace = SRGBColorSpace;
+    t.repeat.setScalar(1 / size);
+    return t;
+  };
+  await Promise.all([
+    ...NAMES.map(async n => {
+      out[n] = await get(n, TILE[n.split('_')[0] as keyof typeof TILE]);
+    }),
+    ...RELIEFS.map(async n => {
+      const image = await picture(`${base}${n}.webp`, 'none');
+      out[n] = relief(image);
+      image.close();
+    }),
+  ]);
+  out.litter = kind => {
+    let p = litter.get(kind);
+    if (!p) {
+      p = Promise.all([get(`${kind}_c`, TILE.bedding), get(`${kind}_nh`, TILE.bedding)]);
+      litter.set(kind, p);
+    }
+    return p;
+  };
+  return out;
+}
+
+/** Turns a grey height picture into slope (red, green) and height (blue): one small file, one lookup, exact normals. */
+function relief(image: ImageBitmap): DataTexture {
+  const n = image.width;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = n;
+  const g = canvas.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(image, 0, 0);
+  const src = g.getImageData(0, 0, n, n).data;
+  const out = new Uint8Array(n * n * 4);
+  const h = (x: number, y: number): number => src[(((y + n) % n) * n + ((x + n) % n)) * 4]!;
+  const byte = (v: number): number => Math.min(255, Math.max(0, Math.round(127.5 + v)));
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const k = (y * n + x) * 4;
+      out[k] = byte(h(x - 1, y) - h(x + 1, y));
+      out[k + 1] = byte(h(x, y - 1) - h(x, y + 1));
+      out[k + 2] = h(x, y);
+      out[k + 3] = 255;
+    }
+  }
+  const t = new DataTexture(out, n, n);
+  tiled(t);
+  t.generateMipmaps = true;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.magFilter = LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Flat stand-ins so the world can be built without a browser (tests). */
+export function blankTextures(): Textures {
+  const out = {} as Textures;
+  const flat = (r: number, g: number, b: number): DataTexture => {
+    const t = new DataTexture(new Uint8Array([r, g, b, 255]), 1, 1);
+    t.needsUpdate = true;
+    return t;
+  };
+  const pair = [flat(200, 195, 185), flat(128, 128, 128)] as const;
+  for (const n of NAMES) out[n] = n.endsWith('_c') ? flat(150, 140, 125) : flat(128, 128, 255);
+  for (const n of RELIEFS) out[n] = flat(128, 128, 128);
+  out.litter = () => Promise.resolve(pair);
+  return out;
+}

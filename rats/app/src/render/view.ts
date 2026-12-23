@@ -5,9 +5,11 @@ import type { Daylight } from './daylight';
  * Outside the window: a photographed garden (sky keyed out) on a wide curved screen, lit for the hour, in front of a painted
  * sky with sun glow, moon and stars; at night the house across the lawn has its windows lit. And the window panes themselves.
  */
-const AZ = 88 * Math.PI / 180, EL_TOP = 60 * Math.PI / 180, EL_BOTTOM = -56 * Math.PI / 180;
+const AZ = (88 * Math.PI) / 180,
+  EL_TOP = (60 * Math.PI) / 180,
+  EL_BOTTOM = (-56 * Math.PI) / 180;
 
-const FRAG = /* glsl */`
+const FRAG = /* glsl */ `
 uniform sampler2D tView; uniform vec3 uZenith, uHorizon, uGarden, uSunDir, uSunCol, uMoonDir, uLamp;
 uniform float uNight, uGain, uTime;
 varying vec3 vDir;
@@ -67,41 +69,86 @@ export class GardenView {
   private glass: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshPhysicalMaterial>;
 
   constructor(tex: THREE.Texture) {
-    tex.colorSpace = THREE.NoColorSpace; tex.flipY = false; tex.premultiplyAlpha = false; tex.generateMipmaps = true;
-    tex.minFilter = THREE.LinearMipmapLinearFilter; tex.anisotropy = 2;
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.flipY = false;
+    tex.premultiplyAlpha = false;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.anisotropy = 2;
     this.mat = new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, fog: false,
-      vertexShader: /* glsl */`varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }`,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      vertexShader: /* glsl */ `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }`,
       fragmentShader: FRAG,
       uniforms: {
-        tView: { value: tex }, uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uGarden: { value: new THREE.Color() },
-        uSunDir: { value: new THREE.Vector3(1, 0, 0) }, uSunCol: { value: new THREE.Color() }, uMoonDir: { value: new THREE.Vector3(-1, 0, 0) }, uLamp: { value: new THREE.Color() },
-        uNight: { value: 0 }, uGain: { value: 1 }, uTime: { value: 0 },
+        tView: { value: tex },
+        uZenith: { value: new THREE.Color() },
+        uHorizon: { value: new THREE.Color() },
+        uGarden: { value: new THREE.Color() },
+        uSunDir: { value: new THREE.Vector3(1, 0, 0) },
+        uSunCol: { value: new THREE.Color() },
+        uMoonDir: { value: new THREE.Vector3(-1, 0, 0) },
+        uLamp: { value: new THREE.Color() },
+        uNight: { value: 0 },
+        uGain: { value: 1 },
+        uTime: { value: 0 },
       },
     });
     // Half a sphere 14 m out, centred just inside the window at eye height: leaning changes the view a little, as it should.
     const dome = new THREE.Mesh(new THREE.SphereGeometry(14, 48, 32, Math.PI / 2, Math.PI), this.mat);
-    dome.position.set(0.6, 1.5, 0.1); dome.renderOrder = -10; dome.name = 'garden'; dome.matrixAutoUpdate = false; dome.updateMatrix();
+    dome.position.set(0.6, 1.5, 0.1);
+    dome.name = 'garden';
+    dome.matrixAutoUpdate = false;
+    dome.updateMatrix();
     // Reflections: between what the eye is shown and the window's real strength, or a glossy floor would outshine the garden itself.
-    dome.onBeforeRender = (_r, _s, camera) => { this.mat.uniforms.uGain.value = (camera as THREE.PerspectiveCamera).fov < 0 ? Math.sqrt(this.held) : this.held; this.mat.uniformsNeedUpdate = true; };
+    dome.onBeforeRender = (_r, _s, camera) => {
+      this.mat.uniforms.uGain.value = (camera as THREE.PerspectiveCamera).fov < 0 ? Math.sqrt(this.held) : this.held;
+      this.mat.uniformsNeedUpdate = true;
+    };
     this.group.add(dome);
 
     // Panes: reflection only, added over the view.
-    const g = new THREE.PlaneGeometry(2.62, 2.78); g.rotateY(-Math.PI / 2);
-    this.glass = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({
-      color: 0x000000, roughness: 0.02, metalness: 0, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, opacity: 0.06, depthWrite: false,
-    }));
-    this.glass.position.set(1.803, 1.43, 0.14); this.glass.renderOrder = 1; this.glass.name = 'panes';
+    const g = new THREE.PlaneGeometry(2.62, 2.78);
+    g.rotateY(-Math.PI / 2);
+    this.glass = new THREE.Mesh(
+      g,
+      new THREE.MeshPhysicalMaterial({
+        color: 0x000000,
+        roughness: 0.02,
+        metalness: 0,
+        transparent: true,
+        blending: THREE.CustomBlending,
+        blendSrc: THREE.OneFactor,
+        blendDst: THREE.OneMinusSrcAlphaFactor,
+        opacity: 0.06,
+        depthWrite: false,
+      }),
+    );
+    this.glass.position.set(1.803, 1.43, 0.14);
+    this.glass.renderOrder = 1;
+    this.glass.name = 'panes';
     this.group.add(this.glass);
   }
-  get glassMaterial(): THREE.MeshPhysicalMaterial { return this.glass.material; }
+  get glassMaterial(): THREE.MeshPhysicalMaterial {
+    return this.glass.material;
+  }
 
   update(d: Daylight, time: number): void {
     const u = this.mat.uniforms;
-    u.uZenith.value.copy(d.zenith); u.uHorizon.value.copy(d.horizon); u.uGarden.value.copy(d.garden);
+    u.uZenith.value.copy(d.zenith);
+    u.uHorizon.value.copy(d.horizon);
+    u.uGarden.value.copy(d.garden);
     const sun = d.altitude > -3;
-    if (sun) { u.uSunDir.value.copy(d.dir); u.uSunCol.value.copy(d.beam); } else { u.uMoonDir.value.copy(d.dir); u.uSunCol.value.setRGB(0, 0, 0); }
-    u.uNight.value = d.night; u.uTime.value = time;
+    if (sun) {
+      u.uSunDir.value.copy(d.dir);
+      u.uSunCol.value.copy(d.beam);
+    } else {
+      u.uMoonDir.value.copy(d.dir);
+      u.uSunCol.value.setRGB(0, 0, 0);
+    }
+    u.uNight.value = d.night;
+    u.uTime.value = time;
     // The neighbours go to bed around half past eleven.
     const late = d.hour > 12 ? 1 - THREE.MathUtils.smoothstep(d.hour, 23.3, 23.8) : THREE.MathUtils.smoothstep(d.hour, 4.6, 5.2) * 0.6;
     u.uLamp.value.setRGB(1, 0.6, 0.27).multiplyScalar(0.05 * THREE.MathUtils.smoothstep(d.night, 0.25, 0.8) * late);

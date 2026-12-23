@@ -3,32 +3,53 @@ import { hash32 } from '../core/rng';
 import sprite from './sprite.json';
 
 /**
- * How loud everything is. Levels are the A-weighted level (dB full scale) of the loudest 50 ms at one metre with the volume slider at its default:
- * the quiet room sits near -40, so 0 dB full scale is about 72 dB SPL and these follow what real rats measure, a little softened at the top.
+ * How loud everything is. Levels are the A-weighted level (dB full scale) of the loudest 50 ms at one metre with the volume slider at its default,
+ * before the last lift in graph.ts. The quiet room sits near -50, and voices are held well below what real rats reach: nothing here may make you jump.
  */
 type Take = keyof typeof sprite.takes;
 export type LoopName = keyof typeof sprite.loops;
 export type BedName = keyof typeof sprite.beds;
 type OneShot = Exclude<SoundEvent['id'], LoopName>;
 
-const SHOT: Record<OneShot, { level: number; priority: number; /** seconds before the same sound may start again */ gap: number }> = {
-  step: { level: -40, priority: 0, gap: 0.012 }, footfall: { level: -36, priority: 1, gap: 0.12 }, land: { level: -32, priority: 1, gap: 0.05 },
-  rustle: { level: -36, priority: 1, gap: 0.12 }, bottle: { level: -36, priority: 1, gap: 0.05 }, treat: { level: -33, priority: 2, gap: 0.05 },
-  sneeze: { level: -32, priority: 2, gap: 0.1 }, chirp: { level: -30, priority: 3, gap: 0.06 }, squeak: { level: -23, priority: 4, gap: 0.08 }, squeal: { level: -18, priority: 5, gap: 0.25 },
-  lever: { level: -32, priority: 2, gap: 0.08 }, door: { level: -27, priority: 4, gap: 0.15 }, clicker: { level: -21, priority: 5, gap: 0.05 },
-  pour: { level: -27, priority: 3, gap: 0.3 }, switch: { level: -29, priority: 4, gap: 0.05 }, curtain: { level: -30, priority: 3, gap: 0.4 },
-  key: { level: -34, priority: 3, gap: 0.03 }, chime: { level: -27, priority: 5, gap: 0.2 }, coin: { level: -29, priority: 4, gap: 0.1 }, birth: { level: -28, priority: 5, gap: 2 },
+interface Level {
+  level: number; priority: number;
+  /** Seconds before the same sound may start again. */ gap: number;
+  /** How much the playing speed wanders. */ vary: number;
+}
+const SHOT: Record<OneShot, Level> = {
+  step: { level: -40, priority: 0, gap: 0.012, vary: 0.24 },
+  footfall: { level: -36, priority: 1, gap: 0.12, vary: 0.1 },
+  land: { level: -33, priority: 1, gap: 0.05, vary: 0.16 },
+  rustle: { level: -38, priority: 1, gap: 0.12, vary: 0.16 },
+  bottle: { level: -40, priority: 1, gap: 0.05, vary: 0.08 },
+  treat: { level: -34, priority: 2, gap: 0.05, vary: 0.1 },
+  sneeze: { level: -33, priority: 2, gap: 0.1, vary: 0.08 },
+  chirp: { level: -32, priority: 3, gap: 0.06, vary: 0.1 },
+  squeak: { level: -29, priority: 4, gap: 0.08, vary: 0.1 },
+  squeal: { level: -25, priority: 5, gap: 0.25, vary: 0.06 },
+  lever: { level: -33, priority: 2, gap: 0.08, vary: 0.08 },
+  door: { level: -30, priority: 4, gap: 0.15, vary: 0.06 },
+  clicker: { level: -25, priority: 5, gap: 0.05, vary: 0.04 },
+  pour: { level: -30, priority: 3, gap: 0.3, vary: 0.06 },
+  switch: { level: -31, priority: 4, gap: 0.05, vary: 0.06 },
+  curtain: { level: -32, priority: 3, gap: 0.4, vary: 0.06 },
+  // Interface: soft, and tuned, so these never wander.
+  key: { level: -44, priority: 3, gap: 0.03, vary: 0.06 },
+  chime: { level: -37, priority: 5, gap: 0.2, vary: 0 },
+  coin: { level: -40, priority: 4, gap: 0.1, vary: 0 },
+  birth: { level: -32, priority: 5, gap: 2, vary: 0 },
 };
-export const LOOP_LEVEL: Record<LoopName, number> = { wheel: -37, brux: -39, chew: -33, lap: -41, scratch: -37, dig: -34, sniff: -45 };
+export const LOOP_LEVEL: Record<LoopName, number> = { wheel: -41, brux: -39, chew: -32, lap: -40, scratch: -39, dig: -37, sniff: -44, groom: -41 };
 
 const PAW: Record<SurfaceKind, { take: Take; db: number }> = {
-  wire: { take: 'step.wire', db: 1 }, metal: { take: 'step.metal', db: 1 }, plastic: { take: 'step.plastic', db: 0 }, wood: { take: 'step.wood', db: 0 }, floor: { take: 'step.floor', db: 0 },
-  card: { take: 'step.card', db: -2 }, bedding: { take: 'step.bedding', db: -3 }, fabric: { take: 'step.fabric', db: -8 }, rug: { take: 'step.fabric', db: -8 }, skin: { take: 'step.fabric', db: -14 },
+  wire: { take: 'step.wire', db: 1 }, metal: { take: 'step.metal', db: 0 }, plastic: { take: 'step.plastic', db: 1 }, wood: { take: 'step.wood', db: 1 },
+  floor: { take: 'step.floor', db: 1 }, card: { take: 'step.card', db: -1 }, bedding: { take: 'step.bedding', db: -1 }, fabric: { take: 'step.fabric', db: -5 },
+  rug: { take: 'step.fabric', db: -5 }, skin: { take: 'step.fabric', db: -12 },
 };
 const SOFT = new Set<SurfaceKind | undefined>(['bedding', 'fabric', 'rug', 'skin']);
 
 /** One playable choice, reused by the caller. */
-export interface Shot { takes: readonly (readonly number[])[]; db: number; rate: number; priority: number; gap: number; }
+export interface Shot { takes: readonly (readonly number[])[]; db: number; rate: number; vary: number; priority: number; gap: number; }
 
 /** Which recordings, how loud (dB at 1 m to apply to the sprite) and how fast for an event. */
 export function shotFor(id: OneShot, pitch: number, surface: SurfaceKind | undefined, out: Shot): Shot {
@@ -39,7 +60,7 @@ export function shotFor(id: OneShot, pitch: number, surface: SurfaceKind | undef
     case 'step': take = PAW[surface ?? 'plastic'].take; db = PAW[surface ?? 'plastic'].db; break;
     case 'land': take = SOFT.has(surface) ? 'land.soft' : 'land.hard'; db = SOFT.has(surface) ? -5 : 0; break;
     case 'footfall': take = SOFT.has(surface) ? 'footfall.rug' : 'footfall.wood'; db = SOFT.has(surface) ? -4 : 0; break;
-    case 'rustle': take = surface === 'fabric' || surface === 'rug' ? 'rustle.cloth' : 'rustle.paper'; break;
+    case 'rustle': take = surface === 'fabric' || surface === 'rug' ? 'rustle.cloth' : surface === 'bedding' ? 'rustle.bedding' : 'rustle.paper'; break;
     case 'squeak': case 'chirp':
       // Pups have voices of their own, not sped-up adults.
       if (pitch > 1.25) { take = 'pup'; out.rate = pitch / 1.45; db = -2; } else take = id;
@@ -47,7 +68,7 @@ export function shotFor(id: OneShot, pitch: number, surface: SurfaceKind | undef
     default: take = id;
   }
   const t = sprite.takes[take];
-  out.takes = t.at; out.db = s.level + db - t.db; out.priority = s.priority; out.gap = s.gap;
+  out.takes = t.at; out.db = s.level + db - t.db; out.priority = s.priority; out.gap = s.gap; out.vary = s.vary;
   return out;
 }
 export const isLoop = (id: SoundEvent['id']): id is LoopName => id in LOOP_LEVEL;

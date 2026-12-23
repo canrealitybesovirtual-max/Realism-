@@ -28,7 +28,7 @@ export function createStore(options: StoreOptions = {}): SaveStore {
   // Two windows on one save would undo each other. The newest window takes over; the others stop saving.
   if (typeof window !== 'undefined' && navigator.locks) {
     navigator.locks.request('rats-save', { steal: true }, () => new Promise<never>(() => undefined))
-      .catch((e: DOMException) => { if (e.name !== 'AbortError') return; refused = 'The game was opened in another window, so this one no longer saves.'; say(refused); });
+      .catch((e: DOMException) => { if (e.name !== 'AbortError') return; refused = 'The game is open in another window now, so this one has stopped saving. Reload here to carry on in this one.'; say(refused); });
   }
 
   const read = async (b: Backend, key: string): Promise<{ text: string | null; opened: Opened | null; error: unknown }> => {

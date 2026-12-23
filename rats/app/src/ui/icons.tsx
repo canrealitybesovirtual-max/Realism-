@@ -11,7 +11,8 @@ const P = {
   clicker: 'M7.5 4.5h9a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-9a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3zM12 15.4a3.4 3.4 0 1 0 0-6.8 3.4 3.4 0 0 0 0 6.8z',
   broom: 'M19.2 4.8 12.4 11.6M9.6 10.2l4.2 4.2M9.6 10.2c-1.6 1.3-3.4 1.8-5.4 1.9.3 3.9 3.8 7.4 7.7 7.7.1-2 .6-3.8 1.9-5.4M7 12.6l4.4 4.4',
   // apps
-  adopt: 'M5.4 10.6a3 3 0 1 1 3.9-3.8c.8-.3 1.7-.5 2.7-.5s1.9.2 2.7.5a3 3 0 1 1 3.9 3.8c.3.8.4 1.6.4 2.4 0 3.4-3.2 6.7-7 6.7s-7-3.3-7-6.7c0-.8.1-1.6.4-2.4zM9.5 12.3v.9M14.5 12.3v.9M11 16.3l1 .8 1-.8',
+  adopt:
+    'M5.4 10.6a3 3 0 1 1 3.9-3.8c.8-.3 1.7-.5 2.7-.5s1.9.2 2.7.5a3 3 0 1 1 3.9 3.8c.3.8.4 1.6.4 2.4 0 3.4-3.2 6.7-7 6.7s-7-3.3-7-6.7c0-.8.1-1.6.4-2.4zM9.5 12.3v.9M14.5 12.3v.9M11 16.3l1 .8 1-.8',
   supplies: 'M5.6 8.5h12.8l.9 9.6a1.7 1.7 0 0 1-1.7 1.9H6.4a1.7 1.7 0 0 1-1.7-1.9zM8.8 11V7.4a3.2 3.2 0 0 1 6.4 0V11',
   rats: 'M5 4.5h11.5a2.5 2.5 0 0 1 2.5 2.5v12.5H7a2 2 0 0 1-2-2zM5 17.5a2 2 0 0 1 2-2h12M9 8.5h6M9 11.5h4',
   breeding: 'M9 15.5a4.7 4.7 0 1 1 0-9.4 4.7 4.7 0 0 1 0 9.4zM15 17.9a4.7 4.7 0 1 1 0-9.4 4.7 4.7 0 0 1 0 9.4z',
@@ -23,6 +24,7 @@ const P = {
   back: 'M14.5 5.5 8 12l6.5 6.5',
   next: 'M9.5 5.5 16 12l-6.5 6.5',
   down: 'M5.5 9.5 12 16l6.5-6.5',
+  up: 'M5.5 14.5 12 8l6.5 6.5',
   edit: 'M5 19l.8-3.6L15.6 5.6a1.7 1.7 0 0 1 2.4 0l.4.4a1.7 1.7 0 0 1 0 2.4L8.6 18.2zM14 7.2l2.8 2.8',
   check: 'M5.5 12.5l4.2 4.2 8.8-9.4',
   plus: 'M12 5.5v13M5.5 12h13',
@@ -46,12 +48,30 @@ export type IconName = keyof typeof P;
 
 export function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
   return (
-    <svg class="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <svg
+      class="icon"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.6"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
       <path d={P[name]} />
     </svg>
   );
 }
 
 export const ALERT_ICON: Record<AlertKind, IconName> = {
-  info: 'bell', care: 'refill', birth: 'heart', death: 'leaf', health: 'vet', social: 'breeding', money: 'homes', training: 'clicker',
+  info: 'bell',
+  care: 'refill',
+  birth: 'heart',
+  death: 'leaf',
+  health: 'vet',
+  social: 'breeding',
+  money: 'homes',
+  training: 'clicker',
 };

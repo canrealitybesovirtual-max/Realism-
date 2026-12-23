@@ -84,12 +84,15 @@ boxes = [
     box('laptop', laptop, solid=False),
     box('pendant lamp', by['Hanging light'], solid=False),
     box('door', by['Door base'], solid=False),
+    # The brass lamp the game builds itself (src/render/floorLamp.json).
+    {'name': 'floor lamp', 'min': [-2.755, 0, -0.715], 'max': [-2.485, 1.505, -0.445], 'solid': True},
     # Heavy cloth hangs in front of the glass wall: the player stops at it.
     box('curtain', by['curtain'], lo=(1.43, 0, None)),
 ]
 
 # Walls: wall line pulled in by the skirting. Alcove behind the cage table (x -3.58..-2.9, z 0.64..1.72).
-outline = [-2.89, -1.94, 1.42, -1.94, 1.42, 1.52, -1.43, 1.52, -1.43, 1.71, -3.56, 1.71, -3.56, 0.66, -2.89, 0.66]
+outline = [-2.89, -1.94, 1.42, -1.94, 1.42, 1.52, -1.43, 1.52, -1.43, 1.71, -3.56, 1.71, -3.56, 0.66, -2.89, 0.66,
+           -2.89, -0.435, -2.475, -0.435, -2.475, -0.725, -2.89, -0.725]      # round the foot of the floor lamp
 json.dump({'boxes': boxes, 'bed': bed, 'desk': desk, 'floorY': FLOOR, 'outline': outline},
           open(f'{APP}/public/assets/room/map.json', 'w'), separators=(',', ':'))
 for b in boxes:

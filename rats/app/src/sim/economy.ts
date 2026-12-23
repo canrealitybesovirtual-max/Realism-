@@ -1,14 +1,14 @@
-import { DAY, HOUR, TRICKS, type Bus, type GameState, type Rat, type Rng, type TxKind } from '../core/types';
+import { DAY, HOUR, TRICKS, type Bus, type GameState, type HomeRequest, type Rat, type Rng, type TxKind } from '../core/types';
 import { say } from './alerts';
 import { phenotype } from './genetics';
 import { crowding } from './housing';
 import { ageDays, clamp, frameWeight, ownWeight, ramp, WEEK } from './lifecycle';
-import { newRequest, refreshListings } from './market';
+import { dailyListings, newRequest, refreshListings } from './market';
 
-export const ALLOWANCE = 20, MAX_LEDGER = 200, MAX_REQUESTS = 4, SHOW_EVERY = 28 * DAY;
-export const SHOW_PRIZES = [30, 18, 10] as const, SHOW_FIELD = 8;
+export const ALLOWANCE = 10, MAX_LEDGER = 200, MAX_REQUESTS = 4, SHOW_EVERY = 28 * DAY;
+export const SHOW_PRIZES = [20, 12, 7] as const, SHOW_FIELD = 12;
 /** Paid once per rat and trick by the local club when a trick is reliable. */
-export const BADGE_PAY = 9, BADGE_LEVEL = 0.75, BADGE_TRIALS = 15;
+export const BADGE_PAY = 7, BADGE_LEVEL = 0.75, BADGE_TRIALS = 15;
 
 export function pay(s: GameState, bus: Bus, kind: TxKind, label: string, amount: number): void {
   const e = s.economy;
@@ -28,32 +28,53 @@ export function economyTick(s: GameState, rng: Rng, bus: Bus): void {
   if (now >= e.shows.nextBio) runShow(s, rng, bus);
 }
 
-/** Is the player likely to be looking for homes: grown pups here, or more rats than the cage suits? */
+/** Is the player likely to be looking for homes: pups growing up here, or more rats than the cage suits? */
 function rehoming(s: GameState): boolean {
   if (crowding(s) > 1) return true;
-  for (const id in s.rats) { const r = s.rats[id]!, d = ageDays(r, s.time.bio); if (r.source === 'bred' && d > 35 && d < 150) return true; }
+  for (const id in s.rats) {
+    const r = s.rats[id]!, d = ageDays(r, s.time.bio);
+    if (r.source === 'bred' && d > 28 && d < 150) return true;
+  }
   return false;
 }
 
 function daily(s: GameState, rng: Rng, bus: Bus): void {
-  const e = s.economy, now = s.time.bio, had = e.requests.length;
+  const e = s.economy, now = s.time.bio, had = e.requests.length, placing = rehoming(s);
   e.requests = e.requests.filter((r) => r.until > now);
   let changed = e.requests.length !== had;
-  if (e.requests.length < MAX_REQUESTS && rng.chance(0.17)) {
+  // Word gets round when there are young rats to place.
+  if (e.requests.length < MAX_REQUESTS && rng.chance(placing ? 0.3 : 0.15)) {
     const r = newRequest(s, rng);
-    if (r) { e.requests.push(r); changed = true; if (rehoming(s)) say(bus, 'info', `${r.home} asked about giving a rat a home. Read what they say before you answer.`); }
-  }
-  for (const id in s.rats) {
-    const r = s.rats[id]!;
-    for (const t of TRICKS) {
-      const k = r.skills[t], key = `badge:${id}:${t}`;
-      if (!k || k.level < BADGE_LEVEL || k.trials < BADGE_TRIALS || s.marks[key] !== undefined) continue;
-      s.marks[key] = now;
-      pay(s, bus, 'training', `Training club badge: ${r.name}, ${t}`, BADGE_PAY);
-      say(bus, 'training', `The training club gave ${r.name} a badge for “${t}” and $${BADGE_PAY} toward treats.`, id);
+    if (r) {
+      e.requests.push(r); changed = true;
+      if (placing) say(bus, 'info', `${r.home} would like ${wish(r)}. Read what they say before you answer.`);
     }
   }
+  if (dailyListings(s, rng)) changed = true;
+  badges(s, bus);
   if (changed) bus.emit('changed', { what: 'economy' });
+}
+function wish(r: HomeRequest): string {
+  const w = r.wants, rat = w.sex === 'f' ? 'a female' : w.sex === 'm' ? 'a male' : 'a rat';
+  if (w.pairs) return 'two friends who can stay together';
+  return w.trick ? `${rat} who knows “${w.trick}”` : w.maxAgeDays < 160 ? `${rat}, still young` : rat;
+}
+
+/** One badge per rat and trick. Several earned on one day are handed over together. */
+function badges(s: GameState, bus: Bus): void {
+  for (const t of TRICKS) {
+    let names: string[] | null = null, last = '';
+    for (const id in s.rats) {
+      const r = s.rats[id]!, k = r.skills[t];
+      if (!k || k.level < BADGE_LEVEL || k.trials < BADGE_TRIALS || s.marks[`badge:${id}:${t}`] !== undefined) continue;
+      s.marks[`badge:${id}:${t}`] = s.time.bio;
+      pay(s, bus, 'training', `Training club badge: ${r.name}, ${t}`, BADGE_PAY);
+      (names ??= []).push(r.name); last = id;
+    }
+    if (!names) continue;
+    const n = names.length, all = n > 1 ? `${names.slice(0, -1).join(', ')} and ${names[n - 1]}` : names[0]!;
+    say(bus, 'training', `The training club gave ${all} ${n > 1 ? 'badges' : 'a badge'} for “${t}” and $${BADGE_PAY * n} toward treats.`, n > 1 ? null : last);
+  }
 }
 
 // ─────────────────────────────── shows
@@ -78,27 +99,59 @@ export function showBar(r: Rat, bio: number): string | null {
   return null;
 }
 
+type Side = keyof Omit<Judging, 'total'>;
+const SIDES: readonly Side[] = ['condition', 'handling', 'type'];
+/** What a judge says about the strongest and the weakest side of a rat. */
+const PRAISE: Record<Side, readonly string[]> = {
+  condition: ['had a coat that shone', 'was in lovely firm condition', 'had the brightest eyes in the row'],
+  handling: ['sat calmly on the judge\u2019s hand', 'walked up the judge\u2019s arm to say hello', 'yawned through the whole thing'],
+  type: ['has a long, well-made body', 'carries a fine head', 'was the best marked in the row'],
+};
+const CRITIQUE: Record<Side, readonly string[]> = {
+  condition: ['Could be in better condition.', 'A little out of shape today.', 'Feed well and come back.'],
+  handling: ['Needs more gentle handling at home.', 'Tense in the hand. Lovely when settled, I am sure.', 'Shy of strangers still.'],
+  type: ['A sound pet, plain for the ring.', 'Honest and healthy, but others were better built.', 'Good company. Not quite a show body.', 'Stands well, a little light in bone.', 'A kind eye and ordinary markings.'],
+};
 const ORDINAL = ['First', 'Second', 'Third'] as const;
+/** Marks of the usual rivals. The club puts a winner among stronger company the next time. */
+const RIVAL = 0.785, RIVAL_PER_WIN = 0.015, RIVAL_SD = 0.05, LUCK = 0.035;
+
 function runShow(s: GameState, rng: Rng, bus: Bus): void {
-  const show = s.economy.shows, entered = show.entered;
+  const show = s.economy.shows, mine: { r: Rat; j: Judging; mark: number }[] = [];
+  let wins = 0;
+  for (const id of show.entered) {
+    const r = s.rats[id];
+    if (!r) continue;
+    if (showBar(r, s.time.bio)) { say(bus, 'info', `${r.name} missed the show and stayed home to rest.`, id); continue; }
+    const j = judge(r, s.time.bio);
+    mine.push({ r, j, mark: j.total + rng.gauss(0, LUCK) });
+    wins = Math.max(wins, r.showWins);
+  }
   show.nextBio += SHOW_EVERY * Math.max(1, Math.ceil((s.time.bio - show.nextBio + 1) / SHOW_EVERY));
   show.entered = [];
-  for (const id of entered) {
-    const r = s.rats[id];
-    if (!r || showBar(r, s.time.bio)) { if (r) say(bus, 'info', `${r.name} missed the show and stayed home to rest.`, id); continue; }
-    const j = judge(r, s.time.bio), mine = j.total + rng.gauss(0, 0.03);
-    let place = 0;
-    for (let i = 1; i < SHOW_FIELD; i++) if (rng.gauss(0.68, 0.09) > mine) place++;
-    const weak = j.condition <= j.handling && j.condition <= j.type ? 'condition' : j.handling <= j.type ? 'handling' : 'type';
-    const praise = j.handling > 0.75 ? `sat calmly on the judge's hand` : j.condition > 0.85 ? 'had a coat that shone' : 'carried well';
-    if (place < 3) {
-      if (place === 0) r.showWins++;
-      pay(s, bus, 'show', `${ORDINAL[place]} at the show: ${r.name}`, SHOW_PRIZES[place]!);
-      addReputation(s, 0.05 - 0.012 * place);
-      say(bus, 'money', `${ORDINAL[place]} place for ${r.name}, who ${praise}. Prize $${SHOW_PRIZES[place]}.`, id);
-    } else {
-      say(bus, 'info', `${r.name} came ${place + 1}th of ${SHOW_FIELD}. The judge wrote: “${{ condition: 'could be in better condition', handling: 'needs more gentle handling at home', type: 'a sound pet, plain for the ring' }[weak]}”.`, id);
-    }
-  }
+  if (mine.length) judgeRow(s, mine, wins, rng, bus);
   bus.emit('changed', { what: 'economy' });
+}
+
+/** Everybody stands in one row, yours beside the rivals, so there is only ever one winner. */
+function judgeRow(s: GameState, mine: { r: Rat; j: Judging; mark: number }[], wins: number, rng: Rng, bus: Bus): void {
+  const row = mine.map((m) => m.mark), placed: string[] = [];
+  while (row.length < SHOW_FIELD) row.push(rng.gauss(RIVAL + RIVAL_PER_WIN * Math.min(5, wins), RIVAL_SD));
+  mine.sort((a, b) => b.mark - a.mark);
+  let prize = 0;
+  for (const { r, j, mark } of mine) {
+    let place = 0;
+    for (const m of row) if (m > mark) place++;
+    const sides = [...SIDES].sort((a, b) => j[b] - j[a]);
+    if (place >= SHOW_PRIZES.length) {
+      say(bus, 'info', `${r.name} came ${place + 1}th of ${SHOW_FIELD}. The judge wrote: “${rng.pick(CRITIQUE[sides[2]!])}”`, r.id);
+      continue;
+    }
+    if (place === 0) r.showWins++;
+    prize += SHOW_PRIZES[place]!;
+    pay(s, bus, 'show', `${ORDINAL[place]} at the show: ${r.name}`, SHOW_PRIZES[place]!);
+    addReputation(s, 0.05 - 0.012 * place);
+    placed.push(`${ORDINAL[place]} place for ${r.name}, who ${rng.pick(PRAISE[sides[0]!])}.`);
+  }
+  if (placed.length) say(bus, 'money', `${placed.join(' ')} Prize money: $${prize}.`, placed.length > 1 ? null : mine[0]!.r.id);
 }

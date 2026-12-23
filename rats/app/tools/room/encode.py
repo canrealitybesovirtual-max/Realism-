@@ -13,6 +13,8 @@ work = sys.argv[1]
 OUT = os.path.join(HERE, '..', '..', 'public', 'assets', 'room')
 SUN = ['sun_130', 'sun_140', 'sun_155', 'sun_170', 'sun_182', 'sun_192']
 LAYERS = ['day', 'pendant', 'ceiling', 'vanity'] + SUN
+# The hanging lamps and the floor lamp beside the cage share a switch and a layer: radiance of each one's glass or shade in that layer.
+TOGETHER = {'pendant': {'pendant': 70.0, 'floor': 1.0}}
 args = [a for a in sys.argv[2:] if a[0] != '-']; again = '--again' in sys.argv
 only = args[0].split(',') if args else LAYERS
 room = np.load(f'{work}/room.npz')
@@ -69,7 +71,11 @@ def soft_fill(img, mask):
     return out
 
 
-def encode(img, path, quality=86):
+def encode(img, mask, path, quality=94):
+    """quality None = lossless and without grain (the game irons out the steps): for the walls, where blocks of compression would show."""
+    # Beyond the reach of filtering an empty texel only has to compress well.
+    far = nd.distance_transform_edt(~mask) > 10
+    img = np.where(far[..., None], soft_fill(img, mask), img)
     top = float(np.percentile(img.max(2), 99.995)) or 1e-6
     e = np.clip(img / top, 0, 1)
     peak = nd.maximum_filter(e.max(2), 9)
@@ -77,9 +83,21 @@ def encode(img, path, quality=86):
     m = np.ceil(np.clip(np.sqrt(peak), 3 / 255, 1) * 17) / 17                    # coarse steps: alpha is stored without loss, colour absorbs them
     rgb = np.sqrt(np.clip(e / (m * m)[..., None], 0, 1))
     rng = np.random.default_rng(7)
-    q = np.uint8(np.clip(rgb * 255 + .5 + (rng.random(rgb.shape[:2])[..., None] - .5) * .9, 0, 255))
-    Image.fromarray(np.dstack([q, np.uint8(m * 255 + .5)]), 'RGBA').save(path, quality=quality, alpha_quality=100, method=4, exact=True)
+    q = np.uint8(np.clip(rgb * 255 + .5 + (rng.random(rgb.shape[:2])[..., None] - .5) * (.9 if quality else 0), 0, 255))
+    how = dict(quality=quality, method=4) if quality else dict(lossless=True, quality=80, method=6)
+    Image.fromarray(np.dstack([q, np.uint8(m * 255 + .5)]), 'RGBA').save(path, alpha_quality=100, exact=True, **how)
     return top
+
+
+def pale(img, keep):
+    """Bounce light on the white walls loses part of its colour: the bake sees the bare red-brown cage table and boards, but a cage full of
+    pale bedding stands there, and white paint that turns pink behind it reads as a fault."""
+    y = (img @ np.array([.2126, .7152, .0722], np.float32))[..., None]
+    return y + (img - y) * keep
+
+
+def raw_of(l, tail):
+    return sum(np.load(f'{work}/raw_{k}{tail}.npy').astype(np.float32) * w for k, w in TOGETHER.get(l, {l: 1.0}).items())
 
 
 masks = {s: [covered(a, s) for a in (0, 1)] for s in (2048, 1024)}
@@ -102,22 +120,23 @@ for l in LAYERS:
         if again:
             x = np.load(f'{work}/clean_{l}{a}.npy').astype(np.float32); size = x.shape[0]; mask = masks[size][a]
         else:
-            raw = np.load(f'{work}/raw_{l}{a}.npy').astype(np.float32) * np.pi      # radiosity / albedo -> irradiance
+            raw = raw_of(l, a) * np.pi      # radiosity / albedo -> irradiance
             size = raw.shape[0]
             n, c = guides[size][a]; mask = masks[size][a]
             x = denoise(np.ascontiguousarray(soft_fill(raw, mask)), np.ascontiguousarray(fill(n, mask)), np.ascontiguousarray(fill(c, mask)))
             x = np.clip(fill(x, mask), 0, None)
             np.save(f'{work}/clean_{l}{a}.npy', x.astype(np.float16))
+        if a == 0: x = pale(x, .7 if l.startswith('sun_') else .45)
         means.append(float((x @ np.array([.2126, .7152, .0722]))[mask].mean()))
         if size == 2048:
             w = mask.astype(np.float32); y = x * w[..., None]
             half = y.reshape(1024, 2, 1024, 2, 3).sum((1, 3)) / np.maximum(w.reshape(1024, 2, 1024, 2).sum((1, 3)), 1e-6)[..., None]
             half = fill(half, w.reshape(1024, 2, 1024, 2).sum((1, 3)) > 0)
-            s = encode(x, f'{OUT}/lm2k/{l}_{a}.webp'); np.save(f'{work}/half.npy', half)
-            top = encode(half, f'{OUT}/lm1k/{l}_{a}.webp')
+            s = encode(x, mask, f'{OUT}/lm2k/{l}_{a}.webp'); np.save(f'{work}/half.npy', half)
+            top = encode(half, masks[1024][a], f'{OUT}/lm1k/{l}_{a}.webp', None if a == 0 else 92)
             scales.append((s, top))
         else:
-            s = encode(x, f'{OUT}/lm1k/{l}_{a}.webp', 80); scales.append((s, s))
+            s = encode(x, mask, f'{OUT}/lm1k/{l}_{a}.webp', 88); scales.append((s, s))
     meta['scale'][l] = [s[0] for s in scales]; meta.setdefault('scale1k', {})[l] = [s[1] for s in scales]
     meta['mean'][l] = (means[0] * area[0] + means[1] * area[1]) / (area[0] + area[1])
     print(l, 'mean', meta['mean'][l], 'peak', meta['scale'][l], [os.path.getsize(f'{OUT}/{d}/{l}_{a}.webp') // 1024 for d in ('lm2k', 'lm1k') if os.path.exists(f'{OUT}/{d}/{l}_0.webp') for a in (0, 1)])
@@ -133,6 +152,8 @@ for b in rm['boxes']:
     elif b['name'] == 'desk': lo = np.array([lo[0], .58, lo[2]])
     elif b['name'] not in SOLID: continue
     inside |= ((p > lo) & (p < hi)).all(1)
+from floorlamp import J as lamp                                                 # a reading taken inside the shade would light the cage like a furnace
+inside |= (np.hypot(p[:, 0] - lamp['at'][0], p[:, 2] - lamp['at'][2]) < .21) & (np.abs(p[:, 1] - 1.36) < .17)
 inside |= (p[:, 0] < -2.92) & (p[:, 2] < .62)                                   # behind the wall beside the alcove
 inside |= (p[:, 2] > 1.53) & (p[:, 0] > -1.4)
 nx, ny, nz = probes.N
@@ -157,8 +178,9 @@ take = (idx[0] * ny + idx[1]) * nx + idx[2]
 sh = []
 for l in LAYERS:
     f = f'{work}/raw_{l}_probes.npy'
-    sh.append(calm(probes.solve(np.load(f))[take.ravel()]) if os.path.exists(f) else np.zeros((probes.COUNT, 9, 3)))
+    sh.append(calm(probes.solve(raw_of(l, '_probes'))[take.ravel()]) if os.path.exists(f) else np.zeros((probes.COUNT, 9, 3)))
 np.concatenate([s.reshape(-1) for s in sh]).astype(np.float16).tofile(f'{OUT}/probes.bin')
+meta['emit'] = TOGETHER['pendant']
 meta['probes'] = dict(min=probes.MIN.tolist(), max=probes.MAX.tolist(), n=probes.N.tolist())
 json.dump(meta, open(lj, 'w'))
 print('probes', os.path.getsize(f'{OUT}/probes.bin') // 1024, 'KB')
