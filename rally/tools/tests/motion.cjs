@@ -1,7 +1,7 @@
 // Motion pass: what no still picture shows. Boots one stage and measures how it looks and runs while driving:
 //   node tools/tests/motion.cjs <name> "<query>" [tests]        tests: comma list of pop, flicker, drive (all)
 // env: OUT (dir, ./motion), PORT (8811), QUALITY (quest | pc), POS (stage metres for pop / flicker, "420,1300"), SPEEDS (m/s for drive, "60,100"),
-//      FROM, TO (stage metres of the drives), GENK (4: how much slower the headset's worker cores generate a chunk), W, H (1280 x 720), HZ (72),
+//      FROM, TO (stage metres of the drives), GENK (2: how much slower the headset's worker cores generate a chunk; a list: one for each of SPEEDS), W, H (1280 x 720), HZ (72),
 //      COMMIT (run src/ as it was in that commit: before and after with one tool)
 //  pop      The picture camera, the wind and the light stand still; only the place the level of detail is chosen for drives on, 0.7 m a frame
 //           (50 m/s) for 4 m, then a chunk's LOD ring, the far handover and the shadow cascades take their next step. What changes in the
@@ -147,7 +147,7 @@ async function install() {
   const ctx = await b.newContext({ viewport: { width: +(E.W || 1280), height: +(E.H || 720) } }), page = await ctx.newPage(), errs = [];
   page.on('pageerror', e => { if (!errs.includes(e.message)) console.log('page error:', e.message); errs.push(e.message); });
   page.on('console', m => { if (m.type() === 'error' && !/favicon|AudioContext|Autoplay|speech|peerjs/i.test(m.text())) errs.push(m.text().slice(0, 300)); });
-  await page.addInitScript(`(${harness})(${+(E.HZ || 72)}, ${+(E.GENK || 4)})`);
+  await page.addInitScript(`(${harness})(${+(E.HZ || 72)}, ${nums(E.GENK, '2')[0]})`);
   if (E.COMMIT) { const git = (...a) => require('child_process').execFileSync('git', a, { cwd: __dirname, encoding: 'utf8', maxBuffer: 1e8 }), top = git('rev-parse', '--show-toplevel').trim();
     for (const f of git('diff', '--name-only', '--diff-filter=MD', E.COMMIT, '--', path.join(__dirname, '../../src')).split('\n').filter(Boolean)) { const body = git('show', `${E.COMMIT}:${f}`); await ctx.route(new RegExp(f.slice(f.lastIndexOf('src/')).replace(/[.]/g, '\\.') + '(\\?.*)?$'), r => r.fulfill({ body, contentType: 'text/javascript' })); console.log('from', E.COMMIT, path.join(top, f)); } }
   const pos = nums(E.POS, '420,1300'), t0 = Date.now(), sec = () => Math.round((Date.now() - t0) / 1000);
@@ -161,13 +161,13 @@ async function install() {
     await settle(s); const r = await page.evaluate(([t]) => __M[t](), [t]); save(`${t}${s}`, r.pics);
     console.log(`\n${t} at ${s} m (${sec()} s)`); if (t === 'pop') for (const [k, v] of Object.entries(r.out)) console.log(`  ${k.padEnd(44)} ${String(v[0]).padStart(6)} % changed   score ${v[1]}`); else for (const [g, x] of Object.entries(r.out)) console.log(`    ${g.padEnd(18)} ${x}`);
   }
-  if (tests.includes('drive')) for (const v of nums(E.SPEEDS, '60,100')) {
+  if (tests.includes('drive')) for (const [vi, v] of nums(E.SPEEDS, '60,100').entries()) { const gk = nums(E.GENK, '2'); await page.evaluate(k => { __M.GENK = k; }, gk[vi] ?? gk[0]);
     const cdp = await ctx.newCDPSession(page); await cdp.send('HeapProfiler.enable'); await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 250 }); await settle(+(E.FROM || 60)); await cdp.send('Profiler.start'); await cdp.send('HeapProfiler.startSampling', { samplingInterval: 4096, includeObjectsCollectedByMinorGC: true, includeObjectsCollectedByMajorGC: true }); const f0 = await page.evaluate(() => __M.n);
     const r = await page.evaluate(async ([v, a, b]) => __M.drive(v, a, Math.min(b, __rally().st.finish - 60)), [v, +(E.FROM || 60), +(E.TO || 1e9)]), { profile } = await cdp.send('HeapProfiler.stopSampling'), cp = (await cdp.send('Profiler.stop')).profile, n = await page.evaluate(() => __M.n) - f0, by = {}, self = {}, incl = {};
     { const N = new Map(cp.nodes.map(x => [x.id, x.callFrame])), at = new Map(), nk = f => `${f.functionName || '?'} ${f.url.split('/').pop()}:${f.lineNumber + 1}`, nodes = new Map(cp.nodes.map(x => [x.id, x])); cp.samples.forEach((id, i) => at.set(id, (at.get(id) || 0) + cp.timeDeltas[i] / 1000));
       const sum = (x, path) => { const k = nk(x.callFrame), own = !path.has(k); if (own) path.add(k); let t = at.get(x.id) || 0; for (const c of x.children || []) t += sum(nodes.get(c), path); if (own) { path.delete(k); incl[k] = (incl[k] || 0) + t; } return t; }; sum(cp.nodes[0], new Set()); cp.samples.forEach((id, i) => { const c = N.get(id), k = `${c.functionName || '?'} ${c.url.split('/').pop()}:${c.lineNumber + 1}`; self[k] = (self[k] || 0) + cp.timeDeltas[i] / 1000; }); }
     const walk = x => { const k = `${x.callFrame.functionName || '?'} ${x.callFrame.url.split('/').pop()}:${x.callFrame.lineNumber + 1}`; by[k] = (by[k] || 0) + x.selfSize; x.children.forEach(walk); }; walk(profile.head); await cdp.detach();
-    console.log(`\ndrive at ${v} m/s (${sec()} s)`); const { cpu, ...o } = r; for (const [k, x] of Object.entries(o)) console.log(`  ${k}: ${JSON.stringify(x)}`);
+    console.log(`\ndrive at ${v} m/s, workers ${gk[vi] ?? gk[0]} x slower (${sec()} s)`); const { cpu, ...o } = r; for (const [k, x] of Object.entries(o)) console.log(`  ${k}: ${JSON.stringify(x)}`);
     console.log('  main thread, ms a frame: median, 95 %, 99.5 %'); for (const [k, x] of Object.entries(cpu)) console.log(`    ${k.padEnd(28)} ${x.map(y => String(y).padStart(7)).join('')}`);
     console.log('  time with callees (ours), ms a frame'); for (const [k, x] of Object.entries(incl).filter(([k]) => !/three\.module|\(root|\(idle|\(prog| :\d*$|UtilityScript|:\d+:/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 40)) console.log(`    ${(x / n).toFixed(3).padStart(7)}  ${k}`);
     console.log('  time by function, ms a frame'); for (const [k, x] of Object.entries(self).filter(([k]) => !/^\((idle|program)/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 26)) console.log(`    ${(x / n).toFixed(3).padStart(7)}  ${k}`);

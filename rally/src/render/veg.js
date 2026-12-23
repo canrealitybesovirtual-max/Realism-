@@ -216,7 +216,8 @@ function impostorArrayMaterial(cArr, nArr, dTex, A, my, q, winter, depth = false
         imOff_ = imM_[3].w < .5 ${depth ? '' : '|| (aInst.y < .25 && aInst.y > -999.) || (aInst.y < .75 && aInst.y > -999. && uImpRef.x < 1e8) || (uImpRef.x > 1e8 && uImpRef.y > 0. && distance(imM_[3].xyz, cameraPosition) > uImpRef.y)'};   // dead slot / occluded / drawn by a near band / past the mirror's tree range
         if (imM_[3].w < .5) imM_ = modelMatrix;
         #endif
-        vec3 imV_ = normalize((inverse(imM_) * vec4(cameraPosition, 1.)).xyz - vec3(0., imA_.y, 0.));
+        vec3 imV_ = ${depth ? 'normalize(transpose(mat3(imM_)) * vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]));   // the sun sees every tree from the same side: turned to the shadow camera itself, which rides with the car, each shadow slid about and changed its picture on the way'
+          : 'normalize((inverse(imM_) * vec4(cameraPosition, 1.)).xyz - vec3(0., imA_.y, 0.));'}
         float imAz_ = atan(imV_.x, imV_.z), imEv_ = clamp(asin(clamp(imV_.y, -1., 1.)), 0., 1.2), imCa_ = cos(imAz_), imSa_ = sin(imAz_), imCe_ = cos(imEv_), imSe_ = sin(imEv_);
         vec3 imBx_ = vec3(imCa_, 0., -imSa_), imBy_ = vec3(-imSa_ * imSe_, imCe_, -imCa_ * imSe_);
         float imRy_ = (imA_.y * imCe_ + imA_.x * imSe_) * uImpMY, imY_ = position.y * imRy_;
