@@ -54,7 +54,10 @@ export const CAR = {
   cogH: 0.5, wheelR: 0.321, wheelI: 1.15, track: 1.575, front: 1.12, rear: 1.357,
   Lmax: 0.40, Lmin: 0.16, k: [40000, 40000, 35000, 35000], cB: [3000, 3000], cR: [4700, 4700], bump: 220000, arb: [10500, 7500],
   maxSteer: 0.56, brakeT: 3400, brakeBias: 0.72, handbrakeT: 3600,
-  gears: [-3.0, 0, 2.93, 2.29, 1.79, 1.4, 1.1], final: 2.2, Ie: 0.17, clutchT: 650,
+  // ratios with the long 2.2 final drive (owner: 5th reaches the cut at the drag-limited top speed): 1st runs out near
+  // 95 km/h, the steps close up toward 5th (1.48 1.41 1.39 1.35), so a full-throttle shift
+  // near the cut lands at 4950-5450 rpm, just past the torque plateau; reverse reaches about 95 km/h
+  gears: [-4.3, 0, 4.3, 2.9, 2.05, 1.48, 1.1], final: 2.2, Ie: 0.17, clutchT: 650,
   CdA: 0.18, ClA: 0.35,   // CdA (m^2): owner choice, far below a real R5 (about 0.78): about 235 mph stock at the rev cut in top gear, 300+ fully upgraded
   box: new THREE.Vector3(0.91, 0.72, 2.0), boxY: 0.42,   // body half extents (model: 1.82 x 3.99 m)
   // Setup and upgrade terms (src/car/setup.js). The defaults are the stock car, identical to the tuned
@@ -83,8 +86,9 @@ export const TUNE = {
   // rate. A linear rebound pulled harder than the spring over every stone, so the tyre lost all its load.
   dKnee: 0.3, dHiB: 0.7, dHiR: 0.45,
   trailP: 0.035, trailM: 0.018,                                         // self-aligning torque: pneumatic trail at zero slip, caster trail (m)
-  vLow: 3, zLow: 0.8, kMax: 1.1, aMax: 1.1, loadCap: 3.5,              // low-speed tyre damping below vLow (m/s), slip caps
+  vLow: 3, vSlide: 2, zLow: 0.8, kMax: 1.1, aMax: 1.1, loadCap: 3.5,              // low-speed tyre damping below vLow (m/s), slip caps
   idle: 950, revCut: 7600, upRpm: 6500, downRpm: 4400, eta: 0.9, clutchCv: 25,
+  biteLo: 1400, biteHi: 3000, biteW: 2100, startRpm: 4800,             // auto clutch: starts to bite at biteLo (feathered) .. biteHi (flat out), full biteW later; two-step limiter while held on the handbrake
   centreK: 300, centreCap: 1500, lsdPre: 120, lsdBias: 0.45, lsdK: 90,   // centre coupling; plated LSD (front)
   lsdPreR: 120, lsdBiasR: 0.45,                                          // plated LSD (rear)
 };
@@ -101,6 +105,13 @@ function peakTanA(S) {
   const u = Math.tan(Math.PI / (2 * S.Cy)); let s = u;
   for (let i = 0; i < 30; i++) { const f = s - S.Ey * (s - Math.atan(s)) - u, d = 1 - S.Ey * (1 - 1 / (1 + s * s)); s -= f / d; }
   return (S._aPk = Math.max(0.03, s / S.By));
+}
+// slip ratio at the peak of the longitudinal curve (same solution, cached the same way)
+function peakSlipK(S) {
+  if (S._kPk) return S._kPk;
+  const u = Math.tan(Math.PI / (2 * S.Cx)); let s = u;
+  for (let i = 0; i < 20; i++) { const f = s - S.Ex * (s - Math.atan(s)) - u, d = 1 - S.Ex * (1 - 1 / (1 + s * s)); s -= f / d; }
+  return (S._kPk = Math.max(0.05, s / S.Bx));
 }
 // anti-roll bar: load moves onto the more compressed wheel of an axle (arbF > 0 = the left wheel is the more
 // extended one, so it loses load). The sign was inverted: the bars softened roll and stiffer bars rolled more.
@@ -160,17 +171,17 @@ export class Vehicle {
     this.C = carParams(); this.U = { ...TUNE };
     this.tyreMod = null;   // tyre compound: { [surface]: { grip, wear, heat } } (src/car/setup.js), null = the baseline tyre
     this.wheels = [0, 1, 2, 3].map(i => ({ i, front: i < 2, left: i % 2 === 0, fz0: 0, Lst: 0, mount: v3(),
-      L: 0, Lprev: 0, dist: 0, distPrev: 0, defl: 0, contact: false, omega: 0, angle: 0, spin: 0, ux: 0, uy: 0, kappa: 0, tanA: 0,
+      L: 0, Lprev: 0, dist: 0, distPrev: 0, defl: 0, contact: false, omega: 0, angle: 0, spin: 0, ux: 0, uy: 0, uxP: 0, uyP: 0, kappa: 0, tanA: 0,
       fz: 0, fx: 0, fy: 0, vx: 0, vy: 0, D: 0, cdx: 0, cdy: 0, wLow: 0, S: TYRE.gravel, mx: 1, ax: 0, tb: 0, fxA: 0, fyA: 0,
       surf: 'gravel', gk: 1, layer: 0, puddle: 0, temp: 0.5, wear: 0, cp: v3(), n: v3(0, 1, 0), ef: v3(), el: v3(), r: v3(), slipV: 0, onRoad: true, info: {} }));
     this.assist = new Assists(); this.boost = 1; this.stalled = false; this.yawRate = 0; this.vLat = 0; this.tqMax = 0; this.thrIn = 0; this.brkIn = 0; this.hbIn = 0;
     this.configure();
     this.wheelT = new Float64Array(4);
     this.in = { throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 1 };
-    this.steer = 0; this.rpm = TUNE.idle; this.omegaE = TUNE.idle / RPM; this.gear = 2; this.auto = true; this.shiftT = 0; this.clutch = 0; this.locked = false; this.cutT = 0;
+    this.steer = 0; this.rpm = TUNE.idle; this.omegaE = TUNE.idle / RPM; this.gear = 2; this.auto = true; this.shiftT = 0; this.clutch = 0; this.inRpm = 0; this.locked = false; this.cutT = 0;
     this.damage = { front: 0, rear: 0, left: 0, right: 0, engine: 0 }; this.impacts = []; this.acc = 0; this.ms = 0;
     this.speed = 0; this.s = 0; this.d = 0; this.roadHint = -1; this.offRoad = false; this.obst = []; this.props = []; this.breaks = []; this.onBreak = null;
-    this.stuckT = 0; this.upsideT = 0; this.airT = 0; this.revT = 0; this.contacts = 0; this.stepN = 0; this.time = 0; this._lastHit = -1;
+    this.stuckT = 0; this.upsideT = 0; this.airT = 0; this.revT = 0; this.revOk = true; this.contacts = 0; this.stepN = 0; this.time = 0; this._lastHit = -1;
     this._nq = {}; this._wq = {}; this._pts = null;
     this.weather = WEATHER[world.weather] || WEATHER.clear; this.biome = BIOMES[world.biome];
     // road conditions (src/car/grip.js): rain soaking in, snow settling (swept on the racing line), damp, cold.
@@ -233,7 +244,7 @@ export class Vehicle {
     this.v.set(0, 0, 0); this.w.set(0, 0, 0);
     for (const wh of W) { wh.omega = 0; wh.ux = wh.uy = 0; wh.L = wh.Lprev = wh.dist = wh.distPrev = wh.Lst; wh.defl = 0; }
     this.gear = 2; this.omegaE = this.U.idle / RPM; this.rpm = this.U.idle; this.clutch = 0; this.locked = false; this.shiftT = 0; this.cutT = 0;
-    this.acc = 0; this.stuckT = 0; this.upsideT = 0; this.airT = 0; this.steer = 0; this.stalled = false; this.boost = 1;
+    this.acc = 0; this.stuckT = 0; this.upsideT = 0; this.airT = 0; this.steer = 0; this.stalled = false; this.boost = 1; this.revT = 0; this.revOk = true;
     this.assist.reset();
     this.updateStagePos();
   }
@@ -382,6 +393,7 @@ export class Vehicle {
       const fzT = Math.min(Fs, U.loadCap * wh.fz0), load = fzT / wh.fz0;
       wh.D = mu * fzT * Math.max(0.6, 1 - 0.07 * (load - 1)) * C.gripY[axl];
       wh.mx = S.mx * C.gripX[axl] / C.gripY[axl];   // camber / pressure trade lateral against longitudinal grip
+      wh.uxP = S.sx * peakSlipK(S); wh.uyP = S.sy * peakTanA(S);
       // low-speed damping (Pacejka): the carcass spring would ring undamped at standstill
       const m = Math.min(Fs, 2 * wh.fz0) / g;
       wh.cdx = 2 * U.zLow * Math.sqrt(S.Bx * S.Cx * wh.D / S.sx * m); wh.cdy = 2 * U.zLow * Math.sqrt(S.By * S.Cy * wh.D / S.sy * m);
@@ -389,8 +401,13 @@ export class Vehicle {
     }
     // ---- drivetrain setup
     const awd = this.drive === 'awd', fwdD = this.drive === 'fwd';
-    if (this.auto) {     // brake held at a standstill (0.35 s) selects reverse; throttle selects 1st again
-      this.revT = Math.abs(sp) < 0.8 && I.brake > 0.3 && I.throttle < 0.1 && this.gear !== 0 ? this.revT + dt : 0;
+    // auto box: a fresh press of the brake at a standstill (held 0.35 s) selects reverse, throttle selects 1st again.
+    // Braking to a stop and holding the pedal only holds the car, and never reverse against the handbrake (the
+    // stop control after the finish holds both: the car drove backwards out of it)
+    if (this.auto) {
+      const still = this.v.lengthSq() < 0.64;   // (the whole velocity: sliding sideways is not standing)
+      if (I.brake < 0.1) this.revOk = still; else if (!still) this.revOk = false;
+      this.revT = still && this.revOk && I.brake > 0.3 && I.throttle < 0.1 && I.handbrake < 0.3 && this.gear !== 0 ? this.revT + dt : 0;
       if (this.revT > 0.35) { this.gear = 0; this.locked = false; this.revT = 0; }
       else if (this.gear === 0 && (I.throttle > 0.1 || sp > 1.5)) { this.gear = 2; this.locked = false; }
     }
@@ -403,7 +420,10 @@ export class Vehicle {
     const gr = C.gears[this.gear] * C.final;
     const shifting = this.shiftT > 0; this.shiftT = Math.max(0, this.shiftT - dt);
     const rpm = this.omegaE * RPM;
-    if (rpm > U.revCut) this.cutT = 0.035; else this.cutT = Math.max(0, this.cutT - dt);
+    // launch: held on the handbrake at a standstill the auto clutch stays in for every drive (an AWD car's front axle
+    // dragged the locked rears over the line on snow and ice) and a two-step limiter holds the start revs
+    const held = A.autoClutch && hb > 0.5 && asp < 1.5;
+    if (rpm > (held ? U.startRpm : U.revCut)) this.cutT = 0.035; else this.cutT = Math.max(0, this.cutT - dt);
     const thrEff = shifting || this.cutT > 0 || this.stalled ? 0 : thr * A.tcK;   // TC: ignition cut
     // turbo spool: only a bigger turbo (turboLag > 0) lags; anti-lag keeps it spooled off throttle
     if (C.turboLag > 0) { const b = Math.max(thrEff, C.als) * clamp((rpm - 1800) / 2200, 0, 1); this.boost += (b - this.boost) * Math.min(1, dt / C.turboLag); } else this.boost = 1;
@@ -414,7 +434,7 @@ export class Vehicle {
     // driven wheels: 1 = driven this step
     const dF = awd || fwdD ? 1 : 0, dR = (awd && !rearCut) || this.drive === 'rwd' ? 1 : 0, nD = 2 * (dF + dR);
     let wD = 0; for (let wi = 0; wi < 4; wi++) if (W[wi].front ? dF : dR) wD += W[wi].omega; wD /= nD;
-    const inRpm = Math.abs(wD * gr) * RPM;
+    const inRpm = this.inRpm = Math.abs(wD * gr) * RPM;
     // auto clutch: launch bite as the revs rise, engaged when rolling in gear, open when crawling off throttle
     // (on throttle the bite follows the revs, so a launch holds them near peak torque and slips the
     // clutch instead of dumping it into wheelspin; it locks once the wheels catch up)
@@ -424,9 +444,10 @@ export class Vehicle {
     let ct;
     if (gr === 0 || shifting) ct = 0;
     else if (!autoC) ct = clamp(I.clutch ?? 1, 0, 1);
-    else if (!awd && hb > 0.5) ct = 0;                                   // 2WD: dip the clutch with the handbrake
+    else if (hb > 0.5 && (!awd || held)) ct = 0;                         // 2WD: dip the clutch with the handbrake; AWD: only on the start line
     else if (this.locked) ct = 1;
-    else if (thr > 0.05) { ct = clamp((rpm - 1600) / 2200, 0, 1); if (A.tcK < 1) ct = Math.max(ct, this.clutch); }   // TC cutting: keep the bite
+    else if (thr > 0.05) {   // capacity follows the revs in N m, not in shares of the plate's rating: a stronger clutch then holds the same start revs instead of dragging the engine down out of its boost
+      ct = clamp((rpm - U.biteLo - (U.biteHi - U.biteLo) * thr) / U.biteW, 0, 1); if (C.clutchT > CAR.clutchT && ct < 0.98) ct *= CAR.clutchT / C.clutchT; }
     else ct = inRpm > (this.clutch > 0.5 ? 1150 : 1450) ? 1 : 0;      // coasting in gear: engine braking; crawling: open
     if (autoC) ct *= clamp(I.clutch ?? 1, 0, 1);
     this.clutch = ct;
@@ -435,7 +456,7 @@ export class Vehicle {
     else if (rpm < 350) this.stalled = true;
     if (ct < 1 || inRpm < 900) this.locked = false;
     else if (!this.locked && Math.abs(this.omegaE - wD * gr) < 3) this.locked = true;
-    const cap = C.clutchT * ct, Ieff = this.locked ? C.Ie * gr * gr / nD : 0;
+    const cap = Math.min(C.clutchT * ct, A.tqLim), Ieff = this.locked ? C.Ie * gr * gr / nD : 0;
     // brakes per wheel
     for (let wi = 0; wi < 4; wi++) { const wh = W[wi]; wh.tb = (wh.front ? C.brakeT * C.brakeBias : C.brakeT * (1 - C.brakeBias)) * brk * A.absK[wi] + (wh.front ? 0 : C.handbrakeT * hb) + A.escT[wi]; wh.fxA = 0; wh.fyA = 0; }
     // ---- sub-steps: drivetrain torques, tyre forces from carcass deflection, wheel spin
@@ -493,8 +514,13 @@ export class Vehicle {
         // speed would make the grip weaken with speed and let a parked car ratchet downhill.)
         const ax = om === 0 ? 0 : wh.ax, ex = Math.exp(-ax * h / S.sx), ey = Math.exp(-ax * h / S.sy);
         const gx = ax > 1e-4 ? S.sx * (1 - ex) / ax : h, gy = ax > 1e-4 ? S.sy * (1 - ey) / ax : h;
-        wh.ux = clamp(wh.ux * ex + (om * R - vx) * gx, -U.kMax * S.sx, U.kMax * S.sx);
-        wh.uy = clamp(wh.uy * ey + vy * gy, -U.aMax * S.sy, U.aMax * S.sy);
+        // Past the peak the patch slides and the state stands for slip, not for stretched rubber: as the sliding dies
+        // out it falls back to the deflection the carcass really holds. (Kept whole, a car braked to a stop on locked
+        // wheels was thrown backwards by up to 0.26 m of 'spring'.)
+        let vs = om * R - vx; vs = Math.sqrt(vs * vs + vy * vy) / U.vSlide; if (vs > 1) vs = 1;
+        const mx = wh.uxP + (U.kMax * S.sx - wh.uxP) * vs, my = wh.uyP + (U.aMax * S.sy - wh.uyP) * vs;
+        wh.ux = clamp(wh.ux * ex + (om * R - vx) * gx, -mx, mx);
+        wh.uy = clamp(wh.uy * ey + vy * gy, -my, my);
       }
       if (this.locked) { let s = 0; for (let wi = 0; wi < 4; wi++) if (W[wi].front ? dF : dR) s += W[wi].omega; this.omegaE = Math.max(eMin, s / nD * gr); }
     }
@@ -534,12 +560,15 @@ export class Vehicle {
       // and only when the road speed (not a spinning wheel) keeps the next gear above the downshift point,
       // else wheelspin shifts up and the regained grip shifts straight back down (hunting)
       const roadNext = this.gear < C.gears.length - 1 ? Math.abs(sp) / R * C.gears[this.gear + 1] * C.final * RPM : 0;
+      const roadPrev = Math.abs(sp) / R * C.gears[this.gear - 1] * C.final * RPM;
       if (this.gear < C.gears.length - 1 && contacts > 0 && (up && thr > 0.3 && roadNext > U.downRpm + 200 || this.rpm > U.revCut - 150 && roadNext > U.downRpm - 600)) { this.gear++; this.shiftT = C.shiftT; this.locked = false; }
       // down when the engine is low, unless the road speed would over-rev the lower gear: with the clutch
       // open after a shift the engine sat below downRpm, so hard braking cascaded 5th -> 1st in 0.25 s
       // and the engine braking then locked the wheels at 100 km/h
       else if (this.rpm < U.downRpm && this.gear > 2 && this.rpm * C.gears[this.gear - 1] / C.gears[this.gear] < U.upRpm - 200
-        && Math.abs(sp) / R * C.gears[this.gear - 1] * C.final * RPM < U.upRpm - 200) { this.gear--; this.shiftT = C.shiftT; this.locked = false; }
+        && roadPrev < U.upRpm - 200
+        // kickdown: floored below the power band, the next gear down pulls harder (well under its upshift point: no hunting)
+        || thr > 0.85 && this.gear > 2 && this.locked && roadPrev < U.upRpm - 350 && this.rpm * C.gears[this.gear - 1] / C.gears[this.gear] < U.upRpm - 350) { this.gear--; this.shiftT = C.shiftT; this.locked = false; }
     }
     // ---- aero
     const v2 = this.v.lengthSq(), vl = Math.sqrt(v2);

@@ -70,10 +70,10 @@ export const TUNABLES = {
   centreSplit:{ label: 'Centre split (front)', group: 'Differentials', unit: '%', min: 50, max: 50, step: 1, def: 50, wide: ['diffs', [[40, 60], [30, 65]]] },
   centreLock: { label: 'Centre coupling', group: 'Differentials', unit: 'N m s', min: 300, max: 300, step: 25, def: 300, wide: ['diffs', [[150, 600], [100, 1000]]] },
   finalDrive: { label: 'Final drive', group: 'Gearing', unit: ':1', min: 2.1, max: 5.2, step: 0.05, def: 2.2 },   // stock: top gear reaches the rev cut at the drag-limited top speed,
-  gear1:      { label: '1st gear', group: 'Gearing', unit: ':1', min: 2.4, max: 3.4, step: 0.01, def: 2.93, needs: ['gearbox', 1] },
-  gear2:      { label: '2nd gear', group: 'Gearing', unit: ':1', min: 1.8, max: 2.7, step: 0.01, def: 2.29, needs: ['gearbox', 1] },
-  gear3:      { label: '3rd gear', group: 'Gearing', unit: ':1', min: 1.1, max: 2.15, step: 0.01, def: 1.79, needs: ['gearbox', 1] },
-  gear4:      { label: '4th gear', group: 'Gearing', unit: ':1', min: 0.75, max: 1.75, step: 0.01, def: 1.4, needs: ['gearbox', 1] },
+  gear1:      { label: '1st gear', group: 'Gearing', unit: ':1', min: 3.0, max: 5.2, step: 0.01, def: 4.3, needs: ['gearbox', 1] },
+  gear2:      { label: '2nd gear', group: 'Gearing', unit: ':1', min: 2.0, max: 3.6, step: 0.01, def: 2.9, needs: ['gearbox', 1] },
+  gear3:      { label: '3rd gear', group: 'Gearing', unit: ':1', min: 1.4, max: 2.5, step: 0.01, def: 2.05, needs: ['gearbox', 1] },
+  gear4:      { label: '4th gear', group: 'Gearing', unit: ':1', min: 1.0, max: 1.85, step: 0.01, def: 1.48, needs: ['gearbox', 1] },
   gear5:      { label: '5th gear', group: 'Gearing', unit: ':1', min: 0.55, max: 1.4, step: 0.01, def: 1.1, needs: ['gearbox', 1] },
   pressure:   { label: 'Tyre pressure', group: 'Tyres', unit: 'bar', min: 1.4, max: 2.6, step: 0.05, def: 2.0 },
 };
@@ -191,7 +191,7 @@ function regrav(s, g0) {
   return out;
 }
 export function defaultSetup() { const s = { tyre: 'auto' }; for (const [k, t] of Object.entries(TUNABLES)) s[k] = t.def; return s; }
-const newGarage = () => ({ v: 1, sv: 2, g: GRAV, money: START_MONEY, owned: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), setup: defaultSetup(), damage: { front: 0, rear: 0, left: 0, right: 0, engine: 0 }, stats: { stages: 0, earned: 0, spent: 0 } });
+const newGarage = () => ({ v: 1, sv: 3, g: GRAV, money: START_MONEY, owned: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), setup: defaultSetup(), damage: { front: 0, rear: 0, left: 0, right: 0, engine: 0 }, stats: { stages: 0, earned: 0, spent: 0 } });
 let garage = null, storeRef = null;
 export function getGarage(store) {
   if (garage && (store === undefined || store === storeRef)) return garage;
@@ -203,9 +203,11 @@ export function getGarage(store) {
       for (const k of Object.keys(UPGRADES)) { const t = o.owned?.[k]; if (Number.isInteger(t)) garage.owned[k] = clamp(t, 0, UPGRADES[k].tiers.length); }
       for (const k of Object.keys(garage.damage)) { const d = o.damage?.[k]; if (Number.isFinite(d)) garage.damage[k] = clamp(d, 0, 1); }
       for (const k of Object.keys(garage.stats)) if (Number.isFinite(o.stats?.[k])) garage.stats[k] = o.stats[k];
+      // before sv 3 1st-4th were spaced for a short final drive (1st ran to 138 km/h on the 2.2): an untouched box takes the new ratios
+      if (o.setup && !(o.sv >= 3) && o.setup.gear1 === 2.93 && o.setup.gear2 === 2.29 && o.setup.gear3 === 1.79 && o.setup.gear4 === 1.4) for (const k of ['gear1', 'gear2', 'gear3', 'gear4']) delete o.setup[k];
       if (o.setup) garage.setup = validSetup(o.g === GRAV ? o.setup : regrav(o.setup, (o.g || 9.81)), garage.owned);
       // setups saved before sv 2 kept the old 4.3 stock final drive, which hit the limiter at ~120 mph
-      if (o.sv !== 2 && garage.setup.finalDrive === 4.3) garage.setup.finalDrive = TUNABLES.finalDrive.def;
+      if (!(o.sv >= 2) && garage.setup.finalDrive === 4.3) garage.setup.finalDrive = TUNABLES.finalDrive.def;
     }
   } catch { /* corrupt: a new career */ }
   // developer test money: ?cash=200000 tops the wallet up to that amount (saved; never lowers it)

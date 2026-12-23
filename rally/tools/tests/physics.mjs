@@ -215,14 +215,31 @@ const SUITES = {
     }
     return rows;
   },
-  // Gearbox: brake held at a standstill selects reverse and backs up; manual shifts refuse reverse at
-  // speed and a downshift that would pass the limiter
+  // Gearbox: a fresh press of the brake at a standstill selects reverse and backs up; braking to a stop and holding
+  // the pedal, or holding it against the handbrake (the stop control after the finish), only holds the car; held on
+  // the handbrake with the throttle open the car stays on the line; manual shifts refuse a downshift that would pass
+  // the limiter and take every one that would not; floored at low revs the auto box kicks down
   gearbox() {
+    const rows = [], R = CAR.wheelR, rpmAt = (n, v) => v / R * CAR.gears[n] * CAR.final * 60 / (2 * Math.PI);
     const v = synth(flat('asphalt')); let st = run(v, 4, () => { v.in.brake = 1; }); const rev = v.gear === 0 && v.speed < -3;
-    const m = synth(flat('asphalt')); st = st === true && run(m, 40, t => { m.in.steer = holdLine(m); m.in.throttle = t < 14 ? 1 : 0; m.in.brake = t < 14 ? 0 : 0.6; if (t > 14 && m.speed * KMH < 150) return false; }) !== 'nan';
-    const g0 = m.gear, kmh = m.speed * KMH, top = [];
-    for (let i = 0; i < 8; i++) { m.in.brake = 0; m.shift(-1); top.push(m.gear); m.shiftT = 0; m.update(FR); }   // hammer the downshift paddle
-    return [{ test: 'gearbox', reverse_ok: rev, revSpeed_kmh: Math.round(v.speed * KMH), at_kmh: Math.round(kmh), fromGear: g0 - 1, downshifts: top.map(g => g - 1).join(' '), maxRpm: Math.round(m.rpm), ok: st === true && rev && Math.min(...top) >= 2 && top.length && top[top.length - 1] < g0 && m.rpm < TUNE.revCut + 450 }];
+    for (const at of [150, 125]) {
+      const m = synth(flat('asphalt')); st = st === true && run(m, 40, t => { m.in.steer = holdLine(m); m.in.throttle = t < 14 ? 1 : 0; m.in.brake = t < 14 ? 0 : 0.6; if (t > 14 && m.speed * KMH < at) return false; }) !== 'nan';
+      const g0 = m.gear, sp = m.speed, top = []; let low = g0; while (low > 2 && rpmAt(low - 1, sp) <= TUNE.revCut) low--;
+      for (let i = 0; i < 8; i++) { m.in.brake = 0; m.shift(-1); top.push(m.gear); m.shiftT = 0; m.update(FR); }   // hammer the downshift paddle
+      rows.push({ test: 'gearbox', case: `downshifts ${at} km/h`, value: `${g0 - 1} -> ${top.map(g => g - 1).join(' ')}`, want: 'down to ' + (low - 1), ok: st === true && top[7] === low && m.rpm < TUNE.revCut + 450 });
+    }
+    rows.unshift({ test: 'gearbox', case: 'fresh brake press', value: Math.round(v.speed * KMH) + ' km/h', want: 'reverses', ok: rev });
+    { const m = synth(flat('gravel')); run(m, 6, () => { m.in.throttle = 1; m.in.steer = holdLine(m); }); m.in.throttle = 0; let back = 0;
+      run(m, 9, () => { m.in.brake = 1; m.in.steer = holdLine(m); back = Math.min(back, m.speed); });
+      rows.push({ test: 'gearbox', case: 'brake to a stop, hold', value: (back * KMH).toFixed(1) + ' km/h', want: 'a nod, then stays', ok: back > -0.9 && Math.abs(m.speed) < 0.02 && m.gear !== 0 }); }
+    for (const surf of ['gravel', 'ice']) { const m = synth(flat(surf)), x = m.p.x; run(m, 6, () => { m.in.brake = 1; m.in.handbrake = 1; });
+      rows.push({ test: 'gearbox', case: 'brake + handbrake ' + surf, value: (m.p.x - x).toFixed(2) + ' m', want: 'stays', ok: Math.abs(m.p.x - x) < 0.05 }); }
+    for (const drive of ['awd', 'rwd', 'fwd']) { const m = synth(flat('ice'), drive), x = m.p.x; run(m, 6, () => { m.in.throttle = 1; m.in.handbrake = 1; });
+      rows.push({ test: 'gearbox', case: 'start line, ice ' + drive, value: `${(m.p.x - x).toFixed(2)} m ${Math.round(m.rpm)} rpm`, want: 'stays, start revs', ok: Math.abs(m.p.x - x) < 0.05 && m.rpm > 4000 && m.rpm < 5200 }); }
+    { const m = synth(flat('asphalt')); m.gear = 5; m.v.set(125 / KMH, 0, 0); for (const w of m.wheels) w.omega = m.v.x / R; m.omegaE = rpmAt(5, m.v.x) / 60 * 2 * Math.PI;
+      let n = 0, g = m.gear, best = 9; run(m, 6, () => { m.in.throttle = 1; m.in.steer = holdLine(m); if (m.gear !== g) { n++; g = m.gear; best = Math.min(best, g); } });
+      rows.push({ test: 'gearbox', case: 'floored at 125 in 4th', value: `${best - 1}, ${n} shifts`, want: 'kicks down, no hunting', ok: best < 5 && n <= 4 }); }
+    return rows;
   },
   // Autopilot over a full stage: resets when stuck, rolled or lost
   stage({ biome, drive = "awd", mods = {}, km = 12, weather, k = 0.65, label }) {

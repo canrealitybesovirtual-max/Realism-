@@ -1,7 +1,7 @@
 // Driver aids, run inside Vehicle.step() at 240 Hz (src/car/vehicle.js). Each has a level:
 // 0 off, 1 low (rally setting: lets the car slide, steps in late), 2 high (road-car setting).
 //   tc     traction control: cuts engine torque (ignition) while a driven wheel spins past the tyre's
-//          peak slip; the auto clutch keeps its bite meanwhile
+//          peak slip; at a launch it meters the auto clutch's bite instead (tqLim, N m)
 //   abs    anti-lock brakes: dumps and reapplies each wheel's brake pressure around peak slip
 //   esc    stability: yaw rate against the steering's reference; brakes the outer front wheel on
 //          oversteer, the inner rear on understeer, and trims the throttle
@@ -19,7 +19,7 @@
 //          1 = engaged) does, and the engine can stall.
 // Gearbox auto / manual is veh.auto (applyAssists sets it).
 // Nothing here allocates per step; results go to fields the vehicle reads: thr, brk (pedals after
-// the aids), tcK (engine torque factor), absK[4] (brake pressure factors), escT[4] (extra brake
+// the aids), tcK (engine torque factor), tqLim (most torque through the slipping clutch), absK[4] (brake pressure factors), escT[4] (extra brake
 // torque, N m). on.* flags (seconds left to show) light the HUD's assist lamps.
 import { DS } from '../gen/road.js';
 import { speedProfile, gripOf } from './autopilot.js';
@@ -41,7 +41,7 @@ const lv = v => typeof v === 'number' ? Math.max(0, Math.min(2, v | 0)) : LV[v] 
 export class Assists {
   constructor() {
     this.tc = 0; this.abs = 0; this.esc = 0; this.brake = 0; this.cs = 0; this.csA = [0, 0]; this.autoClutch = true; this.cueOn = false; this.active = false;
-    this.tcK = 1; this.trim = 1; this.absK = new Float64Array(4).fill(1); this.escT = new Float64Array(4);
+    this.tcK = 1; this.trim = 1; this.tqLim = Infinity; this.absK = new Float64Array(4).fill(1); this.escT = new Float64Array(4);
     this.thr = 0; this.brk = 0; this.cue = 0; this.cueDist = 0; this.vSafe = 0; this.vCorner = 0;
     this.on = { tc: 0, abs: 0, esc: 0, brake: 0 };
     this.n = 0;
@@ -56,7 +56,7 @@ export class Assists {
     this.active = !!(this.tc || this.abs || this.esc || this.brake || this.cueOn);
     this.reset();
   }
-  reset() { this.tcK = 1; this.trim = 1; this.absK.fill(1); this.escT.fill(0); this.cue = 0; this.cueDist = 0; this.vSafe = 0; this.vCorner = 0; this.n = 0; }
+  reset() { this.tcK = 1; this.trim = 1; this.tqLim = Infinity; this.absK.fill(1); this.escT.fill(0); this.cue = 0; this.cueDist = 0; this.vSafe = 0; this.vCorner = 0; this.n = 0; }
   update(veh, dt) {
     const W = veh.wheels, sp = veh.speed, on = this.on;
     let thr = veh.thrIn, brk = veh.brkIn;
@@ -104,9 +104,15 @@ export class Assists {
         const e = wh.kappa * sg / (peakKappa(wh.S) * mul); if (e > worst) worst = e; }
       const ff = fMax * C.wheelR / (gr * veh.U.eta * veh.tqMax) * (this.tc === 2 ? 1.05 : 1.35);
       this.trim += dt * (worst > 1 ? -6 * Math.min(1, worst - 1) : 3 * (1 - worst)); this.trim = this.trim < 0.4 ? 0.4 : this.trim > 1.5 ? 1.5 : this.trim;
-      const k = ff * this.trim; this.tcK = k > 1 ? 1 : k < 0.05 ? 0.05 : k;
-      if (this.tcK < 0.98) on.tc = 0.4;
-    } else { this.tcK = 1; this.trim = 1; }
+      const k = ff * this.trim;
+      if (veh.locked || !this.autoClutch) { this.tcK = k > 1 ? 1 : k < 0.05 ? 0.05 : k; this.tqLim = Infinity; }
+      else {   // launch: a slipping clutch meters the torque, so the aid sets its bite and the engine only holds the start
+        // revs (cutting the engine under a closed clutch dragged it down to idle and the launch bogged)
+        this.tqLim = Math.max(20, k * veh.tqMax); const cap = Math.min(this.tqLim, C.clutchT * veh.clutch), tgt = Math.max(veh.U.startRpm - 400, veh.inRpm + 50);
+        const e = (cap + 0.35 * (tgt - veh.rpm)) / veh.tqMax; this.tcK = e > 1 ? 1 : e < 0.05 ? 0.05 : e;
+      }
+      if (k < 0.98) on.tc = 0.4;
+    } else { this.tcK = 1; this.trim = 1; this.tqLim = Infinity; }
     // ---- ABS: per wheel dump / hold / reapply around the peak braking slip
     if (this.abs && brk > 0.02) {
       const mul = this.abs === 2 ? 1.0 : 1.6, R = C_R(veh);
