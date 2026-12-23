@@ -164,7 +164,7 @@ export function terrainMaterial(biome) {
       vert: 'attribute vec4 aMat, aMat2; attribute vec3 aAux; varying vec4 vMat, vMat2; varying vec3 vAux; varying vec3 vW; varying vec3 vWN;' + (lo ? 'varying vec3 vTone;' + SWARD_GLSL : ''),
       vMain: 'vMat = aMat; vMat2 = aMat2; vAux = aAux; vW = (modelMatrix * vec4(transformed, 1.)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);' + (lo ? 'vTone = swardTone(vW.xz, vWN.y);' : ''),   // Quest: the tone's patches are much wider than the vertex spacing
       fPars: `#define GK ${lo ? 2 : 3}
-        #define CLN ${desert ? (lo ? 6 : 8) : lo ? 2 : 3}   // cells followed at most (desert: only at a low angle, a steep ray leaves the plants after two)
+        #define CLN ${desert ? (lo ? 4 : 6) : lo ? 2 : 3}   // cells followed at most (desert: only at a low angle, a steep ray leaves the plants after two)
         const vec4 CLM = vec4(${desert ? `${SCRUB.cell}, ${SCRUB.r}, 1.` : '1.05, .42, .75'}, ${desert ? (lo ? SCRUB.far[0] : SCRUB.far[1]) * 0.72 : lo ? '11.' : '34.'});   // upright growth: cell m, radius m, height / radius, distance it takes over from the drawn plants
         ${desert ? '#define DESERT' : ''}
         ${lo ? 'varying vec3 vTone;' : ''}
@@ -188,7 +188,7 @@ export function terrainMaterial(biome) {
         vec4 bushes(vec2 p, vec3 r, float dens, float px, out vec3 hn) {
           vec4 o = vec4(0.); hn = vec3(0.); vec2 q = p / CLM.x, i = floor(q), sg = vec2(r.x < 0. ? -1. : 1., r.z < 0. ? -1. : 1.);
           vec2 inv = 1. / max(abs(r.xz), vec2(1e-4)), tm = (.5 + sg * (.5 - fract(q))) * inv * CLM.x;   // m along the ray to the next x / z wall
-          float k1 = .5 * r.y, kh = r.y * sqrt(1. + k1 * k1) / (1. + k1 * r.y), top = r.y * CLM.x * float(CLN - 1) * .8;
+          float k1 = .5 * r.y, kh = r.y * sqrt(1. + k1 * k1) / (1. + k1 * r.y), top = r.y * CLM.x * float(CLN - 1) * .75;
           for (int k = 0; k < CLN; k++) {
             vec4 b = scrubBush(i, dens);
             if (b.z > .1) { vec2 sz = scrubSize(b.w) * b.z * CLM.y * vec2(1.15, 1.05), d = p - (i + b.xy) * CLM.x; sz.y = min(sz.y, max(top, .3 * sz.y));
@@ -756,7 +756,6 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
             nT.x += (nS.g - .5) * .3 * comp;                                        // studs scratch the ice along the travel
             float crumb = clamp(max(wrE * .9, loose) * 1.1 - comp * .5, 0., 1.); nT = mix(nT, nl * 1.1 + na * .3, crumb * .75); alb *= mix(1., .8 + .32 * smoothstep(.1, .6, hS), crumb);   // loose crumbs: the scan's stones as snow
             nT = mix(nT, nl * .9 + na * .3 + (nB.ga - .5) * .3 + (nC.ga - .5) * 1.15, bk);   // thrown snow: lumps of 5-30 cm all over; broad swells in the shading alone lay on it like blurred clouds (the bank's own form is in the mesh)
-            gSh = mix(gSh, smoothstep(.2, .8, gSh + (nC.r - .5) * .7 + (nC.a - .5) * .3), bk);   // and its shade, baked a metre apart, ends on those lumps instead of fading out
             alb = mix(alb, vec3(.8, .81, .84) * (.86 + .2 * smoothstep(.1, .6, hS)), wrE * .85); rough = mix(rough, .7, crumb);
             alb *= mix(.95, 1.04, nA.g); }
           #else
