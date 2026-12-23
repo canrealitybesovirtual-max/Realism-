@@ -267,9 +267,17 @@ function prof(P, u, v, hw) {   // = materials.js PROFILE prof()
 }
 // the relief as the ribbon draws it: linear over the mesh's triangles (a row per road sample, COLS columns, gen/chunk.js
 // roadRibbon LOD 0), so nothing laid on the road hovers or sinks between two rows
+// (its corners are kept, 32 rows of the road round the car: the stones of one row and the tyre tracks ask for the same few dozen over and over)
+const RR = { P: null, r: null, n: new Int32Array(32), h: Array.from({ length: 32 }, () => new Float64Array(41)) };
+function corner(P, r, k, i) {
+  if (RR.P !== P || RR.r !== r) { RR.P = P; RR.r = r; RR.n.fill(-1); }
+  const s = i & 31, H = RR.h[s]; if (RR.n[s] !== i) { RR.n[s] = i; H.fill(NaN); }
+  const h = H[k + 20]; if (h === h) return h;
+  const hw = r.width[i] * 0.5; return (H[k + 20] = prof(P, k * (hw + 0.9) / 20, i * DS, hw).h);
+}
 function relief(P, r, n, t, u) {
   const m = Math.min(r.N - 1, n + 1), hw = r.width[n] * 0.5, W = (hw + 0.9) / 20, f = Math.min(19.999, Math.max(-20, u / W)), c = Math.floor(f), x = f - c;
-  const a = (k, i) => prof(P, k * W, i * DS, r.width[i] * 0.5).h, h1 = a(c + 1, n), h2 = a(c, m);
+  const a = (k, i) => corner(P, r, k, i), h1 = a(c + 1, n), h2 = a(c, m);
   if (x + t <= 1) { const h0 = a(c, n); return h0 + (h1 - h0) * x + (h2 - h0) * t; }
   const h3 = a(c + 1, m); return h3 + (h2 - h3) * (1 - x) + (h1 - h3) * (1 - t);
 }

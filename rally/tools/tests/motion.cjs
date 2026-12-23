@@ -85,7 +85,7 @@ async function install() {
   const shadows = c => { for (let k = 0; k < 6; k++) { L.shadows?.update(c); if (L.shadows && !L.shadows.dark) L.near?.update(L.shadows); } };
   M.eye = fov => { cam.fov = fov; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); };
   // drive up to s and stand there until everything is streamed
-  M.goto = async s => { M.rail = { s: s - 40, v: 50 }; while (M.rail.s < s) await M.frame(); M.rail.v = 1e-3; for (let k = 0; k < 600; k++) { await M.frame(); if (k > 90 && !C.pending.size && !C.stageQ.length) break; }
+  M.goto = async s => { M.rail = { s: s - 40, v: 50 }; while (M.rail.s < s) await M.frame(); M.rail.v = 1e-3; for (let k = 0; k < 600; k++) { await M.frame(); if (k > 260 && !C.pending.size && !C.stageQ.length) break; }   // 260: the car's own dust has settled
     cam.updateMatrixWorld(true); M.eye(52); };   // 52 deg over 720 lines: the headset's pixels per degree
   // which group owns a pixel: what changes when the group is hidden
   M.owner = base => { const own = new Array(W * H).fill('other'); for (const [n, l] of Object.entries(M.groups())) { const vis = l.map(o => o.visible); l.forEach(o => { o.visible = false; }); const S = M.shoot(); l.forEach((o, i) => { o.visible = vis[i]; }); for (let i = 0; i < W * H; i++) if (Math.abs(S.y[i] - base.y[i]) > 6 && (own[i] === 'other' || n !== 'ground')) own[i] = n; } return own; };
@@ -111,6 +111,7 @@ async function install() {
     return { out, pics };
   };
   M.flicker = () => {
+    shadows(cam);   // the maps' last drawing was one of the frames nothing is rasterised in
     const g = M.shoot(), own = M.owner(g), out = {}, pics = {}, S = {}, N = {}, p0 = cam.position.clone(), rx = new fwd.constructor().setFromMatrixColumn(cam.matrixWorld, 0), fz = new fwd.constructor().setFromMatrixColumn(cam.matrixWorld, 2), E = [];
     for (let k = 0; k < 3; k++) { cam.position.copy(p0).addScaledVector(rx, 0.004 * k).addScaledVector(fz, -0.05 * k); cam.updateMatrixWorld(true); const raw = M.shoot().y, ref = raw.slice();
       for (const [x, y] of [[0.31, 0.12], [-0.12, 0.31], [-0.31, -0.12], [0.12, -0.31]]) { cam.setViewOffset(W, H, x, y, W, H); const j = M.shoot().y; for (let i = 0; i < ref.length; i++) ref[i] += j[i]; } cam.clearViewOffset(); for (let i = 0; i < ref.length; i++) ref[i] = raw[i] - ref[i] / 5; E.push(ref); }
