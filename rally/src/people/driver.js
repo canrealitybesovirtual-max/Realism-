@@ -21,6 +21,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { setWorldQuat, handQuat, aimBone, limbIK, frameQuat, twistAngle } from './ik.js';
 import { loadHands } from './hands.js';
+import { loadCloth, tailor, wearSuit } from './suit.js';   // the overalls: sewn cloth, new sleeves
 
 const BASE = new URL('../../assets/characters/', import.meta.url).href;
 // Defaults in the pose space (metres, origin on the seat, +Z forward); the GLB's asset.extras.poseRef overrides.
@@ -178,11 +179,12 @@ function addTwistBones(mesh, B) {
 }
 
 // gloves: the model's own gloves are mittens (three fingers fused): replace them with rigged five-finger glove hands
-// (src/people/hands.js) on the wrists; the mitten's hand bone is scaled to nothing so its skin folds into the cuff
+// (src/people/hands.js) on the wrists, and the sleeves by ones that close round them (src/people/suit.js)
 const GLOVE = { scale: 1.06, along: -0.008 };   // glove size; wrist joint shift along the fingers (m, + toward them)
 const BOOK_HOLD = { roll: 1.25 };   // co-driver: glove roll about the fingers on the book (rad)
 export async function loadDriver({ role = 'driver', lod = 0, url, proportions, gloves = false } = {}) {
-  const gltf = await new GLTFLoader().loadAsync(url || BASE + (lod ? 'driver_rigged_1.glb' : 'driver_rigged.glb'));
+  const [gltf, glove, cloth] = await Promise.all([new GLTFLoader().loadAsync(url || BASE + (lod ? 'driver_rigged_1.glb' : 'driver_rigged.glb')),
+    gloves ? loadHands().catch(e => { console.warn('gloves', e); return null; }) : null, gloves ? loadCloth() : null]);
   const ref = { ...POSE_REF, ...(gltf.asset?.extras?.poseRef || {}) };
   const model = gltf.scene, root = new THREE.Group(); root.name = 'driver-' + role; root.add(model);
   model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
@@ -192,7 +194,7 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions, g
     fingers: ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'].flatMap(f => [1, 2, 3].map(j => bone(S + 'Hand' + f + j))).filter(Boolean) };
   const skinned = []; model.traverse(o => { if (o.isSkinnedMesh) skinned.push(o); });
   model.updateMatrixWorld(true);
-  for (const m of skinned) { dequantize(m, B.hips); if (proportions) { stretchLimbs(m, B, proportions); shrinkFeet(m, B, proportions.foot || FOOT); } addTwistBones(m, B); }
+  for (const m of skinned) { dequantize(m, B.hips); if (proportions) { stretchLimbs(m, B, proportions); shrinkFeet(m, B, proportions.foot || FOOT); } addTwistBones(m, B); if (glove) tailor(m, B); }
   for (const S of ['Left', 'Right']) { if (B[S].toe) B[S].toeDir = B[S].toe.position.clone().normalize();   // foot -> ball of the foot (foot frame)
     B[S].foreAxis = B[S].hand.position.clone().normalize(); }   // the forearm's length (roll) axis, elbow -> wrist
   // view clip: the camera sits in this body (cockpit view, VR); fragments within uClipR of the eye are
@@ -204,8 +206,9 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions, g
       Object.assign(sh.uniforms, clipU);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vClipW;').replace('#include <project_vertex>', '#include <project_vertex>\nvClipW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uClipC; uniform float uClipR; varying vec3 vClipW;').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (uClipR > 0.0 && distance(vClipW, uClipC) < uClipR) discard;');
+      if (glove) wearSuit(sh, cloth);
     };
-    m.customProgramCacheKey = () => 'drvclip';
+    m.customProgramCacheKey = () => glove ? 'drvsuit' : 'drvclip';
     m.userData.side0 = m.side; mats.push(m);
   });
   const hipsRestY = B.hips.position.y;
@@ -222,8 +225,7 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions, g
   book.position.fromArray(ref.CoDriver.bookCenter); book.rotation.x = -(Math.PI / 2 + ref.CoDriver.bookTilt);   // pages (local +Z) toward the eyes book.visible = false;
   root.add(book);
 
-  const glove = gloves ? await loadHands().catch(e => { console.warn('gloves', e); return null; }) : null;
-  if (glove) for (const S of ['Left', 'Right']) { root.add(glove[S].group); B[S].hand.scale.setScalar(1e-3); }
+  if (glove) for (const S of ['Left', 'Right']) root.add(glove[S].group);
   const hands = { Left: null, Right: null }, free = { Left: null, Right: null }, wheel = { center: new THREE.Vector3(), normal: new THREE.Vector3(), has: false };
   // arm chain length at rest (shoulder -> elbow -> wrist), before any scale
   const armLen = {}; for (const S of ['Left', 'Right']) { const b = B[S]; armLen[S] = b.fore.position.length() + b.hand.position.length(); }

@@ -414,16 +414,36 @@ function cabinLook(m, U) {
   };
   m.customProgramCacheKey = () => 'cabin6' + colour.length;
 }
-// the steering wheel: only the light of the screens on top of its own material
-function glowLit(m, U) {
+// The steering wheel: the light of the screens on top of its own material, and its rim in suede: the model paints it
+// flat black, which at arm's length is a hole in the picture. A dark grey nap (brushed lighter in patches where the hands
+// work it) with the seam along its inside, a slanted stitch every 4 mm. toWheel: geometry -> wheel frame (hub at the origin,
+// z along the column toward the dash)
+function wheelLook(m, U, toWheel) {
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, GLOW, { uCarInv: U.uCarInv });
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv; varying vec3 vCabP, vCabN;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvCabP = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz; vCabN = mat3(uCarInv) * inverseTransformDirection(transformedNormal, viewMatrix);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vCabP, vCabN;\n${GLOW_GLSL}`)
+    Object.assign(sh.uniforms, GLOW, { uCarInv: U.uCarInv, uToWheel: { value: toWheel } });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv, uToWheel; varying vec3 vCabP, vCabN, vRim;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvCabP = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz; vCabN = mat3(uCarInv) * inverseTransformDirection(transformedNormal, viewMatrix); vRim = (uToWheel * vec4(position, 1.)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vCabP, vCabN, vRim;\n${GLOW_GLSL}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        { float r = length(vRim.xy);
+          if (r > .1455) {
+            vec3 q = vRim * 1000.; float px = length(fwidth(q)), near = 1. - smoothstep(.3, 1.1, px);   // mm; mm per pixel
+            float nap = fract(sin(dot(floor(q * 1.6), vec3(12.99, 78.23, 37.72))) * 43758.5), worn = .5 + .5 * sin(q.x * .06 + sin(q.y * .09) * 2.) * sin(q.y * .05 + q.z * .15);
+            float s = atan(vRim.y, vRim.x) * 161. + q.z * .8, d = q.z + 6., in_ = step(r, .158);
+            float groove = in_ * (1. - smoothstep(.3, .5 + px, abs(d))), stitch = in_ * (1. - smoothstep(1.9, 1.9 + px, abs(d))) * smoothstep(.62 - .2 * px, .62 + .2 * px, abs(fract(s * .25) - .5) * 2.) * near;
+            vec3 suede = vec3(.034, .033, .034) * (.75 + .5 * worn) * (1. + near * (nap - .5) * .7) * (1. - .6 * groove);
+            diffuseColor.rgb = max(diffuseColor.rgb, mix(suede, vec3(.20, .21, .23), stitch * .8));
+          } }`)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.directDiffuse += max(diffuseColor.rgb, vec3(.03)) * dashGlow(vCabP, normalize(vCabN));');
   };
-  m.customProgramCacheKey = () => 'glowlit1';
+  m.customProgramCacheKey = () => 'wheel2';
+}
+// the maker's sticker on the right spoke is a quad of its own: leave the spoke bare. area: [x0, y0, x1, y1] in the texture
+const WHEEL_STICKER = [655 / 1024, 884 / 1024, 835 / 1024, 945 / 1024];
+function peel(g, [x0, y0, x1, y1]) {
+  const uv = g.attributes.uv, i = g.index, on = k => { const u = uv.getX(k), v = uv.getY(k); return u > x0 && u < x1 && v > y0 && v < y1; }, keep = [];
+  for (let t = 0; t < i.count; t += 3) { const a = i.getX(t), b = i.getX(t + 1), c = i.getX(t + 2); if (!(on(a) && on(b) && on(c))) keep.push(a, b, c); }
+  g.setIndex(keep);
 }
 // dirt rates: metres of driving to fully coat, the colour of the film each surface leaves, and the clods' brightness
 // against it (gravel: damp lumps, darker than the dry dust; snow: white powder over the grey film of melt and salt).
@@ -555,7 +575,11 @@ export async function buildCar(seedText = '1977', opts = {}) {
   const S = info.sw, sw = new THREE.Group(); sw.name = 'steering';
   sw.position.set(S.hub[0], S.hub[1], S.hub[2]).add(model.position); sw.rotation.x = S.tilt;
   const swa = new THREE.Group(); swa.rotation.x = -S.tilt; const swb = new THREE.Group(); swb.position.set(-S.hub[0], -S.hub[1], -S.hub[2]); swa.add(swb); sw.add(swa);
-  const swNode = part('sw'); if (swNode) { swNode.traverse(tweak(null)); if (lod === 0) swNode.traverse(o => { if (o.isMesh) glowLit(o.material, U); }); swb.add(swNode); }
+  const swNode = part('sw'); if (swNode) { swNode.traverse(tweak(null)); swb.add(swNode); }
+  if (swNode && lod === 0) {
+    sw.updateMatrixWorld(true); const inv = sw.matrixWorld.clone().invert();
+    swNode.traverse(o => { if (!o.isMesh) return; if (id === 'fabia') peel(o.geometry, WHEEL_STICKER); wheelLook(o.material, U, inv.clone().multiply(o.matrixWorld)); });
+  }
   root.add(sw);
   // ---- eye: the driver's head, from the steering hub
   const e = CARS[id].eye, eye = new THREE.Vector3(S.hub[0] + e[0], S.hub[1] + e[1], S.hub[2] + e[2]).add(model.position);
@@ -624,6 +648,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
       const gi = bakeGeo(li, ['position', 'normal', 'uv']).scale(.993, 1, 1);   // 4 mm in on each side: the decimated flanges poke through the black trim over the rear windows
       gi.setAttribute('aCtl', new THREE.BufferAttribute(new Uint8Array(gi.attributes.position.count), 1)); gi.setAttribute('aDoor', new THREE.BufferAttribute(new Uint8Array(gi.attributes.position.count), 1));   // controls shader (src/car/controls.js): part 0, at rest
       const mi = new THREE.Mesh(gi, interior.material), ms = new THREE.Mesh(bakeGeo(ls, ['position', 'normal', 'uv']), swNode.isMesh ? swNode.material : ls.material);
+      if (swNode.isMesh) { swNode.updateMatrix(); ms.geometry.applyMatrix4(swNode.matrix.clone().invert()); ms.applyMatrix4(swNode.matrix); }   // in the full wheel's own frame: its material places the rim there (wheelLook)
       for (const x of [mi, ms]) { x.visible = false; x.receiveShadow = true; }
       model.add(mi); swb.add(ms); lowCab = { interior: mi, sw: ms };
     }

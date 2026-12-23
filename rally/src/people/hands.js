@@ -86,7 +86,8 @@ class HandRig {
     mesh.parent?.remove(mesh); this.group.add(mesh);
     mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true;
     this.mesh = mesh; this.bones = bones;
-    mesh.material = gloveMaterial(mesh, W0i, side, this.rel0);
+    this.grip = { value: 0 };   // 1 = the hand is closed round a rim or a lever
+    mesh.material = gloveMaterial(mesh, W0i, side, this.rel0, this.grip);
     // current / target local rotation per joint, world (group) pose per joint
     this.cur = this.loc0.map(l => l.q.clone()); this.tgt = this.loc0.map(l => l.q.clone());
     this.P = this.rel0.map(() => ({ p: new THREE.Vector3(), q: new THREE.Quaternion() }));
@@ -125,6 +126,7 @@ class HandRig {
     }
     const k = this.first || dt <= 0 ? 1 : 1 - Math.exp(-dt / TAU_FINGER); this.first = false;
     for (let i = 1; i < this.cur.length; i++) this.cur[i].slerp(T[i], k);
+    this.grip.value += ((spec.mode === 'rim' || spec.mode === 'ring' || spec.mode === 'lever' ? 1 : 0) - this.grip.value) * k;
     this.fk();
   }
   fingerTargets(name, [a, b, c, spread], splayK) {
@@ -158,7 +160,7 @@ const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a
 // rubber bars printed over the knuckles, three wrinkles over every finger joint, a black elastic cuff with a strap. The
 // sides of the fingers face each other: they are darkened, which is what separates finger from finger in photos.
 //   aGlove: place (m; x mirrored so + is the thumb side), w = 1 back .. 0 palm; aFold: mm along the finger from its nearest joint
-function gloveMaterial(mesh, W0i, side, rel0) {
+function gloveMaterial(mesh, W0i, side, rel0, uGrip) {
   const g = mesh.geometry, pos = g.attributes.position, nor = g.attributes.normal, n = pos.count;
   const M = new THREE.Matrix4().multiplyMatrices(W0i, mesh.matrixWorld), N = new THREE.Matrix3().getNormalMatrix(M);
   const glv = new Float32Array(n * 4), fold = new Float32Array(n), p = new THREE.Vector3(), nn = new THREE.Vector3(), d3 = new THREE.Vector3();
@@ -174,15 +176,19 @@ function gloveMaterial(mesh, W0i, side, rel0) {
   g.setAttribute('aGlove', new THREE.BufferAttribute(glv, 4)); g.setAttribute('aFold', new THREE.BufferAttribute(fold, 1)); g.deleteAttribute('color'); g.deleteAttribute('uv');
   const m = new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0, name: 'racing-glove' });
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, GLOW);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aGlove; attribute float aFold; varying vec4 vGlove; varying float vFold;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlove = aGlove; vFold = aFold;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vGlove; varying float vFold; uniform mat4 uGlowInv; float glH, glAO;\n${GLOW_GLSL}
+    Object.assign(sh.uniforms, GLOW, { uGrip });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aGlove; attribute float aFold; varying vec4 vGlove; varying vec2 vFold; uniform float uGrip;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlove = aGlove; vFold = vec2(aFold, 1.);')
+      // closed round a rim or a lever: little light gets in between. The tube lies where the grip poses put it (GRIP, in the
+      // wrist's frame), bent toward the hub like the rim
+      .replace('#include <skinning_vertex>', `#include <skinning_vertex>
+        { vec2 d = transformed.yz - vec2(-.0387 - transformed.x * transformed.x * 3.3, -.0755); vFold.y = 1. - uGrip * .72 * (1. - smoothstep(.013, .031, length(d))) * smoothstep(.075, .045, abs(transformed.x)); }`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vGlove; varying vec2 vFold; uniform mat4 uGlowInv; float glH, glAO;\n${GLOW_GLSL}
       float glHash(vec3 p) { p = fract(p * .3183 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         { vec3 p = vGlove.xyz * 1000.; float px = length(fwidth(p)), near = 1. - smoothstep(.25, .9, px), e = fwidth(vGlove.w) * .7 + .004;   // mm; mm per pixel
           float finger = smoothstep(-86., -92., p.z), thumb = step(34., p.x) * step(-105., p.z), back = smoothstep(.5 - e, .5 + e, vGlove.w), cuff = smoothstep(-13. - px, -13. + px, p.z);
           float tip = max(smoothstep(-150. + px, -150. - px, p.z), smoothstep(-108. + px, -108. - px, p.z) * step(p.x, -40.));   // wrapped fingertips
-          float joint = (1. - smoothstep(5.5, 5.5 + px, abs(vFold))) * max(finger, thumb);   // elastic knit where the glove has to bend
+          float joint = (1. - smoothstep(5.5, 5.5 + px, abs(vFold.x))) * max(finger, thumb);   // elastic knit where the glove has to bend
           float side = back * smoothstep(17. - px, 17. + px, p.x - .1 * p.z - 12.) * (1. - finger) * (1. - thumb);   // gusset toward the thumb
           float knit = back * (1. - tip) * (1. - cuff);
           vec3 light = vec3(.47, .485, .50), blue = vec3(.035, .115, .36), black = vec3(.034, .032, .031), suede = vec3(.082, .088, .105);
@@ -205,11 +211,11 @@ function gloveMaterial(mesh, W0i, side, rel0) {
           c = mix(c, black, max(pipe, seam2 * .7)); c = mix(c, vec3(.5, .52, .54), st * .8);
           float rib = .5 + .5 * sin(p.x * 5.2) * sin(p.z * 3.6), nap = glHash(floor(p * 2.2)), nap2 = glHash(floor(p * .9 + 7.));
           // folds: wrinkles across each finger joint, broad creases over the hand where it closes
-          float wr = (.5 + .5 * cos(vFold * 1.9)) * exp(-vFold * vFold * .045) * max(finger, thumb);
+          float wr = (.5 + .5 * cos(vFold.x * 1.9)) * exp(-vFold.x * vFold.x * .045) * max(finger, thumb);
           float crease = sin(p.z * .19 + sin(p.x * .13) * 1.3) * sin(p.z * .08 + p.x * .06 + 1.);
           c *= 1. + near * mix((nap - .5) * .9 + (nap2 - .5) * .5, (rib - .5) * .45 + (nap - .5) * .12, knit) + .1 * crease;
           float gap = smoothstep(.02, .62, vGlove.w);   // finger sides
-          glAO = mix(1., mix(.3, 1., gap), finger * .9) * (1. - .5 * wr * mix(.5, 1., back)) * (1. - .45 * pipe) * (.9 + .1 * crease);
+          glAO = mix(1., mix(.3, 1., gap), finger * .9) * (1. - .5 * wr * mix(.5, 1., back)) * (1. - .45 * pipe) * (.9 + .1 * crease) * vFold.y;
           diffuseColor.rgb = c;
           glH = (crease * .55 - wr * .9 + near * mix(nap * .12, rib * .16, knit) - pipe * .7 + st * .25 + bar * .5) * .001; }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -220,7 +226,7 @@ function gloveMaterial(mesh, W0i, side, rel0) {
           reflectedLight.indirectDiffuse *= glAO; reflectedLight.indirectSpecular *= glAO * glAO; reflectedLight.directDiffuse *= .5 + .5 * glAO;
           if (uGlowI > 0.) reflectedLight.directDiffuse += diffuseColor.rgb * glAO * dashGlow((uGlowInv * vec4(cameraPosition - inverseTransformDirection(vViewPosition, viewMatrix) * length(vViewPosition), 1.)).xyz, mat3(uGlowInv) * inverseTransformDirection(normal, viewMatrix)); }`);
   };
-  m.customProgramCacheKey = () => 'racing-glove4';
+  m.customProgramCacheKey = () => 'racing-glove5';
   return m;
 }
 
