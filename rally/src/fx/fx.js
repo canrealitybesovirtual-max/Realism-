@@ -229,7 +229,7 @@ function prof(P, u, v, hw) {   // = materials.js PROFILE prof()
   const xb = au + edgeN * 0.6 - (hw - 0.35), wb = Math.exp(-xb * xb / 0.18);
   const xk = au + edgeN * 0.8 - (hw + 0.28), bank = Math.exp(-xk * xk / 0.1) * (1 - smooth(hw + 0.6, hw + 0.88, au));
   const off = 1 - smooth(0.2, 0.65, r1);
-  return { h: (P[0] * wc * (0.6 + 0.8 * nv) + P[1] * wb * (0.55 + 0.9 * nv) + P[2] * off * (0.75 + 0.5 * nv)) * (1 - smooth(hw + 0.1, hw + 0.6, au)) + P[3] * bank * (0.65 + 0.7 * fbm(v * 0.06, Math.sign(u) * 3)), r1, wc, wb, bank };
+  return { h: (P[0] * wc * (0.6 + 0.8 * nv) + P[1] * wb * (0.55 + 0.9 * nv) + P[2] * off * (0.75 + 0.5 * nv)) * (1 - smooth(hw + 0.1, hw + 0.6, au)) + P[3] * bank * (0.3 + 0.7 * fbm(v * 0.06, Math.sign(u) * 3) + 0.75 * fbm(v * 0.31, Math.sign(u) * 7)), r1, wc, wb, bank };
 }
 // the relief as the ribbon draws it: linear over the mesh's triangles (a row per road sample, COLS columns, gen/chunk.js
 // roadRibbon LOD 0), so nothing laid on the road hovers or sinks between two rows
@@ -254,13 +254,14 @@ function ball(g) {
   for (let i = 0; i < p.count; i++) { const k = [p.getX(i), p.getY(i), p.getZ(i)], id = k.map(x => Math.round(x * 1e4)).join(); if (!at.has(id)) { at.set(id, pos.length / 3); pos.push(...k); } idx.push(at.get(id)); }
   const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); b.setAttribute('normal', new THREE.Float32BufferAttribute(pos, 3)); b.setIndex(idx); return b;
 }
-// a tuft of grass: eleven thin bent blades (3 triangles each), 1 m high (scaled per instance); uv.y = height along the blade
+// a tuft of grass: sixteen thin blades bent over by the wind of the cars, some broken off short or lying on the ground
+// (5 vertices each), 1 m high (scaled per instance); uv.y = height along the blade, uv.x < 0: a dead one
 function tuft() {
   const pos = [], nor = [], uv = [], idx = [];
-  for (let i = 0; i < 11; i++) {
-    const a = i * 2.4 + hs(i, 3.3), r = 0.05 + 0.3 * hs(i, 1.7), H = 0.45 + 0.55 * hs(i, 5.1), lean = 0.15 + 0.75 * hs(i, 7.7), w = 0.016 + 0.014 * hs(i, 9.2), cx = Math.cos(a), cz = Math.sin(a), tw = a + 1.3 * hs(i, 2.9), sx = -Math.sin(tw) * w, sz = Math.cos(tw) * w, o = pos.length / 3;
-    for (const [t, k] of [[0, 1], [0.6, 0.8], [1, 0]]) for (const sd of k ? [-1, 1] : [0]) {
-      const d = r + lean * t * t * H; pos.push(cx * d + sx * k * sd, H * t * (1 - 0.3 * lean * t), cz * d + sz * k * sd); nor.push(cx * 0.35, 1, cz * 0.35); uv.push(sd * 0.5 + 0.5, t);
+  for (let i = 0; i < 16; i++) {
+    const flat = i % 5 === 4, a = i * 2.4 + hs(i, 3.3), r = 0.02 + 0.2 * hs(i, 1.7), H = (0.3 + 0.7 * hs(i, 5.1)) * (flat ? 0.8 : 1), lean = flat ? 1.1 : 0.2 + 0.85 * hs(i, 7.7), w = 0.007 + 0.007 * hs(i, 9.2), cx = Math.cos(a), cz = Math.sin(a), tw = a + 1.3 * hs(i, 2.9), sx = -Math.sin(tw) * w, sz = Math.cos(tw) * w, o = pos.length / 3, dead = flat || hs(i, 4.4) < 0.3;
+    for (const [t, k] of [[0, 1], [0.55, 0.85], [1, 0]]) for (const sd of k ? [-1, 1] : [0]) {
+      const d = r + lean * t * t * H; pos.push(cx * d + sx * k * sd, flat ? 0.03 + 0.1 * t * (1 - t) : H * t * (1 - 0.42 * lean * t), cz * d + sz * k * sd); nor.push(cx * 0.35, 1, cz * 0.35); uv.push(dead ? -1 : 1, t);
     }
     idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2, o + 2, o + 3, o + 4);
   }
@@ -306,15 +307,16 @@ class RoadBits {
       const grass = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
       grass.onBeforeCompile = s => {
         Object.assign(s.uniforms, { uTime: U.uTime, uWind: U.uWind });
-        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vH; uniform float uTime; uniform vec2 uWind;')
-          .replace('#include <begin_vertex>', `vec3 transformed = position; vH = uv.y; { vec2 c = instanceMatrix[3].xz; float ph = c.x * 1.7 + c.y * 2.3;
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vH, vDead; uniform float uTime; uniform vec2 uWind;')
+          .replace('#include <begin_vertex>', `vec3 transformed = position; vH = uv.y; vDead = uv.x < 0. ? 1. : 0.; { vec2 c = instanceMatrix[3].xz; float ph = c.x * 1.7 + c.y * 2.3;
             transformed.xz += (uWind * .05 + vec2(sin(uTime * 2.1 + ph), cos(uTime * 1.7 + ph)) * .035 * length(uWind)) * vH * vH;
             transformed *= 1. - smoothstep(30., 43., distance(instanceMatrix[3].xyz, cameraPosition)); }`);   // shrinks away before the end of the ring
-        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH;')
-          .replace('#include <map_fragment>', 'diffuseColor.rgb *= mix(vec3(.28, .3, .26), mix(vec3(1.), vec3(1.45, 1.25, 1.), smoothstep(.6, 1., vH)), smoothstep(0., .75, vH));')   // dark at the root, bleached tips
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH, vDead;')
+          .replace('#include <map_fragment>', `diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${[0.3, 0.245, 0.15]}) , vDead * .8);
+            diffuseColor.rgb *= mix(vec3(.34, .33, .28), mix(vec3(1.), vec3(1.45, 1.25, 1.), smoothstep(.6, 1., vH)), smoothstep(0., .75, vH)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${dirt.fine}) * .8, .4 * (1. - smoothstep(.1, .8, vH)));`)   // road dust and shade at the root, bleached tips, dead stalks between
           .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal), nonPerturbedNormal = normal; float faceDirection = 1.;');   // both sides of a blade take the light of the ground it stands on
       };
-      grass.customProgramCacheKey = () => 'road-turf';
+      grass.customProgramCacheKey = () => 'road-turf2' + world.biome;
       this.all.push(this.tufts = new THREE.InstancedMesh(tuft(), grass, WIN * TURF));
     }
     for (const o of this.all) {
@@ -337,7 +339,8 @@ class RoadBits {
       let u = a < 0.5 ? Math.sign(b - 0.5) * (hw - 0.75 + c * 1.05) : a < 0.7 ? (b - 0.5) * 1.1 + lineOff(n * DS) : (b * 2 - 1) * (hw + 0.2);
       if (r.surf[n] === 1) u = Math.sign(b - 0.5) * (hw - 0.2 + c * 0.45);   // tarmac: chippings at the edge only
       const pr = prof(this.P, u, n * DS + e * DS, hw); if (pr.r1 > 0.5 && a >= 0.5 && c > 0.25) continue;   // the lanes are swept by the tyres, a few small ones lie there
-      const rad = B.s[0] + (B.s[1] - B.s[0]) * g * g * (pr.r1 > 0.5 ? 0.4 : 1), sy = rad * B.f * (0.8 + 0.4 * c), y = this.y(n, u, e, hw) - sy * BURY;
+      const rad = (B.s[0] + (B.s[1] - B.s[0]) * g * g * (pr.r1 > 0.5 ? 0.4 : 1)) * (B.c === 1 && Math.abs(u) > hw - 0.25 ? 1 + 2.2 * e * e : 1),   // clods on the ploughed bank
+        sy = rad * B.f * (0.8 + 0.4 * c), y = this.y(n, u, e, hw) - sy * BURY;
       // rock: greys from dark to pale, some tan, some bluish; snow; wet earth
       const L = B.c === 1 ? 0.9 + 0.1 * t : B.c === 2 ? 0.5 + 0.3 * t : 0.3 + 0.4 * t * t;
       LUM[0] = L * (B.c ? 1 : 1 + 0.14 * w); LUM[1] = L; LUM[2] = L * (B.c ? 1 : 1 - 0.26 * w);

@@ -20,6 +20,7 @@ import { ViewCone, VIEWU, VIEW_GLSL } from './viewcone.js';
 
 const FAR_SLICE = 4096;          // horizon vertices uploaded per frame during a rebuild (~160 KB)
 const farSphere = d => new THREE.Sphere(new THREE.Vector3(d.bs[0], d.bs[1], d.bs[2]), d.bs[3]);
+const FAR_D = 1500;                // m: past the streamed terrain on every profile (view 1100 m on PC); farMaterial
 const RINGS = [75, 260, 620];     // LOD 0 / 1 / 2 boundaries (m); beyond = LOD 3
 const BLK = 4, BN = CHUNK / LOD_STEP[2] + 1;                      // far blocks: 4 x 4 chunks; LOD 2 grid side
 const SLOT_V = BN * BN + 4 * (BN - 1), SLOT_I = (BN - 1) ** 2 * 6 + 4 * (BN - 1) * 12;   // grid + skirt ring (src/gen/chunk.js)
@@ -92,7 +93,11 @@ export class Chunks {
           { vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; vec2 dv = wp.xz - cameraPosition.xz; float d = length(dv), R = viewR(dv); vec2 bd = viewBand(R);
             float o = smoothstep(bd.x, bd.y, d), sink = 6. * (1. - smoothstep(R, R + 150., d)); vFarN = normal;
             transformed.y += aCan * o * ${raise} - sink * (1. - o * clamp(aCan / 3., 0., 1.)); vCan = aCan * o / 16.; }`)
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvRock = aRock; vFarW = (modelMatrix * vec4(transformed, 1.)).xyz;');
+        .replace('#include <project_vertex>', `#include <project_vertex>
+          vRock = aRock; vFarW = (modelMatrix * vec4(transformed, 1.)).xyz;
+          // A 24-bit depth buffer with the near plane at the driver's nose steps by ~100 m at 9 km: far hills cut each other
+          // in blocks. Nothing but this mesh lies past ${FAR_D} m, so from there on it spreads the rest of the range evenly (~15 m).
+          if (gl_Position.w > ${FAR_D}.) gl_Position.z = gl_Position.w * mix(projectionMatrix[3][2] / ${FAR_D}. - projectionMatrix[2][2], 1., min((gl_Position.w - ${FAR_D}.) / ${(this.q.farField * 1.5).toFixed(1)}, .98));`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
           varying vec3 vFarW; varying float vCan, vRock; varying vec3 vFarN;
           ${VIEW_GLSL}${SWARD_GLSL}
@@ -143,7 +148,7 @@ export class Chunks {
           { float cf = clamp(vCan * 2., 0., 1.); reflectedLight.directSpecular *= .05; reflectedLight.indirectSpecular *= .05;
             reflectedLight.directDiffuse *= 1. - .45 * cf; reflectedLight.indirectDiffuse *= 1. - .45 * cf; }   // crowns shade each other (the impostors' darkness)`);
     };
-    m.customProgramCacheKey = () => (fringe ? 'far18f' : 'far18') + (biome === 'snow' || biome === 'desert' ? biome : '');
+    m.customProgramCacheKey = () => (fringe ? 'far18bf' : 'far18b') + (biome === 'snow' || biome === 'desert' ? biome : '');
     return m;
   }
   onFar(d) {

@@ -36,9 +36,4 @@ vec3 swardTone(vec2 p, float ny) {
   return g * (.84 + .32 * swN(p / 19. + 3.));
 }
 vec3 plantTone(vec3 ground) { return mix(ground, uSwP.rgb, uSwP.a); }
-// one plant per grid cell: xy where in the cell, z its size (0: none; plants at the edge of a colony are small, so no
-// plant is ever cut), w its own number. dens 0..1: share of the cells that grow one. JS twin: scrubAt below
-vec3 swH3(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
-vec4 groundBush(vec2 i, float dens) { vec3 h = swH3(i); float e = dens - h.z; return vec4(.25 + .5 * h.xy, step(0., e) * smoothstep(0., .08, e) * (.55 + .75 * fract(h.z * 37.7)), fract(h.z * 91.3)); }
-float scrubDensity(vec2 p) { return smoothstep(.34, .72, swN(p / 70. + 3.) * .7 + swN(p / 19. + 40.) * .3) * .62; }
 `;
