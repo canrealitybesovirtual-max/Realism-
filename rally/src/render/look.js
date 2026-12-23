@@ -156,6 +156,7 @@ function patchChunks(nCascades) {
 			}
 			#pragma unroll_loop_end
 		}
+		sunOpen = sunRem;
 		directLight.color *= ( sunSh + sunRem ) * sunCar;
 		RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
 		}
@@ -170,11 +171,12 @@ function patchChunks(nCascades) {
 	#pragma unroll_loop_end
 	#endif
 #else
+sunOpen = 1.0;
 ${dirBlock}
 #endif
 `;
   C.lights_fragment_begin = C.lights_fragment_begin.slice(0, a) + casc + C.lights_fragment_begin.slice(b);
-  C.lights_pars_begin = `#ifndef SUN_CASCADES\n#define SUN_CASCADES ${nCascades}\n#define SUN_FOCUS 0\n#endif\n` + C.lights_pars_begin;
+  C.lights_pars_begin = `#ifndef SUN_CASCADES\n#define SUN_CASCADES ${nCascades}\n#define SUN_FOCUS 0\n#endif\nfloat sunOpen = 0.0;   // share of the sun no shadow map answers for here (materials.js FAR_SHADE)\n` + C.lights_pars_begin;
   // 2. specular AA: widen roughness by the screen-space variance of the (normal-mapped) normal
   const rOld = 'material.roughness = max( roughnessFactor, 0.0525 );material.roughness += geometryRoughness;';
   if (C.lights_physical_fragment.includes(rOld)) C.lights_physical_fragment = C.lights_physical_fragment.replace(rOld, /* glsl */`
