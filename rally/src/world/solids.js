@@ -29,7 +29,7 @@ const stem = (o, r) => { o.r = Math.max(0.04, r); o.E = o.E0 = STEM_E * r * r * 
 const BUSH = /^(shrub2?|scrub)$/;
 
 // Append the obstacles of n instances (records of IREC floats, src/gen/chunk.js) of one kind to out. lib: its entry in
-// the vegetation library (obst / height / trunkR / small); id(i): the drawn instance, for what can fall over.
+// the vegetation library (height; obst null: a sapling, else trunkR or obst.r 5 cm over it); id(i): the drawn instance, for what can fall over.
 export function addSolids(out, kind, lib, a, n, IREC, ox, oz, id) {
   const S = SHAPE[kind];
   for (let i = 0; i < n; i++) {
@@ -42,7 +42,7 @@ export function addSolids(out, kind, lib, a, n, IREC, ox, oz, id) {
     if (BUSH.test(kind)) { out.push(Object.assign(stem({ t: 0, x, z, y, h: 1.2 * sc, bush: 1, fell: id(i) }, 0.016 * sc), { r: 0.25 * sc })); continue; }
     if (kind === 'deadTree') { out.push(stem({ t: 0, x, z, y, h: 2.4 * sc, fell: id(i) }, 0.03 * sc)); continue; }   // dead, brittle wood
     const H = lib?.height; if (!H) continue;                                                     // ground plants
-    const r = (lib.small ? 0.012 * H : lib.trunkR ?? lib.obst.r - 0.05) * sc, t = { t: 0, x, z, y, r: r + 0.03, h: H * sc };
+    const r = (lib.obst ? lib.trunkR ?? lib.obst.r - 0.05 : 0.012 * H) * sc, t = { t: 0, x, z, y, r: r + 0.03, h: H * sc };
     if (r < STEM_MAX) { t.fell = id(i); stem(t, r); }
     out.push(t);
   }

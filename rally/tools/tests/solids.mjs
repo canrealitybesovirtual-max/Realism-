@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { Vehicle } from '../../src/car/vehicle.js';
 import { makeWorld } from '../../src/gen/world.js';
 import { buildRoad, nearest } from '../../src/gen/road.js';
+import { KIND } from '../../src/gen/chunk.js';
 import { addSolids, SHAPE } from '../../src/world/solids.js';
 globalThis.document ??= { createElement: () => ({ style: {}, getContext: () => null }), baseURI: 'file:///' }; globalThis.location ??= { href: 'file:///', search: '' };
 const { planStage, solids } = await import('../../src/stage/dressing.js');
@@ -27,6 +28,16 @@ const world = makeWorld({ seed: 1977, biome: 'forest', weather: 'clear' }), flat
     ok(`drawn size ${kind}`, out < 0.24 && over < 0.32, `mesh outside ${(out * 100).toFixed(0)} cm, empty inside ${(over * 100).toFixed(0)} cm`);
   }
 }
+// ---- every plant kind the generator can place, with the shipped tree data in the two shapes the libraries give it
+// (src/render/veg.js: no trunkR / small; src/render/lolipop.js: both; a kind without a model: bare). Saplings: obst null
+{
+  const J = f => JSON.parse(fs.readFileSync(new URL('../../assets/veg/' + f, import.meta.url))), entry = t => ({ obst: t.small ? null : { r: t.trunkR + 0.05, h: 30 }, height: t.height }), err = [], thin = {}, n = {};
+  const src = fs.readFileSync(new URL('../../src/render/veg.js', import.meta.url), 'utf8'), T = J('trees.json').trees, L = J('lolipop/manifest.json').trees;
+  const id = Object.fromEntries([...src.match(/TREE_K = \{([^}]*)\}/)[1].matchAll(/(\w+): '(\w+)'/g)].map(m => [m[1], m[2]]));
+  const lib = Object.fromEntries([...Object.entries(id).filter(([, i]) => T[i]).map(([k, i]) => [k, entry(T[i])]), ...Object.entries(L).map(([i, t]) => ['lp' + t.kind[0].toUpperCase() + t.kind.slice(1) + i.replace(/\D/g, ''), { ...entry(t), small: t.small, trunkR: t.trunkR }])]);
+  for (const k of KIND) try { const o = []; addSolids(o, k, lib[k] || { obst: null }, [0, 0, 0, 0, 1, 0, 0, 1, 1], 1, 9, 0, 0, i => ({ i })); n[k] = o.length; if (lib[k] && o[0]?.E) thin[k] = o[0].r; if (o.some(q => !(q.r > 0 && q.h > 0))) err.push(k + ' bad size'); } catch (e) { err.push(`${k}: ${e.message}`); }
+  ok('every plant kind', !err.length && Object.keys(lib).every(k => n[k] === 1) && Object.entries(lib).every(([k, l]) => l.obst || thin[k]), `${KIND.length} kinds, ${Object.keys(lib).length} trees, thin: ${Object.keys(thin).join(' ')} ${err.join('; ')}`);
+}
 // ---- driving into them
 const make = (kind, lib, sc, rot = 0) => { const o = []; addSolids(o, kind, lib, [10, 0.05, 0, rot, sc, 0, 0, 1, 1], 1, 9, 0, 0, i => ({ i })); return o; };
 function drive(obst, kmh, z = 0, throttle = 0, sec = 1.7) {
@@ -35,7 +46,7 @@ function drive(obst, kmh, z = 0, throttle = 0, sec = 1.7) {
   const y0 = v.p.y; let up = 0, back = 0; for (let i = 0; i < sec * 72; i++) { v.in.throttle = throttle; v.update(1 / 72); up = Math.max(up, v.p.y - y0); back = Math.min(back, v.v.x); }
   return { x: v.p.x, v: v.v.x * 3.6, back: back * 3.6, up, fell, dmg: Math.max(...Object.values(v.damage)) };
 }
-const tree = (h, r, small) => make('tree', { height: h, trunkR: r, small }, 1);
+const tree = (h, r, small) => make('tree', { height: h, trunkR: r, obst: small ? null : { r: r + 0.05, h: 30 } }, 1);
 { const a = drive(tree(1.5, 0.02, true), 60); ok('sapling 1.5 m at 60', a.fell === 1 && a.v > 45 && a.dmg < 0.02, `${a.v.toFixed(0)} km/h left, damage ${a.dmg.toFixed(2)}`); }
 { const a = drive(tree(6, 0.066), 60), b = drive(tree(6, 0.066), 10); ok('13 cm stem at 60 / 10', a.fell === 1 && a.v < 52 && a.dmg > 0.02 && !b.fell && b.x < 9, `gives way, ${a.v.toFixed(0)} km/h left, damage ${a.dmg.toFixed(2)} / stops the car`); }
 { const a = drive(tree(14, 0.133), 100); ok('27 cm trunk at 100', !a.fell && a.x < 9 && a.dmg > 0.3, `stops at ${a.x.toFixed(1)} m, damage ${a.dmg.toFixed(2)}`); }
