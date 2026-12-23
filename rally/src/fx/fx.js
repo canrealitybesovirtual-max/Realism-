@@ -14,9 +14,12 @@ import { GRAV } from '../car/vehicle.js';
 // tyre groove depth (m) and rim height factor per surface (soft ground pushes material out beside the tyre)
 const TRACK = { gravel: [0.024, 0.5], sand: [0.035, 1], mud: [0.045, 1], snow: [0.032, 0.9], ice: [0.004, 0], asphalt: [0, 0], grass: [0.02, 0.6] };
 // how strongly a rolling tyre marks each loose surface (sliding adds to it)
-const MARK = { gravel: 0.5, sand: 0.62, mud: 0.85, snow: 0.95, grass: 0.35 };
+const MARK = { gravel: 0.5, sand: 0.62, mud: 0.65, snow: 0.95, grass: 0.35 };
 const COL = { gravel: [0.42, 0.38, 0.33], sand: [0.72, 0.52, 0.36], mud: [0.25, 0.19, 0.13], snow: [0.92, 0.94, 0.98], ice: [0.85, 0.9, 0.95], asphalt: [0.5, 0.5, 0.5], grass: [0.3, 0.34, 0.2] };
 let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;   // effects only (not world gen)
+
+// the sun's share of the light on flat open ground: 0 under a closed sky, about .8 on a clear day
+const sunShare = () => { const A = LOOK.atmo, s = A ? Math.max(...A.sunE) * Math.max(0, LOOK.sunDir.y) : 1; return s / Math.max(1e-3, s + (A?.skyE || 0)); };
 
 export class Fx {
   constructor(scene, world, road, q) {
@@ -29,7 +32,7 @@ export class Fx {
     this.aSz = new THREE.BufferAttribute(new Float32Array(N), 1).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', this.aPos); g.setAttribute('aCol', this.aCol); g.setAttribute('aSize', this.aSz);
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
-    // aCol is an albedo: lit once per particle by the sky, half the sun (much of a stage is in the trees' shade) and the car
+    // aCol is an albedo as the eye sees it (squared to linear light): lit once per particle by the sky, half the sun (much of a stage is in the trees' shade) and the car
     // lamps, then through the same camera curve as the scene (on Quest and in VR the material does that itself). Each one is
     // a clod of its own shape (seeded by its size), lighter on top, with a hard edge.
     const A = LOOK.atmo, E = A ? (A.skyE + 0.5 * Math.max(...A.sunE) * Math.max(0, A.sunDir.y)) / Math.PI : 0.3, lamps = LAMPS.installed;
@@ -42,7 +45,7 @@ export class Fx {
         void main(){ vec4 mvPosition = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mvPosition;
           float px = aSize * uScale * projectionMatrix[1][1] / max(-mvPosition.z, .05), h = fract(aSize * 7919.) * 6.2832;
           gl_PointSize = max(px, 1.); vR = vec4(cos(h), sin(h), .55 + .45 * fract(aSize * 3571.), 1.5 / max(px, 1.5));
-          vC = vec4(aCol.rgb * (uE ${lamps ? '+ hlIrr(position) * .3' : ''}), aSize > 0. ? aCol.a * min(px * px, 1.) : 0.);   // below a pixel: fainter, not bigger
+          vC = vec4(aCol.rgb * aCol.rgb * (uE ${lamps ? '+ hlIrr(position) * .3' : ''}), aSize > 0. ? aCol.a * min(px * px, 1.) : 0.);   // below a pixel: fainter, not bigger
         #include <fog_vertex>
         }`,
       fragmentShader: `varying vec4 vC; varying vec4 vR;
@@ -73,10 +76,10 @@ export class Fx {
     tg.setAttribute('position', this.tpA); tg.setAttribute('aA', this.taA); tg.setAttribute('aX', this.txA); tg.setAttribute('uv', this.tvA); tg.setIndex(ti); tg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
     const tm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: ROAD_BIAS - 8, fog: false,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcAlphaFactor,
-      uniforms: { tNz: { value: noiseTex() }, uSun: { value: LOOK.sunDir } },
+      uniforms: { tNz: { value: noiseTex() }, uSun: { value: LOOK.sunDir }, uK: { value: sunShare() } },
       vertexShader: `attribute float aA; attribute vec4 aX; varying float vA; varying vec2 vU; varying vec4 vX; varying float vD; varying vec2 vP;
         void main(){ vA = aA; vU = uv; vX = aX; vP = position.xz; vec4 mvPosition = modelViewMatrix * vec4(position,1.); vD = -mvPosition.z; gl_Position = projectionMatrix * mvPosition; }`,
-      fragmentShader: `uniform sampler2D tNz; uniform vec3 uSun; varying float vA; varying vec2 vU; varying vec4 vX; varying float vD; varying vec2 vP;
+      fragmentShader: `uniform sampler2D tNz; uniform vec3 uSun; uniform float uK; varying float vA; varying vec2 vU; varying vec4 vX; varying float vD; varying vec2 vP;
         void main(){
           // across the quad: x = -1..1 over 0.4 m; groove |x| < .55 (the tyre), rims beyond (pushed-out material)
           vec4 n1 = texture2D(tNz, vP * 1.9), n2 = texture2D(tNz, vP * .37);
@@ -85,12 +88,12 @@ export class Fx {
           if (ax < .55) { float q = x / .55; z = -(1. - q * q); dz = 2. * q / .55; }
           else { float r = min((ax - .55) / .35, 1.); z = .35 * sin(3.1416 * r) * soft; dz = sign(x) * 3.1416 * cos(3.1416 * r) * soft * step(r, .999); }
           vec3 n = normalize(vec3(0., 1., 0.) - vec3(vX.x, 0., vX.y) * (dz * depth / .2));
-          float lit = clamp(dot(n, uSun) / max(uSun.y, .15), .6, 1.3);      // relative to flat ground
+          float lit = mix(1., clamp(dot(n, uSun) / max(uSun.y, .15), .6, 1.3), uK);      // relative to flat ground; no lit and shaded walls under a grey sky
           // tread: staggered blocks along the tyre, printed only where the ground took it
           float row = floor(vU.y * 26.), tread = smoothstep(.16, .3, abs(fract(vU.y * 26.) - .5)) * smoothstep(.1, .2, abs(fract(x * 2.6 + .5 * mod(row, 2.)) - .5));
           float floorK = smoothstep(-.3, -.9, z), print = floorK * smoothstep(.35, .75, n2.b * .6 + n1.b * .4) * (1. - smoothstep(6., 18., vD));
           if (soft > .8 && soft < .95) lit = mix(1., min(lit, 1.2), .8);   // snow scatters light into its own shade
-          vec3 g = vec3(lit) * (1. - (soft > .8 ? .42 : .3) * floorK * min(depth / .03, 1.) - .34 * print * (1. - tread) * soft - .12 * floorK * step(soft, .7));   // gravel: the tyre bares darker, damp fines
+          vec3 g = vec3(lit) * (1. - (soft > .8 && soft < .95 ? .42 : .3) * floorK * min(depth / .03, 1.) - .34 * print * (1. - tread) * soft - .12 * floorK * step(soft, .7));   // gravel: the tyre bares darker, damp fines
           g *= mix(vec3(1.), vec3(.84, .9, 1.), floorK * soft * step(.05, depth));   // packed snow: a little blue-grey
           if (depth < .002) g = vec3(1. - .5 * (.5 + .5 * n1.g) * smoothstep(.75, .5, ax));   // tarmac: rubber only
           float k = vA * (1. - smoothstep(25., 70., vD)) * smoothstep(1., .72, ax + (n1.g - .5) * .3) * mix(.35 + .65 * smoothstep(.2, .6, n2.r * .6 + n1.a * .4), 1., smoothstep(.5, .9, soft));
@@ -114,7 +117,7 @@ export class Fx {
   }
   impact(veh, h) {
     const p = h.local.clone().applyQuaternion(veh.q).add(veh.p);
-    for (let i = 0; i < 20 * h.k + 5; i++) this.emit(p.x, p.y, p.z, (rnd() - 0.5) * 6, rnd() * 4, (rnd() - 0.5) * 6, 0.8 + rnd(), 0.05 + rnd() * 0.06, 0.6, 0.62, 0.66, 0.9, 1);
+    for (let i = 0; i < 20 * h.k + 5; i++) this.emit(p.x, p.y, p.z, (rnd() - 0.5) * 6, rnd() * 4, (rnd() - 0.5) * 6, 0.8 + rnd(), 0.05 + rnd() * 0.06, 0.75, 0.77, 0.8, 0.9, 1);
     const c = COL[veh.wheels[0]?.surf] || COL.gravel, snow = veh.wheels[0]?.surf === 'snow' || veh.wheels[0]?.layer > 0.3;   // a cloud of whatever the car hit / ploughed into
     for (let i = 0; i < 3 + 4 * Math.min(1, h.k); i++) this.dust.puff(p.x + (rnd() - 0.5), p.y + 0.2, p.z + (rnd() - 0.5), veh.v.x * 0.3 + (rnd() - 0.5) * 3, 0.5 + rnd() * 1.5, veh.v.z * 0.3 + (rnd() - 0.5) * 3, 0.9 + rnd() * 0.6, 4 + rnd() * 3, snow ? 0.9 : c[0] * 1.25, snow ? 0.92 : c[1] * 1.25, snow ? 0.96 : c[2] * 1.25, veh.cst?.water > 0.3 && !snow ? 0.2 : 0.5, 2.5);
   }
@@ -126,16 +129,16 @@ export class Fx {
       if (!wh.contact) { this.endTrack(wh.i); continue; }
       const s = wh.layer > 0.3 ? 'snow' : wh.surf, c = COL[s] || COL.gravel, loose = s === 'gravel' || s === 'sand' || s === 'mud' || s === 'snow' || s === 'grass';
       const slip = wh.slipV, cp = wh.cp;
-      // rate: loose surfaces throw stuff whenever the tyre moves; sliding throws much more
-      let n = (loose ? sp * 0.12 + slip * 0.9 : slip > 2 ? slip * 0.4 : 0) * dt * 30;
+      // rate: loose surfaces throw stuff whenever the tyre moves; sliding throws much more. Mostly specks, a few big pieces (the cubes below)
+      let n = (loose ? (sp * 0.12 + slip * 0.9) * (s === 'mud' ? 2 : 1.4) : slip > 2 ? slip * 0.4 : 0) * dt * 30;
       if (wet > 0.1 && !loose) n += sp * 0.15 * wet * dt * 30;
       for (let k = 0; k < n; k++) {
         if (rnd() > Math.min(1, n - k)) break;
         const vx = veh.v.x * 0.4 + (rnd() - 0.5) * 2, vz = veh.v.z * 0.4 + (rnd() - 0.5) * 2, up = 0.8 + rnd() * 2.2 + slip * 0.2;
-        if (wet > 0.1 && !loose) { this.emit(cp.x, cp.y + 0.05, cp.z, vx * 1.2, up * 0.8, vz * 1.2, 0.4 + rnd() * 0.3, 0.02, 0.55, 0.58, 0.6, 0.8, 1); continue; }   // droplets (the mist is a dust puff below)
-        const stone = rnd() < 0.35 && s !== 'snow';
-        if (stone) this.emit(cp.x, cp.y + 0.05, cp.z, vx * 1.3 - veh.v.x * 0.6, up, vz * 1.3 - veh.v.z * 0.6, 0.7 + rnd() * 0.5, 0.012 + 0.045 * rnd() ** 2, c[0] * 0.8, c[1] * 0.8, c[2] * 0.8, 1, 1);
-        else this.emit(cp.x, cp.y + 0.08, cp.z, vx * 1.1 - veh.v.x * 0.3, up * 0.9, vz * 1.1 - veh.v.z * 0.3, 0.6 + rnd() * 0.5, 0.012 + (s === 'mud' ? 0.11 : s === 'snow' ? 0.09 : 0.05) * rnd() ** 3, c[0] * 0.9, c[1] * 0.9, c[2] * 0.9, 1, 1);   // roost: clods / snow lumps / grit (the cloud is src/fx/dust.js)
+        if (wet > 0.1 && !loose) { this.emit(cp.x, cp.y + 0.05, cp.z, vx * 1.2, up * 0.8, vz * 1.2, 0.4 + rnd() * 0.3, 0.02, 0.8, 0.83, 0.85, 0.8, 1); continue; }   // droplets (the mist is a dust puff below)
+        const stone = rnd() < (s === 'mud' ? 0.1 : 0.35) && s !== 'snow';
+        if (stone) this.emit(cp.x, cp.y + 0.05, cp.z, vx * 1.3 - veh.v.x * 0.6, up, vz * 1.3 - veh.v.z * 0.6, 0.7 + rnd() * 0.5, 0.008 + 0.045 * rnd() ** 3, c[0] * 0.8, c[1] * 0.8, c[2] * 0.8, 1, 1);
+        else this.emit(cp.x, cp.y + 0.08, cp.z, vx * 1.1 - veh.v.x * 0.3, up * 0.9, vz * 1.1 - veh.v.z * 0.3, 0.6 + rnd() * 0.5, 0.012 + (s === 'mud' ? 0.08 : s === 'snow' ? 0.09 : 0.05) * rnd() ** 3, c[0] * 0.9, c[1] * 0.9, c[2] * 0.9, 1, 1);   // roost: clods / snow lumps / grit (the cloud is src/fx/dust.js)
       }
       // dust plume: dry loose ground behind a moving car, rear wheels most (the classic rally cloud that hangs
       // over the road); snow: a lighter, short-lived powder cloud. Puffs per second by speed and slip.
@@ -155,13 +158,13 @@ export class Fx {
         let acc = this.dAcc[wh.i] + (sp * 0.6 + slip) * W * (wh.front ? 0.4 : 1) * (this.quest ? 0.55 : 1) * dt;
         while (acc >= 1) { acc -= 1;
           this.dust.puff(cp.x, cp.y + 0.15 + rnd() * 0.25, cp.z, veh.v.x * 0.5 + (rnd() - 0.5) * 2, 0.7 + rnd() * 1.1, veh.v.z * 0.5 + (rnd() - 0.5) * 2, 0.35 + rnd() * 0.35, (loose ? 0.7 : 1.3) + rnd() * 0.8,
-            g ? c[0] * g : 0.82, g ? c[1] * g : 0.85, g ? c[2] * g : 0.88, (loose ? 0.42 : 0.34) * Math.min(1, sp / 22), loose ? 1.8 : 2.6); }
+            g ? c[0] * g : 0.82, g ? c[1] * g : 0.85, g ? c[2] * g : 0.88, (loose ? 0.55 : 0.34) * Math.min(1, sp / (loose ? 15 : 22)), loose ? 1.8 : 2.6); }
         this.dAcc[wh.i] = acc;
       }
       // standing water (grip.js puddles, the same spots the road shader draws): a sheet thrown out to the wheel's side
       if (wh.puddle > 0.15 && sp > 4) {
         const side = wh.left ? 1 : -1, ox = wh.el.x * side, oz = wh.el.z * side, k = wh.puddle * Math.min(1, sp / 20), out = 1.5 + sp * 0.16, nd = k * dt * (this.quest ? 260 : 480);
-        for (let j = 0; j < nd; j++) { if (rnd() > nd - j) break; const u = out * (0.5 + rnd() * 0.7); this.emit(cp.x, cp.y + 0.05, cp.z, veh.v.x * 0.5 + ox * u, 1 + rnd() * (1 + sp * 0.1), veh.v.z * 0.5 + oz * u, 0.5 + rnd() * 0.4, 0.03 + rnd() * 0.02, 0.6, 0.63, 0.65, 0.85, 1); }
+        for (let j = 0; j < nd; j++) { if (rnd() > nd - j) break; const u = out * (0.5 + rnd() * 0.7); this.emit(cp.x, cp.y + 0.05, cp.z, veh.v.x * 0.5 + ox * u, 1 + rnd() * (1 + sp * 0.1), veh.v.z * 0.5 + oz * u, 0.5 + rnd() * 0.4, 0.03 + rnd() * 0.02, 0.8, 0.83, 0.85, 0.85, 1); }
         if (rnd() < k * dt * 22) this.dust.puff(cp.x + ox * 0.4, cp.y + 0.3, cp.z + oz * 0.4, veh.v.x * 0.45 + ox * out * 0.6, 1 + sp * 0.05, veh.v.z * 0.45 + oz * out * 0.6, 0.5 + rnd() * 0.4, 0.9 + rnd() * 0.5, 0.84, 0.86, 0.88, 0.4 * k, 2.4);
       }
       // tracks: soft surfaces always, hard ones when sliding
@@ -322,7 +325,7 @@ class RoadBits {
     this.ring = WIN * this.per; this.lipOn = 0; this.lipAt = new THREE.Vector3(0, -1e9, 0);
     const M = this.ring + LIP * 4, mesh = this.mesh = new THREE.InstancedMesh(ball(quest ? new THREE.OctahedronGeometry(1, 1) : new THREE.IcosahedronGeometry(1, 1)), stone, M);
     // shade: a soft dark footprint under each stone, drawn out away from the sun (a multiplier on the road)
-    const A = LOOK.atmo, sunH = A ? Math.max(...A.sunE) * Math.max(0, LOOK.sunDir.y) : 1, sk = sunH / Math.max(1e-3, sunH + (A?.skyE || 0));
+    const sk = sunShare();
     const shade = this.shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: ROAD_BIAS - 2, fog: false,
       blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, uniforms: { uSun: { value: LOOK.sunDir }, uK: { value: sk }, uTint: { value: B.c === 1 ? new THREE.Vector3(0.7, 0.75, 0.83) : new THREE.Vector3(0.55, 0.53, 0.5) } },
       vertexShader: `uniform vec3 uSun; uniform float uK; varying vec2 vQ; varying float vK;

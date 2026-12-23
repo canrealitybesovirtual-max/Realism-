@@ -483,8 +483,8 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
         else {
           float side = smoothstep(.7, .86, abs(h.x)), wh = length(vec2(abs(h.z) - 1.24, h.y - .32));
           c = mix(c, vec3(mix(.3, .015, smoothstep(.18 - e, .2 + e, wh))), side * smoothstep(.36 + e, .32 - e * .5, wh));
-          float lamp = smoothstep(.42 - e, .5 + e, abs(h.x)) * smoothstep(.13 + e, .1, abs(h.y - .73));
-          c = mix(c, h.z < 0. ? vec3(.5, .02, .01) : vec3(.5), lamp * smoothstep(1.6, 1.85, abs(h.z)));
+          float lamp = smoothstep(.54 - e, .58 + e, abs(h.x)) * smoothstep(.08 + e, .07 - e, abs(h.y - .76));
+          c = mix(c, h.z < 0. ? vec3(.26, .02, .015) : vec3(.4), lamp * smoothstep(1.7, 1.84, abs(h.z)));
         }
         L = mix(L, c * uGroundE * mix(.5, 1.1, smoothstep(.2, 1.4, h.y)), max(a.x, b.x));
       }
@@ -628,8 +628,12 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           { float px = length(du1) + length(du2);
             float thr = mix(1.02, .4, loose * ${'KIND_LOOSE'}) - (nB.b - .5) * .28 - max(eg + .45, 0.) * .25, sl = smoothstep(thr - .07, thr + .05, hS) * (1. - asph) * (1. - smoothstep(35., 60., dist));
             LS = LS / (1. + .9 * LS); stoneC = mix(vec3(LS), cl / (1. + .9 * LS), .55) * uStone * (.92 + .3 * nC.a);   // the scan's palest faces read as melted wax: hold them back
+            #if KIND <= 1
+            // broken stone, not wax: enlarged like this the scan is blurred, so the finer scan under it lends its grain and its bumps, and the slopes break into a few flat facets
+            { vec2 k = nC.rg * 1.4; nl = mix(nl, (floor(nl * 3.2 + k) + .5 - k) / 3.2, .4 * (1. - smoothstep(6., 14., dist))) + na * .32; stoneC *= .66 + 1.35 * min(LA, .5); }
+            #endif
             float ring = smoothstep(thr - .4, thr - .06, hS) * (1. - sl) * (1. - asph) * (1. - smoothstep(10., 30., dist));   // the seat of a stone: dark, damp fines around it
-            alb = mix(alb * (1. - .4 * ring), mix(stoneC, fine, KIND_COAT + .3 * smoothstep(.35, .7, nC.g)), sl); nT = mix(nT, nl * 1.25, sl); rough = mix(rough, .84, sl); hgtT = mix(hgtT, hS, sl); }
+            alb = mix(alb * (1. - .4 * ring - .18 * ring * smoothstep(thr - .2, thr - .09, hS)), mix(stoneC, fine, KIND_COAT + .3 * smoothstep(.35, .7, nC.g)), sl); nT = mix(nT, nl * 1.25, sl); rough = mix(rough, .84, sl); hgtT = mix(hgtT, hS, sl); }
           // damp: darker, browner, a little smoother, where water stays (patches, the pressed lanes, under the edge)
           { float dm = smoothstep(.62, .95, nA.b * .55 + nB.a * .35 + nC.g * .1 + comp * .08 + smoothstep(-.6, 0., eg) * .12) * (1. - asph) * ${'KIND_DAMP'};
             alb *= mix(vec3(1.), vec3(.6, .575, .55), dm); rough -= .1 * dm; }
@@ -754,7 +758,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           if (eg > 0. && hS < .52 + eg * 1.1) discard;
           #endif
         }`
-          .replaceAll('KIND_LOOSE', k === 'sand' ? '.62' : k === 'mud' ? '.22' : '.92').replaceAll('KIND_COAT', k === 'mud' ? '.62' : '.2').replaceAll('KIND_DAMP', k === 'sand' ? '.35' : '1.').replaceAll('KIND_MUD', k === 'mud' ? '1.' : '0.')
+          .replaceAll('KIND_LOOSE', k === 'sand' ? '.62' : k === 'mud' ? '.22' : '.92').replaceAll('KIND_COAT', k === 'mud' ? '.62' : '.28').replaceAll('KIND_DAMP', k === 'sand' ? '.35' : '1.').replaceAll('KIND_MUD', k === 'mud' ? '1.' : '0.')
           .replaceAll('KIND_SNOW', k === 'snow' ? '1.' : '0.').replaceAll('MUDTEX', k === 'gravel' ? 'tB' : 'tS'),
         roughnessmap_fragment: 'float roughnessFactor = gRough;',
         normal_fragment_maps: 'normal = normalize((viewMatrix * vec4(gNW, 0.)).xyz);',
@@ -789,7 +793,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vSunSh = 1. - occ * .85 * kD;
         } }`);
   };
-  m.customProgramCacheKey = () => 'road9' + k + (lo ? 'q' : 'p');
+  m.customProgramCacheKey = () => 'road11' + k + (lo ? 'q' : 'p');
   return m;
 }
 
