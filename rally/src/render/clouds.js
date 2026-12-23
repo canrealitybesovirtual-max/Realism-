@@ -117,7 +117,7 @@ export function bakeClouds(renderer, o) {
   const K = Math.max(1e-9, o.ovW > 0 ? 0 : Math.max(...o.sunE) * 0.75, Math.max(...o.ovL) * o.ovW * (1 + o.ovGlow) * 1.4);
   const rt = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false, colorSpace: THREE.SRGBColorSpace, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping });
   // overcast: the low cloud's key light is the deck above it, a little from the hidden sun's side
-  const key = o.ovW > 0 ? new THREE.Vector3(o.sunDir.x * 0.7, 1, o.sunDir.z * 0.7).normalize() : o.sunDir, keyE = o.ovW > 0 ? o.ovL.map(x => x * 2.2) : o.sunE, amb = o.ovW > 0 ? o.ovL.map((x, k) => x * [0.4, 0.4, 0.44][k]) : o.amb;
+  const key = o.ovW > 0 ? new THREE.Vector3(o.sunDir.x * 0.7, 1, o.sunDir.z * 0.7).normalize() : o.sunDir, keyE = o.ovW > 0 ? o.ovL.map(x => x * 1.4) : o.sunE, amb = o.ovW > 0 ? o.ovL.map((x, k) => x * [0.24, 0.245, 0.27][k]) : o.amb;
   const m = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, defines: { STEPS: o.lo ? 36 : 52 },
     uniforms: { uN: { value: noiseVolume() }, uSun: { value: o.sunDir }, uKey: { value: key }, uKeyE: { value: V(keyE) }, uAmb: { value: V(amb) }, uGnd: { value: V(o.gnd) }, uOvL: { value: V(o.ovL) }, uK: { value: K },
       uOff: { value: new THREE.Vector2(o.seed * 91000, (o.seed * 7.31 % 1) * 91000) }, uCover: { value: o.cover }, uCirrus: { value: o.cirrus }, uBase: { value: o.base }, uLow: { value: o.low }, uOvW: { value: o.ovW }, uOvGlow: { value: o.ovGlow }, uOvK: { value: o.ovK } },
