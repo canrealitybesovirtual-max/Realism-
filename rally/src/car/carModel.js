@@ -1,7 +1,8 @@
 // Rally car model: GLB built by tools/build_cars.mjs (assets/cars/<id>.glb + <id>.json), driven by the
 // vehicle state. Car frame: x = left, y = up, z = forward, origin at the centre of gravity (veh.p).
 //   fabia    Skoda Fabia R5 by SenturyUK (CC-BY-4.0): exterior and its own full cockpit (dash, wheel,
-//            seats, harnesses, roll cage, door cards), Skoda Motorsport livery.  (default)
+//            seats, harnesses, roll cage, door cards); livery repainted without lettering (tools/build_livery.py), an
+//            invented team's vinyl on it (decals.js).  (default)
 //   rallycar "Rally Car" by SpatialNeglect (CC-BY-NC-4.0: NON-COMMERCIAL, development only), with driver.
 // Wheels spin / steer / follow the suspension, the steering wheel turns with the rack, the dash displays
 // (shift lights, gear, LCD) are live canvases, clear-coat paint with a dirt layer that builds up with the
@@ -165,7 +166,8 @@ vec4 dropsAt(vec2 q, float amount, float vertical) {
 const GRIME = {
   // clear-coated livery / black plastic and lamps. Paint white is ~0.54, not paper: the texture's 0.93 leaves no room for form.
   // The livery texture has 4 mm to the pixel; vinyl is cut with a knife: where it is magnified each pixel is pushed to the
-  // nearer of the two colours around it, which turns the blurred border into a clean edge (five taps, close up only)
+  // nearer of the two colours around it, which turns the blurred border into a clean edge (five taps, close up only; the map
+  // holds the exact coverage in the border's pixels, tools/build_livery.py, so that edge is a straight line)
   paint: `
     #ifdef USE_MAP
     { vec2 ts = vec2(textureSize(map, 0)), fw = fwidth(vMapUv) * ts; float tp = max(fw.x, fw.y);

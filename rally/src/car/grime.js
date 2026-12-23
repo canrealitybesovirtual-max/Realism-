@@ -116,7 +116,7 @@ float bodyGrime(vec3 p, vec3 n, float dirt) {
   float film = 1. - exp(-3.2 * a);
   film += .7 * film * (1. - film) * (g.x - .5) * (1. - far);   // it is made of droplets
   float spray = cover(g.x, .38 * sqrt(a) * (1. - film) - .02, mix(.05, .5, far)) * .75;
-  float h = packs(p, n) * smoothstep(.02, .45, dirt) * (.65 + .7 * air) + ((g.y - .5) * .4 + (g.z - .5) * .15) * (1. - .7 * far) - .14 * (1. - snow);
+  float h = -1.; if (p.y < .82) h = packs(p, n) * smoothstep(.02, .45, dirt) * (.65 + .7 * air) + ((g.y - .5) * .4 + (g.z - .5) * .15) * (1. - .7 * far) - .14 * (1. - snow);   // (nothing packs above the arches)
   float cake = smoothstep(.3, .62, h);
   vec2 dh = vec2(dFdx(h), dFdy(h)), dy = vec2(dFdx(p.y), dFdy(p.y));
   float slope = clamp(dot(dh, dy) / max(dot(dy, dy), 1e-8) * .01, -.35, .35) * cake * (1. - far);

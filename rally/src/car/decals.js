@@ -58,10 +58,12 @@ function sheet() {
   text(`${CREW[0].slice(3)}  /  ${CREW[1].slice(3)}`, 760, 310, 46, '#ffffff', COND, 700, 'center', 500); text(NUM, 584, 404, 118, '#e3f22a', FONT, 900, 'center', 150);
   for (const [px, py, w, h, s] of [[4, 442, 496, 36, 'FJELLGRIP  RALLY TYRES'], [504, 468, 516, 38, 'NORDSKOG MOTOR CLUB']]) { plate(px, py, w, h, 6, '#111213'); mark(px + 14, py + 8, h - 16, '#f2c40f', '#ffffff'); text(s, px + w / 2 + 18, py + h / 2 + 1, h * .66, '#f4f4f1', FONT, 900, 'center', w - 90); }
   // the sponsors' vinyl: cut letters, no plate. A troll's mountain with a slash of road through it stands before the name
-  const peak = (px, py, s, col) => { x.fillStyle = col; for (const q of [[0, 1, .42, 0, .6, .42, .3, 1], [.42, 1, .66, .52, .78, .3, 1.16, 1]]) { x.beginPath(); for (let i = 0; i < 8; i += 2) x.lineTo(px + q[i] * s, py + q[i + 1] * s); x.fill(); } };
+  const peak = (px, py, s, col, line) => { x.fillStyle = col; x.strokeStyle = line; for (const q of [[0, 1, .42, 0, .6, .42, .3, 1], [.42, 1, .66, .52, .78, .3, 1.16, 1]]) { x.beginPath(); for (let i = 0; i < 8; i += 2) x.lineTo(px + q[i] * s, py + q[i + 1] * s); x.closePath(); x.stroke(); x.fill(); } };
   const film = (px, py, w, h, col) => { x.clearRect(px, py, w, h); x.fillStyle = col; x.fillRect(px, py, w, h); };
-  film(0, 516, 1024, 160, 'rgba(255,255,255,.012)'); peak(10, 534, 118, '#f4f4f1'); text('TROLLDRIV', 586, 600, 146, '#f4f4f1', FONT, 'italic 900', 'center', 850);
-  film(0, 684, 640, 100, 'rgba(18,18,19,.012)'); peak(6, 696, 74, '#141516'); text('TROLLDRIV', 366, 737, 92, '#141516', FONT, 'italic 900', 'center', 536);
+  // (a thin keyline in the other tone: the car can be painted any colour in the garage, white and black included)
+  const name = (px, py, size, max, sx, sy, s, col, line) => { x.strokeStyle = line; x.lineJoin = 'round'; x.lineWidth = size * .045; x.font = `italic 900 ${size}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.strokeText('TROLLDRIV', px, py, max); peak(sx, sy, s, col, line); text('TROLLDRIV', px, py, size, col, FONT, 'italic 900', 'center', max); };
+  film(0, 516, 1024, 160, 'rgba(18,18,19,.012)'); name(586, 600, 146, 850, 10, 534, 118, '#f4f4f1', '#141516');
+  film(0, 684, 640, 100, 'rgba(255,255,255,.012)'); name(366, 737, 92, 536, 6, 696, 74, '#141516', '#f4f4f1');
   film(648, 684, 376, 54, 'rgba(255,255,255,.012)'); x.fillStyle = '#f2c40f'; x.beginPath(); x.arc(674, 711, 20, 0, 7); x.fill(); x.fillStyle = '#141516'; for (const dy of [-9, 0, 9]) x.fillRect(674, 709.5 + dy, 22, 3); text('NORDGLØD', 816, 713, 41, '#f4f4f1', FONT, 900, 'center', 230); text('LAMPS', 976, 714, 26, '#f2c40f', COND, 700, 'center', 80);
   film(648, 742, 376, 54, 'rgba(255,255,255,.012)'); text('RALLY TEAM', 836, 770, 44, '#f4f4f1', FONT, 'italic 900', 'center', 350);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
