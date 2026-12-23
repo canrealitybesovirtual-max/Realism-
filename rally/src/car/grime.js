@@ -70,7 +70,7 @@ float cover(float v, float a, float e) { return smoothstep(1. - a - e, 1. - a + 
 
 // Where the dirt lands on the body (car's model frame, ground at y 0, wheels at |z| 1.24): the wheels throw it back
 // and up in fans that climb along the flanks; the wake lays it on the tail up to the wing; arches' lips, sills and the
-// lower bumpers get the spray of the road; the bonnet, the roof and the glass line stay nearly clean.
+// lower bumpers get the spray of the road; the bonnet, the roof and the glass line only get the dust that settles.
 export const BODY_GRIME_GLSL = /* glsl */`
 float grimeClod;
 float thrown(vec3 p) {
@@ -99,6 +99,7 @@ float bodyGrime(vec3 p, vec3 n, float dirt) {
   float a = min(dirt * (thrown(p) * (.45 + 1.1 * streak) + .025 + .07 * max(n.y, 0.)), 1.1);
   float snow = smoothstep(1.2, 1.5, uDirtW); if (snow > 0.) a = min(a + snow * packed(p, n) * smoothstep(.05, .4, dirt) * (.55 + .9 * streak), 1.15);
   float film = min(a * (.35 + .8 * g.z), 1.); film *= film * 1.15 / (film + .3);   // slow to start: a washed car shows spots before it greys over
+  film = max(film, dirt * .3 * max(n.y, 0.) * n.y * (.3 + g.z) * (.5 + streak));   // dust settles on the bonnet and the roof
   float clod = cover(g.y + (g.x - .5) * .14, a * 1.1 - .12, mix(.05, .5, smoothstep(1., 5., grimePx)));
   float spray = cover(g.x, sqrt(a) * .5 - .09, mix(.06, .5, smoothstep(.8, 3., grimePx)));
   grimeClod = clod * (.72 + .28 * smoothstep(0., .3, g.y - 1. + a));   // a lump is thinner, greyer at its rim

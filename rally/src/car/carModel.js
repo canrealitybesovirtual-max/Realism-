@@ -227,7 +227,7 @@ function addDirt(mat, U, kind, M) {
     if (!wheel) sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n { float w = 1. - .22 * carW * (1. - dirtM); reflectedLight.indirectDiffuse *= w * (1. + .55 * carBead); reflectedLight.directDiffuse *= w * (1. + .3 * carBead); }');
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'cardirt6' + kind;
+  mat.customProgramCacheKey = () => 'cardirt7' + kind;
 }
 // ---- glass: what a real pane does. Light through it is tinted by the plastic (rally cars: polycarbonate, the rear ones
 // filmed darker), and both its faces mirror the surroundings by Fresnel: ~8 % looking straight in, everything at
@@ -255,8 +255,11 @@ function glassDirt(mat, U) {
           vec4 g = grimeAt(p * 1.5, gn);
           float swept = screen * smoothstep(.79, .75, r + (g.z - .5) * .03) * smoothstep(.1, .16, r) * smoothstep(.0, .05, w.y - .04);
           float edge = screen * smoothstep(.72, .79, r) * (1. - smoothstep(.79, .85, r)) * smoothstep(.0, .06, w.y - .04);   // the rim of muck the blade pushes out
-          // how dirty: the unwiped screen, the tail pane, the side panes low down and toward the back; lamp covers little
-          float a = (uDirt + .06 * rear) * mix(mix(.2 + .45 * (1. - smoothstep(.9, 1.2, p.y)) + .3 * back, 1.15, rear), mix(1. + .9 * edge, .05, swept), screen) * (1. - .6 * lamp);
+          vec3 ce = (uCarInv * vec4(cameraPosition, 1.)).xyz;   // eye inside the cabin: the glass's inner shell faces it
+          gInner = step(abs(ce.x), .78) * step(.35, ce.y) * step(ce.y, 1.4) * step(-1.6, ce.z) * step(ce.z, 1.15);
+          // how dirty: the unwiped screen, the tail pane, the side panes low down and toward the back; lamp covers little. The
+          // swept arc keeps a haze that only shows from outside, against the dark cabin
+          float a = (uDirt + .06 * rear) * mix(mix(.2 + .45 * (1. - smoothstep(.9, 1.2, p.y)) + .3 * back, 1.15, rear), mix(1. + .9 * edge, .27 - .22 * gInner, swept), screen) * (1. - .6 * lamp);
           float film = a * (.3 + .5 * g.z), spots = cover(g.x, a * .5 - .01, mix(.12, .5, smoothstep(.6, 2.5, grimePx)));
           gDirt = clamp(film + spots * (.35 + .3 * g.z) * (1. - film), 0., .85);
           // rain: drops land on the glass (more the longer since the blade passed; stretched up by the airflow at speed),
@@ -276,11 +279,9 @@ function glassDirt(mat, U) {
             float da = ang - th; blade = screen * step(.15, r) * step(r, .79) * step(0., cos(da)) * (1. - smoothstep(.006, .012, abs(sin(da)) * r));
           }
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), gDrop * (1. - smoothstep(0., .35, gDropC)) * .8);
-          vec3 ce = (uCarInv * vec4(cameraPosition, 1.)).xyz;   // eye inside the cabin: the glass's inner shell faces it
-          gInner = step(abs(ce.x), .78) * step(.35, ce.y) * step(ce.y, 1.4) * step(-1.6, ce.z) * step(ce.z, 1.15);
           // (seen from outside the cabin behind the pane is darker than any daylight scene: more of it is lost in the tint)
           float tint = mix(mix(mix(.34, .66, back), .58, rear), .1, max(screen, lamp)) * (1. - gInner * .78);
-          tint = mix(max(tint, mix(mix(mix(.58, .8, back), .86, rear), .42, screen) * (1. - lamp)), tint, gInner);
+          tint = mix(max(tint, mix(mix(mix(.58, .8, back), .86, rear), .48, screen) * (1. - lamp)), tint, gInner);
           // the sliding vent: two rails and the clear moulded scoop standing in from the glass
           gVent = step(.58, ax) * step(-.068, p.z) * step(p.z, .331) * step(.4, abs(gn.x) + abs(gn.y)) * (1. - screen);
           gFrame = gVent * max(step(abs(p.y - 1.063), .0105), step(abs(p.y - 1.1595), .0105)) * FRAME_A;   // smoked plastic, not a black bar
@@ -310,7 +311,7 @@ function glassDirt(mat, U) {
         #include <opaque_fragment>`);
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'glassdirt10';
+  mat.customProgramCacheKey = () => 'glassdirt11';
 }
 // ---- brake discs glow when hot: per-wheel temperature (instance attribute aHeat, C above ambient) drives a
 // blackbody-like emission on the friction ring (not the hat): dull red from ~550 C, orange-yellow toward 900 C.
