@@ -4,10 +4,11 @@ import { genChunk } from './chunk.js';
 import { height } from './terrain.js';
 import { standCanopy } from './chunk.js';
 import { hash } from './rng.js';
-let world = null, road = null;
+import { chunkShade } from './treeshade.js';
+let world = null, road = null, sun = null;
 self.onmessage = e => {
   const m = e.data;
-  if (m.type === 'init') { world = m.world; const t = performance.now(); road = buildRoad(world); self.postMessage({ type: 'ready', ms: performance.now() - t }); return; }
+  if (m.type === 'init') { world = m.world; sun = m.sun; const t = performance.now(); road = buildRoad(world); self.postMessage({ type: 'ready', ms: performance.now() - t }); return; }
   if (m.type === 'far') {      // horizon terrain: coarse grid, distant forest raised into a canopy silhouette
     const t = performance.now(), n = m.res + 1, step = m.size / m.res;
     const pos = new Float32Array(n * n * 3), can = new Float32Array(n * n), col = new Float32Array(n * n), idx = new Uint32Array(m.res * m.res * 6), info = {};
@@ -57,13 +58,14 @@ self.onmessage = e => {
     // spheres and the road ribbon's vertex normals
     c.terrain.bs = sphere(c.terrain.pos);
     if (c.road) { c.road.bs = sphere(c.road.pos); c.road.nor = normals(c.road.pos, c.road.idx); }
+    c.shade = sun ? chunkShade(c.trees, m.cx, m.cz, sun) : null; delete c.trees;
     c.ms = performance.now() - t;
     const tr = [c.terrain.pos.buffer, c.terrain.nor.buffer, c.terrain.mat.buffer, c.terrain.aux.buffer, c.terrain.idx.buffer];
     if (c.road) tr.push(c.road.pos.buffer, c.road.uv.buffer, c.road.sf.buffer, c.road.idx.buffer);
     for (const v of c.veg) if (v) tr.push(v.buffer);
     // subarray views share one buffer: copy terrain arrays to their own buffers before transfer
     for (const k of ['pos', 'nor', 'mat', 'aux']) c.terrain[k] = c.terrain[k].slice();
-    self.postMessage(c, [...new Set([c.terrain.pos.buffer, c.terrain.nor.buffer, c.terrain.mat.buffer, c.terrain.aux.buffer, c.terrain.idx.buffer, ...(c.road ? Object.values(c.road).filter(a => a?.buffer).map(a => a.buffer) : []), ...c.veg.filter(Boolean).map(v => v.buffer)])]);
+    self.postMessage(c, [...new Set([c.terrain.pos.buffer, c.terrain.nor.buffer, c.terrain.mat.buffer, c.terrain.aux.buffer, c.terrain.idx.buffer, ...(c.road ? Object.values(c.road).filter(a => a?.buffer).map(a => a.buffer) : []), ...c.veg.filter(Boolean).map(v => v.buffer), ...(c.shade ? [c.shade.buffer] : [])])]);
   }
 };
 // bounding sphere [cx, cy, cz, r]: box centre, farthest vertex

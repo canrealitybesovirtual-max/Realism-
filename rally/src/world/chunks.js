@@ -17,6 +17,9 @@ import { VegPool } from './vegpool.js';
 import { FARFADE } from '../render/veg.js';
 import { SWU, SWARD_GLSL } from '../render/sward.js';
 import { ViewCone, VIEWU, VIEW_GLSL } from './viewcone.js';
+import { TreeShade } from './treeshade.js';
+import { U } from '../render/materials.js';
+import { LOOK } from '../render/look.js';
 
 // draw the plants of kind a as kind b (both without colliders: solids are told apart by their place in the list)
 function joinKinds(veg, a, b) {
@@ -38,11 +41,11 @@ export class Chunks {
     this.live = new Map(); this.pending = new Map(); this.cache = new Map(); this.inbox = [];
     this.gen = 0; this.stats = { gen: 0, genMs: 0, buildMs: 0, live: 0, instances: 0, queued: 0 };
     this.focus = new THREE.Vector3(); this.workers = [];
-    const n = q.workers;
+    const n = q.workers, sun = LOOK.skyInfo?.sunI > 0 ? LOOK.sunDir.toArray() : null;   // no sun under a closed deck, no shade
     this.ready = Promise.all(Array.from({ length: n }, () => new Promise(res => {
       const w = new Worker(new URL('../gen/worker.js', import.meta.url), { type: 'module' });
       w.busy = 0; w.onmessage = e => { if (e.data.type === 'ready') { this.roadMs = e.data.ms; res(); } else if (e.data.type === 'far') this.onFar(e.data); else this.onChunk(w, e.data); };
-      w.onerror = e => console.error('worker', e.message); w.postMessage({ type: 'init', world });
+      w.onerror = e => console.error('worker', e.message); w.postMessage({ type: 'init', world, sun });
       this.workers.push(w);
     })));
     this.colliders = new Map();   // chunk key -> obstacle list for physics (src/world/solids.js)
@@ -50,6 +53,7 @@ export class Chunks {
     this.felled = new Map(); this.falling = []; this.fallT = 0;   // stems the car has flattened: position key -> { dx, dz, a }
     this.blocks = new Map(); this.blockOf = new Map(); this.blockPool = []; this.stageQ = [];   // far blocks, staged near chunks
     this.cone = new ViewCone(q); this.liveN = new Map(); this.frameN = 0;   // view-direction budget (src/world/viewcone.js)
+    this.shade = sun ? new TreeShade((this.cone.R.f + this.cone.R.r) * 1.12, LOOK.sunDir, q.aniso, U) : null;   // tree shade past the shadow maps
     this.veg = new VegPool(scene, lib, q, o => this.onAdd?.(o), this.cone);   // vegetation: global instancing, per-instance LOD bands
     // far forest handover: impostors sink away over a band 240 .. 60 m inside the radius actually streamed in that
     // direction (viewcone.js VIEWU.uViewR, viewBand) while the horizon canopy rises over the same band, so trees of
@@ -215,7 +219,7 @@ export class Chunks {
   nkey(cx, cz) { return (cx + 50000) * 100000 + cz + 50000; }
   update(pos, vel, budgetMs = 4) {
     this.pcell = [Math.floor(pos.x / CHUNK), Math.floor(pos.z / CHUNK)];
-    this.focus.copy(pos).addScaledVector(vel, 2.0); this.farUpdate(pos); this.farStep(); this.stageStep();   // predictive: where the car will be in 2 s
+    this.focus.copy(pos).addScaledVector(vel, 2.0); this.farUpdate(pos); this.farStep(); this.stageStep(); this.shade?.flush();   // predictive: where the car will be in 2 s
     // view budget (src/world/viewcone.js): the wanted radius and the LOD distance depend on the angle to the view
     // direction (long and fine ahead, short and coarse beside, the near ring behind); a live chunk is kept to 1.12 x
     // the radius (hysteresis)
@@ -292,6 +296,7 @@ export class Chunks {
     // still uploading (the old drawing stays until it is all on the GPU)
     const c = old || { group: null, slot: false, pend: null };
     Object.assign(c, { lod: d.lod, seen: performance.now(), inst });
+    if (this.shade && d.shade && !c.shade) this.shade.add(d.cx, d.cz, c.shade = d.shade);   // the same trees at every LOD
     this.cancel(c);
     if (far) { this.unshow(k, c, true); this.blockPut(k, d); c.slot = true; }
     else {
@@ -308,7 +313,7 @@ export class Chunks {
   // put a built near chunk on screen in place of whatever this chunk drew before
   show(k, c, g) { this.unshow(k, c, false); this.scene.add(g); this.onAdd?.(g); c.group = g; }
   unshow(k, c, keepSlot) { if (c.group) { this.dispose(c.group); c.group = null; } if (c.slot && !keepSlot) { this.blockRemove(k); c.slot = false; } }
-  drop(k) { const c = this.live.get(k); if (!c) return; this.cancel(c); this.unshow(k, c, false); this.live.delete(k); this.liveN.delete(this.nkey(+k.split(',')[0], +k.split(',')[1])); this.colliders.delete(k); this.veg.remove(k); this.stats.instances -= c.inst; }
+  drop(k) { const c = this.live.get(k); if (!c) return; if (c.shade) this.shade.add(...k.split(',').map(Number), c.shade, -1); this.cancel(c); this.unshow(k, c, false); this.live.delete(k); this.liveN.delete(this.nkey(+k.split(',')[0], +k.split(',')[1])); this.colliders.delete(k); this.veg.remove(k); this.stats.instances -= c.inst; }
   // camera: the view (head in VR) the budget follows; xr: the wider VR cone
   vegUpdate(camera, xr = false, speed = 0) {
     if (this.falling.length) this.fall();

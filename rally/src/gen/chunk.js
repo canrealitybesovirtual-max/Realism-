@@ -22,7 +22,7 @@ const KLOD = KIND.map((k, i) => LP_SMALL.test(k) ? 1 : /^(lp|cactus)/.test(k) ? 
 // LOLIPOP spruce / birch models (src/render/lolipop.js, assets/veg/lolipop/manifest.json): modelled
 // height (m). The tree field asks for a height (sc x 16 m); the model whose shape suits it is drawn
 // at instance scale height / model height (big spruces 1.5-2.4x: the pack's trees are 8-9 m).
-const LP_H = { lpFir1: 9.29, lpFir2: 9.23, lpFir3: 8.03, lpFir4: 4.42, lpFir5: 4.16, lpFir6: 6.59, lpFir7: 1.53, lpFir8: 1.34, lpFir9: 1.52, lpBirch1: 11.85, lpBirch2: 11.79, lpBirch3: 12.18, lpBirch4: 13.54, lpBirch5: 11.6 };
+export const LP_H = { lpFir1: 9.29, lpFir2: 9.23, lpFir3: 8.03, lpFir4: 4.42, lpFir5: 4.16, lpFir6: 6.59, lpFir7: 1.53, lpFir8: 1.34, lpFir9: 1.52, lpBirch1: 11.85, lpBirch2: 11.79, lpBirch3: 12.18, lpBirch4: 13.54, lpBirch5: 11.6 };
 const LP_BIG = ['lpFir1', 'lpFir2', 'lpFir3'], LP_POLE = ['lpFir4', 'lpFir5', 'lpFir6'], LP_SAP = ['lpFir7', 'lpFir8', 'lpFir9'], LP_BIRCH = ['lpBirch1', 'lpBirch2', 'lpBirch3', 'lpBirch4', 'lpBirch5'];
 // pick a model for a wanted height H: returns [kind index, instance scale]
 function lpPick(list, H, u) { const k = list[Math.min(list.length - 1, Math.floor(u * list.length))]; return [KI[k], H / LP_H[k]]; }
@@ -85,7 +85,7 @@ export function genChunk(w, road, cx, cz, lod) {
     for (const i of vg.idx) idx.push(v0 + i);
   }
   const terrain = { pos: pos.subarray(0, v * 3), nor: nor.subarray(0, v * 3), mat: mat.subarray(0, v * 8), aux: aux.subarray(0, v * 3), idx: new Uint32Array(idx) };
-  const out = { cx, cz, lod, terrain, road: lod <= 1 ? roadRibbon(w, road, ox, oz, lod) : null, veg: veg(w, road, ox, oz, lod, TF, { H, P, step }) };
+  const out = { cx, cz, lod, terrain, road: lod <= 1 ? roadRibbon(w, road, ox, oz, lod) : null, veg: veg(w, road, ox, oz, lod, TF, { H, P, step }), trees: TF.list };   // trees: for src/gen/treeshade.js, not sent on
   return out;
 }
 
@@ -288,7 +288,7 @@ export function treeField(w, road, ox, oz) {
     // lean: downhill on slopes (soil creep), a little random everywhere
     const gl = Math.hypot(gx, gz) || 1, lean = Math.min(0.075, sl * 0.11) + r.next() * 0.012, la = r.next() * 6.283;
     const lx = -gx / gl * lean + Math.cos(la) * 0.012, lz = -gz / gl * lean + Math.sin(la) * 0.012;
-    const t = { k, x, z, sc, is: is || sc, rot: r.next() * 6.283, tint: 0.86 + r.next() * 0.26, fm, lx, lz, snag };
+    const t = { k, x, z, gx, gz, sc, is: is || sc, rot: r.next() * 6.283, tint: 0.86 + r.next() * 0.26, fm, lx, lz, snag };
     cells[b * ni + a] = t; list.push(t);
   }
   return { i0, j0, ni, tc, cells, list, dens0 };

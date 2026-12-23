@@ -6,8 +6,8 @@
 <script type="module">
 // Ground bench: the game's own world / road / chunk generation (terrain grid + verge ribbon + road
 // ribbon) with the game's terrain / road materials, sky, fog and shadows, but no vegetation, so the
-// ground can be checked in seconds. ?seed=&biome=&s=<m along the stage>&cam=road|low|ditch|far|top|bank
-// &quality=pc|quest&weather=&wet=0..1&side=1|-1&r=<chunks radius>
+// ground can be checked in seconds (the trees' baked shade past the shadow maps is there, the trees are not). ?seed=&biome=&s=<m along the stage>&cam=road|low|ditch|far|top|bank
+// &quality=pc|quest&weather=&wet=0..1&side=1|-1&r=<chunks radius>&km=<stage length>&el=<sun elevation>
 import * as THREE from 'three';
 import { pickProfile } from '../src/quality.js';
 import { ASSET } from '../src/render/assets.js';
@@ -18,9 +18,11 @@ import { buildRoad, DS } from '../src/gen/road.js';
 import { genChunk, CHUNK } from '../src/gen/chunk.js';
 import { height } from '../src/gen/terrain.js';
 import * as M from '../src/render/materials.js';
+import { chunkShade } from '../src/gen/treeshade.js';
+import { TreeShade } from '../src/world/treeshade.js';
 const P = new URLSearchParams(location.search);
 const q = pickProfile(P.get('quality') || 'pc'); ASSET.q = q.texQ; ASSET.maxAniso = q.aniso;
-const world = makeWorld({ seed: P.get('seed') || '1977', biome: P.get('biome') || 'forest', weather: P.get('weather') || 'clear' });
+const world = makeWorld({ seed: P.get('seed') || '1977', biome: P.get('biome') || 'forest', weather: P.get('weather') || 'clear', stageKm: +P.get('km') || 12 });
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight); renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.9;
@@ -29,6 +31,7 @@ document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(+(P.get('fov') || 70), innerWidth / innerHeight, 0.05, 3000);
 const B = BIOMES[world.biome];
 const sun = await import('../src/render/sky.js').then(m => m.sunFor?.(world)); if (sun) LOOK.sunDir.copy(sun);
+if (P.has('el')) { const e = +P.get('el') * Math.PI / 180, az = Math.atan2(LOOK.sunDir.z, LOOK.sunDir.x); LOOK.sunDir.set(Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az)); }   // the menu's time of day
 if (P.has('sun')) { const [el, az] = P.get('sun').split(',').map(x => +x * Math.PI / 180); LOOK.sunDir.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)); }
 installFog(LOOK.sunDir, 0.009, q.cascades);
 const sky = makeSky(scene, renderer, B, world.weather, q, world.biome);
@@ -43,9 +46,11 @@ if (P.has('wet')) { M.U.uWet.value = +P.get('wet'); M.U.uRain.value = M.U.uWet.v
 const s = +(P.get('s') || 300), n = Math.round(s / DS), side = +(P.get('side') || 1);
 const rx = road.x[n], rz = road.z[n], hd = road.heading[n], fx = Math.cos(hd), fz = Math.sin(hd), lx = -Math.sin(hd), lz = Math.cos(hd), hw = road.width[n] / 2;
 const R = +(P.get('r') || 2), ccx = Math.floor(rx / CHUNK), ccz = Math.floor(rz / CHUNK);
+const shade = LOOK.skyInfo.sunI > 0 ? new TreeShade(CHUNK * (2 * R + 1), LOOK.sunDir, q.aniso, M.U) : null;
 let tris = 0;
 for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) {
   const lod = Math.max(Math.abs(a), Math.abs(b)) <= 1 ? 0 : 1, d = genChunk(world, road, ccx + a, ccz + b, lod), T = d.terrain;
+  const sh = shade && chunkShade(d.trees, d.cx, d.cz, LOOK.sunDir.toArray()); if (sh) shade.add(d.cx, d.cz, sh);
   const g = new THREE.Group(); g.position.set(d.cx * CHUNK, 0, d.cz * CHUNK);
   const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(T.pos, 3)); tg.setAttribute('normal', new THREE.BufferAttribute(T.nor, 3));
   const ib = new THREE.InterleavedBuffer(T.mat, 8); tg.setAttribute('aMat', new THREE.InterleavedBufferAttribute(ib, 4, 0, true)); tg.setAttribute('aMat2', new THREE.InterleavedBufferAttribute(ib, 4, 4, true));
@@ -72,7 +77,8 @@ const C = {
 camera.position.copy(C[0]); camera.lookAt(C[1]); camera.updateMatrixWorld();
 let frames = 0;
 await M.groundReady;
-renderer.setAnimationLoop(() => { M.U.uTime.value += 0.016; sky.follow(camera.position.clone().setY(0)); lookUpdate(camera); render(renderer, scene, camera); frames++; window.__frames = frames; });
-window.__gt = { renderer, scene, camera, tris, world, road };
+const frame = () => { M.U.uTime.value += 0.016; sky.follow(camera.position.clone().setY(0)); lookUpdate(camera); render(renderer, scene, camera); window.__frames = ++frames; };
+renderer.setAnimationLoop(frame);
+window.__gt = { renderer, scene, camera, tris, world, road, H, sky, frame };
 console.log('ground test tris', tris);
 </script></body></html>
