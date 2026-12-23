@@ -427,7 +427,7 @@ function veg(w, road, ox, oz, lod, TF, HG) {
       : tall ? (st > 2.6 ? pick(BR.spruce, 0.6, BR.rowan, 0.4) : g < -0.1 ? pick(BR.birch, 0.4, BR.hazel, 0.35, BR.rowan, 0.15, BR.spruce, 0.1) : pick(BR.spruce, 0.34, BR.birch, 0.32, BR.rowan, 0.22, BR.hazel, 0.12))
       : st > 2.6 ? pick(BR.bracken, 0.75, BR.raspberry, 0.25) : g > 0.08 ? pick(BR.raspberry, 0.45, BR.nettle, 0.42, BR.bracken, 0.13) : pick(BR.bracken, 0.6, BR.raspberry, 0.25, BR.nettle, 0.15);
     const [h0, h1] = snowy ? (c === BR_SNOWLOW ? [0.6, 1.2] : BR_SNOWFIR.includes(c) ? [1.2, 1.9 + core] : [0.5, 1.2 + 0.6 * core]) : BR_H[c], H = Math.min(cap, h0 + (h1 - h0) * r.next() * (0.35 + 0.65 * core)) * (0.9 + 0.2 * r.next());
-    put(K.brush, x, z, r.next() * 6.283, H, r, (0.86 + 0.28 * r.next()) * (1 - 0.25 * deep) * (!snowy && c === BR.heath ? 1.12 : 1), 0.12, c + 0.98 * r.next());
+    put(K.brush, x, z, r.next() * 6.283, H, r, (0.86 + 0.28 * r.next()) * (1 - 0.25 * deep) * (!snowy && (c === BR.spruce || c === BR.heath) ? 1.12 : 1), 0.12, c + 0.98 * r.next());
   }
   // ---- desert bushes (soft): the plants of the shared grid, src/gen/scrub.js; the same limits as in the ground shader ----
   if (desert) {
