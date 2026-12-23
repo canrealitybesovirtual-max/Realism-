@@ -94,9 +94,9 @@ export class Fx {
           float floorK = smoothstep(-.3, -.9, z), print = floorK * smoothstep(.35, .75, n2.b * .6 + n1.b * .4) * (1. - smoothstep(6., 18., vD));
           bool snow = soft > .8 && soft < .95; if (snow) lit = mix(1., min(lit, 1.2), .8);   // snow scatters light into its own shade
           vec3 g = vec3(lit) * (1. - (snow ? .26 : .3) * floorK * min(depth / .03, 1.) - (snow ? .16 : .34) * print * (1. - tread) * soft - .12 * floorK * step(soft, .7));   // gravel: the tyre bares darker, damp fines
-          g *= mix(vec3(1.), vec3(.84, .9, 1.), floorK * soft * step(.05, depth));   // packed snow: a little blue-grey
+          if (snow) g *= mix(vec3(1.), vec3(.84, .9, 1.), floorK * soft * step(.05, depth));   // packed snow: a little blue-grey
           if (depth < .002) g = vec3(1. - .5 * (.5 + .5 * n1.g) * smoothstep(.75, .5, ax));   // tarmac: rubber only
-          float k = vA * (1. - smoothstep(25., 70., vD)) * smoothstep(1., .72, ax + (n1.g - .5) * .3) * mix(.35 + .65 * smoothstep(.2, .6, n2.r * .6 + n1.a * .4), 1., smoothstep(.5, .9, soft));
+          float k = vA * (1. - smoothstep(25., 70., vD)) * smoothstep(1., .72, ax + (n1.g - .5) * .3) * smoothstep(1., .8, abs(vU.x * 2. - 1.)) * mix(.35 + .65 * smoothstep(.2, .6, n2.r * .6 + n1.a * .4), 1., smoothstep(.5, .9, soft));
           g = mix(vec3(1.), g, k);
           #ifdef TONE_MAPPING
           g = sqrt(g);   // Quest and VR blend onto the finished picture (sRGB), where the same factor would darken twice as much
@@ -317,7 +317,7 @@ class RoadBits {
         .replace('#include <begin_vertex>', `vec3 transformed = position; vSd = fract(dot(instanceMatrix[3].xz, vec2(7.13, 5.37)));
           for (int i = 0; i < 5; i++) { vec3 r = h31(vSd * 91. + float(i) * 3.1), n = normalize(r - .5 + vec3(0., .12, 0.)); transformed -= n * max(dot(transformed, n) - mix(.44, .8, r.x) - uSoft * .1, 0.) * mix(1., .75, uSoft) * (1. - .7 * smoothstep(.5, .85, uSoft)); }
           vO = transformed;`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vO; varying float vSd; uniform sampler2D tNz; uniform float uWet, uSoft, uRg, uDust, uSoak; uniform vec3 uFine; float gGr;')
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#define HL_FILL .06\n#include <common>\nvarying vec3 vO; varying float vSd; uniform sampler2D tNz; uniform float uWet, uSoft, uRg, uDust, uSoak; uniform vec3 uFine; float gGr;')
         .replace('#include <map_fragment>', `{ vec4 g1 = texture2D(tNz, vO.xy * .11 + vSd * 7.), g2 = texture2D(tNz, vO.zy * .23 + vSd * 3.); gGr = g1.r * .5 + g2.g * .5;
           diffuseColor.rgb *= mix(.92 + .12 * gGr, .72 + .56 * gGr, uSoak);
           float up = vO.y + (g2.b - .5) * .5; diffuseColor.rgb = mix(diffuseColor.rgb, uFine, uDust * max(1. - smoothstep(-.1, .35, up), .3 * smoothstep(.35, .7, up)) * .75);   // the foot sits in the road's fines, dust lies on top

@@ -87,11 +87,11 @@ Real-photo references for the palette and road look (Wikimedia Commons, comparis
 
 ## Uploaded photogrammetry (CC-BY 4.0: attribution required)
 By SPLEEN VISION (https://sketchfab.com/spleen.vision), CC-BY 4.0:
-- "detailed gravel" https://sketchfab.com/3d-models/detailed-gravel-85943973a9774c0dbf4db3be9de0005f -> scan_gravel (0.75 m tile, 37 mm relief): gravel road surface, shoulders.
+- "detailed gravel" https://sketchfab.com/3d-models/detailed-gravel-85943973a9774c0dbf4db3be9de0005f -> scan_gravel (0.75 m tile, 37 mm relief): gravel road surface, shoulders. Changed: the relief of the single chippings (normal, height) is rebuilt from the photo, stone by stone.
 - "muddy road with tire tracks" https://sketchfab.com/3d-models/muddy-road-with-tire-tracks-23de5f8d88ee42308d53eaae4accaf43 -> scan_mud (1.29 x 2.15 m, 126 mm relief): mud surface, tyre tracks run along the road.
 - "long detailed country road" https://sketchfab.com/3d-models/long-detailed-country-road-9caebdd975ed4d5d85fcc747406a96d6: covered strip only 0.3 m wide in top view, not used.
 "Race Track: Forest Loop Raceway" by Nicholas-3D (CC-BY 4.0): a concept image only; used as the mood reference for the wet tarmac biome.
-Pipeline: copy the GLBs to assets-src/scans/, open tools/bake/bake.html through a local server (top-down colour + height render), then python3 tools/build_scans.py.
+Pipeline: copy the GLBs to assets-src/scans/, open tools/bake/bake.html through a local server (top-down colour + height render), then python3 tools/build_scans.py [names] (SCANS=folder with the bakes, default assets-src/scans).
 These credits must appear in the game's credits screen.
 
 ## Vegetation research, step 1 (Dec 4; sources in assets-src/veg/, git-ignored; nothing in assets/ yet)
