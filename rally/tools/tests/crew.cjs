@@ -62,8 +62,8 @@ const d3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
       await page.evaluate(() => { bench.veh.speed = 0; bench.run(20, 1 / 72); });
     }
     // big lock with the animated hands: they shuffle instead of crossing in front of the eyes
-    const lock = await page.evaluate(() => { bench.veh.speed = 8; let maxUp = -1; for (let i = 0; i < 160; i++) { bench.run(1, 1 / 72, { yawRate: 1.6 }); const p = probe(); maxUp = Math.max(maxUp, p.lh[1], p.rh[1]); } return { maxUp, sh: bench.car.crew.shuffle, rz: bench.car.sw.rotation.z }; });
-    check(lock.sh.Left.n + lock.sh.Right.n > 0 && lock.maxUp < p0.lh[1] + 0.2, 'full lock: hands re-grip the rim (shuffle), never above the rim top', JSON.stringify(lock.sh) + ' wheel ' + lock.rz.toFixed(2) + ' rad');
+    const lock = await page.evaluate(() => { bench.veh.speed = 8; let maxUp = -1; for (let i = 0; i < 160; i++) { bench.run(1, 1 / 72, { yawRate: 1.6 }); const p = probe(); maxUp = Math.max(maxUp, p.lh[1], p.rh[1]); } const w = bench.car.sw; return { maxUp, top: w.position.y + bench.car.crew.rimR * Math.cos(w.rotation.x), sh: bench.car.crew.shuffle, rz: w.rotation.z }; });
+    check(lock.sh.Left.n + lock.sh.Right.n > 0 && lock.maxUp < lock.top + 0.07, 'full lock: hands re-grip the rim (shuffle), a wrist never higher than the hand on the rim top needs', (lock.maxUp - lock.top).toFixed(3) + ' m over it ' + JSON.stringify(lock.sh) + ' wheel ' + lock.rz.toFixed(2) + ' rad');
     await shot('fp_full_lock', { v: 'fp' });
     await page.evaluate(() => { bench.veh.speed = 0; bench.run(60, 1 / 72); });
     // VR: the head leans back 15 cm / forward 15 cm: the spine follows, the hips do not
