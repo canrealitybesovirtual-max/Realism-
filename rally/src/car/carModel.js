@@ -180,11 +180,11 @@ const GRIME = {
   decal: 'diffuseColor.rgb *= .62; dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt); dirtC *= grimeTone;',
   trim: 'dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt); dirtC *= grimeTone;',
   // wheels, in the wheel's own frame (the dirt turns with it; x: outward). Rims take the road's colour first: a film over the
-  // faces, thicker toward the lip and round the hub; the spokes' flanks, their roots and the barrel (faces that do not look
+  // faces, thicker toward the lip; the spokes' flanks, their roots and the barrel (faces that do not look
   // outward) hold it caked, snow packs them white
   rim: `{ vec4 g = grimeAt(vTy, normalize(vTyN)); float r = length(vTy.yz), sn = smoothstep(1.2, 1.5, uDirtW), far = smoothstep(.8, 3., grimePx), corner = 1. - smoothstep(.45, .97, normalize(vTyN).x);
-    float a = (.3 + .7 * uDirt) * (.75 + .4 * smoothstep(.1, .22, r) + .3 * (1. - smoothstep(.05, .1, r)) + .75 * corner) * (.6 + .8 * g.z), film = 1. - exp(-3.8 * a * (1. - .55 * sn));
-    film += .7 * film * (1. - film) * (g.x - .5) * (1. - far); float cake = smoothstep(.5, .85, corner * (.55 + .5 * g.z) + .5 * (g.y - .5) * (1. - .7 * far) + .25 * smoothstep(.15, .22, r)) * smoothstep(.02, .3, uDirt);
+    float a = (.3 + .7 * uDirt) * (.8 + .35 * smoothstep(.1, .22, r) + .7 * corner) * (.6 + .8 * g.z), film = 1. - exp(-3.8 * a * (1. - .55 * sn));
+    film += .7 * film * (1. - film) * (g.x - .5) * (1. - far); float cake = smoothstep(.4, .75, corner * (.55 + .5 * g.z) + .4 * (g.y - .5)) * smoothstep(.02, .3, uDirt);
     dirtM = min(1. - (1. - film) * (1. - cake), .96); dirtC *= mix(.94 + .16 * g.z, uDirtW * (.65 + .45 * g.y), cake) * mix(.78, 1., sn); diffuseColor.rgb *= .8; }`,
   // tyres: black rubber, dusted all over by the road; the grooves hold more of it in one place than in the next and lie in
   // their own shade; snow packs them white
@@ -392,8 +392,8 @@ function cabinLook(m, U) {
       .replace(colour, `${colour}
         { cabN = normalize(vCabN) * (gl_FrontFacing ? 1. : -1.);
           float l = dot(diffuseColor.rgb, vec3(.3, .6, .1)); cabMatt = 1. - smoothstep(.02, .07, l);
-          vec4 g = grimeAt(vCabP * 3., cabN); float grain = (g.a - .5) * .6 * (1. - smoothstep(3., 13., grimePx)) + (g.r - .5) * .35 * (1. - smoothstep(1.2, 4., grimePx));   // 1 mm grain and finer pores, gone before they could shimmer
-          vec4 c = grimeAt(vCabP * 7. + 3.1, cabN); float chip = cover(c.g, .03 * smoothstep(.45, .8, g.b), mix(.03, .5, smoothstep(1.6, 8., grimePx))) * smoothstep(.2, .4, l);   // chips in groups, where something rubs
+          vec4 g = grimeAt(vCabP * 3., cabN); float grain = (g.a - .5) * .7 * (1. - smoothstep(3., 13., grimePx));   // ~1 mm grain, gone before it could shimmer
+          vec4 c = grimeAt(vCabP * 7. + 3.1, cabN); float chip = cover(c.g, .02, mix(.03, .5, smoothstep(1.6, 8., grimePx))) * smoothstep(.2, .4, l);
           diffuseColor.rgb = max(diffuseColor.rgb, vec3(.03, .031, .033)) * (1. + grain * mix(.12, .9, cabMatt)) * (1. - .5 * chip) * (.94 + .12 * c.b);
           // the roof: grey felt glued to the skin, sagging a little between the roof bows it is stitched along
           cabRoof = smoothstep(.55, .8, -cabN.y) * smoothstep(1.325, 1.345, vCabP.y) * cabMatt;
@@ -412,7 +412,7 @@ function cabinLook(m, U) {
           reflectedLight.indirectDiffuse += iblIrradiance * RECIPROCAL_PI * cav * cabMatt * .07 * nv * nv * nv;
           reflectedLight.directDiffuse += diffuseColor.rgb * dashGlow(vCabP, cabN); }`);   // the fuzz of the flocking
   };
-  m.customProgramCacheKey = () => 'cabin5' + colour.length;
+  m.customProgramCacheKey = () => 'cabin6' + colour.length;
 }
 // the steering wheel: only the light of the screens on top of its own material
 function glowLit(m, U) {

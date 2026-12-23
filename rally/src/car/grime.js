@@ -87,14 +87,14 @@ float cover(float v, float a, float e) { return smoothstep(1. - a - e, 1. - a + 
 export const BODY_GRIME_GLSL = /* glsl */`
 float grimeTone;
 float thrown(vec3 p) {
-  float low = 1. - smoothstep(.12, .6, p.y), side = smoothstep(.5, .72, abs(p.x));
+  float low = 1. - smoothstep(.12, .52, p.y), side = smoothstep(.5, .72, abs(p.x));
   float tail = smoothstep(-1.2, -1.85, p.z) * (1. - smoothstep(.35, 1.5, p.y)), nose = smoothstep(1.6, 2., p.z) * (1. - smoothstep(.2, .75, p.y));
   vec2 b = vec2(1.24, -1.24) - p.z, top = .3 + .3 * b;   // metres behind the front / rear axle, the fan's upper edge there
   vec2 fan = smoothstep(vec2(.12), vec2(.4), b) * (1. - smoothstep(vec2(.6), vec2(1.8), b)) * (1. - smoothstep(top - .22, top + .24, vec2(p.y)));
   float lip = 1. - smoothstep(.34, .47, length(vec2(abs(p.z) - 1.24, p.y - .32)));
   float liner = (1. - smoothstep(.40, .47, length(vec2(abs(p.z) - 1.24, p.y - .32)))) * (1. - smoothstep(.70, .77, abs(p.x)));   // inside the arch: everything the wheel throws
   float mouth = smoothstep(1.9, 1.96, p.z) * (1. - smoothstep(.40, .52, abs(p.x) + .35 * (.5 - p.y))) * smoothstep(.19, .22, p.y) * (1. - smoothstep(.47, .5, p.y));   // the air intake is a hole behind a mesh: spray goes in
-  return (low * .5 + tail * .85 + side * (max(fan.x, fan.y) * .75 + lip * .55) + nose * .35 + liner * 1.1) * (1. - mouth) - .03 * mouth;
+  return (low * .85 + tail * .85 + side * (max(fan.x, fan.y) * .75 + lip * .55) + nose * .35 + liner * 1.1) * (1. - mouth) - .03 * mouth;
 }
 // where it packs: in the arches and round their lips, along the sill, on the flank and bumper behind the wheels, on every
 // ledge there
@@ -107,20 +107,19 @@ float packs(vec3 p, vec3 n) {
 // amount of dirt at p (0..1) for the car's overall uDirt. What a stage leaves is one continuous film, thin and see-through at
 // the shoulder, nearly closed at the sill, drawn out along the car by the airflow (a stretched copy of the noise); fine
 // droplets thicken its rim; thick matt cake lies only where it packs, higher in the middle than at its soft edge.
-// grimeTone: the colour against uDirtCol (film to cake), with the light on the cake's relief: its slope along the car's height
-// (its upper edges see the sky, the lower ones the ground), from the screen derivatives of the height.
+// grimeTone: the colour against uDirtCol (film to cake), with the light on the cake's relief: its slope up the picture (its
+// upper edges see the sky, the lower ones the ground), one screen derivative of its height over the pixel's size.
 float bodyGrime(vec3 p, vec3 n, float dirt) {
   vec4 g = grimeAt(p, n);
   float air = texture2D(uGrime, vec2((p.z + abs(p.x) * .8) * .17, p.y * .8 - abs(p.z) * .13)).b, snow = smoothstep(1.2, 1.5, uDirtW), far = smoothstep(.8, 4., grimePx);
-  float a = dirt * max(thrown(p) * (.35 + 1.3 * air) + .04 + .12 * max(n.y, 0.) * n.y, .004) * (.85 + .3 * g.z) * (1. - .45 * snow);
+  float a = dirt * max(thrown(p) * (.35 + 1.3 * air) + .04 + .12 * max(n.y, 0.) * n.y, .004) * (1. - .45 * snow);
   float film = 1. - exp(-3.2 * a);
   film += .7 * film * (1. - film) * (g.x - .5) * (1. - far);   // it is made of droplets
-  float spray = cover(g.x, .38 * sqrt(a) * (1. - film) - .02, mix(.05, .5, far)) * .75;
-  float h = -1.; if (p.y < .82) h = packs(p, n) * smoothstep(.02, .45, dirt) * (.65 + .7 * air) + ((g.y - .5) * .4 + (g.z - .5) * .15) * (1. - .7 * far) - .14 * (1. - snow);   // (nothing packs above the arches)
+  float spray = cover(g.x, .3 * sqrt(a) * (1. - film) - .02, mix(.05, .5, far));
+  float h = -1.; if (p.y < .82) h = packs(p, n) * smoothstep(.02, .45, dirt) * (.65 + .7 * air) + (g.y - .5) * (.42 - .3 * far) - .14 * (1. - snow);   // (nothing packs above the arches)
   float cake = smoothstep(.3, .62, h);
-  vec2 dh = vec2(dFdx(h), dFdy(h)), dy = vec2(dFdx(p.y), dFdy(p.y));
-  float slope = clamp(dot(dh, dy) / max(dot(dy, dy), 1e-8) * .01, -.35, .35) * cake * (1. - far);
-  float dry = .94 + .16 * g.z, damp = uDirtW * (.8 + .3 * smoothstep(.3, .9, h) + .1 * g.a * (1. - far));
+  float slope = clamp(dFdy(h) * 13. / grimePx, -.35, .35) * cake;
+  float dry = .94 + .16 * g.z, damp = uDirtW * (.85 + .25 * h);
   grimeTone = mix(mix(dry, uDirtW * .85, (1. - snow) * spray * (1. - film)), damp, cake) * (1. - slope);
   return min(1. - (1. - film) * (1. - spray) * (1. - cake), .97);
 }`;
