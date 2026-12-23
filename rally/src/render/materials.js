@@ -196,8 +196,8 @@ export function terrainMaterial(biome) {
 ${desert ? '' : `          // forest floor: where trees stand over the ground (the shade baked by chunk.js groundAttr, without the ditch's own)
           // the living tone is no lawn but needle duff and moss in patches, with a ragged border; beyond the range of the
           // brush and bilberry (veg.js) it takes their dark green too, so the wood keeps its depth to the horizon mesh
-          float duff = smoothstep(.3, .7, smoothstep(.87, .70, vAux.y + .2 * vAux.z) * smoothstep(2., 7., vAux.x) + (m3 - .5) * .55);
-          tone = mix(tone, mix(mix(vec3(.088, .066, .040), vec3(.056, .074, .024), smoothstep(.35, .65, vnoise(p * .55) * .6 + m3 * .4)), vec3(.040, .052, .022), .6 * smoothstep(45., 110., dist)), duff);
+          float duff = smoothstep(.25, .8, smoothstep(.85, .68, vAux.y + .2 * vAux.z) * smoothstep(2., 7., vAux.x) + (m3 - .5) * .55);
+          tone = mix(tone, mix(mix(vec3(.088, .066, .040), vec3(.056, .074, .024), smoothstep(.35, .65, vnoise(p * .55) * .6 + m3 * .4)), vec3(.046, .058, .024), .45 * smoothstep(45., 110., dist)), duff);
 `}          int id[3]; float bw[3]; id[0] = 0; id[1] = 0; id[2] = 0; bw[0] = -1.; bw[1] = -1.; bw[2] = -1.;
           vec3 mW = vec3(0.); float gW = 0., wS = 1e-4;   // weighted mean colour and grass share of all layers
           for (int i = 0; i < 8; i++) { float x = W[i]; mW += x * mix(uGM[i], tone, uGG[i]); gW += x * uGG[i]; wS += x;
@@ -315,7 +315,7 @@ ${lo ? '' : '            nT += (vec2(vnoise(p * .43 + vec2(.3, 0.)), vnoise(p * 
       },
     });
   };
-  m.customProgramCacheKey = () => 'terrain18' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
+  m.customProgramCacheKey = () => 'terrain19' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
   return m;
 }
 

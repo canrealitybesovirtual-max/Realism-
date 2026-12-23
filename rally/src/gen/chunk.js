@@ -405,27 +405,26 @@ function veg(w, road, ox, oz, lod, TF, HG) {
   // ---- soft growth of the forest edge: 2 m cells, own stream ----
   // What closes a real forest to the eye: young birch, rowan, hazel and spruce, bracken, raspberry and nettles in thickets
   // along the tree line, round the trunks and in the gaps, thickest 8-40 m from the road, thinner deep in the stand where
-  // no light comes. Cards without a collider (veg.js brush): everything here gives way to a car. Low beside the road and
+  // no light comes. A thicket is graded like a real one: tall in its heart, bracken, raspberry and nettles along its skirt. Cards without a collider (veg.js brush): everything here gives way to a car. Low beside the road and
   // on the inside of corners, so the road ahead stays in sight.
   if (!desert) for (let j = Math.floor(oz / 2); j < Math.floor((oz + CHUNK) / 2); j++) for (let i = Math.floor(ox / 2); i < Math.floor((ox + CHUNK) / 2); i++) {
     const r = rngAt(w.seed, STREAM.VEG, i, j, 13), x = (i + r.next()) * 2, z = (j + r.next()) * 2, u = r.next(), mtn = w.biome === 'mountain';
     if (u > 0.85 || !inside(x, z)) continue;
-    const st = treeShade(TF, x, z, 1, SH)[2], deep = sm(2.6, 5.5, st), thick = sm(-0.3, 0.16, fbm(w.seed + 197, x / 13, z / 13, 2));
-    let P = 0.85 * Math.max(sm(0.15, 0.95, st), 0.45 * sm(0.35, 0.8, forestMask(w, x, z))) * (1 - 0.65 * deep) * (0.1 + 0.9 * thick) * (mtn ? 0.6 : 1);
+    const st = treeShade(TF, x, z, 1, SH)[2], deep = sm(2.6, 5.5, st), tn = fbm(w.seed + 197, x / 13, z / 13, 2), edge = Math.max(sm(0.12, 0.9, st), 0.45 * sm(0.35, 0.8, forestMask(w, x, z)));
+    const core = sm(-0.12, 0.24, tn) * sm(0.25, 0.8, edge);   // 0 skirt of the thicket .. 1 its heart
+    let P = 0.85 * edge * (1 - 0.6 * deep) * (0.1 + 0.9 * sm(-0.36, 0.04, tn)) * (mtn ? 0.6 : 1);
     if (u > P) continue;
     const rd = roadD(x, z); if (rd < 2.6 || rd > 80) continue;
     const kv = info.dist < 1e8 ? road.curv[info.i] * info.d : 0, inner = kv > 0 && rd < 18 ? sm(0.004, 0.014, Math.abs(road.curv[info.i])) : 0;
     P *= sm(1.8, 7, rd) * (1 - 0.6 * sm(42, 78, rd)) * (1 - 0.45 * inner); if (u > P || steep(x, z) > 0.9) continue;
     const v = r.next(), g = fbm(w.seed + 199, x / 19, z / 19, 2) + (r.next() - 0.5) * 0.3, cap = Math.min(0.75 + 0.3 * Math.max(0, rd - 3), 2.6 - 1.7 * inner);
-    const pick = (...a) => { let t = v; for (let n = 0; n < a.length; n += 2) if ((t -= a[n + 1]) < 0) return a[n]; return a[0]; };
-    let c = snowy ? (v < 0.6 ? BR_TWIGS[Math.floor(v / 0.6 * 5)] : BR_SNOWFIR[Math.floor((v - 0.6) / 0.4 * 3)])
-      : mtn ? pick(BR.heath, 0.5, BR.spruce, 0.2, BR.birch, 0.18, BR.bracken, 0.12)
-      : st > 2.6 ? pick(BR.bracken, 0.4, BR.spruce, 0.32, BR.rowan, 0.18, BR.raspberry, 0.1)
-      : g > 0.12 ? pick(BR.raspberry, 0.38, BR.nettle, 0.3, BR.birch, 0.2, BR.spruce, 0.12)
-      : g < -0.12 ? pick(BR.birch, 0.38, BR.hazel, 0.28, BR.rowan, 0.18, BR.spruce, 0.16) : pick(BR.bracken, 0.34, BR.spruce, 0.24, BR.birch, 0.2, BR.rowan, 0.22);
-    if (cap < 1.1 && !snowy && !mtn && c !== BR.nettle && c !== BR.raspberry) c = BR.bracken;   // no tall kind cut down to a dwarf
-    const [h0, h1] = snowy ? [0.6, 2.1] : BR_H[c], H = Math.min(cap, h0 + (h1 - h0) * r.next() * (0.5 + 0.5 * thick)) * (0.9 + 0.2 * r.next());
-    put(K.brush, x, z, r.next() * 6.283, H, r, (0.86 + 0.28 * r.next()) * (1 - 0.3 * deep), 0.12, c + 0.98 * r.next());
+    const pick = (...a) => { let t = v; for (let n = 0; n < a.length; n += 2) if ((t -= a[n + 1]) < 0) return a[n]; return a[0]; }, tall = r.next() < 0.12 + 0.75 * core && cap > 1.1;
+    const c = snowy ? (v < 0.6 ? BR_TWIGS[Math.floor(v / 0.6 * 5)] : BR_SNOWFIR[Math.floor((v - 0.6) / 0.4 * 3)])
+      : mtn ? (tall ? pick(BR.spruce, 0.4, BR.birch, 0.4, BR.heath, 0.2) : pick(BR.heath, 0.75, BR.bracken, 0.25))
+      : tall ? (st > 2.6 ? pick(BR.spruce, 0.6, BR.rowan, 0.4) : g < -0.1 ? pick(BR.birch, 0.4, BR.hazel, 0.35, BR.rowan, 0.15, BR.spruce, 0.1) : pick(BR.spruce, 0.34, BR.birch, 0.32, BR.rowan, 0.22, BR.hazel, 0.12))
+      : st > 2.6 ? pick(BR.bracken, 0.75, BR.raspberry, 0.25) : g > 0.08 ? pick(BR.raspberry, 0.45, BR.nettle, 0.42, BR.bracken, 0.13) : pick(BR.bracken, 0.6, BR.raspberry, 0.25, BR.nettle, 0.15);
+    const [h0, h1] = snowy ? [0.5, 1.2 + core] : BR_H[c], H = Math.min(cap, h0 + (h1 - h0) * r.next() * (0.35 + 0.65 * core)) * (0.9 + 0.2 * r.next());
+    put(K.brush, x, z, r.next() * 6.283, H, r, (0.86 + 0.28 * r.next()) * (1 - 0.25 * deep) * (!snowy && (c === BR.spruce || c === BR.heath) ? 1.35 : 1), 0.12, c + 0.98 * r.next());
   }
   if (lod > 0) return pack(lists);
   // ---- floor decals: needle duff ring at each trunk (contact darkening), litter / moss under canopy ----
