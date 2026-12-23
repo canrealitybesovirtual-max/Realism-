@@ -131,7 +131,7 @@ function groundAttr(w, B, x, z, ny, rd, conc, dd, mat, aux, v, TF, lod) {
   // the stand over the place (all LODs) hides more of the sky than its single crowns: this share also tells the terrain
   // shader where the forest floor is (materials.js duff), so it only ever comes from the trees that stand there
   treeShade(TF, x, z, lod, SHG);
-  const sh = Math.min(0.46, (lod <= 1 ? SHG[0] + SHG[1] : SHG[1]) + 0.17 * sm(0.3, 1.8, SHG[2]));
+  const sh = Math.min(0.46, (lod <= 1 ? SHG[0] + SHG[1] : SHG[1]) + 0.2 * sm(0.15, 1.3, SHG[2]));
   const ao = Math.max(0.3, Math.min(1, 0.92 + conc * 0.25 - sh - 0.2 * dd));
   aux[v * 3] = rd; aux[v * 3 + 1] = ao; aux[v * 3 + 2] = dd;
 }
@@ -474,7 +474,7 @@ function veg(w, road, ox, oz, lod, TF, HG) {
       continue;
     }
     const cov = canopy(x, z), stand = SH[2], patch = fbm(w.seed + 131, x / 16, z / 16, 2), verge = rd < 8 ? Math.min(1, 1.3 - rd / 8) : 0;
-    const open = (1 - cov) * (1 - 0.55 * fm * dens0), under = sm(0.35, 1.5, stand) * (1 - 0.85 * verge);   // light on the floor; share of forest floor (needles, moss, bilberry) among the trees
+    const open = (1 - cov) * (1 - 0.55 * fm * dens0), under = sm(0.3, 1.2, stand) * (1 - 0.85 * verge);   // light on the floor; share of forest floor (needles, moss, bilberry) among the trees
     const small = rd < 6.5; if (sl < (small ? 1.1 : 0.7) + r.next() * 0.9) for (let m = 0; m < (small ? 4 : 1); m++) {
       const xs = m ? (i + r.next()) * GC : x, zs = m ? (j + r.next()) * GC : z, rs = m ? roadD(xs, zs) : rd, u = r.next(), v = r.next(), tn = tint * (1 - 0.35 * cov * fm), sc = small ? 0.5 + r.next() * 0.16 : 0.85 + r.next() * 0.3;
       if (rs < 0.55 || r.next() > sm(0.3, 1.2, rs + clumpN * 0.5)) continue;   // ragged start on the shoulder
@@ -506,7 +506,7 @@ function veg(w, road, ox, oz, lod, TF, HG) {
   if (!desert) for (let j = Math.floor(oz / LC); j < Math.floor((oz + CHUNK) / LC); j++) for (let i = Math.floor(ox / LC); i < Math.floor((ox + CHUNK) / LC); i++) {
     const r = rngAt(w.seed, STREAM.VEG, i, j, 12), x = (i + r.next()) * LC, z = (j + r.next()) * LC;
     if (!inside(x, z)) continue;
-    const cov = canopy(x, z), under = sm(0.35, 1.5, SH[2]); if (r.next() > (0.05 * under + 0.45 * Math.max(cov, under)) * (snowy ? 0.4 : 1)) continue;
+    const cov = canopy(x, z), under = sm(0.3, 1.2, SH[2]); if (r.next() > (0.05 * under + 0.45 * Math.max(cov, under)) * (snowy ? 0.4 : 1)) continue;
     const rd = roadD(x, z); if (rd < 1.6) continue;
     const moist = fbm(w.seed + 191, x / 11, z / 11, 2), pine = pineShare(x, z) > 0.6;
     const cell = snowy ? 1 : moist > 0.25 && cov > 0.3 && dry < 0.5 ? 3 : (!pine && r.next() < 0.25) || (cov < 0.35 && r.next() < 0.5) ? 2 : r.next() < 0.55 ? 0 : 1;

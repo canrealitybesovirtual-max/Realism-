@@ -421,7 +421,7 @@ function brushMaterial(map, fadeEnd, ms, snowy) {
       .replace('#include <begin_vertex>', `
         // the last quarter of the range: each bush sinks away at a distance of its own, into ground that has taken its tone
         float up = 1. - smoothstep(.72, .98, bd / ${fadeEnd.toFixed(1)} + .16 * (vr - .5)), W = uBrW[cell] * (.88 + .3 * vr);
-        vec3 transformed = aCard.x > .5 ? bR * position.x * W : vec3(position.x * W, 0., position.z * W); transformed.y += position.y * up - .1 * (1. - up);
+        vec3 transformed = aCard.x > .5 ? bR * position.x * W : vec3(position.x * W, 0., position.z * W); transformed.y += (position.y < 0. && ${snowy ? 'false' : '(cell < 2 || cell == 4 || cell == 7)'} ? -.44 : position.y) * up - .1 * (1. - up);   // round leafy bushes stand in the ground to their widest part
         float gu = sin(uTime * 1.5 - dot(bw.xz, uWind) * .3) * .6 + sin(uTime * 3.3 + bw.x * 1.7 + position.x * 5.) * .3 + .4;
         transformed.xz += (bi * vec3(uWind.x, 0., uWind.y)).xz * gu * uv.y * uv.y * ${snowy ? '.012' : '.05'};
         vH = vec3(uv.y, aCard.x > .5 ? 1. : smoothstep(.12, .4, abs(dot(vec2(-sin(aCard.z), cos(aCard.z)), vec2(dot(be, instanceMatrix[0].xz), dot(be, instanceMatrix[2].xz)) / bs))), ${snowy ? '.4' : 'cell == 2 || cell == 6 ? .35 : 1.'});   // needles let less through; a card seen edge on thins out instead of standing there as a blade
@@ -436,7 +436,7 @@ function brushMaterial(map, fadeEnd, ms, snowy) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vTone, vH; uniform vec3 uSun;   // vH: height in the bush, cover of the card, light its leaves let through
         uniform float uWet, uSnow;`)
-      .replace('#include <map_fragment>', `vec4 tx = texture2D(map, vMapUv, -.6);
+      .replace('#include <map_fragment>', `vec4 tx = texture2D(map, vMapUv, -.6);${snowy ? '' : ' tx.rgb *= clamp(sqrt(tx.g / .07), .5, 1.45);   // near by the leaves stand out from the dark between them; from afar the mean stays'}
         diffuseColor = vec4(tx.rgb * vTone * ${snowy ? 'mix(vec3(.72, .80, .92), vec3(1.), smoothstep(.12, .4, tx.g))' : 'mix(.55, 1.2, smoothstep(.1, .8, vH.x))'} * (1. - uWet * ${snowy ? '0.' : '.16'}), tx.a * vH.y);   // dark inside and at the foot
         ${snowy ? '' : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.80, .825, .86), uSnow * .7 * smoothstep(.03, .1, tx.g) * smoothstep(.2, .8, vH.x));'}`)
       .replace('#include <alphatest_fragment>', `#ifdef ALPHA_TO_COVERAGE
@@ -451,7 +451,7 @@ function brushMaterial(map, fadeEnd, ms, snowy) {
           reflectedLight.directDiffuse *= 1. + vec3(.75, .95, .35) * b * .7 * vH.x * vH.z; reflectedLight.directSpecular *= .2; reflectedLight.indirectSpecular *= .2;
           reflectedLight.indirectDiffuse *= mix(.55, 1.05, vH.x); }`);   // the sky does not reach into the thicket
   };
-  m.customProgramCacheKey = () => 'brush4' + fadeEnd.toFixed(1) + snowy;
+  m.customProgramCacheKey = () => 'brush5' + fadeEnd.toFixed(1) + snowy;
   return m;
 }
 
