@@ -35,12 +35,15 @@ const d3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
     await page.evaluate(() => { bench.setView('cockpit'); bench.run(40, 1 / 72); window.p0 = probe(); });
     const p0 = await page.evaluate(() => window.p0);
     check(d3(p0.rtoe, p0.gas) < 0.04, 'rest: right foot on the throttle pad', d3(p0.rtoe, p0.gas).toFixed(3) + ' m');
-    // glove hands (src/people/hands.js) on the wrists, mitten hidden, fingers round the rim
+    // glove hands (src/people/hands.js) on the wrists, sleeves closed round them, fingers round the rim
     const gl = await page.evaluate(() => { const d = bench.car.crew.driver, THREE = bench.car.root.position.constructor; if (!d.gloves) return null; bench.car.root.updateMatrixWorld(true);
+      // how far from the wrist the overall reaches that moves with the hand bone: the knitted cuff, not the model's mitten
+      const cuff = (d, S, h) => { let m, far = 0, p = new THREE(); d.model.traverse(o => { if (o.isSkinnedMesh) m = o; }); m.skeleton.update(); const g = m.geometry.attributes, hands = new Set(m.skeleton.bones.map((b, i) => b.name.startsWith('mixamorig' + S + 'Hand') ? i : -1));
+        for (let i = 0; i < g.position.count; i++) { let w = 0; for (let j = 0; j < 4; j++) if (hands.has(g.skinIndex.getComponent(i, j))) w += g.skinWeight.getComponent(i, j); if (w > 0.9) far = Math.max(far, m.getVertexPosition(i, p).applyMatrix4(m.matrixWorld).distanceTo(h)); } return far; };
       return ['Left', 'Right'].map(S => { const g = d.gloves[S], w = new THREE().setFromMatrixPosition(g.group.matrixWorld), h = d.bones[S].hand.getWorldPosition(new THREE());
-        return { off: w.distanceTo(h), mitten: d.bones[S].hand.scale.x, curl: g.cur[7].angleTo(g.loc0[7].q) }; }); });
-    check(gl && gl.every(g => g.off < 0.02 && g.mitten < 0.01), 'glove hands on both wrists, mittens hidden', JSON.stringify(gl));
-    check(gl && gl.every(g => g.curl > 0.8), 'gloves: fingers curled round the rim', gl ? gl.map(g => g.curl.toFixed(2)).join(' / ') + ' rad' : '');
+        return { off: w.distanceTo(h), curl: g.cur[6].angleTo(g.loc0[6].q) + g.cur[7].angleTo(g.loc0[7].q), reach: cuff(d, S, h) }; }); });
+    check(gl && gl.every(g => g.off < 0.02 && g.reach > 0.02 && g.reach < 0.07), 'glove hands on both wrists, knitted cuffs round them, no mitten', JSON.stringify(gl));
+    check(gl && gl.every(g => g.curl > 0.8), 'gloves: fingers bent round the rim', gl ? gl.map(g => g.curl.toFixed(2)).join(' / ') + ' rad' : '');
     await shot('fp_rest', { v: 'fp' }); await shot('fp_rest_down', { v: 'fp', pitch: -1.0 });
     // accelerate to 110 km/h at 72 Hz, cruise, brake hard, corner; then the same at 30 fps (frame-time lag scales with dt)
     for (const [hz, label] of [[72, '72 Hz'], [30, '30 fps']]) {
@@ -59,8 +62,8 @@ const d3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
       await page.evaluate(() => { bench.veh.speed = 0; bench.run(20, 1 / 72); });
     }
     // big lock with the animated hands: they shuffle instead of crossing in front of the eyes
-    const lock = await page.evaluate(() => { bench.veh.speed = 8; let maxUp = -1; for (let i = 0; i < 160; i++) { bench.run(1, 1 / 72, { yawRate: 1.6 }); const p = probe(); maxUp = Math.max(maxUp, p.lh[1], p.rh[1]); } return { maxUp, sh: bench.car.crew.shuffle, rz: bench.car.sw.rotation.z }; });
-    check(lock.sh.Left.n + lock.sh.Right.n > 0 && lock.maxUp < p0.lh[1] + 0.2, 'full lock: hands re-grip the rim (shuffle), never above the rim top', JSON.stringify(lock.sh) + ' wheel ' + lock.rz.toFixed(2) + ' rad');
+    const lock = await page.evaluate(() => { bench.veh.speed = 8; let maxUp = -1; for (let i = 0; i < 160; i++) { bench.run(1, 1 / 72, { yawRate: 1.6 }); const p = probe(); maxUp = Math.max(maxUp, p.lh[1], p.rh[1]); } const w = bench.car.sw; return { maxUp, top: w.position.y + bench.car.crew.rimR * Math.cos(w.rotation.x), sh: bench.car.crew.shuffle, rz: w.rotation.z }; });
+    check(lock.sh.Left.n + lock.sh.Right.n > 0 && lock.maxUp < lock.top + 0.07, 'full lock: hands re-grip the rim (shuffle), a wrist never higher than the hand on the rim top needs', (lock.maxUp - lock.top).toFixed(3) + ' m over it ' + JSON.stringify(lock.sh) + ' wheel ' + lock.rz.toFixed(2) + ' rad');
     await shot('fp_full_lock', { v: 'fp' });
     await page.evaluate(() => { bench.veh.speed = 0; bench.run(60, 1 / 72); });
     // VR: the head leans back 15 cm / forward 15 cm: the spine follows, the hips do not

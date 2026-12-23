@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#888;overflow:hidden}</style>
 <script type="importmap">{"imports":{"three":"../../vendor/three/build/three.module.js","three/addons/":"../../vendor/three/addons/"}}</script></head><body>
 <script type="module">
-// Glove hands (src/people/hands.js) in every procedural pose, left and right: ?w&h. Row order: open, rim, lever,
+// Glove hands (src/people/hands.js) in every procedural pose, left and right: ?w&h. Row order: open, rim (at a spoke), ring (bare rim), lever,
 // controller idle, trigger, grip + trigger, thumb on the buttons. window.ready when drawn.
 import * as THREE from 'three';
 import { loadHands } from '../../src/people/hands.js';
@@ -14,7 +14,7 @@ const cam = new THREE.PerspectiveCamera(30, W / H, 0.01, 10);
 // ?close: the left hand large, one column per pose, rows: back, thumb side, palm, fingertips
 const close = P.has('close'), view = P.get('view') || 'back';
 cam.position.set(close ? 0.36 : 0.45, close ? -0.15 : 0.25, close ? 1.0 : 1.1); cam.lookAt(close ? 0.36 : 0.45, close ? -0.12 : 0, 0);
-const poses = P.has('dbg') ? JSON.parse(P.get('dbg')) : [{ mode: 'open' }, { mode: 'rim' }, { mode: 'lever' }, { mode: 'ctrl' }, { mode: 'ctrl', trigger: 1 }, { mode: 'ctrl', trigger: 1, squeeze: 1 }, { mode: 'ctrl', squeeze: 1, touch: true }];
+const poses = P.has('dbg') ? JSON.parse(P.get('dbg')) : [{ mode: 'open' }, { mode: 'rim' }, { mode: 'ring' }, { mode: 'lever' }, { mode: 'ctrl' }, { mode: 'ctrl', trigger: 1 }, { mode: 'ctrl', trigger: 1, squeeze: 1 }, { mode: 'ctrl', squeeze: 1, touch: true }];
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const rows = close ? [[V(0, -1, 0), V(0, 0, 1)], [V(0, -1, 0), V(-1, 0, 0)], [V(0, -1, 0), V(0, 0, -1)], [V(0, 0, 1), V(0, 1, 0)]] : null;
 for (let i = 0; i < poses.length; i++) {

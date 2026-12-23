@@ -6,7 +6,7 @@
 //   const hands = await loadHands();                    // { Left: HandRig, Right: HandRig }
 //   driverRoot.add(hands.Left.group);                   // matrixAutoUpdate off: place() writes its matrix
 //   hands.Left.place(wristPosLocal, F, B, scale);       // wrist joint, finger direction and back-of-hand normal (parent frame)
-//   hands.Left.pose({ mode: 'rim' }, dt);               // 'rim' | 'lever' | 'open' | 'book' | 'point' | 'ctrl' { trigger, squeeze, touch } | 'track' { joints }
+//   hands.Left.pose({ mode: 'rim' }, dt);               // 'rim' (at a spoke) | 'ring' (bare rim) | 'lever' | 'open' | 'book' | 'point' | 'ctrl' { trigger, squeeze, touch } | 'track' { joints }
 //
 // The joints follow the WebXR XRHand convention (each joint: -Z toward the fingertip, +Y the back of the hand),
 // so tracked hand joints (Quest hand tracking) drive the bones directly: 'track' takes each joint's rotation
@@ -24,22 +24,30 @@ export const JOINTS = ['wrist',
 // parent joint along each chain (the metacarpals hang off the wrist)
 const PARENT = JOINTS.map((n, i) => (i === 0 ? -1 : /metacarpal/.test(n) ? 0 : i - 1));
 const FINGER0 = { index: 5, middle: 10, ring: 15, pinky: 20 };   // metacarpal joint index per finger
-// Poses: per finger the flexion (rad) at the knuckle (proximal), middle (intermediate) and end (distal) joints;
+// Poses: per finger the flexion (rad) at the knuckle (proximal), middle (intermediate) and end (distal) joints, and its
+// sideways swing at the knuckle (left out: SPLAY);
 // thumb: [radial abduction of the metacarpal (+ out to the side, - across toward the fingers), its roll toward the
 // fingers (opposition), flexion at the proximal and distal joints, sideways swing of the proximal joint, extension of
 // the metacarpal]
 const POSE = {
   open: { f: [0.12, 0.18, 0.1], thumb: [0.1, 0, 0.05, 0.05] },
-  // round the rim at 9 / 3: each finger closed until its joints lie on the ~28 mm grip tube (solved against the wheel's
-  // geometry: 20-24 mm from the tube's centre line), the thumb over the near face and hooked round the inner side
-  rim: { f: [0.38, 1.9, 0.78], fi: { index: [0.26, 1.89, 0.6], ring: [0.13, 1.76, 0.78], pinky: [-0.13, 0.94, 1.14] }, thumb: [-0.1, 1.6, 0.26, 0.42, -0.28, -0.565] },
-  // a lever knob / handbrake grip: a fist round the handle, the thumb over the fingers
-  lever: { f: [1.15, 1.35, 0.85], thumb: [-0.3, 0.6, 0.7, 0.5] },
+  // round the rim: solved against the wheel's own mesh so that the skin of every phalanx touches the 29 mm tube and
+  // nothing goes more than 1 mm into it (hand frame and palm offset: RIM_GRIP). At 9 and 3 a spoke fills the inside of
+  // the rim: the fingers lie flat across its back ('rim'); elsewhere they close round the tube ('ring'). The thumb
+  // hooks over the near face, above the spoke
+  rim: { f: [1.19, 0.31, 0.1], fi: { index: [0.98, 0.72, 0.06, 0.06], ring: [1.16, 0.28, 0.05, -0.01], pinky: [1.01, 0.86, 0.47, 0.09] }, thumb: [-0.1, 0.58, 0.92, 0.91, 0.01, 0.39] },
+  ring: { f: [1.16, 1.39, 0.75], fi: { index: [0.95, 1.37, 0.73, 0.01], ring: [1.13, 1.34, 0.72, 0], pinky: [0.99, 1.19, 0.65, -0.01] }, thumb: [-0.1, 0.58, 0.92, 0.91, 0.01, 0.39] },
+  // a lever: a fist round the handle (solved the same way against a 27 mm stick), the thumb over the index finger
+  lever: { f: [1.22, 1.42, 0.8], fi: { index: [1.16, 1.43, 0.76, 0.01], ring: [1.11, 1.39, 0.75, 0], pinky: [0.76, 1.48, 0.56, -0.02] }, thumb: [0.37, 1.44, -0.14, -0.02, 0.37, -0.35] },
   // the co-driver's pacenote book: fingers flat under the cover, the thumb across the page on top
   book: { f: [0.35, 0.3, 0.15], thumb: [0.55, 0.35, 0.25, 0.2], splay: 0.35 },
   // a call: the index lifts off the book and points (the rest keep holding it)
   point: { f: [0.35, 0.3, 0.15], fi: { index: [-0.15, 0.02, 0.02] }, thumb: [0.55, 0.35, 0.25, 0.2], splay: 0.6 },
 };
+// The grip the poses above are solved for. palm: the axis of the gripped tube from the wrist (m: along the fingers, off
+// the palm). On the rim the fingers point away from the driver, turned `in` toward the hub and `up` along the rim
+// toward 12 o'clock (rad): the wrist is straight but for ~16 deg sideways, as a driver's is with his elbows down.
+export const GRIP = { palm: [0.072, 0.041], in: 0.15, up: 0.35 };
 const CTRL = {   // on a Touch controller: index on the trigger, three fingers round the grip, thumb on the face
   rest: [0.5, 0.7, 0.35], index: [0.95, 1.15, 0.6], grip: [1.2, 1.45, 0.85], idle: [0.4, 0.5, 0.28],
   thumbUp: [0.05, 0.2, 0.05, 0.05], thumbOn: [-0.15, 0.5, 0.35, 0.3],
@@ -78,7 +86,8 @@ class HandRig {
     mesh.parent?.remove(mesh); this.group.add(mesh);
     mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true;
     this.mesh = mesh; this.bones = bones;
-    mesh.material = gloveMaterial(mesh, W0i, side, this.rel0);
+    this.grip = { value: 0 };   // 1 = the hand is closed round a rim or a lever
+    mesh.material = gloveMaterial(mesh, W0i, side, this.rel0, this.grip);
     // current / target local rotation per joint, world (group) pose per joint
     this.cur = this.loc0.map(l => l.q.clone()); this.tgt = this.loc0.map(l => l.q.clone());
     this.P = this.rel0.map(() => ({ p: new THREE.Vector3(), q: new THREE.Quaternion() }));
@@ -117,12 +126,13 @@ class HandRig {
     }
     const k = this.first || dt <= 0 ? 1 : 1 - Math.exp(-dt / TAU_FINGER); this.first = false;
     for (let i = 1; i < this.cur.length; i++) this.cur[i].slerp(T[i], k);
+    this.grip.value += ((spec.mode === 'rim' || spec.mode === 'ring' || spec.mode === 'lever' ? 1 : 0) - this.grip.value) * k;
     this.fk();
   }
-  fingerTargets(name, [a, b, c], splayK) {
+  fingerTargets(name, [a, b, c, spread], splayK) {
     const i0 = FINGER0[name], T = this.tgt, L = this.loc0;
     T[i0].copy(L[i0].q);
-    T[i0 + 1].copy(L[i0 + 1].q).multiply(_q.setFromEuler(_e.set(-a, this.side * SPLAY[name] * splayK, 0)));
+    T[i0 + 1].copy(L[i0 + 1].q).multiply(_q.setFromEuler(_e.set(-a, this.side * (spread ?? SPLAY[name] * splayK), 0)));
     T[i0 + 2].copy(L[i0 + 2].q).multiply(_q.setFromAxisAngle(_x.set(1, 0, 0), -b));
     T[i0 + 3].copy(L[i0 + 3].q).multiply(_q.setFromAxisAngle(_x.set(1, 0, 0), -c));
     T[i0 + 4].copy(L[i0 + 4].q);
@@ -150,7 +160,7 @@ const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a
 // rubber bars printed over the knuckles, three wrinkles over every finger joint, a black elastic cuff with a strap. The
 // sides of the fingers face each other: they are darkened, which is what separates finger from finger in photos.
 //   aGlove: place (m; x mirrored so + is the thumb side), w = 1 back .. 0 palm; aFold: mm along the finger from its nearest joint
-function gloveMaterial(mesh, W0i, side, rel0) {
+function gloveMaterial(mesh, W0i, side, rel0, uGrip) {
   const g = mesh.geometry, pos = g.attributes.position, nor = g.attributes.normal, n = pos.count;
   const M = new THREE.Matrix4().multiplyMatrices(W0i, mesh.matrixWorld), N = new THREE.Matrix3().getNormalMatrix(M);
   const glv = new Float32Array(n * 4), fold = new Float32Array(n), p = new THREE.Vector3(), nn = new THREE.Vector3(), d3 = new THREE.Vector3();
@@ -166,15 +176,19 @@ function gloveMaterial(mesh, W0i, side, rel0) {
   g.setAttribute('aGlove', new THREE.BufferAttribute(glv, 4)); g.setAttribute('aFold', new THREE.BufferAttribute(fold, 1)); g.deleteAttribute('color'); g.deleteAttribute('uv');
   const m = new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0, name: 'racing-glove' });
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, GLOW);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aGlove; attribute float aFold; varying vec4 vGlove; varying float vFold;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlove = aGlove; vFold = aFold;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vGlove; varying float vFold; uniform mat4 uGlowInv; float glH, glAO;\n${GLOW_GLSL}
+    Object.assign(sh.uniforms, GLOW, { uGrip });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aGlove; attribute float aFold; varying vec4 vGlove; varying vec2 vFold; uniform float uGrip;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlove = aGlove; vFold = vec2(aFold, 1.);')
+      // closed round a rim or a lever: little light gets in between. The tube lies where the grip poses put it (GRIP, in the
+      // wrist's frame), bent toward the hub like the rim
+      .replace('#include <skinning_vertex>', `#include <skinning_vertex>
+        { vec2 d = transformed.yz - vec2(-.0387 - transformed.x * transformed.x * 3.3, -.0755); vFold.y = 1. - uGrip * .72 * (1. - smoothstep(.013, .031, length(d))) * smoothstep(.075, .045, abs(transformed.x)); }`);
+    sh.fragmentShader = matteIBL(sh.fragmentShader).replace('#include <common>', `#include <common>\nvarying vec4 vGlove; varying vec2 vFold; uniform mat4 uGlowInv; float glH, glAO;\n${GLOW_GLSL}
       float glHash(vec3 p) { p = fract(p * .3183 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         { vec3 p = vGlove.xyz * 1000.; float px = length(fwidth(p)), near = 1. - smoothstep(.25, .9, px), e = fwidth(vGlove.w) * .7 + .004;   // mm; mm per pixel
           float finger = smoothstep(-86., -92., p.z), thumb = step(34., p.x) * step(-105., p.z), back = smoothstep(.5 - e, .5 + e, vGlove.w), cuff = smoothstep(-13. - px, -13. + px, p.z);
           float tip = max(smoothstep(-150. + px, -150. - px, p.z), smoothstep(-108. + px, -108. - px, p.z) * step(p.x, -40.));   // wrapped fingertips
-          float joint = (1. - smoothstep(5.5, 5.5 + px, abs(vFold))) * max(finger, thumb);   // elastic knit where the glove has to bend
+          float joint = (1. - smoothstep(5.5, 5.5 + px, abs(vFold.x))) * max(finger, thumb);   // elastic knit where the glove has to bend
           float side = back * smoothstep(17. - px, 17. + px, p.x - .1 * p.z - 12.) * (1. - finger) * (1. - thumb);   // gusset toward the thumb
           float knit = back * (1. - tip) * (1. - cuff);
           vec3 light = vec3(.47, .485, .50), blue = vec3(.035, .115, .36), black = vec3(.034, .032, .031), suede = vec3(.082, .088, .105);
@@ -197,11 +211,11 @@ function gloveMaterial(mesh, W0i, side, rel0) {
           c = mix(c, black, max(pipe, seam2 * .7)); c = mix(c, vec3(.5, .52, .54), st * .8);
           float rib = .5 + .5 * sin(p.x * 5.2) * sin(p.z * 3.6), nap = glHash(floor(p * 2.2)), nap2 = glHash(floor(p * .9 + 7.));
           // folds: wrinkles across each finger joint, broad creases over the hand where it closes
-          float wr = (.5 + .5 * cos(vFold * 1.9)) * exp(-vFold * vFold * .045) * max(finger, thumb);
+          float wr = (.5 + .5 * cos(vFold.x * 1.9)) * exp(-vFold.x * vFold.x * .045) * max(finger, thumb);
           float crease = sin(p.z * .19 + sin(p.x * .13) * 1.3) * sin(p.z * .08 + p.x * .06 + 1.);
           c *= 1. + near * mix((nap - .5) * .9 + (nap2 - .5) * .5, (rib - .5) * .45 + (nap - .5) * .12, knit) + .1 * crease;
           float gap = smoothstep(.02, .62, vGlove.w);   // finger sides
-          glAO = mix(1., mix(.3, 1., gap), finger * .9) * (1. - .5 * wr * mix(.5, 1., back)) * (1. - .45 * pipe) * (.9 + .1 * crease);
+          glAO = mix(1., mix(.3, 1., gap), finger * .9) * (1. - .5 * wr * mix(.5, 1., back)) * (1. - .45 * pipe) * (.9 + .1 * crease) * vFold.y;
           diffuseColor.rgb = c;
           glH = (crease * .55 - wr * .9 + near * mix(nap * .12, rib * .16, knit) - pipe * .7 + st * .25 + bar * .5) * .001; }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -210,14 +224,18 @@ function gloveMaterial(mesh, W0i, side, rel0) {
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         { float nv = 1. - saturate(dot(normal, geometryViewDir)); reflectedLight.indirectDiffuse += iblIrradiance * RECIPROCAL_PI * .06 * nv * nv * nv;
           reflectedLight.indirectDiffuse *= glAO; reflectedLight.indirectSpecular *= glAO * glAO; reflectedLight.directDiffuse *= .5 + .5 * glAO;
-          if (uGlowI > 0.) reflectedLight.directDiffuse += diffuseColor.rgb * glAO * dashGlow((uGlowInv * vec4(cameraPosition - inverseTransformDirection(vViewPosition, viewMatrix) * length(vViewPosition), 1.)).xyz, mat3(uGlowInv) * inverseTransformDirection(normal, viewMatrix)); }`);
+          ${glowOn('diffuseColor.rgb * glAO')} }`);
   };
   m.customProgramCacheKey = () => 'racing-glove5';
   return m;
 }
 
+// Cloth, suede and leather (roughness ~.9): the sky they mirror is as blurred as the sky that lights them, so the env map
+// is read once, for both: two fewer blurred lookups a pixel. Pays for the seams and folds on everything near the eye.
+export const matteIBL = frag => frag.replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('getIBLRadiance( geometryViewDir, geometryNormal, material.roughness )', 'iblIrradiance * RECIPROCAL_PI'));
+
 // The light of the car's screens at night (and what the lamps' road sends back in through the windscreen), on whatever
-// is near them: gloves, steering wheel, dash. p, n in the car's model frame. uGlowI: 0 by day; set by src/car/carModel.js
+// is near them: gloves, sleeves, steering wheel, dash. p, n in the car's model frame. uGlowI: 0 by day; set by src/car/carModel.js
 export const GLOW = { uGlowI: { value: 0 }, uGlowInv: { value: new THREE.Matrix4() } };   // uGlowInv: world -> car frame (the gloves)
 export const GLOW_GLSL = /* glsl */`#define HL_INDOORS   // src/render/lamps.js: inside the cabin
 uniform float uGlowI;
@@ -227,3 +245,5 @@ vec3 dashGlow(vec3 p, vec3 n) {
   vec3 L = vec3(.72, .88, 1.) * (.3 + .7 * max(dot(n, d) * inversesqrt(q + 1e-4), 0.)) * smoothstep(.62, .53, p.z) * .036 / (.024 + q);
   return uGlowI * (L + vec3(1., .88, .7) * .055 * max(dot(n, vec3(0., .35, .94)), 0.));
 }`;
+// the same on a skinned mesh, which has no place in the car of its own: found again from the view (needs uniform mat4 uGlowInv)
+export const glowOn = albedo => `if (uGlowI > 0.) reflectedLight.directDiffuse += ${albedo} * dashGlow((uGlowInv * vec4(cameraPosition - inverseTransformDirection(vViewPosition, viewMatrix) * length(vViewPosition), 1.)).xyz, mat3(uGlowInv) * inverseTransformDirection(normal, viewMatrix));`;

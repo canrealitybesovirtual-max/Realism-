@@ -27,7 +27,7 @@ import { markPanelGaps } from './gaps.js';   // the dark shut lines between the 
 import { carDecals } from './decals.js';   // start numbers, plates, names
 import { cabinKit, instruments } from './cabinKit.js';   // what the cabin lacks (padding, vents, firewall, loom), the lit screens
 import { LOOK } from '../render/look.js';
-import { GLOW, GLOW_GLSL } from '../people/hands.js';   // the screens' light on hands, wheel, dash
+import { GLOW, GLOW_GLSL, GRIP, matteIBL } from '../people/hands.js';   // the screens' light on hands, wheel, dash
 import { grimeTexture, GRIME_GLSL, BODY_GRIME_GLSL } from './grime.js';   // dirt: where it lands, what it looks like
 import { tyreGeometry, tyreLook } from './tyre.js';   // the player's tyres: real tread blocks, moulded lettering
 
@@ -416,16 +416,36 @@ function cabinLook(m, U) {
   };
   m.customProgramCacheKey = () => 'cabin7' + colour.length;
 }
-// the steering wheel: only the light of the screens on top of its own material
-function glowLit(m, U) {
+// The steering wheel: the light of the screens on top of its own material, and its rim in suede: the model paints it
+// flat black, which at arm's length is a hole in the picture. A dark grey nap (brushed lighter in patches where the hands
+// work it) with the seam along its inside, a slanted stitch every 4 mm. toWheel: geometry -> wheel frame (hub at the origin,
+// z along the column toward the dash)
+function wheelLook(m, U, toWheel) {
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, GLOW, { uCarInv: U.uCarInv });
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv; varying vec3 vCabP, vCabN;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvCabP = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz; vCabN = mat3(uCarInv) * inverseTransformDirection(transformedNormal, viewMatrix);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vCabP, vCabN;\n${GLOW_GLSL}`)
+    Object.assign(sh.uniforms, GLOW, { uCarInv: U.uCarInv, uToWheel: { value: toWheel } });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv, uToWheel; varying vec3 vCabP, vCabN, vRim;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvCabP = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz; vCabN = mat3(uCarInv) * inverseTransformDirection(transformedNormal, viewMatrix); vRim = (uToWheel * vec4(position, 1.)).xyz;');
+    sh.fragmentShader = matteIBL(sh.fragmentShader).replace('#include <common>', `#include <common>\nvarying vec3 vCabP, vCabN, vRim;\n${GLOW_GLSL}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        { float r = length(vRim.xy); diffuseColor.rgb = max(diffuseColor.rgb, vec3(.013));   // no pigment is blacker
+          if (r > .1455) {
+            vec3 q = vRim * 1000.; float px = length(fwidth(q)), near = 1. - smoothstep(.3, 1.1, px);   // mm; mm per pixel
+            float nap = fract(sin(dot(floor(q * 1.6), vec3(12.99, 78.23, 37.72))) * 43758.5), worn = .5 + .5 * sin(q.x * .06 + sin(q.y * .09) * 2.) * sin(q.y * .05 + q.z * .15);
+            float s = atan(vRim.y, vRim.x) * 161. + q.z * .8, d = q.z + 6., in_ = step(r, .158);
+            float groove = in_ * (1. - smoothstep(.3, .5 + px, abs(d))), stitch = in_ * (1. - smoothstep(1.9, 1.9 + px, abs(d))) * smoothstep(.62 - .2 * px, .62 + .2 * px, abs(fract(s * .25) - .5) * 2.) * near;
+            vec3 suede = vec3(.027, .0265, .027) * (.85 + .3 * worn) * (1. + near * (nap - .5) * .7) * (1. - .6 * groove);
+            diffuseColor.rgb = max(diffuseColor.rgb, mix(suede, vec3(.20, .21, .23), stitch * .8));
+          } }`)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.directDiffuse += max(diffuseColor.rgb, vec3(.03)) * dashGlow(vCabP, normalize(vCabN));');
   };
-  m.customProgramCacheKey = () => 'glowlit2';
+  m.customProgramCacheKey = () => 'wheel3';
+}
+// the maker's sticker on the right spoke is a quad of its own: leave the spoke bare. area: [x0, y0, x1, y1] in the texture
+const WHEEL_STICKER = [655 / 1024, 884 / 1024, 835 / 1024, 945 / 1024];
+function peel(g, [x0, y0, x1, y1]) {
+  const uv = g.attributes.uv, i = g.index, on = k => { const u = uv.getX(k), v = uv.getY(k); return u > x0 && u < x1 && v > y0 && v < y1; }, keep = [];
+  for (let t = 0; t < i.count; t += 3) { const a = i.getX(t), b = i.getX(t + 1), c = i.getX(t + 2); if (!(on(a) && on(b) && on(c))) keep.push(a, b, c); }
+  g.setIndex(keep);
 }
 // dirt rates: metres of driving to fully coat, the colour of the film each surface leaves, and the clods' brightness
 // against it (gravel: damp lumps, darker than the dry dust; snow: white powder over the grey film of melt and salt).
@@ -557,7 +577,11 @@ export async function buildCar(seedText = '1977', opts = {}) {
   const S = info.sw, sw = new THREE.Group(); sw.name = 'steering';
   sw.position.set(S.hub[0], S.hub[1], S.hub[2]).add(model.position); sw.rotation.x = S.tilt;
   const swa = new THREE.Group(); swa.rotation.x = -S.tilt; const swb = new THREE.Group(); swb.position.set(-S.hub[0], -S.hub[1], -S.hub[2]); swa.add(swb); sw.add(swa);
-  const swNode = part('sw'); if (swNode) { swNode.traverse(tweak(null)); if (lod === 0) swNode.traverse(o => { if (o.isMesh) glowLit(o.material, U); }); swb.add(swNode); }
+  const swNode = part('sw'); if (swNode) { swNode.traverse(tweak(null)); swb.add(swNode); }
+  if (swNode && lod === 0) {
+    sw.updateMatrixWorld(true); const inv = sw.matrixWorld.clone().invert();
+    swNode.traverse(o => { if (!o.isMesh) return; if (id === 'fabia') peel(o.geometry, WHEEL_STICKER); wheelLook(o.material, U, inv.clone().multiply(o.matrixWorld)); });
+  }
   root.add(sw);
   // ---- eye: the driver's head, from the steering hub
   const e = CARS[id].eye, eye = new THREE.Vector3(S.hub[0] + e[0], S.hub[1] + e[1], S.hub[2] + e[2]).add(model.position);
@@ -626,6 +650,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
       const gi = bakeGeo(li, ['position', 'normal', 'uv']).scale(.993, 1, 1);   // 4 mm in on each side: the decimated flanges poke through the black trim over the rear windows
       gi.setAttribute('aCtl', new THREE.BufferAttribute(new Uint8Array(gi.attributes.position.count), 1)); gi.setAttribute('aDoor', new THREE.BufferAttribute(new Uint8Array(gi.attributes.position.count), 1));   // controls shader (src/car/controls.js): part 0, at rest
       const mi = new THREE.Mesh(gi, interior.material), ms = new THREE.Mesh(bakeGeo(ls, ['position', 'normal', 'uv']), swNode.isMesh ? swNode.material : ls.material);
+      if (swNode.isMesh) { swNode.updateMatrix(); ms.geometry.applyMatrix4(swNode.matrix.clone().invert()); ms.applyMatrix4(swNode.matrix); }   // in the full wheel's own frame: its material places the rim there (wheelLook)
       for (const x of [mi, ms]) { x.visible = false; x.receiveShadow = true; }
       model.add(mi); swb.add(ms); lowCab = { interior: mi, sw: ms };
     }
@@ -766,6 +791,7 @@ function hideVentKnob(body) {
 // (src/people/driver.js stretchLimbs: longer, not thicker) so the feet reach the pedals and the hands the rim
 const SEAT = { recline: 0.12, legScale: 1.2, armScale: 1.22, codriverHips: [-0.316, 0.345, -0.19], codriverFeet: { x: 0.1, ankle: [0.29, 0.48], toe: [0.215, 0.63] } };
 const BLEND = 0.16;   // s: a foot moving between targets
+const LEVER_FIST = 0.035;   // m: the middle of the fist below a lever's top
 const HAND_BLEND = 0.2;   // s: a hand moving between targets (rim <-> free VR hand <-> lever), both ways
 async function makeCrew(root, sw, eye, hasModelDriver, opts) {
   const { controls, model } = opts;
@@ -794,19 +820,24 @@ async function makeCrew(root, sw, eye, hasModelDriver, opts) {
   for (const x of [d, c]) x?.book?.traverse(o => { o.castShadow = false; });   // the pacenote book's shadow is lost in the cabin's
   const footLen = x => x ? local(x, x.bones.Left.foot).distanceTo(local(x, x.bones.Left.toe)) : 0.14, dFoot = footLen(d);
   const V = () => new THREE.Vector3(), C = V(), Nn = V(), look = V(), lft = V(), q = new THREE.Quaternion(), tiny = new THREE.Vector3(1e-4, 1e-4, 1e-4), one = new THREE.Vector3(1, 1, 1);
-  const t0 = V(), t1 = V(), f0 = V(), f1 = V(), eyeW = V();
+  const t0 = V(), t1 = V(), f0 = V(), f1 = V(), f1x = V(), eyeW = V();
   // per limb: a target that moves to a new place blends from where the limb was over BLEND seconds
-  const limb = () => ({ key: '', t: 1, p: V(), f: V(), th: V(), p0: V(), f0: V(), th0: V() });
+  const limb = () => ({ key: '', t: 1, p: V(), f: V(), th: V(), o: V(), p0: V(), f0: V(), th0: V(), o0: V() });   // point, fingers, thumb, palm offset (src/people/driver.js setHands free.palm)
+  const HOLD = new THREE.Vector3(GRIP.palm[0], GRIP.palm[1], 0), FREE = new THREE.Vector3(0.095, 0.028, 0);   // gripping a tube; a hand on a VR controller
   const hand = { Left: limb(), Right: limb() }, foot = { Left: { ankle: V(), toe: V() }, Right: { ankle: V(), toe: V() } };
   const ease = x => x >= 1 ? 1 : x * x * (3 - 2 * x);
-  function blendLimb(L, key, p, f, th, dt) {
-    if (key !== L.key) { L.key = key; L.t = 0; L.p0.copy(L.p); L.f0.copy(L.f); L.th0.copy(L.th); }
+  function blendLimb(L, key, p, f, th, o, dt) {
+    if (key !== L.key) { L.key = key; L.t = 0; L.p0.copy(L.p); L.f0.copy(L.f); L.th0.copy(L.th); L.o0.copy(L.o); }
     L.t = Math.min(1, L.t + dt / (L.dur || HAND_BLEND)); const k = ease(L.t);
-    if (!L.f.lengthSq() || k >= 1) { L.p.copy(p); L.f.copy(f); L.th.copy(th); if (!L.f0.lengthSq()) { L.p0.copy(p); L.f0.copy(f); L.th0.copy(th); } }
-    if (k < 1) { L.p.lerpVectors(L.p0, p, k); L.f.lerpVectors(L.f0, f, k).normalize(); L.th.lerpVectors(L.th0, th, k).normalize(); }
+    if (!L.f.lengthSq() || k >= 1) { L.p.copy(p); L.f.copy(f); L.th.copy(th); L.o.copy(o); if (!L.f0.lengthSq()) { L.p0.copy(p); L.f0.copy(f); L.th0.copy(th); L.o0.copy(o); } }
+    if (k < 1) { L.p.lerpVectors(L.p0, p, k); L.f.lerpVectors(L.f0, f, k).normalize(); L.th.lerpVectors(L.th0, th, k).normalize(); L.o.lerpVectors(L.o0, o, k); }
   }
-  // rim grip frame: the hand straight in line with the forearm, fingers round the rim toward the dash and in, thumb along the rim toward 12 o'clock
-  const rimDirs = (p, side, f, th) => { const r = t1.subVectors(p, C); r.addScaledVector(Nn, -r.dot(Nn)).normalize(); f.copy(Nn).multiplyScalar(0.99).addScaledVector(r, -0.13).normalize(); th.crossVectors(Nn, r).multiplyScalar(side); };
+  // rim grip frame (GRIP, src/people/hands.js): thumb along the rim toward 12 o'clock, fingers round it toward the dash
+  const rimDirs = (p, side, f, th) => {
+    const r = t1.subVectors(p, C); r.addScaledVector(Nn, -r.dot(Nn)).normalize(); th.crossVectors(Nn, r).multiplyScalar(side);
+    f.copy(Nn).multiplyScalar(Math.cos(GRIP.in)).addScaledVector(r, -Math.sin(GRIP.in)).multiplyScalar(Math.cos(GRIP.up)).addScaledVector(th, Math.sin(GRIP.up));
+    return Math.abs(r.dot(f1x.set(1, 0, 0).transformDirection(sw.matrixWorld))) > 0.989;   // within ~8 deg of 9 or 3 o'clock: a spoke is under the fingers
+  };
   // pedal pad frame (world): ball of the foot on the pad, ankle behind and above it along the pad face
   const ped = { gas: [V(), V()], brake: [V(), V()], clutch: [V(), V()], rest: [V(), V()], brakeL: [V(), V()] };
   const pedal = (name, out, dx = 0) => {
@@ -820,9 +851,9 @@ async function makeCrew(root, sw, eye, hasModelDriver, opts) {
     out[0].applyMatrix4(M); out[1].applyMatrix4(M); return out;
   };
   const st = { rb: 0, cl: 0, lb: 0 };
-  const handOpts = { center: C, normal: Nn, free: { Left: { fingers: hand.Left.f, thumb: hand.Left.th, pose: null }, Right: { fingers: hand.Right.f, thumb: hand.Right.th, pose: null } } };
+  const handOpts = { center: C, normal: Nn, free: { Left: { fingers: hand.Left.f, thumb: hand.Left.th, palm: hand.Left.o, pose: null }, Right: { fingers: hand.Right.f, thumb: hand.Right.th, palm: hand.Right.o, pose: null } } };
   // glove finger poses (src/people/hands.js): on the rim, on a lever, free on a VR controller / tracked hand
-  const P_RIM = { mode: 'rim' }, P_LEVER = { mode: 'lever' }, P_LAP = { mode: 'open' }, pCtl = { Left: { mode: 'ctrl', trigger: 0, squeeze: 0, touch: false, joints: null }, Right: { mode: 'ctrl', trigger: 0, squeeze: 0, touch: false, joints: null } };
+  const P_RIM = { mode: 'rim' }, P_RING = { mode: 'ring' }, P_LEVER = { mode: 'lever' }, P_LAP = { mode: 'open' }, pCtl = { Left: { mode: 'ctrl', trigger: 0, squeeze: 0, touch: false, joints: null }, Right: { mode: 'ctrl', trigger: 0, squeeze: 0, touch: false, joints: null } };
   // where each animated hand is on the rim (world, both sides every frame): src/xr/vr.js keeps a VR hand on the
   // wheel animation until its controller is clearly away from this point
   const animP = { left: V(), right: V() };
@@ -835,7 +866,7 @@ async function makeCrew(root, sw, eye, hasModelDriver, opts) {
     handsFromLap(dur = 0.6) {
       if (!d) return; d.root.updateMatrixWorld(true);
       for (const [S, x] of [['Left', 0.12], ['Right', -0.12]]) { const L = hand[S]; L.key = 'lap'; L.t = 1; L.dur = dur;
-        L.p.set(x, 0.12, 0.36); d.root.localToWorld(L.p); L.f.set(0, -0.3, 1).transformDirection(d.root.matrixWorld); L.th.set(0, 1, 0).transformDirection(d.root.matrixWorld); }
+        L.o.copy(FREE); L.p.set(x, 0.12, 0.36); d.root.localToWorld(L.p); L.f.set(0, -0.3, 1).transformDirection(d.root.matrixWorld); L.th.set(0, 1, 0).transformDirection(d.root.matrixWorld); }
     },
     // vr (src/xr/vr.js crewHands()): { eye: world | null, left / right: null (animation) or { p: world palm
     // centre, rim: true (on the wheel rim) | false (fingers / thumb: world grip axes) } }
@@ -854,14 +885,15 @@ async function makeCrew(root, sw, eye, hasModelDriver, opts) {
           { const sh = shuffle[S], a = (side > 0 ? 0 : Math.PI) + sh.g; animP[key].set(Math.cos(a) * R, Math.sin(a) * R, 0).applyMatrix4(sw.matrixWorld); }
           let pose = P_RIM;
           if (h && !h.rim) {
-            if (h.lever) pose = P_LEVER;
+            t0.copy(h.p);
+            if (h.lever) { pose = P_LEVER; t0.addScaledVector(lft.set(0, 1, 0).applyQuaternion(veh.q), -LEVER_FIST); }
             else { pose = pCtl[S]; pose.mode = h.joints ? 'track' : 'ctrl'; pose.trigger = h.trigger ?? 0; pose.squeeze = h.squeeze ?? h.curl ?? 0; pose.touch = !!h.touch; pose.joints = h.joints || null; }
-            blendLimb(L, 'free', h.p, h.fingers, h.thumb, dt);
+            blendLimb(L, h.lever ? 'vlever' : 'free', t0, h.fingers, h.thumb, h.lever ? HOLD : FREE, dt);
           }
           else if (S === 'Right' && busy) {
-            controls.grip(busy, t0); t0.add(lft.set(0.03, -0.01, 0).applyQuaternion(veh.q));   // beside the knob, on the driver's side
-            f0.set(0, -0.35, 1).applyQuaternion(veh.q).normalize(); f1.set(0, 1, 0).applyQuaternion(veh.q);
-            blendLimb(L, busy, t0, f0, f1, dt); pose = P_LEVER;
+            controls.grip(busy, t0); t0.add(lft.set(0, -LEVER_FIST, 0).applyQuaternion(veh.q));   // the fist round the stick, its top level with the thumb
+            f0.set(0.12, 0.15, 0.98).applyQuaternion(veh.q).normalize(); f1.set(0, 1, 0).applyQuaternion(veh.q);
+            blendLimb(L, busy, t0, f0, f1, HOLD, dt); pose = P_LEVER;
           } else {
             // animated hands: at 9 and 3 on the turning rim; past ~85 deg from there a hand lets go and takes
             // the rim again on the other side of its home (shuffle steering), so the arms never cross the face
@@ -872,7 +904,8 @@ async function makeCrew(root, sw, eye, hasModelDriver, opts) {
               else if (sh.g && Math.abs(sw.rotation.z) < 0.15 && Math.abs(off) > 0.2 && otherSet && L.t >= 1) { sh.g = 0; sh.n++; }   // wheel back near the middle: home
               const a = (side > 0 ? 0 : Math.PI) + sh.g; t0.set(Math.cos(a) * R, Math.sin(a) * R, 0).applyMatrix4(sw.matrixWorld);
             } else { t0.copy(h.p); sh.g = 0; }
-            rimDirs(t0, side, f0, f1); blendLimb(L, h ? 'vrim' : 'rim' + sh.n, t0, f0, f1, dt);
+            if (!rimDirs(t0, side, f0, f1)) pose = P_RING;
+            blendLimb(L, h ? 'vrim' : 'rim' + sh.n, t0, f0, f1, HOLD, dt);
           }
           handOpts.free[S].pose = L.key === 'lap' ? P_LAP : pose;
         }
