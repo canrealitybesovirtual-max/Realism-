@@ -479,10 +479,14 @@ export function makeMaterials(THREE, renderer, P = null) {
       return col * day * 0.16;
     }`;
   // house-kit glass (atlas alpha 250) reflects the sky: lit only as a matte surface it went black in shade
+  // the windows with a real room behind them (upstairs.mjs): one texel each, how far it is there; u carries the window's number in whole units
+  { const t = new THREE.DataTexture(new Uint8Array(64 * 64), 64, 64, THREE.RedFormat); t.needsUpdate = true; M.kit.userData.uOpen = { value: t }; }
   M.kit.onBeforeCompile = sh => {
-    sh.uniforms.uSkyTop = WU.uSkyTop; sh.uniforms.uSkyHor = WU.uSkyHor;
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uSkyTop, uSkyHor; float gGlass = 0.0;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\ngGlass = step(0.95, sampledDiffuseColor.a) * (1.0 - step(0.995, sampledDiffuseColor.a));')
+    sh.uniforms.uOpen = M.kit.userData.uOpen; sh.uniforms.uSkyTop = WU.uSkyTop; sh.uniforms.uSkyHor = WU.uSkyHor;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uOpen; uniform vec3 uSkyTop, uSkyHor; float gGlass = 0.0;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+gGlass = step(0.95, sampledDiffuseColor.a) * (1.0 - step(0.995, sampledDiffuseColor.a));
+if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelFetch(uOpen, ivec2(wc & 63, wc >> 6), 0).r > 0.004 + 0.99 * fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))))) discard; }`)
       .replace('#include <color_fragment>', '#include <color_fragment>\nif (sampledDiffuseColor.a > 0.6 && sampledDiffuseColor.a < 0.825) diffuseColor.rgb = sampledDiffuseColor.rgb;   // bare wood under peeled paint: not tinted')
       .replace('#include <opaque_fragment>', `{ vec3 V = normalize(vViewPosition); float nv = clamp(abs(dot(normal, V)), 0.0, 1.0), fr = pow(1.0 - nv, 4.0);
         if (gGlass > 0.5) outgoingLight = mix(outgoingLight, kitRoom(V, normal, vViewPosition), 0.88 * (1.0 - fr));        // a room behind the pane (step: windows)
@@ -490,7 +494,7 @@ export function makeMaterials(THREE, renderer, P = null) {
       #include <opaque_fragment>`)
       .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + KIT_ROOM);
   };
-  M.kit.customProgramCacheKey = () => 'kitglass4';
+  M.kit.customProgramCacheKey = () => 'kitglass5';
   // the canal's mirror: the real skyline of the two quay fronts (canal.front), baked once into a strip, 0.25 m a texel:
   // rows 0 / 1 north wall colour + eaves, roof colour + ridge; rows 2 / 3 the south side. The water traces its
   // reflected ray to the front and reads the facade, roof or sky there (no extra render, Quest-cheap).

@@ -9,7 +9,7 @@
   canvas{display:block;touch-action:none}
   body{touch-action:none;-webkit-user-select:none;user-select:none;overscroll-behavior:none}
   #hud{position:fixed;left:10px;top:10px;padding:8px 10px;background:rgba(20,24,28,.6);border-radius:6px;white-space:pre;font:12px/1.35 ui-monospace,monospace;pointer-events:none}
-  #where{position:fixed;left:50%;top:14px;transform:translateX(-50%);padding:6px 14px;background:rgba(20,24,28,.55);border-radius:6px;font:600 14px/1.3 system-ui,sans-serif;letter-spacing:.02em;pointer-events:none}
+  #where{position:fixed;left:50%;top:14px;transform:translateX(-50%);padding:6px 14px;background:rgba(20,24,28,.55);border-radius:6px;font:600 14px/1.3 system-ui,sans-serif;letter-spacing:.02em;pointer-events:none;white-space:nowrap;max-width:calc(100vw - 48px);overflow:hidden;text-overflow:ellipsis}
   #msg{position:fixed;left:50%;bottom:12%;transform:translateX(-50%);padding:8px 14px;background:rgba(20,24,28,.65);border-radius:6px;opacity:0;transition:opacity .3s;pointer-events:none}
   #start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(18,22,26,.7)}
   #start .card{max-width:560px;padding:22px 26px;background:#1b1f23;border:1px solid #3a4148;border-radius:10px}
@@ -21,9 +21,8 @@
   #start button{flex:1;padding:10px;border:0;border-radius:6px;background:#d9a441;color:#141414;font-weight:700;cursor:pointer}
   #start button.alt{background:#39424b;color:#eee}
   #start button:disabled{opacity:.5;cursor:default}
-  #clock{position:fixed;right:10px;top:10px;padding:6px 10px;background:rgba(20,24,28,.55);border-radius:6px;font:600 13px/1.3 system-ui,sans-serif;pointer-events:none}
-  @media (max-width:1000px){#where{top:46px}}   /* a long clock line (day, weather, purse) needs the top of a small window to itself */
-  @media (max-width:760px){#clock{left:8px;right:8px;top:8px;text-align:center;font-size:12px}#where{top:46px;font-size:13px}}   /* phones upright: the clock on top, the place under it */
+  #clock{position:fixed;right:10px;top:10px;padding:6px 10px;background:rgba(20,24,28,.55);border-radius:6px;font:600 13px/1.3 system-ui,sans-serif;pointer-events:none;white-space:nowrap}
+  @media (max-width:760px){#clock{left:8px;right:8px;top:8px;text-align:center;font-size:12px}#hud{top:42px}#where{font-size:13px}}   /* phones upright: the clock on top, the stats and the place under it */
   @media (max-aspect-ratio:1/1){body.touch #msg{bottom:calc(66vmin + min(17vmin,96px) + 14px);width:max-content;max-width:84vw;box-sizing:border-box;text-align:center}}   /* over the phone's round buttons, not under them */
   #cross{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:rgba(255,255,255,.75);pointer-events:none}
 </style>
@@ -130,6 +129,7 @@ import { makeSwans } from './swans.mjs';
 import { makeDogs } from './dogs.mjs';
 import { makeSquirrels } from './squirrels.mjs';
 import { makeMairie } from './mairie.mjs';
+import { makeUpstairs } from './upstairs.mjs';
 import { makeStreet } from './street.mjs';
 import { makeItems } from './useitems.mjs';
 import { makeFacades } from './facades.mjs';
@@ -222,7 +222,7 @@ function icull(x, y, z) {
     let on = false;
     for (const I of e.f) {
       const [ox, oz, nx, nz] = I.front, r = I.rect, dx = Math.max(r[0] - x, 0, x - r[2]), dz = Math.max(r[1] - z, 0, z - r[3]);
-      if (dx < 0.6 && dz < 0.6 && Math.abs(y - I.floor) < 3.2) { on = true; break; }                                     // in it, or in its doorway
+      if (dx < 0.6 && dz < 0.6 && Math.abs(y - I.floor) < (I.up ? 5.5 : 3.2)) { on = true; break; }                                     // in it, or in its doorway
       if ((x - ox) * nx + (z - oz) * nz > -0.05 && dx * dx + dz * dz < 3600) { on = true; break; }                      // in front of its windows, within 60 m
     }
     if (on !== e.on) { e.on = on; for (const m of e.m) m.visible = on; }
@@ -388,14 +388,14 @@ const buildMs = performance.now() - t0;
 // ---------------------------------------------------------------- physics: static town colliders + the walker
 const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
 const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-const _q = new THREE.Quaternion();
+const _q = new THREE.Quaternion(), UPCOL = new Map(); let UP = null;
 for (const c of T.colliders) {
   let d;
   if (c.t === 'box') { _q.setFromAxisAngle(yUp, c.yaw || 0); d = RAPIER.ColliderDesc.cuboid(Math.max(c.h[0], 0.005), Math.max(c.h[1], 0.005), Math.max(c.h[2], 0.005)).setTranslation(...c.c).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }); }
   else if (c.t === 'cyl') d = RAPIER.ColliderDesc.cylinder(c.hh, c.r).setTranslation(...c.c);
   else d = RAPIER.ColliderDesc.trimesh(c.v, c.i);
   if (c.thin || /^(tree|lamp|bin|bike stand|flagpole)$/.test(c.tag)) d.setCollisionGroups(0x0002ffff);   // posts, trunks, tree guards: you bump into them, groundAt looks past them (no leaves lying on their tops)
-  world.createCollider(d, ground);
+  const col = world.createCollider(d, ground); if (c.up) { if (!UPCOL.has(c.up)) UPCOL.set(c.up, []); UPCOL.get(c.up).push(col); }   // the block over a house with real floors (upstairs.mjs)
 }
 // ---------------------------------------------------------------- interior doors (step 9): hinged leaves that swing in
 // Painted frame, a kick panel, a glass light and a brass push bar; a kinematic body follows the leaf. E / the trigger
@@ -485,7 +485,7 @@ function stepLeaves(dt) {
     D.rb.setNextKinematicRotation(_lq.setFromAxisAngle(yUp, y));
   }
 }
-function insideOf(x, z, y = PL.pos.y) { return T.interiors.find(I => x > I.rect[0] && x < I.rect[2] && z > I.rect[1] && z < I.rect[3] && Math.abs(y - (I.floor ?? 0)) < 2.6); }   // the cellars lie under the quay street: height counts
+function insideOf(x, z, y = PL.pos.y) { return UP?.inside(x, z, y) || T.interiors.find(I => x > I.rect[0] && x < I.rect[2] && z > I.rect[1] && z < I.rect[3] && Math.abs(y - (I.floor ?? 0)) < 2.6); }   // the cellars lie under the quay street: height counts
 
 const PL = { pos: new THREE.Vector3(), vy: 0, yaw: 0, pitch: 0, eye: 1.65 };
 const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
@@ -495,7 +495,7 @@ kcc.setUp({ x: 0, y: 1, z: 0 }); kcc.enableAutostep(0.3, 0.15, true); kcc.enable
 kcc.setMaxSlopeClimbAngle(32 * Math.PI / 180); kcc.setMinSlopeSlideAngle(40 * Math.PI / 180); kcc.setSlideEnabled(true);
 function teleport(x, z, yaw = PL.yaw, y = null) {
   if (PL.sit) { PL.sit = null; PL.eye = 1.65; pcol.setEnabled(true); }   // a jump to a place stands you up
-  const yy = y ?? Math.max(P.terrainY(x, z), 0) + 0.25;
+  const yy = y ?? Math.max(P.terrainY(x, z), 0) + 0.25; if (y != null) UP?.ensure(x, z, y);
   PL.pos.set(x, yy, z); PL.vy = 0; PL.yaw = yaw; PL.pitch = 0;
   body.setTranslation({ x, y: yy, z }, true); body.setNextKinematicTranslation({ x, y: yy, z });
   if (renderer.xr.isPresenting) {                 // turn the rig about the head, then put the head on the target
@@ -625,7 +625,7 @@ const GARG = makeGargoyles(THREE, scene, M, uvOf, TILE, groundAt);   // gargoyle
 const STAIN = makeStainedLight(THREE, M, T.interiors.find(i => i.church), () => DAY, () => sun, TILE);   // the windows' colours on the church floor and pews
 const SUNP = makeSunPatches(THREE, SHOPLIT, T.interiors, () => DAY, () => sun);   // the sun through shop and house windows onto their floors
 const DIAL = makeSundial(THREE, scene, M, () => DAY, uvOf, TILE);   // the sundial over the south door (true solar time)
-const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt);     // atmosphere: light shafts, dust, footsteps, wind, water, birds, bells
+const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt, M.weatherU);     // atmosphere: light shafts, dust, footsteps, wind, water, birds, bells
 const BOATS = makeBoats(THREE, scene, P);                                // boats moored at the wharves
 const SHOP = makeShops(THREE, scene, camera, P, T, { bell, coin });
 const DSIGN = makeDoorSigns(THREE, P, LEAVES, SHOP);   // OUVERT / FERME boards and the hours on every shop door       // counters, hours, prices, wallet, bag (no people)
@@ -647,6 +647,7 @@ const RUST = (() => {                                                        // 
     for (const x of [t.xs - P.STAIR.w + 0.05, t.xs]) at.push({ x, y: 0, z: zf, n, w: 0.16, l: 0.5 + h(x, 3) * 0.3 }); }
   return makeRust(THREE, scene, P, at);
 })();
+UP = makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body: ground, solid: UPCOL, small: TOUCHDEV });   // the houses' upper floors
 const NIGHT = makeNight(THREE, scene, P, T, M);                            // lit windows, lamp pools and halos
 const WEEDS = makeWeeds(THREE, scene, P, T, M.water.userData.u.uTime);   // weeds and grass at the foot of the walls
 const FLAGS = makeFlags(THREE, scene, P, WIND.U.uW);   // the museum's flags in the wind
@@ -687,11 +688,11 @@ const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, co
 const SWANS = makeSwans(THREE, scene, P, BOATS.list);                         // a swan family between the Pont-Neuf and the Pont des Tanneurs
 const CATS = makeCats(THREE, scene, P, groundAt);   // the town's six cats
 const ITEMS = makeItems(THREE, { scene, camera, rig, renderer, P, T, M, SHOP, SHOPLIT, LEAVES, PL, XR, say, touch: TOUCHDEV, moving: new Set(LOCK.gates), skip: new Set([SKYG, ...BOATS.list.map(b => b.g), ...LEAVES.map(D => D.g)]),
-  inside: () => insideOf(PL.pos.x, PL.pos.z), roomOn: I => ICULL.get(I.chunk)?.on ?? true, map: () => MAP.toggle(renderer.xr.isPresenting), night: () => DAY.night(), day: () => DAY.D.day, now: () => DAY.D.day * 1440 + DAY.D.min, busy: () => MAP.on || SET.on });   // the bag, holding, eating, reading, putting things down
+  inside: () => insideOf(PL.pos.x, PL.pos.z), roomOn: I => I.up ? I.up.S.inside && Math.abs(PL.pos.y - I.floor) < 4.5 : ICULL.get(I.chunk)?.on ?? true, upAt: (x, y, z) => UP.roomAt(x, y, z), upMesh: () => UP.solids(), map: () => MAP.toggle(renderer.xr.isPresenting), night: () => DAY.night(), day: () => DAY.D.day, now: () => DAY.D.day * 1440 + DAY.D.min, busy: () => MAP.on || SET.on });   // the bag, holding, eating, reading, putting things down
 const _dbs = new THREE.Vector2();
 // the ground's height under (x, z): a ray down through the colliders (leaf drifts lie on the pavement, not the street)
 var shT = 0, _gRay = null;                                                       // one ray reused (pigeons ask every other frame); var: groundAt runs while the town is built
-function groundAt(x, z) { const y0 = P.terrainY(x, z) + 8; _gRay ??= new RAPIER.Ray({ x: 0, y: 8, z: 0 }, { x: 0, y: -1, z: 0 }); _gRay.origin.x = x; _gRay.origin.y = y0; _gRay.origin.z = z; const h = world.castRay(_gRay, 20, true, undefined, 0xfffffffd, pcol); return h ? y0 - h.timeOfImpact : P.terrainY(x, z); }   // from 8 m over the ground there (the Belvedere terrace is 9 m up)
+function groundAt(x, z) { const y0 = P.terrainY(x, z) + 8; _gRay ??= new RAPIER.Ray({ x: 0, y: 8, z: 0 }, { x: 0, y: -1, z: 0 }); _gRay.origin.x = x; _gRay.origin.y = y0; _gRay.origin.z = z; const h = world.castRay(_gRay, 20, true, undefined, 0xfffffffd, pcol); return h && h.timeOfImpact > 1e-4 ? y0 - h.timeOfImpact : P.terrainY(x, z); }   // from 8 m over the ground there (the Belvedere terrace is 9 m up); started inside a house: the street under it
 // a spot where the player's capsule touches nothing (stepping out of the boat beside a bollard or a barrel): along x from x
 var _cap = null, _rot = { x: 0, y: 0, z: 0, w: 1 };
 function freeSpot(x, z, y) {
@@ -715,6 +716,9 @@ function standUp() {
 function audioOn() { try { if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); actx.master = actx.createGain(); actx.master.gain.value = SET.S.vol; actx.master.connect(actx.destination); } if (actx.state === 'suspended') actx.resume(); VIBES.audio(actx); WEATHER.audio(actx); } catch { } }
 const clock = new THREE.Clock(); let fpsT = 0, fpsN = 0, fps = 0;
 const wish = new THREE.Vector3(), head = new THREE.Vector3(), headQ = new THREE.Quaternion(), eul = new THREE.Euler(), desired = new THREE.Vector3();
+// the place name sits between the stats and the clock; where it would touch either (a long name, a narrow window, rain in the clock line) it goes under them
+let hudAt = ''; function placeName(ck) { const key = ck.length + '|' + innerWidth + '|' + (showHud ? hud.textContent.length : 0); if (key === hudAt) return; hudAt = key; whereEl.style.top = ''; if (!whereEl.textContent) return; const w = whereEl.getBoundingClientRect(); let low = 0;
+  for (const e of [hud, clockEl]) { const q = e.getBoundingClientRect(); if (q.width && q.right + 8 > w.left && q.left - 8 < w.right && q.bottom > w.top) low = Math.max(low, q.bottom); } if (low) whereEl.style.top = Math.round(low + 6) + 'px'; }
 function frame() { step(Math.min(clock.getDelta(), 0.05)); }
 function step(dt) {
   const xr = renderer.xr.isPresenting;
@@ -792,7 +796,7 @@ function step(dt) {
   M.water.userData.u.uTime.value += dt; WIND.update(dt, WEATHER.W.wind); VANE.update(dt); REEDS.update(dt); BELLS.update(dt); SHUT?.update(DAY.D.min); BOATS.update(dt, M.water.userData.u.uTime.value);
   { const WB = M.water.userData.u; BOATS.list.slice(0, 8).forEach((b, i) => { const c = Math.abs(Math.cos(b.g.rotation.y)), sn = Math.abs(Math.sin(b.g.rotation.y)), hl = b.len / 2, hb = b.beam / 2;   /* boats in the canal's mirror */
     WB.uBoat.value[i].set(b.g.position.x, b.g.position.z, c * hl + sn * hb, sn * hl + c * hb); WB.uBoatC.value[i].set(b.len > 10 ? 2.6 : b.B.kind === 'cruiser' ? 1.9 : 0.75, b.len > 10 ? 0.16 : 0.26, b.len > 10 ? 0.2 : 0.24, b.len > 10 ? 0.24 : 0.22); }); } BOATS.light(1 - 0.92 * DAY.night());
-  camera.getWorldPosition(_icp); icull(_icp.x, _icp.y, _icp.z);
+  camera.getWorldPosition(_icp); icull(_icp.x, _icp.y, _icp.z); UP.update(dt, _icp, PL.pos, { night: DAY.night(), min: DAY.D.min, rain: WEATHER.W.rk, sunDir: DAY.D.sunDir, sunK: SUNP.shared.uPK.value, sunCol: sun.color });
   FURN.update(dt, M.water.userData.u.uTime.value); SHOP.update(dt, PL.pos, DAY.week(), insideOf(PL.pos.x, PL.pos.z), say); ITEMS.update(dt); DSIGN.update(dt, DAY.week());
   { const wk = DAY.week(), nk = DAY.night(); for (const L of SHOPLIT) { const t = SHOP.litNow(L.id, wk) ? 1 : 0.62 - 0.54 * nk; L.k += (t - L.k) * Math.min(1, dt * 3); L.m.color.copy(L.base.color).multiplyScalar(L.k); } }   /* closed shops: daylight only, dark at night */
   LOCK.update(dt, PL.pos); CRUISE.update(dt, DAY.D.min); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
@@ -811,11 +815,13 @@ function step(dt) {
     const spd = _shLast.distanceTo(PL.pos) / Math.max(dt, 1e-3); _shLast.copy(PL.pos);
     MYSH.update(dt, { pos: PL.pos, yaw: renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, speed: spd < 20 ? spd : 0, sunDir: sd, show: _shLit && !inside && !ROW?.R.on && DAY.D.el > 2, strength: Math.min(1, sun.intensity / 2.2) }); }
   CLT += dt; CONTR.update(dt, { sunEl: DAY.D.el, sunCol: sun.color, night: DAY.night(), mist: WEATHER.W.k, rain: WEATHER.W.rk }); CLUT.update(dt); FACADE.update(dt, DAY.D.day, DAY.D.min, WEATHER.W.rain, WEATHER.W.wet); if (CLUT.terrace(dt, id => SHOP.litNow(id, DAY.week()) && COVER.S.want === 0, DAY.night())) WEATHER.fall.R.dirty = true; CROPS?.update(DAY.D.day, DAY.D.min, camera.getWorldPosition(_cropEye)); CLUT.night(DAY.night()); CLUT.clock(DAY.week()); CLOUDS.update(dt, { sunDir: DAY.D.sunDir, sunEl: DAY.D.el, fog: scene.fog.color, sunCol: sun.color, day: 1 - DAY.night(), moon: DAY.moon, rain: WEATHER.W.rk, mist: WEATHER.W.k, t: CLT });
-  if (!window.__noRender) { const nk = DAY.night(); POST.U.uNight.value = nk; POST.U.uWarm.value = Math.max(0, 1 - Math.abs(DAY.D.el - 6) / 10) * (1 - nk); POST.sun(DAY.D.sunDir, Math.max(0, Math.min(1, (DAY.D.el + 1) / 4)), sun.color); POST.rays(Math.max(0, Math.min(1, (DAY.D.el + 1) / 4)) * (1 - 0.7 * Math.max(0, Math.min(1, (DAY.D.el - 8) / 22))) * (1 - WEATHER.W.rk) * (insideOf(PL.pos.x, PL.pos.z) ? 0 : 1)); POST.render(scene, camera, dt); }           // (tests step the world without drawing)
+  const nk = DAY.night(); POST.U.uNight.value += (nk * (insideOf(PL.pos.x, PL.pos.z) ? 0.35 : 1) - POST.U.uNight.value) * Math.min(1, dt * 2);   // (in a lamp-lit room the eye keeps its colours)
+  if (!window.__noRender) { POST.U.uWarm.value = Math.max(0, 1 - Math.abs(DAY.D.el - 6) / 10) * (1 - nk); POST.sun(DAY.D.sunDir, Math.max(0, Math.min(1, (DAY.D.el + 1) / 4)), sun.color); POST.rays(Math.max(0, Math.min(1, (DAY.D.el + 1) / 4)) * (1 - 0.7 * Math.max(0, Math.min(1, (DAY.D.el - 8) / 22))) * (1 - WEATHER.W.rk) * (insideOf(PL.pos.x, PL.pos.z) ? 0 : 1)); POST.render(scene, camera, dt); }           // (tests step the world without drawing)
   fpsN++; fpsT += dt; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.style.opacity = 0;
-  const here = whereIs(PL.pos.x, PL.pos.z, PL.pos.y); if (whereEl.textContent !== here) whereEl.textContent = here;
+  const here = whereIs(PL.pos.x, PL.pos.z, PL.pos.y); if (whereEl.textContent !== here) { whereEl.textContent = here; hudAt = ''; }
   const ck = DAY.label() + ' \u00b7 ' + WEATHER.label() + ' \u00b7 ' + SHOP.euro(SHOP.S.wallet); if (clockEl.textContent !== ck) clockEl.textContent = ck;
+  if (!xr) placeName(ck);
   if (showHud && !xr) hud.textContent = `draws ${POST.stat.calls} · tris ${(POST.stat.triangles / 1000).toFixed(1)}k · ${fps.toFixed(0)} fps${pixel ? ' · pixel view' : ''}\n` +
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
@@ -846,7 +852,7 @@ setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { UP, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

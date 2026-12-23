@@ -9,6 +9,7 @@ import { buildChurch } from './church.mjs';
 import { buildNave } from './nave.mjs';
 import { buildHouses } from './kit.mjs';
 import { buildInterior } from './interior.mjs';
+import { pickUppers, designUppers, windowTable } from './uppers.mjs';
 
 const { CANAL, BRIDGES, BRIDGE, STAIRS, STAIR, TOWN, PARK, PARK_STAIR, FEATURES } = P;
 
@@ -27,7 +28,7 @@ export function hexRGB(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16
 const WHITE = [1, 1, 1], UP = [0, 1, 0], DOWN = [0, -1, 0];
 
 // ---------------------------------------------------------------- triangle accumulator
-class Acc {
+export class Acc {
   constructor() { this.parts = new Map(); this.tris = 0; }
   bucket(mat, key) { const k = mat + '|' + key; let b = this.parts.get(k); if (!b) this.parts.set(k, b = { mat, chunk: key, p: [], n: [], u: [], c: [] }); return b; }
   // one flat triangle; `face` = the direction it must face (winding flipped to match)
@@ -849,7 +850,9 @@ export function buildTown(THREE) {
   buildBridges(A, cols, THREE);
   buildStairs(A, cols);
   buildWaterGates(A, cols, plots);
-  const shops = new Map(), chimneys = [], windows = [], houseDoors = [], shopFronts = [], awnings = [], shutters = [], roofs = [], vents = [], steps = [], sills = [], balc = [], placed = buildHouses(A, cols, plots, doors, { hexRGB, colBox, obox, abox, cyl, cone, shops, chimneys, windows, houseDoors, shopFronts, awnings, shutters, roofs, vents, steps, sills, balc });
+  const uppers = pickUppers(P), up = windowTable(uppers);      // the houses with real floors upstairs: their stair hall behind the back door, their windows flagged
+  const shops = new Map(), chimneys = [], windows = [], houseDoors = [], shopFronts = [], awnings = [], shutters = [], roofs = [], vents = [], steps = [], sills = [], balc = [], placed = buildHouses(A, cols, plots, doors, { hexRGB, colBox, obox, abox, cyl, cone, shops, chimneys, windows, houseDoors, shopFronts, awnings, shutters, roofs, vents, steps, sills, balc, up });
+  designUppers(uppers, { roofs });
   for (const K of CELLARS) {                                    // a cellar: the room's frame as the house kit would give it, a plank door
     const n = K.door.n, r = [-n[1], n[0]], o = K.door.p, yW = CANAL.yWharf, [dw, dh] = K.c.door;
     const F = { o, r, n, hw: K.hw, W: (s, y, d) => [o[0] + r[0] * s + n[0] * d, y, o[1] + r[1] * s + n[1] * d], out: [n[0], 0, n[1]], inn: [-n[0], 0, -n[1]], R: [r[0], 0, r[1]], L: [-r[0], 0, -r[1]] };
@@ -896,5 +899,5 @@ export function buildTown(THREE) {
   for (const f of P.FLAGS ?? []) { const gy = P.terrainY(f.p[0], f.p[1]); colBox(cols, f.p[0], f.p[1], 1, 0, 0.06, 0.06, gy, gy + f.h, 'flagpole'); }   // flag poles
   const street = layoutStreet(P, { plots, windows, houseDoors, shopFronts, interiors }); cols.push(...street.colliders);   // signs, bollards, hydrants, corner stones, tree guards (street-plan.mjs)
   const facade = layoutFacades(P, { plots, windows, houseDoors, shopFronts, interiors, doors, sills, balc, cols }); cols.push(...facade.colliders);   // washing, sill pots, leaning bicycles, mats (facade-plan.mjs)
-  return { street, facade, sills, balc, parts: A.parts, tris: A.tris, colliders: cols, plots, doors, interiors, chimneys, windows, houseDoors, shopFronts, awnings, shutters, surf: SURF_OUT, kgardens: KGARD, roofs, vents, steps };
+  return { street, facade, sills, balc, parts: A.parts, tris: A.tris, colliders: cols, plots, doors, interiors, chimneys, windows, houseDoors, shopFronts, awnings, shutters, surf: SURF_OUT, kgardens: KGARD, roofs, vents, steps, uppers, upWindows: up.n() };
 }

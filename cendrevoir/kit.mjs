@@ -59,8 +59,8 @@ export function buildHouses(A, cols, plots, doors, H) {
     A.triUV('kit', a, b, c, [u0, v0], [u0, v1], [u1, v1], col, face); A.triUV('kit', a, c, e, [u0, v0], [u1, v1], [u1, v0], col, face);
   }
   // a whole cell stretched over a rectangle (windows and doors drawn complete in the atlas)
-  function cquad(cell, F, s0, s1, y0, y1, d, col, face = F.out) {
-    const [cx, cy, cw, ch] = CELL[cell], u0 = cx / AT, u1 = (cx + cw) / AT, v0 = 1 - (cy + ch) / AT, v1 = 1 - cy / AT;
+  function cquad(cell, F, s0, s1, y0, y1, d, col, face = F.out, code = 0) {      // code: whole units added to u, the window's number for the real room behind it (tex.mjs, upstairs.mjs)
+    const [cx, cy, cw, ch] = CELL[cell], u0 = cx / AT + code, u1 = (cx + cw) / AT + code, v0 = 1 - (cy + ch) / AT, v1 = 1 - cy / AT;
     const a = F.W(s0, y0, d), b = F.W(s0, y1, d), c = F.W(s1, y1, d), e = F.W(s1, y0, d);
     A.triUV('kit', a, b, c, [u0, v0], [u0, v1], [u1, v1], col, face); A.triUV('kit', a, c, e, [u0, v0], [u1, v1], [u1, v0], col, face);
   }
@@ -103,8 +103,9 @@ export function buildHouses(A, cols, plots, doors, H) {
   // a framed window in its hole: the whole window (frame, glass, bars) is one atlas cell
   function glazing(F, h, rd, frameCol, bars, d = 0) {
     const ht = h.y1 - h.y0, cell = bars === 'sash' ? 'winSash' : bars === 'mullion' ? 'winMul' : h.attic ? 'winAtt' : ht > 1.95 ? 'winFr4' : 'winFr3';
-    cquad(cell, F, h.s0, h.s1, h.y0, h.y1, d - rd, frameCol);
-    H.windows?.push({ q: [F.W(h.s0, h.y0, d - rd + 0.012), F.W(h.s0, h.y1, d - rd + 0.012), F.W(h.s1, h.y1, d - rd + 0.012), F.W(h.s1, h.y0, d - rd + 0.012)], n: F.out, attic: !!h.attic, cell: CELL[cell].map(v => v / AT) });   // for the lit windows at night (cell: its glass mask in the atlas)
+    const up = H.up?.win(H.upP, F, h, rd, d, CELL[cell].map(v => v / AT)) ?? null;
+    cquad(cell, F, h.s0, h.s1, h.y0, h.y1, d - rd, frameCol, F.out, up ? up.code : 0);
+    H.windows?.push({ q: [F.W(h.s0, h.y0, d - rd + 0.012), F.W(h.s0, h.y1, d - rd + 0.012), F.W(h.s1, h.y1, d - rd + 0.012), F.W(h.s1, h.y0, d - rd + 0.012)], n: F.out, attic: !!h.attic, up, cell: CELL[cell].map(v => v / AT) });   // for the lit windows at night (cell: its glass mask in the atlas)
   }
 
   // ------------------------------------------------ roof: sloped planes over the wall rectangle, with overhangs
@@ -152,6 +153,7 @@ export function buildHouses(A, cols, plots, doors, H) {
   const allDoors = doors.filter(d => !d.level && !d.turret);
   for (const p of plots) {
     if (p.church || p.lm?.waterArch) continue;
+    H.upP = p.id;
     const K = P.KIT[p.style], r = hrng(p.id), lm = p.lm, col = C(p.col), rc = C(p.roofCol), wall = p.wall;
     const st = P.STYLE[p.style], nx = -p.uz, nz = p.ux;
     const fsg = p.out ? (Math.sign(p.out[0] * nx + p.out[1] * nz) || 1) : 1;
@@ -310,7 +312,7 @@ export function buildHouses(A, cols, plots, doors, H) {
       } else wallPanel(wall, F, col, y0, prof, holes, 0);
       if (parapet && fc.key === 'front') {
         // the gable is a 0.3 m parapet wall: its back face, and copings along its top
-        wallPanel(wall, F_(F.W(0, 0, -0.3).filter((v, i) => i !== 1), [-F.r[0], -F.r[1]], [-F.n[0], -F.n[1]], hw), col, e - 0.5, prof.map(([s, y]) => [-s, y]).reverse(), []);
+        wallPanel(wall, F_(F.W(0, 0, -0.3).filter((v, i) => i !== 1), [-F.r[0], -F.r[1]], [-F.n[0], -F.n[1]], hw), col, e - 0.5, prof.map(([s, y]) => [-s, y]).reverse(), H.upP ? holes.filter(h => h.attic && h.kind === 'win').map(h => ({ ...h, s0: -h.s1, s1: -h.s0 })) : []);      // (a real attic behind: its windows go through)
         for (let i = 0; i + 1 < prof.length; i++) {
           const [s0, ya] = prof[i], [s1, yb2] = prof[i + 1]; if (s1 - s0 < 1e-3 || Math.min(ya, yb2) < e + 0.05) continue;
           const nrm = [-(yb2 - ya), s1 - s0], l = Math.hypot(...nrm), up = [F.r[0] * nrm[0] / l, nrm[1] / l, F.r[1] * nrm[0] / l];
@@ -336,7 +338,7 @@ export function buildHouses(A, cols, plots, doors, H) {
           const rd = K.reveal, attic = !!h.attic;
           const dressed = K.dress === 'surround' && !timber;
           reveal(dressed ? dressMat : wall, F, h, rd, dressed ? dressCol : col, d);
-          if (h.kind === 'loft') { aquad('door', F, h.s0, h.s1, h.y0, h.y1, d - rd, doorCol); aquad('paint', F, (h.s0 + h.s1) / 2 - 0.02, (h.s0 + h.s1) / 2 + 0.02, h.y0, h.y1, d - rd + 0.01, mulc(doorCol, 0.6)); }
+          if (h.kind === 'loft') { H.up?.loft(p.id, F, h, rd, doorCol); aquad('door', F, h.s0, h.s1, h.y0, h.y1, d - rd, doorCol); aquad('paint', F, (h.s0 + h.s1) / 2 - 0.02, (h.s0 + h.s1) / 2 + 0.02, h.y0, h.y1, d - rd + 0.01, mulc(doorCol, 0.6)); }
           else if (IN && door?.inner && h.f === 0) {                 // a room behind it: real glass and the frame's outer face (interior.mjs draws its inner face)
             q4('glazing', F, [h.s0, h.y0, d - rd], [h.s0, h.y1, d - rd], [h.s1, h.y1, d - rd], [h.s1, h.y0, d - rd], WHITE, F.out);
             for (const [a, b, ya, yb] of P.winBars(h.s0, h.s1, h.y0, h.y1)) abox('paint', F, a, b, ya, yb, d - rd - 0.03, d - rd + 0.03, frameCol, 'olrtb');

@@ -8,10 +8,10 @@
 // uNight (0 by day, 1 in the dark) and the clock come from daytime.mjs.
 
 export function makeNight(THREE, scene, P, T, M = null) {
-  const U = { uKit: { value: M?.kit?.map ?? null }, uNight: { value: 0 }, uMin: { value: 390 }, uTime: { value: 0 }, uHalfH: { value: 300 }, uFog: { value: 0 }, uFogFar: { value: 900 } };   // uFog / uFogFar from weather.mjs (step 6b)
+  const NOOP = { value: null }, U = { uOpen: M?.kit?.userData.uOpen ?? NOOP, uKit: { value: M?.kit?.map ?? null }, uNight: { value: 0 }, uMin: { value: 390 }, uTime: { value: 0 }, uHalfH: { value: 300 }, uFog: { value: 0 }, uFogFar: { value: 900 } };   // uFog / uFogFar from weather.mjs (step 6b)
   // ------------------------------------------------ the windows
   {
-    const pos = [], uv = [], at = [], ku = [];
+    const pos = [], uv = [], at = [], ku = [], ow = [];
     let sd = 41; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
     for (const w of T.windows) {
       const kind = r(), thr = Math.pow(r(), 1.6), off = 22.2 * 60 + r() * 150 + (w.attic ? -60 : 0), hue = kind < 0.07 ? 2 : kind < 0.2 ? 1 : 0;   // 2 TV, 1 fluorescent, 0 tungsten
@@ -19,17 +19,18 @@ export function makeNight(THREE, scene, P, T, M = null) {
       const [a, b, c, d] = w.q, e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
       const inward = (e1[1] * e2[2] - e1[2] * e2[1]) * w.n[0] + (e1[0] * e2[1] - e1[1] * e2[0]) * w.n[2] < 0;   // mirrored facade frames: wind it to face the street
       const [cx, cy, cw, ch] = w.cell ?? [0, 0, 0, 0];
-      for (const [p, u] of inward ? [[a, [0, 0]], [d, [1, 0]], [c, [1, 1]], [a, [0, 0]], [c, [1, 1]], [b, [0, 1]]] : [[a, [0, 0]], [b, [0, 1]], [c, [1, 1]], [a, [0, 0]], [c, [1, 1]], [d, [1, 0]]]) { pos.push(...p); uv.push(...u); ku.push(cx + u[0] * cw, 1 - cy - ch + u[1] * ch); at.push(thr, off, hue + lit * 4, r()); }
+      let rr = -1;                                                  // one waking hour a window: drawn per corner, half a window lit in the morning
+      for (const [p, u] of inward ? [[a, [0, 0]], [d, [1, 0]], [c, [1, 1]], [a, [0, 0]], [c, [1, 1]], [b, [0, 1]]] : [[a, [0, 0]], [b, [0, 1]], [c, [1, 1]], [a, [0, 0]], [c, [1, 1]], [d, [1, 0]]]) { pos.push(...p); uv.push(...u); ku.push(cx + u[0] * cw, 1 - cy - ch + u[1] * ch); const rk = r(); if (rr < 0) rr = rk; const q = w.up?.room ? (w.up.room.sched ??= [thr, off, hue, lit, rr]) : null; ow.push(w.up?.code ?? 0); q ? at.push(q[0], q[1], q[2] + q[3] * 4, q[4]) : at.push(thr, off, hue + lit * 4, rr); }   // a real room's windows light together, with its lamp (upstairs.mjs)
     }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aW', new THREE.Float32BufferAttribute(at, 4)); g.setAttribute('aK', new THREE.Float32BufferAttribute(ku, 2));
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aW', new THREE.Float32BufferAttribute(at, 4)); g.setAttribute('aK', new THREE.Float32BufferAttribute(ku, 2)); g.setAttribute('aO', new THREE.Float32BufferAttribute(ow, 1));
     const m = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: `attribute vec4 aW; attribute vec2 aK; uniform float uNight, uMin, uTime, uFogFar; varying vec2 vUv, vK2; varying vec3 vC; varying float vK;
+      vertexShader: `attribute vec4 aW; attribute vec2 aK; attribute float aO; uniform sampler2D uOpen; uniform float uNight, uMin, uTime, uFogFar; varying vec2 vUv, vK2; varying vec3 vC; varying float vK;
         void main() { vUv = uv; vK2 = aK; float hue = mod(aW.z, 4.0), lit = step(3.5, aW.z);
           float wake = 345.0 + aW.w * 130.0;                     // up between 05:45 and 08:00; to bed at aW.y (22:12 to 00:42)
           float tOn = uMin >= 720.0 ? 1.0 - smoothstep(aW.y, aW.y + 4.0, uMin) : max(1.0 - smoothstep(aW.y, aW.y + 4.0, uMin + 1440.0), smoothstep(wake, wake + 4.0, uMin));
           float on = smoothstep(aW.x * 0.85, aW.x * 0.85 + 0.08, uNight) * tOn * lit;
           vec3 c = hue > 1.5 ? vec3(0.45, 0.6, 1.0) * (0.6 + 0.4 * sin(uTime * 7.0 + aW.w * 40.0) * sin(uTime * 2.3 + aW.w * 9.0)) : hue > 0.5 ? vec3(0.85, 0.92, 0.95) : vec3(1.0, 0.68, 0.32);
-          vC = c; vK = on * (0.7 + 0.3 * aW.w);
+          vC = c; vK = on * (0.7 + 0.3 * aW.w); if (aO > 0.5) { int wc = int(aO + 0.5); vK *= 1.0 - texelFetch(uOpen, ivec2(wc & 63, wc >> 6), 0).r; }   // where the real room shows, its own lamp lights it
           vec4 mv = modelViewMatrix * vec4(position, 1.0); vK *= exp(-max(-mv.z - 25.0, 0.0) / (uFogFar * 0.45));   // swallowed by the mist far off
           gl_Position = projectionMatrix * mv; if (vK < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
       fragmentShader: `uniform sampler2D uKit; varying vec2 vUv, vK2; varying vec3 vC; varying float vK;
@@ -104,7 +105,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
     const sheet = (A, B, nx, nz, dep, gy, w) => { const ex = B[0] - A[0], ez = B[1] - A[1], l2 = ex * ex + ez * ez;   // from A to B along the wall, dep out into the street
       drape([A, B, [B[0] + nx * dep, B[1] + nz * dep], [A[0] + nx * dep, A[1] + nz * dep]], gy, (x, y, z) => { pos.push(x, y, z); uvs.push(((x - A[0]) * ex + (z - A[1]) * ez) / l2, ((x - A[0]) * nx + (z - A[1]) * nz) / dep); at.push(...w); }); };
     for (const w of T.windows) {                                   // same random draws as the windows above, so a pool lights with its own window
-      const kind = r(), thr = Math.pow(r(), 1.6), off = 22.2 * 60 + r() * 150 + (w.attic ? -60 : 0), hue = kind < 0.07 ? 2 : kind < 0.2 ? 1 : 0, lit = r() < (w.attic ? 0.35 : 0.62) ? 1 : 0; let wk = 0; for (let q = 0; q < 6; q++) wk += r() / 6;   // (the window above draws one per vertex)
+      const kind = r(), thr = Math.pow(r(), 1.6), off = 22.2 * 60 + r() * 150 + (w.attic ? -60 : 0), hue = kind < 0.07 ? 2 : kind < 0.2 ? 1 : 0, lit = r() < (w.attic ? 0.35 : 0.62) ? 1 : 0; const wk = r(); for (let q = 0; q < 5; q++) r();   // (the window above draws one per vertex)
       const [a, , , d] = w.q, cx = (a[0] + d[0]) / 2, cz = (a[2] + d[2]) / 2, y0 = Math.min(a[1], d[1]), gy = P.terrainY(cx, cz);
       if (y0 - gy > 2.6 || w.attic) continue;                        // only rooms on the street
       const shop = 0, wd = Math.hypot(d[0] - a[0], d[2] - a[2]), nx = w.n[0], nz = w.n[2], tx = -nz, tz = nx;

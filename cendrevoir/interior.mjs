@@ -12,9 +12,10 @@ export function buildInterior(A, cols, I, S, H) {
   if (!S) return null;
   const { F, h, p } = S, C = x => H.hexRGB(x), mulc = (c, k) => c.map(v => v * k), CH = 'in:' + (I.chunk ?? I.id);
   const y0 = S.floor, yc = S.ceil - y0;                                   // floor (absolute), ceiling height above it
-  const sA = -(F.hw - I.wall), sB = F.hw - I.wall;
+  const RM = I.room ?? null;                                               // upstairs: one room of a house (upfloor.mjs), its own bounds, only its furniture and lamps
+  const sA = RM ? RM.s0 : -(F.hw - I.wall), sB = RM ? RM.s1 : F.hw - I.wall;
   const depth = Math.abs(F.n[0] * p.ux + F.n[1] * p.uz) > 0.5 ? 2 * p.hw : 2 * p.hd;
-  const dF = I.front ?? 0.14, dB = I.back ?? depth - I.wall;               // I.back: a partition closes the shop off from the back rooms                                  // inner face of the shopfront, back wall
+  const dF = RM ? RM.d0 : I.front ?? 0.14, dB = RM ? RM.d1 : I.back ?? depth - I.wall;               // I.back: a partition closes the shop off from the back rooms                                  // inner face of the shopfront, back wall
   const W = (s, y, d) => F.W(s, y0 + y, -d);
   const dir = (ns, ny, nd) => [F.r[0] * ns - F.n[0] * nd, ny, F.r[1] * ns - F.n[1] * nd];
   // world (x, z) to the shop frame (s, d), and a world direction to frame components
@@ -40,6 +41,7 @@ export function buildInterior(A, cols, I, S, H) {
   const LAMPY = yc - (I.lampDrop ?? 1.15), lamps = I.lamps.map(([s, d]) => [s, LAMPY, d]);
   const planes = [[0, 1], [1, -1], [2, 1], [2, -1], [3, 1], [3, -1]];
   function shade(v, nx, ny, nz) {
+    if (I.shade) return I.shade(v, nx, ny, nz);
     const ox = v[0] - F.o[0], oz = v[2] - F.o[1];
     const s = ox * F.r[0] + oz * F.r[1], d = -(ox * F.n[0] + oz * F.n[1]), y = v[1] - y0;
     const ns = nx * F.r[0] + nz * F.r[1], nd = -(nx * F.n[0] + nz * F.n[1]);
@@ -104,6 +106,8 @@ export function buildInterior(A, cols, I, S, H) {
   // ------------------------------------------------ the shell
   const WALL = C(I.wallCol ?? '#e9dcc0'), CEIL = C(I.ceilCol ?? '#e2d4b6'), OAK = I.panel ?? [1.9, 1.6, 1.35], PAINT = C(I.paint ?? '#33493f'), BRASS = C('#b8923e'), ZINC = [1, 1, 1];
   const TILEC = C(I.tileCol ?? '#f2ecdc'), FRIEZE = C(I.frieze ?? '#5f7f72');
+  const MARBLE = C('#e6e1d6'), IRON = C('#2a2a2a'), BENT = C('#3a2418'), CANE = C('#b89a62');
+  if (RM) { shopFit(); return null; }
   grid(I.floor ?? 'i_floor', [sA, 0, dF], [sB - sA, 0, 0], [0, 0, dB - dF], I.floorTint ?? WH, UP);
   const WM = I.wallMat ?? 'i_wall', yW = I.vault ? I.vault.spring : yc;         // wall material; walls stop at the vault's springing
   if (!I.vault) grid('i_wall', [sA, yc, dF], [sB - sA, 0, 0], [0, 0, dB - dF], CEIL, DOWN);
@@ -148,6 +152,7 @@ export function buildInterior(A, cols, I, S, H) {
   const sideDoors = I.doors.map(o => ({ ...o, key: o.wall === 'back' ? 'k' : o.wall === 'right' ? 's' : 'n', u: o.wall === 'back' ? o.s : o.d }));
   for (const key of ['n', 's', 'k']) wall(key, sideDoors.filter(o => o.key === key).map(o => ({ u0: o.u - o.w / 2, u1: o.u + o.w / 2, y1: o.h })));
   for (const o of sideDoors) {
+    if (o.open) { openDoor(o); continue; }
     const T = o.key === 'k' ? { s: o.u, d: dB, a: 0 } : o.key === 's' ? { s: sB, d: o.u, a: -Math.PI / 2 } : { s: sA, d: o.u, a: Math.PI / 2 };
     const w2 = o.w / 2, leaf = C('#c9bfa4');
     box(T, 'i_plain', -w2, w2, 0, o.h, 0.05, 0.09, leaf, 'z');                               // the leaf, set back in its lining
@@ -160,6 +165,9 @@ export function buildInterior(A, cols, I, S, H) {
     if (o.plate !== false) box(T, 'i_plain', -0.12, 0.12, 1.55, 1.65, 0.03, 0.035, C('#2b2b2b'), 'z');            // name plate (CUISINE / WC)
     if (o.window) box(T, 'i_plain', -0.16, 0.16, 1.2, 1.5, 0.028, 0.032, C('#1e2a30'), 'z');   // the kitchen door's window
   }
+  // an open cased doorway through the back partition into the stair hall (upfloor.mjs draws the hall's side of it)
+  function openDoor(o) { const T = { s: o.u, d: dB, a: 0 }, w2 = o.w / 2, c = C('#d8d0bc');
+    box(T, 'i_plain', -w2 - 0.08, -w2, 0, o.h + 0.08, -0.022, 0, c, 'zxXt'); box(T, 'i_plain', w2, w2 + 0.08, 0, o.h + 0.08, -0.022, 0, c, 'zxXt'); box(T, 'i_plain', -w2, w2, o.h, o.h + 0.08, -0.022, 0, c, 'ztb'); }
   if (S.house) houseFront(); else {
   // the inner face of the shopfront: plaster above the glazing, the stallriser's back with a window board, mullion backs
     const yS = S.yS - y0, yT = S.yT - y0, yTop = h.y1 - y0;
@@ -265,13 +273,13 @@ export function buildInterior(A, cols, I, S, H) {
   if (TU) rotunda();
   // structure colliders: solid upper floors, the floor slab, the walls (the shopfront: glass with a door gap)
   H.colBox(cols, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, y0 + yc, S.e, 'building ' + p.id + ' (upper floors)');
+  if (I.up) cols[cols.length - 1].up = I.up;                                 // a house with real floors above: solid only until you come near (upstairs.mjs)
   H.colBox(cols, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, S.y0, y0, 'building ' + p.id + ' (floor)');
-  colL(-F.hw, sA, 0, yc, 0, depth, I.id + ' wall'); colL(sB, F.hw, 0, yc, 0, depth, I.id + ' wall'); colL(sA, sB, 0, yc, dB, depth, I.id + ' wall');
+  colL(-F.hw, sA, 0, yc, 0, depth, I.id + ' wall'); colL(sB, F.hw, 0, yc, 0, depth, I.id + ' wall'); colL(sA, sB, 0, yc, dB, depth, I.id + ' wall'); if (I.up) cols[cols.length - 1].up = I.up;
   if (S.house) { colL(-F.hw, S.ds0, 0, yc, 0, dF, I.id + ' front wall'); colL(S.ds1, F.hw, 0, yc, 0, dF, I.id + ' front wall'); colL(S.ds0, S.ds1, h.y1 - y0, yc, 0, dF, I.id + ' door head'); }
   else { colL(sA, S.ds0 - 0.05, 0, yc, 0.06, dF + 0.02, 'shop window'); colL(S.ds1 + 0.05, sB, 0, yc, 0.06, dF + 0.02, 'shop window');
     colL(S.ds0 - 0.05, S.ds1 + 0.05, S.yT - y0, yc, 0.06, dF + 0.02, 'shop door head'); }
 
-  const MARBLE = C('#e6e1d6'), IRON = C('#2a2a2a'), BENT = C('#3a2418'), CANE = C('#b89a62');
   const cellUV = (cell, u, v) => [((cell % 4) + u) / 4, 1 - (Math.floor(cell / 4) + 1 - v) / 4];   // the sign atlas: 4 x 4 boards
   let STAFF = null;                                                         // where the shopkeeper stands (step 11): behind the counter, facing the shop
   if (I.type === 'cafe') cafeFit(); else shopFit();
@@ -533,7 +541,7 @@ export function buildInterior(A, cols, I, S, H) {
   function shopFit() {
     const OAK = C(I.oak ?? '#a27a4c');                                 // shop joinery: waxed oak, plain (the cafe's dark grain is too heavy here)
     const FACE = { '-d': 0, '+s': Math.PI / 2, '+d': Math.PI, '-s': -Math.PI / 2 };
-    const hash = (i) => { const x = Math.sin(i * 127.1 + I.id.length * 311.7) * 43758.5453; return x - Math.floor(x); };
+    const hash = (i) => { const x = Math.sin(i * 127.1 + (I.seed ?? I.id.length) * 311.7) * 43758.5453; return x - Math.floor(x); };
     const loc = (T, x, z, da = 0) => { const c = Math.cos(T.a), sn = Math.sin(T.a); return { s: T.s + x * c - z * sn, d: T.d + x * sn + z * c, a: T.a + da }; };
     const KRAFT = C('#b8935e'), CRUST = ['#a8662e', '#b87436', '#9a5a28', '#c4843e'].map(C), WICKER = C('#a07a44');
     let seed = 1; const rnd = () => hash(seed++);
@@ -1218,7 +1226,7 @@ export function buildInterior(A, cols, I, S, H) {
       for (let i = 0; i < n; i++) { const y = y0s + gap * i;
         box(T, 'i_plain', -w2, w2, y, y + 0.022, z0, z1 - 0.015, mulc(D, 1.12), 'tz');
         for (let k = 0; k < bays; k++) { let x = -w2 + bw * k + 0.025; const xe = x + bw - 0.05;
-          while (x < xe - 0.03) { const bwid = it.binders ? 0.075 : 0.025 + rnd() * 0.03, bh = Math.min(gap - 0.04, it.binders ? 0.31 : 0.2 + rnd() * 0.13), c = it.binders ? C(['#2e4a7a', '#5a6a3a', '#7a2a22', '#2a2a2a'][Math.floor(i / 2) % 4]) : BOOK[Math.floor(rnd() * BOOK.length)];
+          while (x < xe - 0.03) { const bwid = it.binders ? 0.075 : (0.025 + rnd() * 0.03) * (it.fat ?? 1), bh = Math.min(gap - 0.04, it.binders ? 0.31 : 0.2 + rnd() * 0.13), c = it.binders ? C(['#2e4a7a', '#5a6a3a', '#7a2a22', '#2a2a2a'][Math.floor(i / 2) % 4]) : BOOK[Math.floor(rnd() * BOOK.length)];
             if (it.binders) { box(T, 'i_plain', x, Math.min(xe, x + bwid), y + 0.022, y + 0.022 + bh, z0 + 0.03, z1 - 0.03, c, 'zt'); box(T, 'i_plain', x + 0.015, Math.min(xe, x + bwid) - 0.015, y + 0.12, y + 0.2, z0 + 0.025, z0 + 0.03, C('#efe8d8'), 'z'); x += bwid + 0.004; continue; }
             if (rnd() < 0.04) { x += 0.06; continue; }                    // a gap where a book is out
             box(T, 'i_plain', x, Math.min(xe, x + bwid), y + 0.022, y + 0.022 + bh, z0 + 0.025 + rnd() * 0.02, z1 - 0.03, c, y < 1.5 ? 'zt' : 'z');
@@ -1474,7 +1482,7 @@ export function buildInterior(A, cols, I, S, H) {
     }
     // ---- a cast-iron column radiator on feet, painted cream, a valve at one end
     function radiator(it, T, w2) {
-      const h = it.h, n = Math.round(it.w / 0.065), sw = it.w / n, CR = C('#e6dfcf');
+      const h = it.h, n = Math.round(it.w / (I.type === 'up' ? 0.09 : 0.065)), sw = it.w / n, CR = C('#e6dfcf');
       for (let i = 0; i < n; i++) { const x = -w2 + i * sw; box(T, 'i_plain', x + 0.004, x + sw - 0.004, 0.14, h, -0.05, 0.05, CR, i === 0 ? 'tzxX' : i === n - 1 ? 'tzX' : 'tzX'); }
       box(T, 'i_plain', -w2, w2, 0.14, 0.2, -0.04, 0.04, mulc(CR, 0.92), 'z'); box(T, 'i_plain', -w2, w2, h - 0.06, h - 0.02, -0.04, 0.04, mulc(CR, 0.92), 'z');
       for (const x of [-w2 + 0.06, w2 - 0.06]) box(T, 'i_plain', x - 0.03, x + 0.03, 0, 0.14, -0.05, 0.05, mulc(CR, 0.85), 'zxX');
@@ -1530,6 +1538,7 @@ export function buildInterior(A, cols, I, S, H) {
     }
     // ---- a picture on the wall: a painted canvas (the canal at dusk, a portrait, the vineyards) in a frame
     function frame(it, T, w2) {
+      const C = it.tone ? x => H.hexRGB(x).map((v, k) => v * it.tone[k]) : x => H.hexRGB(x);      // the same subject by another hand: warmer, cooler, darker with age
       const y = it.y, h = it.h, z = -0.018, P = (x, yy) => PT(T, x, yy, z), F2 = DT(T, 0, 0, -1);
       const bands = { canal: [['#e8b878', 0.55, 1], ['#9a8a7a', 0.35, 0.55], ['#5a6a72', 0.22, 0.35], ['#3a4a52', 0, 0.22]], portrait: [['#6a5a3e', 0, 1], ['#d8b090', 0.5, 0.82], ['#4a3a5a', 0.0, 0.47]], vines: [['#c8d4dc', 0.6, 1], ['#a8843a', 0.35, 0.6], ['#6a7a3a', 0.15, 0.35], ['#7a5a3a', 0, 0.15]], chart: [['#e8dcbc', 0, 1]],
         abstract: [['#ece6da', 0, 1]], poster: [['#1a1e2e', 0, 1], ['#c8302a', 0.72, 0.86]], poster2: [['#2a1a1a', 0, 1], ['#e8c040', 0.08, 0.18]], eyechart: [['#f4f2ec', 0, 1]], still: [['#3a2e24', 0, 1], ['#6a4a30', 0, 0.32]], harbour: [['#d8c8a8', 0.5, 1], ['#4a6a7a', 0.18, 0.5], ['#2a3a42', 0, 0.18]],
@@ -1551,7 +1560,7 @@ export function buildInterior(A, cols, I, S, H) {
       if (it.pic === 'eyechart') for (let r2 = 0; r2 < 7; r2++) { const n2 = r2 + 1, sz = 0.11 - r2 * 0.014, yy = y + h * (0.9 - r2 * 0.12);
         for (let k = 0; k < n2; k++) { const x = (k - (n2 - 1) / 2) * sz * 1.5; quad('i_plain', PT(T, x - sz / 2, yy - sz, z - 0.003), PT(T, x - sz / 2, yy, z - 0.003), PT(T, x + sz / 2, yy, z - 0.003), PT(T, x + sz / 2, yy - sz, z - 0.003), C(r2 === 4 ? '#a82a2a' : '#1a1a1a'), F2); } }
       if (rects) for (const [x0, x1, ya, yb, c] of rects) quad('i_plain', PT(T, x0 * w2, y + ya * h, z - 0.003), PT(T, x0 * w2, y + yb * h, z - 0.003), PT(T, x1 * w2, y + yb * h, z - 0.003), PT(T, x1 * w2, y + ya * h, z - 0.003), C(c), F2);
-      if (it.pic === 'mountain') for (const [cx, w, ht, c] of [[-0.35, 0.5, 0.36, '#8a96a8'], [0.15, 0.6, 0.44, '#7a8698'], [0.15, 0.2, 0.12, '#eef2f6']]) {      // peaks, one with snow
+      if (it.pic === 'mountain') for (const [cx, w, ht, c] of [[-0.25, 0.5, 0.36, '#8a96a8'], [0.15, 0.6, 0.44, '#7a8698'], [0.15, 0.2, 0.12, '#eef2f6']]) {      // peaks, one with snow
         const yb2 = y + (c === '#eef2f6' ? 0.92 - 0.12 : 0.6) * h, yt = y + (c === '#eef2f6' ? 0.92 : Math.min(0.96, 0.6 + ht)) * h, zl = z - 0.006 - (c === '#eef2f6' ? 0.001 : 0);
         A.tri('i_plain', PT(T, cx * w2 * 2 - w * w2, yb2, zl), PT(T, cx * w2 * 2, yt, zl), PT(T, cx * w2 * 2 + w * w2, yb2, zl), C(c), F2, CH); }
       if (it.pic === 'villa') for (let k = 0; k < 3; k++) { const x = -w2 * 0.4 + k * w2 * 0.4; quad('i_plain', PT(T, x - 0.04, y + 0.3 * h, z - 0.009), PT(T, x - 0.04, y + 0.48 * h, z - 0.009), PT(T, x + 0.04, y + 0.48 * h, z - 0.009), PT(T, x + 0.04, y + 0.3 * h, z - 0.009), C('#f2ecdc'), F2); }
@@ -1584,9 +1593,9 @@ export function buildInterior(A, cols, I, S, H) {
         R2(w2 * 0.45, w2 * 0.8, 0.7, 0.92, '#f2c82a'); R2(w2 * 0.28, w2 * 0.32, 0.18, 0.5, '#2a2a2a'); R2(w2 * 0.18, w2 * 0.42, 0.38, 0.41, '#2a2a2a'); R2(w2 * 0.24, w2 * 0.36, 0.5, 0.6, '#e8a888');
       }
       if (it.label) box(T, 'i_plain', -0.09, 0.09, y - 0.22, y - 0.15, -0.006, 0, C('#f2ecdc'), 'z');
-      if (it.pic === 'canal') for (let k = 0; k < 4; k++) { const x = -w2 + 0.15 + k * 0.28; quad('i_plain', PT(T, x, y + 0.35 * h, z - 0.001), PT(T, x, y + (0.62 + (k % 2) * 0.12) * h, z - 0.001), PT(T, x + 0.2, y + (0.62 + (k % 2) * 0.12) * h, z - 0.001), PT(T, x + 0.2, y + 0.35 * h, z - 0.001), C(['#8a4e40', '#c9b48f', '#b07a5e', '#a89a86'][k]), F2); }
+      if (it.pic === 'canal') for (let k = 0; k < 4; k++) { const x = (-0.75 + k * 0.467) * w2, xe = x + 0.333 * w2; quad('i_plain', PT(T, x, y + 0.35 * h, z - 0.001), PT(T, x, y + (0.62 + (k % 2) * 0.12) * h, z - 0.001), PT(T, xe, y + (0.62 + (k % 2) * 0.12) * h, z - 0.001), PT(T, xe, y + 0.35 * h, z - 0.001), C(['#8a4e40', '#c9b48f', '#b07a5e', '#a89a86'][k]), F2); }
       for (const [xa, xb, ya, yb] of [[-w2 - 0.05, w2 + 0.05, y - 0.05, y], [-w2 - 0.05, w2 + 0.05, y + h, y + h + 0.05], [-w2 - 0.05, -w2, y, y + h], [w2, w2 + 0.05, y, y + h]])
-        box(T, 'i_plain', xa, xb, ya, yb, -0.035, 0, it.pic === 'portrait' ? C('#a8843a') : C('#2a2220'), 'ztbxX');
+        box(T, 'i_plain', xa, xb, ya, yb, -0.035, 0, C(it.wood ?? (it.pic === 'portrait' ? '#a8843a' : '#2a2220')), 'ztbxX');
     }
     // ================================================ the mairie and the school
     // ---- two flags on brass-tipped poles in a weighted stand: the tricolour and the European flag, hanging in folds
@@ -2520,9 +2529,11 @@ export function buildInterior(A, cols, I, S, H) {
         else box(T, 'i_plain', x - 0.02, x + 0.02, yy + 0.012, yy + 0.032, z - 0.02, z + 0.02, mulc(c, (i + j) % 2 ? 1 : 1.25), 'tzZxX'); }
     }
     // build the items (after the helpers above are set)
+    const UK = I.kinds ? { A, C, mulc, box, cyl, bar, loc, quad, PT, DT, colT, rnd, OAK, BRASS, CLOTH, chair: T => chair(T), lit: f => { A.shade = null; f(); A.shade = shade; } } : null;
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
-      const t0 = A.tris; ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven, rail, mannequin, rockinghorse, bikes, sewing, washers, potwheel, kiln, camera, backdrop, flagstand, partition, blackboard, schooldesks, estrade, kachelofen, eckbank, bed, armoire, sidetable, commode })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
+      const t0 = A.tris; if (I.kinds?.[it.k]) { I.kinds[it.k](UK, it, T, w2, z0, z1); continue; }
+      ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven, rail, mannequin, rockinghorse, bikes, sewing, washers, potwheel, kiln, camera, backdrop, flagstand, partition, blackboard, schooldesks, estrade, kachelofen, eckbank, bed, armoire, sidetable, commode })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
     }
     // ---- pendant lamps: white enamel shades on cords, the bulb glowing inside
     A.shade = null;

@@ -97,7 +97,7 @@ export function makeLock(THREE, scene, P, M, sfx = {}) {
     if (Math.abs(S.level - lvl) > 0.02) { S.seq.push([k === 'up' ? 'fill' : 'empty']); return k === 'up' ? 'Drawing the upper paddles: the chamber fills' : 'Drawing the lower paddles: the chamber empties'; }
     S.seq.push(['open', k]); return k === 'up' ? 'Opening the upper gates' : 'Opening the lower gates';
   }
-  function nearPost(pos) { for (const [x, z] of LK.posts) if (Math.hypot(pos.x - x, pos.z - z) < 1.8 && pos.y > -1) return x < (LK.x0 + LK.x1) / 2 ? 'up' : 'low'; return null; }
+  function nearPost(pos) { for (const [x, z] of LK.posts) if (Math.hypot(pos.x - x, pos.z - z) < 1.8 && pos.y > -1 && pos.y < 2) return x < (LK.x0 + LK.x1) / 2 ? 'up' : 'low'; return null; }
 
   // where a boat may be and how high it floats: the pools and the chamber, with closed gates as walls
   function levelAt(x) { return x < LK.x0 - vd * 0.5 ? HI : x > LK.x1 ? LO : S.level; }

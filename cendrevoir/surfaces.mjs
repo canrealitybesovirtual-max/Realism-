@@ -24,7 +24,7 @@ export function makeSurfaces(THREE, scene, o) {
   }
   function mesh(q, M, f) {
     const p = q.geometry.attributes.position, ix = q.geometry.index, N = ix ? ix.count : p.count, e = M.elements, arr = p.array, st = p.isInterleavedBufferAttribute ? 0 : p.itemSize;
-    if (!st) return; const X = new Float32Array(9), dr = q.geometry.drawRange, k0 = dr.start, k1 = Math.min(N, dr.count === Infinity ? N : dr.start + dr.count);
+    if (!st) return; const X = new Float32Array(9), dr = q.geometry.drawRange, k0 = f & 16 ? 0 : dr.start, k1 = f & 16 ? N : Math.min(N, dr.count === Infinity ? N : dr.start + dr.count);
     for (let k = k0; k + 2 < k1; k += 3) { for (let j = 0; j < 3; j++) { const i = (ix ? ix.getX(k + j) : k + j) * st, x = arr[i], y = arr[i + 1], z = arr[i + 2]; X[j * 3] = e[0] * x + e[4] * y + e[8] * z + e[12]; X[j * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; X[j * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; } add(X[0], X[1], X[2], X[3], X[4], X[5], X[6], X[7], X[8], f); }
   }
   const DOOR = 8, BX = [[0, 1, 3, 2], [5, 4, 6, 7], [4, 0, 2, 6], [1, 5, 7, 3]], BV = new Float32Array(24); let ns = 0;      // a leaf: its two faces and two edges
@@ -41,6 +41,7 @@ export function makeSurfaces(THREE, scene, o) {
       if (!G.boundingSphere) G.computeBoundingSphere();
       if (q.isInstancedMesh) { if (q.instanceMatrix.version > L.v + 1 || q.count > 20000) continue; const A = q.instanceMatrix.array, r = G.boundingSphere.radius; for (let i = 0; i < q.count; i++) { const k = i * 16, dx = A[k + 12] - p.x, dz = A[k + 14] - p.z, s = Math.max(Math.abs(A[k]) + Math.abs(A[k + 1]) + Math.abs(A[k + 2]), Math.abs(A[k + 4]) + Math.abs(A[k + 5]) + Math.abs(A[k + 6]), 0.001), lim = R + (r + G.boundingSphere.center.length()) * s; if (dx * dx + dz * dz > lim * lim) continue; m4.multiplyMatrices(q.matrixWorld, im.fromArray(A, k)); mesh(q, m4, f); } }
       else { let ok = true; for (let i = 0; i < 16; i++) if (Math.abs(q.matrixWorld.elements[i] - L.m.elements[i]) > 1e-4) { ok = false; break; } if (!ok && !(f & 4) && !L.mv) continue; sph.copy(G.boundingSphere).applyMatrix4(q.matrixWorld); if (Math.hypot(sph.center.x - p.x, sph.center.y - p.y, sph.center.z - p.z) > sph.radius + R * 1.5) continue; mesh(q, q.matrixWorld, f); } }
+    for (const q of o.more?.() ?? []) mesh(q, q.matrixWorld, 16);            // the house you are upstairs in (built near you: upstairs.mjs); all of it, not only the run being drawn
     ns = C.n; leaves();
   }
   // is the way from one point to another free (stopping `gap` short of it)?

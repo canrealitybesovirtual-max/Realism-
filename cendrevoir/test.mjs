@@ -8,7 +8,7 @@ import { testGoods } from './goodstest.mjs';
 let bad = 0; const fail = (...m) => { console.log('FAIL', ...m); bad++; };
 // the layout checker and the walk routes run beside the build checks (three processes, the slowest sets the time)
 const run = (f, ...a) => new Promise(r => execFile(process.execPath, [f, ...a], { cwd: new URL('.', import.meta.url), maxBuffer: 1 << 26 }, (e, out, err) => r({ f: [f, ...a].join(' '), bad: !!e, out: out + (e ? err : '') })));
-const CHECK = run('check.mjs'), WALKS = [0, 1].map(k => run('walk.mjs', `${k}/2`));
+const CHECK = run('check.mjs'), WALKS = [0, 1].map(k => run('walk.mjs', `${k}/2`)), UPPER = [run('upcheck.mjs', 'geo'), ...[0, 1].map(k => run('upcheck.mjs', `${k}/2`))];      // the upper floors: designed, built and every stair climbed
 
 const t0 = performance.now(), T = buildTown(THREE), ms = performance.now() - t0;
 const byMat = new Map(); let draws = 0;
@@ -122,6 +122,6 @@ console.log(`props: ${P.PROPS.length} placed (${P.PROPS.filter(e => !e.wall).len
   if (!W.includes('uVC * stormAir(') || !W.includes('uVR.y, vViewPosition.z)') || !S.includes('STORM_AIR + `') || !S.includes('uAir * stormTone(d)') || !S.includes('mistAir(d))')) fail('the hills and the storm sky no longer share their air'); }
 testGoods(THREE, P, T, fail);
 // walking: the game's own character controller over scripted routes (stairs, wharves, bridges, the lock, the hill)
-for (const p of [CHECK, ...WALKS]) { const r = await p; process.stdout.write(r.out); if (r.bad) fail(r.f); }
+for (const p of [CHECK, ...WALKS, ...UPPER]) { const r = await p; process.stdout.write(r.out); if (r.bad) fail(r.f); }
 console.log(bad ? `TESTS FAIL (${bad})` : 'TESTS OK');
 process.exitCode = bad ? 1 : 0;

@@ -9,7 +9,7 @@
 //   lying in drifts round the trunks, low mist breathing over the canal. Smoke and leaves move on the GPU (no CPU work).
 // The sound starts on the first click / VR entry (browsers need a gesture); visuals are built at once.
 
-export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
+export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = null) {
   // where a lying leaf would be over the canal: null on the water (none there: the floating leaves are clutter.mjs's), the wharf's height on a wharf
   const canalY = (x, z) => (x < P.CANAL.wharfX[0] || x > P.CANAL.wharfX[1] || Math.abs(z) > P.CANAL.wharf || P.BRIDGES.some(b => Math.abs(x - b.x) < b.w / 2 + 0.2)) ? undefined : Math.abs(z) < P.CANAL.water + 0.1 ? null : Math.abs(z) > 7.25 ? undefined : P.CANAL.yWharf;   // the wharf stairs along the wall: the ray finds the step
   const church = T.interiors.find(I => I.church), L = sunDir.clone().negate();     // L: the way the sunlight travels
@@ -171,10 +171,10 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
       }
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(org, 3)); g.setAttribute('aPh', new THREE.Float32BufferAttribute(ph, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    const m = new THREE.ShaderMaterial({ uniforms: { ...U, ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog) }, vertexColors: true, fog: true,   // lit by the day, lost in the fog
+    const m = new THREE.ShaderMaterial({ uniforms: { ...U, uOcc: occ?.uOcc ?? { value: null }, uTerB: occ?.uTerB ?? { value: new THREE.Vector4() }, ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog) }, vertexColors: true, fog: true,   // lit by the day, lost in the fog
       vertexShader: `#include <fog_pars_vertex>
         attribute vec2 aPh; uniform float uTime, uHalfH; uniform vec3 uWind; varying vec3 vC; varying float vK; varying float vR;
-        uniform vec4 uCan; uniform vec3 uBrX, uBrW;
+        uniform vec4 uCan, uTerB; uniform vec3 uBrX, uBrW; uniform sampler2D uOcc;
         float landY(vec2 q, float y0) {                // where a leaf that drifted out over the canal comes down: the water or a wharf
           if (q.x < uCan.z || q.x > uCan.w || abs(q.y) > uCan.y) return y0;
           for (int i = 0; i < 3; i++) if (abs(q.x - uBrX[i]) < uBrW[i]) return y0;   // a bridge deck
@@ -186,6 +186,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
           vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
           gl_PointSize = 0.13 * projectionMatrix[1][1] * uHalfH / -mv.z; vR = t * (2.0 + aPh.x * 3.0) * (1.0 - a * a) + aPh.x * 40.0; vC = color; vK = 0.55 + 0.45 * abs(sin(t * 5.0 + aPh.x * 40.0));
           if (length(mv.xyz) > 90.0) gl_PointSize = 0.0; vec4 mvPosition = mv;
+          if (texture2D(uOcc, (p.xz - uTerB.xy) * uTerB.zw).r > 0.6) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);        // none blow through a house (its rooms are real)
           #include <fog_vertex>
         }`,
       fragmentShader: `#include <fog_pars_fragment>
@@ -357,7 +358,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0) {
       const stride = sp > 2 ? 0.95 : 0.72;
       if (S.step > stride) {
         S.step = 0;
-        const kind = I ? floorKind.get(I.id) ?? 'stone' : wharf ? 'stone' : P.terrainY(pos.x, pos.z) > 0.3 ? 'gravel' : 'stone';
+        const kind = I ? I.step ?? floorKind.get(I.id) ?? 'stone' : wharf ? 'stone' : P.terrainY(pos.x, pos.z) > 0.3 ? 'gravel' : 'stone';
         footstep(kind, sp > 2);
       }
     }

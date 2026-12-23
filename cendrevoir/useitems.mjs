@@ -51,11 +51,11 @@ export function makeItems(THREE, o) {
 
   // ------------------------------------------------ things put down: merged per room (or 20 m of street), two draws each and
   // a soft contact shadow
-  const groups = new Map(), roomOf = (x, y, z) => T.interiors.find(I => x > I.rect[0] && x < I.rect[2] && z > I.rect[1] && z < I.rect[3] && Math.abs(y - (I.floor ?? 0)) < 3) ?? null;
+  const groups = new Map(), roomOf = (x, y, z) => o.upAt?.(x, y, z) ?? T.interiors.find(I => x > I.rect[0] && x < I.rect[2] && z > I.rect[1] && z < I.rect[3] && Math.abs(y - (I.floor ?? 0)) < 3) ?? null;
   const LIT = new Map(o.SHOPLIT.map(l => [l.id, l])), shadeM = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: false, toneMapped: false, vertexColors: true, blending: THREE.MultiplyBlending, premultipliedAlpha: true });
   const boxes = new WeakMap(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _e = new THREE.Euler(), _v = new THREE.Vector3();
   const poseOf = (w, m) => m.compose(_p.fromArray(w.at), _q.setFromEuler(_e.set(w.rx ?? 0, w.yaw ?? 0, w.rz ?? 0, 'YXZ')), _s);
-  const keyOf = w => { const I = roomOf(...w.at); return I ? 'in:' + I.id : 'o:' + Math.floor(w.at[0] / 20) + ',' + Math.floor(w.at[2] / 20); };
+  const keyOf = w => { const I = roomOf(...w.at); return I ? I.up ? I.chunk : 'in:' + I.id : 'o:' + Math.floor(w.at[0] / 20) + ',' + Math.floor(w.at[2] / 20); };
   function groupOf(w) { const k = keyOf(w); let G = groups.get(k); if (!G) { const I = roomOf(...w.at), M = I ? pair(I.church ? 1 : 1, 1) : outM; G = { k, I, M, L: [], dirty: true, lit: I ? LIT.get(String(I.chunk ?? 'in:' + I.id).replace(/^in:/, '')) : null, s: null, g: null, d: null, c: new THREE.Vector3() }; for (const q of ['s', 'g', 'd']) { const m = G[q] = new THREE.Mesh(new THREE.BufferGeometry(), q === 'd' ? shadeM : M[q]); m.matrixAutoUpdate = false; m.userData.goods = 1; if (q !== 'd') m.receiveShadow = !I; scene.add(m); } G.d.renderOrder = -0.2; groups.set(k, G); } return G; }
   const drop = (G, w) => { const i = G.L.indexOf(w); if (i >= 0) G.L.splice(i, 1); G.dirty = true; };
   // one thing's own share of its group, in world coordinates, kept: taking one away or adding one only joins the shares again
@@ -77,7 +77,7 @@ export function makeItems(THREE, o) {
   const boxOf = w => { let b = boxes.get(w); if (!b) { b = made(w.it, modeOf(w)).box; boxes.set(w, b); } return b; };
 
   // ------------------------------------------------ where a thing may stand
-  const SURF = makeSurfaces(THREE, scene, { block: [o.M.glazing].filter(Boolean), wet: [o.M.water].filter(Boolean), leaves: () => o.LEAVES, moving: o.moving, skip: q => q === camera || q === o.rig || q.userData.goods || o.skip.has(q) });
+  const SURF = makeSurfaces(THREE, scene, { more: o.upMesh, block: [o.M.glazing].filter(Boolean), wet: [o.M.water].filter(Boolean), leaves: () => o.LEAVES, moving: o.moving, skip: q => q === camera || q === o.rig || q.userData.goods || o.skip.has(q) });
   const rect2 = (ax, az, ahx, ahz, ay, bx, bz, bhx, bhz, by) => { for (const [yaw, sx] of [[ay, 0], [by, 1]]) for (const k of [0, Math.PI / 2]) { const c = Math.cos(yaw + k), s = -Math.sin(yaw + k), pr = (hx, hz, y) => Math.abs(c * Math.cos(y) - s * Math.sin(y)) * hx + Math.abs(c * Math.sin(y) + s * Math.cos(y)) * hz, d = Math.abs((bx - ax) * c + (bz - az) * s); if (d > pr(ahx, ahz, ay) + pr(bhx, bhz, by)) return false; } return true; };
   const _cw = [0, 0];
   const centre = w => { const b = boxOf(w), cx = (b[0] + b[3]) / 2, cz = (b[2] + b[5]) / 2, c = Math.cos(w.yaw ?? 0), s = Math.sin(w.yaw ?? 0); _cw[0] = w.at[0] + cx * c + cz * s; _cw[1] = w.at[2] - cx * s + cz * c; return _cw; };
