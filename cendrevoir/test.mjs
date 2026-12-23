@@ -8,6 +8,7 @@ import { testGoods } from './goodstest.mjs';
 import { testSeats } from './seatstest.mjs';
 import { testAngling } from './anglingtest.mjs';
 import { testWater } from './watertest.mjs';
+import { testLeaves } from './leaftest.mjs';
 
 let bad = 0; const fail = (...m) => { console.log('FAIL', ...m); bad++; };
 // the layout checker and the walk routes run beside the build checks (three processes, the slowest sets the time)
@@ -91,8 +92,9 @@ for (const e of P.PROPS) {
 { const { streetIssues } = await import('./street-plan.mjs'), bad = streetIssues(P, T), S = T.street; for (const b of bad) fail('street furniture', ...b);
   if (S.colliders.some(c => !c.thin)) fail('street furniture collider without thin: leaves would lie on its top (groundAt)');
   console.log(`street: ${S.bollards.length} bollards, ${S.posts.length} sign posts, ${S.walls.length} wall signs, ${S.hydrants.length} hydrants, ${S.covers.length} flush covers, ${S.grates.length} tree grates, ${S.pits.length} pits, ${S.guards.length} guards, ${S.corners.length} corner stones`); }
+testLeaves(fail, P);
 // light and thin plates on the ground lie on real height: a sloped polygon offset pulls them over the wheels standing in them
-{ const { readFileSync } = await import('node:fs'); for (const [f, re] of [['nightlights.mjs', /polygonOffsetFactor/], ['street.mjs', /polygonOffsetFactor: -/], ['litter.mjs', /polygonOffsetFactor: -/], ['puddles.mjs', /polygonOffsetFactor: -/]]) if (re.test(readFileSync(new URL(f, import.meta.url), 'utf8'))) fail('a ground sheet with a sloped polygon offset', f); }
+{ const { readFileSync } = await import('node:fs'); for (const [f, re] of [['nightlights.mjs', /polygonOffsetFactor/], ['street.mjs', /polygonOffsetFactor: -/], ['litter.mjs', /polygonOffsetFactor: -/], ['puddles.mjs', /polygonOffsetFactor: -/], ['leaves.mjs', /polygonOffsetFactor: -/]]) if (re.test(readFileSync(new URL(f, import.meta.url), 'utf8'))) fail('a ground sheet with a sloped polygon offset', f); }
 // the facades' life (facade-plan.mjs, bikes.mjs): pots on their sills, washing on its rack, and every bicycle really leaning:
 // front and back touching the wall, both tyres on the ground, inside the box its collider and the plan give it
 { const { facadeIssues } = await import('./facade-plan.mjs'), { buildRide, lean, rideMatrix } = await import('./bikes.mjs'), bad = facadeIssues(P, T), L = T.facade; for (const b of bad) fail('facade', ...b);

@@ -23,7 +23,6 @@ function terraceTick(TER, dt, isOpen, night) {
   if (dirty) { TER.canopy.instanceMatrix.needsUpdate = TER.ribs.instanceMatrix.needsUpdate = TER.furl.instanceMatrix.needsUpdate = true; }
   return done;                                                                     // a parasol has just gone up or come down: the rain asks again what is under cover
 }
-import { WATER, WAVE_GLSL } from './watersim.mjs';
 export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   const hs = (a, b) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), cc = new THREE.Color();
@@ -410,35 +409,6 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     MK.meshes = scene.children.slice(mk0); MK.goods = { ctx: gq, tex: goodsTex };
   }
 
-  // ------------------------------------------------ fallen leaves floating on the canal, drifting slowly downstream
-  // Plane and lime leaves (yellow, ochre, brown) lying flat on the water, more along the walls where they collect;
-  // the drift and a slow turn are worked out on the GPU from the clock, wrapping along the reach (not in the lock).
-  const FL = document.createElement('canvas'); FL.width = 64; FL.height = 16; const fg = FL.getContext('2d');
-  [['#c89a2a', '#8a6a1a'], ['#d8b040', '#9a7a20'], ['#a8642a', '#6a3a1a'], ['#7a4a22', '#4a2a14']].forEach(([c, v], i) => { const x0 = i * 16;
-    fg.fillStyle = c; fg.beginPath(); for (let k = 0; k <= 10; k++) { const a = k / 10 * 6.283, r = (i < 2 ? 5.5 : 6.5) * (1 + 0.28 * Math.sin(a * 5)); fg.lineTo(x0 + 8 + Math.cos(a) * r, 8 + Math.sin(a) * r * 0.85); } fg.fill();
-    fg.strokeStyle = v; fg.beginPath(); fg.moveTo(x0 + 8, 14); fg.lineTo(x0 + 8, 3); fg.stroke(); });
-  const flTex = new THREE.CanvasTexture(FL); flTex.magFilter = flTex.minFilter = THREE.NearestFilter; flTex.generateMipmaps = false; flTex.colorSpace = THREE.SRGBColorSpace;
-  // 1300 of them on 2 October, all 3400 in mid-November (seasonlooks.mjs)
-  const NF = 3400, NF0 = 1300, flGeo = new THREE.PlaneGeometry(0.22, 0.22).rotateX(-Math.PI / 2), fA = new Float32Array(NF * 4);
-  for (let i = 0; i < NF; i++) { const edge = R(i, 101) < 0.55; fA.set([-108 + R(i, 102) * 204, (edge ? (R(i, 103) < 0.5 ? -1 : 1) * (4.2 + R(i, 104) * 0.7) : (R(i, 105) - 0.5) * 8.6), Math.floor(R(i, 106) * 4), R(i, 107)], i * 4); }
-  const flInst = new THREE.InstancedMesh(flGeo, new THREE.MeshLambertMaterial({ map: flTex, alphaTest: 0.5, side: THREE.DoubleSide }), NF);
-  flGeo.setAttribute('aF', new THREE.InstancedBufferAttribute(fA, 4));
-  flInst.material.onBeforeCompile = sh => { sh.uniforms.uT = clothU.uT; Object.assign(sh.uniforms, WATER.U);
-    sh.vertexShader = 'uniform float uT, uWvD; attribute vec4 aF;\n' + WAVE_GLSL + '\n' + sh.vertexShader
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv = vec2((uv.x + aF.z) / 4.0, uv.y);')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        float sp = mix(0.035, 0.12, 1.0 - smoothstep(3.5, 4.6, abs(aF.y)));      // slower where they collect along the walls
-        float x = mod(aF.x + 108.0 + uT * sp + uWvD, 204.0) - 108.0,        // (uWvD: carried on by the lock's surge)
-          a = aF.w * 6.283 + uT * 0.03 * (aF.w - 0.5);
-        transformed = vec3(transformed.x * cos(a) - transformed.z * sin(a), 0.0, transformed.x * sin(a) + transformed.z * cos(a)) * (0.7 + aF.w * 0.6);
-        transformed += vec3(x, -3.88 + 0.008 * sin(uT * 1.3 + aF.x), aF.y + 0.15 * sin(uT * 0.1 + aF.w * 9.0));
-        { vec2 lc = vec2(x, aF.y); float ey = fract(aF.w * 91.7);           // one in fourteen has been caught in the slack water behind a pier and goes round and round there
-          if (ey < 0.07) { float bi = floor(fract(aF.w * 517.3) * 3.0), r = 0.15 + 0.75 * fract(aF.x * 3.71), w = uT * 0.16 / (0.35 + r) + aF.w * 40.0, sd = aF.y < 0.0 ? -1.0 : 1.0; vec3 bx = vec3(${P.BRIDGES.map(b => (b.x + b.w / 2 + 1.15).toFixed(2)).join(', ')});
-            vec2 q = vec2((bi < 0.5 ? bx.x : bi < 1.5 ? bx.y : bx.z) + r * cos(w * sd), sd * 3.95 - r * 0.95 * sin(w * sd)); transformed.xz += q - lc - vec2(0.0, 0.15 * sin(uT * 0.1 + aF.w * 9.0)); lc = q; }
-          float lf = wvF(lc.x); if (lf > 0.001) { transformed.y += wvH(transformed.xz); transformed.xz -= lf * wvS(lc).yz * 0.35; } }`); };
-  flInst.material.customProgramCacheKey = () => 'floatleaf2';
-  flInst.frustumCulled = false; flInst.receiveShadow = true; flInst.count = NF0; scene.add(flInst);
-
   // ------------------------------------------------ courtyards: firewood stacked against a wall under a lean-to, wheelie bins
   const LOGC = document.createElement('canvas'); LOGC.width = LOGC.height = 32; const lg = LOGC.getContext('2d');   // log ends in a stack
   lg.fillStyle = '#2a1e14'; lg.fillRect(0, 0, 32, 32);
@@ -680,5 +650,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     const sm = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: sTex, side: THREE.DoubleSide })); sm.castShadow = true; scene.add(sm);
     inst(new THREE.BoxGeometry(0.05, 0.12, 0.17), lam(0x1c1c1e), cPos, (t, pp, qq, ss) => { pp.set(t[0], t[1], t[2]); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -t[3]); ss.setScalar(1); }, null);   // the clamp on the post
   }
-  return { year: { posters: { base: PO, set: L => { poDraw(L); ptx.needsUpdate = true; } }, planted: PLANTED, plantMat, plantCanvas: PC, pumpkins: pkIm, floating: flInst, terrace: TER }, pipeAt: pipes.map(t => [t.x, t.z]), manholeAt: holes.map(t => [t.x, t.z]), consoles: consoles.length, conList: consoles.slice(0, 10).map(c => [+c.f[0].toFixed(1), +c.f[1].toFixed(1)]), pumpkins: pumpkins.length, pkList: pumpkins.slice(0, 8).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), ivy, signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, terrace: (dt, isOpen, night) => terraceTick(TER, dt, isOpen, night), parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, pipeAll: pipes, awnings: AW.n, aw: AW, cloth: clothU, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, grateList: grates, lanAll: lanterns, conAll: consoles, potAll: pots, pkAll: pumpkins, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  return { year: { posters: { base: PO, set: L => { poDraw(L); ptx.needsUpdate = true; } }, planted: PLANTED, plantMat, plantCanvas: PC, pumpkins: pkIm, terrace: TER }, pipeAt: pipes.map(t => [t.x, t.z]), manholeAt: holes.map(t => [t.x, t.z]), consoles: consoles.length, conList: consoles.slice(0, 10).map(c => [+c.f[0].toFixed(1), +c.f[1].toFixed(1)]), pumpkins: pumpkins.length, pkList: pumpkins.slice(0, 8).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), ivy, signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, terrace: (dt, isOpen, night) => terraceTick(TER, dt, isOpen, night), parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, pipeAll: pipes, awnings: AW.n, aw: AW, cloth: clothU, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, grateList: grates, lanAll: lanterns, conAll: consoles, potAll: pots, pkAll: pumpkins, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }

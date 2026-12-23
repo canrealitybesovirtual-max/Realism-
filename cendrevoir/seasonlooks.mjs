@@ -16,14 +16,14 @@ export function wireSeasons(THREE, SEAS, o) {
   // the apples swell green through the summer and redden in September
   const ca = FALL.meshOf.crownApple; if (ca) { sift(ca, 1); ca.userData.ripe = base(ca).c.slice(); }
   SEAS.on(S => {
-    const A = S.amt, x = S.sd; o.TREEY.set(S); LAND.set(S); VIBES.season(S); PLANT.set(S); SPRING.set(S, sift);
+    const A = S.amt, x = S.sd; o.TREEY.set(S); LAND.set(S); VIBES.season(S); o.FOLIAGE.season(S); PLANT.set(S); SPRING.set(S, sift);
     // under the trees
     const F = FALL.meshOf; some(F.seed, A.seedball); some(F.lime, A.limenut); some(F.conker, A.conker); some(F.husk, A.conker); some(F.acorn, A.acorn); some(F.cup, A.acorn); some(F.apple, A.windfall);
     if (ca) { const g = Math.max(0, Math.min(1, (258 - x) / 45)), C = base(ca).c, R = ca.userData.ripe, gr = [0.3, 0.42, 0.12]; for (let i = 0; i < C.length; i++) C[i] = R[i] + (gr[i % 3] - R[i]) * g; base(ca).packed = true; some(ca, A.apples); }
     for (const m of SHROOMS.meshes) some(m, A.mushroom);
     // the churchyard's chrysanthemums: from late September, on nearly every grave at All Saints', frosted away by the new year
     if (GRAVES) for (const m of GRAVES.mums) sift(m, (i, h) => i < GRAVES.potsNow ? h < A.mum : A.mum > 1 && h < (A.mum - 1) / 1.45);
-    some(Y.pumpkins, A.pumpkin); Y.floating.count = Math.round(S.litter <= 1 ? 1300 * S.litter : 1300 + 1050 * (S.litter - 1)); Y.floating.visible = Y.floating.count > 0;
+    some(Y.pumpkins, A.pumpkin);
     REEDS.season(S, sift); some(WEBS.im, A.web); for (const m of WEEDS.ims) some(m, A.weed); CROPS?.season(S, S.day); o.PLOTCROPS?.season(S, S.day); o.OUTSIDE?.season(S);
     // creatures
     STORKS.season(S.storks); SWANS.season(S.cygnets); NLIFE.season(A.bat, A.moth); FISH.season(A.frog > 0.3 && A.pad > 0.3); BUGS.Y.wasp = A.wasp; BUGS.Y.butterfly = A.butterfly; MURM.k = A.starling;

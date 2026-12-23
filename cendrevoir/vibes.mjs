@@ -108,32 +108,13 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
   const WIND = new THREE.Vector3(0.55, 0, -0.18);                                 // from the west-south-west, as the weather
   const CN = P.CANAL, BR = P.BRIDGES;
   const U = { uCan: { value: new THREE.Vector4(CN.water, CN.wharf, CN.wharfX[0], CN.wharfX[1]) }, uBrX: { value: new THREE.Vector3(...BR.map(b => b.x)) }, uBrW: { value: new THREE.Vector3(...BR.map(b => b.w / 2 + 0.2)) }, uTime: { value: 0 }, uHalfH: { value: 300 }, uWind: { value: WIND }, uLight: { value: 1 }, uMist: { value: 0.5 } };
-  const FU = { uFall: { value: [1, 1, 1, 1, 1] }, uFallC: { value: SPECIES.map(() => new THREE.Vector4()) } }, DRIFT = { mesh: null, n: 0, more: null }, fract = x => x - Math.floor(x); U.uSmoke = { value: 1 };
-  // the year (season.mjs): smoke from more or fewer hearths, how thickly the leaves fall and lie. November's extra carpet is
-  // laid once, a few hundred leaves a frame, the first time it is wanted: kites of two triangles round every tree and in the gutters' lee
+  const FU = { uFall: { value: [1, 1, 1, 1, 1] }, uFallC: { value: SPECIES.map(() => new THREE.Vector4()) } }, LIT = { list: [], uNear: { value: new THREE.Vector3(0, 0, -20) } }, fract = x => x - Math.floor(x); U.uSmoke = { value: 1 };
+  // the year (season.mjs): smoke from more or fewer hearths, how thickly the leaves fall. The leaves that lie are only placed here
+  // (LIT.list: x, y, z, half length, turn, colour, species); leaves.mjs draws and moves them, and sheds those near you
   function season(S) {
     U.uSmoke.value = S.amt.smoke; const x = S.sd, early = Math.max(0, Math.min(1, (x - 248) / 20));
     SPECIES.forEach((s, i) => { const petal = s === 'apple' && S.bloom.apple > 0.02 && x < 200; FU.uFall.value[i] = x === 275 ? 1 : petal ? 2.2 * S.bloom.apple : x < 248 || S.leaf[s] < 0.02 || (s === 'oak' && x < 240) ? (S.leaf[s] < 0.02 ? -1 : -1) : early + 3 * S.falling[s];
       const c = S.leafc[s]; if (petal) FU.uFallC.value[i].set(0.92, 0.82, 0.82, 2); else FU.uFallC.value[i].set(c.A[0] * 1.15, c.A[1] * 1.15, c.A[2] * 1.15, Math.min(1, c.w * 0.8)); });
-    const L = S.litter, k = Math.min(1, L); DRIFT.mesh.geometry.setDrawRange(0, 18 * Math.floor(DRIFT.n * k)); DRIFT.mesh.visible = k > 0.002;
-    const old = Math.max(0, Math.min(1, (x - 290) / 45)) + (x < 120 ? 1 : 0); DRIFT.mesh.material.color.setRGB(1 - 0.42 * old, 1 - 0.5 * old, 1 - 0.55 * old);                  // brown, then dark and sodden
-    DRIFT.want = Math.max(0, (L - 1) / 2); if (DRIFT.want > 0 && !DRIFT.more) startMore(); if (DRIFT.more) { DRIFT.more.mesh.visible = DRIFT.want > 0; DRIFT.more.mesh.material.color.copy(DRIFT.mesh.material.color); showMore(); }
-  }
-  const MORE = 15000;
-  function startMore() { const g = new THREE.BufferGeometry(), nor = new Float32Array(MORE * 18); for (let i = 1; i < nor.length; i += 3) nor[i] = 1;
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MORE * 18), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MORE * 18), 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setDrawRange(0, 0);
-    const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); mesh.frustumCulled = false; mesh.receiveShadow = true; group.add(mesh); DRIFT.more = { mesh, tries: 0, made: 0 }; }
-  const showMore = () => { const m = DRIFT.more; m.mesh.geometry.setDrawRange(0, 6 * Math.min(m.made, Math.floor(MORE * Math.min(1, DRIFT.want)))); };
-  const TONE2 = [[0.5, 0.33, 0.13], [0.46, 0.27, 0.1], [0.55, 0.42, 0.15], [0.38, 0.24, 0.12], [0.5, 0.36, 0.12]];
-  function layMore() {                                       // one frame's share
-    const M = DRIFT.more, P3 = M.mesh.geometry.attributes.position, C3 = M.mesh.geometry.attributes.color, n0 = M.made;
-    for (let q = 0; q < 260 && M.made < MORE && M.tries < MORE * 2; q++) {
-      const i = M.tries++, h = n => fract(Math.sin(i * 0.8191 + n * 57.31) * 43758.5453), t = DRIFT.trees[Math.floor(h(1) * DRIFT.trees.length)], a = h(2) * 6.283, r = 0.3 + Math.pow(h(3), 0.62) * 6.2;
-      const x = t.p[0] + Math.cos(a) * r + WIND.x * h(4) * 3, z = t.p[1] + Math.sin(a) * r + WIND.z * h(5) * 3, cy = DRIFT.canalY(x, z); if (cy === null) continue;
-      const g0 = cy ?? groundY(x, z); if (Math.abs(g0 - P.terrainY(x, z)) > 0.6 && cy == null) continue;                         // not on roofs, stalls or awnings
-      const y = g0 + 0.011 + h(6) * 0.01, s = 0.055 + h(7) * 0.055, th = h(8) * 6.283, c = Math.cos(th) * s, d = Math.sin(th) * s, w = 0.45, up = 0.012 * h(9), A = [x - d, y + up, z + c], B = [x + c * w, y, z + d * w], C = [x + d, y + up * 0.5, z - c], D = [x - c * w, y + 0.006, z - d * w];
-      [A, B, C, A, C, D].forEach((p, k) => P3.array.set(p, (M.made * 6 + k) * 3)); const T0 = TONE2[Math.floor(h(10) * 5)], k0 = 0.7 + h(11) * 0.45; for (let k = 0; k < 6; k++) { const f = k0 * (k < 3 ? 1 : 0.86); C3.array[(M.made * 6 + k) * 3] = T0[0] * f; C3.array[(M.made * 6 + k) * 3 + 1] = T0[1] * f; C3.array[(M.made * 6 + k) * 3 + 2] = T0[2] * f; } M.made++; }
-    if (M.made > n0) { for (const at of [P3, C3]) { at.clearUpdateRanges(); at.addUpdateRange(n0 * 18, (M.made - n0) * 18); at.needsUpdate = true; } showMore(); } else if (M.tries >= MORE * 2) M.done = true; if (M.made >= MORE) M.done = true;
   }
   let seed2 = 11; const rn = () => (seed2 = (seed2 * 16807) % 2147483647) / 2147483647;
   {
@@ -157,21 +138,15 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
   }
   {
     const trees = P.TREES.filter(t => t.kind !== 'pine'), org = [], ph = [], col = [], tone = [[0.62, 0.36, 0.1], [0.55, 0.42, 0.13], [0.45, 0.3, 0.12], [0.5, 0.5, 0.18], [0.66, 0.46, 0.15]];
-    const lit = [], lcol = [], sp = [];                       // sp: species, rank (under 1: as drawn on 2 October; 1 to 4: the big fall in November)
-    // a lying leaf: a pointed oval (tip, two shoulders, base) with a darker midrib side, curled a little at the edges
-    const LEAF = [[0, 1], [0.42, 0.35], [0.36, -0.35], [0, -0.8], [-0.36, -0.35], [-0.42, 0.35]];
+    const sp = [];                       // sp: species, rank (under 1: as drawn on 2 October; 1 to 4: the big fall in November)
     // no leaf lies inside a house (their see-through ground floors would show it): the footprints on a 4 m grid
     const HG = new Map(), hk = (x, z) => Math.floor(x / 4) * 4096 + Math.floor(z / 4);
     for (const o of P.plots()) { if (o.under) continue; const R = Math.hypot(o.hw, o.hd) + 4; for (let i = Math.floor((o.cx - R) / 4); i <= (o.cx + R) / 4; i++) for (let j = Math.floor((o.cz - R) / 4); j <= (o.cz + R) / 4; j++) { const k = i * 4096 + j; if (!HG.has(k)) HG.set(k, []); HG.get(k).push(o); } }
     const housed = (x, z) => (HG.get(hk(x, z)) ?? []).some(o => { const dx = x - o.cx, dz = z - o.cz; return Math.abs(dx * o.ux + dz * o.uz) < o.hw - 0.02 && Math.abs(-dx * o.uz + dz * o.ux) < o.hd - 0.02; });
-    const leafAt = (x, y, z, s, q, c, k2) => {
-      if (housed(x, z)) return;
-      const cq = Math.cos(q) * s, sq = Math.sin(q) * s, P2 = LEAF.map(([a, b], i) => [x + a * cq - b * sq, y + (i === 0 || i === 3 ? 0 : 0.006 * s * 10), z + a * sq + b * cq]), C0 = [x, y + 0.002, z];
-      for (let i = 0; i < 6; i++) { const A = P2[i], B = P2[(i + 1) % 6], d = i < 3 ? 1 : 0.82;
-        for (const p of [C0, A, B]) { lit.push(...p); lcol.push(c[0] * k2 * d, c[1] * k2 * d, c[2] * k2 * d); } }
-    };
+    let kind = 0; const leafAt = (x, y, z, s, q, c, k2) => { if (!housed(x, z)) LIT.list.push(x, y, z, s * [1, 0.85, 1, 0.9, 0.62][kind], q + kind * 1.7, c[0] * k2, c[1] * k2, c[2] * k2, kind); };
+    Object.assign(LIT, { trees, housed, canalY, plots: P.plots(), near: (x, z) => HG.get(hk(x, z)) });
     for (const t of trees) {
-      const gy = groundY(t.p[0], t.p[1]);
+      const gy = groundY(t.p[0], t.p[1]); kind = Math.max(0, SPECIES.indexOf(t.kind));
       for (let k = 0; k < 7; k++) { const a = rn() * 6.283, r = Math.sqrt(rn()) * 2.4; org.push(t.p[0] + Math.cos(a) * r, gy, t.p[1] + Math.sin(a) * r); ph.push(rn(), 5.2 + rn() * 3.2); col.push(...tone[k % 5]); sp.push(SPECIES.indexOf(t.kind), (k + 0.5) / 7); }
       for (let k = 0; k < 46; k++) {                                              // the drift: more near the trunk and downwind
         const a = rn() * 6.283, r = 0.3 + Math.pow(rn(), 0.7) * 3.4, x = t.p[0] + Math.cos(a) * r + WIND.x * rn() * 1.5, z = t.p[1] + Math.sin(a) * r + WIND.z * rn() * 1.5;
@@ -183,10 +158,10 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
     // leaves blown against the walls: along every building's foot within 16 m of a leafy tree, banked in the corner
     // the wind drives them into (the downwind side of the tree, against walls facing it), thinning away from the tree
     {
-      const leafy = trees, wl = (x, z) => { let b = 0; for (const t of leafy) { const dx = x - t.p[0], dz = z - t.p[1], d = Math.hypot(dx, dz); if (d < 16) b = Math.max(b, (1 - d / 16) * (0.55 + 0.45 * Math.max(0, (dx * WIND.x + dz * WIND.z) / (d + 0.01)))); } return b; };
+      const leafy = trees, wl = (x, z) => { let b = 0; for (const t of leafy) { const dx = x - t.p[0], dz = z - t.p[1], d = Math.hypot(dx, dz), v = d < 16 ? (1 - d / 16) * (0.55 + 0.45 * Math.max(0, (dx * WIND.x + dz * WIND.z) / (d + 0.01))) : 0; if (v > b) { b = v; kind = Math.max(0, SPECIES.indexOf(t.kind)); } } return b; };
       const doors = (T.doors ?? P.DOORS).filter(d => d.p);
       for (const o of P.plots()) {
-        if (o.church) continue;
+        if (o.church || o.under) continue;                                                     // (no wall along the foot of a vaulted passage)
         const ux = o.ux, uz = o.uz, vx = -uz, vz = ux;
         for (const [ax, az, nx0, nz0, len, off] of [[ux, uz, vx, vz, o.hw, o.hd], [vx, vz, ux, uz, o.hd, o.hw]]) for (const sd of [-1, 1]) {
           const nx = nx0 * sd, nz = nz0 * sd;
@@ -207,10 +182,10 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
     }
     for (const [i, t] of trees.entries()) { const gy = groundY(t.p[0], t.p[1]); for (let k = 0; k < 21; k++) { const h = n => fract(Math.sin(i * 12.99 + k * 78.23 + n * 37.7) * 43758.5453), a = h(1) * 6.283, r = Math.sqrt(h(2)) * 2.8; org.push(t.p[0] + Math.cos(a) * r, gy, t.p[1] + Math.sin(a) * r); ph.push(h(3), 5.2 + h(4) * 3.6); col.push(...tone[k % 5]); sp.push(SPECIES.indexOf(t.kind), 1 + (k + 0.5) / 7); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(org, 3)); g.setAttribute('aPh', new THREE.Float32BufferAttribute(ph, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('aSp', new THREE.Float32BufferAttribute(sp, 2));
-    const m = new THREE.ShaderMaterial({ uniforms: { ...U, ...FU, uOcc: occ?.uOcc ?? { value: null }, uTerB: occ?.uTerB ?? { value: new THREE.Vector4() }, ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog) }, vertexColors: true, fog: true,   // lit by the day, lost in the fog
+    const m = new THREE.ShaderMaterial({ uniforms: { ...U, ...FU, uNearL: LIT.uNear, uOcc: occ?.uOcc ?? { value: null }, uTerB: occ?.uTerB ?? { value: new THREE.Vector4() }, ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog) }, vertexColors: true, fog: true,   // lit by the day, lost in the fog
       vertexShader: `#include <fog_pars_vertex>
         attribute vec2 aPh, aSp; uniform float uFall[5]; uniform vec4 uFallC[5]; uniform float uTime, uHalfH; uniform vec3 uWind; varying vec3 vC; varying float vK; varying float vR;
-        uniform vec4 uCan, uTerB; uniform vec3 uBrX, uBrW; uniform sampler2D uOcc;
+        uniform vec4 uCan, uTerB; uniform vec3 uBrX, uBrW, uNearL; uniform sampler2D uOcc;
         float landY(vec2 q, float y0) {                // where a leaf that drifted out over the canal comes down: the water or a wharf
           if (q.x < uCan.z || q.x > uCan.w || abs(q.y) > uCan.y) return y0;
           for (int i = 0; i < 3; i++) if (abs(q.x - uBrX[i]) < uBrW[i]) return y0;   // a bridge deck
@@ -222,7 +197,8 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
           vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
           gl_PointSize = 0.13 * projectionMatrix[1][1] * uHalfH / -mv.z; vR = t * (2.0 + aPh.x * 3.0) * (1.0 - a * a) + aPh.x * 40.0; vC = color; vK = 0.55 + 0.45 * abs(sin(t * 5.0 + aPh.x * 40.0));
           int sk = int(aSp.x + 0.5); vC = mix(vC, uFallC[sk].rgb * (0.75 + 0.5 * aPh.x), uFallC[sk].a); if (uFallC[sk].a > 1.5) gl_PointSize *= 0.32;   // (petals: small)
-          if (length(mv.xyz) > 90.0) gl_PointSize = 0.0; vec4 mvPosition = mv;
+          if (length(mv.xyz) > 90.0) gl_PointSize = 0.0; if (uFallC[sk].a < 1.5) gl_PointSize *= smoothstep(uNearL.z - 5.0, uNearL.z + 3.0, distance(position.xz, uNearL.xy));      // (round you leaves.mjs sheds real ones)
+          vec4 mvPosition = mv;
           if (aSp.y > uFall[sk]) { gl_PointSize = 0.0; gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
           if (texture2D(uOcc, (p.xz - uTerB.xy) * uTerB.zw).r > 0.6) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);        // none blow through a house (its rooms are real)
           #include <fog_vertex>
@@ -236,11 +212,6 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
         #include <fog_fragment>
       }` });
     const pts = new THREE.Points(g, m); pts.frustumCulled = false; group.add(pts);
-    // (the leaves shuffled, 18 corners each: any share of them can be drawn)
-    { const n = lit.length / 54, ord = Array.from({ length: n }, (_, i) => i); let s3 = 5; for (let i = n - 1; i > 0; i--) { s3 = (s3 * 16807) % 2147483647; const j = s3 % (i + 1); [ord[i], ord[j]] = [ord[j], ord[i]]; }
-      const P3 = new Float32Array(lit.length), C3 = new Float32Array(lit.length); ord.forEach((o, i) => { for (let k = 0; k < 54; k++) { P3[i * 54 + k] = lit[o * 54 + k]; C3[i * 54 + k] = lcol[o * 54 + k]; } });
-      const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(P3, 3)); lg.setAttribute('color', new THREE.BufferAttribute(C3, 3)); lg.computeVertexNormals();
-      DRIFT.mesh = new THREE.Mesh(lg, new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); DRIFT.n = n; DRIFT.trees = trees; DRIFT.canalY = canalY; group.add(DRIFT.mesh); }
   }
   const mist = (() => {                                                           // a soft noise sheet, scrolled two ways
     const cv = document.createElement('canvas'); cv.width = 256; cv.height = 32; const cx = cv.getContext('2d'), im = cx.createImageData(256, 32);
@@ -376,7 +347,6 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
 
   // ------------------------------------------------ every frame: where am I, the beds' levels, steps, birds, bells
   function update(dt, pos, I, grounded, halfH = 300) {
-    if (DRIFT.more && !DRIFT.more.done && DRIFT.want > 0) layMore();
     U.uTime.value += dt; U.uHalfH.value = halfH; UF.uTime.value = U.uTime.value; UF.uHalfH.value = halfH;
     for (const m of mists) m.t.offset.x = (m.t.offset.x + dt * 0.004 * m.sp + 1) % 1;
     if (motes && (!I || I.church)) {                          // the motes drift only while you can see them
@@ -483,5 +453,5 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
     for (let k = 0; k < 9; k++) { const at = t + k * 0.11, o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'square'; o.frequency.value = 1400 + (k % 2) * 300;
       g.gain.setValueAtTime(lvl * 0.25, at); g.gain.exponentialRampToValueAtTime(0.001, at + 0.04); o.connect(g).connect(S.fx); o.start(at); o.stop(at + 0.05); }
   }
-  return { season, drift: DRIFT, audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo, quack, splash, bump, creak, roar, clank, setDay, setFogSun, setCanalMist, setRain, ring };
+  return { season, litter: LIT, audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo, quack, splash, bump, creak, roar, clank, setDay, setFogSun, setCanalMist, setRain, ring };
 }
