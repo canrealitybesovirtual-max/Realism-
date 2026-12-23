@@ -458,6 +458,28 @@ const SIGN = { d: 380 };
 for (let i = 0; i < 3; i++) KINDS['logpile_' + i] = { d: 300, src: 'code' };
 KINDS.pole = { d: 520, src: 'code' }; KINDS.wire = { d: 360, src: 'code', shadow: false };
 const TREE_R = { pole: 0.5, logpile_0: 2.1, logpile_1: 2.3, logpile_2: 1.6, tent_canopy: 3.2, covered_car: 2.2, portable_generator: 0.5 };   // checked against trunks once their chunk is live
+// Everything that stands there can be hit. SOLID: circles [along the item's local x, z, radius] of the drawn shape per
+// kind; items with a `phys` name (planStage) use one circle at their foot. m / brk as in PROP (src/car/vehicle.js):
+// light things fly, without brk it stops the car.
+const LIGHT = (m, r, h, brk = 160) => ({ t: 2, m, brk, h, c: [[0, 0, r]] }), BOARD = { t: 3, m: 14, brk: 160, h: 1.8, c: [[0, 0, 0.3]] };
+const stack = (w, len, h) => { const r = w / 4, c = []; for (const x of [-r, r]) for (let k = 0, n = Math.ceil((len - 2 * r) / (r * 1.2)); k <= n; k++) c.push([x, (len / 2 - r) * (2 * k / n - 1), r]); return { t: 1, h, c }; };
+const SOLID = {
+  pole: { t: 0, h: POLE_H, c: [[0, 0, 0.15]] }, logpile_0: stack(1.5, 4, 1.07), logpile_1: stack(1.68, 4.6, 0.65), logpile_2: stack(1.2, 3, 1.09),
+  covered_car: { t: 1, h: 1.35, c: [[0, -1.4, 0.82], [0, -0.7, 0.85], [0, 0, 0.85], [0, 0.7, 0.85], [0, 1.4, 0.82]] },
+  tent_canopy: { t: 2, m: 70, brk: 300, h: 2.6, c: [[-2.9, -3.4, 0.08], [2.9, -3.4, 0.08], [-2.9, 3.4, 0.08], [2.9, 3.4, 0.08]] },
+  portable_generator: LIGHT(60, 0.4, 0.7, 300), wooden_crate_01: LIGHT(15, 0.38, 0.65), plastic_crate_01: LIGHT(4, 0.18, 0.27, 40), metal_trash_can: LIGHT(12, 0.28, 0.8),
+  plastic_jerrycan: LIGHT(10, 0.16, 0.32, 80), metal_jerrycan_green: LIGHT(12, 0.2, 0.5, 80), korean_fire_extinguisher_01: LIGHT(9, 0.13, 0.66, 80),
+};
+const CHEVRON = { ...BOARD, h: 1, c: [[-0.38, 0, 0.24], [0.38, 0, 0.24]] };   // two legs
+const TAPE = { t: 5, m: 0.2, brk: 1, r: 0.1, h: 0.95 };                          // the ribbon between two posts tears
+const solidOf = it => SOLID[it.k] || (it.k.startsWith('fia_') ? BOARD : it.k.startsWith('chevron_') ? CHEVRON : null);
+// obstacle records of one item for the car's collision pass
+export function solids(it) {
+  if (it.k === 'tape') return [0.1, 0.3, 0.5, 0.7, 0.9].map(k => ({ ...TAPE, x: it.x + (it.to[0] - it.x) * k, z: it.z + (it.to[2] - it.z) * k, y: it.y + (it.to[1] - it.y) * k - 0.92, item: it }));
+  const S = solidOf(it), cy = Math.cos(it.yaw), sy = Math.sin(it.yaw);
+  if (S) return S.c.map(([a, b, r]) => ({ t: S.t, m: S.m, brk: S.brk, r, h: S.h, x: it.x + a * cy + b * sy, z: it.z - a * sy + b * cy, y: it.y, item: it }));
+  const P = PHYS[it.phys]; return P ? [{ ...P, x: it.x, z: it.z, y: it.y, item: it }] : null;
+}
 const PHYS = { post: PROP.post, arrow: PROP.arrow, tape: PROP.tape, bale: { t: 4, m: 30, brk: 260, r: 0.42, h: 0.4, soft: 1 }, cone: { t: 2, m: 3, brk: 15, r: 0.18, h: 0.74 }, bollard: { t: 2, m: 6, brk: 30, r: 0.16, h: 1.2 } };
 
 export class Stage {
@@ -465,7 +487,7 @@ export class Stage {
     this.scene = scene; this.world = world; this.road = road; this.quest = /quest/i.test(q.name);   // profile name is 'Quest 3'
     this.plan = planStage(world, road);
     this.group = new THREE.Group(); this.group.name = 'stage-dressing'; scene.add(this.group);
-    this.kinds = new Map(); this.buckets = new Map(); this.frame = 0; this.camAt = new THREE.Vector3(1e9, 0, 0); this.carAt = new THREE.Vector3(1e9, 0, 0); this.flying = [];
+    this.fixed = []; this.kinds = new Map(); this.buckets = new Map(); this.frame = 0; this.camAt = new THREE.Vector3(1e9, 0, 0); this.carAt = new THREE.Vector3(1e9, 0, 0); this.flying = [];
     this.near = []; this.onAdd = opts.onAdd; this.audio = opts.audio; this.chunks = opts.chunks;
     this.ready = this.build(opts);
   }
@@ -477,7 +499,7 @@ export class Stage {
     };
     // physics records and buckets
     for (const it of P.items) {
-      if (it.phys) { const ph = PHYS[it.phys]; it.ob = { ...ph, x: it.x, z: it.z, y: it.y, r: ph.r, h: ph.h, item: it }; }
+      it.obs = solids(it);
       it.q = new THREE.Quaternion().setFromEuler(_e.set(it.tilt || 0, it.yaw, 0));
       if (it.k === 'tape' || it.k === 'wire') { const d = new THREE.Vector3(it.to[0] - it.x, it.to[1] - it.y, it.to[2] - it.z); it.len = d.length(); it.q.setFromUnitVectors(new THREE.Vector3(1, 0, 0), d.normalize()); }
       it.p0 = { x: it.x, y: it.y, z: it.z, q: it.q.clone() };
@@ -511,15 +533,18 @@ export class Stage {
     for (const K of this.kinds.values()) for (const l of K.lods) for (const im of l) this.onAdd?.(im);
     // gantries, start clock
     for (const S of P.sets) {
-      if (S.type === 'gantry') this.group.add(buildGantry(S, mats));
-      if (S.type === 'clock') { this.clock = buildClock(S, mats); this.group.add(this.clock); }
+      if (S.type === 'gantry') {   // truss legs on ballast plates (buildGantry): they stop a car
+        this.group.add(buildGantry(S, mats)); const w = S.hw + 1.1;
+        for (const sd of [-1, 1]) this.fixed.push({ t: 1, r: 0.27, h: 4.6, x: S.x - Math.sin(S.h) * w * sd, z: S.z + Math.cos(S.h) * w * sd, y: S.y });
+      }
+      if (S.type === 'clock') { this.clock = buildClock(S, mats); this.group.add(this.clock); this.fixed.push(this.clockOb = { t: 2, m: 12, brk: 100, r: 0.3, h: 1.8, x: S.x, z: S.z, y: S.y, clock: 1 }); }
     }
   }
   // Trees come from the chunk workers, not from this plan: a tent / parked car / pole whose spot has a
-  // trunk (chunk obstacle t 0) within reach once its chunk is live is left out. true / false / null (chunk not live)
+  // trunk, stump, log or rock (chunk obstacle) within reach once its chunk is live is left out. true / false / null (chunk not live)
   clearOfTrees(x, z, rad) {
     const L = this.chunks?.colliders?.get(Math.floor(x / CHUNK) + ',' + Math.floor(z / CHUNK)); if (!L) return null;
-    for (const o of L) if (o.t === 0 && (o.x - x) ** 2 + (o.z - z) ** 2 < (o.r + rad) ** 2) return false;
+    for (const o of L) if (!o.low && !o.bush && (o.x - x) ** 2 + (o.z - z) ** 2 < (o.r + rad) ** 2) return false;
     return true;
   }
   // matrix of an item (flying ones carry their own pose)
@@ -563,16 +588,21 @@ export class Stage {
     // breakable props within reach of the car -> veh.props
     if (veh && (this.frame % 8 === 0 || veh.p.distanceToSquared(this.carAt) > 64)) {
       this.carAt.copy(veh.p); const out = []; const r = 1, cx = Math.floor(veh.p.x / BUCKET), cz = Math.floor(veh.p.z / BUCKET);
-      for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) { const B = this.buckets.get((cx + a) + ',' + (cz + b)); if (B) for (const it of B) if (it.ob && !it.ob.broken && (it.x - veh.p.x) ** 2 + (it.z - veh.p.z) ** 2 < 70 * 70) out.push(it.ob); }
+      for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) { const B = this.buckets.get((cx + a) + ',' + (cz + b)); if (B) for (const it of B) if (it.obs && !it.hidden && it.tree !== false && (it.x - veh.p.x) ** 2 + (it.z - veh.p.z) ** 2 < 32 * 32) for (const o of it.obs) if (!o.broken) out.push(o); }
+      for (const o of this.fixed) if (!o.broken && (o.x - veh.p.x) ** 2 + (o.z - veh.p.z) ** 2 < 32 * 32) out.push(o);
       veh.props = out;
       if (!veh.__stageHook) { veh.__stageHook = true; const prev = veh.onBreak; veh.onBreak = ev => { prev?.(ev); this.onBreak(ev); }; }
     }
     if (this.clock && st) this.clock.userData.draw(st.phase, st.cd || 0, st.t || 0);
   }
   onBreak(ev) {
+    if (ev.o.clock) { this.clock.rotation.x = -Math.PI / 2; this.clock.position.y += 0.1; this.audio?.propHit?.('clock', ev.J, ev.o); return; }   // knocked over
     const it = ev.o.item; if (!it) return;
+    for (const o of it.obs) o.broken = true;                                    // all of it goes: both legs of a board
+    if (it.k === 'tape') { it.hidden = true; this.flyDirty = true; return; }   // torn
     it.vel = new THREE.Vector3(ev.vx, Math.max(ev.vy, 1.5) + Math.min(4, Math.abs(ev.vx) * 0.12), ev.vz);
     it.spin = new THREE.Vector3((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 10).multiplyScalar(Math.min(1, ev.J / 200 + 0.3));
+    if (it.k === 'tent_canopy') { it.vel.multiplyScalar(0.25); it.spin.multiplyScalar(0.1); }   // drags along, does not sail off
     it.flyT = 0; this.flying.push(it);
     if (it.k === 'tape_post') for (const B of this.buckets.values()) for (const o of B) if (o.k === 'tape' && (o.a === it || o.b === it)) o.hidden = true;
     this.audio?.propHit?.(it.k, ev.J, it);
@@ -592,7 +622,9 @@ export class Stage {
   }
   // restart: broken props back to where they stood
   reset() {
-    for (const B of this.buckets.values()) for (const it of B) { if (it.ob) it.ob.broken = false; it.hidden = false; if (it.p0) { it.x = it.p0.x; it.y = it.p0.y; it.z = it.p0.z; it.q.copy(it.p0.q); } }
+    for (const B of this.buckets.values()) for (const it of B) { if (it.obs) for (const o of it.obs) o.broken = false; it.hidden = false; if (it.p0) { it.x = it.p0.x; it.y = it.p0.y; it.z = it.p0.z; it.q.copy(it.p0.q); } }
+    for (const o of this.fixed) o.broken = false;
+    if (this.clock) { this.clock.rotation.x = 0; this.clock.position.y = this.clockOb.y; }
     this.flying.length = 0; this.flyDirty = true;
   }
 }

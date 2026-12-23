@@ -158,6 +158,16 @@ export class VegPool {
     this.gridAdd(gkey(cx, cz), ox, oz, per);
     if (this.far) this.farAdd(key, per);
   }
+  // Tilt instance id { k: chunk, ki: kind, i } by angle a (rad) about its foot, falling toward (dx, dz); a = 0 stands it up.
+  lean({ k, ki, i }, dx, dz, a) {
+    const e = this.chunks.get(k)?.per.find(p => p.ki === ki); if (!e || i >= e.n) return;
+    const M0 = (e.up = e.up || new Map()), at = i * 16;
+    if (!M0.has(i)) M0.set(i, e.M.slice(at, at + 16));
+    _m.fromArray(M0.get(i)); _v.setFromMatrixPosition(_m);
+    if (a > 0) _m.premultiply(_pm.makeRotationAxis(_s.set(dz, 0, -dx).normalize(), a)).setPosition(_v);
+    _m.toArray(e.M, at);
+    if (e.blk) { const b = this.far, o = (e.blk.o + e.fo + i) * 16; b.mat.array.set(e.M.subarray(at, at + 16), o); b.mat.addUpdateRange(o, 16); b.mat.needsUpdate = true; }
+  }
   remove(key) {
     const c = this.chunks.get(key); if (!c) return;
     this.chunks.delete(key); this.grid.delete(c.gk);

@@ -101,7 +101,7 @@ const g = 11.5, DT = 1 / 240; // owner: heavier than real 9.81 for a planted fee
 export const GRAV = g, STEP = DT;   // tests (tools/tests/jump.mjs) measure against the sim's own gravity and step
 const v3 = () => new THREE.Vector3();
 const _q = new THREE.Quaternion();
-const T = { up: v3(), fwd: v3(), left: v3(), hp: v3(), r: v3(), vc: v3(), f: v3(), tmp: v3(), F: v3(), Tq: v3(), w: v3(), Iw: v3(), n: v3(), wp: v3(), vp: v3(), ft: v3() };
+const T = { up: v3(), fwd: v3(), left: v3(), hp: v3(), r: v3(), vc: v3(), f: v3(), tmp: v3(), F: v3(), Tq: v3(), w: v3(), Iw: v3(), n: v3(), wp: v3(), vp: v3(), ft: v3(), hn: v3(), hr: v3() };
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 const sstep = (a, b, x) => { const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a); return t * t * (3 - 2 * t); };
 // tan of the peak slip angle of a lateral curve sin(C atan(s - E (s - atan s))), s = tan(alpha) By (cached on the table)
@@ -185,7 +185,7 @@ export class Vehicle {
     this.in = { throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 1 };
     this.steer = 0; this.rpm = TUNE.idle; this.omegaE = TUNE.idle / RPM; this.gear = 2; this.auto = true; this.shiftT = 0; this.clutch = 0; this.inRpm = 0; this.locked = false; this.cutT = 0;
     this.damage = { front: 0, rear: 0, left: 0, right: 0, engine: 0 }; this.impacts = []; this.acc = 0; this.ms = 0;
-    this.speed = 0; this.s = 0; this.d = 0; this.roadHint = -1; this.offRoad = false; this.obst = []; this.props = []; this.breaks = []; this.onBreak = null;
+    this.speed = 0; this.s = 0; this.d = 0; this.roadHint = -1; this.offRoad = false; this.obst = []; this.low = []; this.props = []; this.breaks = []; this.onBreak = null; this.nc = 0; this.ncP = 1; this.hPen = 0;
     this.stuckT = 0; this.upsideT = 0; this.airT = 0; this.revT = 0; this.revOk = true; this.contacts = 0; this.stepN = 0; this.time = 0; this.dragK = 1; this.brakeFade = 0;
     this.stageT = 0; this.hold = false;   // stage clock of the road conditions; held (src/main.js) until the run starts, so waiting at the start neither soaks the road nor buries it in snow
      this._lastHit = -1;
@@ -375,7 +375,7 @@ export class Vehicle {
     let contacts = 0;
     for (let wi = 0; wi < 4; wi++) { const wh = W[wi];
       const hp = T.hp.copy(wh.mount).applyQuaternion(this.q).add(this.p);
-      gc.sample(hp.x, hp.z, wh.n); const gy = gc.y, n = wh.n, nu = n.x * up.x + n.y * up.y + n.z * up.z;
+      gc.sample(hp.x, hp.z, wh.n); const gy = this.low.length ? gc.y + this.lowBump(hp.x, hp.z, gc.y) : gc.y, n = wh.n, nu = n.x * up.x + n.y * up.y + n.z * up.z;
       wh.Lprev = wh.L; wh.distPrev = wh.dist;
       if (nu < 0.35 || up.y < 0.3) { wh.dist = C.Lmax + 1; wh.L = C.Lmax; wh.contact = false; wh.defl = 0; continue; }   // on its side / roof
       const dist = (n.y * (hp.y - gy) - R) / nu;
@@ -654,16 +654,32 @@ export class Vehicle {
     }
     // obstacles: closest point of the body footprint (oriented rectangle) to each circle. The list
     // is refreshed every 4th step (12 m box; the car moves < 1 m meanwhile).
-    if (this.chunks && (this.stepN & 3) === 1) this.chunks.obstacles(this.p.x, this.p.z, this.obst);
+    if (this.chunks && (this.stepN & 3) === 1) {
+      this.chunks.obstacles(this.p.x, this.p.z, this.obst); let n = 0; this.low.length = 0;
+      for (let i = 0; i < this.obst.length; i++) { const o = this.obst[i]; if (o.low) this.low.push(o); else this.obst[n++] = o; }
+      this.obst.length = n;
+    }
+    this.ncP = this.nc || 1; this.nc = 0; this.hPen = 0; T.hn.set(0, 0, 0); T.hr.set(0, 0, 0);
     this.collideList(this.obst, dt, F, Tq, fwd, left);
     if (this.props.length) this.collideList(this.props, dt, F, Tq, fwd, left);
+    if (this.hPen > 0) this.hardStop(dt, F, Tq);
+  }
+  // Height (m) of a stone, stump or root under a wheel centre at (x, z): a dome as high and as wide as the model, a little
+  // wider for the tyre rolling over its edge. Things below the sills do not stop the car, but the wheels feel them.
+  lowBump(x, z, gy) {
+    let b = 0;
+    for (let i = 0; i < this.low.length; i++) {
+      const o = this.low[i], dx = x - o.x, dz = z - o.z, r = o.r + 0.12, d2 = dx * dx + dz * dz;
+      if (d2 < r * r) { const y = (o.y + o.h - gy) * (1 - d2 / (r * r)); if (y > b) b = y; }
+    }
+    return b;
   }
   collideList(list, dt, F, Tq, fwd, left) {
     const C = this.C, B = C.box, wp = T.wp, r = T.r, vp = T.vp, n = T.n, ft = T.ft, f = T.f, reach = Math.sqrt(B.x * B.x + B.z * B.z) + 0.1;
     for (let i = 0; i < list.length; i++) {
       const o = list[i];
       if (o.broken) continue;
-      if (o.t === 1 && o.y + o.h < this.p.y - C.cogH + 0.25) continue;     // low rock: wheels ride over it
+      if (o.y + o.h < this.p.y - C.cogH + 0.25 || o.y > this.p.y + 1.2) continue;     // passes under the body (or stands above the roof, up a bank)
       const dx = o.x - this.p.x, dz = o.z - this.p.z;
       if (dx * dx + dz * dz > (o.r + reach) * (o.r + reach)) continue;
       const lx = dx * left.x + dz * left.z, lz = dx * fwd.x + dz * fwd.z;     // local (x left, z fwd)
@@ -679,20 +695,45 @@ export class Vehicle {
       n.set(-(ex / el) * left.x - (ez / el) * fwd.x, 0, -(ex / el) * left.z - (ez / el) * fwd.z).normalize();   // pushes car away
       wp.set(this.p.x + cx * left.x + cz * fwd.x, this.p.y, this.p.z + cx * left.z + cz * fwd.z);
       r.subVectors(wp, this.p); vp.crossVectors(this.w, r).add(this.v);
-      const vn = vp.dot(n);
+      const vn = vp.dot(n); let fNs = 0;
       if (o.t >= 2 && o.brk && this.breakProp(o, vn, n, r, F, Tq, dt, cx, cz)) continue;
-      const kS = o.soft ? 60000 : 900000, cS = o.soft ? 9000 : 40000;
+      if (o.E > 0) { fNs = this.pushStem(o, vn, pen, n, cx, cz, dt); if (fNs < 0) continue; }
+      this.nc++; const kS = (o.soft ? 60000 : 900000) / this.ncP, cS = (o.soft ? 9000 : 40000) / this.ncP;   // shared by the contacts of the step before
+      const pen0 = pen; if (!o.soft && pen > 0.05) pen = 0.05;   // pushed out of a hard one gently (45 kN, 1 m/s): the deeper a fast hit got in one step, the harder the spring threw the car back
       let fN;
-      if (!o.soft && vn < -0.5) {   // closing on a hard obstacle: one inelastic impulse (effective mass at the contact) stops
-        _q.copy(this.q).invert();   // the approach this step; a spring alone lets a fast car run 0.5 m into a tree
-        const rb = T.tmp.copy(r).applyQuaternion(_q), nb = T.Iw.copy(n).applyQuaternion(_q);
-        const ax = rb.y * nb.z - rb.z * nb.y, ay = rb.z * nb.x - rb.x * nb.z, az = rb.x * nb.y - rb.y * nb.x;
-        fN = kS * pen + -vn * (1 + 0.15 * Math.min(1, 4 / -vn)) / (1 / C.mass + ax * ax / C.I.x + ay * ay / C.I.y + az * az / C.I.z) / dt;
+      if (o.E > 0) fN = fNs;
+      else if (!o.soft && vn < -0.5) {   // closing on a hard obstacle: stopped by one impulse (hardStop)
+        this.hPen += pen0; T.hn.addScaledVector(n, pen0); T.hr.addScaledVector(r, pen0);
+        fN = kS * pen;
       } else fN = Math.max(0, kS * pen - cS * vn);
       ft.copy(vp).addScaledVector(n, -vn); const vt = ft.length(); if (vt > 1e-3) ft.multiplyScalar(-Math.min(0.4 * fN, vt * 6000) / vt); else ft.set(0, 0, 0);
       f.copy(n).multiplyScalar(fN).add(ft); F.add(f); Tq.add(T.tmp.crossVectors(r, f));
-      if (vn < -2 && !o.soft) this.hit(cx, 0.2, cz, -vn, o.t === 0 ? 'tree' : 'rock');
+      if (vn < -2 && !o.soft && !(o.E > 0)) this.hit(cx, 0.2, cz, -vn, o.t === 0 ? 'tree' : 'rock');
     }
+  }
+  // One inelastic impulse (effective mass at the contact) stops the approach within the step: a spring alone lets a fast
+  // car run 0.5 m into a tree. One a step, at the mean contact (weighted by depth): given
+  // at every contact at once (two trunks, the circles of one log) the car was thrown back at several times its speed.
+  hardStop(dt, F, Tq) {
+    const C = this.C, n = T.hn.normalize(); T.hr.multiplyScalar(1 / this.hPen);
+    const vn = T.ft.crossVectors(this.w, T.hr).add(this.v).dot(n); if (vn >= 0) return;
+    _q.copy(this.q).invert();
+    const rb = T.tmp.copy(T.hr).applyQuaternion(_q), nb = T.Iw.copy(n).applyQuaternion(_q);
+    const ax = rb.y * nb.z - rb.z * nb.y, ay = rb.z * nb.x - rb.x * nb.z, az = rb.x * nb.y - rb.y * nb.x;
+    const J = -vn * (1 + 0.15 * Math.min(1, 4 / -vn)) / (1 / C.mass + ax * ax / C.I.x + ay * ay / C.I.y + az * az / C.I.z);
+    const f = T.f.copy(n).multiplyScalar(J / dt), t = T.ft.crossVectors(this.w, T.hr).add(this.v).addScaledVector(n, -vn), vt = t.length();   // and the scrape along it
+    if (vt > 1e-3) f.addScaledVector(t, -Math.min(0.4 * J / dt, vt * 6000) / vt);
+    F.add(f); Tq.add(T.tmp.crossVectors(T.hr, f));
+  }
+  // A stem too thin to stop the car (src/world/solids.js: E, F, fell): it pushes back with up to F newtons while it bends,
+  // and lies flat once the car has put E joules into it. Returns the force, -1 when it has gone down.
+  pushStem(o, vn, pen, n, cx, cz, dt) {
+    if (vn < -2 && o.E === o.E0) this.hit(cx, 0.2, cz, Math.min(-vn, Math.sqrt(2 * o.E0 / this.C.mass)), 'tree');   // hurts no more than the energy it can take
+    const f = Math.min(o.F, Math.max(0, 900000 * pen - 40000 * vn));
+    if (vn < 0) o.E -= f * -vn * dt;
+    if (o.E > 0) return f;
+    o.E = 0; o.broken = true; this.chunks?.fell?.(o, -n.x, -n.z);
+    return -1;
   }
   // A light prop hit hard enough snaps / flies: the car loses the momentum it gives the prop
   // (one inelastic impulse), the prop is flagged broken and reported in veh.breaks / onBreak.

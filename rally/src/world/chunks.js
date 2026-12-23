@@ -12,6 +12,7 @@
 //    chunk's attributes per frame; the chunk replaces the old one (or its block slot) once all of it is up.
 import * as THREE from 'three';
 import { CHUNK, KIND, IREC, LOD_STEP } from '../gen/chunk.js';
+import { addSolids } from './solids.js';
 import { VegPool } from './vegpool.js';
 import { FARFADE } from '../render/veg.js';
 import { ViewCone, VIEWU, VIEW_GLSL } from './viewcone.js';
@@ -22,6 +23,7 @@ const RINGS = [75, 260, 620];     // LOD 0 / 1 / 2 boundaries (m); beyond = LOD 
 const BLK = 4, BN = CHUNK / LOD_STEP[2] + 1;                      // far blocks: 4 x 4 chunks; LOD 2 grid side
 const SLOT_V = BN * BN + 4 * (BN - 1), SLOT_I = (BN - 1) ** 2 * 6 + 4 * (BN - 1) * 12;   // grid + skirt ring (src/gen/chunk.js)
 const STAGE_BYTES = 110 * 1024;   // near-chunk upload per frame
+const posKey = (x, z) => Math.round(x * 20) * 1e7 + Math.round(z * 20);
 export class Chunks {
   constructor(scene, world, mats, lib, q) {
     Object.assign(this, { scene, world, mats, lib, q });
@@ -35,7 +37,9 @@ export class Chunks {
       w.onerror = e => console.error('worker', e.message); w.postMessage({ type: 'init', world });
       this.workers.push(w);
     })));
-    this.colliders = new Map();   // chunk key -> obstacle list for physics
+    this.colliders = new Map();   // chunk key -> obstacle list for physics (src/world/solids.js)
+    this.near = []; this.nearX = this.nearZ = 1e9;   // the ones around the car (obstacles())
+    this.felled = new Map(); this.falling = []; this.fallT = 0;   // stems the car has flattened: position key -> { dx, dz, a }
     this.blocks = new Map(); this.blockOf = new Map(); this.blockPool = []; this.stageQ = [];   // far blocks, staged near chunks
     this.cone = new ViewCone(q); this.liveN = new Map(); this.frameN = 0;   // view-direction budget (src/world/viewcone.js)
     this.veg = new VegPool(scene, lib, q, o => this.onAdd?.(o), this.cone);   // vegetation: global instancing, per-instance LOD bands
@@ -256,14 +260,11 @@ export class Chunks {
     // vegetation: physics obstacles here, drawing in the shared pool (per-instance LOD)
     let inst = 0; const obst = [];
     d.veg.forEach((arr, ki) => {
-      if (!arr) return; const kind = KIND[ki], ob = this.lib[kind]?.obst, n = arr.length / IREC; inst += n;
-      if (!ob || d.lod > 1) return;
-      for (let i = 0; i < n; i++) {
-        const o = i * IREC, sc = arr[o + 4];
-        obst.push({ t: ob.rock ? 1 : 0, x: arr[o] + d.cx * CHUNK, z: arr[o + 2] + d.cz * CHUNK, y: arr[o + 1], r: ob.r * sc + (ob.rock ? 0 : 0.0), h: ob.h * (ob.rock ? sc : 1) });
-      }
+      if (!arr) return; const n = arr.length / IREC; inst += n;
+      if (d.lod <= 1) addSolids(obst, KIND[ki], this.lib[KIND[ki]], arr, n, IREC, d.cx * CHUNK, d.cz * CHUNK, i => ({ k, ki, i }));
     });
     this.veg.set(k, d.cx * CHUNK, d.cz * CHUNK, d.veg);
+    if (this.felled.size) this.refell(obst);
     // what is drawn for this chunk: c.group (own meshes) or c.slot (a far block slot); c.pend: a near chunk
     // still uploading (the old drawing stays until it is all on the GPU)
     const c = old || { group: null, slot: false, pend: null };
@@ -278,7 +279,7 @@ export class Chunks {
       if (this.streaming && !urgent) this.stage(k, c, g); else this.show(k, c, g);
     }
     this.live.set(k, c); this.liveN.set(this.nkey(d.cx, d.cz), c);
-    this.colliders.set(k, obst);
+    this.colliders.set(k, obst); this.nearX = 1e9;
     this.stats.instances += inst - (old ? old.inst : 0);
   }
   // put a built near chunk on screen in place of whatever this chunk drew before
@@ -287,6 +288,7 @@ export class Chunks {
   drop(k) { const c = this.live.get(k); if (!c) return; this.cancel(c); this.unshow(k, c, false); this.live.delete(k); this.liveN.delete(this.nkey(+k.split(',')[0], +k.split(',')[1])); this.colliders.delete(k); this.veg.remove(k); this.stats.instances -= c.inst; }
   // camera: the view (head in VR) the budget follows; xr: the wider VR cone
   vegUpdate(camera, xr = false, speed = 0) {
+    if (this.falling.length) this.fall();
     if (this.cone.speed(speed, xr)) this.veg.dirty = true;   // faster: coarser, shorter sides
     camera.updateMatrixWorld(); if (this.cone.follow(camera, xr)) this.veg.dirty = true;   // the tree bands depend on the view direction
     (this.eye || (this.eye = new THREE.Vector3())).setFromMatrixPosition(camera.matrixWorld);
@@ -383,10 +385,27 @@ export class Chunks {
     st.attrs.forEach((a, j) => u.setAttribute('a' + j, a)); u.setIndex(st.index); u.setDrawRange(0, 0);
     this.upl.geometry = u; this.upl.visible = true; this.uplSeen = false;
   }
-  // Obstacles within radius r of (x,z): for the vehicle's collision pass.
+  // Obstacles within 12 m of (x,z), for the vehicle's collision pass. The 3 x 3 chunks around hold thousands, so the ones
+  // within 40 m are kept and sorted out again only every 24 m (or when a chunk arrives).
   obstacles(x, z, out) {
-    out.length = 0; const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = this.colliders.get(this.key(cx + a, cz + b)); if (l) for (const o of l) if (Math.abs(o.x - x) < 12 && Math.abs(o.z - z) < 12) out.push(o); }
+    if (Math.abs(x - this.nearX) > 24 || Math.abs(z - this.nearZ) > 24) {
+      this.near.length = 0; this.nearX = x; this.nearZ = z; const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = this.colliders.get(this.key(cx + a, cz + b)); if (l) for (const o of l) if (Math.abs(o.x - x) < 40 && Math.abs(o.z - z) < 40) this.near.push(o); }
+    }
+    out.length = 0; const N = this.near;
+    for (let i = 0; i < N.length; i++) { const o = N[i]; if (Math.abs(o.x - x) < 12 && Math.abs(o.z - z) < 12) out.push(o); }
     return out;
   }
+  // A thin stem or a bush gave way under the car (Vehicle.pushStem): it falls along (dx, dz) and stays down, also when its
+  // chunk is rebuilt at another LOD, until the stage restarts (unfell).
+  fell(o, dx, dz) {
+    const e = { o, dx, dz, a: 0.25, end: o.bush ? 1.15 : 1.42, w: 1.5 }; this.felled.set(posKey(o.x, o.z), e); this.falling.push(e);
+  }
+  refell(obst) { for (const o of obst) { const e = o.fell && this.felled.get(posKey(o.x, o.z)); if (e) { o.broken = true; e.o = o; this.veg.lean(o.fell, e.dx, e.dz, e.a); } } }
+  fall() {   // per frame
+    const now = performance.now(), dt = Math.min(0.05, (now - this.fallT) / 1000); this.fallT = now; let n = 0;
+    for (const e of this.falling) { e.w += 9 * dt; e.a = Math.min(e.end, e.a + e.w * dt); this.veg.lean(e.o.fell, e.dx, e.dz, e.a); if (e.a < e.end) this.falling[n++] = e; }
+    this.falling.length = n;
+  }
+  unfell() { for (const e of this.felled.values()) { e.o.broken = false; e.o.E = e.o.E0; this.veg.lean(e.o.fell, 0, 0, 0); } this.felled.clear(); this.falling.length = 0; }
 }
