@@ -113,6 +113,7 @@ export const ROUTES = (() => {
     ['over the stile into the orchard and the hay shelter', [-80, 170], leg([[-80, 170], [-110, 172], [-137, 170.2], [-142, 170], [-172, 172], [-204, 184.6]]), [0.1, 1.2]],
     ['round the walls on the outer track', [-136, 24], leg([[-136, 24], [-136, 109], [-129, 116], [-78, 116], [78, 116], [129, 116], [136, 109], [136, 24]]), [-0.4, 0.6]],
     ['into your flat to the bread board on the worktop', [-39.5, -18.5], [[-39.5, -20.5], [-39.6, -25.4], [-38.2, -25.5], [-38.0, -28.2]], [0.05, 0.6]],
+    ['errands along Rue du Moulin, from the note at no. 4 to the doorstep of no. 1', [-78, 41], [[-78, 44.1], [-81.3, 44.1], [-78, 46], [-78, 60.4], [-74.7, 60.4]], [0.05, 0.6]],
     ['into the lock keeper\'s house to his bureau', [106, -18.5], [[106, -21.5], [106, -23.5], [103.3, -24.5], [103.0, -25.3]], [0.05, 0.6]],
     ['from the wharf into the wine cellar to the casks', [30, 6.5, -3.0], [[30, 8.0], [30, 9.8], [29.2, 11.0], [29.2, 16.6]], [-3.25, -3.1]],
     ['from the wharf into the boat hire past the rowboat', [-30, -6.5, -3.0], [[-30, -8.0], [-30, -9.8], [-29.0, -10.8], [-28.7, -14.6]], [-3.25, -3.1]],

@@ -24,6 +24,7 @@ export function makeTouch(o) {
     el.rain = btn('tcRain', 'RAIN', '46vmin', '24vmin', () => { if (!o.shopOpen()) o.rain?.(); else o.side?.(-1); });
     el.map = btn('tcMap', 'MAP', '66vmin', '4vmin', () => { if (!o.shopOpen()) o.map?.(); });
     el.menu = btn('tcMenu', 'MENU', '66vmin', '24vmin', () => { if (!o.shopOpen()) o.menu?.(); });
+    el.notes = btn('tcNotes', 'NOTES', '66vmin', '44vmin', () => { if (!o.shopOpen()) o.notes?.(); });
     el.run = btn('tcRun', 'RUN', '26vmin', '24vmin', b => { if (o.shopOpen()) { o.move(1); return; } T.run = !T.run; b.style.background = T.run ? 'rgba(217,164,65,.55)' : ''; });
     for (let k = 0; k < 4; k++) { const b = btn('tcX' + k, '', 6 + k * 20 + 'vmin', '44vmin', () => ex?.[k]?.[1]()); b.style.background = 'rgba(96,74,24,.6)'; b.style.display = 'none'; for (const q of ['touchend', 'touchcancel']) b.addEventListener(q, () => ex?.[k]?.[2]?.()); xb.push(b); }   // what you hold: bite, put, look (useitems.mjs)
     // the stick
@@ -42,11 +43,11 @@ export function makeTouch(o) {
   }
   function labels() { if (!built) return; const s = o.shopOpen(); const p = s === 1 ? 'dvx' : s ? o.pad?.() ?? 'x' : '';      // d: buy / do, v: up and down, h: left and right, x: close
     el.use.textContent = s === 1 ? 'BUY' : s ? 'DO' : 'USE'; el.time.textContent = s ? '▲' : 'TIME'; el.bag.textContent = s ? 'CLOSE' : 'BAG'; el.run.textContent = s ? '▼' : 'RUN'; el.fog.textContent = s ? '▶' : 'MIST'; el.rain.textContent = s ? '◀' : 'RAIN'; el.run.style.background = !s && T.run ? 'rgba(217,164,65,.55)' : '';
-    if (T.on) for (const [k, c] of [['use', 'd'], ['time', 'v'], ['run', 'v'], ['fog', 'h'], ['rain', 'h'], ['bag', 'x'], ['map', '-'], ['menu', '-']]) el[k].style.display = !s || p.includes(c) ? '' : 'none'; }
+    if (T.on) for (const [k, c] of [['use', 'd'], ['time', 'v'], ['run', 'v'], ['fog', 'h'], ['rain', 'h'], ['bag', 'x'], ['map', '-'], ['menu', '-'], ['notes', '-']]) el[k].style.display = !s || p.includes(c) ? '' : 'none'; }
   function start() { T.on = true; build(); for (const k in el) if (el[k]?.style && k !== 'knob') el[k].style.display = ''; last = null; }
   function hide() { if (!built) return; exKey = ''; for (const b of xb) b.style.display = 'none'; for (const k in el) if (el[k]?.style && k !== 'knob') el[k].style.display = 'none'; }
   let last = null;
   function update() { const s = o.shopOpen(); const s2 = s + (s === 2 ? o.pad?.() ?? '' : ''); if (s2 !== last) { last = s2; labels(); }
-    if (!built || !T.on) return; ex = o.extra?.() ?? null; const k = ex ? ex.map(e => e[0]).join('|') : ''; if (k !== exKey) { exKey = k; xb.forEach((b, i) => { b.textContent = ex?.[i]?.[0] ?? ''; b.style.display = ex?.[i]?.[0] ? '' : 'none'; }); } }
+    if (!built || !T.on) return; ex = o.extra?.() ?? null; const k = ex ? ex.map(e => e[0]).join('|') : ''; if (k !== exKey) { exKey = k; xb.forEach((b, i) => { b.textContent = ex?.[i]?.[0] ?? ''; b.style.display = ex?.[i]?.[0] ? '' : 'none'; }); el.notes.style.display = ex?.length > 3 || o.shopOpen() ? 'none' : ''; } }
   return { T, start, hide, update };
 }

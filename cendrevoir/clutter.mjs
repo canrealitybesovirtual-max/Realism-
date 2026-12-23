@@ -5,6 +5,7 @@
 // - Posters on blank wall: concerts, the wine fair, the cinema, a lost cat, the municipal elections; weathered and
 //   torn at the corners, never across a window or a door.
 // Every repeated thing is instanced with its own size, turn and colour so no two read as clones.
+import { houseNumbers } from './errandplan.mjs';
 import { wets } from './wet.mjs';
 import { WINDGLSL } from './wind.mjs';
 import { standBy } from './facade-plan.mjs';
@@ -266,17 +267,10 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
   const nightLanterns = k => { lanGlass.color.copy(LAN_OFF).lerp(LAN_ON, Math.min(1, k * 1.4)).multiplyScalar(1 + k * 1.6); lanWall.color.setRGB(0.55, 0.36, 0.16).multiplyScalar(k * k); lanWall.visible = k > 0.02; };
 
   // ------------------------------------------------ house numbers: blue enamel plates beside the front doors (odd one side, even the other)
-  const NUMS = [], byWay = new Map();
-  const doorMid = d => [d.o[0] + d.r[0] * (d.s0 + d.s1) / 2, d.o[1] + d.r[1] * (d.s0 + d.s1) / 2];
-  for (const d of T.houseDoors ?? []) { const [mx, mz] = doorMid(d), q = [mx + d.n[0] * 2.5, mz + d.n[1] * 2.5];   // the way in front of it
-    let best = null, bd = 1e9; for (const w of P.WAYS) { if (!w.name) continue; const dd = P.wayDist(w, q[0], q[1]); if (dd < bd) { bd = dd; best = w; } }
-    if (!best || bd > 8) continue; if (!byWay.has(best)) byWay.set(best, []); byWay.get(best).push({ d, mx, mz }); }
-  for (const [w, list] of byWay) { const a = w.pts[0], b = w.pts[w.pts.length - 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;
-    const side = e => Math.sign((e.mx - a[0]) * uz - (e.mz - a[1]) * ux) || 1;
-    for (const sd of [1, -1]) list.filter(e => side(e) === sd).sort((p1, p2) => ((p1.mx - a[0]) * ux + (p1.mz - a[1]) * uz) - ((p2.mx - a[0]) * ux + (p2.mz - a[1]) * uz))
-      .forEach((e, i) => { const num = sd > 0 ? 2 * i + 1 : 2 * i + 2; if (num > 63) return; const d = e.d, sIn = hs(d.s0, d.o[1]) < 0.5 ? d.s1 + 0.42 : d.s0 - 0.42;   // the side away from the lantern
-        const wx = d.o[0] + d.r[0] * sIn - d.n[0] * 0.15, wz = d.o[1] + d.r[1] * sIn - d.n[1] * 0.15; if (!PL.some(pl => P.inObb(pl, wx, wz))) return;   // only on wall
-        NUMS.push({ x: d.o[0] + d.r[0] * sIn + d.n[0] * 0.014, z: d.o[1] + d.r[1] * sIn + d.n[1] * 0.014, y: d.y + 2.05, yaw: Math.atan2(d.n[0], d.n[1]), num }); }); }
+  const NUMS = [];                                                                    // which number a door has: errandplan.mjs (the notes on the doors use the same addresses)
+  for (const { d, num } of houseNumbers(P, T)) { const sIn = hs(d.s0, d.o[1]) < 0.5 ? d.s1 + 0.42 : d.s0 - 0.42;   // the side away from the lantern
+    const wx = d.o[0] + d.r[0] * sIn - d.n[0] * 0.15, wz = d.o[1] + d.r[1] * sIn - d.n[1] * 0.15; if (!PL.some(pl => P.inObb(pl, wx, wz))) continue;   // only on wall
+    NUMS.push({ x: d.o[0] + d.r[0] * sIn + d.n[0] * 0.014, z: d.o[1] + d.r[1] * sIn + d.n[1] * 0.014, y: d.y + 2.05, yaw: Math.atan2(d.n[0], d.n[1]), num }); }
   if (NUMS.length) {
     const NC = document.createElement('canvas'); NC.width = 512; NC.height = 192; const nc = NC.getContext('2d');   // 64 plates of 64 x 48, numbers 0-63
     for (let k = 0; k < 64; k++) { const x0 = (k % 16) * 32, y0 = Math.floor(k / 16) * 48;
@@ -653,5 +647,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
     const sm = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: sTex, side: THREE.DoubleSide })); sm.castShadow = true; scene.add(sm);
     inst(new THREE.BoxGeometry(0.05, 0.12, 0.17), lam(0x1c1c1e), cPos, (t, pp, qq, ss) => { pp.set(t[0], t[1], t[2]); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -t[3]); ss.setScalar(1); }, null);   // the clamp on the post
   }
-  HANG.pot = potMat; return { hang: HANG, year: { posters: { base: PO, set: L => { poDraw(L); ptx.needsUpdate = true; } }, planted: PLANTED, plantMat, plantCanvas: PC, pumpkins: pkIm, terrace: TER }, pipeAt: pipes.map(t => [t.x, t.z]), manholeAt: holes.map(t => [t.x, t.z]), consoles: consoles.length, conList: consoles.slice(0, 10).map(c => [+c.f[0].toFixed(1), +c.f[1].toFixed(1)]), pumpkins: pumpkins.length, pkList: pumpkins.slice(0, 8).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), ivy, signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, terrace: (dt, isOpen, night) => terraceTick(TER, dt, isOpen, night), parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, pipeAll: pipes, awnings: AW.n, aw: AW, cloth: clothU, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, grateList: grates, lanAll: lanterns, conAll: consoles, potAll: pots, pkAll: pumpkins, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  HANG.pot = potMat; return { ivy, hang: HANG, year: { posters: { base: PO, set: L => { poDraw(L); ptx.needsUpdate = true; } }, planted: PLANTED, plantMat, plantCanvas: PC, pumpkins: pkIm, terrace: TER }, pipeAt: pipes.map(t => [t.x, t.z]), manholeAt: holes.map(t => [t.x, t.z]), consoles: consoles.length, conList: consoles.slice(0, 10).map(c => [+c.f[0].toFixed(1), +c.f[1].toFixed(1)]), pumpkins: pumpkins.length, pkList: pumpkins.slice(0, 8).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), ivy, signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, terrace: (dt, isOpen, night) => terraceTick(TER, dt, isOpen, night), parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, pipeAll: pipes, awnings: AW.n, aw: AW, cloth: clothU, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, grateList: grates, lanAll: lanterns, conAll: consoles, potAll: pots, pkAll: pumpkins, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }
