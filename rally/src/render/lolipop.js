@@ -178,7 +178,7 @@ function mergedMaterials(m, birch, ms, cutoff, winter) {
     // Wood has no use for the two snow values, so there they carry its light. vSnowN: how much of the sky a side of the stem
     // sees, more toward the sun, little at the ground: a trunk stays round and stands on something in the shade too. vLoad
     // (firs; the birches' foot has its place in the picture there): sun that comes through the boughs, in soft patches; the
-    // shadow map is read 2.5 m nearer the sun, or the tree's own needle cards print crisp feathers on the bark.
+    // shadow map is read 2.5 m nearer the sun, past the outlines of the tree's own lowest needle cards.
     s.vertexShader = s.vertexShader.replace('vLoad = load;', `vLoad = load;
       if (aBark > .5) { vec3 bn_ = normal;
         #ifdef USE_INSTANCING
