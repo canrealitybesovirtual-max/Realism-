@@ -459,6 +459,9 @@ function veg(w, road, ox, oz, lod, TF, HG) {
   // meadow with weeds, dry grass and seed heads in patches beyond it, blueberry and bare needle floor under the trees.
   // Scanned 3D tufts, ferns and weeds stand in it near the eye.
   const GC = 1.25, LAND = 32 * (1 + Object.keys(BIOMES).indexOf(w.biome));   // LAND: weeds and the plants of the road's edge lie differently in every country, else a seed has the same tuft at the same bend in all of them
+  // a big patch keeps to the middle half of its cell: free in it, neighbours stood up to 2.5 m apart and left bald spots with
+  // a hard edge. It stays in its chunk, so the cell's later plants draw the same random numbers.
+  const mid = (v, c, o) => Math.min(o + CHUNK - 0.01, Math.max(o, (v + (c + 0.5) * GC) / 2));
   const cover = (r, x, z, rd, row, hf, sc, tint) => {
     if (!inside(x, z)) return;
     const y = height(w, road, x, z, info); let hx, hz;
@@ -490,7 +493,7 @@ function veg(w, road, ox, oz, lod, TF, HG) {
     const open = (1 - cov) * (1 - 0.55 * fm * dens0), under = sm(0.9, 1.7, stand) * (1 - 0.85 * verge);   // light on the floor; share of forest floor (needles, moss, bilberry) among the trees, where the terrain shader has it too (groundAttr)
     const near1 = sm(0.3, 1.2, SH[2]) * (1 - 0.85 * verge);   // near any tree: no scanned tufts (the costliest of the cover)
     const small = rd < 6.5; if (sl < (small ? 1.1 : 0.7) + r.next() * 0.9) for (let m = 0; m < (small ? 4 : 1); m++) {
-      const xs = m ? (i + r.next()) * GC : x, zs = m ? (j + r.next()) * GC : z, rs = m ? roadD(xs, zs) : rd, u = r.next(), v = r.next(), tn = tint * (1 - 0.35 * cov * fm), sc = small ? 0.5 + r.next() * 0.16 : 0.85 + r.next() * 0.3;
+      const xs = m ? (i + r.next()) * GC : small ? x : mid(x, i, ox), zs = m ? (j + r.next()) * GC : small ? z : mid(z, j, oz), rs = m ? roadD(xs, zs) : rd, u = r.next(), v = r.next(), tn = tint * (1 - 0.35 * cov * fm), sc = small ? 0.5 + r.next() * 0.16 : 0.85 + r.next() * 0.3;
       if (rs < 0.55 || r.next() > sm(0.3, 1.2, rs + clumpN * 0.5)) continue;   // ragged start on the shoulder
       if (r.next() < under) {   // forest floor: blueberry in patches, a little thin grass, moss and needles between
         const berry = sm(-0.3, 0.15, patch) * (1 - 0.6 * sm(0.75, 1, cov)) * (1 - dry);
