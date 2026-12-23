@@ -142,6 +142,9 @@ function lightBlock(perSet) {
 			const float hlS = 1.0;
 			#endif
 			vec3 hlN = normalize( mix( geometryNormal, nonPerturbedNormal, 0.5 * hlS ) + hlL.direction * ( 0.08 + 0.07 * dot( geometryViewDir, hlL.direction ) ) * hlS );   // rough ground: see above
+			#ifdef HL_FILL
+			hlN += hlL.direction * max( HL_FILL - dot( hlN, hlL.direction ), 0.0 );   // the far sides of stones: lit stones around them keep them off pure black, and the light ends in a slope, not a cut
+			#endif
 			if ( dot( hlN, hlL.direction ) > 0.0 ) RE_Direct( hlL, geometryPosition, hlN, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
 			#ifdef STANDARD
 			material.roughness = hlRo;

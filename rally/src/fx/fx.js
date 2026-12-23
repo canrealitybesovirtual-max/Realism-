@@ -317,7 +317,7 @@ class RoadBits {
         .replace('#include <begin_vertex>', `vec3 transformed = position; vSd = fract(dot(instanceMatrix[3].xz, vec2(7.13, 5.37)));
           for (int i = 0; i < 5; i++) { vec3 r = h31(vSd * 91. + float(i) * 3.1), n = normalize(r - .5 + vec3(0., .12, 0.)); transformed -= n * max(dot(transformed, n) - mix(.44, .8, r.x) - uSoft * .1, 0.) * mix(1., .75, uSoft); }
           vO = transformed;`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vO; varying float vSd; uniform sampler2D tNz; uniform float uWet, uSoft, uRg, uDust, uSoak; uniform vec3 uFine; float gGr;')
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#define HL_FILL .06\n#include <common>\nvarying vec3 vO; varying float vSd; uniform sampler2D tNz; uniform float uWet, uSoft, uRg, uDust, uSoak; uniform vec3 uFine; float gGr;')
         .replace('#include <map_fragment>', `{ vec4 g1 = texture2D(tNz, vO.xy * .11 + vSd * 7.), g2 = texture2D(tNz, vO.zy * .23 + vSd * 3.); gGr = g1.r * .5 + g2.g * .5;
           diffuseColor.rgb *= mix(.92 + .12 * gGr, .72 + .56 * gGr, uSoak);
           float up = vO.y + (g2.b - .5) * .5; diffuseColor.rgb = mix(diffuseColor.rgb, uFine, uDust * max(1. - smoothstep(-.1, .35, up), .3 * smoothstep(.35, .7, up)) * .75);   // the foot sits in the road's fines, dust lies on top
@@ -325,7 +325,7 @@ class RoadBits {
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(uRg, .4, smoothstep(0., .6, uWet) * uSoak);')
         .replace('#include <normal_fragment_maps>', '{ vec3 fn = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); normal = normalize(mix(fn, normal, uSoft) + (viewMatrix * vec4(0., mix(.4, 1.5, 1. - uSoak), 0., 0.)).xyz + (vec3(gGr, texture2D(tNz, vO.xz * .3 + vSd).ba) - .5) * mix(1.1, .4, uSoak)); }');
     };
-    stone.customProgramCacheKey = () => 'road-stone2';
+    stone.customProgramCacheKey = () => 'road-stone3';
     this.ring = WIN * this.per; this.lipOn = 0; this.lipAt = new THREE.Vector3(0, -1e9, 0);
     const M = this.ring + LIP * 4, mesh = this.mesh = new THREE.InstancedMesh(ball(quest ? new THREE.OctahedronGeometry(1, 1) : new THREE.IcosahedronGeometry(1, 1)), stone, M);
     // shade: a soft dark footprint under each stone, drawn out away from the sun (a multiplier on the road)

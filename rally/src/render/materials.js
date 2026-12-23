@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { set, tex, ASSET } from './assets.js';
 import { BIOMES } from '../gen/world.js';
 import { LOOK } from './look.js';
+import { LAMPS } from './lamps.js';
 import { SWU, SWARD_GLSL, setSward } from './sward.js';
 import { SCRUB, SCRUB_GLSL } from '../gen/scrub.js';
 import { racingLine, puddleAt } from '../car/grip.js';
@@ -557,7 +558,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
     inject(s, {
       vert: NOISE + PROFILE + `attribute vec2 aSf; attribute vec2 aRU; attribute vec2 aLX; uniform vec3 uSunW; varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh; varying vec2 vLX;`,
       vMain: 'vRU = aRU; vLX = aLX; vSf = aSf; vW = (modelMatrix * vec4(transformed, 1.)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);',
-      fPars: `${lo ? '#define LO\n' : ''}#define KIND ${KIND_ID[k] ?? 0}\n#define TILE_S ${TILE_STONE.toFixed(2)}
+      fPars: `${lo ? '#define LO\n' : ''}${LOOK.night && LAMPS.installed ? '#define NIGHT\n' : ''}#define HL_FILL .05\n#define KIND ${KIND_ID[k] ?? 0}\n#define TILE_S ${TILE_STONE.toFixed(2)}
         uniform sampler2D tA,tAN,tAR,tB,tBN,tS,tSN,tSR,tNz; uniform vec3 uSunW, uFine, uStone, uSoil; uniform vec4 uTurf; uniform float uTA, uTB, uPOM, uAlt, uWet, uWetBase, uRain, uTime, uPudFill;
         varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh; varying vec2 vLX; vec3 gAlb; vec3 gNW, gNS; float gRough; float gSpec; float gCav; float gSh; float gGlint; vec2 gRoadDir; float gSplash; float gU, gV, gHW; float gCar; uniform vec4 uCorr; uniform mat4 uCarW; uniform vec3 uCarC; uniform float uCarOn, uCarAO, uGroundE;` + PROFILE + GLINT + HEX2,
       frag: {
@@ -577,6 +578,10 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vec3 Nw = normalize(Nw0 - Tt * vPrf.y - Bt * vPrf.z);
           Tt = normalize(Tt - Nw * dot(Nw, Tt)); Bt = normalize(Bt - Nw * dot(Nw, Bt));
           gSh = vSunSh; gGlint = 0.; gSplash = 0.;
+          vec3 Ls = uSunW;   // what the stones throw their shade away from: the sun; at night the car's lamps, and there the moon's shade must not darken what they light
+          #ifdef NIGHT
+          if (hlU[0].w > 0.) { Ls = normalize((hlU[0].xyz + hlU[1].xyz) * .5 - vW); gSh = 1.; }
+          #endif
           #if KIND == 4
           { float sg = vPrf.y > 0. ? 1. : -1.; du1.x += dFdx(vPrf.x) * sg; du2.x += dFdy(vPrf.x) * sg; }   // for the texture lookups below
           #endif
@@ -631,18 +636,18 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
             float fade = (1. - smoothstep(8., 14., dist)) * smoothstep(.05, .26, dot(Vw, Nw)), lay = 1., hT = textureGrad(tAR, t2, tdx, tdy).b;
             vec2 stepUV = R * (-Vt.xy / Vt.z * uPOM / uTA / LAY * fade);
             for (float i = 0.; i < LAY; i++) { if (hT >= lay) break; lay -= 1. / LAY; t2 += stepUV; hT = textureGrad(tAR, t2, tdx, tdy).b; }
-            // contact shadows of the scanned stones: march from the hit toward the sun; a taller texel on the
+            // contact shadows of the scanned stones: march from the hit toward the light; a taller texel on the
             // way shades it (each stone throws a small shadow into the gaps beside it)
-            vec3 Lt = vec3(dot(uSunW, Tt), dot(uSunW, Bt), max(dot(uSunW, Nw), .2));
+            vec3 Lt = vec3(dot(Ls, Tt), dot(Ls, Bt), max(dot(Ls, Nw), .2));
             float dh = (1. - hT) / float(SN), occ = 0.; vec2 ls = R * (Lt.xy / Lt.z * uPOM / uTA * dh);
             for (int j = 1; j <= SN; j++) { float hj = textureGrad(tAR, t2 + ls * float(j), tdx, tdy).b; occ = max(occ, clamp((hj - hT - dh * float(j)) * 9., 0., 1.)); }
             gSh *= 1. - occ * .7 * fade * (1. - comp * .6);
           }
           vec3 ca = textureGrad(tA, t2, tdx, tdy).rgb; vec2 na = (textureGrad(tAN, t2, tdx, tdy).xy * 2. - 1.) * R, ra = textureGrad(tAR, t2, tdx, tdy).gb;
           float hM = clamp((ra.y - .2) * 2.6, 0., 1.), LA = dot(ca, vec3(.3, .59, .11));
-          float fill = .4 + .34 * comp - .42 * loose + (nA.g - .5) * .3 + (nB.a - .5) * .34, st = smoothstep(fill - .16, fill + .12, hM);
+          float fill = .4 + .34 * comp - .3 * loose + (nA.g - .5) * .3 + (nB.a - .5) * .34, st = smoothstep(fill - .16, fill + .12, hM);
           vec3 fine = uFine * (.8 + .25 * nC.g + .5 * LA);
-          alb = mix(fine, mix(mix(vec3(LA), ca, .55) * uStone, fine, .3), st); nT = na * mix(.35, 1.05, st); rough = mix(.95, .84, st); hgtT = max(hM, fill * .8);
+          alb = mix(fine, mix(mix(vec3(LA), ca, .55) * uStone, fine, .3), st); nT = na * mix(.35, .85, st); rough = mix(.95, .84, st); hgtT = max(hM, fill * .8);
           #elif KIND == 2
           vec3 ca; vec2 na, ra; softTile(tA, tAN, tAR, ruv / uTA, wob, du1 / uTA, du2 / uTA, .1, ca, na, ra);
           vec3 fine = uFine * (.8 + .5 * nC.g); alb = fine; nT = (nC.rg - .5) * .25; rough = .95; hgtT = .4;
@@ -671,14 +676,14 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           #if KIND != 4
           // ---- bigger stones: they stand out of whatever fills the road, many where it is loose, a few flush ones in the lanes
           { float px = length(du1) + length(du2);
-            float thr = mix(1.02, .4, loose * ${'KIND_LOOSE'}) - (nB.b - .5) * .28 - max(eg + .45, 0.) * .25, sl = smoothstep(thr - .07, thr + .05, hS) * (1. - asph) * (1. - smoothstep(35., 60., dist));
+            float thr = mix(1.02, .58, loose * ${'KIND_LOOSE'}) - (nB.b - .5) * .28 - max(eg + .45, 0.) * .25, sl = smoothstep(thr - .07, thr + .05, hS) * (1. - asph) * (1. - smoothstep(35., 60., dist));
             LS = LS / (1. + .9 * LS); stoneC = mix(vec3(LS), cl / (1. + .9 * LS), .55) * uStone * (.92 + .3 * nC.a);   // the scan's palest faces read as melted wax: hold them back
             #if KIND <= 1
             // broken stone, not wax: enlarged like this the scan is blurred, so the finer scan under it lends its grain and its bumps, and the slopes break into a few flat facets
             { vec2 k = nC.rg * 1.4; nl = mix(nl, (floor(nl * 3.2 + k) + .5 - k) / 3.2, .4 * (1. - smoothstep(6., 14., dist))) + na * .32; stoneC *= .66 + 1.35 * min(LA, .5); }
             #endif
             float ring = smoothstep(thr - .4, thr - .06, hS) * (1. - sl) * (1. - asph) * (1. - smoothstep(10., 30., dist));   // the seat of a stone: dark, damp fines around it
-            alb = mix(alb * (1. - .4 * ring - .18 * ring * smoothstep(thr - .2, thr - .09, hS)), mix(stoneC, fine, KIND_COAT + .3 * smoothstep(.35, .7, nC.g)), sl); nT = mix(nT, nl * 1.25, sl); rough = mix(rough, .84, sl); hgtT = mix(hgtT, hS, sl); }
+            alb = mix(alb * (1. - .4 * ring - .18 * ring * smoothstep(thr - .2, thr - .09, hS)), mix(stoneC, fine, KIND_COAT + .3 * smoothstep(.35, .7, nC.g)), sl); nT = mix(nT, nl * .85, sl); rough = mix(rough, .84, sl); hgtT = mix(hgtT, hS, sl); }
           // damp: darker, browner, a little smoother, where water stays (patches, the pressed lanes, under the edge)
           { float dm = smoothstep(.62, .95, nA.b * .55 + nB.a * .35 + nC.g * .1 + comp * .08 + smoothstep(-.6, 0., eg) * .12) * (1. - asph) * ${'KIND_DAMP'};
             alb *= mix(vec3(1.), vec3(.6, .575, .55), dm); rough -= .1 * dm; }
@@ -839,7 +844,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vSunSh = 1. - occ * .85 * kD;
         } }`);
   };
-  m.customProgramCacheKey = () => 'road12' + k + (lo ? 'q' : 'p');
+  m.customProgramCacheKey = () => 'road13' + k + (lo ? 'q' : 'p') + (LOOK.night ? 'n' : '');
   return m;
 }
 
