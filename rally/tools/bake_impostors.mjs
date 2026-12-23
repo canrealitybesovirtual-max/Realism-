@@ -181,8 +181,8 @@ async function detail() {
     // spruce: flat hanging twigs, needles 1.5 cm
     A => { const n = 4200; for (let i = 0; i < n; i++) { const v = 0.08 + 0.92 * i / n, side = rnd() < 0.5 ? 0 : Math.PI, a = side + (side ? 1 : -1) * (0.15 + rnd() * 0.9), dx = Math.cos(a), dy = Math.sin(a), L = (0.05 + 0.08 * rnd()) * M, x = rnd() * S, y = rnd() * S;
       line(A, x, y, dx, dy, L, 1, v * 0.5); for (let s = 0; s < L; s += 0.008 * M) for (const q of [-1, 1]) { const b = a + q * (0.6 + 0.5 * rnd()); line(A, x + dx * s, y - dy * s, Math.cos(b), Math.sin(b), 0.017 * M * (1 - 0.5 * s / L), 0.7, v * (0.55 + 0.45 * rnd())); } } },
-    // birch: leaves of 3-5 cm in strings hanging off thin twigs, gaps between the strings
-    A => { const n = 1500; for (let i = 0; i < n; i++) { const v = 0.08 + 0.92 * i / n; let x = rnd() * S, y = rnd() * S, a = -Math.PI / 2 + (rnd() - 0.5) * 1.1; const L = (0.15 + 0.25 * rnd()) * M;
+    // birch: leaves of 3-5 cm in strings along thin twigs that go every way, gaps between the strings
+    A => { const n = 1500; for (let i = 0; i < n; i++) { const v = 0.08 + 0.92 * i / n; let x = rnd() * S, y = rnd() * S, a = rnd() * 6.283; const L = (0.15 + 0.25 * rnd()) * M;
       for (let s = 0; s < L; s += 0.028 * M) { a += (rnd() - 0.5) * 0.25; x += Math.cos(a) * 0.028 * M; y -= Math.sin(a) * 0.028 * M; const b = a + (rnd() < 0.5 ? -1 : 1) * (0.3 + 0.8 * rnd()), l = (0.028 + 0.02 * rnd()) * M, w = l * (0.3 + 0.1 * rnd()), g = v * (0.55 + 0.45 * rnd()), dx = Math.cos(b), dy = Math.sin(b);
         for (let q = 0; q <= l; q += 0.5) { const h = w * Math.sin(Math.PI * Math.min(1, q / l * 0.9 + 0.1) ** 0.8); for (let k = -h; k <= h; k += 0.5) { const X = (Math.round(x + dx * q - dy * k) % S + S) % S, Y = (Math.round(y - dy * q - dx * k) % S + S) % S; A[Y * S + X] = g; } } } } },
   ];

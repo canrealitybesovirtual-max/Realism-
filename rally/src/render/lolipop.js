@@ -139,7 +139,7 @@ function mergeParts(parts, birch, snowy, winter, L) {   // birch: its manifest e
   if (birch) {
     parts = parts.map(p => ({ ...p, geo: p.geo.clone() }));   // changed in place
     const [B, F] = ['bark', 'leaf'].map(r => { const p = parts.find(q => q.role === r), a = p.geo.attributes; return { pos: a.position.array, nor: a.normal.array, uv: a.uv.array, crown: a.crown?.array, shade: a.shade?.array, idx: p.geo.index.array, all: p.all }; });
-    const twigs = birchCrown(F, B, isFoot, birch); feet = birchFeet(B, F, isFoot, L); addPart(feet.foot, twigs);
+    const twigs = birchCrown(F, B, isFoot, birch); if (L) { B.idx = twigs.firm; parts.find(p => p.role === 'bark').geo.setIndex(twigs.firm); } feet = birchFeet(B, F, isFoot, L); addPart(feet.foot, twigs);
   }
   const geos = parts.map(p => {
     const g = p.geo.clone(), n = g.attributes.position.count, bark = p.role === 'bark';

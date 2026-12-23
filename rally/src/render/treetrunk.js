@@ -52,9 +52,10 @@ export function trunkTube(prof, top, L) {
 //  t: the tree in manifest.json; bark: { pos, idx } of the same LOD. Its thinnest boughs are missing on the lighter ones, so a
 //  spray that would float gets a twig to the nearest wood (-> one triangle each, for the bark: { pos, nor, uv, uv2, idx })
 export function birchCrown({ pos: P, nor, uv, idx, all = idx, crown, shade }, bark, isFoot, t) {
-  const W = bark.pos, wood = new Set(), tw = { pos: [], nor: [], uv: [], uv2: [], idx: [] };
+  const W = bark.pos, wood = new Set(), firm = [], tw = { pos: [], nor: [], uv: [], uv2: [], idx: [] };
   for (let i = 0; i < bark.idx.length; i += 3) { const [a, b, c] = [0, 1, 2].map(k => bark.idx[i + k] * 3), e = [0, 1, 2].map(k => W[b + k] - W[a + k]), f = [0, 1, 2].map(k => W[c + k] - W[a + k]);   // boughs, not the slivers left of thin twigs
-    if (Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]) > 0.035 * Math.max(Math.hypot(...e), Math.hypot(...f), Math.hypot(e[0] - f[0], e[1] - f[1], e[2] - f[2]))) for (const q of [a, b, c]) wood.add(q); }
+    if (Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]) > 0.035 * Math.max(Math.hypot(...e), Math.hypot(...f), Math.hypot(e[0] - f[0], e[1] - f[1], e[2] - f[2]))) { for (const q of [a, b, c]) wood.add(q); firm.push(...bark.idx.slice(i, i + 3)); } }
+  tw.firm = firm;   // the boughs' triangles: on the light models the slivers are dotted lines in the sky
   const n = P.length / 3, up = Int32Array.from({ length: n }, (_, i) => i), find = a => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; }, cp = t.crown, H = cp.y1 - cp.y0, foot = i => isFoot(uv[i * 2], uv[i * 2 + 1]);
   for (let i = 0; i < all.length; i += 3) { if (foot(all[i])) continue; for (const q of [1, 2]) up[find(all[i])] = find(all[i + q]); }
   const S = new Map(); for (let i = 0; i < n; i++) if (!foot(i)) { const k = find(i); (S.get(k) || S.set(k, []).get(k)).push(i); }
