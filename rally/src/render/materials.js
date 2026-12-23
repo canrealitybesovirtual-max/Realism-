@@ -163,7 +163,7 @@ export function terrainMaterial(biome) {
       vMain: 'vMat = aMat; vMat2 = aMat2; vAux = aAux; vW = (modelMatrix * vec4(transformed, 1.)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);' + (lo ? 'vTone = swardTone(vW.xz, vWN.y);' : ''),   // Quest: the tone's patches are much wider than the vertex spacing
       fPars: `#define GK ${lo ? 2 : 3}
         #define CLN ${lo ? 2 : 3}
-        const vec4 CLM = vec4(${desert ? `${SCRUB.cell}, ${SCRUB.r}, 1.` : '1.05, .42, .75'}, ${desert ? (lo ? '26.' : '54.') : lo ? '20.' : '46.'});   // upright growth: cell m, radius m, height / radius, distance it takes over from the drawn plants
+        const vec4 CLM = vec4(${desert ? `${SCRUB.cell}, ${SCRUB.r}, 1.` : '1.05, .42, .75'}, ${desert ? (lo ? '26.' : '54.') : lo ? '11.' : '34.'});   // upright growth: cell m, radius m, height / radius, distance it takes over from the drawn plants
         ${desert ? '#define DESERT' : ''}
         ${lo ? 'varying vec3 vTone;' : ''}
         uniform highp sampler2DArray tGC, tGN; uniform sampler2D uRoadT, tNz; uniform float uGS[8], uGR[8], uGP[8], uGG[8]; uniform vec3 uGM[8]; uniform float uWet, uSnow, uSnowB, uRain, uTime;
@@ -202,8 +202,12 @@ export function terrainMaterial(biome) {
           // derivatives up front (uniform control flow)
           vec2 pdx = dFdx(p), pdy = dFdy(p); float px = length(pdx) + length(pdy);   // m per pixel: every noise below fades out before it gets smaller than a pixel
           // noise of the place: one tap holds four independent fields with mips, so each fades to its mean by itself where
-          // it would get smaller than a pixel. nA: 15-30 m, nB: 1-3 m, nC: 15-50 cm (all with their finer octaves)
-          vec4 nA = texture2D(tNz, p / 143. + vnoise(p / 190.) * .5), nB = texture2D(tNz, vec2(p.x * .8 + p.y * .6, p.y * .8 - p.x * .6) / 13.7), nC = texture2D(tNz, vec2(p.x * .96 - p.y * .28, p.y * .96 + p.x * .28) / 2.3);
+          // it would get smaller than a pixel. nA: 15-30 m, nB: 1-3 m, nC: 15-50 cm, nD: 5-16 cm (all with their finer octaves)
+          vec4 nA = texture2D(tNz, p / 143. + vnoise(p / 190.) * .5), nB = texture2D(tNz, vec2(p.x * .8 + p.y * .6, p.y * .8 - p.x * .6) / 13.7), nC, nD;
+          // (the two finest scales pick their mip between the short and the long side of the pixel's footprint: by the long
+          // side alone, short grass 10 m ahead is blurred to felt)
+          { vec2 pc = vec2(p.x * .96 - p.y * .28, p.y * .96 + p.x * .28); float pl = max(length(pdx), length(pdy)), pm = max(min(length(pdx), length(pdy)), pl * .3) * 256.;
+            nC = textureLod(tNz, pc / 2.3, log2(max(pm / 2.3, 1.))); nD = textureLod(tNz, pc.yx / .83 + .37, log2(max(pm / .83, 1.))); }
           // steep ground (past ~45 deg, a ragged border) takes its scans from the side, along the slope's own up
           // direction: laid from above they would stretch down the slope
           float st = 1. - Ng.y; vec3 an = abs(Ng), dWx = dFdx(vW), dWy = dFdy(vW); bool sx = an.x + (nB.a - .5) * .15 > an.z, stp = st + (nB.r - .5) * .14 > .28;
@@ -252,11 +256,11 @@ ${desert ? '' : `          alb *= mix(vec3(1.), vec3(1.38, 1.27, 1.08), rockW); 
           float near = 1. - smoothstep(4., 14., dist);
           if (near > 0.) { vec2 du = (stp ? pr : p) * uGS[id[0]] * 3.7; vec4 dn = textureGrad(tGN, vec3(du, float(id[0])), (stp ? prdx : pdx) * uGS[id[0]] * 3.7, (stp ? prdy : pdy) * uGS[id[0]] * 3.7); nT += (dn.xy * 2. - 1.) * .45 * near * (1. - rockW); }
           // hummocks and lumps
-          nT += ((nB.ga - .5) * .55 + (nC.ga - .5) * mix(.35, .6, gs)) * (1. - rockW);
+          nT += ((nB.ga - .5) * .34 + (nC.ga - .5) * mix(.35, .5, gs) + (nD.ga - .5) * .7 * gs) * (1. - rockW);
           vec3 Tc = normalize(vec3(Ng.z, 0., -Ng.x) + vec3(1e-4, 0., 0.));   // along the contour
           float soil = (1. - gs) * (1. - rockW);
           if (st > .07 && soil > .05) {   // raw slopes: rain cuts channels down the fall line, 1-3 m apart, ribs between
-            vec2 gu = vec2(pr.x / 17., vW.y / 34. + nA.b * .3); float w0 = texture2D(tNz, gu).g, w1 = texture2D(tNz, gu + vec2(.018, 0.)).g;
+            vec2 gu = vec2(pr.x / 17., vW.y / 34. + nA.b * .3); float gl = log2(max((length(prdx) + length(prdy)) * 6., 1.)), w0 = textureLod(tNz, gu, gl).g, w1 = textureLod(tNz, gu + vec2(.018, 0.), gl).g;
             float h0 = smoothstep(0., .3, abs(w0 - .5)), h1 = smoothstep(0., .3, abs(w1 - .5)), k = soil * smoothstep(.07, .2, st);
             nW -= (sx ? vec3(0., 0., -sign(Ng.x)) : vec3(sign(Ng.z), 0., 0.)) * (h1 - h0) * .9 * k; alb *= mix(1., .66 + .44 * h0, k); }
           if (rockW > .05) {   // bedding: ledges 1-3 m high, broken along their length, their tops catch the light, the overhung foot is dark; upright joints
@@ -267,9 +271,9 @@ ${desert ? '' : `          alb *= mix(vec3(1.), vec3(1.38, 1.27, 1.08), rockW); 
             alb *= mix(1., (.86 + .28 * bh) * (1. - .5 * foot) * (1. - .4 * jt) * (1. + .12 * top), bv * rockW);
 ${desert ? '' : '            alb = mix(alb, tone * .8, max(top * .8 * smoothstep(.5, .62, nB.b), smoothstep(.74, .8, nB.b * .5 + nA.a * .5) * .7) * mix(.6, 1., bv) * rockW);   // turf and moss on the ledges\n'}          }
           if (gs > .02) {   // sward: tussocks with shaded gaps; on slopes the thin treads grazing animals leave along the contour
-            float tu = .5 + (nC.r - .5) * .45 + (nB.b - .5) * .3, graz = 1. - max(dot(Ng, normalize(cameraPosition - vW)), 0.);
+            float tu = .5 + (nC.r - .5) * .45 + (nB.b - .5) * .26 + (nD.r - .5) * .75, graz = 1. - max(dot(Ng, normalize(cameraPosition - vW)), 0.);
             float ty = vW.y / .7 + nA.r * 1.5 + nB.r * .5, tw = clamp(length(vec2(dWx.y, dWy.y)) / .62, .04, 1.), tr = 1. - smoothstep(.10, .16 + tw, abs(fract(ty) - .5)), tk = smoothstep(.05, .1, st) * smoothstep(.45, .7, nA.a) * smoothstep(.3, .6, nB.g) * (1. - smoothstep(.25, .6, tw)) * gs;
-            alb *= mix(1., mix(.66, 1.34, tu) * mix(.94, 1.06, graz), gs); alb = mix(alb, mix(alb * .85, uSwSoil * 1.1, .5 * tr), tk * .5); nW.y += tr * tk * .3;
+            alb = mix(alb, uSwSoil * .8, gs * .55 * smoothstep(.62, .8, nD.b * .6 + nC.b * .4)); alb *= mix(1., mix(.62, 1.36, tu) * mix(.94, 1.06, graz), gs); alb = mix(alb, mix(alb * .85, uSwSoil * 1.1, .5 * tr), tk * .5); nW.y += tr * tk * .3;
             float bare = smoothstep(.72, .84, nB.a * .55 + nA.r * .45) * gs; alb = mix(alb, uSwSoil * (.55 + .9 * hgt), bare * .6); gLeaf *= 1. - bare; }
           #ifdef DESERT
           { // ochre / red field (170, 37, 8 m), gravel lag, clay pans

@@ -486,7 +486,8 @@ Impostors of every tree kind: `node tools/bake_impostors.mjs` (no browser, ~75 s
 | stump, roots | stump, roots | https://polyhaven.com/a/tree_stump_02 , https://polyhaven.com/a/pine_roots | Rob Tuytel | CC0 | 2.2k, 2.4k / 0.55k, 0.6k | |
 | twigs | twigs | blendkit b18868f0-2fd3-45cd-9ee8-b165e47d29c9 | PBRPX | CC0 | 1.1k / 0.3k | |
 | mossRock, mossRock2, mossRock3 | mossRockA/B/C | https://polyhaven.com/a/rock_moss_set_02 | Poly Haven | CC0 | 1.8k / 0.45k | |
-| scrub, boulder, quiver (desert) | scrub, boulder, quiver | https://polyhaven.com/a/wild_rooibos_bush , namaqualand_boulder_02, dead_quiver_branch_01 | Poly Haven | CC0 | 5.0k, 2.6k, 1.5k | |
+| scrub (desert shrubs, both kinds) | tex desert_shrubs_c (hi 2048 x 512 130 KB, lo 1024 x 256 57 KB) | none: drawn by `python3 tools/build_desert_shrubs.py` (this project) | - | - | 11-16 cards x 4 / 6-9 x 2 | creosote, bur-sage, dead brush, prickly pear |
+| boulder, quiver (desert) | boulder, quiver | https://polyhaven.com/a/namaqualand_boulder_02 , dead_quiver_branch_01 | Poly Haven | CC0 | 2.6k, 1.5k | the wild_rooibos_bush scrub in the same bin is no longer loaded |
 | litter (forest-floor decals, round 2) | tex litter_c / litter_n (2 x 2 atlas: needle duff, needles + cones, brown leaves, moss), a 1 m ground quad | https://ambientcg.com/view?id=PineNeedles001 , https://ambientcg.com/view?id=ScatteredLeaves009 , https://ambientcg.com/view?id=Moss002 | ambientCG (Lennart Demes) | CC0 | 2 / 2 | `node tools/build_veg_litter.mjs`: needle sprigs scattered sprite by sprite, leaves / moss cut out along their displacement, frayed blob edge; sources in assets-src/veg/acg/ |
 | rock, roadStone, branches | assets/models (earlier pass) | rock_07, rock_09, dry_branches_medium_01 (Poly Haven) | Poly Haven | CC0 | | unchanged |
 
