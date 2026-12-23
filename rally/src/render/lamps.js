@@ -114,6 +114,9 @@ function lightBlock(perSet) {
 #if defined( RE_Direct ) && defined( HL_ON )
 	{
 	vec3 hlW = ( geometryPosition - viewMatrix[ 3 ].xyz ) * mat3( viewMatrix );   // world position (the view matrix is rigid)
+	#ifdef TL_LEAF
+	tlSelf = 0.7;   // near and far crowns alike: a far one's own shadow (treelook.js) is the sun's or the moon's; from beside the eye a crown is lit all over, less what its leaves take from each other
+	#endif
 	for ( int s = 0; s < HL_SETS; s ++ ) {
 		int b = s * 6;
 		if ( hlU[ b ].w + hlU[ b + 4 ].w <= 0.0 ) continue;   // this set dark (uniform: no divergence)
@@ -139,10 +142,16 @@ function lightBlock(perSet) {
 			#ifdef STANDARD
 			float hlRo = material.roughness, hlS = smoothstep( 0.35, 0.8, hlRo ); material.roughness = max( hlRo, 0.16 );
 			#else
-			const float hlS = 1.0;
+			float hlS = 1.0;
+			#endif
+			#ifdef TL_LEAF
+			hlS *= tlBark;   // a crown keeps its form: its sides turn away, and leaves take light a little past the edge
+			#define HL_EDGE - 0.25
+			#else
+			#define HL_EDGE 0.0
 			#endif
 			vec3 hlN = normalize( mix( geometryNormal, nonPerturbedNormal, 0.5 * hlS ) + hlL.direction * ( 0.08 + 0.07 * dot( geometryViewDir, hlL.direction ) ) * hlS );   // rough ground: see above
-			if ( dot( hlN, hlL.direction ) > 0.0 ) RE_Direct( hlL, geometryPosition, hlN, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+			if ( dot( hlN, hlL.direction ) > HL_EDGE ) RE_Direct( hlL, geometryPosition, hlN, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
 			#ifdef STANDARD
 			material.roughness = hlRo;
 			#endif
