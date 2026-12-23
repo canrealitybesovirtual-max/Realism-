@@ -1,8 +1,10 @@
 // The car's lamps (docs/VISUALS.md "Headlamps"): what you see of them on the car, and what they send into the world.
 //  - Lamp glass: the GLB has no lamp nodes; the headlamp reflectors and the red tail-lamp mouldings are regions of
 //    one textured material (fabia: mat_7, measured from the GLB: front |x| 0.41-0.77, y 0.54-0.73, z > 1.6; rear
-//    |x| 0.52-0.77, y 0.67-0.91, z < -1.5). They glow (emissive) by texel: the chrome reflector white, the red
-//    plastic red. Tail lamps ~1500 cd/m2, brake lamps ~30 000 cd/m2 (bright red even by day), head lamps ~1e6.
+//    |x| 0.52-0.77, y 0.67-0.91, z < -1.5). They glow (emissive): the red plastic red by texel; in the headlamp the
+//    burner is the hot core (~1e6 cd/m2) and the reflector round it shows it the way a real bowl does: each facet
+//    lights up only where it mirrors the burner toward the eye, on a glow that falls off with the distance from the
+//    burner, so by day the lamp keeps its form. Tail lamps ~1500 cd/m2, brake lamps ~30 000 cd/m2 (bright red by day).
 //    rallycar: its own headlights / taillight / fog_lights materials (emissive maps) are scaled instead.
 //  - Glare: one additive quad per lamp (one draw per car), the eye's veiling glare 0.003 E / theta^2 (Stiles-
 //    Holladay; E: the lamp's illuminance at the eye from its beam pattern toward the camera, theta in radians),
@@ -45,12 +47,20 @@ function lampGlass(mat, uK) {
           vec3 tc = texture2D(map, vMapUv).rgb;
           float head = step(1.55, p.z) * step(.38, hx) * step(hx, .8) * step(.5, p.y) * step(p.y, .76);
           float tail = step(p.z, -1.45) * step(.5, hx) * step(hx, .8) * step(.64, p.y) * step(p.y, .93);
-          float chrome = smoothstep(.35, .75, dot(tc, vec3(.3, .59, .11))), red = clamp((tc.r - max(tc.g, tc.b)) * 3., 0., 1.);
-          totalEmissiveRadiance += (head * chrome * uLampK.x * vec3(1., .96, .9) + tail * red * uLampK.y * vec3(1., .05, .02)) * (1. - dirtM * .6);
+          float red = clamp((tc.r - max(tc.g, tc.b)) * 3., 0., 1.);
+          totalEmissiveRadiance += tail * red * uLampK.y * vec3(1., .05, .02) * (1. - dirtM * .6);
+          if (head * uLampK.x > 0.) {
+            vec3 b = vec3(sign(p.x) * .609, .634, 1.72), q = p - b;   // the burner (measured from the GLB)
+            vec3 V = normalize((uCarInv * vec4(cameraPosition, 1.)).xyz - p), N = normalize((uCarInv * vec4(inverseTransformDirection(normal, viewMatrix), 0.)).xyz);
+            float r2 = dot(q, q), chrome = smoothstep(.35, .75, dot(tc, vec3(.3, .59, .11)));
+            float facet = pow(max(dot(reflect(normalize(q), N), V), 0.), 12.);
+            float on = 1.5 * exp(-r2 / 3.5e-4) + chrome * ((.03 + .9 * facet) / (1. + r2 / 1.6e-3) + .003);
+            totalEmissiveRadiance += on * uLampK.x * vec3(1., .96, .9) * (1. - dirtM * .6);
+          }
         }
         #endif`);
   };
-  mat.customProgramCacheKey = () => (key ? key() : '') + 'lampglass1';
+  mat.customProgramCacheKey = () => (key ? key() : '') + 'lampglass2';
 }
 function lampMaterial(mat, uK, kind) {   // rallycar: the GLB's own lamp material, its emissive map scaled
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey?.bind(mat);
@@ -84,6 +94,8 @@ void main() {
   c.xyz += normalize(-c.xyz) * min(.3, length(c.xyz) * .5);   // in front of the lens and the body round it
   c.xy += aC * tan(th) * length(c.xyz);
   gl_Position = projectionMatrix * c;
+  // its lower edge counts as nearer (on the same view ray): the road in front of the lamp would cut the veil off
+  vec4 n = projectionMatrix * vec4(c.xyz * (aC.y < 0. ? max(1. - 2. * tan(th), .3) : 1.), 1.); gl_Position.z = n.z / n.w * gl_Position.w;
 }`;
 const GLARE_FS = /* glsl */`
 varying vec2 vC; varying float vE, vTh; varying vec3 vCol;
@@ -217,8 +229,11 @@ export function carLamps({ id, model, groups }) {
       st.brake += ((veh.in?.brake > 0.04 ? 1 : 0) - st.brake) * Math.min(1, dt * 16);
       const on = st.on, hi = on && st.high, br = st.brake > 0.01 ? st.brake : 0;
       const aux = hi && st.kit ? (range * range - 1) * LAMP.high : 0;
-      uK.value.set(on ? (hi ? LAMP.lens.high : LAMP.lens.low) : 0, (on ? LAMP.lens.tail : 0) + br * LAMP.lens.brake, 0, aux > 0 ? LAMP.lens.aux : 0);
-      const tail = (on ? LAMP.tail : 0) + br * LAMP.brake, exp = LOOK.exposure || 1, fog = (model.parent?.parent?.fog?.density ?? 0);
+      // a lens far past display white only feeds the bloom, which at night's exposure turned it into a box of light half
+      // the screen wide: held at 60 x white (red 25 x); the veil round a lamp is the glare quad's
+      const exp = LOOK.exposure || 1, white = 60 / exp;
+      uK.value.set(on ? Math.min(hi ? LAMP.lens.high : LAMP.lens.low, white) : 0, Math.min((on ? LAMP.lens.tail : 0) + br * LAMP.lens.brake, 25 / exp), 0, aux > 0 ? Math.min(LAMP.lens.aux, white) : 0);
+      const tail = (on ? LAMP.tail : 0) + br * LAMP.brake, fog = (model.parent?.parent?.fog?.density ?? 0);
       for (const gm of [glare, kitGlare]) if (gm) { const u = gm.material.uniforms; u.uLvl.value.set(on ? LAMP.low : 0, hi ? LAMP.high : 0, aux * (KIT[st.kit]?.bar ? 2 : 0.5), tail); u.uExp.value = exp; u.uFog.value = fog; gm.visible = on || br > 0; }
       // world set: lamp centres, axes, levels (cd x LUX is applied in src/render/lamps.js)
       model.updateWorldMatrix(true, false); const M = model.matrixWorld;

@@ -117,7 +117,7 @@ async function start(vr, override, xrReq) {
   const veh = new Vehicle(world, road, chunks, sel.drive); if (params.has('at')) veh.resetTo(+params.get('at'));
   applySetup(veh); startDamage(veh); applyAssists(veh, settings);   // the garage's tuning and upgrades (src/car/setup.js), driver aids
   const car = await carP; applyLook(car, carLook()); LS.mark('car', 0.62, 'Stage dressing'); scene.add(car.root); prepObject(car.root); addShadowOnly(car.shadowOnly, car.root);   // src/car/carModel.js: GLB car (?car=fabia|rallycar)
-  const contact = makeContactShadow(1.85, 4.1, car.wheels); contact.position.set(0, -CAR.cogH + 0.03, -0.12); car.root.add(contact);   // sky occlusion under the floor
+  const contact = makeContactShadow(undefined, undefined, car.wheels); contact.position.set(0, -CAR.cogH + 0.02, 0); car.root.add(contact);   // sky occlusion under the floor
   if (net?.role === 'codriver' && car.eye) { car.eye.x *= -1; car.otherSeat = true; }   // co-driver: the other seat of the driver's car (no driver-seat cockpit culling)
   const view = new DesktopView(camera, car, CAR.cogH);   // src/view.js: desktop cameras + seat / FOV / shake / chase settings
   const weather = new Weather(scene, camera, world, q);
