@@ -211,7 +211,7 @@ function addDirt(mat, U, kind, M) {
         { carW = max(uRainC, uWetC * .5); vec3 dirtC = uDirtCol * (1. - .45 * carW);
           ${GRIME[kind]}
           diffuseColor.rgb = mix(diffuseColor.rgb, dirtC, dirtM); }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, mix(0.97, 0.45, carW), dirtM);' + (plastic ? '\n roughnessFactor = max(roughnessFactor, .55 * smoothstep(1.5, 6., grimePx));' : ''))   // thin parts under a pixel: no mirror glints that crawl
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, mix(0.97, 0.45, carW), dirtM);' + (plastic ? '\n roughnessFactor = max(roughnessFactor, .55 * smoothstep(2.4, 9.7, grimePx));' : ''))   // thin parts under a pixel: no mirror glints that crawl
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor *= 1. - dirtM;')
       .replace('#include <clearcoat_normal_fragment_maps>', `#include <clearcoat_normal_fragment_maps>
         carBead = 0.;
@@ -225,7 +225,7 @@ function addDirt(mat, U, kind, M) {
           vec3 bv = normalize(vViewPosition); clearcoatNormal = normalize(clearcoatNormal + bv * max(0., .35 - dot(clearcoatNormal, bv))); }
         #endif`)
       // the coat over the base coat: stronger than a single glass surface (F0 0.04), as polished lacquer and vinyl read in photos
-      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\n material.clearcoatF0 = vec3(.09); material.clearcoat *= 1.0 - dirtM * 1.05 * (1. - .6 * carW);${paint ? ' { float thin = max(vGap.x, vGap.y * smoothstep(1.5, 5., grimePx)); material.clearcoat *= 1. - thin; material.specularColor *= 1. - thin; }' : ''} material.clearcoatRoughness = mix(mix(material.clearcoatRoughness, 0.02, carW), mix(0.7, 0.15, carW), dirtM);\n#endif`);
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\n material.clearcoatF0 = vec3(.09); material.clearcoat *= 1.0 - dirtM * 1.05 * (1. - .6 * carW);${paint ? ' { float thin = max(vGap.x, vGap.y * smoothstep(2.4, 8., grimePx)); material.clearcoat *= 1. - thin; material.specularColor *= 1. - thin; }' : ''} material.clearcoatRoughness = mix(mix(material.clearcoatRoughness, 0.02, carW), mix(0.7, 0.15, carW), dirtM);\n#endif`);
     // a bead is a lens: the sky below, the dark ground above; the wet coat round it deepens the colour
     if (!wheel) sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n { float w = 1. - .22 * carW * (1. - dirtM); reflectedLight.indirectDiffuse *= w * (1. + .55 * carBead); reflectedLight.directDiffuse *= w * (1. + .3 * carBead); }');
     carEnv(sh);
@@ -255,7 +255,7 @@ function glassDirt(mat, U) {
           float rear = (1. - lamp) * smoothstep(-1.2, -1.36, p.z), back = smoothstep(-.2, -.4, p.z);
           vec2 w = vec2(p.x, length(p.yz - vec2(.918, 1.104)) + .04);   // on the glass: across, up the slope from the pivot
           float r = length(w), ang = atan(w.y, w.x);
-          vec4 g = grimeAt(p * 1.5, gn);
+          vec4 g = grimeAt(p * .95, gn);
           float swept = screen * smoothstep(.79, .75, r + (g.z - .5) * .03) * smoothstep(.1, .16, r) * smoothstep(.0, .05, w.y - .04);
           float edge = screen * smoothstep(.72, .79, r) * (1. - smoothstep(.79, .85, r)) * smoothstep(.0, .06, w.y - .04);   // the rim of muck the blade pushes out
           vec3 ce = (uCarInv * vec4(cameraPosition, 1.)).xyz;   // eye inside the cabin: the glass's inner shell faces it
@@ -588,8 +588,9 @@ export async function buildCar(seedText = '1977', opts = {}) {
     lo.scene.updateMatrixWorld(true);
     const hull = [], under = (o, n) => { for (let x = o; x; x = x.parent) if (x.name === n) return true; return false; };
     lo.scene.traverse(o => { if (o.isMesh && (under(o, 'paint') || under(o, 'body') || o.name === 'interior')) hull.push(bakeGeo(o, ['position'])); });
-    // a floor pan (the LOD1 hull has none): no light through the windows onto the road inside the car's own shadow
-    const pan = new THREE.BoxGeometry(1.5, 0.05, 3.7).translate(0, 0.21, 0.02); pan.deleteAttribute('normal'); pan.deleteAttribute('uv'); hull.push(pan);
+    // a floor pan (the LOD1 hull has none): no light through the windows onto the road inside the car's own shadow; short and
+    // narrow enough that its square corners stay inside the bumpers' slanted ones (they threw a dark spot on the front lip)
+    const pan = new THREE.BoxGeometry(1.36, 0.05, 3.1).translate(0, 0.21, 0.02); pan.deleteAttribute('normal'); pan.deleteAttribute('uv'); hull.push(pan);
     for (const s of [-1, 1]) { const m = new THREE.BoxGeometry(0.13, 0.075, 0.02).translate(s * 0.834, 0.945, 0.6); m.deleteAttribute('normal'); m.deleteAttribute('uv'); hull.push(m); }   // the mirrors' glasses
     const g = hull.length > 3 ? mergeGeometries(hull) : null;
     if (g) {
