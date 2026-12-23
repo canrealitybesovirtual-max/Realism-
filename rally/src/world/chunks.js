@@ -89,10 +89,10 @@ export class Chunks {
     // eye buffer composites as a light speckle in the headset).
     // no polygon offset: at grazing angles it pushed the raised canopy behind the real terrain (bare ground sinks 6 m instead)
     const m = new THREE.MeshStandardMaterial({ roughness: 1 }), biome = this.world.biome;
-    // Beyond ~700 m the tops stand under 3 px out of the sheet and crown by crown would switch whole pixels on and off (a
-    // dashed rim along the crests): they settle into it, and past 1.3 km the sheet alone draws the forest, in one soft
+    // The gap between the two sheets shows the sky under the tops on a crest: more than a pixel or two high it is a dashed
+    // white rim, so from 400 to 750 m the tops settle into the sheet. Past 1.3 km the sheet alone draws the forest, in one soft
     // tone whose outline keeps the slight roughness of its own vertices (worker.js FRINGE_R follows this distance).
-    const raise = fringe ? 'mix(1.1, .93, vMelt)' : '.92';
+    const raise = fringe ? 'mix(1.1, .93, smoothstep(400., 750., d))' : '.92';
     // conifer green, a little lighter in the deciduous / young patches; snow biome: with the snow the near trees carry
     const canopy = `mix(mix(vec3(.030, .046, .029), vec3(.045, .062, .033), smoothstep(.55, .8, m1)), vec3(.42, .45, .47), ${biome === 'snow' ? '.62 + .25 * m2' : '0.'})`;
     m.onBeforeCompile = s => {
@@ -157,7 +157,7 @@ export class Chunks {
           { float cf = clamp(vCan * 2., 0., 1.); reflectedLight.directSpecular *= .05; reflectedLight.indirectSpecular *= .05;
             reflectedLight.directDiffuse *= 1. - .45 * cf; reflectedLight.indirectDiffuse *= 1. - .45 * cf; }   // crowns shade each other (the impostors' darkness)`);
     };
-    m.customProgramCacheKey = () => (fringe ? 'far20f' : 'far20') + (biome === 'snow' || biome === 'desert' ? biome : '');
+    m.customProgramCacheKey = () => (fringe ? 'far21f' : 'far21') + (biome === 'snow' || biome === 'desert' ? biome : '');
     return m;
   }
   onFar(d) {

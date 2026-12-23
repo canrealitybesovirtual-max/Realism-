@@ -228,8 +228,8 @@ export function terrainMaterial(biome) {
 ${desert ? '' : `          // forest floor: where trees stand over the ground (the shade baked by chunk.js groundAttr, without the ditch's own)
           // the living tone is no lawn but needle duff and moss in patches, with a ragged border; beyond the range of the
           // brush and bilberry (veg.js) it takes their dark green too, so the wood keeps its depth to the horizon mesh
-          float m3 = vnoise(p / 6.3), duff = smoothstep(.25, .8, smoothstep(.87, .71, vAux.y + .2 * vAux.z) * smoothstep(2., 7., vAux.x) + (m3 - .5) * .55);
-          tone = mix(tone, mix(mix(vec3(.088, .066, .040), vec3(.056, .074, .024), smoothstep(.35, .65, vnoise(p * .55) * .6 + m3 * .4)), vec3(.046, .058, .024), .45 * smoothstep(45., 110., dist)), duff);
+          float m3 = vnoise(p / 6.3), m0 = vnoise(p * .55), fl0 = smoothstep(.87, .71, vAux.y + .2 * vAux.z) * smoothstep(2., 7., vAux.x), duff = smoothstep(.25, .8, fl0 + (m3 - .5) * .55 + (m0 - .5) * 2.4 * fl0 * (1. - fl0));   // the finer noise frays the border only: a lone pine in a meadow drew a clean disc
+          tone = mix(tone, mix(mix(vec3(.088, .066, .040), vec3(.056, .074, .024), smoothstep(.35, .65, m0 * .6 + m3 * .4)), vec3(.046, .058, .024), .45 * smoothstep(45., 110., dist)), duff);
 `}          int id[3]; float bw[3]; id[0] = 0; id[1] = 0; id[2] = 0; bw[0] = -1.; bw[1] = -1.; bw[2] = -1.;
           vec3 mW = vec3(0.); float gW = 0., wS = 1e-4;   // weighted mean colour and grass share of all layers
           for (int i = 0; i < 8; i++) { float x = W[i]; mW += x * mix(uGM[i], tone, uGG[i]); gW += x * uGG[i]; wS += x;
@@ -355,7 +355,7 @@ ${desert ? '' : '            alb = mix(alb, tone * .8, max(top * .8 * smoothstep
       },
     });
   };
-  m.customProgramCacheKey = () => 'terrain21' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
+  m.customProgramCacheKey = () => 'terrain22' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
   return m;
 }
 
@@ -507,9 +507,10 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
       vec2 nL = vec2(-gRoadDir.y, gRoadDir.x); float rl = dot(Rm.xz, nL), al = max(abs(rl), 1e-3);
       float sd = rl > 0. ? 1. : -1., uw = sd * (gHW + 6.), s = abs(uw - gU) / al;
       float vh = gV + s * dot(Rm.xz, gRoadDir), y = Rm.y * s;
-      // the crowns thin out to their mean height where the ray runs so flat along the road that they alias
+      // the crowns close up to their mean height where the ray runs along the road: seen lengthwise they overlap to a hedge
+      // (each gap would be drawn out into a wavy dark thread across the lane), and there they alias
       float base = .3 + .35 * vnoise(vec2(vh * .09, uw)), crown = max(crownRow(vh * .27, sd), crownRow(vh * .41 + 7.7, sd * 2.) * .8);
-      float top = uCorr.w * 1.25 * max(base, mix(.6, crown, smoothstep(.04, .16, al) * (1. - smoothstep(.15, .6, fwidth(vh) * .4))));
+      float top = uCorr.w * 1.25 * max(base, mix(.6, crown, smoothstep(.15, .4, al) * (1. - smoothstep(.15, .6, fwidth(vh) * .4))));
       float tw = .35 + roughness * 22. + s * .01, tree = (1. - smoothstep(-tw, tw, y - top)) * smoothstep(-.02, .02, Rm.y);
       L = mix(L, uCorr.rgb * mix(.7, 1.3, clamp(y / top, 0., 1.)), tree * cw * .92);
     }
@@ -838,7 +839,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vSunSh = 1. - occ * .85 * kD;
         } }`);
   };
-  m.customProgramCacheKey = () => 'road11' + k + (lo ? 'q' : 'p');
+  m.customProgramCacheKey = () => 'road12' + k + (lo ? 'q' : 'p');
   return m;
 }
 
