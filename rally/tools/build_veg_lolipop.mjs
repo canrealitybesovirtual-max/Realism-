@@ -231,7 +231,8 @@ async function prep() {
       const m = firstMat(role), base = `${sp}_${role === 'bark' ? 'bark' : sp === 'fir' ? 'needles' : 'leaves'}`;
       await texOut(m.getBaseColorTexture().getImage(), base + '_c', { alpha: role === 'leaf' });
       await texOut(m.getNormalTexture().getImage(), base + '_n', { normal: true });
-      mats[role] = { c: base + '_c', n: base + '_n', rough: role === 'bark' ? 0.92 : 0.82, cut: role === 'leaf' };
+      const own = role === 'leaf' ? sp + '_sprays' : base;   // the game wears the redrawn sprays of tools/build_spray_cards.mjs (run it after this; it reads the pack's)
+      mats[role] = { c: own + '_c', n: own + '_n', rough: role === 'bark' ? 0.92 : 0.82, cut: role === 'leaf' };
     }
     for (const T of trees) {
       const id = sp + T.n, M0 = T.lods[0][0].getWorldMatrix();

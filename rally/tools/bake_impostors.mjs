@@ -4,7 +4,8 @@
 //   <name>_c.webp  768 px: graded albedo (src/render/treelook.js, so an impostor has the colours of its model) with the
 //                  crown occlusion in it; alpha: coverage, not a cut-out (the shader cuts needles / leaves into it)
 //   <name>_n.webp  384 px: tree-space normal; alpha: smoothed depth toward the viewer (the shader turns the crown with it)
-//   detail.webp    tiling needles / spruce twigs / leaves in R, G, B: uniformly distributed cut thresholds
+//   detail.webp    tiling needles / spruce twigs / leaves in R, G, B at their true size (3.2 m tile): how far in front a
+//                  stroke lies, evenly distributed (0: gap between them)
 //   imp.json       atlas layout and the size of every tree
 // Atlas: 6 x 3 cells of 128 x 256 px fitted to the tree (radius x height): 12 azimuths seen level, then 6 from 35 deg above
 // (from a car, a tree 40 m away or more is seen nearly level; the shader turns a frame to the exact view).
@@ -35,7 +36,7 @@ function phParts(T, id) {
   const t = T.trees[id], fd = openSync(join(VEG, 'trees.bin')), rd = (A, [o, n]) => { const b = Buffer.alloc(n * 4); readSync(fd, b, 0, n * 4, o); return new A(b.buffer, b.byteOffset, n); };
   const L = t.lods[0], geo = p => ({ pos: rd(Float32Array, p.pos), nor: rd(Float32Array, p.nor), uv: rd(Float32Array, p.uv), idx: rd(Uint32Array, p.idx) });
   const sp = id === 'snag' ? 'snag' : 'pine', out = [{ ...geo(L.wood), file: join(VEG, 'tex/hi', L.wood.tex.diff + '.webp'), div: 4, bark: sp }], c = L.cardsHi || L.cards;
-  if (c) out.push({ ...geo(c), crown: rd(Float32Array, c.crown), shade: rd(Float32Array, c.shade), file: join(VEG, 'tex/hi/cards_c.webp'), div: 2, flip: true, leaf: sp, bark: sp, cut: [0.1, 0.45], fade: true, pad: 128 });
+  if (c) out.push({ ...geo(c), crown: rd(Float32Array, c.crown), shade: rd(Float32Array, c.shade), file: join(VEG, 'tex/hi/cards_c.webp'), div: 2, flip: true, leaf: sp, bark: sp, cut: [0.17, 0.42], fade: true, pad: 128 });
   closeSync(fd); return { parts: out, r: t.radius, h: t.height, sp };
 }
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
@@ -54,7 +55,7 @@ async function lpParts(M, id, winter) {
   return { parts, r: t.radius, h: t.height, sp };
 }
 
-const IN = { pine: 0.25, fir: 0.6, birch: 0.5, snag: 0 };   // how much darker the wood is inside the crown (the models: shadow maps)
+const IN = { pine: 0.5, fir: 0.6, birch: 0.5, snag: 0 };   // how much darker the wood is inside the crown (the models: shadow maps)
 
 // ---------- one tree ----------
 const old = (p, u, v) => { const T = p.t2, q = (Math.min(T.h - 1, v * T.h | 0) * T.w + Math.min(T.w - 1, u * T.w | 0)) * 4; return [LIN[T.d[q]], LIN[T.d[q + 1]], LIN[T.d[q + 2]]]; };
@@ -104,17 +105,19 @@ async function bake(name, { parts, r, h, sp }, winter) {
   }
   function shade(cr, cc, D) {
     for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) {
-      let r_ = 0, g = 0, bl = 0, nx = 0, ny = 0, nz = 0, d = 0, m = 0;
+      // needles and wood are never averaged: their mix is a tan smear. A texel is wood only where wood fills most of it
+      let w_ = 0, m_ = 0; for (let j = 0; j < SS; j++) for (let i = 0; i < SS; i++) { const t = TRI[(y * SS + j) * SW + x * SS + i]; if (t < 0) continue; m_++; if (!parts[TP[t]].leaf) w_++; }
+      const wood = w_ > 0.5 * m_; let r_ = 0, g = 0, bl = 0, nx = 0, ny = 0, nz = 0, d = 0, m = 0;
       for (let j = 0; j < SS; j++) for (let i = 0; i < SS; i++) {
         const o = (y * SS + j) * SW + x * SS + i, t = TRI[o]; if (t < 0) continue;
-        const pi = TP[t], p = parts[pi], i0 = TV[t * 3], i1 = TV[t * 3 + 1], i2 = TV[t * 3 + 2], b = B1[o], c = B2[o], a = 1 - b - c;
+        const pi = TP[t], p = parts[pi]; if (!p.leaf !== wood) continue; const i0 = TV[t * 3], i1 = TV[t * 3 + 1], i2 = TV[t * 3 + 2], b = B1[o], c = B2[o], a = 1 - b - c;
         const at = (A, s, q) => A[i0 * s + q] * a + A[i1 * s + q] * b + A[i2 * s + q] * c;
         let u = at(p.uv, 2, 0), v = at(p.uv, 2, 1); if (p.flip) v = 1 - v; u -= Math.floor(u); v -= Math.floor(v);
         const T = p.t, q = (Math.min(T.h - 1, v * T.h | 0) * T.w + Math.min(T.w - 1, u * T.w | 0)) * 4, X = at(p.pos, 3, 0), Y = at(p.pos, 3, 1), Zz = at(p.pos, 3, 2);
         let C = [LIN[T.d[q]], LIN[T.d[q + 1]], LIN[T.d[q + 2]]], N = [at(p.nor, 3, 0), at(p.nor, 3, 1), at(p.nor, 3, 2)], l = Math.hypot(...N) || 1;
         if (N[0] * D[0] + N[1] * D[1] + N[2] * D[2] < 0) l = -l; N = N.map(w => w / l);   // double-sided: toward the viewer
         if (p.leaf) {
-          const cl = clump(p.leaf, X, Y, Zz); C = depthGrade(leafGrade(p.leaf, C), at(p.shade, 1, 0)).map((w, z) => w * cl[z]);
+          const cl = clump(p.leaf, X, Y, Zz); C = depthGrade(leafGrade(p.leaf, C), at(p.shade, 1, 0), p.leaf).map((w, z) => w * cl[z]);
           const K = [at(p.crown, 3, 0), at(p.crown, 3, 1), at(p.crown, 3, 2)], kl = Math.hypot(...K) || 1; N = N.map((w, z) => w * 0.5 + K[z] / kl * 0.5);
           if (p.load) { const s = padAt(p, i0, i1, i2, a, b, c, D, u, v, T.d[q + 3] / 255); C = padGrade(C, s); N = N.map((w, z) => w * (1 - 0.6 * s) + (z === 1 ? 0.6 * s : 0)); }
         } else C = barkGrade(p.bark, p.old ? footGrade(C, old(p, at(p.uv2, 2, 0), at(p.uv2, 2, 1)), at(p.uv2, 2, 0), at(p.uv2, 2, 1)) : C, Y).map(w => w * (1 - IN[p.bark] * Math.min(1, Math.max(0, (Y / h - 0.1) * 8))));
@@ -122,7 +125,7 @@ async function bake(name, { parts, r, h, sp }, winter) {
         r_ += C[0]; g += C[1]; bl += C[2]; nx += N[0]; ny += N[1]; nz += N[2]; d += Z[o]; m++;
       }
       const o = (cr * CH + y) * W + cc * CW + x; if (!m) continue;
-      cov[o] = m / (SS * SS); col[o * 3] = r_ / m; col[o * 3 + 1] = g / m; col[o * 3 + 2] = bl / m; dep[o] = d / m / rx; const l = Math.hypot(nx, ny, nz) || 1; nrm[o * 3] = nx / l; nrm[o * 3 + 1] = ny / l; nrm[o * 3 + 2] = nz / l;
+      cov[o] = m_ / (SS * SS); col[o * 3] = r_ / m; col[o * 3 + 1] = g / m; col[o * 3 + 2] = bl / m; dep[o] = d / m / rx; const l = Math.hypot(nx, ny, nz) || 1; nrm[o * 3] = nx / l; nrm[o * 3 + 1] = ny / l; nrm[o * 3 + 2] = nz / l;
     }
   }
   fill(col, 3, cov); fill(nrm, 3, cov); smoothDepth(dep, cov);
@@ -167,24 +170,27 @@ function smoothDepth(d, cov) {
   }
 }
 
-// ---------- needle / leaf detail: strokes painted back to front, then every channel equalised to a uniform histogram ----------
+// ---------- needle / leaf detail: strokes painted back to front, then every channel equalised (ranks; equal values, the gaps, share one) ----------
 async function detail() {
-  const N = 256, S = 512, out = Buffer.alloc(N * N * 3); let sd = 7; const rnd = () => { sd = Math.imul(sd ^ (sd >>> 15), 2246822519) + 0x9e3779b9 | 0; let t = sd; t = Math.imul(t ^ (t >>> 13), 3266489917); return ((t ^ (t >>> 16)) >>> 0) / 4294967296; };
-  const M = S / 1.6;   // px per metre: the tile is 1.6 m
-  const line = (A, x, y, dx, dy, len, wd, v) => { for (let s = 0; s <= len; s += 0.5) { const w = wd * (1 - 0.7 * s / len); for (let k = -w; k <= w; k += 0.5) { const X = (Math.round(x + dx * s - dy * k) % S + S) % S, Y = (Math.round(y - dy * s - dx * k) % S + S) % S; A[Y * S + X] = v * (1 - 0.25 * Math.abs(k) / (w + 0.5)); } } };
+  const N = 512, S = 1024, out = Buffer.alloc(N * N * 3); let sd = 7; const rnd = () => { sd = Math.imul(sd ^ (sd >>> 15), 2246822519) + 0x9e3779b9 | 0; let t = sd; t = Math.imul(t ^ (t >>> 13), 3266489917); return ((t ^ (t >>> 16)) >>> 0) / 4294967296; };
+  const M = S / 3.2;   // px per metre: the tile is 3.2 m
+  const line = (A, x, y, dx, dy, len, wd, v) => { for (let s = 0; s <= len; s += 0.5) { const w = wd * (1 - 0.6 * s / len); for (let k = -w; k <= w; k += 0.5) { const X = (Math.round(x + dx * s - dy * k) % S + S) % S, Y = (Math.round(y - dy * s - dx * k) % S + S) % S; A[Y * S + X] = v; } } };
   const paint = [
-    A => { for (let i = 0; i < 620; i++) { const v = 0.1 + 0.9 * i / 620, x = rnd() * S, y = rnd() * S, a = Math.PI / 2 + (rnd() - 0.5) * 2.4; for (let k = 0; k < 34; k++) { const b = a + (rnd() - 0.5) * 2.1; line(A, x, y, Math.cos(b), Math.sin(b), (0.05 + 0.045 * rnd()) * M, 1.1, v * (0.75 + 0.25 * rnd())); } } },   // pine: brushes of long needles at the shoot ends
-    A => { for (let i = 0; i < 900; i++) { const v = 0.1 + 0.9 * i / 900, side = rnd() < 0.5 ? 0 : Math.PI, a = side + (side ? 1 : -1) * (0.15 + rnd() * 0.9), dx = Math.cos(a), dy = Math.sin(a), L = (0.09 + 0.1 * rnd()) * M, x = rnd() * S, y = rnd() * S;   // spruce: hanging twigs with short needles
-      for (let s = 0; s < L; s += 2) for (const q of [-1, 1]) { const b = a + q * 0.9; line(A, x + dx * s, y - dy * s, Math.cos(b), Math.sin(b), 0.017 * M, 0.9, v * (0.8 + 0.2 * rnd())); } } },
-    A => { for (let i = 0; i < 2600; i++) { const v = 0.08 + 0.92 * i / 2600, a = -Math.PI / 2 + (rnd() - 0.5) * 2.2, L = (0.035 + 0.02 * rnd()) * M, w = L * (0.28 + 0.14 * rnd()), x = rnd() * S, y = rnd() * S, dx = Math.cos(a), dy = Math.sin(a);   // birch: hanging leaves
-      for (let s = 0; s <= L; s += 0.5) { const h = w * Math.sin(Math.PI * Math.min(1, s / L * 0.9 + 0.1) ** 0.8); for (let k = -h; k <= h; k += 0.5) { const X = (Math.round(x + dx * s - dy * k) % S + S) % S, Y = (Math.round(y - dy * s - dx * k) % S + S) % S; A[Y * S + X] = v * (1 - 0.12 * Math.abs(k) / (h + 0.5)); } } } },
+    // Scots pine: every shoot is a bottle brush, needles 5-7 cm long standing off a bent stem at 35-60 deg, apart from each other
+    A => { const n = 2600; for (let i = 0; i < n; i++) { const v = 0.08 + 0.92 * i / n, L = (0.05 + 0.1 * rnd()) * M, a = Math.PI / 2 + (rnd() - 0.5) * 3.4, dx = Math.cos(a), dy = Math.sin(a), x = rnd() * S, y = rnd() * S;
+      line(A, x, y, dx, dy, L, 1, v * 0.3); for (let s = 0; s < L; s += 0.011 * M) for (const q of [-1, 1]) { const b = a + q * (0.45 + 0.6 * rnd()) * (1 - 0.4 * s / L); line(A, x + dx * s, y - dy * s, Math.cos(b), Math.sin(b), (0.04 + 0.03 * rnd()) * M, 0.8, v * (0.45 + 0.55 * rnd())); } } },
+    // spruce: flat hanging twigs, needles 1.5 cm
+    A => { const n = 4200; for (let i = 0; i < n; i++) { const v = 0.08 + 0.92 * i / n, side = rnd() < 0.5 ? 0 : Math.PI, a = side + (side ? 1 : -1) * (0.15 + rnd() * 0.9), dx = Math.cos(a), dy = Math.sin(a), L = (0.05 + 0.08 * rnd()) * M, x = rnd() * S, y = rnd() * S;
+      line(A, x, y, dx, dy, L, 1, v * 0.5); for (let s = 0; s < L; s += 0.008 * M) for (const q of [-1, 1]) { const b = a + q * (0.6 + 0.5 * rnd()); line(A, x + dx * s, y - dy * s, Math.cos(b), Math.sin(b), 0.017 * M * (1 - 0.5 * s / L), 0.7, v * (0.55 + 0.45 * rnd())); } } },
+    // birch: leaves of 3-5 cm in strings hanging off thin twigs, gaps between the strings
+    A => { const n = 1500; for (let i = 0; i < n; i++) { const v = 0.08 + 0.92 * i / n; let x = rnd() * S, y = rnd() * S, a = -Math.PI / 2 + (rnd() - 0.5) * 1.1; const L = (0.15 + 0.25 * rnd()) * M;
+      for (let s = 0; s < L; s += 0.028 * M) { a += (rnd() - 0.5) * 0.25; x += Math.cos(a) * 0.028 * M; y -= Math.sin(a) * 0.028 * M; const b = a + (rnd() < 0.5 ? -1 : 1) * (0.3 + 0.8 * rnd()), l = (0.028 + 0.02 * rnd()) * M, w = l * (0.3 + 0.1 * rnd()), g = v * (0.55 + 0.45 * rnd()), dx = Math.cos(b), dy = Math.sin(b);
+        for (let q = 0; q <= l; q += 0.5) { const h = w * Math.sin(Math.PI * Math.min(1, q / l * 0.9 + 0.1) ** 0.8); for (let k = -h; k <= h; k += 0.5) { const X = (Math.round(x + dx * q - dy * k) % S + S) % S, Y = (Math.round(y - dy * q - dx * k) % S + S) % S; A[Y * S + X] = g; } } } } },
   ];
-  paint.forEach((f, c) => {
-    const A = new Float32Array(S * S), B = new Float32Array(N * N); f(A);
-    for (let i = 0; i < S * S; i++) B[(i / S >> 1) * N + ((i % S) >> 1)] += A[i] / 4;
-    [...B.keys()].sort((p, q) => B[p] - B[q]).forEach((i, k) => { out[i * 3 + c] = Math.round(k / (N * N - 1) * 255); });
-  });
-  await sharp(out, { raw: { width: N, height: N, channels: 3 } }).webp({ quality: 92, smartSubsample: true }).toFile(join(OUT, 'detail.webp'));
+  paint.forEach((f, c) => { const A = new Float32Array(S * S), B = new Float32Array(N * N), r = S / N; f(A);
+    for (let i = 0; i < S * S; i++) B[(i / S / r | 0) * N + (i % S / r | 0)] += A[i] / r / r;
+    const K = [...B.keys()].sort((p, q) => B[p] - B[q]); for (let k = 0; k < K.length;) { let e = k; while (e < K.length && B[K[e]] === B[K[k]]) e++; const r = Math.round((k + e - 1) / 2 / (N * N - 1) * 255); for (; k < e; k++) out[K[k] * 3 + c] = r; } });
+  await sharp(out, { raw: { width: N, height: N, channels: 3 } }).webp({ quality: 86, effort: 6 }).toFile(join(OUT, 'detail.webp'));
 }
 
 const T = JSON.parse(readFileSync(join(VEG, 'trees.json'), 'utf8')), M = JSON.parse(readFileSync(join(VEG, 'lolipop/manifest.json'), 'utf8'));

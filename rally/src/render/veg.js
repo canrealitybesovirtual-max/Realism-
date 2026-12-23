@@ -118,7 +118,7 @@ function foliageExtra({ crown = null, ground = null, bias = -0.6, trans = 0.55, 
           vCrownV = normalize(mat3(viewMatrix) * mat3(modelMatrix) * cn);`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCrownV; varying float vShade; varying float vFace;')
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n vec3 nGeo = normal; normal = normalize(mix(normal, vCrownV, .5));');
-      mapCode += depthGLSL('vShade') + ' diffuseColor.a *= smoothstep(.1, .32, vFace);';
+      mapCode += depthGLSL('vShade', crown) + ' diffuseColor.a *= smoothstep(.1, .32, vFace);';
     }
     if (ground) {
       // colour: the plant's own light and dark on the tone of the ground it stands on (sward.js), a third of its own hue
@@ -146,7 +146,7 @@ function foliageExtra({ crown = null, ground = null, bias = -0.6, trans = 0.55, 
       // alpha to coverage without three's fwidth sharpening: mip-averaged needle / blade coverage stays
       // partial (sky shows through sprays at distance instead of solid blobs)
       .replace('#include <alphatest_fragment>', `#ifdef ALPHA_TO_COVERAGE
-          diffuseColor.a = clamp((diffuseColor.a - ${crown ? '.1) / .45' : '.22) / .42'}, 0., 1.); if (diffuseColor.a < .03) discard;   // needles are thinner than blades: they start lower
+          diffuseColor.a = clamp((diffuseColor.a - ${crown ? '.17) / .42' : '.22) / .42'}, 0., 1.); if (diffuseColor.a < .03) discard;   // needles are thinner than blades: they start lower
         #else
           if (diffuseColor.a < alphaTest) discard;
         #endif`);
@@ -268,9 +268,12 @@ function impostorArrayMaterial(cArr, nArr, dTex, A, my, q, winter, depth = false
           float a = mix(imC_.a, c1.a, vIm.y); imC_ = vec4(mix(imC_.rgb * imC_.a, c1.rgb * c1.a, vIm.y) / max(a, .004), a); imN_ = mix(imN_, n1, vIm.y); }
         bool imBi_ = vIm.z > 1.5 && vIm.z < 2.5; ${winter || q.texQ !== 'lo' ? '' : 'if (imBi_) imC_.a *= .84;   // birches: as open as their near model, on Quest a lighter one'}
         float imSn_ = ${winter ? 'smoothstep(.16, .4, dot(imC_.rgb, vec3(.3, .59, .11)))' : '0.'};   // snow in the atlas
-        vec3 imT_ = texture(tImpD, vD).rgb; float imBk_ = max(${winter ? 'imBi_ ? 1. : (1. - imSn_) * ' : 'imBi_ ? smoothstep(.5, .66, imC_.b / (imC_.g + 1e-4)) : '}smoothstep(.98, 1.1, imC_.r / (imC_.g + 1e-4)), abs(vIm.z - 1.) > .5 && vC0.y < 1.5 && vQ.y < .14 && abs(vQ.x) < .16 ? 1. : 0.), imCut_ = mix(vIm.z < .5 ? imT_.r : vIm.z < 1.5 ? imT_.g : vIm.z < 2.5 ? imT_.b : .5, .5, max(imBk_, imSn_));
-        float imMag_ = 1. - smoothstep(1.5, 7., fwidth(vD.x) * 256.), imSd_ = imC_.a - (.08 + .84 * imCut_);   // 1: the needles of the detail texture are resolved
-        diffuseColor = vec4(imC_.rgb * (vIm.z < 1.5 ? .4 + 1.2 * imCut_ : .6 + .8 * imCut_), mix(clamp((imC_.a - .16) / .5, 0., 1.), clamp(imSd_ / max(fwidth(imSd_), .05) + .5, 0., 1.), imMag_));${winter ? '\n        if (imBi_) diffuseColor.a = clamp((imC_.a - .02) / .9, 0., 1.);   // bare twigs are thinner than a texel: no cut' : ''}
+        vec3 imT_ = texture(tImpD, vD).rgb; float imBk_ = max(${winter ? 'imBi_ ? 1. : (1. - imSn_) * ' : 'imBi_ ? smoothstep(.5, .66, imC_.b / (imC_.g + 1e-4)) : '}smoothstep(.96, 1.12, imC_.r / (imC_.g + 1e-4)), abs(vIm.z - 1.) > .5 && vC0.y < 1.5 && vQ.y < .14 && abs(vQ.x) < .16 ? 1. : 0.), imLf_ = 1. - max(imBk_, imSn_), imPx_ = fwidth(vD.x) * 512.;
+        // how far in front a needle stands: small mip levels average that away, so it is spread again; the front ones are bright and the last to go where the crown is thin, the gaps between them are dark and open first
+        float imFr_ = clamp(.5 + ((vIm.z < .5 ? imT_.r : vIm.z < 1.5 ? imT_.g : vIm.z < 2.5 ? imT_.b : .5) - .5) * min(1. + .09 * imPx_, 2.2), 0., 1.), imCut_ = mix(.4, 1. - imFr_, imLf_);
+        float imMag_ = 1. - smoothstep(8., 22., imPx_), imSd_ = imC_.a - (.2 + (vIm.z < .5 ? .84 : .76) * imCut_);   // from .2: thinner than that the front needles would be loose specks in the sky
+          // 1: the needles of the detail texture are resolved
+        diffuseColor = vec4(imC_.rgb * mix(1., vIm.z < 1.5 ? .45 + .9 * imFr_ : .62 + .68 * imFr_, imLf_), mix(clamp((imC_.a - .16) / .5, 0., 1.), clamp(imSd_ / max(fwidth(imSd_), .05) + .5, 0., 1.), imMag_));${winter ? '\n        if (imBi_) diffuseColor.a = clamp((imC_.a - .02) / .9, 0., 1.);   // bare twigs are thinner than a texel: no cut' : ''}
         tlBark = imBk_ > .5 ? 1. : 0.; float imOp_ = smoothstep(.02, .07, dot(imC_.rgb, vec3(.3, .59, .11)));   // open to the sky: the crown shade baked into the colour`)
       .replace('#include <color_fragment>', `#ifdef USE_INSTANCING_COLOR
         diffuseColor.rgb *= mix(mix(vColor, vec3(dot(vColor, vec3(.333))), imBk_), vec3(1.), imSn_);
@@ -290,7 +293,7 @@ function impostorArrayMaterial(cArr, nArr, dTex, A, my, q, winter, depth = false
   // the shadow pass draws the depth material with shadowSide[material.side] (FrontSide -> BackSide),
   // which culled every camera-facing impostor quad: far trees cast no shadow at all
   if (!depth) m.shadowSide = THREE.DoubleSide;
-  m.customProgramCacheKey = () => 'impC' + A.length + (depth ? 'd' : winter ? 'w' : '');
+  m.customProgramCacheKey = () => 'impD' + A.length + (depth ? 'd' : winter ? 'w' : '');
   return m;
 }
 // Build the texture arrays for every kind whose last band is an impostor and swap in the shared material / quad / layer.
@@ -522,7 +525,7 @@ export async function buildVegLib(renderer, q, world) {
   const cards = { map: vtex('cards_c', { srgb: true, flip: true, q: tq }), normalMap: vtex('cards_n', { flip: true, q: tq }) }, cardMat = {}, snowy = B.snow > 0 || world?.weather === 'snow';
   for (const sp of ['pine', 'fir']) {
     const m = new THREE.MeshStandardMaterial({ ...cards, alphaTest: 0.3, side: THREE.DoubleSide, roughness: 0.82, metalness: 0, alphaToCoverage: ms });
-    cardMat[sp] = treeSnowify(windMat(m, 0.0011, 0.012, 'cards5' + sp, foliageExtra({ crown: sp === 'fir' ? 'sapFir' : sp })));
+    cardMat[sp] = treeSnowify(windMat(m, 0.0011, 0.012, 'cards6' + sp, foliageExtra({ crown: sp === 'fir' ? 'sapFir' : sp })));
   }
   const woodMat = (tex, sp) => { const k = 'w' + tex.diff + sp; if (mats.has(k)) return mats.get(k);
     const m = new THREE.MeshStandardMaterial({ map: vtex(tex.diff, { srgb: true, q: tq }), normalMap: vtex(tex.nor, { q: tq }), roughnessMap: vtex(tex.arm, { q: tq }), roughness: 1, metalness: 0 });
@@ -621,15 +624,15 @@ export async function buildVegLib(renderer, q, world) {
   if (desert && lib.snag) {
     const [CJ, CB] = await bin('cactus');
     const m = snowify(new THREE.MeshStandardMaterial({ map: vtex('cactus_c', { srgb: true, q: tq }), vertexColors: true, color: new THREE.Color(1.45, 1.42, 1.38), roughness: 0.78, metalness: 0 }), 'wood'), wood = m.onBeforeCompile;
-    // A far stem never gets thinner than about a pixel (it would break up into dashes), and well before the ground under it
-    // stops being drawn each cactus goes into the ground at a distance of its own, foot first in place: it is never cut off
-    // by the end of the view, never thins out into flecks and never stands on nothing
+    // A far stem gets a few cm wider so it does not break up into dashes (more would close the gaps between the arms), and
+    // well before the ground under it stops being drawn each cactus shrinks away on its foot at a distance of its own, over
+    // 30 m: it is never cut off by the end of the view, never a stump without arms and never stands on nothing
     m.onBeforeCompile = st => { wood(st); Object.assign(st.uniforms, VIEWU);
       st.vertexShader = st.vertexShader.replace('#include <common>', '#include <common>\n' + VIEW_GLSL).replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec2 cd = instanceMatrix[3].xz - cameraPosition.xz; float cD = length(cd), cE = min(viewR(cd), ${q.view.toFixed(1)}) * mix(.5, .86, fract(sin(dot(floor(instanceMatrix[3].xz * 4.), vec2(12.9898, 78.233))) * 43758.5453));
-          transformed += normalize(vec3(normal.x, 0., normal.z) + 1e-4) * clamp(cD * .0007 - .13, 0., .5);
-          transformed.y -= 9. * smoothstep(cE * .8, cE, cD); }`); };
-    m.customProgramCacheKey = () => 'cactus3';
+          transformed += normalize(vec3(normal.x, 0., normal.z) + 1e-4) * clamp(cD * .0002 - .05, 0., .06);
+          transformed *= 1. - smoothstep(cE - 30., cE, cD); }`); };
+    m.customProgramCacheKey = () => 'cactus4';
     CJ.trees.forEach((t, i) => {   // sparse and light: real geometry out to the end of the view, no impostors
       const parts = t.lods.map(l => [{ geo: geom(CB, l, { color: [l.col, 3] }), mat: m, shadow: true }]);
       lib[`cactus${i}`] = { bands: [60 * s, 170 * s, q.view].map((d, b) => ({ d, parts: parts[b] })), obst: lib.snag.obst, size: new THREE.Vector3(t.radius * 2, t.height, t.radius * 2), height: t.height };

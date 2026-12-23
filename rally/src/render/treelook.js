@@ -13,13 +13,13 @@ const V = a => `vec3(${a.map(x => x.toFixed(4)).join(', ')})`;
 const LUMA = [0.3, 0.59, 0.11];
 
 // tw: how red a texel is where it counts as twig ((r - g) / (r + g)); hue: target colour at luminance 1; k: pull toward it; gain: brightness; trans: light let through; clump: value and
-// hue drift; det: channel of the needle / leaf detail texture; tint: tree-to-tree spread (value, warm / cold hue, yellowing)
+// hue drift; airy: share of the crown's own shade that light from all sides fills in again (thin, open crowns); det: channel of the needle / leaf detail texture; tint: tree-to-tree spread (value, warm / cold hue, yellowing)
 const TW = [0.16, 0.36];
 export const LEAF = {
   pine: { hue: [0.76, 1.17, 0.48], k: 0.85, gain: 2, tw: [0.2, 0.42], trans: 0.4, clump: [0.2, 0.1], det: 0, tint: [0.24, 0.13, 0] },
   fir: { hue: [0.8, 1.18, 0.42], k: 0.7, gain: 1.35, trans: 0.36, clump: [0.2, 0.1], det: 1, tint: [0.26, 0.15, 0] },
   sapFir: { hue: [0.84, 1.17, 0.4], k: 0.65, gain: 0.95, trans: 0.4, clump: [0.1, 0.06], det: 1, tint: [0.2, 0.1, 0] },   // the other fir scan is ~1.6 x lighter
-  birch: { hue: [0.82, 1.18, 0.38], k: 0.75, gain: 0.8, trans: 0.5, clump: [0.2, 0.1], det: 2, tint: [0.18, 0.1, 0.3] },
+  birch: { hue: [0.86, 1.14, 0.5], k: 0.8, gain: 0.66, trans: 0.3, airy: 0.4, clump: [0.16, 0.08], det: 2, tint: [0.16, 0.08, 0.2] },
   bare: { hue: [1, 1, 1], k: 0, gain: 1, trans: 0, clump: [0, 0], det: 3, tint: [0.18, 0.05, 0] },   // birches in winter: twigs only
   snag: { hue: [1, 1, 1], k: 0, gain: 1, trans: 0, clump: [0, 0], det: 3, tint: [0.2, 0.06, 0] },
 };
@@ -28,13 +28,15 @@ const lum = c => c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2];
 
 // ---------- leaf colour ----------
 // a place inside the crown (s: 1 open to the sky .. 0.3 deep): darker and browner, the needles there are old and thin
-export const depthGLSL = s => `diffuseColor.rgb *= ${s} * (.38 + .66 * ${s}) * mix(vec3(1.3, .98, .72), vec3(1.), ${s});`;
-export const depthGrade = (c, s) => c.map((x, i) => x * s * (0.38 + 0.66 * s) * mix([1.3, 0.98, 0.72][i], 1, s));
+export const depthGLSL = (s, sp) => `{ float s_ = mix(${s}, 1., ${(LEAF[sp].airy || 0).toFixed(2)}); diffuseColor.rgb *= s_ * (.38 + .66 * s_) * mix(vec3(1.3, .98, .72), vec3(1.), s_); }`;
+export const depthGrade = (c, s0, sp) => { const s = mix(s0, 1, LEAF[sp].airy || 0); return c.map((x, i) => x * s * (0.38 + 0.66 * s) * mix([1.3, 0.98, 0.72][i], 1, s)); };
+// twigs, cones and dead needles stay dark: the gain is for the needles (it turned the twigs of the pine scan into tan smears)
+const twigGain = g => Math.min(g.gain, 0.8);
 export const leafGradeGLSL = sp => { const g = LEAF[sp]; return `{ vec3 c_ = diffuseColor.rgb; float L_ = dot(c_, ${V(LUMA)}), tw_ = smoothstep(${(g.tw || TW).join(', ')}, (c_.r - c_.g) / (c_.r + c_.g + 1e-4));
-  diffuseColor.rgb = mix(c_, L_ * ${V(g.hue)}, ${g.k.toFixed(2)} * (1. - tw_)) * ${g.gain.toFixed(3)}; }`; };
+  diffuseColor.rgb = mix(c_, L_ * ${V(g.hue)}, ${g.k.toFixed(2)} * (1. - tw_)) * mix(${g.gain.toFixed(3)}, ${twigGain(g).toFixed(3)}, tw_); }`; };
 export function leafGrade(sp, c) {
-  const g = LEAF[sp], L = lum(c), k = g.k * (1 - smooth(...(g.tw || TW), (c[0] - c[1]) / (c[0] + c[1] + 1e-4)));
-  return c.map((x, i) => mix(x, L * g.hue[i], k) * g.gain);
+  const g = LEAF[sp], L = lum(c), tw = smooth(...(g.tw || TW), (c[0] - c[1]) / (c[0] + c[1] + 1e-4)), k = g.k * (1 - tw), q = mix(g.gain, twigGain(g), tw);
+  return c.map((x, i) => mix(x, L * g.hue[i], k) * q);
 }
 const clumpGLSL = sp => { const [a, b] = LEAF[sp].clump; return `vec3 treeClump(vec3 p) {
   float n1 = sin(p.x * 1.9 + p.y * 2.6 + .7) * sin(p.z * 2.1 - p.y * 1.3 + 2.1), n2 = sin(p.x * .9 - p.y * 1.1 + 4.) * sin(p.z * 1.1 + p.y * .8 + 1.);
@@ -68,7 +70,7 @@ const BARK = {
   pine: { sat: 0.55, mul: [2.3, 2.2, 2.1], moss: 1.6, plate: [0.03, 0.055], upper: [4.5, 9] },
   fir: { sat: 0.5, mul: [1.65, 1.6, 1.55], moss: 1.6 },
   snag: { sat: 0.5, mul: [2.3, 2.3, 2.4], moss: 1.6, plate: [0.04, 0.072] },
-  birch: { sat: 0.4, mul: [0.8, 0.8, 0.82], moss: 0.12 },   // the pack's bark has yellow-green blotches: nearly all of that goes
+  birch: { sat: 0.4, mul: [1.22, 1.16, 1.07], moss: 0.12 },   // the pack's bark has yellow-green blotches: nearly all of that goes
 };
 const PLATE_LO = [0.13, 0.055, 0.024], PLATE_HI = [0.42, 0.19, 0.085], MOSS = [0.075, 0.085, 0.045];
 export const barkGLSL = sp => { const b = BARK[sp]; return `{ float L = dot(diffuseColor.rgb, ${V(LUMA)}); vec3 b_ = mix(vec3(L), diffuseColor.rgb, ${b.sat.toFixed(2)}) * ${V(b.mul)}${b.plate ? ` * mix(.55, 1.4, smoothstep(${b.plate[0]}, ${b.plate[1]}, L))` : ''};
@@ -86,8 +88,8 @@ export function barkGrade(sp, c, y) {
 // the top of the foot)
 export const isFoot = (u, v) => (u < 0.512 && v < 0.512) || (u > 0.436 && u < 0.96 && v > 0.512 && v < 0.96);
 const CRACK = [0.055, 0.05, 0.045], PLATE = [0.27, 0.255, 0.23];
-export const footGLSL = `{ float L_ = dot(f_, ${V(LUMA)}), t_ = .05 * sin(25.13 * u_ + 1.) + .035 * sin(62.83 * u_ + 4.) + .02 * sin(138.2 * u_), m_ = smoothstep(0., .07, .1 + t_ - h_ + .3 * (.42 - smoothstep(.04, .4, L_)) + .25 * smoothstep(.1, .02, h_)); diffuseColor.rgb = mix(diffuseColor.rgb, mix(${V(CRACK)}, ${V(PLATE)}, smoothstep(.02, .42, L_)), m_); }`;
-export function footGrade(c, f, u, h) { const L = lum(f), t = 0.05 * Math.sin(25.13 * u + 1) + 0.035 * Math.sin(62.83 * u + 4) + 0.02 * Math.sin(138.2 * u), m = smooth(0, 0.07, 0.1 + t - h + 0.3 * (0.42 - smooth(0.04, 0.4, L)) + 0.25 * (1 - smooth(0.02, 0.1, h))), k = smooth(0.02, 0.42, L); return c.map((x, i) => mix(x, mix(CRACK[i], PLATE[i], k), m)); }
+export const footGLSL = `{ float L_ = dot(f_, ${V(LUMA)}), t_ = .05 * sin(25.13 * u_ + 1.) + .035 * sin(62.83 * u_ + 4.) + .02 * sin(138.2 * u_), m_ = smoothstep(0., .07, .17 + t_ - h_ + .42 * (.42 - smoothstep(.04, .4, L_)) + .25 * smoothstep(.1, .02, h_)); diffuseColor.rgb = mix(diffuseColor.rgb, mix(${V(CRACK)}, ${V(PLATE)}, smoothstep(.02, .42, L_)), m_); }`;
+export function footGrade(c, f, u, h) { const L = lum(f), t = 0.05 * Math.sin(25.13 * u + 1) + 0.035 * Math.sin(62.83 * u + 4) + 0.02 * Math.sin(138.2 * u), m = smooth(0, 0.07, 0.17 + t - h + 0.42 * (0.42 - smooth(0.04, 0.4, L)) + 0.25 * (1 - smooth(0.02, 0.1, h))), k = smooth(0.02, 0.42, L); return c.map((x, i) => mix(x, mix(CRACK[i], PLATE[i], k), m)); }
 
 // ---------- rain and snow on trees ----------
 // Rain: wet bark nearly black and glossy, wet leaves a little darker with a sheen.
@@ -154,15 +156,15 @@ export function treeSnow(m, U, { bark = '0.', up = 'normal', open = '1.', baked 
 
 // ---------- leaf light ----------
 // tlBark: 1 on bark (plain RE_Direct_Physical); tlSelf: share of the sun a crown lets through to this point where no
-// shadow map can say so (impostors); tlTrans: see LEAF.trans
+// shadow map can say so (impostors, the trunk of a fir among its boughs); tlTrans: see LEAF.trans
 const PARS = 'float tlBark = 0., tlSelf = 1., tlTrans = 0.;\n';
 const LIGHT = /* glsl */`
 void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
-  if ( tlBark > .5 ) { RE_Direct_Physical( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight ); return; }
+  if ( tlBark > .5 ) { IncidentLight l = directLight; l.color *= tlSelf; RE_Direct_Physical( l, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight ); return; }
   vec3 E = directLight.color * tlSelf;
   float nl = dot( geometryNormal, directLight.direction ), away = max( - dot( geometryViewDir, directLight.direction ), 0. );
   float front = max( ( nl + .25 ) / 1.25, 0. ), back = max( ( .35 - nl ) / 1.35, 0. );   // a spray holds leaves at many angles round its mean normal
-  vec3 thru = material.diffuseColor * vec3( 1.2, 1.2, .6 ) * tlTrans * back * ( .5 + 2.2 * away * away * away );   // light through the leaf: yellower, strongest looking into the sun
+  vec3 thru = material.diffuseColor * vec3( 1.12, 1.15, .65 ) * tlTrans * back * ( .6 + 1.3 * away * away * away );   // light through the leaf: yellower, strongest looking into the sun
   reflectedLight.directDiffuse += E * RECIPROCAL_PI * ( material.diffuseColor * front + thru );
   float nh = saturate( dot( geometryNormal, normalize( directLight.direction + geometryViewDir ) ) ); nh *= nh; nh *= nh;
   reflectedLight.directSpecular += E * front * .012 * nh * nh * nh * nh;
